@@ -1130,3 +1130,27 @@ Belongs in `references/diagnosis.md` (hangs), next to the SIMT forward-progress 
 3. Push 2fc61db only after the 30 pairs and the full set pass and Jeff has the cost numbers; then `advance-head`, review, the gfx942 revalidation with the list above, and the nvcc check of `include/merlin/group_lock.cuh`.
 
 Logs (container-local, not committed): `agent_space/hang/real/` (`base-<n>-{A,B}.log`, `base-<n>-queues.txt`, `base-<n>-health.log`, `wedge-base5.txt`, `wedge-gdb.txt`, `summary.txt`), `agent_space/hang/` (`spinrepro.cpp`, `lockrepro.cpp`, `pairtest.sh`, `health.sh`, `chain2.sh`), `agent_space/{bench,suite}.sh`, `agent_space/clr/rs` (sparse rocm-systems at 43fa692), `agent_space/build-{base,wa}.log`.
+
+## Porter 2026-11-30 (linux-gfx1201 Radeon AI PRO R9700, porter role): resume of the stopped round (IN PROGRESS)
+
+Requested by Jeff Daily (fleet job): resume the 2026-11-25 round in its "To resume" order after the card was reset. Lock re-stamped to this job with `set-state HierarchicalKV linux-gfx1201 porting` (the 2026-11-25 job had exited).
+
+### Host, device, toolchain
+
+- `HIP_VISIBLE_DEVICES=0` as pinned resolves to PCI e3:00 (`devq`: AMD Radeon AI PRO R9700, gfx1201, 32 CUs, warpSize 32) = amd-smi GPU 3 = KFD gpu_id 38502, `num_cp_queues 4`. This is the card the 2026-11-25 validation used (it wedged twice there), not the one the stopped porter round wedged (03:00). No other process on any GPU at the start; the trivial-kernel check passed.
+- TheRock ROCm 10.2.0 wheels installed into the job venv: `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1201]==10.2.0"` (pip again warns about the venv's older 10.1.0 device packages for other targets). `rocm-sdk path --root` = `<job>/venv/lib/python3.11/site-packages/_rocm_sdk_devel`. No PyTorch is involved, so no torch wheel.
+- Compiler the builds invoke: `CMAKE_HIP_COMPILER` = `<sdk>/lib/llvm/bin/clang++` (AMD clang 24.0.0git, HIP 7.17.26434). CMake 3.31.6, Ninja 1.13.0 from the venv. `MAX_JOBS=6`.
+
+### The workaround: copied, re-read
+
+The 2026-11-25 job directory still exists on this host. Its fork clone holds the workaround as local commit `2fc61db` (never pushed; `git ls-remote` still shows `moat-port` at 4033ed6), not as an uncommitted change. Copied, not moved: `git -C <old clone> diff 4033ed6 2fc61db` applied with `git apply` to a fresh clone of the fork at `moat-port` 4033ed6, uncommitted. It is the diff recorded in the 2026-11-25 section, line for line (`include/merlin/group_lock.cuh`, +55). Re-read against the whole file and `core_kernels/group_lock_kernels.cuh`: every `unlock_*` records the mutex event on the holder's stream and orders it onto the release stream(s) under `release_mutex_` before its host decrement; `lock_read` synchronizes the update release stream, `lock_update` the read one, `lock_update_read` both, each after host admission and before its lock kernel. The lock kernels and device counters are unchanged.
+
+### Builds (each under `timeit.sh ... compile`, rc 0)
+
+`cmake -S <tree> -B <tree>/build-hip -G Ninja -DHKV_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1201 -DCMAKE_PREFIX_PATH=$R` and `cmake --build <tree>/build-hip -j 6`; plus `-DHKV_BUILD_REPRO_BENCHMARKS=ON` into `build-repro`, target `concurrency_benchmark` only.
+- Unmodified 4033ed6 (detached worktree `agent_space/hkv-base`): 54/54 in 469 s; `concurrency_benchmark` 52 s.
+- Workaround (fork clone): 54/54 in 471 s; `concurrency_benchmark` 58 s.
+
+### Single-process runs (unmodified 4033ed6)
+
+`timeout -s TERM -k 60 1200 find_or_insert_ptr_test --gtest_filter=FindOrInsertPtrTest.test_find_or_insert_multi_threads`, alone on the card, trivial-kernel check after each: **5 of 5 pass**, 356, 348, 349, 345, 341 s; every check passed at the first try.
