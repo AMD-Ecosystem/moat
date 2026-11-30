@@ -1068,3 +1068,99 @@ Findings 1-3 are new commits on `modernize-torch` and the same cherry-picks on `
 - FSDP/DeepSpeed `ProcessGroup.options` break: (a). Fix it in this PR, one more commit on both `modernize-torch` and `moat-port` (timeout from the arguments); deferral `wenet-processgroup-options-removed` is closed by that commit once validated.
 - moat-port docs: (a). Point the ROCm install at TheRock ROCm 10.2 with torch 2.15 once linux-gfx942 validates that stack.
 - Upstream PR timing: (a). Open it only after the Windows laptop run has built the CPU runtime with 7f23460 under MSVC. Jeff asked for the laptop run to start now (2026-11-30), as an evidence run that commits nothing to the fork while the porter pass is in flight.
+
+## Windows evidence run 2026-11-30 (laptop, windows-gfx1151, fork 0b85ef2; not a validation record)
+
+Evidence run requested by Jeff Daily while the linux-gfx942 porter pass is in flight: no lock, no stage change, nothing committed or pushed to the fork (the clone's push URL was set to `DISABLED`). Recipe: "What each next step must run", item 5 (Porter round 7). **No shim**: nothing from `wenet-win/shim` was on `PYTHONPATH`; the only stand-in is the training launcher described under (ii).
+
+**Verdict for the upstream PR timing ruling: 7f23460 (`832dbb8` on moat-port) is sufficient.** MSVC builds the CPU runtime at 0b85ef2 with no further change, and the unit tests give the same results as Linux. Upstream be6ad97 fails the same build with `fatal error C1189: #error: You need C++17 to compile PyTorch`. No extra patch is needed.
+
+### Environment
+
+- Host: Radeon 8060S (gfx1151), Windows 11 Enterprise 10.0.26100. Python 3.12.10 (`C:\Users\jdaily\AppData\Local\Programs\Python\Python312`), MSVC 19.44.35223 (toolset 14.44.35207, VS 2022 Build Tools, `vcvars64.bat`), CMake 3.31.0, Ninja 1.13.2.
+- Source: fresh clone of AMD-Ecosystem/wenet in `agent_space/wenet-win/src-0b85ef2`, checked out at 0b85ef26d6af5488e9ad405449f78f79f8bc42e5; `git status --porcelain` empty at the end.
+- New venv `wenet-win/venv-r5` (Python 3.12.10): `python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'torch[device-gfx1151]==2.15.0+rocm10.2.0' 'torchaudio==2.11.1+rocm10.2.0'` gives torch 2.15.0+rocm10.2.0, torchaudio 2.11.1+rocm10.2.0, amd-torch-device-gfx1151 and amd-torch-device-gfx115x 2.15.0+rocm10.2.0, rocm / rocm-sdk-core / rocm-sdk-libraries / rocm-sdk-device-gfx1151 10.2.0 (`rocm-sdk version` 10.2.0), HIP 7.17.26434. GPU sanity: matmul and BatchNorm1d training on `cuda` OK.
+- Requirements with the README AMD steps, torch pinned by a constraints file (`pip freeze` of torch/torchaudio): `grep -v openai-whisper requirements.txt > requirements-rocm.txt; pip install -c constraints.txt -r requirements-rocm.txt; pip install "setuptools<82"; pip install --no-deps --no-build-isolation openai-whisper==20231117; pip install more-itertools numba tiktoken soundfile soxr`, all rc 0. **deepspeed was skipped by the new marker** (not installed). Then `transformers==4.40.1 matplotlib jieba` (as on Linux, so no test pip-installs anything). `pip check`: no broken requirements. soundfile 0.14.0, soxr 1.2.0, numpy 2.5.5, librosa 1.0.1.
+- **`torch.distributed.is_available()` True, `is_gloo_available()` True**, `is_nccl_available()` False. This wheel has c10d with gloo, unlike the 2.9.1 / 2.11 wheels of the paused run.
+- Scratch: TMP/TEMP/TMPDIR = `wenet-win/tmp`, pip cache `wenet-win/pip`, CLI home `wenet-win/home`. All GPU runs one at a time, each under `timeout` (train 1800 s, decode 900 s, CLI 1200 s); `HIP_VISIBLE_DEVICES=0`. No hang, TDR or driver reset happened. Every GPU process ended by itself; none was killed.
+
+### Tests excluded, and why
+
+None excluded. The upstream pytest suite uses no GPU (`grep -rl cuda test/` finds only a resource text file) and has no repeat loops. The training (320 steps of a small model), recognize.py (16 utterances) and the CLI (one file) runs have no stress or repeat loops.
+
+### (i) Upstream pytest
+
+`cd src-0b85ef2; PYTHONUTF8=1 HF_HOME=wenet-win/hf PYTHONPATH=<src> PATH=<ffmpeg 7.1 bin>:$PATH timeout 2400 venv-r5/Scripts/python.exe -m pytest -q -p no:cacheprovider -rfEs test`:
+
+- First run: 70 passed, 1 skipped, 10 failed (400 s). Nine failures were `test_hugging_face_tokenizer.py` (8) and `test_parallel.py::test_hugging_face_tokenizer`: `SSLCertVerificationError ... unable to get local issuer certificate` fetching from huggingface.co. That is this laptop's TLS inspection, not wenet (environment).
+- After `pip install pip-system-certs` (5.3; it makes requests use the Windows certificate store), a full rerun gave **79 passed, 1 skipped, 1 failed** (213 s). This is the same as Linux torch 2.15 (79 / 1 / 1). The skip is `test_sox_set_buffer` (torchaudio >= 2.9 has no sox_utils). The failure is `test_init_model` (`NotImplementedError`, the same failure on every platform and torch version). Logs: `wenet-win/logs/pytest-r5.log`, `pytest-r5b.log`.
+- Paused-run comparison: on 2026-11-25, without the shim, 56 passed and 23 failed (torchcodec, HF SSL, cp1252). With 0b85ef2, `PYTHONUTF8=1` and system certificates, nothing fails that does not also fail on Linux.
+
+### (ii) GPU training
+
+Data: `harness/prep.py` toy set (64 + 64 train, 8 + 8 cv copies of the two in-tree wavs, 23 units) regenerated against the new clone in `wenet-win/data-r5`. Configs: `harness/mkconf5.py` from `examples/aishell/s0/conf/train_conformer.yaml` and `train_u2++_conformer.yaml`, with **speed_perturb true**, batch 8, 20 epochs = 320 steps, warmup 100, lr 1e-3. `global_cmvn` came from the modernized `tools/compute_cmvn_stats.py --num_workers 2 --train_config conformer.yaml --in_scp train.scp` (rc 0). Frame count 83008, identical to Linux; mean stats within 9.5e-8 relative of the paused run's cmvn.
+
+**Upstream path as the recipe asks, `train.py --train_engine torch_ddp --ddp.dist_backend gloo --device cuda`, 1 process: blocked by two torch-on-Windows gaps, not by wenet.**
+
+1. `torchrun --nnodes=1 --nproc_per_node=1 --rdzv_backend=static --master_addr=127.0.0.1 --master_port=29511` fails before training with `torch.distributed.DistStoreError: use_libuv was requested but PyTorch was built without libuv support, run with USE_LIBUV=0 to disable it.` Setting `USE_LIBUV=0` does not help. The static rendezvous (`static_tcp_rendezvous.py:67`) and the c10d one (`c10d_rendezvous_backend.py:156`) build `TCPStore(...)` without passing `use_libuv`, so they get the C++ default (libuv) and ignore the variable. Only the `env://` path in `rendezvous.py` reads `USE_LIBUV`. Log `logs/train5-torchrun-fail.log`.
+2. Launched directly instead (`RANK=0 LOCAL_RANK=0 WORLD_SIZE=1 MASTER_ADDR=127.0.0.1 MASTER_PORT=29511 USE_LIBUV=0 python -u wenet/bin/train.py ...`): `init_process_group('gloo')` and the DDP construction succeed. The first forward then dies with **`Exception Code: 0xC0000005` (rc 139)** in `torch_cpu.dll` `c10d::ProcessGroupGloo::enqueue` <- `ProcessGroupGloo::allreduce`, called from `torch/distributed/algorithms/join.py:340 notify_join_context` <- `DistributedDataParallel._pre_forward` <- `wenet/utils/train_utils.py:710 batch_forward`. Log `logs/train5-conf-fp32.log`. A minimal probe (`wenet-win/probe5/gloo_hip.py`, world size 1, gloo) narrows it down: `all_reduce` on a CPU tensor OK; `broadcast` on a HIP tensor OK; **`all_reduce` on a HIP tensor: access violation**; DDP(Linear) on `cuda` constructs, then segfaults in forward/backward. So this wheel's gloo cannot allreduce HIP tensors, and it crashes instead of raising. Every DDP training on a Windows AMD GPU hits this, whatever the model code. wenet always wraps torch_ddp in DDP, even at world size 1 (`train_utils.py:412-415`), so `train.py` cannot train on the GPU on Windows today.
+
+**Training runs with a launcher stand-in (evidence only, not part of the port):** `wenet-win/probe5/train_noddp.py` replaces `torch.nn.parallel.DistributedDataParallel` with a pass-through module (`.module`, `join()` and `no_sync()` as null contexts). It then runs `wenet/bin/train.py` unchanged through `runpy`; the gloo process group is still initialized. Harness `wenet-win/harness/train5n.sh`, the same arguments as Linux (`--train_engine torch_ddp --ddp.dist_backend gloo --device cuda --num_workers 2 --prefetch 8 --pin_memory --deepspeed_config examples/aishell/whisper/conf/ds_stage2.json --deepspeed.save_states model_only`). `--deepspeed_config` was accepted without deepspeed installed, so the e2a671e fallback works on Windows. Every run rc 0, no tracebacks, about 7 to 8 s per epoch (about 2.7 steps/s). cv_loss epoch 0 -> 19 and cv acc at epoch 19, against Porter round 7's Linux tables:
+
+| run | Linux (a) 2.15 + soxr, gfx942 | Linux 2.8 + sox (73d889f) | Windows gfx1151, 2.15 + soxr, 0b85ef2 |
+|---|---|---|---|
+| conformer fp32 | 27.59 -> 0.883, 0.96 | 27.59 -> 0.930, 0.96 | 28.94 -> 0.824, 0.92 |
+| conformer `--use_amp` fp16 | 29.03 -> 0.158, 1.00 | 29.02 -> 1.31, 0.96 | 30.23 -> 0.811, 0.92 (GradScaler `NaN or Inf` warnings: 5) |
+| conformer `--dtype bf16` | 27.59 -> 0.915, 0.96 | 27.59 -> 0.732, 0.96 | 28.94 -> 0.824, 0.92 (bit-identical to fp32, see below) |
+| u2++ conformer fp32 | 97.06 -> 7.21, 0.92 | 97.05 -> 7.12, 0.92 | 30.42 -> 7.81, 0.88 |
+
+Per-epoch cv_loss, Windows: fp32 `28.943 16.416 15.273 11.962 9.667 9.803 3.600 2.297 1.718 0.934 1.015 0.822 0.841 0.894 0.993 0.820 0.780 0.810 0.828 0.824`; AMP `30.226 17.029 14.909 17.704 8.913 8.007 6.937 1.302 1.562 1.186 1.116 1.284 0.963 0.949 0.883 0.870 0.827 0.827 0.813 0.811`; u2++ `30.416 20.287 13.254 12.393 11.309 10.849 11.480 9.969 9.899 9.146 8.990 8.693 8.537 8.635 7.950 7.795 7.713 7.418 8.129 7.806`. Logs `wenet-win/logs/train5n-*.log`.
+
+Observations:
+- **`--dtype bf16` is a no-op under `--train_engine torch_ddp` in wenet itself.** `batch_forward` (`train_utils.py:697-707`) enables autocast for torch_ddp only when a GradScaler exists (`--use_amp`); `dtype` is used only by the deepspeed and torch_fsdp branches. Here the bf16 and fp32 runs gave **bit-identical cv_loss at full printed precision for all 20 epochs**. That shows the bf16 run is fp32, and that gfx1151 training is run-to-run deterministic in this setup. The Linux "bf16" rows are therefore fp32 runs, and their spread against fp32 is GPU nondeterminism (the 2026-11-30 review's noise finding). This is pre-existing upstream behavior, not a regression. The bf16 row tests nothing bf16-specific on any platform.
+- Epoch 0 starts higher than Linux (conformer 28.94 vs 27.59). The paused run (torch 2.9.1, speed perturbation off, shim) also started at 28.96. The final cv acc sits at 0.9199 on Windows in every conformer run: fp32, AMP, `--num_workers 1` (`28.94` -> `0.856`, acc 0.9199, log `train5n-conf-fp32-nw1.log`), and in the paused run (0.92). Linux reaches 0.96 to 1.00. The cause was not found. It is not GPU vs CPU (decoding below is identical on both devices) and not data-worker sharding.
+- u2++ epoch 0 is 30.4 here against 97.06 on Linux, though both use the same base yaml through the same mkconf edits. The Linux harness yaml is container-local and could not be diffed. This gap is unexplained, and the next Linux job should diff its `u2pp.yaml` against `wenet-win/data-r5/u2pp.yaml` before reading anything into it.
+
+### (iii) recognize.py, cuda vs cpu
+
+`harness/decode5.sh <exp>`: `wenet/bin/recognize.py --device cuda --gpu 0` then `--device cpu --gpu -1`, run one after the other, 16 cv utterances, beam 10, `--ctc_weight 0.5 --reverse_weight 0.0`, `epoch_19.pt`, all four modes. All runs rc 0. **Identical text files on cuda and cpu in all 8 combinations** (conformer and u2++ x 4 modes):
+
+- conformer: ctc_greedy_search, ctc_prefix_beam_search and attention_rescoring give the aishell reference transcript (all 8 copies) and `HELLO WORLD` (all 8). attention gives an empty hypothesis for the aishell clip and `HELO WORLD` for the librispeech clip.
+- u2++: `HELL` for both clips in the CTC modes and attention_rescoring; attention gives empty hypotheses for both clips (Linux: attention exact).
+- The empty attention outputs are the same on cpu and cuda, so they come from these toy models (see the acc observation above), not from a GPU kernel.
+
+### (iv) wenet CLI, cuda vs cpu
+
+`harness/cli5.sh cpu|cuda`: `USERPROFILE=wenet-win/home python -m wenet.cli.transcribe test/resources/aishell-BAC009S0724W0121.wav --device cpu|cuda`. The WenetSpeech u2++ model was downloaded by wenet's hub into `wenet-win/home/.wenet/wenetspeech` (1.6 GB). **Both devices output the reference transcript**, rc 0.
+
+### (v) C++ runtime, CPU, MSVC
+
+Trees: `git archive <sha> runtime | tar -x` into `wenet-win/rt-0b85ef2` and `wenet-win/rt-be6ad97`. Symlinked directories became copies. Dependency sources were copied from the paused run's `tree/runtime/libtorch/fc_base/*-src`: LibTorch 2.2.0+cpu (`build-version`), boost 1.75, gflags 2.2.2, glog 0.4.0, googletest 1.11.0, openfst, and WeTextProcessing at fd9026c (`git log -1` fd9026c, `git status --porcelain` empty). Script `wenet-win/build-rt.bat <sha>`:
+
+```
+call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+cd /d wenet-win\rt-<sha>\runtime\libtorch
+cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING=<tree>/runtime/libtorch/fc_base/wetextprocessing-src
+cmake --build build -j 8 -- -k 0
+```
+
+- **0b85ef2: rc 0, 133/133 steps, no errors.** `/std:c++17` is in all 87 compile commands, including the FetchContent deps (openfst, gflags, glog, gtest). That settles the review's PLAUSIBLE risk: they compile under C++17 with MSVC. The five binaries (`api_main`, `decoder_main`, `label_checker_main`, `websocket_client_main`, `websocket_server_main`) and the four test executables were built. Log `logs/rt-0b85ef2.log`.
+- **be6ad97: rc 2**, 5 FAILED objects (`decoder/torch_asr_model.cc`, `bin/decoder_main.cc`, `bin/websocket_server_main.cc`, `bin/label_checker_main.cc`, `api/wenet_api.cc`), each with `libtorch-src\include\c10/util/C++17.h(27): fatal error C1189: #error: You need C++17 to compile PyTorch` and `c10/util/Exception.h(118): error C2039: 'variant': is not a member of 'std'`. No `/std:c++17` appears in its compile commands. Log `logs/rt-be6ad97.log`. So 7f23460 is exactly the fix: be6ad97 fails, and the tree with the change builds.
+- Unit tests at 0b85ef2 (run directly with the LibTorch `lib` directory on PATH): `utils_test` 1/1, `feature_pipeline_test` 2/2 and `ctc_prefix_beam_search_test` 1/1 pass. `post_processor_test` fails `ProcessSpacekMandarinEnglishTest` and `ProcessSpacekIndoEuropeanTest`, the same two pre-existing failures as Linux.
+- `decoder_main` on CPU. The TorchScript models were exported with `wenet/bin/export_jit.py` from 0b85ef2 in a separate CPU venv, `wenet-win/venv-t22` (torch 2.2.0+cpu, matching the runtime's LibTorch 2.2.0; plus numpy<2, librosa, soundfile, soxr and whisper with `--no-deps`). Command: `decoder_main.exe --chunk_size <c> --wav_path <wav> --model_path final.zip --unit_path lang_char.txt`. Results: conformer, chunk -1: the aishell reference transcript and `hello world`. u2++, chunk -1 and 16: `hell` for both clips. These match recognize.py attention_rescoring (the runtime lowercases English). All rc 0.
+
+### Not applicable on Windows (recorded)
+
+DeepSpeed (not installable; the marker skips it), FSDP, multi-GPU and RCCL (no nccl in this wheel), the GPU runtime (`-DGPU=ON` is refused off Linux by upstream's guard), ONNX MIGraphX, and sox (no longer needed by the main pipeline).
+
+### For the next porter / Jeff
+
+- **MSVC: no change needed.** 7f23460 / 832dbb8 builds as committed. The PR draft's Windows test line can be filled in: on Windows, MSVC 19.44 with the downloaded LibTorch 2.2.0 builds `runtime/libtorch` (be6ad97 fails with `You need C++17 to compile PyTorch`), and `utils_test`, `feature_pipeline_test` and `ctc_prefix_beam_search_test` pass. pytest on Windows with torch 2.15 / torchaudio 2.11 ROCm: 79 passed, 1 skipped, 1 failed, the same as Linux.
+- **GPU training on Windows is blocked by torch, not wenet:** this wheel's gloo segfaults on allreduce of HIP tensors, and torchrun cannot start because its rendezvous ignores `USE_LIBUV=0` on a build without libuv. A torch / TheRock issue is a candidate for Jeff to rule on (nothing filed). A wenet-side workaround would be to skip the DDP wrapper when `WORLD_SIZE` is 1. That is a behavior change outside the five scoped items, so it is Jeff's call. With such a change (simulated by `probe5/train_noddp.py`) the whole training, decode and CLI flow works on gfx1151 with no other stand-in.
+- `--dtype bf16` does nothing with torch_ddp (upstream). A Linux bf16 row should either be dropped or run with an engine that honors `dtype`.
+- Two unexplained Windows-vs-Linux training differences: conformer cv acc stuck at 0.92, and the u2++ epoch-0 loss (30 vs 97). Decoding is identical on cuda and cpu, so neither points at a GPU kernel. The next Linux job should diff its harness yaml against `wenet-win/data-r5/*.yaml`.
+- Environment notes for any later Windows run: `PYTHONUTF8=1` (cp1252 otherwise); `pip-system-certs` behind TLS inspection; `USERPROFILE` pointed off C: for the CLI model download; an `ffmpeg` binary on PATH for the whisper tests.
+
+### Where things are
+
+`D:/Develop/moat/agent_space/wenet-win`: `src-0b85ef2` (clean clone), `venv-r5` (torch 2.15 ROCm 10.2), `venv-t22` (torch 2.2.0 CPU, export only), `data-r5`, `exp5n/<run>` (`epoch_19.pt`, `final.zip`, `dec-cuda`, `dec-cpu`), `rt-0b85ef2` and `rt-be6ad97` (runtime trees and builds), `probe5/` (`gloo_hip.py`, `train_noddp.py`), `harness/` (`train5.sh`, `train5n.sh`, `decode5.sh`, `cli5.sh`, `mkconf5.py`), `build-rt.bat`, `logs/` (`pytest-r5*.log`, `train5*.log`, `decode5-*.log`, `cli5-*.log`, `rt-*.log`, `export-*.log`), `home/.wenet`. The paused run's `venv`, `venv-r3`, `venv-r4`, `tree`, `exp` are untouched.
