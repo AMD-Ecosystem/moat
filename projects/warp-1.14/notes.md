@@ -8122,9 +8122,13 @@ Debug tiles, 15: the 8 MathDx-support skips, `MathDx is not enabled` (1), the Ma
 
 ### Lesson for moat-porting: ROCm 10.2 torch wheels need the `[device-<gfx>]` extra
 
+Already covered by cuda-to-rocm/references/strategy-b-torch.md and windows.md ("A torch wheel needs the matching `[device-<gfx>]` extra").
+
 `torch==2.15.0+rocm10.2.0` from the ROCm whl-next index installs without device code, which ships in `amd-torch-device-<gfx>` packages. Without them, the first GPU kernel fails with `hipErrorInvalidKernelFile`, and `AMD_LOG_LEVEL=1` names "kpack code objects". Install it as `torch[device-<gfx>]` (with `--extra-index-url https://pypi.org/simple` for the pure-Python dependencies), as the `rocm` package is installed with `[device-<gfx>]`. A validator that wants the torch interop tests to run (rather than skip) needs this.
 
 ### Lesson for moat-porting: Warp's `-p` filter needs `-s autodetect`
+
+Not promoted: project-specific to Warp's test runner.
 
 `python -m warp.tests -p <pattern>` ignores the pattern unless `-s autodetect` is given (the help text says so, "'autodetect' suite only"). Without it, the default suite runs in full. Spell every file-filtered Warp run as `-s autodetect -p <pattern>`.
 
@@ -8945,3 +8949,13 @@ Default 17 / 80,000, disabled 20 / 80,000: the setting does not remove (or measu
 ### 5. `test_cuda_graph_topo_alloc_side_stream_independent*`
 
 Fresh run from the installed wheel: `python -m unittest -v -k topo_alloc_side_stream warp.tests.test_graph` ran `test_cuda_graph_topo_alloc_side_stream_independent_cuda_0`, `..._independent_free_cuda_0` and `..._joined_cuda_0`: all ok, "Ran 3 tests in 0.060s, OK". Repeated 5 times with `-k side_stream_independent`: "Ran 2 tests, OK" each time. Not skipped on gfx942 (the tests have no skip decorator; the topology tests are registered for every CUDA device).
+
+## Lesson for cuda-to-rocm: under -ffp-contract=fast one expression inlined twice in a kernel can contract differently
+
+Promoted to cuda-to-rocm/references/faults-numerics.md in 2df61d35 (merged into the first "Contraction and rounding" entry).
+Reference file: `references/faults-numerics.md` (Contraction and rounding). With clang's default `-ffp-contract=fast`, and also with `fast-honor-pragmas`, the backend fuses multiply-adds across statements after inlining, so the same source expression inlined twice into one kernel can be contracted differently in its two copies and an expression evaluated twice gives different bits. Warp: `wp.dot` written twice in one user kernel differed in 1,399,489 of 4,194,304 inputs on gfx90a, gfx942 and gfx950 and 966,853 on gfx1100 and gfx1201 (23 to 33%); upstream warp 1.14.0 on a V100 gave 0. Builtins evaluated twice disagreed too (`mesh_query_point_sign_normal` 30 of 134 on gfx90a, which failed `test_mesh_query_point`; `closest_point_edge_edge` 17,631 on gfx942/gfx950). `-ffp-contract=on` made every copy agree on every arch. Its cost was register spills, in opposite directions per arch: the inlined winding-number query spilled 383 VGPRs under fast on gfx90a (3324 ms against 712 ms under on), but 412 under on on gfx942 and gfx950 (440 against 178 ms, 250 against 117 ms), and none on gfx1100/gfx1201. A `#pragma clang fp contract(fast)` in `evaluate_node_solid_angle` only, guarded so it applies only when fusion is enabled ("candidate G"), gave 145 ms on gfx942, 99.5 ms on gfx950, 740 ms on gfx90a (4 to 4.6% slower than on), and 0 disagreements everywhere. Evidence: "Coordinator summary (2026-11-24): contraction evidence across arches", the "Evidence session (contraction, <arch>)" and "Evidence session (candidate G, <arch>)" sections, the ruling of 2026-11-24 (option (a)), and porting session 34 (commit `1c94e68b`). (warp-1.14)
+
+## Lesson for cuda-to-rocm: a wheel built on a current Linux distribution is not the manylinux_2_28 wheel its tag claims
+
+Promoted to cuda-to-rocm/references/build-cmake-link.md in 2df61d35.
+Reference file: `references/build-cmake-link.md` (Installed packages). The Linux release wheel built in a job venv on Ubuntu 24.04 (glibc 2.39, g++ 13.3) was tagged `manylinux_2_28_x86_64` but needed glibc 2.38: `auditwheel show` constrained it to `manylinux_2_38_x86_64`, and `objdump -T` on warp.so showed `__isoc23_strtol`/`fmod`@2.38, `arc4random`@2.36, `_dl_find_object`@2.35, `dlopen`/`pthread_*`@2.34. Cause: glibc 2.39 headers and libraries plus GCC 13's static libstdc++/libgcc, not the fork. On RHEL 8/9, Ubuntu 22.04 or Debian 12 pip would install it and the library would then fail to load. Fix: build in `quay.io/pypa/manylinux_2_28_x86_64` (upstream's own wheel image), where the ROCm Python SDK wheels install; the rebuilt release wheel (sha256 `0402fdef...`) had GLIBC 2.27 as its highest symbol version and passed the full suite on five Linux arches. libamdhip64 and libhiprtc stay external, provided by the `rocm` requirement. Evidence: "Release wheel (Linux), 66ba4ffb" and the "Release wheel suite (<arch>), 0402fdef" sections. (warp-1.14)
