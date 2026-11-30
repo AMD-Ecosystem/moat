@@ -1390,7 +1390,7 @@ Answers "Review 2026-11-25b" under Jeff Daily's ruling of 2026-11-30. Lock taken
 - README "makes `setup()` fail when that happens at the `opt` shape": shown by `ProgramWithAnotherOutputRankIsNotRun` (build path). "`enqueueV3()` fail at the other shapes": shown by both new rank tests (per-shape compile path). The load path stays shown by the cached-program rank test.
 - Not exercised by any test, stated rather than claimed: with static inputs, the comparison's skip when the parse gives an output a dynamic shape or another number of outputs (unchanged from 8f5f1ec); a refused output that is not its model's first output.
 - The file comment and README do not mention the skip for a static-input parse with another output count; the per-program check catches such a model in `setup()`.
-- Earlier themes rechecked: the three new `.onnx` are binary under `.gitattributes` (`git check-attr`); tolerances are the file's (1e-5); no README sentence claims a TensorRT behavior not read from source; `utils/jargon.py --port autoware_cuda` clean; `utils/prose.py` clean on all four bodies; `moatlib.py audit-commits` OK; titles 63 to 67 characters; AI disclosure in prose, no trailer.
+- Earlier themes rechecked: the three new `.onnx` are binary under `.gitattributes` (`git check-attr`); tolerances are the file's (1e-5); no README sentence claims a TensorRT behavior not read from source; `utils/jargon.py --port autoware_cuda` clean; `utils/prose.py` clean on all four bodies; `moatlib.py audit-commits` OK; titles 64 to 67 characters; AI disclosure in prose, no trailer.
 
 ### Environment (job directory only; nothing shared modified)
 
