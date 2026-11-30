@@ -109,7 +109,7 @@
       "id": "hip-stream-wait-event-external-same-stream-capture-segfault",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipStreamWaitEvent(s, e, hipEventWaitExternal) on an event e recorded earlier in the SAME capture fails. If e was recorded with hipEventRecordExternal, the wait segfaults inside hipStreamWaitEvent whether the record was on s itself or on another stream forked into the capture, in all 6 combinations of blocking/non-blocking streams and global/thread-local/relaxed capture mode (12 of 12 cases). If e was recorded there with the default flag, the wait returns hipErrorOutOfMemory and the graph gets no dependency on the record (cross-stream: the waiting kernel has no path from the producer). CUDA captures both. A hipEventWaitDefault wait in the same places works (edge from the record, right replay results, 24 of 24 cases), so warp-1.15 turns such an external wait into a default wait on HIP. Plain HIP reproducer evt3.hip (record external|default on s or a forked s2, then the wait) in warp-1.15 notes, porting session 6; earlier evt.hip in session 5.",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipStreamWaitEvent(s, e, hipEventWaitExternal) on an event e recorded earlier in the SAME capture fails. If e was recorded with hipEventRecordExternal, the wait segfaults inside hipStreamWaitEvent whether the record was on s itself or on another stream forked into the capture, in all 6 combinations of blocking/non-blocking streams and global/thread-local/relaxed capture mode (12 of 12 cases). If e was recorded there with the default flag, the wait returns hipErrorOutOfMemory, and when the record was on another stream the graph gets no dependency on it (same-stream order still holds). CUDA 12.9 (V100) returns success in all 24 cases; it orders the consumer after the producer inside the graph only when the record was on s itself (cross-stream: no path, results by timing), so the report is about the crash and the error, not about cross-stream ordering. A hipEventWaitDefault wait in the same places works (edge from the record, right replay results, 24 of 24 cases), so warp-1.15 turns such an external wait into a default wait on HIP, which orders more than CUDA in the cross-stream case. Plain HIP reproducer evt3.hip (record external|default on s or a forked s2, then the wait) in warp-1.15 notes, porting session 6; CUDA table under 'Coordinator: evt3 on CUDA'.",
       "refs": [
         "projects/warp-1.15/notes.md#porting-session-5"
       ],
@@ -123,6 +123,12 @@
           "by": "porter linux-gfx942 (round requested by jeffdaily)",
           "at": "2026-11-30T20:44:48Z",
           "reason": "Review 2026-11-30 (F8): the fault is not limited to the same stream; an external wait from another stream of the capture faults too, and the old text said that one works. Session 6 re-measured it."
+        },
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipStreamWaitEvent(s, e, hipEventWaitExternal) on an event e recorded earlier in the SAME capture fails. If e was recorded with hipEventRecordExternal, the wait segfaults inside hipStreamWaitEvent whether the record was on s itself or on another stream forked into the capture, in all 6 combinations of blocking/non-blocking streams and global/thread-local/relaxed capture mode (12 of 12 cases). If e was recorded there with the default flag, the wait returns hipErrorOutOfMemory and the graph gets no dependency on the record (cross-stream: the waiting kernel has no path from the producer). CUDA captures both. A hipEventWaitDefault wait in the same places works (edge from the record, right replay results, 24 of 24 cases), so warp-1.15 turns such an external wait into a default wait on HIP. Plain HIP reproducer evt3.hip (record external|default on s or a forked s2, then the wait) in warp-1.15 notes, porting session 6; earlier evt.hip in session 5.",
+          "by": "warp-1.15 porter (Claude), session 7, for jeff Daily",
+          "at": "2026-11-30T22:52:56Z",
+          "reason": "'CUDA captures both' overstated CUDA: the coordinator's evt3 run on a V100 (CUDA 12.9) shows CUDA returns success in all 24 cases but orders the consumer inside the graph only when the record was on the waiting stream; the default-record cell also needed the reviewer's F12 qualification"
         }
       ]
     },
@@ -137,6 +143,19 @@
       "status": "filed",
       "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17128",
       "created_at": "2026-11-30T19:35:58Z",
+      "decided": null
+    },
+    {
+      "id": "hip-stream-wait-event-legacy-stream-on-captured-event-accepted",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X: hipStreamWaitEvent(0, e, 0) on the legacy null stream, where e was recorded in an ongoing stream capture, returns hipSuccess for a blocking and a non-blocking capturing stream; the capture stays valid and later legacy-stream work runs eagerly outside the graph (a following hipMemcpyAsync on stream 0 reads stale data). CUDA refuses that wait with cudaErrorStreamCaptureImplicit (906) and invalidates the capture, whatever the capturing stream's flags. warp-1.15 refuses the wait itself on HIP (reports 906 and invalidates the capture with hipEventQuery on the captured event, which HIP refuses with hipErrorCapturedEvent in every capture mode). Plain HIP reproducer rb4.hip in warp-1.15 notes, review 2026-11-30 second round; invalidation probe inv2.hip in porting session 7.",
+      "refs": [
+        "projects/warp-1.15/notes.md#porting-session-7"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-30T22:52:56Z",
       "decided": null
     }
   ]
