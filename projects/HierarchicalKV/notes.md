@@ -1154,3 +1154,7 @@ The 2026-11-25 job directory still exists on this host. Its fork clone holds the
 ### Single-process runs (unmodified 4033ed6)
 
 `timeout -s TERM -k 60 1200 find_or_insert_ptr_test --gtest_filter=FindOrInsertPtrTest.test_find_or_insert_multi_threads`, alone on the card, trivial-kernel check after each: **5 of 5 pass**, 356, 348, 349, 345, 341 s; every check passed at the first try.
+
+### Workaround pairs: the first pair hung, so the loop stopped
+
+`agent_space/hang/wapairs.sh` (two processes of the workaround build's `find_or_insert_ptr_test --gtest_filter=FindOrInsertPtrTest.test_find_or_insert_multi_threads`, the second 20 s after the first, each under `timeout -s TERM -k 60 1200`, trivial-kernel check after the pair, stop at the first pair that does not pass both): **pair 1 hung, both processes**: no gtest result, both stopped by SIGTERM at 1201 s and 1204 s (rc 124), while one process alone takes 341-356 s. GPU `GFX_ACTIVITY` 96 % and 18.7 GB VRAM at 11 min. Both processes held 6 queues on the GPU (5 compute, 1 SDMA) at 60 s, as before. The trivial-kernel check after the pair passed at the first try. **The workaround does not prevent the two-process hang**, so it was not committed (the 30-clean-pairs condition failed at pair 1).
