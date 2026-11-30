@@ -6770,3 +6770,739 @@ sys.exit(1 if fails else 0)
 - gfx90a passes everything at `930d0098` except textures. The 82-pattern set matches gfx942's at this head, plus `example_diffusion_mgpu` (P2P registration, passes). The CPU-only suite is green, and the MFMA path is correct (layouts, checks, tile set) and never slower than scalar where it runs.
 - **Decision needed (Jeff): 3D textures with linear filtering on gfx90a.** HIP refuses them by design (`hip_texture.cpp:85-89`). Options A/B/C are in the finding above; A is recommended. Until then, `Texture3D` with default arguments raises on MI200, and `test_texture` has 14 errors there. Nothing to register as a ROCm defect: it is a documented gfx90a limitation that HIP enforces deliberately.
 - Release-notes items from this run: gfx90a has no 3D linear texture filtering in hardware; shared-memory tiles are limited to 64 KiB on gfx90a (already in the notes text).
+
+## Evidence session (2026-11-20, linux-gfx942, evidence only): test_async copy flake at `7059a340`
+
+Requested by Jeff Daily as an evidence-only fleet job (the porting lock stays with linux-gfx950; no lock taken, no state changed, nothing pushed to the fork). Question: does session 21's Evidence 5 (one XCD's share of the copy kernel's workgroups left unwritten, under a second process on the GPU) occur on an MI300X, which also has 8 XCDs, with the same mod-8 block pattern? **Answer: yes, readily, and with the same pattern.** Every one of the 47 diagnosed failing subset tests (plus the 2 the full suite itself hit) has exactly one mod-8 class of 256-element blocks persistently wrong (in whole blocks where the stale data is zero); it needs a second process on the same GPU (0/30 alone, 0/160 with the same load on another GPU); the standalone `copy_flake` program still does not reproduce it (0 in 27,000 iterations under the same load).
+
+### Host and build
+
+- GPU: AMD Instinct MI300X HF (gfx942:sramecc+:xnack-, 304 CUs, 192 GiB, device id 0x74a9), accelerator partition SPX, memory partition NPS1 (so one device = 8 XCDs, as on the MI355X); VBIOS version 00151101. Dispatcher pin `HIP_VISIBLE_DEVICES=4` kept; every GPU run under `ulimit -c 0`.
+- Kernel 6.8.0-110-generic, amdgpu driver 6.16.13 (`/sys/module/amdgpu/version`; amd-smi 27.1.0, whose host ROCm reports 10.1.0, not used by the runs).
+- Job venv (`$FLEET_VENV`, Python 3.11.17, numpy 1.26.4) had ROCm 10.1 wheels; `$FLEET_VENV/bin/pip install "rocm[devel]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` -> rocm, rocm-sdk-core, rocm-sdk-devel 10.2.0 (`python -m rocm_sdk version` 10.2.0; the venv's 10.1 `rocm-sdk-libraries` and `rocm-sdk-device-*` packages stayed, Warp loads neither). Warp banner: "ROCm 10.2, HIP runtime 7.17"; `runtime.rocm_version` (10, 2), `hip_version` (7, 17).
+- Fork clone `git clone --branch release/1.14.0.amd0 https://github.com/AMD-Ecosystem/warp.git w; git -C w checkout 7059a340`; build `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112` (112 = physical cores = `MAX_JOBS`): "Warp build succeeded" in 43 s. Only tracked change in the clone: the scratch diagnostic (below), never committed.
+- `amd-smi process -g 4`: before the runs "No running processes detected" (unlike session 21's GPU 1 on the MI355X, no outside process shared the device, so "alone" here is truly alone); during the load runs only this job's 8 `copy_flake load` processes (2.2 GB each) and the subset; during the suite runs only the suite's workers and the subset. GPU 0 had another job's process throughout; GPU 5 (used for step 4) was idle before it.
+
+### Diagnostic
+
+Session 21's scratch diagnostic applied to `w/warp/tests/cuda/test_async.py`, extended (still scratch, never committed) to save every failing test's reads to an `.npz` (`dst` first read `x1`, second read `x2`, read after `wp.synchronize()` `x3`, the reference `src.numpy()` and, from load run 49 on, a second `src.numpy()`) and to analyse them against the expected values `arange(offset, offset + n)`. That matters: **in 10 of the 47 diagnosed subset failures (and 1 of the suite's own 2) the wrong array is the reference, not `dst`.** `src` is strided, so `src.numpy()` runs the same strided-to-contiguous copy kernel into a staging buffer and copies that to the host; the zeros are in that staging copy, and a second `src.numpy()` is correct every time (8/8 where it was taken, the suite's `fi2fi` included). So the fault is in the strided copy kernel's output wherever it runs (also `fi2fi` and an `s2s` grad copy in the full suite), not in the `dst` allocation.
+
+Scripts (adapted `flake_b.sh`, `flake_c.sh` = `flake_a.sh` that restarts the suite until N subset runs are done, `cf_load.sh`, the analysis scripts) and the diagnostic diff: `notes-evidence-gfx942-flake-scripts.md`.
+
+### Results (subset = `python -m warp.tests -s autodetect -p test_async.py -k s2f_d2d -k s2c_d2d`, 192 tests)
+
+| condition | command | failing runs | failing tests | mean subset time |
+|---|---|---|---|---|
+| alone | `flake_b.sh $PWD/w $PWD/logs/alone 0 30` | **0 / 30** | 0 | 8.0 s |
+| 8 `copy_flake load` (4 streams each) on the same GPU | `flake_b.sh $PWD/w $PWD/logs/load8 8 160` | **17 / 160** | 18 of 30,720 | 11.6 s |
+| beside the full default suite on the same GPU | `flake_c.sh $PWD/w $PWD/logs/suite 60` | **18 / 60** | 29 of 11,520 | 16.5 s |
+| 8 `copy_flake load` on GPU 5, subset on GPU 4 | `flake_b.sh $PWD/w $PWD/logs/load8_gpu5 8 160 5` | **0 / 160** | 0 | 10.8 s |
+| `copy_flake check` (no Warp) with 8 load processes on the same GPU | `cf_load.sh 2000`, `cf_load.sh 20000`, `cf_load.sh 5000 pool` | 0 wrong of 2,000 + 20,000 + 5,000 iterations | | |
+
+The full suite beside the subset (suite 1 of the suite condition, `HIP_VISIBLE_DEVICES=4`): **Ran 7557 tests in 858.5 s, FAILED (failures=2, skipped=113)**; the two failures are the same defect in the suite's own `test_async`: `test_copy_fi2fi_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_Graph_AccessSrcDst` (reference read-back, 124,928 wrong = class 3 mod 8, 488/488 whole blocks) and `test_copy_s2s_d2d_SrcPoolOn_DstPoolOff_NoStream_Grad_Graph_AccessDstSrc` (the grad comparison, 125,184 = 489 x 256 mismatched; not instrumented). (113 skips against 81 on gfx950 not examined; not this session's question.) The second suite instance was killed when the 60 subset runs were done.
+
+### Every failure
+
+"class r mod 8: a/b blocks" = wrong 256-element blocks with block index = r (mod 8), a of the b blocks in that class; "whole" = all 256 (or the 64 of the tail block 3906) elements wrong. The grid is 3907 blocks of 256 threads for n = 1,000,000. Where the stale data is non-zero (an earlier test's values at the same address), elements whose stale value happens to equal the expected one count as right, so blocks show as partial.
+
+**Load condition (8 `copy_flake load` on the same GPU), 17 failing runs, 18 failing tests:**
+
+| run | test (`test_copy_` omitted) | mismatched | wrong read, persistent mod-8 class, blocks |
+|---|---|---|---|
+| 6 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth` | 236416 | (no dump yet; from the printed diagnostic) source read-back wrong (the wrong `dst` values equal the expected ones, the reference holds zeros); 489 whole blocks, i.e. one full class of 489 (0, 1 or 2; the class is not printed), plus 913 partial blocks in classes 0-4, 6 |
+| 7 | `s2c_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessNone` | 86064 | (no dump yet) dst 86064 -> 59392 after re-read/sync; first read also partial blocks in classes 0, 7 (cleared on re-read); class 3 mod 8: 232/488 blocks, 232 whole, blocks 2051..3899 |
+| 15 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessNone` | 247872 | (no dump yet) dst 247872 -> 124928 after re-read/sync; first read also partial blocks in all other classes (cleared on re-read); class 5 mod 8: 488/488 blocks, 488 whole |
+| 42 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessDstSrc` | 248896 | source read-back wrong (248896) class 6 mod 8: 488/488 blocks, 456 whole, blocks 6..3902; other classes partial: [0, 1, 2, 3, 4, 5, 7] |
+| 48 | `s2f_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst` | 207104 | source read-back wrong (207104) class 1 mod 8: 489/489 blocks, 489 whole, blocks 1..3905; other classes partial: [0, 2, 3, 4, 6] |
+| 67 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessDstSrc` | 210944 | source read-back wrong (210944); re-read ok class 6 mod 8: 488/488 blocks, 457 whole, blocks 6..3902; other classes partial: [0, 1, 2, 3, 4, 5, 7] |
+| 83 | `s2f_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst` | 124928 | source read-back wrong (124928); re-read ok class 4 mod 8: 488/488 blocks, 488 whole, blocks 4..3900 |
+| 94 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessDstSrc` | 240320 | source read-back wrong (240320); re-read ok class 4 mod 8: 488/488 blocks, 488 whole, blocks 4..3900; other classes partial: [1, 3, 5, 7] |
+| 103 | `s2f_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst` | 250368 | dst 250368 -> 125184 after re-read/sync; first read also class [1] (cleared on re-read); class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 103 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessNone` | 247872 | source read-back wrong (247872); re-read ok class 3 mod 8: 488/488 blocks, 488 whole, blocks 3..3899; other classes partial: [1, 5, 6, 7] |
+| 111 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessDstSrc` | 250368 | dst 250368 -> 125184 after re-read/sync; first read also class [1] (cleared on re-read); class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 116 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth` | 226432 | source read-back wrong (226432); re-read ok class 4 mod 8: 488/488 blocks, 488 whole, blocks 4..3900; other classes partial: [1, 3, 5, 6, 7] |
+| 120 | `s2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessNone` | 119040 | dst 119040 -> 59392 after re-read/sync; first read also class [1] (cleared on re-read); class 6 mod 8: 232/488 blocks, 232 whole, blocks 2054..3902 |
+| 130 | `s2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessNone` | 124928 | dst 124928 -> 124928 after re-read/sync; class 6 mod 8: 488/488 blocks, 488 whole, blocks 6..3902 |
+| 137 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessDstSrc` | 248896 | source read-back wrong (248896); re-read ok class 6 mod 8: 488/488 blocks, 456 whole, blocks 6..3902; other classes partial: [0, 1, 2, 3, 4, 5, 7] |
+| 146 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth` | 249920 | source read-back wrong (249920); re-read ok class 4 mod 8: 488/488 blocks, 488 whole, blocks 4..3900; other classes partial: [1, 3, 5, 6, 7] |
+| 149 | `s2c_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_Graph_AccessNone` | 212864 | dst 212864 -> 124928 after re-read/sync; first read also class [1, 5, 6, 7] (cleared on re-read); class 3 mod 8: 488/488 blocks, 488 whole, blocks 3..3899 |
+| 160 | `s2c_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_NoGraph_AccessBoth` | 249984 | dst 249984 -> 124992 after re-read/sync; first read also class [1, 3, 4, 5, 7] (cleared on re-read); class 2 mod 8: 489/489 blocks, 489 whole, blocks 2..3906 |
+
+**Beside the full default suite on the same GPU, 18 failing runs, 29 failing tests:**
+
+| run | test (`test_copy_` omitted) | mismatched | wrong read, persistent mod-8 class, blocks |
+|---|---|---|---|
+| 2 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessNone` | 125184 | dst 125184 -> 125184 after re-read/sync; class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 4 | `s2f_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_Graph_AccessDstSrc` | 249856 | dst 249856 -> 124928 after re-read/sync; first read also class [6] (cleared on re-read); class 5 mod 8: 488/488 blocks, 488 whole, blocks 5..3901 |
+| 6 | `s2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessBoth` | 250112 | dst 250112 -> 124928 after re-read/sync; first read also class [1] (cleared on re-read); class 6 mod 8: 488/488 blocks, 488 whole, blocks 6..3902 |
+| 7 | `s2f_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth` | 250368 | dst 250368 -> 125184 after re-read/sync; first read also class [1] (cleared on re-read); class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 10 | `s2c_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_NoGraph_AccessSrcDst` | 125184 | dst 125184 -> 125184 after re-read/sync; class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 10 | `s2f_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessNone` | 250368 | dst 250368 -> 125184 after re-read/sync; first read also class [1] (cleared on re-read); class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 16 | `s2c_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst` | 124992 | dst 124992 -> 124992 after re-read/sync; class 2 mod 8: 489/489 blocks, 489 whole, blocks 2..3906 |
+| 17 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessSrcDst` | 124992 | dst 124992 -> 124992 after re-read/sync; class 2 mod 8: 489/489 blocks, 489 whole, blocks 2..3906 |
+| 17 | `s2f_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessBoth` | 250368 | dst 250368 -> 125184 after re-read/sync; first read also class [1] (cleared on re-read); class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 18 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_Graph_AccessDstSrc` | 125184 | dst 125184 -> 125184 after re-read/sync; class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 18 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_Graph_AccessNone` | 125184 | dst 125184 -> 125184 after re-read/sync; class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 19 | `s2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_NoGraph_AccessDstSrc` | 249920 | dst 249920 -> 124992 after re-read/sync; first read also class [3] (cleared on re-read); class 2 mod 8: 489/489 blocks, 489 whole, blocks 2..3906 |
+| 19 | `s2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_NoGraph_AccessNone` | 249920 | dst 249920 -> 124992 after re-read/sync; first read also class [3] (cleared on re-read); class 2 mod 8: 489/489 blocks, 489 whole, blocks 2..3906 |
+| 22 | `s2c_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_Graph_AccessSrcDst` | 124928 | dst 124928 -> 124928 after re-read/sync; class 3 mod 8: 488/488 blocks, 488 whole, blocks 3..3899 |
+| 24 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_Graph_AccessBoth` | 125184 | dst 125184 -> 125184 after re-read/sync; class 1 mod 8: 489/489 blocks, 489 whole, blocks 1..3905 |
+| 33 | `s2c_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_Graph_AccessSrcDst` | 1227 | dst 1227 -> 1227 after re-read/sync; class 0 mod 8: 15/489 blocks, 0 whole, blocks 0..344 (gaps) |
+| 33 | `s2c_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone` | 4876 | dst 4876 -> 4876 after re-read/sync; class 0 mod 8: 36/489 blocks, 8 whole, blocks 0..688 (gaps) |
+| 33 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessNone` | 6656 | dst 6656 -> 6656 after re-read/sync; class 5 mod 8: 26/488 blocks, 26 whole, blocks 5..205 |
+| 34 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_Graph_AccessBoth` | 8192 | dst 8192 -> 8192 after re-read/sync; class 0 mod 8: 32/489 blocks, 32 whole, blocks 0..248 |
+| 34 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessBoth` | 11008 | dst 11008 -> 11008 after re-read/sync; class 5 mod 8: 43/488 blocks, 43 whole, blocks 5..341 |
+| 34 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessNone` | 124992 | dst 124992 -> 124992 after re-read/sync; class 2 mod 8: 489/489 blocks, 489 whole, blocks 2..3906 |
+| 34 | `s2f_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth` | 124928 | dst 124928 -> 124928 after re-read/sync; class 5 mod 8: 488/488 blocks, 488 whole, blocks 5..3901 |
+| 34 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone` | 124928 | dst 124928 -> 124928 after re-read/sync; class 5 mod 8: 488/488 blocks, 488 whole, blocks 5..3901 |
+| 35 | `s2f_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessDstSrc` | 249856 | dst 249856 -> 124928 after re-read/sync; first read also class [6] (cleared on re-read); class 5 mod 8: 488/488 blocks, 488 whole, blocks 5..3901 |
+| 45 | `s2f_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessNone` | 250368 | dst 250368 -> 125184 after re-read/sync; first read also class [1] (cleared on re-read); class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 48 | `s2c_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessBoth` | 124928 | dst 124928 -> 124928 after re-read/sync; class 4 mod 8: 488/488 blocks, 488 whole, blocks 4..3900 |
+| 50 | `s2c_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth` | 125184 | dst 125184 -> 125184 after re-read/sync; class 0 mod 8: 489/489 blocks, 489 whole, blocks 0..3904 |
+| 57 | `s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessBoth` | 124928 | dst 124928 -> 124928 after re-read/sync; class 5 mod 8: 488/488 blocks, 488 whole, blocks 5..3901 |
+| 57 | `s2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth` | 250112 | dst 250112 -> 124928 after re-read/sync; first read also class [0] (cleared on re-read); class 7 mod 8: 488/488 blocks, 488 whole, blocks 7..3903 |
+
+### Reading
+
+- **Same defect, same pattern as gfx950.** In all 47 diagnosed failing subset tests exactly one block class mod 8 stays wrong after a re-read and a `wp.synchronize()`. In 40 it is that class's whole share of the copy (488 or 489 blocks, the 125,184 / 124,992 / 124,928 counts of session 21); in the rest it is a contiguous part of the class: blocks 2051..3899 and 2054..3902 (232 blocks each, i.e. exactly the class blocks after block 2048 = 2 MiB into the array), or the class's first 26, 32 or 43 blocks (blocks 5..205, 0..248, 5..341), or class-0 blocks with non-zero stale data (1,227 and 4,876 wrong). Nothing narrower fits: for the persistent reads the printed residues are one value mod 2, 4 and 8, two mod 16 and 38 mod 304 (one block per CU), i.e. exactly one mod-8 class. The class varies (0-7 all seen), as expected if the XCD varies.
+- **A second, transient class.** In 17 of the 37 `dst` failures the first read has a second class wrong too (whole blocks, or partial), which is correct on the second read without any synchronization in between: those workgroups' data reached memory late, after the host copy of the first read; the persistent class never arrives. When the reference read-back is the wrong array (read only once), the same shape appears: one class whole plus partial blocks in other classes.
+- **Same-device only.** 0/160 with the identical 8-process load on another GPU of the host versus 17/160 on the same GPU (and 0/30 alone), so it is contention on the device, not host load. The suite beside the subset gave the highest rate (18/60), unlike session 21's instrumented suite run on gfx950 (0/225).
+- `amd-smi process` snapshots during the loaded runs show non-zero `EVICTED_TIME` for some of the processes on GPU 4 (24 ms to 13 s), i.e. queue evictions happened while the copies ran; whether one coincides with a failure was not measured (the snapshots are every 10 or 25 runs). Together with the "class blocks after the 2 MiB boundary" and "first N class blocks" cases, it points at the per-XCD handling of one dispatch around a preemption, eviction or translation change, rather than at Warp's synchronization: a late or missing write-back of one XCD's L2 or a stale per-XCD translation would both give one XCD's share and keep the stale data across a device synchronize. This is a reading, not a finding.
+- **Not gfx950-specific**: it follows the 8-XCD hardware (gfx942 and gfx950). The single-XCD controls (gfx90a: one die per device; gfx1100) are still open, as is a Warp-free reproducer: `copy_flake` under the same load gave 0 in 27,000 iterations, so the difference is in what Warp does around the copy (its library kernel, staging buffers from its allocator, graphs and memory pools in neighbouring tests, more streams and events), not in the bare kernel-then-D2H sequence.
+
+### For Jeff (no decision taken here)
+
+- Option (a) of session 21's question 7 is answered for gfx942: same defect, so it is not an MI355X-only risk; the release-blocking wrong-result risk applies to MI300X as well. A run on gfx90a and gfx1100 would show whether single-XCD devices are immune.
+- Option (b) (API trace of a failing run for a Warp-free reproducer) is easier here than on gfx950: about one failing run in nine under 8 load processes, one in three beside the suite, ~10-17 s per run, and the device is otherwise idle.
+
+## Evidence session (2026-11-20, linux-gfx90a, evidence only): test_async copy flake at `7059a340`
+
+Requested by Jeff Daily as an evidence-only fleet job (the porting lock stays with linux-gfx950; no lock taken, no project state changed, nothing pushed to the fork). Question: does session 21's Evidence 5 (one XCD's share of the strided copy kernel's workgroups left unwritten while a second process uses the GPU) occur at all on a device with one die? **Answer: no, not observed.** 0 failing runs of 250 (0 of 48,000 subset tests) across alone, 8 `copy_flake load` processes and a full suite beside it, under the same conditions that fail readily on gfx942 (17/160 and 18/60, previous section) and on gfx950 (session 21).
+
+### Host and build
+
+- GPU: AMD INSTINCT MI250 (MCM) OAM (amd-smi market name "AMD Instinct MI250X / MI250", device id 0x740c, part 113-D65209-073), gfx90a:sramecc+:xnack-. Each device is one GCD: 104 CUs, 64 GiB, one L2 (so an MI250 rather than an MI250X, which has 110 CUs per GCD; the same die either way). 4 devices on the host (2 OAM packages). Dispatcher pin `HIP_VISIBLE_DEVICES=0` kept; every GPU run under `ulimit -c 0`.
+- Kernel 6.8.0-101-generic, amdgpu driver 6.16.6 (`/sys/module/amdgpu/version`; amd-smi 27.1.0, whose host ROCm reports 10.1.0, not used by the runs).
+- Job venv (`$FLEET_VENV`, Python 3.11.17, numpy 1.26.4) had ROCm 10.1 wheels; `$FLEET_VENV/bin/pip install "rocm[devel]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` -> rocm, rocm-sdk-core, rocm-sdk-devel 10.2.0 (`python -m rocm_sdk version` 10.2.0; the venv's 10.1 `rocm-sdk-libraries` and `rocm-sdk-device-*` stayed, Warp loads neither). Warp banner: "Warp 1.14.0+rocm10.2.0 ... ROCm 10.2, HIP runtime 7.17", device "AMD Instinct MI250X / MI250" (64 GiB, gfx90a:sramecc+:xnack-, mempool enabled).
+- Fork clone: `git clone --branch release/1.14.0.amd0 https://github.com/AMD-Ecosystem/warp.git warp; git -C warp checkout 7059a340`. Build (in `utils/timeit.sh warp-1.14 build`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a -j 128` (128 = physical cores = `MAX_JOBS`): "Warp build succeeded" in 62 s; warp.so 6,409,032 bytes. Only tracked change in the clone: the scratch diagnostic, never committed (`git status --porcelain`: ` M warp/tests/cuda/test_async.py`).
+- `copy_flake.hip` unchanged from session 21, `hipcc -O2 --offload-arch=gfx90a` from the 10.2 SDK; `copy_flake check 50` alone: 0 wrong.
+- `amd-smi process`: before the runs "No running processes detected" on all 4 devices (10 MB VRAM used each), so "alone" is truly alone and no outside process shared GPU 0 at any point; during the load condition exactly this job's 8 `copy_flake load` processes (1.1 GB each, at start and at run 80) plus the subset, GFX activity 99%; during the suite condition 9-10 processes (the suite's workers and the subset). No process left on GPU 0 afterwards.
+
+### Diagnostic
+
+Session 21's scratch diagnostic applied to `warp/tests/cuda/test_async.py` (first read, second read, read after `wp.synchronize()`, wrong-index range), extended with a second line that reports, for the wrong 256-element blocks, whether they are whole blocks and which moduli (2-8, 16) give a constant block-index residue, so a single-die pattern other than mod 8 (e.g. per shader engine) would have been named. It never fired: no run had a mismatch. A mismatch in the reference read-back (`src.numpy()`, which runs the same strided copy kernel; the gfx942 session found 10 of 47 failures there) would also have failed the assertion and printed, so neither array was ever wrong. Scripts and the diff: `notes-evidence-gfx90a-flake-scripts.md`.
+
+### Results (subset = `python -m warp.tests -s autodetect -p test_async.py -k s2f_d2d -k s2c_d2d`, 192 tests per run, every run "Ran 192 tests")
+
+| condition | command | failing runs | failing tests | mean subset time |
+|---|---|---|---|---|
+| alone | `flake_b.sh <job>/warp <job>/flk/c1_alone 0 30` | **0 / 30** | 0 of 5,760 | 13.8 s |
+| 8 `copy_flake load` (4 streams each) on the same GPU | `flake_b.sh <job>/warp <job>/flk/c2_load8 8 160` (05:52-07:02 UTC; 8/8 load processes alive at the end) | **0 / 160** | 0 of 30,720 | 25.1 s |
+| beside the full default suite on the same GPU | `flake_a.sh <job>/warp <job>/flk/c3_suite 60` (07:02-07:25 UTC) | **0 / 60** | 0 of 11,520 | 20.0 s |
+| supplementary, no Warp: `copy_flake check` with 8 `copy_flake load` (4 streams) on the same GPU | `copy_flake check 2000`, `copy_flake check 2000 pool` | 0 wrong of 2,000 + 2,000 iterations | | |
+
+The suite beside the subset (suite 1, GPU 0): **Ran 7559 tests in 1091.5 s, OK (skipped=110)**, its own `test_async` included (on gfx942 the same suite run hit the defect twice). Suite 2 was started when suite 1 ended and killed when the 60 subset runs were done. The 7559 tests and 110 skips against gfx950's 7557 and 81 were not examined (not this session's question).
+
+The load was heavier relative to the device than on gfx942 (subset 25.1 s under load against 13.8 s alone, 1.8x; gfx942 11.6 s against 8.0 s, 1.45x), so the zero is not a lighter load. Against gfx942's rates, 0/160 has probability (1 - 17/160)^160 = 1.6e-8 and 0/60 has (1 - 18/60)^60 = 5e-10 if the rate were the same here.
+
+Step 4 of the request (`copy_flake check 2000` under load and the load on another GPU) applied only if it reproduced; it did not, so no other GPU was used. The `copy_flake check` row above is extra, on GPU 0 only.
+
+### Every failure
+
+None.
+
+### For Jeff (no decision taken here)
+
+- With gfx942 (8 XCDs) failing and gfx90a (one die, one L2) clean under the same subset, load and suite, the defect follows the multi-XCD devices: consistent with session 21's reading of one XCD's L2 lines for the buffer being lost or written back late. It does not rule out a gfx94x/gfx950 code-generation or runtime difference (gfx90a takes other code paths in both); a gfx942 run in CPX mode (one XCD per device) would separate the two on the same chip, if that host can be repartitioned (a host-wide change, not mine to make).
+- gfx1100 (one XCD, wave32) was not run here.
+
+## Evidence session 2 (2026-11-20, linux-gfx942): narrowing the copy flake
+
+Requested by Jeff Daily, same evidence-only job as the section above (lock with linux-gfx950, no state change, nothing pushed to the fork; `HIP_VISIBLE_DEVICES=4` kept, `ulimit -c 0` on every GPU run; background processes started and stopped by recorded PID, never by pattern). Same clone `agent_space/w` at `7059a340`, same venv (ROCm 10.2, HIP runtime 7.17), same driver (amdgpu 6.16.13). Host module parameters, for the record: `mtype_local=0` (MTYPE_RW for local VRAM), `cwsr_enable=1`, `noretry=1`, `sched_policy=0` (HWS), `mes=0`.
+
+**Result: a Warp-free reproducer exists.** `copy_flake2.hip` (below), about 120 lines of plain HIP following Warp's per-iteration call sequence, fails 8 times in 40,000 iterations under 8 `copy_flake load` processes, with the same signature: exactly one mod-8 class of 256-thread blocks (all 488 or 489 of them, 124,928 or 125,184 floats) left as zeros for good. It needs both (a) the destination allocated with `hipMalloc` at the address of a buffer that was `hipFree`d just before (0/40,000 when the destination is allocated before the free, so the address is not reused), and (b) other processes working on the same GPU (0/40,000 alone, 0/40,000 with one load process). Registered as deferred item `hip-mi300-xcd-lost-writes-after-free-realloc` (rocm-bug-report, not drafted, not filed).
+
+### Step 1: the call sequence
+
+`AMD_LOG_LEVEL=3 AMD_LOG_MASK=1` on 4 iterations of `loop.py` (the test's `s2c_d2d` body: source pool off, destination pool off, Warp's default stream, no graph), log `agent_space/e2/logs/trace3.log`. The per-iteration sequence (S = Warp's device stream from `hipStreamCreateWithPriority(&s, 0, 0)`, e = `hipEventCreateWithFlags(.., hipEventDisableTiming)`):
+
+```
+hipMalloc(4000000)                     -> A = 0x...1fa00000         (wp.array(data=src): contiguous copy of the source)
+hipMemcpyAsync(A <- pageable, 4000000, H2D, S)
+hipMalloc(8000000)                     -> Y = 0x...1de00000         (wp.zeros with stride 8 B: the strided source)
+hipLaunchKernel(fill kernel,  {3907}, {256}, S)                     (zero every 2nd float of Y)
+hipLaunchKernel(array_copy_1d_kernel, {3907}, {256}, S)             (A -> Y, dst stride 8)
+hipFree(A)                                                          <- no synchronize before it; hipFree synchronizes implicitly
+hipMalloc(4000000)                     -> D = 0x...1fa00000 = A     (the destination, pool off)
+hipMemcpyAsync(D <- pageable zeros, 4000000, H2D, S)
+hipDeviceSynchronize()
+hipLaunchKernel(array_copy_1d_kernel, {3907}, {256}, S)             (Y -> D, src stride 8: the copy under test)
+hipStreamSynchronize(S)
+hipEventRecord(e, S); hipStreamWaitEvent(null stream, e)
+hipMemcpyAsync(pageable <- D, 4000000, D2H, null stream)            (dst.numpy(); returns after the copy)
+hipFree(D); hipFree(Y)
+```
+
+So the destination always gets the address the source's temporary `A` had a moment earlier: `A` was written by an H2D copy, read by every XCD in the `A -> Y` kernel, then freed (with that kernel possibly still in flight; `hipFree` waits). The subset's `copy_template` makes the same calls in the same order (`as_strided_array` builds `A` and `Y`, frees `A`, then `dst_ctor` allocates the destination). Session 21's `copy_flake.hip` allocated its destination before freeing its `a`, so its destination never reused an address, which is why it never failed. A trace of a *failing* subset run was not taken: the loop and the reproducer fail with the same signature, so no further trace was needed.
+
+### Step 2: narrowing inside Warp (`loop.py`, under 8 `copy_flake load` processes, 4 streams each)
+
+`loop.py` is session 21's `s2c_loop.py` with switches that remove one ingredient each, plus a fuller diagnostic. Every iteration hipMallocs and frees as above. Session 21's `s2c_loop.py` itself: 5 of 20,000 wrong with the source pool off, 0 of 20,000 with it on.
+
+| variant (`ablate.sh 40000 <label> <option>`) | wrong iterations |
+|---|---|
+| baseline (4 runs: 30,000, 30,000, 30,000, 40,000) | 6, 4, 1, 5 = **16 / 130,000** (about 1 in 8,000) |
+| `keep`: no free/realloc of `dst` and the strided source between iterations | **0 / 40,000** |
+| `pool_dst`: destination from the mempool (`hipMallocAsync`) | **0 / 40,000** |
+| `pool_src`: source temporaries from the mempool, destination still `hipMalloc` | **0 / 40,000** (and 0 / 20,000 with `s2c_loop.py`) |
+| `kernel_zero`: destination zero-filled by `wp.zeros` (Warp's memset kernel) instead of the pageable H2D copy | 10 / 40,000 |
+| `sync_before_copy`: an extra `wp.synchronize_device()` right before the copy | 1 / 40,000 |
+| `rtc`: the copy by a hipRTC-compiled Warp kernel instead of the library's `array_copy_1d_kernel` | 5 / 40,000 |
+
+At the baseline rate a variant would show about 5 failures in 40,000, so 0 means a chance of about 0.4 % that the ingredient is not needed (0.02 % for `pool_src` over 60,000). Needed: the free and re-`hipMalloc` of the destination, at the address the source temporaries just used. Not needed: how the destination is zeroed, an extra synchronize, which kernel (library or hipRTC) does the copy.
+
+**What the XCDs see.** On a failure `loop.py` re-reads, synchronizes, and runs device-side checks in which block b reads block b + s (s = 0..7). Since blocks are dealt round robin to the 8 XCDs, each shift puts the reader of class c on a different XCD. Logs `agent_space/e2/logs/abl_base*.log`, `abl_kernel_zero.log`:
+- After `hipDeviceSynchronize()` the XCDs disagree about the same memory. In the first failures (`loop_base.log`, iterations 5141, 12450, 19016, 20024, 23530) a reader with shift 0 (the XCD that wrote the class) counted 0 wrong, while every other shift counted that class fully wrong. With shift 1, the writing XCD reading the *next* class also saw part of it wrong (58,944 to 100,352 floats). `copy_flake2` shows the same (for example iteration 6729 of `cf2_load8.log`: shift 2 sees class 4 correct, shifts 0, 1 and 3-7 see it wrong).
+- The wrong count can grow after the copy has finished: `abl_base3.log` iteration 6403 read 12,352 wrong, then 56,128 on the second read, then 124,928 (the whole class) after a device synchronize and 1 s. So the correct data first reached memory and was later overwritten with zeros, in exactly that XCD's blocks. Conversely, the second partial class seen in many first reads clears on a re-read.
+- By value (a gather kernel), the bad class reads as zeros, never as the previous iteration's values or anything else.
+
+Reading (hypothesis): one XCD's cached copy of the reused range is out of step with memory after the free/re-allocation, either stale lines in that XCD's L2 for the old buffer written back late, or a stale per-XCD translation. Either is below the HIP API. The two session-1 failures that lost only the class blocks after block 2048 (= 2 MiB into a 2 MiB-aligned buffer) fit a per-2 MiB-page effect. In every `copy_flake2` failure the destination is 2 MiB-aligned (4,000,000 B spans two 2 MiB pages) and the whole class was lost across both pages, so 2 MiB alignment is common but no boundary condition was isolated.
+
+### Step 3: the Warp-free reproducer
+
+`copy_flake2.hip` follows the trace exactly: Warp's `array_copy_1d_kernel` body (memcpy of `elem_size` bytes through `size_t` strides), 3907 x 256 launches with `<<<>>>` (= `hipLaunchKernel`, as Warp's library launches its kernels; the hipRTC module path is not needed, see `rtc` above), a fill kernel for the strided source, the same stream and event flags, the same order of frees and allocations, the pageable H2D and D2H copies, `hipDeviceSynchronize` before the copy and the event wait before the read-back.
+
+```
+// copy_flake2.hip
+// copy_flake2: Warp's per-iteration HIP call sequence for test_async's s2c_d2d copy (from an AMD_LOG_LEVEL=3 trace of
+// warp 1.14 at 7059a340), with Warp's array_copy_1d_kernel body, 3907 x 256 launches and its stream setup:
+//   A = hipMalloc(n*4); hipMemcpyAsync(A <- pageable src, H2D, S)
+//   Y = hipMalloc(2n*4); fill kernel (zero every 2nd float of Y) on S; copy kernel A -> Y (stride 8 B) on S
+//   hipFree(A)                                   <- no explicit sync: relies on hipFree's implicit synchronization
+//   D = hipMalloc(n*4)  (normally returns A's address); hipMemcpyAsync(D <- pageable zeros, H2D, S)
+//   hipDeviceSynchronize(); copy kernel Y -> D on S; hipStreamSynchronize(S)
+//   hipEventRecord(e, S); hipStreamWaitEvent(null, e); hipMemcpyAsync(pageable out <- D, D2H, null); check out
+//   hipFree(D); hipFree(Y)
+// S = hipStreamCreateWithPriority(0, 0), e = hipEventCreateWithFlags(hipEventDisableTiming).
+// Usage: copy_flake2 <iterations> [noreuse] [syncfree] [memsetfill]
+//   noreuse: allocate D before freeing A, so D never gets A's address; syncfree: hipDeviceSynchronize() before hipFree(A);
+//   memsetfill: zero D with hipMemsetAsync on S instead of the pageable H2D copy
+// On a mismatch: wrong count per (block % 8) for the first read, a second read, a read after hipDeviceSynchronize,
+// and a device-side count by a kernel whose block b reads block b + s (s = 0..7).
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <unistd.h>
+#define CK(x) do { hipError_t e_ = (x); if (e_ != hipSuccess) { printf("%s:%d %s -> %s\n", __FILE__, __LINE__, #x, hipGetErrorString(e_)); exit(2); } } while (0)
+
+static __global__ void array_copy_1d_kernel(void* dst, const void* src, size_t dst_stride, size_t src_stride,
+                                            const int* dst_indices, const int* src_indices, size_t n, size_t elem_size)
+{
+    size_t i = size_t(blockIdx.x) * size_t(blockDim.x) + size_t(threadIdx.x);
+    if (i < n) {
+        size_t src_idx = src_indices ? src_indices[i] : i;
+        size_t dst_idx = dst_indices ? dst_indices[i] : i;
+        const char* p = (const char*)src + src_idx * src_stride;
+        char* q = (char*)dst + dst_idx * dst_stride;
+        memcpy(q, p, elem_size);
+    }
+}
+
+static __global__ void fill_strided(float* dst, size_t stride_elems, size_t n)
+{
+    size_t i = size_t(blockIdx.x) * size_t(blockDim.x) + size_t(threadIdx.x);
+    if (i < n)
+        dst[i * stride_elems] = 0.0f;
+}
+
+static __global__ void count_wrong(const float* d, float off, int shift, int n, int* wrong)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        int j = (i + shift * 256) % n;
+        if (d[j] != off + float(j))
+            atomicAdd(&wrong[(j / 256) % 8], 1);
+    }
+}
+
+static void classes(const float* x, const float* ref, int n, int* cnt, int* tot)
+{
+    memset(cnt, 0, 8 * sizeof(int)); *tot = 0;
+    for (int i = 0; i < n; ++i) if (x[i] != ref[i]) { cnt[(i / 256) % 8]++; (*tot)++; }
+}
+
+int main(int argc, char** argv)
+{
+    const int n = 1000000; const int blocks = (n + 255) / 256;
+    int iters = argc > 1 ? atoi(argv[1]) : 1000;
+    bool noreuse = false, syncfree = false, memsetfill = false;
+    for (int a = 2; a < argc; ++a) {
+        if (!strcmp(argv[a], "noreuse")) noreuse = true;
+        else if (!strcmp(argv[a], "syncfree")) syncfree = true;      // hipDeviceSynchronize() before hipFree(A)
+        else if (!strcmp(argv[a], "memsetfill")) memsetfill = true;  // zero D with hipMemsetAsync instead of a pageable H2D copy
+    }
+    hipStream_t S; CK(hipStreamCreateWithPriority(&S, 0, 0));
+    hipEvent_t ev; CK(hipEventCreateWithFlags(&ev, hipEventDisableTiming));
+    int* wrong; CK(hipMalloc(&wrong, 8 * sizeof(int)));
+    int bad = 0, reused = 0;
+    for (int it = 0; it < iters; ++it) {
+        float off = float(it * 7 % 1000);
+        float* src = (float*)malloc(n * 4); for (int i = 0; i < n; ++i) src[i] = off + float(i);
+        float* zeros = (float*)calloc(n, 4);
+        float *A, *Y, *D;
+        CK(hipMalloc(&A, n * 4));
+        CK(hipMemcpyAsync(A, src, n * 4, hipMemcpyHostToDevice, S));
+        CK(hipMalloc(&Y, 2 * (size_t)n * 4));
+        fill_strided<<<blocks, 256, 0, S>>>(Y, 2, n);
+        array_copy_1d_kernel<<<blocks, 256, 0, S>>>(Y, A, 8, 4, nullptr, nullptr, n, 4);
+        if (syncfree) CK(hipDeviceSynchronize());
+        if (noreuse) { CK(hipMalloc(&D, n * 4)); CK(hipFree(A)); }
+        else { CK(hipFree(A)); CK(hipMalloc(&D, n * 4)); }
+        if (D == A) ++reused;
+        if (memsetfill) CK(hipMemsetAsync(D, 0, n * 4, S));
+        else CK(hipMemcpyAsync(D, zeros, n * 4, hipMemcpyHostToDevice, S));
+        CK(hipDeviceSynchronize());
+        array_copy_1d_kernel<<<blocks, 256, 0, S>>>(D, Y, 4, 8, nullptr, nullptr, n, 4);
+        CK(hipStreamSynchronize(S));
+        float* out = (float*)malloc(n * 4);
+        CK(hipEventRecord(ev, S)); CK(hipStreamWaitEvent(nullptr, ev, 0));
+        CK(hipMemcpyAsync(out, D, n * 4, hipMemcpyDeviceToHost, nullptr));
+        int c1[8], t1; classes(out, src, n, c1, &t1);
+        if (t1) {
+            ++bad;
+            int c2[8], t2, c3[8], t3, c4[8], t4;
+            CK(hipMemcpy(out, D, n * 4, hipMemcpyDeviceToHost)); classes(out, src, n, c2, &t2);
+            CK(hipDeviceSynchronize());
+            CK(hipMemcpy(out, D, n * 4, hipMemcpyDeviceToHost)); classes(out, src, n, c3, &t3);
+            int dv[8][8];
+            for (int s = 0; s < 8; ++s) {
+                CK(hipMemset(wrong, 0, 8 * sizeof(int)));
+                count_wrong<<<blocks, 256>>>(D, off, s, n, wrong);
+                CK(hipMemcpy(dv[s], wrong, 8 * sizeof(int), hipMemcpyDeviceToHost));
+            }
+            usleep(1000000);
+            CK(hipMemcpy(out, D, n * 4, hipMemcpyDeviceToHost)); classes(out, src, n, c4, &t4);
+            printf("iter %d D=%p A-reuse=%d: read1 %d [%d %d %d %d %d %d %d %d] | read2 %d [%d %d %d %d %d %d %d %d] | after sync %d [%d %d %d %d %d %d %d %d] | after 1 s %d [%d %d %d %d %d %d %d %d]\n",
+                   it, (void*)D, D == A, t1, c1[0], c1[1], c1[2], c1[3], c1[4], c1[5], c1[6], c1[7], t2, c2[0], c2[1], c2[2], c2[3], c2[4], c2[5], c2[6], c2[7],
+                   t3, c3[0], c3[1], c3[2], c3[3], c3[4], c3[5], c3[6], c3[7], t4, c4[0], c4[1], c4[2], c4[3], c4[4], c4[5], c4[6], c4[7]);
+            for (int s = 0; s < 8; ++s)
+                printf("    device check, block b reads block b+%d: wrong per class %d %d %d %d %d %d %d %d\n", s, dv[s][0], dv[s][1], dv[s][2], dv[s][3], dv[s][4], dv[s][5], dv[s][6], dv[s][7]);
+            fflush(stdout);
+        }
+        free(out); free(src); free(zeros);
+        CK(hipFree(D)); CK(hipFree(Y));
+        if ((it + 1) % 5000 == 0) { printf("progress %d iterations, %d wrong\n", it + 1, bad); fflush(stdout); }
+    }
+    printf("%d of %d iterations wrong%s%s%s (D got A's address in %d)\n", bad, iters, noreuse ? " (noreuse)" : "", syncfree ? " (syncfree)" : "", memsetfill ? " (memsetfill)" : "", reused);
+    return bad ? 1 : 0;
+}
+```
+Build and run: `hipcc --offload-arch=gfx942 -O2 -o copy_flake2 copy_flake2.hip`; load: 8 x `copy_flake load 7200 4` (session 21's `copy_flake.hip`, in `notes-session21-scripts.md`) on the same GPU; `copy_flake2 40000`.
+
+### Steps 3 and 4: the reproducer by condition and load kind (HIP_VISIBLE_DEVICES=4; load processes on the same GPU)
+
+Logs `agent_space/e2/logs/cf2_*.log`, `cf2c_*.log`; drivers `cf2_batch.sh`, `cf2_batch3.sh`; load kinds from `loadkind.hip` (`alloc`: `hipMalloc`/`hipMemset`/`hipFree` of 16-64 MiB in a loop; `kernel`: a compute kernel on 4 streams over resident buffers; `copy`: D2D plus D2H `hipMemcpyAsync` on 4 streams, no kernels).
+
+| `copy_flake2` variant | load on GPU 4 | wrong iterations |
+|---|---|---|
+| default | 8 x `copy_flake load` (kernels + copies, 4 streams) | **8 / 40,000**; again 10 / 40,000 (eviction-sampling build) |
+| `noreuse` (destination allocated before the free) | 8 x `copy_flake load` | **0 / 40,000** |
+| default | none | **0 / 40,000** |
+| default | 1 x `copy_flake load` | **0 / 40,000** |
+| default | 8 x `loadkind kernel` | 3 / 40,000 |
+| default | 8 x `loadkind copy` | 7 / 40,000 |
+| default | 8 x `loadkind alloc` | **32 in about 5,800** (1 in ~180; killed at the 1,500 s timeout, so the summary line was lost; last failing iteration 5792) |
+| `syncfree` (`hipDeviceSynchronize()` before `hipFree(A)`) | 8 x `copy_flake load` | 8 / 40,000 |
+| `memsetfill` (`hipMemsetAsync` zero fill instead of the pageable H2D) | 8 x `copy_flake load` | 15 / 40,000 |
+
+Every one of the 83 `copy_flake2` failures lost exactly one whole class (125,184 or 124,928 floats), always at a 2 MiB-aligned destination. Within one run the lost class repeats (8 `alloc`: class 1 23 times, class 0 9 times; 8 `copy_flake load`: class 4 five times, 1 twice, 7 once), consistent with particular XCDs.
+
+The load matters by amount and kind: one process of any kind I tried does not trigger it; 8 processes doing only kernels or only copies do; 8 processes that only allocate and free memory raise the rate about 25-fold. Caution for whoever repeats this on a shared host: under 8 `alloc` processes the kernel spent its time clearing VRAM (`amdgpu_fill_buffer` in the load processes' wait channel), `amd-smi` timed out ("amdsmi_init() timed out after 60s. The GPU driver may be unresponsive") and an exiting `copy_flake2e` sat in `D` state in `dma_fence_wait_any_timeout` for minutes. It recovered by itself once those processes were stopped (amd-smi and a 500-iteration `copy_flake2` run normal afterwards). The remaining `alloc` variants were not run for that reason.
+
+### Evictions and the 2 MiB question
+
+- `copy_flake2e` (the reproducer plus per-iteration sampling of this process's `/sys/class/kfd/kfd/proc/<pid>/stats_*/evicted_ms`, summed over GPUs, before the first allocation and after the read-back of each iteration) under 8 `copy_flake load`: **10 failures, none in an iteration where `evicted_ms` moved** (39 -> 39 each time; the 39 ms are from start-up). In the whole run of 40,000 iterations only 1 iteration (a passing one) saw an eviction (22 ms in total). So the failures do not coincide with a queue eviction of the failing process at the 1 ms resolution of that counter. Preemption of its queues by the hardware scheduler without an eviction is not visible in this counter and was not measured. The subset-level `amd-smi process` sampling was superseded by this per-iteration counter.
+- 2 MiB: in every `copy_flake2` and `loop.py` failure the destination was 2 MiB-aligned and 4,000,000 bytes (two 2 MiB pages, the second partly used); every failure there lost the class across both pages. Session 1's two partial failures (class blocks from block 2048 on) are the only page-shaped cases. Alignment is therefore always present, but a boundary dependence was not shown.
+
+### Could the port cause this?
+
+No, from this evidence it is below the HIP API (runtime, KFD/driver, firmware or hardware), not in the port:
+- `copy_flake2` contains no Warp code: plain HIP calls, the same signature, the same dependence on address reuse and on a second process.
+- The call sequence is legal. `hipFree` synchronizes implicitly, and an explicit `hipDeviceSynchronize()` before it (`syncfree`) changes nothing (8 / 40,000). The copy is followed by `hipStreamSynchronize` and, for the read-back, an event wait; a `hipDeviceSynchronize()` before the copy (`sync_before_copy` in Warp) does not help.
+- After `hipDeviceSynchronize()` different XCDs read different values from the same device address, and the visible content changes later without any further API call. No ordering of HIP calls can produce that.
+- The session 20 free-path change is not involved: at `7059a340` `wp_free_device_default` is a plain `hipFree` outside graph captures, the reproducer uses neither Warp nor that path, and the session 19 failure predates the change.
+
+What the port can do (no decision taken, Jeff's call): Warp's default (mempool enabled on this device) allocates through `hipMallocAsync`, which did not fail (`pool_dst` 0 / 40,000), so the exposure is code that turns the mempool off, as `test_async`'s `DstPoolOff` cases do. A workaround inside Warp, for example never returning a freshly freed address to `hipMalloc`, would mask a runtime defect rather than fix it.
+
+### For Jeff (no decision taken here)
+
+- Deferred item `hip-mi300-xcd-lost-writes-after-free-realloc` (rocm-bug-report) is registered with the reproducer as its reference; nothing drafted or filed.
+- Open: whether gfx950 fails `copy_flake2` the same way (expected, not run); whether a single-XCD part (gfx90a, clean in 250 subset runs) is clean under `copy_flake2` and the 8-process load; whether the effect is L2 write-back or translation (a test would be to make the freed range's last reader one XCD only).
+
+## Evidence session (2026-11-20, linux-gfx950): copy_flake2
+
+Requested by Jeff Daily; evidence only (same fleet job as porting sessions 20-21; no state change, nothing pushed to the fork). `copy_flake2.hip` taken verbatim from "Evidence session 2 (2026-11-20, linux-gfx942)" (md5 of the extracted file ab7bc9af7ddb1f35fede7eb8f9bb4a1f), built for this GPU: `clang++ -x hip --rocm-path=<ROCm 10.2 root> --offload-arch=gfx950 -O2 -std=c++17 copy_flake2.hip -o copy_flake2 -lamdhip64` (ROCm 10.2 from the job venv, HIP runtime 7.17). Load: `copy_flake load 7200 4` (session 21's `copy_flake.hip`, the binary built in session 21). Driver script `agent_space/cf2/run_cf2.sh <label> <loads> <iterations> [option]` starts the load processes, keeps their PIDs, runs `copy_flake2`, and kills only those PIDs. `HIP_VISIBLE_DEVICES=1` (dispatcher pin), `ulimit -c 0`. The `alloc` load kind was not run.
+
+| run | load on the same GPU | iterations | wrong | time |
+|---|---|---|---|---|
+| default, 1 | 8 x `copy_flake load` | 40,000 | **10** | 146 s |
+| default, 2 | 8 x `copy_flake load` | 40,000 | **9** | 142 s |
+| `noreuse` | 8 x `copy_flake load` | 40,000 | **0** | 151 s |
+| default | none | 40,000 | **0** | 191 s |
+
+So gfx950 (MI355X, 8 XCDs) reproduces it at about the gfx942 rate (19 / 80,000 here, 8 and 10 / 40,000 there), with the same two conditions: the destination at the just-freed source's address (0 with `noreuse`) and other processes on the GPU (0 without load). The failures have the gfx942 signature, one whole mod-8 block class zero and staying zero (first four of run 1):
+
+```
+iter 4566 D=0x7feecaa00000 A-reuse=1: read1 125184 [0 125184 0 0 0 0 0 0] | read2 125184 [0 125184 0 0 0 0 0 0] | after sync 125184 [0 125184 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+iter 12033 D=0x7feecaa00000 A-reuse=1: read1 125184 [0 125184 0 0 0 0 0 0] | read2 125184 [0 125184 0 0 0 0 0 0] | after sync 125184 [0 125184 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+iter 17278 D=0x7feecaa00000 A-reuse=1: read1 125184 [0 125184 0 0 0 0 0 0] | read2 125184 [0 125184 0 0 0 0 0 0] | after sync 125184 [0 125184 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+iter 19748 D=0x7feecaa00000 A-reuse=1: read1 118464 [0 118464 0 0 0 0 0 0] | read2 118464 [0 118464 0 0 0 0 0 0] | after sync 118464 [0 118464 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+iter 20631 D=0x7feecaa00000 A-reuse=1: read1 124928 [0 0 0 0 124928 0 0 0] | read2 124928 [0 0 0 0 124928 0 0 0] | after sync 124928 [0 0 0 0 124928 0 0 0] | after 1 s 124928 [0 0 0 0 124928 0 0 0]
+iter 22023 D=0x7feecaa00000 A-reuse=1: read1 124928 [0 0 0 0 0 0 0 124928] | read2 124928 [0 0 0 0 0 0 0 124928] | after sync 124928 [0 0 0 0 0 0 0 124928] | after 1 s 124928 [0 0 0 0 0 0 0 124928]
+iter 27111 D=0x7feecaa00000 A-reuse=1: read1 115712 [0 0 0 0 0 0 115712 0] | read2 115712 [0 0 0 0 0 0 115712 0] | after sync 115712 [0 0 0 0 0 0 115712 0] | after 1 s 124928 [0 0 0 0 0 0 124928 0]
+iter 31294 D=0x7feecaa00000 A-reuse=1: read1 125184 [0 125184 0 0 0 0 0 0] | read2 125184 [0 125184 0 0 0 0 0 0] | after sync 125184 [0 125184 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+iter 39476 D=0x7feecaa00000 A-reuse=1: read1 124928 [0 0 0 0 0 0 0 124928] | read2 124928 [0 0 0 0 0 0 0 124928] | after sync 124928 [0 0 0 0 0 0 0 124928] | after 1 s 124928 [0 0 0 0 0 0 0 124928]
+iter 244 D=0x7fbca3a00000 A-reuse=1: read1 125184 [0 125184 0 0 0 0 0 0] | read2 125184 [0 125184 0 0 0 0 0 0] | after sync 125184 [0 125184 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+iter 6446 D=0x7fbca3a00000 A-reuse=1: read1 124928 [0 0 0 0 124928 0 0 0] | read2 124928 [0 0 0 0 124928 0 0 0] | after sync 124928 [0 0 0 0 124928 0 0 0] | after 1 s 124928 [0 0 0 0 124928 0 0 0]
+iter 15410 D=0x7fbca3a00000 A-reuse=1: read1 118272 [0 0 0 0 0 0 118272 0] | read2 118272 [0 0 0 0 0 0 118272 0] | after sync 118272 [0 0 0 0 0 0 118272 0] | after 1 s 124928 [0 0 0 0 0 0 124928 0]
+iter 24430 D=0x7fbca3a00000 A-reuse=1: read1 125184 [0 125184 0 0 0 0 0 0] | read2 125184 [0 125184 0 0 0 0 0 0] | after sync 125184 [0 125184 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+iter 24873 D=0x7fbca3a00000 A-reuse=1: read1 118272 [0 0 0 0 0 0 118272 0] | read2 118272 [0 0 0 0 0 0 118272 0] | after sync 118272 [0 0 0 0 0 0 118272 0] | after 1 s 124928 [0 0 0 0 0 0 124928 0]
+iter 26111 D=0x7fbca3a00000 A-reuse=1: read1 124928 [0 0 0 0 124928 0 0 0] | read2 124928 [0 0 0 0 124928 0 0 0] | after sync 124928 [0 0 0 0 124928 0 0 0] | after 1 s 124928 [0 0 0 0 124928 0 0 0]
+iter 26820 D=0x7fbca3a00000 A-reuse=1: read1 124928 [0 0 0 0 124928 0 0 0] | read2 124928 [0 0 0 0 124928 0 0 0] | after sync 124928 [0 0 0 0 124928 0 0 0] | after 1 s 124928 [0 0 0 0 124928 0 0 0]
+iter 30993 D=0x7fbca3a00000 A-reuse=1: read1 124928 [0 0 0 0 0 0 0 124928] | read2 124928 [0 0 0 0 0 0 0 124928] | after sync 124928 [0 0 0 0 0 0 0 124928] | after 1 s 124928 [0 0 0 0 0 0 0 124928]
+iter 31478 D=0x7fbca3a00000 A-reuse=1: read1 124928 [0 0 0 0 124928 0 0 0] | read2 124928 [0 0 0 0 124928 0 0 0] | after sync 124928 [0 0 0 0 124928 0 0 0] | after 1 s 124928 [0 0 0 0 124928 0 0 0]
+iter 37592 D=0x7fbca3a00000 A-reuse=1: read1 125184 [0 125184 0 0 0 0 0 0] | read2 125184 [0 125184 0 0 0 0 0 0] | after sync 125184 [0 125184 0 0 0 0 0 0] | after 1 s 125184 [0 125184 0 0 0 0 0 0]
+```
+
+(the third shows the wrong count growing after the copy, 118,272 -> 124,928 a second later, as on gfx942).
+
+**What else was on the GPU, and a correction to sessions 20-22.** amd-smi does not number GPUs in HIP's order: under `HIP_VISIBLE_DEVICES=1` HIP's device is PCI `0000:05:00.0` (`hipDeviceGetPCIBusId`), which is **amd-smi GPU 0**; amd-smi GPU 1 is `0000:15:00.0`, a different GPU. Every `amd-smi ... -g 1` check in porting sessions 20-22 (the GPU monitor, the drive.sh idle checks, and the "outside process on GPU 1, 13-28 GB" of session 21) looked at that other GPU, not at this job's. The four runs above also recorded `amd-smi process -g 1` (before, 3 s in, 120 s in, after: "No running processes detected" every time), i.e. the wrong GPU. Checked on the right index right after the runs: `amd-smi process -g 0` idle = "No running processes detected", GFX_ACTIVITY 0 %; with 8 `copy_flake load` processes started (PIDs 3073110-3073117, killed after) it listed exactly 8 processes of 2.2 GB each and GFX_ACTIVITY 100 %; after killing them, again none. So nothing outside this job was on its GPU before or after these runs; during the runs it was not observed on the right index. Session 21's statement that "no run was truly alone on the device" is withdrawn: the outside process was on amd-smi GPU 1, another GPU. (Sessions 20-21's timing noise therefore cannot be blamed on a second process on this GPU; board-level load from other GPUs remains possible.)
+
+## Evidence session (2026-11-20, linux-gfx90a): copy_flake2
+
+Requested by Jeff Daily, same evidence-only job as the gfx90a section above (lock with linux-gfx950, no state change, nothing pushed to the fork, no GitHub writes; `HIP_VISIBLE_DEVICES=0` kept, `ulimit -c 0` on every GPU run; load processes started by the driver script and stopped by their recorded PIDs only; the `alloc` load kind was not run). Same host and stack: AMD INSTINCT MI250 (gfx90a:sramecc+:xnack-, one GCD per device, 104 CUs), kernel 6.8.0-101-generic, amdgpu 6.16.6, job venv ROCm 10.2 (`rocm-sdk-devel` 10.2.0, HIP runtime 7.17).
+
+**Result: `copy_flake2` does not fail on gfx90a. 0 wrong in 160,000 iterations**, including 0 in 80,000 under the 8-process load in which gfx942 fails 8-10 times in 40,000. The destination got the freed source's address in every iteration of the default runs, so the address-reuse condition was met throughout.
+
+- Source: `copy_flake2.hip` copied verbatim from "Evidence session 2 (2026-11-20, linux-gfx942)" above (123 lines). Build: `$(python -m rocm_sdk path --root)/bin/hipcc --offload-arch=gfx90a -O2 -o copy_flake2 copy_flake2.hip`; a 500-iteration smoke run alone: 0 wrong, D got A's address in 500.
+- Load: session 21's `copy_flake load 7200 4` (the gfx90a build from the section above), 8 processes on GPU 0.
+- Driver `cf2_run.sh <label> <nload> <iterations> [options]`: starts `<nload>` load processes on GPU 0 and records their PIDs, waits 3 s, runs `amd-smi process -g 0`, starts `copy_flake2 <iterations> [options]` (cwd `/tmp`), runs `amd-smi process -g 0` again 60 s in, waits for it, checks the load PIDs are still alive, then kills and reaps exactly those PIDs.
+
+```
+cf2_run.sh load8_a 8 40000
+cf2_run.sh load8_b 8 40000
+cf2_run.sh load8_noreuse 8 40000 noreuse
+cf2_run.sh alone 0 40000
+```
+
+| `copy_flake2` variant | load on GPU 0 | wrong iterations | D got A's address | wall time |
+|---|---|---|---|---|
+| default, run 1 | 8 x `copy_flake load` (4 streams each); 8/8 alive at the end | **0 / 40,000** | 40,000 | 350 s |
+| default, run 2 | 8 x `copy_flake load`; 8/8 alive at the end | **0 / 40,000** | 40,000 | 326 s |
+| `noreuse` | 8 x `copy_flake load`; 8/8 alive at the end | **0 / 40,000** | 0 | 319 s |
+| default | none | **0 / 40,000** | 39,999 | 214 s |
+
+`amd-smi process`: before the runs no process on GPU 0, 1 or 3 (10 MB VRAM, 0 % activity); GPU 2 had another job's process (329 MB, 99 % activity), not touched and not part of this measurement. In each load run, at start 8 processes at 1.1 GB each (the load), and 60 s in those 8 plus one at 397-401 MB (`copy_flake2`); in the run with no load, only `copy_flake2` (458 MB). amd-smi shows host-namespace PIDs. They differ from the container's PIDs by a constant offset (the 8 consecutive load PIDs map 1:1), so the counts and sizes identify the processes. Nothing was left on GPU 0 afterwards.
+
+At gfx942's rate (about 9 in 40,000 under this load) 0 in 80,000 would have probability about e^-18 = 1.5e-8. Under load the run took 1.5-1.6x as long as without load (gfx942's load factor is not recorded in its section), so the load was real. With the 250 clean subset runs above, both the Warp test and the Warp-free reproducer are clean on this single-die device and fail on the 8-XCD gfx942: consistent with a per-XCD effect, and evidence for the deferred item `hip-mi300-xcd-lost-writes-after-free-realloc` that gfx90a is not affected (still not a proof that the cause is the XCD split rather than a gfx94x-specific runtime or firmware path; a gfx942 run in CPX mode would separate the two).
+
+## Evidence session 3 (2026-11-20, linux-gfx942): copy_flake2 on other ROCm versions and the issue draft
+
+Requested by Jeff Daily, same evidence-only job (no lock, no state change, no fork push, nothing posted; `HIP_VISIBLE_DEVICES=4` kept, `ulimit -c 0`, every background process started and stopped by recorded PID). Host: MI300X HF (gfx942, SPX, NPS1), kernel 6.8.0-110-generic, amdgpu 6.16.13 for every run below.
+
+**Result: not fixed on the newest nightly.** ROCm 10.1.0 (the image's own), 10.2.0 and nightly 10.3.0a20261120 all reproduce it at similar rates. A one-file reproducer (`lost_writes.hip`, inline in the draft) starts its own load, prints one line per failure and exits 1; its controls are clean. No existing upstream issue matches; a new-issue draft for `ROCm/rocm-systems` is below, with placeholder rows for the gfx950 and gfx90a runs.
+
+### Versions
+
+| ROCm | `hipconfig --version` | `copy_flake2` x2 (8 `copy_flake load`) | `lost_writes` v1 (kernels fill the source) | `lost_writes` final (host fills the source) |
+|---|---|---|---|---|
+| 10.1.0 (image, `/opt/python-3.11-venv`) | 7.16.26385-0000000 | 11, 7 / 40,000 | 5 / 40,000 | 9, 5 / 40,000 |
+| 10.2.0 (job venv) | 7.17.26434-0000000 | 8, 10 / 40,000 (session 2) | 2 and 0 / 40,000 | 10, 11 / 40,000 |
+| 10.3.0a20261120 (nightly) | 7.18.26463-0000000 | 8, 3 / 40,000 | 5 / 40,000 | 7, 19 / 40,000 |
+
+Controls with the final program on 10.2.0: `noreuse` 0 / 40,000; no load processes 0 / 40,000. The first no-load run overlapped a debug run of mine that started its own 8 load processes (my mistake), so it was repeated alone: 0 / 40,000 both times. With v1 on 10.2.0, `noreuse` and no load were also 0 / 40,000 each. Every failure of the final program on all three versions lost exactly one whole class (1, 4 or 7). Most failures also show a second zero region that is not aligned to workgroups: one contiguous 1 KiB run per 8 KiB, starting 240 bytes into a block (from a dump of one failure, `lw_dbg.hip`). Session 2's "two classes lost" reading of v1's first output was this region counted by class, and is withdrawn.
+
+Nightly install: the fleet guard refuses `pip` for any environment except `$FLEET_VENV` (a second venv under the job directory was refused: "pip changing the Python environment every job on this host shares"), so the nightly went into `$FLEET_VENV` temporarily (`pip install --pre "rocm[devel]==10.3.0a20261120" --extra-index-url https://nightly.repo.amd.com/rocm/whl-next/`), and 10.2.0 was restored afterwards (`pip install "rocm[devel]==10.2.0" "rocm-sdk-core==10.2.0" "rocm-sdk-devel==10.2.0" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`; `python -m rocm_sdk version` = 10.2.0 at the end). The empty second venv was deleted.
+
+### Experiments (nightly 10.3.0a20261120; `exp.hip` = `copy_flake2`'s sequence with a size and a "last reader" knob, 8 `copy_flake load` processes)
+
+| variant | wrong iterations | note |
+|---|---|---|
+| 1 MiB buffers | 0 / 40,000 | destination got the freed address every time |
+| exactly 2 MiB | 11 / 40,000 | destination never got the freed address |
+| 4,000,000 B (baseline) | 2 / 40,000 | |
+| 4 MiB | 11 / 40,000 | |
+| 16 MiB | 1 / 10,000 | |
+| freed buffer read by one workgroup only | 0 / 40,000 | that kernel runs much longer, so timing changes too |
+| only its first 1/8 read by a kernel | 0 / 40,000 | |
+| never read by a kernel (written by H2D only, strided source filled from the host) | **93 / 40,000** | became the final `lost_writes` sequence |
+
+Reading: the condition is a fresh allocation of 2 MiB or more right after one was freed, not the virtual address as such (at 1 MiB the address is reused without failures, probably suballocated without unmapping; at 2 MiB a different address still fails). Stale cached copies from the freed buffer's last kernel reader are not the cause: the rate is highest when no kernel touches it. The one-workgroup and part-read zeros are suggestive at best given the baseline's spread (2 to 11).
+
+Environment variables (one run each of `lost_writes` v1, 40,000 iterations, variable inherited by the 8 load processes): `HSA_XNACK=1` 0; `HSA_ENABLE_SDMA=0` 10 (no change); `GPU_MAX_HW_QUEUES=1` 0. Not repeated; at the v1 baseline (0 to 5) the two zeros are weak evidence.
+
+### Existing reports (read-only search, `ROCm/rocm-systems`, `ROCm/ROCm` (now `ROCm/legacy-rocm-build`, archived) and `ROCm/TheRock`)
+
+Queries on stale data, lost writes, XCD, multi-process, hipFree/hipMalloc reuse, MI300 corruption; the search API rate limit was hit once and the queries were repeated. No match. Closest:
+- rocm-systems #5815 (open): MI300X, 16 processes, `hipHostMalloc`/`hipHostFree` staging reused, staging buffer reads back stale zeros in a contiguous range, a second D2H is correct. Same hardware, multi-process and allocation-reuse conditions, but host-pinned memory, contiguous, transient; here device memory, interleaved by XCD, persistent. Named as possibly related in the draft, not commented on.
+- rocm-systems #15007 and TheRock #8744 (gfx1201, VMM remap at a reused virtual address uses a stale mapping): single-XCD consumer part, VMM API; not the same.
+
+### Component and labels
+
+`project: clr` plus `bug` (from `gh label list -R ROCm/rocm-systems`). Why clr rather than the kernel driver: the failing calls are clr's `hipFree`/`hipMalloc`, and the size threshold suggests its suballocator decides when a buffer is really unmapped. rocm-systems has no label for the amdgpu kernel driver, so clr maintainers are the right first owners and can route it on. `project: rocr-runtime` would be the alternative if Jeff prefers.
+
+### Draft (for Jeff to review and file; nothing posted)
+
+Repository: `ROCm/rocm-systems`. Labels: `bug`, `project: clr`.
+Title: `[clr] MI300X: one XCD's kernel writes lost after hipFree and hipMalloc` (70 characters)
+
+====
+My agent came up with this analysis, but I've read and approved it.
+
+### Problem Description
+
+On an MI300X, a kernel that writes a buffer just obtained from `hipMalloc` sometimes leaves one eighth of its output unwritten: every 256-thread workgroup whose index is k mod 8 (for one k per failure), which is the share of the workgroups one XCD runs. Every API call returns `hipSuccess`, and the wrong data stays wrong in device memory after `hipDeviceSynchronize()`. It needs two things: the destination allocation is made right after another allocation of 2 MiB or more was freed with `hipFree`, and other processes are using the same GPU at the same time. The practical consequence is silently wrong results with no error reported.
+
+Expected: after the copy kernel and `hipStreamSynchronize`, the destination holds the copied values (here `it % 1000 + i` at index i), on every iteration.
+
+Actual: in roughly 1 iteration in 2,000 to 8,000 under load, all 488 or 489 workgroups of one class (block index mod 8 = k) left their part of the destination with the zeros written before the kernel ran (124,928 or 125,184 of 1,000,000 floats). Re-reading after `hipDeviceSynchronize()` returns the same wrong data. In most failures of this program there is also a second, address-shaped region of zeros that is not aligned to workgroups: in every 8 KiB of the destination one contiguous 1 KiB run, starting 240 bytes past a block boundary (the "partial" blocks in the output).
+
+What is known about the conditions:
+
+- Allocation reuse after `hipFree`: if the destination is allocated before the previous buffer is freed (`noreuse` below), there are no failures (0 of 40,000). With 1 MiB buffers there are no failures (0 of 40,000) even though the destination gets the freed address every time; with exactly 2 MiB buffers it fails (11 of 40,000) even though the destination did not get the freed address. So the condition seems to be a freshly made allocation of 2 MiB or more replacing a freed one, not the virtual address as such.
+- A second process on the same device: 0 of 40,000 with no load processes and 0 of 40,000 with one; it fails with 8. The same 8 load processes on a different GPU of the same host gave 0 failures in a larger application test. Load processes that only run kernels, or only run copies, are each enough. A load made only of processes that allocate and free memory in a loop raised the rate further, but it also left the driver unresponsive to `amd-smi` for over a minute, so the reproducer does not use it.
+- One XCD's share: the lost elements are always whole 256-element blocks of one class (block index mod 8), which matches round-robin placement of workgroups across the 8 XCDs.
+- The XCDs disagree about the data: after `hipDeviceSynchronize()`, a check kernel whose workgroups run on the XCD that did the writing can read the correct values, while workgroups on the other XCDs and host copies read the stale zeros. The wrong count can also grow after the copy has finished (for example 12,352 wrong on the first read, 124,928 a second later), so the correct values can reach memory and then be overwritten by the stale ones.
+- Not involved: whether the freed buffer was last read by a kernel (the rate is highest, 93 of 40,000, when no kernel touches it at all), how the destination is zeroed (`hipMemsetAsync`, a kernel or a pageable H2D copy), an extra `hipDeviceSynchronize()` before the `hipFree` or before the copy, and `HSA_ENABLE_SDMA=0` (10 of 40,000).
+- Allocations from the stream-ordered pool (`hipMallocAsync`) did not fail in the application where this was found (0 of 40,000).
+- With `HSA_XNACK=1` or `GPU_MAX_HW_QUEUES=1` (set for all processes) one run each gave 0 of 40,000, against 0 to 11 per 40,000 without; not repeated.
+- The failing process's queues were not evicted during the failing iterations (its `evicted_ms` counter in sysfs did not change in any of 10 failing iterations).
+- Seen only on 8-XCD devices so far: an MI250X (one GCD per device) was clean in an application-level test; the MI355X and MI250X rows of the table come from separate runs of this reproducer.
+
+The cause is not known. The evidence points below the HIP API (the call sequence is legal and the XCDs end up with different views of the same memory after a device synchronize), in the handling of a newly mapped allocation by one XCD while other processes are active, but whether that is in the runtime's allocator, the kernel driver, or firmware is not established.
+
+Possibly related: #5815 (MI300X, multiple processes, reused staging allocations read back as zeros). That report's wrong data is in host-pinned staging memory, contiguous and correct on a second read; here it is device memory, interleaved by XCD, and stays wrong.
+
+Results (40,000 iterations per run, 8 load processes started by the program):
+
+| GPU | ROCm (HIP runtime) | wrong iterations per run |
+|---|---|---|
+| MI300X (gfx942) | 10.1.0 (7.16.26385) | 9, 5 |
+| MI300X (gfx942) | 10.2.0 (7.17.26434) | 10, 11 |
+| MI300X (gfx942) | 10.3.0a20261120 nightly (7.18.26463) | 7, 19 |
+| MI300X (gfx942) | 10.2.0, `noreuse` (control) | 0 |
+| MI300X (gfx942) | 10.2.0, no load processes (control) | 0 |
+| MI355X (gfx950) | [PLACEHOLDER: gfx950 run pending] | [PLACEHOLDER] |
+| MI250X (gfx90a) | [PLACEHOLDER: gfx90a run pending] | [PLACEHOLDER] |
+
+Every failure in the MI300X runs above lost exactly one whole class (block index mod 8 = 1, 4 or 7).
+
+Earlier, longer versions of the same call sequence (with kernels instead of host copies filling the source buffers) gave 11, 7 and 5 (10.1.0), 8, 10, 2 and 0 (10.2.0) and 8, 3 and 5 (10.3.0a20261120) per 40,000 iterations on the same machine.
+
+Sample output (ROCm 10.2.0):
+
+```
+iteration  wrong        after sync   whole blocks wrong after sync, class (block % 8):count
+147        249920       249920       4:488 (+1041 partial)
+1629       249920       249920       4:488 (+1041 partial)
+5861       250192       250192       1:489 (+1042 partial)
+15053      249920       249920       4:488 (+1041 partial)
+...
+10 of 40000 iterations read back wrong data (8 load processes, destination reusing the freed address)
+```
+
+<details>
+<summary>Reproducer: lost_writes.hip</summary>
+
+```cpp
+// lost_writes.hip: a kernel's writes from one XCD are lost when its destination reuses a just-freed address
+// while other processes use the same GPU.
+// Build: hipcc --offload-arch=gfx942 -O2 -o lost_writes lost_writes.hip
+// Run:   ./lost_writes [iterations=40000] [loads=8] [noreuse]
+//   Starts <loads> copies of itself as background load (kernels and copies on 4 streams), then per iteration:
+//   A = hipMalloc(4 MB), H2D copy into A; Y = hipMalloc(8 MB), H2D copy of the source into every second float of Y;
+//   hipFree(A); D = hipMalloc(4 MB) (gets A's address; "noreuse" allocates D before freeing A); H2D zeros into D;
+//   hipDeviceSynchronize; kernel copies Y -> D (3907 blocks of 256 threads); hipStreamSynchronize; D2H and compare.
+//   Exit status 1 if any iteration read back wrong data.
+#include <hip/hip_runtime.h>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sys/wait.h>
+#include <unistd.h>
+#define CK(x) do { hipError_t e_ = (x); if (e_ != hipSuccess) { fprintf(stderr, "%s:%d %s: %s\n", __FILE__, __LINE__, #x, hipGetErrorString(e_)); exit(2); } } while (0)
+
+__global__ void copy_strided(float* dst, const float* src, size_t dst_stride, size_t src_stride, size_t n)
+{
+    size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < n) dst[i * dst_stride] = src[i * src_stride];
+}
+
+__global__ void burn(float* x, int n)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) { float v = x[i]; for (int k = 0; k < 100; ++k) v = v * 0.999f + 0.5f; x[i] = v; }
+}
+
+static int load()  // background load: kernels and copies on 4 streams until the parent exits
+{
+    const size_t m = 16 << 20;
+    hipStream_t s[4]; float *a[4], *b[4]; float* h = (float*)calloc(m / 16, 4);
+    for (int k = 0; k < 4; ++k) { CK(hipStreamCreate(&s[k])); CK(hipMalloc(&a[k], m * 4)); CK(hipMalloc(&b[k], m * 4)); }
+    pid_t parent = getppid();
+    while (getppid() == parent) {
+        for (int k = 0; k < 4; ++k) {
+            burn<<<(m + 255) / 256, 256, 0, s[k]>>>(a[k], (int)m);
+            CK(hipMemcpyAsync(b[k], a[k], m * 4, hipMemcpyDeviceToDevice, s[k]));
+            CK(hipMemcpyAsync(h, b[k], m / 16 * 4, hipMemcpyDeviceToHost, s[k]));
+        }
+        for (int k = 0; k < 4; ++k) CK(hipStreamSynchronize(s[k]));
+    }
+    return 0;
+}
+
+static int count_wrong(const float* x, const float* ref, int n)
+{
+    int w = 0;
+    for (int i = 0; i < n; ++i) w += x[i] != ref[i];
+    return w;
+}
+
+// "class:blocks" for each block class (block index % 8) with whole 256-element blocks wrong, plus partial blocks
+static void lost_blocks(const float* x, const float* ref, int n, char* text, size_t len)
+{
+    int whole[8] = {0}, partial = 0;
+    for (int b = 0; b * 256 < n; ++b) {
+        int m = n - b * 256 < 256 ? n - b * 256 : 256, w = 0;
+        for (int i = 0; i < m; ++i) w += x[b * 256 + i] != ref[b * 256 + i];
+        if (w == m) ++whole[b % 8]; else if (w) ++partial;
+    }
+    text[0] = 0;
+    for (int k = 0; k < 8; ++k) if (whole[k]) snprintf(text + strlen(text), len - strlen(text), "%d:%d ", k, whole[k]);
+    snprintf(text + strlen(text), len - strlen(text), "(+%d partial)", partial);
+}
+
+int main(int argc, char** argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "load")) return load();
+    int iters = argc > 1 ? atoi(argv[1]) : 40000, loads = argc > 2 ? atoi(argv[2]) : 8;
+    bool noreuse = argc > 3 && !strcmp(argv[3], "noreuse");
+    pid_t pids[64];
+    for (int k = 0; k < loads && k < 64; ++k)
+        if ((pids[k] = fork()) == 0) { execl("/proc/self/exe", argv[0], "load", (char*)nullptr); _exit(127); }
+    sleep(2);
+
+    const int n = 1000000, blocks = (n + 255) / 256;
+    hipStream_t S; CK(hipStreamCreate(&S));
+    float* src = (float*)malloc(n * 4); float* zeros = (float*)calloc(n, 4); float* out = (float*)malloc(n * 4);
+    float* strided = (float*)calloc(2 * (size_t)n, 4);
+    int bad = 0;
+    printf("%-10s %-12s %-12s %s\n", "iteration", "wrong", "after sync", "whole blocks wrong after sync, class (block % 8):count");
+    for (int it = 0; it < iters; ++it) {
+        for (int i = 0; i < n; ++i) strided[2 * i] = src[i] = float(it % 1000 + i);
+        float *A, *Y, *D;
+        CK(hipMalloc(&A, n * 4));
+        CK(hipMemcpyAsync(A, src, n * 4, hipMemcpyHostToDevice, S));
+        CK(hipMalloc(&Y, 2 * (size_t)n * 4));
+        CK(hipMemcpyAsync(Y, strided, 2 * (size_t)n * 4, hipMemcpyHostToDevice, S));
+        if (noreuse) { CK(hipMalloc(&D, n * 4)); CK(hipFree(A)); }
+        else { CK(hipFree(A)); CK(hipMalloc(&D, n * 4)); }
+        CK(hipMemcpyAsync(D, zeros, n * 4, hipMemcpyHostToDevice, S));
+        CK(hipDeviceSynchronize());
+        copy_strided<<<blocks, 256, 0, S>>>(D, Y, 1, 2, n);
+        CK(hipStreamSynchronize(S));
+        CK(hipMemcpy(out, D, n * 4, hipMemcpyDeviceToHost));
+        int w = count_wrong(out, src, n);
+        if (w) {
+            ++bad;
+            CK(hipDeviceSynchronize());
+            CK(hipMemcpy(out, D, n * 4, hipMemcpyDeviceToHost));
+            char lost[128]; lost_blocks(out, src, n, lost, sizeof(lost));
+            printf("%-10d %-12d %-12d %s\n", it, w, count_wrong(out, src, n), lost);
+            fflush(stdout);
+        }
+        CK(hipFree(D)); CK(hipFree(Y));
+    }
+    for (int k = 0; k < loads && k < 64; ++k) { kill(pids[k], SIGTERM); waitpid(pids[k], nullptr, 0); }
+    printf("%d of %d iterations read back wrong data (%d load processes, destination %s)\n", bad, iters, loads,
+           noreuse ? "allocated before the free" : "reusing the freed address");
+    return bad ? 1 : 0;
+}
+```
+
+</details>
+
+### Operating System
+
+Ubuntu 24.04.5 LTS (container), host kernel 6.8.0-110-generic
+
+### CPU
+
+2x Intel Xeon Platinum 8480C
+
+### GPU
+
+AMD Instinct MI300X HF (gfx942), SPX compute partition, NPS1 memory partition; amdgpu driver 6.16.13
+
+### ROCm Version
+
+ROCm 10.1.0, 10.2.0 and nightly 10.3.0a20261120, all as Python wheels (`rocm[devel]`)
+
+### ROCm Component
+
+clr (HIP runtime)
+
+### Steps to Reproduce
+
+```
+hipcc --offload-arch=gfx942 -O2 -o lost_writes lost_writes.hip
+./lost_writes 40000        # exits 1 and prints one line per failing iteration when the defect appears
+./lost_writes 40000 8 noreuse   # control: destination allocated before the free, expected 0 failures
+./lost_writes 40000 0      # control: no load processes, expected 0 failures
+```
+
+The program starts 8 copies of itself as load on the same GPU (kernels and copies on 4 streams each) and stops them at the end. Use one GPU (for example `HIP_VISIBLE_DEVICES=0`) that nothing else is using. Failures are rare and bursty; run 40,000 iterations (a few minutes) more than once.
+====
+
+Placeholders to fill before filing: the MI355X (gfx950) and MI250X (gfx90a) rows of the table, from the parallel sessions. Scripts: `notes-evidence3-gfx942-flake-scripts.md`.
+
+## Evidence session (2026-11-20, linux-gfx950): lost_writes
+
+Requested by Jeff Daily; evidence only (no state change, nothing pushed to the fork, the draft untouched). `lost_writes.hip` extracted verbatim from the issue draft in "Evidence session 3 (2026-11-20, linux-gfx942)" (md5 e7f987429d1e500ab2ca84594ef274b9), built with ROCm 10.2.0 from the job venv (`hipconfig --version` 7.17.26434-0000000): `hipcc --offload-arch=gfx950 -O2 -o lost_writes lost_writes.hip` (links the venv's `libamdhip64.so.7`). Run with `HIP_VISIBLE_DEVICES=1` (dispatcher pin) and `ulimit -c 0`; the program forks and stops its own load children; nothing else was started or killed.
+
+Environment: HIP device under the pin = PCI `0000:05:00.0` (`hipDeviceGetPCIBusId`) = amd-smi GPU 0, `MARKET_NAME: AMD Instinct MI355X` (device id 0x75a3, `TARGET_GRAPHICS_VERSION: gfx950`). Kernel `6.8.0-101-generic` (`uname -r`, the host's). amdgpu driver `6.19.14.31400100` (`/sys/module/amdgpu/version`; amd-smi 27.1.0 reports the same). `amd-smi process -g 0` before and after every run: "No running processes detected"; 30 s into each loaded run: the reproducer (~0.85 GB) and its 8 load children (2.2 GB each), nothing else; in the no-load run the reproducer alone.
+
+| run | wrong iterations | lost class (block % 8): whole blocks, per failure |
+|---|---|---|
+| `./lost_writes 40000` (1) | **2 / 40,000** | 1:489 (+1 partial block, 125,200 floats); 1:489 (125,184) |
+| `./lost_writes 40000` (2) | **5 / 40,000** | 1:489 (+1 partial) x3; 4:488 (124,928) x2 |
+| `./lost_writes 40000 8 noreuse` | **0 / 40,000** | |
+| `./lost_writes 40000 0` | **0 / 40,000** | |
+
+Every failure was still wrong after a synchronize (wrong count after sync equal to the first read). Times: 125, 124, 129 and 49 s. So gfx950 reproduces the final reproducer (7 / 80,000 under its own 8-process load), and both controls are clean, as on gfx942.
+
+## Evidence session (2026-11-20, linux-gfx90a): lost_writes
+
+Requested by Jeff Daily, same evidence-only job (no lock, no state change, no fork push, no GitHub writes; `HIP_VISIBLE_DEVICES=0` kept, `ulimit -c 0`; no `alloc` load; only processes this job started were stopped, and `lost_writes` stops its own load children itself). The issue draft in "Evidence session 3 (2026-11-20, linux-gfx942)" was not edited.
+
+**Result: `lost_writes` does not fail on gfx90a. 0 wrong iterations in every run (no lost class to report)**, including 80,000 iterations under its own 8 load processes, where gfx942 loses one class 5 to 19 times per 40,000.
+
+- GPU, exactly as amd-smi names it: market name `AMD Instinct MI250X / MI250`, product name `AMD INSTINCT MI250 (MCM) OAM AC MBA` (device id 0x740c, 104 CUs per device, gfx90a:sramecc+:xnack-; one GCD per HIP device).
+- Kernel `6.8.0-101-generic`; amdgpu driver `6.16.6` (`/sys/module/amdgpu/version`, the same in `amd-smi static`).
+- ROCm 10.2.0 (`python -m rocm_sdk version` in the job venv), `hipconfig --version` `7.17.26434-0000000`.
+- Device mapping: under `HIP_VISIBLE_DEVICES=0`, `hipDeviceGetPCIBusId` gives HIP device 0 = `0000:29:00.0`, which `amd-smi list` shows as GPU 0 (all four devices map 1:1 in order with no mask set). So `amd-smi process -g 0` is the pinned device, here and in this job's earlier gfx90a sections.
+- Source: `lost_writes.hip` copied verbatim from the draft's `<details>` block (114 lines). Build: `$(python -m rocm_sdk path --root)/bin/hipcc --offload-arch=gfx90a -O2 -o lost_writes lost_writes.hip`.
+- Driver `lw_run.sh <label> <args>`: `amd-smi process -g 0` before; `./lost_writes <args>` in the background; 60 s in, `amd-smi process -g 0` and the program's child list (`ps --ppid`); wait; count children left afterwards (0 in every run).
+
+| run | command | wrong iterations | lost classes | wall time | GPU 0 during (amd-smi, 60 s in) |
+|---|---|---|---|---|---|
+| 1 | `./lost_writes 40000` | **0 / 40,000** | none | 351 s | 8 x 1.1 GB (the program's 8 `load` children) + 1 x 395 MB |
+| 2 | `./lost_writes 40000` | **0 / 40,000** | none | 360 s | 8 x 1.1 GB + 1 x 383 MB |
+| control | `./lost_writes 40000 8 noreuse` | **0 / 40,000** | none | 361 s | 8 x 1.1 GB + 1 x 395 MB (see note) |
+| control | `./lost_writes 40000 0` | **0 / 40,000** | none | 113 s | 1 x 456 MB only |
+
+Before every run `amd-smi process -g 0` showed no process. Note on the controls: my first `./lost_writes 40000 0` was started while the `noreuse` run was still going (an earlier command had moved to the background; my mistake). It also gave 0 / 40,000, but its GPU shared the `noreuse` run's 9 processes, so it is not a no-load control and is not in the table. It was repeated alone (the row above, nothing else on GPU 0 before or during). The `noreuse` run had that extra `lost_writes` process beside it for its last ~2 minutes (11:30-11:32); for a control that came out 0 that only adds load. Runs 1 and 2 did not overlap anything.
+
+The load was real: with 8 load processes a run took 3.1-3.2x as long as alone (351-361 s against 113 s). For the draft's results table, the gfx90a row reads: MI250X / MI250 (gfx90a), 10.2.0 (7.17.26434), 0, 0 per 40,000 (controls `noreuse` 0, no load 0). With the 250 Warp subset runs and 160,000 `copy_flake2` iterations above, this single-die device is clean at every level tested.
