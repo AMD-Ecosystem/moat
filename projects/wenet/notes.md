@@ -988,6 +988,8 @@ torch/torchaudio **2.1.2** (CPU: unit tests, 2-epoch training, data tools) and *
 
 ### Draft upstream PR (for Jeff to open from `AMD-Ecosystem/wenet:modernize-torch` into `wenet-e2e/wenet:main`; nothing posted)
 
+[Superseded: the current draft, describing `modernize-torch` at d6993c4, is in Porter round 8 below.]
+
 Title: `Support torchaudio 2.9+ and torch 2.10+ (drop sox and torchaudio I/O)`
 
 Body:
@@ -1026,7 +1028,7 @@ Body:
 
 ## Lesson for cuda-to-rocm: torchaudio 2.9 dropped info, sox_effects and its own load/save (libraries.md or linux-host-setup.md, where torchaudio's ROCm gaps are)
 
-**A speech project that must run on current PyTorch (the only torch with ROCm wheels for Windows and for newer GPUs) has to stop using `torchaudio.info`, `torchaudio.sox_effects` and torchaudio's I/O.** Symptom: `AttributeError: module 'torchaudio' has no attribute 'info'` / `'sox_effects'`, or `torchaudio.load` asking for TorchCodec, as soon as torchaudio >= 2.9 is installed; older code pinned to torchaudio 2.8 cannot pair with torch >= 2.9. Replacements that keep results identical: soundfile for reading and writing (`soundfile.read(f, dtype='float32', always_2d=True)` transposed gives torchaudio.load's default (channels, frames) float tensor bit for bit for PCM wav; `soundfile.info(f).samplerate` for info; restore a file object's position between the two, which torchaudio.info did not do either), and soxr for sox's `speed` effect: `soxr.resample(x, sr * speed, sr, quality='HQ')` matches `apply_effects_tensor(x, sr, [['speed', s], ['rate', sr]])` in length and to 87 to 126 dB SNR, because sox's `rate` at its default quality is the algorithm libsoxr came from; torchaudio's own `functional.resample` reaches only 32 to 57 dB at 8 to 16 kHz. `torchaudio.compliance.kaldi`, `transforms.Resample`, `functional.rnnt_loss` and `forced_align` are still there in 2.11. Seen porting wenet to torch 2.15 / torchaudio 2.11 (ROCm 10.2), 2026-11. (wenet)
+**A speech project that must run on current PyTorch (the only torch with ROCm wheels for Windows and for newer GPUs) has to stop using `torchaudio.info`, `torchaudio.sox_effects` and torchaudio's I/O.** Symptom: `AttributeError: module 'torchaudio' has no attribute 'info'` / `'sox_effects'`, or `torchaudio.load` asking for TorchCodec, as soon as torchaudio >= 2.9 is installed; older code pinned to torchaudio 2.8 cannot pair with torch >= 2.9. Replacements: soundfile for reading and writing (`soundfile.read(f, dtype='float32', always_2d=True)` transposed gives torchaudio.load's default (channels, frames) float tensor bit for bit for PCM wav; `soundfile.info(f).samplerate` for info; restore a file object's position between the two, which torchaudio.info did not do either; soundfile needs a seekable file, so wrap a streamed tar member in `io.BytesIO`; and pass `format=None` to `soundfile.write` for a path so the extension picks the format as torchaudio.save did, using the `FLOAT` subtype only for wav). They are not identical for Ogg Opus: libsndfile decodes it at the rate it was encoded from, where torchaudio's FFmpeg and sox backends decode at 48 kHz, so after resampling to a common rate the samples differ (39.7 to 39.9 dB SNR for a 16 kHz recording encoded to Opus), and libsndfile's Opus seek is not sample-exact (up to 7e-4 from slicing a full decode). Then soxr for sox's `speed` effect: `soxr.resample(x, sr * speed, sr, quality='HQ')` matches `apply_effects_tensor(x, sr, [['speed', s], ['rate', sr]])` in length and to 87 to 126 dB SNR (close, not bit-identical: about -90 dB at 16 kHz), because sox's `rate` at its default quality is the algorithm libsoxr came from; torchaudio's own `functional.resample` reaches only 32 to 57 dB at 8 to 16 kHz. `torchaudio.compliance.kaldi`, `transforms.Resample`, `functional.rnnt_loss` and `forced_align` are still there in 2.11. Seen porting wenet to torch 2.15 / torchaudio 2.11 (ROCm 10.2), 2026-11. (wenet)
 
 ## Review 2026-11-30 (round 7: linux-gfx942 fleet job `mi300b-20261130-095501-rev-wenet-modern-prompt`, reviewer, delta 73d889f..0b85ef2 and upstream PR be6ad97..modernize-torch 7f23460)
 
@@ -1164,3 +1166,114 @@ DeepSpeed (not installable; the marker skips it), FSDP, multi-GPU and RCCL (no n
 ### Where things are
 
 `D:/Develop/moat/agent_space/wenet-win`: `src-0b85ef2` (clean clone), `venv-r5` (torch 2.15 ROCm 10.2), `venv-t22` (torch 2.2.0 CPU, export only), `data-r5`, `exp5n/<run>` (`epoch_19.pt`, `final.zip`, `dec-cuda`, `dec-cpu`), `rt-0b85ef2` and `rt-be6ad97` (runtime trees and builds), `probe5/` (`gloo_hip.py`, `train_noddp.py`), `harness/` (`train5.sh`, `train5n.sh`, `decode5.sh`, `cli5.sh`, `mkconf5.py`), `build-rt.bat`, `logs/` (`pytest-r5*.log`, `train5*.log`, `decode5-*.log`, `cli5-*.log`, `rt-*.log`, `export-*.log`), `home/.wenet`. The paused run's `venv`, `venv-r3`, `venv-r4`, `tree`, `exp` are untouched.
+## Porter round 8 (2026-11-30, linux-gfx942 fleet job `mi300b-20261130-142458-fix6-wenet-modern-prompt`, MI300X in SPX mode, HIP_VISIBLE_DEVICES=3), answering Review 2026-11-30 under Jeff's rulings of the same day
+
+### Commits (plain fast-forward pushes; no amend, rebase or force)
+
+`modernize-torch` 7f23460..**d6993c4** and `moat-port` 0b85ef2..**a064a39**, the same four changes on both (`git range-diff 7f23460..modernize-torch 0b85ef2..moat-port~1`: all four `=`):
+
+| change | modernize-torch | moat-port |
+|---|---|---|
+| Say that load_audio matches torchaudio.load for wav, not opus (finding 1, ruling a; docstring only) | d7a659c | d5dccae |
+| tools: read shard members through BytesIO in analyze_dataset (finding 2) | 2b83e0c | 00dc9fd |
+| Take save_audio's format from the file name (finding 3) | d8ccdab | dbba803 |
+| Read wenet_join's timeout from the arguments (ProcessGroup.options ruling a) | d6993c4 | 96aafaf |
+
+plus on `moat-port` only: `a064a39` [ROCm] docs: install the ROCm 10.2 torch 2.15 wheels for AMD GPUs (ruling on moat-port docs).
+
+`head_sha` advanced to a064a39. `jargon.py --port wenet` clean; `jargon.py -C <clone> --commits/--diff be6ad97..modernize-torch` clean; `prose.py` clean on all five messages and on the PR draft; titles 43 to 65 characters, ASCII; fork clone and `moat-port` worktree `git status --porcelain` empty. Lint: isort 5.12.0 clean on the three changed Python files; flake8 7.2.0 cannot load in the job venv (requirements pull in `flake8-pyi`, which fails against current pyflakes: `cannot import name 'PY2'`), so `pyflakes` and `pycodestyle --max-line-length=80` were run instead: their only reports are pre-existing lines and codes `.flake8` ignores (F841, E501).
+
+What changed:
+- `wenet/utils/audio_utils.py` `load_audio` docstring: samples equal torchaudio.load's for wav; opus is decoded at its encoded rate where torchaudio's FFmpeg and sox backends decoded at 48 kHz.
+- `tools/analyze_dataset.py` `read_tar`: `load_audio(io.BytesIO(file_obj.read()))`.
+- `save_audio(file, waveform, sample_rate, format=None)`: soundfile infers the format from a path; subtype `PCM_16`/`FLOAT` only when the format (given, or the path's extension, case-insensitive) is wav, otherwise soundfile's default (FLAC: PCM_16; OGG: VORBIS). A file object without a format now raises soundfile's `TypeError` (it silently wrote wav before); every file-object caller (`make_shard_list.py`, `test_make_shard.py`) passes `format="wav"`.
+- `wenet/utils/train_utils.py`: `configs['timeout'] = args.timeout` in `check_modify_and_save_config` (so it is also in `train.yaml`; checked `timeout: 30` in a run's yaml) and `dist.monitored_barrier(group=group_join, timeout=datetime.timedelta(seconds=info_dict['timeout']))`. `wenet_join` has one caller (`executor.train`), and `check_modify_and_save_config` is on train.py's only path, so the key is always present.
+- `README.md` (moat-port) AMD section: install line `"torch[device-gfx942]==2.15.0+rocm10.2.0" torchaudio==2.11.1+rocm10.2.0 --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple`, with Python 3.12 named (the wheels are cp312 to cp314), how to pick the `device-<gfx>` extra (gfx942 = MI300, gfx1100 = RX 7900 XTX, link to AMD's GPU specifications page, checked reachable); whisper note corrected (a dry run without `--no-deps` would install CUDA `torch-2.3.1` and `triton-2.3.1` plus 12 `nvidia-*` wheels over the ROCm torch); the ONNX bullet now uses its ROCm 7.2.4 torch "in a separate conda env ... in place of the ROCm 10.2 wheels above, then the other packages as above", Python 3.11. `torch[device-gfx942]` resolves to `amd-torch-device-gfx942` (the chip wheel), `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx942` 10.2.0 and `triton 3.9.0+git0a6e13e6.rocm10.2.0`; torchaudio has no device extra (no GPU code).
+
+### Environments (job dir; nothing in the image's shared Python)
+
+- `$FLEET_VENV` first: Python 3.12.3 (`uv venv --seed --python /usr/bin/python3.12`; the image venv moved to `<job>/venv-orig`), the moat-port README AMD commands verbatim from the source root (`agent_space/readme-therock.sh`, log `<job>/logs/readme-therock-py312.log`): all rc 0; torch 2.15.0+rocm10.2.0, torchaudio 2.11.1+rocm10.2.0, amd-torch-device-gfx942, triton 3.9.0+rocm10.2.0, deepspeed 0.20.2, numpy 2.5.5, librosa 1.0.1, soundfile 0.14.0 (libsndfile 1.2.2), soxr 1.2.0, setuptools 81.0.0 (torch pulled 84.2.1; the README's `setuptools<82` step took it down). `pip check`: only whisper's `triton<3`. Then added: `rocm[libraries,devel]==10.2.0` (only `rocm-sdk-devel` was new); `rocm-sdk path --root`, run once: `<job>/venv/lib/python3.12/site-packages/_rocm_sdk_devel` (`rocm-sdk version` 10.2.0, its `bin/hipcc` HIP 7.17.26434, `lib/llvm/bin/clang` AMD clang 24.0.0git bdc35841); `transformers==4.40.1 matplotlib jieba` (so no test pip-installs anything); `deepspeed==0.17.1` (after the README check); `flake8==7.2.0 isort==5.12.0`. Moved to `<job>/venv-a` afterwards. Device: `AMD Instinct MI300X`, `gfx942:sramecc+:xnack-`, **304 CUs, 191.98 GiB** (SPX: the whole GPU, `amd-smi static -g 3 --partition`: ACCELERATOR_PARTITION SPX, MEMORY_PARTITION NPS1). Another container's process (4 GB VRAM, pid not visible here) shares GPU 3.
+- torch 2.8: `<job>/venv-28copy`, a copy of review round 7's README venv (torch/torchaudio 2.8.0+rocm6.4, Python 3.11, deepspeed 0.20.2, transformers 4.40.1), used only through `python -m` (its scripts' shebangs point at the original path), SoX 14.4.2 (copied build) on `LD_LIBRARY_PATH`. Evidence only; the validator re-runs the 2.8 README route in a fresh venv.
+- ONNX route: fresh `/usr/bin/python3.11 -m venv` at `$FLEET_VENV`, the README's ONNX-route commands in the new order (7.2.4 torch line, the requirements block, the onnx line; `agent_space/readme-onnx.sh`, log `logs/readme-onnx-py311.log`): all rc 0; torch 2.8.0+rocm7.2.4.lw.gitd618db82, torchaudio 2.8.0+rocm7.2.4.git6e1c7fe9, triton 3.4.0+rocm7.2.4, onnx 1.23.2, onnxruntime-migraphx 1.27.1. ROCm 7.2.4: the unpacked-deb prefix from job `mi300b-20261123-152256-fix2-wenet-prompt` (signature-checked there), copied to `<job>/deps/rocm-7.2.4-root`. Kept at `<job>/venv-onnx`.
+- Every command: `$FLEET_VENV/bin` first on PATH, PYTHONPATH unset, `OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=16`, `ulimit -c 0`, `timeout` on every GPU run. `TMPDIR` must be short: with `TMPDIR=<job>/tmp` (about 75 characters) a DataLoader worker with `num_workers >= 1` hangs (`OSError: AF_UNIX path too long` from torch's shared-memory socket), which first looked like a `compute_cmvn_stats.py` deadlock; `/tmp/fix6w` works.
+- What the builds invoke: no compiled code this round (Python and docs only).
+
+### Results
+
+Tools (`agent_space/tools-check.sh <tree> <out>`: 8 utterances of the two test wavs, `make_shard_list.py --num_utts_per_shard 4`, then `analyze_dataset.py --data_type shard --num_thread 1`; `save_audio` to `.flac/.wav/.WAV/.ogg` paths; `wav_distortion.py poly_distortion` to `.flac` and `.wav`), run on the new tree and on a `git archive` of 7f23460, on torch 2.15 and torch 2.8 (logs `logs/tools-{new,before}-{a,28}.log`):
+
+| check | 7f23460 | new |
+|---|---|---|
+| analyze_dataset on 2 shards | rc 1, `'_Stream' object has no attribute 'seekable'` per member, no result file | rc 0, 8 entries, brief: max dur 8.730 s, min dur 4.281 s |
+| save_audio float32 to `.flac` | WAV FLOAT | FLAC PCM_16, reads back exactly |
+| save_audio int16 to `.flac` | WAV PCM_16 | FLAC PCM_16 |
+| save_audio float32 to `.wav`, `.WAV` / int16 to `.wav` | WAV FLOAT / PCM_16 | same |
+| save_audio float32 to `.ogg` | WAV FLOAT | OGG VORBIS (max diff 0.019, lossy) |
+| save_audio to BytesIO with `format='wav'` | WAV FLOAT | same |
+| `wav_distortion.py poly_distortion in.wav out.flac` | WAV FLOAT in out.flac | FLAC PCM_16 |
+
+Identical on both torch versions. (`wav_distortion.py gain_db` fails before and after: its `__main__` passes no conf for that type; upstream, not touched.)
+
+Opus (finding 1's claim re-measured, torch 2.15 venv): a 16 kHz test wav encoded with the job's ffmpeg (libopus): `load_audio` gives (1, 68496) at 16000 Hz; ffmpeg's native decode gives 205488 samples (48 kHz); `torchaudio.transforms.Resample(48000, 16000)` of that vs `load_audio`: same length, **39.9 dB SNR**, kaldi fbank mean abs diff 0.044 (review: 39.7 dB, 0.095, different encode).
+
+Upstream pytest (`agent_space/pytest.sh`, `PYTHONPATH=<src>`), with all four changes in the working tree: torch 2.15 / torchaudio 2.11.1: **79 passed, 1 skipped (`test_sox_set_buffer`), 1 failed (`test_init_model`)** in 38 s (`logs/pytest-a-wt.log`); torch 2.8: **80 passed, 1 failed** in 51 s (`logs/pytest-28c-wt2.log`). The first 2.8 run aborted inside `test_datapipes.py::test_dynamic_batch_datapipe` (`Fatal Python error: Aborted` in a fork) at the same minute as the GPU hang below; it passed on the re-run with nothing else on the GPU.
+
+Training on torch 2.15 without any shim (`agent_space/harness/train-engine.sh`, toy set rebuilt with `harness/prep.py`: 64 + 64 train / 8 + 8 cv copies of the two wavs, 23 units, batch 8, 20 epochs = 320 steps, `speed_perturb` on; u2++ for FSDP and DeepSpeed as in round 1; ZeRO configs = `examples/aishell/whisper/conf/ds_stage{1,2,3}.json` with `steps_per_print` 4; DeepSpeed 0.17.1; one process, RCCL, static rendezvous; logs `logs/train-new-a-*.log`). cv_loss epoch 0 -> 19, acc at 19, no tracebacks, no "uneven workload" break from `wenet_join`:
+
+| run | 7f23460 | new |
+|---|---|---|
+| u2++ torch_fsdp fp32 | `AttributeError: ... no attribute 'options'` at batch 1 (`logs/train-a-before-fsdp.log`) | 99.26 -> 7.17, 0.919 |
+| u2++ torch_fsdp `--dtype bf16` | (same code path) | 96.88 -> 7.17, 0.919 |
+| u2++ deepspeed ZeRO-1 bf16 | (same code path) | 120.83 -> 7.09, 0.916 |
+| u2++ deepspeed ZeRO-2 bf16 | | 120.81 -> 7.10, 0.916 |
+| u2++ deepspeed ZeRO-3 bf16 | | 120.83 -> 7.09, 0.916 |
+| u2++ torch_ddp fp32 | | 99.26 -> 7.25, 0.961 (same as FSDP fp32 through epoch 12) |
+| conformer torch_ddp fp32 | 27.748 15.491 13.584 9.867 9.860 ... -> 0.698, 0.958 | 27.748 15.491 13.584 9.866 9.855 ... -> 0.840, 0.958 |
+
+DDP before vs after agree to 3 digits for 5 epochs, then diverge the way two runs of identical code do (review round 7's noise measurement). The before-tree FSDP process hung in teardown after the AttributeError (`hipModuleUnload failed: unspecified launch failure`) and was killed by process group.
+
+**GPU hang, not reproduced:** the first FSDP bf16 attempt hit `HW Exception by GPU node-6 ... reason :GPU Hang` right after batch 0, while my torch 2.8 pytest ran on the same GPU (and another container's process holds 4 GB on it); MIOpen had just been warning `No encoding found in metadata ... DeviceGroupedConvBwdDataMultipleD_Xdl_CShuffleV3`. A matmul afterwards was fine, and the same run alone completed all 20 epochs. Not a wenet code path (the change touches only `wenet_join`); recorded so a validator that meets it again can compare. The MIOpen warnings appear in every bf16 run.
+
+ONNX route probe (`agent_space/probe-old/ort_probe.py`, from round 2: a torch GPU op, `torch.onnx.export` of a 2-layer MLP, an onnxruntime session asking for MIGraphX; `envB.sh` = ROCm 7.2.4 prefix on `LD_LIBRARY_PATH`): session providers `['MIGraphXExecutionProvider', 'CPUExecutionProvider']`, MIGraphX "Model Compile" logged, max abs diff vs torch 1.2e-7, mapped only ROCm 7.2.4's `libamdhip64.so.7.2.70204`, `libhsa-runtime64.so.1.18.70204`, `libmigraphx_c.so.3.0.70204` (`logs/ort-probe-py311.log`). `export_onnx_gpu.py`/`recognize_onnx_gpu.py` themselves not re-run (their code is unchanged since round 2).
+
+### For jeff
+
+- DeepSpeed: `requirements.txt` still says `deepspeed>=0.14.0` (resolves to 0.20.2 today), and DeepSpeed >= 0.17.2 breaks wenet's bf16 ZeRO configs (round 1); the validation uses 0.17.1. Not in this PR (an upstream DeepSpeed/wenet interaction, not a torch break); d6993c4's body names it.
+- The README now needs Python 3.12+ for the main route while the ONNX route is documented for a separate 3.11 env (it also works on 3.12 per Porter round 3, but that combination was not re-run here).
+- Deferral `wenet-processgroup-options-removed`: fixed by d6993c4/96aafaf; to be marked done once linux-gfx942 validates a064a39.
+
+### Draft upstream PR (current; for Jeff to open from `AMD-Ecosystem/wenet:modernize-torch` at d6993c4 into `wenet-e2e/wenet:main`; nothing posted, needs his approval of the exact text; open only after the Windows MSVC build per his ruling)
+
+Title: `Support torchaudio 2.9+ and torch 2.10+, fix FSDP/DeepSpeed join`
+
+Body: the text of `agent_space/pr-body.md` in this job, reproduced here:
+
+> Current PyTorch breaks WeNet in four places. torchaudio 2.9 removed `torchaudio.info` and `torchaudio.sox_effects` and moved `torchaudio.load`/`save` to TorchCodec, so the data pipeline (segment reads, speed perturbation), the CLI and the data tools fail. torch 2.10 no longer re-exports `Union` from `torch.nn.modules.conv`, so `import wenet` fails. `ProcessGroup` has no `options` attribute any more (checked on torch 2.8 and 2.15), so `torch_fsdp` and `deepspeed` training stop at the second batch in `wenet_join`. And `train_utils.py` imports DeepSpeed unconditionally, so training needs DeepSpeed even with the default `torch_ddp` engine, which blocks Windows, where DeepSpeed does not install.
+>
+> Changes:
+> - Audio I/O through soundfile (`wenet/utils/audio_utils.py`, falling back to `torchaudio.load` for formats libsndfile cannot read), and speed perturbation with soxr, the resampler behind sox's `rate` effect. For wav, decoded waveforms and the wavs `tools/make_shard_list.py` writes are bit-identical to before. Speed-perturbed audio changes at about -90 dB: against sox's `speed` on the test wavs (8, 16, 44.1 kHz; speeds 0.9 and 1.1) the output has the same length and an SNR of 87 to 126 dB. Opus is now decoded at the rate it was encoded from, where torchaudio's FFmpeg and sox backends decoded it at 48 kHz. soundfile and soxr were already installed through librosa and are now listed directly.
+> - `tools/analyze_dataset.py` reads shard members through a `BytesIO`, since soundfile needs a seekable file, and `save_audio` takes the format from the file name, as `torchaudio.save` did.
+> - Import `Optional`, `Union`, `Tensor`, `_size_2_t` and `_pair` from where they are defined in `squeezeformer/conv2d.py`.
+> - Import DeepSpeed and FSDP only in the code paths of their engines; without DeepSpeed, `--deepspeed_config` is still accepted so `run.sh` works unchanged. `requirements.txt` skips deepspeed on Windows.
+> - `wenet_join` takes its timeout from `--timeout`, the value `train.py` already creates the join group with.
+> - `runtime/libtorch` (and the runtimes that share its CMakeLists.txt) compile with `/std:c++17` under MSVC, as GCC and Clang already do; LibTorch 2.x headers need it.
+>
+> torch/torchaudio 2.1.2 (the `requirements.txt` floor) and 2.8 keep working; for wav data nothing changes for them except that sox is no longer needed for speed perturbation.
+>
+> Testing:
+> - `pytest test`: same results before and after on torch 2.8, and on 2.1.2 (CPU); on 2.15 + torchaudio 2.11 (CPU, and ROCm on an AMD Instinct MI300X), collection failed before and now 79 pass, 1 is skipped (`test_sox_set_buffer`, no sox in torchaudio 2.11). `test_init_model` fails before and after on every version (`NotImplementedError` for one example config).
+> - Training on GPU, 320 steps on a toy set from the test wavs with `speed_perturb` on: conformer fp32 / fp16 AMP / bf16 and u2++ with `torch_ddp` on torch 2.15 and 2.8, compared with the same runs before the change; u2++ with `torch_fsdp` (fp32, bf16) and with `deepspeed` ZeRO stages 1, 2 and 3 (bf16, DeepSpeed 0.17.1) on torch 2.15, which stopped at the second batch before. `recognize.py` gives identical hypotheses on cuda and cpu in all four decoding modes; `wenet` CLI transcribes the test wav correctly on cuda and cpu.
+> - CPU training without DeepSpeed installed; the data tools (including `analyze_dataset.py` on shards and `wav_distortion.py` writing flac) on torch 2.15 and 2.8, and the older tools also on 2.1.2.
+> - (Windows result to be added after the Windows run.)
+>
+> This PR was prepared with the help of an AI coding agent (Claude).
+
+(Quote marks only delimit the draft. The 2.1.2 CPU and conformer AMP/bf16 claims rest on Porter round 7's runs; the analyze/flac/FSDP/DeepSpeed ones on this round's.)
+
+### What the next steps must run (delta 0b85ef2..a064a39)
+
+1. Reviewer: `pr-review` on `git diff 0b85ef2 a064a39` and `7f23460..d6993c4`, checking the two carry the same four changes.
+2. gfx942 validation at a064a39: both stacks (TheRock 10.2 torch 2.15 per the README now; torch 2.8 rocm6.4, the previous README route).
+3. gfx1100 (wave32) at a064a39: the README route with `device-gfx1100`.
+4. nvcc host: no C++ changed since 7f23460; the Python changes are vendor-neutral (import and pytest on a CUDA torch).
+5. Windows laptop: as in Porter round 7, item 5, now at a064a39.
