@@ -1349,3 +1349,9 @@ Clean: the code itself has no defect found (no reachable nullopt dereference, no
 
 - Finding 1's choice; e7d43f5 (blocked push); finding 7 of Review 2026-11-25 (lamp recognizer) option as recorded by the porter; the four census models that fail the construction parse on every round-2 library; the porter's four readings of the ruling.
 - Carried: the two deferrals, DCO sign-off, copyright holder line, upstream defects, cspell, reword question, per-frame variable shapes, the streampetr census line, the `getTensorShape` premise.
+
+## Jeff Daily's ruling of 2026-11-30 on Review 2026-11-25b
+
+- Finding 1: option (a). Skip the construction rank comparison when any input is dynamic; those models are checked per compiled program in `setup()` as at e850647. The Unsqueeze-of-scalar case (static inputs) stays refused at construction. README and file comment describe exactly that, and say a rank MIGraphX changes only at other shapes fails in `setup()`/`enqueueV3()`.
+- Findings 2 to 7: one more bounded porter pass (the test e7d43f5 carried, or the same test in a new commit; a small dynamic-rows model with an INT64 output and a fully static output, checked for dims and values with a guard region; the cached-program test asserts its dims; the docstring reflow; the record corrections; the lesson wording), then review and linux-gfx942 validation.
+- The five consumer models (the traffic-light lamp recognizer; lidar_frnet and three diffusion_planner models that fail MIGraphX's construction parse) are recorded as known limits of round 2 through deferrals, not fixed in round 2.
