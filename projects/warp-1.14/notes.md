@@ -9123,3 +9123,69 @@ int main(int argc, char** argv)
 - default pool (release threshold 0): 431.5 ms/step mean (steps >= 3); free 0.2 ms/step, allocation 268-339 ms/step; pool reserved 0.00 GiB after each step. So CUDA also returns the whole pool to the driver at threshold 0, and pays for it at the next step's allocations instead of in the free.
 - `--threshold 64`: 2.6 ms/step, free 0.1 ms/step, pool reserved 16.09 GiB after each step. CUDA honors the release threshold.
 - HIP on MI300X (section above): 556 ms/step at threshold 0 and also 556 ms/step with `--threshold 64`. HIP ignores `hipMemPoolAttrReleaseThreshold` in this pattern; that is the AMD-side defect. With a working threshold, Warp (or the application) could set one and the per-step cost would vanish on both platforms.
+
+## PR #15723 measured on MI300X (release threshold fix)
+
+Requested by jeff (evidence only: no lock, state, fork or GitHub change). linux-gfx942 fleet host, one MI300X (HIP_VISIBLE_DEVICES=2, dispatcher pin), kernel 6.8.0-110, amdgpu 6.16.13, 2026-11-30. ROCm/rocm-systems#15723 ("fix(hip): honor pool release thresholds during automatic reclamation", head `d7438ab7296e9df56bf551893a78ddf3abe8f7e5`, open, base `develop`, merge base `51f76b37139ecfc3853d6083a559aba3e3217ac3`), fixing ROCm/rocm-systems#11690.
+
+**Result: with the PR, `hipMemPoolAttrReleaseThreshold` works for this pattern. At a 64 GiB threshold the pool keeps the step's memory mapped and nothing is released: free_replay goes from 549 to 0.7 ms/step and the mujoco_warp step loop at 4096 worlds from 554 to 33-37 ms/step (32.9 ms at steps 30-39), the same as the earlier size-keyed cache prototype (32.8). At threshold 0 the PR changes nothing (556 ms/step), as intended: 0 still means release everything, and the amdgpu per-byte release cost (the device-wide backlog, onset at step 10) is untouched.**
+
+Libraries built (both `libamdhip64` only, CLR's CMake, against the ROCm 10.2 SDK from `rocm[devel]==10.2.0` in the job venv, SDK clang 24, Release):
+- base: rocm-systems `release/therock-10.2` at `43fa692e568e65a1fb84f2d1c74415b042839f10` (the commit the earlier analysis read), `libamdhip64.so.7.17.26434-43fa692e56`. The version stamp equals the wheel's (7.17.26434), and its free_replay numbers match the wheel library's to within 1% (table).
+- PR: the same base with `git diff 51f76b37 d7438ab7` applied (`ed973a61`, local). The CLR hunks (`hip_mempool_impl.cpp`, `vmheap.cpp`) apply cleanly and are byte-identical to the PR's; only the hip-tests `memory.yaml` needed a context fix (the base lacks the `Unit_hipMemPoolGetAccess_Capture` entry next to the PR's three new entries). `libamdhip64.so.7.17.26481-ed973a612c` (patch number from the local commit date).
+- Each run's loaded copy was read from `/proc/<pid>/maps` while it ran (and for Warp also printed at exit): only the intended `libamdhip64` was mapped. Warp's loader calls `rocm_sdk.initialize_process`, which dlopens the wheel's `libamdhip64` by full path and would load a second copy; the Warp runs used a wrapper that makes that call a no-op so `warp.so`'s `NEEDED libamdhip64.so.7` resolves through `LD_LIBRARY_PATH` (hiprtc and the rest came from the wheel).
+
+free_replay (`--steps 30`, the 4096-world sequence, 17.47 GiB/step, no spin kernel; 15 s idle before each run). "steady" = mean of steps 12-29; reserved = `hipMemPoolAttrReservedMemCurrent` after each step:
+
+| library | threshold | fast ms/step (1-5) | onset step | steady ms/step | steady free ms/step | reserved after step GiB |
+|---|---:|---:|---:|---:|---:|---:|
+| wheel 10.2.0 | 0 | 20.3 | 10 | 554.6 | 544.6 | 0.00 |
+| wheel 10.2.0 | 64 GiB | 21.4 | 10 | 550.6 | 544.6 | 0.12-0.25 |
+| base `43fa692e` | 0 | 21.5 | 10 | 556.8 | 546.5 | 0.00 |
+| base `43fa692e` | 64 GiB | 21.2 | 10 | 549.1 | 542.9 | 0.12-0.25 |
+| PR | 0 | 20.4 | 10 | 555.5 | 545.7 | 0.00 |
+| **PR** | **64 GiB** | **0.8** | **none** | **0.7** | **0.5** | **17.50 (constant)** |
+| PR | 8 GiB | 8.1 | 19 | 270.2 (steps 22-29) | | 8.00 (constant) |
+
+mujoco_warp standalone loop (`probe_step.py microduck_velstand.mjb 4096 --steps 40 --maxmatch 1024`, threshold via `--threshold 68719476736`, i.e. `wp.set_mempool_release_threshold("cuda:0", 64 * 1024**3)` right after `wp.init()`; 15 s idle before each run). "steady" = steps 12-39; free = host ms inside Warp's deallocate:
+
+| library | threshold | fast ms/step (1-5) | onset step | steady ms/step | steady free ms/step | reserved after step GiB | device free GiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| base `43fa692e` | 0 | 40.2 | 10 | 556.8 | 505.7 | 1.00 | 185.8 |
+| base `43fa692e` | 64 GiB | 38.8 | 11 | 553.5 | 503.6 | 1.12-2.50 | 184.3-185.5 |
+| PR | 0 | 38.3 | 10 | 557.2 | 506.5 | 1.00 | 185.8 |
+| **PR** | **64 GiB** | **22.1** | **none** | **36.5 (32.9 at steps 30-39)** | **25.0** | **18.50 from step 1** | **168.3** |
+
+- **Does the PR make the threshold work here: yes.** With `AMD_LOG_LEVEL=4` and `--threshold 64` (4 steps of free_replay), the base library maps and unmaps all 140 128 MiB chunks in every step (280 `freeMem_` changes and 140 host waits on a completion signal per step, the per-unmap `awaitCompletion`). The PR library maps 129 chunks in step 0 and then has 0 `freeMem_` changes and 0 host waits in steps 1-3. In the mujoco_warp run the pool stays at 18.50 GiB reserved and the device's free memory stays 18 GiB lower for the whole run: the memory is kept, not returned and re-obtained.
+- **Still releasing: nothing at 64 GiB.** The remaining 22-25 ms of "free" time per step in the PR + 64 GiB Warp run is not a release (reserved does not move, no unmaps). It is the existing secondary effect noted in the section above: the second small free after the big batch blocks until the queued kernels finish, so it absorbs GPU time (it grows from 8 to 23 ms as `ccd_kernel` grows with contacts, and the step time tracks it). A threshold below the step's footprint is honored as a bound: at 8 GiB the pool holds exactly 8.00 GiB and the other 9.5 GiB still churn, so the driver backlog still arrives (onset step 19, 270 ms/step, about 31 ms per released GiB as before). At threshold 0 the PR behaves exactly like the base. So an application still has to set a threshold at least as large as its per-step working set; upstream Warp leaves the default of 0, so mujoco_warp/mjlab users see no change until Warp or the application sets one.
+- **Compared with CUDA** (V100, section above): CUDA at threshold 64 GiB ran 2.6 ms/step with 16.09 GiB reserved; HIP with the PR runs 0.7 ms/step with 17.50 GiB reserved. At threshold 0 CUDA runs 431 ms/step (cost in the next allocation), HIP 556 ms/step (cost in the free); the PR does not touch that path.
+- **The PR's hip-tests cases** (built quickly, so run): `MemoryTest2` from the PR tree (hip-tests CMake, `--offload-arch=gfx942`, against the 10.2 SDK), filter `Unit_hipMemPoolAttrReleaseThreshold_*`. Base library: 3 of 3 cases fail, 17 of 87 assertions (`hipMemPoolSetGetAttribute.cc:616`, `:638`, `:675`, `:682`). PR library: all 3 pass, 109 assertions. Existing related cases (`Unit_hipMemPoolSetGetAttribute*`, `Unit_hipMemPoolSetAttribute*`, `Unit_hipMemPoolGetAttribute*`, `Unit_hipMallocFromPoolAsync_ReleaseThreshold`, `Unit_hipMemPoolTrimTo*`): 17 passed, 1 skipped, 1 failed with both libraries identically. The failure is `Unit_hipMemPoolTrimTo_VaryingMinBytesToHold`, `hipGetLastError()` = invalid argument right after its `vectorADD` launch (`mempool_common.hh:422`), so it comes from the launch, not from the pool, and the PR does not change it. This covers gfx942, which the PR's own testing (gfx1201 only) did not.
+
+Commands (`ulimit -c 0`; every run under `timeout`; `HIP_VISIBLE_DEVICES=2` kept; 17 runs, each `timeout` PID and its child PID recorded, all exited at the end, `amd-smi process -g 2`: no processes):
+
+```
+pip install "rocm[devel]==10.2.0" CppHeaderParser --extra-index-url https://stable.repo.amd.com/rocm/whl-next/   # job venv
+R=$(python -m rocm_sdk path --root)
+cmake -S projects/clr -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCLR_BUILD_HIP=ON -DCLR_BUILD_OCL=OFF -DHIP_PLATFORM=amd \
+  -DHIP_COMMON_DIR=$PWD/projects/hip -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$R -DHIPCC_BIN_DIR=$R/bin \
+  -DCMAKE_C_COMPILER=$R/lib/llvm/bin/clang -DCMAKE_CXX_COMPILER=$R/lib/llvm/bin/clang++ -DBUILD_TESTS=OFF
+ninja -C build -j $MAX_JOBS amdhip64        # sparse checkout needs projects/clr, projects/hip and projects/hrr
+LD_LIBRARY_PATH=<lib-dir>:<wheel _rocm_sdk_core/lib> ./free_replay --steps 30 [--threshold 64|8]
+LD_LIBRARY_PATH=... python -I -B warp_runner.py probe_step.py microduck_velstand.mjb 4096 --steps 40 --maxmatch 1024 [--threshold 68719476736]
+cmake -S projects/hip-tests/catch -B build-ht -G Ninja -DHIP_PLATFORM=amd -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CXX_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_C_COMPILER=$R/lib/llvm/bin/clang -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DOFFLOAD_ARCH_STR=--offload-arch=gfx942
+ninja -C build-ht MemoryTest2 && LD_LIBRARY_PATH=<lib-dir> MemoryTest2 'Unit_hipMemPoolAttrReleaseThreshold_*'
+```
+
+`warp_runner.py` (diagnostic wrapper, no Warp change):
+
+```python
+import atexit, runpy, sys
+import rocm_sdk
+rocm_sdk.initialize_process = lambda *a, **k: None   # keep the wheel's libamdhip64 from being dlopened by full path
+atexit.register(lambda: print("MAPPED", *sorted({l.split()[-1] for l in open("/proc/self/maps") if "libamdhip64" in l or "libhiprtc.so" in l})))
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+```
+
+Environment: the earlier jobs' stack, read only (Python 3.12.3 venv with the v1.14.0+rocm10.2.0 wheel, mujoco 3.10.0, mujoco-warp 3.8.1, `rocm`/`rocm-sdk-core` 10.2.0; `microduck_velstand.mjb`, `probe_step.py` and `free_replay.hip` copied unchanged from the previous section's job; both scripts diffed equal to the copies in this file). free_replay built with the SDK clang (`clang++ -x hip --offload-arch=gfx942 -O2`) and linked with no rpath, so `LD_LIBRARY_PATH` alone picks the runtime. Root filesystem had 315 GB free at the start. Build trees, sources and the hip-tests build were deleted at the end; the two `libamdhip64` files were kept in the job directory (`work/lib-base`, `work/lib-pr`).
