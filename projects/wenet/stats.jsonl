@@ -164,3 +164,5 @@
 {"kind":"phase","ts":"2026-11-25T22:53:06Z","phase":"test","seconds":196.396,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/wenet-win/harness/train.sh conf-fp32 conformer.yaml"}
 {"kind":"session","ts":"2026-11-30T17:56:26Z","epoch":1796061386.089573,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-11-30T18:19:54Z","epoch":1796062794.563955,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-11-30T23:33:20Z","epoch":1796081600.070804,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-11-30T23:49:22Z","epoch":1796082562.072212,"event":"end","platform":"linux-gfx942"}
