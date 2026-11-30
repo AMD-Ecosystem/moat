@@ -1047,3 +1047,117 @@ No unintended CUDA device-code change.
 The V100/libmathdx runtime list in the porter's handoff (session 5, "CUDA compile and V100 run, for the coordinator") needs an NVIDIA GPU and is still owed for `0921702f`, together with the owed lists of rounds 1-4 and any sm_90+ cluster tests.
 
 Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds).
+
+## Review 2026-11-30 (linux-gfx942 MI300X, reviewer): delta ac56e32a..0921702f
+
+jeff Daily requested this review. Lock taken with `set-state warp-1.15 linux-gfx942 reviewing` (from `ported`). Scope: the ten commits `dcb7af42`..`0921702f`. For each, I checked whether review findings F1-F7 (Review 2026-11-25) are fully addressed, plus jeff's three 1.15 rulings (B1, B2, B3) and the `test_tile_oob` change. Fresh fork clone at `0921702f`, built with `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56` in the job venv (`rocm[devel,device-gfx942]==10.2.0`, HIP 7.17): "Warp build succeeded", 126 warnings (as the porter reported). GPU runs used `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0` and a private kernel cache. Every finding below was re-checked by re-reading the code and by running it.
+
+**Verdict: changes requested.** F1-F7 and B3 are fully addressed. B1 and B2 are HIP-only and leave CUDA exactly as before (also shown by the mi355 check above). But B1 can skip a wait that orders work, and the HIP fault it works around is broader than the notes say (F8). B2 misses one case CUDA refuses (F9).
+
+### Findings (must fix)
+
+**F8. B1: the skip can drop a wait for an event last recorded on another stream, and HIP's fault is not limited to the same stream** (`warp/native/warp.cu:3455-3463` wait, `:3560-3573` record, from `f86ccb2f`).
+- **Stale map.** Only `wp_cuda_event_record` and `wp_cuda_event_destroy` update `g_external_event_records`. `wp_cuda_stream_wait_stream` (`warp.cu:3488`, `Stream.wait_stream(other, event=e, external=True)`) re-records the same user event on `other_stream` and leaves the map unchanged. So does `wp_cuda_context_set_stream`'s record of a stream's public `cached_event` (`warp.cu:3124`, plus `:966` on HIP).
+  - Sequence: `wp.record_event(e, external=True)` on s, then `s4.wait_stream(s2, event=e, external=True)`, which re-records e on s2 after s2's work, then `wp.wait_event(e, external=True)` on s.
+  - The last wait is skipped although it is the only thing ordering s after s2's work.
+  - Shown with `b1_gap.py` (below): the captured graph has 5 nodes, and no wait node between `touch` and `copy1`. The same capture with a separate event for the re-record (`ref`) has 6, the extra one being the wait node.
+  - Replays still give the right values here (5 of 5, also with a 35 s spinning producer), only because HIP 7.17 runs this graph's nodes one after another. The graph itself no longer carries the dependency.
+- **Broader HIP fault.** Session 5 says `evt2.hip` (record external on a forked stream s2, wait external on the origin s, same capture) "does not crash with either wait flag", and the deferral `hip-stream-wait-event-external-same-stream-capture-segfault` says "the same wait from another stream of the capture works". That did not reproduce here.
+  - Plain HIP `evt2m.hip` (below), the pattern exactly as session 5 describes it: SIGSEGV in all 6 combinations of blocking/non-blocking stream and thread-local/global/relaxed mode, with or without a kernel on s2 before the record. With `hipEventWaitDefault` instead, there is no crash, and `evt2r.hip` replays the graph 3 times with the right result (3 of 3 runs).
+  - Through Warp, `b1_cross.py` (below; `s2.wait_stream(s)`, a kernel on s2, `s2.record_event(e, external=True)`, `wp.wait_event(e, external=True)` on s): 3 of 3 runs crash. One crashes at the wait; two get past it, print `Warp CUDA error 1: invalid argument (in function get_graph_leaf_nodes ...)`, then crash. These are the symptoms B1 removed for the same-stream case, and B1 does not reach this one.
+  - Also: e recorded on s with the default flag, re-recorded externally on s2 by `wait_stream`, then waited on externally by s (no map entry, so nothing is skipped): SIGSEGV in 4 of 6 runs, and `Warp CUDA error 2: out of memory (in function wp_cuda_stream_wait_event)` in the other 2.
+- **Fix.**
+  - Keep the map right at every site that records an event: `wp_cuda_stream_wait_stream`, and the two cached-event records.
+  - Instead of skipping, on HIP turn an external wait during a capture, on an event whose last record is in the same capture (on any stream), into a `CU_EVENT_WAIT_DEFAULT` wait. An in-capture default wait becomes a graph edge from the record. That orders at least as strongly as CUDA's external wait node, it works same-stream (session 5's table: external record / default wait, right result) and cross-stream (`evt2r.hip`), and it can never drop an ordering.
+  - Add Warp tests for the cross-stream case and for the `wait_stream(event=e)` re-record case.
+  - Correct session 5's `evt2.hip` sentence, and correct the deferral summary with `deferred.py amend`: the trigger is an external wait on an event recorded externally earlier in the same capture, from the same stream or another one. Put the reproducer in the record.
+
+**F9. B2 checks only the capture's origin stream, so it misses a case CUDA refuses** (`warp/native/warp.cu:485-498` `is_context_capturing_blocking_stream`, from `4d4b155b`).
+- The legacy stream synchronizes with every blocking stream on the device. A blocking stream joined into a capture is a capturing blocking stream, whatever the origin's flags, so CUDA refuses the legacy-stream copy with 906 (the error's own text: "operation would make the legacy stream depend on a capturing blocking stream").
+- Every stream Warp creates is blocking (`wp_cuda_stream_create` uses `CU_STREAM_DEFAULT`). So capturing on a non-blocking external stream (PyTorch's pool streams are non-blocking) with a Warp stream joined in is the uncovered case.
+- `b2_joined.py` (below) at `0921702f`: capture on a non-blocking stream wrapped with `wp.Stream(cuda_stream=...)`, `joined.wait_stream(origin)`, a kernel on `joined`, join back, `a.numpy()`. Result: no error and a stale `0.0`. Without the joined stream (`plain`): no error and `0.0`, which is CUDA's behavior too.
+- HIP's synchronous `hipMemcpy` does refuse the joined case: `rb3.hip` (below) gives `hipErrorStreamCaptureImplicit` and an invalidated capture for a non-blocking origin with a joined blocking stream. So the commit's own mechanism covers it once the check sees the joined stream.
+- Fix: in `is_context_capturing_blocking_stream`, also return true for any stream in `g_streams` on the context's device that `cudaStreamIsCapturing` reports as capturing and that is blocking. Keep the origin check for an origin Warp did not register. Add the joined-stream case to `test_readback_during_capture`, and add a non-blocking-origin case that must not raise. The CUDA expectation for both goes on the owed V100 list.
+
+### Checked (no finding)
+- F1 `dcb7af42`: returns when `$ENV{CUDACXX}` is non-empty. The mi355 check above configured and built with only `CUDACXX`; `ac56e32a` stopped there.
+- F2 `f48d2a83`: both same-device branches raise 1.15's exact message before using `_array_handle`. The cross-device and host branches never read `cuda_array` upstream either. The new test covers both directions on `cuda_devices`.
+- F3 `c30092e9`: `is_hip`-gated. `_tex_handle` is an integer, 0 when there is none. It runs after `_require_texture_hardware`, as F3 asked.
+- F4 `7a3297b1`: all five sites changed, comments only. The `codegen.py` one is inside the `__HIP_DEVICE_COMPILE__` branch.
+- F5 `50f99942`: CLOSEST LODs 0, 0.4, 0.6, 1.25, 2, 2.75; none is a tie. LINEAR keeps 0.5. The hardware arm still runs only on the owed V100, gfx1100, gfx1201 and gfx1151 runs.
+- F6 `7e270b93`: the five names are used now only in the CUDA `#else` bodies (`warp.cu:5761-5792`) and the CUDA section of `cuda_util.cpp`. The two declarations are under `#if !WP_ENABLE_HIP`.
+- F7: the lesson no longer makes the `hipMalloc` "all cases" claim, gives the relaxed-mode fix, and carries the reproducer and its table itself.
+- B3 `fa21adcb`: the `+`/`-` lines are identical to NVIDIA/warp `079c6defe` in all four files (`diff` of the changed lines: empty). Author roto5296 and upstream's message are kept, with `(cherry picked from commit 079c6defe2b6...)`. The conflicts are context only, as recorded (the dense tests are on `cuda_devices`, like 1.15's tiled tests). Leaving out `changelog/2181.fixed.md` is correct, since 1.15 has no fragment directory.
+- B1 and B2 beyond F8 and F9: every addition is under `WP_ENABLE_HIP` (the mi355 check found no CUDA token change). A record before the capture, or a record from an earlier capture, never matches (the non-capturing branch erases the entry; capture ids are unique). B2 never refuses anything CUDA allows: a non-blocking origin keeps the asynchronous path, and the context check limits it to the copy's device. `test_event_external_same_stream` and `test_readback_during_capture` passed 10 of 10 fresh runs.
+- `0921702f`: Warp's own out-of-bounds message is still asserted. Only the HIP runtime's text is widened, to 719 or 700.
+- Touched test files at `0921702f`, each run alone: `test_streams` 27 OK (3 skipped), `test_texture` 134 OK (9 skipped), `test_bvh` 21 OK, `test_mesh_query_aabb` 16 OK (4 skipped), `test_tile_oob` 5 OK, `test_cluster_dim` 18 OK (9 skipped).
+- Commit hygiene: titles 44-71 characters. `[ROCm]` appears exactly on the HIP-specific commits. Every commit has "Authored with Claude." and none has a `Co-Authored-By` trailer. `jargon.py --port warp-1.15`: clean.
+
+### Reproducers (container-local under `agent_space/w115/`; sources here so they survive)
+Each Warp script runs with the built tree on `PYTHONPATH`. Build each HIP file with `hipcc --offload-arch=gfx942 -O2 -w`.
+
+`b1_gap.py` (argument 1: spin count, 20000000; argument 2: `gap` | `ref` | `control` | `fixpath`; writes `graph_<mode>.dot`). Its header defines a `spin_write` kernel (a loop, then `b[0] = 1`), `copy1` (`c[0] = b[0]`), `touch` (`a[0] += 1`), and three Warp streams `s`, `s2`, `s4`. The capture:
+```python
+e = wp.Event(dev)
+e2 = wp.Event(dev) if MODE == "ref" else e
+with wp.ScopedStream(s):
+    with wp.ScopedCapture() as cap:
+        wp.launch(touch, dim=1, inputs=[a])
+        wp.record_event(e, external=MODE != "control")  # e on s
+        s2.wait_stream(s)
+        wp.launch(spin_write, dim=1, inputs=[b, N], stream=s2)
+        if MODE == "fixpath":
+            s2.record_event(e, external=True)
+            s4.wait_stream(s2)
+        else:
+            s4.wait_stream(s2, event=e2, external=True)  # e re-recorded on s2
+        wp.wait_event(e2, external=True)  # must order copy1 after spin_write
+        wp.launch(copy1, dim=1, inputs=[b, c])
+        s.wait_stream(s4)
+wp.capture_debug_dot_print(cap.graph, f"graph_{MODE}.dot")
+```
+Results: `gap` gives 5 nodes (IDs 0-4; `copy1` is ID 4, right after the record), and `ref` gives 6 (ID 4 is the wait node, which the DOT printer does not draw; `copy1` is ID 5). Both replay with the right values. `control` and `fixpath` (the event already recorded on s earlier in the capture) crash or report error 2 at the wait.
+
+`b1_cross.py`: two Warp streams `s`, `s2`; kernels `inc` (`a[i] += 1`) and `add` (`a[i] += b[i]`).
+```python
+with wp.ScopedStream(s):
+    with wp.ScopedCapture() as cap:
+        wp.launch(inc, dim=n, inputs=[a])
+        s2.wait_stream(s)
+        wp.launch(inc, dim=n, inputs=[b], stream=s2)
+        s2.record_event(e, external=True)
+        wp.wait_event(e, external=True)  # SIGSEGV, or error 1 later in get_graph_leaf_nodes
+        wp.launch(add, dim=n, inputs=[a, b])
+        s.wait_stream(s2)
+```
+
+`evt2m.hip` (arguments `k2|nok2`, `external|default`, `blocking|nonblocking`, `threadlocal|global|relaxed`); `evt2r.hip` adds an `add` kernel and a join, instantiates the graph and replays it 3 times:
+```cpp
+hipStreamCreateWithFlags(&s, sf); hipStreamCreateWithFlags(&s2, sf);
+hipStreamBeginCapture(s, mode);
+inc<<<4, 256, 0, s>>>(a, n);
+hipEventRecord(fork, s); hipStreamWaitEvent(s2, fork, 0);
+if (k2) inc<<<4, 256, 0, s2>>>(b, n);
+hipEventRecordWithFlags(e, s2, hipEventRecordExternal);
+hipStreamWaitEvent(s, e, wait_flag);   // hipEventWaitExternal: SIGSEGV in all 6 stream/mode combinations
+inc<<<4, 256, 0, s>>>(a, n);
+hipStreamEndCapture(s, &g);
+```
+
+`b2_joined.py` (arguments: the ROCm root, `plain|joined`):
+```python
+hip = ctypes.CDLL(os.path.join(sys.argv[1], "lib", "libamdhip64.so"))
+ptr = ctypes.c_void_p(); hip.hipStreamCreateWithFlags(ctypes.byref(ptr), 1)  # hipStreamNonBlocking
+origin = wp.Stream(dev, cuda_stream=ptr.value); joined = wp.Stream(dev)
+with wp.ScopedStream(origin):
+    with wp.ScopedCapture():
+        wp.launch(inc, dim=16, inputs=[a])
+        if mode == "joined":
+            joined.wait_stream(origin); wp.launch(inc, dim=16, inputs=[a], stream=joined); origin.wait_stream(joined)
+        v = a.numpy()[0]   # joined: no error, 0.0 (CUDA: error 906)
+```
+
+`rb3.hip`: origin stream `o` and joined stream `j` (each blocking or non-blocking); `hipStreamBeginCapture(o, thread-local)`, a kernel on o, then fork j (event record on o, wait on j) and a kernel on j. Then `hipMemcpyAsync(D2H, stream 0)` or `hipMemcpy(D2H)`, join j back, end the capture. Output: the asynchronous copy gives `hipSuccess` in all three stream combinations. `hipMemcpy` gives `hipErrorStreamCaptureImplicit` and the capture ends `hipErrorStreamCaptureInvalidated` in all three, including a non-blocking origin with a non-blocking joined stream (stricter than CUDA there, which F9's fix does not rely on).
+
+### For the porter's next round
+F8 and F9 are HIP-only `warp.cu` changes plus tests in `test_streams.py`. The CUDA build is untouched while they stay under `WP_ENABLE_HIP`. Re-run `test_streams.py` (and `b1_cross.py`, `b2_joined.py`) on gfx942. Also correct the session 5 `evt2.hip` sentence and amend the two deferral summaries. `hip-memcpyasync-legacy-stream-during-blocking-capture-accepted` is accurate as written; `hip-stream-wait-event-external-same-stream-capture-segfault` needs the broader trigger.
