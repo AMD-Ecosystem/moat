@@ -333,6 +333,7 @@ edit by hand). Scan it for your symptom, then open the file for the cause and th
 - A local-package option must be a variable only the user sets, not `<Pkg>_DIR`
 - Install and consume the port, not just build it
 - A ROCm wheel's runtime dependency on the SDK, with setuptools and a static ...
+- A Linux wheel built on a current distribution is not the manylinux wheel its tag claims
 - Every optional target the project can build, not just the one you build
 - A cached build-script decision from a wrong env var survives fixing the env var
 - An nvcc Makefile's link line does not carry over to hipcc verbatim
@@ -402,12 +403,14 @@ edit by hand). Scan it for your symptom, then open the file for the cause and th
 - rocThrust's `thrust/system/cuda/error.h` is CUDA-only
 - Prefer the specific hipCUB algorithm header over the `<hipcub/hipcub.hpp>` umbrella
 - rocPRIM never asks for less than 4 bytes of temp storage
+- hipCUB's `DeviceReduce::ReduceByKey` is not run-to-run reproducible for floating point
 - hipCUB's segmented `ArgMax` returns an out-of-range key for a segment of NaNs
 - `<complex.h>` defines the macro `I`, which rocPRIM uses as a template parameter name
 - Three rocPRIM radix sort defects give a wrong order or a broken permutation where CUB is ...
 - rocPRIM radix sort corrupts float keys that mix signaling and quiet NaNs
 - rocPRIM radix sort of 64-bit keys is wrong when `end_bit` is 64 and `begin_bit` is not 0
 - Choosing the workaround for that bit-range defect: narrowing the range is only safe when ...
+- rocPRIM radix sort refuses any partial bit range for `float` and `double` keys
 - libcu++ -> libhipcxx, and two atomic defects in it
 - torchaudio's RNN-T loss and CTC forced alignment run only on the CPU in ROCm builds
 - CuPy-ROCm gaps a CuPy-based port meets at run time
@@ -430,6 +433,7 @@ edit by hand). Scan it for your symptom, then open the file for the cause and th
 - AMD compute-capability values COLLIDE with NVIDIA arch numbers
 - `rocminfo` prints pool sizes as `N (0xH) KB`, with a space
 - A query HIP reports as unsupported leaves a sticky error that the NEXT check reports
+- `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE` is not supported
 - `clock64()` is a 20-bit wrapping counter on RDNA3, so a cycle-bounded spin, delay or ...
 - On RDNA, a nonzero occupancy does not mean the dynamic shared memory fits
 - Dynamic shared memory is not 16-byte aligned on AMDGPU unless declared so
@@ -491,6 +495,7 @@ edit by hand). Scan it for your symptom, then open the file for the cause and th
 - Scalar emulation of a packed intrinsic (`__hmax2` as two `__hmax`) cost 15x or more
 - Tile and block-size tables are second order, and a project's own autotuner can pick a ...
 - Compare kernel variants warmed up, interleaved, against a noise floor
+- Device `printf` and `assert` inlined at every call site made a debug compile 70x slower
 - What did not matter: RDC layout and maskless shuffles
 
 **`references/validation.md`** -- Validation

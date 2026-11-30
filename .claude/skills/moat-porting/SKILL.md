@@ -300,6 +300,12 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   job of this platform took the lock it is re-stamped to you with a WARNING. A person
   clears a lock nobody holds with `moatlib.py port-lock <name> --release`, or moves
   it with `--take <platform>`.
+- `ported` has no way back to `porting`: `set-state <name> <platform> porting` refuses
+  (`ported` -> `reviewing` is the only transition), so another porter round asked for
+  before any review has no direct command. The legal route is the reviewer's: a
+  reviewer enters `reviewing`, records `changes-requested`, and the selector then hands
+  the project to the porter. A porter never takes the lock with `port-lock --take`
+  itself; that is a person's command. (warp-1.15)
 - A follow-up round on a project whose upstream PR merged, and whose folder is on
   `main` with no `port/<name>`, has no command that re-homes the folder before the
   porter takes the lock. `set-state <name> <platform> porting` on `main` commits the
@@ -335,6 +341,13 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   write an exit marker, and wait on the marker in foreground polls of under 10 minutes.
   Keep whatever makes the work resumable outside the process (there, a persistent
   `TRITON_CACHE_DIR`, so the killed run's compiles were not lost). (Pointcept)
+  A test runner with a process pool (`multiprocessing`, `pytest -n`, `python -m
+  warp.tests`) leaves its workers running when only the parent is killed or the harness
+  stops it at its time limit. Orphans kept a hung kernel on a job's pinned GPU for over
+  an hour, and every later run there stalled in module load, which looked like a port
+  regression. `setsid` also gives such a run its own process group: record its id, stop
+  the run with `kill -- -<pgid>`, and afterwards confirm with `amd-smi process -g <gpu>`
+  that nothing of yours still holds the GPU. (warp-1.15)
 - Installing TheRock wheels into a job: the ROCm 10.x releases are on
   `https://stable.repo.amd.com/rocm/whl-next/`, installed into `$FLEET_VENV` only
   (`$FLEET_VENV/bin/python -m pip install --index-url ... "rocm[libraries,devel]==10.2.0"
