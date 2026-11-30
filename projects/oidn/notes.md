@@ -707,3 +707,80 @@ The delta moves Composable Kernel to rocm-7.2.4 (the gfx11 LDS-barrier fix), dro
 
 #### Recommendation
 **Approve.**
+
+## Validation 2026-11-30 (linux-gfx942, AMD Instinct MI300X CPX partition, fork moat-port de22f7c)
+
+Full revalidation at de22f7c with the whole recipe of the 2026-11-23 gfx942 run. This is not a carry-forward: CK changed under the MFMA path between 06bdc4c and this head. Toolchain, build and compiler are those of this job's porter section above: ROCm 10.2.0 TheRock wheels in `$FLEET_VENV`, AMD clang 24.0.0git (bdc35841c97f), and the clean `projects/oidn/src/build` at de22f7c (0 warnings). All GPU runs were under `ulimit -c 0` and `timeout`.
+- **Device:** `HIP_VISIBLE_DEVICES=4`, idle at start and end (`amd-smi process -g 4`: no processes).
+- **The host is partitioned, CPX / NPS1.** The pinned device is one XCD of an MI300X: **38 CUs** (rocprofv3 agent info `Cu_Count` 38, `Num_Xcc` 1, `Simd_Count` 152) and **24 GiB** (24574 MB). The 2026-11-23 gfx942 run had a whole SPX MI300X (304 CUs, 192 GB). Correctness runs do not depend on this; timings do.
+
+### Tests
+- `timeout 1800 build/oidnTest --device hip`, 3 runs: **All tests passed** each time, 2535, 2532 and 2538 assertions in 20 test cases, 31 s each.
+- `timeout 3600 build/oidnTest --device cpu`: **All tests passed (1820 assertions in 20 test cases)**, 10 s. (This also covers the `--device cpu` command in the 30f70f2/de22f7c Test Plans.)
+
+### CPU-reference differential
+The same 19 option sets x 3 sizes as every earlier validation.
+- **Option sets:** RT hdr, hdr+alb+nrm and ldr+srgb+alb+nrm at -q high/balanced/fast; hdr+alb; hdr+alb+nrm --clean_aux; ldr+alb; RTLightmap hdr and dir. On HIP only: -t half, --maxmem 256, --inplace, --buffer device and --buffer managed, compared with the CPU output for balanced hdr+alb+nrm.
+- **Inputs:** fresh deterministic numpy PFM inputs at 1920x1080, 1023x577 and 257x129, seeds 1234-1236. hdr = albedo x shading x exponential noise, ldr = hdr clipped, normals normalized, directional N(0, 0.5) clipped to [-1, 1].
+- **Method:** `oidnDenoise -d cpu ... -o ref.pfm`, then `oidnDenoise -d hip ... -r ref.pfm`, default maxerror.
+- **Result:** **57/57 errors=0 in each of 3 runs.** The avgerror of every case is identical across the three runs. avgerror ranges from 1.60e-4 to 6.66e-4 on every set except RTLightmap dir, which gives 6.9e-3 to 7.8e-3 (the highest, as before). RT hdr+alb+nrm balanced 1920x1080 gives 6.62e-4.
+- **Determinism:** 3 `oidnDenoise -d hip --hdr --alb --nrm` outputs are bit-identical (md5) at each size: 1 distinct output of 3 at 1920x1080, 1023x577 and 257x129.
+
+### MFMA path dispatch and code object
+- **Kernel trace:** `rocprofv3 --kernel-trace --stats --output-format csv` on one 1023x577 RT hdr+alb+nrm run.
+  - 49 dispatches on the gfx942 agent.
+  - **20 are `kernel_grouped_conv_fwd_multiple_abd_xdl_cshuffle`**: 16 AddRelu (5.17 ms total) and 4 Add (1.90 ms).
+  - Dispatch resources: workgroup 256, LDS 25088 (allocation granule), scratch 0, VGPR 124, SGPR 112. The trace reports Accum_VGPR 52, which looks like the unified-register-file accum offset: the code object has `.agpr_count` 0.
+- **Code object:** `ck_conv_mfma.cpp.o` = gfx90a/gfx942/gfx950 only. The gfx942 object:
+  - **96 `v_mfma_f32_32x32x8_f16`**;
+  - `.wavefront_size: 64`;
+  - `.group_segment_fixed_size` 24768, private segment 0;
+  - VGPR/SGPR spills 0, AGPR 0, VGPRs max 124, SGPRs max 106, max workgroup 256;
+  - **24/24 `s_barrier` preceded by `s_waitcnt lgkmcnt(0)`**.
+
+### Benchmark
+`oidnBenchmark -d hip` is information only. It ran on an idle partition of 38 CUs, one eighth of the SPX device the 2026-11-23 numbers came from.
+- RT hdr_alb_nrm: 1920x1080 26.21 ms, 3840x2160 109.45 ms, 1280x720 11.56 ms.
+- RT hdr_calb_cnrm 1920x1080: 46.52 ms.
+- RTLightmap: 2048x2048 52.62 ms.
+
+The full device gave 4.94 / 19.52 / 2.23, 8.59 and 9.39 ms. The ratio, 5.3x to 5.6x, is within the 8x CU ratio, so this is no evidence of a slowdown from the CK update. A per-CU comparison would need an SPX host.
+
+### Training smoke run (Q5 ruling)
+- **Setup:** ROCm PyTorch 2.15.0+rocm10.2.0, OpenImageIO 3.2.3.0, tensorboard. `PYTHONPATH=$ROCM_PATH/share/amd_smi` on the torch processes only (device "AMD Instinct MI300X").
+- **Data:** a synthetic dataset written with OpenImageIO, half EXR, 384x384, 16 train and 8 valid scenes. Each scene has `sceneNN_0004spp`/`_0016spp`/`_ref` x hdr/alb/nrm: procedural albedo and normals, ref = albedo x shading, noisy = ref x Gamma(spp, 1/spp). That gives 32 training and 16 validation images, so validation runs.
+- **Commands,** run from a scratch directory with the training scripts by path:
+  ```
+  python preprocess.py hdr alb nrm --filter RT -D data -P preproc -t train -v valid
+  python train.py hdr alb nrm --filter RT -P preproc -t train -v valid -R results --epochs 20 --valid_epochs 5 --save_epochs 10 --seed 1 -r gpu_default
+  python train.py ... --seed 1 -r gpu_fp32 -p fp32 --compile disable
+  python train.py ... --seed 1 -r cpu_fp32 -d cpu          # OMP_NUM_THREADS=32
+  python infer.py -D data -R results -r gpu_default -i valid -O infer_gpu --metric psnr ssim   (and -d cpu -O infer_cpu)
+  python export.py -R results -r gpu_default -o smoke.tza
+  oidnDenoise -d cpu --hdr ... --alb ... --nrm ... -w smoke.tza -o w.pfm; oidnDenoise -d hip ... -w smoke.tza -r w.pfm
+  ```
+- **Exit status:** every step exits 0. Nothing in `training/` needed changing.
+- **Seeded loss over 20 epochs** (train, then valid at epoch 20):
+  - CPU fp32: 0.569467 -> 0.499476, valid 0.517327.
+  - GPU fp32 eager: 0.569467 -> 0.499476, valid 0.517327. **Identical to CPU in all 24 train and valid values** at the printed precision.
+  - GPU defaults (mixed precision + `torch.compile(mode='reduce-overhead')`): 0.569454 -> 0.499474, valid 0.517331. Max difference from CPU 1.4e-5.
+- **Timing:** epoch 1 took 11m34s (defaults) and 11m37s (fp32 eager) on the GPU: Inductor/Triton compile and MIOpen first-use find. Later epochs ran at 137-179 images/s (defaults) and 70-78 images/s (fp32). CPU epochs ran at about 6 images/s; the CPU run finished in 1m52s.
+- **Inference, GPU vs CPU, same checkpoint:** psnr_avg 4.7667 and ssim_avg 0.1943 on both, 16 images. Per-pixel max abs difference 2.5e-4 on outputs of mean magnitude 1.4e-2. The low PSNR comes from the undertrained 40-step model and is identical on CPU.
+- **The ROCm-trained weights load into the HIP device:** `oidnDenoise -d hip -w smoke.tza` vs `-d cpu -w smoke.tza` gives errors=0 at 1920x1080, 1023x577 and 257x129, avgerror 8.03e-5, 8.05e-5 and 8.15e-5. smoke.tza is 7698439 bytes.
+
+### Integrity and gates
+- `git -C projects/oidn/src status --porcelain` is empty at de22f7c (= `head_sha`). `jargon.py --port oidn` is clean. `moatlib.py audit-clean` OK.
+- **CUDA no-regression compile at de22f7c: cuda-not-validated on this host** (no nvcc, no `/usr/local/cuda*`, no `/opt/conda/envs/cuda-12.8`). It is owed by the mi355 host.
+
+### Still owed at de22f7c (exact runs, per "Owed after the fix round" in the 2026-11-25 review)
+- **linux-gfx90a and linux-gfx950: each a full revalidation.** Their `validated_sha` is 06bdc4c and CK changed their device code. Use the same ROCm 10.2 recipe and default-target build, then:
+  - `oidnTest --device hip` x3 and `--device cpu` x1;
+  - the 19x3 differential x3, with identical avgerror and 3 bit-identical outputs per size;
+  - a rocprofv3 trace with 20 `kernel_grouped_conv_fwd_multiple_abd_xdl_cshuffle` dispatches;
+  - a code-object check: 96 `v_mfma_f32_32x32x8f16` on gfx90a, 48 `v_mfma_f32_32x32x16_f16` on gfx950, LDS 24768, scratch 0, every barrier behind `lgkmcnt(0)`;
+  - the benchmark for information;
+  - a clean tree and `jargon.py`.
+  - The training smoke run is not owed again (it does not touch CK), but it is cheap if wanted.
+- **linux-gfx1100: a rerun (full validation) at de22f7c.** It is still `validation-failed` at 06bdc4c with `validated_sha` null, so there is nothing to carry forward from. The porter evidence from 2026-11-25 at 130cb6d (oidnTest 3/3, differential 57/57 x3, deterministic) supports a pass, but it is not a validation record. Run oidnTest hip x3 + cpu, the differential x3 with determinism, a check that the gfx1100 WMMA ISA has 144 `s_barrier` and 0 `vmcnt(48) lgkmcnt(7)`, and a rocprofv3 trace of the `kernel_grouped_conv_multiple_d_wmma_cshuffle` dispatches. That satisfies the wave32 gate at this head.
+- **nvcc check (mi355 host, nvcc 12.8), once at de22f7c:** the 2026-11-23 procedure (`-DOIDN_DEVICE_CUDA=ON -DOIDN_DEVICE_CPU=OFF -DCUDAToolkit_ROOT=/usr/local/cuda-12.8`, compared with master 6602ee2). Expect configure and build exit 0, 0 warnings, and identical `ninja -t commands` in `devices/cuda/build`.
+- **Windows:** still queued last per the standing ruling.
