@@ -1678,3 +1678,62 @@ What was checked (problems only would be listed; none survived):
 - Upstream sync shapes from cuda-to-rocm upstream-sync.md: no port-fanned backend gains a new entry point; no new GPU code or GPU test sits behind a predicate the port replaced (new tests are CPU UnitTests/ManualTests/PythonTests, picked up by the existing globs; UnitTests 814 -> 847); no helper the port changed gains callers.
 - Merge commit: title "Merge main at aac2e6ac" (22 chars), no `[ROCm]` (correct, the merge adds no HIP lines), ASCII, prose AI disclosure ("Authored with Claude."), no trailer, fenced Test Plan with placeholder paths; its factual claims (no conflicts, no overlapping files, no CUDA/CMake changes) re-verified above. `python3 utils/jargon.py --port CubbyFlow`: clean.
 - Not covered by any HIP-build evidence (unchanged from before, not a defect of this delta): upstream's new Python bindings, since the build keeps the Python module out of GPU builds.
+
+## Validation 2026-11-30 (linux-gfx90a, validator): fix-round head 7ee932ca
+
+PASS at `7ee932ca43eee8c5fc73b58f066ca2e070cec8f2` (`moat-fix-145`), AMD Instinct MI250X / MI250 (gfx90a), `HIP_VISIBLE_DEVICES=1` (the dispatcher's pin), `ulimit -c 0`, one GPU process at a time. Full fresh build in a new directory `build-val/` from the committed head (`git rev-parse HEAD` = head_sha), not the porter's `build/`. Toolchain as in the porter section above (TheRock ROCm 10.2.0 in the job venv, AMD clang 24.0.0git, CMake 3.31.6, Ninja, g++ 13.3, vcpkg in the job's agent_space).
+
+- Build: `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip_val.sh` (the recipe above with `-B build-val`): PASS, 421/421 steps, 0 warnings, 0 errors under `-Werror`. 35 HIP objects, 35 `--offload-arch=gfx90a`, 406 `-std=` flags all `c++23`. HipCxx23Shim inert: one try_compile from `HipCxx23Shim.cmake:24` in `CMakeConfigureLog.yaml`, no `Using reordered HIP runtime wrapper` line, no `build-val/HipCxx23Shim/`.
+- `utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests_val.sh cuda|sph|unit`:
+  - `build-val/bin/CUDATests`: 35/35 test cases, 3170/3170 assertions PASS.
+  - `build-val/bin/CUDASPHSim -f 5` (scratch dir): 13824 particles, 5 frames, exit 0, 0 non-finite; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to aeb9540d on gfx90a/gfx950/gfx1151).
+  - `build-val/bin/UnitTests` (CPU): 847/847 PASS in 171 suites (814 + main's 33 new MPM fluid tests), 0 FAILED.
+- Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked `build-val/` (`build/` is ignored). `amd-smi process -g 1` after the runs: no processes.
+- CUDA no-regression gate: not run here, this host has no CUDA toolkit (no nvcc, no `/opt/conda/envs/cuda-12.8`, no `/usr/local/cuda*`). Owed, see below.
+- jargon / docs: `python3 utils/jargon.py --port CubbyFlow`: clean. `Documents/Install.md` USE_HIP section unchanged by the delta (the delta touches no docs).
+
+### Carry-forward for the other platforms: refused by the tool, not forced
+
+`python3 utils/moatlib.py carry-forward CubbyFlow <p> 7ee932ca43eee8c5fc73b58f066ca2e070cec8f2 source-class "..."` for linux-gfx950, linux-gfx1100 and windows-gfx1151: each refused (`aeb9540d6be8..7ee932ca43ee` is `mixed`). `binary-equiv` was not attempted: it needs `--host-checked`, and that statement would be false here because the delta adds and changes host C++ (the device code is unchanged, the host side is not). `fix-ready CubbyFlow`: False.
+
+### Owed at 7ee932ca
+
+1. A wave32 Linux GPU run (linux-gfx1100), full recipe; satisfies the wave32 gate.
+2. windows-gfx1151, full run (a Windows platform cannot use binary-equiv); satisfies the windows gate. Per the standing order, after the Linux runs.
+3. nvcc compile check of the CUDA path on a host with CUDA 12.8 (the linux-gfx950 recipe in "Validation 2026-11-20 (linux-gfx950)"). The merge touched no CUDA source, CUDA header or build file, so by that criterion the check is not triggered. No nvcc run exists at this head, though, and a CUDA configuration compiles main's new MPM host C++ with the host compiler. It is a cheap check and should be run before the round goes to jeff.
+4. Optional extra evidence: linux-gfx950 (wave64 is already satisfied by this run).
+
+## Fix review PR draft (moat-fix-145 -> moat-port), for head 7ee932ca
+
+No earlier draft existed in these notes; this is the first. `python3 utils/prose.py` and `python3 utils/jargon.py -` on the body: clean (one jargon hit on a branch name in the first version, reworded). Title through `jargon.py -`: clean. Open with `upstream.py --fix-review --apply --name CubbyFlow --title '<title>' --body-file <file>` only once `fix-ready` is True. Update the validation paragraphs and the reply as the owed runs land.
+
+Title: `CubbyFlow: merge upstream main aac2e6ac, fix Windows C++23 build`
+
+Body:
+
+    The upstream PR (utilForever/CubbyFlow#145) has no maintainer request open; GitHub reports it as conflicting with main. This round brings the branch up to date with upstream main twice over (8f774f6a in August, aac2e6ac now) and fixes the Windows HIP build that main's move to C++23 broke. Upstream main was merged at aac2e6ac21e6 in 7ee932ca with no conflicts: the 31 new upstream commits are host C++ (the MPM fluid solver, its Python bindings and tests, and the SnowMPMSolver rename) and touch no CUDA source, CUDA header or CMake file.
+    
+    Commits in this round (62f4604c..7ee932ca):
+    
+    - 40927ee5 `[ROCm] Merge upstream main into the AMD/HIP branch` (main at 8f774f6a: C++23, vcpkg instead of submodules; one conflict in the root CMakeLists.txt)
+    - 29bac0b9 `[ROCm] Correct the AMD GPU docs and a stale build comment`
+    - cc41a805 `[ROCm] Compile HIP sources as C++20 on Windows` (superseded by the next commit)
+    - aeb9540d `[ROCm] Build HIP sources at C++23 with a probed header workaround`
+    - 7ee932ca `Merge main at aac2e6ac` (no conflicts, no HIP changes)
+    
+    Compare: https://github.com/AMD-Ecosystem/CubbyFlow/compare/62f4604c834e...7ee932ca43ee (this round) and https://github.com/utilForever/CubbyFlow/compare/8f774f6a4f08...aac2e6ac21e6 (what upstream main brought in with the last merge).
+    
+    After the merge the branch contains upstream main (no upstream commit is missing from it) and still contains the published tip, so the PR branch can fast-forward to it. Its diff against upstream main is the port's 30 files.
+    
+    Validated at 7ee932ca: AMD Instinct MI250X (gfx90a, Linux, ROCm 10.2): CUDATests 35/35 test cases (3170 assertions), CUDASPHSim 5 frames of 13824 particles with no non-finite values, UnitTests 847/847 (814 before the merge plus main's 33 new MPM fluid tests).
+    
+    Not yet validated at 7ee932ca: a wave32 Linux GPU (Radeon Pro W7800, gfx1100), Windows (Radeon 8060S, gfx1151) and the nvcc compile check of the CUDA path. MI355X (gfx950), W7800 and the 8060S passed at aeb9540d, the commit before the merge.
+    
+    ## Upstream reply
+    
+    I merged current main (aac2e6ac) into this branch, so it applies cleanly again. Main's new MPM fluid code is host C++ and needed no GPU changes. The branch also includes an earlier merge of main for the C++23 and vcpkg move, and a fix for the Windows HIP build at C++23. Tested on an AMD Instinct MI250X (gfx90a): CUDATests, the CUDA SPH example and UnitTests (847/847) pass.
+    
+    ## Before approving
+    
+    The reply names only the GPU validated at 7ee932ca. Add the W7800, the 8060S and the CUDA compile check to it as they complete, or approve it as is.
+
