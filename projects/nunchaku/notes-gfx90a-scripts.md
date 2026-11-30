@@ -202,3 +202,27 @@ elif mode == "quant":
     test_quantize_w4a4_act_fp4(256, 256, torch.bfloat16)
     print("FP4 QUANTIZE RETURNED")
 ```
+
+## 351dbbc test_cdna run (2026-11-30)
+
+`test_cdna.hip` is taken verbatim from `notes-gfx950-scripts.md`; the headers are prepared exactly as that file's `tcdna/build.sh` section says, from the built 351dbbc tree (`inc/src/common.h` = `src/common_hip.h`, `inc/src/kernels/utils.cuh` = `src/kernels/utils_hip.cuh`, `inc/src/kernels/zgemm/mma_rocm.cuh` = `mma_rocm.cuh` with `__nv_bfloat162` replaced by `__hip_bfloat162`).
+
+### tcdna/build.sh
+
+```bash
+#!/bin/bash
+# usage: build.sh <arch> [src.hip] [out]  (compiles test_cdna.hip with the extension's flags against the built tree's hipified headers)
+A=<job>/moat/agent_space
+export PATH=$FLEET_VENV/bin:$PATH
+cd $A/tcdna && $FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel/bin/hipcc -O3 -std=c++20 --offload-arch=$1 -D__HIP_PLATFORM_AMD__=1 -DUSE_ROCM=1 -DCUDA_HAS_FP16=1 -DHIP_ENABLE_WARP_SYNC_BUILTINS=1 -DENABLE_BF16=1 -DFMT_CONSTEVAL= -I inc/src -I $A/src/third_party/spdlog/include ${2:-test_cdna.hip} -o ${3:-test_$1}
+```
+
+Runs: `./build.sh gfx90a`, `./build.sh gfx942`, then `timeout 300 ./test_gfx90a` plain, with `FTZ_INPUTS=1`, `NANTEST=1`, and `FTZ_INPUTS=1 NANTEST=1`.
+
+### Strict control (test_cdna_strict.hip)
+
+`test_cdna.hip` with the arch test removed, so only `FTZ_INPUTS` zeroes (the pre-ruling behavior); `./build.sh gfx90a test_cdna_strict.hip test_strict_gfx90a`:
+
+```bash
+sed 's/ftz_f16_inputs = strncmp(prop.gcnArchName, "gfx90a", 6) == 0 || getenv("FTZ_INPUTS");/ftz_f16_inputs = getenv("FTZ_INPUTS") != nullptr;/' test_cdna.hip > test_cdna_strict.hip
+```
