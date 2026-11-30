@@ -2853,3 +2853,42 @@ utils/timeit.sh faster-gaussian-splatting compile -- "$FLEET_VENV/bin/python" -m
 So the port changes nothing on the CUDA path: same flags, no `-std=c++20` or `-ffast-math` reaches nvcc, no new diagnostics, identical device code for both arches. The `cuda-not-validated` caveat above for adam.cu, filter3d.cu, rasterization_api.cu and densification_api.cu is resolved: all four compile and link under nvcc at C++17 at ff9ebec as at upstream.
 
 Not covered: running anything on an NVIDIA GPU (none here); CUDA 11 (unavailable); a CUDA torch >= 2.14 (its C++20 header guard would reject upstream's and the port's `-std=c++17` alike, the point made in the maintainer reply, not a port difference; not built here).
+
+## Validation 2026-11-30 (linux-gfx1100, revalidate at ff9ebec)
+
+Requested by jeff (fleet job) after upstream PR #14 merged on 2026-11-30 (squash `cd06cb2` on upstream main; its tree equals the fork's `moat-port` tip `48fc25a`, the maintainer's merge of upstream main onto `ff9ebec`). This platform last validated at 00e803d. Platform: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3, wave32), torch 2.16.0a0+git6c3af02, HIP 7.16.26385 (TheRock SDK wheels in the image venv, hipRAND 3.4.0), `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept), every GPU run under `ulimit -c 0`, one GPU process at a time. Fork freshly cloned into `projects/faster-gaussian-splatting/src`, detached at `ff9ebec006c585c7ffec18270b51a52bb200052e` (= `head_sha`). Nothing pushed to the fork. Full real-GPU run from a clean tree, no carry-forward.
+
+### Build
+Same recipe as Validation 2026-11-20 (linux-gfx90a / linux-gfx1201); baseline 00e803d from `git archive` into `agent_space/builds/old`.
+```bash
+export PYTORCH_ROCM_ARCH=gfx1100 MAX_JOBS=32
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/projects/faster-gaussian-splatting/src/FasterGSCudaBackend && python setup.py build_ext --inplace"
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/agent_space/builds/old/FasterGSCudaBackend && python setup.py build_ext --inplace"
+```
+ff9ebec: PASS, rc=0, 318 `warning:` lines, 0 errors; `build.ninja` has `-std=c++20` (cxx and hipcc), no `FGS_HAVE_HIPRAND`. 00e803d: rc=0, 360 warning lines. Same counts as gfx90a and gfx1201 at this head. `llvm-objdump --offloading` (SDK `_rocm_sdk_core/lib/llvm/bin`): 7 bundles, all `hip-amdgcn-amd-amdhsa--gfx1100` (the extracted bundle files were deleted from the fork tree afterwards).
+
+### GPU tests (`gpu_tests/` + scratch `agent_space/scripts/{noise_dump.py,bitcmp.py,stream_check.py,run_all.sh}`, rewritten from the recorded design)
+```bash
+utils/timeit.sh faster-gaussian-splatting test -- bash agent_space/scripts/run_all.sh <00e803d build> <ff9ebec build> agent_space/out_val
+# ulimit -c 0; noise_dump old/new + bitcmp; run_outputs old/new/new2 + compare old/new, new/new2; new_checks, train_check, det, stream_check on ff9ebec
+```
+rc=0, every sub-step rc=0.
+- add_noise vs 00e803d: 27/27 bit-identical; 27/27 calls changed their input; 9/9 groups advance.
+- new_checks.py 31/31 (Philox + Box-Muller 8.65e-7 over 228 primitives; std 0.9982..1.0030; max |corr| 4.30e-3; lane halves 0.9983/1.0021; coverage 0.96..1.00; abs-grad delta within run-to-run in 3 of 4 scenes and 4.69e-6 vs 3.85e-6 in the 200k scene, the check's own criterion passed; inference == training forward, 0 diff).
+- train_check.py 3/3 (FusedAdam vs torch.optim.Adam 3.87e-6; L1 0.1204 -> 0.0081).
+- det.py 3/3, 0 diff (0 px) at 200k/100k/50k, training forward and inference.
+- run_outputs 00e803d vs ff9ebec (84 tensors): inference/train_image/filter3d_vis 21/21 bit-identical, filter3d finite values and inf masks 7/7 equal, 29/84 bit-equal both old-vs-new and new-vs-new2. Worst relL2 old-vs-new / new-vs-new2: grad_means 2.74e-7 / 2.55e-7, grad_scales 2.57e-6 / 2.58e-6, grad_rotations 2.44e-6 / 2.57e-6, grad_opacities 2.29e-7 / 2.68e-7, grad_sh0 2.68e-7 / 2.40e-7, grad_shrest 2.60e-7 / 2.39e-7, dinfo 2.20e-7 / 2.07e-7, pruning 3.04e-7 / 2.90e-7. Old-vs-new at run-to-run level (float-atomic order).
+- side stream vs default stream (50k, 1280x720): images bit-equal, worst gradient relL2 1.53e-6.
+
+Against Validation 2026-11-01 (linux-gfx1100, 00e803d) and Validation 2026-11-20 (gfx90a, gfx1201 at ff9ebec): every count is the same (27/27, 9/9, 31/31, 3/3, 0 diff, 21/21, 7/7, 29/84 twice, stream images bit-equal); Adam 3.87e-6 equals this card's 00e803d figure; magnitudes at run-to-run level.
+
+### CUDA no-regression gate
+Not rerun: already recorded at this head_sha (CUDA compile check 2026-11-20: whole extension under nvcc 12.8 at C++17, SASS byte-identical to upstream).
+
+### Completion checks
+- `python3 utils/jargon.py -C projects/faster-gaussian-splatting/src --commits 4f8e186..ff9ebec` and `--diff 4f8e186..ff9ebec` -> `jargon: clean`. `jargon.py --port faster-gaussian-splatting` now reports 2 hits, both in `48fc25a` "Merge branch 'main' into moat-port", the maintainer's own merge commit on the fork branch (author Florian Hahlbohm), which is not in `ff9ebec`'s history and was squashed away upstream as `cd06cb2`. Not our text and not shipped; noted so the hit is not mistaken for a port defect.
+- README: ROCm build beside the CUDA one in Setup (`PYTORCH_ROCM_ARCH` pip command) and the ROCm bullets in Requirements.
+- `git -C projects/faster-gaussian-splatting/src status --porcelain`: empty.
+
+### Verdict
+**completed**, `linux-gfx1100`, `validated_sha=ff9ebec006c585c7ffec18270b51a52bb200052e`.
