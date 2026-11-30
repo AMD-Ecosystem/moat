@@ -625,3 +625,7 @@ Either way, the next round owes:
 ### Prepared for the validator (not run on the GPU against this head except the porter's single sanity oidnTest)
 - Scripts in this job's `agent_space/oidn/` (container-local): `gen_inputs.py` (numpy PFM inputs at 1920x1080/1023x577/257x129, seeds 1234-1236), `diff_run.py` (the 19 option sets x 3 sizes, CPU reference then `-d hip -r`), `gen_train.py` (16 train + 8 valid scenes, 384x384, half EXR via OpenImageIO 3.2.3.0).
 - `training/preprocess.py hdr alb nrm --filter RT -D data -P preproc -t train -v valid` ran (CPU-only, exit 0).
+
+## Jeff Daily's ruling of 2026-11-30 on the 30f70f2 review
+
+(a): remove the now-unused `#include <hip/hip_runtime.h>` from `devices/hip/ck_conv_mfma.cpp` in one more new commit (PR 302's commit stays untouched), then review and linux-gfx942 validation at the new head.
