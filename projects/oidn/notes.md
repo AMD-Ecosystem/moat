@@ -629,3 +629,31 @@ Either way, the next round owes:
 ## Jeff Daily's ruling of 2026-11-30 on the 30f70f2 review
 
 (a): remove the now-unused `#include <hip/hip_runtime.h>` from `devices/hip/ck_conv_mfma.cpp` in one more new commit (PR 302's commit stays untouched), then review and linux-gfx942 validation at the new head.
+
+## Porter (linux-gfx942, 2026-11-30, second round): ruling (a) of the 30f70f2 review, fork moat-port de22f7c
+
+One new commit on `moat-port`, no amend, rebase or force-push; 75bc1d9 (PR 302), 06bdc4c, 130cb6d and 30f70f2 untouched: **de22f7c** `[ROCm] HIP: drop unused hip_runtime.h include from MFMA convolutions` (68 chars) on top of 30f70f2. It deletes only line 9 of `devices/hip/ck_conv_mfma.cpp` (`#include <hip/hip_runtime.h>`); the wave64 comment now sits directly above the `#error` block. Message: rationale (the include declared `warpSize` for the removed macro; `hip_conv.h` already brings in the HIP runtime header; the `#error` needs only predefines; the RDNA TUs have no such include), AI disclosure in prose, Test Plan with literal commands, no trailer, ASCII. `jargon.py --port oidn` clean, `prose.py` clean on the body, `audit-commits oidn` reports only the four known P3 findings on 75bc1d9. Pushed `30f70f2..de22f7c moat-port` (by URL, as before); `git ls-remote` shows de22f7c. `advance-head oidn de22f7c`. `classify 30f70f2 de22f7c`: `mixed` (token count differs), not inert.
+
+### Toolchain (job directory only)
+- Pinned GPU `HIP_VISIBLE_DEVICES=4`, idle at start (no process on it, 490 MB VRAM used). **This host is partitioned: CPX compute mode, NPS1 memory** (`amd-smi partition`: accelerator type CPX on every physical GPU). The pinned device is one CPX partition of an MI300X: "AMD Instinct MI300X", `gfx942:sramecc+:xnack-`, **38 CUs, 24 GiB** (`torch.cuda.get_device_properties`: `multi_processor_count` 38, 23.998 GiB; amd-smi 24574 MB VRAM), HIP PCI 0000:05:00.0 (amd-smi GPU 4, BDF 0000:05:00.4). The earlier gfx942 runs used a whole SPX device (304 CUs, 192 GB) on another host.
+- `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel,device-gfx90a,device-gfx942,device-gfx950]==10.2.0" "torch[device-gfx942]==2.15.0+rocm10.2.0" OpenImageIO tensorboard` (OpenImageIO 3.2.3.0, torch 2.15.0+rocm10.2.0; resolver warnings against the image's 10.1 `rocm-sdk-device-*` links, harmless). `rocm-sdk path --root` = `$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel`, `rocm-sdk version` 10.2.0, `hipconfig --version` 7.17.26434. PATH = `$FLEET_VENV/bin:$ROCM_PATH/bin:$ROCM_PATH/lib/llvm/bin:...`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`, `ulimit -c 0`.
+- **Compiler the builds actually invoke** (caches): `OIDN_DEVICE_HIP_COMPILER` = HIP sub-build `CMAKE_CXX_COMPILER` = `$ROCM_PATH/llvm/bin/clang++`, **AMD clang version 24.0.0git (ROCm/llvm-project bdc35841c97f)**; host parts `/usr/bin/c++`.
+- ISPC v1.32.0 and git-lfs v3.6.1 release tarballs under `<jobdir>/deps`. Weights per Q4 (URL override, `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --recursive external/composable_kernel weights`, `git lfs install --local --skip-repo && git lfs pull` in `weights/`; rt_alb.tza 1830792 bytes). CK a7ed94f71 (rocm-7.2.4). `.gitmodules` untouched.
+
+### Two clean builds, same source tree (default target list), MAX_JOBS=192
+```
+cmake -G Ninja -S projects/oidn/src -B projects/oidn/src/<builddir> -DCMAKE_BUILD_TYPE=Release -DOIDN_DEVICE_HIP=ON -DOIDN_DEVICE_CPU=ON \
+      -DROCM_PATH=$ROCM_PATH -DHIP_CLANG_NUM_PARALLEL_JOBS=4 -DISPC_EXECUTABLE=<ispc>
+cmake --build projects/oidn/src/<builddir> -j $MAX_JOBS
+```
+- 30f70f2 into `build-30f70f2`: 105 s, 132 steps, exit 0, 0 warnings.
+- de22f7c into `build` (fresh directory): 106 s, 132 steps, exit 0, **0 warnings** (configure and build logs).
+
+### Code objects: de22f7c vs 30f70f2
+- `ck_conv_mfma.cpp.o` bundles: gfx90a, gfx942, gfx950 and host, both builds.
+- Unbundled per target (`objcopy --dump-section .hip_fatbin`, `clang-offload-bundler --unbundle --targets=hipv4-amdgcn-amd-amdhsa--<gfx>`): `llvm-objdump -d --mcpu=<gfx>` **identical** on gfx90a (4664 lines, 96 `v_mfma`), gfx942 (4707, 96), gfx950 (4742, 48); `llvm-readelf --notes` **identical** on all three; same code-object sizes (80976 / 81128 / 81568). The 41 differing bytes per target all fall in `.dynstr` (15), `.strtab` (15), `.gnu.hash` (8) and `.hash` (3): the `__hip_cuid_<16 hex>` name (59fa37b300477981 vs 7e6cf6b84ebbe1f8; it follows the output path) and its hash entries.
+- Host `.text` of the object: identical (1698 bytes).
+- `python3 utils/codeobj_diff.py projects/oidn/src/build-30f70f2 projects/oidn/src/build`: **verdict=identical** for all eight outputs (both `libOpenImageDenoise_device_hip.so.2.5.1` copies, core, cpu device, the main library, oidnTest, oidnDenoise, oidnBenchmark).
+
+### Porter sanity on the pinned partition
+`timeout 1800 build/oidnTest --device hip`: All tests passed (2529 assertions in 20 test cases). `oidnDenoise --ld`: Device 0 "AMD Instinct MI300X", Type HIP. `git -C projects/oidn/src status --porcelain` empty (build directories are ignored).
