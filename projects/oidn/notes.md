@@ -570,3 +570,58 @@ cmake --build projects/oidn/src/build -j $MAX_JOBS     # MAX_JOBS=96
 - Host `.text` of the object: identical (1698 bytes).
 - Bytes: same length; the only differing bytes are the `__hip_cuid_<16 hex>` symbol name in `.dynstr` and `.strtab` (16 bytes each) and its entries in `.gnu.hash` (7) and `.hash` (2), on all three targets. The cuid hash depends on the output path too (a third compile of the new source to another `-o` gave a third cuid), so it is per compilation, not a content change.
 So the commit cannot change device or host code for any CDNA target, and the file is not compiled for any RDNA target (`--no-offload-arch` on all 19).
+
+## Review 2026-11-30 (linux-gfx942, delta 06bdc4c..30f70f2: CK rocm-7.2.4 gitlink 130cb6d plus 30f70f2)
+
+An independent child reviewer went first, because this job wrote 30f70f2. This session then re-checked every finding against the code.
+
+### Port Review: oidn (moat-port 30f70f2 vs reviewed 06bdc4c)
+
+#### Summary
+30f70f2 removes the dead `warpSize` macro from the MFMA translation unit, shortens its comment, and adds the RDNA 3/3.5 changelog bullet on top of the CK update. Verdict: **Request Changes**, for one orphaned include. 30f70f2 left it behind, and removing it edits another line of PR 302's commit, which ruling (a) did not cover.
+
+#### Minimal Footprint
+1. **`devices/hip/ck_conv_mfma.cpp:9`: `#include <hip/hip_runtime.h>` became an orphan in 30f70f2.**
+   - PR 302 added it (75bc1d9) only to declare `warpSize` before `#define warpSize 64`. Its original comment said "The variable is declared by the HIP headers; the macro then makes ...".
+   - With the macro gone, nothing needs it:
+     - `hip_conv.h` (line 4) already brings in `hip_runtime.h`, at include depth 8 in the child's `-E -H` host preprocess. The clang HIP wrapper also includes it before line 1.
+     - Line 9 produces no text in the preprocessed output.
+     - The `#error` on lines 10-13 needs only compiler predefines.
+   - The sibling TUs `ck_conv_wmma.cpp` and `ck_conv_dl.cpp` have no such include: lines 4-6 are `hip_conv.h`, `ck_conv.h` and the CK device op. That holds both on the branch and at upstream master 6602ee2.
+   - The orphan-cleanup rule says an edit that leaves an include unused removes it in the same change.
+   - Evidence that removing it is safe: a scratch copy of the TU without line 9, compiled at the same source path with the build's exact command, then the fork file restored (`git status --porcelain` empty). The gfx90a/gfx942/gfx950 code objects have identical disassembly and identical notes, and the host `.text` is identical. The only differing bytes are the per-compile `__hip_cuid` name in `.dynstr`/`.strtab` and its `.gnu.hash`/`.hash` entries.
+   - **Fix:** a new commit that deletes line 9. 30f70f2 itself, 130cb6d and 75bc1d9 stay as they are.
+   - **Alternative:** keep the include as a harmless redundancy. Nothing in the new comment claims anything about it.
+   - Either way it is another change to a line PR 302's author wrote, beyond what ruling (a) named (the define and the comment). So it waits for Jeff's word.
+
+#### Checked and correct (evidence, not findings)
+- **The define is dead at CK a7ed94f71.**
+  - `include/ck/utility/get_id.hpp:10-39`: the device `get_warp_size()` is constexpr, returning 64 under `__GFX9__`. The host overload uses `hipDeviceGetAttribute`.
+  - Of the 550 `ninja -t deps` entries for the MFMA object, a word-grep for `warpSize` hits only HIP SDK headers and `core/kernel.h:242,276,293`, and no CK header. All of them are included through `hip_conv.h` before the old macro point.
+  - Preprocessed host and gfx90a/gfx942/gfx950 device passes have 0 `warpSize` tokens after line 5.
+  - The code objects are identical with and without the define (porter section, 2026-11-30).
+- **The new comment matches the `#error` target list.** The RDNA targets get `--no-offload-arch` for this TU. `git grep -i -e warpsize -e 'warp size' -e get_warp_size -- . ':!external'` finds no remaining mention of the workaround in docs, the changelog or CMake.
+- **The CHANGELOG bullet (CHANGELOG.md:15-17) is accurate.** `hip_device.cpp:102-103` enables gfx1100-1103 and gfx1150-1152, which is RDNA 3 and 3.5. It sits under "Changes since v2.5.1". Upstream's one-sentence bullets carry no final period, and this one carries none.
+- **30f70f2 hygiene is clean.**
+  - The title is 58 characters, with the `[ROCm]` prefix (the change is HIP-only).
+  - The rationale is accurate, AI disclosure is in prose, and the Test Plan has fenced commands.
+  - No trailer, ASCII only.
+  - `jargon.py --port oidn` is clean. `audit-commits` reports only the four known P3 findings on 75bc1d9.
+- **CK bump 130cb6d:** nothing beyond the 2026-11-25 review. CUDA builds use `external/cutlass` and no CUDA file changed. ROCm 6.4.2 is still the documented minimum (`doc/compilation.md:94`) and was built and run against CK 7.2.4 on 2026-11-25.
+
+#### Recommendation
+**Request Changes**: finding 1. As the request said, this job stops at a review that requests changes. **No gfx942 validation was run or recorded at 30f70f2**, and no gfx1100 carry-forward was attempted.
+
+### For Jeff (one decision)
+- **(a)** Delete `#include <hip/hip_runtime.h>` from `ck_conv_mfma.cpp` in a new commit. The code objects are shown identical above. The commit edits one more PR 302 line.
+- **(b)** Keep it and rule the redundancy acceptable. The reviewer would then pass 30f70f2 as it stands.
+
+Either way, the next round owes:
+- the full gfx942 recipe at the final head;
+- gfx90a and gfx950 full revalidation;
+- the nvcc check;
+- gfx1100: a `carry-forward ... binary-equiv --host-checked` needs a validation recorded at an earlier head (gfx1100 has `validated_sha` null and `failed_sha` 06bdc4c). Otherwise a gfx1100 rerun is owed.
+
+### Prepared for the validator (not run on the GPU against this head except the porter's single sanity oidnTest)
+- Scripts in this job's `agent_space/oidn/` (container-local): `gen_inputs.py` (numpy PFM inputs at 1920x1080/1023x577/257x129, seeds 1234-1236), `diff_run.py` (the 19 option sets x 3 sizes, CPU reference then `-d hip -r`), `gen_train.py` (16 train + 8 valid scenes, 384x384, half EXR via OpenImageIO 3.2.3.0).
+- `training/preprocess.py hdr alb nrm --filter RT -D data -P preproc -t train -v valid` ran (CPU-only, exit 0).
