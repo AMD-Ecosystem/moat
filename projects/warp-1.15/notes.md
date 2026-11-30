@@ -1321,3 +1321,42 @@ Standalone script mirroring `test_readback_during_capture` at 04e530e3 (CUDA dri
 - non-blocking origin alone, `a.numpy()` inside the capture: **also fails on CUDA**: `RuntimeError: CUDA graph capture failed. Warp CUDA error 906: operation would make the legacy stream depend on a capturing blocking stream (in function wp_cuda_context_set_st[ream] ...)`. The fork's test asserts this case does not raise, so as written it fails on CUDA. The 906 comes from Warp's stream handling, not from the copy.
 - non-blocking origin with a joined blocking Warp stream: `Warp copy error: Warp CUDA error 906 (in function wp_memcpy_d2h)`, as the test expects.
 The device stays usable after each. For the reviewer and porter: the "alone" expectation must match CUDA (it raises), or the case must be built so that CUDA accepts it.
+
+## CUDA compile check (mi355), 04e530e3
+
+Requested by jeff Daily, before review. No GPU used; no lock taken, no state changed, nothing changed in the fork (`git status --porcelain --untracked-files=no` empty in all three worktrees). Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `04e530e3` (= `release/1.15.0.amd0` tip); worktrees at pristine `release-1.15` = `ffa038b1` (same SHA as NVIDIA/warp `release-1.15` per `git ls-remote`) and at `0921702f`. nvcc 12.8.93 (`/usr/local/cuda`, not on PATH), g++ 13.3, CMake 3.31.6, job venv Python 3.11.
+
+**Verdict: no CUDA break, no new warning, and this round (`2e9cce05`, `04e530e3`) leaves every preprocessed CUDA unit, device and host, identical to `0921702f` apart from `__LINE__` values in `warp.cu`.** Nothing to report beyond that.
+
+### 1. Builds
+| Build | 04e530e3 | release-1.15 |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64` | "Warp build succeeded", exit 0 | "Warp build succeeded", exit 0 |
+| `cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` | configures, exit 0 | configures, exit 0 |
+| `cmake --build _build/cmake --parallel 64` | 39/39, exit 0 | 39/39, exit 0 |
+
+(Both trees built at the same time, 64 jobs each, within the job's `MAX_JOBS` of 128.) build_lib warning lines outside the echoed command lines, after path normalization, are identical for head and base: nvcc's "offline compilation for architectures prior to 75 will be removed" (13, one per unit) and "Could not find or load the NVIDIA CUDA driver" (2; no NVIDIA GPU here). Host `.cpp` files compile with `-Werror`, so a new host warning would have failed the build. CMake configure and build logs: no warnings. The CMake `warp.so` at `04e530e3`: `ldd -r` reports no undefined symbol, no `texture_software` symbol defined or undefined, and `ctypes.CDLL` loads it.
+
+### 2. Preprocessed CUDA units (`cuda_pp.sh` from warp-1.14 session 19, verbatim, sm_90, no libmathdx)
+Run for `ffa038b1` (release-1.15), `06a3f7c6`, `0921702f`, `2e9cce05` and `04e530e3`. All 14 `.cu` files preprocess at every revision; 13 compile to an object (`apic.cu` is included by `warp.cu`, upstream included). Normalization as before: outdir prefix removed, `__LINE__` after `"tree/warp/native/<file>", ` replaced by `L`.
+
+| Pair | Device (`cpp1`) | Host (`cpp4`) |
+|---|---|---|
+| `0921702f` -> `2e9cce05` | 13 identical, `warp` LINE-ONLY | 13 identical, `warp` LINE-ONLY |
+| `2e9cce05` -> `04e530e3` | 13 identical, `warp` LINE-ONLY | 13 identical, `warp` LINE-ONLY |
+| `0921702f` -> `04e530e3` | 13 identical, `warp` LINE-ONLY | 13 identical, `warp` LINE-ONLY |
+| `06a3f7c6` -> `04e530e3`, `ffa038b1` -> `04e530e3` | all 14 differ | all 14 differ |
+
+- **This round, LINE-ONLY in `warp`, intended.** 246 lines differ in each pass, all of them `check_cu`/`check_cuda` expansions whose file is `warp.cu` itself (lines 538 to 6122 at `0921702f`); no other file's line numbers move. The shifts are +34 (after the `is_context_capturing` hunk, +34 lines), +40 (after `wp_cuda_stream_wait_stream`, +6) and +36 (after `wp_cuda_event_record`, -4), matching the six `warp.cu` hunks of `0921702f..04e530e3` exactly. I read that diff in full: every added or removed line is inside `#if WP_ENABLE_HIP` (`g_capture_event_records`, `note_event_record`, `is_event_recorded_in_capture`, `is_capturing_blocking_stream`, the joined-stream scan in `is_context_capturing_blocking_stream`, the default-wait branch in `wp_cuda_stream_wait_event`, the flag change in `wp_cuda_stream_wait_stream`, the erase in `wp_cuda_event_destroy`). The one structural move outside a HIP block is in `wp_cuda_event_record`, where the `else` branch's closing brace now precedes the `#if WP_ENABLE_HIP` block; on CUDA that yields the same text.
+- **Touched functions against upstream.** Extracted from the preprocessed host unit, whitespace collapsed and `__LINE__` normalized: `wp_cuda_stream_wait_event`, `wp_cuda_stream_wait_stream`, `wp_cuda_event_record`, `wp_cuda_event_destroy`, `wp_cuda_event_create`, `wp_memcpy_d2h` and `is_context_capturing` are identical between `ffa038b1` and `04e530e3` (and between `0921702f` and `04e530e3`). This confirms the porter's claim that the touched functions are token-identical to NVIDIA/warp `release-1.15` on CUDA.
+- **`warp.o` symbols:** `nm -C --defined-only` of the `0921702f` and `04e530e3` objects: same 829-entry list.
+- **release-1.15 / `06a3f7c6` -> `04e530e3`:** since `0921702f` -> `04e530e3` reduces to `warp.cu` line numbers, these pairs are exactly the ones classified in the sections "CUDA compile check (mi355), ac56e32a" (all intended) and "CUDA compile check (mi355), 0921702f" (the GH-2181 backport identical to upstream's `079c6defe2`, plus line numbers and one whitespace reflow), with the line numbers above. No unintended CUDA device-code change.
+
+### 2b. Host `.cpp` files on CUDA (`g++ -E -P` with build_lib's defines), `0921702f` vs `04e530e3`
+- No host `.cpp` or header changed this round (`git diff --stat 0921702f 04e530e3 -- warp/native`: `warp.cu` only). `warp.cpp` and `texture_software.cpp` preprocess byte-identically; `texture.cpp` and `cuda_util.cpp` are identical once the worktree directory in the `__FILE__` strings of `cuda_util.h`'s `check_cu` is normalized (relative include paths, a script artifact).
+- **`texture_software.cpp`** (new against release-1.15, 243 lines; last changed by `4aa22f6d`, unchanged since `0921702f` and since `ac56e32a`): lines 1 to 11 are the SPDX line and seven `#include`s (`warp.h`, `error.h`, `texture.h`, `texture_software.h`, `<algorithm>`, `<mutex>`, `<unordered_set>`); the whole body is between `#if WP_ENABLE_CUDA && WP_ENABLE_HIP` (line 13) and `#endif` (line 243). On CUDA it preprocesses byte-identically to a file holding only those seven includes (61519 lines), and compiled with the build's `-Werror -Wuninitialized` its object defines no `wp_` symbol. `texture_software.h` holds declarations only. Its only other includer is `texture.cpp`, whose CUDA preprocessing has no `wp_texture_software` reference; no preprocessed `.cu` unit has one either. Intended: the build_lib CUDA build compiles it as an empty unit and CMake does not list it.
+
+### Not done here
+The V100/libmathdx runtime list in the porter's session 6 handoff needs an NVIDIA GPU and is still owed for `04e530e3`, with the owed lists of earlier rounds. The coordinator's V100 check above (F9's readback cases) already shows that the "non-blocking origin alone" case of `test_readback_during_capture` raises 906 on CUDA, which the test asserts it must not; that is a test-expectation question for the reviewer and porter, not a CUDA compile issue, and this check does not change it.
+
+Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds), `fnx.py` (extracts one function from a preprocessed unit, whitespace collapsed, `__LINE__` normalized).
