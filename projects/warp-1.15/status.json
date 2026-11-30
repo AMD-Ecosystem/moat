@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-11-30T23:19:50Z",
+  "updated_at": "2026-11-30T23:48:40Z",
   "head_sha": "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
   "depends_on": [
     "warp-1.14"
@@ -60,6 +60,29 @@
         "last_session_at": null
       },
       "last_agent": "reviewer"
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-11-30T23:48:40Z",
+      "updated_at": "2026-11-30T23:48:40Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed"
     }
   },
   "fork_branch": "release/1.15.0.amd0",

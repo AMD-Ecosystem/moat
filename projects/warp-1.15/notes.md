@@ -1616,3 +1616,52 @@ I ran it for `ffa038b1` (release-1.15), `06a3f7c6`, `0921702f`, `2e9cce05`, `04e
 The V100/libmathdx runtime list in the porter's session 7 handoff needs an NVIDIA GPU. It is still owed for `58c182bc`, along with the lists owed from earlier rounds. That includes `test_legacy_stream_wait_during_capture`, whose CUDA 906 expectation has not been run on CUDA, and the open `wp.copy(pinned, a, stream=null_stream)` non-blocking-capture case.
 
 Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds), `fnx.py` (extracts one function from a preprocessed unit, with whitespace collapsed and `__LINE__` normalized).
+
+## Validation 2026-11-30 (linux-gfx1201): 58c182bc
+
+Requested by jeff Daily. AMD Radeon AI PRO R9700 (gfx1201, wave32, 32 GiB). No lock taken. Dispatcher pin `HIP_VISIBLE_DEVICES=3` kept for every run, `ulimit -c 0` in the run script, no process stopped. `amd-smi process -g 3`: "No running processes detected" before every run, so the GPU was uncontended. **Result: pass. No failure and no error in any run, so nothing needed a rerun alone; no `test_async` failure (#16355 signature not seen).** Platform recorded `completed` at `58c182bc6b1c3e35e9d51c2d37b2213af49a63c5`.
+
+### Setup
+- `$FLEET_VENV` (Python 3.11.17, came with ROCm 10.1): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1201]==10.2.0" "torch[device-gfx1201]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build`, then `rocm-sdk init`: rocm 10.2.0, torch 2.15.0+rocm10.2.0, usd-core 26.11, numpy 1.26.4. The resolver complains only about leftover, unused 10.1.0 `rocm-sdk-device-*` packages.
+- Fork: fresh clone of `AMD-Ecosystem/warp` at `<job>/val/src`, detached at `58c182bc` (= `release/1.15.0.amd0` tip), `git lfs pull`: 67 LFS files, none a pointer file (checked each for the `git-lfs.github.com` header); the `.usd` assets are "USD crate, version 0.8.0". `git status --porcelain --untracked-files=no` empty after the build, the wheel and every run. The clone is outside `projects/warp-1.15/src`, so the verdict is recorded with `--sha`.
+
+### Build, wheel, install
+- `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx1201 --no-rocm-rpath -j 12` (under `utils/timeit.sh warp-1.15 compile`): "Warp build succeeded", 126 warnings (the same count the gfx942 porter and reviewer saw).
+- `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,264,799 bytes, sha256 `1c6d3d8b0ccf48cc2231c5a565d36adee2cb43cbfbe49dd208ff2bde2bb60839`, 571 entries, `warp/bin/warp.so.rocm` = `'\n10.2.0\n'`, `Version: 1.15.0+rocm10.2.0`, `Requires-Dist: rocm<10.3,>=10.2`, no member path contains the job directory. A gfx1201-only wheel.
+- `pip install --force-reinstall --no-deps <wheel>`: installed `warp/bin/warp.so` sha256 `babf8400...6ef318` = the build's. Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`, `"cuda:0" : "AMD Radeon AI PRO R9700" (32 GiB, gfx1201, mempool enabled)`.
+- Every run below used the installed wheel (`warp.__file__` asserted to be in site-packages), cwd `<job>/val/run` outside any checkout, and a new, empty `WARP_CACHE_PATH`.
+
+### Results
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect` (full default suite) | **Ran 8170 tests in 724.7 s, OK (skipped=107)**, rc 0 |
+| `python -m warp.tests -s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 258.3 s, OK (skipped=15)**; no device assertion |
+| `-p test_texture.py` | Ran 136, OK (skipped=1) |
+| `-p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `-p test_streams.py` | Ran 30, OK (skipped=3) |
+| `-p test_bvh.py` | Ran 21, OK |
+| `-p test_mesh_query_aabb.py` | Ran 16, OK |
+| `-p test_large.py` | Ran 17, OK (58.9 s) |
+| `-p test_utils.py`, 3 separate runs | Ran 84, OK, 3 of 3 |
+| `-p test_launch.py` (to place the 719 lines below) | Ran 36, OK |
+
+- **Mipmapped textures, hardware path.** gfx1201 has image support: the two hardware-interop mipmap tests that register only on such devices ran and passed (`test_texture2d_mipmapped_cuda_array_current_limitation_cuda_0`, `test_texture2d_cuda_array_wraps_non_mipmapped_cuda_0`), as did `test_texture_mipmap_matches_cpu_cuda_0` and the 1D/2D/3D mipmap, full-chain, LOD, copy and invalid-level tests on `cuda_0`. The one skip is `test_texture_interop_requires_hardware` ("No suitable devices"), the refusal test for devices without image support.
+- `test_cluster_dim.py`: 8 "No suitable devices" and 1 "NVRTC cannot compile for sm_80 and sm_90"; the rest pass.
+- Radix sort bit ranges (`test_utils.py`): `test_radix_sort_pairs_bit_range`, `..._bit_range_to_key_width`, `..._float_bit_range` and `..._error_invalid_bit_range` on `cuda_0` pass in all 3 runs and in the full suite.
+- `test_streams.py`: 1 HIP stream-priority skip, 2 two-device skips. Its 7 `Warp CUDA error 906` lines (from `wp_cuda_stream_wait_event`, `wp_cuda_stream_wait_stream`, `wp_cuda_context_set_stream` and `wp_memcpy_d2h`) are the refusals that `test_readback_during_capture` and `test_legacy_stream_wait_during_capture` expect, and both tests pass.
+- GH-2181 tiled queries: `test_bvh_query_aabb_tiled`, `test_bvh_query_ray_tiled`, `test_tile_bvh_query_aabb{,_dense}`, `test_tile_bvh_query_ray{,_dense}`, `test_mesh_query_aabb_tiled`, `test_tile_mesh_query_aabb{,_dense,_large}` pass on `cuda_0`.
+- `test_large`: passes in the full suite and alone; no 719 like the gfx942 episode.
+- **`Warp CUDA error` lines in the full suite (12), each the expected error of a passing negative test:** the 7 906 lines above; 2 `error 1: invalid argument` from `test_launch_device_block_dim_failure` and `test_tape_backward_cuda_launch_failure`; and 3 `error 719: unspecified launch failure` from `test_launch_adjoint_block_dim_failure`, `test_launch_bounds_block_dim_failure` and `test_launch_cmd_block_dim_failure` (`-p test_launch.py` alone prints the same three right after those tests start). These are new in 1.15 (none in `release/1.14.0.amd0`'s `test_launch.py`). They launch a kernel with `block_dim=512` past its launch bound; on gfx1201 HIP reports that as 719, not CUDA's invalid argument. The tests accept any "Warp CUDA error", and every later test in that worker passes, so the device recovers. Recorded as an observation, not a failure.
+- Full-suite skips (107): no suitable devices 27; conditional graph nodes 18 + 5 "require Toolkit and driver 12.4+" + 1 "not supported on this device"; graph pause/resume 2; MathDx: 8 not built with it, 1 not enabled, 1 no-MathDx tolerance; two CUDA devices 7, multi-GPU 3; mempool 6 + 1 without + 1 with module-load; peer access 3 + 1 without + 1 with module-load; ASan warp-clang 3; `cuda:0 cannot access CPU memory` 2; NVRTC two archs 2, not available 1, sm_80/sm_90 1; `Requires CUDA` 1; rmm 1; memory-usage flakiness 1; HIP stream priorities 1; 3 CPU-only fill/copy tests; and the five 64 KiB shared-memory skips (`Needs 67584` x2, `66688` x2, `66816` x1). No "Insufficient free memory" skip.
+- Debug tile skips (15): 8 MathDx support, 1 `MathDx is not enabled`, 1 no-MathDx tolerance, the same five 64 KiB skips.
+- Known harmless noise only: the one `Failed to configure kernel dynamic shared memory ... test_tile_load_scoped_kernel_cf796b16_cuda_kernel_backward ... 65536 bytes` warning (kernel never launched, test passes), `sem_unlink`/`resource_tracker` warnings at runner teardown.
+- torch and usd-core installed, so their tests ran.
+- C++ examples: not run. No earlier gfx1201 validation ran them (only gfx950 under CTest).
+
+### Gates
+- CUDA no-regression gate: already recorded at `58c182bc` ("CUDA compile check (mi355), 58c182bc"); not repeated.
+- `python3 utils/jargon.py --port warp-1.15`: clean (local `release-1.15` and `release/1.15.0.amd0` branches fetched into the clone).
+- Documentation: `docs/user_guide/installation.rst` documents the ROCm source build (`--rocm-path`, `--hip-arch`) beside the CUDA build.
+
+### Scripts (`<job>/val/`, scratch)
+`runsuite.sh <label> <args...>`: `ulimit -c 0`, a new empty cache per label, `cd <job>/val/run`, `HIP_VISIBLE_DEVICES=3`, logs `amd-smi process -g 3`, asserts `warp.__file__` is in site-packages, then `$FLEET_VENV/bin/python -m warp.tests <args>` into `logs/<label>.log`. Each run wrapped as `utils/timeit.sh warp-1.15 test -- <job>/val/runsuite.sh ...`; the build as `timeit.sh ... compile -- bash -c "cd <clone> && python build_lib.py ..."`.

@@ -61,3 +61,19 @@
 {"kind":"session","ts":"2026-11-30T23:05:26Z","epoch":1796079926.334243,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-11-30T23:09:36Z","epoch":1796080176.405307,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-11-30T23:19:55Z","epoch":1796080795.870058,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-11-30T23:26:28Z","epoch":1796081188.123201,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-11-30T23:27:23Z","phase":"compile","seconds":50.664,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/src && python build_lib.py --rocm-path \"$(rocm-sdk path --root)\" --hip-arch gfx1201 --no-rocm-rpath -j 12"}
+{"kind":"phase","ts":"2026-11-30T23:27:32Z","phase":"compile","seconds":3.376,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/src && python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o /var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/wheel"}
+{"kind":"phase","ts":"2026-11-30T23:39:55Z","phase":"test","seconds":731.028,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh full -s autodetect"}
+{"kind":"phase","ts":"2026-11-30T23:40:45Z","phase":"test","seconds":8.697,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh launch -s autodetect -p test_launch.py"}
+{"kind":"phase","ts":"2026-11-30T23:45:21Z","phase":"test","seconds":262.162,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh debugtile -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-11-30T23:45:27Z","phase":"test","seconds":5.94,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh texture -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-11-30T23:45:31Z","phase":"test","seconds":3.174,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh cluster -s autodetect -p test_cluster_dim.py"}
+{"kind":"phase","ts":"2026-11-30T23:45:36Z","phase":"test","seconds":5.297,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh streams -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-11-30T23:45:45Z","phase":"test","seconds":9.193,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh bvh -s autodetect -p test_bvh.py"}
+{"kind":"phase","ts":"2026-11-30T23:46:00Z","phase":"test","seconds":15.016,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh aabb -s autodetect -p test_mesh_query_aabb.py"}
+{"kind":"phase","ts":"2026-11-30T23:47:00Z","phase":"test","seconds":59.729,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh large -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-11-30T23:47:14Z","phase":"test","seconds":13.665,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh utils1 -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-11-30T23:47:28Z","phase":"test","seconds":13.907,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh utils2 -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-11-30T23:47:42Z","phase":"test","seconds":13.858,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh utils3 -s autodetect -p test_utils.py"}
+{"kind":"session","ts":"2026-11-30T23:48:40Z","epoch":1796082520.832396,"event":"end","platform":"linux-gfx1201"}
