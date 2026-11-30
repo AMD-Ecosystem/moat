@@ -8227,3 +8227,237 @@ Reference file: `references/build-cmake-link.md` (Installed packages). The Linux
 ## Release wheel (Linux), rebuilt in the manylinux_2_28 container (coordinator, 2026-11-25)
 
 The first Linux release wheel (sha256 8710e46c..., built on Ubuntu 24.04 with glibc 2.39) carried a false `manylinux_2_28` tag: `auditwheel show` reported manylinux_2_38 (GLIBC_2.38 `__isoc23_strtol`, `fmod`; 2.36 `arc4random`; 2.34 `pthread_*`, `dlopen`). jeff ruled (a): rebuild in upstream's builder image. On the gfx950 host, a throwaway `docker run --rm quay.io/pypa/manylinux_2_28_x86_64` (run as the host user, the clean clone at 66ba4ffb copied in after checking it with the fleet container's git, since the host has no git-lfs) installed `rocm[devel]==10.2.0` into a cp312 venv and ran `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --no-rocm-rpath -j 48` and `python -m build --wheel -C--build-option=-Plinux-x86_64`. Result: `warp_lang-1.14.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 37,348,070 bytes, sha256 0402fdef420959474d564ed15c8852ae1847ca86516df0e53fd07b96797f21a0. `objdump -T`: highest GLIBC_2.27 in warp.so and warp-clang.so, no GLIBCXX; RUNPATH `$ORIGIN`; `auditwheel show` reports `linux_x86_64` only because libamdhip64.so.7 (provided by the `rocm` dependency) is external. Install test in a second throwaway container, `ubuntu:22.04` (glibc 2.35) with `/dev/kfd` and `/dev/dri` passed in: a clean venv `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` pulled rocm 10.2.0, rocm-sdk-core 10.2.0 and numpy 2.2.6 itself; a kernel run from a script file on the MI355X (`HIP_VISIBLE_DEVICES=1`) gave exact results. No member contains a build path; 11 compressed bundles. This exact file then passed the full suite on five Linux GPUs (the "Release wheel suite (<platform>), 0402fdef" sections) and is the published asset. Scripts: coordinator scratch `agent_space/p6ev/mlwheel/host_build.sh`, `host_test.sh`.
+
+## Reproducers for the two 1.13-port issues (linux-gfx950)
+
+Requested by jeff (2026-11-30) as an evidence-only fleet job: verified reproducers for two issues he will file on `AMD-Ecosystem/warp` against its 1.13 port. No lock taken, no state changed, nothing pushed to any fork, no GitHub write. MI355X, `HIP_VISIBLE_DEVICES=1` (the dispatcher's pin; `amd-smi process -g 1` showed no other process before the runs), `ulimit -c 0`, no process stopped.
+
+**Result: both defects reproduce every time on both AMD 1.13 branches and on neither in our 1.14 release wheel.**
+- A (tile solves): on `release/1.13.0.amd0` and `amd-integration`, 13 of 24 cases fail in each of 3 runs (all 8 block_dim 128 cases, the 4 n=16 block_dim 256 cases, and fp64 n=8 `tile_upper_solve` at block_dim 256), with max relative errors 1.8e-2 to 6.7e-1. Every block_dim 64 case (one wave64 per block) is correct, as expected from the serial loop running on every thread with no barrier. The 1.14 wheel passes all 24 cases in all 3 runs with errors at rounding level (1.4e-7 to 2.5e-7 fp32, 2.8e-16 to 3.4e-16 fp64), identical to the 1.13 trees' block_dim 64 numbers.
+- B (cross-stream free): late writes in 10/10 trials in each of 3 runs on both 1.13 branches; 0/10 in each of 3 runs on the 1.14 wheel. Memory was reused 10/10 in every run on all three, so the 1.14 result is not an absence of reuse.
+- ROCm version ruled out: the release tree (built with ROCm 10.1) run once against the 1.14 wheel's ROCm 10.2 runtime (`ROCM_PATH`/`LD_LIBRARY_PATH` at the job venv's `_rocm_sdk_core`, `libamdhip64.so.7` from there confirmed in `/proc/self/maps`): tile solves the same 13/24 failures (errors 9.7e-2 to 6.3e-1), cross-stream free 10/10 late writes.
+
+### Trees and build commands
+
+- `release/1.13.0.amd0` at **`5035c8edfa2fcc7b452978493fc3c9d1d31a5fa5`** ("Merge pull request #27 from AMD-Ecosystem/docs/26.10"); reports `1.13.0+rocm.0`.
+- `amd-integration` at **`c5bac6df09ed8f0a8d50e4f4712fad60a4e41a2a`** ("Merge pull request #35 from AMD-Ecosystem/version/1.13.0-amd0"); reports `1.13.0+amd0`. `warp/native/tile.h` is identical between the two branches (same `scalar_cholesky_back_substitution`, tile.h:5914), and so is `docker/rocm/Dockerfile`.
+- Fresh `git clone --branch <b> https://github.com/AMD-Ecosystem/warp.git` each, in the job directory; no tracked file modified after the build (`git status --porcelain` shows only untracked output).
+- Documented procedure: both branches' `amd-docs/install/warp-install.rst` gives ROCm 10.1.0 for MI350X/MI355X and builds through the Dockerfile target `warp_gfx950` (base `rocm/pytorch:rocm10.1.0_ubuntu24.04_py3.12_pytorch_release_2.14.0`, ROCm from the `rocm-sdk-devel` wheel linked to `/opt/rocm`). Its build line is `ROCM_PATH=/opt/rocm python build_lib.py --hip-arch=${HIP_ARCH} --hipcc-options="-Xarch_device -fno-inline"` with `HIP_ARCH=gfx950`. Reproduced outside docker with the image's ROCm 10.1.0 wheel root (`/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`) in place of `/opt/rocm` and the Dockerfile's environment (`env101.sh` below), plus `-j 64` (the default is every logical CPU of a shared host). Both: "Warp build succeeded", about 22 s each (warp.so 18,777,128 bytes). Runs use the same environment and `PYTHONPATH=<tree>`; `libamdhip64.so.7` comes from the 10.1 root.
+- Control: `warp_lang-1.14.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl` from the `v1.14.0+rocm10.2.0` release, with `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (pulled `rocm-sdk-core` 10.2.0). It went into the job's own venv (`$FLEET_VENV`), not a new separate venv, because the fleet guard allows `pip install` only into `$FLEET_VENV`. The 1.13 trees do not use it (their `PYTHONPATH` comes first; `warp.__file__` checked for each tree). It runs on its own ROCm 10.2 runtime.
+- Each tree has its own kernel cache (`WARP_CACHE_PATH`). On the 1.13 trees the first run prints "Warp warning: HIPRTC does not support precompiled headers, ignoring request" once per module compiled (24 for the tile reproducer, 1 for the free reproducer) to stderr; the 1.14 wheel prints a `warp.config.quiet` deprecation warning. Those lines are left out of the outputs below; nothing else is.
+
+```
+# env101.sh: the Dockerfile's warp_gfx950 environment, with the image's ROCm 10.1 wheel root as /opt/rocm
+R=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel
+export ROCM_PATH=$R PATH=$R/bin:$PATH LD_LIBRARY_PATH=$R/lib HIP_PLATFORM=amd HIP_DEVICE_LIB_PATH=$R/lib/llvm/amdgcn/bitcode
+export HAS_ENABLE_SCRATCH_ASYNC_RECLAIM=0 HAS_NO_SCRATCH_RECLAIM=1 PYTORCH_ROCM_ARCH=gfx950 ROCM_AMDGPU_TARGETS=gfx950
+# build (per tree)
+source env101.sh; cd <tree>; python build_lib.py --hip-arch=gfx950 --hipcc-options="-Xarch_device -fno-inline" -j 64
+# run (1.13 trees)
+source env101.sh; PYTHONPATH=<tree> WARP_CACHE_PATH=<cache>/<tree> python repro_<x>.py
+# run (1.14 wheel, installed in the venv)
+WARP_CACHE_PATH=<cache>/whl114 python repro_<x>.py
+```
+
+### `repro_tile_solve.py`
+
+```python
+# tile_cholesky_solve and tile_upper_solve vs NumPy on a batch of SPD systems, one block per system.
+# Prints the max relative error per case; exits 1 if any case exceeds the tolerance.
+import sys
+import numpy as np
+import warp as wp
+
+wp.config.quiet = True
+wp.init()
+B = 4096
+
+def make_kernels(n, dt):
+    @wp.kernel(module="unique")
+    def chol_solve(L: wp.array3d(dtype=dt), y: wp.array2d(dtype=dt), x: wp.array2d(dtype=dt)):
+        i = wp.tid()
+        wp.tile_store(x[i], wp.tile_cholesky_solve(wp.tile_load(L[i], shape=(n, n)), wp.tile_load(y[i], shape=n)))
+
+    @wp.kernel(module="unique")
+    def upper_solve(U: wp.array3d(dtype=dt), y: wp.array2d(dtype=dt), x: wp.array2d(dtype=dt)):
+        i = wp.tid()
+        wp.tile_store(x[i], wp.tile_upper_solve(wp.tile_load(U[i], shape=(n, n)), wp.tile_load(y[i], shape=n)))
+
+    return chol_solve, upper_solve
+
+print(f"warp {wp.config.version} on {wp.get_device('cuda:0').name}")
+rng = np.random.default_rng(0)
+failed = False
+for dt, npdt, tol in ((wp.float32, np.float32, 1e-3), (wp.float64, np.float64, 1e-9)):
+    for n in (8, 16):
+        X = rng.standard_normal((B, n, n))
+        L = np.linalg.cholesky(X @ X.transpose(0, 2, 1) + n * np.eye(n)).astype(npdt).astype(np.float64)
+        U = L.transpose(0, 2, 1).copy()
+        Y = rng.standard_normal((B, n)).astype(npdt).astype(np.float64)
+        z = np.linalg.solve(L, Y[..., None])
+        chol_solve, upper_solve = make_kernels(n, dt)
+        cases = (("tile_cholesky_solve", chol_solve, L, np.linalg.solve(U, z)[..., 0]),
+                 ("tile_upper_solve", upper_solve, U, np.linalg.solve(U, Y[..., None])[..., 0]))
+        for name, kernel, M, ref in cases:
+            for bd in (64, 128, 256):
+                x = wp.zeros((B, n), dtype=dt)
+                wp.launch_tiled(kernel, dim=[B], inputs=[wp.array(M, dtype=dt), wp.array(Y, dtype=dt), x], block_dim=bd)
+                err = np.abs(x.numpy() - ref).max() / np.abs(ref).max()
+                failed |= not err < tol
+                print(f"{name} {npdt.__name__} n={n} block_dim={bd}: max rel err {err:.2e} {'ok' if err < tol else 'FAIL'}")
+sys.exit(1 if failed else 0)
+```
+
+### `repro_cross_stream_free.py`
+
+```python
+# An array allocated with stream s2 current is written by a slow kernel on stream s1, then dropped with s2
+# current, and a new zeroed array of the same size is allocated on s2. If the free does not wait for s1, the
+# pool hands the old memory to the new array and the kernel's late writes (1.0) land in it.
+# Prints how many trials saw late writes; exits 1 if any did.
+import sys
+import warp as wp
+
+wp.config.quiet = True
+wp.init()
+N = 1 << 20
+TRIALS = 10
+
+@wp.kernel
+def late_write(x: wp.array(dtype=float), iters: int):
+    i = wp.tid()
+    v = float(i)
+    for _k in range(iters):
+        v = wp.sin(v) + 1.0
+    x[i] = 1.0 + 0.0 * v
+
+dev = wp.get_device("cuda:0")
+print(f"warp {wp.config.version} on {dev.name}, mempool {wp.is_mempool_enabled(dev)}")
+s1 = wp.Stream(dev)
+s2 = wp.Stream(dev)
+wp.launch(late_write, dim=1, inputs=[wp.empty(1, dtype=float, device=dev), 1], stream=s1)  # compile and load
+wp.synchronize_device(dev)
+reused = late = 0
+for _ in range(TRIALS):
+    with wp.ScopedStream(s2):
+        x = wp.empty(N, dtype=float, device=dev)
+    wp.launch(late_write, dim=N, inputs=[x, 20000], stream=s1)
+    xptr = x.ptr
+    with wp.ScopedStream(s2):
+        del x
+        y = wp.zeros(N, dtype=float, device=dev)
+    reused += y.ptr == xptr
+    wp.synchronize_device(dev)
+    late += float(y.numpy().max()) != 0.0
+    del y
+    wp.synchronize_device(dev)
+print(f"alloc_on_s2: late writes seen in {late}/{TRIALS} trials (memory reused in {reused}/{TRIALS})")
+sys.exit(1 if late else 0)
+```
+
+### Results: `repro_tile_solve.py`, 3 runs per tree
+
+Max relative error per case, runs 1 / 2 / 3; `*` = FAIL (tolerance 1e-3 fp32, 1e-9 fp64). Exit status: 1 in all 6 runs of the 1.13 trees, 0 in all 3 runs of the 1.14 wheel; 13 FAIL lines in every 1.13 run.
+
+| case | release/1.13.0.amd0 | amd-integration | 1.14 wheel |
+|---|---|---|---|
+| tile_cholesky_solve float32 n=8 bd=64 | 1.62e-07 / 1.62e-07 / 1.62e-07 | 1.62e-07 / 1.62e-07 / 1.62e-07 | 1.62e-07 / 1.62e-07 / 1.62e-07 |
+| tile_cholesky_solve float32 n=8 bd=128 | 4.08e-01* / 4.29e-01* / 4.29e-01* | 3.23e-01* / 3.46e-01* / 2.83e-01* | 1.62e-07 / 1.62e-07 / 1.62e-07 |
+| tile_cholesky_solve float32 n=8 bd=256 | 1.62e-07 / 1.62e-07 / 1.62e-07 | 1.62e-07 / 1.62e-07 / 1.62e-07 | 1.62e-07 / 1.62e-07 / 1.62e-07 |
+| tile_upper_solve float32 n=8 bd=64 | 1.35e-07 / 1.35e-07 / 1.35e-07 | 1.35e-07 / 1.35e-07 / 1.35e-07 | 1.35e-07 / 1.35e-07 / 1.35e-07 |
+| tile_upper_solve float32 n=8 bd=128 | 3.31e-01* / 1.08e-01* / 4.88e-01* | 2.20e-01* / 4.62e-01* / 3.14e-01* | 1.35e-07 / 1.35e-07 / 1.35e-07 |
+| tile_upper_solve float32 n=8 bd=256 | 1.35e-07 / 1.35e-07 / 1.35e-07 | 1.35e-07 / 1.35e-07 / 1.35e-07 | 1.35e-07 / 1.35e-07 / 1.35e-07 |
+| tile_cholesky_solve float32 n=16 bd=64 | 2.45e-07 / 2.45e-07 / 2.45e-07 | 2.45e-07 / 2.45e-07 / 2.45e-07 | 2.45e-07 / 2.45e-07 / 2.45e-07 |
+| tile_cholesky_solve float32 n=16 bd=128 | 1.66e-01* / 9.74e-02* / 1.05e-01* | 1.19e-01* / 1.56e-01* / 1.66e-01* | 2.45e-07 / 2.45e-07 / 2.45e-07 |
+| tile_cholesky_solve float32 n=16 bd=256 | 1.19e-01* / 9.19e-02* / 9.93e-02* | 9.93e-02* / 9.93e-02* / 1.19e-01* | 2.45e-07 / 2.45e-07 / 2.45e-07 |
+| tile_upper_solve float32 n=16 bd=64 | 1.90e-07 / 1.90e-07 / 1.90e-07 | 1.90e-07 / 1.90e-07 / 1.90e-07 | 1.90e-07 / 1.90e-07 / 1.90e-07 |
+| tile_upper_solve float32 n=16 bd=128 | 2.11e-01* / 1.89e-01* / 3.59e-01* | 3.94e-01* / 3.32e-01* / 3.06e-01* | 1.90e-07 / 1.90e-07 / 1.90e-07 |
+| tile_upper_solve float32 n=16 bd=256 | 1.81e-02* / 4.21e-01* / 7.74e-02* | 1.67e-01* / 4.80e-01* / 2.83e-01* | 1.90e-07 / 1.90e-07 / 1.90e-07 |
+| tile_cholesky_solve float64 n=8 bd=64 | 2.88e-16 / 2.88e-16 / 2.88e-16 | 2.88e-16 / 2.88e-16 / 2.88e-16 | 2.88e-16 / 2.88e-16 / 2.88e-16 |
+| tile_cholesky_solve float64 n=8 bd=128 | 4.87e-01* / 5.25e-01* / 2.97e-01* | 3.00e-01* / 4.87e-01* / 3.12e-01* | 2.88e-16 / 2.88e-16 / 2.88e-16 |
+| tile_cholesky_solve float64 n=8 bd=256 | 2.88e-16 / 2.88e-16 / 2.88e-16 | 2.88e-16 / 2.88e-16 / 2.88e-16 | 2.88e-16 / 2.88e-16 / 2.88e-16 |
+| tile_upper_solve float64 n=8 bd=64 | 2.77e-16 / 2.77e-16 / 2.77e-16 | 2.77e-16 / 2.77e-16 / 2.77e-16 | 2.77e-16 / 2.77e-16 / 2.77e-16 |
+| tile_upper_solve float64 n=8 bd=128 | 5.51e-01* / 5.81e-01* / 4.85e-01* | 5.75e-01* / 5.51e-01* / 5.16e-01* | 2.77e-16 / 2.77e-16 / 2.77e-16 |
+| tile_upper_solve float64 n=8 bd=256 | 2.19e-01* / 2.32e-01* / 2.56e-01* | 1.99e-01* / 3.25e-01* / 3.15e-01* | 2.77e-16 / 2.77e-16 / 2.77e-16 |
+| tile_cholesky_solve float64 n=16 bd=64 | 3.24e-16 / 3.24e-16 / 3.24e-16 | 3.24e-16 / 3.24e-16 / 3.24e-16 | 3.24e-16 / 3.24e-16 / 3.24e-16 |
+| tile_cholesky_solve float64 n=16 bd=128 | 9.80e-02* / 9.91e-02* / 9.84e-02* | 8.25e-02* / 9.80e-02* / 9.80e-02* | 3.24e-16 / 3.24e-16 / 3.24e-16 |
+| tile_cholesky_solve float64 n=16 bd=256 | 9.84e-02* / 7.15e-02* / 7.42e-02* | 7.15e-02* / 7.15e-02* / 9.53e-02* | 3.24e-16 / 3.24e-16 / 3.24e-16 |
+| tile_upper_solve float64 n=16 bd=64 | 3.39e-16 / 3.39e-16 / 3.39e-16 | 3.39e-16 / 3.39e-16 / 3.39e-16 | 3.39e-16 / 3.39e-16 / 3.39e-16 |
+| tile_upper_solve float64 n=16 bd=128 | 6.36e-01* / 6.48e-01* / 6.26e-01* | 6.31e-01* / 6.42e-01* / 6.68e-01* | 3.39e-16 / 3.39e-16 / 3.39e-16 |
+| tile_upper_solve float64 n=16 bd=256 | 4.93e-01* / 5.37e-01* / 5.60e-01* | 5.59e-01* / 5.04e-01* / 4.58e-01* | 3.39e-16 / 3.39e-16 / 3.39e-16 |
+
+Verbatim output, `release/1.13.0.amd0` run 1 (the other runs have the same lines with the values in the table):
+
+```
+warp 1.13.0+rocm.0 on AMD Instinct MI355X
+tile_cholesky_solve float32 n=8 block_dim=64: max rel err 1.62e-07 ok
+tile_cholesky_solve float32 n=8 block_dim=128: max rel err 4.08e-01 FAIL
+tile_cholesky_solve float32 n=8 block_dim=256: max rel err 1.62e-07 ok
+tile_upper_solve float32 n=8 block_dim=64: max rel err 1.35e-07 ok
+tile_upper_solve float32 n=8 block_dim=128: max rel err 3.31e-01 FAIL
+tile_upper_solve float32 n=8 block_dim=256: max rel err 1.35e-07 ok
+tile_cholesky_solve float32 n=16 block_dim=64: max rel err 2.45e-07 ok
+tile_cholesky_solve float32 n=16 block_dim=128: max rel err 1.66e-01 FAIL
+tile_cholesky_solve float32 n=16 block_dim=256: max rel err 1.19e-01 FAIL
+tile_upper_solve float32 n=16 block_dim=64: max rel err 1.90e-07 ok
+tile_upper_solve float32 n=16 block_dim=128: max rel err 2.11e-01 FAIL
+tile_upper_solve float32 n=16 block_dim=256: max rel err 1.81e-02 FAIL
+tile_cholesky_solve float64 n=8 block_dim=64: max rel err 2.88e-16 ok
+tile_cholesky_solve float64 n=8 block_dim=128: max rel err 4.87e-01 FAIL
+tile_cholesky_solve float64 n=8 block_dim=256: max rel err 2.88e-16 ok
+tile_upper_solve float64 n=8 block_dim=64: max rel err 2.77e-16 ok
+tile_upper_solve float64 n=8 block_dim=128: max rel err 5.51e-01 FAIL
+tile_upper_solve float64 n=8 block_dim=256: max rel err 2.19e-01 FAIL
+tile_cholesky_solve float64 n=16 block_dim=64: max rel err 3.24e-16 ok
+tile_cholesky_solve float64 n=16 block_dim=128: max rel err 9.80e-02 FAIL
+tile_cholesky_solve float64 n=16 block_dim=256: max rel err 9.84e-02 FAIL
+tile_upper_solve float64 n=16 block_dim=64: max rel err 3.39e-16 ok
+tile_upper_solve float64 n=16 block_dim=128: max rel err 6.36e-01 FAIL
+tile_upper_solve float64 n=16 block_dim=256: max rel err 4.93e-01 FAIL
+exit 1
+```
+
+### Results: `repro_cross_stream_free.py`, 3 runs per tree (verbatim)
+
+```
+# rel113 run 1
+warp 1.13.0+rocm.0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)
+exit 1
+# rel113 run 2
+warp 1.13.0+rocm.0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)
+exit 1
+# rel113 run 3
+warp 1.13.0+rocm.0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)
+exit 1
+# int113 run 1
+warp 1.13.0+amd0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)
+exit 1
+# int113 run 2
+warp 1.13.0+amd0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)
+exit 1
+# int113 run 3
+warp 1.13.0+amd0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)
+exit 1
+# whl114 run 1
+warp 1.14.0+rocm10.2.0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 0/10 trials (memory reused in 10/10)
+exit 0
+# whl114 run 2
+warp 1.14.0+rocm10.2.0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 0/10 trials (memory reused in 10/10)
+exit 0
+# whl114 run 3
+warp 1.14.0+rocm10.2.0 on AMD Instinct MI355X, mempool True
+alloc_on_s2: late writes seen in 0/10 trials (memory reused in 10/10)
+exit 0
+```
+
+`release/1.13.0.amd0` on the ROCm 10.2 runtime, once each: tile solves exit 1 with the same 13 FAIL lines (fp32 n=8 bd128 4.17e-01 / 2.43e-01, ..., fp64 n=16 bd256 9.80e-02 / 5.41e-01); `alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)`, exit 1.
+
+Notes for the issue text: (A) `scalar_cholesky_back_substitution` (warp/native/tile.h:5914 on both branches) runs its in-place loop on every thread with no barrier; upstream fixed it in NVIDIA/warp 9f63d4238f (GH-1402), which the 1.14 line carries. The reproducer feeds a NumPy factor, so `tile_cholesky` is not involved. (B) needs only public API and the default mempool; the reproducer is the `alloc_on_s2` case of session 20's `free_race.py` with the same kernel, sizes and 20,000 iterations. Scripts and per-run outputs were in the job directory (`scripts/`, `res/`), which is removed with the job; the sources above are complete.
