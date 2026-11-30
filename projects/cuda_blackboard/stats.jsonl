@@ -30,3 +30,9 @@
 {"kind":"phase","ts":"2026-11-25T21:56:02Z","phase":"compile","seconds":24.702,"exit":0,"cmd":"bash ../scripts/build.sh"}
 {"kind":"phase","ts":"2026-11-25T21:56:34Z","phase":"test","seconds":31.499,"exit":0,"cmd":"bash ../scripts/test.sh"}
 {"kind":"session","ts":"2026-11-25T21:59:12Z","epoch":1795643952.109987,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-11-30T17:56:59Z","epoch":1796061419.337186,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-11-30T18:09:15Z","phase":"compile","seconds":406.856,"exit":0,"cmd":"bash agent_space/build_deps.sh"}
+{"kind":"phase","ts":"2026-11-30T18:09:50Z","phase":"compile","seconds":22.685,"exit":0,"cmd":"bash agent_space/build_cbb.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt/moat/projects/cuda_blackboard/src /var/lib/jenkins/fleet/jobs/gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt/cbb_ws"}
+{"kind":"phase","ts":"2026-11-30T18:10:01Z","phase":"test","seconds":0.537,"exit":0,"cmd":"bash agent_space/test_cbb.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt/cbb_ws"}
+{"kind":"phase","ts":"2026-11-30T18:10:27Z","phase":"test","seconds":20.262,"exit":0,"cmd":"bash agent_space/test_cbb.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt/cbb_ws /var/lib/jenkins/fleet/jobs/gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt/moat/projects/cuda_blackboard/src"}
+{"kind":"session","ts":"2026-11-30T18:12:48Z","epoch":1796062368.599721,"event":"end","platform":"linux-gfx1201"}
