@@ -990,3 +990,60 @@ plus the owed lists of rounds 1-4 (`test_utils.py` float bit ranges, `test_deter
 
 ### Stage
 The full suite passes from the installed wheel on gfx942 apart from the known `test_async` flake, which passes alone. Stage moved to `ported`.
+
+## CUDA compile check (mi355), 0921702f
+
+Requested by jeff Daily, before review. No GPU used; no lock taken, no state changed, nothing changed in the fork (`git status --porcelain` shows no modified tracked file in any of the worktrees used). Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `0921702f` (= `release/1.15.0.amd0` tip); worktrees at pristine `release-1.15` = `ffa038b1` (same SHA as NVIDIA/warp `release-1.15` per `git ls-remote`) and at `ac56e32a`. nvcc 12.8.93 (`/usr/local/cuda`, not on PATH), g++ 13.3, CMake 3.31.6, job venv Python 3.11. `hipcc` is on PATH on this host, which is what makes the F1 check meaningful.
+
+**Verdict: no CUDA break, no new warning, F1's fix works, and the only change to CUDA device code since `ac56e32a` is the GH-2181 backport, identical to upstream's `079c6defe2`.** Nothing else reaches a CUDA unit apart from line numbers and one whitespace reflow.
+
+### 1. Builds
+| Build | 0921702f | release-1.15 |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64` | "Warp build succeeded" | "Warp build succeeded" |
+| `cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` | configures, exit 0 | configures, exit 0 |
+| `cmake --build _build/cmake --parallel 64` | 39/39, exit 0 | 39/39, exit 0 |
+
+(Both trees built at the same time, 64 jobs each, within the job's `MAX_JOBS` of 128.) build_lib warnings, outside the echoed command lines, after path normalization: identical for head and base, only nvcc's "offline compilation for architectures prior to 75 will be removed" (13, one per unit) and "Could not find or load the NVIDIA CUDA driver" (2; no NVIDIA GPU here). CMake configure and build logs: no warnings. The CMake `warp.so` of both trees: `ldd -r` reports no undefined symbol, and `ctypes.CDLL` loads it.
+
+### 1b. F1: CMake configure with only `CUDACXX`
+`env -u WARP_CUDA_PATH CUDACXX=/usr/local/cuda/bin/nvcc cmake -S . -B _build/c2 -G Ninja` (PATH has no `/usr/local/cuda/bin`, has `hipcc`):
+| Tree | Result |
+|---|---|
+| `0921702f` | configures, exit 0: "The CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0", "Found CUDAToolkit ... 12.8.93"; no warnings. `cmake --build _build/c2 --parallel 32`: 39/39, exit 0, no warnings |
+| `ac56e32a` | exit 1: `CMake Error at tools/cmake/WarpDependencies.cmake:102`: "No CUDA Toolkit was found, but ROCm was (.../hipcc)", from `CMakeLists.txt:45 (warp_check_rocm_only_host)` |
+| `0921702f`, no `CUDACXX` either | exit 1 with the same message, as intended (the ROCm-only host check still fires) |
+
+F1 is fixed.
+
+### 2. Preprocessed CUDA units (`cuda_pp.sh` from warp-1.14 session 19, sm_90, no libmathdx)
+Run for `ffa038b1` (release-1.15), `06a3f7c6`, `ac56e32a` and `0921702f`, plus a synthetic tree: `ac56e32a` with upstream's `079c6defe2` diff applied to `tile_bvh.h` and `tile_mesh.h` only (`git apply -3`; its one conflict per file is the comment line above `*_next_thread_block_impl`, where upstream's context has `WP_COMPILE_IF_USED`, which 1.15 lacks; resolved by dropping both, as upstream drops the comment). After that resolution the synthetic tree's two headers are byte-identical to `0921702f`'s. All 14 `.cu` files preprocess at every revision; 13 compile to an object (`apic.cu` is included by `warp.cu` and is not a unit on its own, upstream included). Normalization as before: outdir prefix removed, `__LINE__` after `"tree/warp/native/<file>", ` replaced by `L`.
+
+| Pair | Device (`cpp1`) | Host (`cpp4`) |
+|---|---|---|
+| `ac56e32a` -> synthetic (`ac56e32a` + upstream GH-2181) | all 14 differ, by the same 78 changed lines in every unit (the changed-line set hashes identically for all 14) | all 14 identical (the tile query code is device-only) |
+| synthetic -> `0921702f` | 13 LINE-ONLY, `warp` whitespace-only | 13 LINE-ONLY, `warp` whitespace-only |
+| `ac56e32a` -> `0921702f` | all 14 differ (GH-2181) | 13 LINE-ONLY, `warp` whitespace + LINE |
+| `06a3f7c6` -> `0921702f`, `ffa038b1` -> `0921702f` | all 14 differ | all 14 differ |
+
+- **GH-2181 (`fa21adcb`), intended.** The changed lines of `fa21adcb` in `tile_bvh.h` and `tile_mesh.h` (45 and 45) are line-for-line the same as upstream `079c6defe2`'s (`diff` of the `+`/`-` lines: none). In the preprocessed device code the change is exactly `stack_reserve = 2 * (32)`, the `snapshot`/`stack_room`/`budget`/`direct_mode`/`stack_count` step limit replacing the `direct_mode_shared` shared flag and the `pow_2` loop, and `num_expansion_steps = 31 - __clz(budget)`, in both thread-block query functions.
+- **LINE-ONLY everywhere else:** the moved `__LINE__` values are the 12 `check_cu` expansions in `cuda_util.h` (`get_capture_id`/`get_capture_graph` etc.), which moved by 4 because of the two `#if !WP_ENABLE_HIP` pairs. Those wrap `cuOccupancyMaxActiveClusters_f` and `cuFuncGetAttribute_f`; both declarations are still present on CUDA. Intended.
+- **`warp` unit:** token-level identical to the synthetic tree (`cmp` after collapsing whitespace) in both passes. The only textual difference is `wp_cuda_event_destroy` reformatted from one line to a braced block (its `#if WP_ENABLE_HIP` erase is absent on CUDA). The `warp.cu` B1/B2 additions (`g_external_event_records`, `is_context_capturing_blocking_stream`, the `wp_memcpy_d2h` synchronous branch, the external-wait skip) are all under `WP_ENABLE_HIP` and absent. F6's `#else` restructuring of `wp_cuda_set_kernel_cluster_attrs`/`wp_cuda_get_max_cluster_dim` gives the same CUDA text. `nm -C --defined-only` of the two `warp.o` objects: same symbol list. Intended.
+- **release-1.15 / `06a3f7c6` -> `0921702f`:** with `ac56e32a` -> `0921702f` reduced to GH-2181, line numbers and whitespace above, these pairs are the ones classified in the section "CUDA compile check (mi355), ac56e32a" (all intended) plus GH-2181.
+
+No unintended CUDA device-code change.
+
+### 2b. Host `.cpp` files on CUDA (g++ command from the build log, `-E -P`), `ac56e32a` vs `0921702f`
+- `cuda_util.cpp`: LINE-ONLY (the `cuda_util.h` `check_cu` line numbers). The removed `cuFuncGetAttribute_f`/`cuOccupancyMaxActiveClusters_f` HIP wrappers were in the HIP branch; the CUDA definitions are untouched.
+- `texture.cpp`: LINE-ONLY, same reason; the file is unchanged since `ac56e32a`.
+- `warp.cpp`: identical.
+- `hip_compat.h` (three `#define`s removed) is not included on CUDA.
+- `texture_software.cpp` (new against release-1.15, 243 lines; unchanged since `ac56e32a`): the body is wholly inside `#if WP_ENABLE_CUDA && WP_ENABLE_HIP` (lines 13 to 243), and on CUDA it preprocesses byte-identically to a file holding only its seven `#include` lines (62091 lines each). Its object defines no `wp_` symbol. build_lib compiles it on CUDA as an empty unit; CMake does not list it. No call to it remains on CUDA (`texture.cpp`'s six dispatch points are under `WP_ENABLE_HIP`, checked in the ac56e32a section, and `texture.cpp` is unchanged since). Intended.
+
+### Python changes visible on CUDA (not device code)
+`codegen.py`: the F4 comment edit sits inside the `#if defined(__HIP_DEVICE_COMPILE__)` branch of `cuda_module_header`, so it is preprocessed away on CUDA, but it is part of the generated source text and can change CUDA kernel cache hashes (one-time recompile, no behavior change). `texture.py`: F2 restores release-1.15's mipmapped-copy refusal on CUDA; F3 is `is_hip`-gated. Both are covered by the V100 list.
+
+### Not done here
+The V100/libmathdx runtime list in the porter's handoff (session 5, "CUDA compile and V100 run, for the coordinator") needs an NVIDIA GPU and is still owed for `0921702f`, together with the owed lists of rounds 1-4 and any sm_90+ cluster tests.
+
+Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds).
