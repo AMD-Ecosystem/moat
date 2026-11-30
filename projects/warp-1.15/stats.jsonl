@@ -34,3 +34,7 @@
 {"kind":"session","ts":"2026-11-25T21:33:35Z","epoch":1795642415.098763,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-11-25T22:57:34Z","epoch":1795647454.57996,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-11-25T23:26:24Z","epoch":1795649184.33012,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-11-30T19:06:56Z","phase":"compile","seconds":72.635,"exit":0,"cmd":"agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/agent_space/base /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/agent_space/build-base.log"}
+{"kind":"phase","ts":"2026-11-30T19:09:05Z","phase":"compile","seconds":72.798,"exit":0,"cmd":"agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/projects/warp-1.15/src /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/agent_space/build-dev1.log"}
+{"kind":"phase","ts":"2026-11-30T19:18:17Z","phase":"compile","seconds":73.508,"exit":0,"cmd":"agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/projects/warp-1.15/src /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/agent_space/build-dev2.log"}
+{"kind":"phase","ts":"2026-11-30T19:32:46Z","phase":"compile","seconds":70.965,"exit":0,"cmd":"agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/projects/warp-1.15/src /var/lib/jenkins/fleet/jobs/mi300-20261130-105720-warp115-porter5/moat/agent_space/build-dev3.log"}
