@@ -1417,3 +1417,34 @@ hipStreamEndCapture(s, &g);                          // hipSuccess, 1 node
 
 ### For the porter's next round
 F10 (HIP refusal of the legacy-stream wait on an in-capture event, and the test's expectation), F11 (HIP edge assertion in the two F8 tests), F12 (lesson wording). The CUDA expectations of `test_readback_during_capture` and any new no-over-refusal case go on the owed V100 list.
+
+## Coordinator: evt3 on CUDA (V100, CUDA 12.9, 2026-11-30)
+
+`evt3.hip` from porting session 6, renamed hip->cuda and built with `nvcc -O2 -arch=sm_70`, all 24 external-wait cases (same|cross x blocking|nonblocking x 3 capture modes x external|plain record, wait external), each a fresh process. No crash and no error in any case (all 24 print `waited`, rc 0). Same stream: 12 of 12 PASS (edge path producer->consumer, right results; external record gives 5 nodes/4 edges, plain record 4/3). Cross stream: 12 of 12 have NO ordering path (`copy_after_spin=0`): CUDA accepts the external wait but it does not order the consumer after the producer inside the graph (external record: c=3 by timing; plain record: c=2, wrong). So on CUDA an external wait on an event recorded on another stream earlier in the same capture gives no intra-graph dependency; HIP segfaults (external record) or returns hipErrorOutOfMemory (plain record). Consequences: (1) the HIP bug report should say CUDA returns success, and that CUDA orders only the same-stream case; (2) warp-1.15's F8 default-wait substitution gives MORE ordering than CUDA in the cross-stream case (safe, but not CUDA's semantics), and `test_event_external_cross_stream`'s result check is not guaranteed on CUDA (no ordering there), so on CUDA it can only pass by timing. Full output: coordinator scratch `agent_space/p115/evt/cuda_evt3_full.txt`.
+
+```
+cross blocking    global      external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross blocking    global      plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross blocking    relaxed     external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross blocking    relaxed     plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross blocking    threadlocal external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross blocking    threadlocal plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross nonblocking global      external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross nonblocking global      plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross nonblocking relaxed     external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross nonblocking relaxed     plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross nonblocking threadlocal external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross nonblocking threadlocal plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+same  blocking    global      external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    global      plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    relaxed     external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    relaxed     plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    threadlocal external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    threadlocal plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking global      external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking global      plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking relaxed     external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking relaxed     plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking threadlocal external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking threadlocal plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+```
