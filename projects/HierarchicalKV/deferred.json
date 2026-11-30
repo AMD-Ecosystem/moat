@@ -87,7 +87,7 @@
       "id": "hkv-gfx1201-two-process-cross-stream-spin-hang",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "gfx1201 (R9700, MES, num_cp_queues 4): two HIP processes on one GPU hang for good when each runs a one-thread kernel spinning on a device counter released by a kernel on another stream (HierarchicalKV group lock; 9 of 9 two-process pairs hang on two cards, 12 of 12 single-process runs pass; each process holds 5 compute queues against 4 slots). Killing the hung pair once left the GPU unusable for over 2 hours (new processes stall in their first packet). Issue draft for Jeff in notes ('Issue draft for Jeff', 2026-11-25), not posted; nearest existing report ROCm/rocm-systems#15850. A standalone reproducer has not hung yet. Port-side workaround drafted (fork commit 2fc61db, not pushed, untested).",
+      "summary": "gfx1201 (R9700, MES, num_cp_queues 4): two HIP processes on one GPU stop running queued work for good when they hold 10 compute queues (5 each by default); rocgdb at the hang shows dispatches active and packets pending but no wave resident, GPU 100 % busy. 11 of 11 two-process HierarchicalKV pairs hang (two of them with a group-lock workaround that removes the cross-stream spin), GPU_MAX_HW_QUEUES=3 and =2 pairs pass, one process always passes (17 of 17), a small standalone program as the second process also hangs, memory pressure is not needed (hangs at 5.6 GB). Every traced hang coincides with one process in a storm of one-thread kernels, 8-byte copies and hipFree/hipMalloc. Stopping a hung pair wedged the card 4 times (new processes stall on their first kernel for 20 min to over 2 h). Issue draft for Jeff in notes ('ROCm issue draft for Jeff (2026-11-30...)'), not posted; nearest report ROCm/rocm-systems#15850.",
       "refs": [
         "projects/HierarchicalKV/notes.md#issue-draft-for-jeff",
         "https://github.com/ROCm/rocm-systems/issues/15850"
@@ -95,7 +95,15 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-25T22:50:40Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "gfx1201 (R9700, MES, num_cp_queues 4): two HIP processes on one GPU hang for good when each runs a one-thread kernel spinning on a device counter released by a kernel on another stream (HierarchicalKV group lock; 9 of 9 two-process pairs hang on two cards, 12 of 12 single-process runs pass; each process holds 5 compute queues against 4 slots). Killing the hung pair once left the GPU unusable for over 2 hours (new processes stall in their first packet). Issue draft for Jeff in notes ('Issue draft for Jeff', 2026-11-25), not posted; nearest existing report ROCm/rocm-systems#15850. A standalone reproducer has not hung yet. Port-side workaround drafted (fork commit 2fc61db, not pushed, untested).",
+          "by": "porter agent (gfx1201 fleet job, for jeffdaily)",
+          "at": "2026-11-30T23:34:30Z",
+          "reason": "2026-11-30 evidence: the hang is not the cross-stream spin (no waves resident at the hang; the workaround that removes the spin still hangs); it needs 10 compute queues and a second busy process"
+        }
+      ]
     }
   ]
 }

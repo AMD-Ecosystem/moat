@@ -1069,7 +1069,7 @@ Scripts for all of this are written (`agent_space/bench.sh <tree> <out>`, `agent
 - Step 4 (30 clean pairs and the full test set with the workaround): not run (wedge). The chain for it is `agent_space/hang/chain2.sh` (5 single-process runs, then 30 pairs of the workaround build, stopping on a failed check).
 - Step 5: the issue draft is below.
 
-## Issue draft for Jeff
+## Issue draft for Jeff (2026-11-25; superseded by the 2026-11-30 draft under "Porter 2026-11-30")
 
 Target **ROCm/rocm-systems**, labels **`bug`** and **`project: clr`** (looked up with `gh label list`; the queue count per process is HIP's `GPU_MAX_HW_QUEUES` default plus ROCr's utility queue, so `project: rocr-runtime` is the other candidate; the scheduling itself is MES firmware and amdgpu, which have no label in this repository). Searched first (above): no existing report; #15850 is the nearest and is linked. **Not posted.** Two things for Jeff to decide: whether to post before the standalone program reproduces it (so far only the HierarchicalKV test does; the `CHURN`/`PAGEABLE` variants are the next try), and whether it belongs as a comment on #15850 instead of a new issue.
 
@@ -1119,11 +1119,13 @@ A queue with pending packets runs again while another queue spins, or the runtim
 
 `utils/prose.py` and `utils/jargon.py` on the body: clean.
 
-## Lesson for cuda-to-rocm: a kernel that spins on another stream's kernel can hang once several processes share an RDNA4 GPU
+## Lesson for cuda-to-rocm: test multi-stream code with two processes on one RDNA4 GPU, and check the GPU after a hang
 
-Belongs in `references/diagnosis.md` (hangs), next to the SIMT forward-progress material. A lock or flag that a one-thread kernel spins on, released by a kernel queued on a different stream, assumes the other stream's queue keeps running while the spinner holds its own. Neither CUDA nor HIP promises that. On a Radeon AI PRO R9700 (gfx1201, MES, KFD `num_cp_queues 4`) every HIP process holds 5 compute queues by default (`GPU_MAX_HW_QUEUES` 4 plus ROCr's utility queue; count them in `/sys/class/kfd/kfd/proc/<host pid>/queues/*/type`), and HierarchicalKV's group lock hung in 9 of 9 two-process runs while one process always passed. Test multi-stream code with two processes on one GPU, not only one. Prefer host-side waits on events or on library-owned streams to device spins across streams. After stopping a hung run, check the GPU with a trivial kernel before the next run: it can stay unusable for hours (new processes stall in their first packet, `InvalidateCodeCaches`) while device queries still work. (HierarchicalKV, TheRock 10.2.0, gfx1201)
+Belongs in `references/diagnosis.md` (hangs). Replaces the 2026-11-25 text under this heading, which blamed a one-thread kernel spinning on another stream's kernel; the 2026-11-30 round showed that mechanism is not needed (see "Porter 2026-11-30").
 
-### Next steps (for whoever resumes)
+On a Radeon AI PRO R9700 (gfx1201, MES, KFD `num_cp_queues 4`) every HIP process creates 5 compute queues by default (`GPU_MAX_HW_QUEUES` 4 plus ROCr's utility queue; count them in `/sys/class/kfd/kfd/proc/<host pid>/queues/*/type`, 0 = compute). With two busy processes, 10 compute queues compete for 4 slots, and HierarchicalKV's multi-thread test hung in every two-process run (11 of 11 pairs) while one process always passed (17 of 17). At the hang `rocgdb` showed dispatches active and packets pending but no wave resident, and the GPU read 100 % busy: the GPU had stopped scheduling the work, not a kernel spinning. `GPU_MAX_HW_QUEUES=2` or `3` in both processes (6 or 8 compute queues) passed. A library-side change that removed the cross-stream spin did not help. So: run multi-stream tests as two processes on one GPU as well as one; when a hang appears, use `rocgdb` `info dispatches`, `info queues` and `info threads` to tell "no waves running" (a runtime or firmware scheduling defect to report) from "waves spinning" (a code defect); try `GPU_MAX_HW_QUEUES` as a diagnostic, not as a fix (users run their own processes). After stopping a hung run, check the GPU with a trivial kernel before the next run: it can stay unusable for hours (new processes stall on their first kernel, in `InvalidateCodeCaches`) while device queries still work. (HierarchicalKV, TheRock 10.2.0, gfx1201)
+
+### Next steps (for whoever resumes; 2026-11-25, done or superseded by "Porter 2026-11-30")
 
 1. A host owner checks or resets GPU PCI 03:00 on this host (and e3:00 if it recurs).
 2. Re-dispatch this porter round: re-stamp the lock, rebuild 2fc61db from the diff above (or cherry-pick it if the clone still exists), then in this order, runs that should not hang first: 5 single-process runs, the 30 pairs with the workaround, the full test set with the workaround, the benchmarks and suite before and after (3 interleaved runs each), and last the runs that hang (the `GPU_MAX_HW_QUEUES=2` and `=3` pairs, the traced pair, the `CHURN`/`PAGEABLE` reproducers), since each hang can wedge the GPU.
@@ -1131,7 +1133,21 @@ Belongs in `references/diagnosis.md` (hangs), next to the SIMT forward-progress 
 
 Logs (container-local, not committed): `agent_space/hang/real/` (`base-<n>-{A,B}.log`, `base-<n>-queues.txt`, `base-<n>-health.log`, `wedge-base5.txt`, `wedge-gdb.txt`, `summary.txt`), `agent_space/hang/` (`spinrepro.cpp`, `lockrepro.cpp`, `pairtest.sh`, `health.sh`, `chain2.sh`), `agent_space/{bench,suite}.sh`, `agent_space/clr/rs` (sparse rocm-systems at 43fa692), `agent_space/build-{base,wa}.log`.
 
-## Porter 2026-11-30 (linux-gfx1201 Radeon AI PRO R9700, porter role): resume of the stopped round (IN PROGRESS)
+## Porter 2026-11-30 (linux-gfx1201 Radeon AI PRO R9700, porter role): resume of the stopped round; workaround does not fix the hang, NOT committed; GPU wedged again
+
+### Summary (read first)
+
+- **The group-lock workaround does not fix the two-process hang.** Its first pair of the planned 30 hung (both processes, 1200 s), and so did a traced second pair. It was **not committed or pushed**; `moat-port` and `head_sha` stay at 4033ed6. The diff remains in the 2026-11-25 section and `agent_space/group_lock_wa.diff`.
+- The rest of the safe work ran first, in the ordered sequence. Unmodified single runs: 5 of 5 pass. Full test set with the workaround: 20/20 binaries, 241 cases. Cost, 3 interleaved runs each: no change for single-threaded calls, -0 to -9 % for multi-threaded mixes, -8 % median in the small-batch dual-bucket benchmark. That is not the large cost expected, but moot, since it fixes nothing.
+- **New diagnosis: the hang is GPU scheduling, not a spinning kernel.**
+  - At a hang, `rocgdb` shows dispatches active and packets pending, but no wave resident, while the GPU reads 100 % busy.
+  - It needs 10 compute queues on the card's 4 slots: two processes at the default pass with `GPU_MAX_HW_QUEUES=3` (8 compute queues) and `=2` (6).
+  - It needs no memory pressure: it hangs at 5.6 GB in use, and passes beside a 15 GiB holder.
+  - The second process can be a small standalone program.
+  - Every traced hang happens while one process runs a storm of one-thread kernels, 8-byte copies and `hipFree`/`hipMalloc` (HierarchicalKV table create, grow and destroy).
+- **The card (PCI e3:00) wedged again** after the 12th hung run overall (e2), and GPU work stopped. Not run: the reproducer variants (`CHURN`, `PAGEABLE`, `NOSPIN`) and the lockrepro-only pairs.
+- **The ROCm issue draft has been rewritten** (below, not posted). The lesson under "Lesson for cuda-to-rocm: test multi-stream code with two processes ..." has been rewritten to match.
+- Decisions for Jeff and the resume list are at the end of this section.
 
 Requested by Jeff Daily (fleet job): resume the 2026-11-25 round in its "To resume" order after the card was reset. Lock re-stamped to this job with `set-state HierarchicalKV linux-gfx1201 porting` (the 2026-11-25 job had exited).
 
@@ -1219,3 +1235,106 @@ So memory is not the trigger (e2 hangs with 5.6 GB in use; e1 passes with 28.6 G
 ### The card wedged again after e2: GPU work stopped
 
 After e2 was stopped (23:20, SIGTERM through `timeout`, both processes exited), the trivial-kernel check (`devq`: device properties, one `hipLaunchKernelGGL`, read back, under `timeout -s TERM -k 30 60`) timed out at 23:20:50, 23:23:50, 23:26:50 and 23:29:50: the device properties print, the kernel never completes, as in both earlier wedges. `amd-smi` at 23:29: `GFX_ACTIVITY` 3 %, 230 MB used, one process (the stalled check) with 1 queue. This is the third wedge on this card (PCI e3:00) and the fourth overall. Per the job's instructions all GPU work stopped here; only the check's own retries (every 3 minutes, up to 21 tries) continued, to see whether the card recovers on its own. **Not run because of the wedge:** the lockrepro pairs with and without the spin kernel (`NOSPIN=1`, added to `lockrepro.cpp` this round), the HierarchicalKV + `NOSPIN` companion pair, and the `CHURN`/`PAGEABLE` reproducer variants. **A host or driver owner needs to check or reset GPU PCI 0000:e3:00.0 (amd-smi GPU 3, KFD gpu_id 38502) before the next job uses it.**
+
+### ROCm issue draft for Jeff (2026-11-30; replaces the 2026-11-25 draft)
+
+Target **ROCm/rocm-systems**, labels **`bug`** and **`project: rocr-runtime`** (labels looked up with `gh label list` on 2026-11-30; `project: rocr-runtime` because the evidence now points at queue scheduling and ROCr creates the queues and owns the KFD interface; `project: clr` is the alternative, since HIP's `GPU_MAX_HW_QUEUES` sets the count; amdgpu and MES firmware have no label there). **Not posted.** Existing reports searched again read-only: #15850 (open, unlabeled, no comments on 2026-11-30) is still the nearest; this is filed as a new issue that links it, because here no queue is full and no eviction was observed. Jeff decides whether to post it or to comment on #15850, and whether to wait for a standalone reproducer (the `CHURN` variant is the candidate; nothing standalone hangs on its own yet). `utils/prose.py` and `utils/jargon.py` on the body: clean.
+
+Title: `[rocr] gfx1201: queued work stops running with two processes and 10 compute queues`
+
+====
+### Problem
+
+On a Radeon AI PRO R9700 (gfx1201, MES), two HIP processes on one GPU stop making progress for good: both have kernels and copies queued, no wave of either process is resident, and `amd-smi` reports the GPU 100 % busy. It happens when the two processes together hold 10 compute queues (5 each by default: `GPU_MAX_HW_QUEUES` 4 plus the runtime's utility queue) against the 4 that `num_cp_queues` reports, and one of them is issuing a long run of tiny operations (a one-thread kernel, an 8-byte `hipMemcpy` and a `hipFree`, repeated hundreds of thousands of times). With 8 or 6 compute queues in total the same workload completes. After the hung processes are stopped, the GPU often stays unusable: a new process stalls on its first kernel for hours while device queries still work.
+
+### System
+
+- Radeon AI PRO R9700 32 GB (gfx1201), `num_cp_queues 4` in the KFD topology, amdgpu `sched_policy=0`, `cwsr_enable=1`, `hws_max_conc_proc=-1`, MES firmware 0x91, MEC firmware 0xd3e
+- Linux 6.11.0-26-generic, amdgpu DKMS 6.19.14.31400100
+- TheRock ROCm 10.2.0 wheels (HIP 7.17.26434, rocm-systems 43fa692)
+- Seen on two R9700 cards in one host
+
+### Reproduction
+
+NVIDIA-Merlin/HierarchicalKV with a HIP build (`cmake -DHKV_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1201`). Run two instances of one test on one GPU, the second started 20 s after the first:
+
+```
+./find_or_insert_ptr_test --gtest_filter=FindOrInsertPtrTest.test_find_or_insert_multi_threads
+```
+
+The test runs 64 host threads, each with its own stream, against one table. Creating, growing and destroying a table issues, per bucket group, a one-thread kernel on the null stream plus a `hipMalloc` or an 8-byte `hipMemcpy` and a `hipFree` (hundreds of thousands per table).
+
+| Second process | Compute queues on the GPU | Result |
+|---|---|---|
+| none (one process alone) | 5 | 17 of 17 runs pass, 335-395 s |
+| the same test, default queues | 10 | 11 of 11 pairs hang, both processes |
+| the same test, `GPU_MAX_HW_QUEUES=3` in both | 8 | 1 of 1 pair passes (530 s each) |
+| the same test, `GPU_MAX_HW_QUEUES=2` in both | 6 | 2 of 2 pairs pass (346 s each) |
+| a small program: 64 threads, each with two streams, launching a one-thread kernel and a 256-block busy kernel per iteration (5 queues, under 1 GB) | 10 | hangs about 15 s after the test starts |
+| a process holding 15 GiB of VRAM, otherwise idle (2 queues) | 7 | passes (28.6 GB in use at the peak) |
+
+Two copies of the small program alone (10 compute queues, no tiny-operation storm) ran 41 to 58 s without hanging.
+
+State at a hang, 840 s in, one process under `rocgdb`, the other under `gdb`:
+- `info dispatches`: two dispatches active (8192 workgroups each), both of which had earlier shown waves exiting.
+- `info queues`: four HSA queues with packets pending (read/write index 7083060/7083067, 678/681, 910/912, 1380/1385).
+- `info threads`: no AMDGPU wave at all.
+- Host threads of that process wait in `hsa_signal_wait_scacquire` or on a HIP-internal mutex.
+- The other process's main thread is in `hipFree` -> `hsa_signal_wait_scacquire` (`BusyWaitSignal::WaitRelaxed`), in the middle of its run of one-thread kernels, 8-byte copies and frees.
+- VRAM use was flat at 18.9 GB of 32 GB the whole time. Each process holds 6 KFD queues on the GPU (5 compute, 1 SDMA, from `/sys/class/kfd/kfd/proc/<pid>/queues`).
+
+### After stopping the hung processes
+
+After 4 of the 12 hung runs were stopped (SIGTERM; both processes exit), every new process on that GPU stalled on its first kernel launch. Device properties still read normally. Each time this lasted from 20 minutes to more than 2 hours, and no reset was possible without root. A gdb stack of such a stalled process: `InterruptSignal::WaitRelaxed` <- `hsa_signal_wait_scacquire` <- `AqlQueue::ExecutePM4` <- `GpuAgent::InvalidateCodeCaches` <- `BlitKernel::Initialize` <- code object load. Once, twelve minutes after the stop, `amd-smi` read 84 % activity at 138 W with only that stalled process open.
+
+### Related
+
+ROCm/rocm-systems#15850 reports a stall on the same card with more compute queues than `num_cp_queues`: a full queue is left unmapped after a KFD evict/restore and never mapped again. Here no queue is full and VRAM is far from exhausted, but the shape is the same: queues with pending packets that never run again.
+
+### Expected
+
+Queues with pending packets get scheduled again while other processes' queues are mapped (or the runtime does not create more queues than the device can map), and stopping the processes returns the GPU to a usable state.
+====
+
+### Decisions for Jeff
+
+1. **The workaround.** It failed its gate: the first of the 30 pairs hung, and the traced pair hung too. The new diagnosis says it cannot help, because at the hang no kernel is running at all. The porter suggests dropping it. Nothing is committed, so no history cleanup is needed. If you want it anyway (for example as protection against the cross-stream assumption on other hardware), its measured cost is above and the review, revalidation and nvcc items are listed below.
+2. **The wave32 gate.** linux-gfx1201 failed 4033ed6 only on the two-process loop. Every single-process run passes: the 2026-11-25 validation ran the full suite 20/20 at 4033ed6, this round had 5 of 5 single runs, and the workaround build passed the full set 20/20. The evidence now puts the hang in GPU scheduling, triggered by a second process; a foreign program as that second process still hangs. Options:
+   - (a) Rule the two-process loop a ROCm defect outside this port's gate on this card. A validator then records linux-gfx1201 at 4033ed6 from single-process runs, naming the ROCm issue.
+   - (b) `set-blocked linux-gfx1201` with that reason. This leaves wave32 needing another wave32 platform (an RDNA3 host, for example) or a waiver.
+   - (c) Keep the port waiting for a ROCm fix.
+   The porter suggests (a), once the issue is filed.
+3. **The issue draft** (above): post it as a new issue, post it as a comment on #15850, or wait for a standalone reproducer first.
+4. **The card.** GPU PCI 0000:e3:00.0 (amd-smi GPU 3) was wedged at the end of this job. It needs a host-owner check or reset before any further GPU job on it. Its sibling 03:00 needed the same after the 2026-11-25 round.
+
+### What the reviewer, gfx942 revalidation and nvcc must run
+
+The fork head did not move (4033ed6, already review-passed, validated on linux-gfx942 and CUDA-checked on 2026-11-24). **As things stand, none of the three has anything new to run.** The 2026-11-25 validation's line "No CUDA compile at 4033ed6 is recorded yet" is wrong: "CUDA compile check at 4033ed6 2026-11-24" above records it.
+
+If Jeff rules that the workaround ships anyway, it lands as one commit on top of 4033ed6 with the 2026-11-25 diff (`include/merlin/group_lock.cuh`, +55, every line under `#ifdef MERLIN_HIP`). Then:
+- **Reviewer:**
+  - the diff against 4033ed6: the event and release-stream ordering under `release_mutex_` before each host decrement;
+  - that each `lock_*` waits on exactly the release streams of the counts its kernel checks;
+  - exposure to ROCm/rocm-systems#14755 (the event is recorded and waited on, never queried);
+  - the device the two streams are created on;
+  - the destructor order;
+  - the commit message, which must be rewritten from the real results: the local draft from 2026-11-25 claims the workaround fixes the hang, which is false. Also `utils/jargon.py --port HierarchicalKV`.
+- **linux-gfx942 revalidation:**
+  - the full suite (20 binaries, 241 cases);
+  - the 30-run two-lane loop of `FindOrInsertPtrTest.test_find_or_insert_multi_threads` (baseline at 4033ed6: 270-286 s per run);
+  - the four benchmarks before and after, 3 interleaved runs each: `dual_bucket_benchmark`, `find_with_missed_keys_benchmark` and `merlin_hashtable_benchmark` at a fixed cap, and `concurrency_benchmark triple_group` from `-DHKV_BUILD_REPRO_BENCHMARKS=ON`, using the method above (`agent_space/compare.py` logic: only metrics present in every run);
+  - the ROCm Bazel build.
+- **nvcc (mi355 host):** the CMake build at the new head, and SASS of all executables against 4033ed6. Expected: identical. Host objects should differ only in the `__LINE__` immediates of the `CUDA_CHECK`s in `group_lock.cuh` below the first inserted block, in every TU that includes `merlin_hashtable.cuh` or `group_lock.cuh` (including `group_lock_test`).
+
+### To resume (in order; the card must pass a trivial-kernel check first)
+
+1. A host owner checks or resets GPU e3:00.
+2. Jeff's rulings 1-3 above.
+3. To finish the diagnosis (each step can hang and wedge the card, so run a trivial-kernel check after every run, and stop at the first wedge):
+   - (i) two `lockrepro 64 3000 200 256` processes with `CHURN=1` (allocate, copy and free every iteration), then `CHURN=10`. This is the candidate standalone reproducer of "one process in an alloc/free storm while another is busy".
+   - (ii) the same with `NOSPIN=1`, to show no device spin is needed.
+   - (iii) HierarchicalKV plus a `NOSPIN=1` companion.
+   - Scripts: `agent_space/hang/{lrpair.sh,mixpair.sh,diag3.sh}`, container-local. The sources are in the 2026-11-25 job directory and this job's `agent_space/hang/lockrepro.cpp` (with `BALLAST_GB`, `HOLD_S`, `NOSPIN` added). The commands above are complete without them.
+4. If (i) hangs, put its source and result into the issue draft.
+
+Logs (container-local, not committed): `agent_space/hang/real/` (`summary.txt`, `single-*`, `wa-1-*`, `d1-wa-{A,B}.log` (rocgdb and gdb captures), `d1-wa-samples.txt`, `d1-B.hiplog_*` (641 MB HIP log), `q2-base-1-*`, `q3-base-1-*`, `e1-*`, `e2-*`, `sampler.txt`), `agent_space/cost/` (`bench-{base,wa}-{1,2,3}/`, `suite-wa-1/`, `compare.txt`, `progress.txt`), `agent_space/logs/` (builds).
