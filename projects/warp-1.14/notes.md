@@ -8634,3 +8634,485 @@ print(f"DONE {a.steps} steps in {el:.1f} s ({el / a.steps * 1e3:.2f} ms/step, {n
 ```
 
 The job directory (`work/scripts/`, `work/prof/`, the run logs and the .mjb) is removed with the job; the two scripts above are complete. The diagnostic wrappers used for the profile were small runtime monkeypatches, not source edits: they timed `CudaMempoolAllocator.deallocate`/`allocate`, `wp.launch`, and the mujoco_warp phase functions, each with `wp.synchronize()`. No Warp or mujoco_warp source was changed. Every process started was recorded by PID and had exited before the job ended (`amd-smi process -g 2`: no running processes).
+
+## Investigation: free-path cost at 4096 worlds (AMD-Ecosystem/warp#40 follow-up)
+
+Requested by jeff (evidence only: no lock, state, fork or GitHub change). linux-gfx942 fleet host, one MI300X (HIP_VISIBLE_DEVICES pinned by the dispatcher), kernel 6.8.0-110, amdgpu driver 6.16.13, HIP runtime 7.17.26434 from the ROCm 10.2 pip SDK, 2026-11-30.
+
+**Result: the time goes to the amdgpu driver releasing VRAM, triggered because HIP's memory pool returns all of mujoco_warp's per-step temporaries to the driver on every step. HIP's pool policy chooses to release; the driver's cost per released byte is what makes it slow. Warp's own code costs nothing measurable, and the port's free ordering contributes nothing.** A plain HIP program that replays one step's 58 allocations and 58 frees on one stream (`free_replay.hip`, below) reproduces the Warp numbers to within 1 ms. It runs about 52 ms/step for the first 10 steps, then 556 ms/step, with one `hipFreeAsync` of about 474 ms per step.
+
+- **What a step does in HIP.** At 4096 worlds a step allocates 17.47 GiB in 58 allocations (21 of them over 78 MB). The pool's VM heap backs them with 140 physical 128 MiB chunks (`MEMORY_ALLOCATION_VMEM_ALLOCATE n=140 17.50 GiB` in every step of the rocprofv3 trace). When the big buffers are freed, the free heap (17.5 GiB) exceeds the busy heap (about 1 GiB). The next `hipFreeAsync` then takes CLR's forced-release branch (`hip_mempool_impl.cpp:262-276` at rocm-systems `therock-10.2`, commit `43fa692e`): `free_heap_.ReleaseAllMemory(0)`, then `vm_heap_.TrimPhysMemory(0)` (`:128`). That unmaps and frees every one of the 140 chunks (`VMEM_FREE n=140`). Each unmap is a `VirtualMapCommand` followed by `awaitCompletion()` (`vmheap.cpp:79`), so the host waits on each one. The pool's reserved memory falls back to 1.00 GiB after every step (high water 17.12 GiB); nothing is kept. The slow call is never the free of a big buffer (those return in 0.01 ms). It is whichever small free comes next: the 1.67 MB `subtree_bodyvel` free in the earlier job's profile, and a 1.67 MB free here too.
+- **Where the host waits.** Main-thread `strace -T`: in a fast step the 140 `AMDKFD_IOC_FREE_MEMORY_OF_GPU` calls take 2.3 ms in total (about 16 us each). From the slow onset on they take 145-357 ms in total, 1-3.7 ms each (max 15.9 ms). The other per-chunk ioctls (dmabuf export, `GEM_VA` map/unmap, syncobj timeline wait, about 35 ms per step together) do not change. In the rocprofv3 trace, `VMEM_FREE` goes from 0.9-1.0 ms per step (steps 5 and 9) to 450-482 ms per step (steps 11 and 15). GPU kernel time per step is 16-41 ms throughout (`ccd_kernel` grows from 7 to 31 ms as contacts develop). The GPU really is idle while the host sits in the free.
+- **Why it is fast for about 10 steps and then slow: a device-wide backlog in the driver, refilled at about 30 GB/s.** The steady cost is linear in bytes: 31-33 ms per GiB released per step at every size tried (table below). That is about 31 GB/s. It does not depend on the number of frees, which is 58 at every nworld. The slowdown starts once roughly the device's free VRAM (186 GiB) has been released faster than the driver can recover it: onset step x (GiB/step - 29 GiB/s x fast step time) comes to 164-200 GiB at the five sizes. A pause lets the driver catch up. A 0.35 s or longer sleep between steps keeps every step at 55-62 ms, while a 0.2 s sleep gives 356 ms steps (a 556 ms period again). The backlog survives the process. After the replay saturates, a new process 1 s later is slow from its third step, and one started 10 s later gets 10 fast steps again. `hipMemGetInfo` reports 185.8 GiB free throughout, so the backlog is invisible to applications. Inference, not proven (no ftrace or perf in the container): this is amdgpu clearing released VRAM (wipe-on-release, or cleared-block tracking) before it can be reused, at SDMA-fill speed. Whatever the mechanism, its cost is per released byte, it is device-wide, and only the KFD free ioctl exposes it to the host.
+- **Answer to question 3: the pool does not keep the memory, and no release-threshold setting makes it.** `wp.set_mempool_release_threshold` right after `wp.init()`, or set again at step 3 once the heap exists (64 GiB), changes nothing: 556 ms steady, pool reserved 1.4-2.5 GiB. There are three reasons in CLR. (1) The forced release when the free heap exceeds the busy heap calls `TrimPhysMemory(0)` regardless of the threshold. (2) `hipStreamSynchronize` and `hipEventSynchronize` call `ReleaseFreedMemory()` (`hip_stream.cpp:501`, `hip_event.cpp:573`), and for a VM-heap pool `Heap::ReleaseAllMemory()` skips the threshold check (`hip_mempool_impl.cpp:138`). (3) The threshold reaches the VM heaps only as an unmap threshold, and `VmHeapArray::SetUnmapThreshold` applies it only to heaps already created (`vmheap.cpp:465-472`). Heaps 1-3 are created lazily when heap 0 (VA = VRAM/8 = 24 GiB) is full, so they keep 0 and unmap every freed chunk (`VmHeap::FreeBlock`, `:316-320`). Separately, `VmHeapArray::Free` trims to 0 whenever the freed mapped size exceeds twice the threshold (`:441`). A 20 GiB ballast that keeps busy above free removes the forced release in the free, but the cost moves to the next step's allocations (441 ms in `hipMallocAsync`). The release at stream synchronize still unmaps everything (reserved after the step equals the ballast). `AMD_DIRECT_DISPATCH=0`, which by the source should disable the VM heap and the forced release, also gave 556 ms and reserved 0.12 GiB with a 64 GiB threshold; I did not dig further into why.
+- **Our port's free ordering: no contribution.** mujoco_warp uses one stream, so `free_async_after_device_streams` issues no event call at all. The 4096-world trace has zero `hipEventRecord` and zero `hipStreamWaitEvent`. It adds one `hipStreamGetDevice` per free (1162 calls in 20 steps, negligible). The replay with the free on the null stream (upstream Warp's call), with 1 extra stream ordered by event + wait per free, and with 3 extra streams all give 556.2 ms steady. The release logic does not care which stream the free is on.
+- **Warp 1.13 was not built.** No 1.13 wheel is published (`gh release list -R AMD-Ecosystem/warp` lists only v1.14.0+rocm10.2.0), and a source build needs Warp's LLVM toolchain. The root filesystem had 2.3 GB free at the start of the job and 15 MB in the middle. The 1.13 port's free path (`release/1.13.0.amd0` `5035c8ed`, `wp_free_device_async`) frees on the current stream and records an event only when the allocating stream differs. With one stream it is plain `hipFreeAsync(ptr, stream)`, which is the replay's default mode, so 1.13 is the 556 ms row.
+
+What fixes it (measured at 4096 worlds unless noted):
+
+| variant | steady ms/step | note |
+|---|---:|---|
+| Warp 1.14 port, mempool on (default) | 556.0 | onset step 10 |
+| Warp, mempool off (`hipMalloc`/`hipFree`) | 558.0 | onset step 10; cost split between `hipFree` (386 ms) and `hipMalloc` (147 ms) |
+| plain HIP replay, `hipMallocAsync`/`hipFreeAsync` on one stream | 556.2 | onset step 10 |
+| replay, free on the null stream / +1 / +3 event-ordered streams | 556.2 / 556.2 / 556.2 | |
+| replay, `hipMalloc`/`hipFree` | 555.9 | |
+| replay, release threshold 64 GiB / 0 before the first allocation | 556.2 / 556.1 | reserved after step 0.12 / 0.00 GiB |
+| replay, 20 GiB ballast / ballast + threshold 64 GiB | 516.4 / 449.1 | free 30 ms, alloc 441 / 408 ms |
+| replay, `AMD_DIRECT_DISPATCH=0` / plus threshold 64 GiB | 556.2 / 556.2 | |
+| Warp, release threshold 64 GiB set at step 3 | 551.9 | reserved 1.4-2.5 GiB |
+| Warp, 1 s / 0.35 s / 0.2 s host sleep between steps (not timed) | 55.8 / 57.4 / 355.9 | the backlog drains during the sleep |
+| **Warp, size-keyed cache prototype (`--cache`: keep freed blocks, reuse same size, never free)** | **32.8** | no onset; holds 18.4 GiB |
+| **Warp, whole step captured once in a graph and replayed (`--graph`, `opt.graph_conditional = False`)** | **35.7** | no per-step allocation; timing only, results not compared with eager |
+
+Scaling (question 2), standalone loop `--maxmatch 1024`, 15 s idle before each run so the driver backlog starts empty, run long enough to reach steady state. "free ms" is host time inside Warp's deallocate per step (steady). The cache rows use the same steps:
+
+| nworld | GiB allocated / step | allocs = frees / step | fast ms/step (steps 1-5) | onset step | steady ms/step | steady free ms/step | ms per GiB | cache prototype ms/step |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 512 | 2.18 | 58 | 20.0 | 125 | 67.3 | 53.4 | 30.9 | 20.8 |
+| 1024 | 4.37 | 58 | 21.4 | 47 | 143.1 | 119.7 | 32.7 | 22.6 |
+| 2048 | 8.74 | 58 | 39.0 | 23 | 282.0 | 250.5 | 32.3 | 23.8 |
+| 4096 | 17.47 | 58 | 38.0 | 10 | 556.1 | 518.9 | 31.8 | 32.8 |
+| 8192 | 34.94 | 58 | 62.7 | 5 | 1116.2 | 527.3 (+557 alloc) | 31.9 | 53.8 |
+
+Total bytes per step is what scales, through the number of 128 MiB chunks the pool maps and unmaps (bytes / 128 MiB). The number of frees does not matter, and there is no size threshold. The earlier job's "35 GiB erratic, 17.5 GiB fine at 22 ms" fits this model: a short loop at 17.5 GiB stays inside the first 165-200 GiB of headroom, and at 35 GiB the onset comes within about 5 iterations. The earlier report's 496 ms/step average at 4096 (200 steps) is the same steady 556 ms behind 10 fast steps. A secondary, much smaller cost: the second small free after the big batch blocks until the queued kernels finish (21 ms at 4096 in a fast step; the 30 ms spin kernel in the replay). That is the effect noted under Item 2 (`free_block8.py`).
+
+Plausible fixes, in order of reach (no decision taken, nothing changed):
+
+1. **Warp-side caching on HIP** (fork change, `warp/_src/context.py` `CudaMempoolAllocator` or `wp_alloc_device_async`/`wp_free_device_async`): keep freed blocks in a per-device, per-size free list tagged with the freeing stream. Reuse a block on the same stream directly, or after an event wait on a different stream. Release the list at `wp.synchronize()` only beyond `wp.set_mempool_release_threshold`, and on allocation failure. The Python prototype (exact-size match, one stream, never releases) took 4096 worlds from 556 to 32.8 ms/step and 8192 from 1116 to 53.8. A real version needs a bounded size class (CLR's own reuse accepts up to 12.5% larger), cross-stream safety, graph-capture exclusion, and an out-of-memory fallback that drops the cache and retries. Upstream behavior on CUDA would be unchanged if it is HIP-only.
+2. **Graph capture in mjlab** (user side): the step captured once runs at 35.7 ms with no per-step allocations. mjlab disables graphs on ROCm because `wp._src.context.runtime.driver_version` is `None` on the port (`mjlab/sim/sim.py:426`; it prints "CUDA Graphs disabled: driver version unavailable"). The model also needs `opt.graph_conditional = False` on HIP (conditional nodes are not supported). Whether Warp should report a driver version on HIP is a separate question: mjlab compares it with CUDA 12.4.
+3. **HIP runtime** (AMD-side issue, for jeff to decide whether to file): the pool's forced release (free heap > busy heap releases everything and calls `TrimPhysMemory(0)`) ignores `hipMemPoolAttrReleaseThreshold`. `ReleaseFreedMemory` at synchronize skips the threshold for VM-heap pools. `SetUnmapThreshold` misses heaps created later. With a working threshold, Warp could set one (upstream Warp leaves the CUDA default of 0) and the churn would stop without a cache. `free_replay.hip --threshold 64` is the reproducer: expected near 50 ms/step, observed 556.
+4. **amdgpu** (AMD-side, needs kernel tracing this container cannot do): the KFD free costs 3.4 ms per 128 MiB once the device-wide backlog of released VRAM is full, about 31 GB/s, and the backlog is invisible to `hipMemGetInfo`. Worth a question to the driver team together with item 3, using the same reproducer.
+
+Commands (cwd outside any warp checkout; `ulimit -c 0`; every run under `timeout`; `WARP_CACHE_PATH` job-local; PIDs recorded per run; 15 s idle before runs that start from an empty backlog):
+
+```
+python -I probe_step.py microduck_velstand.mjb 4096 --steps 40 --maxmatch 1024             # default
+python -I probe_step.py microduck_velstand.mjb 4096 --steps 40 --maxmatch 1024 --cache     # prototype fix
+python -I probe_step.py microduck_velstand.mjb 4096 --steps 40 --maxmatch 1024 --graph
+python -I probe_step.py microduck_velstand.mjb 4096 --steps 30 --maxmatch 1024 --sleep 0.35
+python -I probe_step.py microduck_velstand.mjb 4096 --steps 60 --maxmatch 1024 --no-mempool
+rocprofv3 --runtime-trace --marker-trace -f csv -d prof -o run -- python probe_step.py microduck_velstand.mjb 4096 --steps 20 --maxmatch 1024   # PROBE_ROCTX=1 for per-step ranges
+strace -f -tt -T -e trace=ioctl,newfstatat -o s.strace python probe_step.py microduck_velstand.mjb 4096 --steps 16 --maxmatch 1024
+AMD_LOG_LEVEL=4 ./free_replay --steps 2 --spin-ms 30          # "VmHeap Free" + one "Host wait on completion_signal" per chunk
+./free_replay --steps 25 --spin-ms 30 [--threshold 64] [--ballast 20] [--null-free] [--events 1] [--malloc] [--scale 0.5]
+```
+
+Environment: the same stack as the previous section (v1.14.0+rocm10.2.0 wheel, `torch[device-gfx942]==2.15.0+rocm10.2.0`, mujoco 3.10.0, mujoco-warp 3.8.1, mjlab 1.3.0 with the reporter's two `wp.context` edits, microduck_rl `0daab160`, Python 3.12.3). The root filesystem had 2.3 GB free, too little for a new 10 GB venv, so the earlier job's venv was copied with hard links (`cp -al`, no new space; nothing edited in place), and its `microduck_velstand.mjb` was reused. Later the root filesystem filled to 240 KB free from other jobs' files: a rocprofv3 run aborted, and from then on every log, trace, kernel cache and build went to tmpfs (`/dev/shm/<job>`). The pip SDK's `hipcc` wrapper has the earlier job's path baked in, so the reproducer was built with the SDK's clang directly: `clang++ -x hip --offload-arch=gfx942 -O2 --rocm-path=<sdk> --rocm-device-lib-path=<sdk>/lib/llvm/amdgcn/bitcode -c free_replay.hip`, then linked with `-lamdhip64` from a directory holding a `libamdhip64.so` symlink. The `nvcc` path of `free_replay.hip` (the compat block) has not been compiled; the fleet guard blocks pip, so no nvcc could be installed. `strace` was installed with apt. No Warp or mujoco_warp source was changed; the probe's caching, graph and timing paths are runtime monkeypatches. One `python -c "import warp; wp.init()"` ran without `WARP_CACHE_PATH`, so it only initialized `~/.cache/warp/1.14.0+rocm10.2.0` (no kernels built). All 46 recorded PIDs had exited at the end (`amd-smi process -g 2`: no running processes).
+
+For the coordinator (NVIDIA V100 with upstream warp-lang 1.14.0): regenerate `microduck_velstand.mjb` with `dump_model.py` from the previous section. Then run `probe_step.py` as above. It finds `libcudart.so` itself; without it the pool columns print `nan` and the timing columns are still valid. Compare: whether a slowdown onset exists, steady ms/step against GiB/step, and whether the pool's reserved memory drops back after each step (CUDA's default release threshold is also 0). 4096 worlds needs about 18.5 GiB, so use a 32 GB V100, or nworld 1024 (4.4 GiB/step) on a 16 GB card. `free_replay.hip` is meant to build unchanged with `nvcc -O2 -x cu -arch=sm_70 free_replay.hip -o free_replay` (untested, see above); use `--scale 0.25` or `0.5` on a 16 GB card.
+
+`probe_step.py`:
+
+```python
+"""standalone_step.py's loop with per-step device alloc/free accounting (diagnostic monkeypatch only).
+
+usage: python probe_step.py MODEL.mjb NWORLD [--steps N] [--maxmatch 1024] [--no-mempool] [--cache] [--graph]
+                            [--sleep S] [--threshold BYTES] [--threshold-late BYTES] [--ballast GIB]
+                            [--log-calls FILE --log-from STEP]
+
+Per step: wall ms (step + wp.synchronize), allocations and bytes, host ms inside Warp's allocate and
+deallocate (sum and max), the default pool's reserved/used/reserved-high (hipMemPoolGetAttribute or
+cudaMemPoolGetAttribute) and free device memory. Runs on ROCm and CUDA builds of Warp.
+"""
+
+import argparse
+import collections
+import os
+import ctypes
+import time
+
+import mujoco
+import mujoco_warp as mjw
+import numpy as np
+import warp as wp
+import warp._src.context as ctx
+
+p = argparse.ArgumentParser()
+p.add_argument("model")
+p.add_argument("nworld", type=int)
+p.add_argument("--steps", type=int, default=40)
+p.add_argument("--nconmax", type=int, default=200)
+p.add_argument("--njmax", type=int, default=1500)
+p.add_argument("--maxmatch", type=int, default=64)
+p.add_argument("--threshold", type=int, default=None, help="release threshold set right after wp.init()")
+p.add_argument("--threshold-late", type=int, default=None, help="release threshold set again after step 2")
+p.add_argument("--no-mempool", action="store_true")
+p.add_argument("--log-calls", default=None, help="write every alloc/free of steps LOG_FROM..LOG_FROM+2 here")
+p.add_argument("--log-from", type=int, default=5)
+p.add_argument("--sleep", type=float, default=0.0, help="seconds to sleep after each step (outside the timed region)")
+p.add_argument("--ballast", type=float, default=0.0, help="GiB held allocated for the whole run")
+p.add_argument("--cache", action="store_true", help="prototype: keep freed blocks in a per-size free list and reuse them (never hipFreeAsync)")
+p.add_argument("--graph", action="store_true", help="capture mjw.step once in a CUDA graph and replay it")
+a = p.parse_args()
+
+wp.init()
+dev = "cuda:0"
+if a.no_mempool:
+  wp.set_mempool_enabled(dev, False)
+if a.threshold is not None:
+  wp.set_mempool_release_threshold(dev, a.threshold)
+
+rt, pre = None, None  # HIP runtime on ROCm, CUDA runtime on NVIDIA (same signatures and attribute values)
+for name, prefix in (("libamdhip64.so.7", "hip"), ("libcudart.so", "cuda"), ("libcudart.so.12", "cuda"),
+                     ("libcudart.so.13", "cuda")):
+  try:
+    rt, pre = ctypes.CDLL(name), prefix
+    break
+  except OSError:
+    pass
+pool = ctypes.c_void_p()
+if rt is not None:
+  getattr(rt, pre + "DeviceGetDefaultMemPool")(ctypes.byref(pool), 0)
+
+
+def pool_attr(attr):  # 4 threshold, 5 reserved cur, 6 reserved high, 7 used cur, 8 used high
+  if rt is None:
+    return float("nan")
+  v = ctypes.c_uint64(0)
+  getattr(rt, pre + "MemPoolGetAttribute")(pool, attr, ctypes.byref(v))
+  return v.value
+
+
+def meminfo():
+  if rt is None:
+    return float("nan"), float("nan")
+  f, t = ctypes.c_size_t(), ctypes.c_size_t()
+  getattr(rt, pre + "MemGetInfo")(ctypes.byref(f), ctypes.byref(t))
+  return f.value, t.value
+
+
+roctx = ctypes.CDLL("librocprofiler-sdk-roctx.so.1") if os.environ.get("PROBE_ROCTX") else None
+if a.cache:
+  _cache = collections.defaultdict(list)
+  _oa, _of = ctx.CudaMempoolAllocator.allocate, ctx.CudaMempoolAllocator.deallocate
+
+  def _c_alloc(self, size):
+    lst = _cache[size]
+    return lst.pop() if lst else _oa(self, size)
+
+  def _c_free(self, ptr, size):
+    _cache[size].append(ptr)  # single stream: stream order makes reuse safe
+
+  ctx.CudaMempoolAllocator.allocate, ctx.CudaMempoolAllocator.deallocate = _c_alloc, _c_free
+st = dict(na=0, nf=0, ab=0, ta=0.0, tf=0.0, mf=0.0, ma=0.0)
+calls = []
+logging = [False]
+step_t0 = [0.0]
+cur_step = [0]
+for cls in (ctx.CudaMempoolAllocator, ctx.CudaDefaultAllocator):
+  oa, of = cls.allocate, cls.deallocate
+
+  def allocate(self, size, oa=oa):
+    t = time.perf_counter()
+    ptr = oa(self, size)
+    dt = time.perf_counter() - t
+    st["na"] += 1; st["ab"] += size; st["ta"] += dt; st["ma"] = max(st["ma"], dt)
+    if logging[0]:
+      calls.append(("A", size, ptr, t - step_t0[0], dt, cur_step[0]))
+    return ptr
+
+  def deallocate(self, ptr, size, of=of):
+    t = time.perf_counter()
+    of(self, ptr, size)
+    dt = time.perf_counter() - t
+    st["nf"] += 1; st["tf"] += dt; st["mf"] = max(st["mf"], dt)
+    if logging[0]:
+      calls.append(("F", size, ptr, t - step_t0[0], dt, cur_step[0]))
+
+  cls.allocate, cls.deallocate = allocate, deallocate
+
+m = mujoco.MjModel.from_binary_path(a.model)
+d = mujoco.MjData(m)
+if m.nkey:
+  mujoco.mj_resetDataKeyframe(m, d, 0)
+mujoco.mj_forward(m, d)
+rng = np.random.default_rng(0)
+nw = a.nworld
+qpos = np.tile(d.qpos, (nw, 1))
+qpos[:, 7:] += rng.uniform(-0.3, 0.3, size=(nw, m.nq - 7))
+qpos[:, 0] += (np.arange(nw) % 64) * 1.0
+qpos[:, 1] += (np.arange(nw) // 64) * 1.0
+mw = mjw.put_model(m)
+mw.opt.ls_parallel = True
+mw.opt.contact_sensor_maxmatch = a.maxmatch
+if a.graph:
+  mw.opt.graph_conditional = False
+dw = mjw.put_data(m, d, nworld=nw, nconmax=a.nconmax, njmax=a.njmax)
+wp.copy(dw.qpos, wp.array(qpos.astype(np.float32), dtype=float))
+lo, hi = m.actuator_ctrlrange[:, 0], m.actuator_ctrlrange[:, 1]
+wp.synchronize()
+G = 1 << 30
+ballast = wp.empty(int(a.ballast * G), dtype=wp.uint8) if a.ballast else None
+graph = None
+if a.graph:
+  mjw.step(mw, dw)
+  wp.synchronize()
+  with wp.ScopedCapture() as cap:
+    mjw.step(mw, dw)
+  graph = cap.graph
+f, t = meminfo()
+print(f"nworld={nw} mempool={wp.is_mempool_enabled(dev)} threshold={pool_attr(4) / G:.1f}G after put_data: "
+      f"reserved={pool_attr(5) / G:.2f}G used={pool_attr(7) / G:.2f}G device free={f / G:.1f}G/{t / G:.1f}G",
+      flush=True)
+print("step ms | allocs GiB | t_alloc ms max | frees t_free ms max | reserved used reserved_high GiB | free GiB", flush=True)
+tot = []
+t0 = time.time()
+for i in range(a.steps):
+  if a.threshold_late is not None and i == 3:
+    wp.set_mempool_release_threshold(dev, a.threshold_late)
+  if i % 20 == 0:
+    ctrl = rng.uniform(lo, hi, size=(nw, m.nu)).astype(np.float32)
+    wp.copy(dw.ctrl, wp.array(ctrl, dtype=float))
+    wp.synchronize()
+  for k in st:
+    st[k] = 0 if k[0] == "n" or k == "ab" else 0.0
+  logging[0] = a.log_calls is not None and a.log_from <= i <= a.log_from + 2
+  cur_step[0] = i
+  os.path.exists(f"/__step_begin_{i}")  # step marker for strace -e trace=ioctl,newfstatat
+  if roctx: roctx.roctxRangePushA(f"step{i}".encode())
+  step_t0[0] = ts = time.perf_counter()
+  if graph is not None:
+    wp.capture_launch(graph)
+  else:
+    mjw.step(mw, dw)
+  wp.synchronize()
+  dt = time.perf_counter() - ts
+  if roctx: roctx.roctxRangePop()
+  tot.append((dt, st["ta"], st["tf"], st["ab"]))
+  f, _ = meminfo()
+  print(f"{i:3d} {dt * 1e3:8.1f} | {st['na']:4d} {st['ab'] / G:6.2f} | {st['ta'] * 1e3:7.1f} {st['ma'] * 1e3:6.1f} | "
+        f"{st['nf']:4d} {st['tf'] * 1e3:7.1f} {st['mf'] * 1e3:6.1f} | {pool_attr(5) / G:6.2f} {pool_attr(7) / G:6.2f} "
+        f"{pool_attr(6) / G:6.2f} | {f / G:6.1f}", flush=True)
+  if a.sleep:
+    time.sleep(a.sleep)
+el = time.time() - t0
+s = np.array(tot[3:]) if len(tot) > 3 else np.array(tot)
+print(f"SUMMARY nworld={nw} steps={a.steps} total={el:.1f}s mean_ms(steps>=3)={s[:, 0].mean() * 1e3:.1f} "
+      f"median_ms={np.median(s[:, 0]) * 1e3:.1f} alloc_ms={s[:, 1].mean() * 1e3:.1f} free_ms={s[:, 2].mean() * 1e3:.1f} "
+      f"GiB/step={s[:, 3].mean() / G:.2f}", flush=True)
+if a.log_calls:
+  with open(a.log_calls, "w") as fh:
+    for c in calls:
+      fh.write(f"{c[5]} {c[0]} {c[1]} {c[2]:#x} {c[3] * 1e3:.3f} {c[4] * 1e3:.3f}\n")
+```
+
+`free_replay.hip`:
+
+```cpp
+// Replay one mujoco_warp step's device allocation sequence (4096 worlds, 17.47 GiB of temporaries)
+// with plain HIP on one stream, and time every free.
+//
+// hipcc -O2 --offload-arch=gfx942 free_replay.hip -o free_replay
+// nvcc -O2 -x cu -arch=sm_70 free_replay.hip -o free_replay      (same source on CUDA)
+// ./free_replay [--steps N] [--malloc] [--null-free] [--events K] [--spin-ms X] [--sleep-ms Y]
+//               [--threshold GiB] [--ballast GiB] [--touch none|page|full] [--scale S]
+//
+//   --malloc      hipMalloc/hipFree instead of hipMallocAsync/hipFreeAsync (Warp with the mempool off)
+//   --null-free   hipFreeAsync on the null stream (upstream Warp's free) instead of the work stream
+//   --events K    create K extra streams; before each free record an event on each and make the work
+//                 stream wait on it (the ordering the ROCm Warp port adds per extra live stream)
+//   --spin-ms X   a kernel that spins X ms after the big allocations (stands in for the collision kernels)
+//   --sleep-ms Y  host sleep after each step, outside the timed region
+//   --threshold   hipMemPoolAttrReleaseThreshold on the default pool, set before the first step
+//   --ballast     GiB allocated from the pool before the first step and held
+//   --touch       write one int per 4 KiB page (default), every byte (hipMemsetAsync), or nothing
+//   --scale S     multiply every allocation size by S (S=2 stands in for 8192 worlds)
+#if defined(__NVCC__)
+#include <cuda_runtime.h>
+#define hipError_t cudaError_t
+#define hipSuccess cudaSuccess
+#define hipGetErrorString cudaGetErrorString
+#define hipSetDevice cudaSetDevice
+#define hipDeviceProp_t cudaDeviceProp
+#define hipGetDeviceProperties cudaGetDeviceProperties
+#define hipDeviceGetAttribute cudaDeviceGetAttribute
+#define hipDeviceAttributeClockRate cudaDevAttrClockRate
+#define hipStream_t cudaStream_t
+#define hipStreamCreate cudaStreamCreate
+#define hipStreamSynchronize cudaStreamSynchronize
+#define hipStreamWaitEvent cudaStreamWaitEvent
+#define hipEvent_t cudaEvent_t
+#define hipEventCreateWithFlags cudaEventCreateWithFlags
+#define hipEventDisableTiming cudaEventDisableTiming
+#define hipEventRecord cudaEventRecord
+#define hipMemPool_t cudaMemPool_t
+#define hipDeviceGetDefaultMemPool cudaDeviceGetDefaultMemPool
+#define hipMemPoolSetAttribute cudaMemPoolSetAttribute
+#define hipMemPoolGetAttribute cudaMemPoolGetAttribute
+#define hipMemPoolAttrReleaseThreshold cudaMemPoolAttrReleaseThreshold
+#define hipMemPoolAttrReservedMemCurrent cudaMemPoolAttrReservedMemCurrent
+#define hipMalloc cudaMalloc
+#define hipMallocAsync cudaMallocAsync
+#define hipMemsetAsync cudaMemsetAsync
+#define hipFree cudaFree
+#define hipFreeAsync cudaFreeAsync
+#else
+#include <hip/hip_runtime.h>
+#endif
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#define CHECK(x)                                                                              \
+    do {                                                                                      \
+        hipError_t e_ = (x);                                                                  \
+        if (e_ != hipSuccess) {                                                               \
+            fprintf(stderr, "%s:%d %s: %s\n", __FILE__, __LINE__, #x, hipGetErrorString(e_)); \
+            exit(1);                                                                          \
+        }                                                                                     \
+    } while (0)
+
+// One step of mujoco_warp 3.8.1 at nworld=4096, nconmax=200, njmax=1500 (microduck VelStand model):
+// A<bytes> allocates the next buffer, F<i> frees buffer i (0-based in allocation order).
+static const char* kSeq =
+    "A6553600 A6553600 A3276800 A220 A1081344000 A360448000 A838860800 A2516582400 A838860800 A78643200 "
+    "A2673868800 A2673868800 A1336934400 A445644800 A157286400 A157286400 A471859200 A471859200 A471859200 "
+    "A1336934400 A1336934400 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F18 F19 F20 F0 F1 F2 "
+    "A16384 F21 A16384 F22 A1671168 F23 A24576000 A16384 A16384 A16384 A16384 A4096 A327680 A16384 A327680 "
+    "A327680 A327680 A24576000 A73728000 A49152 A16384 A327680 A327680 A16384 A6553600 A24576000 A16384 "
+    "A327680 A4 F45 F46 F24 F25 F26 F27 F28 F29 F30 F31 F32 F33 F34 F35 F36 F37 F38 F39 F40 F41 F42 F43 F44 "
+    "A278528 A13926400 A425984 A436207616 A436207616 A436207616 F47 F48 F49 F50 F51 F52 A6553600 A6553600 "
+    "A327680 A229376 F56 A327680 F53 F54 F55 F57";
+
+__global__ void touch_pages(int* p, size_t n_pages)
+{
+    size_t i = blockIdx.x * (size_t)blockDim.x + threadIdx.x;
+    if (i < n_pages)
+        p[i * 1024] = (int)i;
+}
+
+__global__ void spin(long long cycles)
+{
+    long long t0 = clock64();
+    while (clock64() - t0 < cycles) {
+    }
+}
+
+static double now_ms()
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+int main(int argc, char** argv)
+{
+    int steps = 30, extra_streams = 0;
+    bool use_malloc = false, null_free = false;
+    double spin_ms = 0, sleep_ms = 0, threshold_gib = -1, ballast_gib = 0, scale = 1.0;
+    std::string touch = "page";
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        auto next = [&]() { return argv[++i]; };
+        if (a == "--steps") steps = atoi(next());
+        else if (a == "--malloc") use_malloc = true;
+        else if (a == "--null-free") null_free = true;
+        else if (a == "--events") extra_streams = atoi(next());
+        else if (a == "--spin-ms") spin_ms = atof(next());
+        else if (a == "--sleep-ms") sleep_ms = atof(next());
+        else if (a == "--threshold") threshold_gib = atof(next());
+        else if (a == "--ballast") ballast_gib = atof(next());
+        else if (a == "--touch") touch = next();
+        else if (a == "--scale") scale = atof(next());
+        else { fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
+    }
+
+    struct Op { bool alloc; size_t arg; };
+    std::vector<Op> ops;
+    std::istringstream ss(kSeq);
+    std::string tok;
+    size_t nalloc = 0, total = 0;
+    while (ss >> tok) {
+        size_t v = strtoull(tok.c_str() + 1, nullptr, 10);
+        if (tok[0] == 'A') { v = (size_t)(v * scale); ops.push_back({true, v}); ++nalloc; total += v; }
+        else ops.push_back({false, v});
+    }
+
+    CHECK(hipSetDevice(0));
+    hipDeviceProp_t prop;
+    CHECK(hipGetDeviceProperties(&prop, 0));
+    int clock_khz = 0;
+    CHECK(hipDeviceGetAttribute(&clock_khz, hipDeviceAttributeClockRate, 0));
+    hipStream_t s;
+    CHECK(hipStreamCreate(&s));
+    std::vector<hipStream_t> others(extra_streams);
+    std::vector<hipEvent_t> evs(extra_streams);
+    for (int i = 0; i < extra_streams; ++i) {
+        CHECK(hipStreamCreate(&others[i]));
+        CHECK(hipEventCreateWithFlags(&evs[i], hipEventDisableTiming));
+    }
+    hipMemPool_t pool;
+    CHECK(hipDeviceGetDefaultMemPool(&pool, 0));
+    if (threshold_gib >= 0) {
+        uint64_t t = (uint64_t)(threshold_gib * (1ull << 30));
+        CHECK(hipMemPoolSetAttribute(pool, hipMemPoolAttrReleaseThreshold, &t));
+    }
+    void* ballast = nullptr;
+    if (ballast_gib > 0) {
+        CHECK(hipMallocAsync(&ballast, (size_t)(ballast_gib * (1ull << 30)), s));
+        CHECK(hipStreamSynchronize(s));
+    }
+    printf("%s, %zu allocs / step, %.2f GiB / step, %s%s, %d extra streams, spin %.1f ms, touch %s\n", prop.name,
+           nalloc, total / double(1ull << 30), use_malloc ? "hipMalloc/hipFree" : "hipMallocAsync/hipFreeAsync",
+           null_free ? " (free on null stream)" : "", extra_streams, spin_ms, touch.c_str());
+    printf("step  ms   | t_alloc ms | t_free ms  max_free ms | pool reserved GiB after step\n");
+
+    std::vector<void*> ptrs(nalloc);
+    double sum_ms = 0, sum_free = 0;
+    int counted = 0;
+    for (int it = 0; it < steps; ++it) {
+        double t0 = now_ms(), t_alloc = 0, t_free = 0, max_free = 0;
+        size_t k = 0;
+        bool spun = false;
+        for (const Op& op : ops) {
+            if (op.alloc) {
+                double a0 = now_ms();
+                if (use_malloc) CHECK(hipMalloc(&ptrs[k], op.arg));
+                else CHECK(hipMallocAsync(&ptrs[k], op.arg, s));
+                t_alloc += now_ms() - a0;
+                if (touch == "full") CHECK(hipMemsetAsync(ptrs[k], 0, op.arg, s));
+                else if (touch == "page" && op.arg >= 4096) {
+                    size_t pages = op.arg / 4096;
+                    touch_pages<<<(unsigned)((pages + 255) / 256), 256, 0, s>>>((int*)ptrs[k], pages);
+                }
+                ++k;
+            } else {
+                if (!spun && spin_ms > 0) {
+                    spin<<<1, 1, 0, s>>>((long long)(spin_ms * clock_khz));
+                    spun = true;
+                }
+                double f0 = now_ms();
+                if (use_malloc) CHECK(hipFree(ptrs[op.arg]));
+                else {
+                    for (int i = 0; i < extra_streams; ++i) {
+                        CHECK(hipEventRecord(evs[i], others[i]));
+                        CHECK(hipStreamWaitEvent(s, evs[i], 0));
+                    }
+                    CHECK(hipFreeAsync(ptrs[op.arg], null_free ? nullptr : s));
+                }
+                double df = now_ms() - f0;
+                t_free += df;
+                if (df > max_free) max_free = df;
+            }
+        }
+        CHECK(hipStreamSynchronize(s));
+        double dt = now_ms() - t0;
+        uint64_t reserved = 0;
+        CHECK(hipMemPoolGetAttribute(pool, hipMemPoolAttrReservedMemCurrent, &reserved));
+        printf("%3d %8.1f | %8.1f | %8.1f %8.1f | %6.2f\n", it, dt, t_alloc, t_free, max_free,
+               reserved / double(1ull << 30));
+        fflush(stdout);
+        if (it >= 3) { sum_ms += dt; sum_free += t_free; ++counted; }
+        if (sleep_ms > 0) std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(sleep_ms));
+    }
+    if (counted)
+        printf("SUMMARY mean ms/step (steps>=3) %.1f, mean free ms/step %.1f\n", sum_ms / counted, sum_free / counted);
+    if (ballast) CHECK(hipFree(ballast));
+    return 0;
+}
+```
