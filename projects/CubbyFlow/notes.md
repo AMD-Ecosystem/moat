@@ -1666,3 +1666,15 @@ cmake --build build -j42
 `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip.sh`: PASS, 421/421 steps (417 before; the new UnitTests/ManualTests sources), 35 HIP objects, 0 warnings, 0 errors under `-Werror`. No HipCxx23Shim message.
 
 Tests (`utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests.sh cuda|sph|unit`, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, one process at a time): CUDATests 35/35 cases, 3170/3170 assertions; CUDASPHSim -f 5: 13824 particles, 5 frames, 0 non-finite, mean z 0.25000/0.23641/0.21858/0.20843/0.20536; UnitTests 847/847 in 171 suites (814 before + 33 new: MPMFluidConstitutiveModel 8, MPMFluidSolver 12, MPMFluidSystemData 13).
+
+## Review 2026-11-30 (linux-gfx90a, reviewer): merge of upstream main at 7ee932ca
+
+review-passed at `7ee932ca43eee8c5fc73b58f066ca2e070cec8f2` (moat-fix-145). Scope: `git diff aeb9540d..7ee932ca` (aeb9540d's review stands for everything before it) plus the merge commit message. No findings against the fork.
+
+What was checked (problems only would be listed; none survived):
+- Conflict resolution: none was needed. `cmp <(git diff aeb9540d 7ee932ca) <(git diff 8f774f6a4f08 aac2e6ac)` is identical, so the merge carries exactly upstream's delta and nothing of the port was dropped or duplicated; `git diff aac2e6ac 7ee932ca --stat` is the port's 30 files.
+- CUDA path: upstream's range touches no `.cu`, CUDA header, CMake, vcpkg or workflow file (name-list grep empty), so the CUDA path is unchanged apart from upstream's host C++.
+- Newly ported CUDA code: none in the range. Fault classes (wavefront width, memory/stream lifetime, textures, numerics, macros/headers, library gaps) have nothing to act on: the new MPM code has no device code, and `ninja -t deps` over all 35 HIP objects in the gfx90a build (all depfiles VALID) lists no MPM header, so no new code reaches hipcc on wave32 or wave64. The only `CUBBYFLOW_*` identifiers the range adds are its own include guards; it uses none of the macros the port changed in `Macros.hpp`.
+- Upstream sync shapes from cuda-to-rocm upstream-sync.md: no port-fanned backend gains a new entry point; no new GPU code or GPU test sits behind a predicate the port replaced (new tests are CPU UnitTests/ManualTests/PythonTests, picked up by the existing globs; UnitTests 814 -> 847); no helper the port changed gains callers.
+- Merge commit: title "Merge main at aac2e6ac" (22 chars), no `[ROCm]` (correct, the merge adds no HIP lines), ASCII, prose AI disclosure ("Authored with Claude."), no trailer, fenced Test Plan with placeholder paths; its factual claims (no conflicts, no overlapping files, no CUDA/CMake changes) re-verified above. `python3 utils/jargon.py --port CubbyFlow`: clean.
+- Not covered by any HIP-build evidence (unchanged from before, not a defect of this delta): upstream's new Python bindings, since the build keeps the Python module out of GPU builds.
