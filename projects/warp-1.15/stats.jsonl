@@ -77,3 +77,15 @@
 {"kind":"phase","ts":"2026-11-30T23:47:28Z","phase":"test","seconds":13.907,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh utils2 -s autodetect -p test_utils.py"}
 {"kind":"phase","ts":"2026-11-30T23:47:42Z","phase":"test","seconds":13.858,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261130-152346-warp115-validate/val/runsuite.sh utils3 -s autodetect -p test_utils.py"}
 {"kind":"session","ts":"2026-11-30T23:48:40Z","epoch":1796082520.832396,"event":"end","platform":"linux-gfx1201"}
+{"kind":"session","ts":"2026-11-30T23:25:49Z","epoch":1796081149.743797,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-11-30T23:28:42Z","phase":"compile","seconds":71.4,"exit":0,"cmd":"agent_space/v/build.sh /var/lib/jenkins/fleet/jobs/rx7900-20261130-152343-warp115-validate/moat/projects/warp-1.15/src 32 /var/lib/jenkins/fleet/jobs/rx7900-20261130-152343-warp115-validate/val/wheel"}
+{"kind":"phase","ts":"2026-11-30T23:43:21Z","phase":"test","seconds":859.915,"exit":0,"cmd":"agent_space/v/run.sh full -s autodetect"}
+{"kind":"phase","ts":"2026-11-30T23:49:29Z","phase":"test","seconds":356.98,"exit":0,"cmd":"agent_space/v/run.sh debugtile -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-11-30T23:49:51Z","phase":"test","seconds":7.456,"exit":0,"cmd":"agent_space/v/run.sh t_texture -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-11-30T23:49:55Z","phase":"test","seconds":3.951,"exit":0,"cmd":"agent_space/v/run.sh t_cluster_dim -s autodetect -p test_cluster_dim.py"}
+{"kind":"phase","ts":"2026-11-30T23:50:12Z","phase":"test","seconds":16.717,"exit":0,"cmd":"agent_space/v/run.sh t_utils -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-11-30T23:50:18Z","phase":"test","seconds":6.062,"exit":0,"cmd":"agent_space/v/run.sh t_streams -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-11-30T23:50:30Z","phase":"test","seconds":12.224,"exit":0,"cmd":"agent_space/v/run.sh t_bvh -s autodetect -p test_bvh.py"}
+{"kind":"phase","ts":"2026-11-30T23:50:48Z","phase":"test","seconds":18.225,"exit":0,"cmd":"agent_space/v/run.sh t_mesh_query_aabb -s autodetect -p test_mesh_query_aabb.py"}
+{"kind":"phase","ts":"2026-11-30T23:51:59Z","phase":"test","seconds":70.783,"exit":0,"cmd":"agent_space/v/run.sh t_large -s autodetect -p test_large.py"}
+{"kind":"session","ts":"2026-11-30T23:53:50Z","epoch":1796082830.62976,"event":"end","platform":"linux-gfx1100"}
