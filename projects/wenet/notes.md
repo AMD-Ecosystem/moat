@@ -1061,3 +1061,10 @@ Verdict: **changes requested** (4 findings; all small). An independent child age
 
 ### For the porter
 Findings 1-3 are new commits on `modernize-torch` and the same cherry-picks on `moat-port` (no amend); finding 1 and 4 are also notes/PR-draft text. Re-run after the fix: `analyze_dataset.py` on a shard, `wav_distortion.py` to a `.flac`, an opus `make_shard_list.py --segments` before/after comparison, and pytest on both torch versions.
+
+## Jeff Daily's rulings of 2026-11-30 on Review 2026-11-30 and the modernization questions
+
+- Opus: (a). Keep soundfile's native-rate opus decode. The PR body, `load_audio`'s docstring and the lesson limit the bit-identical claim to wav (speed-perturbed audio changes at about -90 dB) and say in one sentence that opus is now decoded at its encoded rate where torchaudio's FFmpeg/sox backends decoded at 48 kHz.
+- FSDP/DeepSpeed `ProcessGroup.options` break: (a). Fix it in this PR, one more commit on both `modernize-torch` and `moat-port` (timeout from the arguments); deferral `wenet-processgroup-options-removed` is closed by that commit once validated.
+- moat-port docs: (a). Point the ROCm install at TheRock ROCm 10.2 with torch 2.15 once linux-gfx942 validates that stack.
+- Upstream PR timing: (a). Open it only after the Windows laptop run has built the CPU runtime with 7f23460 under MSVC. Jeff asked for the laptop run to start now (2026-11-30), as an evidence run that commits nothing to the fork while the porter pass is in flight.
