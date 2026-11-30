@@ -6,10 +6,10 @@
   "fork_default_branch": "master",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-11-30T17:57:19Z",
-  "head_sha": "130cb6da9658cee2ea6393f68b1555d3c3e130d1",
+  "updated_at": "2026-11-30T18:08:20Z",
+  "head_sha": "30f70f2c2daeb57579d6fbe2be8000d9b9a47068",
   "depends_on": [],
   "waivers": {},
   "platforms": {
@@ -20,7 +20,7 @@
       "failed_sha": null,
       "started_at": "2026-11-30T17:57:19Z",
       "completed_at": "2026-11-23T21:32:02Z",
-      "updated_at": "2026-11-30T17:57:19Z",
+      "updated_at": "2026-11-30T18:08:20Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -128,9 +128,9 @@
     "at": "2026-11-10T18:16:24Z"
   },
   "porting_released": {
-    "arch": "linux-gfx1100",
-    "since": "2026-11-25T20:51:01Z",
-    "at": "2026-11-25T21:07:11Z"
+    "arch": "linux-gfx942",
+    "since": "2026-11-30T17:57:19Z",
+    "at": "2026-11-30T18:08:20Z"
   },
   "base_branch_ruling": {
     "branch": "master",
@@ -139,9 +139,5 @@
     "at": "2026-11-23T19:15:35Z"
   },
   "reviewed_sha": "06bdc4c46ce3be658f25598f5af6db01febc78d8",
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-11-30T17:57:19Z",
-    "holder": "300f760a83c7"
-  }
+  "porting": null
 }

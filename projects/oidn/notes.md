@@ -541,3 +541,32 @@ a7ed94f7 contains 331273b, is the commit tags rocm-7.2.0 through rocm-7.2.4 name
 ## Ruling 2026-11-25 (Jeff Daily): CK-bump review
 
 (a) Drop `#define warpSize 64` (dead at CK rocm-7.2.4; identical code objects without it), reduce the comment to the wave64-only rule the `#error` enforces, and add a CHANGELOG bullet for the RDNA 3/3.5 fix, in a new commit on top (PR 302's commit stays untouched). gfx1100 then carries forward as binary-equiv; gfx90a, gfx942, gfx950 revalidate in full; nvcc follows. Queued until the token budget resets.
+
+## Porter (linux-gfx942, 2026-11-30): ruling (a) of the CK-bump review, fork moat-port 30f70f2
+
+One new commit on `moat-port`, no amend, rebase or force-push; 75bc1d9 (PR 302) untouched: **30f70f2** `[ROCm] HIP: drop warpSize macro from the MFMA convolutions` on top of 130cb6d.
+- `devices/hip/ck_conv_mfma.cpp`: `#define warpSize 64` removed; the comment reduced to "This translation unit is compiled only for the CDNA targets (gfx90a, gfx942, gfx950), which are all wave64. The RDNA sources are wave32 and compiled separately." The `#error` is kept. The `#include <hip/hip_runtime.h>` (PR 302's line, originally there to declare `warpSize` before the macro) was left in: the ruling named only the define and the comment, and the include is harmless in a HIP TU.
+- `CHANGELOG.md`, under "Changes since v2.5.1", after the two CDNA bullets, in upstream's style (no final period, like the v2.5.1 "Fixed ..." bullets): "Fixed incorrect and nondeterministic output of the HIP device on AMD RDNA 3 and RDNA 3.5 GPUs, caused by a synchronization bug in the bundled Composable Kernel, which was updated to rocm-7.2.4".
+- Message: rationale, AI disclosure in prose, Test Plan with literal commands, no trailer. `jargon.py --port oidn` clean, `prose.py` clean on the body, `audit-commits oidn` reports only the four known P3 findings on 75bc1d9, none on 30f70f2. Pushed `130cb6d..30f70f2 moat-port` (the fleet guard refuses `git push origin` because it cannot resolve the remote name; `git push https://github.com/AMD-Ecosystem/oidn.git moat-port` is accepted). `advance-head oidn 30f70f2`. `classify 130cb6d 30f70f2`: `mixed`, not arch-independent (the `.cpp` token count changed).
+
+### Toolchain (job directory only; GPU `HIP_VISIBLE_DEVICES=1` = MI300X PCI 0000:26:00.0, idle at start: 0% GFX, 284 MB VRAM)
+- Host partition mode: **SPX / NPS1** on all eight GPUs (`amd-smi partition`), not CPX: the pinned device is a whole MI300X (304 CUs, 192 GB).
+- `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel,device-gfx90a,device-gfx942,device-gfx950,device-gfx1100]==10.2.0" "torch[device-gfx942]==2.15.0+rocm10.2.0" OpenImageIO tensorboard` (OpenImageIO 3.2.3.0; resolver warnings against the image's 10.1 `rocm-sdk-device-*` links, harmless). `rocm-sdk path --root` = `$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel`; `rocm-sdk version` 10.2.0; `hipconfig --version` 7.17.26434. PATH = `$FLEET_VENV/bin:$ROCM_PATH/bin:$ROCM_PATH/lib/llvm/bin:...`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`. (The fleet guard refuses a pip command whose interpreter is spelled as a literal job path instead of `$FLEET_VENV/bin/python`.)
+- **Compiler the builds actually invoke**: `OIDN_DEVICE_HIP_COMPILER` = HIP sub-build `CMAKE_CXX_COMPILER` = `$ROCM_PATH/llvm/bin/clang++`, **AMD clang version 24.0.0git (ROCm/llvm-project bdc35841c97f)**; host parts `/usr/bin/c++`.
+- ISPC v1.32.0 and git-lfs v3.6.1 Linux release tarballs under `<jobdir>/deps`; weights per Q4 (`submodule.weights.url` override, `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --recursive external/composable_kernel weights`, `git lfs install --local --skip-repo && git lfs pull` in `weights/`; rt_alb.tza 1830792 bytes). CK checkout a7ed94f71 (rocm-7.2.4). `.gitmodules` untouched.
+
+### Build (default target list)
+```
+cmake -G Ninja -S projects/oidn/src -B projects/oidn/src/build -DCMAKE_BUILD_TYPE=Release -DOIDN_DEVICE_HIP=ON -DOIDN_DEVICE_CPU=ON \
+      -DROCM_PATH=$ROCM_PATH -DHIP_CLANG_NUM_PARALLEL_JOBS=4 -DISPC_EXECUTABLE=<ispc>
+cmake --build projects/oidn/src/build -j $MAX_JOBS     # MAX_JOBS=96
+```
+132 steps, exit 0, **0 warnings**. Porter sanity: `oidnTest --device hip` all passed (2424 assertions in 20 test cases).
+
+### Code objects with and without the define (the review's check, repeated)
+`ck_conv_mfma.cpp` compiled twice at the same source path with the exact command from `ninja -t commands CMakeFiles/OpenImageDenoise_device_hip.dir/ck_conv_mfma.cpp.o` (in `build/devices/hip/build`), once with the 130cb6d contents and once with 30f70f2's, to separate outputs. Bundles: gfx90a, gfx942, gfx950 and host, both. Unbundled per target (`objcopy --dump-section .hip_fatbin`, `clang-offload-bundler --unbundle`):
+- `llvm-objdump -d --mcpu=<gfx>`: **identical** on gfx90a (4663 lines, 96 `v_mfma`), gfx942 (4706, 96), gfx950 (4741, 48).
+- `llvm-readelf --notes`: **identical** on all three.
+- Host `.text` of the object: identical (1698 bytes).
+- Bytes: same length; the only differing bytes are the `__hip_cuid_<16 hex>` symbol name in `.dynstr` and `.strtab` (16 bytes each) and its entries in `.gnu.hash` (7) and `.hash` (2), on all three targets. The cuid hash depends on the output path too (a third compile of the new source to another `-o` gave a third cuid), so it is per compilation, not a content change.
+So the commit cannot change device or host code for any CDNA target, and the file is not compiled for any RDNA target (`--no-offload-arch` on all 19).
