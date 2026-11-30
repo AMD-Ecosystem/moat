@@ -657,3 +657,53 @@ cmake --build projects/oidn/src/<builddir> -j $MAX_JOBS
 
 ### Porter sanity on the pinned partition
 `timeout 1800 build/oidnTest --device hip`: All tests passed (2529 assertions in 20 test cases). `oidnDenoise --ld`: Device 0 "AMD Instinct MI300X", Type HIP. `git -C projects/oidn/src status --porcelain` empty (build directories are ignored).
+
+## Review 2026-11-30, second round (linux-gfx942, delta 06bdc4c..de22f7c: 130cb6d CK rocm-7.2.4, 30f70f2, de22f7c)
+
+An independent child reviewer went first, because this job wrote de22f7c. This session then re-checked each item against the code.
+
+### Port Review: oidn (moat-port de22f7c vs reviewed 06bdc4c)
+
+#### Summary
+The delta moves Composable Kernel to rocm-7.2.4 (the gfx11 LDS-barrier fix), drops the dead `warpSize` macro and then the orphaned `hip_runtime.h` include from the MFMA TU, and adds the RDNA 3/3.5 changelog bullet. Verdict: **Approve** (review-passed at de22f7c). No defect in the delta.
+
+#### Correction to earlier notes (not a defect in this delta)
+- "Review 2026-11-30", finding 1, says "The clang HIP wrapper also includes it before line 1." That is wrong for ROCm 10.2's clang. `__clang_hip_runtime_wrapper.h` includes only `hip/hip_version.h`, the math declarations and the cmath/stdlib wrappers. The only route by which `hip/hip_runtime.h` reaches `ck_conv_mfma.cpp` is `hip_conv.h` -> `core/conv.h` -> ... -> `common/platform.h:151-152`, under `OIDN_COMPILE_HIP`, which `platform.h:32-33` defines from `__HIPCC__`. The child found it first at preprocessed line 80160, inside the `hip_conv.h` include, before the main file resumes. That route is unconditional in every HIP compile, so the removal stands. de22f7c's message says only "hip_conv.h already brings in the HIP runtime header", which is correct.
+
+#### Note for the validator (not a defect)
+- The Test Plans of 30f70f2 and de22f7c list `build/oidnTest --device hip` and `build/oidnTest --device cpu` on an MI300X. The porter rounds recorded only the HIP run. The gfx942 validation at de22f7c runs and records both. The messages cannot be amended and need not be: they name commands, not results. Also, de22f7c's Test Plan says "separate build directories" but shows `-B build` once; that is acceptable.
+
+#### Verified (by the child, re-checked here where marked)
+- **de22f7c: the include is unused.**
+  - Host and `--cuda-device-only` gfx90a/gfx942/gfx950 `-E -H` preprocesses succeed.
+  - The `#error` block uses only `__HIP_DEVICE_COMPILE__`/`__gfx*__` predefines.
+  - No HIP type or macro is used before `ck_conv.h`.
+  - The comment now directly above the `#error` matches its target list.
+  - Re-checked here: wrapper includes and the `platform.h` chain, as above.
+- **Code objects (reproduced by the child from the two clean builds).**
+  - `ck_conv_mfma.cpp.o`: gfx90a/gfx942/gfx950 disassembly and notes identical. MFMA counts 96/96/48, sizes 80976/81128/81568.
+  - 41 differing bytes per target, all from the `__hip_cuid` name: `.dynstr` 15, `.strtab` 15, `.gnu.hash` 8, `.hash` 3.
+  - Host `.text` identical.
+  - Independently, scratch compiles of the TU as it stands at 30f70f2 and at 130cb6d, outside the fork with the same flags, give code identical to the de22f7c build. So every `.cpp` change in the delta is code-neutral on every CDNA target, and the TU is never compiled for the RDNA/APU targets (`--no-offload-arch` on all 19).
+- **30f70f2.**
+  - CK a7ed94f `include/ck/utility/get_id.hpp:10-21`: the device `get_warp_size()` is constexpr, 64 under `__GFX9__`.
+  - `git grep -w warpSize` over CK `include`/`library/include` finds nothing.
+  - The only `warpSize` left in the fork is `hip_device.cpp:179` `prop.warpSize`, a runtime query.
+  - CHANGELOG.md:15-17 is accurate: `hip_device.cpp:102-104` enables gfx1100-1103 and gfx1150-1152; `ck.hpp:69-72` defines `__gfx11__` for all of them.
+  - The de22f7c build's `ck_conv_wmma.cpp.o` has 144 `s_barrier` and 0 `vmcnt(48) lgkmcnt(7)` on each of gfx1100/1101/1102/1103/1150/1151/1152.
+- **130cb6d.**
+  - The gitlink a7ed94f71 is `rocm-7.2.4^{}` (`git ls-remote`). rocm-7.2.0 through 7.2.4 name the same commit.
+  - 331273b is an ancestor, and no tag older than rocm-7.2.0 contains it.
+  - The CK LICENSE is unchanged.
+  - No CUDA file references CK.
+  - Otherwise as in the 2026-11-25 review.
+- **Hygiene.**
+  - Titles are 70/58/68 characters, all `[ROCm]`; each commit is HIP-only.
+  - Bodies are ASCII, disclose the AI agent in prose, carry a fenced Test Plan, and have no trailer.
+  - `jargon.py --port oidn` is clean.
+  - The remote `moat-port` is de22f7c, and 75bc1d9 is untouched.
+  - The delta touches only `devices/hip/ck_conv_mfma.cpp`, `CHANGELOG.md` and the CK gitlink. No CUDA or CPU path is touched.
+- **Lessons.** The two lessons in scope (one CK XDL tile for all of CDNA; CK before rocm-7.2.0 racing on gfx11) are already promoted and still accurate.
+
+#### Recommendation
+**Approve.**
