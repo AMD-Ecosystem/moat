@@ -1190,3 +1190,15 @@ Process B at 840 s (gdb): main thread only (the workers of its first configurati
 Reading: at the hang neither process has a wave executing, both have work queued, and the GPU reports 100 % busy. Nothing in HierarchicalKV is spinning: A's update kernels are not running at all (no waves), and its host threads wait for the GPU or for the runtime mutex held by those waiters. So the two-process hang is not the group-lock spin kernel waiting on another stream, which is why the workaround did not change it. It looks like the GPU stops scheduling the queued work of both processes, the shape of ROCm/rocm-systems#15850 (a queue with pending packets left unmapped). The 2026-11-25 validation's dispatch trace fits this too: there, process A's last dispatches were three `__amd_rocclr_copyBuffer` blits after a lock kernel had completed, so even plain copies stopped running.
 
 Candidate trigger, being checked: memory. Each process holds 13-19 GB of VRAM on a 32 GB card at the same time (per-process `vram_38502` 13.0 and 13.5 GB during the next pair; the validation saw 29.6 GB used at one hang), and the KFD evict/restore path that #15850 names runs when VRAM is short. A single process never comes close.
+
+### Queue-count pairs (unmodified 4033ed6, two processes, `GPU_MAX_HW_QUEUES` in both)
+
+Same pair recipe (`pairtest.sh`), queues counted from `/sys/class/kfd/kfd/proc/<host pid>/queues` 60 s in:
+
+| `GPU_MAX_HW_QUEUES` | queues per process on the GPU | compute queues on the GPU (`num_cp_queues` 4) | Result |
+|---|---|---|---|
+| default (4) | 6 (5 compute, 1 SDMA) | 10 | hang: 9 of 9 pairs unmodified (2026-11-25 rounds), 2 of 2 with the workaround (this round) |
+| 3 | 5 (4 compute, 1 SDMA) | 8 | 1 of 1 pair passed, 530 s and 535 s |
+| 2 | 4 (3 compute, 1 SDMA) | 6 | 1 of 1 pair passed, 346 s and 348 s (as fast as one process alone; the 2026-11-25 validation also had 1 of 1 pass) |
+
+Trivial-kernel check passed after each. So oversubscription alone (6 or 8 compute queues on 4 slots) does not hang; 10 does, every time.
