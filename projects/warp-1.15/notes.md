@@ -1536,3 +1536,42 @@ plus the owed lists of sessions 5 and 6 and rounds 1-4 (`test_texture.py`, `test
 
 ### Stage
 The full suite passes from the installed wheel on gfx942. Fork pushed (`04e530e3..58c182bc`), head advanced, stage moved to `ported` for review.
+
+## Review 2026-11-30, third round (linux-gfx942 MI300X, reviewer): delta 04e530e3..58c182bc
+
+jeff Daily requested this review. Lock taken with `set-state warp-1.15 linux-gfx942 reviewing` (from `ported`). Scope: `9c1d589c` (F10), `58c182bc` (F11), and the F12 lesson and deferral wording. Fresh fork clone at `58c182bc`; job venv upgraded to `rocm[devel,device-gfx942]==10.2.0` (banner "ROCm 10.2, HIP runtime 7.17"); `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56`: "Warp build succeeded", 126 warnings (same as the porter). GPU runs: `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, private kernel cache, every probe a fresh process.
+
+**Verdict: review passed.** No finding survived the fact-check.
+
+### F10: HIP refuses exactly the legacy-stream wait CUDA refuses
+- The three refusal sites each reproduce one `cuStreamWaitEvent(legacy stream, event recorded in a capture)` that the CUDA build issues at the same place: `wp_cuda_context_set_stream` with `sync`, new stream null and old stream capturing (the cached event was just recorded on the capturing stream); `wp_cuda_stream_wait_event` on the null stream (non-external branch) for an event whose last record is in a capture still in `g_captures`; `wp_cuda_stream_wait_stream` on the null stream for a capturing `other_stream` (the record just happened there). The legacy stream cannot join a capture, so CUDA has no non-error outcome for that wait in any capture mode, for a blocking or non-blocking capturing stream; the V100 runs (coordinator, F9's readback cases) show it for the `set_stream` path with a non-blocking origin. On CUDA the only touched line is the original `cuStreamWaitEvent_f` call, now the `else` of a HIP-only `if` (indentation only); every other added line is inside `#if WP_ENABLE_HIP`.
+- No over-refusal, through Warp at `58c182bc` (`edge.py` below), each case a fresh process, all "OK" with no error: a readback while a non-blocking capture runs but the current stream is the (non-capturing) device stream (`b = 0.0`, correct); `null_stream.wait_event(e)` inside a non-blocking capture for `e` recorded before it; `null_stream.wait_event(e)` after the capture that recorded `e` ended (graph replays); `e` recorded in the capture, then re-recorded on a stream outside it, then `null_stream.wait_event(e)`; `null_stream.wait_stream(side)` for a non-capturing `side` during a non-blocking capture; a non-legacy stream waiting on an in-capture event (joins the capture, `a = b = 1.0` after replay); `ScopedStream(null_stream, sync_enter=False)` inside a capture (graph replays, `a = 1.0`).
+- Refusals: relaxed capture mode on the blocking device stream -> copy error 906 from `wp_memcpy_d2h`; relaxed mode on a non-blocking origin -> "CUDA graph capture failed ... 906 (in function wp_cuda_context_set_stream)"; after a refusal a new capture of `inc` replays 3 times to `a = 3.0`.
+- Coverage limit, no finding: the `wait_event` site relies on `g_capture_event_records`, which records only captures Warp registered. `capture_begin(external=True)` registers a capture started elsewhere, so only a capture Warp was never told about is missed, and there HIP keeps its old behavior (accepts the wait); the CUDA build would refuse. Warp's contract for foreign captures is `capture_begin(external=True)`.
+
+### F11: the path checks would fail if the ordering were dropped, and are HIP-only
+- Negative control, repeated here: in the clone, the in-capture default wait in `wp_cuda_stream_wait_event` replaced by `return;` and the flag substitution in `wp_cuda_stream_wait_stream` replaced by `return;`, rebuilt: `-p test_streams.py -k cross_stream -k rerecord` -> FAILED (failures=2), both "AssertionError: False is not True" (the `assertIs(_hip_graph_has_kernel_path(...), True)` line). Source restored with `git checkout warp/native/warp.cu` and the saved `warp.so`/`warp.so.rocm` copied back; `git status --porcelain --untracked-files=no` empty.
+- `_hip_graph_has_kernel_path` returns `None` only when the HIP library cannot be loaded, and the tests assert `is True`, so a missing library fails rather than passing silently. `zip(..., strict=True)` is fine (`requires-python = ">=3.10"`). The path and `c == 6` checks sit under `wp.get_device(device).is_hip`.
+- CUDA assertions: `a == 3` and `b == 3` after three replays (each graph increments each once, replays serialize on the stream: guaranteed), the stderr check (no error on CUDA per the coordinator's evt3 run), and the rerecord test's equal node counts, unchanged from the previous round (both captures have the same external record and wait nodes on CUDA; still on the owed V100 list). `c` is no longer asserted on CUDA, which matches the coordinator's evt3 result (no cross-stream ordering on CUDA).
+
+### F12
+The lesson `an external event wait on an event recorded earlier in the same graph capture fails on HIP` now says the default-record case returns `hipErrorOutOfMemory` and drops the dependency only cross-stream, and states CUDA's result (success in all 24 cases, in-graph ordering only same-stream) as the coordinator measured it. The amended deferral `hip-stream-wait-event-external-same-stream-capture-segfault` and the new `hip-stream-wait-event-legacy-stream-on-captured-event-accepted` match the measurements (`evt3`, `rb4`, `inv2`, and the V100 runs).
+
+### Runs at `58c182bc`
+| Run | Result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_streams.py` | Ran 30 tests, OK (skipped=3) |
+| `-p test_streams.py -k cross_stream -k rerecord -k readback -k legacy_stream -k same_stream`, 5 fresh runs | 5 OK, 5 of 5 |
+| F11 negative control (above) | both tests fail on the path check |
+| `jargon.py --port warp-1.15` | clean |
+| `audit-commits warp-1.15` | nothing for `9c1d589c`, `58c182bc` |
+| commits | titles 68 and 68 characters, `[ROCm]` on both (HIP-only code and HIP-only test checks), "Authored with Claude.", Test Plan in fences, signed off, no `Co-Authored-By` |
+
+### Owed on the V100 (adds to the porter's session 7 list)
+`test_readback_during_capture` and `test_legacy_stream_wait_during_capture` (906 in every case) and the CUDA result of `wp.copy(pinned_host, a, stream=device.null_stream)` in a non-blocking capture are already listed. Add: the readback in a relaxed-mode capture on a non-blocking origin (`edge.py relaxed_nb`; HIP: "CUDA graph capture failed ... 906"), to confirm CUDA's refusal does not depend on capture mode.
+
+### Lessons ready for promotion
+Both remaining warp-1.15 candidates (`moatlib.py lessons`) are accurate as written and ready: `hipMallocAsync is refused on every stream while a blocking stream is captured` (corrected after the first 2026-11-30 review) and `an external event wait on an event recorded earlier in the same graph capture fails on HIP` (corrected for F12).
+
+### Probe (container-local `agent_space/r4/edge.py`)
+One case per process, argument the case name; a non-blocking origin is `hipStreamCreateWithFlags(.., 1)` wrapped with `wp.Stream(dev, cuda_stream=...)`; each case runs the Warp calls listed above inside `wp.ScopedCapture` and prints "OK" with the replayed values, or "RAISED" with the exception text.

@@ -59,3 +59,5 @@
 {"kind":"phase","ts":"2026-11-30T22:51:48Z","phase":"compile","seconds":5.244,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300-20261130-143145-warp115-porter7/moat/projects/warp-1.15/src && python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64"}
 {"kind":"phase","ts":"2026-11-30T23:04:52Z","phase":"test","seconds":769.305,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300-20261130-143145-warp115-porter7/venv/bin/python -m warp.tests -s autodetect"}
 {"kind":"session","ts":"2026-11-30T23:05:26Z","epoch":1796079926.334243,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-11-30T23:09:36Z","epoch":1796080176.405307,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-11-30T23:19:55Z","epoch":1796080795.870058,"event":"end","platform":"linux-gfx942"}
