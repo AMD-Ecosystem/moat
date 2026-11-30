@@ -1141,10 +1141,10 @@ Logs (container-local, not committed): `agent_space/hang/real/` (`base-<n>-{A,B}
 - The rest of the safe work ran first, in the ordered sequence. Unmodified single runs: 5 of 5 pass. Full test set with the workaround: 20/20 binaries, 241 cases. Cost, 3 interleaved runs each: no change for single-threaded calls, -0 to -9 % for multi-threaded mixes, -8 % median in the small-batch dual-bucket benchmark. That is not the large cost expected, but moot, since it fixes nothing.
 - **New diagnosis: the hang is GPU scheduling, not a spinning kernel.**
   - At a hang, `rocgdb` shows dispatches active and packets pending, but no wave resident, while the GPU reads 100 % busy.
-  - It needs 10 compute queues on the card's 4 slots: two processes at the default pass with `GPU_MAX_HW_QUEUES=3` (8 compute queues) and `=2` (6).
+  - It happens with 10 compute queues on the card's 4 slots (two processes at the default); the same pair passes with `GPU_MAX_HW_QUEUES=3` (8 compute queues) and `=2` (6).
   - It needs no memory pressure: it hangs at 5.6 GB in use, and passes beside a 15 GiB holder.
   - The second process can be a small standalone program.
-  - Every traced hang happens while one process runs a storm of one-thread kernels, 8-byte copies and `hipFree`/`hipMalloc` (HierarchicalKV table create, grow and destroy).
+  - Each of the three hangs with timing data (d1, e2, the 2026-11-25 traced pair) happens while one process runs a storm of one-thread kernels, 8-byte copies and `hipFree`/`hipMalloc` (HierarchicalKV table create, grow and destroy).
 - **The card (PCI e3:00) wedged again** after the 12th hung run overall (e2), and GPU work stopped. Not run: the reproducer variants (`CHURN`, `PAGEABLE`, `NOSPIN`) and the lockrepro-only pairs.
 - **The ROCm issue draft has been rewritten** (below, not posted). The lesson under "Lesson for cuda-to-rocm: test multi-stream code with two processes ..." has been rewritten to match.
 - Decisions for Jeff and the resume list are at the end of this section.
@@ -1205,7 +1205,7 @@ Process B at 840 s (gdb): main thread only (the workers of its first configurati
 
 Reading: at the hang neither process has a wave executing, both have work queued, and the GPU reports 100 % busy. Nothing in HierarchicalKV is spinning: A's update kernels are not running at all (no waves), and its host threads wait for the GPU or for the runtime mutex held by those waiters. So the two-process hang is not the group-lock spin kernel waiting on another stream, which is why the workaround did not change it. It looks like the GPU stops scheduling the queued work of both processes, the shape of ROCm/rocm-systems#15850 (a queue with pending packets left unmapped). The 2026-11-25 validation's dispatch trace fits this too: there, process A's last dispatches were three `__amd_rocclr_copyBuffer` blits after a lock kernel had completed, so even plain copies stopped running.
 
-Candidate trigger, being checked: memory. Each process holds 13-19 GB of VRAM on a 32 GB card at the same time (per-process `vram_38502` 13.0 and 13.5 GB during the next pair; the validation saw 29.6 GB used at one hang), and the KFD evict/restore path that #15850 names runs when VRAM is short. A single process never comes close.
+Candidate trigger checked next, and ruled out by e1 and e2 below: memory. Each process holds 13-19 GB of VRAM on a 32 GB card at the same time (per-process `vram_38502` 13.0 and 13.5 GB during the next pair; the validation saw 29.6 GB used at one hang), and the KFD evict/restore path that #15850 names runs when VRAM is short. A single process never comes close.
 
 ### Queue-count pairs (unmodified 4033ed6, two processes, `GPU_MAX_HW_QUEUES` in both)
 
