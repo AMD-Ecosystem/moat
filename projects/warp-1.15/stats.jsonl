@@ -49,3 +49,5 @@
 {"kind":"phase","ts":"2026-11-30T20:43:10Z","phase":"compile","seconds":71.31,"exit":0,"cmd":"bash agent_space/build.sh"}
 {"kind":"phase","ts":"2026-11-30T21:24:38Z","phase":"test","seconds":2419.962,"exit":49,"cmd":"bash agent_space/suite.sh r6full1"}
 {"kind":"phase","ts":"2026-11-30T21:35:51Z","phase":"test","seconds":593.161,"exit":1,"cmd":"bash agent_space/suite.sh r6full2"}
+{"kind":"session","ts":"2026-11-30T22:06:47Z","epoch":1796076407.515543,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-11-30T22:24:53Z","epoch":1796077493.184823,"event":"end","platform":"linux-gfx942"}
