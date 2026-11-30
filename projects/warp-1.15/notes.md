@@ -1313,3 +1313,11 @@ For `references/faults-memory-streams.md`, "Graph capture". On ROCm 10.2 (HIP 7.
 
 ### Stage
 The full suite passes from the installed wheel on gfx942 apart from the known `test_async` flake, which passes alone. Fork pushed (`0921702f..04e530e3`), head advanced, stage moved to `ported` for review.
+
+## Coordinator check on CUDA: F9's readback cases (V100, upstream warp-lang 1.15.0, 2026-11-30)
+
+Standalone script mirroring `test_readback_during_capture` at 04e530e3 (CUDA driver `cuStreamCreate(..., 1)` for the non-blocking origin, `wp.Stream(device, cuda_stream=...)`, a blocking `wp.Stream` joined with `wait_stream`), each case in a fresh process, Tesla V100-SXM2-32GB, driver 575.57.08:
+- blocking origin, `a.numpy()` inside the capture: `RuntimeError: Warp copy error: Warp CUDA error 906 ... (in function wp_memcpy_d2h)`, as the test expects.
+- non-blocking origin alone, `a.numpy()` inside the capture: **also fails on CUDA**: `RuntimeError: CUDA graph capture failed. Warp CUDA error 906: operation would make the legacy stream depend on a capturing blocking stream (in function wp_cuda_context_set_st[ream] ...)`. The fork's test asserts this case does not raise, so as written it fails on CUDA. The 906 comes from Warp's stream handling, not from the copy.
+- non-blocking origin with a joined blocking Warp stream: `Warp copy error: Warp CUDA error 906 (in function wp_memcpy_d2h)`, as the test expects.
+The device stays usable after each. For the reviewer and porter: the "alone" expectation must match CUDA (it raises), or the case must be built so that CUDA accepts it.
