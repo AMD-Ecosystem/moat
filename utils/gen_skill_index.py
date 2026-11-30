@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 """Generate the entry index of the cuda-to-rocm skill, and each reference file's contents.
 
-The skill's SKILL.md routes a reader to a reference file; the index under it lists every
+The skill's SKILL.md routes a reader to a reference file; references/index.md lists every
 entry of those files on one line, so a reader can scan for a symptom without opening
 them. A hand-kept index drifted until half the entries were missing from it, so it is
 generated from the entry titles and `check.py skills` fails when it is stale.
@@ -18,7 +18,7 @@ What an entry is, in a file listed in ENTRY_FILES:
     heading is a sub-point of that heading's entry, not an entry.
 
 The regions are delimited by HTML comments, which Markdown renderers hide:
-`<!-- index:begin -->` .. `<!-- index:end -->` in SKILL.md, and
+`<!-- index:begin -->` .. `<!-- index:end -->` in references/index.md, and
 `<!-- toc:begin -->` .. `<!-- toc:end -->` near the top of each file in TOC_FILES.
 """
 
@@ -140,8 +140,8 @@ def render(repo):
         path = skill / "references" / name
         text = read(path)
         out[path] = replace_region(text, TOC_MARKS, toc_text(text), name)
-    path = skill / "SKILL.md"
-    out[path] = replace_region(read(path), INDEX_MARKS, index_text(skill), "SKILL.md")
+    path = skill / "references" / "index.md"
+    out[path] = replace_region(read(path), INDEX_MARKS, index_text(skill), "index.md")
     return out
 
 
