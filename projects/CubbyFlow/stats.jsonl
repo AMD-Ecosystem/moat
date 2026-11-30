@@ -141,3 +141,9 @@
 {"kind":"phase","ts":"2026-11-30T21:51:26Z","phase":"test","seconds":1.314,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261130-131508-fix-cubbyflow-merge/moat/agent_space/scripts/run_tests_val.sh sph"}
 {"kind":"phase","ts":"2026-11-30T21:51:30Z","phase":"test","seconds":3.67,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261130-131508-fix-cubbyflow-merge/moat/agent_space/scripts/run_tests_val.sh unit"}
 {"kind":"session","ts":"2026-11-30T21:53:05Z","epoch":1796075585.960341,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-11-30T21:57:39Z","epoch":1796075859.65218,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-11-30T22:03:21Z","phase":"compile","seconds":303.265,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261130-135514-val-cubbyflow-w32/moat/agent_space/scripts/build_hip_val.sh"}
+{"kind":"phase","ts":"2026-11-30T22:03:31Z","phase":"test","seconds":0.268,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261130-135514-val-cubbyflow-w32/moat/agent_space/scripts/run_tests_val.sh cuda"}
+{"kind":"phase","ts":"2026-11-30T22:03:38Z","phase":"test","seconds":1.538,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261130-135514-val-cubbyflow-w32/moat/agent_space/scripts/run_tests_val.sh sph"}
+{"kind":"phase","ts":"2026-11-30T22:03:49Z","phase":"test","seconds":2.254,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261130-135514-val-cubbyflow-w32/moat/agent_space/scripts/run_tests_val.sh unit"}
+{"kind":"session","ts":"2026-11-30T22:04:34Z","epoch":1796076274.085643,"event":"end","platform":"linux-gfx1100"}

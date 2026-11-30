@@ -1703,6 +1703,30 @@ PASS at `7ee932ca43eee8c5fc73b58f066ca2e070cec8f2` (`moat-fix-145`), AMD Instinc
 3. nvcc compile check of the CUDA path on a host with CUDA 12.8 (the linux-gfx950 recipe in "Validation 2026-11-20 (linux-gfx950)"). The merge touched no CUDA source, CUDA header or build file, so by that criterion the check is not triggered. No nvcc run exists at this head, though, and a CUDA configuration compiles main's new MPM host C++ with the host compiler. It is a cheap check and should be run before the round goes to jeff.
 4. Optional extra evidence: linux-gfx950 (wave64 is already satisfied by this run).
 
+## Validation 2026-11-30 (linux-gfx1100, validator): fix-round head 7ee932ca
+
+PASS at `7ee932ca43eee8c5fc73b58f066ca2e070cec8f2` (`moat-fix-145`), AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=1` (the dispatcher's pin), `ulimit -c 0`, one GPU process at a time. Fresh clone of the fork at `moat-fix-145`, `git rev-parse HEAD` = head_sha, fresh build directory `build-val/`. Toolchain: TheRock ROCm 10.1.0 wheels from the image's base Python env (`rocm-sdk path --root`, `rocm-sdk-device-gfx1100 10.1.0`), AMD clang 24.0.0git, CMake 3.31.6, Ninja, g++ 13.3, fresh vcpkg clone + `bootstrap-vcpkg.sh -disableMetrics` in the job's agent_space. TBB absent, OpenMP tasking fallback (as before). autoconf-archive was already installed.
+
+```
+ROCM=$(rocm-sdk path --root); export VCPKG_ROOT=<job>/agent_space/vcpkg
+cmake -B build-val -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
+cmake --build build-val -j32
+```
+
+- Build: `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip_val.sh`: PASS, 421/421 steps, 0 warnings, 0 errors under `-Werror`. 35 HIP objects, 35 `--offload-arch=gfx1100`, 406 `-std=` flags all `c++23`. HipCxx23Shim inert: one try_compile from `HipCxx23Shim.cmake` in `CMakeConfigureLog.yaml`, no reordered-wrapper message, no `build-val/HipCxx23Shim/`.
+- `utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests_val.sh cuda|sph|unit`:
+  - `build-val/bin/CUDATests`: 35/35 test cases, 3170/3170 assertions PASS.
+  - `build-val/bin/CUDASPHSim -f 5` (scratch dir): 13824 particles, 5 frames, exit 0, 0 non-finite; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to gfx90a at this head).
+  - `build-val/bin/UnitTests` (CPU): 847/847 PASS in 171 suites, 0 FAILED.
+- Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked `build-val/`. `amd-smi process -g 1` after the runs: no processes.
+- CUDA no-regression gate: not run here, this host has no CUDA toolkit (no nvcc, no `/opt/conda`, no `/usr/local/cuda*`). Still owed at this head (item 3 of "Owed at 7ee932ca").
+- jargon / docs: local `main` in the fork clone set to upstream main `aac2e6ac` (not pushed), then `python3 utils/jargon.py --port CubbyFlow`: clean. The delta touches no docs; `Documents/Install.md` USE_HIP section unchanged.
+- `moatlib.py set-state CubbyFlow linux-gfx1100 completed`; wave32 gate satisfied at 7ee932ca. `fix-ready CubbyFlow`: False, blocking only on the windows gate (windows-gfx1151 owed).
+- Fix review PR draft below updated: W7800 added to the validated list and to the `## Upstream reply` GPU sentence; "Before approving" now names only the 8060S and the CUDA compile check. `utils/prose.py` and `utils/jargon.py -` on the body: clean.
+
 ## Fix review PR draft (moat-fix-145 -> moat-port), for head 7ee932ca
 
 No earlier draft existed in these notes; this is the first. `python3 utils/prose.py` and `python3 utils/jargon.py -` on the body: clean (one jargon hit on a branch name in the first version, reworded). Title through `jargon.py -`: clean. Open with `upstream.py --fix-review --apply --name CubbyFlow --title '<title>' --body-file <file>` only once `fix-ready` is True. Update the validation paragraphs and the reply as the owed runs land.
@@ -1725,15 +1749,18 @@ Body:
     
     After the merge the branch contains upstream main (no upstream commit is missing from it) and still contains the published tip, so the PR branch can fast-forward to it. Its diff against upstream main is the port's 30 files.
     
-    Validated at 7ee932ca: AMD Instinct MI250X (gfx90a, Linux, ROCm 10.2): CUDATests 35/35 test cases (3170 assertions), CUDASPHSim 5 frames of 13824 particles with no non-finite values, UnitTests 847/847 (814 before the merge plus main's 33 new MPM fluid tests).
+    Validated at 7ee932ca, each with CUDATests 35/35 test cases (3170 assertions), CUDASPHSim 5 frames of 13824 particles with no non-finite values and identical per-frame results, and UnitTests 847/847 (814 before the merge plus main's 33 new MPM fluid tests):
     
-    Not yet validated at 7ee932ca: a wave32 Linux GPU (Radeon Pro W7800, gfx1100), Windows (Radeon 8060S, gfx1151) and the nvcc compile check of the CUDA path. MI355X (gfx950), W7800 and the 8060S passed at aeb9540d, the commit before the merge.
+    - AMD Instinct MI250X (gfx90a, Linux, ROCm 10.2)
+    - AMD Radeon Pro W7800 (gfx1100, Linux, ROCm 10.1)
+    
+    Not yet validated at 7ee932ca: Windows (Radeon 8060S, gfx1151) and the nvcc compile check of the CUDA path. MI355X (gfx950) and the 8060S passed at aeb9540d, the commit before the merge.
     
     ## Upstream reply
     
-    I merged current main (aac2e6ac) into this branch, so it applies cleanly again. Main's new MPM fluid code is host C++ and needed no GPU changes. The branch also includes an earlier merge of main for the C++23 and vcpkg move, and a fix for the Windows HIP build at C++23. Tested on an AMD Instinct MI250X (gfx90a): CUDATests, the CUDA SPH example and UnitTests (847/847) pass.
+    I merged current main (aac2e6ac) into this branch, so it applies cleanly again. Main's new MPM fluid code is host C++ and needed no GPU changes. The branch also includes an earlier merge of main for the C++23 and vcpkg move, and a fix for the Windows HIP build at C++23. Tested on an AMD Instinct MI250X (gfx90a) and an AMD Radeon Pro W7800 (gfx1100): CUDATests, the CUDA SPH example and UnitTests (847/847) pass on both.
     
     ## Before approving
     
-    The reply names only the GPU validated at 7ee932ca. Add the W7800, the 8060S and the CUDA compile check to it as they complete, or approve it as is.
+    The reply names only the GPUs validated at 7ee932ca. Add the 8060S and the CUDA compile check to it as they complete, or approve it as is.
 
