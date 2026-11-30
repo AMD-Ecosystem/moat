@@ -36,6 +36,79 @@
         "at": "2026-11-24T18:47:36Z",
         "note": "2026-11-24: needs an upstream MIGraphX change"
       }
+    },
+    {
+      "id": "autoware-lamp-recognizer-declared-output-shape",
+      "kind": "other",
+      "component": null,
+      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). traffic_light_lamp_recognizer_comlops.onnx (HF AutowareFoundation/traffic_light_classifier v4.0) declares output 030_route [N, 7, 256, 256] but computes [N, 48, 64, 64]. On the MIGraphX backend at 9c62b4e TrtCommon constructs and reports the declared [-1, 7, 256, 256]; setup() with profile 000_net N 1/4/8 fails: 'Fail to build engine: Compiled program has shape [4, 48, 64, 64] for output 030_route, which does not match its dimensions [-1, 7, 256, 256] as reported for the model'. TensorRT: onnx-tensorrt ModelImporter.cpp:849-880 marks each graph output after checking only its data type, never the declared shape, so the engine reports the computed [-1, 48, 64, 64] and builds (read in the source, not run on TensorRT). Smallest option that would match: at construction, where the parse gives an output the declared rank but contradicts a declared fixed length that does not follow a dynamic input dimension, report the parse's length with a WARNING naming the output and both shapes (one loop in outputDims plus a test model with a wrong declared shape); the per-program check guards every other shape as now. Alternative with no backend change: the consumer (autoware_universe traffic_light_classifier, cnn_lamp_recognizer.cpp) uses a model whose declared output shape is corrected.",
+      "refs": [
+        "projects/autoware_cuda/notes.md#porter-round-2-fixes-seventh-pass"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-30T19:51:15Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). traffic_light_lamp_recognizer_comlops.onnx (HF AutowareFoundation/traffic_light_classifier v4.0) declares output 030_route [N, 7, 256, 256] but computes [N, 48, 64, 64]. On the MIGraphX backend at 9c62b4e TrtCommon constructs and reports the declared [-1, 7, 256, 256]; setup() with profile 000_net N 1/4/8 fails: 'Fail to build engine: Compiled program has shape [4, 48, 64, 64] for output 030_route, which does not match its dimensions [-1, 7, 256, 256] as reported for the model'. TensorRT: onnx-tensorrt ModelImporter.cpp:849-880 marks each graph output after checking only its data type, never the declared shape, so the engine reports the computed [-1, 48, 64, 64] and builds (read in the source, not run on TensorRT). Smallest option that would match: at construction, for a static-input dimension where the parse contradicts a declared fixed length at the same rank, report the parse's length with a WARNING naming the output and both shapes (one loop in outputDims plus a test model with a wrong declared shape); the per-program check guards every other shape as now. Alternative with no backend change: the consumer (autoware_universe traffic_light_classifier, cnn_lamp_recognizer.cpp) uses a model whose declared output shape is corrected.",
+          "by": "porter agent, fleet job mi300c-20261130-112231-fix9",
+          "at": "2026-11-30T19:51:36Z",
+          "reason": "the option's condition read 'a static-input dimension', which is unclear; it is a declared fixed length that does not follow a dynamic input dimension"
+        }
+      ]
+    },
+    {
+      "id": "autoware-frnet-construction-parse",
+      "kind": "other",
+      "component": null,
+      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). lidar_frnet/frnet_ot128.onnx (HF AutowareFoundation/lidar_frnet v2.0; inputs points [num_points, 4], coors [num_points, 3], voxel_coors [num_unique_coors, 3], inverse_map [num_points]) fails in the TrtCommon constructor on the MIGraphX backend (9c62b4e, and identically at e850647, a072da8 and 8f5f1ec): MIGraphX f0239c965 parse_onnx with every symbolic input dimension at one default length (MIGraphX's 1, then set_default_dim_value 64 and 256) fails at each: length 1, 64 and 256 each: 'ScatterND: incorrect update shape. Update dimensions must match indices and data.' (scatternd_op.hpp:101). The constructor logs 'Fail to parse <model>: Failed to call function'. The model needs its symbolic dimensions at mutually consistent values, which the constructor does not have (the optimization profile arrives in setup()); a fix would parse at the profile's dims and needs a design decision (autoware_universe consumer stage).",
+      "refs": [
+        "projects/autoware_cuda/notes.md#porter-round-2-fixes-seventh-pass"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-30T19:51:15Z",
+      "decided": null
+    },
+    {
+      "id": "autoware-diffusion-planner-construction-parse",
+      "kind": "other",
+      "component": null,
+      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). diffusion_planner/diffusion_planner.onnx (HF AutowareFoundation/diffusion_planner v5.0; symbolic batch and sampled_trajectories [unk__556..unk__559]) fails in the TrtCommon constructor on the MIGraphX backend (9c62b4e, and identically at e850647, a072da8 and 8f5f1ec): MIGraphX f0239c965 parse_onnx with every symbolic input dimension at one default length (MIGraphX's 1, then set_default_dim_value 64 and 256) fails at each: length 1: 'reshape: Wrong number of elements for reshape: reshape has 0 elements whereas the input has 1284' (reshape_dims.cpp:207); 64 and 256: 'CONCAT: all input dimensions should match in axis 1' (concat.hpp:99). The constructor logs 'Fail to parse <model>: Failed to call function'. The model needs its symbolic dimensions at mutually consistent values, which the constructor does not have (the optimization profile arrives in setup()); a fix would parse at the profile's dims and needs a design decision (autoware_universe consumer stage).",
+      "refs": [
+        "projects/autoware_cuda/notes.md#porter-round-2-fixes-seventh-pass"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-30T19:51:15Z",
+      "decided": null
+    },
+    {
+      "id": "autoware-diffusion-planner-decoder-construction-parse",
+      "kind": "other",
+      "component": null,
+      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). diffusion_planner/diffusion_planner_decoder.onnx (HF AutowareFoundation/diffusion_planner v5.0; symbolic batch and sampled_trajectories [unk__0..unk__3]) fails in the TrtCommon constructor on the MIGraphX backend (9c62b4e, and identically at e850647, a072da8 and 8f5f1ec): MIGraphX f0239c965 parse_onnx with every symbolic input dimension at one default length (MIGraphX's 1, then set_default_dim_value 64 and 256) fails at each: length 1: 'reshape: Wrong number of elements for reshape: reshape has 1 elements whereas the input has 26001'; 64: 'reshape has 262144 elements whereas the input has 1664064'; 256: 'reshape has 16777216 elements whereas the input has 6656256' (all reshape_dims.cpp:207). The constructor logs 'Fail to parse <model>: Failed to call function'. The model needs its symbolic dimensions at mutually consistent values, which the constructor does not have (the optimization profile arrives in setup()); a fix would parse at the profile's dims and needs a design decision (autoware_universe consumer stage).",
+      "refs": [
+        "projects/autoware_cuda/notes.md#porter-round-2-fixes-seventh-pass"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-30T19:51:15Z",
+      "decided": null
+    },
+    {
+      "id": "autoware-diffusion-planner-turn-indicator-construction-parse",
+      "kind": "other",
+      "component": null,
+      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). diffusion_planner/diffusion_planner_turn_indicator.onnx (HF AutowareFoundation/diffusion_planner v5.0; symbolic batch and final_x0 [unk__0..unk__3]) fails in the TrtCommon constructor on the MIGraphX backend (9c62b4e, and identically at e850647, a072da8 and 8f5f1ec): MIGraphX f0239c965 parse_onnx with every symbolic input dimension at one default length (MIGraphX's 1, then set_default_dim_value 64 and 256) fails at each: length 1: 'DOT: inner dimensions are not compatible: {1, 256} x {272, 5}' (dot.hpp:103); 64 and 256: 'CONCAT: all input dimensions should match in axis 0' (concat.hpp:99). The constructor logs 'Fail to parse <model>: Failed to call function'. The model needs its symbolic dimensions at mutually consistent values, which the constructor does not have (the optimization profile arrives in setup()); a fix would parse at the profile's dims and needs a design decision (autoware_universe consumer stage).",
+      "refs": [
+        "projects/autoware_cuda/notes.md#porter-round-2-fixes-seventh-pass"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-30T19:51:15Z",
+      "decided": null
     }
   ]
 }
