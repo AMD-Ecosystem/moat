@@ -50,6 +50,15 @@ check: confirm the blamed call's own return value first. (LichtFeld-Studio: a st
 memory report read the printf FIFO limit, and model initialization then failed with
 `hipErrorUnsupportedLimit`.)
 
+**`HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE` is not supported.** `hipPointerGetAttribute(...,
+HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, p)` returns `hipErrorNotSupported` (801) for a
+`hipMallocAsync` pointer and a `hipMalloc` pointer alike (HIP 7.17, ROCm 10.2), and leaves that
+as the last error (previous entry). Code that tells pool memory from plain device memory through
+this attribute, as CUDA's `CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE` allows, sees every device pointer
+as plain device memory. Track pool membership yourself where it matters, and clear the last error
+after the failed query. `HIP_POINTER_ATTRIBUTE_IS_MANAGED` and `MEMORY_TYPE` work (managed memory
+reports type 1, host, with IS_MANAGED 1). (warp-1.15)
+
 **`clock64()` is a 20-bit wrapping counter on RDNA3, so a cycle-bounded spin, delay or
 timeout misbehaves.** HIP's `clock64()` is `__builtin_readcyclecounter()`. On gfx11 (RDNA3/3.5)
 that lowers to `s_getreg_b32 hwreg(HW_REG_SHADER_CYCLES, 0, 20)`, which wraps about every
