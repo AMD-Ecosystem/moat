@@ -109,14 +109,22 @@
       "id": "hip-stream-wait-event-external-same-stream-capture-segfault",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipEventRecordWithFlags(e, s, hipEventRecordExternal) then hipStreamWaitEvent(s, e, hipEventWaitExternal) on the SAME stream segfaults inside hipStreamWaitEvent, in every capture mode (global, thread-local, relaxed) on blocking and non-blocking streams; the same wait from another stream of the capture works, and a default record followed by an external wait returns hipErrorOutOfMemory. CUDA captures it. warp-1.15 skips that wait on HIP (it adds no ordering). Plain HIP reproducer (evt.hip) in warp-1.15 notes, porting session 5.",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipStreamWaitEvent(s, e, hipEventWaitExternal) on an event e recorded earlier in the SAME capture fails. If e was recorded with hipEventRecordExternal, the wait segfaults inside hipStreamWaitEvent whether the record was on s itself or on another stream forked into the capture, in all 6 combinations of blocking/non-blocking streams and global/thread-local/relaxed capture mode (12 of 12 cases). If e was recorded there with the default flag, the wait returns hipErrorOutOfMemory and the graph gets no dependency on the record (cross-stream: the waiting kernel has no path from the producer). CUDA captures both. A hipEventWaitDefault wait in the same places works (edge from the record, right replay results, 24 of 24 cases), so warp-1.15 turns such an external wait into a default wait on HIP. Plain HIP reproducer evt3.hip (record external|default on s or a forked s2, then the wait) in warp-1.15 notes, porting session 6; earlier evt.hip in session 5.",
       "refs": [
         "projects/warp-1.15/notes.md#porting-session-5"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-30T19:35:58Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipEventRecordWithFlags(e, s, hipEventRecordExternal) then hipStreamWaitEvent(s, e, hipEventWaitExternal) on the SAME stream segfaults inside hipStreamWaitEvent, in every capture mode (global, thread-local, relaxed) on blocking and non-blocking streams; the same wait from another stream of the capture works, and a default record followed by an external wait returns hipErrorOutOfMemory. CUDA captures it. warp-1.15 skips that wait on HIP (it adds no ordering). Plain HIP reproducer (evt.hip) in warp-1.15 notes, porting session 5.",
+          "by": "porter linux-gfx942 (round requested by jeffdaily)",
+          "at": "2026-11-30T20:44:48Z",
+          "reason": "Review 2026-11-30 (F8): the fault is not limited to the same stream; an external wait from another stream of the capture faults too, and the old text said that one works. Session 6 re-measured it."
+        }
+      ]
     },
     {
       "id": "hip-memcpyasync-legacy-stream-during-blocking-capture-accepted",

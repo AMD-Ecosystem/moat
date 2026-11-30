@@ -820,9 +820,9 @@ HIP itself faults. Plain HIP reproducer `evt.hip` (below): `hipStreamBeginCaptur
 | blocking or non-blocking | all three | default / external | `hipStreamWaitEvent` returns `hipErrorOutOfMemory`; the graph (2 nodes) still gives the right result |
 | blocking or non-blocking | all three | external / default | 3 nodes, right result |
 
-`evt2.hip` (record external on a forked stream `s2`, wait external on the origin stream `s`, same capture) does not crash with either wait flag, so only the same-stream case faults. Registered `hip-stream-wait-event-external-same-stream-capture-segfault` (rocm-bug-report, clr; not filed, for jeff).
+Correction (session 6, after Review 2026-11-30 F8): the earlier sentence here, that `evt2.hip` (record external on a forked stream `s2`, wait external on the origin stream `s`, same capture) does not crash and so only the same-stream case faults, was wrong. The reviewer's `evt2m.hip` and session 6's `evt3.hip` crash in `hipStreamWaitEvent` for the cross-stream case too, in all 6 stream-type/capture-mode combinations; an external wait on an event recorded earlier in the same capture faults from any stream of the capture. Registered `hip-stream-wait-event-external-same-stream-capture-segfault` (rocm-bug-report, clr; not filed, for jeff; summary amended in session 6 to the broader trigger).
 
-Fix (`f86ccb2f`, HIP only, `warp.cu`): `g_external_event_records` maps each event to the stream and capture id of its last external record during a capture; `wp_cuda_stream_wait_event` with `external` during a capture returns early when the waiting stream and its current capture id match (the wait adds no ordering: the stream already runs after its own record). A non-external record of the event, or `wp_cuda_event_destroy`, erases the entry; capture ids are unique, so an entry from an ended capture never matches. CUDA path untouched.
+Fix (`f86ccb2f`, HIP only, `warp.cu`; replaced in session 6 by `2e9cce05`, which waits by default instead of skipping): `g_external_event_records` maps each event to the stream and capture id of its last external record during a capture; `wp_cuda_stream_wait_event` with `external` during a capture returns early when the waiting stream and its current capture id match (the wait adds no ordering: the stream already runs after its own record). A non-external record of the event, or `wp_cuda_event_destroy`, erases the entry; capture ids are unique, so an entry from an ended capture never matches. CUDA path untouched.
 
 Test `test_event_external_same_stream` (`warp/tests/cuda/test_streams.py`, after PR #21's test from d03ac24a, with its stderr check): on `ac56e32a` 5 runs gave 3 SIGSEGV and 2 failures with `Warp CUDA error 1: invalid argument (in function get_graph_leaf_nodes, warp/native/cuda_util.cpp:1063)`; on the head **20 of 20 pass** (fresh processes). `warp.cu` at `f86ccb2f` alone (before B2) compiles (`hipcc -fsyntax-only` with the build's command).
 
@@ -1161,3 +1161,155 @@ with wp.ScopedStream(origin):
 
 ### For the porter's next round
 F8 and F9 are HIP-only `warp.cu` changes plus tests in `test_streams.py`. The CUDA build is untouched while they stay under `WP_ENABLE_HIP`. Re-run `test_streams.py` (and `b1_cross.py`, `b2_joined.py`) on gfx942. Also correct the session 5 `evt2.hip` sentence and amend the two deferral summaries. `hip-memcpyasync-legacy-stream-during-blocking-capture-accepted` is accurate as written; `hip-stream-wait-event-external-same-stream-capture-segfault` needs the broader trigger.
+
+## Porting session 6 (2026-11-30, linux-gfx942 MI300X, porter): review findings F8 and F9
+
+Requested by jeff Daily. Lock taken with `set-state warp-1.15 linux-gfx942 porting` (from `changes-requested`). Job venv with `rocm[devel,device-gfx942]==10.2.0` (HIP 7.17), `clang-format==22.1.2`, `ruff==0.15.9`; `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0`, private kernel caches. Fresh fork clone at `0921702f` (LFS hook moved to `pre-push.lfs-original`, `protect-fork` installed). Fork `release/1.15.0.amd0` `0921702f..04e530e3`, two commits, both signed off, "Authored with Claude." in each body, no trailer, titles 66 and 69 characters.
+
+### Commits
+| Commit | Item | What |
+|---|---|---|
+| `2e9cce05` [ROCm] Wait by default on an event recorded earlier in the capture | F8 | replaces `f86ccb2f`'s skip; below |
+| `04e530e3` [ROCm] Refuse a legacy-stream readback while a joined stream captures | F9 | extends `4d4b155b`; below |
+
+### F8: what HIP does, measured first (plain HIP, `evt3.hip` below)
+One program, five arguments: the record on the capturing stream `s` itself (`same`) or on a stream `s2` forked into the capture (`cross`), blocking or non-blocking streams, the three capture modes, an external or default record, and an external or default wait by `s`. It checks the results after three replays and whether the graph has a path from the producer kernel to the consumer kernel (`hipGraphGetEdges`). MI300X, ROCm 10.2, 48 runs, each a fresh process:
+
+| wait | record | same stream (6 stream/mode combinations) | cross stream (6) |
+|---|---|---|---|
+| external | external | SIGSEGV in `hipStreamWaitEvent`, 6 of 6 | SIGSEGV, 6 of 6 |
+| external | default | `hipErrorOutOfMemory`, path present (same stream), results right | `hipErrorOutOfMemory`, **no path** from producer to consumer (the wait is dropped), results right only because HIP runs the nodes in order |
+| default | external | path, results right, 6 of 6 | path, results right, 6 of 6 |
+| default | default | path, results right, 6 of 6 | path, results right, 6 of 6 |
+
+So any external wait on an event recorded earlier in the same capture fails on HIP (crash, or an error and a dropped dependency), from the same stream or another one, and a default wait in the same place always gives the edge and the right results. Session 5's `evt2.hip` sentence was wrong and is corrected in place; the deferral summary is amended (`deferred.py amend`, below).
+
+### F8: the fix (`2e9cce05`, HIP only, `warp.cu`)
+- `g_capture_event_records` (event -> capture id) replaces `g_external_event_records` (event -> stream and capture id). `note_event_record()` sets the entry when the recording stream is capturing in a capture Warp registered and erases it otherwise; it runs after every record of a user event: both branches of `wp_cuda_event_record` (`record_event`, external or not) and the record in `wp_cuda_stream_wait_stream` (`Stream.wait_stream(other, event=...)`, F8's stale-map case). `wp_cuda_event_destroy` erases the entry.
+- `is_event_recorded_in_capture(event, stream)` is true when the event's last record was in the waiting stream's current capture. Then `wp_cuda_stream_wait_event` with `external` waits with `CU_EVENT_WAIT_DEFAULT` instead of skipping, and `wp_cuda_stream_wait_stream` turns its external wait flag into the default one. A default wait inside the capture is an edge from the record, so no ordering can be dropped. Capture ids are unique, so a record from an ended capture never matches, and an event recorded before the capture keeps the external wait (the `test_event_external` case: record in one graph, wait in another).
+- The two native `StreamInfo::cached_event` records the reviewer listed (`wp_cuda_context_set_stream`, `free_async_after_device_streams`) are left alone: those events are Warp-internal, never reach `wp_cuda_stream_wait_event`, and are always waited with the default flag right after the record. Python's `Stream.cached_event` (a separate `wp.Event`, the default for `wait_stream`) goes through `wp_cuda_stream_wait_stream` and is covered.
+- CUDA unchanged: with the `#if WP_ENABLE_HIP` blocks removed, the five touched functions (`wp_cuda_stream_wait_event`, `wp_cuda_stream_wait_stream`, `wp_cuda_event_record`, `wp_cuda_event_destroy`, `wp_memcpy_d2h`) are token-identical to NVIDIA/warp `release-1.15`.
+
+Through Warp at `04e530e3` (the reviewer's `b1_gap.py` scenario as a probe): the capture with the re-recorded event and the reference capture with a separate event both have 5 nodes, and the DOT shows the edge `inc(b)` on stream2 -> `sum` (before: the wait was skipped, no edge). The reviewer's `b1_cross.py` scenario is now `test_event_external_cross_stream`.
+
+### F9: the fix (`04e530e3`, HIP only, `warp.cu`)
+`is_context_capturing_blocking_stream()` keeps the registered-capture origin check and also returns true when any stream in `g_streams` on the context's device (`hipStreamGetDevice` against the context's `DeviceInfo::device`) is blocking (`hipStreamGetFlags`) and capturing (`cudaStreamIsCapturing`). That is a Warp stream joined into a capture started on a non-blocking (for example external) stream. `wp_memcpy_d2h` on the legacy stream then takes the synchronous `hipMemcpy`, which HIP refuses with 906 and invalidates the capture, as the reviewer's `rb3.hip` showed. The scan runs only for a legacy-stream readback. Probe (`b2_joined.py` pattern, non-blocking origin from `hipStreamCreateWithFlags(.., 1)`): `plain` no error (value 3.0), `joined` raises `RuntimeError: Warp copy error: Warp CUDA error 906: operation would make the legacy stream depend on a capturing blocking stream (in function wp_memcpy_d2h, ...)`.
+
+Limits, unchanged from session 5: only the readback; legacy-stream H2D (`array.assign`) and memsets during a blocking capture are still as HIP does them (session 5's open item, a question for jeff).
+
+### Tests (`warp/tests/cuda/test_streams.py`)
+- `_load_gpu_api(device)`: binds `hipGraphGetNodes`/`hipStreamCreateWithFlags`/`hipStreamDestroy` from `libamdhip64` on AMD GPUs and `cuGraphGetNodes`/`cuStreamCreate`/`cuStreamDestroy_v2` from the CUDA driver on NVIDIA, the way `test_capture_mode.py` already binds `hipFree`/`cudaFree`; the parts that need it are skipped when it is not found.
+- `test_event_external_cross_stream` (F8): fork `other_stream`, a kernel there, `other_stream.record_event(e, external=True)`, `wp.wait_event(e, external=True)` on the capturing stream, `sum`, join; no "error" on stderr, `c == 6` after 3 replays.
+- `test_wait_stream_event_external_rerecord` (F8): `record_event(e, external=True)` on the capturing stream, fork stream2 with a kernel, `stream3.wait_stream(stream2, event=e, external=True)` (re-records e on stream2), `wp.wait_event(e, external=True)`, `sum`, join. Same capture with a separate event as the reference. Both: no stderr error, `c == 6` after 3 replays, and the same graph node count.
+- `test_readback_during_capture` (F9): after the blocking case, a capture on a non-blocking stream (wrapped with `wp.Stream(cuda_stream=...)`) whose readback must not raise, and the same capture with a Warp stream joined, which must raise error 906; the device works afterwards.
+
+Against the `0921702f` library (saved before rebuilding), 3 fresh runs each: `test_event_external_cross_stream` fails ("Warp CUDA error 1: invalid argument (in function get_graph_leaf_nodes ...)" on stderr), `test_wait_stream_event_external_rerecord` fails ("Warp CUDA error 2: out of memory (in function wp_cuda_stream_wait_event ...)"), `test_readback_during_capture` fails ("RuntimeError not raised"). At `04e530e3`: the four capture tests (`-k cross_stream -k rerecord -k readback -k same_stream`) 10 of 10 fresh runs OK; `test_readback_during_capture` alone 10 of 10. The F8-only tree (`2e9cce05`) was built and `-p test_streams.py` passed there too (29 tests, 3 skipped).
+
+### Evidence at the final head `04e530e3` (gfx942, MI300X, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`)
+| Run | Result |
+|---|---|
+| build `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56` | "Warp build succeeded", 126 warnings, the same count as `0921702f` built the same way this session, none new |
+| full default suite from the installed wheel (`python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` from the tree at `04e530e3` with LFS assets, gfx942 library identical to the tree's, sha256 `d26f99bb...0042d118`), cwd outside the tree, fresh kernel cache (`suite.sh r6full2`) | **Ran 8121 tests in 589.6 s, FAILED (failures=1, skipped=117)** |
+| the one failure | `test_async` `copy_s2c_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessDstSrc`: the known pool-off copy flake (ROCm/rocm-systems#16355); `-p test_async.py` alone from the same wheel: **2373 OK** |
+| touched test file | `-p test_streams.py` 29 OK (3 skipped), at `04e530e3` and at `2e9cce05` |
+| `jargon.py --port warp-1.15` | clean (after creating the local `release-1.15` branch the tool compares against) |
+| `prose.py` on both bodies | clean |
+| `audit-commits warp-1.15` | nothing for this round's commits |
+| clang-format 22.1.2 (`warp.cu`), ruff 0.15.9 format and check (`test_streams.py`) | clean |
+| integrity | `git status --porcelain`: no modified tracked file; the wheel was uninstalled from the job venv afterwards |
+
+An earlier full run from a wheel built before `git lfs pull` (`r6full1`: the clone had been made with `GIT_LFS_SKIP_SMUDGE=1`, so the packaged USD, NanoVDB and PNG assets were LFS pointer files) took 2415 s and ended with failures=22, errors=27 (8063 tests; `test_volume` failed to import). Most were the asset tests (`test_mesh_query_*`, `test_volume`, `test_coloring_trimesh`, the mesh/nvdb/raycast/diffray examples: "Failed to open layer", "NanoVDB signature not found", "cannot identify image file"). Also in that run, in pairs: an "error expected" `cuda_0` test that saw no error, followed by a `cpu` test in the same module that raised that error (`test_mat_constructors`, `test_codegen`, `test_constant_precision`, `test_fixedarray`, `test_struct`, `test_unpack`). Each of those six modules alone from the same wheel passed (54, 151, 46, 20, 49, 32 OK), and none failed in `r6full2`. Recorded, not explained; the run was four times slower than usual, so the GPU (shared, `HIP_VISIBLE_DEVICES=0`) was probably busy with other work at the time.
+
+**Intermittent radix sort failures under load, at `0921702f` too (not this round's).** `-p test_utils.py` failed 1 to 4 subtests (`test_radix_sort_pairs_bit_range_to_key_width` uint64 `count=1048576, begin_bit=32`; `test_radix_sort_pairs_float_bit_range` float32 `count=2097155` and float64 `count=1048576`): wrong value order for 77 to 99 % of the elements. This happened in 4 of 5 runs while the `r6full2` suite ran on the same GPU: the installed wheel 4 failures; the tree with the `0921702f` library 2 and 4; the tree with the `04e530e3` library 1 and 0. It also happened in `r6full1`. With the GPU otherwise idle: 3 of 3 OK. Two `test_utils` processes at once: 4 of 4 OK. In `r6full2` itself `test_utils` passed. The failing paths are hipCUB `DeviceRadixSort::SortPairs` over a partial bit range (the uint64 case reaches it directly, the float cases through the encode/decode wrapper), and both libraries fail alike, so this is older than this round. The trigger is not pinned down. For validators: watch `test_utils` radix subtests on gfx942 when the GPU is shared; a person decides whether to chase it.
+
+### Reproducer (container-local copy at `agent_space/f8/evt3.hip`; source here so it survives)
+Build with `hipcc --offload-arch=gfx942 -O2 -w -o evt3 evt3.hip`, run with the SDK's `lib` on `LD_LIBRARY_PATH`, e.g. `./evt3 cross blocking threadlocal external external` (SIGSEGV) or `... external default` (PASS).
+```cpp
+// arguments: same|cross, blocking|nonblocking, threadlocal|global|relaxed, external|plainrecord, default|external (wait)
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+#include <map>
+#include <set>
+__global__ void spin_write(float* b, long long n) { long long t0 = clock64(); while (clock64() - t0 < n) {} b[0] += 1.0f; }
+__global__ void copy1(const float* b, float* c) { c[0] = b[0]; }
+__global__ void touch(float* a) { a[0] += 1.0f; }
+#define CK(x) do { hipError_t e_ = (x); if (e_ != hipSuccess) { printf("  %s -> %s\n", #x, hipGetErrorName(e_)); } } while (0)
+int main(int argc, char** argv)
+{
+    bool cross = argc > 1 && !strcmp(argv[1], "cross");
+    unsigned sf = (argc > 2 && !strcmp(argv[2], "nonblocking")) ? hipStreamNonBlocking : hipStreamDefault;
+    hipStreamCaptureMode mode = hipStreamCaptureModeThreadLocal;
+    if (argc > 3 && !strcmp(argv[3], "global")) mode = hipStreamCaptureModeGlobal;
+    if (argc > 3 && !strcmp(argv[3], "relaxed")) mode = hipStreamCaptureModeRelaxed;
+    unsigned rf = (argc > 4 && !strcmp(argv[4], "plainrecord")) ? hipEventRecordDefault : hipEventRecordExternal;
+    unsigned wf = (argc > 5 && !strcmp(argv[5], "external")) ? hipEventWaitExternal : hipEventWaitDefault;
+    float *a, *b, *c;
+    CK(hipMalloc(&a, 4)); CK(hipMalloc(&b, 4)); CK(hipMalloc(&c, 4));
+    CK(hipMemset(a, 0, 4)); CK(hipMemset(b, 0, 4)); CK(hipMemset(c, 0, 4));
+    hipStream_t s, s2; CK(hipStreamCreateWithFlags(&s, sf)); CK(hipStreamCreateWithFlags(&s2, sf));
+    hipEvent_t e, fork, join; CK(hipEventCreateWithFlags(&e, hipEventDisableTiming));
+    CK(hipEventCreateWithFlags(&fork, hipEventDisableTiming)); CK(hipEventCreateWithFlags(&join, hipEventDisableTiming));
+    CK(hipDeviceSynchronize());
+    CK(hipStreamBeginCapture(s, mode));
+    touch<<<1, 1, 0, s>>>(a);
+    hipStream_t prod = s;
+    if (cross) { CK(hipEventRecord(fork, s)); CK(hipStreamWaitEvent(s2, fork, 0)); prod = s2; }
+    spin_write<<<1, 1, 0, prod>>>(b, 200000000LL);
+    CK(hipEventRecordWithFlags(e, prod, rf));
+    CK(hipStreamWaitEvent(s, e, wf));   // external wait: SIGSEGV after an external record
+    printf("  waited\n"); fflush(stdout);
+    copy1<<<1, 1, 0, s>>>(b, c);
+    if (cross) { CK(hipEventRecord(join, s2)); CK(hipStreamWaitEvent(s, join, 0)); }
+    hipGraph_t g = nullptr;
+    CK(hipStreamEndCapture(s, &g));
+    size_t nn = 0, ne = 0; CK(hipGraphGetNodes(g, nullptr, &nn)); CK(hipGraphGetEdges(g, nullptr, nullptr, &ne));
+    std::vector<hipGraphNode_t> nodes(nn), from(ne), to(ne);
+    CK(hipGraphGetNodes(g, nodes.data(), &nn)); CK(hipGraphGetEdges(g, from.data(), to.data(), &ne));
+    // find kernel nodes for spin_write and copy1, check reachability
+    hipGraphNode_t nspin = nullptr, ncopy = nullptr;
+    for (auto n : nodes) { hipGraphNodeType t; hipGraphNodeGetType(n, &t);
+        if (t == hipGraphNodeTypeKernel) { hipKernelNodeParams p; hipGraphKernelNodeGetParams(n, &p);
+            if (p.func == (void*)spin_write) nspin = n; if (p.func == (void*)copy1) ncopy = n; } }
+    std::set<hipGraphNode_t> reach{nspin}; bool grew = true;
+    while (grew) { grew = false; for (size_t i = 0; i < ne; ++i) if (reach.count(from[i]) && !reach.count(to[i])) { reach.insert(to[i]); grew = true; } }
+    bool dep = reach.count(ncopy);
+    hipGraphExec_t ge = nullptr; CK(hipGraphInstantiate(&ge, g, nullptr, nullptr, 0));
+    for (int i = 0; i < 3; ++i) CK(hipGraphLaunch(ge, s));
+    CK(hipStreamSynchronize(s));
+    float ha, hb, hc; CK(hipMemcpy(&ha, a, 4, hipMemcpyDeviceToHost)); CK(hipMemcpy(&hb, b, 4, hipMemcpyDeviceToHost)); CK(hipMemcpy(&hc, c, 4, hipMemcpyDeviceToHost));
+    bool ok = ha == 3 && hb == 3 && hc == 3 && dep;
+    printf("%-5s %-11s %-11s %-11s nodes=%zu edges=%zu copy_after_spin=%d a=%g b=%g c=%g -> %s\n", cross ? "cross" : "same",
+           sf ? "nonblocking" : "blocking", argc > 3 ? argv[3] : "threadlocal", rf ? "external" : "plainrecord", nn, ne, int(dep), ha, hb, hc, ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+```
+
+### CUDA compile and V100 run, for the coordinator (this host has no nvcc)
+On the mi355 host (nvcc 12.8 at `/usr/local/cuda`), from a fresh clone of AMD-Ecosystem/warp at `04e530e3`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda && cmake --build _build/cmake
+```
+then `cuda_pp.sh` (warp-1.14 session 19) for `0921702f` and `04e530e3`. Expected: every preprocessed CUDA unit identical apart from `__LINE__`; both commits change only `#if WP_ENABLE_HIP` blocks in `warp.cu` (the touched functions are token-identical to `release-1.15` with those blocks removed, checked here) and `test_streams.py`.
+
+V100 (Slurm, libmathdx), the fork's CUDA build, adding to session 5's list:
+```
+python -m warp.tests -s autodetect -p test_streams.py
+```
+CUDA expectations to check there:
+- `test_event_external_cross_stream`, `test_event_external_same_stream`: no stderr error, results right (CUDA captures external waits natively).
+- `test_wait_stream_event_external_rerecord`: results right and equal node counts through `cuGraphGetNodes` (on CUDA both captures have the same external event record and wait nodes).
+- `test_readback_during_capture`, three cases: blocking capture -> error 906; **non-blocking origin with a Warp (blocking) stream joined -> error 906 (F9's joined-capture case, the CUDA behavior the HIP change copies)**; non-blocking origin alone -> no error. If CUDA does not raise 906 for the joined case, F9's premise is wrong and the HIP branch must follow CUDA instead.
+plus the owed lists of session 5 and rounds 1-4 (`test_texture.py`, `test_bvh.py`, `test_mesh_query_aabb.py`, `test_tile_oob.py`, `test_cluster_dim.py`, `test_utils.py` float bit ranges, `test_deterministic_scatter.py`, `test_graph.py`, `test_tile_struct.py`).
+
+### Open items
+- The deferral `hip-stream-wait-event-external-same-stream-capture-segfault` keeps its id (it can't be renamed); its summary now states the broader trigger (any stream of the capture, external or default record) with this session's measurements. Still not filed, for jeff. `hip-memcpyasync-legacy-stream-during-blocking-capture-accepted` is accurate as written (the reviewer agreed) and is unchanged.
+- Session 5's open items stand: legacy-stream H2D and memsets during a blocking capture (question for jeff), `test_tile_oob` driver dependence, F3 on the Windows validator.
+
+## Lesson for cuda-to-rocm: an external event wait on an event recorded earlier in the same graph capture fails on HIP
+For `references/faults-memory-streams.md`, "Graph capture". On ROCm 10.2 (HIP 7.17, MI300X), `hipStreamWaitEvent(s, e, hipEventWaitExternal)` during stream capture, where `e` was recorded earlier in the same capture, either crashes inside `hipStreamWaitEvent` (`e` recorded with `hipEventRecordExternal`, from `s` itself or from another stream forked into the capture) or returns `hipErrorOutOfMemory` and drops the dependency (`e` recorded with the default flag), on blocking and non-blocking streams in every capture mode. CUDA captures both. Code that passes the external flag generically (a framework's `wait_event(external=True)`, or a `wait_stream` helper that sets the flag whenever both streams capture) hits it as soon as the record and the wait land in one capture. Workaround that never loses an ordering: remember the capture id of each event's last record, and when the waiting stream is in that same capture, wait with `hipEventWaitDefault` instead, which is a graph edge from the record (works same-stream and cross-stream, 24 of 24 cases). Keep the external wait for an event recorded outside the capture (the record-in-one-graph, wait-in-another pattern), which HIP handles. Reproducer and table: warp-1.15 notes, porting session 6.
+
+### Stage
+The full suite passes from the installed wheel on gfx942 apart from the known `test_async` flake, which passes alone. Fork pushed (`0921702f..04e530e3`), head advanced, stage moved to `ported` for review.
