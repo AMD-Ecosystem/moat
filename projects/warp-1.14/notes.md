@@ -8461,3 +8461,176 @@ exit 0
 `release/1.13.0.amd0` on the ROCm 10.2 runtime, once each: tile solves exit 1 with the same 13 FAIL lines (fp32 n=8 bd128 4.17e-01 / 2.43e-01, ..., fp64 n=16 bd256 9.80e-02 / 5.41e-01); `alloc_on_s2: late writes seen in 10/10 trials (memory reused in 10/10)`, exit 1.
 
 Notes for the issue text: (A) `scalar_cholesky_back_substitution` (warp/native/tile.h:5914 on both branches) runs its in-place loop on every thread with no barrier; upstream fixed it in NVIDIA/warp 9f63d4238f (GH-1402), which the 1.14 line carries. The reproducer feeds a NumPy factor, so `tile_cholesky` is not involved. (B) needs only public API and the default mempool; the reproducer is the `alloc_on_s2` case of session 20's `free_race.py` with the same kernel, sizes and 20,000 iterations. Scripts and per-run outputs were in the job directory (`scripts/`, `res/`), which is removed with the job; the sources above are complete.
+
+## Investigation: AMD-Ecosystem/warp#40 (mjlab 4096-env hang on MI300X)
+
+Requested by jeff (evidence only: no lock, state, fork or GitHub change). linux-gfx942 fleet host, one MI300X (HIP_VISIBLE_DEVICES pinned by the dispatcher), 2x Xeon Platinum 8480C, amdgpu driver 6.16.13, 2026-11-30.
+
+**Result: not reproduced.** `Mjlab-VelStand-Flat-MicroDuck` at 4096 envs trains on the published release wheel. A 30-iteration run went 16 iterations in its 1200 s bound, at a steady 61.5 s/iter, before `timeout` stopped it. Iterations 2 and 3 took 145 s and 117 s while a standalone run shared the GPU. Two more 3-iteration runs finished (58.6/58.6/61.0 s and 58.3/58.9/61.0 s, checkpoints and ONNX written). The 256-env control ran at 3.1 s/iter. The standalone mujoco_warp script (below) completed at every size tried: 256, 1024, 4096 and 8192 worlds, 200 steps each. There is no threshold to report. Cost per iteration grows about linearly with env count (19x the work for 16x the envs), and nothing in the profile grows super-linearly.
+
+Environment (job-local venv, Python 3.12.3; the image's `python3.11` fleet venv layers in the image's ROCm 10.1 SDK through a `.pth` file, which gave `hipErrorInvalidKernelFile`, so it was not used):
+
+```
+pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ \
+  https://github.com/AMD-Ecosystem/warp/releases/download/v1.14.0+rocm10.2.0/warp_lang-1.14.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl \
+  "torch[device-gfx942]==2.15.0+rocm10.2.0" "rocm[libraries,device-gfx942]==10.2.0" \
+  mujoco-warp==3.8.1 mjlab==1.3.0 mujoco==3.10.0 onnxruntime rustypot huggingface_hub scipy "onnx>=1.20.1" "protobuf>=4.0,<7.0" colorama py-spy
+git clone https://github.com/pollen-robotics/microduck_rl   # 0daab160d3fb1c2cbaba16a4a19052f36709dd9e
+pip install --no-deps "git+https://github.com/Rhoban/bam.git@62bd8ce12154340be97e06f7f41a0ca8f116d967" -e ./microduck_rl
+```
+
+- torch 2.15.0+rocm10.2.0 from whl-next ships its device code in per-arch packages. Without `torch[device-gfx942]`, every torch kernel fails with `hipErrorInvalidKernelFile` and AMD_LOG_LEVEL=1 prints "Could not find device type specific kpack code objects ... libtorch_hip.so". The reporter's container does not hit this; it matters for anyone building this stack from pip.
+- microduck_rl pins Python 3.12, warp-lang 1.12.0 and torch 2.9.1. Those pins were overridden (`--no-deps`) to the reporter's versions.
+- mjlab 1.3.0 needs the reporter's two `wp.context` edits to run on warp 1.14: `mjlab/sim/sim.py:426` `wp.context.runtime.driver_version` -> `wp._src.context.runtime.driver_version`, and `mjlab/sensor/raycast_sensor.py:438` `wp.context.Device` -> `wp.Device`. With them, mjlab prints `[WARNING] CUDA Graphs disabled: driver version unavailable`, the same graph-less path the reporter describes.
+- Run with `CUDA_VISIBLE_DEVICES` unset. mjlab's `select_gpus` indexes `CUDA_VISIBLE_DEVICES`. Setting it on top of `HIP_VISIBLE_DEVICES` makes torch see 0 devices.
+
+Commands (cwd = microduck_rl, `WARP_CACHE_PATH` job-local):
+
+```
+timeout 1200 python -m mjlab_microduck.train_cli Mjlab-VelStand-Flat-MicroDuck --env.scene.num-envs 256 --agent.max-iterations 3 --agent.logger tensorboard
+timeout 1200 python -m mjlab_microduck.train_cli Mjlab-VelStand-Flat-MicroDuck --env.scene.num-envs 4096 --agent.max-iterations 3 --agent.logger tensorboard
+timeout 1200 python -m mjlab_microduck.train_cli Mjlab-VelStand-Flat-MicroDuck --env.scene.num-envs 4096 --agent.max-iterations 30 --agent.logger tensorboard
+```
+
+The report's hang evidence also matches a healthy run:
+
+- I sampled `/proc/<pid>/stat` and `/proc/<pid>/wchan` every 2 s during a healthy 4096 run. In 38 of 44 samples the process was in state `D` in `dma_fence_wait_any_timeout`; in the other 6 it was `R`. During a working step the host spends most of its time waiting on GPU fences, so `D` plus a dma_fence wchan does not show a deadlock. The reporter's kernel names the function `dma_fence_default_wait`; that is a different kernel version, not a different signal.
+- GPU activity during the healthy run was 0 to 50% in 1 s samples, with gaps at 0. That matches the reporter's "0-12% average with 88-97% spikes": the GPU is idle most of each step (see the profile below).
+- Tensorboard events are written once per iteration. At about 60 s/iter here, and slower on the reporter's host (their 256-env control is 3.6x slower than ours: 11.2 vs 3.1 s/iter), 60 s without event growth is normal.
+- rsl_rl 5.0.1 writes `model_{it}.pt` only after iteration `it` has finished its rollout (24 env steps x 4 decimation = 96 physics steps) and its PPO update (`rsl_rl/runners/on_policy_runner.py:128`). Their "hangs at model_0" therefore means `model_0.pt` existed, so at least one full 4096-env iteration completed. That contradicts "the first physics step never returns". Their full console log (the `Iteration time` lines) would settle which it is.
+
+Spin locks: none on this path. There is no `atomic_cas` or `atomic_exch` anywhere in mujoco_warp 3.8.1 `_src/`, mjlab 1.3.0, or microduck_rl. Every `while` loop in mujoco_warp walks a tree, a list or an iteration counter in the thread's own data. None waits on another thread's write. Warp's JIT headers have CAS loops only in the half and bfloat16 `atomicAdd` emulation (`cuda_crt.h:1245,1299`). Those are lock-free retry loops: one lane always succeeds, so a wavefront always makes progress. The only `std::mutex` is host-side (`alloc_tracker.h`). The `bvh.cu` refit loop already takes the AMD branch (precomputed depths, no parent walk). The release-notes caveat about spin locks contended within one wavefront does not apply to this workload.
+
+Where the time goes at 4096 worlds (standalone script, `--maxmatch 1024` so the contact-sensor overflow printf stays quiet; about 430-500 ms/step):
+
+- rocprofv3 kernel trace (80 steps): 2.45 s of kernel time in a 40.2 s run. The largest kernel is `ccd_kernel_builder.<locals>.ccd_kernel` (72% of kernel time, 22 ms/call, grid 819200, 7464 B/lane scratch, 128 VGPRs). The GPU is idle for over 90% of the wall time.
+- rocprofv3 HIP API trace (40 steps): `hipFreeAsync` takes 15.19 s of a 17.1 s run (2643 calls, max 477 ms; 103 calls > 10 ms, 29 near 475 ms). No kernel runs during the long calls. py-spy (`--native`, launched as the parent because ptrace_scope=1) puts the host in `ioctl` and `rocr::core::InterruptSignal::WaitRelaxed` under `CudaMempoolAllocator.deallocate`.
+- The slow free is always the 1.67 MB `subtree_bodyvel` temporary, freed when `smooth.subtree_vel` returns inside `sensor_vel` (`mujoco_warp/_src/sensor.py:1399`; 39 calls, 13.65 s). In isolation `subtree_vel` plus that free takes 0.3 ms. The call is just the first host-blocking point after the collision stage. With a `wp.synchronize()` around each phase, `collision_driver.collision` takes 385 ms of a 427 ms step, and everything else is under 25 ms.
+- `convex_narrowphase` allocates its GJK/EPA/multi-CCD temporaries per step, sized by `naconmax` = nworld x nconmax (`collision_convex.py:1146-1156` and `1247-1267`). At 4096 worlds that is about 17.5 GiB per step (four arrays of 2.4-2.55 GiB, three of 1.25 GiB, and others); at 1024 worlds it is 4.4 GiB. This volume, not kernel work, scales with nworld.
+- What did not change the step time: `wp.set_mempool_release_threshold` at 16 GiB and 64 GiB, `wp.set_mempool_enabled(False)`, `HSA_NO_SCRATCH_RECLAIM=1`, `HSA_SCRATCH_SINGLE_LIMIT=16 GiB`, `HSA_ENABLE_SCRATCH_ASYNC_RECLAIM=0`. A Warp-only loop that allocates, touches and frees the same 21 sizes costs only about 22 ms per iteration at 17.5 GiB. At 35 GiB it becomes erratic (single allocs of 2.1 s, frees of 734 ms). So the host-side stall inside the collision stage is not yet pinned to a single call. It is a throughput problem of the #28 kind, not a hang.
+
+Likely cause of the report: not a wavefront-level spin lock. The evidence the report offers fits a slow but working run as well as a hang. With per-step host stalls that grow with nworld, and a host already 3.6x slower than ours at 256 envs, a 4096-env iteration there would take minutes, longer than their watchdog's patience in the sampled windows. A true 2-hour stall would need something this host does not show: a driver, firmware or container difference (VRAM, GTT or cgroup memory pressure under the per-step 17.5 GiB churn), for example. What to ask the reporter for, if jeff wants to reply: the full console log with `Iteration time` lines; `amd-smi version`; the kernel and amdgpu driver versions; `amd-smi metric -m` during the run; whether `model_0.pt` is present; and a run of the standalone script below at 4096 worlds in their container.
+
+Minimal reproducer (for the NVIDIA V100 baseline with upstream warp-lang 1.14.0): regenerate the model with `dump_model.py`, which needs mjlab 1.3.0 and microduck_rl 0daab160, then step it with `standalone_step.py`, which needs only mujoco 3.10.0, mujoco-warp 3.8.1 and warp. Compare ms/step and world-steps/s against this host:
+
+| nworld | 256 | 1024 | 4096 | 8192 |
+|---:|---:|---:|---:|---:|
+| ms/step, default `--maxmatch 64` | 32.6 | 109.3 | 496.1 | 1018.7 |
+| world-steps/s | 7845 | 9373 | 8256 | 8042 |
+
+A 1024-world rerun under the allocation probe ran at 40.9 ms/step, so small-size timings vary run to run. At 4096 and 8192 they repeated within 5%. Model meta from `dump_model.py`: nq 21, nv 20, nu 14, ngeom 141, nbody 17, nsensor 32, timestep 0.005, Newton solver, pyramidal cone, implicitfast, iterations 10, ls_iterations 20, nconmax 200, njmax 1500, decimation 4; mjlab sets `ls_parallel=True` and `contact_sensor_maxmatch=64` after `put_model`.
+
+```
+python dump_model.py microduck_velstand          # writes microduck_velstand.mjb (84 MB) and .json
+python -I standalone_step.py microduck_velstand.mjb 4096 --steps 200
+```
+
+`dump_model.py`:
+
+```python
+# Build the mjlab microduck env (1 env) and save the compiled MjModel plus sim settings.
+import json, sys
+import mujoco
+import mjlab_microduck.tasks  # noqa: registers tasks
+from mjlab.tasks.registry import load_env_cfg
+from mjlab.envs.manager_based_rl_env import ManagerBasedRlEnv
+
+out = sys.argv[1]
+cfg = load_env_cfg("Mjlab-VelStand-Flat-MicroDuck")
+cfg.scene.num_envs = 1
+env = ManagerBasedRlEnv(cfg=cfg, device="cuda:0")
+m = env.sim.mj_model
+mujoco.mj_saveModel(m, out + ".mjb")
+meta = dict(nconmax=cfg.sim.nconmax, njmax=cfg.sim.njmax, decimation=cfg.decimation,
+            timestep=float(m.opt.timestep), nq=m.nq, nv=m.nv, nu=m.nu, ngeom=m.ngeom, nbody=m.nbody,
+            solver=int(m.opt.solver), iterations=int(m.opt.iterations), ls_iterations=int(m.opt.ls_iterations),
+            cone=int(m.opt.cone), jacobian=int(m.opt.jacobian), integrator=int(m.opt.integrator),
+            disableflags=int(m.opt.disableflags), enableflags=int(m.opt.enableflags),
+            nsensor=m.nsensor, episode_length_s=cfg.episode_length_s)
+json.dump(meta, open(out + ".json", "w"), indent=1)
+print(meta)
+```
+
+`standalone_step.py`:
+
+```python
+"""Step the microduck VelStand model with mujoco_warp alone (no mjlab, no RL).
+
+usage: python standalone_step.py MODEL.mjb NWORLD [--steps N] [--nconmax 200] [--njmax 1500] [--maxmatch 64]
+
+MODEL.mjb is the compiled MjModel mjlab builds for Mjlab-VelStand-Flat-MicroDuck
+(saved with mujoco 3.10.0; load it with the same mujoco). Each world starts from
+the keyframe/qpos0 with a random joint perturbation and random controls, so the
+robots fall and make ground contact the way early PPO rollouts do. Every step is
+followed by wp.synchronize() and timed; a step that never returns is the hang.
+"""
+
+import argparse
+import time
+
+import mujoco
+import mujoco_warp as mjw
+import numpy as np
+import warp as wp
+
+p = argparse.ArgumentParser()
+p.add_argument("model")
+p.add_argument("nworld", type=int)
+p.add_argument("--steps", type=int, default=400)
+p.add_argument("--nconmax", type=int, default=200)
+p.add_argument("--njmax", type=int, default=1500)
+p.add_argument("--seed", type=int, default=0)
+p.add_argument("--maxmatch", type=int, default=64)
+p.add_argument("--no-mempool", action="store_true", help="wp.set_mempool_enabled(False) experiment")
+p.add_argument("--release-threshold", type=int, default=None, help="bytes; wp.set_mempool_release_threshold experiment")
+a = p.parse_args()
+
+wp.init()
+print("mempool release threshold:", wp.get_mempool_release_threshold("cuda:0"), flush=True)
+if a.no_mempool:
+  wp.set_mempool_enabled("cuda:0", False)
+  print("mempool enabled:", wp.is_mempool_enabled("cuda:0"), flush=True)
+if a.release_threshold is not None:
+  wp.set_mempool_release_threshold("cuda:0", a.release_threshold)
+  print("set release threshold:", wp.get_mempool_release_threshold("cuda:0"), flush=True)
+m = mujoco.MjModel.from_binary_path(a.model)
+d = mujoco.MjData(m)
+if m.nkey:
+  mujoco.mj_resetDataKeyframe(m, d, 0)
+mujoco.mj_forward(m, d)
+
+rng = np.random.default_rng(a.seed)
+nw = a.nworld
+qpos = np.tile(d.qpos, (nw, 1))
+qpos[:, 7:] += rng.uniform(-0.3, 0.3, size=(nw, m.nq - 7))
+# spread worlds; mjlab puts each env at its own origin on a shared plane
+qpos[:, 0] += (np.arange(nw) % 64) * 1.0
+qpos[:, 1] += (np.arange(nw) // 64) * 1.0
+
+mw = mjw.put_model(m)
+# mjlab sets these warp-only options after put_model (SimulationCfg defaults)
+mw.opt.ls_parallel = True
+mw.opt.contact_sensor_maxmatch = a.maxmatch
+dw = mjw.put_data(m, d, nworld=nw, nconmax=a.nconmax, njmax=a.njmax)
+wp.copy(dw.qpos, wp.array(qpos.astype(np.float32), dtype=float))
+lo, hi = m.actuator_ctrlrange[:, 0], m.actuator_ctrlrange[:, 1]
+
+print(f"nworld={nw} nq={m.nq} nv={m.nv} ngeom={m.ngeom} nconmax={a.nconmax} njmax={a.njmax}", flush=True)
+t0 = time.time()
+for i in range(a.steps):
+  if i % 20 == 0:
+    ctrl = rng.uniform(lo, hi, size=(nw, m.nu)).astype(np.float32)
+    wp.copy(dw.ctrl, wp.array(ctrl, dtype=float))
+  ts = time.time()
+  mjw.step(mw, dw)
+  wp.synchronize()
+  dt = time.time() - ts
+  if i < 3 or i % 50 == 0 or dt > 1.0:
+    nacon = int(dw.nacon.numpy()[0]) if hasattr(dw, "nacon") else -1
+    nefc = int(dw.nefc.numpy().max()) if hasattr(dw, "nefc") else -1
+    print(f"step {i} {dt * 1e3:.1f} ms nacon={nacon} max_nefc={nefc}", flush=True)
+el = time.time() - t0
+print(f"DONE {a.steps} steps in {el:.1f} s ({el / a.steps * 1e3:.2f} ms/step, {nw * a.steps / el:.0f} world-steps/s)", flush=True)
+```
+
+The job directory (`work/scripts/`, `work/prof/`, the run logs and the .mjb) is removed with the job; the two scripts above are complete. The diagnostic wrappers used for the profile were small runtime monkeypatches, not source edits: they timed `CudaMempoolAllocator.deallocate`/`allocate`, `wp.launch`, and the mujoco_warp phase functions, each with `wp.synchronize()`. No Warp or mujoco_warp source was changed. Every process started was recorded by PID and had exited before the job ended (`amd-smi process -g 2`: no running processes).
