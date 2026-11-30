@@ -1637,3 +1637,32 @@ Not re-run: no CUDA toolkit on this host, and the nvcc 12.8 compile gate already
 `python3 utils/jargon.py --port CubbyFlow`: clean. `Documents/Install.md:104-109` documents `USE_HIP=ON`; unchanged by this delta.
 
 ### Verdict: PASS -> completed at `aeb9540d6be87d4fcde76a00ded5f972b4615c35`
+
+## Fix round 2026-11-30 (linux-gfx90a, porter): merge upstream main at aac2e6ac
+
+Why: upstream main moved 31 commits past the round's merge base (8f774f6a4f08) and GitHub reported PR #145 as conflicting. That conflict is against the published `moat-port` (62f4604c, which predates the 2026-08-20 merge); the staging branch itself had no textual conflict with the new main.
+
+- Fetched `https://github.com/utilForever/CubbyFlow.git main` = `aac2e6ac21e6affaa46856eb434c95e6bca4a04a` (same as at dispatch).
+- `git merge --no-ff upstream/main` on `moat-fix-145` (from aeb9540d): automatic, no conflicts. Merge commit `7ee932ca43eee8c5fc73b58f066ca2e070cec8f2` "Merge main at aac2e6ac" (parents aeb9540d, aac2e6ac). No `[ROCm]` prefix: the merge adds no HIP lines.
+- Upstream range 8f774f6a..aac2e6ac (27 files, +3409/-248): weakly compressible MPM fluid model + `MPMFluidSolver` (PRs #179-#182), shared MPM transfer state, `SnowMPMSolver` -> `MPMSnowSolver` rename, Python bindings and tests, a Sonar property. `git diff --name-only 8f774f6a upstream/main | grep -iE '\.cu$|cuda|cmake|\.hip|vcpkg|\.github'`: empty. No file in the range is also changed by the port (`comm -12` of both name lists: empty). New code is host C++ only (no `__global__`/`__device__`/cuda tokens), reaches no HIP TU (no MPM include from `Includes/Core/CUDA`, `Sources/Core/CUDA`, `Tests/CUDATests`, `Examples/CUDASPHSim`), and is picked up by the existing `file(GLOB...)`s. Nothing to port.
+- Closing check: `cmp <(git diff aeb9540d HEAD) <(git diff 8f774f6a4f08 upstream/main)`: identical, so the merge dropped no port intent. `git diff upstream/main HEAD --stat`: 30 files (the port). `git merge-base --is-ancestor upstream/main HEAD` and `... moat-port HEAD`: both true; `git rev-list --count HEAD..upstream/main` = 0.
+- Pushed with `git push origin moat-fix-145` (aeb9540d6b..7ee932ca43); `moat-port` untouched at 62f4604c. No `.github/` changes in the range, so no workflow-scope issue this time.
+- `python3 utils/moatlib.py advance-head CubbyFlow 7ee932ca43eee8c5fc73b58f066ca2e070cec8f2`; `classify aeb9540d..7ee932ca`: `class=mixed arch_independent=False inert=False`.
+- jargon: local `main` in the fork clone was the stale fork mirror (5b786fee); moved it to `upstream/main` locally (`git branch -f main upstream/main`, ancestor check passed, not pushed) before `python3 utils/jargon.py --port CubbyFlow`: clean.
+
+### Build and test (porter evidence, the same tree as 7ee932ca, built before committing the merge)
+
+Toolchain: TheRock ROCm 10.2.0 wheels in the job venv (`$FLEET_VENV/bin/python -m pip ... --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx90a]==10.2.0'`), CMake 3.31.6, Ninja, g++ 13.3, fresh vcpkg clone + `bootstrap-vcpkg.sh -disableMetrics` in the job's agent_space. TBB absent, OpenMP tasking fallback (as before).
+
+```
+ROCM=$($FLEET_VENV/bin/rocm-sdk path --root); export VCPKG_ROOT=<job>/agent_space/vcpkg
+cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
+cmake --build build -j42
+```
+
+`utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip.sh`: PASS, 421/421 steps (417 before; the new UnitTests/ManualTests sources), 35 HIP objects, 0 warnings, 0 errors under `-Werror`. No HipCxx23Shim message.
+
+Tests (`utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests.sh cuda|sph|unit`, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, one process at a time): CUDATests 35/35 cases, 3170/3170 assertions; CUDASPHSim -f 5: 13824 particles, 5 frames, 0 non-finite, mean z 0.25000/0.23641/0.21858/0.20843/0.20536; UnitTests 847/847 in 171 suites (814 before + 33 new: MPMFluidConstitutiveModel 8, MPMFluidSolver 12, MPMFluidSystemData 13).

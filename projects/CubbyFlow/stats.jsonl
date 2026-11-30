@@ -131,3 +131,8 @@
 {"kind":"phase","ts":"2026-11-20T22:41:33Z","phase":"test","seconds":131.605,"exit":0,"cmd":"bash agent_space/run_tests.sh unit"}
 {"kind":"session","ts":"2026-11-20T22:42:03Z","epoch":1795214523.76661,"event":"end","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-11-20T22:34:26Z","epoch":1795214066.589607,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-11-30T21:38:19Z","epoch":1796074699.379747,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-11-30T21:47:34Z","phase":"compile","seconds":517.836,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261130-131508-fix-cubbyflow-merge/moat/agent_space/scripts/build_hip.sh"}
+{"kind":"phase","ts":"2026-11-30T21:47:50Z","phase":"test","seconds":1.53,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261130-131508-fix-cubbyflow-merge/moat/agent_space/scripts/run_tests.sh cuda"}
+{"kind":"phase","ts":"2026-11-30T21:47:52Z","phase":"test","seconds":1.418,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261130-131508-fix-cubbyflow-merge/moat/agent_space/scripts/run_tests.sh sph"}
+{"kind":"phase","ts":"2026-11-30T21:48:20Z","phase":"test","seconds":27.907,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261130-131508-fix-cubbyflow-merge/moat/agent_space/scripts/run_tests.sh unit"}
