@@ -1764,3 +1764,33 @@ Body:
     
     The reply names only the GPUs validated at 7ee932ca. Add the 8060S and the CUDA compile check to it as they complete, or approve it as is.
 
+
+## CUDA compile check 2026-11-30 (nvcc 12.8, compile and link only): fix-round head 7ee932ca
+
+PASS at `7ee932ca43eee8c5fc73b58f066ca2e070cec8f2` (`moat-fix-145`), checked against upstream main `aac2e6ac21e6affaa46856eb434c95e6bca4a04a` (the commit the merge brought in) with the same recipe, so any difference is the port's. Host: the mi355 fleet host, nvcc 12.8 (V12.8.93) from `/usr/local/cuda-12.8`, host gcc 13.3, CMake 3.31.6, Ninja; no NVIDIA GPU, nothing was run. No platform state was changed. Fork clone and two worktrees (`cf-port` at 7ee932ca, `cf-up` at aac2e6ac) plus a fresh vcpkg clone (`bootstrap-vcpkg.sh -disableMetrics`) in the job's agent_space; nothing installed into shared paths.
+
+Recipe: the one from "CUDA compile check at aeb9540d", per tree, with `-j16`:
+
+```
+export VCPKG_ROOT=<job>/agent_space/vcpkg VCPKG_MAX_CONCURRENCY=16; export PATH=/usr/local/cuda-12.8/bin:$PATH
+cmake -B build-cuda -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_CUDA=ON \
+  -DCUDA_TOOLKIT_ROOT_DIR=/usr/local/cuda-12.8 \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=80 -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
+cmake --build build-cuda -j16 --target CubbyFlow CUDATests CUDASPHSim -- -v
+cmake --build build-cuda -j16      # extra: every default target
+```
+
+(`utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_cuda.sh <tree> <log>` for the first two steps.)
+
+| | port 7ee932ca | upstream aac2e6ac |
+|---|---|---|
+| CubbyFlow, CUDATests, CUDASPHSim | 184/184 steps, exit 0 | 184/184 steps, exit 0 |
+| NVCC device objects (`*_generated_*.cu.o`) | 21 | 21 |
+| nvcc flags (FindCUDA `.cu.o.Release.cmake`) | `-gencode;arch=compute_75,code=sm_75 --std=c++17 -Wno-deprecated-gpu-targets -m64` | identical (`diff` empty) |
+| warnings / errors | 2 / 0 | 2 / 0 |
+| full default build (all 14 executables incl. UnitTests, ManualTests) | exit 0, 0 further warnings | exit 0, 0 further warnings |
+
+The two warnings are the same on both trees: gcc `-Wattributes` "declared with greater visibility than the type of its field" from the host pass of `CUDAParticleSystemData3Tests.cu` and `CUDAPointHashGridSearcher3Tests.cu`, at `CUDAPointHashGridSearcher3.hpp:65` on the port and `:61` upstream (the port adds 4 lines above it). They are upstream's, already recorded at aeb9540d. As before, FindCUDA uses `sm_75` regardless of `CMAKE_CUDA_ARCHITECTURES` on both trees. HipCxx23Shim is not reached in the CUDA configure (0 mentions in the port's `CMakeConfigureLog.yaml`). Main's new MPM host C++ compiles in the CUDA configuration (it is in `libCubbyFlow.a`, and the full build covers its UnitTests). Fork clone after the builds: `git status --porcelain` shows only untracked `build-cuda/`.
+
+Verdict: the CUDA path builds with nvcc the same way on the port as on upstream main; the port adds no errors and no warnings. Item 3 of "Owed at 7ee932ca" is done.
