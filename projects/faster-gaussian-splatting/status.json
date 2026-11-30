@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "torch-extension",
   "adopted_at": "2026-06-05T01:19:27Z",
-  "updated_at": "2026-11-23T19:30:18Z",
+  "updated_at": "2026-11-30T21:32:46Z",
   "head_sha": "ff9ebec006c585c7ffec18270b51a52bb200052e",
   "depends_on": [],
   "waivers": {},
@@ -194,7 +194,7 @@
   "pr_url": "https://github.com/nerficg-project/faster-gaussian-splatting/pull/14",
   "pr_number": 14,
   "pr_opened_at": "2026-11-13T01:17:25Z",
-  "pr_state": "open",
+  "pr_state": "merged",
   "published_sha": "ff9ebec006c585c7ffec18270b51a52bb200052e",
   "porting": null,
   "fix": null,
@@ -206,5 +206,6 @@
     "content_sha256": "9f491ccd4031e516c77cbb94e608d872e5270a7b972767eed78dd4b7ea4f6e67",
     "review_pr": "https://github.com/AMD-Ecosystem/faster-gaussian-splatting/pull/3"
   },
-  "fix_merged_at": "2026-11-23T19:30:18Z"
+  "fix_merged_at": "2026-11-23T19:30:18Z",
+  "pr_merged_at": "2026-11-30T21:32:46Z"
 }
