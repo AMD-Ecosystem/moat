@@ -9116,3 +9116,10 @@ int main(int argc, char** argv)
     return 0;
 }
 ```
+
+## Coordinator: free_replay on CUDA (V100, 2026-11-30)
+
+`free_replay.hip` from the section above, compiled unchanged as CUDA (`nvcc -O2 -x cu -arch=sm_70`, CUDA 12.9, Tesla V100-SXM2-32GB, driver 575.57.08), 30 steps of the 4096-world allocation sequence (17.47 GiB/step):
+- default pool (release threshold 0): 431.5 ms/step mean (steps >= 3); free 0.2 ms/step, allocation 268-339 ms/step; pool reserved 0.00 GiB after each step. So CUDA also returns the whole pool to the driver at threshold 0, and pays for it at the next step's allocations instead of in the free.
+- `--threshold 64`: 2.6 ms/step, free 0.1 ms/step, pool reserved 16.09 GiB after each step. CUDA honors the release threshold.
+- HIP on MI300X (section above): 556 ms/step at threshold 0 and also 556 ms/step with `--threshold 64`. HIP ignores `hipMemPoolAttrReleaseThreshold` in this pattern; that is the AMD-side defect. With a working threshold, Warp (or the application) could set one and the per-step cost would vanish on both platforms.
