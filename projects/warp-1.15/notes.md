@@ -3131,3 +3131,19 @@ Requested and ruled by jeff Daily (2026-12-01), answering "Validation 2026-12-01
 - No full suite on this host, as asked; the gfx90a full suite is the validator's.
 - CUDA gate: this commit changes only a Python test registration, no native code, so no CUDA compile was run. `d6123863`'s check ("CUDA compile check (mi355), d6123863") covers all native code at this head.
 - Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` empty after the commit.
+
+## Review 2026-12-01, third round (linux-gfx942 MI300X, reviewer): delta d6123863..b2bb767c
+
+Requested by jeff Daily. Lock taken with `set-state warp-1.15 linux-gfx942 reviewing --agent reviewer` from `ported` (no takeover). Scope: `b2bb767c` `[ROCm] Raise the diffray example test timeout to 1200 s on HIP`, one line plus a comment in `warp/tests/test_examples.py:279-280`, implementing ruling (b) of "Rulings 2026-12-01". `HIP_VISIBLE_DEVICES=3` (dispatcher pin), `ulimit -c 0`, no process stopped, no fork change, no GitHub write.
+
+**Verdict: pass, no findings.**
+
+Checks behind the verdict:
+- Scope of the timeout: `test_options_cuda` is used only on the `is_cuda` branch of `run` (`test_examples.py:78-81`), so CPU keeps 600 s (`options.pop("test_timeout", 600)`, line 160). `Device.is_hip` is a plain attribute: `False` for the CPU device (`context.py:4717`) and `runtime.is_hip` for GPUs (`context.py:4750`), which is `False` in any CUDA build (`context.py:7203`). One process loads either the CUDA or the HIP runtime, so a mixed CUDA/HIP device list cannot occur and "any test device is HIP" equals "this cuda device is HIP".
+- Import-time safety: `test_devices` (line 187) holds `Device` objects already built by `get_test_devices(mode="basic")`, which initialized Warp at module import before this change too; `wp.get_device(d)` on a `Device` returns it and adds no init or device query. No GPU: the list is `[cpu]` (or empty) and the expression is `{}`; it cannot raise. Measured with the porter10 wheel (`5cd10e9d...`, built from `b2bb767c`, its `test_examples.py` identical to the commit) in the job venv with `rocm[devel,device-gfx942]==10.2.0`, a script that imports `warp.tests.test_examples` with Warp uninitialized, replaces `subprocess.run` in that module to record the timeout and runs the registered diffray tests:
+  - pinned GPU: devices `cpu` (is_hip False), `cuda:0` (True); `cpu` timeout 600 without `--test-timeout`, `cuda:0` timeout 1200 with it; OK.
+  - `HIP_VISIBLE_DEVICES=-1` (no GPU): devices `cpu` only, timeout 600; OK, no exception.
+  - A CUDA-only run was not possible here; by the code above the expression is `{}` there, the same as the parent's.
+- The `--test-timeout 1200` argument: `add_example_test` builds the command line (line 157) before popping `test_timeout` (line 160), upstream's behavior for any `test_timeout` user (this is the only one in 1.15). `example_diffray.py:498` uses `parse_known_args`, and `--test-timeout` is not a prefix of any of its options, so it is ignored. `python -m warp.examples.optim.example_diffray --device cuda:0 --headless --train-iters 2 --stage-path None --test-timeout 1200` exits 0 on gfx942. Working around it in the fork would add a second harness deviation for no effect; keeping the commit to the one registration line is the right footprint, and the body states the behavior.
+- Commit: title 54 characters with `[ROCm]` (HIP-only behavior), "Authored with Claude.", no trailer, Test Plan with the test command fenced; `jargon.py --port warp-1.15` clean, `prose.py` clean on the body, `b2bb767c` not in `audit-commits`. MI250X is released hardware.
+- CUDA compile gate: Python test registration only, no native change; `d6123863`'s mi355 check covers the native code at this head.
