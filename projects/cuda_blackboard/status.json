@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-11-30T18:12:42Z",
-  "head_sha": "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
+  "updated_at": "2026-12-01T00:20:33Z",
+  "head_sha": "f12be44568bb5b5290da5e269e87788ecff0ab56",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -69,11 +69,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
+      "validated_sha": "f12be44568bb5b5290da5e269e87788ecff0ab56",
       "failed_sha": null,
       "started_at": "2026-11-20T21:35:00Z",
       "completed_at": "2026-11-25T21:59:05Z",
-      "updated_at": "2026-11-25T21:59:05Z",
+      "updated_at": "2026-12-01T00:20:33Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -90,8 +90,16 @@
       "state": "completed",
       "last_agent": "reviewer",
       "validated_prior": [
-        "9e0fb865cd2e38dcc0db5e0e55497f40fb71f733"
-      ]
+        "9e0fb865cd2e38dcc0db5e0e55497f40fb71f733",
+        "b76dacbb7b1cade5a54933e809af2caab6cc18ba"
+      ],
+      "carry_forward": {
+        "from": "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
+        "to": "f12be44568bb5b5290da5e269e87788ecff0ab56",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-01T00:20:33Z"
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
@@ -119,11 +127,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
+      "validated_sha": "f12be44568bb5b5290da5e269e87788ecff0ab56",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-11-30T18:12:42Z",
-      "updated_at": "2026-11-30T18:12:42Z",
+      "updated_at": "2026-12-01T00:20:33Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -137,7 +145,17 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "b76dacbb7b1cade5a54933e809af2caab6cc18ba"
+      ],
+      "carry_forward": {
+        "from": "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
+        "to": "f12be44568bb5b5290da5e269e87788ecff0ab56",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-01T00:20:33Z"
+      }
     }
   },
   "license_spdx": "Apache-2.0",
@@ -162,6 +180,6 @@
     "since": "2026-11-25T21:48:24Z",
     "at": "2026-11-25T21:55:26Z"
   },
-  "reviewed_sha": "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
+  "reviewed_sha": "f12be44568bb5b5290da5e269e87788ecff0ab56",
   "porting": null
 }

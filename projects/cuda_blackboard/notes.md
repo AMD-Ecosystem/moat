@@ -587,3 +587,7 @@ colcon test-result --verbose --test-result-base build/cuda_blackboard
 ### For a person (not decided here)
 
 With this pass, the wave32 gate is satisfied at b76dacb by linux-gfx1201, so the linux-gfx1100 revalidation listed under "Owed after this round" is no longer needed for coverage. It remains optional extra evidence. The draft squash message's Test Plan names "an AMD Radeon Pro W7800 (gfx1100)", which was validated at 9e0fb86, not at b76dacb. Before the squash, either revalidate gfx1100 at b76dacb or change that line to "an AMD Radeon AI PRO R9700 (gfx1201)", which is validated at this head. That choice is the person's who makes the squash.
+
+## PR-prep squash (2026-11-30)
+
+Jeff Daily ruled 2026-11-30 that the squash Test Plan names the R9700 (gfx1201), validated at b76dacb, in place of the W7800. Squash commit f12be44568bb5b5290da5e269e87788ecff0ab56: tree identical to b76dacb (`git diff b76dacb f12be44` empty), sole parent upstream e4e1206, author/committer/Signed-off-by Jeff Daily <jeff.daily@amd.com>; message = the draft above with that one line changed (prose and jargon clean). Jeff force-pushed `moat-port` b76dacb -> f12be44 with `--force-with-lease` (his one authorized forced update). `squash-carry-forward` carried linux-gfx942 and linux-gfx1201; linux-gfx1100 stays stale at 9e0fb86 (not needed for coverage); windows is waived. `pr-ready`: True.
