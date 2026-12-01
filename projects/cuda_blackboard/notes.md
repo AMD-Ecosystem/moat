@@ -793,6 +793,8 @@ colcon test-result --verbose --test-result-base build/cuda_blackboard
 
 ### linux-gfx1201 (wave32 gate): revalidate
 
+Done: pass at 2fb09b1, see "Validation 2026-12-01 (linux-gfx1201)" below.
+
 gfx1201 is validated at f12be44. `moatlib.py classify cuda_blackboard f12be44 2fb09b1` gives `class=mixed arch_independent=False` (token count of `cuda_runtime_compat.hpp` differs), so a `source-class` carry-forward is refused. The library's preprocessed TUs are byte-identical, but a `binary-equiv --host-checked` carry-forward would still need the build checked on that host, so run the full recipe:
 1. Fork clone at `2fb09b1`. TheRock 10.2.0 wheels in the job venv (`$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[devel,device-gfx1201]==10.2.0'`, `rocm-sdk init`). Record `rocm-sdk path --root`, the HIP version and `CMAKE_CXX_COMPILER`.
 2. ROS 2 Jazzy from source per "Porter 2026-11-25", **vision_opencv pinned to `a56ad9a`**, negotiated eac198b, plus OpenCV 4.6.0 and Boost 1.83 headers in a job prefix if missing. A copy from an earlier job on that host is fine, but relocate absolute paths in the copied text files (setup scripts, `.pc`, shebangs, `cv_bridge-extras.cmake`, `boost_headers-config.cmake`) and re-verify by use.
@@ -807,3 +809,61 @@ Repeat "CUDA compile check at b76dacb" (2026-11-30 section) at `2fb09b1` against
 ### Then, for Jeff
 
 Open items 1-3 of "Porter 2026-12-01": the backend-check ruling; the PR-prep squash of f12be44 + 2fb09b1 (signed, with the updated draft, only after both items above pass at 2fb09b1; it also retires 2fb09b1's overstated body); and re-approval on AMD-Ecosystem/cuda_blackboard#1.
+
+## Validation 2026-12-01 (linux-gfx1201) (validator role, linux-gfx1201 fleet job; AMD Radeon AI PRO R9700, gfx1201, wave32, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Result: **pass at 2fb09b19127fdbd443256e62a508b35d165f8755** (`moat-port`, built from `projects/cuda_blackboard/src` into an empty workspace `<job>/ws_val`, tracked tree clean). This was a full revalidation, not a carry-forward, following "Owed after this round" steps 1-5. Every gate count matches the 2026-11-30 gfx1201 run and the 2026-12-01 gfx942 run line for line. The one difference is in probe (b) pool reservations, and it is run-to-run variance, not the delta (see (b)).
+
+**Device.** Probe: `name='AMD Radeon AI PRO R9700' arch=gfx1201 CUs=32 mem=31.9 GiB warpSize=32 pci=0000:06:00.0`. This is the same card and BDF as on 2026-11-30. The AMD log shows `Gfx Major/Minor/Stepping: 12/0/1, Device ID: 0x7551`.
+
+### Environment (job directory only; nothing shared on the host was modified)
+
+- ROCm: `$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[devel,device-gfx1201]==10.2.0'`, then `rocm-sdk init`. `rocm-sdk path --root` = `$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel`, `rocm-sdk version` 10.2.0, `hipconfig --version` 7.17.26434-0000000. No system ROCm. pip printed the usual resolver complaints about the base env's 10.1 `rocm-sdk-device-*` links. No PyTorch is involved.
+- **Compiler the package build invokes: `/usr/bin/c++` -> `/usr/bin/x86_64-linux-gnu-g++-13`, g++ 13.3.0** (`CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++`), for every TU (23 compile/link lines in the verbose log, 0 hipcc/clang lines), with `-D__HIP_PLATFORM_AMD__=1` from `hip::host`. hip-config locates hipcc but never invokes it. `libcuda_blackboard.so` NEEDs `libamdhip64.so.7`, which resolves to the job venv's 10.2 SDK. The SDK's `lib/llvm/bin/clang++` (AMD clang 24.0.0git) compiled only the consumer matrix's `.hip` TUs (`--offload-arch=gfx1201`).
+- Copied, not moved, from the 2026-11-30 gfx1201 job (`gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt`): `ros2_jazzy/install` (Jazzy from source; that job's source tree has vision_opencv at **a56ad9a** and negotiated at **eac198b**, checked with `git rev-parse`) and `deps/prefix` (OpenCV 4.6.0; Boost 1.83 is the system headers). `sed` rewrote the old job path in 293 text files in the copies, and no binary held it. Re-verified by use: the build, the tests, the launch and every probe and consumer below ran against the copies. The probe, consumer-check and example-pipeline sources were also copied from that job; the step-1 consumer matrix was rewritten (below).
+- Python tooling in the job venv: `colcon-common-extensions vcstool empy==3.3.4 lark catkin_pkg pyyaml pytest flake8 pydocstyle numpy setuptools`. cmake 3.31.6, Python 3.11.17, Ubuntu 24.04, MAX_JOBS=24.
+- Run environment (`<job>/scripts/env.sh`): Jazzy `setup.bash`, `ROCM_SDK=$(rocm-sdk path --root)`, `LD_LIBRARY_PATH=$ROCM_SDK/lib:<job>/deps/prefix/lib`, `ROS_LOCALHOST_ONLY=1`, and `ulimit -c 0`. Every GPU run was under `timeout`.
+
+### Build and gate tests (wrapped in `utils/timeit.sh`; scripts `<job>/scripts/val_build.sh`, `val_test.sh`)
+
+```
+MAKEFLAGS=-j$MAX_JOBS colcon build --event-handlers console_direct+ --base-paths <fork clone> --packages-up-to cuda_blackboard --cmake-args -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$ROCM_SDK;<job>/deps/prefix" -DPython3_EXECUTABLE=$FLEET_VENV/bin/python -DCMAKE_VERBOSE_MAKEFILE=ON
+timeout 1800 colcon test --base-paths <fork clone> --packages-select cuda_blackboard --event-handlers console_direct+ --ctest-args --repeat until-fail:20
+colcon test-result --verbose --test-result-base build/cuda_blackboard
+```
+- Build: rc 0, 19.3 s. `-- cuda was not found, building cuda_blackboard with HIP 7.17.26434`, and the "will not be built" warning does not fire. Built: `libcuda_blackboard.so`, both example component libraries and all 3 tests. Warnings: only the 11 known `-Wunused-result` sites (`cuda_image.cpp:50,51`, `cuda_pointcloud2.cpp:97,98`, `cuda_mem_pool_context.cpp:66,69,72,75,78`, `cuda_blackboard_subscriber_node.cpp:39`, `test/cuda_test_utils.hpp:29`).
+- Tests: rc 0, total test time 20.2 s, `100% tests passed, 0 tests failed out of 3`. ctest `Passed`: test_publish_mailbox 20, test_cuda_blackboard_publisher 20, test_cuda_blackboard_async_publisher 20. gtest: 60 `[  PASSED  ]`, **0 `[  FAILED  ]`, 0 `[  SKIPPED ]`**. `Summary: 10 tests, 0 errors, 0 failures, 0 skipped`.
+- Not run: no ament lint test is registered (the same as upstream), and `test_start_worker_thread` exists only in the `ENABLE_AGNOCAST` build, which is scoped out (ruling of 2026-11-23).
+- **On the GPU:** `AMD_LOG_LEVEL=3 timeout 300 ./test_cuda_blackboard_publisher`: rc 0, `[  PASSED  ] 2 tests.`, `Enumerated GPU agents = 1`, `Gfx Major/Minor/Stepping: 12/0/1, Device ID: 0x7551`, 62 `Returned hipSuccess` and 0 other returns. The call counts are hipMemPoolCreate 1, hipMallocFromPoolAsync 3, hipMemsetAsync 3, hipMemcpyAsync 4, hipEventRecord 8, hipStreamWaitEvent 5, hipFreeAsync 3, identical to 2026-11-30 and to gfx942.
+- **Non-GPU baseline:** upstream `e4e1206` (a detached worktree, same environment and scripts) prints "cuda was not found.  the cuda_blackboard package will not be built.", builds only `test_publish_mailbox`, and passes it 20/20 (`100% tests passed ... out of 1`, `Summary: 5 tests, 0 errors, 0 failures, 0 skipped`). The port also passes it 20/20: no regression.
+
+### Extra checks (throwaway packages in `<job>/agent_space/`, not committed)
+
+1. **Example pipeline.** `timeout 90 ros2 launch cuda_blackboard example.launch.py image_path:=in.png` with the generated 64x48 RGB PNG (`pipe/mkpng.py`). An rclpy subscriber (`pipe/sub.py`) received 3 of 3 messages on `/output_image`, each `64x48 bgr8 step=192 bytes=9216` and byte-identical to the BGR of the input. The subscriber component logged `Received message with resolution: 48 x 64` 7 times. On SIGINT the container logged `process has finished cleanly`, and the log has no error.
+2. **Probe** (`ws/src/cbb_probe`, the 2026-11-30 source unchanged, an `ament_cmake_auto` package against the installed package, `-Wall -Wextra -Wpedantic -Werror -Wno-deprecated-declarations`). Every run was rc 0 with `probe OK (fails=0)`:
+   - (a) **No-stream subscriber, 1000 messages** (deprecated stream-less constructor, `cudaStreamLegacy`): published 1003, received 1000, 0 mismatches (64 KiB seed-patterned payloads, copied back with `hipMemcpy` and compared byte by byte), 0 non-device payloads, `hipGetLastError` = hipSuccess after the subscriber was destroyed and the device synchronized. The library printed its expected legacy-stream warning. With a created non-blocking user stream: 1003/1000, 0 mismatches, hipSuccess.
+   - (b) Pool. In the full probe (warm), the threshold reads back 1073741824. Holding 50 x 4 MiB: used 200 MiB, reserved 256 MiB. After free + `hipStreamSynchronize(free_stream)` + `hipDeviceSynchronize`, reserved was **256 MiB** in both rounds (128 MiB on 2026-11-30). Mean `make_unique`: 113.8/32.9 us, then 90.1/31.7 us. Cold process, default threshold: reserved after the first free 128 then 256 MiB, 242.8/102.3 us then 31.9/31.4 us. Cold, `CUDA_BLACKBOARD_MEM_POOL_RELEASE_THRESHOLD_MB=64`: reads back 67108864, reserved after free 0 MiB in both rounds, 238.5/124.6 us then 97.8/33.1 us.
+     - **The 128-vs-256 MiB difference is variance, not the delta.** Cold `pool` runs repeated against this build kept 128 or 256 MiB after the first free from run to run. A second build of f12be44 (`<job>/ws_f12`, same scripts), with the same probe binary pointed at it by `LD_LIBRARY_PATH` (`ldd` confirmed), gave the same mix: 4 runs each, 2fb09b1 `256,128,256,256` and f12be44 `256,256,128,128` after the first free, and 256 after the second free in every run. Both values stay under the 1 GiB threshold. With the 64 MiB threshold the pool trims to 0 every time. This is the known `hip-vmheap-unmap-threshold-lost-or-overtrimmed` picture and affects performance only. (`utils/codeobj_diff.py ws_f12 ws_val`: 6 of 8 binaries identical. `libcuda_blackboard.so` and the subscriber example differ only in `cuda_check_error<char const(&)[N]>` instantiations whose N is the length of the `__FILE__` path. The two source paths differ in length, so this is a build-path artifact.)
+   - (c) 1 MiB PointCloud2 ROS -> CUDA -> ROS, through the constructor and through the TypeAdapter in both directions: byte-identical; `hipPointerGetAttributes` reports device memory.
+   - (d) Every probe run exited 0 (no teardown crash).
+3. **Consumer check** (`ws/src/cbb_consumer`, the 2026-11-30 source): builds under `-Werror` and prints `consumer OK`, rc 0.
+4. **Step-1 consumer matrix against the installed package.** The gfx942 sources were not reachable from this host, so they were rewritten from "Porter 2026-12-01": `<job>/agent_space/consumer` and driver `<job>/scripts/consumer_variant.sh <ws> <label> <STANDIN> <interface|incdir> <none|link|depend>`, with logs in `<job>/agent_space/cv/val.log`. The consumer is an `ament_cmake_auto` package (`-Wall -Wextra -Wpedantic -Werror`). One source is built as `.cpp` by g++ 13.3 and as `.hip` by the SDK clang++ with `--offload-arch=gfx1201` (`-DCMAKE_HIP_ARCHITECTURES=gfx1201`). The source includes `<cuda_runtime.h>` first and uses the names only its own stand-in maps (`cudaMalloc`, `cudaMemset`, `cudaDeviceSynchronize`; with autoware_cuda_utils and no own stand-in, only `cudaMalloc`). It then includes `cuda_adaptation.hpp`, `cuda_blackboard_subscriber.hpp`, `cuda_image.hpp`, `cuda_pointcloud2.hpp` and `cuda_unique_ptr.hpp`. It round-trips 16 bytes through `cuda_blackboard::make_unique<std::uint8_t[]>(16)` with `cudaMemcpy`, and creates and destroys a `cudaEvent_t`. With autoware_cuda_utils it also calls `makeCudaStream()` and `make_unique<float[]>(4)`. `hip_full` is the 53-name union of both packages' mappings (no name expands differently) plus `cudaDeviceSynchronize` and `cudaMemset`, 55 names. `hip_partial` is 10 cuda_blackboard names (not `cudaEvent_t`, `cudaMemcpyAsync` or `cudaMemcpyHostToDevice`) plus the consumer's three. autoware_cuda_utils is AMD-Ecosystem/autoware_cuda `moat-port` at **9c62b4e** (still its tip today), built `-DAUTOWARE_CUDA_USE_HIP=ON` with autoware_cmake 9849ad2 and `autoware_tensorrt_common` COLCON_IGNOREd (`cuda is not found, building autoware_cuda_utils with HIP 7.17.26434`). The `cuda_runtime.h` each TU opens first was read from `-H` runs of the exact `compile_commands.json` commands. cuda_blackboard's include directory is `-isystem`.
+
+   | variant | build | `.cpp` / `.hip` | `cuda_runtime.h` opened (both TUs) |
+   |---|---|---|---|
+   | 1. own full, INTERFACE target | rc 0 | consumer OK / consumer OK | own `hip_full` |
+   | 2. own full, `include_directories` | rc 0 | OK / OK | own `hip_full` |
+   | 3. own partial, INTERFACE target | rc 0 | OK / OK | own `hip_partial` |
+   | 4. own partial, `include_directories` | rc 0 | OK / OK | own `hip_partial` |
+   | 5. none, links autoware_cuda_utils (`target_link_libraries`) | rc 0 | OK / OK | autoware_cuda_utils's |
+   | 6. own full (INTERFACE) + autoware_cuda_utils (`target_link_libraries`) | rc 0 | OK / OK | own `hip_full` |
+   | 7. own full (`include_directories`) + autoware_cuda_utils | rc 0 | OK / OK | own `hip_full` |
+   | 5, `<depend>autoware_cuda_utils</depend>` layout (Review 2026-12-01) | rc 0 | OK / OK | autoware_cuda_utils's |
+
+   That is 14 of 14 executables in variants 1-7, plus 2 of 2 in the `<depend>` layout, all rc 0 on the GPU. This matches the gfx942 run of 2026-12-01.
+
+### Other gates
+
+- `python3 utils/jargon.py --port cuda_blackboard`: clean. It needs a local `moat-port` branch in the fork clone (`git -C projects/cuda_blackboard/src branch moat-port origin/moat-port`); on a fresh detached clone it refuses with "cannot resolve main..moat-port". The README still documents the ROCm build next to the CUDA requirement (lines 6-7).
+- `git -C projects/cuda_blackboard/src status --porcelain`: empty, HEAD 2fb09b1. The two temporary worktrees (e4e1206, f12be44) were removed.
+- CUDA compile at 2fb09b1: **not run here**. This host has no CUDA toolkit. It is still owed on the mi355 host ("Owed after this round" above).
