@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "torch-extension",
   "adopted_at": "2026-06-08T13:34:12Z",
-  "updated_at": "2026-12-01T20:17:32Z",
+  "updated_at": "2026-12-01T20:17:49Z",
   "head_sha": "35af6263d690e567cff004e2cac456757faa26ea",
   "depends_on": [],
   "porting": null,
@@ -215,5 +215,10 @@
     "head_sha": "35af6263d690e567cff004e2cac456757faa26ea",
     "content_sha256": "bfdd9bc2c47194a436642e89678e4365a7b78f90cb491b20712e7f9e36b3978c",
     "review_pr": "https://github.com/AMD-Ecosystem/Pointcept/pull/1"
-  }
+  },
+  "pr_url": "https://github.com/Pointcept/Pointcept/pull/628",
+  "pr_number": 628,
+  "pr_opened_at": "2026-12-01T20:17:49Z",
+  "pr_state": "open",
+  "published_sha": "35af6263d690e567cff004e2cac456757faa26ea"
 }
