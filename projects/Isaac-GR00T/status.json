@@ -2,13 +2,13 @@
   "schema_version": 3,
   "name": "Isaac-GR00T",
   "upstream_url": "https://github.com/NVIDIA/Isaac-GR00T",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/Isaac-GR00T",
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "awaiting-fork",
+  "stage": "screened",
   "adopted_at": "2026-11-12T16:30:02Z",
-  "updated_at": "2026-11-12T21:47:57Z",
+  "updated_at": "2026-12-01T20:05:44Z",
   "head_sha": null,
   "depends_on": [
     "flash-attention"
