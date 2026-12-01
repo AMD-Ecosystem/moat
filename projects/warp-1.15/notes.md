@@ -3277,3 +3277,54 @@ This is the behavior change from A. A's blocks are pool memory, so the documente
 
 ### Cleanup
 The scratch clone, build tree, kernel caches and logs under the job directory were removed at the end. The patch and scripts survive only in `notes-alloc-proto.md`.
+
+## Validation 2026-12-01 (linux-gfx950): b2bb767c
+
+Requested by jeff Daily. AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, wave64, 288 GiB), release wheel built from `release/1.15.0.amd0` at `b2bb767c6d0ee98a7b79c2690acba187d6b25f7e` (stage `review-passed`; this platform was `completed` at `d6123863`). The delta is `b2bb767c` only (`warp/tests/test_examples.py`, +2: the diffray cuda timeout of 1200 s on HIP). No lock taken, nothing changed in the fork, no GitHub writes. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept (HIP device 1 is PCI bus 5, amd-smi GPU 0; torch `pci_bus_id` 5 confirmed), `ulimit -c 0` on every GPU run, a fresh `WARP_CACHE_PATH` per run. amd-smi GPU 0 showed no process at the start and end of every run. The only process I started in the background was a `ps` poller (PID 2339117 setsid wrapper / 2339119), which exited on its stop file; nothing was killed.
+
+**Verdict: pass (`completed`).** Full suite run 1: 8170 tests OK. Full suite run 2: one `test_async` pool-off copy failure of the #16355 signature, which passes alone 3 of 3 and inside `-p test_async.py` (2373 OK). Every other run OK. `test_optim.example_diffray_cuda_0` passed in both full runs; in run 2 it took **21.2 s** inside the suite (cpu case 7.1 s).
+
+### Environment, build and wheel
+- Job venv (Python 3.11.17, came with TheRock 10.1.0): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" "torch[device-gfx950]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build jinja2 wheel`, `rocm-sdk init` (`rocm-sdk version` 10.2.0). torch 2.15.0+rocm10.2.0 ran a 256x256 matmul on the MI355X; `from pxr import Usd` ok. pip warned only about the stale 10.1.0 `rocm-sdk-device-*` packages.
+- Fresh clone: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout b2bb767c`, `git lfs pull`: 67 LFS files, none starting with the `version https://git-lfs` pointer header, `git lfs fsck` OK. The clone (global git-lfs config) wrote git-lfs's stock `pre-push` hook, so `protect-fork` refused, as in porting session 10; I deleted that just-written hook and re-ran `protect-fork` (`moat-fork-hook v6` installed).
+- Build and wheel under `utils/timeit.sh warp-1.15 compile`:
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/w115/wheel
+  ```
+  All 16 HIP compiles carry `--offload-arch=gfx950` only. `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,212,335 bytes (host build, not a release asset), sha256 `756460cd6a2a8542e4de5ffc19c5273f2f3876e982a41acd9dda214548171207`.
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. Installed `warp/bin/warp.so` sha256 equals the build tree's (`346ec0f84ddbb005...`); `warp.so.rocm` reads `10.2.0`; the installed `tests/test_examples.py` is identical to the commit (line 280 carries the 1200 s option). Banner: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`. `is_texture_supported` True, `is_texture_hardware_supported` and `is_texture3d_hardware_supported` False (no image hardware), so mipmaps take the software path.
+- Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` empty, HEAD `b2bb767c`.
+
+### Runs
+`<job>/w115/scripts/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test` (the d6123863 gfx950 script): `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, cwd `<job>/w115/run` (no warp checkout), `rm -rf` then a new `WARP_CACHE_PATH`, asserts `warp.__file__` is in site-packages, logs load and `amd-smi process -g 0`, then `"$FLEET_VENV/bin/python" -m warp.tests <args>`.
+
+| run | result |
+|---|---|
+| `-s autodetect` (214 suites, 8 processes), run 1 | **Ran 8170 tests in 562.4 s, OK (skipped=110)** |
+| `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 228.2 s, OK (skipped=10)**, 0 `Warp CUDA error` lines |
+| `-s autodetect`, run 2 (with the diffray timer) | Ran 8170 tests in 483.4 s, FAILED (failures=1, skipped=110) |
+| run 2's failure alone (`-k test_copy_i2c_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone`), 3 times | Ran 1, OK each time |
+| `-s autodetect -p test_async.py` | Ran 2373 tests in 102.5 s, OK |
+| `-p test_texture.py` | Ran 136, OK (skipped=9) |
+| `-p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `-p test_utils.py` | Ran 84, OK |
+| `-p test_streams.py` | Ran 30, OK (skipped=3) |
+| `-p test_bvh.py` | Ran 21, OK |
+| `-p test_mesh_query_aabb.py` | Ran 16, OK |
+| `-p test_large.py` | Ran 17 in 157.9 s, OK; no 719 |
+
+- **diffray (this head's change):** `test_optim.example_diffray_cuda_0 ... ok` and `_cpu ... ok` in both full runs. The runner prints no per-test time, so run 2 had a 1 s `ps` poller (`<job>/w115/scripts/psdiff.sh`, outside the package; nothing patched) timestamping the example subprocesses: `warp.examples.optim.example_diffray --device cuda:0` lived **21.2 s**, cpu 7.1 s; its usual heavy neighbor `core.example_dem` cuda:0 52.5 s, cpu 8.1 s, starting in the same second. Far inside both 600 s and 1200 s on gfx950; the 1200 s budget matters only on gfx90a.
+- **Run 2's failure:** `test_async` `test_copy_i2c_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone`, `assert_np_equal(dst.numpy(), src.numpy())` at `test_async.py:434`, "Mismatched elements: 124928 / 1000000 (12.5%)", max absolute difference 1000046. That is the pool-off device copy signature of ROCm/rocm-systems#16355, under full-suite load only (alone 3/3 OK, whole module 2373 OK, and run 1 had 2373 of 2373 ok). Accepted as the known flake per the dispatch.
+- **Mipmapped textures (software path on gfx950):** ok on cpu and cuda_0 for `test_texture{1d,3d}_mipmap`, `test_texture2d_mipmap_{full_chain,lod_selects_constant_level,rejects_copy}`, `test_texture_mipmap_invalid_levels`, `test_texture_lod_ignored_without_mipmaps`; `test_texture_mipmap_matches_cpu_cuda_0` and `test_texture2d_mipmap_copy_with_plain_texture_cuda_0` ok. The 9 skips are the image-hardware-only tests ("No suitable devices to run the test.").
+- **test_cluster_dim.py:** 9 ok, 9 skipped (8 "No suitable devices", 1 "NVRTC cannot compile for sm_80 and sm_90"), as before.
+- **Radix-sort bit ranges:** `test_radix_sort_pairs_{bit_range,bit_range_to_key_width,float_bit_range,error_invalid_bit_range}` ok on cpu and cuda_0, in both full runs and alone.
+- **GH-2181 tiled queries:** `test_bvh_query_{aabb,ray}_tiled_cuda_0`, `test_mesh_query_aabb_tiled_{cpu,cuda_0}` ok.
+- **test_streams.py:** 27 ok, 3 skipped (two-GPU 2, HIP stream priorities 1); its 7 `Warp CUDA error 906` lines are the refusals `test_readback_during_capture` and `test_legacy_stream_wait_during_capture` expect; both pass.
+- **`Warp CUDA error` lines in each full run (12), the same set as at `d6123863`:** 906 x7, `719 unspecified launch failure` x3 and `1 invalid argument` x2 from the launch-rejection tests, which pass.
+- **Skips:** the full-suite skip list (110, test name and reason) is identical to the `d6123863` gfx950 run's in both runs (diffed). `test_torch` 35 ok in each run; no torch or usd-core skip. Debug tiles (10): MathDx 8, `MathDx is not enabled` 1, tolerance 1.
+
+### Content gates, CUDA and not run
+- `python3 utils/jargon.py --port warp-1.15`: clean (local `release-1.15` branch at `ffa038b1` created in the clone so the range resolves). Docs: the ROCm build and the release-wheel install are in `docs/user_guide/installation.rst` (lines 84-90, 188 on).
+- CUDA gate: `b2bb767c` changes only a Python test registration; the native code is covered by "CUDA compile check (mi355), d6123863". Not repeated.
+- C++ examples: not run; earlier gfx950 validators did not run them.
