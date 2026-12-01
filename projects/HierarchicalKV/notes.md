@@ -1345,3 +1345,11 @@ Logs (container-local, not committed): `agent_space/hang/real/` (`summary.txt`, 
 - Wave32 gate: no waiver and no `set-blocked` for gfx1201. The hang has been seen only on the gfx1201 host's cards, not on every wave32 system, so it needs a root cause, not a gate decision. linux-gfx1100 has never been validated and is the wave32 platform to run next, including whether the two-process pair hangs there at all.
 - ROCm report: first a standalone reproducer (two processes, no HierarchicalKV; start from the `CHURN` variant of `lockrepro.cpp`, then `NOSPIN` and `PAGEABLE`), aimed at a root cause: which runtime or firmware condition (queue oversubscription at `GPU_MAX_HW_QUEUES` 10 on 4 hardware slots, the tiny-call burst) leaves packets pending with no waves resident. The issue draft is shown to Jeff only after that.
 - Card PCI 0000:e3:00.0: reset with Jeff's approval on 2026-12-01 through debugfs `amdgpu_gpu_recover` (`GPU reset(4) succeeded!`, `device wedged, but recovered through reset`), with no KFD process on the host beforehand.
+
+## Porter and reviewer 2026-12-01 (linux-gfx1201, fleet job gfx1201-20261201-140129): stopped porter round closed, empty delta review-passed
+
+Requested by Jeff Daily, implementing his 2026-12-01 rulings (workaround dropped, nothing committed). No fork change.
+- Fork `moat-port` read with `git ls-remote`: 4033ed6f9d60 (`master` 451f240), equal to `head_sha` and `reviewed_sha`. Fresh clone in `projects/HierarchicalKV/src`: HEAD 4033ed6, `status --porcelain` empty.
+- Lock re-stamped from the stopped job gfx1201-20261130-095620 with `set-state HierarchicalKV linux-gfx1201 porting` (no process of that job was running), then `delta-ported`.
+- Reviewer: `reviewing`; delta `git diff 4033ed6 HEAD` and `git log 4033ed6..HEAD` empty, `moatlib.py classify HierarchicalKV 4033ed6 4033ed6`: "no changes", inert. Nothing to review, so `review-passed` (reviewed_sha 4033ed6). The full review of 4033ed6 is "Review 2026-11-24 (round 3 ...)".
+- No verdict recorded for linux-gfx1201 (its 2026-11-25 `validation-failed` at 4033ed6 stands). `fleet linux-gfx1100` now offers HierarchicalKV as `port-ready` (validator): the next wave32 validation, which should include the two-process pair.
