@@ -29,7 +29,19 @@ sites built from the same source expressions form the same FMAs. GPUMD's
 batched-vs-per-slot replica tests compare such instantiations bitwise and failed on gfx90a
 under `fast`. It did not make CV-CUDA's `float` and `float4` instantiations of one template
 agree (next entry). Integer-only components are unaffected.
-(CV-CUDA OpWarpPerspective; LC-framework; GPUMD.)
+Under `fast` (and `fast-honor-pragmas`) even ONE source expression inlined twice into the same
+kernel can be contracted differently in its two copies, because the backend fuses whatever each
+copy's surroundings allow, so evaluating the same thing twice gives different bits. A `dot(x, y)`
+written twice in one kernel differed in 23 to 33% of 4M random inputs on every AMD target tested
+(gfx90a, gfx942, gfx950, gfx1100, gfx1201), where CUDA on a V100 gave 0, and a geometry query
+evaluated twice disagreed with itself often enough to fail a test. `on` made every copy agree on
+every target. Its cost is register pressure, and that went in opposite directions per target: one
+large inlined BVH query spilled 383 VGPRs under `fast` on gfx90a (4.7x slower than `on`), but 412
+under `on` on gfx942 and gfx950 (2.5x slower than `fast`), and none either way on RDNA. Read
+`.vgpr_spill_count` per target (performance.md) before deciding. Where `on` spills, a
+`#pragma clang fp contract(fast)` inside the one hot function, guarded to the HIP device pass,
+was faster than both settings on gfx942/gfx950, within 5% of `on` on gfx90a, and the copies still
+agreed. (CV-CUDA OpWarpPerspective; LC-framework; GPUMD; Warp.)
 
 **One contraction setting cannot satisfy both kinds of bit-exact test.** A project can have
 tests that compare a kernel against a CPU gold (which want the contraction nvcc and the host

@@ -97,6 +97,18 @@ noise floor; and for functional regressions that show only as speed (a degenerat
 acceleration structure passes correctness tests), add a query or throughput check of what was
 built. (warp-1.14)
 
+### Device `printf` and `assert` inlined at every call site made a debug compile 70x slower
+
+Symptom: a runtime-compiled (hipRTC) debug kernel that compiled in about 2 s takes minutes, and a
+debug test run looks hung (no GPU activity, one CPU core busy in the compile). Cause: a small
+bounds-check helper containing `printf` and `assert`, called from every indexing function and
+inlined everywhere. On AMDGPU `printf` lowers to a substantial hostcall sequence, so inlining it
+at every array access multiplies the code the optimizer sees. One tile reduction kernel at `-O3 -g
+-D_DEBUG` on MI300X (ROCm 10.2): 142 s, against 2.1 s with the helpers marked
+`__attribute__((noinline))`, which keeps every check. Keep diagnostic helpers out of line on HIP.
+When timing compiles, disable the compiler library's code object cache (`AMD_COMGR_CACHE=0`; the
+cache is in `~/.cache/comgr`), or a second run looks fast for the wrong reason. (warp-1.15)
+
 ### What did not matter: RDC layout and maskless shuffles
 
 A SHARED library with `-fgpu-rdc` versus a static library with CMake's device link: the same

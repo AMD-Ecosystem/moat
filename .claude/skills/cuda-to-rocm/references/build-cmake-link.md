@@ -773,6 +773,23 @@ when there is something to add, because any reassignment marks the field `Dynami
 in the CUDA wheel too. Pin the version from what the build used (`<rocm>/.info/version`), not a
 hard-coded one. (warp-1.14)
 
+### A Linux wheel built on a current distribution is not the manylinux wheel its tag claims
+
+A wheel built on Ubuntu 24.04 (glibc 2.39, GCC 13) and tagged `manylinux_2_28_x86_64` needed glibc
+2.38: compiling against new glibc headers redirects `strtol` to `__isoc23_strtol`, linking binds
+`fmod` at 2.38 and `pthread_*`/`dlopen` at 2.34, and a static libstdc++/libgcc adds `arc4random`
+and `_dl_find_object`. pip installs such a wheel on RHEL 8 or 9, Ubuntu 22.04 or Debian 12 because
+of the tag, and then the library fails to load with `GLIBC_2.38 not found`. Check every release
+wheel with `auditwheel show <wheel>` (it names the tag the symbols really allow) and with
+`objdump -T <lib>.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1` on each shared library. Build
+release wheels in `quay.io/pypa/manylinux_2_28_x86_64` (AlmaLinux 8, glibc 2.28, gcc-toolset-14):
+the ROCm Python SDK wheels (`rocm[devel]`) install there, and the rebuilt wheel's highest symbol
+version was GLIBC_2.27. auditwheel lists `libamdhip64` and `libhiprtc` as external libraries, which
+is correct when the wheel's `rocm` requirement provides them at run time (previous entry). Then
+install the wheel in a container with an older glibc,
+with the GPU passed in (`--device=/dev/kfd --device=/dev/dri`), and run something on the device.
+(warp-1.14)
+
 ### Every optional target the project can build, not just the one you build
 
 `BUILD_TESTS` is on while you work, so the test targets get the full treatment -- source
