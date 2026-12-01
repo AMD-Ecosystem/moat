@@ -1441,3 +1441,9 @@ Clean: the code change is exactly ruling (a) (one condition, `!has_dynamic_input
 - Corrections for the final history (commit bodies, no amend): 048e9da's example is "x [rows, 3]" while its test uses [rows, 4] (true of both; review probe vs test). The generator docstring paragraph after the inserted sentences is not fully refilled (l.16 82 columns; all lines <= 100), cosmetic, can ride with finding 2.
 - Seven deferrals await a ruling (the five new ones plus the two from 2026-11-24), and the frnet one after finding 4's amendment.
 - Carried: DCO sign-off, copyright holder line, upstream defects, cspell, reword question, per-frame variable shapes, streampetr census line, `getTensorShape` premise.
+
+## Jeff Daily's rulings of 2026-12-01 on Review 2026-11-30
+
+- Findings 1 to 7, option (a): one more bounded porter pass. Finding 1 is fixed in code, not by narrowing the docs: with static inputs, the constructor refuses an output whenever the shape MIGraphX gives it is dynamic or of another rank, so the code does what the README and file comment say (Squeeze of NonZero is refused at construction with the rank/shape message, not later in `setup()` with a generic one). Findings 2 to 7 as the review lists them. Then review and linux-gfx942 validation.
+- Deferrals, option (a): all five round-2 deferrals ruled `defer` (known limits of round 2). The frnet summary was amended first per finding 4 (a MIGraphX parse limitation at every static consistent shape, not fixable by parsing at the profile's dims). The two 2026-11-24 MIGraphX deferrals were already ruled `defer`.
+- 048e9da's commit body (`x [rows, 3]` where the test uses `[rows, 4]`), option (a): left as it is, corrected in the PR-prep squash message.

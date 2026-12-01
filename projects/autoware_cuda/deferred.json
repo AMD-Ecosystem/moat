@@ -48,7 +48,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-30T19:51:15Z",
-      "decided": null,
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-01T21:13:58Z",
+        "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
+      },
       "summary_history": [
         {
           "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). traffic_light_lamp_recognizer_comlops.onnx (HF AutowareFoundation/traffic_light_classifier v4.0) declares output 030_route [N, 7, 256, 256] but computes [N, 48, 64, 64]. On the MIGraphX backend at 9c62b4e TrtCommon constructs and reports the declared [-1, 7, 256, 256]; setup() with profile 000_net N 1/4/8 fails: 'Fail to build engine: Compiled program has shape [4, 48, 64, 64] for output 030_route, which does not match its dimensions [-1, 7, 256, 256] as reported for the model'. TensorRT: onnx-tensorrt ModelImporter.cpp:849-880 marks each graph output after checking only its data type, never the declared shape, so the engine reports the computed [-1, 48, 64, 64] and builds (read in the source, not run on TensorRT). Smallest option that would match: at construction, for a static-input dimension where the parse contradicts a declared fixed length at the same rank, report the parse's length with a WARNING naming the output and both shapes (one loop in outputDims plus a test model with a wrong declared shape); the per-program check guards every other shape as now. Alternative with no backend change: the consumer (autoware_universe traffic_light_classifier, cnn_lamp_recognizer.cpp) uses a model whose declared output shape is corrected.",
@@ -62,14 +67,27 @@
       "id": "autoware-frnet-construction-parse",
       "kind": "other",
       "component": null,
-      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). lidar_frnet/frnet_ot128.onnx (HF AutowareFoundation/lidar_frnet v2.0; inputs points [num_points, 4], coors [num_points, 3], voxel_coors [num_unique_coors, 3], inverse_map [num_points]) fails in the TrtCommon constructor on the MIGraphX backend (9c62b4e, and identically at e850647, a072da8 and 8f5f1ec): MIGraphX f0239c965 parse_onnx with every symbolic input dimension at one default length (MIGraphX's 1, then set_default_dim_value 64 and 256) fails at each: length 1, 64 and 256 each: 'ScatterND: incorrect update shape. Update dimensions must match indices and data.' (scatternd_op.hpp:101). The constructor logs 'Fail to parse <model>: Failed to call function'. The model needs its symbolic dimensions at mutually consistent values, which the constructor does not have (the optimization profile arrives in setup()); a fix would parse at the profile's dims and needs a design decision (autoware_universe consumer stage).",
+      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). lidar_frnet/frnet_ot128.onnx (HF AutowareFoundation/lidar_frnet v2.0; inputs points [num_points, 4], coors [num_points, 3], voxel_coors [num_unique_coors, 3], inverse_map [num_points]) fails in the TrtCommon constructor on the MIGraphX backend on every library tested (e850647, a072da8, 8f5f1ec, 9c62b4e) with 'ScatterND: incorrect update shape. Update dimensions must match indices and data.' (MIGraphX f0239c965 scatternd_op.hpp:101). It fails the same way at every static, mutually consistent input shape tried (migraphx-driver read --input-dim with N in {64, 1000, 120000}, M in {1, 32, 64, 500, 1000, 60000}): the parse produces a data-dependent reshape with a dynamic output feeding the ScatterND. Parsing at the optimization profile's dims would not fix it; it is a MIGraphX ONNX parse limitation (candidate rocm-bug-report).",
       "refs": [
         "projects/autoware_cuda/notes.md#porter-round-2-fixes-seventh-pass"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-30T19:51:15Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-01T21:13:54Z",
+        "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
+      },
+      "summary_history": [
+        {
+          "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). lidar_frnet/frnet_ot128.onnx (HF AutowareFoundation/lidar_frnet v2.0; inputs points [num_points, 4], coors [num_points, 3], voxel_coors [num_unique_coors, 3], inverse_map [num_points]) fails in the TrtCommon constructor on the MIGraphX backend (9c62b4e, and identically at e850647, a072da8 and 8f5f1ec): MIGraphX f0239c965 parse_onnx with every symbolic input dimension at one default length (MIGraphX's 1, then set_default_dim_value 64 and 256) fails at each: length 1, 64 and 256 each: 'ScatterND: incorrect update shape. Update dimensions must match indices and data.' (scatternd_op.hpp:101). The constructor logs 'Fail to parse <model>: Failed to call function'. The model needs its symbolic dimensions at mutually consistent values, which the constructor does not have (the optimization profile arrives in setup()); a fix would parse at the profile's dims and needs a design decision (autoware_universe consumer stage).",
+          "by": "Jeff Daily",
+          "at": "2026-12-01T21:13:53Z",
+          "reason": "Review 2026-11-30 finding 4: frnet fails at every static, mutually consistent shape tried, so the old cause (inconsistent default dims) and fix (parse at the profile's dims) were wrong"
+        }
+      ]
     },
     {
       "id": "autoware-diffusion-planner-construction-parse",
@@ -82,7 +100,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-30T19:51:15Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-01T21:13:55Z",
+        "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
+      }
     },
     {
       "id": "autoware-diffusion-planner-decoder-construction-parse",
@@ -95,7 +118,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-30T19:51:15Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-01T21:13:56Z",
+        "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
+      }
     },
     {
       "id": "autoware-diffusion-planner-turn-indicator-construction-parse",
@@ -108,7 +136,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-30T19:51:15Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-01T21:13:57Z",
+        "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
+      }
     }
   ]
 }
