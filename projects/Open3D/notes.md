@@ -1566,7 +1566,7 @@ Carry-forward for the other platforms: `moatlib.py classify Open3D 11c1d702e dfc
 ### Owed at dfcc69222
 - ~~wave32 Linux GPU run (linux-gfx1100).~~ Done 2026-12-01, full GPU run; see "Validation 2026-12-01 (linux-gfx1100 at dfcc69222, full GPU run)" below.
 - windows-gfx1151 GPU run, from a clean build directory (stdgpu pin, BUILD_SHARED_LIBS default ON, and the `$<TARGET_FILE:TBB::tbb>` copy with vcpkg TBB are all new on that path; stdgpu 503c63a's HIP backend is untested on Windows).
-- nvcc compile check of the CUDA path at dfcc69222 (mi355 host): the merge touched CUDA sources, headers and build files (Macro.h, CUDAUtils.h, KnnIndex.h, RegistrationImpl.h instantiations compile under nvcc), so the 11c1d702e check does not cover it.
+- ~~nvcc compile check of the CUDA path at dfcc69222 (mi355 host): the merge touched CUDA sources, headers and build files (Macro.h, CUDAUtils.h, KnnIndex.h, RegistrationImpl.h instantiations compile under nvcc), so the 11c1d702e check does not cover it.~~ Done 2026-12-01, PASS; see "CUDA compile check (nvcc) at dfcc69222" below.
 - For a person: the 2 'fault-class' jargon hits in the published 73a209622 (unchanged, decide at squash time).
 
 ### Fix review PR draft (for jeff; not opened)
@@ -1652,3 +1652,42 @@ Recorded: `python3 utils/moatlib.py set-state Open3D linux-gfx1100 completed` (v
 CUDA gate: not run here (no CUDA toolkit used on this host); the nvcc compile at dfcc69222 is still owed on the mi355 host (see "Owed at dfcc69222").
 
 Jargon: `python3 utils/jargon.py --port Open3D` (fork clone with local `main` set to upstream/main): the same 2 known 'fault-class' hits in published 73a209622, nothing new. Fix review PR draft above updated (Validation and Upstream reply name the W7800).
+
+## CUDA compile check (nvcc) at dfcc69222
+
+Validator-role CUDA compile check of fix round `moat-fix-7509` at dfcc69222ee3030fbf227dbf5d3d98db5d3df74a, against the upstream commit it merged, 2ce4f7e0270a53694e2be651496313256e453c89 (isl-org/Open3D main, still its tip when fetched on 2026-12-01; second parent of the merge cf5a8b2d0). Host: linux-gfx950 fleet host with the CUDA toolkit and no NVIDIA GPU, so compile and link only; nothing ran on any GPU. No state or platform record changed; nothing pushed to the fork.
+
+Result: PASS. The CUDA path compiles and links with nvcc identically on both trees. No error or warning comes from the port, and the device code (PTX) of every CUDA translation unit is identical to upstream's.
+
+Toolchain: nvcc `Cuda compilation tools, release 12.8, V12.8.93` (/usr/local/cuda-12.8), GCC 13.3.0, CMake 3.31.6, Ninja; CMake picked up the host's ccache, which replays compiler stderr on hits. Same procedure as the 11c1d702e check, run on two trees with every build at `-j 16`:
+
+```
+git clone --filter=blob:none https://github.com/AMD-Ecosystem/Open3D.git src-head
+git -C src-head fetch origin moat-fix-7509
+git -C src-head checkout dfcc69222ee3030fbf227dbf5d3d98db5d3df74a
+git -C src-head fetch https://github.com/isl-org/Open3D.git main     # FETCH_HEAD = 2ce4f7e0
+git -C src-head worktree add --detach ../src-base 2ce4f7e0
+export PATH=/usr/local/cuda-12.8/bin:$PATH
+# for t in head base:
+cmake -S src-$t -B build-$t -G Ninja \
+  -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF \
+  -DBUILD_PYTHON_MODULE=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF \
+  -DBUILD_UNIT_TESTS=ON -DBUILD_PYTORCH_OPS=OFF -DBUILD_TENSORFLOW_OPS=OFF \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build-$t -j 16 -- -k 0
+# then the same again with -DBUILD_SHARED_LIBS=OFF into build-$t-static
+```
+
+- Default options (upstream now defaults BUILD_SHARED_LIBS=ON): both trees configure (rc=0) and compile all 27 CUDA objects, and `libOpen3D.so.0.20.0` links. Both fail the same 8 executable links (`bin/tests`, the 6 `bin/` apps, OfflineReconstruction). The causes are `undefined reference to SSL_*/X509_*` from libOpen3D.so and `hidden symbol EVP_get_digestbynid in boringssl/.../libcrypto.a is referenced by DSO`, 1121 such lines in each log. The FAILED list and the error count are identical on upstream 2ce4f7e0, so this is upstream's shared-library default with bundled BoringSSL/curl in a CUDA build on this host, not the port. It was not investigated further (not a port issue; nothing filed).
+- Static (`-DBUILD_SHARED_LIBS=OFF`, the effective configuration of the 11c1d702e check): head `[869/869] Linking CXX executable bin/tests`, rc=0, 215 s; base `[868/869]` (ordering only) bin/tests, rc=0, 218 s. No FAILED edge in either. Both bin/tests are 883247648 bytes, and `cuobjdump --list-elf` lists 234 sm_80 ELFs in each.
+- Warnings: no compiler warning in any `cpp/` file on either tree, in either configuration. The full set of `warning` lines (43 per static log: CMake and 3rdparty external-project noise) is identical between head and base once paths are normalized.
+- Configure: `CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0`, `CUDA Support ... ON`. Head has `USE_HIP:BOOL=OFF`; upstream has no such option.
+- stdgpu pin (dfcc69222 changes the HIP branch only): the head CUDA configure takes the non-HIP branch of `3rdparty/stdgpu/stdgpu.cmake` and fetches `stdgpu/archive/d7c07d056a654454c3f2d7cf928e6cec6e0ce28e.tar.gz` (SHA256 85b38dc3...a0aa), built with `STDGPU_BACKEND_CUDA`: the same URL, hash and backend as upstream 2ce4f7e0, read from the ExternalProject stamp files of both build trees. `git diff 2ce4f7e0 dfcc69222 -- 3rdparty/stdgpu/stdgpu.cmake` adds only the `if(USE_HIP) ... return() endif()` block in front of upstream's unchanged CUDA branch.
+- Per-TU comparison, to pin any difference to the port: for each of the 27 nvcc compile commands (from `ninja -t commands`), rerun with `--ptx` (device) and `-E` (host preprocess) on both trees, then normalize the absolute src/build paths. In the PTX, the paths also appear inside byte-array string literals, decoded for comparison. The path-derived symbol hashes (`_INTERNAL_<8hex>_`, `_GLOBAL__N__<8hex>_`, `_cu_<8hex>_<7hex>`) are normalized too.
+  - Device: PTX is identical for all 27 TUs. That includes every TU whose device code expands OPEN3D_ASSERT (TriangleMeshCUDA, IndexGetSetCUDA, ReductionCUDA, VoxelBlockGridCUDA, the FAISS select TUs and others), and KnnSearchOps.cu. Under nvcc the merge's Macro.h change is inert: `|| defined(__HIP_DEVICE_COMPILE__)` is false and the new `#elif defined(__HIPCC__)` branch is skipped, so nvcc takes upstream's `__CUDA_ARCH__` printf/`__trap()` branch in the device pass and upstream's `#else` branch in the host pass.
+  - Host, with blank lines and `__LINE__` values normalized: 22 of 27 TUs identical. The other 5 differ only in the port's intended CUDA-visible changes. Three are from before this round (in `git diff fe3af4bb1 11c1d702e`): the `0xffffffffu` warp-mask literals in WarpShuffle.cuh/Select.cuh (KnnSearchOps, BlockSelectFloat32/64), and the `open3d_warp_mask_t` parameter of `WARP_SHFL_DOWN` (ReductionCUDA). The fourth is `OPEN3D_HOST_DEVICE` on the RegistrationImpl.h explicit instantiations (RegistrationCUDA, 12 sites): 10 from before, plus the two GetJacobianSymmetric instantiations this round's merge added (review item 2). Those two lines compile under nvcc with no warning, and the PTX for RegistrationCUDA is identical to upstream.
+  - KNN stream bridge: `KnnSearchOps.cu` is byte-identical to upstream (`git diff 2ce4f7e0 dfcc69222 -- cpp/open3d/core/nns/KnnSearchOps.cu` is empty). The cudaEvent aliases live only in `core/hip/CUDAToHIP.h`. The `KnnIndex.h` change is a `#ifdef USE_HIP` branch, and the CUDA build keeps upstream's `struct CUstream_st; using cudaStream_t = CUstream_st*;`, which the host-preprocess comparison confirms.
+
+This covers the CUDA side of the whole port at dfcc69222 against the upstream commit it merged, not only this round's delta.
