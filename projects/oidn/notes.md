@@ -784,3 +784,25 @@ The full device gave 4.94 / 19.52 / 2.23, 8.59 and 9.39 ms. The ratio, 5.3x to 5
 - **linux-gfx1100: a rerun (full validation) at de22f7c.** It is still `validation-failed` at 06bdc4c with `validated_sha` null, so there is nothing to carry forward from. The porter evidence from 2026-11-25 at 130cb6d (oidnTest 3/3, differential 57/57 x3, deterministic) supports a pass, but it is not a validation record. Run oidnTest hip x3 + cpu, the differential x3 with determinism, a check that the gfx1100 WMMA ISA has 144 `s_barrier` and 0 `vmcnt(48) lgkmcnt(7)`, and a rocprofv3 trace of the `kernel_grouped_conv_multiple_d_wmma_cshuffle` dispatches. That satisfies the wave32 gate at this head.
 - **nvcc check (mi355 host, nvcc 12.8), once at de22f7c:** the 2026-11-23 procedure (`-DOIDN_DEVICE_CUDA=ON -DOIDN_DEVICE_CPU=OFF -DCUDAToolkit_ROOT=/usr/local/cuda-12.8`, compared with master 6602ee2). Expect configure and build exit 0, 0 warnings, and identical `ninja -t commands` in `devices/cuda/build`.
 - **Windows:** still queued last per the standing ruling.
+
+## CUDA no-regression compile at de22f7c (linux mi355 host, nvcc 12.8, 2026-12-01)
+
+Compile and link only; no GPU used or pinned. Run-time behaviour of the CUDA device: **cuda-not-validated**. Not a porter round: no lock, no stage change, nothing pushed to the fork. Discharges the "nvcc check ... once at de22f7c" item above.
+
+Toolchain: nvcc 12.8 (V12.8.93, `/usr/local/cuda-12.8`), host gcc 13.3.0 (Ubuntu 24.04), CMake 3.31.6 and Ninja 1.13.0 from the job venv (`$FLEET_VENV/bin` first on PATH). Fresh clone of the fork in the job's scratch space; only `weights` and `external/cutlass` initialised (`git config submodule.weights.url https://github.com/RenderKit/oidn-weights.git` locally, since the relative URL does not resolve under the fork owner). Both commits pin the same `external/cutlass` d55f6be and `weights` 28883d1; `external/composable_kernel` (a7ed94f at de22f7c, 3e6d21a at master) is not part of a CUDA build and was not initialised. Same source directory for both builds; CPU device off (needs ISPC; untouched by the diff), as in the 2026-11-23 run.
+```
+git checkout de22f7c   # then again with: git checkout 6602ee2  (master, merge-base of moat-port)
+git submodule init weights external/cutlass
+git config submodule.weights.url https://github.com/RenderKit/oidn-weights.git
+git submodule update weights external/cutlass
+cmake -G Ninja -B ../build-head -DCMAKE_BUILD_TYPE=Release -DOIDN_DEVICE_CUDA=ON -DOIDN_DEVICE_CPU=OFF -DCUDAToolkit_ROOT=/usr/local/cuda-12.8
+cmake --build ../build-head -j 32 -v
+```
+- Configure and build exit 0 at both (144 verbose log lines each; head build 30 s wall). Outputs at both: `libOpenImageDenoise.so`, `libOpenImageDenoise_core.so`, `libOpenImageDenoise_device_cuda.so.2.5.1` (NEEDED `libcuda.so.1`), `libcurtn.a`, `libOpenImageDenoise_utils.a`, `oidnTest`, `oidnDenoise`, `oidnBenchmark`. 4 CUDA objects (`cuda_engine.cu`, `cuda_conv.cu`, `cutlass_conv_sm75.cu`, `cutlass_conv_sm80.cu`), gencode sm_75, sm_80, sm_90, sm_100, sm_120.
+- Warnings: 0 at head, 0 at master (`grep -ci warning` over the full verbose logs); errors 0.
+- Compile and link lines, build-dir path normalised: `ninja -t commands` in `devices/cuda/build` **identical** (12 commands), and at the top level **identical** (103 commands). The verbose build logs differ only in the "Configuring done (N s)" timing line.
+- CMake caches: CUDA sub-build identical. Top-level differs only by the `OIDN_HIP_GFX950:BOOL=ON` entry, as at 06bdc4c.
+- Objects: 86 build outputs compared. All 73 host objects and static libraries byte-identical. The 4 CUDA objects differ, and so do the libraries and apps built from them; for the host binaries (`libOpenImageDenoise.so.2.5.1`, `oidnTest`) `.text`, `.rodata` and `.data` are byte-identical and `strings` differs only in the build-tree RUNPATH (`build-head` vs `build-master`). `libOpenImageDenoise_device_cuda.so.2.5.1` is 3520760 bytes at both.
+- Device code: 15 cubins extracted with `cuobjdump -xelf all`. `cuda_conv` and `cuda_engine` (10 cubins) byte-identical. The 5 CUTLASS cubins differ only through nvcc's per-invocation `_INTERNAL_<hash>_..._cu_<random>_<pid>` names (seen at 06bdc4c too); with those normalised, symbol tables (value, size, name) and section headers match, and every `.text.*` kernel section is byte-identical (8/8 sm_75, 8/8 sm_80, 16/16 sm_90, 32/32 sm_100, 32/32 sm_120).
+
+**Verdict: no CUDA regression at de22f7c.** Same configuration, compile and link lines as master, no warnings, identical kernel code. No fix proposed.
