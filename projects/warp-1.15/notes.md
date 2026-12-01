@@ -1969,3 +1969,7 @@ int main(int argc, char** argv){
 ### Content gates
 - `python3 utils/jargon.py --port warp-1.15`: clean.
 - Docs: `docs/user_guide/installation.rst` documents the ROCm build (+26 lines against `release-1.15`).
+
+## Ruling update: a caching allocator on HIP now (jeff, 2026-11-30)
+
+"I feel like Warp does need its own caching allocator to work around HIP not having ROCm/rocm-systems#15723." So option (b) of the per-step allocation ruling is wanted now, not only as a fallback; (a) (set a release threshold once a ROCm with the #15723 fix ships) still applies, and (c) stays declined. Design input from the earlier ruling: consider reusing PyTorch's caching allocator, which is designed with graph capture in mind. A design study comes first (coordinator), then jeff picks the design before a porter implements it.
