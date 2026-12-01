@@ -2698,3 +2698,45 @@ then `cuda_pp.sh` (warp-1.14 session 19) for both. Expected: every preprocessed 
 
 ### Stage
 Built and pushed; stage moves to `ported` for review of the delta `189e2531..d6123863`.
+
+## Review 2026-12-01, second round (linux-gfx942 MI300X, reviewer): delta 189e2531..d6123863
+
+Requested by jeff Daily. Scope: `d6123863` `[ROCm] Ignore lod on single-level hardware textures on gfx90a`, the fix for F1 and F2 of "Review 2026-12-01". Lock taken with `set-state warp-1.15 linux-gfx942 reviewing` from `ported` (no takeover). Blob-filtered clone of `release/1.15.0.amd0` at `d6123863` with LFS assets; nothing changed in the fork. `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `amd-smi process -g 0` empty before the run, `ulimit -c 0` on every GPU process, no process stopped.
+
+**Verdict: review-passed. No findings.**
+
+### Host and device agree on gfx90a for every texture kind (re-read at `d6123863`)
+| Texture | Host (`texture.cpp`, `texture_software.cpp`) | Handle | Device (`texture.h`, `__gfx90a__`: `WP_TEXTURE_SOFTWARE_FALLBACK` on, no `WP_TEXTURE_HW_SAMPLING_3D`) |
+|---|---|---|---|
+| 1D/2D, 1 level | `wp_texture_software_enabled(ndim 1/2)` false (image support), `cuArray3DCreate` | hardware object, bit 0 clear | untagged branch: `tex1D`/`tex2D`; with `lod >= 0` now `WP_TEX*D_LOD` = `tex1D`/`tex2D` |
+| 1D/2D, >1 level | `texture.cpp:210` gfx90a test -> `wp_texture_software_create`; object via `wp_texture_software_owns` -> `wp_texture_software_object_create`, which tags it (software not enabled for ndim 1/2) | software, bit 0 set | tagged -> software sampler on `WP_TEXTURE_SOFTWARE_HANDLE` (bit cleared) |
+| 3D, any level count | `wp_texture_software_enabled(ndim 3)` true (`warp.cu:345`) -> software before the mip test | software, untagged | no hardware 3D branch compiled; always software, the bit clear is a no-op |
+| `cuda_array` wrap (and GL interop, which wraps level 0 via `cuda_array`) | `texture.py:362` refuses mipmapped wraps, `_require_texture_hardware` refuses 3D on gfx90a; `wp_texture_software_owns(external)` false -> `CU_RESOURCE_TYPE_ARRAY`, `maxMipmapLevelClamp` 0 | hardware, untagged | untagged hardware branch, single level |
+
+`cuda_texture` refuses tagged handles on HIP and 3D on gfx90a; `cuda_array`/`cuda_surface` refuse mipmapped textures; `surface_access` is refused for mipmapped textures. So no gfx90a texture reaches a sampler other than the one that matches how it was created, and every untagged 1D/2D handle on gfx90a is single-level, which is the condition the `WP_TEX*D_LOD` substitution relies on. For such a texture CUDA's `tex*DLod` clamps to level 0 and the CPU sampler clamps too, so dropping `lod` on gfx90a matches the documented "ignored for textures created with a single mip level" behavior on every backend. The same `image_sample` (implicit-derivative LOD, clamped to the single level of a plain `hipArray`) is what the `lod < 0` path has always used on gfx90a, and the non-mipmapped hardware tests passed on MI250X at `58c182bc`.
+
+### Device code, independently compiled
+Built `warp.so` from `d6123863` (`python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath`, ROCm 10.2.0 wheels, "Warp build succeeded"). Took the generated `test_texture` module source from the kernel cache of the run below and compiled it with `wp_hip_compile_program` (ctypes) against the fork's `warp/native` and against a copy with the `189e2531` `texture.h`; disassembled with the SDK's `llvm-objdump -d --mcpu=<target>`.
+
+| Target | `189e2531` header: `image_sample`, instructions | `d6123863` header |
+|---|---|---|
+| gfx90a | 9, 60,224 | 16, 60,437 |
+| gfx942 | 0, 60,047 | identical disassembly |
+| gfx1100 | 47 (10 `image_sample_l`, 37 `image_sample_lz`), 27,143 | identical disassembly |
+
+Per function on gfx90a: the five out-of-line `wp::texture_sample` helpers (float 2D; vec2f, vec4f x 1D, 2D) go 1 -> 2 `image_sample`, `sample_texture1d_mipmap` 1 -> 2, `sample_texture1d_f_with_lod` 2 -> 3, `sample_texture1d_f_at_centers` stays 1. This agrees with the porter's session 9 table (instruction totals differ slightly because this run's module hash differs). gfx90a has only plain `image_sample`; no `_l`/`_lz` appear, as expected. Other AMD targets and Windows (the non-gfx90a `WP_TEX*D_LOD` expands to the original `tex*DLod` call) are unchanged; the CUDA side never compiles the fallback branch, and the `#if WP_ENABLE_HIP` host block changed only in its comment (mi355 nvcc check owed at `d6123863`, as the porter's handoff says).
+
+### Software per-level storage (1D, 2D), unchanged since `189e2531` and re-read
+`level_bytes`/`level_dim` (`texture_software.cpp`) count height and depth 0 as 1 and halve each dimension per level, clamped at 1; the `wp::Texture` constructor (`texture.h:107-116`) uses height 1 below ndim 2 and depth 1 below ndim 3, so `mip_offsets` equal the software allocation's level offsets, and `wp_texture_software_object_create` points `mip_data[l]` at `texels + mip_offsets[l]`. Each level view's upload is a dense `width_bytes * rows` copy that passes the pitch check.
+
+### Test and run
+- `test_texture_lod_ignored_without_mipmaps` (all devices) samples single-level 1D and 2D textures of 1, 2 and 4 channels, LINEAR, at lod 0.0 and 1.5 and compares with the no-lod sample. It compares against the plain sample rather than also the CPU result that Review 2026-12-01 suggested; the plain sample's correctness is covered by the existing non-mipmapped tests on every device, so this is enough. At `189e2531` the gfx90a lod side returned a register value, so the test would have failed there.
+- gfx942, source tree (`PYTHONPATH=<src>`), fresh `WARP_CACHE_PATH`, under `utils/timeit.sh warp-1.15 test`: `python -m warp.tests -s autodetect -p test_texture.py` -> **Ran 136 tests in 8.9 s, OK (skipped=9)**; the new test passes on `cpu` and `cuda_0`. gfx942 samples every texture in software, so the gfx90a branch itself needs the MI250X validator.
+
+### Comments, message, records
+- `texture.cpp:207-209` and `texture.h:694-695`, `702-704` now give the corrected cause (no explicit-LOD image sample on gfx90a) and drop the "runtime bug" framing; the commit message says the routing is permanent. F2's code part is done.
+- Commit: title 61 characters, `[ROCm]` earned, `Signed-off-by` only, no `Co-Authored-By`, AI disclosure and a Test Plan with fenced commands. Branch contains `origin/release-1.15`. `python3 utils/jargon.py --port warp-1.15`: clean.
+- Deferral `hip-gfx90a-mipmapped-array-sampling-wrong`: summary amended correctly; its `component` field still reads `clr` (the tool cannot change it). A trunk session or person should set it to the compiler / HIP headers. The public correction of ROCm/rocm-systems#17143 stays jeff's decision (draft in Review 2026-12-01, F2).
+
+### Owed next
+gfx90a validator at `d6123863` (the 7 mipmap tests of `58c182bc` and the new test on MI250X; `AMD_LOG_LEVEL=3` on a mipmap test should show no `hipMipmappedArrayCreate`), revalidation on the other platforms as `moatlib` derives, and the mi355 nvcc check at `d6123863`.
