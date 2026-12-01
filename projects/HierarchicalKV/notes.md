@@ -1338,3 +1338,10 @@ If Jeff rules that the workaround ships anyway, it lands as one commit on top of
 4. If (i) hangs, put its source and result into the issue draft.
 
 Logs (container-local, not committed): `agent_space/hang/real/` (`summary.txt`, `single-*`, `wa-1-*`, `d1-wa-{A,B}.log` (rocgdb and gdb captures), `d1-wa-samples.txt`, `d1-B.hiplog_*` (641 MB HIP log), `q2-base-1-*`, `q3-base-1-*`, `e1-*`, `e2-*`, `sampler.txt`), `agent_space/cost/` (`bench-{base,wa}-{1,2,3}/`, `suite-wa-1/`, `compare.txt`, `progress.txt`), `agent_space/logs/` (builds).
+
+## Jeff Daily's rulings of 2026-12-01 on the 2026-11-30 porter round
+
+- Workaround: dropped. It does not fix the two-process hang and costs up to 17% on dual-bucket mixes. Nothing was committed; `moat-port` stays at 4033ed6.
+- Wave32 gate: no waiver and no `set-blocked` for gfx1201. The hang has been seen only on the gfx1201 host's cards, not on every wave32 system, so it needs a root cause, not a gate decision. linux-gfx1100 has never been validated and is the wave32 platform to run next, including whether the two-process pair hangs there at all.
+- ROCm report: first a standalone reproducer (two processes, no HierarchicalKV; start from the `CHURN` variant of `lockrepro.cpp`, then `NOSPIN` and `PAGEABLE`), aimed at a root cause: which runtime or firmware condition (queue oversubscription at `GPU_MAX_HW_QUEUES` 10 on 4 hardware slots, the tiny-call burst) leaves packets pending with no waves resident. The issue draft is shown to Jeff only after that.
+- Card PCI 0000:e3:00.0: reset with Jeff's approval on 2026-12-01 through debugfs `amdgpu_gpu_recover` (`GPU reset(4) succeeded!`, `device wedged, but recovered through reset`), with no KFD process on the host beforehand.
