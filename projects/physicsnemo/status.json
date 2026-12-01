@@ -2,13 +2,13 @@
   "schema_version": 3,
   "name": "physicsnemo",
   "upstream_url": "https://github.com/NVIDIA/physicsnemo",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/physicsnemo",
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "awaiting-fork",
+  "stage": "screened",
   "adopted_at": "2026-11-12T16:29:57Z",
-  "updated_at": "2026-11-12T21:47:04Z",
+  "updated_at": "2026-12-01T20:05:50Z",
   "head_sha": null,
   "depends_on": [
     "warp"
