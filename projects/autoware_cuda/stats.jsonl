@@ -81,3 +81,6 @@
 {"kind":"phase","ts":"2026-11-25T21:42:41Z","phase":"test","seconds":278.421,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261125-125938-fix8-autoware-cuda-b-prompt/scripts/test_ws.sh"}
 {"kind":"session","ts":"2026-11-30T19:54:08Z","epoch":1796068448.017547,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-11-30T20:01:53Z","epoch":1796068913.191483,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-01T21:18:22Z","epoch":1796159902.036325,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-01T21:23:23Z","phase":"compile","seconds":28.801,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261201-131458-fix10-autoware-cuda-prompt/scripts/build_ws.sh"}
+{"kind":"phase","ts":"2026-12-01T21:29:17Z","phase":"test","seconds":348.993,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261201-131458-fix10-autoware-cuda-prompt/scripts/test_ws.sh"}

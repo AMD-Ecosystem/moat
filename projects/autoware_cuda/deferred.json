@@ -41,25 +41,31 @@
       "id": "autoware-lamp-recognizer-declared-output-shape",
       "kind": "other",
       "component": null,
-      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). traffic_light_lamp_recognizer_comlops.onnx (HF AutowareFoundation/traffic_light_classifier v4.0) declares output 030_route [N, 7, 256, 256] but computes [N, 48, 64, 64]. On the MIGraphX backend at 9c62b4e TrtCommon constructs and reports the declared [-1, 7, 256, 256]; setup() with profile 000_net N 1/4/8 fails: 'Fail to build engine: Compiled program has shape [4, 48, 64, 64] for output 030_route, which does not match its dimensions [-1, 7, 256, 256] as reported for the model'. TensorRT: onnx-tensorrt ModelImporter.cpp:849-880 marks each graph output after checking only its data type, never the declared shape, so the engine reports the computed [-1, 48, 64, 64] and builds (read in the source, not run on TensorRT). Smallest option that would match: at construction, where the parse gives an output the declared rank but contradicts a declared fixed length that does not follow a dynamic input dimension, report the parse's length with a WARNING naming the output and both shapes (one loop in outputDims plus a test model with a wrong declared shape); the per-program check guards every other shape as now. Alternative with no backend change: the consumer (autoware_universe traffic_light_classifier, cnn_lamp_recognizer.cpp) uses a model whose declared output shape is corrected.",
+      "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). traffic_light_lamp_recognizer_comlops.onnx (HF AutowareFoundation/traffic_light_classifier v4.0) declares output 030_route [N, 7, 256, 256] but computes [N, 48, 64, 64]. On the MIGraphX backend at 9c62b4e TrtCommon constructs and reports the declared [-1, 7, 256, 256]; setup() with profile 000_net N 1/4/8 fails: 'Fail to build engine: Compiled program has shape [4, 48, 64, 64] for output 030_route, which does not match its dimensions [-1, 7, 256, 256] as reported for the model'. TensorRT: onnx-tensorrt ModelImporter.cpp:849-880 marks each graph output after checking only its data type, never the declared shape, so the engine reports the computed [-1, 48, 64, 64] and builds (read in the source, not run on TensorRT). Smallest option that would match: at construction, where the parse gives an output the declared rank but a length other than a declared numeric (not symbolic) dimension, report the parse's length with a WARNING naming the output and both shapes (one loop in outputDims plus a test model with a wrong declared shape); the per-program check guards every other shape as now. This model's input is dynamic, so the construction parse is at a default length (1): the option trusts a parse at length 1 for a dynamic-input model, which the 2026-11-30 ruling (a) and the 'do not infer constancy by parsing at a few values' rule avoid; a declared numeric dimension that in fact follows the dynamic input would be reported with its length at 1 and every other shape refused by the per-program check. Alternative with no backend change: the consumer (autoware_universe traffic_light_classifier, cnn_lamp_recognizer.cpp) uses a model whose declared output shape is corrected.",
       "refs": [
         "projects/autoware_cuda/notes.md#porter-round-2-fixes-seventh-pass"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-30T19:51:15Z",
-      "decided": {
-        "choice": "defer",
-        "by": "Jeff Daily",
-        "at": "2026-12-01T21:13:58Z",
-        "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
-      },
       "summary_history": [
         {
           "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). traffic_light_lamp_recognizer_comlops.onnx (HF AutowareFoundation/traffic_light_classifier v4.0) declares output 030_route [N, 7, 256, 256] but computes [N, 48, 64, 64]. On the MIGraphX backend at 9c62b4e TrtCommon constructs and reports the declared [-1, 7, 256, 256]; setup() with profile 000_net N 1/4/8 fails: 'Fail to build engine: Compiled program has shape [4, 48, 64, 64] for output 030_route, which does not match its dimensions [-1, 7, 256, 256] as reported for the model'. TensorRT: onnx-tensorrt ModelImporter.cpp:849-880 marks each graph output after checking only its data type, never the declared shape, so the engine reports the computed [-1, 48, 64, 64] and builds (read in the source, not run on TensorRT). Smallest option that would match: at construction, for a static-input dimension where the parse contradicts a declared fixed length at the same rank, report the parse's length with a WARNING naming the output and both shapes (one loop in outputDims plus a test model with a wrong declared shape); the per-program check guards every other shape as now. Alternative with no backend change: the consumer (autoware_universe traffic_light_classifier, cnn_lamp_recognizer.cpp) uses a model whose declared output shape is corrected.",
           "by": "porter agent, fleet job mi300c-20261130-112231-fix9",
           "at": "2026-11-30T19:51:36Z",
           "reason": "the option's condition read 'a static-input dimension', which is unclear; it is a declared fixed length that does not follow a dynamic input dimension"
+        },
+        {
+          "summary": "Known limit of round 2 (Jeff Daily's ruling of 2026-11-30). traffic_light_lamp_recognizer_comlops.onnx (HF AutowareFoundation/traffic_light_classifier v4.0) declares output 030_route [N, 7, 256, 256] but computes [N, 48, 64, 64]. On the MIGraphX backend at 9c62b4e TrtCommon constructs and reports the declared [-1, 7, 256, 256]; setup() with profile 000_net N 1/4/8 fails: 'Fail to build engine: Compiled program has shape [4, 48, 64, 64] for output 030_route, which does not match its dimensions [-1, 7, 256, 256] as reported for the model'. TensorRT: onnx-tensorrt ModelImporter.cpp:849-880 marks each graph output after checking only its data type, never the declared shape, so the engine reports the computed [-1, 48, 64, 64] and builds (read in the source, not run on TensorRT). Smallest option that would match: at construction, where the parse gives an output the declared rank but contradicts a declared fixed length that does not follow a dynamic input dimension, report the parse's length with a WARNING naming the output and both shapes (one loop in outputDims plus a test model with a wrong declared shape); the per-program check guards every other shape as now. Alternative with no backend change: the consumer (autoware_universe traffic_light_classifier, cnn_lamp_recognizer.cpp) uses a model whose declared output shape is corrected.",
+          "by": "porter agent, fleet job mi300c-20261201-131458-fix10",
+          "at": "2026-12-01T21:22:17Z",
+          "reason": "Review 2026-11-30 finding 7: 'a declared fixed length that does not follow a dynamic input dimension' cannot be decided from the model (it means a declared numeric dimension), and the option did not say it re-trusts a construction parse at length 1 for a dynamic-input model",
+          "ruling_cleared": {
+            "choice": "defer",
+            "by": "Jeff Daily",
+            "at": "2026-12-01T21:13:58Z",
+            "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
+          }
         }
       ]
     },
