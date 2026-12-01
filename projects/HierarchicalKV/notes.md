@@ -1600,3 +1600,17 @@ After the third stall both processes were stopped with SIGTERM and exited. A tri
 
 Ready queues of every process get GPU time when queues are oversubscribed, and stopping processes leaves the GPU usable.
 ====
+
+## Host kernel log for the 2026-12-01 stalls (read from the primary over ssh, 2026-12-01 18:17 EST)
+
+The job container could not read `dmesg` or debugfs; the host can (`sudo -n dmesg -T`, host clock EST, the job logged UTC). After the 16:58:59 reset (`GPU reset(4) succeeded!`), the only kernel messages for PCI 0000:e3:00.0 are:
+
+```
+[Tue Dec  1 17:30:37 2026] amdgpu 0000:e3:00.0: MES(0) failed to respond to msg=REMOVE_QUEUE
+[Tue Dec  1 17:35:41 2026] amdgpu 0000:e3:00.0: MES(0) failed to respond to msg=REMOVE_QUEUE
+[Tue Dec  1 17:35:45 2026] amdgpu 0000:e3:00.0: MES(0) failed to respond to msg=REMOVE_QUEUE
+[Tue Dec  1 17:39:54 2026] amdgpu 0000:e3:00.0: MES(0) failed to respond to msg=REMOVE_QUEUE
+[Tue Dec  1 17:39:54 2026] workqueue: copy_context_work_handler [amdgpu] hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+```
+
+So the MES firmware scheduler stopped answering queue-removal requests during the stalled pairs (17:39:54 EST = 22:39:54 UTC, two minutes before the job's trivial-kernel checks began failing at 22:41:50 UTC). This supports the job's MES-firmware attribution over HIP/CLR or ROCr. The other kernel messages in the window (`No more SDMA queue to allocate (16 total queues)` / `DQM create queue type 1 failed. ret -12`) are on PCI 0000:06:00.0, another session's job, not this card. At 18:17 no KFD process was running on the host; `amdgpu_fence_info` for e3:00 shows every ring's last signaled fence equal to its last emitted fence (nothing pending in the kernel rings; MES-managed user queues are not listed there).
