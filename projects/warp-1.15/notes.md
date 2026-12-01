@@ -1855,3 +1855,12 @@ Requested by jeff Daily. AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, wave64, 
 - CUDA gate at `58c182bc`: already recorded in "CUDA compile check (mi355), 58c182bc" (nvcc 12.8, build_lib and CMake builds succeed); not repeated. C++ examples: earlier gfx950 validators did not run them, so not run.
 
 Scripts (container-local, `<job>/w115/scripts/`): `build.sh <tree> <jobs> <wheel dir>` (the two commands above), `run.sh` (above), `smoke.py` (one kernel, a torch op, `import pxr`).
+
+## Ruling on the per-step allocation cost (jeff, 2026-11-30)
+
+Context: AMD-Ecosystem/warp#40 follow-up; mujoco_warp at 4096 worlds spends about 0.55 s/step in HIP's pool returning 17.5 GiB to the driver every step because `hipMemPoolAttrReleaseThreshold` is ignored (ROCm/rocm-systems#11690). ROCm/rocm-systems PR #15723, measured on MI300X (warp-1.14 notes, "PR #15723 measured on MI300X"), makes a 64 GiB threshold work: 554 -> 33 ms/step.
+
+Ruling: "(a) now, with (b) as the fallback. decline (c). For (b), consider reusing pytorch's caching allocator since it is designed with graph capture in mind today."
+- (a): set a release threshold on HIP devices by default once a ROCm release carrying the #15723 fix ships (a small HIP-only change); nothing added now.
+- (b), fallback if the fix does not ship or does not cover this pattern: a caching allocator for HIP devices. Design input from jeff: consider reusing PyTorch's caching allocator (designed for graph capture: private pools per capture, stream-ordered reuse) rather than writing a new one.
+- (c) declined: `runtime.driver_version` stays `None` on HIP (it means the CUDA driver version; reporting a HIP version there would misinform every caller, not only mjlab).
