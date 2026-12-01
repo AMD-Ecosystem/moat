@@ -1172,3 +1172,23 @@ Wall-clock: HIP build ~2 min, test suite 2x ~76s, CUDA compile-check build ~2 mi
 ## Record correction 2026-12-01 (checkup session, jeff's ruling)
 
 head_sha was a0c404b71a19, a pre-rebase copy of the same 10 ROCm commits; the branch was rebased onto newer master as 5e660960 (same commit series, two more upstream commits underneath), which is what stotko/stdgpu#484 shipped and what moat-port holds. jeff ruled to correct the record: `advance-head stdgpu 5e660960...`. Upstream squash-merged #484 as 22599cfd, whose tree equals 5e660960's (c1f863d13b56); `accept-squash` recorded it as published_sha. No follow-up work exists. Platforms owe revalidation at 5e660960 because the old head cannot be classified against.
+
+## Review 2026-12-01 (linux-gfx90a, delta-ported after the record correction)
+
+Scope: the old head a0c404b7 does not exist in any clone, so `git diff <reviewed_sha>...HEAD` is impossible. Reviewed instead what changed between the series as recorded and as shipped, plus a full fault-class sweep of the ROCm diff at 5e660960.
+
+```bash
+git -C projects/stdgpu/src fetch upstream   # https://github.com/stotko/stdgpu
+git rev-parse 5e660960^{tree} 22599cfd^{tree}   # both c1f863d13b560243600b6636eea8c4ce0e6f50c6
+git log --format='%h %p %s' -1 22599cfd         # parent be34e483 (squash of #484)
+git log --oneline 0bebd1f5..5e660960            # 2 upstream commits + 10 [ROCm] commits
+git diff --name-only 0bebd1f5 be34e483 | sort > up; git diff --name-only be34e483 5e660960 | sort > rocm; comm -12 up rocm   # empty
+python3 utils/jargon.py --port stdgpu           # clean
+```
+
+- Tree identity: 5e660960 and upstream squash 22599cfd have the same tree (c1f863d1), and 22599cfd's parent is be34e483, so `git diff be34e483 5e660960` is exactly what upstream merged (15 files, +494/-136).
+- The two upstream commits under the rebase touch nothing the port depends on: be34e483 (dependabot) bumps actions/checkout and codecov-action 6->7 in `.github/workflows/{coverage,docs,lint,tests}.yml`; 2bfbc513 makes `-Dthrust_ROOT` absolute in six `tools/backend/*openmp*.sh` scripts. The file sets of the upstream range and the ROCm series are disjoint, and the port uses neither file group (the HIP build and tests go through CMake directly).
+- Fault-class sweep of the ROCm diff, no findings: `hip/execution.h` `warp_convergent_execute` uses the 64-bit `__activemask()`, `__ffsll` and `1ull << elected`, correct on wave32 and wave64, and derives the lane from the linear thread id modulo `warpSize` (no literal 32); the CUDA and OpenMP backends are passthroughs; `execution.h` includes `execution_detail.cuh` only under `STDGPU_DETAIL_IS_DEVICE_COMPILED`, which is 0 for g++ TUs in the CUDA build and always 1 for OpenMP, so the CUDA host-TU regression fixed in the 2026-07-02 round stays fixed; the `numeric_detail.h` host fold is `STDGPU_BACKEND_HIP`-guarded and device-policy-only, and its `device_vector` is fully written by `thrust::transform` before it is read; `LANGUAGE HIP` markings are guarded on `STDGPU_BACKEND_HIP`.
+- Commit hygiene (not actionable): two intermediate titles exceed 72 chars (178879c, 74; 07529ae, 73). Upstream squash-merged the series as 22599cfd (71 chars), so neither title reached upstream history, and the PR is merged with moat-port frozen.
+
+Verdict: review-passed at 5e660960.
