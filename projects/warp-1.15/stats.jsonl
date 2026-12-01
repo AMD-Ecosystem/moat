@@ -141,3 +141,8 @@
 {"kind":"phase","ts":"2026-12-01T00:39:53Z","phase":"test","seconds":22.102,"exit":0,"cmd":"bash agent_space/run.sh utils2 -s autodetect -p test_utils.py"}
 {"kind":"session","ts":"2026-12-01T00:45:13Z","epoch":1796085913.643431,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-01T00:52:39Z","epoch":1796086359.345852,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-01T01:13:36Z","phase":"compile","seconds":0.018,"exit":2,"cmd":"python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/mi300-20261130-165724-warp115-porter9/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx942 -j 56 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-01T01:14:52Z","phase":"compile","seconds":70.949,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300-20261130-165724-warp115-porter9/moat/projects/warp-1.15/src && python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/mi300-20261130-165724-warp115-porter9/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx942 -j 56 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-01T01:15:01Z","phase":"compile","seconds":4.696,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300-20261130-165724-warp115-porter9/moat/projects/warp-1.15/src && python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64"}
+{"kind":"phase","ts":"2026-12-01T01:15:22Z","phase":"test","seconds":10.806,"exit":0,"cmd":"agent_space/p9/run.sh tex -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-01T01:28:31Z","phase":"test","seconds":779.285,"exit":0,"cmd":"agent_space/p9/run.sh full -s autodetect"}

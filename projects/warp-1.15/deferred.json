@@ -162,14 +162,22 @@
       "id": "hip-gfx90a-mipmapped-array-sampling-wrong",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "On gfx90a (MI250X, ROCm 10.2 wheels, HIP 7.17) a hipMipmappedArray texture samples wrong values with every call returning hipSuccess: tex1DLod on a 16-texel float 1D mipmapped array returns 0.0625 (1/16) for every texel at every lod (1 or 5 levels), and plain tex1D on a 5-level array reads the smaller levels laid over the start of level 0. Standalone reproducer mip1d.hip in warp-1.15 notes (Validation 2026-12-01, linux-gfx90a); through Warp, test_texture.py mipmap tests fail on 1D and 2D (hardware path), 3D (software sampler) passes.",
+      "summary": "HIP 7.17 (ROCm 10.2), gfx90a (MI250X): hipcc accepts tex1DLod/tex2DLod (and anything lowering to llvm.amdgcn.image.sample.l/.lz/.b) for gfx90a with no diagnostic and exit 0, and emits nothing for the call: a kernel whose body is out[0] = tex1DLod<float>(t, u, lod) compiles to a bare s_endpgm (hipcc --offload-arch=gfx90a -O2 --cuda-device-only -S), so the program reads whatever was in a register. gfx90a has no explicit-LOD image sample, and the same intrinsic in IR compiled directly (clang -target amdgcn-amd-amdhsa -mcpu=gfx90a) is refused with 'requested image instruction is not supported on this GPU'. The reportable defect is the silent drop: it should be a compile error, or the HIP headers should mark these functions unavailable for gfx90a as they mark the whole texture API on gfx942. Component: compiler (llvm-project AMDGPU) or HIP headers, not clr. Plain tex1D compiles to image_sample with implicit-derivative LOD (image_sample_lz on gfx1100), which likely explains the level mix-up seen on a 5-level mipmapped array (inferred, not proven on hardware). warp-1.15 samples mipmapped 1D/2D textures in software on gfx90a permanently and ignores lod on single-level hardware textures there. Reproducer lod.hip in warp-1.15 notes (Review 2026-12-01, porting session 9); first reported as a runtime fault in ROCm/rocm-systems#17143, whose diagnosis needs correcting.",
       "refs": [
         "projects/warp-1.15/notes.md#validation-2026-12-01-linux-gfx90a-58c182bc"
       ],
       "status": "filed",
       "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17143",
       "created_at": "2026-12-01T00:14:10Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "On gfx90a (MI250X, ROCm 10.2 wheels, HIP 7.17) a hipMipmappedArray texture samples wrong values with every call returning hipSuccess: tex1DLod on a 16-texel float 1D mipmapped array returns 0.0625 (1/16) for every texel at every lod (1 or 5 levels), and plain tex1D on a 5-level array reads the smaller levels laid over the start of level 0. Standalone reproducer mip1d.hip in warp-1.15 notes (Validation 2026-12-01, linux-gfx90a); through Warp, test_texture.py mipmap tests fail on 1D and 2D (hardware path), 3D (software sampler) passes.",
+          "by": "warp-1.15 porter (Claude), session 9, for jeff Daily",
+          "at": "2026-12-01T01:17:44Z",
+          "reason": "Review 2026-12-01 (F1, F2): the old text blamed the runtime's mipmapped arrays (clr). The constant tex1DLod result is the compiler emitting nothing for the call on gfx90a, which has no explicit-LOD image sample; it fails the same way on a 1-level array, so it is not a mipmapped-array defect. The level mix-up with plain tex1D on a 5-level array is most likely implicit-derivative level selection (tex1D compiles to image_sample on gfx90a, image_sample_lz on gfx1100), inferred from the ISA. Component is the compiler or the HIP headers, not clr; this tool cannot change the component field."
+        }
+      ]
     }
   ]
 }

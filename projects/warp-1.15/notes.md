@@ -2643,3 +2643,58 @@ index 0dc6ffa2..ad79977e 100644
      if (stream_info) {
          // release stream info
 ```
+## Porting session 9 (2026-12-01, linux-gfx942 MI300X, porter): F1 and F2 of Review 2026-12-01
+
+Requested by jeff Daily. Entered `porting` from `changes-requested` with `set-state warp-1.15 linux-gfx942 porting` (lock taken normally, no takeover). `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0` on every GPU run, `amd-smi process -g 0` empty before the runs, no process stopped. Nothing posted on GitHub; the public correction of ROCm/rocm-systems#17143 stays with the coordinator and jeff (draft in Review 2026-12-01, F2).
+
+### Commit
+`d6123863` `[ROCm] Ignore lod on single-level hardware textures on gfx90a` (61 characters, on `189e2531`, `-s`, "Authored with Claude.", no trailer). clang-format 22.1.2 (`--dry-run -Werror` on `texture.h`/`texture.cpp`), `ruff format --check` and `ruff check` on `test_texture.py`, `jargon.py --port warp-1.15` and `prose.py` on the body: all clean. Pushed `189e2531..d6123863` to `release/1.15.0.amd0` (`git ls-remote` shows `d6123863`); `advance-head` done. The message carries the corrected cause (F2).
+- F1, `warp/native/texture.h`: new `WP_TEX1D_LOD`/`WP_TEX2D_LOD` macros: under `__HIP_DEVICE_COMPILE__ && __gfx90a__` they expand to `tex1D<T>(obj, u)`/`tex2D<T>(obj, u, v)` (lod dropped), elsewhere to the `tex1DLod`/`tex2DLod` call. Used only in the six untagged hardware calls inside the `WP_TEXTURE_SOFTWARE_FALLBACK` branch (float, vec2f, vec4f x 1D, 2D), the only hardware path gfx90a compiles since `189e2531`. The non-fallback branch (CUDA, other AMD targets) is textually unchanged, so CUDA's preprocessed text is unchanged too (the macro definitions vanish in preprocessing and CUDA never reaches the fallback branch).
+- F2: comments in `texture.h` (macro block and the fallback comment) and `texture.cpp:207-209` now say gfx90a has no image sample instruction with an explicit level of detail (`tex1DLod`/`tex2DLod` compile to nothing for it), so its mipmapped textures are sampled in software (permanent, not waiting on a HIP fix; the session-8 "gate on the fixed HIP version" plan is withdrawn) and single-level hardware textures ignore lod.
+- Test, `warp/tests/cuda/test_texture.py`: `test_texture_lod_ignored_without_mipmaps`, all devices (CPU and every GPU, CUDA included). Six kernels (`sample_texture{1d,2d}_{f,v2,v4}_with_lod`) sample a single-level LINEAR-filtered random 1D (16) and 2D (8x16) texture of 1, 2 and 4 channels off texel centers, without lod and with lod 0.0 and 1.5, and assert the lod result equals the plain one (`atol=1e-6`). Covers all six hardware helpers changed. The plain result's agreement with the CPU is already covered by the existing channel tests.
+
+### Diagnosis reproduced on this host (HIP 7.17, ROCm 10.2.0 wheels)
+- `agent_space/p9/lod.hip` (container-local): `k_lod` = `out[0] = tex1DLod<float>(t, u, lod)`, `k_plain` = `tex1D`. `hipcc --offload-arch=gfx90a -O2 --cuda-device-only -S`: exit 0, no diagnostic; `k_lod` is only `s_endpgm`, `k_plain` is `image_sample` + `global_store_dword`. For gfx1100: `image_sample_l` and `image_sample_lz`.
+- `llvm.amdgcn.image.sample.l.1d.f32.f32` in IR, `clang -target amdgcn-amd-amdhsa -mcpu=gfx90a -O2 -S`: `error: ... requested image instruction is not supported on this GPU`.
+
+### Build and runs (gfx942, MI300X)
+- Job venv: `rocm[devel,device-gfx942,device-gfx90a]==10.2.0`, `torch[device-gfx942]==2.15.0+rocm10.2.0`, numpy 1.26.4, usd-core, build, jinja2, clang-format 22.1.2, ruff (`--index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple`), `rocm-sdk init`.
+- Clone with LFS: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git lfs pull` (67 LFS files).
+- Under `utils/timeit.sh warp-1.15 compile`: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath` ("Warp build succeeded"), `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,224,123 bytes, sha256 `d193faee...90225ea` (built from the working tree before the commit; same content as `d6123863`). `pip install --force-reinstall --no-deps`; runs from `<job>/run` outside the tree, `warp.__file__` asserted in site-packages, fresh `WARP_CACHE_PATH` per run.
+
+| Run | Result |
+|---|---|
+| `-s autodetect -p test_texture.py` | Ran 136 in 9.5 s, **OK (skipped=9)**; the new test passes on `cpu` and `cuda_0` |
+| `-s autodetect` (full suite) | Ran 8170 in 771.0 s, **OK (skipped=115)** |
+
+- Texture tests in the full suite: 127 ok, 9 skipped (the image-hardware-only interop/surface tests, as before). `Warp CUDA error` lines: 12, the same expected set as earlier gfx942 runs. The intermittent hipCUB partial-bit-range sort failure of session 8 did not recur.
+- On gfx942 every texture is sampled in software, so the gfx942 run shows the new test and that nothing broke; the gfx90a hardware path is shown by the disassembly below and needs the MI250X validator.
+
+### gfx90a device code (Warp's HIP compile path)
+`wp_hip_compile_program` from the installed `warp.so` (ctypes, `agent_space/p9/xcompile.py`), on the generated `test_texture` CUDA module source (with the new kernels), for gfx90a, gfx942 and gfx1100, against the installed (new) headers and against a copy with the `189e2531` `texture.h`; disassembled with the SDK's `llvm-objdump -d`.
+
+| Target | `189e2531` header | `d6123863` header |
+|---|---|---|
+| gfx90a | 9 `image_sample`, 60,448 instructions | 16 `image_sample`, 60,469 instructions |
+| gfx942 | 0, 60,031 | identical disassembly |
+| gfx1100 | 47, 27,143 | identical disassembly |
+
+Per function on gfx90a, old -> new `image_sample` count: each of the six out-of-line `wp::texture_sample` helpers (float 2D; vec2f, vec4f x 1D, 2D) 1 -> 2; kernels `sample_texture1d_mipmap` (lod only) 1 -> 2, `sample_texture1d_f_with_lod` (plain + lod, float 1D inlined) 2 -> 3, `sample_texture1d_f_at_centers` (no lod) 1 -> 1. In the old `texture_sample<float>(texture2d_t, ...)` the untagged branch tests `lod` (`v_cmp_ngt_f32 vcc, 0, v5`), and its `lod >= 0` side is an empty exec region (`s_xor_b64` then `s_or_saveexec_b64` back to back); only the `lod < 0` side has the readfirstlane waterfall and `image_sample`. In the new one both sides have a waterfall and an `image_sample`. So no hardware branch on gfx90a is empty any more.
+
+### For the gfx90a validator (MI250X)
+Expected at `d6123863`: `test_texture_lod_ignored_without_mipmaps_cuda_0` passes (it would have failed at `189e2531`: the lod side returned register garbage), the 7 mipmap failures of `58c182bc` pass through the software sampler (fixed by `189e2531`, not yet run on MI250X), and every other texture test still passes.
+
+### CUDA handoff (mi355, nvcc), owed at `d6123863`
+Replaces the one owed at `189e2531` (done in "CUDA compile check (mi355), 189e2531"). The change must be HIP-only apart from the new shared test. On the mi355 host, a fresh clone at `d6123863` and at `189e2531`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64
+cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda && cmake --build _build/cmake
+```
+then `cuda_pp.sh` (warp-1.14 session 19) for both. Expected: every preprocessed CUDA unit (device and host) byte-identical between `189e2531` and `d6123863` after line normalization (the `WP_TEX*D_LOD` macros are used only inside the `WP_TEXTURE_SOFTWARE_FALLBACK` branch, which CUDA never compiles); host `texture.cpp` differs only in a comment (no line count change, so not even `__LINE__`). The new Python test `test_texture_lod_ignored_without_mipmaps` is owed on the V100 with the earlier runtime lists: it samples single-level 1D/2D textures with `lod` 0.0 and 1.5 and expects the no-lod result (CUDA clamps the LOD to the single level).
+
+### Records
+- Deferral `hip-gfx90a-mipmapped-array-sampling-wrong` summary amended with `deferred.py amend`: the reportable defect is hipcc / the HIP headers silently dropping `tex*DLod` for gfx90a (component: compiler or HIP headers). `deferred.py amend` changes only the summary, so the record's `component` field still reads `clr`; the summary says the right component, and fixing the field is a trunk-side tool change or a person's edit.
+- Fork clone: moved git-lfs's `pre-push` to `pre-push.lfs-original` and installed the fork hook with `protect-fork` before pushing (as in session 8). This commit adds no LFS object.
+
+### Stage
+Built and pushed; stage moves to `ported` for review of the delta `189e2531..d6123863`.
