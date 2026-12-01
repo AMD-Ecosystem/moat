@@ -1168,3 +1168,7 @@ cmake --build build-cuda --parallel $(nproc)
 **Verdict:** VALIDATED at the real fork tip 5e66096 -- linux-gfx90a revalidate -> completed. `set-state` will stamp `validated_sha` from the current (phantom) `head_sha` field for consistency with the other already-`completed` platforms' records; see the head_sha discrepancy section above for what to fix and how, next time anyone touches this project's `status.json`.
 
 Wall-clock: HIP build ~2 min, test suite 2x ~76s, CUDA compile-check build ~2 min. Well under budget.
+
+## Record correction 2026-12-01 (checkup session, jeff's ruling)
+
+head_sha was a0c404b71a19, a pre-rebase copy of the same 10 ROCm commits; the branch was rebased onto newer master as 5e660960 (same commit series, two more upstream commits underneath), which is what stotko/stdgpu#484 shipped and what moat-port holds. jeff ruled to correct the record: `advance-head stdgpu 5e660960...`. Upstream squash-merged #484 as 22599cfd, whose tree equals 5e660960's (c1f863d13b56); `accept-squash` recorded it as published_sha. No follow-up work exists. Platforms owe revalidation at 5e660960 because the old head cannot be classified against.

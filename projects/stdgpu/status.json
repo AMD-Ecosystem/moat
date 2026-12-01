@@ -7,8 +7,8 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:23:31Z",
-  "updated_at": "2026-12-01T00:46:59Z",
-  "head_sha": "a0c404b71a19872c4d175f931378b74a682e3f09",
+  "updated_at": "2026-12-01T19:56:36Z",
+  "head_sha": "5e660960902821dbcb3b370b3e0cd2c66959bdea",
   "depends_on": [],
   "pr_url": "https://github.com/stotko/stdgpu/pull/484",
   "pr_number": 484,
@@ -138,5 +138,6 @@
     "by": "jeffdaily",
     "at": "2026-12-01T00:46:59Z",
     "note": "squash merge of stotko/stdgpu#484"
-  }
+  },
+  "reviewed_sha": "a0c404b71a19872c4d175f931378b74a682e3f09"
 }
