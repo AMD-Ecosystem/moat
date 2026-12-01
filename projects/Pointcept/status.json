@@ -7,16 +7,11 @@
   "priority": 0.0,
   "ext_type": "torch-extension",
   "adopted_at": "2026-06-08T13:34:12Z",
-  "updated_at": "2026-12-01T00:46:48Z",
+  "updated_at": "2026-12-01T20:01:09Z",
   "head_sha": "35af6263d690e567cff004e2cac456757faa26ea",
   "depends_on": [],
-  "pr_url": "https://github.com/Pointcept/Pointcept/pull/604",
-  "pr_number": 604,
-  "pr_opened_at": "2026-06-24T18:20:48Z",
-  "pr_merged_at": "2026-07-06T02:49:04Z",
   "porting": null,
   "waivers": {},
-  "pr_state": "merged",
   "license_spdx": "MIT",
   "upstream_repo_id": 617093311,
   "stage": "review-passed",
@@ -192,7 +187,6 @@
     "since": "2026-11-20T01:41:15Z",
     "at": "2026-11-20T01:42:52Z"
   },
-  "published_sha": "2b97e6e77a5ad731778f268ccea28ed684367b3f",
   "reviewed_sha": "35af6263d690e567cff004e2cac456757faa26ea",
   "pr_squash_accepted": {
     "from": "95f4a51cafc42523364ada3381e71a85a860cd68",
@@ -201,5 +195,17 @@
     "by": "jeffdaily",
     "at": "2026-12-01T00:46:48Z",
     "note": "squash merge of Pointcept/Pointcept#604"
-  }
+  },
+  "pr_history": [
+    {
+      "pr_url": "https://github.com/Pointcept/Pointcept/pull/604",
+      "pr_number": 604,
+      "pr_state": "merged",
+      "pr_opened_at": "2026-06-24T18:20:48Z",
+      "pr_merged_at": "2026-07-06T02:49:04Z",
+      "published_sha": "2b97e6e77a5ad731778f268ccea28ed684367b3f",
+      "archived_at": "2026-12-01T20:01:09Z"
+    }
+  ],
+  "pr_round": 2
 }
