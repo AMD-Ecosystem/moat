@@ -283,3 +283,25 @@
 {"kind":"phase","ts":"2026-12-01T22:51:45Z","phase":"test","seconds":13.993,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh utils2 -s autodetect -p test_utils.py"}
 {"kind":"phase","ts":"2026-12-01T22:51:59Z","phase":"test","seconds":13.58,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh utils3 -s autodetect -p test_utils.py"}
 {"kind":"session","ts":"2026-12-01T22:52:56Z","epoch":1796165576.044143,"event":"end","platform":"linux-gfx1201"}
+{"kind":"session","ts":"2026-12-01T22:07:55Z","epoch":1796162875.258198,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-01T22:10:57Z","phase":"compile","seconds":76.619,"exit":0,"cmd":"bash agent_space/v/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261201-140600-warp115-validate3/moat/projects/warp-1.15/src 56 /var/lib/jenkins/fleet/jobs/mi300-20261201-140600-warp115-validate3/w115/wheel"}
+{"kind":"phase","ts":"2026-12-01T22:24:47Z","phase":"test","seconds":803.443,"exit":3,"cmd":"bash agent_space/v/run.sh full -s autodetect"}
+{"kind":"phase","ts":"2026-12-01T22:25:19Z","phase":"test","seconds":3.566,"exit":0,"cmd":"bash agent_space/v/run.sh alone_fi2i -s autodetect -p test_async.py -k test_copy_fi2i_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth"}
+{"kind":"phase","ts":"2026-12-01T22:25:22Z","phase":"test","seconds":3.457,"exit":0,"cmd":"bash agent_space/v/run.sh alone_s2f_ -s autodetect -p test_async.py -k test_copy_s2f_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_Graph_AccessSrcDst"}
+{"kind":"phase","ts":"2026-12-01T22:25:26Z","phase":"test","seconds":3.722,"exit":0,"cmd":"bash agent_space/v/run.sh alone_s2i_ -s autodetect -p test_async.py -k test_copy_s2i_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_NoGraph_AccessDstSrc"}
+{"kind":"phase","ts":"2026-12-01T22:26:52Z","phase":"test","seconds":85.726,"exit":0,"cmd":"bash agent_space/v/run.sh async_file -s autodetect -p test_async.py"}
+{"kind":"phase","ts":"2026-12-01T22:32:25Z","phase":"test","seconds":332.988,"exit":0,"cmd":"bash agent_space/v/run.sh debug_tiles -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-12-01T22:32:38Z","phase":"test","seconds":11.862,"exit":0,"cmd":"bash agent_space/v/run.sh test_texture -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-01T22:32:43Z","phase":"test","seconds":5.552,"exit":0,"cmd":"bash agent_space/v/run.sh test_cluster_dim -s autodetect -p test_cluster_dim.py"}
+{"kind":"phase","ts":"2026-12-01T22:33:04Z","phase":"test","seconds":20.869,"exit":0,"cmd":"bash agent_space/v/run.sh test_utils -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-01T22:33:14Z","phase":"test","seconds":9.913,"exit":0,"cmd":"bash agent_space/v/run.sh test_streams -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-01T22:33:30Z","phase":"test","seconds":14.958,"exit":0,"cmd":"bash agent_space/v/run.sh test_bvh -s autodetect -p test_bvh.py"}
+{"kind":"phase","ts":"2026-12-01T22:33:55Z","phase":"test","seconds":25.554,"exit":0,"cmd":"bash agent_space/v/run.sh test_mesh_query_aabb -s autodetect -p test_mesh_query_aabb.py"}
+{"kind":"phase","ts":"2026-12-01T22:36:33Z","phase":"test","seconds":157.433,"exit":0,"cmd":"bash agent_space/v/run.sh large_1 -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-01T22:39:11Z","phase":"test","seconds":157.656,"exit":0,"cmd":"bash agent_space/v/run.sh large_2 -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-01T22:41:49Z","phase":"test","seconds":157.852,"exit":0,"cmd":"bash agent_space/v/run.sh large_3 -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-01T22:42:27Z","phase":"test","seconds":28.259,"exit":0,"cmd":"bash agent_space/v/run.sh test_copy -s autodetect -p test_copy.py"}
+{"kind":"phase","ts":"2026-12-01T22:52:40Z","phase":"test","seconds":603.035,"exit":1,"cmd":"bash agent_space/v/run.sh full2 -s autodetect --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261201-140600-warp115-validate3/w115/run/full2.xml"}
+{"kind":"phase","ts":"2026-12-01T22:52:56Z","phase":"test","seconds":2.949,"exit":0,"cmd":"bash agent_space/v/run.sh alone_c2s -s autodetect -p test_async.py -k test_copy_c2s_h2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone"}
+{"kind":"phase","ts":"2026-12-01T22:54:55Z","phase":"test","seconds":109.171,"exit":0,"cmd":"bash agent_space/v/cpp.sh /var/lib/jenkins/fleet/jobs/mi300-20261201-140600-warp115-validate3/cpp/tree"}
+{"kind":"session","ts":"2026-12-01T22:55:41Z","epoch":1796165741.727492,"event":"end","platform":"linux-gfx942"}
