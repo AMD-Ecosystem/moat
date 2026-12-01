@@ -6,10 +6,10 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "porting",
+  "stage": "delta-ported",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-01T22:11:30Z",
-  "head_sha": "2fb09b19127fdbd443256e62a508b35d165f8755",
+  "updated_at": "2026-12-01T22:28:34Z",
+  "head_sha": "de6abebef415e842ae06ffe3b7aa9e4b3ee42105",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -73,7 +73,7 @@
       "failed_sha": null,
       "started_at": "2026-11-20T21:35:00Z",
       "completed_at": "2026-12-01T21:04:38Z",
-      "updated_at": "2026-12-01T22:11:30Z",
+      "updated_at": "2026-12-01T22:28:34Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -165,14 +165,10 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-01T20:47:34Z",
-    "at": "2026-12-01T20:56:55Z"
+    "since": "2026-12-01T22:11:30Z",
+    "at": "2026-12-01T22:28:34Z"
   },
   "reviewed_sha": "2fb09b19127fdbd443256e62a508b35d165f8755",
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-01T22:11:30Z",
-    "holder": "c668d5895b24"
-  },
+  "porting": null,
   "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/1"
 }
