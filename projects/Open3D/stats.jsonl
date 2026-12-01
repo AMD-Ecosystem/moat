@@ -81,3 +81,11 @@
 {"kind":"session","ts":"2026-12-01T00:01:47Z","epoch":1796083307.407572,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-01T00:11:10Z","epoch":1796083870.254529,"event":"end","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-01T00:13:09Z","epoch":1796083989.258092,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-01T00:19:14Z","epoch":1796084354.456795,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-01T00:24:53Z","phase":"compile","seconds":278.556,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-01T00:25:16Z","phase":"test","seconds":0.478,"exit":0,"cmd":"bash agent_space/runtests.sh 600 --gtest_filter=*MemoryManager*"}
+{"kind":"phase","ts":"2026-12-01T00:25:30Z","phase":"test","seconds":4.862,"exit":0,"cmd":"bash agent_space/runtests.sh 900 --gtest_filter=*HashMap*:*VoxelBlockGrid*"}
+{"kind":"phase","ts":"2026-12-01T00:25:47Z","phase":"test","seconds":7.899,"exit":0,"cmd":"bash agent_space/runtests.sh 1200 --gtest_filter=HashMap/HashMapPermuteDevices.Reserve/*:HashMap/HashMapPermuteDevices.InsertComplexKeys/*:HashMap/HashMapPermuteDevices.MultivalueInsertion/*:HashMap/HashMapPermuteDevices.HashSet/*:HashMap/HashMapPermuteDevices.InsertNoCapacitySlack/* --gtest_repeat=30 --gtest_break_on_failure"}
+{"kind":"phase","ts":"2026-12-01T00:26:32Z","phase":"test","seconds":40.874,"exit":0,"cmd":"bash agent_space/runtests.sh 1800 --gtest_filter=*Tensor*:*Reduction*"}
+{"kind":"phase","ts":"2026-12-01T00:27:07Z","phase":"test","seconds":14.882,"exit":0,"cmd":"bash agent_space/runtests.sh 2400 --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"session","ts":"2026-12-01T00:28:24Z","epoch":1796084904.977306,"event":"end","platform":"linux-gfx1100"}

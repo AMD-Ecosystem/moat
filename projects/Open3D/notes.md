@@ -1564,7 +1564,7 @@ Recorded: `python3 utils/moatlib.py set-state Open3D linux-gfx90a completed`.
 Carry-forward for the other platforms: `moatlib.py classify Open3D 11c1d702e dfcc69222` = `mixed`, arch_independent=False (the merge brings 2028 upstream files plus device-code changes), so source-class does not apply, and binary-equiv needs builds on those architectures. Not attempted, not forced.
 
 ### Owed at dfcc69222
-- wave32 Linux GPU run (linux-gfx1100). Its 11c1d702e record was a ROCm 10.2 binary-equivalence carry-forward that never ran the GPU; with the old stdgpu it would have hung too. Needs a full run.
+- ~~wave32 Linux GPU run (linux-gfx1100).~~ Done 2026-12-01, full GPU run; see "Validation 2026-12-01 (linux-gfx1100 at dfcc69222, full GPU run)" below.
 - windows-gfx1151 GPU run, from a clean build directory (stdgpu pin, BUILD_SHARED_LIBS default ON, and the `$<TARGET_FILE:TBB::tbb>` copy with vcpkg TBB are all new on that path; stdgpu 503c63a's HIP backend is untested on Windows).
 - nvcc compile check of the CUDA path at dfcc69222 (mi355 host): the merge touched CUDA sources, headers and build files (Macro.h, CUDAUtils.h, KnnIndex.h, RegistrationImpl.h instantiations compile under nvcc), so the 11c1d702e check does not cover it.
 - For a person: the 2 'fault-class' jargon hits in the published 73a209622 (unchanged, decide at squash time).
@@ -1592,13 +1592,63 @@ Compare: https://github.com/AMD-Ecosystem/Open3D/compare/11c1d702e859245f4de56ca
 ## Validation at dfcc69222
 
 - AMD Instinct MI250X (gfx90a), ROCm 10.2.0: 521 GPU-suite tests pass (MemoryManager, Tensor/Reduction, HashMap/VoxelBlockGrid, NNS/registration/feature), HashMap dedup tests stable over 30 repetitions. Two failures: the documented NPP odometry scope-out, and the new upstream KnnSearchHighDimParityCPU test, whose 0.99 bar the float32 GEMM distance path cannot meet on any device (0.84 measured; a float32 emulation gives the same).
-- Owed: Radeon gfx1100 (wave32, Linux) GPU run, Windows gfx1151 GPU run, and an nvcc compile of the CUDA path.
+- AMD Radeon Pro W7800 (gfx1100, wave32), ROCm 10.2.0, Linux: the same four test sets give the same result, 521 pass, with the two failures above (KnnSearchHighDimParityCPU 0.834); HashMap dedup tests stable over 30 repetitions, no hang.
+- Owed: Windows gfx1151 GPU run, and an nvcc compile of the CUDA path.
 
 ## Upstream reply
 
-I merged main (2ce4f7e0) into this branch to resolve the conflicts. The merge keeps all of main's changes; the HIP side only re-extends the device guards in the kernel headers that main gave SYCL branches, and adapts the new code from main that did not build or run with HIP (the always-on OPEN3D_ASSERT, the KNN stream-bridge runtime calls, and two template instantiations). I also moved the ROCm build of stdgpu to a newer commit that includes stotko/stdgpu#484: without it, hash map inserts hang on AMD GPUs with current ROCm compilers. The CUDA build of stdgpu is unchanged. Tested on an AMD Instinct MI250X with ROCm 10.2.
+I merged main (2ce4f7e0) into this branch to resolve the conflicts. The merge keeps all of main's changes; the HIP side only re-extends the device guards in the kernel headers that main gave SYCL branches, and adapts the new code from main that did not build or run with HIP (the always-on OPEN3D_ASSERT, the KNN stream-bridge runtime calls, and two template instantiations). I also moved the ROCm build of stdgpu to a newer commit that includes stotko/stdgpu#484: without it, hash map inserts hang on AMD GPUs with current ROCm compilers. The CUDA build of stdgpu is unchanged. Tested on an AMD Instinct MI250X and an AMD Radeon Pro W7800 with ROCm 10.2.
 ```
 
 Optional line for the reply, jeff's call: "Separately, the new KnnSearchHighDimParityCPU test fails on the CUDA/HIP KNN path (about 0.84 of queries match, against a 0.99 bar), because that path ranks neighbors with float32 -2qp + |p|^2 distances; a float32 emulation of that formula gives the same ratio."
 
-The draft names only the GPU completed at dfcc69222 (MI250X); update the Validation and Upstream reply sections with gfx1100 and gfx1151 once those runs pass, before opening the review PR.
+The draft names the GPUs completed at dfcc69222 (MI250X, W7800); add gfx1151 to the Validation and Upstream reply sections once that run passes, before opening the review PR.
+
+## Validation 2026-12-01 (linux-gfx1100 at dfcc69222, full GPU run)
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), one GPU pinned by the dispatcher (HIP_VISIBLE_DEVICES=1). This is the first real wave32 Linux GPU run on ROCm 10.x; the 11c1d702e record was a binary-equivalence carry-forward. Nothing pushed to the fork.
+
+Toolchain: TheRock ROCm 10.2.0 release wheels (same as the gfx90a run), installed into the job venv over the image's 10.1.0 links, then `rocm-sdk init` to expand the devel tarball (without it `_rocm_sdk_devel` does not exist): hipconfig 7.17.26434, CMake 3.31.6, Ninja, MAX_JOBS=32.
+
+```
+$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx1100]==10.2.0'
+$FLEET_VENV/bin/rocm-sdk init
+```
+
+Fork clone at projects/Open3D/src, detached at dfcc69222ee3030fbf227dbf5d3d98db5d3df74a, fresh build directory. agent_space/build.sh is the gfx90a recipe above with `-DCMAKE_HIP_ARCHITECTURES=gfx1100` (and `ROCM_PATH`/`HIP_PATH` exported to the SDK root R):
+
+```
+R=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel
+export PATH=$FLEET_VENV/bin:$R/bin:$PATH ROCM_PATH=$R HIP_PATH=$R
+cmake -S projects/Open3D/src -B projects/Open3D/src/build -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_PYTORCH_OPS=OFF -DBUILD_TENSORFLOW_OPS=OFF -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF \
+  -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_UNIT_TESTS=ON \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON
+cmake --build projects/Open3D/src/build -j $MAX_JOBS --target tests -- -k 0
+```
+
+[838/838] `Linking HIP executable bin/tests`, rc=0, 279 s (libOpen3D.so, BUILD_SHARED_LIBS default ON). stdgpu fetched from archive 503c63af (build/stdgpu). libOpen3D.so carries 26 `amdgcn-amd-amdhsa--gfx1100` code objects. `git -C projects/Open3D/src status --porcelain`: only the configure-generated docs/dev_wheels.rst and docs/sycl.rst untracked.
+
+Tests: each set run once, serially (one GPU process at a time), under `ulimit -c 0` with a kill timeout, wrapped in `utils/timeit.sh Open3D test`, via agent_space/runtests.sh (`ulimit -c 0; cd build; timeout -s KILL <s> ./bin/tests <args>`):
+
+| filter | result |
+|---|---|
+| `*MemoryManager*` | 21/21 pass |
+| `*Tensor*:*Reduction*` | 404 pass, 1 skip (TensorPermuteDevices.TakeOwnership/1) |
+| `*HashMap*:*VoxelBlockGrid*` | 37 pass, 1 skip (VoxelBlockGrid.IntegrateExtractMatchesCPU/0), 4.9 s, no hang |
+| HashMap Reserve, InsertComplexKeys, MultivalueInsertion, HashSet, InsertNoCapacitySlack (`HashMap/HashMapPermuteDevices.<test>/*`), `--gtest_repeat=30 --gtest_break_on_failure` | 30/30 iterations, 150 GPU-device runs, 0 failures, no hang |
+| `*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*` | 59 pass, 21 skip, 2 fail (below) |
+
+Totals: 521 passing tests across the four sets plus the 30x repeat, identical to gfx90a at this head. The StdGPU hash map, duplicate-key cases included, runs to completion on wave32 with stdgpu 503c63af.
+
+Failures, both the ones gfx90a recorded at this head:
+- Odometry.RGBDOdometryMultiScaleHybrid/1: `NppUnsupportedOnHIP`, the documented NPP scope-out.
+- NNSParityTest.KnnSearchHighDimParityCPU/1: `valid_ratio` 0.834 vs the required 0.99 (gfx90a: 0.836). Float32 `-2qp + |p|^2` formulation, device-independent; see the gfx90a entry.
+
+Recorded: `python3 utils/moatlib.py set-state Open3D linux-gfx1100 completed` (validated_sha dfcc69222ee3030fbf227dbf5d3d98db5d3df74a).
+
+CUDA gate: not run here (no CUDA toolkit used on this host); the nvcc compile at dfcc69222 is still owed on the mi355 host (see "Owed at dfcc69222").
+
+Jargon: `python3 utils/jargon.py --port Open3D` (fork clone with local `main` set to upstream/main): the same 2 known 'fault-class' hits in published 73a209622, nothing new. Fix review PR draft above updated (Validation and Upstream reply name the W7800).
