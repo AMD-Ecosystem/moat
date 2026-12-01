@@ -3096,3 +3096,19 @@ Kernels (`rocprofv3 --kernel-trace -f csv`, 30 iterations, fresh cache per packa
 - Load-induced timeout on a test with no margin on this GPU, nudged over by a small real slowdown in upstream 1.15 code. It is not a test-harness change, and nothing in the port causes it. The faster gate GPUs (gfx942, gfx950, gfx1100, gfx1201) pass it with room to spare.
 - **Proposal: no fork change.** Reverting GH-1529 on HIP would give up the 1.8x forward ray-cast speedup for every user to save 7% in one example's backward pass. A fork-only test change (a `test_timeout` for the diffray case in `warp/tests/test_examples.py`) would also work: every in-suite run here passed under 600 s with 1.14 and in 543 to 588 s with 1.15. But it would carry a test deviation in a release line to cover the slowest gate GPU's budget. Nothing upstream is warranted either: the trade is reasonable, and the bottleneck is the example's single-address atomics under GPU sharing.
 - **Decision for jeff:** accept the gfx90a diffray timeout at `d6123863` as load-induced on this evidence (the 1.15 example passes in the full suite in 543 to 588 s when the limit is lifted, and alone in 163 s) and complete gfx90a from the existing runs, as the coordinator did for the 1.14 timeout; or rule that the fork should carry the test-timeout change.
+
+## Rulings 2026-12-01: caching allocator design and the gfx90a diffray timeout
+
+Recorded by the coordinator from jeff Daily's answers on 2026-12-01, after "Design study: caching allocator on HIP".
+
+1. Design: option 1, a native C++ cache in `warp.cu`, HIP-only.
+2. Default release threshold on HIP: the device's total memory (users lower it with `wp.set_mempool_release_threshold`).
+3. Keep the cache regardless of HIP version. Revisit turning it off for fixed HIP versions once a ROCm release carries both the release-threshold fix (ROCm/rocm-systems#15723) and a fix for the `hipMallocAsync` out-of-memory leak (ROCm/rocm-systems#17242).
+4. Off switch: a `wp.config` flag plus an environment variable that sets its default.
+5. No torch-backed allocator now; revisit if a user asks.
+6. The `hipMallocAsync` out-of-memory leak: checked on gfx950, gfx942, gfx1100 (leaks; `hipMalloc` recovers) and on CUDA 12.9 on a V100 (both recover), then filed as ROCm/rocm-systems#17242 (labels `bug`, `project: clr`).
+7. Before the porter round: prototype a `hipMalloc`-backed backend beside the `hipMallocAsync` one and measure both (gfx942 at 4096 worlds, out-of-memory with retry, capture tests, multi-GPU; then gfx1201); jeff picks the backend from the results. Prototype job dispatched to the MI300X host.
+
+gfx90a diffray timeout (see "Investigation: gfx90a diffray timeout in the full suite"): ruling (b), the fork carries a longer test timeout for the diffray example test. Porter round 10 dispatched.
+
+ROCm/rocm-systems#17143 was corrected on 2026-12-01 (comment, retitled "[HIP] gfx90a: tex1DLod/tex2DLod compile to an empty kernel", label `project: clr` replaced by `project: hip`). The deferral `hip-gfx90a-mipmapped-array-sampling-wrong` still records component `clr`; correcting that field needs a person's edit or a tool change.
