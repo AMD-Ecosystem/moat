@@ -2105,3 +2105,541 @@ I ran it for `ffa038b1` (release-1.15), `06a3f7c6`, `0921702f`, `58c182bc` and `
 The V100/libmathdx runtime lists owed from earlier rounds need an NVIDIA GPU. They are unchanged by this commit, because the CUDA build is token-identical to `0921702f` and line-identical to `58c182bc`. They are still owed, including `test_legacy_stream_wait_during_capture` (its CUDA 906 expectation) and the open `wp.copy(pinned, a, stream=null_stream)` non-blocking-capture case.
 
 Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds), `hostpp/` (host `.cpp` preprocessing and objects per revision).
+
+## Design study: caching allocator on HIP (2026-12-01, linux-gfx950 MI355X, coordinator study)
+
+Requested by jeff (read-and-measure only): how should Warp 1.15's HIP build cache device memory so that per-step allocate/free patterns stop paying for HIP's pool returning everything to the driver (ROCm/rocm-systems#11690; fix pending in PR #15723)? No lock or state change, no fork commit or push, no GitHub write. Sources read: `release/1.15.0.amd0` at `58c182bc` (`warp/_src/context.py`, `warp/_src/utils.py`, `warp/_src/deterministic.py`, `warp/_src/torch.py`, `warp/_src/rmm_allocator.py`, `warp/native/warp.cu`, `warp/native/temp_buffer.h`), PyTorch at `6c3af026fb5` (`c10/cuda/CUDACachingAllocator.cpp` and its config and graph files), the two rulings above, and warp-1.14's "Investigation: free-path cost at 4096 worlds" and "PR #15723 measured on MI300X". The host is the gfx950 fleet host (MI355X, 288 GiB), not gfx942: the job ran here, so the prototype is measured on gfx950. The GPU was shared with another container's processes (GFX activity 100% at most checks), so absolute step times are noisy; the A/B pairs ran back to back.
+
+**Recommendation: option 1, a small native caching layer in `warp.cu`, HIP-only, placed above `hipMallocAsync` (not a PyTorch-style segment allocator).** A prototype of it (237 added lines, one file) takes mujoco_warp at 4096 worlds on gfx950 from 72.7 to 31.7 ms/step (free 56.8 -> 0.1 ms/step), 8192 worlds from 128.7 to 46.1, and removes the multi-second release stalls a 150-step run shows without it (441 ms/step mean over steps 30-149, spikes to 6.2 s, vs 59.6 ms/step steady). It passes 19 Warp test files on gfx950, test_async's 2373 cases included. It borrows PyTorch's size rounding and its rule that a block is reused only on the stream it was freed on. It needs no private graph pools, because it steps aside while the allocating stream is capturing: allocations made in a capture keep HIP graph memory nodes, which Warp's existing `g_graph_allocs` logic already owns. Delegating to PyTorch (option 3) and vendoring its allocator (option 4) both rebuild what HIP's pool already provides: stream ordering, mempool peer access, capture-safe allocation, memory kind. They also cannot see Warp-initiated captures. A Python cache (option 2) is a viable but weaker second: it misses native temporaries and the frees routed through C++.
+
+**A HIP defect found on the way, which shapes the design:** when `hipMallocAsync` fails with out-of-memory while other pool memory is live, it leaves most of the request mapped in the pool for good. Freeing everything, synchronizing and `hipMemPoolTrimTo(pool, 0)` do not return it, the retry fails, and the process aborts at exit with `free(): double free detected in tcache 2` inside `libamdhip64`'s static destructors (`__cxa_finalize`, gdb backtrace). So PyTorch's "release the cache on allocation failure, then retry" cannot work on HIP; the cache must release before an allocation that would not fit. Reproducer `oom_leak.hip` below (ROCm 10.2 pip SDK, HIP 7.17.26434, MI355X):
+
+```
+device 288.0 GiB, free 260.9 GiB
+alloc 144.0 GiB: hipSuccess, reserved 144.00 GiB
+alloc 192.0 GiB: hipErrorOutOfMemory (expected out of memory), reserved 260.75 GiB
+after free + sync + trim: reserved 116.88 GiB (expected ~0), device free 143.8 GiB
+alloc 192.0 GiB again: hipErrorOutOfMemory (expected success)
+free(): double free detected in tcache 2
+```
+
+No matching issue on ROCm/rocm-systems (read-only `gh search issues` for "hipMallocAsync out of memory leak", "hipMallocAsync double free", "hipMallocAsync OOM"; #399 is a different, closed fragmentation report). Whether to file it is jeff's call (open question 5).
+
+### What Warp does today (58c182bc)
+
+- Python: `Device.get_allocator()` (`context.py:4832`) returns a custom allocator if set, else `current_allocator`: `CudaMempoolAllocator` (`:4252`, calls `wp_alloc_device_async`/`wp_free_device_async`) when the mempool is enabled (the default), else `CudaDefaultAllocator` (`:4216`, `hipMalloc`/`hipFree`). `set_mempool_enabled` (`:8062`) swaps the two. Warp 1.15 also has a pluggable allocator API (`set_device_allocator`/`set_cuda_allocator`, `:8098-8135`; `ScopedAllocator`; `AllocatorRmm` in `rmm_allocator.py`). It takes Python `allocate(size)`/`deallocate(ptr, size)` objects with no stream or capture information.
+- Native callers bypass the Python allocator: `wp_alloc_device`/`wp_free_device` (`warp.cu:865-884`) pick the async path whenever the mempool is *supported* (not enabled). They serve `ScopedTemporary` (`temp_buffer.h:16`; scan, sort, reduce), BVH (`bvh.cu:734-785`, `bvh_cubql.cu:446-617`), mesh (`mesh.cu:320-438`) and `capturable_tmp_alloc` (`warp.cu:562`).
+- Allocation (`wp_alloc_device_async`, `:914`): `hipMallocAsync` on the context's current stream. If that stream is capturing a known capture, the pointer is recorded in `g_graph_allocs` with its memory-allocation node.
+- Free (`wp_free_device_async`, `:1025`):
+  - Graph allocations get a free node in the capture, or are unreferenced or freed after the graph is destroyed.
+  - Other pointers are freed at once if no capture is active. On HIP that goes through `free_async_after_device_streams` (`:1004`): an event record plus wait from every other Warp stream on the device into the current stream, then `hipFreeAsync` on the current stream.
+  - While any capture is active, the free goes onto `g_deferred_free_list` (`deferred_free`, `:659`), processed by `free_deferred_allocs` (`:668`) at capture end and at context synchronize (`run_deferred_actions`, `:806`).
+- Capture pause (`wp_cuda_graph_pause_capture`, `:4117`, used by `capturable_tmp_alloc` and conditional nodes) ends and restarts the stream capture. Allocations in the paused window are ordinary pool allocations, owned by the graph through `tmp_allocs` and freed when the graph is destroyed.
+- The HIP pool skip: `det_buffer_allocation_scope` (`deterministic.py:100`) turns the mempool off around buffers it allocates on a side stream while a blocking stream captures. HIP refuses `hipMallocAsync` on every stream then (lesson above, "hipMallocAsync is refused ..."), so those buffers come from `hipMalloc` under a relaxed capture mode.
+- Reporting and threshold: `set_mempool_release_threshold`/`get_mempool_release_threshold`/`get_mempool_used_mem_current`/`_high` (`context.py:8155-8285`) are attribute calls on the default pool (`warp.cu:2859-2960`). Warp sets no threshold itself, so the pool default 0 applies. CUDA honors that 0 too: V100 free_replay ran 431 ms/step at threshold 0 (warp-1.14 notes). Upstream Warp on CUDA pays a similar per-step cost for this pattern; it is not HIP-only, but on HIP no threshold avoids it.
+- Torch interop (`torch.py`) is zero-copy wrapping and stream mapping only; no allocator hook in either direction.
+
+### What PyTorch's allocator does, and which parts matter here
+
+From `c10/cuda/CUDACachingAllocator.cpp` (CCA) at `6c3af026fb5`:
+- **Rounding:** `round_size` (CCA:3284) rounds to 512 B (optionally power-of-two divisions). Segments are 2 MiB for requests up to 1 MiB, 20 MiB below 10 MiB, and the request rounded to 2 MiB above that (`get_allocation_size`, CCA:3948). The constants are now in `c10/core/AllocatorConfig.h:15-23`. Blocks are split and merged within segments (`should_split`, CCA:3928; `try_merge_blocks`, CCA:3833).
+- **Streams:** a block belongs to its allocation stream, and `get_free_block` never returns a block of another stream (CCA:3958-3970). A free with no recorded other-stream uses makes the block reusable at once on its stream, with no event and no sync (`free_locked`, CCA:2619). Uses on other streams get events, polled at each malloc (`insert_events`/`process_events`, CCA:4610-4689).
+- **Graphs:** captures that torch begins route allocations to a private pool (`beginAllocateToPool`, CCA:3331; filter by capture id in `CUDAGraph.cpp:114-118`). That keeps the pool's blocks, whose addresses are baked into the graph, away from eager code until the graph is released (`releasePool`, CCA:3451). It is needed because PyTorch serves captured allocations from `cudaMalloc` segments it owns. **A capture torch did not begin is invisible to it**: `is_capture_context()` returns false unless torch's own `capture_tracker_` has an active capture (CCA:3893-3900).
+- **Release:** the malloc retry chain (CCA:1872-1960) frees just enough oversize blocks, then all cached blocks, then retries. `emptyCache` (CCA:2790) is the explicit form.
+- **Expandable segments** (CCA:459) are off by default (`AllocatorConfig.h:351`); ROCm >= 7.0 is supported. Stats are in `c10/core/CachingDeviceAllocator.h:13-60`.
+- **Borrowed for Warp:** the rounding, the same-stream reuse rule, release on pressure and at an explicit point, and per-pool accounting.
+- **Not needed:** splitting and merging (`hipMallocAsync` already sub-allocates), event polling (Warp's frees already converge on the current stream), private pools (the cache steps aside during capture), and expandable segments (HIP's pool already uses VM mappings).
+
+### The four options
+
+| | 1. native C++ cache over `hipMallocAsync` (recommended) | 2. Python cache in `CudaMempoolAllocator` | 3. delegate to torch's caching allocator | 4. vendor torch's allocator |
+|---|---|---|---|---|
+| covers | every async alloc: Python arrays, native temporaries (sort/scan/BVH/mesh), capture-pause tmp allocs, deferred and graph-destroy frees | Python arrays only | Python arrays only (native temporaries need a c10 extension: torch ABI coupling, no wheel story) | every alloc, if wired at the native layer |
+| Warp graph capture | bypass while the allocating stream captures: graph memory nodes and `g_graph_allocs` unchanged | same rule, at the cost of one `wp_cuda_stream_is_capturing` ctypes call per alloc | torch does not see Warp captures (CCA:3893): a cached block would be baked into a Warp graph and later handed to eager code. Warp must bypass torch during capture anyway | needs Warp-side capture tracking to drive private pools; `cudaMalloc` during capture needs relaxed mode on HIP |
+| capture pause, HIP pool skip | paused window: stream not capturing, so served from the cache (fewer `hipMallocAsync` calls while another stream captures). Pool-off scope: `hipMalloc`, unaffected | same | paused window served by torch (`hipMalloc` segments); pool skip unaffected | as 3 |
+| cross-stream frees | the free path keeps the HIP port's waits from every device stream, then tags the block with the current stream; reuse only on that stream | must call a native helper for the waits, or be unsafe with several streams | `raw_delete` returns the block to its allocation stream at once with no stream-use recording (no raw `recordStream`); Warp would have to add event plumbing | events as in torch |
+| deferred frees (during capture) | stay deferred; `free_deferred_allocs` puts them in the cache after the capture | Python deallocate runs before C++ deferral; must reimplement it | Warp must defer before calling `raw_delete` | n/a |
+| mempool off | unaffected (`hipMalloc` path; uncached by design) | unaffected | unaffected | replaces both |
+| multi-GPU | one cache per device ordinal; cached blocks are pool memory, so `set_mempool_access_enabled` still governs peer access | same | torch memory is `hipMalloc`: peer access follows `set_peer_access_enabled`, not mempool access; memory kind becomes `CUDA_DEVICE` | as 3 |
+| reporting | `used_mem_current` = pool used - cached (prototype); `used_mem_high` needs Warp's own high-water mark (not in prototype) | can subtract in Python | Warp's pool counters no longer see these bytes; `torch.cuda.memory_stats` does | own stats |
+| OOM | release before an allocation that would not fit (`hipMemGetInfo` check on a miss with cached bytes). Retry-after-failure is impossible on HIP (defect above). Graph launches and other libraries cannot ask the cache to release | same | torch's retry chain uses `hipMalloc`, so the `hipMallocAsync` leak does not apply; Warp's own misses still need option 1 or 2 | as 3 |
+| future working threshold (#15723) | Warp holds its own threshold and also sets the pool's; once the fix ships, (a) alone gives the same result (33 vs 32.8 ms on gfx942), and the cache can be gated off by HIP runtime version | same | independent of the pool threshold | same |
+| users without torch | no change | no change | need option 1 or 2 anyway: two code paths | n/a |
+| diff carried into 1.16+ | ~280 lines C++ in `warp.cu` (8 hunks, all `#if WP_ENABLE_HIP`) + ~150 lines of tests; zero Python | ~120 lines in `context.py` + a native helper + tests | ~100 lines Python + torch version coupling + option 1/2 | ~8,000 lines (CCA.cpp 5,724, .h 630, configs ~1,400, c10 util headers), BSD-3 notice, C++20 headers (`<bit>`, `<ranges>`) against Warp's `-std=c++17` |
+
+Option 3 has one real benefit: in mjlab, which also runs torch, a shared cache avoids two allocators each holding idle memory. Its gaps cost more than that. Torch is blind to Warp captures, and its `hipMalloc` segments are not pool memory, so mempool access, capture-safe allocation, memory kind and pool reporting would all change. Torch is absent for standalone mujoco_warp, and native temporaries are out of reach without an ABI-coupled extension. A user who wants it can already plug in an allocator object with `wp.set_device_allocator`, but that is unsafe under Warp capture for the reason above. Option 4 brings the same semantic mismatch plus 30x the code.
+
+### Plan for option 1 (porter)
+
+Files and functions (line numbers at `58c182bc`), all in `warp/native/warp.cu` under `#if WP_ENABLE_HIP` unless noted:
+1. New block above `wp_alloc_pinned` (`:406`): `AllocCache` per device ordinal holding a `(stream, size) -> ptr` multimap of free blocks and a `ptr -> {size, stream}` map of every block it owns, plus `cached_bytes`, `live_bytes`, a high-water mark and a threshold. Make the globals heap-allocated and never destroyed, because Python frees arrays after static destructors run at exit. Guard them with one mutex: ctypes drops the GIL around native calls.
+   - Rounding: 512 B below 1 MiB, 2 MiB above.
+   - Reuse: smallest block on the same stream within +12.5% (CLR's own reuse slack).
+   - `order_after_device_streams(stream)`: factored out of `free_async_after_device_streams` (`:1004`), which then calls it.
+2. `wp_alloc_device_async` (`:914`): when the context's stream is not capturing, round, take from the cache, else `hipMallocAsync` and record the block. On a miss with cached bytes, check `hipMemGetInfo`. If the request plus 1 GiB of headroom would not fit, free the cache, synchronize, `hipMemPoolTrimTo(pool, 0)`, then allocate. While the stream captures, leave the existing path untouched.
+3. `wp_free_device_async` (`:1025`): for non-graph pointers with no capture active, give owned blocks to the cache (waits from the device's other streams, tag with the current stream). `free_deferred_allocs` (`:668`): route owned async frees to the cache.
+4. `wp_cuda_context_synchronize` (`:3079`): after deferred actions, release cached blocks largest-first until live + cached <= threshold. Then synchronize and `hipMemPoolTrimTo(pool, threshold)`, so the driver gets the memory now, not at the next sync.
+5. `wp_cuda_stream_unregister` (`:3482`): free the stream's cached blocks before the stream goes.
+6. `wp_cuda_device_set/get_mempool_release_threshold` (`:2859`, `:2883`): Warp keeps the threshold. It is also set on the pool, so after #15723 both agree. HIP default: open question 1. `get_mempool_used_mem_current` (`:2908`): subtract cached bytes. `get_mempool_used_mem_high` (`:2936`): return the cache's own high-water mark of pool-used minus cached (not in the prototype).
+7. Off switch: open question 3.
+8. Tests: new `warp/tests/cuda/test_hip_alloc_cache.py`, HIP devices only:
+   - Same-size realloc on a stream returns the same pointer; a different stream does not get it.
+   - An allocation in a capture is not from the cache, and the graph replays correctly after eager code reuses freed memory.
+   - Capture-pause tmp alloc (an array fill during capture) stays correct after the graph is destroyed.
+   - A free during capture reaches the cache after capture end.
+   - `get_mempool_used_mem_current` drops after a free.
+   - Threshold 0 + `wp.synchronize_device` returns the memory (`Device.free_memory` rises).
+   - Pre-release: allocate about half the device, free, then allocate about two thirds; it succeeds. Size it from `total_memory`, and skip on APUs and below 16 GiB, per the laptop rule.
+   - Stream destroy releases that stream's blocks.
+   - The off switch restores today's path.
+   - The existing `test_mempool.py` threshold round-trip must keep passing (it does with the prototype).
+   - Validation runs the usual suite on all Linux platforms; CUDA compile check as always (no CUDA code changes).
+
+Prototype gaps a porter must close: `used_mem_high`; the header comment still says "when an allocation fails" (the code releases before); cross-stream reuse is deliberately absent. A block freed on one stream is never handed to another: blocks of a stream that stops allocating stay cached until a sync over threshold, the stream's unregister, or memory pressure. Multi-GPU and peer paths are unvalidated here: `test_multigpu.py` and `test_peer.py` skipped with one visible GPU.
+
+### Measurements (prototype)
+
+Setup (gfx950, HIP_VISIBLE_DEVICES=1 kept, `ulimit -c 0`, every run under `timeout`, 67 PIDs recorded, all exited at the end; the two processes `amd-smi process -g 0` still lists belong to other containers and were there at the start):
+- Job venv (Python 3.11.17, `$FLEET_VENV`; the fleet guard allows pip only there, so the planned separate 3.12 venv was not made):
+  ```
+  pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,libraries,device-gfx950]==10.2.0" "torch[device-gfx950]==2.15.0+rocm10.2.0" mujoco-warp==3.8.1 mjlab==1.3.0 mujoco==3.10.0 numpy==1.26.4 onnxruntime rustypot huggingface_hub scipy "onnx>=1.20.1" "protobuf>=4.0,<7.0" colorama
+  ```
+  pip pulls PyPI's CUDA `warp-lang` 1.20.0 as a mujoco-warp dependency; it was replaced by the gfx950 1.15 wheel from the 2026-12-01 validation (`602708b4...`).
+- microduck_rl `0daab160` plus bam `62bd8ce1` (`--ignore-requires-python`: bam asks for Python >= 3.12; `dump_model.py` ran fine on 3.11), mjlab's two `wp.context` edits as in warp-1.14.
+- `dump_model.py microduck_velstand` reproduced the model meta of warp-1.14 exactly (nq 21, nv 20, nu 14, ngeom 141, nsensor 32, nconmax 200, njmax 1500). `probe_step.py` was diffed equal to the copy in the warp-1.14 notes.
+- Prototype: a scratch clone of `release/1.15.0.amd0` at `58c182bc` in the job's `agent_space`, with the diff below. Built with `python build_lib.py --rocm-path $(python -m rocm_sdk path --root) --hip-arch gfx950 -j 64 --no-rocm-rpath` and loaded from the tree by a `-I` runner that prepends it to `sys.path` (each log prints `warp.__file__`). `WARP_HIP_ALLOC_CACHE=0` selects today's path in the same build.
+
+`probe_step.py microduck_velstand.mjb <nworld> --steps N --maxmatch 1024`, 15-20 s idle before each run. ms/step means are over steps >= 3; free is host ms in Warp's deallocate per step.
+
+| run | nworld | steps | cache | mean ms/step | free ms/step | pool reserved after step | note |
+|---|---:|---:|---|---:|---:|---:|---|
+| installed 1.15 wheel (unpatched) | 4096 | 40 | n/a | 209.0 | 174.8 | 1.00 GiB | steps 1-15 at 356-568 ms, then 75-110 |
+| prototype, first run | 4096 | 40 | on | 85.8 | 0.0 | 17.25 GiB | steps 1-2 include module loads |
+| A/B pair 1 | 4096 | 60 | off / on | 81.0 / 45.9 | 61.8 / 0.1 | 1.00 / 17.25 | |
+| A/B pair 2 | 4096 | 60 | off / on | 100.2 / 46.8 | 77.7 / 0.1 | 1.00 / 17.25 | |
+| long | 4096 | 150 | off | 441.0 (steps 30-149) | 131.2 | 1.00 | spikes to 2.8 s and 6.2 s; steps 100-149 at 84.0 |
+| long | 4096 | 150 | on | 59.6 (steps 30-149) | 0.0 | 17.25 | |
+| final build | 4096 | 100 | off / on | 72.7 / 31.7 | 56.8 / 0.1 | 1.00 / 17.25 | |
+| final build | 8192 | 60 | off / on | 128.7 / 46.1 | 107.8 / 0.0 | 1.88 / 34.38 | 34.94 GiB/step |
+
+- **gfx950 versus gfx942:** the release cost has the same cause on gfx950 but a different shape, and the shared GPU makes it erratic. There is no clean "10 fast steps, then 556 ms" onset; slow stretches (350-570 ms/step, multi-second spikes) alternate with stretches near 75-130 ms, where free still takes 40-110 ms of each step. With the cache, free cost is gone in every run, the pool holds the step's footprint (17.25 GiB at 4096, 34.38 GiB at 8192), and the step time is GPU work, varying with the other container's load.
+- **Against the gfx942 references** (556 ms/step baseline, 32.8 ms Python cache prototype, 33 ms with PR #15723 at a 64 GiB threshold): the gfx950 native cache's best runs (31.7 at 4096, 46.1 at 8192) are on the same footing. Cross-host numbers are not directly comparable. A gfx942 run of the same prototype would settle it (open question 6).
+- **Release paths** (`oomcheck.py` below, final build):
+  - 150 GiB allocated then freed stays cached (used 0.0, reserved 150.1).
+  - A 200 GiB allocation then succeeds through the pre-release (used 200.0).
+  - `set_mempool_release_threshold(0)` + `wp.synchronize()` brings reserved to 0.2 GiB.
+  - Before the pre-release existed, the same script showed the HIP leak (retry out of memory, abort at exit). It took two builds to reach this.
+- **Tests on the final build** (`python -m warp.tests -s autodetect -p <file>` from the patched tree), all OK:
+
+  | file | ran | skipped |
+  |---|---:|---:|
+  | test_async | 2373 | |
+  | test_mempool | 9 | 2 |
+  | test_streams | 30 | 3 |
+  | test_capture_mode | 3 | |
+  | test_array_fill_capture | 4 | |
+  | test_conditional_captures | 32 | 16 |
+  | test_multigpu | 5 | 5 |
+  | test_peer | 4 | 2 |
+  | test_allocator | 25 | 3 |
+  | test_allocation_tracker | 34 | |
+  | test_graph | 45 | 7 |
+  | test_deterministic_graph_capture | 12 | 2 |
+  | test_torch | 34 | |
+  | test_bvh | 21 | |
+  | test_tape | 24 | |
+  | test_array | 142 | |
+  | test_sparse | 57 | |
+  | test_devices | 14 | |
+  | test_large | 17 | |
+
+  The `Warp CUDA error` lines in the logs come from tests that provoke them on purpose (906 in `test_legacy_stream_wait_during_capture` and `test_readback_during_capture`, 1 in `test_tape_backward_cuda_launch_failure`), and each of those tests passed. The same files also passed on the first prototype build.
+- Per-step allocation host time drops from 1.9-3.5 ms (58 `hipMallocAsync` calls) to 0.0-0.1 ms.
+
+### Open questions for jeff
+
+1. **HIP default threshold.** The prototype defaults Warp's threshold to `UINT64_MAX` on HIP (keep everything; release only under pressure, at an explicit threshold, or at stream destroy; PyTorch's behavior). So `get_mempool_release_threshold()` reports 2^64-1 on HIP where CUDA reports the driver's 0. Honoring 0 at every `wp.synchronize()` would bring back the per-step cost: mujoco_warp and mjlab synchronize every step. Is a large default right, and should it be `UINT64_MAX` or the device's total memory? The same value would serve ruling (a) once #15723 ships.
+2. **Keep the cache after #15723?** With a working pool threshold, (a) alone measured the same as a cache on gfx942 (33 vs 32.8 ms). Gate the cache off at runtime for HIP versions carrying the fix (version not known yet), or keep it regardless? It would still cover the out-of-memory leak above, and the release-before-failure check it adds.
+3. **Off switch.** An environment variable (`WARP_HIP_ALLOC_CACHE=0` in the prototype), a `wp.config` flag, or both?
+4. **Option 3 as an opt-in later?** A torch-backed allocator object for mjlab, to share one cache with torch. Not recommended because torch is blind to Warp captures, but possible as a documented user-side allocator restricted to code without Warp graph capture.
+5. **File the `hipMallocAsync` out-of-memory leak and exit double free on ROCm/rocm-systems?** Reproducer below; no existing issue found.
+6. **Validation scope before a porter round:** run the prototype on gfx942 (the platform of the 556/33 ms references) and on a small-VRAM card (gfx1100 48 GB or gfx1201 32 GB), where holding 17-35 GiB idle matters most?
+
+### Reproducers and prototype
+
+`oom_leak.hip` (built with the SDK clang: `clang++ -x hip --offload-arch=gfx950 -O2 oom_leak.hip -o oom_leak -lamdhip64`; stdout is lost to the abort, so it prints to stderr):
+
+```cpp
+// hipMallocAsync that fails with out-of-memory while other pool memory is live leaves memory reserved in the pool.
+#include <hip/hip_runtime.h>
+#include <cstdio>
+static double reserved_gib(hipMemPool_t pool)
+{
+    uint64_t v = 0;
+    hipMemPoolGetAttribute(pool, hipMemPoolAttrReservedMemCurrent, &v);
+    return v / double(1ull << 30);
+}
+int main()
+{
+    size_t total = 0, free_b = 0;
+    hipMemGetInfo(&free_b, &total);
+    const size_t G = 1ull << 30, held = total / 2, big = total * 2 / 3;  // held + big > total, big < total
+    hipStream_t s;
+    hipStreamCreate(&s);
+    hipMemPool_t pool;
+    hipDeviceGetDefaultMemPool(&pool, 0);
+    void *a = nullptr, *b = nullptr;
+    fprintf(stderr, "device %.1f GiB, free %.1f GiB\n", total / double(G), free_b / double(G));
+    fprintf(stderr, "alloc %.1f GiB: %s, reserved %.2f GiB\n", held / double(G), hipGetErrorName(hipMallocAsync(&a, held, s)), reserved_gib(pool));
+    fprintf(stderr, "alloc %.1f GiB: %s (expected out of memory), reserved %.2f GiB\n", big / double(G), hipGetErrorName(hipMallocAsync(&b, big, s)), reserved_gib(pool));
+    (void)hipGetLastError();
+    hipFreeAsync(a, s);
+    hipStreamSynchronize(s);
+    hipMemPoolTrimTo(pool, 0);
+    hipMemGetInfo(&free_b, &total);
+    fprintf(stderr, "after free + sync + trim: reserved %.2f GiB (expected ~0), device free %.1f GiB\n", reserved_gib(pool), free_b / double(G));
+    hipError_t e = hipMallocAsync(&b, big, s);
+    fprintf(stderr, "alloc %.1f GiB again: %s (expected success)\n", big / double(G), hipGetErrorName(e));
+    if (e == hipSuccess) hipFreeAsync(b, s);
+    hipStreamSynchronize(s);
+    return 0;
+}
+```
+
+The same happens through ctypes from Python with only HIP calls: 150 GiB held, a 200 GiB `hipMallocAsync` fails, and after free + `hipStreamSynchronize` or `hipDeviceSynchronize` + `hipMemPoolTrimTo(0)` the pool keeps 114.5 GiB. Without the failed attempt, the same free + sync releases everything (reserved 0.125 GiB) and 200 GiB succeeds.
+
+`oomcheck.py` (release paths through Warp):
+
+```python
+import ctypes, warp as wp
+wp.init(); d = "cuda:0"; G = 1 << 30
+rt = ctypes.CDLL("libamdhip64.so.7"); pool = ctypes.c_void_p(); rt.hipDeviceGetDefaultMemPool(ctypes.byref(pool), 0)
+def reserved():
+    v = ctypes.c_uint64(); rt.hipMemPoolGetAttribute(pool, 5, ctypes.byref(v)); return v.value / G
+print("threshold", wp.get_mempool_release_threshold(d))
+a = wp.empty((150, G), dtype=wp.uint8); wp.synchronize()
+print("live 150G: used %.1f reserved %.1f" % (wp.get_mempool_used_mem_current(d) / G, reserved()))
+del a; wp.synchronize()
+print("freed (cached): used %.1f reserved %.1f" % (wp.get_mempool_used_mem_current(d) / G, reserved()))
+b = wp.empty((200, G), dtype=wp.uint8); wp.synchronize()
+print("200G after OOM-release retry: ok, used %.1f reserved %.1f" % (wp.get_mempool_used_mem_current(d) / G, reserved()))
+del b; wp.synchronize()
+wp.set_mempool_release_threshold(d, 0); wp.synchronize()
+print("threshold 0 + synchronize: used %.1f reserved %.1f" % (wp.get_mempool_used_mem_current(d) / G, reserved()))
+```
+
+Prototype diff against `58c182bc` (`warp/native/warp.cu` only; study code, not a fork commit):
+
+```diff
+diff --git a/warp/native/warp.cu b/warp/native/warp.cu
+index 0dc6ffa2..ad79977e 100644
+--- a/warp/native/warp.cu
++++ b/warp/native/warp.cu
+@@ -656,6 +656,10 @@ static bool capturable_tmp_alloc(void* context, const void* data, size_t size, v
+     return true;
+ }
+ 
++#if WP_ENABLE_HIP
++static bool alloc_cache_put(void* context, void* ptr);
++#endif
++
+ static void deferred_free(void* ptr, void* context, bool is_async)
+ {
+     FreeInfo free_info;
+@@ -679,6 +683,13 @@ static int free_deferred_allocs(void* context = NULL)
+             ContextGuard guard(free_info.context);
+ 
+             if (free_info.is_async) {
++#if WP_ENABLE_HIP
++                if (alloc_cache_put(free_info.context, free_info.ptr)) {
++                    ++num_freed_allocs;
++                    it = g_deferred_free_list.erase(it);
++                    continue;
++                }
++#endif
+                 // this could be a regular stream-ordered allocation or a graph allocation
+                 cudaError_t res = cudaFreeAsync(free_info.ptr, NULL);
+                 if (res != cudaSuccess) {
+@@ -846,6 +857,172 @@ contains_any(HaystackIter haystack_begin, HaystackIter haystack_end, NeedleIter
+ }
+ 
+ 
++#if WP_ENABLE_HIP
++// Caching layer over hipMallocAsync for HIP devices.
++//
++// HIP's default memory pool returns freed memory to the driver at the next synchronization regardless of
++// hipMemPoolAttrReleaseThreshold, so code that allocates and frees large temporaries every step pays for the
++// driver release each step. This layer keeps freed blocks and reuses them. A block freed on stream S is reused
++// only by later allocations on S (stream order makes this safe); blocks are never handed out while the
++// allocating stream is capturing, so graph allocations keep their own memory nodes. Cached memory is released
++// at context synchronization beyond the release threshold, when its stream is unregistered, and when an
++// allocation fails.
++struct AllocCacheBlock {
++    size_t size = 0;
++    CUstream stream = NULL;
++};
++
++struct AllocCache {
++    std::multimap<std::pair<CUstream, size_t>, void*> free_blocks;  // (stream, size) -> ptr
++    std::unordered_map<void*, AllocCacheBlock> blocks;  // every pointer the cache owns, live or free
++    uint64_t cached_bytes = 0;  // bytes in free_blocks
++    uint64_t live_bytes = 0;  // bytes handed out and not freed
++    uint64_t live_high = 0;
++    uint64_t threshold = UINT64_MAX;  // bytes (live + cached) to keep at synchronization
++};
++
++// never destroyed: Python may free arrays after static destructors run at exit
++static std::unordered_map<int, AllocCache>& g_alloc_caches = *new std::unordered_map<int, AllocCache>;  // by ordinal
++static std::recursive_mutex& g_alloc_cache_mutex = *new std::recursive_mutex;
++
++static bool alloc_cache_enabled()
++{
++    static int enabled = -1;
++    if (enabled < 0) {
++        const char* env = getenv("WARP_HIP_ALLOC_CACHE");
++        enabled = !(env && env[0] == '0');
++    }
++    return enabled != 0;
++}
++
++static inline size_t alloc_cache_round(size_t s)
++{
++    const size_t small = 512, large = size_t(2) << 20;
++    if (s < (size_t(1) << 20))
++        return s < small ? small : (s + small - 1) / small * small;
++    return (s + large - 1) / large * large;
++}
++
++// make `stream` wait for the device's other streams known to Warp (the ordering a free on the legacy null
++// stream gives, since Warp's streams are blocking)
++static void order_after_device_streams(CUstream stream)
++{
++    hipDevice_t device;
++    if (hipStreamGetDevice(stream, &device) != hipSuccess)
++        return;
++    for (const auto& kv : g_streams) {
++        hipDevice_t other_device;
++        if (kv.first != stream && hipStreamGetDevice(kv.first, &other_device) == hipSuccess && other_device == device) {
++            check_cu(cuEventRecord_f(kv.second.cached_event, kv.first));
++            check_cu(cuStreamWaitEvent_f(stream, kv.second.cached_event, CU_EVENT_WAIT_DEFAULT));
++        }
++    }
++}
++
++static uint64_t alloc_cache_bytes(int ordinal)
++{
++    std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++    auto it = g_alloc_caches.find(ordinal);
++    return it == g_alloc_caches.end() ? 0 : it->second.cached_bytes;
++}
++
++static void* alloc_cache_take(int ordinal, CUstream stream, size_t size)
++{
++    std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++    AllocCache& cache = g_alloc_caches[ordinal];
++    auto it = cache.free_blocks.lower_bound(std::make_pair(stream, size));
++    if (it == cache.free_blocks.end() || it->first.first != stream || it->first.second > size + size / 8)
++        return NULL;
++    void* ptr = it->second;
++    cache.cached_bytes -= it->first.second;
++    cache.live_bytes += it->first.second;
++    cache.live_high = std::max(cache.live_high, cache.live_bytes);
++    cache.free_blocks.erase(it);
++    return ptr;
++}
++
++static void alloc_cache_add_live(int ordinal, void* ptr, size_t size, CUstream stream)
++{
++    std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++    AllocCache& cache = g_alloc_caches[ordinal];
++    cache.blocks[ptr] = { size, stream };
++    cache.live_bytes += size;
++    cache.live_high = std::max(cache.live_high, cache.live_bytes);
++}
++
++// return a freed pointer to the cache; false if the cache does not own it
++static bool alloc_cache_put(void* context, void* ptr)
++{
++    std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++    int ordinal = wp_cuda_context_get_device_ordinal(context);
++    auto cache_iter = g_alloc_caches.find(ordinal);
++    if (cache_iter == g_alloc_caches.end())
++        return false;
++    AllocCache& cache = cache_iter->second;
++    auto block_iter = cache.blocks.find(ptr);
++    if (block_iter == cache.blocks.end())
++        return false;
++    ContextInfo* context_info = get_context_info(context);
++    CUstream stream = context_info ? context_info->stream : NULL;
++    if (!stream) {
++        // no stream to order the reuse on: give the block back to the pool
++        cache.live_bytes -= block_iter->second.size;
++        cache.blocks.erase(block_iter);
++        check_cuda(cudaFreeAsync(ptr, NULL));
++        return true;
++    }
++    order_after_device_streams(stream);
++    block_iter->second.stream = stream;
++    cache.live_bytes -= block_iter->second.size;
++    cache.cached_bytes += block_iter->second.size;
++    cache.free_blocks.emplace(std::make_pair(stream, block_iter->second.size), ptr);
++    return true;
++}
++
++// free cached blocks, largest first, until live + cached <= keep_bytes (or only those on `only_stream`)
++static uint64_t alloc_cache_release(int ordinal, uint64_t keep_bytes, CUstream only_stream = NULL)
++{
++    std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++    auto cache_iter = g_alloc_caches.find(ordinal);
++    if (cache_iter == g_alloc_caches.end())
++        return 0;
++    AllocCache& cache = cache_iter->second;
++    std::vector<std::multimap<std::pair<CUstream, size_t>, void*>::iterator> order;
++    for (auto it = cache.free_blocks.begin(); it != cache.free_blocks.end(); ++it)
++        if (!only_stream || it->first.first == only_stream)
++            order.push_back(it);
++    std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a->first.second > b->first.second; });
++    uint64_t released = 0;
++    for (auto it : order) {
++        if (!only_stream && cache.live_bytes + cache.cached_bytes <= keep_bytes)
++            break;
++        check_cuda(cudaFreeAsync(it->second, it->first.first));
++        cache.cached_bytes -= it->first.second;
++        released += it->first.second;
++        cache.blocks.erase(it->second);
++        cache.free_blocks.erase(it);
++    }
++    return released;
++}
++
++static void alloc_cache_trim_all(void* context)
++{
++    int ordinal = wp_cuda_context_get_device_ordinal(context);
++    std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++    auto cache_iter = g_alloc_caches.find(ordinal);
++    if (cache_iter == g_alloc_caches.end())
++        return;
++    uint64_t threshold = cache_iter->second.threshold;
++    if (alloc_cache_release(ordinal, threshold) > 0) {
++        // hand the released blocks back to the driver now rather than at the next synchronization
++        check_cu(cuCtxSynchronize_f());
++        cudaMemPool_t pool;
++        if (check_cuda(cudaDeviceGetDefaultMemPool(&pool, ordinal)))
++            check_cuda(hipMemPoolTrimTo(pool, size_t(std::min<uint64_t>(threshold, SIZE_MAX))));
++    }
++}
++#endif
++
+ void* wp_alloc_pinned(size_t s, const char* tag)
+ {
+     void* ptr = NULL;
+@@ -924,6 +1101,36 @@ void* wp_alloc_device_async(void* context, size_t s, const char* tag)
+     CUstream stream = context_info->stream;
+ 
+     void* ptr = NULL;
++#if WP_ENABLE_HIP
++    int ordinal = wp_cuda_context_get_device_ordinal(context);
++    bool use_cache = alloc_cache_enabled() && stream && !wp_cuda_stream_is_capturing(stream);
++    if (use_cache) {
++        s = alloc_cache_round(s);
++        ptr = alloc_cache_take(ordinal, stream, s);
++        if (!ptr) {
++            // A failed hipMallocAsync leaves part of the request mapped in the pool for good, so drop the cache
++            // before an allocation that would not fit instead of retrying after the failure.
++            if (g_captures.empty() && alloc_cache_bytes(ordinal) > 0) {
++                size_t free_bytes = 0, total_bytes = 0;
++                if (check_cuda(hipMemGetInfo(&free_bytes, &total_bytes)) && s + (size_t(1) << 30) > free_bytes) {
++                    alloc_cache_release(ordinal, 0);
++                    // the pool keeps freed memory until it is trimmed; device synchronization does not trim it
++                    check_cu(cuCtxSynchronize_f());
++                    cudaMemPool_t pool;
++                    if (check_cuda(cudaDeviceGetDefaultMemPool(&pool, ordinal)))
++                        check_cuda(hipMemPoolTrimTo(pool, 0));
++                }
++            }
++            cudaError_t res = cudaMallocAsync(&ptr, s, stream);
++            check_cuda(res);
++            if (ptr)
++                alloc_cache_add_live(ordinal, ptr, s, stream);
++        }
++        if (g_alloc_tracker.enabled && ptr)
++            g_alloc_tracker.record_alloc(ptr, s, ALLOC_KIND_DEVICE, ordinal, tag);
++        return ptr;
++    }
++#endif
+     check_cuda(cudaMallocAsync(&ptr, s, stream));
+ 
+     if (ptr) {
+@@ -1047,7 +1254,8 @@ void wp_free_device_async(void* context, void* ptr, void** dbg_node_ret)
+             // should safely complete.
+ #if defined(__HIP_PLATFORM_AMD__)
+             // On HIP a free on the null stream keeps the host waiting for queued device work.
+-            free_async_after_device_streams(context, ptr);
++            if (!alloc_cache_put(context, ptr))
++                free_async_after_device_streams(context, ptr);
+ #else
+             check_cuda(cudaFreeAsync(ptr, NULL));
+ #endif
+@@ -2876,6 +3084,12 @@ int wp_cuda_device_set_mempool_release_threshold(int ordinal, uint64_t threshold
+         fprintf(stderr, "Warp error: Failed to set memory pool attribute on device %d\n", ordinal);
+         return 0;
+     }
++#if WP_ENABLE_HIP
++    {
++        std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++        g_alloc_caches[ordinal].threshold = threshold;
++    }
++#endif
+ 
+     return 1;  // success
+ }
+@@ -2896,6 +3110,12 @@ uint64_t wp_cuda_device_get_mempool_release_threshold(int ordinal)
+         return 0;
+     }
+ 
++#if WP_ENABLE_HIP
++    {
++        std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++        return g_alloc_caches[ordinal].threshold;
++    }
++#endif
+     uint64_t threshold = 0;
+     if (!check_cuda(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrReleaseThreshold, &threshold))) {
+         fprintf(stderr, "Warp error: Failed to get memory pool release threshold on device %d\n", ordinal);
+@@ -2929,6 +3149,13 @@ uint64_t wp_cuda_device_get_mempool_used_mem_current(int ordinal)
+         );
+         return 0;
+     }
++#if WP_ENABLE_HIP
++    {
++        std::lock_guard<std::recursive_mutex> lock(g_alloc_cache_mutex);
++        uint64_t cached = g_alloc_caches[ordinal].cached_bytes;
++        mem_used = mem_used > cached ? mem_used - cached : 0;
++    }
++#endif
+ 
+     return mem_used;
+ }
+@@ -3090,6 +3317,10 @@ void wp_cuda_context_synchronize(void* context)
+         check_cu(cuCtxSynchronize_f());
+     }
+ 
++#if WP_ENABLE_HIP
++    alloc_cache_trim_all(context);
++#endif
++
+     // check_cuda(cudaDeviceGraphMemTrim(wp_cuda_context_get_device_ordinal(context)));
+ }
+ 
+@@ -3486,6 +3717,10 @@ void wp_cuda_stream_unregister(void* context, void* stream)
+ 
+     CUstream cuda_stream = static_cast<CUstream>(stream);
+ 
++#if WP_ENABLE_HIP
++    alloc_cache_release(wp_cuda_context_get_device_ordinal(context), 0, cuda_stream);
++#endif
++
+     StreamInfo* stream_info = get_stream_info(cuda_stream);
+     if (stream_info) {
+         // release stream info
+```
