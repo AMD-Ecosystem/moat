@@ -1709,3 +1709,97 @@ Requested by jeff Daily. Radeon Pro W7800 48GB (gfx1100, wave32, 64 KiB shared m
 - `python3 utils/jargon.py --port warp-1.15`: clean.
 - Documentation: `docs/user_guide/installation.rst` documents the ROCm wheel (with the AMD package index) and the source build.
 - Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` is empty, and HEAD is `58c182bc`.
+## Validation 2026-12-01 (linux-gfx942): 58c182bc
+
+Requested by jeff Daily. Validator, MI300X ("AMD Instinct MI300X HF", gfx942:sramecc+:xnack-, 192 GiB, 64 KiB shared memory per block). No lock taken. `HIP_VISIBLE_DEVICES=3` (dispatcher pin, kept). `ulimit -c 0` for every GPU run. Every run deleted and then used a fresh `WARP_CACHE_PATH`. `amd-smi process -g 3` reported "No running processes detected" before each run. Load average was 4 to 23 at the start of the full suite (it had been 44 before this job) and 5 at its end. No process was stopped.
+
+**Verdict: pass (`completed`).** The full suite from the release wheel had 2 failures, both `test_async` copies with both pools off and 124,928 of 1,000,000 elements wrong (12.5 %, one XCD's blocks). That is the ROCm/rocm-systems#16355 signature. Each passes alone, and so does the whole `test_async.py` file. Every other run listed below is OK. The CUDA gate is already recorded at this head ("CUDA compile check (mi355), 58c182bc"), so it was not repeated.
+
+### Environment, build and wheel
+- Test dependencies in `$FLEET_VENV`, which started with ROCm 10.1.0: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx942]==10.2.0" "torch[device-gfx942]==2.15.0+rocm10.2.0" usd-core numpy==1.26.4 build jinja2`, then `rocm-sdk init` (`rocm-sdk version` 10.2.0). pip flagged the leftover 10.1.0 `rocm-sdk-device-*` packages as inconsistent, as earlier runs did. torch 2.15.0+rocm10.2.0: a 256x256 matmul on the GPU works.
+- Clone: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout 58c182bc6b1c3e35e9d51c2d37b2213af49a63c5`, `git lfs pull`. 67 LFS files, all real content: none of them starts with the `version https://git-lfs` pointer header. The installed wheel's 20 packaged assets (`.usd`, `.nvdb`, `.png`, `.npy`, ...) contain no pointer file either.
+- Build and wheel, under `utils/timeit.sh warp-1.15 compile`:
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel -C--build-option=-Plinux-x86_64 -o <job>/wheel
+  ```
+  Output: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,223,730 bytes (gfx942 only), sha256 `a7827a713d7aa9e7f84e682621ba84701d8c4d49428834c826e175315edc453f`.
+- Install: `"$FLEET_VENV/bin/python" -m pip install --force-reinstall --no-deps <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. The installed `warp/bin/warp.so` (sha256 `de62d709...b7b8ae`) is identical to the build's, and `warp.so.rocm` reads `'\n10.2.0\n'`. Banner: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17". Every run started in `<job>/run`, outside the tree, and asserted that `warp.__file__` is in site-packages.
+- Integrity: `git -C projects/warp-1.15/src status --porcelain` is empty (the build logs are excluded through `.git/info/exclude`). Nothing was pushed to the fork.
+
+### Runs (`agent_space/v/run.sh <label> <args>`, under `utils/timeit.sh warp-1.15 test`)
+| Run | Result |
+|---|---|
+| `python -m warp.tests -s autodetect` (full suite, 8 processes) | **Ran 8168 tests in 796.4 s, FAILED (failures=2, skipped=115)**, 0 errors |
+| `-s autodetect -p test_async.py -k test_copy_i2fi_h2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone` | Ran 1, **OK** |
+| `-s autodetect -p test_async.py -k test_copy_s2i_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst` | Ran 1, **OK** |
+| `-s autodetect -p test_async.py` | Ran 2373 in 87.9 s, **OK** |
+| `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 327.2 s, OK (skipped=15)**, 0 `Warp CUDA error` |
+| `-s autodetect -p test_texture.py` | Ran 134, **OK** (skipped=9) |
+| `-s autodetect -p test_cluster_dim.py` | Ran 18, **OK** (skipped=9) |
+| `-s autodetect -p test_utils.py` | Ran 84, **OK** |
+| `-s autodetect -p test_streams.py` | Ran 30, **OK** (skipped=3) |
+| `-s autodetect -p test_bvh.py` | Ran 21, **OK** |
+| `-s autodetect -p test_mesh_query_aabb.py` | Ran 16, **OK** |
+| `-s autodetect -p test_large.py`, 3 runs | Ran 17, **OK** each time (155.9 / 156.1 / 156.2 s) |
+| C++ examples (`agent_space/v/cpp.sh`, below) | **CTest 100 %, 4 of 4 passed** |
+
+The two full-suite failures, both `assert_np_equal(dst.numpy(), src.numpy())` at `test_async.py:434`:
+- `test_copy_i2fi_h2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone`: `Mismatched elements: 124928 / 1000000 (12.5%)`, `Max absolute difference: 999922.`
+- `test_copy_s2i_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessSrcDst`: `Mismatched elements: 124928 / 1000000 (12.5%)`, `Max absolute difference: 999805.`
+
+In both cases the destination pool is off (a `hipMalloc` that can land on an address just freed), one eighth of the array is wrong, and no Warp/HIP error line comes before the failure. Each passes alone. Under jeff's rule for #16355 (no workaround, no skip) they do not fail the validation.
+
+The 1.15 items the notes name for validators, from the full suite and from the per-file runs above (the full-suite counts are the same as the per-file ones):
+- **Textures:** gfx942 has no image support, so the mipmap tests take the software path. `test_texture_mipmap_matches_cpu_cuda_0` is OK, and so are all the `test_texture{1d,3d}_mipmap_*` and `test_texture2d_mipmap_*` tests on `cuda_0` and `cpu`. The 9 skips are the hardware-interop and surface tests, which register only on devices with images ("No suitable devices to run the test."), `test_texture2d_mipmapped_cuda_array_current_limitation` and `..._wraps_non_mipmapped` among them. The hardware mipmap path needs a gfx1100/gfx1201 validator.
+- **`test_cluster_dim.py`:** 9 OK, 9 skipped. 8 skip as "No suitable devices to run the test." (clustered launches need sm_90-class hardware), and `test_aot_cluster_dim_below_sm90_errors` skips as "NVRTC cannot compile for sm_80 and sm_90".
+- **Radix sort bit ranges (`test_utils.py`):** `test_radix_sort_pairs_bit_range`, `_bit_range_to_key_width` and `_float_bit_range` are OK on `cuda_0`, in the full suite (GPU shared with the suite's 8 workers) and alone. The intermittent failure under load that porting session 6 saw did not occur.
+- **`test_streams.py`:** 27 OK, 3 skipped (two need two devices, plus the HIP stream-priority skip). Its 7 `Warp CUDA error 906: operation would make the legacy stream depend on a capturing blocking stream` lines (`wp_cuda_stream_wait_event`, `wp_cuda_stream_wait_stream`, `wp_cuda_context_set_stream` x3, `wp_memcpy_d2h` x2) are the refusals that `test_readback_during_capture` and `test_legacy_stream_wait_during_capture` expect; both tests pass.
+- **GH-2181 tiled queries:** `test_bvh_query_{aabb,ray}_tiled_cuda_0`, `test_tile_bvh_query_{aabb,ray}{,_dense}_cuda_0`, `test_mesh_query_aabb_tiled_*` and `test_tile_mesh_query_aabb{,_dense,_large}_*` are OK.
+- **`test_large`:** 17 of 17 OK in the full suite and in three separate runs. No error 719 this time.
+
+Other named modules in the full suite: `test_torch` 34 OK, `test_mesh_query_point` 9 OK, `test_diagnostics` 13 OK. No torch or usd-core skip.
+
+`Warp CUDA error` lines in the full suite: 12, each from a test that expects the error and passes. 7 are the `test_streams` 906 refusals above. 3 are `719: unspecified launch failure` and 2 are `1: invalid argument` from `wp_cuda_launch_kernel`, in upstream's `test_launch_{adjoint,bounds,cmd,device}_block_dim_failure_cuda_0` and `test_tape_backward_cuda_launch_failure_cuda_0`. Those tests assert `RuntimeError` matching "Error launching kernel: ... Warp CUDA error" for a `block_dim` above the kernel's launch bounds or the device limit. All of them pass, and the tests after them in the same worker pass too. The run had no error 700 and no "illegal memory access". Other output: the known harmless `test_tile_load_scoped` backward-kernel shared-memory UserWarning (65536 of 65536), 7 upstream "enable_backward=False" tape UserWarnings from fem/sparse, and 3 CPU-only "Compilation with PCH failed" retries.
+
+Skips in the full suite, 115:
+- No suitable devices: 35.
+- Conditional graph nodes: 18 "not supported", 5 "require Toolkit and driver 12.4+", 1 "not supported on this device".
+- MathDx: 8 not built with MathDx, 1 `MathDx is not enabled`, 1 tolerance gate.
+- Two CUDA devices: 7.
+- Mempool access: 6, plus 1 without and 1 with module-load.
+- Peer access: 3, plus 1 without and 1 with module-load.
+- Multi-GPU: 3.
+- `requires a warp-clang built with --sanitize=address`: 3.
+- The port's 64 KiB shared-memory skips: 5 (67,584 x2, 66,688 x2, 66,816 x1).
+- `cuda:0 cannot access CPU memory`: 2.
+- NVRTC: 2 two architectures, 1 not available, 1 cannot compile for sm_80 and sm_90.
+- CUDA graph pause/resume (12.4+): 2.
+- The upstream "CPU-only: ..." skips: 3.
+- One each: rmm, memory-usage flakiness, `Requires CUDA`, and HIP stream priority.
+
+Debug tiles, 15 skipped: 8 not built with MathDx, 1 `MathDx is not enabled`, 1 tolerance gate, and the 5 shared-memory skips.
+
+### C++ examples (CMake/CTest, HIP), as in porting session 1
+On a copy of the clone (`<job>/cpp/tree`, so the fork clone stays clean), `agent_space/v/cpp.sh` did the following:
+1. A default build with RUNPATH: `python build_lib.py --rocm-path <root> --hip-arch gfx942 -j 112`, "Warp build succeeded".
+2. The four prebuild scripts (`compile_kernel.py` x2, `capture_wave.py` x2) with `PYTHONPATH=<copy>`.
+3. `cmake -S warp/examples/cpp -B <copy>/_cppbuild -G Ninja -DWARP_NATIVE_DIR=<copy>/warp/native -DWARP_USE_HIP=ON -DPython_EXECUTABLE=$FLEET_VENV/bin/python`, with `ROCM_PATH` and `HIPCXX=<root>/lib/llvm/bin/clang++` set.
+4. `cmake --build -j 16`.
+5. `ctest --output-on-failure` with `LD_LIBRARY_PATH` unset.
+
+Result: cubin_launch_test 0.78 s, source_include_test 0.43 s, apic_visualization_smoke 0.47 s, apic_visualization_cpu_smoke 0.36 s, **4 of 4 passed**. The earlier gfx942 validations of 1.14 did not run these, so this result is additive.
+
+### Content gates and CUDA
+- `python3 utils/jargon.py --port warp-1.15`: clean (after `git fetch origin release-1.15:release-1.15` in the clone).
+- Docs: the ROCm build and the release-wheel install are in `docs/user_guide/installation.rst` (lines 84-90 and 188 on).
+- CUDA gate: recorded at this head in "CUDA compile check (mi355), 58c182bc". Not repeated.
+
+### Scripts (`agent_space/v/`, scratch)
+- `build.sh <tree> <jobs> <wheel dir>`: the two build commands above, with `$FLEET_VENV/bin` first on PATH.
+- `run.sh <label> <warp.tests args>`: does the following, logged to `<job>/run/<label>.log` with load average and `amd-smi process -g 3` at the start:
+  1. `ulimit -c 0`, cwd `<job>/run`.
+  2. `rm -rf` the cache directory, then `WARP_CACHE_PATH=<job>/run/cache_<label>`.
+  3. The site-packages assertion.
+  4. `$FLEET_VENV/bin/python -m warp.tests <args>`.
+- `cpp.sh <tree copy>`: the C++ example steps above.

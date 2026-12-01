@@ -8,44 +8,21 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-11-30T23:53:46Z",
+  "updated_at": "2026-12-01T00:02:31Z",
   "head_sha": "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
   "depends_on": [
     "warp-1.14"
   ],
   "waivers": {},
   "platforms": {
-    "linux-gfx1100": {
+    "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
       "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-11-30T23:53:46Z",
-      "updated_at": "2026-11-30T23:53:46Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed"
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
       "started_at": "2026-11-25T00:40:52Z",
-      "completed_at": null,
-      "updated_at": "2026-11-30T23:19:50Z",
+      "completed_at": "2026-12-01T00:02:31Z",
+      "updated_at": "2026-12-01T00:02:31Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -59,7 +36,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer"
+      "last_agent": "reviewer",
+      "state": "completed"
     },
     "linux-gfx950": {
       "blocked": false,
@@ -91,6 +69,29 @@
       "started_at": null,
       "completed_at": "2026-11-30T23:48:40Z",
       "updated_at": "2026-11-30T23:48:40Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-11-30T23:53:46Z",
+      "updated_at": "2026-11-30T23:53:46Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
