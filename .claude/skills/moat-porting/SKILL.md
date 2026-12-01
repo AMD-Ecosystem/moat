@@ -33,7 +33,7 @@ is already there instead of appending, and adds `Promoted to <file> in <sha>.` u
 heading. An entry is a bold lead sentence or a `###` heading, followed by symptom, cause,
 fix and where it was seen (project in parentheses, ROCm version or date where the workaround
 may expire). After promoting, run `python3 utils/gen_skill_index.py`: the index in
-`SKILL.md` and each file's contents list are generated, and `check.py skills` fails when
+`references/index.md` and each file's contents list are generated, and `check.py skills` fails when
 they are stale. `python3 utils/moatlib.py lessons` lists lessons awaiting promotion.
 
 When a project's `notes.md` nears the 1 MB file check (`check.py`), move its old dated
