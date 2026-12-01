@@ -266,3 +266,20 @@
 {"kind":"phase","ts":"2026-12-01T22:35:33Z","phase":"test","seconds":72.097,"exit":0,"cmd":"agent_space/v/run.sh large -s autodetect -p test_large.py"}
 {"kind":"phase","ts":"2026-12-01T22:47:36Z","phase":"test","seconds":677.768,"exit":0,"cmd":"agent_space/v/run_timed.sh fulltimed -s autodetect"}
 {"kind":"session","ts":"2026-12-01T22:48:31Z","epoch":1796165311.65972,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-01T22:07:36Z","epoch":1796162856.747209,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-01T22:09:16Z","phase":"compile","seconds":0.152,"exit":2,"cmd":"bash -c python build_lib.py --rocm-path \"$(rocm-sdk path --root)\" --hip-arch gfx1201 --no-rocm-rpath -j 12 && python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64"}
+{"kind":"phase","ts":"2026-12-01T22:10:38Z","phase":"compile","seconds":78.218,"exit":0,"cmd":"bash -c cd \"$W\" && python build_lib.py --rocm-path \"$(rocm-sdk path --root)\" --hip-arch gfx1201 --no-rocm-rpath -j 12 && python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64"}
+{"kind":"phase","ts":"2026-12-01T22:33:06Z","phase":"test","seconds":1286.431,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh full -s autodetect"}
+{"kind":"phase","ts":"2026-12-01T22:44:49Z","phase":"test","seconds":692.574,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run_ts.sh full2 -s autodetect"}
+{"kind":"phase","ts":"2026-12-01T22:49:31Z","phase":"test","seconds":267.929,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh tiledbg -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-12-01T22:49:38Z","phase":"test","seconds":6.346,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh texture -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-01T22:49:43Z","phase":"test","seconds":5.368,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh mipmaplog -s autodetect -p test_texture.py -k mipmap -k lod_ignored"}
+{"kind":"phase","ts":"2026-12-01T22:49:46Z","phase":"test","seconds":3.289,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh cluster -s autodetect -p test_cluster_dim.py"}
+{"kind":"phase","ts":"2026-12-01T22:49:52Z","phase":"test","seconds":5.636,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh streams -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-01T22:50:02Z","phase":"test","seconds":9.488,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh bvh -s autodetect -p test_bvh.py"}
+{"kind":"phase","ts":"2026-12-01T22:50:17Z","phase":"test","seconds":15.477,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh mqaabb -s autodetect -p test_mesh_query_aabb.py"}
+{"kind":"phase","ts":"2026-12-01T22:51:18Z","phase":"test","seconds":60.541,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh large -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-01T22:51:31Z","phase":"test","seconds":13.145,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh utils1 -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-01T22:51:45Z","phase":"test","seconds":13.993,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh utils2 -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-01T22:51:59Z","phase":"test","seconds":13.58,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261201-140611-warp115-validate3/val/run.sh utils3 -s autodetect -p test_utils.py"}
+{"kind":"session","ts":"2026-12-01T22:52:56Z","epoch":1796165576.044143,"event":"end","platform":"linux-gfx1201"}
