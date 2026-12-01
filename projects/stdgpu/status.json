@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:23:31Z",
-  "updated_at": "2026-12-01T20:24:35Z",
+  "updated_at": "2026-12-01T21:49:42Z",
   "head_sha": "5e660960902821dbcb3b370b3e0cd2c66959bdea",
   "depends_on": [],
   "pr_url": "https://github.com/stotko/stdgpu/pull/484",
@@ -105,13 +105,13 @@
       ]
     },
     "linux-gfx1100": {
-      "state": "completed",
+      "state": "validation-failed",
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "a0c404b71a19872c4d175f931378b74a682e3f09",
       "started_at": null,
       "completed_at": "2026-07-06T03:28:35Z",
-      "updated_at": "2026-07-06T03:28:35Z",
+      "updated_at": "2026-12-01T21:49:42Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -130,7 +130,9 @@
         "method": "binary-equiv",
         "detail": "guard->IS_DEVICE_COMPILED + execution_detail.h->.cuh rename (front-end only): codeobj_diff 9f1c6ef->a0c404b verdict=identical on gfx90a (21 exports)",
         "at": "2026-07-06T03:28:35Z"
-      }
+      },
+      "last_agent": "validator",
+      "failed_sha": "5e660960902821dbcb3b370b3e0cd2c66959bdea"
     }
   },
   "published_sha": "22599cfdcc185c2ed721d78c792e3193cf84cc01",

@@ -1221,3 +1221,40 @@ build/bin/teststdgpu    # run twice
 
 - **wave32: linux-gfx1100.** Its completion is at the old head a0c404b7 (carried forward), so it needs a real run at 5e660960. That run is the only way to satisfy wave32.
 - **windows gate.** windows-gfx1101 and windows-gfx1201 are completed only at the old head, and both are listed `[offline]` in `config/arches.toml`. Offline status only excuses a revalidation while the gates they carry are satisfied by an online platform at head. Nothing online satisfies the windows gate at 5e660960, so it stays unproven. The only Windows hardware online is the gfx1151 laptop, and stdgpu's contention tests hang there: that is the known low-CU starvation fault (see the windows-gfx1151 entries and `gfx1151-spinlock-its-analysis.md`). Two ways forward, and jeff has to pick one: (a) a laptop run that excludes the contention tests (`--gtest_filter=-*simultaneous_push*:*_parallel*:*while_full*:*while_one_free*:*while_excess_empty*`, with the exact list confirmed on the laptop) and records the excluded set, or (b) a windows waiver ruling. An agent may not waive the gate.
+
+## Validation 2026-12-01 (linux-gfx1100) -- VALIDATION FAILED at 5e660960: wave32 livelock in one contention test
+
+**Platform:** AMD Radeon Pro W7800 48GB, gfx1100, warp size 32, 35 CUs. `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept). Note: HIP device index 1 under this pin is PCI `0000:46:00.0`, which `amd-smi` numbers GPU 3 (checked with `hipDeviceGetPCIBusId` against `amd-smi list`). The HIP and amd-smi orderings differ, so check the amd-smi index by BDF before reading its metrics.
+**Toolchain:** ROCm 10.1.0 (pip-installed SDK, `rocm-sdk path --root`), HIP 7.16.26385, HIP compiler Clang 24.0.0, GNU 13.3.0 host, CMake 3.31.6. The earlier gfx1100 passes (2026-06-08, 2026-06-23 at 5fe849b) were on ROCm 7.2.1.
+**Source:** fresh clone of `AMD-Ecosystem/stdgpu` at `projects/stdgpu/src`, detached at `5e660960902821dbcb3b370b3e0cd2c66959bdea` (= head_sha); no tracked modifications.
+
+```bash
+export ROCM_PATH=$(rocm-sdk path --root)
+export LD_LIBRARY_PATH=$ROCM_PATH/lib:$LD_LIBRARY_PATH
+cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DSTDGPU_BACKEND=STDGPU_BACKEND_HIP \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DSTDGPU_BUILD_EXAMPLES=ON -DSTDGPU_BUILD_TESTS=ON \
+  -DSTDGPU_BUILD_BENCHMARKS=OFF -DCMAKE_PREFIX_PATH=$ROCM_PATH
+cmake --build build --config Release --parallel 32
+ulimit -c 0
+timeout --signal=TERM --kill-after=30 900 build/bin/teststdgpu                     # full suite, runs 1 and 2
+timeout --signal=TERM --kill-after=30 300 build/bin/teststdgpu --gtest_filter=stdgpu_vector.simultaneous_push_back_and_pop_back
+timeout --signal=TERM --kill-after=30 900 build/bin/teststdgpu --gtest_filter=-stdgpu_vector.simultaneous_push_back_and_pop_back
+```
+
+**Build:** SUCCESS, all targets, 191 s (no 10-minute LTO link on gfx1100, unlike gfx90a under the same toolchain).
+
+**Tests:**
+- Full run 1: timeout (exit 124) at 900 s. 684 tests OK, 0 failed, then `[ RUN ] stdgpu_vector.simultaneous_push_back_and_pop_back` never returned.
+- Full run 2: same, 684 OK, stuck in the same test. This run was stopped when the harness shell expired, about a minute into the hang, so it reproduces the hang but was not timed to 900 s.
+- That test alone: hangs until the 300 s timeout (exit 124). The hang is deterministic and needs no other test.
+- Every other test (`--gtest_filter=-stdgpu_vector.simultaneous_push_back_and_pop_back`): **701/701 PASS**, 47.3 s, 0 leaks (device 184529/184529, host 180604/180604). All other contention tests pass, including `stdgpu_deque.simultaneous_push_*` (4), `stdgpu_unordered_{map,set}.*_parallel*` and `*while_full*`.
+
+**Not contention:** while the test hung, the pinned card (BDF 46:00.0) showed 100% GFX activity, exactly one KFD process (about 252 MB VRAM, CU occupancy 8; the only process in this container with `/dev/kfd` open was our `teststdgpu`), and the host thread spinning at about 112% CPU in the synchronize wait. A device-side livelock, alone on the GPU.
+
+**Reading:** the same source passed this test on gfx1100 under ROCm 7.2.1 (5fe849b, 4 ms; a0c404b was binary-identical to 9f1c6ef on gfx90a, and 5e660960 has the same tree content as a0c404b), and the same commit passes on gfx90a (wave64) under ROCm 10.1. So the hang is wave32 + the newer toolchain. The test runs `vector::push_back` then `vector::pop_back` on every thread (N=100000). `pop_back` spins inside `warp_convergent_execute` (`src/stdgpu/impl/vector_detail.cuh:259`) until its slot is occupied, which depends on a `push_back` from another lane or wave. This is the class the gfx1151 ITS analysis describes (`gfx1151-spinlock-its-analysis.md`): lane serialization that depends on how the compiler structures the reconvergence of the `while (active)` election loop in `src/stdgpu/hip/execution.h`. A Clang 24 codegen change on gfx11 could plausibly break it again. Not root-caused here (validator stop discipline). The porter's next steps: dump the gfx1100 ISA of the `for_each_index` kernel for this functor under ROCm 10.1 and compare the election loop with a ROCm 7.x build. Also check whether the hang follows the toolchain or the code by building with an older ROCm.
+
+**Toolchain discriminator not run:** the AMD gfx110X wheel index (`https://repo.amd.com/rocm/whl/gfx110X-all/`) offers `rocm` 7.11.0 through 7.13.0 (no 7.2.1). Installing 7.11.0 into a private venv under the job directory was refused by the host's fleet guard, which judged it a change to the shared Python environment because the venv was created from the image Python. A job with its own build venv, or a host with ROCm 7.x installed, can run this.
+
+**Jargon:** `python3 utils/jargon.py --port stdgpu` clean. **Docs:** HIP build documented in `docs/getting_started/building_from_source.md`. **CUDA gate:** not rerun (already recorded at this tree, 2026-08-09).
+
+**Verdict:** linux-gfx1100 validation-failed at 5e660960. The wave32 gate stays unsatisfied. Upstream PR #484 is merged and moat-port is frozen, so a fix needs a person's decision on how to deliver it (a follow-up upstream PR or a fork-only change).

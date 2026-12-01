@@ -114,3 +114,7 @@
 {"kind":"phase","ts":"2026-12-01T20:22:33Z","phase":"test","seconds":84.178,"exit":0,"cmd":"timeout 1200 projects/stdgpu/src/build/bin/teststdgpu"}
 {"kind":"phase","ts":"2026-12-01T20:24:03Z","phase":"test","seconds":82.348,"exit":0,"cmd":"timeout 1200 projects/stdgpu/src/build/bin/teststdgpu"}
 {"kind":"session","ts":"2026-12-01T20:24:42Z","epoch":1796156682.214863,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-01T21:17:37Z","epoch":1796159857.883655,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-01T21:20:56Z","phase":"compile","seconds":191.305,"exit":0,"cmd":"../build-stdgpu.sh /var/lib/jenkins/fleet/jobs/rx7900-20261201-131545-val-stdgpu-w32/moat/agent_space/wt-stdgpu/projects/stdgpu/src"}
+{"kind":"phase","ts":"2026-12-01T21:36:10Z","phase":"test","seconds":901.678,"exit":124,"cmd":"../test-stdgpu.sh /var/lib/jenkins/fleet/jobs/rx7900-20261201-131545-val-stdgpu-w32/moat/agent_space/wt-stdgpu/projects/stdgpu/src"}
+{"kind":"session","ts":"2026-12-01T21:49:42Z","epoch":1796161782.280719,"event":"end","platform":"linux-gfx1100"}
