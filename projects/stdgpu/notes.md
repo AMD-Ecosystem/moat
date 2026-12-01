@@ -1192,3 +1192,32 @@ python3 utils/jargon.py --port stdgpu           # clean
 - Commit hygiene (not actionable): two intermediate titles exceed 72 chars (178879c, 74; 07529ae, 73). Upstream squash-merged the series as 22599cfd (71 chars), so neither title reached upstream history, and the PR is merged with moat-port frozen.
 
 Verdict: review-passed at 5e660960.
+
+## Validation 2026-12-01 (linux-gfx90a) -- REVALIDATE at 5e660960 after the record correction
+
+**Platform:** AMD Instinct MI250X / MI250, `gfx90a:sramecc+:xnack-`, warp size 64, 104 CUs (from teststdgpu's device banner). `HIP_VISIBLE_DEVICES=3` (dispatcher pin, kept); `amd-smi process -g 3` showed no other process before the runs.
+**Toolchain:** ROCm 10.1.0 from the pip-installed SDK in the image venv (`rocm-sdk path --root` = `.../site-packages/_rocm_sdk_devel`; there is no `/opt/rocm` on this host), HIP 7.16.26385, HIP compiler Clang 24.0.0, CMake 3.31.6. Earlier gfx90a entries were on ROCm 7.2.1; this is the first stdgpu run on ROCm 10.1.
+**Source:** fresh clone of `AMD-Ecosystem/stdgpu`, detached at `5e660960902821dbcb3b370b3e0cd2c66959bdea` (= head_sha); `git status --porcelain` empty after the build.
+
+```bash
+export ROCM_PATH=$(rocm-sdk path --root)
+export LD_LIBRARY_PATH=$ROCM_PATH/lib:$LD_LIBRARY_PATH
+cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DSTDGPU_BACKEND=STDGPU_BACKEND_HIP \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a -DSTDGPU_BUILD_EXAMPLES=ON -DSTDGPU_BUILD_TESTS=ON \
+  -DSTDGPU_BUILD_BENCHMARKS=OFF -DCMAKE_PREFIX_PATH=$ROCM_PATH
+cmake --build build --config Release --parallel 64
+ulimit -c 0
+build/bin/teststdgpu    # run twice
+```
+
+**Build:** SUCCESS, all targets (libstdgpu.a, 11 examples, teststdgpu), 758 s wall. Nearly all of it is the device LTO link (`ld.lld --lto-CGO3`) of the unordered_set / unordered_map TUs, about 10 minutes each under Clang 24. The ROCm 7.2.1 builds took about 2 minutes, so this is a compile-time regression in the newer toolchain, not a port defect.
+**Tests:** 702/702 PASS on both runs (84.0 s and 82.2 s), 0 FAILED, 0 leaks on both (device 364762/364762, host 360829/360829). The 13 contention tests that used to hang (`simultaneous_push*`, `insert_range_unique_parallel*`, `erase_range_unique_parallel*`) all report OK.
+**CUDA compile gate:** not run. This host has no nvcc (`which nvcc` finds nothing, and there is no `/opt/conda`). The last CUDA compile at this exact tree is the 2026-08-09 entry (nvcc 12.8.93, arch 80, built at 5e66096), so the gate is already recorded at this head.
+**Jargon:** `python3 utils/jargon.py --port stdgpu` clean. **Docs:** the HIP build is documented in `docs/getting_started/building_from_source.md` (shipped upstream).
+
+**Verdict:** linux-gfx90a completed at 5e660960. This satisfies the wave64 gate.
+
+### Still owed at 5e660960
+
+- **wave32: linux-gfx1100.** Its completion is at the old head a0c404b7 (carried forward), so it needs a real run at 5e660960. That run is the only way to satisfy wave32.
+- **windows gate.** windows-gfx1101 and windows-gfx1201 are completed only at the old head, and both are listed `[offline]` in `config/arches.toml`. Offline status only excuses a revalidation while the gates they carry are satisfied by an online platform at head. Nothing online satisfies the windows gate at 5e660960, so it stays unproven. The only Windows hardware online is the gfx1151 laptop, and stdgpu's contention tests hang there: that is the known low-CU starvation fault (see the windows-gfx1151 entries and `gfx1151-spinlock-its-analysis.md`). Two ways forward, and jeff has to pick one: (a) a laptop run that excludes the contention tests (`--gtest_filter=-*simultaneous_push*:*_parallel*:*while_full*:*while_one_free*:*while_excess_empty*`, with the exact list confirmed on the laptop) and records the excluded set, or (b) a windows waiver ruling. An agent may not waive the gate.
