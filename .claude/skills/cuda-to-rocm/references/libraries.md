@@ -196,7 +196,11 @@ unusable. Head dims up to 256 are fine; above 512 the dispatcher finds no kernel
 to the math path. VAEs with single-head spatial attention over the full channel count (head
 dim 512) hit it. Rerun the call under `with sdpa_kernel([SDPBackend.MATH])` to tell it from a
 real fault, and route such calls to the math path, chunked if the [L, L] matrix is large.
-(Matrix-Game)
+torch 2.15.0 and later cap AOTriton SDPA at head dim 256 on every gfx11 GPU, so these head dims
+fall back to the math path correctly; upgrading is the fix. torch 2.14.x from
+download.pytorch.org (2.14.1+rocm7.2) has no cap and no error either: the broken kernel runs and
+returns NaN or unrelated output at head dims 384 and 512, so a silent wrong VAE decode on gfx11
+with that torch is this bug. (Matrix-Game)
 
 **flash-attn 2.8.3's Triton AMD backward reads `dout` with `out`'s strides.** In flash-attn
 2.8.3.post2's Triton AMD backend (the RDNA path, `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`), the
