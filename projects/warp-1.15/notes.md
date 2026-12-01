@@ -1973,3 +1973,62 @@ int main(int argc, char** argv){
 ## Ruling update: a caching allocator on HIP now (jeff, 2026-11-30)
 
 "I feel like Warp does need its own caching allocator to work around HIP not having ROCm/rocm-systems#15723." So option (b) of the per-step allocation ruling is wanted now, not only as a fallback; (a) (set a release threshold once a ROCm with the #15723 fix ships) still applies, and (c) stays declined. Design input from the earlier ruling: consider reusing PyTorch's caching allocator, which is designed with graph capture in mind. A design study comes first (coordinator), then jeff picks the design before a porter implements it.
+## Porting session 8 (2026-12-01, linux-gfx942 MI300X, porter): gfx90a mipmapped textures to the software sampler
+
+Requested by jeff Daily, answering "Validation 2026-12-01 (linux-gfx90a): 58c182bc" (validation-failed: HIP's `hipMipmappedArray` / `tex*DLod` sample wrong values on MI250X; deferral `hip-gfx90a-mipmapped-array-sampling-wrong`). Under jeff's Q3 ruling (hardware where the GPU has image support, the GPU software sampler elsewhere), gfx90a's mipmapped textures now take the software sampler, as its 3D textures already did. Entered `porting` from `validation-failed` with `set-state warp-1.15 linux-gfx942 porting` (lock taken normally, no takeover). `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0` on every GPU run, no process stopped.
+
+### Commit
+`189e2531` `[ROCm] Sample mipmapped textures in software on gfx90a` (on `58c182bc`, signed off, "Authored with Claude.", no trailer; clang-format 22.1.2, `jargon.py --port`, `prose.py` clean). Pushed `58c182bc..189e2531` to `release/1.15.0.amd0`; `advance-head` done.
+- `warp/native/texture.cpp`, `wp_texture_create_device`, inside `if (num_mip_levels > 1)`, `#if WP_ENABLE_HIP`: when the device's target name starts with `gfx90a` (`wp_cuda_device_get_arch_name`, the same `strncmp(..., "gfx90a", 6)` test `warp.cu` uses for `is_texture3d_hardware_supported`), return `wp_texture_software_create(...)`. 3D textures on gfx90a returned to software earlier already (`wp_texture_software_enabled(ndim 3)`), so this catches 1D and 2D with more than one level. Comment names the HIP defect.
+- `warp/native/texture.h`: `#if defined(__HIP_DEVICE_COMPILE__) && defined(__gfx90a__) && !defined(WP_TEXTURE_SOFTWARE_FALLBACK)` defines `WP_TEXTURE_SOFTWARE_FALLBACK`, so gfx90a kernels get the tagged-handle dispatch that Windows already uses (handle bit 0 set means a software texture; `wp_texture_software_object_create` sets it because `wp_texture_software_enabled` is false for ndim 1/2 on gfx90a). Same `__gfx90a__` key as the existing `WP_TEXTURE_HW_SAMPLING_3D` exclusion.
+- Non-mipmapped 1D/2D textures on gfx90a keep `hipArray` and the texture hardware; surfaces and CUDA interop (`cuda_array`, `cuda_texture`) are unchanged for them. A mipmapped texture's `cuda_array` was already refused by the Python layer ("currently limited to non-mipmapped CUDA textures"). `Device.is_texture_hardware_supported` stays true on gfx90a, as on Windows with the fallback.
+- CUDA: the host block is under `#if WP_ENABLE_HIP` and the header block under `__HIP_DEVICE_COMPILE__`; the CUDA build is untouched.
+
+### Build and runs (gfx942, MI300X, ROCm 10.2.0 wheels, HIP 7.17)
+- Venv: `rocm[devel,device-gfx942]==10.2.0`, `torch[device-gfx942]==2.15.0+rocm10.2.0`, usd-core, numpy 1.26.4, build, jinja2 (`--index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple`), `rocm-sdk init`.
+- Clone with LFS: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git lfs pull` (67 LFS files).
+- Under `utils/timeit.sh warp-1.15 compile`: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath` ("Warp build succeeded"), `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`. Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,223,882 bytes, sha256 `51d0c761...6d4ed4` (built from the working tree with the change, before the commit; same content as `189e2531`). Installed with `pip install --force-reinstall --no-deps`; every run from `<job>/run` outside the tree with `warp.__file__` asserted in site-packages and a fresh `WARP_CACHE_PATH`.
+
+| Run | Result |
+|---|---|
+| `-s autodetect -p test_texture.py` | Ran 134 in 9.1 s, **OK (skipped=9)** |
+| `-s autodetect` (full suite) | Ran 8168 in 798.8 s, **FAILED (failures=1, skipped=115)** |
+| `-s autodetect -p test_utils.py`, twice | Ran 84, **OK** both times |
+
+- The one full-suite failure is `test_radix_sort_pairs_bit_range_to_key_width_cuda_0` (uint64, `count=1048576, begin_bit=32`, 98.3 % of values out of order): the intermittent hipCUB partial-bit-range failure under load recorded in porting session 6 (it failed at `0921702f` too). The change touches no sort code; `test_utils.py` alone passes twice.
+- Texture tests in the full suite: 125 ok, 9 skipped, the image-hardware-only interop and surface tests ("No suitable devices"), as in the gfx942 validation at `58c182bc`. On gfx942 every texture is sampled in software, so these runs show the change breaks nothing here; the new gfx90a routing is only reachable on gfx90a.
+- `Warp CUDA error` lines in the full suite: 12, the same expected set as the gfx942 validation.
+
+### gfx90a device code, compiled on this host
+Warp's own compile entry point, `wp_hip_compile_program` from the installed `warp.so` (ctypes, `agent_space/mip/xcompile.py`), on the generated source of the `test_texture` CUDA module, for `gfx90a`, `gfx942` and `gfx1100`, against the new headers and against a copy with the `58c182bc` `texture.h`; disassembled with the SDK's `llvm-objdump`:
+
+| Target | `58c182bc` header | `189e2531` header |
+|---|---|---|
+| gfx90a | 15 `image_sample`, all inlined into 15 kernels, 23,584 instructions | 7 `image_sample` in the six out-of-line `wp::texture_sample` functions (float, vec2, vec4 x 1D, 2D) plus one kernel, 54,105 instructions (the software sampler added behind the tag test) |
+| gfx942 | 0, 53,639 | 0, 53,639 (identical) |
+| gfx1100 | 29, 22,315 | 29, 22,315 (identical) |
+
+So the device change compiles for gfx90a, keeps the hardware path reachable for untagged 1D/2D handles there, and leaves every other target's code unchanged.
+
+### mip1d.hip on gfx942 (the validator's reproducer, extended)
+- As written, `hipcc --offload-arch=gfx942` refuses it: `'tex1DLod<float, nullptr>' is unavailable: The image/texture API not supported on the device` (and the same for `tex1D`).
+- With the kernel body under `#if !defined(__HIP_NO_IMAGE_SUPPORT)` and a device query added (`agent_space/mip/mip1d_guarded.hip`): `gfx942:sramecc+:xnack- imageSupport=0`, and `hipMallocMipmappedArray(...)` returns `801 operation not supported` for 1 and 5 levels.
+- So gfx942 has no image support and the hardware mipmap path is not reachable on it; the gfx90a fault cannot be observed or regressed here. The MI250X validator confirms the fix (the six mipmap tests and `test_texture_mipmap_matches_cpu` on `cuda_0`).
+
+### For the gfx90a validator
+Expected on MI250X: the 7 texture failures at `58c182bc` pass (1D/2D mipmaps now match the CPU result through the software sampler), every non-mipmapped texture test and the two interop tests that register on gfx90a still pass. `AMD_LOG_LEVEL=3` on `test_texture1d_mipmap_cuda_0` should show no `hipMipmappedArrayCreate`.
+
+### CUDA handoff (mi355, nvcc), owed at `189e2531`
+The change must be HIP-only. On the mi355 host, a fresh clone at `189e2531` and at `58c182bc`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64
+cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda && cmake --build _build/cmake
+```
+then `cuda_pp.sh` (warp-1.14 session 19) for both. Expected: every preprocessed CUDA unit (device and host) token-identical between `58c182bc` and `189e2531`, apart from line-number markers in units that include `texture.h` (four added lines, all inside `__HIP_DEVICE_COMPILE__`); the host `texture.cpp` object for CUDA identical in symbols (the added block is under `#if WP_ENABLE_HIP`). The V100 runtime lists owed from earlier rounds are unchanged by this commit.
+
+### Other
+- The fork clone's git-lfs `pre-push` hook kept `protect-fork` from installing its hook, and the push went out before I noticed (allowed: the release line is not delivered or frozen). Moved the LFS hook to `pre-push.lfs-original` and installed the fork hook afterwards, as the gfx90a validator did.
+- Deferral `hip-gfx90a-mipmapped-array-sampling-wrong` stays open (report to ROCm; jeff decides on filing). Once HIP fixes it, the gfx90a test in `texture.cpp` and the `__gfx90a__` block in `texture.h` can be gated on the fixed HIP version.
+
+### Stage
+Built and pushed; stage moves to `ported` for review of the delta `58c182bc..189e2531`.

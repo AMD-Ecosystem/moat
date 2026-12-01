@@ -134,3 +134,8 @@
 {"kind":"phase","ts":"2026-12-01T00:04:24Z","phase":"test","seconds":189.878,"exit":0,"cmd":"agent_space/v/run.sh test_large -s autodetect -p test_large.py"}
 {"kind":"phase","ts":"2026-12-01T00:13:26Z","phase":"test","seconds":532.878,"exit":0,"cmd":"agent_space/v/run.sh debugtile -s autodetect --warp-debug -p test_tile*.py"}
 {"kind":"session","ts":"2026-12-01T00:15:18Z","epoch":1796084118.078057,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-01T00:24:35Z","phase":"compile","seconds":76.022,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-01T00:25:00Z","phase":"test","seconds":11.18,"exit":0,"cmd":"bash agent_space/run.sh tex -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-01T00:38:33Z","phase":"test","seconds":808.064,"exit":1,"cmd":"bash agent_space/run.sh full -s autodetect"}
+{"kind":"phase","ts":"2026-12-01T00:39:30Z","phase":"test","seconds":22.541,"exit":0,"cmd":"bash agent_space/run.sh utils1 -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-01T00:39:53Z","phase":"test","seconds":22.102,"exit":0,"cmd":"bash agent_space/run.sh utils2 -s autodetect -p test_utils.py"}
