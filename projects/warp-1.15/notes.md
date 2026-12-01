@@ -2875,3 +2875,52 @@ Requested by jeff Daily. AMD Radeon AI PRO R9700 (gfx1201, wave32, 32 GiB, image
 - `python3 utils/jargon.py --port warp-1.15`: clean (clone symlinked at `projects/warp-1.15/src`, `release-1.15` and `release/1.15.0.amd0` local branches present).
 - Documentation: `docs/user_guide/installation.rst` documents the ROCm wheel and the ROCm source build (`--rocm-path`, `--hip-arch`).
 - Integrity: `git status --porcelain --untracked-files=no` in the clone empty after the build, wheel and every run; HEAD `d6123863`.
+## Validation 2026-12-01 (linux-gfx1100): d6123863
+
+Requested by jeff Daily. Radeon Pro W7800 48GB (gfx1100, wave32, 64 KiB shared memory per block). The release-line wheel was built from `release/1.15.0.amd0` at `d612386305168b7d59b0c6f46d595c9027aa0383`. No lock taken. **Verdict: pass (`completed`).** Every run is OK. No test failed, so nothing needed a rerun alone, and no `test_async` pool-off failure (#16355) occurred. The gfx90a-specific items of this head (seven mipmap failures at `58c182bc`) do not apply to this GPU. The shared new test `test_texture_lod_ignored_without_mipmaps` passes on `cpu` and `cuda_0` on the gfx1100 hardware sampler.
+
+### Host, environment, build
+- Dispatcher pin `HIP_VISIBLE_DEVICES=3` kept for every run. That device is PCI bus 38 (`0000:26:00.0`, torch `pci_bus_id` 38), which is amd-smi GPU 1. `amd-smi process -g 1` reported "No running processes detected" before every run and after the last one. Every GPU run used `ulimit -c 0`. The only processes stopped were ones this job started, and they all exited on their own.
+- Job venv (Python 3.11.17): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1100]==10.2.0" "torch[device-gfx1100]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build`, then `rocm-sdk init` (`rocm-sdk version` 10.2.0). That gave torch 2.15.0+rocm10.2.0, and a GPU tensor op on it was correct. `import pxr` works. pip warned only about the stale 10.1.0 device packages.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, then `git checkout --detach d6123863`, `git lfs install --local --skip-repo` and `git lfs pull`. `git lfs ls-files`: all 67 files are present (`*`). None is a pointer file: no file's first 100 bytes contain `git-lfs.github.com/spec`. A local branch `release-1.15` tracking `origin/release-1.15` was created so that `jargon.py --port` can resolve its range. That ref is local only: nothing was pushed and no tracked file changed.
+- Build and wheel (`agent_space/v/build.sh <clone> 32 <job>/val/wheel`, under `utils/timeit.sh warp-1.15 compile`):
+  ```bash
+  python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx1100 -j 32 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/val/wheel
+  ```
+  Every HIP compile used `--offload-arch=gfx1100` only. Output: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,259,177 bytes, sha256 `b430b5965c6044e6eb4ae166243bceacbe7b84345abfb8ab7b897887fb1d5dcf` (gfx1100 only).
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (all requirements already satisfied). The installed `warp.so` sha256 (`55cf09abd09d46b3...`) equals the tree's, and `warp.so.rocm` reads `10.2.0`.
+
+### Runs (installed wheel; cwd `<job>/val/run`, outside the tree; `warp.__file__` asserted in site-packages; a new empty `WARP_CACHE_PATH` per run; `agent_space/v/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`)
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect` (full default suite) | **Ran 8172 tests in 841.9 s, OK (skipped=110)** |
+| `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 351.9 s, OK (skipped=15)** |
+| `-p test_texture.py` | Ran 138, OK (skipped=1) |
+| `--warp-debug -p test_texture.py` | Ran 138, OK (skipped=1) |
+| `-p test_texture.py -k mipmap` with `AMD_LOG_LEVEL=3 AMD_LOG_MASK=1` | Ran 18 (the 16 mipmap tests plus the new test on cpu and cuda_0), OK. Every call returned `hipSuccess`: `hipMipmappedArrayCreate` 13 of 13, `hipMipmappedArrayGetLevel` 57 of 57, `hipTexObjectCreate` 22 of 22. The hardware path is taken. |
+| `-p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `-p test_utils.py` | Ran 84, OK |
+| `-p test_utils.py -k radix_sort`, 3 fresh runs | Ran 25, OK, 3 of 3 |
+| `-p test_streams.py` | Ran 30, OK (skipped=3) |
+| `-p test_bvh.py` | Ran 21, OK |
+| `-p test_mesh_query_aabb.py` | Ran 16, OK |
+| `-p test_large.py` | Ran 17, OK (70 s) |
+
+- The suite grew from 8170 to 8172 tests at `58c182bc` because of the new test `test_texture_lod_ignored_without_mipmaps`, which ran on `cpu` and `cuda_0` and passed on both. In the full suite, `test_texture` had 137 ok and 1 skip. Every mipmap test passed on `cuda_0`, including `test_texture_mipmap_matches_cpu_cuda_0` and the two hardware-interop tests that need image support (`test_texture2d_mipmapped_cuda_array_current_limitation_cuda_0` and `test_texture2d_cuda_array_wraps_non_mipmapped_cuda_0`). The single skip is `test_texture_interop_requires_hardware` ("No suitable devices").
+- These 1.15 items passed on both cpu and cuda_0:
+  - the radix-sort bit-range tests `test_radix_sort_pairs_bit_range`, `_bit_range_to_key_width`, `_float_bit_range` and `_error_invalid_bit_range`;
+  - the GH-2181 tests `test_tile_bvh_query_aabb_dense`, `test_tile_bvh_query_ray_dense`, `test_tile_mesh_query_aabb_dense`, `test_bvh_query_aabb_tiled`, `test_bvh_query_ray_tiled` and `test_mesh_query_aabb_tiled`;
+  - `test_legacy_stream_wait_during_capture` and `test_readback_during_capture`.
+- Other counts in the full suite: `test_async` 2373 ok, `test_torch` 34 ok, `test_mesh_query_point` 9 ok, and no usd-core or torch skips.
+- `Warp CUDA error` lines in the full suite: 12, all printed by tests that expect the error and passed. They are 7 error-906 lines, 3 error-719 lines (from `test_launch_*_block_dim_failure`) and 2 error-1 lines, the same set as at `58c182bc`. The debug tile run printed none. No error 700 appeared.
+- The skips are the same set as at `58c182bc` on this platform, with the same reasons and counts: 110 in the full suite and 15 in the debug tile run (MathDx 10 and five 64 KiB shared-memory capability skips).
+- C++ examples: not run. The earlier gfx1100 validators did not run them; on gfx942 they ran under CTest.
+- `test_large` is clean here; the request to watch it applies to gfx942.
+
+### Gates
+- CUDA no-regression gate: already recorded at this head ("CUDA compile check (mi355), d6123863"), so it was not repeated.
+- `python3 utils/jargon.py --port warp-1.15`: clean.
+- Documentation: `docs/user_guide/installation.rst` documents the ROCm wheel (with the AMD package index) and the source build.
+- Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` is empty, and HEAD is `d6123863`.
