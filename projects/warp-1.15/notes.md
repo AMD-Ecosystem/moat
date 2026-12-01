@@ -2987,3 +2987,55 @@ Times: cubin_launch_test 0.78 s, source_include_test 0.28 s, apic_visualization_
 - `python3 utils/jargon.py --port warp-1.15`: clean (after `git fetch origin release-1.15:release-1.15` in the clone).
 - Docs: the ROCm build and the release-wheel install are in `docs/user_guide/installation.rst` (lines 84-90 and 188 on).
 - CUDA gate: already recorded at this head in "CUDA compile check (mi355), d6123863".
+## Validation 2026-12-01 (linux-gfx90a): d6123863
+
+Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB). Release line, fork branch `release/1.15.0.amd0` at `head_sha` `d612386305168b7d59b0c6f46d595c9027aa0383` (stage `review-passed`; this platform was `validation-failed` at `58c182bc`). No lock taken, nothing changed in the fork (`git status --porcelain --untracked-files=no` empty, HEAD `d6123863`), no GitHub writes. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept; `amd-smi process` showed no process on any GPU before the runs; `ulimit -c 0` on every GPU run; a fresh `WARP_CACHE_PATH` per run; no process stopped.
+
+**Verdict: validation-failed, for one test only: `test_optim.example_diffray_cuda_0` times out in the full suite.** The texture fix this head carries works on gfx90a. The seven mipmap tests that failed at `58c182bc` pass, the new `test_texture_lod_ignored_without_mipmaps` passes, and `AMD_LOG_LEVEL=3` shows the mipmaps take the software path. Every other test and every named 1.15 item passes. The diffray example's subprocess passed its 600 s limit in both full runs at this head, as it did in the one full run at `58c182bc`, so that is 3 of 3 full gfx90a runs on the 1.15 line. Alone it passes in 182 s. It is not the #16355 signature, so under the acceptance rule for this run (only a #16355-signature failure that passes alone is acceptable) it is recorded as a failure. **Question for jeff** (a person's call, not taken here): treat it as load-induced, as the coordinator did for the one diffray timeout on the 1.14 line ("Coordinator acceptance (2026-11-24)" in warp-1.14 notes), and complete gfx90a at this head from these runs, or have it looked at. The evidence on cause is below.
+
+### Environment, build and wheel
+- Job venv (Python 3.11, came with TheRock 10.1.0): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx90a]==10.2.0" "torch[device-gfx90a]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build jinja2 wheel`, then `rocm-sdk init` (`rocm-sdk version` 10.2.0). torch 2.15.0+rocm10.2.0 ran a 256x256 matmul on the MI250X, and `from pxr import Usd` works. pip warned only about the stale 10.1.0 `rocm-sdk-device-*` packages.
+- Fresh clone: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout d6123863`, `git lfs pull`. There are 67 LFS files (53 png, 8 usd, 6 nvdb) and none starts with the pointer header: the `.usd` files start `PXR-USDC`, the `.nvdb` files `NanoVDB0`, and `file` reports PNG image data.
+- Build and wheel, under `utils/timeit.sh warp-1.15 compile`:
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a -j 64 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/w115/wheel
+  ```
+  All 16 HIP compiles use `--offload-arch=gfx90a` only. The wheel is `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,177,114 bytes, sha256 `62244b76f1bf8c304d55ee0fbb590b13451d90fff63a86ced6e163b311400749`. It is gfx90a only, so it is a host build and not a release asset.
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. The installed `warp/bin/warp.so` sha256 `cc834ea0...b9efe6` equals the build tree's.
+
+### Runs
+`<job>/w115/scripts/run.sh <label> <args>` runs under `utils/timeit.sh warp-1.15 test`. It sets `ulimit -c 0` and `HIP_VISIBLE_DEVICES=1`, uses cwd `<job>/w115/run` (outside the tree), creates a new `WARP_CACHE_PATH` after `rm -rf`, logs `amd-smi process -g 1`, asserts that `warp.__file__` is in site-packages, and then runs `"$FLEET_VENV/bin/python" -m warp.tests <args>`.
+
+| run | command | result |
+|---|---|---|
+| texture | `-s autodetect -p test_texture.py` | Ran 137 in 14.4 s, **OK (skipped=4)** |
+| full suite, run 1 | `-s autodetect` | Ran 8172 in 1342.6 s, **FAILED (errors=1, skipped=110)**: diffray timeout |
+| diffray alone | `-s autodetect -p test_examples.py -k example_diffray` | Ran 2 in 181.9 s, **OK** |
+| `test_cluster_dim.py` | `-s autodetect -p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `test_utils.py` | same form | Ran 84, OK |
+| `test_streams.py` | same form | Ran 30, OK (skipped=3) |
+| `test_bvh.py` | same form | Ran 21, OK |
+| `test_mesh_query_aabb.py` | same form | Ran 16, OK |
+| `test_large.py` | same form | Ran 17 in 188.2 s, OK |
+| tile tests, debug | `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 in 514.0 s, OK (skipped=15)**, 0 `Warp CUDA error` lines |
+| full suite, run 2 | `-s autodetect` | Ran 8172 in 997.3 s, **FAILED (errors=1, skipped=110)**: diffray timeout again |
+
+- **The seven `58c182bc` failures now pass** (alone and in both full runs): `test_texture1d_mipmap_cuda_0`, `test_texture2d_mipmap_full_chain_cuda_0`, `test_texture2d_mipmap_lod_selects_constant_level_cuda_0`, and `test_texture_mipmap_matches_cpu_cuda_0` with all of its subtests (Texture1D/2D/3D, CLOSEST and LINEAR).
+- **New test:** `test_texture_lod_ignored_without_mipmaps_cpu` and `_cuda_0` pass. That test exercises the gfx90a lod-dropping hardware helpers. Test count is 8172, against 8170 at `58c182bc`.
+- **Mipmap path:** `AMD_LOG_LEVEL=3` with `-p test_texture.py -k test_texture1d_mipmap` passes and has no `hipMipmappedArrayCreate` and no texture-object creation call, so the software sampler serves it. The other texture tests still pass: every non-mipmapped one, `test_texture3d_mipmap_cuda_0`, the mipmap copy, reject and invalid-level tests, and the image-hardware interop tests that register on gfx90a (`test_texture2d_cuda_array_wraps_non_mipmapped_cuda_0`, `test_texture2d_mipmapped_cuda_array_current_limitation_cuda_0`). Texture tests in the full suite: 133 ok, 4 skipped.
+- **Named 1.15 items:** `test_cluster_dim.py` had 9 ok and 9 skipped: 8 "No suitable devices" and 1 "NVRTC cannot compile for sm_80 and sm_90". The radix-sort bit-range tests in `test_utils.py` pass alone and in both full runs. `test_streams.py` had 27 ok; its 3 skips are two-GPU x2 and HIP stream priority. The GH-2181 tiled queries (`test_bvh_query_{aabb,ray}_tiled_cuda_0`, `test_mesh_query_aabb_tiled_{cpu,cuda_0}`) pass. `test_large` had 17 ok, alone and in both full runs, with no 719.
+- **`test_async`:** 2373 of 2373 ok in each full run. There was no #16355 pool-off failure.
+- **`Warp CUDA error` lines:** 12 in each full run, all expected and the same set as at `58c182bc`. They are 906 x7 (`wp_cuda_context_set_stream` 3, `wp_memcpy_d2h` 2, `wp_cuda_stream_wait_event` 1, `wp_cuda_stream_wait_stream` 1), 719 x3 and `1 invalid argument` x2 from `wp_cuda_launch_kernel` in the launch-rejection tests, which pass.
+- **Skips (110 per full run)** are the same set as at `58c182bc` on this arch: No suitable devices 30, conditional graph nodes 18 + 12.4+ 5 + device 1, MathDx 8 + 1 + tolerance 1, two CUDA devices 7, mempool 6 + 1 + 1, the 64 KiB shared-memory skips 5, ASan warp-clang 3, peer access 3 + 1 + 1, multi-GPU 3, `cuda:0 cannot access CPU memory` 2, NVRTC two archs 2, graph pause/resume 2, the 3 "CPU-only: ..." skips, and 1 each of rmm, memory-usage flakiness, `Requires CUDA`, NVRTC not available, NVRTC sm_80/sm_90, and HIP stream priority. Debug tiles had 15 skips: MathDx 10 and shared memory 5. The known `test_tile_load_scoped` 65536-byte UserWarning appears once, and that test passes.
+
+### The diffray timeout
+- The exact error, identical in both full runs: `test_optim.example_diffray_cuda_0 ... ERROR`, `subprocess.TimeoutExpired: Command '['<venv>/bin/python', '-m', 'warp.examples.optim.example_diffray', '--device', 'cuda:0', '--stage-path', '<site-packages>/warp/tests/outputs/optim.example_diffray_cuda_0.usd', '--headless']' timed out after 600 seconds` (`test_examples.py:164`). `example_diffray_cpu` passes in both runs.
+- Run directly, alone (`python -m warp.examples.optim.example_diffray --device cuda:0 --headless`, `HIP_VISIBLE_DEVICES=1`): it took 167.1 s cold and 165.3 s with a warm cache, exit 0, and the loss converged (30604 to 0.33 by iteration 100). The warp-1.14 gfx90a timing of the same cuda case alone was 152 to 160 s (warp-1.14 notes, the full-suite run 1 entry), so the example alone is not much slower on 1.15.
+- Where the time goes: 15 of its 150 "step took" lines are 10.6 to 11.6 s and the rest are 0.16 to 0.42 ms. The long ones are the iterations that read the loss back every 10 steps, so ten optimizer steps of GPU work take about 10.6 s and the run is GPU-bound at about 1 s per step on one MI250X GCD. Under the suite's 8 worker processes sharing that GCD, it needs more than 3.6 times its alone time and hits the 600 s limit.
+- Against the 1.14 line on this arch: the three gfx90a full suites at `4e0d02ab`, `1c94e68b` and `66ba4ffb` (1295 to 1360 s each) did not time out on diffray. The 1.15 suite is larger (8172 tests against 7610). The gfx942, gfx950, gfx1100 and gfx1201 full runs at `58c182bc` and `d6123863` passed it, and those GPUs run it much faster. The texture change in this head does not touch diffray, which samples no texture.
+
+### Content gates, CUDA and not run
+- `python3 utils/jargon.py --port warp-1.15`: clean (`release-1.15` = `ffa038b1`). Docs: `docs/user_guide/installation.rst` documents the ROCm build (+26 lines against `release-1.15`).
+- CUDA gate: recorded at this head in "CUDA compile check (mi355), d6123863", so it was not repeated.
+- C++ examples: not run. Earlier gfx90a validators did not run them (warp-1.14, and this project at `58c182bc`).
