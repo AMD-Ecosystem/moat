@@ -3039,3 +3039,60 @@ Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB). Rel
 - `python3 utils/jargon.py --port warp-1.15`: clean (`release-1.15` = `ffa038b1`). Docs: `docs/user_guide/installation.rst` documents the ROCm build (+26 lines against `release-1.15`).
 - CUDA gate: recorded at this head in "CUDA compile check (mi355), d6123863", so it was not repeated.
 - C++ examples: not run. Earlier gfx90a validators did not run them (warp-1.14, and this project at `58c182bc`).
+
+## Investigation: gfx90a diffray timeout in the full suite
+
+Requested by jeff Daily (2026-12-01, linux-gfx90a MI250X, evidence only). One GCD, dispatcher pin `HIP_VISIBLE_DEVICES=1` kept, `ulimit -c 0` and `timeout` on every run, `amd-smi process -g 1` empty before the runs. No lock, no state change, no fork commit or push, no GitHub write. Packages: the 1.14 release wheel `v1.14.0+rocm10.2.0` (sha256 `0402fdef...`, `gh release download`) and the gfx90a 1.15 wheel built at `d6123863` by the previous validation (sha256 `62244b76...`), each installed with `pip install --no-deps --target <job>/t114|t115` and selected with `PYTHONPATH`, in the job venv with `rocm[devel,device-gfx90a]==10.2.0`, numpy 1.26.4 and usd-core (no torch, so the 1.15 suite has 8126 tests here, 1.14 has 7564).
+
+**Answer: a real but small 1.15 per-step slowdown, amplified by GPU sharing, on a test that was already marginal on this GPU in 1.14.** The diffray example's backward kernel is 7 to 8.5% slower in 1.15, entirely because of upstream's new `mesh_query_ray` traversal (GH-1529, `083925c3` and `e33de231`). That kernel is about 99% of the example's GPU time. In the full suite the example shares the GCD with 7 workers and runs 3.4 to 3.6 times slower than alone. The 1.14 example then needs 518 to 525 s of its 600 s, and the 1.15 example needs 558 to 588 s or, with a heavier suite (torch tests, other host load), more than 600 s. Neither the example, its test registration, nor the runner changed in any way that matters.
+
+Correction to the premise: the 1.14 line did time out on diffray once on gfx90a, in full run 1 of porting session 34 at `1c94e68b` (1271.9 s, accepted by the coordinator as load-induced). The 1.14 gfx90a full runs are 1294.8, 1291.8, 1271.9 (timeout), 914.0, 1334.2, 1360.4 and 1317.3 s, so 1 timeout in 7. The 1.15 line has 3 in 3.
+
+### 1. The example and its test are unchanged
+- `git diff --stat 66ba4ffb d6123863 -- warp/examples/optim/example_diffray.py warp/tests/test_examples.py` is empty, and so is `up/release-1.14..up/release-1.15`. Same arguments (`--headless`, 150 iterations, height 1024; cpu gets `train_iters=2`) and same 600 s `test_timeout`.
+- The generated module source differs only in parenthesization (`&(var_camera.pos)` became `&((var_camera).pos)`). After normalizing that, the 1109-line `draw_kernel` backward body is identical. 1.15 adds `#include "deterministic.h"` and the `WP_CLUSTER_DIMS` macro to the module preamble. So the difference is in the native headers the kernel is compiled against.
+
+### 2. The runner did not change in a way that matters
+- `warp/_src/thirdparty/unittest_parallel.py` differs by +20/-8 between the lines (the same change upstream): the cache directory now comes from `WARP_CACHE_PATH` instead of `WARP_CACHE_ROOT`. Both lines default to 8 processes (`--maxjobs` 8), class-level parallelism, and the same ordering. `unittest_suites.py` adds the new 1.15 test classes (deterministic, cluster_dim, ref, sanitize, tile_oob, tile_struct, and more), which makes the suite bigger (8172 against 7610 with torch).
+- Neighbors, from the start/end lines of the earlier full-suite logs (`<validate2 job>/w115/logs/full.log`, `full2.log`, `<1.14 relwheel job>/rw/run/full.log`): diffray runs alongside the same modules in both lines (test_spatial, test_quat, test_vec, test_utils, test_codegen, the tile tests, the other examples). 2149 tests finished during the 1.14 diffray, against 2439 and 2763 during the 1.15 timeouts. The heavy GPU neighbor is `core.example_dem_cuda_0`, which starts within 2 s of diffray in every run.
+
+### 3. Measurements
+Alone (`<job>/scr/dr.sh`, `python -m warp.examples.optim.example_diffray --device cuda:0 --headless`; the 15 "step took" lines at every 10th iteration carry all the GPU time):
+
+| run | wall | step time | 10-step block mean |
+|---|---|---|---|
+| 1.14, cold cache | 155.5 s | 144.1 s | 9.60 s |
+| 1.15, cold cache | 163.4 s | 150.7 s | 10.05 s |
+| 1.14, warm cache | 152.7 s | 143.3 s | 10.17 s (14 blocks) |
+| 1.15, warm cache | 162.9 s | 152.3 s | 10.15 s |
+
+In the full suite (`<job>/scr/ld2.sh <suite> <diffray> <label>`): the full default suite of one line runs from that line's package, with a patched copy of `test_examples.py` in the job's private package directories only. The patch logs every example subprocess's start, end and elapsed time, raises only the diffray cuda case's timeout to 1800 s so the real duration is visible, and can point that one subprocess's `PYTHONPATH` at the other line's package. So diffray runs at its natural place among its natural neighbors. Fresh cache per run, and every suite ended OK.
+
+| suite load | diffray package | diffray elapsed | 10-step block mean | `example_dem_cuda_0` | suite wall |
+|---|---|---|---|---|---|
+| 1.15 | 1.15 | **588.3 s** | 36.9 s | 394.3 s | 1322 s |
+| 1.14 | 1.14 | **518.0 s** | 32.7 s | 219.9 s | 1286 s |
+| 1.15 | 1.14 | **525.1 s** | 32.9 s | 164.9 s | 964 s |
+| 1.14 | 1.15 | **557.8 s** | 35.1 s | 269.2 s | 1033 s |
+| 1.15 | 1.15 with the 1.14 traversal (below) | **542.9 s** | 34.3 s | 186.8 s | 910 s |
+
+- The diffray package decides most of the difference: +40 s under 1.14 load and +63 s under 1.15 load. The suite decides less: +7 s for the 1.14 example and +30 s for the 1.15 example. Under sharing the 1.15 example is 7 to 13% slower per block, against 5 to 6% alone. It also slows its neighbor `example_dem` (269 and 394 s next to it, against 165 and 220 s next to the 1.14 example).
+- My 1.15 in-suite run passed at 588 s. The validation runs had torch installed (46 more tests) and in-suite timeouts at 600 s, so the margin is about 2% here. That is consistent with 3 of 3 timeouts there.
+
+Kernels (`rocprofv3 --kernel-trace -f csv`, 30 iterations, fresh cache per package, `<job>/scr/profv.sh`; medians over non-zero records):
+
+| package | `draw_kernel` backward | VGPR / scratch | `draw_kernel` forward | VGPR / scratch |
+|---|---|---|---|---|
+| 1.14 | 962.9 / 963.8 ms | 128 / 912 | 6.5 ms | 128 / 576 |
+| 1.15 `d6123863` | 1045.3 / 1035.4 ms | 128 / 496 | 3.6 ms | 92 / 288 |
+| 1.15 with the 1.14 `mesh_query_ray` | 965.6 / 966.3 ms | 128 / 408 | 6.7 ms | 124 / 28 |
+
+(Two rounds each; the first full 150-iteration trace gave 953.2 and 1020.1 ms backward medians.) The backward kernel is over 99% of the GPU time in both lines. It is a single ~1 s dispatch per step, because each of the 5.6M rays atomically accumulates gradients into the same few addresses (`mesh.rot[0]`, `mesh.pos[0]`, and the bilinear texture texels).
+
+- The commit range: `adj_mesh_query_ray` is byte-identical between the lines. The backward kernel replays the forward `mesh_query_ray`, which upstream rewrote in `083925c3` "Improved mesh_query_ray performance (GH-1529)" and `e33de231` "Further optimize mesh ray BVH traversal (GH-1529)". `mesh.h` and `intersect.h` carry no fork change on either line. Transplant test: in a copy of the 1.15 package I replaced lines 1764-1887 of `d6123863`'s `warp/native/mesh.h` (the `mesh_query_ray` body) with lines 1961-2057 of `66ba4ffb`'s, minus its two-line `mesh_uses_cubql` dispatch, which 1.15 does elsewhere. Warp compiles kernels against the packaged headers at run time, so no rebuild was needed. With that change, both kernels return to 1.14 times. The two GH-1529 commits could not be separated: reverting `e33de231` alone conflicts with the later cuBQL traversal (`57f7a778`) in `mesh.h`.
+- So GH-1529 is a trade on gfx90a: forward ray casting is 1.8x faster (6.5 to 3.6 ms) and this backward kernel is 7 to 8.5% slower. It is a real performance change in upstream code, not a port defect, and it is not an error.
+
+### 4. Conclusion and proposal
+- Load-induced timeout on a test with no margin on this GPU, nudged over by a small real slowdown in upstream 1.15 code. It is not a test-harness change, and nothing in the port causes it. The faster gate GPUs (gfx942, gfx950, gfx1100, gfx1201) pass it with room to spare.
+- **Proposal: no fork change.** Reverting GH-1529 on HIP would give up the 1.8x forward ray-cast speedup for every user to save 7% in one example's backward pass. A fork-only test change (a `test_timeout` for the diffray case in `warp/tests/test_examples.py`) would also work: every in-suite run here passed under 600 s with 1.14 and in 543 to 588 s with 1.15. But it would carry a test deviation in a release line to cover the slowest gate GPU's budget. Nothing upstream is warranted either: the trade is reasonable, and the bottleneck is the example's single-address atomics under GPU sharing.
+- **Decision for jeff:** accept the gfx90a diffray timeout at `d6123863` as load-induced on this evidence (the 1.15 example passes in the full suite in 543 to 588 s when the limit is lifted, and alone in 163 s) and complete gfx90a from the existing runs, as the coordinator did for the 1.14 timeout; or rule that the fork should carry the test-timeout change.
