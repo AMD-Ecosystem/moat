@@ -1864,3 +1864,108 @@ Ruling: "(a) now, with (b) as the fallback. decline (c). For (b), consider reusi
 - (a): set a release threshold on HIP devices by default once a ROCm release carrying the #15723 fix ships (a small HIP-only change); nothing added now.
 - (b), fallback if the fix does not ship or does not cover this pattern: a caching allocator for HIP devices. Design input from jeff: consider reusing PyTorch's caching allocator (designed for graph capture: private pools per capture, stream-ordered reuse) rather than writing a new one.
 - (c) declined: `runtime.driver_version` stays `None` on HIP (it means the CUDA driver version; reporting a HIP version there would misinform every caller, not only mjlab).
+## Validation 2026-12-01 (linux-gfx90a): 58c182bc
+
+Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB, 64 KiB shared memory per block). Release line, fork branch `release/1.15.0.amd0` at `head_sha` `58c182bc6b1c3e35e9d51c2d37b2213af49a63c5` (stage `review-passed`). No lock taken. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept; `amd-smi process` showed no process on any GPU before the runs; `ulimit -c 0` on every GPU run; no process stopped. Nothing changed in the fork (`git status --porcelain --untracked-files=no` empty).
+
+**Verdict: validation-failed.** The 1D and 2D mipmapped textures sample wrong values on gfx90a (7 subtests of `test_texture.py`, deterministic, failing alone too). gfx90a has image support, so the port sends 1D/2D mipmaps to the hardware `hipMipmappedArray` path. A standalone HIP program with no Warp code shows the same wrong values, so the fault is in HIP/ROCm on gfx90a. The port's job is to route around it: the software sampler already serves 3D on gfx90a, and `test_texture3d_mipmap_cuda_0` passes. Registered as deferral `hip-gfx90a-mipmapped-array-sampling-wrong` (rocm-bug-report, clr), not filed. Everything else passed. The one other full-suite failure, a timeout in the `example_diffray` example, passed alone.
+
+### Setup and build
+- Job venv (Python 3.11; it came with TheRock 10.1.0): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx90a]==10.2.0" "torch[device-gfx90a]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build`, then `rocm-sdk init`. Result: rocm 10.2.0, torch 2.15.0+rocm10.2.0 (`amd-torch-device-gfx90a`), usd-core 26.11. pip warned only about the stale `rocm-sdk-device-*==10.1.0` packages.
+- Fresh clone with LFS assets: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout 58c182bc`, `git lfs pull`. 67 LFS files (53 png, 8 usd, 6 nvdb), none a pointer file: the `.usd` files start `PXR-USDC`, the `.nvdb` files `NanoVDB0`, and `file` reports the PNGs as PNG image data. LFS `pre-push` moved to `pre-push.lfs-original`; `protect-fork warp-1.15` installed. Local `release-1.15` = `ffa038b1`.
+- Build and wheel, under `utils/timeit.sh warp-1.15 compile` (about 2 minutes):
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a -j 64   # "Warp build succeeded", 126 warnings (as on gfx942)
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/wheel
+  ```
+  All 16 HIP compiles have `--offload-arch=gfx90a` only. `warp.so` is 10,992,536 bytes. Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,178,912 bytes, sha256 `507c15ee688b31dd49c717577f517c4cf9ae4aaf339b1799e745b143ad7b1757`. It is gfx90a only, so it is not a release artifact.
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (nothing more to install). The installed `warp/bin/warp.so` sha256 `55c9d126...ca049e` equals the tree's. Banner: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17 ... "cuda:0" : "AMD Instinct MI250X / MI250" (64 GiB, gfx90a:sramecc+:xnack-, mempool enabled)".
+
+### Runs (installed wheel; `agent_space/v/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`)
+`run.sh` does this: `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, cwd `<job>/run` (outside the tree), `rm -rf` and then a fresh `WARP_CACHE_PATH=<job>/run/cache_<label>`, `amd-smi process -g 1` logged, an assertion that `warp.__file__` is in site-packages, then `$FLEET_VENV/bin/python -m warp.tests <args>`.
+
+| run | command | result |
+|---|---|---|
+| full default suite | `-s autodetect` | Ran 8170 tests in 1329.6 s, **FAILED (failures=7, errors=1, skipped=110)** |
+| `test_texture.py` alone | `-s autodetect -p test_texture.py` | Ran 135, **FAILED (failures=7, skipped=4)**: the same 7 |
+| diffray alone | `-s autodetect -p test_examples.py -k example_diffray` | Ran 2 in 185.0 s, **OK** |
+| tile tests, debug | `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 526.5 s, OK (skipped=15)**, 0 `Warp CUDA error` lines |
+| `test_cluster_dim.py` | `-p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `test_utils.py` | `-p test_utils.py` | Ran 84, OK |
+| `test_streams.py` | `-p test_streams.py` | Ran 30, OK (skipped=3) |
+| `test_bvh.py` | `-p test_bvh.py` | Ran 21, OK |
+| `test_mesh_query_aabb.py` | `-p test_mesh_query_aabb.py` | Ran 16, OK |
+| `test_large.py` | `-p test_large.py` | Ran 17 in 188.5 s, OK |
+
+#### The 7 texture failures (full suite and alone, identical)
+- `test_texture1d_mipmap_cuda_0`: every one of the 16 texels reads 0.0625; expected 0, 1/15, ..., 1.
+- `test_texture2d_mipmap_full_chain_cuda_0`: mean `[0.0625, 0.5, 0, 0]`; expected `[0.5, 0.5, 0.5, 1]`.
+- `test_texture2d_mipmap_lod_selects_constant_level_cuda_0`: mean `[0.125, 0.5, 0, 0]`; expected `[0.1, 0.1, 0.1, 1]`.
+- `test_texture_mipmap_matches_cpu_cuda_0`, four subtests: Texture1D CLOSEST and LINEAR, all elements 0.03125 (192/192 and 160/160 mismatched); Texture2D CLOSEST and LINEAR, all elements 32.0 (3072/3072 and 2560/2560 mismatched). The Texture3D subtests pass.
+- Passing on this device: `test_texture3d_mipmap_cuda_0` (software sampler), `test_texture2d_mipmap_copy_with_plain_texture_cuda_0`, `test_texture2d_mipmap_rejects_copy_cuda_0`, `test_texture_mipmap_invalid_levels_cuda_0`, `test_texture2d_cuda_array_wraps_non_mipmapped_cuda_0`, `test_texture2d_mipmapped_cuda_array_current_limitation_cuda_0` (the two hardware-interop tests register here, because gfx90a has images), and every non-mipmapped texture test.
+- `AMD_LOG_LEVEL=3` on `test_texture1d_mipmap_cuda_0` shows the hardware path, with every call returning `hipSuccess`: `hipMipmappedArrayCreate({16,0,0,HIP_AD_FORMAT_FLOAT,1,0}, 5)`, five `hipMipmappedArrayGetLevel`, five `hipMemcpy3DAsync`, `hipTexObjectCreate`, `hipMipmappedArrayDestroy`.
+
+#### The fault reproduces without Warp (`agent_space/mip/mip1d.hip`, source below)
+`hipcc --offload-arch=gfx90a -O2`, run with the arguments `<levels> <lod>`. It creates a 16-texel float 1D `hipMallocMipmappedArray`. Level 0 holds `i/15` and level `l` holds `0.1*l`, uploaded per level with `hipGetMipmappedArrayLevel` and `hipMemcpy2DToArray`. The texture object uses normalized coordinates, point filter and point mip filter. One kernel samples `tex1D` and another samples `tex1DLod` at texel centers.
+- 1 level, lod 0: `tex1D` is correct (0 ... 1). `tex1DLod` returns 0.0625 for every texel.
+- 5 levels, lod 0, 1 and 2: `tex1DLod` returns 0.0625 everywhere at every lod. `tex1D` reads `0.4 0.3 0.2 0.2 0.1 0.1 0.1 0.1` and then level 0's `0.5333 ... 1.0`: the four smaller levels sit over the first half of level 0.
+
+So on gfx90a, HIP's mipmapped arrays lay out levels wrongly and the LOD sample instructions return a constant. Both look like the 1/width and width values the Warp tests saw. Possible fixes for the porter (a person decides): send mipmapped textures on gfx90a to the GPU software sampler, as 3D already is (the six mipmap tests and `test_texture_mipmap_matches_cpu` then compare against the CPU result, as on gfx942/gfx950), and report the HIP defect. The gfx1100/gfx1201 validators should watch the same tests, because they also take the hardware path.
+
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#define CK(x) do{hipError_t e=(x); if(e!=hipSuccess){printf("%s -> %d %s\n",#x,e,hipGetErrorString(e)); return 1;}}while(0)
+__global__ void k(hipTextureObject_t t, float* out, int n, float lod, int mode){
+  int i = threadIdx.x; if (i>=n) return;
+  float u = (i+0.5f)/n;
+  out[i] = mode ? tex1DLod<float>(t, u, lod) : tex1D<float>(t, u);
+}
+int main(int argc, char** argv){
+  int lvls = argc>1 ? atoi(argv[1]) : 5; float lod = argc>2 ? atof(argv[2]) : 0.f;
+  const int W=16;
+  hipChannelFormatDesc cd = hipCreateChannelDesc<float>();
+  hipMipmappedArray_t mm; hipExtent ext = make_hipExtent(W,0,0);
+  CK(hipMallocMipmappedArray(&mm, &cd, ext, lvls, 0));
+  for (int l=0;l<lvls;l++){ int w = W>>l; float h[16]; for(int i=0;i<w;i++) h[i]= l==0 ? i/15.f : 0.1f*(l);
+    hipArray_t a; CK(hipGetMipmappedArrayLevel(&a, mm, l));
+    CK(hipMemcpy2DToArray(a,0,0,h,w*4,w*4,1,hipMemcpyHostToDevice)); }
+  hipResourceDesc rd={}; rd.resType=hipResourceTypeMipmappedArray; rd.res.mipmap.mipmap=mm;
+  hipTextureDesc td={}; td.addressMode[0]=hipAddressModeClamp; td.filterMode=hipFilterModePoint; td.mipmapFilterMode=hipFilterModePoint;
+  td.readMode=hipReadModeElementType; td.normalizedCoords=1; td.maxMipmapLevelClamp=lvls-1;
+  hipTextureObject_t t; CK(hipCreateTextureObject(&t,&rd,&td,nullptr));
+  float* d; CK(hipMalloc(&d,W*4));
+  for (int mode=0; mode<2; mode++){
+    k<<<1,W>>>(t,d,W,lod,mode); CK(hipDeviceSynchronize());
+    float o[W]; CK(hipMemcpy(o,d,W*4,hipMemcpyDeviceToHost));
+    printf("%s lod=%g:", mode?"tex1DLod":"tex1D", lod); for(int i=0;i<W;i++) printf(" %.4f",o[i]); printf("\n");
+  }
+  return 0;
+}
+```
+
+#### The diffray timeout (full suite only)
+`test_optim.example_diffray_cuda_0`: `subprocess.TimeoutExpired ... timed out after 600 sec` (the example subprocess, `--headless`). It passed alone with a fresh cache (cpu plus cuda in 185 s). It is a timeout under the suite's parallel load, not the #16355 signature. It did not happen in the 1.14 gfx90a runs. Recorded only; the texture failure decides the verdict either way.
+
+#### The named 1.15 items
+- Mipmapped textures: they fail on the hardware path, as described above.
+- `test_cluster_dim.py`: 9 ok. The 9 skips are 8 "No suitable devices to run the test." and 1 "NVRTC cannot compile for sm_80 and sm_90".
+- `test_utils.py` radix sort bit ranges: `test_radix_sort_pairs_bit_range`, `_bit_range_to_key_width` and `_float_bit_range`, cpu and cuda_0, all ok. These ran in the full suite as well as alone, and the intermittent gfx942 radix-sort failure did not appear.
+- `test_streams.py`: 27 ok. The skips are 2 "Requires at least two CUDA devices" and the HIP stream-priority one. The expected 906 lines from `test_readback_during_capture` and `test_legacy_stream_wait_during_capture` appear in the log, and both tests pass.
+- GH-2181 tiled queries: `test_bvh_query_aabb_tiled_cuda_0`, `test_bvh_query_ray_tiled_cuda_0` and `test_mesh_query_aabb_tiled_{cpu,cuda_0}` are ok.
+- `test_large.py`: 17 ok, alone and in the full suite. No error 719 from `test_large_arrays`.
+- `test_async`: 2373 of 2373 ok in the full suite. No #16355 pool-off failure.
+
+#### Other output
+- `Warp CUDA error` lines in the full suite (12), all from tests that expect them and pass: seven 906 lines (`test_streams`), three 719 lines (the `test_launch` block-dim failure tests and one during `test_linear_solvers`' interleaved output), and two `error 1: invalid argument` lines from launch-rejection tests. There was no unexpected 700 or 719.
+- One known `test_tile_load_scoped` "Failed to configure kernel dynamic shared memory ... 65536 bytes" UserWarning (the test passes).
+- Full-suite skips (110), all for device, build or host reasons: No suitable devices 30, conditional graph nodes 18 + 5 (toolkit 12.4+) + 1 (device), MathDx 8 + 1 + 1, two CUDA devices 7, mempool access 6, ASan warp-clang 3, peer access 3, multi-GPU 3, the 64 KiB shared-memory skips 5 (67,584 x2, 66,688 x2, 66,816 x1), graph pause/resume 2, `cuda:0 cannot access CPU memory` 2, NVRTC two archs 2, the three port "CPU-only: CUDA ... go through ..." skips, and 1 each of rmm, memory-usage flakiness, without peer access, without mempool access, peer + module-load, mempool + module-load, `Requires CUDA`, NVRTC not available, NVRTC sm_80/sm_90, and HIP stream priority.
+- Debug tile skips (15): MathDx 10 and the 5 shared-memory skips, as in 1.14.
+
+### Not run
+- C++ examples: not run. Earlier gfx90a validators did not run them (warp-1.14), and the porter ran them on gfx942 at session 1.
+- CUDA gate: not owed. It is recorded at `58c182bc` in "CUDA compile check (mi355), 58c182bc".
+
+### Content gates
+- `python3 utils/jargon.py --port warp-1.15`: clean.
+- Docs: `docs/user_guide/installation.rst` documents the ROCm build (+26 lines against `release-1.15`).
