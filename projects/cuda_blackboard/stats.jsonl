@@ -37,3 +37,6 @@
 {"kind":"phase","ts":"2026-11-30T18:10:27Z","phase":"test","seconds":20.262,"exit":0,"cmd":"bash agent_space/test_cbb.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt/cbb_ws /var/lib/jenkins/fleet/jobs/gfx1201-20261130-095510-val-cuda-blackboard-w32-prompt/moat/projects/cuda_blackboard/src"}
 {"kind":"session","ts":"2026-11-30T18:12:48Z","epoch":1796062368.599721,"event":"end","platform":"linux-gfx1201"}
 {"kind":"session","ts":"2026-12-01T20:13:16Z","epoch":1796155996.751198,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-01T20:58:09Z","phase":"compile","seconds":24.503,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261201-120739-fix1-cuda-blackboard-shim-prompt/scripts/val_build.sh"}
+{"kind":"phase","ts":"2026-12-01T20:58:40Z","phase":"test","seconds":31.157,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261201-120739-fix1-cuda-blackboard-shim-prompt/scripts/val_test.sh"}
+{"kind":"session","ts":"2026-12-01T21:04:38Z","epoch":1796159078.805971,"event":"end","platform":"linux-gfx942"}
