@@ -3668,6 +3668,74 @@ def accept_pr_head(name, by, note=None):
     return obj
 
 
+def accept_squash(name, sha, by, note=None):
+    """Record a person's ruling that upstream squash-merged the finished PR: the
+    squash commit `sha` on upstream's base branch becomes `published_sha`, the
+    baseline a follow-up round is judged against.
+
+    A follow-up review PR needs the fork's mirror to contain what the finished PR
+    shipped. After a squash merge upstream holds a commit of its own, not ours, so
+    no fast-forward of the mirror can ever contain the old `published_sha` and the
+    follow-up is refused forever (Pointcept #604, stdgpu #484). The squash commit is
+    the honest baseline only when it shipped exactly what we published, so this
+    verifies, live, that the recorded PR merged, that `sha` is on upstream's base
+    branch, and that its tree is identical to the published tip's. Anything else
+    (upstream edited the change while squashing) stays with a person by hand."""
+    obj, _where = project_record(name)
+    if obj is None:
+        raise FileNotFoundError(str(status_path(name)))
+    if not by:
+        raise ValueError(f"{name}: --by is required -- this records a person's ruling")
+    if obj.get("pr_state") != "merged":
+        raise ValueError(f"{name}: the recorded PR is {obj.get('pr_state')!r}, not "
+                         f"merged; a squash baseline only follows a merged PR")
+    old = obj.get("published_sha")
+    if not old:
+        raise ValueError(f"{name}: no published_sha recorded -- nothing to compare "
+                         f"the squash commit with")
+    if same_commit(sha, old):
+        raise ValueError(f"{name}: {sha[:12]} is already the published tip")
+    repo, num = _pr_ref(obj.get("pr_url"))
+    live = _gh_json("pr", "view", num, "--repo", repo, "--json",
+                    "state,baseRefName") if repo else None
+    if not live or live.get("state") != "MERGED":
+        raise ValueError(f"{name}: cannot confirm {repo}#{num} is merged on GitHub "
+                         f"-- not verified, nothing written")
+    base = live.get("baseRefName") or obj.get("fork_default_branch") or "main"
+    on_base = _gh_json("api", f"repos/{repo}/compare/{sha}...{base}")
+    if not on_base or on_base.get("status") not in ("ahead", "identical"):
+        raise ValueError(f"{name}: {sha[:12]} is not on {repo}'s {base}")
+    fork = (obj.get("fork_url") or "").split("github.com/", 1)[-1].strip("/")
+    fork = fork[:-4] if fork.endswith(".git") else fork
+    new_c = _gh_json("api", f"repos/{repo}/commits/{sha}")
+    old_c = _gh_json("api", f"repos/{fork or repo}/commits/{old}")
+    new_tree = ((new_c or {}).get("commit") or {}).get("tree", {}).get("sha")
+    old_tree = ((old_c or {}).get("commit") or {}).get("tree", {}).get("sha")
+    if not new_tree or not old_tree:
+        raise ValueError(f"{name}: cannot read both trees from GitHub -- not "
+                         f"verified, nothing written")
+    if new_tree != old_tree:
+        raise ValueError(f"{name}: {sha[:12]}'s tree {new_tree[:12]} differs from "
+                         f"the published tip's {old_tree[:12]} -- upstream changed "
+                         f"the work while squashing; a person sorts that out by hand")
+    moved, why = ensure_port_branch(name)
+    if moved:
+        print(why, file=sys.stderr)
+        obj, _where = project_record(name)
+    ok, why = record_writable_here(name)
+    if not ok:
+        raise ValueError(why)
+    full = (new_c or {}).get("sha") or sha
+    obj["published_sha"] = full
+    obj["pr_squash_accepted"] = {"from": old, "to": full, "tree": new_tree,
+                                 "by": by, "at": now_iso()}
+    if note:
+        obj["pr_squash_accepted"]["note"] = note
+    save_record(name, obj, f"{name}: squash commit {full[:12]} accepted by {by} as "
+                           f"the published baseline (was {old[:12]}, same tree)")
+    return obj
+
+
 def fix_branch(name):
     """Establish (or report) the staging branch for a fix round.
 
@@ -4726,6 +4794,19 @@ def project_record(name):
                 return (json.loads(raw), "branch")
             except json.JSONDecodeError as e:
                 _unreadable(name, ref, e)
+        # Standing on ANOTHER project's port branch, this checkout's copy of the
+        # folder is only a snapshot of the trunk from the last time that branch
+        # merged it: a port branch changes its own folder and nothing else. The
+        # trunk is the record. Reading the snapshot made the optout gate refuse
+        # every push from a branch that had not merged the trunk since GPUMD was
+        # ruled a maintained fork (2026-11-19): the stale copy still said otherwise.
+        if current_branch().startswith("port/"):
+            raw = _ref_read("origin/main", path)
+            if raw:
+                try:
+                    return (json.loads(raw), "trunk")
+                except json.JSONDecodeError as e:
+                    _unreadable(name, "origin/main", e)
     if status_path(name).exists():
         try:
             return (load_status(name), "local")
@@ -7473,6 +7554,15 @@ def _main(argv=None):
     s.add_argument("--by", help="who ruled it; required, never defaulted")
     s.add_argument("--note")
 
+    s = sub.add_parser("accept-squash",
+                       help="record a person's ruling that upstream squash-merged the "
+                            "finished PR: the squash commit, verified tree-identical to "
+                            "the published tip, becomes the follow-up baseline")
+    s.add_argument("name")
+    s.add_argument("sha", help="the squash commit on upstream's base branch")
+    s.add_argument("--by", help="who ruled it; required, never defaulted")
+    s.add_argument("--note")
+
     s = sub.add_parser("set-fix-review-pr",
                        help="record the fork review PR where the staged fix delta is approved")
     s.add_argument("name")
@@ -8041,6 +8131,11 @@ def _main(argv=None):
         acc = obj["pr_head_accepted"]
         print(f"{args.name}: PR head {acc['to'][:12]} accepted (was "
               f"{acc['from'][:12]}); `fix-branch {args.name}` stages a round from it")
+    elif args.cmd == "accept-squash":
+        obj = accept_squash(args.name, args.sha, args.by, note=args.note)
+        acc = obj["pr_squash_accepted"]
+        print(f"{args.name}: squash commit {acc['to'][:12]} is the published baseline "
+              f"(was {acc['from'][:12]}, tree {acc['tree'][:12]})")
     elif args.cmd == "fix-branch":
         fix = fix_branch(args.name)
         print(f"{args.name}: fix round on {fix['branch']} "

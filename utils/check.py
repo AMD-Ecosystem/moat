@@ -744,6 +744,9 @@ MOAT_VOCABULARY = re.compile(
     re.IGNORECASE)
 
 
+SKILL_BODY_MAX = 500
+
+
 def gate_skills():
     """The cuda-to-rocm skill names no MOAT tool, record, or state, and its generated
     entry index and contents blocks match the reference files."""
@@ -752,9 +755,21 @@ def gate_skills():
     import gen_skill_index
     problems = [f"{rel}: generated index or contents is stale (run utils/gen_skill_index.py)"
                 for rel in gen_skill_index.stale(REPO)]
+    # The published skill format (amd/skills, graded by skillscope) caps the SKILL.md
+    # body at 500 lines; past that, material belongs in a reference file.
+    text = (STANDALONE_SKILL / "SKILL.md").read_text(encoding="utf-8")
+    body = text.split("\n---\n", 1)[1] if text.startswith("---\n") else text
+    n = len(body.strip("\n").splitlines())
+    if n > SKILL_BODY_MAX:
+        problems.append(f"{(STANDALONE_SKILL / 'SKILL.md').relative_to(REPO).as_posix()}: body is "
+                        f"{n} lines, over the {SKILL_BODY_MAX} the published skill format allows; "
+                        f"move material into references/")
     paths = [STANDALONE_SKILL / "SKILL.md"]
     for sub in ("references", "assets"):
-        paths += sorted(p for p in (STANDALONE_SKILL / sub).rglob("*") if p.is_file())
+        # Not an interpreter's cache: running or compiling an asset script leaves a
+        # binary __pycache__ beside it, and reading that as text made the gate raise.
+        paths += sorted(p for p in (STANDALONE_SKILL / sub).rglob("*")
+                        if p.is_file() and "__pycache__" not in p.parts)
     for path in paths:
         rel = path.relative_to(REPO).as_posix()
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
