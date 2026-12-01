@@ -600,3 +600,135 @@ Jeff approved the fork review page (AMD-Ecosystem/cuda_blackboard#1, at f12be44)
 2. **Why is every mapping wrapped in `#ifndef`?** The stated reason is coexistence with a consumer's own macro header. But an identical macro redefinition is already legal and silent in C and C++, so the guard changes nothing in that case. It only acts when the other definition differs, and then it silently keeps whichever came first and hides the conflict. It also does not help a consumer that spells the alias as a `typedef`/`using` (`#ifndef` cannot see those). Three lines per name for no demonstrated benefit.
 
 The porter round re-decides both with evidence. Default is the autoware_cuda scheme with plain `#define`s; depart from it only for a failure reproduced and recorded here.
+
+## Porter 2026-12-01: compat-header round (linux-gfx942 fleet job; one CPX partition of an AMD Instinct MI300X, HIP_VISIBLE_DEVICES=8 pinned by the dispatcher)
+
+Answers "Jeff Daily's ruling of 2026-12-01". Fork `moat-port` f12be44 -> **2fb09b1** (one new commit, plain push; no amend, rebase or force). Outcome:
+
+1. **Namespaced header kept.** Step 1 reproduced a failure of the shim scheme in exactly the case the ruling is about: a consumer that uses autoware_cuda_utils and cuda_blackboard together. With a cuda_blackboard `cuda_runtime.h` stand-in on the include path, it hides autoware_cuda_utils's stand-in, and autoware_cuda_utils's own installed headers stop compiling. The namespaced header passes every variant tried. Per the ruling ("depart from it only for a failure reproduced and recorded here"), the switch (step 2) was not made. The prototype is described below and was never committed.
+2. **`#ifndef` guards dropped** (2fb09b1, step 3): 42 plain `#define`s. The expansions match autoware_cuda's for every name both packages map.
+3. The `hipStreamLegacy` event workaround, the CMake HIP fallback, the hip extras file and the README are unchanged (step 4). No backend check was added (see "CUDA-configured consumer" below and open item 1).
+
+### Step 1: the plan's shadowing claim, tested
+
+Installs, all HIP (TheRock ROCm 10.2, HIP 7.17.26434), in isolated colcon workspaces in the job directory:
+- **ns**: cuda_blackboard at f12be44 (namespaced `cuda_blackboard/cuda_runtime_compat.hpp`, `#ifndef`-guarded).
+- **shim**: a prototype of the autoware_cuda scheme on top of f12be44: upstream's `#include <cuda_runtime_api.h>` / `<cuda_runtime.h>` restored in all 11 files (`git checkout e4e1206 -- <file>`, so the public headers equal upstream's), `cuda_runtime_compat.hpp` removed, `hip/include/{cuda_runtime.h,cuda_runtime_api.h,cuda_blackboard_hip_compat.h}` (the same 42 mappings, plain `#define`s; each stand-in includes the mapping header, then `<hip/hip_runtime.h>` / `<hip/hip_runtime_api.h>`, exactly like autoware_cuda's), installed to `include/cuda_blackboard/hip` and exported only by the HIP branch (`install(DIRECTORY hip/include/ ...)`, `ament_export_include_directories(include/${PROJECT_NAME}/hip)`, `GPU_RUNTIME_INCLUDE_DIRS` pointing at it for the package's own build). It built with the same 11 `-Wunused-result` warnings as the port.
+- **chain**: the shim prototype with each stand-in made chainable (a unique include guard, then `#include_next <cuda_runtime.h>` under `__has_include_next`, else the HIP header). This tests whether the shim scheme can be rescued; it is not autoware_cuda's scheme.
+- **autoware_cuda_utils**: the autoware_cuda fork `moat-port` at 9c62b4e, `-DAUTOWARE_CUDA_USE_HIP=ON`, `autoware_cmake` 9849ad2 (`autoware_tensorrt_common` COLCON_IGNOREd in the scratch clone).
+
+The consumer (`agent_space/consumer/shim_consumer`, not committed) is an `ament_cmake_auto` package with `-Wall -Wextra -Wpedantic -Werror`, using `ament_auto_find_build_dependencies` / `ament_auto_add_executable`. It has one source built twice: as `.cpp` by g++ 13.3, and copied to `.hip` (`enable_language(HIP)`, SDK `clang++`, `--offload-arch=gfx942`). The source includes `<cuda_runtime.h>` first and calls `cudaMalloc`/`cudaDeviceSynchronize` (names only the consumer's own stand-in maps). It then includes `cuda_adaptation.hpp`, `cuda_blackboard_subscriber.hpp`, `cuda_image.hpp`, `cuda_pointcloud2.hpp` and `cuda_unique_ptr.hpp`, and calls `cuda_blackboard::make_unique<std::uint8_t[]>(16)`, copies it back and declares a `cudaEvent_t`. With autoware_cuda_utils it also calls `autoware::cuda_utils::makeCudaStream()` and `make_unique<float[]>(4)`. The consumer's own stand-in (`hip_full`: the union of both packages' names plus three of its own, 55 names; `hip_partial`: 10 of cuda_blackboard's names plus the consumer's three) is exported either through an INTERFACE target (`target_include_directories(... SYSTEM INTERFACE ...)` linked to the executables, the way autoware_cuda exports its own) or with `include_directories(SYSTEM ...)`. Which `cuda_runtime.h` each TU resolves was read from `-H` runs of the exact compile commands (`compile_commands.json`). Driver: `<job>/scripts/consumer_variant.sh`; logs `agent_space/cv/step1*.log`.
+
+| consumer | ns (f12be44) | shim prototype | chain |
+|---|---|---|---|
+| 1. own full stand-in, INTERFACE target | pass | **fail**: cuda_blackboard's stand-in wins in both TUs; `cudaMalloc`, `cudaDeviceSynchronize` undeclared | pass |
+| 2. own full stand-in, `include_directories` | pass | pass (consumer's wins; cuda_blackboard's mapping never included, the superset covers it) | pass |
+| 3. own partial stand-in, INTERFACE target | pass | **fail** (as 1) | pass |
+| 4. own partial stand-in, `include_directories` | pass | **fail**: the consumer's wins; `cudaEvent_t`, `cudaMemcpyAsync`, `cudaMemcpyHostToDevice` undeclared in `cuda_adaptation.hpp` | **fail** (as shim) |
+| 5. no own stand-in, links autoware_cuda_utils | pass | **fail**: cuda_blackboard's stand-in hides autoware_cuda_utils's; `cudaHostAlloc`, `cudaHostAllocDefault`, `cudaMalloc`, `cudaStreamDefault` undeclared in `autoware/cuda_utils/cuda_unique_ptr.hpp` and `stream_unique_ptr.hpp` | pass |
+| 6. own full stand-in (INTERFACE) + autoware_cuda_utils | pass | **fail** (1 and 5 together) | pass |
+| 7. own full stand-in (`include_directories`) + autoware_cuda_utils | pass | pass | pass |
+
+Every variant that built ran on the GPU, rc 0, `consumer OK`, in both TUs. The g++ `.cpp` TU and the clang `.hip` TU resolved the same headers in every variant.
+
+Why the order goes this way: cuda_blackboard exports no CMake target, so `ament_target_dependencies` (which `ament_auto_add_executable` uses) adds its exported include directories as the consumer target's own include directories. These come before the INTERFACE include directories of linked targets (the consumer's own stand-in library, `autoware_cuda_utils::autoware_cuda_utils`). So a cuda_blackboard stand-in is searched first unless the consumer uses `include_directories()`. In that case the consumer's stand-in comes first and must map every name cuda_blackboard's headers use. With the ns header, the consumer's `#include <cuda_runtime.h>` resolved to its own stand-in (variants 1-4, 6, 7) or autoware_cuda_utils's (5), and cuda_blackboard's headers got their mapping from `cuda_runtime_compat.hpp` in every case.
+
+Conclusion: the plan's claim holds, and the more consequential case is variant 5, where a cuda_blackboard stand-in breaks autoware_cuda_utils's own headers. The `#include_next` chain avoids 1, 3, 5 and 6 but not 4, and it only works while every other stand-in on the path also chains. Only the namespaced header passes all seven.
+
+### CUDA-configured consumer of the HIP build (the case autoware_cuda found)
+
+No nvcc on this host. The CUDA 12.8 wheels (`nvidia_cuda_nvcc_cu12-12.8.93`, sha256 2d6dc36f..., and `nvidia_cuda_runtime_cu12-12.8.90`, adade8dc..., copied from the 2026-11-30 autoware_cuda job) contain the headers, cudart and ptxas but no `nvcc` driver. They were assembled into `<job>/deps/cuda-12.8` with a version-only `nvcc` stub, so `find_package(CUDA)` succeeds (`Found CUDA: <job>/deps/cuda-12.8 (found version "12.8")`) and only the configure step and the g++ TU are real. Consumer: `-DCONSUMER_CUDA=ON` (`find_package(CUDA REQUIRED)` + `include_directories(SYSTEM ${CUDA_INCLUDE_DIRS})`, then `ament_auto_find_build_dependencies()`), no stand-in of its own, `.cpp` only.
+- ns: **fails to compile**. The consumer's `<cuda_runtime.h>` is CUDA's real one, and `cuda_runtime_compat.hpp` (with `__HIP_PLATFORM_AMD__` from `hip::host`) then pulls in HIP: `amd_hip_vector_types.h: error: redefinition of 'uchar1 make_uchar1(unsigned char)'` and the rest.
+- shim and chain: CUDA's real headers win (its include directories come first), so cuda_blackboard's inline calls compile against the CUDA runtime. In this test the link failed only because the consumer did not link cudart (`undefined reference to cudaGetErrorName`). A real FindCUDA consumer links `${CUDA_LIBRARIES}`, and would then link libcudart and the HIP-built `libcuda_blackboard.so` together without any error.
+
+So under the kept scheme this misconfiguration stops at compile time, if with an unhelpful message. Under the shim scheme it can link silently, which is what autoware_cuda's backend check exists to stop. Step 2 adds the check only together with the switch, so none was added. See open item 1.
+
+### Step 3: guards dropped (2fb09b1)
+
+`[ROCm] Map CUDA runtime names to HIP without #ifndef guards`: `include/cuda_blackboard/cuda_runtime_compat.hpp` only, +1/-86. Every `#ifndef X` / `#define X Y` / `#endif` became `#define X Y`, and the file comment now says another header that maps a name to the same HIP name can be included with it.
+- **Expansions against autoware_cuda** (`autoware_cuda_utils/hip/include/cuda_runtime_hip_compat.h` at 9c62b4e): 23 names are mapped by both, and **all 23 expand identically**: `cudaError_t`, `cudaFree`, `cudaFreeAsync`, `cudaFreeHost` (-> `hipHostFree` in both), `cudaGetDeviceCount`, `cudaGetErrorName`, `cudaGetErrorString`, `cudaMallocFromPoolAsync`, `cudaMemAllocationTypePinned`, `cudaMemLocationTypeDevice`, `cudaMemPoolAttrReleaseThreshold`, `cudaMemPoolCreate`, `cudaMemPoolProps`, `cudaMemPoolSetAttribute`, `cudaMemPool_t`, `cudaMemsetAsync`, `cudaStreamCreate`, `cudaStreamCreateWithFlags`, `cudaStreamDestroy`, `cudaStreamNonBlocking`, `cudaStreamSynchronize`, `cudaStream_t`, `cudaSuccess`. No name differs, so there was nothing to fix. The 19 names only cuda_blackboard maps: the event API, `cudaMemcpy*`, `cudaMemcpyKind`, `cudaMallocHost` (-> `hipHostMalloc`), `cudaMemPoolDestroy`, `cudaGetLastError`, `cudaStreamGetDevice`, `cudaStreamLegacy`, `cudaStreamWaitEvent`.
+- **hipify check** (the SDK's `hipify-perl`, which reports HIP 7.14 tables): 40 of the 42 expansions are hipify's. hipify-perl has no mapping at all for `cudaEventWaitDefault` and `cudaStreamGetDevice` ("unsupported HIP identifier"). Both HIP names exist in HIP 7.17 (`hipEventWaitDefault`, `hipStreamGetDevice`). The planner's "using hipify's expansion" therefore holds for 40, and the header comment makes no hipify claim.
+- **Both mapping headers in one TU** (`agent_space/step3/both_{cbb_first,acu_first}.cpp`): includes `cuda_blackboard/cuda_runtime_compat.hpp` and autoware_cuda_utils's `cuda_runtime_hip_compat.h` in either order, then both packages' `cuda_unique_ptr.hpp`. It calls `cudaStreamCreateWithFlags`, both `make_unique<float[]>(8)`, `cudaMallocHost`/`cudaFreeHost` and `cudaStreamSynchronize`/`cudaStreamDestroy`. Compiled with `g++` and with SDK `clang++ -x hip --offload-arch=gfx942`, each at `-std=c++17` and `-std=c++20`, all with `-Wall -Wextra -Wpedantic -Werror -D__HIP_PLATFORM_AMD__=1`, linked against the 2fb09b1 `libcuda_blackboard.so`: **8/8 rc 0**, and the four binaries run rc 0 on the GPU. (`clang++ -x hip` alone does not predefine `__HIP_PLATFORM_AMD__`; CMake's `hip::host` and hipcc pass it, so the hand compiles pass it too.)
+- **What the guards changed** (`agent_space/step3/conflict.cpp`, `typedef_*.cpp`, `-fsyntax-only -Werror`, g++ and clang HIP): a TU that does `#define cudaMemcpyKind int` before including the header compiled silently with f12be44 (the guard kept `int`), and now fails with `"cudaMemcpyKind" redefined [-Werror]` / `'cudaMemcpyKind' macro redefined [-Werror,-Wmacro-redefined]`. A consumer that spells aliases as `typedef hipStream_t cudaStream_t;` / `using cudaEvent_t = hipEvent_t;`, before or after the header, compiles with both versions.
+- **Library unchanged**: `g++ -E -P` of all 10 `src/*.cpp` with the build's own `CXX_DEFINES`/`CXX_INCLUDES`, f12be44 vs 2fb09b1 copied to the same path: byte-identical. The only `cuda*` tokens left after preprocessing are inside a log string literal (`cuda_blackboard_subscriber.cpp:40`).
+- **Consumer matrix against the 2fb09b1 install**: variants 1-7, all pass and run (`agent_space/cv/step1_new.log`).
+- `pre-commit run --all-files` (upstream config, clang-format v23.1.2, node 22.11.0, `PRE_COMMIT_HOME=<job>/precommit-cache`): every hook passes. `python3 utils/prose.py` on the commit message: clean. `python3 utils/jargon.py --port cuda_blackboard`: clean.
+
+### Build and tests at 2fb09b1 (porter check before the push; the validator repeats this from an empty workspace)
+
+```
+source <job>/env.sh   # ros2_jazzy setup, ROCM_SDK=$(rocm-sdk path --root), LD_LIBRARY_PATH, ROS_LOCALHOST_ONLY=1, ulimit -c 0
+colcon build --event-handlers console_direct+ --base-paths <fork clone> --packages-up-to cuda_blackboard --cmake-args -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$ROCM_SDK;<job>/deps/prefix" -DPython3_EXECUTABLE=$FLEET_VENV/bin/python
+timeout 1800 colcon test --base-paths <fork clone> --packages-select cuda_blackboard --event-handlers console_direct+ --ctest-args --repeat until-fail:20
+colcon test-result --verbose --test-result-base build/cuda_blackboard
+```
+Build rc 0, `cuda was not found, building cuda_blackboard with HIP 7.17.26434`, and the warnings are only the 11 known `-Wunused-result` sites. Tests rc 0: `100% tests passed, 0 tests failed out of 3`, 60 `[  PASSED  ]`, 0 `[  SKIPPED ]`, `Summary: 10 tests, 0 errors, 0 failures, 0 skipped`, 30.2 s.
+
+### Environment (job directory only; nothing shared on the host was modified)
+
+- ROCm: `$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[devel,device-gfx942]==10.2.0'`, `rocm-sdk init`. `rocm-sdk path --root` = `$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel`, `rocm-sdk version` 10.2.0, `hipconfig --version` 7.17.26434. No PyTorch involved.
+- **Compiler the package build invokes: `/usr/bin/c++` = GNU g++ 13.3.0** for every TU (`-D__HIP_PLATFORM_AMD__=1` from `hip::host`). hipcc is located by hip-config but never invoked. The SDK's `lib/llvm/bin/clang++` (AMD clang 24.0.0git) compiled only the consumers' `.hip` TUs.
+- Copied, not moved, from the 2026-11-25 job `mi300c-20261125-132424-merge-cuda-blackboard-prompt`: `ros2_jazzy/install` (152 packages, Jazzy from source, vision_opencv a56ad9a, negotiated eac198b) and `deps/prefix` (Boost 1.83 headers, OpenCV 4.6.0). 295 text files in the copies held the old job path (setup scripts, `.pc`, shebangs, `cv_bridge-extras.cmake`, `boost_headers-config.cmake`); `sed` rewrote them in the copy only, and no binary held it. Re-verified by use: the builds, the tests and every consumer above ran against the copies. The pre-commit cache was not reused (absolute paths in its environments); pre-commit rebuilt it in the job directory.
+- Python tooling in the job venv: `colcon-common-extensions vcstool empy==3.3.4 lark catkin_pkg pyyaml pytest flake8 pydocstyle numpy setuptools pre-commit`.
+- Device: `name='AMD Instinct MI300X' arch=gfx942:sramecc+:xnack- CUs=38 mem=24.0 GiB warpSize=64 pciBus=38 (0x26)`, BDF 0000:26:00.0 = `amd-smi` GPU 8, `ACCELERATOR_PARTITION: CPX`, `MEMORY_PARTITION: NPS1`.
+
+### Open for Jeff (nothing below was decided here)
+
+1. **Backend check, yes or no?** The kept namespaced header turns a CUDA-configured consumer of a HIP build into a compile error deep in HIP's vector-type header. A configure-time check in `cmake/cuda_blackboard-hip-extras.cmake` (installed only by the HIP build) would make that a clear message naming the cause, as autoware_cuda's `check_gpu_backend.cmake` does: a `FATAL_ERROR` when the consumer has `CUDA_FOUND`, `CUDAToolkit_FOUND` or the CUDA language, checked at `find_package` and deferred to the end of the directory. About 20 lines, HIP install only. Not added, because the instructions tie it to the switch. Rule whether to add it.
+2. **DCO and the squash.** 2fb09b1 has no `Signed-off-by` (an agent does not sign off for you). The upstream PR therefore needs another PR-prep squash of f12be44 + 2fb09b1 into one signed commit with the updated draft message below, as on 2026-11-30: your forced update of `moat-port`, then `squash-carry-forward`.
+3. **Fork review PR AMD-Ecosystem/cuda_blackboard#1** now shows 2fb09b1. Your approval there was given at f12be44 and has to be renewed after this round.
+4. **For the autoware_cuda records (not changed here).** autoware_cuda_utils's stand-in is exposed in the same way. Any package that puts another `cuda_runtime.h` stand-in ahead of it on a consumer's include path (variant 5 with the shim prototype is one example) hides its 34-name mapping from autoware_cuda_utils's own installed headers. With cuda_blackboard on the namespaced header, the two packages coexist (variants 5-7 pass).
+
+### Lesson for cuda-to-rocm: a `cuda_runtime.h` stand-in exported by a library competes with every other one on the consumer's include path
+
+For `build-headers-macros.md` (next to the compat-header advice). When a library's installed headers include `<cuda_runtime.h>` and the HIP build exports a directory holding a stand-in `cuda_runtime.h` that maps only the library's own CUDA names, the consumer's compiler opens exactly one `cuda_runtime.h`: the first in include-path order. If the consumer has its own stand-in, or uses a second library that exports one, whichever comes first must map every name that every header in the TU uses. Otherwise either the consumer's code or the other library's headers fail with undeclared `cuda*` names. In ament/CMake builds, a package without exported targets reaches consumers through `ament_target_dependencies` as the target's own include directories, which precede the INTERFACE include directories of linked targets, so its stand-in usually wins. Measured with two ROS 2 packages, a g++ TU and a HIP TU: five of seven consumer layouts failed with stand-ins, and all seven passed when one library instead included a namespaced header (`<pkg>/cuda_runtime_compat.hpp`) that maps its names with plain `#define`s. Chaining stand-ins with `#include_next` fixes only the layouts where every stand-in chains. A namespaced header costs one include line per file that used the CUDA header, and needs no cooperation from other packages.
+
+## Install as a dependency
+
+autoware_universe (and any other consumer) builds against this package as source in its colcon workspace. For ROCm, clone `https://github.com/AMD-Ecosystem/cuda_blackboard` at branch `moat-port` into the workspace `src/`, together with `osrf/negotiated` at the commit pinned in `build_depends.repos`, and build with the ROCm prefix visible:
+
+```
+colcon build --packages-up-to cuda_blackboard --cmake-args -DCMAKE_PREFIX_PATH=<rocm prefix>
+```
+
+The HIP branch is taken when `find_package(CUDA)` fails and `find_package(hip CONFIG)` succeeds, with no option. A host with both toolkits builds the CUDA branch; there is no `AUTOWARE_CUDA_USE_HIP` here. What a consumer gets from a HIP install:
+- `cuda_blackboard_LIBRARIES` gains `hip::host`, from the installed `cuda_blackboard-hip-extras.cmake`. That extras file runs `find_package(hip CONFIG REQUIRED PATHS $ENV{ROCM_PATH} /opt/rocm)`, so consumers configure with the same `CMAKE_PREFIX_PATH` or `ROCM_PATH`. `hip::host` carries the HIP include directory and `-D__HIP_PLATFORM_AMD__=1`, and reaches consumers through `ament_auto_find_build_dependencies`, `ament_target_dependencies` or `target_link_libraries(${cuda_blackboard_LIBRARIES})`. `hip::device` is never exported, so g++ consumers get no `--offload-arch`. No CMake target is exported (the same as upstream).
+- The installed headers include `cuda_blackboard/cuda_runtime_compat.hpp` in place of `<cuda_runtime_api.h>` / `<cuda_runtime.h>`. On HIP it includes `<hip/hip_runtime_api.h>` and maps the 42 CUDA runtime names this package uses with plain `#define`s (list: "Compat-header alias list" in the Planner section; expansions identical to autoware_cuda's for the 23 names both map). The package installs **no** `cuda_runtime.h` stand-in, so a consumer's `#include <cuda_runtime.h>` still resolves to the consumer's own stand-in or autoware_cuda_utils's, and nothing of this package can hide it. A consumer header that maps one of these names to the same HIP name coexists silently in either include order. A different expansion is reported as a macro redefinition (an error under `-Werror`). A `typedef`/`using` spelling of `cudaStream_t` or `cudaEvent_t` also coexists.
+- Consumers compiling HIP-language TUs get `__HIP_PLATFORM_AMD__` from `hip::host` (CMake) or hipcc. A bare `clang++ -x hip` does not predefine it, and the header then takes its CUDA branch.
+- A consumer must not be configured for CUDA (FindCUDA / CUDAToolkit) against a HIP install: its TUs then see both runtimes and fail to compile (CUDA-configured consumer section of "Porter 2026-12-01").
+- With a pip ROCm SDK, installed executables need `$ROCM_SDK/lib` on `LD_LIBRARY_PATH` (`libcuda_blackboard.so` NEEDs `libamdhip64.so.7`; ROS executables carry no RUNPATH).
+- The `hipStreamLegacy` workaround is internal (`src/cuda_blackboard_subscriber.cpp`); the deprecated stream-less subscriber constructors work on HIP.
+
+### Squashed commit message and PR body (draft, replaces the 2026-11-25 draft; for the next PR-prep squash of f12be44 + 2fb09b1)
+
+`python3 utils/prose.py` and `python3 utils/jargon.py` on this text: clean (re-run after editing). The Test Plan names the platforms that must be validated at the head being squashed, and the CUDA sentence needs the nvcc recheck at that head.
+
+````
+feat: support AMD GPUs through HIP on ROCm
+
+cuda_blackboard only builds when CUDA is found, so it cannot be used on AMD GPUs. The package has no device code: every CUDA call is a runtime API call made from host C++, and each one has a direct HIP equivalent.
+
+When find_package(CUDA) fails, CMakeLists.txt now looks for HIP (find_package(hip CONFIG), also searching ROCM_PATH and /opt/rocm) and, if found, builds the same targets linked against hip::host. Nothing goes through a device compiler and no new option is needed, so the documented colcon build works unchanged on a ROCm host, and a host with CUDA builds with the same configuration and libraries as before. On HIP the installed package configuration adds hip::host to the exported libraries, so consumers get the HIP include path and __HIP_PLATFORM_AMD__; it does not export hip::device, whose device-compilation flags a plain C++ compiler rejects.
+
+A new installed header, cuda_blackboard/cuda_runtime_compat.hpp, includes cuda_runtime.h on CUDA. On HIP it includes hip/hip_runtime_api.h and maps the CUDA runtime names this package uses to their HIP equivalents with plain macros, so another header that maps a name to the same HIP name can be included with it, and a conflicting mapping is reported as a macro redefinition. It replaces the CUDA includes in the headers, sources and tests. The mapping is a namespaced header rather than a cuda_runtime.h stand-in on the include path because this package's include directory is exported to every consumer: a stand-in there would compete with a consumer's own cuda_runtime.h stand-in, or with another dependency's, and whichever came first would have to map every name used in the translation unit.
+
+On HIP, an event recorded on hipStreamLegacy crashes the next hipStreamWaitEvent that waits on it. The subscriber records its consumer-completion event on the legacy stream when it was given no stream or the legacy default stream, so on HIP it now records on the null stream, which is HIP's legacy default stream with the same blocking semantics. The upstream tests always pass a created stream and do not reach this path.
+
+The README notes that AMD GPUs are supported through HIP on ROCm.
+
+This change was written with the assistance of an AI coding agent.
+
+Test Plan:
+
+On an AMD Instinct MI300X (gfx942) and an AMD Radeon AI PRO R9700 (gfx1201), with ROCm 10.2 and ROS 2 Jazzy, the configure log reports the HIP build and all tests pass 20 times in a row:
+
+```
+colcon build --packages-up-to cuda_blackboard --cmake-args -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<rocm prefix>
+colcon test --packages-select cuda_blackboard --event-handlers console_direct+ --ctest-args --repeat until-fail:20
+colcon test-result --verbose --test-result-base build/cuda_blackboard
+```
+
+A subscriber built with the constructor that takes no stream received 1000 PointCloud2 messages in the same process with no data mismatch. A consumer package built with -Werror that has its own cuda_runtime.h stand-in, or that also uses another package's, builds and runs against the installed package. With CUDA 12.8 the same colcon build takes the CUDA branch and compiles with no warnings.
+
+Signed-off-by: Jeff Daily <jeff.daily@amd.com>
+````

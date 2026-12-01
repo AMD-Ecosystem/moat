@@ -38,7 +38,7 @@
       "kind": "feature",
       "where": "include/cuda_blackboard/cuda_runtime_compat.hpp (new)",
       "added_by": "planner",
-      "note": "public headers spell CUDA types and call CUDA inline, so consumers need the mapping; namespaced header with #ifndef-guarded hipify-identical aliases, not shadow cuda_runtime.h (plan.md)"
+      "note": "public headers spell CUDA types and call CUDA inline, so consumers need the mapping; namespaced header with plain #define aliases (2fb09b1), not a cuda_runtime.h stand-in: the stand-in scheme failed 5 of 7 consumer layouts on 2026-12-01 (notes.md, Porter 2026-12-01)"
     },
     {
       "id": "build:cmake-hip-path",
@@ -137,7 +137,7 @@
     },
     {
       "id": "header:installed-compat",
-      "evidence": "include/cuda_blackboard/cuda_runtime_compat.hpp; throwaway -Werror ament consumer builds and runs; porter 2026-11-20 linux-gfx942 at 9e0fb86 (notes.md, Porter section)"
+      "evidence": "include/cuda_blackboard/cuda_runtime_compat.hpp; -Werror ament consumer matrix (own stand-in, autoware_cuda_utils, g++ and HIP TUs) builds and runs; porter 2026-12-01 linux-gfx942 at 2fb09b1 (notes.md, Porter 2026-12-01)"
     },
     {
       "id": "build:cmake-hip-path",
