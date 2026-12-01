@@ -3147,3 +3147,133 @@ Checks behind the verdict:
 - The `--test-timeout 1200` argument: `add_example_test` builds the command line (line 157) before popping `test_timeout` (line 160), upstream's behavior for any `test_timeout` user (this is the only one in 1.15). `example_diffray.py:498` uses `parse_known_args`, and `--test-timeout` is not a prefix of any of its options, so it is ignored. `python -m warp.examples.optim.example_diffray --device cuda:0 --headless --train-iters 2 --stage-path None --test-timeout 1200` exits 0 on gfx942. Working around it in the fork would add a second harness deviation for no effect; keeping the commit to the one registration line is the right footprint, and the body states the behavior.
 - Commit: title 54 characters with `[ROCm]` (HIP-only behavior), "Authored with Claude.", no trailer, Test Plan with the test command fenced; `jargon.py --port warp-1.15` clean, `prose.py` clean on the body, `b2bb767c` not in `audit-commits`. MI250X is released hardware.
 - CUDA compile gate: Python test registration only, no native change; `d6123863`'s mi355 check covers the native code at this head.
+## Prototype: caching allocator backends on HIP (2026-12-01, linux-gfx942 MI300X, coordinator study)
+
+jeff Daily asked for this read-and-measure study. No MOAT lock or state change, no fork commit or push, no GitHub write. It builds the cache from "Design study: caching allocator on HIP" with two backends in one scratch build, so they can be compared:
+
+- **A, "async":** the studied design. The cache sits above `hipMallocAsync`; a miss that would not fit releases the cache first, and a failed allocation is not retried.
+- **B, "malloc":** cache misses outside capture come from `hipMalloc`, and releases use `hipFree`. On out-of-memory, B releases the cache and retries once (PyTorch's order). B follows the four graph-capture rules of the request.
+
+jeff's rulings of 2026-12-01 apply to both backends: native C++ in `warp.cu`, HIP-only, default threshold = device total memory, the cache kept on every HIP version, no torch-backed allocator. The off switch (a `wp.config` flag whose default comes from an environment variable) is not built. Here the study's own environment variable `WARP_HIP_ALLOC_CACHE=async|malloc|0` selects the backend at process start. The full patch, the scratch tests and the apply/build/run recipe for another host are in `notes-alloc-proto.md`.
+
+**Recommendation: B.** The two backends have the same step time: mujoco_warp at 4096 worlds runs 32.0 (B) vs 33.2 (A) ms/step, against 485 with no cache; at 8192 worlds, 49.6 vs 47.8 against 1075. B handles the two failure cases and A does not:
+- **Out of memory.** When a request cannot fit even after the cache is released, B fails cleanly; once memory is freed the same request succeeds, and the process exits 0. A and the uncached path both hit ROCm/rocm-systems#17242: about 96 GiB stays mapped, the later request fails, and the process aborts at exit with `free(): double free detected in tcache 2`.
+- **Another stream capturing.** B serves a cache miss on stream B during a global-mode capture on stream A, through `hipMalloc` in relaxed capture mode. The capture succeeds and replays correctly. A and the uncached path both fail that allocation with error 900 (`hipMallocAsync` is refused while a blocking stream captures).
+
+B's cost is about 330 lines against A's 250, plus one real behavior change: `set_mempool_access_enabled` no longer covers its blocks (open question 1 below).
+
+### Host, build, setup
+- MI300X ("AMD Instinct MI300X HF", gfx942:sramecc+:xnack-, 192 GiB). The dispatcher pinned `HIP_VISIBLE_DEVICES=4,5`: single-GPU runs used 4, multi-GPU runs used both. `ulimit -c 0` and `timeout` were on every run. 98 runs were recorded by PID; all had exited at the end, and `amd-smi process -g 4` / `-g 5` report no processes. No core files were written. The jobs that aborted (the double-free cases) report `rc=134`.
+- `$FLEET_VENV` (Python 3.11.17) had ROCm 10.1.0 installed:
+  ```
+  pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,libraries,device-gfx942]==10.2.0" "torch[device-gfx942]==2.15.0+rocm10.2.0" mujoco-warp==3.8.1 mujoco==3.10.0 numpy==1.26.4 jinja2 build usd-core
+  pip uninstall -y warp-lang   # PyPI's CUDA 1.20.0, pulled in by mujoco-warp
+  rocm-sdk init                # rocm-sdk version: 10.2.0; HIP runtime 7.17
+  ```
+- Scratch clone: `release/1.15.0.amd0` at `d6123863`, in the job directory (not the fork clone). The study diff from the design-study section applied unchanged; backend B and the threshold default were added on top. Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 37 --no-rocm-rpath` ("Warp build succeeded"). Every run loaded that tree through `PYTHONPATH` from a directory outside it; each log prints `warp.__file__`. `WARP_HIP_ALLOC_CACHE=0` selects today's path in the same build. The fork moved to `b2bb767c` during the study (a test-timeout change only), and the patch also applies there.
+- mujoco_warp inputs: `microduck_velstand.mjb`/`.json` and `probe_step.py`, copied from this host's warp-1.14 free-cost job. `probe_step.py` is identical to the copy in the warp-1.14 notes (diffed). The model meta matches (nq 21, nv 20, nu 14, ngeom 141, nsensor 32, nconmax 200, njmax 1500).
+- Pitfall: `python -m warp.tests` clears the kernel cache when it starts. The first probe round ran beside the test series on the same `WARP_CACHE_PATH`, and two of its runs died with `HIP kernel build failed` (an hsaco file vanished). They were discarded and all rounds rerun with a separate cache. From 22:11 another job ran Warp's full suite on a different GPU of this host.
+
+### Backend B, how it meets the capture rules
+- **Rule 1:** while the allocating stream is capturing, both backends bypass the cache and use the existing `hipMallocAsync` path (graph memory nodes, `g_graph_allocs`). That code is untouched.
+- **Rule 2:** while any capture is in Warp's registry (`g_captures` non-empty), B serves a miss with `hipMalloc`, with the thread's capture mode exchanged to relaxed around the call (`hipThreadExchangeStreamCaptureMode`). This is stricter than "a capture on the device": the global-mode rule spans devices. Releases are refused while any capture is active. Those cover the threshold trim at synchronize, the out-of-memory release and its retry, and stream unregister. Stream unregister instead moves that stream's cached blocks to an orphan list (stream `NULL`, never handed out). The orphans are freed at the next synchronize with no capture active. A release does `cuCtxSynchronize` before the first `hipFree`, so it never runs during a capture.
+- **Rule 3:** the cache owns only pointers in its own map. Graph allocations keep today's free path. Frees during capture stay on `g_deferred_free_list`, and `free_deferred_allocs` gives them to the cache after the capture ends. In a capture-pause window (`capturable_tmp_alloc`, conditional nodes) the stream is not capturing, so it uses the cache, with misses going through rule 2. Those blocks go to `tmp_allocs` and reach the cache when the graph is destroyed (`wp_free_device_async` -> `alloc_cache_put`).
+- **Rule 4:** `get_mempool_used_mem_current` = pool used - cached pool bytes + live `hipMalloc` bytes. `get_mempool_used_mem_high` = max(pool high, the cache's own live high-water mark). That is approximate when graph allocations and cache blocks peak together; the porter should replace it with a combined counter. `oomcheck2.py` shows it: with 95 GiB live under B, Warp reports used 95.0 while the pool shows reserved 0.0. `test_mempool`'s usage queries pass. Peer access: see the multi-GPU section.
+
+### Rule 2 evidence (`test_alloc_cache_rule2.py`; global-mode capture on stream A, cache miss and a stream-unregister release request on stream B; gfx942)
+| backend | cache miss on B during capture | capture, replay | out-of-memory on B during capture | after capture |
+|---|---|---|---|---|
+| off | error 900 in `wp_alloc_device_async` (`hipMallocAsync` refused) | ok | error 900 | 115 GiB ok |
+| A | error 900 in `alloc_cache_malloc_async`. Also error 900 in `alloc_cache_release`: the unregister release calls `hipFreeAsync` during the capture, is refused, and the block is dropped from the map, so 20 MiB leaks (used 8.0 -> 28.0 MiB). | ok | error 900, no release | pre-release of 95 GiB, then 115 GiB ok |
+| B, `relaxed` (chosen) | ok; the cache hit on B is also ok; values correct after capture | ok | out of memory, no release, no retry | "released 102049513472 bytes, retry: hipSuccess" |
+| B, `pool` | error 900 (`hipMallocAsync` refused) | ok | error 900 | retry ok |
+| B, `plain` | error 900 from `hipMalloc`, and the capture is invalidated (901 on the next launch; `capture_end` raises) | **failed** | the same | n/a |
+
+So on HIP 7.17 the relaxed-mode `hipMalloc` is the only miss path that keeps another stream's global capture alive. This agrees with the lesson "hipMallocAsync is refused on every stream while a blocking stream is captured" (Warp's streams are blocking). A, the uncached path and B's `pool` variant all lose the allocation. Only `plain` loses the capture too. A's release-during-capture leak is a defect of the studied design, and B's deferral fixes it. If A were chosen, it would need the same deferral (`alloc_cache_can_release` for both backends, about 35 lines).
+
+### Out of memory and recovery (`oomcheck2.py`, 192 GiB device, GPU 4, a fresh process each, 15 s idle between)
+`fit`: hold half (95 GiB) in Warp arrays, free them, then allocate two thirds (127 GiB). `fail`: 95 GiB live and 47 GiB cached, request 127 GiB (cannot fit even after the release), free the live 95 GiB, then request 127 GiB again.
+
+| backend | fit | fail: first request | fail: after freeing the live half | exit |
+|---|---|---|---|---|
+| off | ok (pool released at sync) | out of memory; pool reserved 191.4 GiB, device free 0.0 | reserved 96.2 GiB stays; request again **fails**; `threshold 0 + synchronize` leaves 96.2 GiB | **abort, double free** (rc 134) |
+| A | "would not fit in 103366524928 free, released 102005473280 bytes", then ok | pre-release of 47 GiB, then out of memory; reserved 191.4 GiB | pre-release, then out of memory again; 96.2 GiB stays reserved | **abort, double free** (rc 134) |
+| B | "hipMalloc(136365211648) out of memory, released 102005473280 bytes, retry: hipSuccess" | "released 50465865728 bytes, retry: hipErrorOutOfMemory"; one clean failure, device free back at 96.4 GiB | "released 102005473280 bytes, retry: hipSuccess", ok | clean (rc 0); threshold 0 returns everything (device free 191.4) |
+
+A's pre-release check covers only the case where releasing the cache is enough. When live memory alone blocks the request, `hipMallocAsync` still fails, and #17242 then costs about 96 GiB for the rest of the process and an abort at exit. This is also today's behavior with no cache. B never calls `hipMallocAsync` outside capture, so it never meets #17242 there. Graph allocations still use the pool, so a capture that runs out of memory can still hit it.
+
+### mujoco_warp (`probe_step.py microduck_velstand.mjb <nworld> --steps 60 --maxmatch 1024`, GPU 4, 18 s idle before each run, three rounds in the order off/A/B)
+Means are over steps >= 3. Free and alloc are host ms per step inside Warp's allocator. Memory is read after step 59. The probe reads the pool directly, so for B its "pool" column is 0 and device free shows the footprint.
+
+| nworld | backend | mean ms/step, rounds 1/2/3 | median (r3) | max step >= 3, r1/r2/r3 | alloc ms | free ms | pool reserved | device free |
+|---:|---|---|---:|---|---:|---:|---:|---:|
+| 4096 | off | 480.7 / 487.4 / 488.0 | 556.0 | 571 / 575 / 576 | 13.6-24.4 | 431.5-445.5 | 1.00 GiB | 185.4 GiB |
+| 4096 | A | 33.0 / 32.8 / 33.8 | 32.1 | 107 / 55 / 122 | 0.1 | 0.1 | 17.25 GiB | 169.2 GiB |
+| 4096 | B | 32.5 / 32.1 / 31.4 | 31.5 | 42 / 50 / 41 | 0.1 | 0.1 | 0.00 | 169.3 GiB |
+| 8192 | off | 1075.1 / 1075.4 / 1075.7 | 1116.2 | 1128 / 1144 / 1128 | 534.9-541.4 | 485.6-498.6 | 1.88 GiB | 184.5 GiB |
+| 8192 | A | 49.9 / 47.1 / 46.5 | 45.8 | 75 / 68 / 69 | 0.1 | 0.1 | 34.38 GiB | 152.0 GiB |
+| 8192 | B | 55.0 / 47.1 / 46.7 | 46.0 | 404 / 69 / 68 | 0.1 | 0.1 | 0.00 | 152.2 GiB |
+
+- Steady state shows no difference between A and B: both hold the step's footprint (17.5 GiB at 4096, 34.9 GiB at 8192), and allocation and free cost drop to 0.1 ms/step. B's single 404 ms step (8192, round 1, step 55) happened while the capture test series ran on GPU 5. Round 3 ran with nothing else of ours on the host and does not repeat it.
+- Step 0 (first touch of the 58 allocations) costs 250-380 ms in every backend. `hipMalloc` is no slower than `hipMallocAsync` there.
+- The uncached gfx942 numbers reproduce the warp-1.14 reference (556 ms/step median at 4096). Both backends match the earlier 33 ms references (Python cache prototype, PR #15723 at a 64 GiB threshold).
+
+### Capture and allocator tests (`python -m warp.tests -s autodetect -p <file>.py`, GPU 5 only)
+| file | B (malloc) | A (async) |
+|---|---|---|
+| test_graph | 45 OK (7 skipped) | 45 OK (7 skipped) |
+| test_capture_mode | 3 OK | 3 OK |
+| test_conditional_captures | 32 OK (16 skipped) | 32 OK (16 skipped) |
+| test_deterministic_graph_capture | 12 OK (2 skipped) | 12 OK (2 skipped) |
+| test_array_fill_capture | 4 OK | 4 OK |
+| test_streams | 30 OK (3 skipped) | 30 OK (3 skipped) |
+| test_async | 2373 OK (105.4 s) | 2373 OK (126.8 s) |
+| test_mempool | 9 OK (2 skipped) | 9 OK (2 skipped) |
+| test_allocator | 25 OK (3 skipped) | 25 OK (3 skipped) |
+| test_allocation_tracker | 34 OK | 34 OK |
+| test_torch | 34 OK | 34 OK |
+| test_tape | 24 OK | 24 OK |
+| test_large | 17 OK (157.9 s) | 17 OK (157.4 s) |
+| scratch `test_alloc_cache_rule2.py` | 2 OK | 1 failed (the 900 miss above), 1 OK |
+
+The `Warp CUDA error` lines are the same in both backends: the 7 expected 906 refusals in `test_streams`, and one `invalid argument` from `test_tape`'s launch-failure test.
+
+### Multi-GPU (`HIP_VISIBLE_DEVICES=4,5`)
+| file | off | A | B |
+|---|---|---|---|
+| test_multigpu | 5 OK (2 skipped) | 5 OK (2 skipped) | 5 OK (2 skipped) |
+| test_peer | 5 OK (1 skipped) | 5 OK (1 skipped) | 5 OK (1 skipped) |
+| test_mempool | 12 OK (2 skipped) | 12 OK (2 skipped) | 12 OK (2 skipped) |
+| test_streams | 54 OK (4 skipped) | 54 OK (4 skipped) | 54 OK (4 skipped) |
+
+The skips are the same in every column: `test_multigpu_pingpong{,_streams}` ("Peer-to-Peer transfers not supported"), `test_mempool_access` (HIP cannot revoke pool access), and the "devices without access support" cases. So no suite test has a kernel read another GPU's memory. `peercheck.py` does: a kernel on cuda:0 reads an array allocated on cuda:1. Defaults at init: peer access off, mempool access off.
+
+| backend | only `set_mempool_access_enabled(cuda:1, cuda:0, True)` | only `set_peer_access_enabled(cuda:1, cuda:0, True)` |
+|---|---|---|
+| off | correct | correct |
+| A | correct | correct |
+| B | **error 700, illegal memory access** | correct |
+
+This is the behavior change from A. A's blocks are pool memory, so the documented route (mempool access) works. B's blocks are `hipMalloc` memory and follow only peer access. Warp's `Device.can_access` still answers from mempool access for a mempool-enabled device (`context.py:5061`), so it reports access that B does not give. On HIP, peer access also opened pool memory (the off and A columns); that is a HIP quirk, and CUDA does not do it. `array.ipc_handle()` keeps refusing arrays from a mempool-enabled device, so IPC is unchanged.
+
+### Diff size
+- The combined study patch is 414 added lines and 1 removed, one file, 11 hunks, all `#if WP_ENABLE_HIP`. About 50 of those lines exist only for the study: the three-way selector, the capture-miss switch, the verbose prints, and dual pool/`hipMalloc` bookkeeping that only B's rejected `pool` variant needs.
+- A alone: about 250 lines (the design study's 237 plus the total-memory threshold default). About 285 with the release-during-capture fix it needs.
+- B alone: about 330 lines. Over a fixed A, the extra lines are the relaxed-mode `hipMalloc` and retry (about 40), the live `hipMalloc` counters in the reporting hunks (about 15), and the orphan-list unregister path.
+- Either backend needs, on top, the `wp.config` flag plus environment default (Python, about 15 lines), `test_hip_alloc_cache.py` (about 150 lines, list in the design study plus the rule-2 test), and for B the peer-access decision.
+
+### Open questions for jeff
+1. **B and peer access.** Should B grant peer access to its blocks when `set_mempool_access_enabled(target, peer, True)` is called (enable context peer access from the peer to the target as a side effect, so the documented route keeps working)? Or should it leave that alone, document that mempool access does not cover cached blocks on HIP, and fix `Device.can_access` to answer from peer access for HIP mempool devices? The first keeps user code working. The second is honest about the memory kind.
+2. **Accept B's memory-kind change?** Arrays from a "mempool enabled" HIP device would be `hipMalloc` memory. The pool's own attributes (`hipMemPoolAttrReservedMemCurrent`, what `probe_step.py` and anyone using HIP calls directly read) no longer see them; Warp's own getters do.
+3. **Graph allocations under B still use `hipMallocAsync`,** so an out-of-memory inside a capture can still hit #17242. Is that acceptable, given that only the bug fix covers it?
+4. **Unregistered external captures.** Rule 2 keys on Warp's capture registry. A capture that torch or another library begins without `wp.capture_begin(external=True)` is invisible to it. B's miss then calls plain `hipMalloc`, which would invalidate that capture if it is global or thread-local on the same thread. The relaxed exchange costs little: should it be unconditional?
+5. **If A is chosen instead,** it needs B's release deferral, and #17242 still costs memory and an exit abort on a true out-of-memory.
+6. **Validation before a porter round:** apply `notes-alloc-proto.md` on gfx1201 (32 GB, the other job) and on gfx950 or gfx1100 for the out-of-memory and rule-2 cases, then CUDA compile as usual (no CUDA-path change).
+
+### Not done
+- No `wp.config` flag (the environment variable is study-only). No `test_hip_alloc_cache.py`. Not run on gfx1201 (per the request) or on any other arch. No CUDA compile; the patch changes nothing outside `#if WP_ENABLE_HIP`.
+- `used_mem_high` under B is the approximation described under rule 4.
+- `utils/timeit.sh` telemetry was not recorded, because this study writes no project stats.
+
+### Cleanup
+The scratch clone, build tree, kernel caches and logs under the job directory were removed at the end. The patch and scripts survive only in `notes-alloc-proto.md`.
