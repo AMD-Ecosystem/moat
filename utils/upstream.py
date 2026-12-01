@@ -703,7 +703,8 @@ def review_candidates():
                     f"the fork's {base} does not contain {row['base_sha'][:12]}, "
                     f"the tip PR #{row['followup']} finished with -- fast-forward "
                     f"the mirror from upstream first (a squash-merged PR needs a "
-                    f"person: what shipped is not upstream's commits)")
+                    f"person: `moatlib.py accept-squash {name} <squash-sha> --by "
+                    f"<person>` makes a tree-identical squash commit the baseline)")
                 out.append(row)
                 continue
             tip = gh_json(["api", f"repos/{fork}/git/ref/heads/{branch}",
