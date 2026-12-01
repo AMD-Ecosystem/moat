@@ -78,3 +78,5 @@
 {"kind":"phase","ts":"2026-11-30T23:55:44Z","phase":"test","seconds":22.761,"exit":1,"cmd":"agent_space/runtests.sh nns2 --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
 {"kind":"phase","ts":"2026-11-30T23:56:59Z","phase":"test","seconds":0.345,"exit":0,"cmd":"agent_space/runtests.sh mm2 --gtest_filter=*MemoryManager*"}
 {"kind":"phase","ts":"2026-11-30T23:57:44Z","phase":"test","seconds":44.617,"exit":0,"cmd":"agent_space/runtests.sh tensor2 --gtest_filter=*Tensor*:*Reduction*"}
+{"kind":"session","ts":"2026-12-01T00:01:47Z","epoch":1796083307.407572,"event":"start","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-01T00:11:10Z","epoch":1796083870.254529,"event":"end","platform":"linux-gfx90a"}
