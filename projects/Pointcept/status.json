@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "torch-extension",
   "adopted_at": "2026-06-08T13:34:12Z",
-  "updated_at": "2026-11-20T18:44:17Z",
+  "updated_at": "2026-12-01T00:46:48Z",
   "head_sha": "35af6263d690e567cff004e2cac456757faa26ea",
   "depends_on": [],
   "pr_url": "https://github.com/Pointcept/Pointcept/pull/604",
@@ -192,6 +192,14 @@
     "since": "2026-11-20T01:41:15Z",
     "at": "2026-11-20T01:42:52Z"
   },
-  "published_sha": "95f4a51cafc42523364ada3381e71a85a860cd68",
-  "reviewed_sha": "35af6263d690e567cff004e2cac456757faa26ea"
+  "published_sha": "2b97e6e77a5ad731778f268ccea28ed684367b3f",
+  "reviewed_sha": "35af6263d690e567cff004e2cac456757faa26ea",
+  "pr_squash_accepted": {
+    "from": "95f4a51cafc42523364ada3381e71a85a860cd68",
+    "to": "2b97e6e77a5ad731778f268ccea28ed684367b3f",
+    "tree": "f00964492f13d224ce69644b58cf6505e7251961",
+    "by": "jeffdaily",
+    "at": "2026-12-01T00:46:48Z",
+    "note": "squash merge of Pointcept/Pointcept#604"
+  }
 }
