@@ -248,3 +248,21 @@
 {"kind":"phase","ts":"2026-12-01T22:36:56Z","phase":"test","seconds":14.144,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261201-140555-warp115-validate3/w115/scripts/run.sh test_mesh_query_aabb -s autodetect -p test_mesh_query_aabb.py"}
 {"kind":"phase","ts":"2026-12-01T22:39:35Z","phase":"test","seconds":158.74,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261201-140555-warp115-validate3/w115/scripts/run.sh test_large -s autodetect -p test_large.py"}
 {"kind":"session","ts":"2026-12-01T22:40:31Z","epoch":1796164831.779129,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-01T22:09:34Z","epoch":1796162974.715014,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-01T22:10:54Z","phase":"compile","seconds":74.281,"exit":0,"cmd":"agent_space/v/build.sh /var/lib/jenkins/fleet/jobs/rx7900-20261201-140607-warp115-validate3/moat/projects/warp-1.15/src 16 /var/lib/jenkins/fleet/jobs/rx7900-20261201-140607-warp115-validate3/val/wheel"}
+{"kind":"phase","ts":"2026-12-01T22:26:06Z","phase":"test","seconds":897.272,"exit":0,"cmd":"agent_space/v/run.sh full -s autodetect"}
+{"kind":"phase","ts":"2026-12-01T22:32:15Z","phase":"test","seconds":369.252,"exit":0,"cmd":"agent_space/v/run.sh tiledebug -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-12-01T22:32:23Z","phase":"test","seconds":8.039,"exit":0,"cmd":"agent_space/v/run.sh texture -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-01T22:32:35Z","phase":"test","seconds":11.54,"exit":0,"cmd":"agent_space/v/run.sh texturedebug -s autodetect --warp-debug -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-01T22:32:42Z","phase":"test","seconds":6.981,"exit":0,"cmd":"agent_space/v/run.sh mipmaplog -s autodetect -p test_texture.py -k mipmap"}
+{"kind":"phase","ts":"2026-12-01T22:32:46Z","phase":"test","seconds":4.101,"exit":0,"cmd":"agent_space/v/run.sh cluster -s autodetect -p test_cluster_dim.py"}
+{"kind":"phase","ts":"2026-12-01T22:33:04Z","phase":"test","seconds":17.196,"exit":0,"cmd":"agent_space/v/run.sh utils -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-01T22:33:17Z","phase":"test","seconds":13.258,"exit":0,"cmd":"agent_space/v/run.sh radix1 -s autodetect -p test_utils.py -k radix_sort"}
+{"kind":"phase","ts":"2026-12-01T22:33:30Z","phase":"test","seconds":12.699,"exit":0,"cmd":"agent_space/v/run.sh radix2 -s autodetect -p test_utils.py -k radix_sort"}
+{"kind":"phase","ts":"2026-12-01T22:33:43Z","phase":"test","seconds":12.779,"exit":0,"cmd":"agent_space/v/run.sh radix3 -s autodetect -p test_utils.py -k radix_sort"}
+{"kind":"phase","ts":"2026-12-01T22:33:50Z","phase":"test","seconds":6.887,"exit":0,"cmd":"agent_space/v/run.sh streams -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-01T22:34:02Z","phase":"test","seconds":12.431,"exit":0,"cmd":"agent_space/v/run.sh bvh -s autodetect -p test_bvh.py"}
+{"kind":"phase","ts":"2026-12-01T22:34:21Z","phase":"test","seconds":18.704,"exit":0,"cmd":"agent_space/v/run.sh meshaabb -s autodetect -p test_mesh_query_aabb.py"}
+{"kind":"phase","ts":"2026-12-01T22:35:33Z","phase":"test","seconds":72.097,"exit":0,"cmd":"agent_space/v/run.sh large -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-01T22:47:36Z","phase":"test","seconds":677.768,"exit":0,"cmd":"agent_space/v/run_timed.sh fulltimed -s autodetect"}
+{"kind":"session","ts":"2026-12-01T22:48:31Z","epoch":1796165311.65972,"event":"end","platform":"linux-gfx1100"}

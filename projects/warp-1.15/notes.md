@@ -3328,3 +3328,54 @@ Requested by jeff Daily. AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, wave64, 
 - `python3 utils/jargon.py --port warp-1.15`: clean (local `release-1.15` branch at `ffa038b1` created in the clone so the range resolves). Docs: the ROCm build and the release-wheel install are in `docs/user_guide/installation.rst` (lines 84-90, 188 on).
 - CUDA gate: `b2bb767c` changes only a Python test registration; the native code is covered by "CUDA compile check (mi355), d6123863". Not repeated.
 - C++ examples: not run; earlier gfx950 validators did not run them.
+
+## Validation 2026-12-01 (linux-gfx1100): b2bb767c
+
+Requested by jeff Daily. Radeon Pro W7800 48GB (gfx1100, wave32, 64 KiB shared memory per block). The release-line wheel was built from `release/1.15.0.amd0` at `b2bb767c6d0ee98a7b79c2690acba187d6b25f7e`. No lock taken. **Verdict: pass (`completed`).** Every run is OK. Nothing failed, so nothing needed a rerun alone, and no `test_async` pool-off failure (#16355) occurred. **diffray:** `test_optim.example_diffray_cuda_0` passed in both full suites. In the second suite its subprocess was timed in place: **106.5 s** under the new 1200 s timeout (the cpu case took 11.3 s under 600 s).
+
+### Host, environment, build
+- Dispatcher pin `HIP_VISIBLE_DEVICES=3` kept for every run. That device is PCI bus 38 (`0000:26:00.0`), which is amd-smi GPU 1. `amd-smi process -g 1` reported "No running processes detected" before every run and after the last one. `ulimit -c 0` was set for every GPU run. No process was stopped; every one this job started exited on its own.
+- Job venv (Python 3.11.17): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1100]==10.2.0" "torch[device-gfx1100]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build`, then `rocm-sdk init`. `rocm-sdk version` reports 10.2.0, torch 2.15.0+rocm10.2.0 computed correctly on the GPU, and `import pxr` works. pip warned only about the stale 10.1.0 device packages.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, then `git checkout --detach b2bb767c`. The clone left git-lfs's stock pre-push hook in place, so `protect-fork` refused to replace it. I deleted that hook (this clone had written it) and re-ran `protect-fork`, which installed the moat hook. Then `git lfs install --local --skip-repo` and `git lfs pull`. All 67 LFS files are present, and none is a pointer file (no file's first 100 bytes contain `git-lfs.github.com/spec`). A local branch `release-1.15` tracking `origin/release-1.15` was created for `jargon.py --port`. That ref is local only; nothing was pushed.
+- Build and wheel (`agent_space/v/build.sh <clone> 16 <job>/val/wheel`, under `utils/timeit.sh warp-1.15 compile`):
+  ```bash
+  python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx1100 -j 16 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/val/wheel
+  ```
+  Every HIP compile used `--offload-arch=gfx1100` only. Output: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,259,252 bytes, sha256 `ea5efe887cf561b40566c7ebd4f8cc144a9e3d8c921403182262cc699f510dc9` (gfx1100 only; a host build, not a release asset).
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (all requirements were already satisfied). The installed `warp.so` sha256 (`218d6561158eb38d...`) equals the tree's, `warp.so.rocm` reads `10.2.0`, and the installed `warp/tests/test_examples.py` is identical to the committed file.
+
+### Runs (installed wheel; cwd `<job>/val/run`, outside the tree; `warp.__file__` asserted in site-packages; a new empty `WARP_CACHE_PATH` per run; `agent_space/v/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`)
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect` (full default suite) | **Ran 8172 tests in 889.7 s, OK (skipped=110)** |
+| the same, second run, example subprocesses timed (below) | **Ran 8172 tests in 669.5 s, OK (skipped=108)** |
+| `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 364.7 s, OK (skipped=15)** |
+| `-p test_texture.py` | Ran 138, OK (skipped=1) |
+| `--warp-debug -p test_texture.py` | Ran 138, OK (skipped=1) |
+| `-p test_texture.py -k mipmap` with `AMD_LOG_LEVEL=3 AMD_LOG_MASK=1` | Ran 18, OK. Every call returned `hipSuccess`: `hipMipmappedArrayCreate` 13 of 13, `hipMipmappedArrayGetLevel` 57 of 57, `hipTexObjectCreate` 22 of 22. The hardware path is taken. |
+| `-p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `-p test_utils.py` | Ran 84, OK |
+| `-p test_utils.py -k radix_sort`, 3 fresh runs | Ran 25, OK, 3 of 3 |
+| `-p test_streams.py` | Ran 30, OK (skipped=3) |
+| `-p test_bvh.py` | Ran 21, OK |
+| `-p test_mesh_query_aabb.py` | Ran 16, OK |
+| `-p test_large.py` | Ran 17, OK (71 s) |
+
+- diffray timing: the first full run's log has no per-test times, so I ran the full suite again. A `sitecustomize.py` placed on `PYTHONPATH` for that run only (`agent_space/v/timing/`, which wraps `subprocess.run` to log each `warp.examples.*` subprocess's elapsed time, timeout and return code) did the timing. The installed package was not modified. Results: `optim.example_diffray` on `cuda:0` took **106.5 s**, `timeout=1200`, rc 0; on `cpu` it took 11.3 s, `timeout=600`, rc 0. This confirms the new timeout applies on HIP and the CPU case keeps 600 s. The slowest example was diffray, followed by `core.example_dem` on cuda:0 at 65.1 s. The log recorded 69 example subprocesses.
+- Skip difference between the two full runs: `test_copy_large_stride_cpu_cpu` and `test_copy_large_stride_cpu_cuda0` were skipped in the first run ("Insufficient free memory", which depends on host memory at that moment) and ran and passed (ok) in the second. Otherwise the skip sets are identical. The first run's 110 are the same set as at `d6123863` on this platform: 27 "No suitable devices", 18 conditional graph nodes, 8 MathDx, 7 two-device, 6 mempool access, and the rest as before, including two 64 KiB shared-memory capability skips per test pair. The debug tile run's 15 skips are MathDx (10) and five 64 KiB shared-memory capability skips, as before.
+- These 1.15 items passed on cuda_0 in the full suite, and their cpu variants passed too:
+  - mipmap: `test_texture_mipmap_matches_cpu_cuda_0`, `test_texture2d_mipmapped_cuda_array_current_limitation_cuda_0`, `test_texture2d_cuda_array_wraps_non_mipmapped_cuda_0` and `test_texture_lod_ignored_without_mipmaps_cuda_0`. The single `test_texture` skip is `test_texture_interop_requires_hardware` ("No suitable devices").
+  - the radix-sort bit-range tests, for example `test_radix_sort_pairs_bit_range` and `_float_bit_range`;
+  - the GH-2181 tiled-query tests, for example `test_tile_bvh_query_aabb_dense`, `test_tile_mesh_query_aabb_dense`, `test_bvh_query_ray_tiled` and `test_mesh_query_aabb_tiled`;
+  - `test_legacy_stream_wait_during_capture` and `test_readback_during_capture`.
+- `Warp CUDA error` lines in each full suite: 12 (7 error 906, 3 error 719, 2 error 1). All are printed by tests that expect the error and passed, the same set as at `d6123863`. The debug tile run printed none, and no error 700 appeared.
+- C++ examples: not run. The earlier gfx1100 validators did not run them either.
+- `test_large` is clean here; the request to watch it applies to gfx942.
+
+### Gates
+- CUDA no-regression gate: `b2bb767c` changes only a Python test registration. "CUDA compile check (mi355), d6123863" covers the native code at this head, so the check was not repeated.
+- `python3 utils/jargon.py --port warp-1.15`: clean.
+- Documentation: `docs/user_guide/installation.rst` documents the ROCm wheel (with the AMD package index) and the source build.
+- Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` is empty, and HEAD is `b2bb767c`.
