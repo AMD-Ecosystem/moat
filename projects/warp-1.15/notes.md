@@ -2787,3 +2787,51 @@ All 21 (20 upstream) compile with no diagnostic at every revision.
 The V100/libmathdx runtime lists need an NVIDIA GPU and are still owed. This round adds `test_texture_lod_ignored_without_mipmaps` (single-level 1D/2D textures sampled with lod 0.0 and 1.5 must equal the no-lod result; CUDA clamps lod to the one level) to the earlier lists, which still include `test_legacy_stream_wait_during_capture` and the open `wp.copy(pinned, a, stream=null_stream)` case.
 
 Scripts (container-local, `agent_space/cc/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (IDENTICAL / LINE-ONLY / TOKEN-ONLY / DIFF per nvcc unit), `hostpp.sh` and `hcmp.sh` (host `.cpp` preprocessing, objects and comparison per revision), `build.sh` (the two builds).
+
+## Validation 2026-12-01 (linux-gfx950): d6123863
+
+Requested by jeff Daily. AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, wave64, 288 GiB), release wheel built from `release/1.15.0.amd0` at `d612386305168b7d59b0c6f46d595c9027aa0383` (stage `review-passed`; this platform was `completed` at `58c182bc`). No lock taken, nothing changed in the fork, no GitHub writes. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept (HIP device 1 is PCI bus 5, amd-smi GPU 0, as recorded at 58c182bc), `ulimit -c 0` on every GPU run, a fresh `WARP_CACHE_PATH` per run, no process stopped. amd-smi GPU 0 carried two processes from other containers (21.4 GB and 5.0 GB VRAM) throughout; load average 4 to 17.
+
+**Verdict: pass (`completed`).** Every run OK: 0 failures, 0 errors, so nothing needed a rerun alone. No `test_async` pool-off failure (#16355): 2373 of 2373 ok in the full suite. Full-run time was taken on the delta `58c182bc..d6123863` (`texture.cpp`, `texture.h`, `test_texture.py`) rather than a carry-forward, as requested. The gfx90a-specific part of this head (software mipmaps, lod dropped on single-level hardware textures) does not compile for gfx950; here the delta's observable effect is the new shared test, which passes on `cpu` and `cuda_0`. The gfx90a confirmation of the seven mipmap tests belongs to the gfx90a validator.
+
+### Environment, build and wheel
+- Job venv (Python 3.11.17, came with TheRock 10.1.0): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" "torch[device-gfx950]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build jinja2`, plus `wheel` (needed by `python -m build --no-isolation`; its absence failed the first wheel step with "Missing dependencies: wheel"), then `rocm-sdk init` (`rocm-sdk version` 10.2.0). torch 2.15.0+rocm10.2.0 ran a 256x256 matmul on the MI355X; usd-core 26.11 (`from pxr import Usd` ok). pip warned only about the stale 10.1.0 `rocm-sdk-device-*` packages.
+- Fresh clone: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout d6123863`, `git lfs pull`. 67 LFS files (53 png, 8 usd, 6 nvdb), none starting with the `version https://git-lfs` pointer header.
+- Build and wheel under `utils/timeit.sh warp-1.15 compile`:
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/w115/wheel
+  ```
+  All 16 HIP compiles carry `--offload-arch=gfx950` only. `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,213,374 bytes (gfx950 only, a host build, not a release asset), sha256 `b2b72ea258c6d00e7e0361596a7f2053433524bb140cddde08709928283404b2`.
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (nothing more to install). Installed `warp/bin/warp.so` sha256 `b9843bad...633dee71` equals the build tree's; `warp.so.rocm` reads `10.2.0`. Banner: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`. `is_texture_supported` True, `is_texture_hardware_supported` False (no image hardware), so mipmaps take the software path.
+- Integrity: `git -C projects/warp-1.15/src status --porcelain` is empty, HEAD `d6123863`.
+
+### Runs
+`<job>/w115/scripts/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`: `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, cwd `<job>/w115/run` (no warp checkout), `rm -rf` then a new `WARP_CACHE_PATH`, asserts `warp.__file__` is in site-packages, logs load and `amd-smi process -g 0`, then `"$FLEET_VENV/bin/python" -m warp.tests <args>`.
+
+| run | result |
+|---|---|
+| `-s autodetect` (214 suites, 8 processes) | **Ran 8170 tests in 571.9 s, OK (skipped=110)** |
+| `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 217.8 s, OK (skipped=10)**, 0 `Warp CUDA error` lines |
+| `-s autodetect -p test_texture.py` | Ran 136, OK (skipped=9) |
+| `-s autodetect -p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `-s autodetect -p test_utils.py` | Ran 84, OK |
+| `-s autodetect -p test_streams.py` | Ran 30, OK (skipped=3) |
+| `-s autodetect -p test_bvh.py` | Ran 21, OK |
+| `-s autodetect -p test_mesh_query_aabb.py` | Ran 16, OK |
+| `-s autodetect -p test_large.py` | Ran 17 in 157.8 s, OK; no 719 |
+
+- **This head's new test:** `test_texture_lod_ignored_without_mipmaps_cpu` and `_cuda_0` ok, in the full suite and alone (test count 8170, against 8168 at `58c182bc`).
+- **Mipmapped textures (software path on gfx950):** `test_texture_mipmap_matches_cpu_cuda_0` ok; `test_texture{1d,3d}_mipmap`, `test_texture2d_mipmap_{full_chain,lod_selects_constant_level,rejects_copy}`, `test_texture_mipmap_invalid_levels` ok on cpu and cuda_0; `test_texture2d_mipmap_copy_with_plain_texture_cuda_0` ok. The 9 skips are the image-hardware-only tests ("No suitable devices to run the test."): `test_texture{2d,3d}_cuda_interop_handles`, `test_texture{2d,3d}_cuda_surface_property_api`, `..._requires_surface_access` (2d, 3d), `test_texture2d_cuda_surface_property_graph_capture_stability`, `test_texture2d_cuda_array_wraps_non_mipmapped`, `test_texture2d_mipmapped_cuda_array_current_limitation`.
+- **test_cluster_dim.py:** 9 ok, 9 skipped (8 "No suitable devices", 1 "NVRTC cannot compile for sm_80 and sm_90"), as at 58c182bc.
+- **Radix-sort bit ranges:** `test_radix_sort_pairs_{bit_range,bit_range_to_key_width,float_bit_range,error_invalid_bit_range}` ok on cpu and cuda_0, in the full suite and alone.
+- **GH-2181 tiled queries:** `test_bvh_query_{aabb,ray}_tiled_cuda_0`, `test_mesh_query_aabb_tiled_{cpu,cuda_0}` ok.
+- **test_streams.py:** 27 ok, 3 skipped (two-GPU 2, HIP stream priorities 1). Its 7 `Warp CUDA error 906` lines are the refusals `test_readback_during_capture` and `test_legacy_stream_wait_during_capture` expect; both pass.
+- **`Warp CUDA error` lines in the full suite (12), all expected and the same set as at 58c182bc:** 906 x7 (`wp_cuda_context_set_stream` 3, `wp_memcpy_d2h` 2, `wp_cuda_stream_wait_event` 1, `wp_cuda_stream_wait_stream` 1), `719 unspecified launch failure` x3 and `1 invalid argument` x2 from `wp_cuda_launch_kernel` in the launch-rejection tests, which pass.
+- Other named modules: `test_torch` 35 ok, `test_diagnostics` 13 ok, `test_large` 17 ok. No torch or usd-core skip.
+- **Skips, full suite (110), identical to the 58c182bc gfx950 run:** no suitable devices 35, conditional graph nodes 18 + 12.4+ 5 + device 1, MathDx 8 + 1 + tolerance 1, two CUDA devices 7, mempool 6 + 1 + 1, peer access 3 + 1 + 1, multi-GPU 3, ASan warp-clang 3, `cuda:0 cannot access CPU memory` 2, NVRTC two archs 2, graph pause/resume 2, and 1 each of rmm, memory-usage flakiness, `Requires CUDA`, NVRTC not available, NVRTC sm_80/sm_90, HIP stream priorities, and the 3 "CPU-only: ..." skips. Debug tiles (10): MathDx 8, `MathDx is not enabled` 1, tolerance 1.
+
+### Content gates, CUDA and not run
+- `python3 utils/jargon.py --port warp-1.15`: clean (`release-1.15` = `ffa038b1` fetched into the clone). Docs: the ROCm build and the release-wheel install are in `docs/user_guide/installation.rst` (lines 84-90, 188 on).
+- CUDA gate: recorded at this head in "CUDA compile check (mi355), d6123863"; not repeated.
+- C++ examples: not run; earlier gfx950 validators did not run them.
