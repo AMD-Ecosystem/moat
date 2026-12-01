@@ -2028,7 +2028,7 @@ then `cuda_pp.sh` (warp-1.14 session 19) for both. Expected: every preprocessed 
 
 ### Other
 - The fork clone's git-lfs `pre-push` hook kept `protect-fork` from installing its hook, and the push went out before I noticed (allowed: the release line is not delivered or frozen). Moved the LFS hook to `pre-push.lfs-original` and installed the fork hook afterwards, as the gfx90a validator did.
-- Deferral `hip-gfx90a-mipmapped-array-sampling-wrong` stays open (report to ROCm; jeff decides on filing). Once HIP fixes it, the gfx90a test in `texture.cpp` and the `__gfx90a__` block in `texture.h` can be gated on the fixed HIP version.
+- Deferral `hip-gfx90a-mipmapped-array-sampling-wrong` is filed as ROCm/rocm-systems#17143 (recorded by another session during this one). Once HIP fixes it, the gfx90a test in `texture.cpp` and the `__gfx90a__` block in `texture.h` can be gated on the fixed HIP version.
 
 ### Stage
 Built and pushed; stage moves to `ported` for review of the delta `58c182bc..189e2531`.
