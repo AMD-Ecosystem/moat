@@ -3478,3 +3478,52 @@ Skips: 118 in each full run, against 115 at d6123863. The 3 extra are `test_copy
 - `python3 utils/jargon.py --port warp-1.15`: clean (after `git fetch origin release-1.15:release-1.15` in the clone).
 - Docs: the ROCm build and the release-wheel install are documented in `docs/user_guide/installation.rst` (lines 84-90 and 188 on), unchanged by this head.
 - CUDA gate: not rerun. `b2bb767c` changes only `warp/tests/test_examples.py`, and "CUDA compile check (mi355), d6123863" covers the native code.
+## Validation 2026-12-01 (linux-gfx90a): b2bb767c
+
+Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB). Release line, fork branch `release/1.15.0.amd0` at `head_sha` `b2bb767c6d0ee98a7b79c2690acba187d6b25f7e` (stage `review-passed`; this platform was `validation-failed` at `d6123863` on the diffray timeout only). No lock taken, nothing changed in the fork (`git status --porcelain --untracked-files=no` empty, HEAD `b2bb767c`), no GitHub writes. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept; `amd-smi process` showed no process on GPU 1 before the runs; `ulimit -c 0` on every GPU run; a fresh `WARP_CACHE_PATH` per run; no process stopped. The GPU ran nothing else during the full suite.
+
+**Verdict: completed.** The full suite passes with no failures. **`test_optim.example_diffray_cuda_0` passed inside the full suite in 568 s** (example subprocess PID started 22:49:36 and exited 568 s later, timed from `ps` start time to process exit; the limit is now 1200 s, so the margin is 632 s). The subprocess command line carried `--test-timeout 1200`, which confirms the HIP timeout took effect. `example_diffray_cpu` passed too. Every named 1.15 item and the debug tile tests pass.
+
+### Environment, build and wheel
+- Job venv (Python 3.11, came with TheRock 10.1.0): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx90a]==10.2.0" "torch[device-gfx90a]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build jinja2 wheel`, then `rocm-sdk init` (`rocm-sdk version` 10.2.0). torch 2.15.0+rocm10.2.0 ran a 256x256 matmul on the MI250X and `from pxr import Usd` works (usd-core 26.11). pip warned only about the stale 10.1.0 `rocm-sdk-device-*` packages.
+- Fresh clone: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout b2bb767c`, then `git lfs install --local --skip-repo && git lfs pull`. 67 LFS files (53 png, 8 usd, 6 nvdb), none a pointer file: the `.usd` files start `PXR-USDC`, the `.nvdb` files `NanoVDB0`, and `file` reports all 53 PNGs as PNG image data. The clone itself wrote git-lfs's stock pre-push hook (global LFS config), so `protect-fork` refused at first; I deleted that hook, which this session had just created, and `protect-fork warp-1.15` installed `moat-fork-hook v6`.
+- Build and wheel, under `utils/timeit.sh warp-1.15 compile`:
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a -j 42 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/w115/wheel
+  ```
+  All 16 HIP compiles use `--offload-arch=gfx90a` only. Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,178,646 bytes, sha256 `ef905f2645f642f2e16b461e33c1425f4817d2d3b4c0791b0d6f9219d53e22eb` (gfx90a only: a host build, not a release asset).
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (nothing more to install). The installed `warp/bin/warp.so` sha256 `444c17c5...43779f2f` equals the build tree's, and the installed `warp/tests/test_examples.py` is identical to the committed file.
+
+### Runs
+`<job>/w115/scripts/run.sh <label> <args>` runs under `utils/timeit.sh warp-1.15 test`. It sets `ulimit -c 0` and `HIP_VISIBLE_DEVICES=1`, uses cwd `<job>/w115/run` (outside the tree), creates a fresh `WARP_CACHE_PATH` after `rm -rf`, logs `amd-smi process -g 1`, asserts that `warp.__file__` is in site-packages, and then runs `"$FLEET_VENV/bin/python" -m warp.tests <args>`.
+
+| run | command | result |
+|---|---|---|
+| full suite | `-s autodetect` | **Ran 8172 tests in 1389.0 s, OK (skipped=110)** |
+| texture | `-s autodetect -p test_texture.py` | Ran 137 in 14.3 s, OK (skipped=4) |
+| `test_cluster_dim.py` | same form | Ran 18, OK (skipped=9) |
+| `test_utils.py` | same form | Ran 84, OK |
+| `test_streams.py` | same form | Ran 30, OK (skipped=3) |
+| `test_bvh.py` | same form | Ran 21, OK |
+| `test_mesh_query_aabb.py` | same form | Ran 16, OK |
+| `test_large.py` | same form | Ran 17 in 188.5 s, OK |
+| tile tests, debug | `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 in 527.6 s, OK (skipped=15)**, 0 `Warp CUDA error` lines |
+
+No test failed, so no test had to be rerun alone.
+
+- **diffray:** 568 s inside the full suite against 525 to 588 s in the investigation's in-suite runs, and above 600 s in the three earlier full validation runs on this platform. Its neighbors were the usual ones (it ran alongside the other examples and the tile tests).
+- **Mipmapped textures:** gfx90a has image support, and since `d6123863` its 1D/2D mipmaps go to the software sampler (deferral `hip-gfx90a-mipmapped-array-sampling-wrong`). Every mipmap test passes, in the full suite and alone: `test_texture{1d,3d}_mipmap_{cpu,cuda_0}`, `test_texture2d_mipmap_{full_chain,lod_selects_constant_level,rejects_copy}_{cpu,cuda_0}`, `test_texture2d_mipmap_copy_with_plain_texture_cuda_0`, `test_texture_mipmap_invalid_levels_{cpu,cuda_0}`, `test_texture_mipmap_matches_cpu_cuda_0`, `test_texture_lod_ignored_without_mipmaps_{cpu,cuda_0}`, and the image-hardware interop tests `test_texture2d_cuda_array_wraps_non_mipmapped_cuda_0` and `test_texture2d_mipmapped_cuda_array_current_limitation_cuda_0`.
+- **`test_cluster_dim.py`:** 9 ok. The 9 skips are 8 "No suitable devices to run the test." and 1 "NVRTC cannot compile for sm_80 and sm_90".
+- **Radix-sort bit ranges (`test_utils.py`):** `test_radix_sort_pairs_bit_range`, `_bit_range_to_key_width` and `_float_bit_range`, cpu and cuda_0, ok alone and in the full suite.
+- **`test_streams.py`:** 27 ok. The skips are two-GPU x2 and HIP stream priority. The 7 expected 906 lines appear, and `test_readback_during_capture_cuda_0` and `test_legacy_stream_wait_during_capture_cuda_0` pass.
+- **GH-2181 tiled queries:** `test_bvh_query_aabb_tiled_cuda_0`, `test_bvh_query_ray_tiled_cuda_0` and `test_mesh_query_aabb_tiled_{cpu,cuda_0}` ok.
+- **`test_large`:** 17 ok, alone and in the full suite, with no 719.
+- **`test_async`:** 2373 of 2373 ok in the full suite. No #16355 pool-off failure.
+- **`Warp CUDA error` lines in the full suite:** 12, the same expected set as at `d6123863`: 906 x7 (`test_streams`), 719 x3 and `1 invalid argument` x2 from the launch-rejection tests, which pass.
+- **Skips:** the full suite's 110 are the same set as at `58c182bc` and `d6123863` on this platform (No suitable devices 30, conditional graph nodes 18 + 12.4+ 5 + device 1, MathDx 8 + 1 + 1, two CUDA devices 7, mempool 6 + 1 + 1, the 64 KiB shared-memory skips 5, ASan warp-clang 3, peer access 3 + 1 + 1, multi-GPU 3, `cuda:0 cannot access CPU memory` 2, NVRTC two archs 2, graph pause/resume 2, the 3 "CPU-only: ..." skips, and 1 each of rmm, memory-usage flakiness, `Requires CUDA`, NVRTC not available, NVRTC sm_80/sm_90, HIP stream priority). The debug tile run's 15 skips are MathDx 10 and shared memory 5. The known `test_tile_load_scoped` 65536-byte UserWarning appears, and that test passes.
+
+### Content gates, CUDA and not run
+- `python3 utils/jargon.py --port warp-1.15`: clean (`release-1.15` = `ffa038b1`). Docs: `docs/user_guide/installation.rst` documents the ROCm build (+26 lines against `release-1.15`).
+- CUDA gate: not repeated. `b2bb767c` changes only a Python test registration (`warp/tests/test_examples.py`, +2 lines), and "CUDA compile check (mi355), d6123863" covers all native code at this head.
+- C++ examples: not run. Earlier gfx90a validators (warp-1.14, and this project at `58c182bc` and `d6123863`) did not run them.
