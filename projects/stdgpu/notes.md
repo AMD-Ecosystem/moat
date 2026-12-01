@@ -1258,3 +1258,733 @@ timeout --signal=TERM --kill-after=30 900 build/bin/teststdgpu --gtest_filter=-s
 **Jargon:** `python3 utils/jargon.py --port stdgpu` clean. **Docs:** HIP build documented in `docs/getting_started/building_from_source.md`. **CUDA gate:** not rerun (already recorded at this tree, 2026-08-09).
 
 **Verdict:** linux-gfx1100 validation-failed at 5e660960. The wave32 gate stays unsatisfied. Upstream PR #484 is merged and moat-port is frozen, so a fix needs a person's decision on how to deliver it (a follow-up upstream PR or a fork-only change).
+
+## Diagnosis 2026-12-01 (linux-gfx1100): vector push/pop livelock
+
+Requested by jeff after the 2026-12-01 linux-gfx1100 validation failure. Diagnosis only: no platform state changed, nothing pushed to the fork, nothing committed in the fork clone. AMD Radeon Pro W7800 48GB, gfx1100, wave32, 35 CUs, `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept). Every GPU run used `ulimit -c 0` and a `timeout`, one GPU process at a time. Source: fork clone at `5e660960902821dbcb3b370b3e0cd2c66959bdea` (= head_sha).
+
+### Summary
+
+- **The hang follows the compiler, not the runtime.** At 5e660960 the test passes when built with ROCm 7.11.0 (AMD clang 22) and hangs when built with the 10.1.0a20260822 nightly (clang 23) or ROCm 10.1.0 (clang 24). That holds on either HIP runtime.
+- **It is not a compiler defect.** The vector/deque push and pop retry loops depend on forward-progress properties that HIP does not guarantee. A standalone kernel with the same protocol livelocks under all three compilers, clang 22 included. The newer compilers only change timing enough to make stdgpu's own kernel hang every time.
+- **Two separate hazards, and both need fixing.**
+  - (a) Lock starvation: a thread whose slot is not ready still takes the slot lock to check it, then releases and re-takes it back to back, which can shut out the one thread that would make the slot ready.
+  - (b) Lane serialization: `warp_convergent_execute` runs each lane's whole retry loop to completion before the next lane starts, so a lane waiting on another thread blocks every later lane of its wavefront.
+- **Fix B passes; fix A does not.**
+  - Fix A (test-before-lock only) still hangs 3/3 under clang 24.
+  - Fix B (test-before-lock plus one attempt per lane per iteration, with a wavefront-uniform loop exit) passes under clang 24: the full teststdgpu 702/702 twice and the test 20/20.
+  - Fix B's cost: clang 24 build time goes from 183 s to 1710 s (see below).
+- **No ROCm compiler issue draft (task 4).** The evidence does not show a compiler defect. The compile-time blowup might deserve one once reduced; that reduction was not done.
+
+### Toolchains (installed under the job directory, not the image)
+
+Installed with `"$FLEET_VENV/bin/pip" install --target <jobdir>/tc/<name> --index-url <index> 'rocm[libraries,devel]==<ver>'` (plus `rocm-sdk-device-gfx1100==<ver>` for the multi-arch nightly index), then `PYTHONPATH=<target> python3 -S -m rocm_sdk init` to expand the devel tree. The ROCm 10.1.0 release is the image's own SDK.
+
+| Name | Index | ROCm | HIP runtime | Compiler |
+|---|---|---|---|---|
+| r7.11 | `https://repo.amd.com/rocm/whl/gfx110X-all/` (oldest 7.x there; no 7.2.x on any gfx110X index) | 7.11.0 | 7.2.53150 | AMD clang 22.0.0git (llvm-project 4adeabb0862e) |
+| r10.1n | `https://rocm.nightlies.amd.com/whl-multi-arch/` (newest nightly on any index; the gfx110X-all nightly index stops at 7.14.0a20260612) | 10.1.0a20260822 | 7.16.26332 | AMD clang 23.0.0git (0bace1908348) |
+| r10.1 | image SDK | 10.1.0 | 7.16.26385 | AMD clang 24.0.0git (d6f6cb691863) |
+
+Build (teststdgpu target only). For the pip-target toolchains, CMake's `hip-config.cmake` fails with `Unexpected HIP_PLATFORM:` unless `HIP_PLATFORM=amd` is exported:
+
+```bash
+export HIP_PLATFORM=amd ROCM_PATH=<root> PATH=<root>/bin:<root>/lib/llvm/bin:$PATH LD_LIBRARY_PATH=<root>/lib
+cmake -B <bld> -S src -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTDGPU_BACKEND=STDGPU_BACKEND_HIP \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DSTDGPU_BUILD_EXAMPLES=OFF -DSTDGPU_BUILD_TESTS=ON \
+  -DSTDGPU_BUILD_BENCHMARKS=OFF -DCMAKE_PREFIX_PATH=<root> -DCMAKE_HIP_COMPILER=<root>/lib/llvm/bin/clang++
+cmake --build <bld> --parallel 16 --target teststdgpu
+ulimit -c 0
+LD_LIBRARY_PATH=<runtime root>/lib timeout --signal=TERM --kill-after=15 120 <bld>/bin/teststdgpu \
+  --gtest_filter=stdgpu_vector.simultaneous_push_back_and_pop_back
+```
+
+Build times: r7.11 141 s, r10.1n 186 s, r10.1 184 s.
+
+### Task 1: toolchain bisect at 5e660960 (one test, 120 s timeout)
+
+| Binary built with | Runtime | Result |
+|---|---|---|
+| r7.11 (clang 22) | 7.11.0 | PASS, 70 ms; then 10/10 more runs PASS (66-70 ms) |
+| r7.11 (clang 22) | 10.1.0 | PASS, 66 ms |
+| r10.1n (clang 23) | 10.1.0a20260822 | HANG (exit 124 at 120 s) |
+| r10.1 (clang 24) | 10.1.0 | HANG (exit 124 at 120 s) |
+| r10.1 (clang 24) | 7.11.0 | HANG (exit 124 at 120 s) |
+
+The compiler decides: a clang 22 binary passes on the 10.1 runtime, and a clang 24 binary hangs on the 7.11 runtime. The rocThrust/rocPRIM headers also differ between the SDKs (Thrust 200805_400200 vs 400700), so "compiler" here means the compiler plus its bundled headers. The kernel ISA comparison below is what points at the compiler side.
+
+### Task 2: device ISA and live hang state
+
+Device assembly of `tests/stdgpu/hip/vector.hip` came from each build's exact compile command, with `-o ... -c` replaced by `--cuda-device-only -S`. The kernel is `thrust::...::__parallel_for::kernel<256u, for_each_f<counting_iterator<int>, wrapped_function<simultaneous_push_back_and_pop_back_vector<int>>>>`. It is about 49k lines because every stdgpu `printf` is inlined as hostcall code.
+
+- **Election loop** (`warp_convergent_execute`, src/stdgpu/hip/execution.h): structurally identical in clang 22 and clang 24. `active` starts as `exec`. The loop header is `s_ctz_i32_b64` + `v_cmp_eq_u32 elected, lane` + `s_and_saveexec`, and the latch is `s_and_not1_b64 active, active, 1<<elected` / `s_cmp_eq_u64 active, 0`. Both compilers also keep a mask of lanes already elected (`s_or_b32 sN, vcc_lo, sN` / `s_xor_b32 s, sN, -1`), which equals the source semantics. **No change in reconvergence or loop structure.**
+- **Pop retry loop** (vector_detail.cuh:259 path): same in both compilers. The elected lane runs `global_atomic_or_b32 ... glc` (try_lock), an occupancy `flat_load_b32 ... glc dlc`, and `global_atomic_and_b32` (unlock) **inside** the loop, so the unlock is not sunk past the loop exit.
+- **Push retry loop**: clang 22 moves the successful critical section (store, `_occupied.set`, unlock) after the inner retry-loop exit, as in `gfx1151-spinlock-its-analysis.md`. That is harmless here because only the elected lane is active. No difference in the election loop explains the hang.
+
+**Live hang state (rocgdb, ROCm 10.1 SDK).** I ran the clang 24 test under `rocgdb -batch`, sent SIGINT after 20 s, and listed waves. `ptrace_scope=1` rules out attaching, so the test has to start under rocgdb.
+- About 186-260 waves remain of the 391 workgroups x 8 waves. All are in workgroups 136-390, and every one has **exactly one active lane** (`$exec` has a single bit set), so all of them are inside a serialized election body.
+- They split between the push retry loop and the pop retry loop.
+- In one probe (lock base inferred from the two bitset pointers the waves hold): every one of about 104 push waves was spinning on a slot whose lock bit read set, and the about 127 pop waves were spread across the occupancy check and the critical section.
+- I did not finish mapping every PC to registers, so I can't name which lane holds those locks. The probe script is not kept (container-local).
+
+### Standalone reproducer (no stdgpu, source below)
+
+Each thread pushes one value (`p = atomicAdd(size, 1)`) and pops one (`q = atomicSub(size, 1) - 1`). The pop spins until slot q is occupied, and slot locks and occupancy live in 32-bit bitsets, as in stdgpu. n = 100000, 256 threads per block, 15 s or 10 s watchdog per kernel, `-O3 --offload-arch=gfx1100`. Variants:
+- **v0:** the stdgpu HIP helper (lane-serialized whole retry loop).
+- **v1:** a plain per-lane retry loop (the upstream CUDA shape).
+- **v2:** one attempt per lane per iteration, `while (__any(!done))`.
+- **TTAS:** checks occupancy before `try_lock`.
+
+| Variant | clang 22 | clang 23 | clang 24 |
+|---|---|---|---|
+| v0 | HANG at rep 19 | HANG at rep 130 | 300/300 PASS (hung at rep 0 in an earlier 1-rep run) |
+| v1 | HANG at rep 0 | HANG at rep 0 | HANG at rep 0 |
+| v2 | HANG at rep 76 | 300/300 PASS (hung at rep 40 in an earlier run) | 300/300 PASS (hung at rep 15 in an earlier run) |
+| v0 + TTAS | 300/300 PASS | 300/300 PASS | 300/300 PASS |
+| v1 + TTAS | HANG at rep 0 | HANG at rep 0 | HANG at rep 0 |
+| v2 + TTAS | 300/300 PASS | 300/300 PASS | 300/300 PASS |
+
+- v0 + TTAS and v2 + TTAS (clang 24) also pass 200/200 with 0, 16, 32 and 64 KiB of dynamic LDS per block (lower occupancy).
+- At n = 1000 and n = 10000, v2 passes 200/200.
+- The plain variants hang intermittently on every compiler, so the protocol itself is fragile on all of them.
+
+**v2 hang, traced** (per-thread phase and slot numbers in host-coherent memory):
+- 96 threads were stuck pushing and 96 stuck popping, on **the same 96 slots** (three 32-bit lock/occupancy words, three wavefronts on each side).
+- A push needs its slot empty and a pop needs it full, so both cannot be truly waiting. The waiting side keeps taking the lock to look and starves the other. That is hazard (a).
+- Reading the occupancy bit before `try_lock` means a waiting thread never holds the lock, which removes it in the reproducer.
+- v1 (no serialization) still hangs, because the compiler moves the critical section past the per-lane loop exit (the gfx1151 class A mechanism).
+
+### Task 3: fixes tried in stdgpu (clang 24, ROCm 10.1.0, gfx1100)
+
+- **Fix A, test-before-lock only:** 6 one-line changes in vector_detail.cuh and deque_detail.cuh, e.g. `if (occupied(pop_position) && _locks[pop_position].try_lock())`. Built in 192 s. The test **still hangs: 3/3 runs exit 124 at 120 s.** Hazard (a) alone does not explain stdgpu's hang.
+- **Fix B (proposed), diff below.** A new `warp_convergent_retry(attempt)` helper in each backend. HIP: `bool done = false; while (__any(!done)) { if (!done) done = attempt(); }`. CUDA and OpenMP: `while (!attempt()) {}`. The six vector/deque retry loops become single attempts that return their success flag, plus test-before-lock. Whitespace-insensitive size: 6 files, +80/-30. The unordered_map/unordered_set `insert`/`erase` loops keep `warp_convergent_execute`: their retry waits only on a lock held for one critical section, never on another thread's future push or pop. They still use the vector push/pop for their excess list, so they get the fix through it.
+  - Build: 1710 s against 183 s for unmodified 5e660960 on the same host. The unordered_map/unordered_set test TUs (which instantiate vector push/pop for the excess list) each took about 25 minutes of single-threaded clang; the cause is not investigated.
+  - `stdgpu_vector.simultaneous_push_back_and_pop_back` x20: **20/20 PASS**, 56-59 ms each (0.17 s wall).
+  - Full `teststdgpu` x2: **702/702 PASS both runs** (43 s, 44 s), 0 leaks (device 184538/184538, host 180605/180605). All 54 `simultaneous*` / `*parallel*` tests OK.
+
+Why fix B is correct by the HIP model on both wave widths:
+- HIP gives lanes of one wavefront no independent forward progress, and atomics give no fairness. The only property relied on is that resident wavefronts keep making progress relative to each other, which the upstream CUDA design already needs between warps.
+- With one attempt per lane per iteration and a uniform exit, a lane that waits never blocks another lane of its wavefront, so every wait-for edge points to a different wavefront.
+- On each slot, push and pop claims alternate (they come from crossings of `_size`). So an incomplete operation is always enabled: the next push when the slot is empty, the next pop when it is full. Every claimed operation belongs to a thread already past its `_size` update, so there is no cycle.
+- Test-before-lock means the only lock takers are threads whose condition currently holds, and each finishes in one critical section, so a waiter cannot starve the thread it waits for.
+- Nothing depends on the wavefront width (`__any` covers the whole wavefront on wave32 and wave64), and CUDA and OpenMP keep their plain loops.
+
+The current helper (v0) is not correct by that model. A lane that waits on a push or pop from another wavefront blocks all later lanes of its own wavefront, and those lanes can be the ones other wavefronts wait for. Whether a cycle forms is a matter of timing, which is why the result depends on the compiler.
+
+Not done for fix B, all owed before it could ship:
+- CUDA compile with real nvcc (mi355 host).
+- A wave64 run (linux-gfx90a).
+- A clang 22 (ROCm 7.x) build and run.
+- An OpenMP backend compile.
+- A look at the compile-time regression (`-ftime-report` on unordered_map.hip).
+- A clang-format pass; the reindented printf continuation lines may not match upstream style.
+
+How to deliver it (a follow-up upstream PR, since stotko/stdgpu#484 is merged, or a fork-only change) is jeff's decision.
+
+### Next steps
+
+1. jeff: decide whether to pursue fix B and how to deliver it. Until then linux-gfx1100 stays validation-failed at 5e660960 and the wave32 gate is unsatisfied.
+2. If pursued: the checks in the not-done list above, on the fix branch.
+3. Optional: finish the rocgdb lock-holder mapping on the unmodified clang 24 binary to name the exact cycle (ISA offsets 0x6bd0-0x6ce8 push loop, 0xe100-0xe210 pop loop in the kernel symbol). Also reduce the fix B compile-time blowup and file it if it reproduces outside stdgpu.
+
+### Fix B diff (against 5e660960; built and tested only in a local checkout, not committed or pushed)
+
+```diff
+diff --git a/src/stdgpu/cuda/execution.cuh b/src/stdgpu/cuda/execution.cuh
+index c4eb674..2388590 100644
+--- a/src/stdgpu/cuda/execution.cuh
++++ b/src/stdgpu/cuda/execution.cuh
+@@ -37,6 +37,19 @@ warp_convergent_execute(F&& body)
+     body();
+ }
+ 
++/**
++ * \brief Retries an attempt until it succeeds
++ * \param[in] attempt The callable to retry, returning true once it has succeeded
++ */
++template <typename F>
++STDGPU_DEVICE_ONLY void
++warp_convergent_retry(F&& attempt)
++{
++    while (!attempt())
++    {
++    }
++}
++
+ } // namespace stdgpu::cuda
+ 
+ #endif // STDGPU_CUDA_EXECUTION_H
+diff --git a/src/stdgpu/hip/execution.h b/src/stdgpu/hip/execution.h
+index 9880ceb..5ecc253 100644
+--- a/src/stdgpu/hip/execution.h
++++ b/src/stdgpu/hip/execution.h
+@@ -53,6 +53,29 @@ warp_convergent_execute(F&& body)
+     }
+ }
+ 
++/**
++ * \brief Retries an attempt until it succeeds in every active lane
++ * \param[in] attempt The callable to retry, returning true once it has succeeded
++ *
++ * Every lane that has not yet succeeded makes one attempt per iteration and the
++ * loop exits for the whole wavefront at once. A lane that waits on another
++ * thread therefore never blocks the other lanes of its wavefront, so progress
++ * only requires that wavefronts make progress relative to each other.
++ */
++template <typename F>
++STDGPU_DEVICE_ONLY void
++warp_convergent_retry(F&& attempt)
++{
++    bool done = false;
++    while (__any(!done))
++    {
++        if (!done)
++        {
++            done = attempt();
++        }
++    }
++}
++
+ } // namespace stdgpu::hip
+ 
+ #endif // STDGPU_HIP_EXECUTION_H
+diff --git a/src/stdgpu/impl/deque_detail.cuh b/src/stdgpu/impl/deque_detail.cuh
+index 657c25f..721cedf 100644
+--- a/src/stdgpu/impl/deque_detail.cuh
++++ b/src/stdgpu/impl/deque_detail.cuh
+@@ -219,34 +219,33 @@ deque<T, Allocator>::push_back(const T& element)
+     {
+         index_t push_position = static_cast<index_t>(_end.fetch_inc_mod(static_cast<unsigned int>(capacity())));
+ 
+-        detail::warp_convergent_execute(
++        detail::warp_convergent_retry(
+                 [&]()
+                 {
+-                    while (!pushed)
++                    if (!occupied(push_position) && _locks[push_position].try_lock())
+                     {
+-                        if (_locks[push_position].try_lock())
++                        // START --- critical section --- START
++
++                        if (!occupied(push_position))
+                         {
+-                            // START --- critical section --- START
++                            allocator_traits<allocator_type>::construct(_allocator,
++                                                                        &(_data[push_position]),
++                                                                        element);
++                            bool was_occupied = _occupied.set(push_position);
++                            pushed = true;
+ 
+-                            if (!occupied(push_position))
++                            if (was_occupied)
+                             {
+-                                allocator_traits<allocator_type>::construct(_allocator,
+-                                                                            &(_data[push_position]),
+-                                                                            element);
+-                                bool was_occupied = _occupied.set(push_position);
+-                                pushed = true;
+-
+-                                if (was_occupied)
+-                                {
+-                                    printf("stdgpu::deque::push_back : Expected entry to be not occupied but actually "
+-                                           "was\n");
+-                                }
++                                printf("stdgpu::deque::push_back : Expected entry to be not occupied but actually "
++                                       "was\n");
+                             }
+-
+-                            //  END  --- critical section ---  END
+-                            _locks[push_position].unlock();
+                         }
++
++                        //  END  --- critical section ---  END
++                        _locks[push_position].unlock();
+                     }
++
++                    return pushed;
+                 });
+     }
+     else
+@@ -279,35 +278,34 @@ deque<T, Allocator>::pop_back()
+         index_t pop_position = static_cast<index_t>(_end.fetch_dec_mod(static_cast<unsigned int>(capacity())));
+         pop_position = (pop_position == 0) ? capacity() - 1 : pop_position - 1; // Manually reconstruct stored value
+ 
+-        detail::warp_convergent_execute(
++        detail::warp_convergent_retry(
+                 [&]()
+                 {
+-                    while (!popped.second)
++                    if (occupied(pop_position) && _locks[pop_position].try_lock())
+                     {
+-                        if (_locks[pop_position].try_lock())
+-                        {
+-                            // START --- critical section --- START
++                        // START --- critical section --- START
+ 
+-                            if (occupied(pop_position))
++                        if (occupied(pop_position))
++                        {
++                            bool was_occupied = _occupied.reset(pop_position);
++                            allocator_traits<allocator_type>::construct(_allocator,
++                                                                        &popped,
++                                                                        _data[pop_position],
++                                                                        true);
++                            allocator_traits<allocator_type>::destroy(_allocator, &(_data[pop_position]));
++
++                            if (!was_occupied)
+                             {
+-                                bool was_occupied = _occupied.reset(pop_position);
+-                                allocator_traits<allocator_type>::construct(_allocator,
+-                                                                            &popped,
+-                                                                            _data[pop_position],
+-                                                                            true);
+-                                allocator_traits<allocator_type>::destroy(_allocator, &(_data[pop_position]));
+-
+-                                if (!was_occupied)
+-                                {
+-                                    printf("stdgpu::deque::pop_back : Expected entry to be occupied but actually was "
+-                                           "not\n");
+-                                }
++                                printf("stdgpu::deque::pop_back : Expected entry to be occupied but actually was "
++                                       "not\n");
+                             }
+-
+-                            //  END  --- critical section ---  END
+-                            _locks[pop_position].unlock();
+                         }
++
++                        //  END  --- critical section ---  END
++                        _locks[pop_position].unlock();
+                     }
++
++                    return popped.second;
+                 });
+     }
+     else
+@@ -347,34 +345,33 @@ deque<T, Allocator>::push_front(const T& element)
+         index_t push_position = static_cast<index_t>(_begin.fetch_dec_mod(static_cast<unsigned int>(capacity())));
+         push_position = (push_position == 0) ? capacity() - 1 : push_position - 1; // Manually reconstruct stored value
+ 
+-        detail::warp_convergent_execute(
++        detail::warp_convergent_retry(
+                 [&]()
+                 {
+-                    while (!pushed)
++                    if (!occupied(push_position) && _locks[push_position].try_lock())
+                     {
+-                        if (_locks[push_position].try_lock())
++                        // START --- critical section --- START
++
++                        if (!occupied(push_position))
+                         {
+-                            // START --- critical section --- START
++                            allocator_traits<allocator_type>::construct(_allocator,
++                                                                        &(_data[push_position]),
++                                                                        element);
++                            bool was_occupied = _occupied.set(push_position);
++                            pushed = true;
+ 
+-                            if (!occupied(push_position))
++                            if (was_occupied)
+                             {
+-                                allocator_traits<allocator_type>::construct(_allocator,
+-                                                                            &(_data[push_position]),
+-                                                                            element);
+-                                bool was_occupied = _occupied.set(push_position);
+-                                pushed = true;
+-
+-                                if (was_occupied)
+-                                {
+-                                    printf("stdgpu::deque::push_front : Expected entry to be not occupied but actually "
+-                                           "was\n");
+-                                }
++                                printf("stdgpu::deque::push_front : Expected entry to be not occupied but actually "
++                                       "was\n");
+                             }
+-
+-                            //  END  --- critical section ---  END
+-                            _locks[push_position].unlock();
+                         }
++
++                        //  END  --- critical section ---  END
++                        _locks[push_position].unlock();
+                     }
++
++                    return pushed;
+                 });
+     }
+     else
+@@ -406,35 +403,34 @@ deque<T, Allocator>::pop_front()
+     {
+         index_t pop_position = static_cast<index_t>(_begin.fetch_inc_mod(static_cast<unsigned int>(capacity())));
+ 
+-        detail::warp_convergent_execute(
++        detail::warp_convergent_retry(
+                 [&]()
+                 {
+-                    while (!popped.second)
++                    if (occupied(pop_position) && _locks[pop_position].try_lock())
+                     {
+-                        if (_locks[pop_position].try_lock())
+-                        {
+-                            // START --- critical section --- START
++                        // START --- critical section --- START
+ 
+-                            if (occupied(pop_position))
++                        if (occupied(pop_position))
++                        {
++                            bool was_occupied = _occupied.reset(pop_position);
++                            allocator_traits<allocator_type>::construct(_allocator,
++                                                                        &popped,
++                                                                        _data[pop_position],
++                                                                        true);
++                            allocator_traits<allocator_type>::destroy(_allocator, &(_data[pop_position]));
++
++                            if (!was_occupied)
+                             {
+-                                bool was_occupied = _occupied.reset(pop_position);
+-                                allocator_traits<allocator_type>::construct(_allocator,
+-                                                                            &popped,
+-                                                                            _data[pop_position],
+-                                                                            true);
+-                                allocator_traits<allocator_type>::destroy(_allocator, &(_data[pop_position]));
+-
+-                                if (!was_occupied)
+-                                {
+-                                    printf("stdgpu::deque::pop_front : Expected entry to be occupied but actually was "
+-                                           "not\n");
+-                                }
++                                printf("stdgpu::deque::pop_front : Expected entry to be occupied but actually was "
++                                       "not\n");
+                             }
+-
+-                            //  END  --- critical section ---  END
+-                            _locks[pop_position].unlock();
+                         }
++
++                        //  END  --- critical section ---  END
++                        _locks[pop_position].unlock();
+                     }
++
++                    return popped.second;
+                 });
+     }
+     else
+diff --git a/src/stdgpu/impl/execution_detail.cuh b/src/stdgpu/impl/execution_detail.cuh
+index 590bdfc..23346da 100644
+--- a/src/stdgpu/impl/execution_detail.cuh
++++ b/src/stdgpu/impl/execution_detail.cuh
+@@ -40,6 +40,13 @@ warp_convergent_execute(F&& body)
+     stdgpu::STDGPU_BACKEND_NAMESPACE::warp_convergent_execute(stdgpu::forward<F>(body));
+ }
+ 
++template <typename F>
++STDGPU_DEVICE_ONLY void
++warp_convergent_retry(F&& attempt)
++{
++    stdgpu::STDGPU_BACKEND_NAMESPACE::warp_convergent_retry(stdgpu::forward<F>(attempt));
++}
++
+ } // namespace stdgpu::detail
+ 
+ #endif // STDGPU_EXECUTION_DETAIL_H
+diff --git a/src/stdgpu/impl/vector_detail.cuh b/src/stdgpu/impl/vector_detail.cuh
+index 0f78b8c..00c2350 100644
+--- a/src/stdgpu/impl/vector_detail.cuh
++++ b/src/stdgpu/impl/vector_detail.cuh
+@@ -196,34 +196,33 @@ vector<T, Allocator>::push_back(const T& element)
+     // Check position
+     if (0 <= push_position && push_position < capacity())
+     {
+-        detail::warp_convergent_execute(
++        detail::warp_convergent_retry(
+                 [&]()
+                 {
+-                    while (!pushed)
++                    if (!occupied(push_position) && _locks[push_position].try_lock())
+                     {
+-                        if (_locks[push_position].try_lock())
++                        // START --- critical section --- START
++
++                        if (!occupied(push_position))
+                         {
+-                            // START --- critical section --- START
++                            allocator_traits<allocator_type>::construct(_allocator,
++                                                                        &(_data[push_position]),
++                                                                        element);
++                            bool was_occupied = _occupied.set(push_position);
++                            pushed = true;
+ 
+-                            if (!occupied(push_position))
++                            if (was_occupied)
+                             {
+-                                allocator_traits<allocator_type>::construct(_allocator,
+-                                                                            &(_data[push_position]),
+-                                                                            element);
+-                                bool was_occupied = _occupied.set(push_position);
+-                                pushed = true;
+-
+-                                if (was_occupied)
+-                                {
+-                                    printf("stdgpu::vector::push_back : Expected entry to be not occupied but actually "
+-                                           "was\n");
+-                                }
++                                printf("stdgpu::vector::push_back : Expected entry to be not occupied but actually "
++                                       "was\n");
+                             }
+-
+-                            //  END  --- critical section ---  END
+-                            _locks[push_position].unlock();
+                         }
++
++                        //  END  --- critical section ---  END
++                        _locks[push_position].unlock();
+                     }
++
++                    return pushed;
+                 });
+     }
+     else
+@@ -256,35 +255,34 @@ vector<T, Allocator>::pop_back()
+     // Check position
+     if (0 <= pop_position && pop_position < capacity())
+     {
+-        detail::warp_convergent_execute(
++        detail::warp_convergent_retry(
+                 [&]()
+                 {
+-                    while (!popped.second)
++                    if (occupied(pop_position) && _locks[pop_position].try_lock())
+                     {
+-                        if (_locks[pop_position].try_lock())
+-                        {
+-                            // START --- critical section --- START
++                        // START --- critical section --- START
+ 
+-                            if (occupied(pop_position))
++                        if (occupied(pop_position))
++                        {
++                            bool was_occupied = _occupied.reset(pop_position);
++                            allocator_traits<allocator_type>::construct(_allocator,
++                                                                        &popped,
++                                                                        _data[pop_position],
++                                                                        true);
++                            allocator_traits<allocator_type>::destroy(_allocator, &(_data[pop_position]));
++
++                            if (!was_occupied)
+                             {
+-                                bool was_occupied = _occupied.reset(pop_position);
+-                                allocator_traits<allocator_type>::construct(_allocator,
+-                                                                            &popped,
+-                                                                            _data[pop_position],
+-                                                                            true);
+-                                allocator_traits<allocator_type>::destroy(_allocator, &(_data[pop_position]));
+-
+-                                if (!was_occupied)
+-                                {
+-                                    printf("stdgpu::vector::pop_back : Expected entry to be occupied but actually was "
+-                                           "not\n");
+-                                }
++                                printf("stdgpu::vector::pop_back : Expected entry to be occupied but actually was "
++                                       "not\n");
+                             }
+-
+-                            //  END  --- critical section ---  END
+-                            _locks[pop_position].unlock();
+                         }
++
++                        //  END  --- critical section ---  END
++                        _locks[pop_position].unlock();
+                     }
++
++                    return popped.second;
+                 });
+     }
+     else
+diff --git a/src/stdgpu/openmp/execution.h b/src/stdgpu/openmp/execution.h
+index 473c8c1..1769750 100644
+--- a/src/stdgpu/openmp/execution.h
++++ b/src/stdgpu/openmp/execution.h
+@@ -36,6 +36,19 @@ warp_convergent_execute(F&& body)
+     body();
+ }
+ 
++/**
++ * \brief Retries an attempt until it succeeds
++ * \param[in] attempt The callable to retry, returning true once it has succeeded
++ */
++template <typename F>
++STDGPU_DEVICE_ONLY void
++warp_convergent_retry(F&& attempt)
++{
++    while (!attempt())
++    {
++    }
++}
++
+ } // namespace stdgpu::openmp
+ 
+ #endif // STDGPU_OPENMP_EXECUTION_H
+```
+
+### Standalone reproducer (vpp.hip)
+
+Build and run: `clang++ -x hip --offload-arch=gfx1100 -O3 -DVARIANT=<0|1|2> [-DTTAS] vpp.hip -o vpp`, then `./vpp <n=100000> <block=256> <reps> <timeout_s> [lds_bytes]`. It prints `PASS`, `WRONG`, or `HANG` with a per-thread phase dump.
+
+```cpp
+// Standalone reduction of stdgpu::vector simultaneous push_back + pop_back.
+// Each thread pushes one value (slot = size++) and then pops one (slot = --size);
+// a pop spins until its slot is occupied, i.e. until another thread's push lands.
+// VARIANT 0: whole retry loop per lane, lanes serialized by ballot election (stdgpu HIP helper)
+// VARIANT 1: plain per-lane retry loop (upstream CUDA shape, relies on independent thread scheduling)
+// VARIANT 2: one attempt per lane per iteration, wave-uniform loop exit
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <chrono>
+#include <thread>
+#include <unistd.h>
+#ifndef VARIANT
+#define VARIANT 0
+#endif
+#define CHECK(x) do { hipError_t e_ = (x); if (e_ != hipSuccess) { printf("%s: %s\n", #x, hipGetErrorString(e_)); exit(3); } } while (0)
+
+struct Vec {
+    int* phase; int* pslot; int* qslot;
+    int* data; int* size; unsigned* locks; unsigned* occ; int cap;
+};
+
+__device__ inline bool bit_set(unsigned* a, int n) { return (atomicOr(&a[n / 32], 1u << (n % 32)) >> (n % 32)) & 1u; }
+__device__ inline bool bit_reset(unsigned* a, int n) { return (atomicAnd(&a[n / 32], ~(1u << (n % 32))) >> (n % 32)) & 1u; }
+__device__ inline bool bit_get(unsigned* a, int n) { return (__hip_atomic_load(&a[n / 32], __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT) >> (n % 32)) & 1u; }
+
+template <typename F> __device__ void serialized(F&& body) {
+    const int lane = (int)(threadIdx.x % warpSize);
+    unsigned long long active = __activemask();
+    while (active) {
+        int elected = __ffsll((long long)active) - 1;
+        if (lane == elected) body();
+        active &= ~(1ull << elected);
+    }
+}
+
+template <typename F> __device__ void retry_uniform(F&& attempt) {
+    bool done = false;
+    while (__any(!done)) {
+        if (!done) done = attempt();
+    }
+}
+
+__device__ bool push_attempt(Vec v, int p, int x) {
+    bool pushed = false;
+#ifdef TTAS
+    if (bit_get(v.occ, p)) return false;
+#endif
+    if (!bit_set(v.locks, p)) {
+        __threadfence();
+        if (!bit_get(v.occ, p)) { __hip_atomic_store(&v.data[p], x, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT); __threadfence(); bit_set(v.occ, p); pushed = true; }
+        __threadfence();
+        bit_reset(v.locks, p);
+    }
+    return pushed;
+}
+__device__ bool pop_attempt(Vec v, int p, int* out) {
+    bool popped = false;
+#ifdef TTAS
+    if (!bit_get(v.occ, p)) return false;
+#endif
+    if (!bit_set(v.locks, p)) {
+        __threadfence();
+        if (bit_get(v.occ, p)) { *out = __hip_atomic_load(&v.data[p], __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_AGENT); bit_reset(v.occ, p); popped = true; }
+        __threadfence();
+        bit_reset(v.locks, p);
+    }
+    return popped;
+}
+
+__device__ void push(Vec v, int x, int i) {
+    int p = atomicAdd(v.size, 1);
+    v.pslot[i] = p; __hip_atomic_store(&v.phase[i], 1, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_SYSTEM);
+#if VARIANT == 0
+    serialized([&] { while (!push_attempt(v, p, x)) {} });
+#elif VARIANT == 1
+    while (!push_attempt(v, p, x)) {}
+#else
+    retry_uniform([&] { return push_attempt(v, p, x); });
+#endif
+}
+__device__ int pop(Vec v, int i) {
+    __hip_atomic_store(&v.phase[i], 2, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_SYSTEM);
+    int p = atomicSub(v.size, 1) - 1;
+    v.qslot[i] = p; __hip_atomic_store(&v.phase[i], 3, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_SYSTEM);
+    int out = 0;
+#if VARIANT == 0
+    serialized([&] { while (!pop_attempt(v, p, &out)) {} });
+#elif VARIANT == 1
+    while (!pop_attempt(v, p, &out)) {}
+#else
+    retry_uniform([&] { return pop_attempt(v, p, &out); });
+#endif
+    return out;
+}
+
+__global__ void k(Vec v, int n, unsigned long long* sum) {
+    extern __shared__ int pad[]; if (n < 0) pad[threadIdx.x] = 0;
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    push(v, i + 1, i);
+    int x = pop(v, i);
+    __hip_atomic_store(&v.phase[i], 4, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_SYSTEM);
+    atomicAdd(sum, (unsigned long long)x);
+}
+
+int main(int argc, char** argv) {
+    int n = argc > 1 ? atoi(argv[1]) : 100000;
+    int bs = argc > 2 ? atoi(argv[2]) : 256;
+    int reps = argc > 3 ? atoi(argv[3]) : 1;
+    double tmo = argc > 4 ? atof(argv[4]) : 20.0;
+    int lds = argc > 5 ? atoi(argv[5]) : 0;
+    hipDeviceProp_t prop; CHECK(hipGetDeviceProperties(&prop, 0));
+    printf("variant %d device %s warpSize %d n %d block %d\n", VARIANT, prop.gcnArchName, prop.warpSize, n, bs);
+    Vec v; v.cap = n; int words = n / 32 + 1;
+    CHECK(hipMalloc(&v.data, n * sizeof(int))); CHECK(hipMalloc(&v.size, sizeof(int)));
+    CHECK(hipMalloc(&v.locks, words * 4)); CHECK(hipMalloc(&v.occ, words * 4));
+    unsigned long long* sum; CHECK(hipMalloc(&sum, 8));
+    CHECK(hipHostMalloc(&v.phase, n * 4, hipHostMallocCoherent)); CHECK(hipHostMalloc(&v.pslot, n * 4, hipHostMallocCoherent)); CHECK(hipHostMalloc(&v.qslot, n * 4, hipHostMallocCoherent));
+    hipStream_t ks, cs; CHECK(hipStreamCreateWithFlags(&ks, hipStreamNonBlocking)); CHECK(hipStreamCreateWithFlags(&cs, hipStreamNonBlocking));
+    unsigned* hl; unsigned* ho; CHECK(hipHostMalloc(&hl, words * 4)); CHECK(hipHostMalloc(&ho, words * 4));
+    for (int r = 0; r < reps; ++r) {
+        CHECK(hipMemset(v.size, 0, 4)); CHECK(hipMemset(v.locks, 0, words * 4)); CHECK(hipMemset(v.occ, 0, words * 4)); CHECK(hipMemset(sum, 0, 8)); memset(v.phase, 0, n * 4);
+        CHECK(hipDeviceSynchronize());
+        auto t0 = std::chrono::steady_clock::now();
+        hipLaunchKernelGGL(k, dim3((n + bs - 1) / bs), dim3(bs), lds, ks, v, n, sum);
+        while (hipStreamQuery(ks) == hipErrorNotReady) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() > tmo) {
+                printf("rep %d HANG (> %.0f s)\n", r, tmo);
+                int cnt[5] = {0};
+                for (int t = 0; t < n; ++t) cnt[v.phase[t]]++;
+                printf("phase counts: unstarted %d pushing %d pushed %d popping %d done %d\n", cnt[0], cnt[1], cnt[2], cnt[3], cnt[4]);
+                int shown = 0;
+                for (int t = 0; t < n && shown < 400; ++t) if (v.phase[t] == 1 || v.phase[t] == 3) {
+                    printf("  thread %d (wave %d lane %d) phase %d pushslot %d popslot %d\n", t, t / prop.warpSize, t % prop.warpSize, v.phase[t], v.pslot[t], v.phase[t] == 3 ? v.qslot[t] : -1); ++shown; }
+                CHECK(hipMemcpyAsync(hl, v.locks, words * 4, hipMemcpyDeviceToHost, cs)); CHECK(hipMemcpyAsync(ho, v.occ, words * 4, hipMemcpyDeviceToHost, cs)); CHECK(hipStreamSynchronize(cs));
+                for (int t = 0; t < n; ++t) if (v.phase[t] == 1) { int w = v.pslot[t] / 32; printf("  word %d (slots %d-%d): locks %08x occ %08x\n", w, w * 32, w * 32 + 31, hl[w], ho[w]); t += 31; }
+                fflush(stdout); _exit(2);
+            }
+        }
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        unsigned long long s; int sz; CHECK(hipMemcpy(&s, sum, 8, hipMemcpyDeviceToHost)); CHECK(hipMemcpy(&sz, v.size, 4, hipMemcpyDeviceToHost));
+        unsigned long long want = (unsigned long long)n * (n + 1) / 2;
+        if (s != want || sz != 0) { printf("rep %d WRONG sum %llu want %llu size %d\n", r, s, want, sz); return 1; }
+        if (r == 0 || r == reps - 1) printf("rep %d ok %.2f ms\n", r, ms);
+    }
+    printf("PASS\n");
+    return 0;
+}
+```
+
+## Lesson for cuda-to-rocm: lane-serialized spin loops that wait on another thread
+
+Serializing a wavefront's lanes around a spin-wait (elect one lane with `__ffsll(__activemask())`, run its whole retry loop, then the next lane) is the usual fix for lanes contending for one lock. It is wrong when a lane waits for work that another thread has not done yet (a pop waiting for a push into its slot): the waiting lane blocks every later lane of its wavefront, and those lanes can be the ones other wavefronts wait on, so whether it hangs depends on timing and changes with the compiler. stdgpu's vector push/pop passed with clang 22 and hung every run with clang 23 and 24 at the same source. Use one attempt per lane per iteration with a wavefront-uniform exit (`bool done = false; while (__any(!done)) { if (!done) done = attempt(); }`), and test the condition before taking the lock so a waiter never holds the lock its producer needs. (stdgpu, gfx1100, ROCm 10.1.)
