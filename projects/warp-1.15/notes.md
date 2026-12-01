@@ -1803,3 +1803,55 @@ Result: cubin_launch_test 0.78 s, source_include_test 0.43 s, apic_visualization
   3. The site-packages assertion.
   4. `$FLEET_VENV/bin/python -m warp.tests <args>`.
 - `cpp.sh <tree copy>`: the C++ example steps above.
+## Validation 2026-12-01 (linux-gfx950): 58c182bc
+
+Requested by jeff Daily. AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, wave64, 288 GiB), release wheel built from `release/1.15.0.amd0` at `58c182bc6b1c3e35e9d51c2d37b2213af49a63c5`. No lock taken, nothing changed in the fork, no GitHub writes. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept, `ulimit -c 0` for every GPU run, a fresh `WARP_CACHE_PATH` per run, no process stopped.
+
+**Verdict: pass (`completed`).** Every run OK: 0 failures, 0 errors, so nothing needed a rerun alone. No `test_async` pool-off failure (#16355): 2373 of 2373 ran OK in the full suite. Every `Warp CUDA error` line comes from a test that provokes it on purpose, and each of those tests passed.
+
+### GPU and host
+- On this host HIP and amd-smi number the GPUs differently. HIP device 1 is PCI `0000:05:00.0` (torch `pci_bus_id` 5), which is **amd-smi GPU 0**, not amd-smi GPU 1 (`0000:15:00.0`). HIP order in this container is buses 75, 05, 65, 15, ... (render-node order). Check `amd-smi process -g <n>` against the BDF, not the HIP index.
+- amd-smi GPU 0 was not idle: one process from another container (not visible here), 10.0 GB VRAM at the start of the full suite and 5.8 GB at the debug run, with 0 ns GFX at the check. Host load average 13 to 49 during the runs.
+
+### Environment, build and wheel
+- Job venv (Python 3.11.17, TheRock 10.1.0 wheels in the image): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" "torch[device-gfx950]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build`, then `rocm-sdk init` (`rocm-sdk version` 10.2.0). torch 2.15.0+rocm10.2.0 ran a GPU op on the MI355X, usd-core 26.11 (`from pxr import Usd` ok). pip warns only about the stale 10.1.0 `rocm-sdk-device-*` packages.
+- Clone: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, HEAD `58c182bc`, `git lfs pull`: 67 LFS files, `git lfs fsck` OK, and none of the 67 starts with the LFS pointer header (real assets). LFS's `pre-push` moved aside, then `protect-fork warp-1.15`. `git status --porcelain --untracked-files=no` empty before and after.
+- Build plus wheel, under `utils/timeit.sh warp-1.15 compile` (about 2 min, `-j 64`, `MAX_JOBS` 128):
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel -C--build-option=-Plinux-x86_64 -o <job>/w115/wheel
+  ```
+  `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,212,037 bytes (gfx950 only), sha256 `602708b452f8b88db4f79a63f349e511df9f75862f6a6a5f98d5b210fa04432a`. `strings warp.so`: `-ffp-contract=on`, `-ffp-contract=off`, `-DWP_FUSE_FP`. (A host-built wheel; the manylinux_2_28 tag is only true for a build in upstream's manylinux container, see warp-1.14's release-wheel entry. This is validation, not the release asset.)
+- Install: `pip install --force-reinstall --no-deps <wheel>` into `$FLEET_VENV`; installed `warp.so` sha256 (`b8e087d19cce...`) equals the build tree's; `warp.so.rocm` reads `10.2.0`. Banner: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`.
+- Device: `is_texture_supported` True, `is_texture_hardware_supported` False, `is_texture3d_hardware_supported` False (no image hardware on gfx950, as on gfx942), so the mipmap tests take the software path; shared memory per block 163840.
+
+### Runs
+`<job>/w115/scripts/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`: `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, cwd `<job>/w115/run` (no warp checkout), `rm -rf` then a new `WARP_CACHE_PATH`, asserts `warp.__file__` is in site-packages, logs load and `amd-smi process -g 0`, then `"$FLEET_VENV/bin/python" -m warp.tests <args>`.
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect` (214 suites, 8 processes) | **Ran 8168 tests in 599.4 s, OK (skipped=110)** |
+| `--warp-debug -s autodetect -p "test_tile*.py"` | **Ran 647 tests in 242.0 s, OK (skipped=10)**, 0 `Warp CUDA error` lines |
+| `-s autodetect -p test_texture.py` | Ran 134, OK (skipped=9) |
+| `-p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `-p test_utils.py` | Ran 84, OK |
+| `-p test_streams.py` | Ran 30, OK (skipped=3) |
+| `-p test_bvh.py` | Ran 21, OK |
+| `-p test_mesh_query_aabb.py` | Ran 16, OK |
+| `-p test_large.py`, 3 runs | Ran 17, OK each time (159 / 163 / 159 s); no 719 |
+
+- **Mipmapped textures (software path):** `test_texture_mipmap_matches_cpu_cuda_0` ok; `test_texture{1d,3d}_mipmap`, `test_texture2d_mipmap_{full_chain,lod_selects_constant_level,rejects_copy}` ok on cpu and cuda_0, `test_texture2d_mipmap_copy_with_plain_texture_cuda_0` ok. The 9 skips are the hardware-interop tests (`cuda_array`/`cuda_surface`/interop handles, including `test_texture2d_mipmapped_cuda_array_current_limitation` and `..._wraps_non_mipmapped`), which register only on devices with texture hardware.
+- **test_cluster_dim.py:** 9 OK, 9 skipped, the same split as gfx942 under ruling Q2 (8 "No suitable devices" because `is_cluster_launch_supported` is False on HIP, 1 "NVRTC cannot compile for sm_80 and sm_90").
+- **Radix-sort bit ranges:** `test_radix_sort_pairs_{bit_range,bit_range_to_key_width,float_bit_range,error_invalid_bit_range}` ok on cpu and cuda_0, alone and in the full suite. The gfx942 intermittent radix failures under load did not appear (the GPU here was shared with another container's process).
+- **GH-2181 tiled queries:** `test_bvh_query_aabb_tiled_cuda_0`, `test_bvh_query_ray_tiled_cuda_0`, `test_mesh_query_aabb_tiled_{cpu,cuda_0}` ok.
+- **test_streams.py:** 27 OK, 3 skipped (two-GPU 2, HIP stream priorities 1). The 7 `Warp CUDA error 906` lines are `test_legacy_stream_wait_during_capture` (2: `wp_cuda_stream_wait_event`, `wp_cuda_stream_wait_stream`) and `test_readback_during_capture` (5: `wp_cuda_context_set_stream` 3, `wp_memcpy_d2h` 2), the refusals F9/F10 added; both tests passed.
+- **`Warp CUDA error` lines in the full suite (12), all expected:** the same 7 906 refusals; `719 unspecified launch failure` from `test_launch_adjoint_block_dim_failure`, `test_launch_bounds_block_dim_failure`, `test_launch_cmd_block_dim_failure`; `1 invalid argument` from `test_launch_device_block_dim_failure` and `test_tape_backward_cuda_launch_failure`. Each test passed. `test_tile_oob`: 5 ok. 3 CPU-path `Compilation with PCH failed, retrying` lines (known upstream CPU behavior).
+- **Skips, full suite (110):** no suitable devices 35, conditional graph nodes 18 + "require Toolkit and driver 12.4+" 5 + "not supported on this device" 1, MathDx 8 + `MathDx is not enabled` 1 + no-MathDx tolerance 1, two CUDA devices 7, multi-GPU 3, mempool 6 + 1 without + 1 with module-load, peer access 3 + 1 without + 1 with module-load, warp-clang `--sanitize=address` 3, `cuda:0 cannot access CPU memory` 2, NVRTC two archs 2, NVRTC sm_80/sm_90 1, NVRTC not available 1, graph pause/resume 12.4+ 2, rmm 1, memory-usage flakiness 1, `Requires CUDA` 1, HIP stream priorities 1, and 3 "CPU-only: CUDA ... go through ..." (fill/copy/APIC). No usd-core or torch skips: 35 `test_torch` tests ran and passed.
+- Debug tile skips (10): MathDx 8, `MathDx is not enabled` 1, no-MathDx tolerance 1. No device assertion.
+
+### Content gates and CUDA
+- `python3 utils/jargon.py --port warp-1.15`: clean (`release-1.15` = `ffa038b1` fetched into the clone).
+- Docs: the ROCm build (`--rocm-path`, `--hip-arch`, the ROCm Python packages) and the release-wheel install are in `docs/user_guide/installation.rst`.
+- CUDA gate at `58c182bc`: already recorded in "CUDA compile check (mi355), 58c182bc" (nvcc 12.8, build_lib and CMake builds succeed); not repeated. C++ examples: earlier gfx950 validators did not run them, so not run.
+
+Scripts (container-local, `<job>/w115/scripts/`): `build.sh <tree> <jobs> <wheel dir>` (the two commands above), `run.sh` (above), `smoke.py` (one kernel, a torch op, `import pxr`).
