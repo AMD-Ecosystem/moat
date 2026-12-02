@@ -1042,7 +1042,31 @@ The same 19 option sets x 3 sizes as every earlier validation.
 At 06bdc4c (old CK): 17.16 / 70.70 / 7.91 ms, 30.41 ms and 33.86 ms. So the CK update is 2-3% faster here, despite the extra scalar instructions and the 2 SGPR spills.
 
 ### Training smoke run (Q5 ruling)
-In progress when the GPU validation above was recorded; results follow in the next update of this section. The CPU fp32 reference (seed 1, 16 train and 8 valid scenes, the gfx942/gfx950 recipe) finished: 0.565177 -> 0.493839, valid 0.501494 at epoch 20. The first GPU attempt with the defaults was stopped by its own 90-minute `timeout` while epoch 1 was still in MIOpen's exhaustive first-use search (`training/util.py:140` sets `torch.backends.cudnn.benchmark = True`; 9 "Searching the best solution" tunings and 146 SearchImpl progress lines, cold find-db for MIOpen 3.6.2 on gfx90a). The finished tunings persist in the user find-db, so the rerun with a 3-hour timeout resumes from them.
+- **Setup:** ROCm PyTorch 2.15.0+rocm10.2.0 (`torch[device-gfx90a]`), OpenImageIO 3.2.3.0, tensorboard. `PYTHONPATH=$ROCM_PATH/share/amd_smi` on the torch processes only (`torch.cuda.device_count()` 1, "AMD Instinct MI250X / MI250", `gfx90a:sramecc+:xnack-`).
+- **Data:** a synthetic dataset written with OpenImageIO, half EXR, 384x384, 16 train and 8 valid scenes, as in the gfx942/gfx950 runs. Each scene has `sceneNN_0004spp`/`_0016spp`/`_ref` x hdr/alb/nrm: procedural albedo and normals, ref = albedo x shading, noisy = ref x Gamma(spp, 1/spp). That gives 32 training and 16 validation images, so validation runs.
+- **Commands,** run from a scratch directory with the training scripts by path:
+  ```
+  python preprocess.py hdr alb nrm --filter RT -D data -P preproc -t train -v valid
+  python train.py hdr alb nrm --filter RT -P preproc -t train -v valid -R results --epochs 20 --valid_epochs 5 --save_epochs 10 --seed 1 -r gpu_default
+  python train.py ... --seed 1 -r gpu_fp32 -p fp32 --compile disable --deterministic
+  python train.py ... --seed 1 -r cpu_fp32 -d cpu          # OMP_NUM_THREADS=32
+  python infer.py -D data -R results -r gpu_default -i valid -O infer_gpu --metric psnr ssim   (and -d cpu -O infer_cpu)
+  python export.py -R results -r gpu_default -o smoke.tza
+  oidnDenoise -d cpu --hdr ... --alb ... --nrm ... -w smoke.tza -o w.pfm; oidnDenoise -d hip ... -w smoke.tza -r w.pfm
+  ```
+- **Exit status:** every step exits 0. Nothing in `training/` needed changing.
+- **Deviation from the other platforms: `--deterministic` on the GPU fp32 eager run.** `training/util.py:140` sets `torch.backends.cudnn.benchmark = True` unless `--deterministic` is given. That makes MIOpen run an exhaustive search for every new convolution problem the first time it sees it. With a cold user find-db for MIOpen 3.6.2 on gfx90a, the search costs far more on one MI250X GCD than it did on the other platforms (gfx942 epoch 1 took 11-22 min, gfx1100 36 min):
+  - The defaults run spent **1h37m in epoch 1**: 40 "Searching the best solution" tunings for the fp16 problems, after a first attempt of 90 min (9 tunings) had stopped at its own `timeout`. The finished tunings persist in `~/.config/miopen`, so the second attempt resumed from them.
+  - The fp32 problems would have needed a second search of the same size. `MIOPEN_FIND_MODE=FAST` does not prevent it: PyTorch asks MIOpen for an exhaustive find, and MIOpen still tuned, with 51 SearchImpl lines in 8 min before I stopped it.
+  - So the fp32 eager run used the script's own `--deterministic` switch (benchmark off, deterministic algorithms). That changes only which convolution algorithm is picked, not what the comparison with CPU measures. The run took 60 s in total, at 63-65 images/s.
+  - `infer.py` and `export.py` default to `--deterministic` and ran as written.
+- **Seeded loss over 20 epochs** (train, then valid at epoch 20):
+  - CPU fp32: 0.565177 -> 0.493839, valid 0.501494.
+  - GPU fp32 eager (deterministic): 0.565176 -> 0.493839, valid 0.501494. Max difference from CPU **1e-6** over all 24 train and valid values (only epoch 1 differs, in the last digit).
+  - GPU defaults (mixed precision + `torch.compile(mode='reduce-overhead')`): 0.565169 -> 0.493848, valid 0.501505. Max difference from CPU 1.5e-5.
+- **Timing:** GPU defaults, epoch 1 1h37m17s (MIOpen exhaustive search, above, plus Inductor/Triton compile), then 133-182 images/s. CPU about 4 images/s, 7 s per epoch.
+- **Inference, GPU vs CPU, same checkpoint:** psnr_avg 4.6170 vs 4.6171 and ssim_avg 0.2049 on both, 16 images. Per-pixel max abs difference 3.6e-4 on outputs of mean magnitude 1.9e-2. The low PSNR comes from the undertrained 40-step model and is the same on CPU.
+- **The ROCm-trained weights load into the HIP device:** `oidnDenoise -d hip -w smoke.tza` vs `-d cpu -w smoke.tza` gives **errors=0** at 1920x1080, 1023x577 and 257x129, avgerror 7.73e-5, 7.72e-5 and 7.77e-5. smoke.tza is 7698439 bytes.
 
 ### Integrity and gates
 - `git -C projects/oidn/src status --porcelain` is empty at de22f7c (= `head_sha`). `jargon.py --port oidn` is clean. `moatlib.py audit-clean` OK. Test runs were started from a scratch directory, so no failure dumps reached any checkout.
@@ -1054,3 +1078,10 @@ In progress when the GPU validation above was recorded; results follow in the ne
 
 ### Still owed at de22f7c
 - Windows: still queued last per the standing ruling.
+
+## Lesson for cuda-to-rocm: a PyTorch training script with `cudnn.benchmark = True` can spend hours in MIOpen tuning on first use
+
+A PyTorch script that sets `torch.backends.cudnn.benchmark = True` (common in training code, "higher performance") asks MIOpen for an exhaustive find for every new convolution problem. Each problem is then auto-tuned (log lines `MIOpen: Warning [SearchImpl] Searching the best solution in the N dim space` and `Runs left: ...`), and the result goes to the user find-db and perf-db (`~/.config/miopen/<arch>.HIP.<version>.ufdb.txt`/`.udb.txt`) and the kernel cache (`~/.cache/miopen/<version>/`). The cost is per architecture and per MIOpen version, and it varies a lot: one UNet training run (oidn, 20 epochs on 384x384 crops, fp16 autocast) spent 11-22 min in epoch 1 on an MI300X, 36 min on a W7800, and 1h37m on one MI250X GCD (gfx90a, ROCm 10.2, MIOpen 3.6.2); epochs 2-20 took seconds each. So a first epoch that sits at 0% for an hour is tuning, not a hang: the log keeps adding SearchImpl lines, and `lld` processes and a growing `ukdb` show the kernel compiles.
+- Tuning persists as it goes, so a run stopped mid-search loses only the problem it was on; rerunning resumes from the saved entries.
+- An fp32 run tunes its own problems again; the fp16 entries do not cover it.
+- `MIOPEN_FIND_MODE=FAST` did not stop it (51 SearchImpl lines in 8 min of an fp32 run on gfx90a, ROCm 10.2). The working switch is the application's own: run with `benchmark` off (oidn's `--deterministic`), which made the same fp32 run take 60 s in total. When a smoke test only needs correctness against CPU, that is the cheap choice; algorithm choice does not change what the comparison measures. When benchmarking, budget the tuning once per host and keep the user db.
