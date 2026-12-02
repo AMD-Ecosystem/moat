@@ -22,10 +22,17 @@
       "refs": [
         "projects/wenet/notes.md"
       ],
-      "status": "open",
+      "status": "superseded",
       "upstream_issue": null,
       "created_at": "2026-11-23T21:53:23Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "superseded",
+        "reason": "not filing: pytorch/audio is frozen (pytorch/audio#4180 closed unmerged); AMD's TheRock torchaudio wheels from ROCm 10.2.0 (ROCm/audio fork) include the HIP rnnt_loss and forced_align kernels, verified on gfx942 2026-12-01; point users there",
+        "by": "jeffdaily",
+        "at": "2026-12-02T17:13:51Z",
+        "superseded_by": "https://github.com/ROCm/audio"
+      }
     },
     {
       "id": "wenet-processgroup-options-removed",
