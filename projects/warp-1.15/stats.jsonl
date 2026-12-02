@@ -317,3 +317,48 @@
 {"kind":"phase","ts":"2026-12-01T23:09:06Z","phase":"test","seconds":189.777,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261201-140604-warp115-validate3/w115/scripts/run.sh large -s autodetect -p test_large.py"}
 {"kind":"phase","ts":"2026-12-01T23:18:00Z","phase":"test","seconds":533.516,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261201-140604-warp115-validate3/w115/scripts/run.sh tiledbg -s autodetect --warp-debug -p test_tile*.py"}
 {"kind":"session","ts":"2026-12-01T23:18:43Z","epoch":1796167123.057003,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-02T00:51:48Z","epoch":1796172708.809309,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-02T01:04:22Z","phase":"compile","seconds":73.466,"exit":0,"cmd":"agent_space/a/build.sh"}
+{"kind":"phase","ts":"2026-12-02T01:09:23Z","phase":"compile","seconds":73.259,"exit":0,"cmd":"agent_space/a/build.sh"}
+{"kind":"phase","ts":"2026-12-02T01:11:35Z","phase":"compile","seconds":79.797,"exit":0,"cmd":"agent_space/a/build_wt.sh"}
+{"kind":"phase","ts":"2026-12-02T01:11:55Z","phase":"test","seconds":7.485,"exit":6,"cmd":"agent_space/a/run.sh hac_on -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T01:13:15Z","phase":"test","seconds":23.824,"exit":0,"cmd":"agent_space/a/run.sh hac_on2 -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T01:13:34Z","phase":"test","seconds":5.737,"exit":0,"cmd":"agent_space/a/run.sh hac_off -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T01:14:56Z","phase":"test","seconds":14.475,"exit":0,"cmd":"agent_space/a/run.sh test_graph_on -m warp.tests -s autodetect -p test_graph.py"}
+{"kind":"phase","ts":"2026-12-02T01:14:59Z","phase":"test","seconds":2.826,"exit":0,"cmd":"agent_space/a/run.sh test_capture_mode_on -m warp.tests -s autodetect -p test_capture_mode.py"}
+{"kind":"phase","ts":"2026-12-02T01:15:05Z","phase":"test","seconds":6.561,"exit":0,"cmd":"agent_space/a/run.sh test_conditional_captures_on -m warp.tests -s autodetect -p test_conditional_captures.py"}
+{"kind":"phase","ts":"2026-12-02T01:15:21Z","phase":"test","seconds":14.994,"exit":0,"cmd":"agent_space/a/run.sh test_deterministic_graph_capture_on -m warp.tests -s autodetect -p test_deterministic_graph_capture.py"}
+{"kind":"phase","ts":"2026-12-02T01:15:24Z","phase":"test","seconds":2.991,"exit":0,"cmd":"agent_space/a/run.sh test_array_fill_capture_on -m warp.tests -s autodetect -p test_array_fill_capture.py"}
+{"kind":"phase","ts":"2026-12-02T01:15:40Z","phase":"test","seconds":15.921,"exit":0,"cmd":"agent_space/a/run.sh test_streams_on -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-02T01:18:44Z","phase":"test","seconds":183.591,"exit":0,"cmd":"agent_space/a/run.sh test_async_on -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"phase","ts":"2026-12-02T01:18:47Z","phase":"test","seconds":3.279,"exit":0,"cmd":"agent_space/a/run.sh test_mempool_on -m warp.tests -s autodetect -p test_mempool.py"}
+{"kind":"phase","ts":"2026-12-02T01:18:51Z","phase":"test","seconds":3.589,"exit":0,"cmd":"agent_space/a/run.sh test_allocator_on -m warp.tests -s autodetect -p test_allocator.py"}
+{"kind":"phase","ts":"2026-12-02T01:18:56Z","phase":"test","seconds":4.395,"exit":0,"cmd":"agent_space/a/run.sh test_allocation_tracker_on -m warp.tests -s autodetect -p test_allocation_tracker.py"}
+{"kind":"phase","ts":"2026-12-02T01:19:04Z","phase":"test","seconds":7.982,"exit":0,"cmd":"agent_space/a/run.sh test_tape_on -m warp.tests -s autodetect -p test_tape.py"}
+{"kind":"phase","ts":"2026-12-02T01:23:09Z","phase":"test","seconds":245.385,"exit":0,"cmd":"agent_space/a/run.sh test_large_on -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T01:23:13Z","phase":"test","seconds":3.353,"exit":0,"cmd":"agent_space/a/run.sh test_multigpu_on -m warp.tests -s autodetect -p test_multigpu.py"}
+{"kind":"phase","ts":"2026-12-02T01:23:16Z","phase":"test","seconds":2.989,"exit":0,"cmd":"agent_space/a/run.sh test_peer_on -m warp.tests -s autodetect -p test_peer.py"}
+{"kind":"phase","ts":"2026-12-02T01:23:39Z","phase":"test","seconds":22.399,"exit":0,"cmd":"agent_space/a/run.sh test_hip_alloc_cache_on -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T01:24:32Z","phase":"test","seconds":23.173,"exit":0,"cmd":"agent_space/a/run.sh test_torch_on -m warp.tests -s autodetect -p test_torch.py"}
+{"kind":"phase","ts":"2026-12-02T01:28:10Z","phase":"test","seconds":200.293,"exit":0,"cmd":"agent_space/a/perf.sh"}
+{"kind":"phase","ts":"2026-12-02T01:29:11Z","phase":"test","seconds":23.322,"exit":0,"cmd":"agent_space/a/run.sh hac_on_final -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T01:29:17Z","phase":"test","seconds":5.65,"exit":0,"cmd":"agent_space/a/run.sh hac_off_final -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T01:29:31Z","phase":"test","seconds":13.516,"exit":0,"cmd":"agent_space/a/run.sh test_graph_off -m warp.tests -s autodetect -p test_graph.py"}
+{"kind":"phase","ts":"2026-12-02T01:29:35Z","phase":"test","seconds":3.438,"exit":0,"cmd":"agent_space/a/run.sh test_capture_mode_off -m warp.tests -s autodetect -p test_capture_mode.py"}
+{"kind":"phase","ts":"2026-12-02T01:29:43Z","phase":"test","seconds":7.845,"exit":0,"cmd":"agent_space/a/run.sh test_conditional_captures_off -m warp.tests -s autodetect -p test_conditional_captures.py"}
+{"kind":"phase","ts":"2026-12-02T01:29:56Z","phase":"test","seconds":13.581,"exit":0,"cmd":"agent_space/a/run.sh test_deterministic_graph_capture_off -m warp.tests -s autodetect -p test_deterministic_graph_capture.py"}
+{"kind":"phase","ts":"2026-12-02T01:30:00Z","phase":"test","seconds":3.301,"exit":0,"cmd":"agent_space/a/run.sh test_array_fill_capture_off -m warp.tests -s autodetect -p test_array_fill_capture.py"}
+{"kind":"phase","ts":"2026-12-02T01:30:17Z","phase":"test","seconds":17.372,"exit":0,"cmd":"agent_space/a/run.sh test_streams_off -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-02T01:32:26Z","phase":"test","seconds":128.301,"exit":0,"cmd":"agent_space/a/run.sh test_async_off -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"phase","ts":"2026-12-02T01:32:29Z","phase":"test","seconds":2.941,"exit":0,"cmd":"agent_space/a/run.sh test_mempool_off -m warp.tests -s autodetect -p test_mempool.py"}
+{"kind":"phase","ts":"2026-12-02T01:32:32Z","phase":"test","seconds":2.641,"exit":0,"cmd":"agent_space/a/run.sh test_allocator_off -m warp.tests -s autodetect -p test_allocator.py"}
+{"kind":"phase","ts":"2026-12-02T01:32:36Z","phase":"test","seconds":4.067,"exit":0,"cmd":"agent_space/a/run.sh test_allocation_tracker_off -m warp.tests -s autodetect -p test_allocation_tracker.py"}
+{"kind":"phase","ts":"2026-12-02T01:32:44Z","phase":"test","seconds":7.582,"exit":0,"cmd":"agent_space/a/run.sh test_tape_off -m warp.tests -s autodetect -p test_tape.py"}
+{"kind":"phase","ts":"2026-12-02T01:36:48Z","phase":"test","seconds":244.092,"exit":0,"cmd":"agent_space/a/run.sh test_large_off -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T01:36:51Z","phase":"test","seconds":3.085,"exit":0,"cmd":"agent_space/a/run.sh test_multigpu_off -m warp.tests -s autodetect -p test_multigpu.py"}
+{"kind":"phase","ts":"2026-12-02T01:36:54Z","phase":"test","seconds":2.486,"exit":0,"cmd":"agent_space/a/run.sh test_peer_off -m warp.tests -s autodetect -p test_peer.py"}
+{"kind":"phase","ts":"2026-12-02T01:36:59Z","phase":"test","seconds":4.641,"exit":0,"cmd":"agent_space/a/run.sh test_hip_alloc_cache_off -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T01:37:17Z","phase":"test","seconds":18.366,"exit":0,"cmd":"agent_space/a/run.sh test_torch_off -m warp.tests -s autodetect -p test_torch.py"}
+{"kind":"phase","ts":"2026-12-02T01:40:51Z","phase":"test","seconds":161.904,"exit":0,"cmd":"agent_space/a/run.sh async_on_rerun -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"phase","ts":"2026-12-02T01:43:37Z","phase":"test","seconds":165.405,"exit":0,"cmd":"agent_space/a/run.sh async_off_rerun -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"session","ts":"2026-12-02T01:45:48Z","epoch":1796175948.192576,"event":"end","platform":"linux-gfx942"}
