@@ -481,3 +481,11 @@
 {"kind":"phase","ts":"2026-12-02T04:37:44Z","phase":"test","seconds":4.245,"exit":0,"cmd":"agent_space/scripts/run.sh oom3 -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
 {"kind":"phase","ts":"2026-12-02T04:52:48Z","phase":"test","seconds":528.089,"exit":0,"cmd":"agent_space/scripts/run.sh tiledebug -m warp.tests -s autodetect --warp-debug -p test_tile*.py"}
 {"kind":"session","ts":"2026-12-02T05:07:12Z","epoch":1796188032.707044,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-02T04:58:01Z","epoch":1796187481.378446,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-02T05:00:56Z","phase":"compile","seconds":44.804,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-02T05:02:18Z","phase":"compile","seconds":0.028,"exit":1,"cmd":"python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o /var/lib/jenkins/fleet/jobs/mi355-20261201-205158-warp115-porter14/wheel"}
+{"kind":"phase","ts":"2026-12-02T05:02:26Z","phase":"compile","seconds":2.81,"exit":0,"cmd":"python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o /var/lib/jenkins/fleet/jobs/mi355-20261201-205158-warp115-porter14/wheel /var/lib/jenkins/fleet/jobs/mi355-20261201-205158-warp115-porter14/moat/projects/warp-1.15/src"}
+{"kind":"phase","ts":"2026-12-02T05:02:46Z","phase":"test","seconds":4.341,"exit":0,"cmd":"agent_space/run.sh streams -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-02T05:03:03Z","phase":"test","seconds":12.779,"exit":0,"cmd":"agent_space/run.sh det -m warp.tests -s autodetect -p test_deterministic_scatter.py"}
+{"kind":"phase","ts":"2026-12-02T05:03:57Z","phase":"compile","seconds":45.173,"exit":0,"cmd":"agent_space/build_old.sh"}
+{"kind":"session","ts":"2026-12-02T05:07:33Z","epoch":1796188053.291317,"event":"end","platform":"linux-gfx950"}

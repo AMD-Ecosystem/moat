@@ -4052,3 +4052,104 @@ Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB, imag
 - `python3 utils/jargon.py --port warp-1.15`: clean (full clone, not shallow; local `release-1.15` from `origin/release-1.15`). Docs: `docs/user_guide/installation.rst` +26 lines against `release-1.15` (the ROCm build); the cache in `docs/deep_dive/allocators.rst`.
 - CUDA gate: not repeated. "CUDA compile check (mi355), 0fb695ee" covers it; `68bad3ab` changes one line inside `#if WP_ENABLE_HIP` and `5d567180` only a HIP test file.
 - C++ examples: not run. Earlier gfx90a validators did not run them.
+## Porting session 14 (2026-12-02, linux-gfx950 MI355X, porter): CUDA expectations of two fork tests
+
+Requested by jeff Daily, answering "Coordinator: V100 CUDA run of the fork at 5d567180". Lock taken with `set-state warp-1.15 linux-gfx950 porting` from `review-passed` (no warning, no takeover). Tests only; no native or Python library line changed. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept (amd-smi GPU 0, no process on it before the runs); `ulimit -c 0` on every GPU run. Background process recorded: the library build's `setsid` group 2865353, which exited on its own; nothing was killed. No GitHub write. The validators' records at `5d567180` were not touched.
+
+### Commit
+`5c29fd52943916f920ceab0f8e20ed75726c4dd0` `[ROCm] Fix the CUDA expectations of two stream and scatter tests` (title 64 characters; `-s`; "Authored with Claude.", no trailer; Test Plan with literal commands), on `release/1.15.0.amd0`, pushed `5d567180..5c29fd52`. Two files, +10/-1. `[ROCm]` because the added lines name HIP (`device.is_hip`).
+
+### 1. `test_atomic_double_deterministic_large` (`warp/tests/deterministic/test_deterministic_scatter.py`)
+`if not device.is_hip: test.skipTest(...)` at the top of the test body, so the registration (and the id `test_atomic_double_deterministic_large_cuda_0`) is the same on every platform. Reason text: "On CUDA, CUB's ReduceByKey is not bit-exact across runs at this size: 5 to 14 of 64 float64 outputs differed between runs, relative difference up to 5e-16, on a V100". On HIP the body is unchanged (2^22 float64, 8 runs bit-exact), and it covers `rocprim::deterministic_reduce_by_key` in `run_to_run_reduce_by_key` (`warp/native/deterministic.cu:213-245`).
+
+### 2. `test_wait_stream_event_external_rerecord` (`warp/tests/cuda/test_streams.py`)
+**Why CUDA refuses the old scenario.** The capture did: `inc(a)` on the capturing stream, `record_event(e, external=True)`, `stream2.wait_stream(stream)` (fork), `inc(b)` on stream2, `stream3.wait_stream(stream2, event=e, external=True)`, `wait_event(e, external=True)`, `sum`, `wp.wait_stream(stream3)`. stream3 was never forked into the capture. In `wp_cuda_stream_wait_stream` (`warp.cu:3807`) the external flag applies per stream: stream2 is capturing, so `e` is recorded with `CU_EVENT_RECORD_EXTERNAL`; stream3 is not, so it waits with the default flag. The V100 error is 905 `cudaErrorStreamCaptureIsolation` ("dependency created on uncaptured work in another stream"), raised in `wp_cuda_stream_wait_stream`, which is the error for a capturing stream that waits on work outside the capture. The only call that fits is the last `wp.wait_stream(stream3)`, where the capturing stream waits on an event recorded on stream3. So on CUDA, stream3's wait on the externally recorded `e` did not join stream3 to the capture (an external record is an event-record node, not a capture dependency a stream can join through), and stream3 was still outside the capture at the last call. The per-step CUDA behavior is inferred from the error code and its location, not observed: `rr.cu` below confirms it on a V100.
+
+**What HIP does** (`agent_space/rr/rr.hip`, source below; ROCm 10.2, HIP 7.17, MI355X; the same calls as the test without Warp; thread-local and global capture modes, record flag of step 5 external and default, stream3 joined first or not, 8 cases): a default `hipStreamWaitEvent(s3, e)` from a non-capturing stream on an event whose last record was inside the capture **joins s3 to the capture whether that record was external or not** (`s3` status `none` before, `active` after), every call returns `hipSuccess`, and the capture ends with a graph (5 nodes with the external record, 4 with the default). So HIP accepts the capture CUDA refuses, because HIP joins through an externally recorded event and CUDA does not.
+
+**Choice: restructure, not assert the refusal.** The test exists for `note_event_record()` in `wp_cuda_stream_wait_stream` (F8, session 6): wait_stream records the event again on stream2, and the later external waits must see that record. A stream outside the capture is not part of that. The new line `stream3.wait_stream(stream)` right after `stream2.wait_stream(stream)` forks stream3 into the capture first. Then both of wait_stream's flags are external (both streams capture), and every wait is inside one capture, which CUDA accepts (session 6's evt3 table: an external wait on an event recorded with the external flag on another stream of the capture is `cudaSuccess` on CUDA, without an in-graph edge). On HIP the re-recorded event now goes through two substituted waits (stream3's inside wait_stream and the capturing stream's `wait_event`), both default waits because the record is in the same capture. Asserting 905 on CUDA would have pinned a CUDA error path and kept testing a scenario that only HIP's leniency lets through. The comment in the test says why stream3 joins first. The CUDA checks are unchanged: no "error" on stderr, `a == 3`, `b == 3`, equal node counts for the re-recorded and the separate event through `cuGraphGetNodes`; the `inc(b)` -> `sum` path and `c == 6` remain HIP-only (on CUDA the external waits add no edge, and stream3 rejoins only after `sum`).
+
+**The restructured test still catches the defect it was written for.** The library at `0921702f` (the commit before `2e9cce05`, the in-capture wait fix), built in a scratch worktree with the new `test_streams.py` copied in, `python -m unittest -v warp.tests.cuda.test_streams -k rerecord` from that tree: **segmentation fault inside the capture, 3 of 3 runs** (exit 139; stderr is redirected by the test's `StdErrCapture` there, so there is no trace). Session 6 recorded the old test failing on that library with error 2 (out of memory in `wp_cuda_stream_wait_event`). The crash is evt3's "external record, external wait" row, now reached through stream3's wait inside wait_stream.
+
+### Build (fresh full clone with LFS, ROCm 10.2)
+- Job venv: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" numpy==1.26.4 wheel ruff usd-core`; `python -m rocm_sdk version` 10.2.0.
+- `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src` at `5d567180` (not shallow), local `release-1.15` from `origin/release-1.15`; 67 LFS files, all content (`git lfs ls-files` all `*`), `git lfs fsck` OK. git-lfs's stock `pre-push` replaced by `protect-fork`.
+- Under `utils/timeit.sh warp-1.15 compile`: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath` ("Warp build succeeded", `--offload-arch=gfx950` only), then `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/wheel <src>` at the edited tree: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,225,398 bytes, sha256 `b8a3e306e235afaca6922362ef0861501443d9ea3284e5473b5fbc898f05a7a2` (host build). Installed with `--force-reinstall --no-deps`; the installed `warp.so` equals the tree's (sha256 `60cd3bbacb7bc2bb...`), and the installed copies of both test files equal the committed ones.
+
+### Runs (installed wheel; cwd `<job>/run`, outside the tree; `warp.__file__` asserted in site-packages; fresh `WARP_CACHE_PATH` per run; `agent_space/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`)
+| run | result |
+|---|---|
+| `-m warp.tests -s autodetect -p test_streams.py` | **Ran 30, OK (skipped=3)**; `test_wait_stream_event_external_rerecord_cuda_0 ... ok`; the 7 expected error-906 lines (as at `5d567180`) |
+| `-m warp.tests -s autodetect -p test_deterministic_scatter.py` | **Ran 30, OK**; `test_atomic_double_deterministic_large_cuda_0 ... ok` (ran, not skipped) |
+| `-m unittest -v warp.tests.cuda.test_streams -k rerecord -k cross_stream`, 5 fresh processes | 5 of 5 OK |
+| `-m unittest -v warp.tests.deterministic.test_deterministic_scatter -k large`, 3 fresh processes | 3 of 3 `... ok` |
+| restructured rerecord test against the `0921702f` library | SIGSEGV 3 of 3 (above) |
+
+Content gates: `python3 utils/jargon.py --port warp-1.15` clean (full clone); `utils/prose.py` and `jargon.py -` clean on the commit message; `audit-commits warp-1.15` does not list `5c29fd52`; ruff 0.15.9 (the version `.pre-commit-config.yaml` pins) `format --check` and `check` clean on both files; ASCII only. `git status --porcelain --untracked-files=no` empty at `5c29fd52`.
+
+### CUDA expectations, for the coordinator's V100 rerun of both files
+```
+python -m warp.tests -s autodetect -p test_streams.py
+python -m warp.tests -s autodetect -p test_deterministic_scatter.py
+```
+- `test_atomic_double_deterministic_large_cuda_0`: **skipped**, reason "On CUDA, CUB's ReduceByKey is not bit-exact across runs at this size: 5 to 14 of 64 float64 outputs differed between runs, relative difference up to 5e-16, on a V100". The rest of `test_deterministic_scatter.py` as before.
+- `test_wait_stream_event_external_rerecord_cuda_0`: **passes**: the capture ends without error, no "error" on stderr, `a == 3`, `b == 3` after 3 replays for both the re-recorded and the separate event, and equal node counts from `cuGraphGetNodes`. `c` and the edge are not checked on CUDA. If CUDA still raises (905 or other), the premise above is wrong: record the error and the call it names.
+- Optional, to confirm the per-step CUDA semantics behind the comment and the candidate below: `rr.cu` (the source below with `hip` replaced by `cuda` and `#include <cuda_runtime.h>`; compiled here with `/usr/local/cuda/bin/nvcc -arch=sm_70 -O2 -w -o rr_cuda rr.cu`, it builds). Run `./rr_cuda threadlocal external nojoin` and `./rr_cuda threadlocal external join` (and `plain` in place of `external`). Expected from the inference: `external nojoin` prints `s3 after step 5: none`, then 905 (`cudaErrorStreamCaptureIsolation`) at the final `cudaStreamWaitEvent(s, e3, 0)` or at end capture; `plain nojoin` joins (`active`, no error); both `join` cases have no error.
+
+### For jeff (decisions, nothing filed)
+1. **Candidate rocm-bug-report deferral (HIP leniency): HIP joins a stream to a capture through an event recorded with `hipEventRecordExternal`.** Suggested id `hip-wait-on-external-captured-event-joins-stream`. Repro: `rr.hip` below, `./rr threadlocal external nojoin`: `hipStreamWaitEvent(s3, e, 0)` from a non-capturing `s3`, where `e` was last recorded in the active capture with `hipEventRecordExternal`, puts `s3` into the capture, and the capture that joins `s3` back ends with a graph. CUDA (V100, driver 575.57.08, through Warp) fails the equivalent capture with 905. Consequence: code that relies on this passes on ROCm and fails on CUDA, as this test did. The per-step CUDA side is inferred (above); the coordinator's `rr.cu` run would confirm it before anything is filed. Not registered with `deferred.py`, per the dispatch.
+2. **Upstream-relevant: Warp's `RUN_TO_RUN` deterministic mode is not run to run on CUDA for float64 at 2^22 elements.** `docs/user_guide/deterministic_execution.rst:80-82` says `RUN_TO_RUN` results "are reproducible across repeated runs on the same GPU architecture"; the coordinator's V100 measurement (3 of 3 runs, 5 to 14 of 64 outputs differing by up to 5e-16 relative) contradicts that for the raw-scalar path, where `cub::DeviceReduce::ReduceByKey` reduces float64 (float32 goes through the binned accumulator). That is an NVIDIA/warp issue candidate (upstream's CUDA code, unchanged by the fork). The fork's own comment above `run_to_run_reduce_by_key` (`deterministic.cu:213`, "CUB's ReduceByKey gives that") states the opposite of the measurement. Correcting it is a comment-only change in a native file, outside this tests-only round, so it is left as it is; it should be fixed in a later round (an inert delta), or the upstream answer awaited first.
+
+### Reproducer `rr.hip` (container-local at `agent_space/rr/`; source here so it survives)
+Build `hipcc --offload-arch=gfx950 -O2 -w -o rr rr.hip`; run with the SDK's `lib` on `LD_LIBRARY_PATH`: `./rr <threadlocal|global|relaxed> <external|plain> <join|nojoin>`.
+```cpp
+// Mirrors test_wait_stream_event_external_rerecord at the API level (no Warp).
+// args: threadlocal|global|relaxed  external|plain (record flag of step 5)  join|nojoin (fork s3 into the capture first)
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstring>
+__global__ void inc(float* a) { a[threadIdx.x] += 1.0f; }
+__global__ void sum(const float* a, const float* b, float* c) { c[threadIdx.x] = a[threadIdx.x] + b[threadIdx.x]; }
+static const char* cs(hipStream_t s) { hipStreamCaptureStatus st; hipError_t r = hipStreamIsCapturing(s, &st);
+    if (r != hipSuccess) return hipGetErrorName(r); return st == hipStreamCaptureStatusActive ? "active" : st == hipStreamCaptureStatusNone ? "none" : "invalidated"; }
+#define CK(x) do { hipError_t e_ = (x); printf("  %-62s -> %s\n", #x, hipGetErrorName(e_)); } while (0)
+int main(int argc, char** argv)
+{
+    hipStreamCaptureMode mode = hipStreamCaptureModeThreadLocal;
+    if (argc > 1 && !strcmp(argv[1], "global")) mode = hipStreamCaptureModeGlobal;
+    if (argc > 1 && !strcmp(argv[1], "relaxed")) mode = hipStreamCaptureModeRelaxed;
+    unsigned rf = (argc > 2 && !strcmp(argv[2], "plain")) ? hipEventRecordDefault : hipEventRecordExternal;
+    bool join = argc > 3 && !strcmp(argv[3], "join");
+    float *a, *b, *c; hipMalloc(&a, 256); hipMalloc(&b, 256); hipMalloc(&c, 256);
+    hipMemset(a, 0, 256); hipMemset(b, 0, 256); hipMemset(c, 0, 256);
+    hipStream_t s, s2, s3; hipStreamCreate(&s); hipStreamCreate(&s2); hipStreamCreate(&s3);
+    hipEvent_t e, e2, e3, ej; hipEventCreateWithFlags(&e, hipEventDisableTiming); hipEventCreateWithFlags(&e2, hipEventDisableTiming);
+    hipEventCreateWithFlags(&e3, hipEventDisableTiming); hipEventCreateWithFlags(&ej, hipEventDisableTiming);
+    hipDeviceSynchronize();
+    CK(hipStreamBeginCapture(s, mode));
+    inc<<<1, 64, 0, s>>>(a);
+    CK(hipEventRecordWithFlags(e, s, hipEventRecordExternal));
+    CK(hipEventRecord(e2, s)); CK(hipStreamWaitEvent(s2, e2, 0));             // stream2.wait_stream(stream)
+    if (join) { CK(hipEventRecord(ej, s)); CK(hipStreamWaitEvent(s3, ej, 0)); } // stream3.wait_stream(stream)
+    inc<<<1, 64, 0, s2>>>(b);
+    printf("  s3 before step 5: %s\n", cs(s3));
+    CK(hipEventRecordWithFlags(e, s2, rf));                                    // stream3.wait_stream(stream2, event=e, external=True)
+    CK(hipStreamWaitEvent(s3, e, join ? 0 : 0));
+    printf("  s3 after step 5: %s\n", cs(s3));
+    CK(hipStreamWaitEvent(s, e, 0));                                           // wp.wait_event(e, external=True), HIP substitution
+    sum<<<1, 64, 0, s>>>(a, b, c);
+    CK(hipEventRecord(e3, s3)); CK(hipStreamWaitEvent(s, e3, 0));             // wp.wait_stream(stream3)
+    printf("  s after step 8: %s\n", cs(s));
+    hipGraph_t g = nullptr; CK(hipStreamEndCapture(s, &g));
+    size_t nn = 0; if (g) hipGraphGetNodes(g, nullptr, &nn);
+    printf("  graph %p nodes=%zu, s3 after end: %s\n", (void*)g, nn, cs(s3));
+    return 0;
+}
+```
+(In the `join` case the probe waits on step 5 with the default flag, as HIP's substitution does; Warp's stream3 wait there is external on CUDA.)
+
+### Stage
+Fork pushed, `advance-head warp-1.15 5c29fd52...` from inside `porting`, then `set-state ... ported` (lock released); `next-task linux-gfx950` hands the project to the reviewer. `reviewed_sha` stays `5d567180`, and every platform's `validated_sha` (`5d567180` on gfx950, `b2bb767c` elsewhere) is behind the new head, so each owes a revalidation after the review.
+
+### Cleanup
+Build outputs removed from the clone with `git clean -fdX`; the scratch worktree at `0921702f` removed (`git worktree remove`) with its build; kernel caches removed. The clone stays at `5c29fd52` with no modified tracked file.
