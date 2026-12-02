@@ -3964,3 +3964,21 @@ Requested by jeff Daily. AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, wave64, 
 - CUDA gate: covered by "CUDA compile check (mi355), 0fb695ee"; `68bad3ab` changes one line inside `#if WP_ENABLE_HIP` and `5d567180` only a HIP test file (fifth and sixth review rounds). Not repeated.
 - C++ examples: not run; earlier gfx950 validators did not run them.
 - Two-GPU cases (test_peer_access in this file, test_multigpu, test_peer): skipped, one GPU visible in this job. They still need a two-GPU host.
+
+## Coordinator: V100 CUDA run of the fork at 5d567180 (2026-12-02)
+
+The owed NVIDIA runtime list, run as the fork's full suite. CUDA wheel of the fork at `5d567180` built on the mi355 host (job `warp115-cudawheel`: `python build_lib.py --cuda-path /usr/local/cuda -j 64`, CUDA 12.8, libmathdx 0.3.1 linked statically, native sm_52 to sm_120 including sm_70, wheel sha256 `3bbecea6...7935e`), run on a Tesla V100-SXM2-32GB (driver 575.57.08) in bounded `srun` jobs, fresh venv with numpy, usd-core (and Pillow for the reruns), fresh `WARP_CACHE_PATH`. Banner: CUDA Toolkit 12.8, Driver 12.9, `sm_70, mempool enabled`; `wp.config.enable_hip_alloc_cache` is True but inert on CUDA.
+
+`python -m warp.tests -s autodetect`: **Ran 8131 tests in 892.6 s, FAILED (failures=5, errors=5, skipped=75).** Each failing file was rerun alone on the fork wheel and on upstream `warp-lang==1.15.0` (PyPI) with its own test files:
+
+| test | fork | upstream 1.15.0 | class |
+|---|---|---|---|
+| `test_clang_cuda` (4 tests) | error 218 "a PTX JIT compilation failed" | same 4 errors | pre-existing on this V100 setup |
+| `test_capture_mode` `test_relaxed_allows_capture_unsafe_runtime_call`, `test_thread_local_rejects_capture_unsafe_runtime_call` | `cudaFree(0)` error 35; RuntimeError not raised | same 2 failures | pre-existing (the test's own runtime library load on this node) |
+| `example_tile_mlp`, `example_particle_repulsion` | Pillow missing in the suite run; pass with Pillow | pass with Pillow | environment |
+| `test_deterministic_scatter` `test_atomic_double_deterministic_large` (fork-added, `1262676f`) | fails 3 of 3 alone: 5 to 14 of 64 outputs differ between runs, max relative difference 5e-16 | test not in upstream | **fork test fails on CUDA** |
+| `test_streams` `test_wait_stream_event_external_rerecord` (fork-added) | error 905 "dependency created on uncaptured work in another stream" at capture end (`wp_cuda_stream_wait_stream`) | test not in upstream (upstream `test_streams`: 24 OK) | **fork test fails on CUDA** |
+
+Passing items from the owed lists: `test_texture_mipmap_matches_cpu`, `test_readback_during_capture` and `test_legacy_stream_wait_during_capture` (906 on CUDA as expected), `test_radix_sort_pairs_float_bit_range` (CPU and CUDA), `test_tile_oob` (5), the three float `test_tile_matmul_fragment_shapes` tests (bf16 skipped, sm_70), the cluster tests a V100 can run, `test_bvh`, `test_mesh_query_aabb`, `test_graph`, `test_tile_struct`, `example_diffray` (with usd-core). `test_hip_alloc_cache`: all 11 skip on CUDA.
+
+The deterministic-large failure is CUDA's own `cub::DeviceReduce::ReduceByKey` path (the fork's CUDA branch forwards to it unchanged; the HIP branch uses `rocprim::deterministic_reduce_by_key`), so the test shows an upstream CUDA property, not a fork regression in CUDA code; the fork's test must not assert it on CUDA. Both fork-added tests need a fix round.
