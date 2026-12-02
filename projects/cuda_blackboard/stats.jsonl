@@ -57,3 +57,4 @@
 {"kind":"phase","ts":"2026-12-01T22:59:51Z","phase":"test","seconds":66.809,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261201-145237-val3-cuda-blackboard-w32-prompt/scripts/matrix.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261201-145237-val3-cuda-blackboard-w32-prompt/ws_val val"}
 {"kind":"phase","ts":"2026-12-01T23:00:45Z","phase":"test","seconds":11.535,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261201-145237-val3-cuda-blackboard-w32-prompt/scripts/neg_hip.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261201-145237-val3-cuda-blackboard-w32-prompt/ws_val"}
 {"kind":"session","ts":"2026-12-01T23:02:12Z","epoch":1796166132.61378,"event":"end","platform":"linux-gfx1201"}
+{"kind":"session","ts":"2026-12-02T17:28:57Z","epoch":1796232537.006235,"event":"start","platform":"linux-gfx950"}
