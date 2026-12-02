@@ -1160,3 +1160,15 @@ Windows build and test evidence at e52151a, as reported by the porting session (
 Records fixed in place:
 - The `## Lesson for cuda-to-rocm: ... cudnn.benchmark ...` section attributed the whole epoch-1 times (11-22 min, 36 min, 1h37m) to MIOpen tuning; the gfx90a evidence (commit 1361811e) says epoch 1 was "MIOpen exhaustive search ... plus Inductor/Triton compile". Reworded to "mostly in this tuning (the epoch-1 times also include the script's torch.compile/Triton compile)". It also presented `--deterministic` as benchmark-off only; the evidence says it is benchmark off plus deterministic algorithms, now stated. The lesson is otherwise supported by its evidence and is fit to promote.
 - Jeff's 2026-12-02 ruling (a) on the Windows question was not recorded; added above.
+
+## Validation 2026-12-02 (windows-gfx1151, e52151a, under Jeff Daily's ruling (a))
+
+Same laptop, SDK and build tree as the de22f7c Windows validation above (TheRock SDK at D:/Develop/TheRock/.venv/.../_rocm_sdk_devel, AMD clang 23.0.0git for the HIP library, MSVC 19.44 host). Fork clone at e52151a, no modified tracked files.
+
+- Configure without the override: `cmake -U OIDN_DEVICE_HIP_COMPILER -S projects/oidn/src -B projects/oidn/src/build` resolved `OIDN_DEVICE_HIP_COMPILER` to `<sdk>/lib/llvm/bin/clang++.exe`. A fresh configure in an empty directory with only `-DROCM_PATH` (plus TBB and ISPC locations) also exited 0 with the same cache value; the reviewer repeated it independently (`agent_space/oidn-rev/b`).
+- `cmake --build projects/oidn/src/build -j 12`: exit 0, 0 warnings; the HIP sub-build reported its library up to date (the resolved compiler path is the one the de22f7c build used through the cache variable, so no object changed).
+- `oidnTest.exe --device hip "~[multi_filter]~[size]"` (same exclusions as the de22f7c run: the 3001/3000 multi-filter sections and 8192x4320 allocate several GB of this APU's system RAM): all 18 test cases passed in two runs, 2581 and 2566 assertions. The count varies run to run because `progressCallback` (apps/oidnTest.cpp:1422-1428) makes three REQUIREs per progress callback and the number of callbacks depends on timing (de22f7c's runs: 2638); the per-case XML of the second run shows the variation only in "progress monitor" (330).
+- `oidnTest.exe --device cpu`: All tests passed (1820 assertions in 20 test cases).
+- Not repeated: the 57-case CPU-vs-HIP differential; no compiled object changed from the de22f7c build it ran on.
+
+Linux platforms: the delta adds a third `PATH_SUFFIXES` entry after `llvm/bin`, which every Linux validation resolved (`$ROCM_PATH/llvm/bin/clang++`), so Linux selects the same compiler and builds the same objects; carried forward as binary-equiv with host check. CUDA no-regression (nvcc on mi355): the change is inside `if(OIDN_DEVICE_HIP)`, so a CUDA build does not evaluate it; de22f7c's nvcc result stands.
