@@ -50,6 +50,8 @@ ENTRY_FILES = (
 # Files that carry a generated table of contents: the entry files and the long recipes.
 TOC_FILES = ENTRY_FILES + ("strategy-a-cmake.md", "strategy-b-torch.md", "no-hip-equivalent.md")
 
+# The generated index of every entry above; SKILL.md points to it.
+INDEX_FILE = "index.md"
 INDEX_MARKS = ("<!-- index:begin -->", "<!-- index:end -->")
 TOC_MARKS = ("<!-- toc:begin -->", "<!-- toc:end -->")
 MAX_TITLE = 90
@@ -140,8 +142,8 @@ def render(repo):
         path = skill / "references" / name
         text = read(path)
         out[path] = replace_region(text, TOC_MARKS, toc_text(text), name)
-    path = skill / "references" / "index.md"
-    out[path] = replace_region(read(path), INDEX_MARKS, index_text(skill), "index.md")
+    path = skill / "references" / INDEX_FILE
+    out[path] = replace_region(read(path), INDEX_MARKS, index_text(skill), INDEX_FILE)
     return out
 
 

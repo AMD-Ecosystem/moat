@@ -196,7 +196,11 @@ unusable. Head dims up to 256 are fine; above 512 the dispatcher finds no kernel
 to the math path. VAEs with single-head spatial attention over the full channel count (head
 dim 512) hit it. Rerun the call under `with sdpa_kernel([SDPBackend.MATH])` to tell it from a
 real fault, and route such calls to the math path, chunked if the [L, L] matrix is large.
-(Matrix-Game)
+torch 2.15.0 and later cap AOTriton SDPA at head dim 256 on every gfx11 GPU, so these head dims
+fall back to the math path correctly; upgrading is the fix. torch 2.14.x from
+download.pytorch.org (2.14.1+rocm7.2) has no cap and no error either: the broken kernel runs and
+returns NaN or unrelated output at head dims 384 and 512, so a silent wrong VAE decode on gfx11
+with that torch is this bug. (Matrix-Game)
 
 **flash-attn 2.8.3's Triton AMD backward reads `dout` with `out`'s strides.** In flash-attn
 2.8.3.post2's Triton AMD backend (the RDNA path, `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`), the
@@ -526,13 +530,16 @@ throw helper that hip-clang rejects. Include `<cuda/std/cmath>` and `<cuda/std/f
 explicitly where the sources relied on CCCL including them transitively (`cuda::std::abs(float)`
 is otherwise ambiguous). (autoware_universe)
 
-**torchaudio's RNN-T loss and CTC forced alignment run only on the CPU in ROCm builds.**
+**torchaudio's RNN-T loss and CTC forced alignment run only on the CPU in pytorch.org ROCm builds.**
 `NotImplementedError: Could not run 'torchaudio::rnnt_loss' with arguments from the 'CUDA'
 backend` (likewise `torchaudio::forced_align`) as soon as the inputs are on an AMD GPU:
-torchaudio compiles those kernels only for CUDA, and `libtorchaudio.so` in the ROCm wheels has
-no HIP code (checked 2.8.0+rocm6.4, 2.8.0a0+rocm7.12.0, 2.11.0+rocm7.2). Move the inputs to the
-CPU for these two calls, or use k2's RNN-T losses, which have a HIP build. Check before porting
-a speech project whether its default loss is torchaudio's. (wenet)
+pytorch/audio compiles those kernels only for CUDA, and `libtorchaudio.so` in the download.pytorch.org
+ROCm wheels has no HIP code (checked 2.8.0+rocm6.4, 2.11.0+rocm7.2, 2.11.1+rocm10.0). pytorch/audio
+is frozen and will not take the HIP build. AMD's TheRock torchaudio wheels (repo.amd.com, ROCm
+10.2.0 and later, built from the ROCm/audio fork) do include the HIP kernels and match the CPU
+results, so install torchaudio from there. Otherwise move the inputs to the CPU for these two
+calls, or use k2's RNN-T losses, which have a HIP build. Check before porting a speech project
+whether its default loss is torchaudio's. (wenet)
 
 **CuPy-ROCm gaps a CuPy-based port meets at run time.** `cupy.cuda.runtime.deviceSetLimit` is a stub
 that always raises hipErrorUnknown (`cupy_backends/hip/cupy_hip_runtime.h`); call
