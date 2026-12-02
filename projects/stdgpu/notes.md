@@ -2090,3 +2090,35 @@ cmake --build build-hip --parallel 64 --target all_verify_interface_header_sets
 - Result: **84/84, exit 0, 0 warnings**, 4 min 3 s wall; header sets 16/16. Not run on the GPU (this job was compile/review only; the gfx950 or gfx90a validator owns the wave64 run).
 
 **Review verdict: review-passed at d92c099.** Still owed: linux-gfx1100 recorded validation, a wave64 validation, the windows gate, and the clang 22 run from the diagnosis's not-done list.
+
+## Validation 2026-12-02 (linux-gfx1100) -- FULL GPU PASS at d92c099
+
+**Platform:** AMD Radeon Pro W7800 48GB, gfx1100, wave32. `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept).
+**Toolchain:** ROCm 10.1.0 (image pip SDK, `rocm-sdk path --root`), HIP 7.16.26385, AMD clang 24.0.0git (d6f6cb691863), hipcc as the CXX compiler, CMake 3.31.6, Ninja, GNU 13.3.0 host. amdgpu driver 7.1.9.
+**Source:** fresh clone of `AMD-Ecosystem/stdgpu` at `projects/stdgpu/src`, detached at `d92c0998dafa7e424b1974175878e924b73314e9` (= head_sha); `git status --porcelain` empty.
+
+Configure follows upstream's `tools/backend/configure_hip.sh` (warnings as errors, header-set verification), plus the arch, tests and examples:
+
+```bash
+export ROCM_PATH=$(rocm-sdk path --root); export LD_LIBRARY_PATH=$ROCM_PATH/lib:$LD_LIBRARY_PATH
+cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=bin \
+  -DSTDGPU_BACKEND=STDGPU_BACKEND_HIP -DSTDGPU_COMPILE_WARNING_AS_ERROR=ON \
+  -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON -DCMAKE_CXX_COMPILER=hipcc \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DSTDGPU_BUILD_TESTS=ON -DSTDGPU_BUILD_EXAMPLES=ON \
+  -DSTDGPU_BUILD_BENCHMARKS=OFF -DCMAKE_PREFIX_PATH=$ROCM_PATH
+cmake --build build --parallel 32 --target all_verify_interface_header_sets
+cmake --build build --parallel 32
+ulimit -c 0
+timeout --signal=TERM --kill-after=30 900 build/bin/teststdgpu        # runs 1 and 2
+for i in $(seq 20); do timeout --signal=TERM --kill-after=30 120 \
+  build/bin/teststdgpu --gtest_filter=stdgpu_vector.simultaneous_push_back_and_pop_back; done
+```
+
+- **Build:** header sets 16/16, exit 0. Full build 54/54, exit 0, **0 warnings** under `-Werror`, 178 s wall.
+- **Full suite run 1:** **702/702 PASS**, gtest 48.5 s (48.8 s wall), 0 leaks (device 184538/184538, host 180605/180605).
+- **Full suite run 2:** **702/702 PASS**, gtest 49.5 s (49.7 s wall), same leak counts, 0 leaks.
+- `stdgpu_vector.simultaneous_push_back_and_pop_back` inside the full runs: 5 ms each; `stdgpu_deque.simultaneous_push_back_and_pop_back`: 5 ms each.
+- **`stdgpu_vector.simultaneous_push_back_and_pop_back` x20 in a row** (`timeout 120` each): **20/20 PASS**, every exit 0, 53-57 ms per test. At 5e660960 this test hung on every run on this platform and toolchain (2026-12-01 entry).
+- **Jargon:** `python3 utils/jargon.py --port stdgpu` clean. **Docs:** HIP build documented in `docs/getting_started/building_from_source.md` (unchanged). **CUDA gate:** not rerun; recorded at d92c099 on 2026-12-02 (nvcc 12.8, PASS).
+
+**Verdict:** linux-gfx1100 completed at d92c099. This satisfies the wave32 gate at the new head.
