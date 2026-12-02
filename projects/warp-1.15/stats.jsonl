@@ -394,3 +394,16 @@
 {"kind":"phase","ts":"2026-12-02T02:44:02Z","phase":"test","seconds":1.361,"exit":0,"cmd":"agent_space/s/run.sh test_allocation_tracker_off -s autodetect -p test_allocation_tracker.py"}
 {"kind":"phase","ts":"2026-12-02T02:44:09Z","phase":"test","seconds":7.467,"exit":0,"cmd":"agent_space/s/run.sh test_graph_off -s autodetect -p test_graph.py"}
 {"kind":"phase","ts":"2026-12-02T02:44:13Z","phase":"test","seconds":3.626,"exit":0,"cmd":"agent_space/s/run.sh test_streams_off -s autodetect -p test_streams.py"}
+{"kind":"session","ts":"2026-12-02T02:51:39Z","epoch":1796179899.471518,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-02T02:54:30Z","phase":"compile","seconds":50.698,"exit":0,"cmd":"bash agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi355-20261201-184735-warp115-reviewer9/moat"}
+{"kind":"phase","ts":"2026-12-02T02:54:56Z","phase":"test","seconds":3.224,"exit":0,"cmd":"agent_space/runtest.sh cache-on test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T02:54:58Z","phase":"test","seconds":2.147,"exit":0,"cmd":"agent_space/runtest.sh cache-off test_hip_alloc_cache.py WARP_ENABLE_HIP_ALLOC_CACHE=0"}
+{"kind":"phase","ts":"2026-12-02T02:54:59Z","phase":"test","seconds":1.187,"exit":0,"cmd":"agent_space/runtest.sh test_allocation_tracker-1 test_allocation_tracker.py WARP_ENABLE_HIP_ALLOC_CACHE=1"}
+{"kind":"phase","ts":"2026-12-02T02:55:01Z","phase":"test","seconds":1.167,"exit":0,"cmd":"agent_space/runtest.sh test_allocation_tracker-0 test_allocation_tracker.py WARP_ENABLE_HIP_ALLOC_CACHE=0"}
+{"kind":"phase","ts":"2026-12-02T02:55:02Z","phase":"test","seconds":0.977,"exit":0,"cmd":"agent_space/runtest.sh test_mempool-1 test_mempool.py WARP_ENABLE_HIP_ALLOC_CACHE=1"}
+{"kind":"phase","ts":"2026-12-02T02:55:03Z","phase":"test","seconds":0.95,"exit":0,"cmd":"agent_space/runtest.sh test_mempool-0 test_mempool.py WARP_ENABLE_HIP_ALLOC_CACHE=0"}
+{"kind":"phase","ts":"2026-12-02T02:58:09Z","phase":"test","seconds":158.843,"exit":0,"cmd":"bash agent_space/fg_loop.sh 30 pkg"}
+{"kind":"phase","ts":"2026-12-02T02:59:52Z","phase":"test","seconds":96.866,"exit":0,"cmd":"bash agent_space/fg_loop.sh 20 old"}
+{"kind":"phase","ts":"2026-12-02T03:02:01Z","phase":"test","seconds":121.947,"exit":0,"cmd":"bash agent_space/fg_loop.sh 30 pkg"}
+{"kind":"phase","ts":"2026-12-02T03:06:21Z","phase":"test","seconds":245.807,"exit":0,"cmd":"bash agent_space/fg_loop.sh 50 pkg r3"}
+{"kind":"session","ts":"2026-12-02T03:10:45Z","epoch":1796181045.865932,"event":"end","platform":"linux-gfx950"}
