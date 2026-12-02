@@ -4641,3 +4641,36 @@ One limit, not this test's concern: in-capture allocations from the same allocat
 
 ### Stage and cleanup
 `advance-head` to `97aa34bd`, then `ported`. The validators' records were not touched. The scratch worktrees (mutation, `c3`) were removed, kernel caches deleted, and build outputs cleaned with `git clean -fdX`. The clone is detached at `97aa34bd` with no modified tracked file.
+
+## CUDA compile check (mi355), 97aa34bd
+
+Requested by jeff Daily. No GPU was touched (the CUDA build finds no NVIDIA driver here; the one Python load ran with `HIP_VISIBLE_DEVICES=`, `CUDA_VISIBLE_DEVICES=` and `ROCR_VISIBLE_DEVICES=` empty). No lock was taken and no state changed (a reviewer holds the lock concurrently). Nothing changed in the fork: `git status --porcelain --untracked-files=no` is empty in both worktrees. Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `97aa34bd` (= `release/1.15.0.amd0` tip per `git ls-remote`), with a worktree at `0fb695ee` (base, the last nvcc-checked head). Toolchain: nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3, CMake 3.31.6, Ninja, job venv Python 3.11. `git diff --stat 0fb695ee 97aa34bd -- warp/native`: `warp.cu` (`68bad3ab` F2, one line, and `4265a0e6`, the small-block stagger) and `deterministic.cu` (`97aa34bd`, comment only).
+
+**Verdict: no CUDA break, no new warning, and no CUDA-side difference beyond line-number shifts and the deterministic.cu comment.** Every preprocessed CUDA unit is identical after `__LINE__` normalization, all 13 objects have identical SASS and size, and the exported symbol set is unchanged. Nothing unintended was found, so there is nothing to report against a file and line.
+
+### 1. Builds (`agent_space/cc/build.sh`, as in the 0fb695ee check, `-j 64` / `--parallel 64` per tree, two trees concurrently within `MAX_JOBS` 128, under `utils/timeit.sh warp-1.15 compile`)
+| Build | 97aa34bd | 0fb695ee |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64` | "Warp build succeeded", exit 0 | "Warp build succeeded", exit 0 |
+| `cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` | configures, exit 0 | configures, exit 0 |
+| `cmake --build _build/cmake --parallel 64` | 39 steps, exit 0, no warning | 39 steps, exit 0, no warning |
+
+build_lib's diagnostic lines are identical for head and base after path normalization: 13 nvcc "offline compilation for architectures prior to 75" lines and 2 "Could not find or load the NVIDIA CUDA driver" lines, as in every earlier check. Host `.cpp` units compile with `-Werror`. The CMake configure warning is the unused `-DPython_EXECUTABLE` the script passes. The two `exit 127` compile lines in `stats.jsonl` at 08:31:33 are my first launch with a relative script path (timeit changes directory); nothing ran.
+
+### 2. Preprocessed CUDA units (warp-1.14 `cuda_pp.sh`, verbatim, sm_90, no libmathdx), `0fb695ee` -> `97aa34bd`
+Normalization as in the 0fb695ee check (strip the outdir prefix, replace the `__LINE__` value after `"tree/warp/native/<file>", ` with `L`). All 14 `.cu` files preprocess at both revisions; 13 compile to objects (`apic.cu` is included by `warp.cu`).
+- **`apic`:** byte-identical, device and host.
+- **`bvh`, `bvh_cubql`, `hashgrid`, `mesh`, `reduce`, `runlength_encode`, `scan`, `sort`, `sparse`, `volume`, `volume_builder`, device and host:** identical after stripping the outdir prefix.
+- **`deterministic`, device (`cpp1`) and host (`cpp4`):** 21 lines per pass differ, each only in a `__LINE__` value, every one shifted by +1 from base line 595 on (the comment at 213-215 grew by one line). The comment itself is removed by preprocessing.
+- **`warp`, device and host:** 243 lines per pass differ, each only in a `__LINE__` value inside `check_cuda`/`check_cu` expansions. The shift starts at base line 916 -> 931 (+15, the stagger) and ends at 6461 -> 6475 (+14, after F2's one removed line at 1154). The first shifted line is past the cache block, so every added line of `4265a0e6` (`AllocCache::offsets`/`small_misses`, the offset in `alloc_cache_alloc`, the base free in `alloc_cache_release`) and F2's `alloc_cache_round(s)` argument sit inside `#if WP_ENABLE_HIP` and contribute nothing to the CUDA units, as the porter's handoff said.
+- **Objects:** all 13 have the same size as base (`warp.o` 757,256 B, `deterministic.o` 4,937,960 B). `cuobjdump -sass` is identical for all 13. `nm -S --defined-only` with nvcc's anonymous-namespace IDs masked is identical for `warp.o` (830 symbols) and `deterministic.o` (718).
+
+### 3. Exported symbols (`nm -D --defined-only`)
+- The CMake build overwrites build_lib's `warp/bin/warp.so`, so build_lib's library was re-linked from its logged link line into `warp/bin/bl_warp.so` (its objects were still in the tree).
+- build_lib, head vs base: 2286 vs 2286, identical. CMake, head vs base: 2286 vs 2286, identical. Head's build_lib set equals head's CMake set.
+- Head `warp.so` (CMake) and `bl_warp.so`: `ldd -r` reports no undefined symbol, and both load with `ctypes.CDLL` (`wp_hip_set_alloc_cache_enabled` resolves). Sizes equal head and base: `warp.so` 229,200,336 B, `bl_warp.so` 309,143,064 B.
+
+### Not done here
+The test-file changes (`test_hip_alloc_cache.py` `test_small_blocks`, the `test_unified_memory.py` V1 branch) take their new paths only under the HIP allocation cache; on CUDA they skip or keep their old behavior. Confirming that on a real NVIDIA GPU stays on the V100 list with the earlier items.
+
+Scripts (container-local, `agent_space/cc/`): `build.sh` (from the 0fb695ee check, job count raised to 64), `cuda_pp.sh` (verbatim from warp-1.14 session 19, `diff` against the notes copy empty). The comparisons were inline shell. Recorded PIDs (`agent_space/cc/pids.txt`) all exited on their own; nothing was killed.
