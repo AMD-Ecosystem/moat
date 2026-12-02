@@ -27,3 +27,5 @@
 {"kind":"phase","ts":"2026-12-01T03:44:25Z","phase":"test","seconds":6737.266,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261130-135857-port-jitllm-prompt/scripts/classc_each.sh /var/lib/jenkins/fleet/jobs/mi300b-20261130-135857-port-jitllm-prompt/logs/cpart-02"}
 {"kind":"phase","ts":"2026-12-01T03:47:08Z","phase":"test","seconds":139.675,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261130-135857-port-jitllm-prompt/scripts/classc_each.sh /var/lib/jenkins/fleet/jobs/mi300b-20261130-135857-port-jitllm-prompt/logs/raced.txt"}
 {"kind":"session","ts":"2026-12-01T03:48:33Z","epoch":1796096913.11163,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-02T19:39:14Z","epoch":1796240354.706451,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-02T21:20:55Z","epoch":1796246455.327459,"event":"end","platform":"linux-gfx942"}
