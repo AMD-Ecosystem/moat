@@ -2041,3 +2041,52 @@ awk 'NR>1{printf "%7.1f %s\n", ($2-$1)/1000, $4}' build/.ninja_log | sort -rn | 
 - nvcc compile on mi355; fix B's CUDA side is a plain `while (!attempt()) {}` and was not compiled with nvcc here.
 - The windows gate (see the 2026-12-01 gfx90a entry).
 - A clang 22 (ROCm 7.x) run of fix B, from the diagnosis's not-done list, was not repeated here.
+
+## Review 2026-12-02 (linux-gfx950, reviewer): follow-up fix round at d92c099
+
+Scope: `22599cfd..d92c099` on `moat-port`. The merge `aa72730` is upstream-only: `git diff upstream/master aa72730` is empty (its only non-#484 content is upstream `503c63a`, #487). The reviewed delta is therefore the single commit `d92c099` (6 files, +86/-51 ignoring whitespace).
+
+No findings. What was checked, so the next reader does not redo it:
+
+- **Semantics preserved.** `_size++` / `--_size` (vector) and `_end`/`_begin` `fetch_*_mod` with the position reconstruction (deque) stay outside the helper, so size accounting is unchanged. Each attempt returns `pushed` / `popped.second`, captured by reference, and the functions return the same variables, so `push_back`, `pop_back`, `emplace_back` (forwards to `push_back`), `push_front` and `pop_front` return exactly what they did. A lock taken while the condition changed still re-checks under the lock and retries, as the old `while (!pushed)` loop did. Pre-#484 upstream (`be34e48`) is the same loop without the occupancy pre-check, so the CUDA/OpenMP behavior is upstream's plus test-before-lock.
+- **The pre-check cannot be hoisted.** `occupied()` reads `bitset::reference::operator bool`, an `atomic_ref::load` (seq_cst fences plus a `volatile` load on CUDA and HIP, `omp critical` on OpenMP), so a spin on it re-reads memory every attempt on every backend.
+- **CUDA.** `warp_convergent_retry` is a plain per-thread `while (!attempt()) {}`; no vote or `__activemask` is involved, so there are no sync-mask semantics to get wrong. Each iteration takes and releases the slot lock inside one attempt, so no thread holds a lock across iterations; with independent thread scheduling (sm_70+) this is starvation-free as before, and pre-Volta it is no worse than upstream's loop.
+- **HIP, both wave widths.** `__any(int)` is `__ockl_wfany_i32` over the active lanes (wave32 or wave64), so nothing assumes a width, and it is the same `while (__any(!done))` idiom HIP's own `amd_warp_sync_functions.h` uses (not deprecated in ROCm 10.1). Lanes of one wavefront contending for one slot lock (a push and a pop on the same slot in one wave) cannot deadlock, because no lane keeps the lock past its attempt. A call from an already-divergent region covers only the active lanes, which is correct.
+- **Nested use from unordered_map/unordered_set.** `try_insert`/`try_erase` call the excess-list `pop_back`/`push_back` inside `warp_convergent_execute` while holding bucket locks, so there `__any` sees one lane and the retry is a plain loop. That is safe: the excess-list `_size` claim happens inside the serialized body, so at most one lane per wavefront has a claimed, unfinished push/pop and no later lane of its wavefront can be the one it waits on; and the vector ops take only their own slot lock (test-before-lock), so held bucket locks never feed back into the wait. The commit message's account of these loops is accurate.
+- **Forward progress.** The diagnosis's argument holds for the code as committed: claims on a slot alternate push/pop, every claimed op belongs to a thread past its `_size` update, and only a thread whose condition holds takes the slot lock.
+- **Hygiene.** Title 58 chars, no `[ROCm]` (the vector/deque change applies to every backend; correct), AI-agent disclosure, Test Plan with literal commands, no `Co-Authored-By`/noreply trailer. `python3 utils/jargon.py --port stdgpu`: clean (needed a local `master` branch in the fork clone to resolve the range). The `## Lesson for cuda-to-rocm: lane-serialized spin loops ...` section is accurate (clang 23's "every run" is a single run, which did hang).
+
+Compile evidence from this host (no GPU run; validators own that): see the CUDA compile-check and HIP -Werror entries below.
+
+## CUDA compile-check 2026-12-02 (linux-gfx950 host, nvcc 12.8, compile-only) at d92c099 -- PASS
+
+No NVIDIA GPU on this host; compile and link only. nvcc `/usr/local/cuda-12.8/bin/nvcc` (CUDA 12.8, V12.8.93), host compiler GNU 13.3.0, Thrust 2.7.0 from the CUDA 12.8 toolkit, CMake 3.31.6, Ninja. Flags follow upstream's `tools/backend/configure_cuda.sh` (warnings as errors, header-set verification), plus tests, examples and benchmarks on and two arches:
+
+```bash
+cmake -B build-cuda -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTDGPU_BACKEND=STDGPU_BACKEND_CUDA \
+  -DSTDGPU_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON \
+  -DSTDGPU_BUILD_TESTS=ON -DSTDGPU_BUILD_EXAMPLES=ON -DSTDGPU_BUILD_BENCHMARKS=ON \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc '-DCMAKE_CUDA_ARCHITECTURES=80;90'
+cmake --build build-cuda --parallel 64
+cmake --build build-cuda --parallel 64 --target all_verify_interface_header_sets
+```
+
+- Result: **84/84 build steps, exit 0, 0 warnings** (`-Werror all-warnings` plus `-Xcompiler=-Wall,-Wextra,-Wshadow,-Wsign-compare,-Wconversion,-Wfloat-equal`), 63 s wall. All 23 `.cu` TUs compiled, including `tests/stdgpu/cuda/{vector,deque,unordered_map,unordered_set}.cu` and the benchmark/example TUs that instantiate the changed push/pop. `teststdgpu`, `benchmarkstdgpu` and all examples linked. `cuobjdump --list-elf bin/teststdgpu`: 8 sm_80 and 8 sm_90 cubins.
+- `all_verify_interface_header_sets`: 16/16, exit 0.
+- The fix's CUDA side (`stdgpu::cuda::warp_convergent_retry`, a plain retry loop) compiles clean with real nvcc. No CUDA finding.
+
+## HIP compile-check with upstream's -Werror configure 2026-12-02 (linux-gfx950, wave64, compile-only) at d92c099 -- PASS
+
+The porter's recipe omitted `-DSTDGPU_COMPILE_WARNING_AS_ERROR=ON`, which upstream's `tools/backend/configure_hip.sh` sets, so this checks the fix under it. ROCm 10.1.0 image SDK (`rocm-sdk path --root`), AMD clang 24.0.0:
+
+```bash
+cmake -B build-hip -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTDGPU_BACKEND=STDGPU_BACKEND_HIP \
+  -DSTDGPU_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON -DCMAKE_CXX_COMPILER=hipcc \
+  -DCMAKE_HIP_ARCHITECTURES=gfx950 -DSTDGPU_BUILD_TESTS=ON -DSTDGPU_BUILD_EXAMPLES=ON -DCMAKE_PREFIX_PATH=$ROCM_PATH
+cmake --build build-hip --parallel 64
+cmake --build build-hip --parallel 64 --target all_verify_interface_header_sets
+```
+
+- Result: **84/84, exit 0, 0 warnings**, 4 min 3 s wall; header sets 16/16. Not run on the GPU (this job was compile/review only; the gfx950 or gfx90a validator owns the wave64 run).
+
+**Review verdict: review-passed at d92c099.** Still owed: linux-gfx1100 recorded validation, a wave64 validation, the windows gate, and the clang 22 run from the diagnosis's not-done list.

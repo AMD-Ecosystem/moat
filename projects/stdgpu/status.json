@@ -7,23 +7,19 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:23:31Z",
-  "updated_at": "2026-12-02T19:46:03Z",
+  "updated_at": "2026-12-02T19:54:42Z",
   "head_sha": "d92c0998dafa7e424b1974175878e924b73314e9",
   "depends_on": [],
   "pr_url": "https://github.com/stotko/stdgpu/pull/484",
   "pr_number": 484,
   "pr_opened_at": "2026-06-20T00:07:15Z",
-  "porting": {
-    "arch": "linux-gfx950",
-    "since": "2026-12-02T19:46:03Z",
-    "holder": "f37838653e55"
-  },
+  "porting": null,
   "waivers": {},
   "pr_state": "merged",
   "pr_merged_at": "2026-08-06T16:04:18Z",
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 202712923,
-  "stage": "reviewing",
+  "stage": "review-passed",
   "platforms": {
     "windows-gfx1101": {
       "state": "completed",
@@ -145,7 +141,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-02T19:46:03Z",
+      "updated_at": "2026-12-02T19:54:42Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -171,10 +167,10 @@
     "at": "2026-12-01T00:46:59Z",
     "note": "squash merge of stotko/stdgpu#484"
   },
-  "reviewed_sha": "5e660960902821dbcb3b370b3e0cd2c66959bdea",
+  "reviewed_sha": "d92c0998dafa7e424b1974175878e924b73314e9",
   "porting_released": {
-    "arch": "linux-gfx1100",
-    "since": "2026-12-02T18:47:06Z",
-    "at": "2026-12-02T19:19:25Z"
+    "arch": "linux-gfx950",
+    "since": "2026-12-02T19:46:03Z",
+    "at": "2026-12-02T19:54:42Z"
   }
 }
