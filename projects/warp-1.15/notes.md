@@ -5436,3 +5436,19 @@ One kernel each for `Texture1D`/`2D`/`3D` with `dtype=float` (1 channel) and `dt
 ### Not covered
 - NVIDIA hardware was not run. The claim that CUDA picks texel 0 at the seam rests on the CUDA addressing rule and on the gfx1100 hardware agreeing with it.
 - The `amd-integeration-dev` build was not built or run.
+
+## Coordinator: V100 checks at 97aa34bd (2026-12-02)
+
+Tesla V100-SXM2-32GB, driver 575.57.08, through bounded `srun`. The fork CUDA wheel is the one built at 5d567180 (CUDA 12.8, libmathdx); "CUDA compile check (mi355), 97aa34bd" shows the CUDA objects of 97aa34bd identical to it apart from line numbers, so test files were overlaid on it.
+
+- **Test files changed at 97aa34bd** (`test_unified_memory.py` from 7c172287, `test_hip_alloc_cache.py` from 4265a0e6): `-p test_unified_memory.py` Ran 35, OK (skipped=10; the V1 test needs two GPUs and skips on this one-GPU node); `-p test_hip_alloc_cache.py` Ran 12, OK (skipped=12, including the new `test_small_blocks`, "Requires an AMD GPU with memory pool support").
+- **CLOSEST + WRAP seam (the finding in the gfx1100 hardware-sampler check):** a 64-texel float `Texture1D` whose value is its texel index, CLOSEST, WRAP, sampled at u*64 = -0.4 -0.1 0.1 0.4 0.6 63.6 64.1 64.4 64.6:
+
+```
+fork 1.15.0+rocm10.2.0  cuda:0  63 63 0  0  0 63 0  0  0
+                        cpu     63 63 63 63 0 63 63 63 0
+upstream warp-lang 1.15.0 cuda:0  63 63 0  0  0 63 0  0  0
+                          cpu     63 63 63 63 0 63 63 63 0
+```
+
+  CUDA hardware picks texel 0 in [0, 0.5) past the seam, as gfx1100's hardware sampler does; the CPU sampler (upstream code, fixed upstream in d2aa3792 / GH-1301, Warp 1.19.0) picks texel 63. So HIP GPUs that run the software sampler (gfx942, gfx950, gfx90a 3D, the Windows mipmapped fallback) differ from NVIDIA GPUs at CLOSEST + WRAP seams. Pending jeff's ruling on a backport.
