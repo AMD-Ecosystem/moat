@@ -33,7 +33,7 @@ is already there instead of appending, and adds `Promoted to <file> in <sha>.` u
 heading. An entry is a bold lead sentence or a `###` heading, followed by symptom, cause,
 fix and where it was seen (project in parentheses, ROCm version or date where the workaround
 may expire). After promoting, run `python3 utils/gen_skill_index.py`: the index in
-`SKILL.md` and each file's contents list are generated, and `check.py skills` fails when
+`references/index.md` and each file's contents list are generated, and `check.py skills` fails when
 they are stale. `python3 utils/moatlib.py lessons` lists lessons awaiting promotion.
 
 When a project's `notes.md` nears the 1 MB file check (`check.py`), move its old dated
@@ -300,6 +300,12 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   job of this platform took the lock it is re-stamped to you with a WARNING. A person
   clears a lock nobody holds with `moatlib.py port-lock <name> --release`, or moves
   it with `--take <platform>`.
+- `ported` has no way back to `porting`: `set-state <name> <platform> porting` refuses
+  (`ported` -> `reviewing` is the only transition), so another porter round asked for
+  before any review has no direct command. The legal route is the reviewer's: a
+  reviewer enters `reviewing`, records `changes-requested`, and the selector then hands
+  the project to the porter. A porter never takes the lock with `port-lock --take`
+  itself; that is a person's command. (warp-1.15)
 - A follow-up round on a project whose upstream PR merged, and whose folder is on
   `main` with no `port/<name>`, has no command that re-homes the folder before the
   porter takes the lock. `set-state <name> <platform> porting` on `main` commits the
@@ -313,6 +319,11 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   literally in the query: a write whose target it cannot read is refused, and so are
   gh aliases and extensions. `python3 utils/gh_guard.py --explain -- <gh arguments>`
   says how a call would be judged without making it.
+- `git lfs install --local` in a fork clone stops with "Hook already exists: pre-push"
+  once `protect-fork` has installed the freeze hook, and a submodule update that needs LFS
+  then leaves pointer files. Run `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init ...`,
+  then inside the LFS submodule `git lfs install --local --skip-repo && git lfs pull`.
+  Never `git lfs update --force`, which replaces the freeze hook. (oidn)
 - A `moatlib.py` refusal is one line starting `moatlib:` and exit 1. It is an answer,
   not a crash; `MOAT_TRACEBACK=1` shows the traceback when it is one.
 - `timeit.sh` and `session.sh` refuse a `projects/<name>` that does not exist (exit
@@ -330,6 +341,44 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   write an exit marker, and wait on the marker in foreground polls of under 10 minutes.
   Keep whatever makes the work resumable outside the process (there, a persistent
   `TRITON_CACHE_DIR`, so the killed run's compiles were not lost). (Pointcept)
+  A test runner with a process pool (`multiprocessing`, `pytest -n`, `python -m
+  warp.tests`) leaves its workers running when only the parent is killed or the harness
+  stops it at its time limit. Orphans kept a hung kernel on a job's pinned GPU for over
+  an hour, and every later run there stalled in module load, which looked like a port
+  regression. `setsid` also gives such a run its own process group: record its id, stop
+  the run with `kill -- -<pgid>`, and afterwards confirm with `amd-smi process -g <gpu>`
+  that nothing of yours still holds the GPU. (warp-1.15)
+- Installing TheRock wheels into a job: the ROCm 10.x releases are on
+  `https://stable.repo.amd.com/rocm/whl-next/`, installed into `$FLEET_VENV` only
+  (`$FLEET_VENV/bin/python -m pip install --index-url ... "rocm[libraries,devel]==10.2.0"
+  "rocm-sdk-device-<gfx>==10.2.0"`). The job guard refuses an install outside it, and any
+  command whose text merely contains the two words of a pip install, even in a grep pattern
+  or a heredoc of notes; write notes with the editor tool. (koboldcpp, wenet)
+- Job venvs reach the base env's `amdsmi` through the base links, so after newer TheRock
+  wheels go into `$FLEET_VENV` (10.2 over a 10.1 base) `torch.cuda.device_count()` reads 0:
+  add a `.pth` putting `$(rocm-sdk path --root)/share/amd_smi` first (cuda-to-rocm
+  diagnosis.md has the general case), and put the venv's and the SDK's `bin` first on PATH,
+  or `cpp_extension.ROCM_HOME` resolves to the base env's SDK. (ColossalAI)
+- Run a project's tests with `PATH=$FLEET_VENV/bin:$PATH`: a test that `pip install`s a missing
+  module through `os.system` (wenet's tokenizer test) otherwise writes into the shared base env.
+  Pre-install what tests install for themselves. (wenet)
+- `pkill -f <pattern>` kills the worker's own shell, whose command line contains the whole
+  command text (exit 144, nothing reported). Collect PIDs with `ps -eo pid,args | grep
+  <pattern> | grep -v grep` into a file in one call and kill them in the next. (HierarchicalKV)
+- ROS 2 without root (the container blocks user-namespace mounts): a private apt
+  (`APT_CONFIG` with lists and cache in the job directory, `Dir::State::status
+  "/var/lib/dpkg/status"`, `Debug::NoLocking`), `apt-get install --download-only`,
+  `dpkg-deb -x` into `<job>/root`, then rewrite `/opt/ros/<distro>` and job-only `/usr/...`
+  paths (including `PACKAGE_PREFIX_DIR` in CMakePackageConfigHelpers configs and Qt5's
+  `"/usr/lib/x86_64-linux-gnu/../../"`), repoint dangling dev symlinks, and symlink in missing
+  host entries, but not the host's top-level `include/*.h` or
+  `c++`/`sys`/`linux`/`asm-generic` (FindCUDA turns them into `-I` ahead of libstdc++'s
+  wrappers) and not the host's Ubuntu ROCm runtime (`libhsa-runtime64.so.1`,
+  `libamdhip64.so.5`), and put `$ROCM_SDK/lib` first in `LD_LIBRARY_PATH`. Delete released packages the build replaces
+  from source when their headers are unscoped. colcon hangs with `CMAKE_VERBOSE_MAKEFILE=ON`
+  (one output line exceeds asyncio's 64 KiB reader limit). Fast DDS drops best-effort messages
+  over about 500 KB on localhost (512 KB shared-memory segment): give it a profile with a
+  64 MiB SHM `segment_size`. The cppcheck deb cannot run relocated. (autoware_universe)
 - Host and toolchain diagnostics specific to MOAT's machines (the gfx1151 laptop's System32
   runtime, TheRock layouts per host) belong in project notes or memory, not in
   `cuda-to-rocm`. Its `windows.md`, `linux-host-setup.md` and `platform-limits.md` are

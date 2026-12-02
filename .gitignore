@@ -85,6 +85,7 @@ findings/
 
 # skillscope run reports (routing/behavioral JSON), written under the repo it grades.
 .skillscope/
+.skillgauge/
 
 # Claude Code agent worktrees (isolated checkouts; their commits live on their own branches)
 .claude/worktrees/
