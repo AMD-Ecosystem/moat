@@ -521,3 +521,31 @@
 {"kind":"phase","ts":"2026-12-02T05:03:38Z","phase":"test","seconds":631.723,"exit":0,"cmd":"bash agent_space/v/run.sh full3on -m warp.tests -s autodetect"}
 {"kind":"phase","ts":"2026-12-02T05:05:40Z","phase":"test","seconds":106.797,"exit":0,"cmd":"bash agent_space/v/run.sh async_on -m warp.tests -s autodetect -p test_async.py"}
 {"kind":"phase","ts":"2026-12-02T05:07:27Z","phase":"test","seconds":106.933,"exit":0,"cmd":"bash agent_space/v/run.sh async_off -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"session","ts":"2026-12-02T03:59:13Z","epoch":1796183953.546381,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-02T04:00:35Z","phase":"compile","seconds":0.01,"exit":2,"cmd":"python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/gfx1201-20261201-195722-warp115-validate4-gfx1201/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx1201 --no-rocm-rpath -j 24"}
+{"kind":"phase","ts":"2026-12-02T04:01:31Z","phase":"compile","seconds":49.934,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261201-195722-warp115-validate4-gfx1201/val/warp && python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/gfx1201-20261201-195722-warp115-validate4-gfx1201/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx1201 --no-rocm-rpath -j 24"}
+{"kind":"phase","ts":"2026-12-02T04:01:41Z","phase":"compile","seconds":3.304,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261201-195722-warp115-validate4-gfx1201/val/warp && python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64"}
+{"kind":"phase","ts":"2026-12-02T05:02:34Z","phase":"test","seconds":3630.339,"exit":209,"cmd":"python -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-02T05:14:32Z","phase":"test","seconds":585.588,"exit":0,"cmd":"python -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-02T05:18:54Z","phase":"test","seconds":261.867,"exit":0,"cmd":"python -m warp.tests -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-12-02T05:18:58Z","phase":"test","seconds":3.23,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:01Z","phase":"test","seconds":2.515,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:04Z","phase":"test","seconds":3.199,"exit":0,"cmd":"python -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T05:19:06Z","phase":"test","seconds":1.92,"exit":0,"cmd":"python -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T05:19:07Z","phase":"test","seconds":1.074,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_multigpu.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:09Z","phase":"test","seconds":1.06,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_peer.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:10Z","phase":"test","seconds":1.13,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_mempool.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:17Z","phase":"test","seconds":6.888,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:20Z","phase":"test","seconds":2.979,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_cluster_dim.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:29Z","phase":"test","seconds":8.353,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:39Z","phase":"test","seconds":9.963,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_bvh.py"}
+{"kind":"phase","ts":"2026-12-02T05:19:55Z","phase":"test","seconds":15.498,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_mesh_query_aabb.py"}
+{"kind":"phase","ts":"2026-12-02T05:21:00Z","phase":"test","seconds":65.238,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T05:21:18Z","phase":"test","seconds":17.638,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-02T05:21:36Z","phase":"test","seconds":17.591,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-02T05:21:53Z","phase":"test","seconds":17.244,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-02T05:21:59Z","phase":"test","seconds":5.592,"exit":0,"cmd":"python -m warp.tests -s autodetect -p test_texture.py -k mipmap -k lod_ignored"}
+{"kind":"phase","ts":"2026-12-02T05:22:17Z","phase":"test","seconds":1.402,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261201-195722-warp115-validate4-gfx1201/val/run && timeout 900 python -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T05:22:18Z","phase":"test","seconds":1.168,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261201-195722-warp115-validate4-gfx1201/val/run && timeout 900 python -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T05:22:20Z","phase":"test","seconds":1.163,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261201-195722-warp115-validate4-gfx1201/val/run && timeout 900 python -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"session","ts":"2026-12-02T05:23:42Z","epoch":1796189022.638964,"event":"end","platform":"linux-gfx1201"}
