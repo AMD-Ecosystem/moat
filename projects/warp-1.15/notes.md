@@ -4213,3 +4213,10 @@ Requested by jeff Daily. Radeon Pro W7800 48GB (gfx1100, wave32, 64 KiB shared m
 - `python3 utils/jargon.py --port warp-1.15`: clean (full clone).
 - Documentation: `docs/user_guide/installation.rst` documents the ROCm wheel (with the AMD package index) and the source build. `docs/deep_dive/allocators.rst` (`.. _hip_alloc_cache:`) documents the cache and `warp.config.enable_hip_alloc_cache`.
 - Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` is empty, and HEAD is `5d567180`.
+
+## Coordinator: V100 check of porting session 14 (5c29fd52 test files, 2026-12-02)
+
+Fork CUDA wheel from `5d567180` (the delta to `5c29fd52` is test-only) with `test_deterministic_scatter.py` and `test_streams.py` from `5c29fd52` copied over the installed ones; Tesla V100-SXM2-32GB, driver 575.57.08, bounded `srun`.
+- `-p test_streams.py`: Ran 30, OK (skipped=2); `test_wait_stream_event_external_rerecord_cuda_0` ok, and 5 of 5 more runs of it OK.
+- `-p test_deterministic_scatter.py`: Ran 30, OK (skipped=2); `test_atomic_double_deterministic_large_cuda_0` skipped with "On CUDA, CUB's ReduceByKey is not bit-exact across runs at this size: 5 to 14 of 64 float64 outputs differed between runs, relative difference up to 5e-16, on a V100".
+- `rr.cu` (session 14's `rr.hip` with `hip` -> `cuda`, `nvcc -arch=sm_70 -O2 -w`, CUDA 12.9), both `threadlocal` and `global`: `external nojoin`: the final `cudaStreamWaitEvent(s, e3, 0)` returns `cudaErrorStreamCaptureIsolation` and end capture `cudaErrorStreamCaptureInvalidated`; `plain nojoin` and `plain join`: success, 4 nodes; `external join`: the waits succeed but end capture returns `cudaErrorStreamCaptureUnjoined` (the raw mirror's join step leaves a stream unjoined; the Warp test itself passes on CUDA). This confirms session 14's inference: on CUDA, waiting on an event recorded with the external flag does not join a stream to the capture, while HIP joins it (session 14's `rr.hip`). The candidate deferral `hip-wait-on-external-captured-event-joins-stream` now has its CUDA side measured; it waits for jeff's ruling.
