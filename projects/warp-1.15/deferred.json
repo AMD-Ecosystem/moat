@@ -25,7 +25,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-25T18:48:36Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:09:37Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "warp-hip-cmake-build",
