@@ -1614,3 +1614,55 @@ The job container could not read `dmesg` or debugfs; the host can (`sudo -n dmes
 ```
 
 So the MES firmware scheduler stopped answering queue-removal requests during the stalled pairs (17:39:54 EST = 22:39:54 UTC, two minutes before the job's trivial-kernel checks began failing at 22:41:50 UTC). This supports the job's MES-firmware attribution over HIP/CLR or ROCr. The other kernel messages in the window (`No more SDMA queue to allocate (16 total queues)` / `DQM create queue type 1 failed. ret -12`) are on PCI 0000:06:00.0, another session's job, not this card. At 18:17 no KFD process was running on the host; `amdgpu_fence_info` for e3:00 shows every ring's last signaled fence equal to its last emitted fence (nothing pending in the kernel rings; MES-managed user queues are not listed there).
+
+## Validation 2026-12-01 (linux-gfx1100 Radeon Pro W7800 48GB, wave32, validator role, fork head 4033ed6): PASSED
+
+Requested by Jeff Daily (fleet job rx7900-20261201-140729): the first linux-gfx1100 validation, at 4033ed6, following the gfx942 recipe (build, the full test set, the default benchmarks, the ROCm Bazel build, single-process runs of `FindOrInsertPtrTest.test_find_or_insert_multi_threads`). The verdict below rests on that evidence alone; the two-process pairs are a separate section after it. Run 2026-12-01 22:10 to 2026-12-02 UTC.
+
+**Verdict: completed.** 20/20 test binaries pass, 241 gtest cases (one binary needed a second run; see "assign_score_test" below), the multi-thread case passes 5 of 5 alone, the default benchmarks and the Bazel `benchmark_util` run with no error line, the ROCm Bazel build succeeds. CUDA compile gate: already recorded at 4033ed6 ("CUDA compile check at 4033ed6 2026-11-24"), so not rerun.
+
+### Host, device, toolchain
+
+- Device: `HIP_VISIBLE_DEVICES=0` as pinned resolves to PCI 0000:43:00 (`hipGetDeviceProperties`: AMD Radeon Pro W7800 48GB, gfx1100, 35 CUs, warpSize 32, 44.98 GiB, `hipDeviceAttributeWallClockRate` 100000 kHz, so `global_timer_ns`'s fixed 100 MHz holds) = amd-smi GPU 2 = KFD gpu_id 45614 (topology node 1). PCIe Gen4 x16 at full width. `amd-smi process -g 2` showed no other process at the start; other jobs used other cards of this host during the run.
+- Queue configuration and firmware (for comparison with gfx1201, see the pairs section): KFD topology `num_cp_queues 8`, `num_sdma_engines 2`, `num_sdma_queues_per_engine 6`, `fw_version 2680`, `sdma_fw_version 27`. amd-smi firmware: CP_PFP 2640, CP_ME 2470, CP_MEC1 2680, RLC 128, SDMA0/SDMA1 27, PSP_SOSDRV 00.31.00.35, PM 00.78.131.00; sysfs `fw_version/mes_fw_version` 0x8d, `mes_kiq_fw_version` 0x110, `mec_fw_version` 0xa78. Linux 6.8.0-149-generic, amdgpu 7.1.9.31600000, `sched_policy=0`, `cwsr_enable=1`, `hws_max_conc_proc=-1`, `queue_preemption_timeout_ms=9000`, `amd_iommu=pt`. Threadripper PRO 5975WX, one NUMA node.
+- TheRock ROCm 10.2.0 wheels installed into the job venv: `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1100]==10.2.0"` (the venv's base also lists older 10.1.0 packages from the image; the 10.2.0 ones were installed into the venv itself, nothing outside it changed). `rocm-sdk path --root` = `<job>/venv/lib/python3.11/site-packages/_rocm_sdk_devel`; rocm-systems pin 43fa692 (`share/therock/therock_manifest.json`). No PyTorch is involved, so no torch wheel.
+- Compiler the CMake build invokes (`CMAKE_HIP_COMPILER`, and the first word of every ninja HIP command): `<sdk>/lib/llvm/bin/clang++`, AMD clang 24.0.0git (llvm-project bdc35841c97f), HIP 7.17.26434. Host C++ `/usr/bin/c++`. CMake 3.31.6, Ninja 1.13.0 (venv). The Bazel ROCm crosstool calls `<sdk>/lib/llvm/bin/clang`. The same toolchain as the gfx942 and gfx1201 rounds.
+
+### Build (4033ed6, documented commands)
+
+```
+R=$(rocm-sdk path --root); export ROCM_PATH=$R PATH=$R/bin:$PATH
+git submodule update --init tests/googletest
+cmake -S . -B build-hip -G Ninja -DHKV_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_PREFIX_PATH=$R
+bash utils/timeit.sh HierarchicalKV compile -- cmake --build build-hip -j $MAX_JOBS   # MAX_JOBS=10
+```
+54/54, rc 0, 9 min 37 s. Effective flags `-g -O -O3 -std=gnu++17 --offload-arch=gfx1100` (CMake default build type, Debug with assertions live). 945 warnings, all upstream shapes, the same counts as gfx1201: 718 `-Wunused-value`, 88 `-Wswitch`, 50 `-Wconstant-conversion`.
+
+### Full test set, one binary at a time, alone on the card, `timeout -s TERM -k 60 3600` each
+
+All 20 test executables as built, nothing filtered or resized, `IS_BLOSSOM_CI` unset (so the hybrid HBM+host cases ran), trivial-kernel check after each binary (all passed). Seconds (cases): repeated_key 1.3 (9), correctness_stress 14.6 (62), dynamic_max_capacity 2.8 (1), lock_unlock 1.5 (1), reserved_keys 0.2 (1), merlin_memory_pool 0.3 (6), save_and_load 19.5 (5), group_lock 24.7 (4), find_with_missed_keys 25.6 (7), uint32_score 49.3 (4), assign_values 76.1 (3), export_batch_if 82.4 (plain `main`, rc 0, prints `done`), dual_bucket 41.5 (33), find_or_insert_ptr_lock 486.9 (13), accum_or_assign 389.8 (14), assign_score 426.1 (8; rerun, see below), insert_and_evict 738.8 (9), merlin_hashtable 946.9 (24), find_or_insert 1287.5 (19), find_or_insert_ptr 1485.3 (18). No `[  FAILED  ]` line anywhere. No case needed more memory than the card has. Longest cases: the three `*_customized_correct_rate` 300-436 s, `MerlinHashTableTest.test_insert_or_assign_multi_threads` 403 s, the two `*_multi_threads` find_or_insert cases 385-395 s.
+
+#### assign_score_test: first run stopped by the cap, host-side slowdown; passes on rerun
+
+- First run (in the suite): 7 of 8 cases passed, then `AssignScoreTest.test_evict_strategy_customized_correct_rate` was still running when the 3600 s cap stopped it (rc 124). Its first half (values in HBM) finished all 12 rounds; its second half (`max_hbm_for_vectors = 0`, all values in pinned host memory) printed rounds 0-9, each with `correct_rate=0.965` (the assertion is `>= 0.964`), and no assertion failed. It was slow, not wrong: rounds 0-5 of the host-memory half had printed by 22:55 UTC, and the later rounds came about 10-12 minutes apart.
+- Profiling run of that case alone under gdb (8 stack samples, 25 s apart): rounds 0-5 at 11 s each again, round 6 took 100 s, round 7 460 s, round 8 more than 14 minutes (the run was then stopped). Every sample had the main thread in `rocr::core::BusyWaitSignal::WaitRelaxed` <- `hsa_signal_wait_scacquire` <- `hipMemcpyAsync` <- `HashTable::export_batch` (the counter copy after the dump kernel) <- `test_evict_strategy_customized_correct_rate` (`assign_score_test.cc.cu:1613`), so the time went into the dump kernel reading the host-resident values over PCIe, not into host code.
+- Rerun of the case alone, plain, 2400 s cap (02:13-02:19 UTC): **passes in 335 s**, all 24 rounds `correct_rate=0.965`, every host-memory round 11 s, no slowdown. The full binary rerun: 8/8 in 426 s (`timeout -s TERM -k 60 3600`, rc 0; the correct-rate case 333 s), which is the binary result counted above.
+- The difference between the runs is the host, not the code or the GPU: the binary and the card were the same. When the job started `free` showed 2 GB free with 236 GB in page cache; during the passing rerun `MemFree` was 20-51 GB. Other jobs on this host ran builds and GPU work throughout. The same test passed in 314-331 s on gfx942 and gfx1201, and `merlin_hashtable_test`'s and `find_or_insert_test`'s own host-memory correct-rate cases (the same pattern with `insert_or_assign`/`find_or_insert`) passed here in 300-436 s in the same suite run. So the slow first run is recorded as a host condition (likely host memory pressure on the pinned-memory path), not a port fault. It was not root-caused further.
+
+### `FindOrInsertPtrTest.test_find_or_insert_multi_threads`, one process at a time: 5 of 5 pass
+
+`timeout -s TERM -k 60 1200 build-hip/find_or_insert_ptr_test --gtest_filter=FindOrInsertPtrTest.test_find_or_insert_multi_threads`, alone on the card, trivial-kernel check after each (all passed): 370, 371, 386, 379, 380 s. Plus the suite's run of the binary (the case took 385 s there). 6 of 6 single-process passes.
+
+### Default benchmarks and Bazel
+
+- `dual_bucket_benchmark`: rc 0 in 2 s, "Benchmark Complete" (final LF 0.9973).
+- `find_with_missed_keys_benchmark` and `merlin_hashtable_benchmark`: still printing tables at the cap (rc 124 from `timeout`), no error, fault or abort line, as on every earlier platform. The cap was 300 s here (10 minutes on gfx942 and gfx1201), to leave GPU time for the pairs; neither binary finishes within 10 minutes on any platform.
+- ROCm Bazel: a clean clone at 4033ed6 without googletest, bazelisk 1.25.0 (release binary, sha256 fd8fdff4...), `BAZELISK_HOME` and `--output_user_root` under the job directory, Bazel 5.0.0 per `.bazeliskrc`: `ROCM_PATH=$R ROCM_AMDGPU_TARGETS=gfx1100 bazelisk --output_user_root=<job>/bz/root build --config=rocm --jobs=10 //...` under `timeit.sh compile`: "Build completed successfully, 13 total actions", rc 0, 76 s. `benchmark_util` embeds only `amdgcn-amd-amdhsa--gfx1100`. It ran 300 s on the GPU (cap, rc 124), "GPU: 1 x AMD Radeon Pro W7800 48GB", dim 8 at LF 0.50: insert_or_assign 0.181, find 0.396, find_or_insert 0.182, assign 0.341 B-KV/s; no error lines.
+
+### Other items
+
+- Integrity: `git -C projects/HierarchicalKV/src status --porcelain` shows only untracked `build-hip/`; HEAD 4033ed6f9d60, equal to `moat-port` per `git ls-remote`.
+- `python3 utils/jargon.py --port HierarchicalKV`: clean (after creating local `master` and `moat-port` branches in the clone; without them it reports "cannot resolve master..moat-port"). The README documents the HIP CMake and Bazel builds.
+- CUDA compile gate: recorded at 4033ed6 on 2026-11-24 (mi355 host), not rerun.
+
+Logs (container-local, not committed): `agent_space/val/` (`build.log`, `bazel.log`, `suiteA`-`suiteE/`, `single/`, `bench/`), `agent_space/slow/` (`s1.log` gdb samples, `r2.log`, `r2.smi`).
