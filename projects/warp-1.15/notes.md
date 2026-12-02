@@ -5254,3 +5254,58 @@ The scratch worktree and build trees were removed (`git worktree remove`, `git c
 
 1. **What `set_mempool_release_threshold` governs with the cache on:** keep session 11's implementation. The setter sets the HIP pool's threshold (in-capture allocations) and the cache's threshold (default total memory, applied at synchronize); the getter returns the cache's. The docs already say this.
 2. **The four padded-BSR capture tests failing on `cuda_1` with `hipGraphInstantiate` 801** (`test_padded_sparse_assembly`, `test_capture_padded_bsr_transpose_rebuilds_offsets`, `test_capture_with_padded_bsr_transpose`, `test_padded_bsr_capture_triplets_and_overflow`): skip them on HIP devices other than device 0, naming the defect, and register a rocm-bug-report deferral; in parallel, a time-boxed investigation for a plain-HIP reproducer and a Warp-side workaround, with jeff deciding whether to hold the release for a workaround. The investigation ("Investigation: hipGraphInstantiate 801 on device 1 (padded BSR transpose)") found a ROCm runtime defect (graph allocations' address space reserved through device 0, so a D2D copy between two capture allocations looks multi-device) with a plain-HIP reproducer and a scratch-only workaround; the hold-or-ship ruling on the workaround is pending.
+
+## Check: Newton camera renderer texture sampling on HIP (linux-gfx950)
+
+Requested by jeff Daily before the 1.15 release. Question: does a Warp kernel containing `wp.texture_sample` compile and sample correctly on HIP with our release line, end to end through Newton's camera sensor? (An AMD colleague found that another AMD Warp build, `amd-integeration-dev` @ `ac540f59`, fails the HIP device compile of any such kernel, so Newton's `SensorTiledCamera` cannot render on it at all.) AMD Instinct MI355X (`gfx950:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=1` kept, `ulimit -c 0`, a fresh `WARP_CACHE_PATH` per run. No lock taken, no state change, nothing changed in the fork, no GitHub write. No background process was started; nothing was killed.
+
+**Result: no problem on either release.** With warp-1.15 (`97aa34bd`) + Newton 1.4.0 and with the released warp-1.14 wheel + Newton 1.3.0, the render megakernel compiles for gfx950 and renders. GPU images match the same render on Warp's CPU device in 76799 of 76800 pixels (one pixel 1/255 off in one channel), for the untextured scene with textures off, a textured-mesh scene with an image texture, and Newton's checkerboard-texture golden scene. Newton's tiled-camera tests pass on the GPU, and 48/48 minimal `wp.texture_sample` cases (1D/2D/3D, float and vec4) match the CPU device on both wheels.
+
+### Versions and install
+
+- ROCm: `pip install "rocm[devel,device-gfx950]==10.2.0" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (rocm, rocm-sdk-core/devel/libraries, rocm-sdk-device-gfx950 10.2.0). Python 3.11.17, numpy 1.26.4.
+- warp-1.15: reused the wheel built at `97aa34bd` with git-lfs assets by "Validation 2026-12-02 (linux-gfx950): 97aa34bd" (`warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,228,611 bytes, sha256 `a152299367a9778cd9c710b9a9294421d415ed7fdaca5a2968755b6602175d88`, the value recorded there). Checked again here: all 490 `.py`/`.h` files in the wheel are byte-identical to a fresh clone of `release/1.15.0.amd0` at `97aa34bdc25aff8ce8c798343d3167efe0f17dbd`, and no file under `warp/examples/assets` is a small LFS pointer. Reports "ROCm 10.2, HIP runtime 7.17".
+- warp-1.14: `warp_lang-1.14.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl` from the GitHub Release `v1.14.0+rocm10.2.0` (tag commit `66ba4ffb`), 37,348,070 bytes, sha256 `0402fdef420959474d564ed15c8852ae1847ca86516df0e53fd07b96797f21a0`, equal to the release asset's `digest` from the releases API.
+- Newton (PyPI `newton`): warp-lang requirement by release: 1.8.0/1.7.0/1.6.1 need >= 1.17, 1.5.x >= 1.16, **1.4.0 >= 1.15** (newest for warp-1.15), **1.3.0 >= 1.14** (newest for warp-1.14), 1.2.1 < 1.14. Core Newton requires only warp-lang. Installed with `pip install --no-deps <warp wheel> newton==<v>` (warp-lang never replaced; `warp.__version__` checked after every install), then by hand `pillow` 12.3.0, `usd-core` 26.3 (for the bunny USD and Newton's tests), `pytest` 7.3.2, `trimesh` 5.2.2, `scipy` 1.10.1, `pyyaml` 6.0.3.
+
+### Which kernels contain texture sampling
+
+In both Newton releases the camera renders through one megakernel, `create_kernel.<locals>.render_megakernel` in module `newton._src.sensors.warp_raytrace.render` (generated `create_kernel__locals__render_megakernel_<hash>_cuda_kernel_forward`). Its call chain `sample_texture` -> `sample_texture_plane` / `sample_texture_mesh` -> `sample_texture_2d` (`newton/_src/sensors/warp_raytrace/textures.py`) ends in `wp.texture_sample(texture_data.texture, uv, dtype=wp.vec4f)` on a `wp.Texture2D` held in the `TextureData` struct, which is a kernel argument (`texture_data: wp.array[TextureData]`) in every configuration. The colleague's statement holds: with `enable_textures=False` the kernel still contains the sampling call. The `if wp.static(config.enable_textures) and ...` guard is generated as a runtime `if (false && ...)` branch, so the generated source for the untextured kernel still holds `var_117 = sample_texture_0(...)` and `wp::texture_sample<wp::vec_t<4, wp::float32>>` (Newton 1.4.0 module hash `f2d0870` untextured, `24900c2` textured; Newton 1.3.0 `99e54e1` untextured, `3bbc418` textured). Every one of these compiled for `gfx950` and ran. No other Newton module used by the camera (`geometry.bvh`, `geometry.inertia`, `warp_raytrace.camera_utils`, `warp_raytrace.utils`) contains texture sampling.
+
+The path taken on this GPU: gfx950, like gfx942, defines `__HIP_NO_IMAGE_SUPPORT` (checked with the ROCm 10.2 clang: `-x hip --offload-arch=<arch> --cuda-device-only -E -dM` defines it for gfx950 and gfx942 and not for gfx90a or gfx1100). So `WP_TEXTURE_HW_SAMPLING` is off and textures are sampled by Warp's software sampler from device memory. The hipTextureObject_t hardware path is not exercised on this host; a gfx1100 or gfx90a host would exercise it.
+
+### Newton camera renders, GPU against CPU
+
+Script `<job>/work/scripts/render.py <scene> <device> <outdir> <newton tests dir>` (scene and camera taken from Newton's `test_golden_image`: 320x240, pinhole 45 deg, camera at (10, 0, 2), default light with shadows, `enable_shadows=True`). Scenes: **untextured** = ground plane, sphere, capsule, cylinder, box and the USD bunny with `enable_textures=False`; **imagetex** = two cube meshes with per-face UVs and a 256x256 RGB PNG texture loaded by Newton from disk (`newton.Mesh(..., uvs=..., texture=<png>)`, which Newton samples through a `wp.Texture2D` with LINEAR filtering and WRAP addressing; the second cube has UVs scaled x2 to exercise WRAP), plus a plain sphere; **golden** = the untextured scene with Newton's checkerboard texture on every shape (`assign_checkerboard_material` / `assign_checkerboard_material_to_all_shapes` on 1.3), as in Newton's `test_golden_image`. Each was rendered on `cuda:0` and on `cpu` in separate processes (`WARP_CACHE_PATH=<job>/work/kc/<wheel>/<scene>-<dev> python -I render.py ...`) and compared with `<job>/work/scripts/compare.py` on RGB per pixel and on depth:
+
+| warp / Newton | scene | color exact | within 1/255 | max diff | depth exact | depth within 1e-4 |
+|---|---|---|---|---|---|---|
+| 1.15 / 1.4.0 | untextured | 99.999% (76799/76800) | 100% | 1 | 98.24% | 99.971% |
+| 1.15 / 1.4.0 | imagetex | 99.999% | 100% | 1 | 96.51% | 99.975% |
+| 1.15 / 1.4.0 | golden | 99.999% | 100% | 1 | 98.24% | 99.971% |
+| 1.14 / 1.3.0 | untextured | 99.999% | 100% | 1 | 98.24% | 99.971% |
+| 1.14 / 1.3.0 | imagetex | 99.999% | 100% | 1 | 96.51% | 99.975% |
+| 1.14 / 1.3.0 | golden | 99.999% | 100% | 1 | 98.24% | 99.971% |
+
+The one differing pixel in imagetex is (row 126, col 137), (105, 27, 47) on the GPU against (104, 27, 47) on the CPU. Depth differs by more than 1e-4 on about 0.03% of pixels, at most 5.7e-3 (float rounding of the ray hit; it is the same in the untextured scene, so it is not texturing). The 1.14 GPU images are bit-identical to the 1.15 GPU images (color and depth, all three scenes). I also looked at the images. The texture appears on both cubes with the right orientation, the red corner bar is visible, and the x2 cube shows 2x2 repeats.
+
+Against Newton's shipped golden image (`newton/tests/golden_data/test_sensor_tiled_camera/color.npy`, identical in 1.3.0 and 1.4.0) the GPU and the CPU disagree **identically**: 50.417% exact, every pixel of the lower half (rows 121 to 239) differs by up to 122/255. The golden shows other shape colors (pink sphere, purple capsule) than the colors the test assigns. So it was produced by another Newton revision. It is not a HIP effect, because the CPU render differs in exactly the same way. Newton's own `test_golden_image` still passes because its metric, the mean absolute difference of the packed uint32 value divided by 2^32-1, is 0.0083% against its 0.1% limit. For this check the CPU device is therefore the reference, not the golden.
+
+PNGs (job directory): `<job>/work/out/{w115,w114}/{untextured,imagetex,golden}-{cuda,cpu}/color.png`, `<job>/work/out/contact_sheet.png` (row 1 = 1.15, row 2 = 1.14; pairs GPU|CPU), `<job>/work/out/golden_cmp.png` (Newton golden | our GPU render | difference x4).
+
+### Newton's tiled-camera tests on the GPU
+
+- warp-1.15 + Newton 1.4.0: `python -m pytest -q test_sensor_tiled_camera.py test_sensor_tiled_camera_hdr_color.py test_sensor_tiled_camera_heightfield.py test_sensor_tiled_camera_particles_multiworld.py test_sensor_to_rgba.py` (installed `newton/tests`): 37 passed, 1 error. The error is pytest collecting `test_sensor_tiled_camera_multiworld_particles_consistent(test, device)`, a helper that Newton registers per device for unittest ("fixture 'test' not found"), not a failure. Run with `python -m unittest -v newton.tests.test_sensor_tiled_camera_particles_multiworld`: 2 tests (`_cpu`, `_cuda_0`), OK.
+- warp-1.14 + Newton 1.3.0: `python -m unittest newton.tests.test_sensor_tiled_camera newton.tests.test_sensor_tiled_camera_particles_multiworld newton.tests.test_sensor_tiled_camera_hdr_color newton.tests.test_sensor_tiled_camera_heightfield`: Ran 26, OK. `python -m unittest -v newton.tests.test_sensor_tiled_camera_forward_depth newton.tests.test_sensor_tiled_camera`: Ran 12, OK (including `test_golden_image`).
+
+### Minimal `wp.texture_sample` kernels, GPU against CPU
+
+`<job>/work/scripts/texmin.py`: one kernel each for `wp.Texture1D`/`Texture2D`/`Texture3D` sampled with `dtype=float` (1 channel) and `dtype=wp.vec4f` (4 channels), data float32 and uint8, filter CLOSEST and LINEAR, address WRAP and CLAMP, 20000 random normalized coordinates in [-0.5, 1.5) (so out-of-range coordinates exercise the address mode), sizes 37 / 29x41 / 11x13x17. That is 48 cases, each compiled for gfx950 and run on `cuda:0` and `cpu`:
+
+- warp-1.15: 48/48 match, CLOSEST exact (0), LINEAR max |GPU - CPU| 3.46e-6 (worst case, 1D uint8 LINEAR WRAP).
+- warp-1.14: 48/48 match, same numbers.
+
+### Not covered here
+
+- The hardware texture path (images on gfx90a, gfx1100 and other GPUs with image support). gfx950 has no image support, so the software sampler is all this host can exercise. Running `scripts/render.py` and `scripts/texmin.py` on a gfx1100 host would cover it; both scripts need only the wheel, Newton and the packages above.
+- The `amd-integeration-dev` build itself was not built or run here; this check covers only our release line.
