@@ -245,3 +245,12 @@ jitllm's `deepseek2` family is **GLM-4.7-Flash** (deepseek2 architecture, GLM-4 
 ### State at hand-off
 
 Fork `moat-port` = `5b83eb1aed0e731287b54516ecaca90901d23d5d`, pushed; `git status --porcelain` clean. Class B is not clean (above); the reviewer will judge whether categories 1, 4, 5 are test work in this port and whether categories 6-7 send it back. Questions for Jeff: (a) the FMA-contraction route (TornadoVM default vs a jitllm flag) before more per-family withholdings; (b) record the MIT -> Apache-2.0 relicence; (c) gpt-oss on HIP (same shape as Q2); (d) a TornadoVM deferral for the native-library 719 after 6-8 sessions.
+
+## Jeff Daily's rulings of 2026-12-02 on porter round 1 (head 5b83eb1a)
+
+1. **FMA contraction (Q1): (a) measure first.** One porter step before review: read what TornadoVM 8.2.0's CUDA (PTX) code generator emits for `a*b+c` (fused `fma.rn` or separate `mul`/`add`, and which flags or modifiers decide it), and rerun every affected test and every HIP withholding with `-Dtornado.hip.compiler.flags=-ffp-contract=off` to show which HIP special cases go away. Jeff then chooses where the flag lives (a TornadoVM default change, as a follow-up upstream PR, or a jitllm setting) with those numbers.
+2. **Licence (Q2): (a) Apache-2.0.** Upstream relicensed in d1388209 ("Relicense under the Apache License 2.0"), with an MIT appendix for code taken from Llama3.java. The GitHub licence API reports Apache-2.0. Recorded with `set-license-spdx`.
+3. **gpt-oss (Q3): (a) enable on HIP with a one-off check**, as ruled for DeepSeek2: fetch a gpt-oss GGUF and compare CPU and HIP output.
+4. **Native-library hipMalloc 719 (Q4): (b) root-cause it now, before review.** The native libraries stay opt-in on HIP until the cause is known; whether a fix belongs in TornadoVM or jitllm is decided once it is.
+
+Maintainer interest (https://github.com/AMD-Ecosystem/moat/issues/64#issuecomment-7350765803, 2026-12-02, mikepapadim): beehive-lab is particularly interested in jitllm on wave64 data-center cards (Instinct MI200/MI300, CDNA) to improve inference performance there. The port already targets gfx942 (porter platform) and gfx90a (validation and the MMA on/off benchmark), which matches the request.

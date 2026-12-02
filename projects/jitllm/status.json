@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "ported",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-01T03:48:44Z",
+  "updated_at": "2026-12-02T19:35:06Z",
   "head_sha": "5b83eb1aed0e731287b54516ecaca90901d23d5d",
   "depends_on": [
     "TornadoVM"
@@ -63,13 +63,19 @@
       "last_agent": "planner"
     }
   },
-  "license_spdx": "MIT",
+  "license_spdx": "Apache-2.0",
   "license_spdx_history": [
     {
       "from": null,
       "to": "MIT",
       "evidence": "https://github.com/beehive-lab/jitllm/blob/main/LICENSE",
       "at": "2026-11-17T19:59:51Z"
+    },
+    {
+      "from": "MIT",
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/beehive-lab/jitllm/blob/d138820978491c4082a227fa081cbb9de93de894/LICENSE",
+      "at": "2026-12-02T19:35:06Z"
     }
   ],
   "intake": {
