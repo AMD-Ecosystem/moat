@@ -125,3 +125,4 @@
 {"kind":"phase","ts":"2026-12-02T19:17:08Z","phase":"compile","seconds":181.926,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/final --parallel 32"}
 {"kind":"phase","ts":"2026-12-02T19:18:00Z","phase":"test","seconds":49.305,"exit":0,"cmd":"timeout --signal=TERM --kill-after=30 900 /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/final/bin/teststdgpu"}
 {"kind":"phase","ts":"2026-12-02T19:18:49Z","phase":"test","seconds":48.744,"exit":0,"cmd":"timeout --signal=TERM --kill-after=30 900 /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/final/bin/teststdgpu"}
+{"kind":"session","ts":"2026-12-02T19:20:03Z","epoch":1796239203.972238,"event":"end","platform":"linux-gfx1100"}
