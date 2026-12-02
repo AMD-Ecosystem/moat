@@ -670,6 +670,10 @@
     {
       "id": "test:weight_test-test",
       "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "python:transducer-torchaudio-rnnt",
+      "evidence": "Jeff Daily's ruling of 2026-12-02 (Q1 a) brings it back for the ROCm 10.2 stack. torchaudio 2.11.1+rocm10.2.0 has HIP kernels (libtorchaudio.so, torchaudio_prefixctc.so: NEEDED libamdhip64, .hip_fatbin); rnnt_loss cuda 56.539787 vs cpu 56.539791, forced_align cuda == cpu. examples/aishell/rnnt/conf/conformer_rnnt.yaml (enable_k2 default false) trained on the MI300X, torch 2.15.0+rocm10.2.0, toy set, 20 epochs: cv_loss 34.51 -> 0.27, acc 0.958, rc 0; trained-model loss cpu 0.290593 vs cuda 0.290652. README (ce77a44) says the default loss runs on the GPU with the 10.2 wheels and keeps k2 for the ROCm 6.4 / 7.2.4 torchaudio builds, which have no GPU rnnt_loss (checked: NotImplementedError). Porter round 9 in notes. Transducer decoding (greedy/beam search) is broken upstream on every device and not part of this item."
     }
   ],
   "scoped_out": [
@@ -756,10 +760,6 @@
     {
       "id": "option:CXX11_ABI",
       "reason": "only selects which upstream LibTorch zip is downloaded; a ROCm build passes Torch_DIR and takes that LibTorch's own ABI flags; unchanged by the port"
-    },
-    {
-      "id": "python:transducer-torchaudio-rnnt",
-      "reason": "Jeff Daily, 2026-11-23: torchaudio's ROCm builds have no GPU rnnt_loss; no code change in wenet, the docs point to enable_k2 with a ROCm k2 build (validated)"
     }
   ],
   "owed": [],

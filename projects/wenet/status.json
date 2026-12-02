@@ -8,8 +8,8 @@
   "ext_type": "python-torch",
   "stage": "porting",
   "adopted_at": "2026-11-06T03:22:49Z",
-  "updated_at": "2026-12-02T22:01:42Z",
-  "head_sha": "a064a39cd06ae126da53e5f66f4eec9358b59660",
+  "updated_at": "2026-12-02T22:47:28Z",
+  "head_sha": "ce77a440870d28f7d75737509b8e7e7d4a83ff61",
   "depends_on": [],
   "waivers": {
     "windows": {

@@ -98,6 +98,19 @@
       "upstream_issue": null,
       "created_at": "2026-11-23T21:53:24Z",
       "decided": null
+    },
+    {
+      "id": "wenet-transducer-decoding-broken",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream wenet transducer decoding does not run on any device (met on torch 2.15, Porter round 9): recognize.py lists rnnt_greedy_search, rnnt_beam_search and rnnt_beam_attn_rescoring but ASRModel.decode ignores them (a TODO in recognize.py says RNN-T decoding is unsupported), so their result files are empty; Transducer.greedy_search on cuda fails with 'Expected all tensors to be on the same device ... index is on cpu' (predictor.forward_step embedding, greedy_search.py:29); Transducer.beam_search fails on cpu with TypeError: unsupported operand type(s) for -: 'list' and 'list' in utils/common.py log_add (search/prefix_beam_search.py:137). Not ROCm; candidate for an upstream issue, a person's call.",
+      "refs": [
+        "projects/wenet/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-02T22:46:46Z",
+      "decided": null
     }
   ]
 }
