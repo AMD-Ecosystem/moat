@@ -1611,3 +1611,7 @@ Applies to autoware_cuda, cuda_blackboard and autoware_universe alike (the same 
 3. **The TensorRT stand-ins of autoware_tensorrt_common (`NvInfer.h`, `NvInferRuntime.h`, `NvOnnxParser.h`) stay for now**, documented as limited. A neutral inference interface implemented by both engines is to be raised with upstream before stage 2 of autoware_universe, not built alone.
 
 Order: autoware_cuda first (rework of round 1's header plus the rename, folded into the pass that also fixes Review 2026-12-02's docstring finding), cuda_blackboard in parallel (option round), then autoware_universe stage 1 once autoware_cuda's header and option exist. Every round: nvcc recheck on the CUDA path before it is presented.
+
+## Jeff Daily's ruling of 2026-12-02 on the backend checks' known limits (Decision 11 Q3 / Decision 12)
+
+(a): the checks refuse mixing CUDA and HIP in one build, as they do now; a host with both toolkits installed is allowed (CUDA stays the default, HIP only with `-DAUTOWARE_HIP=ON`). The three known gaps (CUDA found in a child directory, `find_package(CUDA)` inside a function, a CUDA install with `find_package(hip)` + `hip::host` from plain C++) stay as documented limits in both packages; no `hip_FOUND` test is added. Refusing configure whenever both toolkits are found was considered and rejected: it would change the build for CUDA users who also have ROCm installed.
