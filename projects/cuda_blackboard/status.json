@@ -6,10 +6,10 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "porting",
+  "stage": "delta-ported",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-02T17:19:55Z",
-  "head_sha": "de6abebef415e842ae06ffe3b7aa9e4b3ee42105",
+  "updated_at": "2026-12-02T17:28:42Z",
+  "head_sha": "70c281abc1058b3434004984d915a0b30b7e46b3",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -50,7 +50,7 @@
       "failed_sha": null,
       "started_at": "2026-12-02T17:19:55Z",
       "completed_at": null,
-      "updated_at": "2026-12-02T17:19:55Z",
+      "updated_at": "2026-12-02T17:28:42Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -166,15 +166,11 @@
     "at": "2026-11-11T18:18:14Z"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-01T22:28:42Z",
-    "at": "2026-12-01T22:36:49Z"
-  },
-  "reviewed_sha": "de6abebef415e842ae06ffe3b7aa9e4b3ee42105",
-  "porting": {
     "arch": "linux-gfx950",
     "since": "2026-12-02T17:19:55Z",
-    "holder": "ab0bf5272148"
+    "at": "2026-12-02T17:28:42Z"
   },
+  "reviewed_sha": "de6abebef415e842ae06ffe3b7aa9e4b3ee42105",
+  "porting": null,
   "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/1"
 }
