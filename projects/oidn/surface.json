@@ -303,6 +303,10 @@
     {
       "id": "python:training",
       "evidence": "ROCm PyTorch 2.15 training smoke run (preprocess, train 20 epochs, infer, export, oidnDenoise -w on HIP); gfx950 run at 06bdc4c (notes, porter section 2026-11-23)"
+    },
+    {
+      "id": "platform:windows-hip",
+      "evidence": "windows-gfx1151 validated at de22f7c (oidnTest hip 2689 assertions/20 cases with large-memory sections excluded, cpu 1820/20, differential 57/57) and at e52151a (documented configure with only ROCM_PATH finds lib/llvm/bin/clang++, hip 18/18 cases, cpu 1820/20); notes 'Validation 2026-12-02 (windows-gfx1151, e52151a)'"
     }
   ],
   "scoped_out": [
@@ -359,11 +363,6 @@
       "reason": "static/hybrid linkage of the core library; host-only, untouched by the port, and the HIP device stays a separately loaded module either way"
     }
   ],
-  "owed": [
-    {
-      "id": "platform:windows-hip",
-      "reason": "Windows validation is queued for later by Jeff Daily's 2026-11-23 ruling (Windows laptop runs go last); nothing was built or run on Windows in the porter round"
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }
