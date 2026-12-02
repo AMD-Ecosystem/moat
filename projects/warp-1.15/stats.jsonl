@@ -611,3 +611,26 @@
 {"kind":"phase","ts":"2026-12-02T06:28:24Z","phase":"compile","seconds":101.489,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261201-213522-warp115-diffperf/moat/agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi200-20261201-213522-warp115-diffperf/moat/agent_space/scr /var/lib/jenkins/fleet/jobs/mi200-20261201-213522-warp115-diffperf/moat/agent_space/wheel_scr"}
 {"kind":"phase","ts":"2026-12-02T07:09:54Z","phase":"compile","seconds":100.874,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261201-213522-warp115-diffperf/moat/agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi200-20261201-213522-warp115-diffperf/moat/agent_space/scr2 /var/lib/jenkins/fleet/jobs/mi200-20261201-213522-warp115-diffperf/moat/agent_space/wheel_scr2"}
 {"kind":"phase","ts":"2026-12-02T07:40:05Z","phase":"test","seconds":1757.037,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261201-213522-warp115-diffperf/moat/agent_space/scripts/final.sh"}
+{"kind":"phase","ts":"2026-12-02T08:05:21Z","phase":"compile","seconds":52.207,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-02T08:14:20Z","phase":"compile","seconds":49.11,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-02T08:14:51Z","phase":"test","seconds":4.171,"exit":0,"cmd":"agent_space/run.sh s-hac-on -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T08:14:54Z","phase":"test","seconds":2.878,"exit":0,"cmd":"agent_space/run.sh s-hac-off -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T08:14:57Z","phase":"test","seconds":2.972,"exit":0,"cmd":"agent_space/run.sh s-hac-ut-on -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T08:15:00Z","phase":"test","seconds":2.269,"exit":0,"cmd":"agent_space/run.sh s-hac-ut-off -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T08:15:01Z","phase":"test","seconds":1.658,"exit":0,"cmd":"agent_space/run.sh s-oom -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T08:15:05Z","phase":"test","seconds":3.905,"exit":0,"cmd":"agent_space/run.sh s-um-on -m warp.tests -s autodetect -p test_unified_memory.py"}
+{"kind":"phase","ts":"2026-12-02T08:15:09Z","phase":"test","seconds":3.923,"exit":0,"cmd":"agent_space/run.sh s-um-off -m warp.tests -s autodetect -p test_unified_memory.py"}
+{"kind":"phase","ts":"2026-12-02T08:15:11Z","phase":"test","seconds":1.451,"exit":0,"cmd":"agent_space/run.sh s-v1-on -I -m unittest -v -k test_unified_memory_verify_rejects_mempool_allocation_without_mempool_access warp.tests.cuda.test_unified_memory"}
+{"kind":"phase","ts":"2026-12-02T08:15:12Z","phase":"test","seconds":0.88,"exit":0,"cmd":"agent_space/run.sh s-v1-off -I -m unittest -v -k test_unified_memory_verify_rejects_mempool_allocation_without_mempool_access warp.tests.cuda.test_unified_memory"}
+{"kind":"phase","ts":"2026-12-02T08:15:44Z","phase":"test","seconds":31.962,"exit":1,"cmd":"agent_space/run.sh s-sparse-2 -m warp.tests -s autodetect -p test_sparse.py"}
+{"kind":"phase","ts":"2026-12-02T08:15:55Z","phase":"test","seconds":11.564,"exit":0,"cmd":"agent_space/run.sh s-sparse-1 -m warp.tests -s autodetect -p test_sparse.py"}
+{"kind":"phase","ts":"2026-12-02T08:16:08Z","phase":"test","seconds":12.165,"exit":2,"cmd":"agent_space/run.sh s-apic-2 -m warp.tests -s autodetect -p test_apic.py"}
+{"kind":"phase","ts":"2026-12-02T08:16:18Z","phase":"test","seconds":10.131,"exit":0,"cmd":"agent_space/run.sh s-apic-1 -m warp.tests -s autodetect -p test_apic.py"}
+{"kind":"phase","ts":"2026-12-02T08:17:06Z","phase":"test","seconds":47.806,"exit":1,"cmd":"agent_space/run.sh s-fem-2 -m warp.tests -s autodetect -p test_fem_integrate.py"}
+{"kind":"phase","ts":"2026-12-02T08:17:25Z","phase":"test","seconds":18.939,"exit":0,"cmd":"agent_space/run.sh s-fem-1 -m warp.tests -s autodetect -p test_fem_integrate.py"}
+{"kind":"phase","ts":"2026-12-02T08:17:31Z","phase":"test","seconds":6.684,"exit":0,"cmd":"agent_space/run.sh s-streams -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-02T08:19:49Z","phase":"test","seconds":137.333,"exit":0,"cmd":"agent_space/run.sh s-async -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"phase","ts":"2026-12-02T08:20:02Z","phase":"test","seconds":13.06,"exit":0,"cmd":"agent_space/run.sh s-diffray -I -m warp.examples.optim.example_diffray --device cuda:0 --headless"}
+{"kind":"phase","ts":"2026-12-02T08:20:15Z","phase":"test","seconds":12.718,"exit":0,"cmd":"agent_space/run.sh s-diffray-off -I -m warp.examples.optim.example_diffray --device cuda:0 --headless"}
+{"kind":"phase","ts":"2026-12-02T08:20:15Z","phase":"test","seconds":0.388,"exit":2,"cmd":"agent_space/run.sh s-reuse -I agent_space/reuse.py"}
+{"kind":"phase","ts":"2026-12-02T08:20:36Z","phase":"test","seconds":0.763,"exit":0,"cmd":"agent_space/run.sh s-reuse2 -I /var/lib/jenkins/fleet/jobs/mi355-20261201-234701-warp115-porter15/moat/agent_space/reuse.py"}
