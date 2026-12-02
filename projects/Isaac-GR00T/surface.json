@@ -1,0 +1,214 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "708617f5716c",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [],
+    "markers": {},
+    "libraries": {}
+  },
+  "components": [
+    {
+      "id": "install:rocm-manifest",
+      "kind": "install",
+      "where": "new scripts/deployment/rocm/{pyproject.toml,uv.lock,install_deps.sh}: ROCm torch 2.10.0/torchvision 0.25.0 index, torchcodec 0.10.0, deepspeed 0.17.6, no tensorrt/cu12 flash-attn wheel; registered in tools/check_manifest_alignment.py MANIFESTS"
+    },
+    {
+      "id": "docs:rocm-install",
+      "kind": "docs",
+      "where": "README.md Installation (AMD GPUs subsection), scripts/deployment/README.md platform table"
+    },
+    {
+      "id": "runtime:policy-inference",
+      "kind": "runtime",
+      "where": "gr00t/policy/gr00t_policy.py, gr00t/model/gr00t_n1d7/*, gr00t/model/modules/{qwen3_backbone,dit}.py (Qwen3-VL backbone + DiT flow-matching head, bf16, SDPA)"
+    },
+    {
+      "id": "runtime:finetune-single-gpu",
+      "kind": "runtime",
+      "where": "gr00t/experiment/experiment.py HF Trainer path; TrainingArguments(tf32=True) raises on ROCm (transformers is_torch_tf32_available requires torch.version.cuda)"
+    },
+    {
+      "id": "runtime:finetune-multi-gpu",
+      "kind": "runtime",
+      "where": "gr00t/experiment/experiment.py torchrun + nccl backend (RCCL) + DeepSpeed ZeRO-2 (configs/deepspeed/zero2_config.json) or DDP"
+    },
+    {
+      "id": "backend:sdpa",
+      "kind": "dependency",
+      "where": "qwen3_backbone.py attn_implementation=sdpa fallback, dit.py F.scaled_dot_product_attention (AOTriton on ROCm)"
+    },
+    {
+      "id": "backend:flash-attn-2",
+      "kind": "dependency",
+      "where": "qwen3_backbone.py:168 flash_attention_2 when flash_attn imports; ROCm flash-attention 2.8.3 CK (gfx90a/gfx942/gfx950) or Triton AMD backend, opt-in in the ROCm installer"
+    },
+    {
+      "id": "dependency:torchcodec",
+      "kind": "dependency",
+      "where": "gr00t/utils/video_utils.py (sole video backend, CPU decode, FFmpeg 4-7)"
+    },
+    {
+      "id": "feature:torch-compile-inference",
+      "kind": "feature",
+      "where": "scripts/deployment/benchmark_inference.py torch.compile(max-autotune) of the action head (Triton on ROCm)"
+    },
+    {
+      "id": "tool:standalone-inference",
+      "kind": "tool",
+      "where": "scripts/deployment/standalone_inference_script.py PyTorch path"
+    },
+    {
+      "id": "feature:tensorrt-deployment",
+      "kind": "feature",
+      "where": "scripts/deployment/trt/*, build_trt_pipeline.py, gr00t/deployment/*, rollout_policy.py TRT engine paths (TensorRT + ONNX export)"
+    },
+    {
+      "id": "platform:jetson-spark-thor-orin",
+      "kind": "platform",
+      "where": "scripts/deployment/{jetson,spark,thor,orin}, scripts/activate_*.sh, patch_triton_cuda13.sh"
+    },
+    {
+      "id": "platform:docker",
+      "kind": "install",
+      "where": "docker/Dockerfile (nvidia/cuda base image)"
+    },
+    {
+      "id": "test:non-gpu",
+      "kind": "test",
+      "where": "pytest -m 'not gpu and not multigpu and not edge_device' (about 85 files under tests/)"
+    },
+    {
+      "id": "test:tests/gr00t/policy/test_gr00t_policy_gpu.py",
+      "kind": "test",
+      "where": "policy load + get_action on cuda:0"
+    },
+    {
+      "id": "test:tests/gr00t/experiment/test_experiment_run.py::single",
+      "kind": "test",
+      "where": "test_experiment_run_single_gpu"
+    },
+    {
+      "id": "test:tests/gr00t/experiment/test_experiment_run.py::multigpu",
+      "kind": "test",
+      "where": "test_experiment_run_all_visible_gpus (multigpu)"
+    },
+    {
+      "id": "test:tests/gr00t/experiment/test_best_metric_callback_save.py::multigpu",
+      "kind": "test",
+      "where": "sharded FSDP save parity (multigpu)"
+    },
+    {
+      "id": "test:tests/getting_started/test_finetune_new_embodiment_md.py",
+      "kind": "test",
+      "where": "open-loop eval from the getting-started doc"
+    },
+    {
+      "id": "test:tests/scripts/deployment/test_standalone_inference.py",
+      "kind": "test",
+      "where": "test_standalone_inference_pytorch and invalid_traj_id (gpu); device test is edge_device"
+    },
+    {
+      "id": "test:tests/gr00t/utils/test_torchcodec_import.py",
+      "kind": "test",
+      "where": "torchcodec native library loads"
+    },
+    {
+      "id": "test:tests/examples/test_so100.py",
+      "kind": "test",
+      "where": "SO100 README workflow (finetune + eval, no simulator)"
+    },
+    {
+      "id": "test:tests/examples/test_droid.py",
+      "kind": "test",
+      "where": "DROID server start + finetune/finetuned server (no simulator)"
+    },
+    {
+      "id": "test:tests/examples/test_libero.py",
+      "kind": "test",
+      "where": "LIBERO finetune + MuJoCo EGL sim rollout; test_support/runtime.py requires an NVIDIA EGL vendor file"
+    },
+    {
+      "id": "test:tests/examples/test_robocasa.py",
+      "kind": "test",
+      "where": "RoboCasa sim venv + server + rollout (MuJoCo EGL)"
+    },
+    {
+      "id": "test:tests/examples/test_robocasa_gr1_tabletop.py",
+      "kind": "test",
+      "where": "RoboCasa GR1 tabletop sim eval (MuJoCo EGL)"
+    },
+    {
+      "id": "test:tests/examples/test_simplerenv.py",
+      "kind": "test",
+      "where": "SimplerEnv (sapien/ManiSkill, Vulkan); rollout only when nvidia-smi reports an RT-core GPU"
+    },
+    {
+      "id": "test:tensorrt",
+      "kind": "test",
+      "where": "tests/scripts/deployment/test_trt_pipeline.py, test_build_tensorrt_engine.py, test_trt_pipeline_modes.py, test_vl_attention_padding_mask.py GPU case (exported TRT engine)"
+    },
+    {
+      "id": "example:RoboLab",
+      "kind": "example",
+      "where": "examples/RoboLab (Isaac Sim / Isaac Lab)"
+    },
+    {
+      "id": "example:GR00TWholeBodyControl",
+      "kind": "example",
+      "where": "examples/GR00TWholeBodyControl (real Unitree G1 benchmark report)"
+    },
+    {
+      "id": "example:rebot-arm-dm",
+      "kind": "example",
+      "where": "examples/rebot-arm-dm (finetune via examples/finetune.sh + real-arm eval)"
+    },
+    {
+      "id": "example:mask-guided-background-suppression",
+      "kind": "example",
+      "where": "examples/mask-guided-background-suppression (training-data augmentation)"
+    },
+    {
+      "id": "platform:windows",
+      "kind": "platform",
+      "where": "no upstream Windows support (required-environments Linux only)"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [
+    {
+      "id": "feature:tensorrt-deployment",
+      "reason": "Jeff Daily ruling 2026-11-12 (notes.md): TensorRT deployment (scripts/deployment) stays out of scope; TensorRT has no ROCm build and an MIGraphX path would be new work"
+    },
+    {
+      "id": "test:tensorrt",
+      "reason": "Jeff Daily ruling 2026-11-12 (notes.md): TensorRT deployment (scripts/deployment) stays out of scope; TensorRT has no ROCm build and an MIGraphX path would be new work; these tests need tensorrt or an exported TRT engine"
+    },
+    {
+      "id": "platform:jetson-spark-thor-orin",
+      "reason": "NVIDIA Jetson/DGX Spark hardware and JetPack/CUDA 13 stacks only; no AMD analogue"
+    },
+    {
+      "id": "platform:windows",
+      "reason": "windows gate waived by Jeff Daily 2026-11-12 (status.json waivers): upstream is Linux x86_64/aarch64 only"
+    },
+    {
+      "id": "example:RoboLab",
+      "reason": "requires NVIDIA Isaac Sim (RTX renderer), which has no AMD support; the GR00T policy server it talks to is covered by runtime:policy-inference"
+    },
+    {
+      "id": "example:GR00TWholeBodyControl",
+      "reason": "real Unitree G1 robot benchmark report, no runnable test; needs robot hardware"
+    },
+    {
+      "id": "example:rebot-arm-dm",
+      "reason": "evaluation needs the physical reBot arm; its finetune step is the same examples/finetune.sh / launch_finetune entry point covered by runtime:finetune-single-gpu and test_so100"
+    },
+    {
+      "id": "example:mask-guided-background-suppression",
+      "reason": "CPU data-augmentation pipeline with no device code; exercised by the non-GPU suite (tests/gr00t/data)"
+    }
+  ],
+  "owed": [],
+  "removed_from_floor": []
+}

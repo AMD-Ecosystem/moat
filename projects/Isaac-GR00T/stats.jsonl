@@ -1,2 +1,4 @@
 {"kind":"session","ts":"2026-11-12T17:04:28Z","epoch":1794503069.725050500,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-11-12T17:05:34Z","epoch":1794503135.099089300,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-02T22:01:46Z","epoch":1796248906.515772,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-02T22:10:34Z","epoch":1796249434.056187,"event":"end","platform":"linux-gfx942"}
