@@ -14,7 +14,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T20:55:24Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:07:32Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "pytorch-rocm-sdpa-gfx1100-headdim-257-512",
