@@ -212,6 +212,21 @@ def build():
                     "note": {"type": "string"},
                 },
             },
+            # A person's ruling that upstream squash-merged the finished PR:
+            # published_sha moved from our tip `from` to upstream's squash commit
+            # `to`, whose tree is identical (accept-squash).
+            "pr_squash_accepted": {
+                "type": ["object", "null"],
+                "required": ["from", "to", "tree", "by", "at"],
+                "properties": {
+                    "from": {"type": "string"},
+                    "to": {"type": "string"},
+                    "tree": {"type": "string"},
+                    "by": {"type": "string", "minLength": 1},
+                    "at": {"type": "string"},
+                    "note": {"type": "string"},
+                },
+            },
             # Which upstream-PR round the pr_* fields above describe; absent means
             # the first. archive_pr moves a finished PR into pr_history and
             # increments this, and the merge driver hands the whole PR block to

@@ -357,8 +357,11 @@ shipped -- `published_sha`, which `--dry-run` reports as BACKFILL where missing 
 judged and scanned against. And the fork's default branch must be fast-forwarded
 past the merge before the review PR opens: the review diff is judged against it,
 and an unsynced mirror replays the already-merged round in front of the reviewer
-(the tool refuses and says so; a squash-merged PR cannot be synced past and needs a
-person). Opening the review PR archives the finished PR into `pr_history`
+(the tool refuses and says so). A squash-merged PR cannot be synced past: once a
+person rules that upstream's squash commit shipped what we published,
+`moatlib.py accept-squash <name> <squash-sha> --by <person>` checks that its tree is
+identical to `published_sha` and makes it the baseline; the port branch must then
+contain that commit (merge upstream into it as a round if it does not). Opening the review PR archives the finished PR into `pr_history`
 (`moatlib.py archive-pr` exists for recovery), and once the follow-up PR is open
 the branch is frozen again and maintainer requests go through the fix flow above.
 
