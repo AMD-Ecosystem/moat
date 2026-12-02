@@ -3813,3 +3813,52 @@ The F1 race needs test_large's heavy phase. Counting only the slow iterations (m
 ## Lesson for moat-porting: `git fetch --depth` into a full fork clone makes it shallow, and `jargon.py --port` then scans upstream history
 
 The `jargon.py --port` advice is to fetch the base branch as a local ref with `git fetch --depth 50 origin <default>:<default>`. That is right for a shallow single-branch clone. Run in a full clone, `--depth 50` makes the repository shallow (`git rev-parse --is-shallow-repository` prints `true`), so the base no longer contains the port's merge base. `--port` then counted 6,996 commits back to 2021 as the port's and flagged upstream's own wording (`carried forward` in an upstream tile commit). `git fetch --unshallow origin` restored it: 160 commits, clean. In a full clone, fetch the base without `--depth`.
+
+## Porting session 13 (2026-12-02, linux-gfx950 MI355X, porter): review round 5 fix
+
+Requested by jeff Daily: fix G1 of "Review 2026-12-02, fifth round". Entered `porting` from `changes-requested` with `set-state warp-1.15 linux-gfx950 porting` (lock taken normally, no takeover). Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept (amd-smi GPU 0, no process on it before the runs or after); `ulimit -c 0` and `timeout` on every GPU run. Background processes (the churn process and the `test_large.py` loop, ids in `agent_space/logs/pids.txt`) were stopped through stop files and exited on their own; nothing was killed. No GitHub write.
+
+### Commit
+`5d567180` `[ROCm] Keep HIP allocation cache tests independent of other processes` (on `68bad3ab`; tests only, `warp/tests/cuda/test_hip_alloc_cache.py`, +37/-36; signed off, "Authored with Claude.", no trailer, Test Plan with literal commands). `prose.py` and `jargon.py` clean on the message; `jargon.py --port warp-1.15` clean on the branch (full clone, not shallow; local `release-1.15` created from `origin/release-1.15` without `--depth`); ruff 0.15.9 check and format clean. Pushed `68bad3ab..5d567180` to `release/1.15.0.amd0`. No native change, so the CUDA arm is untouched and no nvcc rerun is needed.
+
+### The fix
+- **Process-local measure.** New helper `is_allocated(hip, ptr)`: `hipMemGetAddressRange` on the freed block's address through the existing ctypes `hip_runtime()` handle, then `hipGetLastError()` to clear the lookup's error. It answers whether this process still holds an allocation at that address, which no other process can change. Probed on gfx950 before use: a cached block reads allocated (0) after free and synchronize; after threshold 0 and synchronize it reads `hipErrorNotFound` (500); with the cache off, a pool block freed and synchronized reads 500 too.
+- **test_release_over_threshold**: allocates 256 MiB, frees, settles; asserts the block is still allocated (cached under the default threshold); threshold 0, settle; asserts it is not. No `free_memory` read left.
+- **test_switch**: the subprocess script imports `hip_runtime, is_allocated` from the test module after `wp.init()` (so the `config` case still sets the flag before init), and `kept = is_allocated(hip_runtime(), ptr)` after free and synchronize. Expected strings unchanged. Skips if `hip_runtime()` is `None`, as the capture case does.
+- **test_oom_failure, redesigned to be safe under the parallel runner**: caches a 64 MiB block, then requests `2 * device.total_memory`. That fails at once (0.3 ms measured) without reserving memory, so it cannot starve neighbors and does not depend on their usage. It asserts the `RuntimeError`, that the failed allocation released the cached block (the release-all-and-retry path in `alloc_cache_alloc`), and that the device still runs a kernel. The old "same request succeeds once live arrays are freed" step is gone; the retry success is test_oom_recovery's job. The integrated and Windows skips stay.
+- **test_oom_recovery, now opt-in**: it must fill the device to reach the retry after release, so it skips unless `WARP_TEST_HIP_ALLOC_CACHE_OOM=1` ("Fills device memory; set WARP_TEST_HIP_ALLOC_CACHE_OOM=1 and run it with the GPU to itself"). The integrated and Windows skips stay after the opt-in check. It still sizes from `free_memory`, which is right when it runs alone.
+- **Other cases audited**: test_used_mem reads `get_mempool_used_mem_current`/`_high` (pool usage plus the cache's live bytes, both process-local); test_tracked_sizes reads the process's allocation tracker; the reuse, capture and peer cases compare pointers and array contents. No other device-wide read in the file.
+
+**For the coordinator: every validator prompt needs an explicit serial run of the opt-in case, alone on the GPU** (no other test process on that GPU):
+```
+WARP_TEST_HIP_ALLOC_CACHE_OOM=1 python -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache
+```
+(`-k test_oom` covers every device on a multi-GPU host; on this host it ran the same two cases as the `_cuda_0` names below.) In the normal suite run test_oom_recovery reports skipped; that is expected.
+
+### Build (fresh clone with LFS, ROCm 10.2)
+- Job venv: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" numpy==1.26.4 build jinja2 wheel setuptools`, `rocm-sdk init`, `python -m rocm_sdk version` 10.2.0.
+- `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src` at `68bad3ab` (full clone), 67 LFS files, `git lfs pull`, `git lfs fsck` OK. git-lfs's stock `pre-push` replaced with `protect-fork` (`moat-fork-hook v6`).
+- Under `utils/timeit.sh warp-1.15 compile`: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath` ("Warp build succeeded", `--offload-arch=gfx950` only), then after the commit `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` from the tree at `5d567180`. Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,228,328 bytes, sha256 `a23257c9f631696c30cbfb8207cb7250eb00c093cbef4b47e3c5dc3b63b58881` (host build, not a release asset); `pip install --force-reinstall --no-deps`; `warp.__file__` in the venv's site-packages; the wheel's `test_hip_alloc_cache.py` has the committed file's sha256. Banner "Warp 1.15.0+rocm10.2.0", ROCm 10.2, `"cuda:0" : "AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`.
+
+### Runs (installed wheel; cwd `agent_space/run`; fresh `WARP_CACHE_PATH` per iteration; per-iteration logs under `agent_space/logs/<tag>/`)
+Churn process = the reviewer's reproducer: cache off, release threshold 0, `wp.empty((4096, 1 << 20), dtype=wp.uint8)`, synchronize, free, synchronize, in a loop (19,250 iterations over the G1 runs).
+
+| run | result |
+|---|---|
+| control: `68bad3ab` file, `test_release_over_threshold_cuda_0` direct, 10x beside churn | **4 of 10 OK**; failures both ways (`not greater than` x4, `not less than` x2) |
+| control: `68bad3ab` file, `test_switch_cuda_0` direct, 10x beside churn | **3 of 10 OK**; `'False False True False'` x5 and `'True True False True'` x4 |
+| new file, `test_release_over_threshold_cuda_0` direct (`python -I -m unittest`), 10x beside churn | 10 of 10 OK |
+| new file, `test_switch_cuda_0` direct, 10x beside churn | 10 of 10 OK |
+| G1: `python -m warp.tests -s autodetect -p test_hip_alloc_cache.py`, 30x beside churn, cache on | **30 of 30 OK** (Ran 11, OK skipped=2: test_oom_recovery opt-in, test_peer_access one GPU) |
+| same, 10x beside churn, `WARP_ENABLE_HIP_ALLOC_CACHE=0` | 10 of 10 OK (skipped=10; test_switch runs) |
+| F1: same command looped beside a `-p test_large.py` loop in another process (4 test_large runs, each Ran 17 OK, ~161 s) | batch 1 **30 of 30 OK**, batch 2 (until test_large finished 3 runs) **97 of 97 OK**; 25 iterations ran 5 to 7 s, inside test_large's heavy phase, against 2.5 to 3 s otherwise |
+| OOM pair explicit, alone on the GPU: `WARP_TEST_HIP_ALLOC_CACHE_OOM=1 python -I -m unittest -v ...test_oom_recovery_cuda_0 ...test_oom_failure_cuda_0` | **3 of 3 runs, both ok**; the one expected `out of memory (in function alloc_cache_alloc)` line each |
+| plain `-p test_hip_alloc_cache.py`, cache on / off, alone | Ran 11 OK (skipped=2) / Ran 11 OK (skipped=10), test_switch ok |
+
+The test_large heavy phase here gave 5 to 7 s iterations rather than the reviewer's 10 to 19 s; the F1 fix itself is unchanged from `68bad3ab`.
+
+### Stage
+`ported` after `advance-head 5d567180`. Next: review of `68bad3ab..5d567180`, then the five Linux revalidations (test_peer_access on a two-GPU host), each with the serial OOM run above.
+
+### Cleanup
+`git clean -fdX` in the clone (build outputs, `dist/`), kernel caches under `agent_space/kc` removed; the clone stays at `5d567180` with no modified tracked file.
