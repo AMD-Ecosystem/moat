@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-02T17:28:42Z",
+  "updated_at": "2026-12-02T17:28:57Z",
   "head_sha": "70c281abc1058b3434004984d915a0b30b7e46b3",
   "depends_on": [],
   "waivers": {
@@ -50,7 +50,7 @@
       "failed_sha": null,
       "started_at": "2026-12-02T17:19:55Z",
       "completed_at": null,
-      "updated_at": "2026-12-02T17:28:42Z",
+      "updated_at": "2026-12-02T17:28:57Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -64,7 +64,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "porter"
+      "last_agent": "reviewer"
     },
     "linux-gfx942": {
       "blocked": false,
@@ -171,6 +171,10 @@
     "at": "2026-12-02T17:28:42Z"
   },
   "reviewed_sha": "de6abebef415e842ae06ffe3b7aa9e4b3ee42105",
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx950",
+    "since": "2026-12-02T17:28:57Z",
+    "holder": "ab0bf5272148"
+  },
   "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/1"
 }
