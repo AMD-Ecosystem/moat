@@ -102,3 +102,9 @@ Findings the porter needs (details in plan.md):
 - The permutohedral `ranks`/`zeros` un-memset allocations from the old plan's risk 4 are under `LINEAR_D_MEMORY`, which is commented out. They are dead code, so that risk is retired.
 - `THC/THCAtomics.cuh` hipifies to `THH/THHAtomics.cuh`, which the ROCm torch wheel ships (checked on torch 2.16 dev, read-only).
 - nvsubquadratic (Hyena blocks) needs no port: the base wheel is pure PyTorch. Install it with `--no-deps`, because it pins `torch<2.15`.
+
+## Rulings 2026-12-02 (jeffdaily): planner questions 1 and 2
+
+- Question 1, nvImageCodec GPU DICOM decoding: **now**, option (b). Write a rocJPEG-backed pydicom decoder plugin for the baseline-JPEG transfer syntax; the other syntaxes stay on the CPU, named as a CPU fallback. Linux only. Deferral `monai-nvimgcodec-dicom-to-rocjpeg` ruled now.
+- Question 2, kvikio GPUDirect Storage: **now**, option (c). Give MONAI a `torch.cuda.gds` (hipFile) backend for `GDSDataset` and the readers' `to_gpu` option. Deferral `monai-kvikio-gds-to-hipfile` ruled now.
+- Question 3 (overlap with the AMD team's #9161/#9290) is still open; the project stays in `planning` until it is answered.

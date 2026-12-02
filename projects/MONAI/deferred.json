@@ -29,7 +29,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-20T21:17:22Z",
-      "decided": null
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-02T22:58:44Z",
+        "note": "Planner question 1 option (b): rocJPEG-backed pydicom decoder plugin for baseline JPEG, CPU for the other transfer syntaxes, Linux only."
+      }
     },
     {
       "id": "monai-kvikio-gds-to-hipfile",
@@ -42,7 +47,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-20T21:17:22Z",
-      "decided": null
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-02T22:58:45Z",
+        "note": "Planner question 2 option (c): give MONAI a torch.cuda.gds (hipFile) backend for GDSDataset and the readers' to_gpu path."
+      }
     }
   ]
 }
