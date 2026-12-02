@@ -530,13 +530,16 @@ throw helper that hip-clang rejects. Include `<cuda/std/cmath>` and `<cuda/std/f
 explicitly where the sources relied on CCCL including them transitively (`cuda::std::abs(float)`
 is otherwise ambiguous). (autoware_universe)
 
-**torchaudio's RNN-T loss and CTC forced alignment run only on the CPU in ROCm builds.**
+**torchaudio's RNN-T loss and CTC forced alignment run only on the CPU in pytorch.org ROCm builds.**
 `NotImplementedError: Could not run 'torchaudio::rnnt_loss' with arguments from the 'CUDA'
 backend` (likewise `torchaudio::forced_align`) as soon as the inputs are on an AMD GPU:
-torchaudio compiles those kernels only for CUDA, and `libtorchaudio.so` in the ROCm wheels has
-no HIP code (checked 2.8.0+rocm6.4, 2.8.0a0+rocm7.12.0, 2.11.0+rocm7.2). Move the inputs to the
-CPU for these two calls, or use k2's RNN-T losses, which have a HIP build. Check before porting
-a speech project whether its default loss is torchaudio's. (wenet)
+pytorch/audio compiles those kernels only for CUDA, and `libtorchaudio.so` in the download.pytorch.org
+ROCm wheels has no HIP code (checked 2.8.0+rocm6.4, 2.11.0+rocm7.2, 2.11.1+rocm10.0). pytorch/audio
+is frozen and will not take the HIP build. AMD's TheRock torchaudio wheels (repo.amd.com, ROCm
+10.2.0 and later, built from the ROCm/audio fork) do include the HIP kernels and match the CPU
+results, so install torchaudio from there. Otherwise move the inputs to the CPU for these two
+calls, or use k2's RNN-T losses, which have a HIP build. Check before porting a speech project
+whether its default loss is torchaudio's. (wenet)
 
 **CuPy-ROCm gaps a CuPy-based port meets at run time.** `cupy.cuda.runtime.deviceSetLimit` is a stub
 that always raises hipErrorUnknown (`cupy_backends/hip/cupy_hip_runtime.h`); call
