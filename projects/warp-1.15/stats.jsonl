@@ -480,3 +480,4 @@
 {"kind":"phase","ts":"2026-12-02T04:37:39Z","phase":"test","seconds":3.126,"exit":0,"cmd":"agent_space/scripts/run.sh oom2 -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
 {"kind":"phase","ts":"2026-12-02T04:37:44Z","phase":"test","seconds":4.245,"exit":0,"cmd":"agent_space/scripts/run.sh oom3 -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
 {"kind":"phase","ts":"2026-12-02T04:52:48Z","phase":"test","seconds":528.089,"exit":0,"cmd":"agent_space/scripts/run.sh tiledebug -m warp.tests -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"session","ts":"2026-12-02T05:07:12Z","epoch":1796188032.707044,"event":"end","platform":"linux-gfx90a"}
