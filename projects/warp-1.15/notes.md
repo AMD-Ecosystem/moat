@@ -5486,3 +5486,274 @@ Requested by jeff Daily as a tests-only round implementing "Rulings 2026-12-02 (
 
 ### Stage and cleanup
 `ported`, then `advance-head` to `3a31d7ce`. Validators' records not touched. Build outputs cleaned with `git clean -fdX` in the clone, kernel caches and the id-comparison copy deleted. The clone is on `release/1.15.0.amd0` at `3a31d7ce` with no modified tracked file.
+
+## Investigation: test_async graph copies segfault on two GPUs without peer access (gfx1201)
+
+Requested by jeff Daily as a time-boxed investigation (3 hours; about 40 minutes used) of failure 1 of "Validation 2026-12-02 (linux-gfx1201): 5d567180". Host: two AMD Radeon AI PRO R9700 (gfx1201) on PCIe, dispatcher pin `HIP_VISIBLE_DEVICES=1,3` kept (GPU 0 of the host is hung and was never used), `amd-smi process` empty on all four GPUs at the start, `ulimit -c 0` on every GPU run. No lock taken, no state changed, nothing pushed to the fork, no GitHub write, nothing registered or filed. The only background processes were this job's build, wheel build and one test sweep (PIDs recorded in `<job>/work/build.pid`, `bg.pids`); all exited on their own, nothing was killed.
+
+**Result: a ROCm (clr) defect, reproduced in 30 lines of plain HIP. A HIP graph places every graph allocation on the device that owns the graph (the device of the capturing stream, or the device current at `hipGraphCreate`), whatever device the allocation node names.** A `hipMallocAsync` made on a device-0 stream inside a capture led by a device-1 stream gets an alloc node with `location.id` 0, but its physical memory comes from device 1. At launch, a captured copy between pageable host memory and that allocation dereferences a null pointer inside `hipGraphLaunch`. Warp's `wp.copy` makes exactly that graph when it stages a non-contiguous `cuda:0` array for a host copy on a `cuda:1` stream. It is a sibling of the 801 defect ("Investigation: hipGraphInstantiate 801 on device 1"), in the same graph-allocation device bookkeeping, but it is a different code path and a different symptom. It is also not f4f27aa8's defect 1 crash row, which crashes in `hipGraphInstantiateWithFlags`. No Warp change can make these copies work on HIP. A scratch Python guard turns the segfault into a clean `RuntimeError` and makes test_async pass on this host. The defect is latent in the released 1.14 wheel.
+
+### Setup
+- Peer access: a hipcc program (`work/repro/peer.hip`) prints `hipDeviceCanAccessPeer(0 -> 1) = 0` and `(1 -> 0) = 0` (both `hipSuccess`), and `wp.is_peer_access_supported` is False both ways, as is `wp.is_mempool_access_supported`. Warp's banner shows `CUDA peer access: Not supported`.
+- `$FLEET_VENV` (Python 3.11.17) moved from 10.1.0 to `rocm[devel,device-gfx1201]==10.2.0` (`pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1201]==10.2.0" numpy==1.26.4 usd-core build jinja2 wheel setuptools`; `rocm_sdk version` 10.2.0; pip's only complaints are the leftover 10.1.0 `rocm-sdk-device-*` packages). amdgpu driver 7.2.3.31700000, Linux 6.11.0-26-generic. Warp banner: `ROCm 10.2, HIP runtime 7.17`.
+- Fresh clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp`, `git checkout 97aa34bd` (`97aa34bdc25aff8ce8c798343d3167efe0f17dbd`), `git lfs install --local --skip-repo && git lfs pull`: 67 LFS files, none a pointer file, `git lfs fsck` OK.
+- `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1201 --no-rocm-rpath -j 24` ("Warp build succeeded"), `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`. The wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl` (34,280,154 bytes, sha256 `3d197b2764042ec1b9ddda759595435864f71217ad1eff2d9abb466a8b58dd9e`, a host build) was installed with `pip install --force-reinstall --no-deps`. Every Warp run used `python -I`, a cwd outside the tree and a fresh `WARP_CACHE_PATH`.
+- The fork head moved to `3a31d7ce` (porting session 16) during the investigation. That delta changes only `test_fem_integrate.py`, `test_apic.py`, `test_sparse.py` and `unittest_utils.py`, not `test_async.py` or `wp.copy`, so everything here applies to `3a31d7ce` as well. `test_async.py` and the staging code in `wp.copy` are unchanged from upstream 1.15 (no diff against the merge base `ffa038b1`).
+
+### 1. The ten failing cases and what they share
+Every `test_async` copy test with `Stream1` and `Graph` and a host side (`h2d` or `d2h`), 116 tests, was run one process each (`work/run/sweep.sh`, pattern `_(h2d|d2h)_.*_Stream1_.*_Graph_`): **106 OK, 10 SIGSEGV (exit 139)**. These are exactly the ten in the validation:
+
+| test | direction | device side (cuda:0) | host side |
+|---|---|---|---|
+| `test_copy_c2f_h2d_SrcPoolOff_DstPoolOn_Stream1_NoGrad_Graph_AccessNone` | H2D | fabric, pool on | contiguous, pageable |
+| `test_copy_c2fi_h2d_SrcPoolOff_DstPoolOn_Stream1_NoGrad_Graph_AccessNone` | H2D | indexed fabric, pool on | contiguous, pageable |
+| `test_copy_c2i_h2d_SrcPoolOff_DstPoolOn_Stream1_NoGrad_Graph_AccessNone` | H2D | indexed, pool on | contiguous, pageable |
+| `test_copy_c2s_h2d_SrcPoolOff_DstPoolOn_Stream1_NoGrad_Graph_AccessNone` and `_Grad_` | H2D | strided, pool on | contiguous, pageable |
+| `test_copy_f2c_d2h_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` | D2H | fabric, pool on | contiguous, pageable |
+| `test_copy_fi2c_d2h_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` | D2H | indexed fabric, pool on | contiguous, pageable |
+| `test_copy_i2c_d2h_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` | D2H | indexed, pool on | contiguous, pageable |
+| `test_copy_s2c_d2h_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` and `_Grad_` | D2H | strided, pool on | contiguous, pageable |
+
+What they share: the device array is on `cuda:0` and **non-contiguous** with the **memory pool on**; the copy goes to or from **pageable** host memory (the tests' CPU arrays are `wp.array(..., device="cpu")`, which is not pinned); and it is **captured on a `cuda:1` stream** (`wp.Stream(cuda1)`). `wp.copy` (`warp/_src/context.py`, the staging block under `if src.device != dest.device`) then joins `cuda:0`'s stream into the capture, allocates a contiguous staging buffer on it (`hipMallocAsync` on device 0, a graph alloc node because the capture is active), joins back, runs the host copy on the `cuda:1` stream with device 0 current, and runs the contiguous/non-contiguous copy kernel on `cuda:0`'s stream. An `AMD_LOG_LEVEL=3 AMD_LOG_MASK=1` trace of `c2f` shows exactly that: `hipMallocAsync(.., 4000000, <cuda:0 stream>)`, `hipMemcpyAsync(<staging>, <host>, 4000000, hipMemcpyHostToDevice, <cuda:1 stream>)`, `hipLaunchKernel(.., <cuda:0 stream>)`, an in-capture `hipGraphAddMemFreeNode`, `hipStreamEndCapture`, `hipGraphInstantiateWithFlags(.., 1)` (succeeds), then the crash in `hipGraphLaunch`.
+- The other cases pass for these reasons. `Stream0`, `NoStream` and same-device cases have the capture on the memory's device. Contiguous-to-contiguous copies need no staging allocation. Pool-off device sides take Warp's expected "Failed to allocate" error before any capture work. A non-contiguous host side also takes the expected "Failed to allocate a CPU staging buffer" error.
+- "AccessNone" here does not describe the two GPUs. For `h2d`/`d2h` the pair is `cpu`/`cuda:0`, `wp.is_mempool_access_supported(cpu, cuda0)` is False, so every host-copy test is named `AccessNone`. The no-peer pair matters only through the defect below. With peer access (gfx942, porting session 11) the same graphs run.
+
+### 2. Plain-HIP reproducer and backtrace
+Minimal reproducer (`work/repro/min.hip`; the matrix program `xdev.hip` and the placement programs `where.hip` and `explicit.hip` are container-local, with results below):
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+int main() {
+  const size_t bytes = 4 << 20;
+  void* host = malloc(bytes);  // pageable; hipHostMalloc instead does not crash
+  hipStream_t s1, s0;
+  hipEvent_t fork, join;
+  hipSetDevice(1);
+  hipStreamCreateWithFlags(&s1, hipStreamNonBlocking);
+  hipEventCreateWithFlags(&fork, hipEventDisableTiming);
+  hipSetDevice(0);
+  hipStreamCreateWithFlags(&s0, hipStreamNonBlocking);
+  hipEventCreateWithFlags(&join, hipEventDisableTiming);
+  hipSetDevice(1);
+  hipStreamBeginCapture(s1, hipStreamCaptureModeThreadLocal);
+  hipEventRecord(fork, s1);
+  hipStreamWaitEvent(s0, fork, 0);
+  hipSetDevice(0);
+  void* d;
+  hipMallocAsync(&d, bytes, s0);  // graph allocation for device 0
+  hipMemcpyAsync(d, host, bytes, hipMemcpyHostToDevice, s0);
+  hipFreeAsync(d, s0);
+  hipEventRecord(join, s0);
+  hipStreamWaitEvent(s1, join, 0);
+  hipSetDevice(1);
+  hipGraph_t g;
+  hipStreamEndCapture(s1, &g);
+  hipGraphExec_t ge;
+  printf("instantiate: %s\n", hipGetErrorName(hipGraphInstantiate(&ge, g, nullptr, nullptr, 0)));
+  printf("launch: %s\n", hipGetErrorName(hipGraphLaunch(ge, s1)));  // segfaults here
+  printf("sync: %s\n", hipGetErrorName(hipStreamSynchronize(s1)));
+  return 0;
+}
+```
+```bash
+R=$("$FLEET_VENV/bin/python" -m rocm_sdk path --root)       # ROCm 10.2.0 wheels
+$R/bin/hipcc --offload-arch=gfx1201 min.hip -o min
+./min                                    # HIP_VISIBLE_DEVICES=1,3: Segmentation fault, exit 139
+HIP_VISIBLE_DEVICES=3,1 ./min            # the other GPU as device 0: Segmentation fault, exit 139
+HIP_MEM_POOL_USE_VM=0 ./min              # instantiate: hipErrorNotSupported, launch: hipErrorInvalidValue, exit 0
+# the same program with hipHostMalloc for the host buffer (minpin.hip): instantiate hipSuccess, launch hipSuccess
+```
+gdb (`gdb -batch -ex run -ex bt ./min`; the SDK's `libamdhip64.so.7` has no symbols), the same eight frames as Warp's crash in the validation, with `#9 wp_cuda_graph_launch` there in place of `main`:
+```
+#0  0x00007ffff7ef5be1 in ?? () from libamdhip64.so.7     testb $0x1,0x8(%rbx) with rbx = 0 (null pointer)
+#1  0x00007ffff7ed9400 in ?? () from libamdhip64.so.7
+#2  0x00007ffff7e9d03f in ?? () from libamdhip64.so.7
+#3  0x00007ffff7b4ac60 in ?? () from libamdhip64.so.7
+#4  0x00007ffff7a96bcd in ?? () from libamdhip64.so.7
+#5  0x00007ffff7a95fa3 in ?? () from libamdhip64.so.7
+#6  0x00007ffff7a97eed in ?? () from libamdhip64.so.7
+#7  0x00007ffff7aca5e9 in ?? () from libamdhip64.so.7
+#8  0x00007ffff7d853f1 in hipGraphLaunch () from libamdhip64.so.7
+#9  0x0000555555555f04 in main ()
+```
+`AMD_LOG_LEVEL=4` shows the last runtime lines before the crash: `GraphExecSegmented::Run max_streams: 1, on device: 1`, then the alloc node's `Pool AllocMem` with `Device=0x...52750`, which is not the device object (`0x...430a0`) that served the program's device-0 `hipMalloc`. In the pinned run the next line is `Pool FreeMem`, so the crash is in the pageable memcpy node between the two.
+
+The matrix (`xdev.hip <d2h> <pinned> <async_alloc> <kernel> <cap_dev> <mem_dev> [launch_on_mem] [copy_on_mem]`: capture on a `cap_dev` stream, staging allocation on a `mem_dev` stream joined to the capture, host copy, optional `mem_dev` kernel, 4 MiB, results checked):
+
+| capture stream | staging buffer | host memory | result |
+|---|---|---|---|
+| device 1 | in-capture `hipMallocAsync`, device 0 | pageable, H2D or D2H, with or without the kernel | **segfault in `hipGraphLaunch`** |
+| device 1 | the same, launched on the device-0 stream instead | pageable | **segfault** |
+| device 1 | the same, host copy issued on the device-0 stream | pageable | **segfault** |
+| device 1 | in-capture, device 0 | pinned (`hipHostMalloc`) | OK, data correct (with and without the kernel) |
+| device 1 | plain `hipMalloc`, device 0 | pageable or pinned | OK, data correct |
+| device 0 | in-capture, device 0 | pageable | OK |
+| device 1 | in-capture, device 1 | pageable | `hipGraphInstantiate` 801 (the 801 defect) |
+| device 0 | in-capture, device 1 | pageable | `hipGraphInstantiate` 801 |
+| device 1 | in-capture, device 0, `HIP_MEM_POOL_USE_VM=0` | pageable | `hipGraphInstantiate` 801 |
+| one GPU visible, device 0 | in-capture, device 0 | pageable | OK |
+
+A graph captured entirely on device 0 (alloc, pageable or pinned H2D/D2H, free) runs correctly when launched on a device-1 stream (`xl.hip`, all 16 combinations OK). So the trigger is how the graph was captured, not the stream it is launched on.
+
+### 3. Root cause
+**Where the memory lands, measured** (`where.hip`: capture on a device-`N` stream, `hipMallocAsync` of 2 GiB on a joined device-0 stream, no free, launch, `hipMemGetInfo` on both devices):
+```
+capture on device 1: alloc node location id 0; device 0 lost 2 MiB, device 1 lost 2048 MiB; hipPointerGetAttributes.device = 1
+capture on device 0: alloc node location id 0; device 0 lost 2048 MiB, device 1 lost 0 MiB;  hipPointerGetAttributes.device = 0
+```
+The same happens without stream capture (`explicit.hip`: `hipGraphCreate`, one `hipGraphAddMemAllocNode` with `poolProps.location.id = 0`, 2 GiB, launch):
+```
+graph created with device 0 current: device 0 lost 2194 MiB, device 1 lost 0 MiB, hipPointerGetAttributes.device 0
+graph created with device 1 current: device 0 lost 0 MiB, device 1 lost 2194 MiB, hipPointerGetAttributes.device 1
+```
+**In clr** (source read from ROCm/rocm-systems `projects/clr/hipamd/src`, default branch at `a155a6dc`, 2026-12-02; the 10.2 library carries the same log strings, including the cross-device launch messages, but its exact source revision was not identified):
+- `hip::Graph`'s constructor (`hip_graph_internal.hpp`, about line 696) takes `mem_pool_ = device->GetGraphMemoryPool()` from the device the graph is created on (`new Graph(getCurrentDevice())` for a capture, `hip_graph_internal.cpp` about line 1320).
+- The alloc node's launch command, `VirtualMemAllocNode::submit` (`hip_graph_internal.hpp`, about line 3628), gets its physical memory from `graph_->AllocateMemory(...)`, that is from the graph's pool, and never reads `node_params_.poolProps.location`. It then calls `SetMemAccess` for the queue's device only.
+- With no peer access, the graph's device-1 memory has no mapping usable by device 0. The captured memcpy node is attributed to device 0 (`GraphMemcpyNode1D::UpdateDevId`, `hipWriteBuffer`/`hipReadBuffer` case: the device of the device-side memory object, which `Graph::ReserveAddress` created through `g_devices[0]`). When its command is built at launch for pageable memory (`ihipMemcpyCommand(command, dstMemory, src_, ...)`, a host-staged write or read rather than the pinned case's blit copy), the device-side memory lookup comes back null and is dereferenced (rbx = 0 at the faulting `testb $0x1,0x8(%rbx)`). That last step is inferred from the source and the register state. The library has no symbols, so the faulting function was not named.
+- With peer access the misplaced memory is presumably still usable, which would explain why the gfx942 two-GPU runs pass all of test_async (not measured here). The placement code does not consult peer access, so the misplacement itself is expected on peer-capable pairs too, as a silent placement bug; `where.hip` and `explicit.hip` measured it only on this no-peer pair.
+
+**Relation to the other two defects.**
+- The 801 investigation: the same family (graph allocations do not keep the device they are made for), but a different mechanism. There, the *virtual address* is reserved through device 0, so on device 1 a memcpy node looks like device 0 and the graph is refused at instantiation. Here, the *physical memory* comes from the graph's device instead of the node's location, and the graph instantiates and then crashes at launch. On device 1 the two meet: the 801 defect is why no in-capture staging allocation can be used for a host copy on any device but 0 (table row "device 1 / device 1"). `HIP_MEM_POOL_USE_VM=0`, which fixed the 801 cases, turns this crash into an 801 here, because the graph is then honestly multi-device.
+- f4f27aa8 defect 1 (C1, `hip-graph-memcpy-host-graph-alloc-device-mismatch`): its crash row (capture on device 0, pinned buffer allocated with device 1 current, H2D into an in-capture allocation) reproduces on this host (`h2d2 0 1 1 0 0`, exit 139), but **in `hipGraphInstantiateWithFlags`** (11 frames under it), not in `hipGraphLaunch`. Its 801 rows also reproduce (`h2d2 1 1 1 0 0`, `1 0 1 0 0`: 801). So it is a different defect, though it lives in the same memcpy-node device attribution.
+
+**What CUDA does (from documentation and upstream's test; no two-GPU NVIDIA host was available).** The CUDA Runtime API says of `cudaMallocAsync` that the allocation "comes from the memory pool associated with the stream's device", and that "During stream capture, this function results in the creation of an allocation node... The memory pool's properties are used to set the node's creation parameters." The CUDA Programming Guide, CUDA Graphs, 4.2.5.6.1 "Peer Access with Graph Node APIs": "The `poolProps.location` embedded structure specifies the resident device for the allocation", and "Access from the allocating GPU is assumed to be needed". So on CUDA, Warp's staging buffer allocated on `cuda:0`'s stream lives on `cuda:0`, and the copy and kernel that use it are device-0 work that needs no peer access. CUDA supports multi-device graphs. Upstream's `copy_template` encodes that intent: it predicts an error for a cross-device graph copy only when a staging buffer must come from a pool-off CUDA device or the CPU, or for a CUDA-to-CUDA copy without mempool access in either direction. For these ten (host side contiguous, device side pool on) it predicts success and checks the copied values. So Warp is not doing anything CUDA would reject. The test code (identical to upstream) is the evidence for CUDA's behavior here, together with the documentation above; it was not run on CUDA.
+
+### 4. Warp-side workaround (scratch only; never committed or pushed)
+No Warp change makes these copies work on HIP. Every allocation made in the capture lands on the capturing stream's device. Moving the host copy onto the memory device's stream still crashes (matrix row 3), and allocating the staging buffer for the capturing device (device 1) hits the 801 defect. A non-capture allocation is not possible inside a capture (Warp refuses a default-allocator staging buffer during capture for lifetime reasons). Pinned host memory does work, with correct data. What Warp can do is refuse the pageable case cleanly, the same way it already refuses a CPU staging buffer during capture. Diff on `97aa34bd` (scratch worktree `work/scr`, Python only, no native change, so it used the binaries of the build above):
+```diff
+--- a/warp/_src/context.py
++++ b/warp/_src/context.py
+@@ -12812,6 +12812,24 @@ def copy(
+     # are not contiguous, we must use temporary staging buffers for the transfer.
+     # TODO: We can skip the staging if device access is enabled.
+     if src.device != dest.device:
++        # HIP backs an allocation made during a capture with memory of the capturing stream's device, so a staging
++        # buffer for another device would not be on that device, and launching a graph that copies between it and
++        # pageable host memory crashes.
++        if runtime.is_hip and stream.is_capturing:
++            for staged, other in ((src, dest), (dest, src)):
++                if (
++                    not staged.is_contiguous
++                    and staged.device.is_cuda
++                    and staged.device != stream.device
++                    and other.device.is_cpu
++                    and not getattr(other, "pinned", False)
++                ):
++                    raise RuntimeError(
++                        f"Failed to allocate a staging buffer on {staged.device} during graph capture on "
++                        f"{stream.device}: HIP cannot copy between pageable host memory and an allocation "
++                        "made for another device during the capture"
++                    )
++
+         # If the source is not contiguous, make a contiguous copy on the source device.
+         if not src.is_contiguous:
+             # FIXME: We can't use a temporary CPU allocation during graph capture,
+--- a/warp/tests/cuda/test_async.py
++++ b/warp/tests/cuda/test_async.py
+@@ -392,6 +392,18 @@ def copy_template(test, src_ctor, dst_ctor, src_device, dst_device, n, params: C
+                         # can't allocate CPU staging buffer during capture
+                         expected_error_type, expected_error_regex = RuntimeError, r"^Failed to allocate"
+ 
++            # HIP cannot stage a copy with pageable host memory on a device other than the capturing stream's
++            if expected_error_type is None and stream.device.is_hip:
++                for staged, other in ((src, dst), (dst, src)):
++                    if (
++                        not staged.is_contiguous
++                        and staged.device.is_cuda
++                        and staged.device != stream.device
++                        and other.device.is_cpu
++                        and not getattr(other, "pinned", False)
++                    ):
++                        expected_error_type, expected_error_regex = RuntimeError, r"^Failed to allocate"
++
+             # p2p copies and mempool access
+             if expected_error_type is None and src_device.is_cuda and dst_device.is_cuda:
+```
+- Shared code: both hunks are in files CUDA uses (`context.py`, `test_async.py`). Each is gated on HIP at runtime (`runtime.is_hip`, `stream.device.is_hip`), so nothing changes on CUDA or CPU and nvcc is not involved. The guard is narrow on purpose: pinned host memory is let through because it measured correct (below). If jeff prefers, the test half could instead skip these cases with a new capability helper naming this defect, but the `wp.copy` guard is what stops a user's process from crashing.
+- Runs with the scratch tree (`work/run/runscr.sh`: `python -I` with the worktree first on `sys.path`, `warp.__file__` asserted in the worktree, fresh `WARP_CACHE_PATH`), both GPUs unless stated:
+
+| run | result |
+|---|---|
+| the ten cases, one process | Ran 10, OK (each now an expected `RuntimeError`) |
+| `warp.tests.cuda.test_async`, whole module, one process | **Ran 3533 tests in 51.2 s, OK** (stock: the first of the ten kills the process) |
+| `warp.tests.cuda.test_async`, `HIP_VISIBLE_DEVICES=1` | Ran 2373, OK |
+| `test_copy` / `test_streams` / `test_graph` / `test_pinned` | 72 OK / 54 OK (skipped=4) / 76 OK (skipped=13) / 2 OK |
+| `test_multigpu` / `test_mempool` / `test_peer` | 5 OK (skipped=2) / 12 OK (skipped=1) / 5 OK (skipped=1) |
+| `test_fabricarray` / `test_indexedarray` / `test_array` | 28 OK / 57 OK (skipped=1) / 210 OK |
+
+- Warp-level probe of the pinned case (`work/scripts/pinprobe.py <tree> <h2d|d2h> <pinned>`: a 1 Mi-element CPU array to or from `big[::2]` on `cuda:0`, pool on, captured on a `cuda:1` stream, launched, values checked). Stock 97aa34bd: pageable H2D and D2H exit 139; pinned H2D and D2H `launched, 0 of 1048576 wrong`. Scratch: pageable H2D and D2H raise `RuntimeError: Failed to allocate a staging buffer on cuda:0 during graph capture on cuda:1: ...`; pinned unchanged and correct. The pinned graphs still have their staging buffer on device 1 (the misplacement); they only work because that path does not crash, so the guard does not claim the pinned path is fine on every host.
+- An alternative with no source change is for Warp's HIP init to set `HIP_MEM_POOL_USE_VM=0`. Here it turns the crash into `Graph creation error ... 801` (a Python exception, the test still errors), and it fixes the 801 cases. It is a runtime-wide allocator change with unmeasured cost, as the 801 investigation said, so it is listed, not proposed.
+
+### 5. Latent in 1.14
+GitHub Release `v1.14.0+rocm10.2.0` on AMD-Ecosystem/warp (published 2026-11-26): `warp_lang-1.14.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 37,348,070 bytes, asset digest `sha256:0402fdef420959474d564ed15c8852ae1847ca86516df0e53fd07b96797f21a0` (`gh api repos/AMD-Ecosystem/warp/releases/tags/v1.14.0%2Brocm10.2.0`). The downloaded file's `sha256sum` matches. It was unpacked with `python -m zipfile -e` into `work/w114/site` and run from there against the same ROCm 10.2 venv (`work/run/run114.sh`, `warp.__file__` asserted under `w114/site`, banner `Warp 1.14.0+rocm10.2.0`). The same 116-test sweep: **106 OK, the same 10 SIGSEGV**. So 1.14 ships the crash; no 1.14 two-GPU validation had a no-peer pair.
+
+### 6. Newest ROCm
+ROCm 10.2.0 is the newest available: `pip index versions rocm --pre --index-url https://stable.repo.amd.com/rocm/whl-next/` lists 10.2.0, 10.1.0, 10.0.0. TheRock nightlies for this arch (`https://rocm.nightlies.amd.com/v2/gfx120X-all/` and `v2-staging/gfx120X-all/`) top out at `rocm-7.14.0a20260612`, which is older; `/v3/` and `/whl-next/` there return 404. The clr default branch read above (`a155a6dc`, 2026-12-02) still allocates graph memory from the graph's pool regardless of the node's location, so no fix is visible upstream.
+
+### For jeff
+- Rulings: whether to take the scratch guard (Python only, HIP-gated, makes test_async pass on no-peer hosts and stops the user-visible segfault), or a test-only skip, or neither, for the ten cases; and whether the report below is filed. Nothing was registered: a deferral id could be `hip-graph-alloc-placed-on-graph-device`.
+- The ten fail on any two-GPU HIP host without peer access, in 1.14 and 1.15, at `97aa34bd` and `3a31d7ce`.
+
+### Draft rocm-bug-report (for jeff; not registered, not filed)
+Title: `[HIP] Graph allocations ignore the alloc node's device; host copy crashes hipGraphLaunch`
+
+Labels for ROCm/rocm-systems (to look up with `gh label list` before filing): `bug`, `project: clr`.
+
+Body:
+
+A HIP graph allocates the physical memory for every graph memory-alloc node from the memory pool of the device that owns the graph (the device of the capturing stream, or the device current at hipGraphCreate), ignoring the node's poolProps.location. On two GPUs without peer access this makes hipGraphLaunch segfault when the graph copies between pageable host memory and such an allocation.
+
+Reproducer (two GPUs, no peer access between them):
+
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+int main() {
+  const size_t bytes = 4 << 20;
+  void* host = malloc(bytes);  // pageable; hipHostMalloc instead does not crash
+  hipStream_t s1, s0;
+  hipEvent_t fork, join;
+  hipSetDevice(1);
+  hipStreamCreateWithFlags(&s1, hipStreamNonBlocking);
+  hipEventCreateWithFlags(&fork, hipEventDisableTiming);
+  hipSetDevice(0);
+  hipStreamCreateWithFlags(&s0, hipStreamNonBlocking);
+  hipEventCreateWithFlags(&join, hipEventDisableTiming);
+  hipSetDevice(1);
+  hipStreamBeginCapture(s1, hipStreamCaptureModeThreadLocal);
+  hipEventRecord(fork, s1);
+  hipStreamWaitEvent(s0, fork, 0);
+  hipSetDevice(0);
+  void* d;
+  hipMallocAsync(&d, bytes, s0);  // graph allocation for device 0
+  hipMemcpyAsync(d, host, bytes, hipMemcpyHostToDevice, s0);
+  hipFreeAsync(d, s0);
+  hipEventRecord(join, s0);
+  hipStreamWaitEvent(s1, join, 0);
+  hipSetDevice(1);
+  hipGraph_t g;
+  hipStreamEndCapture(s1, &g);
+  hipGraphExec_t ge;
+  printf("instantiate: %s\n", hipGetErrorName(hipGraphInstantiate(&ge, g, nullptr, nullptr, 0)));
+  printf("launch: %s\n", hipGetErrorName(hipGraphLaunch(ge, s1)));  // segfaults here
+  printf("sync: %s\n", hipGetErrorName(hipStreamSynchronize(s1)));
+  return 0;
+}
+```
+
+```bash
+hipcc --offload-arch=gfx1201 min.hip -o min && ./min
+```
+
+Expected: the copy runs, as with CUDA, where cudaMallocAsync during capture creates an allocation node whose memory comes from the stream's device's pool and "poolProps.location ... specifies the resident device for the allocation". Actual: hipGraphInstantiate succeeds and hipGraphLaunch segfaults on a null pointer inside libamdhip64 (8 frames below hipGraphLaunch). With hipHostMalloc memory, or with the capture on device 0, it works. With HIP_MEM_POOL_USE_VM=0, hipGraphInstantiate returns hipErrorNotSupported instead.
+
+On the same host, a captured hipMallocAsync of 2 GiB on a device-0 stream inside a capture on a device-1 stream takes 2048 MiB from device 1 and none from device 0, and hipPointerGetAttributes reports device 1, although hipGraphMemAllocNodeGetParams reports location.id 0. An explicitly built graph does the same: hipGraphCreate with device 1 current plus hipGraphAddMemAllocNode with poolProps.location.id = 0 places the memory on device 1. The placement code does not consult peer access, so the misplacement is expected on peer-capable pairs as well (measured here only on a pair without peer access).
+
+Likely cause, from the clr source (default branch, 2026-12-02): hip::Graph takes mem_pool_ from the device it is created on, and VirtualMemAllocNode::submit allocates from graph_->AllocateMemory without consulting the node's location, then calls SetMemAccess for the queue's device only. The memcpy node is attributed to device 0 (the memory object comes from Graph::ReserveAddress, which reserves through g_devices[0]), and its pageable-memory command finds no usable device memory. A related defect in the same bookkeeping makes hipGraphInstantiate return hipErrorNotSupported for a device-to-device copy between two graph allocations on device 1.
+
+Environment: ROCm 10.2.0 (TheRock wheels from stable.repo.amd.com/rocm/whl-next, HIP 7.17), 2x AMD Radeon AI PRO R9700 (gfx1201) on PCIe without peer access (hipDeviceCanAccessPeer 0 both ways), amdgpu 7.2.3.31700000, Linux 6.11.0-26-generic.
+
+### Cleanup
+The scratch worktree was removed (`git worktree remove --force`), and the build tree, wheel, unpacked 1.14 wheel, clr sparse clone and kernel caches were deleted. The 97aa34bd host wheel stays installed in `$FLEET_VENV` (on ROCm 10.2.0).
