@@ -1871,3 +1871,10 @@ Both processes exit on SIGTERM. A trivial program (one kernel, read back) then s
 
 Ready queues of every process get GPU time when queues are oversubscribed, and stopping processes leaves the GPU usable.
 ====
+
+## Host-side read after the 31.70 stall (2026-12-02 ~17:53 EST, from the primary over ssh, read-only)
+
+- Kernel log: no amdgpu, KFD or MES message at all after boot (17:18) through the stall (B stopped 17:27:03 EST, A 17:27:24) and the 22-minute wedge. On 31.40.1 the same stalls logged "MES(0) failed to respond to msg=REMOVE_QUEUE" four times on e3:00. So the newer MES firmware (0x97) no longer times out on REMOVE_QUEUE, but the starvation and the wedge remain, now silent.
+- `amdgpu_fence_info` for 0000:03:00.0: the kernel rings (gfx, the four kernel compute rings, sdma0/1) are all signaled up to their last emitted fence; no reset recorded. The stall is in the user-mode queues MES schedules, not in a kernel ring.
+- `amdgpu_mes_event_log` for 0000:03:00.0 (mes_log_enable=1): 1,595,392 bytes, a hex dump of the binary MES event ring; it needs AMD's MES decoder to read. Saved on the primary (agent_space/gfx1201-fw/meslog-0300.bin, container-local) for the issue attachment.
+- `fuser /dev/kfd`: no process holds the device; the card still reads busy.
