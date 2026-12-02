@@ -1319,3 +1319,9 @@ Verdict: **changes requested** (5 findings: one README defect on the new stack, 
 ### Still owed regardless
 
 gfx942 validation (both stacks) at the next head, gfx1100 (wave32) README route with `device-gfx1100`, the nvcc host import/pytest check on a CUDA torch, and the Windows laptop run (MSVC build of 7f23460, which Jeff's PR-timing ruling waits on).
+
+## Jeff Daily's rulings of 2026-12-02 on Review 2026-11-30 (round 8)
+
+- **Q1, transducer training with the default config (option a):** bring it back in scope for the TheRock ROCm 10.2 stack. This supersedes the 2026-11-23 ruling on porter Question 1 for that stack, which rested on no ROCm torchaudio having a GPU `rnnt_loss`. The README says the default (`enable_k2: false`) transducer loss runs on the GPU with the 10.2 wheels, keeps k2 as an option, and says the older torchaudio builds (ROCm 6.4, 7.2.4) still lack the kernel. The porter shows a short default-config transducer training run on the GPU (`examples/aishell/rnnt/conf/conformer_rnnt.yaml` on the toy set) in the Test Plan; the surface item `python:transducer-torchaudio-rnnt` moves from scoped out to covered; a `## Lesson for cuda-to-rocm` correction gives the promoted libraries.md lesson a version qualifier with torchaudio 2.11.1+rocm10.2.0 as the counter-example.
+- **Q2, DDP on Windows (option a):** no wenet change. The gloo access violation on allreduce of HIP tensors and torchrun's libuv rendezvous on the Windows torch wheel go to TheRock/PyTorch as issues, drafted for Jeff's approval (Windows evidence run 2026-11-30). The skip-DDP-at-world-size-1 change is not made.
+- Findings 2 to 5 are fixed as the review states them.
