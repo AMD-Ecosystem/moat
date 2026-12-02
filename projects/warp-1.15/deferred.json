@@ -193,7 +193,7 @@
       "id": "hip-graph-instantiate-801-device1-bsr-transpose",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "HIP 7.17 (ROCm 10.2), MI300X and MI355X: hipGraphInstantiate returns hipErrorNotSupported (801) for a graph captured on any device but 0 that holds a device-to-device copy between two allocations made in the same capture (Graph::ReserveAddress reserves graph allocations through device 0, so the copy node is assigned to device 0 and the graph is refused as multi-device); passes on device 0 and with HIP_MEM_POOL_USE_VM=0. Four padded-BSR capture tests in warp-1.15 skip on devices other than 0. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X and MI355X: hipGraphInstantiate returns hipErrorNotSupported (801) for a graph captured on any device but 0 that holds a device-to-device copy between two allocations made in the same capture (Graph::ReserveAddress reserves graph allocations through device 0, so the copy node is assigned to device 0 and the graph is refused as multi-device); passes on device 0 and with HIP_MEM_POOL_USE_VM=0. Warp works around it (jeff Daily ruling 4): on HIP, a capture on a device other than 0 copies device to device with a kernel at the three sparse.cu sites and in wp_memcpy_d2d, and the four padded-BSR capture tests stop skipping; prepared in porting session 17, not yet on the fork (session 16's skip is still at 3a31d7ce). The ROCm defect remains, and the pinned host-copy shape (1.14 skip) is not covered. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
       "refs": [
         "projects/warp-1.15/notes.md#investigation-hipgraphinstantiate-801-on-device-1-padded-bsr-transpose",
         "projects/warp-1.15/notes.md#porting-session-16"
@@ -201,7 +201,37 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-02T22:32:27Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), MI300X and MI355X: hipGraphInstantiate returns hipErrorNotSupported (801) for a graph captured on any device but 0 that holds a device-to-device copy between two allocations made in the same capture (Graph::ReserveAddress reserves graph allocations through device 0, so the copy node is assigned to device 0 and the graph is refused as multi-device); passes on device 0 and with HIP_MEM_POOL_USE_VM=0. Four padded-BSR capture tests in warp-1.15 skip on devices other than 0. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 17)",
+          "at": "2026-12-02T23:33:11Z",
+          "reason": "add that Warp works around it (jeff Daily ruling 4) and that the four tests no longer skip once the workaround is on the fork"
+        }
+      ]
+    },
+    {
+      "id": "hip-graph-alloc-placed-on-graph-device",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Per jeff Daily's ruling 6, a HIP-only Warp guard (a RuntimeError instead of the crash) is prepared in porting session 17 and not yet on the fork. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+      "refs": [
+        "projects/warp-1.15/notes.md#investigation-test_async-graph-copies-segfault-on-two-gpus-without-peer-access-gfx1201",
+        "projects/warp-1.15/notes.md#porting-session-17"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-02T23:15:34Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Warp refuses that pattern with a RuntimeError on HIP (ruling 6, porting session 17). Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 17)",
+          "at": "2026-12-02T23:15:46Z",
+          "reason": "the first text said the Warp guard was in place; it is committed locally but not pushed, because the porting lock could not be taken"
+        }
+      ]
     }
   ]
 }
