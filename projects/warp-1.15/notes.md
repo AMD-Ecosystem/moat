@@ -5363,3 +5363,76 @@ One kernel each for `Texture1D`/`2D`/`3D` with `dtype=float` (1 channel) and `dt
 ### Not covered
 - The hardware sampler, as above.
 - The `amd-integeration-dev` build was not built or run.
+
+## Check: Newton camera renderer texture sampling on HIP (linux-gfx1100, hardware sampler)
+
+Requested by jeff Daily before the 1.15 release. This is the same question as the linux-gfx950 and linux-gfx942 checks above, asked on a GPU with image support so that Warp's hardware sampling path (`hipTextureObject_t`) runs: AMD Radeon Pro W7800 48GB (gfx1100, wave32). The dispatcher pin `HIP_VISIBLE_DEVICES=3` was kept, and `amd-smi process` showed no process on any GPU first. `ulimit -c 0` on every run, a fresh `WARP_CACHE_PATH` per run, cwd outside any checkout. No lock taken, no state change, nothing changed in the fork, no GitHub write. Every process ran in the foreground and exited on its own, so nothing was killed. No build tree was made because the wheel was reused.
+
+**Result: the hardware path is taken and renders correctly on both releases. It also exposed an upstream CPU-sampler bug that the gfx942/gfx950 software sampler inherits.** With warp-1.15 (`97aa34bd`) + Newton 1.4.0, and with the released warp-1.14 wheel + Newton 1.3.0, the render megakernel compiles for gfx1100 in every configuration, including `enable_textures=False`. Textures go through `hipArray3DCreate` + `hipTexObjectCreate`, and the kernel samples them with `image_sample_lz`. The untextured scene matches the CPU-device render in 76799 of 76800 pixels (the same 1/255 sphere pixel as on gfx942). The LINEAR image texture matches within 1/255 everywhere. The CLOSEST checkerboard differs on 716 of 33731 ground pixels, up to 53/255. In every such case **the GPU is right and the CPU is wrong**: Warp 1.14/1.15's CPU sampler picks the last texel instead of texel 0 for the first half texel past each WRAP seam. Upstream fixed this in NVIDIA/warp `d2aa3792` (GH-1301, first released in 1.19.0). The 1.14 outputs are byte-identical to the 1.15 outputs, on the GPU and on the CPU. Newton's tiled-camera tests pass on the GPU. In the minimal `wp.texture_sample` kernels, the GPU follows the CUDA addressing rule in 24 of 24 CLOSEST cases (one sample 1.9e-6 texel below a texel boundary rounds up, which is hardware coordinate precision), and LINEAR is within 0.0035 of the CPU in 24 of 24 cases.
+
+### Versions and install (into `$FLEET_VENV`, Python 3.11.17, numpy 1.26.4)
+- ROCm: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1100]==10.2.0" numpy==1.26.4 pillow`, then `rocm-sdk init`. `rocm_sdk version` 10.2.0. Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`, `"cuda:0" : "AMD Radeon Pro W7800 48GB" (45 GiB, gfx1100, mempool enabled)`. pip warned only about the venv's stale 10.1.0 device packages.
+- warp-1.15: reused the wheel from "Validation 2026-12-02 (linux-gfx1100): 97aa34bd", built on this host from a full LFS clone (67 LFS files, none a pointer). That clone's HEAD is still `97aa34bdc25aff8ce8c798343d3167efe0f17dbd`, and `status --porcelain --untracked-files=no` is empty. The wheel is `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,273,734 bytes, sha256 `119e3fef2e4f34881940bc488423c431211c8efecaaacf63a2d9671beec02737` (the value recorded there; gfx1100 only).
+- warp-1.14: the GitHub Release asset `v1.14.0+rocm10.2.0` (tag commit `66ba4ffb`), `warp_lang-1.14.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 37,348,070 bytes. Its sha256 `0402fdef420959474d564ed15c8852ae1847ca86516df0e53fd07b96797f21a0` equals the asset `digest` from `gh api repos/AMD-Ecosystem/warp/releases/tags/v1.14.0%2Brocm10.2.0`.
+- Newton: the PyPI `requires_dist` of every release, rechecked: 1.4.0 (`warp-lang>=1.15.0`) is the newest for 1.15, 1.3.0 (`>=1.14.0`) the newest for 1.14; 1.5.x needs 1.16 and 1.6 to 1.8 need 1.17. Installed with `pip install --no-deps --force-reinstall <warp wheel> <newton wheel>`, then by hand `usd-core` 26.3, scipy 1.10.1, pytest 7.3.2, pyyaml, pillow 12.3.0. `pip list` after each install: warp-lang was never replaced. The venv was left with warp 1.15 + Newton 1.4.0.
+
+### Hardware path: evidence it is taken
+- `Device.is_texture_hardware_supported` and `is_texture3d_hardware_supported` are True on `cuda:0`. Every GPU `wp.Texture` handle in the Newton runs and in the minimal kernels has bit 0 clear, so no texture got the software tag, and each one has a backing `hipArray` (`_array_handle` non-zero). gfx1100 does not define `__HIP_NO_IMAGE_SUPPORT`, and the Linux build does not define `WP_TEXTURE_SOFTWARE_FALLBACK` (that is gfx90a or Windows only), so `texture.h` compiles only the `tex2D`/`tex2DLod` branch for this target.
+- `AMD_LOG_LEVEL=3 AMD_LOG_MASK=1` traces of the GPU renders show one `hipArray3DCreate ( ..., {64,64,0,HIP_AD_FORMAT_UNSIGNED_INT8,4,0} )` + `hipTexObjectCreate` for the checkerboard and one `{128,96,0,HIP_AD_FORMAT_UNSIGNED_INT8,4,0}` + `hipTexObjectCreate` for the image texture, filled by `hipMemcpy3DAsync`. Each is released by `hipTexObjectDestroy` / `hipArrayDestroy` at exit. Every traced call returned `hipSuccess`, on both wheels. The traced render is byte-identical to the untraced one.
+- ISA (`llvm-objdump -d --mcpu=gfx1100` on the cached `.hsaco`): the textured megakernel contains one `image_sample_lz` on both wheels. The untextured one contains none, because the compiler removes the `if (false && ...)` branch after inlining. Its generated source still contains `sample_texture_0(...)` -> `wp::texture_sample<wp::vec_t<4, wp::float32>>`, and it compiles.
+
+### Kernels that contain texture sampling
+These are as described in the gfx950 section. Only module `newton._src.sensors.warp_raytrace.render` samples textures: `create_kernel.<locals>.render_megakernel` -> `sample_texture` -> `sample_texture_plane` / `sample_texture_mesh` -> `sample_texture_2d` -> `wp.texture_sample(texture_data.texture, uv, dtype=wp.vec4f)` on the `Texture2D` in `TextureData`. The module hashes here differ from the earlier checks because these runs also request a shape-index output:
+- Newton 1.4.0: `render_megakernel_bc873242` (module `render_e1842ba`, textures off) and `render_megakernel_f8b45a0c` (module `render_7cf2d2c`, textures on).
+- Newton 1.3.0: `render_megakernel_fb3597ed` (`render_a89add0`, off) and `render_megakernel_eb852ce7` (`render_cc7a15f`, on).
+
+The other modules loaded (`geometry.bvh`, `geometry.inertia`, `warp_raytrace.camera_utils`, `validate_and_correct_inertia_kernel`) contain no texture sampling.
+
+### Newton renders, GPU against CPU
+Scripts are in `<job>/work/scripts/`: `render.py <scene> <device> <outdir> <texture.png>` (Newton 1.3 and 1.4 APIs), `compare.py`, and `tex.png` (128x96 RGB gradient with a white ring and a red bar at top right). Each run was `WARP_CACHE_PATH=<fresh> python -I render.py ...`, once on `cuda:0` and once on `cpu`, in separate processes. The camera and scene follow Newton's `test_golden_image`: 320x240, pinhole 45 deg, camera at (10, 0, 2), default light with shadows; ground plane, sphere, capsule, cylinder, box and the USD bunny. The three scenes:
+- **untextured**: `load_textures=False`, `enable_textures=False`.
+- **checker_golden**: Newton's checkerboard (64x64 uint8 RGBA `Texture2D`, CLOSEST, WRAP) assigned to all shapes. Only the plane shows it.
+- **image_mesh**: the untextured scene plus two quad meshes with UVs and `texture=tex.png`, which Newton loads as a uint8 `Texture2D` with LINEAR filtering and WRAP addressing. The second quad's UVs are x2, so it exercises WRAP. Checked by eye: green top left, red bar top right, 2x2 repeats on the x2 quad.
+
+| warp / Newton | scene | color GPU == CPU | max diff | textured region exact | depth exact / within 1e-4 | shape index equal |
+|---|---|---|---|---|---|---|
+| 1.15 / 1.4.0 | untextured | 76799/76800 | 1 | n/a | 98.238% / 99.971% | 100% |
+| 1.15 / 1.4.0 | checker_golden | 76083/76800 | 53 | plane 33015/33731 | 98.238% / 99.971% | 100% |
+| 1.15 / 1.4.0 | image_mesh | 76406/76800 (100% within 1) | 1 | quad 4483/4800, x2 quad 4664/4740, all within 1 | 93.736% / 99.974% | 100% |
+| 1.14 / 1.3.0 | all three | byte-identical to the 1.15 row, GPU and CPU | | | | |
+
+- untextured: the one differing pixel is (152, 111) on the sphere, (68,134,112) on the GPU against (67,134,112) on the CPU, as on gfx942. Depth differs by at most 5.68e-3 in every scene, as on gfx942 and gfx950, so it is ray-hit float rounding.
+- image_mesh: the 1/255 differences come from LINEAR filtering in hardware. The filter weights are 8-bit fixed point, which CUDA documents for its texture units as well; the software sampler uses float weights.
+- checker_golden: all 716 differing pixels lie on the texture's WRAP seams. Reconstructing each pixel's plane uv from the CPU depth and the camera rays (`planeuv.py`) puts 221 at integer u and 515 at integer v, against 9 at the half-integer check edges. The difference map is `out/w115_checker_diff.png` (GPU | CPU | red = differs). The seam sweep below shows the CPU is the wrong side. On gfx942 and gfx950 the GPU matched the CPU here exactly because their device sampler is the same CPU code, so those GPUs carry the same seam error (next section).
+
+PNGs (320x240, about 10 KB each): `<job>/work/out/{w115,w114}/{untextured,checker_golden,image_mesh}-{cuda,cpu}/color.png`, `<job>/work/out/contact_sheet.png` (row 1 = 1.15, row 2 = 1.14; GPU | CPU per scene), `<job>/work/out/w115_checker_diff.png`.
+
+### Finding: Warp 1.14/1.15's CPU sampler picks the wrong texel at CLOSEST + WRAP seams (fixed upstream in 1.19)
+`seam.py` and `seam2.py` use a 64x64 float texture whose value is its u texel index, sampled with CLOSEST at u*64 = -0.9 ... 64.6:
+
+```
+WRAP    u*64:  -0.4  -0.1   0.1   0.4   0.6  ...  63.6  64.1  64.4  64.6
+        gpu :    63    63     0     0     0  ...    63     0     0     0
+        cpu :    63    63    63    63     0  ...    63    63    63     0
+```
+
+The CUDA rule (`floor(frac(u) * W)`) gives 0 for u*64 in [0, 1), so the GPU is right. At every WRAP seam (u = 0, 1, 2, 5, 10, 20, 50, 100, 300, -1 ... -300), 1000 of 2001 samples within half a texel differ. At interior texel boundaries (u = k + 0.5) none differ. CLAMP, MIRROR and BORDER agree. The cause is `cpu_sample_{1,2,3}d_channel_at_level` in `warp/native/texture.h`: CLOSEST computes `tx = coord * size - 0.5`, wraps `tx` into [0, size), rounds with `floor(tx + 0.5f)`, and then clamps to `size - 1` instead of wrapping, so (size - 0.5, size) becomes texel size - 1 instead of 0. This is upstream code, unchanged on the release line (identical in `release-1.15`). Upstream replaced it with `cpu_nearest_texel_index` in NVIDIA/warp `d2aa3792` ("Refine texture sampling adjoints (GH-1301)", 2026-10-20; changelog `1301.fixed.md`: "including CLOSEST lookups at WRAP seams"). That commit is in v1.19.0 and v1.20.0 and not in v1.17.0 or v1.18.0.
+
+What it means for the release line:
+- On the CPU device, 1.14 and 1.15 give what upstream 1.14 and 1.15 give. This is not a regression of the port.
+- On HIP GPUs without image support (gfx942, gfx950), and for gfx90a 3D textures and the Windows mipmapped fallback, the device sampler is this CPU code. Those GPUs therefore return the wrong texel at CLOSEST + WRAP seams, unlike NVIDIA GPUs and HIP GPUs with image support. The gfx942 and gfx950 checks above show it indirectly: their GPU checkerboard renders equal their CPU renders, and here the CPU render differs from the hardware render at the seams. The effect is a one-texel shift on half a texel at each seam. LINEAR is not affected.
+- **Question for jeff:** backport the CLOSEST part of `d2aa3792` (`cpu_nearest_texel_index` and its use in the three `cpu_sample_*_channel_at_level` CLOSEST branches) to `release/1.15.0.amd0` before the release, or ship 1.15 with upstream 1.15's behavior and note it. Nothing was registered or changed; the decision is his.
+
+### Newton's tiled-camera tests on the GPU (`python -I -m unittest`, fresh cache)
+- warp-1.15 + Newton 1.4.0, `newton.tests.test_sensor_tiled_camera`, `_forward_depth`, `_hdr_color`, `_heightfield`, `_particles_multiworld` and `test_sensor_to_rgba`: Ran 43, OK (`test_golden_image` ok).
+- warp-1.14 + Newton 1.3.0, the same six modules: Ran 31, OK.
+
+### Minimal `wp.texture_sample` kernels (`<job>/work/scripts/texmin.py`)
+One kernel each for `Texture1D`/`2D`/`3D` with `dtype=float` (1 channel) and `dtype=wp.vec4f` (4 channels). The cases cover float32 and uint8 data, CLOSEST and LINEAR filtering, and WRAP and CLAMP addressing, with sizes 37 / 29x41 / 11x13x17 and 20000 coordinates uniform in [-0.5, 1.5). That makes 48 cases, each run on `cuda:0` and `cpu` in one process. CLOSEST is also checked against a NumPy implementation of the CUDA rule.
+- **CLOSEST, 24 cases:** CLAMP agrees exactly GPU vs CPU (12/12). In WRAP (12/12) the CPU is wrong on 267 to 2278 samples per case, all at seams, and the GPU is wrong on none, with one exception: in 1D vec4 uint8 WRAP one sample at u*37 = 54.9999981 (1.9e-6 texel below a boundary) returns texel 55. That is the hardware's sub-texel coordinate precision.
+- **LINEAR, 24 cases:** GPU vs CPU max 0.0012 to 0.0035 (largest in 3D), from the 8-bit fixed-point filter weights; all within 2/256.
+- warp-1.14: identical output line for line.
+
+### Not covered
+- NVIDIA hardware was not run. The claim that CUDA picks texel 0 at the seam rests on the CUDA addressing rule and on the gfx1100 hardware agreeing with it.
+- The `amd-integeration-dev` build was not built or run.
