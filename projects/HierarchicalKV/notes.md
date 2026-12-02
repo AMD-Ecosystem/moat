@@ -1666,3 +1666,67 @@ All 20 test executables as built, nothing filtered or resized, `IS_BLOSSOM_CI` u
 - CUDA compile gate: recorded at 4033ed6 on 2026-11-24 (mi355 host), not rerun.
 
 Logs (container-local, not committed): `agent_space/val/` (`build.log`, `bazel.log`, `suiteA`-`suiteE/`, `single/`, `bench/`), `agent_space/slow/` (`s1.log` gdb samples, `r2.log`, `r2.smi`).
+
+## Two-process pairs on linux-gfx1100 (W7800, 2026-12-02; separate from the validation verdict above): no hang, 13 of 13 pairs pass
+
+Requested by Jeff Daily in the same job, for the gfx1201 root-cause work: does the two-process hang happen on this wave32 platform at all? Same card, build and toolchain as the validation above (4033ed6, gfx1100, TheRock 10.2.0). Run 02:26 to 04:35 UTC, after the validation was recorded.
+
+### Queue configuration next to gfx1201
+
+| | linux-gfx1100 (this run) | linux-gfx1201 (2026-11-25 to 2026-12-01 rounds) |
+|---|---|---|
+| Card | Radeon Pro W7800 48GB, PCI 43:00 (KFD gpu_id 45614), 35 CUs | Radeon AI PRO R9700 32 GB, PCI e3:00 and 03:00, 32 CUs |
+| KFD topology `num_cp_queues` | **8** | **4** |
+| `num_sdma_engines` x `num_sdma_queues_per_engine` | 2 x 6 | 2 x 6 |
+| MES / MES KIQ / MEC firmware (sysfs `fw_version`) | **0x8d** / 0x110 / 0xa78 | **0x91** / 0x91 / 0xd3e |
+| amd-smi CP_PFP / CP_ME / CP_MEC1 / RLC / SDMA / PM | 2640 / 2470 / 2680 / 128 / 27 / 00.78.131.00 | 3120 / 3030 / 3390 / 12484000 / 7966358 / 00.104.78.00 |
+| Kernel, amdgpu | 6.8.0-149-generic, 7.1.9.31600000 | 6.11.0-26-generic, DKMS 6.19.14.31400100 |
+| amdgpu parameters | `sched_policy=0`, `cwsr_enable=1`, `hws_max_conc_proc=-1`, `queue_preemption_timeout_ms=9000` | the same |
+| Queues per HierarchicalKV test process (KFD sysfs) | 5 compute + 1 SDMA | 5 compute + 1 SDMA |
+| Compute queues, two processes, default | **10 on 8 slots** | **10 on 4 slots** |
+
+KFD sysfs `/sys/class/kfd/kfd/proc/<pid>` is keyed by host PID, which differs from the PID inside this container, so the counts come from scanning every KFD process for queues with `gpuid` 45614 (only this job used that card).
+
+### HierarchicalKV pairs (the gfx1201 recipe)
+
+Two `find_or_insert_ptr_test --gtest_filter=FindOrInsertPtrTest.test_find_or_insert_multi_threads` processes, the second started 20 s after the first, each under `timeout -s TERM -k 60 1200` (3x the single-process time), `ulimit -c 0`, exactly two processes on the card, the trivial-kernel check (`devq`: device properties, one kernel, read back, `timeout -s TERM -k 30 60`, retried every 2 minutes for up to 20 minutes) after every pair, queue counts at t+60, amd-smi every 2 minutes. No pair hung, so the rocgdb / `AMD_LOG_LEVEL=4` capture pair was never needed and the card never wedged.
+
+| `GPU_MAX_HW_QUEUES` | Compute queues on the card (`num_cp_queues` 8) | Pairs | Result | Seconds per process |
+|---|---|---|---|---|
+| default (4) | 10 (5+5, plus 1 SDMA each) | 10 | **10 of 10 pass, both processes** | 373-391 (one process alone: 370-386) |
+| 3 | 8 (4+4, plus 1 SDMA each) | 3 | **3 of 3 pass** | 702-725 |
+
+- Every check after a pair passed at the first try. GFX_ACTIVITY 92-100 % during the pairs, peak 29.8 GB of VRAM in use (both processes).
+- A pair at the default queue count runs as fast as one process alone. With `GPU_MAX_HW_QUEUES=3` each process takes almost twice as long (gfx1201's one Q=3 pair also took 530 s against 335-395 s alone).
+- Against gfx1201: the same pair hung 11 of 11 there at the default queue count, with 10 compute queues on 4 slots. Here it passes 10 of 10 with 10 compute queues on 8 slots.
+
+### The gfx1201 standalone reproducer (`qstorm`, r5 pair) on this card
+
+Added because the root-cause round of 2026-12-01 found it after this job was dispatched: `qstorm.cpp` exactly as recorded in "Root-cause round 2026-12-01 ...", built `<sdk>/bin/hipcc -O2 --offload-arch=gfx1100 qstorm.cpp -o qstorm -lpthread`. Pair as there: A `BUSY=64 BLOCKS=8192 WORK_US=1000 DURATION_S=150 EVERY=100`, then 20 s later B `STORM=1 OPS=kcas STREAMS=8 DURATION_S=150 EVERY=200`, each under `timeout -s TERM -k 60 300`, health check after each. Each process holds 5 compute queues (no SDMA queue), 4 each with `GPU_MAX_HW_QUEUES=3`. B alone: 600,000 `kcas` operations in 20.6 s, every 20,000-operation free phase 0.9 s.
+
+| Run | Compute queues | A busy iterations | B storm operations in 150 s | B free phases (s) while A ran | Health |
+|---|---|---|---|---|---|
+| r5-1 | 10 | 1428 | 760,000 | 10.7-19.5 (8 phases) | ok |
+| r5-2 | 10 | 1426 | 800,000 | 10.8-16.6 (9) | ok |
+| **r5-3** | 10 | 1425 | **440,000** | **one phase of 135.8 s** (below) | ok |
+| r5-4 | 10 | 1426 | 840,000 | 10.0-14.0 (10) | ok |
+| r5-5 | 10 | 1425 | 840,000 | 10.1-16.3 (10) | ok |
+| q3-1 | 8 (`GPU_MAX_HW_QUEUES=3`) | 1426 | 880,000 | 8.6-16.7 (10) | ok |
+| q3-2 | 8 | 1424 | 920,000 | 8.8-14.8 (11) | ok |
+| q3-3 | 8 | 1422 | 960,000 | 8.5-11.5 (12) | ok |
+
+- No stall like gfx1201's (there B did no work for 45-67 s and more in 3 of 3 pairs, and the card wedged after the third). A kept its normal rate in every run here.
+- With A running, every free phase (one-thread kernel, 8-byte `hipMemcpy`, `hipFree`, 20,000 times) takes 9-20 s instead of 0.9 s, with 8 compute queues as with 10. That is B's tiny operations queuing behind A's GPU-filling kernels, the same at both queue counts, so it is ordinary sharing, not oversubscription.
+- **r5-3 is the exception:** B finished its first alloc phase in 1.2 s, then its first free phase made 200 operations per 35-42 s (about 5 per second, against 1,000-2,000 per second in the other pairs with A running) for 130 s, and returned to 0.9 s phases the moment A's 150 s run ended. So once in 5 pairs at 10 queues, B came close to the gfx1201 starvation but always kept a trickle of progress, and the card stayed healthy. It was not seen in the 3 pairs at 8 queues (8 on 8 slots, no oversubscription), which are too few to rule it out there; the 8-queue pairs did finish more operations (880,000-960,000 against 760,000-840,000).
+
+### What this says for the gfx1201 root cause
+
+- The HierarchicalKV two-process hang does not reproduce on this wave32 platform: 0 of 10 pairs at the default queue count, where gfx1201 had 11 of 11. The port's code is the same and the toolchain is the same (TheRock 10.2.0, HIP 7.17.26434), so it is not a wave32 or a port property.
+- What differs is the queue hardware and firmware: twice the hardware queue slots (8 against 4, so 10 compute queues are 1.25x oversubscribed here against 2.5x there), MES 0x8d (gfx11) against 0x91 (gfx12), and an older kernel and amdgpu. Which of these matters cannot be separated on this host.
+- The standalone reproducer did not stall here, but one of its 5 default-queue pairs showed a 130 s near-starvation of the storm process that ended only when the busy process stopped. So the scheduling unfairness may exist on gfx11 MES too, in a milder form that recovers. That points at queue scheduling under oversubscription (MES or KFD), not at HIP, consistent with the root-cause round's attribution.
+
+Logs (container-local, not committed): `agent_space/pairs/` (`p<n>-{A,B}.log`, `-queues.txt`, `-smi.txt`, `-health.log`, `q3-<n>-*`, `summary.txt`), `agent_space/qstorm/` (`qstorm.cpp`, `r5-<n>-{A,B}.log`, `q3-<n>-*`, `s0-*`, `phases.py`, `summary.txt`).
+
+## Lesson for moat-porting: `utils/timeit.sh` runs the command from the MOAT checkout root
+
+Belongs in the telemetry part of the skill. `timeit.sh <name> <phase> -- <cmd>` changes to the repository root before running `<cmd>`, so a relative path (`./foo_test` from a build directory) fails with exit 127 and nothing runs, and a test that writes files into its working directory leaves them in the MOAT checkout (HierarchicalKV's `save_and_load_test` wrote 285 MB of `checkpoint.*` there, untracked). Pass absolute paths, and check `git status` in the MOAT checkout after a wrapped test run. (HierarchicalKV, linux-gfx1100)
