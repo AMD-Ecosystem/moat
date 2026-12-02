@@ -6,10 +6,10 @@
   "fork_default_branch": "master",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "review-passed",
+  "stage": "reviewing",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-02T16:45:58Z",
-  "head_sha": "de22f7cded1b309f411eb5a456e4413dafa5188b",
+  "updated_at": "2026-12-02T19:54:02Z",
+  "head_sha": "e52151ae175a3fe839bf1df391c66caad941b003",
   "depends_on": [],
   "waivers": {},
   "platforms": {
@@ -125,7 +125,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-02T16:45:58Z",
-      "updated_at": "2026-12-02T16:45:58Z",
+      "updated_at": "2026-12-02T19:54:02Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -139,7 +139,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed"
+      "state": "completed",
+      "last_agent": "reviewer"
     }
   },
   "license_spdx": "Apache-2.0",
@@ -171,5 +172,9 @@
     "at": "2026-11-23T19:15:35Z"
   },
   "reviewed_sha": "de22f7cded1b309f411eb5a456e4413dafa5188b",
-  "porting": null
+  "porting": {
+    "arch": "windows-gfx1151",
+    "since": "2026-12-02T19:54:02Z",
+    "holder": "2e86842d8592"
+  }
 }
