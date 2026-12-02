@@ -5249,3 +5249,8 @@ Environment: ROCm 10.2.0 (TheRock wheels, HIP 7.17.26434), 2x AMD Instinct MI300
 
 ### Cleanup
 The scratch worktree and build trees were removed (`git worktree remove`, `git clean -fdX` in the clone); kernel caches deleted. The clone stays at `97aa34bd` with no modified tracked file. The 97aa34bd wheel (sha256 `e1ecf8c2cddf9990a19c8f97c0b879efb68f4af56b647d945434388db99eebde`) stays installed in `$FLEET_VENV`.
+
+## Rulings 2026-12-02 (jeff Daily)
+
+1. **What `set_mempool_release_threshold` governs with the cache on:** keep session 11's implementation. The setter sets the HIP pool's threshold (in-capture allocations) and the cache's threshold (default total memory, applied at synchronize); the getter returns the cache's. The docs already say this.
+2. **The four padded-BSR capture tests failing on `cuda_1` with `hipGraphInstantiate` 801** (`test_padded_sparse_assembly`, `test_capture_padded_bsr_transpose_rebuilds_offsets`, `test_capture_with_padded_bsr_transpose`, `test_padded_bsr_capture_triplets_and_overflow`): skip them on HIP devices other than device 0, naming the defect, and register a rocm-bug-report deferral; in parallel, a time-boxed investigation for a plain-HIP reproducer and a Warp-side workaround, with jeff deciding whether to hold the release for a workaround. The investigation ("Investigation: hipGraphInstantiate 801 on device 1 (padded BSR transpose)") found a ROCm runtime defect (graph allocations' address space reserved through device 0, so a D2D copy between two capture allocations looks multi-device) with a plain-HIP reproducer and a scratch-only workaround; the hold-or-ship ruling on the workaround is pending.
