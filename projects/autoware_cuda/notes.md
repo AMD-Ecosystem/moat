@@ -1527,3 +1527,8 @@ Resolved during the review: child (b) found that e81aff9's body claims "140 test
 
 - The lamp deferral's `defer` ruling was cleared by the finding-7 amend (tool behavior); it needs re-deciding on the amended text.
 - Carried: DCO sign-off, copyright holder line, upstream defects, cspell, reword question, per-frame variable shapes, streampetr census line, `getTensorShape` premise, the corrections for the final history.
+
+## Jeff Daily's rulings of 2026-12-01 on Review 2026-12-01
+
+- Q1 (a): one final porter pass fixes findings 1 to 5 of Review 2026-12-01; the reviewer reviews only that delta. A finding that concerns records only (notes, lesson, deferral text) is corrected in place by the same job without stopping; a finding in code, tests or a commit message stops the job with changes requested. If review passes, linux-gfx942 validation follows at the new head.
+- Q2 (a): the lamp recognizer deferral (`autoware-lamp-recognizer-declared-output-shape`) is ruled `defer` on its amended text.

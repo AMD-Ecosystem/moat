@@ -67,7 +67,13 @@
             "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
           }
         }
-      ]
+      ],
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-02T00:51:16Z",
+        "note": "Decision 10 of 13, 2026-12-01: defer, on the text amended by fleet job mi300c-20261201-131458-fix10."
+      }
     },
     {
       "id": "autoware-frnet-construction-parse",
