@@ -1,0 +1,392 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "07b1e7e065d8",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor. physicsnemo: the generated floor is empty (pure Python); every component here was added by the planner on 2026-12-02. covered/scoped_out/owed are left empty until jeff rules Q1/Q2 (plan.md, notes.md).",
+  "cuda": {
+    "files": [],
+    "markers": {},
+    "libraries": {}
+  },
+  "components": [
+    {
+      "id": "library:physicsnemo",
+      "kind": "library",
+      "where": "pyproject.toml [tool.hatch.build.targets.wheel]",
+      "note": "Pure-Python package; installs over ROCm torch and a ROCm warp-lang wheel."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/derivatives",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/nn/functional/derivatives",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/geometry",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/nn/functional/geometry",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/interpolation",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/nn/functional/interpolation",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/neighbors",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/nn/functional/neighbors",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/nn/functional/rendering",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/nn/functional/rendering",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/mesh",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/mesh",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/models/figconvnet",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/models/figconvnet",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/domain_parallel/shard_utils",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/domain_parallel/shard_utils",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/datapipes/benchmarks/kernels",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/datapipes/benchmarks/kernels",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/core/function_spec.py",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/core/function_spec.py",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/experimental/models/isla",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/experimental/models/isla",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/experimental/nn/shell_contact",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/experimental/nn/shell_contact",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "warp-kernels:physicsnemo/experimental/nn/symmetry",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/experimental/nn/symmetry",
+      "note": "Warp kernels JIT-compiled by the ROCm Warp backend; covered when its tests pass on both gates."
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/models/isla",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/experimental/models/isla",
+      "note": "Triton kernels JIT-compiled by ROCm Triton; covered when their tests pass on both gates."
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/models/healda/kernels",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/experimental/models/healda/kernels",
+      "note": "Triton kernels JIT-compiled by ROCm Triton; covered when their tests pass on both gates."
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/datapipes/healda/transforms",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/experimental/datapipes/healda/transforms",
+      "note": "Triton kernels JIT-compiled by ROCm Triton; covered when their tests pass on both gates."
+    },
+    {
+      "id": "triton-kernels:physicsnemo/experimental/models/deformer",
+      "kind": "runtime-jit",
+      "where": "physicsnemo/experimental/models/deformer",
+      "note": "Triton kernels JIT-compiled by ROCm Triton; covered when their tests pass on both gates."
+    },
+    {
+      "id": "runtime:torch-cuda-graphs",
+      "kind": "runtime",
+      "where": "physicsnemo/utils/capture.py",
+      "note": "StaticCapture CUDA-graph capture on HIP graphs."
+    },
+    {
+      "id": "runtime:distributed-nccl",
+      "kind": "runtime",
+      "where": "physicsnemo/distributed/manager.py, physicsnemo/domain_parallel",
+      "note": "NCCL default backend; RCCL on ROCm; multi-GPU shards."
+    },
+    {
+      "id": "optional-backend:transformer_engine",
+      "kind": "optional",
+      "where": "physicsnemo/nn, physicsnemo/models",
+      "note": "ROCm/TransformerEngine"
+    },
+    {
+      "id": "optional-backend:apex",
+      "kind": "optional",
+      "where": "physicsnemo/nn, physicsnemo/optim",
+      "note": "ROCm/apex"
+    },
+    {
+      "id": "optional-backend:natten",
+      "kind": "optional",
+      "where": "physicsnemo/nn (neighbourhood attention)",
+      "note": "no ROCm build; MOAT cant-port"
+    },
+    {
+      "id": "optional-backend:rapids-cuml-pylibraft-rmm",
+      "kind": "optional",
+      "where": "physicsnemo/nn/functional/neighbors/knn/_cuml_impl.py, physicsnemo/utils/memory.py",
+      "note": "RAPIDS; no ROCm drop-in"
+    },
+    {
+      "id": "optional-backend:cupy",
+      "kind": "optional",
+      "where": "physicsnemo/utils/memory.py, physicsnemo/mesh, physicsnemo/datapipes, physicsnemo/metrics",
+      "note": "ROCm/cupy"
+    },
+    {
+      "id": "optional-backend:nvidia-dali",
+      "kind": "optional",
+      "where": "physicsnemo/datapipes/climate, physicsnemo/datapipes/cae",
+      "note": "no ROCm drop-in (rocAL differs)"
+    },
+    {
+      "id": "optional-backend:nvfuser",
+      "kind": "optional",
+      "where": "physicsnemo/nn/module/_nvfuser_compat.py",
+      "note": "no ROCm build; PyTorch fallback in code"
+    },
+    {
+      "id": "optional-backend:pyg-torch-scatter-cluster-sparse",
+      "kind": "optional",
+      "where": "physicsnemo/nn/module/gnn_layers, physicsnemo/models",
+      "note": "pyg-rocm-build wheels or sdist build"
+    },
+    {
+      "id": "optional-backend:dgl",
+      "kind": "optional",
+      "where": "physicsnemo/models (legacy GNN paths)",
+      "note": "ROCm DGL builds"
+    },
+    {
+      "id": "optional-backend:earth2grid",
+      "kind": "optional",
+      "where": "physicsnemo/models/dlwp_healpix, physicsnemo/experimental/models/healda",
+      "note": "CUDA extension (2 .cu); no ROCm build; unclaimed"
+    },
+    {
+      "id": "optional-backend:onnxruntime-tensorrt",
+      "kind": "optional",
+      "where": "physicsnemo/nn/module/fft.py, test/common/inference.py",
+      "note": "ORT ROCm/MIGraphX EP; TensorRT none"
+    },
+    {
+      "id": "test:test/active_learning",
+      "kind": "test",
+      "where": "test/active_learning"
+    },
+    {
+      "id": "test:test/core",
+      "kind": "test",
+      "where": "test/core"
+    },
+    {
+      "id": "test:test/datapipes",
+      "kind": "test",
+      "where": "test/datapipes"
+    },
+    {
+      "id": "test:test/diffusion",
+      "kind": "test",
+      "where": "test/diffusion"
+    },
+    {
+      "id": "test:test/distributed",
+      "kind": "test",
+      "where": "test/distributed"
+    },
+    {
+      "id": "test:test/domain_parallel",
+      "kind": "test",
+      "where": "test/domain_parallel"
+    },
+    {
+      "id": "test:test/examples",
+      "kind": "test",
+      "where": "test/examples"
+    },
+    {
+      "id": "test:test/experimental",
+      "kind": "test",
+      "where": "test/experimental"
+    },
+    {
+      "id": "test:test/mesh",
+      "kind": "test",
+      "where": "test/mesh"
+    },
+    {
+      "id": "test:test/metrics",
+      "kind": "test",
+      "where": "test/metrics"
+    },
+    {
+      "id": "test:test/models",
+      "kind": "test",
+      "where": "test/models"
+    },
+    {
+      "id": "test:test/nn",
+      "kind": "test",
+      "where": "test/nn"
+    },
+    {
+      "id": "test:test/optim",
+      "kind": "test",
+      "where": "test/optim"
+    },
+    {
+      "id": "test:test/sym",
+      "kind": "test",
+      "where": "test/sym"
+    },
+    {
+      "id": "test:test/utils",
+      "kind": "test",
+      "where": "test/utils"
+    },
+    {
+      "id": "test:multigpu-static",
+      "kind": "test",
+      "where": "test/conftest.py --multigpu-static"
+    },
+    {
+      "id": "test:multigpu-dynamic",
+      "kind": "test",
+      "where": "test/conftest.py --multigpu-dynamic"
+    },
+    {
+      "id": "test:doctest",
+      "kind": "test",
+      "where": "Makefile doctest"
+    },
+    {
+      "id": "example:examples/minimal",
+      "kind": "example",
+      "where": "examples/minimal"
+    },
+    {
+      "id": "example:examples/active_learning",
+      "kind": "example",
+      "where": "examples/active_learning",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/additive_manufacturing",
+      "kind": "example",
+      "where": "examples/additive_manufacturing",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/cfd",
+      "kind": "example",
+      "where": "examples/cfd",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/generative",
+      "kind": "example",
+      "where": "examples/generative",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/geophysics",
+      "kind": "example",
+      "where": "examples/geophysics",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/healthcare",
+      "kind": "example",
+      "where": "examples/healthcare",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/kinetic_monte_carlo",
+      "kind": "example",
+      "where": "examples/kinetic_monte_carlo",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/molecular_dynamics",
+      "kind": "example",
+      "where": "examples/molecular_dynamics",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/multi_storage_client",
+      "kind": "example",
+      "where": "examples/multi_storage_client",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/nuclear_engineering",
+      "kind": "example",
+      "where": "examples/nuclear_engineering",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/reservoir_simulation",
+      "kind": "example",
+      "where": "examples/reservoir_simulation",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/structural_mechanics",
+      "kind": "example",
+      "where": "examples/structural_mechanics",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/tcad",
+      "kind": "example",
+      "where": "examples/tcad",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "example:examples/weather",
+      "kind": "example",
+      "where": "examples/weather",
+      "note": "Full training recipes needing external datasets; proposed scoped out pending Q2."
+    },
+    {
+      "id": "benchmark:benchmarks",
+      "kind": "benchmark",
+      "where": "benchmarks/ (asv)"
+    },
+    {
+      "id": "docs:rocm-install",
+      "kind": "docs",
+      "where": "README.md",
+      "note": "ROCm install section on the fork (and the Q3 upstream candidate)."
+    }
+  ],
+  "covered": [],
+  "scoped_out": [],
+  "owed": [],
+  "removed_from_floor": []
+}
