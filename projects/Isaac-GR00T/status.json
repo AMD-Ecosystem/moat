@@ -6,14 +6,18 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "screened",
+  "stage": "planning",
   "adopted_at": "2026-11-12T16:30:02Z",
-  "updated_at": "2026-12-01T20:05:44Z",
+  "updated_at": "2026-12-02T22:01:46Z",
   "head_sha": null,
   "depends_on": [
     "flash-attention"
   ],
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-02T22:01:46Z",
+    "holder": "c2578840b6cc"
+  },
   "waivers": {
     "windows": {
       "reason": "upstream supports Linux x86_64/aarch64 only and pins TensorRT and DeepSpeed. Approved 2026-11-12 with the gap-matrix intake follow-ups.",
@@ -44,6 +48,29 @@
         "last_session_at": null
       },
       "last_agent": "intake"
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-02T22:01:46Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner"
     }
   },
   "license_spdx": "Apache-2.0",
