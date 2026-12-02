@@ -5452,3 +5452,37 @@ upstream warp-lang 1.15.0 cuda:0  63 63 0  0  0 63 0  0  0
 ```
 
   CUDA hardware picks texel 0 in [0, 0.5) past the seam, as gfx1100's hardware sampler does; the CPU sampler (upstream code, fixed upstream in d2aa3792 / GH-1301, Warp 1.19.0) picks texel 63. So HIP GPUs that run the software sampler (gfx942, gfx950, gfx90a 3D, the Windows mipmapped fallback) differ from NVIDIA GPUs at CLOSEST + WRAP seams. Pending jeff's ruling on a backport.
+
+## Porting session 16 (2026-12-02, linux-gfx950 MI355X, porter): skip the four padded-BSR capture tests on devices other than 0
+
+Requested by jeff Daily as a tests-only round implementing "Rulings 2026-12-02 (jeff Daily)" item 2. Lock taken with `set-state warp-1.15 linux-gfx950 porting --agent porter` from `review-passed` (no warning, no takeover). Dispatcher pin `HIP_VISIBLE_DEVICES=1`; two-GPU runs used `HIP_VISIBLE_DEVICES=1,0`, which Warp reports as `cuda:0` = PCI 05:00 (amd-smi GPU 0) and `cuda:1` = PCI 75:00 (amd-smi GPU 3). `amd-smi process` showed no process on either at the start (other GPUs on the host were busy with other jobs and were not touched). `ulimit -c 0` on every GPU run. No background process was started; nothing was killed. No GitHub write beyond the fork push.
+
+### Commit (on `release/1.15.0.amd0`, pushed `97aa34bd..3a31d7ce`)
+- `3a31d7ce` `[ROCm] Skip padded BSR capture tests on HIP devices other than 0` (`warp/tests/unittest_utils.py` +14, `warp/tests/test_apic.py` +8, `warp/tests/test_sparse.py` +3, `warp/tests/fem/test_fem_integrate.py` +3).
+- **Tests only**: no file outside `warp/tests/` changed, no native or library Python file. The CUDA path and the built `warp.so` are unaffected, so no nvcc compile check is owed for this delta.
+- Pattern of 1.14's f4f27aa8: one description constant `GRAPH_COPY_BETWEEN_CAPTURE_ALLOCATIONS_UNSUPPORTED` ("HIP cannot instantiate a graph captured on a device other than 0 that copies between two allocations made during the capture") and one helper `is_graph_copy_between_capture_allocations_supported(device)` (true on CUDA, CPU and HIP ordinal 0), placed beside `GRAPH_HOST_COPY_OF_CAPTURE_ALLOCATION_UNSUPPORTED` and its helper. Each of the four tests starts with `if not is_graph_copy_between_capture_allocations_supported(device): test.skipTest(...)`. test_sparse and test_fem_integrate get both names through their existing `from warp.tests.unittest_utils import *`; test_apic's explicit import list gains the two names. No `add_function_test` registration or device list changed.
+- Relation to the 1.14 skip: the investigation found the same clr root cause very probably behind both (`ReserveAddress` through device 0; both pass with `HIP_MEM_POOL_USE_VM=0`; `pinned.hip`), but the copy pattern differs (D2D between two capture allocations, no host memory), so per the dispatch the 1.14 skip and its description were left as they are and a new flag was added. The commit body says so.
+- Signed off, "Authored with Claude." with no trailer, Test Plan with literal commands. Title 64 characters. `prose.py` and `jargon.py -` clean on the message, `jargon.py --port warp-1.15` clean on the branch (full clone), `audit-commits warp-1.15` lists nothing for `3a31d7ce` (its other lines are older upstream commits), ruff 0.15.9 check and format clean on the four files.
+
+### Build (fresh full clone with LFS, ROCm 10.2)
+- Job venv: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" numpy==1.26.4 wheel build ruff==0.15.9 usd-core jinja2 setuptools`; `rocm_sdk version` 10.2.0 (the venv had 10.1.0; pip left 10.1.0 device packages for other archs, which only print a resolver warning).
+- `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src` at `97aa34bd`, not shallow; `git lfs install --local --skip-repo && git lfs pull`, `git lfs fsck` OK; local `release-1.15` fetched; git-lfs's stock `pre-push` removed, then `moatlib.py protect-fork warp-1.15`.
+- Under `utils/timeit.sh warp-1.15 compile`: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath` ("Warp build succeeded"), `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/wheel .`, `pip install --force-reinstall --no-deps`. Wheel (tree = `3a31d7ce`): `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,228,119 bytes, sha256 `3267619dd63fcc6f331fb92a9e3fec6fefd862e76b83a5b4d5395bb9e04e90c7` (host build). The four installed test files are byte-identical to the commit; `warp.__file__` is in site-packages; cwd `<job>/run`; fresh `WARP_CACHE_PATH` per run.
+
+### Runs (`agent_space/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`)
+| run | two GPUs (`1,0`) | one GPU (`1`) |
+|---|---|---|
+| `python -m warp.tests -s autodetect -p test_sparse.py` | Ran 89, OK (skipped=2) | Ran 57, OK |
+| `python -m warp.tests -s autodetect -p test_apic.py` | Ran 195, OK (skipped=16) | Ran 130, OK (skipped=7) |
+| `python -m warp.tests -s autodetect -p test_fem_integrate.py` | Ran 27, OK (skipped=2) | Ran 18, OK |
+| `python -m unittest -v warp.tests.<module>` for the three | 89 OK (skipped=2) / 195 OK (skipped=16) / 27 OK (skipped=2) | |
+
+- In the verbose two-GPU runs the four tests show `skipped 'HIP cannot instantiate a graph captured on a device other than 0 that copies between two allocations made during the capture'` on `_cuda_1` and `ok` on `_cuda_0` (and `_cpu`, where registered). Session 15 had 1 / 2 / 1 V2 errors in these files at `97aa34bd`; the skip counts rose by exactly those (test_apic 14 -> 16; test_sparse and test_fem_integrate each also keep their one f4f27aa8 skip on `cuda_1`). The other test_apic skips are the CUDA 12.4 conditional-node and pause/resume ones. No `Warp CUDA error` line in any run.
+- Test ids: the three modules loaded with the four test files of `97aa34bd` and of `3a31d7ce` over the same installed wheel (`agent_space/idcmp/ids.py`, two GPUs) give 311 ids each, identical (`diff` empty). The helper does not parametrize anything, so the ids do not vary by platform.
+
+### For jeff and the coordinator
+- The delta `97aa34bd..3a31d7ce` is tests-only (four files under `warp/tests/`), so the four completed validations (gfx942, gfx950, gfx90a, gfx1100) are candidates for `carry-forward` at `3a31d7ce`.
+- Deferral registered, nothing filed: `hip-graph-instantiate-801-device1-bsr-transpose` (rocm-bug-report, clr), pointing at "Investigation: hipGraphInstantiate 801 on device 1 (padded BSR transpose)" (plain-HIP reproducer and the draft report) and this section. The hold-or-ship ruling on the scratch Warp-side workaround is still jeff's.
+
+### Stage and cleanup
+`ported`, then `advance-head` to `3a31d7ce`. Validators' records not touched. Build outputs cleaned with `git clean -fdX` in the clone, kernel caches and the id-comparison copy deleted. The clone is on `release/1.15.0.amd0` at `3a31d7ce` with no modified tracked file.
