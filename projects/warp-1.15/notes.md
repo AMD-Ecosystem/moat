@@ -3619,3 +3619,60 @@ Removed `agent_space/wt` (scratch copy and build), the kernel caches under `agen
 ## Lesson for moat-porting: a full fleet disk leaves a half-installed ROCm SDK that shadows the base image
 
 On a fleet host whose disk filled up, `pip install "rocm[devel,...]==10.2.0"` into a job venv failed with `ENOSPC` part-way ("Can't roll back rocm-sdk-device-gfx942; was not uninstalled") and left real `rocm_sdk_*` 10.2 copies plus a partial `_rocm_sdk_libraries` directory in the venv's site-packages. The venv's own copies sort before the base-image links (`zz-base-links.pth`), so that directory silently replaces the base image's libraries. Check `df /` before installing a ROCm SDK (10.2 needs about 20 GB with the expanded devel tarball); after a failed install, `pip uninstall` the venv's `rocm-sdk-*` copies and remove any leftover real (not symlink) `_rocm_sdk_*` directory before using the base SDK. Building against the base SDK then needs the wheel version label to name that ROCm (this project's `setup.py` refuses a mismatch).
+
+## CUDA compile check (mi355), 0fb695ee
+
+Requested by jeff Daily. No GPU was used (the CUDA build finds no NVIDIA driver here; the Python runs had `HIP_VISIBLE_DEVICES=`, `ROCR_VISIBLE_DEVICES=` and `CUDA_VISIBLE_DEVICES=` set empty and saw only `cpu`). No lock was taken, no state changed, and nothing changed in the fork (`git status --porcelain --untracked-files=no` is empty in all three worktrees). Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`) at `0fb695ee` (= `release/1.15.0.amd0` tip per `git ls-remote`), plus worktrees at `b2bb767c` (base) and a second `0fb695ee` for the CPU-only build. Toolchain: nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3, CMake 3.31.6, Ninja, job venv Python 3.11. Round `b2bb767c..0fb695ee`: native files `warp.cu` (+287/-10 in total with the rest), `warp.h` (+1), `warp.cpp` (+1).
+
+**Verdict: no CUDA break, no new warning, and no unintended CUDA change.** On CUDA the round adds exactly one thing: the exported no-op `wp_hip_set_alloc_cache_enabled`, declared in `warp.h:528` and defined in the CUDA `#else` arm at `warp.cu:2860` as `{ (void)enable; }`. The CPU-only stub at `warp.cpp:1080`, under `#if !WP_ENABLE_CUDA`, has an empty body `{ }`. Apart from that, all 28 nvcc units (14 device, 14 host) and all 22 host `.cpp` units are identical, line numbers aside. All 13 `.cu` objects have identical SASS. The Python side never calls the symbol on CUDA. This matches the porter's handoff ("CUDA compile, for the coordinator") line for line.
+
+### 1. Builds (`agent_space/cc/build.sh`, under `utils/timeit.sh warp-1.15 compile`, three trees concurrently at 40 jobs each, within `MAX_JOBS` 128)
+| Build | 0fb695ee | b2bb767c |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 40` | "Warp build succeeded", exit 0 | "Warp build succeeded", exit 0 |
+| `cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` | configures, exit 0 | configures, exit 0 |
+| `cmake --build _build/cmake --parallel 40` | 39 steps, exit 0, no warning | 39 steps, exit 0, no warning |
+| `python build_lib.py --no-cuda -j 40` (CPU-only; earlier checks did not run it, added because `warp.cpp` gained a stub) | "Warp build succeeded", exit 0, no `warning:`/`error:` line | not built (the `.cpp` preprocessing below covers base) |
+
+After path normalization, build_lib's diagnostic lines are the same for head and base: 13 nvcc "offline compilation for architectures prior to 75" lines and 2 "Could not find or load the NVIDIA CUDA driver" lines, as at `d6123863`. Host `.cpp` units compile with `-Werror`, `warp.cpp` included, in both the CUDA and the CPU-only build. The two CMake configure logs differ only in the elapsed time. Their one warning is the unused `-DPython_EXECUTABLE` that I passed myself.
+
+### 2. Exported symbols (`nm -D --defined-only`)
+- **Two builds write the same file.** The CMake build links its output to the same `warp/bin/warp.so` as build_lib, so it overwrites build_lib's library. To check build_lib's library, I re-ran its logged link line into `warp/bin/bl_warp.so`. Its objects were still in the tree.
+- **build_lib, head vs base:** 2286 vs 2285 symbols. The only addition is `wp_hip_set_alloc_cache_enabled`.
+- **CMake, head vs base:** the same single addition. Head's CMake symbol set equals head's build_lib symbol set.
+- **Loading:** for both CMake libraries, `ldd -r` reports no undefined symbol. Both load with `ctypes.CDLL`; the new symbol resolves in head and is absent in base.
+- **CPU-only head:** 2286 symbols, `wp_hip_set_alloc_cache_enabled` included. The stub is required there, because `Runtime.__init__` binds the symbol in the block that runs for every build (`context.py:6645-6646`, beside `wp_hip_runtime_version`).
+
+### 3. Preprocessed CUDA units (warp-1.14 `cuda_pp.sh`, verbatim, sm_90, no libmathdx), `b2bb767c` -> `0fb695ee`
+Normalization is the same as in the d6123863 check: strip the outdir prefix, and replace the `__LINE__` value after `"tree/warp/native/<file>", ` with `L`. All 14 `.cu` files preprocess at both revisions. 13 compile to objects (`apic.cu` is included by `warp.cu`).
+- **`apic`:** byte-identical, device and host (it does not include `warp.h`).
+- **The other 11 non-`warp` units, device and host:** one line of difference each, the `warp.h` declaration `void wp_hip_set_alloc_cache_enabled(int enable);` (with `visibility("default")` in the host pass). Nothing else.
+- **`warp`, device (`cpp1`) and host (`cpp4`):** after LINE normalization, exactly two added lines: the declaration, and `void wp_hip_set_alloc_cache_enabled(int enable) { (void)enable; }` from the CUDA `#else` arm. The rest of the diff is 245 lines per pass whose only change is a `__LINE__` value inside `check_cuda`/`check_cu` expansions, which follows from the new HIP blocks above them.
+- **What this proves for the HIP code:** the cache block (`warp.cu` 659-874) and every other new `#if WP_ENABLE_HIP` block contribute nothing to the CUDA units. So do the `__HIP_PLATFORM_AMD__`-region edits at 1252 and 1282-1283: the `order_after_device_streams` factoring and the `alloc_cache_free` call in `wp_free_device_async`. Their CUDA `#else` arms are textually unchanged.
+- **Objects:** all 13 have the same size, except `warp.o` (756,960 -> 757,064 B). `cuobjdump -sass` is identical for all 13, `warp.o` included.
+- **`warp.o` host symbols:** after masking nvcc's anonymous-namespace IDs, `nm` adds only `wp_hip_set_alloc_cache_enabled`. Every other symbol has the same size (`nm -S`). The new function is 5 bytes, `endbr64; ret`.
+
+### 4. Host `.cpp` units (build_lib's logged g++ commands with `-c` replaced by `-E -P`, 22 units including `clang.cpp`)
+- **CUDA flags, `b2bb767c` -> `0fb695ee`:** `alloc_tracker`, `clang`, `crt`, `cuda_util`, `error` and `mathdx` are byte-identical. The other 16 differ by exactly one line each, the `warp.h` declaration. On CUDA, `warp.cpp`'s stub is preprocessed out (`#if !WP_ENABLE_CUDA` from line 1033).
+- **CPU-only flags (`WP_ENABLE_CUDA=0`), base and head native trees:** the same 16 units differ by the declaration only. `warp.cpp` also gains the stub `void wp_hip_set_alloc_cache_enabled(int enable) { }`.
+- **Unused parameter:** the CPU stub leaves `enable` unused, while the CUDA arm writes `(void)enable`. The build flags (`-Werror -Wuninitialized`, no `-Wunused-parameter`) do not warn on this.
+- **Upstream style:** this is cosmetic and leaves behavior unchanged. The neighboring upstream stubs in the same `#if !WP_ENABLE_CUDA` block also leave their parameters unused: `wp_nvrtc_supported_archs(int* archs) { }` and `wp_cuda_device_get_name(int ordinal) { return NULL; }` (`warp.cpp` 1085 and 1089), so the new stub follows the file's style.
+
+### 5. Python on CUDA (read at `0fb695ee`, `git diff b2bb767c 0fb695ee -- warp/_src/context.py warp/config.py`)
+- `Runtime.__init__`: `self.is_hip_alloc_cache_enabled = self.is_hip and bool(warp.config.enable_hip_alloc_cache)`, and `wp_hip_set_alloc_cache_enabled` is called only `if self.is_hip:`. On CUDA, `is_hip` is False, so the flag is False and the native function is never called.
+- `Device.can_access` (5062) and `_classify_single_array_access_from_device` (9315) now call `_is_mempool_allocator_access_enabled(a, b)`. When `runtime.is_hip_alloc_cache_enabled` is False, that function returns `is_mempool_access_enabled(a, b)`, the call these sites made before, with the same arguments. Unchanged behavior on CUDA.
+- `set_mempool_access_enabled`: the added `set_peer_access_enabled(...)` runs only `if enable and runtime.is_hip_alloc_cache_enabled`, so on CUDA it is unreachable.
+- `config.py`: `enable_hip_alloc_cache` is read from `WARP_ENABLE_HIP_ALLOC_CACHE` at import, with a new `import os as _os`. On CUDA it is never consulted except in the `is_hip and ...` expression above. The docstring says it has no effect on NVIDIA GPUs.
+- Docstrings and docs only add AMD-specific sentences.
+- **Runs (`python -m warp.tests -s autodetect -p <file>`, tree on `PYTHONPATH`, a fresh `WARP_CACHE_PATH`, cwd outside the tree, only `cpu` visible), CUDA build (CMake `warp.so`) and CPU-only build alike:**
+  - `test_hip_alloc_cache.py`: Ran 10, OK (skipped=10), `test_switch` included.
+  - `test_mempool.py`: Ran 9, OK (skipped=6).
+  - `test_peer.py`: Ran 4, OK (skipped=4).
+  - Warp printed "CUDA Toolkit 12.8, CUDA driver not available" for the CUDA build, so `wp.init()` with the new code path runs cleanly on a CUDA build.
+
+### Not done here
+These need an NVIDIA GPU and stay on the V100 list:
+- the runtime checks on CUDA devices (`test_mempool`, `test_peer`, the CUDA_MEMPOOL launch access check)
+- confirming that `test_hip_alloc_cache` skips on a real CUDA device
+
+Scripts (container-local, `agent_space/cc/`): `build.sh`, `cuda_pp.sh` (verbatim from warp-1.14 session 19). The comparisons were inline shell: LINE normalization, `cuobjdump -sass`, `nm -S`, and the host `-E -P` re-runs of build_lib's logged commands.
