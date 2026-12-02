@@ -7,23 +7,19 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:23:31Z",
-  "updated_at": "2026-12-02T18:47:06Z",
-  "head_sha": "5e660960902821dbcb3b370b3e0cd2c66959bdea",
+  "updated_at": "2026-12-02T19:19:25Z",
+  "head_sha": "d92c0998dafa7e424b1974175878e924b73314e9",
   "depends_on": [],
   "pr_url": "https://github.com/stotko/stdgpu/pull/484",
   "pr_number": 484,
   "pr_opened_at": "2026-06-20T00:07:15Z",
-  "porting": {
-    "arch": "linux-gfx1100",
-    "since": "2026-12-02T18:47:06Z",
-    "holder": "da30393aba31"
-  },
+  "porting": null,
   "waivers": {},
   "pr_state": "merged",
   "pr_merged_at": "2026-08-06T16:04:18Z",
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 202712923,
-  "stage": "porting",
+  "stage": "delta-ported",
   "platforms": {
     "windows-gfx1101": {
       "state": "completed",
@@ -115,7 +111,7 @@
       "validated_sha": "a0c404b71a19872c4d175f931378b74a682e3f09",
       "started_at": "2026-12-02T18:47:06Z",
       "completed_at": "2026-07-06T03:28:35Z",
-      "updated_at": "2026-12-02T18:47:06Z",
+      "updated_at": "2026-12-02T19:19:25Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -150,8 +146,8 @@
   },
   "reviewed_sha": "5e660960902821dbcb3b370b3e0cd2c66959bdea",
   "porting_released": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-01T20:06:25Z",
-    "at": "2026-12-01T20:07:39Z"
+    "arch": "linux-gfx1100",
+    "since": "2026-12-02T18:47:06Z",
+    "at": "2026-12-02T19:19:25Z"
   }
 }

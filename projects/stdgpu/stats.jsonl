@@ -118,3 +118,10 @@
 {"kind":"phase","ts":"2026-12-01T21:20:56Z","phase":"compile","seconds":191.305,"exit":0,"cmd":"../build-stdgpu.sh /var/lib/jenkins/fleet/jobs/rx7900-20261201-131545-val-stdgpu-w32/moat/agent_space/wt-stdgpu/projects/stdgpu/src"}
 {"kind":"phase","ts":"2026-12-01T21:36:10Z","phase":"test","seconds":901.678,"exit":124,"cmd":"../test-stdgpu.sh /var/lib/jenkins/fleet/jobs/rx7900-20261201-131545-val-stdgpu-w32/moat/agent_space/wt-stdgpu/projects/stdgpu/src"}
 {"kind":"session","ts":"2026-12-01T21:49:42Z","epoch":1796161782.280719,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-02T18:47:09Z","epoch":1796237229.497346,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-02T18:51:01Z","phase":"compile","seconds":179.79,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/base --parallel 32"}
+{"kind":"phase","ts":"2026-12-02T19:07:29Z","phase":"compile","seconds":181.008,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/fixB --parallel 32"}
+{"kind":"phase","ts":"2026-12-02T19:12:12Z","phase":"compile","seconds":8.191,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/omp --parallel 32"}
+{"kind":"phase","ts":"2026-12-02T19:17:08Z","phase":"compile","seconds":181.926,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/final --parallel 32"}
+{"kind":"phase","ts":"2026-12-02T19:18:00Z","phase":"test","seconds":49.305,"exit":0,"cmd":"timeout --signal=TERM --kill-after=30 900 /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/final/bin/teststdgpu"}
+{"kind":"phase","ts":"2026-12-02T19:18:49Z","phase":"test","seconds":48.744,"exit":0,"cmd":"timeout --signal=TERM --kill-after=30 900 /var/lib/jenkins/fleet/jobs/rx7900-20261202-104455-stdgpu-followup-fix/moat/agent_space/b/final/bin/teststdgpu"}

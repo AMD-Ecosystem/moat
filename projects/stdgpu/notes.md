@@ -1988,3 +1988,56 @@ int main(int argc, char** argv) {
 ## Lesson for cuda-to-rocm: lane-serialized spin loops that wait on another thread
 
 Serializing a wavefront's lanes around a spin-wait (elect one lane with `__ffsll(__activemask())`, run its whole retry loop, then the next lane) is the usual fix for lanes contending for one lock. It is wrong when a lane waits for work that another thread has not done yet (a pop waiting for a push into its slot): the waiting lane blocks every later lane of its wavefront, and those lanes can be the ones other wavefronts wait on, so whether it hangs depends on timing and changes with the compiler. stdgpu's vector push/pop passed with clang 22 and hung every run with clang 23 and 24 at the same source. Use one attempt per lane per iteration with a wavefront-uniform exit (`bool done = false; while (__any(!done)) { if (!done) done = attempt(); }`), and test the condition before taking the lock so a waiter never holds the lock its producer needs. (stdgpu, gfx1100, ROCm 10.1.)
+
+## Follow-up fix round 2026-12-02 (linux-gfx1100, porter): vector/deque push/pop livelock, d92c099
+
+jeff ruled on 2026-12-02 that the fix goes upstream as a follow-up PR to stotko/stdgpu, after #484 (squash-merged as 22599cfd, accepted as the baseline). `pr-state stdgpu` = `merged`, so `moat-port` is not frozen. It was pushed plainly as a fast-forward of `5e660960..d92c0998`.
+
+**Host/toolchain:** AMD Radeon Pro W7800 48GB, gfx1100, wave32. `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept). ROCm 10.1.0 from the image's pip SDK (`rocm-sdk path --root`), AMD clang 24.0.0git (d6f6cb691863), CMake 3.31.6, Ninja, GNU 13.3.0. Every GPU run used `ulimit -c 0` and `timeout`.
+
+**Commits on moat-port:**
+- `aa72730` Merge upstream master: merges upstream `503c63a` (#487, an MSVC-only `/Zc:preprocessor` option in `cmake/Findthrust.cmake`) on top of 22599cfd. The resulting tree equals `upstream/master` (empty `git diff upstream/master aa72730`). A first local merge message named the branch, and `jargon.py` flagged it, so the merge was redone locally before any push, with the same tree.
+- `d92c099` "Avoid livelock in concurrent vector and deque push and pop": fix B from the 2026-12-01 diagnosis, unchanged in logic. Changes beyond it: clang-format 18 reflowed the `construct(...)` calls onto one line (they fit after the dedent), and `detail::warp_convergent_retry` in `execution_detail.cuh` got a doc comment like its sibling. No `[ROCm]` prefix: the test-before-lock change applies to every backend. 6 files, +156/-117 (+86/-51 ignoring whitespace).
+
+**Build recipe** (test and examples, from the fork clone):
+```bash
+export ROCM_PATH=$(rocm-sdk path --root); export LD_LIBRARY_PATH=$ROCM_PATH/lib:$LD_LIBRARY_PATH
+cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTDGPU_BACKEND=STDGPU_BACKEND_HIP \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DSTDGPU_BUILD_EXAMPLES=ON -DSTDGPU_BUILD_TESTS=ON \
+  -DSTDGPU_BUILD_BENCHMARKS=OFF -DCMAKE_PREFIX_PATH=$ROCM_PATH
+cmake --build build --parallel 32
+awk 'NR>1{printf "%7.1f %s\n", ($2-$1)/1000, $4}' build/.ninja_log | sort -rn | head   # per-TU seconds
+```
+
+**Step 1, starting point at the merge (aa72730 tree):** build 180 s wall. Per TU: unordered_set 177.4 s, unordered_map 177.4 s, deque 29.3 s, vector 16.7 s, memory.cpp 12.8 s. `teststdgpu --gtest_filter=-stdgpu_vector.simultaneous_push_back_and_pop_back`: 701/701 PASS, 0 leaks (device 184529/184529, host 180604/180604). The test alone: HANG, exit 124 at the 120 s timeout. That matches the 2026-12-01 failure.
+
+**Step 3, compile-time blowup: did not reproduce.** The diagnosis reported 1710 s for fix B against 183 s for the base, with unordered_map/unordered_set at about 25 minutes each. Measured here on the same host type and compiler:
+
+| Build | Wall | unordered_map | unordered_set | deque | vector |
+|---|---|---|---|---|---|
+| base (merge), examples on, -j32 | 180 s | 177.4 s | 177.4 s | 29.3 s | 16.7 s |
+| fix B, examples on, -j32 | 181 s | 179.6 s | 175.6 s | 29.4 s | 16.7 s |
+| fix B, the diagnosis's exact configure (examples off, `-DCMAKE_HIP_COMPILER=$ROCM_PATH/lib/llvm/bin/clang++`, `--parallel 16 --target teststdgpu`) | 184 s | 179.4 s | 177.8 s | 28.8 s | -- |
+| fix B, `-ftime-trace`, 3 TUs only | 176 s | 175.7 s | -- | 29.4 s | 17.0 s |
+| final d92c099 tree, examples on, -j32 | 182 s | 175.6 s | 179.5 s | 29.2 s | 16.9 s |
+
+- Fix B costs nothing measurable in compile time, so the helper needed no change.
+- The 1710 s figure was probably host contention or a stale build tree in the diagnosis session. That is a guess; nothing here reproduces it.
+- Where the 177 s of each unordered TU goes: base `-ftime-trace` puts only about 29 s in the device front end/optimizer and 8 s in the host compile. The rest is the device LTO codegen in `clang-linker-wrapper` (the `-flto=full` bitcode is code-generated at the per-TU offload link; `-save-temps` shows a 113 MB `.img.lto.s`, about 5 min wall under `-save-temps`). That is the base cost under clang 24, unrelated to this fix (gfx90a's 10-minute LTO link in the 2026-12-01 gfx90a entry is the same phase).
+
+**Step 4, validation at the final tree (commit 6098584 before the merge-message redo, same tree as d92c099):**
+- `stdgpu_vector.simultaneous_push_back_and_pop_back` x20, `timeout 120` each: **20/20 PASS**, 53-58 ms. A fix B build before the formatting commit: also 20/20, 53-60 ms.
+- Full `teststdgpu` x2 (`timeout 900`): **702/702 PASS both** (49.4 s, 48.8 s), 0 leaks (device 184538/184538, host 180605/180605).
+- OpenMP backend on the CPU, thrust from NVIDIA/cccl tag v2.2.0 as `tools/dev/download_thrust.sh` uses. Command: `cmake -B omp -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTDGPU_BACKEND=STDGPU_BACKEND_OPENMP -DSTDGPU_COMPILE_WARNING_AS_ERROR=ON -Dthrust_ROOT=<cccl>/thrust -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON -DSTDGPU_BUILD_TESTS=ON -DSTDGPU_BUILD_EXAMPLES=ON -DCMAKE_CXX_COMPILER=g++`. Built clean with warnings as errors; `OMP_NUM_THREADS=32 omp/bin/teststdgpu`: **608/608 PASS**, 0 leaks (device 94392/94392, host 90459/90459), 54 s.
+- Code style: clang-format 18.1.8 (pip `clang-format==18.1.8` into the job venv, upstream's lint uses clang-format-18). `cmake --build omp --target check_code_style` exit 0. Each touched file also passes `clang-format --dry-run --Werror`.
+- `python3 utils/jargon.py --port stdgpu` clean; `utils/prose.py` on the commit body clean.
+
+**State:** `advance-head stdgpu d92c0998...`, then `set-state stdgpu linux-gfx1100 delta-ported` (lock released). No review or validation pass recorded for any platform.
+
+**Still owed at d92c099:**
+- Review (delta-ported).
+- linux-gfx1100 validation as a recorded pass (the evidence above is the porter's).
+- gfx90a wave64 validation.
+- nvcc compile on mi355; fix B's CUDA side is a plain `while (!attempt()) {}` and was not compiled with nvcc here.
+- The windows gate (see the 2026-12-01 gfx90a entry).
+- A clang 22 (ROCm 7.x) run of fix B, from the diagnosis's not-done list, was not repeated here.
