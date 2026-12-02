@@ -98,3 +98,10 @@
 {"kind":"phase","ts":"2026-12-01T22:28:30Z","phase":"test","seconds":60.205,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261201-131718-val3-oidn-gfx90a-prompt/venv/bin/python -I agent_space/oidn/diff_run.py /var/lib/jenkins/fleet/jobs/mi200-20261201-131718-val3-oidn-gfx90a-prompt/moat/projects/oidn/src/build agent_space/oidn/inputs agent_space/oidn/diffwork2"}
 {"kind":"phase","ts":"2026-12-01T22:29:30Z","phase":"test","seconds":59.889,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261201-131718-val3-oidn-gfx90a-prompt/venv/bin/python -I agent_space/oidn/diff_run.py /var/lib/jenkins/fleet/jobs/mi200-20261201-131718-val3-oidn-gfx90a-prompt/moat/projects/oidn/src/build agent_space/oidn/inputs agent_space/oidn/diffwork3"}
 {"kind":"session","ts":"2026-12-02T01:53:40Z","epoch":1796176420.169296,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-02T16:27:19Z","epoch":1796228839.060698,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-02T16:29:16Z","phase":"compile","seconds":0.202,"exit":1,"cmd":"cmake --build projects/oidn/src/build -j 12"}
+{"kind":"phase","ts":"2026-12-02T16:30:26Z","phase":"compile","seconds":0.187,"exit":1,"cmd":"cmake --build projects/oidn/src/build -j 12"}
+{"kind":"phase","ts":"2026-12-02T16:39:52Z","phase":"compile","seconds":470.874,"exit":0,"cmd":"cmake --build projects/oidn/src/build -j 12"}
+{"kind":"phase","ts":"2026-12-02T16:40:38Z","phase":"test","seconds":0.149,"exit":127,"cmd":"timeout 1500 ./oidnTest.exe --device cpu"}
+{"kind":"phase","ts":"2026-12-02T16:41:03Z","phase":"test","seconds":19.838,"exit":0,"cmd":"timeout 1500 /d/Develop/moat/agent_space/wt-oidn/projects/oidn/src/build/oidnTest.exe --device cpu"}
+{"kind":"session","ts":"2026-12-02T16:45:58Z","epoch":1796229958.949955,"event":"end","platform":"windows-gfx1151"}

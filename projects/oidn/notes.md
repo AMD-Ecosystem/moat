@@ -1085,3 +1085,56 @@ A PyTorch script that sets `torch.backends.cudnn.benchmark = True` (common in tr
 - Tuning persists as it goes, so a run stopped mid-search loses only the problem it was on; rerunning resumes from the saved entries.
 - An fp32 run tunes its own problems again; the fp16 entries do not cover it.
 - `MIOPEN_FIND_MODE=FAST` did not stop it (51 SearchImpl lines in 8 min of an fp32 run on gfx90a, ROCm 10.2). The working switch is the application's own: run with `benchmark` off (oidn's `--deterministic`), which made the same fp32 run take 60 s in total. When a smoke test only needs correctness against CPU, that is the cheap choice; algorithm choice does not change what the comparison measures. When benchmarking, budget the tuning once per host and keep the user db.
+
+## Validation 2026-12-02 (windows-gfx1151, AMD Radeon 8060S / Ryzen AI MAX+ PRO 395, fork moat-port de22f7c)
+
+First Windows run of oidn, a full run at de22f7c with no fork change (fork clone `git status --porcelain` empty, `jargon.py --port oidn` clean, `audit-clean` OK, `pr-state` none). This host satisfies the `wave32` and `windows` gates in one run. Run under the laptop GPU safety rules: one GPU process at a time, `timeout` on every run, `ulimit -c 0`, no stress or repeat loops, no training run, no oidnBenchmark loop.
+
+### Toolchain
+- ROCm: TheRock pip SDK `rocm-sdk-devel` 7.14.0a20260612 at `D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_devel` (`ROCM_PATH`, from `agent_space/win_rocm_env.sh`; `HIP_DEVICE_LIB_PATH` set, runtime DLLs staged next to the exes with `rocm_stage_runtime`, plus vcpkg `tbb12.dll`).
+- **HIP compiler actually invoked** (HIP sub-build `CMAKE_CXX_COMPILER` and `OIDN_DEVICE_HIP_COMPILER` in the caches): `lib/llvm/bin/clang++.exe`, **AMD clang version 23.0.0git (ROCm/llvm-project 52226beb248f)**, target x86_64-pc-windows-msvc. Host parts of the main build: MSVC cl 19.44.35223 (Ninja). The HIP library is built with the GNU-driver clang++ by upstream's design; clang-cl is not used.
+- ISPC v1.32.0 Windows release zip (under `agent_space/oidn_deps`), oneTBB 2023.1 from `D:/Develop/vcpkg/installed/x64-windows` (found through `-DTBB_DIR=.../share/tbb`; with the vcpkg toolchain file the bundled FindTBB.cmake fallback fails), git-lfs from MSYS2. Fork cloned fresh to `projects/oidn/src` (de22f7c), weights per Q4 (`submodule.weights.url` override, `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --recursive external/composable_kernel weights`, `git lfs pull` in `weights/`; rt_alb.tza 1830792 bytes), CK a7ed94f71 (rocm-7.2.4). `.gitmodules` untouched.
+
+### Build (default target list: 19 RDNA/APU targets plus gfx90a, gfx942, gfx950; gfx1151 is in the list)
+```
+source agent_space/win_rocm_env.sh; unset CC CXX
+cmake -G Ninja -S projects/oidn/src -B projects/oidn/src/build -DCMAKE_BUILD_TYPE=Release -DOIDN_DEVICE_HIP=ON -DOIDN_DEVICE_CPU=ON \
+  -DROCM_PATH=$ROCM_ROOT -DOIDN_DEVICE_HIP_COMPILER=$ROCM_ROOT/lib/llvm/bin/clang++.exe -DHIP_CLANG_NUM_PARALLEL_JOBS=2 \
+  -DISPC_EXECUTABLE=<ispc.exe> -DCMAKE_PREFIX_PATH=D:/Develop/vcpkg/installed/x64-windows -DTBB_DIR=D:/Develop/vcpkg/installed/x64-windows/share/tbb \
+  -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+utils/timeit.sh oidn compile -- cmake --build projects/oidn/src/build -j 12
+```
+135 steps, exit 0, **0 warnings** (build log). `oidnDenoise --ld`: Device 0 "AMD Radeon(TM) 8060S Graphics", Type HIP, PCI 0000:c3:00.0; Device 1 the Ryzen CPU.
+
+**Windows finding (no fork change made):** configure with only `-DROCM_PATH` fails: `Could not find OIDN_DEVICE_HIP_COMPILER using the following names: clang++`. `devices/CMakeLists.txt` searches `bin` and `llvm/bin` under `ROCM_PATH`, and the TheRock SDK keeps the compiler in `lib/llvm/bin` (bin/ has hipconfig.exe but no clang++.exe; on Linux the pip SDK has an `llvm` symlink, Windows does not). The cache variable `OIDN_DEVICE_HIP_COMPILER` is the workaround used here. The AMD HIP SDK installer layout has `bin/clang++.exe`, so only TheRock-style SDKs hit it. A one-line `lib/llvm/bin` addition to the `PATH_SUFFIXES` (a CMake-only change that cannot alter Linux output) would make the documented command work with the TheRock layout; it was not committed because it moves head_sha. Question for Jeff below.
+
+### Tests (all under the laptop rules)
+- **Read of apps/oidnTest.cpp for stress or large allocations:** no repeat loops of consequence (the loops are 128K-element host vector fills and 1000-element copies). Large allocations found and **excluded**: (1) the "multiple filters" sections with a 3001x3001 / 3000x3000 half image (single filter, and three filters held live at once); (2) section "image size: 8192x4320" (a commit of an 8192x4320 RT filter; the default maxMemoryMB 6000 permits up to about 6 GB of scratch on this APU, where GPU memory is system RAM). Everything else is small (1920x1080 tiled at maxMemoryMB 0, 1283-wide, 257-1100 px).
+- `oidnTest.exe --device hip "~[multi_filter]~[size]"`: **All tests passed (2638 assertions in 18 test cases)**.
+- The runnable sections of the two excluded cases, `[size]` with `-c` "image size: 0x0" (6 assertions), "[0,1]x[0,1]" (9), "[1,2]x[1,2]" (15), and `[multi_filter]` "3 filters / device: small" (21): all passed. Total HIP: 2689 assertions in 20 test cases, with 5 sections of those 2 test cases not run (the 3001/3000 multi-filter sections and 8192x4320).
+- `oidnTest.exe --device cpu` (full, no exclusions, 20 s): **All tests passed (1820 assertions in 20 test cases)**, the same count as every Linux platform. Non-GPU path: no regression.
+- One run each (not the Linux 3x repetition).
+- **GPU dispatch is real:** `--device hip` has no CPU fallback; `AMD_LOG_LEVEL=3` on one 257x129 denoise logs 20 `kernel_grouped_conv_multiple_d_wmma_cshuffle` launches, the same count as the Linux gfx1100 kernel trace (WMMA path on wave32). There is no rocprofv3 here.
+
+### CPU-reference differential (oidnDenoise, the same 19 option sets x 3 sizes as the Linux runs)
+Option sets: RT hdr, hdr+alb+nrm and ldr+srgb+alb+nrm at -q high/balanced/fast; hdr+alb; hdr+alb+nrm --clean_aux; ldr+alb; RTLightmap hdr and hdr+dir; HIP-only -t half, --maxmem 256, --inplace, --buffer device, --buffer managed against the CPU balanced hdr+alb+nrm reference. Inputs: fresh deterministic numpy PFMs at 1920x1080 (seed 1234), 1023x577 (1235), 257x129 (1236). `oidnDenoise -d cpu ... -o ref` then `oidnDenoise -d hip ... -r ref`, default maxerror, one run per case.
+- **Result: 57/57 errors=0** (19 of 19 at each size). avgerror 1.6e-4 to 7.6e-4 on every set except RTLightmap hdr+dir (7.8e-3 at 257x129, 6.9e-3 at 1023x577, 7.0e-3 at 1920x1080, the highest as on every platform). RT hdr+alb+nrm balanced: 6.82e-4 (1920x1080), 6.78e-4 (1023x577), 6.63e-4 (257x129).
+- **Determinism:** 3 HIP outputs of hdr+alb+nrm balanced are bit-identical (md5) at each size, 1 distinct of 3.
+- 1920x1080 RT runs as a single tile (1x1) under the default memory cap, so each run stays under the 6 GB cap and is in practice about a GB.
+
+### Benchmark (information only, one short run)
+`oidnBenchmark -d hip -r "RT.hdr_alb_nrm.*(1920x1080|1280x720)$"`: 1920x1080 37.18 ms/image, 1280x720 16.42 ms/image (3840x2160 not run).
+
+### Not run, by rule
+Training smoke run (no training on this laptop); 3x test repetition; 3840x2160 and larger benchmark sizes; the 3001x3001 multi-filter sections and the 8192x4320 commit (memory).
+
+### Gates
+- CUDA no-regression compile: no CUDA toolkit on this host; already recorded at de22f7c on the mi355 host (section 2026-12-01, no regression). Not repeated.
+- Docs: the CMake option and build documentation are in README.md, doc/compilation.md and CHANGELOG.md on moat-port (reviewed); unchanged by this run.
+- Integrity: `git -C projects/oidn/src status --porcelain` empty at de22f7c.
+
+### Verdict
+`completed` on windows-gfx1151 at de22f7c. This satisfies the `windows` gate (and `wave32`) at this head.
+
+### Question for Jeff
+Add `lib/llvm/bin` to the `PATH_SUFFIXES` of the `OIDN_DEVICE_HIP_COMPILER` search in `devices/CMakeLists.txt`, so the documented configure works with a TheRock SDK on Windows? It would be a new commit on moat-port (head moves; the Linux platforms would then need a carry-forward after `classify`, since no compiled output changes there; Windows needs a rebuild and rerun). Without it the Windows build needs `-DOIDN_DEVICE_HIP_COMPILER=...`.
