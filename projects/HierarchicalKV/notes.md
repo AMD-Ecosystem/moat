@@ -1743,3 +1743,8 @@ gfx12 loads the unified MES image `gc_12_0_1_uni_mes.bin`. sha256 of the blobs, 
 So two newer unified MES images exist, and 31.70 ships the newest along with a newer kernel driver (7.2.3 versus 6.19.14). The commit messages and the package carry no version number or change list, so whether either addresses the REMOVE_QUEUE timeouts is unknown until it is run; the sysfs `mes_fw_version` (0x91 now) comes from the running firmware, not the blob header (both header version fields are 0).
 
 The host answered ping but not ssh (banner-exchange timeout, twice) on 2026-12-02 ~09:15 EST, after the fifth wedge on e3:00; it likely needs a reboot from outside.
+
+## Jeff Daily's rulings of 2026-12-02 on the gfx1201 host (Decision 13)
+
+- Q1 (a): after the host is rebooted, upgrade it to AMD driver release 31.70 (amdgpu-dkms 7.2.3.31700000 with its firmware, unified MES image = linux-firmware 58e210c5), then rerun the before/after test: `qstorm`, then the HierarchicalKV two-process pair, on a card other than e3:00. If the starvation is gone, record "fixed in 31.70 or newer" and validate linux-gfx1201; if it persists, file the report with that evidence.
+- Q2 (a): `amdgpu mes_log_enable=1` for that test run only (set through /etc/modprobe.d before the post-upgrade reboot, removed afterwards).
