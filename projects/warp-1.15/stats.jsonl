@@ -489,3 +489,35 @@
 {"kind":"phase","ts":"2026-12-02T05:03:03Z","phase":"test","seconds":12.779,"exit":0,"cmd":"agent_space/run.sh det -m warp.tests -s autodetect -p test_deterministic_scatter.py"}
 {"kind":"phase","ts":"2026-12-02T05:03:57Z","phase":"compile","seconds":45.173,"exit":0,"cmd":"agent_space/build_old.sh"}
 {"kind":"session","ts":"2026-12-02T05:07:33Z","epoch":1796188053.291317,"event":"end","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-02T04:03:07Z","phase":"compile","seconds":81.774,"exit":0,"cmd":"bash agent_space/v/build.sh /var/lib/jenkins/fleet/jobs/rx7900-20261201-195753-warp115-validate4-gfx1100/moat/projects/warp-1.15/src 16 /var/lib/jenkins/fleet/jobs/rx7900-20261201-195753-warp115-validate4-gfx1100/moat/../val/wheel"}
+{"kind":"phase","ts":"2026-12-02T04:20:51Z","phase":"test","seconds":1029.393,"exit":0,"cmd":"bash agent_space/v/run.sh full1 -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-02T04:29:55Z","phase":"test","seconds":520.501,"exit":0,"cmd":"bash agent_space/v/run.sh tiledbg -m warp.tests -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-12-02T04:30:07Z","phase":"test","seconds":11.434,"exit":0,"cmd":"bash agent_space/v/run.sh texture -m warp.tests -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-02T04:30:24Z","phase":"test","seconds":17.083,"exit":0,"cmd":"bash agent_space/v/run.sh texturedbg -m warp.tests -s autodetect --warp-debug -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-02T04:30:35Z","phase":"test","seconds":10.516,"exit":0,"cmd":"bash agent_space/v/run.sh mipmaplog -m warp.tests -s autodetect -p test_texture.py -k mipmap"}
+{"kind":"phase","ts":"2026-12-02T04:30:41Z","phase":"test","seconds":6.549,"exit":0,"cmd":"bash agent_space/v/run.sh cluster -m warp.tests -s autodetect -p test_cluster_dim.py"}
+{"kind":"phase","ts":"2026-12-02T04:31:04Z","phase":"test","seconds":22.735,"exit":0,"cmd":"bash agent_space/v/run.sh utils -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-02T04:31:21Z","phase":"test","seconds":16.552,"exit":0,"cmd":"bash agent_space/v/run.sh radix1 -m warp.tests -s autodetect -p test_utils.py -k radix_sort"}
+{"kind":"phase","ts":"2026-12-02T04:31:34Z","phase":"test","seconds":13.291,"exit":0,"cmd":"bash agent_space/v/run.sh radix2 -m warp.tests -s autodetect -p test_utils.py -k radix_sort"}
+{"kind":"phase","ts":"2026-12-02T04:31:49Z","phase":"test","seconds":14.077,"exit":0,"cmd":"bash agent_space/v/run.sh radix3 -m warp.tests -s autodetect -p test_utils.py -k radix_sort"}
+{"kind":"phase","ts":"2026-12-02T04:31:56Z","phase":"test","seconds":7.629,"exit":0,"cmd":"bash agent_space/v/run.sh streams -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-02T04:32:14Z","phase":"test","seconds":17.839,"exit":0,"cmd":"bash agent_space/v/run.sh bvh -m warp.tests -s autodetect -p test_bvh.py"}
+{"kind":"phase","ts":"2026-12-02T04:32:46Z","phase":"test","seconds":31.322,"exit":0,"cmd":"bash agent_space/v/run.sh meshaabb -m warp.tests -s autodetect -p test_mesh_query_aabb.py"}
+{"kind":"phase","ts":"2026-12-02T04:34:36Z","phase":"test","seconds":109.83,"exit":0,"cmd":"bash agent_space/v/run.sh large -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T04:36:25Z","phase":"test","seconds":109.094,"exit":0,"cmd":"bash agent_space/v/run.sh async -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"phase","ts":"2026-12-02T04:36:29Z","phase":"test","seconds":3.951,"exit":0,"cmd":"bash agent_space/v/run.sh cacheon -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T04:36:32Z","phase":"test","seconds":2.527,"exit":0,"cmd":"bash agent_space/v/run.sh cacheoff -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T04:36:35Z","phase":"test","seconds":3.364,"exit":0,"cmd":"bash agent_space/v/run.sh cacheon_v -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T04:36:37Z","phase":"test","seconds":1.971,"exit":0,"cmd":"bash agent_space/v/run.sh cacheoff_v -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T04:36:40Z","phase":"test","seconds":2.222,"exit":0,"cmd":"bash agent_space/v/run.sh oom1 -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T04:36:42Z","phase":"test","seconds":1.031,"exit":0,"cmd":"bash agent_space/v/run.sh oom2 -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T04:36:43Z","phase":"test","seconds":1.027,"exit":0,"cmd":"bash agent_space/v/run.sh oom3 -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache"}
+{"kind":"phase","ts":"2026-12-02T04:37:34Z","phase":"test","seconds":26.237,"exit":0,"cmd":"bash agent_space/v/run.sh copy -m warp.tests -s autodetect -p test_copy.py"}
+{"kind":"phase","ts":"2026-12-02T04:48:15Z","phase":"test","seconds":631.362,"exit":0,"cmd":"bash agent_space/v/run.sh full2off -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-02T04:49:26Z","phase":"test","seconds":71.257,"exit":0,"cmd":"bash agent_space/v/run.sh large_on5942 -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T04:50:38Z","phase":"test","seconds":71.203,"exit":0,"cmd":"bash agent_space/v/run.sh large_off5054 -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T04:51:49Z","phase":"test","seconds":71.076,"exit":0,"cmd":"bash agent_space/v/run.sh large_on30472 -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T04:53:00Z","phase":"test","seconds":71.32,"exit":0,"cmd":"bash agent_space/v/run.sh large_off26236 -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-02T05:03:38Z","phase":"test","seconds":631.723,"exit":0,"cmd":"bash agent_space/v/run.sh full3on -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-02T05:05:40Z","phase":"test","seconds":106.797,"exit":0,"cmd":"bash agent_space/v/run.sh async_on -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"phase","ts":"2026-12-02T05:07:27Z","phase":"test","seconds":106.933,"exit":0,"cmd":"bash agent_space/v/run.sh async_off -m warp.tests -s autodetect -p test_async.py"}
