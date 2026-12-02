@@ -89,3 +89,4 @@
 {"kind":"phase","ts":"2026-12-02T01:00:20Z","phase":"compile","seconds":28.873,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261201-165205-fix11-autoware-cuda-prompt/scripts/build_ws.sh"}
 {"kind":"phase","ts":"2026-12-02T01:12:22Z","phase":"test","seconds":289.534,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261201-165205-fix11-autoware-cuda-prompt/scripts/test_ws.sh"}
 {"kind":"session","ts":"2026-12-02T01:19:26Z","epoch":1796174366.170863,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-02T01:27:39Z","epoch":1796174859.564425,"event":"end","platform":"linux-gfx942"}
