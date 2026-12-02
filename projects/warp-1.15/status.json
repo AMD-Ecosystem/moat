@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-12-02T03:54:13Z",
+  "updated_at": "2026-12-02T04:34:59Z",
   "head_sha": "5d56718015a83b240f45eb9b61fffddb398fa70c",
   "depends_on": [
     "warp-1.14"
@@ -96,11 +96,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
+      "validated_sha": "5d56718015a83b240f45eb9b61fffddb398fa70c",
       "failed_sha": null,
       "started_at": "2026-12-02T02:23:21Z",
-      "completed_at": "2026-12-01T22:40:27Z",
-      "updated_at": "2026-12-02T03:54:13Z",
+      "completed_at": "2026-12-02T04:34:59Z",
+      "updated_at": "2026-12-02T04:34:59Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -117,9 +117,10 @@
       "state": "completed",
       "validated_prior": [
         "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
-        "d612386305168b7d59b0c6f46d595c9027aa0383"
+        "d612386305168b7d59b0c6f46d595c9027aa0383",
+        "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e"
       ],
-      "last_agent": "reviewer"
+      "last_agent": "validator"
     },
     "linux-gfx942": {
       "blocked": false,
