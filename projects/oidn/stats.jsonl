@@ -105,3 +105,5 @@
 {"kind":"phase","ts":"2026-12-02T16:40:38Z","phase":"test","seconds":0.149,"exit":127,"cmd":"timeout 1500 ./oidnTest.exe --device cpu"}
 {"kind":"phase","ts":"2026-12-02T16:41:03Z","phase":"test","seconds":19.838,"exit":0,"cmd":"timeout 1500 /d/Develop/moat/agent_space/wt-oidn/projects/oidn/src/build/oidnTest.exe --device cpu"}
 {"kind":"session","ts":"2026-12-02T16:45:58Z","epoch":1796229958.949955,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-02T19:54:01Z","epoch":1796241241.778486,"event":"start","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-02T19:59:30Z","epoch":1796241570.865014,"event":"end","platform":"windows-gfx1151"}
