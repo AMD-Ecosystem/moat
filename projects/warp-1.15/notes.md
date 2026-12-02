@@ -4431,3 +4431,136 @@ The clone was checked out at `5c29fd52943916f920ceab0f8e20ed75726c4dd0` (no poin
 
 ### For the porter
 V1 comes from this head's allocator, through ruling 2's `can_access` change. V2 and V3 are pre-existing and two-GPU only. V2 is most likely just the existing capability skip, missing from four tests new in 1.15. V3 belongs to the HIP runtime, and the porter should decide whether it gets a bug report (with the stacks above) and how the two-GPU debug run should be handled. Under the stop discipline, this run did not go further into either.
+
+## Investigation: diffray slower with the HIP allocation cache on gfx90a
+
+Requested by jeff Daily (2026-12-02, linux-gfx90a MI250X, read-and-measure only). One GCD, dispatcher pin `HIP_VISIBLE_DEVICES=1` kept, `amd-smi process -g 1` empty before every run, `ulimit -c 0` and `timeout` on every GPU run, every run serial. No lock, no state change, no fork commit or push, no GitHub write. Recorded PIDs (pip, the reproduction batch 1639802, the final batch 1660432, the runs inside them) exited on their own. The only process I stopped was one of my own shell wait loops (1657608), which was matching its own command line in `pgrep`.
+
+**Cause: L2 channel conflicts between the hot scalar gradient arrays, because the cache starts every small block on a 4 KiB page boundary.** This is not the 2 MiB alignment of large blocks, and not the memory kind. The diffray backward kernel has every one of its 5.6M threads do per-lane float `atomicAdd`s into four tiny gradient arrays: `mesh.pos.grad` (3 floats), `mesh.rot.grad` (4), `lights.dirs.grad` (6) and `lights.intensities.grad` (2). On gfx90a each of these compiles to a load plus a `global_atomic_cmpswap` retry loop; the kernel has 38 `global_atomic_cmpswap` and no native float atomic. So the four hot cache lines are serialization points, and their cost depends on which L2 channel each one lands in. With the cache, every allocation under 1 MiB is its own `hipMalloc` (rounded to 512 B), and `hipMalloc` places it at the start of a 4 KiB page, a few pages from the previous one (`pos.grad` ...7fe000, `rot.grad` ...1f8000, `dirs.grad` ...1fa000, `intensities.grad` ...1fc000). On this GPU, addresses 4 to 32 KiB apart map to the same channel. The pool packs the same arrays 512 B apart (...ca700, ...cab00, ...4b100, ...4b500), which spreads them over different channels.
+
+**Smallest fix: stagger the start of small cache blocks.** On a miss of under 1 MiB, ask `hipMalloc` for `size + offset`, where the offset rotates through 16 steps of 256 B, and hand out `base + offset`. Remember the offset so the release `hipFree`s the base. Measured on diffray (full example, alone, 3 times each, interleaved): **fix 166.1-166.5 s**, cache off 165.7-166.4 s, stock cache 204.7-210.9 s. Reuse and the hit path are unchanged (below). The diff is under "Candidate fix"; it exists only in a scratch copy, and the fork is unchanged.
+
+### Build
+- Job venv: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx90a]==10.2.0" numpy==1.26.4 usd-core build jinja2 wheel setuptools`, then `rocm-sdk init`; `rocm_sdk version` 10.2.0. No torch.
+- Fresh clone: `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp agent_space/src`, `git checkout 5c29fd52`, `git lfs install --local --skip-repo && git lfs pull` (67 LFS files, `git lfs fsck` OK). git-lfs's `pre-push` was removed, and nothing was ever pushed from this clone.
+- `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a -j 42 --no-rocm-rpath` and `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` (under `utils/timeit.sh warp-1.15 compile`, 102 s). `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, sha256 `fc0bf355c22d66e1...` (host build), installed into `$FLEET_VENV` with `pip install --force-reinstall --no-deps`. Banner: Warp 1.15.0+rocm10.2.0, ROCm 10.2, HIP runtime 7.17, `gfx90a:sramecc+:xnack-`.
+- Scratch builds (agent_space copies of the clone, the same build commands, each installed with `pip install --no-deps --target <dir>` and selected with `PYTHONPATH`; the installed package was never edited): an experiment build with environment-switched placements, and the candidate fix alone.
+
+### 1. Reproduction (stock wheel, `python -m warp.examples.optim.example_diffray --device cuda:0 --headless`, the test's arguments; fresh `WARP_CACHE_PATH`, 15 s idle before each run, alternating)
+| run | cache | wall | sum of the 15 heavy "step took" lines | first step (1 launch) | 10-launch steps |
+|---|---|---:|---:|---:|---:|
+| 1 | on | 208.9 s | 193.6 s | 1.35 s | 12.66-14.53 s |
+| 1 | off | 167.1 s | 153.5 s | 1.08 s | 10.44-11.74 s |
+| 2 | on | 206.5 s | 191.4 s | 1.31 s | 12.20-14.68 s |
+| 2 | off | 166.3 s | 153.6 s | 1.07 s | 10.03-11.56 s |
+| 3 | on | 210.6 s | 194.3 s | 1.33 s | 12.66-14.88 s |
+| 3 | off | 164.4 s | 151.3 s | 1.08 s | 9.35-11.66 s |
+
+This matches the validation numbers (205.8-208.8 s against 164.6-167.9 s). The screening runs below use `--train-iters 11`: the step at iteration 10 covers launches 1-10, and the example then exits 1 with `IndexError` in `render()` (its image buffer has one slot for 11 iterations). That is after the timed step, and it happens identically in every mode.
+
+### 2. Kernel profile (`rocprofv3 --kernel-trace -f csv`, `--train-iters 21`, cache on and off)
+| kernel | on: total / median | off: total / median | VGPR / scratch |
+|---|---:|---:|---|
+| `draw_kernel` backward (21 launches) | 27341 ms / **1310.0 ms** | 22008 ms / **1047.4 ms** | 128 / 464 in both |
+| `draw_kernel` forward (22) | 72.4 / 3.32 ms | 72.5 / 3.33 ms | 92 / 288 |
+| every other kernel | identical to within 0.1 ms | | |
+
+So the whole difference (+5.3 s over 21 launches, +25% per launch) is in the one backward kernel, with identical code and resources. The forward kernel reads the same mesh, BVH and texture arrays at the same speed. What the backward kernel adds is the atomic accumulation into the gradient arrays (`adj_address` -> `atomic_add` per component, `warp/native/array.h:1311`).
+
+Addresses (`agent_space/scripts/diffray_ptrs.py`, a copy of the example that prints every array's `ptr`, `ptr % 2 MiB`, `ptr % 64 KiB`):
+- Cache on: every array under 1 MiB starts at offset 0 of a 4 KiB page. The 12-24 B arrays and their gradients sit in consecutive pages (`mesh.pos` ...7fd000, `.grad` ...7fe000, `mesh.rot` ...7ff000, `rot.grad` ...1f8000, `lights.dirs` ...1f9000, `.grad` ...1fa000, `intensities` ...1fb000, `.grad` ...1fc000, `loss` ...1fd000, `.grad` ...1fe000). `rays`, `pixels` and their gradients are 2 MiB aligned.
+- Cache off: the same arrays are packed 512 B apart (`pos` ...ca500, `pos.grad` ...ca700, `rot` ...ca900, `rot.grad` ...cab00, ...), and the large ones sit at pool offsets (...4b700, ...19b800).
+- Allocation sizes the cache sees in the example: 512 B x28, 1024 x2, 48 KiB x6, 72 KiB x12, 95.5 KiB x4, 143 KiB x8, 381.5 KiB x4, 574.5 KiB x2, 768 KiB x4, 22 MiB x6, 86 MiB x4.
+
+### 3. Hypotheses (diffray alone; `--train-iters 11` x3 unless stated; the time of the 10-launch step)
+| experiment | build / switch | 10-launch step |
+|---|---|---:|
+| stock, cache on | experiment build, mode 0 | 13.04-13.29 s |
+| cache off | | 10.47-10.61 s |
+| (a) stagger every block by `k*256 % 4096` (allocate +4 KiB) | `WARP_ACX=stagger256` | **10.36-10.55 s** |
+| (a) stagger every block by `k*4096 % 64 KiB` (allocate +64 KiB) | `WARP_ACX=stagger4k` | **10.47-10.75 s** |
+| (a) round large blocks to 64 KiB instead of 2 MiB | `WARP_ACX=round64k` | 12.99-13.28 s (no change) |
+| allocations under 1 MiB bypass the cache (pool) | `WARP_ACX=smallpool` | **10.54-10.57 s** |
+| bypass only sizes in [0, 1025) | `smallpool` with `WARP_ACX_LO/HI`, x2 | **10.42-10.51 s** |
+| bypass only [1025, 100000) | x2 | 13.15-13.25 s |
+| bypass only [100000, 1 MiB) | x2 | 13.05-13.18 s |
+| `texture.grad` re-placed at 0xC0000 / 0xC0100 / 0xC1000 / 1 MiB after `texture`, cache on (stock wheel, x2) | `TEXGAP` in the example copy | 13.09-13.42 s (no change) |
+| the same with the cache off, at 0xC0000 / 0xC0100 / 0xD0000 / 1 MiB | | 10.48-10.68 s (no change) |
+| the 10 tiny arrays moved into one large cached block, 512 B apart (stock wheel, x2) | `PACK=0x200` | **10.57-10.62 s** |
+| the same, 4 KiB apart (at offset 0, 0x80, 0x100 and 0x200 of the page) | `PACK=0x1000`, `PACKOFF` | 13.12-13.37 s |
+| the same, 4 KiB apart in a pool block, cache off (pos at ...eb00 and ...a400 / at ...f900) | | 10.51-10.57 s / 13.16 s |
+
+- The 2 MiB alignment lead is ruled out: large-block rounding and alignment change nothing, and neither does the 768 KiB `texture`/`texture.grad` pair, whose exact 0xC0000 separation under the cache looked suspicious. The whole effect is in the 512 B and 1024 B allocations, and inside one block it depends only on their relative placement. Moved into one large `hipMalloc` block, they are fast at 512 B spacing and slow at 4 KiB spacing. In pool memory, 4 KiB spacing is fast at one offset and slow at another, so the memory kind is not the cause; the address is.
+- (b) Memory placement: `agent_space/mb/atom.hip streamtest`, a float4 copy over 1, 4 and 8 pairs of 64 MiB arrays: hipMalloc (2 MiB aligned) 1189.7-1198.9 GB/s, pool (offset 0x100) 1176.0-1196.6 GB/s, twice each. No difference.
+- (c) `hipPointerGetAttributes` / `HIP_POINTER_ATTRIBUTE_MEMORY_TYPE` on a 512 B `hipMalloc` block and a 512 B `hipMallocAsync` block: both type 2 (device), `allocationFlags` 0, and `hipMemGetAddressRange` gives each its own 512 B range. No fine-grained/coarse-grained difference. First-touch is not a factor: the gradient arrays are zeroed before the graph is captured.
+- Micro-benchmark of the mechanism (`agent_space/mb/lines.hip`, source in the scratch dir; 32768 threads, each doing per-lane `atomicAdd` on 3, 4, 6 and 2 consecutive floats at four byte offsets inside one 8 MiB `hipMalloc` block; the zero index comes from memory, so the compiler cannot fold the atomics per wavefront, matching the generated code): the cache's offsets (0x1fe000, 0x1f8000, 0x1fa000, 0x1fc000) **155.2-158.2 ms**, the pool's offsets (0xca700, 0xcab00, 0x4b100, 0x4b500) **131.1-131.5 ms** (+20%, against +25% in the kernel), and the cache's offsets plus 0, 0x100, 0x200, 0x300 (what the fix produces) **130.1 ms**. Four lines spaced d apart: d = 0x100 to 0x800 128-129 ms, 0x1000 139 ms, 0x2000 to 0x4000 154-155 ms, 0x8000 140 ms, 0x10000 and more 122-125 ms, 0x80 (two lines in one 256 B granule) 142 ms. All four on one line: 430-441 ms. So on this GPU the L2 channel follows address bits 8-11 plus a hash of bits 16 and up. Blocks that start on pages 4-32 KiB apart share bits 8-15 and collide.
+- A first version of the micro-benchmark, whose atomic address the compiler could prove uniform, showed no effect at any spacing (26-29 ms). The compiler then reduces each wavefront to one atomic, which is not what Warp's generated adjoint code does.
+
+### 4. Arch scope
+The trigger is general: any allocator that starts small blocks on page boundaries packs hot data from different arrays into a few address patterns. How much it costs depends on the arch. (1) The channel hash: the bit pattern above is measured on gfx90a only. (2) Whether float `atomicAdd` is a CAS loop, which makes each hot line a retry loop held across L2 round trips. hipcc 10.2 `-O3` lowers `atomicAdd(float*)` to `global_atomic_cmpswap` on gfx90a and gfx1100, and to a native `global_atomic_add_f32` on gfx942 and gfx950 (`--cuda-device-only -S` of `pair.hip`). So gfx942/gfx950 probably see a smaller effect from the same placement, and gfx1100 could see a similar one. None of that is measured: those platforms run diffray in about 20 s and no one has timed it with the cache on and off. The fix is arch-neutral and costs nothing measurable here.
+
+### Candidate fix (scratch copy `agent_space/scr2` of `5c29fd52`, `warp/native/warp.cu`, +18/-3; not committed anywhere)
+```diff
+@@ struct AllocCache {
+     std::unordered_map<void*, size_t> blocks;  // size of every block the cache owns, live or free
++    std::unordered_map<void*, size_t> offsets;  // offset of a block from its hipMalloc base, when not zero
++    size_t small_misses = 0;
+@@ static void alloc_cache_release(
+         void* ptr = it->second;
+-        check_cuda(hipFree(ptr));
++        auto offset_iter = cache.offsets.find(ptr);
++        if (offset_iter != cache.offsets.end()) {
++            check_cuda(hipFree((char*)ptr - offset_iter->second));
++            cache.offsets.erase(offset_iter);
++        } else {
++            check_cuda(hipFree(ptr));
++        }
+@@ static void* alloc_cache_alloc(int ordinal, CUstream stream, size_t size)
+     } else {
+-        hipError_t res = alloc_cache_hip_malloc(&ptr, size);
++        // hipMalloc starts small blocks at page boundaries, where frequently updated data in several blocks can
++        // map to the same L2 channel; start each small block at one of 16 offsets 256 bytes apart instead
++        size_t offset = size < (size_t(1) << 20) ? cache.small_misses++ % 16 * 256 : 0;
++        hipError_t res = alloc_cache_hip_malloc(&ptr, size + offset);
+         if (res == hipErrorOutOfMemory && cache.cached_bytes > 0 && g_captures.empty()) {
+             (void)hipGetLastError();
+             alloc_cache_release(cache, 0);
+-            res = alloc_cache_hip_malloc(&ptr, size);
++            res = alloc_cache_hip_malloc(&ptr, size + offset);
+         }
+         if (!check_cuda(res)) {
+             (void)hipGetLastError();
+             return NULL;
+         }
++        if (offset) {
++            ptr = (char*)ptr + offset;
++            cache.offsets[ptr] = offset;
++        }
+     }
+```
+- Only the miss path and the release change. Hits, `alloc_cache_free`, the stream-keyed free list and the capture rules are untouched. The cache keys blocks by the pointer it hands out, so reuse returns the same staggered pointer. Large (2 MiB-rounded) blocks get no offset. Memory cost: at most 3840 B more per small block. A 512 B block still fits in its 4 KiB page for offsets up to 0xe00, so most tiny blocks cost nothing extra. `live_bytes`/`cached_bytes` count the requested size, not the offset (the same as today, which counts the rounded size, not `hipMalloc`'s page rounding). Interior pointers are safe for IPC because `array.ipc_handle` already refuses mempool-allocator arrays, which is what cache-served arrays are.
+- Reuse check (`agent_space/scripts/reuse.py`: five alloc/free cycles per size, four live at once, then an alloc+free timing loop), stock vs fix:
+  - Cache on, stock and fix: one pointer for every size from 12 B to 16 MiB. At 512 B both rotate over the 4 blocks the previous step left (FIFO among equal keys, identical in both).
+  - Small blocks' page offsets: stock 0x0 x4; fix 0x0/0x100/0x200/0x300 (12 B), 0x200/0x100/0x0/0x300 (512 B), 0x400-0x700 (80 KB). 1 MiB and 16 MiB blocks stay at 0x0, 2 MiB aligned.
+  - Alloc+free loop: stock 10.21 / 10.01 us/iter (256 floats / 16 MiB), fix 10.18 / 9.97, cache off 16.18 / 16.17 (fix build, cache off: 15.48 / 15.52). So the hit path costs the same, and the allocation-cost win over the pool is kept. The mujoco_warp per-step measurement cannot run here.
+- Tests with the fix package: `python -m warp.tests -s autodetect -p test_hip_alloc_cache.py` Ran 11, OK (skipped=2: opt-in OOM recovery, one-GPU peer access), as on the validated build. `WARP_TEST_HIP_ALLOC_CACHE_OOM=1 ... -k test_oom` Ran 2, OK.
+- Final diffray (full example, alone, interleaved fix / off / stock-on, 15 s idle before each, under `utils/timeit.sh warp-1.15 test`):
+
+| round | fix (cache on) | cache off | stock (cache on) |
+|---|---:|---:|---:|
+| 1 | 166.5 s (heavy 153.3 s) | 166.4 s (153.3 s) | 204.7 s (189.4 s) |
+| 2 | 166.1 s (152.4 s) | 165.7 s (152.9 s) | 206.6 s (191.9 s) |
+| 3 | 166.3 s (153.3 s) | 165.8 s (152.5 s) | 210.9 s (194.6 s) |
+
+  The fix's 10-launch steps take 10.5-11.8 s, the same as cache off (stock: 12.2-14.7 s).
+- Alternative considered: send allocations under 1 MiB to the pool (`smallpool`, one condition). It also removes the slowdown, but small arrays would lose the cache's allocation-cost win (6.5 against 15.6 us per alloc/free in session 11, 10.2 against 16.2 here), so the stagger is preferred. Suballocating small blocks from 2 MiB slabs, as the pool does, would also work, but it needs slab bookkeeping and per-slab release.
+
+### For jeff and the porter
+- Decision for jeff: whether the porter should carry the stagger into `release/1.15.0.amd0` (a native HIP-only change inside the cache's `#if WP_ENABLE_HIP` block, so it needs review and revalidation), or whether the 24% diffray slowdown on gfx90a is accepted as is (it passes the 1200 s in-suite limit at about 815 s). A unit test could pin the behavior (two small cache-served arrays do not share `ptr % 4096`), but that would test the placement policy, not a correctness property.
+- The fork is unchanged, and nothing was pushed or posted.
+
+### Cleanup
+Removed the scratch build trees (`agent_space/scr`, `agent_space/scr2`), their wheels and target dirs, kernel caches, rocprofv3 output and the clone's build outputs. `agent_space/src` stays at `5c29fd52` with no modified tracked file. The stock wheel stays installed in `$FLEET_VENV`.
+
+## Lesson for cuda-to-rocm: page-aligned small allocations can put hot atomics from different arrays in one L2 channel
+A caching allocator that serves each small request with its own `hipMalloc` gets page-aligned blocks a few pages apart. On gfx90a the L2 channel follows address bits 8-11 plus a hash of bits 16 and up, so blocks 4-32 KiB apart share a channel. Contended atomics on scalars in several such arrays (the gradients of the parameters in a differentiable renderer) then serialize in one channel. Float `atomicAdd` makes it worse where it is a CAS loop (gfx90a and gfx1100 with default flags). It cost 25% of a backward kernel here, while streaming bandwidth was unaffected. Staggering small blocks' start by multiples of 256 B within the page, or packing them as `hipMallocAsync`'s pool does, removes it. Diagnose with a kernel trace (one kernel slower with identical code and resources), the arrays' `ptr % 4096`, and a micro-benchmark of non-uniform per-lane atomics at the two layouts. Evidence: "Investigation: diffray slower with the HIP allocation cache on gfx90a" above.
