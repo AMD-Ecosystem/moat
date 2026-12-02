@@ -128,6 +128,7 @@ def with_submission_note(body):
 
 
 REPLY_NOTE = "*Note: this reply was drafted by an AI assistant.*"
+PREFACE_LINE = "My agent came up with this analysis, but I've read and approved it."
 
 
 def with_reply_note(reply):
@@ -137,8 +138,9 @@ def with_reply_note(reply):
     written into each draft, for the same reason SUBMISSION_NOTE is appended by
     the tool: a standing obligation should not depend on every drafter
     remembering it. Idempotent, so a draft that already leads with the note is
-    left alone."""
-    if reply.lstrip().startswith(REPLY_NOTE):
+    left alone, and so is one that leads with the maintainer's own preface for agent
+    analysis (PREFACE_LINE): two disclosure lines on one comment read as noise."""
+    if reply.lstrip().startswith((REPLY_NOTE, PREFACE_LINE)):
         return reply
     return REPLY_NOTE + "\n\n" + reply
 
@@ -701,7 +703,8 @@ def review_candidates():
                     f"the fork's {base} does not contain {row['base_sha'][:12]}, "
                     f"the tip PR #{row['followup']} finished with -- fast-forward "
                     f"the mirror from upstream first (a squash-merged PR needs a "
-                    f"person: what shipped is not upstream's commits)")
+                    f"person: `moatlib.py accept-squash {name} <squash-sha> --by "
+                    f"<person>` makes a tree-identical squash commit the baseline)")
                 out.append(row)
                 continue
             tip = gh_json(["api", f"repos/{fork}/git/ref/heads/{branch}",
