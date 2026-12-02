@@ -3527,3 +3527,16 @@ No test failed, so no test had to be rerun alone.
 - `python3 utils/jargon.py --port warp-1.15`: clean (`release-1.15` = `ffa038b1`). Docs: `docs/user_guide/installation.rst` documents the ROCm build (+26 lines against `release-1.15`).
 - CUDA gate: not repeated. `b2bb767c` changes only a Python test registration (`warp/tests/test_examples.py`, +2 lines), and "CUDA compile check (mi355), d6123863" covers all native code at this head.
 - C++ examples: not run. Earlier gfx90a validators (warp-1.14, and this project at `58c182bc` and `d6123863`) did not run them.
+
+## Rulings 2026-12-01 (continued): caching allocator backend
+
+Recorded by the coordinator from jeff Daily's answers on 2026-12-01, after "Prototype: caching allocator backends on HIP" (which answers ruling 7 of "Rulings 2026-12-01").
+
+1. Backend: B, cache misses outside capture from `hipMalloc`, releases with `hipFree`, and on `hipMalloc` out-of-memory release the cache and retry once. Capture rules 1 to 6 of the prototype hold (bypass to `hipMallocAsync` while the allocating stream captures; no `hipFree`, synchronize or retry-after-failure while any capture is active; the cache takes back only its own blocks; capture-pause windows may use it; per-stream reuse).
+2. Peer access: with the cache on, `set_mempool_access_enabled(target, peer, True)` also enables device peer access from the peer to the target, and `Device.can_access` is fixed to report access that exists. Add a test case built from `peercheck.py`.
+3. Memory kind: accept that cached arrays are `hipMalloc` memory. HIP pool attributes no longer count them; Warp's own getters are the source of truth (document it). `get/set_mempool_release_threshold` then govern only in-capture allocations. Cache off is unchanged.
+4. Out-of-memory inside a capture (the `hipMallocAsync` path) is left to the HIP fix for ROCm/rocm-systems#17242; document it as not recoverable on current ROCm, with the link.
+5. Relaxed capture mode (`hipThreadExchangeStreamCaptureMode`) around every cache `hipMalloc`, unconditionally, so captures not in Warp's registry are not invalidated. Releases still key on the registry.
+6. No further prototype validation: go straight to the porter round. The porter writes the implementation with these rulings (the `wp.config` flag plus environment variable, total-memory default threshold, `used_mem_high`), adds `test_hip_alloc_cache.py` with the out-of-memory recovery, rule-2 and peer-access cases, and compiles the CUDA path with nvcc on mi355 before the round is presented; the full suite on every platform then runs the new tests.
+
+Open: whether the allocator lands in 1.15 before its release or opens the 1.16 line.
