@@ -1730,3 +1730,16 @@ Logs (container-local, not committed): `agent_space/pairs/` (`p<n>-{A,B}.log`, `
 ## Lesson for moat-porting: `utils/timeit.sh` runs the command from the MOAT checkout root
 
 Belongs in the telemetry part of the skill. `timeit.sh <name> <phase> -- <cmd>` changes to the repository root before running `<cmd>`, so a relative path (`./foo_test` from a build directory) fails with exit 127 and nothing runs, and a test that writes files into its working directory leaves them in the MOAT checkout (HierarchicalKV's `save_and_load_test` wrote 285 MB of `checkpoint.*` there, untracked). Pass absolute paths, and check `git status` in the MOAT checkout after a wrapped test run. (HierarchicalKV, linux-gfx1100)
+
+## Newer gfx1201 MES firmware and driver (checked 2026-12-02, read-only, from the laptop)
+
+The gfx1201 host runs amdgpu DKMS 6.19.14.31400100, which is AMD's driver release 31.40.1 (repo.radeon.com/amdgpu/31.40.1, 2026-08-06; `amdgpu-dkms_6.19.14.31400100-2377056`). Newer releases: 31.50 (2026-08-25), 31.60 (2026-09-30), 31.70 (2026-11-13, `amdgpu-dkms_7.2.3.31700000-2428518`).
+
+gfx12 loads the unified MES image `gc_12_0_1_uni_mes.bin`. sha256 of the blobs, extracted from each release's `amdgpu-dkms-firmware` (24.04) and fetched from upstream linux-firmware:
+- 31.40.1 (installed on the host): `b99b0162...68631`, identical to upstream linux-firmware 561beb53 ("amdgpu: update GC 12.0.1 firmware", 2026-08-10).
+- upstream caf919cc (2026-09-11): `ee058438...087d1`.
+- 31.70 and upstream 58e210c5 (2026-10-16, the latest upstream change to this file): `309d60ad...1decd`.
+- `gc_12_0_1_mes.bin` and `gc_12_0_1_mes1.bin` are unchanged between 31.40.1 and 31.70.
+So two newer unified MES images exist, and 31.70 ships the newest along with a newer kernel driver (7.2.3 versus 6.19.14). The commit messages and the package carry no version number or change list, so whether either addresses the REMOVE_QUEUE timeouts is unknown until it is run; the sysfs `mes_fw_version` (0x91 now) comes from the running firmware, not the blob header (both header version fields are 0).
+
+The host answered ping but not ssh (banner-exchange timeout, twice) on 2026-12-02 ~09:15 EST, after the fifth wedge on e3:00; it likely needs a reboot from outside.
