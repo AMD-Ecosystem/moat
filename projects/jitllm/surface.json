@@ -238,6 +238,10 @@
     {
       "id": "profile:release",
       "how": "upstream moved -P release to TornadoVM 8.2.0 (12e76ecb), whose released artifacts carry the HIP backend; no change needed"
+    },
+    {
+      "id": "family:gpt-oss",
+      "how": "enabled on HIP per Jeff Daily's ruling 3 of 2026-12-02 (88b4c09a); gpt-oss-20b MXFP4 CPU vs HIP over 63 steps: teacher-forced top-1 62/63 (one 0.018-logit tie), top-5 set 56-58/63, relL2 0.11; free-running greedy 13/63 to that tie (63/63 with -ffp-contract=off)"
     }
   ],
   "scoped_out": [
@@ -266,10 +270,6 @@
     {
       "id": "option:nccl",
       "reason": "Multi-GPU RCCL path needs a host that can give one job two GPUs; validator evidence where available. If no host can, the question goes to jeff; not scoped out by an agent."
-    },
-    {
-      "id": "family:gpt-oss",
-      "reason": "Added upstream after planning; stays CUDA-only (GptOssPlanProvider refuses non-CUDA, its batched prefill needs CUDA int8 tensor cores) and has no fixture. Same shape as Q2: enabling it on HIP with a one-off CPU-reference check, or keeping it CUDA-only, is jeff's ruling."
     },
     {
       "id": "platform:windows",
