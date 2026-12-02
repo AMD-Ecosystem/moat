@@ -5757,3 +5757,10 @@ Environment: ROCm 10.2.0 (TheRock wheels from stable.repo.amd.com/rocm/whl-next,
 
 ### Cleanup
 The scratch worktree was removed (`git worktree remove --force`), and the build tree, wheel, unpacked 1.14 wheel, clr sparse clone and kernel caches were deleted. The 97aa34bd host wheel stays installed in `$FLEET_VENV` (on ROCm 10.2.0).
+
+## Rulings 2026-12-02, continued (jeff Daily)
+
+3. **Two-GPU failures that predate the allocator** (debug-mode tile run hangs with two GPUs on gfx942; ten test_async graph copies segfault on gfx1201's two GPUs without peer access): investigate both, time-boxed, in parallel with the release; any Warp-side fix comes back to jeff for hold-or-ship.
+4. **Device-1 graph-instantiate 801 workaround** ("Investigation: hipGraphInstantiate 801 on device 1"): take it into 1.15, HIP-only guarded, in one porter round with ruling 5.
+5. **Texture CLOSEST + WRAP seam** (upstream d2aa3792 / GH-1301; "Check: Newton camera renderer texture sampling on HIP (linux-gfx1100, hardware sampler)" and "Coordinator: V100 checks at 97aa34bd"): backport the CLOSEST part for the HIP device path only (`__HIP_DEVICE_COMPILE__`), so AMD GPUs that use the software sampler match NVIDIA GPUs; the CPU path stays exactly upstream 1.15.
+6. **The ten test_async segfaults** ("Investigation: test_async graph copies segfault on two GPUs without peer access (gfx1201)"): take the HIP-only Python guard (a clear RuntimeError instead of the segfault) and its matching test change into the same round; register the deferral `hip-graph-alloc-placed-on-graph-device` with the drafted report.
