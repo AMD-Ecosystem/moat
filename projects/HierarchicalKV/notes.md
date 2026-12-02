@@ -1552,7 +1552,7 @@ Logs (container-local, not committed): `agent_space/hang/runs/` (`summary.txt`, 
 
 The lesson's advice to use rocgdb's "dispatches active, packets pending, no waves" as proof of a scheduling stall does not hold on this stack. On 2026-12-01 rocgdb showed exactly that for a process that was completing kernels at the time. A process that makes no progress while another keeps the GPU busy, and that resumes the moment the other is suspended, is the better test. The trunk session promoting the lesson should change that sentence accordingly.
 
-### ROCm issue draft for Jeff (2026-12-01; replaces the 2026-11-30 draft)
+### ROCm issue draft for Jeff (2026-12-01; replaces the 2026-11-30 draft; superseded by the 2026-12-02 draft under "Firmware before/after test 2026-12-02")
 
 Target **ROCm/rocm-systems**. The labels need a fresh `gh label list` at filing: `bug` plus `project: rocr-runtime` was the 2026-11-30 choice, but the evidence now points at MES/amdgpu, which have no label in that repository. Whether this belongs instead in the amdgpu kernel driver's tracker (drm/amd on gitlab.freedesktop.org) is Jeff's call. **Not posted, and per Jeff's ruling shown to him only now that a standalone reproducer exists.** Two gaps before posting: the kernel log at a stall (needs a run with dmesg access), and the `GPU_MAX_HW_QUEUES` pairs with this program. #15850 (open) is still the nearest existing report.
 
@@ -1748,3 +1748,126 @@ The host answered ping but not ssh (banner-exchange timeout, twice) on 2026-12-0
 
 - Q1 (a): after the host is rebooted, upgrade it to AMD driver release 31.70 (amdgpu-dkms 7.2.3.31700000 with its firmware, unified MES image = linux-firmware 58e210c5), then rerun the before/after test: `qstorm`, then the HierarchicalKV two-process pair, on a card other than e3:00. If the starvation is gone, record "fixed in 31.70 or newer" and validate linux-gfx1201; if it persists, file the report with that evidence.
 - Q2 (a): `amdgpu mes_log_enable=1` for that test run only (set through /etc/modprobe.d before the post-upgrade reboot, removed afterwards).
+
+## Firmware before/after test 2026-12-02 (linux-gfx1201, driver release 31.70, PCI 03:00, fleet job gfx1201-20261202-142102): starvation persists on 31.70; card wedged after the first pair, GPU work stopped
+
+Requested by Jeff Daily per his 2026-12-02 rulings (Decision 13): rerun `qstorm`, then the HierarchicalKV two-process pair, after the host upgrade to driver release 31.70, on a card other than e3:00; validate linux-gfx1201 only if the starvation is gone. Run 22:22 to 22:50 UTC.
+
+### Summary (read first)
+
+- **Starvation persists on 31.70.** The first `qstorm` r5 pair (the pair that stalled B 3 of 3 times on 31.40.1) stalled again: B made 600 operations in 13.6 s and then nothing, A kept its normal rate for another 21 s, **and then A stopped too** (on 31.40.1 A kept running until the capture). 1 of 1 runs stalled.
+- **The card wedged after that one pair**: the trivial-kernel check failed on every try from 22:28:00 to 22:49:52 UTC (9 tries, 22 minutes). amd-smi at 22:50:03 showed **GFX_ACTIVITY 100 %, 86 W, 57 MB used, no process** on the card. On 31.40.1 the wedge showed 2-15 % activity and needed 3 stalls on e3:00; here it came after 1 stall, on a card (03:00) that has its own earlier wedge (2026-11-25).
+- Per the job's stop rules all GPU work stopped. **Not run:** qstorm runs 2-5, the HierarchicalKV two-process pairs, the linux-gfx1201 validation. No validation verdict is recorded; linux-gfx1201's 2026-11-25 `validation-failed` at 4033ed6 stands. Nothing was pushed to the fork.
+- **PCI 0000:03:00.0 (amd-smi GPU 0, KFD gpu_id 7727, DRM card3) needs Jeff's reset before the next job.**
+
+### Host state seen from inside the job (22:22-22:24 UTC, before any GPU work)
+
+- `amd-smi version`: AMDSMI Tool 27.1.0+7da43026, library 27.1.0, ROCm 10.1.0 (the image's), **amdgpu version 7.2.3.31700000**. `/sys/module/amdgpu/version` 7.2.3.31700000. Kernel 6.11.0-26-generic.
+- **MES firmware: sysfs `fw_version/mes_fw_version` 0x97 and `mes_kiq_fw_version` 0x97 on all four R9700s** (0x91 on 31.40.1). MEC 0xda2 (was 0xd3e), ME 0xc26, PFP 0xc94, RLC 0xbe7da0 (unchanged). amd-smi firmware (GPU 0): CP_PFP 3220 (was 3120), CP_ME 3110 (3030), CP_MEC1 3490 (3390), RLC 12484000 (same), SDMA0/1 7966358 (same), VCN 09.10.D0.21, PSP_SOSDRV 00.3A.12.14, ASD 553648409, TA_RAS 1B.3A.00.01, PM 00.104.80.00 (was 00.104.78.00). amd-smi does not list MES.
+- amdgpu parameters: **`mes_log_enable=1`**, `sched_policy=0`, `cwsr_enable=1`, `hws_max_conc_proc=-1`, `queue_preemption_timeout_ms=9000`. KFD topology for this GPU: `num_cp_queues 4` (unchanged).
+- **Card given: `HIP_VISIBLE_DEVICES=2` resolves to PCI 0000:03:00.0** (`hipDeviceGetPCIBusId`; AMD Radeon AI PRO R9700, gfx1201, 32 CUs, warp 32) = amd-smi GPU 0 = KFD gpu_id 7727 = DRM card3. Not e3:00. No process on any GPU at the start. Trivial-kernel check at 22:24:10 UTC: kernel ok.
+- Access: `sudo -n` works but CapEff is 0: no debugfs (`/sys/kernel/debug` empty), no `dmesg` ("Operation not permitted"). The kernel log and the MES event log are for the primary to read.
+
+### Toolchain
+
+- TheRock ROCm 10.2.0 wheels in the job venv: `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1201]==10.2.0"` (pip warns about the venv's older 10.1.0 device packages for other targets). `rocm-sdk path --root` = `<job>/venv/lib/python3.11/site-packages/_rocm_sdk_devel`, `rocm-sdk version` 10.2.0. No PyTorch, so no torch wheel.
+- Build: `<sdk>/bin/hipcc -O2 --offload-arch=gfx1201 qstorm.cpp -o qstorm -lpthread` (`qstorm.cpp` extracted verbatim from "Reproducer source (`qstorm.cpp`)" above). `hipcc -###` shows it invokes `<sdk>/lib/llvm/bin/clang-24`, AMD clang 24.0.0git (llvm-project bdc35841c97f). `ldd`: `<sdk>/lib/libamdhip64.so.7`, `<sdk>/lib/libhsa-runtime64.so.1`. The check program `devq` (device properties and PCI bus, one one-thread kernel, read back) was built the same way.
+
+### Runs (every GPU run under `timeout -s TERM -k 60 <cap>`, `ulimit -c 0`, B 20 s after A, a 45 s no-output watchdog, trivial-kernel check after; times UTC)
+
+| Run | A | B | Compute queues | Result |
+|---|---|---|---|---|
+| s0 (harness check) | `BUSY=2 DURATION_S=30` (small kernels) | `STORM=1 OPS=kcas STREAMS=8 DURATION_S=20` | not sampled | pass, 22:25:31-22:26:22: B 640,000 ops in 20.85 s (31 k/s), A 73,354 iterations in 30 s; check ok |
+| **q1** | `BUSY=64 BLOCKS=8192 WORK_US=1000 DURATION_S=150 EVERY=100` | `STORM=1 OPS=kcas STREAMS=8 DURATION_S=150 EVERY=200` | 10 (5+5, all type 0, KFD host PIDs 14079 = A and 14323 = B) | **STALL of B, then of A; card WEDGED** |
+| q2-q5 | | | | not run (wedge) |
+
+q1 timeline:
+- 22:26:29.8 A starts; 100 busy iterations every 3.15-3.25 s from the start (as on 31.40.1).
+- 22:26:50.1 B starts. B: storm 200 at 22:26:54.3 (4.27 s), 400 at 22:26:59.2 (9.09 s), **600 at 22:27:03.7 (13.59 s), then no further line** (about 44 ops/s while it ran, against 31 k/s beside a small A; on 31.40.1 about 60 ops/s, then nothing).
+- A after B's last line: 1000 at 22:27:02.4, 1100 05.7, 1200 09.0, 1300 12.2, 1400 15.3, 1500 18.4, 1600 21.6, **1700 at 22:27:24.7 (54.90 s), then no further line.**
+- 22:27:30 (B+40 s): GFX_ACTIVITY 100 %, 86 W, 636 MB used; each process 5 compute queues on GPU 7727.
+- **22:27:51 stall declared** (B silent 45 s, A silent 25 s). Capture 22:27:51-22:27:54. SIGTERM to both at 22:27:54; both exited at 22:27:55 (rc 143, SIGTERM was enough).
+- 22:28:00 first trivial-kernel check: timed out at 60 s. Retries every 2-3 min: 22:29:17, 22:32:17, 22:35:17, 22:38:18, 22:40:35, 22:42:52, 22:45:52, 22:48:52 (each start; each timed out at 60 s, the last at 22:49:52). The device properties line prints and the kernel never completes, as in every earlier wedge.
+
+### What the capture shows (22:27:51-22:27:54)
+
+- amd-smi: GFX_ACTIVITY 100 %, 79 W, 637 MB used. Both processes listed, 287 and 291 MB VRAM, `CU_OCCUPANCY 0` for both, `EVICTED_TIME` 173201 ms (A) and 193271 ms (B). (On 31.40.1 the KFD `evicted_ms` was a constant 102-110; these larger values are amd-smi's reading of the same counters and exceed the processes' lifetimes, so they are recorded and not interpreted.)
+- KFD sysfs: each process 5 queues, all type 0 (compute), one 4 KiB utility queue and four 1 MiB queues.
+- Thread states (`/proc/<pid>/task/*/wchan`, state): A's 64 busy threads all `R` (busy-waiting in user space, the `hsa_signal_wait_scacquire` busy-wait of `hipStreamSynchronize` seen on 31.40.1), its 2 ROCr event threads in `kfd_wait_on_events`; B's main thread `R`, 2 event threads in `kfd_wait_on_events`. So both processes were waiting for GPU completions that did not come, with the GPU reporting 100 % busy and no CU occupancy.
+- **rocgdb captured nothing useful: a harness bug.** `capture.sh` picked the attach PID with `pgrep -P <timeout pid>`, which returned the output-timestamping filter (a `python3` child of the same subshell), not qstorm; both attaches went to that filter ("No queues are currently active"). No queue read/write indices were captured for A or B. The processes had been stopped before this was noticed, and the wedge rules out a repeat.
+- A gdb stack of the stalled check (try 5, 22:41:05): main thread in `InterruptSignal::WaitRelaxed` <- `hsa_signal_wait_scacquire` <- `AqlQueue::ExecutePM4` <- `GpuAgent::InvalidateCodeCaches` <- `BlitKernel::Initialize` <- `GpuAgent::DmaCopy` <- `RegionMemory::Freeze` <- `ExecutableImpl::Freeze` <- ... <- `hipLaunchKernel` <- `main`; both ROCr event threads in `hsaKmtWaitOnMultipleEvents`. The same frames as every wedge on 31.40.1: the new process's first PM4 packet never completes.
+- `AMD_LOG_LEVEL=4` tail: not taken. The test pair has to match the 31.40.1 runs, which ran without HIP logging, so logging was reserved for a later pair, and the first pair wedged the card. Read-only debugfs: not available in this container.
+
+### Comparison with 31.40.1
+
+| | 31.40.1 (MES 0x91, 2026-12-01, e3:00) | 31.70 (MES 0x97, this run, 03:00) |
+|---|---|---|
+| r5 pairs stalled | 3 of 3 | 1 of 1 |
+| B before stalling | 2,000 ops by 33.5 s, or stuck from its first op | 600 ops by 13.6 s |
+| A during the stall | kept its normal rate until the capture | normal rate for 21 s after B's last op, then stopped (GFX 100 %, CU occupancy 0) |
+| Wedge | after the 3rd stall; 2-15 % activity, 10-24 W | after the 1st stall; 100 % activity, 86 W, no process |
+
+So 31.70 (newer MES, MEC, PFP, ME firmware and the 7.2.3 kernel driver) does not fix the starvation, and in this one run the failure went further: both processes stopped and the card wedged at once with the GPU reading fully busy.
+
+### For the primary (kernel log and MES event log)
+
+Correlate in host time (EST = UTC-5): A started 17:26:29.8, B 17:26:50.1, B's last progress 17:27:03.7, A's last progress 17:27:24.7, stall capture 17:27:51-17:27:54, SIGTERM 17:27:54, first failed check 17:28:00, last failed check 17:48:52-17:49:52. KFD host PIDs 14079 (A) and 14323 (B); the check processes after them are the only other KFD clients of PCI 0000:03:00.0 in the window.
+
+### Decisions for Jeff
+
+1. Reset of PCI 0000:03:00.0 (amd-smi GPU 0, KFD gpu_id 7727) before any further job on it.
+2. The issue (draft below, updated with the 31.70 evidence): where to file it and whether it waits for the kernel log and MES event log of this run. Removal of `mes_log_enable=1` after the primary has read the MES log, per the ruling.
+3. Whether to spend another card reset on the remaining qstorm runs, the `GPU_MAX_HW_QUEUES` 3/2 pairs, or a run with the rocgdb capture fixed. The evidence so far: every r5 pair at 10 compute queues on 4 slots has stalled (4 of 4 across both drivers), and each stall risks a wedge.
+
+Logs (container-local, not committed): `agent_space/fw/` (`qstorm.cpp`, `devq.cpp`, `run.sh`, `health.sh`, `runs/s0/`, `runs/q1/{A.log,B.log,events.txt,capture.txt,smi.txt,check1.txt,check5-gdb.txt}`, `WEDGED`).
+
+### ROCm issue draft for Jeff (2026-12-02; replaces the 2026-12-01 draft)
+
+Target, labels and tracker as in the 2026-12-01 draft (a fresh `gh label list` at filing; drm/amd on gitlab.freedesktop.org is the alternative). **Not posted.** Gaps before posting: the host kernel log and MES event log for the 31.70 run (the primary reads them), and the 31.40.1 kernel lines already recorded under "Host kernel log for the 2026-12-01 stalls".
+
+Title: `gfx1201: second HIP process starved while another keeps its queues busy`
+
+====
+### Problem
+
+On a Radeon AI PRO R9700 (gfx1201, MES), a HIP process gets no GPU time while a second HIP process keeps its four HIP queues full of long kernels. The starved process has ready work, and on one driver it resumed at full speed the moment the busy process's queues were suspended (by attaching rocgdb to the busy process). On the newest driver release the busy process also stops shortly after. After such a stall is stopped with SIGTERM, the GPU stays unusable: every new process stalls on its first packet while device queries still work, until the GPU is reset.
+
+### System
+
+- Radeon AI PRO R9700 32 GB (gfx1201), `num_cp_queues 4` in the KFD topology, seen on two cards in one host
+- Linux 6.11.0-26-generic, `sched_policy=0`, `cwsr_enable=1`, `hws_max_conc_proc=-1`, `queue_preemption_timeout_ms=9000`
+- Driver release 31.40.1 (amdgpu DKMS 6.19.14.31400100, MES 0x91, MEC 0xd3e): 3 of 3 runs stalled
+- Driver release 31.70 (amdgpu DKMS 7.2.3.31700000 with its firmware, MES 0x97, MEC 0xda2, `mes_log_enable=1`): 1 of 1 runs stalled
+- TheRock ROCm 10.2.0 wheels (HIP 7.17.26434, rocm-systems 43fa692), AMD clang 24.0.0git
+
+### Reproduction
+
+`qstorm.cpp` (attached) has two roles, chosen by environment variables. Build with `hipcc -O2 --offload-arch=gfx1201 qstorm.cpp -o qstorm -lpthread`, then run on one GPU:
+
+```
+BUSY=64 BLOCKS=8192 WORK_US=1000 DURATION_S=150 EVERY=100 ./qstorm &
+sleep 20
+STORM=1 OPS=kcas STREAMS=8 DURATION_S=150 EVERY=200 ./qstorm
+```
+
+The first process runs 64 threads, each looping a 1 ms kernel of 8192 workgroups on its own stream. The second process creates 8 streams (one kernel each) and then loops on the null stream: `hipMalloc` (4 KiB), a one-thread kernel and `hipDeviceSynchronize`, 20,000 times; then a one-thread kernel, an 8-byte `hipMemcpy` to the host and `hipFree`, 20,000 times. Each process holds 5 compute queues (`/sys/class/kfd/kfd/proc/<pid>/queues`), 10 in total.
+
+- Beside a light first process, the second process does 31,000-46,000 of these operations per second.
+- 31.40.1, 3 of 3 runs stalled: the second process did no work for 45 s or more (twice from its very first operation, once after 2,000 operations at about 60 per second), while the first process kept completing kernels at its normal rate. Attaching rocgdb to the first process let the second one finish thousands of operations within a fraction of a second.
+- 31.70, 1 of 1 runs stalled: the second process stopped after 600 operations (13.6 s at about 44 per second). The first process kept its normal rate for another 21 s and then stopped as well. GFX activity 100 %, CU occupancy 0 for both processes; every thread of both waits for a completion signal.
+- On 31.40.1, with the first process's work short and serialized (one 256-workgroup, 200 us kernel at a time), the same second process ran to completion 4 of 4 times, at 7 and at 10 compute queues.
+
+On 31.40.1 the kernel log shows `MES(0) failed to respond to msg=REMOVE_QUEUE` during the stalled runs.
+
+### After stopping the processes
+
+Both processes exit on SIGTERM. A trivial program (one kernel, read back) then stalls in its first PM4 packet (`AqlQueue::ExecutePM4` <- `GpuAgent::InvalidateCodeCaches` at code-object load) on every try. On 31.40.1 this followed the third stall and lasted more than 20 minutes at 2-15 % GFX activity. On 31.70 it followed the first stall and lasted more than 20 minutes at 100 % GFX activity and 86 W with no process on the GPU. Only a GPU reset cleared it. The same happened after 4 earlier stalls in a larger application on these cards.
+
+### Related
+
+#15850: a stall on the same card with more compute queues than `num_cp_queues`, where a queue with pending packets is left unmapped after an evict/restore.
+
+### Expected
+
+Ready queues of every process get GPU time when queues are oversubscribed, and stopping processes leaves the GPU usable.
+====
