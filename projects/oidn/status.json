@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-01T21:38:49Z",
+  "updated_at": "2026-12-02T00:02:42Z",
   "head_sha": "de22f7cded1b309f411eb5a456e4413dafa5188b",
   "depends_on": [],
   "waivers": {},
@@ -94,11 +94,11 @@
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "06bdc4c46ce3be658f25598f5af6db01febc78d8",
+      "validated_sha": "de22f7cded1b309f411eb5a456e4413dafa5188b",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-11-23T20:32:35Z",
-      "updated_at": "2026-11-23T20:32:35Z",
+      "completed_at": "2026-12-02T00:02:42Z",
+      "updated_at": "2026-12-02T00:02:42Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -113,7 +113,10 @@
         "last_session_at": null
       },
       "last_agent": "validator",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "06bdc4c46ce3be658f25598f5af6db01febc78d8"
+      ]
     }
   },
   "license_spdx": "Apache-2.0",
