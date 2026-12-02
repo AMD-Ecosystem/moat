@@ -12,7 +12,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T21:53:23Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:08:29Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "torchaudio-rocm-no-gpu-rnnt-forced-align",
@@ -45,7 +50,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T21:53:23Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:08:28Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "wenet-deepspeed-0172-autocast",
@@ -58,7 +68,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T21:53:23Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:08:27Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "wenet-wetextprocessing-floating-master",
@@ -71,7 +86,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T21:53:23Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:08:31Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "therock-torch-wheel-runpath-ci-paths",
@@ -97,7 +117,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T21:53:24Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:08:30Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "wenet-transducer-decoding-broken",
