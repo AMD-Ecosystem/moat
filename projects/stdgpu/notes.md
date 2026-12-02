@@ -2122,3 +2122,31 @@ for i in $(seq 20); do timeout --signal=TERM --kill-after=30 120 \
 - **Jargon:** `python3 utils/jargon.py --port stdgpu` clean. **Docs:** HIP build documented in `docs/getting_started/building_from_source.md` (unchanged). **CUDA gate:** not rerun; recorded at d92c099 on 2026-12-02 (nvcc 12.8, PASS).
 
 **Verdict:** linux-gfx1100 completed at d92c099. This satisfies the wave32 gate at the new head.
+## Validation 2026-12-02 (linux-gfx90a) -- REVALIDATE at d92c099, follow-up fix round -- PASS
+
+**Platform:** AMD Instinct MI250X / MI250, `gfx90a:sramecc+:xnack-`, warp size 64, 104 CUs (teststdgpu banner). `HIP_VISIBLE_DEVICES=2` (dispatcher pin, kept); `amd-smi process -g 2` showed no other process before the runs.
+**Toolchain:** ROCm 10.1.0 image pip SDK (`rocm-sdk path --root` = `.../site-packages/_rocm_sdk_devel`), HIP 7.16.26385, AMD clang 24.0.0git (d6f6cb691863), hipcc from the SDK, CMake 3.31.6, Ninja.
+**Source:** fresh clone of `AMD-Ecosystem/stdgpu` at `projects/stdgpu/src`, detached at `d92c0998dafa7e424b1974175878e924b73314e9` (= head_sha); `git status --porcelain` empty after build and tests.
+
+Configure follows upstream's `tools/backend/configure_hip.sh` (warnings as errors, header-set verification), plus gfx90a, tests and examples:
+
+```bash
+export ROCM_PATH=$(rocm-sdk path --root); export LD_LIBRARY_PATH=$ROCM_PATH/lib:$LD_LIBRARY_PATH
+cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=bin -DSTDGPU_BACKEND=STDGPU_BACKEND_HIP \
+  -DSTDGPU_COMPILE_WARNING_AS_ERROR=ON -DCMAKE_VERIFY_INTERFACE_HEADER_SETS=ON -DCMAKE_CXX_COMPILER=hipcc \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a -DSTDGPU_BUILD_TESTS=ON -DSTDGPU_BUILD_EXAMPLES=ON -DSTDGPU_BUILD_BENCHMARKS=OFF \
+  -DCMAKE_PREFIX_PATH=$ROCM_PATH
+cmake --build build --parallel 64
+cmake --build build --parallel 64 --target all_verify_interface_header_sets
+ulimit -c 0
+timeout 900 build/bin/teststdgpu                     # twice
+for i in $(seq 1 20); do timeout 120 build/bin/teststdgpu --gtest_filter=stdgpu_vector.simultaneous_push_back_and_pop_back; done
+```
+
+- **Build:** 54/54, exit 0, 0 warnings under `-Werror`, 10 min 58 s wall (user 27 min). Per TU: unordered_map 658 s, unordered_set 657 s (device LTO link, same clang 24 cost as the 2026-12-01 gfx90a entry), deque 48 s, vector 25 s. Header sets: 16/16, exit 0.
+- **Full teststdgpu x2:** **702/702 PASS both**, exit 0, 87.0 s and 86.8 s wall (gtest 86.8 s / 86.6 s). 0 leaks both (device 364762/364762, host 360829/360829). The allocate/deallocate error lines in the log are the expected output of the negative-size tests.
+- **`stdgpu_vector.simultaneous_push_back_and_pop_back` x20:** **20/20 PASS**, exit 0 each, 72-80 ms each (no run near the 120 s timeout).
+- **CUDA compile gate:** not rerun; already recorded at d92c099 (2026-12-02 linux-gfx950 host entry, nvcc 12.8, PASS). This host has no nvcc.
+- **Jargon:** `python3 utils/jargon.py --port stdgpu` clean (after `git fetch origin master:master` in the fork clone). **Docs:** HIP build documented in `docs/getting_started/building_from_source.md`.
+
+**Verdict:** linux-gfx90a completed at d92c099. Satisfies the wave64 gate at this head.
