@@ -4986,3 +4986,266 @@ Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB, imag
 - CUDA gate: not repeated; "CUDA compile check (mi355), 97aa34bd" covers this head.
 - C++ examples: not run. Earlier gfx90a validators (warp-1.14, and this project at `58c182bc`, `d6123863`, `b2bb767c`, `5d567180`) did not run them.
 - Cleanup: kernel caches deleted; build outputs removed from the clone with `git clean -fdX`; the clone stays at `97aa34bd` with no modified tracked file. The wheel stays installed in `$FLEET_VENV`.
+
+## Investigation: hipGraphInstantiate 801 on device 1 (padded BSR transpose)
+
+Requested by jeff Daily as a time-boxed investigation of V2 ("Validation 2026-12-02 (linux-gfx942): 5d567180", and porting session 15 item 3). Host: two AMD Instinct MI300X (`gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept, `amd-smi process` empty on every GPU at the start, `ulimit -c 0` on every GPU run. No lock taken, no state changed, nothing pushed to the fork, no GitHub write. The only processes started in the background were this job's two regression scripts (PIDs in `agent_space/inv/pids.txt`); both exited on their own, so nothing was killed. Time used: about 1.5 hours of the 3-hour box.
+
+**Result: the trigger is a ROCm (clr) defect, now reproduced in 20 lines of plain HIP.** On a device other than 0, a captured `hipMemcpyAsync(..., hipMemcpyDeviceToDevice)` whose source and destination were both allocated inside the same capture (`hipMallocAsync`, i.e. graph memory-alloc nodes) makes `hipGraphInstantiate` return `hipErrorNotSupported` (801). AMD_LOG_LEVEL=1 prints `[hipGraph] Multi-device graph is not supported on the segment scheduling path`. No kernel, memset or flag is needed, and an explicitly built graph (`hipGraphAddMemAllocNode` x2 + `hipGraphAddMemcpyNode1D`) fails the same way. Warp passes nothing device-0-specific: every `hipSetDevice` in the failing capture is `hipSetDevice(1)`, every pool query is device 1, and the stream is device 1's. All four V2 tests hit exactly this pattern (below). It is not the host-copy pattern `GRAPH_HOST_COPY_OF_CAPTURE_ALLOCATION_UNSUPPORTED` names, but it is very probably the same runtime defect: a captured H2D copy from `hipHostMalloc` memory into an in-capture allocation fails on device 1 the same way, and both go away with `HIP_MEM_POOL_USE_VM=0`.
+
+### Root cause in clr (source read from ROCm/rocm-systems `projects/clr/hipamd/src`, default branch, fetched 2026-12-02)
+- `Graph::ReserveAddress` (`hip_graph_internal.hpp`, about line 943) reserves the virtual address of every graph allocation through `g_devices[0]->devices()[0]->virtualAlloc(...)` ("Single virtual alloc would reserve for all devices"), so the memory object behind a graph allocation belongs to device 0 whatever device the alloc node is for. Measured: `hipPointerGetAttributes` on a graph allocation made for device 1 reports `device 0` (`explicit.hip` below).
+- `GraphMemcpyNode1D::UpdateDevId` (same file, about line 2552) overrides the memcpy node's `dev_id_` (otherwise the current device) from the memory objects: in the `hipCopyBuffer` (device/device) case it takes the source's device when the source context has one device, else the destination's. A plain allocation has a one-device context, so `plain->capture` and `capture->plain` take device 1 and work; with both endpoints graph allocations it takes the destination's device, 0.
+- `GraphExec::Init` (`hip_graph_internal.cpp`, about line 1528) counts devices over the segments, sees 0 and 1, and returns `hipErrorNotSupported`. On device 0 the misattribution is harmless, which is why every single-GPU host and every `cuda_0` case passes.
+- Runtime switch: `HIP_MEM_POOL_USE_VM=0` (graph allocations from the pool instead of reserved VA) makes every case below pass on device 1, and with it the stock 97aa34bd wheel passes all four V2 tests (`Ran 4 tests in 5.590s, OK`).
+- Also printed on every in-capture `hipMallocAsync`, on device 0 as well and unrelated to the 801: two `Failed hsa_amd_vmem_set_access. Failed with status:4099` lines (rocdevice.cpp:2795), from the per-device `SetMemAccess` loop in `ReserveAddress`.
+
+### Which copies the V2 tests capture (LD_PRELOAD shim `agent_space/inv/shim/shim.cpp`: records in-capture `hipMallocAsync` ranges, classifies each captured `hipMemcpyAsync`, prints a backtrace for capture->capture)
+| test (`_cuda_1`) | capture->capture D2D copies, caller |
+|---|---|
+| `test_apic.test_capture_with_padded_bsr_transpose` | 2 x 24 B, `wp_bsr_transpose_device` (`sorted_src_block_indices` <- `d_keys.Current()`, `sparse.cu:1464`) |
+| `test_apic.test_capture_padded_bsr_transpose_rebuilds_offsets` | 1, `wp_bsr_transpose_device` (same line) |
+| `test_sparse.test_padded_bsr_capture_triplets_and_overflow` | 2 x 12 B, `wp_bsr_matrix_from_triplets_device` (`tpl_block_indices` <- `d_keys.Current()`, `sparse.cu:1272`); its two D2H copies (capture -> pinned, 4 B) are harmless, see `pinned.hip` |
+| `fem.test_fem_integrate.test_padded_sparse_assembly` | 1 x 16384 B, `wp_bsr_matrix_from_triplets_device` (same line) |
+
+The same failure hits plain Python: `wp.copy(b, a)` with `a`, `b` both `wp.empty` inside a `wp.ScopedCapture` on `cuda:1` gives `Graph creation error: Warp CUDA error 801` and passes on `cuda:0` (`agent_space/inv/probe/wpcopy.py`). Session 15's plain-HIP rebuilds passed because none copied between two in-capture allocations.
+
+### Reproducer (`agent_space/inv/repro/min.hip`)
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+int main() {
+  for (int dev = 0; dev < 2; ++dev) {
+    hipSetDevice(dev);
+    hipStream_t s;
+    hipStreamCreateWithFlags(&s, hipStreamNonBlocking);
+    hipGraph_t g;
+    void *a, *b;
+    hipStreamBeginCapture(s, hipStreamCaptureModeThreadLocal);
+    hipMallocAsync(&a, 64, s);
+    hipMallocAsync(&b, 64, s);
+    hipMemcpyAsync(b, a, 64, hipMemcpyDeviceToDevice, s);
+    hipFreeAsync(a, s);
+    hipFreeAsync(b, s);
+    hipStreamEndCapture(s, &g);
+    hipGraphExec_t ge;
+    hipError_t e0 = hipGraphInstantiate(&ge, g, nullptr, nullptr, 0);
+    printf("device %d: hipGraphInstantiate -> %s\n", dev, hipGetErrorName(e0));
+  }
+  return 0;
+}
+```
+```bash
+R=$("$FLEET_VENV/bin/python" -m rocm_sdk path --root)    # ROCm 10.2.0 wheels
+$R/bin/hipcc --offload-arch=gfx942 min.hip -o min
+./min                                # HIP_VISIBLE_DEVICES=0,1
+HIP_VISIBLE_DEVICES=1,0 ./min        # the other physical GPU as device 1
+HIP_MEM_POOL_USE_VM=0 ./min
+```
+```
+device 0: hipGraphInstantiate -> hipSuccess
+device 1: hipGraphInstantiate -> hipErrorNotSupported
+device 0: hipGraphInstantiate -> hipSuccess
+device 1: hipGraphInstantiate -> hipErrorNotSupported
+device 0: hipGraphInstantiate -> hipSuccess          (HIP_MEM_POOL_USE_VM=0)
+device 1: hipGraphInstantiate -> hipSuccess          (HIP_MEM_POOL_USE_VM=0)
+```
+The failure follows the ordinal, not the GPU. Companion programs in `agent_space/inv/repro/` (container-local), all with the same result pattern:
+- `repro.hip`: a kernel fill, the D2D, a D2D to a plain buffer, `hipGraphInstantiateWithFlags(..., hipGraphInstantiateFlagAutoFreeOnLaunch)` as Warp calls it, launch and check. Device 0: all four endpoint mixes OK. Device 1: `capture->capture` 801; `plain->capture`, `capture->plain`, `plain->plain` OK (and correct results).
+- `explicit.hip`: the graph built by hand with `hipGraphAddMemAllocNode` (location id = dev) x2, `hipGraphAddMemcpyNode1D`, two free nodes. Device 1: memcpy node added `hipSuccess`, `hipPointerGetAttributes(a).device` = **0**, instantiate 801. Device 0: instantiate OK.
+- `pinned.hip`: device 1, D2H capture alloc -> `hipHostMalloc` OK; H2D `hipHostMalloc` -> capture alloc **801**; both OK on device 0 and both OK with `HIP_MEM_POOL_USE_VM=0`. This is the shape of f4f27aa8's first defect.
+
+### Newest ROCm
+ROCm 10.2.0 (HIP 7.17.26434, `rocm_sdk version` 10.2.0, installed in `$FLEET_VENV` from `https://stable.repo.amd.com/rocm/whl-next/`) is the newest available: `pip index versions rocm --pre` lists 10.2.0, 10.1.0, 10.0.0 on whl-next, and TheRock's nightly index (`https://rocm.nightlies.amd.com/v2/gfx94X-dcgpu/`) tops out at 7.14.0a20260612, which is older (`/v3/` and `/whl-next/` there are 404). So the reproducer fails on the newest ROCm that can be installed. The clr default-branch source read above still has the device-0 `ReserveAddress`, the `UpdateDevId` rule and the multi-device refusal, so no fix is visible upstream either. CUDA was not run here (no NVIDIA GPU on this host or reachable from a fleet worker); the program is the documented CUDA graph memory-node pattern, and the V100 coordinator can confirm it with `cuda*` spellings.
+
+### Warp-side workaround (scratch only, never committed or pushed)
+A HIP-only helper copies with a kernel instead of `hipMemcpyAsync` when the stream is capturing on a device other than 0 and the memory belongs to that device (the current device, which `ContextGuard` has set to the arrays' context, equals the stream's device). It is used at the three D2D sites in `sparse.cu` and in `wp_memcpy_d2d` (which covers `wp.copy`). A kernel node takes its device from the current device, so the graph stays single-device. Diff against `97aa34bd` (clang-format 22.1.2 clean), from `agent_space/inv/workaround.diff`:
+```diff
+diff --git a/warp/native/cuda_util.h b/warp/native/cuda_util.h
+index f434c9e4..e6462fe1 100644
+--- a/warp/native/cuda_util.h
++++ b/warp/native/cuda_util.h
+@@ -60,6 +60,13 @@ inline dim3 wp_launch_grid(size_t num_blocks, unsigned int block_dim)
+         kernel<<<WP_LAUNCH_GRID(num_blocks, 256), 256, 0, stream>>>args; \
+         end_cuda_range(WP_TIMING_KERNEL_BUILTIN, stream); }}
+ #endif  // _DEBUG
++
++#if WP_ENABLE_HIP
++cudaError_t wp_hip_memcpy_d2d_async(void* dest, const void* src, size_t n, cudaStream_t stream);
++#define wp_memcpy_d2d_async(dest, src, n, stream) wp_hip_memcpy_d2d_async(dest, src, n, stream)
++#else
++#define wp_memcpy_d2d_async(dest, src, n, stream) cudaMemcpyAsync(dest, src, n, cudaMemcpyDeviceToDevice, stream)
++#endif
+ #endif  // defined(__CUDACC__) || defined(__HIPCC__)
+ 
+ 
+diff --git a/warp/native/sparse.cu b/warp/native/sparse.cu
+index e9069787..530caba9 100644
+--- a/warp/native/sparse.cu
++++ b/warp/native/sparse.cu
+@@ -1269,9 +1269,7 @@ WP_API void wp_bsr_matrix_from_triplets_device(
+         // or not Ensures the sorted keys are available in summed_block_indices if
+         // needed
+         if (return_summed_blocks && d_keys.Current() != tpl_block_indices) {
+-            check_cuda(cudaMemcpyAsync(
+-                tpl_block_indices, d_keys.Current(), nnz * sizeof(int), cudaMemcpyDeviceToDevice, stream
+-            ));
++            check_cuda(wp_memcpy_d2d_async(tpl_block_indices, d_keys.Current(), nnz * sizeof(int), stream));
+         }
+     }
+ 
+@@ -1451,9 +1449,9 @@ WP_API void wp_bsr_transpose_device(
+         // or not. For compact output, ensure the sorted keys are available in
+         // src_block_indices.
+         if (!padded && d_keys.Current() != src_block_indices) {
+-            check_cuda(cudaMemcpyAsync(
+-                src_block_indices, src_block_indices + nnz, size_t(nnz) * sizeof(int), cudaMemcpyDeviceToDevice, stream
+-            ));
++            check_cuda(
++                wp_memcpy_d2d_async(src_block_indices, src_block_indices + nnz, size_t(nnz) * sizeof(int), stream)
++            );
+         }
+     }
+ 
+@@ -1461,10 +1459,9 @@ WP_API void wp_bsr_transpose_device(
+     const int* sorted_src_blocks = d_keys.Current();
+     if (padded) {
+         sorted_src_blocks = sorted_src_block_indices.buffer();
+-        check_cuda(cudaMemcpyAsync(
+-            sorted_src_block_indices.buffer(), d_keys.Current(), size_t(nnz) * sizeof(int), cudaMemcpyDeviceToDevice,
+-            stream
+-        ));
++        check_cuda(
++            wp_memcpy_d2d_async(sorted_src_block_indices.buffer(), d_keys.Current(), size_t(nnz) * sizeof(int), stream)
++        );
+     } else {
+         sorted_src_blocks = src_block_indices;
+     }
+diff --git a/warp/native/warp.cu b/warp/native/warp.cu
+index 16b3da29..5075a023 100644
+--- a/warp/native/warp.cu
++++ b/warp/native/warp.cu
+@@ -1491,6 +1491,43 @@ bool wp_memcpy_d2h(void* context, void* dest, void* src, size_t n, void* stream)
+     return result;
+ }
+ 
++#if WP_ENABLE_HIP
++static __global__ void hip_memcpy_d2d_kernel(uint8_t* dest, const uint8_t* src, size_t n)
++{
++    const size_t stride = size_t(gridDim.x) * blockDim.x;
++    size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
++    if (((uintptr_t(dest) | uintptr_t(src) | n) & 15) == 0) {
++        for (; i < n / 16; i += stride)
++            reinterpret_cast<uint4*>(dest)[i] = reinterpret_cast<const uint4*>(src)[i];
++        return;
++    }
++    for (; i < n; i += stride)
++        dest[i] = src[i];
++}
++
++// HIP assigns a captured device-to-device memcpy between two allocations made in the capture to device 0, and a graph
++// captured on another device then fails to instantiate (hipErrorNotSupported), so a capture on another device copies
++// with a kernel when the memory belongs to the current device (the kernel cannot reach a peer device's memory)
++cudaError_t wp_hip_memcpy_d2d_async(void* dest, const void* src, size_t n, cudaStream_t stream)
++{
++    hipStreamCaptureStatus status = hipStreamCaptureStatusNone;
++    int stream_device = 0;
++    int current_device = 0;
++    if (n == 0 || hipStreamIsCapturing(stream, &status) != hipSuccess || status != hipStreamCaptureStatusActive
++        || hipStreamGetDevice(stream, &stream_device) != hipSuccess || stream_device == 0
++        || hipGetDevice(&current_device) != hipSuccess || current_device != stream_device)
++        return cudaMemcpyAsync(dest, src, n, cudaMemcpyDeviceToDevice, stream);
++
++    const unsigned int threads = 256;
++    const size_t items = (((uintptr_t(dest) | uintptr_t(src) | n) & 15) == 0) ? n / 16 : n;
++    const unsigned int blocks = unsigned(std::min<size_t>((items + threads - 1) / threads, 4096));
++    hip_memcpy_d2d_kernel<<<blocks, threads, 0, stream>>>(
++        static_cast<uint8_t*>(dest), static_cast<const uint8_t*>(src), n
++    );
++    return cudaGetLastError();
++}
++#endif
++
+ bool wp_memcpy_d2d(void* context, void* dest, void* src, size_t n, void* stream)
+ {
+     ContextGuard guard(context);
+@@ -1503,7 +1540,7 @@ bool wp_memcpy_d2d(void* context, void* dest, void* src, size_t n, void* stream)
+ 
+     begin_cuda_range(WP_TIMING_MEMCPY, cuda_stream, context, "memcpy DtoD");
+ 
+-    bool result = check_cuda(cudaMemcpyAsync(dest, src, n, cudaMemcpyDeviceToDevice, cuda_stream));
++    bool result = check_cuda(wp_memcpy_d2d_async(dest, src, n, cuda_stream));
+ 
+     end_cuda_range(WP_TIMING_MEMCPY, cuda_stream);
+ 
+```
+- **Shared and CUDA code:** it changes shared lines. On CUDA, `wp_memcpy_d2d_async(...)` is a macro for the exact `cudaMemcpyAsync(..., cudaMemcpyDeviceToDevice, stream)` it replaces, so the CUDA preprocessed units should equal today's apart from `__LINE__`. But the call sites in `sparse.cu` and `wp_memcpy_d2d` are shared text, and the nvcc compile check (mi355) is owed if it is adopted. Without touching shared lines, each of the four sites would instead get an `#if WP_ENABLE_HIP` block with the old call in `#else`.
+- **First version and why it changed:** the first scratch version used the kernel whenever the stream was capturing off device 0. It broke `test_async.py` on two GPUs (`FAILED (errors=3448)`): `HSA_STATUS_ERROR_MEMORY_FAULT` in `hip_memcpy_d2d_kernel` on GPU index 1, because test_async captures `wp_memcpy_d2d` copies of `cuda:0` arrays on a `cuda:1` stream. `hipMemcpyAsync` serves those by peer DMA; a kernel on device 1 cannot read them. The `current_device != stream_device` fallback fixed it. Remaining limit: a same-device call whose pointer is really a peer device's memory would still take the kernel. No Warp path does that today (cross-device copies go through `wp_memcpy_p2p`).
+- Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 96 --no-rocm-rpath` in a worktree of the clone (`agent_space/inv/wt`), "Warp build succeeded". Runs from the worktree (`warp.__file__` checked to be the worktree's), fresh `WARP_CACHE_PATH` each, two GPUs:
+
+| run (scratch build, final version) | result |
+|---|---|
+| the four V2 tests `_cuda_1`, `python -m unittest -v ...` | **Ran 4, OK** (each 801 before) |
+| `wpcopy.py` (capture->capture `wp.copy`) | OK on `cuda:0` and `cuda:1` (801 on `cuda:1` before) |
+| `python -m warp.tests -s autodetect -p test_async.py` | Ran 3533, **OK** |
+| `-p test_sparse.py` / `test_apic.py` / `test_fem_integrate.py` | Ran 89 OK (skipped=1) / Ran 195 OK (skipped=14) / Ran 27 OK (skipped=1); session 15 had 1 / 2 / 1 V2 errors |
+| `-p test_graph.py` / `test_copy.py` / `test_streams.py` / `test_array.py` | Ran 76 OK (skipped=13) / Ran 72 OK / Ran 54 OK (skipped=4; the expected 900 x1 and 906 x14 lines) / Ran 210 OK |
+| `-p test_unified_memory.py` / `test_peer.py` / `test_multigpu.py` / `test_mempool.py` / `test_hip_alloc_cache.py` | Ran 54 OK (skipped=12) / 5 OK (skipped=1) / 5 OK (skipped=2) / 12 OK (skipped=2) / 22 OK (skipped=2; the 2 expected test_oom_failure `out of memory` lines, which the stock wheel prints too) |
+
+Not run with the workaround: the full suite, one-GPU runs, and the f4f27aa8-skipped tests (their host-copy shape is not covered by this helper; `pinned.hip` shows the H2D case needs the same runtime fix). An alternative that changes no source is to have Warp's HIP init set `HIP_MEM_POOL_USE_VM=0` before the runtime loads. That is a runtime-wide allocator change with unmeasured cost, so it is listed, not proposed.
+
+### For jeff and the porter
+- The porter's skips for the four tests can name this defect precisely: "HIP assigns a captured device-to-device copy between two allocations made in the capture to device 0, so the graph fails to instantiate on another device". Or, with jeff's ruling, the workaround above replaces the skips (it would need the nvcc check and a full two-GPU run).
+- Whether `GRAPH_HOST_COPY_OF_CAPTURE_ALLOCATION_UNSUPPORTED`'s description should be widened to this one root cause is for the porter; `pinned.hip` is the evidence.
+
+### Draft rocm-bug-report (for jeff; not registered, not filed)
+Title: `[HIP] hipGraphInstantiate fails on device 1 for D2D copy between graph allocations`
+
+Body:
+
+hipGraphInstantiate returns hipErrorNotSupported for a single-device graph captured on device 1 when the graph contains a device-to-device memcpy whose source and destination were both allocated in the same capture (hipMallocAsync, i.e. graph memory-alloc nodes). The same program on device 0 instantiates. AMD_LOG_LEVEL=1 prints "[hipGraph] Multi-device graph is not supported on the segment scheduling path". An explicitly built graph (two hipGraphAddMemAllocNode with location.id = 1, then hipGraphAddMemcpyNode1D) fails the same way, and hipPointerGetAttributes on a graph allocation made for device 1 reports device 0.
+
+Minimal reproducer (two GPUs visible):
+
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+int main() {
+  for (int dev = 0; dev < 2; ++dev) {
+    hipSetDevice(dev);
+    hipStream_t s;
+    hipStreamCreateWithFlags(&s, hipStreamNonBlocking);
+    hipGraph_t g;
+    void *a, *b;
+    hipStreamBeginCapture(s, hipStreamCaptureModeThreadLocal);
+    hipMallocAsync(&a, 64, s);
+    hipMallocAsync(&b, 64, s);
+    hipMemcpyAsync(b, a, 64, hipMemcpyDeviceToDevice, s);
+    hipFreeAsync(a, s);
+    hipFreeAsync(b, s);
+    hipStreamEndCapture(s, &g);
+    hipGraphExec_t ge;
+    hipError_t e0 = hipGraphInstantiate(&ge, g, nullptr, nullptr, 0);
+    printf("device %d: hipGraphInstantiate -> %s\n", dev, hipGetErrorName(e0));
+  }
+  return 0;
+}
+```
+
+```bash
+hipcc --offload-arch=gfx942 min.hip -o min && ./min
+```
+
+Expected: `hipSuccess` on both devices, as with CUDA graph memory nodes. Actual:
+
+```
+device 0: hipGraphInstantiate -> hipSuccess
+device 1: hipGraphInstantiate -> hipErrorNotSupported
+```
+
+The failure follows the device ordinal (HIP_VISIBLE_DEVICES=1,0 fails on the other GPU). With HIP_MEM_POOL_USE_VM=0 both devices succeed. A captured host-to-device copy from hipHostMalloc memory into a graph allocation fails on device 1 the same way. Likely cause, from the clr source: Graph::ReserveAddress reserves every graph allocation's virtual address through g_devices[0], so the backing amd::Memory belongs to device 0; GraphMemcpyNode1D::UpdateDevId then sets the memcpy node's device from that memory object (the destination's, when both are graph allocations), and GraphExec::Init counts two devices and refuses the graph. Plain allocations on either side, or the copy on device 0, do not fail.
+
+Environment: ROCm 10.2.0 (TheRock wheels, HIP 7.17.26434), 2x AMD Instinct MI300X (gfx942:sramecc+:xnack-), amdgpu driver 6.16.13, Linux 6.8.0-134-generic. The two GPUs have full peer access; the failure does not depend on it.
+
+### Cleanup
+The scratch worktree and build trees were removed (`git worktree remove`, `git clean -fdX` in the clone); kernel caches deleted. The clone stays at `97aa34bd` with no modified tracked file. The 97aa34bd wheel (sha256 `e1ecf8c2cddf9990a19c8f97c0b879efb68f4af56b647d945434388db99eebde`) stays installed in `$FLEET_VENV`.
