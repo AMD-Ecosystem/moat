@@ -3726,3 +3726,43 @@ The out-of-memory and free-memory cases did not fail in any of the 75 looped ite
 ### For the porter and the validators
 - After F1 and F2, a fresh review of the delta and the five Linux revalidations follow, as session 11 lists. Validators on the smaller cards (gfx1201, gfx1100) should report any failure of `test_release_over_threshold`, `test_switch` or the two out-of-memory cases in the full suite with the concurrent suites named: those cases read device-wide `free_memory`, which other test processes move, and that interaction could not be exercised on 288 GiB.
 - For jeff (no finding, ruling 2 as decided): with the default threshold at total memory, a process keeps its cached blocks until it exits, runs out of memory or lowers the threshold; on an integrated GPU, total memory is the shared system pool, so the Windows laptop round is where that shows first.
+
+## Porting session 12 (2026-12-02, linux-gfx950 MI355X, porter): review round 4 fixes
+
+Requested by jeff Daily: fix exactly F1 and F2 of "Review 2026-12-02, fourth round". Entered `porting` from `changes-requested` with `set-state warp-1.15 linux-gfx950 porting` (lock taken normally, no takeover). Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept (amd-smi GPU 0, no process on it before the runs or after); `ulimit -c 0` and `timeout` on every GPU run; every background process (the pip install and the `test_large.py` loops, PIDs in `agent_space/logs/pids.txt`) exited on its own, none was killed. No GitHub write.
+
+### Commit
+`68bad3ab` `[ROCm] Track requested sizes in the HIP allocation cache` (on `0fb695ee`; 2 files, +15/-2; signed off, "Authored with Claude.", no trailer, Test Plan with literal commands). `prose.py` and `jargon.py` clean on the message, `jargon.py --port warp-1.15` clean on the branch; ruff 0.15.9 check and format clean on the test file; clang-format 22.1.2 `--dry-run -Werror` clean on `warp.cu`. Pushed `0fb695ee..68bad3ab` to `release/1.15.0.amd0`.
+
+- **F2** (`warp/native/warp.cu` 1154, inside the `#if WP_ENABLE_HIP` block at 1151-1159 of `wp_alloc_device_async`): `s = alloc_cache_round(s); ptr = alloc_cache_alloc(ordinal, stream, s);` became `ptr = alloc_cache_alloc(ordinal, stream, alloc_cache_round(s));`, so `record_alloc` (1156) gets the requested `s`. That is the only native change; no line outside the HIP guard moved apart from `__LINE__` shifts of -1 below it. New case `test_tracked_sizes` (1000 B and 2 MiB + 4 B `uint8` arrays inside `wp.ScopedMemoryTracker` after `wp_alloc_tracker_reset`; asserts `wp_alloc_tracker_get_current_bytes() == 2098156`).
+- **F1**: `stream_a.wait_stream(device.stream)` between `x.zero_()` and `wp.capture_launch(graph, stream=stream_a)`, the reviewer's checked fix.
+- **Same pattern elsewhere in the file:** checked every case. `test_peer_access` had it across devices: `src = wp.array(np.arange(...), device=target_device)` is an async H2D copy on the target's current stream, and `read_peer_kernel` runs on the peer's current stream with nothing ordering them; added `peer_device.stream.wait_stream(target_device.stream)` before the launch. Not run here (needs two GPUs; this job is pinned to one); it needs the multi-GPU revalidation. The others are ordered: `ScopedStream` defaults to `sync_enter=True`, Warp streams are blocking streams and `numpy()` reads through the null stream; `test_miss_during_unregistered_capture` synchronizes before the capture and `stream_a` after the launch; the reuse, threshold, used-memory and out-of-memory cases stay on the current stream.
+
+### Build (fresh clone with LFS, ROCm 10.2)
+- Job venv: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" numpy==1.26.4 build jinja2 wheel setuptools`, `rocm-sdk init`, `rocm-sdk version` 10.2.0.
+- `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src` at `0fb695ee`, `git lfs pull` (67 LFS files, no pointer file left), `git lfs fsck` OK; git-lfs's stock `pre-push` replaced by `protect-fork`.
+- Under `utils/timeit.sh warp-1.15 compile`: `python build_lib.py --rocm-path $(python -m rocm_sdk path --root) --hip-arch gfx950 -j 64 --no-rocm-rpath` ("Warp build succeeded", 16 compiles, `--offload-arch=gfx950` only), `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`. Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,226,822 bytes, sha256 `7174425167538c7f5ca8ed3c90a6bf22020ea4f85fcc3a339fdf458ba6ef5d37` (host build from the tree that became `68bad3ab`, not a release asset), `pip install --force-reinstall --no-deps`. Banner "Warp 1.15.0+rocm10.2.0 initialized", `"cuda:0" : "AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`.
+
+### Runs (installed wheel; cwd `agent_space/run`; fresh `WARP_CACHE_PATH` per run; `warp.__file__` asserted in site-packages; `python -m warp.tests -s autodetect -p <file>` under `utils/timeit.sh warp-1.15 test`)
+| run | result |
+|---|---|
+| test_hip_alloc_cache, cache on | Ran 11, OK (skipped=1: test_peer_access, one GPU); test_tracked_sizes ok |
+| test_hip_alloc_cache, `WARP_ENABLE_HIP_ALLOC_CACHE=0` | Ran 11, OK (skipped=10, "Requires the allocation cache"); test_switch ok |
+| test_hip_alloc_cache looped 40 times beside `-p test_large.py` looping in another process, cache on | **40 of 40 OK**; every iteration overlapped a test_large run (2 runs, 17 OK each); iteration times 2.2 to 19.2 s |
+| same loop, 30 times, cache off | 30 of 30 OK (test_large 1 run, OK) |
+| control: the `0fb695ee` file run directly (`python -I <file>`) 30 times beside test_large | 18 OK, **12 FAILED, all test_miss_and_release_during_capture** (F1 reproduced) |
+| the fixed file run the same way, 30 times beside test_large | 30 of 30 OK |
+| control, `-k test_miss_and_release_during_capture` alone, 20 times beside test_large | 20 of 20 OK: the race needs the earlier cases' queued work, so single-case runs do not reproduce it |
+| test_mempool, cache on / off | Ran 9, OK (skipped=2) / same |
+| test_allocation_tracker, cache on / off | Ran 34, OK / same |
+| test_graph, cache on / off | Ran 45, OK (skipped=7) / same |
+| test_streams, cache on / off | Ran 30, OK (skipped=3) / same; 7 `Warp CUDA error 906` lines each, the expected refusals |
+
+### CUDA path, for the coordinator
+F2 changes only `warp.cu` 1154 (was 1154-1155), inside `#if WP_ENABLE_HIP` (1151-1159). The other changed file is a Python test whose cases skip on CUDA. The CUDA arm of every unit is unchanged apart from `__LINE__` values; "CUDA compile check (mi355), 0fb695ee" otherwise still describes it.
+
+### Stage
+`ported` after `advance-head 68bad3ab`. Next: review of `0fb695ee..68bad3ab`, then the five Linux revalidations (test_peer_access on a two-GPU host), as session 11 lists.
+
+### Cleanup
+Removed the build outputs in the clone (`git clean -fdX`), the wheel, kernel caches and uv cache under `agent_space/`; the clone stays at `68bad3ab` with no modified tracked file.

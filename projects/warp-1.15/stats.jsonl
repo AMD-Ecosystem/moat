@@ -378,3 +378,19 @@
 {"kind":"phase","ts":"2026-12-02T01:57:23Z","phase":"test","seconds":2.1,"exit":0,"cmd":"timeout 3000 /var/lib/jenkins/fleet/jobs/mi355-20261201-174841-warp115-reviewer8/venv/bin/python -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
 {"kind":"phase","ts":"2026-12-02T02:07:34Z","phase":"test","seconds":519.382,"exit":1,"cmd":"timeout 3000 /var/lib/jenkins/fleet/jobs/mi355-20261201-174841-warp115-reviewer8/venv/bin/python -m warp.tests -s autodetect"}
 {"kind":"session","ts":"2026-12-02T02:16:58Z","epoch":1796177818.782056,"event":"end","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-02T02:25:21Z","phase":"compile","seconds":0.007,"exit":2,"cmd":"python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/mi355-20261201-181844-warp115-porter12/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx950 -j 64 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-02T02:26:13Z","phase":"compile","seconds":45.075,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261201-181844-warp115-porter12/moat/projects/warp-1.15/src && python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/mi355-20261201-181844-warp115-porter12/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx950 -j 64 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-02T02:26:20Z","phase":"compile","seconds":2.844,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261201-181844-warp115-porter12/moat/projects/warp-1.15/src && python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o /var/lib/jenkins/fleet/jobs/mi355-20261201-181844-warp115-porter12/moat/agent_space/wheel"}
+{"kind":"phase","ts":"2026-12-02T02:26:31Z","phase":"test","seconds":3.271,"exit":0,"cmd":"agent_space/s/run.sh a1 -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T02:32:08Z","phase":"test","seconds":321.825,"exit":0,"cmd":"agent_space/s/loop.sh on 40"}
+{"kind":"phase","ts":"2026-12-02T02:32:27Z","phase":"test","seconds":2.212,"exit":0,"cmd":"agent_space/s/run.sh off1 -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-02T02:35:09Z","phase":"test","seconds":161.912,"exit":0,"cmd":"agent_space/s/loop.sh off 30"}
+{"kind":"phase","ts":"2026-12-02T02:43:38Z","phase":"test","seconds":160.865,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261201-181844-warp115-porter12/moat/agent_space/s/ctlfix.sh"}
+{"kind":"phase","ts":"2026-12-02T02:43:46Z","phase":"test","seconds":1.114,"exit":0,"cmd":"agent_space/s/run.sh test_mempool_on -s autodetect -p test_mempool.py"}
+{"kind":"phase","ts":"2026-12-02T02:43:47Z","phase":"test","seconds":1.32,"exit":0,"cmd":"agent_space/s/run.sh test_allocation_tracker_on -s autodetect -p test_allocation_tracker.py"}
+{"kind":"phase","ts":"2026-12-02T02:43:55Z","phase":"test","seconds":7.185,"exit":0,"cmd":"agent_space/s/run.sh test_graph_on -s autodetect -p test_graph.py"}
+{"kind":"phase","ts":"2026-12-02T02:43:59Z","phase":"test","seconds":4.2,"exit":0,"cmd":"agent_space/s/run.sh test_streams_on -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-02T02:44:00Z","phase":"test","seconds":1.096,"exit":0,"cmd":"agent_space/s/run.sh test_mempool_off -s autodetect -p test_mempool.py"}
+{"kind":"phase","ts":"2026-12-02T02:44:02Z","phase":"test","seconds":1.361,"exit":0,"cmd":"agent_space/s/run.sh test_allocation_tracker_off -s autodetect -p test_allocation_tracker.py"}
+{"kind":"phase","ts":"2026-12-02T02:44:09Z","phase":"test","seconds":7.467,"exit":0,"cmd":"agent_space/s/run.sh test_graph_off -s autodetect -p test_graph.py"}
+{"kind":"phase","ts":"2026-12-02T02:44:13Z","phase":"test","seconds":3.626,"exit":0,"cmd":"agent_space/s/run.sh test_streams_off -s autodetect -p test_streams.py"}
