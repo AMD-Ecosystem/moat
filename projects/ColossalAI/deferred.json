@@ -25,7 +25,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T23:12:27Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:07:54Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "colossalai-softmax-missing-sk-multiple-of-4",
@@ -38,7 +43,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T23:12:27Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:07:53Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "colossalai-cpu-adam-fp16-test-unseeded",
@@ -51,7 +61,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T23:12:27Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:07:52Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "colossalai-gemma4-cpu-ddp-equivalence-host-dependent",
@@ -64,7 +79,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-24T05:39:28Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:07:53Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "flash-attn-2.8.3-triton-amd-bwd-dout-strides",
@@ -78,7 +98,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-24T05:39:28Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:07:55Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
     },
     {
       "id": "rocm-10.2-profiler-spawned-child-no-gpu-trace",
