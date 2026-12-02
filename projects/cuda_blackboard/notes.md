@@ -1161,3 +1161,9 @@ colcon build --event-handlers console_direct+ --packages-select cbb_consumer --c
    - `find_package(CUDAToolkit REQUIRED)` after the dependencies (`Found CUDAToolkit: ... (found version "12.8.93")`): rc 1, deferred, "(CUDAToolkit_FOUND)".
 
 Not done here: the linux-gfx1201 revalidation at de6abeb, the squash and its carry-forward, and Jeff's items under "Then, for Jeff". With this pass, the squash draft's CUDA 12.8 sentence ("With CUDA 12.8 the same colcon build takes the CUDA branch and compiles with no warnings.") is backed at de6abeb.
+
+## Jeff Daily's rulings of 2026-12-02 on the backend-check questions at de6abeb
+
+- Q1 (a): the CUDA install's check keeps reacting to the HIP-selection option, for consistency with autoware_cuda_utils. Jeff asked whether the name `AUTOWARE_CUDA_USE_HIP` is confusing and whether a name such as `AUTOWARE_HIP` was considered; the name is open (it is shared with autoware_cuda and autoware_universe, none of which is upstream yet).
+- Q2 (b): cuda_blackboard gets its own HIP-selection option for a host with both toolkits (another porter round), with the same name and behavior as autoware_cuda_utils' option.
+- Q3 (the shared known limits) and Q4 (the squash message) are not ruled yet; the squash waits for the Q2 round.
