@@ -221,7 +221,7 @@
       "id": "hip-graph-alloc-placed-on-graph-device",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Per jeff Daily's ruling 6, a HIP-only Warp guard (a RuntimeError instead of the crash) is on the fork in 83e92257 (porting session 17, landed in session 18). Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+      "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Per jeff Daily's ruling 6, a HIP-only Warp guard raises a RuntimeError instead of the crash (83e92257), narrowed in 5f4ca527 to pairs without peer access (wp.is_peer_access_supported false); on peer-capable pairs (two MI355X) the copy runs and is correct, with peer access enabled or not. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
       "refs": [
         "projects/warp-1.15/notes.md#investigation-test_async-graph-copies-segfault-on-two-gpus-without-peer-access-gfx1201",
         "projects/warp-1.15/notes.md#porting-session-17"
@@ -242,6 +242,12 @@
           "by": "porter (session 18)",
           "at": "2026-12-03T00:16:32Z",
           "reason": "the guard is now on the fork (83e92257); the old text said it was prepared but not yet pushed"
+        },
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Per jeff Daily's ruling 6, a HIP-only Warp guard (a RuntimeError instead of the crash) is on the fork in 83e92257 (porting session 17, landed in session 18). Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 19)",
+          "at": "2026-12-03T01:04:33Z",
+          "reason": "the guard was narrowed in 5f4ca527 to device pairs without peer access; the old text implied it refuses the copy on every HIP host"
         }
       ]
     }
