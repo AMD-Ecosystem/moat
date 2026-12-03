@@ -108,3 +108,8 @@ Findings the porter needs (details in plan.md):
 - Question 1, nvImageCodec GPU DICOM decoding: **now**, option (b). Write a rocJPEG-backed pydicom decoder plugin for the baseline-JPEG transfer syntax; the other syntaxes stay on the CPU, named as a CPU fallback. Linux only. Deferral `monai-nvimgcodec-dicom-to-rocjpeg` ruled now.
 - Question 2, kvikio GPUDirect Storage: **now**, option (c). Give MONAI a `torch.cuda.gds` (hipFile) backend for `GDSDataset` and the readers' `to_gpu` option. Deferral `monai-kvikio-gds-to-hipfile` ruled now.
 - Question 3 (overlap with the AMD team's #9161/#9290) is still open; the project stays in `planning` until it is answered.
+
+## Ruling 2026-12-03 (jeffdaily): planner question 3
+
+- Question 3, overlap with the AMD team's upstream work: **option (a), stay clear.** Both PRs have since merged upstream: #9290 (HIP version in `print_config`/`check_env`, 2026-11-23) and #9161 (`hipcim`, `amd_cupy`, `all_amd` extras, `Dockerfile.rocm` from `print_dependencies.py all_amd`, a ROCm section in `docs/source/installation.md`, 2026-12-02; closes #9285). The port does not touch the extras, version reporting or `Dockerfile.rocm`. Move the port base to an upstream `dev` tip that contains both merges. The only permitted overlap is adding install notes for the two new GPU paths (rocJPEG DICOM decoding, `torch.cuda.gds`) to the ROCm installation section, if they need any.
+- With questions 1-3 answered, nothing else holds the project in `planning`.
