@@ -7,7 +7,7 @@
   "priority": 4.792,
   "ext_type": "unknown",
   "adopted_at": "2026-05-30T00:36:13Z",
-  "updated_at": "2026-11-23T21:23:48Z",
+  "updated_at": "2026-12-03T23:35:52Z",
   "head_sha": "091056d7eff6e385a2684be4aa6c9c1fcec55426",
   "depends_on": [
     "STRUMPACK"
@@ -133,10 +133,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "df10bfe",
+      "validated_sha": "091056d7eff6e385a2684be4aa6c9c1fcec55426",
       "started_at": null,
-      "completed_at": "2026-06-23T21:32:38Z",
-      "updated_at": "2026-06-23T21:32:38Z",
+      "completed_at": "2026-12-03T23:35:52Z",
+      "updated_at": "2026-12-03T23:35:52Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -150,12 +150,9 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "carry_forward": {
-        "to": "df10bfe",
-        "method": "source-class",
-        "detail": "CMake default-path change (drop gfx90a pin, rely on project(LANGUAGES HIP) auto-detect); explicit -D builds byte-identical",
-        "at": "2026-06-23T21:32:38Z"
-      }
+      "validated_prior": [
+        "df10bfe"
+      ]
     },
     "linux-gfx942": {
       "blocked": false,
