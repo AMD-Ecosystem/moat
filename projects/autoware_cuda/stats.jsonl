@@ -124,3 +124,13 @@
 {"kind":"phase","ts":"2026-12-03T21:18:47Z","phase":"cuda-compile","seconds":18.181,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh b60c8d7"}
 {"kind":"phase","ts":"2026-12-03T21:19:05Z","phase":"cuda-compile","seconds":18.383,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh fafc0a1"}
 {"kind":"session","ts":"2026-12-03T21:25:32Z","epoch":1796333132.508279,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-03T21:06:02Z","epoch":1796331962.511033,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-03T21:20:43Z","phase":"compile","seconds":513.524,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/scripts/build_lint.sh"}
+{"kind":"phase","ts":"2026-12-03T21:51:35Z","phase":"compile","seconds":2708.743,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/scripts/build_ros2.sh"}
+{"kind":"phase","ts":"2026-12-03T22:21:39Z","phase":"compile","seconds":4533.063,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/scripts/build_mgx.sh"}
+{"kind":"phase","ts":"2026-12-03T22:22:29Z","phase":"compile","seconds":30.636,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/scripts/validate.sh"}
+{"kind":"phase","ts":"2026-12-03T22:28:24Z","phase":"test","seconds":349.409,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/scripts/validate_test.sh"}
+{"kind":"phase","ts":"2026-12-03T22:29:25Z","phase":"compile","seconds":29.209,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/scripts/validate.sh"}
+{"kind":"phase","ts":"2026-12-03T22:34:18Z","phase":"test","seconds":293.749,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/scripts/validate_test.sh"}
+{"kind":"phase","ts":"2026-12-03T22:39:32Z","phase":"test","seconds":6.863,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/census/run.sh /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/census/census/nout.txt /var/lib/jenkins/fleet/jobs/rx7900-20261203-125126-val2-autoware-cuda-w32-prompt/val/census"}
+{"kind":"session","ts":"2026-12-03T22:41:12Z","epoch":1796337672.026991,"event":"end","platform":"linux-gfx1100"}

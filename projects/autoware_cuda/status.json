@@ -8,10 +8,9 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-03T21:25:32Z",
+  "updated_at": "2026-12-03T22:41:11Z",
   "head_sha": "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
   "depends_on": [],
-  "porting": null,
   "waivers": {
     "windows": {
       "reason": "Linux-only ROS 2 packages (ament/colcon, rclcpp, autoware_cmake, Ubuntu-targeted Autoware stack); no ROS 2 Autoware toolchain on Windows. Same ground as the windows waiver Jeff Daily approved for autoware_universe, whose hard dependency this is.",
@@ -44,6 +43,54 @@
       },
       "last_agent": "intake"
     },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
+      "failed_sha": null,
+      "started_at": "2026-11-23T22:51:19Z",
+      "completed_at": "2026-12-03T20:49:27Z",
+      "updated_at": "2026-12-03T20:49:27Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "completed"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-03T22:41:11Z",
+      "updated_at": "2026-12-03T22:41:11Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator"
+    },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
@@ -70,30 +117,6 @@
       "validated_prior": [
         "992d7034b5396900593126e8f19a1982ae7bc682"
       ]
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
-      "failed_sha": null,
-      "started_at": "2026-11-23T22:51:19Z",
-      "completed_at": "2026-12-03T20:49:27Z",
-      "updated_at": "2026-12-03T20:49:27Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator",
-      "state": "completed"
     }
   },
   "license_spdx": "Apache-2.0",
