@@ -6,9 +6,9 @@
   "fork_default_branch": "release-1.15",
   "priority": 0.0,
   "ext_type": "python-build-nvrtc",
-  "stage": "ported",
+  "stage": "reviewing",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-12-03T00:16:11Z",
+  "updated_at": "2026-12-03T00:22:56Z",
   "head_sha": "83e922571174f4e1fa5fac56d6f128f035a39bb3",
   "depends_on": [
     "warp-1.14"
@@ -108,7 +108,7 @@
       "failed_sha": null,
       "started_at": "2026-12-02T02:23:21Z",
       "completed_at": "2026-12-02T09:28:19Z",
-      "updated_at": "2026-12-03T00:16:10Z",
+      "updated_at": "2026-12-03T00:22:56Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -129,7 +129,7 @@
         "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
         "5d56718015a83b240f45eb9b61fffddb398fa70c"
       ],
-      "last_agent": "porter"
+      "last_agent": "reviewer"
     },
     "linux-gfx90a": {
       "blocked": false,
@@ -201,5 +201,9 @@
     "at": "2026-12-03T00:16:10Z"
   },
   "reviewed_sha": "3a31d7ceea77e79d72af5a8ad91adcd0bf070edf",
-  "porting": null
+  "porting": {
+    "arch": "linux-gfx950",
+    "since": "2026-12-03T00:22:56Z",
+    "holder": "41b4d8b382ea"
+  }
 }
