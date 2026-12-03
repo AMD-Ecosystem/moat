@@ -177,7 +177,7 @@
     },
     {
       "id": "native:vendor-blas",
-      "how": "hipBLAS probe on HIP; CUDA-only loader and Blackwell checks skipped; opt-in on HIP (default off, hipMalloc 719 after 6-8 native sessions per process) (f4f9d02f, 8171305b)"
+      "how": "hipBLAS probe on HIP; CUDA-only loader and Blackwell checks skipped (f4f9d02f); opt-in on HIP (8171305b), whose stated reason (hipMalloc 719 after 6-8 native sessions) round 2 disproved: native libraries were not running in the failing runs; whether to keep the opt-in is Jeff's open question"
     },
     {
       "id": "native:sdpa-attention",
@@ -225,7 +225,7 @@
     },
     {
       "id": "tests:class-a",
-      "how": "HIP cases in TornadoDevicesTest, CudaGraphDefaultTest, NativeLibrarySupportTest, Fp16KeyValueSupportTest; 987 run, 0 fail"
+      "how": "HIP cases in TornadoDevicesTest, CudaGraphDefaultTest, NativeLibrarySupportTest, Fp16KeyValueSupportTest, PlanSupportTest; 990 run, 0 fail, 1 skipped at 88b4c09a"
     },
     {
       "id": "tests:class-b",

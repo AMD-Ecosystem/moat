@@ -209,9 +209,9 @@ One `./jitllm run --gpu --hip --no-native-libraries --print-kernel` F16 run died
 
 TornadoVM 8.2.0's default HIP compiler flags let hipRTC contract `a*b+c` into fused multiply-adds; only its strict-FP mode adds `-ffp-contract=off`. Kernels that jitllm checks bit-for-bit against a Java expression then differ by an ulp: `Qwen35Q5_KDequantGemmAccelTest` (decoded halves 0xd449 vs 0xd44a) and `Qwen35MMAQ5_KPairedParityAccelTest` fail on unmodified upstream with HIP as well, and **both pass with `-Dtornado.hip.compiler.flags=-ffp-contract=off`**. The same flag also brings `FacadeParityAccelTest` (GPU) and the prepacked Llama Q4_0 batched parity (min cosine 0.99950) back inside their bounds; it does not fix Gemma 4 packed Q4_0 (8.7%), the two FP16-KV precision cases or lowered Q8_0. Whether TornadoVM's HIP default should stop contracting (as its CUDA path evidently does for these tests), or jitllm's launcher and `accel-tests` argLine should pass the flag, is a decision for Jeff; nothing in this port sets it. If the default changes, the Q4_0 prepacking withholding can likely be dropped (re-measure first).
 
-## Lesson for cuda-to-rocm: hipRTC contracts multiply-adds by default
+## Lesson for cuda-to-rocm: hipRTC contracts by default, as NVRTC does
 
-Reference file: `faults-numerics.md`. A runtime-compiled HIP kernel (hipRTC) is built with floating-point contraction on unless the caller passes `-ffp-contract=off`, so `a*b+c` becomes one fused multiply-add with a single rounding. Code whose tests compare device results bit-for-bit (or at one-ulp tolerances on halves) against a host expression then fails on AMD while the same kernel passes elsewhere, and model-level parity drifts. Symptom: one-ulp differences in FP16 conversions of computed values, "N outputs differ" in paired-kernel tests. Check by recompiling with `-ffp-contract=off`; decide per project whether the reference or the compile flags should change. (jitllm on TornadoVM 8.2.0, ROCm 10.2, MI300X, 2026-12.)
+Corrected in place by the review of 2026-12-03 (the first version said hipRTC's default contraction is why a kernel fails on AMD and passes elsewhere; NVRTC also defaults to `--fmad=true`, and the jitllm failures came from contraction across the float-to-half conversion, the next lesson). Reference file: `faults-numerics.md`, append to the first entry of "Contraction and rounding" (which already says clang and nvcc/NVRTC both contract by default). Text to add: "hipRTC uses the same default as offline clang (contraction on, `#pragma clang fp contract` honored), so a JIT that passes no options contracts as NVRTC's `--fmad=true` does; pass `-ffp-contract=off` to hipRTC wherever the CUDA side passes `--fmad=false`." (jitllm on TornadoVM 8.2.0, ROCm 10.2, hipRTC driven directly with and without the option, gfx942 ISA compared, 2026-12.)
 
 ## Lesson for moat-porting: running a Maven/surefire GPU suite one class per invocation
 
@@ -369,6 +369,112 @@ Qwen3.5 NaN (not touched): the flag does not change it. The same NaN / one-token
 2. The 719's delivery: no fix is needed anywhere; the cause was a device state after a GPU hang, and native libraries were never running when it struck. Drop the 8171305b HIP opt-in (native libraries on by default on HIP as on CUDA, prefill 3767 vs about 690 tok/s on the CLI for Llama F16), or keep it opt-in? Separately, file the `HIPContext.createBuffer` "exceeds available device memory" mislabel for 719 upstream with TornadoVM?
 3. gpt-oss: enabled (88b4c09a). Free-running agreement is 13 of 63 tokens at a 0.018-logit tie (63/63 under the flag); accept as the one-off check, or ask for another prompt?
 
-## Lesson for cuda-to-rocm: gfx9 folds a multiply and a conversion to half into one rounding, even with `-ffp-contract=off`
+## Lesson for cuda-to-rocm: the half-conversion fold also fires on a plain product, under -ffp-contract=off
 
-Reference file: `faults-numerics.md`, next to the hipRTC contraction lesson. On gfx942 (ROCm 10.2, hipRTC and clang alike), `__float2half_rn(a * b)` compiles to `v_fma_mixlo_f16 a, b, -0`, which rounds the exact product once, directly to half; `__float2half_rn(fmaf(a, b, c))` and, under default contraction, `__float2half_rn(a * b - c)` become `v_fma_mixlo_f16` too. A host (or CUDA) reference rounds to float first and then to half, so a small fraction of values (5 of 393,216 in one jitllm test) differ by one half ulp, exactly at the ties of the second rounding. `-ffp-contract=off` removes the contracted `a*b - c` case but not the plain multiply-then-convert fold. Symptom: bit-exact half outputs failing by one ulp (0x368c vs 0x368b) that survive `-ffp-contract=off`. Check: disassemble the code object (`llvm-objdump -d --mcpu=gfx942`) and look for `v_fma_mix*` feeding the half store; a reference that wants double rounding must keep the f32 result opaque to the backend (or the comparison must allow one half ulp). (jitllm on TornadoVM 8.2.0, `Qwen35SwiGLUFP16AccelTest`, MI300X, 2026-12.)
+Corrected in place by the review of 2026-12-03 (the first version said "gfx9", attributed the "5 of 393,216" figure, which belongs to the contracted `a*b - c` Q5_K case that `-ffp-contract=off` fixes, to the plain-multiply case, and wrote "one half ulp" for one f16 ulp). Reference file: `faults-numerics.md`, merge into the existing entry "AMDGPU can fold a float-to-half conversion into the preceding fma" (CV-CUDA), which already has the asm workaround. Text to add: "The fold also fires on a plain product: `__float2half_rn(a * b)` becomes `v_fma_mixlo_f16 a, b, neg(0)` on every target with FMA_MIX (gfx906 through gfx950, gfx10.3, gfx11, gfx12; not gfx900, which has only mad_mix), under `-ffp-contract=off`, `#pragma clang fp contract(off)` and `__fmul_rn` alike, through hipcc and hipRTC; the LLVM IR carries no `contract` flag, so it is the backend. About 5e-5 of random products round differently (1765 of 35,651,584 halves in jitllm's SwiGLU FP16 test). `-ffp-contract=off` removes only the contracted `a * b - c` form; the empty asm above keeps both roundings for both." Evidence: review fact-check of 2026-12-03, AMD clang 24.0.0git (ROCm/llvm-project bdc35841c97f, ROCm 10.2.0 TheRock wheels), `hipcc --offload-arch=<gfx> --cuda-device-only -O3 -S` and hipRTC via `libhiprtc.so.7`, IR from `-emit-llvm`; CPU-only compiles, no GPU. A reduced LLVM AMDGPU issue (fptrunc(fmul) selected into a single-rounding mix instruction with no fast-math flags) is a candidate for Jeff.
+
+## Review 2026-12-03 (linux-gfx942, reviewer; fork `moat-port` 88b4c09a vs `main` a7bccaf4)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode over the whole delta (10 commits, 41 files, +579/-108). The same host ran both porter rounds, so every finding below was checked by one of four independent child agents (CUDA/CPU selection; withholdings against the recorded evidence; FMA citations, compiles and lessons; MMA grant, reflection and upstream drift), and I spot-checked their key claims myself. TornadoVM read at v8.2.0 `da4cd10a` (fresh clone, `agent_space/tvm-8.2.0`). No GPU was used and nothing was validated; nothing was pushed to the fork. Gates: `utils/jargon.py --port jitllm` clean, `moatlib.py audit-commits jitllm` OK, `git status --porcelain` clean, no trailer, `moat-port..origin/main` = 0.
+
+### Summary
+
+The port gives a TornadoVM HIP device a `BackendId.HIP`, architecture-exact matrix-core grants and the warp-shuffle, packed-int8 and vendor-library paths, with eight HIP-only withholdings. **Verdict: Request Changes.** The CUDA/CPU selection is unchanged and the grant rule is exact, but three withholding comments state reasons the recorded evidence contradicts, recorded open numerics sit on paths the port turns on by default, and the commit Test Plans and docs claim more than was measured.
+
+### Port correctness
+
+1. **`NativeLibrarySupport.java:76-81`: the comment gives a cause that round 2 disproved.** It says six to eight native-library sessions make the next `hipMalloc` fail with 719. Round 2 section 3 showed that native libraries were not running in those runs. The child agent confirmed this in code: `NativeLibrarySupport.defaultFor` is reached only through `DeviceDefaultPolicy.resolve`, which is called from `LocalModels.java:128`, `JitllmBench.java:298` and `DeviceDefaultPolicyFitAccelTest`, never from `GoldenCapture`. Whatever Jeff rules (question 2 below), this comment has to go. If the opt-in stays, it needs a reason that is actually recorded, and none is.
+2. **`Qwen35PlanProvider.java:123-127`: "over the FP32 cache it is right" is not backed by the records.** The FP16-cache failure is intermittent and shows up in both FMA modes (round 2 W8 rows). No FP32-cache run of `Qwen35BatchedLifecycleAccelTest` is recorded. The FP32 cache has its own NaN (finding 4). Reword the comment to describe the intermittent NaN or single-token answer that was observed. As a consequence, the HIP branch added at `Qwen35FFNLayers.java:1089` (split-KV, which needs `fp16Kv()`) is unreachable through normal admission. Its javadoc ("Restricted to CUDA and HIP ... where this was measured") and the launcher's `--split-kv-attention` help text ("CUDA or HIP with an FP16 KV cache", `jitllm:801`) overstate what it does for qwen35.
+3. **`GranitePlanProvider.java:110-116`: the evidence does not single out the native path.** The 0.0125 is one narrow cell (560 tokens) measured without the flag. Round 2 1c records that the JIT FP16 cache reads 0.016 at 640 tokens, which is worse than the native path being withheld. The JIT path "passes" only because `NarrowChunkPrefillParity.java:376-397` enforces the narrow-cell bound only when the full width passes. Upstream already accepts 0.0108 for this cell on MLX (`NarrowChunkPrefillParity.java:111-120`). The comment also says "with an FP16 cache", but the code removes F16 native under every cache. Either measure native and JIT on the same cells and withhold only the path that actually misses, or drop this withholding. The matching a5be95ed sentence ("its FP16 cache on the JIT kernels passes") is true only by that rule.
+4. **Open numerics on paths that are on by default on HIP, with no root cause and no withholding.** The port's own rule (plan item 2, risk R7) is to withhold a failing path rather than ship it. Upstream gave HIP no tensor-core or shuffle grants, so each of these paths is new on HIP:
+   - `Qwen35SyntheticBatchPrefillParityAccelTest`: NaN at width 16, decode row 0, logit 0, in both FMA modes. The test forces `jitllm.qwen35.tensorCores=false` (`:66`), so this is the scalar batched path. The decode after it probably runs the warp kernels 1bb3e75a opened (not traced). A NaN is a defect. Root-cause it, or withhold the path that produces it.
+   - `Gemma4Q8_0BatchedPrefillParityAccelTest`: 0.037% of elements out of tolerance against a 0.01% budget (0.046% with the flag), on the batched MMA prefill.
+   - `LoweredGoldenParityAccelTest` q8_0: max abs error 0.118 against 0.083. The lowered path is opt-in, but it passes with packed activations off, and those depend on the newly granted `PACKED_INTEGER_DOT`.
+   - The seven plan-topology classes (`Qwen35GraphTopology`, `Qwen35Int8Topology` with `gemmInt8[Q4_0]` where `BlockScaledResidual` is expected, `Qwen35MmaBatchedPrefillWidth128/256`, `ResolvedPolicyReachesThePlan`, `TaskGraphChainLlama`, `Qwen35DequantGemmLifecycle`). The notes say "not root-caused". The porter has to establish whether HIP selects a different plan from what CUDA selects on the same model (a port defect) or whether these tests make a CUDA-only assumption (test debt), and record which. That distinction is exactly what the review cannot see without the analysis.
+5. **Llama Q4_0 FP16 KV (`LlamaPlanProvider.java:220-223`) is 70x worse than CUDA, and nothing records why.** HIP measures relL2 0.069. `docs/architecture/kv-cache-support.md` records 9.4e-4 for CUDA on the same `GpuFp16KvLlamaQ4AccelTest`. a5be95ed calls the four withheld paths "accumulated differences at model level, not a wrong kernel". Nothing recorded backs that, and a 70x gap on a cache precision comparison points to a wrong path rather than to accumulation. Root-cause it, or stop calling it accumulation (commit bodies stay as they are; see Commit hygiene).
+
+### Fault classes
+
+6. **`TornadoDevices.java:216-218`: the doc comment describes the dp4a mechanism wrongly.** It says TornadoVM lowers "dp4a to the packed dot-product instruction". TornadoVM 8.2.0 actually emits a plain-C helper, `tc_dp4a` (`Helpers.java:593-598`, `Intrinsics.java:187-189`). LLVM at -O3 pattern-matches that helper into `v_dot4c_i32_i8` (gfx908/90a/942/950) or `v_dot4_i32_iu8` (gfx11, gfx12), and on targets without a dot instruction it stays correct scalar code. Say that.
+
+   The rest checked clean: warp ops (`simdShuffleDown`, `simdShuffle`, `simdBroadcastFirst` and `simdSum` are the only ones `src/main` uses; all lower with width 32), no ballot or lane mask, no hardcoded 64, and the MMA list matches `TargetCaps.matrixCores()` exactly, with int8 lowering on every listed architecture.
+
+### Backward compatibility (upstream)
+
+None found. Every edited gate is exactly `CUDA || HIP`, every withholding is `BackendId.HIP`-guarded ahead of unchanged code, and the `Probe` static initializer cannot newly throw on CUDA or CPU (`TornadoDevices.current()` catches `RuntimeException | LinkageError`, `TornadoDevices.java:136-149`). Non-HIP users see only reworded refusal messages, the dev script picking `hip` on a host with `rocminfo` or `amd-smi` and no `nvidia-smi`, and HIP ranked above OpenCL in `-Paccel-tests`. All three are intended.
+
+**What a CUDA build or run on an NVIDIA host must show (this host has none).** TornadoVM 8.2.0 has no PTX generator: `tornado-drivers/ptx` holds one empty file and has no pom. Its CUDA backend is the `tc` compiler emitting CUDA C for NVRTC (`CUDACompiler.java`, `ffm/NVRTCAPI.java`), and HIP is the same compiler emitting HIP C for hipRTC. The port changes neither TornadoVM nor any compiler flag, so NVRTC selection and options are unchanged by construction. On an NVIDIA host, against a `BACKEND=cuda` 8.2.0 SDK, the following must hold:
+- Class A passes as at upstream plus the new cases (`cudaGrantsAreUnchanged` pins the cc 5.2/6.1/8.0/9.0/10.0 sets; `CudaGraphDefaultTest` pins the CUDA truth table).
+- `./jitllm run --gpu --cuda -v` prints the same banner as upstream: CUDA graphs on by default, native libraries on by default and named cuBLAS/cuDNN, the same tensor-core and FP16-KV lines.
+- `NativePrefillSupport.Probe` takes the `CuBlasLibraryProvider` and `CuDnnLibraryProvider` branches (`hip()` is false).
+- The CUDA parity classes give upstream's numbers.
+- The "test assumption" classes (category 4) and the stale `NativeLibrariesAccelTest` (category 5) fail there too, which settles them as upstream test debt.
+
+### Testing
+
+7. **Test-side CUDA-only assumptions the port left alone.** `PlanDispatchEvidence.java:636` expects split-KV only on CUDA, and it feeds the three `Qwen35Fp16KvSequenceReset*AccelTest` classes. `Qwen3DecodeDispatchAccelTest.java:114` and `Qwen35GraphTopologyAccelTest.java:1131` keep CUDA-only `assume`s. For each, either open it for HIP where the mirrored main-code gate opened, or record why it stays CUDA-only. The port did this for the two Qwen3.5 accel tests in 5b83eb1a but not for these.
+8. **Unit coverage gaps in the HIP branches the port added.** `NativeLibrarySupport.defaultFor`'s HIP early return and the HIP branch of `require()` have no unit test. `Fp16KeyValueSupportTest`'s HIP refusals assert only `isPresent()`, so a refusal for some other reason would also pass. Assert the reason names HIP.
+
+### Minimal footprint / docs
+
+9. **The docs at head say less than, or more than, the code.**
+   - `README.md:183-186` removed "the KV cache is FP32 on HIP" and put nothing in its place. Default Qwen3.5, Llama Q4_0 and Gemma 4 Q8_0 runs on HIP are now refused (`GPUL-CFG-002`) until the user passes `--fp32-kv-cache`, and the README does not say so.
+   - `docs/architecture/models-and-backends.md:164-166` ("The warp-shuffle families (... FP16 key/value ...) run on HIP as on CUDA") overstates this.
+   - The per-backend table (`models-and-backends.md:315-322`) still has no HIP column, which 4061dab3's body implies it gained.
+   - `docs/architecture/kv-cache-support.md` has no HIP rows, although its own rule (line 8) is that FP16 is supported only where a comparison against FP32 backs it, and FP16 is now the HIP default for every family not withheld.
+   - `README.md:44` ("batched prefill on tensor cores (CUDA)") is stale.
+
+### Build system / branch currency
+
+10. **Upstream `main` is 11 commits past the fork mirror** (fedc4872 through ece6b624). There is no file overlap with the port, and `git merge-tree --write-tree moat-port upstream/main` is clean. One of them still changes HIP behavior: fedc4872 adds a Granite FP16-cache lane split-KV path gated on `SHUFFLE_REDUCED_FP16_GEMV`, which this port grants on HIP. So after the port fixes, fast-forward the mirror (`moatlib.py mirror-branch jitllm`) and merge it into `moat-port` before validation (a merge, not a rebase). Then rerun the Granite FP16-KV parity classes on HIP.
+
+### Commit hygiene
+
+11. **Commit messages claim more than was measured at 88b4c09a.**
+   - Seven of ten Test Plans list `./mvnw verify -Paccel-tests` (fadbe716, 1bb3e75a, f4f9d02f, 4061dab3, 8171305b, a5be95ed, 5b83eb1a). The notes ("Class B harness note") record that this command dies before any test with `NoClassDefFoundError`. The suite was actually run one class per Maven invocation, and 46 of 268 classes fail. No commit says so.
+   - 5b83eb1a's Test Plan `-Dtest=Qwen35BatchedLifecycleAccelTest` fails at its own head, because the class is an intended refusal there.
+   - a5be95ed's "while every other family passes the same tests" is contradicted by the Class B failure list.
+   - 8171305b's native-library paragraph is disproved (finding 1).
+   - 5b83eb1a's "-Djitllm.kvcache.fp32=true answers correctly" is unbacked (finding 2).
+   - The rules forbid amending or force-pushing these commits. Two remedies: the next porter commit's body states each correction, and the upstream PR body, when drafted, claims only what is measured and gives the real test procedure and its counts. Whether to rewrite the branch history before publication instead (`moat-port` has no upstream PR yet) is Jeff's call, not an agent's.
+
+There is no PR draft in the records yet, so there was none to check. The first draft must not carry any of the claims above.
+
+### Records corrected in place by this review (no stop)
+
+- Both `## Lesson for cuda-to-rocm` sections were rewritten above. Lesson 1 had the cause wrong: NVRTC also defaults to `--fmad=true` (NVRTC 12.9.86 PTX checked), and `faults-numerics.md` already says both compilers contract. Lesson 2's mechanism is right, but it attributed the "5 of 393,216" figure to the wrong case (that figure is the Q5_K `a*b - c` case the flag fixes; the plain-multiply case is 1765 of 35,651,584), said "gfx9" where the fold fires on every FMA_MIX target from gfx906 through gfx12 but not gfx900, and wrote "one half ulp" for one f16 ulp. Both are now written as merges into existing `faults-numerics.md` entries.
+- `surface.json`: `native:vendor-blas` no longer gives the disproved 719 reason, and `tests:class-a` reads 990/0/1 at 88b4c09a (it said 987).
+- Round 2's question 1 said the flag fixes "four bit-exact test failures". `FacadeParityAccelTest` compares text, so it is three bit-exact failures plus one text comparison.
+- Round 1's "as its CUDA path evidently does" (FMA paragraph) is superseded by round 2 section 1a: CUDA contracts too, but in f32, and `Qwen35Q5_KDequantGemmAccelTest` accepts the f32-FMA result (`got != wantSeparate && got != wantFma`, `:233`).
+
+### Fact-check results that confirm the records (for the next reader)
+
+- Every TornadoVM file:line in round 2 section 1a is valid at `da4cd10a`. Two small additions: a shared product is first duplicated per use, then each add-fed copy becomes `fmaf`; and the strict plan also adds `-ffp-contract=off` / `--fmad=false` (`CompilerFlags.forPlan:119-121`).
+- Recompiled CPU-only with ROCm 10.2.0 (AMD clang 24.0.0git bdc35841c97f, the porter's compiler) through hipcc and hipRTC:
+  - `__float2half_rn(s*q - m)` gives `v_fma_mixlo_f16` by default and `v_mul_f32`/`v_sub_f32`/`v_cvt_f16_f32` under `-ffp-contract=off`.
+  - `__float2half_rn(a*b)` gives `v_fma_mixlo_f16 ..., neg(0)` under every mode, including the pragma and `__fmul_rn`. The IR has no fast-math flags, so it is a backend selection.
+  - `asm("" : "+v"(x))` restores both roundings.
+  - The -68.593746185302734375 example (0xd449 vs 0xd44a) is arithmetically right.
+- `hipArchitecture` reflection: `HIPTargetDevice` is a public interface in an exported package (`module-info.java:27`), `HIPTornadoDevice.getPhysicalDevice()` returns it, and `getArchitecture()` returns the name with suffixes already stripped (`HIPDriverAPI.java:739-740`). Every failure yields "", which grants no MMA.
+- The `HIPContext.createBuffer` mislabel is real: `HIPContext.java:594-596` reports any nonzero `hipMalloc` status as "exceeds available device memory".
+
+### Recommendation
+
+**Request Changes.** Findings 1-11 go to the porter. Findings 1 and 2 depend partly on Jeff's question 2, and findings 4 and 5 need analysis, not new withholdings, wherever a root cause can be found.
+
+### Jeff's three open questions, restated with what this review learned
+
+1. **Where the FMA contraction flag lives (TornadoVM HIP default, a jitllm setting, or neither).**
+   - NVRTC contracts by default as well. CUDA passes these tests because it contracts in f32 and converts to half separately, and the jitllm Q5_K test explicitly accepts the f32-FMA result. So `-ffp-contract=off` is stricter than CUDA's behavior, not a match for it. It still measured no cost (F16 prefill 2099.7 vs 2102.7 tok/s, decode 193.6 vs 191.1).
+   - It also does not reach the plain-multiply fold, which this review confirmed is an AMDGPU backend selection that ignores fast-math flags, on gfx906 through gfx12. No compiler flag removes it. The remedies are TornadoVM emitting an opaque float before `__float2half_rn` on HIP (the empty asm), or an LLVM fix. A reduced reproducer exists (`agent_space/fmacheck/k.hip`, container-local), which supports drafting an LLVM AMDGPU issue for Jeff.
+   - Three withheld or open cases got worse under the flag: W3 Gemma 4 packed Q4_0 7.06% -> 8.75%, W6 Gemma 4 Q8_0 native 4.22% -> 5.56%, LoweredGolden q8_0 0.118 -> 0.128. The flag is therefore not a uniform improvement. It removes exactly one withholding (W2, Q4_0 prepacking) and four test failures.
+   - Because the difference comes from the HIP device compiler and TornadoVM already owns the matching CUDA option (`tornado.enable.fma`), a TornadoVM-side change fits better than a jitllm launcher flag. That is a judgment for Jeff, not a measured fact.
+2. **Dropping the 8171305b native-library HIP opt-in, and reporting TornadoVM's out-of-memory mislabel.**
+   - The review confirmed in code that the test harness never applies `defaultFor`. So the opt-in's only recorded reason is void, and the code comment, the 8171305b body and `surface.json` all carried it (`surface.json` is corrected).
+   - No other evidence against native-on-by-default on HIP is recorded. The family-level native withholdings (Gemma 4 Q8_0, Granite F16) stay either way, and the Granite one is itself weak (finding 3).
+   - If Jeff drops the opt-in, the porter removes `NativeLibrarySupport.java:76-81` and the README sentence. If he keeps it, the comment needs a real reason.
+   - The mislabel is confirmed at `HIPContext.java:594-596` in 8.2.0 (any nonzero status reads as out of memory, so a sticky 719 surfaces as `GPUL-MEM-001`). It is a small, self-contained TornadoVM candidate. Filing it is an upstream write and needs Jeff's approval of a draft.
+3. **gpt-oss: 13 of 63 free-running greedy tokens without the flag.**
+   - Nothing in the review contradicts the porter's reading. Teacher-forced top-1 is 62/63, the single miss is a 0.018-logit CPU near-tie, relL2 is 0.11 / cos 0.994 (the same order as jitllm's own packed Q8_0 decode bounds), and the run gives 63/63 under `-ffp-contract=off`. 88b4c09a's commit body states exactly those numbers.
+   - The gpt-oss gate change is a plain `CUDA || HIP` (`GptOssPlanProvider.java:46-62`), and CUDA selection is unchanged.
+   - Two things bear on the decision. First, the tie flips with contraction, so whether 13/63 is "accepted" is really the same question as question 1. Second, the commit's Test Plan CLI command does not show agreement: the notes record that the CLI prints no text within 64 tokens for gpt-oss, and the evidence came from an uncommitted scratch class. A second prompt would test whether 13/63 is typical. The 48-token bar Jeff set was met by DeepSeek2, not here.
