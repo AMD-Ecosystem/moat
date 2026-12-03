@@ -1578,3 +1578,44 @@ No traceback in any training, decode or CLI log. Hypotheses: conformer attention
 - **linux-gfx1100 (wave32):** the README main route verbatim with `torch[device-gfx1100]==2.15.0+rocm10.2.0` in a fresh Python 3.11 venv, then the same `val-set.sh` set including the transducer run (`rnnt`), plus the torchaudio probe; the 2.8 stack as on gfx942 if that host keeps it.
 - **nvcc host (mi355):** nothing compiled has changed on Linux since 7f23460/73d889f's CUDA check except the MSVC-only lines above; owed is a Python import and `pytest test` on a CUDA torch at d6993c4 (Porter round 9 "What the next steps must run" item 4), and optionally the `runtime/libtorch` CUDA configure to confirm the `else()` lines are inert.
 - **For Jeff:** deferral `wenet-processgroup-options-removed` can be marked done now that linux-gfx942 validated ce77a44 (Porter round 9 "For jeff"); not changed here.
+
+## CUDA no-regression check, modernize-torch d6993c4 (linux mi355 host, nvcc 12.8, fleet job `mi355-20261203-153032-nvcc-wenet-r9-prompt`, 2026-12-03)
+
+Requested by Jeff, answering the nvcc item of "Still owed elsewhere at ce77a44". Not a porter round: no lock, no stage change, nothing changed in or pushed to the fork (`moat-port` re-read at ce77a44, `modernize-torch` at d6993c4). **No NVIDIA GPU on this host** (no `/dev/nvidia*`, no `nvidia-smi`; only the CUDA 12.8 toolkit), so `torch.cuda.is_available()` is False and everything below is import, CPU pytest, and compile/link/CPU unit tests. CUDA run time of wenet and of `decoder_main`: **cuda-not-validated**.
+
+**Verdict: no CUDA regression at d6993c4.** On the newest cu128 torch pytorch.org has, `import wenet` works and `pytest test` gives the same 79 passed, 1 skipped, 1 failed as the gfx942 torch 2.15 run, while upstream be6ad97 cannot even collect its tests on that torch. The `runtime/libtorch` CUDA build is identical between be6ad97 and d6993c4 (compile database, compile and link lines, cache, warnings), so the two `/std:c++17` lines are inert on Linux. No fix proposed.
+
+Toolchain and environment: `/usr/local/cuda-12.8` (nvcc V12.8.93), gcc/g++ 13.3.0-6ubuntu2~24.04.1, CMake 3.31.6 (`$FLEET_VENV/bin/cmake`), PATH = `$FLEET_VENV/bin:<job>/bin:/usr/local/cuda-12.8/bin:/usr/bin:/bin`, `CUDA_HOME=/usr/local/cuda-12.8`, `ulimit -c 0`, `OMP_NUM_THREADS=16`, PYTHONPATH unset for every wenet process. Fresh clone of AMD-Ecosystem/wenet with worktrees `<job>/work/mt` (d6993c4) and `<job>/work/base` (be6ad97); both `git status --porcelain` empty afterwards.
+
+### Python: torch 2.11.0+cu128 in `$FLEET_VENV` (Python 3.11.17)
+
+torch choice: requirements.txt at d6993c4 says `torch>=2.1.2`, `torchaudio>=2.1.2` (setup.py `>=1.13.0`/`>=0.13.0`), and the PR exists to make current torch work, so the newest cp311 cu128 pair on `https://download.pytorch.org/whl/cu128` was used: **torch 2.11.0+cu128, torchaudio 2.11.0+cu128** (with triton 3.6.0 and the `nvidia-*-cu12` wheels torch pins; log `<job>/logs/install-torch.log`). This covers both breaks the PR fixes (torch >= 2.10 `Union` import, torchaudio >= 2.9 without `info`/`sox_effects`). Then requirements.txt's runtime packages (lint pins left out): Pillow, pyyaml, sentencepiece, tensorboard, tensorboardX, textgrid, tqdm, deepspeed 0.20.2, librosa 0.11.0, soundfile 0.14.0, soxr 1.2.0, langid, plus the gfx942 run's test-only deps transformers 4.40.1, matplotlib, jieba, and tiktoken, more-itertools; `openai-whisper==20231117` with `--no-deps --no-build-isolation`. numpy stayed at the venv's 1.26.4 (gfx942 had 2.4.6). The `cupti-python`/`helion` conflicts pip reports are pytorch-dev packages already in the copied venv that wenet never imports.
+
+- `PYTHONPATH=<mt> python -B -c "import torch, torchaudio, wenet, wenet.utils.train_utils, wenet.dataset.processor, wenet.models.squeezeformer.conv2d, wenet.utils.audio_utils"`: **rc 0**; torch 2.11.0+cu128, `torch.version.cuda` 12.8, `torch.version.hip` None, `cuda.is_available()` False, `device_count()` 0; torchaudio 2.11.0+cu128 with no `torchaudio.info` (log `logs/import.log`).
+- `python -B -m pytest -q -p no:cacheprovider -rfEs test` from each tree root (`utils/timeit.sh wenet test`):
+
+| tree | result | log |
+|---|---|---|
+| d6993c4, first run | 73 passed, 1 skipped, 7 failed: six `test_whisper.py` cases with `FileNotFoundError: 'ffmpeg'` (openai-whisper's `load_audio` shells out to ffmpeg; this host has none on PATH) plus `test_init_model` | `pytest-mt.log` |
+| d6993c4, with ffmpeg | **79 passed, 1 skipped, 1 failed** (20 s) | `pytest-mt-ffmpeg.log` |
+| be6ad97 | **6 collection errors, 0 tests run**: `ImportError: cannot import name 'Union' from 'torch.nn.modules.conv'` (squeezeformer `conv2d.py:17`) | `pytest-base.log` |
+
+  ffmpeg for the second run: `"$FLEET_VENV/bin/python" -m pip install imageio-ffmpeg` (0.8.2) and a symlink `<job>/bin/ffmpeg` to its static binary (FFmpeg n9.0.2), standing in for the gfx942 job's `bin/ffmpeg`; the whisper models came from `~/.cache/whisper` (tiny, base). Skip: `test_sox_set_buffer` ("torchaudio >= 2.9 has no sox_utils", the test's own skip, as on 2.15). Failure: `test_init_model` `NotImplementedError` on one example config, pre-existing at be6ad97 on every torch (Porter round 9 table). Comparison with the CPU runs in the notes: 2.1.2+cpu at d6993c4 80 passed, 1 failed (the sox test runs there); TheRock 2.15/2.11.1 at d6993c4 79 passed, 1 skipped, 1 failed, the same as here.
+
+### C++: `runtime/libtorch` CUDA configure and build, download route, both trees
+
+`git diff --stat be6ad97 d6993c4 -- runtime`: only `runtime/libtorch/CMakeLists.txt`, +2 (the comment and `set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /std:c++17")` in the `else()` of `if(NOT MSVC)`). WeTextProcessing pinned at fd9026c through a copy in each tree's `fc_base/wetextprocessing-src-fd9026c`, as on 2026-11-25. Script `<job>/agent/rt.sh <tree>`, wrapped in `utils/timeit.sh wenet compile`, logs `logs/rt-{mt,base}.log`:
+```
+TORCH_CUDA_ARCH_LIST="8.0;8.6;9.0" cmake -S runtime/libtorch -B build/gpu -DGPU=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING=$PWD/runtime/libtorch/fc_base/wetextprocessing-src-fd9026c
+cmake --build build/gpu -j$MAX_JOBS -- VERBOSE=1
+```
+- **configure and build rc 0 in both trees.** Both fetch upstream's `libtorch-shared-with-deps-2.2.0%2Bcu118.zip`; `Caffe2: CUDA detected: 12.8`; `-gencode` sm_80/86/90; `Found Torch: <tree>/runtime/libtorch/fc_base/libtorch-src/lib/libtorch.so`. Built: `api_main decoder_main label_checker_main websocket_client_main websocket_server_main` and the four tests.
+- After path normalization: `compile_commands.json` (82 entries, all `-std=c++17` from LibTorch's own flags, plus 17 `-std=gnu++11` in fetched deps) **identical**; the 819 compile/archive/link lines from the VERBOSE logs, sorted, with progress lines removed, **identical**; all 49 `link.txt` **identical**; `CMakeCache.txt` **identical**; 69 warning lines each, sorted, **identical**. `/std:c++17` appears in no compile line, link line or cache entry at d6993c4.
+- `decoder_main` NEEDs `libtorch.so libtorch_cpu.so libtorch_cuda.so libc10.so libnvToolsExt.so.1`, RUNPATH into `fc_base/libtorch-src/lib` and `/usr/local/cuda-12.8/lib64`, as on 2026-11-25.
+- Unit tests at d6993c4 (CPU, run from `runtime/libtorch`): `utils_test` 1/1, `feature_pipeline_test` 2/2, `ctc_prefix_beam_search_test` 1/1 pass; `post_processor_test` fails `ProcessSpacekMandarinEnglishTest` and `ProcessSpacekIndoEuropeanTest`, the same two pre-existing failures as on Windows and the gfx942 runs.
+
+### Not run, with reasons
+
+- Anything on a CUDA device (training, `recognize.py --device cuda`, the CLI on cuda, `decoder_main` with GPU): this host has no NVIDIA GPU. **cuda-not-validated.**
+- `moat-port`'s `LIBTORCH_PATH` route and the two ONNX GPU scripts: unchanged on Linux since the 2026-11-25 check at 73d889f (`git diff 73d889f ce77a44 -- runtime wenet/bin` is only the MSVC lines above); not part of the upstream PR head d6993c4.
+- Where things are (container-local, gone when the job ends): `<job>/work/{mt,base}` with `build/gpu`, `<job>/logs/`, `<job>/agent/rt.sh`.
