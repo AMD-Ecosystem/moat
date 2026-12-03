@@ -1106,3 +1106,9 @@
 {"kind":"session","ts":"2026-12-03T03:33:41Z","epoch":1796268821.195108,"event":"end","platform":"linux-gfx90a"}
 {"kind":"phase","ts":"2026-12-03T03:48:23Z","phase":"compile","seconds":49.911,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/build.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/w5f"}
 {"kind":"phase","ts":"2026-12-03T03:50:41Z","phase":"compile","seconds":49.714,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/build.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/wb2"}
+{"kind":"session","ts":"2026-12-03T19:50:03Z","epoch":1796327403.895858,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-03T20:02:42Z","phase":"test","seconds":756.048,"exit":0,"cmd":"../val/scripts/suite.sh s1_idx3 3"}
+{"kind":"phase","ts":"2026-12-03T20:12:49Z","phase":"test","seconds":587.809,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261203-114656-warp115-validate8-gfx1201/val/scripts/suite.sh s2_idx1 1"}
+{"kind":"phase","ts":"2026-12-03T20:22:41Z","phase":"test","seconds":585.646,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261203-114656-warp115-validate8-gfx1201/val/scripts/suite.sh s3_idx3 3"}
+{"kind":"phase","ts":"2026-12-03T20:32:50Z","phase":"test","seconds":601.558,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261203-114656-warp115-validate8-gfx1201/val/scripts/suite.sh s4_idx1 1"}
+{"kind":"session","ts":"2026-12-03T20:33:44Z","epoch":1796330024.852611,"event":"end","platform":"linux-gfx1201"}

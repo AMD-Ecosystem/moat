@@ -5229,3 +5229,47 @@ Harnesses. `arm.sh <label> <cache> <tree> <iters> <radix workers> <load workers>
 1. Debug-mode tile hang with two GPUs (V3, "Investigation: debug-mode tile run hangs with two GPUs (gfx942)"): option (b). The 1.15 release ships with it as a known issue, registered as deferral `hip-debug-module-load-hang-multi-gpu` (kind other; below Warp, component not yet identified), and a time-boxed run follows on the MI300X host's physical GPUs 0 and 1, where V3 hung permanently, to capture stacks and runtime logs of a lasting hang.
 2. gfx90a `core.example_dem` timeout in one of three full suites at 5f4ca527 ("Validation 2026-12-03 (linux-gfx90a)"): option (c). Accepted as load-induced (dem starved behind diffray's long dispatches; 31 s alone at this head and at 97aa34bd), and linux-gfx90a is recorded completed at 5f4ca527 from those runs. Only diffray has the longer HIP timeout (1200 s, b2bb767c); dem keeps 600 s. If another porter round happens for another reason, it also gives `core.example_dem` a longer timeout on HIP.
 3. gfx1201 float64 radix corruption at 5f4ca527 ("Validation 2026-12-03 (linux-gfx1201)", "Investigation: gfx1201 radix float64 corruption under load (5f4ca527)"): option (b). Separate card from sort with two default 8-worker full suites on HIP index 3 and two on HIP index 1 of the gfx1201 host at 5f4ca527. A failure only on index 1 points at the card, and linux-gfx1201 completes on index 3's runs. A failure on index 3 points at the sort: rerun the failing test under that load with ROCPRIM_USE_ATOMIC_BLOCK_ID=2 and bring the result to jeff.
+
+## Validation 2026-12-03 (linux-gfx1201), card comparison: 5f4ca52780e7199e63377411e2f2f8026323bc5d
+
+Requested by jeff Daily, under ruling 3 of "Rulings 2026-12-03 (jeff Daily)". The host has two AMD Radeon AI PRO R9700 cards (gfx1201, wave32) in this job's pin. The dispatcher pin `HIP_VISIBLE_DEVICES=1,3` was kept. Each suite used one index of it, and GPU 0 was never touched. No lock was taken. `amd-smi process` was empty on all four GPUs before every suite (logged at the top of each log) and after the last one. `ulimit -c 0` was set on every GPU process. No fork change and no GitHub write.
+
+**Result: completed.** Four default full suites ran one at a time in the order 3, 1, 3, 1. All four passed with identical counts. The float64 radix bit-range test passed in every one, and so did every other radix test. The card smoke test passed before and after every suite. Under ruling 3 ("nothing fails"), linux-gfx1201 is recorded completed at `5f4ca527` from the two index 3 suites, and from both index 1 suites as well, since they are clean too.
+
+### Which card is which
+- Inside this container, torch reports `pci_bus_id` 6 for `HIP_VISIBLE_DEVICES=3` and 195 (0xc3) for `HIP_VISIBLE_DEVICES=1`. `amd-smi list` maps 06:00.0 to amd-smi GPU 1 and c3:00.0 to amd-smi GPU 2. During the first index 3 suite, `amd-smi process` showed the suite's processes only on amd-smi GPU 1, which is consistent.
+- So **HIP index 3 is BDF 06:00.0 (amd-smi GPU 1), and HIP index 1 is BDF c3:00.0 (amd-smi GPU 2).** The investigation's setup line says HIP index 1 is amd-smi GPU 1 at 06:00.0, which disagrees with this mapping. The card history in that section is written in HIP indices, so it holds as long as HIP enumeration has stayed the same across jobs on this host.
+
+### Build and install (reused)
+- The validate7 job's wheel was still on this host: `gfx1201-20261202-172625-warp115-validate7-gfx1201/val/warp/dist/warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`. Its sha256 is `c22bac1067c4b6c93e397573bda1643a5fc8691c95a473a9b30ea30e76448144`, equal to the one recorded in "Validation 2026-12-03 (linux-gfx1201)". It was built there from a fresh clone at `5f4ca527` with all 67 LFS files pulled, using `build_lib.py --hip-arch gfx1201` against ROCm 10.2.0. That clone is still at `5f4ca527` with a clean tracked tree.
+- `$FLEET_VENV` (Python 3.11) was moved from ROCm 10.1.0: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1201]==10.2.0" "torch[device-gfx1201]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core jinja2`, followed by `rocm-sdk init`. After that, `pip install --force-reinstall --no-deps <copied wheel>`. The installed `warp.so` sha256 starts `c12124d6fed1d23b`, the same as the validate7 build, and `warp.so.rocm` reads `10.2.0`. The banner is `Warp 1.15.0+rocm10.2.0 initialized`.
+- A fresh clone (`GIT_LFS_SKIP_SMUDGE=1`, detached at `5f4ca527`, local `release-1.15` fetched) is linked at `projects/warp-1.15/src` for the record and the jargon check. Nothing was built in it.
+
+### Runs
+- Command for each suite, under `utils/timeit.sh warp-1.15 test`: `HIP_VISIBLE_DEVICES=<idx> WARP_CACHE_PATH=<new empty dir> python -I -m warp.tests -s autodetect`. That is the default worker count (8 workers; `amd-smi process` showed 9 GPU processes including the parent), with the allocation cache on (the default). The cwd was outside the tree. The kernel cache was deleted after each run.
+- Smoke test (`smoke.py`): a torch 8192x8192 matmul x20 checked against the CPU on 512 rows, and a 2 Mi int64 sort checked against the CPU. It ran on both cards before the first suite, then on the card in use before and after each suite. **OK all 10 times**: matmul 0.94 to 0.98 s, relative error 4.8e-6.
+
+| # | HIP index (BDF) | start (UTC) | result | wall |
+|---|---|---|---|---|
+| 1 | 3 (06:00.0) | 19:50:06 | **Ran 8185 tests in 749.9 s, OK (skipped=110)** | 755 s |
+| 2 | 1 (c3:00.0) | 20:03:01 | **Ran 8185 tests in 581.5 s, OK (skipped=110)** | 587 s |
+| 3 | 3 (06:00.0) | 20:12:56 | **Ran 8185 tests in 579.3 s, OK (skipped=110)** | 585 s |
+| 4 | 1 (c3:00.0) | 20:22:48 | **Ran 8185 tests in 595.1 s, OK (skipped=110)** | 601 s |
+
+- Failures: **none**, with no `FAIL` or `ERROR` line in any of the four logs. `test_radix_sort_pairs_float_bit_range_cuda_0` and `test_radix_sort_pairs_bit_range_to_key_width_cuda_0` passed in all four suites, as did the other 27 radix tests (`test_utils` and the `test_apic` radix captures, cpu and cuda_0).
+- `Warp CUDA error` lines: the same expected 13 in every suite (906 x7, 719 x3, invalid argument x2, and the one `alloc_cache_alloc` out of memory from test_oom_failure). This is the set recorded at this head before. Skips: 110 in every suite, the same as the earlier gfx1201 run at this head. #16355 did not occur.
+- Run 1 was slower (750 s against about 580 s) because it was first after the venv change, with a cold system state. Its tail is the compile-heavy tile modules, as in the earlier run 1 at this head (739 s).
+
+### What this says about card against sort
+- The failure did not reproduce on either card. The earlier gfx1201 record at this head failed in 1 of 2 suites on HIP index 1. Here it failed in 0 of 2 on index 1 and 0 of 2 on index 3, under the same 8-worker load, the same wheel and the cache on. Four clean suites cannot rule out a low-rate fault on either card or in the sort, so the cause stays unidentified. Two things are now shown: the failure is rarer than 1 in 2 suites, and index 1 is not reliably failing.
+- `ROCPRIM_USE_ATOMIC_BLOCK_ID=2` was not run, because ruling 3 asks for it only when index 3 fails.
+- Taken with "Investigation: gfx1201 radix float64 corruption under load (5f4ca527)" (no failure in 15,920 float64 bit-range sorts under a 4-process load), the in-suite failure has now been seen once in 6 default-load suites at this head on this host.
+
+### Gates
+- CUDA no-regression gate: not repeated. "CUDA compile check (mi355), 83e92257" covers the native code at this head, and `5f4ca527` changes only Python.
+- `python3 utils/jargon.py --port warp-1.15`: clean.
+- Documentation: unchanged since the earlier record at this head (`docs/user_guide/installation.rst`, `docs/deep_dive/allocators.rst`).
+- Integrity: `git status --porcelain --untracked-files=no` is empty in both the record clone and the validate7 build clone, and both are at HEAD `5f4ca527`.
+
+### Cleanup
+- The suite PIDs were recorded in `<job>/val/pids.txt` (238270, 247187, 255520, 263870). Every one exited on its own (rc 0), and nothing was killed. Kernel caches were deleted after each run. No build tree was made in this job. The record clone under `<job>/val/warp` is removed at the end of the job.
