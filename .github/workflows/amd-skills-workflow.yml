@@ -1,4 +1,4 @@
-# Grades the cuda-to-rocm skill with skillscope, the harness the amd/skills
+# Grades the cuda-to-rocm skill with skillgauge, the harness the amd/skills
 # catalog runs on every skill it vendors, so green here means green there.
 
 name: AMD Skills Checks
