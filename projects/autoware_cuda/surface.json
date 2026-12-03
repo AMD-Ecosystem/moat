@@ -257,13 +257,12 @@
     {
       "id": "feature:tensorrt-builtin-plugins",
       "reason": "Scoped out by Jeff Daily's ruling of 2026-11-23 on planner question Q4 (notes.md, 'Rulings on the planner's questions'): TensorRT's built-in plugin library (initLibNvInferPlugins) has no MIGraphX counterpart; models that need it are handled per model in autoware_universe. The plugin_paths dlopen mechanism stays."
-    }
-  ],
-  "owed": [
+    },
     {
       "id": "feature:tensorrt_common-plugin-loading",
-      "reason": "Awaiting a person's decision (notes.md, Porter round 2 fixes, open item 1). plugin_paths are dlopened before the model is read and a library's static initializer registers its MIGraphX custom op (test PluginLibrariesAreLoadedBeforeTheModelIsRead), but MIGraphX f0239c965's ONNX parser resolves only its built-in op parsers (onnx_parser.cpp:750 'Unknown operator'; register_op_parser is hidden and libmigraphx_onnx is installed privately), so an ONNX model that calls a plugin op cannot be built on MIGraphX. The TensorRT behaviour (plugin ops resolved by op_type) has no MIGraphX counterpart yet. Previously recorded as covered: plugin_paths dlopen loop kept unchanged on the MIGraphX branch (custom-op libraries register at load); initLibNvInferPlugins has no counterpart (built-in plugins scoped out, Q4); not exercised with a real custom-op library here; porter 2026-11-24 linux-gfx942 (MI300X, ROCm 10.2 TheRock, MIGraphX 2.19.0 f0239c965 built with rocMLIR) at b60c8d7 (notes.md, Porter round 2 section)"
+      "reason": "Scoped out by Jeff Daily's ruling of 2026-12-03 (Decision 24), consistent with his 2026-11-24 defer ruling on migraphx-onnx-custom-op-unresolved (belongs to autoware_universe stage 3). What ships: plugin_paths are still dlopened before the model is read on the MIGraphX branch, and a library's MIGraphX custom op registers and runs through the MIGraphX API (test PluginLibrariesAreLoadedBeforeTheModelIsRead builds x + AutowareTestFillSeven and checks y = x + 7). Documented limit: an ONNX model that calls a plugin op cannot be parsed by MIGraphX f0239c965 ('Unknown operator'), so TensorRT-style plugin ONNX ops are not supported on MIGraphX. Jeff is asking the MIGraphX team for an ONNX-parser fallback to registered custom ops; stage 3 chooses its route when planned."
     }
   ],
+  "owed": [],
   "removed_from_floor": []
 }

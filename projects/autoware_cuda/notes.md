@@ -2201,3 +2201,7 @@ This follows the linux-gfx942 recipe above (empty-workspace build and full test 
 **Content checks:** `utils/jargon.py --port autoware_cuda`: clean. The ROCm build is documented in both package READMEs ("AMD GPUs (ROCm)"). No modified tracked file in the fork clone (`git status --porcelain` empty at fafc0a1). Nothing was pushed to the fork.
 
 **Verdict: linux-gfx1100 (wave32) completed at fafc0a1.** linux-gfx942 (wave64) is completed at the same head and windows is waived. The nvcc + TensorRT recheck on the gfx950 host is still owed, as recorded at the gfx942 validation.
+
+## Jeff Daily's ruling of 2026-12-03 on the plugin-loading surface item (Decision 24)
+
+(a): `feature:tensorrt_common-plugin-loading` is scoped out of this port, consistent with the 2026-11-24 defer ruling on `migraphx-onnx-custom-op-unresolved`. The port ships plugin loading on the MIGraphX branch (libraries load and their custom ops work through the MIGraphX API) with the documented limit that ONNX models cannot call plugin ops on MIGraphX. Jeff asks the MIGraphX team (Teams) for an ONNX-parser fallback that maps an unknown `op_type` to a registered custom op of the same name; autoware_universe stage 3 chooses its custom-op route when it is planned, with that answer in hand.
