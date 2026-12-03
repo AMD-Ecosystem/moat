@@ -1726,3 +1726,7 @@ Clean (child (a), no code finding): the 34 name/expansion pairs equal bdd6176's 
 - If (a) is chosen, the code at e44f3b9 needs no change, so the next pass is records-only plus the recheck, and validation can proceed at e44f3b9 once you rule.
 - Prepared for the validator, not run: the pinned CPX slice (`HIP_VISIBLE_DEVICES=3`) is an AMD Instinct MI300X gfx942 partition with 38 CUs and 24.00 GiB (`hipGetDeviceProperties`: `multiProcessorCount=38`, `totalGlobalMem=25767706624`, PCI 05:00.0; `amd-smi static --partition`: CPX, NPS1); the 22-model census runner is in this job's `agent_space/fix12/census/run.sh` (copied from job fix11, not yet re-hashed here). Validations this delta invalidates once it is accepted: round 1's linux-gfx950 validation at 992d703 (autoware_cuda_utils' headers, install layout and option changed) and the round-1 wave32 linux-gfx1100 validation at 992d703; neither is recorded at a later head, and both owe a run at the head that passes review.
 - Side effect: child (b) ran `git fetch` in the scratch clone `agent_space/fix12/cbb` (remote-tracking refs only; working tree still at de6abeb).
+
+## Jeff Daily's ruling of 2026-12-03 on Review 2026-12-02b (Decision 20)
+
+(a): the commit bodies Review 2026-12-02b found inaccurate (e44f3b9, e43c21b) are corrected in the same-tree, signed rewrite at PR prep, together with the 2290174/0842236 rewording, as was done for cuda_blackboard. Jeff force-pushes that rewrite. Nothing is rewritten on the fork before then; the corrected bodies are drafted in notes.md.
