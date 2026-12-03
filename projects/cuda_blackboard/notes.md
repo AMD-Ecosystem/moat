@@ -1408,7 +1408,7 @@ gfx942 and gfx1201 have no CUDA, so they take the OFF fallback. That build was m
 
 ## Owed after this round (at 2990b404105a2886916b6095e0e3d95ff06fee24)
 
-`moatlib.py classify cuda_blackboard de6abeb 2990b40` is `mixed` (70c281a and 2990b40 both touch `CMakeLists.txt`), so no `source-class` carry-forward is possible. linux-gfx950: **completed at 2990b40** (above). linux-gfx1100: validated at 9e0fb86; it carries the wave32 gate together with gfx1201, and owes nothing while gfx1201 covers that gate.
+`moatlib.py classify cuda_blackboard de6abeb 2990b40` is `mixed` (70c281a and 2990b40 both touch `CMakeLists.txt`), so no `source-class` carry-forward is possible. linux-gfx950: **completed at 2990b40** (above). linux-gfx1100 (wave32; validated at 9e0fb86): the selector offers it `revalidate` at 2990b40 too; a gfx1100 completion at 2990b40 would also satisfy the wave32 gate, in place of gfx1201.
 
 - **linux-gfx942 (wave64; validated at de6abeb)**: revalidate at 2990b40, or carry forward. The wave64 gate is already satisfied at 2990b40 by linux-gfx950. gfx942 shows `revalidate`, and a platform that is behind blocks nothing as long as it is not failed. Its own options:
   - The full recipe of "Validation 2026-12-01b": no option, CUDA absent. The status line to grep is `cuda was not found, building cuda_blackboard with HIP` (unchanged on that path).
