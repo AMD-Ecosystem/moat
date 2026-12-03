@@ -1,0 +1,1452 @@
+# warp-1.15 notes archive
+
+Records moved verbatim from `notes.md` on 2026-12-03 (dated round sections from its lines 46 to 1619 at the time; the rulings and lessons among them stayed). Current state, recipes and the latest per-platform baselines stay in `notes.md`.
+
+## Porting session 1 (2026-11-25, linux-gfx942 MI300X, porter): Phase 0 carry, first build and suite
+
+Requested by jeff Daily. Lock taken with `set-state warp-1.15 linux-gfx942 porting` (from `planned`). Prerequisite checked: warp-1.14 is `review-passed` at `66ba4ffb`, validated there on every platform (gfx942, gfx950, gfx1100, gfx90a, gfx1201, gfx1151).
+
+### Environment
+- Job venv (Python 3.11.17) with `rocm[devel,device-gfx942]==10.2.0`, numpy 1.26.4, usd-core 26.11 from `https://stable.repo.amd.com/rocm/whl-next/`, then `rocm-sdk init` (`rocm-sdk version` 10.2.0, HIP 7.17). `clang-format==22.1.2` and `ruff==0.15.9` (the pre-commit pins) in the venv. `HIP_VISIBLE_DEVICES=1` (dispatcher pin), `ulimit -c 0` for every GPU run, private kernel caches under `agent_space/`.
+- Fork clone `projects/warp-1.15/src` (`GIT_LFS_SKIP_SMUDGE=1 git clone`, then `git lfs install --local --skip-repo` and `git lfs pull`); this host has git-lfs, so LFS's `pre-push` was moved to `pre-push.lfs-original` and `protect-fork warp-1.15` installed the fork guard. Remote `upstream` = NVIDIA/warp; local `release-1.14` = `3601b2d0`, `release-1.15` = `ffa038b1`, `release/1.14.0.amd0` = `66ba4ffb`.
+
+### Phase 0 carry (Q1 ruling (a))
+1. `5bc97fee` "Record release-1.14 as superseded by release-1.15": `git merge -s ours --signoff release-1.14` on `release/1.15.0.amd0` (`ffa038b1`). `git diff release-1.15 HEAD | wc -c` = 0.
+2. `e0a07e7c` "[ROCm] Merge the 1.14 HIP port into 1.15": `git merge --no-commit release/1.14.0.amd0` (1.14 head `66ba4ffb`), 20 conflicting files, the planner's list exactly. No 1.14 commit rewritten or squashed; both merges signed off, no trailer, "Authored with Claude." in the body. Resolutions (also listed in the merge commit body):
+
+| File | Resolution |
+|---|---|
+| `VERSION.md`, `warp/config.py`, `warp/native/version.h` | `1.15.0+rocm10.2.0` |
+| `warp/_src/build_dll.py` | port's HIP option block kept, 1.15's removal of the fastcall `Python.h` check and `fastcall.cpp` flags kept; Windows `cpp_cmd` uses the port's `host_compiler` (clang-cl under ROCm) in place of `args.host_compiler` |
+| `warp/_src/build.py` | 1.15's `err =` on the Clang-CUDA compile, then the port's hipRTC branch (1.15 checks `err` after the if/else chain; the port's own HIP check stays) |
+| `warp/_src/context.py`, `warp/native/warp.h`, `warp/native/warp.cpp` | both sides (1.15's managed-memory and memory-kind exports, the port's texture-hardware query) |
+| `warp/_src/texture.py` | `cuda_array`: the port's hardware check first, then 1.15's mipmap limitation |
+| `warp/native/texture.h` | 9 hunks: 1.15's `lod` logic (`tex*D` when `lod < 0`, else `tex*DLod`) under `WP_TEXTURE_HW_SAMPLING[_3D]` with `WP_TEXTURE_OBJECT(tex.tex)` |
+| `warp/native/texture.cpp` | 1.15's mip-level validation, then (HIP only) mipmapped textures refused with "Mipmapped textures are not supported on AMD GPUs" (Q3 is open; this is the interim), then the software dispatch; 1.15's `wp_texture_get_mip_level_array_device` and the port's `texture_memory_type` both kept; object create passes `mip_filter_mode` to the software path |
+| `warp/native/texture_software.{h,cpp}` (no conflict, changed in the merge because the merged tree did not compile otherwise) | descriptor built with 1.15's unified `Texture` constructor as one level (`num_mip_levels = 1`), `data` and `mip_data[0]` = device texels, `mip_filter_mode` passed through |
+| `warp/native/cuda_util.cpp` | 1.15's three `cuMipmappedArray*_f` wrappers stay in the CUDA section before the port's `#endif // !WP_ENABLE_HIP` |
+| `warp/native/warp.cu` | hunks 1-3 both sides; hunk 4 (launch grid): 1.15's code, with the HIP 2^32-1 threads-per-dimension cap applied to the grid-stride `cap` (`cap = int(std::min(unsigned(cap), 0xFFFFFFFFu / unsigned(block_dim)))` under `WP_ENABLE_HIP`); the lean 3D path keeps `grid.x * block_dim <= 2^24` already |
+| `warp/native/bvh.h` | both declarations |
+| `warp/native/bvh.cu` | 1.15's empty-tree guard, then the HIP depth-level refit; the old cuBQL glue deleted as 1.15 did (its refit-stream change is obsolete: 1.15's `bvh_cubql.cu` builds and frees on the current stream and refits through `bvh_refit_device`) |
+| `warp/native/builtin.h` | 1.15's bit-cast `atomic_cas`/`atomic_exch` bodies under `defined(__CUDA_ARCH__) \|\| defined(__HIP_DEVICE_COMPILE__)` |
+| `warp/native/tile_reduce.h` | ours (1.15), with every `warp_shuffle_down(..., int mask)` overload (the new half/bf16 ones and the vec/mat/pointer/shape/array/indexedarray ones) taking `tile_mask_t` |
+| `warp/native/tile_radix_sort.h` | key with `WP_TILE_SYNC_MASK`, value through 1.15's `warp_shuffle_xor` |
+| `warp/tests/cuda/test_texture.py` | 1.15's two new `cuda_array` tests registered on `interop_cuda_devices` (hardware textures), the port's `interop3d_cuda_devices` kept |
+| `warp/tests/test_graph.py` | 1.15's renamed `get_test_devices_with_graph_capture_allocation_and_cuda_graph_module_load` plus the port's two helpers; no other port caller of the old name exists |
+
+### Fixes after the merge (each its own commit)
+- `b8bf0fa4` [ROCm] Compile Warp 1.15's new device and runtime code for HIP: `hip_compat.h` maps `CUmipmappedArray`, `CU_RESOURCE_TYPE_MIPMAPPED_ARRAY`, `CUlaunchConfig` (`HIP_LAUNCH_CONFIG`), `CUlaunchAttribute`, `CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION`, `CUmemoryPool` (`hipMemPool_t`), the two managed-memory device attributes, `CU_POINTER_ATTRIBUTE_IS_MANAGED`/`MEMORY_TYPE`, `CUDA_ERROR_INVALID_VALUE`, `cudaMemAttachGlobal`, `cudaThreadExchangeStreamCaptureMode`; HIP wrappers `cuMipmappedArrayCreate/Destroy/GetLevel_f`, `cuFuncGetAttribute_f` (through `hip_driver_result`), `cuOccupancyMaxActiveClusters_f` returns `hipErrorNotSupported` without a HIP call (the plan's interim pending Q2; HIP's function attribute 14 is NON_PORTABLE_CLUSTER_SIZE_ALLOWED as on CUDA, checked in `driver_types.h`); `deterministic.h` HIP branch for `is_global_store_target` (`!__builtin_amdgcn_is_shared && !__builtin_amdgcn_is_private` on the generic pointer) and the five other gates widened; `tile_radix_sort.h` 12 `__shfl_xor_sync(0xFFFFFFFFu, ...)` -> `WP_TILE_SYNC_MASK`, `FloatKeyToUint` gate widened; `codegen.py` per-struct `warp_shuffle_down` takes `tile_mask_t` (it took `int`, so on HIP struct tile reductions returned lane 0's value: `test_tile_struct` 4 failures, sum 1 vs 36).
+- `b4145943` [ROCm] Port the BSR in-place compression to HIP (`sparse.cu`): 64-bit ballot/`__popcll`/prefix in `bsr_compress_select_sorted_runs` keyed on `__HIP_PLATFORM_AMD__` (clang checks the device function in the host pass, where `WP_TILE_SYNC_MASK` is the 32-bit CUDA value, so a `__HIP_DEVICE_COMPILE__` key fails the HIP static_assert); `cub/device/device_select.cuh` shim; `BlockIterator::operator-(difference_type)` (rocPRIM's partition computes `keys_input + block_offset - 1`); the two raw launches refused with a message above 2^32-1 threads and checked with `cudaGetLastError()` on HIP; the dynamic shared array declared `aligned(16)` on HIP.
+- `aa1726b3` [ROCm] Keep deterministic mode's guarantees on HIP: raw run-to-run reduction (query and reduce) through `rocprim::deterministic_reduce_by_key` on HIP; capture-time buffers allocated with the memory pool off on HIP (`ScopedMempool(device, False)` in `det_buffer_allocation_scope`, `nullcontext()` on CUDA). Root cause of the second, measured with `agent_space/repro/relaxed{,2}.hip`: while a **blocking** stream is captured, `hipMallocAsync` on any other stream (blocking or non-blocking, never captured) returns `hipErrorStreamCaptureUnsupported` (900) for every begin mode (global, thread-local, relaxed) and thread mode (exchanged to relaxed or not); with a non-blocking capturing stream it succeeds; `hipMalloc` succeeds in all cases. CUDA allows the stream-ordered allocation there. A ROCm defect to register and file (deferred item below).
+- `b64c4641` [ROCm] Refit cuBQL trees with the bottom-up walk on HIP: plan B.5 confirmed: `bvh_cubql.cu` allocates `node_counts` uninitialized and sets `num_leaf_nodes` to the node count; the HIP depth-level refit then read garbage depths for trees of >= 32768 nodes. Chose the plan's smaller option (skip the depth path for `BVH_CONSTRUCTOR_CUBQL`; cuBQL meshes never take the winding-number refit, `mesh.cu:360`). New `test_bvh_cubql_constructor_large` (20000 boxes, leaf size 1, ~40k nodes): passes with the guard; with the guard removed and rebuilt it fails (`AssertionError: 1 != 0`).
+- `16ed353b` [ROCm] test_tile_oob: HIP reports the device assert as "unspecified launch failure" (error 719 after the HSA exception); Warp's own OOB text is still asserted. Capability-keyed (`device.is_hip`), not a skip.
+- `55174181` Skip the capture_while fill test without conditional graph nodes (`test_graph_fill_drives_capture_while`, new in 1.15, uses `capture_while`; skips when `not wp.is_conditional_graph_supported()`, the 1.14 conditional-node ruling).
+
+### Build
+`utils/timeit.sh warp-1.15 compile -- bash -c "cd projects/warp-1.15/src && python build_lib.py --rocm-path $(rocm-sdk path --root) --hip-arch gfx942 -j 32"` -> "Warp build succeeded" (from the merge commit, five build iterations to get there: CUmipmappedArray/CUlaunchConfig mappings, the radix-sort xor masks, the DeviceSelect shim, the BlockIterator operator, the sparse host-pass mask). `deterministic.cu` (with rocThrust's transform iterator beside hipCUB) and `bvh_cubql.cu` compiled under hipcc without changes. The strict undefined-symbol check after the link passed.
+
+### First full suite (at `e0a07e7c` + the uncommitted compile fixes, before the runtime fixes)
+`agent_space/suite.sh full1` = `python -m warp.tests -s autodetect` from the clone, fresh kernel cache: **Ran 8103 tests in 773.2 s, FAILED (failures=9, errors=14, skipped=115)**. Each failure, and what became of it:
+- `test_tile_struct` 4 (struct shuffle mask) -> fixed in `b8bf0fa4`.
+- deterministic graph capture 7 errors + `test_record_cmd_deterministic_launch` 1 failure ("Failed to allocate", HIP error 900) -> fixed in `aa1726b3`.
+- `test_tile_oob` 1 -> `16ed353b`. `test_graph_fill_drives_capture_while` 1 -> `55174181`.
+- mipmap textures 5 errors (`test_texture1d_mipmap`, `2d_mipmap_full_chain`, `2d_mipmap_lod_selects_constant_level`, `2d_mipmap_rejects_copy`, `3d_mipmap`): the interim refusal; **Q3, not implemented**.
+- `test_cluster_dim.test_aot_cluster_dim_below_sm90_errors` 1 error ("Compiling for an AMD GPU requires the target device": AOT compile by NVIDIA arch number with no device): **Q2, not implemented**.
+- `test_async` 2 failures (`copy_c2f_h2d_..._PoolOff_..._NoGraph`, `copy_s2s_d2d_..._PoolOff_..._Graph`): the known pool-off copy flake (ROCm/rocm-systems#16355); rerun below.
+- `test_unique_module` "Verify @wp.func(module="unique") registers in directly executed scripts" 1 failure (`ModuleNotFoundError: No module named 'warp'` in its child script): passes alone (28 OK); recheck in the next full run.
+
+## Porting session 1, continued (2026-11-25, linux-gfx942): later commits, evidence, where it stopped
+
+Fork `release/1.15.0.amd0` now at **`06a3f7c6`** (pushed; `advance-head` recorded at each push: `55174181`, `fb004310`, `c243af8e`, `06a3f7c6`). Commits after the first milestone:
+- `1262676f` Test float64 deterministic atomics across many GPU blocks: `test_atomic_double_deterministic_large` (2^22 float64 over 16 orders of magnitude into 64 outputs, 8 runs bit-exact). The upstream test (2048 values) cannot see a non-reproducible reduction. With `aa1726b3`'s HIP branch switched off (scratch worktree, `#if 0`), the new test fails (1 of 64 outputs differs) and `agent_space/perf/detperf.py` gives 3 and 5 distinct results over 11 runs; with it, 1 distinct result. Cost of `rocprim::deterministic_reduce_by_key`: whole scatter launch 1.63 vs 1.56 ms and 1.83 vs 1.78 ms (two interleaved rounds), about 2-4%.
+- `fb004310` [ROCm] install guide example names the `v1.15.0+rocm10.2.0` wheel. The CMake section is untouched (Q4).
+- `c243af8e` [ROCm] Keep the tile bounds checks out of line on AMD GPUs: upstream 1.15 added debug-only `tile_check_coord_bounds`/`tile_check_linear_bounds` (printf + assert) at every tile index; inlined, a hipRTC debug compile of one `tile_sum(axis=0)` kernel took 142 s (1.14 head: 1.6 s; 1.15 with the three call sites compiled out: 2.3 s; with `__attribute__((noinline))` on HIP: 2.1 s), all with `AMD_COMGR_CACHE=0`. The debug tile run had stalled on `test_tile_reduce_axis_tier1_single_warp_cuda_0` (module compile still running after 8 min on a clean GPU). The checks still run (`test_tile_oob` 5 OK).
+- `06a3f7c6` lint: ruff's blank line in `test_clang_cuda.py`, a merge artifact (the port's `test_llvm_cuda_unsupported` landed after a 1.15 block). The commit carries the DCO `Signed-off-by` the Warp repository requires besides the one-word message.
+
+### Evidence at the final code (gfx942, MI300X, `HIP_VISIBLE_DEVICES=1`, `ulimit -c 0`)
+| Run | Result |
+|---|---|
+| full default suite, `python -m warp.tests -s autodetect` from a snapshot of the tree at `c243af8e` (= `06a3f7c6` minus a blank line in a test file), fresh kernel cache | **Ran 8106 tests in 756.2 s, FAILED (failures=2, errors=6, skipped=116)** |
+| the 8 failures | Q3 mipmap textures 5 (interim refusal); Q2 `test_aot_cluster_dim_below_sm90_errors` 1; `test_async` `copy_s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessNone` 1 (known pool-off copy flake, ROCm/rocm-systems#16355; `-p test_async.py` alone: 2373 OK); `test_func` "Verify @wp.func(module="unique") registers in directly executed scripts" 1 (its child script imports `warp` without the source tree on `sys.path`: environment, passes with `PYTHONPATH` set, 36 OK, and from an installed wheel) |
+| suite run 2 at `55174181` | Ran 8105, failures=2, errors=6: the same classes (flake case `copy_s2f_h2d_..._PoolOff_...`) |
+| 1.14 head `66ba4ffb` on the same GPU (baseline, `agent_space/w114`) | Ran 7562 tests in 830.6 s, FAILED (failures=1, skipped=86): one `test_async` pool-off copy (the same flake) |
+| tile tests in debug mode, `--warp-debug -p "test_tile*.py"`, `AMD_COMGR_CACHE=0`, at `c243af8e` (this is the 64 KiB device) | **Ran 644 tests in 321.8 s, OK (skipped=14)**, fragment-shape tests included |
+| CPU-only, GPUs hidden, `-k cpu -m 16` | pristine `release-1.15` CPU-only build (`build_lib.py --no-cuda`): 2430 OK (20 skipped); port HIP build: 2444 OK (20 skipped) |
+| deterministic scatter, 20 consecutive runs of `-p test_deterministic_scatter.py` | 20 of 20 OK (29 tests each) |
+| consistency scripts (1.14 session 33's `twice.py` and `user2.py`, reconstructed where the notes elided helpers) | every count 0: 24 builtin x mesh rows (spiky and grid cube, 9 BVH configurations, 5 ray directions; `mesh_query_ray` 10,474,560 queries per mesh), `user2.py` 3 x 0 of 4,194,304 |
+| ray traversal timing vs the 1.14 head (`agent_space/perf/rayperf.py`, 1M-triangle mesh, 2^21 rays, 3 interleaved rounds) | `mesh_query_ray` 2.50-2.54 ms (1.15) vs 21.98-22.04 ms (1.14), same 2,094,553 hits; `mesh_query_point_sign_winding_number` 48.6-48.8 vs 48.9-49.1 ms, same 42,023 inside. No regression from the 64-bit traversal stack; 1.15's near-far traversal is 8.7x faster here |
+| C++ examples, `-DWARP_USE_HIP=ON` (copy of the tree; `compile_kernel.py`, `capture_wave.py`, jinja2 in the venv) | CTest 4 of 4 passed |
+| `build_lib.py --sanitize=address` with ROCm | builds; with `LD_PRELOAD=libasan.so ASAN_OPTIONS=detect_leaks=0:protect_shadow_gap=0`, `-p test_sanitize.py -p test_codegen.py` 151 OK. (Plan E.2: it works for the CPU library; nothing to refuse.) |
+| managed memory / memory kinds | `is_managed_memory_supported` True, `is_concurrent_managed_access_supported` True on gfx942 (xnack-); HIP has no `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE` (801), so `wp_cuda_pointer_get_memory_kind` reports a `hipMallocAsync` pointer as CUDA_DEVICE, upstream's own fallback; Warp's own arrays take the kind from their allocator, so only externally wrapped pool pointers are affected (cross-device access checks then consult peer access). Left as upstream wrote it |
+| workflows | `grep -n -A3 "tags:" .github/workflows/*.yml`: only `draft-release.yml`'s `v*`, guarded by `if: github.repository == 'NVIDIA/warp'` (1.15 adds `pr.yml`, no tag trigger) |
+| `jargon.py --port warp-1.15` | clean; `prose.py` clean on every commit body |
+| clang-format 22.1.2 / ruff 0.15.9 | clean on every file this line changed, except two upstream tool scripts in their upstream state |
+| integrity | `git -C projects/warp-1.15/src status --porcelain`: no modified tracked file |
+
+### Not done here (blocked by open rulings, as directed)
+- **Q2 (clusters)**: no cluster work. `cluster_dim` gates still read `arch >= 90` (true on every AMD GPU), hipRTC drops `__cluster_dims__`, `cuOccupancyMaxActiveClusters_f` returns `hipErrorNotSupported` so `get_cuda_max_cluster_dim` gives 1; no explicit HIP branch for `WP_CLUSTER_DIMS` in codegen. `test_cluster_dim.test_aot_cluster_dim_below_sm90_errors` errors; the other cluster tests passed as they stand.
+- **Q3 (mipmaps)**: interim refusal of `num_mip_levels > 1` on every HIP device (`texture.cpp`, one `#if WP_ENABLE_HIP` block); HIP mipmapped-array wrappers exist but nothing reaches them. Five mipmap tests error. The descriptor rebuild for the new `Texture` struct is done (single level).
+- **Q4 (CMake)**: nothing; `docs/user_guide/installation.rst`'s CMake section unchanged.
+- **Q5 (sort bit range)**: nothing; `radix_sort_pairs` with 64-bit keys, `begin_bit > 0`, `end_bit == 64` still hits the rocPRIM defect on HIP (no test reaches it).
+- Q6 affects only the release.
+- Not this host's: wave32 (Phase 4), Windows (Phase 5), wheels and release notes (Phase 7), the two-GPU session.
+
+### CUDA compile, for the coordinator (this host has no nvcc)
+On the mi355 host (nvcc 12.8 at `/usr/local/cuda`), from a clean clone or worktree of AMD-Ecosystem/warp at `06a3f7c6`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+then the preprocessed-unit comparison against `release-1.15` with 1.14's `cuda_pp.sh` (warp-1.14 notes, "Porting session 19", `agent_space/cuda_pp.sh <repo> <rev> <outdir>`): `cuda_pp.sh <clone> release-1.15 out-base` and `cuda_pp.sh <clone> 06a3f7c6 out-head`, then diff each `*.cpp1.ii`/`*.cpp4.ii` after the path and `__LINE__` normalisation given there. The `.cu` units are expected to differ from `release-1.15` by the carried 1.14 port (whose CUDA expansion was checked on 1.14) plus this line's changes. Files this line changed after the merge (`git diff --stat e0a07e7c 06a3f7c6`): `warp/native/{bvh.cu, cuda_util.cpp, deterministic.cu, deterministic.h, hip_compat.h, sparse.cu, tile.h, tile_radix_sort.h}`, `warp/native/hip/cub/device/device_select.cuh`, `warp/_src/{codegen.py, deterministic.py}`, tests and docs. Merge resolutions that touch shared code: `builtin.h`, `bvh.cu`, `bvh.h`, `cuda_util.cpp`, `texture.cpp`, `texture.h`, `texture_software.{h,cpp}`, `tile_radix_sort.h`, `tile_reduce.h`, `warp.cu`, `warp.cpp`, `warp.h`, `build_dll.py`. CUDA-visible source changes of this line, each meant to be expansion-neutral or trivially so on CUDA: `tile_reduce.h` overload mask parameter `int` -> `tile_mask_t` (unsigned int on CUDA), the codegen struct shuffle the same, `tile_radix_sort.h` `0xFFFFFFFFu` -> `WP_TILE_SYNC_MASK` (0xFFFFFFFF on CUDA), `sparse.cu`'s `BlockIterator::operator-(difference_type)` (new member) and `bsr_compress_select_sorted_runs` (CUDA branch identical text), `deterministic.cu`'s `run_to_run_reduce_by_key` forwarding wrapper (calls `cub::DeviceReduce::ReduceByKey` with the same arguments on CUDA), `texture_software.cpp` (compiled on CUDA too; uses 1.15's constructor), `deterministic.py` (`nullcontext()` on CUDA). Also worth the libmathdx V100 run per the plan: `test_deterministic_scatter.py` (new large test), `test_bvh.py` (new cuBQL large test), `test_tile_oob.py`, `test_graph.py`, `test_tile_struct.py`, `test_texture.py`.
+
+### Stage
+Left at **`porting`** (lock held by linux-gfx942). The merge, the build and the unblocked parts of Phases 0-3 are done and pushed, but the suite does not pass outright: its remaining failures are the five Q3 mipmap tests and the one Q2 cluster test (plus the known flake and an environment-only failure). Moving to `ported` (and so to review) is for the coordinator or jeff to decide, either now with those tests named as owed to Q2/Q3, or after the rulings and their implementation.
+
+## Porting session 2 (2026-11-25, linux-gfx942 MI300X, porter): rulings Q2 to Q5
+
+Requested by jeff Daily. `port/warp-1.15` pulled (rulings Q2-Q5 present); lock re-taken with `set-state warp-1.15 linux-gfx942 porting` (this job held it). Same environment as session 1 (job venv, ROCm 10.2, `HIP_VISIBLE_DEVICES=1`, `ulimit -c 0`). Fork `release/1.15.0.amd0` `06a3f7c6..85ad22eb` (pushed, `advance-head` recorded).
+
+### Commits
+| Commit | Ruling | What |
+|---|---|---|
+| `1713eb55` [ROCm] Fix rocPRIM's radix merge comparator for ranges ending at the key width | Q5 (d) | new `warp/native/hip/rocprim_radix_sort_fix.h`, included from the hipCUB shim `hip_cub.h` right after `<hipcub/hipcub.hpp>`; the vendored cuBQL `sah_builder.h` restored to upstream (sort bits [32, 64)) |
+| `8e154af4` Test radix sorts over bit ranges that end at the key width | Q5 | `test_radix_sort_pairs_bit_range_to_key_width`, `test_segmented_sort_pairs_large_segments` in `test_utils.py` |
+| `4d66d600` [ROCm] Run thread block cluster kernels unclustered on AMD GPUs | Q2 (a) | `Device.is_cluster_launch_supported`; HIP status "ignored"; native no-ops; codegen HIP branch; test device selection by capability |
+| `912b3493` [ROCm] Support mipmapped textures on AMD GPUs | Q3 (a) | hardware mipmapped arrays, software mip storage, Windows fallback; `test_texture_mipmap_matches_cpu` |
+| `85ad22eb` [ROCm] Stop the CMake build on ROCm-only hosts with a pointer to build_lib.py | Q4 (b) | `warp_check_rocm_only_host()` in `tools/cmake/WarpDependencies.cmake`, called from `CMakeLists.txt` before `project()`; one paragraph in the installation guide |
+
+### Q5 (d): how it was done
+- The defect, as ruled: `rocprim::detail::radix_merge_compare<Descending, true, T, identity_decomposer>` builds `(T(1) << (start_bit + current_radix_bits)) - 1`. On AMDGPU a shift by the key width wraps to a shift by 0, so the upper mask is 0 and the comparator masks to the bits *below* `begin_bit`. rocPRIM 4.8 (ROCm 10.2) here; `ROCPRIM_VERSION` 400800.
+- Which `T`: read in rocPRIM 4.8: the merge-sort finisher (`device_radix_merge_sort.hpp:81`) and the segmented warp sort (`device_segmented_radix_sort.hpp:637`) instantiate the masked comparator with the **original key type** (no codec), and only for integral keys (`is_integral`); `int64_t` is `long`, `uint64_t` `unsigned long` on Linux (`long long` on Windows). Floating-point keys never reach it (next item). Signed keys: the masked value keeps the sign bit when the range includes it, and a signed comparison of such values is the order of the sign-flipped radix bits, so the corrected comparator keeps rocPRIM's comparison and only fixes the mask.
+- Method: explicit specializations `radix_merge_compare<false|true, true, T, identity_decomposer>` for `int`, `unsigned int`, `long`, `unsigned long`, `long long`, `unsigned long long`, each deriving from one helper that builds the mask in the unsigned type with explicit full-width cases. Gated `ROCPRIM_VERSION >= 400400 && < 500200` (affected 4.4 through at least 5.1 per the ruling); the comment says to re-check when rocPRIM ships the fix, and the new test fails if the gate lapses on an unfixed rocPRIM. The patched-header fallback was not needed: every integer key type is covered cleanly.
+- Evidence (`agent_space/q5/sortcheck.py`, every key type, ranges `[1,w) [3,w) [w/2,w) [w-8,w) [w-1,w) [0,w) [0,w-1) [4,w-4) [w/2,w/2+8)`, n = 1025, 4097, 65536, 2^20, repeated keys, against a stable NumPy sort of the radix bits): before, every `[b, w)` range with b > 0 mismatched for int32, uint32, int64, uint64 at every size (20 per type); after, 0 mismatches for all four. The new test: 36 sub-cases fail with the specializations compiled out (gate `#if 0`, rebuilt), all pass with them; test_utils 82 OK. cuBQL: with the upstream [32, 64) sort, `test_bvh` 19 OK including the cuBQL constructor at ~40k nodes.
+- **New finding, not covered by the ruling (question Q7 below)**: rocPRIM refuses any bit range other than the full width for floating-point keys: `rocprim::radix_sort_*` returns `hipErrorInvalidValue` when `is_floating_point<key_type>` and `(begin_bit != 0 || end_bit != width)` (`rocprim/device/device_radix_sort.hpp:796-799`, ROCm 10.2). Through Warp, `wp.utils.radix_sort_pairs` on float32/float64 keys with a partial range prints `Warp CUDA error 1: invalid argument` (sort.cu:45), then `error 2: out of memory` (the temp-size query left its size unset, so the next allocation request is garbage), then `invalid argument` again, and leaves keys and values unsorted. CUB supports floating-point bit ranges. Upstream's own bit-range test covers only integer keys. The comparator fix cannot help here (the call is rejected up front). Left as is; the tests added cover the integer types only.
+
+### Q2 (a): how it was done
+- `Device.is_cluster_launch_supported` = `not is_hip and arch >= 90` (documented in the Device docstring). It replaces the `arch < 90` test in `get_cuda_max_cluster_dim` (returns 1 on AMD GPUs) and the `arch >= 90` tests in `test_cluster_dim.py` (device selection, the dropped-attribute branch, the returns-one test, which now asserts on HIP).
+- Kernel hooks: on an AMD device the cluster status is "ignored" (upstream's path for pre-sm_90 devices; upstream emits no warning there, so none is added). The compile-time sub-sm_90 check is skipped for an AMD device, kept for an ahead-of-time compile with no device.
+- Native (`warp.cu`): `wp_cuda_launch_kernel` sets `cluster_dim = 1` on HIP; `wp_cuda_set_kernel_cluster_attrs` returns true and `wp_cuda_get_max_cluster_dim` returns 1 on HIP. Codegen: `WP_CLUSTER_DIMS` expands to nothing under `__HIP_DEVICE_COMPILE__` (explicit branch, port rule).
+- `test_aot_cluster_dim_below_sm90_errors` compiles for sm_80 and sm_90 with no device; it skips where `get_cuda_supported_archs()` lacks them (the pattern of the other AOT tests), which is the case in a ROCm build.
+- `test_cluster_dim.py` on gfx942: 18 tests, 9 OK (incl. `test_cluster_kernel_runs_on_all_devices_cuda_0`, `test_max_cluster_dim_unsupported_returns_one_cuda_0`), 9 skipped.
+- Deferred item `warp-hip-gfx1250-thread-block-clusters` registered (warp-1.15). The commit body says AMD GPUs "have no thread block clusters"; gfx1250 does have them in hardware, which is exactly what the deferral records.
+
+### Q3 (a): how it was done
+- Linux with image support: `hipMipmappedArray*` through the HIP wrappers of session 1; the interim refusal is gone. Not testable here (gfx942 has no images); the gfx1100/gfx1201 validators exercise it, and the two hardware-interop mipmap tests (`test_texture2d_mipmapped_cuda_array_current_limitation`, `..._wraps_non_mipmapped`) register only there.
+- Software path (gfx942, gfx950, gfx90a 3D): `texture_software.cpp` keeps all levels in one device allocation in the CPU `Texture` layout, with tracked per-level views; `wp_texture_get_mip_level_array_device` returns a view for a software array, so `texture.py`'s per-level uploads take the existing copy path unchanged; the device descriptor is built with the unified constructor and a device pointer per level (`mip_data[l] = texels + mip_offsets[l]`). No Python change.
+- Windows: in `wp_texture_create_device` (`WP_ENABLE_HIP && _WIN32`), if `hipMipmappedArrayCreate` fails or level 0 cannot be read, the partial array is destroyed and the texture goes to the software storage. Such a texture's handle has bit 0 set, and kernels compiled on Windows (`wp_hip_compile_program` adds `-DWP_TEXTURE_SOFTWARE_FALLBACK=1` under `_WIN32`) test that bit in each sampler and take the software sampler (masking the bit off); elsewhere the samplers preprocess exactly as before (the original arm is kept under `!defined(WP_TEXTURE_SOFTWARE_FALLBACK)`).
+- **For the Windows validator (gfx1151)**: (1) run `test_texture.py` and check whether `hipMipmappedArrayCreate` worked (with `AMD_LOG_LEVEL=3`, the call and its result); if it failed, the six mipmap tests and `test_texture_mipmap_matches_cpu` must still pass through the fallback; (2) the fallback covers creation and level-0 access only: a failure later in `hipTexObjectCreate` for a mipmapped resource is not routed to software and would fail the texture creation; report it if seen; (3) the hipRTC define changes the generated kernels' compile options on Windows only.
+- Tests: the six upstream mipmap tests pass on gfx942 (all were errors in session 1). New `test_texture_mipmap_matches_cpu` (1D 32, 2D 16x32, 3D 8x16x8 random data, full chains, lods 0, 0.5, 1.25, 2, 2.75, CLOSEST and LINEAR level filters, against the CPU texture, `atol=1e-2` for hardware weights): passes; with `atol=1e-6` it also passes on gfx942 (software sampler equals the CPU result). `test_texture.py` 133 tests: OK, 9 skipped (hardware interop).
+
+### Q4 (b): how it was done
+- `warp_check_rocm_only_host()`: when CUDA is enabled and no `CMAKE_CUDA_COMPILER` is set and no `nvcc` is found (in `CUDAToolkit_ROOT/bin` or on PATH), it looks for `hipcc` or `rocm-sdk` (`WARP_ROCM_PATH`, `ROCM_PATH`, `HIP_PATH`, `/opt/rocm/bin`, PATH) and stops with: "No CUDA Toolkit was found, but ROCm was (<path>). The CMake build supports NVIDIA GPUs and CPUs only; build Warp for AMD GPUs with build_lib.py (see docs/user_guide/installation.rst), or configure a CPU-only CMake build with -DWARP_ENABLE_CUDA=OFF." Hosts with nvcc, and `-DWARP_ENABLE_CUDA=OFF`, never reach the check; a host with neither still fails as upstream does.
+- Checked: `cmake -S . -B b -G Ninja` (CMake from the image, `CUDA_HOME`/`CUDA_PATH` unset) on this host (ROCm Python packages, no CUDA Toolkit) stops with the message, naming the venv's `hipcc`.
+- Docs: three lines after the CMake build paragraph in `installation.rst`: "The CMake build does not support AMD GPUs: on a host with ROCm and no CUDA Toolkit it stops at configure time. Build Warp for AMD GPUs with build_lib.py as described above."
+- Deferred item `warp-hip-cmake-build` registered (warp-1.15).
+
+### test_func from an installed wheel
+Wheel built from the tree (`python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`, gfx942-only library; `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, sha256 `44fa948d...b939c37`), installed into the job venv (`pip install --no-deps --force-reinstall`), run from `agent_space/wheelrun` outside the tree: `-p test_func.py` **36 OK**, including "Verify @wp.func(module="unique") registers in directly executed scripts". It is a source-checkout artifact (the test's child script imports `warp` from `sys.path`, which a checkout run does not provide); the test is unchanged. The job venv's `PYTHONPATH` is the fleet's `pylib` (attrs, jsonschema), no Warp.
+
+### Intermittent GPU fault in test_large (not reproduced since)
+The first full suite from the wheel (`r2full1`, 18:55) ended with failures=14, errors=756: one worker hit `Warp CUDA error 719: unspecified launch failure` in `test_large_arrays_cuda_0` (fill_/zero_/launch over 2^31 int8 elements), and every later test in that worker failed to allocate. Reproduced at the time with `-p test_large.py` (3 of 3, from the wheel and from the tree) and with the subset `-k test_default_grid_stride -k test_block_dim_zero -k excessive -k test_large_arrays` (fails; each pair alone passes). Then, in a scratch worktree, the Q5-only head `8e154af4` failed it 1 of 6 runs, and from about 19:40 nothing failed: current head `-p test_large.py` 4 of 4 OK, round-1 head `06a3f7c6` 3 of 3 OK. Q5 touches only hipCUB sorts and the cuBQL sort, which `test_large` does not use; together with a transient "no ROCm-capable device is detected" on this GPU earlier in this session (gone a minute later), this reads as a host/GPU episode rather than the round-2 code. Recorded, not explained; validators should watch `test_large` on gfx942.
+
+### Evidence at the final head `85ad22eb` (gfx942, MI300X)
+| Run | Result |
+|---|---|
+| full default suite from the installed wheel (`warp_lang-1.15.0+rocm10.2.0` built from the tree, gfx942 library), cwd `agent_space/wheelrun` outside the tree, fresh kernel cache (`agent_space/suitewheel.sh r2full2`) | **Ran 8111 tests in 608.6 s, OK (skipped=117)** (no `test_async` flake this run; no `test_func` failure from the wheel) |
+| `-p test_texture.py`, release and `--warp-debug` | 133 tests, OK (skipped=9) each |
+| `-p test_cluster_dim.py` | 18 tests, OK (skipped=9) |
+| `-p test_utils.py` | 82 OK |
+| `-p test_bvh.py` | 19 OK (cuBQL on upstream's [32, 64) sort) |
+| `sortcheck.py`, integer keys, all ranges, n up to 2^20 | 0 mismatches (80 before, all `[b, w)`) |
+| CMake configure on this ROCm-only host | stops with the build_lib.py message |
+| `jargon.py --port warp-1.15` | clean; `prose.py` clean on the five bodies; clang-format 22.1.2 and ruff 0.15.9 clean on every file changed this round |
+| integrity | `git status --porcelain`: no modified tracked file |
+
+The `r2full1` run before it is the intermittent test_large episode above.
+
+### Question for jeff (Q7, new): floating-point keys with a bit range on AMD GPUs
+`wp.utils.radix_sort_pairs` accepts `begin_bit`/`end_bit` for float32/float64 keys (1.15). rocPRIM rejects any partial range for floating-point keys (hipErrorInvalidValue), so on AMD GPUs the call prints three errors and leaves the arrays unsorted; CUB sorts them by the sign-flipped radix bits of the range. Options: (a) HIP-only in `sort.cu`: for a floating-point key with a partial range, flip the keys in place to rocPRIM's unsigned radix encoding (one elementwise kernel), sort them as unsigned integers over the same range (which the comparator fix now handles), and flip back; result equal to CUB's, cost two elementwise passes; (b) refuse a partial range for floating-point keys on AMD GPUs with a clear error before calling rocPRIM (no garbage allocation), release-note it, deferred item; (c) leave it. Recommendation: (a), a small change that gives CUDA's result, plus range tests for float32/float64. File the rocPRIM limitation either way (it is documented behaviour of rocPRIM, so as a feature request, not a defect).
+
+### CUDA compile, for the coordinator (updated for the final head)
+On the mi355 host (nvcc 12.8 at `/usr/local/cuda`), from a clean clone or worktree of AMD-Ecosystem/warp at `85ad22eb`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda   # the configure must pass the new ROCm check on a CUDA host
+```
+then 1.14's `cuda_pp.sh` (warp-1.14 notes, session 19) for `06a3f7c6` and `85ad22eb`, diffing each `*.cpp1.ii`/`*.cpp4.ii` after the path and `__LINE__` normalisation. Files this round changed (`git diff --stat 06a3f7c6 85ad22eb`): `warp/native/{texture.cpp, texture.h, texture_software.cpp, texture_software.h, warp.cu}`, `warp/native/hip/{hip_cub.h, rocprim_radix_sort_fix.h}` (HIP include path only), `warp/native/cuBQL/builder/cuda/sah_builder.h` (back to upstream's text), `warp/_src/{codegen.py, context.py}`, `CMakeLists.txt`, `tools/cmake/WarpDependencies.cmake`, tests and docs. Expected CUDA effect: none in device code. `texture.h` keeps the original sampler arm under `!defined(WP_TEXTURE_SOFTWARE_FALLBACK)` (the macro is `#undef`ed outside the HIP device compile), so its CUDA expansion should be identical apart from line numbers and the software arm's `(const Texture*)(tex.tex)` (CPU path, parenthesized); `warp.cu`'s additions are all under `WP_ENABLE_HIP` or `_WIN32` + HIP; `texture.cpp`'s new branch is `WP_ENABLE_HIP && _WIN32`; `texture_software.cpp` is compiled on CUDA too and changed (mip levels), worth a read in the preprocessed unit; `sah_builder.h` now matches upstream exactly. Python on CUDA: `get_cuda_max_cluster_dim` and the test device selection use `is_cluster_launch_supported` (= `arch >= 90` on NVIDIA), the cluster status for NVIDIA devices is unchanged. For the V100/libmathdx run: `test_utils.py` (two new tests), `test_texture.py` (new CPU comparison; hardware tolerance 1e-2), `test_cluster_dim.py` (capability changes; on an sm_90+ GPU the cluster tests must still run), plus round 1's list.
+
+### Stage
+The full suite passes from the installed wheel on gfx942 (8111 tests, OK), so the stage moves to `ported`. Open for jeff: Q7 above (floating-point bit ranges), not part of any ruling yet.
+
+## CUDA compile check (mi355), 85ad22eb
+
+Requested by jeff Daily, before review. No GPU used; no lock taken, no state changed. Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `85ad22eb`; a second worktree at pristine `release-1.15` = `ffa038b1` (equal to NVIDIA/warp `release-1.15`). nvcc 12.8.93 (`/usr/local/cuda`), g++ 13, job venv Python 3.11.
+
+**Verdict: no CUDA break, and no unintended change to CUDA device code.** One edge case is noted for the reviewer at the end (carried from 1.14, not new here).
+
+### 1. Builds
+| Build | 85ad22eb | release-1.15 |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32` (13 `.cu` units, sm_52 to sm_120 + compute_75/120 PTX; host `.cpp` compiled with `-Werror`) | "Warp build succeeded" | "Warp build succeeded" |
+| `cmake -S . -B <dir> -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` (defaults: libmathdx ON, 0.3.1 from packman; `CMAKE_CUDA_ARCHITECTURES` 75-virtual) | configures, exit 0 | configures, exit 0 |
+| `cmake --build <dir> --parallel 32` | 39/39, rebuild "no work to do" | 39/39 |
+
+Warnings: the build_lib warning lines of head and base are identical once paths are normalized. There are only two: nvcc's "offline compilation for architectures prior to 75 will be removed" and "Could not find or load the NVIDIA CUDA driver" (this host has no NVIDIA GPU). The CMake builds have no warnings. So there are no new warnings in changed files. This host also has `hipcc` and `rocm-sdk` on PATH (the image venv), so the passing configure also shows that the new `warp_check_rocm_only_host()` stays quiet on a host where nvcc is found.
+
+### 2. Preprocessed CUDA units (`cuda_pp.sh`, warp-1.14 session 19 recipe, sm_90, no libmathdx)
+Run for `ffa038b1`, `06a3f7c6` and `85ad22eb`, plus 1.14's `3601b2d0` (release-1.14) and `66ba4ffb` (1.14 port), so that the carried port can be separated from this line's changes. All 14 `.cu` units compiled at every revision (apic.cu included this time). Normalization: the outdir prefix removed, and `__LINE__` values after `"tree/warp/native/<file>", ` replaced by `L`. Comparison: token-level (GNU diff over one token per line), so clang-format line splits do not count.
+
+**06a3f7c6 -> 85ad22eb (round 2):** device (`cpp1`) units: 12 of 14 identical, `warp` LINE-ONLY. `bvh_cubql` differs only by `sah_builder.h` going back to upstream's text: `const int sortBeginBit = 32; ... (numPrims, sortBeginBit, 64, s)` becomes `(numPrims, 32, 64, s)`, the same value. Host (`cpp4`) units: the same two changes, plus `(const Texture*)tex.tex` -> `(const Texture*)(tex.tex)` in the 9 CPU samplers of `texture.h`, a textual no-op. The `texture.h` CUDA sampler arm is otherwise identical: `WP_TEXTURE_SOFTWARE_FALLBACK` never reaches CUDA, and `WP_TEXTURE_OBJECT(handle)` is `(handle)` on CUDA. Intended, as the porter's handoff predicted.
+
+**release-1.15 -> 85ad22eb, every difference in CUDA code, by class.** Release-1.14 and release-1.15 ship identical cuBQL. In 1.14 the cuBQL builder was compiled inside `bvh.cu`, and in 1.15 it is compiled inside the new `bvh_cubql.cu`, so 1.15's `bvh_cubql` unit was compared against 1.14's `bvh` unit.
+1. Carried from the 1.14 port, the same text that 1.14's nvcc checks covered, applied at the extra sites 1.15 grew (more shuffle overloads, float2/float4 samplers):
+   - `0xFFFFFFFFu`/`0xffffffffu` -> `0xFFFFFFFF` (`WP_TILE_SYNC_MASK`; both are `unsigned int`).
+   - `unsigned int` masks -> `tile_mask_t` (`typedef unsigned int` on CUDA), and `1 << lane` -> `tile_mask_t(1) << lane`: same value once ANDed with the unsigned mask.
+   - `T warp_sum {}` / `T block_sum {}` value initialization.
+   - `32` -> `(256 < 32 ? 256 : 32)` and `31` -> `32 - 1` (both constant-fold to the same value).
+   - `__shfl_up_sync(..., warp_id)` -> `..., warp_id, 32)` (explicit default width).
+   - `(tex.tex)` parenthesized in the `tex1D/2D/3D[Lod]` calls (`WP_TEXTURE_OBJECT`).
+   - The copy kernels' `size_t` index expressions parenthesized.
+   - `__host__ __device__` on the no-libmathdx `tile_matmul`/`adj_tile_matmul[_acc]` stubs.
+   - New host declarations in `warp.h` (`wp_is_hip_enabled`, `wp_hip_runtime_version`, `wp_cuda_device_get_arch_name`, `wp_cuda_device_is_texture_hardware_supported`, `wp_hip_compile_program`).
+   - The cuBQL backports of NVIDIA/cuBQL#34 and #35 (1.14 commits `9674c7c7`, `2eec289e`): `TempNode` layout, `atomic_grow` by value, block size 128 for `initState`/`initPrims`/`updatePrims`, the build loop's early-exit check moved after the event sync plus `CUBQL_CUDA_SYNC_CHECK_STREAM`, `StreamSynchronize` before `Malloc` in `DeviceMemoryResource`, and the CPU builder's empty-input guard. `git diff 66ba4ffb 85ad22eb -- warp/native/cuBQL` is only `sah_builder.h`, now upstream's text.
+
+   These are real CUDA behavior changes only in the cuBQL part, and they are upstream cuBQL's own fixes, reviewed with 1.14. Intended.
+2. This line's own changes, each intended and CUDA-equivalent:
+   - The `warp_shuffle_down` overloads' `int mask` -> `tile_mask_t mask` (header and codegen's struct overload, consistently; the value goes to `__shfl_down_sync`'s unsigned mask either way).
+   - `sparse.cu` `BlockIterator::operator-(difference_type)` (a new member).
+   - `deterministic.cu` `run_to_run_reduce_by_key`: on CUDA its body is `return cub::DeviceReduce::ReduceByKey(temp, temp_size, keys, unique, values, aggregates, num_runs, op, count, stream);`, the same arguments as the two call sites it replaces (the binned-accumulator calls stay direct). `deterministic.cu` is new in 1.15, so its other differences are the class 1 header text.
+
+No other difference exists in any `cpp1`/`cpp4` unit.
+
+### 2b. Host `.cpp` files (not covered by cuda_pp; g++ commands from the build log with `-E -P`)
+- `cuda_util.cpp`: with the two new unguarded `#include <mutex>`/`<unordered_map>` removed from a copy, its CUDA preprocessing equals release-1.15's apart from line numbers and the shared header text above. Everything else added is under `WP_ENABLE_HIP`.
+- `warp.cpp`: the version string is `1.15.0+rocm10.2.0` in the CUDA build too (as in 1.14; matches `warp/config.py`), and `wp_is_hip_enabled() { return 0; }` is added.
+- `texture.cpp` on CUDA: the `wp_texture_software_*` dispatch at create/destroy/get-level/copy/object-create/object-destroy (the 1.14 pattern, now with mip levels). The copy's memory-type switch is factored into `texture_memory_type()`: 1/2/3 map to HOST/DEVICE/ARRAY and anything else is refused, which is the same as upstream's `static_cast` followed by the three-way `if`. The `static_cast` -> C cast changes are equivalent.
+- `texture_software.cpp`: a new translation unit on CUDA, read in full as compiled. It is inert on NVIDIA. `wp_texture_software_enabled` is `!wp_cuda_device_is_texture_hardware_supported(ordinal, ndim)`, and on CUDA both device flags keep their default 1 (only the HIP branch of `init_cuda_driver` sets them). With no software array ever created, `owns`/`owns_copy` see an empty set (one mutex lock per call). The 1.15 changes (`levels[]` views in one allocation, `get_mip_level`, the unified `wp::Texture` constructor with `mip_data[l] = texels + mip_offsets[l]`, the bit-0 tag) are correct as written: `new SoftwareTextureArray()` value-initializes `levels[]`; `~Texture()` frees only `data`, which is restored to the host buffer before return, so the device level pointers are never freed on the host; destroy untracks and deletes each view; object destroy masks bit 0 before freeing.
+
+### For the reviewer (not a break, carried from 1.14)
+On CUDA, `wp_texture_software_enabled` also returns true when `wp_cuda_context_get_device_ordinal(context)` is -1 (a context Warp cannot resolve). A CUDA texture would then take the software path, and CUDA kernels cannot sample it. Python always passes a registered device context, and in that state the hardware path would fail as well. `texture_software.cpp` is identical in this respect at `66ba4ffb`. Guarding `wp_texture_software_enabled` with `#if WP_ENABLE_HIP` (return false otherwise) would make the CUDA path exactly upstream's. This is a reviewer's call; nothing was changed.
+
+### Not done here
+The V100/libmathdx runtime list in the porter's handoff (`test_utils.py`, `test_texture.py`, `test_cluster_dim.py` on an sm_90+ GPU for the cluster tests, `test_deterministic_scatter.py`, `test_bvh.py`, `test_tile_oob.py`, `test_graph.py`, `test_tile_struct.py`) needs an NVIDIA GPU and is still owed. The CMake build above did compile the libmathdx path (sm_75 PTX).
+
+Scripts: `agent_space/cuda_pp.sh` (verbatim from warp-1.14 session 19); `agent_space/tokcmp.py` (token-level delta of a 1.15 unit pair minus the 1.14 delta of its counterpart unit). These are container-local.
+
+## Porting session 3 (2026-11-25, linux-gfx942 MI300X, porter): ruling Q7 and the CUDA-check guard
+
+Requested by jeff Daily. **Lock:** `set-state warp-1.15 linux-gfx942 porting` was refused (`illegal transition ported -> porting`; the only exit from `ported` is `reviewing`). The instruction was to re-take the lock before the reviewer starts, so I took it with `moatlib.py port-lock warp-1.15 --take linux-gfx942` (the lock was free; the stage stayed `ported`) and release it with `port-lock --release` at the end of this session. Faking a review (`reviewing` -> `changes-requested` -> `porting`) to get there was not an option. MOAT gap: no command reopens `ported` for the porter before review; worth a `moat-porting` note (below).
+
+Fork `release/1.15.0.amd0` `85ad22eb..4aa22f6d` (pushed, `advance-head` recorded):
+- `16b91828` [ROCm] Sort floating-point keys over partial bit ranges on AMD GPUs (`sort.cu`, HIP only): in `radix_sort_pairs_device`, for a floating-point key type with `n > 0` and a range other than `[0, width)`, the keys are encoded in place (`radix_sort_float_encode`: sign bit set -> `~key`, else `key | sign`), sorted through the same template as `uint32_t`/`uint64_t` over the same range (stable rocPRIM radix sort; the comparator specializations of `1713eb55` cover `[b, width)`), and decoded (`key & sign ? key ^ sign : ~key`). Two raw launches on Warp's current stream (256 threads; `wp_launch_device` needs `get_current_context`, which `sort.cu` does not see), each checked with `cudaGetLastError()`. Every caller (Python, APIC replay `apic.cu:659-664`, internal sorts) goes through this template. Full-width float sorts and every integer sort are untouched. `-0.0` and `+0.0` encode to different values, exactly as the mapping in the ruling and as Warp's CPU sort does (the CPU path passes the same test); note that recent CUB maps `-0.0` to `+0.0` while sorting, so a range that distinguishes the two zeros could order them differently from CUB on NVIDIA. Not handled; it only matters for data holding both zeros under a bit range that separates them.
+- `3b43b3ac` Test radix sorts of floating-point keys over bit ranges (`test_utils.py`): `test_radix_sort_pairs_float_bit_range`, float32 and float64, ranges `[1,w) [w/2,w) [w-1,w) [0,w-1) [4,w-4) [3,w/2)`, n = 1025, 4097, 2^20, 2^21 + 3, repeated keys, `0.0, -0.0, inf, -inf` included, values and key bits against a stable NumPy sort of the encoded bits (`_radix_sort_bits` extended to floats). Warp's sort API is pairs-only, so "keys and pairs" is covered by checking both outputs. Before the fix: CPU OK, GPU 48 of 48 sub-cases fail; after: all pass. `test_utils.py` 84 OK.
+- `4aa22f6d` [ROCm] Compile the software texture path for HIP builds only: `texture_software.cpp` body under `WP_ENABLE_CUDA && WP_ENABLE_HIP`, its include and the six dispatch points in `texture.cpp` under `WP_ENABLE_HIP`. A small change (14 lines of guards), so done as asked; the CUDA build of `texture.cpp` now preprocesses like the 1.14 port's version of the file (the 1.14 port's own `texture_memory_type` translation and cast changes remain; they predate this line and were CUDA-checked on 1.14). `test_texture.py` 133 OK (9 skipped).
+
+### Cost of the floating-point range sort (MI300X, `agent_space/q5/fperf.py`, GPU event time of one `radix_sort_pairs`, median of 15)
+| n | type | full width | [1, w) | [0, w-1) | uint64/uint32 [1, w) | uint full |
+|---|---|---|---|---|---|---|
+| 2^20 | float32 | 0.249 ms | 0.248 | 0.248 | 0.238 | 0.238 |
+| 2^20 | float64 | 0.293 | 0.306 | 0.306 | 0.290 | 0.284 |
+| 2^24 | float32 | 0.534 | 0.626 | 0.615 | 0.525 | 0.524 |
+| 2^24 | float64 | 1.443 | 1.731 | 1.746 | 1.523 | 1.534 |
+
+At 2^20 the two elementwise passes are within noise (+0 to +4%); at 2^24 a partial-range sort costs +17% (float32) and +20% (float64) over the full-width float sort, about 0.09 and 0.2 ms, the encode and decode passes over 64 and 128 MiB.
+
+### Draft feature request for jeff (not filed; per the ruling, shown to jeff before filing)
+Searched first (read-only): `gh search issues --repo ROCm/rocm-libraries` for radix sort floating-point bit ranges found nothing. Proposed labels (looked up with `gh label list`): `Feature Request`, `project: rocprim`. Registered as deferred item `rocprim-radix-sort-float-bit-range` (warp-1.15).
+
+Title: `[rocPRIM] radix_sort: support bit ranges for floating-point keys`
+
+====
+`rocprim::radix_sort_keys` and `radix_sort_pairs` (and hipCUB's `DeviceRadixSort`, which calls them) return `hipErrorInvalidValue` for floating-point keys whenever the bit range is not the full key width (`rocprim/device/device_radix_sort.hpp`, the `is_floating_point<key_type>` check). CUB accepts any `[begin_bit, end_bit)` for `float` and `double` keys and sorts them by the selected bits of their radix encoding (negative values with every bit flipped, others with the sign bit set), so CUDA code that passes a bit range for floating-point keys fails on ROCm.
+
+Reproducer (ROCm 10.2, rocPRIM 4.8, MI300X):
+
+```cpp
+#include <hip/hip_runtime.h>
+#include <rocprim/rocprim.hpp>
+#include <cstdio>
+
+int main()
+{
+    const size_t n = 1024;
+    float* keys_in;
+    float* keys_out;
+    (void)hipMalloc(&keys_in, n * sizeof(float));
+    (void)hipMalloc(&keys_out, n * sizeof(float));
+    for (unsigned int begin_bit : {0u, 1u}) {
+        size_t bytes = 0;
+        hipError_t err = rocprim::radix_sort_keys(nullptr, bytes, keys_in, keys_out, n, begin_bit, 32u);
+        printf("float keys, bits [%u, 32): %s\n", begin_bit, hipGetErrorName(err));
+    }
+    return 0;
+}
+```
+
+```
+float keys, bits [0, 32): hipSuccess
+float keys, bits [1, 32): hipErrorInvalidValue
+```
+
+Request: accept bit ranges for floating-point keys, sorting the radix encoding over the range as CUB does. The workaround we use today is to encode the keys as unsigned integers in place, sort those over the same range, and decode them, which costs two extra passes over the keys.
+====
+
+## Porting session 4 (2026-11-25, linux-gfx942 MI300X, porter): signed zeros in floating-point range sorts
+
+Requested by jeff Daily after the coordinator's V100 run (fork test at `4aa22f6d` against upstream warp-lang 1.15.0: `test_radix_sort_pairs_float_bit_range` 48 GPU failures, CPU passes; CUB 200802 keeps `-0.0`/`+0.0` in input order and keeps their bits in every range). Lock: as in session 3 (`set-state ... porting` is illegal from `ported`), `port-lock warp-1.15 --take linux-gfx942` with the stage left at `ported`, released at the end. Fork `release/1.15.0.amd0` `4aa22f6d..ac56e32a` (pushed, `advance-head` recorded).
+
+### rocPRIM's full-width float sort, measured
+`agent_space/repro/zeros.hip` (ROCm 10.2, rocPRIM 4.8, MI300X), `rocprim::radix_sort_pairs` over [0, 32) on keys `{1.0, -0.0, +0.0, -1.0, +0.0, -0.0, inf, -inf}`, values = index:
+```
+values: 7 3 1 2 4 5 0 6
+keys:   ff800000 bf800000 80000000 00000000 00000000 80000000 3f800000 7f800000
+```
+So rocPRIM's full-width float sort already does what CUB does: the four zeros come out in input order 1, 2, 4, 5 (equal and stable) and each keeps its bits. The coordinator's inference that it orders `-0.0` before `+0.0` came from the round-3 test passing on HIP, but that test had no full-width range; the updated test has one, with 64 zeros of both signs spread through inputs of up to 2^21 + 3 keys, and rocPRIM passes it at every size (so both rocPRIM's onesweep and its merge-sort finisher handle the zeros). Only the round-3 encode path differed from CUDA (48 failures on the V100 = exactly its 48 partial-range sub-cases; the round-3 build fails the same 48 here with the new test).
+
+### The fix (`8ef864ec`, `sort.cu`, HIP only)
+- Encoding maps both zeros to `+0.0`'s radix pattern (`sign`), so every zero compares equal in every range. Encoded keys equal `sign` exactly for the zeros (no other float encodes to it), so zeros can be found after the sort.
+- Restoring the bits: the stable sort keeps the zeros in input order, so output zero k is input zero k. Before the sort, a flag pass (fused into the encode kernel) and `cub::DeviceSelect::Flagged` compact the signs of the input zeros in input order; after it, a mark pass and `cub::DeviceScan::ExclusiveSum` give each output zero its rank, and the decode kernel writes `-0.0` or `+0.0` from the compacted signs. Every other key decodes exactly as before. Four temporary buffers (`int` flags and ranks, `uint8_t` signs) plus scratch, through `ScopedTemporary` on the current stream (capture-safe, like `sparse.cu`).
+- Considered and rejected: carrying a marker in bits outside the sorted range (every bit pattern is a legal float, so any marker collides with some real key, and a full-width range has no spare bits); an index payload with a gather of keys and values (random-access gathers of both arrays plus extra copies, and a sort payload change for 8-byte values); widening the payload with a flag byte (moves more bytes in every radix pass, 8 passes for float64). The compaction costs two scans of `n` ints regardless of key width.
+- Full-width sorts still go straight to rocPRIM (already CUB's behavior); integer sorts untouched.
+
+### Cost (MI300X, `agent_space/q5/fperf.py`, GPU time per `radix_sort_pairs`, median of 15, round-3 and round-4 trees interleaved twice; data without zeros, so the restore is pure overhead)
+| n | type | full width | [1, w) round 3 | [1, w) round 4 |
+|---|---|---|---|---|
+| 2^20 | float32 | 0.25-0.27 ms | 0.245-0.249 | 0.312-0.326 |
+| 2^20 | float64 | 0.29-0.30 | 0.304-0.305 | 0.370-0.383 |
+| 2^24 | float32 | 0.535-0.538 | 0.621-0.623 | 0.813-0.823 |
+| 2^24 | float64 | 1.43-1.45 | 1.735-1.737 | 1.931-1.944 |
+
+Partial-range sorts cost about 0.07 ms more at 2^20 (+27% for float32) and 0.2 ms more at 2^24 (+31% float32, +12% float64) than in round 3, and +52% / +34% over the full-width sort at 2^24. Full-width timings unchanged.
+
+### Test (`ac56e32a`)
+`_radix_sort_bits(keys, w, negative_zero_is_zero)`: with the flag, `-0.0` is ordered as `+0.0` before encoding. The float test uses it for CUDA devices (CUB's order, original key bits compared), and the old encoding for the CPU device; adds the full-width range `(0, w)`; spreads 64 zeros of both signs (alternating) through every input besides `0.0, -0.0, inf, -inf` at the front. 56 sub-cases per device (2 types, 4 sizes, 7 ranges). On gfx942: CPU and GPU pass; `test_utils.py` 84 OK. On the round-3 build (scratch worktree at `4aa22f6d`, same test file): CPU passes, GPU fails 48 (the partial ranges).
+
+### Upstream difference (CPU against CUDA), recorded, not changed
+Warp's CPU radix sort orders `-0.0` before `+0.0` (it sorts the sign-flipped encoding without treating the zeros as equal), in partial ranges and at full width; CUB on CUDA, and rocPRIM, treat them as equal. Upstream Warp's own behavior, so the test keeps the CPU expectation and Warp's CPU sort is unchanged. Possibly worth an upstream note to NVIDIA/warp by a person; not drafted.
+
+### Feature request draft, updated (replaces the session-3 draft; still not filed)
+The signed-zero point does not apply: rocPRIM's full-width float sort treats `-0.0` and `+0.0` as equal and keeps their bits, as CUB does (measurement above). The request is therefore only the refused ranges, with the zero handling stated as part of what is asked for. Labels: `Feature Request`, `project: rocprim`. Deferred item `rocprim-radix-sort-float-bit-range` unchanged.
+
+Title: `[rocPRIM] radix_sort: support bit ranges for floating-point keys`
+
+====
+`rocprim::radix_sort_keys` and `radix_sort_pairs` (and hipCUB's `DeviceRadixSort`, which calls them) return `hipErrorInvalidValue` for floating-point keys whenever the bit range is not the full key width (`rocprim/device/device_radix_sort.hpp`, the `is_floating_point<key_type>` check). CUB accepts any `[begin_bit, end_bit)` for `float` and `double` keys and sorts them by the selected bits of their radix encoding (negative values with every bit flipped, others with the sign bit set), treating `-0.0` as `+0.0` and keeping each key's bits, as rocPRIM's full-width float sort already does. CUDA code that passes a bit range for floating-point keys therefore fails on ROCm.
+
+Reproducer (ROCm 10.2, rocPRIM 4.8, MI300X):
+
+```cpp
+#include <hip/hip_runtime.h>
+#include <rocprim/rocprim.hpp>
+#include <cstdio>
+
+int main()
+{
+    const size_t n = 1024;
+    float* keys_in;
+    float* keys_out;
+    (void)hipMalloc(&keys_in, n * sizeof(float));
+    (void)hipMalloc(&keys_out, n * sizeof(float));
+    for (unsigned int begin_bit : {0u, 1u}) {
+        size_t bytes = 0;
+        hipError_t err = rocprim::radix_sort_keys(nullptr, bytes, keys_in, keys_out, n, begin_bit, 32u);
+        printf("float keys, bits [%u, 32): %s\n", begin_bit, hipGetErrorName(err));
+    }
+    return 0;
+}
+```
+
+```
+float keys, bits [0, 32): hipSuccess
+float keys, bits [1, 32): hipErrorInvalidValue
+```
+
+Request: accept bit ranges for floating-point keys, with the same digit extraction the full-width sort uses (so `-0.0` sorts as `+0.0` and keys keep their bits). Our workaround today encodes the keys as unsigned integers in place, sorts those over the range, and restores the zeros' signs afterwards from their input order, which costs two extra passes over the keys and two scans.
+====
+
+### Evidence at the final head `ac56e32a` (gfx942, MI300X)
+| Run | Result |
+|---|---|
+| full default suite from the installed wheel (built from the tree, gfx942 library, sha256 `42d7e348...b9fa40f6`), outside the tree, fresh kernel cache (`suitewheel.sh r4full1`) | Ran 8113 tests in 590.1 s, FAILED (failures=2, skipped=117) |
+| the two failures | `test_async` `copy_c2f_h2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone` and `copy_s2c_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_Graph_AccessSrcDst`: the known pool-off copy flake (ROCm/rocm-systems#16355); `-p test_async.py` alone from the same wheel: **2373 OK** |
+| `-p test_utils.py` (tree) | 84 OK (float test 56 sub-cases per device) |
+| `jargon.py --port warp-1.15`, `prose.py` | clean |
+| clang-format 22.1.2 (`sort.cu`), ruff 0.15.9 (`test_utils.py`) | clean |
+| integrity | no modified tracked file; wheel uninstalled from the job venv afterwards |
+
+### CUDA compile, for the coordinator (updated for the final head)
+From a clone at `ac56e32a` on the mi355 host: `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32` and the CMake configure line of round 2; `cuda_pp.sh` for `06a3f7c6` and `ac56e32a`. This round's native change is all inside `#if WP_ENABLE_HIP` in `sort.cu` (kernels, `radix_sort_pairs_float_range_device`, the `temp_buffer.h` and `<type_traits>` includes), so `sort.cu`'s CUDA expansion should match `85ad22eb`'s apart from line numbers. For the V100 run: `python -m warp.tests -s autodetect -p test_utils.py -k float_bit_range` with this `test_utils.py` against upstream warp-lang 1.15.0 should now pass on the GPU (CUB's order is the expectation) and on the CPU (the CPU sort's own order).
+
+### Stage
+The full suite passes from the installed wheel on gfx942 apart from the known `test_async` flake, which passes alone. The stage was not left (`ported`); the lock taken for this round is released with `port-lock --release`.
+
+## CUDA compile check (mi355), ac56e32a
+
+Requested by jeff Daily, before review. No GPU used; no lock taken, no state changed, nothing changed in the fork. Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `ac56e32a` (= `release/1.15.0.amd0` tip); a worktree at pristine `release-1.15` = `ffa038b1`. nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3, job venv Python 3.11.
+
+**Verdict: no CUDA break, no new warning, and no unintended change to CUDA device code.** `ac56e32a` preprocesses to exactly the CUDA units of `85ad22eb` (checked in the section "CUDA compile check (mi355), 85ad22eb"), apart from `__LINE__` values in `sort.cu`. One thing is better than before: the CMake build's `warp.so` loads again (below).
+
+### 1. Builds
+| Build | ac56e32a | release-1.15 |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 21` (13 `.cu` units, sm_52 to sm_120 + PTX; host `.cpp` with `-Werror`) | "Warp build succeeded" | "Warp build succeeded" |
+| `cmake -S . -B <dir> -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` (defaults, libmathdx ON) | configures, exit 0 | configures, exit 0 |
+| `cmake --build <dir> --parallel 21` | 39/39, exit 0 | 39/39, exit 0 |
+
+(The two trees were built at the same time, 21 jobs each, inside the job's `MAX_JOBS` of 42.) Warnings: the build_lib warning lines of head and base are identical after path normalization, and there are only two kinds: nvcc's "offline compilation for architectures prior to 75 will be removed" (13, one per unit) and "Could not find or load the NVIDIA CUDA driver" (this host has no NVIDIA GPU). The CMake configure and build logs have no warnings. This host has `hipcc`/`rocm-sdk` on PATH, so the configure passing again shows `warp_check_rocm_only_host()` stays quiet where nvcc is found.
+
+**CMake `warp.so` now loads; at `85ad22eb` it did not.** `CMakeLists.txt` (upstream's source list, unchanged by the port) does not list `texture_software.cpp`; only `build_lib.py` compiles it. At `85ad22eb` `texture.cpp` called the `wp_texture_software_*` functions unconditionally, so the CMake-built `warp.so` (the one kept by the earlier check's job) has 9 undefined `wp_texture_software_*` symbols: `ldd -r` lists 9, and `ctypes.CDLL` fails with `undefined symbol: _Z24wp_texture_software_copyPvjjjimjjimjjS_`. The earlier check reported "39/39" for that build because a shared library links with undefined symbols. Since `4aa22f6d` (the `WP_ENABLE_HIP` guards) the calls are gone from CUDA builds. At `ac56e32a` the CMake `warp.so` has no undefined `texture_software` symbols, `ldd -r` reports no undefined symbol, and `ctypes.CDLL` loads it (no GPU is needed to load it). The pristine release-1.15 CMake library is also clean. The 1.14 line has no `CMakeLists.txt`, so it is not affected. Nothing to fix now; the reviewer should know that no `CMakeLists.txt` entry exists for `texture_software.cpp`, which is correct only while every call stays under `WP_ENABLE_HIP` (the HIP build goes through `build_lib.py`, and the CMake build refuses ROCm-only hosts).
+
+### 2. Preprocessed CUDA units (`cuda_pp.sh` as in warp-1.14 session 19, sm_90, no libmathdx)
+Run for `ffa038b1` (release-1.15), `06a3f7c6`, `85ad22eb` and `ac56e32a`. All 14 `.cu` files preprocess at every revision. 13 compile to an object; `apic.cu` does not compile on its own at any revision, upstream included (80 errors such as `namespace "wp" has no member "set_error_string"`), because it is not a unit: `warp.cu:6082` does `#include "apic.cu"`, so its code is checked inside the `warp` units. Its own `.i` files are still compared. Normalization: the outdir prefix removed, and the `__LINE__` value after `"tree/warp/native/<path>", ` replaced by `L`. Comparison: token level (GNU diff over one token per line).
+
+| Pair | Device (`cpp1`) | Host (`cpp4`) |
+|---|---|---|
+| `85ad22eb` -> `ac56e32a` | 13 identical, `sort` LINE-ONLY | 13 identical, `sort` LINE-ONLY |
+| `06a3f7c6` -> `ac56e32a` | 12 identical, `warp` and `sort` LINE-ONLY, `bvh_cubql` differs | `bvh_cubql` as device, plus `(` `)` around `tex.tex` (126 pairs) |
+| `ffa038b1` -> `ac56e32a` | all 14 differ | all 14 differ |
+
+- **This round (`85ad22eb` -> `ac56e32a`):** `sort.cu`'s whole change (encode/decode kernels, `radix_sort_pairs_float_range_device`, the `temp_buffer.h`/`<type_traits>` includes) is inside `#if WP_ENABLE_HIP` and does not reach CUDA; only line numbers move. Intended, as the porter predicted.
+- **`06a3f7c6` -> `ac56e32a`:** device: `bvh_cubql` only, `sah_builder.h` back to upstream's text (`const int sortBeginBit = 32;` removed and its two uses become the literal `32`, the same value), plus two cuBQL line numbers in an error string (527 -> 519, 545 -> 537). Host: the same, plus `(const Texture*)tex.tex` -> `(const Texture*)(tex.tex)` in the 9 CPU samplers of `texture.h`, which is textually a no-op. Intended. The result is the same as the earlier check's `06a3f7c6` -> `85ad22eb`.
+- **release-1.15 -> `ac56e32a`:** the token-level difference list of every `cpp1` and `cpp4` unit is byte-identical to release-1.15 -> `85ad22eb` (`hunks.py` output compared with `cmp`). The classification in the 85ad22eb section therefore holds unchanged: the 1.14 port text (sync masks, `tile_mask_t`, value initialization, constant-folding limits, explicit shuffle width, parenthesized texture handles, `__host__ __device__` matmul stubs, the `warp.h` declarations, the cuBQL #34/#35 backports) and this line's own items (`warp_shuffle_down` mask type, `BlockIterator::operator-`, `run_to_run_reduce_by_key`). All intended. I read the `warp` unit's hunks again and name explicitly some that the earlier list put under its class headings:
+  - The memset/memtile kernels' index `static_cast<size_t>(blockDim.x) * static_cast<size_t>(blockIdx.x) + threadIdx.x` -> `WP_GRID_THREAD_INDEX`, which on CUDA is `(size_t(blockIdx.x) * size_t(blockDim.x) + size_t(threadIdx.x))` (`cuda_util.h:36`). The operands swap, so the product is the same. The other copy kernels already used that order.
+  - Host only, in `warp.cu`: `is_capture_pause_supported()`, which on CUDA returns exactly upstream's `CUDA_VERSION >= 12040 && wp_cuda_driver_version() >= 12040`, so `wp_cuda_graph_pause_capture`/`resume` are unchanged. Also the `is_texture_hardware_supported`/`is_texture3d_hardware_supported` device fields (default 1, set only in the HIP branch), the `wp_hip_compile_program` stub (prints an error, returns -1), `wp_hip_runtime_version` (0), `wp_cuda_device_get_arch_name` (""), and `CUipcEventHandle eventHandle = {}` in `wp_cuda_ipc_get_event_handle`. The last one changes CUDA behavior only when `cuIpcGetEventHandle` fails, which now yields an all-zero handle instead of uninitialized bytes.
+  - One `, unsigned int` hunk next to `wp_cuda_graphics_register_gl_buffer` is a token-alignment artifact: the signature is the same at both revisions (`warp.cu:5661` / `:5989`).
+
+### 2b. Host `.cpp` files on CUDA (g++ command from the build log, `-E -P`)
+- `texture_software.cpp`: at `ac56e32a` its body is under `WP_ENABLE_CUDA && WP_ENABLE_HIP`. Its CUDA preprocessing is byte-identical to a file that holds only its seven `#include` lines, and its object file defines no `wp_` symbol. The CUDA build therefore compiles an empty unit (60885 lines of headers, against 61074 at `85ad22eb`, which held the software path). I read the diff `85ad22eb..ac56e32a` in full: only the `#if`/`#endif` lines changed. The mip-level code read in the earlier check is now HIP-only.
+- `texture.cpp`: the include and all six dispatch points are under `#if WP_ENABLE_HIP`. Against release-1.15, its CUDA preprocessing differs only by the shared header text above, line numbers, and the 1.14 port's translation: `texture_memory_type()` (1/2/3 -> `CU_MEMORYTYPE_HOST/DEVICE/ARRAY`, which are 0x01/0x02/0x03 in `cuda.h`, anything else refused as upstream's `else` branch does), and `static_cast` -> C casts on `CUdeviceptr`, `uint64_t` and `cudaSurfaceObject_t`. No `wp_texture_software_*` call remains. The `WP_ENABLE_HIP && _WIN32` branch in `wp_texture_create_device` is absent on CUDA. Intended.
+
+### Not done here
+The V100/libmathdx runtime list in the porter's handoffs needs an NVIDIA GPU and is still owed for `ac56e32a`, as are any sm_90+ cluster tests.
+
+Scripts (container-local): `agent_space/cuda_pp.sh` (verbatim from warp-1.14 session 19), `agent_space/hunks.py` (token-level difference list per pair, for all units of one kind), `agent_space/ctx2.py` (context for chosen hunks).
+
+## Review 2026-11-25 (linux-gfx942 MI300X, reviewer): whole port at ac56e32a
+
+jeff Daily requested this review. The lock was taken with `set-state warp-1.15 linux-gfx942 reviewing` (from `ported`).
+
+Scope:
+- The merge `e0a07e7c`: the 1.14 port `66ba4ffb` merged into 1.15 after the `-s ours` merge `5bc97fee`. Each of its 20 conflict resolutions was compared with upstream 1.15 (`git diff 3601b2d0 ffa038b1`) and with the 1.14 port (`git diff 3601b2d0 66ba4ffb`), line by line. Also checked: 1.15 code that merged cleanly beside the port.
+- Every commit from `b8bf0fa4` to `ac56e32a`, against rulings Q1-Q7.
+
+Fork-level checks: fresh fork clone, `rev-list --count release/1.15.0.amd0..origin/release-1.15` = 0, and `jargon.py --port warp-1.15` clean. Every finding below was fact-checked by re-reading the code at `ac56e32a`, and where noted by running it.
+
+**Verdict: changes requested.** F1 to F7 each need a follow-up commit (no amend) or a notes correction. Everything else jeff asked about was checked; the results are under "Checked" so the next round does not redo them.
+
+### Findings (must fix)
+
+**F1. The CMake ROCm check refuses a CUDA host that names nvcc through `CUDACXX`** (`tools/cmake/WarpDependencies.cmake`, `warp_check_rocm_only_host`, from `85ad22eb`).
+- The function returns early only for `CMAKE_CUDA_COMPILER`, or for `nvcc` found in `CUDAToolkit_ROOT/bin` or on PATH.
+- CMake's own CUDA compiler search takes the `CUDACXX` environment variable first (`CMakeDetermineCUDACompiler.cmake:21-28`).
+- Result: on a host with a CUDA Toolkit off PATH, `CUDACXX` set, and any ROCm install (`/opt/rocm/bin/hipcc`, or `hipcc` on PATH), configure now stops with "No CUDA Toolkit was found, but ROCm was", where upstream configured.
+- Reproduced on this host (hipcc on PATH), using a stand-in `nvcc` outside PATH named by `CUDACXX`:
+  - The port tree stops at `CMakeLists.txt:45 (warp_check_rocm_only_host)`.
+  - The same command on a `git archive` of pristine `release-1.15` gets past the check into CMake's CUDA toolkit detection (`CMakeCUDAFindToolkit.cmake`), which shows `CUDACXX` was honored.
+- Fix: also return when `NOT "$ENV{CUDACXX}" STREQUAL ""`. Re-run the mi355 configure with `CUDACXX=/usr/local/cuda/bin/nvcc` and `/usr/local/cuda/bin` off PATH.
+
+**F2. The merge dropped 1.15's refusal to copy from or to a mipmapped texture** (`warp/_src/texture.py:611` `src_handle = src._array_handle`, `:705` `dst_handle = dst._array_handle`).
+- Upstream 1.15 reads `src.cuda_array` / `dst.cuda_array` there (`ffa038b1` texture.py:598 and :692). That property raises "cuda_array is currently limited to non-mipmapped CUDA textures."
+- `copy_from`/`copy_to` check only `self._is_mipmapped`, so the 1.15 guard for the *other* texture lived inside `cuda_array`.
+- The 1.14 port replaced `cuda_array` with `_array_handle` to skip its texture-hardware check. That was harmless on 1.14, which had no mipmaps. In the merge the guard is gone, so `plain.copy_from(mipmapped)` on one device passes a mipmapped-array handle (or a software mip-array handle on HIP) as `MemoryType.ARRAY` to `wp_texture_copy_device`, which uses it as a `CUarray`.
+- This changes behavior on CUDA too: an undefined or generic copy failure, where upstream raised a clear error.
+- Fix: keep `_array_handle`, and raise the same `RuntimeError` when `src._is_mipmapped` / `dst._is_mipmapped` in the same-device branches. Add a test that copies between a plain texture and a mipmapped one, in both directions.
+
+**F3. Windows fallback: `Texture.cuda_texture` returns the tagged software pointer as a texture object** (`warp/_src/texture.py:1080-1091`).
+- `cuda_texture` checks only `_require_texture_hardware(self.device, ...)`.
+- On gfx1151 the device has texture hardware, so for a mipmapped texture that took the `hipMipmappedArrayCreate` fallback (`texture.cpp:204-216`), it returns `_tex_handle`. That is a device `wp::Texture*` with bit 0 set (`texture_software.cpp:226`), handed to an interop caller as a `hipTextureObject_t`.
+- `cuda_array` is refused for mipmapped textures and `cuda_surface` by `surface_access`, so only `cuda_texture` leaks it. Kernels (`id`) are correct.
+- Fix: refuse in `cuda_texture` on HIP when the handle is software-owned. The tag test `self.device.is_hip and self._tex_handle & 1` suffices; keep it HIP-only, because CUDA texture objects are plain integers that may be odd. Use the message `_require_texture_hardware` uses.
+
+**F4. The cluster code comments state that AMD GPUs have no thread block clusters.** That is false for gfx1250, which this line targets (Q6 hold) and which the deferred item `warp-hip-gfx1250-thread-block-clusters` records.
+- Sites: `warp/_src/codegen.py:5819`, `warp/_src/context.py:3039`, `warp/native/warp.cu:5666, 5693, 5795`.
+- The `Device.is_cluster_launch_supported` docstring is accurate (it describes behavior).
+- On jeff's question about `4d66d600`'s body ("AMD GPUs supported here have no thread block clusters"): commits are not amended, and a correction to that body alone does not warrant a commit. The shipped comments do warrant a small comment-only follow-up commit: say that Warp does not launch clusters on AMD GPUs (runs them unclustered), not that the hardware lacks them. That commit's body can carry the correction of `4d66d600`'s wording in one sentence.
+- No behavior change; the CUDA expansion is unchanged.
+
+**F5. `test_texture_mipmap_matches_cpu` samples `lod = 0.5` with `CLOSEST`, an exact tie** (`warp/tests/cuda/test_texture.py:2804`).
+- The CPU sampler picks level `floor(lod + 0.5)` = 1.
+- Texture hardware (NVIDIA, gfx1100/gfx1201/gfx1151) quantizes the LOD and may resolve the tie to level 0. The result then differs by a whole level, far beyond `atol=1e-2`.
+- So far the test has run only on gfx942, which samples in software and equals the CPU sampler by construction. Its hardware arm has never run.
+- Fix: use non-tie LODs for the `CLOSEST` cases (for example 0.4 and 0.6; keep 0.5 for `LINEAR`). Include this test in the owed V100 run (sm_70 has mipmaps) as well as the gfx1100/gfx1201 validators.
+
+**F6. Minimal diff: five HIP shims exist only for cluster code that HIP never runs** (`hip_compat.h` `CUlaunchConfig`, `CUlaunchAttribute`, `CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION`; `cuda_util.cpp:694-703` `cuFuncGetAttribute_f`, `cuOccupancyMaxActiveClusters_f`).
+- `4d66d600` added early `return`s under `#if WP_ENABLE_HIP` in `wp_cuda_set_kernel_cluster_attrs` and `wp_cuda_get_max_cluster_dim` (`warp.cu:5665-5668`, `5692-5695`). The CUDA bodies after them are still compiled for HIP, and they are the only users of those five names (grep at `ac56e32a`: `warp.cu:5709, 5719-5724, 5740`).
+- Fix: put the CUDA bodies in `#else` and drop the five shims. The gfx1250 cluster work (deferred) brings real mappings when it needs them.
+
+**F7. Lesson "hipMallocAsync is refused on every stream while a blocking stream is captured" overstates the `hipMalloc` half.**
+- Re-measured here (ROCm 10.2, MI300X; `agent_space/repro/cap.hip`: begin capture on stream A, launch a kernel on it, then `hipMallocAsync` on a separate non-blocking stream, then `hipMalloc`, then end capture):
+
+  | capturing stream, mode | hipMallocAsync (other stream) | hipMalloc | end capture |
+  |---|---|---|---|
+  | blocking, thread-local | CaptureUnsupported | **CaptureUnsupported** | CaptureInvalidated |
+  | blocking, global | CaptureUnsupported | **CaptureUnsupported** | CaptureInvalidated |
+  | blocking, relaxed | CaptureUnsupported | Success | Success |
+  | blocking, global or thread-local, thread exchanged to relaxed | CaptureUnsupported | Success | Success |
+  | non-blocking, thread-local | Success | **CaptureUnsupported** | CaptureInvalidated |
+  | non-blocking, relaxed, or exchanged to relaxed | Success | Success | Success |
+
+- The `hipMallocAsync` claim holds as written. "Plain `hipMalloc` succeeds in all cases" does not: `hipMalloc` is refused (and the capture invalidated) unless the allocating thread's capture mode is relaxed, which is CUDA's rule for `cudaMalloc` too.
+- The port is correct only because `det_buffer_allocation_scope` exchanges the thread to relaxed first.
+- Also, the lesson says the reproducer is "in the warp-1.15 port's notes", but the notes carry only a one-line description. The `cuda-to-rocm` skill must not name MOAT records anyway.
+- Fix: state the fix as "allocate with `hipMalloc` with the thread's capture mode relaxed (`hipThreadExchangeStreamCaptureMode`), as CUDA requires for `cudaMalloc` during capture". Drop the "all cases" claim. Put the reproducer itself in the lesson (the table above is its output), not a pointer to the notes.
+
+### Recorded, no action possible
+- Two commit titles exceed 72 characters: `1713eb55` (78) and `85ad22eb` (77). `moatlib.py audit-commits warp-1.15` reports both. They cannot be fixed without amending, which is not done. Future commits on this line must stay within 72.
+
+### Checked (evidence for jeff's points; no finding)
+- **rocPRIM comparator specializations (`warp/native/hip/rocprim_radix_sort_fix.h`, `1713eb55`)**
+  - Version gate: `400400 <= ROCPRIM_VERSION < 500200`. Read in rocPRIM 4.6, 4.8 and 5.1 on this host: each has the same defective `radix_merge_compare<Descending, true, T, identity_decomposer>` constructor (`device/detail/device_radix_sort.hpp:742-753`), the same header path and the same 3-argument constructor signature, so the specializations match there.
+  - Which `T`:
+    - Only integral keys reach the masked comparator: `device_radix_merge_sort.hpp:81` is `enable_if_t<is_integral<key_type>>`, and the floating-point overload uses the codec.
+    - Warp's segmented sort has no bit range, so it never instantiates the masked comparator.
+    - `int`, `unsigned`, `long`, `unsigned long`, `long long` and `unsigned long long` cover `int32/uint32/int64/uint64` on Linux (`long`) and Windows (`long long`, with `long` 32-bit there, where `make_unsigned` keeps the mask right).
+    - The mask is built unsigned with explicit full-width cases, and rocPRIM's signed comparison is kept, so the signed order is unchanged.
+  - Linkage:
+    - These are full specializations of a class template, with only in-class (implicitly inline) member functions. Identical definitions in several TUs are ODR-conforming.
+    - They precede every use, because every TU that sorts reaches rocPRIM first through `cub/cub.cuh` -> `hip_cub.h`. That includes `bvh_cubql.cu:30`, where cub comes before cuBQL's own `<hipcub/hipcub.hpp>`, and `deterministic.cu:20`, before thrust.
+  - Cannot affect anything outside Warp:
+    - rocPRIM is header-only.
+    - Every HIP unit is compiled `-fvisibility=hidden -fvisibility-inlines-hidden` (`build_dll.py:947/949`).
+    - The porter's built `warp.so` at `ac56e32a` exports no `radix_merge_compare` symbol (`nm -DC`) and keeps no rocprim symbols at all.
+    - Device code objects are per module.
+- **Float range sort and signed zeros (`sort.cu`, `16b91828`, `8ef864ec`)**
+  - Encoding: zeros -> `sign`, negative -> `~key`, else `key | sign`. No non-zero float encodes to `sign`: `~key == sign` needs `key = 0x7FF..F`, which is positive. So the post-sort mark pass finds exactly the zeros.
+  - Decode inverts the encoding for every other key.
+  - Zeros: they compare equal in every range, and rocPRIM's radix sort is stable. That holds even where a range makes a non-zero key equal to them, because the zeros' relative order is what matters and they are identified by full value. So output zero k is input zero k, and `DeviceSelect::Flagged` plus `ExclusiveSum` restore each sign.
+  - Correct for every n > 0. n == 0 is excluded before any launch.
+  - Scratch is sized as the max of the two queries, both made with n, and reused for the second scan with the same `scan_bytes`.
+  - With no zeros: the select count is 0 and decode never takes the zero branch.
+  - Allocations go through `ScopedTemporary` on the current stream, like `sparse.cu`.
+  - The int `i`/`(n + 255) / 256` launch math matches upstream's raw kernels (`bvh.cu`, `mesh.cu`).
+  - Full-width float sorts and all integer sorts are untouched.
+- **Mipmap software storage and Windows fallback (`912b3493`)**, beyond F3:
+  - Software storage:
+    - Per-level sizes `max(1, dim >> l)` match `texture.py`'s chain and the CPU `Texture` offsets.
+    - One allocation; level views are tracked and deleted before the texels.
+    - `mip_data[l] = texels + mip_offsets[l]`. The host `Texture` used to compute offsets frees only its own buffer (it is restored before destruction).
+  - Handle tag bit:
+    - `hipTextureObject_t` is a pointer to a HIP allocation, and descriptors come from `wp_alloc_device`, so bit 0 is never set on a real handle.
+    - Every sampler arm and `wp_texture_software_object_destroy` mask the bit.
+    - The tag is set only for a software array on a device that samples that dimension in hardware, which only the `_WIN32` branch creates.
+    - `WP_TEXTURE_SOFTWARE_FALLBACK` reaches only Windows hipRTC compiles; the CUDA expansion is upstream's, as the mi355 check showed.
+  - Later `hipTexObjectCreate` failure on Windows: it is not routed to software, as the porter's notes say. `check_cu` reports it, Python raises "Failed to create CUDA texture object", and `__del__` still destroys the mipmapped array (`_array_owner`, not software-owned). Nothing leaks.
+  - A failed `hipMipmappedArrayCreate` leaves no stale last error (`hip_driver_result` clears it).
+  - Minor, not a finding: `wp_texture_software_object_create` builds a host `wp::Texture` the size of all levels only to read `mip_offsets` (carried pattern from 1.14). It is correct.
+- **Cluster gating (`4d66d600`)**
+  - `is_cluster_launch_supported = not is_hip and arch >= 90` is exactly upstream's `is_cuda and arch >= 90` test on NVIDIA. CPU devices are False.
+  - `get_cuda_max_cluster_dim`, the kernel-hook status, the sub-sm_90 compile check (still active for an AOT compile with no device) and `test_cluster_dim.py`'s selection are therefore unchanged on CUDA.
+  - Upstream's "ignored" status is silent (`context.py:936-938`), so not adding a warning is correct; the Q2 ruling's "with upstream's warning" described a warning upstream does not have.
+  - `warp.cu`'s HIP branches are all under `WP_ENABLE_HIP`.
+  - The AOT test's new skip (`{80, 90} <= get_cuda_supported_archs()`) is always satisfied by NVRTC 12.x, so CUDA still runs it.
+- **Deterministic reduce-by-key (`aa1726b3`)**
+  - `rocprim::deterministic_reduce_by_key` has the argument order used here (keys, values, size, unique, aggregates, count, op, compare, stream) in rocPRIM 4.6, 4.8 and 5.1 (`device_reduce_by_key.hpp:501`).
+  - rocPRIM documents `reduce_by_key` as non-deterministic and points to the deterministic variant (`:348-352`).
+  - The CUDA body is the same `cub::DeviceReduce::ReduceByKey` call.
+  - The three binned-accumulator `ReduceByKey` calls stay on hipCUB's default. That is correct: `BinnedFloatAccumulator` exists to be tree-order independent (`deterministic.cu:259-261`), and the whole deterministic suite passed 20 consecutive runs.
+- **Graph-capture memory-pool skip (`deterministic.py`)**
+  - `ScopedMempool(device, False)` only on HIP, inside the scope that already exchanges the thread to relaxed. Per the F7 table, that is exactly the combination where `hipMalloc` works during a blocking-stream capture and `hipMallocAsync` does not. CUDA gets `nullcontext()`.
+  - Frees of those buffers go through the default allocator's deferred-free handling during capture (upstream's pool-off path).
+- **CMake configure check and `texture_software.cpp`**, apart from F1:
+  - At `ac56e32a` the include and all six `wp_texture_software_*` call sites in `texture.cpp` are under `#if WP_ENABLE_HIP`, and `texture_software.cpp`'s body is under `WP_ENABLE_CUDA && WP_ENABLE_HIP`.
+  - The CMake build stays correct while that holds, because it refuses ROCm-only hosts and lists no `texture_software.cpp`. Any future software-texture call outside `WP_ENABLE_HIP` would reintroduce the undefined symbols the mi355 check found at `85ad22eb`.
+- **First-wheel-run 719 in `test_large_arrays`**
+  - Not reproduced. At `ac56e32a` (the porter's built tree, sources identical to HEAD; ROCm 10.2; `HIP_VISIBLE_DEVICES=0`; `ulimit -c 0`), `-p test_large.py` passed 5 of 5 (17 tests each, about 157 s), and the porter's failing subset `-k test_default_grid_stride -k test_block_dim_zero -k excessive -k test_large_arrays` passed 3 of 3 (8 tests each).
+  - Nothing in the port's launch path explains a deterministic 719. Reading `wp_cuda_launch_kernel`:
+    - The HIP grid-stride cap keeps grid.x * block_dim <= 2^32-1.
+    - The lean path keeps grid.x * block_dim <= 2^24 and grid.y, grid.z <= 65535.
+    - The memset kernels use `WP_GRID_THREAD_INDEX` (64-bit).
+  - The porter's reading (a host/GPU episode, with a transient "no ROCm-capable device" the same session) stays unproven but is consistent. The validators should keep watching `test_large` on gfx942.
+- **Merge resolutions**
+  - With no diff from the 1.14 port's delta: `build_dll.py`, `context.py`, `warp.h`, `warp.cpp`, `texture.py` (apart from F2's lost guard), `bvh.h`, `builtin.h`, `test_graph.py`.
+  - Version string only: `VERSION.md`, `config.py`, `version.h`.
+  - `warp.cu`: the HIP cap moved into 1.15's grid-stride code, correct for block_dim >= 1.
+  - `bvh.cu`: the obsolete cuBQL refit-stream hunk dropped; 1.15's single-node `parent == -1` fix agrees with the HIP depth refit; the empty-tree guard comes before the HIP refit.
+  - `tile_reduce.h`: every 1.15 `warp_shuffle_down` overload takes `tile_mask_t`.
+  - `tile_radix_sort.h`: no `0xFFFFFFFFu` mask left.
+  - `texture.h`: `tex*DLod` under `WP_TEXTURE_HW_SAMPLING[_3D]` with `WP_TEXTURE_OBJECT`.
+  - `cuda_util.cpp`: every `cu*_f` has a HIP definition.
+  - Clean-merged 1.15 device code: no raw warp intrinsic with a 32-bit mask remains outside `sparse.cu`'s `bsr_compress_select_sorted_runs`. That function is ported: 64-bit ballot and `__popcll` under `__HIP_PLATFORM_AMD__`; blocks are >= 64 threads (`BSR_COMPRESS_MIN_INPLACE_THREADS`) and a power of two, so `warp_count` is never 0 on wave64. The new `__CUDA_ARCH__` gates are widened or reached only through hipRTC.
+  - Minimal diff: nothing else that 1.15 no longer needs. The port's own `HIP kernel build failed` check in `build.py` stays justified, because 1.15's shared check after the chain says "CUDA kernel build failed".
+- **Other post-merge commits**
+  - `b4145943` (BSR), `b64c4641` (cuBQL walk, with a test that fails without it), `16ed353b`, `55174181` (skip keyed on `is_conditional_graph_supported`, no HIP text, correctly unprefixed), `1262676f`, `fb004310`, `c243af8e` (`noinline` only under `__HIP_DEVICE_COMPILE__`), `06a3f7c6` (lint), `8e154af4`, `3b43b3ac` and `ac56e32a`: no finding.
+  - Commit hygiene: every commit has the `Authored with Claude.` disclosure, a Test Plan and a DCO sign-off, and none has a `Co-Authored-By`. `[ROCm]` appears on the HIP-specific commits only.
+- **Lessons**
+  - `rocPRIM's reduce_by_key is not run-to-run reproducible`: matches rocPRIM's own documentation.
+  - `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE is not supported`: re-measured here, 801 for both a `hipMallocAsync` and a `hipMalloc` pointer, and it is left as the last error.
+  - `printf and assert inlined...` and the two moat-porting lessons: no finding.
+
+### For the porter's next round
+F1, F2, F3, F5 and F6 are code or test changes. Each must:
+- be CUDA-neutral or CUDA-correct, re-checked with real nvcc on mi355 (F2 changes Python behavior on CUDA back to upstream's);
+- be built and run on gfx942: `test_texture.py` and the CMake configure line above.
+
+F4 is a comment-only commit. F7 is a notes edit to the lesson.
+
+### F7 reproducer (container-local copy at `agent_space/repro/cap.hip`; source here so it survives)
+Built with `hipcc --offload-arch=gfx942 -w -o cap cap.hip` (ROCm 10.2). The table in F7 is its output. The variants with an exchanged thread mode call `hipThreadExchangeStreamCaptureMode(&relaxed)` before the two allocations and restore it before ending the capture.
+
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+__global__ void k(int* p) { if (p) p[0] = 1; }
+static void run(unsigned cap_flags, hipStreamCaptureMode mode, const char* name, bool xchg=false) {
+    hipStream_t cap, side;
+    hipStreamCreateWithFlags(&cap, cap_flags);
+    hipStreamCreateWithFlags(&side, hipStreamNonBlocking);
+    hipStreamBeginCapture(cap, mode);
+    k<<<1, 1, 0, cap>>>(nullptr);
+    hipStreamCaptureMode m = hipStreamCaptureModeRelaxed; if (xchg) hipThreadExchangeStreamCaptureMode(&m);
+    void* p = nullptr;
+    hipError_t e1 = hipMallocAsync(&p, 1 << 20, side);
+    void* q = nullptr;
+    hipError_t e2 = hipMalloc(&q, 1 << 20);
+    if (xchg) hipThreadExchangeStreamCaptureMode(&m);
+    hipGraph_t g;
+    hipError_t e3 = hipStreamEndCapture(cap, &g);
+    printf("%-40s mallocAsync(side)=%s malloc=%s endcapture=%s\n", name, hipGetErrorName(e1), hipGetErrorName(e2), hipGetErrorName(e3));
+    (void)hipGetLastError();
+    if (p) { hipStreamSynchronize(side); hipFree(p);} if (q) hipFree(q);
+    if (e3 == hipSuccess) hipGraphDestroy(g);
+    hipStreamDestroy(cap); hipStreamDestroy(side);
+}
+int main() {
+    run(hipStreamDefault, hipStreamCaptureModeThreadLocal, "blocking cap, thread-local");
+    run(hipStreamDefault, hipStreamCaptureModeRelaxed, "blocking cap, relaxed");
+    run(hipStreamNonBlocking, hipStreamCaptureModeThreadLocal, "non-blocking cap, thread-local");
+    run(hipStreamNonBlocking, hipStreamCaptureModeRelaxed, "non-blocking cap, relaxed");
+    run(hipStreamDefault, hipStreamCaptureModeGlobal, "blocking cap, global");
+    run(hipStreamDefault, hipStreamCaptureModeGlobal, "blocking cap, global, xchg relaxed", true);
+    run(hipStreamDefault, hipStreamCaptureModeThreadLocal, "blocking cap, thread-local, xchg relaxed", true);
+    run(hipStreamNonBlocking, hipStreamCaptureModeGlobal, "non-blocking cap, global, xchg relaxed", true);
+    return 0;
+}
+```
+
+## Porting session 5 (2026-11-30, linux-gfx942 MI300X, porter): review F1-F7 and the three deferrals jeff ruled "now"
+
+Requested by jeff Daily. Lock taken with `set-state warp-1.15 linux-gfx942 porting` (from `changes-requested`). Fleet job venv with `rocm[devel,device-gfx942]==10.2.0` (HIP 7.17.26434), `clang-format==22.1.2`, `ruff==0.15.9`; `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0`, private kernel caches. Fresh fork clone at `ac56e32a` (LFS hook moved to `pre-push.lfs-original`, `protect-fork` installed). A second worktree at `ac56e32a` was built the same way as the before-baseline for every check below. Fork `release/1.15.0.amd0` `ac56e32a..0921702f`, ten commits, all signed off, "Authored with Claude." in each body, no trailer, titles at most 72 characters.
+
+### Commits
+| Commit | Item | What |
+|---|---|---|
+| `dcb7af42` Honor CUDACXX in the CMake build's ROCm-only host check | F1 | `warp_check_rocm_only_host()` also returns when `$ENV{CUDACXX}` is set |
+| `f48d2a83` Refuse texture copies between plain and mipmapped textures again | F2 | same-device `copy_from`/`copy_to` raise 1.15's "cuda_array is currently limited to non-mipmapped CUDA textures." for a mipmapped other texture; new `test_texture2d_mipmap_copy_with_plain_texture` (both directions, `cuda_devices`) |
+| `c30092e9` [ROCm] Refuse cuda_texture for a texture sampled in software on Windows | F3 | `cuda_texture` raises on HIP when `_tex_handle & 1` (the software-fallback tag) |
+| `50f99942` Avoid LOD ties for CLOSEST mip filtering in the mipmap CPU test | F5 | CLOSEST samples LOD 0, 0.4, 0.6, 1.25, 2, 2.75; LINEAR keeps 0.5 |
+| `7e270b93` [ROCm] Compile the CUDA cluster attribute code for CUDA only | F6 | CUDA bodies of `wp_cuda_set_kernel_cluster_attrs`/`wp_cuda_get_max_cluster_dim` in `#else`; `CUlaunchConfig`, `CUlaunchAttribute`, `CU_LAUNCH_ATTRIBUTE_CLUSTER_DIMENSION` mappings and the HIP `cuFuncGetAttribute_f`/`cuOccupancyMaxActiveClusters_f` wrappers dropped; their two declarations in `cuda_util.h` under `#if !WP_ENABLE_HIP` (CUDA text unchanged) |
+| `7a3297b1` [ROCm] Say that Warp runs cluster kernels unclustered on AMD GPUs | F4 | comment-only: the five sites (`codegen.py`, `context.py`, three in `warp.cu`) now say Warp launches no thread block clusters on AMD GPUs; the body corrects `4d66d600`'s wording in one sentence |
+| `f86ccb2f` [ROCm] Skip an external wait on its own externally recorded event | B1 | below |
+| `4d4b155b` [ROCm] Refuse a legacy-stream readback during a blocking stream capture | B2 | below |
+| `fa21adcb` Fix tiled BVH query stack overflow (GH-2181) | B3 | backport of NVIDIA/warp `079c6defe2`, author roto5296 kept, upstream sign-off kept, `(cherry picked from commit ...)`; below |
+| `0921702f` [ROCm] test_tile_oob: accept HIP's illegal-address report of an assert | new | below |
+
+F7 is the notes edit of the lesson above ("hipMallocAsync is refused on every stream while a blocking stream is captured"): the "plain hipMalloc succeeds in all cases" claim is gone, the fix says `hipMalloc` with the thread's capture mode relaxed (as CUDA requires for `cudaMalloc` during capture), and the reproducer and its output table are in the lesson itself instead of a pointer to these notes.
+
+The F5 commit was first written locally with a 75-character title; it had not been pushed, so it was recreated (soft reset and a new commit) with a 63-character title before anything left this clone. No pushed commit was rewritten.
+
+### Review findings: evidence
+- F1: on this host (hipcc on PATH, no nvcc) with a stand-in `nvcc` outside PATH named by `CUDACXX`: `ac56e32a` stops at `CMakeLists.txt:45 (warp_check_rocm_only_host)` with "No CUDA Toolkit was found, but ROCm was"; the head gets past the check into CMake's CUDA compiler detection (which then fails on the stand-in, as it should). Without `CUDACXX` the head still stops with the message. The mi355 configure with `CUDACXX=/usr/local/cuda/bin/nvcc` and `/usr/local/cuda/bin` off PATH is in the CUDA handoff below.
+- F2: the new test on `ac56e32a` fails ("RuntimeError not raised": on gfx942 the software path copied the mipmapped handle without any error); on the head it passes. `-p test_texture.py`: 134 tests OK (9 skipped).
+- F3: not reachable on gfx942 (no texture hardware, so `_require_texture_hardware` refuses first); the tag exists only after the Windows `hipMipmappedArrayCreate` fallback. For the Windows validator: if the fallback is taken on gfx1151 (see session 2's Q3 notes), `tex.cuda_texture` on that mipmapped texture must raise "cuda_texture is not available for this texture on cuda:0: its mipmap levels could not be created in texture hardware, so it is sampled in software".
+- F5: passes on gfx942 (software sampler equals the CPU result by construction); its hardware arm runs on gfx1100/gfx1201/gfx1151 and on the V100.
+- F6: build succeeds; the HIP build has 6 fewer `-Wunused-value` warnings in `warp.cu` than `ac56e32a` (126 vs 132), none new; `-p test_cluster_dim.py` 18 tests, OK (9 skipped), as before.
+
+### B1: external record and external wait on one stream in a capture (`warp-hip-event-external-same-stream-capture-crash`)
+HIP itself faults. Plain HIP reproducer `evt.hip` (below): `hipStreamBeginCapture`, a kernel, `hipEventRecordWithFlags(e, s, hipEventRecordExternal)`, `hipStreamWaitEvent(s, e, hipEventWaitExternal)` on the same stream, a kernel, end capture, three replays. Results on MI300X, ROCm 10.2 (HIP 7.17), each a fresh process:
+
+| stream | capture mode | record / wait flags | result |
+|---|---|---|---|
+| blocking or non-blocking | thread-local, global, relaxed | external / external | **SIGSEGV in `hipStreamWaitEvent`** (gdb: `libamdhip64.so.7` frames under `hipStreamWaitEvent`), all 6 |
+| blocking or non-blocking | all three | default / external | `hipStreamWaitEvent` returns `hipErrorOutOfMemory`; the graph (2 nodes) still gives the right result |
+| blocking or non-blocking | all three | external / default | 3 nodes, right result |
+
+Correction (session 6, after Review 2026-11-30 F8): the earlier sentence here, that `evt2.hip` (record external on a forked stream `s2`, wait external on the origin stream `s`, same capture) does not crash and so only the same-stream case faults, was wrong. The reviewer's `evt2m.hip` and session 6's `evt3.hip` crash in `hipStreamWaitEvent` for the cross-stream case too, in all 6 stream-type/capture-mode combinations; an external wait on an event recorded earlier in the same capture faults from any stream of the capture. Registered `hip-stream-wait-event-external-same-stream-capture-segfault` (rocm-bug-report, clr; not filed, for jeff; summary amended in session 6 to the broader trigger).
+
+Fix (`f86ccb2f`, HIP only, `warp.cu`; replaced in session 6 by `2e9cce05`, which waits by default instead of skipping): `g_external_event_records` maps each event to the stream and capture id of its last external record during a capture; `wp_cuda_stream_wait_event` with `external` during a capture returns early when the waiting stream and its current capture id match (the wait adds no ordering: the stream already runs after its own record). A non-external record of the event, or `wp_cuda_event_destroy`, erases the entry; capture ids are unique, so an entry from an ended capture never matches. CUDA path untouched.
+
+Test `test_event_external_same_stream` (`warp/tests/cuda/test_streams.py`, after PR #21's test from d03ac24a, with its stderr check): on `ac56e32a` 5 runs gave 3 SIGSEGV and 2 failures with `Warp CUDA error 1: invalid argument (in function get_graph_leaf_nodes, warp/native/cuda_util.cpp:1063)`; on the head **20 of 20 pass** (fresh processes). `warp.cu` at `f86ccb2f` alone (before B2) compiles (`hipcc -fsyntax-only` with the build's command).
+
+### B2: readback inside a capture (`warp-hip-readback-in-capture-no-error`)
+gfx942 behaves like gfx1151: on `ac56e32a`, `a.numpy()` inside `wp.ScopedCapture()` raises nothing and returns the stale value (0.0 after a captured `inc`); the device stays usable. Plain HIP reproducer `rb.hip` (below), MI300X, ROCm 10.2:
+
+| capturing stream, mode | `hipMemcpyAsync(D2H, null stream)` | `hipMemcpy(D2H)` |
+|---|---|---|
+| blocking: thread-local, global, relaxed | `hipSuccess`, copy runs at once, capture stays active, graph has only the kernel node | `hipErrorStreamCaptureImplicit` (906), capture invalidated |
+| non-blocking: thread-local, global | `hipSuccess`, same | 906, capture invalidated |
+
+CUDA refuses the legacy-stream copy with 906 and invalidates the capture when the capturing stream is blocking (and allows it for a non-blocking one, where the legacy stream does not synchronize). So HIP's asynchronous copy is too lenient, and its synchronous copy is stricter than CUDA for non-blocking captures. `rb2.hip` shows the same for an asynchronous host-to-device copy on the null stream. Registered `hip-memcpyasync-legacy-stream-during-blocking-capture-accepted` (rocm-bug-report, clr; not filed, for jeff).
+
+Fix (`4d4b155b`, HIP only, `warp.cu`): `wp_memcpy_d2h` on the legacy stream, while a capture registered on the context (`g_captures`) runs on a blocking stream (`hipStreamGetFlags`), uses the synchronous `cudaMemcpy` (hipMemcpy), which HIP refuses with 906 and invalidates the capture exactly as CUDA does; Warp then raises `RuntimeError: Warp copy error: Warp CUDA error 906: operation would make the legacy stream depend on a capturing blocking stream (in function wp_memcpy_d2h, ...)`, CUDA's own error text. Captures on non-blocking streams keep the asynchronous path. Limits: only the capture's starting stream is checked (Warp registers no joined streams), and only the readback; legacy-stream H2D (`array.assign`) and memsets are left as HIP does them (open item below).
+
+Test `test_readback_during_capture` (`test_streams.py`): asserts the `error 906` RuntimeError and a working device afterwards. On `ac56e32a`: fails ("RuntimeError not raised"); on the head passes. `-p test_streams.py`: 27 tests OK (3 skipped).
+
+### B3: GH-2181 backport (`warp-tiled-bvh-query-stack-overflow-gh2181`)
+Cherry-pick of `079c6defe2` onto the port: four one-hunk conflicts, all context only: the comment above each `*_next_thread_block_impl` (1.15 lacks upstream's later `WP_COMPILE_IF_USED` line; only the comment removal applies), the tiled test registrations in `test_bvh.py` (1.15 registers them on `cuda_devices`; the two new dense tests added beside them), and the new dense mesh test placed before 1.15's `mesh_query_aabb_tiled` tests. `changelog/2181.fixed.md` is left out (1.15 has no towncrier fragments). The resolved diff has the same per-file line counts as upstream's (45, 45, 132, 99). The fix uses `__clz`, `min`, `max` on device, which hipRTC compiles.
+
+Evidence, `c3_tile_query.py` from warp-1.14's short checks (59,168-triangle UV sphere, SAH, leaf_size=1, 512 large query boxes, tiled vs thread-level counts):
+
+| build | bd=64 | bd=128 | bd=256 (BVH / mesh wrong queries of 512) |
+|---|---|---|---|
+| `ac56e32a`, seeds 1-3 | 0 | 0 | seed 1: 2 / 2; seed 2: 0 / 2; seed 3: 2 / 2 (all low, e.g. 26,508 vs 26,520) |
+| head, seeds 1-5 | 0 | 0 | 0 / 0 for every seed |
+
+Thread-level counts matched the brute force in every run. Upstream's new tests: on `ac56e32a` (test files copied in as new modules) `-k dense` hung in `test_tile_bvh_query_aabb_dense` for about 20 minutes until the harness stopped it (GH-2181's hang symptom); on the head `-p test_bvh.py` 21 OK and `-p test_mesh_query_aabb.py` 16 OK, about 25 s in all.
+
+### test_tile_oob and the driver (`0921702f`)
+The first full suite failed `test_cuda_shared_tile_oob_reports_tile_index`: HIP now reports the device-side assert as `Warp CUDA error 700: an illegal memory access`, where the port's test (`16ed353b`) expects 719's "unspecified launch failure". It fails the same way at `ac56e32a` in this environment (2 of 2) and 10 of 10 from the wheel, and a plain HIP kernel with a failed `assert` gives `hipErrorIllegalAddress` (700) here (amdgpu 6.16.13, ROCm 10.2 runtime from the job venv), so it follows the host's driver, not this round. Earlier sessions on this host type passed with 719. The test now accepts either text on HIP; Warp's own out-of-bounds message is still asserted. 5 OK.
+
+### Evidence at the final head `0921702f` (gfx942, MI300X, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`)
+| Run | Result |
+|---|---|
+| build `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56` | "Warp build succeeded"; 126 warnings vs 132 at `ac56e32a`, none new |
+| full default suite from the installed wheel (built from the tree at `0921702f`, gfx942 library, sha256 `c66b1d8b...a3414bfe9`), cwd outside the tree, fresh kernel cache | **Ran 8119 tests in 577.4 s, FAILED (failures=1, skipped=117)** |
+| the one failure | `test_async` `copy_s2c_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessNone`: the known pool-off copy flake (ROCm/rocm-systems#16355); `-p test_async.py` alone from the same wheel: **2373 OK** |
+| earlier full suite from the wheel at `fa21adcb` (before `0921702f`) | Ran 8119 tests in 773.5 s, failures=2: one `test_async` pool-off copy (flake) and `test_tile_oob` (the driver's 700, fixed by `0921702f`) |
+| touched test files (tree) | `test_texture.py` 134 OK (9 skipped); `test_streams.py` 27 OK (3 skipped); `test_cluster_dim.py` 18 OK (9 skipped); `test_bvh.py` 21 OK; `test_mesh_query_aabb.py` 16 OK; `test_tile_oob.py` 5 OK |
+| `jargon.py --port warp-1.15` | clean |
+| `prose.py` on the ten bodies | clean, except the backport's first paragraphs, which are upstream's message verbatim (hard-wrapped as upstream wrote it) |
+| `audit-commits warp-1.15` | nothing for this round's commits (the remaining lines are upstream's commits and the two known long titles `1713eb55`, `85ad22eb`) |
+| clang-format 22.1.2 (`warp.cu`, `cuda_util.cpp`, `cuda_util.h`, `hip_compat.h`), ruff 0.15.9 (changed Python) | clean |
+| integrity | `git status --porcelain`: no modified tracked file; the wheel is uninstalled from the job venv afterwards |
+
+Not run this round: the tile tests in `--warp-debug` mode (nothing in `tile.h` or the tile kernels changed; the GH-2181 change is in `tile_bvh.h`/`tile_mesh.h`, covered by the release-mode suite and the dense tests), and the two-GPU session.
+
+### Reproducers (container-local copies under `agent_space/repro/`; sources here so they survive)
+Build each with `hipcc --offload-arch=gfx942 -O2 -w -o <name> <name>.hip`, run with the SDK's `lib` on `LD_LIBRARY_PATH`.
+
+`evt.hip` (B1; arguments `blocking|nonblocking`, `threadlocal|global|relaxed`, `external|plainrecord`, `external|plainwait`):
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstring>
+__global__ void inc(float* a, int n) { int i = blockIdx.x * blockDim.x + threadIdx.x; if (i < n) a[i] += 1.0f; }
+__global__ void inc_new(const float* a, float* b, int n) { int i = blockIdx.x * blockDim.x + threadIdx.x; if (i < n) b[i] = a[i] + 1.0f; }
+#define CK(x) do { hipError_t e_ = (x); if (e_ != hipSuccess) { printf("  %s -> %s\n", #x, hipGetErrorName(e_)); } } while (0)
+int main(int argc, char** argv)
+{
+    unsigned stream_flags = (argc > 1 && !strcmp(argv[1], "nonblocking")) ? hipStreamNonBlocking : hipStreamDefault;
+    hipStreamCaptureMode mode = hipStreamCaptureModeThreadLocal;
+    if (argc > 2 && !strcmp(argv[2], "global")) mode = hipStreamCaptureModeGlobal;
+    if (argc > 2 && !strcmp(argv[2], "relaxed")) mode = hipStreamCaptureModeRelaxed;
+    unsigned record_flags = (argc > 3 && !strcmp(argv[3], "plainrecord")) ? hipEventRecordDefault : hipEventRecordExternal;
+    unsigned wait_flags = (argc > 4 && !strcmp(argv[4], "plainwait")) ? hipEventWaitDefault : hipEventWaitExternal;
+    const int n = 1024;
+    float *a, *b;
+    CK(hipMalloc(&a, n * 4)); CK(hipMalloc(&b, n * 4));
+    CK(hipMemset(a, 0, n * 4)); CK(hipMemset(b, 0, n * 4));
+    hipStream_t s; CK(hipStreamCreateWithFlags(&s, stream_flags));
+    hipEvent_t e; CK(hipEventCreateWithFlags(&e, hipEventDisableTiming));
+    CK(hipDeviceSynchronize());
+    CK(hipStreamBeginCapture(s, mode));
+    inc<<<n / 256, 256, 0, s>>>(a, n);
+    CK(hipEventRecordWithFlags(e, s, record_flags));
+    printf("  recorded\n"); fflush(stdout);
+    CK(hipStreamWaitEvent(s, e, wait_flags));   // SIGSEGV here with external/external
+    printf("  waited\n"); fflush(stdout);
+    inc_new<<<n / 256, 256, 0, s>>>(a, b, n);
+    hipGraph_t g = nullptr;
+    CK(hipStreamEndCapture(s, &g));
+    size_t num_nodes = 0;
+    if (g) CK(hipGraphGetNodes(g, nullptr, &num_nodes));
+    printf("  captured, %zu nodes\n", num_nodes); fflush(stdout);
+    hipGraphExec_t ge = nullptr;
+    if (g) CK(hipGraphInstantiate(&ge, g, nullptr, nullptr, 0));
+    for (int i = 0; i < 3 && ge; ++i) CK(hipGraphLaunch(ge, s));
+    CK(hipStreamSynchronize(s));
+    float ha[n], hb[n];
+    CK(hipMemcpy(ha, a, n * 4, hipMemcpyDeviceToHost)); CK(hipMemcpy(hb, b, n * 4, hipMemcpyDeviceToHost));
+    int bad = 0; for (int i = 0; i < n; ++i) bad += (ha[i] != 3.0f) || (hb[i] != 4.0f);
+    printf("  a[0]=%g b[0]=%g wrong=%d -> %s\n", ha[0], hb[0], bad, bad ? "FAIL" : "PASS");
+    return bad ? 1 : 0;
+}
+```
+`evt2.hip` (B1 control) is the same pattern with the record moved to a second stream `s2` forked into the capture (`hipEventRecord(fork, s); hipStreamWaitEvent(s2, fork, 0)`, kernel and `hipEventRecordWithFlags(e, s2, hipEventRecordExternal)` on `s2`, then `hipStreamWaitEvent(s, e, hipEventWaitExternal)`): no crash, capture ends.
+
+`rb.hip` (B2):
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+__global__ void inc(float* a) { a[threadIdx.x] += 1.0f; }
+static void run(unsigned stream_flags, hipStreamCaptureMode mode, const char* name, bool sync_copy)
+{
+    float* d; hipMalloc(&d, 64 * 4); hipMemset(d, 0, 64 * 4);
+    float h[64] = {};
+    hipStream_t s; hipStreamCreateWithFlags(&s, stream_flags);
+    hipDeviceSynchronize();
+    hipStreamBeginCapture(s, mode);
+    inc<<<1, 64, 0, s>>>(d);
+    hipError_t e1 = sync_copy ? hipMemcpy(h, d, 64 * 4, hipMemcpyDeviceToHost)
+                              : hipMemcpyAsync(h, d, 64 * 4, hipMemcpyDeviceToHost, 0);
+    hipError_t last = hipGetLastError();
+    hipStreamCaptureStatus st; hipStreamIsCapturing(s, &st);
+    hipGraph_t g = nullptr;
+    hipError_t e2 = hipStreamEndCapture(s, &g);
+    size_t nodes = 0; if (g) hipGraphGetNodes(g, nullptr, &nodes);
+    printf("%-34s %-9s copy=%s last=%s status_after_copy=%d end=%s nodes=%zu\n", name, sync_copy ? "hipMemcpy" : "async(0)",
+           hipGetErrorName(e1), hipGetErrorName(last), int(st), hipGetErrorName(e2), nodes);
+    if (g) hipGraphDestroy(g);
+    (void)hipGetLastError();
+    hipStreamDestroy(s); hipFree(d);
+}
+int main()
+{
+    for (int sync = 0; sync < 2; ++sync) {
+        run(hipStreamDefault, hipStreamCaptureModeThreadLocal, "blocking, thread-local", sync);
+        run(hipStreamDefault, hipStreamCaptureModeGlobal, "blocking, global", sync);
+        run(hipStreamDefault, hipStreamCaptureModeRelaxed, "blocking, relaxed", sync);
+        run(hipStreamNonBlocking, hipStreamCaptureModeThreadLocal, "non-blocking, thread-local", sync);
+        run(hipStreamNonBlocking, hipStreamCaptureModeGlobal, "non-blocking, global", sync);
+    }
+    return 0;
+}
+```
+`rb2.hip` replaces the asynchronous copy with `hipMemcpyAsync(d, h, ..., hipMemcpyHostToDevice, 0)`: also `hipSuccess`, capture active, 1 node. `assert.hip` (the driver check): a kernel `assert(i < 0)` launched with `i = 1`, then `hipDeviceSynchronize()` returns 700 `hipErrorIllegalAddress` here.
+
+### CUDA compile and V100 run, for the coordinator (this host has no nvcc)
+On the mi355 host (nvcc 12.8 at `/usr/local/cuda`), from a fresh clone of AMD-Ecosystem/warp at `0921702f`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda
+env PATH=<PATH without /usr/local/cuda/bin> CUDACXX=/usr/local/cuda/bin/nvcc cmake -S . -B _build/cmake2 -G Ninja   # F1: must configure
+```
+then `cuda_pp.sh` (warp-1.14 session 19) for `ac56e32a` and `0921702f`, token-level diff of each `*.cpp1.ii`/`*.cpp4.ii` after the usual normalization. Expected: `tile_bvh.h`/`tile_mesh.h` change every unit that includes them by exactly upstream's GH-2181 hunks (compare with NVIDIA/warp `079c6defe2`); everything else identical apart from `__LINE__`: `warp.cu`'s additions are all under `WP_ENABLE_HIP` (B1, B2) or move CUDA code into an `#else` (F6, same text), `cuda_util.h`'s two declarations are under `#if !WP_ENABLE_HIP` (still declared on CUDA), the F4 comment edits do not reach the preprocessed units except the generated-kernel template text in `codegen.py` (a comment inside the kernel source string, so CUDA kernel hashes change). `cuda_util.cpp` and `hip_compat.h` changes are HIP-only. Python changes visible on CUDA: `texture.py` (F2 restores 1.15's refusal on CUDA; F3 is `is_hip`-gated).
+
+V100 (Slurm, libmathdx), the fork's CUDA build or upstream `warp-lang==1.15.0` with the fork's test files copied over:
+```
+python -m warp.tests -s autodetect -p test_texture.py            # incl. test_texture_mipmap_matches_cpu (hardware arm, F5) and test_texture2d_mipmap_copy_with_plain_texture (F2)
+python -m warp.tests -s autodetect -p test_streams.py            # test_event_external_same_stream, test_readback_during_capture (expects CUDA's error 906)
+python -m warp.tests -s autodetect -p test_bvh.py -p test_mesh_query_aabb.py   # GH-2181 dense tests; upstream 1.15.0 is expected to fail or hang them, the fork build to pass
+python -m warp.tests -s autodetect -p test_tile_oob.py           # CUDA branch unchanged
+python -m warp.tests -s autodetect -p test_cluster_dim.py        # CUDA cluster code moved into #else (F6)
+```
+plus the owed lists of rounds 1-4 (`test_utils.py` float bit ranges, `test_deterministic_scatter.py`, `test_graph.py`, `test_tile_struct.py`). Note for the V100 run of `test_bvh.py`/`test_mesh_query_aabb.py` against upstream's 1.15.0 wheel: that wheel lacks the GH-2181 fix, so its dense tests show the upstream defect; run them against the fork's CUDA build.
+
+### Open items
+- Two new rocm-bug-report deferrals for jeff (not filed): `hip-stream-wait-event-external-same-stream-capture-segfault` and `hip-memcpyasync-legacy-stream-during-blocking-capture-accepted`.
+- The three deferrals jeff ruled "now" are addressed by `f86ccb2f`, `4d4b155b`, `fa21adcb`; their records stay `open` until review and validation pass (closing or marking them done after that is the next step, not this round's).
+- B2 covers the readback only. On HIP an asynchronous host-to-device copy (and likely a memset) on the legacy stream during a blocking capture is also accepted and run eagerly (`rb2.hip`), where CUDA raises 906; `array.assign()` inside a capture is the Warp path. Not changed (outside the ruling's readback scope); a question for jeff whether to treat it the same way.
+- The `test_tile_oob` expectation depends on the host driver (700 here now, 719 before); validators on other hosts may see either, and the test accepts both.
+- F3 needs the Windows validator (gfx1151) to exercise the refusal if the mipmapped-array fallback is taken there.
+
+### Stage
+The full suite passes from the installed wheel on gfx942 apart from the known `test_async` flake, which passes alone. Stage moved to `ported`.
+
+## CUDA compile check (mi355), 0921702f
+
+Requested by jeff Daily, before review. No GPU used; no lock taken, no state changed, nothing changed in the fork (`git status --porcelain` shows no modified tracked file in any of the worktrees used). Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `0921702f` (= `release/1.15.0.amd0` tip); worktrees at pristine `release-1.15` = `ffa038b1` (same SHA as NVIDIA/warp `release-1.15` per `git ls-remote`) and at `ac56e32a`. nvcc 12.8.93 (`/usr/local/cuda`, not on PATH), g++ 13.3, CMake 3.31.6, job venv Python 3.11. `hipcc` is on PATH on this host, which is what makes the F1 check meaningful.
+
+**Verdict: no CUDA break, no new warning, F1's fix works, and the only change to CUDA device code since `ac56e32a` is the GH-2181 backport, identical to upstream's `079c6defe2`.** Nothing else reaches a CUDA unit apart from line numbers and one whitespace reflow.
+
+### 1. Builds
+| Build | 0921702f | release-1.15 |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64` | "Warp build succeeded" | "Warp build succeeded" |
+| `cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` | configures, exit 0 | configures, exit 0 |
+| `cmake --build _build/cmake --parallel 64` | 39/39, exit 0 | 39/39, exit 0 |
+
+(Both trees built at the same time, 64 jobs each, within the job's `MAX_JOBS` of 128.) build_lib warnings, outside the echoed command lines, after path normalization: identical for head and base, only nvcc's "offline compilation for architectures prior to 75 will be removed" (13, one per unit) and "Could not find or load the NVIDIA CUDA driver" (2; no NVIDIA GPU here). CMake configure and build logs: no warnings. The CMake `warp.so` of both trees: `ldd -r` reports no undefined symbol, and `ctypes.CDLL` loads it.
+
+### 1b. F1: CMake configure with only `CUDACXX`
+`env -u WARP_CUDA_PATH CUDACXX=/usr/local/cuda/bin/nvcc cmake -S . -B _build/c2 -G Ninja` (PATH has no `/usr/local/cuda/bin`, has `hipcc`):
+| Tree | Result |
+|---|---|
+| `0921702f` | configures, exit 0: "The CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0", "Found CUDAToolkit ... 12.8.93"; no warnings. `cmake --build _build/c2 --parallel 32`: 39/39, exit 0, no warnings |
+| `ac56e32a` | exit 1: `CMake Error at tools/cmake/WarpDependencies.cmake:102`: "No CUDA Toolkit was found, but ROCm was (.../hipcc)", from `CMakeLists.txt:45 (warp_check_rocm_only_host)` |
+| `0921702f`, no `CUDACXX` either | exit 1 with the same message, as intended (the ROCm-only host check still fires) |
+
+F1 is fixed.
+
+### 2. Preprocessed CUDA units (`cuda_pp.sh` from warp-1.14 session 19, sm_90, no libmathdx)
+Run for `ffa038b1` (release-1.15), `06a3f7c6`, `ac56e32a` and `0921702f`, plus a synthetic tree: `ac56e32a` with upstream's `079c6defe2` diff applied to `tile_bvh.h` and `tile_mesh.h` only (`git apply -3`; its one conflict per file is the comment line above `*_next_thread_block_impl`, where upstream's context has `WP_COMPILE_IF_USED`, which 1.15 lacks; resolved by dropping both, as upstream drops the comment). After that resolution the synthetic tree's two headers are byte-identical to `0921702f`'s. All 14 `.cu` files preprocess at every revision; 13 compile to an object (`apic.cu` is included by `warp.cu` and is not a unit on its own, upstream included). Normalization as before: outdir prefix removed, `__LINE__` after `"tree/warp/native/<file>", ` replaced by `L`.
+
+| Pair | Device (`cpp1`) | Host (`cpp4`) |
+|---|---|---|
+| `ac56e32a` -> synthetic (`ac56e32a` + upstream GH-2181) | all 14 differ, by the same 78 changed lines in every unit (the changed-line set hashes identically for all 14) | all 14 identical (the tile query code is device-only) |
+| synthetic -> `0921702f` | 13 LINE-ONLY, `warp` whitespace-only | 13 LINE-ONLY, `warp` whitespace-only |
+| `ac56e32a` -> `0921702f` | all 14 differ (GH-2181) | 13 LINE-ONLY, `warp` whitespace + LINE |
+| `06a3f7c6` -> `0921702f`, `ffa038b1` -> `0921702f` | all 14 differ | all 14 differ |
+
+- **GH-2181 (`fa21adcb`), intended.** The changed lines of `fa21adcb` in `tile_bvh.h` and `tile_mesh.h` (45 and 45) are line-for-line the same as upstream `079c6defe2`'s (`diff` of the `+`/`-` lines: none). In the preprocessed device code the change is exactly `stack_reserve = 2 * (32)`, the `snapshot`/`stack_room`/`budget`/`direct_mode`/`stack_count` step limit replacing the `direct_mode_shared` shared flag and the `pow_2` loop, and `num_expansion_steps = 31 - __clz(budget)`, in both thread-block query functions.
+- **LINE-ONLY everywhere else:** the moved `__LINE__` values are the 12 `check_cu` expansions in `cuda_util.h` (`get_capture_id`/`get_capture_graph` etc.), which moved by 4 because of the two `#if !WP_ENABLE_HIP` pairs. Those wrap `cuOccupancyMaxActiveClusters_f` and `cuFuncGetAttribute_f`; both declarations are still present on CUDA. Intended.
+- **`warp` unit:** token-level identical to the synthetic tree (`cmp` after collapsing whitespace) in both passes. The only textual difference is `wp_cuda_event_destroy` reformatted from one line to a braced block (its `#if WP_ENABLE_HIP` erase is absent on CUDA). The `warp.cu` B1/B2 additions (`g_external_event_records`, `is_context_capturing_blocking_stream`, the `wp_memcpy_d2h` synchronous branch, the external-wait skip) are all under `WP_ENABLE_HIP` and absent. F6's `#else` restructuring of `wp_cuda_set_kernel_cluster_attrs`/`wp_cuda_get_max_cluster_dim` gives the same CUDA text. `nm -C --defined-only` of the two `warp.o` objects: same symbol list. Intended.
+- **release-1.15 / `06a3f7c6` -> `0921702f`:** with `ac56e32a` -> `0921702f` reduced to GH-2181, line numbers and whitespace above, these pairs are the ones classified in the section "CUDA compile check (mi355), ac56e32a" (all intended) plus GH-2181.
+
+No unintended CUDA device-code change.
+
+### 2b. Host `.cpp` files on CUDA (g++ command from the build log, `-E -P`), `ac56e32a` vs `0921702f`
+- `cuda_util.cpp`: LINE-ONLY (the `cuda_util.h` `check_cu` line numbers). The removed `cuFuncGetAttribute_f`/`cuOccupancyMaxActiveClusters_f` HIP wrappers were in the HIP branch; the CUDA definitions are untouched.
+- `texture.cpp`: LINE-ONLY, same reason; the file is unchanged since `ac56e32a`.
+- `warp.cpp`: identical.
+- `hip_compat.h` (three `#define`s removed) is not included on CUDA.
+- `texture_software.cpp` (new against release-1.15, 243 lines; unchanged since `ac56e32a`): the body is wholly inside `#if WP_ENABLE_CUDA && WP_ENABLE_HIP` (lines 13 to 243), and on CUDA it preprocesses byte-identically to a file holding only its seven `#include` lines (62091 lines each). Its object defines no `wp_` symbol. build_lib compiles it on CUDA as an empty unit; CMake does not list it. No call to it remains on CUDA (`texture.cpp`'s six dispatch points are under `WP_ENABLE_HIP`, checked in the ac56e32a section, and `texture.cpp` is unchanged since). Intended.
+
+### Python changes visible on CUDA (not device code)
+`codegen.py`: the F4 comment edit sits inside the `#if defined(__HIP_DEVICE_COMPILE__)` branch of `cuda_module_header`, so it is preprocessed away on CUDA, but it is part of the generated source text and can change CUDA kernel cache hashes (one-time recompile, no behavior change). `texture.py`: F2 restores release-1.15's mipmapped-copy refusal on CUDA; F3 is `is_hip`-gated. Both are covered by the V100 list.
+
+### Not done here
+The V100/libmathdx runtime list in the porter's handoff (session 5, "CUDA compile and V100 run, for the coordinator") needs an NVIDIA GPU and is still owed for `0921702f`, together with the owed lists of rounds 1-4 and any sm_90+ cluster tests.
+
+Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds).
+
+## Review 2026-11-30 (linux-gfx942 MI300X, reviewer): delta ac56e32a..0921702f
+
+jeff Daily requested this review. Lock taken with `set-state warp-1.15 linux-gfx942 reviewing` (from `ported`). Scope: the ten commits `dcb7af42`..`0921702f`. For each, I checked whether review findings F1-F7 (Review 2026-11-25) are fully addressed, plus jeff's three 1.15 rulings (B1, B2, B3) and the `test_tile_oob` change. Fresh fork clone at `0921702f`, built with `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56` in the job venv (`rocm[devel,device-gfx942]==10.2.0`, HIP 7.17): "Warp build succeeded", 126 warnings (as the porter reported). GPU runs used `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0` and a private kernel cache. Every finding below was re-checked by re-reading the code and by running it.
+
+**Verdict: changes requested.** F1-F7 and B3 are fully addressed. B1 and B2 are HIP-only and leave CUDA exactly as before (also shown by the mi355 check above). But B1 can skip a wait that orders work, and the HIP fault it works around is broader than the notes say (F8). B2 misses one case CUDA refuses (F9).
+
+### Findings (must fix)
+
+**F8. B1: the skip can drop a wait for an event last recorded on another stream, and HIP's fault is not limited to the same stream** (`warp/native/warp.cu:3455-3463` wait, `:3560-3573` record, from `f86ccb2f`).
+- **Stale map.** Only `wp_cuda_event_record` and `wp_cuda_event_destroy` update `g_external_event_records`. `wp_cuda_stream_wait_stream` (`warp.cu:3488`, `Stream.wait_stream(other, event=e, external=True)`) re-records the same user event on `other_stream` and leaves the map unchanged. So does `wp_cuda_context_set_stream`'s record of a stream's public `cached_event` (`warp.cu:3124`, plus `:966` on HIP).
+  - Sequence: `wp.record_event(e, external=True)` on s, then `s4.wait_stream(s2, event=e, external=True)`, which re-records e on s2 after s2's work, then `wp.wait_event(e, external=True)` on s.
+  - The last wait is skipped although it is the only thing ordering s after s2's work.
+  - Shown with `b1_gap.py` (below): the captured graph has 5 nodes, and no wait node between `touch` and `copy1`. The same capture with a separate event for the re-record (`ref`) has 6, the extra one being the wait node.
+  - Replays still give the right values here (5 of 5, also with a 35 s spinning producer), only because HIP 7.17 runs this graph's nodes one after another. The graph itself no longer carries the dependency.
+- **Broader HIP fault.** Session 5 says `evt2.hip` (record external on a forked stream s2, wait external on the origin s, same capture) "does not crash with either wait flag", and the deferral `hip-stream-wait-event-external-same-stream-capture-segfault` says "the same wait from another stream of the capture works". That did not reproduce here.
+  - Plain HIP `evt2m.hip` (below), the pattern exactly as session 5 describes it: SIGSEGV in all 6 combinations of blocking/non-blocking stream and thread-local/global/relaxed mode, with or without a kernel on s2 before the record. With `hipEventWaitDefault` instead, there is no crash, and `evt2r.hip` replays the graph 3 times with the right result (3 of 3 runs).
+  - Through Warp, `b1_cross.py` (below; `s2.wait_stream(s)`, a kernel on s2, `s2.record_event(e, external=True)`, `wp.wait_event(e, external=True)` on s): 3 of 3 runs crash. One crashes at the wait; two get past it, print `Warp CUDA error 1: invalid argument (in function get_graph_leaf_nodes ...)`, then crash. These are the symptoms B1 removed for the same-stream case, and B1 does not reach this one.
+  - Also: e recorded on s with the default flag, re-recorded externally on s2 by `wait_stream`, then waited on externally by s (no map entry, so nothing is skipped): SIGSEGV in 4 of 6 runs, and `Warp CUDA error 2: out of memory (in function wp_cuda_stream_wait_event)` in the other 2.
+- **Fix.**
+  - Keep the map right at every site that records an event: `wp_cuda_stream_wait_stream`, and the two cached-event records.
+  - Instead of skipping, on HIP turn an external wait during a capture, on an event whose last record is in the same capture (on any stream), into a `CU_EVENT_WAIT_DEFAULT` wait. An in-capture default wait becomes a graph edge from the record. That orders at least as strongly as CUDA's external wait node, it works same-stream (session 5's table: external record / default wait, right result) and cross-stream (`evt2r.hip`), and it can never drop an ordering.
+  - Add Warp tests for the cross-stream case and for the `wait_stream(event=e)` re-record case.
+  - Correct session 5's `evt2.hip` sentence, and correct the deferral summary with `deferred.py amend`: the trigger is an external wait on an event recorded externally earlier in the same capture, from the same stream or another one. Put the reproducer in the record.
+
+**F9. B2 checks only the capture's origin stream, so it misses a case CUDA refuses** (`warp/native/warp.cu:485-498` `is_context_capturing_blocking_stream`, from `4d4b155b`).
+- The legacy stream synchronizes with every blocking stream on the device. A blocking stream joined into a capture is a capturing blocking stream, whatever the origin's flags, so CUDA refuses the legacy-stream copy with 906 (the error's own text: "operation would make the legacy stream depend on a capturing blocking stream").
+- Every stream Warp creates is blocking (`wp_cuda_stream_create` uses `CU_STREAM_DEFAULT`). So capturing on a non-blocking external stream (PyTorch's pool streams are non-blocking) with a Warp stream joined in is the uncovered case.
+- `b2_joined.py` (below) at `0921702f`: capture on a non-blocking stream wrapped with `wp.Stream(cuda_stream=...)`, `joined.wait_stream(origin)`, a kernel on `joined`, join back, `a.numpy()`. Result: no error and a stale `0.0`. Without the joined stream (`plain`): no error and `0.0`, which is CUDA's behavior too.
+- HIP's synchronous `hipMemcpy` does refuse the joined case: `rb3.hip` (below) gives `hipErrorStreamCaptureImplicit` and an invalidated capture for a non-blocking origin with a joined blocking stream. So the commit's own mechanism covers it once the check sees the joined stream.
+- Fix: in `is_context_capturing_blocking_stream`, also return true for any stream in `g_streams` on the context's device that `cudaStreamIsCapturing` reports as capturing and that is blocking. Keep the origin check for an origin Warp did not register. Add the joined-stream case to `test_readback_during_capture`, and add a non-blocking-origin case that must not raise. The CUDA expectation for both goes on the owed V100 list.
+
+### Checked (no finding)
+- F1 `dcb7af42`: returns when `$ENV{CUDACXX}` is non-empty. The mi355 check above configured and built with only `CUDACXX`; `ac56e32a` stopped there.
+- F2 `f48d2a83`: both same-device branches raise 1.15's exact message before using `_array_handle`. The cross-device and host branches never read `cuda_array` upstream either. The new test covers both directions on `cuda_devices`.
+- F3 `c30092e9`: `is_hip`-gated. `_tex_handle` is an integer, 0 when there is none. It runs after `_require_texture_hardware`, as F3 asked.
+- F4 `7a3297b1`: all five sites changed, comments only. The `codegen.py` one is inside the `__HIP_DEVICE_COMPILE__` branch.
+- F5 `50f99942`: CLOSEST LODs 0, 0.4, 0.6, 1.25, 2, 2.75; none is a tie. LINEAR keeps 0.5. The hardware arm still runs only on the owed V100, gfx1100, gfx1201 and gfx1151 runs.
+- F6 `7e270b93`: the five names are used now only in the CUDA `#else` bodies (`warp.cu:5761-5792`) and the CUDA section of `cuda_util.cpp`. The two declarations are under `#if !WP_ENABLE_HIP`.
+- F7: the lesson no longer makes the `hipMalloc` "all cases" claim, gives the relaxed-mode fix, and carries the reproducer and its table itself.
+- B3 `fa21adcb`: the `+`/`-` lines are identical to NVIDIA/warp `079c6defe` in all four files (`diff` of the changed lines: empty). Author roto5296 and upstream's message are kept, with `(cherry picked from commit 079c6defe2b6...)`. The conflicts are context only, as recorded (the dense tests are on `cuda_devices`, like 1.15's tiled tests). Leaving out `changelog/2181.fixed.md` is correct, since 1.15 has no fragment directory.
+- B1 and B2 beyond F8 and F9: every addition is under `WP_ENABLE_HIP` (the mi355 check found no CUDA token change). A record before the capture, or a record from an earlier capture, never matches (the non-capturing branch erases the entry; capture ids are unique). B2 never refuses anything CUDA allows: a non-blocking origin keeps the asynchronous path, and the context check limits it to the copy's device. `test_event_external_same_stream` and `test_readback_during_capture` passed 10 of 10 fresh runs.
+- `0921702f`: Warp's own out-of-bounds message is still asserted. Only the HIP runtime's text is widened, to 719 or 700.
+- Touched test files at `0921702f`, each run alone: `test_streams` 27 OK (3 skipped), `test_texture` 134 OK (9 skipped), `test_bvh` 21 OK, `test_mesh_query_aabb` 16 OK (4 skipped), `test_tile_oob` 5 OK, `test_cluster_dim` 18 OK (9 skipped).
+- Commit hygiene: titles 44-71 characters. `[ROCm]` appears exactly on the HIP-specific commits. Every commit has "Authored with Claude." and none has a `Co-Authored-By` trailer. `jargon.py --port warp-1.15`: clean.
+
+### Reproducers (container-local under `agent_space/w115/`; sources here so they survive)
+Each Warp script runs with the built tree on `PYTHONPATH`. Build each HIP file with `hipcc --offload-arch=gfx942 -O2 -w`.
+
+`b1_gap.py` (argument 1: spin count, 20000000; argument 2: `gap` | `ref` | `control` | `fixpath`; writes `graph_<mode>.dot`). Its header defines a `spin_write` kernel (a loop, then `b[0] = 1`), `copy1` (`c[0] = b[0]`), `touch` (`a[0] += 1`), and three Warp streams `s`, `s2`, `s4`. The capture:
+```python
+e = wp.Event(dev)
+e2 = wp.Event(dev) if MODE == "ref" else e
+with wp.ScopedStream(s):
+    with wp.ScopedCapture() as cap:
+        wp.launch(touch, dim=1, inputs=[a])
+        wp.record_event(e, external=MODE != "control")  # e on s
+        s2.wait_stream(s)
+        wp.launch(spin_write, dim=1, inputs=[b, N], stream=s2)
+        if MODE == "fixpath":
+            s2.record_event(e, external=True)
+            s4.wait_stream(s2)
+        else:
+            s4.wait_stream(s2, event=e2, external=True)  # e re-recorded on s2
+        wp.wait_event(e2, external=True)  # must order copy1 after spin_write
+        wp.launch(copy1, dim=1, inputs=[b, c])
+        s.wait_stream(s4)
+wp.capture_debug_dot_print(cap.graph, f"graph_{MODE}.dot")
+```
+Results: `gap` gives 5 nodes (IDs 0-4; `copy1` is ID 4, right after the record), and `ref` gives 6 (ID 4 is the wait node, which the DOT printer does not draw; `copy1` is ID 5). Both replay with the right values. `control` and `fixpath` (the event already recorded on s earlier in the capture) crash or report error 2 at the wait.
+
+`b1_cross.py`: two Warp streams `s`, `s2`; kernels `inc` (`a[i] += 1`) and `add` (`a[i] += b[i]`).
+```python
+with wp.ScopedStream(s):
+    with wp.ScopedCapture() as cap:
+        wp.launch(inc, dim=n, inputs=[a])
+        s2.wait_stream(s)
+        wp.launch(inc, dim=n, inputs=[b], stream=s2)
+        s2.record_event(e, external=True)
+        wp.wait_event(e, external=True)  # SIGSEGV, or error 1 later in get_graph_leaf_nodes
+        wp.launch(add, dim=n, inputs=[a, b])
+        s.wait_stream(s2)
+```
+
+`evt2m.hip` (arguments `k2|nok2`, `external|default`, `blocking|nonblocking`, `threadlocal|global|relaxed`); `evt2r.hip` adds an `add` kernel and a join, instantiates the graph and replays it 3 times:
+```cpp
+hipStreamCreateWithFlags(&s, sf); hipStreamCreateWithFlags(&s2, sf);
+hipStreamBeginCapture(s, mode);
+inc<<<4, 256, 0, s>>>(a, n);
+hipEventRecord(fork, s); hipStreamWaitEvent(s2, fork, 0);
+if (k2) inc<<<4, 256, 0, s2>>>(b, n);
+hipEventRecordWithFlags(e, s2, hipEventRecordExternal);
+hipStreamWaitEvent(s, e, wait_flag);   // hipEventWaitExternal: SIGSEGV in all 6 stream/mode combinations
+inc<<<4, 256, 0, s>>>(a, n);
+hipStreamEndCapture(s, &g);
+```
+
+`b2_joined.py` (arguments: the ROCm root, `plain|joined`):
+```python
+hip = ctypes.CDLL(os.path.join(sys.argv[1], "lib", "libamdhip64.so"))
+ptr = ctypes.c_void_p(); hip.hipStreamCreateWithFlags(ctypes.byref(ptr), 1)  # hipStreamNonBlocking
+origin = wp.Stream(dev, cuda_stream=ptr.value); joined = wp.Stream(dev)
+with wp.ScopedStream(origin):
+    with wp.ScopedCapture():
+        wp.launch(inc, dim=16, inputs=[a])
+        if mode == "joined":
+            joined.wait_stream(origin); wp.launch(inc, dim=16, inputs=[a], stream=joined); origin.wait_stream(joined)
+        v = a.numpy()[0]   # joined: no error, 0.0 (CUDA: error 906)
+```
+
+`rb3.hip`: origin stream `o` and joined stream `j` (each blocking or non-blocking); `hipStreamBeginCapture(o, thread-local)`, a kernel on o, then fork j (event record on o, wait on j) and a kernel on j. Then `hipMemcpyAsync(D2H, stream 0)` or `hipMemcpy(D2H)`, join j back, end the capture. Output: the asynchronous copy gives `hipSuccess` in all three stream combinations. `hipMemcpy` gives `hipErrorStreamCaptureImplicit` and the capture ends `hipErrorStreamCaptureInvalidated` in all three, including a non-blocking origin with a non-blocking joined stream (stricter than CUDA there, which F9's fix does not rely on).
+
+### For the porter's next round
+F8 and F9 are HIP-only `warp.cu` changes plus tests in `test_streams.py`. The CUDA build is untouched while they stay under `WP_ENABLE_HIP`. Re-run `test_streams.py` (and `b1_cross.py`, `b2_joined.py`) on gfx942. Also correct the session 5 `evt2.hip` sentence and amend the two deferral summaries. `hip-memcpyasync-legacy-stream-during-blocking-capture-accepted` is accurate as written; `hip-stream-wait-event-external-same-stream-capture-segfault` needs the broader trigger.
+
+## Porting session 6 (2026-11-30, linux-gfx942 MI300X, porter): review findings F8 and F9
+
+Requested by jeff Daily. Lock taken with `set-state warp-1.15 linux-gfx942 porting` (from `changes-requested`). Job venv with `rocm[devel,device-gfx942]==10.2.0` (HIP 7.17), `clang-format==22.1.2`, `ruff==0.15.9`; `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0`, private kernel caches. Fresh fork clone at `0921702f` (LFS hook moved to `pre-push.lfs-original`, `protect-fork` installed). Fork `release/1.15.0.amd0` `0921702f..04e530e3`, two commits, both signed off, "Authored with Claude." in each body, no trailer, titles 66 and 69 characters.
+
+### Commits
+| Commit | Item | What |
+|---|---|---|
+| `2e9cce05` [ROCm] Wait by default on an event recorded earlier in the capture | F8 | replaces `f86ccb2f`'s skip; below |
+| `04e530e3` [ROCm] Refuse a legacy-stream readback while a joined stream captures | F9 | extends `4d4b155b`; below |
+
+### F8: what HIP does, measured first (plain HIP, `evt3.hip` below)
+One program, five arguments: the record on the capturing stream `s` itself (`same`) or on a stream `s2` forked into the capture (`cross`), blocking or non-blocking streams, the three capture modes, an external or default record, and an external or default wait by `s`. It checks the results after three replays and whether the graph has a path from the producer kernel to the consumer kernel (`hipGraphGetEdges`). MI300X, ROCm 10.2, 48 runs, each a fresh process:
+
+| wait | record | same stream (6 stream/mode combinations) | cross stream (6) |
+|---|---|---|---|
+| external | external | SIGSEGV in `hipStreamWaitEvent`, 6 of 6 | SIGSEGV, 6 of 6 |
+| external | default | `hipErrorOutOfMemory`, path present (same stream), results right | `hipErrorOutOfMemory`, **no path** from producer to consumer (the wait is dropped), results right only because HIP runs the nodes in order |
+| default | external | path, results right, 6 of 6 | path, results right, 6 of 6 |
+| default | default | path, results right, 6 of 6 | path, results right, 6 of 6 |
+
+So any external wait on an event recorded earlier in the same capture fails on HIP (crash, or an error and a dropped dependency), from the same stream or another one, and a default wait in the same place always gives the edge and the right results. Session 5's `evt2.hip` sentence was wrong and is corrected in place; the deferral summary is amended (`deferred.py amend`, below).
+
+### F8: the fix (`2e9cce05`, HIP only, `warp.cu`)
+- `g_capture_event_records` (event -> capture id) replaces `g_external_event_records` (event -> stream and capture id). `note_event_record()` sets the entry when the recording stream is capturing in a capture Warp registered and erases it otherwise; it runs after every record of a user event: both branches of `wp_cuda_event_record` (`record_event`, external or not) and the record in `wp_cuda_stream_wait_stream` (`Stream.wait_stream(other, event=...)`, F8's stale-map case). `wp_cuda_event_destroy` erases the entry.
+- `is_event_recorded_in_capture(event, stream)` is true when the event's last record was in the waiting stream's current capture. Then `wp_cuda_stream_wait_event` with `external` waits with `CU_EVENT_WAIT_DEFAULT` instead of skipping, and `wp_cuda_stream_wait_stream` turns its external wait flag into the default one. A default wait inside the capture is an edge from the record, so no ordering can be dropped. Capture ids are unique, so a record from an ended capture never matches, and an event recorded before the capture keeps the external wait (the `test_event_external` case: record in one graph, wait in another).
+- The two native `StreamInfo::cached_event` records the reviewer listed (`wp_cuda_context_set_stream`, `free_async_after_device_streams`) are left alone: those events are Warp-internal, never reach `wp_cuda_stream_wait_event`, and are always waited with the default flag right after the record. Python's `Stream.cached_event` (a separate `wp.Event`, the default for `wait_stream`) goes through `wp_cuda_stream_wait_stream` and is covered.
+- CUDA unchanged: with the `#if WP_ENABLE_HIP` blocks removed, the five touched functions (`wp_cuda_stream_wait_event`, `wp_cuda_stream_wait_stream`, `wp_cuda_event_record`, `wp_cuda_event_destroy`, `wp_memcpy_d2h`) are token-identical to NVIDIA/warp `release-1.15`.
+
+Through Warp at `04e530e3` (the reviewer's `b1_gap.py` scenario as a probe): the capture with the re-recorded event and the reference capture with a separate event both have 5 nodes, and the DOT shows the edge `inc(b)` on stream2 -> `sum` (before: the wait was skipped, no edge). The reviewer's `b1_cross.py` scenario is now `test_event_external_cross_stream`.
+
+### F9: the fix (`04e530e3`, HIP only, `warp.cu`)
+`is_context_capturing_blocking_stream()` keeps the registered-capture origin check and also returns true when any stream in `g_streams` on the context's device (`hipStreamGetDevice` against the context's `DeviceInfo::device`) is blocking (`hipStreamGetFlags`) and capturing (`cudaStreamIsCapturing`). That is a Warp stream joined into a capture started on a non-blocking (for example external) stream. `wp_memcpy_d2h` on the legacy stream then takes the synchronous `hipMemcpy`, which HIP refuses with 906 and invalidates the capture, as the reviewer's `rb3.hip` showed. The scan runs only for a legacy-stream readback. Probe (`b2_joined.py` pattern, non-blocking origin from `hipStreamCreateWithFlags(.., 1)`): `plain` no error (value 3.0), `joined` raises `RuntimeError: Warp copy error: Warp CUDA error 906: operation would make the legacy stream depend on a capturing blocking stream (in function wp_memcpy_d2h, ...)`.
+
+Limits, unchanged from session 5: only the readback; legacy-stream H2D (`array.assign`) and memsets during a blocking capture are still as HIP does them (session 5's open item, a question for jeff).
+
+### Tests (`warp/tests/cuda/test_streams.py`)
+- `_load_gpu_api(device)`: binds `hipGraphGetNodes`/`hipStreamCreateWithFlags`/`hipStreamDestroy` from `libamdhip64` on AMD GPUs and `cuGraphGetNodes`/`cuStreamCreate`/`cuStreamDestroy_v2` from the CUDA driver on NVIDIA, the way `test_capture_mode.py` already binds `hipFree`/`cudaFree`; the parts that need it are skipped when it is not found.
+- `test_event_external_cross_stream` (F8): fork `other_stream`, a kernel there, `other_stream.record_event(e, external=True)`, `wp.wait_event(e, external=True)` on the capturing stream, `sum`, join; no "error" on stderr, `c == 6` after 3 replays.
+- `test_wait_stream_event_external_rerecord` (F8): `record_event(e, external=True)` on the capturing stream, fork stream2 with a kernel, `stream3.wait_stream(stream2, event=e, external=True)` (re-records e on stream2), `wp.wait_event(e, external=True)`, `sum`, join. Same capture with a separate event as the reference. Both: no stderr error, `c == 6` after 3 replays, and the same graph node count.
+- `test_readback_during_capture` (F9): after the blocking case, a capture on a non-blocking stream (wrapped with `wp.Stream(cuda_stream=...)`) whose readback must not raise, and the same capture with a Warp stream joined, which must raise error 906; the device works afterwards.
+
+Against the `0921702f` library (saved before rebuilding), 3 fresh runs each: `test_event_external_cross_stream` fails ("Warp CUDA error 1: invalid argument (in function get_graph_leaf_nodes ...)" on stderr), `test_wait_stream_event_external_rerecord` fails ("Warp CUDA error 2: out of memory (in function wp_cuda_stream_wait_event ...)"), `test_readback_during_capture` fails ("RuntimeError not raised"). At `04e530e3`: the four capture tests (`-k cross_stream -k rerecord -k readback -k same_stream`) 10 of 10 fresh runs OK; `test_readback_during_capture` alone 10 of 10. The F8-only tree (`2e9cce05`) was built and `-p test_streams.py` passed there too (29 tests, 3 skipped).
+
+### Evidence at the final head `04e530e3` (gfx942, MI300X, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`)
+| Run | Result |
+|---|---|
+| build `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56` | "Warp build succeeded", 126 warnings, the same count as `0921702f` built the same way this session, none new |
+| full default suite from the installed wheel (`python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` from the tree at `04e530e3` with LFS assets, gfx942 library identical to the tree's, sha256 `d26f99bb...0042d118`), cwd outside the tree, fresh kernel cache (`suite.sh r6full2`) | **Ran 8121 tests in 589.6 s, FAILED (failures=1, skipped=117)** |
+| the one failure | `test_async` `copy_s2c_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessDstSrc`: the known pool-off copy flake (ROCm/rocm-systems#16355); `-p test_async.py` alone from the same wheel: **2373 OK** |
+| touched test file | `-p test_streams.py` 29 OK (3 skipped), at `04e530e3` and at `2e9cce05` |
+| `jargon.py --port warp-1.15` | clean (after creating the local `release-1.15` branch the tool compares against) |
+| `prose.py` on both bodies | clean |
+| `audit-commits warp-1.15` | nothing for this round's commits |
+| clang-format 22.1.2 (`warp.cu`), ruff 0.15.9 format and check (`test_streams.py`) | clean |
+| integrity | `git status --porcelain`: no modified tracked file; the wheel was uninstalled from the job venv afterwards |
+
+An earlier full run from a wheel built before `git lfs pull` (`r6full1`: the clone had been made with `GIT_LFS_SKIP_SMUDGE=1`, so the packaged USD, NanoVDB and PNG assets were LFS pointer files) took 2415 s and ended with failures=22, errors=27 (8063 tests; `test_volume` failed to import). Most were the asset tests (`test_mesh_query_*`, `test_volume`, `test_coloring_trimesh`, the mesh/nvdb/raycast/diffray examples: "Failed to open layer", "NanoVDB signature not found", "cannot identify image file"). Also in that run, in pairs: an "error expected" `cuda_0` test that saw no error, followed by a `cpu` test in the same module that raised that error (`test_mat_constructors`, `test_codegen`, `test_constant_precision`, `test_fixedarray`, `test_struct`, `test_unpack`). Each of those six modules alone from the same wheel passed (54, 151, 46, 20, 49, 32 OK), and none failed in `r6full2`. Recorded, not explained; the run was four times slower than usual, so the GPU (shared, `HIP_VISIBLE_DEVICES=0`) was probably busy with other work at the time.
+
+**Intermittent radix sort failures under load, at `0921702f` too (not this round's).** `-p test_utils.py` failed 1 to 4 subtests (`test_radix_sort_pairs_bit_range_to_key_width` uint64 `count=1048576, begin_bit=32`; `test_radix_sort_pairs_float_bit_range` float32 `count=2097155` and float64 `count=1048576`): wrong value order for 77 to 99 % of the elements. This happened in 4 of 5 runs while the `r6full2` suite ran on the same GPU: the installed wheel 4 failures; the tree with the `0921702f` library 2 and 4; the tree with the `04e530e3` library 1 and 0. It also happened in `r6full1`. With the GPU otherwise idle: 3 of 3 OK. Two `test_utils` processes at once: 4 of 4 OK. In `r6full2` itself `test_utils` passed. The failing paths are hipCUB `DeviceRadixSort::SortPairs` over a partial bit range (the uint64 case reaches it directly, the float cases through the encode/decode wrapper), and both libraries fail alike, so this is older than this round. The trigger is not pinned down. For validators: watch `test_utils` radix subtests on gfx942 when the GPU is shared; a person decides whether to chase it.
+
+### Reproducer (container-local copy at `agent_space/f8/evt3.hip`; source here so it survives)
+Build with `hipcc --offload-arch=gfx942 -O2 -w -o evt3 evt3.hip`, run with the SDK's `lib` on `LD_LIBRARY_PATH`, e.g. `./evt3 cross blocking threadlocal external external` (SIGSEGV) or `... external default` (PASS).
+```cpp
+// arguments: same|cross, blocking|nonblocking, threadlocal|global|relaxed, external|plainrecord, default|external (wait)
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+#include <map>
+#include <set>
+__global__ void spin_write(float* b, long long n) { long long t0 = clock64(); while (clock64() - t0 < n) {} b[0] += 1.0f; }
+__global__ void copy1(const float* b, float* c) { c[0] = b[0]; }
+__global__ void touch(float* a) { a[0] += 1.0f; }
+#define CK(x) do { hipError_t e_ = (x); if (e_ != hipSuccess) { printf("  %s -> %s\n", #x, hipGetErrorName(e_)); } } while (0)
+int main(int argc, char** argv)
+{
+    bool cross = argc > 1 && !strcmp(argv[1], "cross");
+    unsigned sf = (argc > 2 && !strcmp(argv[2], "nonblocking")) ? hipStreamNonBlocking : hipStreamDefault;
+    hipStreamCaptureMode mode = hipStreamCaptureModeThreadLocal;
+    if (argc > 3 && !strcmp(argv[3], "global")) mode = hipStreamCaptureModeGlobal;
+    if (argc > 3 && !strcmp(argv[3], "relaxed")) mode = hipStreamCaptureModeRelaxed;
+    unsigned rf = (argc > 4 && !strcmp(argv[4], "plainrecord")) ? hipEventRecordDefault : hipEventRecordExternal;
+    unsigned wf = (argc > 5 && !strcmp(argv[5], "external")) ? hipEventWaitExternal : hipEventWaitDefault;
+    float *a, *b, *c;
+    CK(hipMalloc(&a, 4)); CK(hipMalloc(&b, 4)); CK(hipMalloc(&c, 4));
+    CK(hipMemset(a, 0, 4)); CK(hipMemset(b, 0, 4)); CK(hipMemset(c, 0, 4));
+    hipStream_t s, s2; CK(hipStreamCreateWithFlags(&s, sf)); CK(hipStreamCreateWithFlags(&s2, sf));
+    hipEvent_t e, fork, join; CK(hipEventCreateWithFlags(&e, hipEventDisableTiming));
+    CK(hipEventCreateWithFlags(&fork, hipEventDisableTiming)); CK(hipEventCreateWithFlags(&join, hipEventDisableTiming));
+    CK(hipDeviceSynchronize());
+    CK(hipStreamBeginCapture(s, mode));
+    touch<<<1, 1, 0, s>>>(a);
+    hipStream_t prod = s;
+    if (cross) { CK(hipEventRecord(fork, s)); CK(hipStreamWaitEvent(s2, fork, 0)); prod = s2; }
+    spin_write<<<1, 1, 0, prod>>>(b, 200000000LL);
+    CK(hipEventRecordWithFlags(e, prod, rf));
+    CK(hipStreamWaitEvent(s, e, wf));   // external wait: SIGSEGV after an external record
+    printf("  waited\n"); fflush(stdout);
+    copy1<<<1, 1, 0, s>>>(b, c);
+    if (cross) { CK(hipEventRecord(join, s2)); CK(hipStreamWaitEvent(s, join, 0)); }
+    hipGraph_t g = nullptr;
+    CK(hipStreamEndCapture(s, &g));
+    size_t nn = 0, ne = 0; CK(hipGraphGetNodes(g, nullptr, &nn)); CK(hipGraphGetEdges(g, nullptr, nullptr, &ne));
+    std::vector<hipGraphNode_t> nodes(nn), from(ne), to(ne);
+    CK(hipGraphGetNodes(g, nodes.data(), &nn)); CK(hipGraphGetEdges(g, from.data(), to.data(), &ne));
+    // find kernel nodes for spin_write and copy1, check reachability
+    hipGraphNode_t nspin = nullptr, ncopy = nullptr;
+    for (auto n : nodes) { hipGraphNodeType t; hipGraphNodeGetType(n, &t);
+        if (t == hipGraphNodeTypeKernel) { hipKernelNodeParams p; hipGraphKernelNodeGetParams(n, &p);
+            if (p.func == (void*)spin_write) nspin = n; if (p.func == (void*)copy1) ncopy = n; } }
+    std::set<hipGraphNode_t> reach{nspin}; bool grew = true;
+    while (grew) { grew = false; for (size_t i = 0; i < ne; ++i) if (reach.count(from[i]) && !reach.count(to[i])) { reach.insert(to[i]); grew = true; } }
+    bool dep = reach.count(ncopy);
+    hipGraphExec_t ge = nullptr; CK(hipGraphInstantiate(&ge, g, nullptr, nullptr, 0));
+    for (int i = 0; i < 3; ++i) CK(hipGraphLaunch(ge, s));
+    CK(hipStreamSynchronize(s));
+    float ha, hb, hc; CK(hipMemcpy(&ha, a, 4, hipMemcpyDeviceToHost)); CK(hipMemcpy(&hb, b, 4, hipMemcpyDeviceToHost)); CK(hipMemcpy(&hc, c, 4, hipMemcpyDeviceToHost));
+    bool ok = ha == 3 && hb == 3 && hc == 3 && dep;
+    printf("%-5s %-11s %-11s %-11s nodes=%zu edges=%zu copy_after_spin=%d a=%g b=%g c=%g -> %s\n", cross ? "cross" : "same",
+           sf ? "nonblocking" : "blocking", argc > 3 ? argv[3] : "threadlocal", rf ? "external" : "plainrecord", nn, ne, int(dep), ha, hb, hc, ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+```
+
+### CUDA compile and V100 run, for the coordinator (this host has no nvcc)
+On the mi355 host (nvcc 12.8 at `/usr/local/cuda`), from a fresh clone of AMD-Ecosystem/warp at `04e530e3`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda && cmake --build _build/cmake
+```
+then `cuda_pp.sh` (warp-1.14 session 19) for `0921702f` and `04e530e3`. Expected: every preprocessed CUDA unit identical apart from `__LINE__`; both commits change only `#if WP_ENABLE_HIP` blocks in `warp.cu` (the touched functions are token-identical to `release-1.15` with those blocks removed, checked here) and `test_streams.py`.
+
+V100 (Slurm, libmathdx), the fork's CUDA build, adding to session 5's list:
+```
+python -m warp.tests -s autodetect -p test_streams.py
+```
+CUDA expectations to check there:
+- `test_event_external_cross_stream`, `test_event_external_same_stream`: no stderr error, results right (CUDA captures external waits natively).
+- `test_wait_stream_event_external_rerecord`: results right and equal node counts through `cuGraphGetNodes` (on CUDA both captures have the same external event record and wait nodes).
+- `test_readback_during_capture`, three cases: blocking capture -> error 906; **non-blocking origin with a Warp (blocking) stream joined -> error 906 (F9's joined-capture case, the CUDA behavior the HIP change copies)**; non-blocking origin alone -> no error. If CUDA does not raise 906 for the joined case, F9's premise is wrong and the HIP branch must follow CUDA instead.
+plus the owed lists of session 5 and rounds 1-4 (`test_texture.py`, `test_bvh.py`, `test_mesh_query_aabb.py`, `test_tile_oob.py`, `test_cluster_dim.py`, `test_utils.py` float bit ranges, `test_deterministic_scatter.py`, `test_graph.py`, `test_tile_struct.py`).
+
+### Open items
+- The deferral `hip-stream-wait-event-external-same-stream-capture-segfault` keeps its id (it can't be renamed); its summary now states the broader trigger (any stream of the capture, external or default record) with this session's measurements. Still not filed, for jeff. `hip-memcpyasync-legacy-stream-during-blocking-capture-accepted` is accurate as written (the reviewer agreed) and is unchanged.
+- Session 5's open items stand: legacy-stream H2D and memsets during a blocking capture (question for jeff), `test_tile_oob` driver dependence, F3 on the Windows validator.
+
+## Coordinator check on CUDA: F9's readback cases (V100, upstream warp-lang 1.15.0, 2026-11-30)
+
+Standalone script mirroring `test_readback_during_capture` at 04e530e3 (CUDA driver `cuStreamCreate(..., 1)` for the non-blocking origin, `wp.Stream(device, cuda_stream=...)`, a blocking `wp.Stream` joined with `wait_stream`), each case in a fresh process, Tesla V100-SXM2-32GB, driver 575.57.08:
+- blocking origin, `a.numpy()` inside the capture: `RuntimeError: Warp copy error: Warp CUDA error 906 ... (in function wp_memcpy_d2h)`, as the test expects.
+- non-blocking origin alone, `a.numpy()` inside the capture: **also fails on CUDA**: `RuntimeError: CUDA graph capture failed. Warp CUDA error 906: operation would make the legacy stream depend on a capturing blocking stream (in function wp_cuda_context_set_st[ream] ...)`. The fork's test asserts this case does not raise, so as written it fails on CUDA. The 906 comes from Warp's stream handling, not from the copy.
+- non-blocking origin with a joined blocking Warp stream: `Warp copy error: Warp CUDA error 906 (in function wp_memcpy_d2h)`, as the test expects.
+The device stays usable after each. For the reviewer and porter: the "alone" expectation must match CUDA (it raises), or the case must be built so that CUDA accepts it.
+
+## CUDA compile check (mi355), 04e530e3
+
+Requested by jeff Daily, before review. No GPU used; no lock taken, no state changed, nothing changed in the fork (`git status --porcelain --untracked-files=no` empty in all three worktrees). Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `04e530e3` (= `release/1.15.0.amd0` tip); worktrees at pristine `release-1.15` = `ffa038b1` (same SHA as NVIDIA/warp `release-1.15` per `git ls-remote`) and at `0921702f`. nvcc 12.8.93 (`/usr/local/cuda`, not on PATH), g++ 13.3, CMake 3.31.6, job venv Python 3.11.
+
+**Verdict: no CUDA break, no new warning, and this round (`2e9cce05`, `04e530e3`) leaves every preprocessed CUDA unit, device and host, identical to `0921702f` apart from `__LINE__` values in `warp.cu`.** Nothing to report beyond that.
+
+### 1. Builds
+| Build | 04e530e3 | release-1.15 |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64` | "Warp build succeeded", exit 0 | "Warp build succeeded", exit 0 |
+| `cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` | configures, exit 0 | configures, exit 0 |
+| `cmake --build _build/cmake --parallel 64` | 39/39, exit 0 | 39/39, exit 0 |
+
+(Both trees built at the same time, 64 jobs each, within the job's `MAX_JOBS` of 128.) build_lib warning lines outside the echoed command lines, after path normalization, are identical for head and base: nvcc's "offline compilation for architectures prior to 75 will be removed" (13, one per unit) and "Could not find or load the NVIDIA CUDA driver" (2; no NVIDIA GPU here). Host `.cpp` files compile with `-Werror`, so a new host warning would have failed the build. CMake configure and build logs: no warnings. The CMake `warp.so` at `04e530e3`: `ldd -r` reports no undefined symbol, no `texture_software` symbol defined or undefined, and `ctypes.CDLL` loads it.
+
+### 2. Preprocessed CUDA units (`cuda_pp.sh` from warp-1.14 session 19, verbatim, sm_90, no libmathdx)
+Run for `ffa038b1` (release-1.15), `06a3f7c6`, `0921702f`, `2e9cce05` and `04e530e3`. All 14 `.cu` files preprocess at every revision; 13 compile to an object (`apic.cu` is included by `warp.cu`, upstream included). Normalization as before: outdir prefix removed, `__LINE__` after `"tree/warp/native/<file>", ` replaced by `L`.
+
+| Pair | Device (`cpp1`) | Host (`cpp4`) |
+|---|---|---|
+| `0921702f` -> `2e9cce05` | 13 identical, `warp` LINE-ONLY | 13 identical, `warp` LINE-ONLY |
+| `2e9cce05` -> `04e530e3` | 13 identical, `warp` LINE-ONLY | 13 identical, `warp` LINE-ONLY |
+| `0921702f` -> `04e530e3` | 13 identical, `warp` LINE-ONLY | 13 identical, `warp` LINE-ONLY |
+| `06a3f7c6` -> `04e530e3`, `ffa038b1` -> `04e530e3` | all 14 differ | all 14 differ |
+
+- **This round, LINE-ONLY in `warp`, intended.** 246 lines differ in each pass, all of them `check_cu`/`check_cuda` expansions whose file is `warp.cu` itself (lines 538 to 6122 at `0921702f`); no other file's line numbers move. The shifts are +34 (after the `is_context_capturing` hunk, +34 lines), +40 (after `wp_cuda_stream_wait_stream`, +6) and +36 (after `wp_cuda_event_record`, -4), matching the six `warp.cu` hunks of `0921702f..04e530e3` exactly. I read that diff in full: every added or removed line is inside `#if WP_ENABLE_HIP` (`g_capture_event_records`, `note_event_record`, `is_event_recorded_in_capture`, `is_capturing_blocking_stream`, the joined-stream scan in `is_context_capturing_blocking_stream`, the default-wait branch in `wp_cuda_stream_wait_event`, the flag change in `wp_cuda_stream_wait_stream`, the erase in `wp_cuda_event_destroy`). The one structural move outside a HIP block is in `wp_cuda_event_record`, where the `else` branch's closing brace now precedes the `#if WP_ENABLE_HIP` block; on CUDA that yields the same text.
+- **Touched functions against upstream.** Extracted from the preprocessed host unit, whitespace collapsed and `__LINE__` normalized: `wp_cuda_stream_wait_event`, `wp_cuda_stream_wait_stream`, `wp_cuda_event_record`, `wp_cuda_event_destroy`, `wp_cuda_event_create`, `wp_memcpy_d2h` and `is_context_capturing` are identical between `ffa038b1` and `04e530e3` (and between `0921702f` and `04e530e3`). This confirms the porter's claim that the touched functions are token-identical to NVIDIA/warp `release-1.15` on CUDA.
+- **`warp.o` symbols:** `nm -C --defined-only` of the `0921702f` and `04e530e3` objects: same 829-entry list.
+- **release-1.15 / `06a3f7c6` -> `04e530e3`:** since `0921702f` -> `04e530e3` reduces to `warp.cu` line numbers, these pairs are exactly the ones classified in the sections "CUDA compile check (mi355), ac56e32a" (all intended) and "CUDA compile check (mi355), 0921702f" (the GH-2181 backport identical to upstream's `079c6defe2`, plus line numbers and one whitespace reflow), with the line numbers above. No unintended CUDA device-code change.
+
+### 2b. Host `.cpp` files on CUDA (`g++ -E -P` with build_lib's defines), `0921702f` vs `04e530e3`
+- No host `.cpp` or header changed this round (`git diff --stat 0921702f 04e530e3 -- warp/native`: `warp.cu` only). `warp.cpp` and `texture_software.cpp` preprocess byte-identically; `texture.cpp` and `cuda_util.cpp` are identical once the worktree directory in the `__FILE__` strings of `cuda_util.h`'s `check_cu` is normalized (relative include paths, a script artifact).
+- **`texture_software.cpp`** (new against release-1.15, 243 lines; last changed by `4aa22f6d`, unchanged since `0921702f` and since `ac56e32a`): lines 1 to 11 are the SPDX line and seven `#include`s (`warp.h`, `error.h`, `texture.h`, `texture_software.h`, `<algorithm>`, `<mutex>`, `<unordered_set>`); the whole body is between `#if WP_ENABLE_CUDA && WP_ENABLE_HIP` (line 13) and `#endif` (line 243). On CUDA it preprocesses byte-identically to a file holding only those seven includes (61519 lines), and compiled with the build's `-Werror -Wuninitialized` its object defines no `wp_` symbol. `texture_software.h` holds declarations only. Its only other includer is `texture.cpp`, whose CUDA preprocessing has no `wp_texture_software` reference; no preprocessed `.cu` unit has one either. Intended: the build_lib CUDA build compiles it as an empty unit and CMake does not list it.
+
+### Not done here
+The V100/libmathdx runtime list in the porter's session 6 handoff needs an NVIDIA GPU and is still owed for `04e530e3`, with the owed lists of earlier rounds. The coordinator's V100 check above (F9's readback cases) already shows that the "non-blocking origin alone" case of `test_readback_during_capture` raises 906 on CUDA, which the test asserts it must not; that is a test-expectation question for the reviewer and porter, not a CUDA compile issue, and this check does not change it.
+
+Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds), `fnx.py` (extracts one function from a preprocessed unit, whitespace collapsed, `__LINE__` normalized).
+
+## Review 2026-11-30, second round (linux-gfx942 MI300X, reviewer): delta 0921702f..04e530e3
+
+jeff Daily requested this review. Lock taken with `set-state warp-1.15 linux-gfx942 reviewing` (from `ported`). Scope: `2e9cce05` (F8) and `04e530e3` (F9), plus the porter's radix-sort note and the new lesson. Fresh fork clone at `04e530e3`, built with `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56` in the job venv after installing `rocm[devel,device-gfx942]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` (this job's venv came with ROCm 10.1; Warp's banner must read "ROCm 10.2, HIP runtime 7.17"): "Warp build succeeded", 126 warnings (as the porter reported). GPU runs: `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, private kernel caches. Every finding was re-checked by re-reading the code and by running it.
+
+**Verdict: changes requested.** F8's code is right: every place a Warp event is recorded now updates the capture record, the default-wait substitution is HIP-only, and no ordering can be dropped (graph edges checked below). F9's code refuses exactly the joined case that CUDA refuses in `wp_memcpy_d2h`, and nothing more. But F9's test asserts a HIP behavior that is the same defect B2 was ruled to fix, and that fails on CUDA (F10); the F8 tests cannot see a dropped ordering (F11); and the new lesson overstates one cell (F12).
+
+### Findings (must fix)
+
+**F10. `test_readback_during_capture`'s "non-blocking origin alone" case asserts that `a.numpy()` in a capture returns without error; CUDA raises 906 there, and HIP silently returns a stale value** (`warp/tests/cuda/test_streams.py:742-745`; root at `warp/native/warp.cu:3146-3164`, `wp_cuda_context_set_stream`).
+- Why CUDA raises: `array.numpy()` (`warp/_src/types.py:4334`) wraps the copy in `wp.ScopedStream(self.device.null_stream)`. Its default `sync=True` makes `wp_cuda_context_set_stream` record the origin's native `cached_event` inside the capture and then `cuStreamWaitEvent(legacy stream, cached_event)`. CUDA refuses that wait with 906 and invalidates the capture, so the `ScopedCapture` exit raises "CUDA graph capture failed. Warp CUDA error 906 ... (in function wp_cuda_context_set_stream)" -- exactly the coordinator's V100 result above. It is not the copy, so F9's `wp_memcpy_d2h` change is not involved.
+- What HIP does: `rb4.hip` (below), HIP 7.17: `hipStreamWaitEvent(0, e)` on an event recorded in an active capture returns `hipSuccess` for a blocking and a non-blocking capturing stream, the capture stays valid (`hipStreamEndCapture` succeeds, 1 node), and the legacy-stream readback returns the stale `0`. Through Warp at `04e530e3` (`f9probe.py numpy_alone`): no error, value `0.0` (the captured `inc` never ran), graph of 1 node.
+- So the case the test pins down as correct is the silent stale readback that `warp-hip-readback-in-capture-no-error` describes, on a non-blocking origin, and the test fails on the CUDA build. Session 5's and the previous review's statement that CUDA gives "no error and 0.0" for a non-blocking origin alone was wrong (the previous review asked for this case on that premise; that was my round's error, not the porter's).
+- Fix: on HIP, refuse the legacy stream's wait on an event recorded in an active capture the way CUDA does. The site is `wp_cuda_context_set_stream` when `sync` is set, the new stream is the legacy stream and the old stream is capturing; the same rule also covers a user `wait_event` issued on the null stream for an event in `g_capture_event_records`. Report 906 with CUDA's text and make the capture fail at its end, as CUDA does (for example through the synchronous call HIP already refuses with 906 and which invalidates the capture, as `4d4b155b` does). Then the "alone" case must expect `RuntimeError` with `906` (on CUDA it is raised by the capture's exit). If a "does not over-refuse" case is still wanted, build one with no legacy-stream wait: `wp.copy(pinned_host, a, stream=device.null_stream)` inside a non-blocking capture gives no error on HIP here (`f9probe.py copy_alone`); its CUDA result must come from the V100 before the test asserts it.
+- Also seen: on ROCm 10.1 (HIP 7.16, this job's original venv) the "alone" case segfaults in `capture_end` (3 of 3, `f9probe.py numpy_alone`), so `-p test_streams.py -k test_readback_during_capture` crashes the test process (3 of 3). The release line targets ROCm 10.2, where it does not crash; the F10 fix removes the path either way.
+
+**F11. The F8 tests pass with the ordering dropped** (`test_event_external_cross_stream`, `test_wait_stream_event_external_rerecord`, `test_streams.py:446-534`).
+- They assert no stderr error, `c == 6` after 3 replays, and (rerecord) equal node counts. On HIP a default wait is an edge, not a node, so a skipped wait leaves the node count unchanged, and HIP 7.17 replays these graphs node by node, so the values stay right without the edge (the previous review's `b1_gap.py`: dependency missing, 5 of 5 replays right). A regression back to a skip, which is what round 5 shipped, passes both tests.
+- `f8edge.py` (below) at `04e530e3`: `cross` 4 nodes, `rerecord` and `reference` 5 nodes, and in all three a path of graph edges from the `inc(b)` kernel node to the `sum` kernel node.
+- Fix: on HIP, assert that path with `hipGraphGetNodes`, `hipGraphNodeGetType` and `hipGraphGetEdges` (bind them in `_load_gpu_api`). Keep the assertion HIP-only: on CUDA an external wait is its own node joined to the record by the event, not by an edge.
+
+**F12. The new lesson overstates the default-record case** (`## Lesson for cuda-to-rocm: an external event wait on an event recorded earlier in the same graph capture fails on HIP`).
+- It says an external wait on an event recorded with the default flag "returns `hipErrorOutOfMemory` and drops the dependency". The porter's own table, and `evt3` re-run here, show the dependency is dropped only when the record was on another stream: `same ... plainrecord` + external wait: path present; `cross ... plainrecord` + external wait: `copy_after_spin=0`. Same-stream order still holds.
+- Fix: "returns `hipErrorOutOfMemory`, and when the record was on another stream of the capture the dependency is dropped".
+
+### Checked (no finding)
+- F8, record sites: every record of a Warp event goes through `wp_cuda_event_record` (both branches; also `sparse.cu:1310,1679`) or `wp_cuda_stream_wait_stream` (`Stream.wait_stream`, `types.py:3887`), and both call `note_event_record` after the record. No other native or Python code records a user event (grep of `cuEventRecord`, `wp_cuda_event_record`, `wp_cuda_stream_wait_stream` over `warp/`). The `cuda_util.h` timing ranges use their own events.
+- F8, the `cached_event` exemption: `StreamInfo::cached_event` is created and destroyed in `warp.cu` (`:3457`, `:3470`) and recorded only at `:1000` and `:3158`, each followed at once by a default wait; no function returns it, and Python's `Stream.cached_event` is a separate `wp.Event` that goes through `wp_cuda_stream_wait_stream`. So it can never reach the external-wait path, and the porter's argument is correct.
+- F8, semantics: an entry is set only for a record made while capturing, erased on any record outside one and on destroy; it matches only the waiting stream's current capture id, so a record before the capture or in another capture keeps the external wait, as on CUDA. A default wait in the same capture gives an edge from the record, which orders at least as strongly as CUDA's external wait node. Record flags are unchanged.
+- F8 and F9 on CUDA: every added line is inside `#if WP_ENABLE_HIP`; the mi355 check above shows the touched functions token-identical to `release-1.15`.
+- F9, code: the extra scan returns true only for a blocking, capturing stream in `g_streams` on the context's device, and only feeds the legacy-stream readback. Through Warp: `copy_joined` and `numpy_joined` raise 906 in `wp_memcpy_d2h` (as on the V100); `copy_alone` (no legacy-stream wait) does not raise. A capture whose only member streams are non-blocking is never refused by it.
+- `-p test_streams.py` at `04e530e3` (ROCm 10.2): 29 OK (3 skipped).
+- Commits: titles 66 and 69 characters, `[ROCm]` on both (HIP-only), "Authored with Claude.", Test Plan in fences, signed off, no `Co-Authored-By`. `git status --porcelain --untracked-files=no`: clean.
+
+### Radix-sort failures under concurrent load (porter's note)
+Not reproduced here, so not classified with evidence:
+- `rsort.py` (below; the uint64 `count=1048576, begin_bit=32` sort, which reaches hipCUB `DeviceRadixSort::SortPairs` directly, and the float32 `count=2097155` range sort, compared with a stable NumPy sort): idle 0 of 10 sorts failing; with 8 load processes on the same GPU (`load.py`, alternating pool-on and pool-off arrays, GFX activity 100 %) 0 of 50.
+- `-p test_utils.py -k radix` five times in a row while three `-p test_async.py` and one `-p test_tile.py` ran on the same GPU (98 % busy): 25 OK each time.
+- Against #16355 (`hip-mi300-xcd-lost-writes-after-free-realloc` in warp-1.14): that defect loses the writes of one XCD's blocks into a pool-off `hipMalloc` buffer at a just-freed address. The sort's temporary buffer and the test's arrays come from the memory pool (`wp_alloc_device` takes `wp_alloc_device_async` whenever the pool is supported, `warp.cu:848-856`), and the 1.14 narrowing measured 0 of 40,000 with the pool on. The reported 77-99 % of elements out of place is also not one eighth. So it does not match #16355's signature on its face, but nothing here shows a port defect either: the uint64 case runs no port code (upstream `sort.cu` plus hipCUB), and it failed alike at `0921702f`. If a validator sees it again, run `rsort.py` under the same load: it reports whether the output values are still a permutation (an ordering fault) or not (lost or stale writes), which is the discriminating fact.
+
+### Reproducers (container-local under `agent_space/r3/`; sources here so they survive)
+`rb4.hip` (arguments `blocking|nonblocking`, `wait|nowait`; `hipcc --offload-arch=gfx942 -O2 -w`):
+```cpp
+hipStreamBeginCapture(s, hipStreamCaptureModeThreadLocal);
+inc<<<1, 16, 0, s>>>(a);
+hipEventRecord(e, s);
+if (wait) hipStreamWaitEvent(0, e, 0);              // hipSuccess (CUDA: 906, capture invalidated)
+hipMemcpyAsync(&h, a, 4, hipMemcpyDeviceToHost, 0);  // hipSuccess, h = 0 (stale)
+hipStreamSynchronize(0);
+hipStreamEndCapture(s, &g);                          // hipSuccess, 1 node
+```
+`f9probe.py` (arguments: the ROCm root, `numpy_alone|copy_alone|numpy_joined|copy_joined`): non-blocking origin from `hipStreamCreateWithFlags(.., 1)` wrapped in `wp.Stream(dev, cuda_stream=...)`; inside `wp.ScopedStream(origin)` and `wp.ScopedCapture()`: `inc` on origin; for `*_joined`, `joined.wait_stream(origin)`, `inc` on `joined`, `origin.wait_stream(joined)`; then `a.numpy()` or `wp.copy(pinned_host, a, stream=dev.null_stream)`. Prints the exception or the value and `hipGraphGetNodes`.
+`f8edge.py` (arguments: the ROCm root, `cross|rerecord|reference`): the two F8 tests' captures (`cross`: `s2.wait_stream(s)`, `inc(b)` on s2, `s2.record_event(e, external=True)`, `wp.wait_event(e, external=True)`, `sum`; `rerecord`/`reference`: `wp.record_event(e, external=True)`, fork s2, `inc(b)`, `s3.wait_stream(s2, event=e or e3, external=True)`, `wp.wait_event(same, external=True)`, `sum`), then `hipGraphGetNodes`/`hipGraphNodeGetType`/`hipGraphGetEdges` and a reachability walk from the second kernel node (`inc(b)`) to the third (`sum`).
+`rsort.py` (argument: iterations): per iteration, `wp.utils.radix_sort_pairs` on 1M random uint64 keys (1/8 repeated) over `[32, 64)` and on 2M+3 float32 keys (`standard_normal * 10**randint(-6, 6)`) over `[4, 28)`, storage `2 * count`, values `arange`; compares with `np.argsort` (stable) of the selected bits of the radix encoding and, on a mismatch, prints the count wrong, whether the values are a permutation of `arange`, and whether the output is sorted on the selected bits.
+
+### For the porter's next round
+F10 (HIP refusal of the legacy-stream wait on an in-capture event, and the test's expectation), F11 (HIP edge assertion in the two F8 tests), F12 (lesson wording). The CUDA expectations of `test_readback_during_capture` and any new no-over-refusal case go on the owed V100 list.
+
+## Coordinator: evt3 on CUDA (V100, CUDA 12.9, 2026-11-30)
+
+`evt3.hip` from porting session 6, renamed hip->cuda and built with `nvcc -O2 -arch=sm_70`, all 24 external-wait cases (same|cross x blocking|nonblocking x 3 capture modes x external|plain record, wait external), each a fresh process. No crash and no error in any case (all 24 print `waited`, rc 0). Same stream: 12 of 12 PASS (edge path producer->consumer, right results; external record gives 5 nodes/4 edges, plain record 4/3). Cross stream: 12 of 12 have NO ordering path (`copy_after_spin=0`): CUDA accepts the external wait but it does not order the consumer after the producer inside the graph (external record: c=3 by timing; plain record: c=2, wrong). So on CUDA an external wait on an event recorded on another stream earlier in the same capture gives no intra-graph dependency; HIP segfaults (external record) or returns hipErrorOutOfMemory (plain record). Consequences: (1) the HIP bug report should say CUDA returns success, and that CUDA orders only the same-stream case; (2) warp-1.15's F8 default-wait substitution gives MORE ordering than CUDA in the cross-stream case (safe, but not CUDA's semantics), and `test_event_external_cross_stream`'s result check is not guaranteed on CUDA (no ordering there), so on CUDA it can only pass by timing. Full output: coordinator scratch `agent_space/p115/evt/cuda_evt3_full.txt`.
+
+```
+cross blocking    global      external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross blocking    global      plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross blocking    relaxed     external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross blocking    relaxed     plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross blocking    threadlocal external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross blocking    threadlocal plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross nonblocking global      external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross nonblocking global      plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross nonblocking relaxed     external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross nonblocking relaxed     plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+cross nonblocking threadlocal external    nodes=5 edges=4 copy_after_spin=0 a=3 b=3 c=3 -> FAIL
+cross nonblocking threadlocal plainrecord nodes=4 edges=3 copy_after_spin=0 a=3 b=3 c=2 -> FAIL
+same  blocking    global      external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    global      plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    relaxed     external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    relaxed     plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    threadlocal external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  blocking    threadlocal plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking global      external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking global      plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking relaxed     external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking relaxed     plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking threadlocal external    nodes=5 edges=4 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+same  nonblocking threadlocal plainrecord nodes=4 edges=3 copy_after_spin=1 a=3 b=3 c=3 -> PASS
+```
+
+## Porting session 7 (2026-11-30, linux-gfx942 MI300X, porter): review findings F10, F11, F12
+
+Requested by jeff Daily. Lock taken with `set-state warp-1.15 linux-gfx942 porting` (from `changes-requested`). Job venv: `rocm[devel,device-gfx942]==10.2.0` (HIP 7.17; the venv came with 10.1, upgraded from `https://stable.repo.amd.com/rocm/whl-next/`), `usd-core==26.11`, `clang-format==22.1.2`, `ruff==0.15.9`; `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0`, private kernel caches under `agent_space/`. Fresh fork clone at `04e530e3` with LFS assets (`git clone`, no `GIT_LFS_SKIP_SMUDGE`; `.usd` files are `PXR-USDC`, `.nvdb` data, PNGs real), LFS hook moved to `pre-push.lfs-original`, `protect-fork` installed. Fork `release/1.15.0.amd0` `04e530e3..58c182bc`, two commits, both signed off, "Authored with Claude." in each body, no trailer, titles 68 and 68 characters.
+
+### Commits
+| Commit | Item | What |
+|---|---|---|
+| `9c1d589c` [ROCm] Refuse a legacy-stream wait on an event recorded in a capture | F10 | `warp.cu` (HIP only) and `test_streams.py`; below |
+| `58c182bc` [ROCm] Check the graph edge in the cross-stream external event tests | F11 | `test_streams.py`; below |
+
+### F10: how HIP is made to fail like CUDA, measured first (`inv.hip`, `inv2.hip` below)
+The CUDA failure is a refused `cuStreamWaitEvent(legacy, event recorded in the capture)` in `wp_cuda_context_set_stream` (the coordinator's V100 run), which also invalidates the capture, so the capture's end raises "CUDA graph capture failed. ... 906 ... wp_cuda_context_set_stream". HIP accepts that wait (the reviewer's `rb4.hip`) and has no call that refuses it, so the port needs a refused call that invalidates the capture. Measured on HIP 7.17, capture on a blocking and on a non-blocking stream, after `inc` and `hipEventRecord(e, s)`:
+
+| call (thread-local mode) | result | capture after |
+|---|---|---|
+| `hipStreamSynchronize(s)`, `hipStreamQuery(s)`, `hipDeviceSynchronize()` | 900 `hipErrorStreamCaptureUnsupported` | invalidated, `hipStreamEndCapture` 901 |
+| `hipEventSynchronize(e)`, `hipEventQuery(e)` | 907 `hipErrorCapturedEvent` | invalidated, 901 |
+| `hipMemcpy` D2H on stream 0 | 906 | invalidated, 901 |
+| `hipStreamSynchronize(0)` | success | still capturing, end succeeds |
+
+`hipEventQuery(e)` invalidates in all three capture modes for both stream kinds (`inv2.hip`, 6 of 6), and `hipStreamGetCaptureInfo` on the invalidated stream then returns success with status 2 and no graph, so Warp's capture end reports the earlier error string rather than a new one.
+
+### F10: the fix (`9c1d589c`, HIP only, `warp.cu`)
+- `refuse_legacy_stream_capture_wait(event)` queries the captured event (invalidating its capture), clears HIP's last error and returns `hipErrorStreamCaptureImplicit`; each call site passes that to `check_cu`, so the message is CUDA's text from the calling function.
+- `wp_cuda_context_set_stream` with `sync`: when the new stream is the legacy stream and the old stream is capturing, refuse instead of waiting (the `numpy()` path). On CUDA the one changed line is the same statement, now the `else` of a HIP-only `if` (indentation only).
+- `wp_cuda_stream_wait_event` on the legacy stream for an event whose last record was in a capture still in progress (`is_event_recorded_in_active_capture`: the entry in `g_capture_event_records` and its capture id still in `g_captures`): refuse.
+- `wp_cuda_stream_wait_stream` on the legacy stream for a capturing `other_stream`: refuse after the record.
+- Through Warp (`probe.py` below), each case a fresh process, at the final library: blocking origin -> 906 printed from `wp_cuda_context_set_stream`, then `RuntimeError: Warp copy error: ... 906 ... wp_memcpy_d2h` (the synchronous copy still sees the invalidated blocking capture, as on the V100); non-blocking origin alone -> `RuntimeError: CUDA graph capture failed. Warp CUDA error 906 ... (in function wp_cuda_context_set_stream ...)`, the V100 message; joined -> copy error 906 from `wp_memcpy_d2h`, as on the V100; `null_stream.wait_event(e)` and `null_stream.wait_stream(s)` -> "CUDA graph capture failed. ... 906" from `wp_cuda_stream_wait_event` / `wp_cuda_stream_wait_stream`. The device works afterwards in every case.
+- Tests: `test_readback_during_capture`'s non-blocking-origin case now expects `RuntimeError` with "error 906". The reviewer's suggested no-over-refusal case (`wp.copy(pinned, a, stream=null_stream)` in a non-blocking capture) is not added: its CUDA result is not known yet (on the V100 list below). New `test_legacy_stream_wait_during_capture`: the `wait_event` and `wait_stream` cases above expect "error 906", then the device works.
+- Build warnings: the first build had 4 new `nodiscard` warnings from the two ignored HIP calls; cast to `(void)`, back to 126.
+
+### F11: the fix (`58c182bc`, `test_streams.py`)
+- `_hip_graph_has_kernel_path(test, graph, src, dst)`: binds `hipGraphGetNodes`, `hipGraphNodeGetType`, `hipGraphGetEdges` from `libamdhip64`, collects kernel nodes in `hipGraphGetNodes` order (capture order) and walks the edges from the `src`-th to the `dst`-th kernel node.
+- `test_event_external_cross_stream` and `test_wait_stream_event_external_rerecord` (both captures): on HIP assert a path from kernel 1 (`inc(b)` on the other stream) to kernel 2 (`sum`) and `c == 6`; on every platform check `a == 3` and `b == 3` and keep the stderr check (and the rerecord test's equal node counts). On CUDA `c` is not checked: per the coordinator's evt3 run, an external wait on an event recorded on another stream earlier in the capture gives no ordering path on CUDA (the rerecord test's waits are that case too: the event is re-recorded on stream2 and waited on by stream3 and the capturing stream). The code comment states that HIP's default-wait substitution orders more than CUDA does there.
+- Negative control: a library built from the final tree with the in-capture wait turned back into a skip (`return` instead of the default wait in `wp_cuda_stream_wait_event`, and in `wp_cuda_stream_wait_stream`): both tests FAIL on the path assertion ("False is not True"); the value checks before it passed. Source restored (`cmp` with the saved copy) and the final library copied back (sha256 `c8ae35e8...0bb4523`).
+
+### F12 (notes only)
+The lesson below (`## Lesson for cuda-to-rocm: an external event wait ...`) now says the default-record case returns `hipErrorOutOfMemory` and drops the dependency only when the record was on another stream of the capture, and adds the coordinator's CUDA result (success in all 24 cases, ordering inside the graph only same-stream). The deferral `hip-stream-wait-event-external-same-stream-capture-segfault` is amended the same way (`deferred.py amend`), so the HIP report says CUDA returns success and orders only the same-stream case.
+
+### New deferral
+`hip-stream-wait-event-legacy-stream-on-captured-event-accepted` (rocm-bug-report, clr): HIP accepts `hipStreamWaitEvent(0, e)` for an event recorded in an ongoing capture where CUDA refuses with 906; the reviewer's `rb4.hip` is the reproducer. Not filed; for jeff.
+
+### Evidence (gfx942, MI300X, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`)
+| Run | Result |
+|---|---|
+| build `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56` | "Warp build succeeded", 126 warnings (same as `04e530e3`) |
+| `-p test_streams.py` from the tree at `58c182bc` | 30 OK (3 skipped) |
+| `-p test_streams.py -k cross_stream -k rerecord -k readback -k legacy_stream -k same_stream`, 10 fresh runs | 5 OK, 10 of 10 |
+| `-p test_streams.py` with the `04e530e3` library (rebuilt from `git show 04e530e3:warp/native/warp.cu`) | FAILED (failures=2): `test_readback_during_capture`, `test_legacy_stream_wait_during_capture`, both "RuntimeError not raised" |
+| negative control for F11 (above) | both F8 tests fail on the path check |
+| full default suite from the installed wheel (`python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` from the tree at `58c182bc` with LFS assets; the wheel's `warp.so` is the tree's, sha256 `c8ae35e8...0bb4523`), cwd outside the tree, fresh kernel cache | **Ran 8122 tests in 764.7 s, OK (skipped=117)**; no `test_async` pool-off flake (#16355) this run, so nothing to re-run alone |
+| `jargon.py --port warp-1.15` | clean |
+| `prose.py` on both bodies | clean |
+| `audit-commits warp-1.15` | nothing for this round's commits |
+| clang-format 22.1.2 (`warp.cu`), ruff 0.15.9 format and check (`test_streams.py`) | clean |
+| integrity | `git status --porcelain --untracked-files=no`: empty; the wheel was uninstalled from the job venv afterwards |
+
+### Reproducers (container-local under `agent_space/f10/`; sources here so they survive)
+`inv.hip` (arguments `blocking|nonblocking`, then `streamsync|eventsync|eventquery|streamquery|devsync|memcpy|nullsync`; `hipcc --offload-arch=gfx942 -O2 -w`): `hipStreamBeginCapture(s, ThreadLocal)`, `inc<<<1,1,0,s>>>(a)`, `hipEventRecord(e, s)`, the named call, then `hipStreamIsCapturing(s)` and `hipStreamEndCapture(s, &g)`, printing each result. `inv2.hip` (arguments `blocking|nonblocking`, `threadlocal|global|relaxed`): the same capture, `hipEventQuery(e)`, then `hipMemcpyAsync` and `hipMemcpy` D2H on stream 0, `hipStreamGetCaptureInfo_v2(s, ...)` and `hipStreamEndCapture`.
+`probe.py` (argument `blocking|alone|joined|wait_event|wait_stream`): a non-blocking origin from `hipStreamCreateWithFlags(.., 1)` wrapped with `wp.Stream(dev, cuda_stream=...)` for `alone`/`joined` (the device stream otherwise); inside `wp.ScopedStream` and `wp.ScopedCapture`: `inc`, then for `joined` `joined.wait_stream(origin)`, `inc` on joined, `origin.wait_stream(joined)`; then `a.numpy()` (`blocking`, `alone`, `joined`), `wp.record_event(e); dev.null_stream.wait_event(e)` or `dev.null_stream.wait_stream(wp.get_stream())`; prints the exception, then `inc` outside the capture and the value.
+
+### CUDA compile and V100 run, for the coordinator (this host has no nvcc)
+On the mi355 host (nvcc 12.8 at `/usr/local/cuda`), from a fresh clone of AMD-Ecosystem/warp at `58c182bc`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda && cmake --build _build/cmake
+```
+then `cuda_pp.sh` (warp-1.14 session 19) for `04e530e3` and `58c182bc`. Expected: every preprocessed CUDA unit identical apart from `__LINE__` in `warp.cu`; `9c1d589c` adds only `#if WP_ENABLE_HIP` blocks, and the one CUDA line it touches (`cuStreamWaitEvent_f(new_stream, cached_event, ...)` in `wp_cuda_context_set_stream`) changes indentation only. `58c182bc` is test-only.
+
+V100 (Slurm, libmathdx), the fork's CUDA build:
+```
+python -m warp.tests -s autodetect -p test_streams.py
+```
+CUDA expectations to check there:
+- `test_readback_during_capture`: all three cases raise "error 906" (blocking origin from `wp_memcpy_d2h`; non-blocking origin alone from the capture's end, "CUDA graph capture failed ... wp_cuda_context_set_stream", the coordinator's standalone result; joined from `wp_memcpy_d2h`).
+- `test_legacy_stream_wait_during_capture` (new): `null_stream.wait_event(e)` for an event recorded in the capture and `null_stream.wait_stream(capturing stream)` both raise "error 906" (expected from `cuStreamWaitEvent` on the legacy stream, the same refusal as above, but not yet run on CUDA).
+- `test_event_external_cross_stream`, `test_wait_stream_event_external_rerecord`: on CUDA they check only stderr, `a == 3`, `b == 3` and (rerecord) equal node counts; `c` and the path check are HIP-only.
+- `test_event_external_same_stream`: no stderr error, results right.
+- Still open from the review: the CUDA result of `wp.copy(pinned_host, a, stream=device.null_stream)` inside a capture on a non-blocking stream (`f9probe.py copy_alone` pattern; HIP: no error). If CUDA also gives no error, a no-over-refusal case can be added to the readback test.
+plus the owed lists of sessions 5 and 6 and rounds 1-4 (`test_texture.py`, `test_bvh.py`, `test_mesh_query_aabb.py`, `test_tile_oob.py`, `test_cluster_dim.py`, `test_utils.py` float bit ranges, `test_deterministic_scatter.py`, `test_graph.py`, `test_tile_struct.py`).
+
+### Open items
+- Session 5's open items stand: legacy-stream H2D and memsets during a blocking capture (question for jeff), `test_tile_oob` driver dependence, F3 on the Windows validator.
+- Two deferrals for jeff, not filed: `hip-stream-wait-event-external-same-stream-capture-segfault` (amended) and the new `hip-stream-wait-event-legacy-stream-on-captured-event-accepted`.
+
+### Stage
+The full suite passes from the installed wheel on gfx942. Fork pushed (`04e530e3..58c182bc`), head advanced, stage moved to `ported` for review.
+
+## Review 2026-11-30, third round (linux-gfx942 MI300X, reviewer): delta 04e530e3..58c182bc
+
+jeff Daily requested this review. Lock taken with `set-state warp-1.15 linux-gfx942 reviewing` (from `ported`). Scope: `9c1d589c` (F10), `58c182bc` (F11), and the F12 lesson and deferral wording. Fresh fork clone at `58c182bc`; job venv upgraded to `rocm[devel,device-gfx942]==10.2.0` (banner "ROCm 10.2, HIP runtime 7.17"); `python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942 -j 56`: "Warp build succeeded", 126 warnings (same as the porter). GPU runs: `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, private kernel cache, every probe a fresh process.
+
+**Verdict: review passed.** No finding survived the fact-check.
+
+### F10: HIP refuses exactly the legacy-stream wait CUDA refuses
+- The three refusal sites each reproduce one `cuStreamWaitEvent(legacy stream, event recorded in a capture)` that the CUDA build issues at the same place: `wp_cuda_context_set_stream` with `sync`, new stream null and old stream capturing (the cached event was just recorded on the capturing stream); `wp_cuda_stream_wait_event` on the null stream (non-external branch) for an event whose last record is in a capture still in `g_captures`; `wp_cuda_stream_wait_stream` on the null stream for a capturing `other_stream` (the record just happened there). The legacy stream cannot join a capture, so CUDA has no non-error outcome for that wait in any capture mode, for a blocking or non-blocking capturing stream; the V100 runs (coordinator, F9's readback cases) show it for the `set_stream` path with a non-blocking origin. On CUDA the only touched line is the original `cuStreamWaitEvent_f` call, now the `else` of a HIP-only `if` (indentation only); every other added line is inside `#if WP_ENABLE_HIP`.
+- No over-refusal, through Warp at `58c182bc` (`edge.py` below), each case a fresh process, all "OK" with no error: a readback while a non-blocking capture runs but the current stream is the (non-capturing) device stream (`b = 0.0`, correct); `null_stream.wait_event(e)` inside a non-blocking capture for `e` recorded before it; `null_stream.wait_event(e)` after the capture that recorded `e` ended (graph replays); `e` recorded in the capture, then re-recorded on a stream outside it, then `null_stream.wait_event(e)`; `null_stream.wait_stream(side)` for a non-capturing `side` during a non-blocking capture; a non-legacy stream waiting on an in-capture event (joins the capture, `a = b = 1.0` after replay); `ScopedStream(null_stream, sync_enter=False)` inside a capture (graph replays, `a = 1.0`).
+- Refusals: relaxed capture mode on the blocking device stream -> copy error 906 from `wp_memcpy_d2h`; relaxed mode on a non-blocking origin -> "CUDA graph capture failed ... 906 (in function wp_cuda_context_set_stream)"; after a refusal a new capture of `inc` replays 3 times to `a = 3.0`.
+- Coverage limit, no finding: the `wait_event` site relies on `g_capture_event_records`, which records only captures Warp registered. `capture_begin(external=True)` registers a capture started elsewhere, so only a capture Warp was never told about is missed, and there HIP keeps its old behavior (accepts the wait); the CUDA build would refuse. Warp's contract for foreign captures is `capture_begin(external=True)`.
+
+### F11: the path checks would fail if the ordering were dropped, and are HIP-only
+- Negative control, repeated here: in the clone, the in-capture default wait in `wp_cuda_stream_wait_event` replaced by `return;` and the flag substitution in `wp_cuda_stream_wait_stream` replaced by `return;`, rebuilt: `-p test_streams.py -k cross_stream -k rerecord` -> FAILED (failures=2), both "AssertionError: False is not True" (the `assertIs(_hip_graph_has_kernel_path(...), True)` line). Source restored with `git checkout warp/native/warp.cu` and the saved `warp.so`/`warp.so.rocm` copied back; `git status --porcelain --untracked-files=no` empty.
+- `_hip_graph_has_kernel_path` returns `None` only when the HIP library cannot be loaded, and the tests assert `is True`, so a missing library fails rather than passing silently. `zip(..., strict=True)` is fine (`requires-python = ">=3.10"`). The path and `c == 6` checks sit under `wp.get_device(device).is_hip`.
+- CUDA assertions: `a == 3` and `b == 3` after three replays (each graph increments each once, replays serialize on the stream: guaranteed), the stderr check (no error on CUDA per the coordinator's evt3 run), and the rerecord test's equal node counts, unchanged from the previous round (both captures have the same external record and wait nodes on CUDA; still on the owed V100 list). `c` is no longer asserted on CUDA, which matches the coordinator's evt3 result (no cross-stream ordering on CUDA).
+
+### F12
+The lesson `an external event wait on an event recorded earlier in the same graph capture fails on HIP` now says the default-record case returns `hipErrorOutOfMemory` and drops the dependency only cross-stream, and states CUDA's result (success in all 24 cases, in-graph ordering only same-stream) as the coordinator measured it. The amended deferral `hip-stream-wait-event-external-same-stream-capture-segfault` and the new `hip-stream-wait-event-legacy-stream-on-captured-event-accepted` match the measurements (`evt3`, `rb4`, `inv2`, and the V100 runs).
+
+### Runs at `58c182bc`
+| Run | Result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_streams.py` | Ran 30 tests, OK (skipped=3) |
+| `-p test_streams.py -k cross_stream -k rerecord -k readback -k legacy_stream -k same_stream`, 5 fresh runs | 5 OK, 5 of 5 |
+| F11 negative control (above) | both tests fail on the path check |
+| `jargon.py --port warp-1.15` | clean |
+| `audit-commits warp-1.15` | nothing for `9c1d589c`, `58c182bc` |
+| commits | titles 68 and 68 characters, `[ROCm]` on both (HIP-only code and HIP-only test checks), "Authored with Claude.", Test Plan in fences, signed off, no `Co-Authored-By` |
+
+### Owed on the V100 (adds to the porter's session 7 list)
+`test_readback_during_capture` and `test_legacy_stream_wait_during_capture` (906 in every case) and the CUDA result of `wp.copy(pinned_host, a, stream=device.null_stream)` in a non-blocking capture are already listed. Add: the readback in a relaxed-mode capture on a non-blocking origin (`edge.py relaxed_nb`; HIP: "CUDA graph capture failed ... 906"), to confirm CUDA's refusal does not depend on capture mode.
+
+### Lessons ready for promotion
+Both remaining warp-1.15 candidates (`moatlib.py lessons`) are accurate as written and ready: `hipMallocAsync is refused on every stream while a blocking stream is captured` (corrected after the first 2026-11-30 review) and `an external event wait on an event recorded earlier in the same graph capture fails on HIP` (corrected for F12).
+
+### Probe (container-local `agent_space/r4/edge.py`)
+One case per process, argument the case name; a non-blocking origin is `hipStreamCreateWithFlags(.., 1)` wrapped with `wp.Stream(dev, cuda_stream=...)`; each case runs the Warp calls listed above inside `wp.ScopedCapture` and prints "OK" with the replayed values, or "RAISED" with the exception text.
+
+## CUDA compile check (mi355), 58c182bc
+
+Requested by jeff Daily. No GPU used, no lock taken, no state changed, and nothing changed in the fork (`git status --porcelain --untracked-files=no` is empty in both worktrees). Fresh clone of AMD-Ecosystem/warp (`GIT_LFS_SKIP_SMUDGE=1`), detached at `58c182bc` (= `release/1.15.0.amd0` tip), with a worktree at pristine `release-1.15` = `ffa038b1` (`git ls-remote` shows the same SHA for NVIDIA/warp `release-1.15`). Toolchain: nvcc 12.8.93 (`/usr/local/cuda`, not on PATH), g++ 13.3, CMake 3.31.6, job venv Python 3.11. Since `0921702f` the fork has four commits: `2e9cce05` and `04e530e3` (checked in the section "CUDA compile check (mi355), 04e530e3"), then `9c1d589c` (F10, `warp.cu` and `test_streams.py`) and `58c182bc` (F11, `test_streams.py` only). `git diff --stat 0921702f 58c182bc -- warp/native` lists only `warp.cu`.
+
+**Verdict: no CUDA break and no new warning. Every preprocessed CUDA unit, device and host, is token-identical to `0921702f` and to `04e530e3`. The only textual differences are `__LINE__` values in `warp.cu`'s own `check_cu`/`check_cuda` expansions and the re-indentation of one line, both intended.** No unintended change to CUDA device or host code.
+
+### 1. Builds
+| Build | 58c182bc | release-1.15 |
+|---|---|---|
+| `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 64` | "Warp build succeeded", exit 0 | "Warp build succeeded", exit 0 |
+| `cmake -S . -B _build/cmake -G Ninja -DWARP_CUDA_PATH=/usr/local/cuda` | configures, exit 0 | configures, exit 0 |
+| `cmake --build _build/cmake --parallel 64` | 39 steps, exit 0 | 39 steps, exit 0 |
+
+The two trees built concurrently with 64 jobs each, within the job's `MAX_JOBS` of 128. After path normalization, build_lib's warning lines are identical for head and base: nvcc's "offline compilation for architectures prior to 75 will be removed" (13 lines, one per unit) and "Could not find or load the NVIDIA CUDA driver" (2 lines; this host has no NVIDIA GPU). Host `.cpp` files compile with `-Werror`. The CMake build logs have no warnings. The configure logs have one warning, "Manually-specified variables were not used: Python_EXECUTABLE", which came from an extra `-DPython_EXECUTABLE` I passed to both trees; it is my artifact, not the project's. For the CMake `warp/bin/warp.so` at `58c182bc`: `ldd -r` reports no undefined symbol, the library exports no `texture_software` symbol, and `ctypes.CDLL` loads it.
+
+### 2. Preprocessed CUDA units (warp-1.14 session 19 `cuda_pp.sh`, verbatim, sm_90, no libmathdx)
+I ran it for `ffa038b1` (release-1.15), `06a3f7c6`, `0921702f`, `2e9cce05`, `04e530e3`, `9c1d589c` and `58c182bc`. At every revision all 14 `.cu` files preprocess and 13 compile to an object (`apic.cu` is included by `warp.cu`, upstream as well). Normalization is as before: remove the outdir prefix, and replace the `__LINE__` that follows `"tree/warp/native/<file>", ` with `L`.
+
+| Pair | Device (`cpp1`) | Host (`cpp4`) |
+|---|---|---|
+| `0921702f` -> `2e9cce05` | 13 identical, `warp` LINE-ONLY (246 lines) | 13 identical, `warp` LINE-ONLY (246 lines) |
+| `04e530e3` -> `9c1d589c` | 13 identical, `warp`: LINE plus 1 re-indented line | same |
+| `9c1d589c` -> `58c182bc` | all 14 byte-identical | all 14 byte-identical |
+| `0921702f` -> `58c182bc`, `04e530e3` -> `58c182bc` | 13 identical; `warp` is token-identical after whitespace collapse and `__LINE__` normalization | same |
+| `06a3f7c6` -> `58c182bc`, `ffa038b1` -> `58c182bc` | all 14 differ | all 14 differ |
+
+- **`9c1d589c` (F10), intended.** I read the full `warp.cu` diff. The two new helpers (`is_event_recorded_in_active_capture`, `refuse_legacy_stream_capture_wait`) sit inside the existing `#if WP_ENABLE_HIP` block that starts at line 485. The refusals in `wp_cuda_stream_wait_event` (a new `#if WP_ENABLE_HIP` block) and in `wp_cuda_stream_wait_stream` (inside its existing HIP block) are HIP-only. In `wp_cuda_context_set_stream`, the `cuStreamWaitEvent_f(new_stream, cached_event, CU_EVENT_WAIT_DEFAULT)` statement becomes the `else` of a HIP-only `if`. On CUDA that line is only indented 4 more spaces, which is the one non-LINE difference in both passes. Only `warp.cu`'s own `__LINE__` values move (698 changed markers across the two passes, all from `warp.cu`). The shifts are +17 from old line 572 (the helpers), +22 from 3159 (`set_stream`, +5), +28 from 3503 (`wait_event`, +6) and +32 from 3529 (`wait_stream`, +4), which match the hunks exactly. Measured from `0921702f`, the shifts are +51/+56/+62/+72/+68.
+- **`58c182bc` (F11)** changes only tests and leaves every unit byte-identical.
+- **Touched functions against upstream.** Each function was extracted from both preprocessed passes, with whitespace collapsed and `__LINE__` normalized (`fnx.py`). `wp_cuda_context_set_stream`, `wp_cuda_stream_wait_event` and `wp_cuda_stream_wait_stream` at `58c182bc` are identical to `ffa038b1` in device and host passes.
+- **`warp.o` symbols:** `nm -C --defined-only` gives the same 829-entry list for `04e530e3` and `58c182bc`.
+- **release-1.15 / `06a3f7c6` -> `58c182bc`:** because `0921702f` -> `58c182bc` is token-identical, these pairs are the ones classified in "CUDA compile check (mi355), ac56e32a" (all intended) and "CUDA compile check (mi355), 0921702f" (the GH-2181 backport, identical to upstream's `079c6defe2`), shifted by the line numbers above.
+
+### 2b. Host `.cpp` files and `texture_software.cpp` on CUDA
+- No host `.cpp` or header changed in `0921702f..58c182bc`.
+- **`texture_software.cpp`** is new against release-1.15 (243 lines). It was last changed by `4aa22f6d` and has not changed since `ac56e32a`. I re-read it. Lines 1 to 11 are the SPDX line and seven `#include`s (`warp.h`, `error.h`, `texture.h`, `texture_software.h`, `<algorithm>`, `<mutex>`, `<unordered_set>`). The whole body sits between `#if WP_ENABLE_CUDA && WP_ENABLE_HIP` (line 13) and the `#endif` on line 243, with no code outside it. I preprocessed it with build_lib's own g++ command from the build log plus `-E -P`. On CUDA the result is byte-identical to a file containing only those seven includes (62091 lines each). The build's object `texture_software.cpp.warp.o` defines no `wp_` symbol. `texture_software.h` contains only declarations. No preprocessed `.cu` unit mentions `texture_software`. So build_lib compiles it as an empty unit on CUDA, and CMake does not list it. Intended.
+
+### Not done here
+The V100/libmathdx runtime list in the porter's session 7 handoff needs an NVIDIA GPU. It is still owed for `58c182bc`, along with the lists owed from earlier rounds. That includes `test_legacy_stream_wait_during_capture`, whose CUDA 906 expectation has not been run on CUDA, and the open `wp.copy(pinned, a, stream=null_stream)` non-blocking-capture case.
+
+Scripts (container-local, `agent_space/w/`): `cuda_pp.sh` (verbatim from warp-1.14 session 19), `cmp.sh` (identical / LINE-ONLY / DIFF per unit), `build.sh` (the two builds), `fnx.py` (extracts one function from a preprocessed unit, with whitespace collapsed and `__LINE__` normalized).
