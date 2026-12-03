@@ -202,3 +202,7 @@
 {"kind":"phase","ts":"2026-12-03T23:38:05Z","phase":"test","seconds":20.765,"exit":1,"cmd":"env -u PYTHONPATH bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261203-153032-nvcc-wenet-r9-prompt/work/mt && exec \"/var/lib/jenkins/fleet/jobs/mi355-20261203-153032-nvcc-wenet-r9-prompt/venv/bin/python\" -B -m pytest -q -p no:cacheprovider -rfEs test"}
 {"kind":"phase","ts":"2026-12-03T23:40:35Z","phase":"compile","seconds":127.604,"exit":0,"cmd":"env -u PYTHONPATH bash /var/lib/jenkins/fleet/jobs/mi355-20261203-153032-nvcc-wenet-r9-prompt/agent/rt.sh mt"}
 {"kind":"phase","ts":"2026-12-03T23:42:18Z","phase":"compile","seconds":102.548,"exit":0,"cmd":"env -u PYTHONPATH bash /var/lib/jenkins/fleet/jobs/mi355-20261203-153032-nvcc-wenet-r9-prompt/agent/rt.sh base"}
+{"kind":"session","ts":"2026-12-03T23:32:56Z","epoch":1796340776.516144,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-03T23:38:36Z","phase":"test","seconds":70.325,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261203-153030-val-wenet-w32-r9-prompt/moat/agent_space/pytest.sh"}
+{"kind":"phase","ts":"2026-12-03T23:45:26Z","phase":"test","seconds":384.178,"exit":0,"cmd":"bash agent_space/val-set.sh"}
+{"kind":"session","ts":"2026-12-03T23:50:10Z","epoch":1796341810.612448,"event":"end","platform":"linux-gfx1100"}
