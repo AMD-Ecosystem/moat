@@ -1754,3 +1754,24 @@ runpy.run_path(script, run_name='__main__')
 ## Ruling 2026-11-24 (recorded by the checkup session)
 
 jeff approved filing the `BinomialFunction` regression separately; filed as https://github.com/brian-team/brian2cuda/issues/346 (cause: upstream #332, f1e14b31, made the CUDA binomial generator return three values; Brian2 2.10.1 unpacks two). The 2026-11-23 round's `## Upstream reply` now points to #346 instead of explaining it. The fix review page for that round must carry the updated reply.
+
+## Validation 2026-12-03 (windows-gfx1151) -- PASS at 77e096c
+
+- GPU: AMD Radeon 8060S (gfx1151, RDNA3.5, wave32), Windows 11. TheRock pip SDK 7.14.0a20260612 (`D:/Develop/TheRock/.venv`, `_rocm_sdk_libraries_gfx1151`), brian2 2.10.1, Python 3.13 venv `agent_space/b2c_venv`, mingw32-make (Strawberry). Same environment as the 2026-11-20 entry.
+- Source: fork `moat-fix-327` detached at head_sha 77e096c, `git status --porcelain` clean; nothing pushed. Used via `PYTHONPATH` (no reinstall), `SETUPTOOLS_SCM_PRETEND_VERSION=1.0.0`. rocminfo is absent on Windows, so gpu_arch is set to gfx1151 by a `sitecustomize.py` outside the repo (`agent_space/b2c_win/sc`), the same pref as earlier entries; the repo's gpu_tests are unmodified.
+- Laptop safety: read gpu_tests first; the only loop is t3's 3 seeds, no stress iterations, small problems; `ulimit -c 0`, one job at a time, `timeout` in run_all.sh.
+- `HIP_VISIBLE_DEVICES=0 USE_HIP=1 utils/timeit.sh brian2cuda test -- bash agent_space/b2c_win/rungpu.sh` (= `projects/brian2cuda/gpu_tests/run_all.sh <venv python> <builddir>`): 7/7 PASS, `failed: 0`, numbers identical to the gfx90a and gfx1201 records:
+  - t1 LIF: 106 spikes = CPU 106 per neuron, quiet err 2.44e-15
+  - t2 Poisson + 1 ms delay (spike-queue lock, wave32): 997 syn, 417 src spikes, 0 early, 50/50, input 4029 = expected 4029
+  - t3 recurrent: syn 12017/11907/11970, GPU 957/946/930 vs CPU 964/955/987 (2.5%)
+  - t4 TimedArray 1-D + 2-D: x, y err 0, v vs CPU err 0 (was a compile failure at 1c9536f)
+  - t5 poisson(lambda_i) 0..500: max z 1.97, scalar control 2.9987 (was a compile failure)
+  - t6 binomial via adapter: inversion 2.0015 (z 1.66), normal approx 4000.032 (z 0.94) (brian2 2.10.1 still refuses the generator: unpack mismatch, also on CUDA)
+  - t7 int math: 3.55e-15
+  - All generated projects built with clang-cl/lld-link, DLL staging via `_run_hip_windows` with no manual copies.
+- Upstream pytest with HIP: test_logging.py::{test_codegen_log_level_flags,test_file_log_level,test_log_level_gating} + test_cuda_standalone.py::test_codegen_and_compile: 4 passed in 31.9 s (a `make.exe` copy of mingw32-make on PATH, gpu_arch plugin, as before).
+- CUDA gate: recorded PASS at 77e096c on the mi355 nvcc host; not applicable on Windows.
+- Jargon: `jargon.py --port brian2cuda` clean. Docs: no new build step this round.
+- Housekeeping: timeit run from the main checkout dirtied `projects/brian2cuda/stats.jsonl` there; reverted, so this run's wall-clock telemetry is not recorded.
+
+Verdict: completed at 77e096c.
