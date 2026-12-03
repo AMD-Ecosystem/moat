@@ -255,7 +255,7 @@
       "id": "hip-debug-module-load-hang-multi-gpu",
       "kind": "other",
       "component": null,
-      "summary": "ROCm 10.2, MI300X with two GPUs visible (all-to-all xGMI): the debug-mode tile suite (python -m warp.tests -s autodetect --warp-debug -p \"test_tile*.py\", 8 workers) stalls with a worker waiting in ROCr for a GPU completion (hipModuleLoadDataEx -> hsa_executable_freeze blit copy, or hipMemcpyAsync D2H, or device synchronize) while both GPUs are idle; permanent on physical GPUs 0,1 (4 of 4), recovering stalls of 34 to 140 s on GPUs 1,2; never with one GPU or 4 workers (the runlist is oversubscribed at 8: 27 compute queues per GPU against 24 slots). Below Warp (ROCr/clr queue handling or the KFD scheduler), no standalone reproducer. Per jeff Daily's ruling 2026-12-03 the 1.15 release ships with it as a known issue; a time-boxed run on GPUs 0,1 follows. Not filed.",
+      "summary": "ROCm 10.2 (amdgpu 6.16.13, MEC firmware 0xc0, HWS), MI300X with two GPUs visible: the debug-mode tile suite (python -m warp.tests -s autodetect --warp-debug -p \"test_tile*.py\", 8 workers) hangs for good on physical GPUs 0,1 (8 of 8 runs at 5d567180..5f4ca527; recovering stalls of 34 to 140 s on GPUs 1,2). Workers wait in ROCr for one packet on their own queue (hipModuleLoadDataEx -> hsa_executable_freeze -> InvalidateCodeCaches PM4 or the loader blit) while both GPUs are idle. kfd debugfs at the hang: the queues holding the written, unread packets are unmapped on every XCC while every mapped queue is idle, although the runlist holds all 9 processes and 27 compute queues per GPU (24 slots) and is chained (oversubscribed). So the component is the KFD/CP HWS scheduler, not Warp, ROCr or clr. Passes with 4 workers, and with 8 workers under GPU_MAX_HW_QUEUES=1 (20 compute queues per GPU); GPU_MAX_HW_QUEUES=2 still hangs; 7 workers passed once although oversubscribed. Ships with 1.15 as a known issue per jeff Daily ruling 2026-12-03. Bug report drafted in warp-1.15 notes (\"Investigation: debug-mode tile hang on GPUs 0,1 (gfx942, 5f4ca527)\"); not filed, no standalone reproducer.",
       "refs": [
         "projects/warp-1.15/notes.md#investigation-debug-mode-tile-run-hangs-with-two-gpus-gfx942",
         "projects/warp-1.15/notes.md#v3-the-two-gpu-debug-mode-tile-run-hangs-in-hipmoduleloaddataex"
@@ -263,7 +263,15 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-03T19:37:48Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2, MI300X with two GPUs visible (all-to-all xGMI): the debug-mode tile suite (python -m warp.tests -s autodetect --warp-debug -p \"test_tile*.py\", 8 workers) stalls with a worker waiting in ROCr for a GPU completion (hipModuleLoadDataEx -> hsa_executable_freeze blit copy, or hipMemcpyAsync D2H, or device synchronize) while both GPUs are idle; permanent on physical GPUs 0,1 (4 of 4), recovering stalls of 34 to 140 s on GPUs 1,2; never with one GPU or 4 workers (the runlist is oversubscribed at 8: 27 compute queues per GPU against 24 slots). Below Warp (ROCr/clr queue handling or the KFD scheduler), no standalone reproducer. Per jeff Daily's ruling 2026-12-03 the 1.15 release ships with it as a known issue; a time-boxed run on GPUs 0,1 follows. Not filed.",
+          "by": "warp-1.15 hang capture (Claude), for jeff Daily",
+          "at": "2026-12-03T20:57:31Z",
+          "reason": "The 2026-12-03 capture on GPUs 0,1 located the defect: pending packets sit on unmapped queues while the HWS keeps idle queues mapped, so the old \"ROCr/clr queue handling or the KFD scheduler, component not identified\" is now the KFD/CP HWS scheduler. The old \"never with 4 workers\" still holds and GPU_MAX_HW_QUEUES=1 is a second configuration that avoids it; the stalled call list is narrowed to the module-load paths seen in the permanent hangs. The component field stays null because this tool cannot set it."
+        }
+      ]
     }
   ]
 }

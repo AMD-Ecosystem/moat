@@ -5273,3 +5273,181 @@ Requested by jeff Daily, under ruling 3 of "Rulings 2026-12-03 (jeff Daily)". Th
 
 ### Cleanup
 - The suite PIDs were recorded in `<job>/val/pids.txt` (238270, 247187, 255520, 263870). Every one exited on its own (rc 0), and nothing was killed. Kernel caches were deleted after each run. No build tree was made in this job. The record clone under `<job>/val/warp` is removed at the end of the job.
+
+## Investigation: debug-mode tile hang on GPUs 0,1 (gfx942, 5f4ca527)
+
+Requested by jeff Daily (ruling 1 of "Rulings 2026-12-03 (jeff Daily)"): a 2-hour time-boxed capture of V3 on the MI300X host's physical GPUs 0 and 1, deferral `hip-debug-module-load-hang-multi-gpu`. Dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (amd-smi GPU 0/1 = PCI 05:00 / 26:00 = KFD gpu_id 70b3 / 59ea = Warp `cuda:0` / `cuda:1`). `amd-smi process` showed no process on any GPU at the start and on GPUs 0 and 1 before every run. `ulimit -c 0` on every run. No lock taken, no state changed, no fork change, no GitHub write, nothing filed. Every run ran under `setsid timeout -s KILL` with its process group recorded in `agent_space/logs/pids.txt` (container-local); the only processes I killed were the process groups of my own hung runs (h1, h2, q2a, q2b), each after its capture; every other run exited on its own. Time used: about 1 h 30 min of the 2-hour box (19:39 to about 21:10 UTC).
+
+**Result: V3 reproduced permanently at `5f4ca527`, 2 of 2 with the full criterion (10 min with no test progress and 0 % GFX on both GPUs), and captured. The evidence puts the defect in the hardware scheduler path (KFD runlist / CP HWS firmware), not in ROCr or clr: at the hang, every stuck worker has a packet written to its queue (user-mode write pointer one or more packets past the read pointer reported by the CP), and every one of those queues is unmapped (`CP_HQD_ACTIVE` 0 on all 8 XCCs). The queues the HWS has mapped belong to processes with no work (read pointer equal to write pointer). The runlist the KFD built is complete (all 9 processes, all 27 compute queues per GPU) and chained (oversubscribed mode), so the HWS should be rotating the starved queues in, and it never does. With 4 workers the run passes (2 of 2), and with all 8 workers and `GPU_MAX_HW_QUEUES=1` (20 compute queues per GPU, under the 24 hardware slots, no oversubscription message) it passes too (2 of 2); `GPU_MAX_HW_QUEUES=2` does not change the queue count and hangs (2 of 2).** ROCr's part is ordinary: the stuck call is `hipModuleLoadDataEx` -> `hsa_executable_freeze` -> `RegionMemory::Freeze` -> `GpuAgent::InvalidateCodeCaches` -> `AqlQueue::ExecutePM4` (or the blit copy for a segment over 1 MiB), a wait for a single packet on the process's utility queue that the CP never reads. The one link not observed directly is the doorbell write that follows ROCr's write-pointer update; ROCr's code path does it right after the write-pointer store, and nothing in the stacks suggests it was skipped.
+
+### Setup
+- Wheel: the gfx942 validator's 5f4ca527 build on this host (`mi300b-20261202-172534-warp115-validate7-gfx942/moat/agent_space/wheel/warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`), sha256 `285811919bcd50b4e45d6aa669982b9874c0c13fd44af392b8836e37b7352385`, equal to the value in "Validation 2026-12-03 (linux-gfx942)". No build, so there was no build tree to clean.
+- Venv: `$FLEET_VENV` began with ROCm 10.1.0. `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx942]==10.2.0" "torch[device-gfx942]==2.15.0+rocm10.2.0" numpy==1.26.4 py-spy`, `rocm-sdk init`, then `pip install --force-reinstall --no-deps <wheel>`. `rocm-sdk version` 10.2.0, torch 2.15.0+rocm10.2.0. Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`, `"cuda:0"` and `"cuda:1"` : `"AMD Instinct MI300X" (192 GiB, gfx942:sramecc+:xnack-, mempool enabled)`, `CUDA peer access: Supported fully (all-directional)`.
+- Host: Ubuntu 24.04.5, kernel 6.8.0-134-generic, amdgpu 6.16.13 (amd-smi 27.1.0), VBIOS 113-M3000100-103, MEC firmware feature 50 / version 0xc0, RLC 0x45, SDMA0 0x19. amdgpu parameters: `sched_policy=0` (HWS), `hws_max_conc_proc=-1`, `cwsr_enable=1`, `mes=0`. KFD topology: `num_cp_queues 24` per GPU.
+- debugfs was not mounted in the container; `sudo mount -t debugfs none /sys/kernel/debug` made `/sys/kernel/debug/kfd/{hqds,mqds,rls}` readable (read only; nothing was written to debugfs).
+- Each run: `agent_space/scripts/run.sh <label> <timeout> [VAR=value ...] -- -m warp.tests -s autodetect --warp-debug -p "test_tile*.py" [...]`: `ulimit -c 0`, a new empty `WARP_CACHE_PATH`, cwd `agent_space/run`, `python -I`, `amd-smi process -g 0 1` logged, `env ... setsid timeout -s KILL <timeout> python ...`, pid and process group recorded. A watcher logged the output line count and `amd-smi metric -u` GFX activity every 30 s.
+
+### Runs (8 workers unless noted, two GPUs, debug, `test_tile*.py`, 994 tests)
+| label | environment / options | result |
+|---|---|---|
+| h1 | as V3 | **hung** at 611 ok (output stopped 19:48:14, 6 min in); 10 min with no progress at 0 % GFX on both GPUs; captured at 19:58:30 (stacks, debugfs, dmesg, queues); still hung after the gdb/py-spy attach; process group killed 19:59 |
+| h2 | `AMD_LOG_LEVEL=4` | **hung** at 622 ok (output stopped about 20:02:29, 2.5 min in); same queue state at 3 and at 10 min; captured at 20:12:46; killed |
+| n4a | `--maxjobs 4` | Ran 994 tests in 259.1 s, **OK** (skipped=30), no output gap |
+| q2a | `GPU_MAX_HW_QUEUES=2` (still 27 compute queues per GPU) | **hung** (signature) at 710 ok: 5 pending packets on unmapped queues at 180 s and 300 s (GPU 0 and GPU 1); 176 active HQD slots per GPU (7 processes mapped); killed 20:26:08 |
+| n4b | `--maxjobs 4` | Ran 994 tests in 254.6 s, **OK** (skipped=30) |
+| q2b | `GPU_MAX_HW_QUEUES=2` | **hung** (signature) at 608 ok: 5 pending packets, each 1 on a GPU-0 utility queue of a different worker, all unmapped; 80 active slots per GPU (3 processes mapped); killed 20:39:06 |
+| q1a | `GPU_MAX_HW_QUEUES=1` (2 compute queues per process per GPU: 20 per GPU, measured in q1b) | Ran 994 tests in 253.7 s, **OK** (skipped=30); no oversubscription line in the kernel log |
+| s1 | `-p test_tile.py --level test` (8 workers on one file) | Ran 190 tests in 152.1 s, **OK** |
+| q1b | `GPU_MAX_HW_QUEUES=1` | Ran 994 tests in 267.2 s, **OK** (skipped=30); no oversubscription line |
+| s2 | `-p test_tile_func_arg.py --level test` | Ran 42 tests in 4.7 s, **OK** (too small to say anything) |
+| m7a | `--maxjobs 7` (still 27 compute queues per GPU: 9 GPU processes) | Ran 994 tests in 253.9 s, **OK** (skipped=30), no output gap; the kernel logged oversubscription twice per GPU (the runlist going in and out of oversubscription) |
+
+"signature" = the shortened criterion I used for the narrowing runs to save time: an output gap of 300 s with 0 % GFX on both GPUs and, at both 180 s and 300 s into the gap, at least one queue with a pending packet that is unmapped on every XCC (`agent_space/scripts/uwptr.py`, below). The recovering stalls seen in the earlier investigation lasted at most 140 s. h1 and h2 used the full 10-minute criterion and were still hung after about 11 and 10.5 minutes of silence when killed; h2's queue state was identical at 3 and at 10 minutes into the gap.
+
+### Stacks (h1, 16 minutes after the start, 10 minutes into the gap)
+Four workers at 100 % CPU (busy wait), each in a `cuda_0` module load. Python frames (py-spy):
+```
+2908923  load_cuda (warp/_src/build.py:135) <- launch (context.py:10383) <- launch_tiled (context.py:10757) <- test_mat_div_tile_scalar (test_tile.py:2752)
+2908928  ... launch_tiled <- test_tile_arange (test_tile_reduce.py:1006)
+2908931  ... launch_tiled <- test_tile_scatter_add_grad_partial (test_tile_shared_memory.py:453)
+2908932  ... launch_tiled <- test_pass_through_shared_tile (test_tile_func_arg.py:120)
+```
+Native, main thread (`sudo gdb -p <pid> -batch -ex "thread apply all bt"`; 66-67 threads per worker: 63 idle OpenBLAS threads in a futex wait, two ROCr `AsyncEventsLoop` threads in `hsaKmtWaitOnMultipleEvents_ExtCtx` (ioctl), and this one):
+```
+#0  rocr::core::InterruptSignal::WaitRelaxed(hsa_signal_condition_t, long, unsigned long, hsa_wait_state_t)   libhsa-runtime64.so.1
+#1  rocr::core::InterruptSignal::WaitAcquire(...)
+#2  rocr::HSA::hsa_signal_wait_scacquire(...)
+#3  rocr::AMD::AqlQueue::ExecutePM4(unsigned int*, unsigned long, hsa_fence_scope_t, hsa_fence_scope_t, hsa_signal_s*)
+#4  rocr::AMD::GpuAgent::InvalidateCodeCaches(void*, unsigned long)
+#5  rocr::(anonymous namespace)::RegionMemory::Freeze()
+#6  rocr::amd::hsa::loader::ExecutableImpl::Freeze(char const*)
+#7  rocr::amd::hsa::loader::AmdHsaCodeLoader::FreezeExecutable(...)
+#8  rocr::HSA::hsa_executable_freeze(hsa_executable_s, char const*)
+#9-#15  ?? ()   libamdhip64.so.7
+#16 hipModuleLoadDataEx ()   libamdhip64.so.7
+#17 ?? ()   warp.so
+#18 wp_cuda_load_module ()   warp.so
+```
+Three of the four have exactly this stack; in the fourth (2908923) frames #4-#5 are `InvalidateCodeCaches` <- `BlitKernel::Initialize` <- `lazy_ptr<Blit>::make_body` <- `GpuAgent::DmaCopy` <- `RegionMemory::Freeze` (its first segment over 1 MiB creates the blit kernel, which invalidates the code cache first). h2 (six stuck workers, `test_tile_binary_map` (test_tile.py:281), `test_cholesky_solve_matrix_block_dim_1` (test_tile_solve_no_mathdx.py:354), `test_tile_arange`, `test_tile_sort` (test_tile_sort.py:71), `test_tile_scatter_masked_3d` (test_tile_shared_memory.py:755), `test_shared_tile_func_grad` (test_tile_func_arg.py:259)): four with the stack above, one through `BlitKernel::Initialize`, and one (2918811) in `BlitKernel::SubmitLinearCopyCommand` <- `RegionMemory::Freeze`, the 1 MiB-plus segment copy that V3's first stack showed. All in `cuda_0` loads. The parent and the idle workers were in `Queue.get` / `SemLock` with only clr's event-handler thread in `hsaKmtWaitOnEvent_Ext`; `amd-smi metric -u` showed `GFX_ACTIVITY: 0 %` on both GPUs; `/proc/<pid>/task/*/wchan` of the stuck main threads is 0 (running). Attaching gdb or py-spy to all of them did not end the hang (it ended the recovering stalls of the earlier investigation).
+
+### Queue state at the hang (kfd debugfs and the user-mode pointers)
+Each process holds three compute queues per GPU: two 1 MiB AQL rings (HIP streams) and ROCr's 4 KiB utility queue (the one `ExecutePM4` and the blit use); with the parent and 8 workers that is 27 compute queues per GPU against `num_cp_queues 24`, and the kernel logs "amdgpu: Runlist is getting oversubscribed due to too many queues" once per GPU about 3 minutes into every run (19:44:55, 20:02:43, 20:21:41 for h1, h2, q2a; nothing else from amdgpu for these GPUs, no reset, fault, eviction or HWS hang message).
+
+- `rls` (the runlist the KFD gave the HWS), decoded by PM4 opcode: per GPU 9 `MAP_PROCESS` and 27 compute `MAP_QUEUES` (plus the SDMA queues of 4 processes), ending in a `RUN_LIST` packet with `chain=1 valid=1 process_cnt=9` (h1: ib_size 438 dwords; h2: 424). So every queue of every process is in the runlist, and the runlist chains to itself, which is the oversubscribed mode in which the HWS time-slices processes.
+- `hqds` (the hardware queue slots, register block `CP_MQD_BASE_ADDR` .. `CP_HQD_PQ_WPTR_HI`, decoded by `agent_space/scripts/hqd.py`): on each of GPUs 0 and 1, h1 has 128 active slots (8 XCCs x (1 HIQ + 15 user queues) = 5 processes), h2 80 (8 x (1 + 9) = 3 processes, VMIDs 6, 7, 8), q2a 176 (8 x (1 + 21) = 7 processes). **In every mapped user queue the read pointer equals the write pointer**: the mapped queues are idle.
+- `mqds` (every queue's MQD) plus the user-mode pointers (`agent_space/scripts/uwptr.py`: the MQD's `cp_hqd_pq_wptr_poll_addr` and `cp_hqd_pq_rptr_report_addr` read from `/proc/<pid>/mem` with sudo, without stopping the process; the owning process found by the ring base in `/proc/<pid>/maps`). In h1 the four stuck workers are exactly the four processes whose queues are unmapped on both GPUs (`cp_hqd_active` 0 on all 8 XCCs; their ring bases 0x7545.., 0x7a88.., 0x7c63.., 0x7d75.. match the four stuck PIDs' mappings). In h2, 3 and 10 minutes into the gap, identical:
+```
+pid      gpu       ring       mapped  user wptr (packets)  CP rptr report
+2918815  70b3 (0)  4 KiB      no      0x8                  0x7      1 pending
+2918811  70b3 (0)  1 MiB      no      0x59                 0x53     6 pending (blit copy)
+2918811  70b3 (0)  4 KiB      no      0x8                  0x7      1 pending
+2918819  70b3 (0)  4 KiB      no      0x10                 0xf      1 pending
+2918817  70b3 (0)  4 KiB      no      0x4                  0x3      1 pending
+2918820  70b3 (0)  4 KiB      no      0x10                 0xf      1 pending
+2918818  70b3 (0)  4 KiB      no      0x19                 0x18     1 pending
+```
+Every other queue of the run has write pointer = read pointer. q2a, at 180 s and 300 s: 1 pending packet on a GPU-0 utility queue (2927290), 1 + 1 on GPU 0 (2927295), and 6 + 1 on GPU 1 (2927298), all unmapped.
+
+So ROCr wrote the packet and the write pointer (and, by its normal path, the doorbell); the CP never reads it because the HWS never maps that queue, while it keeps idle processes mapped. In h2 the six workers got stuck one after another over 25.7 s (last HIP log timestamps), and the two workers that did not get stuck ran on for another 53 to 60 s, which fits a scheduler that stopped rotating rather than one stuck queue.
+
+### HIP log (h2, `AMD_LOG_LEVEL=4`)
+h2 ran with `AMD_LOG_LEVEL=4` and `HIP_VISIBLE_DEVICES=0,1` unchanged; it hung like h1 (622 ok, 10 minutes at 0 %). A per-process log file did not work: I set `AMD_LOG_LEVEL_FILE` per pid from a `sitecustomize.py` in the venv, but Ubuntu's `/usr/lib/python3.11/sitecustomize.py` comes first on the path, so mine never ran (removed afterwards). Every line carries `[pid:<n>]`, so the combined log (42 MB, 329,245 lines, `agent_space/logs/h2/out.log.gz`) was split by pid; the last 3,000 lines of each stuck worker are in `agent_space/logs/h2/hiptail/hip.<pid>.tail3000.log` (container-local). Each stuck worker's log ends with the `hipModuleLoadDataEx` entry line and nothing after it; there is no error, retry or timeout line. Typical tail (2918820):
+```
+:3:hiprtc.cpp               :207 : 12360419231528 us: [pid:2918820 tid: 0x7671d] hiprtcGetCode: Returned HIPRTC_SUCCESS
+:3:hiprtc.cpp               :181 : 12360419231671 us: [pid:2918820 tid: 0x7671d] hiprtcDestroyProgram: Returned HIPRTC_SUCCESS
+:3:hip_device_runtime.cpp   :734 : 12360419232040 us: [pid:2918820 tid: 0x7671d]  hipGetDevice ( 0x7fff4c5cce64 )
+:3:hip_device_runtime.cpp   :746 : 12360419232055 us: [pid:2918820 tid: 0x7671d] hipGetDevice: Returned hipSuccess : 0
+:3:hip_module.cpp           :80  : 12360419232096 us: [pid:2918820 tid: 0x7671d]  hipModuleLoadDataEx ( 0x7fff4c5ccea8, 0x29dbf190 )
+```
+Last log time of each stuck worker relative to the first: 2918820 0.0 s, 2918819 +0.27 s, 2918815 +1.3 s, 2918817 +9.4 s, 2918818 +19.0 s, 2918811 +25.7 s; the two others (2918814, 2918816) last logged at +69 s and +79 s, normally.
+
+### Narrowing
+- **4 workers: 2 of 2 pass** (n4a, n4b), as in the earlier investigation's 3 of 3 on GPUs 1,2.
+- **`GPU_MAX_HW_QUEUES=2` does not avoid it: 2 of 2 hang** (q2a, q2b). It does not lower the queue count: each process already has only two HIP stream queues per GPU (plus ROCr's utility queue), so the runlist stays at 27 compute queues per GPU.
+- **`GPU_MAX_HW_QUEUES=1` avoids it: 2 of 2 pass** (q1a, q1b) with all 8 workers, the same tests and both GPUs. Each process then has one HIP queue plus the utility queue per GPU, 20 compute queues per GPU, under the 24 slots, and the kernel logs no oversubscription. This is the strongest single piece of evidence that oversubscription of the HWS runlist is the condition. As a workaround it costs HIP stream concurrency.
+- **7 workers: 1 of 1 passes** (m7a) although the runlist is oversubscribed (27 compute queues per GPU at the time I counted). So oversubscription is necessary but not sufficient, as the earlier investigation's passing 8-worker runs on GPUs 1,2 already showed; how often the hang hits with 7 workers is not measured.
+- The kernel's clock runs about 2 minutes ahead of `date` here, so "Runlist is getting oversubscribed" lines are matched to runs with that offset: h1 19:44:55, h2 20:02:42, q2a 20:21:40, q2b 20:33:38, s1 20:46:36, m7a 20:53:52 and 20:54:45 (kernel time); none for n4a, n4b, q1a, q1b, s2.
+
+### The invalid-opcode traps in the kernel log
+`traps: python[...] trap invalid opcode ... in warp-clang.so` appears four times in each run (19:45:36-38 for h1) and also during the validator's runs on 2026-12-03 02:06; these are host PIDs of short-lived processes, not the workers that hang, and the runs that pass have them too. Not related; noted so the bug report does not mislead.
+
+### Draft bug report for jeff (not filed)
+Suggested title: `[KFD/HWS] MI300X: oversubscribed runlist never maps queues with pending work; hsa_executable_freeze waits forever`
+
+Component: the KFD scheduler path (amdgpu KFD runlist with the CP HWS firmware, `sched_policy=0`), not ROCr or clr. Where to file is jeff's call: the amdgpu/KFD side is tracked in ROCm/ROCK-Kernel-Driver issues, or ROCm/ROCm with the driver and firmware versions. Neither ROCm/rocm-systems (ROCr, clr) nor ROCm/rocm-libraries fits the evidence.
+
+```
+### Problem Description
+
+On a host with 8x MI300X (gfx942), a multi-process workload with both GPUs visible hangs for good once the hardware scheduler's runlist is oversubscribed (27 compute queues per GPU against 24 hardware queue slots). Several processes each wait forever in ROCr for one packet on their own queue, both GPUs show 0 % GFX activity, and nothing is logged by the kernel except the usual "Runlist is getting oversubscribed" line.
+
+The kfd debugfs state at the hang shows the cause is the scheduling of queues, not the runtime. Every stuck process has written its packet: the queue's user-mode write pointer is one packet (or six, for a blit) ahead of the read pointer the CP reports. Each of those queues is unmapped: CP_HQD_ACTIVE is 0 on all 8 XCCs. Every queue the HWS does have mapped is idle (read pointer = write pointer). The runlist the KFD submitted is complete and chained: 9 MAP_PROCESS, 27 compute MAP_QUEUES per GPU, RUN_LIST with chain=1, valid=1, process_cnt=9. So the HWS should time-slice the starved queues in, but it never does. The state did not change between 3 and 10 minutes into the hang, and attaching a debugger to the waiting processes does not end it.
+
+With 4 worker processes, or with GPU_MAX_HW_QUEUES=1 (20 compute queues per GPU), the runlist is not oversubscribed and the same workload passes. On another pair of GPUs on the same host the same workload stalls for 34 to 140 s at a time and then recovers.
+
+### Operating System
+
+Ubuntu 24.04.5 LTS, kernel 6.8.0-134-generic
+
+### CPU
+
+2x AMD EPYC 9654 96-Core Processor (384 threads)
+
+### GPU
+
+8x AMD Instinct MI300X (gfx942:sramecc+:xnack-), all-to-all xGMI; the workload uses physical GPUs 0 and 1 (PCI 05:00, 26:00)
+
+### ROCm Version
+
+ROCm 10.2.0 (Python wheels: rocm[devel,device-gfx942]==10.2.0, HIP runtime 7.17); amdgpu driver 6.16.13; MEC firmware feature 50, version 0xc0; RLC 0x45; SDMA0 0x19; VBIOS 113-M3000100-103. amdgpu parameters: sched_policy=0, hws_max_conc_proc=-1, cwsr_enable=1, mes=0.
+
+### Steps to Reproduce
+
+The reproducer is NVIDIA Warp 1.15's own test suite in debug mode, built for ROCm (HIP port at https://github.com/AMD-Ecosystem/warp, branch release/1.15.0.amd0, commit 5f4ca52780e7199e63377411e2f2f8026323bc5d). 8 worker processes plus the parent, each with 3 compute queues per GPU (two HIP stream queues and ROCr's utility queue):
+
+    HIP_VISIBLE_DEVICES=0,1 python -m warp.tests -s autodetect --warp-debug -p "test_tile*.py"
+
+On GPUs 0,1 every such run hung for good after 600 to 800 of 994 tests, about 2.5 to 6 minutes in (8 of 8 over two days). With `--maxjobs 4` it passes (2 of 2), and with `GPU_MAX_HW_QUEUES=1` (one HIP queue per device, so 2 compute queues per process per GPU, 20 per GPU, no oversubscription) it passes with all 8 workers (2 of 2). `GPU_MAX_HW_QUEUES=2` does not change the queue count and still hangs (2 of 2).
+
+Main thread of a stuck process (gdb):
+
+    #0  rocr::core::InterruptSignal::WaitRelaxed(...)            libhsa-runtime64.so.1
+    #1  rocr::core::InterruptSignal::WaitAcquire(...)
+    #2  rocr::HSA::hsa_signal_wait_scacquire(...)
+    #3  rocr::AMD::AqlQueue::ExecutePM4(...)
+    #4  rocr::AMD::GpuAgent::InvalidateCodeCaches(void*, unsigned long)
+    #5  rocr::(anonymous namespace)::RegionMemory::Freeze()
+    #6  rocr::amd::hsa::loader::ExecutableImpl::Freeze(char const*)
+    #8  rocr::HSA::hsa_executable_freeze(...)
+    #16 hipModuleLoadDataEx ()                                     libamdhip64.so.7
+
+Other stuck processes wait in the same place through BlitKernel::Initialize or BlitKernel::SubmitLinearCopyCommand (RegionMemory::Freeze for a segment over 1 MiB). With AMD_LOG_LEVEL=4 each stuck process's log ends at the `hipModuleLoadDataEx (...)` entry line, with nothing after it.
+
+Queue state at the hang (one run; gpu_id 70b3 is GPU 0). The user write pointer and the CP's read-pointer report were read from the addresses in the queue's MQD (cp_hqd_pq_wptr_poll_addr, cp_hqd_pq_rptr_report_addr):
+
+    pid      ring    mapped (CP_HQD_ACTIVE, 8 XCCs)  user wptr  rptr report
+    2918815  4 KiB   00000000                         0x8        0x7
+    2918811  1 MiB   00000000                         0x59       0x53
+    2918811  4 KiB   00000000                         0x8        0x7
+    2918819  4 KiB   00000000                         0x10       0xf
+    2918817  4 KiB   00000000                         0x4        0x3
+    2918820  4 KiB   00000000                         0x10       0xf
+    2918818  4 KiB   00000000                         0x19       0x18
+    hqds: 80 active slots per GPU = 8 x (HIQ + 9 user queues), all with rptr == wptr (3 processes mapped, VMIDs 6-8)
+    rls:  9 MAP_PROCESS, 27 compute MAP_QUEUES, RUN_LIST chain=1 valid=1 process_cnt=9
+    dmesg: "amdgpu 0000:05:00.0: amdgpu: Runlist is getting oversubscribed due to too many queues." once per GPU, nothing else
+
+### Additional Information
+
+No GPU reset, page fault, eviction or HWS hang message is logged. /sys/class/kfd/kfd/proc/<pid>/stats_*/evicted_ms stays 0. The full stacks, the kfd debugfs dumps (hqds, mqds, rls) and the AMD_LOG_LEVEL=4 logs are available.
+```
+
+Before filing: decide the repository, and consider one test with a newer amdgpu/MEC firmware.
+
+### Not done
+- No standalone HIP reproducer (the earlier investigation's module-load stress did not oversubscribe the runlist).
+- No test on another kernel/amdgpu or MEC firmware.
+- Smallest subset: not found. `test_tile.py` alone with 8 workers at test level (190 tests) passed once and `test_tile_func_arg.py` alone is too short (5 s). The stuck tests in the 6 hangs come from `test_tile.py`, `test_tile_reduce.py`, `test_tile_sort.py`, `test_tile_shared_memory.py`, `test_tile_func_arg.py` and `test_tile_solve_no_mathdx.py`, always in a `cuda_0` module load; the hang seems to need many processes doing first-time module loads (each a utility-queue packet) while the runlist is oversubscribed, rather than a particular test.
+
+### Cleanup
+`agent_space/` holds the logs and scripts (container-local, gitignored). No build tree was made. The `sitecustomize.py` I put in the venv was removed. debugfs stays mounted in this container only.
