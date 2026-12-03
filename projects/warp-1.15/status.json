@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-12-03T03:33:41Z",
+  "updated_at": "2026-12-03T19:44:32Z",
   "head_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
   "depends_on": [
     "warp-1.14"
@@ -18,11 +18,11 @@
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "97aa34bdc25aff8ce8c798343d3167efe0f17dbd",
+      "validated_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
       "failed_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
       "started_at": null,
-      "completed_at": "2026-12-02T10:08:18Z",
-      "updated_at": "2026-12-03T03:33:41Z",
+      "completed_at": "2026-12-03T19:44:32Z",
+      "updated_at": "2026-12-03T19:44:32Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -36,10 +36,11 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "validation-failed",
+      "state": "completed",
       "last_agent": "validator",
       "validated_prior": [
-        "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e"
+        "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
+        "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
       ]
     },
     "linux-gfx950": {
