@@ -1104,3 +1104,5 @@
 {"kind":"phase","ts":"2026-12-03T03:07:04Z","phase":"test","seconds":957.226,"exit":0,"cmd":"agent_space/scripts/run.sh full2 -m warp.tests -s autodetect"}
 {"kind":"phase","ts":"2026-12-03T03:31:56Z","phase":"test","seconds":951.197,"exit":0,"cmd":"agent_space/scripts/run.sh full3 -m warp.tests -s autodetect"}
 {"kind":"session","ts":"2026-12-03T03:33:41Z","epoch":1796268821.195108,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-03T03:48:23Z","phase":"compile","seconds":49.911,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/build.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/w5f"}
+{"kind":"phase","ts":"2026-12-03T03:50:41Z","phase":"compile","seconds":49.714,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/build.sh /var/lib/jenkins/fleet/jobs/gfx1201-20261202-193931-warp115-radix1201/inv/wb2"}
