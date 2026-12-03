@@ -114,3 +114,13 @@
 {"kind":"phase","ts":"2026-12-03T20:45:31Z","phase":"test","seconds":14.493,"exit":0,"cmd":"timeout 5400 bash /var/lib/jenkins/fleet/jobs/mi300c-20261203-114932-fix14-autoware-cuda-prompt/moat/agent_space/fix14/census/run.sh /var/lib/jenkins/fleet/jobs/mi300c-20261203-114932-fix14-autoware-cuda-prompt/ws-val/install/autoware_tensorrt_common /var/lib/jenkins/fleet/jobs/mi300c-20261203-114932-fix14-autoware-cuda-prompt/val/census"}
 {"kind":"phase","ts":"2026-12-03T20:48:34Z","phase":"test","seconds":147.404,"exit":0,"cmd":"timeout 3600 bash /var/lib/jenkins/fleet/jobs/mi300c-20261203-114932-fix14-autoware-cuda-prompt/cm/matrix.sh new"}
 {"kind":"session","ts":"2026-12-03T20:49:33Z","epoch":1796330973.454853,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-03T21:02:57Z","epoch":1796331777.75567,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-03T21:03:15Z","phase":"cuda-compile","seconds":18.117,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh a5929dd"}
+{"kind":"phase","ts":"2026-12-03T21:03:34Z","phase":"cuda-compile","seconds":18.182,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh b60c8d7"}
+{"kind":"phase","ts":"2026-12-03T21:03:52Z","phase":"cuda-compile","seconds":18.217,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh fafc0a1"}
+{"kind":"phase","ts":"2026-12-03T21:05:27Z","phase":"compile","seconds":20.365,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/validate.sh"}
+{"kind":"phase","ts":"2026-12-03T21:10:47Z","phase":"test","seconds":308.37,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/validate_test.sh"}
+{"kind":"phase","ts":"2026-12-03T21:18:28Z","phase":"cuda-compile","seconds":18.102,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh a5929dd"}
+{"kind":"phase","ts":"2026-12-03T21:18:47Z","phase":"cuda-compile","seconds":18.181,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh b60c8d7"}
+{"kind":"phase","ts":"2026-12-03T21:19:05Z","phase":"cuda-compile","seconds":18.383,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261203-125107-val-autoware-cuda-gfx950-r2-prompt/w/scripts/cuda_ws.sh fafc0a1"}
+{"kind":"session","ts":"2026-12-03T21:25:32Z","epoch":1796333132.508279,"event":"end","platform":"linux-gfx950"}

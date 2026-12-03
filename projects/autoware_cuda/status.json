@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-03T20:49:27Z",
+  "updated_at": "2026-12-03T21:25:32Z",
   "head_sha": "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
   "depends_on": [],
   "porting": null,
@@ -47,11 +47,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "992d7034b5396900593126e8f19a1982ae7bc682",
+      "validated_sha": "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
       "failed_sha": null,
       "started_at": "2026-11-23T19:02:15Z",
-      "completed_at": "2026-11-23T20:27:54Z",
-      "updated_at": "2026-11-23T21:57:15Z",
+      "completed_at": "2026-12-03T21:25:32Z",
+      "updated_at": "2026-12-03T21:25:32Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -65,8 +65,11 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "porter",
-      "state": "completed"
+      "last_agent": "validator",
+      "state": "completed",
+      "validated_prior": [
+        "992d7034b5396900593126e8f19a1982ae7bc682"
+      ]
     },
     "linux-gfx942": {
       "blocked": false,
