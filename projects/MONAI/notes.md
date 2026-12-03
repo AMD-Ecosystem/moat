@@ -113,3 +113,85 @@ Findings the porter needs (details in plan.md):
 
 - Question 3, overlap with the AMD team's upstream work: **option (a), stay clear.** Both PRs have since merged upstream: #9290 (HIP version in `print_config`/`check_env`, 2026-11-23) and #9161 (`hipcim`, `amd_cupy`, `all_amd` extras, `Dockerfile.rocm` from `print_dependencies.py all_amd`, a ROCm section in `docs/source/installation.md`, 2026-12-02; closes #9285). The port does not touch the extras, version reporting or `Dockerfile.rocm`. Move the port base to an upstream `dev` tip that contains both merges. The only permitted overlap is adding install notes for the two new GPU paths (rocJPEG DICOM decoding, `torch.cuda.gds`) to the ROCm installation section, if they need any.
 - With questions 1-3 answered, nothing else holds the project in `planning`.
+
+## Planner (2026-12-03, linux-gfx942): rulings written into plan.md, feasibility checked
+
+Lock re-stamped to this job (`set-state MONAI linux-gfx942 planning`, warning as expected; the 2026-11-20 holder had ended).
+
+Base: upstream `dev` tip f300d3def29bfd2de1717b3a46881ba92d5cda17 ("Add AMD ROCm optional dependencies: hipcim, amd_cupy and all_amd (#9161)", 2026-12-01). It contains #9290 (4bcb9aef) and #9161. Cloned read-only into `projects/MONAI/src` (`git clone --branch dev --single-branch`), 28 commits past a85d75e1. `setup.py`, `monai/_extensions/`, every `.cu`/`.cuh` file, `transforms/spatial/functional.py` and `test_spatial_gpu_support.py` are unchanged since a85d75e1, so risk 1 (`_compiled_unsupported` on gfx12) stands. plan.md has a section listing what #9161/#9290 changed for the port:
+- `all_amd` extra and `amd-cupy`;
+- Python >= 3.11;
+- `torch>=2.12.1`;
+- `_C.compiled_with_cuda()`;
+- the ROCm docs section;
+- `test_perceptual_loss` back in `--unittests`.
+
+surface.json regenerated at f300d3de. The floor is unchanged (13 files, 24 kernels, 30 launches, 131 device markers, 4 warp-intrinsic sites). There are 15 components: optional:nvimgcodec and optional:kvikio were rewritten for the rulings, and tests:new-gpu-paths was added. `python3 utils/surface.py check MONAI` passes.
+
+### Feasibility: rocJPEG through rocPyDecode (question 1, F1) -- works on gfx942
+
+Host stack: TheRock pip SDK `rocm` 10.1.0 (`rocm-sdk-core/devel/libraries` 10.1.0, no `/opt/rocm`), torch 2.16.0a0+git6c3af02 (HIP 7.16.26385), Python 3.11.17, AMD Instinct MI300X HF, `HIP_VISIBLE_DEVICES=1` (dispatcher pin kept), Ubuntu 24.04.
+- The SDK ships `librocjpeg.so.1.10.0`, `librocdecode.so.1.10.0`, headers and CMake packages (`_rocm_sdk_devel`).
+- rocPyDecode has **no wheel**. `rocpydecode`, `rocPyDecode` and `amd-rocpydecode` are absent from pypi.org and from `pypi.amd.com/rocm-{7.2.0,10.0.0,10.1.0}/simple` (checked by HTTP status). The AMD 10.0.0 index lists amd-cupy, amd-hipcim, amd-monai, hip-python, rocm-bindings-* and so on, but no rocPyDecode. Its docs name only distro packages (`amdrocm-jpeg-dev`, older `rocjpeg-dev`) for the C SDK.
+- Built from source, `ROCm/rocPyDecode` develop 8f3f715f6ecf (2026-11-24), JPEG component standalone:
+  ```
+  R=$(rocm-sdk path --root)
+  cmake -S jpegDecode -B jpegDecode/build -G Ninja -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+    -DCMAKE_INSTALL_PREFIX=$PWD/jpegDecode/install -DPython3_EXECUTABLE=/opt/python-3.11-venv/bin/python3 -DPYTHON_VERSION_SUGGESTED=3.11
+  cmake --build jpegDecode/build --parallel 16 && cmake --install jpegDecode/build
+  ```
+  Configure found rocjpeg 1.10.0 and AMD Clang 24.0.0. Target `rocpyjpegdecode_3_11`, host code only, built in about a minute. It installs `lib/rocpyjpegdecode.cpython-311-x86_64-linux-gnu.so` plus the `pyRocJpegDecode` package. The Python import names are `rocpyjpegdecode` (with `rocpyjpegdecode.jpegTypes`) and `pyRocJpegDecode.decoder`.
+- Import needs the SDK library preloaded. Without it: `ImportError: librocjpeg.so.1: cannot open shared object file` (no rpath). `rocm_sdk.preload_libraries("rocjpeg")` fixes it.
+- First decoder creation failed with `InitVAAPI(drm_node) returned ROCJPEG_STATUS_NOT_INITIALIZED` / `rocJpegCreate(...) returned ROCJPEG_STATUS_NOT_INITIALIZED`.
+  - strace: the bundled libva opens `_rocm_sdk_core/lib/rocm_sysdeps/lib/radeonsi_drv_video.so` -> ENOENT. Core has only `librocm_sysdeps_gallium_drv_video.so`.
+  - The `radeonsi_drv_video.so -> librocm_sysdeps_gallium_drv_video.so` symlink exists only in `_rocm_sdk_devel/lib/rocm_sysdeps/lib/` (same md5 8ce17c79...).
+  - `LIBVA_DRIVERS_PATH=$(rocm-sdk path --root)/lib/rocm_sysdeps/lib` alone fixes it; `LIBVA_DRIVER_NAME` is not needed.
+
+  This is a TheRock packaging issue to draft for Jeff (plan F1 b).
+- The binding offers output formats `ROCJPEG_OUTPUT_RGB` and `RGB_PLANAR` only. `ROCJPEG_OUTPUT_Y` and `NATIVE` print `ERROR: Unsupported output format, defaulting to ROCJPEG_OUTPUT_RGB.` For 4:0:0, R=G=B was measured.
+- Decode results with the hardware backend (`decoder(0, backend=0)`), from bytes / NumPy uint8 input. The probe was `agent_space/probe/rocjpeg_probe2.py` (scratch); JPEGs were written by Pillow 12.3.0 at quality 90, 640x512, and compared with Pillow's (libjpeg-turbo) decode:
+
+  | stream | max abs diff | mean | decode ms |
+  |---|---|---|---|
+  | RGB 4:4:4 | 3 | 0.035 | 2.5 |
+  | RGB 4:2:2 | 6 | 0.80 | 1.7-1.9 |
+  | RGB 4:2:0 | 9 | 1.15 (11% of values > 2) | 5.3-5.6 |
+  | gray 4:0:0 smooth | 1 | 0.016 | 1.0 |
+  | gray 4:0:0 sharp | 1 | 0.005 | 0.7 |
+
+  The output is a cuda:0 uint8 tensor via `torch.from_dlpack`, with row pitch (strides (2048, 3, 1) for a 640-wide RGB row). The subsampled differences are chroma upsampling. A synthetic image with mod-256 wrap edges gave max 105 on 4:2:0, at the discontinuities only.
+- Not checked here: DICOM framing through pydicom. pydicom is not installed in the shared environment, and the fleet guard blocks `pip install`, even into a job venv. The plugin's pydicom side is plain Python on pydicom >= 3's decoder-plugin API, and the porter tests it.
+
+### Feasibility: torch.cuda.gds / hipFile (question 2, F2) -- works on gfx942
+
+- The SDK ships `libhipfile.so.0.5.0` and `hipfile.h`. `torch.cuda.gds.is_available()` is True on this torch, which was built with `USE_CUFILE` (PyTorch: `cmake_dependent_option(USE_CUFILE ... "USE_CUDA OR USE_ROCM;NOT WIN32")`, CMakeLists.txt:404; hipFile required from ROCm 7.14, cmake/Dependencies.cmake:1184). `GdsFile.__init__` raises `RuntimeError("GdsFile is not supported on this platform.")` on win32 and opens with `O_DIRECT`.
+- Probe (`agent_space/probe/gds_probe.py`, `gds_align.py`; `ulimit -c 0`, `timeout 120`). All results matched on both overlayfs (job directory) and tmpfs (`/dev/shm`):
+  - `GdsFile(path, os.O_RDONLY).load_storage(t.untyped_storage(), offset)` of a 4 MiB float32 file into a cuda tensor;
+  - an offset read of the second half;
+  - `save_storage` of an int16 tensor read back by NumPy;
+  - a read into a `gds_register_buffer`-registered storage;
+  - unaligned offset/size pairs (0/100003, 352/4096, 352/1000, 4096/8192, 1234/77777).
+
+  The 4 MiB read took 0.050 s on overlayfs and 0.0025 s on tmpfs. Neither filesystem supports direct GPU I/O, so hipFile ran its POSIX compatibility path (`hipFileAllowCompatMode` exists in `hipfile.h`). This proves the API, not DMA.
+- Not checked here: the `cp.from_dlpack` hand-off of a ROCm torch tensor to `amd-cupy` (pip blocked, see above). The porter checks it first (plan risk 17).
+- Side finding (upstream, not port scope): `monai/data/dataset.py:1684`, in the `GDSDataset` list-of-dicts cache-hit branch, reshapes `item[i]` instead of `item_k`. No test covers that branch.
+
+### Package facts for the validator
+- `amd-cupy` 14.1.1: cp310-cp313 wheels on `pypi.amd.com/rocm-10.0.0/simple`; 13.5.1 cp312 on rocm-7.2.0.
+- `amd-hipcim` 26.6.0: cp312 only on rocm-10.0.0; 25.10.0 cp312 on rocm-7.2.0.
+- pypi.org has an unrelated `amd-cupy` 0.0.2 `py3-none-any` and an `amd-hipcim` project. Install only with the AMD `--extra-index-url` and check `cupy.__version__`.
+- pypi.org also has `hipfile` 0.4.0.dev0 (hipFile Python bindings from ROCm/rocm-systems), noted only. The ruling uses `torch.cuda.gds`.
+
+### Decisions written into plan.md
+- The rocJPEG reader is a sibling class, `RocJpegPydicomReader`, with `MONAI_DICOM_READER=rocjpeg`. `NvImgCodecPydicomReader` is untouched.
+- The GDS backend falls back after kvikio: kvikio first, unchanged, then `torch.cuda.gds`. It is vendor-neutral. The reader `to_gpu` path still needs CuPy; `GDSDataset` does not.
+- The F1 safeguards come from the cuda-to-rocm skill's rocJPEG lessons:
+  - host-side JPEG marker/frame gating before rocJPEG (no-scan streams hang VCN);
+  - a per-process reference-decode check;
+  - no catch-all CPU fallback.
+- `LIBVA_DRIVERS_PATH` is set only to the same SDK's devel directory, and only when the core symlink is missing, so it is not a driver switch.
+- Windows expectations for both: Linux-only, CPU fallback with named skips (plan F1/F2).
+
+## Lesson for cuda-to-rocm: rocJPEG from TheRock's pip SDK needs the VA driver path and an explicit library preload
+
+On TheRock's pip-installed SDK (10.1.0, core and devel as separate site-packages trees), rocJPEG's hardware decoder fails to initialize with `ROCJPEG_STATUS_NOT_INITIALIZED`. The bundled libva looks for `<core>/lib/rocm_sysdeps/lib/radeonsi_drv_video.so`, but only the expanded devel tree carries that symlink to the bundled Mesa driver. `LIBVA_DRIVERS_PATH=$(rocm-sdk path --root)/lib/rocm_sysdeps/lib` loads the same bundled driver, and decoding then works. Python bindings built against the SDK (rocPyDecode's `rocpyjpegdecode`) carry no rpath to it, so call `rocm_sdk.preload_libraries("rocjpeg")` before import. rocPyDecode publishes no wheel; its JPEG component builds standalone with CMake against the SDK in about a minute. Its Python decoder accepts only RGB and planar-RGB output (grayscale comes back as R=G=B). On gfx942 the VCN decode matches libjpeg-turbo within 1 for grayscale and within 3 for 4:4:4. 4:2:2 and 4:2:0 differ by up to 6 and 9 from chroma upsampling, so a bit-tight comparison against a CPU decoder fails for subsampled colour. (MONAI planner, gfx942)

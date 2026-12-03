@@ -1,6 +1,6 @@
 {
   "generated_by": "utils/surface.py",
-  "source_sha": "a85d75e11cdd",
+  "source_sha": "f300d3def29b",
   "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
   "cuda": {
     "files": [
@@ -19,8 +19,8 @@
       "monai/csrc/utils/resample_utils.h"
     ],
     "markers": {
-      "device_code": 131,
       "kernel": 24,
+      "device_code": 131,
       "launch": 30,
       "warp_intrinsic": 4
     },
@@ -58,14 +58,19 @@
       "where": "runtests.sh --net (tests/integration, 35 files)"
     },
     {
+      "id": "tests:new-gpu-paths",
+      "kind": "tests",
+      "where": "new tests/data/test_rocjpeg_pydicom_reader.py; tests/data/test_gdsdataset.py, tests/transforms/test_load_image.py (TEST_CASE_GPU_*), tests/data/test_init_reader.py to_gpu cases gated on either kvikio or the torch.cuda.gds backend"
+    },
+    {
       "id": "optional:hipcim",
       "kind": "option",
-      "where": "cuCIM paths (monai/data/wsi_reader.py, transforms, metrics, auto3dseg) -> amd-hipcim on Linux; Windows uses CPU readers by Jeff's 2026-11-18 ruling"
+      "where": "cuCIM paths (monai/data/wsi_reader.py, transforms, metrics, auto3dseg) -> amd-hipcim (upstream's hipcim/all_amd extras, #9161; cp312 Linux only); Windows uses CPU readers by Jeff's 2026-11-18 ruling"
     },
     {
       "id": "optional:cupy",
       "kind": "option",
-      "where": "CuPy paths in 13 modules -> CuPy ROCm wheel (Linux), MOAT cupy port built from source (Windows)"
+      "where": "CuPy paths in 13 modules -> amd-cupy from AMD's index (upstream's amd_cupy/all_amd extras, #9161) on Linux; MOAT cupy port built from source on Windows"
     },
     {
       "id": "optional:hyena",
@@ -75,12 +80,12 @@
     {
       "id": "optional:nvimgcodec",
       "kind": "option",
-      "where": "monai/data/nvimgcodec_pydicom_plugin.py, NvImgCodecPydicomReader; awaiting Jeff (deferral monai-nvimgcodec-dicom-to-rocjpeg)"
+      "where": "GPU DICOM decoding: new monai/data/rocjpeg_pydicom_plugin.py + RocJpegPydicomReader (image_reader.py, SUPPORTED_READERS, MONAI_DICOM_READER=rocjpeg) via rocPyDecode rocPyJpegDecode, JPEG Baseline (1.2.840.10008.1.2.4.50) only, Linux only; other syntaxes are the CPU fallback (Jeff 2026-12-02, deferral monai-nvimgcodec-dicom-to-rocjpeg ruled now)"
     },
     {
       "id": "optional:kvikio",
       "kind": "option",
-      "where": "GDSDataset (monai/data/dataset.py), image reader to_gpu (monai/data/image_reader.py); awaiting Jeff (deferral monai-kvikio-gds-to-hipfile)"
+      "where": "GPUDirect Storage: torch.cuda.gds (hipFile) backend beside kvikio for GDSDataset (monai/data/dataset.py) and the PydicomReader/NibabelReader to_gpu option (monai/data/image_reader.py), Linux only (Jeff 2026-12-02, deferral monai-kvikio-gds-to-hipfile ruled now)"
     },
     {
       "id": "optional:tensorrt",
@@ -90,7 +95,7 @@
     {
       "id": "docs:rocm-install",
       "kind": "docs",
-      "where": "docs/source/installation.md (ROCm build, BUILD_MONAI runtime flag, ROCm equivalents, named CPU fallbacks and gaps)"
+      "where": "docs/source/installation.md ROCm section (added upstream by #9161): only additive install notes for the rocJPEG DICOM decoder and the torch.cuda.gds backend, plus the BUILD_MONAI runtime flag if absent (Jeff 2026-12-03: extras, version reporting and Dockerfile.rocm untouched)"
     },
     {
       "id": "platform:windows",

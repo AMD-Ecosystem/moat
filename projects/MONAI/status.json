@@ -6,18 +6,14 @@
   "fork_default_branch": "dev",
   "priority": 0.0,
   "ext_type": "torch-extension",
-  "stage": "planning",
+  "stage": "planned",
   "adopted_at": "2026-11-06T03:59:55Z",
-  "updated_at": "2026-12-03T17:28:04Z",
+  "updated_at": "2026-12-03T17:42:11Z",
   "head_sha": null,
   "depends_on": [
     "cupy"
   ],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-03T17:28:04Z",
-    "holder": "e79638983b0a"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "linux-gfx942": {
@@ -27,7 +23,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-03T17:28:04Z",
+      "updated_at": "2026-12-03T17:42:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -67,5 +63,10 @@
     "by": "Jeff Daily",
     "at": "2026-11-10T07:15:56Z",
     "reason": "the fork's upstream mirror is dev (tracks Project-MONAI dev, upstream's default); main was a scaffold default and does not exist on the fork"
+  },
+  "porting_released": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-03T17:28:04Z",
+    "at": "2026-12-03T17:42:11Z"
   }
 }
