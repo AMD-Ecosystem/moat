@@ -250,6 +250,20 @@
           "reason": "the guard was narrowed in 5f4ca527 to device pairs without peer access; the old text implied it refuses the copy on every HIP host"
         }
       ]
+    },
+    {
+      "id": "hip-debug-module-load-hang-multi-gpu",
+      "kind": "other",
+      "component": null,
+      "summary": "ROCm 10.2, MI300X with two GPUs visible (all-to-all xGMI): the debug-mode tile suite (python -m warp.tests -s autodetect --warp-debug -p \"test_tile*.py\", 8 workers) stalls with a worker waiting in ROCr for a GPU completion (hipModuleLoadDataEx -> hsa_executable_freeze blit copy, or hipMemcpyAsync D2H, or device synchronize) while both GPUs are idle; permanent on physical GPUs 0,1 (4 of 4), recovering stalls of 34 to 140 s on GPUs 1,2; never with one GPU or 4 workers (the runlist is oversubscribed at 8: 27 compute queues per GPU against 24 slots). Below Warp (ROCr/clr queue handling or the KFD scheduler), no standalone reproducer. Per jeff Daily's ruling 2026-12-03 the 1.15 release ships with it as a known issue; a time-boxed run on GPUs 0,1 follows. Not filed.",
+      "refs": [
+        "projects/warp-1.15/notes.md#investigation-debug-mode-tile-run-hangs-with-two-gpus-gfx942",
+        "projects/warp-1.15/notes.md#v3-the-two-gpu-debug-mode-tile-run-hangs-in-hipmoduleloaddataex"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-03T19:37:48Z",
+      "decided": null
     }
   ]
 }

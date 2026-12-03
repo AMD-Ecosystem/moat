@@ -5223,3 +5223,7 @@ Harnesses. `arm.sh <label> <cache> <tree> <iters> <radix workers> <load workers>
 
 ### Cleanup
 - Every process this job started was recorded (`<job>/inv/logs/<label>/pids.txt`; the suite and load workers by session id) and exited or was stopped by that id. Nothing else was killed. `amd-smi process` was empty after the last arm. Build trees, clones, kernel caches and the 1.14 unpack under `<job>/inv/` were removed. The installed 5f4ca527 wheel stays in `$FLEET_VENV`.
+
+## Rulings 2026-12-03 (jeff Daily)
+
+1. Debug-mode tile hang with two GPUs (V3, "Investigation: debug-mode tile run hangs with two GPUs (gfx942)"): option (b). The 1.15 release ships with it as a known issue, registered as deferral `hip-debug-module-load-hang-multi-gpu` (kind other; below Warp, component not yet identified), and a time-boxed run follows on the MI300X host's physical GPUs 0 and 1, where V3 hung permanently, to capture stacks and runtime logs of a lasting hang.
