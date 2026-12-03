@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T15:46:07Z",
-  "updated_at": "2026-12-02T02:27:21Z",
+  "updated_at": "2026-12-03T19:08:41Z",
   "head_sha": "4033ed6f9d603102a9eca7a8fd0068c369a32058",
   "depends_on": [],
   "porting": null,
@@ -62,13 +62,13 @@
       "state": "completed"
     },
     "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
+      "blocked": true,
+      "blocked_reason": "A second HIP process is starved of GPU time while another keeps its queues busy (standalone reproducer, no HierarchicalKV code needed); persists on driver release 31.70 / MES 0x97, 4 of 4 runs across both drivers. Filed as https://github.com/ROCm/rocm-systems/issues/17484. wave32 is satisfied by linux-gfx1100 at 4033ed6.",
       "validated_sha": null,
       "failed_sha": "4033ed6f9d603102a9eca7a8fd0068c369a32058",
       "started_at": "2026-11-25T18:49:02Z",
       "completed_at": null,
-      "updated_at": "2026-12-01T22:04:15Z",
+      "updated_at": "2026-12-03T19:08:41Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
