@@ -755,7 +755,7 @@ def gate_skills():
     import gen_skill_index
     problems = [f"{rel}: generated index or contents is stale (run utils/gen_skill_index.py)"
                 for rel in gen_skill_index.stale(REPO)]
-    # The published skill format (amd/skills, graded by skillscope) caps the SKILL.md
+    # The published skill format (amd/skills, graded by skillgauge) caps the SKILL.md
     # body at 500 lines; past that, material belongs in a reference file.
     text = (STANDALONE_SKILL / "SKILL.md").read_text(encoding="utf-8")
     body = text.split("\n---\n", 1)[1] if text.startswith("---\n") else text
