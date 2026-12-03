@@ -5856,3 +5856,196 @@ In the verbose two-GPU run the four tests show `skipped 'HIP cannot instantiate 
 
 ### Cleanup
 Build outputs removed with `git clean -fdX` in the clone, kernel caches deleted per run. The clone is on `release/1.15.0.amd0` at `3a31d7ce` with no modified tracked file. The `3a31d7ce` wheel stays installed in `$FLEET_VENV`.
+
+## Investigation: debug-mode tile run hangs with two GPUs (gfx942)
+
+Requested by jeff Daily as a 3-hour time-boxed investigation of V3 ("Validation 2026-12-02 (linux-gfx942): 5d567180"). Same MI300X host as that validation (two of eight `gfx942:sramecc+:xnack-`, all-to-all xGMI). Dispatcher pin `HIP_VISIBLE_DEVICES=1,2` (physical GPUs 1 and 2, BDF 26:00 and 46:00) kept; V3 ran on physical GPUs 0 and 1. `amd-smi process` empty on every GPU at the start, `ulimit -c 0` on every GPU run. No lock, no state change, nothing pushed to the fork, no GitHub write. Every process I stopped was my own and is listed in `agent_space/logs/pids.txt` (container-local): the harness stopped one repeat loop (r3); I stopped t7 (deliberately, to change experiments) and rv1 (still stalling at 935 of 994, for time). Time used: about 2 h 40 min of the 3-hour box.
+
+The work ran at `97aa34bd`. While it ran, porting session 16 moved the head to `3a31d7ce`, which changes only `warp/tests/` (the padded-BSR capture skips) and no test that `test_tile*.py` runs, and leaves `warp.so` unchanged, so the result applies to `3a31d7ce` as well. Porting session 17's unpushed commits were not tested.
+
+**Result: no permanent hang on physical GPUs 1 and 2 in 14 runs of the V3 command (12 at 97aa34bd, 2 with the 1.14 release wheel; 13 complete, rv1 stopped by me). In 2 of the 8-worker runs (rv1, rvdma), and probably in a third (t6, 1108 s instead of 300 to 420 s), the suite showed what looks like V3's precursor: the worker running `TestTile` stuck 34 to 140 s at a time, repeatedly, in a ROCr wait for a GPU completion while both GPUs showed 0 % activity, and then continuing. No stall in the 3 runs with 4 workers, where the hardware scheduler's runlist is not oversubscribed.** In those stalls the Warp frames are ordinary API calls (`wp_memcpy_d2h` -> `hipMemcpyAsync`, `wp.synchronize()` -> device synchronize), and V3's frame (`hipModuleLoadDataEx` -> `hsa_executable_freeze` -> ROCr blit copy wait) is the same family: a wait on a packet in a ROCr/HIP queue that the GPU does not run. So the defect sits below Warp, in ROCr/clr queue handling or in the KFD/HWS scheduler (the stalls appear only with the runlist oversubscribed, which points at the scheduler); Warp does nothing unusual on that path. I could not tell which of the two, could not make it permanent, and have no standalone HIP reproducer. AMD_LOG_LEVEL=4 on a hung run was not possible without a hang that lasts. Not filed, not registered.
+
+### Setup
+- Wheel: reused `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, built on this host from the full LFS clone at `97aa34bdc25aff8ce8c798343d3167efe0f17dbd` by "Validation 2026-12-02 (linux-gfx942): 97aa34bd". sha256 `047c84af4a33649e6aa855d8ceb2774c9fd1b93278a62a612e3b340a5059cc21`, the value recorded there. No new build, so there was no build tree to clean.
+- 1.14: the GitHub Release asset `v1.14.0+rocm10.2.0`, `warp_lang-1.14.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 37,348,070 bytes, sha256 `0402fdef420959474d564ed15c8852ae1847ca86516df0e53fd07b96797f21a0`, equal to the asset `digest` from `gh api repos/AMD-Ecosystem/warp/releases/tags/v1.14.0%2Brocm10.2.0`.
+- Each wheel installed with `pip install --no-deps --target agent_space/t115|t114` and selected with `PYTHONPATH`. Venv: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx942]==10.2.0" numpy==1.26.4`, `rocm-sdk init` (`rocm-sdk version` 10.2.0); `torch[device-gfx942]==2.15.0+rocm10.2.0` added after r3, because V3's venv had torch (994 tests rather than 989). Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`, two MI300X, `CUDA peer access: Supported fully (all-directional)`.
+- Every run: `agent_space/run.sh <label> <114|115> <timeout> -m warp.tests -s autodetect --warp-debug -p "test_tile*.py" [...]`, which sets `ulimit -c 0`, a new empty `WARP_CACHE_PATH`, cwd outside any tree, logs `amd-smi process`, and starts Python under `setsid timeout -s KILL`, recording the process group in `pids.txt`.
+
+### Runs (two GPUs, debug, `test_tile*.py`)
+| label | wheel | environment | result |
+|---|---|---|---|
+| r1, r2 | 1.15 | `HIP_VISIBLE_DEVICES=1,2`, no torch | Ran 989, OK (skipped=28), 338.9 s / 362.0 s |
+| r3 | 1.15 | same | stopped by the harness's 10-minute background limit (my mistake), incomplete |
+| t5 | 1.15 | + torch | Ran 994, OK (skipped=30), 416.6 s |
+| t6 | 1.15 | + torch | Ran 994, OK, **1108.0 s** (I watched only for gaps over 150 s here, and there was none; see the dmesg note) |
+| w114a, w114b | 1.14 release | + torch | Ran 925, OK (skipped=30), 302.2 s / 414.2 s |
+| q16a | 1.15 | + `GPU_MAX_HW_QUEUES=16` | Ran 994, OK, 401.5 s (did not change the queue count; Warp opens few streams) |
+| m16a | 1.15 | `--maxjobs 16` (17 processes, 51 / 48 compute queues per GPU) | Ran 994, OK, 256.4 s |
+| rv1 | 1.15 | `ROCR_VISIBLE_DEVICES=1,2`, `HIP_VISIBLE_DEVICES` unset | **six stalls of 40 to 140 s**, all in the worker running `TestTile`; stopped by me at 935 of 994 after 18 min |
+| rvm4, rvm4b, rvm4c | 1.15 | rv1's environment, `--maxjobs 4` (5 processes, about 15 compute queues per GPU) | Ran 994, OK (skipped=30) each, 268.9 s / 257.5 s / 256.0 s, no output gap over 30 s, no oversubscription line in the kernel log |
+| rv2 | 1.15 | rv1's environment again (control) | Ran 994, OK (skipped=30), 320.5 s, no output gap over 30 s |
+| rvdma | 1.15 | rv1's environment, `HSA_CO_DMACOPY_SIZE=1073741824` | Ran 994, OK, 388.8 s, **two stalls** (57 s at `test_tile_extract_cuda_0`, 34 s at `test_tile_from_thread_cuda_0`), again in the `TestTile` worker |
+
+The one-GPU debug run passes (647 tests, recorded in the 97aa34bd validation). So 1.14 shows no hang here either, but neither does 1.15 under `HIP_VISIBLE_DEVICES=1,2`, so "latent in 1.14" is not settled by these runs. The rv runs keep the same physical GPUs (my pin) but make HIP device 0 the first GPU ROCr enumerates, as it was in V3 (`HIP_VISIBLE_DEVICES=0,1`, where ROCr still opens all eight GPUs); I tried it because that was the one structural difference left from V3. It did not make the hang permanent, and rv2 in the same environment had no stall, so it is not shown to matter. Checked before the run: Warp's `cuda:0` is `00000000:26:00` and `cuda:1` is `00000000:46:00`, and `amd-smi process` showed the process on GPUs 1 and 2 only.
+
+### The stalls in rv1
+`agent_space/stallmon.sh` reported every output gap over 30 s; `kick.sh` sent SIGSTOP/SIGCONT to the busy worker 40 s into a gap. Each time the busy worker was the same process, at 101 % CPU, with `amd-smi metric -u` `GFX_ACTIVITY 0 %` on both GPUs:
+| pending test | gap |
+|---|---|
+| `test_tile_mat_div_scalar_cuda_0` | about 100 s, ended when I attached gdb |
+| `test_tile_mul_tile_vec_by_tile_vec_error_cuda_0` | 51 s, ended while py-spy/gdb were attached |
+| `test_tile_mul_tile_vec_by_vec_error_cuda_0` | **138 s, nothing attached, ended on its own** |
+| `test_tile_scalar_div_tile_vec_cuda_0` | 79 s (SIGSTOP/SIGCONT at 43 s; resumed 36 s later) |
+| `test_tile_scalar_mul_tile_vec_cuda_1` | 68 s (SIGSTOP/SIGCONT at 42 s; resumed 26 s later) |
+| `test_tile_tile_cuda_0` | still stalled when I stopped the run |
+
+So a stall ends by itself and a signal does not end it at once. That argues against a lost wakeup in the waiting process; the GPU work it waits for does not run. During the tail, only that worker had work, but the seven idle pool workers kept their queues, so the runlist still held 9 processes. `/sys/class/kfd/kfd/proc/<pid>/stats_<gpuid>/evicted_ms` was 0 for every process of the run, so these are not KFD queue evictions.
+
+gdb, first stall (`sudo gdb -p <pid> -batch -ex 'thread apply all bt'`; 67 threads, 63 of them idle OpenBLAS workers):
+```
+Thread 1 (LWP 2694152) "python":
+#0  rocr::core::BusyWaitSignal::WaitRelaxed(hsa_signal_condition_t, long, unsigned long, hsa_wait_state_t)  libhsa-runtime64.so.1
+#1  rocr::core::BusyWaitSignal::WaitAcquire(...)
+#2  rocr::HSA::hsa_signal_wait_scacquire(...)
+#3-#10  ?? ()  libamdhip64.so.7
+#11 hipMemcpyAsync ()  libamdhip64.so.7
+#12 wp_memcpy_d2h ()  warp.so
+    Python: copy (context.py:12906) <- clone (context.py:9011) <- test_tile_mat_div_scalar (test_tile.py:2686)
+Thread 2 (LWP 2702225):
+#0  ioctl
+#1  hsakmt_ioctl  #2 hsaKmtWaitOnMultipleEvents_ExtCtx  #3 hsaKmtWaitOnEvent_Ext
+#4  rocr::core::InterruptSignal::WaitRelaxed(...)  #5 InterruptSignal::WaitAcquire  #6 hsa_signal_wait_scacquire
+#7-#9  ?? ()  libamdhip64.so.7
+Threads 3, 4: rocr::core::Runtime::AsyncEventsLoop -> hsaKmtWaitOnMultipleEvents_ExtCtx (ioctl)
+```
+Second stall (py-spy): `BusyWaitSignal::WaitRelaxed` <- `synchronize (context.py:10865)` <- `CheckOutput.__exit__ (unittest_utils.py:411)`. Without ptrace (`/proc/<pid>/task/*/wchan`): the main thread running, and three threads in `kfd_wait_on_events`.
+
+### What debug mode changes, and the loader path
+`--warp-debug` only sets `wp.config.mode = "debug"`, which changes compilation (`-O0`, line info, debug checks): bigger code objects and slower kernels. Measured in a debug run's kernel cache (`agent_space/scripts/segsz.py`, the loaded extent from the program headers): 14 of 238 code objects load more than 1 MiB, all from `test_tile`, `test_tile_load`, `test_tile_sort` and `test_tile_reduce` (largest 2,295,617 bytes). ROCr's `RegionMemory::Freeze` (`amd_loader_context.cpp`, read from ROCm/rocm-systems at `236ce884`) copies a segment larger than `HSA_CO_DMACOPY_SIZE` (default 1 MiB) with `GpuAgent::DmaCopy` -> `blits_[BlitDevToDev]->SubmitLinearCopyCommand`, a blit kernel on the device's utility queue, waited for with `HSA_WAIT_STATE_ACTIVE`. Smaller segments are copied by the CPU. Every load then calls `InvalidateCodeCaches`, an `ACQUIRE_MEM` PM4 packet on the same utility queue, and waits for it. V3's stack is the first of these. It matches V3 hanging only in debug mode and only in `cuda_0` loads, but the `test_tile_solve_no_mathdx` and `test_tile_func_arg` modules where V3 also stuck load under 1 MiB (their wait would be the cache invalidate), and rv1's stalls were in ordinary copies and synchronizes. So the 1 MiB path is not the cause on its own, and rvdma confirms it: with `HSA_CO_DMACOPY_SIZE=1073741824` the loader never submits a blit, and the run still stalled twice.
+
+### Oversubscription (kernel log, read with `sudo dmesg -T`; its clock reads 1 to 2 minutes ahead of `date` here)
+With 8 workers plus the parent, each GPU carries 27 compute queues (type 0) and 10 SDMA queues (type 1) (`/sys/class/kfd/kfd/proc/*/queues/*/{gpuid,type}`), against `num_cp_queues 24` per GPU in the KFD topology. So the debug tile run always runs with the HWS runlist oversubscribed ("amdgpu: Runlist is getting oversubscribed due to too many queues"). During each V3 attempt the log has exactly one such line per GPU, a minute or two after the start, and nothing else for that GPU. My passing runs show the same single line, so oversubscription is not sufficient. The slow t6 run coincides with thousands of these lines for GPUs 26:00 and 46:00 (the runlist flapping in and out of oversubscription), and so does the fast w114a. No GPU reset, fault, hang or eviction message appears for these GPUs during V3 or my runs. V3's day also has `No more SDMA queue to allocate for target ID 0/1 (16 total queues)` and `DQM create queue type 5 failed. ret -12` on GPU 0, but only during that job's one-GPU full runs (04:21 to 04:52 and 06:32 to 06:37), not during its tile runs.
+
+### Plain-HIP stress (no hang)
+`agent_space/repro/stress.hip`: 8 processes, each with peer access enabled, `hipModuleLoadDataEx` + `hipModuleUnload` of the largest debug code object (`test_tile_099966e`, 2.3 MiB loaded) on each device 200 times: 3,200 loads in about 10 s, all `ok`, no slow load.
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#include <fstream>
+#include <iterator>
+#include <ctime>
+#define CK(x) do { hipError_t e = (x); if (e != hipSuccess) { fprintf(stderr, "%s -> %s\n", #x, hipGetErrorString(e)); exit(1); } } while (0)
+// stress <code object> <iterations> <peer 0|1>: load and unload the code object on every device in turn
+int main(int argc, char** argv) {
+  std::ifstream f(argv[1], std::ios::binary);
+  std::vector<char> co((std::istreambuf_iterator<char>(f)), {});
+  int iters = atoi(argv[2]), peer = atoi(argv[3]), n = 0;
+  CK(hipGetDeviceCount(&n));
+  if (peer)
+    for (int a = 0; a < n; ++a) for (int b = 0; b < n; ++b)
+      if (a != b) { CK(hipSetDevice(a)); CK(hipDeviceEnablePeerAccess(b, 0)); }
+  for (int i = 0; i < iters; ++i)
+    for (int d = 0; d < n; ++d) {
+      CK(hipSetDevice(d));
+      hipModule_t m;
+      time_t t0 = time(nullptr);
+      CK(hipModuleLoadDataEx(&m, co.data(), 0, nullptr, nullptr));
+      CK(hipModuleUnload(m));
+      if (time(nullptr) - t0 > 5) fprintf(stderr, "slow load %ld s\n", (long)(time(nullptr) - t0));
+    }
+  printf("ok %d iterations x %d devices\n", iters, n);
+}
+```
+Build: `$(python -m rocm_sdk path --root)/bin/hipcc --offload-arch=gfx942 -O2 stress.hip -o stress`. A second program, `stress2.hip`, keeps a pool allocation, a spin kernel, D2D, peer, D2H and H2D copies in flight on both devices around each load. 8 processes x 100 iterations: all `ok` in 13 s (no oversubscription line). 16 processes x 200 iterations: all `ok` in 29 s, with the runlist oversubscribed (`Runlist is getting oversubscribed` for 26:00 and 46:00 during the run). So neither reproduces the stall: it needs something these lack, perhaps the debug kernels' run times or Warp's mix of streams and module unloads.
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#include <fstream>
+#include <iterator>
+#define CK(x) do { hipError_t e = (x); if (e != hipSuccess) { fprintf(stderr, "%s -> %s\n", #x, hipGetErrorString(e)); exit(1); } } while (0)
+__global__ void spin(float* p, int n, long cycles) {
+  long t0 = clock64(); while (clock64() - t0 < cycles) {}
+  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i < n) p[i] += 1.0f;
+}
+// stress2 <code object> <iterations>: on every device, keep a kernel, a pool allocation, a
+// peer copy and a pinned host copy in flight on a stream while the code object is loaded
+int main(int argc, char** argv) {
+  std::ifstream f(argv[1], std::ios::binary);
+  std::vector<char> co((std::istreambuf_iterator<char>(f)), {});
+  int iters = atoi(argv[2]), n = 0;
+  const size_t bytes = 64 << 20; const int cnt = bytes / 4;
+  CK(hipGetDeviceCount(&n));
+  std::vector<hipStream_t> s(n); std::vector<float*> buf(n); float* host;
+  CK(hipHostMalloc(&host, bytes));
+  for (int d = 0; d < n; ++d) {
+    CK(hipSetDevice(d));
+    for (int p = 0; p < n; ++p) if (p != d) CK(hipDeviceEnablePeerAccess(p, 0));
+    CK(hipStreamCreateWithFlags(&s[d], hipStreamNonBlocking));
+    CK(hipMalloc(&buf[d], bytes));
+  }
+  for (int i = 0; i < iters; ++i)
+    for (int d = 0; d < n; ++d) {
+      int o = (d + 1) % n;
+      CK(hipSetDevice(o));
+      float* tmp; CK(hipMallocAsync((void**)&tmp, bytes, s[o]));
+      hipLaunchKernelGGL(spin, dim3(cnt / 256), dim3(256), 0, s[o], buf[o], cnt, 200000L);
+      CK(hipMemcpyAsync(tmp, buf[o], bytes, hipMemcpyDeviceToDevice, s[o]));
+      CK(hipMemcpyPeerAsync(buf[d], d, tmp, o, bytes, s[o]));
+      CK(hipMemcpyAsync(host, tmp, bytes, hipMemcpyDeviceToHost, s[o]));
+      CK(hipFreeAsync(tmp, s[o]));
+      CK(hipSetDevice(d));
+      CK(hipMemcpyAsync(buf[d], host, bytes, hipMemcpyHostToDevice, s[d]));
+      hipLaunchKernelGGL(spin, dim3(cnt / 256), dim3(256), 0, s[d], buf[d], cnt, 200000L);
+      hipModule_t m;
+      CK(hipModuleLoadDataEx(&m, co.data(), 0, nullptr, nullptr));
+      CK(hipModuleUnload(m));
+      CK(hipStreamSynchronize(s[o])); CK(hipStreamSynchronize(s[d]));
+    }
+  printf("ok %d iterations x %d devices\n", iters, n);
+}
+```
+
+### Warp-side workaround
+None found in Warp's code. Warp calls `hipModuleLoadDataEx`, `hipMemcpyAsync` and `hipDeviceSynchronize` normally, and the waits are inside ROCr/clr. Two knobs that avoid parts of the path, neither a fix:
+- fewer test processes (`--maxjobs 4` keeps each GPU under 24 compute queues): 3 of 3 runs without a stall, each faster than any 8-worker run (256 to 269 s). With 8 workers, 8 of 11 runs had no visible stall either, so 3 clean runs are suggestive, not proof. This is a test-invocation choice, touches no code, and changes nothing on CUDA.
+- `HSA_CO_DMACOPY_SIZE=1073741824` (ROCr copies every code object segment with the CPU, so the loader no longer submits a blit kernel; the MI300X BAR is large): still two stalls, so it does not help. An environment variable, not a Warp change.
+I tested no scratch build.
+
+### Newest ROCm
+10.2.0 is the newest that installs: `pip index versions rocm --pre --index-url https://stable.repo.amd.com/rocm/whl-next/` lists 10.2.0, 10.1.0, 10.0.0. TheRock's nightly indexes `https://rocm.nightlies.amd.com/v2/gfx94X-dcgpu/rocm/` and `/v2-staging/` top out at `rocm-7.14.0a20260612`, which is older; `/whl-next/` there is 404. All runs here used 10.2.0 (HIP 7.17.26434).
+
+### For jeff
+- V3 is real on physical GPUs 0 and 1 (4 of 4) and did not recur on 1 and 2 (0 of 14 runs). Its apparent precursor (long stalls with idle GPUs) did show up on 1 and 2 (rv1, rvdma, probably t6), only in runs with the runlist oversubscribed. The next step is a run on GPUs 0 and 1 with this job's stall tooling (`agent_space/stallmon.sh`, `kick.sh`, `stacks.sh`), which this worker could not do because the dispatcher pinned 1 and 2. That run should take stacks without stopping the hung process, wait to see whether it is permanent, then take AMD_LOG_LEVEL=4 output from a fresh run.
+- A validator can sidestep it now with `--maxjobs 4` on two GPUs (each GPU stays under its 24 compute queues). That changes only how the suite is invoked, touches no code and nothing on CUDA, and needs no fork change. Whether to record a two-GPU debug tile run made that way as evidence is your call.
+- Whether 1.14 is affected stays open for the same reason. Here it behaves like 1.15 (2 of 2 pass).
+- A rocm-bug-report draft is below. It is not ready to file: there is no reproducer outside Warp, and the evidence does not yet separate ROCr/clr from KFD/HWS firmware.
+
+### Draft rocm-bug-report (for jeff; not registered, not filed; needs a reproducer outside Warp first)
+Title: `[HIP] Waits on GPU completion stall with idle GPUs on 2x MI300X`
+
+Body:
+
+On a host with eight MI300X (gfx942, all-to-all xGMI), a test suite that runs 8 worker processes, each using two GPUs with peer access, intermittently stops making progress. One process sits in a ROCr signal wait for a GPU completion (inside `hipModuleLoadDataEx` -> `hsa_executable_freeze` -> `BlitKernel::SubmitLinearCopyCommand`, or inside `hipMemcpyAsync` D2H, or inside `hipDeviceSynchronize`), while `amd-smi metric -u` reports 0 % GFX activity on both GPUs. On physical GPUs 0 and 1 (HIP_VISIBLE_DEVICES=0,1) this hung permanently in 4 of 4 runs (40 minutes in the first). On physical GPUs 1 and 2 with ROCR_VISIBLE_DEVICES=1,2, the same suite stalled 40 to 140 s at a time, repeatedly, and resumed without intervention. With one GPU it always passes. Each GPU carries 27 compute queues and 10 SDMA queues from 9 processes against 24 CP queues in the KFD topology, so the runlist is oversubscribed; KFD logs no fault, reset or eviction (evicted_ms 0). With 4 worker processes (about 15 compute queues per GPU, no oversubscription) no stall was seen.
+
+ROCm 10.2.0 (HIP 7.17.26434) from the whl-next wheels, Linux 6.8.0-134, MI300X `gfx942:sramecc+:xnack-`, SPX/NPS1.
+
+Stack of the waiting thread (permanent case):
+```
+rocr::core::InterruptSignal::WaitRelaxed
+rocr::HSA::hsa_signal_wait_scacquire
+rocr::AMD::BlitKernel::SubmitLinearCopyCommand(void*, void const*, unsigned long)
+rocr::(anonymous namespace)::RegionMemory::Freeze()
+rocr::amd::hsa::loader::ExecutableImpl::Freeze(char const*)
+rocr::HSA::hsa_executable_freeze
+hipModuleLoadDataEx
+```
+Stack in a recovering stall: `BusyWaitSignal::WaitRelaxed` <- `hsa_signal_wait_scacquire` <- libamdhip64 <- `hipMemcpyAsync` (device to pinned host), with a clr thread in `InterruptSignal::WaitRelaxed` -> `hsaKmtWaitOnEvent_Ext` and both ROCr `AsyncEventsLoop` threads in `kfd_wait_on_events`.
+
+Reproduction: (to be replaced by a standalone program) `python -m warp.tests -s autodetect --warp-debug -p "test_tile*.py"` with the ROCm build of NVIDIA Warp 1.15 and two MI300X visible.
+
+### Cleanup
+No build was made, so there was no build tree. The kernel caches (3.3 GB under `agent_space/cache`) were deleted. The rocm-systems sparse clone used for source reading stays outside the MOAT tree in the job directory. No process of this job is left: `amd-smi process -g 1 2` reports none. The logs, stacks (`agent_space/logs/rv1.early`, `rv1.stacks.gap2`, `rv1.*.wchan`), scripts and the two stress programs remain in the container-local `agent_space/`.
