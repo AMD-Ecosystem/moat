@@ -5451,3 +5451,64 @@ Before filing: decide the repository, and consider one test with a newer amdgpu/
 
 ### Cleanup
 `agent_space/` holds the logs and scripts (container-local, gitignored); the per-run kernel caches (1.8 GB) were deleted. No build tree was made. The `sitecustomize.py` I put in the venv was removed. debugfs stays mounted in this container only.
+
+## Check: debug-mode tile hang on two GPUs, linux-gfx950 (5f4ca527)
+
+Requested by jeff Daily: is the hang of "Investigation: debug-mode tile hang on GPUs 0,1 (gfx942, 5f4ca527)" seen only on MI300X, or is MI300X just the host it was reproduced on? 75-minute box on the MI355X host (21:31 to about 22:20 UTC). No lock taken, no state changed, no fork change, no GitHub write, nothing filed or registered. `ulimit -c 0` on every run. Every run ran under `setsid timeout -s KILL 1800` with its process group recorded in `agent_space/logs/pids.txt` (container-local); the only process group I killed was my own r1 (below); every other run exited on its own.
+
+**Result: no lasting hang on MI355X in 3 runs of the V3 command, but the same mechanism shows up in a milder form, so MI300X is not the only GPU where this happens. In r1, once the other seven workers had gone idle (still holding their queues; 27 compute queues per GPU against 24 slots), every GPU module load in the remaining worker took 20.0 to 20.2 s (51 loads, one of 65 s), at 100 % CPU, in exactly the MI300X wait (`hipModuleLoadDataEx` -> `hsa_executable_freeze` -> `RegionMemory::Freeze` -> `GpuAgent::InvalidateCodeCaches` -> `AqlQueue::ExecutePM4` -> `InterruptSignal::WaitRelaxed`), with 0 % GFX on both GPUs. The same loads took 1 to 3 s before that point. The wait always ended, which MI300X's never did, but the run crawled (one test per several minutes; longest gap with no test progress 9 min 38 s, just short of the 10-minute criterion) and could not have finished inside its 1800 s timeout. With `GPU_MAX_HW_QUEUES=1` (18 compute queues per GPU, under 24) all 994 tests passed in 166.7 s with no slow load. r2 and r3 (same command as r1) completed in 196.8 s and 166.1 s, r3 with milder slow loads (5.7 to 13.4 s, 7 of them) in the same test, r2 with none.** So on gfx950 the oversubscribed hardware scheduler also leaves a queue with a pending packet unserved, but something lets it run after about 20 s. The 20 s quantum, not a permanent stall, is the difference from gfx942 in these runs. Without debugfs or the kernel log (below) I could not show that the starved queue is unmapped, as the gfx942 investigation did.
+
+### Setup
+- Host: Ubuntu 24.04.5, kernel 6.8.0-101-generic, 8x AMD Instinct MI355X (`gfx950:sramecc+:xnack-`), VBIOS 113-M355-01-1K1-020F, amdgpu 6.19.14.31400100 (amd-smi 27.1.0). Firmware (amd-smi, and the KFD topology's `fw_version`): CP_MEC1 41, CP_MEC2 41, RLC 43, SDMA0/SDMA1 12. amdgpu parameters: `sched_policy=0` (HWS), `hws_max_conc_proc=-1`, `cwsr_enable=1`, `queue_preemption_timeout_ms=9000`, `hws_gws_support=N`; there is no `mes` parameter in this driver build (gfx950 uses the CP HWS, not MES; `mes_log_enable=0`). KFD topology: `num_cp_queues 24` per GPU.
+- GPUs: dispatcher pin `HIP_VISIBLE_DEVICES=1` (= PCI 05:00, amd-smi GPU 0, KFD gpu_id 42583); I added HIP device 2 (= PCI 65:00, amd-smi GPU 2, gpu_id 36479), idle (`amd-smi process` empty on every GPU at the start and on GPUs 0 and 2 before every run). Every run used `HIP_VISIBLE_DEVICES=1,2`; Warp `cuda:0` = 05:00, `cuda:1` = 65:00, `CUDA peer access: Supported fully (all-directional)`.
+- Wheel: the gfx950 validator's 5f4ca527 build on this host (`mi355-20261202-172616-warp115-validate7-gfx950/w115/wheel/warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`), sha256 `e60047b7ddc2f0f822321a8c3628c6963021cbba2e2c7adb34bc841c923ad049`, equal to "Validation 2026-12-03 (linux-gfx950)". No build, so no build tree.
+- Venv: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" "torch[device-gfx950]==2.15.0+rocm10.2.0" numpy==1.26.4 py-spy`, `rocm_sdk init` (`rocm_sdk version` 10.2.0), `pip install --force-reinstall --no-deps <wheel>`. torch read `device_count()` 0 because the base environment's 10.1 `amdsmi` comes first on `sys.path`; a venv `.pth` that inserts `$(rocm_sdk path --root)/share/amd_smi` at the front of `sys.path` fixed it (`device_count()` 2, PCI buses 5 and 101), giving the same 994-test count as V3. Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`.
+- Each run: `agent_space/scripts/run.sh <label> -- -m warp.tests -s autodetect --warp-debug -p "test_tile*.py"`: `ulimit -c 0`, new empty `WARP_CACHE_PATH`, cwd `agent_space/run`, `python -I`, `amd-smi process -g 0 2` logged, `setsid timeout -s KILL 1800`, pid and process group recorded. "Running 24 test suites (994 total tests) across 8 processes". A watcher logged the test count, `amd-smi metric -u` GFX activity on both GPUs, and the compute (type 0) and SDMA (type 1) queues per gpu_id from `/sys/class/kfd/kfd/proc/*/queues/*/{gpuid,type}` every 30 s.
+- Not available in this container: debugfs (`sudo mount -t debugfs none /sys/kernel/debug` fails: "cannot mount none read-only"), so no `hqds`/`mqds`/`rls`; and the kernel log (`dmesg`: "read kernel buffer failed: Operation not permitted" even with sudo, no `/dev/kmsg`, no journal), so I could not check for "Runlist is getting oversubscribed". The queue counts below show the oversubscription directly.
+
+### Runs (8 workers, two GPUs, debug, `test_tile*.py`, 994 tests)
+| label | environment | compute queues per GPU (peak) | result |
+|---|---|---|---|
+| r1 | as V3 | 27 (9 processes x 3) | **crawl**: 961 ok by 21:36:37 (3 min in), then the `test_tile_matmul_fragment_shapes_*` worker alone, every GPU load about 20 s; 965 ok after 20.5 min; longest gap with no test progress 9 min 38 s (963 ok, 21:43:12 to 21:52:50), 0 % GFX on both GPUs throughout; process group 3955120 killed at 21:54:06 because it could not finish inside its timeout. 1 error (`test_tile_oob` subprocess timeout, below) |
+| q1 | `GPU_MAX_HW_QUEUES=1` | 18 (9 x 2) | Ran 994 tests in 166.7 s, **OK** (skipped=20); no slow matmul load |
+| r2 | as V3 | 27; 30 while the `test_tile_oob` subprocess ran (10 processes) | Ran 994 tests in 196.8 s, FAILED (errors=1, skipped=20): `test_cuda_shared_tile_oob_reports_tile_index_cuda_0`, `subprocess.TimeoutExpired` (the test's own 60 s limit); no slow matmul load |
+| r3 | as V3 | 27 | Ran 994 tests in 166.1 s, **OK** (skipped=20); 7 slow matmul loads on `cuda:0` (5.7 to 13.4 s) and a 9.1 s cached `test_tile_sort` load on `cuda:1` |
+
+SDMA queues: 8 to 12 per GPU. evicted_ms (`/sys/class/kfd/kfd/proc/<pid>/stats_<gpuid>/evicted_ms`) was 0 for the parent and 38 to 433 ms per GPU for the workers at the end of r1 (the crawling worker's was the 374 / 433 ms one); on gfx942 it stayed 0.
+
+### The r1 crawl
+Warp's debug output logs each module load's time ("Module ... load on device 'cuda:0' took N ms (compiled|cached)"). In r1, from 21:34:56 every `create_matmul_kernel` module on `cuda:0` (210 KB code objects, under ROCr's 1 MiB DMA-copy threshold, so the wait is the code-cache invalidate packet) took 65.2 s once and then 20.0 to 20.2 s each (51 loads, two of them cached loads on `cuda:1`); the CPU loads of the same modules took 0.10 to 0.19 s, and the 39 earlier GPU loads of the same test took 0.4 ms (cached on `cuda:1`) to 3.4 s (compiled on `cuda:0`, compile included). The module-directory timestamps show the same 20 s cadence. In the same r1 the other workers had finished their tests by 21:36:37 and sat in `Queue.get` (main thread `futex_wait_queue`), each still holding three compute queues per GPU.
+
+Python (`py-spy dump --nonblocking`, 12 samples 2 s apart): all in `load_cuda (warp/_src/build.py:135)` <- `Module.load (context.py:4005)` <- `launch_tiled` <- `test_tile_matmul_fragment_shapes.<locals>.test (test_tile_matmul.py:419)`. Native main thread (`sudo gdb -p 3955305 -batch -ex "bt 30"`, after 18 minutes of the run; not a lasting hang, so the attach costs nothing):
+```
+#0  rocr::core::InterruptSignal::WaitRelaxed(hsa_signal_condition_t, long, unsigned long, hsa_wait_state_t)   libhsa-runtime64.so.1
+#1  rocr::core::InterruptSignal::WaitAcquire(...)
+#2  rocr::HSA::hsa_signal_wait_scacquire(...)
+#3  rocr::AMD::AqlQueue::ExecutePM4(unsigned int*, unsigned long, hsa_fence_scope_t, hsa_fence_scope_t, hsa_signal_s*)
+#4  rocr::AMD::GpuAgent::InvalidateCodeCaches(void*, unsigned long)
+#5  rocr::(anonymous namespace)::RegionMemory::Freeze()
+#6  rocr::amd::hsa::loader::ExecutableImpl::Freeze(char const*)
+#7  rocr::amd::hsa::loader::AmdHsaCodeLoader::FreezeExecutable(...)
+#8  rocr::HSA::hsa_executable_freeze(hsa_executable_s, char const*)
+#9-#15  ?? ()   libamdhip64.so.7
+#16 hipModuleLoadDataEx ()   libamdhip64.so.7
+#17 ?? ()   warp.so
+#18 wp_cuda_load_module ()   warp.so
+```
+Frame for frame the gfx942 stack. Two of three `py-spy dump --native` samples gave the same `InterruptSignal::WaitRelaxed` under `load_cuda`; the third caught the CPU compile (`wp_compile_cpp` <- `build_cpu`), which takes about 0.2 s.
+
+### The `test_tile_oob` timeouts
+`test_cuda_shared_tile_oob_reports_tile_index_cuda_0` errored with `subprocess.TimeoutExpired` (the test's `_run_in_subprocess` 60 s limit) in r1 and r2 and passed in r3 and q1 (and in the one-GPU validation). The subprocess is a tenth GPU process (r2's queue count reached 30 per GPU while it ran), so a starved module load in it would explain the timeout, but I captured no stack of it: r3, where a sampler was ready to dump any oob subprocess older than 30 s, did not time out.
+
+### Answer for jeff
+- MI300X is not the only GPU affected. On MI355X, with the same command and the same runlist oversubscription (27 compute queues per GPU against 24 slots), a process's code-cache-invalidate packet waits in the same ROCr frame with both GPUs idle. The difference is that on this host the wait ends after a fixed 20 s (r1) or 5 to 13 s (r3), so the suite crawls or slows down instead of hanging for good. 1 of 3 runs crawled past any useful time (killed after 20.5 min at 965 of 994), 1 of 3 lost a test to a timeout that fits the same cause, and 1 of 3 passed with milder delays. With `GPU_MAX_HW_QUEUES=1` (no oversubscription) it ran clean.
+- The fixed 20 s quantum is the new clue for the bug report: it suggests something periodic (a timer in the KFD or the HWS firmware) remaps the starved queue on gfx950 with this driver and firmware (amdgpu 6.19.14, MEC 41), while on the MI300X host (amdgpu 6.16.13, MEC feature 50 / 0xc0) nothing ever does. Which timer it is I could not tell without debugfs or the kernel log.
+- The draft in the gfx942 investigation still holds; with this result its title could drop "MI300X:", and the body could add: "On MI355X (gfx950, amdgpu 6.19.14, MEC firmware 41) the same workload shows the same wait, but each one ends after about 20 s: module loads that take 1 to 3 s take 20.0 to 20.2 s each while the runlist is oversubscribed, and the run crawls instead of hanging." Not filed.
+
+### Not done
+- No debugfs or kernel-log evidence on this host (container restrictions above); a host-side session could add `hqds`/`rls` dumps during a crawl and the oversubscription messages.
+- No 4-worker or `GPU_MAX_HW_QUEUES=2` runs here; q1 is the one control.
+- No stack of a timed-out `test_tile_oob` subprocess.
+
+### Cleanup
+The per-run kernel caches were deleted. No build tree was made. Logs (`agent_space/logs/{r1,r2,r3,q1}`: output, watcher, load-time tables, gdb and py-spy stacks) and scripts stay in the container-local `agent_space/`. `amd-smi process -g 0 2` reported no process at the end.
