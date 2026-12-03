@@ -1952,3 +1952,93 @@ commit-hygiene item for the PR-prep phase below.
 Verdict: review-passed. Validator runs the real gfx1100 GPU gate next (cross-arch CR
 must equal gfx90a: CR=27.04, PSNR=70.8, max_error=1.000047e-03, per the porter's
 diagnostic that already round-tripped this at 866868f6).
+
+## Validation 2026-12-03 (windows-gfx1151 @ b61a885e -- FAIL: Windows build breaks at the head; 3 small fixes make it pass 68/11/0)
+
+Platform: AMD Radeon 8060S (gfx1151, RDNA3.5, wave32), Windows 11, TheRock ROCm 7.14.0a20260612 (amdclang 23.0.0), HIP_VISIBLE_DEVICES=0. First validation of cuSZ on windows-gfx1151. Fork clone detached at moat-fix-91 = b61a885e (LC submodule 1cac09c9), nothing pushed.
+
+Build (clean, pristine b61a885e), the windows-gfx1201 recipe with the arch pin changed:
+
+```bash
+cmake -S $SRC -B $BUILD -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_HIP_ARCHITECTURES=gfx1151   -DCMAKE_C_COMPILER=$ROCM/lib/llvm/bin/amdclang.exe -DCMAKE_CXX_COMPILER=$ROCM/lib/llvm/bin/amdclang++.exe   -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/amdclang++.exe -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTING=ON   -DPSZ_BUILD_EXAMPLES=ON -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON
+sed -i 's/ -fuse-ld=lld-link//g' $BUILD/build.ninja
+cmake --build $BUILD -j12 -- -k 0
+```
+
+Result at the pristine head: 5 compile failures, then a link failure. These are Windows-only gaps in the code merged from upstream master (LC codecs and new CLI code); the June windows-gfx1201 pass at 252224e3 predates them.
+1. `psz/src/cli/context.cc:445`: `error: use of undeclared identifier 'setenv'` (POSIX; hf_buf.cc already has the `_putenv_s` guard, this is a second site).
+2. `third_party/lc_gen/comp-{tcms,bitr,rtr,drh}.cu:99`: `error: use of undeclared identifier '__syncwarp'`. Cause: cmake/hip.cmake defines `HIP_DISABLE_WARP_SYNC_BUILTINS` on WIN32, which compiles out amd_warp_sync_functions.h (the only definer of `__syncwarp`). That define existed to dodge the bf16 `__shfl_*_sync` clash; b61a885e now includes `<hip/hip_bf16.h>` before the shuffle macros, which removes the clash, so the define is obsolete. Dropping it fixes the compile.
+3. With 1 and 2 fixed, `lld-link: error: undefined symbol: void __cdecl d_encode_bitr(unsigned char const *, int, unsigned char *, int *, int *)` (and tcms, rtr, drh, and the four d_decode_*) building lc_gen.dll. Cause: MSVC-ABI name mangling includes the top-level `const`/`__restrict__` of a pointer parameter. `llvm-nm` on comp-bitr.cu.obj shows the defined kernel as `?d_encode_bitr@@YAXQEIBEHQEIAEQEIAH2@Z` (QEIBE = const restrict pointer) while lc_connector.cu references `?d_encode_bitr@@YAXPEBEHPEAEPEAH2@Z`, because the declarations in third_party/lc_gen/lc_impl.h omit the `const`/`__restrict__` that the definitions carry. Fix: spell the lc_impl.h declarations exactly as the definitions (`const unsigned char* const __restrict__ input, const int insize, ...`). Itanium (Linux, CUDA) ignores top-level qualifiers, so the CUDA and Linux objects are unchanged.
+
+Throwaway patch used to measure the rest (applied only in the untracked-clone working tree, discarded; full diff at agent_space/cusz_win_fix.diff, shown here for the porter, lc_impl.h wrapping aside):
+
+```diff
+diff --git a/cmake/hip.cmake b/cmake/hip.cmake
+index 90531ed5..ce3ea3be 100644
+--- a/cmake/hip.cmake
++++ b/cmake/hip.cmake
+@@ -49,7 +49,6 @@ target_compile_definitions(psz_cu_compile_settings
+     # clash with the templated forms from amd_warp_sync_functions.h on Windows;
+     # the c_cu2hip macros redirect __shfl_*_sync to __shfl_* so suppressing the
+     # bf16 overloads is safe.
+-    $<$<BOOL:${WIN32}>:HIP_DISABLE_WARP_SYNC_BUILTINS>
+ )
+ 
+ # Force-include the HIP compatibility prelude (hip runtime + cooperative groups
+diff --git a/psz/src/cli/context.cc b/psz/src/cli/context.cc
+index 5d63607e..978b147e 100644
+--- a/psz/src/cli/context.cc
++++ b/psz/src/cli/context.cc
+@@ -442,7 +442,13 @@ static void psz_cli_bind(const _ptb::arg_result& args, psz_ctx* ctx)
+   }
+ 
+   if (args.get<bool>("verbose")) ctx->cli->verbose = true;
+-  if (args.get<bool>("dbg")) setenv("PSZ_DBG", "1", 1);
++  if (args.get<bool>("dbg")) {
++#if defined(_WIN32)
++    _putenv_s("PSZ_DBG", "1");
++#else
++    setenv("PSZ_DBG", "1", 1);
++#endif
++  }
+   if (args.get<bool>("hfd26")) ctx->cli->use_hfd26 = true;
+ 
+   // HFR reduce-merge pass count (--rmerge-count): 2|3|4; encode-only.
+diff --git a/third_party/lc_gen/lc_impl.h b/third_party/lc_gen/lc_impl.h
+index 64188465..e926e1f3 100644
+--- a/third_party/lc_gen/lc_impl.h
++++ b/third_party/lc_gen/lc_impl.h
+@@ -16,16 +16,16 @@ __global__ void d_reset_bitr_decomp();
+ __global__ void d_reset_drh_decomp();
+ 
+ __global__ void d_encode_tcms(
+-    const unsigned char* input, int insize, unsigned char* output, int* outsize, int* fullcarry);
++    const unsigned char* const __restrict__ input, const int insize, unsigned char* const __restrict__ output, int* const __restrict__ outsize, int* const __restrict__ fullcarry);
+ __global__ void d_encode_rtr(
+-    const unsigned char* input, int insize, unsigned char* output, int* outsize, int* fullcarry);
++    const unsigned char* const __restrict__ input, const int insize, unsigned char* const __restrict__ output, int* const __restrict__ outsize, int* const __restrict__ fullcarry);
+ __global__ void d_encode_bitr(
+-    const unsigned char* input, int insize, unsigned char* output, int* outsize, int* fullcarry);
++    const unsigned char* const __restrict__ input, const int insize, unsigned char* const __restrict__ output, int* const __restrict__ outsize, int* const __restrict__ fullcarry);
+ __global__ void d_encode_drh(
+-    const unsigned char* input, int insize, unsigned char* output, int* outsize, int* fullcarry);
++    const unsigned char* const __restrict__ input, const int insize, unsigned char* const __restrict__ output, int* const __restrict__ outsize, int* const __restrict__ fullcarry);
+ 
+-__global__ void d_decode_tcms(const unsigned char* input, unsigned char* output, int* g_outsize);
+-__global__ void d_decode_rtr(const unsigned char* input, unsigned char* output, int* g_outsize);
+-__global__ void d_decode_bitr(const unsigned char* input, unsigned char* output, int* g_outsize);
+-__global__ void d_decode_drh(const unsigned char* input, unsigned char* output, int* g_outsize);
++__global__ void d_decode_tcms(const unsigned char* const __restrict__ input, unsigned char* const __restrict__ output, int* const __restrict__ g_outsize);
++__global__ void d_decode_rtr(const unsigned char* const __restrict__ input, unsigned char* const __restrict__ output, int* const __restrict__ g_outsize);
++__global__ void d_decode_bitr(const unsigned char* const __restrict__ input, unsigned char* const __restrict__ output, int* const __restrict__ g_outsize);
++__global__ void d_decode_drh(const unsigned char* const __restrict__ input, unsigned char* const __restrict__ output, int* const __restrict__ g_outsize);
+ #endif
+```
+
+With that patch the build is rc=0 (158 steps, warnings only).
+
+Test (patched tree, so not a pass at b61a885e): `CUSZ_TEST_DATA=<dir> ctest --test-dir build-hip --output-on-failure -j1 --timeout 600` -> **68 PASS / 11 SKIP / 0 FAIL of 79**, identical to linux-gfx90a and linux-gfx1201 (the 11 SKIPs are the RTM/0480 cases, exit 77, file not public). Datasets from the Hugging Face mirror (CESM CLDHGH 26 MB, HURR Uf48 100 MB, NYX velocity_x 537 MB; single GPU job, no repeat loops above NITER=4 in test_iterative_reuse). LC on HIP with the 32-lane width runs correctly on RDNA3.5. Windows harness notes (no port issue): ctest cannot resolve `bash` on this host's PATH and the cusz_cli tests need a login bash for `rm`/`ln`; I rewrote the generated build-hip/test/CTestTestfile.cmake to call `C:/Program Files/Git/usr/bin/bash.exe -l -c` with CHERE_INVOKING=1. All DLLs (project DLLs from every subdirectory, plus TheRock amdhip64_7.dll, amd_comgr, hiprtc, rocm_kpack, hiprand, rocrand) staged into build-hip/test and example.
+
+CUDA no-regression gate: not rerun here (no nvcc on this host; recorded at b61a885e on the mi355 host). The fixes above are `_WIN32`-only or qualifier-only: the lc_impl.h change is neutral for nvcc, but the porter should state that when it lands.
+
+Verdict: validation-failed at b61a885e on windows-gfx1151 (plain failure: the head does not build on Windows). Back to the porter for the three fixes; a Windows rebuild plus the 68/11/0 run then closes the windows gate. Integrity: fork clone `git status --porcelain` empty after discarding the throwaway patch.

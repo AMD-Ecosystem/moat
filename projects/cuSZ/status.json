@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-11-23T22:00:05Z",
+  "updated_at": "2026-12-03T23:54:13Z",
   "head_sha": "b61a885ead636e9e3d3b2608360883c07ee41314",
   "depends_on": [],
   "pr_url": "https://github.com/szcompressor/cuSZ/pull/91",
@@ -126,6 +126,29 @@
         "last_session_at": null
       },
       "state": "completed"
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": "b61a885ead636e9e3d3b2608360883c07ee41314",
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-03T23:54:13Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "validation-failed"
     }
   },
   "published_sha": "11140547e8a58d52cd316b0a3adb4c6ec9de5b70",
