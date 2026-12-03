@@ -239,6 +239,10 @@
     {
       "id": "test:ament_lint_auto",
       "evidence": "autoware_tensorrt_common: cpplint 17/17, lint_cmake 3/3, xmllint 1/1 pass; ament_cppcheck skips all 17 files with cppcheck 2.13 by design, cppcheck 2.13 run directly finds nothing in the new files beyond upstream-style notes; copyright/flake8/pep257/uncrustify are disabled by upstream's CMakeLists; pre-commit (clang-format 23.1.1, cpplint, ros-include-guard, black, isort) clean on the changed files; porter 2026-11-24 linux-gfx942 (MI300X, ROCm 10.2 TheRock, MIGraphX 2.19.0 f0239c965 built with rocMLIR) at b60c8d7 (notes.md, Porter round 2 section)"
+    },
+    {
+      "id": "build:cuda-path-nvcc-tensorrt",
+      "evidence": "CUDA 12.8 + TensorRT 10.8 build of both packages with real nvcc at fafc0a1 vs b60c8d7 and upstream a5929dd: libautoware_tensorrt_common.so byte-identical to b60c8d7; compiler, nvcc and link lines, warnings, NEEDED and exported symbols identical; preprocessed public headers byte-identical at all three commits; cuda_memory_pool.hpp alone fails identically at all three on upstream's missing <cstdint>; run time cuda-not-validated; linux-gfx950 fleet job 2026-12-03 (notes.md, CUDA + TensorRT compile check at fafc0a1)"
     }
   ],
   "scoped_out": [
@@ -256,10 +260,6 @@
     }
   ],
   "owed": [
-    {
-      "id": "build:cuda-path-nvcc-tensorrt",
-      "reason": "The CUDA 12.8 + TensorRT 10.8 compile check passed at b60c8d7 on the mi355 fleet host (notes.md, 'CUDA 12.8 + TensorRT 10.8 compile check of round 2'). Round-2 fixes moved the head to a2c82de on the linux-gfx942 host, which has no nvcc, so the nvcc + TensorRT 10 build of a2c82de is owed there. Partial evidence at a2c82de: the CUDA branch's sources are unchanged except check_gpu_backend.cmake.in (backend variable, CMake 3.19 guard) and the #ifdef'd MIGraphX lines in tensorrt_common.hpp/utils.hpp; a compile-only consumer of the full interface passes g++ -Werror against the package's include/ with real TensorRT 10.13 OSS headers and CUDA 12.8 runtime headers."
-    },
     {
       "id": "feature:tensorrt_common-plugin-loading",
       "reason": "Awaiting a person's decision (notes.md, Porter round 2 fixes, open item 1). plugin_paths are dlopened before the model is read and a library's static initializer registers its MIGraphX custom op (test PluginLibrariesAreLoadedBeforeTheModelIsRead), but MIGraphX f0239c965's ONNX parser resolves only its built-in op parsers (onnx_parser.cpp:750 'Unknown operator'; register_op_parser is hidden and libmigraphx_onnx is installed privately), so an ONNX model that calls a plugin op cannot be built on MIGraphX. The TensorRT behaviour (plugin ops resolved by op_type) has no MIGraphX counterpart yet. Previously recorded as covered: plugin_paths dlopen loop kept unchanged on the MIGraphX branch (custom-op libraries register at load); initLibNvInferPlugins has no counterpart (built-in plugins scoped out, Q4); not exercised with a real custom-op library here; porter 2026-11-24 linux-gfx942 (MI300X, ROCm 10.2 TheRock, MIGraphX 2.19.0 f0239c965 built with rocMLIR) at b60c8d7 (notes.md, Porter round 2 section)"
