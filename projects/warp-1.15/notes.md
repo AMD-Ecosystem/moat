@@ -6049,3 +6049,23 @@ Reproduction: (to be replaced by a standalone program) `python -m warp.tests -s 
 
 ### Cleanup
 No build was made, so there was no build tree. The kernel caches (3.3 GB under `agent_space/cache`) were deleted. The rocm-systems sparse clone used for source reading stays outside the MOAT tree in the job directory. No process of this job is left: `amd-smi process -g 1 2` reports none. The logs, stacks (`agent_space/logs/rv1.early`, `rv1.stacks.gap2`, `rv1.*.wchan`), scripts and the two stress programs remain in the container-local `agent_space/`.
+## Porting session 18 (2026-12-03, linux-gfx950 MI355X, porter): land session 17's commits
+
+Requested by jeff Daily: push porting session 17's three prepared commits unchanged. The ninth review recorded `review-passed` with no findings at `3a31d7ce`, so the lock was taken with `set-state warp-1.15 linux-gfx950 porting --agent porter` from `review-passed` (no warning, no takeover; `review-passed -> porting` is legal, unlike `ported -> porting`).
+
+- Fresh clone (`git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, not shallow) at `3a31d7ce`; `git lfs install --local --skip-repo && git lfs pull`, `git lfs fsck` OK; `release-1.15` fetched; git-lfs `pre-push` removed, `moatlib.py protect-fork warp-1.15`.
+- `notes-session17-patches.md` wraps the mbox in a Markdown fence, so `git am` on the file itself fails (`Patch format detection failed`); the mbox is lines 6-589 (`sed -n '6,589p' notes-session17-patches.md > series.mbox`). **Trap:** plain `git am` strips every bracketed prefix from the subject, which drops `[ROCm]`; use `git am --keep-non-patch series.mbox` (strips only `[PATCH n/3]`). Result: tree `f22e58c0035649c1a9fd93d646f61cd827e3e0fc`, as session 17 recorded. Each commit's message compared byte-for-byte with the mbox (subject unfolded, body up to `---`): identical for all three; titles 65/66/68 chars with `[ROCm]`, Signed-off-by, "Authored with Claude.", Test Plan, no Co-Authored-By. Author and author dates kept; only the committer date changed, so the shas are new:
+  1. `17d7a105` `[ROCm] Copy with a kernel in captures on HIP devices other than 0` (session 17's `a1002046`)
+  2. `9adeddbf` `[ROCm] Round CLOSEST texture lookups down on HIP software sampling` (`44a57ae1`)
+  3. `83e92257` `[ROCm] Refuse a captured pageable host copy staged on another device` (`a2b04cd6`)
+- `python3 utils/jargon.py --port warp-1.15`: clean (full clone). `prose.py` and `jargon.py -` clean on each of the three messages.
+- Build, ROCm 10.2 (job venv moved from 10.1.0 to `rocm[devel,device-gfx950]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`, `rocm_sdk version` 10.2.0), under `utils/timeit.sh warp-1.15 compile`: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath` ("Warp build succeeded"), `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`, `pip install --force-reinstall --no-deps`. Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,230,433 bytes, sha256 `5f8be49cafcf5365938281100a59a976b4da83d1da6a70ae5c180a3098fdf2a7` (host build); `warp.__file__` in site-packages.
+- Smoke, one GPU (`HIP_VISIBLE_DEVICES=1` as pinned, `amd-smi process` empty), `ulimit -c 0`, cwd outside the clone, `python -I`, fresh `WARP_CACHE_PATH`, under `utils/timeit.sh warp-1.15 test`:
+  - `python -I -m warp.tests -s autodetect -p test_texture.py`: Ran 137, OK (skipped=9); `test_texture_closest_wrap_seam_cuda_0 ... ok`. Same counts as session 17's one-GPU run.
+  - `python -I -m warp.tests -s autodetect -p test_sparse.py`: Ran 57, OK.
+  - No `Warp CUDA error` line in either log. The full matrix on this tree is session 17's.
+- `git clean -fdX`, no modified tracked file; plain `git push origin release/1.15.0.amd0`: `3a31d7ce..83e92257`, remote tip verified at `83e92257`.
+- Records: `set-state ... ported`, `advance-head warp-1.15 83e922571174f4e1fa5fac56d6f128f035a39bb3` (the delta is native code, so the review at `3a31d7ce` no longer covers the head and every platform reads `revalidate`). Deferrals `hip-graph-instantiate-801-device1-bsr-transpose` and `hip-graph-alloc-placed-on-graph-device` amended with `deferred.py amend` to name the landed commits (`17d7a105`, `83e92257`).
+- Owed: review of `3a31d7ce..83e92257`; the nvcc compile check of the four native files and a V100 run of `test_texture_closest_wrap_seam` (coordinator, as session 17 noted); revalidation on every platform.
+- `notes-session17-patches.md` is now history: its commits are on the fork under the shas above.
+- No GitHub write, nothing killed (no background process started). The `83e92257` wheel stays installed in `$FLEET_VENV`.
