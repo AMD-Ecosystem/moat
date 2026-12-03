@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-12-03T20:33:44Z",
+  "updated_at": "2026-12-03T23:09:19Z",
   "head_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
   "depends_on": [
     "warp-1.14"
@@ -42,6 +42,29 @@
         "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
         "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
       ]
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-03T23:09:19Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "validation-failed"
     },
     "linux-gfx950": {
       "blocked": false,
@@ -102,36 +125,6 @@
       ],
       "last_agent": "validator"
     },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
-      "failed_sha": "5c29fd52943916f920ceab0f8e20ed75726c4dd0",
-      "started_at": "2026-11-25T00:40:52Z",
-      "completed_at": "2026-12-03T02:29:55Z",
-      "updated_at": "2026-12-03T02:29:55Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator",
-      "state": "completed",
-      "validated_prior": [
-        "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
-        "d612386305168b7d59b0c6f46d595c9027aa0383",
-        "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
-        "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
-      ]
-    },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
@@ -161,6 +154,36 @@
         "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
       ],
       "last_agent": "validator"
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+      "failed_sha": "5c29fd52943916f920ceab0f8e20ed75726c4dd0",
+      "started_at": "2026-11-25T00:40:52Z",
+      "completed_at": "2026-12-03T02:29:55Z",
+      "updated_at": "2026-12-03T02:29:55Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "completed",
+      "validated_prior": [
+        "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
+        "d612386305168b7d59b0c6f46d595c9027aa0383",
+        "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
+        "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
+      ]
     }
   },
   "fork_branch": "release/1.15.0.amd0",
