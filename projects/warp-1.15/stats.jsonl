@@ -1097,3 +1097,10 @@
 {"kind":"phase","ts":"2026-12-03T02:34:13Z","phase":"test","seconds":3.416,"exit":0,"cmd":"agent_space/v/run.sh 2g-hac-ut 2,3 -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache"}
 {"kind":"phase","ts":"2026-12-03T02:35:09Z","phase":"test","seconds":1.346,"exit":0,"cmd":"agent_space/v/run.sh 2g-pingpong-forced 2,3 -I /var/lib/jenkins/fleet/jobs/rx7900-20261202-172623-warp115-validate7-gfx1100/moat/agent_space/v/scripts/pingpong.py"}
 {"kind":"session","ts":"2026-12-03T02:36:32Z","epoch":1796265392.936706,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-03T01:34:38Z","epoch":1796261678.063325,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-03T01:45:18Z","phase":"compile","seconds":103.041,"exit":0,"cmd":"agent_space/scripts/build.sh"}
+{"kind":"phase","ts":"2026-12-03T02:10:04Z","phase":"test","seconds":1450.183,"exit":0,"cmd":"agent_space/scripts/run.sh full -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-03T02:21:49Z","phase":"test","seconds":539.791,"exit":0,"cmd":"agent_space/scripts/run.sh tile_debug -m warp.tests -s autodetect --warp-debug -p test_tile*.py"}
+{"kind":"phase","ts":"2026-12-03T03:07:04Z","phase":"test","seconds":957.226,"exit":0,"cmd":"agent_space/scripts/run.sh full2 -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-03T03:31:56Z","phase":"test","seconds":951.197,"exit":0,"cmd":"agent_space/scripts/run.sh full3 -m warp.tests -s autodetect"}
+{"kind":"session","ts":"2026-12-03T03:33:41Z","epoch":1796268821.195108,"event":"end","platform":"linux-gfx90a"}
