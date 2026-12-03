@@ -6461,3 +6461,81 @@ Same as 97aa34bd: 35 "No suitable devices", 18 + 1 conditional graph nodes, 8 + 
 - `python3 utils/jargon.py --port warp-1.15`: clean.
 - Docs: the ROCm build and the release-wheel install are in `docs/user_guide/installation.rst` (lines 84-90 and 188 on), and the cache in `docs/deep_dive/allocators.rst`.
 - CUDA gate: not rerun. "CUDA compile check (mi355), 83e92257" covers the native changes of this head; `5f4ca527` changes only Python (`context.py`, `test_async.py`) behind HIP checks.
+
+## Validation 2026-12-03 (linux-gfx1100): 5f4ca52780e7199e63377411e2f2f8026323bc5d
+
+Requested by jeff Daily. Two Radeon Pro W7800 48GB (gfx1100, wave32, 64 KiB shared memory per block), a PCIe pair. The release-line wheel was built from `release/1.15.0.amd0` at `5f4ca52780e7199e63377411e2f2f8026323bc5d` (`git ls-remote` tip). No lock taken. **Verdict: pass (`completed`), recorded from the one-GPU runs.** Every run, one GPU and two, is OK. Nothing failed, so nothing needed a rerun alone, and no `test_async` pool-off failure (#16355) occurred. Every `test_hip_alloc_cache` case passed wherever it ran, including `test_peer_access` on two GPUs and the opt-in out-of-memory pair alone on the GPU (3 of 3). **This pair reports peer access supported (`hipDeviceCanAccessPeer` 1 both ways), so it is the PCIe peer-capable case that review round eleven listed as not covered: the ten test_async cases run the copy (the guard does not fire) and pass with values checked.**
+
+### Host, environment, build
+- Dispatcher pin `HIP_VISIBLE_DEVICES=2,3` kept. HIP 2 is PCI bus 35 (`0000:23:00.0`, amd-smi GPU 0), HIP 3 is bus 38 (`0000:26:00.0`, amd-smi GPU 1). The recorded one-GPU runs used `HIP_VISIBLE_DEVICES=2`, the two-GPU runs `2,3`. `amd-smi process -g 0 1` reported "No running processes detected" at the start and end of every run (in each run log). Another fleet job shared the host, pinned to a different GPU (its HIP 0 = amd-smi GPU 2); load average 1 to 6. `ulimit -c 0` on every GPU run.
+- Job venv (Python 3.11.17): `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1100]==10.2.0" "torch[device-gfx1100]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build wheel setuptools jinja2`, then `rocm-sdk init`. `rocm_sdk version` 10.2.0; `import pxr` works (usd-core 26.11).
+- **Environment trap (not the port):** in this job venv `torch.cuda.device_count()` returned 0 although `torch.cuda.is_available()` was True and tensors computed on `cuda:1`. The venv's `venv-base-links/amdsmi.pth` puts the image's ROCm 10.1 `amdsmi` on `sys.path`; torch's amdsmi-based count (`_device_count_amdsmi`) then saw 0 processors once HIP had loaded the 10.2 libraries, and a count of 0 wins over the HIP count. Putting the venv's own 10.2 module first (`PYTHONPATH=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel/share/amd_smi`) gives 2 (or 1 with `HIP_VISIBLE_DEVICES=2`). Every full-suite and `-p` run below set it, so the torch interop tests saw the GPU; the `python -I` runs ignore `PYTHONPATH` and need no torch.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout --detach 5f4ca527`; not shallow. Removed git-lfs's stock `pre-push`, ran `protect-fork`, then `git lfs install --local --skip-repo && git lfs pull`: 67 LFS files, none a pointer file (no file's first 100 bytes contain `git-lfs.github.com/spec`), `git lfs fsck` OK. Local `release-1.15` fetched for `jargon.py --port`; nothing pushed.
+- Build and wheel (`agent_space/v/build.sh <clone> 16 <job>/val/wheel`, under `utils/timeit.sh warp-1.15 compile`, `MAX_JOBS` 16 for the shared host):
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 16 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/val/wheel
+  ```
+  16 HIP compiles, each `--offload-arch=gfx1100` only. `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,276,222 bytes, sha256 `f4420f4abc5391cdf95c2f3d441236b31a2c24a256e741fb5770202e7f3f251b` (gfx1100 only; a host build, not a release asset).
+- Install: `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. Installed `bin/warp.so` (`c7ead28f97c412e7...`), `tests/cuda/test_hip_alloc_cache.py` (`2746281b9eb48a73...`), `tests/cuda/test_async.py` (`522e42d3a3d93a65...`) and `_src/context.py` (`bf5334e3d2dc84e8...`) sha256 equal the tree's; `warp.so.rocm` reads `10.2.0`.
+- Banner and cache: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0"` and `"cuda:1"` : `"AMD Radeon Pro W7800 48GB" (45 GiB, gfx1100, mempool enabled)`, "CUDA peer access: Supported fully (all-directional)". After `wp.init()`, `wp.config.enable_hip_alloc_cache` True and `runtime.is_hip_alloc_cache_enabled` True; `wp.is_peer_access_supported` True both ways. Five alloc/free cycles of one `wp.zeros(1 << 20, float32)` on `cuda:0` returned the same pointer (`0x710a6ca00000`). `get_mempool_release_threshold` 48,301,604,864. A kernel smoke test wrote correct values on both GPUs.
+
+### Runs, one GPU (`HIP_VISIBLE_DEVICES=2`), the recorded result
+Installed wheel; cwd `<job>/val/run`, outside the tree; a new empty `WARP_CACHE_PATH` per run; `agent_space/v/run.sh <label> <vis> <args>` under `utils/timeit.sh warp-1.15 test`; all sequential.
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect`, cache on, first run on this build | **Ran 8185 tests in 828.3 s, OK (skipped=109)** |
+| the same, `WARP_ENABLE_HIP_ALLOC_CACHE=0` | **Ran 8185 tests in 664.2 s, OK (skipped=118)** |
+| the same, cache on, run last | **Ran 8185 tests in 637.5 s, OK (skipped=109)** |
+| `-s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 351.1 s, OK (skipped=15)** |
+| `-p test_texture.py` / `--warp-debug -p test_texture.py` | Ran 139, OK (skipped=1) / Ran 139, OK (skipped=1); `test_texture_closest_wrap_seam_cuda_0` and `test_texture_mipmap_matches_cpu_cuda_0` ok |
+| `-p test_texture.py -k mipmap` with `AMD_LOG_LEVEL=3 AMD_LOG_MASK=1` | Ran 18, OK. `hipMipmappedArrayCreate` 13 of 13, `hipMipmappedArrayGetLevel` 57 of 57, `hipTexObjectCreate` 22 of 22 `hipSuccess`; all 3090 traced calls returned `hipSuccess`. The hardware path is taken. |
+| `-p test_cluster_dim.py` | Ran 18, OK (skipped=9) |
+| `-p test_utils.py` | Ran 84, OK |
+| `-p test_utils.py -k radix_sort`, 3 fresh runs | Ran 25, OK, 3 of 3 |
+| `-p test_streams.py` | Ran 30, OK (skipped=3) |
+| `-p test_bvh.py` / `-p test_mesh_query_aabb.py` | Ran 21, OK / Ran 16, OK |
+| `-p test_large.py`, cache on / off | Ran 17, OK: 69.9 s / 70.1 s |
+| `-p test_async.py`, cache on / off | Ran 2373, OK: 106.3 s / 105.4 s |
+| `-p test_unified_memory.py`, cache on / off | Ran 35, OK (skipped=10) / Ran 35, OK (skipped=10) |
+| `-p test_hip_alloc_cache.py`, cache on | Ran 12, OK (skipped=2: test_oom_recovery opt-in, test_peer_access one GPU) |
+| the same, `WARP_ENABLE_HIP_ALLOC_CACHE=0` | Ran 12, OK (skipped=11, requires the cache) |
+| `python -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache`, cache on / off | Ran 12 OK (skipped=2) / Ran 12 OK (skipped=11); with the cache on the other 10 each `ok`, `test_small_blocks_cuda_0` included |
+| `WARP_TEST_HIP_ALLOC_CACHE_OOM=1 python -I -m unittest -v -k test_oom warp.tests.cuda.test_hip_alloc_cache`, GPU otherwise idle, 3 runs 10 s apart | **Ran 2, OK, 3 of 3**: test_oom_failure_cuda_0 (with the expected `Warp CUDA error 2: out of memory (in function alloc_cache_alloc, warp/native/warp.cu:821)`) and test_oom_recovery_cuda_0 ok each time |
+| `python -I -m warp.examples.optim.example_diffray --device cuda:0 --headless`, 15 s idle before each, order on/off/on/off | exit 0 each: **44.8 / 50.8 / 45.7 / 49.0 s** |
+| texture seam probe (`agent_space/v/scripts/seam.py`, the coordinator's 64-texel `Texture1D`, CLOSEST + WRAP, u*64 = -0.4 -0.1 0.1 0.4 0.6 63.6 64.1 64.4 64.6) | `cuda:0  63 63 0 0 0 63 0 0 0`; `cpu  63 63 63 63 0 63 63 63 0`: both rows as expected |
+
+- **diffray in the suite** (subprocess timing hook `agent_space/v/timing/sitecustomize.py` on `PYTHONPATH`, as in the 97aa34bd run; the installed package was not modified): `optim.example_diffray` on `cuda:0`, `timeout=1200`, rc 0: **69.4 s** cache on (first run), **181.9 s** cache off, **98.9 s** cache on (last run); the cpu case 11.0 to 11.9 s under 600 s. At 97aa34bd: 173.1 / 198.1 / 157.6 s. Alone, the cache is 4 to 5 s faster (45 vs 50 s, as at 97aa34bd: 44.6 to 45.7 vs 48.9 to 50.4 s). The 1200 s limit is far off on gfx1100.
+- **Wall time against this platform's earlier runs:** `b2bb767c` 889.7 s then 669.5 s; `5d567180` 1021.1 s then 624.0 s off and 624.5 s on; `97aa34bd` 855.2 s, 666.8 s off, 665.2 s on. Here 828.3 s (first run on the build), 664.2 s off, 637.5 s on. The first run is slow every time (comgr compile cache, as recorded at 97aa34bd). Cache on and off are within this host's spread (624 to 670 s).
+- **Memory-related results:** none. No `Insufficient free memory` skip in any full suite (all four `test_copy_large_stride_*` ran and passed in each), no out-of-memory line except the one test_oom_failure expects.
+- Skips: 109 cache on and 118 cache off, the same as at 97aa34bd; the suite gained one test (`test_texture_closest_wrap_seam`, 8185 against 8184), which runs. The debug tile run's 15 skips are MathDx (10) and five 64 KiB shared-memory skips, as before.
+- `Warp CUDA error` lines: 13 per cache-on full suite (7 error 906, 3 error 719, 2 error 1, 1 error 2 from test_oom_failure), 12 in the cache-off suite (no error 2): the expected set, identical to 97aa34bd. test_streams prints its 7 expected 906 lines; the debug tile run, test_large, test_async and test_unified_memory print none. No error 700, traceback or segfault in any log.
+- 1.15 items, all `ok` on cuda_0 in each of the three full suites: `test_texture_mipmap_matches_cpu_cuda_0` and `test_texture_closest_wrap_seam_cuda_0`; the 8 radix-sort `*bit_range*` cases; the four GH-2181 tiled-query tests (`test_tile_bvh_query_aabb_dense`, `test_tile_mesh_query_aabb_dense`, `test_bvh_query_ray_tiled`, `test_mesh_query_aabb_tiled`); test_streams.
+- C++ examples: not run; the earlier gfx1100 validators of this line did not run them. `test_large` is clean (the watch applies to gfx942).
+
+### Runs, two GPUs (`HIP_VISIBLE_DEVICES=2,3`, peer access supported both ways, never enabled by the tests' defaults)
+
+| run | result |
+|---|---|
+| `-p test_peer.py` | Ran 5, OK (skipped=1: `test_peer_access_exceptions_unsupported`, "Requires devices without peer access support"); **`test_peer_access` ok**, `test_peer_access_self_cuda_0/1` ok |
+| `-p test_multigpu.py` | Ran 5, OK (skipped=2: `test_multigpu_pingpong{,_streams}`, "Peer-to-Peer transfers not supported", upstream's `check_p2p()` IOMMU guard, `/sys/class/iommu` has `ivhd0`, `ivhd1`); nesting, scoped_device, set_device ok |
+| test_multigpu with `check_p2p` forced True (`agent_space/v/scripts/pingpong.py`) | Ran 5, OK; **`test_multigpu_pingpong` and `test_multigpu_pingpong_streams` ok** |
+| `-p test_unified_memory.py` | Ran 54, OK (skipped=12) |
+| `-p test_hip_alloc_cache.py` / `python -I -m unittest -v warp.tests.cuda.test_hip_alloc_cache` | Ran 22, OK (skipped=2: test_oom_recovery_cuda_0/1 opt-in) each; **`test_peer_access` ok** |
+| `-p test_async.py` | **Ran 3533, OK (177.8 s)** |
+| the ten no-peer cases by name (`python -I -m unittest -v -k <each> warp.tests.cuda.test_async`) | **Ran 10, OK**: on this peer-capable PCIe pair the guard does not fire, so each copies and checks values |
+| `-p test_sparse.py` | Ran 89, OK (skipped=1); **the padded-BSR capture tests ok on cuda_1**: `test_padded_bsr_capture_triplets_and_overflow_cuda_1` (and the other `test_padded_bsr_capture_*_cuda_1`) |
+| `-p test_apic.py` | Ran 195, OK (skipped=14); `test_capture_padded_bsr_transpose_rebuilds_offsets_cuda_1` and `test_capture_with_padded_bsr_transpose_cuda_1` ok |
+| `-p test_fem_integrate.py` | Ran 27, OK (skipped=1); `test_padded_sparse_assembly_cuda_1` ok |
+| `-p test_graph.py` | Ran 76, OK (skipped=13) |
+| `-p test_texture.py` | Ran 218, OK (skipped=1) |
+
+Every two-GPU result matches the expectations for a peer-capable pair. The only `Warp CUDA error` lines are the two expected error 2 lines of test_oom_failure_cuda_0/1. No segfault or traceback. The debug tile run was not repeated with two GPUs (known gfx942 hang, V3, not for this round).
+
+### Gates
+- CUDA no-regression gate: "CUDA compile check (mi355), 83e92257" covers the native code of this head (5f4ca527 is Python-only); not repeated.
+- `python3 utils/jargon.py --port warp-1.15`: clean (full clone).
+- Documentation: `docs/user_guide/installation.rst` documents the ROCm wheel (with the AMD package index) and the source build; `docs/deep_dive/allocators.rst` (`.. _hip_alloc_cache:`) documents the cache.
+- Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` is empty, and HEAD is `5f4ca527`.
+- Process hygiene: PIDs recorded in `agent_space/v/logs/pids.txt` (batch wrappers 771936 and 813398, the real PIDs after `setsid`); every process exited on its own, nothing was killed. Kernel caches deleted after each run.
