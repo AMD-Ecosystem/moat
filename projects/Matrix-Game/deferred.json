@@ -29,10 +29,17 @@
       "refs": [
         "projects/Matrix-Game/notes.md"
       ],
-      "status": "open",
+      "status": "superseded",
       "upstream_issue": null,
       "created_at": "2026-11-24T02:03:58Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "superseded",
+        "reason": "Verified 2026-12-03 on rx7900 gfx1100 with torch 2.15.0+rocm10.2.0 (AOTriton 0.14.1): FLASH/EFFICIENT refuse head dims > 256, default SDPA falls back to MATH with no HIP error; the torch 2.12 repro (bf16, 3520x384) runs; Matrix-Game-3 Wan2.2 VAE AttentionBlock at 512/640/1024 and a full encode+decode are bit-identical to forced MATH. Fleet job rx7900-20261203-143113-sdpa-gfx11-cap.",
+        "by": "jeffdaily",
+        "at": "2026-12-03T22:42:14Z",
+        "superseded_by": "https://github.com/pytorch/pytorch/pull/194280"
+      }
     }
   ]
 }
