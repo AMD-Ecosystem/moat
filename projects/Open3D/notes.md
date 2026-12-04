@@ -1970,3 +1970,7 @@ Examples from the default build, no GPU: Parallelism.exe runs and exits 0; Octre
 
 CUDA no-regression gate: recorded passing at this head (nvcc check above); not repeated on Windows.
 Content gates: `python utils/jargon.py --port Open3D` shows only the 2 known 'fault-class' hits in published 73a209622; none in this round's commits. docs/compilation.rst carries the clang-cl Windows HIP section.
+
+## Review 2026-12-04 (windows-gfx1151, reviewer): no-delta pass at bee3129d7
+
+review-passed at `bee3129d781a008015e6d70afd98b85789270c10` (moat-fix-7509). A dev-line porter (job mi355-20261204-095803-devline-open3d) took the work lock at 18:01Z, after jeff approved this round on https://github.com/AMD-Ecosystem/Open3D/pull/1; by jeff's ruling (2026-12-04) it was stopped before any edit or push and released the lock as `delta-ported` with head unchanged. Delta since the last review (62846be9, reviewed_sha bee3129d7): none. `git ls-remote` origin moat-fix-7509 = bee3129d7, `git diff bee3129d7 origin/moat-fix-7509` empty, head_sha = reviewed_sha. Every validation at bee3129d7 stands. The deferred features (open3d-slabhash, open3d-npp, open3d-ml-ops) restart as the next fix round on the merged moat-port tip.
