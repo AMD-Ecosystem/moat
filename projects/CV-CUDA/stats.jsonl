@@ -184,3 +184,11 @@
 {"kind":"phase","ts":"2026-12-04T18:14:00Z","phase":"compile","seconds":197.433,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261204-095800-devline-cv-cuda/moat/projects/CV-CUDA/src/build-hip -j192 -- -k 0"}
 {"kind":"phase","ts":"2026-12-04T18:18:20Z","phase":"compile","seconds":198.686,"exit":127,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261204-095800-devline-cv-cuda/moat/projects/CV-CUDA/src/build-hip -j192 -- -k 0"}
 {"kind":"phase","ts":"2026-12-04T18:30:29Z","phase":"test","seconds":481.841,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-095800-devline-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system"}
+{"kind":"session","ts":"2026-12-04T18:43:23Z","epoch":1796409803.674301,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-04T18:50:07Z","phase":"cuda-compile","seconds":317.3,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/base/build-cuda -j24 -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T18:50:08Z","phase":"cuda-compile","seconds":318.366,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/head/build-cuda -j24 -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T18:50:28Z","phase":"cuda-compile","seconds":3.381,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/head/build-cuda -j24 -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T18:50:39Z","phase":"cuda-compile","seconds":13.69,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/base/build-cuda -j24 -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T18:51:00Z","phase":"cuda-compile","seconds":12.294,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/base/build-cuda -j24 -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T18:51:00Z","phase":"cuda-compile","seconds":12.537,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/head/build-cuda -j24 -- -k 0"}
+{"kind":"session","ts":"2026-12-04T18:59:34Z","epoch":1796410774.253403,"event":"end","platform":"linux-gfx950"}
