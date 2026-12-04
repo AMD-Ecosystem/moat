@@ -3066,3 +3066,17 @@ python -m pytest -q --durations=0 --flake-finder --flake-runs=5 tests/cvcuda/pyt
 - Revalidation on every platform at `f5b1b521` (the delta is a test helper; on 100 MHz devices the generated kernel source is byte-identical to `122417f9`).
 
 State: project -> `delta-ported` at `f5b1b521` (lock released); the reviewer reviews `122417f9..f5b1b521`, then every platform revalidates.
+
+## Review 2026-12-04 (d) (reviewer, linux-gfx942; delta `122417f9..f5b1b521` on moat-fix-293)
+
+Verdict: **review-passed** at `f5b1b521`. No findings. The delta is one commit, `f5b1b521`, which changes only `tests/cvcuda/python/cvcuda_test_utils.py` (+8/-2): `spin_kernel_source()` now derives the `wall_clock64()` multiplier from `hipDeviceAttributeWallClockRate` and no longer assumes 100 MHz. That closes gfx90a finding F4.
+
+Checks (fact-checked inline):
+- Attribute id: `10017` is `hipDeviceAttributeWallClockRate` in the SDK header (`hipDeviceAttributeAmdSpecificBegin` = 10000 + 17). A probe on this GPU confirms it: `agent_space/clk/clk.hip`, built with hipcc `--offload-arch=gfx942` from the ROCm 10.1 pip SDK, `HIP_VISIBLE_DEVICES=1`, `ulimit -c 0`, printed `gfx942:sramecc+:xnack- enum=10017 rate(enum)=100000 rate(10017)=100000`.
+- Multiplier on this GPU: `max(1, 2_000_000 // 100000)` = 20, the same value as before, so on gfx942 the generated kernel source is byte-identical to `122417f9`. Spin durations with the derived scale: 2e8 cycles took 0.100 s and 2e9 cycles took 1.002 s, matching the ~2 GHz target. The gfx90a evidence (rate 25000, scale 80, 2e9 cycles in 1.000 s, read through CuPy's `deviceGetAttribute`) is in Porter response 2026-12-04 (c). CuPy is not installed on this host, so the CuPy passthrough was not re-run here.
+- CUDA path: unchanged. The function still returns the source untouched when `cupy.cuda.runtime.is_hip` is false, and the attribute query sits after that return. `import cupy` comes before the check, as it already did at `122417f9`.
+- Callers: every `spin_kernel_source` call site (8 test modules, including the subprocess preludes in `test_resourceguard.py` and `test_free_threading_acceptance.py`) passes source through this one function, so all of them pick up the fix. No call site hard-codes its own multiplier.
+- Commit hygiene: the title is 58 chars with `[ROCm]` (the change is HIP-only). The body states the rationale, discloses AI assistance and has a fenced Test Plan. No Co-Authored-By or noreply trailer. `python3 utils/jargon.py --port CV-CUDA` gives only the known published `b623dffa` hit. The fork clone is clean (`status --porcelain --untracked-files=no` is empty).
+- Lesson "the `wall_clock64()` rate differs between AMD GPUs": accurate. `platform-limits.md:72-74` already gives the attribute advice. The 25 MHz gfx90a rate and the 100 MHz gfx942 rate are measured (this probe and the gfx90a validation), and the 100 MHz gfx1100 rate is in the gfx1100 record (notes line "wall_clock64() runs at a constant 100 MHz").
+
+Still owed for this round: the nvcc compile of the CUDA path at `f5b1b521` on an NVIDIA host (this host has no nvcc), and revalidation on every platform at `f5b1b521`.
