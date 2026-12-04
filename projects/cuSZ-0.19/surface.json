@@ -1,0 +1,729 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "54d70da7ab87",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "codec/fzg/src/fzg_kernel.cu",
+      "codec/hf/src/_future/block_scan.cuh",
+      "codec/hf/src/_future/hfr-pbk.cuh",
+      "codec/hf/src/_future/hfr_incomp_fb.cuh",
+      "codec/hf/src/_future/scan_lookback.cuh",
+      "codec/hf/src/compile/hf_kernels.cu",
+      "codec/hf/src/compile/hfr-pbkc_1ki.cu",
+      "codec/hf/src/compile/hfr-pbkc_2ki.cu",
+      "codec/hf/src/compile/hfr-pbkc_4ki_a.cu",
+      "codec/hf/src/compile/hfr-pbkc_4ki_b.cu",
+      "codec/hf/src/compile/hfr-pbkgo_1ki.cu",
+      "codec/hf/src/compile/hfr-pbkgo_2ki.cu",
+      "codec/hf/src/compile/hfr-pbkgo_4ki.cu",
+      "codec/hf/src/compile/hfr-v4_1ki.cu",
+      "codec/hf/src/compile/hfr-v4_2ki.cu",
+      "codec/hf/src/compile/hfr-v4_4ki.cu",
+      "codec/hf/src/compile/hfr_1ki.cu",
+      "codec/hf/src/compile/hfr_concat.cu",
+      "codec/hf/src/compile/hfr_encode_1ki.cu",
+      "codec/hf/src/compile/hfr_encode_2ki.cu",
+      "codec/hf/src/compile/hfr_encode_4ki.cu",
+      "codec/hf/src/compile/hist_generic.cu",
+      "codec/hf/src/compile/histsp.cu",
+      "codec/hf/src/hf_buf_dummy.cu",
+      "codec/hf/src/hfd26.cu",
+      "codec/hf/src/hfr-pbk_decoder.cu",
+      "codec/hf/src/hfr-pbkc.cuh",
+      "codec/hf/src/hfr-pbkgo.cuh",
+      "codec/hf/src/hfr_concat.cuh",
+      "codec/hf/src/hfr_encode.cuh",
+      "codec/hf/src/hfr_pick_book.cu",
+      "codec/hf/src/hist_generic.cu",
+      "example/src/bin_phf.cc",
+      "example/src/ex_common.cuh",
+      "portable/include/macro/c_cu2hip_1_fix_primitives.h",
+      "portable/include/mem/atomics.cuh",
+      "portable/include/mem/cxx_v.cuh",
+      "portable/include/mem/cxx_vtype.cuh",
+      "portable/include/mem/view.cuh",
+      "portable/src/utils/rand.cu.cc",
+      "portable/test/test_pool.cu",
+      "psz/include/_future/warp_top1.cuh",
+      "psz/src/book/pbk25_r128_d.cu",
+      "psz/src/book/pbk25_r128_d.cuh",
+      "psz/src/buf_comp_dummy.cu",
+      "psz/src/cli/verinfo.cu",
+      "psz/src/cli/verinfo_nv.cu",
+      "psz/src/compile/cast.cu",
+      "psz/src/compile/lrz_c.cu",
+      "psz/src/compile/lrz_x.cu",
+      "psz/src/compile/spl_y24_c_u1.cu",
+      "psz/src/compile/spl_y24_c_u2.cu",
+      "psz/src/compile/spl_y24_c_u4.cu",
+      "psz/src/compile/spl_y24_x_u1.cu",
+      "psz/src/compile/spl_y24_x_u2.cu",
+      "psz/src/compile/spl_y24_x_u4.cu",
+      "psz/src/compile/spl_y25_c_u1.cu",
+      "psz/src/compile/spl_y25_c_u2.cu",
+      "psz/src/compile/spl_y25_c_u4.cu",
+      "psz/src/compile/spl_y25_x_u1.cu",
+      "psz/src/compile/spl_y25_x_u2.cu",
+      "psz/src/compile/spl_y25_x_u4.cu",
+      "psz/src/compile/spvn.cu",
+      "psz/src/kernel/blk_fb.cuh",
+      "psz/src/kernel/cast.cu",
+      "psz/src/kernel/lrz_c.cuh",
+      "psz/src/kernel/lrz_x.cuh",
+      "psz/src/kernel/rle.cuh",
+      "psz/src/kernel/spl_y24.cuh",
+      "psz/src/kernel/spl_y24_c.cuh",
+      "psz/src/kernel/spl_y24_x.cuh",
+      "psz/src/kernel/spl_y25.cuh",
+      "psz/src/kernel/spl_y25_c.cuh",
+      "psz/src/kernel/spl_y25_x.cuh",
+      "psz/src/kernel/spvn.cu",
+      "py_ext/src/compressor.cu",
+      "test/src/test_identical2.cu",
+      "test/src/test_l1_compact.cu",
+      "test/src/test_mem_unique.cu",
+      "test/src/test_spv.cu",
+      "test/src/tgpu.cu",
+      "test/src/tune_histsp.cu",
+      "utils/src/compile/assess-f4.cu",
+      "utils/src/compile/assess-f8.cu",
+      "utils/src/compile/calc_err-f4.cu",
+      "utils/src/compile/calc_err-f8.cu",
+      "utils/src/compile/extrema-fp.cu",
+      "utils/src/compile/extrema-si.cu",
+      "utils/src/compile/extrema-ui.cu",
+      "utils/src/compile/maxerr-all.cu",
+      "utils/src/compile/viewer-all.cu",
+      "utils/src/extrema.cuh",
+      "utils/src/identical.cu",
+      "utils/src/identical.dpl.cpp"
+    ],
+    "markers": {
+      "kernel": 45,
+      "device_code": 279,
+      "launch": 48,
+      "warp_intrinsic": 36,
+      "driver_api": 2
+    },
+    "libraries": {
+      "thrust": 23,
+      "cupti": 4,
+      "curand": 9
+    }
+  },
+  "components": [
+    {
+      "id": "example:batch_run",
+      "kind": "example",
+      "where": "example/cmake/cuda-example.cmake"
+    },
+    {
+      "id": "example:bin_fzgcodec",
+      "kind": "example",
+      "where": "example/cmake/cuda-example.cmake"
+    },
+    {
+      "id": "example:bin_hf",
+      "kind": "example",
+      "where": "example/cmake/sycl-example.cmake"
+    },
+    {
+      "id": "example:bin_hist",
+      "kind": "example",
+      "where": "example/cmake/sycl-example.cmake"
+    },
+    {
+      "id": "example:bin_pred1",
+      "kind": "example",
+      "where": "example/cmake/cuda-example.cmake"
+    },
+    {
+      "id": "example:demo_capi_dp",
+      "kind": "example",
+      "where": "example/cmake/sycl-example.cmake"
+    },
+    {
+      "id": "example:demo_cuda_v2",
+      "kind": "example",
+      "where": "example/cmake/cuda-example.cmake"
+    },
+    {
+      "id": "executable:cusz-bin",
+      "kind": "executable",
+      "where": "cmake/cuda.cmake"
+    },
+    {
+      "id": "executable:dpsz-bin",
+      "kind": "executable",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:cusz",
+      "kind": "library",
+      "where": "cmake/cuda.cmake"
+    },
+    {
+      "id": "library:dpsz",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:eval_cu",
+      "kind": "library",
+      "where": "utils/CMakeLists.txt"
+    },
+    {
+      "id": "library:eval_seq",
+      "kind": "library",
+      "where": "utils/CMakeLists.txt"
+    },
+    {
+      "id": "library:eval_viewer_cu",
+      "kind": "library",
+      "where": "utils/CMakeLists.txt"
+    },
+    {
+      "id": "library:ex_utils",
+      "kind": "library",
+      "where": "example/cmake/sycl-example.cmake"
+    },
+    {
+      "id": "library:example_utils2",
+      "kind": "library",
+      "where": "example/cmake/cuda-example.cmake"
+    },
+    {
+      "id": "library:lc_gen",
+      "kind": "library",
+      "where": "cmake/cuda.cmake"
+    },
+    {
+      "id": "library:phf_cu",
+      "kind": "library",
+      "where": "codec/hf/CMakeLists.txt"
+    },
+    {
+      "id": "library:psz_comp_cuda",
+      "kind": "library",
+      "where": "py_ext/CMakeLists.txt"
+    },
+    {
+      "id": "library:psz_cu_core",
+      "kind": "library",
+      "where": "cmake/cuda.cmake"
+    },
+    {
+      "id": "library:psz_cu_mem",
+      "kind": "library",
+      "where": "cmake/cuda.cmake"
+    },
+    {
+      "id": "library:psz_cu_utils",
+      "kind": "library",
+      "where": "cmake/cuda.cmake"
+    },
+    {
+      "id": "library:psz_seq_core",
+      "kind": "library",
+      "where": "cmake/cuda.cmake"
+    },
+    {
+      "id": "library:pszcomp_dp",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:pszhf_dp",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:pszhfbook_seq",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:pszkernel_dp",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:pszkernel_seq",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:pszmem",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:pszspv_dp",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "library:psztest_utils_dp",
+      "kind": "library",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "library:pszutils_seq",
+      "kind": "library",
+      "where": "cmake/sycl.cmake"
+    },
+    {
+      "id": "option:BUILD_SHARED_LIBS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "prefer shared libaries"
+    },
+    {
+      "id": "option:EVAL",
+      "kind": "option",
+      "where": "utils/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "build CUDA eval implementations (requires full psz tree)"
+    },
+    {
+      "id": "option:PSZ_ACTIVATE_LC",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "build LC as a submodule"
+    },
+    {
+      "id": "option:PSZ_BUILD_EXAMPLES",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "build example codes"
+    },
+    {
+      "id": "option:PSZ_BUILD_PYBINDING",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "enable Python binding for specific backend"
+    },
+    {
+      "id": "test:arg_builder",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:check_in",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:decomp_lrz_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:histsp_cu",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:histsp_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:kv_binder",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:kv_parse",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:l1_compact",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:l2_cudaproto",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:l3_cuda_pred",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:lrz_seq",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:lrzsp_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:mem_plan",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:mem_unique",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:module",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:portable_${name}",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:portable_pool",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:spv_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:stat_identical1",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:stat_identical2",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:stat_max_error",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:statfn",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:str2num",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:tcpu",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_${name}",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:test_decomp_lrz_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_hf_cpu_serial_codebook",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_hf_revisit_altcode",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_hfd26_fused",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_hfd26_fused_vs_two_kernel",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_hfr",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_hfserial",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_histsp_cu",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_histsp_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_iterative_reuse",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_l1_compact",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_l2_cudaproto",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_l3_cuda_pred",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_lrz_seq",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_lrzsp_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_mem_unique",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_module",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_pool",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:test_single_symbol",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_spv_dp",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_stat_identical1",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_stat_identical2",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_stat_max_error",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:test_tcpu",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_tgpu",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:test_zigzag",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "test:tgpu",
+      "kind": "test",
+      "where": "test/cmake/sycl-test.cmake"
+    },
+    {
+      "id": "test:val_eq",
+      "kind": "test",
+      "where": "portable/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:zigzag",
+      "kind": "test",
+      "where": "test/cmake/cuda-test.cmake"
+    },
+    {
+      "id": "python:psz",
+      "kind": "python-package",
+      "where": "py_ext/psz, py_ext/CMakeLists.txt (nanobind _psz_comp); test py_ext/test/test_compressor.py",
+      "added_by": "planner"
+    },
+    {
+      "id": "artifact:wheel-linux-x86_64",
+      "kind": "artifact",
+      "where": "py_ext/pyproject.toml; psz-0.19.1+rocm10.2.0 cp310-cp313 manylinux x86_64, all ROCm 10.2 Linux targets (release-line ruling 2026-12-03)",
+      "added_by": "planner"
+    },
+    {
+      "id": "artifact:wheel-windows-amd64",
+      "kind": "artifact",
+      "where": "py_ext/pyproject.toml; psz-0.19.1+rocm10.2.0 cp310-cp313 win_amd64 (ruling: Windows for every project without a Windows waiver; see plan Q3)",
+      "added_by": "planner"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [
+    {
+      "id": "example:demo_capi_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "executable:dpsz-bin",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:dpsz",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:ex_utils",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszcomp_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszhf_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszhfbook_seq",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszkernel_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszkernel_seq",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszmem",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszspv_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:psztest_utils_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "library:pszutils_seq",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:decomp_lrz_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:histsp_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:l2_cudaproto",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:l3_cuda_pred",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:lrzsp_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:spv_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:tcpu",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_decomp_lrz_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_histsp_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_l2_cudaproto",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_l3_cuda_pred",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_lrzsp_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_spv_dp",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_tcpu",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:test_tgpu",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:tgpu",
+      "reason": "SYCL/oneAPI (dpsz) backend, built only with PSZ_BACKEND=SYCL; not CUDA code and untouched by the HIP port"
+    },
+    {
+      "id": "test:histsp_cu",
+      "reason": "tuning harness test/src/tune_histsp.cu: upstream's own CUDA build of it is broken (calls GPU_histogram_generic<T> as a constructor); the dev line excludes it on HIP (test/cmake/cuda-test.cmake `if(NOT PSZ_TEST_HIP)`), not a correctness gate"
+    },
+    {
+      "id": "test:test_histsp_cu",
+      "reason": "tuning harness test/src/tune_histsp.cu: upstream's own CUDA build of it is broken (calls GPU_histogram_generic<T> as a constructor); the dev line excludes it on HIP (test/cmake/cuda-test.cmake `if(NOT PSZ_TEST_HIP)`), not a correctness gate"
+    }
+  ],
+  "owed": [],
+  "removed_from_floor": []
+}
