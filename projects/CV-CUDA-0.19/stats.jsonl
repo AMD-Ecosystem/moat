@@ -5,3 +5,7 @@
 {"kind":"phase","ts":"2026-12-04T07:30:08Z","phase":"compile","seconds":306.59,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}
 {"kind":"phase","ts":"2026-12-04T07:30:17Z","phase":"test","seconds":1.763,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip/bin/cvcuda_test_unit"}
 {"kind":"phase","ts":"2026-12-04T07:30:20Z","phase":"test","seconds":2.797,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip/bin/nvcv_test_cudatools_system"}
+{"kind":"phase","ts":"2026-12-04T07:33:31Z","phase":"compile","seconds":40.007,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}
+{"kind":"phase","ts":"2026-12-04T07:34:01Z","phase":"compile","seconds":12.521,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}
+{"kind":"phase","ts":"2026-12-04T07:47:38Z","phase":"compile","seconds":311.274,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}
+{"kind":"phase","ts":"2026-12-04T07:52:54Z","phase":"compile","seconds":9.177,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}

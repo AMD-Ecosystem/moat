@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "hip-stream-getflags-legacy-null",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, gfx942, amdgpu 6.16.13): hipStreamGetFlags, hipStreamGetPriority and hipStreamGetDevice segfault when passed hipStreamLegacy ((hipStream_t)1), and hipStreamGetFlags(nullptr) returns hipErrorInvalidValue; CUDA accepts both default-stream handles. Standalone reproducer in CV-CUDA-0.19 notes (Porting 2026-12-04). Worked around in the port (Stream.cpp skips the check for the two handles on HIP); upstream issue draft for jeff.",
+      "refs": [
+        "projects/CV-CUDA-0.19/notes.md#porting-2026-12-04-porter-linux-gfx942"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-04T07:53:31Z",
+      "decided": null
+    }
+  ]
+}
