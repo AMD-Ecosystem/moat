@@ -1,0 +1,427 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "3c06df7feb75",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "bench/cpp/BenchClockProbe.cu",
+      "bench/cpp/BenchFillKernels.cu",
+      "src/cvcuda/include/cvcuda/cuda_tools/ArrayWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/Atomics.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/BorderVarShapeWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/BorderWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/DropCast.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/FullTensorWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/HalfTypes.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/ImageBatchVarShapeWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/InterpolationVarShapeWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/InterpolationWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/MathOps.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/MathWrappers.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/RangeCast.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/SaturateCast.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/StaticCast.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/TensorBatchWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/TensorWrap.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/TypeTraits.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/detail/MathWrappersImpl.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/detail/RangeCastImpl.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/detail/SaturateCastImpl.hpp",
+      "src/cvcuda/include/cvcuda/cuda_tools/math/LinAlg.hpp",
+      "src/cvcuda/priv/AdjustColorCommon.cuh",
+      "src/cvcuda/priv/BilateralFilterCommon.cuh",
+      "src/cvcuda/priv/ChannelAxisCommon.cuh",
+      "src/cvcuda/priv/ChannelCopy.cu",
+      "src/cvcuda/priv/ElementStreamCommon.cuh",
+      "src/cvcuda/priv/FilterCommon.cuh",
+      "src/cvcuda/priv/JpegDistortionMath.hpp",
+      "src/cvcuda/priv/LabColorConversion.cuh",
+      "src/cvcuda/priv/OpAdaptiveThreshold.cu",
+      "src/cvcuda/priv/OpAdjustContrast.cu",
+      "src/cvcuda/priv/OpAdjustHue.cu",
+      "src/cvcuda/priv/OpAdjustSaturation.cu",
+      "src/cvcuda/priv/OpAdjustSharpness.cu",
+      "src/cvcuda/priv/OpAdvCvtColor.cu",
+      "src/cvcuda/priv/OpAutoContrast.cu",
+      "src/cvcuda/priv/OpAverageBlur.cu",
+      "src/cvcuda/priv/OpBilateralFilter.cu",
+      "src/cvcuda/priv/OpBndBox.cu",
+      "src/cvcuda/priv/OpBoxBlur.cu",
+      "src/cvcuda/priv/OpBrightnessContrast.cu",
+      "src/cvcuda/priv/OpCLAHE.cu",
+      "src/cvcuda/priv/OpCenterCrop.cu",
+      "src/cvcuda/priv/OpChannelReorder.cu",
+      "src/cvcuda/priv/OpColorTwist.cu",
+      "src/cvcuda/priv/OpComposite.cu",
+      "src/cvcuda/priv/OpConv2D.cu",
+      "src/cvcuda/priv/OpConvertTo.cu",
+      "src/cvcuda/priv/OpCopyMakeBorder.cu",
+      "src/cvcuda/priv/OpCropFlipNormalizeReformat.cu",
+      "src/cvcuda/priv/OpCustomCrop.cu",
+      "src/cvcuda/priv/OpCvtColor.cu",
+      "src/cvcuda/priv/OpErase.cu",
+      "src/cvcuda/priv/OpEraseRegion.cu",
+      "src/cvcuda/priv/OpFindHomography.cu",
+      "src/cvcuda/priv/OpFindHomography.hpp",
+      "src/cvcuda/priv/OpFlip.cu",
+      "src/cvcuda/priv/OpGammaContrast.cu",
+      "src/cvcuda/priv/OpGaussian.cu",
+      "src/cvcuda/priv/OpGaussianNoise.cu",
+      "src/cvcuda/priv/OpGaussianNoise.hpp",
+      "src/cvcuda/priv/OpHQResize.cu",
+      "src/cvcuda/priv/OpHQResize2D.cu",
+      "src/cvcuda/priv/OpHQResize3D.cu",
+      "src/cvcuda/priv/OpHQResizeBatchWrap.cuh",
+      "src/cvcuda/priv/OpHQResizeFilter.cuh",
+      "src/cvcuda/priv/OpHQResizeKernel.cuh",
+      "src/cvcuda/priv/OpHQResizePlanar.cuh",
+      "src/cvcuda/priv/OpHistogram.cu",
+      "src/cvcuda/priv/OpHistogramEq.cu",
+      "src/cvcuda/priv/OpInpaint.cu",
+      "src/cvcuda/priv/OpInvert.cu",
+      "src/cvcuda/priv/OpJointBilateralFilter.cu",
+      "src/cvcuda/priv/OpJpegCompressionDistortion.cu",
+      "src/cvcuda/priv/OpLabel.cu",
+      "src/cvcuda/priv/OpLaplacian.cu",
+      "src/cvcuda/priv/OpMedianBlur.cu",
+      "src/cvcuda/priv/OpMinAreaRect.cu",
+      "src/cvcuda/priv/OpMinMaxLoc.cu",
+      "src/cvcuda/priv/OpMorphology.cu",
+      "src/cvcuda/priv/OpNonMaximumSuppression.cu",
+      "src/cvcuda/priv/OpNormalize.cu",
+      "src/cvcuda/priv/OpOSD.cu",
+      "src/cvcuda/priv/OpPadAndStack.cu",
+      "src/cvcuda/priv/OpPairwiseMatcher.cu",
+      "src/cvcuda/priv/OpPillowResize.cu",
+      "src/cvcuda/priv/OpPosterize.cu",
+      "src/cvcuda/priv/OpRandomResizedCrop.cu",
+      "src/cvcuda/priv/OpReformat.cu",
+      "src/cvcuda/priv/OpRemap.cu",
+      "src/cvcuda/priv/OpResize.cu",
+      "src/cvcuda/priv/OpResizeCropConvertReformat.cu",
+      "src/cvcuda/priv/OpRotate.cu",
+      "src/cvcuda/priv/OpSIFT.cu",
+      "src/cvcuda/priv/OpSolarize.cu",
+      "src/cvcuda/priv/OpStackKernels.cu",
+      "src/cvcuda/priv/OpThreshold.cu",
+      "src/cvcuda/priv/OpTvResize.cu",
+      "src/cvcuda/priv/OpWarpAffine.cu",
+      "src/cvcuda/priv/OpWarpPerspective.cu",
+      "src/cvcuda/priv/OsdRenderer.cu",
+      "src/cvcuda/priv/PhotometricBound.cuh",
+      "src/cvcuda/priv/PixelLayoutCommon.cuh",
+      "src/cvcuda/priv/ResizeTapCommon.cuh",
+      "src/cvcuda/priv/SameShapeCommon.cuh",
+      "src/cvcuda/priv/WarpCommon.cuh",
+      "src/cvcuda/priv/WarpPerspectiveAccess.hpp",
+      "src/cvcuda/priv/WarpSampleCommon.cuh",
+      "src/nvcv/src/include/nvcv/detail/CudaFwd.h",
+      "src/nvcv/src/priv/Image.cpp",
+      "src/nvcv/util/Compiler.hpp",
+      "tests/cvcuda/free_threading_probe/FreeThreadingProbe.cpp",
+      "tests/cvcuda/system/ChannelCopyTestUtils.hpp",
+      "tests/cvcuda/system/GaussianNoiseUtils.cu",
+      "tests/cvcuda/system/GaussianNoiseUtils.cuh",
+      "tests/nvcv_types/cudatools_system/DeviceAtomics.cu",
+      "tests/nvcv_types/cudatools_system/DeviceBorderVarShapeWrap.cu",
+      "tests/nvcv_types/cudatools_system/DeviceBorderWrap.cu",
+      "tests/nvcv_types/cudatools_system/DeviceFullTensorWrap.cu",
+      "tests/nvcv_types/cudatools_system/DeviceImageBatchVarShapeWrap.cu",
+      "tests/nvcv_types/cudatools_system/DeviceInterpolationVarShapeWrap.cu",
+      "tests/nvcv_types/cudatools_system/DeviceInterpolationWrap.cu",
+      "tests/nvcv_types/cudatools_system/DeviceMathWrappers.cu",
+      "tests/nvcv_types/cudatools_system/DeviceSaturateCast.cu",
+      "tests/nvcv_types/cudatools_system/DeviceTensorBatchWrap.cu",
+      "tests/nvcv_types/cudatools_system/DeviceTensorBatchWrap.hpp",
+      "tests/nvcv_types/cudatools_system/DeviceTensorWrap.cu"
+    ],
+    "markers": {
+      "texture": 3,
+      "device_code": 1322,
+      "kernel": 453,
+      "launch": 649,
+      "warp_intrinsic": 103
+    },
+    "libraries": {
+      "cub": 16,
+      "cublas": 2,
+      "cusolver": 81,
+      "curand": 78,
+      "cupti": 8
+    }
+  },
+  "components": [
+    {
+      "id": "library:cvcuda",
+      "kind": "library",
+      "where": "src/cvcuda/CMakeLists.txt"
+    },
+    {
+      "id": "library:cvcuda_bench_device_utils",
+      "kind": "library",
+      "where": "bench/cpp/CMakeLists.txt"
+    },
+    {
+      "id": "library:cvcuda_free_threading_probe",
+      "kind": "library",
+      "where": "tests/cvcuda/free_threading_probe/CMakeLists.txt"
+    },
+    {
+      "id": "library:cvcuda_nvtx_probe",
+      "kind": "library",
+      "where": "tests/cvcuda/nvtx_probe/CMakeLists.txt"
+    },
+    {
+      "id": "library:cvcuda_priv",
+      "kind": "library",
+      "where": "src/cvcuda/priv/CMakeLists.txt"
+    },
+    {
+      "id": "library:cvcuda_python_common",
+      "kind": "library",
+      "where": "python/common/CMakeLists.txt"
+    },
+    {
+      "id": "library:cvcuda_util",
+      "kind": "library",
+      "where": "src/cvcuda/util/CMakeLists.txt"
+    },
+    {
+      "id": "library:nvcv_test_main",
+      "kind": "library",
+      "where": "tests/CMakeLists.txt"
+    },
+    {
+      "id": "library:nvcv_types",
+      "kind": "library",
+      "where": "src/nvcv/src/CMakeLists.txt"
+    },
+    {
+      "id": "library:nvcv_types_priv",
+      "kind": "library",
+      "where": "src/nvcv/src/priv/CMakeLists.txt"
+    },
+    {
+      "id": "library:nvcv_util_compat",
+      "kind": "library",
+      "where": "src/nvcv/util/CMakeLists.txt"
+    },
+    {
+      "id": "library:nvcv_util_sanitizer",
+      "kind": "library",
+      "where": "src/nvcv/util/CMakeLists.txt"
+    },
+    {
+      "id": "option:BUILD_BENCH",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build benchmark"
+    },
+    {
+      "id": "option:BUILD_DOCS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build documentation"
+    },
+    {
+      "id": "option:BUILD_LIB",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build cvcuda + nvcv_types libraries (and their consumers: Python bindings, tests"
+    },
+    {
+      "id": "option:BUILD_PYTHON",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build python bindings"
+    },
+    {
+      "id": "option:BUILD_PYTHON_WHEEL",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Package Python bindings into a wheel"
+    },
+    {
+      "id": "option:BUILD_SAMPLES",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build samples"
+    },
+    {
+      "id": "option:BUILD_TESTS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Enable testsuite"
+    },
+    {
+      "id": "option:BUILD_TESTS_CPP",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build C++ tests"
+    },
+    {
+      "id": "option:BUILD_TESTS_PYTHON",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build Python tests"
+    },
+    {
+      "id": "option:BUILD_TESTS_WHEELS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Generate test_wheels.sh script"
+    },
+    {
+      "id": "option:CVCUDA_AARCH64_JETSON",
+      "kind": "option",
+      "where": "cmake/ConfigCUDA.cmake",
+      "default": "OFF",
+      "doc": "Build for Jetson Orin platforms only (aarch64)"
+    },
+    {
+      "id": "option:ENABLE_COMPAT_OLD_GLIBC",
+      "kind": "option",
+      "where": "cmake/ConfigBuildTree.cmake",
+      "default": "ON",
+      "doc": "Generates binaries that work with old distros, with old glibc"
+    },
+    {
+      "id": "option:ENABLE_QNX",
+      "kind": "option",
+      "where": "src/nvcv/cmake/ConfigBuildTree.cmake",
+      "default": "OFF",
+      "doc": "Enable QNX support"
+    },
+    {
+      "id": "option:ENABLE_SANITIZER",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Enabled sanitized build"
+    },
+    {
+      "id": "option:EXPOSE_CODE",
+      "kind": "option",
+      "where": "cmake/ConfigBuildTree.cmake",
+      "default": "unset",
+      "doc": "Expose in resulting binaries parts of our code"
+    },
+    {
+      "id": "option:NVCV_BUILD_SHARED_LIBS",
+      "kind": "option",
+      "where": "src/nvcv/CMakeLists.txt",
+      "default": "ON",
+      "doc": "Builds NVCV as shared library"
+    },
+    {
+      "id": "option:NVCV_ENABLE_INSTALL",
+      "kind": "option",
+      "where": "src/nvcv/CMakeLists.txt",
+      "default": "ON",
+      "doc": "Enables creation of NVCV installers using cpack"
+    },
+    {
+      "id": "option:OPENSSL_USE_STATIC_LIBS",
+      "kind": "option",
+      "where": "tests/common/CMakeLists.txt",
+      "default": "ON",
+      "doc": "Link the test OpenSSL dependency statically"
+    },
+    {
+      "id": "option:WARNINGS_AS_ERRORS",
+      "kind": "option",
+      "where": "cmake/ConfigBuildTree.cmake",
+      "default": "OFF",
+      "doc": "Treat compilation warnings as errors"
+    },
+    {
+      "id": "test:NAME",
+      "kind": "test",
+      "where": "tests/CMakeLists.txt"
+    },
+    {
+      "id": "test:cvcuda_test_system",
+      "kind": "test",
+      "where": "tests/cvcuda/system/CMakeLists.txt"
+    },
+    {
+      "id": "test:cvcuda_test_system_hqresize_env",
+      "kind": "test",
+      "where": "tests/cvcuda/system/CMakeLists.txt"
+    },
+    {
+      "id": "test:cvcuda_test_system_smoke",
+      "kind": "test",
+      "where": "tests/cvcuda/system/CMakeLists.txt"
+    },
+    {
+      "id": "test:cvcuda_test_unit",
+      "kind": "test",
+      "where": "tests/cvcuda/unit/CMakeLists.txt"
+    },
+    {
+      "id": "test:nvcv_test_cudatools_system",
+      "kind": "test",
+      "where": "tests/nvcv_types/cudatools_system/CMakeLists.txt"
+    },
+    {
+      "id": "test:nvcv_test_types_system",
+      "kind": "test",
+      "where": "tests/nvcv_types/system/CMakeLists.txt"
+    },
+    {
+      "id": "test:nvcv_test_types_system_version_commit",
+      "kind": "test",
+      "where": "tests/nvcv_types/system/CMakeLists.txt"
+    },
+    {
+      "id": "test:nvcv_test_types_unit",
+      "kind": "test",
+      "where": "tests/nvcv_types/unit/CMakeLists.txt"
+    },
+    {
+      "id": "module:cvcuda_python",
+      "kind": "module",
+      "where": "python/mod_cvcuda/CMakeLists.txt",
+      "note": "planner: nanobind module _cvcuda, one ExternalProject per Python version (cmake/BuildPython.cmake); host-only CUDA runtime/driver API and DLPack kDLCUDA; not seen by the scan"
+    },
+    {
+      "id": "test:cvcuda_python_pytest",
+      "kind": "test",
+      "where": "tests/cvcuda/python",
+      "note": "planner: 118 files, pytest; needs CuPy and PyTorch ROCm; run against the installed wheel"
+    },
+    {
+      "id": "artifact:wheel-linux-x86_64",
+      "kind": "artifact",
+      "where": "python/build_wheels.sh",
+      "note": "planner: one cp310.cp311.cp312.cp313 manylinux_2_28_x86_64 wheel, all ROCm 10.2 Linux targets (ruled matrix)"
+    },
+    {
+      "id": "feature:osd-bndbox-boxblur",
+      "kind": "feature",
+      "where": "src/cvcuda/priv/OpOSD.cu, OpBndBox.cu, OpBoxBlur.cu, OsdRenderer.cu, textbackend/",
+      "note": "planner: out of the development line's ROCm build; scope for this line awaits jeff (plan Q1)"
+    },
+    {
+      "id": "feature:windows-build",
+      "kind": "feature",
+      "where": "src/nvcv/util/SymbolVersioning.hpp",
+      "note": "planner: ELF .symver blocks any Windows build; waiver for this line awaits jeff (plan Q3)"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [],
+  "owed": [],
+  "removed_from_floor": []
+}

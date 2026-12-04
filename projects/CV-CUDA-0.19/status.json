@@ -6,16 +6,12 @@
   "fork_default_branch": "mirror-v0.19",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "planning",
+  "stage": "planned",
   "adopted_at": "2026-12-04T06:26:13Z",
-  "updated_at": "2026-12-04T06:33:23Z",
+  "updated_at": "2026-12-04T06:40:54Z",
   "head_sha": null,
   "depends_on": [],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-04T06:33:23Z",
-    "holder": "3a86a4acbb7f"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -48,7 +44,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-04T06:33:23Z",
+      "updated_at": "2026-12-04T06:40:54Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -111,5 +107,10 @@
     "viable": true,
     "summary": "CVCUDA/CV-CUDA v0.19.0 release line: release/0.19.0.amd0 on https://github.com/AMD-Ecosystem/CV-CUDA, our CV-CUDA port replayed onto upstream's v0.19.0, shipped as ROCm wheels; ruled 2026-12-03",
     "at": "2026-12-04T06:26:26Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-04T06:33:23Z",
+    "at": "2026-12-04T06:40:54Z"
   }
 }
