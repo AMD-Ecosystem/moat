@@ -1202,3 +1202,6 @@
 {"kind":"phase","ts":"2026-12-03T23:49:55Z","phase":"test","seconds":312.331,"exit":0,"cmd":"agent_space/f/items.sh items_default"}
 {"kind":"phase","ts":"2026-12-04T01:09:30Z","phase":"test","seconds":1172.861,"exit":0,"cmd":"agent_space/f/items.sh items_strict HSA_DISABLE_GFX12_STRICT=0"}
 {"kind":"phase","ts":"2026-12-04T01:49:18Z","phase":"test","seconds":7154.198,"exit":0,"cmd":"agent_space/f/suite.sh strict HSA_DISABLE_GFX12_STRICT=0"}
+{"kind":"phase","ts":"2026-12-04T02:30:40Z","phase":"test","seconds":882.037,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261203-181216-warp115-relwheel-suite/moat/agent_space/rw/scripts/run.sh full1 -m warp.tests -s autodetect"}
+{"kind":"phase","ts":"2026-12-04T02:31:43Z","phase":"test","seconds":26.149,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261203-181216-warp115-relwheel-suite/moat/agent_space/rw/scripts/run.sh copy1 -m warp.tests -s autodetect -p test_copy.py"}
+{"kind":"phase","ts":"2026-12-04T02:37:47Z","phase":"test","seconds":358.608,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261203-181216-warp115-relwheel-suite/moat/agent_space/rw/scripts/run.sh tiledbg -m warp.tests -s autodetect --warp-debug -p test_tile*.py"}
