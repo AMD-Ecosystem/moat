@@ -1,17 +1,88 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "name": "catboost-1.2",
   "upstream_url": "https://github.com/catboost/catboost",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/catboost-moat",
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "unclaimed",
+  "stage": "screened",
   "adopted_at": "2026-12-04T06:29:59Z",
-  "updated_at": "2026-12-04T06:29:59Z",
+  "updated_at": "2026-12-04T06:32:03Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T06:32:03Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "delivery": {
+    "mode": "fork-release",
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:30:07Z",
+    "tag_format": "v{version}+rocm10.2.{rev}",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "fork_branch": "release/1.2.10.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/1.2.10.amd0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:30:08Z",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/catboost-moat",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:30:09Z",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "upstream_tag": "v1.2.10",
+  "upstream_tag_ruling": {
+    "tag": "v1.2.10",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:30:11Z",
+    "reason": "upstream releases only as tags"
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/catboost/catboost/blob/v1.2.10/LICENSE",
+      "at": "2026-12-04T06:30:11Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "https://github.com/AMD-Ecosystem/catboost-moat moat-port (the catboost development line this line carries)",
+    "viable": true,
+    "summary": "catboost/catboost v1.2.10 release line: release/1.2.10.amd0 on https://github.com/AMD-Ecosystem/catboost-moat, our catboost port replayed onto upstream's v1.2.10, shipped as ROCm wheels; ruled 2026-12-03",
+    "at": "2026-12-04T06:30:12Z"
+  }
 }
