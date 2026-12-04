@@ -6273,3 +6273,4 @@ Counts and skips equal the earlier gfx90a runs at `5f4ca527` ("Validation 2026-1
 
 ### Cleanup
 Kernel caches removed by `run.sh`. The wheel stays installed in `$FLEET_VENV`; logs in `agent_space/rw/logs/`.
+6. gfx1250 evidence at 5f4ca527 ("Evidence session (2026-12-03, linux-gfx1250, evidence only)"): option (a), accepted for the release; no follow-up experiment. Release-notes wording: name gfx1250 and gfx1250-strict among the targets without listing the default-mode translator failure or the one test_unique_module hang as known issues; the MI450 host used is not fully stable yet, so its host-level problems are not advertised.
