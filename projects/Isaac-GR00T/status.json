@@ -8,7 +8,7 @@
   "ext_type": "python-pytorch",
   "stage": "planned",
   "adopted_at": "2026-11-12T16:30:02Z",
-  "updated_at": "2026-12-02T22:10:33Z",
+  "updated_at": "2026-12-04T16:45:30Z",
   "head_sha": null,
   "depends_on": [
     "flash-attention"
@@ -90,5 +90,7 @@
     "arch": "linux-gfx942",
     "since": "2026-12-02T22:01:46Z",
     "at": "2026-12-02T22:10:33Z"
-  }
+  },
+  "on_hold": true,
+  "on_hold_reason": "superseded by release line Isaac-GR00T-n1.7 (jeff 2026-12-04, Decision 8 Q2: release lines from the latest tag, no development line)"
 }
