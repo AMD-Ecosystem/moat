@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-12-04T01:12:52Z",
+  "updated_at": "2026-12-04T01:24:23Z",
   "head_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
   "depends_on": [
     "warp-1.14"
@@ -128,11 +128,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+      "validated_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
       "failed_sha": null,
       "started_at": "2026-12-03T23:44:33Z",
-      "completed_at": "2026-12-03T02:36:32Z",
-      "updated_at": "2026-12-04T01:12:52Z",
+      "completed_at": "2026-12-04T01:24:23Z",
+      "updated_at": "2026-12-04T01:24:23Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -148,12 +148,21 @@
       },
       "state": "completed",
       "validated_prior": [
-        "d612386305168b7d59b0c6f46d595c9027aa0383",
         "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
         "5d56718015a83b240f45eb9b61fffddb398fa70c",
-        "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
+        "97aa34bdc25aff8ce8c798343d3167efe0f17dbd",
+        "5f4ca52780e7199e63377411e2f2f8026323bc5d"
       ],
-      "last_agent": "reviewer"
+      "last_agent": "reviewer",
+      "carry_forward": {
+        "from": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+        "to": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "test-only delta read (test_allocator.py, cuda/test_texture.py, test_examples.py), native and host library code unchanged; the three touched files pass on this platform from a 2f71adb7 wheel",
+        "at": "2026-12-04T01:24:23Z",
+        "host_checked": true
+      }
     },
     "linux-gfx942": {
       "blocked": false,
