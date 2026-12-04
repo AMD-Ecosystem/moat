@@ -733,6 +733,46 @@
         }
       }
     },
+    "upstream_tag": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "upstream_tag_ruling": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "tag",
+        "by",
+        "at"
+      ],
+      "properties": {
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "previous": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
     "delivery": {
       "type": [
         "object",

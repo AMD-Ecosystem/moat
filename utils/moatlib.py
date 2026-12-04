@@ -162,6 +162,36 @@ def release_line(obj):
     return ((obj or {}).get("delivery") or {}).get("mode") == "fork-release"
 
 
+def upstream_source(obj):
+    """(refname, label) of what a release line's pristine mirror copies upstream.
+
+    Normally upstream's branch of the same name as `fork_default_branch` (Warp
+    cuts release-1.14). Many upstreams cut a release only as a TAG on their main
+    branch (CV-CUDA, aihwkit, cuSZ); for those `upstream_tag` names it, and the
+    fork's `fork_default_branch` is our own name for the pristine copy of that
+    tag's history. The mirror invariant is unchanged: it holds upstream's commits
+    and nothing else, written only by fast-forward. Fetch the refname into a
+    local ref and peel it with `^{commit}`, because a tag may be annotated."""
+    tag = (obj or {}).get("upstream_tag")
+    if tag:
+        return (f"refs/tags/{tag}", f"tag {tag}")
+    base = (obj or {}).get("fork_default_branch") or "main"
+    return (f"refs/heads/{base}", base)
+
+
+def upstream_source_tip(obj):
+    """The commit upstream's source ref names right now, read with ls-remote
+    (peeled, so an annotated tag answers with its commit), or ''."""
+    ref, _label = upstream_source(obj)
+    r = subprocess.run(["git", "ls-remote", obj["upstream_url"], ref, f"{ref}^{{}}"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        return ""
+    rows = {n: sha for sha, n in (line.split("\t", 1) for line in r.stdout.splitlines()
+                                  if "\t" in line)}
+    return rows.get(f"{ref}^{{}}") or rows.get(ref) or ""
+
+
 def release_delivered(obj):
     """Has this release line been signed off, tagged and frozen? From then on its
     port branch is a public fixed point exactly like a maintained branch: it moves
@@ -2694,6 +2724,69 @@ def set_base_branch(name, branch, by, reason=None):
     return obj
 
 
+def set_upstream_tag(name, tag, by, reason=None):
+    """Record a person's ruling that a release line follows upstream TAG rather
+    than an upstream branch named like `fork_default_branch` (see
+    upstream_source). The origin case is every upstream that cuts releases only
+    as tags on its main branch: CV-CUDA v0.19.0, aihwkit v1.2.0, cuSZ v0.19.1.
+
+    Only a release line has a pristine mirror to seed, so anything else refuses.
+    The tag must exist upstream. Moving an already-recorded tag is how a later
+    upstream patch release reaches the line (v0.19.0 -> v0.19.1, then a sync
+    round absorbs it), so the new tag's commit must descend from the old one's:
+    the mirror is only ever fast-forwarded, and a tag cut on a diverged branch is
+    a new line, not a patch. Refused while a round is staged, or a review PR or
+    approval describes the diff against the old base."""
+    obj, _where = project_record(name)
+    if obj is None:
+        raise FileNotFoundError(str(status_path(name)))
+    if not by:
+        raise ValueError(f"{name}: --by is required -- this records a person's ruling")
+    if not release_line(obj):
+        raise ValueError(f"{name}: not a release line (set-delivery fork-release "
+                         f"first) -- only a release line mirrors an upstream tag")
+    if not tag or tag.startswith("-") or not valid_ref_name(f"refs/tags/{tag}"):
+        raise ValueError(f"{name}: {tag!r} is not a valid tag name")
+    if obj.get("fix"):
+        raise ValueError(f"{name}: a round is staged on {obj['fix'].get('branch')!r} "
+                         f"against the current base -- finish or abandon it first")
+    if obj.get("review_pr") or obj.get("pr_approval"):
+        raise ValueError(f"{name}: a review PR or approval is recorded against the "
+                         f"diff from the current base; clear it first")
+    new_tip = upstream_source_tip({**obj, "upstream_tag": tag})
+    if not new_tip:
+        raise ValueError(f"{name}: no tag {tag!r} on {obj['upstream_url']}")
+    old = obj.get("upstream_tag")
+    if old and old != tag:
+        repo = _mirror_repo(name, obj)
+
+        def git(*a):
+            return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
+                                  text=True, timeout=3600)
+
+        f = git("fetch", "-q", "upstream", f"+refs/tags/{old}:refs/mirror/oldtag",
+                f"+refs/tags/{tag}:refs/mirror/newtag")
+        if f.returncode:
+            raise ValueError(f"{name}: cannot fetch {old} and {tag} from upstream: "
+                             f"{(f.stderr or f.stdout).strip()[:160]}")
+        if git("merge-base", "--is-ancestor", "refs/mirror/oldtag",
+               "refs/mirror/newtag").returncode:
+            raise ValueError(f"{name}: {tag} does not descend from {old} -- the "
+                             f"mirror only fast-forwards; a release cut from "
+                             f"diverged history is a new release line")
+    ok, why = record_writable_here(name)
+    if not ok:
+        raise ValueError(why)
+    obj["upstream_tag"] = tag
+    obj["upstream_tag_ruling"] = {"tag": tag, "previous": old, "by": by,
+                                  "at": now_iso()}
+    if reason:
+        obj["upstream_tag_ruling"]["reason"] = reason
+    save_record(name, obj, f"{name}: mirror follows upstream tag {tag} "
+                           f"(was {old or 'a branch'}), ruled by {by}")
+    return obj
+
+
 def set_fork_branch(name, branch, by, reason=None):
     """Record a person's ruling that the port lives on fork branch `branch` rather
     than `moat-port`. A release line is the origin case: `warp-1.14`'s port is
@@ -2949,8 +3042,8 @@ def release_sync_tag(name, obj, upstream_sha):
         return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
                               text=True, timeout=timeout)
 
-    base = obj.get("fork_default_branch") or "main"
-    git("fetch", "-q", "upstream", f"+refs/heads/{base}:refs/mirror/upstream",
+    src, _label = upstream_source(obj)
+    git("fetch", "-q", "upstream", f"+{src}:refs/mirror/upstream",
         "+refs/tags/*:refs/uptags/*")
     best = None
     rows = git("for-each-ref", "refs/uptags",
@@ -3107,12 +3200,13 @@ def mirror_branch(name, dry_run=False):
         return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
                               text=True, timeout=timeout)
 
-    f = git("fetch", "-q", "upstream", f"+refs/heads/{base}:refs/mirror/upstream",
+    src, label = upstream_source(obj)
+    f = git("fetch", "-q", "upstream", f"+{src}:refs/mirror/upstream",
             timeout=3600)
     if f.returncode:
-        raise ValueError(f"{name}: cannot fetch {base} from {obj['upstream_url']}: "
+        raise ValueError(f"{name}: cannot fetch {label} from {obj['upstream_url']}: "
                          f"{(f.stderr or f.stdout).strip()[:160]}")
-    up_tip = git("rev-parse", "refs/mirror/upstream").stdout.strip()
+    up_tip = git("rev-parse", "refs/mirror/upstream^{commit}").stdout.strip()
     ok, fork_tip = _remote_ref(repo, "fork", f"refs/heads/{base}")
     if not ok:
         raise ValueError(f"{name}: cannot read {obj['fork_url']} -- an unreadable "
@@ -3190,8 +3284,9 @@ def release_fork_problems(name, obj, tip, tag=None):
     if not fork_base:
         bad.append(f"the fork has no {base} -- the review base is gone")
     elif git("fetch", "-q", "upstream",
-             f"+refs/heads/{base}:refs/mirror/upstream").returncode:
-        bad.append(f"cannot fetch upstream's {base} to check the mirror is pristine")
+             f"+{upstream_source(obj)[0]}:refs/mirror/upstream").returncode:
+        bad.append(f"cannot fetch upstream's {upstream_source(obj)[1]} to check the "
+                   f"mirror is pristine")
     else:
         if git("cat-file", "-e", f"{fork_base}^{{commit}}").returncode:
             git("fetch", "-q", "fork", f"+refs/heads/{base}:refs/mirror/fork")
@@ -3817,12 +3912,9 @@ def sync_branch(name):
     fix = obj.get("fix")
     if fix and fix.get("kind") == "sync":
         return fix
-    base_branch = obj.get("fork_default_branch") or "main"
-    r = subprocess.run(["git", "ls-remote", obj["upstream_url"],
-                        f"refs/heads/{base_branch}"],
-                       capture_output=True, text=True, timeout=60)
-    tip = (r.stdout.split() or [""])[0]
-    if r.returncode or not tip:
+    base_branch = upstream_source(obj)[1]
+    tip = upstream_source_tip(obj)
+    if not tip:
         raise ValueError(f"{name}: cannot read {base_branch} on "
                          f"{obj['upstream_url']} -- the round absorbs a named "
                          f"upstream tip, so it cannot start without one")
@@ -7660,6 +7752,15 @@ def _main(argv=None):
     s.add_argument("--by", help="who ruled it; required, never defaulted")
     s.add_argument("--reason")
 
+    s = sub.add_parser("set-upstream-tag",
+                       help="record a person's ruling that a release line's pristine "
+                            "mirror copies upstream TAG (for upstreams that release "
+                            "only as tags); moving it later must fast-forward")
+    s.add_argument("name")
+    s.add_argument("tag")
+    s.add_argument("--by", help="who ruled it; required, never defaulted")
+    s.add_argument("--reason")
+
     s = sub.add_parser("set-base-branch",
                        help="record a person's ruling that the upstream PR targets "
                             "BRANCH (sets fork_default_branch; the branch must "
@@ -8253,6 +8354,14 @@ def _main(argv=None):
         obj = set_fork_url(args.name, args.url, args.by, reason=args.reason)
         print(f"{args.name}: fork is now {obj['fork_url']} "
               f"(was {obj['fork_url_ruling']['previous']})")
+    elif args.cmd == "set-upstream-tag":
+        if not args.by:
+            print("set-upstream-tag: --by is required -- this records a person's "
+                  "ruling", file=sys.stderr)
+            return 2
+        obj = set_upstream_tag(args.name, args.tag, args.by, reason=args.reason)
+        print(f"{args.name}: mirror follows upstream tag {obj['upstream_tag']} "
+              f"(was {obj['upstream_tag_ruling']['previous'] or 'a branch'})")
     elif args.cmd == "set-base-branch":
         if not args.by:
             print("set-base-branch: --by is required -- this records a person's "
