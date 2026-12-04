@@ -255,3 +255,27 @@
 {"kind":"phase","ts":"2026-12-04T21:10:58Z","phase":"test","seconds":158.711,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261204-124037-fix2-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/run_tests.sh cvcuda,python"}
 {"kind":"session","ts":"2026-12-04T21:15:20Z","epoch":1796418920.209773,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-04T21:18:07Z","epoch":1796419087.593806,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T22:05:11Z","epoch":1796421911.186932,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-04T22:09:48Z","phase":"compile","seconds":176.078,"exit":0,"cmd":"cmake --build projects/CV-CUDA/src/build-hip -j16"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./cvcuda_test_cuda_architecture_policy"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./cvcuda_test_package_config"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./nvcv_test_types_system"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./nvcv_test_types_system_version_commit"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./nvcv_test_types_unit"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.002,"exit":127,"cmd":"./nvcv_test_cudatools_system"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./cvcuda_test_system_smoke"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./cvcuda_test_system"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./cvcuda_test_system_hqresize_env"}
+{"kind":"phase","ts":"2026-12-04T22:10:05Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./cvcuda_test_unit"}
+{"kind":"phase","ts":"2026-12-04T22:10:23Z","phase":"test","seconds":2.274,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_cuda_architecture_policy"}
+{"kind":"phase","ts":"2026-12-04T22:10:25Z","phase":"test","seconds":1.456,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_package_config"}
+{"kind":"phase","ts":"2026-12-04T22:10:26Z","phase":"test","seconds":1.934,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_system"}
+{"kind":"phase","ts":"2026-12-04T22:10:27Z","phase":"test","seconds":0.075,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_system_version_commit"}
+{"kind":"phase","ts":"2026-12-04T22:10:27Z","phase":"test","seconds":0.598,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_unit"}
+{"kind":"phase","ts":"2026-12-04T22:10:29Z","phase":"test","seconds":1.882,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/nvcv_test_cudatools_system"}
+{"kind":"phase","ts":"2026-12-04T22:10:30Z","phase":"test","seconds":0.495,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system_smoke"}
+{"kind":"phase","ts":"2026-12-04T22:17:24Z","phase":"test","seconds":414.36,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system"}
+{"kind":"phase","ts":"2026-12-04T22:20:11Z","phase":"test","seconds":167.373,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system_hqresize_env"}
+{"kind":"phase","ts":"2026-12-04T22:20:13Z","phase":"test","seconds":1.119,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_unit"}
+{"kind":"phase","ts":"2026-12-04T22:23:15Z","phase":"test","seconds":160.655,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261204-140321-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/run_tests.sh cvcuda,python"}
+{"kind":"session","ts":"2026-12-04T22:24:55Z","epoch":1796423095.540344,"event":"end","platform":"linux-gfx1201"}
