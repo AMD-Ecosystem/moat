@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-04T19:04:41Z",
+  "updated_at": "2026-12-04T19:04:52Z",
   "head_sha": "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
   "depends_on": [],
   "waivers": {
@@ -43,14 +43,14 @@
       },
       "last_agent": "intake"
     },
-    "linux-gfx1100": {
+    "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
       "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-04T19:04:41Z",
-      "updated_at": "2026-12-04T19:04:41Z",
+      "started_at": "2026-11-23T22:51:19Z",
+      "completed_at": "2026-12-04T19:04:52Z",
+      "updated_at": "2026-12-04T19:04:52Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -64,8 +64,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
+      "last_agent": "reviewer",
       "state": "completed",
-      "last_agent": "validator",
       "validated_prior": [
         "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
         "fae6f32bb01b8317335e23bdbb150b8741656994"
@@ -100,14 +100,14 @@
         "fae6f32bb01b8317335e23bdbb150b8741656994"
       ]
     },
-    "linux-gfx942": {
+    "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "fae6f32bb01b8317335e23bdbb150b8741656994",
+      "validated_sha": "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
       "failed_sha": null,
-      "started_at": "2026-11-23T22:51:19Z",
-      "completed_at": "2026-12-03T20:49:27Z",
-      "updated_at": "2026-12-04T18:36:10Z",
+      "started_at": null,
+      "completed_at": "2026-12-04T19:04:41Z",
+      "updated_at": "2026-12-04T19:04:41Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -121,18 +121,12 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer",
       "state": "completed",
+      "last_agent": "validator",
       "validated_prior": [
-        "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8"
-      ],
-      "carry_forward": {
-        "from": "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
-        "to": "fae6f32bb01b8317335e23bdbb150b8741656994",
-        "method": "squash",
-        "detail": "tree-identical squash of the validated head",
-        "at": "2026-12-04T06:16:03Z"
-      }
+        "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
+        "fae6f32bb01b8317335e23bdbb150b8741656994"
+      ]
     }
   },
   "license_spdx": "Apache-2.0",
