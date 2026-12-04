@@ -139,3 +139,5 @@
 {"kind":"phase","ts":"2026-12-04T10:41:05Z","phase":"compile","seconds":28.957,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261204-022115-sync1-autoware-cuda-prompt/scripts/validate.sh"}
 {"kind":"phase","ts":"2026-12-04T10:45:59Z","phase":"test","seconds":294.017,"exit":0,"cmd":"timeout 3600 bash /var/lib/jenkins/fleet/jobs/mi300c-20261204-022115-sync1-autoware-cuda-prompt/scripts/validate_test.sh"}
 {"kind":"phase","ts":"2026-12-04T10:46:24Z","phase":"test","seconds":14.675,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261204-022115-sync1-autoware-cuda-prompt/moat/agent_space/sync1/census/run.sh /var/lib/jenkins/fleet/jobs/mi300c-20261204-022115-sync1-autoware-cuda-prompt/ws-val/install/autoware_tensorrt_common /var/lib/jenkins/fleet/jobs/mi300c-20261204-022115-sync1-autoware-cuda-prompt/val/census"}
+{"kind":"session","ts":"2026-12-04T10:55:49Z","epoch":1796381749.989819,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T11:00:46Z","epoch":1796382046.417508,"event":"end","platform":"linux-gfx942"}
