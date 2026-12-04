@@ -1,0 +1,172 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "23ace64f17aa",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [],
+    "markers": {},
+    "libraries": {}
+  },
+  "components": [
+    {
+      "id": "install:rocm-manifest",
+      "kind": "install",
+      "where": "new scripts/deployment/rocm/{pyproject.toml,uv.lock,install_deps.sh}: Python 3.10, torch 2.10.0/torchvision 0.25.0 from the pytorch rocm7.1 index, torchcodec 0.10.0, deepspeed 0.17.6, no tensorrt or cu12 flash-attn wheel; root pyproject.toml/uv.lock untouched"
+    },
+    {
+      "id": "docs:rocm-install",
+      "kind": "docs",
+      "where": "README.md Set Up the Environment (AMD GPUs subsection, per-platform line), scripts/deployment/README.md platform table"
+    },
+    {
+      "id": "runtime:policy-inference",
+      "kind": "runtime",
+      "where": "gr00t/policy/gr00t_policy.py, gr00t/model/gr00t_n1d7/*, gr00t/model/modules/{qwen3_backbone,dit}.py (Qwen3-VL backbone + DiT head, bf16, SDPA)"
+    },
+    {
+      "id": "runtime:finetune-single-gpu",
+      "kind": "runtime",
+      "where": "gr00t/experiment/experiment.py:226 HF Trainer; TrainingArguments(tf32=True) raises on ROCm (transformers 4.57.3 is_torch_tf32_available requires torch.version.cuda)"
+    },
+    {
+      "id": "runtime:finetune-multi-gpu",
+      "kind": "runtime",
+      "where": "examples/finetune.sh torchrun + experiment.py:124 nccl backend (RCCL) + DeepSpeed ZeRO-2 when num_gpus>1 and not use_ddp; no test at the tag, evidence by a 2-GPU finetune.sh run"
+    },
+    {
+      "id": "backend:sdpa",
+      "kind": "dependency",
+      "where": "qwen3_backbone.py:66-76 sdpa fallback when flash_attn is absent; dit.py F.scaled_dot_product_attention (AOTriton on ROCm)"
+    },
+    {
+      "id": "backend:flash-attn-2",
+      "kind": "dependency",
+      "where": "qwen3_backbone.py:70 flash_attention_2 when flash_attn imports; opt-in ROCm source build in the ROCm installer (CK on gfx90a/gfx942/gfx950, Triton AMD backend on RDNA)"
+    },
+    {
+      "id": "dependency:torchcodec",
+      "kind": "dependency",
+      "where": "gr00t/utils/video_utils.py (video decode, CPU, FFmpeg 4-7)"
+    },
+    {
+      "id": "feature:torch-compile-inference",
+      "kind": "feature",
+      "where": "scripts/deployment/benchmark_inference.py torch.compile of the action head (Triton on ROCm)"
+    },
+    {
+      "id": "tool:standalone-inference",
+      "kind": "tool",
+      "where": "scripts/deployment/standalone_inference_script.py PyTorch path"
+    },
+    {
+      "id": "feature:tensorrt-deployment",
+      "kind": "feature",
+      "where": "scripts/deployment/{build_tensorrt_engine,build_trt_pipeline,export_onnx_n1d7,trt_model_forward,trt_torch,verify_n1d7_trt}.py, gr00t/eval/rollout_policy.py TRT engine path"
+    },
+    {
+      "id": "platform:jetson-spark-thor-orin",
+      "kind": "platform",
+      "where": "scripts/deployment/{spark,thor,orin,dgpu/wheels}, scripts/activate_{spark,thor,orin}.sh, scripts/patch_triton_cuda13.sh"
+    },
+    {
+      "id": "platform:docker",
+      "kind": "install",
+      "where": "new docker/Dockerfile.rocm (ROCm base, Mesa EGL/Vulkan) + docker/build.sh rocm profile + docker/README.md; upstream docker/Dockerfile is nvidia/cuda based"
+    },
+    {
+      "id": "platform:windows",
+      "kind": "platform",
+      "where": "no upstream Windows support (required-environments Linux x86_64/aarch64 only)"
+    },
+    {
+      "id": "test:non-gpu",
+      "kind": "test",
+      "where": "pytest -m 'not gpu' tests/ (includes the two CPU-only cases of test_trt_pipeline.py)"
+    },
+    {
+      "id": "test:tests/gr00t/utils/test_torchcodec_import.py",
+      "kind": "test",
+      "where": "torchcodec native library loads (gpu marker)"
+    },
+    {
+      "id": "test:tests/gr00t/policy/test_gr00t_policy_gpu.py",
+      "kind": "test",
+      "where": "policy load + get_action on cuda:0, determinism"
+    },
+    {
+      "id": "test:tests/gr00t/experiment/test_experiment_run.py",
+      "kind": "test",
+      "where": "test_experiment_run_single_gpu, tf32=True, 1 step + checkpoint"
+    },
+    {
+      "id": "test:tests/getting_started/test_finetune_new_embodiment_md.py",
+      "kind": "test",
+      "where": "getting-started finetune doc workflow"
+    },
+    {
+      "id": "test:tests/scripts/deployment/test_standalone_inference.py",
+      "kind": "test",
+      "where": "pytorch inference, invalid traj id, open-loop eval (gpu)"
+    },
+    {
+      "id": "test:tests/examples/test_so100.py",
+      "kind": "test",
+      "where": "SO100 README workflow (finetune + eval, no simulator)"
+    },
+    {
+      "id": "test:tests/examples/test_droid.py",
+      "kind": "test",
+      "where": "DROID server start + finetune/finetuned server (no simulator)"
+    },
+    {
+      "id": "test:tests/examples/test_libero.py",
+      "kind": "test",
+      "where": "LIBERO finetune + MuJoCo EGL rollout; tests/test_support/runtime.py find_nvidia_egl_vendor_file() raises without an NVIDIA EGL vendor JSON"
+    },
+    {
+      "id": "test:tests/examples/test_simplerenv.py",
+      "kind": "test",
+      "where": "SimplerEnv fractal + bridge (SAPIEN/Vulkan); rollout only when has_rt_core_gpu() (nvidia-smi) is True"
+    },
+    {
+      "id": "test:tensorrt",
+      "kind": "test",
+      "where": "tests/scripts/deployment/test_trt_pipeline.py::test_trt_full_pipeline (gpu, needs tensorrt)"
+    },
+    {
+      "id": "example:mask-guided-background-suppression",
+      "kind": "example",
+      "where": "examples/mask-guided-background-suppression (training-data augmentation, CPU)"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [
+    {
+      "id": "feature:tensorrt-deployment",
+      "reason": "jeff ruling 2026-11-12 on the Isaac-GR00T project, carried to this line: TensorRT deployment stays out of scope; TensorRT has no ROCm build and an MIGraphX path would be new work"
+    },
+    {
+      "id": "test:tensorrt",
+      "reason": "same ruling as feature:tensorrt-deployment; the test needs tensorrt and an exported TRT engine"
+    },
+    {
+      "id": "platform:jetson-spark-thor-orin",
+      "reason": "NVIDIA Jetson / DGX Spark hardware and JetPack/CUDA 13 stacks only; no AMD analogue"
+    },
+    {
+      "id": "platform:windows",
+      "reason": "upstream supports Linux only at the tag (pyproject required-environments); the windows gate waiver approved for Isaac-GR00T 2026-11-12 is not yet recorded on this line and needs jeff (notes.md Planning 2026-12-04 Q2)"
+    },
+    {
+      "id": "example:mask-guided-background-suppression",
+      "reason": "CPU data-augmentation pipeline with no device code; its library code is exercised by the non-GPU suite"
+    }
+  ],
+  "owed": [
+    {
+      "id": "platform:docker",
+      "reason": "in scope by jeff ruling 2026-12-04, but no fleet job can run docker: the porter writes docker/Dockerfile.rocm and it stays recorded-not-validated until jeff or a Docker-capable host builds it and runs the GPU policy test inside it"
+    }
+  ],
+  "removed_from_floor": []
+}
