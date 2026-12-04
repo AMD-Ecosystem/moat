@@ -5760,3 +5760,41 @@ Requested by jeff Daily, to answer F1 of "Review 2026-12-03, twelfth round (linu
 
 ### Cleanup
 `projects/warp-1.15/src` build outputs removed after the push (`git clean -fdx`, tracked tree clean at `2f71adb7`); kernel caches `agent_space/p21/cache-*` removed; wheel, logs and probe stay in `agent_space/p21/`. Started PIDs: the full suite's `timeit.sh` (1073524), exited.
+
+## Review 2026-12-04, thirteenth round (linux-gfx1100 W7800, reviewer): delta 5f4ca527..2f71adb7
+
+Requested by jeff Daily. Scope: `5f4ca527..2f71adb7` on `release/1.15.0.amd0`, focused on whether `2f71adb7` (`[ROCm] Keep the mipmap test tolerance at 1e-2 for software samplers`) resolves F1 of the twelfth round. Lock taken with `set-state warp-1.15 linux-gfx1100 reviewing --agent reviewer` from `ported` (no warning, no takeover). Dispatcher pin `HIP_VISIBLE_DEVICES=2` kept; `amd-smi process` showed no process on any GPU before the runs and after them; `ulimit -c 0` on every GPU run. Started PIDs: the build script (1086811), exited; nothing stopped. Nothing changed in the fork; no GitHub write.
+
+### Verdict: Approve (F1 resolved, no new findings)
+
+- **F1 resolved.** `warp/tests/cuda/test_texture.py:3023` is now `atol = 2e-2 if device.is_hip and hardware and not tex.id & 1 else 1e-2` (`not` binds looser than `&`, so it reads `not (tex.id & 1)`; `tex` is the device texture after the `for target in ("cpu", device)` loop). Traced each case:
+  - Bit 0 is set only by `wp_texture_software_object_create` (`warp/native/texture_software.cpp:225-226`), and only when `wp_texture_software_enabled(context, ndim)` is False, i.e. when `wp_cuda_device_is_texture_hardware_supported(ordinal, ndim)` (`warp.cu:3129-3133`, the same per-dimension flags the test reads as `hardware`) says hardware. So on any device where `hardware` is True, a software texture is tagged, and a hardware texture object (`wp_texture_object_create_device` HIP path; an allocated `hipTextureObject_t` pointer) is not. `Texture.id` returns `_tex_handle` unchanged (`warp/_src/texture.py:1061-1067`), the value `Texture.cuda_texture` tests at `texture.py:1095` and kernels test with `WP_TEXTURE_SOFTWARE_TAGGED` (`texture.h:746`), so the test relies on no assumption the library does not already make.
+  - gfx90a 1D/2D mipmaps: `texture.cpp:209-211` routes them to `wp_texture_software_create`; the flag for ndim 1/2 is True on gfx90a (`warp.cu:340-345`), so `texture.cpp:458` sends the object to the software creator, the handle is tagged, 1e-2. gfx90a 3D: `is_texture3d_hardware_supported` False, so `hardware` False, 1e-2 (and untagged, which is consistent).
+  - Windows fallback (`texture.cpp:213-222`, any ndim including 3D): created through `wp_texture_software_create` on a device whose flags are True, so tagged, 1e-2. Hardware-sampled Windows mipmaps (gfx1151, where the round-eleven maxima were 0.0123/0.0147/0.0113) stay untagged and get 2e-2.
+  - Devices without images (gfx942, gfx950): `hardware` False, 1e-2. CUDA: `device.is_hip` False short-circuits before `tex.id` is read, so CUDA texture object values (small integers that can be odd) never matter, 1e-2.
+- The comment added at `test_texture.py:3017-3018` is accurate, and the commit body states the corrected claim for gfx90a mipmaps and the Windows fallback, so `3c70e2ea`'s sentence about software samplers is true at the head.
+- `f5fb1d15` and `3bd30a32` are unchanged since round twelve: `3bd30a32` is `2f71adb7`'s parent (same SHA, not rewritten), and `git diff 5f4ca527 3bd30a32` and `git diff 5f4ca527 2f71adb7` over `test_allocator.py` and `test_examples.py` are identical (md5 `9cbd9c1a...`). `2f71adb7` touches only `warp/tests/cuda/test_texture.py` (+3/-2).
+
+### Commit hygiene
+
+Title 67 characters, `[ROCm]` (HIP-only branch); `Signed-off-by: Jeff Daily`, "Authored with Claude.", no trailer, Test Plan with fenced literal commands and results. `prose.py` clean on the message; `python3 utils/jargon.py --port warp-1.15` clean on a full clone (local `release-1.15` fetched); `audit-commits warp-1.15` lists none of the four delta commits; ASCII only in message and added lines; ruff 0.15.9 `check` ("All checks passed!") and `format --check` ("3 files already formatted") on the three touched test files. Test ids unchanged: no name or registration changed, test_texture ran 139 as at `3bd30a32`. `classify warp-1.15 3bd30a32 2f71adb7`: `class=mixed arch_independent=False inert=False`.
+
+### Build and runs (fresh clone at 2f71adb7 with LFS, ROCm 10.2)
+
+- `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src` at `2f71adb742f4ec147f9b86987bad4acfdb30202f`, git-lfs `pre-push` removed, `moatlib.py protect-fork warp-1.15`, `git lfs install --local --skip-repo && git lfs pull`, `git lfs fsck` OK.
+- Job venv from 10.1.0 to 10.2.0: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1100]==10.2.0" numpy==1.26.4 usd-core build wheel setuptools jinja2 ruff==0.15.9`, `rocm_sdk version` 10.2.0, `rocm-sdk init`. No torch in the venv (so `test_torch_caching_allocator` skips, one more skip than session 21).
+- Under `utils/timeit.sh warp-1.15 compile` (68 s): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 32 --no-rocm-rpath` ("Warp build succeeded", 16 compiles, all `--offload-arch=gfx1100`), then `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,276,297 bytes, sha256 `0bcd205bab9dbcb7dec3785fcb49c52e549955513940ba8576ab21f7ad870f2a` (host build, not a release asset). Installed with `--force-reinstall --no-deps`, then with the whl-next extra index; installed `tests/cuda/test_texture.py`, `tests/test_allocator.py`, `tests/test_examples.py` match the tree (`cmp`). Tracked tree clean after the build.
+- Runs from the installed wheel, cwd `/tmp`, fresh `WARP_CACHE_PATH` each, `PYTHONPATH` set to the venv's 10.2 `amd_smi`, under `utils/timeit.sh warp-1.15 test`. Device `"cuda:0" : "AMD Radeon Pro W7800 48GB" (45 GiB, gfx1100, mempool enabled)`, `is_hip`, `is_texture_hardware_supported`, `is_texture3d_hardware_supported` all True.
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_texture.py` | Ran 139, OK (1 skipped: `test_texture_interop_requires_hardware`, "No suitable devices"). `test_texture_mipmap_matches_cpu_cuda_0` ok. |
+| `python -m warp.tests -s autodetect -p test_allocator.py` | Ran 25, OK (4 skipped: torch allocator "No suitable devices" (no torch), rmm not installed, two "Multi-GPU not available"). `test_managed_allocator_failure_uses_native_error_only` ran and passed (managed memory supported here). |
+| `python -m warp.tests -s autodetect -k example_dem -k example_diffray` | Ran 4, OK (133 s): `core.example_dem` and `optim.example_diffray` on cpu and cuda_0. |
+| probe `agent_space/r13/probe.py real` (test function called directly; `Texture.id` wrapped to record bit 0 when read from the test function, `assert_allclose` wrapped to print atol and max difference) | all six subtests (1D/2D/3D x CLOSEST/LINEAR): bit 0 = 0, **atol 0.02**, max diff 6e-8 (1D, 2D) and 1.2e-7 (3D). |
+| probe `tag` (bit 0 set only on the read made from the test function, i.e. the tolerance expression; launches use the real handle) | all six subtests **atol 0.01**, pass. |
+
+The software-tagged branch is not reachable with a real texture on this host (no gfx90a, no Windows fallback); it is shown by the code trace above and the `tag` probe. gfx90a's rerun of `test_texture.py` (1D/2D LINEAR mips now at 1e-2) and the Windows reruns owed under session 20 remain validator work.
+
+### Cleanup
+`projects/warp-1.15/src` build outputs removed (`git clean -fdx`, tracked tree clean at `2f71adb7`); kernel caches `agent_space/r13/cache-*` removed; wheel, logs and probe stay in `agent_space/r13/`.
