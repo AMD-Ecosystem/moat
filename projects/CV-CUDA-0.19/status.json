@@ -1,17 +1,88 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "name": "CV-CUDA-0.19",
   "upstream_url": "https://github.com/CVCUDA/CV-CUDA",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/CV-CUDA",
   "fork_default_branch": "mirror-v0.19",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "unclaimed",
+  "stage": "screened",
   "adopted_at": "2026-12-04T06:26:13Z",
-  "updated_at": "2026-12-04T06:26:13Z",
+  "updated_at": "2026-12-04T06:26:41Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T06:26:41Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "delivery": {
+    "mode": "fork-release",
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:26:22Z",
+    "tag_format": "v{version}+rocm10.2.{rev}",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "fork_branch": "release/0.19.0.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/0.19.0.amd0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:26:23Z",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/CV-CUDA",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:26:24Z",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "upstream_tag": "v0.19.0",
+  "upstream_tag_ruling": {
+    "tag": "v0.19.0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:26:25Z",
+    "reason": "upstream releases only as tags"
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/CVCUDA/CV-CUDA/blob/v0.19.0/LICENSE.md",
+      "at": "2026-12-04T06:26:26Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "https://github.com/AMD-Ecosystem/CV-CUDA moat-port (the CV-CUDA development line this line carries)",
+    "viable": true,
+    "summary": "CVCUDA/CV-CUDA v0.19.0 release line: release/0.19.0.amd0 on https://github.com/AMD-Ecosystem/CV-CUDA, our CV-CUDA port replayed onto upstream's v0.19.0, shipped as ROCm wheels; ruled 2026-12-03",
+    "at": "2026-12-04T06:26:26Z"
+  }
 }
