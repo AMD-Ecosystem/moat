@@ -1,2 +1,18 @@
 {"kind":"session","ts":"2026-12-04T06:33:56Z","epoch":1796366036.004757,"event":"start","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-04T06:42:58Z","epoch":1796366578.375513,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-04T07:21:14Z","epoch":1796368874.058967,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-04T07:27:58Z","phase":"compile","seconds":188.15,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-04T07:28:21Z","phase":"test","seconds":1.467,"exit":0,"cmd":"bash agent_space/runtests.sh 1800 *MemoryManager*"}
+{"kind":"phase","ts":"2026-12-04T07:28:45Z","phase":"test","seconds":24.0,"exit":1,"cmd":"bash agent_space/runtests.sh 1800 *Tensor*:*Reduction*"}
+{"kind":"phase","ts":"2026-12-04T07:30:25Z","phase":"test","seconds":22.33,"exit":0,"cmd":"bash agent_space/runtests.sh 1800 *Tensor*:*Reduction*"}
+{"kind":"phase","ts":"2026-12-04T07:30:32Z","phase":"test","seconds":6.501,"exit":0,"cmd":"bash agent_space/runtests.sh 1800 *HashMap*:*VoxelBlockGrid*"}
+{"kind":"phase","ts":"2026-12-04T07:30:44Z","phase":"test","seconds":12.472,"exit":1,"cmd":"bash agent_space/runtests.sh 2400 *NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"phase","ts":"2026-12-04T07:31:01Z","phase":"test","seconds":17.242,"exit":0,"cmd":"bash agent_space/runtests.sh 2400 *HashMapPermuteDevices.Reserve*:*HashMapPermuteDevices.InsertComplexKeys*:*HashMapPermuteDevices.MultivalueInsertion*:*HashMapPermuteDevices.HashSet*:*HashMapPermuteDevices.InsertNoCapacitySlack* --gtest_repeat=30 --gtest_break_on_failure"}
+{"kind":"phase","ts":"2026-12-04T07:56:56Z","phase":"compile","seconds":179.71,"exit":1,"cmd":"bash agent_space/build-py.sh"}
+{"kind":"phase","ts":"2026-12-04T08:04:38Z","phase":"compile","seconds":9.455,"exit":1,"cmd":"cmake --build agent_space/cfg-py -j 64 --target pip-package"}
+{"kind":"phase","ts":"2026-12-04T08:04:57Z","phase":"compile","seconds":9.273,"exit":1,"cmd":"cmake --build agent_space/cfg-py -j 64 --target pip-package"}
+{"kind":"phase","ts":"2026-12-04T08:05:21Z","phase":"compile","seconds":9.679,"exit":1,"cmd":"cmake --build agent_space/cfg-py -j 64 --target pip-package"}
+{"kind":"phase","ts":"2026-12-04T08:05:46Z","phase":"compile","seconds":12.117,"exit":0,"cmd":"cmake --build agent_space/cfg-py -j 64 --target pip-package"}
+{"kind":"phase","ts":"2026-12-04T08:12:25Z","phase":"compile","seconds":263.513,"exit":0,"cmd":"bash agent_space/cuda-build.sh base"}
+{"kind":"phase","ts":"2026-12-04T08:12:27Z","phase":"compile","seconds":265.078,"exit":0,"cmd":"bash agent_space/cuda-build.sh head"}
+{"kind":"phase","ts":"2026-12-04T08:16:09Z","phase":"compile","seconds":2869.451,"exit":0,"cmd":"bash agent_space/build-rel.sh"}
