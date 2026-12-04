@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CV-CUDA ROCm/HIP build (lead: linux-gfx90a). Configurable arch via ARCH env.
-# Core libs + C++ gtest, no Python; cuOSD-backed ops scoped out at configure.
+# Core libs + C++ gtest, no Python (see notes.md "Fix round 2026-12-04" for the Python build).
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/src" && pwd)"
 ARCH="${ARCH:-gfx90a}"
