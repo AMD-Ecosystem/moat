@@ -7,18 +7,22 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-04T00:07:13Z",
+  "updated_at": "2026-12-04T00:27:22Z",
   "head_sha": "9d56ad3856c8bb15a4db43cc3bf9b54edf5fa93c",
   "depends_on": [],
   "pr_url": "https://github.com/szcompressor/cuSZ/pull/91",
   "pr_number": 91,
   "pr_opened_at": "2026-06-25T21:25:23Z",
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx950",
+    "since": "2026-12-04T00:27:22Z",
+    "holder": "8eb86a4af5cb"
+  },
   "waivers": {},
   "pr_state": "open",
   "license_spdx": "BSD-3-Clause",
   "upstream_repo_id": 260815204,
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "platforms": {
     "linux-gfx90a": {
       "state": "completed",
@@ -149,6 +153,29 @@
         "last_session_at": null
       },
       "state": "validation-failed"
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T00:27:22Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer"
     }
   },
   "published_sha": "11140547e8a58d52cd316b0a3adb4c6ec9de5b70",
