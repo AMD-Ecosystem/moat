@@ -2042,3 +2042,41 @@ Test (patched tree, so not a pass at b61a885e): `CUSZ_TEST_DATA=<dir> ctest --te
 CUDA no-regression gate: not rerun here (no nvcc on this host; recorded at b61a885e on the mi355 host). The fixes above are `_WIN32`-only or qualifier-only: the lc_impl.h change is neutral for nvcc, but the porter should state that when it lands.
 
 Verdict: validation-failed at b61a885e on windows-gfx1151 (plain failure: the head does not build on Windows). Back to the porter for the three fixes; a Windows rebuild plus the 68/11/0 run then closes the windows gate. Integrity: fork clone `git status --porcelain` empty after discarding the throwaway patch.
+
+## Port fix 2026-12-03 (windows-gfx1151, moat-fix-91 b61a885e -> 9d56ad38)
+
+Porter round answering the windows-gfx1151 validation failure above. Three commits on top of b61a885e, pushed to moat-fix-91 as a plain fast-forward (moat-port untouched at 11140547; pr_state open):
+
+- 4d0d4b27 `Match the LC kernel declarations to their definitions` (no prefix, shared code): third_party/lc_gen/lc_impl.h declarations of d_encode_{tcms,rtr,bitr,drh} and d_decode_{tcms,rtr,bitr,drh} now carry the definitions' `const ... * const __restrict__` / `const int` spelling. third_party/lc_gen is vendored in the fork (tracked files; the only submodule is third_party/lc at 1cac09c9), so the edit is in-tree. ABI check with the TheRock clang on a two-line TU: x86_64-linux-gnu mangles old and new identically (`_Z13d_encode_bitrPKhiPhPiS2_`); x86_64-pc-windows-msvc gives `?d_encode_bitr@@YAXPEBEHPEAEPEAH2@Z` (old) vs `?d_encode_bitr@@YAXQEIBEHQEIAEQEIAH2@Z` (new, matching the definition). So Linux HIP and nvcc output is unchanged; it would also fix a CUDA-on-Windows (MSVC ABI) link.
+- 92ecf386 `Set PSZ_DBG with _putenv_s on Windows` (no prefix): psz/src/cli/context.cc --dbg uses `_putenv_s` under `_WIN32`, `setenv` otherwise (same pattern as codec/hf/src/hf_buf.cc). Non-Windows path is byte-identical.
+- 9d56ad38 `[ROCm] Keep HIP's warp-sync builtins on Windows`: cmake/hip.cmake drops the `$<$<BOOL:${WIN32}>:HIP_DISABLE_WARP_SYNC_BUILTINS>` define and its comment. Generator expression was WIN32-only, so Linux configure output is unchanged.
+
+bf16 check (the reason the define existed): TheRock 7.14.0a20260612 amd_hip_bf16.h guards its `__shfl_*_sync` bf16 overloads with the same `HIP_DISABLE_WARP_SYNC_BUILTINS`. A probe TU force-including cmake/hip-compat/psz_hip_compat.h, then `<hip/hip_bf16.h>`, `<hip/hip_fp8.h>`, `<cuda_fp8.h>`, with a kernel calling `__syncwarp()`, the translated `__shfl_xor_sync`/`__shfl_down_sync` macros on float, and (macro pushed/undef'd) HIP's own bf16 `__shfl_xor_sync` overload, compiles to an object on Windows for gfx1151 without the define (rc=0) and fails with it (`undeclared identifier '__syncwarp'`, `'__shfl_xor_sync'`). The full build below also compiles every TU that includes the bf16/fp8 headers without the define. The clash does not return.
+
+```bash
+amdclang++ -x hip --offload-arch=gfx1151 -std=c++17 -D__STRICT_ANSI__ -c -I cmake/hip-compat -I portable/include -I psz/include -include cmake/hip-compat/psz_hip_compat.h probe.hip -o probe.o
+```
+
+Build (fresh build dir, Windows 11, Radeon 8060S gfx1151, TheRock ROCm 7.14.0a20260612, amdclang 23.0.0, CMake 4.3, Ninja), wrapped in timeit compile:
+
+```bash
+CUSZ_TEST_DATA=<data> cmake -S $SRC -B $SRC/build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_HIP_ARCHITECTURES=gfx1151 -DCMAKE_C_COMPILER=$ROCM/lib/llvm/bin/amdclang.exe -DCMAKE_CXX_COMPILER=$ROCM/lib/llvm/bin/amdclang++.exe -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/amdclang++.exe -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON
+sed -i 's/ -fuse-ld=lld-link//g' $SRC/build-win/build.ninja
+cmake --build $SRC/build-win -j16
+```
+
+Result: 158/158 steps, rc=0, 0 errors (warnings only).
+
+Gotcha: CUSZ_TEST_DATA is read from the ENVIRONMENT at configure time (test/cmake/cuda-test-cusz.cmake, default /data). Passing `-DCUSZ_TEST_DATA=` does nothing; my first ctest run reported 35 pass / 44 skip until I reconfigured with the env var set.
+
+Test (same harness as the validator: TheRock runtime + all project DLLs staged into build-win/test and example, CTestTestfile `"bash" "-c"` rewritten to Git's `bash.exe -l -c` with CHERE_INVOKING=1, HIP_VISIBLE_DEVICES=0; harness only, nothing committed), wrapped in timeit test:
+
+```bash
+ctest --test-dir build-win --output-on-failure -j1 --timeout 600
+```
+
+Result: **68 PASS / 11 SKIP / 0 FAIL of 79** (231 s). All 11 skips are the rtm_0480 cases (exit 77, dataset not public); CESM, HURR and NYX round trips including the 7 LC cases pass. Same counts as linux-gfx90a, linux-gfx1201 and the validator's patched run. This is porter build evidence, not a recorded validation.
+
+Pushed: moat-fix-91 b61a885e..9d56ad38 (pre-push freeze hook installed by protect-fork; pr-state open; jargon clean). advance-head cuSZ 9d56ad38, stage delta-ported. Next: review of the 3-commit delta, nvcc compile check (lc_impl.h is the only file nvcc sees), Linux revalidation, then windows-gfx1151 validation.
+
+Tooling note: `advance-head` printed a Python `UnicodeDecodeError: 'charmap' codec can't decode byte 0x8d` traceback from a subprocess reader thread (cp1252 decode on Windows) but still recorded the head; worth a `encoding="utf-8"` on that subprocess call on main.

@@ -7,22 +7,18 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-03T23:56:20Z",
-  "head_sha": "b61a885ead636e9e3d3b2608360883c07ee41314",
+  "updated_at": "2026-12-04T00:07:13Z",
+  "head_sha": "9d56ad3856c8bb15a4db43cc3bf9b54edf5fa93c",
   "depends_on": [],
   "pr_url": "https://github.com/szcompressor/cuSZ/pull/91",
   "pr_number": 91,
   "pr_opened_at": "2026-06-25T21:25:23Z",
-  "porting": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-03T23:56:20Z",
-    "holder": "2e86842d8592"
-  },
+  "porting": null,
   "waivers": {},
   "pr_state": "open",
   "license_spdx": "BSD-3-Clause",
   "upstream_repo_id": 260815204,
-  "stage": "porting",
+  "stage": "delta-ported",
   "platforms": {
     "linux-gfx90a": {
       "state": "completed",
@@ -138,7 +134,7 @@
       "failed_sha": "b61a885ead636e9e3d3b2608360883c07ee41314",
       "started_at": "2026-12-03T23:56:20Z",
       "completed_at": null,
-      "updated_at": "2026-12-03T23:56:20Z",
+      "updated_at": "2026-12-04T00:07:13Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -163,9 +159,9 @@
     "opened_at": "2026-11-23T20:30:04Z"
   },
   "porting_released": {
-    "arch": "linux-gfx90a",
-    "since": "2026-11-23T21:12:48Z",
-    "at": "2026-11-23T21:13:04Z"
+    "arch": "windows-gfx1151",
+    "since": "2026-12-03T23:56:20Z",
+    "at": "2026-12-04T00:07:13Z"
   },
   "reviewed_sha": "b61a885ead636e9e3d3b2608360883c07ee41314"
 }
