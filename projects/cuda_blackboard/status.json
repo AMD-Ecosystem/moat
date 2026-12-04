@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-04T05:06:29Z",
-  "head_sha": "2990b404105a2886916b6095e0e3d95ff06fee24",
+  "updated_at": "2026-12-04T06:14:34Z",
+  "head_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -46,11 +46,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "2990b404105a2886916b6095e0e3d95ff06fee24",
+      "validated_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
       "failed_sha": null,
       "started_at": "2026-12-02T17:19:55Z",
       "completed_at": "2026-12-03T19:38:49Z",
-      "updated_at": "2026-12-03T19:38:49Z",
+      "updated_at": "2026-12-04T06:14:34Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -65,16 +65,26 @@
         "last_session_at": null
       },
       "last_agent": "reviewer",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "2990b404105a2886916b6095e0e3d95ff06fee24"
+      ],
+      "carry_forward": {
+        "from": "2990b404105a2886916b6095e0e3d95ff06fee24",
+        "to": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-04T06:14:34Z"
+      }
     },
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "2990b404105a2886916b6095e0e3d95ff06fee24",
+      "validated_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
       "failed_sha": null,
       "started_at": "2026-11-20T21:35:00Z",
       "completed_at": "2026-12-04T05:06:29Z",
-      "updated_at": "2026-12-04T05:06:29Z",
+      "updated_at": "2026-12-04T06:14:34Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -91,11 +101,18 @@
       "state": "completed",
       "last_agent": "validator",
       "validated_prior": [
-        "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
         "f12be44568bb5b5290da5e269e87788ecff0ab56",
         "2fb09b19127fdbd443256e62a508b35d165f8755",
-        "de6abebef415e842ae06ffe3b7aa9e4b3ee42105"
-      ]
+        "de6abebef415e842ae06ffe3b7aa9e4b3ee42105",
+        "2990b404105a2886916b6095e0e3d95ff06fee24"
+      ],
+      "carry_forward": {
+        "from": "2990b404105a2886916b6095e0e3d95ff06fee24",
+        "to": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-04T06:14:34Z"
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
@@ -123,11 +140,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "2990b404105a2886916b6095e0e3d95ff06fee24",
+      "validated_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-03T20:45:09Z",
-      "updated_at": "2026-12-03T20:45:09Z",
+      "updated_at": "2026-12-04T06:14:34Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -143,11 +160,18 @@
       },
       "state": "completed",
       "validated_prior": [
-        "b76dacbb7b1cade5a54933e809af2caab6cc18ba",
         "f12be44568bb5b5290da5e269e87788ecff0ab56",
         "2fb09b19127fdbd443256e62a508b35d165f8755",
-        "de6abebef415e842ae06ffe3b7aa9e4b3ee42105"
-      ]
+        "de6abebef415e842ae06ffe3b7aa9e4b3ee42105",
+        "2990b404105a2886916b6095e0e3d95ff06fee24"
+      ],
+      "carry_forward": {
+        "from": "2990b404105a2886916b6095e0e3d95ff06fee24",
+        "to": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-04T06:14:34Z"
+      }
     }
   },
   "license_spdx": "Apache-2.0",
@@ -172,7 +196,7 @@
     "since": "2026-12-03T19:27:51Z",
     "at": "2026-12-03T19:33:48Z"
   },
-  "reviewed_sha": "2990b404105a2886916b6095e0e3d95ff06fee24",
+  "reviewed_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
   "porting": null,
   "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/1"
 }
