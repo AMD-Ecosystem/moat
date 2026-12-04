@@ -151,3 +151,14 @@
 {"kind":"phase","ts":"2026-12-04T18:57:52Z","phase":"test","seconds":0.003,"exit":127,"cmd":"bash run.sh nout_all.txt out"}
 {"kind":"phase","ts":"2026-12-04T18:58:04Z","phase":"test","seconds":7.256,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261204-103843-val3-autoware-cuda-gfx950-prompt/w/census && bash run.sh nout_all.txt out"}
 {"kind":"session","ts":"2026-12-04T19:03:30Z","epoch":1796411010.788706,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-04T18:41:43Z","epoch":1796409703.101019,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-04T18:43:13Z","phase":"compile","seconds":0.002,"exit":127,"cmd":"bash scripts/build_mgx_only.sh"}
+{"kind":"phase","ts":"2026-12-04T18:45:48Z","phase":"compile","seconds":142.73,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/scripts/build_mgx_only.sh"}
+{"kind":"phase","ts":"2026-12-04T18:48:44Z","phase":"compile","seconds":28.66,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/scripts/validate.sh"}
+{"kind":"phase","ts":"2026-12-04T18:54:36Z","phase":"test","seconds":346.282,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/scripts/validate_test.sh"}
+{"kind":"phase","ts":"2026-12-04T18:55:03Z","phase":"compile","seconds":0.003,"exit":127,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/scripts/default_build.sh"}
+{"kind":"phase","ts":"2026-12-04T18:55:22Z","phase":"compile","seconds":19.577,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/scripts/default.sh"}
+{"kind":"phase","ts":"2026-12-04T19:00:23Z","phase":"test","seconds":293.643,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/scripts/default_test.sh"}
+{"kind":"phase","ts":"2026-12-04T19:00:30Z","phase":"test","seconds":0.003,"exit":127,"cmd":"bash census/run.sh /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/census/census/nout.txt /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/val/census"}
+{"kind":"phase","ts":"2026-12-04T19:00:42Z","phase":"test","seconds":6.92,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/census/run.sh /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/census/census/nout.txt /var/lib/jenkins/fleet/jobs/rx7900-20261204-103839-val3-autoware-cuda-gfx1100-prompt/val/census"}
+{"kind":"session","ts":"2026-12-04T19:04:41Z","epoch":1796411081.162378,"event":"end","platform":"linux-gfx1100"}
