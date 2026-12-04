@@ -8,3 +8,4 @@
 {"kind":"phase","ts":"2026-12-04T07:23:27Z","phase":"test","seconds":4.817,"exit":0,"cmd":"bash -c cd projects/mumax3-3.12/src && go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/ ./data/... 2>&1 | grep -E '^(ok|FAIL|---|PASS)' "}
 {"kind":"phase","ts":"2026-12-04T07:23:59Z","phase":"test","seconds":18.3,"exit":0,"cmd":"bash agent_space/sp.sh"}
 {"kind":"phase","ts":"2026-12-04T07:43:04Z","phase":"test","seconds":983.229,"exit":0,"cmd":"bash agent_space/suite.sh"}
+{"kind":"session","ts":"2026-12-04T07:47:14Z","epoch":1796370434.77316,"event":"end","platform":"linux-gfx1100"}
