@@ -7,8 +7,8 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T21:15:36Z",
-  "head_sha": "04dc797163f5b22a0063ebdbad3bc1c59500df7b",
+  "updated_at": "2026-12-04T22:02:11Z",
+  "head_sha": "ba58bf490e9298e56cb31900572c24127bdedda3",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
   "pr_number": 7509,
@@ -16,7 +16,7 @@
   "waivers": {},
   "license_spdx": "MIT",
   "upstream_repo_id": 75413130,
-  "stage": "porting",
+  "stage": "ported",
   "platforms": {
     "windows-gfx1201": {
       "state": "completed",
@@ -192,7 +192,7 @@
       "failed_sha": null,
       "started_at": "2026-12-04T21:15:36Z",
       "completed_at": null,
-      "updated_at": "2026-12-04T21:15:36Z",
+      "updated_at": "2026-12-04T22:02:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -216,16 +216,12 @@
     "opened_at": "2026-12-04T18:24:33Z"
   },
   "porting_released": {
-    "arch": "linux-gfx950",
-    "since": "2026-12-04T19:41:11Z",
-    "at": "2026-12-04T20:03:35Z"
-  },
-  "reviewed_sha": "bee3129d781a008015e6d70afd98b85789270c10",
-  "porting": {
     "arch": "linux-gfx942",
     "since": "2026-12-04T21:15:36Z",
-    "holder": "fe22f6c1bb10"
+    "at": "2026-12-04T22:02:11Z"
   },
+  "reviewed_sha": "bee3129d781a008015e6d70afd98b85789270c10",
+  "porting": null,
   "pr_approval": {
     "approved_by": "jeffdaily",
     "at": "2026-12-04T18:02:29Z",

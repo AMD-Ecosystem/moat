@@ -156,3 +156,12 @@
 {"kind":"phase","ts":"2026-12-04T19:32:54Z","phase":"test","seconds":80.656,"exit":1,"cmd":"bash agent_space/run_pytest.sh /var/lib/jenkins/fleet/jobs/mi355-20261204-101133-devline-open3d/moat/agent_space/b1/lib/python_package -q -rfs ."}
 {"kind":"session","ts":"2026-12-04T19:41:11Z","epoch":1796413271.357287,"event":"start","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-04T20:03:35Z","epoch":1796414615.843385,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-04T21:38:00Z","epoch":1796420280.777711,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-04T21:38:21Z","phase":"compile","seconds":20.07,"exit":0,"cmd":"bash agent_space/cfg.sh agent_space/b_amd /var/lib/jenkins/fleet/jobs/mi300-20261204-131404-fix-open3d/venv/lib/python3.11/site-packages/_rocm_sdk_devel/lib/llvm/bin/amdclang++"}
+{"kind":"phase","ts":"2026-12-04T21:43:54Z","phase":"compile","seconds":326.239,"exit":1,"cmd":"cmake --build agent_space/b_amd -j 37 --target tests python-package -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T21:44:17Z","phase":"compile","seconds":2.467,"exit":0,"cmd":"cmake --build agent_space/b_amd -j 37 --target tests python-package -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T21:45:18Z","phase":"test","seconds":0.833,"exit":4,"cmd":"timeout -s KILL 3000 /var/lib/jenkins/fleet/jobs/mi300-20261204-131404-fix-open3d/venv/bin/python -m pytest ml_ops -p no:randomly -q -x --no-header -rN -n 0"}
+{"kind":"phase","ts":"2026-12-04T21:47:05Z","phase":"test","seconds":93.387,"exit":0,"cmd":"timeout -s KILL 3300 /var/lib/jenkins/fleet/jobs/mi300-20261204-131404-fix-open3d/venv/bin/python -m pytest /var/lib/jenkins/fleet/jobs/mi300-20261204-131404-fix-open3d/moat/projects/Open3D/src/python/test/ml_ops -p no:randomly -q --no-header -n 0 -rf"}
+{"kind":"phase","ts":"2026-12-04T21:54:37Z","phase":"test","seconds":253.414,"exit":1,"cmd":"timeout -s KILL 3300 /var/lib/jenkins/fleet/jobs/mi300-20261204-131404-fix-open3d/moat/agent_space/b_amd/bin/tests --gtest_filter=-Dataset.*:CUDAUtils.*MultiThreaded"}
+{"kind":"phase","ts":"2026-12-04T22:01:13Z","phase":"test","seconds":42.001,"exit":0,"cmd":"timeout -s KILL 1200 agent_space/b_amd/bin/tests --gtest_filter=HashMap/HashMapPermuteDevices.*/1 --gtest_repeat=30 --gtest_break_on_failure"}
+{"kind":"session","ts":"2026-12-04T22:02:11Z","epoch":1796421731.513797,"event":"end","platform":"linux-gfx942"}
