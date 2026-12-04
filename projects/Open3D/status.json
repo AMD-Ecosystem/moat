@@ -7,8 +7,8 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-11-20T23:47:57Z",
-  "head_sha": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
+  "updated_at": "2026-12-01T00:27:20Z",
+  "head_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
   "pr_number": 7509,
@@ -22,10 +22,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
+      "validated_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
       "started_at": "2026-05-31T08:26:00Z",
-      "completed_at": "2026-11-20T23:05:06Z",
-      "updated_at": "2026-11-20T23:05:06Z",
+      "completed_at": "2026-12-01T00:27:20Z",
+      "updated_at": "2026-12-01T00:27:20Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -40,27 +40,19 @@
         "last_session_at": null
       },
       "last_agent": "validator",
-      "carry_forward": {
-        "from": "50bb2505b",
-        "to": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "Built 50bb2505b and 11c1d702e at one source path (ROCm 10.2.0a20261022 wheels): bin/tests device ISA + 29 exports identical; host: delta is WIN32-AND-NOT-MSVC CMake + docs, ninja commands identical, h",
-        "at": "2026-11-20T23:05:06Z",
-        "host_checked": true
-      },
       "validated_prior": [
-        "50bb2505b"
+        "50bb2505b",
+        "11c1d702e859245f4de56cae12ba1c7a403b63ea"
       ]
     },
     "linux-gfx90a": {
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
+      "validated_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
       "started_at": "2026-05-31T00:22:40Z",
-      "completed_at": "2026-11-20T23:41:18Z",
-      "updated_at": "2026-11-20T23:41:18Z",
+      "completed_at": "2026-12-01T00:13:09Z",
+      "updated_at": "2026-12-01T00:13:09Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -74,18 +66,10 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "validator",
-      "carry_forward": {
-        "from": "50bb2505b",
-        "to": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "Fresh gfx90a builds of 50bb2505b and 11c1d702e, same paths, ROCm 10.2.0: bin/tests byte-identical (sha256 06c7bc5f), libOpen3D.a and libassimp.a identical; delta is WIN32 AND NOT MSVC cmake + docs",
-        "at": "2026-11-20T23:41:18Z",
-        "host_checked": true
-      },
+      "last_agent": "reviewer",
       "validated_prior": [
-        "50bb2505b"
+        "50bb2505b",
+        "11c1d702e859245f4de56cae12ba1c7a403b63ea"
       ]
     },
     "windows-gfx1151": {
@@ -173,9 +157,10 @@
     "opened_at": "2026-11-20T21:33:14Z"
   },
   "porting_released": {
-    "arch": "windows-gfx1151",
-    "since": "2026-11-20T22:10:54Z",
-    "at": "2026-11-20T22:16:27Z"
+    "arch": "linux-gfx90a",
+    "since": "2026-12-01T00:01:47Z",
+    "at": "2026-12-01T00:11:04Z"
   },
-  "reviewed_sha": "11c1d702e859245f4de56cae12ba1c7a403b63ea"
+  "reviewed_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
+  "porting": null
 }

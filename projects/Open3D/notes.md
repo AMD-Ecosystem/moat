@@ -1459,3 +1459,235 @@ Differences from the porter's run: none in counts; this run's first pass shows t
 CUDA no-regression gate: recorded passing at this head by the Linux validation (nvcc compile); not repeated here (no CUDA toolkit use on Windows).
 
 Content gates: docs/compilation.rst carries the Windows HIP section. `python utils/jargon.py --port Open3D`: the same 2 'fault-class' hits in the already-published commit 73a209622 as at 2026-11-20 review and porter rounds; none in this round's commits. Not failed with `--gate jargon` (fix means rewriting a published commit message of an open PR, a person's call, e.g. at squash).
+
+## Porter round 2026-11-30 (linux-gfx90a): merge upstream main at 2ce4f7e0, fix the StdGPU hang
+
+Asked for by jeff: PR isl-org/Open3D#7509 showed as conflicting; upstream main had moved 31 commits past the round's merge base (fe3af4bb1). `moat-port` stays frozen at 50bb2505b; everything is on `moat-fix-7509`, pushed with a plain fast-forward push (11c1d702e..dfcc69222).
+
+- Upstream main fetched at 2ce4f7e0270a53694e2be651496313256e453c89 ("Harden input validation for NPZ, triangle meshes, and Gaussian PLY (#7616)").
+- `cf5a8b2d0` `[ROCm] Merge main at 2ce4f7e0`: one merge commit, parents 11c1d702e and 2ce4f7e0.
+- `dfcc69222` `[ROCm] Fix the StdGPU hash map hang on AMD GPUs`: new head_sha.
+- Checks: `git merge-base --is-ancestor upstream/main dfcc69222` and `git merge-base --is-ancestor 50bb2505b dfcc69222` both pass.
+
+### Conflicts (12 files) and resolution
+- The six kernel Impl headers (Image/PointCloud/Transform/TriangleMesh/VoxelBlockGrid, FillInLinearSystem): upstream added `SYCL_LANGUAGE_VERSION` branches beside the `__CUDACC__` guards we extend with `__HIPCC__`. The port's diff in these files was guard-only (checked: no other changed line at 11c1d702), so I took upstream's side and re-applied the guard extension mechanically with the port's three spellings (`#if defined(__CUDACC__) || defined(__HIPCC__)`, `#if !defined(__CUDACC__) && !defined(__HIPCC__)`, `defined(BUILD_CUDA_MODULE) && (defined(__CUDACC__) || defined(__HIPCC__))`), plus the new combined forms with SYCL. 88 sites. Invariant checked after: no code-level bare `__CUDACC__` under cpp/ outside ml/ except Logging.h's nvcc-version check, as at 11c1d702.
+- `core/hashmap/Dispatch.h`: upstream moved DISPATCH_DIVISOR_SIZE_TO_BLOCK_T into the new `core/BlockCopyDispatch.h` (with new 64-byte `BlockCopy64` blocks). Took upstream; extended the guard in the new header.
+- `CMakeLists.txt`: kept the USE_HIP option; upstream made BUILD_WITH_CUDA_STATIC per-platform, our USE_HIP block still forces it OFF.
+- `cmake/Open3DSetGlobalProperties.cmake`: took upstream's RPATH lines (the port had only dropped a trailing space there).
+- `cpp/tests/CMakeLists.txt`: took upstream's `TBB::tbb` copy step; it exists for both bundled and system TBB, which is what our `TARGET tbb` guard was for. Windows should confirm (windows owed anyway).
+- `3rdparty/zlib/zlib.cmake`: kept upstream's new ZLIB_INSTALL_DIR line and our WIN32 check.
+- `docs/compilation.rst`: kept our AMD section, then upstream's new ABI section.
+- Merged tree vs upstream main: 48 files = the port's 46, minus Dispatch.h, plus BlockCopyDispatch.h, Macro.h, KnnIndex.h.
+
+### Upstream CUDA code the merge brought in, and what was ported
+Read `git diff --stat fe3af4bb1 2ce4f7e0` for .cu/.cuh/CUDA dirs and build files (2028 files total; outside ml/ the real CUDA changes are CUDAUtils.h, KnnSearchOps.cu, PointCloudCUDA.cu, TriangleMeshCUDA.cu, RegistrationCUDA.cu, the rest copyright bumps).
+- `OPEN3D_ASSERT` (Macro.h) was `assert()` (off in Release); upstream made it always-on, with a device branch keyed on `__CUDA_ARCH__` that printf's and `__trap()`s. It is used in device code throughout (FAISS select, IndexGetSet, Reduction, TriangleMesh, VoxelBlockGrid). On HIP: (1) device pass now also takes that branch (`|| defined(__HIP_DEVICE_COMPILE__)`, which clang defines only in the device pass); (2) `__trap()` has no HIP spelling: compat header maps it to `__builtin_trap()`; (3) clang type-checks `__device__` bodies in the HOST pass too and rejects the host-only `Logger::LogError_` there ("no matching function"), nvcc does not; a HIP-host-pass branch calls the logger from a `[&] __host__ __device__ () {...}()` lambda with the enclosing function name captured outside, same message. A forwarder function in CUDAUtils.h did not work: Logging.h includes Macro.h before it declares Logger (include cycle). Attribute placement before the parameter list avoids clang's -Wcuda-compat warning.
+- KnnSearchOps.cu: new event-based bridge to an external stream (cudaEvent_t, cudaEventCreateWithFlags, cudaEventDisableTiming, cudaEventRecord, cudaEventDestroy, cudaStreamWaitEvent): six aliases added to CUDAToHIP.h (only new runtime identifiers in the merged tree; checked by diffing every `cuda[A-Z]*` identifier against 11c1d702). The bridge is active only when `user_stream` is non-null, i.e. from the PyTorch KNN op (BUILD_PYTORCH_OPS, CUDA-only here); core KnnIndex passes nullptr, so the event path is not exercised by the ROCm build (relevant to the registered HIP event-after-stream-destroy defect).
+- KnnIndex.h: upstream forward-declares `struct CUstream_st; using cudaStream_t = CUstream_st*;`. Under HIP the compat macro turns that into a conflicting `hipStream_t` redefinition, and host .cpp TUs (no compat header) would mangle `CUstream_st*` while the .cu definition mangles `ihipStream_t*`. Added a USE_HIP branch declaring `ihipStream_t`.
+- RegistrationImpl.h: new GetJacobianSymmetric explicit instantiations lacked OPEN3D_HOST_DEVICE (clang attribute-match, same as the port's earlier fix for the siblings). Added, prefix-only like the existing ones. Scanned all `^template [^<]` instantiations in kernel dirs: no other.
+- Symmetric ICP kernel (hipCUB BlockReduce, same shape as the existing ICP kernels), PointCloudCUDA ProjectCUDA (64-bit atomicMin, __float_as_uint/__uint_as_float), TriangleMeshCUDA (OPEN3D_ASSERT): wave-size agnostic, no change needed.
+- tests/core/HashMap.cpp: upstream's new InsertNoCapacitySlack pushes the Slab backend; added the same `#ifndef USE_HIP` guard as the other nine sites (upstream-sync "second shape").
+- New upstream defaults: BUILD_SHARED_LIBS=ON. The notes recipe (no -DBUILD_SHARED_LIBS) now builds libOpen3D.so with HIP; it builds and links.
+
+### StdGPU hang: pre-existing on current ROCm, fixed by stdgpu upstream
+First GPU run of the merge: every GPU insert into the default StdGPU hash map hung (`HashMap.SimpleInit/1`, `Feature.CorrespondencesFromFeatures/1` via VoxelDownSample). Bisection, each GPU run under ulimit -c 0 with a kill timeout:
+- static build (BUILD_SHARED_LIBS=OFF) of the merge: hangs. Pre-merge 11c1d702e built with the same ROCm 10.2.0: hangs. 11c1d702e binary with the image's ROCm 10.1 runtime: hangs. Merge built with the ROCm 10.1 compiler: hangs. So not the merge, not shared libs, not 10.2 only.
+- rocgdb on the hung process: 2 lanes of one wave (exec 0x14) in STDGPUInsertKernel looping in stdgpu `unordered_base::insert`'s retry loop (try_insert keeps returning failed_collision).
+- Standalone reproducer (agent_space/repro/umap.hip: stdgpu unordered_map<int,int>, one emplace kernel, no Open3D): hangs at -O2/-O3 for 1000+ keys, passes at -O0/-O1; same with the 10.1 compiler. Making stdgpu's HIP atomic_load/store real `__hip_atomic_*` does not help.
+- stdgpu upstream fixed exactly this in 22599cf "[ROCm] Fix the experimental HIP backend for ROCm 7.x on AMD GPUs" (stotko/stdgpu#484, July 2026): lanes of one wavefront contending for one try_lock livelock; the fix runs those loops one lane at a time on AMD. Open3D pins d7c07d0, before it. With stdgpu master 503c63af2dcdfac4dfeb36c261a5dd37466a5f55 the reproducer passes at -O3 (1000/1000, 100000/100000, 100000 with 1000 unique, 1M with 50000 unique).
+- Fix (dfcc69222): the HIP branch of 3rdparty/stdgpu/stdgpu.cmake builds stdgpu 503c63af (SHA256 0a291498768acdd251eb34ccb38cdd2856943fbe7fb224cb4eefa75b0be786cc); the CUDA branch keeps d7c07d0. The determine_thrust_paths copy PATCH_COMMAND is removed: stdgpu no longer installs that file for HIP.
+- What this means for the old records: the last real gfx90a GPU run of HashMap was 2026-05-31 on ROCm 7.2.1. The 2026-11-20 gfx90a and gfx1100 records at 11c1d702e were binary-equivalence carry-forwards on ROCm 10.2 with no GPU run, so they never saw this. windows-gfx1151 ran HashMap 34/34 on ROCm 7.14 (wave32, a different compiler).
+- Build trap: after changing the stdgpu URL, ninja rebuilt stdgpu but no Open3D TU, because the installed stdgpu headers come in through `-isystem` and depfiles skip system headers. Wiped the build directory and rebuilt.
+
+### Build (this host, linux-gfx90a, MI250X GCD, HIP_VISIBLE_DEVICES=2)
+TheRock ROCm 10.2.0 in the job venv (`$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx90a]==10.2.0'`), CMake 3.31.6, Ninja, MAX_JOBS=64. agent_space/build.sh = the 2026-11-20 gfx90a recipe (SDK root as R, Ninja), unchanged:
+```
+R=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel
+export PATH=$FLEET_VENV/bin:$R/bin:$PATH
+cmake -S projects/Open3D/src -B projects/Open3D/src/build -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_PYTORCH_OPS=OFF -DBUILD_TENSORFLOW_OPS=OFF -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF \
+  -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_UNIT_TESTS=ON \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON
+cmake --build projects/Open3D/src/build -j $MAX_JOBS --target tests -- -k 0
+```
+Build failures on the way, in order: `__trap` undeclared (27 TUs), `LogError_` no matching function in __device__ code (host pass, 8 sites), `utility` undeclared (forwarder include cycle); then clean. Fresh build of dfcc69222: [838/838] `Linking HIP executable bin/tests`, rc=0. Remaining warnings are the HIP nodiscard ones in upstream code the port already relaxes.
+
+Style: clang-format 18 (python/requirements_style.txt) clean on every line this round touched; pre-existing deviations in CUDAToHIP.h (deliberate include order) and RegistrationImpl.h instantiations left alone.
+
+GPU results at dfcc69222 are in the validation section below. Jargon: `python3 utils/jargon.py --port Open3D` (fork clone with local `main` moved to upstream/main) shows only the 2 known 'fault-class' hits in published 73a209622; none in this round.
+
+## Lesson for cuda-to-rocm: a vendored dependency's headers can go stale under -isystem after a version bump
+Belongs in build-cmake-link.md. When a CMake ExternalProject (or any dependency installed into the build tree) is bumped to a new commit, ninja rebuilds and reinstalls the dependency, but consumer translation units that include its headers through `-isystem` are not rebuilt: compiler depfiles (`-MMD`) omit system headers, so ninja does not know they changed. The old inlined code keeps running from stale objects, which looks like "the bump did not fix it". Seen when moving Open3D's stdgpu pin for a HIP device-code fix: only stdgpu's own five objects recompiled. Wipe the build directory (or touch the consumers) after bumping a dependency whose headers carry device code. (Open3D)
+
+Reviewer correction (2026-12-01, do not promote the paragraph above as written): the stated cause is wrong. CMake's Ninja rules compile with `-MD` (not `-MMD`), and the depfile does record `-isystem` headers: `ninja -t deps .../hashmap/CUDA/CreateCUDAHashBackend.cu.o` in this build lists 49 headers under `build/stdgpu/include` (and 911 ROCm SDK headers). The real mechanism, reproduced with a minimal CMake project (an ExternalProject that installs one header, a consumer including it via `target_include_directories(SYSTEM ...)`, Ninja): ninja stats every implicit input when it starts, and the reinstalled headers are not declared outputs of the ExternalProject edge, so in the invocation that rebuilds and reinstalls the dependency the consumers are already judged clean. The FIRST `ninja` after the bump rebuilt only the dependency and the binary still returned the old value; a SECOND `ninja` recompiled `main.cpp` and returned the new value. So the lesson to promote is: after bumping a dependency that a CMake ExternalProject installs into the build tree, run the build a second time (or declare its headers as `BUILD_BYPRODUCTS`, or wipe the build directory) before concluding the new version did not help; this applies to any header the dependency installs, `-isystem` or not.
+
+## Lesson for cuda-to-rocm: a binary-equivalence carry-forward on a new toolchain carries no GPU evidence
+Belongs in validation.md. Comparing two builds made with the same new compiler proves the two commits compile to the same code; it says nothing about whether that code runs correctly when the previous real GPU run used an older compiler. Open3D's StdGPU hash map passed on ROCm 7.2.1, then two commits were carried forward by comparing ROCm 10.2 builds of old and new head, and the default hash map backend hung on every insert under 10.x (a wavefront lock livelock in the dependency that newer compiler optimization exposes). After a ROCm major-version change on a host, make at least one real GPU run before relying on binary equivalence. (Open3D)
+
+## Review 2026-12-01 (reviewer, linux-gfx90a, fix round moat-fix-7509, 11c1d702e..dfcc69222)
+
+Verdict: review-passed. No fork defect in the merge `cf5a8b2d0` or in `dfcc69222`. Problems found are in the records and one commit-message sentence; none needs a fork change.
+
+1. Lesson "a vendored dependency's headers can go stale under -isystem after a version bump": the cause it gives is wrong (depfiles here do list `-isystem` headers; the real cause is that ninja checks whether a target is stale before the ExternalProject reinstalls headers it never declared as outputs). A correction with the reproduction is recorded directly under that lesson. Promote the corrected version, not the original paragraph.
+2. Merge commit `cf5a8b2d0` message, non-blocking: "every added line is inside a HIP-only branch or is a `|| defined(__HIPCC__)` / `__HIP_DEVICE_COMPILE__` term that nvcc never defines" is not literally true. `cpp/open3d/t/pipelines/kernel/RegistrationImpl.h:389` and `:401` (`template OPEN3D_HOST_DEVICE bool GetJacobianSymmetric(...)`) are compiled by nvcc too. The same message lists that change in its own bullet, so nothing is hidden, and the commit cannot be reworded without rewriting history. Word the fix-review PR body and the upstream reply accurately: the CUDA build sees only the added `__host__ __device__` on these explicit instantiations, the same change the port already made to their siblings. The nvcc compile check recorded at 11c1d702e does not cover these two lines or the merged upstream code, so the CUDA compile on an nvcc host is still owed for this round before it goes to jeff.
+3. Records, non-blocking: line "GPU results at dfcc69222 are in the validation section below" in the porter round points at a section that does not exist. The GPU numbers quoted in the `dfcc69222` Test Plan (`*HashMap*:*VoxelBlockGrid*` 37 pass / 1 skip, 30 repeats; second filter 59 pass with 2 failures) are recorded nowhere in notes. The validator's record at dfcc69222 must carry them. On the `KnnSearchHighDimParityCPU` failure (new upstream test, `cpp/tests/core/NearestNeighborSearch.cpp:457`), one corroborating CPU-only data point: a g++ program with the test's exact data (mt19937(42), 5000x33 points, 1000 queries, offset 100) that picks the k=1 argmin by float32 `-2qp + |p|^2` against a double-precision exact distance matches 0.818 of the queries (the commit cites 0.84 on the GPU). So the 0.99 bar fails for the float32 partial-distance formula regardless of device, and the failure is not a ROCm or wave64 defect. Upstream's CUDA KNN uses the same formula (KnnSearchOps.cu changed only for stream bridging in this merge), so a CUDA run would very likely fail it too.
+4. For the Windows validator, non-blocking: three merged changes alter the Windows build path that passed at 11c1d702e, and each needs a clean build directory there: the HIP stdgpu pin (`3rdparty/stdgpu/stdgpu.cmake:22`, now 503c63af with no determine_thrust_paths copy step), upstream's `BUILD_SHARED_LIBS` default ON (`CMakeLists.txt:58`), and the `$<TARGET_FILE:TBB::tbb>` copy step (`cpp/tests/CMakeLists.txt:69`) with vcpkg's `USE_SYSTEM_TBB=ON` (TBB::tbb comes from `open3d_find_package_3rdparty_library(... TARGETS TBB::tbb)`, so it should resolve, but nothing has run it yet).
+
+Checked, with no problem found: ancestry (`upstream/main` and the published 50bb2505b are both ancestors of dfcc69222; 0 commits behind upstream/main); per-file comparison of `git diff fe3af4bb1 11c1d702e` against `git diff upstream/main dfcc69222` (48 files = 46 minus Dispatch.h plus BlockCopyDispatch.h, Macro.h, KnnIndex.h; the guard-only Impl headers rewrite 87 guard lines one for one, no other line changed); conflict resolutions in CMakeLists.txt, Open3DSetGlobalProperties.cmake, tests/CMakeLists.txt, zlib.cmake, compilation.rst; no remaining code-level bare `__CUDACC__`/`__CUDA_ARCH__` guard outside ml/ other than pre-existing `#pragma unroll` hints, Logging.h's nvcc-version check and GeometryMacros.h's sm<600 fallback; every `cuda[A-Z]*` identifier in cpp/ has a mapping under core/hip/; the OPEN3D_ASSERT design (device branch reached from host launchers in .cu TUs compiles because the call is namespace-qualified, which clang treats as a deferred diagnostic rather than overload failure; checked with a compile-only probe; the HIP host-pass `__host__ __device__` lambda makes the logger call legal in `__device__` bodies); `__trap()` -> `__builtin_trap()`; `KnnIndex.h` USE_HIP alias agrees with `hipStream_t`; BlockCopyDispatch.h types; new upstream kernels (symmetric ICP BlockReduce, ProjectCUDA 64-bit atomicMin, atomicMinf) are not wave-width dependent; stdgpu 503c63af `stdgpu::hip::warp_convergent_execute` uses `warpSize` and a 64-bit `__activemask()`, so it is correct on wave32 and wave64; HashMap.cpp Slab guard matches the other nine; commit titles (<=72, `[ROCm]` appropriate), prose AI disclosure, fenced Test Plans, no Co-Authored-By, ASCII; `python3 utils/jargon.py --port Open3D` shows only the two known `fault-class` hits in published 73a209622. Untracked `docs/dev_wheels.rst` and `docs/sycl.rst` in the fork clone are generated from the `.in.rst` files at configure time, not port changes.
+
+## Validation 2026-12-01 (linux-gfx90a at dfcc69222, full GPU run)
+
+Host: AMD Instinct MI250X, one GCD pinned by the dispatcher (HIP_VISIBLE_DEVICES=2), TheRock ROCm 10.2.0 from the job venv. Built fresh from an empty build directory at dfcc69222ee3030fbf227dbf5d3d98db5d3df74a with the recipe in the porter round above ([838/838], rc=0; BUILD_SHARED_LIBS at upstream's new default ON, so libOpen3D.so). `git -C projects/Open3D/src status --porcelain`: only the configure-generated docs/dev_wheels.rst and docs/sycl.rst untracked. Each run once, serially, under `ulimit -c 0`, wrapped in `utils/timeit.sh Open3D test`, via agent_space/runtests.sh (`cd build; timeout -s KILL <s> ./bin/tests <filter>`):
+
+| filter | result |
+|---|---|
+| `*MemoryManager*` | 21/21 pass |
+| `*Tensor*:*Reduction*` | 404 pass, 1 skip (TensorPermuteDevices.TakeOwnership/1, upstream CPU-only skip) |
+| `*HashMap*:*VoxelBlockGrid*` | 37 pass, 1 skip (VoxelBlockGrid.IntegrateExtractMatchesCPU/0, CPU instance of a GPU-to-CPU comparison) |
+| 5 dedup-heavy HashMap tests (Reserve, InsertComplexKeys, MultivalueInsertion, HashSet, InsertNoCapacitySlack), `--gtest_repeat=30 --gtest_break_on_failure` | 30/30 iterations, 150 GPU-device runs, 0 failures |
+| `*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*` | 59 pass, 21 skip (CPU instances of parity tests, SYCL-only tie-break test), 2 fail (below) |
+
+Totals: 521 passing tests across the four sets (499 at the previous baseline; the increase is upstream's new tests, including Symmetric ICP, NDT, point cloud smoothing and the NNS parity suite), plus the 30x repeat.
+
+Failure 1, Odometry.RGBDOdometryMultiScaleHybrid/1: `NppUnsupportedOnHIP`, the documented NPP scope-out (same as every earlier run).
+
+Failure 2, NNSParityTest.KnnSearchHighDimParityCPU/1 (new upstream test, cpp/tests/core/NearestNeighborSearch.cpp:457, added with the SYCL NNS port d206cdb65): valid_ratio 0.836 vs the required 0.99. Not a port defect: the CUDA/HIP KNN path selects on float32 `-2qp + |p|^2` GEMM distances (KnnSearchOps.cu, unchanged by the port), and with the test's 100-offset 33-dim data that formulation agrees with the exact nearest neighbor on about 0.84 of queries on any device (NumPy float32 emulation: 0.838-0.840; the reviewer's CPU check with the test's exact data: 0.818). An NVIDIA GPU should fail it the same way; only the SYCL path's different formulation can meet 0.99. Kept running, not skipped. Worth telling upstream (the test fails on their CUDA path too); that is jeff's call, in the reply draft below as an optional line.
+
+Device assert path (extra): upstream's `DISABLED_AssertTensorIndexOps/1` with `--gtest_also_run_disabled_tests` traps in the IndexAdd kernel (`HSA_STATUS_ERROR_EXCEPTION ... hardware exception`) and aborts the process, which is the behavior upstream disabled the test for on CUDA. The printf message is lost when the queue aborts on AMD.
+
+Before the stdgpu fix (dfcc69222's parent cf5a8b2d0 and the old head 11c1d702e alike) the HashMap set hangs at SimpleInit/1; see the porter round.
+
+Recorded: `python3 utils/moatlib.py set-state Open3D linux-gfx90a completed`.
+
+Carry-forward for the other platforms: `moatlib.py classify Open3D 11c1d702e dfcc69222` = `mixed`, arch_independent=False (the merge brings 2028 upstream files plus device-code changes), so source-class does not apply, and binary-equiv needs builds on those architectures. Not attempted, not forced.
+
+### Owed at dfcc69222
+- ~~wave32 Linux GPU run (linux-gfx1100).~~ Done 2026-12-01, full GPU run; see "Validation 2026-12-01 (linux-gfx1100 at dfcc69222, full GPU run)" below.
+- windows-gfx1151 GPU run, from a clean build directory (stdgpu pin, BUILD_SHARED_LIBS default ON, and the `$<TARGET_FILE:TBB::tbb>` copy with vcpkg TBB are all new on that path; stdgpu 503c63a's HIP backend is untested on Windows).
+- ~~nvcc compile check of the CUDA path at dfcc69222 (mi355 host): the merge touched CUDA sources, headers and build files (Macro.h, CUDAUtils.h, KnnIndex.h, RegistrationImpl.h instantiations compile under nvcc), so the 11c1d702e check does not cover it.~~ Done 2026-12-01, PASS; see "CUDA compile check (nvcc) at dfcc69222" below.
+- For a person: the 2 'fault-class' jargon hits in the published 73a209622 (unchanged, decide at squash time).
+
+### Fix review PR draft (for jeff; not opened)
+
+Title: `[ROCm] Merge upstream main at 2ce4f7e0; fix StdGPU hang on AMD GPUs`
+
+Body:
+
+```
+## What and why
+
+isl-org/Open3D#7509 shows as conflicting with main. This round merges upstream main (2ce4f7e0, 31 commits past the round's previous merge base fe3af4bb1) into the staging branch with one merge commit, ports the CUDA code the merge brought in, and fixes a hash map hang on AMD GPUs found while validating it. Earlier commits of this round (c8713e747, 11c1d702e: the clang Windows build fix and Windows build docs) are unchanged.
+
+## Commits
+
+- c8713e747 [ROCm] Fix the clang Windows build after the assimp/draco update
+- 11c1d702e [ROCm] Document the Windows HIP build
+- cf5a8b2d0 [ROCm] Merge main at 2ce4f7e0: conflicts in six kernel Impl headers (upstream's SYCL branches next to our __HIPCC__ guards; resolved by taking upstream and re-extending every guard), hashmap/Dispatch.h (macro moved to core/BlockCopyDispatch.h), CMakeLists.txt, Open3DSetGlobalProperties.cmake, tests/CMakeLists.txt, zlib.cmake, docs. Ported new upstream code: always-on OPEN3D_ASSERT (device pass, __trap, and a HIP host-pass branch), new event/stream-wait aliases for the KNN stream bridge, the cudaStream_t forward declaration in KnnIndex.h, OPEN3D_HOST_DEVICE on the new GetJacobianSymmetric instantiations (these two lines also compile under nvcc), and the Slab guard on a new HashMap test.
+- dfcc69222 [ROCm] Fix the StdGPU hash map hang on AMD GPUs: builds stdgpu 503c63a for the HIP backend (includes stotko/stdgpu#484, the wavefront lock livelock fix); every StdGPU insert hung on MI250X with ROCm 10.x before it. The CUDA build keeps its stdgpu commit.
+
+Compare: https://github.com/AMD-Ecosystem/Open3D/compare/11c1d702e859245f4de56cae12ba1c7a403b63ea...dfcc69222ee3030fbf227dbf5d3d98db5d3df74a (this update) and https://github.com/AMD-Ecosystem/Open3D/compare/50bb2505be991392f7cdfd040802db7bbf6ef2a8...dfcc69222ee3030fbf227dbf5d3d98db5d3df74a (whole round against the published PR head).
+
+## Validation at dfcc69222
+
+- AMD Instinct MI250X (gfx90a), ROCm 10.2.0: 521 GPU-suite tests pass (MemoryManager, Tensor/Reduction, HashMap/VoxelBlockGrid, NNS/registration/feature), HashMap dedup tests stable over 30 repetitions. Two failures: the documented NPP odometry scope-out, and the new upstream KnnSearchHighDimParityCPU test, whose 0.99 bar the float32 GEMM distance path cannot meet on any device (0.84 measured; a float32 emulation gives the same).
+- AMD Radeon Pro W7800 (gfx1100, wave32), ROCm 10.2.0, Linux: the same four test sets give the same result, 521 pass, with the two failures above (KnnSearchHighDimParityCPU 0.834); HashMap dedup tests stable over 30 repetitions, no hang.
+- Owed: Windows gfx1151 GPU run, and an nvcc compile of the CUDA path.
+
+## Upstream reply
+
+I merged main (2ce4f7e0) into this branch to resolve the conflicts. The merge keeps all of main's changes; the HIP side only re-extends the device guards in the kernel headers that main gave SYCL branches, and adapts the new code from main that did not build or run with HIP (the always-on OPEN3D_ASSERT, the KNN stream-bridge runtime calls, and two template instantiations). I also moved the ROCm build of stdgpu to a newer commit that includes stotko/stdgpu#484: without it, hash map inserts hang on AMD GPUs with current ROCm compilers. The CUDA build of stdgpu is unchanged. Tested on an AMD Instinct MI250X and an AMD Radeon Pro W7800 with ROCm 10.2.
+```
+
+Optional line for the reply, jeff's call: "Separately, the new KnnSearchHighDimParityCPU test fails on the CUDA/HIP KNN path (about 0.84 of queries match, against a 0.99 bar), because that path ranks neighbors with float32 -2qp + |p|^2 distances; a float32 emulation of that formula gives the same ratio."
+
+The draft names the GPUs completed at dfcc69222 (MI250X, W7800); add gfx1151 to the Validation and Upstream reply sections once that run passes, before opening the review PR.
+
+## Validation 2026-12-01 (linux-gfx1100 at dfcc69222, full GPU run)
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), one GPU pinned by the dispatcher (HIP_VISIBLE_DEVICES=1). This is the first real wave32 Linux GPU run on ROCm 10.x; the 11c1d702e record was a binary-equivalence carry-forward. Nothing pushed to the fork.
+
+Toolchain: TheRock ROCm 10.2.0 release wheels (same as the gfx90a run), installed into the job venv over the image's 10.1.0 links, then `rocm-sdk init` to expand the devel tarball (without it `_rocm_sdk_devel` does not exist): hipconfig 7.17.26434, CMake 3.31.6, Ninja, MAX_JOBS=32.
+
+```
+$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx1100]==10.2.0'
+$FLEET_VENV/bin/rocm-sdk init
+```
+
+Fork clone at projects/Open3D/src, detached at dfcc69222ee3030fbf227dbf5d3d98db5d3df74a, fresh build directory. agent_space/build.sh is the gfx90a recipe above with `-DCMAKE_HIP_ARCHITECTURES=gfx1100` (and `ROCM_PATH`/`HIP_PATH` exported to the SDK root R):
+
+```
+R=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel
+export PATH=$FLEET_VENV/bin:$R/bin:$PATH ROCM_PATH=$R HIP_PATH=$R
+cmake -S projects/Open3D/src -B projects/Open3D/src/build -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_PYTORCH_OPS=OFF -DBUILD_TENSORFLOW_OPS=OFF -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF \
+  -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_UNIT_TESTS=ON \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON
+cmake --build projects/Open3D/src/build -j $MAX_JOBS --target tests -- -k 0
+```
+
+[838/838] `Linking HIP executable bin/tests`, rc=0, 279 s (libOpen3D.so, BUILD_SHARED_LIBS default ON). stdgpu fetched from archive 503c63af (build/stdgpu). libOpen3D.so carries 26 `amdgcn-amd-amdhsa--gfx1100` code objects. `git -C projects/Open3D/src status --porcelain`: only the configure-generated docs/dev_wheels.rst and docs/sycl.rst untracked.
+
+Tests: each set run once, serially (one GPU process at a time), under `ulimit -c 0` with a kill timeout, wrapped in `utils/timeit.sh Open3D test`, via agent_space/runtests.sh (`ulimit -c 0; cd build; timeout -s KILL <s> ./bin/tests <args>`):
+
+| filter | result |
+|---|---|
+| `*MemoryManager*` | 21/21 pass |
+| `*Tensor*:*Reduction*` | 404 pass, 1 skip (TensorPermuteDevices.TakeOwnership/1) |
+| `*HashMap*:*VoxelBlockGrid*` | 37 pass, 1 skip (VoxelBlockGrid.IntegrateExtractMatchesCPU/0), 4.9 s, no hang |
+| HashMap Reserve, InsertComplexKeys, MultivalueInsertion, HashSet, InsertNoCapacitySlack (`HashMap/HashMapPermuteDevices.<test>/*`), `--gtest_repeat=30 --gtest_break_on_failure` | 30/30 iterations, 150 GPU-device runs, 0 failures, no hang |
+| `*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*` | 59 pass, 21 skip, 2 fail (below) |
+
+Totals: 521 passing tests across the four sets plus the 30x repeat, identical to gfx90a at this head. The StdGPU hash map, duplicate-key cases included, runs to completion on wave32 with stdgpu 503c63af.
+
+Failures, both the ones gfx90a recorded at this head:
+- Odometry.RGBDOdometryMultiScaleHybrid/1: `NppUnsupportedOnHIP`, the documented NPP scope-out.
+- NNSParityTest.KnnSearchHighDimParityCPU/1: `valid_ratio` 0.834 vs the required 0.99 (gfx90a: 0.836). Float32 `-2qp + |p|^2` formulation, device-independent; see the gfx90a entry.
+
+Recorded: `python3 utils/moatlib.py set-state Open3D linux-gfx1100 completed` (validated_sha dfcc69222ee3030fbf227dbf5d3d98db5d3df74a).
+
+CUDA gate: not run here (no CUDA toolkit used on this host); the nvcc compile at dfcc69222 is still owed on the mi355 host (see "Owed at dfcc69222").
+
+Jargon: `python3 utils/jargon.py --port Open3D` (fork clone with local `main` set to upstream/main): the same 2 known 'fault-class' hits in published 73a209622, nothing new. Fix review PR draft above updated (Validation and Upstream reply name the W7800).
+
+## CUDA compile check (nvcc) at dfcc69222
+
+Validator-role CUDA compile check of fix round `moat-fix-7509` at dfcc69222ee3030fbf227dbf5d3d98db5d3df74a, against the upstream commit it merged, 2ce4f7e0270a53694e2be651496313256e453c89 (isl-org/Open3D main, still its tip when fetched on 2026-12-01; second parent of the merge cf5a8b2d0). Host: linux-gfx950 fleet host with the CUDA toolkit and no NVIDIA GPU, so compile and link only; nothing ran on any GPU. No state or platform record changed; nothing pushed to the fork.
+
+Result: PASS. The CUDA path compiles and links with nvcc identically on both trees. No error or warning comes from the port, and the device code (PTX) of every CUDA translation unit is identical to upstream's.
+
+Toolchain: nvcc `Cuda compilation tools, release 12.8, V12.8.93` (/usr/local/cuda-12.8), GCC 13.3.0, CMake 3.31.6, Ninja; CMake picked up the host's ccache, which replays compiler stderr on hits. Same procedure as the 11c1d702e check, run on two trees with every build at `-j 16`:
+
+```
+git clone --filter=blob:none https://github.com/AMD-Ecosystem/Open3D.git src-head
+git -C src-head fetch origin moat-fix-7509
+git -C src-head checkout dfcc69222ee3030fbf227dbf5d3d98db5d3df74a
+git -C src-head fetch https://github.com/isl-org/Open3D.git main     # FETCH_HEAD = 2ce4f7e0
+git -C src-head worktree add --detach ../src-base 2ce4f7e0
+export PATH=/usr/local/cuda-12.8/bin:$PATH
+# for t in head base:
+cmake -S src-$t -B build-$t -G Ninja \
+  -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF \
+  -DBUILD_PYTHON_MODULE=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF \
+  -DBUILD_UNIT_TESTS=ON -DBUILD_PYTORCH_OPS=OFF -DBUILD_TENSORFLOW_OPS=OFF \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build build-$t -j 16 -- -k 0
+# then the same again with -DBUILD_SHARED_LIBS=OFF into build-$t-static
+```
+
+- Default options (upstream now defaults BUILD_SHARED_LIBS=ON): both trees configure (rc=0) and compile all 27 CUDA objects, and `libOpen3D.so.0.20.0` links. Both fail the same 8 executable links (`bin/tests`, the 6 `bin/` apps, OfflineReconstruction). The causes are `undefined reference to SSL_*/X509_*` from libOpen3D.so and `hidden symbol EVP_get_digestbynid in boringssl/.../libcrypto.a is referenced by DSO`, 1121 such lines in each log. The FAILED list and the error count are identical on upstream 2ce4f7e0, so this is upstream's shared-library default with bundled BoringSSL/curl in a CUDA build on this host, not the port. It was not investigated further (not a port issue; nothing filed).
+- Static (`-DBUILD_SHARED_LIBS=OFF`, the effective configuration of the 11c1d702e check): head `[869/869] Linking CXX executable bin/tests`, rc=0, 215 s; base `[868/869]` (ordering only) bin/tests, rc=0, 218 s. No FAILED edge in either. Both bin/tests are 883247648 bytes, and `cuobjdump --list-elf` lists 234 sm_80 ELFs in each.
+- Warnings: no compiler warning in any `cpp/` file on either tree, in either configuration. The full set of `warning` lines (43 per static log: CMake and 3rdparty external-project noise) is identical between head and base once paths are normalized.
+- Configure: `CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0`, `CUDA Support ... ON`. Head has `USE_HIP:BOOL=OFF`; upstream has no such option.
+- stdgpu pin (dfcc69222 changes the HIP branch only): the head CUDA configure takes the non-HIP branch of `3rdparty/stdgpu/stdgpu.cmake` and fetches `stdgpu/archive/d7c07d056a654454c3f2d7cf928e6cec6e0ce28e.tar.gz` (SHA256 85b38dc3...a0aa), built with `STDGPU_BACKEND_CUDA`: the same URL, hash and backend as upstream 2ce4f7e0, read from the ExternalProject stamp files of both build trees. `git diff 2ce4f7e0 dfcc69222 -- 3rdparty/stdgpu/stdgpu.cmake` adds only the `if(USE_HIP) ... return() endif()` block in front of upstream's unchanged CUDA branch.
+- Per-TU comparison, to pin any difference to the port: for each of the 27 nvcc compile commands (from `ninja -t commands`), rerun with `--ptx` (device) and `-E` (host preprocess) on both trees, then normalize the absolute src/build paths. In the PTX, the paths also appear inside byte-array string literals, decoded for comparison. The path-derived symbol hashes (`_INTERNAL_<8hex>_`, `_GLOBAL__N__<8hex>_`, `_cu_<8hex>_<7hex>`) are normalized too.
+  - Device: PTX is identical for all 27 TUs. That includes every TU whose device code expands OPEN3D_ASSERT (TriangleMeshCUDA, IndexGetSetCUDA, ReductionCUDA, VoxelBlockGridCUDA, the FAISS select TUs and others), and KnnSearchOps.cu. Under nvcc the merge's Macro.h change is inert: `|| defined(__HIP_DEVICE_COMPILE__)` is false and the new `#elif defined(__HIPCC__)` branch is skipped, so nvcc takes upstream's `__CUDA_ARCH__` printf/`__trap()` branch in the device pass and upstream's `#else` branch in the host pass.
+  - Host, with blank lines and `__LINE__` values normalized: 22 of 27 TUs identical. The other 5 differ only in the port's intended CUDA-visible changes. Three are from before this round (in `git diff fe3af4bb1 11c1d702e`): the `0xffffffffu` warp-mask literals in WarpShuffle.cuh/Select.cuh (KnnSearchOps, BlockSelectFloat32/64), and the `open3d_warp_mask_t` parameter of `WARP_SHFL_DOWN` (ReductionCUDA). The fourth is `OPEN3D_HOST_DEVICE` on the RegistrationImpl.h explicit instantiations (RegistrationCUDA, 12 sites): 10 from before, plus the two GetJacobianSymmetric instantiations this round's merge added (review item 2). Those two lines compile under nvcc with no warning, and the PTX for RegistrationCUDA is identical to upstream.
+  - KNN stream bridge: `KnnSearchOps.cu` is byte-identical to upstream (`git diff 2ce4f7e0 dfcc69222 -- cpp/open3d/core/nns/KnnSearchOps.cu` is empty). The cudaEvent aliases live only in `core/hip/CUDAToHIP.h`. The `KnnIndex.h` change is a `#ifdef USE_HIP` branch, and the CUDA build keeps upstream's `struct CUstream_st; using cudaStream_t = CUstream_st*;`, which the host-preprocess comparison confirms.
+
+This covers the CUDA side of the whole port at dfcc69222 against the upstream commit it merged, not only this round's delta.

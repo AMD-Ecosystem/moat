@@ -62,3 +62,30 @@
 {"kind":"phase","ts":"2026-11-20T23:45:56Z","phase":"test","seconds":30.778,"exit":0,"cmd":"bash -c \ncmd.exe //c 'D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests.bat --gtest_filter=*MemoryManager*' > agent_space/val/mm.log 2>&1; echo mm rc=$?\ncmd.exe //c 'D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests.bat --gtest_filter=*Tensor*:*Reduction*' > agent_space/val/tensor.log 2>&1; echo tensor rc=$?\n"}
 {"kind":"phase","ts":"2026-11-20T23:46:46Z","phase":"test","seconds":43.311,"exit":0,"cmd":"bash -c \ncmd.exe //c 'D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests.bat --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*' > agent_space/val/nns.log 2>&1; echo nns rc=$?\ncmd.exe //c 'D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests.bat --gtest_filter=*HashMap*:*VoxelBlockGrid*' > agent_space/val/hash.log 2>&1; echo hash rc=$?\n"}
 {"kind":"session","ts":"2026-11-20T23:47:56Z","epoch":1795218476.529541,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-11-30T21:37:05Z","epoch":1796074625.211702,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-11-30T22:08:15Z","phase":"compile","seconds":1376.776,"exit":1,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-11-30T22:12:54Z","phase":"compile","seconds":271.681,"exit":1,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-11-30T22:18:46Z","phase":"compile","seconds":279.764,"exit":1,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-11-30T22:23:57Z","phase":"compile","seconds":279.992,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-11-30T22:29:08Z","phase":"compile","seconds":279.966,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-11-30T22:29:30Z","phase":"test","seconds":0.643,"exit":0,"cmd":"agent_space/runtests.sh mm --gtest_filter=*MemoryManager*"}
+{"kind":"phase","ts":"2026-11-30T22:30:18Z","phase":"test","seconds":42.592,"exit":0,"cmd":"agent_space/runtests.sh tensor --gtest_filter=*Tensor*:*Reduction*"}
+{"kind":"phase","ts":"2026-11-30T22:41:22Z","phase":"test","seconds":647.062,"exit":143,"cmd":"agent_space/runtests.sh nns --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"phase","ts":"2026-11-30T23:49:06Z","phase":"compile","seconds":13.668,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-11-30T23:54:35Z","phase":"compile","seconds":310.645,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-11-30T23:54:58Z","phase":"test","seconds":5.894,"exit":0,"cmd":"agent_space/runtests.sh hash --gtest_filter=*HashMap*:*VoxelBlockGrid*"}
+{"kind":"phase","ts":"2026-11-30T23:55:16Z","phase":"test","seconds":9.736,"exit":0,"cmd":"agent_space/runtests.sh hashrep --gtest_repeat=30 --gtest_break_on_failure --gtest_filter=*HashMapPermuteDevices.Reserve*:*HashMapPermuteDevices.InsertComplexKeys*:*HashMapPermuteDevices.MultivalueInsertion*:*HashMapPermuteDevices.HashSet*:*HashMapPermuteDevices.InsertNoCapacitySlack*"}
+{"kind":"phase","ts":"2026-11-30T23:55:44Z","phase":"test","seconds":22.761,"exit":1,"cmd":"agent_space/runtests.sh nns2 --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"phase","ts":"2026-11-30T23:56:59Z","phase":"test","seconds":0.345,"exit":0,"cmd":"agent_space/runtests.sh mm2 --gtest_filter=*MemoryManager*"}
+{"kind":"phase","ts":"2026-11-30T23:57:44Z","phase":"test","seconds":44.617,"exit":0,"cmd":"agent_space/runtests.sh tensor2 --gtest_filter=*Tensor*:*Reduction*"}
+{"kind":"session","ts":"2026-12-01T00:01:47Z","epoch":1796083307.407572,"event":"start","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-01T00:11:10Z","epoch":1796083870.254529,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-01T00:13:09Z","epoch":1796083989.258092,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-01T00:19:14Z","epoch":1796084354.456795,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-01T00:24:53Z","phase":"compile","seconds":278.556,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-01T00:25:16Z","phase":"test","seconds":0.478,"exit":0,"cmd":"bash agent_space/runtests.sh 600 --gtest_filter=*MemoryManager*"}
+{"kind":"phase","ts":"2026-12-01T00:25:30Z","phase":"test","seconds":4.862,"exit":0,"cmd":"bash agent_space/runtests.sh 900 --gtest_filter=*HashMap*:*VoxelBlockGrid*"}
+{"kind":"phase","ts":"2026-12-01T00:25:47Z","phase":"test","seconds":7.899,"exit":0,"cmd":"bash agent_space/runtests.sh 1200 --gtest_filter=HashMap/HashMapPermuteDevices.Reserve/*:HashMap/HashMapPermuteDevices.InsertComplexKeys/*:HashMap/HashMapPermuteDevices.MultivalueInsertion/*:HashMap/HashMapPermuteDevices.HashSet/*:HashMap/HashMapPermuteDevices.InsertNoCapacitySlack/* --gtest_repeat=30 --gtest_break_on_failure"}
+{"kind":"phase","ts":"2026-12-01T00:26:32Z","phase":"test","seconds":40.874,"exit":0,"cmd":"bash agent_space/runtests.sh 1800 --gtest_filter=*Tensor*:*Reduction*"}
+{"kind":"phase","ts":"2026-12-01T00:27:07Z","phase":"test","seconds":14.882,"exit":0,"cmd":"bash agent_space/runtests.sh 2400 --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"session","ts":"2026-12-01T00:28:24Z","epoch":1796084904.977306,"event":"end","platform":"linux-gfx1100"}
