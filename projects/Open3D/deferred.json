@@ -53,6 +53,42 @@
         "at": "2026-12-04T17:56:29Z",
         "note": "Decision 5 (2026-12-04): port on the development line first; Open3D-0.20 release waits for it."
       }
+    },
+    {
+      "id": "cmake-ninja-rc-ccache-clangcl",
+      "kind": "other",
+      "component": null,
+      "summary": "File CMake issue: Ninja .rc rule under clang-cl fails with a ccache launcher (cmcldeps text-matches '/fo ' on the raw command line; ccache quotes it). Approved text in Open3D notes; blocked on jeff's gitlab.kitware.com login.",
+      "refs": [
+        "projects/Open3D/notes.md#cmake-issue-drafts"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-04T18:30:17Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-04T18:30:17Z",
+        "note": "cannot log in to gitlab.kitware.com; password reset not working (2026-12-04)"
+      }
+    },
+    {
+      "id": "cmake-hip-clangcl-stdlibs",
+      "kind": "other",
+      "component": null,
+      "summary": "File CMake issue: CMAKE_HIP_STANDARD_LIBRARIES empty with clang-cl on Windows (Windows-Clang-HIP.cmake skips the offload-link macro CUDA/SYCL call). Draft in Open3D notes, not yet approved; blocked on jeff's gitlab.kitware.com login.",
+      "refs": [
+        "projects/Open3D/notes.md#cmake-issue-drafts"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-04T18:30:18Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-04T18:30:19Z",
+        "note": "cannot log in to gitlab.kitware.com; password reset not working (2026-12-04)"
+      }
     }
   ]
 }

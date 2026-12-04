@@ -1974,3 +1974,63 @@ Content gates: `python utils/jargon.py --port Open3D` shows only the 2 known 'fa
 ## Review 2026-12-04 (windows-gfx1151, reviewer): no-delta pass at bee3129d7
 
 review-passed at `bee3129d781a008015e6d70afd98b85789270c10` (moat-fix-7509). A dev-line porter (job mi355-20261204-095803-devline-open3d) took the work lock at 18:01Z, after jeff approved this round on https://github.com/AMD-Ecosystem/Open3D/pull/1; by jeff's ruling (2026-12-04) it was stopped before any edit or push and released the lock as `delta-ported` with head unchanged. Delta since the last review (62846be9, reviewed_sha bee3129d7): none. `git ls-remote` origin moat-fix-7509 = bee3129d7, `git diff bee3129d7 origin/moat-fix-7509` empty, head_sha = reviewed_sha. Every validation at bee3129d7 stands. The deferred features (open3d-slabhash, open3d-npp, open3d-ml-ops) restart as the next fix round on the merged moat-port tip.
+
+## CMake issue drafts, final text (2026-12-04): deferred, not filed
+
+jeff approved draft 1 on 2026-12-04, then ruled both deferred: he cannot log in to gitlab.kitware.com (password reset not working). Registered as deferred items cmake-ninja-rc-ccache-clangcl and cmake-hip-clangcl-stdlibs. Suspected cause of draft 1 now confirmed on windows-gfx1151: a probe exe run through ccache 4.9.1 the way cmcldeps is run receives every argument quoted ("/fo"), so cmcldeps's raw-command-line ReplaceString(clrest, "/fo ", " ") misses. Draft 2 repro re-run with CMake 4.5.1: same lld-link MessageBoxW error; Windows-Clang-HIP.cmake does not call __windows_compiler_clang_msvc_offload_link (CUDA, SYCL, IntelLLVM-SYCL do). No existing CMake issue found for either.
+
+### Draft 1. Title: Ninja: clang-cl .rc rule fails under a ccache launcher ('/fo' not found)
+
+    My agent came up with this analysis, but I've read and approved it.
+    
+    With clang-cl as the C compiler, the Ninja generator, and ccache set as the global `RULE_LAUNCH_COMPILE` (assimp does this when it finds ccache), the `.rc` rule fails with `clang-cl: error: no such file or directory: '/fo'`.
+    
+    Cause: cmcldeps does not read its argv. It re-parses the raw `GetCommandLineW()` string and removes the rc output flag with a literal text replace, `ReplaceString(clrest, "/fo ", " ")` in `Source/cmcldeps.cxx`. ccache does not recognize cmcldeps as a compiler, falls back to running it, and re-spawns it with every argument quoted. A probe program run through ccache 4.9.1 the same way receives `... "-DWIN32" "/fo" "CMakeFiles\r.dir\r.rc.res" "r.rc"`, so the replace finds no `/fo ` and the flag reaches the preprocessing step. cl.exe only warns about the unknown `/fo`; clang-cl takes it as an input file and fails.
+    
+    The same project builds without the launcher, with `${CMAKE_COMMAND} -E env` as the launcher, with ccache and cl.exe, and with `-DCMAKE_NINJA_CMCLDEPS_RC=OFF`. Running the logged cmcldeps command by hand from cmd.exe, where `/fo` is unquoted, also succeeds.
+    
+    ```cmake
+    cmake_minimum_required(VERSION 3.24)
+    project(rcrepro LANGUAGES C RC)
+    set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE C:/Strawberry/c/bin/ccache.exe)
+    add_library(r SHARED r.c r.rc)
+    ```
+    
+    `r.c` is `int r(void) { return 1; }` and `r.rc` is a minimal `VS_VERSION_INFO VERSIONINFO` resource that includes `<winver.h>`.
+    
+    ```
+    cmake -S . -B b -G Ninja -DCMAKE_C_COMPILER=clang-cl
+    cmake --build b
+    ```
+    
+    Tested with CMake 4.5.1, ccache 4.9.1, Ninja 1.13.2, clang-cl 23 from the AMD ROCm SDK, and the Visual Studio 2026 (14.50) environment on Windows 11. Matching `/fo` as a parsed argument instead of as text on the raw command line would fix it for any launcher that quotes arguments.
+
+### Draft 2. Title: HIP with clang-cl on Windows: CMAKE_HIP_STANDARD_LIBRARIES is empty
+
+    My agent came up with this analysis, but I've read and approved it.
+    
+    With clang-cl as `CMAKE_HIP_COMPILER` on Windows, `CMAKE_HIP_STANDARD_LIBRARIES` is empty, so any target whose linker language is HIP links without kernel32.lib, user32.lib, gdi32.lib, shell32.lib, ole32.lib and the rest of the default Windows libraries. A HIP executable that calls `MessageBoxW` fails to link with `lld-link: error: undefined symbol: __declspec(dllimport) MessageBoxW`.
+    
+    CUDA and SYCL with clang-cl do get the default libraries. In CMake 4.5.1, `__windows_compiler_clang_msvc_offload_link` in `Modules/Platform/Windows-Clang.cmake` sets `CMAKE_<LANG>_STANDARD_LIBRARIES_INIT` from the C list, and `Windows-Clang-CUDA.cmake`, `Windows-Clang-SYCL.cmake` and `Windows-IntelLLVM-SYCL.cmake` call it, but `Windows-Clang-HIP.cmake` does not. `Windows-MSVC.cmake` copies the C list to CXX only, and `CMakeHIPInformation.cmake` fills `CMAKE_HIP_STANDARD_LIBRARIES` only from `CMAKE_HIP_STANDARD_LIBRARIES_INIT`, so HIP ends up with nothing. The GNU-style clang driver path sets the list for every language.
+    
+    ```cmake
+    cmake_minimum_required(VERSION 3.24)
+    project(repro LANGUAGES C CXX HIP)
+    add_executable(k k.hip)
+    ```
+    
+    `k.hip`:
+    
+    ```c++
+    #include <hip/hip_runtime.h>
+    #include <windows.h>
+    __global__ void k(int* p) { *p = 1; }
+    int main() { return MessageBoxW(nullptr, L"x", L"y", 0) == 0; }
+    ```
+    
+    ```
+    cmake -S . -B b -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_HIP_COMPILER=clang-cl -DCMAKE_HIP_ARCHITECTURES=gfx1151 -DCMAKE_PREFIX_PATH=<rocm>
+    cmake --build b
+    ```
+    
+    Tested with CMake 4.5.1, Ninja 1.13.2, clang-cl 23 from the AMD ROCm SDK, and the Visual Studio 2026 (14.50) environment on Windows 11. Calling the offload-link macro from `Windows-Clang-HIP.cmake`, as the CUDA file does, should fix it. Projects can work around it by copying `CMAKE_CXX_STANDARD_LIBRARIES` into `CMAKE_HIP_STANDARD_LIBRARIES` when the latter is empty.
