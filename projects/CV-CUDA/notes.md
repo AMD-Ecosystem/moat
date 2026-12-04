@@ -2797,3 +2797,49 @@ python -m pytest -q --flake-finder --flake-runs=40 "tests/cvcuda/python/test_res
 F1 (one-line guard, verified above) and F2 (test expectation) are in nvcv_types. F3 is in the cvcuda package config and its test. All three predate this round, so they are also in PR #293 as published (`310dd19d`). They reach the PR only through this fix round, which is a person's decision on the fix review PR. Every arch should run all the `run_tests.sh` binaries from now on, not only the three that earlier records ran.
 
 State: linux-gfx90a -> `validation-failed` at `10a67f14`.
+
+## Porter response 2026-12-04 (b) (linux-gfx1100; to Validation 2026-12-04 gfx1201/gfx1100/gfx90a findings, `10a67f14` -> `122417f9` on moat-fix-293)
+
+Lock: `set-state CV-CUDA linux-gfx1100 porting`, taken cleanly. Pushed only `moat-fix-293` (`10a67f14..122417f9`); `moat-port` untouched at `310dd19d`. No `--merge-fix`, no `--fix-review`, no gh writes. Host: Radeon Pro W7800 (gfx1100, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher pin, every GPU idle at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: the image's TheRock pip SDK 10.1.0 (HIP 7.16.26385, AMD clang 24.0.0git d6f6cb69), `ROCM_PATH=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`. Fresh fork clone (`GIT_LFS_SKIP_SMUDGE=1`), git-lfs `pre-push` moved aside, `protect-fork` installed; local `main` = `upstream/main`.
+
+### Commits (each fixes a defect that predates this round)
+- `02b83283` [ROCm] Recognize pageable host memory when wrapping an array. `ArrayWrapData.cpp` `ValidateArrayBuffer`: `#if CUDART_VERSION >= 11000 || defined(__HIP_PLATFORM_AMD__) || defined(USE_HIP)` (the guard spelling `src/nvcv/src` already uses). Fixes F1 of all three validations (`ArrayTests.warp_rank`, 16x `ArrayWrapTests.smoke_create/memHOST__*`).
+- `ac4d104d` [ROCm] Expect the HIP error name in the CheckError test. `TestCheckError.cpp`: `"hipErrorInvalidValue"` under the same guard, CUDA expectation unchanged.
+- `0334d457` [ROCm] Spin on the wall clock in the Python test delay kernels. New `spin_kernel_source()` in `tests/cvcuda/python/cvcuda_test_utils.py`: on HIP (`cupy.cuda.runtime.is_hip`) it rewrites `clock64()` in a kernel source to `(wall_clock64() * 20ULL)` (100 MHz wall clock scaled to ~2 GHz); on CUDA it returns the source unchanged. No existing helper for this was in the tree. Applied to every `clock64()` spin kernel: `test_native_binding_sentinel.py` (delay + gate), `test_interop_cai_stream.py`, `test_resource_submitsync.py`, `test_opwarpaffine.py`, `test_cai_input_stream_race.py`, `test_resource_lifetime.py` (`_DELAY_KERNEL_SOURCE`, which the subprocess prelude also embeds), `test_resourceguard.py` (two subprocess scripts, which import the helper; `_run_repro` puts the test dir on `sys.path`), `test_free_threading_acceptance.py` (three kernels; the `_run_free_threaded` prelude now imports the helper). black 25.11.0 and flake8 7.1.1 `--max-line-length=110` clean.
+- `122417f9` [ROCm] Find HIP instead of the CUDA Toolkit in the cvcuda package. `src/cvcuda/CMakeLists.txt` sets `CVCUDA_CONFIG_GPU_DEPENDENCY`, substituted into `cvcuda-config.cmake.in` where `find_dependency(CUDAToolkit)` was: under `USE_HIP` it is `find_dependency(hip)` plus a `CUDA::cudart_static` INTERFACE IMPORTED target over `hip::host` (the exported `cvcuda` target names `CUDA::cudart_static`, which the build maps the same way); otherwise the generated line is the original `find_dependency(CUDAToolkit)`, byte for byte. `tests/cmake/test_package_config.py`: `USE_HIP` from `@USE_HIP@`; under HIP the consumer projects enable `CXX` instead of `NONE` (hip-config.cmake's `find_dependency(Threads)` fails with "FindThreads only works if either C or CXX language is enabled" under `project(NONE)`), and the previous-minor case preloads hip plus the same mapping instead of `find_package(CUDAToolkit)`. CUDA behavior of the test unchanged.
+`utils/jargon.py --port CV-CUDA`: only the known published `b623dffa` hit. `utils/prose.py` clean on all four bodies. Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `122417f9`.
+
+### Build
+googletest v1.14.0 into `<job>/deps/prefix`; `numpy==2.4.6 nanobind==3.0.1 Cython==3.2.9 fastrlock 'scipy>=1.15,<1.17'` (scipy 1.16.3, the gfx1100 validator's numpy-2 trap) and `black==25.11.0 flake8==7.1.1` into the job venv. CuPy v14.2.0 (`dc1552a3`) from source: `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=32 ROCM_HOME=$ROCM_PATH $FLEET_VENV/bin/python -m pip install --no-build-isolation -v .` rc=0; smoke `cupy 14.2.0, numpy 2.4.6, is_hip=True`, `arange(1000).sum()` = 499500.
+```
+cmake -S projects/CV-CUDA/src -B projects/CV-CUDA/src/build-hip -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$ROCM_PATH/llvm/bin/clang++ -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" \
+  -DBUILD_PYTHON=ON -DBUILD_PYTHON_WHEEL=OFF -DPYTHON_VERSIONS=3.11 -DBUILD_TESTS=ON -DBUILD_TESTS_CPP=ON -DBUILD_TESTS_PYTHON=ON \
+  -DBUILD_TESTS_WHEELS=OFF -DBUILD_BENCH=OFF -DBUILD_DOCS=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPUBLIC_API_COMPILERS=
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j32    # rc=0, 406/406, 0 errors (from clean)
+```
+Gotcha (pip SDK): the test binaries and the Python module need `LD_LIBRARY_PATH=$ROCM_PATH/lib` (`librocprofiler-sdk-roctx.so.1`, `libhipsolver.so.1` are not on the loader path otherwise; exit 127 / ImportError). The nvcv binaries load without it.
+
+### Tests at the final tree (= `122417f9`), gfx1100, every binary `run_tests.sh` runs, each with `NVCV_LEAK_DETECTION=abort` as run_tests.sh sets it and wrapped in `utils/timeit.sh CV-CUDA test --`
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK (was 3 subtest errors)
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e, the test's own), 0 failed (was 16 failed)
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed (was 2 failed)
+nvcv_test_cudatools_system             # 1188 run: 1181 passed, 7 failed (documented residuals)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7932 passed, 18 skipped, 17 failed, 481 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs), rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+run_tests.sh cvcuda,python             # (cvcuda_test_python) 13365 passed, 450 skipped, 0 failed, rc=0
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,11,12}.correct_shift` (copy-race fixture, issue #309) and `TypeTraitsMakeTypeVectorTest/3`, as in every record.
+- cvcuda_test_system: all 17 in the copy-race families or the GammaContrast case: `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{13201701,2a17f1d7,30d50c81,74f61ec4,7e210ef2,93e396c0,c7767b43}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,8ba5f8fc,b42abf91,bed91630}`. With copies serialized (`AMD_SERIALIZE_COPY=3`, same filter as the gfx1201 record): 55/56, only GammaContrast d1d45083 fails, as before.
+- Python, also run directly (cwd `agent_space/pyrun`, `CVCUDA_VERSION=0.19.0`, `PYTHONPATH=build-hip/python3:tests/cvcuda/python`, `python -X faulthandler -m pytest -q -rfs tests/cvcuda/python --ignore=tests/cvcuda/python/test_nvtx_markers.py -p no:cacheprovider`): 13365 passed, 450 skipped, 0 failed, 182 s. The 15 `clock64()` failures of the gfx1100 validation all pass. Skips: torch/torchvision absent, free-threaded ABI, two-GPU cases.
+
+### Not done on this host
+- CUDA compile with nvcc (mi355 host) at `122417f9`: owed before the round goes to jeff. What reaches nvcc: `ArrayWrapData.cpp` (the added condition is false on CUDA, so the preprocessed source is unchanged), `TestCheckError.cpp` (the `#else` keeps the original line), `src/cvcuda/CMakeLists.txt` (CUDA configures the original `find_dependency(CUDAToolkit)`). The Python helper returns the source unchanged when `is_hip` is false.
+- Revalidation on gfx90a and gfx1201 (and this platform by a validator): every platform should run the full `run_tests.sh` list above.
