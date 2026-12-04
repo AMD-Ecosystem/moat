@@ -103,8 +103,10 @@ A review is a sweep, not a diagnosis. Finding one fault that explains the report
 does not end it; ported code usually carries several independent faults, and the one nobody
 asked about is the one that ships.
 
-1. Walk the index below against the code, file by file, and note a hit or a clean pass for
-   each group.
+1. Walk every file in `references/` except `index.md` against the code: through its group
+   in `references/index.md` where the index lists it, otherwise by reading the file. Note a
+   hit or a clean pass for each. A clean pass names what was searched and, when part of a
+   file did not apply, says why: "no Windows build; checked the entries that apply on Linux".
 2. Check what will not compile under HIP separately from what will misbehave at runtime.
    "Hipify ran clean" says nothing about the first.
 3. For each fresh device allocation, find its first access. If that is a read-modify-write
@@ -145,6 +147,6 @@ State the hazard itself. `references/naming.md`.
 
 ## Index
 
-`references/index.md` lists every entry of the reference files above on one line,
-generated from the entry titles. Scan it for your symptom, then open the file for the cause
-and the fix.
+`references/index.md` has one group per indexed file, one line per entry, generated from the
+entry titles. A reference file with no group in it is read directly. Scan it for your
+symptom, then open the file for the cause and the fix.
