@@ -3650,3 +3650,19 @@ python -m build --wheel -C--build-option=-Plinux-x86_64 -o /w/out
 - Checks: `auditwheel show` constrains to manylinux_2_27 (highest symbols GLIBC_2.27 in `warp.so` and `warp-clang.so`, no GLIBCXX), RUNPATH `$ORIGIN` on both, `warp.so.rocm` reads `10.2.0`, 13 compressed (CCOB) bundles in `warp.so`, no CUDA library members (libmathdx, nvJitLink, NVRTC, cudart), no build-path strings, METADATA `Version: 1.15.0+rocm10.2.0` and `Requires-Dist: rocm<10.3,>=10.2`, 1.14's license files plus `reproducible_floating_sums-LICENSE.txt` (new upstream in 1.15, for deterministic mode).
 - Install and smoke test from that exact file in `ubuntu:22.04` (glibc 2.35) on the MI355X, `HIP_VISIBLE_DEVICES=1`, `ulimit -c 0`: `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` brought rocm 10.2.0; the banner shows "ROCm 10.2, HIP runtime 7.17" and the MI355X; a 2^20-element kernel gave exact results.
 - Copies of the file, checked by sha256, went to `/var/lib/jenkins/fleet/shared/warp115-release/` in each Linux fleet container for the "Release wheel suite" runs above.
+
+## Coordinator: V100 check of the release head 2f71adb7 (2026-12-04)
+
+The test files changed since "Coordinator: V100 checks at 97aa34bd" (`git diff --stat 97aa34bd 2f71adb7 -- warp/tests`: `cuda/test_texture.py` +101 incl. `test_texture_closest_wrap_seam`, `cuda/test_async.py` +14, `test_allocator.py` +2, `test_examples.py` +9/-1) had not run on an NVIDIA GPU; `test:nvidia-libmathdx` in `surface.json` was still owed. Requested by jeff Daily as part of the release.
+
+- CUDA wheel built from a fresh clone at `2f71adb742f4ec147f9b86987bad4acfdb30202f` (LFS assets pulled) on the mi355 host: `python build_lib.py --cuda-path /usr/local/cuda -j 128` (CUDA 12.8, libmathdx 0.3.1 linked statically, sm_70 in the default target list), `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`; 164,113,184 bytes, sha256 `c92dbee28023f5bf9dcc122250dbd0f5eb7c6b11fa0a932889866bb832321141`. The file name carries the branch version string; the wheel has no ROCm library and no `rocm` requirement.
+- Tesla V100-SXM2-32GB, driver 575.57.08 (banner "CUDA Toolkit 12.8, Driver 12.9"), one bounded `srun` (60 min, GPU type pinned), wheel installed in a fresh venv on the node, `ulimit -c 0`, fresh `WARP_CACHE_PATH`, run from outside any checkout:
+
+| run | result |
+|---|---|
+| `-p test_texture.py` | Ran 139, OK (skipped=1); `test_texture_closest_wrap_seam_cuda_0` ok, `test_texture_mipmap_matches_cpu_cuda_0` ok |
+| `-p test_async.py` | Ran 2373, OK |
+| `-p test_allocator.py` | Ran 25, OK (skipped=4) |
+| `-p test_examples.py -k example_dem -k example_diffray` | Ran 4, OK (skipped=2: diffray needs usd-core, not installed); `example_dem` ok on cpu and cuda_0 |
+
+The `test_examples.py` change only raises the HIP timeouts, so the diffray skip loses nothing on CUDA. With this, `test:nvidia-libmathdx` is covered and `surface.json` has nothing owed.

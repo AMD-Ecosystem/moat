@@ -606,6 +606,150 @@
     {
       "id": "test:cluster-dim",
       "evidence": "porting session 2 (gfx942, fork 85ad22eb): test_cluster_dim 18 tests OK (9 skipped by capability) on gfx942"
+    },
+    {
+      "id": "build_path:build_lib-hip-windows",
+      "evidence": "Release wheel (Windows), 2f71adb7: python build_lib.py -j 8 on gfx1151 (22 targets, compressed), wheel checks and smoke test from the exact file; windows-gfx1151 validation at 5f4ca527 (full suite) and 2f71adb7 (reruns)"
+    },
+    {
+      "id": "device:tile-wavefront-width",
+      "evidence": "tile suites on wave64 (gfx90a/gfx942/gfx950) and wave32 (gfx1100/gfx1201/gfx1151) at 2f71adb7; Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:libmathdx-replacement",
+      "evidence": "WP_ENABLE_MATHDX=0 on HIP, unchanged from warp-1.14 (deps/ unchanged); MathDx-only tile tests skip (10 per debug tile run); release-noted; Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:bvh-mesh-hashgrid",
+      "evidence": "carried from warp-1.14 by merge (Q1) and 1.15 ray traversal rewrite plus the GH-2181 backport fa21adcb; geometry tests in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:nanovdb-volume",
+      "evidence": "carried from warp-1.14 by merge (Q1) and unchanged in 1.15; volume tests in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:apic",
+      "evidence": "carried from warp-1.14 by merge (Q1) and the 1.15 APIC additions (conditional replay refused on HIP per the 1.14 Q4 ruling); test_apic in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:graph-capture",
+      "evidence": "capture pause/resume, cudaThreadExchangeStreamCaptureMode, external event and readback-in-capture fixes (B1/B2), device-1 copy workaround (porting session 17), no-peer guard; test_graph/test_streams/test_async in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:mempools",
+      "evidence": "HIP allocation cache (0fb695ee, rulings 2026-12-01/02), test_hip_alloc_cache.py and test_mempool.py in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:ipc-peer-pinned-managed",
+      "evidence": "managed memory by capability (test_allocator, test_unified_memory), peer access with the cache (ruling 2 of 2026-12-01 continued); two-GPU runs in the 5f4ca527 validations; Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:streams-events",
+      "evidence": "test_streams.py (B1 external-event fix) in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:device-textures",
+      "evidence": "Q3 ruled (a): hardware mipmaps where images exist, software sampler with mip levels on gfx942/gfx950/gfx90a, Windows fallback; CLOSEST+WRAP seam backport for the HIP device path (ruling 5 of 2026-12-02 continued); test_texture.py on every platform in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:gl-interop",
+      "evidence": "GL code unchanged since warp-1.14 (git diff v1.14.0+rocm10.2.0..2f71adb7 over render/opengl and cuda_util GL entry points: none); warp-1.14 evidence (windowed GLX on gfx1201, pyglet GL on gfx1151) carries; wp.GLTextureResource unsupported, release-noted (ROCm/rocm-systems#15971)"
+    },
+    {
+      "id": "feature:python-device-plumbing",
+      "evidence": "carried from warp-1.14 by merge (Q1) and rocm_version/hip_version reported in every banner (ROCm 10.2, HIP runtime 7.17); torch interop with torch 2.15.0+rocm10.2.0 in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "feature:matrix-core-tile-matmul",
+      "evidence": "carried from warp-1.14 by merge (Q1) and tile_matmul_mma.h unchanged in 1.15; test_tile_matmul in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five; gfx1250 evidence session at 5f4ca527"
+    },
+    {
+      "id": "feature:hip-performance-paths",
+      "evidence": "carried from warp-1.14 by merge (Q1) and exercised by the geometry and fem tests in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "packaging:wheel-linux",
+      "evidence": "Release wheel (Linux), 2f71adb7: manylinux_2_28 container, 26 targets, sha256 90b80c1d...f48b, GLIBC 2.27, RUNPATH $ORIGIN, 13 CCOB bundles"
+    },
+    {
+      "id": "packaging:wheel-windows",
+      "evidence": "Release wheel (Windows), 2f71adb7: sha256 497de150...4e67, 22 targets, 13 CCOB bundles"
+    },
+    {
+      "id": "packaging:wheel-licences",
+      "evidence": "both release wheels: no CUDA or libmathdx notices; 1.14's license files plus reproducible_floating_sums (new upstream in 1.15)"
+    },
+    {
+      "id": "test:warp-tests-default-suite",
+      "evidence": "Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:tile",
+      "evidence": "tile suites incl. new test_tile_struct.py and test_tile_oob.py, and --warp-debug tile runs (647 OK), in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:cuda-runtime",
+      "evidence": "warp/tests/cuda incl. test_cluster_dim.py (ignored on HIP per Q2) in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:texture",
+      "evidence": "test_texture.py incl. the six mipmap cases and test_texture_closest_wrap_seam on every platform; carry-forwards 5f4ca527..2f71adb7 recorded the tolerance branch per platform"
+    },
+    {
+      "id": "test:geometry-bvh-volume",
+      "evidence": "Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:fem",
+      "evidence": "Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:graph-capture",
+      "evidence": "Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:interop",
+      "evidence": "torch interop (torch 2.15.0+rocm10.2.0 installed by the gfx942, gfx90a, gfx1100 and gfx1201 release-wheel validators) in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:matrix",
+      "evidence": "Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:aot",
+      "evidence": "Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:examples",
+      "evidence": "test_examples.py incl. example_dem and example_diffray (1200 s on HIP) in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "test:wheel-install",
+      "evidence": "default suite from the installed Linux release wheel in clean venvs on all five Linux GPUs; Ubuntu 22.04 clean install; Windows release wheel smoke test in a clean venv"
+    },
+    {
+      "id": "test:cuda-nvcc-compile",
+      "evidence": "CUDA compile check (mi355), 83e92257; 83e92257..2f71adb7 changes only Python (context.py and tests), no native or build file"
+    },
+    {
+      "id": "test:64k-shared-memory",
+      "evidence": "tile tests on real 64 KiB devices (gfx942, gfx90a, gfx1100, gfx1201) with the 5 over-64-KiB skips, in Release wheel suite 90b80c1d (notes: 'Release wheel suite (linux-gfx942|gfx950|gfx90a|gfx1100|gfx1201), 90b80c1d'): full default suite from the Linux release wheel built at 2f71adb7, 0 failures/errors on gfx942, gfx90a, gfx1100, gfx1201; gfx950 3 runs, two accepted one-offs (#16355, ruling 7 test_tile_oob timeout); debug-mode tile tests 647 OK on all five"
+    },
+    {
+      "id": "platform:wave64",
+      "evidence": "linux-gfx942, linux-gfx950, linux-gfx90a completed at 2f71adb7 (status.json)"
+    },
+    {
+      "id": "platform:wave32",
+      "evidence": "linux-gfx1100, linux-gfx1201 completed at 2f71adb7 (status.json)"
+    },
+    {
+      "id": "platform:windows",
+      "evidence": "windows-gfx1151 completed at 2f71adb7 (status.json)"
+    },
+    {
+      "id": "test:nvidia-libmathdx",
+      "evidence": "Coordinator: V100 checks at 97aa34bd (and earlier V100 rounds) plus 'Coordinator: V100 check of the release head 2f71adb7 (2026-12-04)': CUDA wheel at 2f71adb7 with libmathdx, test_texture (incl. closest_wrap_seam), test_async, test_allocator, example_dem all pass on a V100"
     }
   ],
   "scoped_out": [
@@ -616,186 +760,41 @@
     {
       "id": "feature:clang-cuda-jit",
       "reason": "warp-1.14 Q7 ruling (Jeff Daily 2026-11-18) binds this line: not ported, both switches fail clearly on HIP; deferred item warp-hip-clang-jit (warp-1.14)"
-    }
-  ],
-  "owed": [
+    },
     {
       "id": "library:warp",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     },
     {
       "id": "library:warp-clang",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     },
     {
       "id": "option:WARP_BUILD_CLANG",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     },
     {
       "id": "option:WARP_ENABLE_CUDA",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     },
     {
       "id": "option:WARP_FAST_MATH",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     },
     {
       "id": "option:WARP_USE_DYNAMIC_CUDA",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     },
     {
       "id": "option:WARP_USE_LIBMATHDX",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     },
     {
       "id": "option:WARP_VERIFY_FP",
-      "reason": "part of the new optional CMake build (CMakeLists.txt); HIP support there is plan question Q4 (unruled)"
-    },
-    {
-      "id": "build_path:build_lib-hip-windows",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "device:tile-wavefront-width",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:libmathdx-replacement",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:bvh-mesh-hashgrid",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:nanovdb-volume",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:apic",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:graph-capture",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:mempools",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:ipc-peer-pinned-managed",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:streams-events",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:device-textures",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:gl-interop",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:python-device-plumbing",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:matrix-core-tile-matmul",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "feature:hip-performance-paths",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "packaging:wheel-linux",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "packaging:wheel-windows",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "packaging:wheel-licences",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:warp-tests-default-suite",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:tile",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:cuda-runtime",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:texture",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:geometry-bvh-volume",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:fem",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:graph-capture",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:interop",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:matrix",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:aot",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:examples",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:wheel-install",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:cuda-nvcc-compile",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:nvidia-libmathdx",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "test:64k-shared-memory",
-      "reason": "in scope; not started for 1.15 (carried from the 1.14 port by merge where it exists, plus the 1.15 delta in plan.md); covered only by 1.15 evidence"
-    },
-    {
-      "id": "platform:wave64",
-      "reason": "gate not yet validated for 1.15 (nothing ported yet)"
-    },
-    {
-      "id": "platform:wave32",
-      "reason": "gate not yet validated for 1.15 (nothing ported yet)"
-    },
-    {
-      "id": "platform:windows",
-      "reason": "gate not yet validated for 1.15 (nothing ported yet)"
+      "reason": "Q4 ruled (b) by jeff Daily 2026-11-24: no HIP branch in the optional CMake build; on a ROCm-only host configure stops with a pointer to build_lib.py (CMakeLists.txt warp_check_rocm_only_host), install docs say so, release-noted; deferred item warp-hip-cmake-build"
     }
   ],
+  "owed": [],
   "removed_from_floor": [
     {
       "id": "library:cuBQL_${device}_${T}${D}",
