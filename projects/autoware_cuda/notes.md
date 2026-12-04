@@ -2336,3 +2336,20 @@ The porter's list ("CUDA path: what changed since fafc0a1") is covered: `src/ten
 ## Signed rewrite of the sync round (2026-12-04)
 
 Jeff force-pushed `moat-port` fc1b103 -> 02d947a35e3d (his own script, `--force-with-lease` on fc1b103, tree equality checked before the push). Both sync-round commits re-made with identical trees: the merge 243caa16 (parents fae6f32, 9bd2275) and 02d947a, each with Jeff's Signed-off-by; 02d947a's Test Plan sentence now names `-DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON` (the review 3 finding). `git diff fc1b103 02d947a` is empty, so the CUDA 12.8 + TensorRT 10.8 recheck at fc1b103 applies unchanged. Head advanced and set `ported` from this session (no fork code change); the delta for review is message-only.
+
+## Review 2026-12-04b (reviewer, linux-gfx942 fleet job mi300c-20261204-103414-review4, message-only delta fc1b103 -> 02d947a)
+
+Scope: Jeff's signed same-tree rewrite of sync round 1 ("Signed rewrite of the sync round (2026-12-04)"). Review 3 at fc1b103 passed everything except fc1b103's Test Plan sentence, so this review covers only the two re-made commits and their messages. Fresh clone of `AMD-Ecosystem/autoware_cuda` with upstream fetched and fc1b103 fetched by SHA; `git ls-remote origin moat-port` = 02d947a35e3d. No build, no test, no GPU use, no push to the fork.
+
+### Findings
+
+None.
+
+### Checked, with no finding
+
+- Tree: `git diff fc1b103 02d947a | wc -c` = 0. `git rev-parse 02d947a^{tree} fc1b103^{tree}`: both 6bd927611ebd. `moatlib.py classify autoware_cuda fc1b103 02d947a`: `class=doc-only arch_independent=True inert=True`, "no changes".
+- Merge: `git rev-parse 243caa16^1 243caa16^2` = fae6f32bb01b, 9bd22756de33 (9bd2275 is still `upstream/main`), the same parents as 2b7be32. `git rev-parse 243caa16^{tree} 2b7be32^{tree}`: both edaf398519fa. 02d947a's parent is 243caa16.
+- Messages (`git log -1 --format=%B` of each, then `diff`): 2b7be32 -> 243caa16 adds only a blank line and `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`. fc1b103 -> 02d947a changes only the Test Plan sentence ("...and then with -DAUTOWARE_HIP=ON:" becomes "...and then with -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON added to its --cmake-args:"), and adds the blank line and the same Signed-off-by. `git interpret-trailers --parse` finds the Signed-off-by as a trailer in both. The sign-off email matches the author and committer (`Jeff Daily <jeff.daily@amd.com>` on both commits).
+- The corrected sentence matches the run notes.md records ("`-DAUTOWARE_HIP=ON` at fc1b103": `scripts/validate.sh` with `-DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 "-DCMAKE_PREFIX_PATH=<ROCm SDK>;<MIGraphX prefix>"`): the shown command's prefix path and arch plus those two options. The first run is the documented command as review 3 established (the extra `autoware_lint_common` was redundant). This resolves review 3's finding.
+- Gates: `python3 utils/jargon.py --port autoware_cuda`: clean (clone at `projects/autoware_cuda/src`, `moat-port` at 02d947a). `jargon.py -C projects/autoware_cuda/src --commits fae6f32..02d947a`: clean. `jargon.py` and `utils/prose.py` on both new messages saved to files: clean. Titles are 57 and 29 characters, `[ROCm]` only on 02d947a, no Co-Authored-By trailer in either (the two in the range belong to upstream's 9bd2275 and 40e75b6).
+- Evidence still applies: the gfx950 CUDA 12.8 + TensorRT 10.8 compile check at fc1b103 and the porter's gfx942 runs at fc1b103's tree hold for 02d947a (same tree). The validators still have to record their runs at 02d947a; this review did no validation.
