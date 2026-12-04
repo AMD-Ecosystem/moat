@@ -2450,3 +2450,7 @@ Requested by Jeff Daily: validate sync round 1 (upstream 9bd2275 merged, his sig
 **Content checks:** `utils/jargon.py --port autoware_cuda`: clean. The ROCm build is documented in both package READMEs ("## AMD GPUs (ROCm)" in autoware_cuda_utils and autoware_tensorrt_common, the default path and `-DAUTOWARE_HIP=ON`). No modified tracked file in the fork clone.
 
 **Verdict: linux-gfx942 completed at 02d947a.** The wave32 platform and linux-gfx950 still owe their runs at 02d947a; windows is waived.
+
+## Ruling 2026-12-04: copyright holder line
+
+Jeff ruled (a): the new files keep `Copyright 2026 The Autoware Foundation` with the Apache-2.0 header, as upstream's newest file `cmake/find_cccl.cmake` does. No change. Porter round 1 item 2 is closed.
