@@ -1,19 +1,90 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "name": "Isaac-GR00T-n1.7",
   "upstream_url": "https://github.com/NVIDIA/Isaac-GR00T",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/Isaac-GR00T",
   "fork_default_branch": "mirror-n1.7",
   "priority": 0.0,
   "ext_type": "python-pytorch",
-  "stage": "unclaimed",
+  "stage": "screened",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-04T16:43:24Z",
+  "updated_at": "2026-12-04T16:44:16Z",
   "head_sha": null,
   "depends_on": [
     "flash-attention"
   ],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T16:44:16Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "delivery": {
+    "mode": "fork-release",
+    "by": "jeffdaily",
+    "at": "2026-12-04T16:43:42Z",
+    "tag_format": "n{version}-release+rocm.{rev}",
+    "reason": "release line ruled by jeff 2026-12-04 (Decision 8 Q2: NVIDIA-owned, never upstream; start from latest release tag)"
+  },
+  "fork_branch": "release/n1.7.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/n1.7.amd0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T16:43:43Z",
+    "reason": "release line ruled by jeff 2026-12-04 (Decision 8 Q2: NVIDIA-owned, never upstream; start from latest release tag)"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/Isaac-GR00T",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T16:43:44Z",
+    "reason": "release line ruled by jeff 2026-12-04 (Decision 8 Q2: NVIDIA-owned, never upstream; start from latest release tag)"
+  },
+  "upstream_tag": "n1.7-release",
+  "upstream_tag_ruling": {
+    "tag": "n1.7-release",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T16:43:46Z",
+    "reason": "upstream releases only as tags; n1.7-release is the latest (2026-04-18)"
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/NVIDIA/Isaac-GR00T/blob/n1.7-release/LICENSE",
+      "at": "2026-12-04T16:43:57Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "https://github.com/AMD-Ecosystem/Isaac-GR00T (fork; the Isaac-GR00T project planned on main, superseded by this line)",
+    "viable": true,
+    "summary": "NVIDIA/Isaac-GR00T n1.7-release release line: release/n1.7.amd0 on https://github.com/AMD-Ecosystem/Isaac-GR00T, ROCm install path for the GR00T N1.7 tag; ruled 2026-12-04",
+    "at": "2026-12-04T16:43:58Z"
+  }
 }

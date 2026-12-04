@@ -1,1 +1,8 @@
 # Isaac-GR00T-n1.7 notes
+
+Release line of the `Isaac-GR00T` project, ruled by jeff 2026-12-04 (Decision 8, question 2: NVIDIA owns upstream and takes no AMD support, so deliver release lines starting from the latest release tag). Upstream cuts releases only as tags (`n1-release` .. `n1.7-release`), so the pristine mirror `mirror-n1.7` on https://github.com/AMD-Ecosystem/Isaac-GR00T copies tag `n1.7-release` (23ace64, 2026-04-18; `upstream_tag`), and the port lives on `release/n1.7.amd0`; approval tags it `n1.7-release+rocm.<rev>`. The tag is 43 commits behind upstream `main` 708617f (300 files differ), where the `Isaac-GR00T` project's 2026-12-02 plan was made, so this line needs its own plan at the tag; that plan is its starting point.
+
+Rulings that carry over from the `Isaac-GR00T` planning questions:
+- Q1 (jeff 2026-12-04, option c): the four simulator tests (LIBERO, RoboCasa, RoboCasa GR1 tabletop over MuJoCo/EGL; SimplerEnv over SAPIEN/Vulkan) are in scope. The porter fixes `find_nvidia_egl_vendor_file()` to accept a Mesa EGL vendor file and adds an AMD branch to `has_rt_core_gpu()`; validators run them on hosts with render nodes and Mesa, and a host without the rendering stack is an environment gap, not a port failure. Plus a `docker/Dockerfile.rocm`, which no fleet job can build: it is validated by jeff or a Docker-capable host and recorded as not validated until then.
+- Q3 (Hugging Face access to the gated `nvidia/Cosmos-Reason2-2B`): pending jeff.
+- The `Isaac-GR00T` project's Windows waiver (approved 2026-11-12: upstream supports Linux only) is not yet recorded on this line.
