@@ -592,3 +592,80 @@ Reference file: `faults-memory-streams.md`, append to "Out-of-bounds reads". Tex
 ## Lesson for moat-porting: a HIP memory fault leaves the surefire fork and Maven hanging
 
 Reference: the fleet section, next to the per-class surefire lesson. After `hipErrorIllegalAddress` in a forked test JVM, the fork and its Maven parent did not exit; a per-class driver waits until its `timeout` and later drivers on the same GPU are unaffected. Kill the fork by pid with SIGKILL (SIGTERM was ignored) and record the class as faulted, not timed out.
+
+## CUDA no-regression check 2026-12-04 (linux-gfx950, no NVIDIA GPU)
+
+Requested by Jeff Daily: show the CUDA build still works at fork head `7db2f2ea` against upstream `main` `ece6b624`, on a host with the CUDA toolkit (nvcc, NVRTC) but no NVIDIA GPU. Read-only on state: no lock taken, no stage change, nothing pushed to the fork. A reviewer job held the lock on linux-gfx942 for the same head meanwhile.
+
+**Result: no CUDA regression found by anything that can run without an NVIDIA GPU.** Class A and the scripts suite pass at both commits against a CUDA-only TornadoVM 8.2.0 SDK; the port adds 13 tests and removes or renames none; the emitted CUDA C of the five changed kernels differs from upstream's only in the added row bound and the `gid` guard, and all ten sources compile with NVRTC for compute_90.
+
+### Toolchain (job directory)
+
+- CUDA toolkit 12.8 (`nvcc` V12.8.93, `/usr/local/cuda-12.8`), NVRTC 12.8 (`libnvrtc.so.12.8.93`; `nvrtcVersion` 12.8). No `libcuda`: `tornado --devices` stops with "CUDA driver library (libcuda) not found", as expected.
+- JDK Temurin 21.0.13.1+2 (Adoptium latest 21 GA). Maven: each project's `./mvnw`, private `-Dmaven.repo.local=<job>/work/m2`, `MAVEN_USER_HOME=<job>/work/m2home`. Job venv Python first on PATH, `ulimit -c 0`.
+- **TornadoVM v8.2.0, commit `da4cd10adcedac6ce6af0f69a4db6adfa0176196`**, CUDA backend alone (no OpenCL needed):
+
+```
+git clone https://github.com/beehive-lab/TornadoVM.git tornadovm && cd tornadovm && git checkout v8.2.0
+make jdk21 BACKEND=cuda      # = ./mvnw -Pjdk21,cuda-backend -Dtornado.backend=cuda install; 28 s
+source setvars.sh            # TORNADOVM_HOME=dist/tornadovm-8.2.0-cuda-linux-amd64/tornadovm-8.2.0-cuda
+```
+
+The SDK's `share/java/tornado` has `tornado-drivers-cuda`, `tornado-cublas`, `tornado-cudnn` and the `tc-*` jars and **no HIP driver jar**, so the port compiling and passing against it also confirms that the HIP reflection path (`HIPTargetDevice.getArchitecture()`) needs no HIP classes at build or unit-test time.
+
+### Class A and scripts, 7db2f2ea vs ece6b624 (CUDA-only SDK)
+
+```
+./mvnw -B -Pjdk21 -Dmaven.repo.local=<job>/work/m2 clean install
+python3 -m unittest discover -s scripts/tests
+```
+
+| | Class A run / fail / err / skip | scripts |
+|---|---|---|
+| upstream `ece6b624` | 980 / 0 / 0 / 7, BUILD SUCCESS | 103 OK |
+| port `7db2f2ea` | 993 / 0 / 0 / 7, BUILD SUCCESS | 103 OK |
+
+- The 7 skips are the same tests on both sides: 6 fixture-absent (Qwen35WeightFootprintTest 2, ModelDescriptionTest 3, PrepackedProjectionFootprintTest 1; no `$JITLLM_TEST_MODELS` on this host, fixtures not downloaded because these tests read GGUF files on the host and are backend-independent) and ModelLoaderProviderBackendTest ("no accelerator resolves on this machine", the 1 skip recorded on gfx942).
+- Test-set diff (surefire report names, sorted): the port adds exactly 13 tests and drops none: CudaGraphDefaultTest#onHipOnlyWhenAskedFor; Fp16KeyValueSupportTest#hipAnswersEveryCombinationAsCudaDoes, #hipHasTheFp16PathCudaHas; NativeLibrarySupportTest#cudaChecksTheSonameBeforeLoadingCublas, #hipAdmitsWhatCudaAdmitsOnTensorCores, #hipLoadsHipBlasWithoutTheCudaSonameCheck, #theInstallNoticeNamesTheBackendsLibraries; PlanSupportTest#gptOssIsRefusedOffCudaAndHipInEveryMode, #gptOssRunsOnCudaAndHipInEveryMode; TornadoDevicesTest#cudaGrantsAreUnchanged, #hipMatrixCoreGrantsFollowTheArchitecture, #theHipArchitectureOfAnythingElseIsUnknown, #warpAndVendorLibraryBackendsAreCudaAndHip. Every upstream test still runs and passes.
+- Named gates: `TornadoDevicesTest#cudaGrantsAreUnchanged` pass, `Fp16KeyValueSupportTest#hipAnswersEveryCombinationAsCudaDoes` pass, `CudaGraphDefaultTest` 4 run / 0 fail (upstream's 3 plus `onHipOnlyWhenAskedFor`).
+
+### Emitted CUDA C of the round-3 kernels (`tc`, no GPU) and NVRTC compute_90
+
+```
+tc emit --target cuda --cc 90 --cp <tree>/target/classes \
+  org.beehive.jitllm.backend.tornado.kernels.<Class> <method> > <method>.cu
+```
+
+for `Qwen35BatchKernels.attentionBatchFP16PagedTensorCoreT`, `...T32`, `Gemma4AttentionKernels.attentionPrefillTensorCoreFP16`, `TransformerComputeKernels.reductionOneBlock2WithLogits` and `mapContextWithQuantizeLogits`, from each tree's `clean install` classes. All ten emits exit 0 with nothing on stderr.
+
+The raw diffs are dominated by shifted `// File.java:N` comments and renumbered `vN` temporaries; after stripping the line comments, dropping the declaration lists and collapsing every `vN` to one token, the whole difference is:
+
+- `attentionBatchFP16PagedTensorCoreT` (and `T32` with 32 for 16): `maxPos = startPos + rowBase + 16 - 1` becomes `lastRow = rowBase + 16 - 1; if (lastRow < batchInfo[1]) lastRow_1 = lastRow; else lastRow_1 = batchInfo[1] - 1; maxPos = startPos + lastRow_1;` (`batchInfo[1]` read as `*((int *) (batchInfo_data + 4LL))`). The `startPos + rowBase` temporary the old bound shared is now computed later, at its other use (`statPos`). Nothing else changes: the key-staging loops, `lastKey` clamp, masking, MMA, softmax and stores are token-identical.
+- `attentionPrefillTensorCoreFP16`: the same bound with `count` (`lastRow = rowBase + 32 - 1`, clamped to `count - 1`, `lastKey = startPos + lastRow_1`); the `capacity - 1` clamp after it is unchanged.
+- `reductionOneBlock2WithLogits`, `mapContextWithQuantizeLogits`: the body is wrapped in `if (gid < (int) *((long long *) weights)) { ...; return; } return;`, i.e. `weights.getSize()` read from the array header's element count (`FloatArray.numberOfElements`); the body inside is token-identical. `tc emit --target hip` emits the same guard expression, which is the code round 3 exercised on gfx942.
+
+NVRTC driver (a scratch C program in the job directory, mirroring `CUDACompiler.compileOnce`: program name `tornado_kernel.cu`, the arch option first; `cuda_fp16.h` is not built into NVRTC 12.8, so, as `CUDACompiler` does on its header retry, the toolkit include directory is added):
+
+```
+nvrtcc <method>.cu <method>.ptx --gpu-architecture=compute_90 --include-path=/usr/local/cuda-12.8/include
+```
+
+All ten compile (NVRTC_SUCCESS, empty log, PTX `.version 8.7 .target sm_90`). PTX instruction counts, upstream -> port:
+
+| kernel | mma.sync | ldmatrix | cp.async | st.global | ld.global | setp | bar.sync |
+|---|---|---|---|---|---|---|---|
+| attentionBatchFP16PagedTensorCoreT | 32 -> 32 | 50 -> 50 | 32 -> 32 | 48 -> 48 | 38 -> 39 | 78 -> 79 | 12 -> 12 |
+| attentionBatchFP16PagedTensorCoreT32 | 32 -> 32 | 50 -> 50 | 20 -> 20 | 48 -> 48 | 30 -> 31 | 74 -> 75 | 12 -> 12 |
+| attentionPrefillTensorCoreFP16 | 48 -> 48 | 52 -> 52 | 44 -> 44 | 50 -> 50 | 27 -> 27 | 88 -> 89 | 12 -> 12 |
+| mapContextWithQuantizeLogits | 0 | 0 | 0 | 1 -> 1 | 3 -> 4 | 0 -> 1 | 0 |
+| reductionOneBlock2WithLogits | 0 | 0 | 0 | 1 -> 1 | 3 -> 4 | 0 -> 1 | 0 |
+
+One extra load (the active-row count or the size header) and one extra compare per kernel, nothing else; the Gemma 4 kernel already had `count` in a register. On a full tile (`rowBase + 16 <= count`) and on a multiple-of-256 width the new branch takes the old value, so CUDA's active-row results are unchanged by construction; what the bound changes is only which unwritten cache rows past the chunk's last token are staged (they now repeat the last valid key's row, which is masked).
+
+### What still needs an NVIDIA GPU (not run here)
+
+Everything that loads `libcuda`: `tornado --devices`, the banner check (`./jitllm run --gpu --cuda -v`: graphs on, native libraries on and named cuBLAS/cuDNN, same tensor-core and FP16-KV lines as upstream), `NativePrefillSupport.Probe` taking the cuBLAS/cuDNN branches, and every Class B `*AccelTest`. The ones that settle open questions:
+
+- regression check on the round-3 kernels: Qwen35SyntheticBatchPrefillParity, Qwen35AttentionTensorCoreTransposedParity, Qwen35AttentionTensorCoreNumerics, the Qwen3.5 and Gemma 4 FP16-cache and batched-prefill parity classes, GptOssCpuGpuAgreement (the logits-norm guard at width 2880), and the CUDA parity classes against upstream's numbers;
+- test debt classified by code reading in round 3, which a CUDA run settles: GpuFp16KvLlamaQ4, GpuFp16KvGemma4Q8, GpuFp16KvQwen35Q4/Q8, Gemma4Q8_0BatchedPrefillParity, Gemma4Q8_0NativePrefillParity, LoweredGoldenParity, the topology classes (Qwen35GraphTopology, Qwen35Int8Topology, Qwen35MmaBatchedPrefillWidth128/256[Fp16Kv]Parity, Qwen35KvPairDispatch, Qwen35DequantGemmLifecycle, Qwen35Fp16KvSequenceResetBatched/Standard, TaskGraphChainLlama, ResolvedPolicyReachesThePlan, CompiledProgramIdentity), the single-token-default classes (DecodeAllocation, LoweredLlamaFp16, LoweredSharedWorkspace, LoweringCutover, Qwen35Lifecycle), NativeLibrariesAccelTest, Lfm2BatchedPrefillParity at width 512;
+- whether Qwen35BatchedFp16KvLifecycle / Qwen35MmaBatchedFp16KvLifecycle (request-to-request difference, seen on unmodified upstream with HIP) also fail on CUDA.
