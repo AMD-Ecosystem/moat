@@ -2243,3 +2243,52 @@ The emulation shows only the string compare and the restore. Whether clang-cl co
 - CUDA compile check (nvcc) at ba58bf490 is still owed: this host has no nvcc and the nvcc host is unavailable. It is owed again at whatever head fixes finding 1.
 
 Verdict: Request Changes (finding 1).
+
+## Porter round 2026-12-04 (linux-gfx942): review finding 1 (dead HIP_CLANG_PATH block), head 0ef70fc6d
+
+Fix round on `moat-fix-7509`, one new commit on ba58bf490, plain fast-forward push ba58bf490..0ef70fc6d. `moat-port` not pushed (still bee3129d7); no `--merge-fix`, `--fix-review` or gh write.
+
+Commit: `0ef70fc6d` `[ROCm] Drop HIP_CLANG_PATH when finding PyTorch` (3rdparty/cmake/FindPytorch.cmake only, -5 lines: the `get_filename_component`/`if(EXISTS .../clang++${CMAKE_EXECUTABLE_SUFFIX})`/`set(ENV{HIP_CLANG_PATH})` block; the `PYTORCH_ROCM_ARCH` line stays). The message says the variable_watch makes `HIP_CLANG_PATH` unnecessary (LoadHIP's `NOT EXISTS` check runs after the watch has restored the configured compiler; nothing else reads the variable) and that ba58bf490's "torch checks for a clang++" was wrong. The comment above the block still describes torch's `$HIP_CLANG_PATH/clang++` behaviour and stays. `prose.py` clean; `jargon.py --port Open3D`: only the 2 known hits in published 73a209622.
+
+### Small-CMake-project matrix (agent_space/mx, written for this round)
+Top level: `option(MYOPT OFF)` + FATAL when OFF, `enable_language(HIP)`, `CMAKE_HIP_FLAGS += -DTOPFLAG=1`, `USE_HIP ON`, FindPytorch.cmake (one copy per revision) on `CMAKE_MODULE_PATH`. Subdirectory: dumps every `CMAKE_HIP_*`/`CMAKE_*_HIP` variable, `find_package(Pytorch)`, dumps again, and (non-emulated cases) builds a torch-linked `k.hip` that `#error`s without TOPFLAG. clang-cl emulation: `fakeA/clang-cl.exe` + `fakeA/clang++.exe`, or `fakeB/clang-cl.exe` alone, shell wrappers exec'ing `<R>/lib/llvm/bin/clang++`; the subdirectory sets `WIN32 1` and `CMAKE_EXECUTABLE_SUFFIX .exe` around `find_package`. Each case configures fresh, then re-configures; each configure under `timeout -s KILL 150`. CMake 3.31.6 (job venv) and 4.5.1 (PyPI wheel unpacked into agent_space/cm4). torch 2.15.0+rocm10.2.0, `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` in the job venv.
+```
+mx/run1.sh <label> <cmake> <FindPytorch dir> <HIP compiler> <emulate WIN32 0|1>
+```
+| HIP compiler | CMake | 0ef70fc6d | negative control |
+|---|---|---|---|
+| `<R>/lib/llvm/bin/clang++` | 3.31.6 | rc 0/0, 0 wipes, MYOPT ON, 0 HIP vars changed, k.hip built with the configured compiler, -DTOPFLAG=1, gfx942 only | |
+| same | 4.5.1 | same | |
+| `<R>/llvm/bin/clang++` (symlinked dir) | 3.31.6 | same | |
+| same | 4.5.1 | same | |
+| `<R>/lib/llvm/bin/amdclang++` | 3.31.6 | same | 04dc79716: wipe, "MYOPT is OFF" |
+| same | 4.5.1 | same | 04dc79716: 16 "cache to be deleted" in 150 s, killed (loop) |
+| `fakeA/clang-cl.exe` + `clang++.exe`, WIN32 | 3.31.6 | rc 0/0, 0 wipes, 0 changed | 04dc79716: wipe, 21 HIP diff lines |
+| same | 4.5.1 | same | |
+| `fakeB/clang-cl.exe` alone, WIN32 | 3.31.6 | rc 0/0, 0 wipes, 0 changed ("HIP language enabled with compiler: .../fakeB/clang-cl.exe") | 04dc79716: FATAL "HIP compiler not found at .../fakeB/clang++.exe"; ba58bf490: passes too (its block never fired here) |
+| same | 4.5.1 | same | |
+So the removed block did nothing in any case; the clang-cl-alone case is the one the reviewer used to show it, and the old-unconditional variant (04dc79716) is the one that broke.
+
+### Full Open3D at 0ef70fc6d (gfx942, amdclang++, CMake 3.31.6)
+Recipe as in the ba58bf490 round (agent_space/cfg.sh), with `-DBUILD_UNIT_TESTS=OFF` (the delta is in the torch-ops configure only):
+```
+R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$PATH:$R/bin
+cmake -S projects/Open3D/src -B b_amd -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/amdclang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=OFF \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
+  -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build b_amd -j 56 --target python-package open3d_torch_ops
+```
+- Fresh configure (working tree = the commit's content): no cache deletion, "Building PyTorch for GPU arch: gfx942"; build [862/862] rc=0, 0 FAILED.
+- After committing, the same configure re-run on the existing cache: 0 "cache to be deleted", cache keeps BUILD_GUI=OFF, WITH_IPP=OFF, BUILD_PYTORCH_OPS=ON; rebuild [29/29] rc=0 with version `0.20.0+0ef70fc6`. open3d_torch_ops HIP TUs compile with `<R>/lib/llvm/bin/amdclang++ --offload-arch=gfx942` only.
+- Job venv needed a `.pth` putting `<R>/share/amd_smi` first (10.2 wheels over the 10.1 base), else `torch.cuda.device_count()` is 0.
+
+### GPU evidence at 0ef70fc6d (MI300X gfx942, HIP_VISIBLE_DEVICES=2, `ulimit -c 0`, wrapped in `utils/timeit.sh Open3D test`)
+`b_amd/lib/python_package` pip-installed into the job venv (`open3d.__version__` 0.20.0+0ef70fc6, 1 GPU), then from python/test: `timeout -s KILL 3000 python -m pytest ml_ops -p no:randomly -n 0`: **7358 passed, 114 skipped** in 87 s, rc 0 (a second `-v` run: same). Same counts as ba58bf490 and gfx950 at 04dc7971. The by-device split was not redone (the parametrized ids do not carry the device name; the previous round used a plugin).
+
+### Owed
+- CUDA compile check (nvcc) at 0ef70fc6d: this host has no nvcc. The delta deletes lines inside `if(USE_HIP)` only.
+- Windows (windows-gfx1151): torch ops + Python module with the documented clang-cl command and python/test/ml_ops (unchanged from the ba58bf490 round).
+- Wave32 validators as listed in the ba58bf490 round.
