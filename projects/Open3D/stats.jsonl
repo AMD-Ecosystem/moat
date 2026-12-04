@@ -154,3 +154,5 @@
 {"kind":"phase","ts":"2026-12-04T19:26:21Z","phase":"test","seconds":954.137,"exit":143,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261204-101133-devline-open3d/moat/agent_space/b1/bin/tests --gtest_filter=-Dataset.*"}
 {"kind":"phase","ts":"2026-12-04T19:30:16Z","phase":"test","seconds":224.772,"exit":1,"cmd":"agent_space/b1/bin/tests --gtest_filter=-Dataset.*:CUDAUtils.*MultiThreaded"}
 {"kind":"phase","ts":"2026-12-04T19:32:54Z","phase":"test","seconds":80.656,"exit":1,"cmd":"bash agent_space/run_pytest.sh /var/lib/jenkins/fleet/jobs/mi355-20261204-101133-devline-open3d/moat/agent_space/b1/lib/python_package -q -rfs ."}
+{"kind":"session","ts":"2026-12-04T19:41:11Z","epoch":1796413271.357287,"event":"start","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-04T20:03:35Z","epoch":1796414615.843385,"event":"end","platform":"linux-gfx950"}
