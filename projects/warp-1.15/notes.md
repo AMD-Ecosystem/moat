@@ -6246,3 +6246,30 @@ Two-GPU runs (one GPU visible to this job, as at 5f4ca527); C++ examples (earlie
 
 ### Processes and cleanup
 Started PIDs are in `agent_space/rw/logs/pids.txt` (container-local): suite children 4024132 (full1), 4039069, 4039311, 4039560 (alone1-3), 4039802 (test_async.py), 4040106 (debug tiles), 4041517 (full2), 4056590, 4056904, 4057218 (oob1-3), 4057532 (test_tile_oob.py), 4058223 (full3), and the stack watcher 4058122 (setsid child of launcher 4058120). All exited on their own (the watcher by its stop file). Nothing was killed. Per-run kernel caches were removed by `run.sh`. The venv keeps the wheel install, torch, usd-core, py-spy and the `.pth`.
+## Release wheel suite (linux-gfx90a), 90b80c1d
+
+Requested by jeff Daily: release evidence for the Linux release wheel at the already-validated head `2f71adb742f4ec147f9b86987bad4acfdb30202f`, the exact file to be uploaded to the GitHub Release. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB). No lock taken, no platform state changed, nothing changed in the fork, no GitHub write. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept; `amd-smi process` showed "No running processes detected" on all four GPUs before each run (logged at the top of each run log); `ulimit -c 0`; fresh `WARP_CACHE_PATH` per run; runs serial. Recorded PIDs: `timeit.sh` wrapper 1922748 (full suite, exited normally); nothing was killed.
+
+**Verdict: pass. Full suite Ran 8185, OK (skipped=112), 0 failures, 0 errors; debug tile tests Ran 647, OK (skipped=15). No failure, so no rerun.**
+
+### The wheel
+- `/var/lib/jenkins/fleet/shared/warp115-release/warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl` (built in upstream's manylinux_2_28 container from `release/1.15.0.amd0` at `2f71adb7`), used in place, not copied or modified. `sha256sum`: `90b80c1d5df7effd2a687aa8f5c2dfe9a180234dd0b345156794c0fa911ff48b`, equal to the expected value (checked before install and again after).
+
+### Environment and install
+- Job venv (Python 3.11, arrived with TheRock 10.1.0), moved to 10.2 with the same packages earlier gfx90a validators used: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx90a]==10.2.0" "torch[device-gfx90a]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core`; `python -m rocm_sdk version` 10.2.0 (pip warned only about the stale 10.1.0 `rocm-sdk-device-*` packages). torch 2.15.0+rocm10.2.0 ran a 256x256 matmul on the MI250X; `from pxr import Usd` works (usd-core 26.11).
+- `pip uninstall -y warp-lang` (none installed), then `"$FLEET_VENV/bin/python" -m pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`: "Successfully installed warp-lang-1.15.0+rocm10.2.0".
+- `warp.__file__` = `$FLEET_VENV/lib/python3.11/site-packages/warp/__init__.py`. Installed `warp/bin/warp.so` sha256 `9529cf246ffc90e88615d0dfa368246435ef334b0d14a4fbdb36bec0ea701e47`, equal to the wheel member `warp/bin/warp.so` (read from the zip).
+- Banner: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Instinct MI250X / MI250" (64 GiB, gfx90a:sramecc+:xnack-, mempool enabled)`.
+
+### Runs
+`agent_space/rw/run.sh <label> <args>`, each under `utils/timeit.sh warp-1.15 test`: `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, cwd `agent_space/rw/run` (no warp checkout anywhere on the path), fresh `WARP_CACHE_PATH` removed afterwards, logs `amd-smi process`, refuses to run unless `warp.__file__` is in the venv's site-packages, then runs `"$FLEET_VENV/bin/python" <args>`.
+
+| run | command | result |
+|---|---|---|
+| full suite | `python -m warp.tests -s autodetect` | "Running 215 test suites (8185 total tests) across 8 processes"; **Ran 8185 in 1378.9 s, OK (skipped=112)**; 0 `ERROR`/`FAIL` lines; the usual 13 expected `Warp CUDA error` lines. `core.example_dem` and `optim.example_diffray` ok on cpu and cuda_0. |
+| tile tests, debug | `python -m warp.tests -s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 in 527.3 s, OK (skipped=15)**; 0 `Warp CUDA error` lines |
+
+Counts and skips equal the earlier gfx90a runs at `5f4ca527` ("Validation 2026-12-03 (linux-gfx90a)": 8185 with 112 skipped; debug tiles 647 with 15 skipped). The largest skip groups: 30 "No suitable devices to run the test.", 18 "Conditional graph nodes not supported", 8 "Warp was not built with MathDx support", 7 "Requires at least two CUDA devices" (one GPU in this job), 6 "Requires devices with mempool access support". `test_async.py` passed inside the full suite (no #16355 copy failure in this run).
+
+### Cleanup
+Kernel caches removed by `run.sh`. The wheel stays installed in `$FLEET_VENV`; logs in `agent_space/rw/logs/`.
