@@ -172,3 +172,11 @@
 {"kind":"phase","ts":"2026-12-04T23:09:05Z","phase":"test","seconds":88.861,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300-20261204-145528-fix2-open3d/moat/projects/Open3D/src/python/test && timeout -s KILL 3000 python -m pytest ml_ops -p no:randomly -n 0 -q -rN > /var/lib/jenkins/fleet/jobs/mi300-20261204-145528-fix2-open3d/moat/agent_space/mlops.log 2>&1"}
 {"kind":"session","ts":"2026-12-04T23:14:22Z","epoch":1796426062.229849,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-04T23:19:06Z","epoch":1796426346.129289,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T23:26:49Z","epoch":1796426809.1637,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-04T23:33:34Z","phase":"compile","seconds":405.202,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-04T23:38:57Z","phase":"test","seconds":253.398,"exit":1,"cmd":"bash agent_space/ctest.sh --gtest_filter=-CUDAUtils.*MultiThreaded"}
+{"kind":"phase","ts":"2026-12-04T23:39:17Z","phase":"test","seconds":8.398,"exit":0,"cmd":"bash agent_space/ctest.sh --gtest_filter=HashMap/HashMapPermuteDevices.*/1 --gtest_repeat=30 --gtest_break_on_failure"}
+{"kind":"phase","ts":"2026-12-04T23:39:23Z","phase":"test","seconds":6.395,"exit":0,"cmd":"bash agent_space/ctest.sh --gtest_filter=VoxelBlockGrid/VoxelBlockGridPermuteDevices.*/1 --gtest_repeat=5"}
+{"kind":"phase","ts":"2026-12-04T23:40:27Z","phase":"test","seconds":56.387,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261204-152136-val-open3d/moat/agent_space/pytest.sh . --ignore=ml_ops"}
+{"kind":"phase","ts":"2026-12-04T23:42:06Z","phase":"test","seconds":92.877,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261204-152136-val-open3d/moat/agent_space/pytest.sh ml_ops -rs"}
+{"kind":"session","ts":"2026-12-04T23:44:17Z","epoch":1796427857.666166,"event":"end","platform":"linux-gfx90a"}

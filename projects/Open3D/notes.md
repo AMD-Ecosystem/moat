@@ -2315,3 +2315,47 @@ Real fork FindPytorch.cmake per revision, the image's ROCm torch 2.16.0a0+git6c3
 - Windows torch-ops build with clang-cl and wave32 validators, as in the porter's Owed list.
 
 Verdict: Approve.
+
+## Validation 2026-12-04 (linux-gfx90a at 0ef70fc6d, full GPU run): validation-failed, one new ml_ops tolerance failure
+
+Host: AMD Instinct MI250X (gfx90a:sramecc+:xnack-), one GCD pinned by the dispatcher (HIP_VISIBLE_DEVICES=1). Job venv (Python 3.11): `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx90a==10.2.0`, `torch[device-gfx90a]==2.15.0+rocm10.2.0` (pulls `amd-torch-device-gfx90a`, triton 3.9.0+git0a6e13e6.rocm10.2.0) from https://stable.repo.amd.com/rocm/whl-next/, then python/requirements_build.txt, requirements.txt, requirements_test.txt. As on gfx942, a `.pth` putting `<R>/share/amd_smi` first in sys.path was needed (10.2 wheels over the venv's 10.1 base), else `torch.cuda.device_count()` reads 0. Fork cloned fresh at `moat-fix-7509` 0ef70fc6d64a41f2a3badf718d5476c39bf1b193.
+
+Build (fresh build directory, the gfx950 round's recipe with gfx90a and the `lib/llvm/bin/clang++` compiler path), wrapped in `utils/timeit.sh Open3D compile`:
+```
+R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
+cmake -S projects/Open3D/src -B b -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
+  -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build b -j 64 --target tests python-package -- -k 0
+```
+Configure: "Building PyTorch for GPU arch: gfx90a", 0 "cache to be deleted". Build [991/991], rc=0. `b/lib/python_package` pip-installed into the job venv (`open3d.__version__` 0.20.0+0ef70fc6d, 1 GPU). `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
+
+Tests, each run once, serially, under `ulimit -c 0`, `timeout -s KILL`, HOME at a job-local directory (so the Dataset and data tests download to and find the default data root), wrapped in `utils/timeit.sh Open3D test`:
+| run | result |
+|---|---|
+| whole `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded'` (Dataset.* included) | 1875 ran: 1847 pass, 27 skip, 1 fail (`NNSParityTest.KnnSearchHighDimParityCPU/1`, valid_ratio 0.836 vs 0.99, known at every head); 253 s |
+| of which Slab-enabled HashMap, VoxelBlockGrid, Image, Odometry | all pass, including `Odometry.RGBDOdometryMultiScaleHybrid/1` and the NPP replacement filters (Image FilterBilateral/Gaussian/Sobel/Filter, Resize, PyrDown, Dilate) |
+| `HashMap/HashMapPermuteDevices.*/1 --gtest_repeat=30 --gtest_break_on_failure` (Slab on wave64) | 30/30 iterations of 11 tests, 0 failures |
+| `VoxelBlockGrid/VoxelBlockGridPermuteDevices.*/1 --gtest_repeat=5` | 5/5 iterations of 8 tests |
+| `python/test` without ml_ops (`pytest -p no:randomly -n 0 . --ignore=ml_ops`) | 976 pass, 14 skip, 0 fail (data/test_data.py passes with the job-local HOME) |
+| `python/test/ml_ops` (`pytest -p no:randomly -n 0 ml_ops -rs`) | **7357 pass, 114 skip, 1 fail**: `test_knn_search.py::test_knn_search_batches[8-ml1]` (GPU). Skips as on gfx950/gfx942 (TF not built, `test_knn_search.py:46` GPU metric limits, allow_tf32 needs a GPU ml backend) |
+
+The CUDAUtils `*MultiThreaded` stream stress tests were left out as instructed (pending decision in the gfx950 round).
+
+### Finding: `test_knn_search_batches[8-ml1]` fails on gfx90a by 1-2 float32 ULP (deterministic)
+- Assertion at python/test/ml_ops/test_knn_search.py:257: `assert_allclose(dist, gt_dist, rtol=1e-7, atol=1e-8)`, x 0.67271423 (GPU), y 0.6727141 (numpy float32 `np.sum((q - p)**2)`), abs diff 1.19e-7, rel 1.77e-7. Fails 3/3 reruns (`-k batches`: 1 failed, 5 passed each time). gfx950 (04dc7971) and gfx942 (ba58bf490, 0ef70fc6d) passed the same seeded case.
+- Cause: the GPU KnnSearch (cpp/open3d/core/nns/KnnSearchOps.cu) computes L2 distances as `|q|^2 + |p|^2 - 2 q.p` with `AddMM` (a BLAS sgemm), while the reference is the direct float32 sum. The last bits then depend on the BLAS kernel the library picks for the arch; rtol 1e-7 is below float32 epsilon (1.19e-7), so any reordering can trip it.
+- Magnitude, all distances of the three batch cases against a float64 reference (agent_space/knn/k.py): bs=2 (120 distances) GPU max rel err 1.07e-7, CPU 1.37e-7; bs=3 (34) GPU 1.04e-7, CPU 7.48e-8; bs=8 (276) GPU 1.60e-7, CPU 1.60e-7. GPU vs numpy float32: max 2 ULP, 1 of 276 outside rtol 1e-7 (CPU: 0 ULP). The GPU result is as accurate as the CPU op; only its rounding placement differs from the reference expression's.
+- Not a kernel defect: a test tolerance tighter than the expanded-distance formulation guarantees. Suggested porter fix, matching test_cublas.py in this round: a HIP-only tolerance (`rtol = 1e-6 if getattr(ml.module.version, 'hip', None) else 1e-7`) at test_knn_search.py:257 and the same assertion at :119 (passes here but has the same fragility), keeping CUDA's 1e-7. A test-only delta like that should not need a GPU re-run on the other arches beyond this one.
+
+### CUDA compile check (nvcc) at 0ef70fc6d
+cuda-not-validated on this host: no CUDA toolkit (no nvcc, no conda). Last nvcc check was at 04dc7971 (PASS). Delta 04dc7971..0ef70fc6d is 3rdparty/cmake/FindPytorch.cmake (a new top-level `function(open3d_keep_hip_compiler)` that only a `variable_watch` inside `if(USE_HIP)` calls, plus edits inside `if(USE_HIP)` blocks) and docs/compilation.rst; nothing executes on a CUDA configure. Still owed on the nvcc host.
+
+### Content checks
+- `python3 utils/jargon.py --port Open3D` (fork clone, local `main` = upstream/main): only the 2 known 'fault-class' hits in published 73a209622.
+- Docs: docs/compilation.rst carries the ROCm build and the PyTorch-ops paragraph (reviewed at ba58bf490).
+
+Verdict: validation-failed at 0ef70fc6d (GPU test failure above). Everything else passed.

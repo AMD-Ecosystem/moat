@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T23:19:05Z",
+  "updated_at": "2026-12-04T23:44:12Z",
   "head_sha": "0ef70fc6d64a41f2a3badf718d5476c39bf1b193",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -121,13 +121,13 @@
       ]
     },
     "linux-gfx90a": {
-      "state": "completed",
+      "state": "validation-failed",
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "bee3129d781a008015e6d70afd98b85789270c10",
       "started_at": "2026-05-31T00:22:40Z",
       "completed_at": "2026-12-04T07:58:27Z",
-      "updated_at": "2026-12-04T07:58:27Z",
+      "updated_at": "2026-12-04T23:44:12Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -141,7 +141,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer",
+      "last_agent": "validator",
       "validated_prior": [
         "50bb2505b",
         "11c1d702e859245f4de56cae12ba1c7a403b63ea",
@@ -155,7 +155,8 @@
         "detail": "Same ROCm 10.2.0 (clang bdc35841c97f) as the dfcc69222 GPU run; configure identical (build.ninja, rules.ninja, 34 cfgcmd; cache differs only in OPEN3D_VERSION_FULL); same-path rebuild gives byte-ident",
         "at": "2026-12-04T07:58:27Z",
         "host_checked": true
-      }
+      },
+      "failed_sha": "0ef70fc6d64a41f2a3badf718d5476c39bf1b193"
     },
     "linux-gfx1100": {
       "state": "completed",
