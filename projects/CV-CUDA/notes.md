@@ -2968,3 +2968,63 @@ python -m pytest -q --flake-finder --flake-runs=60 "tests/cvcuda/python/test_res
 - Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `122417f9`.
 
 State: linux-gfx1100 -> `completed` at `122417f9`.
+## Validation 2026-12-04 (b) (linux-gfx90a, revalidate, fix round, tip `122417f9` on moat-fix-293)
+
+RESULT: **validation-failed** at `122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7`, on one new deterministic Python test failure caused by `0334d457` (finding F4 below). Everything else passes or falls in the documented families. F1-F3 of the `10a67f14` validations are fixed on gfx90a, and OSD/BndBox/BoxBlur pass (C++ 134/134, Python 111/111).
+
+Host: MI250X (gfx90a, wave64), `HIP_VISIBLE_DEVICES=0` (dispatcher pin; `amd-smi process` showed nothing on any GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: the image's TheRock pip SDK 10.1.0 (AMD clang 24.0.0git d6f6cb69), `ROCM_PATH=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`, `LD_LIBRARY_PATH=$ROCM_PATH/lib` for every test (the pip-SDK note in "Porter response 2026-12-04 (b)"). Fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch moat-fix-293 https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA/src` at `122417f9`; local `main` = `upstream/main` (`3c06df7f`) for `jargon.py --port`. Full run, no carry-forward (the delta `10a67f14..122417f9` changes library code and tests).
+
+### Build
+Job prerequisites: googletest v1.14.0 into `<job>/deps/prefix`; `numpy==2.4.6 nanobind==3.0.1 Cython==3.2.9 fastrlock 'scipy>=1.15,<1.17' pytest-flakefinder` into the job venv before CuPy (numpy 2.4.6 and scipy 1.16.3, so neither numpy trap occurred). Configure as in "Validation 2026-12-04 (linux-gfx90a ...)" (`-DCMAKE_HIP_ARCHITECTURES=gfx90a`, `BUILD_PYTHON=ON`, `BUILD_PYTHON_WHEEL=OFF`), from an empty directory:
+```
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j80    # rc=0, 406/406, no errors
+```
+`libcvcuda.so.0.19.0` carries 64 `amdgcn-amd-amdhsa--gfx90a` code objects and nothing else. CuPy v14.2.0 (`dc1552a3`, `--recurse-submodules` clone in `<job>/deps/cupy`): `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx90a CUPY_NUM_BUILD_JOBS=40 ROCM_HOME=$ROCM_PATH $FLEET_VENV/bin/python -m pip install -v --no-build-isolation .` -> rc=0. Smoke: `cupy 14.2.0, numpy 2.4.6, is_hip=True, gfx90a:sramecc+:xnack-`, `arange(1000).sum()` = 499500.
+
+### C++ (every `run_tests.sh` binary, each `utils/timeit.sh CV-CUDA test -- env NVCV_LEAK_DETECTION=abort build-hip/bin/<binary>`)
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK (was 3 subtest errors at 10a67f14; F3 fixed)
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e, the test's own), 0 failed (F1 fixed)
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed (F1, F2 fixed)
+nvcv_test_cudatools_system             # 1188 run: 1181 passed, 7 failed (documented residuals)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7932 passed, 18 skipped, 17 failed, 616 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs), rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,11,12}.correct_shift` (copy-race fixture, issue #309) and `TypeTraitsMakeTypeVectorTest/3`, the same set as the `10a67f14` gfx90a record.
+- cvcuda_test_system: OSD/BndBox/BoxBlur group 134/134 passed; OpMerge/OpSplit 0 failures (gfx90a has image support, so the array tests run and pass). All 17 failures are copy-race members (issue #309) or the GammaContrast case: `OpColorTwistPlanarVarShape/{0,1,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{bed91630,8ba5f8fc,7ad6e0fc,21ebbdc9,b42abf91,733015be,ba81082d,86eb4c90}`, `_/OpPadAndStackF16.correct_output/{74f61ec4,93e396c0,30d50c81,7e210ef2}`, `_/OpGammaContrast.varshape_correct_output/d1d45083`. No name outside those families.
+
+### Python
+```
+utils/timeit.sh CV-CUDA test -- bash build-hip/bin/run_tests.sh cvcuda,python    # cvcuda_test_python: 13364 passed, 450 skipped, 1 FAILED, 387 s
+```
+(cwd the MOAT checkout, `LD_LIBRARY_PATH=$ROCM_PATH/lib`.) Also run directly, cwd `agent_space/pyrun`, `CVCUDA_VERSION=0.19.0`, `PYTHONPATH=build-hip/python3:tests/cvcuda/python`:
+```
+python -m pytest -q --flake-finder --flake-runs=40 tests/cvcuda/python/test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer tests/cvcuda/python/test_image.py::test_failed_image_rebind_preserves_stream_state   # 80 passed
+python -m pytest -q tests/cvcuda/python/test_oposd.py tests/cvcuda/python/test_opbndbox.py tests/cvcuda/python/test_opboxblur.py      # 111 passed
+python -m pytest -q --durations=0 --flake-finder --flake-runs=10 tests/cvcuda/python/test_cache_varshape_pending.py::test_shared_snapshot_survives_deferred_owner_retirement   # 10 FAILED, 20.05 s each
+```
+- `test_rebound_image_wrapper_reports_current_buffer` (deferral `cvcuda-tensor-from-image-drops-producer-stream`): passed in the full run and 40/40 in isolation on gfx90a; the race does not show on this host, as at `10a67f14`.
+- The one failure is F4. `test_version.py` passes under the runner (it exports `CVCUDA_VERSION`).
+
+### F4 (port defect in the test helper, `0334d457`; deterministic on gfx90a): the `wall_clock64()` spin assumes a 100 MHz wall clock
+`test_cache_varshape_pending.py::test_shared_snapshot_survives_deferred_owner_retirement` fails 11 of 11 times (the full run plus 10 isolated runs) with `AssertionError: subprocess timed out after 20s`. At `10a67f14` the same test passed on this platform (the full run then had only the `test_version` artifact). Its subprocess parks `first` for 2e9 cycles and `second` for 10e9 "cycles". `spin_kernel_source()` (`tests/cvcuda/python/cvcuda_test_utils.py:28-40`) rewrites `clock64()` to `(wall_clock64() * 20ULL)` on every HIP device, which assumes a 100 MHz wall clock. gfx90a's wall clock runs at 25 MHz, so the scaled clock advances at 0.5e9/s instead of 2e9/s and every park is 4x longer than on gfx942 or gfx1100. The 10e9 park then takes 20 s, which is exactly the subprocess timeout.
+Probe on this GPU (`agent_space/clk/clk.hip`, hipcc `--offload-arch=gfx90a`, ROCm 10.1): `hipDeviceAttributeWallClockRate` = 25000 kHz, `ClockRate` = 1700000 kHz. One-thread spins: 3e8 cycles take 0.600 s with `wall_clock64()*20` vs 0.177 s with `clock64()`, and 2e9 cycles take 4.000 s vs 1.183 s. On gfx942 the Review 2026-12-04 (c) probe found 100000 kHz, which is why the helper's 20 fit there. The whole Python suite takes 387 s here against 247 s at `10a67f14` for the same reason.
+Verified fix (throwaway, in a scratch copy of `tests/cvcuda/python` under `agent_space/pyfix`, nothing pushed): scale from the device's wall clock rate instead of a constant, with `rate_khz = cupy.cuda.runtime.deviceGetAttribute(10017, cupy.cuda.Device().id)` (10017 = `hipDeviceAttributeWallClockRate`, which CuPy passes through and which reads 25000 here), `scale = max(1, 2_000_000 // rate_khz)` and `(wall_clock64() * {scale}ULL)`. That keeps 20 on 100 MHz devices (gfx942, gfx950, gfx11) and gives 80 on gfx90a. Results: the failing test passes 5/5 (about 6 s each), and the whole copied suite gives 13357 passed, 458 skipped, 0 failed in 204 s. The 8 extra skips are `test_samples_common.py`, which cannot find the samples relative to a copied test directory. The docstring's "a 64-bit counter at a constant 100 MHz" also needs correcting. CUDA stays unchanged because the helper returns early when `is_hip` is false.
+
+### Other gates
+- CUDA no-regression: not run here (no CUDA toolkit on this host). Still owed at `122417f9` per Review 2026-12-04 (c).
+- Jargon: `python3 utils/jargon.py --port CV-CUDA` -> only the known published `b623dffa` hit.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" is present (`-DUSE_HIP=1 ... -DBUILD_PYTHON_WHEEL=0`).
+- Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` is empty at `122417f9`. The F4 fix lived only in the scratch copy outside the clone.
+
+### For the porter (next round on moat-fix-293)
+F4: make `spin_kernel_source()` scale by `hipDeviceAttributeWallClockRate` (verified form above) and fix its docstring. Then rerun the Python suite on gfx90a. The wave32 and 100 MHz platforms see the same scale as now.
+
+State: linux-gfx90a -> `validation-failed` at `122417f9`.
+
+## Lesson for cuda-to-rocm: the `wall_clock64()` rate differs between AMD GPUs; never hard-code it
+platform-limits.md already says to convert `wall_clock64()` ticks with `hipDeviceAttributeWallClockRate`. This port shows what happens when a fix hard-codes the rate instead. The measured rates are 25 MHz on gfx90a (MI250X, ROCm 10.1) and 100 MHz on gfx942 (MI300X), and per the gfx1100 record also 100 MHz on gfx1100. A `clock64()` -> `wall_clock64() * 20` rewrite tuned on a 100 MHz part makes every delay 4x longer on gfx90a, and a 10e9-cycle park landed exactly on a 20 s subprocess timeout. Read the attribute at run time (CuPy: `cupy.cuda.runtime.deviceGetAttribute(10017, dev)`) and derive the scale from it. Worth stating in platform-limits.md next to the existing advice, with these two rates as the example.
