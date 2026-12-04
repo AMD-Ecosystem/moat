@@ -1,0 +1,203 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "49fbeb0bbf66",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "cuda/amul.h",
+      "cuda/atomicf.h",
+      "cuda/cellindices.cu",
+      "cuda/copypadmul2.cu",
+      "cuda/copyunpad.cu",
+      "cuda/crop.cu",
+      "cuda/crossproduct.cu",
+      "cuda/cu/testdata/testmodule.cu",
+      "cuda/cubicanisotropy2.cu",
+      "cuda/div.cu",
+      "cuda/dmi.cu",
+      "cuda/dmibulk.cu",
+      "cuda/dotproduct.cu",
+      "cuda/exchange.cu",
+      "cuda/exchangedecode.cu",
+      "cuda/float3.h",
+      "cuda/hopf-emergentmagneticfield-solidangle.cu",
+      "cuda/hopf-emergentmagneticfieldfivepoint.cu",
+      "cuda/hopf-emergentmagneticfieldtwopoint.cu",
+      "cuda/hopf-vectorpotential.cu",
+      "cuda/hopfindex-solidangle-fourier-field.cu",
+      "cuda/hopfindex-solidangle-fourier-scale.cu",
+      "cuda/hopfindex-solidangle-fourier-summand.cu",
+      "cuda/kernmulc.cu",
+      "cuda/kernmulrsymm2dxy.cu",
+      "cuda/kernmulrsymm2dz.cu",
+      "cuda/kernmulrsymm3d.cu",
+      "cuda/llnoprecess.cu",
+      "cuda/lltorque2.cu",
+      "cuda/madd2.cu",
+      "cuda/madd3.cu",
+      "cuda/madd4.cu",
+      "cuda/madd5.cu",
+      "cuda/madd6.cu",
+      "cuda/madd7.cu",
+      "cuda/magnetoelasticfield.cu",
+      "cuda/magnetoelasticforce.cu",
+      "cuda/maxangle.cu",
+      "cuda/minimize.cu",
+      "cuda/mul.cu",
+      "cuda/normalize.cu",
+      "cuda/phi.cu",
+      "cuda/reduce.h",
+      "cuda/reducedot.cu",
+      "cuda/reducemaxabs.cu",
+      "cuda/reducemaxdiff.cu",
+      "cuda/reducemaxvecdiff2.cu",
+      "cuda/reducemaxvecnorm2.cu",
+      "cuda/reducesum.cu",
+      "cuda/regionadds.cu",
+      "cuda/regionaddv.cu",
+      "cuda/regiondecode.cu",
+      "cuda/regionselect.cu",
+      "cuda/resize.cu",
+      "cuda/shiftbytes.cu",
+      "cuda/shiftbytesy.cu",
+      "cuda/shiftedgecarryx.cu",
+      "cuda/shiftedgecarryy.cu",
+      "cuda/shiftx.cu",
+      "cuda/shifty.cu",
+      "cuda/shiftz.cu",
+      "cuda/slonczewski2.cu",
+      "cuda/sum.h",
+      "cuda/temperature2.cu",
+      "cuda/theta.cu",
+      "cuda/topologicalcharge-lattice.cu",
+      "cuda/topologicalcharge.cu",
+      "cuda/uniaxialanisotropy2.cu",
+      "cuda/zeromask.cu",
+      "cuda/zeromaskinv.cu",
+      "cuda/zhangli2.cu"
+    ],
+    "markers": {
+      "device_code": 23,
+      "kernel": 66
+    },
+    "libraries": {}
+  },
+  "components": [
+    {
+      "id": "lib:cuda/cu",
+      "kind": "library",
+      "where": "cuda/cu/",
+      "note": "CUDA Driver API cgo binding -> HIP driver API (*_hip.go, //go:build hip); not visible to the regex census"
+    },
+    {
+      "id": "lib:cuda/cufft",
+      "kind": "library",
+      "where": "cuda/cufft/",
+      "note": "cuFFT cgo binding -> hipFFT"
+    },
+    {
+      "id": "lib:cuda/curand",
+      "kind": "library",
+      "where": "cuda/curand/",
+      "note": "cuRAND cgo binding -> hipRAND (+ curand_shim.h)"
+    },
+    {
+      "id": "lib:cuda",
+      "kind": "library",
+      "where": "cuda/",
+      "note": "65 .cu kernels, reduce.h/atomicf.h AMD branches, fatbin_hip.go/init_hip.go loader"
+    },
+    {
+      "id": "codegen:hip-images",
+      "kind": "build",
+      "where": "cuda/Makefile, cuda/cuda2go.go",
+      "note": "BACKEND=hip amdgcnspirv images embedded in *_wrapper_hip.go; must be regenerated with the release ROCm (plan Risk 1)"
+    },
+    {
+      "id": "exe:mumax3",
+      "kind": "executable",
+      "where": "cmd/mumax3/"
+    },
+    {
+      "id": "exe:mumax3-convert",
+      "kind": "executable",
+      "where": "cmd/mumax3-convert/"
+    },
+    {
+      "id": "exe:mumax3-server",
+      "kind": "executable",
+      "where": "cmd/mumax3-server/"
+    },
+    {
+      "id": "exe:mumax3-httpfsd",
+      "kind": "executable",
+      "where": "cmd/mumax3-httpfsd/"
+    },
+    {
+      "id": "exe:mumax3-plot",
+      "kind": "executable",
+      "where": "cmd/mumax3-plot/"
+    },
+    {
+      "id": "exe:mumax3-script",
+      "kind": "executable",
+      "where": "cmd/mumax3-script/"
+    },
+    {
+      "id": "exe:gccgorun",
+      "kind": "executable",
+      "where": "cmd/gccgorun/"
+    },
+    {
+      "id": "test:go-cuda",
+      "kind": "test",
+      "where": "cuda/*_test.go",
+      "note": "GPU: buffer, reduce, slice"
+    },
+    {
+      "id": "test:go-cuda-cu",
+      "kind": "test",
+      "where": "cuda/cu/*_test.go",
+      "note": "GPU: context, memory, module, version; testdata/testmodule_amdgcnspirv.co"
+    },
+    {
+      "id": "test:go-cuda-cufft",
+      "kind": "test",
+      "where": "cuda/cufft/*_test.go",
+      "note": "GPU: FFT1D"
+    },
+    {
+      "id": "test:go-nongpu",
+      "kind": "test",
+      "where": "data/, httpfs/, gui/, script/ *_test.go",
+      "note": "non-GPU regression set"
+    },
+    {
+      "id": "test:mx3-suite",
+      "kind": "test",
+      "where": "test/*.mx3, test/*.go, test/run.bash",
+      "note": "176 self-checking scripts; standardproblem4/5 are the headline gates"
+    },
+    {
+      "id": "bench:bench.mx3",
+      "kind": "benchmark",
+      "where": "bench/bench.mx3"
+    },
+    {
+      "id": "artifact:linux-x86_64",
+      "kind": "release-artifact",
+      "where": "deploy/deploy_linux_hip.bash (new)",
+      "note": "mumax3.12_linux_rocm10.2.tar.gz, ruled matrix"
+    },
+    {
+      "id": "artifact:windows-x86_64",
+      "kind": "release-artifact",
+      "where": "deploy/deploy_windows_hip.ps1 (new)",
+      "note": "mumax3.12_windows_rocm10.2.zip, ruled matrix (no Windows waiver)"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [],
+  "owed": [],
+  "removed_from_floor": []
+}

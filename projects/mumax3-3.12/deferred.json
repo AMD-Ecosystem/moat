@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "comgr-spirv-old-embedded-module-4gib-rodata",
+      "kind": "rocm-bug-report",
+      "component": "comgr",
+      "summary": "amdgcnspirv images built by ROCm 7.2.1 hipcc finalize to a 4 GiB .rodata under ROCm 10.1 (TheRock 10.1.0, HIP 7.16, gfx90a): read back with ROCm 10.1 amd-llvm-spirv, the image declares @llvm.embedded.module as constant [4294967295 x i8] (10.1 hipcc emits [0 x i8]), and the finalizer materializes it, so each hipModuleLoadData takes ~58 s, 12.7 GB RSS, 4240 MiB device memory and writes an ~4 GiB comgr cache entry (minimal repro: mumax3 madd2 image, standalone hipModuleLoadData loader). Same source rebuilt with 10.1 hipcc: 0.26 s, 144 MiB. Breaks the forward-compatibility amdgcnspirv promises; the mumax3 dev line's committed images (open PR mumax/3#400) hit it on any ROCm 10.x runtime, and the dev line's TheRock 7.14 Windows JIT readings (~100-136 s and 100-150 GB per kernel) match the signature. Work-around for the release line: regenerate the images with the release ROCm.",
+      "refs": [
+        "projects/mumax3-3.12/plan.md#risk-list",
+        "projects/mumax3-3.12/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-04T07:13:19Z",
+      "decided": null
+    }
+  ]
+}

@@ -6,16 +6,12 @@
   "fork_default_branch": "mirror-v3.12",
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
-  "stage": "planning",
+  "stage": "planned",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-04T06:35:06Z",
+  "updated_at": "2026-12-04T07:14:59Z",
   "head_sha": null,
   "depends_on": [],
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-04T06:35:06Z",
-    "holder": "298396de76f3"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -48,7 +44,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-04T06:35:06Z",
+      "updated_at": "2026-12-04T07:14:59Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -111,5 +107,10 @@
     "viable": true,
     "summary": "mumax/3 v3.12 release line: release/3.12.amd0 on https://github.com/AMD-Ecosystem/mumax3, our mumax3 port replayed onto upstream's v3.12, shipped as ROCm wheels; ruled 2026-12-03",
     "at": "2026-12-04T06:28:42Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx90a",
+    "since": "2026-12-04T06:35:06Z",
+    "at": "2026-12-04T07:14:59Z"
   }
 }
