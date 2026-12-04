@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-23T14:02:30Z",
-  "updated_at": "2026-12-04T04:32:37Z",
+  "updated_at": "2026-12-04T04:45:29Z",
   "head_sha": "d7d363b99c462653d97ea76a54182e7f58077b38",
   "depends_on": [
     "visionaray"
@@ -190,5 +190,12 @@
     "since": "2026-11-24T01:28:05Z",
     "at": "2026-11-24T01:28:46Z"
   },
-  "reviewed_sha": "d7d363b99c462653d97ea76a54182e7f58077b38"
+  "reviewed_sha": "d7d363b99c462653d97ea76a54182e7f58077b38",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-04T04:43:46Z",
+    "head_sha": "d7d363b99c462653d97ea76a54182e7f58077b38",
+    "content_sha256": "04e6d858f0172741462e753eabed253a09e9b80674d78ea2fd636f2f707a3357",
+    "review_pr": "https://github.com/AMD-Ecosystem/anari-visionaray/pull/1"
+  }
 }
