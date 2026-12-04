@@ -165,3 +165,5 @@
 {"kind":"phase","ts":"2026-12-04T21:54:37Z","phase":"test","seconds":253.414,"exit":1,"cmd":"timeout -s KILL 3300 /var/lib/jenkins/fleet/jobs/mi300-20261204-131404-fix-open3d/moat/agent_space/b_amd/bin/tests --gtest_filter=-Dataset.*:CUDAUtils.*MultiThreaded"}
 {"kind":"phase","ts":"2026-12-04T22:01:13Z","phase":"test","seconds":42.001,"exit":0,"cmd":"timeout -s KILL 1200 agent_space/b_amd/bin/tests --gtest_filter=HashMap/HashMapPermuteDevices.*/1 --gtest_repeat=30 --gtest_break_on_failure"}
 {"kind":"session","ts":"2026-12-04T22:02:11Z","epoch":1796421731.513797,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T22:05:09Z","epoch":1796421909.319826,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T22:15:00Z","epoch":1796422500.675941,"event":"end","platform":"linux-gfx942"}

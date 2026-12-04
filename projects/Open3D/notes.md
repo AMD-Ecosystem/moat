@@ -2211,3 +2211,35 @@ This is the first gfx942 run of the round's Slab, NPP and torch-op code: same co
 - CUDA compile check (nvcc) at ba58bf490: this host has no nvcc. The delta is FindPytorch.cmake inside `if(USE_HIP)` blocks plus a top-level function definition, and docs; the CUDA configure should be unchanged, but the check is owed at the new head on the mi355 host.
 - Windows (windows-gfx1151): build `-DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON` with the documented clang-cl command (CMake >= 4.3) and run python/test/ml_ops. Watch for torch_hip/torch imported-target INTERFACE_COMPILE_OPTIONS that are GNU-only under clang-cl; that is outside what the restore covers. If the ops turn out not to build with clang-cl at all, that is a question for jeff, not a docs cut.
 - Wave32 validators: `*HashMap*:*VoxelBlockGrid*` with Slab, `*Image*:*Odometry*`, and ml_ops where a ROCm torch installs.
+
+## Review 2026-12-04 (reviewer, linux-gfx942, fix round moat-fix-7509, 04dc79716..ba58bf490)
+
+Scope: `git diff 04dc79716...ba58bf490` (1 commit: `3rdparty/cmake/FindPytorch.cmake`, `docs/compilation.rst`). Findings 1 and 2 of the previous review are resolved: the variable_watch keeps the configured compiler for every spelling, and the lesson is corrected.
+
+### Minimal Footprint
+
+1. `3rdparty/cmake/FindPytorch.cmake:87-91`: the `HIP_CLANG_PATH` block is now dead code, and the commit message's reason for it is wrong. The commit says "HIP_CLANG_PATH is still set when the compiler's directory has a clang++, which torch checks for". Torch's check is `if(NOT EXISTS "${CMAKE_HIP_COMPILER}")` at `Caffe2/public/LoadHIP.cmake:102`. It runs right after the `set()` at :98/:100, and by then the watch has already put back the configured compiler, so it tests the configured path and never the `${HIP_CLANG_PATH}/clang++` path torch formed. Nothing else in torch's config or in hip-config reads `HIP_CLANG_PATH` (only the legacy `FindHIP.cmake`, which LoadHIP keeps off the module path at :218). Reproduced: emulated clang-cl with no `clang++.exe` beside it, so the block does not set `HIP_CLANG_PATH`. LoadHIP then forms `<rocm>/lib/llvm/bin/clang++.exe`, which does not exist on Linux, and the configure still passes ("HIP language enabled with compiler: .../fake/clang-cl.exe", no wipe, 0 HIP variables changed). The negative control at 04dc79716 fails with "HIP compiler not found". Fix: delete lines 87-91 (the `PYTORCH_ROCM_ARCH` line stays). The follow-up commit message should say that the watch makes `HIP_CLANG_PATH` unnecessary, because ba58bf490's message stays in the history of the branch that never gets rebased.
+
+### Reproduction on this host (MI300X gfx942, own job venv: `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0`, `torch[device-gfx942]==2.15.0+rocm10.2.0`; CMake 3.31.6 and 4.5.1 from the PyPI wheel, unpacked with `pip install --target`)
+Own small project, written independently of the porter's (agent_space/rp): the top level has `option(MYOPT OFF)` and FATALs when it is OFF, calls `enable_language(HIP)`, appends `-DTOPFLAG=1` to `CMAKE_HIP_FLAGS`, and puts the fork's FindPytorch.cmake (one copy per revision) on `CMAKE_MODULE_PATH`. A subdirectory dumps every `CMAKE_HIP_*`/`CMAKE_*_HIP` variable, calls `find_package(Pytorch)`, dumps again, and builds a torch-linked `k.hip` that `#error`s without TOPFLAG. For clang-cl, `fake/clang-cl.exe` (and `fake/clang++.exe` where noted) is a shell wrapper around the Linux clang++, and the subdirectory sets `WIN32 1` and `CMAKE_EXECUTABLE_SUFFIX .exe` around `find_package`, so LoadHIP takes its WIN32 branch.
+| HIP compiler | CMake | ba58bf490 | 04dc79716 |
+|---|---|---|---|
+| `<rocm>/lib/llvm/bin/clang++` | 3.31.6 | no wipe, 0 vars changed, MYOPT ON | no wipe |
+| `<rocm>/llvm/bin/clang++` (symlinked dir) | 3.31.6 | no wipe, 0 changed | no wipe |
+| `<rocm>/lib/llvm/bin/amdclang++` | 3.31.6 | no wipe, 0 changed; `k.hip` builds with amdclang++, `-DTOPFLAG=1`, `--offload-arch=gfx942` only | wipe, "MYOPT is OFF" |
+| same | 4.5.1 | no wipe, 0 changed | 22 "cache to be deleted" in 150 s (endless loop), killed |
+| `fake/clang-cl.exe` + `fake/clang++.exe`, WIN32 emulated | 3.31.6 | no wipe, 0 changed | wipe; 21 diff lines (compiler -> clang++.exe, FORCED, GNU compile/link rules with lld-link, MSVC runtime options, DEPFILE gcc, `-O3 -DNDEBUG` appended to HIP flags, ...) |
+| same | 4.5.1 | no wipe, 0 changed | (not run) |
+| `fake/clang-cl.exe` alone, WIN32 emulated | 3.31.6 | no wipe, 0 changed (finding 1) | FATAL "HIP compiler not found" |
+The emulation shows only the string compare and the restore. Whether clang-cl compiles torch's headers, and whether torch's imported-target interface options suit it, is for the Windows gate, as the porter's Owed list says.
+
+### Fact-checks with no finding (for the record)
+- Lesson "find_package(Torch) from a ROCm PyTorch re-enables HIP and can wipe your CMake cache" (rewritten): checked against LoadHIP.cmake (default `${ROCM_PATH}/lib/llvm/bin`, `clang++.exe` and the WIN32 GNU block, `PYTORCH_ROCM_ARCH`) and CMake 3.31.6 (`CMakeDetermineHIPCompiler.cmake:72-74` refuses hipcc), and against the runs above (wipe at `enable_language`, CMake 4.5 loop, the watch landing in torch's scope before `enable_language`). Its fix list does not include `HIP_CLANG_PATH`, which is consistent with finding 1. It holds.
+- Restore: `list(REMOVE_DUPLICATES)` is in the snapshot path. Variables torch added are unset, and list values (`CMAKE_HIP_ARCHITECTURES`) are restored quoted. The only cache write torch makes, `CMAKE_HIP_PLATFORM "amd" CACHE ... FORCE`, keeps the value it already had. The leftover watch is a no-op once the guard is unset.
+- The docs paragraph names Linux and Windows and adds `-DBUILD_PYTHON_MODULE=ON`, which the Windows command turns OFF. Windows ops build is owed by the Windows gate.
+- Commit: title 59 characters, `[ROCm]` is correct (HIP-only path), prose disclosure, fenced Test Plan, no trailer; `prose.py` clean; `jargon.py --port Open3D` reports only the 2 known hits in published 73a209622.
+
+### Owed
+- CUDA compile check (nvcc) at ba58bf490 is still owed: this host has no nvcc and the nvcc host is unavailable. It is owed again at whatever head fixes finding 1.
+
+Verdict: Request Changes (finding 1).
