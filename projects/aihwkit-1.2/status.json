@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-04T07:20:37Z",
-  "head_sha": null,
+  "updated_at": "2026-12-04T07:35:00Z",
+  "head_sha": "057d7e3a31e7a029f75550ed14d2971787f5ac4b",
   "depends_on": [],
   "porting": {
     "arch": "linux-gfx90a",
