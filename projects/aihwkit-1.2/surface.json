@@ -1,0 +1,245 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "e6211c80db3d",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "src/aihwkit/extension/extension_src/ops/float_prec_common_gpu.h",
+      "src/aihwkit/extension/extension_src/ops/float_prec_op.cu",
+      "src/aihwkit/extension/extension_src/ops/thevenin_equiv_op.cu",
+      "src/rpucuda/cuda/bit_line_maker.cu",
+      "src/rpucuda/cuda/chopped_weight_output.cu",
+      "src/rpucuda/cuda/cuda_buffer.cu",
+      "src/rpucuda/cuda/cuda_buffer.h",
+      "src/rpucuda/cuda/cuda_fp16_util.h",
+      "src/rpucuda/cuda/cuda_math_util.cu",
+      "src/rpucuda/cuda/cuda_math_util.h",
+      "src/rpucuda/cuda/cuda_util.cu",
+      "src/rpucuda/cuda/cuda_util.h",
+      "src/rpucuda/cuda/forward_backward_pass.cu",
+      "src/rpucuda/cuda/io_iterator.h",
+      "src/rpucuda/cuda/io_manager.cu",
+      "src/rpucuda/cuda/maximizer.cu",
+      "src/rpucuda/cuda/maximizer.h",
+      "src/rpucuda/cuda/noise_manager.cu",
+      "src/rpucuda/cuda/noise_manager.h",
+      "src/rpucuda/cuda/pulsed_weight_updater.cu",
+      "src/rpucuda/cuda/pwu_kernel.h",
+      "src/rpucuda/cuda/pwu_kernel_parameter.h",
+      "src/rpucuda/cuda/pwu_kernel_parameter_base.h",
+      "src/rpucuda/cuda/rpu_cub.h",
+      "src/rpucuda/cuda/rpucuda.cu",
+      "src/rpucuda/cuda/rpucuda_buffered_transfer_device.cu",
+      "src/rpucuda/cuda/rpucuda_chopped_transfer_device.cu",
+      "src/rpucuda/cuda/rpucuda_chopped_transfer_device.h",
+      "src/rpucuda/cuda/rpucuda_constantstep_device.cu",
+      "src/rpucuda/cuda/rpucuda_dynamic_transfer_device.cu",
+      "src/rpucuda/cuda/rpucuda_expstep_device.cu",
+      "src/rpucuda/cuda/rpucuda_hidden_device.cu",
+      "src/rpucuda/cuda/rpucuda_linearstep_device.cu",
+      "src/rpucuda/cuda/rpucuda_mixedprec_device.cu",
+      "src/rpucuda/cuda/rpucuda_mixedprec_device_base.cu",
+      "src/rpucuda/cuda/rpucuda_mixedprec_int_device.cu",
+      "src/rpucuda/cuda/rpucuda_onesided_device.cu",
+      "src/rpucuda/cuda/rpucuda_onesided_device.h",
+      "src/rpucuda/cuda/rpucuda_piecewisestep_device.cu",
+      "src/rpucuda/cuda/rpucuda_powstep_device.cu",
+      "src/rpucuda/cuda/rpucuda_powstep_reference_device.cu",
+      "src/rpucuda/cuda/rpucuda_pulsed.cu",
+      "src/rpucuda/cuda/rpucuda_pulsed_device.cu",
+      "src/rpucuda/cuda/rpucuda_pulsed_device.h",
+      "src/rpucuda/cuda/rpucuda_simple_device.cu",
+      "src/rpucuda/cuda/rpucuda_softbounds_reference_device.cu",
+      "src/rpucuda/cuda/rpucuda_transfer_device.cu",
+      "src/rpucuda/cuda/rpucuda_transfer_device.h",
+      "src/rpucuda/cuda/rpucuda_vector_device.cu",
+      "src/rpucuda/cuda/rpucuda_vector_device.h",
+      "src/rpucuda/cuda/test_helper.cu",
+      "src/rpucuda/cuda/update_management_helper.cu",
+      "src/rpucuda/cuda/weight_clipper_cuda.cu",
+      "src/rpucuda/cuda/weight_drifter_cuda.cu",
+      "src/rpucuda/cuda/weight_modifier_cuda.cu",
+      "src/rpucuda/cuda/weight_remapper_cuda.cu"
+    ],
+    "markers": {
+      "device_code": 183,
+      "kernel": 123,
+      "launch": 155,
+      "warp_intrinsic": 5
+    },
+    "libraries": {
+      "curand": 206,
+      "cub": 5,
+      "cublas": 54,
+      "thrust": 3
+    }
+  },
+  "components": [
+    {
+      "id": "library:AIHWKIT_EXTENSION_OPS",
+      "kind": "library",
+      "where": "CMakeLists.txt"
+    },
+    {
+      "id": "library:AIHWKIT_EXTENSION_OPS_GPU",
+      "kind": "library",
+      "where": "CMakeLists.txt"
+    },
+    {
+      "id": "library:RPU_CPU",
+      "kind": "library",
+      "where": "CMakeLists.txt"
+    },
+    {
+      "id": "library:RPU_GPU",
+      "kind": "library",
+      "where": "CMakeLists.txt"
+    },
+    {
+      "id": "option:BUILD_EXTENSION",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build additional C++ tools"
+    },
+    {
+      "id": "option:BUILD_TEST",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build C++ test binaries"
+    },
+    {
+      "id": "option:RPU_BFLOAT_AS_FP16",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "EXPERIMENTAL: Use bfloat instead of half for FP16 (only supported for A100+, CUD"
+    },
+    {
+      "id": "option:RPU_DEBUG",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Enable debug printing"
+    },
+    {
+      "id": "option:RPU_PARAM_FP16",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "EXPERIMENTAL: Use FP16 for (4 + 2) CUDA params"
+    },
+    {
+      "id": "option:RPU_USE_DOUBLE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "EXPERIMENTAL: Build DOUBLE support"
+    },
+    {
+      "id": "option:RPU_USE_FASTMOD",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use fast mod"
+    },
+    {
+      "id": "option:RPU_USE_FASTRAND",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use fastrand"
+    },
+    {
+      "id": "option:RPU_USE_FP16",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "EXPERIMENTAL: Build FP16 support (only available with CUDA)"
+    },
+    {
+      "id": "option:RPU_USE_TORCH_BUFFERS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Use torch buffers for RPUCuda"
+    },
+    {
+      "id": "option:USE_CUDA",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "unset",
+      "doc": "Build with CUDA support"
+    },
+    {
+      "id": "replay:42e0465-hip-backend",
+      "kind": "port_commit",
+      "where": "dev line 42e0465; conflicts CMakeLists.txt, rpu_cub.h resolved as ea1185e/eb4d017"
+    },
+    {
+      "id": "replay:70577b5-hip-arch-autodetect",
+      "kind": "port_commit",
+      "where": "dev line 70577b5, CMakeLists.txt"
+    },
+    {
+      "id": "build_path:cmake-hip-linux",
+      "kind": "build_path",
+      "where": "CMakeLists.txt, cmake/dependencies_hip.cmake, setup.py (skbuild)"
+    },
+    {
+      "id": "build_path:cmake-hip-windows",
+      "kind": "build_path",
+      "where": "CMakeLists.txt, src/aihwkit/simulator/CMakeLists.txt (clang-cl; build.ninja hand edits moved into CMake)"
+    },
+    {
+      "id": "packaging:version-label-rocm",
+      "kind": "packaging",
+      "where": "setup.py get_version (+rocm10.2.N)"
+    },
+    {
+      "id": "packaging:torch-requirement",
+      "kind": "packaging",
+      "where": "setup.py / pyproject.toml static dependencies"
+    },
+    {
+      "id": "runtime:rocm-library-discovery-installed-wheel",
+      "kind": "runtime",
+      "where": "rpu_base RPATH (Linux), src/aihwkit/simulator/__init__.py (Windows DLL directory)"
+    },
+    {
+      "id": "wheel:cp311-linux_x86_64",
+      "kind": "wheel",
+      "where": "aihwkit-1.2.0+rocm10.2.0-cp311-cp311-linux_x86_64.whl, all ROCm 10.2 targets, --offload-compress"
+    },
+    {
+      "id": "wheel:cp311-win_amd64",
+      "kind": "wheel",
+      "where": "aihwkit-1.2.0+rocm10.2.0-cp311-cp311-win_amd64.whl, all ROCm 10.2 targets, --offload-compress"
+    },
+    {
+      "id": "wheel:cp312-linux_x86_64",
+      "kind": "wheel",
+      "where": "aihwkit-1.2.0+rocm10.2.0-cp312-cp312-linux_x86_64.whl, all ROCm 10.2 targets, --offload-compress"
+    },
+    {
+      "id": "wheel:cp312-win_amd64",
+      "kind": "wheel",
+      "where": "aihwkit-1.2.0+rocm10.2.0-cp312-cp312-win_amd64.whl, all ROCm 10.2 targets, --offload-compress"
+    },
+    {
+      "id": "wheel:cp313-linux_x86_64",
+      "kind": "wheel",
+      "where": "aihwkit-1.2.0+rocm10.2.0-cp313-cp313-linux_x86_64.whl, all ROCm 10.2 targets, --offload-compress"
+    },
+    {
+      "id": "wheel:cp313-win_amd64",
+      "kind": "wheel",
+      "where": "aihwkit-1.2.0+rocm10.2.0-cp313-cp313-win_amd64.whl, all ROCm 10.2 targets, --offload-compress"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [],
+  "owed": [],
+  "removed_from_floor": []
+}
