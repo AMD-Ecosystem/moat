@@ -167,3 +167,48 @@ Fixing items 2-6 means rewording pushed commits, which needs a history rewrite o
 
 1. Commit-message findings 2-6 can only be fixed by rewriting pushed history on `release/n1.7.amd0`, which is not upstream-visible and has no review PR yet. Recommendation: authorize one forced push by the porter that rewords the five commits, folds `4995b0c` (lock file) into `6643d1b` and adds the docs fix. The tree must equal the reviewed tree plus the docs commit, and the porter shows the delta. The alternative is to accept the messages as they are and fix only the README.
 2. `docker/Dockerfile.rocm` is marked not built in the records and in the `6643d1b` body, but not in the Dockerfile header or `docker/README.md`. Recommendation: no "untested" note in the tree; make a Docker build plus the GPU policy test inside it a precondition of the release approval, since the tree text would only have to be removed again.
+
+## Prepared rewrite 2026-12-04 (porter, linux-gfx942, headless fleet job)
+
+Prepared the history rewrite asked for in "Review 2026-12-04" question 1, without touching `release/n1.7.amd0` (still `6bafdd5`) or `mirror-n1.7` (still `23ace64`). jeff has not yet authorized rewriting the published branch, so the new history is on the new fork branch `prep/n1.7-rewrite` (plain push of a new branch, nothing forced). No GPU used; no lock taken; stage left at `changes-requested`. The job had no `FLEET_VENV`, so the MOAT tools ran from a job-local venv (`<job>/venv`, made from the image's 3.11 with `python -m venv`, nothing installed into the image).
+
+### New history on `prep/n1.7-rewrite` (base `mirror-n1.7` = 23ace64)
+
+Made with `git commit-tree`; each of the first four keeps its original author and author date (Jeff Daily, 2026-12-04T17:48:56Z x3 and 18:04:24Z). `4995b0c` (lock file) is folded into the install-path commit.
+
+| old | new | tree |
+|-----|-----|------|
+| `826108c` Skip tf32 when the GPU does not support it | `06ad017` (same title) | = `826108c^{tree}` (`2c51968`) |
+| `6643d1b` + `4995b0c` [ROCm] Add an install path for AMD GPUs | `d63ce40` (same title) | `6643d1b^{tree}` + `scripts/deployment/rocm/uv.lock` blob from `4995b0c` |
+| `c96336b` [ROCm] Let simulator tests run on Mesa EGL and AMD ray tracing GPUs | `728f454` [ROCm] Stop simulator test helpers from rejecting non-NVIDIA hosts | = `4995b0c^{tree}` (`75150a7`) |
+| `6bafdd5` [ROCm] Use the ROCm 7.0 PyTorch wheels for AMD GPUs | `0e4c356` (same title) | = `6bafdd5^{tree}` (`8b0baa4`) |
+| (new) | `76351cb` [ROCm] Correct the README's simulator rendering notes for AMD GPUs | `6bafdd5^{tree}` + README.md |
+
+Full SHAs: `06ad017b20f6d7a85f4337e74764fdd2777b370c`, `d63ce4089e7f99c05add6cb50a3ef082d74b15bb`, `728f4547a298015c1e6947fea10643d648e76122`, `0e4c356c605b1483a8cc1cf613e497e8f7b1e377`, tip `76351cbc61c0de25febe1186f7ead46b8eaa8136`.
+
+### Tree checks
+
+- `git rev-parse 0e4c356^{tree}` = `git rev-parse 6bafdd5^{tree}` = `8b0baa43aee99b2e3455799715fb5e0eb854fb36` (the commit before the README commit has the reviewed tree).
+- `git diff --stat 6bafdd5 76351cb` -> `README.md | 2 +-`, 1 file changed, nothing else.
+- Intermediate trees: `06ad017` = `826108c`; `728f454` = `4995b0c`; `d63ce40` + `git diff 6643d1b c96336b` applied = `4995b0c^{tree}` (so the fold moved no other byte).
+- With local `mirror-n1.7` -> 23ace64 and local `release/n1.7.amd0` -> 76351cb (reset to 6bafdd5 afterwards, never pushed): `jargon.py --port Isaac-GR00T-n1.7` -> clean (5 commits); `moatlib.py audit-commits Isaac-GR00T-n1.7` -> conform; `prose.py` -> clean on each of the 5 messages; no `Signed-off-by` or `Co-Authored-By` line.
+
+### Message changes, old -> new
+
+- `826108c` -> `06ad017` (finding 6a): Test Plan said the tf32 before/after ran "with PyTorch 2.10.0 for ROCm 7.1"; now "PyTorch 2.10.0 for ROCm 7.0, in the environment that scripts/deployment/rocm/install_deps.sh (added in a later commit) installs", as recorded under "Results at 6bafdd5". Says plainly that `test_experiment_run.py` itself was not run (gated `nvidia/Cosmos-Reason2-2B`, and more memory than the partition), and that the before/after used a copy of `test_experiment_run_single_gpu` on `nvidia/GR00T-N1.7-3B` with `Qwen/Qwen3-VL-2B-Instruct` as the backbone and the DiT frozen. The `pytest tests/gr00t/experiment/test_experiment_run.py` line is dropped from the command block; the non-GPU suite line stays, with its recorded result (254 passed).
+- `6643d1b` + `4995b0c` -> `d63ce40` (findings 2, 3, 6b): the "self-contained pyproject.toml and uv.lock" sentence is now true (the lock is in the commit); the lock-file explanation from `4995b0c` moves here ("The repository's .gitignore excludes uv.lock, so the lock file is added explicitly, as the other per-platform lock files are; generated with uv 0.12.23"), so the wrong "previous commit's" reference is gone. Test Plan now says the results were measured after the later move to the ROCm 7.0 wheels, gives the rocm7.0 results (254 passed, torchcodec and 7 GPU policy tests pass, torch still ROCm after the suite) and the one rocm7.1 figure recorded (policy tests 130 s vs 32 s), states that the policy tests used the Qwen backbone and were not run with Cosmos-Reason2-2B, and that the flash-attn build and the Docker image were not built. "docker/Dockerfile.rocm builds" -> "sets up".
+- `c96336b` -> `728f454` (finding 4a-c): title no longer claims the simulator tests run; "Mesa's EGL also provides the EGL_EXT_platform_device that robosuite needs" removed; new paragraph says the change only stops the helpers from rejecting non-NVIDIA hosts and that on MI300X (CDNA) MuJoCo picks a radeonsi EGL device whose context creation fails. "Both NVIDIA paths behave as before" replaced by the condition: same file when `__EGL_VENDOR_LIBRARY_FILENAMES` is unset or names the NVIDIA file (as the CUDA Dockerfile sets it); an NVIDIA host with Mesa's vendor file but no NVIDIA one now gets Mesa's file instead of `FileNotFoundError`; `has_rt_core_gpu()` asks nvidia-smi first, unchanged, and the KFD fallback is False without an AMD GPU. Test Plan: the helper checks get literal `python -c` commands; `test_libero.py`/`test_simplerenv.py` are stated as not run (gated backbone, needed before any rendering) and their command is given for a host that has it.
+- `4995b0c`: folded into `d63ce40`; its message no longer exists (finding 2 resolved by removal).
+- `6bafdd5` -> `0e4c356` (finding 5): the 12.2 s action chunk and 162 s fine-tune in the body are marked as measured with the Qwen backbone; the Test Plan states that the GPU policy tests and the benchmark were not run with Cosmos-Reason2-2B, names the checkpoints (`nvidia/GR00T-N1.7-3B`; `libero_10` of `nvidia/GR00T-N1.7-LIBERO`) each with the Qwen backbone, and puts all policy-test and benchmark figures after that disclosure. Added `uv lock --check --project scripts/deployment/rocm` (reviewer ran it at this tree: 152 packages) and the benchmark's `--dataset-path demo_data/libero_demo`.
+- new `76351cb` (finding 1): README "Simulation" bullet now lists `libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers` (same four packages as `docker/Dockerfile.rocm` lines 39-42), says GPU rendering needs a Radeon GPU, and that Instinct GPUs have no graphics pipeline, so EGL can only use Mesa's software device, which MuJoCo does not select by default (it picks a GPU EGL device that fails with `can't create a graphics context on a compute chip`). No workaround named.
+
+### For jeff
+
+To publish once authorized (the fork's pre-push hook may need to allow it; the lease makes it fail if the branch moved):
+
+```
+git push --force-with-lease=release/n1.7.amd0:6bafdd5b41ceb37aed862a4d7e9d7998371f65f4 origin 76351cbc61c0de25febe1186f7ead46b8eaa8136:refs/heads/release/n1.7.amd0
+python3 utils/moatlib.py advance-head Isaac-GR00T-n1.7 76351cbc61c0de25febe1186f7ead46b8eaa8136
+```
+
+Then a reviewer round on the new head, and delete `prep/n1.7-rewrite`. If the rewrite is declined, the README commit alone can go on top of `6bafdd5` (its tree delta is the single README line above).
