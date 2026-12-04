@@ -5692,3 +5692,42 @@ Requested by jeff Daily, per "Rulings 2026-12-03 (jeff Daily)" item 2 and the Wi
 
 ### Cleanup
 `projects/warp-1.15/src` build outputs removed after the push (`git clean -fdx`: `_build`, `warp/bin/`, the `.o` files, caches; clean tree at `3bd30a32`), kernel caches under `agent_space/p20/cache-*` removed; the wheel and logs stay in `agent_space/p20/`. Started PIDs: the full suite's `timeit.sh` (1058421), exited.
+
+## Review 2026-12-03, twelfth round (linux-gfx942 MI300X, reviewer): delta 5f4ca527..3bd30a32
+
+Requested by jeff Daily. Scope: the three test-only commits of porting session 20 on `release/1.15.0.amd0` (`f5fb1d15` managed-memory skip in `warp/tests/test_allocator.py`, `3c70e2ea` HIP hardware-sampler mipmap tolerance in `warp/tests/cuda/test_texture.py`, `3bd30a32` HIP `core.example_dem` timeout in `warp/tests/test_examples.py`). Lock taken with `set-state warp-1.15 linux-gfx942 reviewing --agent reviewer` from `ported` (no warning, no takeover). Dispatcher pin `HIP_VISIBLE_DEVICES=2` kept; `amd-smi process` showed no process on any GPU before the runs and none on GPU 2 before the examples; `ulimit -c 0` on every GPU run; no process stopped; nothing changed in the fork; no GitHub write.
+
+### Verdict: Request Changes (F1)
+
+`f5fb1d15` and `3bd30a32` are correct as written; `3c70e2ea` widens the tolerance for more than the HIP hardware sampler, and an exact condition is available in the test without a native change.
+
+### Testing / Backward Compatibility
+
+- **F1. `warp/tests/cuda/test_texture.py:3018-3022`: the 2e-2 branch also covers mipmapped textures that HIP samples in software, contrary to `3c70e2ea`'s own commit body ("CUDA devices and HIP devices that sample in software keep 1e-2").** The condition reads the device flags, but two software paths sit behind devices whose flags are True: gfx90a sends every 1D/2D mipmapped texture to the software sampler (`warp/native/texture.cpp:210`) while `is_texture_hardware_supported` stays True there; and on Windows `texture.cpp:217-221` falls back to software when `hipMipmappedArray` creation fails. Both get 2e-2 today (gfx90a 3D is unaffected: `warp.cu:345` reports `is_texture3d_hardware_supported` False on gfx90a). The software sampler is exact to about 1e-7 (gfx942 below), so loosening its bound buys nothing and drops coverage between 0.01 and 0.02 on a validated platform. The narrower condition exists already, per texture: on a device whose flags say hardware, `wp_texture_software_object_create` tags a software texture by setting bit 0 of its handle (`warp/native/texture_software.cpp:226`), and `Texture.cuda_texture` reads that same tag to refuse such textures (`warp/_src/texture.py:1095`, `self.device.is_hip and self._tex_handle & 1`). After the `for target in ("cpu", device)` loop, `tex` is the device texture, so the fix is a new commit (no amend) that makes the test `atol = 2e-2 if device.is_hip and hardware and not tex.id & 1 else 1e-2`, with the comment saying a tagged handle is sampled in software. That gives 2e-2 exactly to hardware-sampled HIP textures (gfx1151, gfx1100, gfx1201) and 1e-2 to gfx90a 1D/2D mipmaps, the Windows fallback, devices without images (gfx942, gfx950), and CUDA (`device.is_hip` False). Hardware texture objects are aligned pointers with bit 0 clear, the same assumption `texture.py:1095` makes. Test ids do not change. The new commit's body should say gfx90a mipmaps and the Windows fallback keep 1e-2, which makes the claim in `3c70e2ea`'s body true at the head.
+
+Checked and not findings (for the porter's context, not a list of approvals): the `f5fb1d15` skip is the sibling test's exact check and message (`test_allocator.py:365-366`) and it fires only where `CudaManagedAllocator.allocate` would raise before `wp_alloc_device_managed` (`warp/_src/context.py:4301-4302`) on the same `cuda:0` the context guard selects, so it cannot hide a failure on a device with managed memory. The `3bd30a32` entry is written as the `optim.example_diffray` entry (`test_examples.py:287`); CPU keeps the 600 s default from `test_examples.py:160` because only `test_options_cuda` carries `test_timeout`, and CUDA builds take the `{}` branch. The 2e-2 value covers the recorded Windows maxima (0.0123 / 0.0147 / 0.0113) with about 35% margin.
+
+### Commit hygiene
+
+Titles 62, 70 and 58 characters; `[ROCm]` on `3c70e2ea` and `3bd30a32` (HIP-specific branches), none on `f5fb1d15` (shared-code guard, added lines name no HIP); each has `Signed-off-by: Jeff Daily`, "Authored with Claude.", no trailer, and a Test Plan with a fenced literal command and its result. `prose.py` clean on all three messages; `python3 utils/jargon.py --port warp-1.15` clean on the full clone (local `release-1.15` branch created from `origin/release-1.15` for the range); `audit-commits warp-1.15` lists none of the three; ASCII only in messages and added lines; ruff 0.15.9 (the `.pre-commit-config.yaml` pin) `check` and `format --check` clean on the three files. No test name or registration changed.
+
+### Build and runs (fresh clone at 3bd30a32 with LFS, ROCm 10.2)
+
+- `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, checkout `3bd30a326dd0bf9ea60b88967a26c57c87d4ebfd`, git-lfs `pre-push` removed, `git lfs install --local --skip-repo && git lfs pull`, `git lfs fsck` OK. Job venv moved to 10.2: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx942]==10.2.0" numpy==1.26.4 usd-core build wheel setuptools jinja2`, `rocm_sdk version` 10.2.0, `rocm-sdk init`.
+- Under `utils/timeit.sh warp-1.15 compile` (80 s):
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 96 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/agent_space/r12/wheel
+  ```
+  `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,226,959 bytes, sha256 `584829fa8c414f219a7ccb2ff0cd7777f5b65d060f53beb739c3da00f4a7b1a5` (host build, not a release asset). Installed with `--force-reinstall --no-deps`, then with the whl-next extra index; the installed copies of the three test files match the tree (`cmp`). Device `"cuda:0" : "AMD Instinct MI300X" (192 GiB, gfx942:sramecc+:xnack-, mempool enabled)`; `is_hip` True, `is_texture_hardware_supported` False, `is_texture3d_hardware_supported` False, `is_managed_memory_supported` True. Tracked tree clean after the build.
+- Runs from the installed wheel, cwd outside the tree, fresh `WARP_CACHE_PATH` each, under `utils/timeit.sh warp-1.15 test`:
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_allocator.py` | Ran 25, OK (4 skipped: two "Multi-GPU not available", "rmm not installed", torch allocator "No suitable devices"). `test_managed_allocator_failure_uses_native_error_only` ran and passed (managed memory supported here). |
+| `python -m warp.tests -s autodetect -p test_texture.py` | Ran 137, OK (9 skipped: the hardware-interop and surface tests that register only on devices with images). |
+| probe (`agent_space/r12/probe.py`: `test_texture_mipmap_matches_cpu` called directly, `assert_allclose` wrapped) | every subtest takes the 1e-2 branch (software sampler, `hardware` False); max abs difference 6e-8 (1D CLOSEST/LINEAR, 2D CLOSEST) and 1.2e-7 (2D LINEAR, 3D both); device texture handles untagged (bit 0 clear), as expected on a device without images. |
+| `python -m warp.tests -s autodetect -k example_dem -k example_diffray` | Ran 4, OK (42.6 s). |
+| `agent_space/r12/extimeout.py` (the four tests with `subprocess.run` in `warp.tests.test_examples` wrapped to print the timeout) | dem cpu 600, dem cuda:0 1200, diffray cpu 600, diffray cuda:0 1200; Ran 4, OK (56 s). |
+
+The hardware-sampler branch cannot be reached on gfx942 (no images); F1 is from reading the code, and the porter's fix should be checked on gfx1100 or gfx1201 (2e-2 branch) and through the Windows rerun already owed under ruling 5.
