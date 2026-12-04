@@ -6,16 +6,12 @@
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "planning",
+  "stage": "planned",
   "adopted_at": "2026-12-04T06:29:59Z",
-  "updated_at": "2026-12-04T06:33:43Z",
+  "updated_at": "2026-12-04T06:45:26Z",
   "head_sha": null,
   "depends_on": [],
-  "porting": {
-    "arch": "linux-gfx1201",
-    "since": "2026-12-04T06:33:43Z",
-    "holder": "82851863a2bb"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -48,7 +44,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-04T06:33:43Z",
+      "updated_at": "2026-12-04T06:45:26Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -111,5 +107,10 @@
     "viable": true,
     "summary": "catboost/catboost v1.2.10 release line: release/1.2.10.amd0 on https://github.com/AMD-Ecosystem/catboost-moat, our catboost port replayed onto upstream's v1.2.10, shipped as ROCm wheels; ruled 2026-12-03",
     "at": "2026-12-04T06:30:12Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx1201",
+    "since": "2026-12-04T06:33:43Z",
+    "at": "2026-12-04T06:45:26Z"
   }
 }
