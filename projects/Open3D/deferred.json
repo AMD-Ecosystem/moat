@@ -46,7 +46,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-04T17:56:20Z",
-      "decided": null
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-04T17:56:29Z",
+        "note": "Decision 5 (2026-12-04): port on the development line first; Open3D-0.20 release waits for it."
+      }
     }
   ]
 }
