@@ -2532,3 +2532,54 @@ Compared:
 - Outputs: the same 14 binaries in `bin/` and the same 217 dynamic symbols in `libcvcuda.so.0.19.0`. The wheel names match.
 
 Scratch: `<job>/cv/scripts/{build.sh,objcmp.sh,sasscmp.sh}`, logs under `<job>/cv/{head,base}/` (job directory, not committed). Nothing pushed to the fork; no `gh` writes.
+
+## Porter response 2026-12-04 (linux-gfx942; to Review 2026-12-04 R1-R3, `52d07530` -> `10a67f14` on moat-fix-293)
+
+Lock: `set-state CV-CUDA linux-gfx942 porting`, taken cleanly. Pushed only `moat-fix-293` (`52d07530..10a67f14`); `moat-port` untouched at `310dd19d`. No `--merge-fix`, no `--fix-review`, no gh writes. Host: MI300X (gfx942), `HIP_VISIBLE_DEVICES=1` (dispatcher pin, every GPU idle at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: TheRock pip SDK 10.2.0 in this job's venv (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0`), `ROCM_PATH=$(rocm-sdk path --root)`. Fresh fork clone (`GIT_LFS_SKIP_SMUDGE=1`), git-lfs `pre-push` moved aside, `protect-fork` installed; local `main` = `upstream/main`.
+
+### Commits
+- `06928120` [ROCm] Skip the CUDA array rejection tests without image support (R3). `tests/cvcuda/system/ChannelCopyTestUtils.hpp` `CheckCudaArrayRejected()`: under `#ifdef USE_HIP`, `hipGetDevice` + `hipDeviceGetAttribute(&v, hipDeviceAttributeImageSupport, device)`, `GTEST_SKIP()` when 0. One place covers both `OpMerge_Negative` and `OpSplit_Negative` tests (the helper is their whole body). Capability, not arch. Probe on this GPU (standalone HIP program, `agent_space/probe/img.cpp`): `gfx942:sramecc+:xnack- imageSupport=0 hipMallocArray=hipErrorNotSupported`.
+- `a651e8d5` [ROCm] Describe the ROCm default stream in the DLPack comments (R2). `ExternalBuffer.cpp`: the `ParseDLPackStreamArg` table notes that 0 is the legacy default stream on ROCm; the `loadDLPack` seed comment now reads "We asked for the legacy default stream (stream=1 on CUDA, stream=0 on ROCm)". Comments only.
+- `8bce9347` [ROCm] Mix a host plane into the failed image rebind test on ROCm (R1, the preferred option). `test_failed_image_rebind_preserves_stream_state`: when `cupy.cuda.runtime.is_hip`, the second plane is a pinned host buffer (`cupy.cuda.alloc_pinned_memory`) exported through a hand-built legacy `dltensor` capsule tagged `kDLROCMHost` (11); the binding then rejects the image in `Image::setWrapData` with "All buffers must belong to the same device", and the stream-ownership assertion runs exactly as on CUDA. The CUDA branch keeps the managed plane unchanged. black 25.11.0 clean, flake8 7.1.1 `--max-line-length=110` clean.
+- `10a67f14` [ROCm] Keep the DLPack stream note's original lines intact. Follow-up to `a651e8d5` (not amended): its rewording had rewrapped upstream's line holding a non-ASCII em-dash; this restores the two original lines byte-for-byte and adds the ROCm reading as its own ASCII line. Comments only.
+clang-format 14.0.6 (the pre-commit pin) clean on both C++ files. `utils/jargon.py --port CV-CUDA`: only the known published `b623dffa` hit. `utils/prose.py` clean on the commit bodies. Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `10a67f14`.
+
+Found while doing R1: a hand-built DLPack capsule with `strides = NULL` (legal in DLPack for a compact tensor) segfaults `cvcuda.as_image`. `Image.cpp` (`CreateNVCVImageDataCuda`, lines ~144-168) reads `tensor.strides[...]` with no null check. That is upstream code and affects CUDA too. Not fixed here: the test plane sets explicit strides. For a person: possible upstream issue.
+
+### Build (same configure as the 2026-12-04 fix round, this job's paths)
+```
+source agent_space/env.sh   # ROCM_PATH from the job venv SDK, CMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix"
+cmake -S projects/CV-CUDA/src -B projects/CV-CUDA/src/build-hip -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 \
+  -DCMAKE_HIP_COMPILER=$ROCM_PATH/llvm/bin/clang++ -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH" \
+  -DBUILD_PYTHON=ON -DBUILD_PYTHON_WHEEL=OFF -DPYTHON_VERSIONS=3.11 -DBUILD_TESTS=ON -DBUILD_TESTS_CPP=ON -DBUILD_TESTS_PYTHON=ON \
+  -DBUILD_TESTS_WHEELS=OFF -DBUILD_BENCH=OFF -DBUILD_DOCS=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPUBLIC_API_COMPILERS=
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j192
+```
+rc=0 from clean, rebuilt incrementally at `10a67f14` (rc=0). Prerequisites: googletest v1.14.0 into `<job>/deps/prefix`; `nanobind==3.0.1`, `numpy==2.4.6`, `Cython==3.2.9`, `fastrlock` in the job venv.
+CuPy v14.2.0 for ROCm 10.2: copied the earlier job's built source tree and reinstalled into this venv with `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=96 python -m pip install --no-build-isolation .`. Trap: one attempt ran while the venv still had numpy 1.26.4. It re-cythonized part of the tree against numpy 1.x headers, and the install that followed imported with "numpy.dtype size changed ... Expected 96 from C header, got 88". Fixed by deleting the generated `.cpp` for every `.pyx` plus all objects and rebuilding with numpy 2.4.6. Smoke: `cupy 14.2.0, is_hip=True`, `arange(1000).sum()` = 499500.
+
+### Tests at `10a67f14` (gfx942, ROCm 10.2.0)
+C++ (from `build-hip`):
+```
+bin/cvcuda_test_system --gtest_filter='OpMerge*:OpSplit*:*/OpMerge*:*/OpSplit*'   # 1234 passed, 2 skipped (the two array tests: "The device has no image support, so it cannot allocate an array"), 0 failed
+utils/timeit.sh CV-CUDA test -- $BUILD/bin/cvcuda_test_system                      # 7967 run: 7931 passed, 20 skipped, 16 failed
+```
+- Full system: the 20 skips are the 18 of the previous record plus the two R3 skips. All 16 failures are the copy-race family (issue #309): `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,86eb4c90,8ba5f8fc,b42abf91,bed91630}`. That is the previous record's 17 race members minus `OpPadAndStackF16.../c7767b43`, which passed this run (it is a race). The two gfx942 `hipMallocArray` failures are gone.
+Python (cwd `agent_space/pyrun`, `PYTHONPATH=build-hip/python3:tests/cvcuda/python`):
+```
+python -X faulthandler -m pytest -q -rfs tests/cvcuda/python/test_image.py                       # 118 passed (R1 test passes)
+python -m pytest -q tests/cvcuda/python/test_image.py tests/cvcuda/python/test_tensor.py         # 258 passed (after 10a67f14 rebuild)
+utils/timeit.sh CV-CUDA test -- python -X faulthandler -m pytest -q -rfs tests/cvcuda/python --ignore=tests/cvcuda/python/test_nvtx_markers.py -p no:cacheprovider
+    # 13363 passed, 450 skipped, 2 failed, 221 s
+```
+- `test_version.py::test_version`: the known `CVCUDA_VERSION` harness artifact (passes under the `cvcuda_test_python` runner).
+- `test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer`: **intermittent wrong value**, new to the records. The subprocess fails at `assert int(back.min()) == fill`: a `cvcuda.flip` on a `cvcuda.Stream()` reads a reused CuPy image wrapper and returns a stale fill value. Rate in isolation: 1/10, then 4/40, on gfx942. The whole `test_resource_lifetime.py` file passed in a separate run (46 passed, 3 skipped). This round's delta cannot cause it: the binding changes are comments only and the other edits are tests. So it is present at `52d07530` too (that round's single full run passed it, which a 10% rate easily allows). Context, not a diagnosis: CuPy for ROCm reports CAI `stream: 1` for its null stream, so the binding seeds `(hipStream_t)1` (`hipStreamLegacy`) as the producer stream. `cvcuda.Stream` is created `cudaStreamNonBlocking`. The open deferral `hip-stream-getflags-legacy-null` (CV-CUDA-0.19) records that HIP mishandles the legacy stream handle in some stream queries on ROCm 10.2. Not investigated further in this round (outside R1-R3). For the reviewer/validators: rerun it repeatedly on gfx90a/gfx1201 to see if it is gfx942-only or ROCm-10.2-wide.
+- Skips: torch/torchvision absent (306), free-threaded ABI (123), two-GPU cases (21).
+
+### Not done on this host
+- CUDA compile with nvcc (mi355 host) at `10a67f14`: owed before this round goes to jeff. What reaches nvcc: `ChannelCopyTestUtils.hpp` (the new block is `#ifdef USE_HIP`, so the preprocessed source is unchanged) and `ExternalBuffer.cpp` (comments only).
+- wave32 and gfx90a/gfx950 runs: validators.
+
+State: `advance-head CV-CUDA 10a67f14`; stage -> `ported` for review.

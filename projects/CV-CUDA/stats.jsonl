@@ -192,3 +192,7 @@
 {"kind":"phase","ts":"2026-12-04T18:51:00Z","phase":"cuda-compile","seconds":12.294,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/base/build-cuda -j24 -- -k 0"}
 {"kind":"phase","ts":"2026-12-04T18:51:00Z","phase":"cuda-compile","seconds":12.537,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-103958-review-cv-cuda/cv/head/build-cuda -j24 -- -k 0"}
 {"kind":"session","ts":"2026-12-04T18:59:34Z","epoch":1796410774.253403,"event":"end","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-04T19:09:20Z","phase":"compile","seconds":199.832,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261204-110131-fix-cv-cuda/moat/projects/CV-CUDA/src/build-hip -j192"}
+{"kind":"phase","ts":"2026-12-04T19:29:38Z","phase":"test","seconds":222.935,"exit":1,"cmd":"python -X faulthandler -m pytest -q -rfs /var/lib/jenkins/fleet/jobs/mi300b-20261204-110131-fix-cv-cuda/moat/projects/CV-CUDA/src/tests/cvcuda/python --ignore=/var/lib/jenkins/fleet/jobs/mi300b-20261204-110131-fix-cv-cuda/moat/projects/CV-CUDA/src/tests/cvcuda/python/test_nvtx_markers.py -p no:cacheprovider"}
+{"kind":"phase","ts":"2026-12-04T19:32:54Z","phase":"test","seconds":0.002,"exit":127,"cmd":"bin/cvcuda_test_system"}
+{"kind":"phase","ts":"2026-12-04T19:41:05Z","phase":"test","seconds":482.908,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-110131-fix-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system"}
