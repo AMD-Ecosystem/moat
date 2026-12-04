@@ -31,3 +31,9 @@
 {"kind":"session","ts":"2026-12-02T21:20:55Z","epoch":1796246455.327459,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-03T23:01:12Z","epoch":1796338872.802445,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-03T23:13:36Z","epoch":1796339616.969595,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T06:29:34Z","epoch":1796365774.291442,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-04T07:21:41Z","phase":"test","seconds":0.002,"exit":0,"cmd":"true"}
+{"kind":"phase","ts":"2026-12-04T07:22:07Z","phase":"test","seconds":26.182,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261203-222737-port3-jitllm-prompt/runs/classA.sh"}
+{"kind":"phase","ts":"2026-12-04T09:33:37Z","phase":"test","seconds":7823.122,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261203-222737-port3-jitllm-prompt/runs/cb/run.sh"}
+{"kind":"phase","ts":"2026-12-04T09:42:01Z","phase":"test","seconds":26.23,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261203-222737-port3-jitllm-prompt/runs/classA.sh"}
+{"kind":"session","ts":"2026-12-04T10:09:58Z","epoch":1796378998.896067,"event":"end","platform":"linux-gfx942"}

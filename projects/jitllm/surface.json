@@ -177,7 +177,7 @@
     },
     {
       "id": "native:vendor-blas",
-      "how": "hipBLAS probe on HIP; CUDA-only loader and Blackwell checks skipped (f4f9d02f); opt-in on HIP (8171305b), whose stated reason (hipMalloc 719 after 6-8 native sessions) round 2 disproved: native libraries were not running in the failing runs; whether to keep the opt-in is Jeff's open question"
+      "how": "hipBLAS probe on HIP; CUDA-only soname and Blackwell checks kept to CUDA (f4f9d02f); on by default on HIP as on CUDA (cab1b1d4, Jeff Daily's ruling 2 of 2026-12-03); native-forced batched-prefill and narrow-chunk suites, 22 classes, no device error"
     },
     {
       "id": "native:sdpa-attention",
@@ -185,11 +185,11 @@
     },
     {
       "id": "native:per-family-weights",
-      "how": "TornadoDevices.vendorLibraryBackend in all 11 providers (f4f9d02f); gemma4 Q8_0 and granite F16 withheld on HIP (a5be95ed)"
+      "how": "TornadoDevices.vendorLibraryBackend in all 11 providers (f4f9d02f); HIP admits exactly CUDA's weights (ca621553 dropped the gemma4 Q8_0 and granite F16 withholdings of a5be95ed)"
     },
     {
       "id": "gate:fp16-kv-cache",
-      "how": "Fp16KeyValueSupport admits HIP (1bb3e75a); withheld on HIP for llama Q4_0, gemma4 Q8_0 and qwen35 on parity evidence (a5be95ed, 5b83eb1a)"
+      "how": "Fp16KeyValueSupport answers HIP as CUDA (1bb3e75a; ca621553 dropped the llama Q4_0, gemma4 Q8_0 and qwen35 withholdings after the tensor-core attention fix 6ef3fcbd and the packed-decode analysis); hipAnswersEveryCombinationAsCudaDoes pins it"
     },
     {
       "id": "gate:int8-weight-prepacking",
@@ -225,7 +225,7 @@
     },
     {
       "id": "tests:class-a",
-      "how": "HIP cases in TornadoDevicesTest, CudaGraphDefaultTest, NativeLibrarySupportTest, Fp16KeyValueSupportTest, PlanSupportTest; 990 run, 0 fail, 1 skipped at 88b4c09a"
+      "how": "HIP cases in TornadoDevicesTest, CudaGraphDefaultTest, NativeLibrarySupportTest, Fp16KeyValueSupportTest, PlanSupportTest; 993 run, 0 fail, 1 skipped at 7db2f2ea; scripts 103 OK"
     },
     {
       "id": "tests:class-b",
@@ -241,7 +241,7 @@
     },
     {
       "id": "family:gpt-oss",
-      "how": "enabled on HIP per Jeff Daily's ruling 3 of 2026-12-02 (88b4c09a); gpt-oss-20b MXFP4 CPU vs HIP over 63 steps: teacher-forced top-1 62/63 (one 0.018-logit tie), top-5 set 56-58/63, relL2 0.11; free-running greedy 13/63 to that tie (63/63 with -ffp-contract=off)"
+      "how": "enabled on HIP per Jeff Daily's rulings 3 of 2026-12-02 and 2026-12-03 (88b4c09a); committed CPU-vs-GPU check GptOssCpuGpuAgreementAccelTest (b3eb6754), two prompts: golden prompt teacher-forced top-1 62/63, free-running 13/63 to a 0.018-logit tie; second prompt 63/63 and 63/63; needs the logits norm guard 2ebcc5b3 and the GGUF key fix 338a154e"
     }
   ],
   "scoped_out": [
