@@ -139,7 +139,44 @@
       "where": "examples/mask-guided-background-suppression (training-data augmentation, CPU)"
     }
   ],
-  "covered": [],
+  "covered": [
+    {
+      "id": "install:rocm-manifest",
+      "evidence": "6bafdd5: scripts/deployment/rocm/{pyproject.toml,uv.lock,install_deps.sh} + scripts/activate_rocm.sh (UV_NO_SYNC=1); torch 2.10.0/torchvision 0.25.0 from the rocm7.0 index (rocm7.1 wheel has a hipBLASLt bf16 GEMM host stall, notes Porting 2026-12-04); installer ran on linux-gfx942"
+    },
+    {
+      "id": "docs:rocm-install",
+      "evidence": "6bafdd5: README.md AMD GPUs (ROCm) subsection + per-platform line, scripts/deployment/README.md platform row and AMD GPU Setup section, docker/README.md AMD GPU container, CLAUDE.md"
+    },
+    {
+      "id": "runtime:finetune-single-gpu",
+      "evidence": "826108c tf32 guard; reproduced the ValueError on mirror and a 1-step fine-tune + checkpoint after the fix on linux-gfx942 (stand-in Qwen3-VL-2B backbone, DiT frozen for the 24 GiB partition; notes)"
+    },
+    {
+      "id": "runtime:policy-inference",
+      "evidence": "policy load + get_action on linux-gfx942 with the stand-in backbone (test_gr00t_policy_gpu.py 7 passed, benchmark eager 112 ms); real-backbone runs are owed under the test items"
+    },
+    {
+      "id": "backend:sdpa",
+      "evidence": "default ROCm install has no flash-attn; backbone takes upstream's sdpa fallback (warning seen), DiT SDPA ran (AOTriton attn_fwd in the profile)"
+    },
+    {
+      "id": "dependency:torchcodec",
+      "evidence": "torchcodec 0.10.0 PyPI wheel against ROCm torch with FFmpeg 6.1; test_torchcodec_import.py passed on linux-gfx942"
+    },
+    {
+      "id": "feature:torch-compile-inference",
+      "evidence": "benchmark_inference.py torch.compile max-autotune ran on linux-gfx942 (stand-in backbone): action head 27.8 ms vs 71.7 ms eager"
+    },
+    {
+      "id": "test:non-gpu",
+      "evidence": "254 passed, 29 deselected on linux-gfx942 at 6bafdd5; test_trt_pipeline.py excluded (module-level import tensorrt, out of scope)"
+    },
+    {
+      "id": "test:tests/gr00t/utils/test_torchcodec_import.py",
+      "evidence": "1 passed on linux-gfx942 at 6bafdd5"
+    }
+  ],
   "scoped_out": [
     {
       "id": "feature:tensorrt-deployment",
@@ -166,6 +203,50 @@
     {
       "id": "platform:docker",
       "reason": "in scope by jeff ruling 2026-12-04, but no fleet job can run docker: the porter writes docker/Dockerfile.rocm and it stays recorded-not-validated until jeff or a Docker-capable host builds it and runs the GPU policy test inside it"
+    },
+    {
+      "id": "runtime:finetune-multi-gpu",
+      "reason": "no multi-GPU test at the tag; needs a 2-GPU examples/finetune.sh run (this job had one GPU pinned)"
+    },
+    {
+      "id": "backend:flash-attn-2",
+      "reason": "installer opt-in written (GR00T_ROCM_FLASH_ATTN=1, CK backend v2.8.3, gfx90a/gfx942/gfx950 only; the Triton/RDNA route was dropped) but not built: the porter host had no ROCm toolkit; owed to a validator with /opt/rocm 7.0"
+    },
+    {
+      "id": "tool:standalone-inference",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
+    },
+    {
+      "id": "test:tests/gr00t/policy/test_gr00t_policy_gpu.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure (passed 7/7 with a stand-in backbone only)"
+    },
+    {
+      "id": "test:tests/gr00t/experiment/test_experiment_run.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure; also needs more than one 24 GiB partition as written (tf32 path shown with a stand-in)"
+    },
+    {
+      "id": "test:tests/getting_started/test_finetune_new_embodiment_md.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
+    },
+    {
+      "id": "test:tests/scripts/deployment/test_standalone_inference.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
+    },
+    {
+      "id": "test:tests/examples/test_so100.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
+    },
+    {
+      "id": "test:tests/examples/test_droid.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
+    },
+    {
+      "id": "test:tests/examples/test_libero.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure; helpers fixed in c96336b; on CDNA hosts robosuite/MuJoCo pick a radeonsi EGL device first (notes, simulator findings)"
+    },
+    {
+      "id": "test:tests/examples/test_simplerenv.py",
+      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure; has_rt_core_gpu() AMD branch in c96336b"
     }
   ],
   "removed_from_floor": []
