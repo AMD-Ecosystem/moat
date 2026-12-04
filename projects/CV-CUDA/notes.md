@@ -2583,3 +2583,47 @@ utils/timeit.sh CV-CUDA test -- python -X faulthandler -m pytest -q -rfs tests/c
 - wave32 and gfx90a/gfx950 runs: validators.
 
 State: `advance-head CV-CUDA 10a67f14`; stage -> `ported` for review.
+
+## Review 2026-12-04 (b) (reviewer, linux-gfx950; re-review of `52d07530..10a67f14` on moat-fix-293, R1-R3)
+
+### Summary
+The four commits answer R1-R3 of Review 2026-12-04: a capability skip for the array tests (`06928120`), the HIP reading of the DLPack stream comments (`a651e8d5`, `10a67f14`), and a ROCm-only host plane in the failed-rebind test (`8bce9347`). Verdict: **Approve** (no findings). The intermittent `test_rebound_image_wrapper_reports_current_buffer` failure is an upstream Python-binding race on every platform, not a port defect (section below). Nothing in this round needs a porter fix for it.
+
+Checked with no finding: `CheckCudaArrayRejected()` is the whole body of both tests (`TestOpMerge.cpp:799-802`, `TestOpSplit.cpp:660-663`), so the helper's `GTEST_SKIP()` ends the test. The skip is on `hipDeviceAttributeImageSupport`, not an arch, and the CUDA preprocessed source is unchanged. The new comments in `ExternalBuffer.cpp:172-173,186,933-935` match the `#ifdef USE_HIP` branch at `:211-219` (0 -> `cudaStreamLegacy`, sync) and the seed at `:938`. Upstream's two original lines, including the non-ASCII one, are byte-identical to `52d07530`; the added lines are ASCII. In `8bce9347` the hand-built capsule carries explicit strides and a null deleter, which the binding checks before calling (`ExternalBuffer.cpp:376`). The `PinnedHostPlane` object outlives the `as_image` call. The rejection comes from `Image::setWrapData` (`Image.cpp:756-760`, device type 10 vs 11), which is the rebind path the test is about. The CUDA branch keeps the managed plane. Commit titles are 58-65 characters with `[ROCm]` on all four (each is ROCm-specific), and each has the AI disclosure and a Test Plan and no trailer. `utils/jargon.py --port CV-CUDA` reports only the known published `b623dffa` hit. The fork tree is clean at `10a67f14`.
+
+### Tests on this host (gfx950, MI355X, ROCm 10.2.0 TheRock pip SDK in the job venv, AMD clang 24.0.0git bdc35841, `HIP_VISIBLE_DEVICES=2`, `ulimit -c 0`)
+The GPU was shared: every GPU on the host carried a ~145 GB process from outside this container throughout. Build: the porter's configure with `-DCMAKE_HIP_ARCHITECTURES=gfx950`, `cmake --build build-hip -j16` -> rc=0. CuPy v14.2.0 (`dc1552a3`) built from source into the job venv (`CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx950`, `pip install --no-build-isolation .` with numpy 2.4.6, Cython 3.2.9) -> rc=0, `gcnArchName gfx950:sramecc+:xnack-`.
+```
+python -m pytest -q tests/cvcuda/python/test_image.py                                     # 118 passed
+python -m pytest -q --flake-finder --flake-runs=20 "tests/cvcuda/python/test_image.py::test_failed_image_rebind_preserves_stream_state"   # 20 passed
+build-hip/bin/cvcuda_test_system --gtest_filter='OpMerge*:OpSplit*:*/OpMerge*:*/OpSplit*'  # 1234 passed, 2 skipped (no image support), 0 failed
+```
+gfx950 also reports `hipDeviceAttributeImageSupport` = 0, so R3's assumption for this platform holds.
+
+### `test_rebound_image_wrapper_reports_current_buffer`: upstream binding race, not a port defect
+Rate on gfx950: `python -m pytest -q --flake-finder --flake-runs=60 tests/cvcuda/python/test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer` -> **12 failed, 48 passed** (each failure at `assert int(back.min()) == fill`). Not MI300-only. The rate is higher than gfx942's 4/40, plausibly because this GPU was shared.
+
+Discriminating runs: `agent_space/flake/diag.py` (scratch, not committed) runs the test body for 2000 iterations without the break-on-reuse and counts wrong outputs. Three runs per variant:
+
+| variant | change to the test body | wrong outputs per 2000 |
+|---|---|---|
+| test | none | 541, 548, 564 |
+| syncP | `cupy.cuda.Device().synchronize()` after `cupy.full` | 0, 0, 0 |
+| syncC | `stream.sync()` after `cvcuda.flip`, before `cupy.asarray(out.cuda())` | 448, 722, 646 |
+| tensor | `cvcuda.flip(cvcuda.as_tensor(gpu, "HWC"), 0)`: wrap the CuPy array directly | 0, 0, 0 |
+| imgfirst | `img.submitStreamSync(stream)` before `cvcuda.as_tensor(img)` | 0, 0, 0 |
+
+The CAI streams were: `gpu` advertises `stream: 1`, and `out.cuda()` advertises the `cvcuda.Stream` handle. The race is on the producer side. `flip` on the non-blocking `cvcuda.Stream` reads the CuPy buffer before `cupy.full` (CuPy's default stream) has written it. The bad values are partly written mixes of the previous fill and the new fill in the reused pool block. The export to CuPy is correct (syncC still fails). The HIP handling of the legacy handle is also correct: the direct-tensor variant goes through the same `stream: 1` seed and the `cudaDeviceSynchronize` fallback in `Resource::submitSync` (`Resource.cpp:264-276`) with no failures. That clears the `hip-stream-getflags-legacy-null` suspicion for this path.
+
+Cause (code read, confirmed by `imgfirst`): `as_image` seeds the image's Resource with the CAI producer stream (`Image.cpp:599-629` `SeedImageFromBuffers`; on rebind after `resetLastStreamForRebind()`, `Image.cpp:771`, so the rebind is not the problem). `cvcuda.as_tensor(img)` (`Tensor::WrapImage` -> `Tensor::Tensor(Image&)`, `Tensor.cpp:269-277,327-337`) creates a new Resource whose stream state is shared with the image only under `NB_FREE_THREADED`. In the regular build its first `submitSync` takes the "first submission" branch (`Resource.cpp:239-245`): it takes ownership with no wait, and nothing visits the wrapped image. None of this code differs from upstream v0.19.0. The port's binding changes (`git diff 3c06df7f 10a67f14 -- python/mod_cvcuda/nvcv/`) are the DLPack device type, `IsCudaAccessible`, the DLPack stream argument, and the default-stream check in `Stream(IExternalStream&)`, and none of them is on this path. The same race exists in the CUDA build. Whether it fires there depends on timing, which this host cannot test (no NVIDIA GPU).
+
+Ruling for this round: no porter action. A fix belongs in upstream's binding (seed the tensor from the image's sync state in `Tensor::Tensor(Image&)` outside `NB_FREE_THREADED`, as the free-threaded build already does with `shareSubmissionStates`), not in a ROCm port. Registered as deferred `cvcuda-tensor-from-image-drops-producer-stream` for a person to decide whether to file it upstream. Validators: expect this test to fail intermittently on every ROCm platform; it is not evidence against this head.
+
+### CUDA compile check 2026-12-04 (b) (nvcc 12.8, mi355 host) at `10a67f14` vs `52d07530`, BUILD_PYTHON on
+RESULT: **PASS, no regression.** The setup and configure are the same as "CUDA compile check 2026-12-04" above, in this job's directory. Detached worktrees of the fork clone at `10a67f14c99e5e349e5574b08aaf7c94ad06ea1f` and `52d075304854f8ee03d411da01b919518e2abdaa`, with git-lfs stubs materialized, have no modified tracked files. Same job-local googletest prefix and venv packages (`nanobind==3.0.1`, `patchelf`, `wheel`, `auditwheel`, `build`). This time `LD_LIBRARY_PATH=<job>/cv/cudastub` was set from the start, so the `wheel` target's stubgen import passes on the first build. Both trees: `cmake --build build-cuda -j24 -- -k 0` -> rc=0, including the repaired `cvcuda_cu12-0.19.0-cp311-cp311-manylinux_2_38_x86_64.whl`. No GPU of any kind was used.
+- Diagnostics: the same 11 `warning|error` lines on both trees (CMake dev warnings, setuptools `pyproject.toml` lines, a nanobind `error.cpp` progress line). Only the tree path and one ninja step number differ. No compiler warning.
+- Device code: normalized `cuobjdump -sass` of all **79/79** `.cu.o` identical.
+- Host objects: 549 of 610 `.o` are identical in `.text`/`.rodata`/`.nv_fatbin`. The other 61 are the 59 `cvcuda_priv` `.cu.o` (path-derived fatbin hash; their SASS matches) and the two `TestNVCVStandalone.cpp.o` (embedded tree path), the same split as last round. `TestOpMerge.cpp.o`, `TestOpSplit.cpp.o` (which include the changed `ChannelCopyTestUtils.hpp`) and the Python `ExternalBuffer.cpp.o` are among the identical ones.
+- Outputs: the same 14 binaries in `bin/`, the same 217 dynamic symbols in `libcvcuda.so.0.19.0`, and the same wheel name.
+
+Nothing pushed to the fork; no `gh` writes.

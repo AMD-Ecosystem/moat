@@ -67,6 +67,19 @@
       "upstream_issue": "https://github.com/llvm/llvm-project/pull/236759",
       "created_at": "2026-11-24T01:37:14Z",
       "decided": null
+    },
+    {
+      "id": "cvcuda-tensor-from-image-drops-producer-stream",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream Python-binding race, not a port defect: in builds without NB_FREE_THREADED, cvcuda.as_tensor(image) (Tensor::Tensor(Image&), python/mod_cvcuda/nvcv/Tensor.cpp) starts a fresh stream state and never inherits the producer stream the image was seeded with from CAI (Image.cpp SeedImageFromBuffers), so the first operator on that tensor (Resource::submitSync, first-submission branch) inserts no wait for the producer. A CuPy array filled on CuPy's default stream and read by an op on a non-blocking cvcuda.Stream through as_image -> as_tensor reads stale data. Makes test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer intermittent on ROCm (gfx942 4/40, gfx950 12/60). Code path identical on CUDA; possible upstream issue for a person to decide.",
+      "refs": [
+        "projects/CV-CUDA/notes.md#review-2026-12-04-b"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-04T20:03:58Z",
+      "decided": null
     }
   ]
 }
