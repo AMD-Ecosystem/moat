@@ -149,3 +149,6 @@
 {"kind":"phase","ts":"2026-12-03T23:59:47Z","phase":"compile","seconds":64.228,"exit":0,"cmd":"bash ../cusz-msgs/build.sh"}
 {"kind":"phase","ts":"2026-12-04T00:01:26Z","phase":"test","seconds":70.595,"exit":0,"cmd":"bash ../cusz-msgs/test.sh"}
 {"kind":"phase","ts":"2026-12-04T00:05:59Z","phase":"test","seconds":233.258,"exit":0,"cmd":"bash ../cusz-msgs/test.sh"}
+{"kind":"session","ts":"2026-12-04T00:27:22Z","epoch":1796344042.035473,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-04T00:28:49Z","phase":"compile","seconds":28.567,"exit":0,"cmd":"bash agent_space/cusz_cuda_build.sh"}
+{"kind":"session","ts":"2026-12-04T00:30:19Z","epoch":1796344219.318643,"event":"end","platform":"linux-gfx950"}
