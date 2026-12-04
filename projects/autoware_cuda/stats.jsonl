@@ -143,3 +143,11 @@
 {"kind":"session","ts":"2026-12-04T11:00:46Z","epoch":1796382046.417508,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-04T18:34:52Z","epoch":1796409292.781072,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-04T18:36:10Z","epoch":1796409370.168253,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T18:45:47Z","epoch":1796409947.935869,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-04T18:48:45Z","phase":"compile","seconds":165.57,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261204-103843-val3-autoware-cuda-gfx950-prompt/w/scripts/build_ros2.sh"}
+{"kind":"phase","ts":"2026-12-04T18:50:43Z","phase":"compile","seconds":283.772,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261204-103843-val3-autoware-cuda-gfx950-prompt/w/scripts/build_migraphx.sh"}
+{"kind":"phase","ts":"2026-12-04T18:51:41Z","phase":"compile","seconds":20.501,"exit":0,"cmd":"bash ../w/scripts/validate.sh"}
+{"kind":"phase","ts":"2026-12-04T18:57:24Z","phase":"test","seconds":330.698,"exit":0,"cmd":"bash ../w/scripts/validate_test.sh"}
+{"kind":"phase","ts":"2026-12-04T18:57:52Z","phase":"test","seconds":0.003,"exit":127,"cmd":"bash run.sh nout_all.txt out"}
+{"kind":"phase","ts":"2026-12-04T18:58:04Z","phase":"test","seconds":7.256,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261204-103843-val3-autoware-cuda-gfx950-prompt/w/census && bash run.sh nout_all.txt out"}
+{"kind":"session","ts":"2026-12-04T19:03:30Z","epoch":1796411010.788706,"event":"end","platform":"linux-gfx950"}
