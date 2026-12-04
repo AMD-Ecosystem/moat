@@ -1198,3 +1198,7 @@
 {"kind":"session","ts":"2026-12-04T01:33:09Z","epoch":1796347989.884399,"event":"end","platform":"linux-gfx90a"}
 {"kind":"phase","ts":"2026-12-04T01:40:02Z","phase":"compile","seconds":1305.163,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w115win2/build.sh"}
 {"kind":"phase","ts":"2026-12-04T01:43:19Z","phase":"test","seconds":10.618,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w115win2/run/files.sh"}
+{"kind":"phase","ts":"2026-12-03T23:37:07Z","phase":"test","seconds":3050.275,"exit":0,"cmd":"agent_space/f/suite.sh default"}
+{"kind":"phase","ts":"2026-12-03T23:49:55Z","phase":"test","seconds":312.331,"exit":0,"cmd":"agent_space/f/items.sh items_default"}
+{"kind":"phase","ts":"2026-12-04T01:09:30Z","phase":"test","seconds":1172.861,"exit":0,"cmd":"agent_space/f/items.sh items_strict HSA_DISABLE_GFX12_STRICT=0"}
+{"kind":"phase","ts":"2026-12-04T01:49:18Z","phase":"test","seconds":7154.198,"exit":0,"cmd":"agent_space/f/suite.sh strict HSA_DISABLE_GFX12_STRICT=0"}
