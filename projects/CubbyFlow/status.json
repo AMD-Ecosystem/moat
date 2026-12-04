@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-04T18:14:51Z",
+  "updated_at": "2026-12-04T18:20:00Z",
   "head_sha": "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
   "depends_on": [],
   "pr_url": "https://github.com/utilForever/CubbyFlow/pull/145",
@@ -195,5 +195,12 @@
     "at": "2026-11-30T21:50:22Z"
   },
   "reviewed_sha": "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
-  "porting": null
+  "porting": null,
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-04T18:18:47Z",
+    "head_sha": "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
+    "content_sha256": "c1edfe6d0d266f546a38c5bbd028943e729416b6afed62e6f1b083f8d0bb3d3e",
+    "review_pr": "https://github.com/AMD-Ecosystem/CubbyFlow/pull/1"
+  }
 }
