@@ -1842,3 +1842,32 @@ Commit messages: titles 43/46/45 characters. 7d12cd731 has no prefix and no adde
 1. Records, draft CMake issue 1 (ccache + cmcldeps `.rc`): the draft says both that cmcldeps "passes `/fo` through to clang-cl" and that the logged command succeeds when run by hand. CMake's `Source/cmcldeps.cxx` (master, read 2026-12-04) explains the apparent contradiction. cmcldeps does not use argv: it re-parses the raw `GetCommandLineW()` string and removes `/fo` by a literal text replace, `ReplaceString(clrest, "/fo ", " ")`. If the command line ccache builds when it re-spawns cmcldeps spells the argument differently (quoted as `"/fo"`, for instance), the replace misses and `/fo` reaches the preprocessor. cl.exe only warns about an unknown `/fo`, while clang-cl takes it as an input file. That would make it a CMake robustness bug (text matching on the raw command line) more than a ccache one. Not verified: how ccache 4.9.1 quotes the re-spawned command (a Windows-only check). Add that to the draft as the suspected cause, labeled as such, before jeff decides whether to file. Do not file it.
 2. Validator item for windows-gfx1151 (not a porter change): the documented command is a plain `cmake --build .`, which with `BUILD_EXAMPLES` at its default ON also builds the example executables under clang-cl. The porter round built only `--target Open3D tests`. The Windows validation of this head must run the documented build (all default targets) before it records completed, since the docs promise that command.
 3. Lesson "clang-cl breaks build scripts that equate Clang with the GNU driver": checked, accurate. clang-cl's `-Wall` is its alias of `/Wall` = `-Weverything`, and its `/W4` = `-Wall -Wextra`. The HIP standard-libraries point holds for 4.5.1. When promoting, add the CUDA/SYCL-vs-HIP asymmetry from above.
+
+## CUDA compile check (nvcc) at bee3129d7
+
+CUDA compile check of fix round `moat-fix-7509` at bee3129d781a008015e6d70afd98b85789270c10, compared against the dfcc69222 check above. Host: linux-gfx950 fleet host with the CUDA toolkit and no NVIDIA GPU, so the check is compile and link only. Nothing ran on any GPU, and nothing was pushed to the fork.
+
+Result: PASS. The delta adds no error and no warning. Both configurations give the same result as at dfcc69222.
+
+Toolchain as before: nvcc `release 12.8, V12.8.93`, GCC 13.3.0, CMake 3.31.6, Ninja, host ccache. Every build ran at `-j 16`, tests on, with the same options as the dfcc69222 check:
+
+```
+git -C src worktree add --detach ../src-b bee3129d781a008015e6d70afd98b85789270c10
+export PATH=/usr/local/cuda-12.8/bin:$PATH
+cmake -S src-b -B cfg-cuda-b -G Ninja \
+  -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF \
+  -DBUILD_PYTHON_MODULE=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF \
+  -DBUILD_UNIT_TESTS=ON -DBUILD_PYTORCH_OPS=OFF -DBUILD_TENSORFLOW_OPS=OFF \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build cfg-cuda-b -j 16 -- -k 0
+# and the same with -DBUILD_SHARED_LIBS=OFF into cfg-cudastatic-b
+```
+
+- Static: `[869/869] Linking CXX executable bin/tests`, rc=0, 231 s (dfcc69222: rc=0, 215 s). No FAILED edge. 27 CUDA objects. `cuobjdump --list-elf bin/tests` lists 234 sm_80 ELFs, as before. bin/tests is 883260312 bytes against 883247648. The 12664-byte difference is accounted for by the longer build root on this job (85 vs 70 characters), embedded through `__FILE__`. The configure comparison in "Review 2026-12-04" shows the generated compile and link commands are identical between the two heads.
+- Default (shared): rc=1, the same as at dfcc69222. All 27 CUDA objects compile and `libOpen3D.so.0.20.0` links. The same 8 executable links fail as at dfcc69222 (`bin/tests`, ConvertPointCloud, GLInfo, ManuallyCropGeometry, MergeMesh, ViewGeometry, ManuallyAlignPointCloud, OfflineReconstruction), with the identical FAILED list. The cause is the same upstream BoringSSL/curl shared-default issue recorded at dfcc69222: 652 `undefined reference to SSL_*/X509_*` and `hidden symbol` lines in both logs.
+- Warnings: 0 compiler warnings in any `cpp/` file in either configuration. The 43 `warning` lines per log (CMake and 3rdparty noise) match the dfcc69222 logs line for line after path and step-counter normalization.
+- Expected: before building, the configure comparison found that the delta does not change one line of `build.ninja`, `rules.ninja` or any ExternalProject configure command in either CUDA configuration. This build confirms that from the compiler side.
+
+Logs (agent_space/o3d, container-local): build-cudastatic-b.log, build-cuda-b.log, cfg-*-{a,b}.log. dfcc69222 logs: the earlier job's o3d/build-head{,-static}.log on this host.
