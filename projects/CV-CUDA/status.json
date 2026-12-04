@@ -7,7 +7,7 @@
   "priority": 6.119,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T23:16:13Z",
+  "updated_at": "2026-12-04T23:44:12Z",
   "head_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
   "pr_url": "https://github.com/CVCUDA/CV-CUDA/pull/293",
   "pr_number": 293,
@@ -106,11 +106,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7",
+      "validated_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
       "failed_sha": "10a67f14c99e5e349e5574b08aaf7c94ad06ea1f",
       "started_at": null,
-      "completed_at": "2026-12-04T22:24:50Z",
-      "updated_at": "2026-12-04T22:24:50Z",
+      "completed_at": "2026-12-04T23:44:12Z",
+      "updated_at": "2026-12-04T23:44:12Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -129,7 +129,8 @@
       "validated_prior": [
         "db84d5c56069f2a7d751d7297a6c6db227cb4943",
         "e7a9d2c5b0760640777c2a55e64a5152945392b8",
-        "310dd19d21880f518adbd5181a12725528a4eb9b"
+        "310dd19d21880f518adbd5181a12725528a4eb9b",
+        "122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7"
       ]
     },
     "windows-gfx1151": {

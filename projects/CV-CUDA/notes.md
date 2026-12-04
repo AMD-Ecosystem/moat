@@ -3080,3 +3080,51 @@ Checks (fact-checked inline):
 - Lesson "the `wall_clock64()` rate differs between AMD GPUs": accurate. `platform-limits.md:72-74` already gives the attribute advice. The 25 MHz gfx90a rate and the 100 MHz gfx942 rate are measured (this probe and the gfx90a validation), and the 100 MHz gfx1100 rate is in the gfx1100 record (notes line "wall_clock64() runs at a constant 100 MHz").
 
 Still owed for this round: the nvcc compile of the CUDA path at `f5b1b521` on an NVIDIA host (this host has no nvcc), and revalidation on every platform at `f5b1b521`.
+
+## Validation 2026-12-04 (c) (linux-gfx1201, revalidate, fix round, tip `f5b1b521` on moat-fix-293)
+
+RESULT: **completed** at `f5b1b521a111d08037e7a23a760c124c7ae482dd`. Every binary upstream's `run_tests.sh` runs was run, plus the Python suite through the real runner. Every remaining failure is a documented family: the copy-race members (CVCUDA/CV-CUDA#309), GammaContrast `d1d45083`, and the two cudatools clusters. No new finding. Full run, no carry-forward: `classify 122417f9 f5b1b521` -> `mixed` (the Python test helper); this GPU reports `hipDeviceAttributeWallClockRate` = 100000 kHz, so the new helper's multiplier is 20 and the generated kernel source equals `122417f9`'s.
+
+Host: AMD Radeon AI PRO R9700 (gfx1201, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher pin; `amd-smi process` idle on all four GPUs at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: TheRock pip SDK 10.2.0 in the job venv over the image's 10.1 links (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1201==10.2.0`, index `https://stable.repo.amd.com/rocm/whl-next/`), HIP 7.17.26434, `ROCM_PATH=$(rocm-sdk path --root)`. Fresh fork clone (`GIT_LFS_SKIP_SMUDGE=1 git clone --branch moat-fix-293 ...`) at `f5b1b521`; local `main` = `upstream/main` (`3c06df7f`). Nothing pushed to the fork.
+
+### Build
+Job venv: `numpy==2.4.6 nanobind==3.0.1 Cython==3.2.9 fastrlock 'scipy>=1.15,<1.17'` installed before CuPy. googletest v1.14.0 prefix and the CuPy v14.2.0 source tree (already built against ROCm 10.2 and numpy 2.4.6) copied from the previous gfx1201 job, then `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx1201 CUPY_NUM_BUILD_JOBS=24 ROCM_HOME=$ROCM_PATH $FLEET_VENV/bin/python -m pip install --no-build-isolation -v .` -> rc=0. Smoke: `cupy 14.2.0, numpy 2.4.6, is_hip=True, gcnArchName gfx1201`, `arange(1000).sum()` = 499500. Environment: `PATH=$FLEET_VENV/bin:$ROCM_PATH/bin:$PATH`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`, `CMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix"`, `MOAT_PYTHON=/opt/python-3.11-venv/bin/python3` for `timeit.sh`. Configure as in "Validation 2026-12-04 (b)" (gfx1201), from an empty directory:
+```
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j24    # rc=0, 406/406, 0 errors
+```
+
+### C++ (the `run_tests.sh` list, each `NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA test -- build-hip/bin/<binary>`)
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e, the test's own), 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188 run: 1178 passed, 10 failed (documented residuals)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7926 passed, 18 skipped, 23 failed, 426 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs, same counts) + 1/1, rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,11,12,15,17,19}.correct_shift` (pageable-async fixture race; `/15` is new to this platform's list, the set varies run to run) and `TypeTraitsMakeTypeVectorTest/3` (char vs signed char). `AMD_SERIALIZE_COPY=3 nvcv_test_cudatools_system --gtest_filter='InterpolationVarShapeWrapTest*'` -> 21/21.
+- cvcuda_test_system: the OSD/BndBox/BoxBlur group passes (135 `OK` lines match the names). The 23 failures: `OpColorTwistPlanarVarShape/{0,1,2,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpPadAndStackF16.correct_output/{13201701,2a17f1d7,30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a,c7767b43}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,524fa942,69fb71be,733015be,7ad6e0fc,86eb4c90,8ba5f8fc,b42abf91,bed91630}` (copy race, #309; `b6ce2c6a` is in the gfx942 record) and `_/OpGammaContrast.varshape_correct_output/d1d45083`. Copies forced synchronous with the usual filter (`AMD_SERIALIZE_COPY=3 cvcuda_test_system --gtest_filter='OpColorTwistPlanarVarShape*:OpPadAndStack.integer_planar_interleaved_parity:*OpPadAndStackPlanar.varshape_matches_interleaved*:*OpPadAndStackF16.correct_output*:*OpGammaContrast.varshape_correct_output*'`) -> 55/56, only GammaContrast d1d45083 fails, as in every record.
+
+### Python
+```
+NVCV_LEAK_DETECTION=abort FORCE_PYTHON_TESTS=1 utils/timeit.sh CV-CUDA test -- build-hip/bin/run_tests.sh cvcuda,python
+    # cvcuda_test_python: 13365 passed, 450 skipped, 0 failed, 160 s, rc=0
+python -m pytest -q -p no:cacheprovider --flake-finder --flake-runs=40 tests/cvcuda/python/test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer
+    # 40 passed (cwd agent_space/pyrun, CVCUDA_VERSION=0.19.0, PYTHONPATH=build-hip/python3:tests/cvcuda/python)
+python -m pytest -q tests/cvcuda/python/test_cache_varshape_pending.py::test_shared_snapshot_survives_deferred_owner_retirement --durations=3
+    # 1 passed, 5.7 s call (the spin-dependent test F4 was about; same duration as gfx90a after f5b1b521)
+```
+- `test_rebound_image_wrapper_reports_current_buffer` (deferral `cvcuda-tensor-from-image-drops-producer-stream`) still not seen to fail on gfx1201 (full run plus 40/40). Timing race, not immunity.
+- Skips: torch/torchvision absent, free-threaded ABI, two-GPU cases (450, as on every platform).
+
+### Other gates
+- CUDA no-regression: not run here (no CUDA toolkit on this host). Still owed at `f5b1b521` on the nvcc host; the delta is a Python test helper whose CUDA branch returns early, so nothing new reaches nvcc.
+- Jargon: `python3 utils/jargon.py --port CV-CUDA` -> only the known published `b623dffa` hit.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" present.
+- Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `f5b1b521`.
+
+State: linux-gfx1201 -> `completed` at `f5b1b521`.

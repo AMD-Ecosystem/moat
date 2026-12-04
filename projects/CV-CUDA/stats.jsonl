@@ -312,3 +312,17 @@
 {"kind":"phase","ts":"2026-12-04T23:09:31Z","phase":"test","seconds":241.906,"exit":0,"cmd":"bash projects/CV-CUDA/src/build-hip/bin/run_tests.sh cvcuda,python"}
 {"kind":"session","ts":"2026-12-04T23:14:23Z","epoch":1796426063.004673,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-04T23:16:13Z","epoch":1796426173.217598,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T23:24:26Z","epoch":1796426666.558196,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-04T23:29:45Z","phase":"compile","seconds":150.782,"exit":0,"cmd":"cmake --build projects/CV-CUDA/src/build-hip -j24"}
+{"kind":"phase","ts":"2026-12-04T23:30:04Z","phase":"test","seconds":2.083,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_cuda_architecture_policy"}
+{"kind":"phase","ts":"2026-12-04T23:30:05Z","phase":"test","seconds":1.353,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_package_config"}
+{"kind":"phase","ts":"2026-12-04T23:30:07Z","phase":"test","seconds":1.611,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_system"}
+{"kind":"phase","ts":"2026-12-04T23:30:07Z","phase":"test","seconds":0.073,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_system_version_commit"}
+{"kind":"phase","ts":"2026-12-04T23:30:08Z","phase":"test","seconds":0.577,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_unit"}
+{"kind":"phase","ts":"2026-12-04T23:30:09Z","phase":"test","seconds":1.769,"exit":1,"cmd":"projects/CV-CUDA/src/build-hip/bin/nvcv_test_cudatools_system"}
+{"kind":"phase","ts":"2026-12-04T23:30:10Z","phase":"test","seconds":0.44,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system_smoke"}
+{"kind":"phase","ts":"2026-12-04T23:37:16Z","phase":"test","seconds":426.419,"exit":1,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system"}
+{"kind":"phase","ts":"2026-12-04T23:40:03Z","phase":"test","seconds":166.562,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system_hqresize_env"}
+{"kind":"phase","ts":"2026-12-04T23:40:04Z","phase":"test","seconds":1.096,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_unit"}
+{"kind":"phase","ts":"2026-12-04T23:43:06Z","phase":"test","seconds":161.604,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/run_tests.sh cvcuda,python"}
+{"kind":"session","ts":"2026-12-04T23:44:17Z","epoch":1796427857.755247,"event":"end","platform":"linux-gfx1201"}
