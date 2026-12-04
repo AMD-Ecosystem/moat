@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-12-04T16:44:19Z",
+  "updated_at": "2026-12-04T16:44:46Z",
   "head_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
   "depends_on": [
     "warp-1.14"
@@ -290,7 +290,8 @@
     "approved_by": "jeffdaily",
     "at": "2026-12-04T16:44:19Z",
     "version": "1.15.0",
-    "rev": 0
+    "rev": 0,
+    "review_closed_at": "2026-12-04T16:44:46Z"
   },
   "published_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f"
 }
