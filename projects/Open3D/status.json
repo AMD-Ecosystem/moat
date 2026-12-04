@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T18:09:10Z",
+  "updated_at": "2026-12-04T18:09:58Z",
   "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -199,5 +199,12 @@
     "at": "2026-12-04T18:09:10Z"
   },
   "reviewed_sha": "bee3129d781a008015e6d70afd98b85789270c10",
-  "porting": null
+  "porting": null,
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-04T18:02:29Z",
+    "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
+    "content_sha256": "8442280f69cd176b96c5ecca181ed7f5cf257489a4122f83ce937f390006c734",
+    "review_pr": "https://github.com/AMD-Ecosystem/Open3D/pull/1"
+  }
 }
