@@ -103,7 +103,7 @@ What the port does (1 sentence), then the verdict.
 [Problems only -- wrong strategy, mis-hipified symbols, broken kernels]
 
 ### Fault Classes
-[Problems only -- any entry of the `cuda-to-rocm` index: wavefront width, memory and stream lifetime, textures, numerics, macros and headers, library gaps]
+[Problems only -- any entry of the `cuda-to-rocm` reference files, such as wavefront width, memory and stream lifetime, textures, numerics, macros and headers, library gaps]
 
 ### Minimal Footprint
 [Problems only -- host C++ touched needlessly, files renamed instead of LANGUAGE HIP, unguarded divergence, NVIDIA build broken]
