@@ -6,3 +6,4 @@
 {"kind":"phase","ts":"2026-12-04T07:34:29Z","phase":"test","seconds":114.227,"exit":0,"cmd":"agent_space/test_src.sh"}
 {"kind":"phase","ts":"2026-12-04T07:38:26Z","phase":"compile","seconds":196.847,"exit":1,"cmd":"agent_space/build_src.sh ON"}
 {"kind":"phase","ts":"2026-12-04T07:40:37Z","phase":"test","seconds":130.706,"exit":0,"cmd":"agent_space/test_src.sh"}
+{"kind":"session","ts":"2026-12-04T08:59:47Z","epoch":1796374787.527022,"event":"end","platform":"linux-gfx90a"}
