@@ -2436,3 +2436,27 @@ Wave32: this is the first wave32 run at this head. Upstream's NEP-spin `tile_mas
 - Integrity: `git status --porcelain --untracked-files=no` empty in the clone and `agent_space/dbg`, both at 0bb29e76.
 
 Result: **completed** at 0bb29e76 on linux-gfx1201. The sync review PR draft's Retested part now also names this GPU. Its "Still owed" sentence was left as the porter wrote it; it still lists the nvcc and gfx90a checks, both of which are now recorded.
+
+## Validation 2026-12-03 (windows-gfx1151) -- sync round 3 at 0bb29e76, PASS (subset, by jeff's ruling)
+
+GPU: AMD Radeon 8060S (gfx1151, wave32 APU, 20 CUs), Windows 11, TheRock ROCm SDK 7.14 (`D:/Develop/TheRock/.venv/.../_rocm_sdk_devel`), `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time, single runs. Fresh clone `agent_space/gpumd-win6` at **0bb29e76d332048323622110374fa8a47e4fc88f** (`moat-sync-91287ce`); tracked tree clean (only the staged runtime DLLs untracked). Nothing pushed.
+
+### Build
+    cd src; mingw32-make -f makefile.hip gpumd nep tb HIP_ARCH=gfx1151 LDFLAGS="-L<rocm>/lib" CC="<rocm>/bin/hipcc.exe" CFLAGS="-O3 --offload-arch=gfx1151 -DUSE_HIP -std=c++17" -j8 -k
+Completed ("The gpumd executable is successfully compiled!"). TheRock amdhip64_7.dll, amd_comgr.dll, hiprtc0714.dll, hiprtc-builtins0714.dll and rocm_kpack.dll staged next to the executables in `src/`.
+
+### Bugcheck during the first attempt (same build, 2026-12-03 16:48)
+The first validator run executed the FULL `tests_pytest/test_replica.py` (20 tests). After test 10 (`test_prd_initial_correlation_and_resume`, PASSED) the laptop bugchecked 0x19C (WIN32K_POWER_WATCHDOG_TIMEOUT) and rebooted; the next test's name was not flushed, so the hanging test is unknown (alphabetical candidates: `test_prd_initial_exits_are_counted_without_acceleration`, `test_qnep_comments_and_restart_solver_validation`, `test_qnep_large_box_concurrent_resume`, ...). Tests 1-10 passed before it, including both batched-vs-per-slot tests. jeff ruled afterwards: only the subset that passed on this laptop before (2026-11-10) is run here. Nothing was recorded from that attempt.
+
+### Tests (real gfx1151)
+- Replica subset, from `tests_pytest/`: `python -m pytest test_replica.py -k test_batched_matches_per_slot -v` -> **2 passed** (prd, remd), 6.6 s. (`test_split_resume_is_exact`, in the 2026-11-10 subset, no longer exists after the sync: upstream reorganized the replica tests into `tests_pytest/`.) Each test runs 20 + 2x40 MD steps; no host repeat loop.
+- Regression harness, self-comparison: `python tests_regression/run_regression.py --repo-root <clone> --suite full --baseline src/gpumd.exe --candidate src/gpumd.exe --baseline-nep src/nep.exe --candidate-nep src/nep.exe --program gpumd --timeout-scale 3 --case neighbor_alias_aliased --case neighbor_alias_control --case nve --case nvt_ber --case nvt_nhc --case npt_ber_iso --case nvt_mttk` -> **7 passed, 0 failed**, relation neighbor_alias_translation_invariance PASS. The 2026-11-10 set also had `ilp_nep_cutoff_below_nep`; it was dropped in this sync round because upstream now carries the ILP_NEP fix.
+- No hang, fault or 719 in this run.
+
+### Not covered on Windows at this head
+The other 18 replica tests (one of tests 11-20 is believed to have hung the GPU; see above) and the NEP/pytest suites. Linux gfx942, gfx90a and gfx1201 ran the full suites at this head.
+
+### Gates
+CUDA: nvcc 12.8 compile recorded at 0bb29e76 (mi355). Integrity: `git status --porcelain --untracked-files=no` empty. Docs unchanged in this round.
+
+State: windows-gfx1151 -> `completed` at 0bb29e76 (subset run, as ruled).
