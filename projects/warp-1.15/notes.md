@@ -5995,3 +5995,29 @@ Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB), sta
 
 ### Cleanup
 `git clean -fdx` in `projects/warp-1.15/src` (build outputs, `warp/bin/`, caches), tracked tree clean at `2f71adb7`; kernel caches `agent_space/cf/cache-*` removed by `run.sh` after each run. The wheel stays installed in `$FLEET_VENV`; wheel, logs and probes stay in `agent_space/cf/`.
+
+## Validation 2026-12-04 (windows-gfx1151): 2f71adb7, reruns
+
+Validator on the gfx1151 laptop (Radeon 8060S APU, Windows 11), fork `release/1.15.0.amd0` at `2f71adb742f4ec147f9b86987bad4acfdb30202f`, requested by jeff Daily, permitted unattended; reruns owed by "Porting session 20" and ruling 5. Scope: the two files that failed at 5f4ca527 and the two held 2^31-block tests, from a wheel of this head. The rest of the round (build, loadcheck, C++ examples, 180-file suite, OpenGL, jargon) carries from "Validation 2026-12-03 (windows-gfx1151): 5f4ca527": the delta 5f4ca527..2f71adb7 is four commits changing only Python test files (`test_allocator.py`, `test_examples.py`, `test_texture.py` and the dem timeout), so no compiled output differs. Everything under `agent_space/w115win2/`, TEMP/TMP there; fresh clone with LFS (`git lfs fsck` OK, `git status --porcelain` empty after build and tests). TdrDelay and TdrDdiDelay 0x3c (60 s) before the large-launch tests; Display 4101 count 0 at baseline and after every step; no crash, no reboot. Python 3.12.10, MSVC 14.44, ROCm 10.2.0 Windows wheels. Every GPU run its own process, `ulimit -c 0`, fresh kernel cache, progress.log line before each.
+
+### Step 1: build, wheel, loadcheck
+- `git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp`, `git lfs pull`; HEAD `2f71adb7`.
+- `python build_lib.py -j 8` (build venv `warp-win/venv` first on PATH), under `utils/timeit.sh warp-1.15 compile`: "Warp build succeeded", **1305 s**. warp.dll 25,236,480 bytes, warp-clang.dll 47,635,968.
+- `python -m build --wheel -C--build-option=-Pwindows-x86_64 --outdir dist` from a venv holding only `build`: `warp_lang-1.15.0+rocm10.2.0-py3-none-win_amd64.whl`, **34,105,789 bytes, sha256 `e9b0963078797cd2a9c50533e41b33a987d6d0f1ef0483bd0fba7eb12acb891a`**, 572 members, `warp/bin/warp.dll.rocm` = `'\n10.2.0\n'`. Kept at `agent_space/w115win2/dist/`.
+- Clean venv, `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple` (numpy 2.5.5, rocm and rocm-sdk-core 10.2.0; no torch, usd-core or pillow in this venv). `loadcheck.py` from outside the tree, no PYTHONPATH: "Warp 1.15.0+rocm10.2.0, ROCm 10.2, HIP runtime 7.17", `cuda:0` AMD Radeon(TM) 8060S Graphics (105 GiB, gfx1151, mempool enabled); `amdhip64_7.dll`, `amd_comgr.dll`, `hiprtc0717.dll` from `tv\Lib\site-packages\_rocm_sdk_core\bin`; kernel result `gfx1151 [0.0, 2.0, ..., 14.0]`; alloc cache True.
+
+### Step 2: the two files from the installed wheel (`python -m warp.tests -s autodetect -p <file> -m 2`, timeout 900)
+- `test_allocator.py`: **Ran 25, OK (skipped=6)**, 3 s. `test_managed_allocator_failure_uses_native_error_only` now passes (skip guard). Skips: two managed-memory tests "cuda:0 does not support CUDA managed memory" (the failure test, a third, is guarded the same way), rmm not installed, `test_torch_caching_allocator` "No suitable devices" (no torch in this venv), two "Multi-GPU not available".
+- `cuda/test_texture.py`: **Ran 139, OK (skipped=1, `test_texture_interop_requires_hardware`)**, 9 s; `test_texture_mipmap_matches_cpu_cuda_0` ok (all six subtests; the three LINEAR ones failed at 5f4ca527). Both files were run twice (once plain, once under `utils/timeit.sh warp-1.15 test`), identical.
+- **Mipmap tolerance used here: 2e-2.** Probe `run/probe.py` (the test function called directly, `Texture.id` and `assert_allclose` wrapped): all six subtests (1D/2D/3D x CLOSEST/LINEAR) read handle bit 0 = 0 (hardware sampler), `atol=0.02`; max abs differences 6e-8 / 0.01232 (1D CLOSEST/LINEAR), 6e-8 / 0.01465 (2D), 1.2e-7 / 0.01127 (3D). The LINEAR maxima are the 5f4ca527 values, so the hardware quantizes the same and 1e-2 would still fail; no texture falls back to software on this device.
+
+### Step 3: ruling 5, `test_large.py`, each alone, timeout 300
+- `-k test_large_dim_lean_3d_cuda_0`: rc=0, **wall 5.2 s** (test body 2.5 s), OK.
+- `-k test_set_dim_lean_3d_cuda_0`: rc=0, **wall 2.6 s** (test body 1.7 s), OK.
+- No TDR (Display 4101 stayed 0), no HIP error line, no hang. 2^31 one-thread workgroups dispatch in about 2 s on this APU.
+
+### Step 4: jargon
+`python utils/jargon.py -C <clone> --commits origin/release-1.15..HEAD` and `--diff origin/release-1.15..HEAD`: both "jargon: clean". CUDA gate and documentation: not run here (no CUDA toolkit; documentation owned by the Linux rounds).
+
+### Verdict
+windows-gfx1151 completed at 2f71adb7: the two files that failed pass, both held tests pass, and the carried parts passed at 5f4ca527 over a test-only delta. Cleanup: clone, venvs and kernel caches removed; wheel and logs kept.
