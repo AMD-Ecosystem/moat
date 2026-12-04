@@ -5877,3 +5877,43 @@ Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`, `"cud
 
 ### Cleanup
 `projects/warp-1.15/src` build outputs removed (`git clean -fdx`, tracked tree clean at `2f71adb7`); kernel caches and the two `bin` copies under `agent_space/cf/` removed; wheel, logs and probes stay in `agent_space/cf/`. Started PIDs: only foreground `timeit.sh` runs, all exited.
+## Carry-forward 2026-12-04 (linux-gfx1201): 5f4ca527..2f71adb7
+
+Requested by jeff Daily. One AMD Radeon AI PRO R9700 (gfx1201, wave32, 32 GiB). The dispatcher pin `HIP_VISIBLE_DEVICES=1` was kept. No lock taken. `amd-smi process` showed no process on any of the four GPUs before every run (logged at the top of each log) and after the last. `ulimit -c 0` on every GPU run. Nothing changed in the fork; no GitHub write.
+
+**Result: carried forward (`binary-equiv --host-checked`) to `2f71adb7`.** The delta is test-only, the native library builds to the same gfx1201 device code, and the three touched test files pass on this platform.
+
+### Delta
+- `git diff --stat 5f4ca527 2f71adb7`: `warp/tests/cuda/test_texture.py` +9/-2, `warp/tests/test_allocator.py` +2, `warp/tests/test_examples.py` +8/-1 (four commits: `f5fb1d15`, `3c70e2ea`, `3bd30a32`, `2f71adb7`). Read in full; it matches the session 20/21 descriptions. `git diff --quiet 5f4ca527 2f71adb7 -- warp/native build_lib.py warp/_src setup.py pyproject.toml warp/build_dll.py` is clean, and every changed path is under `warp/tests/`. `classify`: `class=mixed arch_independent=False inert=False` (token counts differ in all three files).
+
+### Build (fresh clone with LFS, ROCm 10.2)
+- `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, checkout `2f71adb742f4ec147f9b86987bad4acfdb30202f`, git-lfs `pre-push` removed, `moatlib.py protect-fork warp-1.15`, `git lfs install --local --skip-repo && git lfs pull`, 67 LFS files, `git lfs fsck` OK, local `release-1.15` fetched.
+- `$FLEET_VENV` (Python 3.11.17) moved from 10.1.0: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx1201]==10.2.0" "torch[device-gfx1201]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build jinja2 wheel setuptools`, `rocm-sdk init`, `rocm_sdk version` 10.2.0.
+- Under `utils/timeit.sh warp-1.15 compile`:
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1201 --no-rocm-rpath -j 24   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/agent_space/cf/wheel
+  ```
+  16 HIP compiles, all `--offload-arch=gfx1201`, 126 warnings (same count as at `5f4ca527`). `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,282,745 bytes, sha256 `f39b116a12aedc1e0386c34b8ce82def12670831ffeca718be73575e9942a7b1` (host build, not a release asset). Installed with `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`; installed `warp.so` equals the build's (sha256 `79736b0637aa30ce...`), `warp.so.rocm` reads `10.2.0`, and the installed copies of the three test files match the tree (`cmp`).
+
+### Build comparison against 5f4ca527 (same host, same venv, same command)
+- `build_lib.py` at `5f4ca527` in a local clone (`<job>/agent_space/cf/old`), then `python3 utils/codeobj_diff.py <old>/warp/bin <new>/warp/bin`: `warp-clang.so: identical`, `warp.so: indeterminate (device-code extraction failed)`. The reader does not unpack compressed bundles, and warp builds with `--offload-compress`. `warp-clang.so` is byte-identical (sha256 `76e1fb16...` both).
+- By hand: `.hip_fatbin` was dumped with `llvm-objcopy --dump-section`, split at the 13 `CCOB` bundle headers, and each bundle unbundled with the SDK's `clang-offload-bundler --type=o --unbundle` (gfx1201 target). All 13 code object pairs have equal sizes. Their bytes differ, but `llvm-objdump -d --no-show-raw-insn` and `llvm-nm` are identical in all 13 once `__hip_cuid_<hash>` is normalized. That symbol is HIP's per-TU id, and it is derived from the source path (`.../cf/old/...` against `projects/warp-1.15/src/...`). Host `.rodata` is identical and host `.text` has the same size (0x4b4212). `.text`/`.data` bytes differ, consistent with the cuid and fatbin-size shift. No native source changed in the delta, so nothing else can differ. The old build tree was deleted afterwards.
+
+### Runs (installed wheel, cwd `<job>/agent_space/cf/run` outside the source tree, `python -I`, fresh `WARP_CACHE_PATH` each, each under `utils/timeit.sh warp-1.15 test`)
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_allocator.py` | **Ran 25, OK (skipped=3)**: rmm not installed, two "Multi-GPU not available". `test_managed_allocator_failure_uses_native_error_only` ran and passed (managed memory supported here, so the new skip does not fire). |
+| `python -m warp.tests -s autodetect -p test_texture.py` | **Ran 139, OK (skipped=1)**: `test_texture_interop_requires_hardware`, "No suitable devices". `test_texture_mipmap_matches_cpu_cuda_0`, `test_texture_closest_wrap_seam_cuda_0` and every other mipmap test pass. |
+| probe `agent_space/cf/run/probe_tex.py` (`test_texture_mipmap_matches_cpu_cuda_0` run through unittest; `np.testing.assert_allclose` and `Texture.id` wrapped to print to stderr) | Device flags: `is_hip`, `is_texture_hardware_supported` and `is_texture3d_hardware_supported` all True. All six subtests (1D/2D/3D x CLOSEST/LINEAR): handle bit 0 = 0 (hardware-sampled), **atol 0.02 (the 2e-2 branch)**, max difference 5.96e-8 (1D, 2D) and 1.19e-7 (3D). Ran 1, OK. A first version of the probe printed to stdout, and the test's `CheckOutput` failed on those prints ("Unexpected output"). That was a probe artifact; the six assertions themselves passed in both versions. |
+| `python -m warp.tests -s autodetect -k example_dem -k example_diffray` | **Ran 4, OK (76.5 s)**: `core.example_dem` and `optim.example_diffray` on cpu and cuda_0. |
+| probe `agent_space/cf/run/probe_timeout.py` (the same four tests with `subprocess.run` in `warp.tests.test_examples` wrapped to print `timeout`) | dem cpu **600**, dem cuda:0 **1200**, diffray cpu **600**, diffray cuda:0 **1200**; Ran 4, OK (87.4 s). |
+
+### Gates
+- `carry-forward warp-1.15 linux-gfx1201 2f71adb742f4ec147f9b86987bad4acfdb30202f binary-equiv --host-checked "test-only delta read (...), native and host code unchanged, gfx1201 device ISA identical modulo path-derived __hip_cuid_; the three touched files pass on this platform"`, which returned `carried forward -> 2f71adb7 (binary-equiv)`.
+- CUDA no-regression gate: not repeated. This is a carry-forward, and the delta changes no native code ("CUDA compile check (mi355), 83e92257" still covers it).
+- `python3 utils/jargon.py --port warp-1.15`: clean.
+- Integrity: `git status --porcelain --untracked-files=no` in the clone is empty, and HEAD is `2f71adb7`.
+
+### Cleanup
+Started PIDs (`agent_space/cf/pids.txt`: 329263, 329845, 330008, 330104, 330191, 330887) all exited on their own, and nothing was killed. Kernel caches were removed after each run. The `5f4ca527` build tree and the extracted bundles were deleted, and the `projects/warp-1.15/src` build outputs were removed with `git clean -fdx` (tracked tree clean at `2f71adb7`).
