@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-23T14:02:30Z",
-  "updated_at": "2026-11-24T01:55:31Z",
+  "updated_at": "2026-12-04T00:20:07Z",
   "head_sha": "d7d363b99c462653d97ea76a54182e7f58077b38",
   "depends_on": [
     "visionaray"
@@ -153,6 +153,29 @@
         "first_session_at": null,
         "last_session_at": null
       }
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "d7d363b99c462653d97ea76a54182e7f58077b38",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-04T00:20:07Z",
+      "updated_at": "2026-12-04T00:20:07Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed"
     }
   },
   "published_sha": "1b6b35a8115e27f1facba0e5db6b1c061086590c",

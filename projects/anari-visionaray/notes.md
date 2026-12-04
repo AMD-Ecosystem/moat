@@ -1874,3 +1874,37 @@ Warnings: the normalized multisets (paths, line numbers, nvcc temp names) are id
 The two commits are invisible to the CUDA build, shown on preprocessed source. Every TU in compile_commands.json (116: 108 host-compiler TUs of both libraries, and the 8 `.cu` TUs) was preprocessed on the 6f1e7937 and d7d363b9 trees, configured identically with the + sm_80 flags: `g++ -E` for host TUs, and for each `.cu` the gcc `-E` steps of `nvcc -dryrun --keep` (host `.cpp4.ii`, device `compute_52.cpp1.ii` and `compute_80.cpp1.ii`), 132 outputs per tree. After stripping line markers and the tree path, 94 are byte-identical and 38 differ only in whitespace; with whitespace collapsed all 132 are token-identical. The 38 are the TUs that include renderer/common.h, and the only textual change is the line break d7d363b introduced in the `sampleLight` declaration (`inline LightSample sampleLight(` became `inline` and `LightSample sampleLight(` on two lines, parameters re-indented): under CUDA, host and device, `sampleLight` stays plain `inline`. The DeviceArray.h change leaves no trace: no CUDA-build TU contains `hipMalloc` or `hipHostMalloc`, and the CUDA arm still preprocesses to `cudaHostAlloc(&devicePtr, n*sizeof(T), 0x00)`.
 
 Result: PASS at d7d363b9. The port adds no nvcc error or warning over upstream c1aa91b, and the CUDA and CPU builds compile token-identical source to 6f1e7937, so the 2026-11-23 CUDA result carries over unchanged. No platform state was changed and nothing was pushed to the fork.
+
+## Validation 2026-12-03 (windows-gfx1151, validator) -- PASS at d7d363b9
+
+First windows-gfx1151 validation. Head d7d363b99c462653d97ea76a54182e7f58077b38 (moat-fix-10), built from a detached clone of AMD-Ecosystem/anari-visionaray under agent_space/av-w1151 (status clean). GPU: AMD Radeon 8060S (gfx1151, wave32), HIP_VISIBLE_DEVICES=0, TheRock pip SDK 7.14.0a20260612 (D:/Develop/TheRock/.venv, clang++ as C, CXX and HIP compiler, MSVC 14.44 for the CRT, Ninja, CMake 3.31.0). Runtime DLLs (amdhip64_7, amd_comgr, hiprtc, rocm_kpack) staged next to the exe with rocm_stage_runtime.
+
+Deps (same recipe as the linux-gfx1201 section, Windows spelling, no source change needed): ANARI-SDK next_release @ 47b22af, visionaray master @ 99d4829c plus the 2-line hip_bvh.h assign_indices fix (lines 214 and 231, cuda_index_bvh -> hip_index_bvh, cuda_bvh -> hip_bvh). Configure lines, with R=<_rocm_sdk_devel> and the same -DCMAKE_C_COMPILER/-DCMAKE_CXX_COMPILER/-DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang(++).exe -G Ninja on each:
+```
+cmake -S ANARI-SDK -B ANARI_build -DCMAKE_INSTALL_PREFIX=$W/anari-install -DCMAKE_BUILD_TYPE=Release -DBUILD_EXAMPLES=OFF -DBUILD_VIEWER=OFF -DBUILD_HELIDE_DEVICE=OFF -DINSTALL_VIEWER_LIBRARY=OFF -DBUILD_TESTING=OFF
+cmake -S visionaray -B visionaray_build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$W/visionaray-install -DVSNRAY_ENABLE_HIP=ON -DVSNRAY_ENABLE_CUDA=OFF -DVSNRAY_ENABLE_COMMON=OFF -DVSNRAY_ENABLE_VIEWER=OFF -DVSNRAY_ENABLE_EXAMPLES=OFF -DVSNRAY_ENABLE_UNITTESTS=OFF -DVSNRAY_ENABLE_TBB=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1151 -DCMAKE_PREFIX_PATH=$R
+cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DANARI_VISIONARAY_ENABLE_HIP=ON -DANARI_VISIONARAY_ENABLE_CUDA=OFF -DANARI_VISIONARAY_ENABLE_NANOVDB=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 -DCMAKE_INSTALL_PREFIX=$W/build/install "-DCMAKE_PREFIX_PATH=$W/visionaray-install;$W/anari-install;$R"
+utils/timeit.sh anari-visionaray compile -- cmake --build $W/build -j8   # 0 errors; then --target install
+```
+Both libraries built (anari_library_visionaray.dll, anari_library_visionaray_hip.dll) with no Windows workaround: the `__lzcnt` risk noted in the linux-gfx1201 section did not materialize. No toolchain workaround was needed beyond the visionaray hip_bvh.h fix that every host already needs.
+
+Harness: committed gpu_tests/anari_validate.cpp unchanged. gpu_tests/run_all.sh is POSIX-only (c++, ulimit, rpath), so the same loop was run through a scratch Windows copy (agent_space/av-w1151/run_win.sh: clang++ -lanari, DLLs beside the exe, ANARI_LIBRARY_PATH, same scene list and per-process timeout). Laptop-safety deviations from the committed defaults: RUNS=3 (default 8), TIMEOUT=90, one process at a time. Command: `RUNS=3 TIMEOUT=90 utils/timeit.sh anari-visionaray test -- bash run_win.sh`. Result: `TOTAL: 0 failing cases`, 12/12 (6 scenes x pathtrace and raycast), ~10 s total, no hang (including raycast lit surface).
+
+| renderer / scene | HIP nonzero / distinct | CPU nonzero / distinct | meanAbsDiff |
+|---|---|---|---|
+| pathtrace volume-nearest | 2071 / 511 | 1929 / 279 | 2.617 |
+| pathtrace volume-linear | 2086 / 711 | 1925 / 408 | 2.628 |
+| pathtrace nanovdb-nearest | 6265 / 1597 | 7076 / 799 | 7.534 |
+| pathtrace nanovdb-linear | 6232 / 2089 | 7020 / 1133 | 7.489 |
+| pathtrace gaussian-splat | 9417 / 1805 | n/a | -- |
+| pathtrace surface | 10577 / 10162 | 10581 / 10151 | 0.470 |
+| raycast volume-nearest | 9099 / 2701 | 9102 / 943 | 1.756 |
+| raycast volume-linear | 8996 / 961 | 8995 / 330 | 1.728 |
+| raycast nanovdb-nearest | 15180 / 4526 | 15180 / 825 | 16.473 |
+| raycast nanovdb-linear | 15011 / 6146 | 15011 / 694 | 15.645 |
+| raycast gaussian-splat | 25001 / 18125 | n/a | -- |
+| raycast surface (lit) | 10585 / 10577 | 10585 / 10577 | 0.000 |
+
+All counts match the linux-gfx1201 / gfx90a records at d7d363b9 within +-1 distinct colour or a few pixels. Difference from those records: the pathtrace HIP runs were not pixel-identical run to run here (identical=1/3 for every pathtrace scene; raycast 3/3), whereas the linux-gfx1201 record has 8/8. The differences are a few pixels (e.g. 510 vs 511 distinct); identity is printed, not gated, and no investigation was made. linear structured volumes pass here (they fault only on gfx90a).
+
+Gates not rerun: CUDA compile check recorded at this head in the section above (mi355, nvcc 12.8); the host has no NVIDIA toolkit run here. jargon.py needs a fork clone under the project folder, which this run did not create; it was clean at d7d363b9 in the linux-gfx1201 validation and the tree is identical. Nothing was pushed to the fork.

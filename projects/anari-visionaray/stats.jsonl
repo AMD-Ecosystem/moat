@@ -133,3 +133,8 @@
 {"kind":"phase","ts":"2026-11-24T01:54:23Z","phase":"compile","seconds":546.48,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261123-174218-val-anari-d7d-gfx90a-prompt/build -j42"}
 {"kind":"phase","ts":"2026-11-24T01:54:52Z","phase":"test","seconds":15.34,"exit":1,"cmd":"bash projects/anari-visionaray/gpu_tests/run_all.sh /var/lib/jenkins/fleet/jobs/mi200-20261123-174218-val-anari-d7d-gfx90a-prompt/deps/anari-install /var/lib/jenkins/fleet/jobs/mi200-20261123-174218-val-anari-d7d-gfx90a-prompt/build/install projects/anari-visionaray/src /var/lib/jenkins/fleet/jobs/mi200-20261123-174218-val-anari-d7d-gfx90a-prompt/out-val"}
 {"kind":"session","ts":"2026-11-24T01:56:10Z","epoch":1795485370.961707,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-04T00:11:05Z","epoch":1796343065.076131,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-04T00:18:35Z","phase":"compile","seconds":339.03,"exit":0,"cmd":"cmake --build D:/Develop/moat/agent_space/av-w1151/build -j8"}
+{"kind":"phase","ts":"2026-12-04T00:19:24Z","phase":"test","seconds":18.022,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/av-w1151/run_win.sh"}
+{"kind":"session","ts":"2026-12-04T00:19:58Z","epoch":1796343598.741384,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-04T00:20:08Z","epoch":1796343608.625332,"event":"end","platform":"windows-gfx1151"}
