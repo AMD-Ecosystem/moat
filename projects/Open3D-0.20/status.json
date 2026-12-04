@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "name": "Open3D-0.20",
+  "upstream_url": "https://github.com/isl-org/Open3D",
+  "fork_url": null,
+  "fork_default_branch": "mirror-v0.20",
+  "priority": 0.0,
+  "ext_type": "cmake",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-04T06:29:08Z",
+  "updated_at": "2026-12-04T06:29:08Z",
+  "head_sha": null,
+  "depends_on": [],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
