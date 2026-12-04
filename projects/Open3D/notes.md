@@ -1743,3 +1743,79 @@ Make the documented Windows command configure again on the default shared build 
 
 ### Suggestion for jeff (fix review PR draft; not applied to the draft above)
 Once the build recipe is fixed and this arch passes, add to "Validation at dfcc69222": "AMD Radeon 8060S (gfx1151, wave32, Windows), ROCm 7.14: the same four test sets give 521 pass with the same two failures (KnnSearchHighDimParityCPU 0.833); the 19 GPU HashMap/VoxelBlockGrid tests pass, one process each, no hang." And change the "Owed" bullet to name only the nvcc compile; and in "Upstream reply" "Tested on an AMD Instinct MI250X and an AMD Radeon Pro W7800 with ROCm 10.2" could become "... and an AMD Radeon 8060S on Windows". Do not add the Windows line until a build recipe that the documented command reproduces has passed; right now the Windows evidence rests on a local CMake edit.
+
+## Porter round 2026-12-03 (windows-gfx1151) -- documented Windows build moves to clang-cl
+
+jeff's ruling (2026-12-03): in this fix round (moat-fix-7509, open PR isl-org/Open3D#7509), move the documented Windows build to clang-cl for C, C++ and HIP (CMake >= 4.3) with Open3D's bundled TBB (no USE_SYSTEM_TBB), on upstream's shared-library default. This answers the windows-gfx1151 validation-failed at dfcc69222 (system TBB + shared default cannot configure). Round in progress; results below.
+
+New commits on moat-fix-7509 (pushed plainly, fast-forward dfcc69222..bee3129d7; moat-port untouched at 50bb2505b; `pr-state` = open; fork pre-push hook v6 present):
+
+- `7d12cd731` `Support clang-cl in the Windows build flags` (no prefix; shared CMake, names no HIP): skip `/MP` for clang-cl (Open3DSetGlobalProperties.cmake; CMake sets MSVC for clang-cl, and clang-cl's "argument unused: /MP" fails under -Werror); clang-cl gets `/W4 /WX` instead of `-Wall -Wextra -Werror` (Open3DShowAndAbortOnWarning.cmake; clang-cl reads -Wall as /Wall = -Weverything); `-DCMAKE_NINJA_CMCLDEPS_RC=OFF` appended to ExternalProject_CMAKE_ARGS for clang-cl (find_dependencies.cmake). Guards: `CMAKE_CXX_COMPILER_ID STREQUAL "Clang"` inside the existing `if(MSVC)` for /MP; ID Clang AND frontend MSVC for the warnings and the RC flag (Intel classic, which also has an MSVC frontend, deliberately excluded). MSVC, GNU-driver clang, gcc, AppleClang, nvcc see identical flags.
+- `0037b625d` `[ROCm] Build the Windows HIP port with clang-cl`: the compat header force-include uses `/FI<header>` when CMAKE_HIP_COMPILER_FRONTEND_VARIANT is MSVC (clang-cl ignored `-include` and then failed "cannot specify '/Fo...' when compiling multiple source files" on all 27 HIP TUs); after enable_language(HIP), `if(MSVC AND NOT CMAKE_HIP_STANDARD_LIBRARIES)` copy CMAKE_CXX_STANDARD_LIBRARIES (CMake leaves the HIP list empty for clang-cl, so Open3D.dll, linked as HIP, failed on MessageBoxW/CoInitializeEx/GetOpenFileNameW from tinyfiledialogs and VTK); a FATAL_ERROR "HIP with clang-cl requires CMake 4.3 or newer." before enable_language(HIP) when MSVC and CMake < 4.3 (checked: CMake 3.31.0 stops there with that message).
+- `bee3129d7` `[ROCm] Document the clang-cl Windows HIP build` (new head_sha): docs/compilation.rst Windows HIP paragraph now uses clang-cl for C/CXX/HIP, says CMake 4.3 or newer and why, drops vcpkg, pkg-config, STATIC_WINDOWS_RUNTIME, all USE_SYSTEM_* (TBB included) and BUILD_WEBRTC (default OFF when BUILD_GUI=OFF); run time needs only the ROCm SDK `bin` on PATH.
+
+### Per-dependency choices (all bundled, as upstream's MSVC build)
+
+Every dependency builds from source under clang-cl with the default options; no USE_SYSTEM_* is needed, so none is documented: TBB (bundled, tbb12.dll), assimp (+draco), curl, boringssl (prebuilt download, as upstream), libjpeg-turbo, Embree, ZeroMQ/cppzmq, VTK, UVAtlas/DirectXMath/DirectXHeaders, zlib, libpng, zstd, fmt, jsoncpp, msgpack, nanoflann, PoissonRecon, tinygltf, tinyobjloader, glfw, spz, googletest, MKL (static prebuilt, as upstream Windows), stdgpu (HIP backend, 503c63af). Configure summary: every third-party line "build from source" except filament/imgui/ipp/WebRTC/librealsense (off by the documented options). `dumpbin /dependents`: Open3D.dll -> tbb12, hipblas, hipsolver, amdhip64_7 + system DLLs; tests.exe -> Open3D, tbb12, amdhip64_7 + system DLLs. No vcpkg DLL anywhere, which also removes the vcpkg-gtest include-order hazard of the 2026-12-03 validation (Failure B).
+
+The c8713e747 fixes (assimp/draco patch and the NOMINMAX/_USE_MATH_DEFINES/WIN32 `else()` branch, all `WIN32 AND NOT MSVC`) are inactive under clang-cl (CMake sets MSVC) but kept: they are what the GNU-style clang++ driver on Windows needs, which still works on CMake < 4.3 and others may use. Not removed.
+
+### Build evidence (this host, CPU only, no GPU run)
+
+CMake 4.5.1 (agent_space/cmake451venv), Ninja 1.13.2, TheRock ROCm 7.14 pip SDK clang-cl (AMD clang 23.0.0git), VS 18 toolset 14.50 INCLUDE/LIB (agent_space/o3d_env_cl.sh; no vcpkg, no PKG_CONFIG, HIP_DEVICE_LIB_PATH deliberately unset to prove the docs need nothing else), Strawberry ccache 4.9.1 on PATH (found by Open3D and assimp).
+
+```
+B=agent_space/b4 utils/timeit.sh Open3D compile -- bash agent_space/o3d_cfg_cl.sh   # fresh dir
+#   = cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_{C,CXX,HIP}_COMPILER=$ROCM/lib/llvm/bin/clang-cl.exe
+#     -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 -DCMAKE_PREFIX_PATH=$ROCM
+#     -DBUILD_GUI=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DBUILD_UNIT_TESTS=ON
+B=agent_space/b4 utils/timeit.sh Open3D compile -- bash agent_space/o3d_build_cl.sh Open3D tests   # cmake --build -j 10 -- -k 0
+```
+
+836/836 steps, 0 FAILED, ends "Linking HIP executable bin\tests.exe" (log agent_space/build_b4.log). The last source tweak (adding the ID==Clang guard to the warning switch) landed while b4 was building; a re-run on b4 reconfigured and rebuilt no Open3D object (only ExternalProject stamp steps; build_b4b.log), so the committed tree is the built one. Iteration tree agent_space/b5 found the /FI and HIP-standard-libraries failures in turn.
+
+Remaining warning noise, not errors: bundled Embree passes GNU-style flags to clang-cl (6 x 139 "unknown argument ignored": -std=c++14, -fvisibility=hidden, -fsigned-char, ...) and its -Wall becomes -Weverything (about 1.1M warnings in Embree, 5k in stdgpu, 3.5k in UVAtlas); Open3D's own TUs: 325 `-Wignored-attributes` (dllexport ignored in the amdgcn device pass of HIP TUs) and 95 `-Wunused-value` (nodiscard hipError_t, already demoted). Link: lld-link warns "ignoring unknown argument '--hip-link'" and "'--rtlib=compiler-rt'" from ROCm's hip-lang-config.cmake INTERFACE_LINK_OPTIONS (GNU-driver options reaching lld-link when CMake links HIP with clang-cl); harmless, ROCm-side.
+
+Not verified: no GPU run (the laptop GPU run comes last); no CUDA (nvcc) compile of this delta (the changes are inside WIN32/MSVC/USE_HIP guards, but the standing rule wants an nvcc compile on mi355 before presenting); no MSVC cl.exe build of Open3D (the /MP and warning branches are unchanged for ID MSVC by construction); BUILD_EXAMPLES targets beyond Open3D+tests were configured (default ON) but only Open3D and tests were built.
+
+### Draft CMake issue (NOT filed; for jeff)
+
+Title: Ninja: clang-cl .rc rule fails under a ccache RULE_LAUNCH_COMPILE ("no such file or directory: '/fo'")
+
+> With clang-cl as the C compiler, the Ninja generator, and ccache set as `RULE_LAUNCH_COMPILE` (as projects like assimp do when ccache is found), the `.rc` rule fails: `clang-cl: error: no such file or directory: '/fo'`. The rule runs `ccache cmcldeps RC <src> <dep> <obj> "Note: including file: " <clang-cl> <rc.exe> ... /fo <obj> <src>`; ccache does not recognize cmcldeps, falls back to executing the same command line, and cmcldeps then passes `/fo` through to clang-cl for the preprocessing step instead of rewriting it. The same project builds: without the launcher; with `"${CMAKE_COMMAND} -E env"` as the launcher; with ccache and MSVC `cl.exe`; and with `-DCMAKE_NINJA_CMCLDEPS_RC=OFF`. Running the logged cmcldeps command by hand from cmd.exe (quoted or unquoted clang-cl path) also succeeds, so the failure depends on how ccache re-spawns the command; it may belong to ccache rather than CMake. Tested: CMake 4.5.1, ccache 4.9.1, Ninja 1.13.2, clang-cl 23 (AMD ROCm SDK), Windows 11, VS 2026 toolset 14.50 environment.
+>
+> ```cmake
+> cmake_minimum_required(VERSION 3.24)
+> project(rcrepro LANGUAGES C RC)
+> set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE C:/Strawberry/c/bin/ccache.exe)
+> add_library(r SHARED r.c r.rc)   # r.c: int r(void) { return 1; }
+>                                  # r.rc: #include <winver.h> / VS_VERSION_INFO VERSIONINFO / FILEVERSION 1,0,0,0 / BEGIN / END
+> ```
+> ```
+> cmake -S . -B b -G Ninja -DCMAKE_C_COMPILER=clang-cl && cmake --build b
+> ```
+
+Repro trees: agent_space/rcrepro (no launcher, passes), rcrepro3 (ccache launcher: clang-cl fails, cl passes; ccache log shows "Compiler type: other ... falling back to running the real compiler"), rcrepro4 (`cmake -E env` launcher, passes).
+
+Second draft (same report or separate), title: HIP with clang-cl: CMAKE_HIP_STANDARD_LIBRARIES is empty
+
+> With clang-cl as CMAKE_HIP_COMPILER on Windows, `Platform/Windows-MSVC.cmake` sets `CMAKE_C_STANDARD_LIBRARIES_INIT` and copies it to CXX only, so `CMAKE_HIP_STANDARD_LIBRARIES` is empty and any target whose linker language is HIP links without kernel32.lib, user32.lib, ole32.lib, comdlg32.lib, shell32.lib, ... (the GNU-style clang driver path, `Windows-Clang.cmake`, sets them for every language). A HIP executable calling MessageBoxW fails: `lld-link: error: undefined symbol: __declspec(dllimport) MessageBoxW`. CMake 4.5.1.
+>
+> ```cmake
+> cmake_minimum_required(VERSION 3.24)
+> project(repro LANGUAGES C CXX HIP)
+> add_executable(k k.hip)  # k.hip: #include <hip/hip_runtime.h> / #include <windows.h> / __global__ void k(int* p) { *p = 1; } / int main() { return MessageBoxW(nullptr, L"x", L"y", 0) == 0; }
+> ```
+> ```
+> cmake -S . -B b -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_HIP_COMPILER=clang-cl -DCMAKE_HIP_ARCHITECTURES=gfx1151 -DCMAKE_PREFIX_PATH=<rocm> && cmake --build b
+> ```
+
+Repro tree agent_space/hiplibrepro (fails as described).
+
+### Jargon and state
+
+`python utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622; the three new commits are clean. `advance-head Open3D bee3129d7` recorded. Next: reviewer for 7d12cd731..bee3129d7, then the nvcc compile (mi355), gfx90a + gfx1100 revalidation of the build-file delta, and the windows-gfx1151 GPU run of the documented command last. The fix review PR draft's Windows line should name clang-cl and bundled dependencies once that run passes.
+
+## Lesson for cuda-to-rocm: clang-cl breaks build scripts that equate "Clang" with the GNU driver
+
+For references/windows.md (next to "Keep one clang driver across every CMake language"). Moving a Windows HIP build from the GNU-style clang/clang++ driver to clang-cl surfaces four project-side faults, all from CMake code that tests the compiler ID: (1) CMake sets `MSVC` for clang-cl, so `if(MSVC)` branches add cl-only flags such as `/MP`, which clang-cl ignores with "argument unused during compilation" -- an error under `-Werror`; (2) `$<COMPILE_LANG_AND_ID:CXX,Clang>` matches clang-cl, and `-Wall` there means `/Wall` = `-Weverything`; give it `/W4 /WX` (clang-cl's `-Wall -Wextra -Werror`); (3) `-include <hdr>` is unknown to clang-cl, which then treats the header as a second input ("cannot specify /Fo when compiling multiple source files"); use `/FI<hdr>` when `CMAKE_<LANG>_COMPILER_FRONTEND_VARIANT` is MSVC; (4) CMake leaves `CMAKE_HIP_STANDARD_LIBRARIES` empty for clang-cl, so HIP-linked DLLs/EXEs miss kernel32/user32/ole32/...: copy `CMAKE_CXX_STANDARD_LIBRARIES` when it is empty. Also: a dependency that sets ccache as a global `RULE_LAUNCH_COMPILE` breaks the Ninja `.rc` rule under clang-cl (`'/fo'` not found); `-DCMAKE_NINJA_CMCLDEPS_RC=OFF` in its configure fixes it. Guard each fix on ID Clang + frontend MSVC so cl.exe and the GNU driver are untouched. (Open3D)

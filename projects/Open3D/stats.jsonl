@@ -100,3 +100,11 @@
 {"kind":"phase","ts":"2026-12-04T05:14:29Z","phase":"test","seconds":53.06,"exit":0,"cmd":"agent_space/run_hash.sh"}
 {"kind":"phase","ts":"2026-12-04T05:14:37Z","phase":"test","seconds":0.767,"exit":0,"cmd":"agent_space/run_filter.sh 120 val2/dataset.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_home_b2.bat --gtest_filter=Dataset.DemoFeatureMatchingPointClouds"}
 {"kind":"session","ts":"2026-12-04T05:15:46Z","epoch":1796361346.269863,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-04T06:37:49Z","phase":"compile","seconds":35.728,"exit":0,"cmd":"bash agent_space/o3d_cfg_cl.sh"}
+{"kind":"phase","ts":"2026-12-04T06:44:33Z","phase":"compile","seconds":18.677,"exit":1,"cmd":"bash agent_space/o3d_build_cl.sh Open3D tests"}
+{"kind":"phase","ts":"2026-12-04T06:47:16Z","phase":"compile","seconds":553.602,"exit":1,"cmd":"bash agent_space/o3d_build_cl.sh Open3D tests"}
+{"kind":"phase","ts":"2026-12-04T06:52:02Z","phase":"compile","seconds":256.408,"exit":127,"cmd":"bash agent_space/o3d_build_cl.sh Open3D tests"}
+{"kind":"phase","ts":"2026-12-04T06:53:13Z","phase":"compile","seconds":17.962,"exit":0,"cmd":"bash agent_space/o3d_build_cl.sh Open3D tests"}
+{"kind":"phase","ts":"2026-12-04T06:54:11Z","phase":"compile","seconds":36.012,"exit":0,"cmd":"bash agent_space/o3d_cfg_cl.sh"}
+{"kind":"phase","ts":"2026-12-04T07:05:33Z","phase":"compile","seconds":675.472,"exit":0,"cmd":"bash agent_space/o3d_build_cl.sh Open3D tests"}
+{"kind":"phase","ts":"2026-12-04T07:06:06Z","phase":"compile","seconds":15.803,"exit":0,"cmd":"bash agent_space/o3d_build_cl.sh Open3D tests"}
