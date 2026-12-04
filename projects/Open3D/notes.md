@@ -2292,3 +2292,26 @@ cmake --build b_amd -j 56 --target python-package open3d_torch_ops
 - CUDA compile check (nvcc) at 0ef70fc6d: this host has no nvcc. The delta deletes lines inside `if(USE_HIP)` only.
 - Windows (windows-gfx1151): torch ops + Python module with the documented clang-cl command and python/test/ml_ops (unchanged from the ba58bf490 round).
 - Wave32 validators as listed in the ba58bf490 round.
+
+## Review 2026-12-04 (reviewer, linux-gfx942, fix round moat-fix-7509, ba58bf490..0ef70fc6d)
+
+Scope: `git diff ba58bf490...0ef70fc6d` (1 commit, `3rdparty/cmake/FindPytorch.cmake`, -5 lines: the `HIP_CLANG_PATH` block). Finding 1 of the previous review is resolved. No new findings.
+
+### Fact-checks (no finding)
+- The deletion is exactly the block finding 1 named; `set(ENV{PYTORCH_ROCM_ARCH})`, the snapshot, the guard and the `variable_watch` are untouched. No other `HIP_CLANG_PATH` reference remains in the fork except the comment above, which describes torch's behavior (`$HIP_CLANG_PATH/clang++`, `clang++.exe` on Windows) and is still accurate.
+- LoadHIP (pytorch worktree 2.16.0a0 `cmake/public/LoadHIP.cmake:92-104`): `HIP_CLANG_PATH` only picks the directory for the `set(CMAKE_HIP_COMPILER ...)` at :98/:100, and the `NOT EXISTS` check at :102 runs after that set, so with the watch it tests the configured compiler. In the ROCm SDK's `lib/cmake`, only the legacy `hip/FindHIP.cmake` and `FindHIP/run_hipcc.cmake` read the variable; hip-config does not. So the commit message's correction ("The previous commit's statement that PyTorch checks for a clang++ in the compiler's directory was wrong") and its claim that nothing else reads the variable both hold.
+- Commit: title 47 characters, `[ROCm]` correct (HIP-only path), prose disclosure, fenced Test Plan, no trailer; `prose.py` clean; `jargon.py --port Open3D` reports only the 2 known hits in published 73a209622.
+
+### Independent reproduction (MI300X host, no GPU needed; agent_space/rv3, written for this review)
+Real fork FindPytorch.cmake per revision, the image's ROCm torch 2.16.0a0+git6c3af02 (a different torch from the porter's 2.15.0+rocm10.2.0; read-only use), ROCm SDK `lib/llvm`, CMake 3.31.6. Top level: `option(MYOPT OFF)` + FATAL when OFF, `enable_language(HIP)`; subdirectory dumps every `CMAKE_HIP_*`/`CMAKE_*_HIP` variable around `find_package(Pytorch)`; `fakeB/clang-cl.exe` alone (shell wrapper around clang++, no `clang++.exe` beside it) with `WIN32`/`.exe` emulated around `find_package`. Each case configured twice.
+| HIP compiler | 0ef70fc6d | ba58bf490 | 04dc79716 |
+|---|---|---|---|
+| `<R>/lib/llvm/bin/clang++` | rc 0/0, 0 wipes, 0 vars changed | | |
+| `<R>/lib/llvm/bin/amdclang++` | rc 0/0, 0 wipes, 0 changed, "HIP language enabled with compiler: .../amdclang++" | | wipe, "MYOPT is OFF" |
+| `fakeB/clang-cl.exe` alone, WIN32 | rc 0/0, 0 wipes, 0 changed, enabled with `fakeB/clang-cl.exe` | rc 0/0 (block never fired) | "HIP compiler not found" |
+
+### Owed
+- CUDA compile check (nvcc) at 0ef70fc6d: this host has no nvcc. The delta only deletes lines inside `if(USE_HIP)`, but the check is owed for the round before it goes to jeff.
+- Windows torch-ops build with clang-cl and wave32 validators, as in the porter's Owed list.
+
+Verdict: Approve.
