@@ -5917,3 +5917,45 @@ Requested by jeff Daily. One AMD Radeon AI PRO R9700 (gfx1201, wave32, 32 GiB). 
 
 ### Cleanup
 Started PIDs (`agent_space/cf/pids.txt`: 329263, 329845, 330008, 330104, 330191, 330887) all exited on their own, and nothing was killed. Kernel caches were removed after each run. The `5f4ca527` build tree and the extracted bundles were deleted, and the `projects/warp-1.15/src` build outputs were removed with `git clean -fdx` (tracked tree clean at `2f71adb7`).
+
+## Carry-forward 2026-12-04 (linux-gfx950): 5f4ca527..2f71adb7
+
+Requested by jeff Daily. AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, wave64, 288 GiB). linux-gfx950 was `completed` at `5f4ca527` and read `revalidate` at `2f71adb7` (stage `review-passed`, thirteenth review passed). No lock taken; the fork was not changed; no GitHub write. **Verdict: carried forward (`binary-equiv --host-checked`), now `completed` at `2f71adb742f4ec147f9b86987bad4acfdb30202f`.**
+
+### Delta read
+- `git diff --stat 5f4ca527 2f71adb7`: `warp/tests/cuda/test_texture.py` +9/-2, `warp/tests/test_allocator.py` +2, `warp/tests/test_examples.py` +8/-1 (3 files, 19 insertions, 3 deletions). Four commits: `f5fb1d15`, `3c70e2ea`, `3bd30a32`, `2f71adb7`. No native source (`warp/native/`), build file (`build_lib.py`, `setup.py`, `pyproject.toml`) or library Python (`warp/_src/`, `warp/*.py` outside `tests/`) changed, so `warp.so` and every library code path are those validated at `5f4ca527`.
+- Content, read in full: the managed-memory `skipTest` guard in `test_managed_allocator_failure_uses_native_error_only`; `atol = 2e-2 if device.is_hip and hardware and not tex.id & 1 else 1e-2` in `test_texture_mipmap_matches_cpu`; `test_options_cuda={"test_timeout": 1200}` on HIP for `core.example_dem`.
+- `classify warp-1.15 5f4ca527 2f71adb7`: `class=mixed arch_independent=False inert=False` (each file "token count differs"), hence `--host-checked`.
+
+### Build (fresh full clone with LFS, ROCm 10.2)
+- `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout --detach 2f71adb742f4ec147f9b86987bad4acfdb30202f` (equals the `git ls-remote` tip), git-lfs `pre-push` removed, `moatlib.py protect-fork warp-1.15`, `git lfs install --local --skip-repo && git lfs pull`: 67 LFS files, `git lfs fsck` OK; local `release-1.15` fetched.
+- Job venv (Python 3.11.17) moved from 10.1.0: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx950]==10.2.0" "torch[device-gfx950]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build jinja2 wheel setuptools`, `python -m rocm_sdk init`, `rocm_sdk version` 10.2.0 (pip warns about the leftover 10.1.0 device packages for other archs; unused).
+- Under `utils/timeit.sh warp-1.15 compile` (48 s; an earlier attempt exited 2 at once because `timeit.sh` does not run in the caller's cwd, so the command now starts with `cd <src>`):
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 64 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/agent_space/cf/wheel .
+  ```
+  16 HIP compiles, each `--offload-arch=gfx950` only. `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,233,134 bytes, sha256 `8500171f998f457d205692fb3a62a539d6138b9bbb0a610a4e5f643faee2e35c` (host build, not a release asset).
+- `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. Installed `tests/cuda/test_texture.py`, `tests/test_allocator.py`, `tests/test_examples.py` match the tree (`cmp`); `bin/warp.so.rocm` reads `10.2.0`. Banner: "Warp 1.15.0+rocm10.2.0 initialized", `"cuda:0" : "AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`.
+
+### Runs (installed wheel, one GPU)
+Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept. `amd-smi process` showed no process on any of the eight GPUs before and after every run (in each run log). `ulimit -c 0`, cwd `<job>/agent_space/cf/run` (outside the tree), `python -I`, `warp.__file__` asserted in site-packages, `PYTHONPATH` set to the venv's 10.2 `amd_smi` (torch device-count trap), fresh `WARP_CACHE_PATH` per run (deleted afterwards); `agent_space/cf/run.sh <label> <args>` under `utils/timeit.sh warp-1.15 test`; sequential.
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_allocator.py` | **Ran 25, OK (skipped=3)**: "rmm not installed", two "Multi-GPU not available". `test_managed_allocator_failure_uses_native_error_only` runs (`is_managed_memory_supported` True) and is ok; the torch caching allocator test runs (torch present). Same 25/3 as at `5f4ca527`. |
+| `python -m warp.tests -s autodetect -p test_texture.py` | **Ran 137, OK (skipped=9)**: all 9 "No suitable devices to run the test." (image-hardware-only tests; gfx950 has no images). `test_texture_mipmap_matches_cpu_cuda_0` and `test_texture_closest_wrap_seam_cuda_0` ok. Same 137/9 as at `5f4ca527`. |
+| `python -m warp.tests -s autodetect -k example_dem -k example_diffray` | **Ran 4, OK (37.1 s)**: `core.example_dem` and `optim.example_diffray` on cpu and cuda_0. |
+| probe `agent_space/cf/probe_tex.py` (`test_texture_mipmap_matches_cpu` called directly on cuda:0; `Texture.id` wrapped to record bit 0 when read from the test function, `np.testing.assert_allclose` wrapped to print atol and max abs difference) | device `is_hip` True, `is_texture_hardware_supported` False, `is_texture3d_hardware_supported` False; all six comparisons (1D/2D/3D x CLOSEST/LINEAR) **atol 0.01** (the software-sampler branch; `hardware` is False, so `tex.id` is never read), max abs difference 5.96e-8 (1D, 2D) and 1.19e-7 (3D). OK. |
+| probe `agent_space/cf/probe_timeout.py` (the four dem/diffray tests with `subprocess.run` in `warp.tests.test_examples` wrapped to print the timeout) | **dem cpu 600, dem cuda:0 1200, diffray cpu 600, diffray cuda:0 1200**; Ran 4, OK (46.1 s). |
+
+No FAIL, ERROR, traceback, segfault or `Warp CUDA error` line in any log.
+
+### Gates
+- CUDA no-regression gate: not repeated (carried-forward revalidation; the delta is test Python only; "CUDA compile check (mi355), 83e92257" covers the native code).
+- `python3 utils/jargon.py --port warp-1.15`: clean (full clone, local `release-1.15`).
+- Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` empty, HEAD `2f71adb7`.
+- Recorded: `python3 utils/moatlib.py carry-forward warp-1.15 linux-gfx950 2f71adb742f4ec147f9b86987bad4acfdb30202f binary-equiv --host-checked "test-only delta read (test_allocator.py, cuda/test_texture.py, test_examples.py), native and host library code unchanged; the three touched files pass on MI355X from a 2f71adb7 wheel"`.
+
+### Cleanup
+Build outputs removed (`git clean -fdx` in `projects/warp-1.15/src`, tree clean at `2f71adb7`); kernel caches removed by `run.sh`; wheel, logs and probes stay in `agent_space/cf/`. Started PIDs (`agent_space/cf/logs/pids.txt`: 4013257, 4014129, 4014368, 4016063, 4016211) all exited on their own; nothing was killed.

@@ -8,60 +8,21 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-11-24T19:54:09Z",
-  "updated_at": "2026-12-04T01:27:31Z",
+  "updated_at": "2026-12-04T01:31:13Z",
   "head_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
   "depends_on": [
     "warp-1.14"
   ],
   "waivers": {},
   "platforms": {
-    "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
-      "failed_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
-      "started_at": null,
-      "completed_at": "2026-12-04T01:27:31Z",
-      "updated_at": "2026-12-04T01:27:31Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "validated_prior": [
-        "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
-        "d612386305168b7d59b0c6f46d595c9027aa0383",
-        "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
-        "5f4ca52780e7199e63377411e2f2f8026323bc5d"
-      ],
-      "last_agent": "validator",
-      "carry_forward": {
-        "from": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
-        "to": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "test-only delta read (warp/tests/test_allocator.py, cuda/test_texture.py, test_examples.py), native and host code unchanged, gfx1201 device ISA identical modulo path-derived __hip_cuid_; the three tou",
-        "at": "2026-12-04T01:27:31Z",
-        "host_checked": true
-      }
-    },
-    "linux-gfx950": {
+    "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
-      "failed_sha": null,
-      "started_at": "2026-12-02T02:23:21Z",
-      "completed_at": "2026-12-03T02:12:34Z",
-      "updated_at": "2026-12-03T02:12:34Z",
+      "failed_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+      "started_at": null,
+      "completed_at": "2026-12-03T19:44:32Z",
+      "updated_at": "2026-12-03T19:44:32Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -76,13 +37,11 @@
         "last_session_at": null
       },
       "state": "completed",
+      "last_agent": "validator",
       "validated_prior": [
-        "d612386305168b7d59b0c6f46d595c9027aa0383",
         "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
-        "5d56718015a83b240f45eb9b61fffddb398fa70c",
         "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
-      ],
-      "last_agent": "reviewer"
+      ]
     },
     "linux-gfx1100": {
       "blocked": false,
@@ -185,14 +144,14 @@
       },
       "state": "validation-failed"
     },
-    "linux-gfx90a": {
+    "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+      "validated_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
       "failed_sha": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
       "started_at": null,
-      "completed_at": "2026-12-03T19:44:32Z",
-      "updated_at": "2026-12-03T19:44:32Z",
+      "completed_at": "2026-12-04T01:27:31Z",
+      "updated_at": "2026-12-04T01:27:31Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -207,11 +166,61 @@
         "last_session_at": null
       },
       "state": "completed",
+      "validated_prior": [
+        "58c182bc6b1c3e35e9d51c2d37b2213af49a63c5",
+        "d612386305168b7d59b0c6f46d595c9027aa0383",
+        "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
+        "5f4ca52780e7199e63377411e2f2f8026323bc5d"
+      ],
       "last_agent": "validator",
+      "carry_forward": {
+        "from": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+        "to": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "test-only delta read (warp/tests/test_allocator.py, cuda/test_texture.py, test_examples.py), native and host code unchanged, gfx1201 device ISA identical modulo path-derived __hip_cuid_; the three tou",
+        "at": "2026-12-04T01:27:31Z",
+        "host_checked": true
+      }
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
+      "failed_sha": null,
+      "started_at": "2026-12-02T02:23:21Z",
+      "completed_at": "2026-12-04T01:31:13Z",
+      "updated_at": "2026-12-04T01:31:13Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
       "validated_prior": [
         "b2bb767c6d0ee98a7b79c2690acba187d6b25f7e",
-        "97aa34bdc25aff8ce8c798343d3167efe0f17dbd"
-      ]
+        "5d56718015a83b240f45eb9b61fffddb398fa70c",
+        "97aa34bdc25aff8ce8c798343d3167efe0f17dbd",
+        "5f4ca52780e7199e63377411e2f2f8026323bc5d"
+      ],
+      "last_agent": "reviewer",
+      "carry_forward": {
+        "from": "5f4ca52780e7199e63377411e2f2f8026323bc5d",
+        "to": "2f71adb742f4ec147f9b86987bad4acfdb30202f",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "test-only delta read (test_allocator.py, cuda/test_texture.py, test_examples.py), native and host library code unchanged; the three touched files pass on MI355X from a 2f71adb7 wheel",
+        "at": "2026-12-04T01:31:13Z",
+        "host_checked": true
+      }
     }
   },
   "fork_branch": "release/1.15.0.amd0",
