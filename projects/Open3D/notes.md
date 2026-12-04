@@ -1871,3 +1871,33 @@ cmake --build cfg-cuda-b -j 16 -- -k 0
 - Expected: before building, the configure comparison found that the delta does not change one line of `build.ninja`, `rules.ninja` or any ExternalProject configure command in either CUDA configuration. This build confirms that from the compiler side.
 
 Logs (agent_space/o3d, container-local): build-cudastatic-b.log, build-cuda-b.log, cfg-*-{a,b}.log. dfcc69222 logs: the earlier job's o3d/build-head{,-static}.log on this host.
+
+## Validation 2026-12-04 (linux-gfx90a revalidate at bee3129d7, binary-equiv carry-forward)
+
+Validator job on linux-gfx90a (MI250X GCD, pinned HIP_VISIBLE_DEVICES=1), revalidating dfcc69222 -> bee3129d781a008015e6d70afd98b85789270c10 (`moat-fix-7509`). No GPU run: both commits were built and compared, and the result was carried forward as `binary-equiv --host-checked`. Nothing was pushed to the fork.
+
+Toolchain is the same as this platform's dfcc69222 full GPU run, so the "new toolchain" lesson above does not apply: TheRock ROCm 10.2.0 installed into the job venv (`$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx90a]==10.2.0'`). `rocm-sdk version` = 10.2.0, `AMD clang version 24.0.0git (ROCm/llvm-project bdc35841c97f)`, the same compiler commit as the dfcc69222 entry. CMake 3.31.6 and Ninja from the venv. The configure options are exactly those of the dfcc69222 porter round ("Build (this host, linux-gfx90a ...)"), and the build ran `cmake --build <tree> -j 16 --target tests -- -k 0`.
+
+Configure comparison: fork clone at `projects/Open3D/src`, with two worktrees, `src-a` at dfcc69222 and `src-b` at bee3129d7, each configured into `<tree>/build`. After the two roots were normalized, `build.ninja` and `CMakeFiles/rules.ninja` showed 0 diff lines, and all 34/34 ExternalProject `*-cfgcmd.txt` files were identical. The only CMakeCache.txt difference was `OPEN3D_VERSION_FULL` (`0.20.0+dfcc69222` vs `0.20.0+bee3129d7`). That variable feeds only the Python module's `-DPROJECT_VERSION` (`BUILD_PYTHON_MODULE=OFF` here) and the Doxyfile, so no C++ TU sees it. The HIP tree has `-Wall -Wextra -Werror` on 496 lines of build.ninja and `-include .../CUDAToHIP.h` on its 27 HIP TUs.
+
+Builds: both trees, [838/838] `Linking HIP executable bin/tests`, rc=0, 0 FAILED.
+
+Comparison across the two paths (`src-a` vs `src-b`, same length): `utils/codeobj_diff.py` gives `identical` for bin/tests (598 exports) and libOpen3D.so (9872 exports). However, all 27 HIP objects' `.hip_fatbin` sections differ, and the tests binary differs in `.hip_fatbin` by 40 bytes and in `.text` by 79402 bytes at equal section sizes. For ParallelFor.cu.o, unbundling the gfx90a code object (`clang-offload-bundler --unbundle`) and diffing `llvm-objdump -d` shows identical disassembly. The only symbol difference is `__hip_cuid_bd4554bb90eca32d` vs `__hip_cuid_7bf66dd4c6692b45`, the per-TU CUID hashed from the source path (40 differing bytes). The host `.text` differences are of the same path-derived kind, which the same-path build below confirms.
+
+Same-path comparison (the moat-porting rule): `src-a/build` (dfcc69222) was moved aside to `build-a-old`, and `src-a` was checked out at bee3129d7 (`status --porcelain` showed only the configure-generated docs/dev_wheels.rst and docs/sycl.rst). The tree was then configured and built fresh in `src-a/build` with the same commands ([838/838], rc=0, 0 FAILED). Result: byte-identical.
+```
+sha256 330fd8eca1b00c7d20c7113f03f5560827be505bf51ddaec67c2d8690e1b8e10  bin/tests (both, 24697216 bytes)
+sha256 7bd49ee0ceb5ce609d09c162bcdde5c3772b77657f2fff003c7c540979b1bca0  lib/Release/libOpen3D.so.0.20.0 (both, 192416904 bytes)
+27/27 HIP objects: .hip_fatbin identical (llvm-objcopy --dump-section .hip_fatbin)
+bin/tests .hip_fatbin and .text identical
+python3 utils/codeobj_diff.py build-a-old/bin/tests src-a/build/bin/tests                    # verdict=identical (598 exports)
+python3 utils/codeobj_diff.py build-a-old/lib/Release/libOpen3D.so src-a/build/lib/Release/libOpen3D.so   # verdict=identical (9872 exports)
+```
+Host and device code are both byte-identical, so `--host-checked` rests on whole-binary identity of the test executable and the library, not only on reading the delta. That agrees with the 2026-12-04 review's guard reading (every change is keyed to clang-cl/MSVC).
+
+```
+python3 utils/moatlib.py classify Open3D dfcc69222 bee3129d7   # class=mixed arch_independent=False inert=False
+python3 utils/moatlib.py carry-forward Open3D linux-gfx90a bee3129d781a008015e6d70afd98b85789270c10 binary-equiv "<reason>" --host-checked
+```
+
+Other checks: the fork clone at bee3129d7 has an empty `git status --porcelain`. The CUDA gate is already recorded at this head ("CUDA compile check (nvcc) at bee3129d7", PASS). The jargon state is unchanged from the 2026-12-04 review (only the 2 known hits in published 73a209622). Scripts and logs are in agent_space (container-local): o3d-cfg.sh, o3d-cmp.sh, cfg-{a,b,a2}.log, build-{a,b,a2}.log.

@@ -111,3 +111,6 @@
 {"kind":"session","ts":"2026-12-04T07:15:27Z","epoch":1796368527.223392,"event":"start","platform":"linux-gfx950"}
 {"kind":"phase","ts":"2026-12-04T07:27:17Z","phase":"compile","seconds":474.232,"exit":0,"cmd":"bash ../o3d/scripts/build.sh"}
 {"kind":"session","ts":"2026-12-04T07:28:10Z","epoch":1796369290.659168,"event":"end","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-04T07:41:59Z","phase":"compile","seconds":405.353,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261203-232958-cf-open3d-bee3-gfx90a/moat/agent_space/wt-Open3D/projects/Open3D/src-a/build -j 16 --target tests -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T07:49:06Z","phase":"compile","seconds":426.898,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261203-232958-cf-open3d-bee3-gfx90a/moat/agent_space/wt-Open3D/projects/Open3D/src-b/build -j 16 --target tests -- -k 0"}
+{"kind":"phase","ts":"2026-12-04T07:56:05Z","phase":"compile","seconds":288.545,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261203-232958-cf-open3d-bee3-gfx90a/moat/agent_space/wt-Open3D/projects/Open3D/src-a/build -j 16 --target tests -- -k 0"}

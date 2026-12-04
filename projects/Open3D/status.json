@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T07:21:58Z",
+  "updated_at": "2026-12-04T07:58:27Z",
   "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -49,10 +49,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
+      "validated_sha": "bee3129d781a008015e6d70afd98b85789270c10",
       "started_at": "2026-05-31T00:22:40Z",
-      "completed_at": "2026-12-01T00:13:09Z",
-      "updated_at": "2026-12-01T00:13:09Z",
+      "completed_at": "2026-12-04T07:58:27Z",
+      "updated_at": "2026-12-04T07:58:27Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -69,8 +69,18 @@
       "last_agent": "reviewer",
       "validated_prior": [
         "50bb2505b",
-        "11c1d702e859245f4de56cae12ba1c7a403b63ea"
-      ]
+        "11c1d702e859245f4de56cae12ba1c7a403b63ea",
+        "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a"
+      ],
+      "carry_forward": {
+        "from": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
+        "to": "bee3129d781a008015e6d70afd98b85789270c10",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Same ROCm 10.2.0 (clang bdc35841c97f) as the dfcc69222 GPU run; configure identical (build.ninja, rules.ninja, 34 cfgcmd; cache differs only in OPEN3D_VERSION_FULL); same-path rebuild gives byte-ident",
+        "at": "2026-12-04T07:58:27Z",
+        "host_checked": true
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
