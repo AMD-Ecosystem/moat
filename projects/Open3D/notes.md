@@ -1933,3 +1933,40 @@ Recorded: `python3 utils/moatlib.py set-state Open3D linux-gfx1100 completed --s
 
 ## Lesson for cuda-to-rocm: compiler nondeterminism can defeat a binary-equivalence check
 Belongs in validation.md, next to the binary-equivalence method. Two builds of unchanged source with identical compile commands and the same ROCm compiler can still differ in device code: on ROCm 10.2.0 (AMD clang 24.0.0git), Open3D's `BlockSelectFloat32.cu` gave one gfx1100 kernel two different instruction schedules (sizes 0x6514 and 0x6518) across three recompiles of the same command in the same tree. Before blaming the delta for a device-code difference, recompile the differing object a few times from the OLD tree; if the old tree reproduces the new bytes, the delta is not the cause, but the GPU-tested binary may still hold the other variant, so a byte-level carry-forward is not justified and one real GPU run settles it. Normalize `__hip_cuid_<hex>` first: clang derives it from the source path, it is not zero-padded (its length can change, shifting `DT_STRSZ`), and it changes `.dynstr`, `.strtab`, `.hash` and `.gnu.hash` in every object when the two trees live in different directories. (Open3D)
+
+## Validation 2026-12-04 (windows-gfx1151 at bee3129d7, clang-cl)
+
+Host: Windows 11, AMD Radeon(TM) 8060S Graphics (gfx1151, wave32, 20 CUs), TheRock ROCm 7.14 pip SDK (AMD clang 23.0.0git, clang-cl), Ninja 1.13.2, MSVC 14.50 INCLUDE/LIB (agent_space/o3d_env_cl.sh, emulating the VS x64 Developer Command Prompt), no vcpkg, no pkg-config, HIP_DEVICE_LIB_PATH unset. Fork clone `projects/Open3D/src` on `moat-fix-7509`, `git rev-parse HEAD` = bee3129d781a008015e6d70afd98b85789270c10; tracked tree clean (only the two untracked configure outputs docs/dev_wheels.rst, docs/sycl.rst). Nothing pushed to the fork.
+
+### Result: completed
+
+Build, the documented command of docs/compilation.rst "On Windows" (fresh dir `agent_space/b6`), plus only `-DBUILD_UNIT_TESTS=ON`:
+```
+B=D:/Develop/moat/agent_space/wt-Open3D/agent_space/b6 utils/timeit.sh Open3D compile -- bash agent_space/o3d_cfg_cl.sh
+#  cmake -S src -B b6 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_{C,CXX,HIP}_COMPILER=<rocm>/lib/llvm/bin/clang-cl.exe
+#    -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 -DCMAKE_PREFIX_PATH=<rocm>
+#    -DBUILD_GUI=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DBUILD_UNIT_TESTS=ON      (CMake 4.5.1)
+cd b6 && utils/timeit.sh Open3D compile -- cmake --build . --parallel 10      # the documented plain build, all default targets
+```
+Configure 32 s, 0 errors. Build 935/935 steps, 0 FAILED, `buildrc=0` (log agent_space/build_b6.log), including 36 example executables (bin/examples, BUILD_EXAMPLES default ON) plus tests.exe, Open3D.dll, the five bin/*.exe tools. About 1.1M compiler warnings (bundled Embree -Weverything, stdgpu, UVAtlas; as the porter recorded), no errors.
+CMake 4.3.2 (TheRock venv), same command, scratch dir, configure only: `Configuring done (204.5s)`, 0 errors, "The HIP compiler identification is Clang 23.0.0 with MSVC-like command-line". The scratch tree was deleted.
+
+Runtime DLLs staged next to tests.exe (b6/bin): amdhip64_7.dll, amd_comgr*.dll, hiprtc0714.dll, hiprtc-builtins0714.dll, rocm_kpack.dll, copied from the SDK bin. `dumpbin /dependents`: tests.exe -> Open3D.dll, tbb12.dll, amdhip64_7.dll + system/CRT; Open3D.dll -> tbb12, hipblas, hipsolver (found via the ROCm bin on PATH, as the docs say), amdhip64_7, OPENGL32, ole32, COMDLG32 + system. No vcpkg DLL. System32 not relied on.
+
+Test-source reading before the GPU run (cpp/tests unchanged since the 2026-12-03 reading, last touched by cf5a8b2d0): no `gtest_repeat`, no stress loops, no allocation above 2 GiB in these filters.
+
+GPU run (agent_space/run_tests_b6.bat: ROCm bin on PATH, ROCBLAS/HIPBLASLT_TENSILE_LIBPATH, OPEN3D_DATA_ROOT under D:), each filter once, `ulimit -c 0`, `timeout`, wrapped in `utils/timeit.sh Open3D test`; logs agent_space/val3/:
+| filter | result |
+|---|---|
+| `*MemoryManager*` | 21/21 pass |
+| `*Tensor*:*Reduction*` | 404 pass, 1 skip (TensorPermuteDevices.TakeOwnership/1, SYCL absent) |
+| `*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*` | 58 pass, 21 skip (CPU-oracle variants), 3 fail (below) |
+| `*HashMap*:*VoxelBlockGrid*`, one test per process, `timeout 120`, GPU variants first (agent_space/run_hash6.sh) | 37 pass, 1 skip (IntegrateExtractMatchesCPU/0); no hang |
+| `Dataset.DemoFeatureMatchingPointClouds` alone, fakehome junction (run_tests_home_b6.bat) | pass |
+
+Total 521 pass (21 + 404 + 58 + 37 + 1), as at dfcc69222 on gfx90a and gfx1100. Failures are only the known ones: Odometry/OdometryPermuteDevices.RGBDOdometryMultiScaleHybrid/1 (NPP scope-out) and NearestNeighborSearchParity/NNSParityTest.KnnSearchHighDimParityCPU/1 (CUDA:0), valid_ratio 0.833 vs 0.99 (NearestNeighborSearch.cpp:490); plus Dataset.DemoFeatureMatchingPointClouds in the filter run only (data-root harness artifact, passes alone). No 127, 0xc0000135 on tests.exe, 719 or GPU timeout; the laptop did not reset. The HIP stdgpu backend ran all 19 GPU HashMap/VoxelBlockGrid tests without a hang.
+
+Examples from the default build, no GPU: Parallelism.exe runs and exits 0; Octree.exe prints its usage (rc 1, no argument); Log.exe loads and runs, then terminates deliberately (its last LogError, "This Error message terminates the program"). Finding (not a port defect, same as upstream MSVC layout): examples sit in bin/examples while Open3D.dll and tbb12.dll are in bin, so launching an example needs `bin` on PATH (first launch without it gives 0xc0000135). The docs' run-time sentence mentions only the ROCm SDK bin; adding the build `bin` directory to PATH would complete it. Optional docs nicety for the porter, not a gate.
+
+CUDA no-regression gate: recorded passing at this head (nvcc check above); not repeated on Windows.
+Content gates: `python utils/jargon.py --port Open3D` shows only the 2 known 'fault-class' hits in published 73a209622; none in this round's commits. docs/compilation.rst carries the clang-cl Windows HIP section.

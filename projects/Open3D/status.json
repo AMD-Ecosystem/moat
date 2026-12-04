@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T08:01:10Z",
+  "updated_at": "2026-12-04T08:32:40Z",
   "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -96,11 +96,11 @@
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
+      "validated_sha": "bee3129d781a008015e6d70afd98b85789270c10",
       "failed_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
       "started_at": "2026-11-20T21:33:01Z",
-      "completed_at": "2026-11-20T23:47:57Z",
-      "updated_at": "2026-12-04T07:09:37Z",
+      "completed_at": "2026-12-04T08:32:40Z",
+      "updated_at": "2026-12-04T08:32:40Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -114,8 +114,11 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "validation-failed",
-      "last_agent": "reviewer"
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "11c1d702e859245f4de56cae12ba1c7a403b63ea"
+      ]
     },
     "linux-gfx90a": {
       "state": "completed",

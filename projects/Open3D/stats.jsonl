@@ -121,3 +121,11 @@
 {"kind":"phase","ts":"2026-12-04T08:00:18Z","phase":"test","seconds":4.268,"exit":0,"cmd":"agent_space/o3d/runtests.sh 1800 --gtest_filter=*HashMap*:*VoxelBlockGrid*"}
 {"kind":"phase","ts":"2026-12-04T08:00:26Z","phase":"test","seconds":7.944,"exit":0,"cmd":"agent_space/o3d/runtests.sh 3600 --gtest_filter=HashMap/HashMapPermuteDevices.Reserve/*:HashMap/HashMapPermuteDevices.InsertComplexKeys/*:HashMap/HashMapPermuteDevices.MultivalueInsertion/*:HashMap/HashMapPermuteDevices.HashSet/*:HashMap/HashMapPermuteDevices.InsertNoCapacitySlack/* --gtest_repeat=30 --gtest_break_on_failure"}
 {"kind":"phase","ts":"2026-12-04T08:00:35Z","phase":"test","seconds":9.0,"exit":1,"cmd":"agent_space/o3d/runtests.sh 3600 --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"session","ts":"2026-12-04T08:15:39Z","epoch":1796372139.844451,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-04T08:16:22Z","phase":"compile","seconds":33.682,"exit":0,"cmd":"bash agent_space/o3d_cfg_cl.sh"}
+{"kind":"phase","ts":"2026-12-04T08:28:12Z","phase":"compile","seconds":704.005,"exit":0,"cmd":"bash agent_space/o3d_build_doc.sh"}
+{"kind":"phase","ts":"2026-12-04T08:28:36Z","phase":"test","seconds":1.092,"exit":0,"cmd":"agent_space/run_filter.sh 600 val3/mm.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b6.bat --gtest_filter=*MemoryManager*"}
+{"kind":"phase","ts":"2026-12-04T08:29:09Z","phase":"test","seconds":27.744,"exit":0,"cmd":"agent_space/run_filter.sh 900 val3/tensor.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b6.bat --gtest_filter=*Tensor*:*Reduction*"}
+{"kind":"phase","ts":"2026-12-04T08:29:28Z","phase":"test","seconds":12.659,"exit":0,"cmd":"agent_space/run_filter.sh 600 val3/nns.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b6.bat --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"phase","ts":"2026-12-04T08:30:41Z","phase":"test","seconds":54.957,"exit":0,"cmd":"bash agent_space/run_hash6.sh"}
+{"kind":"session","ts":"2026-12-04T08:32:46Z","epoch":1796373166.443526,"event":"end","platform":"windows-gfx1151"}
