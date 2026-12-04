@@ -1794,3 +1794,25 @@ cmake --build build-cuda -j16      # extra: every default target
 The two warnings are the same on both trees: gcc `-Wattributes` "declared with greater visibility than the type of its field" from the host pass of `CUDAParticleSystemData3Tests.cu` and `CUDAPointHashGridSearcher3Tests.cu`, at `CUDAPointHashGridSearcher3.hpp:65` on the port and `:61` upstream (the port adds 4 lines above it). They are upstream's, already recorded at aeb9540d. As before, FindCUDA uses `sm_75` regardless of `CMAKE_CUDA_ARCHITECTURES` on both trees. HipCxx23Shim is not reached in the CUDA configure (0 mentions in the port's `CMakeConfigureLog.yaml`). Main's new MPM host C++ compiles in the CUDA configuration (it is in `libCubbyFlow.a`, and the full build covers its UnitTests). Fork clone after the builds: `git status --porcelain` shows only untracked `build-cuda/`.
 
 Verdict: the CUDA path builds with nvcc the same way on the port as on upstream main; the port adds no errors and no warnings. Item 3 of "Owed at 7ee932ca" is done.
+
+## Validation 2026-12-03 (windows-gfx1151, validator): fix-round head 7ee932ca
+
+PASS at `7ee932ca43eee8c5fc73b58f066ca2e070cec8f2` (`moat-fix-145`, fast-forwarded from the fork's origin/moat-fix-145; `git rev-parse HEAD` = head_sha), AMD Radeon 8060S (gfx1151, wave32, 20 CUs), Windows 11, TheRock ROCm SDK (AMD clang 23.0.0git), CMake 3.31.10, Ninja, MSVC 14.50.35717 with the VS 2022 developer env scrubbed, vcpkg at D:/Develop/vcpkg. Fresh build directory `build_val2/`, `-j 6`, `ulimit -c 0`, each GPU program run once under `timeout 600`. Nothing pushed to the fork.
+
+Commands (the 2026-11-20 recipe, `val_cfg.sh` / `val_build.sh` in the worktree's agent_space with `B=build_val2`):
+
+```
+utils/timeit.sh CubbyFlow compile -- bash agent_space/val_cfg.sh
+utils/timeit.sh CubbyFlow compile -- bash agent_space/val_build.sh   # --target CubbyFlow CUDATests UnitTests CUDASPHSim -j 6
+```
+
+GPU-run safety read first: Tests/CUDATests has no repeat or stress loops; the only long loop is one 1000-step single-particle bounce in CUDAParticleSystemSolver3Tests.cu, and the arrays are tiny. No allocation near 2 GiB. CUDASPHSim is 13824 particles for `-f 5`. No repeats were run.
+
+Evidence:
+- Configure printed `Using reordered HIP runtime wrapper for C++23: .../build_val2/HipCxx23Shim` (same as 2026-11-20). Build 639/639, 0 warnings, 0 errors (-Werror). 35 HIP objects with `--offload-arch=gfx1151`; 777 `-std=` occurrences, all `c++23`.
+- TheRock amdhip64_7.dll, amd_comgr.dll, hiprtc*.dll, rocm_kpack.dll and hipInfo.exe staged next to the exes. `hipInfo.exe`: AMD Radeon(TM) 8060S Graphics, gcnArchName gfx1151.
+- `CUDATests.exe`: 35/35 test cases, 3170/3170 assertions PASS.
+- `CUDASPHSim.exe -f 5`: 5 frames, 13824 particles, exit 0, 0 non-finite; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to the Linux runs at this head).
+- `UnitTests.exe` (CPU): 847/847 PASS in 171 suites (814 + main's 33 new MPM fluid tests).
+- Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked `build_gfx1151_b/`, `build_val/`, `build_val2/`. No hang, no GPU fault.
+- CUDA gate: done at this head on Linux (nvcc compile check section above). jargon: `python utils/jargon.py --port CubbyFlow` clean. Docs unchanged by the delta.

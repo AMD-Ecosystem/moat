@@ -149,3 +149,7 @@
 {"kind":"session","ts":"2026-11-30T22:04:34Z","epoch":1796076274.085643,"event":"end","platform":"linux-gfx1100"}
 {"kind":"phase","ts":"2026-11-30T22:05:05Z","phase":"compile","seconds":197.705,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261130-135601-nvcc-cubbyflow-7ee9/agent_space/scripts/build_cuda.sh /var/lib/jenkins/fleet/jobs/mi355-20261130-135601-nvcc-cubbyflow-7ee9/agent_space/cf-port /var/lib/jenkins/fleet/jobs/mi355-20261130-135601-nvcc-cubbyflow-7ee9/agent_space/port.log"}
 {"kind":"phase","ts":"2026-11-30T22:05:43Z","phase":"compile","seconds":27.139,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261130-135601-nvcc-cubbyflow-7ee9/agent_space/scripts/build_cuda.sh /var/lib/jenkins/fleet/jobs/mi355-20261130-135601-nvcc-cubbyflow-7ee9/agent_space/cf-up /var/lib/jenkins/fleet/jobs/mi355-20261130-135601-nvcc-cubbyflow-7ee9/agent_space/up.log"}
+{"kind":"session","ts":"2026-12-04T05:18:15Z","epoch":1796361495.199835,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-04T05:18:42Z","phase":"compile","seconds":26.816,"exit":0,"cmd":"bash agent_space/val_cfg.sh"}
+{"kind":"phase","ts":"2026-12-04T05:21:21Z","phase":"compile","seconds":153.012,"exit":0,"cmd":"bash agent_space/val_build.sh"}
+{"kind":"session","ts":"2026-12-04T05:22:18Z","epoch":1796361738.891242,"event":"end","platform":"windows-gfx1151"}
