@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T07:58:27Z",
+  "updated_at": "2026-12-04T08:01:10Z",
   "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -18,14 +18,14 @@
   "upstream_repo_id": 75413130,
   "stage": "review-passed",
   "platforms": {
-    "linux-gfx1100": {
+    "windows-gfx1201": {
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
-      "started_at": "2026-05-31T08:26:00Z",
-      "completed_at": "2026-12-01T00:27:20Z",
-      "updated_at": "2026-12-01T00:27:20Z",
+      "validated_sha": "973905116",
+      "started_at": null,
+      "completed_at": "2026-06-23T21:09:42Z",
+      "updated_at": "2026-07-02T18:57:21Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -40,10 +40,82 @@
         "last_session_at": null
       },
       "last_agent": "validator",
-      "validated_prior": [
-        "50bb2505b",
-        "11c1d702e859245f4de56cae12ba1c7a403b63ea"
-      ]
+      "carry_forward": {
+        "from": "46b25be",
+        "to": "973905116",
+        "method": "source-class",
+        "class": "comment-only",
+        "detail": "3rdparty/find_dependencies.cmake: comment-only (comments/format only); cpp/open3d/core/hashmap/CUDA/SlabMacros.h: comment-only (comments/format only); cpp/open3d/t/geometry/kernel/NPPImage.cpp: commen",
+        "at": "2026-07-02T18:36:15Z"
+      }
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T07:21:58Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer"
+    },
+    "windows-gfx1101": {
+      "blocked": true,
+      "blocked_reason": "Bundled 3rdparty (TBB -fPIC, then VTK/assimp/embree) fails to build under the all-clang toolchain USE_HIP forces on Windows; host build infra, not the GPU/HIP port (validated on gfx90a+gfx1100, 499 tests). Arch-independent. Reversible: supply system libs via vcpkg USE_SYSTEM_*. See notes.md Validation 2026-06-04.",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-04T20:43:16Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
+      "failed_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
+      "started_at": "2026-11-20T21:33:01Z",
+      "completed_at": "2026-11-20T23:47:57Z",
+      "updated_at": "2026-12-04T07:09:37Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "validation-failed",
+      "last_agent": "reviewer"
     },
     "linux-gfx90a": {
       "state": "completed",
@@ -82,38 +154,14 @@
         "host_checked": true
       }
     },
-    "windows-gfx1151": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "11c1d702e859245f4de56cae12ba1c7a403b63ea",
-      "failed_sha": "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
-      "started_at": "2026-11-20T21:33:01Z",
-      "completed_at": "2026-11-20T23:47:57Z",
-      "updated_at": "2026-12-04T07:09:37Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "validation-failed",
-      "last_agent": "reviewer"
-    },
-    "windows-gfx1201": {
+    "linux-gfx1100": {
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "973905116",
-      "started_at": null,
-      "completed_at": "2026-06-23T21:09:42Z",
-      "updated_at": "2026-07-02T18:57:21Z",
+      "validated_sha": "bee3129d781a008015e6d70afd98b85789270c10",
+      "started_at": "2026-05-31T08:26:00Z",
+      "completed_at": "2026-12-04T08:01:10Z",
+      "updated_at": "2026-12-04T08:01:10Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -128,58 +176,11 @@
         "last_session_at": null
       },
       "last_agent": "validator",
-      "carry_forward": {
-        "from": "46b25be",
-        "to": "973905116",
-        "method": "source-class",
-        "class": "comment-only",
-        "detail": "3rdparty/find_dependencies.cmake: comment-only (comments/format only); cpp/open3d/core/hashmap/CUDA/SlabMacros.h: comment-only (comments/format only); cpp/open3d/t/geometry/kernel/NPPImage.cpp: commen",
-        "at": "2026-07-02T18:36:15Z"
-      }
-    },
-    "windows-gfx1101": {
-      "blocked": true,
-      "blocked_reason": "Bundled 3rdparty (TBB -fPIC, then VTK/assimp/embree) fails to build under the all-clang toolchain USE_HIP forces on Windows; host build infra, not the GPU/HIP port (validated on gfx90a+gfx1100, 499 tests). Arch-independent. Reversible: supply system libs via vcpkg USE_SYSTEM_*. See notes.md Validation 2026-06-04.",
-      "validated_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-06-04T20:43:16Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
-    },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-04T07:21:58Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer"
+      "validated_prior": [
+        "50bb2505b",
+        "11c1d702e859245f4de56cae12ba1c7a403b63ea",
+        "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a"
+      ]
     }
   },
   "published_sha": "50bb2505be991392f7cdfd040802db7bbf6ef2a8",
@@ -194,6 +195,5 @@
     "since": "2026-12-04T07:15:27Z",
     "at": "2026-12-04T07:21:58Z"
   },
-  "reviewed_sha": "bee3129d781a008015e6d70afd98b85789270c10",
-  "porting": null
+  "reviewed_sha": "bee3129d781a008015e6d70afd98b85789270c10"
 }

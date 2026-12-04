@@ -1901,3 +1901,35 @@ python3 utils/moatlib.py carry-forward Open3D linux-gfx90a bee3129d781a008015e6d
 ```
 
 Other checks: the fork clone at bee3129d7 has an empty `git status --porcelain`. The CUDA gate is already recorded at this head ("CUDA compile check (nvcc) at bee3129d7", PASS). The jargon state is unchanged from the 2026-12-04 review (only the 2 known hits in published 73a209622). Scripts and logs are in agent_space (container-local): o3d-cfg.sh, o3d-cmp.sh, cfg-{a,b,a2}.log, build-{a,b,a2}.log.
+## Validation 2026-12-04 (linux-gfx1100 at bee3129d7, binary-equiv refused, full GPU run)
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), HIP_VISIBLE_DEVICES=1 as pinned by the dispatcher. Nothing pushed to the fork.
+
+Toolchain: the same TheRock ROCm 10.2.0 release wheels as the dfcc69222 GPU run, reinstalled into this job's venv (`$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx1100]==10.2.0'`, then `rocm-sdk init`): hipconfig 7.17.26434, AMD clang 24.0.0git (bdc35841c97f), CMake 3.31.6, Ninja 1.13.0.
+
+Two detached worktrees of the fork clone, `src-a` at dfcc69222 and `src-b` at bee3129d781a008015e6d70afd98b85789270c10 (equal-length paths), each configured into `build-a`/`build-b` with exactly the dfcc69222 recipe above (agent_space/o3d/build.sh), and `cmake --build build-X -j 16 --target tests -- -k 0`: both `[838/838] Linking HIP executable bin/tests`, rc=0 (413 s, 587 s).
+
+Configure comparison, after normalizing the two source and build roots: `build.ninja` 0 diff lines, `CMakeFiles/rules.ninja` 0, all 34/34 ExternalProject `*-cfgcmd.txt` identical, CMakeCache.txt differs only in `OPEN3D_VERSION_FULL` (`0.20.0+dfcc69222` vs `0.20.0+bee3129d7`). 27 HIP TUs carry `-include .../CUDAToHIP.h` in both.
+
+Device code (agent_space/o3d/cmp_objs.sh, cmp_sections.py): for each of the 27 HIP objects, `llvm-objcopy --dump-section .hip_fatbin` then `clang-offload-bundler --unbundle` of the gfx1100 code object. All 27 differ as raw bytes. Explained in 26: the only difference is the `__hip_cuid_<hex>` symbol, which clang derives from the source path (`src-a` vs `src-b`), plus what follows from its name (`.dynstr`/`.strtab`, `.hash`/`.gnu.hash`, and in 4 objects `DT_STRSZ` in `.dynamic`, 1 byte, because one cuid prints with 15 hex digits). Every other section is byte-identical at the same address, and symbol tables are equal as sets modulo the cuid name.
+
+Not explained by the delta, and compiled code: `nns/kernel/BlockSelectFloat32.cu.o`, function `open3d::core::blockMergeLarge<128, float, long, 2048, false, false>` is 0x6514 bytes in build-a and 0x6518 in build-b (`.text`, `.eh_frame`, symbol size). Recompiling that object three times from the dfcc69222 tree with the identical ninja command gave 0x6514, 0x6518, 0x6514: the ROCm 10.2.0 compiler is nondeterministic on this TU. The 0x6518 recompile from dfcc69222 is equivalent in every section (modulo cuid) to build-b's object, so the bee3129d7 object is one of the two outputs dfcc69222 itself produces. The two variants differ in instruction scheduling only (180 differing disassembly lines in a 4008-line function: LDS loads, `v_dual_cndmask` pairing, `s_waitcnt lgkmcnt` and `s_delay_alu` placement). The dfcc69222 GPU-tested binary is gone from this host, so which variant it ran is unknown. Because compiled device code differs, no carry-forward; the GPU recipe was run once instead.
+
+GPU run on build-b (bee3129d7), each set once, serially, `ulimit -c 0`, `timeout -s KILL`, wrapped in `utils/timeit.sh Open3D test` (agent_space/o3d/gpurun.sh, runtests.sh):
+
+| filter | result |
+|---|---|
+| `*MemoryManager*` | 21/21 pass |
+| `*Tensor*:*Reduction*` | 404 pass, 1 skip (TensorPermuteDevices.TakeOwnership/1) |
+| `*HashMap*:*VoxelBlockGrid*` | 37 pass, 1 skip (VoxelBlockGrid.IntegrateExtractMatchesCPU/0), 3.9 s |
+| HashMap Reserve, InsertComplexKeys, MultivalueInsertion, HashSet, InsertNoCapacitySlack (`HashMap/HashMapPermuteDevices.<test>/*`), `--gtest_repeat=30 --gtest_break_on_failure` | 30/30 iterations of 10 tests, 0 failures, no hang |
+| `*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*` | 59 pass, 21 skip, 2 fail |
+
+The 2 failures are the same as at dfcc69222 on this host and on gfx90a: Odometry.RGBDOdometryMultiScaleHybrid/1 (`NppUnsupportedOnHIP`, the documented NPP scope-out) and NNSParityTest.KnnSearchHighDimParityCPU/1 (`valid_ratio` 0.834 vs 0.99, the device-independent float32 formulation). Totals identical to the dfcc69222 run.
+
+`git -C src-b status --porcelain`: only the configure-generated docs/dev_wheels.rst and docs/sycl.rst untracked. Jargon (`python3 utils/jargon.py --port Open3D`): only the 2 known 'fault-class' hits in published 73a209622, nothing new.
+
+Recorded: `python3 utils/moatlib.py set-state Open3D linux-gfx1100 completed --sha bee3129d781a008015e6d70afd98b85789270c10`.
+
+## Lesson for cuda-to-rocm: compiler nondeterminism can defeat a binary-equivalence check
+Belongs in validation.md, next to the binary-equivalence method. Two builds of unchanged source with identical compile commands and the same ROCm compiler can still differ in device code: on ROCm 10.2.0 (AMD clang 24.0.0git), Open3D's `BlockSelectFloat32.cu` gave one gfx1100 kernel two different instruction schedules (sizes 0x6514 and 0x6518) across three recompiles of the same command in the same tree. Before blaming the delta for a device-code difference, recompile the differing object a few times from the OLD tree; if the old tree reproduces the new bytes, the delta is not the cause, but the GPU-tested binary may still hold the other variant, so a byte-level carry-forward is not justified and one real GPU run settles it. Normalize `__hip_cuid_<hex>` first: clang derives it from the source path, it is not zero-padded (its length can change, shifting `DT_STRSZ`), and it changes `.dynstr`, `.strtab`, `.hash` and `.gnu.hash` in every object when the two trees live in different directories. (Open3D)
