@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "name": "pyg-lib",
+  "upstream_url": "https://github.com/pyg-team/pyg-lib",
+  "fork_url": null,
+  "fork_default_branch": "main",
+  "priority": 0.0,
+  "ext_type": "torch",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-04T04:38:23Z",
+  "updated_at": "2026-12-04T04:38:23Z",
+  "head_sha": null,
+  "depends_on": [],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
