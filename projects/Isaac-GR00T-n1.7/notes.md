@@ -39,3 +39,89 @@ Neither question changes the plan's file list, so the porter may start. Q1 decid
 - Dependencies: `moatlib.py deps` -> `Isaac-GR00T-n1.7: depends_on=['flash-attention'] -> READY (deps complete)`; `moatlib.py show flash-attention` reads its trunk record, stage `unclaimed`; `data/dispositions.json` `dao-ailab/flash-attention` is `already-supported`. Open deferral that touches the opt-in path: `flash-attn-2.8.3-triton-amd-bwd-dout-strides` (ColossalAI, ruled defer).
 - `docker/Dockerfile` at the tag: `nvidia/cuda:12.8.0-devel-ubuntu22.04`, root `uv sync --frozen`, writes NVIDIA EGL and Vulkan vendor JSONs. `docker/build.sh` picks a Dockerfile by `--profile=`; the plan adds a `rocm` profile. Owed in `surface.json` until a Docker host validates it (jeff ruling).
 - `surface.json` regenerated at `23ace64` (scan floor: 0 CUDA files, 0 components) and filled in by hand; `python3 utils/surface.py check Isaac-GR00T-n1.7` -> fully accounted for.
+
+## Porting 2026-12-04 (porter, linux-gfx942, headless fleet job)
+
+Host: one CPX partition of an AMD Instinct MI300X (gfx942, 24 GiB; `HIP_VISIBLE_DEVICES=3` as dispatched), Ubuntu 24.04, no `/opt/rocm`, no root, no git-lfs/FFmpeg/Mesa installed. No Hugging Face token (jeff has not ruled Q1); none was sought.
+
+### Fork commits on `release/n1.7.amd0` (base `mirror-n1.7` = 23ace64)
+
+1. `826108c` Skip tf32 when the GPU does not support it -- `gr00t/experiment/experiment.py`: `tf32 = config.training.tf32`, dropped with one `warnings.warn` when `transformers.utils.is_torch_tf32_available()` is false. Shared code, no prefix.
+2. `6643d1b` [ROCm] Add an install path for AMD GPUs -- `scripts/deployment/rocm/{pyproject.toml,install_deps.sh}`, `scripts/activate_rocm.sh`, `docker/Dockerfile.rocm`, `docker/build.sh` (`--profile=rocm`), `docker/README.md`, `README.md`, `scripts/deployment/README.md`, `CLAUDE.md` (AGENTS.md is a symlink to it).
+3. `c96336b` [ROCm] Let simulator tests run on Mesa EGL and AMD ray tracing GPUs -- `tests/test_support/runtime.py`, `tests/examples/test_libero.py` (log text only).
+4. `4995b0c` [ROCm] Add the lock file for the AMD GPU dependency stack -- `.gitignore` line 12 ignores `uv.lock`; upstream force-adds the per-platform locks, so `git add -f`. (Commit 2 missed it; added as a new commit, no amend.)
+5. `6bafdd5` [ROCm] Use the ROCm 7.0 PyTorch wheels for AMD GPUs -- index `rocm7.1` -> `rocm7.0`, Docker base `rocm/dev-ubuntu-22.04:7.0`, docs. Reason below.
+
+Root `pyproject.toml`, `uv.lock`, `docker/Dockerfile` and the dgpu/spark/thor/orin directories are byte-identical to the tag (`git diff --stat mirror-n1.7 -- <those>` empty); root `uv lock --check` -> `Resolved 180 packages`, clean. `jargon.py --port Isaac-GR00T-n1.7` clean; `prose.py` clean on all five messages. ruff check/format clean on the touched Python.
+
+### Porter choices a reviewer may challenge
+
+- **torch 2.10.0+rocm7.0, not the plan's +rocm7.1.** With `torch 2.10.0+rocm7.1` every bf16/fp16 `mm`/`bmm`/`addmm` whose second operand is row-major `[K,N]` cost ~520-600 ms of host time per call (GPU time ~0.05 ms); fp32 and `F.linear` (weight `[N,K]`) were fast; `torch.backends.cuda.preferred_blas_library("cublas")` fixed `mm` but not `addmm`. GR00T's `CategorySpecificLinear` (`gr00t/model/modules/embodiment_conditioned_mlp.py:79`, `torch.bmm(x, self.W[cat_ids])`) runs 22 such bmm per action chunk: action head 12,231 ms eager and 12,227 ms with torch.compile; a 1-step fine-tune took 162 s. Same calls on the same host: 0.03-0.08 ms with `torch 2.10.0+rocm7.0` and `2.7.1+rocm6.3`; `2.11.0+rocm7.2` would not start here (`(null): No such file or directory`). The rocm7.0 wheel's arch list equals rocm7.1's (gfx900..gfx1201, gfx950, gfx1150, gfx1151). Registered `torch-2.10-rocm7.1-hipblaslt-bf16-gemm-host-stall` (rocm-bug-report, unruled). Not checked on a non-partitioned MI300X or another arch. Repro (both wheels): `python agent_space/bmm_repro3.py default` = time `x @ W`, `torch.addmm(b, x, W)`, `F.linear(x, W.t().contiguous())` for bf16 `x[41,1024]`, `W[1024,1536]`.
+- **`UV_NO_SYNC=1` in `scripts/activate_rocm.sh`** (the plan's optional activation script turned out to be needed). `tests/conftest.py` sets `UV_PROJECT_ENVIRONMENT=$VIRTUAL_ENV`, and `test_data_config_md.py` / `test_finetune_new_embodiment_md.py` run `uv run python -c ...` in the repo root, which syncs the root lock (CUDA torch 2.7.1, flash-attn 2.7.4.post1 cu12 wheel, tensorrt) into the active ROCm env. Seen here: the first non-GPU run swapped torch to `2.7.1` (`torch.version.cuda` 12.8), crashed once in pyarrow mid-swap (segfault in `test_stats_pipeline.py`), and later runs failed on a half-deleted `triton/` (triton and triton-rocm share the package directory). The README's own `uv run` commands do the same to `.venv`. Upstream Spark/Thor have the same latent issue; not ours to fix.
+- **`setuptools` listed in the ROCm manifest.** The CUDA torch/triton wheels pull it in, the ROCm ones do not; `import deepspeed` -> `torch.utils.cpp_extension` -> `import setuptools` failed without it.
+- **flash-attn opt-in is CK-only (gfx90a/gfx942/gfx950), v2.8.3** (the Spark installer's version; plan said try 2.7.4.post1 first), refuses other arches, honors `GPU_ARCHS` for `docker build`. Avoids the Triton-AMD backward defect (`flash-attn-2.8.3-triton-amd-bwd-dout-strides`) entirely. **Not built this round:** no ROCm toolkit on the host, and the oldest TheRock pip SDK (7.9) is newer than torch's ROCm 7.0; a mismatched hipcc is not evidence. Owed to a validator on a host with `/opt/rocm` 7.0.
+- `install_deps.sh` runs apt only when `dpkg -s ffmpeg libaio-dev` fails (upstream's dgpu installer always runs apt).
+- `find_nvidia_egl_vendor_file()` kept its name; it honors `__EGL_VENDOR_LIBRARY_FILENAMES` first (glvnd loads only those files when it is set), then NVIDIA, then `*mesa*.json`. `has_rt_core_gpu()` falls back to `has_amd_ray_accelerator_gpu()`: any KFD topology node with `gfx_target_version >= 100300` (no ROCm userspace needed; lists all GPUs like nvidia-smi does).
+
+### Host setup used (job-local, nothing shared touched)
+
+- Python: the job venv is 3.11 and the project pins `==3.10.*`, so the port env is a uv venv at `$FLEET_VENV/py310` (uv-managed CPython 3.10.22, `UV_PYTHON_INSTALL_DIR`/`UV_CACHE_DIR` under the job dir).
+- git-lfs 3.6.1 release binary in the job dir; `git lfs install --local --skip-repo && git lfs pull` (64 LFS files, `demo_data/` 55 MB).
+- FFmpeg 6.1.1 and Mesa 25.2 (EGL, llvmpipe, radeonsi, RADV) without root: private `APT_CONFIG` (lists/cache in the job dir, `Dir::State::status /var/lib/dpkg/status`, `Debug::NoLocking`), `apt-get install --download-only` (127 debs), `dpkg-deb -x` into `<job>/root`, `LD_LIBRARY_PATH=<job>/root/usr/lib/x86_64-linux-gnu`. The installer ran unmodified with a job-local `dpkg` shim on PATH that answers `-s` with 0 (so it skips apt).
+- Install: `UV_PROJECT_ENVIRONMENT=$FLEET_VENV/py310 bash scripts/deployment/rocm/install_deps.sh` (fresh venv; `uv sync` of 152 packages + editable gr00t). `import torch` -> `2.10.0+rocm7.0 7.0.51831`, device count 1.
+
+### Results at 6bafdd5 (torch 2.10.0+rocm7.0)
+
+- **Non-GPU suite:** `source scripts/activate_rocm.sh; python -m pytest tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600` -> **254 passed, 29 deselected, 0 failed/skipped** (26 s); torch still `2.10.0+rocm7.0` afterwards. `test_trt_pipeline.py` is ignored because it does `import tensorrt` at module level (collection error otherwise); TensorRT is out of scope. Not run on unmodified `mirror-n1.7` since nothing failed.
+- The plan's risk 2 was wrong for the non-GPU files: `test_gr00t_processor.py`, `test_variable_image_size.py`, `test_gr00t_policy.py` and `test_policy_md.py` mock the VLM or use a tiny model and pass with no token.
+- **GPU, no model needed:** `tests/gr00t/utils/test_torchcodec_import.py` -> 1 passed (torchcodec 0.10.0 PyPI wheel on ROCm torch, FFmpeg 6.1).
+- **tf32 reproduced and fixed** (stand-in harness `agent_space/test_tf32_standin.py` = `test_experiment_run.py` with three edits: model path from `GR00T_CKPT`, `config.model.model_name` = `Qwen/Qwen3-VL-2B-Instruct`, `tune_diffusion_model`/`optim` overridable). Checkpoint: ungated `nvidia/GR00T-N1.7-3B` (rev 373d34e) copied as symlinks with `config.json`/`processor_config.json` naming the public `Qwen/Qwen3-VL-2B-Instruct` (same `Qwen3VLForConditionalGeneration` architecture as Cosmos-Reason2-2B; the GR00T checkpoint's own backbone weights load over it). Mirror `experiment.py`: `ValueError: --tf32 requires Ampere or a newer GPU arch, cuda>=11 and torch>=1.7` (1 failed, 10 s). Fixed `experiment.py`: warning `tf32 is not supported on this GPU; training without it.`, 1 step, checkpoint saved, `train_loss` 1.3405, 1 passed (34 s). With the DiT trainable (the real test's setting) the step OOMs in the optimizer on this 24 GiB partition (21.9 GiB allocated after backward; also with SGD), so the passing run froze the DiT (`TUNE_DIT=0`). README states 40 GB+ for fine-tuning: a partition limit, not a port failure.
+- **GPU policy tests with the stand-in backbone** (unmodified `tests/gr00t/policy/test_gr00t_policy_gpu.py`; `TEST_CACHE_PATH/models/GR00T-N1.7-3B` -> the stand-in checkpoint, Qwen linked into the conftest's shared HF cache): **7 passed** (32 s; 130 s on the rocm7.1 wheel), including `test_get_action_deterministic`. Stand-in evidence only.
+- **Benchmark with the stand-in backbone** (`benchmark_inference.py --model-path <stand-in of GR00T-N1.7-LIBERO libero_10, rev 6585403> --dataset-path demo_data/libero_demo`, SDPA): eager E2E 111.6 ms (backbone 34.2, action head 71.7), **torch.compile max-autotune E2E 70.5 ms / 14.2 Hz** (action head 27.8 ms). On the rocm7.1 wheel: 12,277 / 12,275 ms. The script labels the device "Radeon" because torch reports "AMD Radeon Graphics" on this host (`/opt/amdgpu/share/libdrm/amdgpu.ids` missing): cosmetic, host-side.
+- **Wheel:** `uv build --wheel` -> `gr00t-0.1.0-py3-none-any.whl` builds, but its metadata comes from the root manifest (`torch==2.7.1`, `flash-attn`, `tensorrt-cu12`); see open question 2.
+- **CUDA no-regression:** no CUDA source; root manifest/lock/Dockerfile untouched; tf32 guard passes `tf32=True` through when `is_torch_tf32_available()`; test-helper NVIDIA branches first and unchanged. No nvcc compile applies.
+
+### Blocked on model access (nvidia/Cosmos-Reason2-2B, gated; not port failures)
+
+Every GPU test below loads the backbone weights through `Qwen3VLForConditionalGeneration.from_pretrained("nvidia/Cosmos-Reason2-2B")` (checkpoint `config.json` `model_name`) and its processor; the helpers also assert `HF_TOKEN` when their model cache is empty. Not run with the real backbone:
+- `tests/gr00t/policy/test_gr00t_policy_gpu.py` (7; passed only with the stand-in, above)
+- `tests/gr00t/experiment/test_experiment_run.py::test_experiment_run_single_gpu` (tf32 path shown with the stand-in, above; needs >24 GiB as written)
+- `tests/getting_started/test_finetune_new_embodiment_md.py::test_open_loop_eval`
+- `tests/scripts/deployment/test_standalone_inference.py` (12: libero, droid, simplerenv_fractal, simplerenv_bridge x 3)
+- `tests/examples/test_so100.py`, `tests/examples/test_droid.py` (3)
+- `tests/examples/test_libero.py`, `tests/examples/test_simplerenv.py` (3; fine-tune/server with the backbone first)
+- `benchmark_inference.py` on the real LIBERO checkpoint (stand-in numbers above)
+
+### Simulator rendering findings (LIBERO itself blocked as above)
+
+- On this CDNA host, Mesa EGL (extracted, `__EGL_VENDOR_LIBRARY_FILENAMES=<job>/root/.../50_mesa.json`, `LIBGL_DRIVERS_PATH=<job>/root/usr/lib/x86_64-linux-gnu/dri`) enumerates 64 EGL devices: 63 radeonsi render nodes (one per CPX partition, all GPUs in the box) and `EGL_MESA_device_software` last (index 63). Context creation on any radeonsi device fails (`radeonsi: error: can't create a graphics context on a compute chip`, `EGL_BAD_ALLOC`); `LIBGL_ALWAYS_SOFTWARE=1` is refused for an explicitly selected hardware device. MuJoCo's `mujoco.egl` lists only the first 10 devices (`eglQueryDevicesEXT(max_devices=10)`), so `MUJOCO_EGL_DEVICE_ID` cannot reach the software device; with the probe patched to list 128, device 63 renders: `llvmpipe (LLVM 20.1.2, 256 bits)`, 128x128 frame, 81.5% nonzero pixels.
+- So the plan's "LIBERO renders on llvmpipe on CDNA" does not work out of the box here: robosuite/MuJoCo pick a radeonsi device first. Whoever runs LIBERO on a CDNA host must find how robosuite (LIBERO's pinned version) selects the EGL device, or hide the render nodes (`--device` only `/dev/kfd` plus one node, or a container without `/dev/dri`). RDNA hosts (radeonsi with graphics) should not hit this. Not changed in the fork this round.
+- `has_rt_core_gpu()` here: False (gfx942). Simulated topologies: gfx1100 True, gfx1030 True, gfx90a False. `find_nvidia_egl_vendor_file()`: raises with no vendor file; returns Mesa's `50_mesa.json` via `__EGL_VENDOR_LIBRARY_FILENAMES`.
+
+### Not validated
+
+- `docker/Dockerfile.rocm` and `docker/build.sh --profile=rocm`: written, never built (no Docker on fleet jobs; jeff ruling). `bash -n` clean.
+- flash-attn opt-in path: not built (above).
+- Multi-GPU `examples/finetune.sh`: not run (one GPU pinned).
+
+### Open questions for jeff
+
+1. (Q1, still open) Hugging Face access for `nvidia/Cosmos-Reason2-2B`. Every GPU gate test needs it; the list above is what it blocks.
+2. Release wheel: `uv build` takes metadata from the root (CUDA) manifest, so the wheel pins `torch==2.7.1`, `flash-attn`, `tensorrt-cu12` and is not installable as a ROCm wheel; its version is `0.1.0` (upstream never bumps it). Options: (a) the release line's deliverable is the installer + lock (no wheel); (b) a ROCm wheel built from metadata matching `scripts/deployment/rocm/pyproject.toml` with version `0.1.0+rocm.<rev>`, which needs a build-time manifest swap (the shape the Thor installer used to have) or a root-manifest change that breaks byte-identity with upstream. Porter made no change.
+3. The rocm7.1 wheel defect (deferral `torch-2.10-rocm7.1-hipblaslt-bf16-gemm-host-stall`): ruling defer/now, and whether to check it on a non-partitioned MI300X before filing.
+
+## Lesson for cuda-to-rocm: a uv project's `uv run` re-syncs the CUDA lock over a separate ROCm environment
+
+For `strategy-b-torch.md` (packaging). A project that keeps its CUDA dependencies in the root `pyproject.toml`/`uv.lock` and gets a ROCm environment from a second manifest (`uv sync --project <dir>`) loses that environment the first time anything runs `uv run` in the repo root: uv syncs the root lock into the project environment, replacing the ROCm torch with the CUDA build (and here installing a CUDA flash-attn wheel). Test suites that forward the active venv to `uv run` subprocesses (`UV_PROJECT_ENVIRONMENT=$VIRTUAL_ENV`) do it silently mid-run. Fix: export `UV_NO_SYNC=1` in the ROCm activation script and image. Symptom to recognize: `torch.version.cuda` set and `torch.cuda.is_available()` False in an env installed as ROCm. Recovering needs a fresh venv, because `triton` and `triton-rocm` install into the same `triton/` directory and uninstalling one leaves the other broken (`module 'triton' has no attribute 'language'`). (Isaac-GR00T-n1.7, uv 0.12)
+
+## Lesson for cuda-to-rocm: torch 2.10.0+rocm7.1 wheel stalls ~0.5 s per bf16 matmul with a row-major weight
+
+For `libraries.md` (or `performance.md`). With PyTorch's `2.10.0+rocm7.1` wheel on MI300X (gfx942, CPX partition), bf16/fp16 `torch.mm`/`bmm`/`addmm` with the second operand row-major `[K,N]` take ~0.5 s of host time per call in hipBLASLt while the kernel takes microseconds; `F.linear` (weight `[N,K]`) and fp32 are fast. Symptom: a model with per-category weight tensors used through `torch.bmm` (or `x @ W`) runs 100x slow, the profiler shows `aten::bmm` dominating self-CPU time with tiny device time, and torch.compile does not help. The `2.10.0+rocm7.0` wheel (same arch list) does not have it. Check a candidate wheel with a 3-line timing of `x @ W` in bf16 before pinning it. (Isaac-GR00T-n1.7, 2026-12-04)
+
+## Lesson for cuda-to-rocm: Mesa's software EGL device is last, and MuJoCo only looks at the first 10
+
+For `platform-limits.md`. On a CDNA (compute-only) host, headless EGL rendering must use Mesa's llvmpipe software device, because radeonsi cannot create a graphics context on a compute chip (`EGL_BAD_ALLOC`). Mesa lists one EGL device per DRM render node and the software device after all of them; a partitioned MI300X box exposes dozens of render nodes, and `mujoco.egl` enumerates only `max_devices=10`, so `MUJOCO_EGL_DEVICE_ID` cannot select it and the default picks a radeonsi device. Expose fewer render nodes to the process (container `--device` list) or select the software device by enumerating all devices. `LIBGL_ALWAYS_SOFTWARE=1` does not apply to an explicitly selected hardware device. (Isaac-GR00T-n1.7)
+
+## Lesson for moat-porting: a fleet job without root can still get FFmpeg and Mesa runtime libraries
+
+For the Fleet hosts section. Private apt (`APT_CONFIG` with `Dir::State::lists`/`Dir::Cache` in the job dir, `Dir::State::status "/var/lib/dpkg/status"`, `Debug::NoLocking "true"`), `apt-get update`, `apt-get install --download-only -y --no-install-recommends ffmpeg libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers ...`, `dpkg-deb -x` each deb into `<job>/root`, then `LD_LIBRARY_PATH=<job>/root/usr/lib/x86_64-linux-gnu` (plus `__EGL_VENDOR_LIBRARY_FILENAMES` and `LIBGL_DRIVERS_PATH` for Mesa). An installer that checks `dpkg -s` before apt can run unmodified with a job-local `dpkg` shim. When the project pins a Python the job venv does not have, a uv venv inside `$FLEET_VENV` (with `UV_PYTHON_INSTALL_DIR` in the job dir) keeps the guard and the shared env intact. (Isaac-GR00T-n1.7)

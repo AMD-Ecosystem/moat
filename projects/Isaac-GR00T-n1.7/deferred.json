@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "torch-2.10-rocm7.1-hipblaslt-bf16-gemm-host-stall",
+      "kind": "rocm-bug-report",
+      "component": "hipBLASLt",
+      "summary": "PyTorch 2.10.0+rocm7.1 wheel (download.pytorch.org/whl/rocm7.1), MI300X gfx942 in CPX mode (24 GiB partition): every bf16/fp16 torch.mm/bmm/addmm whose weight is row-major [K,N] (e.g. 41x1024 @ 1024x1536) spends ~520-600 ms of host time per call (GPU time ~0.05 ms); fp32 and F.linear (weight [N,K]) are fast. preferred_blas_library('cublas') fixes mm but not addmm. Same calls take 0.03-0.08 ms with torch 2.10.0+rocm7.0 and 2.7.1+rocm6.3 on the same host. Repro: agent repro script recorded in projects/Isaac-GR00T-n1.7/notes.md (Porting 2026-12-04). The port pins the rocm7.0 wheels. Not yet checked on a non-partitioned MI300X or another arch.",
+      "refs": [
+        "projects/Isaac-GR00T-n1.7/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-04T18:03:12Z",
+      "decided": null
+    }
+  ]
+}
