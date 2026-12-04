@@ -16,3 +16,4 @@
 {"kind":"phase","ts":"2026-12-04T08:12:25Z","phase":"compile","seconds":263.513,"exit":0,"cmd":"bash agent_space/cuda-build.sh base"}
 {"kind":"phase","ts":"2026-12-04T08:12:27Z","phase":"compile","seconds":265.078,"exit":0,"cmd":"bash agent_space/cuda-build.sh head"}
 {"kind":"phase","ts":"2026-12-04T08:16:09Z","phase":"compile","seconds":2869.451,"exit":0,"cmd":"bash agent_space/build-rel.sh"}
+{"kind":"session","ts":"2026-12-04T08:18:00Z","epoch":1796372280.701251,"event":"end","platform":"linux-gfx950"}
