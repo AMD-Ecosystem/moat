@@ -778,3 +778,155 @@ A late sub-audit of the 2ebcc5b3 class across every family (read-only; I re-read
 Not a finding against the port (pre-existing, not on a HIP default path); question 5 below.
 
 5. **Guard these two upstream kernels in this port, or separately?** Recommendation: separately, as a small unprefixed upstream fix after the port PR, next to the 2ebcc5b3 guard it generalizes; the port's own changes do not reach them, and adding unrelated shared fixes widens the port.
+
+## NVIDIA H100 run 2026-12-04 (Jeff Daily's session; TornadoVM 8.2.0 BACKEND=cuda, fork 7db2f2ea and upstream ece6b624)
+
+Requested by Jeff Daily: settle which HIP Class B failures of the ROCm port (fork `moat-port` 7db2f2ea) are upstream test debt (also failing on CUDA) and which are HIP-specific. Run by hand over ssh on an H100 node of the shared Slurm cluster: short bounded `srun` jobs (`-t` 10 to 90 min), one GPU each, all on the same node so a node-local working directory persisted between jobs; every job started with `nvidia-smi`, ran under `ulimit -c 0`, and every test class under `timeout -s KILL`. Nothing was pushed anywhere. The working directory is NOT yet removed: see "Node state and cleanup" at the end.
+
+Decision rule (notes.md, Review 2026-12-04, "Test-debt classes ... and the NVIDIA run"): fails on CUDA with a similar magnitude = test debt confirmed; passes on CUDA = HIP-specific, back to the porter.
+
+## Toolchain
+
+- GPU: NVIDIA H100 80GB HBM3 (sm_90, cc 9.0), driver 590.48.01 (driver CUDA version 13.1).
+- CUDA toolkit used for the TornadoVM build and on PATH: `/usr/local/cuda-13.1` (NVRTC `libnvrtc.so.13.1.80`, cuBLAS 13.2.0.9). The node also has 13.3; 13.1 was chosen to match the driver. The node has no system cuDNN and no CUDA 12 libraries.
+- "cu12 env": for the classes marked so, `LD_LIBRARY_PATH` carried pip wheels `nvidia-cublas-cu12`, `nvidia-cudnn-cu12` (cuDNN 9), `nvidia-cuda-runtime-cu12`, `nvidia-cuda-nvrtc-cu12` (12.9) in a job venv. jitllm's native-library default looks for `libcublasLt.so.12` (`NativePrefillSupport.CUBLAS_LT_SONAME`), so without these the CUDA run has native libraries off by default; with them it has upstream's usual CUDA default (native on; the banner reads `Native libraries : cuBLAS`). Classes run without it are marked "default env".
+- JDK: Temurin 21.0.13.1+2 (Adoptium latest 21 GA). Maven: the repo's `./mvnw`, `MAVEN_USER_HOME` in the work directory. Python 3.12.3 (system) plus a venv for TornadoVM's `tqdm` requirement and `huggingface_hub`.
+- TornadoVM v8.2.0, commit `da4cd10adcedac6ce6af0f69a4db6adfa0176196`, `make jdk21 BACKEND=cuda` (needs `tqdm`; the system Python is externally managed, so the build ran inside the venv). `tornado --devices`: one CUDADriver device, NVIDIA H100 80GB HBM3.
+- jitllm: fork `moat-port` at 7db2f2ea ("[ROCm] Open three CUDA-only test gates to HIP; fix the dp4a comment"); upstream main ece6b624 as a git worktree, for the baselines marked "upstream".
+
+## Commands
+
+```
+git clone https://github.com/beehive-lab/TornadoVM tornadovm && cd tornadovm && git checkout v8.2.0
+python3 -m venv ../venv && . ../venv/bin/activate && pip install tqdm huggingface_hub
+export CUDA_HOME=/usr/local/cuda-13.1 PATH=/usr/local/cuda-13.1/bin:$JAVA_HOME/bin:$PATH
+make jdk21 BACKEND=cuda && source setvars.sh
+
+git clone https://github.com/AMD-Ecosystem/jitllm jitllm && cd jitllm && git checkout 7db2f2ea
+git worktree add ../jitllm-up ece6b624
+
+# Class A (each tree)
+./mvnw -B -Pjdk21 clean install
+python3 -m unittest discover -s scripts/tests
+
+# Class B, one Maven invocation per class
+ADDCP=$(ls $TORNADOVM_HOME/share/java/tornado/{tornado,tc}-*.jar | grep -v -- '-libs.jar' | paste -sd,)
+export JITLLM_TEST_MODELS=<work>/models CUDA_VISIBLE_DEVICES=0
+timeout -s KILL <s> ./mvnw -o -B -Pjdk21,accel-tests surefire:test -Dtest=<Class> \
+  -Dsurefire.failIfNoSpecifiedTests=false -Dmaven.test.additionalClasspath=$ADDCP
+
+# banner (each tree, cu12 env)
+./jitllm run -m $JITLLM_TEST_MODELS/Llama-3.2-1B-Instruct-F16.gguf --gpu --cuda -v --prompt "Hello" --max-tokens 16
+```
+
+The profile's argLine (`-Dtornado.recover.bailout=False`, `-Dtornado.cuda.priority=100`, ...) is used unchanged; no extra JVM properties were set.
+
+Fixtures (Hugging Face, the repositories notes.md names): Llama-3.2-1B-Instruct F16 (unsloth, the same same-named substitute as on HIP, 7e2a46fe...), Q8_0 (pinned hash), Q4_0 (bartowski substitute, fa0390e7...), the `llama-unsloth/` quants; Qwen2.5-0.5B f16/Q8_0 and 1.5B Q4_K_M; Qwen3-0.6B (all quants) and 1.7B Q4_K_M; Phi-3-mini fp16/Q8_0/Q4_K_M; Mistral-7B-v0.3 Q8_0/Q4_K_M; granite-3.2-2b f16/Q8_0/Q4_K_M; granite-4.0-1b Q8_0; gemma-4-E2B BF16, Q8_0 and Q4_0 at revision 0314792d (Q8_0 605d3c26... and Q4_0 31d3a3c6..., the pinned hashes) and Q4_K_M; Qwen3.5-0.8B Q4_0/Q8_0 (unsloth); gpt-oss-20b-MXFP4 (ggml-org); Qwen3.8-27B-Q4_0 (unsloth). Not fetched: `granite-4.0-1b-F16.gguf` (no F16 published by unsloth or ibm-granite, only BF16), so GpuFp16KvGranite4F16 skipped both cases.
+
+## Class 1: Gemma4Q8_0BatchedPrefillParityAccelTest (the decisive class)
+
+| run | tests / fail / err / skip | elementwise violations (budget 0.01%) | worst relL2 (bound 2.5e-4) | min cosine | argmax |
+|---|---|---|---|---|---|
+| HIP gfx942, port 7db2f2ea (notes) | 1 / 1 / 0 / 0 | 0.0369% | - | - | - |
+| CUDA H100, port 7db2f2ea, default env | 1 / 1 / 0 / 0 | **0.09219%** (15225 / 16515072), worst 53.9x tolerance | 0.00440 | 0.99999847 | 0/63 |
+| CUDA H100, port 7db2f2ea, cu12 env (native default on) | 1 / 1 / 0 / 0 | 0.09219%, identical | 0.00440 | 0.99999847 | 0/63 |
+| CUDA H100, upstream ece6b624, default env | 1 / 1 / 0 / 0 | 0.09219%, identical | 0.00440 | 0.99999847 | 0/63 |
+
+maxAbs 0.321942 (row 55, ceiling 0.0168), top-5 4.984/5, top-10 9.889/10 in all three CUDA runs. **Verdict: test debt confirmed.** The bound fails on CUDA by 2.5x more than on HIP, on unmodified upstream as well, so upstream's c906c57d statement ("the bounds hold on CUDA") does not hold on an H100 with TornadoVM 8.2.0. Review 2026-12-04 finding 2 is answered: not a HIP-specific miss. The native-library setting does not change the number (the test's path is the same with and without cuBLAS 12 loadable).
+
+## Priority 2 (port 7db2f2ea; default env unless marked)
+
+| class | tests / fail / err / skip | CUDA H100 | HIP (notes) | verdict |
+|---|---|---|---|---|
+| GpuFp16KvLlamaQ4AccelTest | 2 / 1 / 0 / 1 (batched is Metal-only) | single-token relL2 0.0431, min cos 0.99917 (bounds 0.01 / 0.9999), top-1 100% | 0.0688 / 0.99779 | test debt confirmed |
+| GpuFp16KvGemma4Q8AccelTest | 2 / 2 / 0 / 0 | single 0.0236 / cos 0.99994; batched 0.0224 / 0.99992 (bound 0.01) | 0.0116 / 0.0156 | test debt confirmed (CUDA worse) |
+| GpuFp16KvQwen35Q4AccelTest | 3 / 3 / 0 / 0 | single 0.0578 / 0.99833; prefill-decode 0.0578 / 0.99833; batched 0.0630 / 0.99801 | 0.052 / 0.063 | test debt confirmed |
+| GpuFp16KvQwen35Q8AccelTest | 3 / 3 / 0 / 0 | single 0.0618 / 0.99811; prefill-decode 0.0618 / 0.99811; batched 0.0546 / 0.99851 | 0.053 / 0.051 | test debt confirmed |
+| Gemma4Q8_0NativePrefillParityAccelTest (cu12 env; the test forces native on) | 1 / 1 / 0 / 0 | 4.625% elementwise (budget 0.01%), relL2 0.01038, cos 0.99998412, argmax 1/63 | 4.22% / 0.0110 | test debt confirmed |
+| LoweredGoldenParityAccelTest | 4 / 1 / 0 / 0 | q8_0 against host: row 0 element 5, 0.0714 > 0.0604 | 0.118 vs 0.083 | test debt confirmed |
+
+Qwen3.5-0.8B fixtures are unsloth's unpinned files (444406dd... Q4_0, 0ad885ff... Q8_0); the Llama Q4_0 is the same bartowski substitute the HIP runs used. The CUDA failures were not rerun at upstream ece6b624 except class 1 (they fail on CUDA, so by the rule they are test debt either way).
+
+## Priority 3: CUDA no-regression set (port 7db2f2ea, cu12 env)
+
+Class A and scripts:
+
+| tree | `./mvnw -Pjdk21 clean install` run / fail / err / skip | scripts |
+|---|---|---|
+| port 7db2f2ea | 993 / 0 / 0 / 7, BUILD SUCCESS (run before fixtures were present) | 103 OK |
+| upstream ece6b624 | 980 / 0 / 0 / 6, BUILD SUCCESS (run after the first fixtures arrived) | 103 OK |
+
+Same counts as the gfx950 CUDA-only check for the port (993/0/0/7); the upstream skip count differs by one only because a fixture had arrived by then.
+
+| class | tests / fail / err / skip | result |
+|---|---|---|
+| Qwen35AttentionTensorCoreTransposedParityAccelTest | 5 / 0 / 0 / 1 | pass |
+| Qwen35AttentionTensorCoreNumericsAccelTest | 10 / 0 / 0 / 2 | pass |
+| Gemma4AttentionTensorCoreNumericsAccelTest | 1 / 0 / 0 / 0 | pass (exact(fp16) relL2 1.0e-5 to 3.5e-5) |
+| Gemma4KQuantBatchedPrefillParityAccelTest | 1 / 0 / 0 / 0 | pass |
+| **Gemma4Q4_0ParityAccelTest** | 1 / 1 / 0 / 0 | **fail on CUDA: 6.283% elementwise (budget 5%), relL2 0.01514 (bound 0.015), cos 0.99996454, argmax 1/63; identical at upstream ece6b624** |
+| LlamaCpuGpuParityAccelTest | 10 / 0 / 0 / 0 | pass |
+| Qwen3CpuGpuParityAccelTest | 13 / 0 / 0 / 0 | pass |
+| Qwen2CpuGpuParityAccelTest | 3 / 0 / 0 / 0 | pass |
+| Phi3CpuGpuParityAccelTest | 3 / 0 / 0 / 0 | pass |
+| MistralCpuGpuParityAccelTest | 2 / 0 / 0 / 0 | pass |
+| GraniteCpuGpuParityAccelTest | 3 / 0 / 0 / 0 | pass |
+| Gemma4CpuGpuParityAccelTest | 2 / 0 / 0 / 0 | pass |
+| Qwen35CpuGpuParityAccelTest (27B) | 1 / 0 / 0 / 0 | pass (46.45% elementwise vs 50% budget, relL2 0.0416 vs 0.075, cos 0.99923) |
+| LlamaBatchedPrefillParityAccelTest | 9 / 0 / 0 / 0 | pass |
+| Qwen3BatchedPrefillParityAccelTest | 13 / 0 / 0 / 0 | pass |
+| GptOssCpuGpuAgreementAccelTest (12 GB fixture) | 2 / 0 / 0 / 0 | pass; golden prompt single-token top-1 61/63 (relL2 0.1112, cos 0.99396), batched 63/63 (0.1343, 0.99104), free-running 13/63; second prompt 63/63 and 63/63 (0.1737 / 0.1742), free-running 63/63. HIP: 62/63, 62/63, 13/63; 63/63, 63/63, 63/63 |
+| GpuFp16KvLlamaF16AccelTest | 3 / 0 / 0 / 0 | pass |
+| GpuFp16KvLlamaQ8AccelTest | 3 / 0 / 0 / 0 | pass |
+| GpuFp16KvGraniteF16AccelTest | 2 / 0 / 0 / 1 | pass |
+| GpuFp16KvGraniteQ8AccelTest | 2 / 0 / 0 / 1 | pass |
+| GpuFp16KvGranite4F16AccelTest | 2 / 0 / 0 / 2 | both skipped: fixture not published as F16 |
+| GpuFp16KvGranite4Q8AccelTest | 2 / 0 / 0 / 1 | pass |
+
+Gemma4Q4_0ParityAccelTest is the one no-regression class that fails, and it fails identically on unmodified upstream: **not a regression; upstream test debt on CUDA.** It matters for the port: HIP passes this class only because the port withholds Gemma 4's packed-integer Q4_0 path on HIP (a5be95ed); with the path enabled HIP measured 7.06% / 0.0132 (round 2 table, W3). CUDA, which runs the packed path, misses the same bound by a similar amount (6.28% / 0.0151), so the evidence behind that withholding (a HIP-only failure) does not hold.
+
+Banner, `./jitllm run --gpu --cuda -v` (Llama-3.2-1B F16, cu12 env): port and upstream print identical configuration blocks except the random sampling seed: Device CUDA / NVIDIA H100 80GB HBM3, TornadoVM 8.2.0, Execution batch-prefill-decode, KV cache FP16, MMA FP16 tensor-core MMA (prefill), Native libraries cuBLAS, CUDA graphs on, Staged transfers on; both generated "Hello! How can I assist". The banner names cuBLAS only, on both trees (no cuDNN line on either).
+
+## Priority 4: plan-shape, single-token-default, synthetic, lifecycle classes (port 7db2f2ea, cu12 env)
+
+All expected to fail on CUDA; all do. Where the message was captured it is the one the notes predicted (or the same assertion family); for the three Qwen3.5 lifecycle classes only the counts were captured (width 128 and width 256 print the same numbers; both are recorded as printed):
+
+| class | tests / fail / err / skip | CUDA message | matches HIP? |
+|---|---|---|---|
+| Qwen35GraphTopologyAccelTest | 18 / 3 / 0 / 0 | "a full graph and a remainder graph expected:<2> but was:<1>"; "this fixture must span more than one graph"; "width 128 layer 0 ffn_gate_proj has no dequantization" | yes (3F; grouping and decoder-task debt) |
+| Qwen35Int8TopologyAccelTest | 8 / 3 / 0 / 0 | expected `gemmInt8[BlockScaled]`, `[BlockScaledSwiGLU]`, `[BlockScaledResidual]` but was `gemmInt8[Q4_0]` | yes (3F) |
+| Qwen35MmaBatchedPrefillWidth128ParityAccelTest | 1 / 1 / 0 / 0 | "layer 11 has no attn_output_proj_dequant task"; numerics in bounds (45.89% vs 50%, relL2 0.0423 vs 0.12) | yes |
+| Qwen35MmaBatchedPrefillWidth256ParityAccelTest | 1 / 1 / 0 / 0 | "layer 11 has no attn_output_proj_dequant task"; numerics in bounds (45.89% vs 50%, relL2 0.0423 vs 0.12) | yes |
+| Qwen35MmaBatchedPrefillWidth256Fp16KvParityAccelTest | 1 / 1 / 0 / 0 | "layer 11 has no attn_output_proj_dequant task"; numerics in bounds (47.04%, relL2 0.0487 vs 0.12; HIP 0.0313) | yes |
+| Qwen35KvPairDispatchAccelTest | 1 / 1 / 0 / 0 | "batchLayer_11.attn_k_proj has no decoder task" | yes |
+| Qwen35DequantGemmLifecycleAccelTest | 1 / 1 / 0 / 0 | child JVM: "layer 11 built its attention-output projection on the scalar path: the tensor-core branch's conversion and residual tasks are absent" | different assertion from HIP's (allowlist missing `dequantizeQ4_1ToFP16TiledPairs+gemmMMATiledBStagedResidual`), same class of plan-shape debt; fails on both |
+| Qwen35Fp16KvSequenceResetBatchedAccelTest | 1 / 1 / 0 / 0 | "this plan has no attention task at all" | yes (evidence cannot see grouped task names) |
+| Qwen35Fp16KvSequenceResetStandardAccelTest | 1 / 1 / 0 / 0 | "this plan has no attention task at all" | yes |
+| TaskGraphChainLlamaAccelTest | 2 / 2 / 0 / 0 | printed chain differs ("LLAMA_3 F16 - single-token - 4 graphs - CUDA graphs on") | yes (2F) |
+| ResolvedPolicyReachesThePlanAccelTest | 3 / 1 / 0 / 0 | "without split-KV there is no combine task" | yes |
+| CompiledProgramIdentityAccelTest | 2 / 0 / 2 / 0 | "graphIndex out of bounds: 4" | yes (2E) |
+| DecodeAllocationAccelTest | 1 / 0 / 1 / 0 | GPUL-CFG-002 "No lowered implementation for llama/F16/BATCH_PREFILL_DECODE" | yes (1E) |
+| LoweredLlamaFp16AccelTest | 1 / 0 / 1 / 0 | GPUL-CFG-002 llama/F16/BATCH_PREFILL_DECODE | yes (1E) |
+| LoweredSharedWorkspaceAccelTest | 7 / 1 / 6 / 0 | "auto did not lower the qualified tuple"; GPUL-CFG-002 for llama F16/Q8_0 and qwen2 F16 | yes (1F 6E) |
+| LoweringCutoverAccelTest | 2 / 1 / 0 / 0 | "a qualified combination must lower with nothing set; it built 0 lowered plans" | yes (1F) |
+| Qwen35LifecycleAccelTest | 1 / 1 / 0 / 0 | fails (message not captured: the summary grep missed it and the extraction job did not run) | count matches HIP (1F) |
+| NativeLibrariesAccelTest | 4 / 2 / 0 / 0 | everyOtherConfigurationIsRefusedAtLoad and aSessionOverrideIsCheckedToo: "expected UnsupportedOperationException to be thrown, but nothing was thrown" | yes (2F, stale expectation) |
+| Qwen35SyntheticBatchPrefillParityAccelTest | 4 / 1 / 0 / 0 | cross-width: width 16 103.279816 vs width 2 103.27826 (diff 1.56e-3, tolerance 1e-3); no NaN | yes (HIP 103.27907 vs 103.277565, diff 1.5e-3) |
+| Qwen35BatchedFp16KvLifecycleAccelTest | 1 / 1 / 0 / 0 | fails (message not captured, as above) | count matches HIP; consistent with the session-layer finding is not HIP-specific |
+| Qwen35MmaBatchedFp16KvLifecycleAccelTest | 1 / 1 / 0 / 0 | fails (message not captured) | count matches HIP |
+
+Verdict for every row: test debt confirmed (fails on CUDA the same way).
+
+## Summary of verdicts
+
+- Test debt confirmed on CUDA (fails on H100 with similar or larger magnitude): Gemma4Q8_0BatchedPrefillParity (also on upstream ece6b624), GpuFp16KvLlamaQ4, GpuFp16KvGemma4Q8, GpuFp16KvQwen35Q4, GpuFp16KvQwen35Q8, Gemma4Q8_0NativePrefillParity, LoweredGoldenParity q8_0, all plan-shape, single-token-default, NativeLibraries, the synthetic cross-width case and both Qwen3.5 FP16-cache lifecycle classes.
+- HIP-specific: none found.
+- Regression: none. Every no-regression class passes on CUDA except Gemma4Q4_0ParityAccelTest, which fails identically on upstream ece6b624 (upstream debt), and which undercuts the HIP withholding of Gemma 4 packed Q4_0.
+
+## Not run, and why
+
+- No upstream ece6b624 baseline for the priority-2 and priority-4 classes: each fails on CUDA at the port, which settles them by the rule; upstream was run where a CUDA failure could have been a port regression (class 1, Gemma4Q4_0Parity).
+- GpuFp16KvGranite4F16: `granite-4.0-1b-F16.gguf` is not published (BF16 only); both cases skipped.
+- The failure messages of Qwen35Lifecycle and the two Qwen3.5 FP16-cache lifecycle classes (counts only), for the same reason.
+- Which NVRTC the test JVMs mapped (13.1 from the toolkit, or 12.9 from the cu12 wheels in the cu12 env) was not captured: the attempt to read `/proc/<pid>/maps` in the first job matched no process, and the final job meant to record it hit a Slurm prolog hang on the node (next section).
+
