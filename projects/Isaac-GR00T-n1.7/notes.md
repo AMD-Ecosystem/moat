@@ -253,3 +253,78 @@ All four are message-only: every tree can stay as it is (`git diff 6bafdd5 <new 
 ### Question for jeff
 
 1. Findings 1-4 are wording only and fixing them means a second forced push of `release/n1.7.amd0` (no review PR exists, nothing upstream-visible). Recommendation: authorize the porter to prepare it the same way as last time (new `prep/` branch, `git commit-tree` on the existing trees so every tree equals its current counterpart, tree checks recorded), then you push it with `--force-with-lease` on 76351cb. The alternative is to accept the messages as they are; findings 1 and 2 state something false, so if you waive any, waive only 3 and 4.
+
+## Gated-backbone GPU tests 2026-12-04 (linux-gfx942)
+
+Headless fleet job for jeff: run every GPU test the porter recorded as "blocked on model access" with the real `nvidia/Cosmos-Reason2-2B` backbone (jeff accepted its terms; read token `<HF_TOKEN>` from his account). No work lock taken, stage not changed, nothing pushed to the fork, no code committed.
+
+### What was tested
+
+- Fork: clean clone of `release/n1.7.amd0` checked out at `6bafdd5` (tree `8b0baa4`). While this job ran, jeff's rewrite moved the branch to `76351cb`; `git diff --stat 6bafdd5 76351cb` -> `README.md | 2 +-` only, and `0e4c356^{tree}` = `6bafdd5^{tree}`, so every result below applies unchanged to the code at `76351cb`.
+- Host: one CPX partition of an MI300X (gfx942:sramecc+:xnack-, 24.00 GiB), `HIP_VISIBLE_DEVICES=3` as dispatched, no `/opt/rocm`. `torch 2.10.0+rocm7.0` (HIP 7.0.51831), SDPA attention (flash-attn not built), uv 0.12.23, uv-managed CPython 3.10.22.
+- Install, as the README documents: `bash scripts/deployment/rocm/install_deps.sh` (default `.venv`), then `source .venv/bin/activate` and `source scripts/activate_rocm.sh`. As in "Porting 2026-12-04", FFmpeg 6.1 and Mesa 25.2 came from extracted debs in the job directory and a job-local `dpkg -s` shim made the installer skip apt (no root by default), so its apt step was again not exercised. git-lfs pulled `demo_data/`.
+- Model cache inside the job directory: `TEST_CACHE_PATH=<job>/g00t-cache` (the conftest puts the shared HF cache under it), `HF_HOME=<job>/hf-home` for the benchmark. Cosmos-Reason2-2B revision `9ce19a1` (4.6 GB). The test helpers fetched `nvidia/GR00T-N1.7-3B`, `-LIBERO`, `-DROID`, `-SimplerEnv-Fractal` and `-SimplerEnv-Bridge`. Where a helper asserts `HF_TOKEN`, it was exported from the token file in the same shell; no log contains the token (checked with `grep -F` over every log and output directory).
+- Every pytest command was run from the fork root after the install lines above: `export HF_TOKEN=<HF_TOKEN>; timeout <T> python -m pytest <file> -v -rA -s --timeout=<T>`, with `ulimit -c 0`.
+
+### Results
+
+| Test file | Result | Wall |
+|---|---|---|
+| `tests/gr00t/policy/test_gr00t_policy_gpu.py` | **7 passed** | 77 s |
+| `tests/gr00t/experiment/test_experiment_run.py` | **1 failed**: OOM, partition limit (below) | 23 s |
+| `tests/getting_started/test_finetune_new_embodiment_md.py` | **2 passed** (1 GPU `test_open_loop_eval`, 1 non-GPU) | 79 s |
+| `tests/scripts/deployment/test_standalone_inference.py` | **12 passed** (libero, droid, simplerenv_fractal, simplerenv_bridge x 3) | 193 s |
+| `tests/examples/test_so100.py` | **1 failed** as written: port defect (below). 1 passed once the dataset had been converted outside the test; 1 passed with the proposed fix | 0.2 s / 62 s / 82 s |
+| `tests/examples/test_droid.py` | **3 passed** (server base, server finetuned, fine-tune + finetuned server) | 125 s |
+| `tests/examples/test_libero.py` | **1 failed**: EGL on Instinct, environment gap as jeff ruled (below) | 164 s |
+| `tests/examples/test_simplerenv.py` | **2 failed**: Vulkan on Instinct, environment gap of the same class (below) | 83 s |
+
+Total, first run of each of the 29 tests as written: **24 passed, 5 failed, 0 skipped** (28 GPU-marked tests: 23 passed, 5 failed; plus 1 non-GPU test). Of the 5 failures, 1 is a port defect (SO100) and 4 are environment limits (memory 1, rendering 3). SO100 also passed in both follow-up runs.
+
+- Policy: the real backbone loads (`Qwen3VLForConditionalGeneration` from Cosmos-Reason2-2B) and all 7 pass, `test_get_action_deterministic` and `test_get_action_sensitive_to_input` included.
+- Getting started: the open-loop eval (5 steps, trajectory 0) reports MSE 257.20 and MAE 11.89, and the test asserts no threshold. The README's `uv run` commands ran in the ROCm env: torch was still `2.10.0+rocm7.0` after the run, so `UV_NO_SYNC` does its job here.
+- Experiment, `test_experiment_run_single_gpu`: `torch.OutOfMemoryError: HIP out of memory. Tried to allocate 20.00 MiB. GPU 0 has a total capacity of 24.00 GiB of which 0 bytes is free. Of the allocated memory 21.75 GiB is allocated by PyTorch, and 866.00 MiB is reserved by PyTorch but unallocated`, inside the AdamW step (`torch/optim/adam.py:182`). The tf32 guard fired as intended first (`UserWarning: tf32 is not supported on this GPU; training without it.`). `PYTORCH_ALLOC_CONF=expandable_segments:True` gave the identical message. The test trains the DiT with fp32 backbone params and `load_bf16=False`, and the README asks for 40 GB+ to fine-tune, so this is a partition limit, not a port failure. A temporary copy with only `tune_diffusion_model = False` changed passed in 34.7 s (1 step, checkpoint saved, `train_loss` 1.3405), and was deleted afterwards. By contrast, the README fine-tunes in the SO100, DROID and LIBERO tests fit (DiT trainable, 877,747,328 of 2,199,903,360 parameters trainable, `--skip_weight_loading`). SO100 fine-tune `train_loss` 1.3330; its open-loop eval gives MSE 206.54, MAE 12.10.
+- Benchmark, run as a README user (no test-only env vars): `python scripts/deployment/benchmark_inference.py --model-path <job>/g00t-cache/models/GR00T-N1.7-LIBERO/libero_10 --dataset-path demo_data/libero_demo`. Real `libero_10` checkpoint with the real backbone, 4 denoising steps, action horizon 40, 20 iterations after 5 warmup:
+  - PyTorch eager: E2E median 123.2 ms (8.1 Hz); data 6.6, backbone 37.2, action head 79.4 ms.
+  - torch.compile max-autotune: E2E median 72.6 ms (13.8 Hz); data 6.6, backbone 38.0, action head 27.9 ms. That is a 1.70x E2E and 2.84x action-head speedup.
+  - The stand-in (Qwen) numbers in "Porting 2026-12-04" were 111.6 / 70.5 ms, so the real backbone costs about 3 ms more per eager call. The script still prints the device as "Radeon" (`amdgpu.ids` missing on the host, cosmetic).
+
+### Port defect: `UV_NO_SYNC=1` breaks the SO100 dataset conversion
+
+`examples/SO100/README.md:17` converts the dataset in its own uv project: `uv run --project scripts/lerobot_conversion python scripts/lerobot_conversion/convert_v3_to_v2.py ...`. With `activate_rocm.sh` sourced, `UV_NO_SYNC=1` makes uv create `scripts/lerobot_conversion/.venv` but install nothing into it, and the step fails with `ModuleNotFoundError: No module named 'huggingface_hub'`. The test reproduces this because it strips only `UV_PROJECT_ENVIRONMENT` from the conversion env (`tests/examples/test_so100.py:116`).
+
+- Confirmed directly: `env -u UV_NO_SYNC -u UV_PROJECT_ENVIRONMENT uv run --project scripts/lerobot_conversion ...` converts the dataset (164 mp4s), and the ROCm env still has `torch 2.10.0+rocm7.0` afterwards.
+- This is the only `uv run --project <sub-project>` in the repository's docs and scripts outside the per-platform installers.
+- The fix I would make (not committed):
+  - (1) `tests/examples/test_so100.py:116`: drop `UV_NO_SYNC` as well, `{k: v for k, v in env.items() if k not in ("UV_PROJECT_ENVIRONMENT", "UV_NO_SYNC")}`. The step exists to build an isolated environment, and `UV_NO_SYNC` only protects the main one. Verified with a temporary copy of the test (fresh conversion, empty sub-project venv): **1 passed** in 81.6 s (conversion 19.5 s, fine-tune 44.7 s, eval 17.4 s). The copy was deleted afterwards.
+  - (2) One sentence in the README's AMD block, or a comment in `activate_rocm.sh`: a `uv run --project <dir>` sub-project (the SO100 conversion) needs `UV_NO_SYNC` unset, for example `env -u UV_NO_SYNC uv run --project scripts/lerobot_conversion ...`.
+  - The change is a new commit for whoever takes the next porter round.
+
+### Environment gaps (Instinct has no graphics pipeline)
+
+- LIBERO: the dataset prep (55 s), the 2-step fine-tune (36 s) and the LIBERO venv install all succeed, so the fine-tune does load the backbone before any rendering. The failure comes in `setup_libero.sh`'s own sanity check (`env.reset()`): `radeonsi: error: can't create a graphics context on a compute chip`, then `EGLError(err = EGL_BAD_ALLOC, baseOperation = eglCreateContext)` from robosuite's `egl_context.py:136`. This is the device problem recorded in "Simulator rendering findings", which jeff ruled an environment gap. robosuite's `create_initialized_egl_device_display()` takes `all_devices[device_idx:device_idx+1]` from mujoco's 10-device query (device 0 when neither `MUJOCO_EGL_DEVICE_ID` nor `CUDA_VISIBLE_DEVICES` is set). I found no environment-variable route to Mesa's software device:
+  - `GALLIUM_DRIVER=llvmpipe` and `MUJOCO_EGL_DEVICE_ID=9` still get radeonsi;
+  - `MESA_LOADER_DRIVER_OVERRIDE=llvmpipe` leaves no initializable display;
+  - `MESA_LOADER_DRIVER_OVERRIDE=swrast` segfaults.
+- SimplerEnv: both tests fail in step 1, `setup_SimplerEnv.sh`'s sanity `gym.make(...)`, with `RuntimeError: vk::PhysicalDevice::createDeviceUnique: ErrorExtensionNotPresent` from `sapien.SapienRenderer` (SAPIEN 2.2.2). That is before any server starts or any backbone loads. Checked with a ctypes device-extension query against job-local ICD files:
+  - Mesa RADV enumerates no device on gfx942 (`vkEnumeratePhysicalDevices` -> `VK_ERROR_INITIALIZATION_FAILED`, 0 devices);
+  - lavapipe has 1 device, but it lacks `VK_KHR_external_fence_fd` and `VK_KHR_external_semaphore_fd`, which SAPIEN requests.
+  - Even with a working renderer, the rollout would be skipped on this host: the test gates it on `has_rt_core_gpu()`, which is False for gfx942, as on NVIDIA GPUs without RT cores.
+- Consequences for the records:
+  - Second-review finding 1 proposes "both load the nvidia/Cosmos-Reason2-2B backbone before any rendering". That holds for test_libero.py but not for test_simplerenv.py, whose setup script renders first. Reword the SimplerEnv half to what was measured.
+  - The README line at `76351cb` explains the Instinct limit for EGL only. On Instinct, SimplerEnv's SAPIEN Vulkan renderer cannot start at all (RADV has no device; lavapipe lacks the two fd extensions), and the README should say so in one clause.
+
+### Side effects and upstream test issues seen (not port defects)
+
+- The LIBERO and SimplerEnv README setup blocks run `sudo apt update && sudo apt install libegl1-mesa-dev libglu1-mesa`. This host has passwordless sudo: the LIBERO run refreshed the image's apt package lists, and the install aborted at its `[Y/n]` prompt (no `-y`, no tty), so no package was installed. The SimplerEnv run used a job-local `sudo` shim that prints and skips.
+- `test_libero.py` starts the model server before steps 3a/3b and outside its `try/finally`, so a setup failure orphans the server. Here it held 4.3 GB of the partition until killed, and caused one spurious OOM in a later SO100 run, which was rerun clean after the kill.
+- `setup_SimplerEnv.sh` passes `json-numpy>=2.1.1` unquoted, so the shell redirects to a file named `=2.1.1` in the repo root and installs json-numpy unpinned.
+- `test_droid.py` rewrites the tracked `demo_data/droid_sample/meta/stats.json`.
+- Restored afterwards: `git status --porcelain` in the clone is empty, at `6bafdd5`.
+- Model loading logs `[groot/hf] cache miss (will download)` on every call although the backbone is cached under the conftest's `TRANSFORMERS_CACHE`; cosmetic.
+- A partial hub snapshot (config and weights without `preprocessor_config.json`) is taken as a cache hit by `GROOT_HF_LOCAL_FIRST=1`, and `Qwen3VLProcessor` then fails. My first benchmark attempt left one; I deleted it and reran.
+
+### For jeff
+
+- With the real backbone: 23 of 28 GPU tests pass on gfx942 as written, 24 with the SO100 fix. Fine-tuning OOMs at 21.75 GiB on the 24 GiB CPX partition, a memory limit (the README asks for 40 GB+; not run on an unpartitioned GPU). LIBERO EGL and SimplerEnv Vulkan rendering do not work on Instinct (environment gaps). One real port defect: the SO100 conversion vs `UV_NO_SYNC`, with a verified fix above. It needs a porter round (a new commit on top of `76351cb`) and does not touch the commit-message findings already pending.
+- Rendering evidence for LIBERO and SimplerEnv still has to come from a Radeon (RDNA, ray-accelerated for the SimplerEnv rollout) host with the backbone.
