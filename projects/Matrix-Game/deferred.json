@@ -24,10 +24,17 @@
       "refs": [
         "projects/Matrix-Game/notes.md"
       ],
-      "status": "open",
+      "status": "superseded",
       "upstream_issue": null,
       "created_at": "2026-11-24T02:03:58Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "superseded",
+        "reason": "fixed by pytorch/pytorch#194280 (torch >= 2.15.0 caps gfx11 AOTriton SDPA at head dim 256); verified on gfx1100 2026-12-01",
+        "by": "jeffdaily",
+        "at": "2026-12-01T22:05:16Z",
+        "superseded_by": "https://github.com/pytorch/pytorch/pull/194280"
+      }
     }
   ]
 }
