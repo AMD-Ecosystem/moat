@@ -1009,7 +1009,7 @@
     },
     {
       "id": "test:python-ut-medium-gpu",
-      "reason": "Invocation established in notes (2026-12-04); a -n 16 run on one GPU is invalid (GPU memory contention aborts); the serial run is pending or recorded in notes; needs a complete serial pass with failures classified."
+      "reason": "Serial run on linux-gfx942 (cp310 wheel): 333 passed, 42 harness failures fixed on rerun (all pass), 6 numba.cuda tests not applicable on AMD (person to rule), 1 open: test_shap_feature_multiclass_probability[GPU] (GPU-trained MultiClass SHAP inconsistent, deterministic; unclassified, see notes 2026-12-04). Owed until classified and run on every gate platform."
     },
     {
       "id": "test:python-ut-medium-cpu",
