@@ -307,3 +307,4 @@
 {"kind":"phase","ts":"2026-12-04T22:32:21Z","phase":"test","seconds":246.482,"exit":0,"cmd":"env NVCV_LEAK_DETECTION=abort /var/lib/jenkins/fleet/jobs/mi200-20261204-140316-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system_hqresize_env"}
 {"kind":"phase","ts":"2026-12-04T22:32:23Z","phase":"test","seconds":1.226,"exit":0,"cmd":"env NVCV_LEAK_DETECTION=abort /var/lib/jenkins/fleet/jobs/mi200-20261204-140316-val-cv-cuda/moat/projects/CV-CUDA/src/build-hip/bin/cvcuda_test_unit"}
 {"kind":"phase","ts":"2026-12-04T22:38:53Z","phase":"test","seconds":390.383,"exit":1,"cmd":"bash projects/CV-CUDA/src/build-hip/bin/run_tests.sh cvcuda,python"}
+{"kind":"session","ts":"2026-12-04T22:53:29Z","epoch":1796424809.319541,"event":"end","platform":"linux-gfx90a"}
