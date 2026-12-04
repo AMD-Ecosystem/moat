@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T18:09:58Z",
+  "updated_at": "2026-12-04T18:10:25Z",
   "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -186,13 +186,8 @@
       ]
     }
   },
-  "published_sha": "50bb2505be991392f7cdfd040802db7bbf6ef2a8",
-  "fix": {
-    "branch": "moat-fix-7509",
-    "base_sha": "50bb2505be991392f7cdfd040802db7bbf6ef2a8",
-    "review_pr": "https://github.com/AMD-Ecosystem/Open3D/pull/1",
-    "opened_at": "2026-11-20T21:33:14Z"
-  },
+  "published_sha": "bee3129d781a008015e6d70afd98b85789270c10",
+  "fix": null,
   "porting_released": {
     "arch": "windows-gfx1151",
     "since": "2026-12-04T18:08:49Z",
@@ -206,5 +201,6 @@
     "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
     "content_sha256": "8442280f69cd176b96c5ecca181ed7f5cf257489a4122f83ce937f390006c734",
     "review_pr": "https://github.com/AMD-Ecosystem/Open3D/pull/1"
-  }
+  },
+  "fix_merged_at": "2026-12-04T18:10:25Z"
 }
