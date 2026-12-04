@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "name": "cuSZ-0.19",
+  "upstream_url": "https://github.com/szcompressor/cuSZ",
+  "fork_url": null,
+  "fork_default_branch": "mirror-v0.19",
+  "priority": 0.0,
+  "ext_type": "cmake",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-04T06:27:50Z",
+  "updated_at": "2026-12-04T06:27:50Z",
+  "head_sha": null,
+  "depends_on": [],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
