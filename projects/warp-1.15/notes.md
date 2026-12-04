@@ -5840,3 +5840,40 @@ No FAIL, ERROR, traceback, segfault or `Warp CUDA error` line in any log.
 
 ### Cleanup
 Build outputs removed (`git clean -fdx` in `projects/warp-1.15/src`, tracked tree clean at `2f71adb7`); kernel caches removed by `run.sh`; wheel, logs and probes stay in `agent_space/cf/`. Started PIDs (`agent_space/cf/logs/pids.txt`: 1092554, 1092946, 1093124, 1093914, 1094000) all exited on their own; nothing was killed.
+## Carry-forward 2026-12-04 (linux-gfx942): 5f4ca527..2f71adb7
+
+Requested by jeff Daily. One AMD Instinct MI300X (`gfx942:sramecc+:xnack-`, 192 GiB, no image support). Dispatcher pin `HIP_VISIBLE_DEVICES=2` kept (amd-smi GPU 2, PCI 46:00); `amd-smi process` showed no process on any GPU before the runs, `amd-smi process -g 2` none at the start of every run and after the last. `ulimit -c 0` on every GPU run. No lock taken, nothing changed in the fork, no process stopped, no GitHub write.
+
+**Result: carried forward to `2f71adb7` (`binary-equiv --host-checked`).** The delta is test-only, the built libraries are byte-identical between the two commits, and the three touched test files pass.
+
+### Delta read
+- `git diff --stat 5f4ca527 2f71adb7`: `warp/tests/cuda/test_texture.py` +9/-2, `warp/tests/test_allocator.py` +2, `warp/tests/test_examples.py` +8/-1 (four commits `f5fb1d15`, `3c70e2ea`, `3bd30a32`, `2f71adb7`). `git diff --name-only 5f4ca527 2f71adb7 | grep -v '^warp/tests/'` is empty: no native source, build file or library Python changed. Read the full diff: the managed-memory `skipTest` guard, the mipmap `atol` expression (`2e-2 if device.is_hip and hardware and not tex.id & 1 else 1e-2`), and the HIP `test_timeout` 1200 for `core.example_dem`.
+
+### Build (fresh full clone with LFS, ROCm 10.2)
+- `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src` (HEAD `2f71adb742f4ec147f9b86987bad4acfdb30202f`, not shallow), git-lfs `pre-push` removed, `moatlib.py protect-fork warp-1.15`, `git lfs install --local --skip-repo && git lfs pull`, `git lfs fsck` OK.
+- Job venv moved from 10.1.0: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx942]==10.2.0" "torch[device-gfx942]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build wheel setuptools jinja2`, `rocm-sdk init`, `rocm_sdk version` 10.2.0.
+- Under `utils/timeit.sh warp-1.15 compile`, at `2f71adb7` and again at `5f4ca527` (after `git clean -fdx`):
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 96 --no-rocm-rpath   # "Warp build succeeded", 16 compiles, all --offload-arch=gfx942
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64   # head only
+  ```
+- `python3 utils/codeobj_diff.py <5f4ca527 bin> <2f71adb7 bin>`: `verdict=indeterminate` (`warp-clang.so` identical, 10 exports; `warp.so` "device-code extraction failed"). `cmp` settles it: `warp.so` (sha256 `19e4b2ce...026c`), `warp-clang.so` (`5bebca72...026c`) and `warp.so.rocm` are byte-identical between the two builds.
+- Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,226,718 bytes, sha256 `9ca42357cf89103377174806591d9ac8553091533027fafe732a9f74ad42d70a` (host build, not a release asset). Installed with `pip install --force-reinstall --no-deps`, then with the whl-next extra index. From `/tmp` with `python -I`: `warp` resolves to the venv's site-packages, the installed `bin/warp.so` equals the head build, `warp.so.rocm` reads 10.2.0, and the installed `tests/test_allocator.py`, `tests/cuda/test_texture.py`, `tests/test_examples.py` match the tree (`cmp`).
+- Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` empty at `2f71adb7`.
+
+### Runs (installed wheel, `python -I`, cwd `agent_space/cf/run` outside the tree, fresh `WARP_CACHE_PATH` each, `PYTHONPATH` = the venv's 10.2 `amd_smi`, under `utils/timeit.sh warp-1.15 test`)
+Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`, `"cuda:0" : "AMD Instinct MI300X" (192 GiB, gfx942:sramecc+:xnack-, mempool enabled)`.
+
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect -p test_allocator.py` | Ran 25, OK (3 skipped: "rmm not installed", two "Multi-GPU not available"). `test_managed_allocator_failure_uses_native_error_only` ran and passed (managed memory supported, so the new guard does not skip). |
+| `python -m warp.tests -s autodetect -p test_texture.py` | Ran 137, OK (9 skipped, "No suitable devices": the CUDA-array interop and surface tests that register only on devices with images, as in the twelfth review). `test_texture_mipmap_matches_cpu_cuda_0` ok. |
+| probe `agent_space/cf/probe_tex.py` (`test_texture_mipmap_matches_cpu` called directly, `assert_allclose` wrapped) | `is_texture_hardware_supported` and `is_texture3d_hardware_supported` False, so all six subtests (1D/2D/3D x CLOSEST/LINEAR) take **atol 1e-2** (software sampler); max abs difference 6e-8 (1D both, 2D CLOSEST) and 1.2e-7 (2D LINEAR, 3D both). PASS. |
+| `python -m warp.tests -s autodetect -k example_dem -k example_diffray` | Ran 4, OK (42.2 s): `core.example_dem` and `optim.example_diffray` on cpu and cuda_0. |
+| probe `agent_space/cf/probe_timeout.py` (the same four tests, `subprocess.run` in `warp.tests.test_examples` wrapped to print the timeout) | dem cpu **600**, dem cuda_0 **1200**, diffray cpu 600, diffray cuda_0 1200; Ran 4, OK (56.7 s). |
+
+### Record
+`python3 utils/moatlib.py carry-forward warp-1.15 linux-gfx942 2f71adb742f4ec147f9b86987bad4acfdb30202f binary-equiv --host-checked "<test-only delta read, native and host code unchanged, warp.so and warp-clang.so byte-identical, the three touched files pass>"` -> `carried forward -> 2f71adb7 (binary-equiv)`; linux-gfx942 reads `completed` at `2f71adb7`.
+
+### Cleanup
+`projects/warp-1.15/src` build outputs removed (`git clean -fdx`, tracked tree clean at `2f71adb7`); kernel caches and the two `bin` copies under `agent_space/cf/` removed; wheel, logs and probes stay in `agent_space/cf/`. Started PIDs: only foreground `timeit.sh` runs, all exited.
