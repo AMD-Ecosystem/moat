@@ -212,3 +212,7 @@ python3 utils/moatlib.py advance-head Isaac-GR00T-n1.7 76351cbc61c0de25febe1186f
 ```
 
 Then a reviewer round on the new head, and delete `prep/n1.7-rewrite`. If the rewrite is declined, the README commit alone can go on top of `6bafdd5` (its tree delta is the single README line above).
+
+## Rewrite pushed (2026-12-04)
+
+Jeff force-pushed `release/n1.7.amd0` 6bafdd5 -> 76351cb with his own script (`--force-with-lease` on 6bafdd5; checked first that 0e4c356's tree equals 6bafdd5's, 8b0baa4, and that `git diff 6bafdd5 76351cb` names only README.md) and deleted `prep/n1.7-rewrite`. History on `mirror-n1.7`: 06ad017, d63ce40, 728f454, 0e4c356, 76351cb, as "Prepared rewrite 2026-12-04" lists. Head advanced and set `ported` from this session; the delta for review is the reworded messages plus the one-line README fix (review findings 1-6).
