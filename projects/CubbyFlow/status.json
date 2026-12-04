@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-04T05:22:18Z",
+  "updated_at": "2026-12-04T18:14:51Z",
   "head_sha": "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
   "depends_on": [],
   "pr_url": "https://github.com/utilForever/CubbyFlow/pull/145",
@@ -186,7 +186,7 @@
   "fix": {
     "branch": "moat-fix-145",
     "base_sha": "62f4604c834e0c25ec8f5a829fc1670db23d3cb0",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/CubbyFlow/pull/1",
     "opened_at": "2026-08-20T17:53:53Z"
   },
   "porting_released": {
