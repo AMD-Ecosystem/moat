@@ -1,2 +1,13 @@
 {"kind":"session","ts":"2026-12-04T06:33:43Z","epoch":1796366023.321055,"event":"start","platform":"linux-gfx1201"}
 {"kind":"session","ts":"2026-12-04T06:45:26Z","epoch":1796366726.269019,"event":"end","platform":"linux-gfx1201"}
+{"kind":"session","ts":"2026-12-04T07:20:09Z","epoch":1796368809.070076,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-04T07:49:45Z","phase":"compile","seconds":176.097,"exit":1,"cmd":"ninja -C /var/lib/jenkins/fleet/jobs/mi300-20261203-231747-port-catboost-1-2/moat/projects/catboost-1.2/src/build_hip/cm -j112 -k 0 catboost-cuda-cuda_util-ut catboost-cuda-gpu_data-ut catboost-cuda-methods-ut catboost-cuda-cuda_lib-ut catboost-cuda-ctrs-ut catboost-cuda-targets-ut catboost-cuda-train_lib-ut catboost/app/catboost"}
+{"kind":"phase","ts":"2026-12-04T07:53:29Z","phase":"compile","seconds":0.004,"exit":1,"cmd":"ninja -C build_hip/cm -j112 catboost-cuda-ctrs-ut"}
+{"kind":"phase","ts":"2026-12-04T07:54:43Z","phase":"compile","seconds":67.365,"exit":0,"cmd":"ninja -C /var/lib/jenkins/fleet/jobs/mi300-20261203-231747-port-catboost-1-2/moat/projects/catboost-1.2/src/build_hip/cm -j112 catboost-cuda-ctrs-ut"}
+{"kind":"phase","ts":"2026-12-04T07:55:56Z","phase":"compile","seconds":62.917,"exit":1,"cmd":"ninja -C /var/lib/jenkins/fleet/jobs/mi300-20261203-231747-port-catboost-1-2/moat/projects/catboost-1.2/src/build_hip/cm -j112 catboost-cuda-cuda_util-ut catboost-cuda-gpu_data-ut catboost-cuda-methods-ut catboost-cuda-cuda_lib-ut catboost-cuda-ctrs-ut catboost-cuda-targets-ut catboost-cuda-train_lib-ut catboost/app/catboost _catboost _hnsw"}
+{"kind":"phase","ts":"2026-12-04T07:56:27Z","phase":"test","seconds":2.299,"exit":0,"cmd":"bash agent_space/run_ut.sh"}
+{"kind":"phase","ts":"2026-12-04T08:32:30Z","phase":"compile","seconds":2007.439,"exit":0,"cmd":"ninja -C /var/lib/jenkins/fleet/jobs/mi300-20261203-231747-port-catboost-1-2/moat/projects/catboost-1.2/src/build_rel/cm -j112 _catboost _hnsw"}
+{"kind":"phase","ts":"2026-12-04T08:49:35Z","phase":"compile","seconds":956.784,"exit":0,"cmd":"bash agent_space/wheels.sh"}
+{"kind":"phase","ts":"2026-12-04T09:03:42Z","phase":"test","seconds":4003.407,"exit":0,"cmd":"bash agent_space/run_ut.sh"}
+{"kind":"phase","ts":"2026-12-04T09:04:18Z","phase":"test","seconds":11.268,"exit":0,"cmd":"bash agent_space/e2e/run.sh"}
+{"kind":"phase","ts":"2026-12-04T09:38:51Z","phase":"compile","seconds":2879.378,"exit":0,"cmd":"bash agent_space/wheels.sh"}
