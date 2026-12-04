@@ -37,3 +37,5 @@
 {"kind":"phase","ts":"2026-12-04T09:33:37Z","phase":"test","seconds":7823.122,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261203-222737-port3-jitllm-prompt/runs/cb/run.sh"}
 {"kind":"phase","ts":"2026-12-04T09:42:01Z","phase":"test","seconds":26.23,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261203-222737-port3-jitllm-prompt/runs/classA.sh"}
 {"kind":"session","ts":"2026-12-04T10:09:58Z","epoch":1796378998.896067,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T10:16:15Z","epoch":1796379375.926381,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T10:36:57Z","epoch":1796380617.192495,"event":"end","platform":"linux-gfx942"}
