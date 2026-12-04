@@ -41,7 +41,7 @@ allocator proven correct) + 1 char/signed-char type-identity dictated by the ups
 Neither is a ROCm/operator defect; see REMAINING below. No source change was needed this cycle.
 
 ## Scope decisions
-- SCOPED OUT: OpOSD, OpBndBox, OpBoxBlur (+ legacy/osd.cu, box_blur.cu, textbackend/,
+- (Superseded 2026-12-04: ported on moat-fix-293 by jeff's ruling; see "Fix round 2026-12-04".) SCOPED OUT: OpOSD, OpBndBox, OpBoxBlur (+ legacy/osd.cu, box_blur.cu, textbackend/,
   tests/.../OsdUtils.cu, the cvcuda_test_system_smoke exe). They depend on cuOSD, a prebuilt
   CUDA-only static lib (3rdparty/cuOSD/.../libcuosd.a) with NO source -- unportable. Gated out
   under USE_HIP in CvCudaLegacy.h and tests/cvcuda/system/CMakeLists.txt. ~73 operator suites
@@ -2420,3 +2420,73 @@ State: linux-gfx1201 -> `completed` at `310dd19d`. linux-gfx1100 still last vali
 - `v_fma_mixlo_f16` single rounding: already reported upstream with a fix in review, https://github.com/llvm/llvm-project/pull/236759 (ROCm backport request https://github.com/ROCm/llvm-project/issues/5339). No new issue; deferral `amdgpu-fma-mixlo-f16-single-rounding` marked filed with that URL; the HIP-path workaround stays. Unverified: #236759 keeps the fold when both operations carry `contract`, which HIP's default contraction may supply, so the workaround may still be needed after it lands. The "where to file the compiler bug" item leaves the draft's "For jeff" list.
 - `MathOps.hpp` fused multiply-add macros (`NVCV_CUDA_MULADD`, `NVCV_CUDA_ADDMUL`, `NVCV_CUDA_MULACC`, about 215 sites): accepted.
 - Staging commits with messages corrected by later commits (42dca3a1, b6e99983, 0df47dbb): keep the history as is; no rewrite, no fresh staging branch.
+
+## Fix round 2026-12-04 (linux-gfx942, porter): port OSD, BndBox and BoxBlur (`310dd19d..52d07530`)
+
+WHY: jeff ruled on 2026-12-04 that the operators this port scoped out -- OpOSD, OpBndBox, OpBoxBlur and the renderer/text backend only they use (deferred `cvcuda-osd-ops`, ruling `now`) -- are ported on the development line before the CV-CUDA-0.19 release line ships, so the release line can replay them. PR #293 is open, so the work is staged: `moatlib.py fix-branch CV-CUDA` -> `moat-fix-293` cut from the published tip `310dd19d` (the 2026-11-24 round had merged; the old staging branch no longer existed on the fork). Lock: `set-state CV-CUDA linux-gfx942 porting`, taken cleanly. `moat-port` untouched (still `310dd19d` on the fork). No `--merge-fix`, no `--fix-review`, no gh writes: merging this round into the PR is jeff's later decision.
+
+Host: MI300X (gfx942, 64-lane wavefronts), `HIP_VISIBLE_DEVICES=1` (dispatcher pin; `amd-smi process` showed no process on any GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time except where noted. ROCm: TheRock pip SDK 10.2.0 installed into the job venv over the image's 10.1 links (`rocm[libraries,devel]==10.2.0` plus `rocm-sdk-device-gfx942==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`), `ROCM_PATH=$(rocm-sdk path --root)`, AMD clang 24.0.0git (bdc35841). Fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA/src`; git-lfs's `pre-push` moved aside to `pre-push.lfs`, then `protect-fork` installed the freeze hook; local `main` = `upstream/main` (`3c06df7f`) for `jargon.py --port`.
+
+### Commits on moat-fix-293 (pushed, `310dd19d..52d07530`)
+- `6f7bd6b5` [ROCm] Build the Python bindings with HIP
+- `3da1ef8f` [ROCm] Use the ROCm DLPack device type and stream convention
+- `c93ced77` [ROCm] Accept the default streams when wrapping an external stream
+  These three are the CV-CUDA-0.19 release line's `210ee74a`, `14dc247a`, `9b7738b7`, cherry-picked unchanged (no `-x` line, so no dangling sha reaches upstream). The release line's replay tree `17c66531` is identical to `310dd19d`, so they applied cleanly, and both lines now carry the same Python-binding code. Their rationale and evidence are in the CV-CUDA-0.19 notes ("Python bindings under HIP"). Python bindings were never in this line's scope before; they are needed here because jeff asked for the three operators' Python bindings and Python tests.
+- `165c3fc6` Value-initialize the OSD text context colors with {} (no prefix: shared code, not ROCm-specific). `OsdRenderer.cu:1156` `uchar4 context_color[4] = {0};` -> `= {}`; HIP_vector_type's explicit scalar constructor rejects copy-init from 0. Same zeroing on CUDA.
+- `3939c757` [ROCm] Build the OSD, bounding box and box blur operators: the four `USE_HIP` filters removed (`src/cvcuda/CMakeLists.txt`, `src/cvcuda/priv/CMakeLists.txt`, `tests/cvcuda/unit/CMakeLists.txt` back to upstream; `tests/cvcuda/system/CMakeLists.txt` keeps only the HIP-language block for the .cpp tests and builds `cvcuda_test_system_smoke` again). No operator source needed a HIP change beyond `165c3fc6`.
+- `52d07530` [ROCm] Document the Python bindings in the ROCm build: installation.rst ROCm commands now pass `-DBUILD_PYTHON_WHEEL=0` instead of `-DBUILD_PYTHON=0`; the paragraph says the bindings and their tests are built, wheel packaging is not supported for ROCm yet, where the package is staged, and that the Python tests need a CuPy build for ROCm. Documentation only.
+
+Wavefront audit of the newly built operators (wave32 and wave64): no `__shfl*`, `__ballot`, `__activemask`, `warpSize`, lane arithmetic, inline PTX, atomics or cooperative groups in `OpOSD.cu`, `OpBndBox.cu`, `OpBoxBlur.cu`, `OsdRenderer.cu`, `OsdContext.hpp`, `textbackend/`. OsdRenderer and BndBox kernels are per-pixel. BoxBlur's two shared-memory kernels use a 32x32 thread block (1024 threads, the AMD limit) and a 32x32 `__shared__` crop, every phase separated by `__syncthreads()`; 32 is the tile size, not a warp size. Host staging (`OsdContext.hpp`, `textbackend/memory.hpp`) is `cudaMallocHost` pinned memory, so the pageable-async-copy class does not apply. Nothing here depends on wavefront width; the wave32 run is the validator's.
+
+### Build
+```
+source agent_space/env.sh   # ROCM_PATH from the venv SDK, PATH/LD_LIBRARY_PATH, CMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix"
+cmake -S projects/CV-CUDA/src -B projects/CV-CUDA/src/build-hip -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 \
+  -DCMAKE_HIP_COMPILER=$ROCM_PATH/llvm/bin/clang++ -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH" \
+  -DBUILD_PYTHON=ON -DBUILD_PYTHON_WHEEL=OFF -DPYTHON_VERSIONS=3.11 -DBUILD_TESTS=ON -DBUILD_TESTS_CPP=ON -DBUILD_TESTS_PYTHON=ON \
+  -DBUILD_TESTS_WHEELS=OFF -DBUILD_BENCH=OFF -DBUILD_DOCS=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPUBLIC_API_COMPILERS=
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j192
+```
+Prerequisites in the job: googletest v1.14.0 built into `<job>/deps/prefix`; `nanobind==3.0.1` in the job venv; Python 3.11 from the job venv first on PATH. Clean at `52d07530`. With `BUILD_PYTHON_WHEEL=ON` (the default) the `wheel` target fails on this host with `patchelf: command not found` in `python/build_wheels.sh`; the wheel is the release line's stage.
+Build history this round: first build had two errors, the `{0}` initializer above and `tests/cvcuda/nvtx_probe` (no HIP include; the cherry-picked `6f7bd6b5` leaves the probe out of the ROCm build, as the release line found). The top-level `CMakeLists.txt` still falls back to `/opt/rocm/include` when `hip::host` has no `INTERFACE_INCLUDE_DIRECTORIES` (unset in ROCm 10.2's hip-config, `/opt/rocm` absent on this host); every target that needs HIP headers links `hip::host`, so it builds; left unchanged as validated code (same observation as the CV-CUDA-0.19 notes).
+Documented command verified in a scratch tree: `CVCUDA_BUILD_JOBS=96 ./build.sh release <scratch> -DUSE_HIP=1 -DCMAKE_HIP_ARCHITECTURES=gfx942 -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" -DBUILD_PYTHON_WHEEL=0` -> rc=0, `import cvcuda` from `<scratch>/python3` works and exposes `osd`, `bndbox`, `boxblur`. Scratch tree deleted.
+
+### CuPy for ROCm 10.2 (built from source in the job)
+No CuPy wheel exists for ROCm 10.2. Built CuPy v14.2.0 (`dc1552a3`) from a `--recurse-submodules` clone in `<job>/deps/cupy` into the job venv: `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=96 ROCM_HOME=$ROCM_PATH`, a verbose source install of `.` with the job venv's Python (build isolation on; it fetched Cython 3.2.9). rc=0 (tens of minutes on a shared CPU). It also upgraded numpy in the job venv to 2.4.6 (only the venv; scipy 1.10.1 there now warns). Smoke: `cupy 14.2.0, is_hip=True, gcnArchName gfx942:sramecc+:xnack-`, a reduction on the GPU correct. Note: run Python tests from an empty directory: `/tmp/torch` on this host (another job's directory) shadows `import torch` and breaks collection of `cvcuda_types.py` when the cwd is `/tmp`.
+
+### Tests at `52d07530` (gfx942, ROCm 10.2.0)
+C++ (from `projects/CV-CUDA/src/build-hip`):
+```
+bin/cvcuda_test_system --gtest_filter='*OSD*:*Osd*:*BndBox*:*BoxBlur*'   # 134/134 passed, 20 suites
+bin/cvcuda_test_system_smoke                                             # 14/14 passed
+bin/cvcuda_test_unit                                                     # 80 run: 77 passed, 3 skipped, 0 failed
+utils/timeit.sh CV-CUDA test -- bin/cvcuda_test_system                   # 7967 run: 7930 passed, 18 skipped, 19 failed, 481 s
+```
+- The 20 OSD-group suites: OpOSD 17, OpOSD_Negative 8, OpOSD_Smoke 11, OpOSD_Pixel 9, OsdMemory 1, OpBndBox 13, OpBndBox_Negative 4, OpBoxBlur 8, OpBoxBlur_Negative 6, _/OpOSD 7, _/OpOSDPlanar 2, _/OpOSD_Negative 5, _/OpBndBox 12, _/OpBndBoxPlanar 2, _/OpBndBox_Negative 6, _/OpBoxBlurInPlaceParity 4, _/OpBoxBlurCpuGold 4, _/OpBoxBlurSignedCpuGold 4, _/OpBoxBlurPlanar 4, _/OpBoxBlur_Negative 7. These include the CPU-gold and pixel comparisons; they are the value check for the three operators.
+- Unit: the 16 new tests (OpBndBoxPolicy 2, OpBndBoxCommands 4, OpBoxBlurPrivate 1, TextBackend 9) pass. Skips are the tests' own: `StreamIdTest.HandleReuse` (known) and `StreamOrderedCacheTest.FindNextReady` / `RemoveAllReady` ("Unreliable test", timing-dependent self-skip; earlier hosts recorded only the first). TextBackend logs "Can not find any fonts to match ... fallback" and passes.
+- Full system: 7967 = the 7833 of earlier runs + exactly the 134 OSD-group tests. 17 of the 19 failures are the documented families: the copy-race members (issue #309) `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpPadAndStackF16.correct_output/{30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a,c7767b43}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,86eb4c90,8ba5f8fc,b42abf91,bed91630}`, and `_/OpGammaContrast.varshape_correct_output/d1d45083`. The other 2 are new to this record and gfx942-specific: `OpMerge_Negative.varshape_cuda_array_rejected_by_image_container` and `OpSplit_Negative.varshape_cuda_array_rejected_by_image_container` throw `hipMallocArray:hipErrorNotSupported` from the test fixture (`ChannelCopyTestUtils.hpp:399`) before the operator runs. MI300-class GPUs report no image support and `hipMallocArray` fails there (cuda-to-rocm faults-textures-interop.md, "GPUs without texture support"). Unrelated to this round (files untouched); they pass on gfx90a/gfx1201 per earlier records. Not fixed here: see "For a person" below.
+Python (cwd `agent_space/pyrun`, `PYTHONPATH=build-hip/python3:tests/cvcuda/python`, `python -X faulthandler -m pytest -q -rfs`):
+```
+test_oposd.py test_opbndbox.py test_opboxblur.py                           # 111/111 passed (before CuPy: 109 passed, 2 failed on the CuPy subprocess cases)
+test_multi_threading.py test_weakref.py test_native_binding_sentinel.py test_multi_gpu.py   # 48 passed, 15 skipped (multi-GPU, one GPU pinned)
+whole tests/cvcuda/python, --ignore=test_nvtx_markers.py                   # 13363 passed, 450 skipped, 2 failed, 229 s
+```
+- The three operator test files check bindings (layout, shape, dtype, `_into`, stream and keyword forms, every supported dtype/layout/channel) and the OSD element CUDA-array rejection; they compare no pixel values (the C++ suites do).
+- Whole-suite skips: torch/torchvision absent (306), free-threaded ABI (123), two-GPU cases (21).
+- `test_version.py::test_version`: KeyError `CVCUDA_VERSION`, which the `cvcuda_test_python` runner exports and a direct pytest call does not. With `CVCUDA_VERSION=0.19.0`: passes. Harness artifact.
+- `test_image.py::test_failed_image_rebind_preserves_stream_state`: "mixed-device image planes unexpectedly accepted". The test builds a "mixed-device" image from a device array and a `malloc_managed` array, relying on DLPack reporting managed memory as `kDLCUDAManaged`. CuPy for ROCm reports `(10, 0)` (`kDLROCM`) for both; DLPack has no ROCm managed type. The binding behaves correctly; the test's premise does not hold on ROCm. Not fixed here (Python-binding scope, shared with the release line): see below.
+
+### Not done on this host
+- CUDA no-regression compile of `52d07530` with nvcc (mi355 host), including `-DBUILD_PYTHON=ON`: owed before this round goes to jeff. `165c3fc6` is the only change that reaches nvcc's device code (`{0}` -> `{}` on a `uchar4[4]`, same value); the CMake changes only remove `if(USE_HIP)` blocks; the cherry-picked Python commits are `USE_HIP`-guarded.
+- wave32 (gfx1100/gfx1201) and the gfx90a revalidation: validators.
+- clang-format: `165c3fc6` is a one-token change in a formatted line; no other source changed.
+- Fix review PR and its draft: not opened (the review PR is the later step after review and validation).
+
+### For a person (no ruling needed to proceed; recorded so review sees them)
+- Two pre-existing test premises fail on this host: the gfx942 `hipMallocArray` negative tests (OpMerge/OpSplit) and the Python managed-memory rebind test on ROCm. Each could get a ROCm-conditional skip in the test (device without array support; no distinct managed DLPack device on ROCm). Neither is part of the OSD ruling, so neither is changed this round.
+- CV-CUDA-0.19 release line: its Q1 is answered by jeff's ruling. To replay this round it needs `165c3fc6` and `3939c757` (and `52d07530` adapted to its wheel docs); its own Python commits are already identical to `6f7bd6b5..c93ced77` here.
+
+Jargon: `python3 utils/jargon.py --port CV-CUDA` -> only the known `b623dffa` hit ('fault-class', published June commit). Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `52d07530`.
+State: `advance-head CV-CUDA 52d07530`; deferred `cvcuda-osd-ops` -> `done` (staged on `moat-fix-293`, not yet in PR #293); stage -> `ported` for review.
