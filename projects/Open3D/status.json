@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T18:10:25Z",
+  "updated_at": "2026-12-04T18:24:33Z",
   "head_sha": "bee3129d781a008015e6d70afd98b85789270c10",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -187,7 +187,12 @@
     }
   },
   "published_sha": "bee3129d781a008015e6d70afd98b85789270c10",
-  "fix": null,
+  "fix": {
+    "branch": "moat-fix-7509",
+    "base_sha": "bee3129d781a008015e6d70afd98b85789270c10",
+    "review_pr": null,
+    "opened_at": "2026-12-04T18:24:33Z"
+  },
   "porting_released": {
     "arch": "windows-gfx1151",
     "since": "2026-12-04T18:08:49Z",
