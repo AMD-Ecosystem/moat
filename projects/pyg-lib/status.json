@@ -6,12 +6,53 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "torch",
-  "stage": "unclaimed",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-12-04T04:38:23Z",
-  "updated_at": "2026-12-04T04:38:23Z",
+  "updated_at": "2026-12-04T04:43:47Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T04:43:47Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "MIT",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "MIT",
+      "evidence": "https://github.com/pyg-team/pyg-lib/blob/32709998013d479af8c2f7b786c906e090993079/LICENSE",
+      "at": "2026-12-04T04:42:02Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "Open upstream PRs #507 (Looong01, full but parallel hipified tree, fp32-via-bf16 CK matmul, conflicting, unreviewed; ships pyg-rocm-build wheels) and #552 (mcgrof, small stale subset); issue #711; maintainers want ROCm CI/AMD help. No AMD-Ecosystem/ROCm fork",
+    "viable": true,
+    "summary": "PyG's CUDA op library (torch-scatter/cluster/spline kernels now live here), no HIP path; CUTLASS matmul and cuco hash map need ROCm equivalents; build on community PR #507 rather than compete",
+    "at": "2026-12-04T04:43:47Z"
+  }
 }
