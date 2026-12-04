@@ -7,7 +7,7 @@
   "priority": 6.119,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T23:44:12Z",
+  "updated_at": "2026-12-04T23:53:20Z",
   "head_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
   "pr_url": "https://github.com/CVCUDA/CV-CUDA/pull/293",
   "pr_number": 293,
@@ -25,6 +25,27 @@
   "upstream_repo_id": 527819251,
   "stage": "review-passed",
   "platforms": {
+    "windows-gfx1101": {
+      "blocked": true,
+      "blocked_reason": "Not Windows-ready: the CV-CUDA port is Linux-only (validated on linux-gfx90a + linux-gfx1100); no Windows build work was implemented and the Windows platforms are untried followers reusing the Linux branch. Per maintainer call, not ready for Windows -- do not validate.",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-05T15:48:58Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
     "linux-gfx1100": {
       "state": "completed",
       "blocked": false,
@@ -52,14 +73,37 @@
         "358edc33955c58ecc1c219d21f3b3db59b10a50c"
       ]
     },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": "2026-12-04T18:01:28Z",
+      "completed_at": null,
+      "updated_at": "2026-12-04T23:16:13Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer"
+    },
     "linux-gfx90a": {
-      "state": "validation-failed",
+      "state": "completed",
       "blocked": false,
       "blocked_reason": "PORTED. Builds clean for gfx90a (USE_HIP). GPU gate: cvcuda_test_system FULLY GREEN (0 failures, exit 0, 2608 pass, re-confirmed this cycle) -- the operator-correctness gate. nvcv_test_cudatools_system 1116/1123; the 7 residuals are now ROOT-CAUSED to non-production artifacts (no source change needed this cycle). RESIDUAL A (6-8 InterpolationVarShapeWrap.correct_shift, non-deterministic set): a TEST-FIXTURE use-after-free, NOT a GPU/operator/allocator bug. The test issues cudaMemcpy2DAsync from a per-iteration-local std::vector dstVec that is destroyed while the async copy is pending; CUDA's pageable async copy is effectively synchronous (works), HIP's hipMemcpy2DAsync from pageable memory is truly async so it reads the freed/reused buffer and writes garbage into the dst row-stride padding the kernel does not overwrite -> full-strided compare vs a zeroed ref mismatches, failing set varies run-to-run. PROVEN: an alloc-probe shows the production hipMemset(0) zeroes the FULL padded buffer (postMemsetNZ=0); a pre-kernel probe shows padding dirty BEFORE the kernel and unchanged after (kernel never writes padding); keeping dstVec alive (no sync change) OR syncing after the fill makes all 21 pass 3/3 runs, baseline fails 6-8. Conclusively a test-side artifact (upstream UB exposed by HIP semantics); do not edit the test. RESIDUAL B (1 TypeTraitsMakeTypeVectorTest/3): char-vs-signed-char type identity dictated by the upstream HIP vector header (char4 = HIP_vector_type<char,N>, members `char`; CV-CUDA must set BaseType<charN>=char on HIP so the reference accessor binds). Forcing signed char would need a non-canonical HIP_vector_type<signed char,N> family in shared code (per-platform hack, breaks arithmetic); true upstream-header deferral. 1122/1123 with B excluded. Six prior arch-unified root-cause fixes intact (HEAD 74c53d86): texture-pitch clamp 256->32, HistogramEqVarShape memset, PWM PointT union + wave64 BlockReduce __syncthreads, __fsqrt_rn->f64, cuda::min/max NaN match, -ffp-contract=on. Full per-cluster analysis in notes.md; new fault classes added to PORTING_GUIDE.",
-      "validated_sha": "310dd19d21880f518adbd5181a12725528a4eb9b",
+      "validated_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
       "started_at": "2026-05-31T02:22:53Z",
-      "completed_at": "2026-11-24T05:53:04Z",
-      "updated_at": "2026-12-04T23:11:10Z",
+      "completed_at": "2026-12-04T23:53:20Z",
+      "updated_at": "2026-12-04T23:53:20Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -75,89 +119,14 @@
       },
       "last_agent": "validator:claude",
       "validated_prior": [
-        "358edc33955c58ecc1c219d21f3b3db59b10a50c",
         "8da17190dd8d61aa83b0dc4136f10106fc5237f3",
         "db84d5c56069f2a7d751d7297a6c6db227cb4943",
-        "e7a9d2c5b0760640777c2a55e64a5152945392b8"
+        "e7a9d2c5b0760640777c2a55e64a5152945392b8",
+        "310dd19d21880f518adbd5181a12725528a4eb9b"
       ],
       "failed_sha": "122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7"
     },
     "windows-gfx1201": {
-      "blocked": true,
-      "blocked_reason": "Not Windows-ready: the CV-CUDA port is Linux-only (validated on linux-gfx90a + linux-gfx1100); no Windows build work was implemented and the Windows platforms are untried followers reusing the Linux branch. Per maintainer call, not ready for Windows -- do not validate.",
-      "validated_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-06-05T15:48:58Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
-    },
-    "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
-      "failed_sha": "10a67f14c99e5e349e5574b08aaf7c94ad06ea1f",
-      "started_at": null,
-      "completed_at": "2026-12-04T23:44:12Z",
-      "updated_at": "2026-12-04T23:44:12Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator",
-      "validated_prior": [
-        "db84d5c56069f2a7d751d7297a6c6db227cb4943",
-        "e7a9d2c5b0760640777c2a55e64a5152945392b8",
-        "310dd19d21880f518adbd5181a12725528a4eb9b",
-        "122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7"
-      ]
-    },
-    "windows-gfx1151": {
-      "blocked": true,
-      "blocked_reason": "upstream SymbolVersioning.hpp uses ELF .symver unconditionally; no Windows build exists for CUDA or HIP (feasibility finding 2026-08-20 at 358edc33); windows gate waived by jeffdaily",
-      "validated_sha": null,
-      "failed_sha": "358edc33955c58ecc1c219d21f3b3db59b10a50c",
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-11-18T15:10:13Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "validation-failed",
-      "last_agent": "validator:claude"
-    },
-    "windows-gfx1101": {
       "blocked": true,
       "blocked_reason": "Not Windows-ready: the CV-CUDA port is Linux-only (validated on linux-gfx90a + linux-gfx1100); no Windows build work was implemented and the Windows platforms are untried followers reusing the Linux branch. Per maintainer call, not ready for Windows -- do not validate.",
       "validated_sha": null,
@@ -201,14 +170,14 @@
       },
       "last_agent": "reviewer"
     },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
+    "windows-gfx1151": {
+      "blocked": true,
+      "blocked_reason": "upstream SymbolVersioning.hpp uses ELF .symver unconditionally; no Windows build exists for CUDA or HIP (feasibility finding 2026-08-20 at 358edc33); windows gate waived by jeffdaily",
       "validated_sha": null,
-      "failed_sha": null,
-      "started_at": "2026-12-04T18:01:28Z",
+      "failed_sha": "358edc33955c58ecc1c219d21f3b3db59b10a50c",
+      "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-04T23:16:13Z",
+      "updated_at": "2026-11-18T15:10:13Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -222,7 +191,38 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer"
+      "state": "validation-failed",
+      "last_agent": "validator:claude"
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
+      "failed_sha": "10a67f14c99e5e349e5574b08aaf7c94ad06ea1f",
+      "started_at": null,
+      "completed_at": "2026-12-04T23:44:12Z",
+      "updated_at": "2026-12-04T23:44:12Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "db84d5c56069f2a7d751d7297a6c6db227cb4943",
+        "e7a9d2c5b0760640777c2a55e64a5152945392b8",
+        "310dd19d21880f518adbd5181a12725528a4eb9b",
+        "122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7"
+      ]
     }
   },
   "published_sha": "310dd19d21880f518adbd5181a12725528a4eb9b",
@@ -245,6 +245,5 @@
     "content_sha256": "a8d68714af75c9afc79cf3e0b55cc912fb7d6e3f0d8cbdfcdb1d4876892f1e9d",
     "review_pr": "https://github.com/AMD-Ecosystem/CV-CUDA/pull/1"
   },
-  "fix_merged_at": "2026-11-30T22:16:24Z",
-  "porting": null
+  "fix_merged_at": "2026-11-30T22:16:24Z"
 }

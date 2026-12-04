@@ -3128,3 +3128,54 @@ python -m pytest -q tests/cvcuda/python/test_cache_varshape_pending.py::test_sha
 - Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `f5b1b521`.
 
 State: linux-gfx1201 -> `completed` at `f5b1b521`.
+## Validation 2026-12-04 (c) (linux-gfx90a, revalidate, fix round, tip `f5b1b521` on moat-fix-293)
+
+RESULT: **completed** at `f5b1b521a111d08037e7a23a760c124c7ae482dd`. Every `run_tests.sh` binary and the Python suite pass, apart from the known copy-race families (issue #309), the GammaContrast case and the documented cudatools residuals. F4 (Validation 2026-12-04 (b)) is fixed on this platform, and F1-F3 stay fixed. No new finding.
+
+Host: MI250X (gfx90a, wave64), `HIP_VISIBLE_DEVICES=0` (dispatcher pin; `amd-smi process` showed nothing on any GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: the image's TheRock pip SDK 10.1.0, `ROCM_PATH=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`, `LD_LIBRARY_PATH=$ROCM_PATH/lib` and `PATH=$ROCM_PATH/bin:$PATH` for every test (see the package-config note below). Fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch moat-fix-293 https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA/src` at `f5b1b521`; local `main` = `upstream/main` (`3c06df7f`) for `jargon.py --port`. Full run, no carry-forward: this platform returns from a failure at `122417f9`.
+
+### Build
+Job prerequisites: `numpy==2.4.6 nanobind==3.0.1 Cython==3.2.9 fastrlock 'scipy>=1.15,<1.17' pytest-flakefinder` into the job venv first (`$FLEET_VENV/bin/python -m pip install ...`; numpy 1.26.4 came from the base env, so it had to go in before CuPy), googletest v1.14.0 into `<job>/deps/prefix`. Configure as in "Validation 2026-12-04 (linux-gfx90a ...)" (`-DCMAKE_HIP_ARCHITECTURES=gfx90a`, `BUILD_PYTHON=ON`, `BUILD_PYTHON_WHEEL=OFF`), from an empty directory:
+```
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j80    # rc=0, 406/406, no errors
+```
+CuPy v14.2.0 (`dc1552a3`, `--recurse-submodules` clone in `<job>/deps/cupy`): `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx90a CUPY_NUM_BUILD_JOBS=48 ROCM_HOME=$ROCM_PATH $FLEET_VENV/bin/python -m pip install -v --no-build-isolation .` -> rc=0; `cupy 14.2.0, numpy 2.4.6, is_hip=True`.
+
+### C++ (every `run_tests.sh` binary, each `utils/timeit.sh CV-CUDA test -- env NVCV_LEAK_DETECTION=abort build-hip/bin/<binary>`)
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK (with $ROCM_PATH/bin on PATH; see below)
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e, the test's own), 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188 run: 1182 passed, 6 failed (documented residuals)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7931 passed, 18 skipped, 18 failed, 657 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs), rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,6,7,11,12}.correct_shift` (copy-race fixture, issue #309; `/5` passed this run) and `TypeTraitsMakeTypeVectorTest/3`.
+- cvcuda_test_system: OSD/BndBox/BoxBlur group 0 failures; OpMerge/OpSplit 0 failures. The 18 failures are all copy-race members (issue #309) or the GammaContrast case: `OpColorTwistPlanarVarShape/{0,1,2,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{bed91630,8ba5f8fc,7ad6e0fc,21ebbdc9,b42abf91,733015be,86eb4c90}`, `_/OpPadAndStackF16.correct_output/{74f61ec4,b6ce2c6a,93e396c0,30d50c81,7e210ef2}`, `_/OpGammaContrast.varshape_correct_output/d1d45083`. No name outside those families; no crash, hang or NaN.
+- Package-config note (environment, not the port): the first run of `cvcuda_test_package_config` gave 3 subtest errors, `Could not find a package configuration file provided by "hip"`, from the consumer projects' `find_dependency(hip)` / `find_package(hip)`. The test configures its consumers with `-DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=FALSE`, so an environment `CMAKE_PREFIX_PATH` cannot point them at a pip SDK; CMake finds `hip-config.cmake` only through a default prefix (`/opt/rocm` on a regular install) or a `PATH` entry `<prefix>/bin`. On this image `hipcc` resolves to `/opt/python-3.11-venv/bin`, not `$ROCM_PATH/bin`. With `PATH=$ROCM_PATH/bin:$PATH` both tests pass (rc=0); that is the recorded run. Validators on a pip SDK should put `$ROCM_PATH/bin` on PATH for this binary.
+
+### Python
+```
+utils/timeit.sh CV-CUDA test -- bash build-hip/bin/run_tests.sh cvcuda,python    # cvcuda_test_python: 13365 passed, 450 skipped, 0 failed, 236 s, rc=0
+```
+Isolated (cwd `agent_space/pyrun`, `CVCUDA_VERSION=0.19.0`, `PYTHONPATH=build-hip/python3:tests/cvcuda/python`):
+```
+python -m pytest -q --flake-finder --flake-runs=40 tests/cvcuda/python/test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer   # 40 passed
+python -m pytest -q --durations=3 --flake-finder --flake-runs=5 tests/cvcuda/python/test_cache_varshape_pending.py::test_shared_snapshot_survives_deferred_owner_retirement   # 5 passed, 6.05 s each (F4: was 10 failed at 20 s at 122417f9)
+python -m pytest -q tests/cvcuda/python/test_oposd.py tests/cvcuda/python/test_opbndbox.py tests/cvcuda/python/test_opboxblur.py   # 111 passed
+```
+- F4 fixed: the suite takes 236 s again (387 s at `122417f9`), and the subprocess test no longer reaches its 20 s timeout.
+- `test_rebound_image_wrapper_reports_current_buffer` (deferral `cvcuda-tensor-from-image-drops-producer-stream`): passed in the full run and 40/40 in isolation; the race still does not show on gfx90a with ROCm 10.1.
+- Skips: torch/torchvision absent, free-threaded ABI, two-GPU cases (one GPU pinned).
+
+### Other gates
+- CUDA no-regression: not run here (no CUDA toolkit on this host). Still owed at `f5b1b521` per Review 2026-12-04 (c)/(d); the delta since `122417f9` is a Python test helper whose CUDA branch returns early.
+- Jargon: `python3 utils/jargon.py --port CV-CUDA` -> only the known published `b623dffa` hit.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" present (`-DUSE_HIP`, `-DCMAKE_HIP_ARCHITECTURES`).
+- Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `f5b1b521`.
+
+State: linux-gfx90a -> `completed` at `f5b1b521`.
