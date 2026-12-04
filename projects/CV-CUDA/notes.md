@@ -2729,3 +2729,71 @@ Fix evidence (throwaway copy of `tests/cvcuda/python`, `clock64()` -> `(wall_clo
 
 ### For the porter (next round on moat-fix-293)
 F1 (`ArrayWrapData.cpp:45`, `|| defined(USE_HIP)`), F2 (HIP-only `wall_clock64` spin in the Python test kernels) and F3 (HIP expectation in `TestCheckError.cpp`). Then every platform should also run `nvcv_test_types_unit` and `nvcv_test_types_system`, which earlier rounds left out of the validation command list.
+## Validation 2026-12-04 (linux-gfx90a, revalidate, fix round, tip `10a67f14` on moat-fix-293)
+
+Verdict: **validation-failed** at `10a67f14`. The operators this round adds pass, and so does everything the earlier gfx90a records ran. The failure comes from suites in upstream's own `run_tests.sh` that no earlier validation of this port ran (`nvcv_test_types_unit`, `nvcv_test_types_system`, `cvcuda_test_package_config`). They show two deterministic port defects in library and install code. Neither is new this round (no file involved changed in `310dd19d..10a67f14`), so both are also present in what PR #293 shows today.
+
+Host: MI250X (gfx90a, wave64), `HIP_VISIBLE_DEVICES=0` (dispatcher pin; `amd-smi process` showed nothing on any GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: the image's TheRock pip SDK 10.1.0 (HIP 7.16.26385, AMD clang 24.0.0git d6f6cb69), reached from the job venv through its base-env links, `ROCM_PATH=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`. Fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA/src`, detached at `10a67f14c99e5e349e5574b08aaf7c94ad06ea1f`; local `main` = `upstream/main` (`3c06df7f`) and local `moat-fix-293` for `jargon.py --port`.
+
+### Build (clean, from an empty directory)
+Job prerequisites: googletest v1.14.0 into `<job>/deps/prefix`, plus `nanobind==3.0.1 numpy==2.4.6 Cython==3.2.9 fastrlock` installed in the job venv. numpy 2.4.6 went in before CuPy was built, which avoids the numpy-1.x trap in the porter's record.
+```
+cmake -S projects/CV-CUDA/src -B projects/CV-CUDA/src/build-hip -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$ROCM_PATH/llvm/bin/clang++ -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" \
+  -DBUILD_PYTHON=ON -DBUILD_PYTHON_WHEEL=OFF -DPYTHON_VERSIONS=3.11 -DBUILD_TESTS=ON -DBUILD_TESTS_CPP=ON -DBUILD_TESTS_PYTHON=ON \
+  -DBUILD_TESTS_WHEELS=OFF -DBUILD_BENCH=OFF -DBUILD_DOCS=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPUBLIC_API_COMPILERS=
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j80     # rc=0, 406/406 steps, 0 errors
+```
+CuPy v14.2.0 (`dc1552a3`, `--recurse-submodules` clone in `<job>/deps/cupy`): `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx90a CUPY_NUM_BUILD_JOBS=48 $FLEET_VENV/bin/python -m pip install -v --no-build-isolation .` -> rc=0. Smoke: `cupy 14.2.0, numpy 2.4.6, is_hip=True, gcnArchName gfx90a:sramecc+:xnack-`, `arange(1000).sum()` = 499500.
+
+### C++ results (every binary `run_tests.sh` lists, run directly from `build-hip/bin`)
+```
+utils/timeit.sh CV-CUDA test -- bin/cvcuda_test_unit                        # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+utils/timeit.sh CV-CUDA test -- bin/cvcuda_test_system_smoke                # 14/14 passed
+utils/timeit.sh CV-CUDA test -- bin/nvcv_test_cudatools_system              # 1188 run: 1181 passed, 7 failed
+utils/timeit.sh CV-CUDA test -- bin/cvcuda_test_system                      # 7967 run: 7930 passed, 18 skipped, 19 failed, 617 s
+utils/timeit.sh CV-CUDA test -- bin/cvcuda_test_system_hqresize_env         # 195 run: 193 passed, 2 skipped (three sub-runs, same counts), rc=0
+utils/timeit.sh CV-CUDA test -- bin/nvcv_test_types_system_version_commit   # 1/1 passed
+bin/cvcuda_test_cuda_architecture_policy                                    # 14 tests OK
+utils/timeit.sh CV-CUDA test -- bin/nvcv_test_types_unit                    # 700 run: 698 passed, 2 FAILED
+utils/timeit.sh CV-CUDA test -- bin/nvcv_test_types_system                  # 2248 run: 2231 passed, 1 skipped, 16 FAILED
+bin/cvcuda_test_package_config                                              # 2 tests, 3 subtest ERRORS
+```
+- cudatools: the known residuals, `InterpolationVarShapeWrapTest/{0,5,6,7,11,12}.correct_shift` (copy-race fixture, issue #309) and `TypeTraitsMakeTypeVectorTest/3`.
+- cvcuda_test_system: 7967 = the earlier 7833 + the 134 OSD-group tests. **OSD/BndBox/BoxBlur: 134/134 passed** (all 20 suites, including the CPU-gold and pixel comparisons). OpMerge/OpSplit: 1236 passed. gfx90a has image support, so the two array-rejection tests run and pass here instead of hitting R3's skip. The 19 failures are all in the known copy-race families (issue #309) or the GammaContrast case: `OpColorTwistPlanarVarShape/{0,1,2,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,86eb4c90,8ba5f8fc,b42abf91,ba81082d,bed91630}`, `_/OpPadAndStackF16.correct_output/{30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a}`, `_/OpGammaContrast.varshape_correct_output/d1d45083`. `OpColorTwistPlanarVarShape/2` and `OpPadAndStackPlanar.../ba81082d` were not in earlier lists, but each is a member of a family that races. No crash, hang or NaN.
+
+### Finding F1 (port defect, library code): `nvcvArrayWrapDataConstruct` rejects pageable host memory on ROCm
+17 of the 18 nvcv_types failures: `ArrayTests.warp_rank` (unit), and all 16 `_/ArrayWrapTests.smoke_create/memHOST__*` (system; every `memCUDA` instance passes). Each one throws `NVCV_ERROR_INVALID_ARGUMENT: Unknown buffer allocation.` from `src/nvcv/src/priv/ArrayWrapData.cpp:63`.
+Cause: `ArrayWrapData.cpp:45` is `#if CUDART_VERSION >= 11000`. `CUDART_VERSION` is undefined under HIP (`cmake/hip/CvCudaHipCompat.h` pins only `CUDA_VERSION`), so the HIP build takes the pre-CUDA-11 branch, which classifies host memory by `err == cudaErrorInvalidValue`. HIP instead returns success with type Unregistered. Probe on this GPU (`agent_space/probe/ptr.cpp`, not kept): `malloc: err=hipSuccess type=0 (hipMemoryTypeUnregistered)`, `CUDART_VERSION undefined`, `hipHostMalloc: hipSuccess type=1`. So any user wrapping a host-memory `NVCVArrayData` gets an exception on every ROCm platform.
+Verified fix (throwaway local edit, reverted, rebuilt clean at the head): `#if CUDART_VERSION >= 11000 || defined(USE_HIP)` -> `nvcv_test_types_unit` 699/700 and `nvcv_test_types_system` 2247 passed + 1 skipped, 0 failed. This is the pattern the cuda-to-rocm skill prescribes (`build-headers-macros.md`, "`CUDART_VERSION` is undefined under HIP"). This is the only unguarded `CUDART_VERSION` site in the tree: `OpFlip.cu:549` and `OpNormalize.cu:512` are inside `!USE_HIP` branches.
+
+### Finding F2 (test expectation): `CheckErrorTest.cudaErr_to_String`
+`tests/nvcv_types/unit/TestCheckError.cpp:120` expects `ToString(cudaErrorInvalidValue)` to be `"cudaErrorInvalidValue"`, and HIP's error name is `"hipErrorInvalidValue"` (the description, "invalid argument", matches). The binding behaves correctly; the test hard-codes the CUDA name. Needs a `USE_HIP` expectation in the test.
+
+### Finding F3 (port gap, install/packaging): the installed `cvcuda-config.cmake` requires the CUDA toolkit
+`cvcuda_test_package_config`: `test_cvcuda_discovers_public_dependencies` (layouts `direct` and `package-alias`) and `test_zero_major_packages_reject_previous_minor` (`package='cvcuda'`) fail with `FindCUDAToolkit.cmake:896: Could not find nvcc, please set CUDAToolkit_ROOT`, called from `<prefix>/lib/x86_64-linux-gnu/cmake/cvcuda/cvcuda-config.cmake:31 (find_dependency)`. Source: `src/cvcuda/cvcuda-config.cmake.in:7` `find_dependency(CUDAToolkit)`, with no HIP alternative. So `find_package(cvcuda)` against a ROCm install fails on a machine without nvcc. The test's own consumer project also calls `find_package(CUDAToolkit)` (third error, `CMakeLists.txt:5` of its generated source), so the test needs a HIP path as well. Not diagnosed further. The porter should decide whether a ROCm consumer should be asked for `hip` (what the HIP targets link) and adapt the test to match.
+
+### Python
+cwd `agent_space/pyrun` (empty directory), `PYTHONPATH=build-hip/python3:tests/cvcuda/python`. `utils/timeit.sh` needs `MOAT_PYTHON=/opt/python-3.11-venv/bin/python` here, and the PYTHONPATH has to go inside the timed command (`env PYTHONPATH=... python ...`), or the tools' own interpreter check fails.
+```
+python -X faulthandler -m pytest -q -rfs tests/cvcuda/python --ignore=tests/cvcuda/python/test_nvtx_markers.py -p no:cacheprovider
+    # 13364 passed, 450 skipped, 1 failed, 247 s
+CVCUDA_VERSION=0.19.0 python -m pytest -q tests/cvcuda/python/test_version.py                                       # 1 passed
+python -m pytest -q --flake-finder --flake-runs=40 "tests/cvcuda/python/test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer"   # 40 passed
+```
+- The only failure is `test_version.py::test_version`, the known `CVCUDA_VERSION` harness artifact (passes with the variable set). `test_failed_image_rebind_preserves_stream_state` (R1) passes. The three operator test files are in the pass count.
+- `test_rebound_image_wrapper_reports_current_buffer` (deferral `cvcuda-tensor-from-image-drops-producer-stream`): passed in the full run and in 40/40 isolated runs on gfx90a with ROCm 10.1. Compare 4/40 failing on gfx942 and 12/60 on a shared gfx950, both with ROCm 10.2. This host does not show the race; the reviewer's analysis is not contradicted (it is timing).
+- Skips: torch/torchvision absent, free-threaded ABI, two-GPU cases (one GPU pinned).
+
+### Other gates
+- CUDA no-regression: not run here (no CUDA toolkit on this host). It is already recorded at this head ("CUDA compile check 2026-12-04 (b)", nvcc 12.8, `10a67f14` vs `52d07530`: PASS).
+- Jargon: `python3 utils/jargon.py --port CV-CUDA` -> only the known published `b623dffa` hit.
+- Docs: installation.rst "Building for AMD GPUs (ROCm)" covers the Python bindings and `-DBUILD_PYTHON_WHEEL=0`; current.
+- Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `10a67f14` (the F1 probe edit was reverted and the tree rebuilt before recording).
+
+### For the porter
+F1 (one-line guard, verified above) and F2 (test expectation) are in nvcv_types. F3 is in the cvcuda package config and its test. All three predate this round, so they are also in PR #293 as published (`310dd19d`). They reach the PR only through this fix round, which is a person's decision on the fix review PR. Every arch should run all the `run_tests.sh` binaries from now on, not only the three that earlier records ran.
+
+State: linux-gfx90a -> `validation-failed` at `10a67f14`.
