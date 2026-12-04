@@ -5857,7 +5857,7 @@ Requested by jeff Daily. One AMD Instinct MI300X (`gfx942:sramecc+:xnack-`, 192 
   python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 96 --no-rocm-rpath   # "Warp build succeeded", 16 compiles, all --offload-arch=gfx942
   python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64   # head only
   ```
-- `python3 utils/codeobj_diff.py <5f4ca527 bin> <2f71adb7 bin>`: `verdict=indeterminate` (`warp-clang.so` identical, 10 exports; `warp.so` "device-code extraction failed"). `cmp` settles it: `warp.so` (sha256 `19e4b2ce...026c`), `warp-clang.so` (`5bebca72...026c`) and `warp.so.rocm` are byte-identical between the two builds.
+- `python3 utils/codeobj_diff.py <5f4ca527 bin> <2f71adb7 bin>`: `verdict=indeterminate` (`warp-clang.so` identical, 10 exports; `warp.so` "device-code extraction failed"). `cmp` settles it: `warp.so` (sha256 `19e4b2ce...0a9edf`), `warp-clang.so` (`5bebca72...09026c`) and `warp.so.rocm` are byte-identical between the two builds.
 - Wheel `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,226,718 bytes, sha256 `9ca42357cf89103377174806591d9ac8553091533027fafe732a9f74ad42d70a` (host build, not a release asset). Installed with `pip install --force-reinstall --no-deps`, then with the whl-next extra index. From `/tmp` with `python -I`: `warp` resolves to the venv's site-packages, the installed `bin/warp.so` equals the head build, `warp.so.rocm` reads 10.2.0, and the installed `tests/test_allocator.py`, `tests/cuda/test_texture.py`, `tests/test_examples.py` match the tree (`cmp`).
 - Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` empty at `2f71adb7`.
 
