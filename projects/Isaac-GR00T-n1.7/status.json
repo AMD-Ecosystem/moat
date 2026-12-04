@@ -1,0 +1,19 @@
+{
+  "schema_version": 3,
+  "name": "Isaac-GR00T-n1.7",
+  "upstream_url": "https://github.com/NVIDIA/Isaac-GR00T",
+  "fork_url": null,
+  "fork_default_branch": "mirror-n1.7",
+  "priority": 0.0,
+  "ext_type": "python-pytorch",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-04T16:43:23Z",
+  "updated_at": "2026-12-04T16:43:24Z",
+  "head_sha": null,
+  "depends_on": [
+    "flash-attention"
+  ],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
