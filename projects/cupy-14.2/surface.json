@@ -1,0 +1,318 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "dc1552a32f54",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "cupy/_core/include/cupy/atomics.cuh",
+      "cupy/_core/include/cupy/bfloat16.cuh",
+      "cupy/_core/include/cupy/carray.cuh",
+      "cupy/_core/include/cupy/complex.cuh",
+      "cupy/_core/include/cupy/complex/arithmetic.h",
+      "cupy/_core/include/cupy/complex/catrig.h",
+      "cupy/_core/include/cupy/complex/catrigf.h",
+      "cupy/_core/include/cupy/complex/ccosh.h",
+      "cupy/_core/include/cupy/complex/ccoshf.h",
+      "cupy/_core/include/cupy/complex/cexp.h",
+      "cupy/_core/include/cupy/complex/cexpf.h",
+      "cupy/_core/include/cupy/complex/clog.h",
+      "cupy/_core/include/cupy/complex/clogf.h",
+      "cupy/_core/include/cupy/complex/complex.h",
+      "cupy/_core/include/cupy/complex/complex_inl.h",
+      "cupy/_core/include/cupy/complex/cpow.h",
+      "cupy/_core/include/cupy/complex/cproj.h",
+      "cupy/_core/include/cupy/complex/csinh.h",
+      "cupy/_core/include/cupy/complex/csinhf.h",
+      "cupy/_core/include/cupy/complex/csqrt.h",
+      "cupy/_core/include/cupy/complex/csqrtf.h",
+      "cupy/_core/include/cupy/complex/ctanh.h",
+      "cupy/_core/include/cupy/complex/ctanhf.h",
+      "cupy/_core/include/cupy/complex/math_private.h",
+      "cupy/_core/include/cupy/float16.cuh",
+      "cupy/_core/include/cupy/hip_workaround.cuh",
+      "cupy/_core/include/cupy/structview.cuh",
+      "cupy/_core/include/cupy/type_dispatcher.cuh",
+      "cupy/_core/include/cupy/unstructured_void.cuh",
+      "cupy/cuda/cupy_cub.cu",
+      "cupy/cuda/cupy_cub.h",
+      "cupy/cuda/cupy_cufft.h",
+      "cupy/cuda/cupy_cufftXt.cu",
+      "cupy/cuda/cupy_cufftXt.h",
+      "cupy/cuda/cupy_thrust.cu",
+      "cupy/random/cupy_distributions.cu",
+      "cupy/random/cupy_distributions.cuh",
+      "cupy_backends/cuda/cupy_cublas.h",
+      "cupy_backends/cuda/cupy_cusolver.h",
+      "cupy_backends/cuda/cupy_cusparse.h",
+      "cupy_backends/cuda/cupy_nccl.h",
+      "cupy_backends/cupy_cusparselt.h",
+      "cupy_backends/cupy_lapack.h",
+      "cupy_backends/cupy_nccl.h",
+      "cupy_backends/cupy_rand.h",
+      "cupy_backends/hip/cupy_hip.h",
+      "cupy_backends/hip/cupy_hip_common.h",
+      "cupy_backends/hip/cupy_hipblas.h",
+      "cupy_backends/hip/cupy_hiprand.h",
+      "cupy_backends/hip/cupy_hipsparse.h",
+      "cupy_backends/hip/cupy_rocsolver.h",
+      "cupy_backends/stub/cupy_cublas.h",
+      "cupy_backends/stub/cupy_cuda_common.h",
+      "cupy_backends/stub/cupy_curand.h",
+      "cupy_backends/stub/cupy_cusolver.h",
+      "cupy_backends/stub/cupy_cusparse.h",
+      "cupy_backends/stub/cupy_cusparselt.h",
+      "cupy_backends/stub/cupy_nccl.h",
+      "cupy_backends/stub/cupy_nvrtc.h",
+      "cupyx/scipy/ndimage/cuda/pba_kernels_2d.h",
+      "cupyx/scipy/ndimage/cuda/pba_kernels_3d.h",
+      "examples/gemm/sgemm.cu"
+    ],
+    "markers": {
+      "device_code": 574,
+      "warp_intrinsic": 9,
+      "kernel": 20,
+      "launch": 2,
+      "texture": 2,
+      "driver_api": 13,
+      "runtime_ptx": 13
+    },
+    "libraries": {
+      "thrust": 181,
+      "cufft": 159,
+      "cub": 3,
+      "curand": 122,
+      "cusparse": 2197,
+      "nccl": 191,
+      "cusolver": 1088,
+      "cublas": 708
+    }
+  },
+  "components": [
+    {
+      "id": "build:win32-rocm-root",
+      "kind": "build",
+      "where": "install/cupy_builder/install_build.py get_rocm_path (d83e33a75, 24a62ef95)"
+    },
+    {
+      "id": "build:win32-hip-host-compiler-clang-cl",
+      "kind": "build",
+      "where": "install/cupy_builder/{install_build,cupy_setup_build,_command}.py (2d2388d10, a6e01258f)"
+    },
+    {
+      "id": "build:win32-hip-device-compiler-hipcc",
+      "kind": "build",
+      "where": "install/cupy_builder/_compiler.py DeviceCompilerWin32 (cf9406db5)"
+    },
+    {
+      "id": "build:win32-hip-library-set",
+      "kind": "build",
+      "where": "install/cupy_builder/_features.py HIP_cuda_nvtx_cusolver (186c05c7a, conflict 1)"
+    },
+    {
+      "id": "build:win32-hip-header-portability",
+      "kind": "build",
+      "where": "cupy_backends/hip/cupy_hipblas.h, cupy_backends/cupy_lapack.h (b2cb1b373)"
+    },
+    {
+      "id": "build:win32-hipcc-unquoted-args",
+      "kind": "build",
+      "where": "install/cupy_builder/_compiler.py, cupy/cuda/compiler.py (7eb7e3803)"
+    },
+    {
+      "id": "build:win32-depends-json-inplace-editable",
+      "kind": "build",
+      "where": "install/cupy_builder/_command.py (6fd6150e1, 161d6e87e, 225236c47)"
+    },
+    {
+      "id": "runtime:roctx-roctracer-noop",
+      "kind": "runtime",
+      "where": "cupy_backends/hip/cupy_roctx.h, cupy_profiler.h (186c05c7a)"
+    },
+    {
+      "id": "runtime:softlink-self-exports",
+      "kind": "runtime",
+      "where": "cupy_backends/hip/cupy_hip*.h, cupy_hipsparse.h (94fa86b01)"
+    },
+    {
+      "id": "runtime:hiprtc-dll-name (hiprtc0717.dll on 10.2)",
+      "kind": "runtime",
+      "where": "cupy_backends/cuda/libs/_cnvrtc.pxi (850bb2f43)"
+    },
+    {
+      "id": "runtime:runtime-hipcc-path-and-arch",
+      "kind": "runtime",
+      "where": "cupy/_environment.py, cupy/cuda/compiler.py (a331ca0c0)"
+    },
+    {
+      "id": "runtime:hiprtc-relative-program-name",
+      "kind": "runtime",
+      "where": "cupy/cuda/compiler.py (a82fe0d59)"
+    },
+    {
+      "id": "runtime:win32-hip-dll-directory",
+      "kind": "runtime",
+      "where": "cupy/_environment.py, cupy/__init__.py (6fd6150e1, conflict 2)"
+    },
+    {
+      "id": "runtime:hiprtc-msvc-stl-helpers",
+      "kind": "runtime",
+      "where": "cupy/_core/include/cupy/hip_workaround.cuh (694db667f)"
+    },
+    {
+      "id": "docs:install-rocm-windows-source-build",
+      "kind": "docs",
+      "where": "docs/source/install.rst (f4f789030, 24a62ef95)"
+    },
+    {
+      "id": "runtime:R1-skip-cuda-dll-setup-on-hip (cuda.pathfinder import at the tag)",
+      "kind": "runtime",
+      "where": "cupy/_environment.py _setup_win32_dll_directory"
+    },
+    {
+      "id": "runtime:R2-rocm-root-from-pip-sdk (Linux + Windows, no devel)",
+      "kind": "runtime",
+      "where": "cupy/_environment.py _get_rocm_path, _get_hipcc_include_dirs; install_build.py get_rocm_path"
+    },
+    {
+      "id": "runtime:R3-preload-rocm-libraries-from-pip-sdk (Linux preload, Windows core+libraries DLL dirs)",
+      "kind": "runtime",
+      "where": "cupy/_environment.py, cupy/__init__.py"
+    },
+    {
+      "id": "packaging:R4-version-14.2.0+rocm10.2.0",
+      "kind": "packaging",
+      "where": "cupy/_version.py"
+    },
+    {
+      "id": "packaging:R4-requires-dist-rocm[libraries,device]>=10.2,<10.3 + marker",
+      "kind": "packaging",
+      "where": "setup.py, install/cupy_builder/cupy_setup_build.py"
+    },
+    {
+      "id": "packaging:R4-duplicate-install-known-name cupy-rocm-10-2",
+      "kind": "packaging",
+      "where": "cupy/_environment.py _detect_duplicate_installation"
+    },
+    {
+      "id": "docs:R5-install-rocm-10.2-wheels",
+      "kind": "docs",
+      "where": "docs/source/install.rst"
+    },
+    {
+      "id": "extension:cuda (runtime, driver, hipblas, hiprand, hipsparse, hiprtc, hipfft, rocsolver, roctx, _core/*)",
+      "kind": "python_extension",
+      "where": "install/cupy_builder/_features.py HIP_cuda_nvtx_cusolver"
+    },
+    {
+      "id": "extension:cub (cupy/cuda/cupy_cub.cu)",
+      "kind": "python_extension",
+      "where": "_features.py HIP_cub"
+    },
+    {
+      "id": "extension:thrust (cupy/cuda/cupy_thrust.cu)",
+      "kind": "python_extension",
+      "where": "_features.py HIP_thrust"
+    },
+    {
+      "id": "extension:random (cupy/random/cupy_distributions.cu)",
+      "kind": "python_extension",
+      "where": "_features.py HIP_random"
+    },
+    {
+      "id": "extension:dlpack",
+      "kind": "python_extension",
+      "where": "_features.py COMMON_dlpack"
+    },
+    {
+      "id": "extension:nccl (RCCL, Linux only)",
+      "kind": "python_extension",
+      "where": "_features.py HIP_nccl"
+    },
+    {
+      "id": "release:cupy-release-tools rocm-10.2 Linux config (manylinux_2_28, pip SDK builder)",
+      "kind": "release",
+      "where": "cupy-release-tools v14.2.0 dist_config.py, dist_utils.py, builder/ (patch, plan Q2)"
+    },
+    {
+      "id": "release:cupy-release-tools rocm-10.2 Windows config",
+      "kind": "release",
+      "where": "cupy-release-tools v14.2.0 dist.py, dist_config.py"
+    },
+    {
+      "id": "release:all-target device code (25 Linux / 22 Windows, offload-compress)",
+      "kind": "release",
+      "where": "HCC_AMDGPU_TARGET from dist_info.json"
+    },
+    {
+      "id": "release:linux wheels cp310-cp314 manylinux_2_28",
+      "kind": "release",
+      "where": "build container"
+    },
+    {
+      "id": "release:windows wheels cp310-cp314 win_amd64",
+      "kind": "release",
+      "where": "Windows host"
+    },
+    {
+      "id": "release:wheel-artifact validation per gate (clean venv, no devel, no env)",
+      "kind": "validation",
+      "where": "plan test plan"
+    },
+    {
+      "id": "release:release-tests from cupy-release-tools",
+      "kind": "validation",
+      "where": "cupy-release-tools/release-tests"
+    },
+    {
+      "id": "test:cupy_tests (all subdirectories, Linux baseline vs v14.2.0)",
+      "kind": "test",
+      "where": "tests/cupy_tests"
+    },
+    {
+      "id": "test:cupyx_tests (all subdirectories incl. scipy_tests, Linux baseline vs v14.2.0)",
+      "kind": "test",
+      "where": "tests/cupyx_tests"
+    },
+    {
+      "id": "test:windows Ruling-3 stages ii-iv",
+      "kind": "test",
+      "where": "tests/ (windows-gfx1151)"
+    },
+    {
+      "id": "test:install_tests + import_tests (non-GPU)",
+      "kind": "test",
+      "where": "tests/install_tests, tests/import_tests"
+    },
+    {
+      "id": "validation:cuda-linux-nvcc-no-regression (v14.2.0 vs head)",
+      "kind": "validation",
+      "where": "mi355 nvcc build"
+    },
+    {
+      "id": "validation:cuda-windows-no-regression (v14.2.0 vs head)",
+      "kind": "validation",
+      "where": "Windows laptop CUDA 12.8 toolkit"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [
+    {
+      "id": "devline:4ccded519 (as_mdspan friend __device__)",
+      "reason": "not applicable at v14.2.0: the tag has no as_mdspan friend in CArray and no GUFuncLike tests (git grep as_mdspan v14.2.0 is empty); dropped from the replay"
+    },
+    {
+      "id": "release:python 3.14t wheels",
+      "reason": "outside Jeff's ruled matrix (Python 3.10-3.14, 2026-12-04); plan open question 5"
+    },
+    {
+      "id": "release:aarch64 / macOS wheels",
+      "reason": "no ROCm target"
+    },
+    {
+      "id": "release:sdist",
+      "reason": "upstream's cupy sdist already serves source builds; the ruling is wheels"
+    }
+  ],
+  "owed": [],
+  "removed_from_floor": []
+}

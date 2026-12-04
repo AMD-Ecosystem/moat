@@ -6,16 +6,12 @@
   "fork_default_branch": "mirror-v14.2",
   "priority": 0.0,
   "ext_type": "setuptools-cuda",
-  "stage": "planning",
+  "stage": "planned",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-04T21:43:08Z",
+  "updated_at": "2026-12-04T21:55:44Z",
   "head_sha": null,
   "depends_on": [],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-04T21:43:08Z",
-    "holder": "2c7b44609f69"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -48,7 +44,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-04T21:43:08Z",
+      "updated_at": "2026-12-04T21:55:44Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -111,5 +107,10 @@
     "viable": true,
     "summary": "cupy/cupy v14.2.0 release line: release/14.2.0.amd0 on https://github.com/ROCm/cupy, our cupy port replayed onto upstream's v14.2.0, shipped as ROCm wheels; ruled 2026-12-04",
     "at": "2026-12-04T21:41:45Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-04T21:43:08Z",
+    "at": "2026-12-04T21:55:44Z"
   }
 }
