@@ -2674,3 +2674,58 @@ python -m pytest -q --flake-finder --flake-runs=60 "tests/cvcuda/python/test_res
 CUDA no-regression gate: not run here (no CUDA toolkit on this host). Already recorded at `10a67f14` in "CUDA compile check 2026-12-04 (b)" (PASS).
 Docs: installation.rst "Building for AMD GPUs (ROCm)" present. Jargon: `python3 utils/jargon.py --port CV-CUDA` reports only the known published `b623dffa` hit. Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty.
 State: linux-gfx1201 -> `validation-failed` at `10a67f14` (F1, F2). The GPU run of everything this round touched passed; the failure is the two nvcv_types suites.
+## Validation 2026-12-04 (linux-gfx1100, revalidate, fix round, tip `10a67f14`)
+
+RESULT: **validation-failed** at `10a67f14c99e5e349e5574b08aaf7c94ad06ea1f` (moat-fix-293). The build is clean, and OSD, BndBox and BoxBlur pass every C++ and Python test. Three findings fall outside the expected families. F1 is a real port defect in production code. F2 and F3 are ROCm test-premise gaps. F1 and F2 need a porter round; F3 is cheap in the same pass. Two of them come from suites no earlier record ran, `nvcv_test_types_unit` and `nvcv_test_types_system`, so F1 and F3 predate this round and apply to every ROCm platform.
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher pin, all GPUs idle at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: TheRock pip SDK 10.2.0 in the job venv over the image's 10.1 links (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0`, index `https://stable.repo.amd.com/rocm/whl-next/`), `ROCM_PATH=$(rocm-sdk path --root)`. Fork clone with `GIT_LFS_SKIP_SMUDGE=1`, detached at `10a67f14`; local `main` = `upstream/main` (`3c06df7f`). Job venv: `numpy==2.4.6`, `nanobind==3.0.1`, `Cython==3.2.9`, `fastrlock`; googletest v1.14.0 in `<job>/deps/prefix`.
+
+### Build
+The porter's configure from "Porter response 2026-12-04" with `-DCMAKE_HIP_ARCHITECTURES=gfx1100`, then `utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j20`: rc=0, 205 s from clean, no errors.
+CuPy v14.2.0 for ROCm 10.2, source build into the job venv: `git clone --recurse-submodules -b v14.2.0 https://github.com/cupy/cupy.git`, then `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=12 ROCM_HOME=$ROCM_PATH python -m pip install --no-build-isolation -v .`, with numpy 2.4.6 already installed before the build (the numpy-1.x header trap from the porter record did not occur). rc=0. Smoke: `cupy 14.2.0, numpy 2.4.6, is_hip=True, gcnArchName gfx1100`, `arange(1000).sum()` = 499500.
+New environment trap: the venv's `scipy 1.10.1` is built against numpy 1.x. With numpy 2.4.6, `import cupyx` (it imports `cupyx.scipy.sparse` -> `scipy.sparse`) dies with `AttributeError: _ARRAY_API not found`, so test subprocesses that import cupyx fail. Fixed in the job venv with `pip install 'scipy>=1.15,<1.17'` (got 1.16.3). The F2 results below hold with either scipy.
+
+### C++ tests (from `projects/CV-CUDA/src/build-hip/bin`, each wrapped `utils/timeit.sh CV-CUDA test -- ...`)
+```
+cvcuda_test_system_smoke       # 14/14 passed
+cvcuda_test_unit               # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse, known), 0 failed
+nvcv_test_types_unit           # 700 run: 698 passed, 2 failed  (F1, F3)
+nvcv_test_types_system         # 2248 run: 2231 passed, 1 skipped, 16 failed  (F1)
+nvcv_test_cudatools_system     # 1188 run: 1180 passed, 8 failed (documented residuals)
+cvcuda_test_system             # 7967 run: 7929 passed, 18 skipped, 20 failed, 483 s
+```
+- `cvcuda_test_system`: all 20 failures are the copy-race family (CVCUDA/CV-CUDA#309): `OpColorTwistPlanarVarShape/{0,2,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{bed91630,8ba5f8fc,7ad6e0fc,21ebbdc9,b42abf91,733015be,86eb4c90}`, `_/OpPadAndStackF16.correct_output/{74f61ec4,b6ce2c6a,93e396c0,13201701,c7767b43,30d50c81,2a17f1d7,7e210ef2}`, `_/OpGammaContrast.varshape_correct_output/d1d45083`. Members not in earlier lists (`ColorTwist.../2`, `PadAndStackF16/13201701`, `/2a17f1d7`) belong to the same families, as the race predicts. The 18 skips are the tests' own (arch-specific launches and the like), the same 18 as the gfx942 record. OSD/BndBox/BoxBlur group: 0 failures. Unlike gfx942/gfx950, gfx1100 has image support, so the R3 array tests run and pass here.
+- `nvcv_test_cudatools_system`: the two documented clusters only. `InterpolationVarShapeWrapTest/{0,6,7,11,12,17,19}.correct_shift` (freed-`dstVec` pageable-async UB in the fixture) and `TypeTraitsMakeTypeVectorTest/3` (char vs signed char).
+
+### F1 (port defect, production code, every ROCm platform): host-memory array wraps are rejected
+`nvcv_test_types_system` `_/ArrayWrapTests.smoke_create/memHOST__*` (all 16 HOST cases: U8/F16/F32/4F64 x cap 1/2/1024/1048576) and `nvcv_test_types_unit` `ArrayTests.warp_rank` throw `NVCV_ERROR_INVALID_ARGUMENT: Unknown buffer allocation.` from `src/nvcv/src/priv/ArrayWrapData.cpp:63`. `ValidateArrayBuffer` classifies the buffer under `#if CUDART_VERSION >= 11000` (`:45`) as `err == cudaSuccess && attr.type == cudaMemoryTypeUnregistered`. HIP defines no `CUDART_VERSION`, so the HIP build takes the pre-CUDA-11 branch (`err == cudaErrorInvalidValue`). Then no branch matches pageable host memory, and `nvcvArrayWrapDataConstruct` on host memory throws on ROCm. The port already guards the other two `CUDART_VERSION` sites (`OpFlip.cu:549`, `OpNormalize.cu:512`); this one in `src/nvcv` was missed, and the file is unchanged from upstream.
+Probe (`agent_space/probe/ptr.cpp`, hipcc for gfx1100, ROCm 10.2): `hipPointerGetAttributes` returns `hipSuccess` with type 0 (`hipMemoryTypeUnregistered`) for `malloc` and `std::vector` memory, 1 for `hipHostMalloc`, 2 for `hipMalloc`, 3 for `hipMallocManaged`. HIP follows the CUDA 11+ contract.
+Fix (verified as a throwaway in a scratch worktree, not pushed): `#if CUDART_VERSION >= 11000 || defined(USE_HIP)`. Rebuilt `nvcv_test_types_unit`/`nvcv_test_types_system` with it: system 2247/2247 passed, 1 skipped (was 16 failed); unit 699 passed, 1 failed (only F3 left). Under nvcv this is the skill's `build-headers-macros.md` fault class ("`CUDART_VERSION` is undefined under HIP").
+
+### F2 (test premise, gfx11): 15 Python tests park the GPU with a `clock64()` spin
+Whole suite (cwd `agent_space/pyrun`, `PYTHONPATH=build-hip/python3:tests/cvcuda/python`, `CVCUDA_VERSION=0.19.0` as the `cvcuda_test_python` runner exports):
+```
+utils/timeit.sh CV-CUDA test -- python -X faulthandler -m pytest -q -rfs tests/cvcuda/python --ignore=tests/cvcuda/python/test_nvtx_markers.py -p no:cacheprovider
+    # 13350 passed, 450 skipped, 15 failed, 131 s
+```
+Failures, all deterministic: `test_cache_native_alias.py::test_pending_pressure_does_not_reuse_tensor_retained_through_native_handle[pending]`, `test_cache_pending_accounting.py::test_same_stream_pending_tensor_reuses_below_cache_limit[direct,wrapped]`, `test_cache_varshape_pending.py::test_pending_varshape_snapshot_mutation_and_shared_child_accounting[clear,popback]`, `test_cache_varshape_safety.py::test_pending_varshape_reuse_respects_alias_descriptors_and_streams`, `test_cache_varshape_safety.py::test_varshape_cache_rejects_native_aliases[pending-image,pending-batch]`, `test_interop_cai_stream.py::test_dlpack_export_honors_consumer_stream`, `test_native_binding_sentinel.py::test_osd_elements_owner_is_retained_until_gpu_retirement`, `test_native_binding_sentinel.py::test_native_guard_holds_tensor_cache_entries_until_gpu_completion`, `test_release_owner_reentry.py::test_replaced_stream_owner_finalizer_can_reenter_release_ledger`, `test_resource_lifetime.py::test_new_raw_alias_submission_inherits_completed_stream_owner[False,True]`, `test_resourceguard.py::test_external_stream_owner_is_not_displaced_off_gil`. They still fail after the scipy fix.
+Cause: these tests keep work pending with a CuPy `RawKernel` busy-wait `while (clock64() - start < cycles)` (`test_resource_lifetime.py:55-60` and the same kernel in `test_native_binding_sentinel.py`, `test_resourceguard.py`, `test_interop_cai_stream.py`, `test_resource_submitsync.py`, `test_cai_input_stream_race.py`, `test_opwarpaffine.py`, `test_free_threading_acceptance.py`), then assert that the stream is still busy (`streamQuery != 0`) or that a resource is still held. On gfx11, `clock64()` is the 20-bit wrapping `SHADER_CYCLES` counter (skill `platform-limits.md`). Measured on this GPU: the 2e9-cycle park takes 0.4 ms and a 3e8-cycle park 18 ms, where an NVIDIA GPU at ~2 GHz takes about 1 s and 0.15 s. `wall_clock64()` runs at a constant 100 MHz (1e8 ticks = 1.000 s).
+Fix evidence (throwaway copy of `tests/cvcuda/python`, `clock64()` -> `(wall_clock64() * 20ULL)`, not pushed): all 15 pass (`15 passed in 23.7 s`). A fix for the porter: in the test kernels under HIP (`cupy.cuda.runtime.is_hip`), spin on `wall_clock64()` scaled to the cycle count, or on a wall-time budget; leave the CUDA source unchanged. gfx942, gfx950 and gfx90a (wave64, 64-bit `s_memtime`) are not affected, which is why their records show none of these. gfx1201 (RDNA4) was not checked here.
+
+### F3 (test premise, every ROCm platform): `CheckErrorTest.cudaErr_to_String`
+`tests/nvcv_types/unit/TestCheckError.cpp:120` expects `ToString(cudaErrorInvalidValue)` == `"cudaErrorInvalidValue"`; HIP's name is `"hipErrorInvalidValue"` (the description `"invalid argument"` matches). Needs a `#ifdef USE_HIP` expectation; no production change.
+
+### Known items, as expected
+- `test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer` (deferral `cvcuda-tensor-from-image-drops-producer-stream`): passed in the full run and in `--flake-finder --flake-runs=40` (0/40 failures on gfx1100).
+- `test_image.py::test_failed_image_rebind_preserves_stream_state` (R1): passed, 40/40 in the same flake run.
+- `test_version.py`: passes with `CVCUDA_VERSION` exported.
+- Skips: torch/torchvision absent, free-threaded ABI, two-GPU cases (450, the same as gfx942).
+
+### Other gates
+- CUDA compile: already recorded at `10a67f14` ("CUDA compile check 2026-12-04 (b)"); not repeated.
+- Jargon: `python3 utils/jargon.py --port CV-CUDA` -> only the known published `b623dffa` hit.
+- Docs: `docs/sphinx/installation.rst` documents the ROCm build (`-DUSE_HIP=1 ... -DBUILD_PYTHON_WHEEL=0`).
+- Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `10a67f14`; the throwaway fixes lived in a scratch worktree and a scratch copy outside the clone (both removed or outside the clone).
+
+### For the porter (next round on moat-fix-293)
+F1 (`ArrayWrapData.cpp:45`, `|| defined(USE_HIP)`), F2 (HIP-only `wall_clock64` spin in the Python test kernels) and F3 (HIP expectation in `TestCheckError.cpp`). Then every platform should also run `nvcv_test_types_unit` and `nvcv_test_types_system`, which earlier rounds left out of the validation command list.
