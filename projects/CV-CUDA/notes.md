@@ -2915,3 +2915,56 @@ python -m pytest -q -p no:cacheprovider --flake-finder --flake-runs=40 tests/cvc
 - Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `122417f9`.
 
 State: linux-gfx1201 -> `completed` at `122417f9`.
+## Validation 2026-12-04 (b) (linux-gfx1100, revalidate, fix round, tip `122417f9` on moat-fix-293)
+
+RESULT: **completed** at `122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7`. Every binary upstream `run_tests.sh` runs, plus the Python suite, passes apart from the documented families: the copy race (CVCUDA/CV-CUDA#309) and the two cudatools residuals. F1-F3 of the `10a67f14` validations are fixed on this GPU. The nvcv_types suites are fully green, and the 15 `clock64()` Python failures are gone. `cvcuda_test_package_config` passes once the ROCm `bin` is on PATH (see the note below). No new finding.
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher pin, all four GPUs idle at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: TheRock pip SDK 10.2.0 in the job venv over the image's 10.1 links (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0`, index `https://stable.repo.amd.com/rocm/whl-next/`), HIP 7.17.26434, AMD clang 24.0.0git (bdc35841), `ROCM_PATH=$(rocm-sdk path --root)`. Fork: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch moat-fix-293 https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA/src` at `122417f9`; local `main` = `upstream/main` (`3c06df7f`). Full run, no carry-forward: the delta `10a67f14..122417f9` changes library code (`ArrayWrapData.cpp`) and the install config.
+
+### Build
+Job venv: `numpy==2.4.6 nanobind==3.0.1 Cython==3.2.9 fastrlock 'scipy>=1.15,<1.17'` (scipy 1.16.3), installed before CuPy was built, so neither the numpy-1.x header trap nor the scipy `_ARRAY_API` trap occurred. googletest v1.14.0 into `<job>/deps/prefix`. CuPy v14.2.0 (`dc1552a3`, `--recurse-submodules`): `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=12 ROCM_HOME=$ROCM_PATH $FLEET_VENV/bin/python -m pip install --no-build-isolation -v .` -> rc=0. The build log shows `-DNPY_TARGET_VERSION=NPY_2_0_API_VERSION` and the numpy 2.4.6 include dir. Smoke: `cupy 14.2.0, numpy 2.4.6, is_hip=True, gcnArchName gfx1100`, `arange(1000).sum()` = 499500.
+```
+cmake -S projects/CV-CUDA/src -B projects/CV-CUDA/src/build-hip -G Ninja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$ROCM_PATH/llvm/bin/clang++ -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" \
+  -DBUILD_PYTHON=ON -DBUILD_PYTHON_WHEEL=OFF -DPYTHON_VERSIONS=3.11 -DBUILD_TESTS=ON -DBUILD_TESTS_CPP=ON -DBUILD_TESTS_PYTHON=ON \
+  -DBUILD_TESTS_WHEELS=OFF -DBUILD_BENCH=OFF -DBUILD_DOCS=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPUBLIC_API_COMPILERS=
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j32    # rc=0, 406/406, 0 errors (from clean)
+```
+
+### C++ (every `run_tests.sh` binary, each `NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA test -- build-hip/bin/<t>`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`)
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK with $ROCM_PATH/bin on PATH (3 errors without; note below)
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e, the test's own), 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188 run: 1180 passed, 8 failed (documented residuals)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7929 passed, 18 skipped, 20 failed, 481 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs, same counts), rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,11,12,17}.correct_shift` (fixture copy race, issue #309) and `TypeTraitsMakeTypeVectorTest/3` (HIP vector-header char identity), as in every record.
+- cvcuda_test_system: all 20 failures are in the copy-race families or the GammaContrast case: `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{13201701,2a17f1d7,30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a,c7767b43}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,86eb4c90,8ba5f8fc,b42abf91,ba81082d,bed91630}`. OSD/BndBox/BoxBlur group: 134 OK, 0 failed. No crash, hang or leak abort.
+- `cvcuda_test_package_config` environment note: the test configures its consumer projects with `-DCMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH=FALSE`, so the `CMAKE_PREFIX_PATH` environment variable is ignored. On a pip-SDK host with no `/opt/rocm`, `find_dependency(hip)` then finds `hip-config.cmake` only through the PATH-derived prefix (`$ROCM_PATH/bin` -> `$ROCM_PATH/lib/cmake/hip`). With only the venv `bin` on PATH it fails with "Could not find a package configuration file provided by hip" (3 errors); with `PATH=$ROCM_PATH/bin:$PATH` it passes, 2 tests OK. This is the same contract as the CUDA branch, where `FindCUDAToolkit` needs nvcc on PATH or `CUDAToolkit_ROOT`. Not a port defect.
+
+### Python (cwd `agent_space/pyrun`, `CVCUDA_VERSION=0.19.0`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`)
+```
+utils/timeit.sh CV-CUDA test -- env PYTHONPATH=build-hip/python3:tests/cvcuda/python python -X faulthandler -m pytest -q -rfs tests/cvcuda/python --ignore=tests/cvcuda/python/test_nvtx_markers.py -p no:cacheprovider
+    # 13365 passed, 450 skipped, 0 failed, 185 s
+python -m pytest -q --flake-finder --flake-runs=60 "tests/cvcuda/python/test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer"
+    # 60 passed
+```
+- The 15 `clock64()` spin tests that failed at `10a67f14` on gfx1100 all pass with the `wall_clock64()` helper (`0334d457`).
+- `test_rebound_image_wrapper_reports_current_buffer` (deferral `cvcuda-tensor-from-image-drops-producer-stream`): passed in the full run and 60/60 isolated, with ROCm 10.2 on gfx1100. This is timing, not immunity (gfx942 4/40 and gfx950 12/60 failed).
+- Skips (450): torch absent 261 + torchvision absent 45, free-threaded ABI 123, two-GPU cases 21.
+
+### Other gates
+- CUDA no-regression: not run here (no CUDA toolkit on this host). nvcc at `122417f9` is **still owed** on the mi355 host (Review 2026-12-04 (c)), including `cvcuda_test_package_config` under CUDA.
+- Jargon: `python3 utils/jargon.py --port CV-CUDA` -> only the known published `b623dffa` hit.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" present.
+- Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `122417f9`.
+
+State: linux-gfx1100 -> `completed` at `122417f9`.
