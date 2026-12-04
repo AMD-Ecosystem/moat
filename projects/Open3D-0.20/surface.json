@@ -1,0 +1,986 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "b6c5e196384a",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "cpp/open3d/core/BlockCopyDispatch.h",
+      "cpp/open3d/core/CUDAUtils.h",
+      "cpp/open3d/core/Indexer.h",
+      "cpp/open3d/core/ParallelFor.h",
+      "cpp/open3d/core/hashmap/CUDA/CUDAHashBackendBuffer.cu",
+      "cpp/open3d/core/hashmap/CUDA/CUDAHashBackendBufferAccessor.h",
+      "cpp/open3d/core/hashmap/CUDA/CreateCUDAHashBackend.cu",
+      "cpp/open3d/core/hashmap/CUDA/SlabHashBackend.h",
+      "cpp/open3d/core/hashmap/CUDA/SlabHashBackendImpl.h",
+      "cpp/open3d/core/hashmap/CUDA/SlabNodeManager.cu",
+      "cpp/open3d/core/hashmap/CUDA/SlabNodeManager.h",
+      "cpp/open3d/core/hashmap/CUDA/StdGPUHashBackend.h",
+      "cpp/open3d/core/kernel/ArangeCUDA.cu",
+      "cpp/open3d/core/kernel/BinaryEWCUDA.cu",
+      "cpp/open3d/core/kernel/IndexGetSetCUDA.cu",
+      "cpp/open3d/core/kernel/IndexReductionCUDA.cu",
+      "cpp/open3d/core/kernel/NonZeroCUDA.cu",
+      "cpp/open3d/core/kernel/ReductionCUDA.cu",
+      "cpp/open3d/core/kernel/UnaryEWCUDA.cu",
+      "cpp/open3d/core/linalg/AddMMCUDA.cpp",
+      "cpp/open3d/core/linalg/BlasWrapper.h",
+      "cpp/open3d/core/linalg/InverseCUDA.cpp",
+      "cpp/open3d/core/linalg/LUCUDA.cpp",
+      "cpp/open3d/core/linalg/LapackWrapper.h",
+      "cpp/open3d/core/linalg/LeastSquaresCUDA.cpp",
+      "cpp/open3d/core/linalg/LinalgHeadersCUDA.h",
+      "cpp/open3d/core/linalg/LinalgUtils.cpp",
+      "cpp/open3d/core/linalg/LinalgUtils.h",
+      "cpp/open3d/core/linalg/MatmulCUDA.cpp",
+      "cpp/open3d/core/linalg/SVDCUDA.cpp",
+      "cpp/open3d/core/linalg/SolveCUDA.cpp",
+      "cpp/open3d/core/linalg/TriCUDA.cu",
+      "cpp/open3d/core/nns/FixedRadiusSearchImpl.cuh",
+      "cpp/open3d/core/nns/FixedRadiusSearchOps.cu",
+      "cpp/open3d/core/nns/KnnSearchImpl.cuh",
+      "cpp/open3d/core/nns/KnnSearchOps.cu",
+      "cpp/open3d/core/nns/KnnSearchOpsSYCL.cpp",
+      "cpp/open3d/core/nns/NeighborSearchCommon.h",
+      "cpp/open3d/core/nns/kernel/BlockMerge.cuh",
+      "cpp/open3d/core/nns/kernel/BlockSelect.cuh",
+      "cpp/open3d/core/nns/kernel/BlockSelectFloat32.cu",
+      "cpp/open3d/core/nns/kernel/BlockSelectFloat64.cu",
+      "cpp/open3d/core/nns/kernel/BlockSelectImpl.cuh",
+      "cpp/open3d/core/nns/kernel/DeviceDefs.cuh",
+      "cpp/open3d/core/nns/kernel/DistancesUtils.cuh",
+      "cpp/open3d/core/nns/kernel/FixedRadiusSearchSYCLImpl.h",
+      "cpp/open3d/core/nns/kernel/L2Select.cuh",
+      "cpp/open3d/core/nns/kernel/Limits.cuh",
+      "cpp/open3d/core/nns/kernel/MergeNetwork.cuh",
+      "cpp/open3d/core/nns/kernel/Pair.cuh",
+      "cpp/open3d/core/nns/kernel/PtxUtils.cuh",
+      "cpp/open3d/core/nns/kernel/Reduction.cuh",
+      "cpp/open3d/core/nns/kernel/ReductionOps.cuh",
+      "cpp/open3d/core/nns/kernel/Select.cuh",
+      "cpp/open3d/core/nns/kernel/StaticUtils.cuh",
+      "cpp/open3d/core/nns/kernel/WarpShuffle.cuh",
+      "cpp/open3d/ml/Helper.h",
+      "cpp/open3d/ml/contrib/BallQuery.cu",
+      "cpp/open3d/ml/contrib/BallQuery.cuh",
+      "cpp/open3d/ml/contrib/InterpolatePoints.cu",
+      "cpp/open3d/ml/contrib/InterpolatePoints.cuh",
+      "cpp/open3d/ml/contrib/IoU.cu",
+      "cpp/open3d/ml/contrib/Nms.cu",
+      "cpp/open3d/ml/contrib/NmsSYCL.cpp",
+      "cpp/open3d/ml/contrib/PointSampling.cuh",
+      "cpp/open3d/ml/contrib/RoiPoolKernel.cu",
+      "cpp/open3d/ml/contrib/TrilinearDevoxelize.cu",
+      "cpp/open3d/ml/contrib/TrilinearDevoxelize.cuh",
+      "cpp/open3d/ml/impl/GemmCUDA.h",
+      "cpp/open3d/ml/impl/GemmSYCL.cpp",
+      "cpp/open3d/ml/impl/GemmSYCL.h",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConv.cuh",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvBackpropFilter.cuh",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvBackpropFilterSYCL.h",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvCUDAKernels.cu",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvSYCL.h",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvTranspose.cuh",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvTransposeBackpropFilter.cuh",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvTransposeBackpropFilterSYCL.h",
+      "cpp/open3d/ml/impl/continuous_conv/ContinuousConvTransposeSYCL.h",
+      "cpp/open3d/ml/impl/continuous_conv/CoordinateTransformation.cuh",
+      "cpp/open3d/ml/impl/continuous_conv/CoordinateTransformationSYCL.h",
+      "cpp/open3d/ml/impl/misc/InvertNeighborsList.cuh",
+      "cpp/open3d/ml/impl/misc/InvertNeighborsListSYCL.h",
+      "cpp/open3d/ml/impl/misc/NeighborSearchCommon.h",
+      "cpp/open3d/ml/impl/misc/RaggedToDense.cuh",
+      "cpp/open3d/ml/impl/misc/ReduceSubarraysSum.cuh",
+      "cpp/open3d/ml/impl/misc/Voxelize.cuh",
+      "cpp/open3d/ml/impl/misc/VoxelizeSYCL.h",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConv.cuh",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvBackpropFilter.cuh",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvBackpropFilterSYCL.h",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvCUDAKernels.cu",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvSYCL.h",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvTranspose.cuh",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvTransposeBackpropFilter.cuh",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvTransposeBackpropFilterSYCL.h",
+      "cpp/open3d/ml/impl/sparse_conv/SparseConvTransposeSYCL.h",
+      "cpp/open3d/ml/pytorch/continuous_conv/ContinuousConvBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/pytorch/continuous_conv/ContinuousConvOpKernel.cu",
+      "cpp/open3d/ml/pytorch/continuous_conv/ContinuousConvTransposeBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/pytorch/continuous_conv/ContinuousConvTransposeOpKernel.cu",
+      "cpp/open3d/ml/pytorch/misc/BuildSpatialHashTableOpKernel.cu",
+      "cpp/open3d/ml/pytorch/misc/FixedRadiusSearchOpKernel.cu",
+      "cpp/open3d/ml/pytorch/misc/InvertNeighborsListOpKernel.cu",
+      "cpp/open3d/ml/pytorch/misc/RaggedToDenseOpKernel.cu",
+      "cpp/open3d/ml/pytorch/misc/ReduceSubarraysSumOpKernel.cu",
+      "cpp/open3d/ml/pytorch/misc/VoxelizeOpKernel.cu",
+      "cpp/open3d/ml/pytorch/pointnet/BallQueryKernel.cu",
+      "cpp/open3d/ml/pytorch/pointnet/InterpolateKernel.cu",
+      "cpp/open3d/ml/pytorch/pointnet/SamplingKernel.cu",
+      "cpp/open3d/ml/pytorch/pvcnn/TrilinearDevoxelizeKernel.cu",
+      "cpp/open3d/ml/pytorch/sparse_conv/SparseConvBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/pytorch/sparse_conv/SparseConvOpKernel.cu",
+      "cpp/open3d/ml/pytorch/sparse_conv/SparseConvTransposeBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/pytorch/sparse_conv/SparseConvTransposeOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/continuous_conv/ContinuousConvBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/continuous_conv/ContinuousConvOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/continuous_conv/ContinuousConvTransposeBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/continuous_conv/ContinuousConvTransposeOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/misc/BuildSpatialHashTableOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/misc/FixedRadiusSearchOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/misc/InvertNeighborsListOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/misc/NmsOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/misc/ReduceSubarraysSumOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/misc/VoxelizeOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/pointnet/BallQueryOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/pointnet/InterpolateOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/pointnet/RoiPoolOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/pointnet/SamplingOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/pvcnn/TrilinearDevoxelizeKernel.cu",
+      "cpp/open3d/ml/tensorflow/sparse_conv/SparseConvBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/sparse_conv/SparseConvOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/sparse_conv/SparseConvTransposeBackpropFilterOpKernel.cu",
+      "cpp/open3d/ml/tensorflow/sparse_conv/SparseConvTransposeOpKernel.cu",
+      "cpp/open3d/t/geometry/kernel/GeometryMacros.h",
+      "cpp/open3d/t/geometry/kernel/ImageCUDA.cu",
+      "cpp/open3d/t/geometry/kernel/PointCloudCUDA.cu",
+      "cpp/open3d/t/geometry/kernel/TransformCUDA.cu",
+      "cpp/open3d/t/geometry/kernel/TriangleMeshCUDA.cu",
+      "cpp/open3d/t/geometry/kernel/VoxelBlockGridCUDA.cu",
+      "cpp/open3d/t/pipelines/kernel/FeatureCUDA.cu",
+      "cpp/open3d/t/pipelines/kernel/FillInLinearSystemCUDA.cu",
+      "cpp/open3d/t/pipelines/kernel/RGBDOdometryCUDA.cu",
+      "cpp/open3d/t/pipelines/kernel/RegistrationCUDA.cu",
+      "cpp/open3d/t/pipelines/kernel/TransformationConverter.cu",
+      "cpp/open3d/utility/MiniVec.h",
+      "cpp/tests/core/ParallelFor.cu"
+    ],
+    "markers": {
+      "kernel": 89,
+      "device_code": 238,
+      "launch": 108,
+      "warp_intrinsic": 46,
+      "driver_api": 4
+    },
+    "libraries": {
+      "thrust": 43,
+      "cublas": 64,
+      "cusolver": 97,
+      "cub": 40,
+      "cutlass": 106
+    }
+  },
+  "components": [
+    {
+      "id": "benchmark:benchmarks",
+      "kind": "benchmark",
+      "where": "cpp/benchmarks/CMakeLists.txt"
+    },
+    {
+      "id": "example:Draw",
+      "kind": "example",
+      "where": "examples/cmake/open3d-cmake-external-project/CMakeLists.txt"
+    },
+    {
+      "id": "executable:...",
+      "kind": "executable",
+      "where": "cmake/Open3DISPC.cmake"
+    },
+    {
+      "id": "executable:ManuallyAlignPointCloud",
+      "kind": "executable",
+      "where": "cpp/tools/CMakeLists.txt"
+    },
+    {
+      "id": "executable:ShaderEncoder",
+      "kind": "executable",
+      "where": "cmake/Open3DAddEncodedShader.cmake"
+    },
+    {
+      "id": "executable:ShaderLinker",
+      "kind": "executable",
+      "where": "cmake/Open3DAddEncodedShader.cmake"
+    },
+    {
+      "id": "executable:ispc_isas",
+      "kind": "executable",
+      "where": "cmake/ispc_isas/CMakeLists.txt"
+    },
+    {
+      "id": "library:...",
+      "kind": "library",
+      "where": "cmake/Open3DISPC.cmake"
+    },
+    {
+      "id": "library:GUI",
+      "kind": "library",
+      "where": "cpp/open3d/visualization/gui/CMakeLists.txt"
+    },
+    {
+      "id": "library:Open3D",
+      "kind": "library",
+      "where": "cpp/open3d/CMakeLists.txt"
+    },
+    {
+      "id": "library:camera",
+      "kind": "library",
+      "where": "cpp/open3d/camera/CMakeLists.txt"
+    },
+    {
+      "id": "library:core",
+      "kind": "library",
+      "where": "cpp/open3d/core/CMakeLists.txt"
+    },
+    {
+      "id": "library:core_impl",
+      "kind": "library",
+      "where": "cpp/open3d/core/CMakeLists.txt"
+    },
+    {
+      "id": "library:data",
+      "kind": "library",
+      "where": "cpp/open3d/data/CMakeLists.txt"
+    },
+    {
+      "id": "library:geometry",
+      "kind": "library",
+      "where": "cpp/open3d/geometry/CMakeLists.txt"
+    },
+    {
+      "id": "library:io",
+      "kind": "library",
+      "where": "cpp/open3d/io/CMakeLists.txt"
+    },
+    {
+      "id": "library:liblzf",
+      "kind": "library",
+      "where": "3rdparty/liblzf/CMakeLists.txt"
+    },
+    {
+      "id": "library:ml_contrib",
+      "kind": "library",
+      "where": "cpp/open3d/ml/contrib/CMakeLists.txt"
+    },
+    {
+      "id": "library:open3d_tf_ops",
+      "kind": "library",
+      "where": "cpp/open3d/ml/tensorflow/CMakeLists.txt"
+    },
+    {
+      "id": "library:open3d_torch_ops",
+      "kind": "library",
+      "where": "cpp/open3d/ml/pytorch/CMakeLists.txt"
+    },
+    {
+      "id": "library:pipelines",
+      "kind": "library",
+      "where": "cpp/open3d/pipelines/CMakeLists.txt"
+    },
+    {
+      "id": "library:rply",
+      "kind": "library",
+      "where": "3rdparty/rply/CMakeLists.txt"
+    },
+    {
+      "id": "library:tgeometry",
+      "kind": "library",
+      "where": "cpp/open3d/t/geometry/CMakeLists.txt"
+    },
+    {
+      "id": "library:tgeometry_kernel",
+      "kind": "library",
+      "where": "cpp/open3d/t/geometry/kernel/CMakeLists.txt"
+    },
+    {
+      "id": "library:tio",
+      "kind": "library",
+      "where": "cpp/open3d/t/io/CMakeLists.txt"
+    },
+    {
+      "id": "library:tpipelines",
+      "kind": "library",
+      "where": "cpp/open3d/t/pipelines/CMakeLists.txt"
+    },
+    {
+      "id": "library:tpipelines_kernel",
+      "kind": "library",
+      "where": "cpp/open3d/t/pipelines/kernel/CMakeLists.txt"
+    },
+    {
+      "id": "library:utility",
+      "kind": "library",
+      "where": "cpp/open3d/utility/CMakeLists.txt"
+    },
+    {
+      "id": "library:visualization",
+      "kind": "library",
+      "where": "cpp/open3d/visualization/CMakeLists.txt"
+    },
+    {
+      "id": "library:visualization_impl",
+      "kind": "library",
+      "where": "cpp/open3d/visualization/CMakeLists.txt"
+    },
+    {
+      "id": "library:webrtc_extra",
+      "kind": "library",
+      "where": "3rdparty/webrtc/CMakeLists.txt"
+    },
+    {
+      "id": "library:webrtc_server",
+      "kind": "library",
+      "where": "cpp/open3d/visualization/webrtc_server/CMakeLists.txt"
+    },
+    {
+      "id": "option:APPLY",
+      "kind": "option",
+      "where": "util/check_cpp_style.cmake",
+      "default": "OFF",
+      "doc": "Apply style to files in-place."
+    },
+    {
+      "id": "option:BUILD_AZURE_KINECT",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build support for Azure Kinect sensor"
+    },
+    {
+      "id": "option:BUILD_BENCHMARKS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build the micro benchmarks"
+    },
+    {
+      "id": "option:BUILD_COMMON_CUDA_ARCHS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build for common CUDA GPUs (for release)"
+    },
+    {
+      "id": "option:BUILD_COMMON_ISPC_ISAS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build for common ISPC ISAs (for release)"
+    },
+    {
+      "id": "option:BUILD_CUDA_MODULE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build the CUDA module"
+    },
+    {
+      "id": "option:BUILD_EXAMPLES",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build Open3D examples programs"
+    },
+    {
+      "id": "option:BUILD_FILAMENT_FROM_SOURCE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build filament from source"
+    },
+    {
+      "id": "option:BUILD_GUI",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Builds new GUI"
+    },
+    {
+      "id": "option:BUILD_ISPC_MODULE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build the ISPC module"
+    },
+    {
+      "id": "option:BUILD_JUPYTER_EXTENSION",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build Jupyter, requires BUILD_WEBRTC=ON"
+    },
+    {
+      "id": "option:BUILD_LIBREALSENSE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build support for Intel RealSense camera"
+    },
+    {
+      "id": "option:BUILD_PYTHON_MODULE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build the python module"
+    },
+    {
+      "id": "option:BUILD_PYTORCH_OPS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build ops for PyTorch"
+    },
+    {
+      "id": "option:BUILD_SHARED_LIBS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build shared libraries"
+    },
+    {
+      "id": "option:BUILD_SYCL_MODULE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build SYCL module with Intel oneAPI"
+    },
+    {
+      "id": "option:BUILD_TENSORFLOW_OPS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build ops for TensorFlow"
+    },
+    {
+      "id": "option:BUILD_UNIT_TESTS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build Open3D unit tests"
+    },
+    {
+      "id": "option:BUILD_VTK_FROM_SOURCE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build VTK from source"
+    },
+    {
+      "id": "option:BUILD_WEBRTC",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build WebRTC visualizer"
+    },
+    {
+      "id": "option:BUILD_WITH_CUDA_STATIC",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build with static CUDA libraries"
+    },
+    {
+      "id": "option:BUNDLE_OPEN3D_ML",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "unset",
+      "doc": "Includes the Open3D-ML repo in the wheel. Defaults to ON when ML ops are built a"
+    },
+    {
+      "id": "option:DEVELOPER_BUILD",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Add +commit_hash to the project version number"
+    },
+    {
+      "id": "option:ENABLE_CACHED_CUDA_MANAGER",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Enable cached CUDA memory manager"
+    },
+    {
+      "id": "option:ENABLE_SYCL_UNIFIED_SHARED_MEMORY",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Enable SYCL unified shared memory"
+    },
+    {
+      "id": "option:GLIBCXX_USE_CXX11_ABI",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Set -D_GLIBCXX_USE_CXX11_ABI=1"
+    },
+    {
+      "id": "option:IGNORE_STUBGEN_ERRORS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Ignore all errors during stub generation"
+    },
+    {
+      "id": "option:ISPC_PRINT_LEGACY_COMPILE_COMMANDS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Prints legacy compile commands on CMake configuration time"
+    },
+    {
+      "id": "option:ISPC_USE_LEGACY_EMULATION",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use legacy ISPC language emulation over first-class CMake support"
+    },
+    {
+      "id": "option:OPEN3D_USE_INSTALLED_LIBRARY",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Build Python module (and optional ML ops) against find_package(Open3D); skip bui"
+    },
+    {
+      "id": "option:OPEN3D_USE_VCPKG",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "unset",
+      "doc": "Prefer vcpkg/system dependencies (auto-detected for a direct vcpkg toolchain)"
+    },
+    {
+      "id": "option:PREFER_OSX_HOMEBREW",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Prefer Homebrew libs over frameworks"
+    },
+    {
+      "id": "option:STATIC_WINDOWS_RUNTIME",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use static (MT/MTd) Windows runtime"
+    },
+    {
+      "id": "option:USE_BLAS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Use BLAS/LAPACK instead of MKL"
+    },
+    {
+      "id": "option:USE_SYSTEM_ASSIMP",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed assimp"
+    },
+    {
+      "id": "option:USE_SYSTEM_BLAS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed openblas"
+    },
+    {
+      "id": "option:USE_SYSTEM_CURL",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Use system pre-installed curl"
+    },
+    {
+      "id": "option:USE_SYSTEM_CURL_STATIC",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Define CURL_STATICLIB for a static system curl"
+    },
+    {
+      "id": "option:USE_SYSTEM_CUTLASS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed cutlass"
+    },
+    {
+      "id": "option:USE_SYSTEM_EIGEN3",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed eigen3"
+    },
+    {
+      "id": "option:USE_SYSTEM_EMBREE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed Embree"
+    },
+    {
+      "id": "option:USE_SYSTEM_FILAMENT",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed filament"
+    },
+    {
+      "id": "option:USE_SYSTEM_FMT",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed fmt"
+    },
+    {
+      "id": "option:USE_SYSTEM_GLEW",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed glew"
+    },
+    {
+      "id": "option:USE_SYSTEM_GLFW",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed glfw"
+    },
+    {
+      "id": "option:USE_SYSTEM_GOOGLETEST",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed Googletest"
+    },
+    {
+      "id": "option:USE_SYSTEM_IMGUI",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed imgui"
+    },
+    {
+      "id": "option:USE_SYSTEM_JPEG",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed jpeg"
+    },
+    {
+      "id": "option:USE_SYSTEM_JSONCPP",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed jsoncpp"
+    },
+    {
+      "id": "option:USE_SYSTEM_LIBLZF",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed liblzf"
+    },
+    {
+      "id": "option:USE_SYSTEM_LIBREALSENSE",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed librealsense"
+    },
+    {
+      "id": "option:USE_SYSTEM_MSGPACK",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed msgpack"
+    },
+    {
+      "id": "option:USE_SYSTEM_NANOFLANN",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed nanoflann"
+    },
+    {
+      "id": "option:USE_SYSTEM_OPENSSL",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed OpenSSL"
+    },
+    {
+      "id": "option:USE_SYSTEM_PNG",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed png"
+    },
+    {
+      "id": "option:USE_SYSTEM_PYBIND11",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed pybind11"
+    },
+    {
+      "id": "option:USE_SYSTEM_QHULLCPP",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed qhullcpp"
+    },
+    {
+      "id": "option:USE_SYSTEM_STDGPU",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed stdgpu"
+    },
+    {
+      "id": "option:USE_SYSTEM_TBB",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed TBB"
+    },
+    {
+      "id": "option:USE_SYSTEM_TINYGLTF",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed tinygltf"
+    },
+    {
+      "id": "option:USE_SYSTEM_TINYOBJLOADER",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed tinyobjloader"
+    },
+    {
+      "id": "option:USE_SYSTEM_VTK",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed VTK"
+    },
+    {
+      "id": "option:USE_SYSTEM_ZEROMQ",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed ZeroMQ"
+    },
+    {
+      "id": "option:USE_SYSTEM_ZSTD",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use system pre-installed zstd"
+    },
+    {
+      "id": "option:WEBRTC_IS_DEBUG",
+      "kind": "option",
+      "where": "3rdparty/webrtc/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "WebRTC Debug build. Use ON for Win32 Open3D Debug."
+    },
+    {
+      "id": "option:WEBRTC_STATIC_MSVC_RUNTIME",
+      "kind": "option",
+      "where": "3rdparty/webrtc/CMakeLists.txt",
+      "default": "ON",
+      "doc": "Use /MT or /MTd for WebRTC (Windows)"
+    },
+    {
+      "id": "option:WITH_IPP",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Use Intel Integrated Performance Primitives"
+    },
+    {
+      "id": "option:WITH_MINIZIP",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Enable MiniZIP"
+    },
+    {
+      "id": "option:WITH_SIMD",
+      "kind": "option",
+      "where": "3rdparty/libjpeg-turbo/libjpeg-turbo.cmake",
+      "default": "ON",
+      "doc": ""
+    },
+    {
+      "id": "option:WITH_STUBGEN",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Use pybind11-stubgen to generate stubs"
+    },
+    {
+      "id": "python_module:pybind",
+      "kind": "python_module",
+      "where": "cpp/pybind/CMakeLists.txt"
+    },
+    {
+      "id": "test:tests",
+      "kind": "test",
+      "where": "cpp/tests/CMakeLists.txt"
+    },
+    {
+      "id": "feature:replay-dev-line",
+      "kind": "feature",
+      "where": "dev-line commits 73a20962 24de0d41 7563556a 50bb2505 c8713e74 11c1d702 dfcc6922 cherry-picked onto v0.20.0; tree must equal T (plan.md, The replay)"
+    },
+    {
+      "id": "feature:v0.20-cuda-code-adaptation",
+      "kind": "feature",
+      "where": "commit 8: HIP port of CUDA code new in v0.20.0 (Macro.h, CUDAUtils.h, BlockCopyDispatch.h, CUDAToHIP.h, KnnIndex.h, RegistrationImpl.h, tests/core/HashMap.cpp)"
+    },
+    {
+      "id": "feature:version-local-label",
+      "kind": "feature",
+      "where": "CMakeLists.txt OPEN3D_VERSION_FULL: 0.20.0+rocm10.2.<rev> under USE_HIP release builds"
+    },
+    {
+      "id": "feature:hip-release-target-list",
+      "kind": "feature",
+      "where": "CMakeLists.txt HIP branch: BUILD_COMMON_CUDA_ARCHS -> TheRock dist_amdgpu_targets, --offload-compress, stdgpu pass-through"
+    },
+    {
+      "id": "feature:hip-wheel-packaging",
+      "kind": "feature",
+      "where": "python/setup.py name/classifier/Requires-Dist rocm, python/open3d/__init__.py ROCm runtime preload, cpp/pybind/CMakeLists.txt LINKER:/force:multiple, RUNPATH"
+    },
+    {
+      "id": "feature:npp-image-ops-gpu",
+      "kind": "feature",
+      "where": "cpp/open3d/t/geometry/kernel/NPPImage.cpp (7 ops) stubbed under HIP"
+    },
+    {
+      "id": "feature:slabhash-wave64",
+      "kind": "feature",
+      "where": "cpp/open3d/core/hashmap/CUDA/Slab* lane election (non-default backend)"
+    },
+    {
+      "id": "feature:ml-ops-gemm-cutlass",
+      "kind": "feature",
+      "where": "cpp/open3d/ml/impl/GemmCUDA.h GemmColumnMajorCUDA (CUTLASS SIMT fp32 GEMM) -> hipBLAS"
+    },
+    {
+      "id": "wheel:linux-cp310",
+      "kind": "wheel",
+      "where": "manylinux_2_35_x86_64, Python 3.10"
+    },
+    {
+      "id": "wheel:linux-cp311",
+      "kind": "wheel",
+      "where": "manylinux_2_35_x86_64, Python 3.11"
+    },
+    {
+      "id": "wheel:linux-cp312",
+      "kind": "wheel",
+      "where": "manylinux_2_35_x86_64, Python 3.12"
+    },
+    {
+      "id": "wheel:linux-cp313",
+      "kind": "wheel",
+      "where": "manylinux_2_35_x86_64, Python 3.13"
+    },
+    {
+      "id": "wheel:windows-cp310",
+      "kind": "wheel",
+      "where": "win_amd64, Python 3.10"
+    },
+    {
+      "id": "wheel:windows-cp311",
+      "kind": "wheel",
+      "where": "win_amd64, Python 3.11"
+    },
+    {
+      "id": "wheel:windows-cp312",
+      "kind": "wheel",
+      "where": "win_amd64, Python 3.12"
+    },
+    {
+      "id": "wheel:windows-cp313",
+      "kind": "wheel",
+      "where": "win_amd64, Python 3.13"
+    },
+    {
+      "id": "test:cpp-gpu-suite",
+      "kind": "test",
+      "where": "build/bin/tests, four GPU filters + 30x HashMap repeat (plan.md Test plan 2)"
+    },
+    {
+      "id": "test:python-pytest-wheel",
+      "kind": "test",
+      "where": "pytest python/test against the installed release wheel (19 files parametrized over CUDA:0)"
+    },
+    {
+      "id": "test:wheel-install",
+      "kind": "test",
+      "where": "install each built wheel, import smoke from outside the tree: version, cuda.is_available"
+    },
+    {
+      "id": "test:multi-arch-code-objects",
+      "kind": "test",
+      "where": "release libOpen3D lists every dist_amdgpu_targets code object"
+    },
+    {
+      "id": "test:cuda-nvcc-compile",
+      "kind": "test",
+      "where": "nvcc 12.8 compile + per-TU PTX/host comparison vs v0.20.0 on the mi355 host"
+    },
+    {
+      "id": "platform:wave64",
+      "kind": "platform",
+      "where": "linux gfx90a/gfx942/gfx950"
+    },
+    {
+      "id": "platform:wave32",
+      "kind": "platform",
+      "where": "linux gfx1100/gfx1101/gfx1201"
+    },
+    {
+      "id": "platform:windows",
+      "kind": "platform",
+      "where": "windows-gfx1151"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [],
+  "owed": [
+    {
+      "id": "option:BUILD_PYTORCH_OPS",
+      "reason": "Q1 unruled: upstream's wheel ships torch ML ops; dev line left them out without a ruling; not dropped until jeff rules (plan.md Open questions)"
+    },
+    {
+      "id": "option:BUILD_TENSORFLOW_OPS",
+      "reason": "Q1 unruled, as BUILD_PYTORCH_OPS"
+    },
+    {
+      "id": "library:open3d_torch_ops",
+      "reason": "Q1 unruled"
+    },
+    {
+      "id": "library:open3d_tf_ops",
+      "reason": "Q1 unruled"
+    },
+    {
+      "id": "feature:ml-ops-gemm-cutlass",
+      "reason": "Q1 unruled"
+    },
+    {
+      "id": "feature:npp-image-ops-gpu",
+      "reason": "Q2 unruled: GPU NPP image ops stubbed under HIP; HIP kernels or a documented stub is jeff's call"
+    },
+    {
+      "id": "feature:slabhash-wave64",
+      "reason": "Q3 unruled: Slab backend wave64-incorrect, tests guarded; fix, clear error, or document is jeff's call"
+    }
+  ],
+  "removed_from_floor": []
+}

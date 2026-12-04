@@ -6,16 +6,12 @@
   "fork_default_branch": "mirror-v0.20",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "planning",
+  "stage": "planned",
   "adopted_at": "2026-12-04T06:29:08Z",
-  "updated_at": "2026-12-04T06:33:56Z",
+  "updated_at": "2026-12-04T06:42:53Z",
   "head_sha": null,
   "depends_on": [],
-  "porting": {
-    "arch": "linux-gfx950",
-    "since": "2026-12-04T06:33:56Z",
-    "holder": "ac6bc7e18aa2"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -48,7 +44,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-04T06:33:56Z",
+      "updated_at": "2026-12-04T06:42:53Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -111,5 +107,10 @@
     "viable": true,
     "summary": "isl-org/Open3D v0.20.0 release line: release/0.20.0.amd0 on https://github.com/AMD-Ecosystem/Open3D, our Open3D port replayed onto upstream's v0.20.0, shipped as ROCm wheels; ruled 2026-12-03",
     "at": "2026-12-04T06:29:21Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx950",
+    "since": "2026-12-04T06:33:56Z",
+    "at": "2026-12-04T06:42:53Z"
   }
 }
