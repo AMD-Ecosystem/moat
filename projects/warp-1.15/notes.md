@@ -3634,3 +3634,19 @@ Counts and skips equal the earlier gfx90a runs at `5f4ca527` ("Validation 2026-1
 Kernel caches removed by `run.sh`. The wheel stays installed in `$FLEET_VENV`; logs in `agent_space/rw/logs/`.
 6. gfx1250 evidence at 5f4ca527 ("Evidence session (2026-12-03, linux-gfx1250, evidence only)"): option (a), accepted for the release; no follow-up experiment. Release-notes wording: name gfx1250 and gfx1250-strict among the targets without listing the default-mode translator failure or the one test_unique_module hang as known issues; the MI450 host used is not fully stable yet, so its host-level problems are not advertised.
 7. gfx950 `test_tile_oob` `test_cuda_shared_tile_oob_reports_tile_index_cuda_0` 60 s subprocess timeout in run 2 of 3 of the release wheel suite ("Release wheel suite (linux-gfx950), 90b80c1d"): option (a), accepted as load-induced. The subprocess took 1.8 s in runs 1 and 3, passed alone 3 of 3, and the whole file passed; no wrong result was reported. The Linux release wheel (sha256 90b80c1d...f48b) ships as validated; no porter round and no rerun.
+
+## Release wheel (Linux), 2f71adb7
+
+Built by the coordinator for jeff Daily on the MI355X fleet host, following warp-1.14's "Release wheel (Linux)" procedure (scripts adapted from 1.14's, kept outside the repository). No lock, no state change, no fork change, no GitHub write.
+
+- Source: fresh clone of AMD-Ecosystem/warp `release/1.15.0.amd0` detached at `2f71adb742f4ec147f9b86987bad4acfdb30202f`, `git lfs pull` and `git lfs fsck` OK, `git status --porcelain` empty; copied into a host work directory and built in `quay.io/pypa/manylinux_2_28_x86_64` (glibc 2.28, GCC 14.2.1) as the host user.
+- Build, in a cp312 venv with `pip install "rocm[devel]==10.2.0" numpy build --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`:
+```
+python build_lib.py --rocm-path "$(rocm-sdk path --root)" --no-rocm-rpath -j 48
+python -m build --wheel -C--build-option=-Plinux-x86_64 -o /w/out
+```
+  "Warp build succeeded", 26 targets (gfx908, gfx90a, gfx942, gfx950, gfx1010-1012, gfx1030-1036, gfx1100-1103, gfx1150-1153, gfx1200, gfx1201, gfx1250, gfx1250-strict), every device compile carries all 26 `--offload-arch` flags.
+- Wheel: `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 42,414,585 bytes, sha256 `90b80c1d5df7effd2a687aa8f5c2dfe9a180234dd0b345156794c0fa911ff48b`.
+- Checks: `auditwheel show` constrains to manylinux_2_27 (highest symbols GLIBC_2.27 in `warp.so` and `warp-clang.so`, no GLIBCXX), RUNPATH `$ORIGIN` on both, `warp.so.rocm` reads `10.2.0`, 13 compressed (CCOB) bundles in `warp.so`, no CUDA library members (libmathdx, nvJitLink, NVRTC, cudart), no build-path strings, METADATA `Version: 1.15.0+rocm10.2.0` and `Requires-Dist: rocm<10.3,>=10.2`, the same 16 license files as 1.14's wheel.
+- Install and smoke test from that exact file in `ubuntu:22.04` (glibc 2.35) on the MI355X, `HIP_VISIBLE_DEVICES=1`, `ulimit -c 0`: `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` brought rocm 10.2.0; the banner shows "ROCm 10.2, HIP runtime 7.17" and the MI355X; a 2^20-element kernel gave exact results.
+- Copies of the file, checked by sha256, went to `/var/lib/jenkins/fleet/shared/warp115-release/` in each Linux fleet container for the "Release wheel suite" runs above.
