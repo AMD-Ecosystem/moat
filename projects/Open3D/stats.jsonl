@@ -89,3 +89,14 @@
 {"kind":"phase","ts":"2026-12-01T00:26:32Z","phase":"test","seconds":40.874,"exit":0,"cmd":"bash agent_space/runtests.sh 1800 --gtest_filter=*Tensor*:*Reduction*"}
 {"kind":"phase","ts":"2026-12-01T00:27:07Z","phase":"test","seconds":14.882,"exit":0,"cmd":"bash agent_space/runtests.sh 2400 --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
 {"kind":"session","ts":"2026-12-01T00:28:24Z","epoch":1796084904.977306,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-04T04:48:54Z","epoch":1796359734.940015,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-04T04:49:52Z","phase":"compile","seconds":32.87,"exit":1,"cmd":"bash agent_space/o3d_cfg.sh"}
+{"kind":"phase","ts":"2026-12-04T04:50:48Z","phase":"compile","seconds":11.26,"exit":0,"cmd":"bash agent_space/o3d_cfg.sh"}
+{"kind":"phase","ts":"2026-12-04T05:00:54Z","phase":"compile","seconds":599.496,"exit":1,"cmd":"bash agent_space/build_b2.sh"}
+{"kind":"phase","ts":"2026-12-04T05:07:40Z","phase":"compile","seconds":311.05,"exit":0,"cmd":"bash agent_space/build_b2.sh"}
+{"kind":"phase","ts":"2026-12-04T05:12:12Z","phase":"test","seconds":0.619,"exit":0,"cmd":"agent_space/run_filter.sh 600 val2/mm.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b2.bat --gtest_filter=*MemoryManager*"}
+{"kind":"phase","ts":"2026-12-04T05:12:47Z","phase":"test","seconds":29.151,"exit":0,"cmd":"agent_space/run_filter.sh 900 val2/tensor.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b2.bat --gtest_filter=*Tensor*:*Reduction*"}
+{"kind":"phase","ts":"2026-12-04T05:13:09Z","phase":"test","seconds":14.622,"exit":0,"cmd":"agent_space/run_filter.sh 600 val2/nns.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b2.bat --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"phase","ts":"2026-12-04T05:14:29Z","phase":"test","seconds":53.06,"exit":0,"cmd":"agent_space/run_hash.sh"}
+{"kind":"phase","ts":"2026-12-04T05:14:37Z","phase":"test","seconds":0.767,"exit":0,"cmd":"agent_space/run_filter.sh 120 val2/dataset.log D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_home_b2.bat --gtest_filter=Dataset.DemoFeatureMatchingPointClouds"}
+{"kind":"session","ts":"2026-12-04T05:15:46Z","epoch":1796361346.269863,"event":"end","platform":"windows-gfx1151"}

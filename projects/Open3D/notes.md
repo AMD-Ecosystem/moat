@@ -1691,3 +1691,55 @@ cmake --build build-$t -j 16 -- -k 0
   - KNN stream bridge: `KnnSearchOps.cu` is byte-identical to upstream (`git diff 2ce4f7e0 dfcc69222 -- cpp/open3d/core/nns/KnnSearchOps.cu` is empty). The cudaEvent aliases live only in `core/hip/CUDAToHIP.h`. The `KnnIndex.h` change is a `#ifdef USE_HIP` branch, and the CUDA build keeps upstream's `struct CUstream_st; using cudaStream_t = CUstream_st*;`, which the host-preprocess comparison confirms.
 
 This covers the CUDA side of the whole port at dfcc69222 against the upstream commit it merged, not only this round's delta.
+
+## Validation 2026-12-03 (windows-gfx1151 at dfcc69222)
+
+Host: Windows 11, AMD Radeon(TM) 8060S Graphics (gfx1151, wave32, 20 CUs), TheRock ROCm 7.14 pip SDK (clang 23.0.0), CMake 3.31.0, Ninja, MSVC 14.50 toolset (agent_space/o3d_env.sh), vcpkg x64-windows. Fork clone `projects/Open3D/src` on `moat-fix-7509`, `git rev-parse HEAD` = dfcc69222ee3030fbf227dbf5d3d98db5d3df74a, tracked tree clean at the end (the two untracked docs/*.rst are configure outputs). Nothing pushed to the fork.
+
+### Result: validation-failed. GPU suite passes (521), but the documented Windows build command no longer configures at this head
+
+A fresh build directory (`agent_space/b2`, default `BUILD_SHARED_LIBS=ON`, `BUILD_EXAMPLES=OFF`) built and ran the full GPU suite only after two host-side workarounds, one of them a throwaway source edit that is discarded. A build that needs an uncommitted edit fails the integrity gate, so the record is validation-failed, not completed, and the porter has a build-recipe fix to make.
+
+Failure A (configure, unpatched dfcc69222, the command of docs/compilation.rst "On Windows", i.e. agent_space/o3d_cfg.sh = the 2026-11-20 recipe with the new defaults):
+```
+CMake Error: install(EXPORT "Open3DTargets" ...) includes target "Open3D" which requires target "3rdparty_tbb" that is not in any export set.
+CMake Error in CMakeLists.txt: export called with target "Open3D" which requires target "3rdparty_tbb" that is not in any export set.
+```
+Cause (upstream code, platform independent): `3rdparty/find_dependencies.cmake` (the `USE_SYSTEM_TBB` branch, ~line 2096) calls `open3d_find_package_3rdparty_library(3rdparty_tbb PACKAGE TBB VERSION 2021.4.0 TARGETS TBB::tbb)` without `PUBLIC`, and the function installs the INTERFACE target into the export set only `if(NOT BUILD_SHARED_LIBS OR arg_PUBLIC)`; TBB is then linked PUBLIC into Open3D (`Open3D_3RDPARTY_PUBLIC_TARGETS_FROM_SYSTEM`). So `USE_SYSTEM_TBB=ON` with the new `BUILD_SHARED_LIBS=ON` default cannot configure on any OS. Before the 2026-11-30 merge (static default) it worked, which is why 11c1d702e passed. The Windows command in the docs sets `-DUSE_SYSTEM_TBB=ON` and no `BUILD_SHARED_LIBS`, so it is the documented command that now fails. The reviewer's expectation in "Review 2026-12-01" item 4 ("TBB::tbb should resolve") is refuted for the system-TBB + shared case.
+
+Workaround used to get GPU evidence (throwaway, discarded with `git checkout 3rdparty/find_dependencies.cmake`; not committed anywhere): add `PUBLIC` before `TARGETS TBB::tbb` on the system-TBB call. Configure then passes. (One possible fix for the porter is exactly that one word, a fix to shared upstream CMake that Linux also benefits from; the other is to document `-DBUILD_SHARED_LIBS=OFF` or drop `USE_SYSTEM_TBB` on Windows. The choice is the porter's, and a CMake change moves head_sha, so every platform revalidates that delta.)
+
+Failure B (link, after the workaround): `lld-link: undefined symbol: testing::internal::AssertHelper::AssertHelper(... std::basic_string_view ...)` (1800 references) when linking tests.exe. Cause: with `TBB::tbb` now propagated PUBLIC, its interface include directory `D:/Develop/vcpkg/installed/x64-windows/include` reaches the tests target ahead of the bundled googletest headers, and vcpkg has gtest/gmock installed (a newer gtest whose AssertHelper takes `std::string_view`); the bundled static gtest lib has the `const char*` overload. Host environment effect, not a port defect: with the TBB prefix isolated it links. Workaround (host only): a TBB-only prefix `agent_space/tbbprefix` (copy of vcpkg's include/oneapi, include/tbb, share/tbb, tbb12/tbbmalloc libs and DLLs, release and debug) placed first on `CMAKE_PREFIX_PATH` with `-DTBB_DIR=<prefix>/share/tbb`. A Windows user with vcpkg's gtest installed would hit this too; worth one sentence in the docs if the PUBLIC fix is taken (do not install gtest into the vcpkg prefix).
+
+### Build (b2, clean)
+```
+B=D:/Develop/moat/agent_space/wt-Open3D/agent_space/b2 utils/timeit.sh Open3D compile -- bash agent_space/o3d_cfg.sh \
+   "-DCMAKE_PREFIX_PATH=<tbbprefix>;$ROCM_ROOT;$VCROOT" -DTBB_DIR=<tbbprefix>/share/tbb      # + the PUBLIC edit above
+utils/timeit.sh Open3D compile -- bash agent_space/build_b2.sh     # ninja -j 10 -k 0 tests
+```
+o3d_cfg.sh = Release, clang/clang++ GNU driver for C/CXX/HIP, USE_HIP=ON, CMAKE_HIP_ARCHITECTURES=gfx1151, STATIC_WINDOWS_RUNTIME=OFF, USE_SYSTEM_{TBB,JPEG,OPENSSL,CURL,EMBREE,ZEROMQ}=ON, BUILD_UNIT_TESTS=ON, BUILD_GUI/PYTHON_MODULE/EXAMPLES/BENCHMARKS/WEBRTC/ISPC=OFF, WITH_IPP=OFF, DEVELOPER_BUILD=ON; BUILD_SHARED_LIBS left at the default (libOpen3D is `Open3D.dll`). First build 754 steps ended at the gtest link error above (0 compile failures); after the prefix change 500 steps, 0 failed, `Linking HIP executable bin\tests.exe`, about 5 min with ccache. stdgpu built from 503c63af for HIP (the new pin) with no Windows compile error. The `$<TARGET_FILE:TBB::tbb>` copy step ran: `bin/tbb12.dll` appears next to tests.exe. `dumpbin /dependents tests.exe`: Open3D.dll, tbb12.dll, amdhip64_7.dll plus system DLLs; Open3D.dll: libcurl, libcrypto-3-x64, jpeg62, libzmq-mt-4_3_5, hipblas, hipsolver, embree4, tbb12, amdhip64_7 (vcpkg ones resolved from the vcpkg bin dir on PATH in the run script). Staged next to tests.exe from TheRock `_rocm_sdk_devel/bin`: amdhip64_7.dll, amd_comgr.dll, hiprtc0714.dll, hiprtc-builtins0714.dll, rocm_kpack.dll (sha256 of amdhip64_7.dll and amd_comgr.dll equal to the SDK's; System32 copies not used).
+
+### Test-source reading before any GPU run
+cpp/tests/core/HashMap.cpp: nine tests build 1,000,000 Int32 keys (a few tens of MB; capacity 2n), no repeat loops across runs, the `for` loops are host-side result checks after one insert/find/erase, `InsertNoCapacitySlack` uses n=20000; the Slab backend cases are `#ifndef USE_HIP`. t/geometry/VoxelBlockGrid.cpp: loops over backends/dtypes/resolutions (a handful of iterations) and Redwood RGBD frames; `DISABLED_RayCastingVisualize` is disabled and not run. core/MemoryManager.cpp: one `for (i < 5)` loop. No `--gtest_repeat`, no stress loop, no allocation above 2 GiB in any filter, so nothing needed excluding. The HashMap/VoxelBlockGrid tests were run one per process with `timeout 120` (GPU variants first, `agent_space/run_hash.sh`), stop-at-first-hang armed; none hung.
+
+### GPU run (agent_space/run_tests_b2.bat: ROCm bin + vcpkg bin on PATH, ROCBLAS_TENSILE_LIBPATH, OPEN3D_DATA_ROOT under D:), each filter once, `ulimit -c 0`, wrapped in `utils/timeit.sh Open3D test` and `timeout`; logs in agent_space/val2/
+| filter | result |
+|---|---|
+| `*MemoryManager*` | 21/21 pass (167 ms) |
+| `*Tensor*:*Reduction*` | 404 pass, 1 skip (Tensor/TensorPermuteDevices.TakeOwnership/1, SYCL absent); 28 s |
+| `*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*` | 58 pass, 21 skip (the CPU-device variants of the parity and index tests, "CPU is the oracle"), 3 fail (below) |
+| `*HashMap*:*VoxelBlockGrid*`, one test per process | 37 pass, 1 skip (IntegrateExtractMatchesCPU/0): 19 GPU (`/1`) all pass, 18 CPU pass; no hang |
+| `Dataset.DemoFeatureMatchingPointClouds` re-run alone with the fakehome junction | pass |
+
+Total 521 pass (21 + 404 + 58 + 37 + 1), the same count as the gfx90a and gfx1100 runs at this head. The HIP stdgpu 503c63af backend, never run before on Windows or this 20-CU part, ran all 19 GPU HashMap/VoxelBlockGrid tests without a hang (the 1M-key Insert/Find/Erase/Reserve/Clear/Complex/Multivalue/HashSet tests included).
+
+Failures, all the expected ones: (1) Odometry/OdometryPermuteDevices.RGBDOdometryMultiScaleHybrid/1 (NppUnsupportedOnHIP, the NPP scope-out); (2) NearestNeighborSearchParity/NNSParityTest.KnnSearchHighDimParityCPU/1 (CUDA:0): `valid_ratio` 0.833 vs the 0.99 bar (NearestNeighborSearch.cpp:490; same float32 partial-distance cause as on gfx90a/gfx1100, 0.84/0.834); (3) Dataset.DemoFeatureMatchingPointClouds in the filter run only: the data-root redirect harness artifact of 2026-11-20 (passes alone with the fakehome junction). No 127, 0xc0000135, 719, or GPU timeout; the laptop did not reset.
+
+CUDA no-regression gate: recorded passing at this head by the Linux validations; not repeated (no CUDA toolkit use on Windows).
+Content gates: `python utils/jargon.py --port Open3D` shows only the 2 known 'fault-class' hits in published 73a209622; none in this round's commits.
+
+### What the porter needs
+Make the documented Windows command configure again on the default shared build (the TBB `PUBLIC` word, or `-DBUILD_SHARED_LIBS=OFF`/no system TBB in docs/compilation.rst) and decide how to handle propagation of the vcpkg include directory (docs sentence about gtest in the vcpkg prefix, or a recipe that keeps vcpkg's gtest off the include path). Then windows-gfx1151 needs a rebuild and, since the delta is build files, can likely use the Windows full run again (no binary-equiv on PE).
+
+### Suggestion for jeff (fix review PR draft; not applied to the draft above)
+Once the build recipe is fixed and this arch passes, add to "Validation at dfcc69222": "AMD Radeon 8060S (gfx1151, wave32, Windows), ROCm 7.14: the same four test sets give 521 pass with the same two failures (KnnSearchHighDimParityCPU 0.833); the 19 GPU HashMap/VoxelBlockGrid tests pass, one process each, no hang." And change the "Owed" bullet to name only the nvcc compile; and in "Upstream reply" "Tested on an AMD Instinct MI250X and an AMD Radeon Pro W7800 with ROCm 10.2" could become "... and an AMD Radeon 8060S on Windows". Do not add the Windows line until a build recipe that the documented command reproduces has passed; right now the Windows evidence rests on a local CMake edit.
