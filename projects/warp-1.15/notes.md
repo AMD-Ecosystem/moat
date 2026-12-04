@@ -6183,3 +6183,30 @@ Requested by jeff Daily on 2026-12-04: validate the Linux release asset itself, 
 
 ### Cleanup
 PIDs recorded in `<job>/rw/pids.txt`: full1 332920, tiledbg 341136. Both exited on their own, and nothing was killed. One stray `pkill -0 -f nothing` (signal 0, an existence probe that delivers no signal) was typed before the tile run. It contradicts the no-pkill rule but affected no process. Kernel caches were deleted. Logs are in `<job>/rw/logs/` (container-local).
+## Release wheel suite (linux-gfx942), 90b80c1d
+
+Requested by jeff Daily: the full suite from the exact Linux release wheel that goes to the AMD-Ecosystem/warp GitHub Release (built from `release/1.15.0.amd0` at `2f71adb742f4ec147f9b86987bad4acfdb30202f` in upstream's manylinux_2_28 container). Release evidence at the validated head: no lock, no platform state change, no fork change, no GitHub write. One AMD Instinct MI300X (`gfx942:sramecc+:xnack-`, 192 GiB). Dispatcher pin `HIP_VISIBLE_DEVICES=2` kept (amd-smi GPU 2). `amd-smi process` showed no process on any of the 8 GPUs before the first run, and `amd-smi process -g 2` showed none at the start of each run (logged) and after the last. `ulimit -c 0` on every run. Load average 0.5 at the start, 2.7 at the end.
+
+**Result: PASS.** Full suite OK with no failure or error, and the debug-mode tile run OK. Nothing to rerun alone (no test_async #16355 case appeared).
+
+### Wheel
+- `sha256sum /var/lib/jenkins/fleet/shared/warp115-release/warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl` = `90b80c1d5df7effd2a687aa8f5c2dfe9a180234dd0b345156794c0fa911ff48b`, as required. The file was used in place, not copied or modified.
+- Venv (`$FLEET_VENV`, Python 3.11.17, started at ROCm 10.1.0), set up to match the earlier gfx942 validators: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[device-gfx942]==10.2.0" "torch[device-gfx942]==2.15.0+rocm10.2.0" usd-core numpy==1.26.4`. The only pip complaints were about the stale 10.1.0 `rocm-sdk-device-*` packages. Then `pip uninstall -y warp-lang` (none was installed) and `"$FLEET_VENV/bin/python" -m pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` -> `warp-lang-1.15.0+rocm10.2.0` (rocm and rocm-sdk-core 10.2.0 already present). Result: torch 2.15.0+rocm10.2.0 (a 256x256 matmul runs on the MI300X) and usd-core 26.11 (`import pxr` works).
+- From `agent_space/rw/run` with `python -I`: `warp.__file__` = `$FLEET_VENV/lib/python3.11/site-packages/warp/__init__.py`. The installed `warp/bin` files match the wheel members (`unzip` of `warp/bin/*`, compared with sha256): `warp.so` `9529cf246ffc90e88615d0dfa368246435ef334b0d14a4fbdb36bec0ea701e47` (19,364,680 bytes), `warp-clang.so` `78ebf93fe28abf9ee508a4f23ad1ec105f5a1d1540f7c17703c4ae93f61996ec`, `warp.so.rocm` `4d83404a...74d8`.
+- Banner: `Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17`, `"cuda:0" : "AMD Instinct MI300X" (192 GiB, gfx942:sramecc+:xnack-, mempool enabled)`.
+
+### Runs
+Each run used `agent_space/rw/run.sh <label> <timeout> <python args>` (not committed) under `utils/timeit.sh warp-1.15 test`: `$FLEET_VENV/bin/python -I`, cwd `agent_space/rw/run` (no warp checkout on this job; `projects/warp-1.15/src` does not exist), a fresh empty `WARP_CACHE_PATH` per run, `amd-smi process -g 2` logged at the start, and a `timeout` backstop that never fired.
+
+| run | result |
+|---|---|
+| `python -I -m warp.tests -s autodetect --junit-report-xml <log>` | **Ran 8183 tests in 1018.5 s, OK (skipped=117)**: 8183 tests, 0 failures, 0 errors, 117 skipped |
+| `python -I -m warp.tests -s autodetect --warp-debug -p "test_tile*.py"` | **Ran 647 tests in 341.2 s, OK (skipped=15)**, 0 `Warp CUDA error` lines (skips: 8 + 1 + 1 MathDx, 5 shared memory over 64 KiB) |
+
+- `Warp CUDA error` lines in the full run: 13, the same set as at 5f4ca527 on this platform: 7 x 906 (capture refusals, expected), 3 x 719 and 2 x `1: invalid argument` (the block_dim launch-failure tests), 1 x `2: out of memory` (test_oom_failure, expected). No segfault.
+- Skips: 117, the same reasons and counts as "Validation 2026-12-03 (linux-gfx942)" (35 "No suitable devices", 18 + 1 conditional graph nodes, 10 MathDx in total, 7 two-device, mempool, CUDA 12.4 toolkit gates, 5 shared memory, peer access, sanitizer, NVRTC, the OOM opt-in, and the rest). usd-core is installed, so there is no USD skip.
+- Time: 1018.5 s for 8183 tests, against 917.2 s and 663.5 s at 5f4ca527 (a first run from an empty kernel cache; the largest summed testcase times are TestFemExamples 406.2 s, TestFemShape 250.8 s, TestLarge 231.7 s). The debug tile run took 341.2 s, against 335.8 s.
+- Note: the first full-run attempt was started under a harness time limit too short for the suite. it was stopped within a minute of starting, by its recorded PID (rc 143, no result) and restarted it as the run above. No other process was stopped, and every other recorded PID exited on its own.
+
+### Cleanup
+Kernel caches under `agent_space/rw/` removed; logs, the junit XML and `run.sh` stay in `agent_space/rw/` (container-local).
