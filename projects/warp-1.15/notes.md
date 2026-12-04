@@ -5959,3 +5959,39 @@ No FAIL, ERROR, traceback, segfault or `Warp CUDA error` line in any log.
 
 ### Cleanup
 Build outputs removed (`git clean -fdx` in `projects/warp-1.15/src`, tree clean at `2f71adb7`); kernel caches removed by `run.sh`; wheel, logs and probes stay in `agent_space/cf/`. Started PIDs (`agent_space/cf/logs/pids.txt`: 4013257, 4014129, 4014368, 4016063, 4016211) all exited on their own; nothing was killed.
+## Carry-forward 2026-12-04 (linux-gfx90a): 5f4ca527..2f71adb7
+
+Requested by jeff Daily. MI250X (one GCD, `gfx90a:sramecc+:xnack-`, 64 GiB), stage `review-passed` with `reviewed_sha` `2f71adb7` (thirteenth round). No lock taken, nothing changed in the fork, no GitHub write. Dispatcher pin `HIP_VISIBLE_DEVICES=1` kept; `amd-smi process` showed no process on any of the four GPUs before every run (logged at the top of each run log); `ulimit -c 0` and a fresh `WARP_CACHE_PATH` on every GPU run; runs serial. No process started outside the runs below, none killed.
+
+**Verdict: carried forward, `binary-equiv --host-checked`.** `carry-forward warp-1.15 linux-gfx90a 2f71adb742f4ec147f9b86987bad4acfdb30202f binary-equiv --host-checked "Read the test-only delta 5f4ca527..2f71adb7 (test_allocator.py, cuda/test_texture.py, test_examples.py); native, build and library Python unchanged; the three touched files pass on MI250X from a 2f71adb7 wheel, mipmap subtests at 1e-2"`.
+
+### Delta read
+`git diff --stat 5f4ca527 2f71adb7`: `warp/tests/cuda/test_texture.py` +9/-2, `warp/tests/test_allocator.py` +2, `warp/tests/test_examples.py` +8/-1 (3 files, 19 insertions, 3 deletions; commits `f5fb1d15`, `3c70e2ea`, `3bd30a32`, `2f71adb7`). No file under `warp/native/`, no build file (`build_lib.py`, `build_llvm.py`, `setup.py`, `pyproject.toml`) and no library Python (`warp/_src/`, `warp/*.py` outside `tests/`) changed. The three hunks: the managed-memory skip in `test_managed_allocator_failure_uses_native_error_only`; the per-texture mipmap tolerance `atol = 2e-2 if device.is_hip and hardware and not tex.id & 1 else 1e-2`; the HIP `core.example_dem` `test_timeout` 1200. `classify warp-1.15 5f4ca527 2f71adb7`: `class=mixed arch_independent=False inert=False` (token count differs in all three), hence `--host-checked`. The built `warp.so` is the same library code as at `5f4ca527`.
+
+### Build (fresh full clone with LFS, ROCm 10.2)
+- Job venv moved from 10.1.0: `"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[devel,device-gfx90a]==10.2.0" "torch[device-gfx90a]==2.15.0+rocm10.2.0" numpy==1.26.4 usd-core build jinja2 wheel setuptools`, `rocm-sdk init`, `rocm_sdk version` 10.2.0 (pip warned only about the stale 10.1.0 `rocm-sdk-device-*` packages).
+- `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.15.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.15/src`, `git checkout 2f71adb742f4ec147f9b86987bad4acfdb30202f`, `git lfs install --local --skip-repo && git lfs pull`, `git lfs fsck` OK, `release-1.15` fetched. git-lfs reinstalled its stock `pre-push` during `git lfs install`; removed, then `moatlib.py protect-fork warp-1.15` ("fork pre-push hook installed").
+- Under `utils/timeit.sh warp-1.15 compile` (101 s, `agent_space/cf/build.sh`):
+  ```bash
+  python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a -j 40 --no-rocm-rpath   # "Warp build succeeded"
+  python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64 -o <job>/agent_space/cf/wheel
+  ```
+  16 HIP compiles, all `--offload-arch=gfx90a`. `warp_lang-1.15.0+rocm10.2.0-py3-none-manylinux_2_28_x86_64.whl`, 34,195,239 bytes, sha256 `584c0e03cea7f859c550045bab4988679b1f4ad320056ff20efb3bc13347509f` (host build, not a release asset).
+- `pip install --force-reinstall --no-deps <wheel>`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. Installed `warp/bin/warp.so` sha256 equals the build tree's (`86685994b24a961b...`); installed `tests/test_allocator.py`, `tests/cuda/test_texture.py`, `tests/test_examples.py` match the tree (`cmp`). Banner: "Warp 1.15.0+rocm10.2.0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Instinct MI250X / MI250" (64 GiB, gfx90a:sramecc+:xnack-, mempool enabled)`. Device flags: `is_hip` True, `is_texture_hardware_supported` True, `is_texture3d_hardware_supported` False, `is_managed_memory_supported` True.
+- Integrity: `git -C projects/warp-1.15/src status --porcelain --untracked-files=no` empty, HEAD `2f71adb7`. `python3 utils/jargon.py --port warp-1.15`: clean.
+
+### Runs
+`agent_space/cf/run.sh <label> <args>` (under `utils/timeit.sh warp-1.15 test`): `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, cwd `agent_space/cf/run` (no warp checkout), fresh `WARP_CACHE_PATH`, logs `amd-smi process`, asserts `warp.__file__` is in site-packages, runs `"$FLEET_VENV/bin/python" <args>`. `T` = `-m warp.tests -s autodetect`.
+
+| run | command | result |
+|---|---|---|
+| allocator | `T -p test_allocator.py` | **Ran 25, OK (skipped=3)**: `test_rmm_allocator_multi_gpu` (rmm not installed), `test_per_device_isolation` and `test_set_cuda_allocator_broadcasts_to_all_devices` (Multi-GPU not available). `test_managed_allocator_failure_uses_native_error_only_cuda_0` ran and passed (managed memory supported, so the new skip does not fire here). |
+| texture | `T -p test_texture.py` | **Ran 138, OK (skipped=4)**, the same count and skips as at `5f4ca527` (`test_texture3d_cuda_interop_handles`, `test_texture3d_cuda_surface_property_api`, `..._requires_surface_access`, `test_texture_interop_requires_hardware`: "No suitable devices"). `test_texture_mipmap_matches_cpu_cuda_0` ok; 0 `Warp CUDA error` lines. |
+| mipmap tolerance probe | `-I agent_space/cf/probe.py` (`test_texture_mipmap_matches_cpu` called directly; `Texture.id` wrapped to record bit 0 only when read from the test function, i.e. by the tolerance expression; `assert_allclose` wrapped to print atol and max abs difference) | 1D CLOSEST, 1D LINEAR, 2D CLOSEST, 2D LINEAR: handle bit 0 = 1 (software-sampled, tagged), **atol 0.01**, max diff 6.0e-8, 6.0e-8, 6.0e-8, 1.2e-7. 3D CLOSEST / LINEAR: `hardware` False so `tex.id` is not read, **atol 0.01**, max diff 1.2e-7. PASS. |
+| examples | `T -k example_dem -k example_diffray` | **Ran 4 in 202.3 s, OK** (`core.example_dem` and `optim.example_diffray`, cpu and cuda_0). |
+| example timeouts | `-I agent_space/cf/extimeout.py` (the four tests run with `subprocess.run` in `warp.tests.test_examples` wrapped to print `timeout`) | dem cpu **600**, dem cuda:0 **1200**, diffray cpu **600**, diffray cuda:0 **1200**; Ran 4 in 227.0 s, OK. |
+
+**gfx90a mipmaps, explicitly:** this device reports texture hardware (`is_texture_hardware_supported` True) but its 1D and 2D mipmapped textures are sampled in software, and at `2f71adb7` the mipmap subtests now use 1e-2 here, not 2e-2: the 1D/2D handles carry the software tag (bit 0 = 1), and 3D takes 1e-2 through `is_texture3d_hardware_supported` False. All six subtests pass at 1e-2 with differences of at most 1.2e-7. The full suite was not rerun: the delta changes only these three test files, and the rest of the suite's evidence is "Validation 2026-12-03 (linux-gfx90a)" at `5f4ca527`, whose single failure (the dem 600 s timeout) is what `3bd30a32` addresses. Two-GPU cases: one GPU in this job.
+
+### Cleanup
+`git clean -fdx` in `projects/warp-1.15/src` (build outputs, `warp/bin/`, caches), tracked tree clean at `2f71adb7`; kernel caches `agent_space/cf/cache-*` removed by `run.sh` after each run. The wheel stays installed in `$FLEET_VENV`; wheel, logs and probes stay in `agent_space/cf/`.

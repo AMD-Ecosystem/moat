@@ -1189,3 +1189,10 @@
 {"kind":"phase","ts":"2026-12-04T01:30:04Z","phase":"test","seconds":5.192,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261203-171552-warp115-cf8-gfx950/moat/agent_space/cf/run.sh probe_tex /var/lib/jenkins/fleet/jobs/mi355-20261203-171552-warp115-cf8-gfx950/moat/agent_space/cf/probe_tex.py"}
 {"kind":"phase","ts":"2026-12-04T01:30:51Z","phase":"test","seconds":47.146,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261203-171552-warp115-cf8-gfx950/moat/agent_space/cf/run.sh probe_timeout /var/lib/jenkins/fleet/jobs/mi355-20261203-171552-warp115-cf8-gfx950/moat/agent_space/cf/probe_timeout.py"}
 {"kind":"session","ts":"2026-12-04T01:31:46Z","epoch":1796347906.524966,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-04T01:19:55Z","epoch":1796347195.338329,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-04T01:23:30Z","phase":"compile","seconds":101.419,"exit":0,"cmd":"bash agent_space/cf/build.sh"}
+{"kind":"phase","ts":"2026-12-04T01:24:37Z","phase":"test","seconds":12.632,"exit":0,"cmd":"bash agent_space/cf/run.sh allocator -m warp.tests -s autodetect -p test_allocator.py"}
+{"kind":"phase","ts":"2026-12-04T01:24:52Z","phase":"test","seconds":15.738,"exit":0,"cmd":"bash agent_space/cf/run.sh texture -m warp.tests -s autodetect -p test_texture.py"}
+{"kind":"phase","ts":"2026-12-04T01:28:26Z","phase":"test","seconds":213.221,"exit":0,"cmd":"bash agent_space/cf/run.sh examples -m warp.tests -s autodetect -k example_dem -k example_diffray"}
+{"kind":"phase","ts":"2026-12-04T01:32:27Z","phase":"test","seconds":228.22,"exit":0,"cmd":"bash agent_space/cf/run.sh extimeout -I /var/lib/jenkins/fleet/jobs/mi200-20261203-171640-warp115-cf8-gfx90a/moat/agent_space/cf/extimeout.py"}
+{"kind":"session","ts":"2026-12-04T01:33:09Z","epoch":1796347989.884399,"event":"end","platform":"linux-gfx90a"}
