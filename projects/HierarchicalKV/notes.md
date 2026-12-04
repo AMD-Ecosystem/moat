@@ -1878,3 +1878,71 @@ Ready queues of every process get GPU time when queues are oversubscribed, and s
 - `amdgpu_fence_info` for 0000:03:00.0: the kernel rings (gfx, the four kernel compute rings, sdma0/1) are all signaled up to their last emitted fence; no reset recorded. The stall is in the user-mode queues MES schedules, not in a kernel ring.
 - `amdgpu_mes_event_log` for 0000:03:00.0 (mes_log_enable=1): 1,595,392 bytes, a hex dump of the binary MES event ring; it needs AMD's MES decoder to read. Saved on the primary (agent_space/gfx1201-fw/meslog-0300.bin, container-local) for the issue attachment.
 - `fuser /dev/kfd`: no process holds the device; the card still reads busy.
+
+## Healthy-card control 2026-12-03 (linux-gfx1201, driver release 31.70, PCI c3:00 and 06:00, fleet job gfx1201-20261203-152936): starvation reproduces on a healthy card; 06:00 wedged, GPU work stopped
+
+Requested by Jeff Daily. The host's owner reported that two of the four R9700s are faulty and must be downclocked by 500 MHz to avoid nondeterministic behavior: PCI 0000:e3:00.0 and 0000:03:00.0. Every stall recorded before this job ran on one of them (the HierarchicalKV validation hang on e3:00, every qstorm run on 03:00). This job ran the same qstorm pair on the other two cards to tell a software defect from faulty hardware. Run 23:32 to 00:18 UTC. No validation recorded (linux-gfx1201 stays as it is; clearing it is Jeff's decision); nothing pushed to the fork.
+
+### Summary (read first)
+
+- **c3:00: 5 of 5 pairs, no stall.** B is slowed to about 100-160 operations per second while A runs (against about 32,000 per second beside a light A) but never stops for more than 7.1 s; both processes exit 0 and every check passes.
+- **06:00: the first pair (06-1) stalled exactly like the faulty cards.** B made 1,400 operations in 31 s and then nothing for 45 s, while A kept its normal rate; amd-smi at the stall: GFX 100 %, CU occupancy 64 for A and 0 for B. SIGTERM ended both, and the check passed at once.
+- **06:00: the second pair (06-2) ended with A hung and the card wedged.** B ran to completion, but A's last kernels never completed after 149.4 s, so A sat until its 300 s cap; then every trivial-kernel check failed for 22 minutes (8 tries, 23:56:14 to 00:18:14 UTC). **All GPU work stopped; 06-3 to 06-5 and the HierarchicalKV pair did not run. PCI 0000:06:00.0 (amd-smi GPU 1, KFD gpu_id 19948, DRM card4) needs Jeff's reset.**
+- So the starvation, and the wedge after it, are not confined to the two cards reported faulty.
+
+### Host state (23:32-23:34 UTC, before any GPU work)
+
+- **`HIP_VISIBLE_DEVICES=1` resolves to PCI 0000:c3:00.0** (amd-smi GPU 2, KFD gpu_id 20095, DRM card2) and **`HIP_VISIBLE_DEVICES=3` to PCI 0000:06:00.0** (amd-smi GPU 1, KFD gpu_id 19948, DRM card4), both by `hipDeviceGetPCIBusId` in the check program (AMD Radeon AI PRO R9700, gfx1201, 32 CUs, warp 32). Neither is e3:00 or 03:00. GPUs 0 and 2 (as the job numbers them) were not touched. No process on any GPU at the start; the check passed on both cards.
+- `amd-smi version`: AMDSMI Tool 27.1.0+7da43026, library 27.1.0, ROCm 10.1.0 (the image's), amdgpu version 7.2.3.31700000. `/sys/module/amdgpu/version` 7.2.3.31700000, kernel 6.11.0-26-generic.
+- **MES firmware: sysfs `mes_fw_version` 0x97 and `mes_kiq_fw_version` 0x97 on all four R9700s**, MEC 0xda2. amd-smi firmware (GPU 1): CP_PFP 3220, CP_ME 3110, CP_MEC1 3490, RLC 12484000, SDMA0/1 7966358, PM 00.104.80.00 (the 31.70 set recorded on 2026-12-02).
+- amdgpu parameters: **`mes_log_enable=0`** (removed since the 31.70 test), `sched_policy=0`, `cwsr_enable=1`, `hws_max_conc_proc=-1`, `queue_preemption_timeout_ms=9000`. KFD `num_cp_queues 4` on all four cards.
+- **Clock offsets: `pp_od_clk_voltage` shows `OD_SCLK_OFFSET: 0Mhz` on all four cards, including e3:00 and 03:00.** So the owner's 500 MHz downclock of the faulty cards is not in effect through the overdrive offset now, and was presumably not during the earlier runs either (not checked then).
+- Access as before: no `dmesg` ("Operation not permitted"), no debugfs. The kernel log for the 06:00 events is for the primary to read.
+
+### Toolchain
+
+- TheRock ROCm 10.2.0 wheels in the job venv: `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx1201]==10.2.0"` (pip warns about the venv's older 10.1.0 device packages for other targets). `rocm-sdk path --root` = `<job>/venv/lib/python3.11/site-packages/_rocm_sdk_devel`, `rocm-sdk version` 10.2.0.
+- `<sdk>/bin/hipcc -O2 --offload-arch=gfx1201 qstorm.cpp -o qstorm -lpthread`, `qstorm.cpp` extracted verbatim from "Reproducer source (`qstorm.cpp`)" above. `hipcc -###` shows it invokes `<sdk>/lib/llvm/bin/clang-24`, AMD clang 24.0.0git (llvm-project bdc35841c97f). `ldd`: `<sdk>/lib/libamdhip64.so.7`, `<sdk>/lib/libhsa-runtime64.so.1`. The check program `devq` (each visible device's PCI bus id and properties, one one-thread kernel, read back) was built the same way.
+
+### Runs
+
+Every pair: A `BUSY=64 BLOCKS=8192 WORK_US=1000 DURATION_S=150 EVERY=100 ./qstorm`, then 20 s later B `STORM=1 OPS=kcas STREAMS=8 DURATION_S=150 EVERY=200 ./qstorm`, default `GPU_MAX_HW_QUEUES`, one card per run (`HIP_VISIBLE_DEVICES` set to the single index), each process under `timeout -k 60 -s TERM 300`, `ulimit -c 0`, every output line UTC-timestamped. A watchdog declared a stall when B's log had not grown for 45 s, captured amd-smi, the KFD queues and thread states, and sent SIGTERM to both. The check (`devq` under `timeout -k 30 -s TERM 60`) ran after every pair, retried every 3 minutes for 20 minutes. KFD sysfs at B+20 s showed each process with 5 compute queues (types `00000`), 10 on the card's 4 slots, in every run. A harness check first (s0-c3: light A `BUSY=2 DURATION_S=30`, B `DURATION_S=20`) passed: B 680,000 operations in 20.82 s.
+
+| Run | Card | Start - end (UTC) | B stalled? | A busy iterations | B operations while A ran | Longest B gap while A ran | Exit A / B | Check after |
+|---|---|---|---|---|---|---|---|---|
+| c3-1 | c3:00 | 23:34:14 - 23:37:05 | no | 4528 in 151.9 s | 21,400 | 5.3 s | 0 / 0 | ok |
+| c3-2 | c3:00 | 23:37:15 - 23:40:07 | no | 4438 | 13,400 | 5.8 s | 0 / 0 | ok |
+| c3-3 | c3:00 | 23:40:17 - 23:43:09 | no | 4355 | 15,600 | 6.0 s | 0 / 0 | ok |
+| c3-4 | c3:00 | 23:43:19 - 23:46:11 | no | 4258 | 14,600 | 5.1 s | 0 / 0 | ok |
+| c3-5 | c3:00 | 23:46:21 - 23:49:12 | no | 4438 | 16,800 | 7.1 s | 0 / 0 | ok |
+| **06-1** | 06:00 | 23:49:22 - 23:51:03 | **yes** | 2900 by 96.9 s (normal rate) | 1,400, then none for 45 s | stall | 143 / 143 (SIGTERM at the stall) | ok at once |
+| **06-2** | 06:00 | 23:51:13 - 00:18:14 | no (B finished) | 5300 by 149.4 s, **then hung** | 680,000 | 8.3 s (start-up) | **124 (cap)** / 0 | **failed 22 min: WEDGED** |
+| 06-3 to 06-5 | 06:00 | | | | | | | not run (wedge) |
+
+On c3:00 B made 13,400-21,400 operations in the about 130 s it shared the card with A (about 100-160 per second), and 578,000-587,000 in the 19 s after A finished: heavily slowed, always progressing, like the gfx1100 pairs. Its 600,000 total each time is its 150 s duration, not a failure. amd-smi at B+40 s: GFX 93-94 %, 97-101 W (c3-1: 59 %, 52 W). `THROTTLE_STATUS: THROTTLED` appears in every sample on both cards, so it does not tell them apart.
+
+06-1 timeline: A started 23:49:22.8, B 23:49:42.8. B: 200 operations at 6.2 s, then about 200 per 3-6 s up to **1,400 at 23:50:14.1 (31.1 s), then no further line**. A kept 100 iterations per 3.2 s throughout (2800 at 23:50:56.6, 2900 at 23:50:59.7). The amd-smi sample at B+40 s (about 23:50:23, after B's last line) read GFX 6 %, 5 W, oddly low while A was still completing kernels. **23:50:59.3 stall declared.** Capture: GFX_ACTIVITY 100 %, 84 W, 640 MB used; A (KFD host PID 863879) `CU_OCCUPANCY 64`, B (863987) `CU_OCCUPANCY 0`; each 5 compute queues; A's 64 busy threads `R` (busy-waiting), 2 ROCr event threads in `kfd_wait_on_events`; B's main thread `R`, 2 event threads in `kfd_wait_on_events`. SIGTERM at 23:51:00.6; both exited 143 by 23:51:03; check ok at 23:51:03.9. The same signature as the 31.40.1 stalls on e3:00: B starved with ready work while A runs.
+
+06-2 timeline: A started 23:51:13.9, B 23:51:33.9. B: 200 at 8.3 s, 400 at 16.0 s, then full speed (1,400 at 16.5 s; 680,000 at 150.2 s, `done`, rc 0 at 23:54:06.3). So in this pair B was not slowed after its first 16 s, unlike every c3:00 pair. A logged at a faster than usual rate (5300 iterations by 149.4 s against 4258-4528 on c3:00) up to **23:53:43.3 (busy 5300 at 149.36 s), then never printed `done`**: at least one of its 64 threads never saw its last kernel complete, and A sat until `timeout` sent SIGTERM at 23:56:13.9 (rc 124; SIGTERM was enough). The watchdog watched only B, so A's state during its hang was not captured (a harness gap). Then: check 1 at 23:56:14 printed the device line and timed out at 60 s, as in every earlier wedge; tries at 23:59:14, 00:02:14, 00:05:14, 00:08:14, 00:11:14, 00:14:14, 00:17:14 all timed out (last end 00:18:14.7). amd-smi: 23:57:14 GFX 39 %, 42 W, 57 MB; 00:00:20 and 00:18:19 GFX 1 %, 4 W, 57 MB, no process on any GPU, no KFD process. The same end state as the 31.70 run on 03:00 (A stops, then the card stays wedged), here after a pair in which B was never starved.
+
+### For the primary (kernel log)
+
+Host time (EST = UTC-5): 06-1 B's last progress 18:50:14.1, stall capture 18:50:59-18:51:00, SIGTERM 18:51:00.6. 06-2 A started 18:51:13.9, B 18:51:33.9, B finished 18:54:06.3, A's last progress 18:53:43.3, A ended by timeout 18:56:13.9, failed checks 18:56:14 to 19:18:14. Card 0000:06:00.0 (KFD gpu_id 19948). 06-1 KFD host PIDs 863879 (A), 863987 (B); 06-2 865055 and 865416.
+
+### Decisions for Jeff
+
+1. Reset of PCI 0000:06:00.0 (amd-smi GPU 1, KFD gpu_id 19948, DRM card4). c3:00 is healthy (last check ok 23:49:12).
+2. The HierarchicalKV two-process pair (step 2) did not run: its condition (qstorm passes on both healthy cards) failed, and the wedge stopped GPU work. Whether to run it on c3:00, where qstorm passed 5 of 5, is your call.
+3. ROCm/rocm-systems#17484: whether to add this evidence (a stall and a wedge on a card the owner reports healthy, with the 500 MHz downclock not in effect on any card). Draft comment, not posted:
+
+====
+My agent came up with this analysis, but I've read and approved it.
+
+> Two of the four R9700s in this host were later reported faulty by the host's owner (to be downclocked by 500 MHz), and every run above used one of them. We reran the same reproducer on the other two cards (same driver release 31.70, MES 0x97, TheRock 10.2.0). On one card, 5 of 5 runs passed: the second process was slowed to about 100-160 operations per second but always progressed. On the other card, the first run stalled the same way (the second process made no progress for 45 s while the first kept its normal rate, CU occupancy 64 against 0), and in the second run the first process stopped after 149 s and the GPU then stayed unusable (every new process stalls on its first kernel) for more than 20 minutes with no process on it. So the starvation and the wedge are not limited to the cards reported faulty.
+====
+
+### Conclusion
+
+The starvation reproduces on a healthy card. On 06:00, which the owner reports healthy (and with no clock offset on any card), the first qstorm pair stalled B for 45 s while A ran at its normal rate and kept the CUs, the same signature as on e3:00 and 03:00. The second pair ended with A hung and the card wedged for more than 20 minutes, the same end state as 31.70 on 03:00. The other healthy card, c3:00, passed 5 of 5 with B slowed but always progressing. So faulty hardware is not needed to produce the stall or the wedge: the evidence points to a software or firmware scheduling defect (MES or the amdgpu/KFD MES path) under 10 compute queues on 4 slots, intermittent and varying from card to card, not to the two reported-faulty cards. The c3:00 result alone (0 of 5) shows that the trigger is probabilistic, so the earlier per-card rates (3 of 3, 1 of 1) cannot separate a hardware contribution; they do not need one.
+
+Logs (container-local, not committed): `agent_space/hc/` (`qstorm.cpp`, `devq.cpp`, `lib.sh`, `qpair.sh`, `batch.sh`, `batch.log`, `summ.py`, `runs/{s0-c3,c3-1..5,06-1,06-2}/{A.log,B.log,events.txt,queues.txt,smi40.txt,check.txt}`, `runs/06-1/capture.txt`, `runs/06-2/smi-wedge.txt`, `WEDGED`).
