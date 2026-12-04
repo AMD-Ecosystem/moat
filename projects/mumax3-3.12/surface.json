@@ -196,8 +196,36 @@
       "note": "mumax3.12_windows_rocm10.2.zip, ruled matrix (no Windows waiver)"
     }
   ],
-  "covered": [],
+  "covered": [
+    "lib:cuda/cu",
+    "lib:cuda/cufft",
+    "lib:cuda/curand",
+    "lib:cuda",
+    "codegen:hip-images",
+    "exe:mumax3",
+    "exe:mumax3-convert",
+    "exe:mumax3-server",
+    "exe:mumax3-httpfsd",
+    "exe:mumax3-plot",
+    "exe:mumax3-script",
+    "exe:gccgorun",
+    "test:go-cuda",
+    "test:go-cuda-cu",
+    "test:go-cuda-cufft",
+    "test:go-nongpu",
+    "test:mx3-suite",
+    "bench:bench.mx3"
+  ],
   "scoped_out": [],
-  "owed": [],
+  "owed": [
+    {
+      "id": "artifact:linux-x86_64",
+      "reason": "release script deploy/deploy_linux_hip.bash not written: its contents (archive vs wheel, bundled ROCm library set) wait on open questions Q1 and Q2 for jeff (plan.md)"
+    },
+    {
+      "id": "artifact:windows-x86_64",
+      "reason": "release script deploy/deploy_windows_hip.ps1 not written: waits on Q1 and Q2 for jeff (plan.md); Windows build also not yet run on this line"
+    }
+  ],
   "removed_from_floor": []
 }

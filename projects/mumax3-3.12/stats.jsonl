@@ -1,2 +1,10 @@
 {"kind":"session","ts":"2026-12-04T06:35:06Z","epoch":1796366106.443436,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-04T07:15:08Z","epoch":1796368508.500168,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-04T07:19:41Z","epoch":1796368781.595604,"event":"start","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-04T07:19:45Z","epoch":1796368785.090722,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-04T07:21:25Z","phase":"compile","seconds":7.896,"exit":0,"cmd":"bash -c cd projects/mumax3-3.12/src && go install -tags hip github.com/mumax/3/... 2>&1 | grep -v -i deprecat | grep -v '^\\s*|' | tail -15"}
+{"kind":"phase","ts":"2026-12-04T07:23:14Z","phase":"compile","seconds":40.73,"exit":0,"cmd":"make -C projects/mumax3-3.12/src/cuda wrappers BACKEND=hip HIPCC=/var/lib/jenkins/fleet/jobs/rx7900-20261203-231719-port-mumax3-3-12/venv/lib/python3.11/site-packages/_rocm_sdk_devel/bin/hipcc"}
+{"kind":"phase","ts":"2026-12-04T07:23:22Z","phase":"compile","seconds":1.879,"exit":0,"cmd":"bash -c cd projects/mumax3-3.12/src && go install -tags hip github.com/mumax/3/... 2>/dev/null; echo build=$?"}
+{"kind":"phase","ts":"2026-12-04T07:23:27Z","phase":"test","seconds":4.817,"exit":0,"cmd":"bash -c cd projects/mumax3-3.12/src && go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/ ./data/... 2>&1 | grep -E '^(ok|FAIL|---|PASS)' "}
+{"kind":"phase","ts":"2026-12-04T07:23:59Z","phase":"test","seconds":18.3,"exit":0,"cmd":"bash agent_space/sp.sh"}
+{"kind":"phase","ts":"2026-12-04T07:43:04Z","phase":"test","seconds":983.229,"exit":0,"cmd":"bash agent_space/suite.sh"}

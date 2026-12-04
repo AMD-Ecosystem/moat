@@ -8,8 +8,8 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-04T07:19:38Z",
-  "head_sha": null,
+  "updated_at": "2026-12-04T07:26:08Z",
+  "head_sha": "2a689d11033a6a1191ba5773d8e68334c616bba8",
   "depends_on": [],
   "porting": {
     "arch": "linux-gfx1100",
