@@ -9,3 +9,4 @@
 {"kind":"phase","ts":"2026-12-04T07:34:01Z","phase":"compile","seconds":12.521,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}
 {"kind":"phase","ts":"2026-12-04T07:47:38Z","phase":"compile","seconds":311.274,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}
 {"kind":"phase","ts":"2026-12-04T07:52:54Z","phase":"compile","seconds":9.177,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300b-20261203-231759-port-cv-cuda-0-19/build-hip -j96"}
+{"kind":"session","ts":"2026-12-04T07:54:26Z","epoch":1796370866.302936,"event":"end","platform":"linux-gfx942"}
