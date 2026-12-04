@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "name": "CV-CUDA-0.19",
+  "upstream_url": "https://github.com/CVCUDA/CV-CUDA",
+  "fork_url": null,
+  "fork_default_branch": "mirror-v0.19",
+  "priority": 0.0,
+  "ext_type": "cmake",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-04T06:26:13Z",
+  "updated_at": "2026-12-04T06:26:13Z",
+  "head_sha": null,
+  "depends_on": [],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
