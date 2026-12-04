@@ -202,3 +202,13 @@
 {"kind":"phase","ts":"2026-12-04T19:54:02Z","phase":"cuda-compile","seconds":253.025,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261204-114435-review2-cv-cuda/cv/head/build-cuda -j24 -- -k 0"}
 {"kind":"phase","ts":"2026-12-04T19:55:40Z","phase":"test","seconds":49.643,"exit":1,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261204-114435-review2-cv-cuda/moat/agent_space/pyrun && python -m pytest -q -p no:cacheprovider --flake-finder --flake-runs=60 '/var/lib/jenkins/fleet/jobs/mi355-20261204-114435-review2-cv-cuda/moat/projects/CV-CUDA/src/tests/cvcuda/python/test_resource_lifetime.py::test_rebound_image_wrapper_reports_current_buffer'"}
 {"kind":"session","ts":"2026-12-04T20:05:08Z","epoch":1796414708.37769,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-04T20:09:08Z","epoch":1796414948.633266,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-04T20:14:23Z","phase":"compile","seconds":163.882,"exit":0,"cmd":"cmake --build projects/CV-CUDA/src/build-hip -j20"}
+{"kind":"phase","ts":"2026-12-04T20:14:46Z","phase":"test","seconds":1.164,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_unit"}
+{"kind":"phase","ts":"2026-12-04T20:14:47Z","phase":"test","seconds":0.6,"exit":1,"cmd":"projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_unit"}
+{"kind":"phase","ts":"2026-12-04T20:14:49Z","phase":"test","seconds":1.614,"exit":1,"cmd":"projects/CV-CUDA/src/build-hip/bin/nvcv_test_types_system"}
+{"kind":"phase","ts":"2026-12-04T20:14:51Z","phase":"test","seconds":2.007,"exit":1,"cmd":"projects/CV-CUDA/src/build-hip/bin/nvcv_test_cudatools_system"}
+{"kind":"phase","ts":"2026-12-04T20:14:51Z","phase":"test","seconds":0.486,"exit":0,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system_smoke"}
+{"kind":"phase","ts":"2026-12-04T20:21:54Z","phase":"test","seconds":422.625,"exit":1,"cmd":"projects/CV-CUDA/src/build-hip/bin/cvcuda_test_system"}
+{"kind":"phase","ts":"2026-12-04T20:25:02Z","phase":"test","seconds":141.566,"exit":1,"cmd":"python -X faulthandler -m pytest -q -rfs /var/lib/jenkins/fleet/jobs/gfx1201-20261204-120744-val-cv-cuda/moat/projects/CV-CUDA/src/tests/cvcuda/python --ignore=/var/lib/jenkins/fleet/jobs/gfx1201-20261204-120744-val-cv-cuda/moat/projects/CV-CUDA/src/tests/cvcuda/python/test_nvtx_markers.py -p no:cacheprovider"}
+{"kind":"session","ts":"2026-12-04T20:27:15Z","epoch":1796416035.872088,"event":"end","platform":"linux-gfx1201"}

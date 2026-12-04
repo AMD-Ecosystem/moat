@@ -7,7 +7,7 @@
   "priority": 6.119,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T20:05:08Z",
+  "updated_at": "2026-12-04T20:27:11Z",
   "head_sha": "10a67f14c99e5e349e5574b08aaf7c94ad06ea1f",
   "pr_url": "https://github.com/CVCUDA/CV-CUDA/pull/293",
   "pr_number": 293,
@@ -148,10 +148,10 @@
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "310dd19d21880f518adbd5181a12725528a4eb9b",
-      "failed_sha": null,
+      "failed_sha": "10a67f14c99e5e349e5574b08aaf7c94ad06ea1f",
       "started_at": null,
       "completed_at": "2026-11-24T06:11:05Z",
-      "updated_at": "2026-11-24T06:11:05Z",
+      "updated_at": "2026-12-04T20:27:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -165,7 +165,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed",
+      "state": "validation-failed",
       "last_agent": "validator",
       "validated_prior": [
         "db84d5c56069f2a7d751d7297a6c6db227cb4943",
