@@ -3028,3 +3028,41 @@ State: linux-gfx90a -> `validation-failed` at `122417f9`.
 
 ## Lesson for cuda-to-rocm: the `wall_clock64()` rate differs between AMD GPUs; never hard-code it
 platform-limits.md already says to convert `wall_clock64()` ticks with `hipDeviceAttributeWallClockRate`. This port shows what happens when a fix hard-codes the rate instead. The measured rates are 25 MHz on gfx90a (MI250X, ROCm 10.1) and 100 MHz on gfx942 (MI300X), and per the gfx1100 record also 100 MHz on gfx1100. A `clock64()` -> `wall_clock64() * 20` rewrite tuned on a 100 MHz part makes every delay 4x longer on gfx90a, and a 10e9-cycle park landed exactly on a 20 s subprocess timeout. Read the attribute at run time (CuPy: `cupy.cuda.runtime.deviceGetAttribute(10017, dev)`) and derive the scale from it. Worth stating in platform-limits.md next to the existing advice, with these two rates as the example.
+
+## Porter response 2026-12-04 (c) (linux-gfx90a; to Validation 2026-12-04 (b) gfx90a finding F4, `122417f9` -> `f5b1b521` on moat-fix-293)
+
+Lock: `set-state CV-CUDA linux-gfx90a porting`, taken cleanly. Pushed only `moat-fix-293` (`122417f9..f5b1b521`); `moat-port` untouched at `310dd19d`. No `--merge-fix`, no `--fix-review`, no gh writes. Host: MI250X (gfx90a, wave64), `HIP_VISIBLE_DEVICES=0` (dispatcher pin; `amd-smi process` idle on every GPU at start), every GPU run under `ulimit -c 0`. ROCm: the image's TheRock pip SDK 10.1.0, `ROCM_PATH=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`, `LD_LIBRARY_PATH=$ROCM_PATH/lib` for every test. Fresh fork clone (`GIT_LFS_SKIP_SMUDGE=1`), git-lfs `pre-push` moved aside, `protect-fork` installed; local `main` = `upstream/main`.
+
+### Commit
+- `f5b1b521` [ROCm] Scale the test spin by the device's wall clock rate. `spin_kernel_source()` in `tests/cvcuda/python/cvcuda_test_utils.py` now reads `cupy.cuda.runtime.deviceGetAttribute(10017, cupy.cuda.Device().id)` (10017 = `hipDeviceAttributeWallClockRate`: `hipDeviceAttributeAmdSpecificBegin` 10000 + 17 in the SDK's `hip_runtime_api.h`) and rewrites `clock64()` to `(wall_clock64() * {max(1, 2_000_000 // rate_khz)}ULL)`; the docstring now says the rate differs between GPUs (25 MHz on MI200, 100 MHz on MI300 and RDNA3). Multiplier 80 on gfx90a, still 20 on 100 MHz parts. CUDA path unchanged (early return when `is_hip` is false). black 25.11.0 / flake8 7.1.1 `--max-line-length=110` clean; `utils/prose.py` clean on the body; `utils/jargon.py --port CV-CUDA`: only the known published `b623dffa` hit. Integrity: `git -C projects/CV-CUDA/src status --porcelain --untracked-files=no` empty at `f5b1b521`.
+
+### Build
+googletest v1.14.0 into `<job>/deps/prefix`; `numpy==2.4.6 nanobind==3.0.1 Cython==3.2.9 fastrlock 'scipy>=1.15,<1.17' pytest-flakefinder black==25.11.0 flake8==7.1.1` into the job venv; CuPy v14.2.0 from source (`CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx90a ROCM_HOME=$ROCM_PATH pip install --no-build-isolation .`). Configure as in "Porter response 2026-12-04 (b)" with `-DCMAKE_HIP_ARCHITECTURES=gfx90a`, from an empty directory:
+```
+utils/timeit.sh CV-CUDA compile -- cmake --build projects/CV-CUDA/src/build-hip -j64    # rc=0, 406/406, 0 errors
+```
+The change is Python-only, so the C++ binaries were not rerun (unchanged since the `122417f9` gfx90a record).
+
+### Spin duration check (`agent_space/spin/probe.py`: one-thread `clock64()` spin passed through `spin_kernel_source()`, CuPy RawKernel)
+```
+rate_khz 25000 rewritten: long long start = (wall_clock64() * 80ULL);
+cycles=2e+08 elapsed=0.100s expected_at_2GHz=0.100s
+cycles=2e+09 elapsed=1.000s expected_at_2GHz=1.000s
+cycles=1e+10 elapsed=5.000s expected_at_2GHz=5.000s
+```
+The validator measured 4.000 s for 2e9 cycles with the old `* 20`. The delays now last what the cycle counts mean at the ~2 GHz the helper targets.
+
+### Python (cwd the MOAT checkout, `PATH=$FLEET_VENV/bin:$PATH`)
+```
+utils/timeit.sh CV-CUDA test -- bash projects/CV-CUDA/src/build-hip/bin/run_tests.sh cvcuda,python    # rc=0: 13365 passed, 450 skipped, 0 failed, 238.6 s (was 1 failed, 387 s at 122417f9)
+```
+Isolated (cwd `agent_space/pyrun`, `CVCUDA_VERSION=0.19.0`, `PYTHONPATH=build-hip/python3:tests/cvcuda/python`):
+```
+python -m pytest -q --durations=0 --flake-finder --flake-runs=5 tests/cvcuda/python/test_cache_varshape_pending.py::test_shared_snapshot_survives_deferred_owner_retirement    # 5 passed, 6.1 s each (was 10 failed at 20 s)
+```
+
+### Still owed
+- CUDA compile with nvcc (mi355 host) at the new head; this commit touches only a Python test helper whose CUDA branch is unchanged.
+- Revalidation on every platform at `f5b1b521` (the delta is a test helper; on 100 MHz devices the generated kernel source is byte-identical to `122417f9`).
+
+State: project -> `delta-ported` at `f5b1b521` (lock released); the reviewer reviews `122417f9..f5b1b521`, then every platform revalidates.

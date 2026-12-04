@@ -7,8 +7,8 @@
   "priority": 6.119,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-04T22:58:20Z",
-  "head_sha": "122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7",
+  "updated_at": "2026-12-04T23:11:10Z",
+  "head_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
   "pr_url": "https://github.com/CVCUDA/CV-CUDA/pull/293",
   "pr_number": 293,
   "pr_opened_at": "2026-06-18T21:22:26Z",
@@ -23,7 +23,7 @@
   "pr_state": "open",
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 527819251,
-  "stage": "porting",
+  "stage": "delta-ported",
   "platforms": {
     "linux-gfx1100": {
       "state": "completed",
@@ -59,7 +59,7 @@
       "validated_sha": "310dd19d21880f518adbd5181a12725528a4eb9b",
       "started_at": "2026-05-31T02:22:53Z",
       "completed_at": "2026-11-24T05:53:04Z",
-      "updated_at": "2026-12-04T22:58:20Z",
+      "updated_at": "2026-12-04T23:11:10Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -232,9 +232,9 @@
     "opened_at": "2026-12-04T18:01:23Z"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-04T21:15:20Z",
-    "at": "2026-12-04T21:18:02Z"
+    "arch": "linux-gfx90a",
+    "since": "2026-12-04T22:58:20Z",
+    "at": "2026-12-04T23:11:10Z"
   },
   "reviewed_sha": "122417f9a3a7a0b5c7a7ad5d3d05548bc11b88d7",
   "pr_approval": {
@@ -245,9 +245,5 @@
     "review_pr": "https://github.com/AMD-Ecosystem/CV-CUDA/pull/1"
   },
   "fix_merged_at": "2026-11-30T22:16:24Z",
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-04T22:58:20Z",
-    "holder": "16e50e285e9c"
-  }
+  "porting": null
 }
