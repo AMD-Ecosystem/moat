@@ -1,17 +1,88 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "name": "aihwkit-1.2",
   "upstream_url": "https://github.com/IBM/aihwkit",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/aihwkit",
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "unclaimed",
+  "stage": "screened",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-04T06:27:08Z",
+  "updated_at": "2026-12-04T06:27:38Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T06:27:38Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "delivery": {
+    "mode": "fork-release",
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:27:17Z",
+    "tag_format": "v{version}+rocm10.2.{rev}",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "fork_branch": "release/1.2.0.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/1.2.0.amd0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:27:17Z",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/aihwkit",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:27:18Z",
+    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+  },
+  "upstream_tag": "v1.2.0",
+  "upstream_tag_ruling": {
+    "tag": "v1.2.0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-04T06:27:20Z",
+    "reason": "upstream releases only as tags"
+  },
+  "license_spdx": "MIT",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "MIT",
+      "evidence": "https://github.com/IBM/aihwkit/blob/v1.2.0/LICENSE.txt",
+      "at": "2026-12-04T06:27:21Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "https://github.com/AMD-Ecosystem/aihwkit moat-port (the aihwkit development line this line carries)",
+    "viable": true,
+    "summary": "IBM/aihwkit v1.2.0 release line: release/1.2.0.amd0 on https://github.com/AMD-Ecosystem/aihwkit, our aihwkit port replayed onto upstream's v1.2.0, shipped as ROCm wheels; ruled 2026-12-03",
+    "at": "2026-12-04T06:27:21Z"
+  }
 }
