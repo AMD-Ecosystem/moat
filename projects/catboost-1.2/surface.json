@@ -930,7 +930,24 @@
       "where": "catboost CLI / model libraries as release assets (upstream ships CUDA builds)"
     }
   ],
-  "covered": [],
+  "covered": [
+    "library:libs-cxxsupp-libcxxcuda11",
+    "library:catboost-cuda",
+    "library:library-cpp-cuda",
+    "library:model-cuda-evaluator",
+    "test:catboost-cuda-cuda_util-ut",
+    "test:catboost-cuda-gpu_data-ut",
+    "test:catboost-cuda-methods-ut",
+    "test:catboost-cuda-cuda_lib-ut",
+    "test:catboost-cuda-ctrs-ut",
+    "test:catboost-cuda-targets-ut",
+    "test:catboost-cuda-train_lib-ut",
+    "executable:catboost-cli",
+    "python-extension:_catboost",
+    "python-extension:_hnsw",
+    "wheel:linux-x86_64-cp310-cp313",
+    "packaging:rocm-runtime-loading"
+  ],
   "scoped_out": [
     {
       "id": "test:catboost-cuda-mpi_ut",
@@ -981,6 +998,22 @@
     {
       "id": "artifact:cli-release-binaries",
       "reason": "Open question 1 in plan.md: whether the release also carries ROCm CLI/model-library builds is Jeff's call; resolve (cover or rule out) before finish-release."
+    },
+    {
+      "id": "wheel:windows-x86_64-cp310-cp313",
+      "reason": "Windows wheels need a Windows host (risk 3: _catboost.pyd never built with clang-cl); not attempted in the linux-gfx942 porter round; the laptop runs go last by standing rule."
+    },
+    {
+      "id": "library:libs-cxxsupp-libcxxmsvc",
+      "reason": "Selected only by the Windows -cuda platform list; covered by the Windows build, which is still owed."
+    },
+    {
+      "id": "test:python-ut-medium-gpu",
+      "reason": "Invocation established in notes (2026-12-04); a -n 16 run on one GPU is invalid (GPU memory contention aborts); the serial run is pending or recorded in notes; needs a complete serial pass with failures classified."
+    },
+    {
+      "id": "test:python-ut-medium-cpu",
+      "reason": "CPU task_type regression set on the installed ROCm wheel not run yet in the linux-gfx942 porter round."
     }
   ],
   "removed_from_floor": []
