@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-04T07:19:55Z",
-  "head_sha": null,
+  "updated_at": "2026-12-04T07:25:59Z",
+  "head_sha": "5fdf41f3355e521f20dca2cb85d412ce691f15b0",
   "depends_on": [],
   "porting": {
     "arch": "linux-gfx942",
