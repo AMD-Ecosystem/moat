@@ -2485,3 +2485,41 @@ What the porter owes:
 - 2 * eps admits exactly 2 ulp at a power-of-two boundary under `assert_allclose`'s `<=`, so this is the smallest float32 rtol that admits the measured worst case.
 
 Verdict: Request Changes (findings 1 and 2 in the delta; finding 3 must be resolved or ruled on before the round goes to jeff).
+
+## CUDA reference for review 2026-12-05 finding 3 (primary, 2026-12-04)
+
+The reviewer's tiled-path probe, run with upstream's own CUDA wheel (PyPI `open3d==0.20.0`, NVIDIA H100 80GB HBM3, Slurm `srun`, fresh venv; the V100 cannot run that wheel: "no kernel image is available"): `o3c.nns.NearestNeighborSearch(points on CUDA:0).knn_index(); knn_search(points, k)` against scipy `cKDTree` in float64, unit-cube float32 points, two runs per case.
+
+```
+dim=8 n=300 k=1      sets 300/300      pair-err 9.54e-07  (both runs identical)
+dim=8 n=300 k=32     sets 300/300      pair-err 1.59e-06
+dim=8 n=300 k=33     sets 300/300      pair-err 1.43e-06
+dim=3 n=300 k=33     sets 300/300      pair-err 7.14e-07
+dim=3 n=300 k=64     sets 300/300      pair-err 5.08e-07
+dim=3 n=64 k=40      sets 64/64        pair-err 4.77e-07
+dim=3 n=3000 k=40    sets 2999/3000    pair-err 6.51e-07
+dim=8 n=20000 k=4    sets 19999/20000  pair-err 1.93e-06
+dim=3 n=20000 k=40   sets 19995/20000  pair-err 6.55e-07
+dim=33 n=2000 k=8    sets 2000/2000    pair-err 8.28e-06
+```
+
+The few non-matching sets are float32 ties at the k-th neighbor (sorted-distance error equals the pair error, ~1e-6), and every case is deterministic. So upstream CUDA is correct on the tiled and k > 32 paths, and the gfx942 results in finding 3 (sets 126-169/300 at k = 33, nondeterministic, missing neighbors across tiles) are a port defect, most likely wave64-specific. It also means the `NNSParityTest.KnnSearchHighDimParityCPU/1` failure (dim 33, tiled path), recorded since 2026-12-01 as "float32 formula, not a port defect", must be re-attributed: CUDA gets dim 33 right here.
+
+Probe script (`probe.py`):
+
+```python
+import numpy as np, open3d.core as o3c
+from scipy.spatial import cKDTree
+dev = o3c.Device("CUDA:0")
+for dim, n, k in [(8,300,1),(8,300,32),(8,300,33),(3,300,33),(3,300,64),(3,64,40),(3,3000,40),(8,20000,4),(3,20000,40),(33,2000,8)]:
+    rng = np.random.default_rng(1234 + dim + n + k)
+    pts = rng.random((n, dim), dtype=np.float32)
+    ed, ei = cKDTree(pts.astype(np.float64)).query(pts.astype(np.float64), k=k)
+    ei = ei.reshape(n, k); ed = ed.reshape(n, k) ** 2
+    nns = o3c.nns.NearestNeighborSearch(o3c.Tensor(pts, device=dev)); nns.knn_index()
+    idx, d2 = nns.knn_search(o3c.Tensor(pts, device=dev), k)
+    idx = idx.cpu().numpy().astype(np.int64); d2 = d2.cpu().numpy().astype(np.float64)
+    sets = sum(set(idx[r]) == set(ei[r]) for r in range(n))
+    pair = np.abs(((pts[idx].astype(np.float64) - pts[:, None, :])**2).sum(-1) - d2).max()
+    print(dim, n, k, sets, pair)
+```
