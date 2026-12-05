@@ -336,3 +336,42 @@ python3 ci/build_rocm_release.py wheels --help      # usage: ... --python PYTHON
 Scope: `git diff 454ef450...21490ef6` on `release/1.2.10.amd0` (one commit, 21490ef6, one line in `ci/build_rocm_release.py`), read against the `wheels` subparser (`ci/build_rocm_release.py:420-426`, `--python` with `action='append'`, iterated at :147), "Release ruling 2026-12-04" and "Ruling 2026-12-04: license files in the CLI archives". Round-3 item 1 is resolved: the header usage line :8 reads `--python <python> [--python <python> ...]`, the parser is unchanged, and no other site in the tree documents the old space-separated form (`git grep` for `python>...` and `build_rocm_release.py wheels`). Commit: title 70 chars with `[ROCm]` (ROCm-only release script), no `Co-Authored-By`, AI disclosure present, Test Plan writes the flag once per interpreter and names 454ef450's wrong form by title. Its `--plat-name manylinux_2_38_x86_64` matches what this host built (development artifacts, review item 3); the script default stays `manylinux_2_28_x86_64`. No upstream-visible MOAT vocabulary in the commit message (read by hand; `jargon.py --port` needs `projects/catboost-1.2/src`, absent on this job, and the porter's run at 21490ef6 was clean). `ci/` is not packaged, so wheels and archive are unaffected. The missing ROCm license texts remain an open question for jeff and are not counted.
 
 Verdict: **review-passed**, no findings.
+
+## Validation 2026-12-05 (validator, linux-gfx1201, AMD Radeon AI PRO R9700, ROCm 10.2.0 pip SDK)
+
+Head `21490ef6` on `release/1.2.10.amd0`, fresh fork clone (`--single-branch --shallow-since=2026-02-01` plus `mirror-v1.2`), `git status --porcelain`: no modified tracked file (untracked build output only). `HIP_VISIBLE_DEVICES=1` (dispatcher pin), every GPU run under `ulimit -c 0`. `jargon.py --port catboost-1.2`: clean. Verdict: **completed**; no finding beyond the expected items.
+
+Environment (all job-local): TheRock `rocm[libraries,devel]==10.2.0` plus all 25 `rocm-sdk-device-*` 10.2.0, conan 2.35, cython 3.0.12, auditwheel, pyelftools into `$FLEET_VENV`; `conan profile detect` with the clang 24 `settings_user.yml` in a job `CONAN_HOME`; uv CPython 3.12.15 (`uv python install --no-bin`) with a build venv `$FLEET_VENV/pyenvs/3.12` (numpy 2.5.5, cython 3.0.12, setuptools <83, wheel, cmake <4, conan, jupyterlab <3.6). This image has **no JDK**, and configure fails without one (`Could NOT find Java`, from the Spark native target's `find_package(Java)`, in both the dev and the release configure): a job-local Temurin 17 (`api.adoptium.net` tarball, `JAVA_HOME` and `PATH`) fixes it. Add a JDK to the release recipe's needs if the manylinux image lacks one (the script header already lists it).
+
+### Dev build (gfx1201 only) and GPU unit tests
+The porting notes' dev recipe with `-DCMAKE_HIP_ARCHITECTURES=gfx1201 -DGPU_TARGETS=gfx1201`, `ninja -j24 catboost-cuda-{cuda_util,gpu_data,methods,cuda_lib,ctrs,targets,train_lib}-ut catboost/app/catboost`: 4752 steps, 266 s. Suites serially with `LD_LIBRARY_PATH=$R/lib`, `--show-fails`:
+- cuda_util-ut `ok: 48` (317 s); gpu_data-ut `ok: 20` (56 s); methods-ut `ok: 29, err: 1` (1362 s), the one failure `TAddingLangevinNoiseTest::LangevinTest` (test_langevin.cpp:92), expected (fails on NVIDIA too); cuda_lib-ut `ok: 68` (264 s); ctrs-ut `ok: 4` (46 s); targets-ut `ok: 11` (148 s); train_lib-ut `ok: 1`.
+- e2e CLI: the release script's own synthetic set (`write_synthetic_data`, 4000/1000 rows, 10 features, `random.Random(42)`), `catboost fit --task-type GPU --devices 0 --loss-function Logloss -i 200 --depth 6 --random-seed 42 --use-best-model false`: two GPU runs bestTest 0.1530259094, `test_error.tsv` byte-identical; CPU 0.1580308272. (Different data from gfx942's numpy set, so the numbers are not comparable to 0.1337836914.)
+
+### Release tree (all 25 targets), wheel and archive
+```
+python ci/build_rocm_release.py configure --rocm-root $R --build-dir build_rel --python $FLEET_VENV/pyenvs/3.12/bin/python
+ninja -C build_rel -j24 _catboost _hnsw catboost/app/catboost <the three comparison tools>     # 4667 steps, 2541 s with the configure
+(widget once: build_widget exit 1 = the known rimraf trap, yarn install in build/widget, build_widget again exit 0)
+python ci/build_rocm_release.py cli --rocm-root $R --build-dir build_rel --out-dir $J/artifacts
+python ci/build_rocm_release.py wheels --build-dir build_rel --python $FLEET_VENV/pyenvs/3.12/bin/python --out-dir $J/artifacts --plat-name manylinux_2_38_x86_64 --jobs 24
+```
+Configure printed `ROCm 10.2, release version 1.2.10+rocm10.2.amd0`. Small script nit (not a gate): `cli` fails with `FileNotFoundError ... artifacts/cli-xxxx` when `--out-dir` does not exist yet (its `tempfile.mkdtemp(dir=out_dir)` runs before anything creates it); `mkdir -p` first.
+
+| File | Bytes | sha256 |
+|---|---|---|
+| catboost-1.2.10+rocm10.2.amd0-cp312-cp312-manylinux_2_38_x86_64.whl | 33526532 | d698dabcf6e2b3aea7257dcc7c878280b6fd9bd9c9ae171b2e4b5220a7f7ff90 |
+| catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz | 98018433 | f8c7c00b63ad630bb4140ceebe1c14f610adfa86481a254f6fcd8fe3dea8bce3 |
+
+Development artifacts (job dir, not uploaded); the manylinux_2_38 tag of a host-built wheel is expected (glibc 2.39 host).
+- `check --plat-name manylinux_2_38_x86_64`: `OK: 2 artifacts meet manylinux_2_38_x86_64`, exit 0. `check --plat-name manylinux_2_28_x86_64`: exit 1, 14 FAILs (the wheel tag, `_catboost.so` GLIBC 2.29-2.38, `_hnsw.so` 2.33/2.34, the executable 2.29-2.38), the same set as gfx942; bundled ROCm libraries pass.
+- Archive layout: `LICENSE`, `catboost`, `lib/` (the 14 ROCm libraries), `licenses/NOTICES.txt` and `licenses/{amd_comgr,hip,hsa-amd-aqlprofile,rocm-core,rocprofiler-register,rocr}/`. The missing texts for `rocm_kpack` and the sysdeps libraries remain jeff's open question.
+- Archive smoke from a clean extract (`env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin /usr/bin/python3 -I ci/build_rocm_release.py smoke --archive <tar.gz> --work-dir <empty dir> --data-dir <e2e data> --reference-test-error <dev gpu1 test_error.tsv>`): runs 0 and 1 bestTest 0.1530259094, `test_error.tsv` identical between runs and **byte-identical to the gfx1201-only dev build**, so the 25-target fat binary picks the right gfx1201 code object; all 14 ROCm libraries loaded from the archive, the rest glibc/libstdc++/libgcc_s from `/lib/x86_64-linux-gnu`; `OK`, exit 0. Same "driver-only" caveat as gfx942 (no `/opt/rocm` or ROCm on ldconfig search paths besides Ubuntu's own older HIP libs).
+
+### Installed wheel, clean venv
+`uv venv` from the uv 3.12, `uv pip install <cp312 wheel> pytest scikit-learn ipywidgets --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (pulled `rocm`/`rocm-sdk-core` 10.2.0; pandas 3.1.2, numpy 2.5.5), cwd `/tmp`, `PYTHONPATH`/`LD_LIBRARY_PATH` unset, `python -I`: `__version__` = metadata version = `1.2.10+rocm10.2.amd0`; `get_gpu_device_count()` 1; GPU best Logloss 0.17035122680664064 twice with identical predictions (acc 0.923), CPU 0.16640721754455606 (acc 0.930); `libamdhip64.so.7` mapped from the venv's `_rocm_sdk_core/lib`; `import catboost.hnsw` OK.
+
+Python GPU suite against that installed wheel (scratch dir with `gpu/conftest.py`, `gpu/canondata`, `medium/test.py`; `PYTHONPATH=<src>/catboost/pytest:<plugin dir> CMAKE_SOURCE_DIR=<src> CMAKE_BINARY_DIR=<src>/build_rel TEST_OUTPUT_DIR=<out> PYTHONHASHSEED=0 LD_LIBRARY_PATH=<venv>/_rocm_sdk_core/lib python -m pytest -p lib.common.pytest_plugin -q -rfE test.py`, serial): 563 s, **7 failed, 375 passed, 688 skipped, 19 xfailed** (1089). A session-finish plugin printed `catboost.__file__` from the venv's site-packages, so the installed wheel ran, not the source tree (test.py's fallback inserts `python-package` into `sys.path`, but only after `catboost` is imported). The 7: `test_shap_feature_multiclass_probability[GPU]` (`assert 0.7030...`, upstream behavior, "Classification 2026-12-04") and the six `numba.cuda` tests (`ModuleNotFoundError: numba`, documented limitation). 375 passed equals gfx942's count; no failure attributable to the port.
+
+### CUDA gate
+`cuda-not-validated` on this host: no CUDA toolkit (no `/opt/conda`, no nvcc). Still owed on the mi355 host before the line goes to jeff, as recorded since the first porting round.

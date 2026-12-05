@@ -41,3 +41,15 @@
 {"kind":"session","ts":"2026-12-05T06:49:13Z","epoch":1796453353.246191,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-05T06:54:47Z","epoch":1796453687.192141,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-05T06:57:38Z","epoch":1796453858.769012,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T07:01:05Z","epoch":1796454065.001417,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-05T07:05:48Z","phase":"compile","seconds":2.028,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/devbuild.sh"}
+{"kind":"phase","ts":"2026-12-05T07:06:45Z","phase":"compile","seconds":37.86,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/devbuild.sh"}
+{"kind":"phase","ts":"2026-12-05T07:11:45Z","phase":"compile","seconds":265.539,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/devbuild.sh"}
+{"kind":"phase","ts":"2026-12-05T07:12:26Z","phase":"test","seconds":5.109,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/e2e.sh"}
+{"kind":"phase","ts":"2026-12-05T07:49:18Z","phase":"test","seconds":2194.687,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/runut.sh"}
+{"kind":"phase","ts":"2026-12-05T07:55:04Z","phase":"compile","seconds":2540.958,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/relbuild.sh"}
+{"kind":"phase","ts":"2026-12-05T07:55:20Z","phase":"compile","seconds":2.085,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/artifacts.sh"}
+{"kind":"phase","ts":"2026-12-05T07:55:59Z","phase":"compile","seconds":25.382,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/artifacts.sh"}
+{"kind":"phase","ts":"2026-12-05T07:56:16Z","phase":"test","seconds":3.522,"exit":0,"cmd":"env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin /usr/bin/python3 -I /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/moat/projects/catboost-1.2/src/ci/build_rocm_release.py smoke --archive /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/artifacts/catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz --work-dir /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/smoke --data-dir /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/e2e --reference-test-error /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/e2e/gpu1/test_error.tsv"}
+{"kind":"phase","ts":"2026-12-05T08:06:28Z","phase":"test","seconds":563.498,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261204-225835-val-catboost-1-2/agent/pysuite.sh"}
+{"kind":"session","ts":"2026-12-05T08:07:19Z","epoch":1796458039.007855,"event":"end","platform":"linux-gfx1201"}
