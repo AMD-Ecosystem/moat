@@ -432,3 +432,92 @@ Findings 1 and 2 are message-only; finding 3 changes one README line in the tip 
 ### Question for jeff
 
 1. How to land the three findings. Recommendation: a third prepared rewrite done the same way, re-making only `588a370` (message findings 1, 2) and `2a8b182` (README line plus body, finding 3) with `git commit-tree`, so the five commits below keep their SHAs and the only tree change is the one README line; then you push with `--force-with-lease` on 2a8b182 from the primary, since the fleet guard refuses the job's push. Alternative: put the README fix in a new commit on top and accept `588a370`'s wording; both of its findings misstate the record, so waiving them is not recommended.
+
+## Prepared rewrite 3 (2026-12-04)
+
+Porter round (headless fleet job, linux-gfx942, `HIP_VISIBLE_DEVICES=3` as dispatched) for jeff's authorized third rewrite: the third review's findings 1-3, plus his Decision 17 (move the ROCm install to ROCm 10.2). `release/n1.7.amd0` (2a8b182) and `mirror-n1.7` (23ace64) untouched on the fork; local refs in the clone were moved only for the jargon run and reset to the fork's SHAs. **Nothing pushed** (the fleet guard refuses new `prep/` branches from jobs). No work lock taken; stage left at `changes-requested`.
+
+Result: local branch `prep/n1.7-rewrite3` in this job's clone (`projects/Isaac-GR00T-n1.7/src`) and `<job>/n1.7-rewrite3.bundle` (job `mi300c-20261204-162609-fix3-isaac-gr00t-n1-7-prompt`; 154,238 bytes, sha256 `2d772bf57d1958718fed82af7fb4b4bb1e93d78c271d2d1e832fdb430d436ebb`). `git bundle verify` -> okay, requires 23ace64, contains `refs/heads/prep/n1.7-rewrite3` = `239ab9349aa95dcc8b58d2a1d65879ae53271826`; fetching it into an empty repository that holds only 23ace64 reproduces the 8 commits. For jeff, after `git fetch <job>/n1.7-rewrite3.bundle prep/n1.7-rewrite3`:
+
+```
+git push origin 239ab9349aa95dcc8b58d2a1d65879ae53271826:refs/heads/prep/n1.7-rewrite3
+```
+
+then, once checked, `--force-with-lease=release/n1.7.amd0:2a8b182002db01fe1c69fdaa87d0c1fcfb6f0062` to `239ab93`, `advance-head`, and a reviewer round.
+
+### New history (base `mirror-n1.7` = 23ace64)
+
+| old | new | tree |
+|-----|-----|------|
+| `ae4f71f` | `ae4f71f` (unchanged) | `2c51968` |
+| `78c4233` | `78c4233` (unchanged) | `f0ddc4e` |
+| `a023576` | `a023576` (unchanged) | `75150a7` |
+| `76ffa38` | `76ffa38` (unchanged) | `8b0baa4` |
+| `1b6f510` | `1b6f510` (unchanged) | `45e98db` |
+| `588a370` [ROCm] Unset UV_NO_SYNC for the SO100 dataset conversion | `28a7d57a5f3aef60043c7d310b34c9169a03d26c` | `0f80fa5` (= old) |
+| `2a8b182` [ROCm] Say in the README that SimplerEnv cannot render on Instinct GPUs | `07fc5d0f6abfe7cd1dda5b3ca0d8f6d6d648a8d6` | `958de56` (old `0f5f788` + README line) |
+| (new) [ROCm] Move the AMD GPU install to ROCm 10.2 and PyTorch 2.15 | tip `239ab9349aa95dcc8b58d2a1d65879ae53271826` | `f87618a` |
+
+`28a7d57` and `07fc5d0` made with `git commit-tree` on `1b6f510`; author name, email and raw date copied (`Jeff Daily <jeff.daily@amd.com> 1796419109 +0000` for both); committer date is the rewrite time. `07fc5d0`'s tree: `git read-tree 2a8b182` into a temporary index, the README blob replaced, `write-tree`. `239ab93` is an ordinary commit authored now. Titles 56, 71, 61 characters; `[ROCm]` on all three; no `Signed-off-by` or `Co-Authored-By`; ASCII only.
+
+### Checks
+
+- Five early commits: `git log 23ace64..1b6f510` gives the same five SHAs as the fork's `release/n1.7.amd0`, and the new chain's parents run 23ace64 -> ae4f71f -> ... -> 1b6f510 -> 28a7d57 -> 07fc5d0 -> 239ab93.
+- `git rev-parse 588a370^{tree} 28a7d57^{tree}` -> both `0f80fa582bdf30fe40ee981026002be8e57711f7`.
+- `git diff --stat 2a8b182 07fc5d0` -> `README.md | 2 +-` only; word diff: `` `VK_KHR_external_fence_fd` and `` removed, `extensions` -> `extension`.
+- `git diff --stat 2a8b182 239ab93` -> `CLAUDE.md`, `README.md` (8 lines: the Vulkan line plus the AMD block), `docker/Dockerfile.rocm`, `docker/README.md`, `scripts/deployment/README.md`, `scripts/deployment/rocm/{install_deps.sh,pyproject.toml,uv.lock}`. `git diff --stat 23ace64 239ab93 -- pyproject.toml uv.lock docker/Dockerfile scripts/deployment/{dgpu,spark,thor,orin}` -> empty (root manifest, lock and every CUDA file byte-identical to the tag). `scripts/activate_rocm.sh` unchanged: it names no ROCm or torch version and nothing in the runs below needed a change to it.
+- With local `mirror-n1.7` -> 23ace64 and `release/n1.7.amd0` -> 239ab93 (reset to 2a8b182 afterwards): `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `python3 utils/moatlib.py audit-commits Isaac-GR00T-n1.7` -> `OK: fork commit messages conform`. `python3 utils/prose.py` -> clean on all three new messages.
+- `uv lock --check --project scripts/deployment/rocm` -> `Resolved 189 packages`.
+
+### Message changes, old -> new
+
+- `588a370` -> `28a7d57` (third-review findings 1, 2): "and an empty test cache, so that the conversion ran from scratch" -> "an empty dataset cache and no scripts/lerobot_conversion/.venv, so that the conversion ran from scratch"; "In an earlier run with the same backbone, at the previous commit, the test failed" -> "..., at an earlier commit with the same test code, the test failed". Nothing else changed.
+- `2a8b182` -> `07fc5d0` (finding 3): body "lacks VK_KHR_external_fence_fd and VK_KHR_external_semaphore_fd, which SAPIEN requests" -> "lacks VK_KHR_external_semaphore_fd, which SAPIEN requests"; README "lacks the `VK_KHR_external_fence_fd` and `VK_KHR_external_semaphore_fd` extensions SAPIEN requires" -> "lacks the `VK_KHR_external_semaphore_fd` extension SAPIEN requires". The Test Plan's `grep -c -E 'VK_KHR_external_(fence|semaphore)_fd'` stays ("prints 0").
+
+### ROCm 10.2 change (`239ab93`)
+
+- `scripts/deployment/rocm/pyproject.toml`: Python `>=3.12,<3.13` (Spark's); `torch==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, `triton` (torch pins `3.9.0+git0a6e13e6.rocm10.2.0`) from `https://stable.repo.amd.com/rocm/pytorch/whl-next/` (index `rocm-pytorch`, not explicit: it holds only torch, torchvision, torchaudio, triton, apex and the `amd-torch(vision)-device-*` packages). torch 2.15.0+rocm10.2.0 requires `rocm[libraries]~=10.2.0`, `rocm-bootstrap>=0.3.0` and, per `device-<gfx>` extra, `amd-torch-device-<gfx>` (plus a family package for gfx110x/gfx115x/gfx12-0), which require `rocm-sdk-device-<gfx>`; those ROCm packages live on `https://stable.repo.amd.com/rocm/whl-next/` (redirects to `/rocm/core/whl-next/`), not on the PyTorch index. uv 0.12.23 ignores `tool.uv.sources` for transitive dependencies (a test project with sources for `amd-torch-device-gfx942` and `rocm*` failed to resolve), so `rocm[libraries]==10.2.0`, `rocm-sdk-core==10.2.0`, `rocm-sdk-libraries==10.2.0`, `rocm-bootstrap` and each `rocm-sdk-device-<gfx>==10.2.0` are direct dependencies pinned to the explicit `rocm-sdk` index. Explicit because that index mirrors numpy, setuptools, sympy etc., and because PyPI has unrelated packages under these names (`rocm` 0.1.0 by "Your Name", `rocm-sdk-core` 0.1.0, `rocm-sdk-libraries` 0.1.0, `rocm-sdk-device-gfx942` 0.0.1.dev0). One extra per arch: gfx90a, gfx942, gfx950, gfx1030, gfx1100, gfx1101, gfx1102, gfx1150, gfx1151, gfx1200, gfx1201 (AMD's index has no gfx900/gfx906 packages), each `torch[device-<gfx>]`, `torchvision[device-<gfx>]`, `rocm-sdk-device-<gfx>==10.2.0`. The lock was updated in place from the old one (other pins kept where they resolve on 3.12): 189 packages; every ROCm package resolves from AMD's indexes, nothing ROCm-named from PyPI.
+- torchcodec `0.10.0` -> `0.13.0` (PyPI). PyPI torchcodec 0.14.0, 0.15.0, 0.16.0, 0.17.0 and 1.0.0 x86_64 wheels link `libnvrtc.so.13`, `libcudart.so.13` and `libtorch_cuda.so` (`readelf -d` on their `.so` files); 0.17.0 installed here failed at import with `OSError: libnvrtc.so.13: cannot open shared object file` (from `libtorchcodec_image.so`). 0.12.0 and 0.13.0 link only `libtorch`, `libtorch_cpu`, `libc10` and FFmpeg 4-8, are built on the torch stable ABI, and torchcodec's README lists 0.12-0.17 for torch `>=2.11`. 0.13.0 reports `0.13.0+cpu`, imports, and decodes demo_data mp4s (568 frames, 3x480x640). jeff asked for "a torchcodec built for that torch"; this reading takes the stable-ABI wheel declared for torch >= 2.11 instead of a source build (see For jeff).
+- `install_deps.sh`: the extras come from `GPU_ARCHS` (space, comma or semicolon separated) or, when unset, from `gfx_target_version` in `/sys/class/kfd/kfd/topology/nodes/*/properties` (lists every GPU in the box, all gfx942 here; decoder checked on 90010/90402/90500/100300/110000/110001/110501/120001 -> gfx90a/gfx942/gfx950/gfx1030/gfx1100/gfx1101/gfx1151/gfx1201). No GPU -> error asking for `GPU_ARCHS`; an arch with no extra -> `ERROR: no ROCm PyTorch packages for <gfx> in .../pyproject.toml.` (both seen: the no-KFD branch with a copy pointing at a missing path, `GPU_ARCHS=gfx906` for real, exit 1). The flash-attn opt-in is unchanged (it still needs one arch).
+- `docker/Dockerfile.rocm`: `rocm/dev-ubuntu-22.04:7.0` -> `rocm/dev-ubuntu-24.04:10.2.0-full` (Docker Hub has `10.0.0-full`, `10.1.0-full`, `10.2.0-full` for 24.04 and no 10.x for 22.04; Ubuntu 24.04 ships Python 3.12), `python3.12{,-venv,-dev}`, header documents `--build-arg GPU_ARCHS=gfx942`. Not built. The image's config labels it "ROCm runtime (rocm-ai-docker-stack) ... Multi-arch ROCm user-space runtime; installed from pinned TheRock scripts", so whether it carries `hipcc` for the flash-attn opt-in is not verified.
+- Docs: README AMD block (ROCm 10.2, PyTorch 2.15.0, Python 3.12, `GPU_ARCHS`, flash-attn needs a ROCm 10.2 toolkit), `scripts/deployment/README.md` (table row, AMD section, Docker command with `--build-arg GPU_ARCHS=gfx942`), `docker/README.md` (base image, `GPU_ARCHS`), `CLAUDE.md` (AMD GPUs moved to the Python 3.12 group; ROCm 10.2).
+
+### Test results at the tip's content (gfx942, real backbone)
+
+Host and env: one CPX partition of an MI300X (gfx942:sramecc+:xnack-, 24 GiB), `HIP_VISIBLE_DEVICES=3`. `torch 2.15.0+rocm10.2.0` (HIP 7.17.26434, device name "AMD Instinct MI300X"), torchvision 0.29.2+rocm10.2.0, triton 3.9.0, torchcodec 0.13.0+cpu, deepspeed 0.17.6, transformers 4.57.3, uv 0.12.23, uv-managed CPython 3.12.15; `torch/lib/aotriton.images` present; SDPA attention (flash-attn not built). Installed by `bash scripts/deployment/rocm/install_deps.sh` with `UV_PROJECT_ENVIRONMENT` set (154 packages + editable gr00t; found gfx942); apt skipped via the job-local `dpkg -s` stand-in (FFmpeg 6.1 / Mesa from extracted debs, as in earlier rounds). A second install from scratch into another venv gave an identical `uv pip freeze`. The runs used the committed files except for two later edits that do not affect resolution or behavior: two comment lines and the ruff `target-version` (`py312` during the runs, reverted to `py310`) in the manifest (`uv lock --check` clean after), and the installer's arch list joined with `paste -sd ' '` instead of `tr` (installer re-run after the edit: same result, `GPU_ARCHS=gfx942` and `gfx906` paths run with the final file).
+
+Disk: `/` had 9-10 GB free at the start and fell to 5.6 GB (other jobs on the host), while the ROCm 10.2 environment is ~9.7 GB (`rocm-sdk-device-gfx942` alone is a 2.05 GB download). So the venv, the uv caches, the tests' datasets and private `/tmp`, and a copy of the checkout lived in `/dev/shm/fleet-<job>` (tmpfs), linked from `<job>/shm`; models were hardlinked (`cp -al`, no new space) from the gated1 job's `g00t-cache/models`, `g00t-cache/hf-cache/shared` and `hf-home`. `TEST_CACHE_PATH=<job>/g00t-cache`, `HF_HOME=<job>/hf-home`. `HF_TOKEN` exported from the token file inside the runner only. Every pytest ran in `unshare -r -m` with `/tmp` bind-mounted from the scratch (the SO100/DROID tests write fixed `/tmp` paths), `ulimit -c 0`, `timeout`. The scratch was deleted at the end of the job.
+
+| Test | ROCm 10.2 (torch 2.15.0) | ROCm 7.0 run in notes (torch 2.10.0) |
+|---|---|---|
+| non-GPU suite (`tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py`) | **254 passed, 29 deselected** (32.2 s); torch still 2.15.0+rocm10.2.0 after | 254 passed, 29 deselected (26 s; at 2a8b182 26.2 s) |
+| `tests/gr00t/policy/test_gr00t_policy_gpu.py` + `tests/gr00t/utils/test_torchcodec_import.py` | **8 passed** (7 + 1, 21.7 s) | 7 passed (77 s), torchcodec 1 passed |
+| `tests/getting_started/test_finetune_new_embodiment_md.py` | **2 passed** (92.4 s); open-loop MSE 343.42, MAE 13.19 (no threshold) | 2 passed (79 s); MSE 257.20, MAE 11.89 |
+| `tests/scripts/deployment/test_standalone_inference.py` | **12 passed** (43.8 s) | 12 passed (193 s) |
+| `tests/examples/test_droid.py` | **3 passed** (76.4 s) | 3 passed (125 s) |
+| `tests/examples/test_so100.py` | **1 passed** (83.5 s; 164 mp4s, `train_loss` 1.3330, MSE 247.20, MAE 13.89) | 1 passed at 2a8b182 (79.97 s; `train_loss` 1.3330, MSE 278.22, MAE 14.84) |
+| `benchmark_inference.py`, libero_10, 4 steps, 20 iters after 5 warmup, eager | E2E median **112.8 ms** (8.9 Hz); data 5.12, backbone 33.24, action head 74.45 ms | 123.2 ms (8.1 Hz); 6.6 / 37.2 / 79.4 ms |
+| same, torch.compile max-autotune | E2E median **72.9 ms** (13.7 Hz); data 5.12, backbone 38.66, action head 29.15 ms | 72.6 ms (13.8 Hz); 6.6 / 38.0 / 27.9 ms |
+
+The wall times are not comparable across runs (the gated run's test helpers fetched the GR00T checkpoints during its tests; here every model was already cached). The open-loop MSE/MAE vary run to run on the ROCm 7.0 stack too (SO100: 206.54 gated vs 278.22 at 2a8b182). The ROCm 7.0 policy, getting-started, standalone, DROID and benchmark figures are from "Gated-backbone GPU tests" (at 6bafdd5); non-GPU and SO100 from "Prepared rewrite 2" (at 2a8b182).
+
+- SO100 incident: the first SO100 attempt ran in the checkout on `/`, where `scripts/lerobot_conversion/.venv` (CUDA torch 2.7.1 and the rest of the sub-project's 107 packages, 6.1 GB) filled the disk (`No space left on device`, test failed in the conversion install). I deleted that `.venv` at once. A second attempt from the scratch copy of the checkout failed in the converter's own guard (`ValueError: Path points to system directory: source path /dev/shm/...`; `convert_v3_to_v2.py:289` refuses paths under `/dev`); the counted run bind-mounted the scratch datasets dir onto `<job>/g00t-cache/datasets` and the scratch checkout copy (identical files, uncommitted ROCm changes included) onto the `src` path inside the private mount namespace, with an empty dataset cache and no `scripts/lerobot_conversion/.venv`.
+- DROID rewrote the tracked `demo_data/droid_sample/meta/stats.json` again (restored with `git checkout`); `git status --porcelain` in the clone was empty before the commit except the intended files.
+
+### Deferral `torch-2.10-rocm7.1-hipblaslt-bf16-gemm-host-stall` on ROCm 10.2
+
+Does not reproduce with torch 2.15.0+rocm10.2.0 on this partition. `python bmm_repro3.py <backend>` (the porter's script, copied from the port job's `agent_space`: times `x @ W`, `torch.addmm(b, x, W)`, `F.linear(x, W.t().contiguous())` in bf16 for (m,k,n) = (41,1024,1536), (40,1536,1536), (64,1024,1536), (41,1024,1024), (256,1024,1536), 3 calls after 1 warmup):
+
+- default (hipBLASLt, `_BlasBackend.Cublaslt`): mm 0.03-0.06 ms, addmm 0.03 ms, linear 0.04-0.09 ms; process wall 3.7 s.
+- `cublas` (rocBLAS): mm 0.01-0.04 ms, addmm 0.02-0.05 ms, linear 0.02-0.08 ms; 2.8 s.
+- `cublaslt`: mm 0.02-0.06 ms, addmm 0.02-0.03 ms, linear 0.04-0.10 ms; 3.4 s.
+- The commit's one-liner (100 calls of bf16 `x[41,1024] @ W[1024,1536]`): 0.020 ms per call, twice. A 22-way bf16 `torch.bmm` of `[22,41,1024] x [22,1024,1536]` (the action head's `CategorySpecificLinear` shape): 0.085 ms per call over 100 calls.
+- Versus 2.10.0+rocm7.1: 520-600 ms per call. The action head (79.4 -> 74.5 ms eager) confirms it end to end. The deferral is left open: closing it is jeff's call.
+
+### For jeff
+
+1. Push `239ab93` to `prep/n1.7-rewrite3` (command above), then the usual `--force-with-lease` publish on 2a8b182.
+2. torchcodec: I pinned PyPI `torchcodec==0.13.0` (CPU build on the torch stable ABI, documented for torch >= 2.11, no CUDA libraries) instead of building one from source against torch 2.15; every newer PyPI wheel links CUDA 13 and does not load on ROCm torch. If "built for that torch" meant a source build, the installer would need a source-build step (FFmpeg `-dev` packages, cmake, pybind11), like the flash-attn opt-in, and the lock could not pin it. Not done; your call.
+3. Docker: `rocm/dev-ubuntu-24.04:10.2.0-full` is labeled a ROCm user-space runtime image; whether it has `hipcc` for `GR00T_ROCM_FLASH_ATTN=1` is unverified, and the image is still unbuilt (no Docker on fleet jobs). The flash-attn opt-in was not built in this round either.
+4. The GPU extras cover 11 arches; gfx908, gfx1010-gfx1036 (except gfx1030), gfx1103, gfx1152/1153 and gfx1250 exist on AMD's index and can be added as one line each plus a source line.
+5. The deferral does not reproduce on ROCm 10.2 (above); whether to close it is yours.
