@@ -2765,3 +2765,55 @@ All 10 reference cases have the H100 set counts. Pair errors match H100 to three
 - Findings: none beyond the expected HighDim/1. Records note: the "Validation 2026-12-04 (linux-gfx90a at 0ef70fc6d)" section above is cut off after its cmake lines, and its build and test text appears interleaved into the gfx1100 section that follows (a union-merge artifact); left as is.
 
 Verdict: completed at 5b6b36615 on linux-gfx90a.
+
+## CUDA no-regression compile at 5b6b3661 (job-local nvcc 12.8, 2026-12-05)
+
+CUDA compile check of fix round `moat-fix-7509` at 5b6b36615441720250359ee83a531c674532f402 (review-passed, HIP-validated) against the published head of isl-org/Open3D#7509, bee3129d781a008015e6d70afd98b85789270c10 (`moat-port`; both refs confirmed with `git ls-remote` at the start). Evidence job on the linux-gfx942 fleet host (the mi355 nvcc host was unavailable): not a pipeline role, so no lock, stage or platform state changed, and nothing was pushed to the fork. No NVIDIA GPU, so compile and link only for sm_80; nothing ran. This covers the whole round bee3129d7..5b6b36615 (SlabHash, NPP, DLPack, PyTorch ops, the KNN warpFence fix, the new `NNSParityTest.KnnSearchTiledParityCPU` test, test_knn_search.py), which also settles the nvcc checks owed from 0ef70fc6d and b4c29e844.
+
+Result: PASS. There is no error, FAILED edge or warning at the head that the baseline does not have, in either configuration, and the PTX of all 52 CUDA translation units (27 core and 25 PyTorch ops) is identical between the two trees. No port regression on the CUDA path, so there is no fix to propose.
+
+### Toolchain (job-local, nothing system-wide)
+- CUDA 12.8.1 runfile `cuda_12.8.1_570.124.06_linux.run` (md5 e281945bf4ea42788db29457ebc1e6ae, matches NVIDIA's md5sum.txt), installed with `--silent --toolkit --toolkitpath=<job>/cuda --no-man-page --override --tmpdir=<job>/tmp`; `nvcc --version`: `release 12.8, V12.8.93`. /usr/local has no cuda directory before or after.
+- PyTorch `torch==2.11.0+cu128` (the newest on https://download.pytorch.org/whl/cu128) in the job venv via `"$FLEET_VENV/bin/pip"`; `torch.version.cuda` 12.8, `_GLIBCXX_USE_CXX11_ABI` True. Configure: `PyTorch: CUDA nvcc is: <job>/cuda/bin/nvcc`, `PyTorch version: 2.11.0+cu128`, `Building PyTorch ops with CUDA`. Torch prints its usual "not compatible with CMAKE_CUDA_ARCHITECTURES" warning on both trees and adds `-gencode arch=compute_80,code={sm_80,compute_80}` to the ops' TUs.
+- GCC 13.3.0, CMake 3.31.6 and Ninja 1.13.0 from the venv, no ccache. Python 3.11.17.
+- The image has no EGL/libOpenGL/GLU/Xrandr/Wayland development files. Both trees fail the same way without them: configure stops at `find_package(OpenGL COMPONENTS EGL REQUIRED)` (cpp/open3d/CMakeLists.txt:184), and after that glew.c misses `GL/glu.h` and the bundled GLFW 3.4 stops on `wayland-scanner` and `RandR headers not found`. They were provided job-locally: `apt-get download` of libegl1 libegl-dev libopengl0 libopengl-dev libgl-dev libglx-dev libgles-dev libgles1 libgles2 libx11-dev libglu1-mesa(-dev) libwayland-bin libwayland-dev wayland-protocols libxkbcommon-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev and their runtime libraries (plus a few already-installed -dev packages), extracted with `dpkg-deb -x` into `<job>/sysprefix`. Dangling `.so` links were pointed at the image's /usr/lib copies and the .pc prefixes rewritten. The build environment adds that prefix through `CMAKE_PREFIX_PATH` (also in the environment, which the GLFW ExternalProject needs), `CPATH`, `LIBRARY_PATH`, `PKG_CONFIG_PATH` and `PATH`. Identical for both trees.
+
+### Commands
+Separate full clones, both 8-character names so the paths are the same length: `git clone --filter=blob:none https://github.com/AMD-Ecosystem/Open3D.git src-head` (fetched `moat-fix-7509`, checked out 5b6b36615) and `src-base` (checked out bee3129d7). The script was run for each tree and configuration, head and base concurrently at `-j 32` each, wrapped in `utils/timeit.sh Open3D compile`:
+```
+export PATH=$JOB/cuda/bin:$FLEET_VENV/bin:$JOB/sysprefix/usr/bin:$PATH CUDAToolkit_ROOT=$JOB/cuda CUDA_HOME=$JOB/cuda
+export PKG_CONFIG_PATH=$JOB/sysprefix/usr/lib/x86_64-linux-gnu/pkgconfig:$JOB/sysprefix/usr/share/pkgconfig
+export CMAKE_PREFIX_PATH=$JOB/sysprefix/usr CPATH=$JOB/sysprefix/usr/include LIBRARY_PATH=$JOB/sysprefix/usr/lib/x86_64-linux-gnu
+cmake -S src-$t -B b-$t-$cfg -G Ninja \
+  -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_COMPILER=$JOB/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DCUDAToolkit_ROOT=$JOB/cuda -DCMAKE_PREFIX_PATH=$JOB/sysprefix/usr \
+  -DBUILD_SHARED_LIBS=OFF \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF \
+  -DBUILD_UNIT_TESTS=ON -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF \
+  -DBUNDLE_OPEN3D_ML=OFF -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build b-$t-$cfg -j 32 -- -k 0
+# cfg=static as above; cfg=shared is the same with -DBUILD_SHARED_LIBS=ON (upstream's default)
+```
+The default target builds `bin/tests`, the pybind module and `open3d_torch_ops`.
+
+### Results
+| | head 5b6b36615 | base bee3129d7 |
+|---|---|---|
+| configure (both configs) | rc=0, `CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0` | same |
+| static: build | rc=0, 0 FAILED, 330 s | rc=0, 0 FAILED, 329 s |
+| static: CUDA objects | 52 (identical list) | 52 |
+| static: artifacts | bin/tests 883008536 B, pybind 844283136 B, open3d_torch_ops.so 693537576 B | bin/tests 882985072 B, pybind and torch ops the same sizes |
+| static: `cuobjdump --list-elf` lines | bin/tests 2885, torch ops 2788 | 2885, 2788 |
+| shared: build | rc=1: libOpen3D.so.0.20.0, pybind and open3d_torch_ops.so link; 8 FAILED | rc=1, the identical 8 FAILED |
+| compiler errors | none (static); shared only the link errors below | same |
+| warnings in `cpp/` | 0 | 0 |
+
+- Shared FAILED edges, identical on both trees and as recorded at dfcc69222 and bee3129d7: `bin/tests`, ConvertPointCloud, GLInfo, ManuallyAlignPointCloud, ManuallyCropGeometry, MergeMesh, ViewGeometry, OfflineReconstruction. Cause: 652 `undefined reference to SSL_*/X509_*` and `hidden symbol ... is referenced by DSO` lines in each log (upstream's shared default with bundled BoringSSL/curl, not the port).
+- Warnings: the sorted unique `warning` lines (22 static, 23 shared) are identical between head and base after path and step-counter normalization (scripts/cmp.sh). They are all CMake deprecation/dev notices and 3rdparty code: assimp's draco `-Warray-bounds` in stl_algobase.h (4 lines per log) plus `-Wsign-compare`/`-Wrange-loop-construct`, and jsoncpp's deprecated `Reader`. No warning is new at the head.
+- The new test compiles for CUDA: `nm -C bin/tests | grep -c KnnSearchTiledParityCPU` gives 26 at the head and 0 at the base. The bin/tests size difference (23464 bytes) is that test.
+- Device code: for each of the 52 `.cu.o` edges in the static build, the ninja compile command was rerun with `--ptx -arch=compute_80` (the -gencode/--generate-code, -MD/-MF/-o/-c arguments removed). Absolute src/build paths, the path-derived `_INTERNAL_<hex>_`, `_GLOBAL__N__<hex>_` and `_cu_<hex>` symbol hashes and PTX comment lines were normalized. **PTX identical 52/52**, including KnnSearchOps.cu and the BlockSelect/L2Select TUs (the warpFence change is inside `#if defined(USE_HIP)`), CreateCUDAHashBackend/SlabNodeManager (the Slab macros' CUDA branch is upstream's `__ballot_sync`/`__shfl_sync` with CUDA's default width 32 spelled out), the ContinuousConv/SparseConv kernel TUs (`unsigned int mask` -> `auto mask`) and every GemmCUDA.h (CUTLASS) user among the ops. The NPP path at the head builds upstream's NPPImage.cpp, which matches bee3129d7 byte for byte, against the toolkit's NPP.
+- Untracked files in both clones after configure: only the generated docs/dev_wheels.rst and docs/sycl.rst.
+
+Scripts and logs (container-local, job directory): scripts/build.sh, scripts/cmp.sh, scripts/ptx.py; work/cfg-*-{static,shared}.log, work/build-*-{static,shared}.log.
