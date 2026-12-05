@@ -7,3 +7,5 @@
 {"kind":"phase","ts":"2026-12-05T02:02:32Z","phase":"compile","seconds":3475.696,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/scripts/wheel.sh 3.12 /var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/venv/wheel-build-cp312/bin/python /var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/build/wheel-src-cc1891"}
 {"kind":"phase","ts":"2026-12-05T02:03:19Z","phase":"compile","seconds":3478.169,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/scripts/wheel.sh 3.10 /var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/venv/wheel-build-cp310/bin/python /var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/build/wheel-src-cc1891"}
 {"kind":"session","ts":"2026-12-05T02:08:15Z","epoch":1796436495.611995,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T02:11:41Z","epoch":1796436701.695307,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T02:16:03Z","epoch":1796436963.007043,"event":"end","platform":"linux-gfx942"}
