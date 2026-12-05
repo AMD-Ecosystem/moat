@@ -226,3 +226,7 @@ Scope: `git diff mirror-v0.19...bdef74a2` (first review of this line). Replay pa
 
 - The two questions in item 1.
 - Still open from the porter round: licence files in the artifacts. The SDK archive redistributes ROCm runtime libraries (HIP, comgr, HSA runtime, libdrm, numactl, zstd, xz, bzip2, elfutils builds) and includes no licence file at all; the wheel omits LC's BSD-3 licence. This needs a ruling before any asset is published.
+
+## Ruling 2026-12-04: license files per artifact
+
+jeff, 2026-12-04: the psz wheel carries cuSZ's `LICENSE` plus LC's license as `LICENSE-LC` (both BSD-3-Clause; renamed so they do not collide). The C++ SDK archive carries both of those plus a `licenses/` folder with the license file of every bundled ROCm component and the ROCm SDK's `NOTICES.txt`, the same layout as mumax3-3.12's archives.
