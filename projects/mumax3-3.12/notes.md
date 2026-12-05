@@ -488,3 +488,54 @@ log "checks"
 ALL= /work/check_artifacts.sh $W/out/*.tar.gz
 log "done"
 ```
+
+## CUDA no-regression compile at fbeec870 (job-local nvcc 12.8, 2026-12-05)
+
+Evidence job, not a pipeline role: no lock taken, no stage or platform state changed. The mi355 nvcc host was unavailable, so this ran on a ROCm host (no NVIDIA GPU; compile and link only) with a toolkit installed inside the job directory. Verdict: **no CUDA-path regression**. Head `fbeec870` (`release/3.12.amd0`) and baseline `49fbeb0b` (`mirror-v3.12` tip = tag `v3.12`) configure, compile and link identically with the same toolkit, flags and dependencies; no error and no warning is new at the head. Nothing to fix.
+
+Toolchain (all job-local, separate clones `<job dir>/head` and `<job dir>/base`, separate `GOPATH`/`GOCACHE` per clone):
+
+- CUDA 12.8 Update 1 runfile `cuda_12.8.1_570.124.06_linux.run`, `sh <runfile> --silent --toolkit --toolkitpath=<job dir>/cuda --no-man-page --override --tmpdir=<job dir>/tmp`; `nvcc --version`: release 12.8, V12.8.93. cuFFT `libcufft.so.11`, cuRAND `libcurand.so.10`, driver stub `lib64/stubs/libcuda.so`.
+- Go 1.22.12 (go.dev tarball, sha256 `4fa4f869...4d34`), `GOTOOLCHAIN=local`; host gcc 13.3.0 (Ubuntu 24.04) as nvcc's `-ccbin` (the Makefile default `/usr/bin/gcc`).
+
+### Upstream CUDA build (regenerate PTX for sm_80, then go install)
+
+```
+export CUDA_HOME=<job dir>/cuda CUDA_CC=80 PATH=<job dir>/tools/go/bin:$CUDA_HOME/bin:$PATH
+export CGO_CFLAGS="-I$CUDA_HOME/include" CGO_LDFLAGS="-L$CUDA_HOME/lib64 -L$CUDA_HOME/lib64/stubs"
+cd cuda && make realclean && make wrappers      # 64 x nvcc -std=c++03 -ccbin=/usr/bin/gcc --compiler-options -Werror --compiler-options -Wall -Xptxas -O3 -ptx -arch=compute_80 -code=sm_80
+cd .. && go install -v github.com/mumax/3/...
+go vet ./...
+```
+
+| | baseline v3.12 | head fbeec870 |
+|---|---|---|
+| `make wrappers` (64 kernels, nvcc + cuda2go) | rc 0, no warnings | rc 0, no warnings |
+| `go install github.com/mumax/3/...` (8 executables) | rc 0 | rc 0 |
+| `mumax3` NEEDED | `libcufft.so.11 libcurand.so.10 libcuda.so.1 libc.so.6` | same |
+| `go vet ./...` | 75 lines, rc 1 | same 75 findings |
+
+- The 64 generated `.ptx` files are byte-identical between the clones (`cmp`): the head's `#ifdef __HIP_PLATFORM_AMD__` branches in `cuda/reduce.h` and `cuda/atomicf.h` leave the nvcc preprocessing unchanged, and `cuda/cuComplex.h` (the HIP shim) is not on nvcc's include path (the CUDA rule passes no `-I.`; the kernels use `#include <cuComplex.h>`).
+- The 65 regenerated `*_wrapper.go` differ between the clones only by the head's leading `//go:build !hip` line and blank line; the head's `cuda2go -backend=cuda` emits the tag, so a regenerated CUDA wrapper still stays out of a `-tags hip` build.
+- `go vet`: identical findings after normalizing line numbers (every head offset is +2 from the added build tag); all pre-existing upstream findings (unsafe.Pointer in `cuda/cu`, `cuda/cufft`, `cuda/curand`, printf/unkeyed-field notes elsewhere).
+- Undefined dynamic symbols of the packaged `mumax3` (`nm -D | grep ' U '`) are identical between the clones (62 `cu*` entry points).
+
+### deploy/ and upstream's `deploy_linux.bash`
+
+- `git diff --stat mirror-v3.12 fbeec870 -- deploy/ Makefile`: only three new files, `deploy/AMD_REVISION`, `deploy/deploy_linux_hip.bash`, `deploy/deploy_windows_hip.ps1`; `deploy/deploy_linux.bash`, `deploy/deploy_windows.ps1` and the top-level `Makefile` are byte-identical to `v3.12`, and no Makefile or Go file reads `deploy/`.
+- Ran upstream's `deploy_linux.bash` from `deploy/` in each clone, with one line changed in a job copy: `export CUDA_HOME=/usr/local/cuda-${CUDAVERSION}` -> `export CUDA_HOME=<job dir>/cuda` (the script hard-codes the system path). `-lcuda` resolves through `LIBRARY_PATH=<job dir>/cuda/lib64/stubs`, since the script overwrites `CGO_LDFLAGS` without the stubs directory.
+
+```
+cd deploy && GOPATH=<job dir>/gopath-dep-<clone> LIBRARY_PATH=<job dir>/cuda/lib64/stubs bash <job copy of deploy_linux.bash> 12.8 80
+```
+
+Both clones: rc 0, ran through packaging, `build/mumax3.12_linux_cuda12.8.tar.gz` holds `mumax3`, `mumax3-convert`, `mumax3-server`, `LICENSE`, `lib/libcufft.so.11`, `lib/libcurand.so.10`; RUNPATH `$ORIGIN/lib`. A serial copy (`make -j 4` -> `make`) also passes in both.
+- Upstream race (baseline too, not the port): the first run of the script in each clone, with both clones building at once on a cold cache, failed in `make -j 4` with `no PTX files for topologicalcharge-lattice.cu`. The `%_wrapper.go` rule's `rm -f $(basename $<)*.ptx` for `topologicalcharge.cu` deletes `topologicalcharge-lattice_80.ptx` that a parallel job just made (`hopf*` names do not collide this way). Identical in both clones; the rerun passed in both. Nothing for the port to change.
+
+### Host side effect (fixed in this job)
+
+NVIDIA's runfile creates the `/usr/local/cuda` symlink even with `--toolkit --toolkitpath=...` when `/usr/local` is writable (`/tmp/cuda-installer.log`: `[INFO]: Overwriting symlink`). This job's install and a concurrent CUDA job's install on the same host both made it (it ended up pointing at the other job's toolkit), and the upstream `cgoflags.go` files search `/usr/local/cuda` by default, as CMake's CUDA detection does. The symlink was removed (`rm /usr/local/cuda`, the link only) before any build here; no `/usr/local/cuda-12.8` or `ld.so.conf.d` entry was created. All builds above use explicit job paths.
+
+## Lesson for moat-porting: the CUDA runfile's --toolkitpath still creates /usr/local/cuda
+
+A job-local CUDA toolkit from NVIDIA's runfile (`--silent --toolkit --toolkitpath=<dir>`) is not fully job-local: when `/usr/local` is writable the installer also points `/usr/local/cuda` at `<dir>`, which turns CUDA on in every other job's auto-detecting build on the host (CMake, cgo defaults that search `/usr/local/cuda`). After the install, check `ls -l /usr/local/cuda` and remove the link if it is new; two concurrent installs leave it pointing at whichever finished last. A conda-forge prefix or NVIDIA's pip wheels avoid it.
