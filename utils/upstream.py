@@ -1596,7 +1596,7 @@ def base_conflict(name, d, tip):
         # A release line has no upstream PR by construction. What its rounds
         # must keep merging with is upstream's release branch -- the branch the
         # pristine mirror copies, under the same name.
-        base_ref = d.get("fork_default_branch") or "main"
+        src_ref, base_ref = moatlib.upstream_source(d)
         source, up = d.get("upstream_url") or "", d.get("upstream_url") or "?"
     else:
         m = re.search(r"github\.com/([^/]+/[^/]+)/pull/(\d+)", d.get("pr_url") or "")
@@ -1608,8 +1608,9 @@ def base_conflict(name, d, tip):
         if not base_ref:
             return ("unknown", f"cannot read the base branch of {up}#{num}")
         source = f"https://github.com/{up}"
+        src_ref = f"refs/heads/{base_ref}"
     f = _run(["git", "-C", str(clone), "fetch", source,
-                        f"+refs/heads/{base_ref}:refs/moat/base"],
+                        f"+{src_ref}:refs/moat/base"],
                        capture_output=True, text=True, timeout=120)
     if f.returncode:
         return ("unknown", f"cannot fetch {base_ref} from {up}")
@@ -2337,6 +2338,8 @@ def drift_status(name, d):
     (merges clean, but upstream touched files the port also changed), "behind"
     (upstream moved, nothing the port changed), "current", or "unknown" (the
     probe could not run -- which is an answer, never silence)."""
+    sys.path.insert(0, str(TOOLS_ROOT / "utils"))
+    import moatlib
     up_url, fork_url = d.get("upstream_url"), d.get("fork_url")
     base = d.get("fork_default_branch") or "main"
     branch = d.get("fork_branch") or "moat-port"
@@ -2348,10 +2351,14 @@ def drift_status(name, d):
         return _run(["git", "-C", str(repo), *a],
                               capture_output=True, text=True, timeout=timeout)
 
-    for remote, ref, local in (("upstream", base, "refs/drift/base"),
-                               ("fork", branch, "refs/drift/port")):
+    # A release line that follows an upstream TAG fetches the tag; the fork's
+    # mirror is still the branch named `base`.
+    up_ref = (moatlib.upstream_source(d)[0] if moatlib.release_line(d)
+              else f"refs/heads/{base}")
+    for remote, ref, local in (("upstream", up_ref, "refs/drift/base"),
+                               ("fork", f"refs/heads/{branch}", "refs/drift/port")):
         f = git("fetch", "-q", "--filter=blob:none", remote,
-                f"+refs/heads/{ref}:{local}", timeout=300)
+                f"+{ref}:{local}", timeout=300)
         if f.returncode:
             return ("unknown", {"why": f"cannot fetch {ref} from the {remote} "
                                        f"({(f.stderr or '').strip()[:60]})"})
@@ -2359,7 +2366,7 @@ def drift_status(name, d):
     if not mb:
         return ("unknown", {"why": f"no merge base between {base} and {branch}"})
     info = {"base": base, "branch": branch, "merge_base": mb,
-            "base_tip": git("rev-parse", "refs/drift/base").stdout.strip(),
+            "base_tip": git("rev-parse", "refs/drift/base^{commit}").stdout.strip(),
             "port_tip": git("rev-parse", "refs/drift/port").stdout.strip(),
             "behind": int(git("rev-list", "--count",
                               f"{mb}..refs/drift/base").stdout.strip() or 0)}
@@ -2402,6 +2409,31 @@ def drift_status(name, d):
     return ("overlap" if info["overlap"] else "behind", info)
 
 
+def newer_patch_tags(d):
+    """Upstream tags in the same release series as a tag-following release
+    line's `upstream_tag`, newer than it (v0.19.0 -> v0.19.1, v3.12 -> v3.12.1),
+    highest first. A fixed tag never drifts, so this is how its patch releases
+    are noticed. Empty for a line that follows a branch, and when unreadable."""
+    tag = d.get("upstream_tag")
+    m = re.fullmatch(r"(v?)(\d+)\.(\d+)((?:\.\d+)*)", tag or "")
+    if not m:
+        return []
+    r = _run(["git", "ls-remote", "--tags", "--refs", d.get("upstream_url") or ""],
+             capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        return []
+    key = lambda t: tuple(int(x) for x in re.findall(r"\d+", t))
+    cur = key(tag)
+    out = []
+    for line in r.stdout.splitlines():
+        t = line.split("refs/tags/", 1)[-1].strip()
+        n = re.fullmatch(rf"{re.escape(m.group(1))}{m.group(2)}\.{m.group(3)}"
+                         rf"(?:\.\d+)*", t)
+        if n and key(t) > cur:
+            out.append(t)
+    return sorted(out, key=key, reverse=True)
+
+
 def report_drift(apply=False):
     sys.path.insert(0, str(TOOLS_ROOT / "utils"))
     import moatlib
@@ -2433,6 +2465,11 @@ def report_drift(apply=False):
         else:
             print(f"  CURRENT    {name:26} the port branch contains upstream "
                   f"{info['base']}'s tip")
+        newer = newer_patch_tags(d)
+        if newer:
+            print(f"  NEWTAG     {name:26} upstream tagged {', '.join(newer[:3])} "
+                  f"after {d.get('upstream_tag')} -- a patch release: a person "
+                  f"rules `moatlib.py set-upstream-tag`, then a sync round")
         fix = d.get("fix")
         if fix:
             print(f"  {'':10} {'':26} sync round already in flight on "

@@ -386,6 +386,21 @@ def build():
                     "reason": {"type": "string"},
                 },
             },
+            # A release line whose upstream cuts releases only as tags: the
+            # pristine mirror fork_default_branch copies this tag's history
+            # (moatlib.upstream_source), and the ruling records who set it.
+            "upstream_tag": {"type": ["string", "null"], "minLength": 1},
+            "upstream_tag_ruling": {
+                "type": ["object", "null"],
+                "required": ["tag", "by", "at"],
+                "properties": {
+                    "tag": {"type": "string", "minLength": 1},
+                    "previous": {"type": ["string", "null"]},
+                    "by": {"type": "string", "minLength": 1},
+                    "at": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+            },
             # A person's ruling on how the port is delivered when it is not an
             # upstream PR. fork-release makes the project a release line: the
             # review PR runs from fork_branch into the pristine mirror
