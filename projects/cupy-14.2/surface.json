@@ -294,7 +294,148 @@
       "where": "Windows laptop CUDA 12.8 toolkit"
     }
   ],
-  "covered": [],
+  "covered": [
+    {
+      "id": "build:win32-rocm-root",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "build:win32-hip-host-compiler-clang-cl",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "build:win32-hip-device-compiler-hipcc",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "build:win32-hip-library-set",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "build:win32-hip-header-portability",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "build:win32-hipcc-unquoted-args",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "build:win32-depends-json-inplace-editable",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:roctx-roctracer-noop",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:softlink-self-exports",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:hiprtc-dll-name (hiprtc0717.dll on 10.2)",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:runtime-hipcc-path-and-arch",
+      "evidence": "replayed (a331ca0c0); the Linux hipcc path is exercised by every kernel compile in the gfx942 suite and the clean-venv wheel smoke"
+    },
+    {
+      "id": "runtime:hiprtc-relative-program-name",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:win32-hip-dll-directory",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:hiprtc-msvc-stl-helpers",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "docs:install-rocm-windows-source-build",
+      "evidence": "replayed onto v14.2.0 in release/14.2.0.amd0 (cc1891cc3), patch-id identical to the dev line; Windows-only code, so on linux-gfx942 only build and import are exercised; Windows run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:R1-skip-cuda-dll-setup-on-hip (cuda.pathfinder import at the tag)",
+      "evidence": "implemented 08d71df6d; Windows-only branch, run owed to the laptop stage"
+    },
+    {
+      "id": "runtime:R2-rocm-root-from-pip-sdk (Linux + Windows, no devel)",
+      "evidence": "implemented 787f325dd + 393022994 (-nogpulib probe); linux-gfx942 clean-venv wheel installs (cp312, cp310) find the root with no ROCM_HOME, venv not activated; core-only root found but kernels need rocThrust headers from devel (notes Finding 2, open question 3)"
+    },
+    {
+      "id": "runtime:R3-preload-rocm-libraries-from-pip-sdk (Linux preload, Windows core+libraries DLL dirs)",
+      "evidence": "implemented b33221117 + 2a1edfad9 (clang resource dirs left out of the hiprtc -I list); linux-gfx942: /proc/self/maps shows every ROCm library from the venv packages; full suite with preload equals the baseline; Windows branch owed to the laptop stage"
+    },
+    {
+      "id": "packaging:R4-version-14.2.0+rocm10.2.0",
+      "evidence": "implemented 1bdb31dff; wheel METADATA Version 14.2.0+rocm10.2.0"
+    },
+    {
+      "id": "packaging:R4-requires-dist-rocm[libraries,device]>=10.2,<10.3 + marker",
+      "evidence": "implemented 1bdb31dff; wheel METADATA Requires-Dist rocm[device,libraries]<10.3,>=10.2 and _rocm_sdk.json; extras pending open question 3 (notes)"
+    },
+    {
+      "id": "packaging:R4-duplicate-install-known-name cupy-rocm-10-2",
+      "evidence": "implemented 1bdb31dff"
+    },
+    {
+      "id": "docs:R5-install-rocm-10.2-wheels",
+      "evidence": "implemented 2487b7dd7, corrected cc1891cc3 to the validated install command (rocm[devel,device-<gfx>])"
+    },
+    {
+      "id": "extension:cuda (runtime, driver, hipblas, hiprand, hipsparse, hiprtc, hipfft, rocsolver, roctx, _core/*)",
+      "evidence": "built on linux-gfx942 (gfx942 dev build and 25-target wheels); full suite equal to or better than v14.2.0"
+    },
+    {
+      "id": "extension:cub (cupy/cuda/cupy_cub.cu)",
+      "evidence": "built on linux-gfx942 (gfx942 dev build and 25-target wheels); full suite equal to or better than v14.2.0"
+    },
+    {
+      "id": "extension:thrust (cupy/cuda/cupy_thrust.cu)",
+      "evidence": "built on linux-gfx942 (gfx942 dev build and 25-target wheels); full suite equal to or better than v14.2.0"
+    },
+    {
+      "id": "extension:random (cupy/random/cupy_distributions.cu)",
+      "evidence": "built on linux-gfx942 (gfx942 dev build and 25-target wheels); full suite equal to or better than v14.2.0"
+    },
+    {
+      "id": "extension:dlpack",
+      "evidence": "built on linux-gfx942 (gfx942 dev build and 25-target wheels); full suite equal to or better than v14.2.0"
+    },
+    {
+      "id": "extension:nccl (RCCL, Linux only)",
+      "evidence": "built on linux-gfx942 (gfx942 dev build and 25-target wheels); full suite equal to or better than v14.2.0"
+    },
+    {
+      "id": "release:cupy-release-tools rocm-10.2 Linux config (manylinux_2_28, pip SDK builder)",
+      "evidence": "patch in notes-release-tools.md (dist_config, dist, dist_utils, build-wrapper, Dockerfile.rocm-sdk, native_build.py); used for the cp312/cp310 test wheels"
+    },
+    {
+      "id": "release:all-target device code (25 Linux / 22 Windows, offload-compress)",
+      "evidence": "Linux: all 25 targets compile, CCOB-compressed fatbins (cp312/cp310 wheels at cc1891cc3); Windows 22-target build owed with the Windows wheels"
+    },
+    {
+      "id": "release:wheel-artifact validation per gate (clean venv, no devel, no env)",
+      "evidence": "linux-gfx942: cp312 and cp310 test wheels install and pass the smoke in clean venvs with no ROCM_HOME/LD_LIBRARY_PATH; they need rocm[devel] and an explicit device package (notes Findings 2 and 3); release-asset validation on every gate owed"
+    },
+    {
+      "id": "release:release-tests from cupy-release-tools",
+      "evidence": "release-tests/common + sparse: 9 passed against the clean-venv cp312 wheel on gfx942"
+    },
+    {
+      "id": "test:cupy_tests (all subdirectories, Linux baseline vs v14.2.0)",
+      "evidence": "linux-gfx942 2a1edfad9 vs v14.2.0, ROCm 10.2: no new failure, 159 fixed (notes); wave32 owed to its validator"
+    },
+    {
+      "id": "test:cupyx_tests (all subdirectories incl. scipy_tests, Linux baseline vs v14.2.0)",
+      "evidence": "linux-gfx942 2a1edfad9 vs v14.2.0, ROCm 10.2: no new failure, 159 fixed (notes); wave32 owed to its validator"
+    },
+    {
+      "id": "test:install_tests + import_tests (non-GPU)",
+      "evidence": "13 passed, 1 skipped on both trees (linux-gfx942)"
+    }
+  ],
   "scoped_out": [
     {
       "id": "devline:4ccded519 (as_mdspan friend __device__)",
@@ -313,6 +454,31 @@
       "reason": "upstream's cupy sdist already serves source builds; the ruling is wheels"
     }
   ],
-  "owed": [],
+  "owed": [
+    {
+      "id": "release:cupy-release-tools rocm-10.2 Windows config",
+      "reason": "not written yet; requirements listed in notes-release-tools.md"
+    },
+    {
+      "id": "release:linux wheels cp310-cp314 manylinux_2_28",
+      "reason": "test wheels only (built on Ubuntu 24.04, auditwheel floor manylinux_2_39); the five release wheels must be built in the manylinux_2_28 container"
+    },
+    {
+      "id": "release:windows wheels cp310-cp314 win_amd64",
+      "reason": "Windows stage (laptop, last)"
+    },
+    {
+      "id": "test:windows Ruling-3 stages ii-iv",
+      "reason": "Windows stage (laptop, last)"
+    },
+    {
+      "id": "validation:cuda-linux-nvcc-no-regression (v14.2.0 vs head)",
+      "reason": "needs nvcc (mi355 host); not run here"
+    },
+    {
+      "id": "validation:cuda-windows-no-regression (v14.2.0 vs head)",
+      "reason": "Windows stage (laptop, CUDA 12.8 toolkit)"
+    }
+  ],
   "removed_from_floor": []
 }
