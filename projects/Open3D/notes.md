@@ -2523,3 +2523,76 @@ for dim, n, k in [(8,300,1),(8,300,32),(8,300,33),(3,300,33),(3,300,64),(3,64,40
     pair = np.abs(((pts[idx].astype(np.float64) - pts[:, None, :])**2).sum(-1) - d2).max()
     print(dim, n, k, sets, pair)
 ```
+
+## Porter round 2026-12-05 (linux-gfx942): review 2026-12-05 findings 1-3, head 5b6b36615
+
+Fix round on `moat-fix-7509`, two new commits on b4c29e844, plain fast-forward push b4c29e844..5b6b36615. `moat-port` not pushed (still bee3129d7); no `--merge-fix`, `--fix-review` or gh write. The review-PR thread replies the porter role asks for (step 9) were not posted: this job was told to make no gh writes. They are owed with the next fix-review update.
+
+Commits:
+- `1b3ec65a4` `[ROCm] Use a wavefront-scoped warpFence in the KNN select kernels` (cpp/open3d/core/nns/kernel/DeviceDefs.cuh, cpp/tests/core/NearestNeighborSearch.cpp): finding 3.
+- `5b6b36615` `[ROCm] Limit the KnnSearch distance tolerance to float32` (python/test/ml_ops/test_knn_search.py): findings 1 and 2. The comment now reads "The GPU kernel computes the squared distance with fused multiply-adds, so on ROCm the float32 results may differ from the reference by up to 2 ulp." `l2_distance_rtol(ml, dtype)` returns 2 * float32 eps only for `dtype == np.float32` on a ROCm GPU; both call sites pass their dtype (test_knn_search's parameter, test_knn_search_batches' `np.float32`). The commit body corrects b4c29e844's GEMM explanation (FMA contraction on the brute-force path). The fix-review PR body and upstream reply must describe it the same way.
+
+### Finding 3: cause and fix
+- Cause: under HIP, `warpFence()` (DeviceDefs.cuh) was `__syncthreads()`. It is called in `BlockSelect`'s constructor, `mergeWarpQ` (twice) and `checkThreadQ`. `checkThreadQ` runs `mergeWarpQ` only when `__any_sync` fires for that wavefront, and the select loops (`for (; i < limit; i += blockDim.x) heap.add(...)` in L2Select.cuh `l2SelectMinK`, BlockSelect.cuh `blockSelect`/`blockSelectPair`) give wavefronts different iteration counts when `limit` is not a multiple of the block size. So wavefronts executed different numbers of block barriers, the barriers paired across wavefronts, and a wavefront could pass the `__syncthreads()` in `reduce()` and run `FinalBlockMerge` while another was still writing its warp queue. That explains both signatures: mismatched pairs at k >= 33 on one tile, and lost candidates across tiles. Neither the two-32-lane-group scheme nor `getLaneId()` was at fault. A 32-lane group never spans two wavefronts and the `__any_sync` is wave-wide, so both halves of a wave64 take the same branch.
+- Fix: `warpFence()` under `USE_HIP` = `__builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront"); __builtin_amdgcn_wave_barrier(); __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");`. This is what HIP's own `__syncwarp()` expands to (amd_warp_sync_functions.h); the builtins are spelled directly so the code does not depend on which ROCm versions ship `__syncwarp`. CUDA branch untouched (`__syncwarp()`). The comment above it is rewritten (the old one claimed the kernels were warp-convergent). On wave32 each group is a whole wavefront, so the same fence is correct there too. The defect was not wave64-specific in principle (mismatched block barriers across wave32 waves too), so gfx1100 should be rechecked with the probe or the new test at revalidation.
+- Not changed: `namedBarrierWait/Arrived` (also `__syncthreads()` under HIP) have no callers in the tree.
+
+### Probe on gfx942 (MI300X, HIP_VISIBLE_DEVICES=6, `ulimit -c 0`)
+agent_space/probe/probe.py is the reviewer's probe from "CUDA reference for review 2026-12-05 finding 3", run twice per case, plus two cases with 140000 points (2000 queries) that need two column tiles (tile_cols = 131072 for dim <= 32 on a GPU with more than 8 GB). The "before" build is 0ef70fc6d (an earlier job's install on this host, run read-only; the compiled code is identical at b4c29e844). The "after" build is this round's.
+| dim, n, k | before (two runs) | after (two runs, identical) | H100 upstream CUDA |
+|---|---|---|---|
+| 8, 300, 1 / 32 | 300/300 | 300/300 | 300/300 |
+| 8, 300, 33 | 138, 140/300; pair err 0.84 | 300/300, pair 1.43e-6 | 300/300, 1.43e-6 |
+| 3, 300, 33 | 175, 167/300 | 300/300, 7.14e-7 | 300/300, 7.14e-7 |
+| 3, 300, 64 | 128, 128/300 (different sets) | 300/300, 5.08e-7 | 300/300, 5.08e-7 |
+| 3, 64, 40 | 64/64 | 64/64 | 64/64 |
+| 3, 3000, 40 | 2117, 2103/3000 | 2999/3000, 6.51e-7 | 2999/3000, 6.51e-7 |
+| 8, 20000, 4 | 17287/20000 (sorted err 0.2) | 19999/20000, 1.93e-6 | 19999/20000, 1.93e-6 |
+| 3, 20000, 40 | 8769, 8905/20000 | 19995/20000, 6.55e-7 | 19995/20000, 6.55e-7 |
+| 33, 2000, 8 | 1755/2000 (sorted err 1.24) | 2000/2000, 8.28e-6 | 2000/2000, 8.28e-6 |
+| 8, 140000, 4 (2000 queries) | 1767, 1766/2000 | 2000/2000, 1.91e-6 | (not run) |
+| 8, 140000, 33 | 694, 687/2000 | 2000/2000, 2.0e-6 | (not run) |
+Every case of the reviewer's probe now matches the H100 result exactly: the same set counts and the same pair errors to three digits. The remaining non-matching sets are the same float32 k-th-neighbor ties CUDA shows.
+
+### New GPU test: `NNSParityTest.KnnSearchTiledParityCPU`
+cpp/tests/core/NearestNeighborSearch.cpp. Cases (points, queries, dim, k): (300,300,8,33), (300,300,8,64), (3000,3000,3,40), (2000,2000,33,8), (140000,500,8,4), (140000,500,8,33), uniform [0,1) points (mt19937 seed 7), queries are the first points. It checks the sorted distances against the CPU op (AllClose 1e-5/1e-5) and that each returned distance equals the exact distance to its returned index (IndexGet, AllClose 1e-5/1e-5). Runs on every non-CPU device of the parity suite. clang-format (18.1.3, `--style=file`) clean on the added lines.
+- After: passes, and 20/20 under `--gtest_repeat=20` (13 s).
+- Negative control (DeviceDefs.cuh reverted to b4c29e844, tests rebuilt): fails in all 6 cases (sorted distances differ in all 6; pair mismatch in the 4 cases with k >= 33 or one tile at dim 3).
+
+### `NNSParityTest.KnnSearchHighDimParityCPU/1`: re-attributed from evidence
+It still fails after the fix (valid_ratio 0.828; 0.834-0.836 before). Its k = 1 search runs `l2SelectMin1`, a separate kernel that does not use BlockSelect or warpFence. agent_space/probe/highdim.py takes the test's data shape (5000 x 33 points and 1000 queries at 100 + U(0,1); numpy RNG, since libstdc++'s float distribution is not reproduced) and, for k = 1, computes the share of queries whose nearest neighbor matches an exact float64 search, over 5 seeds:
+| seed | numpy float32 `|p|^2 - 2 q.p` (CPU, no GPU) | GPU op | CPU op |
+|---|---|---|---|
+| 0-4 | 0.821 / 0.826 / 0.861 / 0.827 / 0.848 | 0.827 / 0.845 / 0.842 / 0.825 / 0.832 | 1.000 |
+So the float32 expanded-distance formula reproduces the miss rate with no GPU at all: the failure is the formulation's cancellation at |p|^2 ~ 3.3e5, not this defect and not a port defect. The 2026-12-01 attribution stands, now on this evidence rather than assumption. The upstream reply's line about it may say this, but it still has no NVIDIA run of that exact test. The H100 dim-33 probe case had no offset, so running `KnnSearchHighDimParityCPU` with the CUDA build (or the probe with the offset) is what would make "an NVIDIA GPU fails it the same way" a measured statement.
+
+### Build and test (gfx942)
+Job venv: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'rocm-sdk-device-gfx942==10.2.0' 'torch[device-gfx942]==2.15.0+rocm10.2.0'`, python/requirements_build.txt, requirements.txt, requirements_test.txt, yapf, scipy, cmake==3.31.6, ninja, plus the `<R>/share/amd_smi` `.pth` (agent_space/venv.sh). Build agent_space/build.sh, wrapped in `utils/timeit.sh Open3D compile`:
+```
+R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
+cmake -S projects/Open3D/src -B agent_space/b -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
+  -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build agent_space/b -j 56 --target tests python-package -- -k 0
+```
+[991/991] rc 0, then incremental rebuilds rc 0. The binaries were built from the committed tree, with version string 0.20.0+b4c29e844 (configure-time). `git status --porcelain` after commit: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst. Every test run under `ulimit -c 0`, `timeout -s KILL`, wrapped in `utils/timeit.sh Open3D test`:
+| run | result |
+|---|---|
+| `bin/tests --gtest_filter='*NNS*:*NearestNeighbor*:*Knn*'` | 24 pass, 1 fail (HighDim/1, 0.828), CPU-param skips |
+| whole `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded'` (Dataset.* included, job-local HOME) | 1877 ran: 1848 pass, 28 skip (27 before plus the new test's CPU instance), 1 fail (`KnnSearchHighDimParityCPU/1`); 250 s |
+| `bin/tests --gtest_filter='*KnnSearchTiledParityCPU*/1' --gtest_repeat=20` | 20/20 |
+| `pytest --rootdir $T $T/ml_ops -p no:randomly -n 0 -q` (T = src/python/test) | **7358 passed, 114 skipped, 0 failed** (98 s) |
+| `pytest $T/core/test_nn.py` | 12 passed |
+
+Content checks: `jargon.py --port Open3D` shows only the 2 known 'fault-class' hits in published 73a209622 (it needs a local `main` branch at upstream/main in the clone). `prose.py` is clean on both commit bodies, and yapf is clean on test_knn_search.py.
+
+### Owed
+- CUDA compile check (nvcc) at 5b6b36615 on the mi355 host. The kernel change is inside `#if defined(USE_HIP)`, but the new C++ test compiles for CUDA builds too and has not been built with nvcc. It is still owed from 0ef70fc6d.
+- Revalidation on every platform at 5b6b36615. This is a compiled-code change (the select kernels), so no carry-forward: rebuild and rerun the C++ NNS tests (including KnnSearchTiledParityCPU) and ml_ops. On gfx1100 (wave32), also run the probe script recorded under "CUDA reference for review 2026-12-05 finding 3" (add `(8,140000,4)` and `(8,140000,33)` with the first 2000 points as queries for the multi-column-tile case): the old barrier pairing could race on wave32 as well.
+- Review of the delta b4c29e844..5b6b36615.
+
+## Lesson for cuda-to-rocm: a warp-local fence must not become `__syncthreads()`
+Reference: faults-wavefront.md (near "Intra-wave barrier divergence"). FAISS-derived select code (and similar warp-cooperative code) calls a `warpFence()`/`__syncwarp()` that only orders one warp's shared-memory accesses, often under per-warp control flow (`if (__any_sync(...)) merge();`) or in loops whose trip count differs between warps. Mapping it to `__syncthreads()` under HIP compiles and passes small tests, but warps then execute different numbers of block barriers. The barriers pair up across waves, and a later real block barrier no longer separates the phases it should, so results are wrong and vary from run to run, only for the inputs that make warps diverge (here k > 32, or long rows). Map it to a wavefront-scoped fence plus wave barrier (`__builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront"); __builtin_amdgcn_wave_barrier(); __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");`, which is what HIP's `__syncwarp()` expands to). This is correct on wave32 and wave64 as long as a logical warp never spans two wavefronts. Detection: a result that changes between identical runs while `AMD_SERIALIZE_KERNEL=3` changes nothing points inside a kernel; grep the compat layer for any warp-level primitive defined as `__syncthreads()`.

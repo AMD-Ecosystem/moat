@@ -7,8 +7,8 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-05T00:52:00Z",
-  "head_sha": "b4c29e8444e6221f1ccd2e3f099c08b075da0264",
+  "updated_at": "2026-12-05T01:13:45Z",
+  "head_sha": "5b6b36615441720250359ee83a531c674532f402",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
   "pr_number": 7509,
@@ -16,7 +16,7 @@
   "waivers": {},
   "license_spdx": "MIT",
   "upstream_repo_id": 75413130,
-  "stage": "porting",
+  "stage": "ported",
   "platforms": {
     "linux-gfx1100": {
       "state": "validation-failed",
@@ -129,7 +129,7 @@
       "failed_sha": null,
       "started_at": "2026-12-04T21:15:36Z",
       "completed_at": null,
-      "updated_at": "2026-12-05T00:52:00Z",
+      "updated_at": "2026-12-05T01:13:45Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -220,8 +220,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-05T00:37:45Z",
-    "at": "2026-12-05T00:45:29Z"
+    "since": "2026-12-05T00:52:00Z",
+    "at": "2026-12-05T01:13:45Z"
   },
   "reviewed_sha": "0ef70fc6d64a41f2a3badf718d5476c39bf1b193",
   "pr_approval": {
@@ -232,9 +232,5 @@
     "review_pr": "https://github.com/AMD-Ecosystem/Open3D/pull/1"
   },
   "fix_merged_at": "2026-12-04T18:10:25Z",
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-05T00:52:00Z",
-    "holder": "08f449698ead"
-  }
+  "porting": null
 }
