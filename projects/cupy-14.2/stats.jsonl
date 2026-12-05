@@ -9,3 +9,8 @@
 {"kind":"session","ts":"2026-12-05T02:08:15Z","epoch":1796436495.611995,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-05T02:11:41Z","epoch":1796436701.695307,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-05T02:16:03Z","epoch":1796436963.007043,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T02:20:21Z","epoch":1796437221.09609,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-05T02:33:29Z","phase":"compile","seconds":220.972,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/scripts/sysbuild.sh 5c5da4026 new"}
+{"kind":"phase","ts":"2026-12-05T02:37:08Z","phase":"compile","seconds":219.166,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/scripts/sysbuild.sh cc1891cc3 old"}
+{"kind":"phase","ts":"2026-12-05T03:24:54Z","phase":"compile","seconds":3388.055,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/scripts/wheel.sh 3.12 /var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/venv/sub/b312/bin/python /var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/build/wheel-src"}
+{"kind":"session","ts":"2026-12-05T03:30:02Z","epoch":1796441402.472247,"event":"end","platform":"linux-gfx942"}

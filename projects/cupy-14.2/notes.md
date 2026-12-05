@@ -192,3 +192,77 @@ Checked independently:
 - `hipconfig` expands devel on first use (see item 3); `rocm_sdk.find_libraries` skips libraries with no Windows DLL pattern (roctx64, roctracer64, rccl), so R3's Windows branch does not raise on them.
 
 Not findings, for the validators: `2a1edfad9`'s clang-resource-dir filter and `393022994`'s `-nogpulib` also apply to the Windows dev-line path (backslash paths handled at `_environment.py:681`) and are untested there; the laptop run covers them.
+
+## Porter 2026-12-05, round 2 (linux-gfx942, porter): review items 1-5
+
+Host as in round 1 (MI300X gfx942, `HIP_VISIBLE_DEVICES=2`), new job venv with `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942==10.2.0` (HIP 7.17.26434), devel expanded with `rocm-sdk init`. Fork `release/14.2.0.amd0` pushed `cc1891cc3..461c8e29a`, four new commits on top (no amend, no force):
+
+| commit | item | change |
+|---|---|---|
+| `9569b36a3` | 1 | `[ROCm] Leave the ROCm version out of the CuPy version`: `cupy/_version.py` back to upstream's `'14.2.0'`; the body says the label is written by the wheel build (R4's title and body cannot be rewritten without a force push; this commit states the correction). |
+| `7af63f2dd` | 2 | `[ROCm] Detect duplicate installations of any ROCm CuPy package`: besides upstream's list, every installed distribution whose normalized name matches `cupy-rocm-[0-9]+-[0-9]+` (`importlib.metadata.distributions()`); the `cupy-rocm-10-2` list entry removed. |
+| `5c5da4026` | 4 | `[ROCm] Ask the ROCm Python packages for the root only for their builds`: on Linux `_get_rocm_path()` asks `hipconfig` only when `_rocm_sdk.json` exists (the record R3 keys on); Windows keeps the dev-line order. |
+| `461c8e29a` | 3 | `[ROCm] Describe the ROCm wheels without a fixed ROCm version` (docs only). |
+
+Build side unchanged on purpose: at the tag, `install_build.get_rocm_path()` is `ROCM_HOME` only, and a Linux build without it gets no HIP include or library dirs, so R2's build-side fallback only fills a case that failed at the tag; a system build with `ROCM_HOME` set behaves as at the tag (checked below: no record, no `rocm` requirement).
+
+`jargon.py --port cupy-14.2`: clean. `prose.py` on the four commit bodies: clean. Lint of the 10 changed `.py` files against the tag: `ruff@0.14.9 check` clean, `autopep8@2.3.2 --diff` empty; `mypy==2.3.0 --platform linux` (numpy, types-setuptools, types-PyYAML) on `cupy/_environment.py cupy/__init__.py setup.py`: no issues.
+
+### Item 1: the version label is written by the release tooling
+
+`notes-release-tools.md` is revised (config `rocm-sdk`, cumulative patch against cupy-release-tools `v14.2.0` regenerated and checked to apply to a fresh `61a014b` worktree with an identical result). `native_build.py` reads `X.Y` from `$ROCM_SDK_ROOT/.info/version` and derives the package name (`cupy-rocm-{major}-{minor}`), the label written into the copied tree's `cupy/_version.py` (`dist_utils.set_local_version`: `14.2.0` -> `14.2.0+rocm10.2`), the `_wheel.json` `cuda` field (`rocm-10.2`) and the long description; nothing in the source or the config names 10.2. The Docker flow (`dist.py`) does the same from `ROCM_SDK_VERSION`, which it also passes as the builder image's `rocm_sdk_version` build arg (no default); untested (no Docker here). Release tooling lint: `ruff@0.14.9 check .` clean; `mypy==2.3.0` (the repo's strict config, with tomli, tomli_w, types-PyYAML): no issues in 11 files (round 1's `native_build.py` had 4 errors, fixed: import the configs from `dist_config`, `main()` returns None).
+
+Test wheel (not a release asset), from a copy of the fork at `5c5da4026` (the later `461c8e29a` changes only `docs/`, which the wheel does not contain), all 25 Linux targets, `CUPY_NUM_BUILD_JOBS=64`, `--offload-compress`:
+
+```bash
+utils/timeit.sh cupy-14.2 compile -- scripts/wheel.sh 3.12 <b312 venv>/bin/python <copy of the fork>   # exports ROCM_SDK_ROOT=<10.2.0 devel root>, HCC_AMDGPU_TARGET=<25 targets>; runs native_build.py --cuda rocm-sdk
+```
+
+- `cupy_rocm_10_2-14.2.0+rocm10.2-cp312-cp312-manylinux_2_28_x86_64.whl`, 54072038 bytes, sha256 `0ce7c799a5d61ebf5d9666e7a9cc823286beda5828e153eb1da14b16f2285617`, build wall 3388 s (build venv: CPython 3.12.3, numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1, build 1.6.1). Same host caveat as round 1: built on Ubuntu 24.04, so not manylinux_2_28 honest; release wheels come from the manylinux_2_28 container.
+- METADATA `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2`, `Requires-Dist: numpy<2.6,>=2.0`, `Requires-Dist: rocm[device,libraries]<10.3,>=10.2` (dependency left as committed, see the open question). `cupy/_version.py` in the wheel: `'14.2.0+rocm10.2'`; `_rocm_sdk.json` `{"version": "10.2.0"}`; `_wheel.json` `{"cuda": "rocm-10.2", "packaging": "pip"}`; 2435 files, no ROCm library inside.
+
+### Clean-venv test of the wheel (gfx942, `ulimit -c 0`)
+
+New venv (`uv venv --seed`, real pip 26.3, CPython 3.12.3) under the job venv, run with `env -i HOME=$HOME PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=2`, `<venv>/bin/python -I`, cwd `/tmp`, no `ROCM_HOME`/`LD_LIBRARY_PATH`:
+
+```bash
+<venv>/bin/python -m pip install <wheel> "rocm[devel,device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+
+- Install 55 s; resolved rocm 10.2.0, core, libraries, devel, device-gfx942 and (Finding 3, unchanged) device-gfx1010; numpy 2.5.5. site-packages 9.4G with both device packages (9.1G in a venv with only `rocm[devel,device-gfx942]`, measured before and after `rocm-sdk init`: the devel wheel ships `_devel.tar`, which init unpacks and deletes, so disk use stays about the same; `_rocm_sdk_devel` is 9.0G apparent, 3.1G not shared with core/libraries).
+- Devel unpacking happens at the first `import cupy` (item 3 confirmed): `_rocm_sdk_devel` absent after install, first `import cupy` 8.4 s and the directory then exists; second import 0.4 s. Unpacking alone by `rocm-sdk init`: 8.9 s on this host.
+- `cupy.show_config()`: CuPy 14.2.0+rocm10.2, AMD ROCm, root and hipcc in the venv's `_rocm_sdk_devel`, runtime 71726434. Smoke (`scripts/smoke.py`: reduction, ElementwiseKernel, RawKernel, hipRAND incl. `choice(replace=False)`, rocSOLVER eigvalsh/solve, hipFFT, hipBLAS matmul, hipSPARSE csr@vec, rocThrust sort, nvtx, profiler): all pass; `/proc/self/maps`: libamdhip64, libhiprtc, libroctx64 from the venv's `_rocm_sdk_core/lib`, hipblas, hipfft, hiprand, hipsparse, rocblas, rocsolver from `_rocm_sdk_libraries/lib`. `CUPY_ACCELERATORS=cub`: float64 sum of 1000003 elements matches NumPy.
+- cupy-release-tools `release-tests` (pytest 9.2.0, scipy 1.17.1 added afterwards), run from the patched crt clone: **common 8 passed, sparse 1 passed, nccl 1 passed**. Upstream's `build.sh` verifies ROCm wheels with `release-tests/common` only; `pkg_wheel` (2 tests, `KeyError: 'nccl'`/`'cutensor'`) checks the CUDA wheels' pip preload config, which ROCm wheels do not have, and is not applicable.
+- Affected unit tests (`scripts/unit.sh`: `tests/install_tests tests/import_tests tests/cupy_tests/test_init.py tests/cupyx_tests/test_runtime.py` and `core_tests/test_raw.py test_include.py test_cub_reduction.py`, `cuda_tests/test_compiler.py test_nvrtc.py`, from a copy of the tests outside the source tree, `-n 8 --timeout 600`, `CUPY_INSTALL_USE_HIP=1`): **117 passed, 214 skipped, 0 failed** (skips are CUDA-only cases). The first run had 5 collection errors in `install_tests` (`No module named 'distutils'` on Python 3.12 without setuptools in the test venv); with `setuptools==84.2.1` added they pass.
+
+### Item 4: source build against a system-style ROCm with the packages present
+
+System-style tree: `cp -al` of the expanded 10.2 devel root to `<job>/sysrocm/rocm-10.2.0` (outside any site-packages, basename not `_rocm_sdk_*`). Build venv `sys312` (CPython 3.12.3) with `rocm[libraries,devel]==10.2.0` installed, so its scripts dir has `hipconfig`, as in a TheRock-based framework environment:
+
+```bash
+export ROCM_HOME=<sysrocm>/rocm-10.2.0 PATH=$ROCM_HOME/bin:/usr/bin:/bin CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942
+<sys312>/bin/python -m build --no-isolation --wheel    # scripts/sysbuild.sh <commit> <name>, fresh copy per commit
+```
+
+Then installed into the venv that has the packages and run with `ROCM_HOME` unset, `PATH=<sysrocm>/bin:/usr/bin:/bin`, venv not activated:
+
+| build | wheel METADATA | `_rocm_sdk.json` | run-time `get_rocm_path()` / `get_hipcc_path()` |
+|---|---|---|---|
+| `5c5da4026` (220 s) | `cupy` `14.2.0`, no `rocm` requirement | absent | `<sysrocm>/rocm-10.2.0`, its `bin/hipcc` |
+| `cc1891cc3` (219 s, separate venv `sys312old`, same packages) | `14.2.0+rocm10.2.0`, no `rocm` requirement | absent | the venv's `_rocm_sdk_devel` and its hipcc (the reviewer's item 4) |
+
+With `5c5da4026` every ROCm library maps from `<sysrocm>/rocm-10.2.0/lib` (RPATH), the smoke passes, and the affected unit tests give **117 passed, 214 skipped, 0 failed**. The duplicate check (item 2), with dummy `dist-info` directories on `PYTHONPATH` in that venv (whose own CuPy is `cupy`): `cupy-rocm-10-2` (dash spelling) plus `cupy_rocm_10_3` (underscore spelling) -> warning lists `cupy, cupy-rocm-10-2, cupy-rocm-10-3`; only `cupy_rocm_10_3` -> `cupy, cupy-rocm-10-3`; none -> no warning.
+
+### Item 5: is the binary coupled to the ROCm minor? (per platform)
+
+- **linux**: no. Extension modules link only major sonames: `readelf -d` over `cupy_backends/cuda/libs/*.so` gives `libamdhip64.so.7 libhipblas.so.3 libhiprand.so.1 libhipsparse.so.4 librccl.so.1 librocblas.so.5 librocfft.so.0 librocsolver.so.0 libroctx64.so.4` (plus libc/libstdc++/libgcc_s), and hiprtc is dlopened as `libhiprtc.so.7` (`_cnvrtc.pxi:149`). A different 10.x minor with the same sonames loads.
+- **windows**: no by name. The hiprtc DLL name is computed at run time from the HIP runtime version (`_cnvrtc.pxi:144-147`, `hiprtc{MM}{mm}.dll`, so 10.2 -> `hiprtc0717.dll`, a later minor -> its own name), and the modules link `amdhip64_7.dll` and unversioned library DLLs. Untested on the laptop yet.
+- The coupling is declared only, on both: the `rocm[...]>=X.Y,<X.(Y+1)` requirement (`setup.py`, from the build's ROCm) and `check_version='X.Y.*'` in `_setup_rocm_sdk` (from `_rocm_sdk.json`; a mismatch warns, since `initialize_process` defaults to `fail_on_version_mismatch=False`, so nothing refuses another ROCm, as the ruling requires). Both stamps, plus the package name and the `+rocmX.Y` label, come from the build, so a new minor's assets still need a rebuild from the released commit (with no source change).
+
+### Open question for jeff (unchanged, not acted on)
+
+The wheel's own ROCm dependency (`setup.py`, `rocm[libraries,device]>=X.Y,<X.(Y+1)`) is left as committed, and the docs keep the validated install line (wheel file plus `rocm[devel,device-<gfx>]==X.Y.*`), per the task. Options as in round 1's Q3: depend on `rocm[libraries,devel]` (works without the docs' extra package except for the device package), keep `device` (installs gfx1010 everywhere until TheRock fixes its fallback), or ship a `[devel]` extra. Each is one line in `setup.py` plus the docs paragraph. The package name (`cupy-rocm-<X>-<Y>` vs `amd-cupy`) is still his choice too; it is now one line in the release-tools config.
+
+### Next
+
+Reviewer for `cc1891cc3..461c8e29a` (and the revised release-tools patch). Remaining steps as in round 1 ("What the remaining steps need"), with `--cuda rocm-sdk` and wheel names `cupy_rocm_10_2-14.2.0+rocm10.2-...`: release wheels in the manylinux_2_28 container, the CUDA compile gate on mi355, wave32, then Windows.
