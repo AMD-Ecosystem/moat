@@ -13,3 +13,5 @@
 {"kind":"phase","ts":"2026-12-04T09:38:51Z","phase":"compile","seconds":2879.378,"exit":0,"cmd":"bash agent_space/wheels.sh"}
 {"kind":"phase","ts":"2026-12-04T10:32:02Z","phase":"compile","seconds":14.668,"exit":0,"cmd":"ninja -C /var/lib/jenkins/fleet/jobs/mi300-20261203-231747-port-catboost-1-2/moat/projects/catboost-1.2/src/build_hip/cm -j112 catboost/tools/limited_precision_dsv_diff/limited_precision_dsv_diff catboost/tools/limited_precision_json_diff/limited_precision_json_diff catboost/tools/model_comparator/model_comparator"}
 {"kind":"session","ts":"2026-12-04T10:36:24Z","epoch":1796380584.806203,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T00:36:50Z","epoch":1796431010.692719,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T00:39:32Z","epoch":1796431172.556475,"event":"end","platform":"linux-gfx942"}
