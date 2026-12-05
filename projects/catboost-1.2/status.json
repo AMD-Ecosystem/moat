@@ -2,13 +2,13 @@
   "schema_version": 4,
   "name": "catboost-1.2",
   "upstream_url": "https://github.com/catboost/catboost",
-  "fork_url": "https://github.com/AMD-Ecosystem/catboost-moat",
+  "fork_url": "https://github.com/AMD-Ecosystem/catboost",
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
   "stage": "ported",
   "adopted_at": "2026-12-04T06:29:59Z",
-  "updated_at": "2026-12-04T10:17:05Z",
+  "updated_at": "2026-12-05T00:17:17Z",
   "head_sha": "66cd843a3749f782c87411babfe1671794e7d40e",
   "depends_on": [],
   "porting": null,
@@ -99,11 +99,11 @@
     "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
   },
   "fork_url_ruling": {
-    "url": "https://github.com/AMD-Ecosystem/catboost-moat",
-    "previous": null,
+    "url": "https://github.com/AMD-Ecosystem/catboost",
+    "previous": "https://github.com/AMD-Ecosystem/catboost-moat",
     "by": "jeffdaily",
-    "at": "2026-12-04T06:30:09Z",
-    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+    "at": "2026-12-05T00:17:17Z",
+    "reason": "GitHub renamed AMD-Ecosystem/catboost-moat to AMD-Ecosystem/catboost; decision 8 (2026-12-04)"
   },
   "upstream_tag": "v1.2.10",
   "upstream_tag_ruling": {
