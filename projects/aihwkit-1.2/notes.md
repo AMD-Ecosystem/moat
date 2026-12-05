@@ -329,7 +329,7 @@ Answers "Review 2026-12-05, round 3 delta" Finding 1. `set-state aihwkit-1.2 lin
 |---|---|---|
 | `-DUSE_HIP=ON -DROCM_PATH=$R`, `ROCM_PATH` unset | `RuntimeError: Cannot find the ROCm version: no rocm Python package and no /opt/rocm/.info/version` | `1.2.0+rocm10.2.amd0`, torch pin only |
 | same, `ROCM_PATH=$R` | `1.2.0+rocm10.2.amd0` | `1.2.0+rocm10.2.amd0` |
-| `-DROCM_PATH=$R`, `ROCM_PATH=$F` | (env read: 7.2, wrong) | `1.2.0+rocm10.2.amd0` |
+| `-DROCM_PATH=$R`, `ROCM_PATH=$F` | `1.2.0+rocm7.2.amd0` (wrong ROCm) | `1.2.0+rocm10.2.amd0` |
 | `-DUSE_HIP:BOOL=ON -DROCM_PATH:PATH=$F`, `ROCM_PATH=$R` | | `1.2.0+rocm7.2.amd0` |
 | `ROCM_PATH=$F` only | | `1.2.0+rocm7.2.amd0` |
 | neither | | RuntimeError naming `/opt/rocm/.info/version` |
