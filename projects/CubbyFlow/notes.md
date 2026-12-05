@@ -1922,3 +1922,48 @@ Body:
     ## Before approving
     
     The reply says nothing about which GPUs were tested; add them once the validators pass. jeff's brief said "sync check added", but no sync check was added in this round because it was already there (CUDAArray2Tests.cu:331 at 7ee932ca), so the reply says that instead.
+
+## Review 2026-12-05 (linux-gfx942, reviewer): CodeRabbit fix round 7ee932ca..831fcce5
+
+Verdict: changes-requested (two findings, both in text; the code changes are sound). Scope: `git diff 7ee932ca...831fcce5` on `moat-fix-145` (4 commits, 10 files) plus the "Fix review PR draft ... for head 831fcce5" and its `## Upstream reply`. Fresh fork clone in `projects/CubbyFlow/src`; nothing pushed to the fork. The branch is current: 0 commits behind upstream main aac2e6ac (fetched from utilForever/CubbyFlow) and 0 behind the fork's `main` (itself an ancestor of aac2e6ac). `jargon.py --port CubbyFlow`, `prose.py` and `jargon.py -` on the draft body: clean.
+
+### HIP compile check at 831fcce5 (compile and link only, no GPU run)
+
+TheRock ROCm 10.2.0 in the job venv (`pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx942]==10.2.0'`, AMD clang 24.0.0git), CMake 3.31.6, Ninja, fresh vcpkg clone. The 2026-12-04 porter recipe with `-j16`, `VCPKG_MAX_CONCURRENCY=16` and `-- -k 0`, BUILD_TESTS and BUILD_EXAMPLES ON (`utils/timeit.sh CubbyFlow compile -- bash agent_space/build_hip.sh`):
+
+| | wave64 `-DCMAKE_HIP_ARCHITECTURES=gfx942` (`build-rv/`) | wave32 `gfx1100`, compile only (`build-rv32/`) |
+|---|---|---|
+| steps | 421/421, exit 0 | 421/421, exit 0 |
+| warnings / errors | 0 / 0 | 0 / 0 |
+| HIP objects (`-x hip`) | 35, all `--offload-arch=gfx942`, all `-Werror`, all `-std=c++23` | 35, all `--offload-arch=gfx1100`, all `-std=c++23` |
+| `-Wno-reorder-ctor` in build.ninja | 0 | 0 |
+| `-Wno-unused-private-field` | on the 35 HIP objects | same |
+| `-Wno-unused-variable` on HIP objects | 8, exactly the 8 `Tests/CUDATests/*.cu` (upstream's own test-target flag) | same |
+
+`git -C projects/CubbyFlow/src status --porcelain`: only untracked `build-rv/`, `build-rv32/`.
+
+### Fact-checked and clean (no action)
+
+- Reorder (c0cc454b): the new initializer order equals declaration order at all six sites (`CUDAParticleSystemData2/3.hpp:192-204`: the four protected neighbor members, then the private ones; the two PCISPH functors per file). Every initializer reads only a constructor parameter or `other.<member>` (each a distinct member of `other`); `m_massSquared(m * m)` reads the parameter. No initializer reads a member of `*this`, so every member's initial value is unchanged.
+- Unused locals (3c590957): no remaining reference to the `neighborStarts` local or `numberOfGrids` in the six files. `CUDAArray::View()` (CUDAArray-Impl.hpp:444) builds a `CUDAArrayView` that only records pointer and size; `Length()` (CUDAArrayBase-Impl.hpp:80) is a pure getter. Neither sits under a `__CUDA_ARCH__` or HIP guard, so both paths lose the same dead code.
+- Windows docs claims: "the Visual Studio generator does not support HIP" matches CMake 3.31 `CMakeDetermineHIPCompiler.cmake:8-10` (FATAL_ERROR unless a Make or Ninja generator); "CMake cannot mix MSVC with ROCm's clang" matches `Platform/Windows-Clang.cmake:175-186` ("mixes Clang and MSVC ... Use either Clang or MSVC as the compiler for all of C, C++, and/or HIP"). The C/CXX/HIP trio (`clang.exe`, `clang++.exe`, `clang++.exe`, GNU driver), Ninja and vcpkg via `VCPKG_ROOT` match the 2026-11-20 and 2026-12-03 recipes; the `bat` fence and `cmake -S . -B build` match upstream's Windows section.
+- Sync check claim: `Tests/CUDATests/CUDAArray2Tests.cu:331` `CHECK_EQ(cudaSuccess, cudaDeviceSynchronize());` comes from 9c901552 (2026-06-19, "[ROCm] Sync after the second resize-with-fill in CUDAArray2 test"), an ancestor of the published tip 7ee932ca. "Already on the branch" is accurate.
+- C++23 claim: confirmed, 35/35 HIP objects at `-std=c++23` in both builds above.
+- Commit hygiene: titles <= 72; c0cc454b and 3c590957 carry no prefix and name no HIP or ROCm (clang and nvcc only); 76f174bf and 831fcce5 are ROCm-specific and prefixed; bodies disclose the agent ("Authored with Claude."), no trailer, Test Plans with literal commands.
+
+### Finding 1: the runtime DLL sentence names an incomplete set and an unvalidated location (Documents/Install.md:127)
+
+`The executables ... need the HIP runtime DLLs (amdhip64_7.dll, amd_comgr*.dll) from the ROCm SDK next to them or on PATH.`
+
+- Incomplete: the HIP runtime also loads `rocm_kpack`. On ROCm 10.2 `readelf -d libamdhip64.so.7` lists `NEEDED librocm_kpack.so.0` beside `libamd_comgr.so.3`, and every Windows run in these notes copied `rocm_kpack.dll` with the other two (2026-11-20 porter recipe "Copy TheRock runtime DLLs ...", and the 2026-11-20 and 2026-12-03 validations: `amdhip64_7.dll, amd_comgr.dll, hiprtc*.dll, rocm_kpack.dll`). A reader who copies only the two named DLLs gets a DLL-load failure.
+- "or on PATH" was never validated and does not do what it says on a machine with the Radeon driver: Windows searches the application directory, then System32, then PATH, and the driver installs its own `amdhip64_7.dll` in System32, so a PATH entry never wins. The validations copied the DLLs next to the executables "to override System32's Adrenalin amdhip64" (2026-11-20). The `cuda-to-rocm` windows.md entry "Use TheRock ROCm, not the Windows HIP SDK" describes what a mixed runtime does.
+
+Fix (a new fork commit on `moat-fix-145`): name `amdhip64_7.dll`, `amd_comgr*.dll` and `rocm_kpack.dll`, and say to copy them next to the executables (drop "or on PATH"), for example: "The executables are written to `build\bin`; copy the HIP runtime DLLs from the ROCm SDK (`amdhip64_7.dll`, `amd_comgr*.dll`, `rocm_kpack.dll`) next to them, since a copy the GPU driver installed in System32 would otherwise be loaded first." Whether `hiprtc*.dll` is needed was never isolated (CubbyFlow does not use hiprtc); the Windows validator should copy only the documented set and record the result.
+
+### Finding 2: the reply overstates why -Wno-unused-private-field stays (draft `## Upstream reply`)
+
+"-Wno-unused-private-field stays because removing those fields would change the neighbor-list functor constructors." That holds for `m_neighborEnds` (CUDAParticleSystemData2/3Func.hpp:142, CUDASPHSystemData2/3Func.hpp:81), not for the other two hits: `m_mass` in `ComputePressureForces` (CUDAPCISPHSolver2.cu:337, CUDAPCISPHSolver3.cu:337) is unused (its only other occurrence is the initializer at :287), and removing it deletes the member and its initializer with no signature change (the `m` parameter still feeds `m_massSquared`). A maintainer who checks finds the stated reason false for those two. Fix: reword the reply to the true scope, e.g. "-Wno-unused-private-field stays for the unused m_neighborEnds members of the neighbor-list functors, which cannot be removed without changing their constructors and callers." (or remove the two `m_mass` members in a shared commit; the flag stays either way). The 76f174bf commit body has the same overstatement; that commit is pushed and must not be rewritten, so the reply is where the accurate statement goes.
+
+### Owed after the fix
+
+Re-review of the new delta, then the validators on wave64, wave32 and windows-gfx1151 last (documented command as written, the porter's four Windows checks, copying only the documented DLL set), and the separate nvcc compile check.
