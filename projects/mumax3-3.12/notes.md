@@ -350,3 +350,44 @@ Scope: the round's delta `340ac4c8..fbeec870` (one commit, `[ROCm] Release scrip
 - Commit: title 63 characters with `[ROCm]` (release scripts for the HIP build only), AI disclosure, literal Test Plan, no agent trailer. `jargon.py --port mumax3-3.12` clean; `prose.py` on the body clean. Fork clone tree clean.
 
 Still owed (unchanged): Windows archive build and Adrenalin-only gate, which should confirm `bin\mumax3.exe` runs from a clean extract and `ROCM_KPACK_DEBUG=1` shows `..\.kpack`; nvcc compile check on the mi355 host; linux-gfx90a and gfx1100 validation at `fbeec870`.
+
+## Validation 2026-12-05b (linux-gfx90a, validator): pass at `fbeec870`
+
+Head `fbeec870` on `release/3.12.amd0` (review-passed at this sha), fresh clone in `projects/mumax3-3.12/src` checked out at the head; `git status --porcelain` empty after every step. Delta since the last validation: only the archive layout (Linux kpacks at `<archive>/.kpack` beside `lib/`; Windows `bin\`). Host: AMD Instinct MI250X / MI250 (gfx90a:sramecc+:xnack-, wave64), Ubuntu 24.04, gcc 13, Go 1.22.12 (go.dev tarball, sha256 `4fa4f869...`, `GOTOOLCHAIN=local`), `HIP_VISIBLE_DEVICES=1`, everything under `ulimit -c 0`, job-local `AMD_COMGR_CACHE_DIR`. Two ROCm roots, both pip SDKs seen by the job venv: ROCm 10.1.0 (HIP 7.16; the host base SDK with every device package, visible in the job venv through its base links, used before 10.2 was installed) and ROCm 10.2.0 (HIP 7.17; `"$FLEET_VENV/bin/pip" install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-all]==10.2.0"`, exit 0, shadows the base SDK in the venv; the base SDK stays 10.1.0). Verdict: pass.
+
+### Source build and tests (ROCm 10.2)
+
+```
+R=$("$FLEET_VENV/bin/python" -m rocm_sdk path --root)    # .info/version 10.2.0
+CGO_ENABLED=1 GOFLAGS=-mod=mod CGO_CFLAGS="-I$R/include -D__HIP_PLATFORM_AMD__" CGO_LDFLAGS="-L$R/lib -Wl,-rpath,$R/lib" go install -tags hip github.com/mumax/3/...
+go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/ ./data/... ./httpfs/ ./script/
+cd test && mumax3 -vet *.mx3
+cd test && mumax3 -paranoid=false -f -http "" *.go *.mx3
+```
+
+- Build exit 0, 10 s (deprecation warnings for the HIP context API and `hipMemAllocHost` only).
+- GPU unit tests: `./cuda/` ok 0.89 s, `./cuda/cu/` ok 0.41 s, `./cuda/cufft/` ok 2.39 s (TestExampleFFT1D), `./data/` ok, `./script/` ok; 30 `--- PASS`, 0 `--- FAIL`. `./httpfs/` panics `listen tcp :12345: bind: address already in use`, also when rerun alone: the test binds a fixed port that another process on this shared host holds (environment, as at planning and in the earlier gfx90a validation; `httpfs/` is untouched by the port).
+- `mumax3 -vet *.mx3`: 176/176 OK.
+- Full suite, inside the fork's `test/`: **181 OK, 0 failed**, 722 s (includes `wallclocktime.mx3` and the five `*.go` scripts). Boot line `mumax 3.12 [linux_amd64 go1.22.12(gc) HIP-7.17]`, `HIP Driver 7.17, arch=gfx90a:sramecc+:xnack-, using generic amdgcnspirv image`.
+
+### Linux release archives and artifact gate (both ROCm versions)
+
+```
+cd deploy && GOBIN=<job dir>/bin101 ./deploy_linux_hip.bash <10.1 SDK root>/_rocm_sdk_devel      # ROCm 10.1; exit 0
+cd deploy && PATH=$FLEET_VENV/bin:$PATH GOBIN=<job dir>/bin102 ./deploy_linux_hip.bash            # rocm-sdk path --root = ROCm 10.2; exit 0
+tar -xzf mumax3.12+rocm<X.Y>.amd0_linux.tar.gz -C <empty dir>
+cd test && env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=1 ROCM_KPACK_DEBUG=1 <dir>/mumax3.12+rocm<X.Y>.amd0_linux/mumax3 -paranoid=false -cache "" -http "" -o <out> <script>.mx3
+```
+
+No ROCm on PATH or LD_LIBRARY_PATH, no ROCM_PATH. Both archives: top level `.kpack LICENSE lib licenses mumax3 mumax3-convert mumax3-server`, no `lib/.kpack`, 50 kpack files (25 archs x fft/rand); `readelf -d mumax3`: NEEDED `libamdhip64.so.7`, `libhipfft.so.0`, `libhiprand.so.1`, `libc.so.6`, RUNPATH `$ORIGIN/lib`; `env -i LD_LIBRARY_PATH= ldd mumax3`: only glibc pieces (libc, libdl, librt, libm, libpthread, ld-linux), libstdc++ and libgcc_s from the system. Boot line in both: `commit hash: fbeec870`.
+
+- **ROCm 10.2 release archive** `mumax3.12+rocm10.2.amd0_linux.tar.gz`, 193,404,324 bytes, sha256 `e4380728b1ac7e38807b03120abf5daf31987e5021e80ed3ca87464e7e2a96aa`, 363 MB extracted, `HIP-7.17` / `HIP Driver 7.17`. standardproblem4 exit 0, 6/6 OK, 11.6 s, first block (0.96696639, 0.12527971, 0), final m = (-0.98461187, 0.12604618, 0.04326891); standardproblem5 exit 0, 3/3 OK, 11.2 s, mx/my/mz = (-0.23488346, -0.09453281, 0.02296200); rk4temperature exit 0, 3/3 OK, 3.0 s, rocRAND code object from `<archive>/.kpack/rand_lib_gfx90a.kpack`.
+- **ROCm 10.1 archive** `mumax3.12+rocm10.1.amd0_linux.tar.gz`, 220,237,346 bytes, sha256 `59d428faee9fb8431d839f30c60bdebf8d5fe665eae0baf7e0ee7fd7a99a1454`, 462 MB extracted, `HIP-7.16` / `HIP Driver 7.16`. standardproblem4 exit 0, 6/6 OK, 13.1 s, first block (0.96696657, 0.12527899, 0), final m = (-0.98461187, 0.12604600, 0.04326894); standardproblem5 exit 0, 3/3 OK, 7.9 s, (-0.23488349, -0.09453283, 0.02296199); rk4temperature exit 0, 3/3 OK, 1.8 s, kpack log `opened and cached archive: <archive>/.kpack/rand_lib_gfx90a.kpack` (the case that failed at `340ac4c8`).
+- Archive hashes differ from the porter's builds of the same commit (tar mtimes and build paths are not reproducible); values match the porter's gfx90a gate and the gfx1100 runs to within 1e-6.
+
+### Content checks and owed items
+
+- `python3 utils/jargon.py --port mumax3-3.12`: clean (after creating the local `mirror-v3.12` branch from `origin/mirror-v3.12` in the clone). README "Build for AMD GPUs" present and unchanged by this delta.
+- Not findings, per jeff: the embedded build paths in the kernel images (accepted, ruling 2026-12-04) and the missing ROCm license texts (his open question).
+- CUDA no-regression compile: not run here (no CUDA toolkit on this host); still owed on the mi355 host. Nothing the CUDA build compiles changed since `4190e7f2`.
+- Still owed for the line (not this platform): the Windows archive build and gate (`bin\mumax3.exe` from a clean extract, `..\.kpack`), and gfx1100 revalidation at `fbeec870`.
