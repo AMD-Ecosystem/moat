@@ -534,7 +534,7 @@ Both clones: rc 0, ran through packaging, `build/mumax3.12_linux_cuda12.8.tar.gz
 
 ### Host side effect (fixed in this job)
 
-NVIDIA's runfile creates the `/usr/local/cuda` symlink even with `--toolkit --toolkitpath=...` when `/usr/local` is writable (`/tmp/cuda-installer.log`: `[INFO]: Overwriting symlink`). This job's install and a concurrent CUDA job's install on the same host both made it (it ended up pointing at the other job's toolkit), and the upstream `cgoflags.go` files search `/usr/local/cuda` by default, as CMake's CUDA detection does. The symlink was removed (`rm /usr/local/cuda`, the link only) before any build here; no `/usr/local/cuda-12.8` or `ld.so.conf.d` entry was created. All builds above use explicit job paths.
+NVIDIA's runfile creates the `/usr/local/cuda` symlink even with `--toolkit --toolkitpath=...` when `/usr/local` is writable (`/tmp/cuda-installer.log`: `[INFO]: Overwriting symlink`). This job's install and a concurrent CUDA job's install on the same host both made it (it ended up pointing at the other job's toolkit), and the upstream `cgoflags.go` files search `/usr/local/cuda` by default, as CMake's CUDA detection does. The symlink was removed (`rm /usr/local/cuda`, the link only) before any build here; no `/usr/local/cuda-12.8` or `ld.so.conf.d` entry was created. All builds above use explicit job paths. A third concurrent CUDA job recreated the link at 14:50 UTC, after the builds here finished; it was removed again at the end of this job.
 
 ## Lesson for moat-porting: the CUDA runfile's --toolkitpath still creates /usr/local/cuda
 
