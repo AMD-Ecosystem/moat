@@ -284,3 +284,50 @@ Port Review: cupy-14.2 (`release/14.2.0.amd0`, delta `cc1891cc3..461c8e29a`, plu
 ### Facts behind the open question (the wheel's ROCm dependency; jeff's choice, not reviewed)
 
 Re-checked in the round-2 job venv (ROCm 10.2.0): `_rocm_sdk_core/include` holds only `CL amd_comgr aqlprofile-sdk hip hsa hsakmt rocprofiler-register roctracer` (plus `hip_prof_str.h`), `_rocm_sdk_libraries` has no `include`, and `thrust`, `hipcub` and `rocprim` exist only in `_rocm_sdk_devel/include`; so `rocm[libraries,device]` alone still cannot compile a kernel (Finding 2). The test wheel still declares `Requires-Dist: rocm[device,libraries]<10.3,>=10.2`, so the published dependency would install the gfx1010 device package (Finding 3) and no devel. The devel wheel ships `rocm_sdk_devel/_devel.tar` (3323381760 bytes per its RECORD), which `rocm_sdk/_devel.py:500` unlinks after expansion, consistent with the porter's measurement that `rocm-sdk init` leaves disk use about the same. `_rocm_sdk_devel/.info/version` reads `10.2.0`, the file `native_build.py` derives `X.Y` from.
+
+## Porter 2026-12-05, round 3 (linux-gfx942, porter): review round 2 items 1-2
+
+Host as before (MI300X gfx942, `HIP_VISIBLE_DEVICES=2`). Fork `release/14.2.0.amd0` pushed `461c8e29a..5555733b0`, two new commits (no amend, no force):
+
+| commit | item | change |
+|---|---|---|
+| `72b68aa45` | 1 | `[ROCm] Add the release revision to the ROCm wheel version`: `_amd_revision = 0` in `cupy/_version.py`, outside `__version__` (a source or CUDA build still reports `14.2.0`); install guide's version and wheel file name now `<CuPy version>+rocm<X>.<Y>.amd<revision>`. The body states that the wheel version is `+rocm<X.Y>.amd<revision>`, not the `+rocm<X.Y>` that `9569b36a3` says. |
+| `5555733b0` | 2 | `[ROCm] Read a distribution name without the implicit None`: `dist.metadata.get('Name', '')` in the duplicate check. |
+
+`WHEEL_LONG_DESCRIPTION_ROCM_SDK` does not name the label (it says `cupy_rocm_{wheel_suffix}-*.whl`), so it is unchanged. `jargon.py --port cupy-14.2`: clean. `prose.py` on both bodies: clean. Lint: `ruff@0.14.9 check` and `autopep8@2.3.2 --diff` clean on `cupy/_version.py cupy/_environment.py`; `mypy==2.3.0 --platform linux` (numpy, types-setuptools, types-PyYAML) on `cupy/_environment.py cupy/_version.py cupy/__init__.py setup.py`: no issues.
+
+Release tooling (`notes-release-tools.md`, patch regenerated against `61a014b` and checked by round trip: extracted from the notes, applied to a fresh `v14.2.0` worktree, identical to the build clone): new `dist_utils.get_amd_revision_from_source_tree` (execs `cupy/_version.py` as `get_version_from_source_tree` does, asserts a non-negative int); `native_build.py` (from `--source`) and `dist.py` (from `source`, the tree it copies) both build `local_version = f'rocm{X.Y}.amd{revision}'`, which `set_local_version` writes into the copied tree. `ruff@0.14.9 check .` clean; `mypy==2.3.0` (repo strict config, tomli, tomli_w, types-PyYAML): no issues in 11 files. The Docker path is still untested (no Docker here).
+
+### Test wheel (not a release asset)
+
+ROCm 10.2.0 packages in a job venv (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0`, `rocm-sdk init`), build venv CPython 3.12.3 with numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1, build 1.6.1. From a copy of the fork at `5555733b0`, all 25 Linux targets, `CUPY_NUM_BUILD_JOBS=192` (physical cores):
+
+```bash
+utils/timeit.sh cupy-14.2 compile -- scripts/wheel.sh 3.12 <b312>/bin/python <copy of the fork>   # ROCM_SDK_ROOT=<10.2.0 devel root>; native_build.py --cuda rocm-sdk
+```
+
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl`, 54072672 bytes, sha256 `1d206cf978fa879664805bc16df576f45677b027d47c7dce560f673cb78d750f`, 3401 s. Built on Ubuntu 24.04 as before, so the manylinux tag is not honest; release wheels come from the manylinux_2_28 container.
+- METADATA `Name: cupy-rocm-10-2`, **`Version: 14.2.0+rocm10.2.amd0`**, `Requires-Dist: rocm[device,libraries]<10.3,>=10.2` (left as committed, open question). Wheel's `cupy/_version.py`: `__version__ = '14.2.0+rocm10.2.amd0'`, `_amd_revision = 0`; `_rocm_sdk.json` `{"version": "10.2.0"}`; `_wheel.json` `{"cuda": "rocm-10.2", "packaging": "pip"}`; 2435 files, no ROCm library inside.
+
+### Clean venv on gfx942 (`ulimit -c 0`)
+
+New venv (`uv venv --seed`, real pip, CPython 3.12.3), `env -i HOME PATH=<venv>/bin:/usr/bin:/bin HIP_VISIBLE_DEVICES=2`, cwd `/tmp`, no `ROCM_HOME`/`LD_LIBRARY_PATH`:
+
+```bash
+<venv>/bin/python -I -m pip install <wheel> "rocm[devel,device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+<venv>/bin/rocm-sdk init
+```
+
+- Install 60 s including the test deps; resolved rocm 10.2.0 core/libraries/devel/device-gfx942 and still device-gfx1010 (Finding 3), numpy 2.5.5.
+- `cupy.__version__` and `importlib.metadata.version('cupy-rocm-10-2')`: both `14.2.0+rocm10.2.amd0`; `show_config()`: CuPy 14.2.0+rocm10.2.amd0, AMD ROCm, root and hipcc in the venv's `_rocm_sdk_devel`, build version 71726434. Smoke (`scripts/smoke.py`, as round 2): all pass, every ROCm library mapped from the venv's `_rocm_sdk_core/lib` / `_rocm_sdk_libraries/lib`.
+- Item 2: a `noname-1.0.dist-info` with `Metadata-Version: 2.1` only on `PYTHONPATH`: `python -W error -c "import cupy"` imports (the old `dist.metadata['Name']` raises `DeprecationWarning: Implicit None on return values is deprecated` under `-W error` on 3.12.3, checked with the same dist-info); with that plus a dummy `cupy_rocm_10_3` the warning lists `cupy-rocm-10-2, cupy-rocm-10-3`; with neither, no warning. `tests/cupy_tests/test_init.py tests/import_tests` under CuPy's pytest config (DeprecationWarning is an error) with the no-name dist-info on the path: 18 passed, 1 skipped.
+- cupy-release-tools `release-tests` from the patched clone: **common 8 passed, sparse 1 passed, nccl 1 passed** (`pkg_wheel` not applicable to ROCm wheels, as in round 2).
+- Affected unit tests (`scripts/unit.sh`, same set as round 2, from a copy of the tests outside the tree, `-n 8 --timeout 600`, `CUPY_INSTALL_USE_HIP=1`, setuptools 84.2.1 in the venv): **117 passed, 214 skipped, 0 failed**.
+
+### Open question for jeff (unchanged, not acted on)
+
+The wheel's ROCm dependency (`rocm[libraries,device]>=X.Y,<X.(Y+1)`) is left as committed; options as in round 2.
+
+### Next
+
+Reviewer for `461c8e29a..5555733b0` and the revised release-tools patch. Then as before: release wheels in the manylinux_2_28 container (`cupy_rocm_10_2-14.2.0+rocm10.2.amd0-...`), the CUDA compile gate on mi355, wave32, then Windows.

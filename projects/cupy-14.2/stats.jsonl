@@ -16,3 +16,4 @@
 {"kind":"session","ts":"2026-12-05T03:30:02Z","epoch":1796441402.472247,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-05T03:32:42Z","epoch":1796441562.017197,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-05T03:35:41Z","epoch":1796441741.723536,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-05T05:11:13Z","phase":"compile","seconds":3400.918,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261204-201002-r3-cupy-14-2/scripts/wheel.sh 3.12 /var/lib/jenkins/fleet/jobs/mi300b-20261204-201002-r3-cupy-14-2/venv/sub/b312/bin/python /var/lib/jenkins/fleet/jobs/mi300b-20261204-201002-r3-cupy-14-2/build/wheel-src"}

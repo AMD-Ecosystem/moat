@@ -13,7 +13,7 @@ git apply ../crt-rocm-sdk.patch
 
 ## What it changes
 
-Revised 2026-12-05 for the release ruling (no ROCm version in the CuPy source or in this config): the ROCm version comes from the ROCm the wheel is built with. `native_build.py` reads it from `$ROCM_SDK_ROOT/.info/version`; the Docker flow (`dist.py`) takes `ROCM_SDK_VERSION` (e.g. `10.2.0`), installs exactly that into the builder image (`rocm_sdk_version` build arg, no default) and derives everything from it. From `X.Y` the build derives: the package name (`cupy-rocm-{major}-{minor}` -> `cupy-rocm-10-2`), the local version label written into the copied tree's `cupy/_version.py` (`14.2.0` -> `14.2.0+rocm10.2`, `dist_utils.set_local_version`, so `cupy.__version__` and the METADATA agree), the `_wheel.json` `cuda` field (`rocm-10.2`) and the long description. A ROCm 10.3 build of the same commit therefore produces `cupy-rocm-10-3` `14.2.0+rocm10.3` with no source or config change.
+Revised 2026-12-05 for the release ruling (no ROCm version in the CuPy source or in this config): the ROCm version comes from the ROCm the wheel is built with. `native_build.py` reads it from `$ROCM_SDK_ROOT/.info/version`; the Docker flow (`dist.py`) takes `ROCM_SDK_VERSION` (e.g. `10.2.0`), installs exactly that into the builder image (`rocm_sdk_version` build arg, no default) and derives everything from it. From `X.Y` the build derives: the package name (`cupy-rocm-{major}-{minor}` -> `cupy-rocm-10-2`), the local version label written into the copied tree's `cupy/_version.py` (`14.2.0` -> `14.2.0+rocm10.2.amd0`, `dist_utils.set_local_version`, so `cupy.__version__` and the METADATA agree; the `amd<rev>` part is the integer `_amd_revision` in the source's `cupy/_version.py`, read by `dist_utils.get_amd_revision_from_source_tree` from the same tree the version is read from, revised 2026-12-05 round 3), the `_wheel.json` `cuda` field (`rocm-10.2`) and the long description. A ROCm 10.3 build of the same commit therefore produces `cupy-rocm-10-3` `14.2.0+rocm10.3.amd0` with no source or config change, and a fix release (`_amd_revision = 1` on `release/14.2.0.amd1`) produces `14.2.0+rocm10.2.amd1`.
 
 - `dist_config.py`: a `rocm-sdk` entry in `WHEEL_LINUX_CONFIGS` (`--cuda rocm-sdk`), name template `cupy-rocm-{major}-{minor}`. Changing the name (jeff's open choice between `cupy-rocm-<X>-<Y>` and `amd-cupy`) is this one line plus the docs paragraph. CuPy's duplicate-installation check matches any `cupy-rocm-<X>-<Y>` and lists `amd-cupy`. Base image `quay.io/pypa/manylinux_2_28_x86_64`, builder `Dockerfile.rocm-sdk`, `platform_tag` `manylinux_2_28` (a new optional config key), no preloads, no system packages. A `WHEEL_LONG_DESCRIPTION_ROCM_SDK` text says the wheel depends on the ROCm Python packages and gives the validated install line (wheel file plus `rocm[devel,device-gfx942]==X.Y.*`, then `rocm-sdk init`).
 - `dist_utils.wheel_linux_platform_tag`: takes the manylinux tag (default `manylinux2014`, unchanged for every other config).
@@ -104,10 +104,10 @@ index 8affb0c..118c327 100755
  
  export LDFLAGS="-Wl,--as-needed ${LDFLAGS}"
 diff --git a/dist.py b/dist.py
-index 855f600..44fafab 100755
+index 855f600..add5933 100755
 --- a/dist.py
 +++ b/dist.py
-@@ -27,6 +27,7 @@ from dist_config import (
+@@ -27,13 +27,16 @@ from dist_config import (
      WHEEL_LINUX_CONFIGS,
      WHEEL_LONG_DESCRIPTION_CUDA,
      WHEEL_LONG_DESCRIPTION_ROCM,
@@ -115,7 +115,8 @@ index 855f600..44fafab 100755
      WHEEL_PYTHON_VERSIONS,
      WHEEL_WINDOWS_CONFIGS,
  )
-@@ -34,6 +35,7 @@ from dist_utils import (
+ from dist_utils import (
++    get_amd_revision_from_source_tree,
      get_system_cuda_version,
      get_version_from_source_tree,
      sdist_name,
@@ -123,7 +124,7 @@ index 855f600..44fafab 100755
      wheel_linux_platform_tag,
      wheel_name,
  )
-@@ -240,6 +242,7 @@ class Controller:
+@@ -240,6 +243,7 @@ class Controller:
          system_packages: str,
          docker_ctx: str,
          push: bool,
@@ -131,7 +132,7 @@ index 855f600..44fafab 100755
      ) -> None:
          """Create a docker image to build distributions."""
  
-@@ -255,6 +258,7 @@ class Controller:
+@@ -255,6 +259,7 @@ class Controller:
              '--build-arg', f'base_image={base_image}',
              '--build-arg', f'python_versions={python_versions}',
              '--build-arg', f'system_packages={system_packages}',
@@ -139,7 +140,7 @@ index 855f600..44fafab 100755
              docker_ctx,
              extra_env={'DOCKER_BUILDKIT': '1'},
          )
-@@ -406,11 +410,29 @@ class Controller:
+@@ -406,11 +411,30 @@ class Controller:
              package_name = WHEEL_LINUX_CONFIGS[cuda_version]['name']
              system_packages = \
                  WHEEL_LINUX_CONFIGS[cuda_version]['system_packages']
@@ -151,7 +152,8 @@ index 855f600..44fafab 100755
 +                major, minor = rocm_sdk_version.split('.')[:2]
 +                platform_version = f'{major}.{minor}'
 +                package_name = package_name.format(major=major, minor=minor)
-+                local_version = f'rocm{platform_version}'
++                revision = get_amd_revision_from_source_tree(source)
++                local_version = f'rocm{platform_version}.amd{revision}'
 +                version = f'{version}+{local_version}'
 +                preloads_cuda_version = f'rocm-{platform_version}'
 +                image_tag += f'-rocm{rocm_sdk_version}'
@@ -169,7 +171,7 @@ index 855f600..44fafab 100755
              elif kind == 'rocm':
                  long_description = WHEEL_LONG_DESCRIPTION_ROCM.format(
                      version=platform_version)
-@@ -418,12 +440,14 @@ class Controller:
+@@ -418,12 +442,14 @@ class Controller:
                  raise AssertionError('Unreachable')
  
              # Rename wheels to manylinux.
@@ -185,7 +187,7 @@ index 855f600..44fafab 100755
          elif target == 'sdist':
              assert cuda_version is None
              log(f'Starting sdist build from {source} (version {version})')
-@@ -434,6 +458,8 @@ class Controller:
+@@ -434,6 +460,8 @@ class Controller:
              arch = None
              preloads = []
              preloads_cuda_version = None
@@ -194,7 +196,7 @@ index 855f600..44fafab 100755
              base_image = SDIST_CONFIG['image']
              builder_dockerfile = 'Dockerfile'
              package_name = 'cupy'
-@@ -482,6 +508,9 @@ class Controller:
+@@ -482,6 +510,9 @@ class Controller:
  
              # Rename project name
              rename_project(f'{workdir}/cupy/pyproject.toml', package_name)
@@ -204,7 +206,7 @@ index 855f600..44fafab 100755
  
              # Add long description file.
              with open(
-@@ -530,7 +559,7 @@ class Controller:
+@@ -530,7 +561,7 @@ class Controller:
              # Creates a Docker image to build distribution.
              self._create_builder_linux(
                  image_tag, base_image, builder_dockerfile, system_packages,
@@ -214,7 +216,7 @@ index 855f600..44fafab 100755
              if dry_run:
                  log('Dry run requested, exiting without actual build.')
 diff --git a/dist_config.py b/dist_config.py
-index 4ce57e8..5ce1f99 100644
+index 4ce57e8..1979c69 100644
 --- a/dist_config.py
 +++ b/dist_config.py
 @@ -40,6 +40,7 @@ class _WheelLinuxConfig(TypedDict):
@@ -225,7 +227,7 @@ index 4ce57e8..5ce1f99 100644
      verify_image: str
      verify_systems: list[str]
      system_packages: str
-@@ -169,6 +170,25 @@ WHEEL_LINUX_CONFIGS: dict[str, _WheelLinuxConfig] = {
+@@ -169,6 +170,27 @@ WHEEL_LINUX_CONFIGS: dict[str, _WheelLinuxConfig] = {
          'verify_systems': ['default'],
          'system_packages': 'rocm-hip-sdk hip-runtime-amd roctracer-dev'
      },
@@ -233,7 +235,9 @@ index 4ce57e8..5ce1f99 100644
 +    # `rocm[...]` instead of a system ROCm installation. The ROCm version is
 +    # that of the packages the wheel is built with (ROCM_SDK_ROOT, or
 +    # ROCM_SDK_VERSION for the builder image): it fills `{major}` and
-+    # `{minor}` in the name and the local version label `+rocm<major>.<minor>`.
++    # `{minor}` in the name and the local version label
++    # `+rocm<major>.<minor>.amd<revision>` (`_amd_revision` in the source's
++    # `cupy/_version.py`).
 +    'rocm-sdk': {
 +        'name': 'cupy-rocm-{major}-{minor}',
 +        'kind': 'rocm',
@@ -251,7 +255,7 @@ index 4ce57e8..5ce1f99 100644
  }
  
  
-@@ -248,6 +268,20 @@ If you have another version of CUDA, or want to build from source, refer to the
+@@ -248,6 +270,20 @@ If you have another version of CUDA, or want to build from source, refer to the
  '''  # NOQA
  
  
@@ -273,7 +277,7 @@ index 4ce57e8..5ce1f99 100644
  # `{version}` will be replaced by the ROCm version (e.g., `4.0`).
  WHEEL_LONG_DESCRIPTION_ROCM = _long_description_header + '''\
 diff --git a/dist_utils.py b/dist_utils.py
-index 7457249..2865e59 100644
+index 7457249..8c251fd 100644
 --- a/dist_utils.py
 +++ b/dist_utils.py
 @@ -7,9 +7,11 @@ import os
@@ -290,10 +294,21 @@ index 7457249..2865e59 100644
      return f'{tag}_{cpu}'
  
  
-@@ -40,6 +42,26 @@ def get_version_from_source_tree(source_tree: str) -> str:
+@@ -40,6 +42,37 @@ def get_version_from_source_tree(source_tree: str) -> str:
      return exec_locals['__version__']
  
  
++def get_amd_revision_from_source_tree(source_tree: str) -> int:
++    """Returns the revision of the AMD release of the source tree."""
++    version_file_path = f'{source_tree}/cupy/_version.py'
++    exec_locals: dict[str, object] = {}
++    with open(version_file_path, encoding='UTF-8') as f:
++        exec(f.read(), None, exec_locals)  # noqa: S102
++    revision = exec_locals['_amd_revision']
++    assert isinstance(revision, int) and revision >= 0, revision
++    return revision
++
++
 +def get_rocm_sdk_version(rocm_root: str) -> str:
 +    """Returns the version of a ROCm root of the ROCm Python packages."""
 +    with open(f'{rocm_root}/.info/version', encoding='UTF-8') as f:
@@ -319,10 +334,10 @@ index 7457249..2865e59 100644
      if filename is None:
 diff --git a/native_build.py b/native_build.py
 new file mode 100644
-index 0000000..1cfd596
+index 0000000..a8b7ef6
 --- /dev/null
 +++ b/native_build.py
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,132 @@
 +#!/usr/bin/env python3
 +
 +"""Builds one Linux wheel like `dist.py --target wheel-linux`, without Docker.
@@ -335,7 +350,8 @@ index 0000000..1cfd596
 +`build-wrapper python -m build --no-isolation --wheel` with the same
 +environment, and the wheel renamed to the config's manylinux tag. For the
 +ROCm Python packages, the ROCm version of ROCM_SDK_ROOT goes into the package
-+name and the local version label (`+rocm<major>.<minor>`).
++name and the local version label (`+rocm<major>.<minor>.amd<revision>`,
++with the revision from `_amd_revision` in the source's `cupy/_version.py`).
 +
 +The Python must already have the pinned build requirements
 +(builder/requirements.cupy-build.txt) and `build` installed.
@@ -361,6 +377,7 @@ index 0000000..1cfd596
 +    WHEEL_LONG_DESCRIPTION_ROCM_SDK,
 +)
 +from dist_utils import (
++    get_amd_revision_from_source_tree,
 +    get_rocm_sdk_version,
 +    get_version_from_source_tree,
 +    set_local_version,
@@ -398,7 +415,8 @@ index 0000000..1cfd596
 +            os.environ['ROCM_SDK_ROOT']).split('.')[:2]
 +        platform_version = f'{major}.{minor}'
 +        package_name = package_name.format(major=major, minor=minor)
-+        local_version = f'rocm{platform_version}'
++        revision = get_amd_revision_from_source_tree(args.source)
++        local_version = f'rocm{platform_version}.amd{revision}'
 +        version = f'{version}+{local_version}'
 +        wheel_cuda = f'rocm-{platform_version}'
 +        long_description = WHEEL_LONG_DESCRIPTION_ROCM_SDK.format(
