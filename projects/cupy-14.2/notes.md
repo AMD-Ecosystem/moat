@@ -636,3 +636,42 @@ log "checks"
 for f in out/*.whl; do unzip -p "$f" '*.dist-info/METADATA' | grep -E '^(Name|Version|Requires-Dist):' | sed "s|^|   $(basename $f | cut -c1-40) |"; done
 log "done"
 ```
+
+## CUDA no-regression compile at 5555733b (job-local nvcc 12.8, 2026-12-05)
+
+Evidence job on linux-gfx942 (MI300X host, no NVIDIA GPU), not a pipeline role: no lock, stage or platform state touched. The mi355 nvcc host was unavailable, so the CUDA path was compiled with a job-local toolkit. Result: **no CUDA regression at the head.** Configure, compile and link succeed on both trees with the same module summary, the same compile and link lines, the same warnings, and identical device code.
+
+### Toolchain and trees
+
+- CUDA 12.8.1 runfile `cuda_12.8.1_570.124.06_linux.run` (sha256 `228f6bcaf5b7618d032939f431914fc92d0e5ed39ebe37098a24502f26a19797`), installed only into the job directory: `sh <runfile> --silent --toolkit --toolkitpath=<job>/cuda --no-man-page --override --no-drm --tmpdir=<job>/nv/tmp` (rc 0). `nvcc --version`: release 12.8, V12.8.93. Nothing installed system-wide.
+- Host compiler GCC 13.3.0 (Ubuntu 24.04). Build venv: `/usr/bin/python3.11 -m venv` under the job venv, Python 3.11.17, pip 24.0, `numpy==2.0.2 Cython==3.2.4 setuptools==84.2.1` plus wheel 0.48.0 and build 1.6.1. No cuDNN, NCCL, cuTENSOR or cuSPARSELt (optional modules; both trees configure them as No).
+- Head: `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git head` at `5555733b0` (31 commits over the tag). Baseline: `git clone --recurse-submodules -b mirror-v14.2 https://github.com/ROCm/cupy.git base` at `dc1552a32` (the clone cannot use `-b v14.2.0`: the fork carries no tag). Submodule pins identical in both (cccl `4ee3a7b00` v3.1.2, dlpack `cd0d5e4ff`, jitify `1a0ca0e83`, xsf `fcbcbc5be`). `pyproject.toml` identical.
+
+### Command (same for both trees, run concurrently)
+
+```bash
+cd <tree>
+env -i HOME=$HOME LANG=C.UTF-8 PATH=<job>/cuda/bin:<venv>/bin:/usr/bin:/bin \
+  CUDA_PATH=<job>/cuda LIBRARY_PATH=<job>/cuda/lib64/stubs LD_LIBRARY_PATH=<job>/cuda/lib64 \
+  CUPY_NVCC_GENERATE_CODE=arch=compute_80,code=sm_80 CUPY_NUM_BUILD_JOBS=64 \
+  <venv>/bin/python -m pip wheel --no-build-isolation --no-deps -v -w <out> .
+```
+
+The clean `env -i` keeps the image's `hipcc` launcher (on the default PATH) and any ROCM_HOME out of the build. A first attempt without `LIBRARY_PATH` configured `jitify` as No on both trees (`cannot find -lcuda`, there is no driver on this host) and then refused with "Your CUDA environment is invalid"; NVIDIA's devel images put the driver stubs on `LIBRARY_PATH`, which is what the second attempt does. The dlpack compute-capability probe warns "Cannot execute a stub file" on both (no GPU), as expected.
+
+### Results
+
+| tree | configure | compile | link | wall | wheel | nvcc invocations | host C++ compiles | warning lines |
+|---|---|---|---|---|---|---|---|---|
+| base `dc1552a32` | OK | OK | OK | 127 s | `cupy-14.2.0-cp311-cp311-linux_x86_64.whl` (38637617 B) | 5 | 62 | 285 |
+| head `5555733b0` | OK | OK | OK | 127 s | `cupy-14.2.0-cp311-cp311-linux_x86_64.whl` (38640910 B) | 5 | 62 | 285 |
+
+- Module summary (both): cuda, cusolver, nvtx, cub (300102), jitify, random, thrust (300102), dlpack Yes; nccl, cutensor, cusparselt No (headers absent).
+- Build logs, normalized (source root, temp paths, `CUPY_CACHE_KEY`, sha1s) and sorted to absorb the parallel build order: **identical except the wheel's sha256 line.** That covers every nvcc and g++ compile line and every link line.
+- Warnings: the sorted warning lines are identical; **no warning is new at the head.** They are upstream's (cuSPARSE deprecated types in `cusparse.cpp`, the NumPy deprecated-API `#warning`, `thrust::less` deprecated in `cupy_thrust.cu`, Cython `nogil` placement and maybe-uninitialized notes).
+- Device code: `cuobjdump -sass` of `cupy/cuda/thrust` (1127012 lines) and `cupy/cuda/cub` (1458533 lines) identical between the trees after normalizing the source root. The remaining byte differences in the 62 `.so` files are the embedded cache key and nvcc module ids; `DT_NEEDED` is the same.
+- Wheel contents: same 2434-file list; METADATA byte-identical (`Name: cupy`, `Version: 14.2.0`, `Requires-Dist: cuda-pathfinder==1.*,>=1.3.4` and `numpy<2.6,>=2.0`, the `ctk` extra unchanged); no `rocm[...]` requirement and no `cupy/.data/_rocm_sdk.json` (R4 and R3 apply only under `ctx.use_hip`). The non-binary files that differ are exactly the head's Python and header edits: `cupy/__init__.py`, `cupy/_environment.py`, `cupy/_version.py`, `cupy/cuda/compiler.py`, `cupy/_core/include/cupy/hip_workaround.cuh` (plus RECORD).
+- Version: the built `cupy/_version.py` gives `__version__ == '14.2.0'` on both, with no local label; `_amd_revision = 0` sits outside it. The wheel name is upstream's source-build name, identical to the baseline. In the release-tools patch the `+rocm<X.Y>.amd<rev>` label and the `cupy-rocm-<X>-<Y>` name are set only in the `rocm-sdk` branch (`notes-release-tools.md`, `dist.py` hunk at lines 151-159 and `native_build.py`), so the `cupy-cuda12x` CUDA configs keep upstream's names and version.
+- CUDA-path code reading, for the head's edits the compile cannot exercise: `hip_workaround.cuh` is appended to the NVRTC header list only when `_is_hip` (`cupy/_core/core.pyx:2460`), and its new block is under `__HIPCC_RTC__ && _MSC_VER`; the `cupy_lapack.h` `rocblas_stride` alias is in the `#else` of `#if !defined(CUPY_USE_HIP)`; the `_cnvrtc.pxi` change is inside the ROCm 7.x branch; `_setup_rocm_sdk()` returns when `_rocm_sdk.json` is absent (it is, in the CUDA wheel) and `_setup_win32_hip_dll_directory()` returns off Windows or for a non-HIP `_depends.json`; the `compiler.py` changes are guarded by `runtime.is_hip and _win32` or live in the HIP-only hipcc functions.
+
+No port regression on the CUDA path, so no fix is proposed. Not covered: Windows CUDA (MSVC) and CUDA runtime behavior (no NVIDIA GPU here).
