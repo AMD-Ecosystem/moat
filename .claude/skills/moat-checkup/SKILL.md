@@ -470,8 +470,8 @@ the approver and the review PR. A delivered line is frozen like a maintained for
 (`pr-state` says `delivered`; the hook also refuses moving or deleting a tag),
 `misplaced` treats it as finished, and `--drift` watches upstream's release branch for
 patch releases, which arrive as `sync-branch` rounds through `--fix-review` and
-`--merge-fix` like any sync. The merge tags the new tip as a release (`v1.14.1+rocm.0`
-from upstream's newest absorbed version tag, or the next `+rocm.<rev>` when there is
+`--merge-fix` like any sync. The merge tags the new tip as a release (`v1.14.1-amd0`
+from upstream's newest absorbed version tag, or the next `-amd<rev>` when there is
 none) and records it; a sync review PR may not carry `## Upstream reply`, since there
 is no upstream PR to post it on. A line that follows an upstream TAG (`upstream_tag`,
 for upstreams that cut releases only as tags) never drifts: `--drift` prints `NEWTAG`
@@ -509,10 +509,16 @@ approve-rocm-assets <p> --rocm <X.Y> --asset <file>=<sha256>... --by <who>`, whi
 refuses while a gate lacks a pass under that ROCm. `--release-assets` then attaches
 those files to the existing release like the review PR's own. A release line must
 therefore keep the ROCm version out of its source and tag: the tag format is
-`v{version}+rocm.{rev}`, and the build stamps the `+rocm<X.Y>` label and ROCm pin, so
+`v{version}-amd{rev}`, and the build stamps the `+rocm<X.Y>` label and ROCm pin, so
 each ROCm's files have their own names. If the released commit needs a source fix for
 the new ROCm, that is a sync-style fix round and a real patch release
-(`v<version>+rocm.<rev+1>`), reviewed and approved as usual.
+(`v<version>-amd<rev+1>`), reviewed and approved as usual.
+
+Names (Jeff Daily's ruling, 2026-12-04). The tag names our port's source revision:
+`v{version}-amd{rev}` (`v1.16.1-amd0`, then `v1.16.1-amd1` for a fix release), read
+the same way as the port branch `release/1.16.1.amd0`. The GitHub release title is
+plain English with no revision: "Warp 1.16.1 for AMD GPUs", and ", update N" for a fix
+release. Only the wheel version names ROCm (`1.16.1+rocm10.2`), stamped at build time.
 
 Rollout: release-line records are `schema_version` 4, which tooling from before this
 feature refuses to load. A host must `branch-sync --apply` and re-run `orient.sh` (which
