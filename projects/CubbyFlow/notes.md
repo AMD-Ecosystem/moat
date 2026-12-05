@@ -1998,3 +1998,29 @@ Toolchain: TheRock ROCm 10.2.0 installed into the job venv (`$FLEET_VENV/bin/pyt
 1. Reviewer: the delta 7ee932ca..4dfff189 (six commits; 831fcce5..4dfff189 is new) and the updated draft.
 2. nvcc compile check of the CUDA path (mi355 host): the delta changes `.cu` files compiled by nvcc.
 3. Validators: wave64, wave32 (linux-gfx1100), then windows-gfx1151 last with the documented command as written, copying only the three documented DLLs.
+
+## Review 2026-12-05 (linux-gfx942, reviewer): re-review at 4dfff189
+
+Verdict: review-passed. Scope: `git diff 831fcce5..4dfff189` on `moat-fix-145` (370797f4, 4dfff189) read in full, the whole round `7ee932ca..4dfff189` (6 commits, 10 files, +37/-39) re-read once, and the "Fix review PR draft ... for head 4dfff189" with its `## Upstream reply`. Fresh fork clone in `projects/CubbyFlow/src` at `origin/moat-fix-145` = 4dfff189 (`git ls-remote`), `moat-port` = 7ee932ca; nothing pushed to the fork. 0 commits behind upstream main aac2e6ac.
+
+### Earlier findings: both resolved
+
+- Finding 1 (DLL sentence): Documents/Install.md:127 now names `amdhip64_7.dll`, `amd_comgr*.dll`, `rocm_kpack.dll` and says to copy them next to the executables; "or on PATH" is gone. Names match what the Windows runs staged from the ROCm SDK (`amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll`; the glob covers the unsuffixed comgr name) and the `cuda-to-rocm` windows.md entry "Stage the ROCm runtime next to the .exe, kpack included". The reason given (application directory, then System32, then PATH; the driver ships its own `amdhip64_7.dll` in System32) is accurate. One sentence, backticked file names, same register as the paragraph above it and upstream's Windows section. `hiprtc*.dll` is still not isolated; the Windows validator copies only the documented three.
+- Finding 2 (reply overstatement): the reply now limits the flag's reason to the `m_neighborEnds` members, and 4dfff189 removed the two `m_mass` members.
+
+### Checked and clean
+
+- m_mass removal (4dfff189): in both CUDAPCISPHSolver2.cu and 3.cu, `ComputePressureForces` drops `float m_mass;` and `m_mass(m)` only. `m_massSquared(m * m)` still reads the same constructor parameter `m`; the constructor signature and its one call site (:417, `ComputePressureForces(mass, h, ...)`) are unchanged. In that class `operator()` reads only `m_massSquared` (:327). The other `m_mass` readers are separate classes that keep their member: InitializeBuffersAndComputeForces (:67, :88), TimeIntegration (:156), ComputeDensityError (:247). No other file names `ComputePressureForces`. Behavior of every functor is the same; the 2D and 3D edits are identical.
+- No unused private field other than `m_neighborEnds` remains: every one of the 35 HIP compile commands from `ninja -t commands`, re-run `-fsyntax-only` with `-Wno-unused-private-field` removed, reports exactly `m_neighborEnds` at CUDAParticleSystemData2/3Func.hpp:142 and CUDASPHSystemData2/3Func.hpp:81 and nothing else. So the reply's "-Wno-unused-private-field stays for the unused m_neighborEnds members" is exact.
+- Rest of the round (c0cc454b, 3c590957, 76f174bf, 831fcce5): unchanged by the delta; the 2026-12-05 review's checks still hold.
+- Upstream reply, claim by claim: Windows example (Ninja, ROCm clang for C/C++/HIP; generator and MSVC-mix reasons per CMake 3.31 sources, as checked last review); reorder and unused locals fixed at the source, no `-Wno-reorder-ctor` (0 in build.ninja) and no port-added `-Wno-unused-variable` (the 8 `Tests/CUDATests/*.cu` objects still get upstream's own test-target flag, which the porter's notes record), `-Werror` build clean (below); mass member removed; `m_neighborEnds` reason exact (above); CUDAArray2Tests.cu:331 sync check present since 9c901552; C++23 (35/35 HIP objects `-std=c++23`, no other `-std=`). All accurate.
+- Commits: titles 54 and 50 chars. 370797f4 is ROCm-specific documentation and carries `[ROCm]`; 4dfff189 is a shared-code fix with no HIP/ROCm-specific lines and carries no prefix. Bodies give the rationale, "Authored with Claude.", no trailer, Test Plans with literal commands in fences. The 370797f4 Test Plan's `readelf -d <rocm>/lib/libamdhip64.so.7 | grep NEEDED` reproduces on ROCm 10.2.0 here (`librocm_kpack.so.0`, `libamd_comgr.so.3`, plus `libhsa-runtime64.so.1`, `librocprofiler-register.so.0`). ASCII only.
+- `python3 utils/jargon.py --port CubbyFlow`: clean. `utils/prose.py` on both new commit messages and on the draft body: clean. `jargon.py -` on the draft body and on the reply alone: clean.
+
+### HIP compile check at 4dfff189 (compile and link only, no tests run)
+
+TheRock ROCm 10.2.0 in the job venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx942]==10.2.0'`), CMake 3.31.6, Ninja, fresh vcpkg clone. The 2026-11-30 Linux recipe with `-DCMAKE_HIP_ARCHITECTURES=gfx942`, BUILD_TESTS and BUILD_EXAMPLES ON, `-j16`, `VCPKG_MAX_CONCURRENCY=16`, `-- -k 0`, fresh `build-rv/` (`utils/timeit.sh CubbyFlow compile -- bash agent_space/build_hip.sh`): 421/421 steps, exit 0, 0 warnings, 0 errors. 35 HIP objects, all `--offload-arch=gfx942`, all `-Werror`, all `-std=c++23`; `-Wno-unused-private-field` on the 35 HIP objects; `-Wno-reorder-ctor` 0. `git -C projects/CubbyFlow/src status --porcelain`: only untracked `build-rv/`.
+
+### Owed after this review
+
+Validators on wave64, wave32 and windows-gfx1151 last (the documented Windows command as written, the porter's four Windows checks, copying only the three documented DLLs), then the fix review PR.

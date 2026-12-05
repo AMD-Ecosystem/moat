@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-05T01:09:05Z",
+  "updated_at": "2026-12-05T01:16:08Z",
   "head_sha": "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4",
   "depends_on": [],
   "pr_url": "https://github.com/utilForever/CubbyFlow/pull/145",
@@ -17,7 +17,7 @@
   "pr_state": "open",
   "license_spdx": "MIT",
   "upstream_repo_id": 132249264,
-  "stage": "reviewing",
+  "stage": "review-passed",
   "platforms": {
     "linux-gfx950": {
       "blocked": false,
@@ -188,7 +188,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-05T01:09:05Z",
+      "updated_at": "2026-12-05T01:16:08Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -213,16 +213,12 @@
     "opened_at": "2026-12-05T00:07:32Z"
   },
   "porting_released": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-05T00:43:33Z",
-    "at": "2026-12-05T01:02:25Z"
-  },
-  "reviewed_sha": "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
-  "porting": {
     "arch": "linux-gfx942",
     "since": "2026-12-05T01:09:05Z",
-    "holder": "d302a329d64e"
+    "at": "2026-12-05T01:16:08Z"
   },
+  "reviewed_sha": "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4",
+  "porting": null,
   "pr_approval": {
     "approved_by": "jeffdaily",
     "at": "2026-12-04T18:18:47Z",
