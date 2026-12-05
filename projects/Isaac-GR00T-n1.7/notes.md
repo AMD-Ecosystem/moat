@@ -390,3 +390,7 @@ Env: fresh `bash scripts/deployment/rocm/install_deps.sh` (default `.venv`; apt 
 ## Rewrite 2 pushed (2026-12-04)
 
 Jeff force-pushed `release/n1.7.amd0` 76351cb -> 2a8b182 with his own script (`--force-with-lease` on 76351cb), from a bundle of the fix2 job's history copied to the primary because the fleet guard refused the job's push of `prep/n1.7-rewrite2` (that branch was never created). Checked before the push: 1b6f510's tree equals 76351cb's, the five re-made commits keep their trees, and `git diff 76351cb 2a8b182` names only README.md and tests/examples/test_so100.py. Head advanced and set `ported` from this session; the delta for review is "Prepared rewrite 2 (2026-12-04)".
+
+## Ruling 2026-12-04: release deliverable (Decision 16)
+
+Jeff ruled (a): no wheel. The release is the tagged branch (`n1.7-release+rocm.<rev>`) with the documented ROCm installer and lock under `scripts/deployment/rocm/`, matching how upstream ships (clone + `uv sync`, per platform; no published wheel). `uv build` uses the root (CUDA) metadata, so no wheel is built or attached.
