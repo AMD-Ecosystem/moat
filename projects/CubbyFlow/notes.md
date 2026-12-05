@@ -1894,7 +1894,7 @@ With all three suppressions deleted, `build_hip.sh build-diag -- -k 0`: 18 -Werr
 2. nvcc compile check of the CUDA path (mi355 host, the "CUDA compile check 2026-11-30" recipe): the delta changes six `.cu` files compiled by nvcc.
 3. Validators: wave64 (linux-gfx90a or gfx950), wave32 (linux-gfx1100), then windows-gfx1151 last, which must build with the documented Windows command as written (the four checks above), not the scrubbed-environment script.
 
-## Fix review PR draft (moat-fix-145 -> moat-port), for head 4dfff189 (was 831fcce5; updated 2026-12-05 after the reviewer's changes-requested)
+## Fix review PR draft (moat-fix-145 -> moat-port), for head d2075133 (was 4dfff189; commit list and compare link updated 2026-12-04 after the Windows documented-build fix)
 
 Supersedes the 7ee932ca draft above (that round merged to moat-port on 2026-12-04). Open with `upstream.py --fix-review --apply --name CubbyFlow --title '<title>' --body-file <file>` only once `fix-ready` is True; update the validation lines as runs land.
 
@@ -1904,7 +1904,7 @@ Body:
 
     CodeRabbit posted a review on the upstream PR (utilForever/CubbyFlow#145) at 7ee932ca; no maintainer has commented. This round answers it.
     
-    Compare: https://github.com/AMD-Ecosystem/CubbyFlow/compare/7ee932ca43ee...4dfff189cbe7
+    Compare: https://github.com/AMD-Ecosystem/CubbyFlow/compare/7ee932ca43ee...d2075133886
     
     - c0cc454b `Initialize GPU members in declaration order` (the CUDAParticleSystemData2/3 move constructors and two functor constructors in each CUDAPCISPHSolver; fixes all six -Wreorder-ctor hits)
     - 3c590957 `Remove unused locals in the GPU sources` (six dead declarations; fixes all -Wunused-variable hits)
@@ -1912,6 +1912,8 @@ Body:
     - 831fcce5 `[ROCm] Document the Windows HIP build` (Ninja and the ROCm clang driver for C, C++ and HIP, plus where the runtime DLLs go)
     - 370797f4 `[ROCm] Name all HIP runtime DLLs needed on Windows` (amdhip64_7.dll, amd_comgr*.dll and rocm_kpack.dll, copied next to the executables, since the driver's own amdhip64_7.dll in System32 is found before PATH)
     - 4dfff189 `Remove the unused mass member of ComputePressureForces` (the PCISPH pressure-force functor only reads the squared mass; no signature change)
+    - 9feadf45 `Define _USE_MATH_DEFINES for ManualTests on every Windows compiler` (it was set only for MSVC, so the documented clang build failed on M_PI in HelloFluidSimTests.cpp)
+    - d2075133 `Make cnpy's const char* operator+= a plain overload` (a second cnpy vcpkg port patch; MSVC and clang mangle the explicit specialization differently, so ManualTests.exe failed to link against the MSVC-built cnpy)
     
     Not changed: the sync check after the second Resize in CUDAArray2Tests.cu was already added in June, and the C++23 finding does not apply (CMake uses CXX_STANDARD for HIP when HIP_STANDARD is unset; all 35 HIP objects compile with -std=c++23).
     
@@ -2127,3 +2129,28 @@ Cause: `Tests/ManualTests/CMakeLists.txt:30` defines `_USE_MATH_DEFINES` (for `M
 ### Owed
 
 Porter: fix the ManualTests `M_PI` build break on Windows HIP (or change the documented command to build named targets; the first is preferred, since the doc's single `cmake --build build` is the user-facing promise). Then the Windows validator re-runs the documented command from a fresh directory, copies the three DLLs, and runs CUDATests (35/35, 3170/3170), CUDASPHSim -f 5 and UnitTests (847/847). The fix touches CMake/test build files only, so Linux evidence is likely carried by the classifier; the Windows run is a full one.
+
+## Port 2026-12-04 (windows-gfx1151, porter): documented Windows build fixes, head 4dfff189 -> d2075133
+
+Answers the windows-gfx1151 validation failure at 4dfff189 (ManualTests `M_PI`). Two commits appended to `moat-fix-145` (plain push, 4dfff189..d2075133; `moat-port` untouched at 7ee932ca):
+
+- 9feadf45 `Define _USE_MATH_DEFINES for ManualTests on every Windows compiler`: Tests/ManualTests/CMakeLists.txt now does `add_definitions(-D_USE_MATH_DEFINES)` under `if (WIN32)`; the MSVC `/wd` flags stay in the MSVC branch. MSVC gets the same define as before; Linux/macOS unchanged.
+- d2075133 `Make cnpy's const char* operator+= a plain overload`: with the M_PI fix, the build got further and ManualTests.exe failed to LINK (`lld-link: error: undefined symbol: ... cnpy::operator+=<char const *>(std::vector<char>&, char const *const)`). Cause: a real MSVC/clang Microsoft-ABI mangling difference. cnpy declares `template<> operator+=(std::vector<char>&, const char*)` as an explicit specialization of `template<typename T> operator+=(std::vector<char>&, const T)`. MSVC mangles it `??$?YPEBD@cnpy@@...AEAV12@PEBD@Z` (param `const char*`, checked with llvm-nm on vcpkg's cnpy.lib); clang (AMD clang 23.0.0git from TheRock) mangles the same specialization `...AEAV12@QEBD@Z` (`const char* const`) even for its own definition (checked on a 6-line TU). vcpkg builds cnpy with MSVC, so any clang-on-Windows build of ManualTests fails to link. This was never reached before because the M_PI compile error stopped the build first. Fix: a second patch in upstream's own overlay port (`Libraries/cnpy/fix-const-char-overload.patch`, listed in `portfile.cmake`) turns the specialization into a non-template overload (header declaration and cnpy.cpp definition); clang then references `??Ycnpy@@...PEBD@Z`, which MSVC's patched cnpy.cpp exports. The `std::string` specialization mangles the same under both and is left alone. Overload resolution is unchanged for literals/`const char*`; `char*` and other types still use the template as before. This is scope beyond the brief (which named only the CMake define); needed for the brief's own acceptance criterion (whole default build completes).
+
+Build (compile only, no GPU programs run), from cmd.exe, the validator's `doc_build_scrub.bat` environment scrub (stale VS 14.44 INCLUDE/LIB cleared, VCToolsInstallDir -> VS 18 14.50.35717, CMake 3.31.10 first on PATH, VCPKG_ROOT=D:/Develop/vcpkg) plus the documented configure, into a fresh directory each time (`agent_space/doc_build_fix.bat`, `agent_space/doc_build_fix2.bat`, wrapped in `utils/timeit.sh CubbyFlow compile`):
+
+```
+set ROCM=D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_devel
+cmake -S . -B build_fix2 -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 ^
+    -DCMAKE_C_COMPILER=%ROCM%/lib/llvm/bin/clang.exe ^
+    -DCMAKE_CXX_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+    -DCMAKE_HIP_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+    -DCMAKE_PREFIX_PATH=%ROCM%
+cmake --build build_fix2 -j 6
+```
+
+- With only 9feadf45 (`build_fix`): all compiles pass (M_PI gone), stopped at 794/807 on the ManualTests.exe link error above.
+- With d2075133 (`build_fix2`): vcpkg rebuilt cnpy from the overlay (new package ABI 6feb4fef...), 807/807, 0 errors, exit 0; bin/ has all 14 executables including ManualTests.exe, CUDATests.exe, UnitTests.exe, CUDASPHSim.exe.
+- `python utils/jargon.py --port CubbyFlow` (local main = aac2e6ac): clean.
+
+Owed: the cnpy patch also changes what Linux builds of cnpy compile (vcpkg rebuilds it from the overlay there too), so Linux arches need a real rebuild, not a source-class carry-forward on the cnpy part; the nvcc compile check (mi355) at d2075133; the Windows validator's full run (fresh documented build, copy the three DLLs, CUDATests, CUDASPHSim -f 5, UnitTests). The fix review PR draft's commit list and compare link now name d2075133; its `## Upstream reply` does not mention these two build fixes and the "Validated at" line still names 4dfff189: update both when the validators land.

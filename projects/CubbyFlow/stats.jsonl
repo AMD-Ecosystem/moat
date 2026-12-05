@@ -185,3 +185,5 @@
 {"kind":"phase","ts":"2026-12-05T02:36:09Z","phase":"compile","seconds":138.072,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build.bat"}
 {"kind":"phase","ts":"2026-12-05T02:37:52Z","phase":"compile","seconds":92.205,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_k.bat"}
 {"kind":"phase","ts":"2026-12-05T02:38:04Z","phase":"compile","seconds":2.042,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_scrub.bat"}
+{"kind":"phase","ts":"2026-12-05T02:44:57Z","phase":"compile","seconds":223.598,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_fix.bat"}
+{"kind":"phase","ts":"2026-12-05T02:50:51Z","phase":"compile","seconds":231.261,"exit":0,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_fix2.bat"}

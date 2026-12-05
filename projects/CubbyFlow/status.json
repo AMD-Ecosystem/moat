@@ -7,8 +7,8 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-05T02:40:15Z",
-  "head_sha": "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4",
+  "updated_at": "2026-12-05T02:53:45Z",
+  "head_sha": "d2075133886528e28ae01d6fd1f943a466c0758a",
   "depends_on": [],
   "pr_url": "https://github.com/utilForever/CubbyFlow/pull/145",
   "pr_number": 145,
@@ -17,7 +17,7 @@
   "pr_state": "open",
   "license_spdx": "MIT",
   "upstream_repo_id": 132249264,
-  "stage": "porting",
+  "stage": "delta-ported",
   "platforms": {
     "windows-gfx1201": {
       "state": "completed",
@@ -135,7 +135,7 @@
       "failed_sha": "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4",
       "started_at": "2026-11-20T21:14:32Z",
       "completed_at": "2026-12-04T05:22:18Z",
-      "updated_at": "2026-12-05T02:40:15Z",
+      "updated_at": "2026-12-05T02:53:45Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -215,9 +215,9 @@
     "opened_at": "2026-12-05T00:07:32Z"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-05T01:09:05Z",
-    "at": "2026-12-05T01:16:08Z"
+    "arch": "windows-gfx1151",
+    "since": "2026-12-05T02:40:15Z",
+    "at": "2026-12-05T02:53:45Z"
   },
   "reviewed_sha": "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4",
   "pr_approval": {
@@ -228,9 +228,5 @@
     "review_pr": "https://github.com/AMD-Ecosystem/CubbyFlow/pull/1"
   },
   "fix_merged_at": "2026-12-04T18:20:26Z",
-  "porting": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-05T02:40:15Z",
-    "holder": "2e86842d8592"
-  }
+  "porting": null
 }
