@@ -361,7 +361,13 @@
             "note": "jeff Daily 2026-12-04: \"I'm too nervous to file anything about these gfx1250 issues right now.\" Not filed; stays deferred."
           }
         }
-      ]
+      ],
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-05T00:10:40Z",
+        "note": "jeff Daily 2026-12-04: \"I'm too nervous to file anything about these gfx1250 issues right now.\" Not filed; stays deferred."
+      }
     },
     {
       "id": "hip-gl-interop-rtld-default-lookup",
