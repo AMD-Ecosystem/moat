@@ -391,3 +391,42 @@ No ROCm on PATH or LD_LIBRARY_PATH, no ROCM_PATH. Both archives: top level `.kpa
 - Not findings, per jeff: the embedded build paths in the kernel images (accepted, ruling 2026-12-04) and the missing ROCm license texts (his open question).
 - CUDA no-regression compile: not run here (no CUDA toolkit on this host); still owed on the mi355 host. Nothing the CUDA build compiles changed since `4190e7f2`.
 - Still owed for the line (not this platform): the Windows archive build and gate (`bin\mumax3.exe` from a clean extract, `..\.kpack`), and gfx1100 revalidation at `fbeec870`.
+## Validation 2026-12-05c (linux-gfx1100, validator)
+
+Head `fbeec870` on `release/3.12.amd0` (review-passed at this sha), fresh clone checked out at the head; tree clean after every step (`git status --porcelain` empty). Host: Radeon Pro W7800 48GB (gfx1100, wave32), Ubuntu 24.04, gcc 13, Go 1.22.12 (job-local go.dev tarball, sha256 `4fa4f869...`, `GOTOOLCHAIN=local`), `HIP_VISIBLE_DEVICES=0`, everything under `ulimit -c 0`, job-local `AMD_COMGR_CACHE_DIR`. Two ROCm roots, both pip: 10.1.0 (`rocm[libraries,devel]` plus every `rocm-sdk-device-*`, HIP 7.16), the job venv's view of the host base SDK before anything was installed; then 10.2.0 installed into the job venv (`"$FLEET_VENV/bin/pip" install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-all]==10.2.0"`, exit 0; `.info/version` 10.2.0, HIP 7.17), which shadows the base one. Verdict: pass.
+
+Source build against 10.2 (exit 0, HIP context API / `hipMemAllocHost` deprecation warnings only):
+
+```
+R=$(rocm-sdk path --root)
+CGO_ENABLED=1 GOFLAGS=-mod=mod CGO_CFLAGS="-I$R/include -D__HIP_PLATFORM_AMD__" CGO_LDFLAGS="-L$R/lib -Wl,-rpath,$R/lib" go install -tags hip github.com/mumax/3/...
+go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/
+go test -tags hip -count=1 ./data/... ./httpfs/... ./script/... ./mag/... ./draw/...
+go test -tags hip -count=1 -vet=off ./engine/ ./oommf/
+cd test && mumax3 -paranoid=false -f -http "" *.go *.mx3
+```
+
+- GPU unit tests: `./cuda/` ok 0.61 s, `./cuda/cu/` ok 0.34 s, `./cuda/cufft/` ok 1.74 s; 21 `--- PASS`, 0 `--- FAIL`.
+- Non-GPU: `./data/` ok, `./httpfs/` ok, `./script/` ok; `./mag/`, `./draw/`, `./engine/`, `./oommf/` no test files (the last two with `-vet=off`, the upstream vet errors recorded before).
+- Full script suite in the clone's `test/`: **180 OK, 1 failed**, 628 s. Standard problems are in it and passed (also in the archive gate below).
+  - The failure: `bubbleshiftpos.mx3`, `position[0]: have -5.3248115399754825e-08 want -5.20721817016602e-08 +- 1e-10`, off by 1.18e-9 m, about one 1 nm mesh cell. Rerun 13 times with the same binary: **13/13 OK**, position[0] between -5.2071445e-08 and -5.2071453e-08 (spread about 1e-14). So 1 failure in 14 runs, and a jump of one whole cell. The script uses `shiftregions=true` and `ext_centerbubble()`, which shifts the grid by whole cells from the bubble position, and the GPU reductions accumulate with float atomics (`cuda/reduce.h`, `cuda/atomicf.h`, unchanged in logic from upstream), so the sum order varies from run to run; a shift decision near its threshold then flips by one cell. Compiled code is identical to `340ac4c8` (this round touched only `deploy/`), where the same test passed in both suite runs (gfx1100 181/181, gfx90a 181/181). The port does not touch `engine/` apart from the uname files. Classified as an intermittent test with a tolerance tighter than the one-cell shift resolution, not a port fault and not this delta.
+- Boot line: `mumax 3.12 [linux_amd64 go1.22.12(gc) HIP-7.17]`, `commit hash: fbeec870`, `HIP Driver 7.17`, `arch=gfx1100, using generic amdgcnspirv image`.
+
+Release archives, built from this tree (moved out of `deploy/build` after each build; tree clean):
+
+```
+cd deploy && GOBIN=<job dir>/bin101 ./deploy_linux_hip.bash <venv view of the 10.1 SDK>/_rocm_sdk_devel   # ROCm 10.1; exit 0
+cd deploy && PATH=$FLEET_VENV/bin:$PATH GOBIN=<job dir>/bin102 ./deploy_linux_hip.bash                     # rocm-sdk path --root = ROCm 10.2; exit 0, 20 s
+tar -xzf <archive> -C <empty dir>
+cd <copies of the three scripts> && env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=0 ROCM_KPACK_DEBUG=1 <extract>/mumax3 -paranoid=false -cache "" -http "" <script>.mx3
+```
+
+- `mumax3.12+rocm10.1.amd0_linux.tar.gz`, 220,239,770 bytes, sha256 `a35b8b05627a2b60f7cc5ddfb2aa44e3728c83604ec785cc867457e1beb7575e`, 462 MB extracted. `mumax3.12+rocm10.2.amd0_linux.tar.gz`, 193,410,401 bytes, sha256 `cbf884be3214fe6a071f2efc55ddfa33a9d38403de093ebf669f1658866938a8`, 363 MB extracted. Both: top level `.kpack LICENSE lib licenses mumax3 mumax3-convert mumax3-server`, no `lib/.kpack`; `.kpack` holds 50 files (25 archs); `env -i ldd mumax3` resolves every ROCm library and `rocm_sysdeps` inside the extract, only glibc pieces, libstdc++ and libgcc_s from the system.
+- ROCm 10.2 archive gate: standardproblem4 exit 0, 6/6 OK, 11.7 s, final m = (-0.98461193, 0.12604560, 0.04326905); standardproblem5 exit 0, 3/3 OK, 11.0 s, (-0.23488352, -0.09453281, 0.02296199); rk4temperature exit 0, 3/3 OK, 2.5 s, `kpack: opened and cached archive: <extract>/.kpack/rand_lib_gfx1100.kpack`. Boot `HIP-7.17`, `commit hash: fbeec870`.
+- ROCm 10.1 archive gate: standardproblem4 exit 0, 6/6 OK, 11.0 s, final m = (-0.98461199, 0.12604560, 0.04326905); standardproblem5 exit 0, 3/3 OK, 8.5 s, (-0.23488352, -0.09453280, 0.02296199); rk4temperature exit 0, 3/3 OK, 2.2 s, rocRAND code object from `<extract>/.kpack/rand_lib_gfx1100.kpack` (the lookup that failed for 10.1 libraries with the old `lib/.kpack` layout). Boot `HIP-7.16`.
+
+Content checks: `python3 utils/jargon.py --port mumax3-3.12` clean. README "Build for AMD GPUs" present (unchanged this round). Not findings, per jeff: the embedded build paths (accepted) and the missing ROCm license texts (his open question).
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host); stays with the mi355 host. This round touched only `deploy/`, which the CUDA build never reads.
+
+Still owed for the line (not this platform): the windows gate and Windows archive (`bin\` layout), linux-gfx90a at `fbeec870` (wave64), the nvcc compile check.

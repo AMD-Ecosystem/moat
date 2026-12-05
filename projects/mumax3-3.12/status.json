@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-05T10:37:30Z",
+  "updated_at": "2026-12-05T10:47:35Z",
   "head_sha": "fbeec870607fcf74afd050825e69c91a3d62a61c",
   "depends_on": [],
   "waivers": {},
@@ -39,11 +39,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "340ac4c892adf8688f8b6f0cb2c9e6e8ae5092b5",
+      "validated_sha": "fbeec870607fcf74afd050825e69c91a3d62a61c",
       "failed_sha": null,
       "started_at": "2026-12-04T07:19:38Z",
-      "completed_at": "2026-12-05T05:38:03Z",
-      "updated_at": "2026-12-05T05:38:03Z",
+      "completed_at": "2026-12-05T10:47:35Z",
+      "updated_at": "2026-12-05T10:47:35Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -58,7 +58,10 @@
         "last_session_at": null
       },
       "last_agent": "reviewer",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "340ac4c892adf8688f8b6f0cb2c9e6e8ae5092b5"
+      ]
     },
     "linux-gfx90a": {
       "blocked": false,
@@ -137,6 +140,5 @@
     "since": "2026-12-05T09:54:23Z",
     "at": "2026-12-05T09:56:58Z"
   },
-  "porting": null,
   "reviewed_sha": "fbeec870607fcf74afd050825e69c91a3d62a61c"
 }
