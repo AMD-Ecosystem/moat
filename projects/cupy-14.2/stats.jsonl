@@ -14,3 +14,5 @@
 {"kind":"phase","ts":"2026-12-05T02:37:08Z","phase":"compile","seconds":219.166,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/scripts/sysbuild.sh cc1891cc3 old"}
 {"kind":"phase","ts":"2026-12-05T03:24:54Z","phase":"compile","seconds":3388.055,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/scripts/wheel.sh 3.12 /var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/venv/sub/b312/bin/python /var/lib/jenkins/fleet/jobs/mi300b-20261204-181702-r2-cupy-14-2/build/wheel-src"}
 {"kind":"session","ts":"2026-12-05T03:30:02Z","epoch":1796441402.472247,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T03:32:42Z","epoch":1796441562.017197,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T03:35:41Z","epoch":1796441741.723536,"event":"end","platform":"linux-gfx942"}
