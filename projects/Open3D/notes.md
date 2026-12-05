@@ -2435,3 +2435,53 @@ timeout -s KILL 3000 $FLEET_VENV/bin/python -m pytest --rootdir $T $T/ml_ops -p 
 ### Owed
 - Revalidation at b4c29e844 on linux-gfx90a and linux-gfx1100 (and the other platforms the head move flips). The delta is one Python test file: no compiled output changes, so a validator can reuse a 0ef70fc6d build and rerun `python/test/ml_ops`.
 - CUDA compile check (nvcc) still owed from 0ef70fc6d (this delta adds nothing to compile).
+
+## Review 2026-12-05 (reviewer, linux-gfx942, fix round moat-fix-7509, 0ef70fc6d..b4c29e844)
+
+Scope: `git diff 0ef70fc6d...b4c29e844` (1 commit, python/test/ml_ops/test_knn_search.py, +16/-2). CPU and CUDA keep rtol 1e-7: the helper returns 2 * eps only when `ml.device_is_gpu` and `torch.version.hip` is set, and both call sites pass `ml`. The tolerance itself is right for float32: 2 ulp is the worst case measured here too. The stated cause is wrong, the float64 cases get loosened with no measured need, and the check against a float64 reference turned up a real GPU KNN defect on a path these tests never reach.
+
+Evidence on this host: MI300X (gfx942), HIP_VISIBLE_DEVICES=6, `ulimit -c 0`, torch 2.15.0+rocm10.2.0. The open3d 0.20.0+0ef70fc6 build was installed read-only in an earlier gfx942 job's venv on this host; the compiled code is identical for b4c29e844 because the delta only touches a Python test. Scripts are in agent_space/rv (knn64.py, fma2.py, k40.py, core.py, grid.py), and their logic is summarized below.
+
+### Finding 1 (must fix): the stated cause (hipBLAS GEMM) is not the path these tests run
+- `python/test/ml_ops/test_knn_search.py:36-37` says "The GPU op computes L2 distances with a BLAS GEMM. With hipBLAS on ROCm ...", and the commit message gives the same cause. These tests use 3-D points with k from `randint(1, 11)`, so `KnnSearchCUDA` takes `brute_force = points.GetShape(1) < 8 && knn <= 32` (cpp/open3d/core/nns/KnnSearchOps.cu, in `KnnSearchCUDA`) into `impl::KnnQuery` -> `KnnQueryKernel` -> `NeighborsDist` (cpp/open3d/core/nns/KnnSearchImpl.cuh:23-41), which computes `d = p1 - p2; dist = d.dot(d)` (`MiniVec::dot`, `result = 0; result += a[i]*b[i]`). No GEMM and no hipBLAS run.
+- The GPU result is bit-exact with `fma(d1, d1, d0*d0) + d2*d2`: 570,021 of 570,021 distances over 40 random clouds with k <= 32 (fma2.py). The separately rounded `(d0*d0 + d1*d1) + d2*d2`, which is the numpy reference, matches 89.8%. So the 1-2 ulp gap comes from the device compiler contracting the dot product into a fused multiply-add. Where it contracts depends on the GPU target, and that explains why the seeded `batches[8]` case passes on gfx942/gfx950 and fails on gfx90a/gfx1100. The float64 cases differ from numpy by 1-2 ulp for the same reason (rel <= 3.18e-16 here).
+- Fix: in a new commit (no amend), reword the comment to the real mechanism, e.g. "The GPU kernel computes the squared distance with fused multiply-adds, so float32 results may differ from the reference by up to 2 ulp." Describe it the same way in the fix-review PR body and the upstream reply, because the b4c29e844 message cannot be reworded without rewriting history. Then the ROCm-only scope rests on what was observed (the failure shows up on ROCm targets), not on a library difference that does not exist.
+
+### Finding 2 (must fix): float64 cases are loosened without a measured need
+`l2_distance_rtol(ml)` ignores the dtype, so on ROCm the float64 parametrizations of `test_knn_search` (`@dtypes`, line 21) go from rtol 1e-7 to 2.38e-7. Measured float64 GPU error is <= 3.2e-16 (porter's gfx1100 table; 3.18e-16 here), so float64 needs no change. Pass the dtype and return `2 * np.finfo(np.float32).eps` only for float32, e.g. `l2_distance_rtol(ml, dtype)`, with `test_knn_search_batches` passing its `np.float32`. This is the smallest tolerance the measurements justify.
+
+### Measurement of the delta's claim on gfx942 (no finding)
+| case | GPU vs numpy f32 (max ulp, max rel) | GPU vs float64 | CPU vs float64 |
+|---|---|---|---|
+| knn f32 (2,5) / (31,33) / (33,31) / (123,345) | 0 / 1 / 1 / 2 ulp, max rel 1.96e-7 | <= 1.80e-7 | <= 1.80e-7 |
+| knn f64, all sizes | 0-2 ulp, <= 3.18e-16 | same | 0 |
+| batches 2 / 3 / 8 | 1 / 1 / 2 ulp, max rel 1.42e-7 | <= 1.54e-7 | <= 1.60e-7 |
+| stress: 150 seeds, n,m up to 3000, k <= 32, coordinate scales 1/10/1000 (3.8M distances) | max 2 ulp, max rel 2.37e-7 | <= 2.52e-7 | <= 2.56e-7 |
+Neighbor sets match the CPU op everywhere. On the brute-force path the GPU error against float64 equals the CPU op's, so the tolerance hides no kernel defect there. Seeded cases pass at 1e-7 on gfx942 only because `atol=1e-8` absorbs the small distances.
+
+### Finding 3 (must resolve, outside the delta): the GPU tiled KNN path (dim >= 8 or k > 32) returns wrong neighbors on gfx942
+Found while checking the float64 reference. The b4c29e844 tolerance does not mask it, because no ml_ops KnnSearch case reaches this path, but the port ships it. Core API (`o3c.nns.NearestNeighborSearch(...).knn_search` on CUDA:0) and the torch op agree; the kd-tree is scipy cKDTree in float64; unit-cube data with no offset, so float32 cancellation explains at most ~1e-6:
+| dim, n, k | GPU result (two runs) |
+|---|---|
+| 8, 300, k = 1 / 2 / 16 / 32 | correct (sets 300/300, error <= 1.3e-6) |
+| 8, 300, k = 33 | sets 139/300 and 126/300; a returned distance is up to 0.49 off the exact distance of the index returned with it |
+| 3, 300, k = 33 / 64 | sets 169/300, 136-151/300; pair error 0.13 |
+| 3, 64, k = 33 / 40 | correct |
+| 3, 3000, k = 33 / 40 / 300 | sets ~2050 / ~1900-2015 / 2440 of 3000; worst: reported 0.0222 for a pair whose exact distance is 1.87e-5 |
+| 8, 20000, k = 4 (several tiles) | sets 17578/20000 in both runs; distances do match their indices (error 2.1e-6) but true neighbors are missing (sorted distances up to 0.1 off) |
+| 3, 20000, k = 40 | sets 9016 and 9109 of 20000 |
+CPU is exact in every case. Results change between runs at k >= 33. `AMD_SERIALIZE_KERNEL=3` (with or without `AMD_SERIALIZE_COPY=3`) and `HIP_LAUNCH_BLOCKING=1` change nothing, so this is not a cross-stream ordering race. Most likely something inside the select kernels varies from run to run (uninitialized reads or an intra-kernel race). Two failure signatures:
+- single tile, k >= 33 (NumWarpQ 64 and up in `runL2SelectMin`/BlockSelect, cpp/open3d/core/nns/kernel/L2Select.cuh, Select.cuh): indices and distances are mismatched and nondeterministic. The k <= 32 queues are correct.
+- several tiles (`KnnSearchCUDASinglePass` with `tile_cols < num_points` and the `runBlockSelectPair` merge): pairs are consistent, but candidates are lost.
+Suspects to check first, both port code on wave64: the two-32-lane-group scheme (`kWarpSize = 32`, `getLaneId() = threadIdx.x & 31`, PtxUtils.cuh:70) for queues with more than one register (`kNumWarpQRegisters = NumWarpQ / 32 >= 2`) and in BlockMerge; and `warpFence()` mapped to `__syncthreads()` (DeviceDefs.cuh) inside `checkThreadQ`/`mergeWarpQ` (Select.cuh:187, :209, :225), which is reached only when that wavefront's `__any_sync` fires. That makes it a block barrier under wave-divergent control flow.
+What the porter owes:
+1. Run the same probe on gfx1100 (wave32) and on an NVIDIA GPU with the upstream CUDA build. If wave32 and CUDA are correct, it is a wave64 port defect: fix it in this round, since the open PR ships it. If CUDA fails too, it is an upstream bug: record a deferral with this evidence and bring the draft to jeff.
+2. Revisit the `NNSParityTest.KnnSearchHighDimParityCPU/1` attribution (dim 33, so the tiled path). It has been recorded since 2026-12-01 as "float32 formula, not a port defect, an NVIDIA GPU should fail it the same way", and the optional upstream-reply line says the same. With this defect on that path, the 0.836 ratio may be partly or wholly this bug. Do not send that line upstream until the CUDA run settles it.
+3. Neither upstream test suite covers k > 32 on the GPU (`KnnSearchKBucketParityCPU` stops at k = 32; ml_ops uses k <= 10, dim 3). A fix needs a GPU test that reaches the tiled path, e.g. a k in {33, 64} and dim 8 parity case against the CPU op.
+
+### Checked, no finding
+- Commit b4c29e844: title 54 characters, `[ROCm]` correct (ROCm-only branch), prose disclosure, fenced Test Plan, no trailer. `jargon.py --port Open3D`: only the 2 known hits in published 73a209622.
+- `getattr(ml.module.version, 'hip', None)`: `ml.module` is always torch for GPU entries (`_gpu_l2_ml_modules`), and `torch.version.hip` is None on CUDA builds, so CUDA keeps 1e-7.
+- 2 * eps admits exactly 2 ulp at a power-of-two boundary under `assert_allclose`'s `<=`, so this is the smallest float32 rtol that admits the measured worst case.
+
+Verdict: Request Changes (findings 1 and 2 in the delta; finding 3 must be resolved or ruled on before the round goes to jeff).
