@@ -2253,4 +2253,4 @@ Not run here: this host has no CUDA toolkit (no nvcc, no `/opt/conda/envs/cuda-1
 - Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked `build-val/`. `amd-smi process -g 1` after the runs: no processes.
 - CUDA no-regression gate: not run here, this host has no CUDA toolkit (no nvcc, no `/opt/conda`, no `/usr/local/cuda*`). The nvcc compile check (mi355) at d2075133 is still owed.
 - jargon / docs: local `main` in the fork clone set to upstream main `aac2e6ac` (not pushed), then `python3 utils/jargon.py --port CubbyFlow`: clean. `Documents/Install.md` documents the USE_HIP build, including the new Windows HIP section.
-- `moatlib.py set-state CubbyFlow linux-gfx1100 completed`.
+- `moatlib.py set-state CubbyFlow linux-gfx1100 completed`; wave32 gate satisfied at d2075133 (linux-gfx90a, wave64, is also completed at d2075133). `fix-ready CubbyFlow`: False, blocking only on the windows gate (windows-gfx1151 validation-failed at 4dfff189, owed last with the documented build); the nvcc compile check at d2075133 is also still owed.
