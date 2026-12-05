@@ -649,3 +649,90 @@ With the release CuPy's normal loading and only the filter switched off, both or
 - **README:** until the dev-line round lands, a user who builds CuPy from `moat-port` instead of installing `cupy-rocm-10-2` should import CuPy before psz (or anything else that preloads ROCm). If the release wheel ships first, a note is not needed.
 
 Scratch scripts (`ek.py`, `test_psz_first.py`, `maps.py`, `nofilter.py`, `devline.py`) are in the job's `agent_space/pyrun`. They are not durable, and their content is described above.
+
+## Container-built artifacts 2026-12-05 (gfx942)
+
+Release-artifact evidence, not a role: no lock taken, no stage or platform state changed, nothing pushed to the fork. jeff built the Linux release artifacts in a manylinux_2_28 container from the fork at `432fe960` (the validated head) and staged them read-only in a shared directory on this host. Every file was used in place, never rebuilt or modified. MI300X (gfx942), `HIP_VISIBLE_DEVICES=1` (dispatcher pin), `ulimit -c 0` on every GPU run, `PYTHONPATH` unset, every venv under `$FLEET_VENV/testenvs`, every run `env -i HOME=$HOME HIP_VISIBLE_DEVICES=1 PATH=/usr/bin:/bin` with `python -I`, cwd `/tmp/cuszrun` (outside any source tree). No hipcc, amdclang, rocminfo or hipconfig exists in `/usr/bin` or `/bin`.
+
+### Files (sha256 from `sha256sum`, before use)
+
+| File | Bytes | sha256 |
+|---|---|---|
+| `cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz` | 57,250,724 | `8c606c70c9addc1f38b6929015bec2cae0eb4003fa7e69fa1f4dfc1fe827deb1` |
+| `psz-0.19.1+rocm10.2.amd0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl` | 10,830,597 | `bb2c71ce44b0403a612286c6fadd6306b5d7a9a0b1b1bab48226a969a743a530` |
+| `psz-...-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl` | 10,831,356 | `efb357c32c8d987203af8eb5282cab35cc70fb3d4608c7f704b99109f46c2dc2` |
+| `psz-...-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl` | 10,831,756 | `11a6eb48402d2e973a3297f647e88f5409afa83140ff2a195e602eea339b95b4` |
+| `psz-...-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl` | 10,831,584 | `a270817fdaeaf79a2bd7124ef506fc24bcc2478b3323efc928fced695dfcff8b` |
+| `psz-...-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl` | 10,831,158 | `75a2a0e9c60c96dc133f8a63870e64ca20a66dc461f2436ba31d4e052fba3805` |
+| CuPy release wheel `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl` (from the cupy-14.2 gfx942 validation job, read only) | 57,862,723 | `db278501ed915deb53a95e313cb5bdd96fed14bce493d33747fcf20b2286af7c` (the same file the psz-before-CuPy investigation used) |
+
+Wheel contents (cp312 unpacked into its own directory and inspected; the other four checked after install): `psz/__init__.py`, `psz/_hip_runtime.py`, `psz/_psz_comp.cpython-3XX-x86_64-linux-gnu.so`, dist-info `METADATA`, `WHEEL`, `RECORD`, `licenses/LICENSE`, `licenses/LICENSE-LC`; no `psz.libs/` (auditwheel vendored nothing). `WHEEL`: `Generator: scikit-build-core 1.1.2`, tags `cp3XX-cp3XX-manylinux_2_27_x86_64` and `..._manylinux_2_28_x86_64`. `METADATA`: `Version: 0.19.1+rocm10.2.amd0`, `Requires-Dist: numpy`, `Requires-Dist: rocm<10.3,>=10.2`. In all five, `_psz_comp` NEEDS `libamdhip64.so.7`, `libstdc++.so.6`, `libm`, `libgcc_s`, `libc` and `ld-linux`, with no RPATH or RUNPATH. Highest symbol versions in the cp312 `_psz_comp`: `GLIBC_2.17`, `GLIBCXX_3.4.21`, `CXXABI_1.3.11`.
+
+### (1) Each wheel in a clean venv, Python 3.10 to 3.14
+
+```bash
+uv python install --no-bin 3.10 3.11 3.12 3.13 3.14      # UV_PYTHON_INSTALL_DIR=<job>/uv-python
+<python3.X> -I -m venv $FLEET_VENV/testenvs/py3X           # uv CPython 3.10.22, 3.12.15, 3.13.16, 3.14.8; image /usr/bin/python3.11 (3.11.17)
+$FLEET_VENV/testenvs/py3X/bin/python -I -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ <staged>/psz-0.19.1+rocm10.2.amd0-cp3X-cp3X-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=1 PATH=/usr/bin:/bin $FLEET_VENV/testenvs/py3X/bin/python -I nocupy_rt.py
+```
+
+The image's `/usr/bin/python3.12` cannot create a venv (no `ensurepip`, Debian's `python3.12-venv` is missing), so cp312 used uv's 3.12.15. Every install rc 0. Each venv then held exactly `psz 0.19.1+rocm10.2.amd0`, `rocm 10.2.0`, `rocm-sdk-core 10.2.0` and `numpy` (2.2.6 on 3.10, 2.4.6 on 3.11, 2.5.5 on 3.12 to 3.14), plus pip (and setuptools on 3.10/3.11).
+
+- **`import psz`: `ModuleNotFoundError: No module named 'cupy'` on all five.** `psz/__init__.py` imports CuPy at module level and the wheel does not declare it. The README says so ("CuPy is not pulled in automatically; install the ROCm CuPy for the same ROCm version"), so this is documented behavior, not a packaging defect. A CuPy-free round trip through the public API is therefore impossible.
+- **CuPy-free round trip instead** (`nocupy_rt.py`, scratch): it finds the installed `psz` package without importing it, loads the wheel's own `_hip_runtime.py` and calls `preload()`, loads the wheel's `_psz_comp` extension directly, and gets device memory with ctypes `hipMalloc`/`hipMemcpy` on the `libamdhip64.so.7` that psz loaded. Then it runs `psz_compress_init(F4, 256, 256, 64, stream 0)`, `pszctx_pipeline_from_name("lrz,hfr-pbkc")`, `psz_compress_process_float(eb=1e-3)`, `psz_compress_archive`, the archive to host and back, `psz_decompress_init`, `psz_decompress_process_float`, and compares on the host. Input: a host numpy f32 field `sum(sin(linspace(0, 6*pi)))` over shape (64, 256, 256).
+
+| Python | `libamdhip64.so.7` loaded from | Result |
+|---|---|---|
+| 3.10.22 | `testenvs/py310/.../site-packages/_rocm_sdk_core/lib` | `[OK ]` CR=2.20 maxerr=1.000166e-03, rc 0 |
+| 3.11.17 | `testenvs/py311/.../_rocm_sdk_core/lib` | `[OK ]` CR=2.20 maxerr=1.000166e-03, rc 0 |
+| 3.12.15 | `testenvs/py312/.../_rocm_sdk_core/lib` | `[OK ]` CR=2.20 maxerr=1.000166e-03, rc 0 |
+| 3.13.16 | `testenvs/py313/.../_rocm_sdk_core/lib` | `[OK ]` CR=2.20 maxerr=1.000166e-03, rc 0 |
+| 3.14.8 | `testenvs/py314/.../_rocm_sdk_core/lib` | `[OK ]` CR=2.20 maxerr=1.000166e-03, rc 0 |
+
+The same field and pipeline through the public API with CuPy (cp312 venv in (2): `compress_init`, `compress_process('lrz,hfr-pbkc', h, 1e-3)` on the host array, `decompress_init`, `decompress_process`) gives the same CR=2.20 maxerr=1.000166e-03. maxerr is the 1e-3 bound plus float32 rounding, the same overshoot the round-4 validator's CuPy round trip recorded.
+
+### (2) cp312 with our CuPy release wheel, upstream's test in both import orders
+
+```bash
+<uv 3.12.15> -I -m venv $FLEET_VENV/testenvs/cupy312
+.../cupy312/bin/python -I -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ <staged>/psz-...-cp312-...whl <cupy job>/wheels/cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl
+# first runs failed (below); then the CuPy docs' install line:
+.../cupy312/bin/python -I -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.*"
+.../cupy312/bin/rocm-sdk init
+cp <fork clone at 432fe960>/py_ext/test/test_compressor.py agent_space/pyrun/
+cd /tmp/cuszrun; rm -rf cache
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=1 PATH=/usr/bin:/bin CUPY_CACHE_DIR=/tmp/cuszrun/cache .../cupy312/bin/python -I <pyrun>/test_compressor.py                     # CuPy first, as written
+env -i ... .../cupy312/bin/python -I <pyrun>/psz_first.py <pyrun>/test_compressor.py     # psz_first.py: import psz, then runpy.run_path(test, run_name="__main__")
+```
+
+- With only the two wheels and what they declare (`cupy-rocm-10-2`, `psz`, `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx1010`, numpy 2.5.5), `test_compressor.py` fails before its first `[OK ]` (rc 1, 2 of 2) in CuPy's first JIT compile: `HIPRTC_ERROR_COMPILATION`, `cupy/complex/namespace.h:1:10: fatal error: 'thrust/detail/config/namespace.h' file not found`. The rocThrust headers ship in `rocm-sdk-devel`, which `cupy-rocm-10-2` does not require (`Requires-Dist: rocm[device,libraries]<10.3,>=10.2`). Its documented install line adds `rocm[devel,device-gfx942]`, and only `device-gfx1010` was pulled (cupy-14.2 Finding 3). This is CuPy's packaging, not psz, and it belongs in the cupy-14.2 record. psz itself needs no devel package.
+- After the docs' install line (adds `rocm-sdk-devel` and `rocm-sdk-device-gfx942`, all 10.2.0), with a fresh `CUPY_CACHE_DIR` each run (8 cache entries afterwards, so the kernels really compiled):
+
+| Order | Result |
+|---|---|
+| CuPy first (`test_compressor.py` as written) | **18 `[OK ]`, 0 `[FAIL]`, `ALL PASS`, rc 0, 2 of 2** |
+| psz first | **18 `[OK ]`, 0 `[FAIL]`, `ALL PASS`, rc 0, 2 of 2** |
+
+- `LD_DEBUG=libs python -I -c "import cupy, psz"` and `"import psz, cupy"`: one init each of `libamd_comgr.so.3`, `libamdhip64.so.7` and `libhiprtc.so.7`, all from the venv's `_rocm_sdk_core/lib`, in both orders. `m.version("psz")` = `0.19.1+rocm10.2.amd0`, `psz.__file__` in the venv's site-packages.
+
+### (3) SDK archive, clean extract, no ROCm in the environment
+
+```bash
+mkdir -p <job>/sdkx/extract && tar -C <job>/sdkx/extract -xJf <staged>/cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz
+S=<job>/sdkx/extract/cusz-0.19.1+rocm10.2.amd0-linux-x86_64
+# <job>/sdkx/data/sine.f32: 1,000,000 f32 sin(0.001*i), sha256 211728a107dc0e6805a3f109f974057dc62eacda20f1ed2b2c5fe7d2e5da201a
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=1 PATH=/usr/bin:/bin $S/bin/cusz -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=1 PATH=/usr/bin:/bin $S/bin/cusz -x -i sine.f32.cusza --compare sine.f32
+env -i ... LD_DEBUG=libs LD_DEBUG_OUTPUT=<file> $S/bin/cusz ...    # both commands again
+```
+
+- Layout: one top directory `cusz-0.19.1+rocm10.2.amd0-linux-x86_64` holding `LICENSE`, `LICENSE-LC`, `bin/cusz`, `include`, **`lib64`** and `licenses/` (`NOTICES.txt`, `amd_comgr`, `hip`, `hipcub`, `rocprim`, `rocprofiler-register`, `rocr`, `rocthrust`), 202,944,469 bytes extracted. The container build installs to `lib64` where host builds used `lib`, because GNUInstallDirs picks `lib64` on the RHEL-family manylinux image. The archive is consistent with itself: RUNPATH `$ORIGIN/../lib64:$ORIGIN` on `bin/cusz` and on all 11 cuSZ libraries, and the CMake package files under `lib64/cmake/{CUSZ,EVAL,FZG,PHF,PORTABLE}` name `${_IMPORT_PREFIX}/lib64/...` with no absolute build path. 24 shared libraries in `lib64`: the 11 cuSZ libraries, 5 ROCm (`libamdhip64.so.7`, `libamd_comgr.so.3`, `libhsa-runtime64.so.1`, `librocm_kpack.so.0`, `librocprofiler-register.so.0`) and the 8 `rocm_sysdeps/lib/librocm_sysdeps_*`. The ROCm libraries keep their DT_RPATH from the pip SDK (`$ORIGIN`, `$ORIGIN/rocm_sysdeps/lib`, and `$ORIGIN/../../_rocm_sdk_core/...` entries that point outside the extract and resolve to nothing here), as in the host-built archives.
+- `cusz -z` rc 0 (archive 210,712 bytes); `cusz -x --compare` rc 0: **`[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`**, identical to every value recorded above (porter 2026-12-05, both validators at `b4084415` and `432fe960`).
+- `LD_DEBUG=libs` (union of both runs, 31 distinct `calling init`): **23 from the extract** (`$S/bin/../lib64/`: 10 of the 11 cuSZ libraries (all but `libpsz_seq_core.so`, which `cusz` does not load), all 5 ROCm libraries and all 8 `rocm_sysdeps`). The other 8 are glibc and the toolchain runtime from `/lib/x86_64-linux-gnu` (`libc`, `libdl`, `libm`, `libpthread`, `librt`, `libstdc++`, `libgcc_s`) and `/lib64/ld-linux-x86-64.so.2`. Every non-glibc library except the system `libstdc++`/`libgcc_s` loads from the extract, and nothing loads from any ROCm installation.
+
+### Summary
+
+All six container-built files pass on gfx942. Each psz wheel installs from the ROCm index on Python 3.10 to 3.14 and round-trips through its own extension with only `rocm-sdk-core` (CR 2.20, maxerr 1.000166e-03 on every version). Upstream's `test_compressor.py` passes in both import orders with our CuPy release wheel, once CuPy's documented `rocm[devel,device-gfx942]` is installed. The SDK archive round-trips from a clean extract with no ROCm in the environment and gives the same numbers as before. Two observations for jeff, neither a psz defect: (a) `cupy-rocm-10-2` without `rocm-sdk-devel` cannot JIT-compile (missing rocThrust headers), so its release notes must keep the devel extra in the install command, or its requirements must add it; (b) the container archive uses `lib64/`, not `lib/`, which matters only to text that names the directory (release notes, downstream instructions).
+
+Scratch scripts (`nocupy_rt.py`, `psz_first.py`) are in this job's `agent_space/pyrun`. They are not durable, and their content is described above.
