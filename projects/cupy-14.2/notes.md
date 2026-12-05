@@ -565,3 +565,74 @@ A new cp312 venv (`$FLEET_VENV/testenvs/cp312-bare`) got the same environment as
 - So with the wheel's current `Requires-Dist`, a bare `pip install` gives a CuPy that imports but can neither compile a kernel nor run a BLAS call on a non-gfx1010 GPU. Both failures go away with the documented line above. The options for the decision are unchanged from the porter's round 2 (put devel in the dependency, drop or replace `device`, or keep the documented two-package line).
 
 For reproduction: the five test venvs plus `cp312-bare` remain under `$FLEET_VENV/testenvs`. The scripts are `agent_space/install.sh`, `smoke.sh`, `tests.sh` and `count.py` in this job's checkout, and the junit and logs are in `agent_space/junit/`.
+
+
+## Release build in the manylinux_2_28 container (2026-12-05, primary)
+
+The Linux release artifacts are built in jeff's manylinux_2_28 build container (ruling 2026-12-04, decision 3): container `jdaily-manylinux` on the mi300c fleet host, image `quay.io/pypa/manylinux_2_28_x86_64@sha256:d325f4e0a9735c2dd2f37e20ebd5e3c062ad21de0f33cdb8b932d094662f0c05` (AlmaLinux 8.10, glibc 2.28, gcc-toolset-14), created with `docker run -dt --name jdaily-manylinux --network host --ulimit core=0 -v /home/jdaily/manylinux:/work -e HOME=/work <image> bash`, no GPU devices. Root-only image additions, once: `dnf install java-17-openjdk-devel perl-core`, `dnf module enable nodejs:20 && dnf install nodejs`, `npm install -g yarn`. Builds run as the host user so the output is not root-owned: copy the script to `/work/<dir>/build.sh` and run `docker exec -d -u $(id -u):$(id -g) -e HOME=/work jdaily-manylinux bash -c "/work/<dir>/build.sh <sha> > /work/<dir>/build.log 2>&1"`. ROCm 10.2's amdclang selects `/opt/rh/gcc-toolset-14/root/usr/lib/gcc/x86_64-redhat-linux/14` by itself (`-v`: Selected GCC installation). `/work/check_artifacts.sh` (below the scripts in the hosting plan; it prints each ELF file's highest GLIBC_/GLIBCXX_ version, RUNPATH and NEEDED, plus `auditwheel show`) is the symbol check. The release build reruns this at the approved release commit; the run recorded here is the recipe's proof at the validated head.
+
+Run 2026-12-05 at 5555733b0 (about 57 min, five wheels in parallel at 32 build jobs each; `crt-rocm-sdk.patch` is the patch in notes-release-tools.md, extracted to `/work/cupy/`): `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp31X-cp31X-manylinux_2_28_x86_64.whl` for 3.10-3.14, every extension at most GLIBC_2.17 / GLIBCXX_3.4.21 (auditwheel: manylinux_2_24 would do), no RUNPATH, ROCm libraries external, METADATA identical across the five. CPython 3.12+ venvs carry no setuptools, so the build venvs install it explicitly (in the script). The image's CPython builds compile extensions with `-g` (CPython's default OPT), so these wheels are about 6 MB larger than job-venv builds; left as is. GPU evidence of those exact files: "Container-built wheels 2026-12-05 (gfx942)" above.
+
+```bash
+#!/bin/bash
+# cupy-14.2 Linux release wheels in the manylinux_2_28 container: cupy-release-tools
+# v14.2.0 with the ROCm patch (crt-rocm-sdk.patch beside this script), native_build.py
+# per Python 3.10-3.14, all 25 Linux targets. Run as the host user with HOME=/work.
+set -euo pipefail
+SHA=${1:?usage: cupy_build.sh <sha> [jobs per wheel]}
+J=${2:-32}
+IDX=https://stable.repo.amd.com/rocm/whl-next/
+PYS="3.10 3.11 3.12 3.13 3.14"
+W=/work/cupy
+mkdir -p $W && cd $W
+log() { echo "[$(date +%T)] $*"; }
+unset PYTHONPATH
+
+if [ ! -d src/.git ]; then
+  git clone --quiet --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git src
+fi
+git -C src fetch --quiet origin release/14.2.0.amd0
+git -C src checkout --quiet --detach "$SHA"
+git -C src submodule update --init --recursive --quiet
+[ -z "$(git -C src status --porcelain)" ] || { log "source tree not clean"; exit 1; }
+log "src at $(git -C src rev-parse HEAD)"
+
+if [ ! -d crt/.git ]; then
+  git clone --quiet -b v14.2.0 https://github.com/cupy/cupy-release-tools.git crt
+  git -C crt apply $W/crt-rocm-sdk.patch
+fi
+log "crt at $(git -C crt rev-parse --short HEAD), patched files: $(git -C crt status --porcelain | wc -l)"
+
+if [ ! -x sdk/bin/rocm-sdk ]; then
+  /opt/python/cp312-cp312/bin/python -m venv sdk
+  sdk/bin/pip install -q --extra-index-url $IDX "rocm[libraries,devel]==10.2.0"
+  sdk/bin/rocm-sdk init
+fi
+export ROCM_SDK_ROOT=$(sdk/bin/rocm-sdk path --root)
+export HCC_AMDGPU_TARGET=$(sdk/bin/python -c "import json,sys;print(json.load(open(sys.argv[1]))['dist_amdgpu_targets'].replace(';',','))" $ROCM_SDK_ROOT/share/therock/dist_info.json)
+export CUPY_NUM_BUILD_JOBS=$J
+log "ROCm $(cat $ROCM_SDK_ROOT/.info/version) at $ROCM_SDK_ROOT; targets $HCC_AMDGPU_TARGET"
+
+for v in $PYS; do
+  t=${v/./}
+  if [ ! -x py$t/bin/python ]; then
+    /opt/python/cp$t-cp$t/bin/python -m venv py$t
+    py$t/bin/pip install -q -r crt/builder/requirements.cupy-build.txt setuptools build wheel tomli tomli_w
+  fi
+done
+
+rm -rf out logs && mkdir -p out logs
+cd crt
+for v in $PYS; do
+  t=${v/./}
+  ( $W/py$t/bin/python native_build.py --cuda rocm-sdk --python $v --python-exe $W/py$t/bin/python \
+      --source $W/src --output $W/out > $W/logs/wheel$t.log 2>&1 \
+    && log "cp$t wheel built" || log "cp$t wheel FAILED (logs/wheel$t.log)" ) &
+done
+wait
+cd $W
+log "checks"
+/work/check_artifacts.sh $W/out/*.whl
+for f in out/*.whl; do unzip -p "$f" '*.dist-info/METADATA' | grep -E '^(Name|Version|Requires-Dist):' | sed "s|^|   $(basename $f | cut -c1-40) |"; done
+log "done"
+```
