@@ -312,3 +312,47 @@ Scope: `release/1.2.0.amd0` delta `c0083d1..17e8a3c` (6fc9d09, 17e8a3c), read ag
 ### Finding 1: the system-ROCm fallback ignores `-DROCM_PATH`, which CMake honors first (setup.py:47-66)
 
 `is_hip_build()` (setup.py:32-39) reads `-DUSE_HIP` from `sys.argv`, but `get_rocm_version()`'s fallback (no `rocm` Python package) reads only the environment `ROCM_PATH`, default `/opt/rocm`. `cmake/dependencies_hip.cmake:9-14` takes the cache variable `-DROCM_PATH` first, then the environment, then `/opt/rocm`. So when the ROCm location is given only as `-DROCM_PATH=...` (the form this project's own recipes use), setup.py reads a different ROCm from the one CMake builds against. The label is then wrong (whatever `/opt/rocm` is), or the build aborts. Because `get_version()` runs at module level (`setup(version=get_version())`), the abort hits every HIP invocation, `build_ext --inplace` included, and a HIP source build that configured fine at c0083d1 now fails before CMake runs. Reproduced at 17e8a3c (job r3's b312 venv used read-only, `metadata.version("rocm")` patched to raise, `agent_space/probe.py`): `setup.py egg_info -- -DUSE_HIP=ON -DROCM_PATH=<TheRock SDK root, .info/version 10.2.0>` with `ROCM_PATH` unset gives `RuntimeError: Cannot find the ROCm version: no rocm Python package and no /opt/rocm/.info/version`. The same call with `ROCM_PATH=<that root>` exported gives `Version: 1.2.0+rocm10.2.amd0`. The release build is unaffected: it has the `rocm` package, and TheRock torch itself requires `rocm[libraries]~=10.2.0`. Fix: in the same pre-strip argv pass, also capture `-DROCM_PATH(:type)?=`, and resolve the fallback path in CMake's order (argv, then env, then `/opt/rocm`). Keep the `rocm`-package-first order and the `RuntimeError`. Recheck both commands above, and that with no HIP setting PKG-INFO / requires.txt stay byte-identical to c0083d1.
+
+## Porting round 4, 2026-12-05 (porter, linux-gfx90a, fleet job, headless)
+
+Answers "Review 2026-12-05, round 3 delta" Finding 1. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=0. Fresh job venvs under `$FLEET_VENV/py`: build `b312` and test `t312`, same package sets as round 3 (rocm 10.2.0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, setuptools 84.2.1, scikit-build 0.18.1).
+
+### Commit on `release/1.2.0.amd0` (pushed 17e8a3c..4e21fcd; head_sha 4e21fcd)
+
+`4e21fcd` [ROCm] Read the ROCm root from -DROCM_PATH as CMake does. setup.py: `get_cmake_defines()` collects every `-D<name>[:<type>]=<value>` from `sys.argv` in one pass at import (before scikit-build strips them) into `CMAKE_DEFINES`; `is_hip_build()` reads `USE_HIP` from it, else env (same semantics as before: an argv value, even empty, wins); new `get_rocm_path()` = `-DROCM_PATH` or `$ROCM_PATH` or `/opt/rocm` (cmake/dependencies_hip.cmake order; an empty value falls through rather than being taken literally); `get_rocm_version()`'s fallback reads `<get_rocm_path()>/.info/version`. The `rocm`-package-first order and the RuntimeError are unchanged.
+
+### Reviewer's case, before and after
+
+`agent_space/probe.py` / `probe.sh` (runs `setup.py egg_info --egg-base <tmp> -- <args>` with the b312 python, optionally with `metadata.version("rocm")` raising). `R` = `rocm-sdk path --root` (`.info/version` 10.2.0); `F` = a fake root with `.info/version` `7.2.1-81`; no `/opt/rocm` on this host.
+
+| Case (no `rocm` package unless noted) | 17e8a3c | 4e21fcd |
+|---|---|---|
+| `-DUSE_HIP=ON -DROCM_PATH=$R`, `ROCM_PATH` unset | `RuntimeError: Cannot find the ROCm version: no rocm Python package and no /opt/rocm/.info/version` | `1.2.0+rocm10.2.amd0`, torch pin only |
+| same, `ROCM_PATH=$R` | `1.2.0+rocm10.2.amd0` | `1.2.0+rocm10.2.amd0` |
+| `-DROCM_PATH=$R`, `ROCM_PATH=$F` | (env read: 7.2, wrong) | `1.2.0+rocm10.2.amd0` |
+| `-DUSE_HIP:BOOL=ON -DROCM_PATH:PATH=$F`, `ROCM_PATH=$R` | | `1.2.0+rocm7.2.amd0` |
+| `ROCM_PATH=$F` only | | `1.2.0+rocm7.2.amd0` |
+| neither | | RuntimeError naming `/opt/rocm/.info/version` |
+| `rocm` package, `-DROCM_PATH=$F` | | `1.2.0+rocm10.2.amd0` + `rocm[libraries]<10.3,>=10.2` (package wins) |
+| env `USE_HIP=ON`, no CMake args, `rocm` package | | `1.2.0+rocm10.2.amd0` + rocm pin |
+| no HIP, `-DROCM_PATH=$R` | | `1.2.0`, bare torch |
+| env `USE_HIP=ON`, `-DUSE_HIP=OFF` | | `1.2.0`, bare torch |
+
+No HIP setting: requires.txt byte-identical to c0083d1; PKG-INFO headers byte-identical to c0083d1 and the body differs only by the README (17e8a3c's docs change, long description); PKG-INFO and requires.txt byte-identical to 17e8a3c. `pycodestyle setup.py` clean, `pylint --rcfile=.pylintrc setup.py` 10.00, `mypy setup.py` clean, `python3 utils/jargon.py --port aihwkit-1.2` clean. Fork clone `status --porcelain` empty.
+
+### Test wheel (gfx90a only) and GPU run at 4e21fcd
+
+Worktree at 4e21fcd, `utils/timeit.sh aihwkit-1.2 compile -- bash agent_space/build_wheel.sh <wt>`, the round 3 command with `ROCM_PATH` unset (so the label comes only from the `rocm` package, `-DROCM_PATH=$R` given) and `-j$MAX_JOBS` (64): about 3 min. `aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-linux_x86_64.whl` (9431060 bytes, sha256 2fb31bcd235d88cff3d3559bbbb2d59f721ec48e9104a20d37aea9dcddc77660): METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`; no `Unknown distribution option` in the log. Installed by path into the clean `t312` with plain pip and `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (rocm, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-gfx90a 10.2.0). aihwkit imported from `t312/.../site-packages`, `cuda.is_compiled()` True.
+
+GPU tests (tests from the worktree, no PYTHONPATH, `ulimit -c 0`, `agent_space/test_wheel.sh` under `utils/timeit.sh aihwkit-1.2 test`):
+
+| Group | Result |
+|---|---|
+| specific + simulator + bindings | 577 passed, 60 skipped |
+| torch + inference | 406 passed, 55 skipped |
+| layers_linear + layers_convolution | 566 passed, 216 skipped |
+| analog_ctx | 179 passed, 29 skipped, 127 subtests passed |
+
+Identical to rounds 2 and 3. The cp314 `test_set_hidden_parameters_keeps_extra_state` flake was not exercised (cp312 only). All-target cp311-cp314 wheels not rebuilt (setup.py metadata path only; device code and link unchanged).
+
+Stage: `ported` at 4e21fcd.
