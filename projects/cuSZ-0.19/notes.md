@@ -193,7 +193,7 @@ Release commit `56d7ebef`. `cmake/CUSZConfig.cmake.in` is the same on the dev li
 
 ## Lesson for cuda-to-rocm: bundling the pip ROCm runtime into an install tree
 
-Reference file: `references/build-cmake-link.md` (or `libraries.md`, pip-installed ROCm SDK). For a relocatable archive of a HIP project's install tree on Linux: (1) clang's `--hip-link` records absolute rpaths to the SDK's `lib`, `lib/llvm/lib/...` and the clang runtime directory in every binary, and `CMAKE_INSTALL_RPATH` does not remove them (CMake rewrites only the rpath it added). `-fno-rtlib-add-rpath` drops them, but also leaves build-tree binaries with no path to `libamdhip64` (CMake's build rpath does not name an imported library's directory there), so tests fail; rewrite the installed files with `file(RPATH_SET)` at install time instead. (2) The pip SDK's runtime libraries carry DT_RPATH `$ORIGIN` and `$ORIGIN/rocm_sysdeps/lib`, so copy the `file(GET_RUNTIME_DEPENDENCIES)` closure keeping the `rocm_sysdeps/lib` subdirectory, not flattened. (3) Compare dependencies by real path: a symlinked SDK path and the path recorded in the rpaths differ. The closure for a plain HIP program is libamdhip64, comgr (169 MB of the 200 MB), HSA runtime, kpack, rocprofiler-register and eight rocm_sysdeps libraries.
+Reference file: `references/build-cmake-link.md` (or `libraries.md`, pip-installed ROCm SDK). For a relocatable archive of a HIP project's install tree on Linux: (1) clang's `--hip-link` records absolute rpaths to the SDK's `lib`, `lib/llvm/lib/...` and the clang runtime directory in every binary, and `CMAKE_INSTALL_RPATH` does not remove them (CMake rewrites only the rpath it added). `-fno-rtlib-add-rpath` drops them, but also leaves build-tree binaries with no path to `libamdhip64` (CMake's build rpath does not name an imported library's directory there), so tests fail; rewrite the installed files with `file(RPATH_SET)` at install time instead. (2) The pip SDK's runtime libraries carry DT_RPATH `$ORIGIN` and `$ORIGIN/rocm_sysdeps/lib`, so copy the `file(GET_RUNTIME_DEPENDENCIES)` closure keeping the `rocm_sysdeps/lib` subdirectory, not flattened. (3) Rewrite only the project's own installed files (CMake's `CMAKE_INSTALL_MANIFEST_FILES` names what the current install run wrote), never a glob of the prefix: on a second install into the same prefix the glob also matches the copied ROCm libraries, and replacing their DT_RPATH (`$ORIGIN/rocm_sysdeps/lib`) breaks the preserved subdirectory, so the program fails to start (`librocm_sysdeps_zstd.so.1: cannot open shared object file`). A test that installs twice and compares the copies with their sources byte for byte catches it. (4) Compare dependencies by real path: a symlinked SDK path and the path recorded in the rpaths differ. The closure for a plain HIP program is libamdhip64, comgr (169 MB of the 200 MB), HSA runtime, kpack, rocprofiler-register and eight rocm_sysdeps libraries.
 
 ## Lesson for moat-porting: CuPy for a release line's Python tests
 
@@ -230,3 +230,69 @@ Scope: `git diff mirror-v0.19...bdef74a2` (first review of this line). Replay pa
 ## Ruling 2026-12-04: license files per artifact
 
 jeff, 2026-12-04: the psz wheel carries cuSZ's `LICENSE` plus LC's license as `LICENSE-LC` (both BSD-3-Clause; renamed so they do not collide). The C++ SDK archive carries both of those plus a `licenses/` folder with the license file of every bundled ROCm component and the ROCm SDK's `NOTICES.txt`, the same layout as mumax3-3.12's archives.
+
+## Porter 2026-12-05 round 2 (linux-gfx942 -- changes-requested -> porting -> ported)
+
+Answers the "Review 2026-12-05" items 1-7 under jeff's rulings (2026-12-04, "Release ruling 2026-12-04" and "Ruling 2026-12-04: license files per artifact"; the dispatch also confirmed: label `+rocm<X.Y>.amd<rev>`, base version 0.19.1 in a release-only change, wheel metadata only). Lock re-stamped with `set-state cuSZ-0.19 linux-gfx942 porting`. Fork clone copied from the previous porter job (`cp -a`), fetched, `protect-fork` re-run; ROCm 10.2.0 pip SDK of the earlier job used read-only (`R=<rocm102>/.../_rocm_sdk_devel`, `.info/version` 10.2.0, amdclang 24.0.0). `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`.
+
+### Fork commits (`release/0.19.1.amd0`, pushed `bdef74a2..b4084415`, plain push)
+
+| Commit | Item | What |
+|---|---|---|
+| `d6fd8ace` [ROCm] Keep bundled ROCm libraries intact on a second install | 5 | `hip-bundle-runtime.cmake` rewrites rpaths only on files this install run wrote (names from `CMAKE_INSTALL_MANIFEST_FILES`), refreshes an earlier copy from ROCm (`COPY_FILE ONLY_IF_DIFFERENT`) instead of skipping it, resolves dependencies before the rpath rewrite (no "found in search directory" warnings). New ctest `hip_bundle_reinstall` (`cmake/hip-bundle-check.cmake`; only with `PSZ_HIP_BUNDLE_RUNTIME=ON`, `BUILD_TESTING`, not Windows): installs twice into one prefix, checks every bundled ROCm library is byte-identical (sha256) to its ROCm source and that the installed `cusz --version` starts with LD_LIBRARY_PATH unset. |
+| `9a2e85a5` [ROCm] Read the full GPU target list from the ROCm distribution | 3 | `cmake/hip-targets.cmake`, included before `project()` in the HIP branch: `PSZ_HIP_ALL_TARGETS=ON` with no `CMAKE_HIP_ARCHITECTURES`/`HIPARCHS` reads `dist_amdgpu_targets` from `<root>/share/therock/dist_info.json` (root from `CMAKE_PREFIX_PATH` var/env, `ROCM_PATH`, `HIP_PATH`, or `CMAKE_HIP_COMPILER`/`HIPCXX` at `<root>/bin` or `<root>/lib/llvm/bin`), FATAL_ERROR naming the fix if none. The wheel override sets the option instead of the two fixed lists. |
+| `09693704` [ROCm] Label the psz wheel with the ROCm release it is built against | 1, 2 | `cmake/package-version.json` = `{"version": "0.19.1", "rocm_revision": 0}` (the single place a fix release bumps the revision). `py_ext/hip/rocm_metadata.py`: in-tree scikit-build-core provider, HIP override only, reads X.Y from `<root>/.info/version` (CMAKE_PREFIX_PATH, ROCM_PATH, HIP_PATH, HIPCXX-derived; then `importlib.metadata.version("rocm")`; then `/opt/rocm`), returns `0.19.1+rocmX.Y.amd0` and `numpy`, `rocm>=X.Y,<X.(Y+1)`. CMake: `PSZ_ROCM_ROOT`/`PSZ_ROCM_VERSION` from `hip_DIR`; a HIP wheel build FATAL_ERRORs if `SKBUILD_PROJECT_VERSION_FULL` names another ROCm. |
+| `d1614894` [ROCm] Ship the license files with the wheel and the bundled install | ruling | Wheel: `LICENSE` and LC's as `LICENSE-LC` installed into `${SKBUILD_METADATA_DIR}/licenses` (HIP override sets `wheel.license-files = []`). Bundled tree: `LICENSE`, `LICENSE-LC` at the root; the install script copies `share/doc/<component>` for each bundled library (amdhip64 -> hip, amd_comgr, hsa-runtime64 -> rocr, rocprofiler-register, ...) and for the compiled-in headers rocprim, rocthrust, hipcub, plus `NOTICES.txt`, into `licenses/`; a component with no license in the SDK gets a WARNING. |
+| `907c66af` [ROCm] Package the bundled install tree with CPack | 4 | With `PSZ_HIP_BUNDLE_RUNTIME=ON` and a known ROCm release: `include(CPack)`, TXZ (Windows ZIP), `CPACK_PACKAGE_FILE_NAME` = `cusz-<version>+rocm<X.Y>.amd<rev>-<os>-<arch>` (`amd64` mapped to `x86_64`); configure prints `Package target writes <name>`. |
+| `b4084415` [ROCm] Describe the AMD GPU packages without naming a ROCm version | 4, 6 | README: no ROCm version, tag or pin; the naming scheme, the fork's releases page and its release notes for exact commands, `PSZ_HIP_ALL_TARGETS`, the package target; "builds with ROCm 7.2 onward" replaced by "builds with ROCm". |
+
+`git grep` of the added lines (`git diff mirror-v0.19 -- . ':!README.md'`) finds no ROCm version, gfx target, tag or `amd0`. `jargon.py --port cuSZ-0.19`: clean. `prose.py` on the six messages: clean apart from the `rocm` package name and the `+rocm<X.Y>` label (correct as written). `git status --porcelain` in src: clean.
+
+### scikit-build-core floor (item 2)
+
+- In-tree providers (`provider-path`) need `experimental = true`; only the HIP override sets it. The CUDA path uses built-in providers only: version from `cmake/package-version.json` by `scikit_build_core.metadata.regex`, dependencies `["numpy"]` by `scikit_build_core.metadata.template`.
+- `build-system.requires` is `scikit-build-core>=0.11` (upstream `>=0.10`): 0.10.7 has no `metadata.template` (`ModuleNotFoundError`), so a `--no-build-isolation` CUDA install with 0.10 would fail. Tested by installing each version into `$FLEET_VENV` and calling `prepare_metadata_for_build_wheel`: 0.11.6 and 1.0.0 give CUDA `Version: 0.19.1`, `Requires-Dist: numpy` and HIP `Version: 0.19.1+rocm10.2.amd0`, `numpy`, `rocm<10.3,>=10.2`. 1.0.0 restored afterwards.
+- scikit-build-core before 1.0 asserts (`assert not inherit_override_tmp`) on any scalar key (`build-dir`, `experimental`) in an override that also has `inherit`; the bdef74a2 override already had this (so its HIP path needed 1.0). The HIP override is now two overrides: scalars and metadata in one, `inherit.cmake.define` + defines in the other.
+
+### Build and test at `907c66af` (tree = `b4084415` except README)
+
+```bash
+cmake -S src -B b25 -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP \
+  -DCMAKE_C_COMPILER=$R/bin/amdclang -DCMAKE_CXX_COMPILER=$R/bin/amdclang++ -DCMAKE_HIP_COMPILER=$R/bin/amdclang++ \
+  -DCMAKE_PREFIX_PATH=$R -DPSZ_HIP_ALL_TARGETS=ON -DCMAKE_HIP_FLAGS=--offload-compress \
+  -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON -DPSZ_HIP_BUNDLE_RUNTIME=ON
+cmake --build b25 -j96                                         # timeit compile: 460 s, 158/158, 0 errors
+ctest --test-dir b25 -j1 --timeout 600 --output-on-failure     # timeit test
+cmake --build b25 --target package                             # timeit misc: 11 s
+```
+
+- Configure: `GPU targets from .../share/therock/dist_info.json:` the 25 Linux targets; `Package target writes cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz`.
+- ctest: **69 pass / 11 skip (rtm_0480) / 0 fail of 80**, 61 s (the 79 earlier cases plus `hip_bundle_reinstall`: "13 bundled ROCm libraries unchanged").
+- Item 5 regression check, on a gfx942-only build `b942` (same options, single target): `hip_bundle_reinstall` passes with the new script; with `bdef74a2`'s `hip-bundle-runtime.cmake` swapped back into the source tree it fails: `.../lib/libamd_comgr.so.3 differs from <SDK core>/lib/libamd_comgr.so.3 after a second install`.
+- Archive: `cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz`, 56,961,424 bytes, sha256 `22855beb4f0574a9260f5237e09011013a748a02bf0ddafa443415d7feafe375` (host build, not a release asset); top directory of the same name, 193 MB extracted: `LICENSE`, `LICENSE-LC`, `bin`, `include`, `lib`, `licenses/` (`NOTICES.txt`, `amd_comgr`, `hip`, `hipcub`, `rocprim`, `rocprofiler-register`, `rocr`, `rocthrust`).
+- Clean-extract round trip (`tar -xJf` into an empty directory; `env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=/usr/bin:/bin`; `sin(0.001*i)` 1M f32): `cusz -z ... -m abs -e 1e-3 -l 1000000`, `cusz -x ... --compare` -> `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03`, same as before. `LD_DEBUG=libs`: every cuSZ and ROCm library from the extract (incl. the 8 `rocm_sysdeps`), the rest glibc, libstdc++, libgcc_s. Project files RUNPATH `$ORIGIN/../lib:$ORIGIN`; bundled ROCm libraries keep their own RPATH.
+
+### Wheel (cp311, gfx942 host)
+
+```bash
+PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$R/bin/amdclang CXX=$R/bin/amdclang++ HIPCXX=$R/bin/amdclang++ CMAKE_BUILD_PARALLEL_LEVEL=96 \
+  $FLEET_VENV/bin/python -m pip wheel src/py_ext --no-deps --no-build-isolation -w wheel311    # timeit compile: 463 s
+# then the wheel into $FLEET_VENV with --extra-index-url https://stable.repo.amd.com/rocm/whl-next/, the earlier job's ROCm/cupy wheel (--no-deps), numpy 2.4.6, fastrlock
+cd pyrun && env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=$R/bin:/usr/bin:/bin ROCM_HOME=$R $FLEET_VENV/bin/python test_compressor.py
+```
+
+- `psz-0.19.1+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 10,750,329 bytes. Contents: `psz/__init__.py`, `psz/_hip_runtime.py`, `psz/_psz_comp.cpython-311-x86_64-linux-gnu.so`, dist-info `METADATA`, `WHEEL`, `RECORD`, `licenses/LICENSE`, `licenses/LICENSE-LC`. METADATA `Version: 0.19.1+rocm10.2.amd0`, `Requires-Dist: numpy`, `Requires-Dist: rocm<10.3,>=10.2`. Build cache: `PSZ_HIP_ALL_TARGETS=ON`, `CMAKE_HIP_ARCHITECTURES` = the 25 from dist_info; `llvm-objdump --offloading` on `_psz_comp` lists all 25. NEEDED `libamdhip64.so.7` + system; no RUNPATH/RPATH.
+- pip pulled `rocm-10.2.0`, `rocm-sdk-core-10.2.0`. `import psz` with `env -i`: `libamdhip64.so.7` from the venv's `_rocm_sdk_core/lib` (LD_DEBUG), `m.version("psz")` = `0.19.1+rocm10.2.amd0`, `psz.__file__` in site-packages.
+- `py_ext/test/test_compressor.py` run from outside the source tree, no LD_LIBRARY_PATH: **18 `[OK ]`, `ALL PASS`**.
+- Label cross-check: configuring the binding with `-DSKBUILD_PROJECT_VERSION_FULL=0.19.1+rocm10.1.amd0` against the 10.2 SDK stops ("names another ROCm than the ROCm 10.2 at ..."); `...+rocm10.2.amd0` configures.
+
+### For jeff (license review, before any asset is published)
+
+The ROCm 10.2 pip SDK ships no license text for `rocm_kpack` or for the eight bundled `rocm_sysdeps` libraries (bzip2, libdrm, libdrm_amdgpu, elfutils libelf, xz liblzma, numactl libnuma, zlib, zstd; zlib's notice is in `NOTICES.txt`). The package step warns for each and copies only what the SDK has, the same gap mumax3-3.12 recorded. Options as there: source the texts from TheRock's sources, or ask the ROCm packaging team to ship them in `share/doc`.
+
+### Not done in this round
+
+- Python 3.10, 3.12-3.14 wheels and the manylinux_2_28 container (same as the previous round). The container recipe in "What the manylinux_2_28 container build needs" changes as follows: no `CMAKE_HIP_ARCHITECTURES` (the wheel and SDK builds read the list from the SDK); SDK archive via `-DPSZ_HIP_ALL_TARGETS=ON -DCMAKE_HIP_FLAGS=--offload-compress -DPSZ_HIP_BUNDLE_RUNTIME=ON -DBUILD_TESTING=OFF -DPSZ_BUILD_EXAMPLES=OFF` then `cmake --build <dir> --target package` (no hand-named `tar`); `CMAKE_PREFIX_PATH` must be set in the environment for the wheel build so its label and pin read the SDK's `.info/version`; GNUInstallDirs gives `lib64` there, which the bundle script and test take from `CMAKE_INSTALL_LIBDIR`.
+- Windows: the target list and package name logic is untested there (the Windows `dist_info.json` is read the same way; ZIP generator; DLL license mapping by name, e.g. `amdhip64_7.dll` -> hip).
+- nvcc CUDA compile at `b4084415` (mi355 host), including `-DPSZ_BUILD_PYBINDING=ON`. CUDA-visible changes this round: none in compiled code; `py_ext/pyproject.toml` (version now dynamic via the regex provider, `scikit-build-core>=0.11`) affects the CUDA editable install's metadata only.
+- Dev-line candidate: none; every change this round is release-line packaging.
