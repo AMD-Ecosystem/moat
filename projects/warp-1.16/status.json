@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "planned",
   "adopted_at": "2026-12-05T00:55:27Z",
-  "updated_at": "2026-12-05T02:18:09Z",
+  "updated_at": "2026-12-05T02:25:02Z",
   "head_sha": null,
   "depends_on": [
     "warp-1.15"
@@ -40,13 +40,13 @@
       "last_agent": "planner"
     }
   },
-  "fork_branch": "release/1.16.0.amd0",
+  "fork_branch": "release/1.16.1.amd0",
   "fork_branch_ruling": {
-    "branch": "release/1.16.0.amd0",
-    "previous": null,
+    "branch": "release/1.16.1.amd0",
+    "previous": "release/1.16.0.amd0",
     "by": "jeffdaily",
-    "at": "2026-12-05T00:55:29Z",
-    "reason": "jeff 2026-12-04: establish ROCm-independent release tags with 1.16"
+    "at": "2026-12-05T02:25:02Z",
+    "reason": "jeff 2026-12-04 plan Q1 (a): upstream release-1.16 is 1.16.1 at d331b0a6; branch, tag and VERSION.md agree"
   },
   "delivery": {
     "mode": "fork-release",

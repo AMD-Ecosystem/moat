@@ -32,3 +32,7 @@ Seven questions for jeff are in `plan.md` (Q1-Q7). None blocks the Phase 0 merge
 ## Tag and release naming (jeff, 2026-12-04)
 
 Ruled after "rocm.0" read as a ROCm version to the average reader: the tag names our port's source revision as `v{version}-amd{rev}` (`v1.16.1-amd0`, then `-amd1` for a fix release), matching the port branch `release/<version>.amd<rev>`; the GitHub release title is "Warp <version> for AMD GPUs" (", update N" for a fix release); only the wheel version names ROCm (`<version>+rocm<X.Y>`, stamped at build time). Re-recorded: `set-delivery fork-release --tag-format v{version}-amd{rev} --by jeffdaily`. Plan Q2's options are read against this: the wheel's revision suffix must not reintroduce a ROCm-looking `.0`.
+
+## Ruling on plan Q1 (jeff, 2026-12-04): port 1.16.1
+
+Option (a). Upstream `release-1.16` is 1.16.1 at `d331b0a6` (VERSION.md, config.py and version.h say 1.16.1; upstream has no v1.16.1 tag). Recorded `set-fork-branch warp-1.16 release/1.16.1.amd0 --by jeffdaily`; `mirror-branch` created `release/1.16.1.amd0` on the fork at `d331b0a6`, and the old name `release/1.16.0.amd0` (same commit, no commits of ours) was deleted from the fork after `git ls-remote` showed all three branches at `d331b0a61e74`. First tag `v1.16.1-amd0`; release title "Warp 1.16.1 for AMD GPUs".
