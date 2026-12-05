@@ -6,16 +6,44 @@
   "fork_default_branch": "release-1.16",
   "priority": 0.0,
   "ext_type": "python-build-nvrtc",
-  "stage": "unclaimed",
+  "stage": "planning",
   "adopted_at": "2026-12-05T00:55:27Z",
-  "updated_at": "2026-12-05T00:56:39Z",
+  "updated_at": "2026-12-05T00:58:34Z",
   "head_sha": null,
   "depends_on": [
     "warp-1.15"
   ],
-  "porting": null,
+  "porting": {
+    "arch": "windows-gfx1151",
+    "since": "2026-12-05T00:58:34Z",
+    "holder": "2e86842d8592"
+  },
   "waivers": {},
-  "platforms": {},
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-05T00:58:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner"
+    }
+  },
   "fork_branch": "release/1.16.0.amd0",
   "fork_branch_ruling": {
     "branch": "release/1.16.0.amd0",
@@ -45,5 +73,13 @@
       "evidence": "https://github.com/NVIDIA/warp/blob/release-1.16/LICENSE.md",
       "at": "2026-12-05T00:56:38Z"
     }
-  ]
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "AMD-Ecosystem/warp release/1.15.0.amd0 (the previous line, this project's dependency)",
+    "viable": true,
+    "summary": "Warp release-1.16 line: release/1.16.0.amd0 on AMD-Ecosystem/warp, built on the warp-1.15 port, ROCm-independent release tags; started by ruling 2026-12-04",
+    "at": "2026-12-05T00:58:28Z"
+  }
 }
