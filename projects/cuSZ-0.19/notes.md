@@ -809,3 +809,80 @@ log "checks"
 /work/check_artifacts.sh $W/wheelhouse/*
 log "done"
 ```
+
+## CUDA no-regression compile at 432fe960 (job-local nvcc 12.8, 2026-12-05)
+
+Evidence only, not a pipeline role: no lock, stage or platform state touched; nothing pushed to the fork. Compile and link only (no NVIDIA GPU on the host), one CUDA arch (sm_80).
+
+Toolkit: NVIDIA runfile `cuda_12.8.1_570.124.06_linux.run` (md5 `e281945bf4ea42788db29457ebc1e6ae`, matching NVIDIA's published md5sum.txt) installed with `--silent --toolkit --toolkitpath=<job>/cuda --no-man-page --override --tmpdir=<job>/tmp` -> nvcc 12.8.93. Host gcc/g++ 13.3.0, CMake 3.31.6 and Ninja 1.13.0 from `/opt/python-3.11-venv`, Python 3.11.17 from the job venv with scikit-build-core 1.0.0 and nanobind 2.10.2. Trees: two separate clones of AMD-Ecosystem/cuSZ under `<job>/nv`, `head` = `432fe960` (`release/0.19.1.amd0` tip) and `base` = `54d70da7` (`mirror-v0.19` tip, the commit `v0.19.1` points to), `third_party/lc` at `1cac09c9` in both.
+
+Installer trap: with `--toolkitpath` the runfile still creates a `/usr/local/cuda` symlink to the toolkit when `/usr/local` is writable (it is on this host). It existed from 14:45 and was already gone at 14:46 when I went to remove it. `/usr/local` had no cuda entry before the install. All of the installer's other writes outside the job directory (`/etc/ld.so.conf.d`, `/var/log/nvidia`, `/usr/share/applications`, `~/.local/share/applications`, `/usr/local/cuda-12.8/pkgconfig`) failed with permission denied. Its log was moved from `/tmp` into the job directory. A job-local runfile install on a host with a writable `/usr/local` must check for `/usr/local/cuda` and remove it right after the install, since that symlink is what CMake's CUDA detection in other jobs would find.
+
+### C++ build, examples, tests and Python binding (the README's CUDA command plus tests and the binding)
+
+Same script for both trees; `PATH` holds the job toolkit, `/opt/python-3.11-venv/bin` and the system dirs only; `CMAKE_PREFIX_PATH`, `ROCM_PATH` and `HIP_PATH` unset.
+
+```bash
+export PATH=<job>/cuda/bin:/opt/python-3.11-venv/bin:/usr/sbin:/usr/bin:/sbin:/bin CUDAToolkit_ROOT=<job>/cuda
+cmake -S <tree> -B build-<tree> -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=cuda \
+  -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ \
+  -DCMAKE_CUDA_COMPILER=<job>/cuda/bin/nvcc -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++ \
+  -DCMAKE_CUDA_ARCHITECTURES=80 -DPSZ_BUILD_EXAMPLES=on -DBUILD_TESTING=ON \
+  -DPSZ_BUILD_PYBINDING=ON -DPython_EXECUTABLE=<job>/venv/bin/python
+cmake --build build-<tree> -j64 -- -k 0
+```
+
+| | base `54d70da7` | head `432fe960` |
+|---|---|---|
+| configure | rc=0 | rc=0 |
+| compile + link | rc=0, 179/179 Ninja steps, 0 errors | rc=0, 179/179, 0 errors |
+| `_psz_comp.cpython-311-x86_64-linux-gnu.so` | linked | linked |
+| `ctest -N` | 92 tests | 92 tests |
+
+Warnings are the same five in both, with no new warning at the head: 3x `-Wdeprecated-declarations` `clear_buffer()` in `codec/hf/src/hf_buf.cc` (line 532 at base, 539 at head because the port's added lines shift it), 1x the same in `codec/fzg/src/fzg_buf.cc:176`, and nvcc `#177-D` unused `DenseShift` in `codec/hf/hfr_concat.cuh(52)`. These are the dev line's same warnings.
+
+Equivalence, not just success:
+- `ninja -t targets all`: identical lists with tree paths normalized.
+- `ninja -t commands`: all 179 compile and link commands byte-identical with tree paths normalized (same flags, sources and link lines).
+- Objects: all 136 `.o` files match. Host code was compared with `objdump -d -r --no-show-raw-insn`, and device code with `cuobjdump -elf` for the 74 objects that carry a device ELF (68 `.cu.o` plus the CUDA-compiled tests and binding). nvcc hashes the source into internal-linkage names (`_INTERNAL_<h>`, `_GLOBAL__N__<h>`, `_cu_<h>_<6 hex>`), so those hashes were normalized. Before that normalization, 2 host and 14 device objects differed, and only in those symbol names.
+
+So the port changes nothing nvcc compiles. The shared C++ edits (`2606e3fe` template keyword, `86f0db6f` spline-y24 declarations, `6b427676` LC declarations, `6dabc73b` `_putenv_s`, the hfd26 parentheses and the lc_gen `#if`) give the same CUDA objects as v0.19.1.
+
+### psz CUDA wheel (the README's CUDA wheel path: no `PSZ_BACKEND` in the environment)
+
+```bash
+export PATH=<job>/cuda/bin:/opt/python-3.11-venv/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  CUDAToolkit_ROOT=<job>/cuda CUDACXX=<job>/cuda/bin/nvcc CUDAARCHS=80 CC=/usr/bin/gcc CXX=/usr/bin/g++ \
+  CUDAHOSTCXX=/usr/bin/g++ CMAKE_BUILD_PARALLEL_LEVEL=64
+unset PSZ_BACKEND CMAKE_PREFIX_PATH ROCM_PATH HIP_PATH
+<job>/venv/bin/python -m pip wheel <tree>/py_ext --no-deps --no-build-isolation -v -w dist-<tree>
+```
+
+| | base | head |
+|---|---|---|
+| result | rc=0, `psz-0.19.0-cp311-cp311-linux_x86_64.whl` (14,813,231 B, sha256 `a37efb64...a66a`) | rc=0, `psz-0.19.1-cp311-cp311-linux_x86_64.whl` (14,815,245 B, sha256 `a468f131...5124`) |
+| files | 96 | 96, same list (dist-info name aside) |
+| METADATA | `Version: 0.19.0`, `Requires-Dist: numpy` | `Version: 0.19.1`, `Requires-Dist: numpy` |
+| WHEEL tag | `cp311-cp311-linux_x86_64` | same |
+
+The head's CUDA wheel has no ROCm label and no ROCm requirement. Its version is plain `0.19.1` (from `cmake/package-version.json`; the v0.19.1 tag's pyproject still said 0.19.0, a deliberate fix in `09693704`). Its only dependency is `numpy`, its dist-info names no `rocm`, and it carries neither `psz/_hip_runtime.py` nor `hip/rocm_metadata.py`. The only `hip`-named files are upstream's own `include/macro/c_cu2hip_*.h`, which the baseline wheel carries too. `psz/__init__.py` imports `_hip_runtime` in a `try/except ImportError`, which is a no-op in this wheel. The import was not run: there is no GPU or CuPy here.
+
+### New warning at the head: scikit-build-core deprecation on the CUDA wheel path (no error)
+
+The head's wheel build prints `WARNING: tool.scikit-build.metadata is deprecated; use the standard top-level [[tool.dynamic-metadata]] instead` twice (once for metadata, once for the wheel); the baseline does not. The cause is `py_ext/pyproject.toml`, where `[tool.scikit-build.metadata.dependencies]` (`9be86072`) and `[tool.scikit-build.metadata.version]` (`09693704`) are top-level tables, so CUDA builds read them too. scikit-build-core 1.0.0 (`settings/skbuild_read_settings.py:642`) warns whenever `tool.scikit-build.metadata` is used with `minimum-version` unset or >= 1.0. The HIP build prints the same warning. Moving to `[[tool.dynamic-metadata]]` would need `scikit-build-core>=1.0`, which `09693704` deliberately lowered to `>=0.11`.
+
+Proposed fix (not pushed; for the porter, if jeff wants the warning gone), one line under `[tool.scikit-build]` in `py_ext/pyproject.toml`:
+
+```toml
+minimum-version = "build-system.requires"
+```
+
+That pins scikit-build-core's behavior to 0.11, the declared floor. Tested in a scratch worktree of `432fe960`:
+- The CUDA wheel builds rc=0 with the warning gone, the same 96 files and identical METADATA.
+- HIP metadata (`PSZ_BACKEND=HIP prepare_metadata_for_build_wheel` with a stand-in ROCm root holding only `.info/version` = `10.2.0`) is unchanged at `0.19.1+rocm10.2.amd0`, `numpy`, `rocm<10.3,>=10.2`, and that warning is gone there too.
+- In scikit-build-core 1.0.0, `minimum-version` < 1.0 otherwise switches only sdist handling (`sdist.inclusion-mode` classic, `sdist.resolve-symlinks` classic), and no release artifact is an sdist.
+- A HIP wheel build with the line was not run here; the porter's round would cover it.
+
+Both wheel logs also print `Minimum CMake version not found in CMakeLists.txt`, which is not new.
+
+Verdict: no CUDA-path regression at `432fe960`. Configure, compile and link match v0.19.1, the objects are identical, and the CUDA wheel builds with only the version label changed. One new non-fatal packaging warning has a one-line fix proposed above. Clones clean (`git status --porcelain` empty in both). Telemetry was not wrapped with `timeit.sh`: this was not a pipeline role, and the builds took about 2 minutes each.
