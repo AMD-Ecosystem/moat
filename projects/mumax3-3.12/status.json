@@ -8,13 +8,13 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-04T07:26:08Z",
+  "updated_at": "2026-12-05T00:37:30Z",
   "head_sha": "2a689d11033a6a1191ba5773d8e68334c616bba8",
   "depends_on": [],
   "porting": {
     "arch": "linux-gfx1100",
-    "since": "2026-12-04T07:19:38Z",
-    "holder": "b2d71d31d6b8"
+    "since": "2026-12-05T00:37:30Z",
+    "holder": "fc236378a27a"
   },
   "waivers": {},
   "platforms": {
@@ -71,7 +71,7 @@
       "failed_sha": null,
       "started_at": "2026-12-04T07:19:38Z",
       "completed_at": null,
-      "updated_at": "2026-12-04T07:19:38Z",
+      "updated_at": "2026-12-05T00:37:30Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
