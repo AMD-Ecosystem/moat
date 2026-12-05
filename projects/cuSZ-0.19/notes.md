@@ -736,3 +736,76 @@ env -i ... LD_DEBUG=libs LD_DEBUG_OUTPUT=<file> $S/bin/cusz ...    # both comman
 All six container-built files pass on gfx942. Each psz wheel installs from the ROCm index on Python 3.10 to 3.14 and round-trips through its own extension with only `rocm-sdk-core` (CR 2.20, maxerr 1.000166e-03 on every version). Upstream's `test_compressor.py` passes in both import orders with our CuPy release wheel, once CuPy's documented `rocm[devel,device-gfx942]` is installed. The SDK archive round-trips from a clean extract with no ROCm in the environment and gives the same numbers as before. Two observations for jeff, neither a psz defect: (a) `cupy-rocm-10-2` without `rocm-sdk-devel` cannot JIT-compile (missing rocThrust headers), so its release notes must keep the devel extra in the install command, or its requirements must add it; (b) the container archive uses `lib64/`, not `lib/`, which matters only to text that names the directory (release notes, downstream instructions).
 
 Scratch scripts (`nocupy_rt.py`, `psz_first.py`) are in this job's `agent_space/pyrun`. They are not durable, and their content is described above.
+
+
+## Release build in the manylinux_2_28 container (2026-12-05, primary)
+
+The Linux release artifacts are built in jeff's manylinux_2_28 build container (ruling 2026-12-04, decision 3): container `jdaily-manylinux` on the mi300c fleet host, image `quay.io/pypa/manylinux_2_28_x86_64@sha256:d325f4e0a9735c2dd2f37e20ebd5e3c062ad21de0f33cdb8b932d094662f0c05` (AlmaLinux 8.10, glibc 2.28, gcc-toolset-14), created with `docker run -dt --name jdaily-manylinux --network host --ulimit core=0 -v /home/jdaily/manylinux:/work -e HOME=/work <image> bash`, no GPU devices. Root-only image additions, once: `dnf install java-17-openjdk-devel perl-core`, `dnf module enable nodejs:20 && dnf install nodejs`, `npm install -g yarn`. Builds run as the host user so the output is not root-owned: copy the script to `/work/<dir>/build.sh` and run `docker exec -d -u $(id -u):$(id -g) -e HOME=/work jdaily-manylinux bash -c "/work/<dir>/build.sh <sha> > /work/<dir>/build.log 2>&1"`. ROCm 10.2's amdclang selects `/opt/rh/gcc-toolset-14/root/usr/lib/gcc/x86_64-redhat-linux/14` by itself (`-v`: Selected GCC installation). `/work/check_artifacts.sh` (below the scripts in the hosting plan; it prints each ELF file's highest GLIBC_/GLIBCXX_ version, RUNPATH and NEEDED, plus `auditwheel show`) is the symbol check. The release build reruns this at the approved release commit; the run recorded here is the recipe's proof at the validated head.
+
+Run 2026-12-05 at 432fe960 (9 min, five wheels and the archive in parallel at -j48): psz cp310-cp314 and `cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz` (57,250,724 bytes, sha256 8c606c70...7deb1). Every `_psz_comp` at most GLIBC_2.17 / GLIBCXX_3.4.21, no RUNPATH, NEEDED libamdhip64.so.7 only (external); the archive as a whole at most GLIBC_2.28 / GLIBCXX_3.4.22, RUNPATHs `$ORIGIN`-relative. GPU evidence of those exact files: "Container-built artifacts 2026-12-05 (gfx942)" above. Driver-only gate (throwaway `docker run --rm` with only /dev/kfd and /dev/dri, no ROCm in the image): AlmaLinux 8.10 (glibc 2.28) and Ubuntu 22.04 both give CR=18.98 PSNR=70.8 max_error=1.000047e-03, with only glibc, libstdc++ and libgcc_s from the system. Two changes to the recipe after that run, already in the script below: `-DCMAKE_INSTALL_LIBDIR=lib` (the image's GNUInstallDirs default is `lib64`, the host builds and docs have `lib`) and `auditwheel repair --only-plat` (plain `manylinux_2_28_x86_64` wheel names instead of `manylinux_2_27_x86_64.manylinux_2_28_x86_64`).
+
+```bash
+#!/bin/bash
+# cuSZ-0.19 Linux release artifacts in the manylinux_2_28 container:
+# psz wheels for CPython 3.10-3.14 (auditwheel-repaired, libamdhip64 external)
+# and the C++ SDK archive (CPack). Run as the host user with HOME=/work.
+set -euo pipefail
+SHA=${1:?usage: cusz_build.sh <sha> [jobs]}
+J=${2:-48}
+IDX=https://stable.repo.amd.com/rocm/whl-next/
+PYS="310 311 312 313 314"
+W=/work/cusz
+mkdir -p $W && cd $W
+log() { echo "[$(date +%T)] $*"; }
+
+if [ ! -d src/.git ]; then git clone --quiet https://github.com/AMD-Ecosystem/cuSZ.git src; fi
+git -C src fetch --quiet origin
+git -C src checkout --quiet --detach "$SHA"
+git -C src submodule update --init --quiet
+log "src at $(git -C src rev-parse HEAD), lc at $(git -C src/third_party/lc rev-parse --short HEAD)"
+[ -z "$(git -C src status --porcelain --untracked-files=no)" ] || { log "tracked files modified"; exit 1; }
+
+if [ ! -x sdk/bin/rocm-sdk ]; then
+  /opt/python/cp312-cp312/bin/python -m venv sdk
+  sdk/bin/pip install -q --extra-index-url $IDX "rocm[libraries,devel]==10.2.0" cmake ninja
+  sdk/bin/rocm-sdk init
+fi
+R=$(sdk/bin/rocm-sdk path --root)
+export PATH=$W/sdk/bin:$PATH
+log "ROCm root $R, version $(cat $R/.info/version), cmake $(cmake --version | head -1)"
+$R/bin/amdclang++ -v -x c++ -fsyntax-only /dev/null 2>&1 | grep -i 'gcc installation' || true
+
+for v in $PYS; do
+  if [ ! -x py$v/bin/python ]; then
+    /opt/python/cp$v-cp$v/bin/python -m venv py$v
+    py$v/bin/pip install -q "scikit-build-core>=1.0" "nanobind>=2.0"
+  fi
+done
+
+rm -rf dist wheelhouse build-sdk logs && mkdir -p dist wheelhouse logs
+export PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$R/bin/amdclang CXX=$R/bin/amdclang++ HIPCXX=$R/bin/amdclang++ CMAKE_BUILD_PARALLEL_LEVEL=$J
+log "wheels start"
+for v in $PYS; do
+  ( py$v/bin/python -m pip wheel src/py_ext --no-deps --no-build-isolation --no-cache-dir -w dist > logs/wheel$v.log 2>&1 \
+      && log "cp$v wheel built" || log "cp$v wheel FAILED (logs/wheel$v.log)" ) &
+done
+log "sdk archive start"
+( cmake -S src -B build-sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP \
+    -DCMAKE_C_COMPILER=$R/bin/amdclang -DCMAKE_CXX_COMPILER=$R/bin/amdclang++ -DCMAKE_HIP_COMPILER=$R/bin/amdclang++ \
+    -DCMAKE_PREFIX_PATH=$R -DPSZ_HIP_ALL_TARGETS=ON -DCMAKE_HIP_FLAGS=--offload-compress \
+    -DBUILD_TESTING=OFF -DPSZ_BUILD_EXAMPLES=OFF -DPSZ_HIP_BUNDLE_RUNTIME=ON -DCMAKE_INSTALL_LIBDIR=lib > logs/sdk.log 2>&1 \
+  && cmake --build build-sdk -j$J >> logs/sdk.log 2>&1 \
+  && cmake --build build-sdk --target package >> logs/sdk.log 2>&1 \
+  && log "sdk archive built" || log "sdk archive FAILED (logs/sdk.log)" ) &
+wait
+
+for w in dist/psz-*.whl; do
+  auditwheel repair --plat manylinux_2_28_x86_64 --only-plat --exclude libamdhip64.so.7 -w wheelhouse "$w" > logs/repair-$(basename $w).log 2>&1 \
+    && log "repaired $(basename $w)" || log "repair FAILED $(basename $w)"
+done
+cp build-sdk/cusz-*.tar.xz wheelhouse/ 2>/dev/null || true
+
+log "checks"
+/work/check_artifacts.sh $W/wheelhouse/*
+log "done"
+```
