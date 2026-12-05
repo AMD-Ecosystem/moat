@@ -2325,6 +2325,17 @@ Build (fresh build directory, the gfx950 round's recipe with gfx90a and the `lib
 R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
 cmake -S projects/Open3D/src -B b -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a \
   -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+## Validation 2026-12-04 (linux-gfx1100 revalidate at 0ef70fc6d, full GPU run): validation-failed on one ml_ops test
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), HIP_VISIBLE_DEVICES=1 as pinned by the dispatcher. Fork clone at `0ef70fc6d64a41f2a3badf718d5476c39bf1b193` (`moat-fix-7509`); nothing pushed to the fork. Every GPU run once, serial, `ulimit -c 0`, `timeout -s KILL`, wrapped in `utils/timeit.sh Open3D test`; logs agent_space/o3d/logs/.
+
+Toolchain, job venv (Python 3.11): `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'rocm-sdk-device-gfx1100==10.2.0' 'torch[device-gfx1100]==2.15.0+rocm10.2.0'` (also pulled amd-torch-device-gfx1100/gfx110x and triton 3.9.0+git0a6e13e6.rocm10.2.0), `rocm-sdk init`, then python/requirements_build.txt, requirements.txt, requirements_test.txt and yapf. hipconfig 7.17.26434, AMD clang 24.0.0git (bdc35841c97f), CMake 3.31.6, Ninja 1.13.0. As on gfx942, a `.pth` putting `<R>/share/amd_smi` first was needed (10.2 wheels over the 10.1 base links), else `torch.cuda.device_count()` reads 0. All runs with PYTHONPATH unset and HOME at a job-local dir holding a copy of the downloaded open3d_data (no OPEN3D_DATA_ROOT), so the Dataset and data/test_data.py tests see the default root.
+
+Build (agent_space/o3d/build.sh; the gfx950 round's recipe with gfx1100 and the `<R>/llvm/bin/clang++` alias spelling):
+```
+R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
+cmake -S projects/Open3D/src -B b1 -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
   -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON \
   -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF \
   -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
@@ -2359,3 +2370,28 @@ cuda-not-validated on this host: no CUDA toolkit (no nvcc, no conda). Last nvcc 
 - Docs: docs/compilation.rst carries the ROCm build and the PyTorch-ops paragraph (reviewed at ba58bf490).
 
 Verdict: validation-failed at 0ef70fc6d (GPU test failure above). Everything else passed.
+cmake --build b1 -j 16 --target tests python-package -- -k 0
+```
+Fresh configure: "Building PyTorch for GPU arch: gfx1100", no "cache to be deleted", cache keeps BUILD_GUI=OFF, WITH_IPP=OFF, BUILD_PYTORCH_OPS=ON, `OPEN3D_VERSION_FULL=0.20.0+0ef70fc6d`. Build [991/991] rc=0, 0 FAILED, 1069 s. `b1/lib/python_package` pip-installed into the job venv: `open3d.__version__` 0.20.0+0ef70fc6d, `o3d.core.cuda.device_count()` 1, `open3d.ml.torch` imports.
+
+| run | result |
+|---|---|
+| whole `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded'` (Dataset.* included, job-local HOME) | 1847 pass, 27 skip, 1 fail: `NNSParityTest.KnnSearchHighDimParityCPU/1` (valid_ratio 0.834 vs 0.99, known). Same as gfx950/gfx942 (1814 + 33 Dataset). Subsets inside it: HashMap 22/22 and VoxelBlockGrid 15/15 with the Slab backend (incl. `Reserve/1`, `InsertComplexKeys/1`, `MultivalueInsertion/1`), Image 100 ok, Odometry 10 ok (RGBDOdometryMultiScaleHybrid/1 passes), Dataset 33/33 |
+| `HashMap/HashMapPermuteDevices.*/1 --gtest_repeat=30 --gtest_break_on_failure` (Slab on wave32) | 30/30 iterations of 11 tests |
+| `VoxelBlockGrid/VoxelBlockGridPermuteDevices.*/1 --gtest_repeat=5` | 5/5 iterations of 8 tests |
+| `python/test` without ml_ops (`pytest -p no:randomly . --ignore=ml_ops`) | 976 pass, 14 skip, 0 fail (data/test_data.py passes with the job-local HOME) |
+| `python/test/ml_ops` (`pytest -p no:randomly -n 0 ml_ops`) | **7357 pass, 114 skip, 1 FAIL**: `test_knn_search.py::test_knn_search_batches[8-ml1]` (ml1 = torch GPU). Skips as gfx950 (96 GPU KnnSearch metric skips, TF not built) |
+
+`CUDAUtils.ScopedStream{Manually,Automatically}MultiThreaded` left out as instructed (about an hour each on ROCm; pending decision recorded in the gfx950 round).
+
+### Finding: test_knn_search_batches[8-ml1] fails by 2 ulp on gfx1100
+`np.testing.assert_allclose(dist, gt_dist, rtol=1e-7, atol=1e-8)` at test_knn_search.py:257: GPU distance 0.672714233 vs numpy 0.672714114, max abs diff 1.19e-7, max rel diff 1.77e-7. Deterministic (seed `RandomState(123)`; failed in the suite run and again in a rerun of the file); `[8-ml0]` (torch CPU) and `[2|3-ml1]` pass. Same inputs passed on gfx950 and gfx942.
+- agent_space/o3d/knn_ulp.py recreates the inputs and compares all 276 (query, neighbor) pairs: CPU equals numpy's float32 `sum((q-p)**2)` in 276/276; GPU equals it in 218/276, is within rtol 1e-7 in 275/276, and the one outlier (query 22, point 46) is 2 ulp off. Neighbor sets are correct (the set assertion before it passes).
+- Cause: the GPU path (cpp/open3d/core/nns/KnnSearchOps.cu) computes `|q|^2 + |p|^2 - 2 q.p` through `core/linalg/AddMM` (a BLAS GEMM, hipBLAS on ROCm), so the low bits depend on the arch's GEMM kernel and carry cancellation error; rtol 1e-7 is below float32 epsilon (1.19e-7). Neither the kernel nor the test changed in this round; the round is the first to build and run the PyTorch ops on gfx1100.
+- For the porter: a test tolerance change, the same class as the test_cublas.py fix of this round (rtol 1e-6 only when `ml.module.version.hip` is set; CUDA keeps 1e-7). The GPU code itself shows no fault.
+
+### Other gates
+- CUDA compile check at 0ef70fc6d: not run here; this host has no CUDA toolkit and no conda. Still owed (the delta since the last nvcc check at 04dc7971 is FindPytorch.cmake inside `if(USE_HIP)` and docs).
+- `python3 utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622.
+- `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
+- Recorded: `moatlib.py set-state Open3D linux-gfx1100 validation-failed` (plain, not `--gate`: a GPU test failed).
