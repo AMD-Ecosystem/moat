@@ -318,3 +318,15 @@ Scope: `git diff 7b2f29aa...454ef450` on `release/1.2.10.amd0` (one commit, 454e
 Verdict: **changes-requested** (one item).
 
 1. **The release script documents `--python` as taking a list, but it is a repeated flag.** `ci/build_rocm_release.py:8` shows `wheels --build-dir <dir> --python <python>... --out-dir <dir>`, and 454ef450's Test Plan writes `--python <python3.10> ... <python3.14>`; the subparser has `--python` with `action='append'` (`ci/build_rocm_release.py:422`) and no positional, so a space-separated list is refused (`error: unrecognized arguments`, exit 2; reproduced with the same argparse setup). The porter hit this and recorded it in round 3 without changing it. This header is the recipe the owed manylinux_2_28 container step and the Windows round follow, so fix it in the header: `--python <python> [--python <python> ...]` (one flag per interpreter). Keep `action='append'`; do not change the parser. 454ef450's Test Plan cannot be amended; the follow-up commit's Test Plan writes the flag once per interpreter. `ci/` is not packaged, so the change does not alter any wheel or the archive; no rebuild is needed for the review, and the validator builds at the new head as usual.
+
+## Porting 2026-12-05, round 4 (porter, linux-gfx942): review round 3 item 1
+
+Fork `release/1.2.10.amd0` 454ef450 -> 21490ef6 (pushed plainly). One new commit, nothing amended: `21490ef6` "[ROCm] Show --python once per interpreter in the release script usage". The header usage line `ci/build_rocm_release.py:8` now reads `wheels --build-dir <dir> --python <python> [--python <python> ...] --out-dir <dir>`; the parser (`action='append'`) is unchanged. The commit body says 454ef450's Test Plan used the wrong space-separated form and its Test Plan writes `--python` once per interpreter. `jargon.py --port catboost-1.2`: clean. `git status --porcelain` in the fork clone: no modified tracked file. No rebuild (ci/ is not packaged; wheels and archive unaffected); the validator builds at the new head as usual.
+
+Checks (fork clone, sparse checkout of `ci/`):
+```
+python3 ci/build_rocm_release.py wheels --help      # usage: ... --python PYTHON ... (exit 0)
+# dry parse: load the script as a module, replace wheels() with a print, call main()
+... wheels --build-dir b --python p310 --python p311 --python p314 --out-dir o   # parsed python = ['p310', 'p311', 'p314'], exit 0
+... wheels --build-dir b --python p310 p311 p314 --out-dir o                     # error: unrecognized arguments: p311 p314, exit 2
+```
