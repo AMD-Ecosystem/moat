@@ -461,3 +461,17 @@ Also at `432fe960` in (b), with no CuPy loaded first: `_hip_runtime.preload()` r
 Correction to the validator's cause analysis: in one venv `_rocm_sdk_devel/lib/libamdhip64.so.7` is a hard link to `_rocm_sdk_core/lib/libamdhip64.so.7` (same inode; `rocm_sdk/_devel.py` reconciles devel files as hard links to their targets), so the loader dedups it by device/inode and CuPy built from source in the psz venv never had two runtimes (row 2). The crash needs CuPy linked against a different ROCm tree than the psz venv's, as in the validator's run (CuPy built in `<job>/rocm102`, psz in `<job>/wheeltest`) or a CuPy built against a system ROCm. The fix covers both layouts.
 
 Not run this round: ctest and the SDK archive (no compiled or CMake change since `b4084415`, where both passed on this host); the nvcc compile (no CUDA-path file changed). `git -C projects/cuSZ-0.19/src status --porcelain` is clean; `python3 utils/jargon.py --port cuSZ-0.19` clean.
+
+## Review 2026-12-05 round 4 (linux-gfx1201 -- reviewer, head 432fe960, verdict review-passed)
+
+Scope: `git diff b4084415...432fe960` (one commit, `py_ext/hip/_hip_runtime.py` only, +24), judged against "Release ruling 2026-12-04", "Ruling 2026-12-04: license files per artifact" and the earlier rulings. No findings. The missing ROCm license texts (rocm_kpack, the eight rocm_sysdeps libraries) remain jeff's open question and were not counted.
+
+Checks this review ran itself:
+
+- `rocm_sdk` 10.2.0 source (`rocm_sdk/__init__.py`, `_dist_info.py`): `find_libraries("amdhip64")` globs `libamdhip64.so*` in `_rocm_sdk_core/lib` (only `libamdhip64.so.7` there, so `runtime[0].name` is the soname) and `amdhip64*.dll` in core `bin` on Windows; `initialize_process` is unchanged when nothing is loaded. Linux `ctypes.CDLL(name, RTLD_NOLOAD | RTLD_GLOBAL)` matches the loaded object by soname and maps nothing when absent; `_psz_comp`'s DT_NEEDED then binds to the loaded copy by soname.
+- Windows branch, by reading (no host can run it): `os.RTLD_NOLOAD` is only evaluated off Windows; `GetModuleHandleW` with a bare base name (`amdhip64_7.dll`) matches a loaded module of that name in any directory, and the Windows loader resolves `_psz_comp`'s import of the same base name to that already-loaded module, so the skip is consistent with how the import binds. argtypes/restype are set; an empty `find_libraries` result falls through to the old path.
+- Porter's correction of the validator's cause: confirmed. In the porter's `rocm102` venv `_rocm_sdk_core/lib/libamdhip64.so.7` and `_rocm_sdk_devel/lib/libamdhip64.so.7` are the same inode (139222127, link count 4).
+- Runtime, gfx1201 (R9700), `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, the porter's layout (b) venv read only (`python -B`), whose installed `psz/_hip_runtime.py` is byte-identical to `432fe960`: `LD_DEBUG=libs python -c "import cupy, psz"` shows one `libamdhip64` init (rocm102 devel, the copy CuPy loaded); `test_compressor.py` CuPy-first: 18 `[OK ]`, `ALL PASS`, rc 0; `import psz, cupy` shows one init (wheeltest core).
+- `jargon.py --port cuSZ-0.19`: clean. `prose.py` on the commit message: clean. Title 60 characters with `[ROCm]` (file is HIP-build only), AI disclosure and Test Plan present, no Co-Authored-By.
+
+Residual, not a defect: when the runtime already loaded is an older ROCm than the one psz was built with (a CuPy built against an older system ROCm), psz now runs on that runtime; before this change the same layout loaded two runtimes and crashed on the first cross-runtime pointer, so no working case regresses.
