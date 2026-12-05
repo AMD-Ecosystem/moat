@@ -426,3 +426,47 @@ OK, exit 0: run 0 and run 1 bestTest 0.1337836914, `test_error.tsv` identical be
 - Still owed: Windows wheels and archive, the manylinux_2_28 container build, the clean driver-only container run, and the CUDA nvcc compile.
 
 Verdict: linux-gfx942 **completed** at 21490ef6.
+
+## Container-built artifacts 2026-12-05 (gfx942)
+
+Evidence only, no role: no lock taken, no stage or platform state changed. AMD Instinct MI300X (gfx942), `HIP_VISIBLE_DEVICES=3` (dispatcher pin), every GPU run under `ulimit -c 0`. Artifacts built by jeff in a manylinux_2_28 container with `ci/build_rocm_release.py` from `release/1.2.10.amd0` at `21490ef6` (the validated head); his `check --plat-name manylinux_2_28_x86_64` passed all six. Used in place from the read-only staging directory, never rebuilt or modified. Differences from the job-venv builds: conan dependencies built from source against glibc 2.28, uv python-build-standalone CPython.
+
+| File | Bytes | sha256 |
+|---|---|---|
+| catboost-1.2.10+rocm10.2.amd0-cp310-cp310-manylinux_2_28_x86_64.whl | 33552108 | 35f0ba31b6e93769c8ac1d7b4a6b027c5594223a60a4f788865bf2f7b7a1910a |
+| catboost-1.2.10+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl | 33554550 | cf2f096395a78559b84f5c8564d90ca2c0fb2266ec9e04d20ad4bc0cc56fe533 |
+| catboost-1.2.10+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl | 33558375 | a12115950c94f37bee0b7ea6b2bc5a53efd2a443809b06fb6a32e94811571a86 |
+| catboost-1.2.10+rocm10.2.amd0-cp313-cp313-manylinux_2_28_x86_64.whl | 33552778 | 3407856df4621ba4758250e877ac52e2b373692c06c533506a4db26618175225 |
+| catboost-1.2.10+rocm10.2.amd0-cp314-cp314-manylinux_2_28_x86_64.whl | 33574450 | 4011c28c9a6ac09f407e11d67df612a2f6c1f0c8df0649376e07311a8cab7436 |
+| catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz | 98135418 | 66a0a2e680bba5320de8f5255ffdfdd0e1e24dec475e1b351d325b5bf1dc65f6 |
+
+Fork clone for the scripts and test sources: `git clone --shallow-since=2026-02-01 --single-branch --branch release/1.2.10.amd0`, HEAD `21490ef6`, no modified tracked file.
+
+### (1) Wheels, clean venv per Python, GPU fit/predict
+Pythons: uv `python install --no-bin` CPython 3.10.22, 3.12.15, 3.13.16 and 3.14.8 into the job directory (the image's `/usr/bin/python3.12` has no `ensurepip`, so 3.12 is uv too), the image's `/usr/bin/python3.11` (3.11.17). Each: `<python> -m venv $FLEET_VENV/testenvs/<v>`, then the documented command
+```
+$FLEET_VENV/testenvs/<v>/bin/pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+exit 0 on all five; it pulled `rocm` and `rocm-sdk-core` 10.2.0 (numpy 2.2.6 on 3.10, 2.5.5 on 3.14). Then from `/tmp`, `PYTHONPATH`/`LD_LIBRARY_PATH`/`ROCM_PATH`/`HIP_PATH` unset, `python -I smoke.py`: numpy `default_rng(42)` 5000x10 normal features, label `1.5*x0 - 2*x1 + x2*x3 + 0.5*noise > 0`, 4000/1000 split, CatBoostClassifier Logloss, 200 iterations, depth 6, seed 42, eval set, two GPU fits and one CPU fit, `/proc/self/maps` read after the first GPU fit. (The earlier rounds' `smoke.py` was in a deleted job directory; this generator is a reconstruction, so its losses are not comparable to their 0.1339.) Identical on 3.10, 3.11, 3.12, 3.13 and 3.14:
+- `__version__` `1.2.10+rocm10.2.amd0`, equal to the metadata version; `get_gpu_device_count()` 1.
+- GPU best Logloss 0.17035122680664064 on both fits, predictions identical, acc 0.923; CPU 0.16640721754455606, acc 0.93.
+- Mapped: `_catboost.so` from that venv's site-packages, and `libamdhip64.so.7`, `libhsa-runtime64.so.1`, `libamd_comgr.so.3`, `librocm_kpack.so.0`, `librocprofiler-register.so.0`, `libhsa-amd-aqlprofile64.so.1` and the eight `rocm_sysdeps` libraries, all from that venv's `_rocm_sdk_core/lib`.
+- `import catboost.hnsw` OK.
+
+### (2) Python GPU suite, cp312 venv
+The cp312 testenv plus `pytest` 9.2.0, `scikit-learn` 1.9.1, `ipywidgets` 8.1.9 (traitlets 5.16.1). Invocation from Porting 2026-12-04 (scratch dir with `ut/medium/gpu/conftest.py`, `ut/medium/gpu/canondata`, `ut/medium/test.py`), serial, no `-n`:
+```
+PYTHONPATH=<src>/catboost/pytest CMAKE_SOURCE_DIR=<src> CMAKE_BINARY_DIR=<src>/build_tools/cm TEST_OUTPUT_DIR=<out> \
+  PYTHONHASHSEED=0 $FLEET_VENV/testenvs/3.12/bin/python -m pytest -p lib.common.pytest_plugin -q -rfE --junitxml=<junit> test.py
+```
+`/proc/<pid>/maps` of the pytest process: `_catboost.so` and `libamdhip64.so.7` from the testenv's site-packages. Result: `7 failed, 375 passed, 688 skipped, 19 xfailed` in 515 s (1089). The 7 are exactly the expected ones: `test_shap_feature_multiclass_probability[GPU]` (`assert 0.7030...`, upstream behavior) and the six numba.cuda tests (`ModuleNotFoundError: numba`: test_custom_gpu_objective_metric, test_custom_gpu_eval_metric, test_eval_metric_correct_selection x4). Same counts as the gfx942 validation's run against its host-built cp310 wheel.
+
+The comparison tools (harness only) came from a CPU-only tree built for this run, since the earlier build trees are gone: `conan install . --output-folder=build_tools --build=missing -s build_type=Release -s compiler.cppstd=20`, `cmake -G Ninja -S . -B build_tools/cm -DCMAKE_BUILD_TYPE=Release` with the job's base-venv ROCm 10.1 SDK clang as C/C++ compiler, `-DCMAKE_{C,CXX}_STANDARD_LIBRARIES="-lc -lm" -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=cmake/conan_provider.cmake`, no `HAVE_HIP`, then `ninja` of `limited_precision_dsv_diff`, `limited_precision_json_diff` and `model_comparator` (3633 steps). Configure needs Cython (3.0.12 into `$FLEET_VENV`) and a JDK for the Spark component even when it is not built: `conan install --tool-requires=openjdk/21.0.2 -g VirtualBuildEnv` and `source conanbuild.sh`. Without `HAVE_HIP` the tools do not link `libamdhip64`, so they need no `LD_LIBRARY_PATH`.
+
+### (3) CLI archive, driver-free smoke
+```
+env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin /usr/bin/python3 -I <src>/ci/build_rocm_release.py smoke --archive <staging>/catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz --work-dir <empty dir>
+```
+OK, exit 0, on the script's own generated data (`random.Random(42)`): run 0 and run 1 bestTest 0.1530259094, and `test_error.tsv` identical between the runs (the script's own check). Each run loaded all 14 ROCm libraries from the extracted archive (28 `loaded archive` lines); the only libraries from outside it were libc, libdl, libgcc_s, libm, libpthread, librt, libstdc++ and ld-linux from the system. No dev-build reference was produced (no dev build this job), so there is no comparison against a dev build; the two runs agree. The host still has Ubuntu's older HIP libraries on ldconfig, so this is not the clean driver-only container run.
+
+Verdict: the six container-built artifacts behave like the host-built ones on gfx942: all five wheels install per the docs and train on the GPU with the venv's ROCm runtime, the cp312 suite matches the validation counts exactly, and the archive smoke passes driver-free.
