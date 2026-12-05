@@ -470,3 +470,95 @@ env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH
 OK, exit 0, on the script's own generated data (`random.Random(42)`): run 0 and run 1 bestTest 0.1530259094, and `test_error.tsv` identical between the runs (the script's own check). Each run loaded all 14 ROCm libraries from the extracted archive (28 `loaded archive` lines); the only libraries from outside it were libc, libdl, libgcc_s, libm, libpthread, librt, libstdc++ and ld-linux from the system. No dev-build reference was produced (no dev build this job), so there is no comparison against a dev build; the two runs agree. The host still has Ubuntu's older HIP libraries on ldconfig, so this is not the clean driver-only container run.
 
 Verdict: the six container-built artifacts behave like the host-built ones on gfx942: all five wheels install per the docs and train on the GPU with the venv's ROCm runtime, the cp312 suite matches the validation counts exactly, and the archive smoke passes driver-free.
+
+
+## Release build in the manylinux_2_28 container (2026-12-05, primary)
+
+The Linux release artifacts are built in jeff's manylinux_2_28 build container (ruling 2026-12-04, decision 3): container `jdaily-manylinux` on the mi300c fleet host, image `quay.io/pypa/manylinux_2_28_x86_64@sha256:d325f4e0a9735c2dd2f37e20ebd5e3c062ad21de0f33cdb8b932d094662f0c05` (AlmaLinux 8.10, glibc 2.28, gcc-toolset-14), created with `docker run -dt --name jdaily-manylinux --network host --ulimit core=0 -v /home/jdaily/manylinux:/work -e HOME=/work <image> bash`, no GPU devices. Root-only image additions, once: `dnf install java-17-openjdk-devel perl-core`, `dnf module enable nodejs:20 && dnf install nodejs`, `npm install -g yarn`. Builds run as the host user so the output is not root-owned: copy the script to `/work/<dir>/build.sh` and run `docker exec -d -u $(id -u):$(id -g) -e HOME=/work jdaily-manylinux bash -c "/work/<dir>/build.sh <sha> > /work/<dir>/build.log 2>&1"`. ROCm 10.2's amdclang selects `/opt/rh/gcc-toolset-14/root/usr/lib/gcc/x86_64-redhat-linux/14` by itself (`-v`: Selected GCC installation). `/work/check_artifacts.sh` (below the scripts in the hosting plan; it prints each ELF file's highest GLIBC_/GLIBCXX_ version, RUNPATH and NEEDED, plus `auditwheel show`) is the symbol check. The release build reruns this at the approved release commit; the run recorded here is the recipe's proof at the validated head.
+
+Run 2026-12-05 at 21490ef6 (configure 2 min with the conan cache warm, all-target build 32 min at -j96, widget 1.5 min, cli 26 s, five wheels 87 min): `ci/build_rocm_release.py check --plat-name manylinux_2_28_x86_64` -> `OK: 6 artifacts meet manylinux_2_28_x86_64`. Four gaps the container showed, all handled in the script below: (1) conan's OpenSSL Configure needs `perl-core` (IPC::Cmd); (2) ConanCenter's prebuilt build-context tools (m4) need GLIBC 2.29-2.34, so every conan package builds from source (`CONAN_INSTALL_ARGS:STRING=--build=*` pre-seeded in the build tree's CMakeCache.txt, because `configure` has no switch for it); (3) the image's `/opt/python` builds ship no libpython and the hnsw CMake asks FindPython3 for Development, so the per-Python venvs use uv's python-build-standalone CPython; (4) a JDK, node and yarn in the image. GPU evidence of those exact files: "Container-built artifacts 2026-12-05 (gfx942)" above. Driver-only gate (throwaway `docker run --rm` with only /dev/kfd and /dev/dri, no ROCm in the image): the cp311 wheel on AlmaLinux 8.10 (glibc 2.28) installs from the ROCm index and two GPU fits agree; the archive's `smoke` is OK on Ubuntu 22.04 and on AlmaLinux 8 fails only on `/lib64/libnss_files.so.2` (glibc's NSS module) loading from the system, which `smoke`'s allow list lacks.
+
+For the Windows round, which edits ci/build_rocm_release.py anyway: `cli` crashes when --out-dir does not exist; `configure` should take the conan build policy (option or environment) so the manylinux build needs no pre-seeded cache; the header should list perl-core and a libpython-carrying CPython for the manylinux image; `smoke` must accept glibc's `libnss_*` modules.
+
+```bash
+#!/bin/bash
+# catboost-1.2 Linux release artifacts in the manylinux_2_28 container, per the
+# fork's ci/build_rocm_release.py: wheels for CPython 3.10-3.14 and the CLI archive,
+# then its manylinux_2_28 check. Run as the host user with HOME=/work. Needs a JDK,
+# node and yarn in the image (root setup, done once outside this script).
+set -euo pipefail
+SHA=${1:?usage: catboost_build.sh <sha> [jobs]}
+J=${2:-96}
+IDX=https://stable.repo.amd.com/rocm/whl-next/
+PYS="310 311 312 313 314"
+W=/work/catboost
+mkdir -p $W && cd $W
+log() { echo "[$(date +%T)] $*"; }
+export JAVA_HOME=$(dirname $(dirname $(readlink -f $(command -v javac))))
+unset PYTHONPATH
+
+if [ ! -d src/.git ]; then
+  git clone --quiet --single-branch --branch release/1.2.10.amd0 --shallow-since=2026-02-01 https://github.com/AMD-Ecosystem/catboost.git src
+fi
+git -C src fetch --quiet origin release/1.2.10.amd0
+git -C src checkout --quiet --detach "$SHA"
+log "src at $(git -C src rev-parse HEAD); java $(javac -version 2>&1); node $(node --version); yarn $(yarn --version)"
+[ -z "$(git -C src status --porcelain --untracked-files=no)" ] || { log "tracked files modified"; exit 1; }
+
+if [ ! -x sdk/bin/rocm-sdk ]; then
+  /opt/python/cp312-cp312/bin/python -m venv sdk
+  sdk/bin/pip install -q --extra-index-url $IDX "rocm[libraries,devel]==10.2.0" "cmake<4" ninja "conan>=2,<3" auditwheel pyelftools
+  sdk/bin/rocm-sdk init
+  R=$(sdk/bin/rocm-sdk path --root)
+  devs=$(sdk/bin/python -c "import json,sys;print(' '.join('rocm-sdk-device-'+t+'==10.2.0' for t in json.load(open(sys.argv[1]))['dist_amdgpu_targets'].split(';')))" $R/share/therock/dist_info.json)
+  sdk/bin/pip install -q --extra-index-url $IDX $devs
+fi
+R=$(sdk/bin/rocm-sdk path --root)
+export PATH=$W/sdk/bin:$PATH CONAN_HOME=$W/conan_home
+if [ ! -f $CONAN_HOME/settings_user.yml ]; then
+  conan profile detect --force >/dev/null
+  printf 'compiler:\n  clang:\n    version: ["24"]\n' > $CONAN_HOME/settings_user.yml
+fi
+log "ROCm root $R, version $(cat $R/.info/version), $(cmake --version | head -1), conan $(conan --version)"
+
+# The image's /opt/python builds ship no libpython, and catboost's hnsw CMake asks
+# FindPython3 for Development (Embed included); uv's python-build-standalone CPython
+# carries libpython and targets glibc 2.17, so the per-Python venvs use those.
+[ -x sdk/bin/uv ] || sdk/bin/pip install -q uv
+export UV_PYTHON_INSTALL_DIR=$W/pythons UV_CACHE_DIR=$W/uv-cache
+for v in $PYS; do
+  if [ ! -x py$v/bin/python ]; then
+    rm -rf py$v
+    sdk/bin/uv python install --no-bin -q 3.${v#3}
+    sdk/bin/uv venv -q --seed -p 3.${v#3} --managed-python py$v
+    py$v/bin/pip install -q "numpy<3" "cython~=3.0.10" "setuptools>=70.1,<83" wheel "cmake>=3.24,<4" "conan>=2,<3" "jupyterlab>=3.0.6,<3.6" ninja
+  fi
+  log "py$v: $(py$v/bin/python -c 'import sys,sysconfig;print(sys.version.split()[0], sysconfig.get_config_var("LDLIBRARY"), sysconfig.get_config_var("LIBDIR"))')"
+done
+
+rm -rf artifacts build_rel && mkdir -p artifacts logs
+cd src
+log "configure"
+# ConanCenter's prebuilt build-context tools (m4, ...) need glibc >= 2.29, so build every
+# conan package from source here; the release script has no switch for it yet.
+mkdir -p $W/build_rel
+[ -f $W/build_rel/CMakeCache.txt ] || echo 'CONAN_INSTALL_ARGS:STRING=--build=*' > $W/build_rel/CMakeCache.txt
+python3=$W/py310/bin/python
+$W/sdk/bin/python ci/build_rocm_release.py configure --rocm-root $R --build-dir $W/build_rel --python $python3 > $W/logs/configure.log 2>&1
+tail -1 $W/logs/configure.log
+log "build"
+ninja -C $W/build_rel -j$J _catboost _hnsw catboost/app/catboost > $W/logs/build.log 2>&1 || { tail -40 $W/logs/build.log; log "build FAILED"; exit 1; }
+log "widget"
+( cd catboost/python-package && PATH=$W/py310/bin:$PATH && { python setup.py build_widget > $W/logs/widget.log 2>&1 || true; } \
+    && (cd build/widget && yarn install >> $W/logs/widget.log 2>&1) && python setup.py build_widget >> $W/logs/widget.log 2>&1 ) \
+  || { tail -30 $W/logs/widget.log; log "widget FAILED"; exit 1; }
+log "cli"
+$W/sdk/bin/python ci/build_rocm_release.py cli --rocm-root $R --build-dir $W/build_rel --out-dir $W/artifacts > $W/logs/cli.log 2>&1 || { tail -30 $W/logs/cli.log; log "cli FAILED"; exit 1; }
+log "wheels"
+$W/sdk/bin/python ci/build_rocm_release.py wheels --build-dir $W/build_rel $(for v in $PYS; do echo --python $W/py$v/bin/python; done) \
+  --out-dir $W/artifacts --jobs $J > $W/logs/wheels.log 2>&1 || { tail -40 $W/logs/wheels.log; log "wheels FAILED"; exit 1; }
+log "check"
+$W/sdk/bin/python ci/build_rocm_release.py check --plat-name manylinux_2_28_x86_64 $W/artifacts/* 2>&1 | tail -40
+for f in $W/artifacts/*; do echo "== $(basename $f) $(stat -c %s $f) $(sha256sum $f | cut -c1-64)"; done
+log "done"
+```
