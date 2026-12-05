@@ -51,10 +51,10 @@
       "upstream_issue": null,
       "created_at": "2026-12-04T17:56:20Z",
       "decided": {
-        "choice": "now",
+        "choice": "defer",
         "by": "jeffdaily",
-        "at": "2026-12-04T17:56:29Z",
-        "note": "Decision 5 (2026-12-04): port on the development line first; Open3D-0.20 release waits for it."
+        "at": "2026-12-05T00:33:51Z",
+        "note": "Decision 10 (2026-12-04): PyTorch ops are ported on moat-fix-7509; the TensorFlow ops stay deferred until a ROCm 10.x TensorFlow wheel exists (only a Docker image does today). Open3D-0.20 ships without TF ops on ROCm, stated in its release notes."
       }
     },
     {
