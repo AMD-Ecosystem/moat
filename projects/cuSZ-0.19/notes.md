@@ -481,6 +481,11 @@ Residual, not a defect: when the runtime already loaded is an older ROCm than th
 Host: AMD Radeon AI PRO R9700 (gfx1201, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0` for every GPU run. ROCm 10.2.0 pip SDK of the round-3 porter job, used read only (`R=<porter job>/rocm102/.../_rocm_sdk_devel`, `.info/version` 10.2.0, amdclang 24.0.0 bdc35841, CMake 3.31.6 and Ninja from that venv; `PYTHONDONTWRITEBYTECODE=1`). The fleet guard here refuses `pip install` into any venv except `$FLEET_VENV`, so the job's `$FLEET_VENV` was set aside and recreated empty (`/usr/bin/python3.11 -m venv`) to serve as the clean psz venv. Fresh fork clone (`git clone https://github.com/AMD-Ecosystem/cuSZ`, `release/0.19.1.amd0` at `432fe960`, `third_party/lc` at `1cac09c9`); `git status --porcelain` clean after every step. Test data: the HF-mirror CESM/CLDHGH.f4, HURR/Uf48.f4, NYX/velocity_x.f32 (sha256 `2f05bb17...`, `d60dc272...`, `8796f3bb...`), `CUSZ_TEST_DATA` set at configure time.
 
 ### Source build and ctest (release configuration)
+## Validation 2026-12-05 round 4 (linux-gfx942 -- validator, head 432fe960, completed)
+
+MI300X (gfx942), `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0` for every GPU run. Everything below is job-local and new for this run, none taken from an earlier job: ROCm 10.2.0 pip SDK in `<job>/rocm102` (`python3.11 -m venv`; `rocm[libraries,devel]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`, scikit-build-core 1.0.0, nanobind, numpy 2.4.6, cmake 3.31.6, ninja, Cython, fastrlock; no device packages), `R=$(<job>/rocm102/bin/rocm-sdk path --root)` = `.../_rocm_sdk_devel`, `.info/version` 10.2.0, amdclang 24.0.0 (bdc35841). Fresh fork clone (`git clone https://github.com/AMD-Ecosystem/cuSZ`, checkout `432fe960`, `third_party/lc` at `1cac09c9`). Test data downloaded fresh from the HF mirror (CESM/CLDHGH.f4, HURR/Uf48.f4, NYX/velocity_x.f32), `CUSZ_TEST_DATA` set at configure time. `git status --porcelain` in the clone clean after every step.
+
+### Source build, ctest, package (release configuration)
 
 ```bash
 cmake -S src -B b25 -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP \
@@ -525,3 +530,57 @@ env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=$R/bin:/usr/bin:/bin ROCM_HOME=$R $
 
 - `python3 utils/jargon.py --port cuSZ-0.19`: clean. Docs: unchanged since `b4084415` (HIP build, `PSZ_HIP_ALL_TARGETS`, package target, wheel build all in README).
 - CUDA no-regression compile: not run here (no CUDA toolkit; `/opt/conda/envs` absent). `432fe960` touches only `py_ext/hip/_hip_runtime.py`, which is installed only by HIP builds; the nvcc check at the release head on the mi355 host is still owed, as recorded earlier.
+cmake --build b25 -j112                                       # timeit compile
+ctest --test-dir b25 -j1 --timeout 600 --output-on-failure    # timeit test
+cmake --build b25 --target package                            # timeit misc
+```
+
+- Configure: the 25 targets from the SDK's `share/therock/dist_info.json`; `Package target writes cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz`.
+- Build: 158/158, rc 0, 0 errors (23,212 warning lines, the known `-Wunused-value` family).
+- ctest: **69 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 80**, 61 s. All 33 CESM/HURR/NYX data cases passed; `hip_bundle_reinstall` passed.
+
+### SDK archive, clean extract
+
+- `cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz`, 57,105,928 bytes, sha256 `f8ee0b5485b0bce9d13b7577a664442eace48f83aa8db6731265a1dca5e67fc0` (host build, not a release asset). Extracted into an empty directory: one top directory of the same name, 193 MB, holding `LICENSE`, `LICENSE-LC`, `bin`, `include`, `lib`, `licenses/` (`NOTICES.txt`, `amd_comgr`, `hip`, `hipcub`, `rocprim`, `rocprofiler-register`, `rocr`, `rocthrust`).
+- `env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=/usr/bin:/bin` (no hipcc/amdclang/rocminfo in /usr/bin or /bin, no LD_LIBRARY_PATH), 1M-point `sin(0.001*i)` f32: `cusz -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000` rc 0, `cusz -x -i sine.f32.cusza --compare sine.f32` rc 0 -> `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, the same as every earlier run. `LD_DEBUG=libs`: the 11 cuSZ libraries, the 5 ROCm libraries and the 8 `rocm_sysdeps` from the extract, the rest glibc, libstdc++, libgcc_s.
+
+### psz wheel in a clean venv, with CuPy from a different ROCm tree
+
+```bash
+PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$R/bin/amdclang CXX=$R/bin/amdclang++ HIPCXX=$R/bin/amdclang++ CMAKE_BUILD_PARALLEL_LEVEL=112 \
+  <job>/rocm102/bin/python -m pip wheel src/py_ext --no-deps --no-build-isolation -w wheel311     # timeit compile
+# CuPy: ROCm/cupy moat-port at a6e01258f, built against the rocm102 tree (outside the psz venv)
+ROCM_HOME=$R CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=48 <job>/rocm102/bin/python -m pip wheel . --no-deps --no-build-isolation
+python3.11 -m venv <job>/wheeltest
+<job>/wheeltest/bin/python -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ wheel311/psz-0.19.1+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl
+<job>/wheeltest/bin/python -m pip install --no-deps cupy-14.3.0.dev0-cp311-cp311-linux_x86_64.whl; ... install fastrlock
+cp src/py_ext/test/test_compressor.py pyrun/
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=$R/bin:/usr/bin:/bin ROCM_HOME=$R <job>/wheeltest/bin/python -I pyrun/test_compressor.py   # timeit test
+```
+
+- Wheel: `psz-0.19.1+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 10,755,148 bytes, sha256 `1e1d91fc72188ca5b81e958635b20330702c86de598bf1acafc02c0311b179e0`. Contents `psz/__init__.py`, `psz/_hip_runtime.py` (byte-identical to the tree's `py_ext/hip/_hip_runtime.py` at `432fe960`), `psz/_psz_comp...so`, dist-info `METADATA`, `WHEEL`, `RECORD`, `licenses/LICENSE`, `licenses/LICENSE-LC`. `Version: 0.19.1+rocm10.2.amd0`, `Requires-Dist: numpy`, `Requires-Dist: rocm<10.3,>=10.2`.
+- CuPy wheel `cupy-14.3.0.dev0-cp311`, 47,720,686 bytes; its DT_RPATH names `<job>/rocm102/.../_rocm_sdk_devel/{hipfft/lib,lib}`. That `libamdhip64.so.7` is inode 101750471, the wheeltest venv's `_rocm_sdk_core/lib/libamdhip64.so.7` is inode 101878056: two different files, so this is the layout that loads two runtimes without the fix.
+- Clean venv (`env -i`, `-I`) held exactly `psz 0.19.1+rocm10.2.amd0`, `rocm 10.2.0`, `rocm-sdk-core 10.2.0`, `numpy 2.4.6`, `cupy 14.3.0.dev0`, `fastrlock 0.8.4`, pip, setuptools.
+
+`libamdhip64` inits (`LD_DEBUG=libs ... | grep 'calling init:.*amdhip64'`) and test results, wheeltest venv:
+
+| What | amdhip64 inits | result |
+|---|---|---|
+| `import psz` alone | 1 (wheeltest core); `m.version("psz")` = `0.19.1+rocm10.2.amd0`, `psz.__file__` in the venv | ok |
+| `import cupy, psz` | 1 (rocm102 devel, the copy CuPy loaded) | -- |
+| `import psz, cupy` | 1 (wheeltest core) | -- |
+| `import cupy; rocm_sdk.initialize_process(preload_shortnames=["amdhip64"])` (the pre-fix preload) | **2** (rocm102 devel and wheeltest core) | -- |
+| `test_compressor.py` as written (it imports CuPy before psz) | 1 | **18 `[OK ]`, `ALL PASS`, rc 0, 3 of 3 runs** |
+| same, fix disabled (`psz._hip_runtime._already_loaded = lambda n: False` before the test) | 2 | rc 1, 0 `[OK ]`: CuPy JIT `HIPRTC_ERROR_COMPILATION` (`carray.cuh: no template named 'initializer_list'`). On gfx1201 the same layout segfaulted; on gfx942 it fails in CuPy's JIT first |
+| psz imported first (`python -c "import psz, runpy; runpy.run_path('test_compressor.py', ...)"`) | 1 (core) | rc 1, 0 `[OK ]`: the same CuPy JIT error, 3 of 3 |
+
+One-tree control, the psz wheel and the CuPy wheel installed `--no-deps` into `<job>/rocm102` itself (core and devel `libamdhip64` are one inode there, link count 4): `import cupy, psz` 1 init; `test_compressor.py` as written **18 `[OK ]`, `ALL PASS`**, 2 of 2; psz first: the same CuPy JIT error.
+
+So the round-4 fix does what it claims on gfx942. With CuPy imported first and built against another ROCm tree, one runtime loads and upstream's test passes. With the fix disabled in the same layout, two runtimes load and the test fails.
+
+Observation for the porter and jeff, not a regression from this round: when psz is imported before a from-source CuPy, CuPy's own JIT fails (`HIPRTC_ERROR_COMPILATION`; the system `/usr/include/c++/14` headers get parsed and fail at `initializer_list`). It happens with one runtime and in the one-tree venv too, so it is not the two-runtime fault. In that order `rocm_sdk.initialize_process` loads comgr and `libamdhip64` from `_rocm_sdk_core/lib`, while CuPy loads `libhiprtc.so.7` from `_rocm_sdk_devel/lib`. `432fe960` does not change this order: when nothing is loaded yet it calls `initialize_process` as before, and `9be86072` already did that. The gfx1201 validator saw the same thing ("psz imported first ... CuPy's JIT then fails under hiprtc"). Upstream's test imports CuPy first and passes. I did not chase it further: both comgr paths are one inode, and both trees ship `lib/llvm/lib/clang/24/include`. It likely matters only until a `cupy-rocm-<X>-<Y>` wheel that loads ROCm through `rocm_sdk` exists. Still, `import psz; import cupy` is a natural user order, so the README's from-source CuPy route may deserve a note or a fix.
+
+### Other gates
+
+- `python3 utils/jargon.py --port cuSZ-0.19`: clean (local `mirror-v0.19` and `release/0.19.1.amd0` branches created in the fresh clone). Docs: README documents the HIP build beside the CUDA one, plus `PSZ_HIP_ALL_TARGETS`, the package target and the packages; `432fe960` changes no documented behavior.
+- CUDA no-regression compile: not run, because this host has no CUDA toolkit (no `/opt/conda/envs`, no nvcc). `432fe960` touches only `py_ext/hip/_hip_runtime.py`, which CUDA builds never install. The nvcc compile at the release head (with `-DPSZ_BUILD_PYBINDING=ON`) on the mi355 host is still owed, as the earlier rounds recorded.
