@@ -291,3 +291,49 @@ env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=1 <dir>/mumax3.12+
 Assessment: the release archive the line would ship is built from ROCm 10.2, and the gfx1100 gate passed on exactly that. What fails here is a 10.1-built archive, which the README does not promise (it asks for the ROCm that built the images or newer), but `REGENERATE=1` with a 10.1 root is a supported use of the script and would produce the same broken hipRAND, with no error at build time. Putting the kpacks at `<archive>/.kpack` (`../.kpack` from `lib/`, the layout the SDK itself uses: `_rocm_sdk_devel/lib` beside `_rocm_sdk_devel/.kpack`) satisfies both lookups. A porter round can make that change in `deploy_linux_hip.bash` (and check the Windows layout against the SDK's when that host builds it); it changes no compiled source.
 
 No `completed` or `validation-failed` recorded for linux-gfx90a: the requested gate (the 10.2 release archive from a clean extract) was not run, and the failure seen belongs to a 10.1 build of the script, not to the compiled port. Needed to finish this platform: ROCm 10.2 (`rocm[libraries,devel,device-all]==10.2.0`) in this host's job venv, then the same archive build and gate; and jeff's call on whether the kpack placement above is a fix for this line.
+
+## Porter round 2026-12-05c (linux-gfx90a, porter): kpack placement in the release archives
+
+Answers the linux-gfx90a validator's archive finding (notes "Validation 2026-12-05 (linux-gfx90a, validator)"), by jeff's request. Host: AMD Instinct MI250X / MI250 (gfx90a:sramecc+:xnack-, wave64), Ubuntu 24.04, gcc 13, Go 1.22.12 (job-local go.dev tarball, sha256 `4fa4f869...`, `GOTOOLCHAIN=local`), `HIP_VISIBLE_DEVICES=1`, everything under `ulimit -c 0`, job-local `AMD_COMGR_CACHE_DIR`. Two ROCm roots: the host base SDK `rocm[libraries,devel]` 10.1.0 with every device package (HIP 7.16), and ROCm 10.2.0 installed for this round into the job venv (`"$FLEET_VENV/bin/pip" install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-all]==10.2.0"`, exit 0; `.info/version` 10.2.0, HIP 7.17; the venv shadows the base SDK, nothing written to the base env).
+
+Fork `release/3.12.amd0` head now `fbeec870` (pushed, a plain fast-forward from `340ac4c8`): `[ROCm] Release scripts: place kpack files as the ROCm root does`. Files: `deploy/deploy_linux_hip.bash`, `deploy/deploy_windows_hip.ps1`. No compiled source, image or README change.
+
+### Where the libraries look for kpack files (the evidence for the layout)
+
+rocFFT and rocRAND carry their kpack search paths as strings in the library (`kpack_search_paths`, relative to the library file); `strings -a <lib> | grep '\.kpack'`:
+
+| library | search paths |
+|---|---|
+| Linux 10.1 `librocrand.so.1` / `librocfft.so.0` | `../.kpack/{rand,fft}_lib_@GFXARCH@.kpack` only |
+| Linux 10.2 `librocrand.so.1` | `../.kpack/...` and `.kpack/...` |
+| Windows 10.1 `rocrand.dll` / `rocfft.dll` (`rocm-sdk-libraries==10.1.0` win_amd64 wheel, downloaded only to read the strings) | `../.kpack/...` only |
+| Windows 10.2 `rocrand.dll` / `rocfft.dll` (10.2.0 win_amd64 wheel) | `../.kpack/...` and `.kpack/...` |
+
+SDK layout: libraries in `<root>/lib` (Linux) or `<root>/bin` (Windows, where the wheel puts `rocrand.dll`/`rocfft.dll`), kpacks in `<root>/.kpack`, i.e. `../.kpack` from the library. The old archives had Linux `lib/.kpack` and Windows `.kpack\` beside the DLLs at the zip root: both match only the `.kpack/` lookup that newer releases added. So the Windows layout differed from the SDK's in the same way and had the same latent failure for an older-ROCm build.
+
+### Change
+
+- Linux: kpacks go to `<archive>/.kpack` (beside `lib/`), the empty-kpack check reads there. Archive top level is now `.kpack LICENSE lib licenses mumax3 mumax3-convert mumax3-server`; no `lib/.kpack`.
+- Windows: the three executables, every bundled DLL and `rocfft_rtc_helper.exe` go to `bin\` inside the zip (`$exedir`); `.kpack\`, `LICENSE` and `licenses\` stay at the zip root, so `.kpack` is `..\.kpack` from the DLLs, as in the SDK. The executables move with the DLLs because Windows loads DLLs from the exe's directory; keeping the exes at the root would need DLLs at the root, where `../.kpack` would point outside the archive. The import-closure walk and the final missing-DLL check now run on `bin\`. This changes what a user runs (`bin\mumax3.exe` instead of `mumax3.exe` at the zip root); the README describes no archive layout, so it is unchanged. **Not run**: no Windows host or PowerShell here; the Windows archive build and gate stay owed.
+
+### Builds and gates at `fbeec870`
+
+```
+cd deploy && GOBIN=<job dir>/bin101 ./deploy_linux_hip.bash /opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel   # ROCm 10.1; exit 0, 25 s
+cd deploy && PATH=$FLEET_VENV/bin:$PATH GOBIN=<job dir>/bin102 ./deploy_linux_hip.bash                                          # rocm-sdk path --root = ROCm 10.2; exit 0, 22 s
+tar -xzf build/mumax3.12+rocm<X.Y>.amd0_linux.tar.gz -C <empty dir>
+cd test && env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=1 [ROCM_KPACK_DEBUG=1] <dir>/mumax3.12+rocm<X.Y>.amd0_linux/mumax3 -paranoid=false -cache "" -http "" -o <out> <script>.mx3
+```
+
+Tree clean after both builds (`git status --porcelain` empty). Both archives: kpacks for 25 archs (50 files: gfx908 gfx90a gfx942 gfx950 gfx1010-1012 gfx1030-1036 gfx1100-1103 gfx1150-1153 gfx1200 gfx1201 gfx1250) in `<archive>/.kpack`; `env -i LD_LIBRARY_PATH= ldd mumax3` from the extract: only glibc pieces (libc, libdl, librt, libm, libpthread, ld-linux), libstdc++ and libgcc_s from the system.
+
+- **ROCm 10.2 release archive** `mumax3.12+rocm10.2.amd0_linux.tar.gz`, 193,401,322 bytes, sha256 `90c770dc2b45a96aa36f55395aa1b3a4003ea541bd665d54db95923cbc0763de`, 363 MB extracted. Boot `commit hash: fbeec870`, `HIP-7.17`, `HIP Driver 7.17`, `arch=gfx90a:sramecc+:xnack-, using generic amdgcnspirv image`. standardproblem4 exit 0, 6/6 OK, 12 s, first block (0.96696615, ...), final m = (-0.98461187, 0.12604669, 0.04326887); standardproblem5 exit 0, 3/3 OK, 11 s, (-0.23488347, -0.09453282, 0.02296200); rk4temperature exit 0, 3/3 OK, 3 s, rocRAND code object from `<archive>/.kpack/rand_lib_gfx90a.kpack` (`ROCM_KPACK_DEBUG=1`).
+- **ROCm 10.1 archive** `mumax3.12+rocm10.1.amd0_linux.tar.gz`, 220,237,397 bytes, sha256 `0b4732e84b4a1cc980e385e8f43dcee0e2607005bf3f18c6326365b6de507691`. Boot `commit hash: fbeec870`, `HIP-7.16`. standardproblem4 exit 0, 6/6 OK, 12 s, final m = (-0.98461193, 0.12604547, 0.04326895); standardproblem5 exit 0, 3/3 OK, 8 s, (-0.23488349, -0.09453283, 0.02296199); **rk4temperature exit 0, 3/3 OK, 2 s** (it failed with `HIPRAND_STATUS_LAUNCH_FAILURE` on the `340ac4c8` 10.1 archive): the kpack log shows the three target-ID variants not found, then `opened and cached archive: <archive>/.kpack/rand_lib_gfx90a.kpack`.
+- The same gate on an uncommitted tree before the commit gave the same counts for both roots.
+- `jargon.py --port mumax3-3.12` clean (after fetching `mirror-v3.12` into the clone); `prose.py` on the commit body clean.
+
+### Still owed (unchanged by this round)
+
+- Windows archive build and its gate on the Windows host, now also checking the `bin\` layout (`bin\mumax3.exe` runs from a clean extract, `ROCM_KPACK_DEBUG=1` shows `..\.kpack`), and the Windows coupling record.
+- nvcc CUDA compile check on the mi355 host; this round touched only `deploy/`, which the CUDA build never reads.
+- linux-gfx90a validation at the new head (the wave64 gate) and gfx1100 revalidation (its `340ac4c8` evidence is behind the head now).
