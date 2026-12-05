@@ -207,3 +207,49 @@ Scope: the round's delta `0a092d9e..340ac4c8` (one commit, `[ROCm] Release scrip
 - Earlier item 3: ROCm-minor coupling recorded for linux-x86_64 (major-version sonames only, RUNPATH `$ORIGIN/lib`; re-read and consistent with what this reviewer saw on the `0a092d9e` archive), Windows owed at its first build.
 - Linux script: the new empty-kpack check (`deploy_linux_hip.bash:74-75`) closes the hole where `cp ... || true` could ship an archive with no rocFFT/rocRAND device code.
 - Commit: title 66 characters with `[ROCm]`, AI disclosure, literal Test Plan, no agent trailer. `jargon.py --port mumax3-3.12` clean; `prose.py` on the body flags only the literal file-name pattern containing `rocm`, which is a file name, not prose.
+
+## Validation 2026-12-05 (linux-gfx1100, validator)
+
+Head `340ac4c8` on `release/3.12.amd0` (review-passed at this sha), fresh clone checked out at the head; tree clean after every step (`git status --porcelain` empty). Host: Radeon Pro W7800 48GB (gfx1100, wave32), Ubuntu 24.04, gcc 13, Go 1.22.12 (job-local tarball, `GOTOOLCHAIN=local`), job venv with `rocm[libraries,devel,device-all]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` (`.info/version` 10.2.0, HIP 7.17). `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, job-local `AMD_COMGR_CACHE_DIR`. Verdict: pass.
+
+Build (exit 0, deprecation warnings only):
+
+```
+R=$(rocm-sdk path --root)
+CGO_ENABLED=1 GOFLAGS=-mod=mod CGO_CFLAGS="-I$R/include -D__HIP_PLATFORM_AMD__" CGO_LDFLAGS="-L$R/lib -Wl,-rpath,$R/lib" go install -tags hip github.com/mumax/3/...
+```
+
+GPU unit tests and non-GPU packages:
+
+- `go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/`: 8/8 (0.73 s), 12/12 (0.57 s), TestExampleFFT1D PASS (1.72 s).
+- `./data/...` ok, `./httpfs/...` ok (port 12345 free), `./script/...` ok. `./engine/` and `./oommf/` have no test files; under `go test` they stop at Go 1.22 vet on untouched upstream files (`engine/bib.go:40:2: fprintln arg list ends with redundant newline`); with `-vet=off` both report `[no test files]`. Same class as the `gui/range.go` vet error already recorded; upstream, not the port.
+
+Standard problems (built binary, `-paranoid=false -http ""`):
+
+- standardproblem4 exit 0, 6/6 OK, 9.8 s: first block (0.96696633, 0.12527966, 0), final m = (-0.98461193, 0.12604576, 0.04326905).
+- standardproblem5 exit 0, 3/3 OK, 8.3 s: mx/my/mz = (-0.23488352, -0.09453282, 0.02296199).
+- `mumax3 -vet *.mx3`: 176/176 OK. Boot line `HIP-7.17`, `HIP Driver 7.17`, `arch=gfx1100, using generic amdgcnspirv image`.
+
+Full script suite: 181/181 OK.
+
+- `mumax3 -paranoid=false -f -http "" *.go *.mx3` run in a copy of `test/` outside the clone (to keep the tree clean): 176 OK, 5 failed, 752 s. The 5 were exactly the Go-program tests (`antenna.go`, `custom_anisotropy.go`, `shifted.go`, `standardproblem4.go`, `thermometer.go`), each with `cuda.h: No such file or directory` from `github.com/mumax/3@v3.9.3+incompatible/cuda/cu`: outside the module, `go run` fetched upstream's CUDA release from the proxy. Harness error, not the port.
+- Rerun of those 5 inside the clone (`cd test && mumax3 -paranoid=false -f -http "" *.go`): 5 OK, 0 failed. Outputs are `*.out`, gitignored. Lesson for whoever reruns: run the `.go` tests from `test/` inside the module.
+
+Release archive, built from this tree:
+
+```
+cd deploy && GOBIN=<job dir>/deploy-bin ./deploy_linux_hip.bash   # exit 0, 22 s; tree clean afterwards
+```
+
+- `mumax3.12+rocm10.2.amd0_linux.tar.gz`, 193,404,192 bytes, sha256 `effa9f647afe0ef4e3f16bfc61a25b037b98462993c8ed27ea620b6939b86c41` (differs from the porter's `397184e9...` build of the same commit; tar mtimes and the build path are not reproducible). Kpacks for 25 archs, as before.
+
+Artifact gate (clean extract into an empty directory; every run under `env -i HOME=<dir> PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=0`, so no ROCm on PATH or LD_LIBRARY_PATH, no ROCM_PATH; `-cache "" -http ""`):
+
+- `ldd` of the extracted `mumax3` with an empty environment: all ROCm libraries and the 8 `rocm_sysdeps` resolve inside the extract; only glibc, libstdc++ and libgcc_s from the system.
+- standardproblem4 exit 0, 6/6 OK, 11.4 s, final m = (-0.98461193, 0.12604560, 0.04326905); standardproblem5 exit 0, 3/3 OK, 11.0 s, (-0.23488352, -0.09453281, 0.02296199); rk4temperature exit 0, 3/3 OK, 2.4 s (hipRAND). Boot line `commit hash: 340ac4c8`, `HIP-7.17`, `HIP Driver 7.17`. Same values as the porter's gate.
+
+Content checks: `python3 utils/jargon.py --port mumax3-3.12` clean. Documentation: README "Build for AMD GPUs" covers the HIP build and the release archives (reviewed at this head). Not findings, per jeff: the embedded build paths in the kernel images (accepted, ruling 2026-12-04) and the missing ROCm license texts (his open question).
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host). Still owed on the mi355 host, as recorded; nothing compiled by the CUDA build changed since `4190e7f2`.
+
+Still owed for the line (not this platform): the windows gate and Windows archive, the wave64 gate.

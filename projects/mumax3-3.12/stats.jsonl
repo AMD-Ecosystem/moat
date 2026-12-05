@@ -27,3 +27,13 @@
 {"kind":"phase","ts":"2026-12-05T03:41:33Z","phase":"compile","seconds":15.425,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261204-193209-r3-mumax3-3-12/moat/projects/mumax3-3.12/src/deploy && ./deploy_linux_hip.bash"}
 {"kind":"session","ts":"2026-12-05T04:10:35Z","epoch":1796443835.812094,"event":"start","platform":"linux-gfx1100"}
 {"kind":"session","ts":"2026-12-05T04:12:32Z","epoch":1796443952.894447,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-05T05:22:27Z","epoch":1796448147.930325,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-05T05:22:58Z","phase":"compile","seconds":0.022,"exit":0,"cmd":"go install -tags hip github.com/mumax/3/..."}
+{"kind":"phase","ts":"2026-12-05T05:23:13Z","phase":"compile","seconds":7.842,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261204-211652-val-mumax3-3-12/moat/projects/mumax3-3.12/src && go install -tags hip github.com/mumax/3/..."}
+{"kind":"phase","ts":"2026-12-05T05:23:33Z","phase":"test","seconds":11.024,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261204-211652-val-mumax3-3-12/moat/projects/mumax3-3.12/src && go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/ ./cuda/curand/ 2>&1 | grep -E '^(---|ok|FAIL|PASS|\\?)'; go test -tags hip -count=1 ./data/... ./httpfs/... ./script/... ./engine/... ./mag/... ./dump/... ./oommf/... ./util/... ./timer/... ./draw/... 2>&1 | grep -E '^(ok|FAIL|---|\\?|panic)'"}
+{"kind":"phase","ts":"2026-12-05T05:24:44Z","phase":"compile","seconds":0.002,"exit":127,"cmd":"./deploy_linux_hip.bash"}
+{"kind":"phase","ts":"2026-12-05T05:25:12Z","phase":"compile","seconds":22.366,"exit":0,"cmd":"agent_space/deploy.sh"}
+{"kind":"phase","ts":"2026-12-05T05:25:48Z","phase":"test","seconds":26.524,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261204-211652-val-mumax3-3-12/moat/agent_space/gate.sh"}
+{"kind":"phase","ts":"2026-12-05T05:37:06Z","phase":"test","seconds":751.798,"exit":1,"cmd":"agent_space/suite.sh"}
+{"kind":"phase","ts":"2026-12-05T05:37:41Z","phase":"test","seconds":17.612,"exit":0,"cmd":"agent_space/suite_go.sh"}
+{"kind":"session","ts":"2026-12-05T05:38:08Z","epoch":1796449088.33678,"event":"end","platform":"linux-gfx1100"}
