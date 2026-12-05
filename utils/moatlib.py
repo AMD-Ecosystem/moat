@@ -3023,6 +3023,132 @@ def set_release_review_closed(name):
     return obj
 
 
+# A delivered release line is not re-released for a new ROCm minor (ruled by Jeff
+# Daily, 2026-12-04): its released commit is validated again on that ROCm, and on
+# a pass the person approves that ROCm's release files, which upstream.py
+# --release-assets then attaches to the existing release. Only a source change
+# makes a new release. Both records live under release["rocm_builds"][<X.Y>],
+# keyed by the ROCm minor so a pass on one ROCm never stands for another.
+
+ROCM_MINOR_RE = re.compile(r"\d+\.\d+")
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _released(name):
+    obj, _where = project_record(name)
+    if obj is None:
+        raise FileNotFoundError(str(status_path(name)))
+    rel = obj.get("release") or {}
+    if not release_line(obj) or not rel.get("tag"):
+        raise ValueError(f"{name}: not a delivered release line -- a ROCm build is "
+                         f"recorded against a released commit")
+    return obj, rel
+
+
+def _rocm_minor(rocm):
+    if not ROCM_MINOR_RE.fullmatch(rocm or ""):
+        raise ValueError(f"ROCm version {rocm!r} must be a minor release like 10.3")
+    return rocm
+
+
+def record_rocm_validation(name, platform, rocm, sha, evidence):
+    """Record that the released commit passed validation on `platform` under ROCm
+    `rocm`. Evidence like any validation: the exact commit, and where the
+    commands and counts are written down."""
+    obj, rel = _released(name)
+    _rocm_minor(rocm)
+    bad = platform_problem(platform)
+    if bad:
+        raise ValueError(bad)
+    if not same_commit(sha, rel.get("sha")):
+        raise ValueError(f"{name}: {sha[:12]} is not the released commit "
+                         f"{(rel.get('sha') or '?')[:12]} of {rel['tag']} -- a "
+                         f"changed commit is a fix round, not a ROCm build")
+    if not evidence:
+        raise ValueError(f"{name}: --evidence is required (the notes section with "
+                         f"the commands and counts)")
+    ok, why = record_writable_here(name)
+    if not ok:
+        raise ValueError(why)
+    builds = rel.setdefault("rocm_builds", {})
+    b = builds.setdefault(rocm, {})
+    b.setdefault("validations", {})[platform] = {
+        "sha": rel["sha"], "at": now_iso(), "evidence": evidence}
+    obj["release"] = rel
+    save_record(name, obj, f"{name}: {rel['tag']} validated on {platform} under "
+                           f"ROCm {rocm}")
+    return obj
+
+
+def rocm_build_gaps(obj, rocm):
+    """Required gates not yet met by validations of the released commit under
+    ROCm `rocm`. A gate the project has a maintainer-approved waiver for counts
+    as met, as it does for the release itself."""
+    rel = obj.get("release") or {}
+    vals = ((rel.get("rocm_builds") or {}).get(rocm) or {}).get("validations") or {}
+    met = set()
+    for platform, v in vals.items():
+        if same_commit(v.get("sha"), rel.get("sha")):
+            met |= gates_for(platform)
+    for g, w in (obj.get("waivers") or {}).items():
+        if w.get("approved_by") and g in WAIVABLE_GATES:
+            met.add(g)
+    return sorted(set(REQUIRED_GATES) - met)
+
+
+def approved_rocm_assets(obj):
+    """{file name: sha256} from every approved ROCm build of the release."""
+    out = {}
+    for b in ((obj.get("release") or {}).get("rocm_builds") or {}).values():
+        if b.get("approved_by"):
+            out.update(b.get("assets") or {})
+    return out
+
+
+def approve_rocm_assets(name, rocm, assets, by):
+    """A person's approval of the release files built from the released commit for
+    ROCm `rocm`: exact file names and sha256s, as the review PR body names the
+    first release's files. Refused until every required gate has a validation of
+    the released commit under that ROCm."""
+    if not by:
+        raise ValueError(f"{name}: --by is required -- this records a person's "
+                         f"approval")
+    obj, rel = _released(name)
+    _rocm_minor(rocm)
+    if not assets:
+        raise ValueError(f"{name}: no assets given")
+    for fname, sha in assets.items():
+        if not fname or "/" in fname or "\\" in fname:
+            raise ValueError(f"{name}: {fname!r} is not a file name")
+        if not SHA256_RE.fullmatch(sha or ""):
+            raise ValueError(f"{name}: {fname}: {sha!r} is not a sha256")
+    gaps = rocm_build_gaps(obj, rocm)
+    if gaps:
+        raise ValueError(f"{name}: {rel['tag']} has no validation under ROCm {rocm} "
+                         f"for {', '.join(gaps)} -- record-rocm-validation first")
+    have = approved_rocm_assets(obj)
+    clash = [f for f, s in assets.items() if f in have and have[f] != s]
+    if clash:
+        raise ValueError(f"{name}: already approved with a different sha256: "
+                         f"{', '.join(clash)}")
+    ok, why = record_writable_here(name)
+    if not ok:
+        raise ValueError(why)
+    b = rel.setdefault("rocm_builds", {}).setdefault(rocm, {})
+    b["assets"] = {**(b.get("assets") or {}), **assets}
+    b.update(approved_by=by, approved_at=now_iso())
+    try:
+        sys.path.insert(0, str(TOOLS_ROOT / "utils"))
+        import identity
+        identity.stamp(b)
+    except Exception:                           # noqa: BLE001 - provenance only
+        pass
+    obj["release"] = rel
+    save_record(name, obj, f"{name}: ROCm {rocm} files for {rel['tag']} approved "
+                           f"by {by}: {', '.join(sorted(assets))}")
+    return obj
+
+
 def release_sync_tag(name, obj, upstream_sha):
     """(tag, version, rev) for an approved sync round on a delivered release line.
 
@@ -7782,6 +7908,25 @@ def _main(argv=None):
     s.add_argument("--by", help="who ruled it; required, never defaulted")
     s.add_argument("--reason")
 
+    s = sub.add_parser("record-rocm-validation",
+                       help="a delivered release line's released commit passed "
+                            "validation on this platform under another ROCm minor")
+    s.add_argument("name")
+    s.add_argument("platform")
+    s.add_argument("--rocm", required=True, help="ROCm minor, e.g. 10.3")
+    s.add_argument("--sha", required=True, help="the released commit")
+    s.add_argument("--evidence", required=True,
+                   help="where the commands and counts are recorded (notes section)")
+
+    s = sub.add_parser("approve-rocm-assets",
+                       help="record a person's approval of a ROCm build's release "
+                            "files (name=sha256) for a delivered release line")
+    s.add_argument("name")
+    s.add_argument("--rocm", required=True, help="ROCm minor, e.g. 10.3")
+    s.add_argument("--asset", action="append", default=[],
+                   help="<file name>=<sha256> (repeatable)")
+    s.add_argument("--by", help="who approved; required, never defaulted")
+
     s = sub.add_parser("set-delivery",
                        help="record a person's ruling on how the port is delivered "
                             "when not as an upstream PR: fork-release makes it a "
@@ -8381,6 +8526,31 @@ def _main(argv=None):
         obj = set_fork_branch(args.name, args.branch, args.by, reason=args.reason)
         print(f"{args.name}: port branch is now {obj['fork_branch']} "
               f"(was {obj['fork_branch_ruling']['previous'] or PORT_BRANCH})")
+    elif args.cmd == "record-rocm-validation":
+        obj = record_rocm_validation(args.name, args.platform, args.rocm, args.sha,
+                                     args.evidence)
+        gaps = rocm_build_gaps(obj, args.rocm)
+        print(f"{args.name}: {obj['release']['tag']} validated on {args.platform} "
+              f"under ROCm {args.rocm}; "
+              + (f"still owed: {', '.join(gaps)}" if gaps else
+                 "every required gate is met for that ROCm"))
+    elif args.cmd == "approve-rocm-assets":
+        if not args.by:
+            print("approve-rocm-assets: --by is required -- this records a "
+                  "person's approval", file=sys.stderr)
+            return 2
+        assets = {}
+        for a in args.asset:
+            fname, sep, sha = a.rpartition("=")
+            if not sep:
+                print(f"approve-rocm-assets: {a!r} is not <file>=<sha256>",
+                      file=sys.stderr)
+                return 2
+            assets[fname] = sha.lower()
+        obj = approve_rocm_assets(args.name, args.rocm, assets, args.by)
+        print(f"{args.name}: ROCm {args.rocm} files approved for "
+              f"{obj['release']['tag']}: {', '.join(sorted(assets))}; attach them "
+              f"with upstream.py --release-assets --apply --name {args.name}")
     elif args.cmd == "set-delivery":
         if not args.by:
             print("set-delivery: --by is required -- this records a person's "
