@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-05T00:37:30Z",
+  "updated_at": "2026-12-05T01:01:37Z",
   "head_sha": "2a689d11033a6a1191ba5773d8e68334c616bba8",
   "depends_on": [],
   "porting": {
@@ -90,9 +90,9 @@
   "delivery": {
     "mode": "fork-release",
     "by": "jeffdaily",
-    "at": "2026-12-04T06:28:37Z",
-    "tag_format": "v{version}+rocm10.2.{rev}",
-    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+    "at": "2026-12-05T01:01:36Z",
+    "tag_format": "v{version}+rocm.{rev}",
+    "reason": "jeff 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never cuts a release by itself (confirmed for this line in the release-line session)"
   },
   "fork_branch": "release/3.12.amd0",
   "fork_branch_ruling": {
