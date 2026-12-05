@@ -202,7 +202,7 @@ class ReleaseAssets(unittest.TestCase):
     def rec(self, pr):
         d = record()
         d.update({"delivery": {"mode": "fork-release"}, "fork_branch": "r/1.0.amd0",
-                  "release": {"tag": "v1.0+rocm.0", "review_pr": REVIEW},
+                  "release": {"tag": "v1.0-amd0", "review_pr": REVIEW},
                   "pr_approval": {"content_sha256": moatlib._content_digest(pr)}})
         return d
 
