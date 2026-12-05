@@ -2657,3 +2657,59 @@ highdim.py extends the porter's script. Over 5 seeds of the test's data shape (5
 - CUDA compile check (nvcc) at 5b6b36615 on the mi355 host: the new C++ test compiles in CUDA builds.
 - Revalidation on every platform at 5b6b36615 (compiled-code change, so no carry-forward). On gfx1100 (wave32), run agent_space/rv/probe.py's case list (as above) as well as KnnSearchTiledParityCPU.
 - The review-PR thread replies the porter round could not post.
+
+## Validation 2026-12-05 (linux-gfx1100 at 5b6b36615, full GPU run): completed
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), HIP_VISIBLE_DEVICES=1 as pinned by the dispatcher. Fresh fork clone of `moat-fix-7509` checked out at `5b6b36615441720250359ee83a531c674532f402`; nothing pushed to the fork. Every GPU run serial, under `ulimit -c 0`, `timeout -s KILL`, wrapped in `utils/timeit.sh Open3D test`, HOME at a job-local directory holding a copy of the downloaded open3d_data (no OPEN3D_DATA_ROOT), so Dataset.* and data/test_data.py see the default root.
+
+Toolchain, job venv (Python 3.11): `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'rocm-sdk-device-gfx1100==10.2.0' 'torch[device-gfx1100]==2.15.0+rocm10.2.0'` (with PYTHONPATH unset), `rocm-sdk init`, a `00amdsmi.pth` putting `<R>/share/amd_smi` first, then python/requirements_build.txt, requirements.txt, requirements_test.txt, yapf, scipy. CMake 3.31.6, Ninja 1.13.0. `torch.cuda.get_device_name(0)` = AMD Radeon Pro W7800 48GB.
+
+Build (agent_space/build.sh), wrapped in `utils/timeit.sh Open3D compile` (399 s):
+```
+R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
+cmake -S projects/Open3D/src -B agent_space/b -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
+  -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build agent_space/b -j $MAX_JOBS --target tests python-package -- -k 0
+```
+Configure printed "Building PyTorch for GPU arch: gfx1100", 0 "cache to be deleted". [991/991] rc 0, 0 FAILED. `agent_space/b/lib/python_package` pip-installed: `open3d.__version__` 0.20.0+5b6b36615, `o3d.core.cuda.device_count()` 1, `open3d.ml.torch` imports.
+
+| run | result |
+|---|---|
+| whole `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded'` (Dataset.* included) | 1877 ran: 1848 pass, 28 skip, 1 fail (`NNSParityTest.KnnSearchHighDimParityCPU/1`, valid_ratio 0.834, expected: upstream CUDA on the H100 also scores 0.834); 145 s. Inside it: HashMap and VoxelBlockGrid 37 OK with the Slab backend (incl. `Reserve/1`, `InsertComplexKeys/1`, `MultivalueInsertion/1`, `HashSet/1`), Image and Odometry 40 OK (NPP-replacement FilterBilateral/Gaussian/Sobel/Filter, Resize, PyrDown, Dilate; `RGBDOdometryMultiScaleHybrid/1`), Dataset 33/33, `KnnSearchTiledParityCPU/1` OK |
+| `bin/tests --gtest_filter='*KnnSearchTiledParityCPU*/1' --gtest_repeat=20` | 20/20 iterations pass |
+| `HashMap/HashMapPermuteDevices.*/1 --gtest_repeat=30 --gtest_break_on_failure` (Slab on wave32) | 30/30 iterations of 11 tests |
+| `VoxelBlockGrid/VoxelBlockGridPermuteDevices.*/1 --gtest_repeat=5` | 5/5 iterations of 8 tests |
+| `python/test` without ml_ops (`pytest --rootdir $T $T -p no:randomly -n 0 -q --ignore=$T/ml_ops`) | 976 pass, 14 skip, 0 fail (core/test_nn.py and data/test_data.py included) |
+| `python/test/ml_ops` (`pytest --rootdir $T $T/ml_ops -p no:randomly -n 0 -q -rs`) | **7358 pass, 114 skip, 0 fail** (62 s). Skips: 96 `test_knn_search.py` GPU metric limits (upstream), TF ops not built / no tensorflow, allow_tf32 needs a GPU ml backend, as on gfx942/gfx950 |
+
+`CUDAUtils.ScopedStream{Manually,Automatically}MultiThreaded` left out as instructed (about an hour each on ROCm; pending decision from the gfx950 round).
+
+### Reviewer probe (notes "CUDA reference for review 2026-12-05 finding 3") on wave32, run twice
+agent_space/probe.py: the reviewer's ten cases plus the two 140000-point multi-column-tile cases (first 2000 points as queries). Both runs printed exactly this, and the returned indices and distances of the two runs are bit-identical in all 12 cases:
+```
+dim=8 n=300 k=1      sets 300/300      pair-err 9.54e-07  MATCH
+dim=8 n=300 k=32     sets 300/300      pair-err 1.59e-06  MATCH
+dim=8 n=300 k=33     sets 300/300      pair-err 1.43e-06  MATCH
+dim=3 n=300 k=33     sets 300/300      pair-err 7.14e-07  MATCH
+dim=3 n=300 k=64     sets 300/300      pair-err 5.08e-07  MATCH
+dim=3 n=64 k=40      sets 64/64        pair-err 4.77e-07  MATCH
+dim=3 n=3000 k=40    sets 2999/3000    pair-err 6.51e-07  MATCH
+dim=8 n=20000 k=4    sets 19999/20000  pair-err 1.93e-06  MATCH
+dim=3 n=20000 k=40   sets 19995/20000  pair-err 6.55e-07  MATCH
+dim=33 n=2000 k=8    sets 2000/2000    pair-err 8.28e-06  MATCH
+dim=8 n=140000 k=4   sets 2000/2000    pair-err 1.91e-06  (gfx942 at 5b6b36615: same)
+dim=8 n=140000 k=33  sets 2000/2000    pair-err 2.00e-06  (gfx942 at 5b6b36615: same)
+```
+MATCH = same set count and pair error to three digits as the H100 upstream CUDA reference. Sorted-distance error equals pair error in every case, so the few non-matching sets are float32 k-th-neighbor ties, as on CUDA.
+
+### Other gates
+- CUDA compile check (nvcc) at 5b6b36615: not run here; this host has no CUDA toolkit (no nvcc, no conda). Still owed on the nvcc host (the new C++ test compiles in CUDA builds).
+- `python3 utils/jargon.py --port Open3D` (fork clone with local `main` = upstream/main): only the 2 known 'fault-class' hits in published 73a209622.
+- Docs: docs/compilation.rst carries "AMD GPU support (ROCm/HIP)" and the PyTorch-ops paragraph.
+- `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
+
+Verdict: completed at 5b6b36615 on linux-gfx1100. No new findings.
