@@ -8,7 +8,7 @@
   "ext_type": "setuptools-cuda",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-05T05:19:33Z",
+  "updated_at": "2026-12-05T09:42:00Z",
   "head_sha": "5555733b06ee102bfeb2779ecc54435b80827dce",
   "depends_on": [],
   "waivers": {},
@@ -58,6 +58,29 @@
         "last_session_at": null
       },
       "last_agent": "reviewer"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "5555733b06ee102bfeb2779ecc54435b80827dce",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-05T09:42:00Z",
+      "updated_at": "2026-12-05T09:42:00Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed"
     }
   },
   "delivery": {
