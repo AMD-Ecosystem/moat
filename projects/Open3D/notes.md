@@ -2395,3 +2395,43 @@ Fresh configure: "Building PyTorch for GPU arch: gfx1100", no "cache to be delet
 - `python3 utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622.
 - `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
 - Recorded: `moatlib.py set-state Open3D linux-gfx1100 validation-failed` (plain, not `--gate`: a GPU test failed).
+
+## Porter round 2026-12-05 (linux-gfx1100): ROCm-only tolerance for the GPU KnnSearch distance tests, head b4c29e844
+
+Fix round on `moat-fix-7509`, one new commit on 0ef70fc6d, plain fast-forward push 0ef70fc6d..b4c29e844. `moat-port` not pushed (still bee3129d7); no `--merge-fix`, `--fix-review` or gh write. Answers the gfx90a and gfx1100 validation failures at 0ef70fc6d (`test_knn_search_batches[8-ml1]`), applying jeff's standing rule for numerical differences rooted in AMD libraries: ROCm-only tolerance, CUDA unchanged.
+
+Commit: `b4c29e844` `[ROCm] Allow 2 ulp in the GPU KnnSearch distance tests` (python/test/ml_ops/test_knn_search.py only, +16/-2). A helper `l2_distance_rtol(ml)` returns `2 * np.finfo(np.float32).eps` (2.38e-7) when `ml.device_is_gpu` and `ml.module.version.hip` is set, else 1e-7; both distance assertions (test_knn_search, test_knn_search_batches; the validators' :119 and :257) use it. Scoped tighter than test_cublas.py's rtol 1e-6: GPU op only (the CPU op matches numpy exactly), and 2 ulp rather than ~8 eps because that is what was measured. yapf 0.43.0 clean, `prose.py` clean, `jargon.py --port Open3D`: only the 2 known hits in published 73a209622.
+
+### Measurement (agent_space/knn_err.py: the tests' seeded inputs for every GPU-supported case, CPU and GPU, vs numpy and a float64 reference)
+W7800 gfx1100, HIP_VISIBLE_DEVICES=1, torch 2.15.0+rocm10.2.0, build of 0ef70fc6d:
+| case | GPU max rel vs numpy (ulp) | GPU vs float64 | CPU vs float64 |
+|---|---|---|---|
+| knn float32 (2,5) / (31,33) / (33,31) / (123,345) | 9.3e-8 (1) / 1.19e-7 (1) / 1.07e-7 (1) / 1.23e-7 (2) | <= 1.62e-7 | <= 1.80e-7 |
+| knn float64, all sizes | <= 3.2e-16 | same | 0 |
+| batches 2 / 3 / 8 | 1.18e-7 (1) / 7.97e-8 (1) / 1.77e-7 (2) | <= 1.60e-7 | <= 1.60e-7 |
+CPU equals numpy bit for bit in every case. Worst case 2 ulp, and 2 ulp is at most 2 * eps relative at any magnitude, hence rtol 2 * eps.
+
+### Build and test (gfx1100)
+Job venv: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'rocm-sdk-device-gfx1100==10.2.0' 'torch[device-gfx1100]==2.15.0+rocm10.2.0'`, `rocm-sdk init`, the `<R>/share/amd_smi` `.pth`, python/requirements_build.txt, requirements.txt, requirements_test.txt. Build of 0ef70fc6d (the delta is a Python test file, so the installed package is the same for b4c29e844), wrapped in `utils/timeit.sh Open3D compile`:
+```
+R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
+cmake -S projects/Open3D/src -B agent_space/b -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=OFF \
+  -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
+  -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build agent_space/b -j 32 --target python-package
+```
+[862/862] rc 0, no "cache to be deleted". `agent_space/b/lib/python_package` pip-installed (`open3d.__version__` 0.20.0+0ef70fc6d, 1 GPU). Tests with the edited source tree, `ulimit -c 0`, wrapped in `utils/timeit.sh Open3D test`:
+```
+T=projects/Open3D/src/python/test
+timeout -s KILL 3000 $FLEET_VENV/bin/python -m pytest --rootdir $T $T/ml_ops -p no:randomly -n 0 -q
+```
+- `ml_ops` at b4c29e844: **7358 passed, 114 skipped, 0 failed** in 63 s (rc 0). Same counts as gfx942/gfx950.
+- Negative control (edit stashed, same build): `ml_ops/test_knn_search.py`: 1 failed (`test_knn_search_batches[8-ml1]`), 171 passed, 97 skipped.
+- Gotchas: timeit.sh `cd`s to the MOAT root, so pass the test path absolutely; in fleet jobs keep the job's PYTHONPATH (its pylib carries the jsonschema timeit needs, and a typing_extensions new enough for a pytest plugin's pydantic_core import).
+
+### Owed
+- Revalidation at b4c29e844 on linux-gfx90a and linux-gfx1100 (and the other platforms the head move flips). The delta is one Python test file: no compiled output changes, so a validator can reuse a 0ef70fc6d build and rerun `python/test/ml_ops`.
+- CUDA compile check (nvcc) still owed from 0ef70fc6d (this delta adds nothing to compile).
