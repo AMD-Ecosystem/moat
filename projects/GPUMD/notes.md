@@ -2655,3 +2655,23 @@ No wave32/RDNA float-noise case applies on this wave64 host; `qnep_pppm_future_b
 - Telemetry: one `test` entry (0.73 s, exit 4) is a pytest started from the wrong directory (file not found), not a test result.
 
 Result: **completed** at bd6ca061 on linux-gfx90a.
+
+## Validation 2026-12-04 (windows-gfx1151) -- sync round 3b at bd6ca061, PASS (subset, by jeff's ruling)
+
+GPU: AMD Radeon 8060S (gfx1151, wave32 APU, 20 CUs), Windows 11, TheRock ROCm SDK 7.14.0a20260612 (`D:/Develop/TheRock/.venv/.../_rocm_sdk_devel`), `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time, each run once under `timeout 900`. Fresh clone `agent_space/gpumd-win7` of AMD-Ecosystem/GPUMD at **bd6ca061206c3d1ea6ef4267198ee58806687ce7** (`moat-sync-91287ce`), protect-fork installed, tracked tree clean. Nothing pushed; `moat-port` untouched. gpumd reports version 5.9.1.
+
+### Build
+    mingw32-make -C agent_space/gpumd-win7/src -f makefile.hip gpumd nep nesk HIP_ARCH=gfx1151 LDFLAGS="-L<rocm>/lib" CC="<rocm>/bin/hipcc.exe" CFLAGS="-O3 --offload-arch=gfx1151 -DUSE_HIP -std=c++17" -j8 -k
+("The gpumd executable is successfully compiled!"; 0 errors; gpumd 18310144 B, nep 3680768 B, nesk 736768 B; the makefile writes them without `.exe`, copied to `.exe` for the harness). amdhip64_7.dll, amd_comgr.dll, hiprtc0714.dll, hiprtc-builtins0714.dll and rocm_kpack.dll staged next to the executables. The exe also imports hipblas/hipsolver/hipfft: `<rocm>/bin` must be on PATH (after the exe dir) or the exe dies 0xC0000135 (3221225781).
+
+### Pre-run read of the sources
+`tests_pytest/test_replica.py` is byte-unchanged since 0bb29e76 (git diff empty): each batched test is 20 + 2x40 MD steps on a 2000-atom PbTe supercell, no repeat loop, no big allocation. The 7 regression manifest entries are unchanged (the manifest diff since 0bb29e76 only adds the three molecular_* cases); no case was renamed or removed.
+
+### Tests (real gfx1151)
+Python for pytest: `agent_space/torch312_venv` (pytest 9.2.0) with `PYTHONPATH=agent_space/pydeps7` (`pip install --target`: ase 3.30.0, calorine 4.1, numpy 2.5.5) because `tests_pytest/conftest.py` imports ase and calorine.
+- `cd tests_pytest; python -m pytest test_replica.py -k test_batched_matches_per_slot -v` -> **2 passed** (prd, remd), 7.07 s. Nothing else of test_replica.py was run.
+- `python tests_regression/run_regression.py --repo-root . --suite full --baseline src/gpumd.exe --candidate src/gpumd.exe --baseline-nep src/nep.exe --candidate-nep src/nep.exe --program gpumd --timeout-scale 3 --case neighbor_alias_aliased --case neighbor_alias_control --case nve --case nvt_ber --case nvt_nhc --case npt_ber_iso --case nvt_mttk` -> **7 passed, 0 failed**, relation neighbor_alias_translation_invariance PASS (self-comparison).
+- No hang, fault or 719. Not run here (ruling): the other 18 replica tests, NEP/pytest suites, full regression, `dftd3_single_late`; Linux gfx942/gfx90a/gfx1201 ran the full suites at this head.
+
+### Gates
+CUDA: the tree equals upstream 59c620a8 (no fork delta); not re-run here. Integrity: `git status --porcelain --untracked-files=no` empty. `jargon.py --port GPUMD` clean.
