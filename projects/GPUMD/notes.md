@@ -2233,22 +2233,22 @@ Failure classes, none new to the port:
 
 ## Sync review PR draft
 
-Title: `Sync with upstream master 91287ce2 (279 commits); fix the HIP build of spin_wall.cuh`
+Title: `Sync with upstream master 59c620a8 (490 commits); no HIP changes needed`
 
 Body:
 
 This round merges upstream master into the ROCm branch and keeps the HIP build working on top of it. Nothing here goes upstream: the maintainer asked for no pull requests, so the round ends on this fork.
 
-Upstream now carries its own version of every HIP change this branch had made (the ILP_NEP `max` fix, 64-bit NEP-spin lane masks, the `nep_utilities.cuh` include, `makefile.hip`, the replica PRD stream ordering), so the merge resolves each of our hunks to upstream's and the merged tree is identical to upstream's 91287ce2. On top of that, one HIP-only change is needed: upstream's `spin_wall.cuh` fails to compile under hipcc.
+Upstream now carries its own version of every HIP change this branch had made, including the `spin_wall.cuh` include this round first added (upstream 57dc70b1 fixed the same build failure), so both merges resolve each of our hunks to upstream's and the branch tip is identical to upstream's 59c620a8. Upstream's tip builds and passes with hipcc unchanged, so no HIP-only commit remains on top.
 
 Parts, so the merged upstream commits can be told apart from ours:
 
-- Upstream's own commits, from the last merged upstream commit to the new tip (279 commits): https://github.com/brucefan1983/GPUMD/compare/d6cd2e361b4740687162c8fcb347c234d86558f2...91287ce2993c211408f0229fafee3a9447e4ff16
-- The merge commit 88322460 (conflict resolutions; its diff against upstream's tip is empty): https://github.com/AMD-Ecosystem/GPUMD/commit/88322460acec297915777eac1060110c73532621 and against upstream's tip https://github.com/AMD-Ecosystem/GPUMD/compare/91287ce2993c211408f0229fafee3a9447e4ff16...88322460acec297915777eac1060110c73532621
-- Our commits after the merge (ea3fa7fa, 0bb29e76; net 3 lines in one file): https://github.com/AMD-Ecosystem/GPUMD/compare/88322460acec297915777eac1060110c73532621...0bb29e76d332048323622110374fa8a47e4fc88f
-- What the ROCm branch gains if approved (this PR's own diff): https://github.com/AMD-Ecosystem/GPUMD/compare/d3658389dafad6735c8fa83aac86693ad49a0ed0...0bb29e76d332048323622110374fa8a47e4fc88f
+- Upstream's own commits, from the last merged upstream commit to the new tip (490 commits): https://github.com/brucefan1983/GPUMD/compare/d6cd2e361b4740687162c8fcb347c234d86558f2...59c620a8320515b7c4a76567508aac91d53e350f
+- The merge commits (conflict resolutions; each tree is identical to the upstream commit it merged): 88322460 merges 91287ce2, https://github.com/AMD-Ecosystem/GPUMD/commit/88322460acec297915777eac1060110c73532621, and bd6ca061 merges 59c620a8, https://github.com/AMD-Ecosystem/GPUMD/commit/bd6ca061206c3d1ea6ef4267198ee58806687ce7; against upstream's tip: https://github.com/AMD-Ecosystem/GPUMD/compare/59c620a8320515b7c4a76567508aac91d53e350f...bd6ca061206c3d1ea6ef4267198ee58806687ce7
+- Our commits between the merges (ea3fa7fa, 0bb29e76; superseded by upstream's own fix in bd6ca061, net zero lines at the tip): https://github.com/AMD-Ecosystem/GPUMD/compare/88322460acec297915777eac1060110c73532621...0bb29e76d332048323622110374fa8a47e4fc88f
+- What the ROCm branch gains if approved (this PR's own diff): https://github.com/AMD-Ecosystem/GPUMD/compare/d3658389dafad6735c8fa83aac86693ad49a0ed0...bd6ca061206c3d1ea6ef4267198ee58806687ce7
 
-What conflicted and how it was resolved (all in 88322460):
+What conflicted and how it was resolved, in 88322460 (upstream 91287ce2):
 
 - `src/force/ilp/ilp_nep.cu`: upstream 37e4ce6f makes `max_nep_rc` a float and calls `std::max`, which resolves the same on HIP and CUDA; took upstream's line instead of our `fmax`.
 - `src/force/nep_spin/nep_spin3_force.cuh`: deleted upstream (NEP-spin moved to `utilities/nep_spin/`, with upstream's own 64-bit `nep_spin::tile_mask()`); took the deletion and dropped our `gpuLaneMask()` edits.
@@ -2259,28 +2259,22 @@ What conflicted and how it was resolved (all in 88322460):
 
 Clean auto-merges that were wrong, also reverted to upstream in 88322460: `gpuLaneMask()` around upstream's already-64-bit `tile_mask()` values in `force/nep_spin/nep_spin.cu` (it would shift them a second time on lanes 32-63), a duplicated `gpu_macro.cuh` include in `nep_utilities.cuh`, the now-unused `gpuLaneMask()` in `gpu_macro.cuh`, our PRD device synchronization (upstream 00d206ad synchronizes after every slot's setup, for PRD and REMD), and the test-count edits in two READMEs.
 
-Commit by commit after the merge:
+In bd6ca061 (upstream 59c620a8, 211 more commits): the only conflict is `src/utilities/nep_spin/spin_wall.cuh`, where upstream 57dc70b1 includes `utilities/gpu_macro.cuh` (which includes `hip/hip_runtime.h` under `USE_HIP`) and our 0bb29e76 included `hip/hip_runtime.h` under `__HIPCC__`; took upstream's.
 
-- ea3fa7fa `[ROCm] Include the GPU runtime header in spin_wall.cuh`: `add_spin_wall` uses `blockIdx` under `__HIPCC__`, but the header includes no runtime header (nvcc pre-includes one, hipcc does not), so six gpumd/nep files failed to compile. This first version included `cuda_runtime.h` in the non-HIP branch, which broke host-compiler tests.
-- 0bb29e76 `[ROCm] Include hip_runtime.h in spin_wall.cuh only under hipcc`: includes `hip/hip_runtime.h` only under `__HIPCC__`, so nvcc and the host compiler see upstream's header unchanged.
+Commit by commit between the merges:
 
-Retested on an AMD Instinct MI300X (gfx942), against the last run on this GPU at d3658389:
+- ea3fa7fa `[ROCm] Include the GPU runtime header in spin_wall.cuh`: `add_spin_wall` uses `blockIdx` under `__HIPCC__`, but the header included no runtime header (nvcc pre-includes one, hipcc does not), so six gpumd/nep files failed to compile. This first version included `cuda_runtime.h` in the non-HIP branch, which broke host-compiler tests.
+- 0bb29e76 `[ROCm] Include hip_runtime.h in spin_wall.cuh only under hipcc`: included `hip/hip_runtime.h` only under `__HIPCC__`. Replaced by upstream's own include in bd6ca061.
 
-- `make -C src -f makefile.hip HIP_ARCH=gfx942` builds gpumd, nep and tb (227 of 227 sources); upstream's tip alone fails in six files.
-- `tests_pytest/test_replica.py`: 20 of 20, including the bitwise batched-versus-per-slot PRD and REMD tests, on three repeats.
-- `tests_pytest/test_spin_*.py`: 173 of 174; `-m "not slow"`: 937 passed, 2 failed, 638 skipped. The 2 failures are upstream's: `test_prediction_wall[1]` expects runtime kernel specialization, which upstream compiles out of the HIP build, and `test_input_errors[nan lambda_d]` expects a message that upstream's a6c09716 no longer prints on any platform. The four `rand()`-dependent spin cases that failed before now pass, because upstream now seeds their velocities in run.in.
-- `tests_regression` full suite (`-DDEBUG`, self-comparison): 249 of 255 and relations 25 of 25, the same 249 upstream cases as before (our ILP_NEP case is gone); the 6 failures are the known `rand()`-reseed cases and `qnep_pppm_future_bec` float noise, unchanged in fields and magnitudes.
-- Seed test 10 of 10; new TB suite 32 of 32.
+Retested on an AMD Instinct MI300X (gfx942) at bd6ca061, against the run on this GPU at 0bb29e76:
 
-Also retested on an AMD Radeon AI PRO R9700 (gfx1201, RDNA4, wave32) on Linux, the first run on this GPU, with the same commands and `HIP_ARCH=gfx1201`:
+- `make -C src -f makefile.hip HIP_ARCH=gfx942` builds gpumd, nep and nesk (236 of 236 sources) with upstream's sources unchanged.
+- `tests_pytest/test_replica.py`: 20 of 20, including the bitwise batched-versus-per-slot PRD and REMD tests, which also passed on three repeats.
+- `tests_pytest/test_spin_*.py`: 181 of 182; `-m "not slow"`: 989 passed, 1 failed, 639 skipped. The failure is upstream's `test_prediction_wall[1]`, which expects runtime kernel specialization that upstream compiles out of the HIP build.
+- `tests_regression` full suite (`-DDEBUG`, self-comparison): 249 of 258 and relations 25 of 25. Eight failures are cases that call `rand()` without a fixed seed (the five known ones plus upstream's three new molecular cases, whose input uses an unseeded `velocity 75`); all pass under an `srand` no-op shim. The ninth, `dftd3_single_late`, differs between two runs of the same binary by 3.6e-15 in a restart velocity against an absolute tolerance of 1e-17 (and at about 1e-10 in the printed stress): upstream's large-box DFT-D3 kernel sums each atom's force in float over cell contents whose order comes from `atomicAdd`, and upstream reworked that kernel in this range.
+- Seed test 10 of 10; NeSK suite (formerly TB) 36 of 36.
 
-- The build succeeds (227 of 227 sources).
-- `tests_pytest/test_replica.py`: 20 of 20, including the bitwise batched-versus-per-slot PRD and REMD tests.
-- `tests_pytest/test_spin_*.py`: 173 of 174, so upstream's 64-bit `tile_mask()`/`warp_ballot()` masks also work on wave32. `-m "not slow"`: 937 passed, 2 failed, 638 skipped, with the same 2 upstream failures as above.
-- `tests_regression` full suite: 244 of 255 and relations 25 of 25. The 11 failures are the 5 `rand()`-reseed cases (all pass under an `srand` no-op shim) and float-atomic noise just past the absolute bounds: `qnep_ewald_future_bec`, `qnep_pppm_future_bec`, `qnep_actions_before_potential` (also seen on the RX 7900 XTX), `pppm_round_above` (1.1e-7 to 2.1e-7 against 1e-7), `predict_nep_pbte_batch` (2.0e-7 against 2e-7) and `train_charge_vdw_mixed` (`rmse_force_train` 0.62040 vs 0.62041). Across reruns the noise cases fail on different fields, or pass.
-- Seed test passes; TB suite 32 of 32.
-
-Still owed before approval: the CUDA compile comparison on a host with nvcc, the MI250X (gfx90a) batched-versus-per-slot replica check now that `-ffp-contract=on` is gone, and test runs on the RDNA GPUs and on Windows (upstream's `makefile.hip` changed the Windows build procedure).
+Still owed before approval: the CUDA compile comparison on a host with nvcc, and test runs on the MI250X (gfx90a), the Radeon AI PRO R9700 (gfx1201, wave32) on Linux, and on Windows.
 
 ## Review 2026-11-23 (linux-gfx942, reviewer) -- sync round 3, d3658389..0bb29e76, REVIEW PASSED
 
@@ -2460,3 +2454,53 @@ The other 18 replica tests (one of tests 11-20 is believed to have hung the GPU;
 CUDA: nvcc 12.8 compile recorded at 0bb29e76 (mi355). Integrity: `git status --porcelain --untracked-files=no` empty. Docs unchanged in this round.
 
 State: windows-gfx1151 -> `completed` at 0bb29e76 (subset run, as ruled).
+
+## Sync round 3b 2026-12-05 (linux-gfx942, porter) -- merge upstream 59c620a8 into moat-sync-91287ce, 0bb29e76 -> bd6ca061
+
+jeff ruled (2026-12-04): `upstream.py --fix-review` refused the review page because the staged tip 0bb29e76 conflicted with current upstream master (upstream 57dc70b1, PR 1943, fixed `spin_wall.cuh` itself), so merge current upstream master into `moat-sync-91287ce` and rerun the cycle. Host: MI300X (gfx942, wave64), TheRock pip SDK (HIP 7.16.26385, AMD clang 24.0.0git), `HIP_VISIBLE_DEVICES=0` (dispatcher-pinned; `amd-smi process` showed GPU 0 idle at the start), every GPU run under `ulimit -c 0`. `set-state GPUMD linux-gfx942 porting --agent porter` took the lock (no other holder; stage was review-passed). Fresh clone of AMD-Ecosystem/GPUMD at `projects/GPUMD/src`, `protect-fork` installed, `moat-sync-91287ce` at 0bb29e76, upstream remote added. Job venv: calorine from a source clone of gitlab materials-modeling/calorine at **1c94125** (reports 4.1), ase 3.29.0, pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4.
+
+### Merge (bd6ca061)
+Upstream master **59c620a8320515b7c4a76567508aac91d53e350f** (2026-12-04, "Merge pull request #1970 from bmq0625/gitpr"), 211 commits past 91287ce2 (164 non-merge, 47 merges, 29 first-parent); 633 files, +63459/-72592. Touching HIP: 57dc70b1/1878125e (PR 1943, `spin_wall.cuh` includes `utilities/gpu_macro.cuh`); PR 1956 "fix_hip" (4620ff96/dd5c929e/8e388b9e/cfa8509c: `gpu_macro.cuh` gains the mappings `phonon/gpu_macro_ext.cuh` and per-file `#ifdef USE_HIP` blocks carried, docs say ROCm 7.0 or later); `tb` renamed `nesk` (`main_nesk/`, makefile target, `tests_regression/nesk/`); new MEAM force (`force/meam/`, CUDA and HIP), molecular force field (`force/molecular/`), `add_indenter`, SRO, replica SCR, `utilities/gpu_scan.cu` replacing `thrust::exclusive_scan` in cell lists; DFT-D3 zero damping and a corrected neighbor-cell range (fec2bfd9).
+
+`git merge --no-ff --no-commit upstream/master`: one conflict, `src/utilities/nep_spin/spin_wall.cuh` (our `#ifdef __HIPCC__ / #include <hip/hip_runtime.h> / #endif` vs upstream's `#include "utilities/gpu_macro.cuh"`, which includes `hip/hip_runtime.h` under `USE_HIP`). Took upstream's (`git checkout --theirs`). No other file auto-merged with port content. **`git write-tree` = `59c620a8^{tree}` = 6329d173**: the fork now carries no HIP delta of its own. Committed as `Merge master at 59c620a8` (no `[ROCm]` prefix, the merge adds no HIP lines), body with rationale, "Authored with Claude.", fenced Test Plan, no trailer.
+
+### Build (gfx942, from the MOAT root) = upstream's own tip
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx942 -j56 -k
+    utils/timeit.sh GPUMD compile -- make -C agent_space/dbg/src -f makefile.hip HIP_ARCH=gfx942 -j48 gpumd nep CFLAGS="-O3 -std=c++17 --offload-arch=gfx942 -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"
+
+(`agent_space/dbg` = detached worktree at bd6ca061; the CFLAGS line is upstream's `makefile.hip` CFLAGS plus `-DDEBUG`.) Both rc 0, 0 errors. Release: 236 hipcc compiles, every one of the 236 tracked `.cu` outside `main_gnep/` produced an object; 144 warning lines (78 nodiscard `-Wunused-value`, 66 backend `loop not unrolled`). gpumd 18409480 B, nep 3383056 B, nesk 314680 B; DEBUG gpumd 18409344 B, nep 3383000 B. **No `[ROCm]` commit was needed on top of the merge.**
+
+### Fault-class audit of upstream's delta (91287ce2..59c620a8, src/ outside main_gnep)
+- Warp intrinsics: the only new ones are in `force/meam/meam.cu` (`cooperative_groups::tiled_partition<32>`, `tile.ballot(selected)` into an `unsigned int`, `__popc(mask & ((1u << lane) - 1u))` with `lane = tile.thread_rank()`). HIP's `thread_block_tile::ballot` returns the tile-relative compacted mask (`internal::helper::adjust_mask`), so a 32-wide tile inside a 64-lane wave gets bits 0-31 and the popc prefix is correct on wave64 and wave32. The early `return` before it is per-tile (`i` from `meta_group_rank()`). Other new reductions are shared-memory trees on `threadIdx.x` with `__syncthreads()`.
+- New atomics (`atomicAdd`/`atomicMax`/`atomicExch` on `int` and `double`) are all on device `GPU_Vector` memory.
+- Host min/max probe (as in round 3: forced include of deleted `min(A,B)`/`max(A,B)` templates, `hipcc -x hip --cuda-host-only -fsyntax-only -O3 -std=c++17 --offload-arch=gfx942 -DUSE_HIP -I./`), all 236 tracked `.cu` outside `main_gnep/`, the same five define sets: **236/236 rc 0, 0 deleted-function hits** in every pass; control 1 hit.
+
+### Tests (real gfx942), against gfx942 at 0bb29e76 (2026-11-23)
+| command (clone root, or `$D` = DEBUG worktree root) | bd6ca061 | 0bb29e76 | cause of the difference |
+|---|---|---|---|
+| `python3 -m pytest tests_pytest/test_replica.py -v` (release) | **20/20 passed** (82 s), incl. `test_batched_matches_per_slot_prd`/`_remd` | 20/20 | -- |
+| same, `-k 'batched_matches_per_slot or qnep_large_box_concurrent_resume'`, 3 runs | **3/3 each run** | 3/3 x3 | -- |
+| `python3 -m pytest tests_pytest/test_spin_*.py` (release) | **181 passed, 1 failed** (167 s): `test_prediction_wall[1]` | 173/1 | upstream +8 spin tests; same failure (`Spin aggregate JIT ready` never printed; the log says `nep_compile on is not supported by the HIP build`; deferral `gpumd-hip-nep-runtime-specialization`) |
+| `python3 -m pytest tests_pytest -m "not slow"` (release; overlapped the regression run) | **989 passed, 1 failed, 639 skipped, 53 deselected** (1566 s) | 937/2/638/30 | upstream grew the suite; `test_input_errors[nan lambda_d]` now passes because upstream 9bcd3205 updated the expected message; the one failure is `test_prediction_wall[1]` |
+| full `tests_regression` (DEBUG, self-comparison): `python3 tests_regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` | **249/258 cases, relations 25/25** | 249/255, 25/25 | +3 upstream molecular cases (fail, rand() class); `dftd3_single_late` now fails (below); `qnep_pppm_future_bec` passed this run |
+| the 4 non-rand() names rerun (`--case` x4), 2 plain / 2 under `LD_PRELOAD` of `void srand(unsigned){}` | 0/4, 0/4 / **3/4, 3/4** (only `dftd3_single_late` fails) | -- | -- |
+| `python3 -m pytest tests_pytest/test_nep_seed.py::test_same_seed_gives_the_same_model`, 10 runs | **10/10 passed** | 10/10 | -- |
+| `python3 tests_regression/nesk/run_regression.py --old src/nesk --new src/nesk` (was `tb/`) | **36/36 passed** | 32/32 (`tb`) | upstream rename and +4 cases |
+
+Failure classes:
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer; TheRock#9865): `replicate_velocity_unseeded`, `graphene_hac`, `graphene_nemd_shc`, `graphene_hnemd_shc`, `silicon_liquid_transport` (as before) plus upstream's new `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper` (795db002). The molecular input `gpumd/cases/molecular/nve.in` has an unseeded `velocity 75`, the same shape as `replicate_velocity_unseeded`; the outputs differ from the first step and all three pass under the shim (2 of 2).
+- **float-accumulation order at a near-bitwise bound, new with upstream's DFT-D3 changes**: `dftd3_single_late` (restart.xyz field 22, 9.5060169945342388 vs ...423, abs 3.6e-15 vs atol 1e-17; thermo.out stress columns differ at about 1e-10 relative, compared as text; PE identical). Fails 4 of 4 reruns, shim or not. This 10x10x10 A, 159-atom case takes the large-box D3 path (`dftd3 pbe 3.9 3`; 10 > 2*3.9), where `find_dftd3_force_large_box` sums each atom's force and virial in `float` over cell contents whose order is assigned by `atomicAdd(&cell_count[cell_id], 1)` in `find_cell_contents` (`force/neighbor.cu`), then adds to `double` atomics. Two runs of one binary therefore round differently; upstream's own manifest reason for this case says the same ("unordered double-precision GPU atomicAdd", tuned to 1.8e-18). Upstream rewrote these kernels in this range (D3(0) zero damping, fec2bfd9 neighbor-cell range); the case passed at 0bb29e76 on gfx942, gfx90a and gfx1201. Platform-independent code, not touched by the port; the drift magnitude on CUDA is not testable here (no NVIDIA GPU in the fleet runs this suite). Not a port defect; not fixed here (it would be a fork-only change to upstream's numerics or tolerance).
+- **HIP build lacks runtime specialization** (upstream's guard): `test_prediction_wall[1]`.
+
+### Gates
+- `python3 utils/jargon.py --port GPUMD` (local `master` = upstream 59c620a8, local `moat-port` = origin's d3658389): **clean**.
+- Ancestry: 0bb29e76 and upstream 59c620a8 are both ancestors of bd6ca061; `git diff upstream/master bd6ca061` empty.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and `agent_space/dbg`.
+- Pushed `moat-sync-91287ce` plainly (0bb29e76..bd6ca061); `moat-port` untouched at d3658389. `advance-head GPUMD bd6ca061206c3d1ea6ef4267198ee58806687ce7`.
+- Documentation: upstream's `doc/installation.rst` AMD section (ROCm 7.0 or later, `makefile.hip`, `HIP_ARCH=`) matches; nothing to add.
+- CUDA: the fork tree equals upstream 59c620a8, so there is no fork delta for nvcc to compare; an nvcc build of bd6ca061 is the upstream build (still owed as evidence if the gate wants a recorded run at this head).
+
+### Owed next
+- Reviewer (`delta-ported`): the merge bd6ca061 (one conflict, resolved to upstream) and the audit above; there are no fork commits after it.
+- Validators at bd6ca061: linux-gfx942 (this host), linux-gfx90a, linux-gfx1201 (wave32), windows-gfx1151 last (makefile target is now `nesk`, not `tb`). Each should note whether `dftd3_single_late` fails there too.
+- mi355 nvcc compile at bd6ca061 per the house rule (identical tree to upstream 59c620a8).
