@@ -473,7 +473,13 @@ patch releases, which arrive as `sync-branch` rounds through `--fix-review` and
 `--merge-fix` like any sync. The merge tags the new tip as a release (`v1.14.1+rocm.0`
 from upstream's newest absorbed version tag, or the next `+rocm.<rev>` when there is
 none) and records it; a sync review PR may not carry `## Upstream reply`, since there
-is no upstream PR to post it on.
+is no upstream PR to post it on. A line that follows an upstream TAG (`upstream_tag`,
+for upstreams that cut releases only as tags) never drifts: `--drift` prints `NEWTAG`
+when upstream tags a newer patch in the same series. Bring it to the person, who moves
+the line with `moatlib.py set-upstream-tag <name> <tag> --by <who>` (refused unless the
+new tag descends from the old); then `--drift --apply` fast-forwards the mirror and a
+`sync-branch` round absorbs it. A new minor release (v0.20.0 beside a v0.19 line) is a
+new release line, which is the person's call too.
 
 Rollout: release-line records are `schema_version` 4, which tooling from before this
 feature refuses to load. A host must `branch-sync --apply` and re-run `orient.sh` (which
