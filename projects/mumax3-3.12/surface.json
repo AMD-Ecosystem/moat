@@ -187,13 +187,13 @@
       "id": "artifact:linux-x86_64",
       "kind": "release-artifact",
       "where": "deploy/deploy_linux_hip.bash",
-      "note": "mumax3.12_linux_rocm10.2.tar.gz, ruled matrix"
+      "note": "mumax3.12+rocm<X.Y>.amd<rev>_linux.tar.gz (ROCm part from the ROCm root at build time), ruled matrix"
     },
     {
       "id": "artifact:windows-x86_64",
       "kind": "release-artifact",
       "where": "deploy/deploy_windows_hip.ps1",
-      "note": "mumax3.12_windows_rocm10.2.zip, ruled matrix (no Windows waiver)"
+      "note": "mumax3.12+rocm<X.Y>.amd<rev>_windows.zip (ROCm part from the ROCm root at build time), ruled matrix (no Windows waiver)"
     }
   ],
   "covered": [
@@ -221,7 +221,7 @@
   "owed": [
     {
       "id": "artifact:windows-x86_64",
-      "reason": "deploy/deploy_windows_hip.ps1 written (fork 4fbbeee9) but not run: needs the Windows host, where the archive is built and the artifact gate runs with only the Adrenalin driver"
+      "reason": "deploy/deploy_windows_hip.ps1 written (fork 340ac4c8) but not run: needs the Windows host, where the archive is built and the artifact gate runs with only the Adrenalin driver"
     }
   ],
   "removed_from_floor": []

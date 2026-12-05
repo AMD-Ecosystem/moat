@@ -158,3 +158,41 @@ Checked and not findings: the README's "ROCm 10.1 or newer, since the committed 
 ## Ruling 2026-12-04: embedded build paths in kernel images
 
 jeff, 2026-12-04: leave both this line's committed kernel images and the development line's images (open PR mumax/3#400) as they are; the embedded hipcc command lines contain nothing sensitive. No regeneration commit.
+
+## Porter round 2026-12-05b (linux-gfx1100, porter): review items 2 and 3, release naming
+
+Answers notes "Review 2026-12-05". Item 1 (build paths inside the committed images) is closed by jeff's ruling (above, "Ruling 2026-12-04: embedded build paths in kernel images"): images left as they are, no regeneration. Release rules applied: notes "Release ruling 2026-12-04".
+
+Host: Radeon Pro W7800 48GB (gfx1100), Ubuntu 24.04, gcc 13, Go 1.22.12 (job-local tarball), job venv with `rocm[libraries,devel,device-all]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` (`.info/version` 10.2.0, HIP 7.17). `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`.
+
+Fork `release/3.12.amd0` head now `340ac4c8` (pushed, a plain fast-forward from `0a092d9e`): `[ROCm] Release scripts: versioned names, stop on any Windows error`. Files: `deploy/AMD_REVISION` (new, `0`), `deploy/deploy_linux_hip.bash`, `deploy/deploy_windows_hip.ps1`, `README.md`.
+
+- Naming (ruling): archives and their top directory are `mumax3.12+rocm<X.Y>.amd<rev>_<os>` (`.tar.gz` Linux, `.zip` Windows). `<X.Y>` comes from `<rocm root>/.info/version` at build time; `<rev>` is the integer in `deploy/AMD_REVISION`, which both scripts read, and a fix release raises it. Kept upstream's `mumax3.12` prefix (upstream names its own `mumax3.12_linux_cuda12.9.tar.gz`). `engine.VERSION` is still `"mumax 3.12"` (Q3).
+- No ROCm version left in source or docs: the Linux script's usage example `/opt/rocm-10.2.0` is now `/opt/rocm`; README "Build for AMD GPUs" no longer says "ROCm 10.1 or newer, since the committed kernel images are built with ROCm 10.2". It now says to use the ROCm that built the committed images or a newer one, "as named in the release notes". A new paragraph describes the release archives ROCm-neutrally (scripts, bundled runtime and license files, naming scheme, `deploy/AMD_REVISION`) and points to the release notes for the exact ROCm and commands. `git grep -nE "10\.[12]|rocm-?1[0-9]|gfx[0-9]" -- deploy README.md` on the port's files: no ROCm version and no GPU-target list in the scripts. The README's existing "Validated on gfx90a (CDNA2), gfx1100 (RDNA3) and gfx1201 (RDNA4)" (from the dev-line commit) is a validation statement, not a build target list; left.
+- Review item 2 (`deploy_windows_hip.ps1`): `$ErrorActionPreference = "Stop"` at the top, and an `Invoke-Native` helper that throws on a non-zero `$LASTEXITCODE`. It wraps `rocm-sdk`, `gendef`, `dlltool`, `go build`/`go install`/`go env`, `hipcc`, `cuda2go`, `gofmt` and `objdump`. The bin directory comes from `go env GOBIN`, else `go env GOPATH`/bin, as in the Linux script. The script throws when an import-library DLL (amdhip64/hipfft/hiprand) or `amd_comgr*.dll` is missing. The three executables are copied with Stop semantics, so a missing one fails. New final check, the counterpart of the Linux `ldd ... not found`: every DLL that any bundled `.exe`/`.dll` imports (`objdump -p`) must be in the build directory, an `api-ms-`/`ext-ms-` API set, or in `%SystemRoot%\System32`; otherwise the script throws with the list. `git rev-parse` sits in try/catch, because Windows PowerShell 5.1 turns redirected native stderr into a terminating error under Stop. Both scripts now fail when no rocFFT/rocRAND kpack was copied. Limit of the System32 clause: a DLL found in System32 on the build host (e.g. the MSVC runtime, if the SDK does not ship it) passes the check but may be missing on a clean target; the Windows artifact gate on an Adrenalin-only machine is what catches that. **Not run**: no Windows host and no PowerShell on this host (installing pwsh here to parse the script was not permitted in this job). The Windows build and gate stay owed (`surface.json`).
+- Review item 3: recorded in the next section.
+
+### ROCm-minor coupling per platform
+
+- linux-x86_64 (checked on the `340ac4c8` archive): `readelf -d mumax3` NEEDED = `libamdhip64.so.7`, `libhipfft.so.0`, `libhiprand.so.1`, `libc.so.6`; RUNPATH `$ORIGIN/lib`. The executable imports only major-version sonames, so it is not tied to a ROCm minor by soname, and it loads whatever runtime the archive bundles. One coupling remains: the committed kernel images are built by one ROCm (plan Risk 1; 7.2.1-built images fail on 10.x, while 10.2-built images loaded fine on a 10.1 runtime). Validating the released commit under each new ROCm minor covers it, and the archive for that minor bundles its own runtime anyway. Verdict: a new ROCm minor needs a rebuild only to bundle that runtime, not because of the executable.
+- windows-x86_64: not yet built. Record `objdump -p mumax3.exe` (and the bundled DLLs' imports, e.g. a `hiprtc<maj><min>.dll`-style versioned name as in Warp) when the Windows archive is first built on the Windows host.
+
+### Linux archive and artifact gate at `340ac4c8`
+
+```
+pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-all]==10.2.0"   # job venv
+cd deploy && ./deploy_linux_hip.bash          # exit 0; tree clean afterwards (git status --porcelain empty)
+tar -xzf build/mumax3.12+rocm10.2.amd0_linux.tar.gz -C <empty dir>
+cd test && env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=0 <dir>/mumax3.12+rocm10.2.amd0_linux/mumax3 -paranoid=false -cache "" -http "" -o <out> <script>.mx3
+```
+
+- Archive: `mumax3.12+rocm10.2.amd0_linux.tar.gz`, 193,406,654 bytes, sha256 `397184e947c9485be1b5a2b2f676b209007742c1e52414866097de7e5daeedbc`. 363 MB extracted; top level `LICENSE`, `lib/`, `licenses/` (amd_comgr, hip, hipfft, hiprand, rocfft, rocm-core, rocprofiler-register, rocr, rocrand, NOTICES.txt), `mumax3`, `mumax3-convert`, `mumax3-server`; `lib/.kpack` 50 files (25 archs: gfx908 gfx90a gfx942 gfx950 gfx1010-1012 gfx1030-1036 gfx1100-1103 gfx1150-1153 gfx1200 gfx1201 gfx1250). Boot line `commit hash: 340ac4c8`, `HIP-7.17`, `HIP Driver 7.17`, `arch=gfx1100, using generic amdgcnspirv image`.
+- `LD_LIBRARY_PATH= ldd` on the extracted `mumax3`: every ROCm library and all 8 `rocm_sysdeps` resolve inside the extract; only glibc pieces, libstdc++ and libgcc_s come from the system.
+- Gate (clean extract, `env -i`, no ROCm on PATH/LD_LIBRARY_PATH): standardproblem4 exit 0, 6/6 OK, 10.8 s, m = (-0.98461193, 0.12604560, 0.04326905), first block (0.96696639, 0.12527956, 0); standardproblem5 exit 0, 3/3 OK, 10.5 s, mx/my/mz = (-0.23488352, -0.09453282, 0.02296199); rk4temperature exit 0, 3/3 OK, 2.8 s (hipRAND). Same values as the `0a092d9e` archive. This round changed no compiled source, so the full-suite result recorded there (181/181) is not repeated.
+- `jargon.py --port mumax3-3.12` clean (after fetching `mirror-v3.12` into the clone). `prose.py` on the commit body reports one item: the literal file name `mumax<version>+rocm<X.Y>.amd<rev>_<os>` contains lower-case `rocm`. That is the file name, not prose; left.
+
+### Still owed (unchanged by this round)
+
+- Windows archive build, its Adrenalin-only artifact gate, and the Windows coupling record: Windows host.
+- nvcc CUDA compile check: mi355 host, per jeff. This round touched only `deploy/` and README, which the CUDA build never reads.
+- License texts the SDK does not ship (rocm_kpack; bzip2, libdrm, libelf, liblzma, libnuma, zstd of `rocm_sysdeps`): ROCm 10.2's `share/doc` still has none (re-checked this round), and no other license file for them exists in the SDK wheels. Earlier question 2 for jeff stands.

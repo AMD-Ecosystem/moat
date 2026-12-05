@@ -22,3 +22,6 @@
 {"kind":"phase","ts":"2026-12-05T01:21:12Z","phase":"compile","seconds":17.288,"exit":0,"cmd":"env -C /var/lib/jenkins/fleet/jobs/rx7900-20261204-163505-r2-mumax3-3-12/moat/projects/mumax3-3.12/src/deploy ./deploy_linux_hip.bash"}
 {"kind":"session","ts":"2026-12-05T02:05:59Z","epoch":1796436359.605152,"event":"start","platform":"linux-gfx1100"}
 {"kind":"session","ts":"2026-12-05T02:09:47Z","epoch":1796436587.642415,"event":"end","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-05T03:40:31Z","phase":"compile","seconds":0.001,"exit":127,"cmd":"./deploy_linux_hip.bash"}
+{"kind":"phase","ts":"2026-12-05T03:40:59Z","phase":"compile","seconds":22.025,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261204-193209-r3-mumax3-3-12/moat/projects/mumax3-3.12/src/deploy && ./deploy_linux_hip.bash"}
+{"kind":"phase","ts":"2026-12-05T03:41:33Z","phase":"compile","seconds":15.425,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261204-193209-r3-mumax3-3-12/moat/projects/mumax3-3.12/src/deploy && ./deploy_linux_hip.bash"}
