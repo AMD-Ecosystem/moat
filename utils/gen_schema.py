@@ -436,6 +436,24 @@ def build():
                     "review_closed_at": {"type": "string"},
                     # Earlier releases of this line, oldest first.
                     "history": {"type": "array", "items": {"type": "object"}},
+                    # Per ROCm minor ("10.3"): validations of the released commit
+                    # under that ROCm, and a person's approval of the files built
+                    # for it (name -> sha256). A new ROCm adds files to this
+                    # release; only a source change makes a new one.
+                    "rocm_builds": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                                "validations": {"type": "object"},
+                                "assets": {"type": "object",
+                                           "additionalProperties": {"type": "string"}},
+                                "approved_by": {"type": "string"},
+                                "approved_at": {"type": "string"},
+                                "recorded_as": {"type": "string"},
+                            },
+                        },
+                    },
                 },
             },
             # The review PR on our own fork: where a maintainer sees the code, title
