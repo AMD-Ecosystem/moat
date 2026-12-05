@@ -386,3 +386,7 @@ Env: fresh `bash scripts/deployment/rocm/install_deps.sh` (default `.venv`; apt 
 
 - Push `2a8b182` to `prep/n1.7-rewrite2` (command above); the guard would not let this job do it.
 - Upstream test issue (not a port defect): `test_so100.py` writes to a fixed `/tmp/so100_finetune` and the fine-tune resumes from any checkpoint left there, so on a shared host a stale run silently changes the result.
+
+## Rewrite 2 pushed (2026-12-04)
+
+Jeff force-pushed `release/n1.7.amd0` 76351cb -> 2a8b182 with his own script (`--force-with-lease` on 76351cb), from a bundle of the fix2 job's history copied to the primary because the fleet guard refused the job's push of `prep/n1.7-rewrite2` (that branch was never created). Checked before the push: 1b6f510's tree equals 76351cb's, the five re-made commits keep their trees, and `git diff 76351cb 2a8b182` names only README.md and tests/examples/test_so100.py. Head advanced and set `ported` from this session; the delta for review is "Prepared rewrite 2 (2026-12-04)".
