@@ -2577,3 +2577,42 @@ No failure outside these classes. Wave32: 181/182 spin tests passed with no `__h
 - Integrity: `git status --porcelain --untracked-files=no` is empty in the clone and in `agent_space/dbg`, both at bd6ca061.
 
 Result: **completed** at bd6ca061 on linux-gfx1201.
+## Validation 2026-12-04 (linux-gfx942) -- sync round 3b at bd6ca061, PASSED
+
+jeff's dispatch (fleet job, validator only). `orient.sh` on `port/GPUMD` named validator / revalidate for linux-gfx942. Host: MI300X (gfx942, CDNA3, wave64), TheRock pip SDK (HIP 7.16.26385, AMD clang 24.0.0git), `HIP_VISIBLE_DEVICES=0` (dispatcher-pinned; `amd-smi process` showed GPU 0 idle before and after), every GPU run under `ulimit -c 0`, one GPU process at a time. No carry-forward: the delta 0bb29e76..bd6ca061 is an upstream merge, so a full run. Fresh clone of AMD-Ecosystem/GPUMD at `projects/GPUMD/src`, `moat-sync-91287ce` checked out, `git rev-parse HEAD` = bd6ca061206c3d1ea6ef4267198ee58806687ce7 = head_sha, `protect-fork GPUMD` installed, upstream remote added, local `master` = upstream 59c620a8, `moat-port` = d3658389; `git diff upstream/master HEAD` empty. DEBUG build in a detached worktree `agent_space/dbg` at bd6ca061. Job venv (Python 3.11.17): calorine from a source clone of gitlab materials-modeling/calorine at **1c94125** (reports 4.1), ase 3.29.0, pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4.
+
+### Builds (from the MOAT root)
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx942 -j56
+    utils/timeit.sh GPUMD compile -- make -C agent_space/dbg/src -f makefile.hip HIP_ARCH=gfx942 -j56 gpumd nep CFLAGS="-O3 -std=c++17 --offload-arch=gfx942 -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"
+
+Both rc 0, 0 errors, 236 hipcc compiles. Release gpumd 18409480 B, nep 3383056 B, nesk 314680 B; DEBUG gpumd 18409344 B, nep 3383000 B: byte-for-byte the sizes the porter and the reviewer recorded at bd6ca061.
+
+### Tests (real gfx942)
+Release tests run from the clone root (`S`), the regression suite from the DEBUG worktree (`D`); PATH has the job venv first. (A first attempt ran the `timeit.sh`-wrapped pytest from the MOAT root, since `timeit.sh` changes to it, and collected 0 tests (rc 4); it was stopped and the whole sequence rerun with `bash -c "cd $S && ..."` inside the wrapper. Its rc-4 line in `stats.jsonl` is that harness mistake, not a test result.)
+
+| command | bd6ca061 (this run) | porter at bd6ca061 | gfx942 at 0bb29e76 |
+|---|---|---|---|
+| `utils/timeit.sh GPUMD test -- bash -c "cd $S && python3 -m pytest tests_pytest/test_replica.py -v"` | **20/20 passed** (77 s), incl. `test_batched_matches_per_slot_prd`/`_remd` | 20/20 | 20/20 |
+| `python3 -m pytest tests_pytest/test_replica.py -k 'batched_matches_per_slot or qnep_large_box_concurrent_resume'`, 3 runs | **3/3 each run** | 3/3 x3 | 3/3 x3 |
+| `... python3 -m pytest tests_pytest/test_spin_*.py` | **181 passed, 1 failed** (161 s): `test_prediction_wall[1]` | 181/1 | 173/1 |
+| `... python3 -m pytest tests_pytest -m 'not slow'` | **989 passed, 1 failed, 639 skipped, 53 deselected** (1537 s): `test_prediction_wall[1]` | 989/1/639/53 | 937/2/638/30 |
+| `utils/timeit.sh GPUMD test -- python3 $D/tests_regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` | **248/258 cases, relations 25/25** (562 s) | 249/258, 25/25 | 249/255, 25/25 |
+| the 10 failed cases rerun once (`--case` x10, same command) under `LD_PRELOAD` of a `void srand(unsigned){}` shim, DEBUG build | **8/10** (fail: `qnep_pppm_future_bec`, `dftd3_single_late`) | 3/4 of its non-rand() names | 5/6 |
+| `python3 -m pytest tests_pytest/test_nep_seed.py::test_same_seed_gives_the_same_model`, 10 runs | **10/10 passed** | 10/10 | 10/10 |
+| `... bash -c "cd $S && python3 tests_regression/nesk/run_regression.py --old src/nesk --new src/nesk"` | **36/36 passed** | 36/36 | 32/32 (`tb`) |
+
+### Failure classification (every failure is a known class)
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer; TheRock#9865): `replicate_velocity_unseeded`, `graphene_hac`, `graphene_nemd_shc`, `graphene_hnemd_shc`, `silicon_liquid_transport`, `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper`. All 8 fail plain and pass under the srand no-op shim on the DEBUG build (8 of 8), the same set as the porter's and reviewer's runs at this head.
+- **float-atomic noise at an absolute bound, as on this platform at 0bb29e76**: `qnep_pppm_future_bec`. Plain: thermo.out field 47, -16011.045805 vs -16011.045803999999 (abs 1.0e-6, that is one unit in the last printed digit, vs atol 1e-7). Under the shim: bec.xyz field 22727, 12.259741329 vs 12.259753521 (abs 1.22e-5 vs atol 1e-5). At 0bb29e76 on gfx942: thermo 1.07e-7/1.14e-7 and bec.xyz field 22731 1.06e-5 vs 1e-5, same files, same order of magnitude. It passed in the porter's run at bd6ca061 and fails here, so it is intermittent, as before. Upstream did not change this case or its kernels in a way the port touches; the fork tree is upstream's.
+- **`dftd3_single_late` fails here: yes**, 2 of 2 runs (the full suite and the shim rerun), which rules out the rand() class. Full-suite run: restart.xyz field 19, 0.0061479493004088981 vs 0.0061479492998103881 (abs 5.99e-13, rel 9.7e-11, atol 1e-17). thermo.out text differs in every column of the one data row except T and the box: KE 6.4448991315 vs ...316, PE -131.40641315 vs ...318 (abs 3e-8, rel 2.3e-10), stresses differ at 1e-10 to 5e-8 relative (largest sxy 0.46595817919 vs 0.46595815626). Shim rerun: restart.xyz field 35, abs 1.12e-13, rel 1.7e-10. These numbers are larger than the porter's 3.6e-15, and PE differs here where it was identical there. That fits run-to-run reordering, whose size depends on which neighbor orders two runs happen to draw. The mechanism is the reviewer's corrected one (Review 2026-12-05, finding 1): upstream changed this case to `dftd3 pbe 3.9 3` and the small-box test to thickness <= 2 * rc, so the 10 A box now takes `find_dftd3_force_large_box`. That kernel sums each atom's force in float over neighbors whose order comes from `atomicAdd(&cell_count[...], 1)` in `find_cell_contents`, and the 1e-17 tolerance was tuned for the small-box double-atomic path. Upstream numerics/tolerance, platform-independent, not a port defect.
+- **HIP build lacks runtime specialization** (upstream's guard; deferral `gpumd-hip-nep-runtime-specialization`): `test_prediction_wall[1]`, asserting `Spin aggregate JIT ready`; the log says `nep_compile on is not supported by the HIP build`.
+
+No failure outside these classes. Against this platform's 0bb29e76 record: the replica, spin, seed, not-slow and NeSK results match or exceed it, and the count changes are upstream's (suite growth, the `tb` -> `nesk` rename, its fix to the `nan lambda_d` message test, the three molecular rand() cases, and the `dftd3_single_late` path change).
+
+### Gates
+- CUDA compile: not run here (no nvcc on this host, `/opt/conda/envs/cuda-12.8` absent). The fork tree equals upstream 59c620a8; the mi355 nvcc compile at bd6ca061 is still owed per the house rule.
+- `python3 utils/jargon.py --port GPUMD`: **clean**.
+- Documentation: upstream's `doc/installation.rst` AMD section matches `makefile.hip`; nothing to add.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and `agent_space/dbg`, both at bd6ca061. Nothing pushed to the fork.
+
+Result: **completed** at bd6ca061 on linux-gfx942.
