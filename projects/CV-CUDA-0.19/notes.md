@@ -127,3 +127,11 @@ Reference file: `diagnosis.md` (runtime divergences). Code that validates an ext
 ## Lesson for moat-porting: TheRock PyTorch device packages
 
 Reference: fleet build recipes / test venvs. From TheRock ROCm 10.2 on, `torch==<v>+rocm10.2.0` carries no GPU code objects; the first kernel fails with `hipErrorInvalidKernelFile` and `AMD_LOG_LEVEL=1` shows "Could not find device type specific kpack code objects". Install `torch[device-<gfx>]==<v>+rocm10.2.0` from the same index. Also: upgrading `rocm[libraries,devel]` in a venv that already has `rocm-sdk-device-*` wheels leaves them at the old version; upgrade them to the same version and re-run `rocm-sdk init`.
+
+## Release ruling 2026-12-04: tags and versions carry no ROCm version
+
+jeff, 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never by itself cuts a new release. For this line:
+- The tag format is `v{version}+rocm.{rev}` (re-recorded with `set-delivery`; it replaces the earlier `v{version}+rocm10.2.{rev}`).
+- No ROCm version in the source. Keep upstream's version string in the tree; stamp the wheel's local version label (`+rocm<X.Y>`, e.g. `+rocm10.2`) and the ROCm requirement pin (`rocm...>=X.Y,<X.(Y+1)`) at build time from the ROCm actually used, and never make the build refuse a ROCm that differs from a hard-coded label. ROCm-specific package names (`cvcuda-rocm10.2`, `cupy-rocm-10-2`) and archive names are likewise derived at build time, so each ROCm's assets get distinct names and can sit side by side on one release.
+- When a new ROCm minor comes out: validate the released commit on it; on a pass, build that ROCm's assets from the same commit and attach them to the existing release after jeff approves the exact files (`upstream.py --release-assets`, names and sha256 listed in the review PR body); on a fail, a sync-style fix round tags the next revision (`+rocm.1`).
+- Record per platform whether the binary is coupled to the ROCm minor (Warp's Windows DLL imports `hiprtc0717.dll` by name, so Windows needs a rebuild per minor; Linux imports only major-version sonames).
