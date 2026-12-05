@@ -187,3 +187,6 @@
 {"kind":"phase","ts":"2026-12-05T02:38:04Z","phase":"compile","seconds":2.042,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_scrub.bat"}
 {"kind":"phase","ts":"2026-12-05T02:44:57Z","phase":"compile","seconds":223.598,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_fix.bat"}
 {"kind":"phase","ts":"2026-12-05T02:50:51Z","phase":"compile","seconds":231.261,"exit":0,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_fix2.bat"}
+{"kind":"session","ts":"2026-12-05T02:56:42Z","epoch":1796439402.864653,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-05T03:02:22Z","phase":"compile","seconds":69.488,"exit":0,"cmd":"bash agent_space/build_hip.sh"}
+{"kind":"session","ts":"2026-12-05T03:03:10Z","epoch":1796439790.378185,"event":"end","platform":"linux-gfx942"}

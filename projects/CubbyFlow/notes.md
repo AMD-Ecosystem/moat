@@ -2154,3 +2154,40 @@ cmake --build build_fix2 -j 6
 - `python utils/jargon.py --port CubbyFlow` (local main = aac2e6ac): clean.
 
 Owed: the cnpy patch also changes what Linux builds of cnpy compile (vcpkg rebuilds it from the overlay there too), so Linux arches need a real rebuild, not a source-class carry-forward on the cnpy part; the nvcc compile check (mi355) at d2075133; the Windows validator's full run (fresh documented build, copy the three DLLs, CUDATests, CUDASPHSim -f 5, UnitTests). The fix review PR draft's commit list and compare link now name d2075133; its `## Upstream reply` does not mention these two build fixes and the "Validated at" line still names 4dfff189: update both when the validators land.
+
+## Review 2026-12-05 (linux-gfx942, reviewer): Windows documented-build fixes 4dfff189..d2075133
+
+Verdict: review-passed. Scope: `git diff 4dfff189..d2075133` on `moat-fix-145` (9feadf45, d2075133; 3 files, +31/-1), both commit messages, and the "Fix review PR draft ... for head d2075133" body. Fresh fork clone in `projects/CubbyFlow/src` at `origin/moat-fix-145` = d2075133; nothing pushed to the fork. 0 commits behind upstream main aac2e6ac.
+
+### cnpy patch (d2075133): correct, resolution unchanged
+
+- Applies cleanly: rogersce/cnpy at the overlay's REF 4e8810b1, `git apply` of `fix-size-t-accumulate.patch` then `fix-const-char-overload.patch` in portfile order: both succeed (the first with a 1-line offset, as before).
+- Declaration order: the plain overload is declared at cnpy.h:85, before every header template that calls `+=` on a `std::vector<char>` (`npz_save` :176-212, `create_npy_header` :238-260). Those calls are non-dependent, so they bind at the template's definition; the overload is visible there under GCC, Clang and MSVC (late lookup included), so no call silently falls back to the primary template (which would write the pointer's bytes). cnpy.cpp has no `+=` string call before its definition at :52. CubbyFlow itself calls only `cnpy::npy_save` (Tests/ManualTests/ManualTests.hpp:74-109); every `+=` call site is inside cnpy.
+- Overload resolution, checked on a stand-in TU (cnpy's template plus each variant of the `const char*` declaration; calls `v += "lit"`, `v += (const char*)p`, `v += (char*)q`, `v += int`), AMD clang 24.0.0git (TheRock ROCm 10.2.0) for x86_64-pc-windows-msvc and x86_64-unknown-linux-gnu, `-c`, `llvm-nm`: the literal and `const char*` calls reference the specialization before and the plain function after; `char*` and `int` instantiate the primary template (`T=char*`, `T=int`) in both cases. The `std::string` specialization is untouched. Same function body, same choices.
+- Mangling, same TU: clang/MS ABI mangles the explicit specialization `??$?YPEBD@cnpy@@...AEAV12@QEBD@Z` (`QEBD`, `const char* const`) and the plain function `??Ycnpy@@...AEAV12@PEBD@Z` (`PEBD`), so clang's reference changes from the name lld-link could not find to the plain-function name. The MSVC side (`PEBD` for its specialization) was not reproducible here (no MSVC); it is consistent with the porter's llvm-nm of vcpkg's cnpy.lib, the recorded lld-link error, and the porter's 807/807 link after the patch. Commit message and draft description are accurate.
+- Linux: g++ 13.3 and clang give `_ZN4cnpypLIPKcEE...` (specialization) vs `_ZN4cnpypLERSt6vectorIcSaIcEEPKc` (plain). cnpy is static-only (`vcpkg_check_linkage(ONLY_STATIC_LIBRARY)`) and rebuilt from the overlay with the new header, so the name change is self-consistent.
+
+### Linux build at d2075133 (compile and link only, no tests run)
+
+TheRock ROCm 10.2.0 in the job venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx942]==10.2.0'`), CMake 3.31.6, Ninja, g++ 13.3, fresh vcpkg clone (`bootstrap-vcpkg.sh -disableMetrics`). The 2026-11-30 Linux recipe with `-DCMAKE_HIP_ARCHITECTURES=gfx942`, BUILD_TESTS and BUILD_EXAMPLES ON, `-j16`, `VCPKG_MAX_CONCURRENCY=16`, `-- -k 0`, fresh `build-rv/` (`utils/timeit.sh CubbyFlow compile -- bash agent_space/build_hip.sh`):
+
+- vcpkg built cnpy from the overlay (`installing overlay port from here`, package ABI 2b882a07...); the installed `cnpy.h:85` is the plain declaration; `libcnpy.a` exports `T cnpy::operator+=(std::vector<char>&, char const*)` and the `std::string` specialization.
+- 421/421 steps, exit 0, 0 warnings, 0 errors, all 14 executables including ManualTests. 35 HIP objects, all `--offload-arch=gfx942`, all `-Werror`. 44 ManualTests compile commands, all `-Werror`. `bin/ManualTests` defines `_ZN4cnpypLERSt6vectorIcSaIcEEPKc`.
+- `git -C projects/CubbyFlow/src status --porcelain`: only untracked `build-rv/`.
+
+### CMake change (9feadf45): inert off clang-on-Windows
+
+- MSVC: `WIN32` is true wherever MSVC is, so it gets the same `add_definitions(-D_USE_MATH_DEFINES)` as before; `add_definitions` applies to the whole directory regardless of position, and the line sits where it was relative to `add_executable`. The `/wd` flags stay MSVC-only.
+- Linux: `_USE_MATH_DEFINES` 0 times in `build-rv/build.ninja`; no ManualTests command carries it. macOS takes the same non-WIN32 path.
+- Body claim checked: Examples/HelloFluidSim/main.cpp:11-12 defines the macro itself (and its CMakeLists has the same MSVC-only pattern), so it was not affected.
+
+### Commits and draft
+
+- Titles 66 and 51 chars, no `[ROCm]`: neither diff names HIP, ROCm or an AMD target, and both fixes concern clang on Windows generally. Bodies give the rationale, "Authored with Claude.", no trailer, fenced Test Plans. ASCII only.
+- `python3 utils/jargon.py --port CubbyFlow` (local main = upstream aac2e6ac): clean. `utils/prose.py` and `jargon.py -` on both messages and on the draft body: clean.
+- Draft commit list: 9feadf45 and d2075133 listed with their exact titles, and the compare link ends at d2075133. Owed before the fix review PR, as the porter recorded: the "Validated at 4dfff189" line and the `## Upstream reply` do not cover the two build fixes yet.
+- Non-blocking: both Test Plans use `%ROCM%` without its `set ROCM=...` line (the body points to Documents/Install.md, which has it), and d2075133's Test Plan names only the Windows build, though the patch changes every platform's cnpy. No commit change requested, since the branch takes no amends.
+
+### Owed after this review
+
+The Linux records at 4dfff189 do not cover the rebuilt cnpy, so each platform needs a real rebuild, not a source-class carry-forward. Then windows-gfx1151 runs last, as the 4dfff189 validation recorded: a fresh documented build, the three documented DLLs, CUDATests, CUDASPHSim -f 5 and UnitTests. After that, the draft updates and the fix review PR.
