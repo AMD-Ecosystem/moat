@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "planned",
   "adopted_at": "2026-12-05T00:55:27Z",
-  "updated_at": "2026-12-05T01:09:13Z",
+  "updated_at": "2026-12-05T02:18:09Z",
   "head_sha": null,
   "depends_on": [
     "warp-1.15"
@@ -51,9 +51,9 @@
   "delivery": {
     "mode": "fork-release",
     "by": "jeffdaily",
-    "at": "2026-12-05T00:55:30Z",
-    "tag_format": "v{version}+rocm.{rev}",
-    "reason": "jeff 2026-12-04: a tag changes only when source changes; no ROCm version in the tag"
+    "at": "2026-12-05T02:18:09Z",
+    "tag_format": "v{version}-amd{rev}",
+    "reason": "jeff 2026-12-04: tag names the port revision as v<version>-amd<rev>; '+rocm.0' read as a ROCm version"
   },
   "fork_url_ruling": {
     "url": "https://github.com/AMD-Ecosystem/warp",
