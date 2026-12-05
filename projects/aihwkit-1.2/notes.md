@@ -364,3 +364,81 @@ Scope: `release/1.2.0.amd0` delta `17e8a3c..4e21fcd` (one commit, setup.py only)
 ### Finding 1: CMake defines given through `CMAKE_ARGS` are not read (setup.py:32-58)
 
 `get_cmake_defines()` (setup.py:32-39) scans only `sys.argv`. scikit-build 0.18.1 also passes the whitespace-split environment variable `CMAKE_ARGS` to CMake, ahead of the setup and command-line arguments (`skbuild/setuptools_wrap.py:537-550`, `cmake_args = [*env_cmake_args, *cmake_args, *cmake_args_from_args]`, so argv wins on a repeat). `CMAKE_ARGS` is the only way to pass CMake defines through `pip install .` / `pip wheel .`, where setup.py gets no `--` arguments. With `CMAKE_ARGS=-DUSE_HIP=ON`, CMake builds the HIP extension but `is_hip_build()` returns False, so the wheel comes out as plain `1.2.0` with a bare `torch` requirement and no `rocm[libraries]` pin: a HIP wheel labeled and pinned as a CPU one, the outcome the label scheme is there to prevent. Likewise `CMAKE_ARGS=-DROCM_PATH=<root>` is missed by `get_rocm_path()` (setup.py:55-58), the same mismatch round 3 fixed for argv. This round's commit claims to resolve the ROCm root "in CMake's order", which does not hold for this input. Reproduced at 4e21fcd with `/opt/python-3.11-venv` (scikit-build 0.18.1), `setup.py -q egg_info --egg-base <tmp>`: `CMAKE_ARGS=-DUSE_HIP=ON` gives `Version: 1.2.0`; `USE_HIP=ON` gives `Version: 1.2.0+rocm10.1.amd0`. Fix: in `get_cmake_defines()`, scan `os.environ.get("CMAKE_ARGS", "").split()` first and then `sys.argv`, so an argv define overrides one from `CMAKE_ARGS` as it does in CMake. Recheck the two commands above plus `CMAKE_ARGS=-DUSE_HIP=ON ... -- -DUSE_HIP=OFF` (expect `1.2.0`), the round 4 table, and that PKG-INFO / requires.txt with no HIP setting stay byte-identical to 4e21fcd.
+
+## Porting round 5, 2026-12-05 (porter, linux-gfx90a, fleet job, headless)
+
+Answers "Review 2026-12-05, round 4 delta" Finding 1. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=0. Fresh job venvs under `$FLEET_VENV/py`: build `b312` and test `t312`, same package sets as round 3 (rocm 10.2.0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, scikit-build 0.18.1; test venv also picked up `rocm-bootstrap` 0.3.0). The fork clone needed a local `mirror-v1.2` branch (`git branch mirror-v1.2 origin/mirror-v1.2`) before `jargon.py --port` could resolve the range.
+
+### The requested order is not CMake's order (deviation from the review's fix, with evidence)
+
+The review (and the dispatch prompt) said scikit-build puts `CMAKE_ARGS` before the command-line `-D` arguments "so argv wins on a repeat", and asked for `CMAKE_ARGS` then `sys.argv`. I did that first (2e5f0af, pushed), then found that scikit-build 0.18.1 passes `CMAKE_ARGS` **twice**: `skbuild/setuptools_wrap.py:537-550` puts the whitespace-split value before the command-line args, and `skbuild/cmaker.py:317-327` (`CMaker.configure`) appends `shlex.split(CMAKE_ARGS)` again **after** them, or `SKBUILD_CONFIGURE_OPTIONS` instead of it when that variable is set. The `pip wheel` build log shows each `CMAKE_ARGS` define twice in the cmake command. Since the last `-D` wins, `CMAKE_ARGS` overrides the command line. Checked with real configures (`agent_space/cfg_probe.sh`: `setup.py build_ext` with the full HIP `CMAKE_ARGS`, stopped once `cmake-build/CMakeCache.txt` is written):
+
+| `CMAKE_ARGS` | command line | `SKBUILD_CONFIGURE_OPTIONS` | CMakeCache `USE_HIP` |
+|---|---|---|---|
+| `-DUSE_HIP=ON ...` | `-- -DUSE_HIP=OFF` | unset | `ON` |
+| `-DUSE_HIP=OFF ...` | `-- -DUSE_HIP=ON` | unset | `OFF` |
+| `-DUSE_HIP=ON ...` | `-- -DUSE_HIP=ON` | `-DUSE_HIP=OFF` | `OFF` |
+
+So 2e5f0af labeled a HIP build `1.2.0` in the first row and a CPU build `+rocm` in the second: the review's expected `1.2.0` for `CMAKE_ARGS=-DUSE_HIP=ON ... -- -DUSE_HIP=OFF` was wrong. 4f95892 follows the real order instead. The reviewer should check this deviation; the evidence is above.
+
+### Commits on `release/1.2.0.amd0` (pushed 4e21fcd..4f95892; head_sha 4f95892)
+
+| Commit | What |
+|---|---|
+| `2e5f0af` [ROCm] Read USE_HIP and ROCM_PATH from CMAKE_ARGS too | `get_cmake_defines()` scans `os.getenv("CMAKE_ARGS", "").split()` then `sys.argv`. Body says this makes the order CMake's; that is wrong, and 4f95892 corrects it. |
+| `4f95892` [ROCm] Read the CMake defines in scikit-build's real order | scans `CMAKE_ARGS.split()`, `sys.argv`, then `shlex.split(SKBUILD_CONFIGURE_OPTIONS)` if set (even if empty, as skbuild does) else `shlex.split(CMAKE_ARGS)`; adds `import shlex`. The body corrects 4e21fcd's and 2e5f0af's claims about the order: 4e21fcd's "in CMake's order" held for argv vs env/default only, and 2e5f0af's "a command-line define overrides it" is false. |
+
+### egg_info cases (`agent_space/probe.py` / `probe.sh` / `cases.sh`)
+
+`setup.py -q egg_info --egg-base <tmp> [-- args]` with the b312 python; "no pkg" = `metadata.version("rocm")` patched to raise. `R` = `rocm-sdk path --root` (10.2.0), `F` = fake root `.info/version` 7.2.1-81, no `/opt/rocm` on this host. `rocm` pin = `rocm[libraries]<10.3,>=10.2`; all `+rocm` rows also pin `torch==2.15.0+rocm10.2.0`.
+
+| Case | 4e21fcd | 2e5f0af | 4f95892 |
+|---|---|---|---|
+| A `CMAKE_ARGS=-DUSE_HIP=ON` (reviewer's case) | `1.2.0`, bare torch | `+rocm10.2.amd0` + rocm pin | `+rocm10.2.amd0` + rocm pin |
+| B env `USE_HIP=ON` | `+rocm10.2.amd0` + pin | same | same |
+| C `CMAKE_ARGS=-DUSE_HIP=ON`, `-- -DUSE_HIP=OFF` (CMake: ON) | `1.2.0` | `1.2.0` | `+rocm10.2.amd0` + pin |
+| D `CMAKE_ARGS=-DUSE_HIP=OFF`, `-- -DUSE_HIP=ON` (CMake: OFF) | `+rocm10.2.amd0` | `+rocm10.2.amd0` | `1.2.0` |
+| E `CMAKE_ARGS="-DUSE_HIP:BOOL=ON -DROCM_PATH:PATH=F"`, no pkg, `ROCM_PATH=R` | `1.2.0` | `+rocm7.2.amd0` | `+rocm7.2.amd0` |
+| F `CMAKE_ARGS=-DROCM_PATH=R`, `-- -DUSE_HIP=ON`, no pkg | RuntimeError (/opt/rocm) | `+rocm10.2.amd0` | `+rocm10.2.amd0` |
+| G `CMAKE_ARGS=-DROCM_PATH=F`, `-- -DUSE_HIP=ON -DROCM_PATH=R`, no pkg (CMake gets F last) | `+rocm10.2.amd0` | `+rocm10.2.amd0` | `+rocm7.2.amd0` |
+| H `CMAKE_ARGS=-DUSE_HIP=ON`, no pkg, no root | `1.2.0` | RuntimeError | RuntimeError (same as env `USE_HIP=ON` with no ROCm) |
+| I `SKBUILD_CONFIGURE_OPTIONS=-DUSE_HIP=OFF`, `CMAKE_ARGS=-DUSE_HIP=ON`, `-- -DUSE_HIP=ON` (CMake: OFF) | `+rocm10.2.amd0` | `+rocm10.2.amd0` | `1.2.0` |
+| J `SKBUILD_CONFIGURE_OPTIONS=-DUSE_HIP=ON` | `1.2.0` | `1.2.0` | `+rocm10.2.amd0` + pin |
+
+The ten round 4 rows (argv `-DROCM_PATH`, env `ROCM_PATH`, `:BOOL`/`:PATH` types, package precedence, no-HIP, env ON with argv OFF) give the same result at all three commits. With no HIP setting PKG-INFO and requires.txt at 2e5f0af and 4f95892 are byte-identical to 4e21fcd (`cmp`). `pycodestyle setup.py` clean, `pylint --rcfile=.pylintrc setup.py` 10.00, `mypy setup.py` clean, `jargon.py --port aihwkit-1.2` clean, `prose.py` clean on both commit bodies. Fork clone `status --porcelain` empty.
+
+### Test wheels through `pip wheel .` (gfx90a only) and GPU runs
+
+`agent_space/build_wheel.sh <worktree>` under `utils/timeit.sh aihwkit-1.2 compile`: everything through `CMAKE_ARGS`, no `USE_HIP`/`ROCM_PATH`/`VIRTUAL_ENV` in the environment, `CMAKE_BUILD_PARALLEL_LEVEL=64`:
+
+```
+CMAKE_ARGS="-DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_HIP_FLAGS=--offload-compress \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release" \
+  python -m pip wheel -v --no-build-isolation --no-deps -w dist .
+```
+
+| Head | Wheel | Bytes | sha256 |
+|---|---|---|---|
+| 2e5f0af | aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-linux_x86_64.whl | 9424056 | 2635e38b161a20526a8255d82ba17464d0f0ef5e28e3fc724283c9b754c9a60b |
+| 4f95892 | same name | 9424056 | 10e2aa448216c360190a379af8e755476728dc4c219754b360ffbc867ca0ebec |
+
+Both: METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`; no `Unknown distribution option`. Installed by path into `t312` with plain pip and `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (4f95892's with `--force-reinstall --no-deps` over 2e5f0af's; `pip check` clean). aihwkit imported from `t312/.../site-packages`, `cuda.is_compiled()` True on the MI250X.
+
+GPU tests (tests from the worktree, no PYTHONPATH, `ulimit -c 0`, `agent_space/test_wheel.sh` under `utils/timeit.sh aihwkit-1.2 test`), same at 2e5f0af and 4f95892:
+
+| Group | Result |
+|---|---|
+| specific + simulator + bindings | 577 passed, 60 skipped |
+| torch + inference | 406 passed, 55 skipped |
+| layers_linear + layers_convolution | 566 passed, 216 skipped |
+| analog_ctx | 179 passed, 29 skipped, 127 subtests passed |
+
+Identical to rounds 2-4. All-target cp311-cp314 wheels not rebuilt (setup.py metadata path only).
+
+Stage: `ported` at 4f95892.
+
+## Lesson for cuda-to-rocm: scikit-build passes CMAKE_ARGS after the command line
+
+Belongs in `build-cmake-link.md`, next to "scikit-build replaces a custom distclass". A setup.py that mirrors a CMake option (to label or pin a wheel) has to read it from every source scikit-build classic (0.18) hands to CMake, in CMake's effective order. scikit-build passes the `CMAKE_ARGS` environment variable twice: split on whitespace before the `setup.py ... -- -D...` arguments (`setuptools_wrap.py`), and `shlex`-split again after them (`cmaker.py`, `CMaker.configure`), where `SKBUILD_CONFIGURE_OPTIONS` replaces it when set. The last `-D` wins, so `CMAKE_ARGS` overrides the command line, despite the comment in `setuptools_wrap.py` saying the command line has the highest precedence. `CMAKE_ARGS` is also the only route through `pip install .` / `pip wheel .`. Read the order off a real configure (`CMakeCache.txt`), not the comment. (aihwkit-1.2, 2026-12-05)
