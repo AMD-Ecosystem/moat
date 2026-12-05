@@ -8,13 +8,13 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-04T07:25:59Z",
+  "updated_at": "2026-12-05T00:36:20Z",
   "head_sha": "5fdf41f3355e521f20dca2cb85d412ce691f15b0",
   "depends_on": [],
   "porting": {
     "arch": "linux-gfx942",
-    "since": "2026-12-04T07:19:55Z",
-    "holder": "9ceb0b1b22de"
+    "since": "2026-12-05T00:36:20Z",
+    "holder": "2e53dc62402d"
   },
   "waivers": {},
   "platforms": {
@@ -48,7 +48,7 @@
       "failed_sha": null,
       "started_at": "2026-12-04T07:19:55Z",
       "completed_at": null,
-      "updated_at": "2026-12-04T07:19:55Z",
+      "updated_at": "2026-12-05T00:36:20Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
