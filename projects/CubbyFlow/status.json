@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-05T03:12:03Z",
+  "updated_at": "2026-12-05T03:17:06Z",
   "head_sha": "d2075133886528e28ae01d6fd1f943a466c0758a",
   "depends_on": [],
   "pr_url": "https://github.com/utilForever/CubbyFlow/pull/145",
@@ -19,14 +19,14 @@
   "upstream_repo_id": 132249264,
   "stage": "review-passed",
   "platforms": {
-    "windows-gfx1201": {
+    "windows-gfx1101": {
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "62f4604c834e0c25ec8f5a829fc1670db23d3cb0",
       "started_at": null,
-      "completed_at": "2026-06-23T22:20:44Z",
-      "updated_at": "2026-06-23T22:20:44Z",
+      "completed_at": "2026-06-23T22:20:43Z",
+      "updated_at": "2026-06-23T22:20:43Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -45,7 +45,7 @@
         "to": "62f4604c834e0c25ec8f5a829fc1670db23d3cb0",
         "method": "source-class",
         "detail": "gfx90a pin removal; CMake default-path/dead-code change, build byte-identical, no GPU re-run",
-        "at": "2026-06-23T22:20:44Z"
+        "at": "2026-06-23T22:20:43Z"
       }
     },
     "linux-gfx90a": {
@@ -77,14 +77,14 @@
         "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4"
       ]
     },
-    "linux-gfx950": {
+    "linux-gfx1100": {
+      "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "aeb9540d6be87d4fcde76a00ded5f972b4615c35",
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-11-20T22:20:38Z",
-      "updated_at": "2026-11-20T22:20:38Z",
+      "validated_sha": "d2075133886528e28ae01d6fd1f943a466c0758a",
+      "started_at": "2026-08-20T17:53:46Z",
+      "completed_at": "2026-12-05T03:17:06Z",
+      "updated_at": "2026-12-05T03:17:06Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -98,16 +98,22 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed"
+      "last_agent": "validator:claude",
+      "validated_prior": [
+        "29bac0b9b1e8981d9921446829f9c0df1b97f2fe",
+        "aeb9540d6be87d4fcde76a00ded5f972b4615c35",
+        "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
+        "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4"
+      ]
     },
-    "windows-gfx1101": {
+    "windows-gfx1201": {
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "62f4604c834e0c25ec8f5a829fc1670db23d3cb0",
       "started_at": null,
-      "completed_at": "2026-06-23T22:20:43Z",
-      "updated_at": "2026-06-23T22:20:43Z",
+      "completed_at": "2026-06-23T22:20:44Z",
+      "updated_at": "2026-06-23T22:20:44Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -126,8 +132,31 @@
         "to": "62f4604c834e0c25ec8f5a829fc1670db23d3cb0",
         "method": "source-class",
         "detail": "gfx90a pin removal; CMake default-path/dead-code change, build byte-identical, no GPU re-run",
-        "at": "2026-06-23T22:20:43Z"
+        "at": "2026-06-23T22:20:44Z"
       }
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-05T03:03:10Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer"
     },
     "windows-gfx1151": {
       "blocked": false,
@@ -156,42 +185,14 @@
         "aeb9540d6be87d4fcde76a00ded5f972b4615c35"
       ]
     },
-    "linux-gfx1100": {
-      "state": "completed",
+    "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4",
-      "started_at": "2026-08-20T17:53:46Z",
-      "completed_at": "2026-12-05T01:22:33Z",
-      "updated_at": "2026-12-05T01:22:33Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator:claude",
-      "validated_prior": [
-        "29bac0b9b1e8981d9921446829f9c0df1b97f2fe",
-        "aeb9540d6be87d4fcde76a00ded5f972b4615c35",
-        "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2"
-      ]
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "aeb9540d6be87d4fcde76a00ded5f972b4615c35",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-05T03:03:10Z",
+      "completed_at": "2026-11-20T22:20:38Z",
+      "updated_at": "2026-11-20T22:20:38Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -205,7 +206,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer"
+      "state": "completed"
     }
   },
   "published_sha": "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
@@ -228,6 +229,5 @@
     "content_sha256": "c1edfe6d0d266f546a38c5bbd028943e729416b6afed62e6f1b083f8d0bb3d3e",
     "review_pr": "https://github.com/AMD-Ecosystem/CubbyFlow/pull/1"
   },
-  "fix_merged_at": "2026-12-04T18:20:26Z",
-  "porting": null
+  "fix_merged_at": "2026-12-04T18:20:26Z"
 }

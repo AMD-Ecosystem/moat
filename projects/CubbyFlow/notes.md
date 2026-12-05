@@ -2204,6 +2204,18 @@ Setup: fresh fork clone `git clone --branch moat-fix-145 --single-branch https:/
 ROCM=$($FLEET_VENV/bin/rocm-sdk path --root); export VCPKG_ROOT=<job>/agent_space/vcpkg VCPKG_MAX_CONCURRENCY=32
 cmake -B build-val -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON \
   -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+## Validation 2026-12-04 (linux-gfx1100, validator): fix-round head d2075133
+
+PASS at `d2075133886528e28ae01d6fd1f943a466c0758a` (`moat-fix-145`; `git ls-remote` gives moat-fix-145 = d2075133, moat-port = 7ee932ca, nothing pushed to the fork), AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=1` (the dispatcher's pin), `ulimit -c 0`, one GPU process at a time. Full rebuild and real-GPU run, no carry-forward: `classify 7ee932ca..d2075133` gives `class=mixed arch_independent=False inert=False` (CompileOptions.cmake, eight `Sources/Core/CUDA/*.cu`, the cnpy overlay `portfile.cmake` and new `fix-const-char-overload.patch`, `Tests/ManualTests/CMakeLists.txt`).
+
+Setup: fresh clone `git clone --branch moat-fix-145 --single-branch https://github.com/AMD-Ecosystem/CubbyFlow.git projects/CubbyFlow/src`, `git rev-parse HEAD` = head_sha, `moatlib.py protect-fork CubbyFlow` (hook installed), fresh build directory `build-val/`. Toolchain identical to this platform's 7ee932ca run: TheRock ROCm 10.1.0 wheels from the image's base Python env (`rocm-sdk path --root`, `rocm-sdk version` 10.1.0, `rocm-sdk-device-gfx1100 10.1.0`), AMD clang 24.0.0git (ROCm/llvm-project d6f6cb6918), CMake 3.31.6, Ninja 1.13, g++ 13.3, fresh vcpkg clone + `bootstrap-vcpkg.sh -disableMetrics` in agent_space. Fresh vcpkg binary state: `VCPKG_BINARY_SOURCES="clear;files,<job>/agent_space/vcpkg-bincache,readwrite"` (empty directory), so all 26 ports were built from source, none restored from the host cache. Recipe (`agent_space/scripts/build_hip_val.sh`):
+
+```
+ROCM=$(rocm-sdk path --root)
+export VCPKG_ROOT=<job>/agent_space/vcpkg VCPKG_MAX_CONCURRENCY=32
+export VCPKG_BINARY_SOURCES="clear;files,<job>/agent_space/vcpkg-bincache,readwrite"
+cmake -B build-val -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
   -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/clang++ \
   -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
 cmake --build build-val -j32
@@ -2232,3 +2244,13 @@ cmake --build build-val -j32
 Not run here: this host has no CUDA toolkit (no nvcc, no `/opt/conda/envs/cuda-12.8`, no `/usr/local/cuda`). The nvcc compile check (mi355) at d2075133 is still owed.
 
 ### Verdict: PASS -> completed at `d2075133886528e28ae01d6fd1f943a466c0758a` (satisfies wave64)
+- Build: `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip_val.sh`: PASS, 421/421 steps, exit 0, 0 compiler warnings (`warning:` 0 times in the log; the only two `CMake Warning`s are vcpkg portfile messages, `vcpkg_common_functions` removed and unused `XZ_SANDBOX`), 0 errors under `-Werror`. All 14 executables built, including ManualTests. `ninja -t commands`: 35 HIP objects, 35 `--offload-arch=gfx1100`, 35 `-Werror`, 35 `-std=c++23`; 406 `-std=` flags in total, all `c++23`. build.ninja: `-Wno-reorder-ctor` 0, `-Wno-unused-private-field` 35 (the HIP objects); `-Wno-unused-variable` comes only from upstream's own test-target flags (Tests/CUDATests and Tests/UnitTests CMakeLists), on 8 HIP objects, all `Tests/CUDATests/*.cu`; none on `Sources/Core/CUDA`. `_USE_MATH_DEFINES` 0 times in build.ninja (WIN32-only, as intended).
+- cnpy: vcpkg log shows `cnpy:x64-linux@2018-06-01 package ABI: 2b882a07...` (the same ABI the reviewer's gfx942 build recorded), `Building cnpy`, `installing overlay port from here` (`Libraries/cnpy`). `libcnpy.a` exports `T cnpy::operator+=(std::vector<char>&, char const*)` (the plain overload) and the `std::string` specialization; `bin/ManualTests` defines `_ZN4cnpypLERSt6vectorIcSaIcEEPKc`.
+- `utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests_val.sh cuda|sph|unit`:
+  - `build-val/bin/CUDATests`: 35/35 test cases, 3170/3170 assertions PASS.
+  - `build-val/bin/CUDASPHSim -f 5` (scratch dir): 13824 particles, 5 frames, exit 0, 0 non-finite; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to 7ee932ca and 4dfff189). x,y = FLT_MAX as in the known non-issue.
+  - `build-val/bin/UnitTests` (CPU): 847/847 PASS in 171 suites.
+- Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked `build-val/`. `amd-smi process -g 1` after the runs: no processes.
+- CUDA no-regression gate: not run here, this host has no CUDA toolkit (no nvcc, no `/opt/conda`, no `/usr/local/cuda*`). The nvcc compile check (mi355) at d2075133 is still owed.
+- jargon / docs: local `main` in the fork clone set to upstream main `aac2e6ac` (not pushed), then `python3 utils/jargon.py --port CubbyFlow`: clean. `Documents/Install.md` documents the USE_HIP build, including the new Windows HIP section.
+- `moatlib.py set-state CubbyFlow linux-gfx1100 completed`.
