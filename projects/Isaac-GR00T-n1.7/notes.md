@@ -521,3 +521,7 @@ Does not reproduce with torch 2.15.0+rocm10.2.0 on this partition. `python bmm_r
 3. Docker: `rocm/dev-ubuntu-24.04:10.2.0-full` is labeled a ROCm user-space runtime image; whether it has `hipcc` for `GR00T_ROCM_FLASH_ATTN=1` is unverified, and the image is still unbuilt (no Docker on fleet jobs). The flash-attn opt-in was not built in this round either.
 4. The GPU extras cover 11 arches; gfx908, gfx1010-gfx1036 (except gfx1030), gfx1103, gfx1152/1153 and gfx1250 exist on AMD's index and can be added as one line each plus a source line.
 5. The deferral does not reproduce on ROCm 10.2 (above); whether to close it is yours.
+
+## Rewrite 3 pushed (2026-12-04)
+
+Jeff force-pushed `release/n1.7.amd0` 2a8b182 -> 239ab93 with his own script (`--force-with-lease` on 2a8b182), from the fix3 job's bundle copied to the primary. Checked before the push: 28a7d57's tree equals 588a370's, 1b6f510 is kept, and the root `pyproject.toml`, `uv.lock` and `docker/Dockerfile` are identical to `mirror-n1.7`. Head advanced and set `ported` from this session; the delta for review is "Prepared rewrite 3 (2026-12-04)".
