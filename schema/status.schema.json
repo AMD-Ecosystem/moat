@@ -850,6 +850,32 @@
           "items": {
             "type": "object"
           }
+        },
+        "rocm_builds": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "validations": {
+                "type": "object"
+              },
+              "assets": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "approved_by": {
+                "type": "string"
+              },
+              "approved_at": {
+                "type": "string"
+              },
+              "recorded_as": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
