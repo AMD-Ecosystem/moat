@@ -180,3 +180,8 @@
 {"kind":"phase","ts":"2026-12-05T01:25:19Z","phase":"test","seconds":1.324,"exit":0,"cmd":"bash agent_space/scripts/run_tests_val.sh sph"}
 {"kind":"phase","ts":"2026-12-05T01:26:23Z","phase":"test","seconds":64.593,"exit":0,"cmd":"bash agent_space/scripts/run_tests_val.sh unit"}
 {"kind":"session","ts":"2026-12-05T01:27:16Z","epoch":1796434036.446263,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-05T02:33:34Z","phase":"compile","seconds":0.266,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build.bat"}
+{"kind":"phase","ts":"2026-12-05T02:33:43Z","phase":"compile","seconds":0.258,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build.bat"}
+{"kind":"phase","ts":"2026-12-05T02:36:09Z","phase":"compile","seconds":138.072,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build.bat"}
+{"kind":"phase","ts":"2026-12-05T02:37:52Z","phase":"compile","seconds":92.205,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_k.bat"}
+{"kind":"phase","ts":"2026-12-05T02:38:04Z","phase":"compile","seconds":2.042,"exit":1,"cmd":"cmd.exe //c D:\\Develop\\moat\\agent_space\\wt-CubbyFlow\\agent_space\\doc_build_scrub.bat"}

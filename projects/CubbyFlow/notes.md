@@ -2087,3 +2087,43 @@ Not run here: this host has no CUDA toolkit (no nvcc, no `/opt/conda/envs/cuda-1
 ### Verdict: PASS -> completed at `4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4` (satisfies wave64)
 
 Owed: wave32 (linux-gfx1100), the nvcc compile check, then windows-gfx1151 last with the documented command as written.
+
+## Validation 2026-12-04 (windows-gfx1151, validator): fix-round head 4dfff189, documented build
+
+FAIL (plain validation-failed) at `4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4` (`moat-fix-145`, fast-forwarded from origin; `git rev-parse HEAD` = head_sha; tracked tree clean; protect-fork hook present; nothing pushed to the fork). AMD Radeon 8060S (gfx1151), Windows 11, TheRock ROCm SDK `D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_devel`, Ninja 1.13.2, vcpkg D:/Develop/vcpkg. Per the brief the run stopped at the first failure of the documented build: no GPU program and no CPU test was run at this head.
+
+The documented command (Documents/Install.md at 4dfff189), run from cmd.exe as `agent_space/doc_build.bat` (substituted only `%ROCM%`, `build` -> `build_doc`, plus `-j 6`; no BUILD_TESTS/BUILD_EXAMPLES flags because both default ON):
+
+```
+set ROCM=D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_devel
+cmake -S . -B build_doc -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 ^
+    -DCMAKE_C_COMPILER=%ROCM%/lib/llvm/bin/clang.exe ^
+    -DCMAKE_CXX_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+    -DCMAKE_HIP_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+    -DCMAKE_PREFIX_PATH=%ROCM%
+cmake --build build_doc -j 6
+```
+
+Added to the .bat (not in the doc): `set VCPKG_ROOT=D:/Develop/vcpkg` (the doc's top section documents it), TMP/TEMP under agent_space, and a PATH prepend of CMake 3.31.10 (machine artifact, see finding C).
+
+### Result of the documented build: FAILS on a default target
+
+Configure passed. The default `cmake --build` (807 steps, no `--target`) fails at step 569:
+
+```
+Tests/ManualTests/HelloFluidSimTests.cpp:49:38: error: use of undeclared identifier 'M_PI'
+Tests/ManualTests/HelloFluidSimTests.cpp:49:64: error: use of undeclared identifier 'M_PI'
+```
+
+Cause: `Tests/ManualTests/CMakeLists.txt:30` defines `_USE_MATH_DEFINES` (for `M_PI`) only inside the MSVC branch; with clang on Windows `<cmath>` (MSVC UCRT) does not declare `M_PI` without it. The file is upstream's (the port's diff to Tests/ManualTests does not touch HelloFluidSimTests.cpp or this line); it is the 1 of 35 HIP-free test TUs that breaks. A rebuild with `-- -k 0` and a clean MSVC environment (below) shows it is the ONLY remaining failure: every other default target (CubbyFlow, CUDATests, UnitTests, CUDASPHSim, SPHSim, HelloFluidSim, HybridLiquidSim, LevelSetLiquidSim, Obj2Sdf, Particles2Obj, Particles2Xml, SmokeSim, MemPerfTests, TimePerfTests) linked. Only ManualTests.exe is missing. This is the porter's check item 1: a fork fix (define `_USE_MATH_DEFINES` for the clang-on-Windows case, e.g. widen the `if (MSVC)` guard or add it under `WIN32`) or a `--target` in the doc. Not a doc caveat.
+
+### Findings against the documented text
+
+- A. `HIP_DEVICE_LIB_PATH` is NOT needed: configure and all 35 HIP objects (`--offload-arch=gfx1151`) built with no ROCM_PATH, HIP_PATH or HIP_DEVICE_LIB_PATH in the environment (the earlier porter script exported them). Porter check 2 closed: no extra doc line.
+- B. `set ROCM=D:/...` with forward slashes and the `^` continuations work in cmd.exe as written (check 3 closed). Layout check 4 stays a question for jeff (TheRock layout only).
+- C. Machine artifacts, not something a user hits: (1) the PATH `cmake` here is 3.31.0 and the project requires 3.31.6 ("CMake 3.31.6 or higher is required", a clear message); worked around with the vcpkg-cached 3.31.10. (2) With the shell's stale Visual Studio 2022 BuildTools environment (INCLUDE/LIB of MSVC 14.44) the first build also failed to link UnitTests, TimePerfTests, LevelSetLiquidSim, Obj2Sdf, Particles2Obj and SmokeSim with `lld-link: error: undefined symbol: __std_find_last_not_of_trivial_pos_1`: the vcpkg binary cache on this laptop holds libraries built with MSVC 14.50 (VS 18) and 14.44 STL import libs lack that symbol. The same problem as the 2025/2026-11 runs. Rebuilt in place with INCLUDE, LIB, LIBPATH, EXTERNAL_INCLUDE, VCINSTALLDIR, VSINSTALLDIR cleared and VCToolsInstallDir pointed at VS 18 14.50.35717 (`agent_space/doc_build_scrub.bat`, `-- -k 0`): all six link failures vanished. A user with a consistent VS install and a fresh vcpkg cache does not hit it.
+- D. DLL step (the three documented DLLs only) was NOT exercised: the run stopped at the failed build, per the brief. Still owed.
+
+### Owed
+
+Porter: fix the ManualTests `M_PI` build break on Windows HIP (or change the documented command to build named targets; the first is preferred, since the doc's single `cmake --build build` is the user-facing promise). Then the Windows validator re-runs the documented command from a fresh directory, copies the three DLLs, and runs CUDATests (35/35, 3170/3170), CUDASPHSim -f 5 and UnitTests (847/847). The fix touches CMake/test build files only, so Linux evidence is likely carried by the classifier; the Windows run is a full one.
