@@ -184,3 +184,124 @@ class NewerPatchTags(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReleaseAssets(unittest.TestCase):
+    """--release-assets attaches only files the approved review PR names by sha256."""
+    WHL = "pkg-1.0-py3-none-any.whl"
+    SHA = "c" * 64
+
+    def body(self, sha=None):
+        return (f"Sign-off.\n\n- `{self.WHL}`, sha256 `{sha or self.SHA}`, built in a "
+                f"container.\n- `other.txt`, sha256 `{'d' * 64}`\n")
+
+    def pr(self, body=None):
+        return {"title": "T", "body": body if body is not None else self.body(),
+                "state": "CLOSED", "url": REVIEW}
+
+    def rec(self, pr):
+        d = record()
+        d.update({"delivery": {"mode": "fork-release"}, "fork_branch": "r/1.0.amd0",
+                  "release": {"tag": "v1.0+rocm.0", "review_pr": REVIEW},
+                  "pr_approval": {"content_sha256": moatlib._content_digest(pr)}})
+        return d
+
+    def test_parses_only_lines_with_one_asset_and_one_sha(self):
+        self.assertEqual(upstream.approved_assets(self.body()), {self.WHL: self.SHA})
+        self.assertEqual(upstream.approved_assets(
+            f"`a.whl` `b.whl` {self.SHA}\n`c.whl` no hash"), {})
+
+    def blockers(self, d, pr):
+        with mock.patch.object(moatlib, "release_line", return_value=True), \
+                mock.patch.object(moatlib, "_approving_review",
+                                  return_value={"login": "x"}):
+            return upstream.release_assets_blockers("proj", d, pr)
+
+    def test_an_edited_body_is_not_the_approved_content(self):
+        pr = self.pr()
+        d = self.rec(pr)
+        self.assertEqual(self.blockers(d, pr), ([], {self.WHL: self.SHA}))
+        edited = self.pr(self.body(sha="e" * 64))
+        bad, _ = self.blockers(d, edited)
+        self.assertTrue(any("no longer matches" in b for b in bad))
+
+    def test_no_release_recorded_refuses(self):
+        pr = self.pr()
+        d = self.rec(pr)
+        del d["release"]
+        bad, _ = self.blockers(d, pr)
+        self.assertTrue(any("--finish-release" in b for b in bad))
+
+    def test_a_local_file_must_hash_to_the_approved_sha(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, self.WHL)
+            with open(p, "wb") as f:
+                f.write(b"wheel")
+            good = upstream._file_sha256(p)
+            self.assertIsNone(upstream._check_asset(p, {self.WHL: good}, None, None)[1])
+            self.assertIn("approved", upstream._check_asset(
+                p, {self.WHL: self.SHA}, None, None)[1])
+            self.assertIn("not named", upstream._check_asset(
+                p, {"other.whl": good}, None, None)[1])
+
+    def test_remote_upload_runs_in_the_container_and_reads_the_digest_back(self):
+        pr = self.pr()
+        d = self.rec(pr)
+        views = iter([{"isDraft": True, "assets": []},
+                      {"isDraft": True, "assets": [{"name": self.WHL,
+                                                    "digest": "sha256:" + self.SHA}]},
+                      {"isDraft": True, "assets": [{"name": self.WHL,
+                                                    "digest": "sha256:" + self.SHA}]}])
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            if "sha256sum" in argv[-1]:
+                return Result(0, f"{self.SHA}  /x/{self.WHL}\n")
+            return Result(0, "")
+        out = io.StringIO()
+        with mock.patch.object(moatlib, "project_record", return_value=(d, "branch")), \
+                mock.patch.object(moatlib, "fetch_review_pr", return_value=pr), \
+                mock.patch.object(upstream, "release_assets_blockers",
+                                  return_value=([], {self.WHL: self.SHA})), \
+                mock.patch.object(gh_guard, "real_gh", return_value="gh"), \
+                mock.patch.object(upstream, "_release_view",
+                                  side_effect=lambda *a: (next(views), None)), \
+                mock.patch.object(upstream, "_run", side_effect=run), \
+                contextlib.redirect_stdout(out):
+            rc = upstream.report_release_assets(
+                "proj", ["remote:/x/" + self.WHL], apply=True, via="host",
+                container="c1")
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("UPLOADED", out.getvalue())
+        up = [c for c in calls if "release upload" in c[-1]]
+        self.assertEqual(len(up), 1)
+        self.assertEqual(up[0][:4], ["ssh", "-o", "BatchMode=yes", "host"])
+        self.assertTrue(up[0][-1].startswith("docker exec c1 sh -c"))
+
+    def test_a_different_file_already_attached_is_refused(self):
+        import os, tempfile
+        pr = self.pr()
+        d = self.rec(pr)
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, self.WHL)
+            with open(p, "wb") as f:
+                f.write(b"wheel")
+            sha = upstream._file_sha256(p)
+            out = io.StringIO()
+            with mock.patch.object(moatlib, "project_record",
+                                   return_value=(d, "branch")), \
+                    mock.patch.object(moatlib, "fetch_review_pr", return_value=pr), \
+                    mock.patch.object(upstream, "release_assets_blockers",
+                                      return_value=([], {self.WHL: sha})), \
+                    mock.patch.object(gh_guard, "real_gh", return_value="gh"), \
+                    mock.patch.object(upstream, "_release_view", return_value=(
+                        {"assets": [{"name": self.WHL, "digest": "sha256:" + "f" * 64}]},
+                        None)), \
+                    mock.patch.object(upstream, "_upload") as upload, \
+                    contextlib.redirect_stdout(out):
+                rc = upstream.report_release_assets("proj", [p], apply=True)
+            self.assertEqual(rc, 1)
+            upload.assert_not_called()
+            self.assertIn("different file", out.getvalue())
