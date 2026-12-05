@@ -61,3 +61,11 @@ ctest --test-dir src/build-hip -j1 --timeout 600 --output-on-failure   # HIP_VIS
 - **All-target (25 gfx) build measurement** (risk list, no open question): blocked by this host's fleet guard. Installing the other 24 `rocm-sdk-device-<gfx>==10.2.0` packages into the job-local venv was refused ("pip changing the Python environment every job on this host shares"), although the first install into the same venv (core, libraries, devel, gfx942 device) went through. Needs a job dispatched with `--build` (its own `$FLEET_VENV`) or jeff's go-ahead.
 
 Stage left at `porting` (lock held by linux-gfx942), not `ported`: plan steps 4-7 are unfinished, and sending a partial branch to review would review a port without its release packaging. The next porter run re-enters with `set-state ... porting` (re-stamp) once jeff answers Q3-Q7.
+
+## Release ruling 2026-12-04: tags and versions carry no ROCm version
+
+jeff, 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never by itself cuts a new release. For this line:
+- The tag format is `v{version}+rocm.{rev}` (re-recorded with `set-delivery`; it replaces the earlier `v{version}+rocm10.2.{rev}`).
+- No ROCm version in the source. Keep upstream's version string in the tree; stamp the wheel's local version label (`+rocm<X.Y>`, e.g. `+rocm10.2`) and the ROCm requirement pin (`rocm...>=X.Y,<X.(Y+1)`) at build time from the ROCm actually used, and never make the build refuse a ROCm that differs from a hard-coded label. ROCm-specific package names (`cvcuda-rocm10.2`, `cupy-rocm-10-2`) and archive names are likewise derived at build time, so each ROCm's assets get distinct names and can sit side by side on one release.
+- When a new ROCm minor comes out: validate the released commit on it; on a pass, build that ROCm's assets from the same commit and attach them to the existing release after jeff approves the exact files (`upstream.py --release-assets`, names and sha256 listed in the review PR body); on a fail, a sync-style fix round tags the next revision (`+rocm.1`).
+- Record per platform whether the binary is coupled to the ROCm minor (Warp's Windows DLL imports `hiprtc0717.dll` by name, so Windows needs a rebuild per minor; Linux imports only major-version sonames).

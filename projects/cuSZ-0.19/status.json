@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-05T00:36:20Z",
+  "updated_at": "2026-12-05T01:01:24Z",
   "head_sha": "5fdf41f3355e521f20dca2cb85d412ce691f15b0",
   "depends_on": [],
   "porting": {
@@ -68,9 +68,9 @@
   "delivery": {
     "mode": "fork-release",
     "by": "jeffdaily",
-    "at": "2026-12-04T06:27:59Z",
-    "tag_format": "v{version}+rocm10.2.{rev}",
-    "reason": "release line ruled by jeff 2026-12-03 (ROCm wheel hosting program)"
+    "at": "2026-12-05T01:01:24Z",
+    "tag_format": "v{version}+rocm.{rev}",
+    "reason": "jeff 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never cuts a release by itself (confirmed for this line in the release-line session)"
   },
   "fork_branch": "release/0.19.1.amd0",
   "fork_branch_ruling": {
