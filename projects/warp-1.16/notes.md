@@ -36,3 +36,8 @@ Ruled after "rocm.0" read as a ROCm version to the average reader: the tag names
 ## Ruling on plan Q1 (jeff, 2026-12-04): port 1.16.1
 
 Option (a). Upstream `release-1.16` is 1.16.1 at `d331b0a6` (VERSION.md, config.py and version.h say 1.16.1; upstream has no v1.16.1 tag). Recorded `set-fork-branch warp-1.16 release/1.16.1.amd0 --by jeffdaily`; `mirror-branch` created `release/1.16.1.amd0` on the fork at `d331b0a6`, and the old name `release/1.16.0.amd0` (same commit, no commits of ours) was deleted from the fork after `git ls-remote` showed all three branches at `d331b0a61e74`. First tag `v1.16.1-amd0`; release title "Warp 1.16.1 for AMD GPUs".
+
+## Ruling on plan Q2 (jeff, 2026-12-04): wheel version always carries the revision
+
+Option (b), for every release line: the wheel version is `<VERSION.md>+rocm<X.Y>.amd<rev>` (`1.16.1+rocm10.2.amd0` for the first release, `1.16.1+rocm10.2.amd1` for a fix release tagged `v1.16.1-amd1`), so every wheel maps to exactly one tag. `setup.py` stamps `rocm<X.Y>` from the build's `.rocm` marker; `<rev>` is an integer constant in the port's `setup.py` that a fix release increases. pip orders `rocm10.2.amd0` < `rocm10.2.amd1` < `rocm10.3.amd0`. Recorded for all lines on main in 09e44bae (moat-checkup skill naming rule).
+
