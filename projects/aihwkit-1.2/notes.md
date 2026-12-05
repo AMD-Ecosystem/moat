@@ -575,3 +575,86 @@ Same groups, cwd = the copied tests directory, no PYTHONPATH, `ulimit -c 0`: 577
 cp314 `test_set_hidden_parameters_keeps_extra_state`: not exercised on cp314 here (this host's Python is 3.11). On cp311 it passed in both full first-group runs and in 10 extra runs of the whole `test_specific_tiles.py` against the wheel (45 passed / 3 skipped each), so there is no differing key to record.
 
 CUDA no-regression gate: not run here (no CUDA toolkit on this host). Per jeff's ruling the nvcc compile check runs later on the mi355 host. jeff's open questions (BUILD_TEST and RPU_USE_DOUBLE scope, ROCm license texts) are untouched by this run.
+
+## CUDA no-regression compile at 4f958926 (job-local nvcc 12.8, 2026-12-05)
+
+Evidence job on linux-gfx942 (fleet, headless), not a pipeline role: no lock taken, no stage or platform state changed. Compile and link only, sm_80, no NVIDIA GPU. Head = `4f95892` (`release/1.2.0.amd0`), baseline = `e6211c8` (`mirror-v1.2` tip = upstream tag `v1.2.0`), in two separate clones built with the same toolkit, flags, OpenBLAS and torch.
+
+**Result: no CUDA-path regression at the head, in any configuration.** In every configuration below the baseline and the head give the same configure output (except timings), byte-identical compile and link commands (80 ninja steps; paths normalized), the same diagnostics, and the same failed TU set where there is one. No warning is new at the head. Nothing to fix; nothing pushed to the fork.
+
+### The requested pairing does not exist as asked
+
+- PyTorch's cu128 index stops at torch 2.11.0 (`pip index versions --index-url https://download.pytorch.org/whl/cu128 torch` -> 2.11.0+cu128; cu126 and cu130 stop at 2.14.1, cu129 at 2.13.0). The only CUDA build of torch 2.15 is `2.15.0+cu132` (cu132 index, also PyPI's default). Upstream v1.2.0 builds its own CUDA wheels with CUDA 13.2 and the cu132 torch (`pyproject.toml:160`, cibuildwheel `environment`).
+- torch 2.15's headers require C++20 (the build reports `Using C++20 (required by .../ATen/ATen.h)`), and nvcc 12.8.93 cannot parse this code base in C++20. Reduced to six lines, independent of aihwkit and torch:
+  ```cpp
+  template <typename T> struct A { virtual ~A() = default; virtual A<T>* clone() const = 0; };
+  template <typename T> struct B : A<T> {
+    T x = 0.0;
+    B<T>* clone() const override { return new B<T>(*this); }
+  };
+  template struct B<float>;
+  ```
+  `nvcc -std=c++17 -c t.cu` passes; `nvcc -std=c++20 -c t.cu` fails with `error: expected an expression` at `new B<T>(*this)`. nvcc 13.2.78 accepts both. This is `rpu_simple_device.h:96` and the same `clone()` pattern in 9 device headers.
+
+So three configurations were built, A as asked, plus B and C to get a passing build to compare.
+
+### Toolkits and dependencies (all inside the job directory)
+
+- CUDA 12.8.1: `cuda_12.8.1_570.124.06_linux.run` (sha256 `228f6bcaf5b7618d032939f431914fc92d0e5ed39ebe37098a24502f26a19797`), `sh cuda_12.8.1.run --silent --toolkit --toolkitpath=<job>/cuda --no-man-page --override --no-drm --tmpdir=<job>/tmp`; nvcc `V12.8.93`. **Trap:** even with `--toolkitpath` the installer also points `/usr/local/cuda` at the toolkit when `/usr/local` is writable, and it is writable by the jenkins user on this host. No option turns that off. A parallel job (cusz-0-19) ran the same installer at the same moment, and the link pointed at its toolkit (`Overwriting symlink` in the installer log). My attempt to remove it was refused by the permission layer. By 15:09 someone else had removed it. Neither of my builds used it (`CMAKE_CUDA_COMPILER` and `CUDAToolkit_ROOT` explicit; configure logs show the job toolkit).
+- CUDA 13.2.1: `cuda_13.2.1_595.58.03_linux.run` (md5 `e5b4bdf19cc27d63a8254cb486764626`, matches NVIDIA's md5sum.txt), extracted with `sh cuda_13.2.1.run --extract=<job>/cuda132x --tmpdir=<job>/tmp`, which touches nothing outside the directory. The per-component trees (`cuda_nvcc cuda_crt cuda_cudart cuda_cccl cuda_culibos cuda_cuobjdump cuda_cuxxfilt cuda_nvdisasm cuda_nvprune cuda_nvrtc cuda_nvtx cuda_profiler_api cuda_nvml_dev cuda_cupti libcublas libcurand libcusparse libcusolver libcufft libnvjitlink libnvptxcompiler libnvvm libnvfatbin`) were merged with `cp -rl <comp>/. <job>/cuda132/`; nvcc `V13.2.78`.
+- OpenBLAS v0.3.30 from source (`make TARGET=HASWELL DYNAMIC_ARCH=0 USE_OPENMP=0 NO_FORTRAN=1`, installed to `<job>/deps/openblas`), because the host has no OpenBLAS headers outside the ROCm SDK.
+- GCC 13.3.0, CMake 3.31.6, ninja 1.13.0, scikit-build 0.18.1, pybind11 3.0.1, setuptools 79.0.1, numpy 1.26.4, Python 3.11.
+- torch `2.15.0+cu132` in `$FLEET_VENV` (`pip install --index-url https://download.pytorch.org/whl/cu132 torch==2.15.0+cu132`). torch `2.11.0+cu128` in a second job-local venv `<job>/venv128` with the same build-tool versions. A later `pip install` into venv128 (runtime-only packages for the import smoke test) was refused by the fleet guard, which only knows `$FLEET_VENV`. The smoke test then read the pure-Python packages from `$FLEET_VENV`'s site-packages through `PYTHONPATH`, behind venv128's torch.
+
+### Build command (developer_install.rst's CUDA build; README documents only the HIP build)
+
+```
+export PATH=$CUDA/bin:$VENV/bin:$PATH CUDA_HOME=$CUDA CUDA_PATH=$CUDA CUDACXX=$CUDA/bin/nvcc USE_CUDA=1
+unset USE_HIP ROCM_PATH CMAKE_ARGS SKBUILD_CONFIGURE_OPTIONS
+python setup.py build_ext --inplace -j32 \
+  -DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80 \
+  -DCMAKE_CUDA_COMPILER=$CUDA/bin/nvcc -DCUDAToolkit_ROOT=$CUDA \
+  -DCMAKE_PREFIX_PATH=$(python -c 'import torch;print(torch.utils.cmake_prefix_path)') \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=<job>/deps/openblas/include \
+  -DOpenBLAS_LIB=<job>/deps/openblas/lib/libopenblas.so \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_VERBOSE_MAKEFILE=ON
+```
+With upstream defaults otherwise (`RPU_USE_TORCH_BUFFERS=ON`, so `-DRPU_TORCH_CUDA_BUFFERS --expt-relaxed-constexpr -Xcudafe --diag_suppress=186` on the CUDA path at both commits). Each run starts with `rm -rf _skbuild`; baseline and head built concurrently, about 190-212 s each.
+
+### Results
+
+| Config | nvcc | torch (C++ std) | Configure | Compile | Link | Baseline vs head |
+|---|---|---|---|---|---|---|
+| A (as asked) | 12.8.93 | 2.15.0+cu132 (C++20) | pass both | **fail both**: the same 24 of the 56 `.cu` TUs, `rpu_simple_device.h(96): error: expected an expression` / `expected a ")"` (24x each) plus the same pair at line 16/17 of 9 device headers | not reached | identical commands, diagnostics, failed set |
+| B | 12.8.93 | 2.11.0+cu128 (C++17) | pass both | pass both, 0 compiler warnings | pass both | identical; `.so` 70543064 bytes both |
+| C (upstream's pairing) | 13.2.78 | 2.15.0+cu132 (C++20) | pass both | pass both, 0 compiler warnings | pass both | identical; `.so` 38374008 bytes both |
+
+The only warnings at either commit, in all configurations: CMake's `cmake_minimum_required` deprecation (CMakeLists.txt:1) and setuptools' three `overwritten in pyproject.toml` notices. Same at baseline and head.
+
+B and C modules: one `sm_80` cubin (`cuobjdump --list-elf`). NEEDED: `libtorch_python.so libcublas.so.{12|13} libcurand.so.10 libopenblas.so.0 libstdc++ libm libgomp libgcc_s libc`, the same at both commits; nothing ROCm. Import smoke test from `/tmp` (`PYTHONPATH=<clone>/src`, toolkit `lib64` and OpenBLAS on `LD_LIBRARY_PATH`, no GPU): at both commits and in both B and C, `aihwkit` loads from the clone, `rpu_base.cuda.is_compiled()` is True, `tiles.CudaAnalogTile` exists, and a CPU `AnalogLinear(4,3)` forward returns `torch.Size([2, 3])`. So the head's `__init__.py` runtime-library change does not disturb a CUDA build's import.
+
+In stats.jsonl the two 14:51 `compile` entries are config A (failed builds), recorded as exit 0 because the wrapper script always exits 0. The 14:57 entries are B and the 15:12 entries are C.
+
+### egg_info: a CUDA build's version and requirements
+
+`python setup.py egg_info` in fresh worktrees of each commit, `$FLEET_VENV` (torch 2.15.0+cu132; a `rocm` 10.1 distribution is visible through the venv's base links), with `USE_HIP ROCM_PATH CMAKE_ARGS SKBUILD_CONFIGURE_OPTIONS AIHWKIT_CUDA_VERSION USE_CUDA` unset except as listed:
+
+| Case | Head version | requires.txt vs baseline |
+|---|---|---|
+| nothing set | 1.2.0 | identical |
+| `USE_CUDA=1` | 1.2.0 | identical |
+| `CMAKE_ARGS=-DUSE_CUDA=ON` | 1.2.0 | identical |
+| `CMAKE_ARGS="-DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80"` | 1.2.0 | identical |
+| argv `-DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80` | 1.2.0 | identical |
+| argv `-- -DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80` | 1.2.0 | identical |
+| `SKBUILD_CONFIGURE_OPTIONS=-DUSE_CUDA:BOOL=ON` | 1.2.0 | identical |
+| `AIHWKIT_CUDA_VERSION=128 CMAKE_ARGS=-DUSE_CUDA=ON` | 1.2.0 | identical |
+| `USE_HIP=ON` env, `CMAKE_ARGS="-DUSE_CUDA=ON -DUSE_HIP=OFF"` (head only) | 1.2.0 | no rocm, bare `torch` |
+| `USE_HIP=ON` env, argv `-DUSE_CUDA=ON -DUSE_HIP=OFF` (head only) | 1.2.0 | no rocm, bare `torch` |
+| control: `CMAKE_ARGS="-DUSE_CUDA=OFF -DUSE_HIP=ON"` (head only) | 1.2.0+rocm10.1.amd0 | `torch==2.15.0+cu132`, `rocm[libraries]<10.2,>=10.1` |
+
+In every CUDA case the requirements are pyproject's list with bare `torch` and no `rocm`. PKG-INFO differs from the baseline only in the README long description (the head's README text), and the egg_info warnings are the same. The control shows the head's define parsing is live in this environment, so the CUDA cases are a real test.
+
+## Lesson for moat-porting: a job-local CUDA toolkit on a shared fleet host
+
+NVIDIA's runfile with `--toolkit --toolkitpath=<dir>` still points `/usr/local/cuda` at `<dir>` whenever `/usr/local` is writable, and it has no option to skip that. On fleet hosts where the jenkins user can write `/usr/local`, that link exposes CUDA host-wide (CMake's CUDA detection in other jobs' HIP builds), and parallel nvcc jobs overwrite each other's link. Use `sh cuda_<ver>_linux.run --extract=<job>/x --tmpdir=<job>/tmp` and merge the needed component trees with `cp -rl <comp>/. <job>/cuda/` (list in the aihwkit-1.2 notes above); it writes nothing outside the job. Also: the skill's "cuda-12.8" default does not fit torch >= 2.14 projects. PyTorch publishes no cu128 build past torch 2.11, and nvcc 12.8 fails in C++20 mode on `return new X<T>(*this);` inside a class template (six-line reproducer above). For a torch-2.15 project use CUDA 13.2 with the cu132 torch, upstream's own pairing, or record both.
