@@ -2607,3 +2607,53 @@ GPU run-to-run identical True
 ```
 
 Upstream CUDA scores 0.834 against the test's 0.99 threshold; the port scores 0.828-0.836 on gfx942. The failure is the float32 `-2qp + |p|^2` formulation with large norms on every GPU backend, not a port defect, and the upstream-reply line saying an NVIDIA GPU fails it the same way is now measured (CUDA was not run on the exact C++ binary; the data generator is a faithful re-implementation and the ratio matches).
+## Review 2026-12-05 (reviewer, linux-gfx942, fix round moat-fix-7509, b4c29e844..5b6b36615)
+
+Scope: `git diff b4c29e844...5b6b36615` (2 commits: cpp/open3d/core/nns/kernel/DeviceDefs.cuh, cpp/tests/core/NearestNeighborSearch.cpp, python/test/ml_ops/test_knn_search.py; +68/-10). Verdict: **pass**, no findings. All three findings of "Review 2026-12-05 (0ef70fc6d..b4c29e844)" are resolved.
+
+Evidence: independent build of 5b6b36615 from a fresh clone of the fork (version string 0.20.0+5b6b36615), MI300X gfx942, HIP_VISIBLE_DEVICES=6, `ulimit -c 0`, torch 2.15.0+rocm10.2.0, ROCm 10.2.0 pip SDK. Same venv recipe and cmake line as "Porter round 2026-12-05 (linux-gfx942)", with `--target tests python-package` and `-j $MAX_JOBS` (37): [991/991] rc 0. Scripts are in agent_space/rv (probe.py, highdim.py).
+
+### Fence correctness (finding 3 fix)
+- Every `warpFence()` caller is in `BlockSelect` (cpp/open3d/core/nns/kernel/Select.cuh:138 constructor, :187 `checkThreadQ`, :209 and :225 `mergeWarpQ`); there are no others in cpp/ and no other copy of DeviceDefs. Each one orders only accesses to the calling 32-lane group's own `warpK`/`warpV` slice (`sharedK + warpId * NumWarpQ`, `warpId = threadIdx.x / 32`), or a read of `warpK[kMinus1]` from the same slice. None needs another group's data. The one cross-warp dependency (`FinalBlockMerge` in `reduce()`) keeps its own `__syncthreads()` (Select.cuh:242), and that barrier is now executed exactly once per wavefront.
+- wave64: a 32-lane group is half of one wavefront, so a wavefront-scoped release/acquire fence plus `__builtin_amdgcn_wave_barrier()` covers it. If the halves diverge (on wave64 `limit = (dim / 32) * 32` can split a wavefront across the select loop's bound), the fence is still correct under the EXEC mask, unlike the old block barrier. wave32: the group is the whole wavefront. The sequence is the same as the ROCm 10.2.0 SDK's `__syncwarp()` (include/hip/amd_detail/amd_warp_sync_functions.h:167-174), minus its `__builtin_amdgcn_is_invocable` guards.
+- CUDA path: the `#elif CUDA_VERSION >= 9000` `__syncwarp()` branch and the `#else` are byte-identical to b4c29e844; only the `USE_HIP` branch and the comment change. The new C++ test is the only new code a CUDA build compiles; its nvcc check is still owed (below).
+
+### Probe (notes "CUDA reference for review 2026-12-05 finding 3") on gfx942 at 5b6b36615
+Two runs per case, plus the porter's two 140000-point (multi-column-tile, first 2000 points as queries) cases:
+```
+dim=8 n=300 k=1      sets 300/300      pair-err 9.54e-07
+dim=8 n=300 k=32     sets 300/300      pair-err 1.59e-06
+dim=8 n=300 k=33     sets 300/300      pair-err 1.43e-06
+dim=3 n=300 k=33     sets 300/300      pair-err 7.14e-07
+dim=3 n=300 k=64     sets 300/300      pair-err 5.08e-07
+dim=3 n=64 k=40      sets 64/64        pair-err 4.77e-07
+dim=3 n=3000 k=40    sets 2999/3000    pair-err 6.51e-07
+dim=8 n=20000 k=4    sets 19999/20000  pair-err 1.93e-06
+dim=3 n=20000 k=40   sets 19995/20000  pair-err 6.55e-07
+dim=33 n=2000 k=8    sets 2000/2000    pair-err 8.28e-06
+dim=8 n=140000 k=4   sets 2000/2000    pair-err 1.91e-06
+dim=8 n=140000 k=33  sets 2000/2000    pair-err 2.0e-06
+```
+All 10 reference cases match the H100 upstream-CUDA result exactly (set counts and pair errors to three digits). Sorted-distance error equals pair error in every case, so the remaining non-matching sets are float32 k-th-neighbor ties. Both runs are bit-identical (indices and distances) in every case.
+
+### Tests at 5b6b36615 (gfx942)
+| run | result |
+|---|---|
+| `bin/tests --gtest_filter='*KnnSearchTiledParityCPU*/1' --gtest_repeat=20` | 20/20 pass |
+| `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded'` (job-local HOME) | 1877 ran: 1848 pass, 28 skip, 1 fail (`NNSParityTest.KnnSearchHighDimParityCPU/1`, valid_ratio 0.828); 248 s |
+| `pytest --rootdir $T $T/ml_ops $T/core/test_nn.py -p no:randomly -n 0 -q` | 7370 passed, 114 skipped, 0 failed (176 s) |
+The counts match the porter's. The new test's sorted check and pair check use rtol 1e-5 / atol 1e-5. The worst case is dim 33, with pair error 8.3e-6 against a tolerance of ~3e-5 (k = 8 nearest squared distances ~2), so about 4x margin.
+
+### KnnSearchHighDimParityCPU/1 attribution: the porter's evidence holds
+highdim.py extends the porter's script. Over 5 seeds of the test's data shape (5000 x 33 points, 1000 queries, 100 + U(0,1)), the GPU k = 1 pick matches the numpy float32 `|p|^2 - 2 q.p` argmin in 0.83-0.84 of queries and the exact argmin in 0.825-0.845; the numpy formula on the CPU alone gets 0.821-0.861. Where the GPU and numpy picks differ, their float32 expanded values are at most 8 ulp of |p|^2 apart (ulp 0.031 at 3.3e5, so 0.25), and the GPU pick's true excess distance is at most 0.28: the candidates cannot be told apart in float32 with that formula, and the GPU picks among them only by summation order. The miss rate belongs to the formula, and this kernel computes the formula correctly. The 2026-12-01 attribution stands for the port. As the porter wrote, "an NVIDIA GPU fails it the same way" is still unmeasured, because the H100 dim-33 case had no offset; an upstream reply should say "the float32 expanded formula reproduces it on the CPU", not claim an NVIDIA result.
+
+### Checked, no finding
+- 5b6b36615: the comment now names FMA contraction; `l2_distance_rtol(ml, dtype)` loosens only float32 on a ROCm GPU, and both call sites pass a dtype in scope (`test_knn_search`'s parameter; `test_knn_search_batches` sets `dtype = np.float32` at line 186). `dtype == np.float32` holds for the `np.float32` type objects the parametrization passes. Float64, CPU and CUDA keep 1e-7.
+- Commit titles are 65 and 56 characters; `[ROCm]` fits both (a HIP-only kernel branch; a ROCm-gated tolerance). Prose disclosure, fenced Test Plans, no trailer. `prose.py` is clean on both bodies. `jargon.py --port Open3D` shows only the 2 known hits in published 73a209622.
+- The new test reuses the parity fixture's `sycl` device naming (upstream's convention in this file), and `<random>` is already included.
+- Wording note for the fix-review PR body (not a defect, and the commit cannot be reworded): 1b3ec65a4 says "The existing GPU tests only reach k <= 32 at dim 3". Existing GPU tests do run at dim >= 8 with small k (`KnnSearchHighDimParityCPU`, dim 33, k = 1, via `l2SelectMin1`). The accurate claim is that none reached `BlockSelect` with k > 32 or across column tiles.
+
+### Owed (unchanged from the porter round)
+- CUDA compile check (nvcc) at 5b6b36615 on the mi355 host: the new C++ test compiles in CUDA builds.
+- Revalidation on every platform at 5b6b36615 (compiled-code change, so no carry-forward). On gfx1100 (wave32), run agent_space/rv/probe.py's case list (as above) as well as KnnSearchTiledParityCPU.
+- The review-PR thread replies the porter round could not post.
