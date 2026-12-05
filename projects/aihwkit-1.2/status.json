@@ -8,11 +8,34 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-05T11:11:27Z",
+  "updated_at": "2026-12-05T11:29:41Z",
   "head_sha": "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
   "depends_on": [],
   "waivers": {},
   "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T06:40:45Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner"
+    },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
@@ -36,14 +59,14 @@
       },
       "last_agent": "intake"
     },
-    "linux-gfx942": {
+    "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-04T06:40:45Z",
+      "completed_at": "2026-12-05T11:29:41Z",
+      "updated_at": "2026-12-05T11:29:41Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -57,7 +80,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "planner"
+      "state": "completed"
     },
     "linux-gfx90a": {
       "blocked": false,
@@ -136,6 +159,5 @@
     "since": "2026-12-05T10:14:50Z",
     "at": "2026-12-05T10:19:55Z"
   },
-  "porting": null,
   "reviewed_sha": "4f958926e5867a8807ffd2c7dc01ad36a3fdf799"
 }

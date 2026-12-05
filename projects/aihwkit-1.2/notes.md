@@ -526,3 +526,52 @@ Install per README "Prebuilt ROCm wheels" into the clean `t311`: first `pip inst
 - Docs and jargon: README "Prebuilt ROCm wheels" / "Building from source" and install.rst cover the ROCm build; `python3 utils/jargon.py --port aihwkit-1.2` clean.
 
 Verdict: linux-gfx90a **completed** at 4f95892.
+## Validation 2026-12-05 (validator, linux-gfx1100, fleet job, headless)
+
+Host Radeon Pro W7800 48GB (`gfx1100`, RDNA3, wave32), HIP_VISIBLE_DEVICES=0, Threadripper PRO 5975WX (32 cores). Fresh fork clones of `release/1.2.0.amd0` at `4f95892` (`projects/aihwkit-1.2/src` for the source build, a second clone for the wheel so no `_skbuild` tree is shared). `jargon.py --port aihwkit-1.2` clean; fork clone `status --porcelain` empty. Verdict: **pass**.
+
+Environment, all under `$FLEET_VENV/py` (uv, Python 3.11.17 = this host's Python): build venv `b311`, the round 2 package set with `torch[device-gfx1100]==2.15.0+rocm10.2.0` (rocm 10.2.0, torchvision 0.29.2+rocm10.2.0, scikit-build 0.18.1). Trap on this fleet host: the job exports `PYTHONPATH=<job>/pylib` (MOAT's jsonschema etc.), and pip counts the packages there as installed, so the first "clean" test venv came out without `typing_extensions` and `python -I` could not import torch. Rebuilt the test venv with `PYTHONPATH` unset; the pytest runs below clear it too (the MOAT tools themselves need it, so `timeit.sh` must still see it).
+
+### Source build (README "Building from source" HIP command, gfx1100), 131 s
+
+```
+USE_HIP=ON USE_CUDA=0 python setup.py build_ext --inplace -j32 -- \
+  -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release -- -j32
+```
+
+`cuda.is_compiled()` True. `PYTHONPATH=src python -m pytest -q -p no:cacheprovider <files>`, `ulimit -c 0`:
+
+| Group | Result |
+|---|---|
+| test_specific_tiles + test_simulator_tiles + test_bindings_tiles | 577 passed, 60 skipped |
+| test_torch_tiles + test_inference_tiles | 406 passed, 55 skipped |
+| test_layers_linear + test_layers_convolution | 566 passed, 216 skipped |
+| test_analog_ctx | 179 passed, 29 skipped, 127 subtests passed |
+
+### Release wheel through `pip wheel .` (all 25 targets), 27.3 min
+
+No `USE_HIP`, `ROCM_PATH` or `VIRTUAL_ENV` in the environment; `ARCHS` = the 25 `dist_amdgpu_targets` of `$R/share/therock/dist_info.json` (gfx1010-1036, gfx1100-1103, gfx1150-1153, gfx1200/1201, gfx1250, gfx908/90a/942/950). The offload flags go through `HIPFLAGS` (CMake's initial `CMAKE_HIP_FLAGS`) because scikit-build splits `CMAKE_ARGS` on whitespace first, so a two-word `-DCMAKE_HIP_FLAGS` cannot ride in it; `build.ninja` showed `--offload-compress --offload-jobs=2` and `--offload-arch=gfx1250`.
+
+```
+HIPFLAGS="--offload-compress --offload-jobs=2" CMAKE_BUILD_PARALLEL_LEVEL=32 \
+CMAKE_ARGS="-DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=$ARCHS -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ \
+  -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R -DRPU_BLAS=OpenBLAS \
+  -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release" \
+  python -m pip wheel -v --no-build-isolation --no-deps -w dist .
+```
+
+`aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 28188267 bytes, sha256 `926c58daa356f9f79e9dadae27288bb9ba851cc5108197afc0da74d47974f2ba` (job-venv evidence, not a release asset). METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`; WHEEL `Tag: cp311-cp311-linux_x86_64`; no `Unknown distribution option` in the log. One `rpu_base.cpython-311-x86_64-linux-gnu.so` (35.9 MB); `llvm-objdump --offloading`: all 25 targets. NEEDED: libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0, libstdc++/libm/libgcc_s/libc; no ROCm, torch or OpenBLAS library in the wheel.
+
+### Installed wheel, clean venv, tests from outside the tree
+
+Test venv `t311` (`PYTHONPATH` unset), the README's install method: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ 'torch[device-gfx1100]==2.15.0+rocm10.2.0'`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, plus pytest and parameterized. Resolved aihwkit 1.2.0+rocm10.2.amd0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, rocm / rocm-sdk-core / rocm-sdk-libraries / rocm-sdk-device-gfx1100 10.2.0; `pip check` clean. `python -I` from a copy of `tests/` outside any checkout: aihwkit from `t311/.../site-packages`, `cuda.is_compiled()` True, `/proc/self/maps` shows libamdhip64 and librocm-openblas from `_rocm_sdk_core`, libhipblas/libhiprand/librocrand from `_rocm_sdk_libraries`, libtorch_python from `torch/lib`.
+
+Same groups, cwd = the copied tests directory, no PYTHONPATH, `ulimit -c 0`: 577 / 60 skipped; 406 / 55; 566 / 216; 179 / 29, 127 subtests. All four identical to the source build and the gfx90a counts of rounds 2-5.
+
+cp314 `test_set_hidden_parameters_keeps_extra_state`: not exercised on cp314 here (this host's Python is 3.11). On cp311 it passed in both full first-group runs and in 10 extra runs of the whole `test_specific_tiles.py` against the wheel (45 passed / 3 skipped each), so there is no differing key to record.
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host). Per jeff's ruling the nvcc compile check runs later on the mi355 host. jeff's open questions (BUILD_TEST and RPU_USE_DOUBLE scope, ROCm license texts) are untouched by this run.
