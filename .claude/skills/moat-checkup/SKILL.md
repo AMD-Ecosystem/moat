@@ -481,12 +481,30 @@ new tag descends from the old); then `--drift --apply` fast-forwards the mirror 
 `sync-branch` round absorbs it. A new minor release (v0.20.0 beside a v0.19 line) is a
 new release line, which is the person's call too.
 
+Release files. The review PR body names each release file (wheel, archive) in
+backticks on one line with its sha256, and approving the PR approves exactly those
+files. A person creates the draft GitHub release with its notes (the notes are not
+in the review PR); then, once `--finish-release` has recorded the release:
+
+    python3 utils/upstream.py --release-assets --name <p> --asset <file>...     # READY / ATTACHED / REFUSED
+    python3 utils/upstream.py --release-assets --apply --name <p> --asset <file>...         --via <ssh-target> --container <name>                                # upload from that host
+
+`--release-assets --apply` is pre-authorized on the same contract: it re-reads the
+review PR, refuses unless its title and body still hash to the recorded approval,
+attaches a file only when its sha256 equals the one the body names (hashed again on
+the upload host), refuses when the release already has a different file of that name,
+and reads every uploaded asset's digest back from GitHub. An `--asset
+remote:<path>` is a file already on the `--via` host (inside `--container`); a local
+file is streamed there first. Use `--via` from the Windows laptop: its uploads to
+GitHub's asset host stall above a few MB, while a fleet container uploads the same
+42 MB wheel in seconds. It never creates or publishes the release.
+
 Rollout: release-line records are `schema_version` 4, which tooling from before this
 feature refuses to load. A host must `branch-sync --apply` and re-run `orient.sh` (which
 re-runs `protect-fork`, replacing v3 fork hooks that would let a push to a delivered
-branch through) before it touches a release line. Publishing
-the line's wheels as a GitHub release is a separate act that needs the person's
-approval of the exact content.
+branch through) before it touches a release line. Creating and publishing the GitHub
+release (its notes) are separate acts that need the person's approval of the exact
+content; attaching the approved files is `--release-assets` above.
 
 ## 4. Keeping the record straight
 
