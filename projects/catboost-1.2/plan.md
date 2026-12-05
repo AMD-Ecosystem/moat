@@ -5,6 +5,7 @@
 - Name: `catboost-1.2`, release line of the `catboost` project (ruled by Jeff Daily 2026-12-03, ROCm wheel hosting program).
 - Upstream: https://github.com/catboost/catboost, tag `v1.2.10` (`upstream_tag`) = commit `b1bd2a6d7721` ("CatBoost release 1.2.10", 2026-02-17). Upstream releases only as tags.
 - Fork: https://github.com/AMD-Ecosystem/catboost-moat. Pristine copy `mirror-v1.2` (= `b1bd2a6d`, written only by `mirror-branch`); port branch `release/1.2.10.amd0` (`fork_branch`, currently also `b1bd2a6d`).
+- Superseded 2026-12-04 (notes, "Release ruling 2026-12-04"): tag format `v{version}+rocm.{rev}`, no ROCm version in the source; the wheel label `+rocm<X.Y>`, the ROCm pin and archive names are stamped at build time (done 2026-12-05, e2313b44). Release commit 3 below is replaced by that, and review 2026-12-05 added the CLI archive, cp314 and the manylinux_2_28 target.
 - Delivery: `fork-release`, tag format `v{version}+rocm10.2.{rev}`, so the first release is tag `v1.2.10+rocm10.2.0` with wheels versioned `1.2.10+rocm10.2.0`. Sign-off is an in-fork review PR `release/1.2.10.amd0` -> `mirror-v1.2`, never merged.
 - Source of the port: the `catboost` development line (`moat-port` on the same fork, head `7c047b9b91`, validated on linux-gfx90a, linux-gfx1100, windows-gfx1101, windows-gfx1201 and windows-gfx1151; upstream PR catboost/catboost#3111 open). Its records: `git show origin/main:projects/catboost/{plan,notes}.md`.
 

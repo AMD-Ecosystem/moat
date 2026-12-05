@@ -13,6 +13,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-05T00:20:57Z",
       "decided": null
+    },
+    {
+      "id": "catboost-devline-isnan-long-double",
+      "kind": "other",
+      "component": null,
+      "summary": "Development line (catboost, moat-port under PR #3111) candidate: the release line's 712d94ff declares a device-only std::isnan(long double) in library/cpp/cuda/wrappers/cuda_to_hip.h because catboost-cuda-ctrs-ut fails to compile with ROCm 10.2 clang (ambiguous isnan in a ParallelFor lambda of a host .cpp compiled as HIP through hip::device). The dev line's recipe never built catboost-cuda-ctrs-ut, so whether it has the same gap is unverified; carry the commit in a moat-fix-3111 round if one runs.",
+      "refs": [
+        "projects/catboost-1.2/notes.md#new-finding-ctrs-ut-does-not-compile-with-rocm-102-fixed-712d94ff"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-05T02:24:25Z",
+      "decided": null
     }
   ]
 }

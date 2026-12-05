@@ -153,3 +153,99 @@ jeff, 2026-12-04: a release tag changes only when the source changes; a new ROCm
 ## Ruling 2026-12-04: license files in the CLI archives
 
 jeff, 2026-12-04 (cuSZ decision, applied to every archive that bundles ROCm): each CLI archive carries catboost's `LICENSE` plus a `licenses/` folder with the license file of every bundled ROCm component and the ROCm SDK's `NOTICES.txt`, the same layout as mumax3-3.12's archives.
+## Porting 2026-12-05 (porter, linux-gfx942, MI300X, ROCm 10.2.0 pip SDK): review items 1-7 and the release ruling
+
+Fork `release/1.2.10.amd0` 66cd843a -> c67cef4c (pushed, `advance-head` recorded). Five new commits, nothing amended:
+
+| Commit | Title | Review item |
+|---|---|---|
+| `448340e4` | [ROCm] Keep the build host's paths out of the HIP binaries' RUNPATH | 7, CLI part of 1 |
+| `e2313b44` | [ROCm] Take the ROCm release label from the build, not version.py | release ruling |
+| `15fa9b4d` | [ROCm] Add a script that builds and checks the AMD GPU release files | 1, 3 |
+| `ba01aee7` | [ROCm] Document the AMD GPU executable archive, Python 3.14 and numba | 2, 4 |
+| `c67cef4c` | [ROCm] List setup.py's build requirements in the release script header | (comment only) |
+
+`jargon.py --port catboost-1.2`: clean. Titles 65-69 chars. `git status --porcelain` shows no modified tracked file (untracked build output only). The `15fa9b4d` body spells "licence" (British) once; not amended, by the no-amend rule.
+
+Environment: fresh job; fork cloned `--shallow-since=2026-02-01` single-branch plus `mirror-v1.2` (a local `mirror-v1.2` branch is needed for `jargon.py`); `rocm[libraries,devel]==10.2.0` + all 25 `rocm-sdk-device-*` + conan 2.35 + cython 3.0.12 + uv in `$FLEET_VENV`; uv CPython 3.10.22/3.11.17/3.12.15/3.13.16/3.14.8 in `<job>/pythons`, one venv each at `$FLEET_VENV/pyenvs/<v>` with numpy (2.2.6 on 3.10, 2.4.6 on 3.11, 2.5.5 on 3.12-3.14), cython 3.0.12, setuptools <83, wheel, cmake <4, conan, jupyterlab <3.6; auditwheel 6.8.2 + pyelftools in `$FLEET_VENV`. `HIP_VISIBLE_DEVICES=4` (dispatcher pin, AMD Instinct MI300X), `ulimit -c 0` for GPU runs. Gotcha: `uv python install` also writes `~/.local/bin/python3.X` links into the shared home; it made `python3.14` (removed again; the `python3.10` link there points into the 2026-12-03 porter job and was left alone). Pass `--no-bin` next time. Gotcha: the fleet guard refuses a python heredoc whose body mentions installing with pip (it reads the text as a command), so doc edits that contain such a line need the Edit tool.
+
+### Release ruling: version and pin from the ROCm used (e2313b44)
+- `version.py` is upstream's `1.2.10` again (identical to `mirror-v1.2`). `setup.py` reads the existing `_rocm_build.txt` marker (written by `cmake/cuda.cmake` from `<rocm>/.info/version`) and derives both the local label `+rocm<X.Y>` and `rocm (>=X.Y, <X.Y+1)`; `catboost/__init__.py` appends the same label to `__version__` when the package carries the marker. CPU/CUDA builds (no marker) keep `1.2.10` and no new dependency. Nothing refuses a ROCm that differs from a hard-coded label (there is none).
+- Result with ROCm 10.2.0: wheel `catboost-1.2.10+rocm10.2-...`, METADATA `Version: 1.2.10+rocm10.2`, `Requires-Dist: rocm<10.3,>=10.2`, installed `catboost.__version__` = `1.2.10+rocm10.2`. Archive name `catboost-1.2.10+rocm10.2-linux-x86_64.tar.gz` comes from the same marker plus `version.py`.
+- **For jeff:** the ruling's example label `+rocm10.2` carries no build revision, so a later `+rocm.1` release of the same upstream version under the same ROCm would produce wheels with the same version string as `+rocm.0`'s. Options: append the revision to the label at release time (e.g. `1.2.10+rocm10.2.1`), or accept that a revision replaces the earlier files. Not decided here; the code stamps exactly `+rocm<X.Y>`.
+
+### Item 7: RUNPATH (448340e4)
+- `-fno-rtlib-add-rpath` removes every clang-added entry (compiler-runtime dirs and, for a HIP link, `_rocm_sdk_devel/lib`); verified first on a 3-target CMake toy (`agent_space/rp`).
+- Applying it to all links broke the build: the code generators run during the build (`enum_parser`, 9 failures `libamdhip64.so.7: cannot open shared object file`, exit 127) link the HIP runtime through the `hip::device` propagation and find it only through those clang entries. So it goes on `CMAKE_SHARED_LINKER_FLAGS`/`CMAKE_MODULE_LINKER_FLAGS` (GNU-driver HIP branch only) plus the `catboost` executable when `CB_HIP_EXECUTABLE_RPATH` is set (root `CMakeLists.txt`, which then also sets `BUILD_WITH_INSTALL_RPATH`/`INSTALL_RPATH` on that one target; tested: works under `CMAKE_SKIP_BUILD_RPATH=ON`). A ninja `$ORIGIN` passed through `CMAKE_EXE_LINKER_FLAGS` is eaten by ninja's variable syntax (RUNPATH became `/lib`), hence the target property.
+- `readelf -d` in the release tree: `lib_catboost.so` and `lib_hnsw.so` no RUNPATH; `catboost/app/catboost` `[$ORIGIN/lib]`; `enum_parser` keeps the three clang entries (build tree only, never shipped). Same in every installed wheel (checked in the cp310 testenv).
+
+### Items 1 and 3: release script and gates (15fa9b4d, `ci/build_rocm_release.py`)
+Subcommands `configure` (the dev configure plus all `dist_amdgpu_targets` as `CMAKE_HIP_ARCHITECTURES` and `GPU_TARGETS`, `--offload-compress --offload-jobs=1`, PIC, `CMAKE_SKIP_BUILD_RPATH=ON`, `CB_HIP_EXECUTABLE_RPATH=$ORIGIN/lib`, the conan provider), `wheels` (per Python: re-point `Python3_*`/`Cython_ROOT`, `ninja _catboost _hnsw`, `setup.py bdist_wheel --plat-name <tag> --with-hnsw --prebuilt-widget`), `cli`, `check`, `smoke`. Default plat-name `manylinux_2_28_x86_64`. Linux only so far: `cli` raises on other platforms; the Windows round adds the zip with `catboost.exe` and the DLLs.
+- `cli`: copies the executable to `catboost-<ver>+rocm<X.Y>-linux-x86_64/`, bundles the DT_NEEDED closure resolved in `<rocm>/lib`, `lib/rocm_sysdeps/lib`, `lib/llvm/lib` (stopping at auditwheel's manylinux whitelist plus `ld-linux-x86-64.so.2`, which the whitelist leaves out) plus `DLOPENED_LIBS`, keeping the SDK's relative layout so the ROCm libraries' own `$ORIGIN` / `$ORIGIN/rocm_sysdeps/lib` RUNPATHs resolve; licenses: catboost `LICENSE`, ROCm `share/doc/NOTICES.txt`, and the LICENSE files of hip, rocr, amd_comgr, rocprofiler-register, hsa-amd-aqlprofile, rocm-core.
+- dlopen'ed set from a GPU run of the release-tree executable (`LD_DEBUG=libs`, `calling init:` lines, `LD_LIBRARY_PATH=_rocm_sdk_core/lib`): 14 ROCm libraries; the only one outside the DT_NEEDED closure is `libhsa-amd-aqlprofile64.so.1`. The archive bundles exactly those 14: libamd_comgr.so.3, libamdhip64.so.7, libhsa-amd-aqlprofile64.so.1, libhsa-runtime64.so.1, librocm_kpack.so.0, librocprofiler-register.so.0, and rocm_sysdeps bz2, drm, drm_amdgpu, elf, liblzma, numa, z, zstd.
+- `check`: per artifact sha256; refuses a wheel whose tag is not the requested one, any `GLIBC_`/`GLIBCXX_`/`CXXABI_`/`GCC_` version outside auditwheel's `symbol_versions` for that policy, any RUNPATH/RPATH entry (wheel extensions: none allowed; archive executable: only `$ORIGIN/lib`; bundled libraries: only `$ORIGIN`-relative), a DT_NEEDED outside the whitelist that is not shipped (wheels may need `libamdhip64.so.7`, which the `rocm` dependency provides), and a HIP runtime inside a wheel.
+- `smoke`: extracts the archive and trains with it twice (`--task-type GPU --devices 0`, the dev e2e options: Logloss, 200 iterations, depth 6, seed 42, `--use-best-model false`) with `LD_LIBRARY_PATH`/`LD_PRELOAD`/`ROCM_PATH`/`HIP_PATH` removed and `PATH=/usr/bin:/bin`, `LD_DEBUG=libs` to list every library loaded (dlopen included); fails on differing runs, any non-glibc/libstdc++/libgcc library from outside the archive, a missing `libamdhip64`, or a `test_error.tsv` differing from `--reference-test-error`.
+- **License gap, for jeff:** TheRock's SDK ships no license text for the sysdeps libraries the archive bundles (zstd, zlib, bzip2, xz/liblzma, numactl, libdrm, elfutils libelf; only mpfr has one under `rocm_sysdeps/share/doc`), and `NOTICES.txt` mentions only zlib 1.2.11. The archive therefore carries no text for six of them (numactl and elfutils are LGPL). Options: add the upstream texts from the exact versions TheRock builds to the script, or ask TheRock to ship them. Until decided, the archive is not a release candidate on license grounds.
+
+Commands (job dir `J`, `S=$J/moat/projects/catboost-1.2/src`, `R=$(python -m rocm_sdk path --root)`, conan on PATH, `PYTHONPATH` unset):
+```
+python $S/ci/build_rocm_release.py configure --rocm-root $R --build-dir $S/build_rel --python $FLEET_VENV/pyenvs/3.10/bin/python
+ninja -C $S/build_rel -j112 _catboost _hnsw catboost/app/catboost
+python $S/ci/build_rocm_release.py cli --rocm-root $R --build-dir $S/build_rel --out-dir $J/artifacts
+python $S/ci/build_rocm_release.py wheels --build-dir $S/build_rel --python <pyenvs/3.10..3.14>/bin/python --out-dir $J/artifacts --plat-name manylinux_2_38_x86_64 --jobs 112
+python $S/ci/build_rocm_release.py check --plat-name manylinux_2_38_x86_64 $J/artifacts/*
+python $S/ci/build_rocm_release.py check --plat-name manylinux_2_28_x86_64 $J/artifacts/*
+env -u LD_LIBRARY_PATH PATH=/usr/bin:/bin /usr/bin/python3 -I $S/ci/build_rocm_release.py smoke --archive $J/artifacts/catboost-1.2.10+rocm10.2-linux-x86_64.tar.gz --work-dir <scratch> --data-dir <e2e data> --reference-test-error <dev gpu1 test_error.tsv>
+```
+Times: configure 24 s; all-target build about 27 min wall (unwrapped `nohup ninja`, file times 02:26-02:53, 1118 steps after a resumed start); the widget once (`build_widget`, `yarn install` in `build/widget`, `build_widget` again, the same upstream rimraf trap as last round); cp310 wheel 1 min (tree already built for 3.10); cp311-cp314 2833 s together (about 12 min each, reconfigure relinks the host tools); comparison tools 114 s. setup.py's `setup_requires` (conan, jupyterlab <3.6) must be installed in every per-Python venv: the first cp311 attempt failed fetching jupyterlab (uv venvs have no pip).
+
+### Artifacts (development artifacts, manylinux_2_38; job dir `artifacts/`, not uploaded)
+| File | Bytes | sha256 |
+|---|---|---|
+| catboost-1.2.10+rocm10.2-cp310-cp310-manylinux_2_38_x86_64.whl | 33550517 | a1ad8adf6ddb600b0387210650b36c1a642c9916d216ca8b12c34da7b40f3f25 |
+| catboost-1.2.10+rocm10.2-cp311-cp311-manylinux_2_38_x86_64.whl | 33555116 | 169a84a244d74f33b239f8920e445a7f0227fa5084d7ebe88056afb41e23b385 |
+| catboost-1.2.10+rocm10.2-cp312-cp312-manylinux_2_38_x86_64.whl | 33559474 | a2605c649446b908994ea64084e820f218c86a22813fbc235c0484bb0dfdebc3 |
+| catboost-1.2.10+rocm10.2-cp313-cp313-manylinux_2_38_x86_64.whl | 33554557 | 1b53402a6aa47f34abf967f2706e9c8f6308d5520c7636d5542e42d13f961475 |
+| catboost-1.2.10+rocm10.2-cp314-cp314-manylinux_2_38_x86_64.whl | 33576264 | f846d397940651c3d67bb54076204ef27205f04b7677973d7ebb7b71e165fbd9 |
+| catboost-1.2.10+rocm10.2-linux-x86_64.tar.gz | 98037507 | 25137b0fa3af049717120d9cc1d818531499f99ecf3888753c04a7d19246b3f4 |
+
+Built from the tree of `15fa9b4d` (the later two commits change docs and a script comment only). Each wheel: `_catboost.so` 84.8 MB, `hnsw/_hnsw.so`, `_rocm_build.txt` (`10.2.0`), no HIP runtime.
+- `check --plat-name manylinux_2_38_x86_64` on all six: `OK: 6 artifacts meet manylinux_2_38_x86_64`, exit 0.
+- `check --plat-name manylinux_2_28_x86_64` on all six: exit 1, 46 FAILs: the five wheel tags, `_catboost.so` GLIBC_2.29/2.32/2.33/2.34/2.38 and `_hnsw.so` GLIBC_2.33/2.34 in each wheel, the executable GLIBC_2.29-2.38. The 14 bundled ROCm libraries meet 2_28 (no FAIL), as do all GLIBCXX/CXXABI references. So the gate refuses the 2_28 tag for anything built on this glibc 2.39 host, as intended.
+
+### Archive artifact gate (item 1), MI300X
+`smoke` on the archive above (sha256 25137b0f...), `HIP_VISIBLE_DEVICES=4`: run 0 and run 1 bestTest 0.1337836914, `test_error.tsv` identical between runs and identical to the 2026-12-04 dev-build e2e run on the same data (`agent_space/e2e`, copied from that job, `ref_gpu1_test_error.tsv`); all 14 ROCm libraries loaded from the extracted archive, the rest are glibc, libstdc++ and libgcc_s from `/lib/x86_64-linux-gnu`; `OK`. The release-tree executable run directly (`LD_LIBRARY_PATH=_rocm_sdk_core/lib`) gave the same 0.1337836914 and byte-identical `test_error.tsv`, so the 25-target build matches the gfx942-only dev build.
+- How close this host is to "driver only": no `/opt/rocm`, nothing ROCm on `ld.so.conf` or `LD_LIBRARY_PATH`, the image's ROCm 10.1 Python env and this job's venv on no search path. But Ubuntu's own `libhsa-runtime64.so.1`, `libamdhip64.so.5` and `libamd_comgr.so.2` are in `/lib/x86_64-linux-gnu` (ldconfig). The `LD_DEBUG` list shows the archive's `libhsa-runtime64.so.1` won over the system one of the same soname (the bundled libamdhip64's `$ORIGIN` RUNPATH is searched first). A clean driver-only container run is still owed and can be done where the manylinux container is set up.
+
+### Wheels: install and GPU smoke, every Python (item 2)
+Each wheel installed in a clean venv `$FLEET_VENV/testenvs/<v>` with `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (pulled `rocm`/`rocm-sdk-core` 10.2.0); `PYTHONPATH`/`LD_LIBRARY_PATH` unset, cwd `/tmp`, `python -I agent_space/wsmoke/smoke.py` (the numpy `default_rng(42)` 4000/1000 set): on 3.10, 3.11, 3.12, 3.13 and 3.14 alike: `__version__` `1.2.10+rocm10.2`, `get_gpu_device_count()` 1, GPU best Logloss 0.13393360900878906 twice with identical predictions (acc 0.952), CPU 0.14244859098014784 (acc 0.949), `libamdhip64.so.7` mapped from that venv's `_rocm_sdk_core/lib`, `import catboost.hnsw` OK. Same numbers as last round's cp310 wheel.
+
+### Python package GPU suite (cp310 wheel, serial, MI300X)
+Invocation as last round (scratch dir with `gpu/conftest.py`, `gpu/canondata`, `medium/test.py`; comparison tools built in `build_rel`), no `-n`: 833 s, `8 failed, 374 passed, 688 skipped, 19 xfailed` (1089). The 8:
+- 6 numba.cuda tests (test_custom_gpu_objective_metric, test_custom_gpu_eval_metric, test_eval_metric_correct_selection x4): `ModuleNotFoundError: numba`. Known limitation (item 4), now documented.
+- test_shap_feature_multiclass_probability[GPU] (`assert 0.703...`): upstream behavior (item 5).
+- test_grid_search_complex_params[GPU]: `No module named 'traitlets'`, a test-environment gap; after installing ipywidgets in the testenv, `-k test_grid_search_complex_params`: 1 passed.
+So 375 pass and no failure is attributable to the port.
+
+### Items 4, 5, 6
+- 4: `python-installation-method-pip-install.md` ROCm note: Python 3.10 to 3.14, versions named by ROCm release (`1.2.10+rocm10.2`), the install line uses `<version>+rocm<ROCm version>`, and a sentence that `numba.cuda` objectives and metrics are not available with these wheels. `cli-installation-binaries.md` gets an AMD note about the archive. `build-native-artifacts.md` HIP section names the release script.
+- 5: nothing to port; recorded above under the suite.
+- 6: registered `catboost-devline-isnan-long-double` (`deferred.py add other --project catboost-1.2`) naming 712d94ff and that the dev line never built `catboost-cuda-ctrs-ut`.
+
+### What the manylinux_2_28 container build needs (item 3, host step remaining)
+Run the same script inside a manylinux_2_28 x86_64 image (glibc 2.28, AlmaLinux 8 base) on a host with a container runtime (this one has none) and a GPU for `smoke`:
+1. Inside: TheRock `rocm[libraries,devel]==<X.Y>.*` plus every `rocm-sdk-device-<target>` of `dist_amdgpu_targets` into one venv (about 25 GB with all 25 device packages); the SDK's own clang is the compiler, so the image's gcc-toolset only matters for the C runtime headers/libs it links against (glibc 2.28 there, which is the point).
+2. The image's `/opt/python/cp310-cp310` ... `cp314-cp314` as the Pythons, each with numpy <3, cython ~=3.0.10, setuptools >=70.1,<83, wheel, cmake >=3.24,<4, conan 2, jupyterlab >=3.0.6,<3.6; plus ninja, a JDK (Spark configure), node and yarn (widget), auditwheel and pyelftools.
+3. Conan: ROCm 10.2's clang reports 24, which conan 2.35 does not know: `settings_user.yml` with `compiler: clang: version: ["24"]`.
+4. `configure`, `ninja ... _catboost _hnsw catboost/app/catboost`, the widget once, `wheels` and `cli` with the default plat-name (manylinux_2_28_x86_64), then `check` (must pass at 2_28) and `smoke` on a GPU (outside the container is fine, which is also the clean driver-only run).
+5. Unknown until tried: whether TheRock's clang with the image's older libstdc++ headers builds catboost's host code (catboost uses its bundled libc++ for most of it, `contrib/libs/cxxsupp`), and whether the symbol check then passes for GLIBCXX (needs <= 3.4.24 for 2_28; this host's build needs 3.4.22 at most, so likely).
+
+### Not done this round, and why
+- Windows wheels and the Windows archive: Linux host; the Windows round extends `cli` for `catboost.exe` + DLLs and must show the bundled `amdhip64_7.dll` is the one loaded.
+- CUDA no-regression compile with nvcc (mi355 host): still owed before the line goes to jeff. This round's CMake changes sit inside `if (HAVE_HIP)` (cuda.cmake HIP branch, and the root block guarded by `HAVE_HIP`); setup.py/`__init__.py` change behavior only when the marker exists.
+- GPU unit-test suites (cuda_util-ut etc.) not re-run: no GPU source changed; the link-flag change affects only RUNPATH (the release-tree executable reproduces the dev e2e result byte for byte). The validator runs them.
+- CPU-only build of this branch not re-checked this round.
+
+## Lesson for cuda-to-rocm: ROCm clang's own RUNPATH entries leak the build path, and build tools may depend on them
+
+Reference file: `references/build-headers-macros.md` (or the Linux packaging section of `linux-host-setup.md`). ROCm's clang driver adds its compiler-runtime directories, and for a `--hip-link` (CMake's `hip::device`) the ROCm `lib` directory, as DT_RUNPATH on every binary it links; `CMAKE_SKIP_BUILD_RPATH` does not touch them, so a wheel's extension names the build machine's absolute SDK paths. `-fno-rtlib-add-rpath` at link time removes them all. Do not apply it to every link blindly: an executable that is built and run during the build (a code generator) and that links the HIP runtime may find `libamdhip64` only through those entries, and fails with exit 127 once they are gone. Put the flag on the shared/module linker flags and on the shipped executables only. For a shipped executable that bundles the HIP runtime, set `INSTALL_RPATH $ORIGIN/lib` with `BUILD_WITH_INSTALL_RPATH ON` on that target; a `$ORIGIN` passed through `CMAKE_EXE_LINKER_FLAGS` with the Ninja generator is expanded by ninja as a variable and disappears. TheRock's SDK libraries carry `$ORIGIN` and `$ORIGIN/rocm_sysdeps/lib` RUNPATHs, so bundling them with that relative layout under `lib/` resolves their own dependencies; `libhsa-amd-aqlprofile64.so.1` is opened with dlopen and must be bundled explicitly. (catboost-1.2)
