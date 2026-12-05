@@ -161,5 +161,26 @@ class Arguments(unittest.TestCase):
                                   {"apply": False, "only": None}])
 
 
+class NewerPatchTags(unittest.TestCase):
+    """A release line following a fixed upstream tag notices patch releases in
+    the same series, and only those."""
+
+    TAGS = "".join(f"{'0' * 40}\trefs/tags/{t}\n" for t in (
+        "v0.18.0", "v0.19.0", "v0.19.1", "v0.19.10", "v0.20.0", "0.19.2", "v0.19.1-rc1"))
+
+    def run_tags(self, tag):
+        res = mock.Mock(returncode=0, stdout=self.TAGS)
+        with mock.patch.object(upstream, "_run", return_value=res):
+            return upstream.newer_patch_tags({"upstream_tag": tag,
+                                              "upstream_url": "https://x.invalid/r"})
+
+    def test_same_series_newer_only_highest_first(self):
+        self.assertEqual(self.run_tags("v0.19.0"), ["v0.19.10", "v0.19.1"])
+        self.assertEqual(self.run_tags("v0.19.10"), [])
+
+    def test_a_branch_line_has_none(self):
+        self.assertEqual(upstream.newer_patch_tags({"fork_default_branch": "x"}), [])
+
+
 if __name__ == "__main__":
     unittest.main()
