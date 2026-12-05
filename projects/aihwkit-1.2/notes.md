@@ -142,7 +142,7 @@ Not built: the Windows commit (no Windows host here). The `-fuse-ld=lld-link` ed
 Build, one worktree per Python, four in parallel (`-j32` each):
 
 ```
-USE_HIP=ON USE_CUDA=0 AIHWKIT_ROCM_VERSION=10.2.0 python setup.py bdist_wheel -- \
+USE_HIP=ON USE_CUDA=0 python setup.py bdist_wheel -- \
   -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES="$ARCHS" \
   -DCMAKE_HIP_FLAGS="--offload-compress --offload-jobs=16" \
   -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R \
@@ -159,6 +159,8 @@ USE_HIP=ON USE_CUDA=0 AIHWKIT_ROCM_VERSION=10.2.0 python setup.py bdist_wheel --
 | aihwkit-1.2.0+rocm10.2.0-cp312-cp312-linux_x86_64.whl | 28201721 | 272ee83926d34aeee784c9d40ee164f931c5b4d0edcec4379f8408f6ffaf75c8 |
 | aihwkit-1.2.0+rocm10.2.0-cp313-cp313-linux_x86_64.whl | 28199662 | 0a189494c81b1fba0e343f837f6c0259592be5926191d58f49be2a9a748ce0af |
 | aihwkit-1.2.0+rocm10.2.0-cp314-cp314-linux_x86_64.whl | 28200786 | 506794af51c4f64f8c012e02c3fb34184ff436f7964d32721c9bce54686a5b23 |
+
+(Names as built at 7988f7b with the old `AIHWKIT_ROCM_VERSION=10.2.0`. From 6fc9d09 on the same build produces `aihwkit-1.2.0+rocm10.2.amd0-cp31X-...`; see Porting round 3.)
 
 These are job-venv evidence, not release assets (the release builds in the container). Checks on each: METADATA `Version: 1.2.0+rocm10.2.0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`, WHEEL `Tag: cp31X-cp31X-linux_x86_64`; one `rpu_base.cpython-31X-x86_64-linux-gnu.so` (about 36 MB), no ROCm, torch or OpenBLAS library in the wheel. `llvm-objdump --offloading` on the cp312 `rpu_base`: all 25 targets (wave64 gfx908/90a/942/950 and wave32 gfx10xx/11xx/12xx), compressed bundles (`CCOB`). NEEDED: libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0, libstdc++/libm/libgcc_s/libc. `auditwheel show`: `linux_x86_64`; highest symbol versions GLIBC_2.38, GLIBCXX_3.4.29 (Ubuntu 24.04 build host), so this build cannot carry a manylinux tag.
 
@@ -179,12 +181,12 @@ The cp314 failure: `ChoppedTransferCompoundTest_LinearCuda_FloatingPoint_NoBias:
 
 - Image `quay.io/pypa/manylinux_2_28_x86_64`, CPython 3.11-3.14 from `/opt/python`.
 - Per Python, from TheRock: `rocm[libraries,devel]==10.2.0`, `torch==2.15.0+rocm10.2.0` (no device extra needed to build), `torchvision==0.29.2+rocm10.2.0`; from PyPI: `scikit-build==0.18.1` (1.0 breaks the `--` argument passthrough), `setuptools>=77`, `wheel`, `pybind11>=3.0.1`, `cmake>=4.2.1`, `ninja`, `mypy` (POST_BUILD stubgen), `numpy`. Build with `--no-build-isolation` semantics (setup.py bdist_wheel as above) so the build sees TheRock's torch, not PyPI's.
-- Environment: `USE_HIP=ON USE_CUDA=0 AIHWKIT_ROCM_VERSION=10.2.0`, no `VIRTUAL_ENV`, no `TORCH_VERSION_SPECIFIER` (the default pins the build's torch); the cmake arguments above, with `R=$(rocm-sdk path --root)` and `TORCH_CMAKE=$(python -c 'import torch;print(torch.utils.cmake_prefix_path)')`. OpenBLAS comes from the SDK (`librocm-openblas.so`), so no `yum install openblas-devel`.
+- Environment: `USE_HIP=ON USE_CUDA=0` (since 6fc9d09 the label and ROCm pin come from the installed `rocm` package; `AIHWKIT_ROCM_VERSION` no longer exists), no `VIRTUAL_ENV`, no `TORCH_VERSION_SPECIFIER` (the default pins the build's torch); the cmake arguments above, with `R=$(rocm-sdk path --root)` and `TORCH_CMAKE=$(python -c 'import torch;print(torch.utils.cmake_prefix_path)')`. OpenBLAS comes from the SDK (`librocm-openblas.so`), so no `yum install openblas-devel`.
 - Compiler: the SDK's clang for HIP; host C/C++ from gcc-toolset (as warp-1.14's container build). The C++ standard is detected from torch's headers (C++20 for torch 2.15).
 - Repair: `auditwheel repair --exclude libtorch_python.so --exclude libamdhip64.so.7 --exclude libhipblas.so.3 --exclude libhiprand.so.1 --exclude librocrand.so.1 --exclude librocm-openblas.so.0` (all provided at run time by torch and `rocm[libraries]`, which the wheel requires; vendoring them is ruled out), then check `auditwheel show` reports manylinux_2_28 and `objdump -T ... | grep GLIBC_` tops out at or below 2.28.
 - RUNPATH: rpu_base carries `$ORIGIN` plus three build-host paths into `_rocm_sdk_devel` (TheRock's clang config passes `-frtlib-add-rpath`, which with `--hip-link` adds the HIP runtime and resource directories). They do not exist on user machines and loading does not use them (preload above), but they leak the build path; auditwheel repair rewrites RUNPATH. Adding `-fno-rtlib-add-rpath` to the release link is the alternative if repair is not used.
 - The wheel also installs `aihwkit-1.2.0+rocm10.2.0.data/data/cmake/Modules/FindOpenBLAS.cmake` (skbuild's CMake install tree); this is upstream's packaging, unchanged here.
-- Asset names in the docs (c0083d1) assume tag `v1.2.0+rocm10.2.0` and `...-cp31X-cp31X-manylinux_2_28_x86_64.whl` / `...-win_amd64.whl`; they must match the GitHub Release.
+- Asset names: since 17e8a3c the docs name no asset, tag or ROCm release; the release notes carry the exact commands. Wheels are `aihwkit-1.2.0+rocm<X.Y>.amd<rev>-cp31X-cp31X-manylinux_2_28_x86_64.whl` / `...-win_amd64.whl` (first release `+rocm10.2.amd0`), tag `v1.2.0-amd0`.
 - Expected build time: about 20 min per wheel at `-j32 --offload-jobs=16` with four in parallel; the device code is the same for every Python, so building RPU_GPU once and relinking per Python is possible if that matters.
 
 ### Windows (later, on the Windows host)
@@ -257,3 +259,48 @@ With the ruling's label `+rocm<X.Y>` and the revision only in the tag, a respin 
 ### Lesson check
 
 `## Lesson for cuda-to-rocm: scikit-build replaces a custom distclass`: verified against scikit-build 0.18.1's `setuptools_wrap.py`. Line 771 sets `kw["distclass"] = BinaryDistribution`, and line 434 keeps a user `egg_info` (`cmdclass.get("egg_info", ...)`). Accurate. The moat-porting lesson matches the recorded traps.
+
+## Porting round 3, 2026-12-05 (porter, linux-gfx90a, fleet job, headless)
+
+Answers "Review 2026-12-05" under jeff's "Release ruling 2026-12-04". The reviewer's question (should the label carry the revision) is answered by that ruling: yes, `+rocm<X.Y>.amd<rev>`. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=0. Fresh job venv: `uv venv -p 3.12` build venv `b312` (same package set as round 2) and test venv `t312` (only `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, pytest, parameterized, pip) under `$FLEET_VENV/py`.
+
+### Commits on `release/1.2.0.amd0` (pushed c0083d1..17e8a3c; head_sha 17e8a3c)
+
+| Commit | What |
+|---|---|
+| `6fc9d09` [ROCm] Stamp the wheel's ROCm label from the ROCm the build uses | Finding 1. `HIP_BUILD` = `-DUSE_HIP=<v>` from argv if given (also `-DUSE_HIP:BOOL=`), else env `USE_HIP`, read at import because scikit-build strips the CMake args from `sys.argv` before `egg_info` runs (first version read it in `egg_info` and missed `-- -DUSE_HIP=ON`). ROCm X.Y from `metadata.version("rocm")`, else `$ROCM_PATH/.info/version` (default `/opt/rocm`; the TheRock SDK root's `.info/version` also reads `10.2.0`); RuntimeError if neither. Label `+rocm<X.Y>.amd<ROCM_REVISION>`, `ROCM_REVISION = 0` constant in setup.py. `rocm[libraries]>=X.Y,<X.(Y+1)` only when the version came from the `rocm` package (a system-ROCm build links system libraries). `AIHWKIT_ROCM_VERSION` removed; `AIHWKIT_CUDA_VERSION` with a HIP build is a ValueError. Body carries the one-line correction about c114b4a/abb1d7b. |
+| `17e8a3c` [ROCm] Describe the ROCm wheels without naming one ROCm release | Finding 2. README "Prebuilt ROCm wheels" and install.rst "AMD GPUs (ROCm)" describe the scheme (one wheel set per ROCm minor, `<version>+rocm<X.Y>.amd<revision>`, exact torch requirement named in the release notes, `device-gfx<target>` extra, install by URL with the ROCm package index as extra index) and point to the release notes for exact commands. No ROCm version, torch build, index URL, Python list, tag or asset name. Kept the `hipErrorInvalidKernelFile` and PyPI-CPU-wheel warnings. |
+
+Not changed: the README "Building from source" text and its validation table (ROCm 7.2.1 / 7.14, `git clone -b moat-port`) are upstream's own text at v1.2.0 (`git show mirror-v1.2:README.md`, lines 220-264), not the port's. No archives are built for this line (wheels only, no ROCm bundled), so the license-bundling rule does not apply.
+
+### Checks
+
+- `egg_info` metadata (b312 venv, rocm 10.2.0): no HIP setting -> `1.2.0`, bare `torch`; `USE_HIP=ON` -> `1.2.0+rocm10.2.amd0`, `torch==2.15.0+rocm10.2.0`, `rocm[libraries]<10.3,>=10.2`; `-- -DUSE_HIP:BOOL=ON` alone -> same as env; `USE_HIP=ON ... -- -DUSE_HIP=OFF` -> `1.2.0`. With no HIP setting PKG-INFO and requires.txt are byte-identical to c0083d1 (`cmp`). `USE_HIP=ON AIHWKIT_CUDA_VERSION=12 setup.py --version` -> ValueError. System-ROCm fallback (functions exec'd with `metadata.version("rocm")` raising): `ROCM_PATH` with `.info/version` = `7.2.1-81` -> `1.2.0+rocm7.2.amd0`, torch pin only; missing path -> RuntimeError naming it.
+- `pycodestyle setup.py`, `pylint --rcfile=.pylintrc setup.py` (10.00), `mypy setup.py`: clean. `python3 utils/jargon.py --port aihwkit-1.2`: clean at 17e8a3c. Fork clone `status --porcelain` empty.
+
+### Test wheel (gfx90a only) and GPU run at 17e8a3c
+
+Worktree at 17e8a3c (`agent_space/wt-aihwkit`), `utils/timeit.sh aihwkit-1.2 compile -- bash agent_space/build_wheel.sh`:
+
+```
+USE_HIP=ON USE_CUDA=0 python setup.py bdist_wheel -- \
+  -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_HIP_FLAGS=--offload-compress \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release -- -j64
+```
+
+Result `aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-linux_x86_64.whl` (9429860 bytes, sha256 457e03ee9405a102daafc47ce1c9d9cdb79445e62d191065555c3839f6e10bb7): METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`; no `Unknown distribution option` warning in the log. Installed by path into the clean `t312` venv with plain pip and `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (resolved rocm, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-gfx90a 10.2.0). `python -I`: aihwkit from `t312/.../site-packages`, `cuda.is_compiled()` True.
+
+GPU tests, tests from the worktree (no in-tree `.so`, no PYTHONPATH), `ulimit -c 0`, `agent_space/test_wheel.sh` under `utils/timeit.sh aihwkit-1.2 test`:
+
+| Group | Result |
+|---|---|
+| specific + simulator + bindings | 577 passed, 60 skipped |
+| torch + inference | 406 passed, 55 skipped |
+| layers_linear + layers_convolution | 566 passed, 216 skipped |
+| analog_ctx | 179 passed, 29 skipped, 127 subtests passed |
+
+Identical to round 2's wheel counts. The all-target cp311-cp314 release wheels were not rebuilt this round (only setup.py metadata and docs changed; the device code and link are unchanged); the release build happens in the manylinux container anyway.
+
+Stage: `ported` at 17e8a3c.
