@@ -25,3 +25,5 @@
 {"kind":"phase","ts":"2026-12-05T03:40:31Z","phase":"compile","seconds":0.001,"exit":127,"cmd":"./deploy_linux_hip.bash"}
 {"kind":"phase","ts":"2026-12-05T03:40:59Z","phase":"compile","seconds":22.025,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261204-193209-r3-mumax3-3-12/moat/projects/mumax3-3.12/src/deploy && ./deploy_linux_hip.bash"}
 {"kind":"phase","ts":"2026-12-05T03:41:33Z","phase":"compile","seconds":15.425,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261204-193209-r3-mumax3-3-12/moat/projects/mumax3-3.12/src/deploy && ./deploy_linux_hip.bash"}
+{"kind":"session","ts":"2026-12-05T04:10:35Z","epoch":1796443835.812094,"event":"start","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-05T04:12:32Z","epoch":1796443952.894447,"event":"end","platform":"linux-gfx1100"}
