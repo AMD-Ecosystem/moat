@@ -562,3 +562,50 @@ $W/sdk/bin/python ci/build_rocm_release.py check --plat-name manylinux_2_28_x86_
 for f in $W/artifacts/*; do echo "== $(basename $f) $(stat -c %s $f) $(sha256sum $f | cut -c1-64)"; done
 log "done"
 ```
+
+## CUDA no-regression compile at 21490ef6 (job-local nvcc 12.8, 2026-12-05)
+
+Evidence job on the mi300b fleet host (no NVIDIA GPU; compile and link only), not a pipeline role: no lock taken, no stage or platform state changed. Head `21490ef6` (`release/1.2.10.amd0`) and baseline `b1bd2a6d` (`mirror-v1.2` tip = `v1.2.10`) in separate clones `<job>/head` and `<job>/base`, built with the same toolchain, flags and dependency versions, one shared `CONAN_HOME`.
+
+**Verdict: no CUDA-path regression at 21490ef6.** Configure, compile and link results are identical between head and baseline; the only compile errors (ambiguous `pow`) are in both trees, pre-existing upstream code that upstream fixed after the tag. No warning is new at the head.
+
+### Toolchain (all under the job directory)
+- CUDA 12.8.1 (nvcc V12.8.93): `sh cuda_12.8.1_570.124.06_linux.run --silent --toolkit --toolkitpath=<job>/cuda --no-man-page --override --no-drm --no-opengl-libs --tmpdir=<job>/tmp`. **Trap:** with `/usr/local` writable by the job user, the runfile also creates `/usr/local/cuda -> <toolkitpath>` despite `--toolkitpath`; it was deleted within about a minute, but any job-local CUDA runfile install must check for and remove that symlink at once (CMake's CUDA auto-detection looks there).
+- Host compiler: this image has no clang and no lld, and the LLVM 18.1.8 release tarball needs `libtinfo.so.5` (absent; a `.so.6` symlink fails on `NCURSES_TINFO_5.0.19991023`). Used conda-forge `clang=18.1.8 clangxx lld llvm-tools` via a job-local micromamba into `<job>/clang18` (it brings its own gcc 16.2 runtime and a glibc sysroot). Upstream's toolchain names `clang-14` as nvcc's host compiler; clang 18 is inside nvcc 12.8's supported range.
+- `<job>/scripts/cuda-clang18.toolchain`: upstream `build/toolchains/clang.toolchain` with absolute paths (C/CXX = clang 18, `CMAKE_CUDA_HOST_COMPILER` = clang-18, `CMAKE_CUDA_COMPILER` = job nvcc, `-fuse-ld=lld`, same `CMAKE_CUDA_FLAGS_INIT` and `NVCC_PREPEND_FLAGS`).
+- conan 2.35.0, cython 3.0.12 in `$FLEET_VENV`; cmake 3.31.6, ninja 1.13.0. JDK through conan's recipe: `conan install --tool-requires=openjdk/21.0.2 -g VirtualBuildEnv --output-folder=<job>/jdk --build=missing`, then `source <job>/jdk/conanbuild.sh` before configure.
+- Python: Ubuntu's `/usr/include/python3.11/pyconfig.h` includes `<x86_64-linux-gnu/python3.11/pyconfig.h>`, which conda's sysroot clang cannot find (`_hnsw` failed in both trees on that), and FindPython3 does not find the multiarch `libpython`. Used uv's python-build-standalone CPython 3.11.17 (`uv python install --no-bin`, `UV_PYTHON_INSTALL_DIR=<job>/pythons`) with a venv `<job>/py311` (numpy 2.4.6, cython 3.0.12, setuptools <83, wheel).
+
+### Commands (`T` = head or base, `S=<job>/$T`, `B=<job>/build-$T`; env `CONAN_HOME=<job>/conan_home`, `CC`/`CXX` = clang 18, `PATH=<job>/cuda/bin:$FLEET_VENV/bin:$PATH`, `PYTHONPATH` and `LD_LIBRARY_PATH` unset)
+```
+cmake -G Ninja -S $S -B $B -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE=<job>/scripts/cuda-clang18.toolchain \
+  -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$S/cmake/conan_provider.cmake -DCMAKE_POSITION_INDEPENDENT_CODE=On \
+  -DHAVE_CUDA=yes -DCUDAToolkit_ROOT=<job>/cuda -DCMAKE_CUDA_RUNTIME_LIBRARY=Static -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DPython3_ROOT_DIR=<job>/pythons/cpython-3.11.17-linux-x86_64-gnu -DPython3_EXECUTABLE=<job>/py311/bin/python \
+  -DPython3_NumPy_INCLUDE_DIR=<numpy include> -DCython_ROOT=<job>/py311/bin
+ninja -C $B -j24 -k 0 _catboost _hnsw catboost catboost-cuda-cuda_util-ut
+```
+(The two configures must run one after the other: run concurrently on one `CONAN_HOME`, the second failed with `Reference 'openssl/3.0.15#...' already exists`.)
+
+### Results
+| Step | head 21490ef6 | baseline v1.2.10 |
+|---|---|---|
+| configure | OK | OK |
+| configure log | identical to baseline apart from line numbers in the `CMakeLists.txt`/`cuda.cmake` warning backtraces (CMP0104 deprecation; FindCUDAToolkit "Could not find librt"; Cython version-range dev warning) | |
+| build pass 1 (unmodified), 24 jobs, 244 s | 4633/4680, 3 FAILED | 4633/4680, the same 3 FAILED |
+| build pass 2 (upstream 5f87627a applied locally to both), 109 s | exit 0: all four targets linked | exit 0: all four targets linked |
+
+Pass 1 failures, identical in both trees: `catboost/cuda/targets/kernel/dcg.cu` (`dcg.cu(56): error: more than one instance of overloaded function "pow" matches the argument list ... (const float, unsigned long)`, between `libcxxcuda11/include/math_cuda.h:853` and CUDA 12.8 `crt/math_functions.h:5351`), and `methods/kernel/pointwise_scores.cu` and `methods/greedy_subsets_searcher/kernel/compute_scores.cu`, both through `methods/kernel/score_calcers.cuh(55)` (same ambiguity). These files are in their `v1.2.10` form at the head too, and upstream fixed them after the tag in 5f87627a43 ("Compatibility with newer CUDA versions. #2755": `static_cast<double>` on the `pow` arguments in `dcg.cu` and `score_calcers.cuh`, plus a libcu++ `<cuda/functional>` include in `reduce.cu`). `reduce.cu` compiled in pass 1 in both trees, so under CUDA 12.8 only the two `pow` hunks are needed. Upstream documents CUDA 11.8 as the default (12.3+ "in progress"), so with 11.8 the tag likely builds as is; not tried.
+
+Pass 2 artifacts (same sizes in both trees): `catboost/python-package/catboost/lib_catboost.so` (`_catboost`) 94267792 bytes, `library/python/hnsw/hnsw/lib_hnsw.so` (`_hnsw`) 3234736, `catboost/app/catboost` 105218112 (NEEDED only libc, libm, ld-linux; cudart static; 76 sm_80 cubins), `catboost-cuda-cuda_util-ut` 44787376. `catboost --version` reports the right commit in each tree.
+
+Device code: for all 82 `.cu.o` objects, `cuobjdump -sass` is identical between head and baseline once the source path is normalized; the four objects that differ raw differ only in the embedded source-path `identifier` (evaluator.cu, kernel.cu, kernel_helpers.cu) or in nvcc's path-derived anonymous-namespace hash in mangled names (scan.cu, a file the port does not touch).
+
+Warnings (pass 1 plus pass 2, `warning:`/`warning #` diagnostics, paths and line numbers normalized): head 73 (11 distinct), baseline 127 (14 distinct). **None is new at the head.** The head lacks 54 baseline `warning #174-D: expression has no effect` in `compute_hist_loop_one_stat.cuh`, `compute_hist_loop_two_stats.cuh` and `hist_2_one_byte_base.cuh` (nvcc parsing `hist.AddPoints<N>(...)` as comparisons), which the port's `hist.template AddPoints<N>` disambiguator (ba4decd4) removes; the SASS is unchanged. The rest is shared: `#20012-D` defaulted `__host__ __device__` constructors in `score_calcers.cuh`, `MFD_CLOEXEC` redefinition, `#541-D` on `libc_compat/string.h` against the sysroot.
+
+### setup.py version for a CUDA build
+`python setup.py bdist_wheel --dist-dir <job>/dist-$T --with-hnsw --no-widget --prebuilt-extensions-build-root-dir=$B` (py311): both give `catboost-1.2.10-cp311-cp311-linux_x86_64.whl`, METADATA `Version: 1.2.10`, no `rocm` requirement, METADATA byte-identical between head and baseline. No `_rocm_build.txt` in `build-head` or in the head wheel; the head wheel's only extra file is `catboost/_rocm_revision.py`. Each wheel in a fresh uv venv (`python -I`, cwd `/tmp`): `__version__` 1.2.10, `get_gpu_device_count()` 0 (after `Error 35 ... ignored`, no NVIDIA driver here), CPU fit accuracy 0.9935, `import catboost.hnsw` OK, GPU fit raises `CUDA error 35`; head and baseline identical, so the head's HIP-runtime loader in `__init__.py` stays inactive in a CUDA build.
+
+### Proposed fix (nothing pushed; jeff's call)
+No port regression to fix. To make this release line build with CUDA 12.8 as well, the line could carry the two `pow` hunks of upstream 5f87627a43 (`dcg.cu:56`, `score_calcers.cuh:55`) as a backport without the `[ROCm]` prefix; the HIP build compiles both forms (Porting 2026-12-04, release commit 5 was dropped as unneeded for HIP). Applied locally, both trees then build and link all four targets with no new error or warning. The local diffs are in `<job>/logs/local-5f87627a-{head,base}.diff`; the clones were reset afterwards.
