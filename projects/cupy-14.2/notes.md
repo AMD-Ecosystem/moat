@@ -20,3 +20,11 @@ plan.md and surface.json written against tag `v14.2.0` (`dc1552a32`). The fork c
 - cupy/cupy#10467: OPEN, mergeStateStatus BLOCKED, head `a6e01258f`, last activity 2026-11-20 (jeffdaily). ROCm/cupy has no releases. v14.2.0 is the newest v14 tag.
 
 Six open questions for jeff are in plan.md (hosting on ROCm/cupy, where the release-tools patch lives, whether the wheel requires devel, target fallout, 3.14t, dev-line parity).
+
+## Release ruling 2026-12-04: tags and versions carry no ROCm version
+
+jeff, 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never by itself cuts a new release. For this line:
+- The tag format is `v{version}+rocm.{rev}` (re-recorded with `set-delivery`; it replaces the earlier `v{version}+rocm10.2.{rev}`).
+- No ROCm version in the source. Keep upstream's version string in the tree; stamp the wheel's local version label (`+rocm<X.Y>`, e.g. `+rocm10.2`) and the ROCm requirement pin (`rocm...>=X.Y,<X.(Y+1)`) at build time from the ROCm actually used, and never make the build refuse a ROCm that differs from a hard-coded label. ROCm-specific package names (`cvcuda-rocm10.2`, `cupy-rocm-10-2`) and archive names are likewise derived at build time, so each ROCm's assets get distinct names and can sit side by side on one release.
+- When a new ROCm minor comes out: validate the released commit on it; on a pass, build that ROCm's assets from the same commit and attach them to the existing release after jeff approves the exact files (`upstream.py --release-assets`, names and sha256 listed in the review PR body); on a fail, a sync-style fix round tags the next revision (`+rocm.1`).
+- Record per platform whether the binary is coupled to the ROCm minor (Warp's Windows DLL imports `hiprtc0717.dll` by name, so Windows needs a rebuild per minor; Linux imports only major-version sonames).

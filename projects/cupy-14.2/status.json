@@ -8,7 +8,7 @@
   "ext_type": "setuptools-cuda",
   "stage": "porting",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-04T23:40:50Z",
+  "updated_at": "2026-12-05T01:02:26Z",
   "head_sha": null,
   "depends_on": [],
   "porting": {
@@ -68,9 +68,9 @@
   "delivery": {
     "mode": "fork-release",
     "by": "jeffdaily",
-    "at": "2026-12-04T21:41:41Z",
-    "tag_format": "v{version}+rocm10.2.{rev}",
-    "reason": "release line ruled by jeff 2026-12-04 (ROCm wheel hosting program)"
+    "at": "2026-12-05T01:02:26Z",
+    "tag_format": "v{version}+rocm.{rev}",
+    "reason": "jeff 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never cuts a release by itself (confirmed for this line in the release-line session)"
   },
   "fork_branch": "release/14.2.0.amd0",
   "fork_branch_ruling": {
