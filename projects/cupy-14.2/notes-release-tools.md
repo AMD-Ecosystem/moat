@@ -1,0 +1,334 @@
+# cupy-14.2: cupy-release-tools changes for the ROCm 10.2 wheels
+
+Where these changes live is open question 2 in plan.md. The plan's default is taken: a patch against cupy/cupy-release-tools tag `v14.2.0` (`61a014b`, branch `v14`), kept here and applied to a fresh clone at build time. Nothing new is created on GitHub.
+
+## Apply
+
+```bash
+git clone -b v14.2.0 https://github.com/cupy/cupy-release-tools.git crt
+cd crt
+# write the patch below to ../crt-rocm-10.2.patch, then:
+git apply ../crt-rocm-10.2.patch
+```
+
+## What it changes
+
+- `dist_config.py`: a `rocm-10.2` entry in `WHEEL_LINUX_CONFIGS`. The package name `cupy-rocm-10-2` is set here and nowhere else in the build: `dist.py`/`native_build.py` rename `project.name` in the copied tree's `pyproject.toml` to it, so changing the name (jeff's open choice between `cupy-rocm-10-2` and `amd-cupy`) is this one line, plus the CuPy docs line in `docs/source/install.rst` and the README of the release. CuPy's duplicate-installation check already knows both names (`amd-cupy` was in upstream's list at the tag; `cupy-rocm-10-2` is added by the release commit). Base image `quay.io/pypa/manylinux_2_28_x86_64`, builder `Dockerfile.rocm-sdk`, `platform_tag` `manylinux_2_28` (a new optional config key), no preloads, no system packages. A `WHEEL_LONG_DESCRIPTION_ROCM_SDK` text says the wheel installs the ROCm Python packages.
+- `dist_utils.wheel_linux_platform_tag`: takes the manylinux tag (default `manylinux2014`, unchanged for every other config).
+- `dist.py`: picks the long description and the manylinux tag from the config. Nothing else in the Docker flow changes.
+- `builder/build-wrapper`: when there is no `/opt/rocm`, uses `ROCM_SDK_ROOT` or `/opt/rocm-sdk` (realpath, so the CuPy build recognizes the packages' `_rocm_sdk_devel` root and adds the `rocm[libraries,device]` dependency and the `_rocm_sdk.json` record), adds `--offload-compress` through `HIPCC_COMPILE_FLAGS_APPEND`, and defaults `CUPY_NUM_BUILD_JOBS` to the number of physical cores instead of 4 (an explicit value wins).
+- `builder/Dockerfile.rocm-sdk` (new): upstream's builder image steps (pyenv Pythons, pinned build requirements), plus `rocm[libraries,devel]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` in its own venv `/opt/rocm-sdk-venv`, expanded with `rocm-sdk init` and linked as `/opt/rocm-sdk`.
+- `native_build.py` (new): the same steps as `dist.py --target wheel-linux` without Docker, for a host that already is the build environment (the manylinux_2_28 container, or a fleet job): fresh copy of the source per wheel, project renamed, `description.rst` and `_wheel.json` written, `build-wrapper <python> -m build --no-isolation --wheel` with `CUPY_INSTALL_NO_RPATH=1`, `CUPY_INSTALL_WHEEL_METADATA` and `CUPY_INSTALL_LONG_DESCRIPTION`, and the wheel renamed to the config's tag. It needs `HCC_AMDGPU_TARGET` and `ROCM_SDK_ROOT`, and a Python with the pinned build requirements plus `build`, `tomli` and `tomli_w`.
+
+Usage (one wheel; repeat per Python, each from the same clean source clone):
+
+```bash
+export ROCM_SDK_ROOT=$(rocm-sdk path --root)      # 10.2.0 devel root
+export HCC_AMDGPU_TARGET=gfx1010,gfx1011,gfx1012,gfx1030,gfx1031,gfx1032,gfx1033,gfx1034,gfx1035,gfx1036,gfx1100,gfx1101,gfx1102,gfx1103,gfx1200,gfx1201,gfx1150,gfx1151,gfx1152,gfx1153,gfx908,gfx90a,gfx942,gfx950,gfx1250
+cd crt && <python3.1X> native_build.py --cuda rocm-10.2 --python 3.1X --python-exe <python3.1X> --source <recursive clone of release/14.2.0.amd0> --output <dir>
+```
+
+With Docker: `HCC_AMDGPU_TARGET=<list> ./dist.py --action build --target wheel-linux --cuda rocm-10.2 --python 3.1X --source <clone> --output <dir>`.
+
+## Windows (not implemented yet; needed for the Windows wheels)
+
+The tag's Windows flow is CUDA-only. A `rocm-10.2` Windows config needs:
+
+- `WHEEL_WINDOWS_CONFIGS['rocm-10.2']` with `kind: 'rocm'` (widen the `Literal['cuda']` in `_WheelWindowsConfig`), `name 'cupy-rocm-10-2'`, empty `libs`/`preloads`, and no `cudart_lib`; replace `check_version` with a HIP runtime check (`hipRuntimeGetVersion` from `amdhip64_7.dll`, expecting 7.17.x for ROCm 10.2).
+- `dist.py build_windows`: for `kind == 'rocm'`, skip `_check_windows_environment`'s cudart lookup, skip `setup_cuda_opt_lib.py` and the `%CUDA_PATH%` install, pass `CUPY_INSTALL_USE_HIP=1`, `ROCM_HOME` (the 10.2 devel root of the build venv) and `HCC_AMDGPU_TARGET` (the 22 Windows targets: the Linux list minus gfx942, gfx950 and gfx1250), set `HIPCC_COMPILE_FLAGS_APPEND=--offload-compress`, and use `WHEEL_LONG_DESCRIPTION_ROCM_SDK`. The rest (fresh tree copy, rename, description, `_wheel.json`, `python -m build --no-isolation --wheel`) is upstream's.
+- Build from an x64 Native Tools prompt (clang-cl from the ROCm tree, as the dev line documents), one Python at a time.
+- Check each wheel: no `amdhip64*.dll` or other ROCm DLL inside, METADATA as on Linux, tag `win_amd64`.
+
+## The patch (against cupy-release-tools v14.2.0)
+
+```diff
+diff --git a/builder/Dockerfile.rocm-sdk b/builder/Dockerfile.rocm-sdk
+new file mode 100644
+index 0000000..2040e25
+--- /dev/null
++++ b/builder/Dockerfile.rocm-sdk
+@@ -0,0 +1,32 @@
++ARG base_image
++FROM ${base_image}
++
++RUN yum -y install gcc gcc-c++ make patch git curl && \
++    yum -y install bzip2-devel openssl-devel readline-devel libffi-devel && \
++    yum clean all
++
++# Install Python.
++ARG python_versions
++RUN git clone https://github.com/pyenv/pyenv.git /opt/pyenv
++ENV PYENV_ROOT=/opt/pyenv
++ENV PATH=${PYENV_ROOT}/shims:${PYENV_ROOT}/bin:${PATH}
++COPY requirements.cupy-build.txt /
++COPY setup_python.sh /
++RUN /setup_python.sh "${python_versions}"
++
++# Install ROCm from the ROCm Python packages (TheRock) into their own
++# environment; build-wrapper points ROCM_HOME at /opt/rocm-sdk.
++ARG rocm_sdk_version=10.2.0
++ARG rocm_sdk_index=https://stable.repo.amd.com/rocm/whl-next/
++RUN /opt/python/cp312-cp312/bin/python -m venv /opt/rocm-sdk-venv && \
++    /opt/rocm-sdk-venv/bin/python -m pip install --no-cache-dir \
++        --index-url "${rocm_sdk_index}" \
++        "rocm[libraries,devel]==${rocm_sdk_version}" && \
++    /opt/rocm-sdk-venv/bin/rocm-sdk init && \
++    ln -s "$(/opt/rocm-sdk-venv/bin/rocm-sdk path --root)" /opt/rocm-sdk
++
++# Add build agent.
++COPY build-wrapper /
++COPY agent.py /
++
++ENTRYPOINT ["/agent.py"]
+diff --git a/builder/build-wrapper b/builder/build-wrapper
+index 8affb0c..118c327 100755
+--- a/builder/build-wrapper
++++ b/builder/build-wrapper
+@@ -4,9 +4,15 @@
+ if [ -d /opt/rocm ]; then
+   export ROCM_HOME="/opt/rocm"
+   export CUPY_INSTALL_USE_HIP=1
++elif [ -n "${ROCM_SDK_ROOT}" ] || [ -e /opt/rocm-sdk ]; then
++  # ROCm Python packages (TheRock), see Dockerfile.rocm-sdk and native_build.py
++  export ROCM_HOME="$(realpath "${ROCM_SDK_ROOT:-/opt/rocm-sdk}")"
++  export CUPY_INSTALL_USE_HIP=1
++  export HIPCC_COMPILE_FLAGS_APPEND="--offload-compress ${HIPCC_COMPILE_FLAGS_APPEND}"
+ fi
+ 
+-export CUPY_NUM_BUILD_JOBS=4
++# One job per physical core.
++export CUPY_NUM_BUILD_JOBS="${CUPY_NUM_BUILD_JOBS:-$(lscpu -p=Core,Socket | grep -v '^#' | sort -u | wc -l)}"
+ export CUPY_NUM_NVCC_THREADS=4
+ 
+ export LDFLAGS="-Wl,--as-needed ${LDFLAGS}"
+diff --git a/dist.py b/dist.py
+index 855f600..f692592 100755
+--- a/dist.py
++++ b/dist.py
+@@ -27,6 +27,7 @@ from dist_config import (
+     WHEEL_LINUX_CONFIGS,
+     WHEEL_LONG_DESCRIPTION_CUDA,
+     WHEEL_LONG_DESCRIPTION_ROCM,
++    WHEEL_LONG_DESCRIPTION_ROCM_SDK,
+     WHEEL_PYTHON_VERSIONS,
+     WHEEL_WINDOWS_CONFIGS,
+ )
+@@ -411,6 +412,11 @@ class Controller:
+                 long_description = WHEEL_LONG_DESCRIPTION_CUDA.format(
+                     version=platform_version,
+                     wheel_suffix=''.join(platform_version.split('.')))
++            elif (kind == 'rocm' and
++                    builder_dockerfile == 'Dockerfile.rocm-sdk'):
++                long_description = WHEEL_LONG_DESCRIPTION_ROCM_SDK.format(
++                    version=platform_version,
++                    wheel_suffix='-'.join(platform_version.split('.')))
+             elif kind == 'rocm':
+                 long_description = WHEEL_LONG_DESCRIPTION_ROCM.format(
+                     version=platform_version)
+@@ -418,12 +424,14 @@ class Controller:
+                 raise AssertionError('Unreachable')
+ 
+             # Rename wheels to manylinux.
++            manylinux_tag = WHEEL_LINUX_CONFIGS[cuda_version].get(
++                'platform_tag', 'manylinux2014')
+             asset_name = wheel_name(
+                 package_name, version, python_version,
+                 wheel_linux_platform_tag(arch, False))
+             asset_dest_name = wheel_name(
+                 package_name, version, python_version,
+-                wheel_linux_platform_tag(arch, True))
++                wheel_linux_platform_tag(arch, True, manylinux_tag))
+         elif target == 'sdist':
+             assert cuda_version is None
+             log(f'Starting sdist build from {source} (version {version})')
+diff --git a/dist_config.py b/dist_config.py
+index 4ce57e8..df1fa11 100644
+--- a/dist_config.py
++++ b/dist_config.py
+@@ -40,6 +40,7 @@ class _WheelLinuxConfig(TypedDict):
+     preloads: list[str]
+     preloads_cuda_version: NotRequired[str]
+     builder_dockerfile: NotRequired[str]
++    platform_tag: NotRequired[str]
+     verify_image: str
+     verify_systems: list[str]
+     system_packages: str
+@@ -169,6 +170,22 @@ WHEEL_LINUX_CONFIGS: dict[str, _WheelLinuxConfig] = {
+         'verify_systems': ['default'],
+         'system_packages': 'rocm-hip-sdk hip-runtime-amd roctracer-dev'
+     },
++    # ROCm 10.2 from the ROCm Python packages (TheRock): the wheel depends on
++    # `rocm[libraries,device]` instead of a system ROCm installation.
++    'rocm-10.2': {
++        'name': 'cupy-rocm-10-2',
++        'kind': 'rocm',
++        'platform_version': '10.2',
++        'image': 'quay.io/pypa/manylinux_2_28_x86_64',
++        'libs': [],
++        'includes': [],
++        'preloads': [],
++        'builder_dockerfile': 'Dockerfile.rocm-sdk',
++        'platform_tag': 'manylinux_2_28',
++        'verify_image': 'rocm/dev-ubuntu-24.04:7.0.2',
++        'verify_systems': ['default'],
++        'system_packages': '',
++    },
+ }
+ 
+ 
+@@ -248,6 +265,18 @@ If you have another version of CUDA, or want to build from source, refer to the
+ '''  # NOQA
+ 
+ 
++# Long description of the wheel package for the ROCm Python packages.
++# `{version}` will be replaced by the ROCm version (e.g., `10.2`).
++WHEEL_LONG_DESCRIPTION_ROCM_SDK = _long_description_header + '''\
++This is a CuPy wheel (precompiled binary) package for AMD ROCm {version}.
++It installs the ROCm {version} Python packages (``rocm[libraries,device]``) from AMD's package index, so no system ROCm installation is needed::
++
++   $ pip install cupy-rocm-{wheel_suffix} --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
++
++If you have another version of ROCm, or want to build from source, refer to the `Installation Guide <https://docs.cupy.dev/en/latest/install.html>`_ for instructions.
++'''  # NOQA
++
++
+ # Long description of the ROCm wheel package in reST syntax.
+ # `{version}` will be replaced by the ROCm version (e.g., `4.0`).
+ WHEEL_LONG_DESCRIPTION_ROCM = _long_description_header + '''\
+diff --git a/dist_utils.py b/dist_utils.py
+index 7457249..9900554 100644
+--- a/dist_utils.py
++++ b/dist_utils.py
+@@ -7,9 +7,11 @@ import os
+ from dist_config import WHEEL_PYTHON_VERSIONS
+ 
+ 
+-def wheel_linux_platform_tag(cpu: str, manylinux: bool) -> str:
++def wheel_linux_platform_tag(
++    cpu: str, manylinux: bool, manylinux_tag: str = 'manylinux2014'
++) -> str:
+     assert cpu in {'aarch64', 'x86_64'}
+-    tag = 'manylinux2014' if manylinux else 'linux'
++    tag = manylinux_tag if manylinux else 'linux'
+     return f'{tag}_{cpu}'
+ 
+ 
+diff --git a/native_build.py b/native_build.py
+new file mode 100644
+index 0000000..f952c0c
+--- /dev/null
++++ b/native_build.py
+@@ -0,0 +1,112 @@
++#!/usr/bin/env python3
++
++"""Builds one Linux wheel like `dist.py --target wheel-linux`, without Docker.
++
++For a build host that already is the build environment (e.g., a
++manylinux_2_28 container): the given Python stands in for the builder image's
++pyenv Python, and ROCM_SDK_ROOT for its /opt/rocm-sdk. The steps are those of
++`dist.py`: a fresh copy of the source tree per wheel, the project renamed to
++the config's package name, the long description and wheel metadata files,
++`build-wrapper python -m build --no-isolation --wheel` with the same
++environment, and the wheel renamed to the config's manylinux tag.
++
++The Python must already have the pinned build requirements
++(builder/requirements.cupy-build.txt) and `build` installed.
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import shutil
++import sys
++import tempfile
++
++from dist import (
++    WHEEL_LINUX_CONFIGS,
++    WHEEL_LONG_DESCRIPTION_ROCM,
++    WHEEL_LONG_DESCRIPTION_ROCM_SDK,
++    generate_wheel_metadata,
++    log,
++    rename_project,
++    run_command,
++)
++from dist_utils import (
++    get_version_from_source_tree,
++    wheel_linux_platform_tag,
++    wheel_name,
++)
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser()
++    parser.add_argument('--cuda', required=True,
++                        choices=[k for k, v in WHEEL_LINUX_CONFIGS.items()
++                                 if v['kind'] == 'rocm'])
++    parser.add_argument('--python', required=True,
++                        help='Python version (e.g., 3.12)')
++    parser.add_argument('--python-exe', required=True,
++                        help='Python interpreter to build with')
++    parser.add_argument('--source', required=True)
++    parser.add_argument('--output', default='.')
++    args = parser.parse_args()
++
++    config = WHEEL_LINUX_CONFIGS[args.cuda]
++    if 'HCC_AMDGPU_TARGET' not in os.environ:
++        raise RuntimeError('HCC_AMDGPU_TARGET is not set')
++    if (config.get('builder_dockerfile') == 'Dockerfile.rocm-sdk' and
++            'ROCM_SDK_ROOT' not in os.environ):
++        raise RuntimeError('ROCM_SDK_ROOT is not set')
++    version = get_version_from_source_tree(args.source)
++    package_name = config['name']
++    platform_version = config['platform_version']
++    if config.get('builder_dockerfile') == 'Dockerfile.rocm-sdk':
++        long_description = WHEEL_LONG_DESCRIPTION_ROCM_SDK.format(
++            version=platform_version,
++            wheel_suffix='-'.join(platform_version.split('.')))
++    else:
++        long_description = WHEEL_LONG_DESCRIPTION_ROCM.format(
++            version=platform_version)
++    asset_name = wheel_name(
++        package_name, version, args.python,
++        wheel_linux_platform_tag('x86_64', False))
++    asset_dest_name = wheel_name(
++        package_name, version, args.python,
++        wheel_linux_platform_tag(
++            'x86_64', True, config.get('platform_tag', 'manylinux2014')))
++
++    workdir = tempfile.mkdtemp(prefix='cupy-dist-')
++    try:
++        log(f'Using working directory: {workdir}')
++        shutil.copytree(args.source, f'{workdir}/cupy', symlinks=True)
++        rename_project(f'{workdir}/cupy/pyproject.toml', package_name)
++        with open(f'{workdir}/description.rst', 'w', encoding='UTF-8') as f:
++            f.write(long_description)
++        wheel_metadata = generate_wheel_metadata([], args.cuda, workdir)
++        with open(f'{workdir}/_wheel.json', 'w', encoding='UTF-8') as f:
++            json.dump(wheel_metadata, f)
++
++        build_wrapper = os.path.join(
++            os.path.dirname(os.path.abspath(__file__)),
++            'builder', 'build-wrapper')
++        run_command(
++            build_wrapper, args.python_exe, '-m', 'build',
++            '--no-isolation', '--wheel',
++            extra_env={
++                'CUPY_INSTALL_LONG_DESCRIPTION': '../description.rst',
++                'CUPY_INSTALL_NO_RPATH': '1',
++                'CUPY_INSTALL_WHEEL_METADATA': '../_wheel.json',
++            },
++            cwd=f'{workdir}/cupy')
++
++        os.makedirs(args.output, exist_ok=True)
++        output_path = f'{args.output}/{asset_dest_name}'
++        log(f'Copying asset to {output_path}')
++        shutil.copy2(f'{workdir}/cupy/dist/{asset_name}', output_path)
++    finally:
++        shutil.rmtree(workdir)
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+```

@@ -1,2 +1,6 @@
 {"kind":"session","ts":"2026-12-04T21:43:08Z","epoch":1796420588.372933,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-04T21:55:44Z","epoch":1796421344.37051,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-04T23:40:53Z","epoch":1796427653.816937,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-04T23:48:57Z","phase":"compile","seconds":207.889,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/scripts/build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/build/base"}
+{"kind":"phase","ts":"2026-12-04T23:52:39Z","phase":"compile","seconds":208.655,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/scripts/build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/build/rel"}
+{"kind":"phase","ts":"2026-12-05T00:56:00Z","phase":"compile","seconds":3433.562,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/scripts/wheel.sh 3.12 /var/lib/jenkins/fleet/jobs/mi300b-20261204-153905-port-cupy-14-2/venv/wheel-build-cp312/bin/python"}
