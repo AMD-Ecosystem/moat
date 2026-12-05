@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "changes-requested",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-05T02:09:47Z",
+  "updated_at": "2026-12-05T02:23:34Z",
   "head_sha": "0a092d9e1a07f2ef432c3d5559edb6b941e9cd78",
   "depends_on": [],
   "waivers": {},
@@ -86,9 +86,9 @@
   "delivery": {
     "mode": "fork-release",
     "by": "jeffdaily",
-    "at": "2026-12-05T01:01:36Z",
-    "tag_format": "v{version}+rocm.{rev}",
-    "reason": "jeff 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never cuts a release by itself (confirmed for this line in the release-line session)"
+    "at": "2026-12-05T02:23:34Z",
+    "tag_format": "v{version}-amd{rev}",
+    "reason": "jeff 2026-12-04: tag names the port revision as v<version>-amd<rev>"
   },
   "fork_branch": "release/3.12.amd0",
   "fork_branch_ruling": {
