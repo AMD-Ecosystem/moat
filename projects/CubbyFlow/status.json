@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-05T03:17:06Z",
+  "updated_at": "2026-12-05T03:29:40Z",
   "head_sha": "d2075133886528e28ae01d6fd1f943a466c0758a",
   "depends_on": [],
   "pr_url": "https://github.com/utilForever/CubbyFlow/pull/145",
@@ -161,11 +161,11 @@
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2",
+      "validated_sha": "d2075133886528e28ae01d6fd1f943a466c0758a",
       "failed_sha": "4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4",
       "started_at": "2026-11-20T21:14:32Z",
-      "completed_at": "2026-12-04T05:22:18Z",
-      "updated_at": "2026-12-05T02:53:45Z",
+      "completed_at": "2026-12-05T03:29:40Z",
+      "updated_at": "2026-12-05T03:29:40Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -179,10 +179,11 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "validation-failed",
+      "state": "completed",
       "last_agent": "porter",
       "validated_prior": [
-        "aeb9540d6be87d4fcde76a00ded5f972b4615c35"
+        "aeb9540d6be87d4fcde76a00ded5f972b4615c35",
+        "7ee932ca43eee8c5fc73b58f066ca2e070cec8f2"
       ]
     },
     "linux-gfx950": {

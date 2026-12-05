@@ -2254,3 +2254,32 @@ Not run here: this host has no CUDA toolkit (no nvcc, no `/opt/conda/envs/cuda-1
 - CUDA no-regression gate: not run here, this host has no CUDA toolkit (no nvcc, no `/opt/conda`, no `/usr/local/cuda*`). The nvcc compile check (mi355) at d2075133 is still owed.
 - jargon / docs: local `main` in the fork clone set to upstream main `aac2e6ac` (not pushed), then `python3 utils/jargon.py --port CubbyFlow`: clean. `Documents/Install.md` documents the USE_HIP build, including the new Windows HIP section.
 - `moatlib.py set-state CubbyFlow linux-gfx1100 completed`; wave32 gate satisfied at d2075133 (linux-gfx90a, wave64, is also completed at d2075133). `fix-ready CubbyFlow`: False, blocking only on the windows gate (windows-gfx1151 validation-failed at 4dfff189, owed last with the documented build); the nvcc compile check at d2075133 is also still owed.
+
+## Validation 2026-12-04 (windows-gfx1151, validator): fix-round head d2075133, documented build
+
+PASS at `d2075133886528e28ae01d6fd1f943a466c0758a` (`moat-fix-145`, `git rev-parse HEAD` = head_sha; tracked tree clean, only untracked build dirs; protect-fork pre-push hook present; nothing pushed to the fork). AMD Radeon 8060S (gfx1151, wave32, 20 CUs), Windows 11, TheRock ROCm SDK `D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_devel` (AMD clang 23.0.0git), CMake 3.31.10, Ninja, vcpkg D:/Develop/vcpkg. Fresh directory `build_doc`, `-j 6`, `ulimit -c 0`, each GPU program run once under `timeout 600`.
+
+The documented Windows HIP section of Documents/Install.md at this head, run from cmd.exe as `agent_space/doc_build_val.bat` (wrapped in `utils/timeit.sh CubbyFlow compile`). Substituted only `%ROCM%` and `build` -> `build_doc`, plus `-j 6`; BUILD_TESTS/BUILD_EXAMPLES not passed (default ON):
+
+```
+set ROCM=D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_devel
+cmake -S . -B build_doc -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 ^
+    -DCMAKE_C_COMPILER=%ROCM%/lib/llvm/bin/clang.exe ^
+    -DCMAKE_CXX_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+    -DCMAKE_HIP_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+    -DCMAKE_PREFIX_PATH=%ROCM%
+cmake --build build_doc -j 6
+```
+
+Before those lines the .bat holds only machine setup (not doc findings): `set VCPKG_ROOT=D:/Develop/vcpkg` (documented in the doc's top section), TMP/TEMP under agent_space, CMake 3.31.10 first on PATH (PATH cmake here is 3.31.0, below the project's 3.31.6 minimum, a clear error), and the scrub of the stale VS 2022 environment (INCLUDE, LIB, LIBPATH, EXTERNAL_INCLUDE, VCINSTALLDIR, VSINSTALLDIR cleared, VCToolsInstallDir -> VS 18 14.50.35717). The scrub is a machine artifact: this laptop's vcpkg binary cache holds libraries built with MSVC 14.50 and 14.44 STL import libs lack `__std_find_last_not_of_trivial_pos_1`; a user with a consistent VS install and fresh cache does not hit it.
+
+Findings against the doc: none new. No HIP_DEVICE_LIB_PATH, ROCM_PATH or HIP_PATH was set; forward slashes in `set ROCM=` and the `^` continuations work as written.
+
+Results:
+- Documented build: 807/807 steps, exit 0, 0 warnings, 0 errors (-Werror). All 14 executables in build_doc/bin, including ManualTests.exe (the two 4dfff189 failures, M_PI and the cnpy link, are gone). 35 HIP objects with `--offload-arch=gfx1151`; all 406 `-std=` entries in compile_commands.json are c++23.
+- DLLs: only the three documented ones copied next to the exes (amdhip64_7.dll, amd_comgr.dll, rocm_kpack.dll; the SDK's `amd_comgr*` glob matches only amd_comgr.dll). Everything loaded; no hiprtc DLL needed, nothing from System32 relied on. Docs finding: the DLL sentence is sufficient as written.
+- GPU-run safety read: Tests/CUDATests unchanged since 7ee932ca (the round's only Tests change is two lines in Tests/ManualTests/CMakeLists.txt); no repeat or stress loops. No hang, no GPU fault.
+- `CUDATests.exe`: 35/35 test cases, 3170/3170 assertions PASS.
+- `CUDASPHSim.exe -f 5` (scratch dir): exit 0, 13824 particles, 0 non-finite in all 5 frames; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to the expected values).
+- `UnitTests.exe` (CPU): 847/847 PASS in 171 suites.
+- Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked build output. `python utils/jargon.py --port CubbyFlow` clean. CUDA gate runs separately on another host.
