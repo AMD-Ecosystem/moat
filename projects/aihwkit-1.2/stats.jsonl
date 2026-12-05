@@ -26,3 +26,4 @@
 {"kind":"phase","ts":"2026-12-05T01:52:43Z","phase":"test","seconds":198.82,"exit":1,"cmd":"agent_space/build_test.sh"}
 {"kind":"phase","ts":"2026-12-05T01:58:57Z","phase":"compile","seconds":346.576,"exit":1,"cmd":"agent_space/build_opts.sh"}
 {"kind":"phase","ts":"2026-12-05T02:02:31Z","phase":"compile","seconds":189.594,"exit":0,"cmd":"agent_space/build_opts.sh"}
+{"kind":"session","ts":"2026-12-05T02:06:03Z","epoch":1796436363.136217,"event":"start","platform":"linux-gfx90a"}
