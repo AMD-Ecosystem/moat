@@ -1899,7 +1899,7 @@ def do_merge_fix(name, d, fix, pr):
         notes.append(stale)
     if fix.get("kind") == "sync" and moatlib.release_delivered(d):
         # A delivered release line names each approved patch sync as a release
-        # (v1.14.1+rocm.0 for upstream's v1.14.1), annotated with who approved it
+        # (v1.14.1-amd0 for upstream's v1.14.1), annotated with who approved it
         # and where, and records it so the next one is numbered from it.
         notes.append(_tag_release_sync(name, d, fix, pr, tip))
     elif fix.get("kind") == "sync":

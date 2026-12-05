@@ -16,7 +16,7 @@ HASH = "c" * 64
 def released():
     return {"name": "pkg-1.0", "schema_version": moatlib.SCHEMA_VERSION,
             "delivery": {"mode": "fork-release"}, "fork_branch": "release/1.0.0.amd0",
-            "head_sha": SHA, "release": {"tag": "v1.0.0+rocm.0", "sha": SHA}}
+            "head_sha": SHA, "release": {"tag": "v1.0.0-amd0", "sha": SHA}}
 
 
 class RocmBuilds(unittest.TestCase):
@@ -57,7 +57,7 @@ class RocmBuilds(unittest.TestCase):
                          sorted(moatlib.REQUIRED_GATES))
         moatlib.approve_rocm_assets("pkg-1.0", "10.3", {FILE: HASH}, "jeff")
         self.assertEqual(moatlib.approved_rocm_assets(self.obj), {FILE: HASH})
-        self.assertEqual(self.obj["release"]["tag"], "v1.0.0+rocm.0")
+        self.assertEqual(self.obj["release"]["tag"], "v1.0.0-amd0")
 
     def test_a_file_cannot_be_approved_with_two_hashes(self):
         for p in ("linux-gfx942", "linux-gfx1100", "windows-gfx1151"):
