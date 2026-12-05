@@ -8,10 +8,9 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-05T05:37:27Z",
+  "updated_at": "2026-12-05T05:39:04Z",
   "head_sha": "b40844155e4307f5961798c789104d81e58d8732",
   "depends_on": [],
-  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -60,6 +59,29 @@
       },
       "last_agent": "reviewer",
       "state": "completed"
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": "b40844155e4307f5961798c789104d81e58d8732",
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-05T05:39:04Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "validation-failed"
     }
   },
   "delivery": {
