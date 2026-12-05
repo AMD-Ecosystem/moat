@@ -422,3 +422,71 @@ Verdict for linux-gfx1100 (wave32): **pass** at `5555733b0`, same failure set as
 ## Lesson for cuda-to-rocm: many test processes on one RDNA GPU can hang for good
 
 For the validation reference (running a project's test suite in parallel). On a gfx1100 (RDNA3, MES-scheduled) GPU, two pytest-xdist runs of `-n 6` each (12 HIP processes, default `GPU_MAX_HW_QUEUES=4`, so up to 48 compute queues requested) stopped making progress after a few minutes: every worker at 100 % CPU in a HIP wait, the GPU busy, no test finishing, and pytest-timeout never firing because the workers spin inside native code. The same suite ran to completion with one run at a time and `GPU_MAX_HW_QUEUES=1` per process (6 queues in total). This is the same shape as a gfx1201 report in which two processes holding 10 compute queues stall for good while 6 pass. When a parallel GPU run on RDNA stops progressing with workers spinning, suspect queue oversubscription before the code under test: cap the processes per GPU times `GPU_MAX_HW_QUEUES` (6 is known good), and run the baseline with identical settings so the comparison stays fair. `GPU_MAX_HW_QUEUES=1` makes all of a process's streams share one queue, so it cannot test a project whose correctness depends on two streams running concurrently. Detect the stall with a watchdog on log growth, since per-test timeouts do not fire.
+
+## Validation 2026-12-05 (linux-gfx942, validator)
+
+Host: MI300X (gfx942, wave64, 192 GB), `HIP_VISIBLE_DEVICES=0` pinned by the dispatcher, Ubuntu 24.04 (glibc 2.39). ROCm: TheRock 10.2.0 Python packages in the job venv (`rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942==10.2.0`, `rocm-sdk init`; HIP 7.17.26434), Python 3.11.17, numpy 2.0.2, Cython 3.2.4, scipy 1.17.1, pytest 7.3.2, pytest-xdist 3.3.1, pytest-timeout 2.4.0, hypothesis 6.56.4. Fork: fresh `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git` into `projects/cupy-14.2/src`, at **`5555733b0`**. Baseline: a fresh recursive clone of `mirror-v14.2` (`dc1552a32` = `v14.2.0`), unmodified; submodule pins identical.
+
+### Development build (both trees, same command)
+
+```bash
+export ROCM_HOME=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel PATH=$FLEET_VENV/bin:$ROCM_HOME/bin:$PATH
+export CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=96
+utils/timeit.sh cupy-14.2 compile -- bash -c "cd <tree> && python setup.py build_ext --inplace -v"
+```
+
+Both EXIT 0 (built concurrently). The release tree writes `cupy/.data/_rocm_sdk.json` = `{"version": "10.2.0"}`.
+
+### Full test suite: v14.2.0 versus the release head, ROCm 10.2, gfx942
+
+The porter's 53 targets and command (`-n 12 -rfEX --timeout 600 -p no:cacheprovider`, `CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0`, per-tree `CUPY_CACHE_DIR`, `ulimit -c 0`), both trees concurrently, while the 25-target test wheel built on the CPU. That first pass was noisy on **both** trees (base 718 failed + 11 errors, release 3614 + 35, against the porter's 360 / 201): release `fft_tests` 261 `CUFFT_INTERNAL_ERROR` at plan creation, `signal_tests` 46 `hipErrorNoBinaryForGpu` plus a worker spinning at 100 % CPU for over 20 minutes in `TestSosFiltFilt::test_sosfiltfilt_1d[constant-1-11]` (pytest-timeout never fired; killed by hand, xdist named the test), `sparse_tests` 2899 failed, nearly all `hipErrorInvalidSource` returned by `hipGetDevice`, i.e. HIP's sticky error after an earlier fault in that worker; the baseline's `sparse_tests` had 2 workers spinning the same way for 45 minutes (killed). Each of these was load-dependent, not the port: `fft_tests` on the release tree alone gave the baseline's result; the SosFiltFilt test passes serially on both trees, with fresh or shared kernel cache; a `-n 12` rerun of the signal subset passed 3192/3192 on the baseline alone, and the same subset stalled on **both** trees when run concurrently with another `-n 12` session (both killed at 560 s).
+
+So the 16 targets with any failure in either tree were rerun one tree at a time (release first, then baseline), nothing else on the GPU, fresh `CUPY_CACHE_DIR`, same pytest command with a 1800 s per-target kill (`agent_space/suite2.sh`). Totals: the 37 clean first-pass targets plus the 16 reruns, one record per test id, worst outcome:
+
+| tree | ids | passed | failed | error | skipped | xfail |
+|---|---|---|---|---|---|---|
+| base v14.2.0 | 108618 | 95900 | 362 | 1 | 7614 | 4741 |
+| release 5555733b0 | 108618 | 96055 | 204 | 1 | 7617 | 4741 |
+
+- Same test-id set. 159 fail on the baseline and pass on the release head, exactly the porter's set: sparse_tests 104, random_tests 37, special_tests 16, `test_cusparse.py` 2 (the hiprtc C integer type failures `2a1edfad9` fixes).
+- 204 identical failures + the identical collection error (`TestCubHistogram`): interpolate 141, sparse 40, special 9, linalg 4, core 2, sorting 2, and one each in binary, cuda, math (`TestUfuncSlow::test_casting_dtype_unsafe_ignore_warnings`, 600 s timeout), random, statistics, testing. Against the porter's 201 the only addition is sorting's `TestSearch::test_argmax_int32_overflow` / `test_argmin_int32_overflow` (`OutOfMemoryError` allocating 34359738880 bytes while other workers hold memory), failing on both trees.
+- One id failed on the release tree and passed on the baseline in the merged set: `math_tests/test_sumprod.py::TestCumprod::test_cumprod_huge_array`, `OutOfMemoryError` allocating 4294967296 bytes with 320 KB allocated (memory held by other xdist workers on the shared GPU). The baseline failed the same test in its first pass; run alone it passes 2/2 on the release tree and 2/2 on the baseline. Load-dependent, not a regression.
+- **No test fails on the release head that passes on the baseline.**
+- `tests/install_tests tests/import_tests` (`CUPY_INSTALL_USE_HIP=1`): 13 passed, 1 skipped on both trees.
+
+### Test wheel with the release-tools patch (not a release asset)
+
+Patch extracted from `notes-release-tools.md` and applied with `git apply` to a fresh `git clone -b v14.2.0 https://github.com/cupy/cupy-release-tools.git` (`61a014b`): applies cleanly. Source: a second fresh recursive clone of `release/14.2.0.amd0` at `5555733b0` (stayed clean). Build venv: uv-managed CPython 3.12.15 with `requirements.cupy-build.txt` (numpy 2.0.2, Cython 3.2.4), setuptools 84.2.1, build 1.6.1, wheel, tomli, tomli_w. All 25 Linux targets:
+
+```bash
+export ROCM_SDK_ROOT=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel HCC_AMDGPU_TARGET=<the 25 targets in notes-release-tools.md> CUPY_NUM_BUILD_JOBS=192
+utils/timeit.sh cupy-14.2 compile -- <b312>/bin/python native_build.py --cuda rocm-sdk --python 3.12 --python-exe <b312>/bin/python --source <clone> --output <dir>
+```
+
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl`, 57862723 bytes, sha256 `db278501ed915deb53a95e313cb5bdd96fed14bce493d33747fcf20b2286af7c`, about 55 min. Built on Ubuntu 24.04, so the manylinux tag is not honest; release wheels come from the manylinux_2_28 container.
+- 3.8 MB larger than the porter's and gfx1100's wheels only because uv's standalone CPython compiles extensions with `-g` (`.debug_info` etc. in the host `.so` files); device code matches: `.hip_fatbin` compressed (`CCOB`), cub 6960205 bytes, thrust 10215488 bytes. A release build with a Python whose `CFLAGS` carry `-g` should be checked for this (or stripped).
+- METADATA `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.amd0`, `Requires-Dist: numpy<2.6,>=2.0`, `Requires-Dist: rocm[device,libraries]<10.3,>=10.2` (open question unchanged). Wheel's `cupy/_version.py`: `'14.2.0+rocm10.2.amd0'`, `_amd_revision = 0`; `_rocm_sdk.json` `{"version": "10.2.0"}`; `_wheel.json` `{"cuda": "rocm-10.2", "packaging": "pip"}`; 2435 files, no ROCm library inside; `cub.so` DT_NEEDED only `libamdhip64.so.7` plus the C/C++ runtime, no RPATH/RUNPATH.
+- First attempt failed at `python -m build --no-isolation` with `Unmet dependencies ... wheel: not installed`, as on gfx1100 (build venv setup; `wheel` added).
+
+### Clean-venv install of the wheel on gfx942 (`ulimit -c 0`)
+
+New venv (`uv venv --seed`, real pip, CPython 3.12.15), `env -i HOME=$HOME PATH=<venv>/bin:/usr/bin:/bin HIP_VISIBLE_DEVICES=0`, `python -I`, cwd `/tmp`, no `ROCM_HOME`/`LD_LIBRARY_PATH`; the docs' install line:
+
+```bash
+<venv>/bin/python -I -m pip install <wheel> "rocm[devel,device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+<venv>/bin/rocm-sdk init
+```
+
+- Install 59 s; resolved `rocm` 10.2.0 core/libraries/devel/device-gfx942 plus device-gfx1010 (Finding 3, unchanged), numpy 2.5.5. `rocm-sdk init` 5 s.
+- `cupy.__version__` and the installed distribution: `cupy-rocm-10-2` `14.2.0+rocm10.2.amd0`. `show_config()`: AMD ROCm, root and hipcc in the venv's `_rocm_sdk_devel`, build/driver/runtime 71726434.
+- Smoke (`agent_space/smoke.py`: float64 reduction of 1000003 elements, ElementwiseKernel, RawKernel, hipRAND normal and `choice(replace=False)`, rocSOLVER eigvalsh/solve, hipFFT, hipBLAS matmul, hipSPARSE csr@vec, rocThrust sort, nvtx, profiler): **all pass**. `/proc/self/maps`: libamdhip64, libhiprtc, libroctx64 from the venv's `_rocm_sdk_core/lib`; hipblas, hipblaslt, hipfft, hiprand, hipsparse, rccl, rocblas, rocfft, rocrand, rocsolver, rocsparse from `_rocm_sdk_libraries/lib`; nothing from the job venv or `/opt`. `CUPY_ACCELERATORS=cub`: reduction accelerators `[1]`, sum matches NumPy; `cupyx.jit.cub` imports.
+- cupy-release-tools `release-tests` (pytest 9.2.0, scipy 1.18.1 added afterwards), from the patched clone: **common 8 passed, sparse 1 passed, nccl 1 passed** (`pkg_wheel` not applicable to ROCm wheels, as recorded before).
+
+### Other gates
+
+- CUDA compile gate: not run here (no CUDA toolkit on this host); not yet recorded at `5555733b0`, it lands on the mi355 host.
+- `python3 utils/jargon.py --port cupy-14.2`: clean. Docs: `docs/source/install.rst` documents the ROCm wheels (versioned `+rocm<X>.<Y>.amd<revision>`, the validated install line) and the ROCm source builds.
+- Integrity: `git -C projects/cupy-14.2/src status --porcelain --untracked-files=no` empty at `5555733b0`.
+- The parallel-run stall in the gfx1100 lesson above also shows on gfx942 (CDNA3, not MES): three `-n 12` sessions on one MI300X (36 HIP processes, default queues) gave workers spinning at 100 % CPU with no pytest-timeout, and faults that left HIP's sticky error in a worker (every later call, even `hipGetDevice`, returned `hipErrorInvalidSource`), on both trees alike. One `-n 12` session at a time with default queues ran clean. On CDNA the porter's two concurrent sessions (24 processes) did complete, so the threshold is load-dependent.
+
+Verdict for linux-gfx942 (wave64): **pass** at `5555733b0`, same failure set as unmodified v14.2.0 minus the 159 the port fixes; the wheel installs with the docs' line and passes the smoke test and upstream's release-tests.
