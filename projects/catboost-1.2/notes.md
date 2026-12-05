@@ -109,3 +109,16 @@ PYTHONPATH=<src>/catboost/pytest CMAKE_SOURCE_DIR=<src> CMAKE_BINARY_DIR=<src>/b
 ## Lesson for cuda-to-rocm: a long double math call in a lambda of host code compiled as HIP is ambiguous
 
 Reference file: `references/build-headers-macros.md`, next to the entry on unattributed lambdas being `__host__ __device__`. Symptom: `error: call to 'isnan' is ambiguous ... when compiling for gfx942` in a plain host `.cpp` (a unit test), with only `__clang_hip_cmath.h`'s device `isnan(float)` and `isnan(double)` as candidates and no "called by" note. Cause: the file is compiled as HIP because its target links `hip::device` (whose interface adds `-x hip --offload-arch=...` to CXX sources), and the failing call (`std::isnan((long double)x)`, here inside a unit-test assertion macro) sits inside a lambda passed to a parallel-for helper. Clang treats the unattributed lambda as `__host__ __device__` and resolves its calls for the device too, where HIP declares no long double overloads, so the long double argument converts equally well to float and double. The same macro in a plain loop compiles. Fix: declare a device-only `__device__ inline bool isnan(long double x) { return __builtin_isnan(x); }` in `namespace std` under `#if defined(__HIP_DEVICE_COMPILE__)` in the port's compatibility header (long double is double on AMDGPU); or keep host-only translation units out of `-x hip` by not propagating `hip::device` to targets whose own sources are host C++. Seen with ROCm 10.2 (clang 24). (catboost-1.2)
+
+## Classification 2026-12-04: test_shap_feature_multiclass_probability[GPU] is upstream behavior
+
+Same check on NVIDIA with upstream's own CUDA wheel (PyPI `catboost==1.2.10`, Tesla V100-SXM2-32GB, Slurm `srun`, fresh venv): the test's logic (cloudness_small `train_small` + `train.cd` from the v1.2.10 tree, MultiClass, 50 iterations, `gpu_ram_part=0.0625`, `random_seed=0`, reference data = first quarter of the pool) gives
+
+```
+CPU run0: IndependentTreeSHAP/Probability max err 1.11e-15; TreeSHAP/RawFormulaVal max err 2.22e-15
+CPU run1: IndependentTreeSHAP/Probability max err 1.11e-15; TreeSHAP/RawFormulaVal max err 2.22e-15
+GPU run0: IndependentTreeSHAP/Probability max err 0.7054; TreeSHAP/RawFormulaVal max err 0.09512
+GPU run1: IndependentTreeSHAP/Probability max err 0.7054; TreeSHAP/RawFormulaVal max err 0.09512
+```
+
+These are the gfx942 numbers to four digits (0.7054 and 0.0951). The mismatch is a property of GPU-trained MultiClass models in upstream catboost 1.2.10 on CUDA too, not of the HIP port. Validators: expect this test to fail on every GPU platform; it is not a port finding. Registered as deferred `catboost-gpu-multiclass-shap-mismatch` (whether to report upstream is jeff's call).

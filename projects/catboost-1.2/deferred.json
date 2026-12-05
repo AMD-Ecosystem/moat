@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "catboost-gpu-multiclass-shap-mismatch",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream catboost 1.2.10: SHAP values of a GPU-trained MultiClass model do not sum to the prediction (IndependentTreeSHAP/Probability max err 0.7054, TreeSHAP/RawFormulaVal 0.0951; CPU-trained exact). Reproduced identically with upstream's CUDA wheel on a V100 and with the ROCm port on gfx942, so not a port defect; test_shap_feature_multiclass_probability[GPU] fails on both.",
+      "refs": [
+        "projects/catboost-1.2/notes.md#classification-2026-12-04"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-05T00:20:57Z",
+      "decided": null
+    }
+  ]
+}
