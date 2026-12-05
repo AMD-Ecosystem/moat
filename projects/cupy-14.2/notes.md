@@ -490,3 +490,78 @@ New venv (`uv venv --seed`, real pip, CPython 3.12.15), `env -i HOME=$HOME PATH=
 - The parallel-run stall in the gfx1100 lesson above also shows on gfx942 (CDNA3, not MES): three `-n 12` sessions on one MI300X (36 HIP processes, default queues) gave workers spinning at 100 % CPU with no pytest-timeout, and faults that left HIP's sticky error in a worker (every later call, even `hipGetDevice`, returned `hipErrorInvalidSource`), on both trees alike. One `-n 12` session at a time with default queues ran clean. On CDNA the porter's two concurrent sessions (24 processes) did complete, so the threshold is load-dependent.
 
 Verdict for linux-gfx942 (wave64): **pass** at `5555733b0`, same failure set as unmodified v14.2.0 minus the 159 the port fixes; the wheel installs with the docs' line and passes the smoke test and upstream's release-tests.
+
+## Container-built wheels 2026-12-05 (gfx942)
+
+Evidence only. I took no lock and changed no stage or platform state. The wheels were built by jeff in a manylinux_2_28 container with the `notes-release-tools.md` patch (`native_build.py`, all 25 Linux targets) from ROCm/cupy `release/14.2.0.amd0` at `5555733b0`, the validated head. They were staged at `/var/lib/jenkins/fleet/shared/manylinux/cupy-5555733b0/` and used in place, never rebuilt or modified (`sha256sum -c` still OK at the end). Host: MI300X partition with 24 GB VRAM, `HIP_VISIBLE_DEVICES=2` pinned by the dispatcher, Ubuntu 24.04. Everything below ran under `ulimit -c 0` with no `PYTHONPATH`.
+
+| wheel | size | sha256 |
+|---|---|---|
+| `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp310-cp310-manylinux_2_28_x86_64.whl` | 58380535 | `97bfb564a882b2dcceccb5ae9f7ee6f87ea947d1291bac613056a53fab807ca5` |
+| `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl` | 60071592 | `5efba344cfca26f27055aa0792d09fa13a1e83928dd0100b2837023616758515` |
+| `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl` | 60196196 | `1252a27f5b72937f114b369979e2131ffc5191901945d76b59d3416a7beee9f6` |
+| `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp313-cp313-manylinux_2_28_x86_64.whl` | 59810816 | `65f0b5242afc7ca9667efe546b29c4533b851ca5fe90f256b5d96d32b1a66458` |
+| `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp314-cp314-manylinux_2_28_x86_64.whl` | 59281590 | `01b359682b3ae7528c4d273dd1bca8aa48fbe5e01fa0613d6beebf12a98aec8b` |
+
+### Inspection (all five)
+
+- `auditwheel show` (auditwheel 6.x, in a separate tools venv): each one is constrained to `manylinux_2_24_x86_64` by its versioned symbols, so the `manylinux_2_28` file name is honest. auditwheel lists libamdhip64, libroctracer64 and libroctx64 as external, which is intended. The WHEEL `Tag:` is `cp3XX-cp3XX-linux_x86_64`, as with upstream's rename-only flow.
+- METADATA: `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.amd0`, `Requires-Dist: numpy<2.6,>=2.0`, `Requires-Dist: rocm[device,libraries]<10.3,>=10.2` (open question unchanged). Each wheel has 2435 files and no ROCm library inside. `cupy/.data/_rocm_sdk.json` is `{"version": "10.2.0"}` and `_wheel.json` is `{"cuda": "rocm-10.2", "packaging": "pip"}`.
+- The long description's install line is the one tested below (`pip install cupy_rocm_10_2-*.whl "rocm[devel,device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` then `rocm-sdk init`).
+- Compared with the gfx942 validator's Ubuntu-built cp312 test wheel, the cp312 file list is identical. Among files other than `.so`, only `RECORD` differs. `core.so` DT_NEEDED: `librocfft.so.0` plus the C/C++ runtime in both. `cub.so` and `thrust.so`: `libamdhip64.so.7` plus the C/C++ runtime, with no RPATH/RUNPATH. The compiler `.comment` reads `GCC 14.2.1 (Red Hat 14.2.1-11)`.
+- The files are about 6 MB larger than the porter's 54 MB test wheel because the host `.so` files carry DWARF (`.debug_info` and related sections in `core`, `cub` and `thrust`). The manylinux `/opt/python` interpreters build extensions with `-g`, the same cause the validator found with uv's CPython. Whether to strip before release is jeff's call. It does not affect behavior.
+
+### Clean venvs with the documented install line, Python 3.10-3.14
+
+The interpreters are uv-managed CPython 3.10.22, 3.11.17, 3.12.15, 3.13.16 and 3.14.8, installed with `uv python install --no-bin` into the job directory. Each one got a new venv (`uv venv --seed`, real pip) under `$FLEET_VENV/testenvs/cp3XX`. The install ran with `env -i HOME PATH=<venv>/bin:/usr/bin:/bin`, `python -I`, cwd `/tmp`, no `ROCM_HOME`/`LD_LIBRARY_PATH`, and the venv not activated:
+
+```bash
+<venv>/bin/python -I -m pip install <wheel> "rocm[devel,device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+<venv>/bin/rocm-sdk init
+```
+
+- All five: pip rc 0 in 95-101 s, and `rocm-sdk init` rc 0 in 6 s. Each resolved `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-devel` and `rocm-sdk-device-gfx942` at 10.2.0, plus `rocm-sdk-device-gfx1010` (Finding 3, unchanged). numpy resolved to 2.2.6 on 3.10, 2.4.6 on 3.11 and 2.5.5 on 3.12-3.14.
+- The smoke is the validators' script (`agent_space/smoke.py`, copied unchanged from the gfx942 validation job). It covers a float64 reduction of 1000003 elements, ElementwiseKernel, RawKernel, hipRAND normal and `choice(replace=False)`, rocSOLVER eigvalsh/solve, hipFFT, hipBLAS matmul, hipSPARSE csr@vec, rocThrust sort, nvtx and the profiler. It ran with `env -i ... HIP_VISIBLE_DEVICES=2 <venv>/bin/python -I` from `/tmp`. Result: **SMOKE OK on all five**. `show_config()` reports CuPy `14.2.0+rocm10.2.amd0` and the device as AMD Instinct MI300X.
+- `/proc/self/maps` on every Python: each mapped hip/roc library comes from that venv's own `site-packages/_rocm_sdk_core` or `_rocm_sdk_libraries`, with **0 mappings from anywhere else**. From core: libamdhip64, libhiprtc, libamd_comgr, libhsa-runtime64, libroctracer64, libroctx64 and rocm_sysdeps. From libraries: hipblas, hipblaslt with its gfx942 kernels, hipfft, hiprand, hipsparse, rccl, rocblas, rocfft, rocrand, rocsolver and rocsparse.
+
+### Upstream tests against the installed cp312 wheel
+
+The test tree is a fresh `git clone --depth 1 -b v14.2.0 https://github.com/cupy/cupy.git` (`dc1552a32`). `tests/` and `pyproject.toml` were copied to a directory with no `cupy/` package, and `import cupy` there resolves to the venv's site-packages. The cp312 venv also got pytest 7.3.2, pytest-xdist 3.3.1, pytest-timeout 2.4.0, hypothesis 6.56.4, scipy 1.17.1 and mpmath, matching the validator's test pins. numpy stayed at 2.5.5 as installed, while the validator used 2.0.2. The two trees ran one at a time with nothing else on the GPU:
+
+```bash
+cd <test tree>
+env -i HOME=$HOME PATH=<venv>/bin:/usr/bin:/bin HIP_VISIBLE_DEVICES=2 GPU_MAX_HW_QUEUES=1 CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 CUPY_CACHE_DIR=<fresh> \
+  timeout --signal INT --kill-after 30 3600 <venv>/bin/python -m pytest -n 12 -rfEX --timeout 600 -p no:cacheprovider -q --junitxml=<out>.xml tests/<target>
+```
+
+Counts below are from junit, one record per test id with its worst outcome. They are compared with the junit of "Validation 2026-12-05 (linux-gfx942, validator)", from its serial reruns of the same targets:
+
+| target | run | ids | passed | failed | skipped | xfail | wall |
+|---|---|---|---|---|---|---|---|
+| core_tests | this wheel | 3304 | 2812 | 5 | 475 | 12 | 389 s |
+| core_tests | validator, release `5555733b0` | 3304 | 2815 | 2 | 475 | 12 | 471 s |
+| core_tests | validator, base v14.2.0 | 3304 | 2815 | 2 | 475 | 12 | |
+| sparse_tests | this wheel | 25445 | 20922 | 40 | 776 | 3707 | 123 s |
+| sparse_tests | validator, release `5555733b0` | 25445 | 20922 | 40 | 776 | 3707 | 103 s |
+| sparse_tests | validator, base v14.2.0 | 25445 | 20818 | 144 | 776 | 3707 | |
+
+- sparse_tests: **identical** to the validator's release run, with the same id set and the same 40 failures. No id changes outcome.
+- core_tests: same id set. The validator's 2 failures (`test_pow_python_scalar_fastpath[3]` and `[3.0]`, complex64 `-124.99995-2.98e-06j` versus `-125`) fail here too. Three more fail here, and all three come from NumPy 2.5.5, not from the wheel. The two `TestNdarrayTakeErrorTypeMismatch_param_{0,1}::test_output_type_mismatch` fail with `DID NOT RAISE <class 'TypeError'>` in the `xp=numpy` iteration. `TestFusionRounding::test_rounding[fix]` fails with `DeprecationWarning: numpy.fix is deprecated`, which CuPy's pytest config turns into an error. To check, the three ids were rerun in the same venv: **3 failed with numpy 2.5.5, 3 passed after `pip install numpy==2.0.2`**. numpy was then put back to 2.5.5. These are upstream v14.2.0 test incompatibilities with a NumPy that the wheel's own `numpy<2.6,>=2.0` allows. They are not a port or packaging difference.
+- Verdict: the container-built cp312 wheel reproduces the validated results on core_tests and sparse_tests. The cp310-cp314 wheels install with the documented line and pass the smoke with every ROCm library coming from the venv.
+
+### Only `pip install <wheel>` plus the ROCm index (devel question, jeff's open decision 6)
+
+A new cp312 venv (`$FLEET_VENV/testenvs/cp312-bare`) got the same environment as above with no extra packages:
+
+```bash
+<venv>/bin/python -I -m pip install <cp312 wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+
+- pip rc 0 in 15 s, 3.7 GB on disk. It resolved `rocm` 10.2.0, `rocm-sdk-core`, `rocm-sdk-libraries` and **`rocm-sdk-device-gfx1010`**, plus numpy 2.5.5. That is no devel, and the wrong device package for this gfx942 (Finding 3).
+- `import cupy` and `show_config()` work. The CUDA root and hipcc are taken from `_rocm_sdk_core`.
+- The smoke fails on its first kernel: `cupy/complex/namespace.h:1:10: fatal error: 'thrust/detail/config/namespace.h' file not found ... when compiling for gfx942` (Finding 2: rocThrust headers exist only in devel). Elementwise ops and reductions therefore do not work at all.
+- hipBLAS (precompiled, needs no hiprtc): `cp.asarray(rand(64,64)) @ m` aborts the process inside rocBLAS with `Cannot read .../_rocm_sdk_libraries/lib/rocblas/library/TensileLibrary.dat: Illegal seek for GPU arch : gfx942`, and the only Tensile file available is `TensileLibrary_lazy_gfx1010.dat`. It is a SIGABRT, and no core file was written under `ulimit -c 0`.
+- `rocm-sdk init` refuses: `rocm_sdk_devel module for the ROCm SDK development package is not installed ... installing rocm[devel]`. `rocm-sdk path --root` refuses the same way.
+- So with the wheel's current `Requires-Dist`, a bare `pip install` gives a CuPy that imports but can neither compile a kernel nor run a BLAS call on a non-gfx1010 GPU. Both failures go away with the documented line above. The options for the decision are unchanged from the porter's round 2 (put devel in the dependency, drop or replace `device`, or keep the documented two-package line).
+
+For reproduction: the five test venvs plus `cp312-bare` remain under `$FLEET_VENV/testenvs`. The scripts are `agent_space/install.sh`, `smoke.sh`, `tests.sh` and `count.py` in this job's checkout, and the junit and logs are in `agent_space/junit/`.
