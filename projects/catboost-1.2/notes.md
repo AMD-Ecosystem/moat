@@ -330,3 +330,9 @@ python3 ci/build_rocm_release.py wheels --help      # usage: ... --python PYTHON
 ... wheels --build-dir b --python p310 --python p311 --python p314 --out-dir o   # parsed python = ['p310', 'p311', 'p314'], exit 0
 ... wheels --build-dir b --python p310 p311 p314 --out-dir o                     # error: unrecognized arguments: p311 p314, exit 2
 ```
+
+## Review 2026-12-05, round 4 (reviewer, linux-gfx942)
+
+Scope: `git diff 454ef450...21490ef6` on `release/1.2.10.amd0` (one commit, 21490ef6, one line in `ci/build_rocm_release.py`), read against the `wheels` subparser (`ci/build_rocm_release.py:420-426`, `--python` with `action='append'`, iterated at :147), "Release ruling 2026-12-04" and "Ruling 2026-12-04: license files in the CLI archives". Round-3 item 1 is resolved: the header usage line :8 reads `--python <python> [--python <python> ...]`, the parser is unchanged, and no other site in the tree documents the old space-separated form (`git grep` for `python>...` and `build_rocm_release.py wheels`). Commit: title 70 chars with `[ROCm]` (ROCm-only release script), no `Co-Authored-By`, AI disclosure present, Test Plan writes the flag once per interpreter and names 454ef450's wrong form by title. Its `--plat-name manylinux_2_38_x86_64` matches what this host built (development artifacts, review item 3); the script default stays `manylinux_2_28_x86_64`. No upstream-visible MOAT vocabulary in the commit message (read by hand; `jargon.py --port` needs `projects/catboost-1.2/src`, absent on this job, and the porter's run at 21490ef6 was clean). `ci/` is not packaged, so wheels and archive are unaffected. The missing ROCm license texts remain an open question for jeff and are not counted.
+
+Verdict: **review-passed**, no findings.
