@@ -340,14 +340,28 @@
       "id": "rocm-gfx1250-a0-translator-failures",
       "kind": "rocm-bug-report",
       "component": null,
-      "summary": "On the gfx1250 fleet device (a0 revision) ROCm 10.2's load-time code-object translator (libhsa_hotswap_rocjitsu) fails or mistranslates three Warp kernels: s_set_pc_i64 'indirect branch or call target recovery is not implemented' (module load fails, HIP 209), the built-in radix sort kernel not loading (209), and wrong mesh_query_point results after 'synthesized s_endpgm boundary' warnings. Reproducer: python -m warp.tests -s autodetect -p test_fem_geometry.py.",
+      "summary": "On the gfx1250 fleet device (a0 revision), ROCm 10.2's load-time code-object translator (libhsa_hotswap_rocjitsu) fails to load a Warp kernel that uses s_set_pc_i64: 'indirect branch or call target recovery is not implemented' (module load fails, HIP 209). Still present at warp-1.15's head (5f4ca527, driver 7.2.4, ROCm 10.2.0 wheels). The radix sort 209 and the mesh_query_point mismatches recorded here on 2026-11-23 did not recur at 1.14's final head or in warp-1.15's gfx1250 run. Reproducer: tailspill.hip (warp-1.14 notes, Evidence session 2026-11-24, item 5); in Warp: python -m warp.tests -s autodetect -p test_fem_geometry.py.",
       "refs": [
-        "notes.md Evidence session (2026-11-23, linux-gfx1250) item 5"
+        "notes.md Evidence session (2026-11-23, linux-gfx1250) item 5",
+        "warp-1.15 notes.md, gfx1250 evidence session at 5f4ca527 (Deferral rocm-gfx1250-a0-translator-failures section)"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-11-23T22:26:08Z",
-      "decided": null
+      "summary_history": [
+        {
+          "summary": "On the gfx1250 fleet device (a0 revision) ROCm 10.2's load-time code-object translator (libhsa_hotswap_rocjitsu) fails or mistranslates three Warp kernels: s_set_pc_i64 'indirect branch or call target recovery is not implemented' (module load fails, HIP 209), the built-in radix sort kernel not loading (209), and wrong mesh_query_point results after 'synthesized s_endpgm boundary' warnings. Reproducer: python -m warp.tests -s autodetect -p test_fem_geometry.py.",
+          "by": "jeffdaily",
+          "at": "2026-12-05T00:08:35Z",
+          "reason": "two of the three cases did not recur at 1.14's final head or in warp-1.15's gfx1250 run; only s_set_pc_i64 remains",
+          "ruling_cleared": {
+            "choice": "defer",
+            "by": "jeffdaily",
+            "at": "2026-12-05T00:08:34Z",
+            "note": "jeff Daily 2026-12-04: \"I'm too nervous to file anything about these gfx1250 issues right now.\" Not filed; stays deferred."
+          }
+        }
+      ]
     },
     {
       "id": "hip-gl-interop-rtld-default-lookup",
