@@ -430,3 +430,61 @@ Content checks: `python3 utils/jargon.py --port mumax3-3.12` clean. README "Buil
 CUDA no-regression gate: not run here (no CUDA toolkit on this host); stays with the mi355 host. This round touched only `deploy/`, which the CUDA build never reads.
 
 Still owed for the line (not this platform): the windows gate and Windows archive (`bin\` layout), linux-gfx90a at `fbeec870` (wave64), the nvcc compile check.
+
+
+## Release build in the manylinux_2_28 container (2026-12-05, primary)
+
+The Linux release archive is built in jeff's manylinux_2_28 build container (ruling 2026-12-04, decision 3; the container and how builds run in it are described in the same section of cuSZ-0.19's, cupy-14.2's and catboost-1.2's notes): `jdaily-manylinux` on the mi300c fleet host, image `quay.io/pypa/manylinux_2_28_x86_64@sha256:d325f4e0a9735c2dd2f37e20ebd5e3c062ad21de0f33cdb8b932d094662f0c05` (AlmaLinux 8.10, glibc 2.28, gcc-toolset-14 gcc for cgo), run as the host user with `HOME=/work`. The script below uses the fork's `deploy/deploy_linux_hip.bash` unchanged (committed kernel images, no regeneration), Go 1.22.12 from go.dev, and `rocm[libraries,devel,device-all]==10.2.0` in a venv of the image's CPython 3.12.
+
+Run 2026-12-05 at fbeec870 (2 min after the SDK install): `mumax3.12+rocm10.2.amd0_linux.tar.gz`, 193,394,383 bytes, sha256 `f0c547fb61bc3eb526c99b534783a8f256ade35cbd617c6eebbcd581be71ed23`; the fork tree stayed clean. The executables now need at most GLIBC_2.3.2 (`mumax3` RUNPATH `$ORIGIN/lib`, NEEDED libamdhip64/libhipfft/libhiprand plus libresolv/libpthread/libc), against GLIBC_2.34 for the Ubuntu 24.04 builds above; the whole archive, bundled ROCm included, needs at most GLIBC_2.28 / GLIBCXX_3.4.22.
+
+Driver-only gate (throwaway `docker run --rm` on mi300c with only /dev/kfd and /dev/dri, GPU 4 = MI300X, no ROCm in the image, the archive extracted into an empty directory, every run `env -i HOME=<dir> PATH=/usr/bin:/bin` under `ulimit -c 0`):
+
+| Distro | glibc | standardproblem4 | standardproblem5 | rk4temperature |
+|---|---|---|---|---|
+| AlmaLinux 8.10 | 2.28 | 6/6 OK | 3/3 OK | 3/3 OK |
+| Ubuntu 22.04.5 | 2.35 | 6/6 OK | 3/3 OK | 3/3 OK |
+
+Boot line `mumax 3.12 [linux_amd64 go1.22.12(gc) HIP-7.17]`, `commit hash: fbeec870`. `LD_DEBUG=libs`: everything except glibc (libc, libdl, libm, libpthread, librt, libresolv, libnss_files, ld-linux), libstdc++ and libgcc_s initializes from the extract. The release build reruns this at the approved release commit.
+
+```bash
+#!/bin/bash
+# mumax3-3.12 Linux release archive in the manylinux_2_28 container, with the fork's
+# deploy/deploy_linux_hip.bash (committed kernel images, no regeneration). cgo uses the
+# image's gcc-toolset gcc, so the executables bind glibc 2.28 like the bundled ROCm.
+# Run as the host user with HOME=/work.
+set -euo pipefail
+SHA=${1:?usage: mumax3_build.sh <sha>}
+IDX=https://stable.repo.amd.com/rocm/whl-next/
+GOV=1.22.12
+W=/work/mumax3
+mkdir -p $W && cd $W
+log() { echo "[$(date +%T)] $*"; }
+
+if [ ! -x go/bin/go ]; then
+  curl -fsSL https://go.dev/dl/go$GOV.linux-amd64.tar.gz | tar -xz
+fi
+export PATH=$W/go/bin:$PATH GOPATH=$W/gopath GOCACHE=$W/gocache GOBIN=$W/gobin
+if [ ! -d src/.git ]; then git clone --quiet --single-branch -b release/3.12.amd0 https://github.com/AMD-Ecosystem/mumax3.git src; fi
+git -C src fetch --quiet origin release/3.12.amd0
+git -C src checkout --quiet --detach "$SHA"
+[ -z "$(git -C src status --porcelain)" ] || { log "source tree not clean"; exit 1; }
+log "src at $(git -C src rev-parse HEAD); $(go version); gcc $(gcc -dumpversion)"
+
+if [ ! -x sdk/bin/rocm-sdk ]; then
+  /opt/python/cp312-cp312/bin/python -m venv sdk
+  sdk/bin/pip install -q --extra-index-url $IDX "rocm[libraries,devel,device-all]==10.2.0"
+  sdk/bin/rocm-sdk init
+fi
+export PATH=$W/sdk/bin:$PATH
+log "ROCm $(cat $(rocm-sdk path --root)/.info/version) at $(rocm-sdk path --root)"
+
+rm -rf src/deploy/build
+(cd src/deploy && ./deploy_linux_hip.bash) > deploy.log 2>&1 || { tail -30 deploy.log; log "deploy FAILED"; exit 1; }
+tail -5 deploy.log
+[ -z "$(git -C src status --porcelain --untracked-files=no)" ] || { log "deploy modified tracked files"; git -C src status --porcelain; }
+mkdir -p out && rm -f out/* && cp src/deploy/build/mumax3*_linux.tar.gz out/
+log "checks"
+ALL= /work/check_artifacts.sh $W/out/*.tar.gz
+log "done"
+```
