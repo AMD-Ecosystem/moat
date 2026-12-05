@@ -16,3 +16,5 @@
 {"kind":"phase","ts":"2026-12-05T01:09:22Z","phase":"test","seconds":60.102,"exit":0,"cmd":"ctest --test-dir agent_space/b25c -j1 --timeout 600"}
 {"kind":"phase","ts":"2026-12-05T01:14:30Z","phase":"compile","seconds":462.982,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261204-163501-r2-cusz-0-19/moat/agent_space/build_wheel.sh /var/lib/jenkins/fleet/jobs/mi300c-20261204-163501-r2-cusz-0-19/venv/bin/python /var/lib/jenkins/fleet/jobs/mi300c-20261204-163501-r2-cusz-0-19/moat/agent_space/wheel311"}
 {"kind":"session","ts":"2026-12-05T01:18:36Z","epoch":1796433516.717928,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T02:06:13Z","epoch":1796436373.27496,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T02:09:39Z","epoch":1796436579.52137,"event":"end","platform":"linux-gfx942"}
