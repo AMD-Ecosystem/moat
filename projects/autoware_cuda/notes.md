@@ -2534,3 +2534,7 @@ None.
 
 - The CUDA path was not compiled with nvcc at e6c14f1; the last CUDA 12.8 + TensorRT 10.8 check was at fc1b103. The delta adds only comment lines to files nvcc reads.
 - The commit body's word paragraph omits the secondary occurrences named above.
+
+## Ruling 2026-12-04: CUDA compile evidence at e6c14f1 (Decision 18)
+
+Jeff ruled (a): the CUDA 12.8 + TensorRT 10.8 compile check at fc1b103 covers e6c14f1. fc1b103 and 02d947a have the same tree, and `git diff 02d947a e6c14f1` filtered for non-comment, non-blank lines is empty (porter round "cspell ignore comments", confirmed by Review 2026-12-04c). The nvcc host was reserved by a colleague at the time.
