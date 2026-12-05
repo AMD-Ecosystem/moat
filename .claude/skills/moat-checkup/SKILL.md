@@ -509,7 +509,7 @@ approve-rocm-assets <p> --rocm <X.Y> --asset <file>=<sha256>... --by <who>`, whi
 refuses while a gate lacks a pass under that ROCm. `--release-assets` then attaches
 those files to the existing release like the review PR's own. A release line must
 therefore keep the ROCm version out of its source and tag: the tag format is
-`v{version}-amd{rev}`, and the build stamps the `+rocm<X.Y>` label and ROCm pin, so
+`v{version}-amd{rev}`, and the build stamps the `+rocm<X.Y>.amd<rev>` label and ROCm pin, so
 each ROCm's files have their own names. If the released commit needs a source fix for
 the new ROCm, that is a sync-style fix round and a real patch release
 (`v<version>-amd<rev+1>`), reviewed and approved as usual.
@@ -518,7 +518,11 @@ Names (Jeff Daily's ruling, 2026-12-04). The tag names our port's source revisio
 `v{version}-amd{rev}` (`v1.16.1-amd0`, then `v1.16.1-amd1` for a fix release), read
 the same way as the port branch `release/1.16.1.amd0`. The GitHub release title is
 plain English with no revision: "Warp 1.16.1 for AMD GPUs", and ", update N" for a fix
-release. Only the wheel version names ROCm (`1.16.1+rocm10.2`), stamped at build time.
+release. Only the wheel version names ROCm, and it always carries the port revision:
+`<version>+rocm<X.Y>.amd<rev>` (`1.16.1+rocm10.2.amd0`, then `1.16.1+rocm10.2.amd1`
+with tag `-amd1`), so every wheel maps to exactly one tag. The build stamps the ROCm
+part from the ROCm it used; the revision is a constant in the port's source that a fix
+release increases. pip orders `rocm10.2.amd0` < `rocm10.2.amd1` < `rocm10.3.amd0`.
 
 Rollout: release-line records are `schema_version` 4, which tooling from before this
 feature refuses to load. A host must `branch-sync --apply` and re-run `orient.sh` (which
