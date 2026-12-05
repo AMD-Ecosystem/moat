@@ -584,3 +584,68 @@ Observation for the porter and jeff, not a regression from this round: when psz 
 
 - `python3 utils/jargon.py --port cuSZ-0.19`: clean (local `mirror-v0.19` and `release/0.19.1.amd0` branches created in the fresh clone). Docs: README documents the HIP build beside the CUDA one, plus `PSZ_HIP_ALL_TARGETS`, the package target and the packages; `432fe960` changes no documented behavior.
 - CUDA no-regression compile: not run, because this host has no CUDA toolkit (no `/opt/conda/envs`, no nvcc). `432fe960` touches only `py_ext/hip/_hip_runtime.py`, which CUDA builds never install. The nvcc compile at the release head (with `-DPSZ_BUILD_PYBINDING=ON`) on the mi355 host is still owed, as the earlier rounds recorded.
+
+## Investigation 2026-12-05: psz imported before CuPy
+
+Question from jeff: both Linux validators at `432fe960` saw CuPy's first kernel compile fail in hiprtc (`HIPRTC_ERROR_COMPILATION`, errors in `initializer_list`/`cstddef`) when psz is imported before CuPy, even with one HIP runtime. Does it happen in the configuration users will have, and why? Evidence only: no stage or platform state changed, nothing pushed to either fork.
+
+**Answer: it does not happen with our CuPy release wheel. Both orders pass. The failure belongs to the from-source dev-line CuPy (ROCm/cupy `moat-port` at `a6e01258f`, which both validators used). That CuPy lacks the release line's `2a1edfad9` (do not pass hipcc's clang resource directories to hiprtc; cupy-14.2 notes, Finding 1). psz needs no change.**
+
+### Setup (MI300X gfx942, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0` on every GPU run)
+
+Every run used `env -i` with `python -I`, the venv not activated, no `ROCM_HOME`/`LD_LIBRARY_PATH`, cwd outside any source tree, and a fresh `CUPY_CACHE_DIR` so every kernel really compiled. The cache was non-empty after each run.
+
+```bash
+uv python install 3.12.15                      # UV_PYTHON_INSTALL_DIR=<job>/uv-python
+python3.12 -m venv $FLEET_VENV                 # new, empty
+$FLEET_VENV/bin/python -I -m pip install cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl \
+  "rocm[devel,device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/    # the CuPy docs' install line
+$FLEET_VENV/bin/rocm-sdk init
+git clone https://github.com/AMD-Ecosystem/cuSZ && git checkout 432fe960 && git submodule update --init   # third_party/lc 1cac09c9
+R=$FLEET_VENV/lib/python3.12/site-packages/_rocm_sdk_devel
+PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$R/bin/amdclang CXX=$R/bin/amdclang++ HIPCXX=$R/bin/amdclang++ CMAKE_BUILD_PARALLEL_LEVEL=192 \
+  $FLEET_VENV/bin/python -I -m pip wheel cuSZ/py_ext --no-deps -w wheels    # build isolation; about 6 min
+$FLEET_VENV/bin/python -I -m pip install wheels/psz-0.19.1+rocm10.2.amd0-cp312-cp312-linux_x86_64.whl --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+
+- CuPy: the gfx942 cupy-14.2 validator's test wheel (copied read-only from its job directory), 57862723 bytes, sha256 `db278501ed915deb53a95e313cb5bdd96fed14bce493d33747fcf20b2286af7c`, built from `release/14.2.0.amd0` at `5555733b0` with the release-tools patch. It is cp312 only, so the venv and the psz wheel are cp312.
+- psz: `psz-0.19.1+rocm10.2.amd0-cp312-cp312-linux_x86_64.whl`, 10757512 bytes, sha256 `bf8a9e2e374f42e8bbe62d00e9f7fec4bc968dff31d9f6fda18339e9783ba6ba` (host build, not a release asset).
+- Venv contents: `cupy-rocm-10-2 14.2.0+rocm10.2.amd0`, `psz 0.19.1+rocm10.2.amd0`, `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-devel`, `rocm-sdk-device-gfx942` (all 10.2.0), plus `rocm-sdk-device-gfx1010` (cupy-14.2 Finding 3), `numpy 2.5.5` and pip. Nothing else.
+
+### Results in the user configuration
+
+| Run (`PATH=/usr/bin:/bin`, and again with `$FLEET_VENV/bin` first) | Result |
+|---|---|
+| `ek.py`: `import psz; import cupy`, then a float32 `ElementwiseKernel` (`z = x * y + 1.0f` over 1000 elements, checked) | ok, 2 of 2 |
+| `test_psz_first.py`: upstream's `py_ext/test/test_compressor.py` with `import psz` inserted before `import cupy as cp` | **18 `[OK ]`, `ALL PASS`, rc 0, 2 of 2** |
+| `test_compressor.py` unchanged (CuPy first) | 18 `[OK ]`, `ALL PASS`, rc 0, 2 of 2 |
+
+`/proc/self/maps` after a kernel compile shows the same libraries in both orders: `libamdhip64.so.7`, `libhiprtc.so.7`, `libamd_comgr.so.3` and `libhsa-runtime64.so.1`, all from `_rocm_sdk_core/lib`. `LD_DEBUG=libs python -c "import psz, cupy"` shows one init each for comgr, amdhip64 and hiprtc, all from core. CuPy's include list (`cupy._environment._get_hipcc_include_dirs()`, from devel's `hipcc -nogpulib -x hip -E -v`) is libstdc++ 13, `/usr/local/include`, `/usr/include/x86_64-linux-gnu`, `/usr/include` and `_rocm_sdk_devel/include`. It has no clang resource directory. `rocm_sdk.initialize_process(preload_shortnames=["amdhip64"])` changes no environment variable (`os.environ` is the same before and after, and after `import psz, cupy`). So `HIP_PATH`, `ROCM_PATH` and similar variables are not involved.
+
+### Cause of the validators' failure
+
+In one venv, core's and devel's `libamd_comgr.so.3`, `libamdhip64.so.7` and `libhiprtc.so.7` are hard links to the same inode. The loader still names each library by the path it was first opened through. comgr takes its clang resource directory from that path (cupy-14.2 Finding 1, `AMD_COMGR_EMIT_VERBOSE_LOGS`). This is why the gfx942 validator saw the failure even with one inode.
+
+- Dev-line CuPy (`a6e01258f`, read from the round-3 porter's installed copy): `_environment.py` has no `_is_clang_resource_include_dir` and no `-nogpulib`, and there is no `rocm_sdk` preload and no `.data/_rocm_sdk.json`. `readelf -d core.cpython-311...so` shows a DT_RPATH into a `_rocm_sdk_devel/{hipfft/lib,lib}`. So CuPy passes hipcc's (devel's) `lib/llvm/lib/clang/24/include` and `include/cuda_wrappers` to hiprtc, and it loads the HIP runtime through the devel path.
+- CuPy first: amdhip64, and through it comgr, open via devel. comgr's own resource directory is then devel's, the same directory CuPy passes, so the compile works.
+- psz first: psz's preload (`rocm_sdk.initialize_process`, unchanged since `9be86072`; `432fe960` only skips it when a runtime is already loaded) opens amdhip64 and comgr via core. comgr adds core's clang headers, CuPy adds devel's copy, `cuda_wrappers` forwards to the other copy, and libstdc++'s `<initializer_list>` breaks. The same happens with no psz at all: the gfx1201 validator's `import rocm_sdk; rocm_sdk.initialize_process(...); import cupy`. Any package that loads the HIP runtime from the ROCm Python packages before the dev-line CuPy will trigger it.
+
+Reproduced in the clean venv above, emulating the dev line (`agent_space/pyrun/devline.py`): CuPy's own `rocm_sdk.initialize_process` call is skipped, `LD_LIBRARY_PATH=<devel>/lib:<devel>/hipfft/lib:<libraries>/lib` stands in for its RPATH, and the filter is switched off by `cupy._environment._is_clang_resource_include_dir = lambda p: False`. Each run uses a fresh cache.
+
+| Order | Resource-dir filter | comgr / amdhip64 / hiprtc opened via | Result |
+|---|---|---|---|
+| CuPy first | off (dev line) | devel / devel / devel | ok |
+| psz first | off (dev line) | **core / core / devel** | **`CompileException`, 20 errors, first `c++/13/initializer_list:41:15: error: expected '{'`**, the validators' error and the gfx942 validator's library mix |
+| CuPy first | on (release line) | devel / devel / devel | ok |
+| psz first | on (release line) | core / core / devel | ok |
+
+With the release CuPy's normal loading and only the filter switched off, both orders fail the same way (20 errors, `initializer_list`). The comgr log of that run shows the two copies side by side: `-resource-dir`/`-I` under `_rocm_sdk_core/lib/llvm/lib/clang/24` (comgr's own) and `-I _rocm_sdk_devel/lib/llvm/lib/clang/24/include` plus `cuda_wrappers` (CuPy's). This is Finding 1 exactly.
+
+### Proposal
+
+- **psz: no change.** The preload and the import order are correct. With the CuPy that the README names for ROCm 10.2 (`cupy-rocm-10-2`), `import psz` first works. psz cannot fix the dev-line case anyway: the same failure happens after any `rocm_sdk` preload, for example `import torch` from the ROCm pip packages, followed by the dev-line CuPy. A psz-only workaround would be to move `import cupy` above `_hip_runtime.preload()` in `psz/__init__.py`. CuPy would then load its runtime first and the `432fe960` check would skip the preload, which is the "CuPy first" row above. It only hides the problem for psz's own import, so I do not recommend it.
+- **CuPy dev line: port `2a1edfad9` (and `393022994`, `-nogpulib`) to `moat-port`.** This is the smallest real fix, and it belongs in CuPy, where the release line already has it. The patch is a filter of about 15 lines in `_get_hipcc_include_dirs`. `moat-port` (`a6e01258f`) is the head of open upstream PR #10467 and frozen, so this would be a `moat-fix-10467` round. That is the dev-line parity question already open in the cupy-14.2 plan (open question 6). jeff decides whether and when. The fix is generic: it also fixes upstream CuPy whenever hiprtc's comgr and the probed hipcc come from different LLVM copies.
+- **ROCm Python packages: nothing needed for this.** It would be more robust if core and devel shared one LLVM tree path, or if comgr resolved its resource directory through `realpath`. That is TheRock's design, and the CuPy fix does not depend on it.
+- **README:** until the dev-line round lands, a user who builds CuPy from `moat-port` instead of installing `cupy-rocm-10-2` should import CuPy before psz (or anything else that preloads ROCm). If the release wheel ships first, a note is not needed.
+
+Scratch scripts (`ek.py`, `test_psz_first.py`, `maps.py`, `nofilter.py`, `devline.py`) are in the job's `agent_space/pyrun`. They are not durable, and their content is described above.
