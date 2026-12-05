@@ -475,3 +475,53 @@ Checks this review ran itself:
 - `jargon.py --port cuSZ-0.19`: clean. `prose.py` on the commit message: clean. Title 60 characters with `[ROCm]` (file is HIP-build only), AI disclosure and Test Plan present, no Co-Authored-By.
 
 Residual, not a defect: when the runtime already loaded is an older ROCm than the one psz was built with (a CuPy built against an older system ROCm), psz now runs on that runtime; before this change the same layout loaded two runtimes and crashed on the first cross-runtime pointer, so no working case regresses.
+
+## Validation 2026-12-05 round 4 (linux-gfx1201 -- validator, head 432fe960, completed)
+
+Host: AMD Radeon AI PRO R9700 (gfx1201, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0` for every GPU run. ROCm 10.2.0 pip SDK of the round-3 porter job, used read only (`R=<porter job>/rocm102/.../_rocm_sdk_devel`, `.info/version` 10.2.0, amdclang 24.0.0 bdc35841, CMake 3.31.6 and Ninja from that venv; `PYTHONDONTWRITEBYTECODE=1`). The fleet guard here refuses `pip install` into any venv except `$FLEET_VENV`, so the job's `$FLEET_VENV` was set aside and recreated empty (`/usr/bin/python3.11 -m venv`) to serve as the clean psz venv. Fresh fork clone (`git clone https://github.com/AMD-Ecosystem/cuSZ`, `release/0.19.1.amd0` at `432fe960`, `third_party/lc` at `1cac09c9`); `git status --porcelain` clean after every step. Test data: the HF-mirror CESM/CLDHGH.f4, HURR/Uf48.f4, NYX/velocity_x.f32 (sha256 `2f05bb17...`, `d60dc272...`, `8796f3bb...`), `CUSZ_TEST_DATA` set at configure time.
+
+### Source build and ctest (release configuration)
+
+```bash
+cmake -S src -B b25 -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP \
+  -DCMAKE_C_COMPILER=$R/bin/amdclang -DCMAKE_CXX_COMPILER=$R/bin/amdclang++ -DCMAKE_HIP_COMPILER=$R/bin/amdclang++ \
+  -DCMAKE_PREFIX_PATH=$R -DPSZ_HIP_ALL_TARGETS=ON -DCMAKE_HIP_FLAGS=--offload-compress \
+  -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON -DPSZ_HIP_BUNDLE_RUNTIME=ON
+cmake --build b25 -j24                                         # timeit compile
+ctest --test-dir b25 -j1 --timeout 600 --output-on-failure     # timeit test
+cmake --build b25 --target package                             # timeit misc
+```
+
+- Configure: the 25 targets from the SDK's `share/therock/dist_info.json`; `Package target writes cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz`. Build: 158/158, 0 errors.
+- ctest: **69 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 80**, 39.2 s. All 33 CESM/HURR/NYX data cases ran and passed; `hip_bundle_reinstall` passed. Same counts as this platform at `b4084415` and gfx942.
+- The README command as written (Makefiles, autodetect) was not rebuilt: README and every CMake file are unchanged since `b4084415`, where it built and passed 68/11/0 on this host.
+
+### psz wheel (cp311) in a clean venv
+
+```bash
+PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$R/bin/amdclang CXX=$R/bin/amdclang++ HIPCXX=$R/bin/amdclang++ CMAKE_BUILD_PARALLEL_LEVEL=20 \
+  <porter job>/rocm102/bin/python -m pip wheel src/py_ext --no-deps --no-build-isolation --no-cache-dir -w wheel311   # timeit compile
+/usr/bin/python3.11 -m venv $FLEET_VENV          # new, empty; every step below under env -i
+$FLEET_VENV/bin/python -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ wheel311/psz-*.whl fastrlock
+$FLEET_VENV/bin/python -m pip install --no-deps <porter job>/cupywhl/cupy-14.3.0.dev0-cp311-cp311-linux_x86_64.whl
+cp src/py_ext/test/test_compressor.py pyrun/ && cd pyrun
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=$R/bin:/usr/bin:/bin ROCM_HOME=$R $FLEET_VENV/bin/python test_compressor.py   # timeit test
+```
+
+- Wheel `psz-0.19.1+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 10,755,702 bytes, sha256 `3d67097d3778e5ec22938a1a39edfb6a917efb51d95b498798232fcf238dbbe0` (host build, not a release asset). Contents `psz/__init__.py`, `psz/_hip_runtime.py` (byte-identical to the committed `py_ext/hip/_hip_runtime.py`), `psz/_psz_comp...so`, dist-info `METADATA`, `WHEEL`, `RECORD`, `licenses/LICENSE`, `licenses/LICENSE-LC`. `Version: 0.19.1+rocm10.2.amd0`, `Requires-Dist: numpy`, `Requires-Dist: rocm<10.3,>=10.2`.
+- Clean venv afterwards: exactly `psz 0.19.1+rocm10.2.amd0`, `rocm 10.2.0`, `rocm-sdk-core 10.2.0`, `numpy 2.4.6`, `fastrlock 0.8.4`, `cupy 14.3.0.dev0` (+ pip, setuptools); no `rocm-sdk-devel`.
+- CuPy: the round-3 porter's ROCm/cupy `moat-port` `a6e01258f` wheel (sha256 `54d33ad8...`), DT_RPATH into the porter job's `rocm102/.../_rocm_sdk_devel/{hipfft/lib,lib}`, a different ROCm tree from the psz venv (a different inode for `libamdhip64.so.7`), so this is the layout that crashed at `b4084415`.
+- Control for that layout (the old unconditional preload): `LD_DEBUG=libs python -c "import cupy, rocm_sdk; rocm_sdk.initialize_process(preload_shortnames=['amdhip64'])"` shows **two** `libamdhip64.so.7` inits (porter tree devel, then this venv's core).
+- With `432fe960`: `LD_DEBUG=libs python -c "import cupy, psz"` shows **one** init (the porter tree's devel copy CuPy loaded); `import psz, cupy` shows one init (this venv's core).
+- **CuPy imported first** (upstream's `test_compressor.py` as written, run from outside the tree, no LD_LIBRARY_PATH): **18 `[OK ]`, `ALL PASS`, rc 0, 3 of 3 runs.** At `b4084415` this exact layout segfaulted in the first decompress.
+- **psz imported first** (one HIP runtime, this venv's `_rocm_sdk_core`): psz itself works. My own script (`import psz` first, then `cupy.asarray` of a 256x256x64 f32 sine field, host-to-device copy only, `compress_process("lrz..", data, 1e-3)`, `decompress_process`, `cupy.asnumpy`), run with `env -i ... PATH=/usr/bin:/bin` (no ROCm on PATH, no ROCM_HOME): max abs error 1.000166e-03 (bound 1e-3 plus float32 rounding), CR 12.07, 2 of 2 runs. Upstream's `test_compressor.py` in that order (`python -c "import psz, runpy; runpy.run_path('test_compressor.py', run_name='__main__')"`) stops before the first `[OK ]` (rc 1, 2 of 2) inside CuPy's JIT: hiprtc reports 20 errors for gfx1201 in the host `c++/14/initializer_list`/`cstddef` headers. **This is not psz**: the same error appears with no psz code at all (`python -c "import rocm_sdk; rocm_sdk.initialize_process(preload_shortnames=['amdhip64']); import cupy; (cupy.arange(10)*2).get()"`), while `import cupy` alone runs the same kernel. Here CuPy's `libhiprtc.so.7` comes from the porter tree's devel package while comgr/HIP come from this venv's core package (LD_DEBUG). Core here does ship `lib/llvm/lib/clang/24/include`, so the missing clang resource headers are not the cause. I did not dig further. Same failure the `b4084415` validation recorded for psz-first, and `432fe960` does not change psz-first behavior (nothing is loaded yet, so `preload()` makes the same `initialize_process` call as before). It goes away once CuPy and psz load one ROCm tree; the README already tells users to install the CuPy for the same ROCm.
+
+### SDK archive (CPack output of this build)
+
+- `cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz`, 57,122,524 bytes, sha256 `557750f737d681b2dbfdda2dab7775551d97467f7ba7991edd8c8cfffd4d43d3` (host build, not a release asset). Top directory of the same name: `LICENSE`, `LICENSE-LC`, `bin`, `include`, `lib`, `licenses/` (`NOTICES.txt`, `amd_comgr`, `hip`, `hipcub`, `rocprim`, `rocprofiler-register`, `rocr`, `rocthrust`), 193 MB extracted.
+- Extracted into an empty directory; 1M-point `sin(0.001*i)` f32; `env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=/usr/bin:/bin` (LD_LIBRARY_PATH empty; no hipcc, amdclang or rocminfo on PATH): `cusz -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000` rc 0, `cusz -x -i sine.f32.cusza --compare sine.f32` rc 0 -> `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, identical to every earlier run. `LD_DEBUG=libs`: the 10 cuSZ libraries, the 5 ROCm libraries and the 8 `rocm_sysdeps` all load from the extract; everything else is glibc, libstdc++ or libgcc_s.
+
+### Other gates
+
+- `python3 utils/jargon.py --port cuSZ-0.19`: clean. Docs: unchanged since `b4084415` (HIP build, `PSZ_HIP_ALL_TARGETS`, package target, wheel build all in README).
+- CUDA no-regression compile: not run here (no CUDA toolkit; `/opt/conda/envs` absent). `432fe960` touches only `py_ext/hip/_hip_runtime.py`, which is installed only by HIP builds; the nvcc check at the release head on the mi355 host is still owed, as recorded earlier.
