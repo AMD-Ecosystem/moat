@@ -468,3 +468,61 @@ Commits: titles 53 and 58 chars, `[ROCm]` earned (the change exists only for the
 ### Lesson check
 
 `## Lesson for cuda-to-rocm: scikit-build passes CMAKE_ARGS after the command line`: the mechanism, file names and precedence are verified above. One wording correction to apply at promotion: "`CMAKE_ARGS` is also the only route through `pip install .`" overstates it, since `SKBUILD_CONFIGURE_OPTIONS` reaches CMake through pip the same way; write "the usual route". Not worth a round on its own (2e5f0af's body carries the same phrase and cannot be rewritten; the final tree is unaffected).
+
+## Validation 2026-12-05 (validator, linux-gfx90a, fleet job, headless)
+
+Head `4f95892` on `release/1.2.0.amd0`, fresh clone of https://github.com/AMD-Ecosystem/aihwkit into `projects/aihwkit-1.2/src` (`git status --porcelain` empty after the build; only untracked build output). Host MI250X, `gfx90a:sramecc+:xnack-`, HIP_VISIBLE_DEVICES=0, host Python 3.11.17. Venvs under `$FLEET_VENV/py`: build `b311` (uv; `rocm[libraries,devel]==10.2.0`, `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, setuptools 84.2.1, scikit-build 0.18.1, cmake 4.5.1, pybind11, ninja, mypy, numpy/scipy/requests/protobuf/tqdm/scikit-learn, pytest, parameterized) and clean test venv `t311`.
+
+### Source build (documented HIP command) and GPU run: pass
+
+README "Building from source" command with the environment additions it names (HIP compiler, prefix path) plus the SDK's OpenBLAS, `utils/timeit.sh aihwkit-1.2 compile` (196 s):
+
+```
+USE_HIP=ON USE_CUDA=0 python setup.py build_ext --inplace -j64 -- \
+  -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R \
+  -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" -DRPU_BLAS=OpenBLAS \
+  -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release
+```
+
+(`RPU_USE_TORCH_BUFFERS` at its default ON.) `PYTHONPATH=src`, `ulimit -c 0`, `python -m pytest -q -p no:cacheprovider`:
+
+| Group | Source build | Installed wheel |
+|---|---|---|
+| specific + simulator + bindings | 577 passed, 60 skipped | 577 passed, 60 skipped |
+| torch + inference | 406 passed, 55 skipped | 406 passed, 55 skipped |
+| layers_linear + layers_convolution | 566 passed, 216 skipped | 566 passed, 216 skipped |
+| analog_ctx | 179 passed, 29 skipped, 127 subtests | 179 passed, 29 skipped, 127 subtests |
+
+No failures in either run; identical to porter rounds 2-5 and the dev line.
+
+### Release wheel through `pip wheel .` (all 25 targets): pass
+
+Worktree of the clone at 4f95892, every CMake define in `CMAKE_ARGS`, no `USE_HIP`/`ROCM_PATH`/`VIRTUAL_ENV`/`TORCH_VERSION_SPECIFIER` in the environment, `CMAKE_BUILD_PARALLEL_LEVEL=32`, `utils/timeit.sh aihwkit-1.2 compile` (486 s, host otherwise idle):
+
+```
+CMAKE_ARGS="-DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=$ARCHS \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release" \
+HIPFLAGS="--offload-compress --offload-jobs=16" \
+  python -m pip wheel -v --no-build-isolation --no-deps -w dist .
+```
+
+`ARCHS` = the 25 `dist_amdgpu_targets` of `$R/share/therock/dist_info.json`.
+
+**Recipe trap (not a port defect): `CMAKE_HIP_FLAGS="--offload-compress --offload-jobs=16"` cannot ride in `CMAKE_ARGS`.** scikit-build 0.18.1's first copy of `CMAKE_ARGS` is a plain whitespace split (`setuptools_wrap.py`), so the quoted value reaches cmake as `'-DCMAKE_HIP_FLAGS="--offload-compress' '--offload-jobs=16"'` and configure stops with `CMake Error: Unknown argument --offload-jobs=16"` (the later `shlex` copy is right, but too late). Passing the flags in CMake's `HIPFLAGS` environment variable works: CMakeCache `CMAKE_HIP_FLAGS:STRING=--offload-compress --offload-jobs=16`, 44 uses in build.ninja. The manylinux container build should do the same (or put a single-word `-DCMAKE_HIP_FLAGS=--offload-compress` in `CMAKE_ARGS` and the rest in `HIPFLAGS`, though a `-D` then replaces `HIPFLAGS` entirely).
+
+Result `aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 28187003 bytes, sha256 `3438c53e8ebd03bd77e0b96d86f9b0049062185d8bc2fc7d96d54465ee90915d` (job-venv evidence, not a release asset). METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2` (the other Requires-Dist lines are upstream's pyproject list, unchanged); WHEEL `Tag: cp311-cp311-linux_x86_64`; no `Unknown distribution option` in the log. One `rpu_base.cpython-311-x86_64-linux-gnu.so` (35.9 MB), no other shared library in the wheel. `llvm-objdump --offloading`: all 25 targets (gfx1010-1036, gfx1100-1103, gfx1150-1153, gfx1200/1201, gfx1250, gfx908, gfx90a, gfx942, gfx950). NEEDED: libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0, libstdc++/libm/libgcc_s/libc/ld-linux.
+
+Install per README "Prebuilt ROCm wheels" into the clean `t311`: first `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ 'torch[device-gfx90a]==2.15.0+rocm10.2.0'`, then the wheel by path with plain pip and `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. Resolved aihwkit 1.2.0+rocm10.2.amd0, rocm / rocm-sdk-core / rocm-sdk-libraries / rocm-sdk-device-gfx90a 10.2.0, torchvision 0.29.2+rocm10.2.0 (from upstream's unpinned `torchvision` requirement; the ROCm index's build was chosen); `pip check` clean. pytest and parameterized added for the tests only. From `/tmp`, `python -I`: aihwkit from `t311/.../site-packages`, `cuda.is_compiled()` True, `/proc/self/maps` shows libamdhip64 and librocm-openblas from `_rocm_sdk_core`, libhipblas/libhiprand/librocrand from `_rocm_sdk_libraries`, libtorch_python from `torch/lib`. Tests: a copy of the checkout's `tests/` under `/tmp` (no `src/` beside it, no PYTHONPATH), `ulimit -c 0`, same four groups: results in the table above, under `utils/timeit.sh aihwkit-1.2 test`.
+
+### Not covered here
+
+- cp314 `test_set_hidden_parameters_keeps_extra_state` flake: not exercised; this host's Python is 3.11 and only the cp311 wheel was built. No failure of that test (or any other) in the cp311 runs.
+- CUDA compile check: not run, per jeff's ruling that the nvcc check runs later on the mi355 host (`cuda-not-validated: deferred to the mi355 host by ruling`).
+- Open questions for jeff, not findings: the `BUILD_TEST` and `RPU_USE_DOUBLE` scope cuts and the missing ROCm license texts.
+- Docs and jargon: README "Prebuilt ROCm wheels" / "Building from source" and install.rst cover the ROCm build; `python3 utils/jargon.py --port aihwkit-1.2` clean.
+
+Verdict: linux-gfx90a **completed** at 4f95892.
