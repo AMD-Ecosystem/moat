@@ -7,7 +7,7 @@
   "priority": 5.508,
   "ext_type": "make",
   "adopted_at": "2026-05-29T23:57:04Z",
-  "updated_at": "2026-12-05T00:56:47Z",
+  "updated_at": "2026-12-05T01:52:41Z",
   "head_sha": "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
   "waivers": {},
   "license_clearance": {
@@ -196,11 +196,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "0bb29e76d332048323622110374fa8a47e4fc88f",
+      "validated_sha": "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-11-24T01:14:43Z",
-      "updated_at": "2026-11-24T01:14:43Z",
+      "completed_at": "2026-12-05T01:52:41Z",
+      "updated_at": "2026-12-05T01:52:41Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -215,7 +215,10 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "validator"
+      "last_agent": "validator",
+      "validated_prior": [
+        "0bb29e76d332048323622110374fa8a47e4fc88f"
+      ]
     }
   },
   "porting_released": {
