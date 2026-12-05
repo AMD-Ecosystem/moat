@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "therock-rocm-device-extra-falls-back-gfx1010",
+      "kind": "rocm-bug-report",
+      "component": "TheRock",
+      "summary": "ROCm 10.2.0 rocm sdist: the generic device extra resolves its target with offload-arch at build time; under pip build isolation (or with no ROCm installed) discovery fails and determine_target_family() silently falls back to gfx1010 instead of dropping the extra, so rocm[device] installs rocm-sdk-device-gfx1010 on every GPU and libraries fail to launch (rocRAND CURAND_STATUS_LAUNCH_FAILURE on gfx942). Draft issue in notes.",
+      "refs": [
+        "projects/cupy-14.2/notes.md#finding-3-rocmdevice-resolves-to-gfx1010-in-a-fresh-install-therock-defect"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-05T02:08:03Z",
+      "decided": null
+    }
+  ]
+}

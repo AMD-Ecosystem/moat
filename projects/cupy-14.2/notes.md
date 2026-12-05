@@ -113,3 +113,50 @@ Expected: drop the `device` extra (or fail) when the target cannot be discovered
 Reproduce: python -m venv v && v/bin/python -m pip install "rocm[device]==10.2.0" --index-url https://stable.repo.amd.com/rocm/whl-next/ on any non-gfx1010 GPU, then v/bin/python -m pip list | grep device
 ====
 ```
+
+### Linux wheels with the release-tools configuration (test builds, not release assets)
+
+Built natively with `native_build.py` from `notes-release-tools.md` (this host has no Docker), from a fresh `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git` at `cc1891cc3` (submodule pins identical to the tag), each wheel from its own fresh copy, build venvs with the release pins (numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1, build), `ROCM_SDK_ROOT` = the 10.2.0 devel root, all 25 Linux targets, `CUPY_NUM_BUILD_JOBS=96`:
+
+```bash
+utils/timeit.sh cupy-14.2 compile -- wheel.sh 3.12 <venv>/bin/python <clone>   # wheel.sh: exports ROCM_SDK_ROOT, HCC_AMDGPU_TARGET=<25 targets>, then runs native_build.py --cuda rocm-10.2
+```
+
+| wheel | size | sha256 | build wall |
+|---|---|---|---|
+| `cupy_rocm_10_2-14.2.0+rocm10.2.0-cp312-cp312-manylinux_2_28_x86_64.whl` | 54034078 | `6244a271e2e936969416599b7637231798402c7b9e694282fdb9d9f3bee8b1bc` | 3476 s |
+| `cupy_rocm_10_2-14.2.0+rocm10.2.0-cp310-cp310-manylinux_2_28_x86_64.whl` | 56608495 | `0e54186bc5e128612484adbb7b73af46aff43d472958e95cc7d76a0c3b7aa3b0` | 3478 s (concurrently with cp312) |
+
+- Wall time is the device code: one clang process per device file compiling 25 offload targets one after another (`cupy_thrust.cu` the longest, about 55 min). All 25 targets compile, no target failure. Device code is compressed (`.hip_fatbin` starts with `CCOB`; cub 6.9 MB, thrust 10.2 MB for 25 targets), so `HIPCC_COMPILE_FLAGS_APPEND=--offload-compress` reaches the build.
+- METADATA: `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.0`, `Requires-Dist: numpy<2.6,>=2.0`, `Requires-Dist: rocm[device,libraries]<10.3,>=10.2`. `cupy/.data/_rocm_sdk.json` = `{"version": "10.2.0"}`, `_wheel.json` = `{"cuda": "rocm-10.2", "packaging": "pip"}`. 2435 files; no ROCm library inside; no RPATH/RUNPATH in any module; DT_NEEDED of `cub.so` is only `libamdhip64.so.7` plus the C/C++ runtime.
+- **Not manylinux_2_28 honest, as expected for a build on this host**: `auditwheel show` says `manylinux_2_39_x86_64` (GLIBC_2.38, GLIBCXX_3.4.32 from Ubuntu 24.04). The release wheels must come from the manylinux_2_28 container (next step). auditwheel also lists libamdhip64, libroctracer64 and libroctx64 as external, which is intended; never `auditwheel repair`. The WHEEL file's `Tag:` stays `linux_x86_64` while the file name says manylinux, exactly as upstream's own rename-only flow produces.
+- An earlier cp312 wheel from `2a1edfad9` (sha256 `df643469bf59...`, 3434 s) found Findings 2 and 3; it is superseded.
+
+Install test of the `cc1891cc3` wheels, each in a new venv (`uv venv --seed`, real pip 26.3) under the job venv directory, run with `env -i HOME=$HOME PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=2`, `<venv>/bin/python -I`, from a cwd outside any source tree, no `ROCM_HOME`/`LD_LIBRARY_PATH`, venv not activated:
+
+```bash
+<venv>/bin/python -m pip install <wheel> "rocm[devel,device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+
+- cp312 (Python 3.12.3): install 72 s; resolved `rocm 10.2.0`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-devel`, `rocm-sdk-device-gfx942` and (from the `device` extra, Finding 3) `rocm-sdk-device-gfx1010`, numpy 2.5.5. Smoke (elementwise, ElementwiseKernel, RawKernel, hipRAND, rocSOLVER eigvalsh/solve, hipFFT, hipBLAS matmul, hipSPARSE, rocThrust sort, nvtx, profiler): all pass. `/proc/self/maps`: libamdhip64, libhiprtc, libroctx64 from the venv's `_rocm_sdk_core/lib`; hipblas, hipblaslt, hipfft, hiprand, hipsparse, rccl, rocblas, rocfft, rocsolver from `_rocm_sdk_libraries/lib`; nothing from `/opt` or the job venv. `cupy.show_config()`: CuPy 14.2.0+rocm10.2.0, AMD ROCm, root `_rocm_sdk_devel`, runtime 71726434, NCCL 23203, MI300X gfx942. cupy-release-tools `release-tests/common release-tests/sparse` (pytest and scipy added to the venv afterwards): **9 passed**. `CUPY_ACCELERATORS=cub`: reduction accelerator active, CUB path `<ROCm>`, sum of 1000003 elements matches NumPy; `cupyx.jit.cub` imports.
+- cp310 (uv-managed CPython 3.10.22 installed under the job directory): same install command; smoke all pass, libraries from the venv's packages. The replayed code runs on 3.10 (plan risk 8).
+- Without devel (only `rocm[libraries,device]`, as the wheel's own dependency installs): first kernel compile fails (Finding 2). With devel but only the default device package (gfx1010): hipRAND `CURAND_STATUS_LAUNCH_FAILURE` (Finding 3).
+
+Build tools and venvs used here, for reproduction: the build and test venvs live under the job venv directory because the fleet guard allows package installs only there; real pip from `uv venv --seed` (the system 3.12 has no ensurepip).
+
+### What the remaining steps need
+
+1. **Release Linux wheels (manylinux_2_28 container)**: apply the patch in `notes-release-tools.md` to a fresh cupy-release-tools `v14.2.0`. With Docker: `HCC_AMDGPU_TARGET=<25 targets> ./dist.py --action build --target wheel-linux --cuda rocm-10.2 --python 3.1X --source <clone> --output <dir>` for 3.10-3.14 (`Dockerfile.rocm-sdk` installs `rocm[libraries,devel]==10.2.0` into `/opt/rocm-sdk-venv`). Without Docker, inside the container: a venv per `/opt/python/cp31X-cp31X` with `builder/requirements.cupy-build.txt`, `build`, `tomli`, `tomli_w`; `rocm[libraries,devel]==10.2.0` in a separate venv, `rocm-sdk init`, `ROCM_SDK_ROOT=$(rocm-sdk path --root)`; then `native_build.py` per Python. Plan for about 58 min per wheel (device code; the five can run in parallel, each needs about 3 cores during device compile). Check each with `auditwheel show` (expect manylinux_2_28 or lower) and record name, size, sha256, METADATA and `unzip -l`. Then install-test all five on a Linux gate host as above.
+2. **Windows wheels**: the release-tools Windows config is not written yet; `notes-release-tools.md` lists what it needs (kind `rocm`, HIP runtime version check, no CUDA steps, 22 targets). R1 and R3's Windows branch (two DLL directories via `rocm_sdk.find_libraries`) are untested; the laptop runs come last, after both Linux gates pass at the same head.
+3. **CUDA compile gate (standing rule)**: on the mi355 host, build `v14.2.0` and `cc1891cc3` for CUDA Linux and compare as the dev line did (module summary, extension list, normalized compile/link lines). R4 changes `setup.py` only under `ctx.use_hip`; the CUDA wheel's METADATA should differ only in the version string (`14.2.0+rocm10.2.0`, which this line's source carries for every build). Not run here (no nvcc on this host).
+4. **wave32 validation** (gfx1100/gfx1201) of `cc1891cc3`, same baseline comparison.
+5. jeff's answers to open question 3 (above) and to the package name; either changes one line.
+
+
+## Lesson for cuda-to-rocm: hiprtc takes its clang headers from where it was loaded
+
+For `libraries.md` (runtime compilation with hiprtc). comgr, which hiprtc drives, picks its clang resource directory (`<llvm>/lib/clang/<ver>/include` and `cuda_wrappers`) relative to the location the library was loaded from. A project that also passes hiprtc the include list reported by `hipcc -x hip -E -v` hands it a second copy of those directories whenever the hiprtc it loaded and the hipcc it ran belong to different trees: with the ROCm Python packages, hiprtc from the core package and hipcc from the devel package, which carry separate copies of the LLVM tree. clang does not merge the two paths, one `cuda_wrappers` forwards to the other copy, and C++ standard headers break (`no template named 'initializer_list' in namespace 'std'`, `expected '{'` at `namespace std _GLIBCXX_VISIBILITY(default)`). Even with a single tree, passing the resource directories ahead of the libstdc++ ones broke `<cstdint>` types (`unknown type name 'uint64_t'`). Leave clang's resource directories out of what you pass to hiprtc, and run the probe with `-nogpulib` so it does not need the device library bitcode, which a runtime-only install may lack. Diagnose with `AMD_COMGR_EMIT_VERBOSE_LOGS=1 AMD_COMGR_REDIRECT_LOGS=<file>`, which prints the clang command comgr runs.
+
+## Lesson for cuda-to-rocm: `rocm[device]` as a dependency installs the gfx1010 device package
+
+For `libraries.md` (depending on the ROCm Python packages). The `rocm` meta package is an sdist that resolves its `device` extra at build time with `offload-arch`. In a fresh environment pip builds it in isolation before any ROCm tool is importable, discovery fails, and it falls back silently to the default target family (gfx1010 in 10.2). Libraries then fail to launch on the real GPU (rocRAND `CURAND_STATUS_LAUNCH_FAILURE`). Tell users to install `rocm[device-<gfx>]`, or to set `ROCM_SDK_TARGET_FAMILY=<gfx>` while installing; do not rely on the generic `device` extra in a published dependency. A runtime that compiles kernels with rocThrust or hipCUB headers also needs `rocm[devel]`, since the core package carries only the HIP headers and the toolchain.
