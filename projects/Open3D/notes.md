@@ -2668,6 +2668,16 @@ Build (agent_space/build.sh), wrapped in `utils/timeit.sh Open3D compile` (399 s
 ```
 R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
 cmake -S projects/Open3D/src -B agent_space/b -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+## Validation 2026-12-05 (linux-gfx90a at 5b6b36615, full GPU run): completed
+
+Host: AMD Instinct MI250X (gfx90a:sramecc+:xnack-, wave64), one GCD pinned by the dispatcher (HIP_VISIBLE_DEVICES=1). Fork cloned fresh at `moat-fix-7509` 5b6b36615441720250359ee83a531c674532f402 (local `main` = upstream/main for jargon.py); nothing pushed to the fork. Every run serial, `ulimit -c 0`, `timeout -s KILL`, wrapped in `utils/timeit.sh Open3D test`, HOME at a job-local dir holding a copy of the downloaded open3d_data (no OPEN3D_DATA_ROOT).
+
+Toolchain, job venv (Python 3.11): `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'rocm-sdk-device-gfx90a==10.2.0' 'torch[device-gfx90a]==2.15.0+rocm10.2.0'`, python/requirements_build.txt, requirements.txt, requirements_test.txt, scipy, yapf; the `<R>/share/amd_smi` `.pth`. hipconfig 7.17.26434, AMD clang 24.0.0git (bdc35841c97f), CMake 3.31.6, Ninja 1.13.0. Gotcha: `pip install -U typing_extensions` is a no-op while the job's PYTHONPATH carries a newer copy (pip sees that one); run it as `env -u PYTHONPATH $FLEET_VENV/bin/pip install -U 'typing_extensions>=4.15'`, otherwise a `python -I` script dies importing pydantic_core (`Sentinel`).
+
+Build (agent_space/build.sh; the gfx942 round's recipe with gfx90a), wrapped in `utils/timeit.sh Open3D compile`:
+```
+R=$($FLEET_VENV/bin/python -m rocm_sdk path --root); export PATH=$FLEET_VENV/bin:$R/bin:$PATH
+cmake -S projects/Open3D/src -B agent_space/b -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a \
   -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_PREFIX_PATH=$R -DROCM_PATH=$R \
   -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON \
   -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DWITH_STUBGEN=OFF \
@@ -2713,3 +2723,45 @@ MATCH = same set count and pair error to three digits as the H100 upstream CUDA 
 - `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
 
 Verdict: completed at 5b6b36615 on linux-gfx1100. No new findings.
+cmake --build agent_space/b -j 42 --target tests python-package -- -k 0
+```
+Configure: "Building PyTorch for GPU arch: gfx90a", no "cache to be deleted". Build [991/991] rc 0, 0 FAILED. `agent_space/b/lib/python_package` pip-installed into the job venv: `open3d.__version__` 0.20.0+5b6b36615, `o3d.core.cuda.device_count()` 1, `open3d.ml.torch` imports.
+
+| run | result |
+|---|---|
+| whole `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded'` (Dataset.* included) | 1877 ran: 1848 pass, 28 skip, 1 fail (`NNSParityTest.KnnSearchHighDimParityCPU/1`, valid_ratio 0.836, expected: upstream CUDA scores 0.834 on H100); 233 s. Same counts as gfx942 at this head |
+| of which | HashMap 22/22 (Slab backend), VoxelBlockGrid 15 ok + 1 skip, Image 38 ok (FilterBilateral/Gaussian/Filter/Sobel, Resize, PyrDown, Dilate /1 all pass), Odometry 10/10 (RGBDOdometryMultiScaleHybrid/1 passes), Dataset 33/33, KnnSearchTiledParityCPU/1 pass |
+| `--gtest_filter='*KnnSearchTiledParityCPU*/1' --gtest_repeat=20 --gtest_break_on_failure` | 20/20 |
+| `HashMap/HashMapPermuteDevices.*/1 --gtest_repeat=30 --gtest_break_on_failure` (Slab on wave64) | 30/30 iterations of 11 tests (330 OK) |
+| `VoxelBlockGrid/VoxelBlockGridPermuteDevices.*/1 --gtest_repeat=5` | 5/5 iterations of 8 tests (40 OK) |
+| `python/test` without ml_ops (`pytest -p no:randomly -n 0 -q . --ignore=ml_ops`) | 976 pass, 14 skip, 0 fail (core/test_nn.py included) |
+| `python/test/ml_ops` (`pytest -p no:randomly -n 0 -q ml_ops -rs`) | **7358 pass, 114 skip, 0 fail** (85 s). The `test_knn_search_batches[8-ml1]` failure of 0ef70fc6d is gone. Skips: TF not built, `test_knn_search.py:55` GPU metric limits, allow_tf32 needs a GPU ml backend |
+
+`CUDAUtils.ScopedStream{Manually,Automatically}MultiThreaded` left out as instructed (about an hour each on ROCm; pending decision recorded in the gfx950 round).
+
+### Reviewer probe ("CUDA reference for review 2026-12-05 finding 3"), twice
+agent_space/probe/probe.py: the recorded probe plus the porter's `(8,140000,4)` and `(8,140000,33)` cases (first 2000 points as queries, two column tiles). Both runs printed identical output:
+```
+dim=8 n=300 k=1      sets 300/300      pair-err 9.54e-07
+dim=8 n=300 k=32     sets 300/300      pair-err 1.59e-06
+dim=8 n=300 k=33     sets 300/300      pair-err 1.43e-06
+dim=3 n=300 k=33     sets 300/300      pair-err 7.14e-07
+dim=3 n=300 k=64     sets 300/300      pair-err 5.08e-07
+dim=3 n=64 k=40      sets 64/64        pair-err 4.77e-07
+dim=3 n=3000 k=40    sets 2999/3000    pair-err 6.51e-07
+dim=8 n=20000 k=4    sets 19999/20000  pair-err 1.93e-06
+dim=3 n=20000 k=40   sets 19995/20000  pair-err 6.55e-07
+dim=33 n=2000 k=8    sets 2000/2000    pair-err 7.9e-06
+dim=8 n=140000 k=4   sets 2000/2000    pair-err 1.91e-06
+dim=8 n=140000 k=33  sets 2000/2000    pair-err 2e-06
+```
+All 10 reference cases have the H100 set counts. Pair errors match H100 to three digits in 9 of 10; the dim-33 case reads 7.9e-6 here against 8.28e-6 on H100 and gfx942, a float32 rounding difference in a 33-term sum (both far below the ~2 squared distance), with every set correct. No wrong neighbors, no run-to-run variation.
+
+### Other gates
+- CUDA compile check (nvcc) at 5b6b36615: not run here; this host has no CUDA toolkit (no /usr/local/cuda, no nvcc, no conda). Still owed on the nvcc host (the new KnnSearchTiledParityCPU test compiles in CUDA builds).
+- `python3 utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622.
+- Docs: docs/compilation.rst carries the ROCm build section (unchanged by 1b3ec65a4..5b6b36615).
+- `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
+- Findings: none beyond the expected HighDim/1. Records note: the "Validation 2026-12-04 (linux-gfx90a at 0ef70fc6d)" section above is cut off after its cmake lines, and its build and test text appears interleaved into the gfx1100 section that follows (a union-merge artifact); left as is.
+
+Verdict: completed at 5b6b36615 on linux-gfx90a.
