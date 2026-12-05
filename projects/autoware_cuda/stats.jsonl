@@ -178,3 +178,5 @@
 {"kind":"phase","ts":"2026-12-05T00:26:53Z","phase":"compile","seconds":34.285,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261204-160638-cspell-autoware-cuda-prompt/scripts/bincmp_build.sh e6c14f1 new-rel Release"}
 {"kind":"phase","ts":"2026-12-05T00:27:16Z","phase":"compile","seconds":23.329,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261204-160638-cspell-autoware-cuda-prompt/scripts/bincmp_build.sh 02d947a old-dbg none"}
 {"kind":"phase","ts":"2026-12-05T00:27:40Z","phase":"compile","seconds":23.233,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261204-160638-cspell-autoware-cuda-prompt/scripts/bincmp_build.sh e6c14f1 new-dbg none"}
+{"kind":"session","ts":"2026-12-05T00:37:38Z","epoch":1796431058.581858,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-05T00:51:27Z","epoch":1796431887.536922,"event":"end","platform":"linux-gfx942"}
