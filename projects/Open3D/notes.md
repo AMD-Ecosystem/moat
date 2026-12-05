@@ -2596,3 +2596,14 @@ Content checks: `jargon.py --port Open3D` shows only the 2 known 'fault-class' h
 
 ## Lesson for cuda-to-rocm: a warp-local fence must not become `__syncthreads()`
 Reference: faults-wavefront.md (near "Intra-wave barrier divergence"). FAISS-derived select code (and similar warp-cooperative code) calls a `warpFence()`/`__syncwarp()` that only orders one warp's shared-memory accesses, often under per-warp control flow (`if (__any_sync(...)) merge();`) or in loops whose trip count differs between warps. Mapping it to `__syncthreads()` under HIP compiles and passes small tests, but warps then execute different numbers of block barriers. The barriers pair up across waves, and a later real block barrier no longer separates the phases it should, so results are wrong and vary from run to run, only for the inputs that make warps diverge (here k > 32, or long rows). Map it to a wavefront-scoped fence plus wave barrier (`__builtin_amdgcn_fence(__ATOMIC_RELEASE, "wavefront"); __builtin_amdgcn_wave_barrier(); __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "wavefront");`, which is what HIP's `__syncwarp()` expands to). This is correct on wave32 and wave64 as long as a logical warp never spans two wavefronts. Detection: a result that changes between identical runs while `AMD_SERIALIZE_KERNEL=3` changes nothing points inside a kernel; grep the compat layer for any warp-level primitive defined as `__syncthreads()`.
+
+## CUDA measurement of NNSParityTest.KnnSearchHighDimParityCPU/1 (primary, 2026-12-04)
+
+The test's data reproduced in Python (std::mt19937(42) with libstdc++'s `uniform_real_distribution<float>(0,1)`, via numpy `RandomState(42)` raw 32-bit draws, `float(u)/2^32`, offset 100; 5000 points and 1000 queries, dim 33, k = 1) and run with upstream's own CUDA wheel (PyPI `open3d==0.20.0`, NVIDIA H100 80GB HBM3, Slurm `srun`):
+
+```
+GPU==CPU ratio 0.834  GPU==exact 0.834  CPU==exact 1.0
+GPU run-to-run identical True
+```
+
+Upstream CUDA scores 0.834 against the test's 0.99 threshold; the port scores 0.828-0.836 on gfx942. The failure is the float32 `-2qp + |p|^2` formulation with large norms on every GPU backend, not a port defect, and the upstream-reply line saying an NVIDIA GPU fails it the same way is now measured (CUDA was not run on the exact C++ binary; the data generator is a faithful re-implementation and the ratio matches).
