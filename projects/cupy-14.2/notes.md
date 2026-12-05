@@ -331,3 +331,20 @@ The wheel's ROCm dependency (`rocm[libraries,device]>=X.Y,<X.(Y+1)`) is left as 
 ### Next
 
 Reviewer for `461c8e29a..5555733b0` and the revised release-tools patch. Then as before: release wheels in the manylinux_2_28 container (`cupy_rocm_10_2-14.2.0+rocm10.2.amd0-...`), the CUDA compile gate on mi355, wave32, then Windows.
+
+## Review 2026-12-05, round 3 (linux-gfx942, reviewer)
+
+Port Review: cupy-14.2 (`release/14.2.0.amd0`, delta `461c8e29a..5555733b0`, plus the revised release-tools patch in `notes-release-tools.md`). Round-2 item 1 (port revision in the wheel version) and item 2 (`dist.metadata.get('Name', '')`) are addressed. `jargon.py --port cupy-14.2`: clean. Both commit titles are 57 characters, `[ROCm]`, AI disclosure by prose, Test Plans, no trailer. `git diff mirror-v14.2...HEAD` still adds no `10.2`, `rocm10`, `10-2` or `0717`. The fork clone is clean at `5555733b0`.
+
+What was checked independently:
+- Ruling ("Release ruling 2026-12-04", main `09e44bae`): `_amd_revision = 0` sits in `cupy/_version.py` outside `__version__`, so a source build or a CUDA build reports `14.2.0`. It matches branch `release/14.2.0.amd0` and tag `v14.2.0-amd0`. Only the build stamps `rocm<X.Y>`. The release-tools patch (lines 47-472 of `notes-release-tools.md`) applies cleanly to a fresh cupy-release-tools `v14.2.0` (`61a014b`). Run against a copy of the fork, `get_amd_revision_from_source_tree` returns `0` and `set_local_version(..., 'rocm10.2.amd0')` rewrites `_version.py` to `'14.2.0+rocm10.2.amd0'`; the `rocm-sdk` name formats to `cupy-rocm-10-2`. In `dist.py`, `source` is the method argument and is already used for `get_version_from_source_tree`, so the revision comes from the same tree. `packaging.version` orders `+rocm10.2.amd0 < +rocm10.2.amd1 < +rocm10.3.amd0 < +rocm10.10.amd0`.
+- Test wheel in the round-3 job directory: 54072672 bytes, sha256 `1d206cf9...750f`, METADATA `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.amd0`. The wheel's `_version.py` has the same version with `_amd_revision = 0`. All of this matches the porter's record.
+- Item 2: an empty `*.dist-info` (no METADATA) and one with no `Name`: `dist.metadata.get('Name', '')` returns `''` with no warning under `-W error` on CPython 3.10.22, 3.12.3 and 3.14.8.
+
+No findings. **Approve.**
+
+### Facts behind the open question (the wheel's ROCm dependency; jeff's choice, not reviewed)
+
+Re-checked in the porter's round-3 clean venv (`rocm` 10.2.0). `_rocm_sdk_core/include` holds only `CL amd_comgr aqlprofile-sdk hip hip_prof_str.h hsa hsakmt rocprofiler-register roctracer`. `_rocm_sdk_libraries` has no `include`. `thrust`, `hipcub` and `rocprim` exist only in `_rocm_sdk_devel/include`, and `_rocm_sdk_devel/.info/version` is `10.2.0`. That venv on this gfx942 host has both `rocm_sdk_device_gfx942` and `rocm_sdk_device_gfx1010` installed (Finding 3). `setup.py:88` still declares `rocm[libraries,device]>=X.Y,<X.(Y+1)`, and so does the test wheel's METADATA. As published, that dependency would compile no kernel without devel (Finding 2) and would install the gfx1010 device package.
+
+For the validators, not findings: the Docker path (`dist.py` with `ROCM_SDK_VERSION`, `Dockerfile.rocm-sdk`) is still untested, and the release wheels must come from the manylinux_2_28 container.
