@@ -2191,3 +2191,44 @@ TheRock ROCm 10.2.0 in the job venv (`$FLEET_VENV/bin/python -m pip install --in
 ### Owed after this review
 
 The Linux records at 4dfff189 do not cover the rebuilt cnpy, so each platform needs a real rebuild, not a source-class carry-forward. Then windows-gfx1151 runs last, as the 4dfff189 validation recorded: a fresh documented build, the three documented DLLs, CUDATests, CUDASPHSim -f 5 and UnitTests. After that, the draft updates and the fix review PR.
+
+## Validation 2026-12-04 (linux-gfx90a, validator): fix-round head d2075133
+
+PASS at `d2075133886528e28ae01d6fd1f943a466c0758a` (`moat-fix-145`; `git ls-remote` gives moat-fix-145 = d2075133, moat-port = 7ee932ca; nothing pushed to the fork), AMD Instinct MI250X / MI250 (gfx90a, wave64), `HIP_VISIBLE_DEVICES=1` (the dispatcher's pin), `ulimit -c 0`, one GPU process at a time. `classify 4dfff189..d2075133`: `class=mixed arch_independent=False inert=False` (cnpy overlay patch and portfile, Tests/ManualTests/CMakeLists.txt); `classify 7ee932ca..d2075133`: mixed as well. Full rebuild and real-GPU run, no carry-forward.
+
+Setup: fresh fork clone `git clone --branch moat-fix-145 --single-branch https://github.com/AMD-Ecosystem/CubbyFlow.git projects/CubbyFlow/src` (`git rev-parse HEAD` = head_sha), `python3 utils/moatlib.py protect-fork CubbyFlow` (hook installed), local `main` set to upstream main aac2e6ac (not pushed; HEAD contains it) for jargon. Toolchain as in this platform's 7ee932ca and 4dfff189 runs: TheRock ROCm 10.2.0 installed into the job venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx90a]==10.2.0'`; venv came with 10.1.0), `rocm-sdk version` = 10.2.0, `rocm-sdk-device-gfx90a` 10.2.0, `AMD clang version 24.0.0git (ROCm/llvm-project bdc35841c97f)`, CMake 3.31.6, Ninja, g++ 13.3, fresh vcpkg clone + `bootstrap-vcpkg.sh -disableMetrics` in the job's agent_space, fresh build directory `build-val/`.
+
+### Build
+
+```
+ROCM=$($FLEET_VENV/bin/rocm-sdk path --root); export VCPKG_ROOT=<job>/agent_space/vcpkg VCPKG_MAX_CONCURRENCY=32
+cmake -B build-val -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
+cmake --build build-val -j32
+```
+
+- `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip_val.sh`: PASS, 421/421 steps, exit 0, 0 warnings, 0 errors under `-Werror` (no `warning` or `error` anywhere in the log). All 14 default executables built, ManualTests included.
+- cnpy: vcpkg restored 25 of 26 packages from the host binary cache and BUILT cnpy from the overlay (`Building cnpy:x64-linux@2018-06-01`, `installing overlay port from here`, package ABI 2b882a07..., the same ABI the gfx942 review build got). `bin/ManualTests` defines the plain `cnpy::operator+=(std::vector<char>&, char const*)` (nm), plus the untouched `std::string` specialization.
+- `ninja -t commands`: 35 HIP objects, all 35 with `--offload-arch=gfx90a`, `-Werror` and `-std=c++23`. build.ninja: 406 `-std=` flags, all `c++23`.
+- build.ninja: `-Wno-reorder-ctor` 0; `-Wno-unused-private-field` 35 (the HIP objects, the one suppression left per the ruling); `-Wno-unused-variable` only from upstream's own test-target flags (161 in build.ninja; the 8 HIP objects carrying it are all `Tests/CUDATests/*.cu`; no library or CUDASPHSim object). `_USE_MATH_DEFINES` 0 (Linux path of 9feadf45 unchanged).
+
+### Tests (`utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests_val.sh cuda|sph|unit`)
+
+- `build-val/bin/CUDATests`: 35/35 test cases, 3170/3170 assertions PASS.
+- `build-val/bin/CUDASPHSim -f 5` (scratch dir): 13824 particles, 5 frames, exit 0, 0 non-finite values; mean z per frame 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to 7ee932ca and 4dfff189; x,y = FLT_MAX for particle 0, the known empty-container non-issue).
+- `build-val/bin/UnitTests` (CPU): 847/847 PASS in 171 suites.
+- `amd-smi process -g 1` after the runs: no processes.
+
+### Integrity, jargon, docs
+
+- `git -C projects/CubbyFlow/src status --porcelain`: only untracked `build-val/`.
+- `python3 utils/jargon.py --port CubbyFlow`: clean.
+- Documents/Install.md documents the Linux `USE_HIP=ON` build (:104-113) and the Windows HIP build (:115-127); the Windows command is the windows-gfx1151 validator's to run as written.
+
+### CUDA no-regression gate
+
+Not run here: this host has no CUDA toolkit (no nvcc, no `/opt/conda/envs/cuda-12.8`, no `/usr/local/cuda`). The nvcc compile check (mi355) at d2075133 is still owed.
+
+### Verdict: PASS -> completed at `d2075133886528e28ae01d6fd1f943a466c0758a` (satisfies wave64)
