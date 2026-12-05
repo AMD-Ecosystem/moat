@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:29:08Z",
-  "updated_at": "2026-12-05T01:01:56Z",
+  "updated_at": "2026-12-05T02:23:52Z",
   "head_sha": "4ed246beb0f81ccd0a8289bfabacd04bcd003345",
   "depends_on": [],
   "porting": {
@@ -68,9 +68,9 @@
   "delivery": {
     "mode": "fork-release",
     "by": "jeffdaily",
-    "at": "2026-12-05T01:01:56Z",
-    "tag_format": "v{version}+rocm.{rev}",
-    "reason": "jeff 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never cuts a release by itself (confirmed for this line in the release-line session)"
+    "at": "2026-12-05T02:23:52Z",
+    "tag_format": "v{version}-amd{rev}",
+    "reason": "jeff 2026-12-04: tag names the port revision as v<version>-amd<rev>"
   },
   "fork_branch": "release/0.20.0.amd0",
   "fork_branch_ruling": {
