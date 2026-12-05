@@ -153,3 +153,7 @@ Scope: `mirror-v3.12...release/3.12.amd0` at `0a092d9e` (4 commits: the cherry-p
 3. The ruling asks to record per platform whether the binary is coupled to the ROCm minor; notes.md does not. Linux, checked here on the porter's archive: `mumax3` NEEDED is `libamdhip64.so.7`, `libhipfft.so.0`, `libhiprand.so.1`, `libc.so.6` (RUNPATH `$ORIGIN/lib`), so the executable is not coupled by soname; the coupling that remains is the committed images built by one ROCm (Risk 1), which the per-ROCm validation runs cover. Record that, and record the Windows answer (`objdump -p mumax3.exe` imports) when the Windows archive is first built.
 
 Checked and not findings: the README's "ROCm 10.1 or newer, since the committed kernel images are built with ROCm 10.2" (`README.md`, Build for AMD GPUs) is a statement about the committed generated files, not a pin, and stays true when a later ROCm's assets are built from the same commit; the `/opt/rocm-10.2.0` in the Linux script's usage comment is only an example path. The two `## Lesson for cuda-to-rocm` sections hold up: the decoded `madd2` SPIR-V here is unoptimized IR (allocas on every argument) while its `@llvm.cmdline` carries `-O3`, consistent with the second lesson's mechanism.
+
+## Ruling 2026-12-04: embedded build paths in kernel images
+
+jeff, 2026-12-04: leave both this line's committed kernel images and the development line's images (open PR mumax/3#400) as they are; the embedded hipcc command lines contain nothing sensitive. No regeneration commit.
