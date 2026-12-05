@@ -2616,3 +2616,42 @@ No failure outside these classes. Against this platform's 0bb29e76 record: the r
 - Integrity: `git status --porcelain --untracked-files=no` empty in the clone and `agent_space/dbg`, both at bd6ca061. Nothing pushed to the fork.
 
 Result: **completed** at bd6ca061 on linux-gfx942.
+## Validation 2026-12-04 (linux-gfx90a) -- sync round 3b at bd6ca061, PASS
+
+jeff's dispatch (fleet job, validator only). Host: AMD Instinct MI250X/MI250 (gfx90a, CDNA2, wave64), `HIP_VISIBLE_DEVICES=2` (dispatcher-pinned; `amd-smi process` showed every GPU idle at the start and GPU 2 idle at the end), every GPU run under `ulimit -c 0`, one GPU process at a time (nothing overlapped this round). Toolchain: TheRock pip SDK hipcc, HIP 7.16.26385, AMD clang 24.0.0git. `orient.sh` on `port/GPUMD` named validator (`revalidate`). Fresh clone of AMD-Ecosystem/GPUMD at `projects/GPUMD/src`, detached at **bd6ca061206c3d1ea6ef4267198ee58806687ce7** (= `origin/moat-sync-91287ce`; `moat-port` = d3658389, not used), `protect-fork` installed, upstream remote (`upstream/master` = 59c620a8, `git diff upstream/master bd6ca061` empty); detached worktree `agent_space/dbg` at the same commit for the DEBUG build. No fork edit, no push. Job venv: calorine from a source clone of gitlab materials-modeling/calorine at **1c94125** (reports 4.1), ase 3.29.0, pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4. Full run (upstream merge, no carry-forward).
+
+### Builds (gfx90a, from the MOAT root)
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx90a -j42
+    utils/timeit.sh GPUMD compile -- make -C agent_space/dbg/src -f makefile.hip HIP_ARCH=gfx90a -j42 gpumd nep CFLAGS="-O3 -std=c++17 --offload-arch=gfx90a -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"
+
+Both rc 0, 0 errors. Release: 236 hipcc compiles (= the 236 tracked `.cu` outside `main_gnep/`), 144 warning lines (78 nodiscard `-Wunused-value`, 66 backend `loop not unrolled`), no `-ffp-contract` anywhere. Release gpumd 19306296 B, nep 3624680 B, nesk 321784 B; DEBUG gpumd 19306128 B, nep 3624608 B.
+
+### Tests (real gfx90a), against gfx90a at 0bb29e76 (2026-11-23) and gfx942 at bd6ca061
+| command (clone root, or `$D` = DEBUG worktree root) | gfx90a bd6ca061 | gfx90a 0bb29e76 | gfx942 bd6ca061 |
+|---|---|---|---|
+| `python3 -m pytest tests_pytest/test_replica.py -v` (release) | **20/20 passed** (73.6 s), incl. `test_batched_matches_per_slot_prd`/`_remd` | 20/20 | 20/20 |
+| same, `-k 'batched_matches_per_slot or qnep_large_box_concurrent_resume'`, 3 runs | **3/3 each run** (20.8/20.5/20.0 s) | 3/3 x5 | 3/3 x3 |
+| `python3 -m pytest tests_pytest/test_spin_*.py` (release) | **181 passed, 1 failed** (168 s): `test_spin_wall_runtime.py::test_prediction_wall[1]` | 173/1 | 181/1 |
+| `python3 -m pytest tests_pytest -m "not slow"` (release, alone on the GPU) | **989 passed, 1 failed, 639 skipped, 53 deselected** (2440 s); the failure is `test_prediction_wall[1]` | 937/2/638/30 | 989/1/639/53 |
+| full `tests_regression` (DEBUG, self-comparison): `python3 tests_regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` | **249/258 cases, relations 25/25** (870 s) | 250/255, 25/25 | 249/258, 25/25 |
+| the 9 failures rerun (`--case` x9), 1 plain / 2 under `LD_PRELOAD` of a `void srand(unsigned){}` shim | 0/9 / **8/9, 8/9** (only `dftd3_single_late` fails) | 0/5 / 5/5 | 0/4 / 3/4 (non-rand() names) |
+| `python3 -m pytest tests_pytest/test_nep_seed.py::test_same_seed_gives_the_same_model`, 10 runs | **10/10 passed** | 10/10 | 10/10 |
+| `python3 tests_regression/nesk/run_regression.py --old src/nesk --new src/nesk` (release; was `tb/`) | **36/36 passed** | 32/32 (`tb`) | 36/36 |
+
+The 9 regression failures are the same 9 names as gfx942 at bd6ca061: `replicate_velocity_unseeded` (final.xyz), `dftd3_single_late` (restart.xyz), `graphene_hac` (hac.out), `graphene_nemd_shc` (compute.out), `graphene_hnemd_shc` (kappa.out), `silicon_liquid_transport` (adf.out), `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper` (compute.out).
+
+Every failure classified, none new to the port:
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer; TheRock#9865): `replicate_velocity_unseeded`, `graphene_hac`, `graphene_nemd_shc`, `graphene_hnemd_shc`, `silicon_liquid_transport`, and upstream's new `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper`. All 8 fail plain and pass under the shim in 2 of 2 runs on the DEBUG build (the DEBUG build matters for `silicon_liquid_transport`, whose `npt_scr` seeds from the clock otherwise, per the reviewer's entry).
+- **`dftd3_single_late` fails here too**, in the full run and in all 3 reruns (plain and shim). Magnitudes: full run and plain rerun report the first differing field as restart.xyz field 15, 0.15505529998352063 vs 0.15505529998349071 (abs 2.99e-14, rel 1.9e-13, atol 1e-17); both shim reruns report field 16, 9.8875129555195187 vs ...5471 (abs 2.84e-14). Over the whole file of the plain rerun, 739 of 1286 tokens differ, max abs 1.29e-11 (a velocity, 0.0041332185871743293 vs 0.004133218600098419, rel 3e-9); thermo.out differs in 7 of 51 tokens, max abs 1.4e-7 on a value of 73.1 (rel 1.9e-9, printed stress). To confirm it is run-to-run spread of one binary rather than anything about the harness, I ran the case input by hand 4 times with the DEBUG `gpumd` (`LC_ALL=C OMP_NUM_THREADS=1`, copies of the case's baseline directory): **all 4 restart.xyz files differ from each other and from the harness's two** (6 distinct md5s), pairwise max abs 1.3e-11 to 2.0e-11, 315 to 796 of 1286 tokens differing. That matches the reviewer's corrected explanation: since upstream 79e6f58d (case cutoff 4 -> 3.9 A) and 667db19c (small-box test 2.5 -> 2 cutoffs) this 10 A, 159-atom case takes the large-box D3 kernel, which sums each atom's force and virial in float over neighbors whose order comes from `atomicAdd(&cell_count[cell_id], 1)` in `find_cell_contents`, while the 1e-17 tolerance was tuned for the small-box double-`atomicAdd` path. The case passed at 0bb29e76 on this host. The gfx90a spread (about 3e-14 in the first differing field) is larger than gfx942's reported 3.6e-15 first-field difference, but the two numbers are just the first field each comparison hit, and both are far past atol 1e-17; a float-summation order spread of this size is expected and is not a port fault (the fork tree is upstream's).
+- **HIP build lacks runtime specialization** (upstream's guard; deferral `gpumd-hip-nep-runtime-specialization`): `test_prediction_wall[1]` (`Spin aggregate JIT ready` never printed; the log says `nep_compile on is not supported by the HIP build`), in the spin run and in not-slow.
+
+No wave32/RDNA float-noise case applies on this wave64 host; `qnep_pppm_future_bec` passed.
+
+### Gates
+- CUDA compile: not run here (no nvcc or conda on this host); the fork tree is byte-identical to upstream 59c620a8, so an nvcc build of bd6ca061 is upstream's own build; still owed on the mi355 host if a recorded run at this head is wanted.
+- `python3 utils/jargon.py --port GPUMD` (local `master` = upstream 59c620a8, local `moat-sync-91287ce` = origin's bd6ca061): **clean**. (The fork's `origin/master` mirror is at af852d45, an ancestor of 59c620a8, not yet fast-forwarded.)
+- Documentation: upstream's `doc/installation.rst` AMD section (ROCm 7.0 or later, `makefile.hip`, `HIP_ARCH=`) matches; nothing to add.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and `agent_space/dbg`, both at bd6ca061.
+- Telemetry: one `test` entry (0.73 s, exit 4) is a pytest started from the wrong directory (file not found), not a test result.
+
+Result: **completed** at bd6ca061 on linux-gfx90a.
