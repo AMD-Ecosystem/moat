@@ -37,3 +37,12 @@
 {"kind":"phase","ts":"2026-12-05T05:37:06Z","phase":"test","seconds":751.798,"exit":1,"cmd":"agent_space/suite.sh"}
 {"kind":"phase","ts":"2026-12-05T05:37:41Z","phase":"test","seconds":17.612,"exit":0,"cmd":"agent_space/suite_go.sh"}
 {"kind":"session","ts":"2026-12-05T05:38:08Z","epoch":1796449088.33678,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-05T05:20:15Z","epoch":1796448015.778392,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-05T05:20:17Z","phase":"compile","seconds":0.033,"exit":0,"cmd":"go install -tags hip github.com/mumax/3/..."}
+{"kind":"phase","ts":"2026-12-05T05:20:24Z","phase":"compile","seconds":0.009,"exit":1,"cmd":"go install -tags hip ./..."}
+{"kind":"phase","ts":"2026-12-05T05:20:52Z","phase":"compile","seconds":16.069,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi200-20261204-211649-val-mumax3-3-12/moat/projects/mumax3-3.12/src && go install -tags hip github.com/mumax/3/..."}
+{"kind":"phase","ts":"2026-12-05T05:21:08Z","phase":"test","seconds":9.151,"exit":1,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi200-20261204-211649-val-mumax3-3-12/moat/projects/mumax3-3.12/src && go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/ ./data/... ./httpfs/ ./script/ ./engine/ ./mag/ ./oommf/ ./draw/ 2>&1"}
+{"kind":"phase","ts":"2026-12-05T05:21:21Z","phase":"test","seconds":0.528,"exit":1,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi200-20261204-211649-val-mumax3-3-12/moat/projects/mumax3-3.12/src && go test -tags hip -count=1 -vet=off ./engine/ ./oommf/ ./httpfs/ 2>&1"}
+{"kind":"phase","ts":"2026-12-05T05:32:30Z","phase":"compile","seconds":35.422,"exit":0,"cmd":"bash -c cd projects/mumax3-3.12/src/deploy && ./deploy_linux_hip.bash"}
+{"kind":"phase","ts":"2026-12-05T05:43:24Z","phase":"test","seconds":623.144,"exit":0,"cmd":"bash -c cd projects/mumax3-3.12/src/test && ulimit -c 0 && /var/lib/jenkins/fleet/jobs/mi200-20261204-211649-val-mumax3-3-12/moat/agent_space/gopath/bin/mumax3 -paranoid=false -f -http '' *.go *.mx3"}
+{"kind":"session","ts":"2026-12-05T05:44:25Z","epoch":1796449465.300057,"event":"end","platform":"linux-gfx90a"}

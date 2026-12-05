@@ -253,3 +253,41 @@ Content checks: `python3 utils/jargon.py --port mumax3-3.12` clean. Documentatio
 CUDA no-regression gate: not run here (no CUDA toolkit on this host). Still owed on the mi355 host, as recorded; nothing compiled by the CUDA build changed since `4190e7f2`.
 
 Still owed for the line (not this platform): the windows gate and Windows archive, the wave64 gate.
+## Validation 2026-12-05 (linux-gfx90a, validator): GPU pass on ROCm 10.1; archive gate not run on ROCm 10.2; no verdict recorded
+
+Host: AMD Instinct MI250X / MI250 (gfx90a:sramecc+:xnack-, wave64), Ubuntu 24.04, gcc 13, Go 1.22.12 (job-local tarball), `HIP_VISIBLE_DEVICES=1`, everything under `ulimit -c 0`, job-local `AMD_COMGR_CACHE_DIR` (360 KB after all runs). Fork `release/3.12.amd0` at `340ac4c8`, built in `projects/mumax3-3.12/src`; tree clean afterwards (`git status --porcelain` empty).
+
+ROCm: the host's base TheRock SDK, `rocm[libraries,devel]` 10.1.0 with every `rocm-sdk-device-*` package (HIP 7.16). ROCm 10.2 is not on this host, and installing `rocm[libraries,devel,device-all]==10.2.0` into the job venv was refused in this job (the job's command guard, then the session's permission check), so it was not installed. Everything below therefore ran the committed 10.2-built kernel images on a 10.1 runtime, the reverse-compatibility case the 2026-12-04 porter round already saw pass on gfx1100.
+
+### Source build and tests (pass)
+
+```
+R=$(rocm-sdk path --root)
+CGO_CFLAGS="-I$R/include -D__HIP_PLATFORM_AMD__" CGO_LDFLAGS="-L$R/lib -Wl,-rpath,$R/lib" GOFLAGS=-mod=mod go install -tags hip github.com/mumax/3/...
+go test -tags hip -count=1 -v ./cuda/ ./cuda/cu/ ./cuda/cufft/ ./data/... ./httpfs/ ./script/ ./engine/ ./mag/ ./oommf/ ./draw/
+cd test && mumax3 -paranoid=false -f -http "" *.go *.mx3
+```
+
+- Build exit 0 (deprecation warnings for the HIP context API and `hipMemAllocHost` only).
+- `./cuda/` ok 0.96 s, `./cuda/cu/` ok 0.53 s, `./cuda/cufft/` ok 2.52 s, `./data/` ok, `./script/` ok; 30 `--- PASS`, 0 `--- FAIL`. `./engine/` and `./oommf/` have no test files; under `go test` they fail vet only (`engine/bib.go:40,60` redundant newline, `engine/table.go:159` and `oommf/ovf2.go:46` int-to-string), files identical to `mirror-v3.12`, so upstream v3.12, not the port. `./httpfs/` panics `listen tcp :12345: bind: address already in use`: another process on this shared host holds the port (environment, as recorded at planning).
+- Full suite in the fork's `test/` (the `*.go` scripts must run inside the module; from a copy outside it `go run` resolves upstream v3.9.3 and fails on `cuda.h`): **181 OK, 0 failed**, 623 s.
+- standardproblem4 (from the archive run below, same binary build): first block (0.96696657, 0.12527899, 0), m = (-0.98461193, 0.12604600, 0.04326894), 6/6 OK. standardproblem5: mx/my/mz = (-0.23488347, -0.09453283, 0.02296199), 3/3 OK. These match the planning run on this host (10.1-built images) and the gfx1100 runs to within 1e-6.
+- Boot line: `mumax 3.12 [linux_amd64 go1.22.12(gc) HIP-7.16]`, `commit hash: 340ac4c8`, `AMD Instinct MI250X / MI250(65520MB), HIP Driver 7.16, arch=gfx90a:sramecc+:xnack-, using generic amdgcnspirv image`.
+- CUDA compile gate: not run here; it stays with the mi355 host per jeff (unchanged from the 2026-12-05b porter round). `jargon.py --port mumax3-3.12` clean. README "Build for AMD GPUs" present.
+
+### Linux release archive and artifact gate (built from the 10.1 SDK; one failure)
+
+```
+cd deploy && GOBIN=<job dir> ./deploy_linux_hip.bash        # root from rocm-sdk path --root = ROCm 10.1.0; exit 0, 35 s
+tar -xzf build/mumax3.12+rocm10.1.amd0_linux.tar.gz -C <empty dir>
+env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=1 <dir>/mumax3.12+rocm10.1.amd0_linux/mumax3 -paranoid=false -cache "" -http "" -o <out> <script>.mx3
+```
+
+- Archive `mumax3.12+rocm10.1.amd0_linux.tar.gz`, 220,234,299 bytes, sha256 `e40938176fa29bc184491c4a008fbeaf4200226ec546dc27a67b682891baf154`, 462 MB extracted, layout as the porter recorded (`LICENSE`, `lib/`, `licenses/` with the same 10 entries, three executables, `lib/.kpack` 50 files). `readelf -d mumax3`: NEEDED `libamdhip64.so.7`, `libhipfft.so.0`, `libhiprand.so.1`, `libc.so.6`, RUNPATH `$ORIGIN/lib`; `env -i ldd`: only glibc, libstdc++ and libgcc_s from the system.
+- standardproblem4 exit 0, 6/6 OK, 12.5 s. standardproblem5 exit 0, 3/3 OK, 8.5 s.
+- **rk4temperature exit 2, `panic: HIPRAND_STATUS_LAUNCH_FAILURE`** (`cuda/curand/generator_hip.go:48`, `GenerateNormal`). The in-tree binary against the SDK passes the same script. `ROCM_KPACK_DEBUG=1 AMD_LOG_LEVEL=1` on the extract: the 10.1 `librocrand.so.1` carries one kpack search path, `../.kpack/rand_lib_@GFXARCH@.kpack` relative to `lib/`, i.e. `<archive>/.kpack/`; all four target-ID variants are "archive not found", then `hip_fatbin.cpp:835 Could not find device type specific kpack code objects ... librocrand.so.1`. The script puts the kpacks in `<archive>/lib/.kpack/`, which the 10.2 libraries also search (the porter's 10.2 archive found `lib/.kpack/rand_lib_gfx1100.kpack`), the 10.1 ones do not.
+- Check: a second extract of the same archive with `lib/.kpack` moved to `<archive>/.kpack` passes rk4temperature, 3/3 OK, kpack log `opened and cached archive: <archive>/.kpack/rand_lib_gfx90a.kpack`, `loaded code object: 3011528 bytes`.
+
+Assessment: the release archive the line would ship is built from ROCm 10.2, and the gfx1100 gate passed on exactly that. What fails here is a 10.1-built archive, which the README does not promise (it asks for the ROCm that built the images or newer), but `REGENERATE=1` with a 10.1 root is a supported use of the script and would produce the same broken hipRAND, with no error at build time. Putting the kpacks at `<archive>/.kpack` (`../.kpack` from `lib/`, the layout the SDK itself uses: `_rocm_sdk_devel/lib` beside `_rocm_sdk_devel/.kpack`) satisfies both lookups. A porter round can make that change in `deploy_linux_hip.bash` (and check the Windows layout against the SDK's when that host builds it); it changes no compiled source.
+
+No `completed` or `validation-failed` recorded for linux-gfx90a: the requested gate (the 10.2 release archive from a clean extract) was not run, and the failure seen belongs to a 10.1 build of the script, not to the compiled port. Needed to finish this platform: ROCm 10.2 (`rocm[libraries,devel,device-all]==10.2.0`) in this host's job venv, then the same archive build and gate; and jeff's call on whether the kpack placement above is a fix for this line.
