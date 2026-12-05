@@ -178,7 +178,7 @@ env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=/usr/bin:/bin x/sdk/bin/cusz -x -i 
 - Python 3.10, 3.12, 3.13, 3.14 wheels: `$FLEET_VENV` is 3.11 only, and the guard permits installs only there; the container builds the matrix. The per-wheel-tag build dir (`213343d9`) is what makes a multi-interpreter build in one tree safe.
 - Windows: the build-file fix, the 22-target wheel and the SDK archive (DLLs beside `cusz.exe`; the script's WIN32 branch is untested) need the Windows host. `GET_RUNTIME_DEPENDENCIES` on Windows needs `objdump`/`dumpbin` available to CMake.
 - nvcc compile at `bdef74a2` (mi355 host), now including `-DPSZ_BUILD_PYBINDING=ON`, since `py_ext/CMakeLists.txt` and `CUSZConfig.cmake.in` changed (every change sits behind `PSZ_BACKEND` HIP, `WIN32`+HIP, `PSZ_HIP_BUNDLE_RUNTIME`, or the HIP override; the CUDA side gains only the install component name and the dynamic numpy dependency).
-- Surface: covered entries recorded for the 61 non-artifact components; `artifact:wheel-linux-x86_64`, `artifact:wheel-windows-amd64`, and the new `artifact:sdk-linux-x86_64`, `artifact:sdk-windows-amd64` stay open until the release builds exist.
+- Surface: covered entries recorded for the 61 non-artifact components; `artifact:wheel-linux-x86_64`, `artifact:wheel-windows-amd64`, and the new `artifact:sdk-linux-x86_64`, `artifact:sdk-windows-amd64` are recorded as `owed` with reasons (the surface gate refuses `ported` with them unaccounted, and `pr_ready` refuses while anything is owed) until the release builds exist.
 
 ## Dev-line candidate: Windows DLL link with the documented command
 

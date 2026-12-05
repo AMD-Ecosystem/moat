@@ -979,6 +979,23 @@
       "reason": "tuning harness test/src/tune_histsp.cu: upstream's own CUDA build of it is broken (calls GPU_histogram_generic<T> as a constructor); the dev line excludes it on HIP (test/cmake/cuda-test.cmake `if(NOT PSZ_TEST_HIP)`), not a correctness gate"
     }
   ],
-  "owed": [],
+  "owed": [
+    {
+      "id": "artifact:wheel-linux-x86_64",
+      "reason": "release wheels cp310-cp314 are built in the manylinux_2_28 container (not set up yet, jeff 2026-12-04) and install-tested from the exact files; recipe proven 2026-12-05 by a host cp311 build at bdef74a2 (25 targets, ALL PASS from the installed wheel, notes 'Porter 2026-12-05')"
+    },
+    {
+      "id": "artifact:wheel-windows-amd64",
+      "reason": "Windows wheels ship (Q3, jeff 2026-12-04); built (22 targets) and validated on the Windows host later"
+    },
+    {
+      "id": "artifact:sdk-linux-x86_64",
+      "reason": "release archive is built in the manylinux_2_28 container from a fresh build dir; recipe proven 2026-12-05 at bdef74a2 (25 targets, extracted cusz ran with no ROCm on PATH/LD_LIBRARY_PATH, notes 'Porter 2026-12-05')"
+    },
+    {
+      "id": "artifact:sdk-windows-amd64",
+      "reason": "Windows archive (DLLs beside cusz.exe) is built and run on the Windows host later; the bundle script's WIN32 branch is untested"
+    }
+  ],
   "removed_from_floor": []
 }
