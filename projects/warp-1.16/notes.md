@@ -12,3 +12,19 @@ For the planner:
 - The Windows `warp.dll` imports `hiprtc0717.dll` by name (ROCm 10.2's HIP 7.17), so each ROCm minor needs its own Windows build; Linux imports only `libamdhip64.so.7` and `libhiprtc.so.7`.
 - The review PR body lists every release file in backticks with its sha256 on one line, which `upstream.py --release-assets` requires.
 
+
+## Intake screen and planning (2026-12-04, windows-gfx1151 host, intake and planner)
+
+Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.16 fork` (duplicate effort: the previous line `release/1.15.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists, so no `awaiting-fork`). `utils/licenses.py scan-nvidia warp-1.16` on the fork clone: the same 4 licence-notice files as 1.14 and 1.15 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push` (git-lfs 3.7.1 on this host); moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.16` installed the fork guard. 1.16 adds no LFS-tracked file.
+
+Planning: lock taken with `set-state warp-1.16 windows-gfx1151 planning` (`MOAT_PLATFORM=windows-gfx1151`; `detect_arch.sh` finds no hipInfo here). Fork clone `projects/warp-1.16/src` (clone of AMD-Ecosystem/warp with `GIT_LFS_SKIP_SMUDGE=1`, `--reference` the warp-1.15 clone then `--dissociate`; local `release-1.15`, `release-1.16`, `release/1.15.0.amd0`). No build or GPU run.
+
+Finding that changes the record: upstream's `release-1.16` (and so the fork's `release-1.16` and `release/1.16.0.amd0`, both at `d331b0a61e74`) is already **1.16.1** (`VERSION.md`, CHANGELOG `[1.16.1] - 2026-08-24`); upstream tags `v1.16.0` at `86ec8b78` and has no `v1.16.1` tag. The tag the tooling derives from the branch name is `v1.16.0+rocm.0`. Plan Q1 asks jeff to choose (recommendation: rename the port branch to `release/1.16.1.amd0`).
+
+Trial merge (scratch clone `agent_space/trial-warp116`, push URL invalid, never pushed): `git merge --no-commit release/1.15.0.amd0` (at `2f71adb7`, tag `v1.15.0+rocm10.2.0`) straight into `release/1.16.0.amd0` -> 27 conflicting files; after `git merge -s ours release-1.15` (tree identical to `release-1.16`) -> 9: the three version files, three NanoVDB headers 1.16 deleted and the port had edited (delete/modify), and three tests (`test_cluster_dim.py`, `test_streams.py`, `test_graph.py`). Each is listed with its resolution in the plan. `release-1.15`'s 27 commits not on 1.16: 17 cherry-marked `=`, 8 version/changelog, 2 present on 1.16 under other ids (`d3e3e883` = `d76f3fa1`, `09378f90` = `ced43005`).
+
+HIP fact checked on the ROCm 10.2 SDK headers on this host (HIP 7.17, `pt-gloo-win-venv` `_rocm_sdk_devel`): `hipProfilerStart()`/`hipProfilerStop()` are declared (`hip_runtime_api.h:7941, 7949`) and marked deprecated in favour of rocTX (plan Q4).
+
+`surface.json`: `python utils/surface.py generate warp-1.16` (39 CUDA files, 20 components; new in the floor: `test:test_package` from upstream's `tools/llvm/`), extended to 86 components (1.15's ids kept; `packaging:version-1.15.0+rocm10.2.0` replaced by `packaging:version-rocm-independent`; added `packaging:windows-per-rocm-build`, `feature:cuda-profiler-control`, `feature:tile-slicing-strided-matmul`, `test:cuda-profiler`); 74 owed, 10 scoped out by binding rulings (conditional graph nodes, Clang-CUDA JIT, the eight CMake library/option ids under 1.15 Q4 (b)), the two cuBQL CMake targets removed from the floor as in 1.15; `test:test_package` is owed pending plan Q7. `python utils/surface.py check warp-1.16`: fully accounted for.
+
+Seven questions for jeff are in `plan.md` (Q1-Q7). None blocks the Phase 0 merge, so the stage moves to `planned`; Q1-Q3 must be answered before Phase 0's versioning commit.

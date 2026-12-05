@@ -6,18 +6,14 @@
   "fork_default_branch": "release-1.16",
   "priority": 0.0,
   "ext_type": "python-build-nvrtc",
-  "stage": "planning",
+  "stage": "planned",
   "adopted_at": "2026-12-05T00:55:27Z",
-  "updated_at": "2026-12-05T00:58:34Z",
+  "updated_at": "2026-12-05T01:09:13Z",
   "head_sha": null,
   "depends_on": [
     "warp-1.15"
   ],
-  "porting": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-05T00:58:34Z",
-    "holder": "2e86842d8592"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -27,7 +23,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-05T00:58:34Z",
+      "updated_at": "2026-12-05T01:09:13Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -81,5 +77,10 @@
     "viable": true,
     "summary": "Warp release-1.16 line: release/1.16.0.amd0 on AMD-Ecosystem/warp, built on the warp-1.15 port, ROCm-independent release tags; started by ruling 2026-12-04",
     "at": "2026-12-05T00:58:28Z"
+  },
+  "porting_released": {
+    "arch": "windows-gfx1151",
+    "since": "2026-12-05T00:58:34Z",
+    "at": "2026-12-05T01:09:13Z"
   }
 }
