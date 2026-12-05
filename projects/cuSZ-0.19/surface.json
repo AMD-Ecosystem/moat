@@ -595,9 +595,264 @@
       "kind": "artifact",
       "where": "py_ext/pyproject.toml; psz-0.19.1+rocm10.2.0 cp310-cp313 win_amd64 (ruling: Windows for every project without a Windows waiver; see plan Q3)",
       "added_by": "planner"
+    },
+    {
+      "id": "artifact:sdk-linux-x86_64",
+      "kind": "artifact",
+      "where": "cmake/hip.cmake PSZ_HIP_BUNDLE_RUNTIME (Q6 ruling 2026-12-04: C++ SDK archive per OS)"
+    },
+    {
+      "id": "artifact:sdk-windows-amd64",
+      "kind": "artifact",
+      "where": "cmake/hip.cmake PSZ_HIP_BUNDLE_RUNTIME (Q6 ruling 2026-12-04: C++ SDK archive per OS)"
     }
   ],
-  "covered": [],
+  "covered": [
+    {
+      "id": "example:batch_run",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "example:bin_fzgcodec",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "example:bin_hf",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "example:bin_hist",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "example:bin_pred1",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "example:demo_cuda_v2",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "executable:cusz-bin",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:cusz",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:eval_cu",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:eval_seq",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:eval_viewer_cu",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:example_utils2",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:lc_gen",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:phf_cu",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:psz_comp_cuda",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:psz_cu_core",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:psz_cu_mem",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:psz_cu_utils",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "library:psz_seq_core",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "option:BUILD_SHARED_LIBS",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "option:EVAL",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "option:PSZ_ACTIVATE_LC",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "option:PSZ_BUILD_EXAMPLES",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "option:PSZ_BUILD_PYBINDING",
+      "evidence": "porter 2026-12-05: exercised by the PSZ_BACKEND=HIP py_ext wheel build (see python:psz)"
+    },
+    {
+      "id": "test:arg_builder",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:check_in",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:kv_binder",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:kv_parse",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:l1_compact",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:lrz_seq",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:mem_plan",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:mem_unique",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:module",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:portable_${name}",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:portable_pool",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:stat_identical1",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:stat_identical2",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:stat_max_error",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:statfn",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:str2num",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_${name}",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_hf_cpu_serial_codebook",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_hf_revisit_altcode",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_hfd26_fused",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_hfd26_fused_vs_two_kernel",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_hfr",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_hfserial",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_iterative_reuse",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_l1_compact",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_lrz_seq",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_mem_unique",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_module",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_pool",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_single_symbol",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_stat_identical1",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_stat_identical2",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_stat_max_error",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:test_zigzag",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:val_eq",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "test:zigzag",
+      "evidence": "porter 2026-12-05 (linux-gfx942 MI300X, ROCm 10.2.0 pip SDK, tree = fork bdef74a2): all 25 ROCm 10.2 Linux targets with --offload-compress, BUILD_TESTING/PSZ_BUILD_EXAMPLES ON, 158/158 rc=0; ctest -j1 68 pass / 11 skip (rtm_0480, dataset not public) / 0 fail of 79"
+    },
+    {
+      "id": "python:psz",
+      "evidence": "porter 2026-12-05 (linux-gfx942, ROCm 10.2.0): PSZ_BACKEND=HIP wheel psz-0.19.1+rocm10.2.0-cp311 (25 targets, compressed) installed into a venv with its declared deps (rocm 10.2.0, rocm-sdk-core 10.2.0) and CuPy built from ROCm/cupy moat-port a6e0125; py_ext/test/test_compressor.py from outside the tree, no LD_LIBRARY_PATH: 18 [OK ], ALL PASS"
+    }
+  ],
   "scoped_out": [
     {
       "id": "example:demo_capi_dp",

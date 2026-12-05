@@ -167,12 +167,16 @@ Wheel artifacts (the files that will be uploaded, not a source build of the same
 
 CUDA: nvcc compile at the release head, objects compared to `v0.19.1` as the dev line did (the replay's shared-code edits are the dev line's, already shown neutral; the new `gpu_timer.hh` and packaging edits are HIP- or `SKBUILD`-guarded).
 
-## Open questions (for jeff)
+## Open questions: answered by jeff 2026-12-04
 
-- **Q1. Replay set.** The dev line's `moat-port` is one pre-0.19 commit (`11140547`). On its own it does not build on 0.19. The plan replays it as merged with 0.19 (`850f79bb`) plus the eight fix-round commits through `9d56ad38`, which are review-passed but not yet approved or merged into `moat-port`. Recommendation: replay the fix round now and carry any later change to it by cherry-pick.
-- **Q2. Replay form.** Linear `cherry-pick -x` series (recommended) versus a merge of `moat-fix-91` that keeps the dev-line SHAs. Both have the same single conflict.
-- **Q3. Windows wheel.** The matrix ruling asks for Windows wheels for projects without a Windows waiver. `psz` imports CuPy unconditionally, and no ROCm CuPy exists for Windows (`cupy-rocm-7-0`: Linux x86_64 only). Options: (a) Linux wheels only; the Windows gate is still met by the source build and ctest of the library and CLI; the reason is recorded as jeff's ruling. (b) Build a Windows wheel that installs but cannot `import psz`. (c) Change `psz` to work without CuPy (scope beyond packaging). Recommendation: (a). This is a scope cut, so it needs jeff's answer before the porter builds wheels.
-- **Q4. CuPy dependency.** Should the wheel declare `Requires-Dist: cupy-rocm-7-0`? It is the only ROCm CuPy and it worked here against TheRock 10.1 libraries. Upstream declares no CuPy (CUDA users choose their own `cupy-cuda*`). Recommendation: declare it on the ROCm wheel, so a plain install of the wheel gives a working `import psz`.
-- **Q5. Version strings.** Bump only the wheel metadata (`pyproject.toml` -> `0.19.1+rocm10.2.0`), or also CMake's `project(... VERSION 0.19.0)` (shown by `cusz --version` and `cusz_version.h`), which upstream left at 0.19.0 at the 0.19.1 tag? Recommendation: wheel metadata only, leaving upstream's own CMake value alone.
-- **Q6. Wheel contents.** Upstream's editable install puts the `cusz` CLI, C++ headers, CMake package files and shared libraries at the site-packages root. Recommendation: the release wheel ships only the `psz` package (with the libraries it needs inside it). The CLI and the C++ SDK stay a source build.
-- **Q7. Windows documented build.** The dev line's 2026-12-04 review item 1 (the `lld-link` `build.ninja` edit and `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` are not in the build files) applies here unchanged. Does the fix land on `moat-fix-91` first (and get cherry-picked), or as a release-line commit?
+These rulings replace the question text this section held; the porter applied them on 2026-12-05 (notes.md, "Porter 2026-12-05").
+
+- **Q1. Replay set.** Keep the replayed fix round (through `9d56ad38`) as the 2026-12-04 porter did it.
+- **Q2. Replay form.** Keep the linear `cherry-pick -x` series.
+- **Q3. Windows wheel.** Windows wheels ship (22 Windows targets), validated later on the Windows host.
+- **Q4. CuPy dependency.** No hard CuPy dependency. The install docs name `cupy-rocm-10-2` (the CuPy release line, unpublished) and, until it is published, building ROCm/cupy branch `moat-port` from source.
+- **Q5. Version strings.** `0.19.1+rocm10.2.0` in the wheel metadata only; CMake's version stays upstream's 0.19.0.
+- **Q6. Artifacts.** Two: (1) the psz wheel from upstream's `py_ext/pyproject.toml`, carrying only `psz` with the libraries it needs inside it; (2) a C++ SDK archive per OS, the `make install` tree with the ROCm runtime bundled and found through `$ORIGIN`-relative rpaths (Windows: DLLs beside the executable), checked by running the extracted `cusz` with no ROCm on PATH or LD_LIBRARY_PATH.
+- **Q7. Windows documented build.** A release-line commit, recorded in notes.md as a dev-line candidate.
+
+Standing rulings for every release line (same date): Python 3.10-3.14; `+rocm10.2.0` versions with upstream's package names; ROCm runtime dependencies are the ROCm Python packages pinned `>=10.2,<10.3`, never vendored into wheels; Linux release wheels are built in a manylinux_2_28 container that is not set up yet (build and install-test in the job venv now, record what the container needs); general fixes land on the release line first with a "Dev-line candidate" entry in notes.md; the nvcc CUDA compile check runs on the mi355 host.

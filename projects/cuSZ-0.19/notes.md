@@ -69,3 +69,129 @@ jeff, 2026-12-04: a release tag changes only when the source changes; a new ROCm
 - No ROCm version in the source. Keep upstream's version string in the tree; stamp the wheel's local version label (`+rocm<X.Y>`, e.g. `+rocm10.2`) and the ROCm requirement pin (`rocm...>=X.Y,<X.(Y+1)`) at build time from the ROCm actually used, and never make the build refuse a ROCm that differs from a hard-coded label. ROCm-specific package names (`cvcuda-rocm10.2`, `cupy-rocm-10-2`) and archive names are likewise derived at build time, so each ROCm's assets get distinct names and can sit side by side on one release.
 - When a new ROCm minor comes out (tooling on main since cabeea6f; AGENTS.md and the moat-checkup skill have the procedure): validate the released commit under that ROCm on every required gate and record each pass with `moatlib.py record-rocm-validation <name> <platform> --rocm X.Y --sha <released sha> --evidence "<notes section>"` (it refuses any other commit); build that ROCm's assets from the same commit and bring jeff their names and sha256s; his approval is recorded with `moatlib.py approve-rocm-assets <name> --rocm X.Y --asset <file>=<sha256>... --by jeffdaily` (refused while a required gate lacks a pass under that ROCm); then `upstream.py --release-assets --apply --name <name> --asset <file>... --via <host> --container <name>` attaches them to the existing release. On a fail, a sync-style fix round tags the next revision (`+rocm.1`).
 - Record per platform whether the binary is coupled to the ROCm minor (Warp's Windows DLL imports `hiprtc0717.dll` by name, so Windows needs a rebuild per minor; Linux imports only major-version sonames).
+## Porter 2026-12-05 (linux-gfx942 -- porting -> ported)
+
+Resumed the round above (`set-state cuSZ-0.19 linux-gfx942 porting` re-stamped the lock with the expected WARNING; the earlier job had stopped). Dispatched by jeff with the answers below, which replace plan.md's open-question text.
+
+### jeff's rulings (2026-12-04), as applied
+
+- All release lines: wheels for Python 3.10-3.14; versions `+rocm10.2.0`, package names follow upstream (`psz`); ROCm runtime dependencies are the ROCm Python packages pinned `>=10.2,<10.3`, never vendored into wheels; Linux release wheels get built later in a manylinux_2_28 container (not set up yet), so this round builds and install-tests in the job venv and records what the container needs; Windows wheels ship unless waived, validated later on the Windows host; a general fix lands here first with a "Dev-line candidate" entry; the nvcc CUDA compile check runs later on the mi355 host.
+- Q1/Q2: keep the replayed fix round exactly as the 2026-12-04 porter did it.
+- Q3: Windows wheels ship.
+- Q4: no hard CuPy dependency; the install docs name `cupy-rocm-10-2` (our CuPy release line, unpublished) and, until it exists, building ROCm/cupy branch `moat-port` from source.
+- Q5: `0.19.1+rocm10.2.0` in the wheel metadata only; CMake's `project(... VERSION 0.19.0)` stays upstream's.
+- Q6: two artifacts. (1) The psz wheel from upstream's `py_ext/pyproject.toml`, carrying only `psz` with the libraries it needs inside it. (2) A C++ SDK archive per OS: the `make install` tree with the ROCm runtime bundled and found through `$ORIGIN`-relative rpaths (Windows: DLLs beside the executable), checked by running the extracted `cusz` with no ROCm on PATH or LD_LIBRARY_PATH.
+- Q7: the Windows build-file fix (lld-link, `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS`) is a release-line commit, recorded as a dev-line candidate.
+
+### Environment
+
+- `$FLEET_VENV` (Python 3.11.17, image ROCm 10.1 through base links). The ROCm 10.2 compilers were the earlier job's job-local SDK venv (`<earlier job>/rocm102`, `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942`), used read-only: `R=<rocm102>/lib/python3.11/site-packages/_rocm_sdk_devel`, amdclang 24.0.0 (bdc35841), `R/.info/version` = 10.2.0. Host disk was at 100% (5-7 GB free) at the start, so a second 9 GB SDK was not installed.
+- Into `$FLEET_VENV` (all with `--no-cache-dir`): `auditwheel`, the cp311 psz wheel with its declared deps from `https://stable.repo.amd.com/rocm/whl-next/` (pulled `rocm-10.2.0`, `rocm-sdk-core-10.2.0`), `cupy-rocm-7-0 14.2.0` + numpy 2.4.6 (later removed), `rocm[libraries]==10.2.0` (for CuPy), Cython 3.2.9 + fastrlock (CuPy build), and the CuPy wheel built below.
+- Fork clone copied from the earlier job (`cp -a`), fetched, `protect-fork` re-run. `moat-fix-91` unchanged at `9d56ad38`, so nothing new to cherry-pick from the dev line.
+- `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0` for every GPU run.
+
+### All-target build (the measurement an earlier round could not make)
+
+The device packages are not needed to compile: amdclang's own device libraries cover every target, so the 25-target build ran against the gfx942-only SDK. Target list from `share/therock/dist_info.json` (`dist_amdgpu_targets`, 25 on Linux): gfx908, gfx90a, gfx942, gfx950, gfx1010-1012, gfx1030-1036, gfx1100-1103, gfx1150-1153, gfx1200, gfx1201, gfx1250.
+
+```bash
+cmake -S src -B b25c -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP \
+  -DCMAKE_C_COMPILER=$R/bin/amdclang -DCMAKE_CXX_COMPILER=$R/bin/amdclang++ -DCMAKE_HIP_COMPILER=$R/bin/amdclang++ \
+  -DCMAKE_HIP_ARCHITECTURES="<25 targets>" -DCMAKE_HIP_FLAGS=--offload-compress -DCMAKE_PREFIX_PATH=$R \
+  -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+cmake --build b25c -j64                                   # utils/timeit.sh compile
+ctest --test-dir b25c -j1 --timeout 600 --output-on-failure   # utils/timeit.sh test
+```
+
+- Compressed (`--offload-compress`): 158/158, **0 errors**, 472 s wall at `-j64` (the long pole is the PHF/spline TUs, each compiling 25 targets serially), 23,212 warning lines (the same `-Wunused-value` family as single-target). No target-specific compile error on any of the 25, including gfx908, RDNA1/2 and gfx1250. `llvm-objdump --offloading libpsz_cu_core.so` lists all 25. `-march=native` in `lc_gen`'s flags is inert on HIP: its sources are all `.cu` marked HIP and the flag is `$<COMPILE_LANGUAGE:CXX>` only (`compile_commands.json` has no `march=native`).
+- Uncompressed, same targets, tests and examples off: 460 s, rc=0. Sizes, compressed vs uncompressed: `libphf_cu.so` 9,122,608 vs 197,471,456; `libpsz_cu_core.so` 4,116,120 vs 59,490,328; `liblc_gen.so` 467,080 vs 4,722,072; `libcusz.so` 810,712 vs 811,160 (host code). All built libraries: 15.5 MB compressed vs 266 MB uncompressed (17x).
+- ctest of the 25-target build on gfx942: **68 pass / 11 skip (rtm_0480) / 0 fail of 79**, 58.8 s. Re-run after the final `hip.cmake` (with `-DPSZ_HIP_BUNDLE_RUNTIME=ON`): 68 / 11 / 0 again.
+
+### Fork commits (`release/0.19.1.amd0`, pushed `5fdf41f3..bdef74a2`, `head_sha` = `bdef74a2`)
+
+| Commit | What |
+|---|---|
+| `0974ea76` [ROCm] Link the Windows DLLs with the documented CMake command | Q7. `cmake/hip.cmake`, `if(WIN32)`: `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON` and `CMAKE_{C,CXX,HIP}_USING_LINKER_DEFAULT "-fuse-ld=lld"` (the cuda-to-rocm windows.md fix for the all-GNU-driver arrangement; cuSZ has no `-fgpu-rdc`). Not built on Windows here: the Windows host must run the plain command with no `build.ninja` edit. Linux: inert. **Dev-line candidate.** |
+| `56d7ebef` [ROCm] Find HIP, not the CUDA toolkit, in the installed HIP package | `cmake/CUSZConfig.cmake.in` called `find_package(CUDAToolkit REQUIRED)` unconditionally, so `find_package(CUSZ)` on a HIP install failed ("Could not find nvcc"); the exported targets reference only `hip::device`. Now `find_dependency(hip)` when built with `PSZ_BACKEND=HIP`, else unchanged. Found while testing the SDK archive. **Dev-line candidate.** |
+| `a2963d59` [ROCm] Add PSZ_HIP_BUNDLE_RUNTIME for a self-contained install tree | Q6 artifact 2. Option (default OFF) in `hip.cmake`; install-time script `cmake/hip-bundle-runtime.cmake` (`file(GET_RUNTIME_DEPENDENCIES)` over the installed bin and lib, keeps what resolves inside the ROCm library directory, copies it under the soname, keeping the `rocm_sysdeps/lib` subdirectory; Windows: into bin). |
+| `7d9c83b6` [ROCm] Version the psz wheel as 0.19.1+rocm10.2.0 | Q5. `py_ext/pyproject.toml` version only. |
+| `9be86072` [ROCm] Build a self-contained psz wheel with PSZ_BACKEND=HIP | Q6 artifact 1, Q3, Q4. Details below. |
+| `914091a1` [ROCm] Rewrite installed rpaths instead of dropping clang's at link | Fix to `a2963d59` before push: its `-fno-rtlib-add-rpath` link option also stripped the SDK path from build-tree binaries (CMake's build rpath does not name it), and 39 of 79 ctest cases failed at startup with the option ON. Now the install script runs `file(RPATH_SET)` on the installed executables and libraries. |
+| `213343d9` [ROCm] Keep each Python version's psz wheel build separate | Fix to `9be86072` before push: upstream writes `_psz_comp` into the source `psz/` (`LIBRARY_OUTPUT_DIRECTORY`), and `wheel.packages = ["psz"]` copies that directory, so a cp312 wheel built after a cp311 one would carry both extensions. HIP static builds now write it to the build dir, and the HIP override uses `build-dir = "../build-psz_py/{wheel_tag}"`. |
+| `bdef74a2` [ROCm] Document the ROCm 10.2 packages of this release | README: the SDK archives and wheels on the `v0.19.1+rocm10.2.0` release, the wheel install command (`--find-links .../releases/expanded_assets/v0.19.1%2Brocm10.2.0 --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`), CuPy per Q4 (`cupy-rocm-10-2`, else ROCm/cupy `moat-port` from source, linked by URL), the source-build switches. |
+
+The two fix-ups are separate commits rather than amends (no-amend rule), even though neither was pushed alone. `jargon.py --port cuSZ-0.19`: clean. `prose.py` on the eight messages: clean except `9be86072` line 9, the package name in `rocm>=10.2,<10.3` (correct as written). `git status --porcelain` in src: clean.
+
+### The psz wheel (`9be86072`, `213343d9`)
+
+`py_ext/pyproject.toml` (all ROCm settings sit in `[[tool.scikit-build.overrides]]` selected by `if.env.PSZ_BACKEND = "^(HIP|hip)$"`, so the CUDA build sees no change except the dynamic-dependency mechanism below):
+
+- `install.components = ["psz_python"]` (the existing `install(TARGETS _psz_comp ...)` gains `COMPONENT psz_python`; a full install, as the CUDA editable install does, still includes it), `wheel.license-files = ["../LICENSE"]`, `build-dir` per wheel tag.
+- cmake defines (with `inherit.cmake.define = "append"`): `PSZ_BACKEND=HIP`, `BUILD_SHARED_LIBS=OFF`, `CMAKE_POSITION_INDEPENDENT_CODE=ON`, `PSZ_BUILD_EXAMPLES=OFF`, `BUILD_TESTING=OFF`, `CMAKE_HIP_FLAGS=--offload-compress`; `CMAKE_HIP_ARCHITECTURES` = the 25 Linux targets (`if.platform-system = "^linux"`) or the 22 Windows ones (`^win32`: the Linux list without gfx942, gfx950, gfx1250, per the cupy-14.2 notes' reading of the Windows `dist_info`).
+- `dependencies` became dynamic: `[tool.scikit-build.metadata.dependencies]` template provider with `["numpy"]`, overridden to `["numpy", "rocm>=10.2,<10.3"]` for HIP. An override must restate the whole table including `provider` (replacing only `result` fails with "provider= must be provided"). Verified with scikit-build-core 1.0.0, so `build-system.requires` is now `scikit-build-core>=1.0` (was `>=0.10`); 1.0 prints a deprecation warning for `tool.scikit-build.metadata` (it prefers `[[tool.dynamic-metadata]]`) but builds. Older versions were not tested (the job guard allows installs only into `$FLEET_VENV`, and unpacking other versions onto PYTHONPATH was refused as a workaround).
+- `py_ext/CMakeLists.txt`, HIP only: static builds give `_psz_comp` no rpath (`INSTALL_RPATH ""`, no link-path rpath, `-fno-rtlib-add-rpath` on non-Windows clang link lines) and install `py_ext/hip/_hip_runtime.py` into `psz/`. `psz/__init__.py` imports `_hip_runtime` if present (HIP builds only) and calls `rocm_sdk.initialize_process(preload_shortnames=["amdhip64"])` before `import cupy` and `_psz_comp`; without `rocm_sdk` (a source build against a system ROCm) it does nothing.
+
+Build and test (Linux, cp311, gfx942):
+
+```bash
+PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$R/bin/amdclang CXX=$R/bin/amdclang++ HIPCXX=$R/bin/amdclang++ CMAKE_BUILD_PARALLEL_LEVEL=64 \
+  $FLEET_VENV/bin/python -m pip wheel src/py_ext --no-deps --no-build-isolation -w wheel311    # utils/timeit.sh compile, 463 s
+$FLEET_VENV/bin/python -m auditwheel show wheel311/psz-0.19.1+rocm10.2.0-cp311-cp311-linux_x86_64.whl
+# then the wheel into $FLEET_VENV with --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ (deps), and the CuPy wheel below
+cd agent_space/pyrun && env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=$R/bin:/usr/bin:/bin ROCM_HOME=$R $FLEET_VENV/bin/python test_compressor.py
+```
+
+- `psz-0.19.1+rocm10.2.0-cp311-cp311-linux_x86_64.whl`, 10,747,704 bytes (host build, not a release asset). Contents: `psz/__init__.py`, `psz/_hip_runtime.py`, `psz/_psz_comp.cpython-311-x86_64-linux-gnu.so` (12,625,560), dist-info with METADATA, WHEEL, LICENSE, RECORD; nothing outside `psz/`. METADATA: `Version: 0.19.1+rocm10.2.0`, `Requires-Dist: numpy`, `Requires-Dist: rocm<10.3,>=10.2`. The source `py_ext/psz/` stays `__init__.py` only.
+- `_psz_comp`: NEEDED `libamdhip64.so.7`, `libstdc++.so.6`, `libm`, `libgcc_s`, `libc`, `ld-linux`; **no RUNPATH/RPATH**.
+- `auditwheel show`: consistent with `linux_x86_64`; symbols constrain it to `manylinux_2_38_x86_64` (GLIBC_2.38 from this host's toolchain), `libamdhip64.so.7` versions `hip_4.2`, `hip_6.0`. So the manylinux_2_28 container is needed for the tag.
+- Installed with its declared dependencies: pip pulled `rocm-10.2.0` and `rocm-sdk-core-10.2.0` only. In a clean environment (`env -i`, no LD_LIBRARY_PATH), `import psz` loads `libamdhip64.so.7` from the venv's `_rocm_sdk_core/lib` (LD_DEBUG) and `m.version("psz")` = `0.19.1+rocm10.2.0`, `psz.__file__` in site-packages.
+- `py_ext/test/test_compressor.py` run from outside the source tree, with no LD_LIBRARY_PATH: **18 `[OK ]`, `ALL PASS`**. The PATH entry and `ROCM_HOME` are for CuPy's JIT only (below).
+
+CuPy for that test (Q4): `cupy-rocm-7-0 14.2.0` from PyPI does not work with the ROCm 10.2 pip packages. Without LD_LIBRARY_PATH it cannot find `librocfft.so.0` etc. (it does not use `rocm_sdk`; inside `import psz` it got past `libamdhip64` thanks to the psz preload and stopped at rocfft). With its libraries preloaded through `rocm_sdk`, its JIT kernels fail to compile under ROCm 10.2 hiprtc (`carray.cuh:644: no template named 'initializer_list' in namespace 'std'`). So the test used CuPy built from source per Q4: ROCm/cupy `moat-port` at `a6e0125`, `ROCM_HOME=$R CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=64 pip wheel . --no-deps --no-build-isolation` -> `cupy-14.3.0.dev0-cp311-cp311-linux_x86_64.whl` (42 MB, 352 s), installed into `$FLEET_VENV`. It imports with no environment, but its JIT still needs `ROCM_HOME` and `hipcc` on PATH (`Failed to auto-detect ROCm root directory`, then `No such file or directory: 'hipcc'`): the pip-SDK root-discovery item R2 in the cupy-14.2 notes, not a psz issue.
+
+### The C++ SDK archive (`a2963d59`, `914091a1`, `56d7ebef`)
+
+```bash
+cmake -S src -B b25c ... (25-target configure above) -DPSZ_HIP_BUNDLE_RUNTIME=ON -DCMAKE_INSTALL_PREFIX=$PWD/sdk25
+cmake --build b25c -j64 && cmake --install b25c
+tar -C sdk25 -cJf cusz-sdk25.tar.xz . && mkdir -p x/sdk && tar -C x/sdk -xJf cusz-sdk25.tar.xz
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=/usr/bin:/bin x/sdk/bin/cusz -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000
+env -i HOME=$HOME HIP_VISIBLE_DEVICES=0 PATH=/usr/bin:/bin x/sdk/bin/cusz -x -i sine.f32.cusza --compare sine.f32
+```
+
+- Bundled (13): `lib/libamdhip64.so.7`, `libamd_comgr.so.3` (169 MB, most of the size), `libhsa-runtime64.so.1`, `librocm_kpack.so.0`, `librocprofiler-register.so.0`, and `lib/rocm_sysdeps/lib/` `librocm_sysdeps_{bz2,drm,drm_amdgpu,elf,liblzma,numa,z,zstd}`. hipRAND/rocRAND are not needed (only `portable_testutils`, which is not installed, links them).
+- Every installed executable and library: RUNPATH `$ORIGIN/../lib:$ORIGIN` (12 files). The ROCm libraries keep their own DT_RPATH (`$ORIGIN`, `$ORIGIN/rocm_sysdeps/lib`, ...), which is why the sysdeps subdirectory is preserved rather than flattened.
+- Archive: 201,877,538 bytes extracted; `tar.xz` 56,555,116 (61 s to compress), `tar.gz` 77.9 MB.
+- Extracted elsewhere, run with no ROCm on PATH or LD_LIBRARY_PATH: `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03`, identical to the source build. `LD_DEBUG=libs`: every ROCm library and every cuSZ library from `x/sdk/lib`, the rest from `/lib/x86_64-linux-gnu`; no path into any SDK.
+- Downstream use: a project with `find_package(CUSZ REQUIRED)` and an executable linking `CUSZ::cusz` (calls `psz_compress_init`) configured against `x/sdk` plus the ROCm root, built and ran (needs `56d7ebef`; before it, configure failed in FindCUDAToolkit). The consumer still needs a ROCm devel installation to compile, as the exported targets carry `hip::device`.
+- Trap: reconfiguring a build directory whose `CMAKE_INSTALL_PREFIX` already holds an install makes the top level find the installed EVAL/PORTABLE/FZG/PHF packages (`find_package(EVAL QUIET)` searches the install prefix) and the generate step fails (`EVAL::stat_cu ... not found`). Upstream behavior; `py_ext` sets `CMAKE_DISABLE_FIND_PACKAGE_*` for the same reason. Build the archive from a fresh build directory into an empty prefix.
+
+### What the manylinux_2_28 container build needs (Linux release assets)
+
+- ROCm 10.2 pip SDK in the container: `rocm[libraries,devel]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`; compilers `$(rocm-sdk path --root)/bin/amdclang{,++}`; no device packages needed to compile. CMake >= 3.21 (3.31.6 used), Ninja, Python 3.10-3.14 each with `scikit-build-core>=1.0` and `nanobind>=2.0` (build with `--no-build-isolation`, or let isolation fetch them), `auditwheel`, `patchelf`, `xz`. A git checkout with `third_party/lc` initialized (submodule `1cac09c9`).
+- Wheels, once per interpreter: `PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$ROOT CC=$ROOT/bin/amdclang CXX=$ROOT/bin/amdclang++ HIPCXX=$ROOT/bin/amdclang++ python -m pip wheel ./py_ext --no-deps --no-build-isolation -w dist`, then `auditwheel repair --plat manylinux_2_28_x86_64 --exclude libamdhip64.so.7 -w wheelhouse dist/psz-*.whl` (the only non-system NEEDED is `libamdhip64.so.7`; repair must not vendor it). About 7.5 min per wheel at `-j64` on this host, for the 25 targets.
+- SDK archive: fresh build dir and empty prefix, 25 targets, `-DCMAKE_HIP_FLAGS=--offload-compress -DPSZ_HIP_BUNDLE_RUNTIME=ON -DBUILD_TESTING=OFF -DPSZ_BUILD_EXAMPLES=OFF`, `cmake --install`, `tar -cJf cusz-0.19.1+rocm10.2.0-linux-x86_64.tar.xz` (the README's asset name). The bundled `libstdc++` dependency then follows the container's toolchain.
+- Not decided here, for jeff: licence files in the artifacts. The wheel carries cuSZ's BSD-3 `LICENSE`; the LC sources linked into it (`third_party/lc/LICENSE`, also BSD-3) are not included (same basename, would collide in dist-info). The SDK archive includes no licence file at all, and it redistributes ROCm libraries (comgr, HSA runtime, HIP, sysdeps such as libdrm, numactl, zstd, xz, bzip2, elfutils) whose licences would have to travel with it.
+
+### Not done in this round
+
+- Python 3.10, 3.12, 3.13, 3.14 wheels: `$FLEET_VENV` is 3.11 only, and the guard permits installs only there; the container builds the matrix. The per-wheel-tag build dir (`213343d9`) is what makes a multi-interpreter build in one tree safe.
+- Windows: the build-file fix, the 22-target wheel and the SDK archive (DLLs beside `cusz.exe`; the script's WIN32 branch is untested) need the Windows host. `GET_RUNTIME_DEPENDENCIES` on Windows needs `objdump`/`dumpbin` available to CMake.
+- nvcc compile at `bdef74a2` (mi355 host), now including `-DPSZ_BUILD_PYBINDING=ON`, since `py_ext/CMakeLists.txt` and `CUSZConfig.cmake.in` changed (every change sits behind `PSZ_BACKEND` HIP, `WIN32`+HIP, `PSZ_HIP_BUNDLE_RUNTIME`, or the HIP override; the CUDA side gains only the install component name and the dynamic numpy dependency).
+- Surface: covered entries recorded for the 61 non-artifact components; `artifact:wheel-linux-x86_64`, `artifact:wheel-windows-amd64`, and the new `artifact:sdk-linux-x86_64`, `artifact:sdk-windows-amd64` stay open until the release builds exist.
+
+## Dev-line candidate: Windows DLL link with the documented command
+
+Release commit `0974ea76` (Q7). It applies unchanged to the dev line's `cmake/hip.cmake` (cuSZ dev-line review of 2026-12-04, item 1). Needs a Windows build there with the plain command before it goes into a `moat-fix-91` round.
+
+## Dev-line candidate: the installed HIP package asks for the CUDA toolkit
+
+Release commit `56d7ebef`. `cmake/CUSZConfig.cmake.in` is the same on the dev line (`find_package(CUDAToolkit REQUIRED)` unconditional), so `find_package(CUSZ)` against any HIP install fails there too.
+
+## Lesson for cuda-to-rocm: bundling the pip ROCm runtime into an install tree
+
+Reference file: `references/build-cmake-link.md` (or `libraries.md`, pip-installed ROCm SDK). For a relocatable archive of a HIP project's install tree on Linux: (1) clang's `--hip-link` records absolute rpaths to the SDK's `lib`, `lib/llvm/lib/...` and the clang runtime directory in every binary, and `CMAKE_INSTALL_RPATH` does not remove them (CMake rewrites only the rpath it added). `-fno-rtlib-add-rpath` drops them, but also leaves build-tree binaries with no path to `libamdhip64` (CMake's build rpath does not name an imported library's directory there), so tests fail; rewrite the installed files with `file(RPATH_SET)` at install time instead. (2) The pip SDK's runtime libraries carry DT_RPATH `$ORIGIN` and `$ORIGIN/rocm_sysdeps/lib`, so copy the `file(GET_RUNTIME_DEPENDENCIES)` closure keeping the `rocm_sysdeps/lib` subdirectory, not flattened. (3) Compare dependencies by real path: a symlinked SDK path and the path recorded in the rpaths differ. The closure for a plain HIP program is libamdhip64, comgr (169 MB of the 200 MB), HSA runtime, kpack, rocprofiler-register and eight rocm_sysdeps libraries.
+
+## Lesson for moat-porting: CuPy for a release line's Python tests
+
+The only ROCm CuPy on PyPI (`cupy-rocm-7-0` 14.2.0) does not run against the ROCm 10.2 pip packages: it does not load ROCm through `rocm_sdk` (needs LD_LIBRARY_PATH for rocfft and the rest), and its JIT fails under 10.2 hiprtc (`std::initializer_list` missing in `carray.cuh`). A wheel test that needs CuPy on ROCm 10.2 builds ROCm/cupy `moat-port` from source into the job venv (`ROCM_HOME=<root> CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=<gfx>`, about 6 min at 64 jobs) and still sets `ROCM_HOME` and puts the SDK `bin` on PATH for CuPy's JIT. (cuSZ-0.19)
