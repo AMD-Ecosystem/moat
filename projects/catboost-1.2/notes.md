@@ -375,3 +375,54 @@ Python GPU suite against that installed wheel (scratch dir with `gpu/conftest.py
 
 ### CUDA gate
 `cuda-not-validated` on this host: no CUDA toolkit (no `/opt/conda`, no nvcc). Still owed on the mi355 host before the line goes to jeff, as recorded since the first porting round.
+## Validation 2026-12-05 (validator, linux-gfx942, MI300X, ROCm 10.2.0 pip SDK)
+
+Head `21490ef6` on `release/1.2.10.amd0`, built from a fresh fork clone (`git clone --shallow-since=2026-02-01 --single-branch --branch release/1.2.10.amd0`, plus `mirror-v1.2` for `jargon.py`); `git status --porcelain` shows no modified tracked file. `jargon.py --port catboost-1.2`: clean. AMD Instinct MI300X (gfx942), `HIP_VISIBLE_DEVICES=4` (dispatcher pin); every GPU run ran under `ulimit -c 0`.
+
+Environment, all job-local and nothing borrowed from earlier jobs: `rocm[libraries,devel]==10.2.0` plus all 25 `rocm-sdk-device-*==10.2.0`, conan 2.35, cython 3.0.12, auditwheel 6.8.2 and pyelftools in `$FLEET_VENV` (from `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`); a fresh `CONAN_HOME` with the clang 24 `settings_user.yml`; uv CPython 3.10.22 (`uv python install --no-bin`, in the job dir) with a build venv `$FLEET_VENV/pyenvs/3.10` (numpy 2.2.6, cython 3.0.12, setuptools <83, wheel, cmake <4, conan, jupyterlab <3.6).
+
+### Dev build (gfx942 only) and GPU unit tests
+The "Development build and GPU tests" recipe from Porting 2026-12-04 (conan install, cmake `-DCMAKE_HIP_ARCHITECTURES=gfx942`, `ninja ... catboost-cuda-{cuda_util,gpu_data,methods,cuda_lib,ctrs,targets,train_lib}-ut catboost/app/catboost`): 4752/4752 steps, no error. Each suite ran serially with `--show-fails` and `LD_LIBRARY_PATH=<sdk>/lib`:
+
+| Suite | Result | Time |
+|---|---|---|
+| cuda_util-ut | ok: 48 | 566 s |
+| gpu_data-ut | ok: 20 | 155 s |
+| methods-ut | ok: 29, err: 1 (`TAddingLangevinNoiseTest::LangevinTest`, test_langevin.cpp:92; expected, fails on NVIDIA too) | 1348 s |
+| cuda_lib-ut | ok: 68 | 832 s |
+| ctrs-ut | ok: 4 | 62 s |
+| targets-ut | ok: 11 | 685 s |
+| train_lib-ut | ok: 1 | 6 s |
+
+e2e CLI (`catboost fit`, the 4000/1000-row `default_rng(42)` set regenerated with the earlier rounds' `gen.py` and byte-identical to their data; Logloss, 200 iterations, depth 6, seed 42, `--use-best-model false`): GPU runs 0 and 1 bestTest 0.1337836914, `test_error.tsv` identical between them and to the earlier rounds' `ref_gpu1_test_error.tsv`; CPU 0.1478509431.
+
+### Release artifacts (ci/build_rocm_release.py, all 25 targets)
+`configure --rocm-root <sdk> --build-dir build_rel --python $FLEET_VENV/pyenvs/3.10/bin/python`, `ninja -C build_rel -j100 _catboost _hnsw catboost/app/catboost` (4640/4640), the widget (first `build_widget` fails on the known upstream rimraf order, then `yarn install` in `build/widget`, then `build_widget` again: OK), `cli --rocm-root <sdk> --build-dir build_rel --out-dir <job>/artifacts`, `wheels --build-dir build_rel --python <pyenv 3.10> --out-dir <job>/artifacts --plat-name manylinux_2_38_x86_64`. About 35 min wall for configure, build, widget, cli and wheel (overlapping the dev build on the CPU). Development artifacts, not uploaded:
+
+| File | Bytes | sha256 |
+|---|---|---|
+| catboost-1.2.10+rocm10.2.amd0-cp310-cp310-manylinux_2_38_x86_64.whl | 33515112 | 82178abc491f05f0c952e807dfb6aeb5aa9aac1e16c97bd38f8ecd172cf268b5 |
+| catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz | 98019580 | 62f2f2f281713dd6556ed8bf48e74b8b044e67b2410aebba8c6c9d611be0d7bb |
+
+- `check --plat-name manylinux_2_38_x86_64` on both: `OK: 2 artifacts meet manylinux_2_38_x86_64`, exit 0 (this includes the RUNPATH, DT_NEEDED and no-HIP-runtime-in-wheel checks).
+- `check --plat-name manylinux_2_28_x86_64`: exit 1, 14 FAILs, the same pattern as round 3 for one wheel (the tag; `_catboost.so` GLIBC 2.29/2.32/2.33/2.34/2.38; `_hnsw.so` GLIBC 2.33/2.34; the executable GLIBC 2.29/2.30/2.32/2.33/2.34/2.38). Expected for a host-built wheel (glibc 2.39); the manylinux_2_28 container build is still an owed host step.
+
+### Wheel in a clean venv
+A fresh uv venv `$FLEET_VENV/testenvs/3.10` with the cp310 wheel (pulled `rocm`/`rocm-sdk-core` 10.2.0 from whl-next) plus pytest, scikit-learn and ipywidgets; `PYTHONPATH`/`LD_LIBRARY_PATH` unset, cwd `/tmp`, `python -I smoke.py` (the earlier rounds' script): `__version__` `1.2.10+rocm10.2.amd0`, equal to the metadata version; `get_gpu_device_count()` 1; GPU best Logloss 0.13393360900878906 twice, identical predictions, acc 0.952; CPU 0.14244859098014784, acc 0.949; `libamdhip64.so.7` mapped from the venv's `_rocm_sdk_core/lib`; `import catboost.hnsw` OK. Same numbers as rounds 2 and 3.
+
+Python GPU suite against that installed wheel: invocation from Porting 2026-12-04 (scratch dir with `gpu/conftest.py`, `gpu/canondata`, `medium/test.py`; comparison tools built in `build_rel`; `LD_LIBRARY_PATH=<testenv>/site-packages/_rocm_sdk_core/lib` for those tools; `PYTHONHASHSEED=0`), serial, no `-n`. `/proc/<pid>/maps` confirmed `_catboost.so` loaded from the testenv's site-packages. Result after 814 s: `7 failed, 375 passed, 688 skipped, 19 xfailed` (1089). All 7 are expected: `test_shap_feature_multiclass_probability[GPU]` (`assert 0.7030...`, upstream behavior, "Classification 2026-12-04") and the six numba.cuda tests (`ModuleNotFoundError: numba`, the documented limitation). No failure is attributable to the port; same 375 passes as round 2.
+
+### CLI archive, driver-free smoke from a clean extract
+```
+env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin /usr/bin/python3 -I ci/build_rocm_release.py smoke --archive <job>/artifacts/catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz --work-dir <empty dir> --data-dir <e2e data> --reference-test-error <ref_gpu1_test_error.tsv>
+```
+OK, exit 0: run 0 and run 1 bestTest 0.1337836914, `test_error.tsv` identical between runs and to the reference. Each run loaded all 14 ROCm libraries from the extracted archive (28 `loaded archive` lines in total); the only libraries from outside it were glibc, libstdc++ and libgcc_s from `/lib/x86_64-linux-gnu`. The caveat from round 2 still applies: Ubuntu's own older HIP libraries are on ldconfig on this host, so a clean driver-only container run is still owed.
+
+### CUDA gate
+`cuda-not-validated`: this host has no CUDA toolkit (no `/opt/conda`, no nvcc). The nvcc compile on the mi355 host is still owed before the line goes to jeff.
+
+### Open, not counted
+- The missing license texts (rocm_kpack and the bundled sysdeps libraries) are jeff's open question.
+- Still owed: Windows wheels and archive, the manylinux_2_28 container build, the clean driver-only container run, and the CUDA nvcc compile.
+
+Verdict: linux-gfx942 **completed** at 21490ef6.
