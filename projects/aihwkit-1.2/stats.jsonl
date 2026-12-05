@@ -21,3 +21,8 @@
 {"kind":"phase","ts":"2026-12-05T01:33:04Z","phase":"test","seconds":109.872,"exit":0,"cmd":"agent_space/test_wheel.sh 13"}
 {"kind":"phase","ts":"2026-12-05T01:34:52Z","phase":"test","seconds":107.609,"exit":0,"cmd":"agent_space/test_wheel.sh 14"}
 {"kind":"session","ts":"2026-12-05T01:44:24Z","epoch":1796435064.306616,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-05T01:45:44Z","phase":"test","seconds":12.144,"exit":1,"cmd":"agent_space/build_test.sh"}
+{"kind":"phase","ts":"2026-12-05T01:49:10Z","phase":"test","seconds":195.281,"exit":1,"cmd":"agent_space/build_test.sh"}
+{"kind":"phase","ts":"2026-12-05T01:52:43Z","phase":"test","seconds":198.82,"exit":1,"cmd":"agent_space/build_test.sh"}
+{"kind":"phase","ts":"2026-12-05T01:58:57Z","phase":"compile","seconds":346.576,"exit":1,"cmd":"agent_space/build_opts.sh"}
+{"kind":"phase","ts":"2026-12-05T02:02:31Z","phase":"compile","seconds":189.594,"exit":0,"cmd":"agent_space/build_opts.sh"}

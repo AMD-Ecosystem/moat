@@ -236,10 +236,143 @@
       "id": "wheel:cp313-win_amd64",
       "kind": "wheel",
       "where": "aihwkit-1.2.0+rocm10.2.0-cp313-cp313-win_amd64.whl, all ROCm 10.2 targets, --offload-compress"
+    },
+    {
+      "id": "wheel:cp314-linux_x86_64",
+      "kind": "wheel",
+      "where": "jeff 2026-12-04: wheels cp311-cp314"
+    },
+    {
+      "id": "wheel:cp314-win_amd64",
+      "kind": "wheel",
+      "where": "jeff 2026-12-04: wheels cp311-cp314"
     }
   ],
-  "covered": [],
-  "scoped_out": [],
-  "owed": [],
+  "covered": [
+    {
+      "id": "library:RPU_CPU",
+      "evidence": "built into every wheel at 7988f7b; CPU parametrizations of the GPU test files pass from the installed wheels (notes.md \"Porting round 2, 2026-12-05\")"
+    },
+    {
+      "id": "library:RPU_GPU",
+      "evidence": "built for all 25 ROCm 10.2 targets (llvm-objdump --offloading) into the cp311-cp314 wheels at 7988f7b; gfx90a GPU set 577/60, 406/55, 566/216, 179/29 from each installed wheel on gfx90a (notes.md \"Porting round 2, 2026-12-05\")"
+    },
+    {
+      "id": "option:RPU_USE_TORCH_BUFFERS",
+      "evidence": "ON (upstream default) fixed for HIP in e50332c and used by the wheels; ON source build gfx90a GPU set 577/60, 406/55, 566/216, 179/29; OFF validated in round 1 (notes.md \"Porting round 2, 2026-12-05\")"
+    },
+    {
+      "id": "option:USE_CUDA",
+      "evidence": "CUDA path unchanged: Linux HIP build.ninja identical across the Windows commit, CPU/CUDA egg_info metadata byte-identical with no variables set; nvcc compile check runs later on the mi355 host per jeff 2026-12-04"
+    },
+    {
+      "id": "option:RPU_USE_FASTMOD",
+      "evidence": "compiles for gfx90a with FASTMOD+FASTRAND+DEBUG ON at c0083d1 (agent_space/build_opts.sh, notes.md \"Porting round 2, 2026-12-05\"); compile-only, not run"
+    },
+    {
+      "id": "option:RPU_USE_FASTRAND",
+      "evidence": "compiles for gfx90a with FASTMOD+FASTRAND+DEBUG ON at c0083d1 (notes.md \"Porting round 2, 2026-12-05\"); compile-only, not run"
+    },
+    {
+      "id": "option:RPU_DEBUG",
+      "evidence": "compiles for gfx90a with FASTMOD+FASTRAND+DEBUG ON at c0083d1 (notes.md \"Porting round 2, 2026-12-05\"); compile-only, not run"
+    },
+    {
+      "id": "replay:42e0465-hip-backend",
+      "evidence": "9ff373e; replay diff outside docs identical to the dev line's 350ff34..f708ce6 (notes round 1); GPU set matches the dev line"
+    },
+    {
+      "id": "replay:70577b5-hip-arch-autodetect",
+      "evidence": "057d7e3 (notes round 1); the wheels pass an explicit target list, source builds auto-detect"
+    },
+    {
+      "id": "build_path:cmake-hip-linux",
+      "evidence": "source build and four wheel builds at 7988f7b on gfx90a (notes.md \"Porting round 2, 2026-12-05\")"
+    },
+    {
+      "id": "packaging:version-label-rocm",
+      "evidence": "c114b4a+7988f7b: wheels named aihwkit-1.2.0+rocm10.2.0-cp31X-...; METADATA Version 1.2.0+rocm10.2.0"
+    },
+    {
+      "id": "packaging:torch-requirement",
+      "evidence": "6fa2418+abb1d7b+7988f7b: METADATA Requires-Dist torch==2.15.0+rocm10.2.0 and rocm[libraries]<10.3,>=10.2; resolves in fresh venvs"
+    },
+    {
+      "id": "runtime:rocm-library-discovery-installed-wheel",
+      "evidence": "0d132b1: fresh venvs, /proc/self/maps shows libamdhip64/openblas from _rocm_sdk_core and hipblas/hiprand/rocrand from _rocm_sdk_libraries on cp311-cp314 (Linux); Windows half owed with the Windows build"
+    },
+    {
+      "id": "wheel:cp311-linux_x86_64",
+      "evidence": "built, installed in a fresh venv, gfx90a GPU set 577/60, 406/55, 566/216, 179/29 (sha256 5d8e4441...)"
+    },
+    {
+      "id": "wheel:cp312-linux_x86_64",
+      "evidence": "built, installed in a fresh venv, gfx90a GPU set 577/60, 406/55, 566/216, 179/29 (sha256 272ee839...)"
+    },
+    {
+      "id": "wheel:cp313-linux_x86_64",
+      "evidence": "built, installed in a fresh venv, gfx90a GPU set 577/60, 406/55, 566/216, 179/29 (sha256 0a189494...)"
+    },
+    {
+      "id": "wheel:cp314-linux_x86_64",
+      "evidence": "built, installed in a fresh venv, 576/60 (+1 intermittent failure, 0 in ~30 reruns), 406/55, 566/216, 179/29 (sha256 506794af...)"
+    }
+  ],
+  "scoped_out": [
+    {
+      "id": "option:BUILD_EXTENSION",
+      "reason": "extension ops stay CUDA-only, as on the development line (plan.md; upstream's wheels build neither); OFF by default"
+    },
+    {
+      "id": "library:AIHWKIT_EXTENSION_OPS",
+      "reason": "part of BUILD_EXTENSION (OFF), CUDA-only as on the development line (plan.md)"
+    },
+    {
+      "id": "library:AIHWKIT_EXTENSION_OPS_GPU",
+      "reason": "part of BUILD_EXTENSION (OFF), CUDA-only as on the development line (plan.md)"
+    },
+    {
+      "id": "option:RPU_USE_FP16",
+      "reason": "EXPERIMENTAL, documented CUDA-only in CMakeLists; CUDA-only as on the development line (plan.md)"
+    },
+    {
+      "id": "option:RPU_PARAM_FP16",
+      "reason": "EXPERIMENTAL FP16 parameters, CUDA-only as on the development line (plan.md)"
+    },
+    {
+      "id": "option:RPU_BFLOAT_AS_FP16",
+      "reason": "EXPERIMENTAL, documented A100+/CUDA 12 only; CUDA-only as on the development line (plan.md)"
+    },
+    {
+      "id": "option:RPU_USE_DOUBLE",
+      "reason": "EXPERIMENTAL; its device code does not compile on HIP (maximizer.cu uses an undeclared scalar type 'longlong'; rpucuda_dynamic_transfer_device.cu calls atomicCAS on 'long long int*', which neither CUDA nor HIP overloads), so it looks broken on CUDA too; nvcc confirmation pending on the mi355 host. Not ported; question in notes"
+    }
+  ],
+  "owed": [
+    {
+      "id": "build_path:cmake-hip-windows",
+      "reason": "a073d41 moves the Windows build.ninja edits into CMake; not built here (no Windows host). Windows validated later on the Windows host per jeff 2026-12-04"
+    },
+    {
+      "id": "wheel:cp311-win_amd64",
+      "reason": "Windows wheels ship unless waived; built and validated later on the Windows host (jeff 2026-12-04)"
+    },
+    {
+      "id": "wheel:cp312-win_amd64",
+      "reason": "Windows wheels ship unless waived; built and validated later on the Windows host (jeff 2026-12-04)"
+    },
+    {
+      "id": "wheel:cp313-win_amd64",
+      "reason": "Windows wheels ship unless waived; built and validated later on the Windows host (jeff 2026-12-04)"
+    },
+    {
+      "id": "wheel:cp314-win_amd64",
+      "reason": "Windows wheels ship unless waived; built and validated later on the Windows host (jeff 2026-12-04)"
+    },
+    {
+      "id": "option:BUILD_TEST",
+      "reason": "C++ gtest targets not ported: 16 of 24 GPU test sources include <cuda.h> directly, the GPU test TUs also need LANGUAGE HIP, and upstream's BUILD_TEST is already broken on CMake 4 (googletest 1.11 configure) and builds googletest with _GLIBCXX_USE_CXX11_ABI=0 against torch's ABI 1; the dev line never built it. Port or scope out is jeff's call (question in notes)"
+    }
+  ],
   "removed_from_floor": []
 }
