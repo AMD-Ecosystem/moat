@@ -1894,7 +1894,7 @@ With all three suppressions deleted, `build_hip.sh build-diag -- -k 0`: 18 -Werr
 2. nvcc compile check of the CUDA path (mi355 host, the "CUDA compile check 2026-11-30" recipe): the delta changes six `.cu` files compiled by nvcc.
 3. Validators: wave64 (linux-gfx90a or gfx950), wave32 (linux-gfx1100), then windows-gfx1151 last, which must build with the documented Windows command as written (the four checks above), not the scrubbed-environment script.
 
-## Fix review PR draft (moat-fix-145 -> moat-port), for head 831fcce5
+## Fix review PR draft (moat-fix-145 -> moat-port), for head 4dfff189 (was 831fcce5; updated 2026-12-05 after the reviewer's changes-requested)
 
 Supersedes the 7ee932ca draft above (that round merged to moat-port on 2026-12-04). Open with `upstream.py --fix-review --apply --name CubbyFlow --title '<title>' --body-file <file>` only once `fix-ready` is True; update the validation lines as runs land.
 
@@ -1904,20 +1904,22 @@ Body:
 
     CodeRabbit posted a review on the upstream PR (utilForever/CubbyFlow#145) at 7ee932ca; no maintainer has commented. This round answers it.
     
-    Compare: https://github.com/AMD-Ecosystem/CubbyFlow/compare/7ee932ca43ee...831fcce5c424
+    Compare: https://github.com/AMD-Ecosystem/CubbyFlow/compare/7ee932ca43ee...4dfff189cbe7
     
     - c0cc454b `Initialize GPU members in declaration order` (the CUDAParticleSystemData2/3 move constructors and two functor constructors in each CUDAPCISPHSolver; fixes all six -Wreorder-ctor hits)
     - 3c590957 `Remove unused locals in the GPU sources` (six dead declarations; fixes all -Wunused-variable hits)
-    - 76f174bf `[ROCm] Drop the HIP reorder and unused-variable suppressions` (-Wno-unused-private-field stays; removing those fields changes four functor constructors and their callers)
+    - 76f174bf `[ROCm] Drop the HIP reorder and unused-variable suppressions` (-Wno-unused-private-field stays for the m_neighborEnds members; removing them changes four functor constructors and their callers)
     - 831fcce5 `[ROCm] Document the Windows HIP build` (Ninja and the ROCm clang driver for C, C++ and HIP, plus where the runtime DLLs go)
+    - 370797f4 `[ROCm] Name all HIP runtime DLLs needed on Windows` (amdhip64_7.dll, amd_comgr*.dll and rocm_kpack.dll, copied next to the executables, since the driver's own amdhip64_7.dll in System32 is found before PATH)
+    - 4dfff189 `Remove the unused mass member of ComputePressureForces` (the PCISPH pressure-force functor only reads the squared mass; no signature change)
     
     Not changed: the sync check after the second Resize in CUDAArray2Tests.cu was already added in June, and the C++23 finding does not apply (CMake uses CXX_STANDARD for HIP when HIP_STANDARD is unset; all 35 HIP objects compile with -std=c++23).
     
-    Validated at 831fcce5: AMD Instinct MI250X (gfx90a, Linux, ROCm 10.2) porter build, 421/421 steps with no warnings under -Werror, CUDATests 35/35 (3170 assertions), CUDASPHSim 5 frames with per-frame results identical to before, UnitTests 847/847. Owed: validator runs on wave64, wave32 and Windows (the Windows run builds with the documented command), and the nvcc compile check.
+    Validated at 4dfff189: AMD Instinct MI250X (gfx90a, Linux, ROCm 10.2) porter build, 421/421 steps with no warnings under -Werror, CUDATests 35/35 (3170 assertions), CUDASPHSim 5 frames with per-frame results identical to before, UnitTests 847/847. Owed: validator runs on wave64, wave32 and Windows (the Windows run builds with the documented command), and the nvcc compile check.
     
     ## Upstream reply
     
-    I added a Windows HIP example to Documents/Install.md. It uses Ninja and the ROCm clang driver for C, C++ and HIP, because the Visual Studio generator does not support HIP and CMake will not mix MSVC with ROCm's clang. The reorder warnings are fixed at the source (members are now initialized in declaration order), and so are the unused locals, so the HIP build no longer passes -Wno-reorder-ctor or -Wno-unused-variable and still builds with -Werror. -Wno-unused-private-field stays because removing those fields would change the neighbor-list functor constructors. The sync check after the second Resize in CUDAArray2Tests.cu is already on the branch. The C++23 finding does not apply, since CMake falls back to CXX_STANDARD for HIP when HIP_STANDARD is unset, so every HIP object already compiles with -std=c++23.
+    I added a Windows HIP example to Documents/Install.md. It uses Ninja and the ROCm clang driver for C, C++ and HIP, because the Visual Studio generator does not support HIP and CMake will not mix MSVC with ROCm's clang. The reorder warnings are fixed at the source (members are now initialized in declaration order), and so are the unused locals, so the HIP build no longer passes -Wno-reorder-ctor or -Wno-unused-variable and still builds with -Werror. The unused mass member of the PCISPH pressure-force functor is removed too. -Wno-unused-private-field stays for the unused m_neighborEnds members of the neighbor-list functors, which cannot be removed without changing their constructors and callers. The sync check after the second Resize in CUDAArray2Tests.cu is already on the branch. The C++23 finding does not apply, since CMake falls back to CXX_STANDARD for HIP when HIP_STANDARD is unset, so every HIP object already compiles with -std=c++23.
     
     ## Before approving
     
@@ -1967,3 +1969,32 @@ Fix (a new fork commit on `moat-fix-145`): name `amdhip64_7.dll`, `amd_comgr*.dl
 ### Owed after the fix
 
 Re-review of the new delta, then the validators on wave64, wave32 and windows-gfx1151 last (documented command as written, the porter's four Windows checks, copying only the documented DLL set), and the separate nvcc compile check.
+
+## Fix round 2026-12-05 (linux-gfx90a, porter): reviewer findings at 831fcce5
+
+Answers both findings of "Review 2026-12-05 (linux-gfx942, reviewer)". `set-state CubbyFlow linux-gfx90a porting` (lock taken), `fix-branch CubbyFlow` -> `moat-fix-145`, base 7ee932ca. Fresh fork clone in `projects/CubbyFlow/src`, `protect-fork` run, local `main` set to `upstream/main` (aac2e6ac, not pushed) for jargon.
+
+### Commits (moat-fix-145, 831fcce5..4dfff189, pushed with `git push origin moat-fix-145`; moat-port untouched at 7ee932ca)
+
+- `370797f493` `[ROCm] Name all HIP runtime DLLs needed on Windows` (finding 1): Documents/Install.md:127 now reads "The executables are written to `build\bin`; copy the HIP runtime DLLs from the ROCm SDK (`amdhip64_7.dll`, `amd_comgr*.dll`, `rocm_kpack.dll`) next to them, since a copy the GPU driver installed in System32 would otherwise be loaded first." "or on PATH" dropped. Evidence: `readelf -d <venv>/lib/python3.11/site-packages/_rocm_sdk_core/lib/libamdhip64.so.7 | grep NEEDED` (ROCm 10.2.0) lists `librocm_kpack.so.0`, `libamd_comgr.so.3`, `libhsa-runtime64.so.1` and `librocprofiler-register.so.0`; the last two have no separate DLL in the Windows runs, which worked with amdhip64_7, amd_comgr, hiprtc* and rocm_kpack copied. Whether hiprtc*.dll is needed is still not isolated; the Windows validator should copy only the documented three and record the result.
+- `4dfff189cb` `Remove the unused mass member of ComputePressureForces` (finding 2, shared, no prefix): deletes `float m_mass;` and its `m_mass(m)` initializer from `ComputePressureForces` only (CUDAPCISPHSolver2.cu and 3.cu, the functor at ~:280-345). The constructor keeps `float m`, which feeds `m_massSquared(m * m)`; no caller changes. The other three functors in those files read `m_mass` and keep it. `-Wno-unused-private-field` stays (the four `m_neighborEnds` members still need it).
+- Draft `## Upstream reply` corrected: the flag's reason now names only the neighbor-list `m_neighborEnds` members, and the reply mentions the removed mass member. Commit list, compare link and validated head in the draft updated to 4dfff189. The 76f174bf commit body keeps its overstatement (pushed, not rewritten); the reply and the draft list are where the accurate statement goes.
+
+### Build and test at 4dfff189 (fresh build directory `build-port/`; tree built and tested before committing, identical to the commits)
+
+Toolchain: TheRock ROCm 10.2.0 installed into the job venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx90a]==10.2.0'`; the venv came with 10.1.0, pip warns about the stale 10.1.0 device packages of other arches, harmless for gfx90a), CMake 3.31.6, Ninja, g++ 13.3, fresh vcpkg clone + `bootstrap-vcpkg.sh -disableMetrics` in agent_space. `agent_space/scripts/build_hip.sh <dir>` is the 2026-11-30 recipe with `-j32` (see "Diagnostic build" in the 2026-12-04 entry).
+
+- `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip.sh build-port`: PASS, 421/421 steps, 0 warnings, 0 errors. 35 HIP objects (`ninja -t commands | grep -- '-x hip'`), all 35 with `-Werror`. build.ninja: `-Wno-unused-private-field` 35 (the HIP objects), no `-Wno-reorder-ctor`.
+- `utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests.sh build-port cuda|sph|unit`, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1` (dispatcher's pin), one process at a time:
+  - CUDATests: 35/35 test cases, 3170/3170 assertions PASS.
+  - CUDASPHSim -f 5 (scratch dir): 13824 particles, 5 frames, exit 0, 0 non-finite; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to 831fcce5).
+  - UnitTests: 847/847 PASS in 171 suites.
+- `git -C projects/CubbyFlow/src status --porcelain`: only untracked `build-port/`.
+- `python3 utils/jargon.py --port CubbyFlow`: clean. `utils/prose.py` on both commit messages and the draft body: clean; `jargon.py -` on the draft body: clean. ASCII only.
+- `python3 utils/moatlib.py advance-head CubbyFlow 4dfff189cbe7cb71092d5ece1045d0f99ca1c2e4`; `classify 831fcce5..4dfff189`: `class=mixed arch_independent=False inert=False` (the two .cu files). `set-state CubbyFlow linux-gfx90a delta-ported`.
+
+### Owed at 4dfff189
+
+1. Reviewer: the delta 7ee932ca..4dfff189 (six commits; 831fcce5..4dfff189 is new) and the updated draft.
+2. nvcc compile check of the CUDA path (mi355 host): the delta changes `.cu` files compiled by nvcc.
+3. Validators: wave64, wave32 (linux-gfx1100), then windows-gfx1151 last with the documented command as written, copying only the three documented DLLs.
