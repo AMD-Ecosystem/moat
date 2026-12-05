@@ -111,7 +111,7 @@
       "id": "codegen:hip-images",
       "kind": "build",
       "where": "cuda/Makefile, cuda/cuda2go.go",
-      "note": "BACKEND=hip amdgcnspirv images embedded in *_wrapper_hip.go; must be regenerated with the release ROCm (plan Risk 1)"
+      "note": "BACKEND=hip amdgcnspirv images embedded in *_wrapper_hip.go, built with -Xclang -fembed-bitcode=off (reproducible); regenerated with the release ROCm (plan Risk 1)"
     },
     {
       "id": "exe:mumax3",
@@ -186,13 +186,13 @@
     {
       "id": "artifact:linux-x86_64",
       "kind": "release-artifact",
-      "where": "deploy/deploy_linux_hip.bash (new)",
+      "where": "deploy/deploy_linux_hip.bash",
       "note": "mumax3.12_linux_rocm10.2.tar.gz, ruled matrix"
     },
     {
       "id": "artifact:windows-x86_64",
       "kind": "release-artifact",
-      "where": "deploy/deploy_windows_hip.ps1 (new)",
+      "where": "deploy/deploy_windows_hip.ps1",
       "note": "mumax3.12_windows_rocm10.2.zip, ruled matrix (no Windows waiver)"
     }
   ],
@@ -214,17 +214,14 @@
     "test:go-cuda-cufft",
     "test:go-nongpu",
     "test:mx3-suite",
-    "bench:bench.mx3"
+    "bench:bench.mx3",
+    "artifact:linux-x86_64"
   ],
   "scoped_out": [],
   "owed": [
     {
-      "id": "artifact:linux-x86_64",
-      "reason": "release script deploy/deploy_linux_hip.bash not written: its contents (archive vs wheel, bundled ROCm library set) wait on open questions Q1 and Q2 for jeff (plan.md)"
-    },
-    {
       "id": "artifact:windows-x86_64",
-      "reason": "release script deploy/deploy_windows_hip.ps1 not written: waits on Q1 and Q2 for jeff (plan.md); Windows build also not yet run on this line"
+      "reason": "deploy/deploy_windows_hip.ps1 written (fork 4fbbeee9) but not run: needs the Windows host, where the archive is built and the artifact gate runs with only the Adrenalin driver"
     }
   ],
   "removed_from_floor": []
