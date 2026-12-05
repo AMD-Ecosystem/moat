@@ -8,7 +8,7 @@
   "ext_type": "python-pytorch",
   "stage": "reviewing",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-05T00:07:08Z",
+  "updated_at": "2026-12-05T00:08:27Z",
   "head_sha": "2a8b182002db01fe1c69fdaa87d0c1fcfb6f0062",
   "depends_on": [
     "flash-attention"
@@ -18,7 +18,13 @@
     "since": "2026-12-05T00:07:08Z",
     "holder": "a1903e2d6d07"
   },
-  "waivers": {},
+  "waivers": {
+    "windows": {
+      "reason": "upstream n1.7-release supports Linux x86_64/aarch64 only and pins TensorRT and DeepSpeed; same waiver as the Isaac-GR00T project (approved 2026-11-12), approved for this release line 2026-12-04 (Decision 15)",
+      "approved_by": "Jeff Daily",
+      "at": "2026-12-05T00:08:27Z"
+    }
+  },
   "platforms": {
     "windows-gfx1151": {
       "blocked": false,
