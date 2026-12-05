@@ -1816,3 +1816,109 @@ Evidence:
 - `UnitTests.exe` (CPU): 847/847 PASS in 171 suites (814 + main's 33 new MPM fluid tests).
 - Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked `build_gfx1151_b/`, `build_val/`, `build_val2/`. No hang, no GPU fault.
 - CUDA gate: done at this head on Linux (nvcc compile check section above). jargon: `python utils/jargon.py --port CubbyFlow` clean. Docs unchanged by the delta.
+
+## Fix round 2026-12-04 (linux-gfx90a, porter): CodeRabbit review
+
+Why: CodeRabbit (a bot; no maintainer has commented) posted a CHANGES_REQUESTED review on #145 at 7ee932ca (review id 6194540241, 2026-12-04T18:30Z) with three findings: (a) the HIP-only `-Wno-reorder-ctor`/`-Wno-unused-private-field`/`-Wno-unused-variable` in `Builds/CMake/CompileOptions.cmake`, (b) the Windows HIP build fails with the documented command, (c) "HIP sources do not get the C++23 mode that the shim checks" (plus an unverified "Additional comment" asking for C/C++ compiler selection on Windows, covered by (b)). jeff ruled (2026-12-04) to address the docs, the warnings, and the CUDAArray2Tests sync check in one round.
+
+Staging: `python3 utils/moatlib.py fix-branch CubbyFlow` -> `moat-fix-145`, base 7ee932ca (the moat-port tip after the previous round merged). Fresh clone of the fork into `projects/CubbyFlow/src`, `protect-fork` run, `git checkout -b moat-fix-145` at 7ee932ca, local `main` set to `upstream/main` aac2e6ac (not pushed). `set-state CubbyFlow linux-gfx90a porting`.
+
+### Commits (moat-fix-145, 7ee932ca..831fcce5, pushed with `git push origin moat-fix-145`; moat-port untouched at 7ee932ca)
+
+- `c0cc454b86` `Initialize GPU members in declaration order` (shared, no prefix): the diagnostic build (below) found -Wreorder-ctor at six sites, not one: the move constructors of CUDAParticleSystemData2 and 3 (`m_numberOfParticles...` listed before `m_neighborSearcher...`, which is declared first), and two functor constructors per file in CUDAPCISPHSolver2/3.cu (`m_densityErrors` listed before `m_densitiesPredicted`, declared the other way, at lines 45 and 219). Each initializer list is now in declaration order; no initializer reads another member, so behavior is unchanged.
+- `3c590957e0` `Remove unused locals in the GPU sources` (shared, no prefix): six dead declarations, `auto neighborStarts = m_neighborStarts.View();` in CUDAParticleSystemData2/3::BuildNeighborLists and CUDASPHSystemData2/3::BuildNeighborListsAndUpdateDensities, and `size_t numberOfGrids = m_startIndexTable.Length();` in CUDAPointHashGridSearcher2/3::Build. Neither expression has side effects (`View()` constructs a `CUDAArrayView` from `*this`; `Length()` is a getter). As small and confined as the reorder fix, so done per jeff's condition.
+- `76f174bfb1` `[ROCm] Drop the HIP reorder and unused-variable suppressions`: CompileOptions.cmake keeps only `$<$<COMPILE_LANGUAGE:HIP>:-Wno-unused-private-field>`, comment rewritten for the single flag.
+- `831fcce5c4` `[ROCm] Document the Windows HIP build`: Documents/Install.md, one paragraph, one `bat` block, one sentence after the Linux HIP block.
+
+Item 3 of the ruling (CUDAArray2Tests sync check) needed no change: at 7ee932ca `Tests/CUDATests/CUDAArray2Tests.cu:331` already has `CHECK_EQ(cudaSuccess, cudaDeviceSynchronize());` after the second `arr.Resize(1, 9, 3.f)` (the port's diff against upstream main shows both added lines). The comment asking for it is from CodeRabbit's June review (id 4530625282, at commit 8b880139), already addressed then; the 2026-12-04 review does not raise it.
+
+### Remaining suppression: -Wno-unused-private-field (left, per the ruling)
+
+The diagnostic build reports it at: `m_mass` in the PCISPH pressure-force functor (CUDAPCISPHSolver2/3.cu:337; two-line fix each, delete the member and its initializer, the `m` parameter is still used for `m_massSquared`), and `m_neighborEnds` in `BuildNeighborListsFunc` (CUDAParticleSystemData2/3Func.hpp:142) and `BuildNeighborListsAndUpdateDensitiesFunc` (CUDASPHSystemData2/3Func.hpp:81). The `m_neighborEnds` fix either leaves an unused constructor parameter in four functors (-Wunused-parameter is not enabled, so it would compile, but it is a dangling API) or changes the four constructors and their four call sites in CUDAParticleSystemData2/3.cu and CUDASPHSystemData2/3.cu. Both are beyond "equally small and confined", so the flag stays. Note that upstream's own `Tests/CUDATests/CMakeLists.txt:30` and `Tests/UnitTests/CMakeLists.txt:26` add `-Wno-unused-variable` to their test targets; that is upstream's, untouched, and the library and CUDASPHSim objects now build without it.
+
+### Windows docs: what was written and what the Windows validator must confirm
+
+Text added after the Linux HIP paragraph:
+
+    On Windows, the Visual Studio generator does not support HIP and CMake cannot mix MSVC with ROCm's clang, so use Ninja and the ROCm clang driver for all three languages, with `ROCM` set to the ROCm SDK root:
+    set ROCM=C:/path/to/rocm
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 ^
+        -DCMAKE_C_COMPILER=%ROCM%/lib/llvm/bin/clang.exe ^
+        -DCMAKE_CXX_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+        -DCMAKE_HIP_COMPILER=%ROCM%/lib/llvm/bin/clang++.exe ^
+        -DCMAKE_PREFIX_PATH=%ROCM%
+    cmake --build build
+    The executables are written to `build\bin` and need the HIP runtime DLLs (`amdhip64_7.dll`, `amd_comgr*.dll`) from the ROCm SDK next to them or on `PATH`.
+
+Consistent with the Windows section: `cmake -S . -B build`, Release (Ninja is single-config, so `CMAKE_BUILD_TYPE` instead of `--config`), vcpkg through `VCPKG_ROOT` from the top of the document (not repeated), tests run as `build\bin\<exe>.exe`. The environment scrubbing of the 2026-11-20/12-03 recipe is not documented (stale vcpkg binary cache on that laptop). `libamdhip64.so.7` is still the soname in ROCm 10.2, so `amdhip64_7.dll` is current.
+
+The Windows validator must confirm, with the documented command run as written from cmd.exe (not from bash):
+1. `cmake --build build` with no `--target`: every Windows HIP build so far built only `CubbyFlow CUDATests UnitTests CUDASPHSim`. BUILD_TESTS and BUILD_EXAMPLES default ON, so the documented command also builds the other examples and ManualTests. If any of them fails on Windows HIP, that is a fork fix (or a `--target` in the doc), not a doc caveat.
+2. Whether `HIP_DEVICE_LIB_PATH` is needed. The 2026-11-20 porter script exported `HIP_DEVICE_LIB_PATH=$ROCM_ROOT/lib/llvm/amdgcn/bitcode`; Linux builds with the same SDK layout do not set it. If the Windows build fails without it, the doc needs one more line.
+3. `set ROCM=C:/path/to/rocm` with forward slashes and the `^` continuations in cmd.exe.
+4. The layout assumption: `lib/llvm/bin/clang++.exe` is the ROCm SDK (TheRock) layout our validation used. The AMD HIP SDK installer puts clang at `%HIP_PATH%\bin\clang++.exe`; the doc says "ROCm SDK root" and does not cover that layout. A question for jeff, not a defect: whether to mention the HIP SDK installer.
+
+### C++23 finding (c): does not apply
+
+CMake uses `CXX_STANDARD` for a HIP target when `HIP_STANDARD` is unset, and `DEFAULT_PROJECT_OPTIONS` sets `CXX_STANDARD 23` on every HIP-bearing target. Checked in this round's build: `ninja -t commands | grep -- '-x hip'` gives 35 commands, all 35 with `-std=c++23` and `-Werror`, no other `-std=` value. The Windows validation on 2026-12-03 found the same (777 `-std=` occurrences, all `c++23`). No change made.
+
+### Diagnostic build (suppressions removed, before the fixes)
+
+Toolchain as in "Fix round 2026-11-30 (linux-gfx90a, porter)": TheRock ROCm 10.2.0 in the job venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/core/whl-next/ 'rocm[libraries,devel,device-gfx90a]==10.2.0'`), CMake 3.31.6, Ninja 1.13, g++ 13.3, fresh vcpkg clone + `bootstrap-vcpkg.sh -disableMetrics` in the job's agent_space. `agent_space/scripts/build_hip.sh <dir>` is the 2026-11-30 recipe with `-j32`:
+
+```
+ROCM=$($FLEET_VENV/bin/rocm-sdk path --root); export VCPKG_ROOT=<job>/agent_space/vcpkg VCPKG_MAX_CONCURRENCY=32
+cmake -B <dir> -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_HIP=ON \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$ROCM/lib/llvm/bin/clang++ \
+  -DCMAKE_PREFIX_PATH=$ROCM -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
+cmake --build <dir> -j32
+```
+
+With all three suppressions deleted, `build_hip.sh build-diag -- -k 0`: 18 -Werror diagnostics in 14 files (reorder-ctor 6, unused-variable 6, unused-private-field 6), all in `Sources/Core/CUDA/`; no test or example TU. After the fixes, with only `-Wno-unused-private-field` kept, the incremental rebuild was clean.
+
+### Build and test at 831fcce5 (fresh build directory `build-port/`, the same tree as the commits)
+
+- `utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_hip.sh build-port`: PASS, 421/421 steps, 35 HIP objects (35 `--offload-arch=gfx90a`), 0 warnings, 0 errors under `-Werror`. `-Wno-reorder-ctor`: 0 occurrences in build.ninja; `-Wno-unused-private-field`: 35 (the HIP objects); `-Wno-unused-variable`: only the upstream test-target flag. 406 `-std=` flags, all `c++23`.
+- `utils/timeit.sh CubbyFlow test -- bash agent_space/scripts/run_tests.sh build-port cuda|sph|unit`, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1` (dispatcher's pin), one process at a time:
+  - CUDATests: 35/35 test cases, 3170/3170 assertions PASS.
+  - CUDASPHSim -f 5: 13824 particles, 5 frames, exit 0, 0 non-finite; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to 7ee932ca on every platform).
+  - UnitTests: 847/847 PASS in 171 suites.
+- `git -C projects/CubbyFlow/src status --porcelain`: only untracked `build-diag/`, `build-port/`.
+- `python3 utils/jargon.py --port CubbyFlow`: clean. `utils/prose.py` on all four commit messages: clean. ASCII only.
+- `python3 utils/moatlib.py advance-head CubbyFlow 831fcce5c424128c47986586d0ea259d8d66b06f`; `classify 7ee932ca..831fcce5`: `class=mixed arch_independent=False inert=False` (device sources changed), so no carry-forward is possible. `set-state CubbyFlow linux-gfx90a delta-ported`.
+
+### Owed at 831fcce5
+
+1. Reviewer: the delta 7ee932ca..831fcce5 (four commits) and the draft below.
+2. nvcc compile check of the CUDA path (mi355 host, the "CUDA compile check 2026-11-30" recipe): the delta changes six `.cu` files compiled by nvcc.
+3. Validators: wave64 (linux-gfx90a or gfx950), wave32 (linux-gfx1100), then windows-gfx1151 last, which must build with the documented Windows command as written (the four checks above), not the scrubbed-environment script.
+
+## Fix review PR draft (moat-fix-145 -> moat-port), for head 831fcce5
+
+Supersedes the 7ee932ca draft above (that round merged to moat-port on 2026-12-04). Open with `upstream.py --fix-review --apply --name CubbyFlow --title '<title>' --body-file <file>` only once `fix-ready` is True; update the validation lines as runs land.
+
+Title: `CubbyFlow: answer CodeRabbit review (Windows HIP docs, HIP warnings)`
+
+Body:
+
+    CodeRabbit posted a review on the upstream PR (utilForever/CubbyFlow#145) at 7ee932ca; no maintainer has commented. This round answers it.
+    
+    Compare: https://github.com/AMD-Ecosystem/CubbyFlow/compare/7ee932ca43ee...831fcce5c424
+    
+    - c0cc454b `Initialize GPU members in declaration order` (the CUDAParticleSystemData2/3 move constructors and two functor constructors in each CUDAPCISPHSolver; fixes all six -Wreorder-ctor hits)
+    - 3c590957 `Remove unused locals in the GPU sources` (six dead declarations; fixes all -Wunused-variable hits)
+    - 76f174bf `[ROCm] Drop the HIP reorder and unused-variable suppressions` (-Wno-unused-private-field stays; removing those fields changes four functor constructors and their callers)
+    - 831fcce5 `[ROCm] Document the Windows HIP build` (Ninja and the ROCm clang driver for C, C++ and HIP, plus where the runtime DLLs go)
+    
+    Not changed: the sync check after the second Resize in CUDAArray2Tests.cu was already added in June, and the C++23 finding does not apply (CMake uses CXX_STANDARD for HIP when HIP_STANDARD is unset; all 35 HIP objects compile with -std=c++23).
+    
+    Validated at 831fcce5: AMD Instinct MI250X (gfx90a, Linux, ROCm 10.2) porter build, 421/421 steps with no warnings under -Werror, CUDATests 35/35 (3170 assertions), CUDASPHSim 5 frames with per-frame results identical to before, UnitTests 847/847. Owed: validator runs on wave64, wave32 and Windows (the Windows run builds with the documented command), and the nvcc compile check.
+    
+    ## Upstream reply
+    
+    I added a Windows HIP example to Documents/Install.md. It uses Ninja and the ROCm clang driver for C, C++ and HIP, because the Visual Studio generator does not support HIP and CMake will not mix MSVC with ROCm's clang. The reorder warnings are fixed at the source (members are now initialized in declaration order), and so are the unused locals, so the HIP build no longer passes -Wno-reorder-ctor or -Wno-unused-variable and still builds with -Werror. -Wno-unused-private-field stays because removing those fields would change the neighbor-list functor constructors. The sync check after the second Resize in CUDAArray2Tests.cu is already on the branch. The C++23 finding does not apply, since CMake falls back to CXX_STANDARD for HIP when HIP_STANDARD is unset, so every HIP object already compiles with -std=c++23.
+    
+    ## Before approving
+    
+    The reply says nothing about which GPUs were tested; add them once the validators pass. jeff's brief said "sync check added", but no sync check was added in this round because it was already there (CUDAArray2Tests.cu:331 at 7ee932ca), so the reply says that instead.
