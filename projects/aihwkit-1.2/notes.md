@@ -442,3 +442,29 @@ Stage: `ported` at 4f95892.
 ## Lesson for cuda-to-rocm: scikit-build passes CMAKE_ARGS after the command line
 
 Belongs in `build-cmake-link.md`, next to "scikit-build replaces a custom distclass". A setup.py that mirrors a CMake option (to label or pin a wheel) has to read it from every source scikit-build classic (0.18) hands to CMake, in CMake's effective order. scikit-build passes the `CMAKE_ARGS` environment variable twice: split on whitespace before the `setup.py ... -- -D...` arguments (`setuptools_wrap.py`), and `shlex`-split again after them (`cmaker.py`, `CMaker.configure`), where `SKBUILD_CONFIGURE_OPTIONS` replaces it when set. The last `-D` wins, so `CMAKE_ARGS` overrides the command line, despite the comment in `setuptools_wrap.py` saying the command line has the highest precedence. `CMAKE_ARGS` is also the only route through `pip install .` / `pip wheel .`. Read the order off a real configure (`CMakeCache.txt`), not the comment. (aihwkit-1.2, 2026-12-05)
+
+## Review 2026-12-05, round 5 delta (reviewer, linux-gfx90a, fleet job, headless)
+
+Scope: `release/1.2.0.amd0` delta `4e21fcd..4f95892` (2e5f0af, 4f95892; setup.py only), read against "Release ruling 2026-12-04", the round 4 finding and the earlier rulings. Verdict: **review passed**, no findings.
+
+The porter's deviation from the round 4 fix is correct, and the order that finding asked for was wrong. Source check against scikit-build 0.18.1 (`/opt/python-3.11-venv`): `skbuild/setuptools_wrap.py:537-550` builds `[*env_cmake_args, *cmake_args, *cmake_args_from_args]` with `env_cmake_args = CMAKE_ARGS.split()`, and `skbuild/cmaker.py:316-329` (`CMaker.configure`) then appends `shlex.split(SKBUILD_CONFIGURE_OPTIONS)` if that variable is in the environment (even empty), else `shlex.split(CMAKE_ARGS)`, after the command-line args. The configure log of a `CMAKE_ARGS=-DUSE_HIP=ON` build shows `-DUSE_HIP=ON` twice. 4f95892's `get_cmake_defines()` reproduces that order and splitting (`os.getenv("SKBUILD_CONFIGURE_OPTIONS", env_args)` matches the "set, even empty" test).
+
+Real configures at 4f95892 (r5 job's b312 venv used read-only, worktree in `agent_space/wt`, `agent_space/cmp.sh`: `setup.py -q egg_info` and then `setup.py build_ext` with the same environment and args, stopped once `cmake-build/CMakeCache.txt` is written; the full HIP CMake settings ride in `CMAKE_ARGS`):
+
+| Case | egg_info Version | CMakeCache |
+|---|---|---|
+| 1 `CMAKE_ARGS` USE_HIP=ON, `-- -DUSE_HIP=OFF` | `1.2.0+rocm10.2.amd0` | `USE_HIP:BOOL=ON` |
+| 2 `CMAKE_ARGS` OFF, `-- -DUSE_HIP=ON` | `1.2.0` | `OFF` |
+| 3 `CMAKE_ARGS` ON, `-- ON`, `SKBUILD_CONFIGURE_OPTIONS=-DUSE_HIP=OFF` | `1.2.0` | `OFF` |
+| 4 `CMAKE_ARGS` OFF, `SKBUILD_CONFIGURE_OPTIONS=-DUSE_HIP=ON -DROCM_PATH=R` | `1.2.0+rocm10.2.amd0` | `ON` |
+| 5 `CMAKE_ARGS` ON, `SKBUILD_CONFIGURE_OPTIONS=""`, `-- -DUSE_HIP=OFF` | `1.2.0` | `OFF` |
+| 6 `CMAKE_ARGS` ON + `-DROCM_PATH=R`, `-- -DROCM_PATH=F` (fake root, 7.2.1), no `rocm` package | `1.2.0+rocm10.2.amd0` | `ON`, `ROCM_PATH=R` |
+| 7 `CMAKE_ARGS` ON only (the `pip wheel .` route) | `1.2.0+rocm10.2.amd0` | `ON` |
+
+Every case agrees; at 2e5f0af cases 1 and 2 would label the opposite of what CMake builds (porter's table, consistent with the source above). Case 6 also confirms the late `CMAKE_ARGS` copy beats an argv `-DROCM_PATH`, so `get_rocm_path()` reads the root CMake caches. Non-HIP paths unchanged: the defines feed only `HIP_BUILD` and `get_rocm_path()`.
+
+Commits: titles 53 and 58 chars, `[ROCm]` earned (the change exists only for the HIP label and pin), prose attribution, no trailer, literal Test Plans; 4f95892's body corrects 2e5f0af's and 4e21fcd's order claims, which is the right treatment given no history rewrite. `jargon.py --port aihwkit-1.2` clean; fork clone `status --porcelain` empty.
+
+### Lesson check
+
+`## Lesson for cuda-to-rocm: scikit-build passes CMAKE_ARGS after the command line`: the mechanism, file names and precedence are verified above. One wording correction to apply at promotion: "`CMAKE_ARGS` is also the only route through `pip install .`" overstates it, since `SKBUILD_CONFIGURE_OPTIONS` reaches CMake through pip the same way; write "the usual route". Not worth a round on its own (2e5f0af's body carries the same phrase and cannot be rewritten; the final tree is unaffected).

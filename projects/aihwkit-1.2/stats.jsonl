@@ -40,3 +40,5 @@
 {"kind":"phase","ts":"2026-12-05T10:03:29Z","phase":"test","seconds":107.799,"exit":0,"cmd":"bash agent_space/test_wheel.sh /var/lib/jenkins/fleet/jobs/mi200-20261205-015335-r5-aihwkit-1-2/moat/agent_space/wt"}
 {"kind":"phase","ts":"2026-12-05T10:09:50Z","phase":"compile","seconds":189.586,"exit":0,"cmd":"bash agent_space/build_wheel.sh /var/lib/jenkins/fleet/jobs/mi200-20261205-015335-r5-aihwkit-1-2/moat/agent_space/wt"}
 {"kind":"phase","ts":"2026-12-05T10:11:41Z","phase":"test","seconds":104.655,"exit":0,"cmd":"bash agent_space/test_wheel.sh /var/lib/jenkins/fleet/jobs/mi200-20261205-015335-r5-aihwkit-1-2/moat/agent_space/wt"}
+{"kind":"session","ts":"2026-12-05T10:14:49Z","epoch":1796465689.874368,"event":"start","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-05T10:19:55Z","epoch":1796465995.295242,"event":"end","platform":"linux-gfx90a"}
