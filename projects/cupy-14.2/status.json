@@ -8,7 +8,7 @@
   "ext_type": "setuptools-cuda",
   "stage": "porting",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-05T02:20:21Z",
+  "updated_at": "2026-12-05T02:24:34Z",
   "head_sha": "cc1891cc3191ec6f1c2f0872b5f073a1af071e4e",
   "depends_on": [],
   "porting": {
@@ -68,9 +68,9 @@
   "delivery": {
     "mode": "fork-release",
     "by": "jeffdaily",
-    "at": "2026-12-05T01:02:26Z",
-    "tag_format": "v{version}+rocm.{rev}",
-    "reason": "jeff 2026-12-04: a release tag changes only when the source changes; a new ROCm minor never cuts a release by itself (confirmed for this line in the release-line session)"
+    "at": "2026-12-05T02:24:34Z",
+    "tag_format": "v{version}-amd{rev}",
+    "reason": "jeff 2026-12-04: tag names the port revision as v<version>-amd<rev>"
   },
   "fork_branch": "release/14.2.0.amd0",
   "fork_branch_ruling": {
