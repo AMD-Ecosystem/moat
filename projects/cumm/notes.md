@@ -243,3 +243,7 @@ Dependencies: `depends_on` stays `[ccimport]` (dispositioned already supported, 
 2. SimtDP4A acceleration with `__builtin_amdgcn_sdot4`/`sudot4` (availability differs by target). Planned off.
 3. Windows `-fPIC`: tested first in the Windows round; only a question if clang rejects it.
 4. Wheel venue and gfx list for `cumm-rocm7`, after the port is complete.
+
+## Ruling 2026-12-07: ROCm wheel package names
+
+Jeff ruled the ROCm wheels are named `cumm-rocm102` and `spconv-rocm102`, with ROCm major and minor in the name, mirroring upstream's per-CUDA-minor `cumm-cu124` / `spconv-cu124`. A later ROCm minor gets its own name (for example `cumm-rocm103`). This replaces the plan's "per ROCm major (for example `cumm-rocm7`)". The names stay off ZJLi2013's `cumm-rocm` / `spconv-rocm` (2026-11-23 ruling). Under the binary-hosting rules of 2026-12-04, the name is stamped at build time, not written into the source. Where and how the wheels are published is still to be decided once the port is complete.
