@@ -644,3 +644,17 @@ Boot `mumax 3.12 [linux_amd64 go1.22.12(gc) HIP-7.17]`, `commit hash: e397193a`,
 - cuSZ-0.19 and catboost-1.2 need the same rule in their release scripts (their own rounds).
 - jeff's open question from the previous round: stage the eight folders in the release build, or move `tools/` out of `data/rocm-licenses/therock-9a27442c51d1/` on main.
 - Windows script and CUDA compile check as before (`deploy/` and README only).
+
+## Review 2026-12-07b (linux-gfx90a, reviewer)
+
+Scope: `783fab15^..e397193a` on `release/3.12.amd0` (both license commits together: `deploy/deploy_linux_hip.bash` lines 8, 16-21 and 98-111, the README sentence in "Build for AMD GPUs"), against "Ruling 2026-12-07" and "Review 2026-12-07" finding 1. Verdict: review passed, no findings. Finding 1 of the previous review is resolved.
+
+Checked, no finding:
+
+- Order matches the rule: per input subfolder, the `licenses/<name>` guard comes first (line 102), so a fixed-list name (`hip` etc.) or `NOTICES.txt` is never overwritten even when the ROCm root also has that folder; then `$ROCM/share/doc/<name>`, then `$ROCM/lib/rocm_sysdeps/share/doc/<name>` (line 103, first directory wins); else the input folder (line 109). Lines 98-111 run verbatim against a stub root (`share/doc/{hip,zlib}`, `lib/rocm_sysdeps/share/doc/{bzip2,zlib}`, a plain file `share/doc/xz`) with an input of `hip zlib bzip2 xz NOTICES.txt/` folders plus a top-level file, into a `licenses/` already holding `hip/` and `NOTICES.txt`: `zlib` came from `share/doc` (not sysdeps), `bzip2` from sysdeps, `xz` ours (an SDK file of that name is not a folder), `hip` kept the ROCm copy, the `NOTICES.txt/` folder and the top-level file were skipped, rc 0. Nonexistent input: exit 1 with the `[ERROR]` line. Empty value: block skipped. Empty directory (unmatched glob): nothing copied, rc 0. `cp -R` always targets a path the guard proved absent, so it creates `licenses/<name>` rather than nesting; trailing-slash input paths from the `*/` glob copy as the folder itself.
+- Without the input the archive is unchanged (block not entered; `BUILDDIR` is removed at line 37), matching the porter's 101-entry listing diff.
+- Header comment (lines 16-21), README sentence and the `e397193a` commit body all state the same rule and order. The `783fab15` body's precedence claim was false for that commit alone; `e397193a`'s body explains and corrects it, and the branch is not rewritten, so it is not actionable (worth fixing in the text if the release is ever squashed).
+- No MOAT vocabulary, TheRock commit or ROCm version in the diff or either commit message. `utils/jargon.py --port mumax3-3.12` clean (with a local `mirror-v3.12` branch in the clone); `utils/prose.py` clean on both bodies; `utils/check.py commits` reports only the pre-existing `4190e7f` Test Plan item. Titles 61 and 62 chars, `[ROCm]` correct (ROCm release script), AI disclosure present, fenced Test Plans, no trailer. The Test Plan's `../test` scripts exist. Fork tree clean.
+- No GPU source or build change, so no fault class applies; revalidation at `e397193a` on linux-gfx90a and linux-gfx1100 is still owed (packaging-only delta).
+
+Still open for jeff, not a fork defect: stage the eight folders in the release build, or move `tools/` out of `data/rocm-licenses/therock-9a27442c51d1/` on main.
