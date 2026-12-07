@@ -8,8 +8,8 @@
   "ext_type": "python-pytorch",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-07T22:02:19Z",
-  "head_sha": "c73550cd84f94992a1cb04169c1626a269641ab8",
+  "updated_at": "2026-12-07T22:45:33Z",
+  "head_sha": "4d99350ce7f85c3f7a282d6f04e2cbadee40757e",
   "depends_on": [
     "flash-attention"
   ],

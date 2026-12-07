@@ -918,3 +918,48 @@ From the fork root after the install lines, `ulimit -c 0`, `timeout`, caches und
 ## Lesson for moat-porting: compare two Python venv installs at equal path lengths
 
 When proving two installs equivalent by hashing the venvs with the checkout path normalized out, put both checkouts at paths of the same length. uv (like pip) writes console-script shebangs as `#!<venv>/bin/python` only when that line fits the kernel's 127-byte limit, and otherwise a `#!/bin/sh` + `'''exec' '<venv>/bin/python' "$0" "$@"` trampoline. With one long and one short path every console script, and the RECORD of every package that ships one, differs for a reason that has nothing to do with the commits. Also exclude `__pycache__` (bytecode headers carry source mtimes, and any import writes it) and compare locally built sdists' METADATA order-insensitively (setuptools projects that build an extra from a set reorder it per build).
+
+## MuJoCo pin porter round 2026-12-07 (porter, linux-gfx1100, headless fleet job)
+
+Porter round for jeff on the Radeon Pro W7800 48GB (gfx1100), `HIP_VISIBLE_DEVICES=2` as dispatched, `df -h /` 1.6 TB free at the start. Jeff ruled `now` on deferral `libero-setup-unpinned-mujoco-3.17-robosuite-1.4`: "Figure out the last MuJoCo version that works and pin it to less than that version." **Result: the newest MuJoCo that works with robosuite 1.4.0 is 3.9.0; `setup_libero.sh` now pins `mujoco<3.10` (fork `4d99350`, no `[ROCm]` prefix), and `tests/examples/test_libero.py` passes on gfx1100.** Head advanced `c73550c -> 4d99350`; moatlib now reports `delta-ported -> reviewer`. Deferral marked `done`.
+
+### Bisection (`agent_space/mkbisect.sh`, `try.sh`, `check_env.py`)
+
+- Venv at `$FLEET_VENV/mj-bisect/.venv` (the fleet guard accepts installs whose command names `FLEET_VENV`), built by replaying `setup_libero.sh`'s install lines in order: Python 3.10.22, LIBERO `requirements.txt` (robosuite 1.4.0), editable LIBERO and gr00t, torch 2.5.1, gymnasium 0.29.1, numpy 1.26.4. Then `uv pip install mujoco==<v>` per candidate. `HOME=<job>/work/home` (default `~/.libero/config.yaml` written by answering `n`), `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl MUJOCO_EGL_DEVICE_ID=1` (the pinned card), `ulimit -c 0`, `timeout -k 30 600`.
+- Check per version: `register_libero_envs()`, `gym.make("libero_sim/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate")`, `reset()`, read `obs["video.image"]` (256x256 EGL frame). Also printed `np.int32(3) in (mjJNT_HINGE, mjJNT_SLIDE)` ("enum-eq").
+- MuJoCo releases with a cp310 wheel on PyPI: 2.2.2 ... 3.9.0, 3.10.0, 3.11.0, ..., 3.17.0 (one release per minor from 3.4 on).
+
+| mujoco | enum-eq | result |
+|---|---|---|
+| 3.2.0 | True | env built, frame (256,256,3), 100% nonzero, mean 118.5 |
+| 3.6.0 | True | env built, frame 100% nonzero, mean 118.5 |
+| 3.9.0 | True | env built, frame 100% nonzero, mean 118.8; a second run also did 10 `env.step(action_space.sample())`: OK |
+| 3.10.0 | True | **TypeError** `mj_fullM(): incompatible function arguments` (now `(m, d: MjData, dst)`), from `robosuite/controllers/base_controller.py:156` `mujoco.mj_fullM(model, mass_matrix, data.qM)` during controller init in `gym.make` |
+| 3.11.0 | True | **AttributeError** `'MjData' object has no attribute 'qM'`, same line |
+| 3.12.0 | False | **AssertionError** `binding_utils.py:521` (the joint-type assert) |
+| 3.13.0 | False | AssertionError, same |
+| 3.16.0 | -- | AssertionError, same |
+| 3.17.0 | False | AssertionError, same (the failure recorded at 10c15fd) |
+
+- **The boundary is not the enum change.** The first failing release is 3.10.0, where `mj_fullM` changed its signature (robosuite passes the `qM` array; 3.10 wants `MjData`; 3.11 removed `MjData.qM`). The enum comparison only breaks at 3.12.0, and by then robosuite was already broken. The pin is therefore `mujoco<3.10`, not `<3.12` or `<3.17`.
+
+### Change (`4d99350`, `Pin mujoco below 3.10 in the LIBERO sim setup`)
+
+`gr00t/eval/sim/LIBERO/setup_libero.sh`: the LIBERO requirements line becomes `uv pip install --requirements $LIBERO_REPO/requirements.txt "mujoco<3.10"`, with a one-line comment. The requirements file itself is in the LIBERO submodule (upstream `Lifelong-Robot-Learning/LIBERO` at 8f1084e), so the pin goes in the script that installs it. No `[ROCm]` prefix: CUDA hosts break identically. Body has the reason, the bisection table, the AI-assistance sentence and a Test Plan. `jargon.py --port Isaac-GR00T-n1.7` -> clean (after `git fetch origin mirror-n1.7:mirror-n1.7` in the clone, so jargon could resolve the range), `prose.py` on the message -> clean, `audit-commits` -> OK, `audit-clean` -> OK. Pushed with a plain `git -C <clone> push origin release/n1.7.amd0` (`c73550c..4d99350`, fast-forward); `mirror-n1.7` untouched.
+
+### Test (`agent_space/run_libero.sh`)
+
+Documented install from the fork root (`bash scripts/deployment/rocm/install_deps.sh`, rc 0, job-local `dpkg`/`sudo` stand-ins as in earlier gfx1100 runs), then `source .venv/bin/activate; source scripts/activate_rocm.sh`, `HOME=<job>/work/home`, `MUJOCO_EGL_DEVICE_ID=1`, `HF_HOME`/`TEST_CACHE_PATH`/uv caches in the job dir, `HF_TOKEN` exported from the token file in the runner shell only:
+
+`timeout -k 30 2400 python -m pytest tests/examples/test_libero.py -v -rA -s --timeout=1800` (with the edit in the tree; the committed file is identical)
+
+- **1 passed in 430.89 s.** Step 1 dataset 60.3 s; step 2 fine-tune 218.4 s (`train_loss` 1.2587, checkpoint written); step 3b sim venv via `setup_libero.sh` 137.3 s, which resolved `+ mujoco==3.9.0` and printed `Env OK`; step 4 server ready; step 5 rollout 14.6 s (1 episode, 2 steps), output carrying the `results:` and `success rate:` lines the test asserts. The sim venv afterwards: mujoco 3.9.0, robosuite 1.4.0.
+- With this, gfx1100's GPU tests at the new head would be 29 of 29 (the other 28 passed at 10c15fd); only LIBERO was rerun in this round.
+
+### Cleanup
+
+`/tmp/libero_spatial` (23 GB), the job caches (uv, HF, test datasets; ~48 GB), the bisection venv, the fork `.venv` and `libero_uv` were deleted; the test's dataset symlink `examples/LIBERO/libero_spatial_no_noops_1.0.0_lerobot` removed; `git status --porcelain` empty at `4d99350`. `grep -F -f <token file>` over the logs, scratch scripts and these notes: 0 files.
+
+### Next
+
+moatlib: `delta-ported -> reviewer` (review of the one-file delta), then revalidation. The delta touches only `setup_libero.sh`, which no non-LIBERO test runs.

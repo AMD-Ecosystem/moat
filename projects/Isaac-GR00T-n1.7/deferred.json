@@ -30,9 +30,10 @@
       "component": null,
       "summary": "Upstream breakage, not a port defect: gr00t/eval/sim/LIBERO/setup_libero.sh (unchanged from tag n1.7-release) installs robosuite==1.4.0 with mujoco unpinned, which now resolves to mujoco 3.17.0 (2026-10-22, newest for Python 3.10). In 3.17 a numpy.int32 joint type no longer compares equal to mujoco.mjtJoint members (np.int32(3) in (mjJNT_HINGE, mjJNT_SLIDE) is False), so robosuite's binding_utils.get_joint_qpos_addr assertion fails in gym.make and tests/examples/test_libero.py fails in its setup sanity check on any GPU, CUDA included. Fix options: pin mujoco to the last working version in setup_libero.sh (version not determined; the fleet guard blocked installing other mujoco versions), or wait for upstream. Seen on linux-gfx1100 2026-12-07.",
       "refs": [
-        "projects/Isaac-GR00T-n1.7/notes.md"
+        "projects/Isaac-GR00T-n1.7/notes.md",
+        "https://github.com/AMD-Ecosystem/Isaac-GR00T/commit/4d99350ce7f85c3f7a282d6f04e2cbadee40757e"
       ],
-      "status": "open",
+      "status": "done",
       "upstream_issue": null,
       "created_at": "2026-12-07T19:52:33Z",
       "decided": {
