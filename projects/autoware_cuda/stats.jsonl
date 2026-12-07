@@ -188,3 +188,5 @@
 {"kind":"phase","ts":"2026-12-07T17:48:11Z","phase":"test","seconds":353.795,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-092424-sync2-autoware-cuda-prompt/scripts/test_ws.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-092424-sync2-autoware-cuda-prompt/ws-val"}
 {"kind":"phase","ts":"2026-12-07T17:48:57Z","phase":"compile","seconds":18.589,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-092424-sync2-autoware-cuda-prompt/scripts/build_ws.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-092424-sync2-autoware-cuda-prompt/ws-default /var/lib/jenkins/fleet/jobs/mi300c-20261207-092424-sync2-autoware-cuda-prompt/src-head"}
 {"kind":"phase","ts":"2026-12-07T17:54:04Z","phase":"test","seconds":295.529,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-092424-sync2-autoware-cuda-prompt/scripts/test_ws.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-092424-sync2-autoware-cuda-prompt/ws-default"}
+{"kind":"session","ts":"2026-12-07T18:02:30Z","epoch":1796666550.992627,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T18:08:21Z","epoch":1796666901.127598,"event":"end","platform":"linux-gfx942"}
