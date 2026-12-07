@@ -12,7 +12,11 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-04T18:03:12Z",
-      "decided": null
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-07T21:34:47Z"
+      }
     },
     {
       "id": "libero-setup-unpinned-mujoco-3.17-robosuite-1.4",
