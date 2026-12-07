@@ -59,7 +59,7 @@
       "id": "build:wheel",
       "kind": "packaging",
       "where": "setup.py, tools/",
-      "doc": "cumm-rocm<major> wheel script and name; no NVIDIA redistributables copied"
+      "doc": "cumm-rocm<major><minor> (cumm-rocm102) wheel script and name; no NVIDIA redistributables copied"
     },
     {
       "id": "library:core_cc",
