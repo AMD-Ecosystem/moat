@@ -1,7 +1,7 @@
 # Index of entries
 
-One line per entry of the reference files, generated from the entry titles (do not edit by
-hand). Scan it for your symptom, then open the file for the cause and the fix.
+One line per entry of the files grouped below, generated from the entry titles (do not edit
+by hand). Scan it for your symptom, then open the file for the cause and the fix.
 
 <!-- index:begin -->
 **`references/faults-wavefront.md`** -- Faults: wavefront and warp width

@@ -148,10 +148,10 @@ def upstream_visible_branch(obj):
 # person's `/moat approve` on the in-fork review PR leads to a tag and a freeze
 # instead of an upstream publish (`upstream.py --finish-release`).
 DELIVERY_MODES = ("fork-release",)
-# `release/1.14.0.amd0` -> version 1.14.0, revision 0 -> tag v1.14.0+rocm.0. The
+# `release/1.14.0.amd0` -> version 1.14.0, revision 0 -> tag v1.14.0-amd0. The
 # format is per project (set-delivery --tag-format) because naming is the release
 # owner's call; the default is the convention the first release lines were given.
-DEFAULT_RELEASE_TAG_FORMAT = "v{version}+rocm.{rev}"
+DEFAULT_RELEASE_TAG_FORMAT = "v{version}-amd{rev}"
 _RELEASE_BRANCH_RE = re.compile(r"(\d+(?:\.\d+)*)\.amd(\d+)$")
 _TAG_FIELDS = ("version", "rev", "name", "branch")
 
@@ -184,7 +184,7 @@ def upstream_source_tip(obj):
     (peeled, so an annotated tag answers with its commit), or ''."""
     ref, _label = upstream_source(obj)
     r = subprocess.run(["git", "ls-remote", obj["upstream_url"], ref, f"{ref}^{{}}"],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     if r.returncode:
         return ""
     rows = {n: sha for sha, n in (line.split("\t", 1) for line in r.stdout.splitlines()
@@ -493,7 +493,7 @@ def full_sha(sha, repo=None):
     if not sha or not repo or len(sha) >= 40:
         return sha
     r = subprocess.run(["git", "rev-parse", f"{sha}^{{commit}}"], cwd=str(repo),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     out = r.stdout.strip()
     return out if r.returncode == 0 and len(out) == 40 else sha
 
@@ -933,7 +933,7 @@ def _clone_head(name):
     if not Path(repo, ".git").exists():
         return None
     r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     out = r.stdout.strip()
     return out if r.returncode == 0 and len(out) == 40 else None
 
@@ -2444,13 +2444,13 @@ def set_fork_url(name, url, by, reason=None):
         # which `mirror-branch` creates once the fork is recorded -- so only the
         # repository has to be reachable here, or the ruling could never be made.
         r = subprocess.run(["git", "ls-remote", "--heads", url],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         if r.returncode:
             raise ValueError(f"{name}: cannot reach {url} -- "
                              f"{(r.stderr or r.stdout).strip()[:120]}")
     else:
         r = subprocess.run(["git", "ls-remote", url, f"refs/heads/{branch}"],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         if r.returncode or not r.stdout.strip():
             raise ValueError(f"{name}: no branch {branch!r} on {url} -- create it "
                              f"there from upstream's "
@@ -2707,7 +2707,7 @@ def set_base_branch(name, branch, by, reason=None):
     if not fork:
         raise ValueError(f"{name}: no fork recorded -- the base must exist on it")
     r = subprocess.run(["git", "ls-remote", fork, f"refs/heads/{branch}"],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     if r.returncode or not r.stdout.strip():
         raise ValueError(f"{name}: no branch {branch!r} on {fork} -- mirror "
                          f"upstream's {branch} to the fork first")
@@ -2762,7 +2762,7 @@ def set_upstream_tag(name, tag, by, reason=None):
 
         def git(*a):
             return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
-                                  text=True, timeout=3600)
+                                  text=True, encoding="utf-8", errors="replace", timeout=3600)
 
         f = git("fetch", "-q", "upstream", f"+refs/tags/{old}:refs/mirror/oldtag",
                 f"+refs/tags/{tag}:refs/mirror/newtag")
@@ -2839,7 +2839,7 @@ def set_fork_branch(name, branch, by, reason=None):
         if obj.get("fork_url"):
             r = subprocess.run(["git", "ls-remote", obj["fork_url"],
                                 f"refs/heads/{branch}"],
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             tip = (r.stdout.split() or [""])[0]
         if not same_commit(tip, head):
             raise ValueError(f"{name}: head_sha is {head[:12]} but {branch!r} on the "
@@ -3023,13 +3023,139 @@ def set_release_review_closed(name):
     return obj
 
 
+# A delivered release line is not re-released for a new ROCm minor (ruled by Jeff
+# Daily, 2026-12-04): its released commit is validated again on that ROCm, and on
+# a pass the person approves that ROCm's release files, which upstream.py
+# --release-assets then attaches to the existing release. Only a source change
+# makes a new release. Both records live under release["rocm_builds"][<X.Y>],
+# keyed by the ROCm minor so a pass on one ROCm never stands for another.
+
+ROCM_MINOR_RE = re.compile(r"\d+\.\d+")
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _released(name):
+    obj, _where = project_record(name)
+    if obj is None:
+        raise FileNotFoundError(str(status_path(name)))
+    rel = obj.get("release") or {}
+    if not release_line(obj) or not rel.get("tag"):
+        raise ValueError(f"{name}: not a delivered release line -- a ROCm build is "
+                         f"recorded against a released commit")
+    return obj, rel
+
+
+def _rocm_minor(rocm):
+    if not ROCM_MINOR_RE.fullmatch(rocm or ""):
+        raise ValueError(f"ROCm version {rocm!r} must be a minor release like 10.3")
+    return rocm
+
+
+def record_rocm_validation(name, platform, rocm, sha, evidence):
+    """Record that the released commit passed validation on `platform` under ROCm
+    `rocm`. Evidence like any validation: the exact commit, and where the
+    commands and counts are written down."""
+    obj, rel = _released(name)
+    _rocm_minor(rocm)
+    bad = platform_problem(platform)
+    if bad:
+        raise ValueError(bad)
+    if not same_commit(sha, rel.get("sha")):
+        raise ValueError(f"{name}: {sha[:12]} is not the released commit "
+                         f"{(rel.get('sha') or '?')[:12]} of {rel['tag']} -- a "
+                         f"changed commit is a fix round, not a ROCm build")
+    if not evidence:
+        raise ValueError(f"{name}: --evidence is required (the notes section with "
+                         f"the commands and counts)")
+    ok, why = record_writable_here(name)
+    if not ok:
+        raise ValueError(why)
+    builds = rel.setdefault("rocm_builds", {})
+    b = builds.setdefault(rocm, {})
+    b.setdefault("validations", {})[platform] = {
+        "sha": rel["sha"], "at": now_iso(), "evidence": evidence}
+    obj["release"] = rel
+    save_record(name, obj, f"{name}: {rel['tag']} validated on {platform} under "
+                           f"ROCm {rocm}")
+    return obj
+
+
+def rocm_build_gaps(obj, rocm):
+    """Required gates not yet met by validations of the released commit under
+    ROCm `rocm`. A gate the project has a maintainer-approved waiver for counts
+    as met, as it does for the release itself."""
+    rel = obj.get("release") or {}
+    vals = ((rel.get("rocm_builds") or {}).get(rocm) or {}).get("validations") or {}
+    met = set()
+    for platform, v in vals.items():
+        if same_commit(v.get("sha"), rel.get("sha")):
+            met |= gates_for(platform)
+    for g, w in (obj.get("waivers") or {}).items():
+        if w.get("approved_by") and g in WAIVABLE_GATES:
+            met.add(g)
+    return sorted(set(REQUIRED_GATES) - met)
+
+
+def approved_rocm_assets(obj):
+    """{file name: sha256} from every approved ROCm build of the release."""
+    out = {}
+    for b in ((obj.get("release") or {}).get("rocm_builds") or {}).values():
+        if b.get("approved_by"):
+            out.update(b.get("assets") or {})
+    return out
+
+
+def approve_rocm_assets(name, rocm, assets, by):
+    """A person's approval of the release files built from the released commit for
+    ROCm `rocm`: exact file names and sha256s, as the review PR body names the
+    first release's files. Refused until every required gate has a validation of
+    the released commit under that ROCm."""
+    if not by:
+        raise ValueError(f"{name}: --by is required -- this records a person's "
+                         f"approval")
+    obj, rel = _released(name)
+    _rocm_minor(rocm)
+    if not assets:
+        raise ValueError(f"{name}: no assets given")
+    for fname, sha in assets.items():
+        if not fname or "/" in fname or "\\" in fname:
+            raise ValueError(f"{name}: {fname!r} is not a file name")
+        if not SHA256_RE.fullmatch(sha or ""):
+            raise ValueError(f"{name}: {fname}: {sha!r} is not a sha256")
+    gaps = rocm_build_gaps(obj, rocm)
+    if gaps:
+        raise ValueError(f"{name}: {rel['tag']} has no validation under ROCm {rocm} "
+                         f"for {', '.join(gaps)} -- record-rocm-validation first")
+    have = approved_rocm_assets(obj)
+    clash = [f for f, s in assets.items() if f in have and have[f] != s]
+    if clash:
+        raise ValueError(f"{name}: already approved with a different sha256: "
+                         f"{', '.join(clash)}")
+    ok, why = record_writable_here(name)
+    if not ok:
+        raise ValueError(why)
+    b = rel.setdefault("rocm_builds", {}).setdefault(rocm, {})
+    b["assets"] = {**(b.get("assets") or {}), **assets}
+    b.update(approved_by=by, approved_at=now_iso())
+    try:
+        sys.path.insert(0, str(TOOLS_ROOT / "utils"))
+        import identity
+        identity.stamp(b)
+    except Exception:                           # noqa: BLE001 - provenance only
+        pass
+    obj["release"] = rel
+    save_record(name, obj, f"{name}: ROCm {rocm} files for {rel['tag']} approved "
+                           f"by {by}: {', '.join(sorted(assets))}")
+    return obj
+
+
 def release_sync_tag(name, obj, upstream_sha):
     """(tag, version, rev) for an approved sync round on a delivered release line.
 
     The version is upstream's newest version tag (`v1.14.1`, `1.14.1`) whose commit
-    the round absorbed, so a patch release becomes `v1.14.1+rocm.0` under the
+    the round absorbed, so a patch release becomes `v1.14.1-amd0` under the
     default format; a sync that brings no new upstream version bumps the revision
-    instead (`v1.14.0+rocm.1`). Read from upstream's tags in the scratch repo, so it
+    instead (`v1.14.0-amd1`). Read from upstream's tags in the scratch repo, so it
     holds on any host; falls back to the line's current version when upstream tags
     nothing in reach."""
     rel = obj.get("release") or {}
@@ -3040,7 +3166,7 @@ def release_sync_tag(name, obj, upstream_sha):
 
     def git(*a, timeout=3600):
         return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
-                              text=True, timeout=timeout)
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
     src, _label = upstream_source(obj)
     git("fetch", "-q", "upstream", f"+{src}:refs/mirror/upstream",
@@ -3113,7 +3239,7 @@ def _mirror_repo(name, obj):
     if not (d / "HEAD").exists():
         d.mkdir(parents=True, exist_ok=True)
         r = subprocess.run(["git", "init", "-q", "--bare", str(d)],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode:
             raise ValueError(f"{name}: cannot create {d}: {r.stderr.strip()}")
     for remote, url in (("upstream", obj.get("upstream_url")),
@@ -3139,7 +3265,7 @@ def _push_named(repo, sha, ref, timeout=3600):
     try:
         return subprocess.run(["git", "-C", str(repo), "push", "-q", "fork",
                                f"{sha}:{ref}"],
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     finally:
         # The hook deletes the token when it reads it; a push that never reached
         # the hook must not leave one behind for the next push to find.
@@ -3159,7 +3285,7 @@ def _remote_ref(repo, remote, ref):
     exactly where it should be "already exists elsewhere"."""
     r = subprocess.run(["git", "-C", str(repo), "ls-remote", remote, ref,
                         f"{ref}^{{}}"],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     if r.returncode:
         return (False, "")
     rows = {name: sha for sha, name in (line.split("\t", 1)
@@ -3198,7 +3324,7 @@ def mirror_branch(name, dry_run=False):
 
     def git(*a, timeout=120):
         return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
-                              text=True, timeout=timeout)
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
     src, label = upstream_source(obj)
     f = git("fetch", "-q", "upstream", f"+{src}:refs/mirror/upstream",
@@ -3279,7 +3405,7 @@ def release_fork_problems(name, obj, tip, tag=None):
 
     def git(*a, timeout=3600):
         return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
-                              text=True, timeout=timeout)
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
     if not fork_base:
         bad.append(f"the fork has no {base} -- the review base is gone")
@@ -3323,7 +3449,7 @@ def push_fork_tag(name, sha, tag, message):
 
     def git(*a, timeout=120):
         return subprocess.run(["git", "-C", str(repo), *a], capture_output=True,
-                              text=True, timeout=timeout)
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
     if git("cat-file", "-e", f"{sha}^{{commit}}").returncode:
         port = obj.get("fork_branch") or PORT_BRANCH
@@ -4313,7 +4439,7 @@ def write_publish_token(repo, updates):
     caller can remove it if the push never reached the hook. Only the trusted merge
     path calls this, after its approval checks pass."""
     r = subprocess.run(["git", "rev-parse", "--git-path", PUBLISH_TOKEN],
-                       cwd=str(repo), capture_output=True, text=True)
+                       cwd=str(repo), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0 or not r.stdout.strip():
         raise RuntimeError(f"cannot find the git directory of {repo}")
     path = Path(r.stdout.strip())
@@ -4350,7 +4476,7 @@ def protect_fork(name, repo=None):
     # dir lives elsewhere (a .git file) or that sets core.hooksPath runs its hooks
     # from somewhere else, and a hook written where git never looks protects nothing.
     r = subprocess.run(["git", "rev-parse", "--git-path", "hooks/pre-push"],
-                       cwd=str(repo), capture_output=True, text=True)
+                       cwd=str(repo), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0 or not r.stdout.strip():
         return ("warn", f"{name}: could not ask git where {repo} keeps its hooks "
                         f"-- UNPROTECTED")
@@ -4421,7 +4547,7 @@ def uncommitted_source_files(name):
         return []
     try:
         r = subprocess.run(["git", "status", "--porcelain"], cwd=str(repo),
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     except Exception:
         return []
     if r.returncode != 0:
@@ -4494,7 +4620,7 @@ def advance_head(name, new_sha, repo=None):
     repo = repo or _fork_repo(name)
     if Path(repo, ".git").exists():
         r = subprocess.run(["git", "cat-file", "-e", f"{new_sha}^{{commit}}"],
-                           cwd=str(repo), capture_output=True, text=True)
+                           cwd=str(repo), capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             raise ValueError(f"{name}: {new_sha} is not a commit in {repo}; "
                              "push the fork commit and fetch before advancing the head")
@@ -5942,7 +6068,7 @@ def github_repo_id(full_name):
     """GitHub's numeric repo id, which survives renames and owner transfers.
     None if the repo is unreachable -- caller must not read that as "no such repo"."""
     r = subprocess.run(["gh", "api", f"repos/{full_name}", "--jq", ".id"],
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     if r.returncode:
         return None
     try:
@@ -6923,7 +7049,7 @@ def squash_carry_forward(name, new_sha, repo=None):
         if not sha:
             return None
         r = subprocess.run(["git", "rev-parse", f"{sha}^{{tree}}"], cwd=str(repo),
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         return r.stdout.strip() if r.returncode == 0 else None
 
     t_old, t_new = _tree(old_head), _tree(new_sha)
@@ -7034,7 +7160,7 @@ def adds_nothing_to_upstream(name, obj):
     def git(*args, timeout=60):
         try:
             return subprocess.run(["git", *args], cwd=str(repo), capture_output=True,
-                                  text=True, timeout=timeout)
+                                  text=True, encoding="utf-8", errors="replace", timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
             return None
 
@@ -7304,22 +7430,25 @@ def fix_ready(name):
     head_sha (the staging tip, under a round), licence standing, fork clean --
     with the PR-existence check inverted: the round's precondition is an OPEN
     upstream PR (fix rounds) or a standing maintained ruling (sync rounds), not
-    a blocker. The opt-out check binds exactly as it does for a first
-    submission: a fix push is a new arrival in someone's repository, and a
-    maintained branch is what upstream sends its users to.
+    a blocker. For a fix round the opt-out check binds exactly as it does for a
+    first submission: a fix push is a new arrival in someone's repository. A sync
+    round writes only to our fork and says nothing upstream, so an opt-out does
+    not hold it back: a maintainer who wants no pull requests from us (GPUMD)
+    still gets a fork that keeps up with their main.
 
     Returns (ready, blocking, nonviable) like pr_ready."""
     obj, _where = project_record(name)
     if obj is None:
         raise FileNotFoundError(str(status_path(name)))
     refresh_trunk_data()      # best effort here; the publishing paths require it
-    opt = optout_for(upstream_full_name(name) or "")
+    fix = obj.get("fix")
+    sync = bool(fix and fix.get("kind") == "sync")
+    opt = None if sync else optout_for(upstream_full_name(name) or "")
     if opt:
         return (False, [("opted-out",
                          f"{opt['who']} asked not to receive pull requests from this "
                          f"effort ({opt['source']})")], [])
-    fix = obj.get("fix")
-    if fix and fix.get("kind") == "sync":
+    if sync:
         if not (obj.get("maintained") or release_delivered(obj)):
             return (False, [("not-maintained",
                              "a sync round needs a standing maintained ruling "
@@ -7778,6 +7907,25 @@ def _main(argv=None):
     s.add_argument("branch")
     s.add_argument("--by", help="who ruled it; required, never defaulted")
     s.add_argument("--reason")
+
+    s = sub.add_parser("record-rocm-validation",
+                       help="a delivered release line's released commit passed "
+                            "validation on this platform under another ROCm minor")
+    s.add_argument("name")
+    s.add_argument("platform")
+    s.add_argument("--rocm", required=True, help="ROCm minor, e.g. 10.3")
+    s.add_argument("--sha", required=True, help="the released commit")
+    s.add_argument("--evidence", required=True,
+                   help="where the commands and counts are recorded (notes section)")
+
+    s = sub.add_parser("approve-rocm-assets",
+                       help="record a person's approval of a ROCm build's release "
+                            "files (name=sha256) for a delivered release line")
+    s.add_argument("name")
+    s.add_argument("--rocm", required=True, help="ROCm minor, e.g. 10.3")
+    s.add_argument("--asset", action="append", default=[],
+                   help="<file name>=<sha256> (repeatable)")
+    s.add_argument("--by", help="who approved; required, never defaulted")
 
     s = sub.add_parser("set-delivery",
                        help="record a person's ruling on how the port is delivered "
@@ -8378,6 +8526,31 @@ def _main(argv=None):
         obj = set_fork_branch(args.name, args.branch, args.by, reason=args.reason)
         print(f"{args.name}: port branch is now {obj['fork_branch']} "
               f"(was {obj['fork_branch_ruling']['previous'] or PORT_BRANCH})")
+    elif args.cmd == "record-rocm-validation":
+        obj = record_rocm_validation(args.name, args.platform, args.rocm, args.sha,
+                                     args.evidence)
+        gaps = rocm_build_gaps(obj, args.rocm)
+        print(f"{args.name}: {obj['release']['tag']} validated on {args.platform} "
+              f"under ROCm {args.rocm}; "
+              + (f"still owed: {', '.join(gaps)}" if gaps else
+                 "every required gate is met for that ROCm"))
+    elif args.cmd == "approve-rocm-assets":
+        if not args.by:
+            print("approve-rocm-assets: --by is required -- this records a "
+                  "person's approval", file=sys.stderr)
+            return 2
+        assets = {}
+        for a in args.asset:
+            fname, sep, sha = a.rpartition("=")
+            if not sep:
+                print(f"approve-rocm-assets: {a!r} is not <file>=<sha256>",
+                      file=sys.stderr)
+                return 2
+            assets[fname] = sha.lower()
+        obj = approve_rocm_assets(args.name, args.rocm, assets, args.by)
+        print(f"{args.name}: ROCm {args.rocm} files approved for "
+              f"{obj['release']['tag']}: {', '.join(sorted(assets))}; attach them "
+              f"with upstream.py --release-assets --apply --name {args.name}")
     elif args.cmd == "set-delivery":
         if not args.by:
             print("set-delivery: --by is required -- this records a person's "
