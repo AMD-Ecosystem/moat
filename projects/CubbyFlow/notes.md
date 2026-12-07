@@ -2318,3 +2318,7 @@ cnpy was rebuilt from source for the port, with the new patch: upstream tree `cn
 The two warnings are the known upstream gcc `-Wattributes` "declared with greater visibility than the type of its field" from the host pass of `CUDAParticleSystemData3Tests.cu` and `CUDAPointHashGridSearcher3Tests.cu`, at `CUDAPointHashGridSearcher3.hpp:65` on the port and `:61` upstream, the same lines as at 7ee932ca. HipCxx23Shim is not reached in the CUDA configure (0 mentions in the port's `CMakeConfigureLog.yaml`). Fork worktree after the builds: `git status --porcelain` shows only untracked `build-cuda/`.
 
 Verdict: the CUDA path builds with nvcc the same way on the port as on upstream main; the round adds no nvcc or host-compiler error or warning.
+
+## Ruling 2026-12-07 (jeff): no AMD HIP SDK installer in the Windows docs
+
+Question 4 of the 2026-12-04 docs review (whether Documents/Install.md should cover the AMD HIP SDK installer layout, clang at `%HIP_PATH%\bin\clang++.exe`): no. CubbyFlow has never been built or tested against the HIP SDK, so documenting it would claim an untested configuration. jeff: TheRock's ROCm wheel distribution is the only approved configuration. The Windows section stays as validated (ROCm SDK root, `%ROCM%/lib/llvm/bin/clang++.exe`, three DLLs next to the executables). No change to the fix round at d2075133.
