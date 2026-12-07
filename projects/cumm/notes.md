@@ -280,3 +280,34 @@ Results on gfx942 (all GPU runs under `timeout`, `ulimit -c 0`):
 With `T warp_res;` restored (the upstream code) `test_tensorview_gpu.py` fails 22 of 26 (agg-inc counts and hash entry counts wrong), confirming the study's finding and the regression test.
 
 Test harness gotchas: `tv.from_numpy(tmp_array).cuda()` on a temporary numpy array reads freed memory (from_numpy keeps no reference; the temporary dies before `.cuda()` runs) -- the first 16 fp16 elements came back as allocator garbage. Keep the array in a variable. GEMM tolerance: absolute, `max|ref| * (4 eps_acc sqrt(K) + 2 eps_out)`; fp16 accumulation over K=264 legitimately misses by 0.067.
+
+### Batch 2 (pushed, head a08ac5a): SIMT implicit-GEMM convolution
+
+Commit a08ac5a `[ROCm] Run the SIMT implicit-GEMM convolution kernels on HIP`.
+- The sparse `ConvParams` ctor is host+device and its `TV_ASSERT_INVALID_ARG` throws; upstream excluded it for nvcc/NVRTC only, hip-clang emits the HD ctor for the device and rejects `throw`. Now also excluded under `__HIP_DEVICE_COMPILE__` (Python-side, HIP only).
+- `tv::math::fast_divmod` used the signed host fallback in the HIP device pass (`__CUDA_ARCH__` undefined); now `__umulhi` under `TV_DEVICE_COMPILE`, matching CUDA's unsigned semantics for negative offsets.
+- `test/test_conv.py`: dense NHWC fwd + dgrad (2D f32/f16, 3D f32), sparse mask iterators fwd (with per-tile `mask_output`), wgrad driven by that mask output, dgrad, on submanifold pairs of random voxels (3000 points, 24^3 grid, 3x3x3), f32 and f16, two channel configs.
+- Semantics learned (for the spconv porter too): `mask` must be the row masks **permuted by `mask_argsort`** (spconv sorts the mask in place with `sort_1d_by_key`); passing unsorted masks makes each tile's OR mask wrong and drops contributions (looked like a kernel bug: each bad row lost its lowest kernel offset). Backward weight takes the forward's `mask_output` (one OR mask per forward tile) with `mask_width` = forward tile M; backward input with `reverse_mask=False` takes masks built from the backward pair table.
+- **Upstream defect found (not port-specific, identical on CUDA):** the dense "Optimized" iterators build `layout_npq` from `problem.input_dims` for forward (and `output_dims` for backward input) while the GEMM row index runs over the output (input) positions (`cumm/conv/input_iters.py` ctor around line 83, `is_output`), so dense conv is only correct when the output spatial size equals the input's (size-preserving padding, stride 1). A valid (pad 0) or strided forward is wrong in ~95% of elements; dense backward input with non-preserving padding behaves as if padding were `R-1-pad`. spconv uses the sparse iterators, which are fine. Also `calc_output_dims` uses `(in + 2p - k*d)/s + 1`, which differs from the usual formula for dilation > 1. Dense backward weight (`ConvAllOp` with a dense layout) fails to compile upstream (`mask_width` member missing). The test keeps dense cases size-preserving. Candidate upstream issue for a person to decide on.
+- `test/test_gemm.py`/`test_conv.py` build modules with distinct names (`gemm_simt`, `conv_simt`); two modules named `simt` in one pytest process collide in `sys.modules`.
+
+### Batch 3 (pushed, head cf13215): hipRTC
+
+Commit cf13215 `[ROCm] Compile kernels at run time with hipRTC`.
+- **hipRTC compiles against the host libstdc++** (comgr's include search ends in `/usr/include/c++/13`, `__GLIBCXX__` defined), so no clean-room std headers were needed: new `include/tensorview/core/rtc_std.h` includes `<array> <cassert> <cmath> <cstddef> <cstdint> <limits> <tuple> <type_traits> <utility>` under `__HIPCC_RTC__` and `nvrtc_std.h` otherwise; the five `TV_PARALLEL_RTC` includers (tensorview.h, dtypes.h, core/array.h, core/mp_helper.h non-Apple branch, hash/hash_core.h) point at it. The four GPL headers are byte-identical (`git diff --stat d971d02 -- include/tensorview/core/nvrtc_std.h include/tensorview/core/nvrtc/` empty). Consequence: runtime JIT on HIP needs the system C++ headers (libstdc++ dev package) on the machine that runs it, unlike NVRTC.
+- hipRTC defines `__HIPCC__`, `__HIP__`, `__HIP_PLATFORM_AMD__`, `__HIP_DEVICE_COMPILE__` and `__HIPCC_RTC__` (probed). `defs.h` hipRTC branch: `TV_CUDA_CC`, `TV_CUDA_RTC`, `TV_PARALLEL_RTC`, HD inline functions (device-only like NVRTC breaks host functions in `numeric_limits` specializations), includes `hip/compat.h`; compat includes `hip_fp16.h`/`hip_bf16.h` under hipRTC too (they work there).
+- Options: `--offload-arch=<gcnArchName without features>` from new `tv.get_device_arch()` (binding returns `prop.gcnArchName` on HIP, `sm_XY` on CUDA), `-D` flags from the clang++ buckets, `-I<path>` joined.
+- No PTX: `CummNVRTCModuleBase.const_values` parsed from the code object's ELF `.symtab` (STT_OBJECT, 4/8-byte, PROGBITS initial value; demangled with `tv.cufilt`). Keys match CUDA's `.const` form (`ns::kSizeOfParams`). Gotcha hit: `self.program.cubin().numpy_view()` on the temporary tensor read freed memory (ELF header clobbered); keep the tensor in a variable.
+- `cubin()` threw "cubin not implemented for CUDA < 11" because `CUDA_VERSION` is undefined on HIP; gate extended.
+- `DynamicParallism` raises `NotImplementedError` on HIP at kernel generation.
+- pccm writes out-of-line member functions **inside the class with a qualified name** (`ConvParams::ConvParams(...)`) in header-only (RTC) generation; nvcc accepts, clang rejects ("extra qualification"). The conv `ConvParams` ctor is now `inline=CUMM_HIP_BUILD` (GEMM's was already inline). Other generated classes may hit the same when new RTC paths are exercised.
+- `tv::printf2_once` and friends now test `TV_DEVICE_COMPILE` (printed from every thread on HIP before).
+- Kernel attributes via `hipFuncGetAttribute` work on HIP; unsupported ones return -1 (`const_size_bytes`, carveout); `ptx_version`/`binary_version` report 94 on gfx942.
+- Under hipRTC with `-std=c++17`, `std::swap` (constexpr only from C++20 in libstdc++) is a host function and cannot be called in device code; `test/cutest_nvrtc_std.py` (upstream dev script) compiles with `std="c++20"` and runs. NVRTC users rely on nvrtc_std's HD versions. Kernels for HIP RTC should avoid non-constexpr std functions or use C++20.
+
+Results on gfx942 after a clean rebuild (`rm -rf cumm/build test/build`):
+
+    python -m pytest -q test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py
+    41 passed
+
+Upstream tests outside the harness: `test/reduce/test_reduce.py` passes (inliner + block reduce through hipRTC); `test/math/test_quat.py` fails in upstream's double-precision grad-check helper (`tv::array_nd<float,3,3> out = ... * grad_scale` with double inputs; no converting ctor; same on CUDA); `test/math/test_array.py` needs numba (not installed).
