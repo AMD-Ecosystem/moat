@@ -712,3 +712,57 @@ Total GPU-marked tests: 29 collected, **28 passed, 1 failed, 0 skipped**. No ski
 
 - The wave32 gate is satisfied at `10c15fd`. LIBERO's failure is the upstream `mujoco` drift above, which also breaks the CUDA path today. If you want this release line's LIBERO test green, a porter round could pin `mujoco` in `setup_libero.sh` once someone finds the last version that works; that is a ruling on deferral `libero-setup-unpinned-mujoco-3.17-robosuite-1.4`.
 - With SimplerEnv's two rollouts passing on RADV and EGL rendering on radeonsi, the Radeon rendering claims in the README hold.
+
+## Owed items 2026-12-07 (linux-gfx942)
+
+Headless fleet job for jeff on two CPX partitions of one MI300X (`HIP_VISIBLE_DEVICES=3,5` as dispatched, 24.00 GiB each), fork `release/n1.7.amd0` at `10c15fd` (head_sha), real `nvidia/Cosmos-Reason2-2B` backbone. No lock taken, stage unchanged, no fork file changed, nothing pushed to the fork. `df -h /` at the start: 402 GB free.
+
+### Setup
+
+- Fork cloned into `projects/Isaac-GR00T-n1.7/src`; `demo_data/` from LFS with Ubuntu's `git-lfs` 3.4.1 deb extracted into the job dir (`git lfs install --local --skip-smudge; git lfs pull`).
+- FFmpeg 6.1 and Mesa runtime libraries extracted from Ubuntu debs into the job dir with a private `APT_CONFIG`, as in the validation round; a job-local `dpkg` stand-in answered `-s` with 0, so the installer's apt step was again not exercised.
+- `bash scripts/deployment/rocm/install_deps.sh` from the fork root: found gfx942, `torch 2.15.0+rocm10.2.0`, Python 3.12.3, rc 0. Then `source .venv/bin/activate; source scripts/activate_rocm.sh`.
+- Caches (uv, HF, pip, triton, inductor, `TEST_CACHE_PATH`) and `TMPDIR` in the job dir. `TMPDIR` is reached through a short symlink (`/tmp/g17o1` -> `<job>/work/tmp`): with the job-dir path itself, the first fine-tune attempt died in every dataloader worker with `OSError: AF_UNIX path too long` (multiprocessing puts its socket under `TMPDIR`; a host-path artifact, not the port).
+- `HF_TOKEN` exported from the token file inside the runner shells only; `grep -F -f <token file>` over every log and these records: 0 files. `ulimit -c 0` and `timeout` on every GPU run.
+
+### Surface accounting
+
+surface.json moved the eight gated-backbone test items and `tool:standalone-inference` from owed to covered, each citing the counts in "Validation 2026-12-07" (both platforms; the experiment OOM on the 24 GiB gfx942 partition against the pass on the 48 GB gfx1100, LIBERO's EGL failure on Instinct and the mujoco 3.17 / robosuite 1.4 setup breakage on gfx1100 under deferral `libero-setup-unpinned-mujoco-3.17-robosuite-1.4` (ruling pending), SimplerEnv passing with rollouts on gfx1100 and failing on Instinct's missing Vulkan device). `runtime:policy-inference`'s evidence now cites the real-backbone runs instead of the stand-in. `utils/surface.py` has only `generate` and `check`, no subcommand that moves an item, so the change is a structured JSON edit; `python3 utils/surface.py check Isaac-GR00T-n1.7` -> `fully accounted for`. Owed now: `platform:docker` (jeff decides who builds the image) and `backend:flash-attn-2` (below).
+
+### Multi-GPU fine-tune (`runtime:finetune-multi-gpu`): covered
+
+The README's multi-GPU recipe through the shared launcher, two partitions, short step count, from the fork root:
+
+```
+NUM_GPUS=2 MAX_STEPS=20 SAVE_STEPS=20 GLOBAL_BATCH_SIZE=32 USE_WANDB=0 \
+  uv run bash examples/finetune.sh \
+  --base-model-path nvidia/GR00T-N1.7-3B \
+  --dataset-path demo_data/cube_to_bowl_5 \
+  --modality-config-path examples/SO100/so100_config.py \
+  --embodiment-tag NEW_EMBODIMENT \
+  --output-dir <job>/work/out/mgpu-<tag> [-- --no-tune-diffusion-model]
+```
+
+- Path taken: `torchrun --nproc_per_node=2` -> `experiment.py` `dist.init_process_group(backend="nccl")` (RCCL) -> HF Trainer with DeepSpeed, because `num_gpus > 1` and `use_ddp` is False. `training_args.bin` of the checkpoint: `deepspeed.zero_optimization.stage = 2`, `communication_data_type bf16`, world size 2, 16 per device, bf16 on, tf32 off (the tf32 guard warned on both ranks). The checkpoint holds `global_step20/bf16_zero_pp_rank_{0,1}_mp_rank_00_optim_states.pt`, `rng_state_{0,1}.pth` and `zero_to_fp32.py`, so the optimizer states really were sharded across the two ranks. `uv run` warns `Using incompatible environment (.venv) due to --no-sync` (root pyproject asks for Python 3.10) and runs in the ROCm `.venv`, as documented.
+- As written (DiT trainable, `Trainable parameters: 1,620,515,968 (51.54%)`, `load_bf16=False` so fp32 master weights): **OOM on both ranks in the ZeRO-2 optimizer step** (`deepspeed/runtime/zero/stage_1_and_2.py:1989 _optimizer_step`, `Tried to allocate 3.02 GiB ... 24.00 GiB of which 808.00 MiB is free. Of the allocated memory 19.45 GiB is allocated by PyTorch`), forward and backward with the gradient reduce-scatter already done; peak 23.2 GiB per partition (amd-smi). The same environment limit as the single-GPU experiment test on this partition; the README asks 40 GB+ per GPU. `launch_finetune.py` exposes neither the ZeRO stage nor `use_ddp`, so ZeRO-3 and the DDP path were not tried.
+- With `-- --no-tune-diffusion-model` (528,793,728 trainable, the knob that made the single-GPU experiment test fit): **passed**, rc 0, 20 steps, `loss` 1.1016 at step 10 and 1.0447 at step 20, `train_loss` 1.0731, `train_runtime` 49.1 s (13.0 samples/s after the first-step warmup of 25.5 s), `checkpoint-20` saved (30 GB with ZeRO states, deleted). Peak memory 18.0 GiB (GPU 3) and 16.8 GiB (GPU 5).
+- So the multi-GPU path (torchrun, RCCL, DeepSpeed ZeRO-2 sharding and the DeepSpeed checkpoint format) works on ROCm. A full-DiT 2-GPU fine-tune as written needs partitions bigger than 24 GiB, as on CUDA.
+
+### flash-attn opt-in (`backend:flash-attn-2`): still owed, port defect in the installer
+
+- Toolkit: TheRock ROCm 10.2 SDK installed into this job's own venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel]==10.2.0"`; the fleet guard refuses a pip install into the fork `.venv` by command text). `rocm-sdk path --root` -> `<job>/venv/lib/python3.11/site-packages/_rocm_sdk_devel`; `hipcc --version`: HIP 7.17.26434, AMD clang 24.0.0git, the same HIP as torch.
+- Build, from the fork root: `ROCM_HOME=$(rocm-sdk path --root) GR00T_ROCM_FLASH_ATTN=1 bash scripts/deployment/rocm/install_deps.sh` (MAX_JOBS 96, clone under the job-dir `TMPDIR`). The installer re-synced (no-op), picked gfx942 and cloned flash-attention v2.8.3; ninja ran all 2782 steps in 844 s (14 min, MAX_JOBS 96): **all 2775 CK kernel objects built, the 7 torch-binding objects failed** (`csrc/flash_attn_ck/{flash_common,flash_api,mha_fwd,mha_bwd,mha_fwd_kvcache,mha_varlen_fwd,mha_varlen_bwd}.o`), rc 1, so no wheel and nothing installed (`.venv` has no `flash_attn`).
+- Cause: v2.8.3's `setup.py` compiles the ROCm path with `-std=c++17` (lines 377 and 409), and torch 2.15's headers need C++20: `c10/util/intrusive_ptr.h:775: no type named 'strong_ordering' in namespace 'std'`, `c10/core/DispatchKeySet.h:445: no member named 'bit_width' in namespace 'std'`, `c10/util/TypeIndex.h:56: no member named 'starts_with'`, `ATen/core/TensorBase.h:1031: unknown type name 'requires'`. The opt-in was written when the port targeted torch 2.10 (C++17 headers); the move to ROCm 10.2 / torch 2.15 (`239ab93`) kept the v2.8.3 pin. The same failure would hit the CUDA path of v2.8.3 against torch 2.15, but upstream's CUDA install uses a prebuilt wheel for its own torch.
+- Fix confirmed on the leftover build tree: the same `build.ninja` with `-std=c++17` replaced by `-std=c++20`, rerun for only the 7 failed objects -> rc 0, 0 errors (warnings only). Not linked, installed or tested further, per jeff's instruction to stop at a code change.
+- Fix I would make in `scripts/deployment/rocm/install_deps.sh` (porter round; needs jeff's go): flash-attention `main` already uses `-std=c++20` on the ROCm path (`setup.py` lines 604 and 661 at `0fe4615`), but no release has it yet (latest tag v2.8.3.post2 still uses c++17). So either pin the clone to a reviewed `main` commit, or keep v2.8.3 and, after the clone, `sed -i 's/-std=c++17/-std=c++20/g' setup.py` with a comment naming torch 2.15's C++20 headers. The second change is smaller and keeps the tested CK kernels. At 96 jobs the build took 14 min, under the header comment's "20-60 min".
+- Not done because of that: the policy GPU tests and the benchmark with flash-attn active, proof that it was used, and the SDPA comparison.
+
+### Docker (`platform:docker`)
+
+Still owed, unchanged: jeff decides who builds the image.
+
+### For jeff
+
+- `backend:flash-attn-2` needs a porter round for the `install_deps.sh` fix above (pinned `main` commit or the `c++20` substitution); after that, a gfx942 run can build it, run `test_gr00t_policy_gpu.py` and the benchmark with flash-attn and compare with SDPA (eager 119.1 ms on this partition).
+- The multi-GPU item is covered with the DiT frozen; a full-DiT 2-GPU run as written needs bigger GPUs (a full MI300X or the 48 GB W7800 pair).
+- Cleanup: the 30 GB checkpoint, HF/uv/pip caches, the flash-attn build tree and the `.venv` were deleted at the end of the job. TheRock 10.2 devel stays in this job's own venv.

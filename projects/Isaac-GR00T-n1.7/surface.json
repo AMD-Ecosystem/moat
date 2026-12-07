@@ -154,7 +154,7 @@
     },
     {
       "id": "runtime:policy-inference",
-      "evidence": "policy load + get_action on linux-gfx942 with the stand-in backbone (test_gr00t_policy_gpu.py 7 passed, benchmark eager 112 ms); real-backbone runs are owed under the test items"
+      "evidence": "policy load + get_action with the real backbone at 10c15fd (notes Validation 2026-12-07): test_gr00t_policy_gpu.py 7 passed on linux-gfx942 (24 GiB MI300X CPX partition) and on linux-gfx1100 (W7800 48GB); README benchmark eager E2E 119.1 ms (linux-gfx942 (24 GiB MI300X CPX partition)) and 132.2 ms (linux-gfx1100 (W7800 48GB))"
     },
     {
       "id": "backend:sdpa",
@@ -175,6 +175,46 @@
     {
       "id": "test:tests/gr00t/utils/test_torchcodec_import.py",
       "evidence": "1 passed on linux-gfx942 at 6bafdd5"
+    },
+    {
+      "id": "test:tests/gr00t/policy/test_gr00t_policy_gpu.py",
+      "evidence": "real nvidia/Cosmos-Reason2-2B backbone at 10c15fd (notes Validation 2026-12-07, both sections): 7 passed on linux-gfx942 (24 GiB MI300X CPX partition) and 7 passed on linux-gfx1100 (W7800 48GB)"
+    },
+    {
+      "id": "test:tests/gr00t/experiment/test_experiment_run.py",
+      "evidence": "real backbone at 10c15fd (notes Validation 2026-12-07): linux-gfx1100 (W7800 48GB) 1 passed unmodified (DiT trainable, tf32 guard fired, train_loss 1.3384); linux-gfx942 (24 GiB MI300X CPX partition) 1 failed with torch.OutOfMemoryError in the AdamW step (environment limit: the README asks 40 GB+), and a temporary copy with only tune_diffusion_model=False passed (train_loss 1.3406)"
+    },
+    {
+      "id": "test:tests/getting_started/test_finetune_new_embodiment_md.py",
+      "evidence": "real backbone at 10c15fd (notes Validation 2026-12-07): 2 passed on linux-gfx942 (24 GiB MI300X CPX partition) (open-loop MSE 327.45, MAE 13.83) and 2 passed on linux-gfx1100 (W7800 48GB) (train_loss 1.2607, MSE 343.11, MAE 13.97)"
+    },
+    {
+      "id": "test:tests/scripts/deployment/test_standalone_inference.py",
+      "evidence": "real backbone at 10c15fd (notes Validation 2026-12-07): 12 passed on linux-gfx942 (24 GiB MI300X CPX partition) and 12 passed on linux-gfx1100 (W7800 48GB) (libero, droid, simplerenv_fractal, simplerenv_bridge x 3)"
+    },
+    {
+      "id": "tool:standalone-inference",
+      "evidence": "scripts/deployment/standalone_inference_script.py PyTorch path run by test_standalone_inference.py with the real backbone at 10c15fd (notes Validation 2026-12-07): 12 passed on linux-gfx942 (24 GiB MI300X CPX partition) and 12 passed on linux-gfx1100 (W7800 48GB)"
+    },
+    {
+      "id": "test:tests/examples/test_so100.py",
+      "evidence": "real backbone at 10c15fd (notes Validation 2026-12-07): 1 passed on linux-gfx942 (24 GiB MI300X CPX partition) (fine-tune train_loss 1.3330, open-loop MSE 249.88) and 1 passed on linux-gfx1100 (W7800 48GB) (train_loss 1.3331, MSE 184.89)"
+    },
+    {
+      "id": "test:tests/examples/test_droid.py",
+      "evidence": "real backbone at 10c15fd (notes Validation 2026-12-07): 3 passed on linux-gfx942 (24 GiB MI300X CPX partition) and 3 passed on linux-gfx1100 (W7800 48GB) (train_loss 1.3796)"
+    },
+    {
+      "id": "test:tests/examples/test_libero.py",
+      "evidence": "real backbone at 10c15fd (notes Validation 2026-12-07): dataset prep, the 2-step fine-tune and the sim venv install pass on both platforms; setup_libero.sh's sanity env.reset() then fails on linux-gfx942 (24 GiB MI300X CPX partition) with EGL_BAD_ALLOC (radeonsi cannot create a graphics context on a compute chip, the README's Instinct line) and on linux-gfx1100 (W7800 48GB) with robosuite 1.4.0's joint-type assert under the unpinned mujoco 3.17.0 (upstream breakage in files the port does not touch; EGL rendering on radeonsi shown directly); deferral libero-setup-unpinned-mujoco-3.17-robosuite-1.4, jeff's ruling pending"
+    },
+    {
+      "id": "test:tests/examples/test_simplerenv.py",
+      "evidence": "real backbone at 10c15fd (notes Validation 2026-12-07): 2 passed on linux-gfx1100 (W7800 48GB) with rollouts (fractal and bridge, SAPIEN on RADV, has_rt_core_gpu() AMD branch True); 2 failed on linux-gfx942 (24 GiB MI300X CPX partition) in setup_SimplerEnv.sh's gym.make with vk::PhysicalDevice::createDeviceUnique ErrorExtensionNotPresent (no Vulkan device on Instinct, the README's Instinct line)"
+    },
+    {
+      "id": "runtime:finetune-multi-gpu",
+      "evidence": "README/examples finetune.sh with NUM_GPUS=2 on two 24 GiB MI300X CPX partitions (linux-gfx942), real nvidia/GR00T-N1.7-3B + Cosmos-Reason2-2B, tree 10c15fd (notes Owed items 2026-12-07 (linux-gfx942)): torchrun -> experiment.py nccl (RCCL) -> HF Trainer with DeepSpeed ZeRO-2 (world 2, 16/device, bf16, optimizer states sharded rank 0/1); with --no-tune-diffusion-model 20 steps passed, train_loss 1.0731, checkpoint-20 saved, peak 18.0/16.8 GiB; as written (DiT trainable, 1.62B fp32 params) it OOMs in the ZeRO-2 optimizer step at 23.2 GiB per partition (README: 40 GB+)"
     }
   ],
   "scoped_out": [
@@ -205,48 +245,8 @@
       "reason": "in scope by jeff ruling 2026-12-04, but no fleet job can run docker: the porter writes docker/Dockerfile.rocm and it stays recorded-not-validated until jeff or a Docker-capable host builds it and runs the GPU policy test inside it"
     },
     {
-      "id": "runtime:finetune-multi-gpu",
-      "reason": "no multi-GPU test at the tag; needs a 2-GPU examples/finetune.sh run (this job had one GPU pinned)"
-    },
-    {
       "id": "backend:flash-attn-2",
-      "reason": "installer opt-in written (GR00T_ROCM_FLASH_ATTN=1, CK backend v2.8.3, gfx90a/gfx942/gfx950 only; the Triton/RDNA route was dropped) but not built: the porter host had no ROCm toolkit; owed to a validator with /opt/rocm 7.0"
-    },
-    {
-      "id": "tool:standalone-inference",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
-    },
-    {
-      "id": "test:tests/gr00t/policy/test_gr00t_policy_gpu.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure (passed 7/7 with a stand-in backbone only)"
-    },
-    {
-      "id": "test:tests/gr00t/experiment/test_experiment_run.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure; also needs more than one 24 GiB partition as written (tf32 path shown with a stand-in)"
-    },
-    {
-      "id": "test:tests/getting_started/test_finetune_new_embodiment_md.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
-    },
-    {
-      "id": "test:tests/scripts/deployment/test_standalone_inference.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
-    },
-    {
-      "id": "test:tests/examples/test_so100.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
-    },
-    {
-      "id": "test:tests/examples/test_droid.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure"
-    },
-    {
-      "id": "test:tests/examples/test_libero.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure; helpers fixed in c96336b; on CDNA hosts robosuite/MuJoCo pick a radeonsi EGL device first (notes, simulator findings)"
-    },
-    {
-      "id": "test:tests/examples/test_simplerenv.py",
-      "reason": "blocked on model access: needs the gated nvidia/Cosmos-Reason2-2B backbone (notes Planning Q1, unruled); no HF token in fleet jobs; not a port failure; has_rt_core_gpu() AMD branch in c96336b"
+      "reason": "port defect in the opt-in (notes Owed items 2026-12-07 (linux-gfx942)): GR00T_ROCM_FLASH_ATTN=1 with TheRock ROCm 10.2 hipcc builds all 2775 CK kernels, then the 7 torch-binding objects fail because flash-attn v2.8.3's setup.py compiles them with -std=c++17 and torch 2.15's headers need C++20; the same 7 compile with -std=c++20; needs an install_deps.sh fix (porter round) before the GPU tests and benchmark can run with flash-attn"
     }
   ],
   "removed_from_floor": []
