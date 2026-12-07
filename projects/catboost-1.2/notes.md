@@ -671,3 +671,51 @@ Checks run (scratch harness in `agent_space/rv6/`, not kept): the 21490ef6 and b
 manylinux_2_38 vs 2_28: does not matter for this delta. `cli` used its default `--plat-name` (manylinux_2_28, which picks the bundled closure through the policy's `lib_whitelist`); only `check` was given 2_38, because the reused build tree was built on the Ubuntu host, not in the manylinux_2_28 container, so its executable needs newer GLIBC symbols. `check` judges only ELF files (symbol versions, RUNPATH, NEEDED); the added folders hold text files, which it skips, so the delta cannot change a `check` verdict at any policy. The 2_28 result for the release archive comes from the container build ("Release build in the manylinux_2_28 container"), which reruns at the approved commit.
 
 For the release step (records, not the fork): the container recipe above does not pass `--extra-licenses` yet, and the option is optional, so a release build that omits it ships an archive without the eight texts and no check catches that. The release build must pass a directory holding only the eight component folders (staged, or `data/rocm-licenses/therock-9a27442c51d1/` once `tools/` moves out; see the porter's question for jeff above), and the release check should confirm the eight folders are under `licenses/`.
+
+## Porting 2026-12-07, round 7 (porter, linux-gfx942, MI300X, ROCm 10.2.0 pip SDK): the SDK's sysdeps license location
+
+Fork `release/1.2.10.amd0` bec40a27 -> f0904def (pushed plainly; `advance-head` recorded). One new commit, nothing amended: `f0904def` "[ROCm] Prefer the SDK's sysdeps license folders in the archive". Applies the gap the mumax3-3.12 review found ("Review 2026-12-07 (linux-gfx90a, reviewer)" in its notes) to this line: round 6's `cli` let the SDK win only through `share/doc/<name>`, never `lib/rocm_sysdeps/share/doc/<name>`, which is where TheRock already installs sysdeps license texts in its native packages (TheRock PR 10387). An SDK that ships a text there would have lost to our copy.
+
+### Rule (the same on mumax3-3.12, cuSZ-0.19 and catboost-1.2)
+For each subfolder `<name>` of the `--extra-licenses` directory: if the ROCm root has `share/doc/<name>` or `lib/rocm_sysdeps/share/doc/<name>`, the archive gets the SDK's folder and not ours (`share/doc` is checked first when both exist); otherwise ours. A name already in `licenses/` (NOTICES.txt, the six component folders) is still never overwritten. Plain files at the top of the directory are still ignored. The script header paragraph and the commit body say exactly this; the `--extra-licenses` help text ("directory of license folders for bundled libraries the ROCm SDK ships no license for") needed no change.
+
+### Commands (`J` = job dir, `S=$J/moat/projects/catboost-1.2/src`, `VJ` = the 2026-12-04 gfx942 validation job, `R=$($VJ/venv/bin/python -m rocm_sdk path --root)`, `PATH=$VJ/venv/bin:$PATH`)
+Build tree: `cp -a` of round 6's `build_rel` (the validation job's tree, built from 21490ef6; the delta to f0904def is this script only). Input: `$J/extra-licenses` = `cp -a` of the eight component folders of this checkout's `data/rocm-licenses/therock-9a27442c51d1/` (`diff -r` against the checkout: no difference). `tools/` is still inside that folder on `main` (checked `origin/main` today), so passing the folder as is would add `licenses/tools/`; the open question for jeff from round 6 stands.
+Fake root `$J/fakeroot`: a symlink farm of `$R` with real directories for `share/doc` and `lib/rocm_sysdeps/share/doc` (every SDK entry symlinked in), plus `share/doc/zlib/SDK-LICENSE` and `lib/rocm_sysdeps/share/doc/bzip2/SDK-LICENSE`.
+```
+python $S/ci/build_rocm_release.py cli --rocm-root $J/fakeroot --build-dir $J/build_rel --out-dir $J/out/fake-opt --extra-licenses $J/extra-licenses
+python $S/ci/build_rocm_release.py cli --rocm-root $J/fakeroot --build-dir $J/build_rel --out-dir $J/out/fake-noopt
+python $S/ci/build_rocm_release.py cli --rocm-root $J/fakeroot --build-dir $J/build_rel --out-dir $J/out/guard --extra-licenses $J/out/guard-in   # hip/FAKE, zlib/, bzip2/, stray.txt
+python $S/ci/build_rocm_release.py cli --rocm-root $R --build-dir $J/build_rel --out-dir $J/out/real-opt --extra-licenses $J/extra-licenses
+python $S/ci/build_rocm_release.py cli --rocm-root $R --build-dir $J/build_rel --out-dir $J/out/real-noopt
+python $S/ci/build_rocm_release.py check --plat-name manylinux_2_28_x86_64 $J/out/real-opt/<archive> $J/out/real-noopt/<archive>
+python $S/ci/build_rocm_release.py check --plat-name manylinux_2_38_x86_64 $J/out/real-opt/<archive> $J/out/real-noopt/<archive>
+ulimit -c 0; env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=4 /usr/bin/python3 -I $S/ci/build_rocm_release.py smoke --archive $J/out/real-opt/catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz --work-dir $J/smoke --data-dir $J/ref --reference-test-error $J/ref/ref_gpu1_test_error.tsv
+```
+Comparisons: `tar tzf | sort` lists, and `sha256sum` of every extracted file, against round 6's `list-noopt.txt`, `list-opt.txt`, `sha-noopt.txt`, `sha-opt-rest.txt` (copied from the round 6 job) and against the checkout's data folder.
+
+### Results
+- SDK locations, 10.2.0 SDK: `lib/rocm_sysdeps/share/doc` exists and holds only `expat` and `mpfr`; `share/doc` holds 54 folders; neither has any of the eight names. So today all eight still come from the input.
+- Fake root with the input: `licenses: bzip2 from $J/fakeroot/lib/rocm_sysdeps/share/doc/bzip2`, `licenses: zlib from $J/fakeroot/share/doc/zlib`, the other six from the input. Archive `licenses/bzip2/` and `licenses/zlib/` hold only `SDK-LICENSE` (sha256 21009fd1... and 7a0ca3b2..., the fake texts), none of our files; the other six folders' files equal the checkout's by sha256; the 24 non-added files equal round 6's `sha-opt-rest`. 29 entries added over the no-option list, 0 removed.
+- Never-overwrite: input with `hip/FAKE` -> archive `licenses/hip/` holds only the SDK's `LICENSE.md`; `stray.txt` not copied; bzip2 and zlib again from the SDK.
+- Without the input (real root and fake root): file list identical to round 6's no-option list (35 entries), all 24 files' sha256 identical to round 6's (which matched the 21490ef6 validation archive).
+- Real root with the input: file list identical to round 6's with-option list (66 entries); the 23 files in the eight folders equal `data/rocm-licenses/therock-9a27442c51d1/<component>/<file>` in this checkout by sha256, 0 mismatches; the other 24 files equal round 6's.
+
+| Archive (development artifacts, not uploaded) | Bytes | sha256 |
+|---|---|---|
+| real root, with `--extra-licenses` | 98064682 | c9cb509e8e2c54fe4428c741ccdf350b91df9b72fd2951045e6c29064806eca9 |
+| real root, without | 98019697 | eabc15ca7f27c5cc6a8a5572ca6415db0d0bd494981e5886c03bb8ad2b0f3cd6 |
+(The `.tar.gz` bytes differ from round 6's on every build because of gzip and directory mtimes; content is what is compared.)
+
+- `check --plat-name manylinux_2_28_x86_64`: exit 1, and the only failures are 6 lines `catboost: needs GLIBC_2.29/2.30/2.32/2.33/2.34/2.38, not in manylinux_2_28`, all on the executable. Expected: the reused build tree was built on the Ubuntu host, not in the manylinux_2_28 container, and no container build tree is on this host. The delta adds text files only, which `check` skips, so it cannot change a 2_28 verdict; the 2_28 result comes from the container release build at the approved commit.
+- `check --plat-name manylinux_2_38_x86_64` on both archives: `OK: 2 artifacts meet manylinux_2_38_x86_64`, exit 0.
+- Archive smoke, MI300X (GPU 4), `ulimit -c 0`: run 0 and run 1 bestTest 0.1337836914, `test_error.tsv` identical to the dev-build reference, 28 `loaded archive` lines, system libraries only ld-linux/libc/libdl/libgcc_s/libm/libpthread/librt/libstdc++; `OK`, exit 0. Same as round 6 and the 21490ef6 validation.
+
+### Gates
+- `jargon.py --port catboost-1.2`: clean (after `git fetch origin +refs/heads/mirror-v1.2:refs/remotes/origin/mirror-v1.2; git branch -f mirror-v1.2 origin/mirror-v1.2` in the clone).
+- `prose.py` on the commit message: clean. Title 62 characters, `[ROCm]` (ROCm archive packaging only), prose attribution, no trailer, Test Plan with a fenced block.
+- `check.py commits`: nothing on f0904def; only the five older commits recorded in round 6.
+- `git status --porcelain` in the fork clone: clean.
+
+### Not done this round
+- Windows packaging, wheels, dev build, Python suite: unchanged reasons from round 6 (the delta is the Linux archive's license step only).
