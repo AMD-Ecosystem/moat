@@ -53,3 +53,7 @@ Option (c). `wp.cuda_profiler_start`/`wp.cuda_profiler_stop` and `ScopedCudaProf
 
 No ruling needed: main now records validations of a released commit per ROCm minor and a person's approval of that ROCm's files (`moatlib.py record-rocm-validation`, `approve-rocm-assets`, main `cabeea6f`), and `upstream.py --release-assets` attaches them. This line's first release is ROCm 10.2 only, so Phases 0-6 do not use it.
 
+## Ruling on plan Q6 (jeff, 2026-12-07): the gfx1250 hold applies
+
+Option (a), as for 1.14 and 1.15: the release waits for one gfx1250 run on the shared MI450 host at the final head, default and strict modes, because `gfx1250` and `gfx1250-strict` ship in the wheel. MI450 host failures (translator defects, hangs) stay out of the release notes. The host is shared: use it only when no process holds `/dev/kfd`, and coordinate with the other sessions that announce jobs on it.
+
