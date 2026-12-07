@@ -613,3 +613,47 @@ No port regression to fix. To make this release line build with CUDA 12.8 as wel
 ## Ruling 2026-12-07: license texts the ROCm SDK does not ship
 
 jeff ruled option (a) on the license texts missing from the ROCm 10.2.0 SDK wheels for libraries our archive copies (rocm_kpack, bzip2, libdrm and libdrm_amdgpu, elfutils libelf, xz liblzma, numactl libnuma, zstd, zlib): take each text from the exact upstream source version that TheRock commit 9a27442c51d1 (the SDK's `the_rock_commit` in share/therock/therock_manifest.json) builds, put it in the archive's `licenses/` folder beside the bundled ROCm components' files and NOTICES.txt, and link those exact source versions in the release notes. A file the SDK ships wins over ours, so the archive stays correct once the SDK ships the texts. A ROCm/TheRock issue asking the SDK to ship them and an open-source-office follow-up on the two LGPL libraries (libelf, libnuma) are drafted for jeff separately. The porter round that adds the texts follows once the set (versions, files, sha256) is gathered.
+
+## Porting 2026-12-07, round 6 (porter, linux-gfx942, MI300X, ROCm 10.2.0 pip SDK): license texts the SDK does not ship
+
+Fork `release/1.2.10.amd0` 21490ef6 -> bec40a27 (pushed plainly; `advance-head` recorded). One new commit, nothing amended: `bec40a27` "[ROCm] Add license folders the ROCm SDK does not ship to the archive". Applies "Ruling 2026-12-07" to the Linux CLI archive; the wheels bundle no ROCm library and are unchanged; the Windows packaging gets the same input in the Windows round.
+
+### Change (`ci/build_rocm_release.py` only)
+- `cli` takes an optional `--extra-licenses <dir>`. Each subfolder of `<dir>` is copied unchanged (`shutil.copytree`) into the archive's `licenses/`, after NOTICES.txt and the six SDK component folders. The SDK wins: a name already in `licenses/` (copied from the SDK) is skipped, and when the SDK has `share/doc/<name>` that folder is copied instead of ours, so the archive takes the SDK's text once it ships one. Plain files at the top of `<dir>` are ignored. Each copied folder prints `licenses: <name> from <path>`.
+- Documented in the script header (usage line plus a paragraph), which is where the release build is documented (`build-native-artifacts.md` defers to the header). No MOAT path, TheRock commit or ROCm version in the fork.
+
+### Input directory and the `tools/` folder
+`data/rocm-licenses/therock-9a27442c51d1/` also holds `tools/` (the libdrm notice generator and its compiled-file list), which is not a component and which `--extra-licenses` would copy into `licenses/tools/`. This round passed a job-local directory holding copies (`cp -a`) of only the eight component folders; the sha256 check below compares the archive against the checkout itself. **For jeff:** either move `tools/` out of the per-commit folder on `main` (so the release build can pass the folder as is) or keep staging the eight folders; I did not change the trunk.
+
+### Commands (`J` = job dir, `S=$J/moat/projects/catboost-1.2/src`, `VJ` = the 2026-12-04 gfx942 validation job, `R=$($VJ/venv/bin/python -m rocm_sdk path --root)` (rocm 10.2.0 SDK with all 25 device packages), `PATH=$VJ/venv/bin:$PATH`)
+Build tree: `cp -a` of the validation job's `build_rel` (all 25 targets, built from 21490ef6; the delta to bec40a27 is this script only, so the executable is the same source) into `$J/build_rel`; `cli`'s `ninja catboost/app/catboost` reported "no work to do". The validation job's directories were only read.
+```
+python $S/ci/build_rocm_release.py cli --rocm-root $R --build-dir $J/build_rel --out-dir $J/out/noopt
+python $S/ci/build_rocm_release.py cli --rocm-root $R --build-dir $J/build_rel --out-dir $J/out/opt --extra-licenses $J/extra-licenses
+python $S/ci/build_rocm_release.py check --plat-name manylinux_2_38_x86_64 $J/out/opt/<archive> $J/out/noopt/<archive>
+ulimit -c 0; env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=4 /usr/bin/python3 -I $S/ci/build_rocm_release.py smoke --archive $J/out/opt/catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz --work-dir $J/smoke --data-dir $J/ref --reference-test-error $J/ref/ref_gpu1_test_error.tsv
+```
+(`$J/ref` = copy of the validation job's `agent_space/ref`: train/test/pool.cd and `ref_gpu1_test_error.tsv` from the dev build.)
+
+### Results
+| Archive (development artifacts, manylinux_2_38, not uploaded) | Bytes | sha256 |
+|---|---|---|
+| with `--extra-licenses` | 98064664 | 9975329745d944655aa303c2b91a469b866df0c31ee903211bf1fca54fa71a62 |
+| without | 98019678 | e5f927733b157e62022b843ac483aa9c718595f1de8b50659b0cb85ded83b51e |
+
+- Without the option: `tar tzf` list identical to the 21490ef6 validation archive's (35 entries), and all 24 files' sha256 identical to it (extracted and compared).
+- With the option: `licenses/` = NOTICES.txt, amd_comgr, hip, hsa-amd-aqlprofile, rocm-core, rocprofiler-register, rocr (as before) plus bzip2, elfutils, libdrm, numactl, rocm_kpack, xz, zlib, zstd. `comm` against the no-option list: 31 added entries, all under those eight folders, none removed; the other 24 files' sha256 equal the no-option archive's.
+- Byte check: each of the 23 files in the eight archive folders has the same sha256 as `data/rocm-licenses/therock-9a27442c51d1/<component>/<file>` in this checkout, 0 mismatches, and each folder's file list equals the checkout's (e.g. bzip2/LICENSE c6dbbf82..., elfutils/COPYING 8ceb4b9e..., libdrm/NOTICES-from-source-headers.txt ef4ad423..., numactl/LICENSE.LGPL2.1 dc626520..., rocm_kpack/LICENSE e071e8c7..., xz/COPYING.0BSD 0b01625d..., zlib/LICENSE e32ff4e0..., zstd/LICENSE 70552664...).
+- Mapping, every bundled library to a folder present in `licenses/`: librocm_kpack.so.0 -> rocm_kpack; librocm_sysdeps_bz2.so -> bzip2; _drm.so.2 and _drm_amdgpu.so.1 -> libdrm; _elf.so.1 -> elfutils; _liblzma.so.5 -> xz; _numa.so.1 -> numactl; _z.so.1 -> zlib; _zstd.so.1 -> zstd. 9 libraries, 0 unmapped.
+- SDK-wins check (test input with a fake `hip/`, a fake `half/`, a real `zlib/` and a stray file): `hip/` skipped (archive holds the SDK's `hip/LICENSE.md`, no FAKE file), `half/` taken from the SDK's `share/doc/half`, `zlib/` ours, stray file ignored.
+- `check --plat-name manylinux_2_38_x86_64` on both archives: `OK: 2 artifacts meet manylinux_2_38_x86_64`, exit 0.
+- Archive smoke, MI300X: run 0 and run 1 bestTest 0.1337836914, `test_error.tsv` identical between runs and to the dev-build reference; 28 `loaded archive` lines (all 14 ROCm libraries per run from the extract), the rest libc/libdl/libgcc_s/libm/libpthread/librt/libstdc++/ld-linux from the system; `OK`, exit 0. Same numbers as the 21490ef6 validation.
+
+### Gates
+- `jargon.py --port catboost-1.2`: clean (needs a local `mirror-v1.2` branch in a single-branch clone: `git fetch origin +refs/heads/mirror-v1.2:refs/remotes/origin/mirror-v1.2; git branch mirror-v1.2 origin/mirror-v1.2`).
+- `check.py commits`: no finding on bec40a27; it reports five older, already validated commits (c67cef4, ba01aee, 66cd843, 1d7abcc: "Test Plan has no fenced command block"; 0fb5787: "body has no Test Plan"). Pre-existing, not amended (amending would orphan the validated head); the fork pre-push hook accepted the push.
+- `git status --porcelain` in the fork clone: clean.
+
+### Not done this round
+- Windows packaging (`--extra-licenses` for the Windows archive): the Windows round, per the prompt.
+- Wheels, dev build and Python suite: not re-run; the delta is the archive packaging step of the release script, which the wheels and the compiled code do not use.
