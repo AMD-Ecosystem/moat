@@ -207,3 +207,12 @@
 {"kind":"phase","ts":"2026-12-07T18:43:38Z","phase":"compile","seconds":18.283,"exit":0,"cmd":"bash ../w/scripts/cuda_ws.sh be397b6"}
 {"kind":"phase","ts":"2026-12-07T18:43:57Z","phase":"compile","seconds":18.441,"exit":0,"cmd":"bash ../w/scripts/cuda_ws.sh 7e5aea3"}
 {"kind":"phase","ts":"2026-12-07T18:44:15Z","phase":"compile","seconds":18.331,"exit":0,"cmd":"bash ../w/scripts/cuda_ws.sh fc1b103"}
+{"kind":"session","ts":"2026-12-07T18:38:04Z","epoch":1796668684.703132,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-07T18:39:14Z","phase":"compile","seconds":21.232,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/scripts/build_tools.sh"}
+{"kind":"phase","ts":"2026-12-07T18:41:11Z","phase":"compile","seconds":138.312,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/scripts/build_ros2.sh"}
+{"kind":"phase","ts":"2026-12-07T18:41:48Z","phase":"compile","seconds":175.267,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/scripts/build_migraphx.sh"}
+{"kind":"phase","ts":"2026-12-07T18:42:41Z","phase":"compile","seconds":21.188,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/scripts/validate.sh"}
+{"kind":"phase","ts":"2026-12-07T18:48:00Z","phase":"test","seconds":312.675,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/scripts/validate_test.sh"}
+{"kind":"phase","ts":"2026-12-07T18:48:55Z","phase":"test","seconds":6.823,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/census/run.sh /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/census/nout_all.txt /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/census/out"}
+{"kind":"phase","ts":"2026-12-07T18:49:54Z","phase":"test","seconds":43.602,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-102743-val4-autoware-cuda-gfx950-prompt/w/cm/matrix.sh be397b6"}
+{"kind":"session","ts":"2026-12-07T18:55:18Z","epoch":1796669718.311805,"event":"end","platform":"linux-gfx950"}

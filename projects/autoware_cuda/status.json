@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-07T18:40:37Z",
+  "updated_at": "2026-12-07T18:55:18Z",
   "head_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
   "depends_on": [],
   "waivers": {
@@ -20,29 +20,6 @@
     }
   },
   "platforms": {
-    "windows-gfx1151": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-11-11T18:21:33Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "intake"
-    },
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
@@ -72,45 +49,6 @@
         "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
         "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d"
       ]
-    },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d",
-      "failed_sha": null,
-      "started_at": "2026-11-23T19:02:15Z",
-      "completed_at": "2026-12-05T00:33:39Z",
-      "updated_at": "2026-12-05T00:33:39Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator",
-      "state": "completed",
-      "validated_prior": [
-        "992d7034b5396900593126e8f19a1982ae7bc682",
-        "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
-        "fae6f32bb01b8317335e23bdbb150b8741656994",
-        "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae"
-      ],
-      "carry_forward": {
-        "from": "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
-        "to": "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "comments only; both shas built at one path for gfx942/950/1100: device ISA identical, Release lib byte-identical, host diffs only __LINE__ immediates (+1/+2) and build-id",
-        "at": "2026-12-05T00:33:39Z",
-        "host_checked": true
-      }
     },
     "linux-gfx1100": {
       "blocked": false,
@@ -149,6 +87,59 @@
         "at": "2026-12-05T00:33:40Z",
         "host_checked": true
       }
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
+      "failed_sha": null,
+      "started_at": "2026-11-23T19:02:15Z",
+      "completed_at": "2026-12-07T18:55:18Z",
+      "updated_at": "2026-12-07T18:55:18Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "completed",
+      "validated_prior": [
+        "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
+        "fae6f32bb01b8317335e23bdbb150b8741656994",
+        "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
+        "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d"
+      ]
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-11-11T18:21:33Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
     }
   },
   "license_spdx": "Apache-2.0",
@@ -173,6 +164,5 @@
     "since": "2026-12-07T18:02:31Z",
     "at": "2026-12-07T18:08:20Z"
   },
-  "reviewed_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
-  "porting": null
+  "reviewed_sha": "be397b6c2652afc26ba5a29070b31323f1fad126"
 }
