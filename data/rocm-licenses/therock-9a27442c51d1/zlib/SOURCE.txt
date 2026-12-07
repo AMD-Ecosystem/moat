@@ -1,0 +1,5 @@
+zlib 1.3.2, as built for ROCm 10.2.0 by TheRock commit 9a27442c51d1857d642a0990bdd5de19a55226aa.
+Source: https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
+sha256: bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+Build recipe, including any changes TheRock makes to the source before building:
+https://github.com/ROCm/TheRock/tree/9a27442c51d1857d642a0990bdd5de19a55226aa/third-party/sysdeps/common/zlib
