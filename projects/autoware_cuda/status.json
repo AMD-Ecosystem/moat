@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-07T19:02:41Z",
+  "updated_at": "2026-12-07T19:26:30Z",
   "head_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
   "depends_on": [],
   "waivers": {
@@ -156,5 +156,6 @@
     "since": "2026-12-07T18:02:31Z",
     "at": "2026-12-07T18:08:20Z"
   },
-  "reviewed_sha": "be397b6c2652afc26ba5a29070b31323f1fad126"
+  "reviewed_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
+  "review_pr": "https://github.com/AMD-Ecosystem/autoware_cuda/pull/1"
 }
