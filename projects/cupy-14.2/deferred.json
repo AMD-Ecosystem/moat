@@ -13,6 +13,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-05T02:08:03Z",
       "decided": null
+    },
+    {
+      "id": "therock-core-hipcc-no-device-lib",
+      "kind": "rocm-bug-report",
+      "component": "TheRock",
+      "summary": "ROCm 10.2.0 Python packages: rocm-sdk-core ships bin/hipcc and the device library bitcode under lib/llvm/amdgcn/bitcode, but hipcc looks only in <root>/amdgcn/bitcode, which only rocm-sdk-devel provides, so without devel 'hipcc --genco --offload-arch=gfx942 k.hip' fails with 'cannot find ROCm device library' (works with --rocm-device-lib-path=<core>/lib/llvm/amdgcn/bitcode). CuPy works around it in its own hipcc calls; a user's own hipcc command (and CuPy's test_load_hsaco fixture) still hits it. Reproduced on gfx942 in the review 2026-12-07.",
+      "refs": [
+        "projects/cupy-14.2/notes.md#review-2026-12-07-linux-gfx942-reviewer"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-07T23:33:58Z",
+      "decided": null
     }
   ]
 }

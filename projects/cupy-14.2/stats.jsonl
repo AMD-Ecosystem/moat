@@ -45,3 +45,5 @@
 {"kind":"phase","ts":"2026-12-07T22:21:38Z","phase":"compile","seconds":244.603,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-140522-r5-cupy-14-2/moat/agent_space/wheel.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-140522-r5-cupy-14-2/moat/projects/cupy-14.2/src /var/lib/jenkins/fleet/jobs/mi300c-20261207-140522-r5-cupy-14-2/moat/agent_space/out-after 64"}
 {"kind":"phase","ts":"2026-12-07T22:30:17Z","phase":"compile","seconds":225.351,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-140522-r5-cupy-14-2/moat/agent_space/wheel.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-140522-r5-cupy-14-2/moat/projects/cupy-14.2/src /var/lib/jenkins/fleet/jobs/mi300c-20261207-140522-r5-cupy-14-2/moat/agent_space/out-after 96"}
 {"kind":"session","ts":"2026-12-07T23:24:04Z","epoch":1796685844.069872,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T23:29:12Z","epoch":1796686152.354431,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T23:39:55Z","epoch":1796686795.413579,"event":"end","platform":"linux-gfx942"}
