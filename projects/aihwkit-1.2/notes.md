@@ -1249,3 +1249,38 @@ Identical to the 4f95892 validations on gfx1100 and gfx90a.
 cp314 `test_set_hidden_parameters_keeps_extra_state`: not exercisable on cp314 here (one wheel for this host's Python 3.11). On cp311 it passed in both full first-group runs and in 20 extra runs of the whole `test_specific_tiles.py` (10 source build, 10 installed wheel; 45 passed / 3 skipped each), so there is no differing key to record.
 
 CUDA no-regression gate: `cuda-not-validated: no CUDA toolkit on this host`. The 4f95892..a97f4c6 delta touches no compiled source (`.gitignore`, `setup.py`, `src/aihwkit/_rocm_revision.py`, `src/aihwkit/version.py`); the round 6 porter and reviewer showed the CUDA build's egg_info PKG-INFO/requires.txt byte-identical to 4f95892's. BUILD_TEST and RPU_USE_DOUBLE are scoped out by ruling, not findings.
+
+## Validation 2026-12-07 (validator, linux-gfx90a, fleet job, headless)
+
+Head `a97f4c6` on `release/1.2.0.amd0` (round 6: runtime version label). Host MI250X (`gfx90a`, wave64), HIP_VISIBLE_DEVICES=3, host Python 3.11.17. Fresh fork clones: `projects/aihwkit-1.2/src` for the source build, a second clone for the wheel (no shared `_skbuild`). Both clones `status --porcelain` empty after the builds; `jargon.py --port aihwkit-1.2` clean. Verdict: **pass**.
+
+Environment under `$FLEET_VENV/py`, made with `PYTHONPATH` unset: build venv `b311` (uv; `rocm[libraries,devel]==10.2.0`, `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, `scikit-build==0.18.1`, setuptools, wheel, pip, pybind11, cmake 4.x, ninja, mypy, numpy/scipy/requests/protobuf/tqdm/scikit-learn, pytest, parameterized). Clean test venv `t311` from `python3.11 -m venv`.
+
+### Source build (README "Building from source" HIP command, gfx90a), 198 s
+
+Same command as the 2026-12-05 gfx90a validation (`USE_HIP=ON USE_CUDA=0 python setup.py build_ext --inplace -j64 -- -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release -- -j64`), under `utils/timeit.sh aihwkit-1.2 compile`. It wrote `src/aihwkit/_rocm_build.txt` (`10.2`); in-tree `aihwkit.__version__` `1.2.0+rocm10.2.amd0` (the marker-in-tree behavior the round 6 review recorded), `cuda.is_compiled()` True.
+
+### Release wheel through `pip wheel .` (all 25 targets), 515 s
+
+Round 5's recipe: no `USE_HIP`/`USE_CUDA`/`ROCM_PATH`/`VIRTUAL_ENV`/`TORCH_VERSION_SPECIFIER`/`PYTHONPATH` in the environment, every define in `CMAKE_ARGS` (`-DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=$ARCHS -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=... -DOpenBLAS_LIB=.../librocm-openblas.so -DCMAKE_BUILD_TYPE=Release`), `HIPFLAGS="--offload-compress --offload-jobs=16"`, `CMAKE_BUILD_PARALLEL_LEVEL=32`, `python -m pip wheel -v --no-build-isolation --no-deps -w dist .`. `ARCHS` = the 25 `dist_amdgpu_targets` of `$R/share/therock/dist_info.json`; build.ninja carries `--offload-compress --offload-jobs=16` and all 25 `--offload-arch`.
+
+`aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 28193425 bytes, sha256 `4195c2a36cf61d42c1337e9747ed551c4137ab514a27a08624f2596f47fd54ca` (job evidence, not a release asset). METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`; WHEEL `Tag: cp311-cp311-linux_x86_64`; no `Unknown distribution option` in the log. Contents: `aihwkit/_rocm_build.txt` (`10.2`), `aihwkit/_rocm_revision.py` (`REVISION = 0`), one `rpu_base.cpython-311-x86_64-linux-gnu.so` (35.9 MB), no other shared library. `llvm-objdump --offloading`: all 25 targets (gfx1010-1036, gfx1100-1103, gfx1150-1153, gfx1200/1201, gfx1250, gfx908, gfx90a, gfx942, gfx950). NEEDED: libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0, libstdc++/libm/libgcc_s/libc/ld-linux.
+
+### Installed wheel, clean venv, tests from outside the tree
+
+README install method into `t311`: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ 'torch[device-gfx90a]==2.15.0+rocm10.2.0'`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then pytest and parameterized. Resolved aihwkit 1.2.0+rocm10.2.amd0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, rocm / rocm-sdk-core / rocm-sdk-libraries / rocm-sdk-device-gfx90a 10.2.0; `pip check` clean. From `/tmp`, `python -I agent_space/rt_check.py`: aihwkit from `t311/.../site-packages`, **`aihwkit.__version__` `'1.2.0+rocm10.2.amd0'` equals `importlib.metadata.version("aihwkit")`**, `cuda.is_compiled()` True on the MI250X; `/proc/self/maps` shows libamdhip64 and librocm-openblas from `_rocm_sdk_core`, libhipblas/libhiprand/librocrand from `_rocm_sdk_libraries`, libtorch_python from `torch/lib`. `AnalogLinear(4, 3)` (`SingleRPUConfig(ConstantStepDevice())`) on the GPU, forward, `torch.save`/`torch.load` of its state_dict: saved `analog_tile_state["aihwkit_version"]` `'1.2.0+rocm10.2.amd0'`, reload into a fresh layer gives equal weights.
+
+`pytest -q -p no:cacheprovider`, `ulimit -c 0`, under `utils/timeit.sh aihwkit-1.2 test`; source build with `PYTHONPATH=src` from the checkout's `tests/`, wheel from a copy of `tests/` under `/tmp` with no `src/` and no PYTHONPATH:
+
+| Group | Source build | Installed wheel |
+|---|---|---|
+| specific + simulator + bindings | 577 passed, 60 skipped | 577 passed, 60 skipped |
+| torch + inference | 406 passed, 55 skipped | 406 passed, 55 skipped |
+| layers_linear + layers_convolution | 566 passed, 216 skipped | 566 passed, 216 skipped |
+| analog_ctx | 179 passed, 29 skipped, 127 subtests | 179 passed, 29 skipped, 127 subtests |
+
+Identical to the 4f95892 gfx90a validation and to the a97f4c6 gfx1100 validation.
+
+cp314 `test_set_hidden_parameters_keeps_extra_state`: not exercisable on cp314 here (one wheel for this host's Python 3.11). On cp311 it passed in both full first-group runs and in 20 extra runs of the whole `test_specific_tiles.py` (10 source build, 10 installed wheel; 45 passed / 3 skipped each), so there is no differing key to record.
+
+CUDA no-regression gate: not run here (no CUDA toolkit set up in this job); the 4f95892..a97f4c6 delta touches no compiled source (`.gitignore`, `setup.py`, `src/aihwkit/_rocm_revision.py`, `src/aihwkit/version.py`), and the round 6 porter and reviewer showed the CUDA build's egg_info PKG-INFO/requires.txt byte-identical to 4f95892's. BUILD_TEST and RPU_USE_DOUBLE are scoped out by ruling, not findings. Docs: README "Prebuilt ROCm wheels" / "Building from source" and install.rst cover the ROCm build.

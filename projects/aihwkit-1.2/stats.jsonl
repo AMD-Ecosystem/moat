@@ -91,3 +91,9 @@
 {"kind":"phase","ts":"2026-12-07T23:20:35Z","phase":"compile","seconds":1619.435,"exit":0,"cmd":"bash agent_space/wheel_build.sh"}
 {"kind":"phase","ts":"2026-12-07T23:22:30Z","phase":"test","seconds":56.089,"exit":0,"cmd":"bash agent_space/groups.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-144755-val2-aihwkit-1-2/venv/py/t311/bin/python /tmp/aihwkit-val2/tests  whl"}
 {"kind":"session","ts":"2026-12-07T23:24:04Z","epoch":1796685844.052263,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-07T23:30:46Z","epoch":1796686246.990995,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-07T23:35:03Z","phase":"compile","seconds":197.8,"exit":0,"cmd":"bash agent_space/src_build.sh /var/lib/jenkins/fleet/jobs/mi200-20261207-152720-val2-aihwkit-1-2/moat/projects/aihwkit-1.2/src"}
+{"kind":"phase","ts":"2026-12-07T23:41:06Z","phase":"test","seconds":287.988,"exit":0,"cmd":"bash agent_space/tests.sh /var/lib/jenkins/fleet/jobs/mi200-20261207-152720-val2-aihwkit-1-2/venv/py/b311/bin/python /var/lib/jenkins/fleet/jobs/mi200-20261207-152720-val2-aihwkit-1-2/moat/projects/aihwkit-1.2/src src src"}
+{"kind":"phase","ts":"2026-12-07T23:44:53Z","phase":"compile","seconds":515.118,"exit":0,"cmd":"bash agent_space/wheel_build.sh /var/lib/jenkins/fleet/jobs/mi200-20261207-152720-val2-aihwkit-1-2/moat/agent_space/wheelsrc"}
+{"kind":"phase","ts":"2026-12-07T23:53:39Z","phase":"test","seconds":102.125,"exit":0,"cmd":"bash agent_space/tests.sh /var/lib/jenkins/fleet/jobs/mi200-20261207-152720-val2-aihwkit-1-2/venv/py/t311/bin/python /tmp/aihwkit-wt wheel"}
+{"kind":"session","ts":"2026-12-07T23:56:04Z","epoch":1796687764.236672,"event":"end","platform":"linux-gfx90a"}
