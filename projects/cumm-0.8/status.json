@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "screened",
   "adopted_at": "2026-12-07T20:06:27Z",
-  "updated_at": "2026-12-07T20:07:21Z",
+  "updated_at": "2026-12-07T20:28:42Z",
   "head_sha": null,
   "depends_on": [
     "ccimport"
@@ -86,5 +86,11 @@
     "viable": true,
     "summary": "FindDefinition/cumm v0.8.2 release line: release/0.8.2.amd0 on https://github.com/AMD-Ecosystem/cumm, the cumm port replayed onto upstream's v0.8.2, shipped as cumm-rocm102 wheels; ruled 2026-12-07",
     "at": "2026-12-07T20:07:07Z"
+  },
+  "license_clearance": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-07T20:28:42Z",
+    "tier": 3,
+    "note": "Cleared 2026-12-07 (Decision 22), same condition as the cumm clearance of 2026-11-23: the port must not modify the four GPL-3.0-or-later WITH GCC-exception-3.1 files (include/tensorview/core/nvrtc_std.h and core/nvrtc/core.h, limits.h, type_traits.h). A hipRTC path goes in new files under the project's own license. Not a legal opinion."
   }
 }
