@@ -955,3 +955,50 @@ For jeff (release process, not defects in this commit):
 - The skip works by folder name. The sysdeps folder names the script derives from library names (`bz2`, `drm`, `elf`, `liblzma`, `numa`, `z`) differ from the input's (`bzip2`, `libdrm`, `elfutils`, `xz`, `numactl`, `zlib`); only `zstd` and `rocm_kpack` coincide. If a later ROCm ships one of those texts under another name, the archive carries both, the SDK's and ours, with nothing overwritten. Since the input folder is tied to one ROCm build's source versions, a release for a newer ROCm should regather or drop it rather than reuse this one.
 - On Windows the same input would add the Linux sysdeps texts to the ZIP even though the Windows SDK bundles none of those libraries; the Windows round should pass only the folders for what it bundles (as the porter noted, its license set is validated there).
 - Still open from the porter round: `tools/` in the data folder (stage the eight component folders or move `tools/` on main), the container script's `-DPSZ_HIP_EXTRA_LICENSE_DIR=<dir>`, and `2771f97c`'s Test Plan without a fenced block (fixing it rewrites the published release branch).
+
+## Porter 2026-12-07 (linux-gfx942 -- review-passed -> porting -> delta-ported): the ROCm root's license folders win over the extra ones
+
+Answers the precedence defect the mumax3-3.12 review found in the same change ("Review 2026-12-07 (linux-gfx90a, reviewer)" in mumax3-3.12's notes) and that applies here too: `22f53eb7` skipped an extra folder only when its name matched a component folder the script had copied from ROCm, and `hip-bundle-runtime.cmake` derives those names from library names (`bz2`, `drm`, `elf`, `liblzma`, `numa`, `z`) and never looks in `lib/rocm_sysdeps/share/doc`, so an SDK shipping these texts would have lost to our copy (only `zstd` and `rocm_kpack` could ever match). The rule, the same on the three release lines carrying these texts (mumax3-3.12, cuSZ-0.19, catboost-1.2): for each subfolder `<name>` of the extra directory, if the ROCm root has `share/doc/<name>` or `lib/rocm_sysdeps/share/doc/<name>` (where TheRock PR 10387 already installs sysdeps texts in its native packages), the archive gets the SDK's folder and not ours; otherwise ours; a name already present in `licenses/` is never overwritten.
+
+One fork commit on `release/0.19.1.amd0`, pushed `22f53eb7..5a276813` (plain push), `head_sha` = `5a276813`:
+
+- `5a276813` [ROCm] Prefer the ROCm root's license folders over the extra ones. `cmake/hip-bundle-runtime.cmake`: the extra-folder loop now skips a non-directory or a name already in `licenses/`, otherwise copies `${PSZ_ROCM_ROOT}/share/doc/<name>` or `${PSZ_ROCM_ROOT}/lib/rocm_sysdeps/share/doc/<name>` (first that exists) and else ours; the `_rocm_licenses` list it replaced is removed. Header comment and a comment over the block state the rule; `README.md` sentence rewritten to the same rule; commit body says the same. `cmake/hip.cmake` unchanged. No input: unchanged behavior.
+
+### Environment
+
+MI300X (gfx942), `HIP_VISIBLE_DEVICES=6` (dispatcher pin), `ulimit -c 0` on every GPU run. `$FLEET_VENV/bin/python -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ 'rocm[libraries,devel]==10.2.0'` (venv held 10.1.0), `rocm-sdk init`; `R=$(rocm-sdk path --root)` = `<venv>/_rocm_sdk_devel`, `.info/version` 10.2.0, `the_rock_commit` `9a27442c51d1857d642a0990bdd5de19a55226aa`, amdclang 24.0.0, cmake 3.31.6. The 10.2.0 root has `lib/rocm_sysdeps/share/doc/{expat,mpfr}` and no `share/doc/<name>` or `lib/rocm_sysdeps/share/doc/<name>` for any of the eight input names (checked by `ls -d`).
+
+### Build
+
+```bash
+# <job>/work/build.sh <src> <build> <rocm-root> [args]
+cmake -S <src> -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP \
+  -DCMAKE_C_COMPILER=$R/bin/amdclang -DCMAKE_CXX_COMPILER=$R/bin/amdclang++ -DCMAKE_HIP_COMPILER=$R/bin/amdclang++ \
+  -DCMAKE_PREFIX_PATH=$R -DCMAKE_HIP_FLAGS=--offload-compress \
+  -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=OFF -DPSZ_HIP_BUNDLE_RUNTIME=ON -DCMAKE_INSTALL_LIBDIR=lib [args]
+cmake --build <build> -j48
+# bhead = src at 5a276813, bprev = clone at 22f53eb7, both -DPSZ_HIP_ALL_TARGETS=ON (25 targets from dist_info.json), lc 1cac09c9
+# bfake = src at 5a276813 against a fake ROCm root, -DCMAKE_HIP_ARCHITECTURES=gfx942
+# input <job>/work/extra = the eight component folders cp -a'd from data/rocm-licenses/therock-9a27442c51d1/ (tools/ left out, as before)
+cmake --build bprev --target package                                  # prev-noinput
+cmake --build bhead --target package                                  # head-noinput
+cmake bhead -DPSZ_HIP_EXTRA_LICENSE_DIR=<job>/work/extra && cmake --build bhead --target package   # head-input
+cmake bprev -DPSZ_HIP_EXTRA_LICENSE_DIR=<job>/work/extra && cmake --build bprev --target package   # prev-input
+```
+
+All trees 148/148, 0 errors. Archives (host builds, not release assets): `prev-noinput` 57,014,048 bytes `42b68c57...45e7`; `head-noinput` 56,998,432 bytes `b11df47a...9e61`; `head-input` 57,031,052 bytes sha256 `52c7ad7dd5878ff3ef6d5ea6e729a463f6460f2c355cf4afe5b78263222d1087`.
+
+### Results
+
+- **Fake ROCm root** (`<job>/work/fakeroot` = `cp -al $R`, plus `share/doc/zlib/LICENSE.sdk` and `lib/rocm_sysdeps/share/doc/bzip2/COPYING.sdk`; input = the eight folders plus `hip/FAKE` and a top-level file; `cmake --install bfake --prefix <job>/work/pfake`): 13 libraries bundled; `licenses/zlib` and `licenses/bzip2` are the fake root's folders (`diff -r` identical: only `LICENSE.sdk` / `COPYING.sdk`, none of our files merged in); `elfutils`, `libdrm`, `numactl`, `rocm_kpack`, `xz`, `zstd` are ours (`diff -r` identical to the input); `licenses/hip` is ROCm's (`LICENSE.md` only, no `FAKE`); the top-level file is not copied. A first attempt with a symlink-farm root bundled nothing, because the libraries' toolchain rpath and `realpath` led back to the real SDK; the hardlink copy, with bfake rebuilt against it, was needed for a meaningful test.
+- **Without the input the archive lists the same files as before**: `find . -type f -o -type l | sort` over the extracts of `prev-noinput` (22f53eb7) and `head-noinput` (5a276813): identical, 115 entries each.
+- **With the real input the eight folders are unchanged**: `head-input` 138 entries, exactly 23 more than `head-noinput`, none removed; its file list is identical to `prev-input` (22f53eb7 with the same input). `licenses/` = `NOTICES.txt amd_comgr bzip2 elfutils hip hipcub libdrm numactl rocm_kpack rocprim rocprofiler-register rocr rocthrust xz zlib zstd`. The 23 files' sha256 list (`find <eight> -type f | sort | xargs sha256sum`) is identical for the data folder, `head-input` and `prev-input` (e.g. `bzip2/LICENSE` `c6dbbf82...38a3`, `elfutils/COPYING` `8ceb4b9e...b903`, `zlib/LICENSE` `e32ff4e0...45a2`, `zstd/LICENSE` `70552664...d8`). Every other file has the same sha256 in `head-noinput` and `head-input`. The install warning for the 9 bundled names with no ROCm `share/doc` folder is unchanged.
+- `ctest --test-dir bhead -R hip_bundle_reinstall` (input set, two installs into one prefix): 1/1 passed; its `licenses/` holds the same 16 entries.
+- **Archive smoke** (`head-input.tar.xz` extracted into an empty directory; 1M-point `sin(0.001*i)` f32, sha256 `211728a1...a201a`; `env -i HOME=$HOME HIP_VISIBLE_DEVICES=6 PATH=/usr/bin:/bin`, no hipcc/amdclang/rocminfo on that PATH, empty LD_LIBRARY_PATH; `ulimit -c 0`): `cusz -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000` rc 0 (210,712 bytes); `cusz -x -i sine.f32.cusza --compare sine.f32` rc 0 -> **`[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`**, identical to earlier runs. `LD_DEBUG=libs` over both runs: 31 distinct inits, 23 from the extract, the other 8 glibc/libstdc++/libgcc_s from `/lib/x86_64-linux-gnu` and `/lib64/ld-linux-x86-64.so.2`; none from any ROCm tree or the venv.
+- Gates: `jargon.py --port cuSZ-0.19` clean; `prose.py` clean on the commit body and the README sentence; `git -C projects/cuSZ-0.19/src status --porcelain` empty; `check.py commits jargon forks`: jargon ok, forks ok, commits flags only the pre-existing `2771f97c` (Test Plan without fenced block, needs a history rewrite, left for jeff); `5a276813` title 66 characters with `[ROCm]`, AI disclosure, fenced Test Plan, no trailer.
+- Not run: psz wheel (no `py_ext` change), full ctest (install logic only; `hip_bundle_reinstall` covers it), nvcc compile (the file is used only under `PSZ_HIP_BUNDLE_RUNTIME` from `cmake/hip.cmake`, which CUDA builds never include), Windows.
+
+### For jeff
+
+- Still open from the earlier round: `tools/` inside `data/rocm-licenses/therock-9a27442c51d1/` (stage the eight folders, as here, or move `tools/` out on main), the container script's `-DPSZ_HIP_EXTRA_LICENSE_DIR=<dir>`, and `2771f97c`'s Test Plan.
+- On Windows, `lib/rocm_sysdeps/share/doc` under the ROCm root is checked the same way; the Windows round validates its own license set.
