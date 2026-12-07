@@ -148,10 +148,10 @@ def upstream_visible_branch(obj):
 # person's `/moat approve` on the in-fork review PR leads to a tag and a freeze
 # instead of an upstream publish (`upstream.py --finish-release`).
 DELIVERY_MODES = ("fork-release",)
-# `release/1.14.0.amd0` -> version 1.14.0, revision 0 -> tag v1.14.0+rocm.0. The
+# `release/1.14.0.amd0` -> version 1.14.0, revision 0 -> tag v1.14.0-amd0. The
 # format is per project (set-delivery --tag-format) because naming is the release
 # owner's call; the default is the convention the first release lines were given.
-DEFAULT_RELEASE_TAG_FORMAT = "v{version}+rocm.{rev}"
+DEFAULT_RELEASE_TAG_FORMAT = "v{version}-amd{rev}"
 _RELEASE_BRANCH_RE = re.compile(r"(\d+(?:\.\d+)*)\.amd(\d+)$")
 _TAG_FIELDS = ("version", "rev", "name", "branch")
 
@@ -3153,9 +3153,9 @@ def release_sync_tag(name, obj, upstream_sha):
     """(tag, version, rev) for an approved sync round on a delivered release line.
 
     The version is upstream's newest version tag (`v1.14.1`, `1.14.1`) whose commit
-    the round absorbed, so a patch release becomes `v1.14.1+rocm.0` under the
+    the round absorbed, so a patch release becomes `v1.14.1-amd0` under the
     default format; a sync that brings no new upstream version bumps the revision
-    instead (`v1.14.0+rocm.1`). Read from upstream's tags in the scratch repo, so it
+    instead (`v1.14.0-amd1`). Read from upstream's tags in the scratch repo, so it
     holds on any host; falls back to the line's current version when upstream tags
     nothing in reach."""
     rel = obj.get("release") or {}
