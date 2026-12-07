@@ -543,3 +543,50 @@ A job-local CUDA toolkit from NVIDIA's runfile (`--silent --toolkit --toolkitpat
 ## Ruling 2026-12-07: license texts the ROCm SDK does not ship
 
 jeff ruled option (a) on the license texts missing from the ROCm 10.2.0 SDK wheels for libraries our archive copies (rocm_kpack, bzip2, libdrm and libdrm_amdgpu, elfutils libelf, xz liblzma, numactl libnuma, zstd, zlib): take each text from the exact upstream source version that TheRock commit 9a27442c51d1 (the SDK's `the_rock_commit` in share/therock/therock_manifest.json) builds, put it in the archive's `licenses/` folder beside the bundled ROCm components' files and NOTICES.txt, and link those exact source versions in the release notes. A file the SDK ships wins over ours, so the archive stays correct once the SDK ships the texts. A ROCm/TheRock issue asking the SDK to ship them and an open-source-office follow-up on the two LGPL libraries (libelf, libnuma) are drafted for jeff separately. The porter round that adds the texts follows once the set (versions, files, sha256) is gathered.
+
+## Porter round 2026-12-07 (linux-gfx90a, porter): extra license texts in the Linux archive
+
+Implements "Ruling 2026-12-07" for Linux, by jeff's request (the Windows script gets the same input in the Windows round). Host: AMD Instinct MI250X / MI250 (gfx90a:sramecc+:xnack-, wave64), Ubuntu 24.04, gcc 13, Go 1.22.12 (job-local go.dev tarball, sha256 `4fa4f869...`, `GOTOOLCHAIN=local`), `HIP_VISIBLE_DEVICES=1`, everything under `ulimit -c 0`. ROCm 10.2.0 installed into the job venv (`"$FLEET_VENV/bin/pip" install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-all]==10.2.0"`, exit 0; `.info/version` 10.2.0, HIP 7.17; `share/therock/therock_manifest.json` `the_rock_commit` = `9a27442c51d1857d642a0990bdd5de19a55226aa`, the key of `data/rocm-licenses/therock-9a27442c51d1/`).
+
+Fork `release/3.12.amd0` head now `783fab15` (pushed, fast-forward from `fbeec870`): `[ROCm] Release scripts: add license texts the ROCm root lacks`. Files: `deploy/deploy_linux_hip.bash` (+15), `README.md` (one sentence in the release-archive paragraph of "Build for AMD GPUs", where the release build is documented). No compiled source, image or Windows change. No MOAT path, TheRock commit or ROCm version in the fork.
+
+### Change
+
+`ROCM_EXTRA_LICENSES` (optional, environment variable like `REGENERATE`): after the SDK's `share/doc/<c>` folders and NOTICES.txt are copied, each subfolder of that directory is copied with `cp -R` into `licenses/<name>` unless `licenses/<name>` already exists (the SDK's folder wins). Files at the top of the directory are ignored; a value that is not a directory stops the build with `[ERROR] ROCM_EXTRA_LICENSES: ... is not a directory`. Unset or empty: nothing changes. Header comment and README describe it.
+
+Release build input: the data directory also holds `tools/` (the libdrm notice generator and its file list) and `MANIFEST.md`. The file is skipped, but `tools/` is a folder and would be copied as `licenses/tools/` if the data directory were passed as it is. This round passed a staged copy holding only the eight component folders (`for c in bzip2 elfutils libdrm numactl rocm_kpack xz zlib zstd; do cp -R data/rocm-licenses/therock-9a27442c51d1/$c <dir>/; done`). Question for jeff: the release build should either stage the eight folders like this or `tools/` should move out of the per-component directory on main (for example to `data/rocm-licenses/tools/`), so the data directory itself can be passed.
+
+### Builds at 783fab15 (ROCm 10.2.0)
+
+```
+cd deploy && ./deploy_linux_hip.bash                                   # rocm-sdk path --root (job venv); each build about 21 s
+cd deploy && ROCM_EXTRA_LICENSES=<staged dir> ./deploy_linux_hip.bash
+tar -tzf build/mumax3.12+rocm10.2.amd0_linux.tar.gz | sort
+```
+
+- Baseline built first at `fbeec870` with the same SDK: 101 entries. Without the input at `783fab15`: the same 101 entries (`diff` empty). Archive 193,397,426 bytes, sha256 `2d9e560fd708ce4dbdced1f97352a6b5e51d3ef0d1477dee8bea0e0e92e5de14`.
+- With the input: `mumax3.12+rocm10.2.amd0_linux.tar.gz`, 193,441,178 bytes, sha256 `c6bd571f674dd856eac071a1e9e57b3b6654619fbff1890d2ce743a4d60ca316`; listing = baseline + 31 entries, all under `licenses/` (8 folders, 23 files). `licenses/` now holds `NOTICES.txt amd_comgr bzip2 elfutils hip hipfft hiprand libdrm numactl rocfft rocm-core rocm_kpack rocprofiler-register rocr rocrand xz zlib zstd`. None of the eight names collides with an SDK folder in 10.2.0.
+- sha256 of each copied file equals the checkout's (23/23, 0 mismatches), and each folder's file list equals the checkout's. Values (the license texts match MANIFEST.md): bzip2 LICENSE `c6dbbf82...`; elfutils COPYING `8ceb4b9e...`, COPYING-GPLV2 `8177f975...`, COPYING-LGPLV3 `da7eabb7...`, EXCERPT `c0f4e1de...`; libdrm NOTICES-from-source-headers.txt `ef4ad423...`; numactl LICENSE.LGPL2.1 `dc626520...`, README.md `56ea0c5b...`; rocm_kpack LICENSE `e071e8c7...`; xz COPYING `616a3ad2...`, COPYING.0BSD `0b01625d...`; zlib LICENSE `e32ff4e0...`; zstd LICENSE `70552664...`, COPYING `f9c375a1...`, EXCERPT `49ea9487...`; SOURCE.txt bzip2 `fca73575...`, elfutils `46c4ab30...`, libdrm `513f5931...`, numactl `e54d8969...`, rocm_kpack `1547a602...`, xz `efa6d8bf...`, zlib `9af7a9cd...`, zstd `05b71a4a...`.
+- Library to folder (every `librocm_sysdeps_*` and `librocm_kpack` in the archive): `lib/librocm_kpack.so.0` rocm_kpack; `lib/rocm_sysdeps/lib/librocm_sysdeps_bz2.so` bzip2, `_drm.so.2` and `_drm_amdgpu.so.1` libdrm, `_elf.so.1` elfutils, `_liblzma.so.5` xz, `_numa.so.1` numactl, `_z.so.1` zlib, `_zstd.so.1` zstd. Nine libraries, eight folders, none unmapped; no other sysdeps library (MANIFEST finding 4) is bundled.
+- Precedence: input with `hip/FAKE` and `zlib/`: `licenses/zlib/` added, `licenses/hip/` stays the SDK's (no FAKE). Nonexistent directory: exit 1 with the error line above.
+- Fork tree clean after every build (`git status --porcelain` empty).
+
+### Archive smoke (clean extract of the archive with the input, GPU 1)
+
+```
+tar -xzf mumax3.12+rocm10.2.amd0_linux.tar.gz -C <empty dir>
+cd <copies of the three scripts> && env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=1 ROCM_KPACK_DEBUG=1 <extract>/mumax3 -paranoid=false -cache "" -http "" -o <out> <script>.mx3
+```
+
+Boot `mumax 3.12 [linux_amd64 go1.22.12(gc) HIP-7.17]`, `commit hash: 783fab15`, `HIP Driver 7.17, arch=gfx90a:sramecc+:xnack-, using generic amdgcnspirv image`. standardproblem4 exit 0, 6/6 OK, 11.6 s, first block (0.96696639, 0.12527972, 0), final m = (-0.98461187, 0.12604629, 0.04326890); standardproblem5 exit 0, 3/3 OK, 11.2 s, (-0.23488347, -0.09453280, 0.02296199); rk4temperature exit 0, 3/3 OK, 3.1 s, `kpack: opened and cached archive: <extract>/.kpack/rand_lib_gfx90a.kpack`. Same values as the `fbeec870` gates to within 1e-6.
+
+### Gates
+
+- `python3 utils/jargon.py --port mumax3-3.12`: clean. `utils/prose.py` on the commit body: clean.
+- `python3 utils/check.py commits`: one line, `mumax3-3.12 4190e7f: Test Plan has no fenced command block`. Pre-existing, not this round: `4190e7f2` is the cherry-pick of the dev line's `a76378a3`, whose Test Plan is an indented block. It is validated on both Linux platforms and below every later commit, so it cannot be amended without rewriting the release branch; the new commit passes. Raise at the release squash, if there is one.
+
+### Still owed
+
+- Windows: `deploy_windows_hip.ps1` gets the same input in the Windows round, with the Windows-specific gap from MANIFEST finding 3 (`rocm_sysdeps_va*.dll`, `vaon12_drv_video.dll` if bundled; static bzip2/zlib/zstd/liblzma).
+- Review of this delta, then linux-gfx90a and linux-gfx1100 revalidation at `783fab15` (packaging-only delta; the compiled tree is unchanged).
+- CUDA compile check: unaffected, `deploy/` and README only.

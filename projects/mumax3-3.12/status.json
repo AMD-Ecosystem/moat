@@ -6,10 +6,10 @@
   "fork_default_branch": "mirror-v3.12",
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
-  "stage": "porting",
+  "stage": "delta-ported",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-07T21:22:54Z",
-  "head_sha": "fbeec870607fcf74afd050825e69c91a3d62a61c",
+  "updated_at": "2026-12-07T21:33:55Z",
+  "head_sha": "783fab15b30fb88eff4f733aa140281286b2d4bd",
   "depends_on": [],
   "waivers": {},
   "platforms": {
@@ -70,7 +70,7 @@
       "failed_sha": null,
       "started_at": "2026-12-05T05:52:45Z",
       "completed_at": "2026-12-05T10:37:30Z",
-      "updated_at": "2026-12-07T21:22:54Z",
+      "updated_at": "2026-12-07T21:33:55Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -137,13 +137,9 @@
   },
   "porting_released": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-05T09:54:23Z",
-    "at": "2026-12-05T09:56:58Z"
+    "since": "2026-12-07T21:22:54Z",
+    "at": "2026-12-07T21:33:55Z"
   },
   "reviewed_sha": "fbeec870607fcf74afd050825e69c91a3d62a61c",
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-07T21:22:54Z",
-    "holder": "4979922f8bf8"
-  }
+  "porting": null
 }
