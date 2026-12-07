@@ -890,3 +890,50 @@ Verdict: no CUDA-path regression at `432fe960`. Configure, compile and link matc
 ## Ruling 2026-12-07: license texts the ROCm SDK does not ship
 
 jeff ruled option (a) on the license texts missing from the ROCm 10.2.0 SDK wheels for libraries our archive copies (rocm_kpack, bzip2, libdrm and libdrm_amdgpu, elfutils libelf, xz liblzma, numactl libnuma, zstd, zlib): take each text from the exact upstream source version that TheRock commit 9a27442c51d1 (the SDK's `the_rock_commit` in share/therock/therock_manifest.json) builds, put it in the archive's `licenses/` folder beside the bundled ROCm components' files and NOTICES.txt, and link those exact source versions in the release notes. A file the SDK ships wins over ours, so the archive stays correct once the SDK ships the texts. A ROCm/TheRock issue asking the SDK to ship them and an open-source-office follow-up on the two LGPL libraries (libelf, libnuma) are drafted for jeff separately. The porter round that adds the texts follows once the set (versions, files, sha256) is gathered.
+
+## Porter 2026-12-07 (linux-gfx942 -- review-passed -> porting -> delta-ported): extra license folders in the SDK archive
+
+Answers "Ruling 2026-12-07: license texts the ROCm SDK does not ship". One fork commit on `release/0.19.1.amd0`, pushed `432fe960..22f53eb7` (plain push), `head_sha` = `22f53eb7`:
+
+- `22f53eb7` [ROCm] Add a directory of extra license folders to the bundled install. `cmake/hip.cmake`: new cache variable `PSZ_HIP_EXTRA_LICENSE_DIR` (PATH, default empty), passed into the install script as `PSZ_EXTRA_LICENSE_DIR`. `cmake/hip-bundle-runtime.cmake`: records which component folders it copied from the ROCm installation's `share/doc`, then copies every subfolder of the directory into `licenses/` with `file(COPY)` (unchanged), skipping a folder whose name matches one ROCm supplied in this install; plain files at the directory's top level are ignored. No input: no change. `README.md`: one sentence after the package-target sentence, in the paragraph that documents the release archives. No MOAT path, TheRock commit or ROCm version in the fork. The psz wheel is untouched. Windows: the script is shared, so the variable already reaches the Windows install, but nothing was run there; the Windows round validates it and its license set.
+
+### Environment
+
+MI300X (gfx942), `HIP_VISIBLE_DEVICES=6` (dispatcher pin), `ulimit -c 0` on every GPU run. ROCm 10.2.0 pip SDK installed into the job venv (`$FLEET_VENV/bin/python -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ 'rocm[libraries,devel]==10.2.0'`, then `rocm-sdk init`; the venv held 10.1.0, upgraded in place; the fleet guard refuses pip into any other new venv). `R=$($FLEET_VENV/bin/rocm-sdk path --root)` = `<venv>/_rocm_sdk_devel`, `.info/version` 10.2.0, `the_rock_commit` `9a27442c51d1857d642a0990bdd5de19a55226aa` (matches the data folder), amdclang 24.0.0, cmake 3.31.6. The 10.1.0 `rocm-sdk-device-*` packages still listed by pip belong to the image environment the job venv links to (pip: "No files were found to uninstall"); no device package is used by this build.
+
+### Build (release configuration, two trees)
+
+```bash
+# <job>/work/build.sh <src> <build> [args]: the container recipe's SDK configure plus BUILD_TESTING=ON
+cmake -S <src> -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP \
+  -DCMAKE_C_COMPILER=$R/bin/amdclang -DCMAKE_CXX_COMPILER=$R/bin/amdclang++ -DCMAKE_HIP_COMPILER=$R/bin/amdclang++ \
+  -DCMAKE_PREFIX_PATH=$R -DPSZ_HIP_ALL_TARGETS=ON -DCMAKE_HIP_FLAGS=--offload-compress \
+  -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=OFF -DPSZ_HIP_BUNDLE_RUNTIME=ON -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build <build> -j48
+# trees: bhead = projects/cuSZ-0.19/src at 22f53eb7, bbase = a clone at 432fe960 (lc 1cac09c9 in both)
+cmake --build bbase --target package                     # -> base.tar.xz
+cmake --build bhead --target package                     # no input -> head-noinput.tar.xz
+# input: the eight component folders copied (cp -a) from data/rocm-licenses/therock-9a27442c51d1/ into <job>/work/extra
+cmake bhead -DPSZ_HIP_EXTRA_LICENSE_DIR=<job>/work/extra && cmake --build bhead --target package   # -> head-input.tar.xz
+```
+
+- Both trees: 25 GPU targets from `dist_info.json`, 148/148, 0 errors; `Package target writes cusz-0.19.1+rocm10.2.amd0-linux-x86_64.tar.xz`. Reconfiguring with the input recompiled nothing.
+- Archives (host builds, not release assets): `base.tar.xz` 56,969,912 bytes sha256 `f2684add...0acc`; `head-noinput.tar.xz` 56,984,136 bytes sha256 `c65a4163...4777`; `head-input.tar.xz` 57,015,336 bytes sha256 `b290af87df250b7a801e9e1d1495a7cd111232fac7cf9626165c23048fef2852`.
+- The install still warns for the 9 bundled names ROCm ships no `share/doc` folder for (`rocm_kpack`, `bz2`, `drm`, `drm_amdgpu`, `elf`, `liblzma`, `numa`, `z`, `zstd`), with or without the input; the warning text is unchanged.
+
+### Results
+
+- **Without the input the archive lists the same files as before**: `find . -type f -o -type l | sort` over the extracts of `base` (432fe960) and `head-noinput` (22f53eb7) is identical, 115 entries each.
+- **With the input**: 138 entries, exactly the 23 files of the eight folders added. `licenses/` = `NOTICES.txt`, `amd_comgr`, `hip`, `hipcub`, `rocprim`, `rocprofiler-register`, `rocr`, `rocthrust` (unchanged) plus `bzip2`, `elfutils`, `libdrm`, `numactl`, `rocm_kpack`, `xz`, `zlib`, `zstd`. Every other file in the extract (binaries, libraries, headers, CMake files, `LICENSE`, `LICENSE-LC`, the ROCm license folders, `NOTICES.txt`) has the same sha256 in `head-noinput` and `head-input`.
+- **Every bundled sysdeps/kpack library maps to a folder**: `lib/librocm_kpack.so.0` -> `rocm_kpack`; `lib/rocm_sysdeps/lib/librocm_sysdeps_bz2.so` -> `bzip2`; `_drm.so.2`, `_drm_amdgpu.so.1` -> `libdrm`; `_elf.so.1` -> `elfutils`; `_liblzma.so.5` -> `xz`; `_numa.so.1` -> `numactl`; `_z.so.1` -> `zlib`; `_zstd.so.1` -> `zstd`. These nine are all the `librocm_sysdeps_*`/`librocm_kpack*` files in the archive.
+- **Byte for byte**: each folder's file set equals the checkout folder's, and all 23 files have the checkout's sha256 (23 checked, 0 mismatched), e.g. `bzip2/LICENSE` `c6dbbf82...38a3`, `elfutils/COPYING` `8ceb4b9e...b903`, `libdrm/NOTICES-from-source-headers.txt` `ef4ad423...6da2`, `numactl/LICENSE.LGPL2.1` `dc626520...e551`, `rocm_kpack/LICENSE` `e071e8c7...84c3`, `xz/COPYING.0BSD` `0b01625d...f1`, `zlib/LICENSE` `e32ff4e0...45a2`, `zstd/LICENSE` `70552664...d8`, the values MANIFEST.md lists.
+- **ROCm wins**: `cmake --install bhead --prefix <job>/work/pfake` with an input holding `hip/FAKE`, `rocr/FAKE`, `newcomp/X` and a top-level file: `licenses/hip` and `licenses/rocr` are ROCm's (`diff -r` against the no-input extract: identical, no `FAKE`), `newcomp/` copied, the top-level file not copied.
+- `ctest --test-dir bhead -R hip_bundle_reinstall` with the input set (two installs into one prefix): passed; its prefix's `licenses/` holds the same 16 entries.
+- **Archive smoke** (`head-input.tar.xz` extracted into an empty directory; same 1M-point `sin(0.001*i)` f32, sha256 `211728a1...a201a`; `env -i HOME=$HOME HIP_VISIBLE_DEVICES=6 PATH=/usr/bin:/bin`, no hipcc/amdclang/rocminfo there, no LD_LIBRARY_PATH; `ulimit -c 0`): `cusz -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000` rc 0 (archive 210,712 bytes); `cusz -x -i sine.f32.cusza --compare sine.f32` rc 0 -> **`[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`**, identical to every earlier run. `LD_DEBUG=libs` over both runs: 31 distinct inits, 23 from the extract (cuSZ, the 5 ROCm libraries, the 8 sysdeps), the other 8 `libc`, `libdl`, `libgcc_s`, `libm`, `libpthread`, `librt`, `libstdc++` from `/lib/x86_64-linux-gnu` and `ld-linux-x86-64.so.2`; none from any ROCm tree or the venv.
+- Gates: `python3 utils/jargon.py --port cuSZ-0.19` clean; commit body through `utils/prose.py` clean; `git -C projects/cuSZ-0.19/src status --porcelain` clean; `python3 utils/check.py commits jargon forks`: jargon ok, forks ok, commits reports only `2771f97c` ("Test Plan has no fenced command block"), the branch's first commit from 2026-12-04, already pushed and reviewed; `22f53eb7` passes. Fixing `2771f97c` needs a history rewrite of the published release branch, so it is left for jeff (a squash at release time would also clear it).
+- Not run: the psz wheel (no change to `py_ext`), the full ctest (only CMake install logic changed; `hip_bundle_reinstall` covers it), the nvcc compile (the change is under `PSZ_HIP_BUNDLE_RUNTIME`, inside `cmake/hip.cmake`, which CUDA builds never include).
+
+### For jeff
+
+- The data folder `data/rocm-licenses/therock-9a27442c51d1/` also holds `tools/` (the libdrm notice generator and its file list) beside the eight component folders. Passed as `PSZ_HIP_EXTRA_LICENSE_DIR` as it stands, it lands in the archive as `licenses/tools/` (checked: `cmake --install` with the raw folder gives 17 entries, `tools` among them). The archives above were built from a staging directory holding only the eight folders, copied unchanged. Either the release build stages the eight folders (as here), or `tools/` moves out of the component folder on `main` (for example to `data/rocm-licenses/tools/`), after which the folder can be passed directly. MANIFEST.md is a file and is ignored either way.
+- The container release script (`cusz_build.sh` above) needs `-DPSZ_HIP_EXTRA_LICENSE_DIR=<dir>` on its SDK configure line, with `<dir>` mounted into the container.
