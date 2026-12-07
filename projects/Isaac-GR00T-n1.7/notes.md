@@ -577,3 +577,25 @@ The new lock records no sha256 for any of the 43 packages from `stable.repo.amd.
 ## Rewrite 4 pushed (2026-12-07)
 
 The fourth review's one finding (README.md:107 still named ROCm 7.0 / Python 3.10) was fixed on the primary: 239ab93 re-made as 10c15fd with `git commit-tree` (same parent 07fc5d0, author and author date kept, message unchanged, which the fix makes true); `git diff --numstat 239ab93 10c15fd` is `1 1 README.md`, the line now reading "AMD GPUs on ROCm 10.2 with Python 3.12". Jeff force-pushed `release/n1.7.amd0` 239ab93 -> 10c15fd with his own script (`--force-with-lease` on 239ab93). Head advanced and set `ported`.
+
+## Review 2026-12-07 (fifth round: rewrite 4, reviewer, linux-gfx942, headless fleet job)
+
+Delta review of `release/n1.7.amd0` at `10c15fd` against `239ab93` (the fourth review's head), with the pr-review skill. One independent child agent fact-checked every claim and re-ran the commands. I re-read the line and the files it describes myself. No GPU used (`HIP_VISIBLE_DEVICES=5` left as dispatched), nothing pushed to the fork, no project code run, nothing installed; MOAT tools ran with `$FLEET_VENV/bin` first on PATH. **Verdict: review passed.** No finding.
+
+Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --no-checkout https://github.com/AMD-Ecosystem/Isaac-GR00T src`, fetch `release/n1.7.amd0` (-> 10c15fd), `mirror-n1.7` (-> 23ace64) and 239ab93.
+
+- `10c15fd`'s parent is `07fc5d0`, and its author name, email and raw date (`1796431966 +0000`) equal 239ab93's. Only the committer line differs. `git log --oneline 23ace64..10c15fd` gives the same seven commits below the tip as at 239ab93.
+- `git diff --numstat 239ab93 10c15fd` -> `1 1 README.md`; hunk `@@ -107 +107 @@`; "AMD GPUs on ROCm 7.0 with Python 3.10" -> "AMD GPUs on ROCm 10.2 with Python 3.12", rest of the line byte-identical.
+- The line matches what is locked. `scripts/deployment/rocm/pyproject.toml:17` has `requires-python = ">=3.12,<3.13"`, and `:31` pins `torch==2.15.0+rocm10.2.0`. `uv.lock` has `requires-python = "==3.12.*"`, torch `2.15.0+rocm10.2.0` and triton `3.9.0+git0a6e13e6.rocm10.2.0` from AMD's index. `docker/Dockerfile.rocm:19` is `FROM rocm/dev-ubuntu-24.04:10.2.0-full` with `python3.12{,-venv,-dev}`, and the README's AMD section (`README.md:218-220`) says "ROCm 10.2", "PyTorch 2.15.0 for ROCm 10.2, Python 3.12".
+- Message: the body is byte-identical to 239ab93's except one extra trailing empty line, which `git log` and GitHub strip. "The READMEs and CLAUDE.md name the new versions." is now true: `git diff 07fc5d0 10c15fd` updates `README.md` (107, the AMD summary and body, flash-attn's "ROCm 10.2 toolkit"), `CLAUDE.md`, `docker/README.md` and `scripts/deployment/README.md`. "The repo-root manifest and lock and every CUDA file are unchanged.": `git diff --stat 23ace64 10c15fd -- pyproject.toml uv.lock docker/Dockerfile scripts/deployment/{dgpu,spark,thor,orin}` is empty. The extras, index, torchcodec and Docker paragraphs match the files.
+- No stale AMD stack anywhere. `git grep -n -i -E 'rocm ?7|rocm7|torch 2\.10|2\.10\.0|torchcodec.*0\.10|whl/rocm|triton-rocm|dev-ubuntu-22\.04' 10c15fd -- ':!*uv.lock'` hits only CUDA-platform files identical to 23ace64 (root `pyproject.toml`, orin/spark/thor manifests, `activate_orin.sh`, `orin/install_deps.sh`, `trt_model_forward.py`, `scripts/deployment/README.md:260`). The ROCm `uv.lock` has no `rocm7|whl/rocm|triton-rocm|2\.10\.0`. Every `3\.10` hit in a file that mentions ROCm or AMD is about dGPU/Orin, is upstream text, or is `matplotlib==3.10.1`; none pairs AMD with Python 3.10.
+- With local-only branches `mirror-n1.7` -> 23ace64 and `release/n1.7.amd0` -> 10c15fd in the clone: `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `python3 utils/moatlib.py audit-commits Isaac-GR00T-n1.7` -> `OK: fork commit messages conform (1 local clone(s) judged)`.
+
+### Observations (not findings)
+
+- `10c15fd`'s raw message ends in `\n\n` (239ab93's in `\n`), an artifact of `git commit-tree` without cleanup. Invisible in `git log` and on GitHub.
+- The port's added files carry non-ASCII from upstream's house style, not from this delta: em-dashes in `CLAUDE.md` (two added lines), the header comments of `scripts/activate_rocm.sh`, `scripts/deployment/rocm/install_deps.sh` and `scripts/deployment/rocm/pyproject.toml`, and box-drawing rule lines in `install_deps.sh`. The matching CUDA files at 23ace64 (`dgpu/install_deps.sh:2`, `CLAUDE.md:1,8,75-78`) use the same characters. Earlier reviews passed them. See question 1.
+
+### Questions for jeff
+
+1. Non-ASCII in the port's new comments (observation above). AGENTS.md asks for ASCII in new comments and also asks the port to match the project's style; these lines copy the CUDA siblings character for character. Recommendation: leave them. They mirror upstream's own files, and changing them now would mean a fifth rewrite and re-review for no behavior change.
