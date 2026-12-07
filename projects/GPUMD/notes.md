@@ -2675,3 +2675,23 @@ Python for pytest: `agent_space/torch312_venv` (pytest 9.2.0) with `PYTHONPATH=a
 
 ### Gates
 CUDA: the tree equals upstream 59c620a8 (no fork delta); not re-run here. Integrity: `git status --porcelain --untracked-files=no` empty. `jargon.py --port GPUMD` clean.
+
+## CUDA compile check (nvcc 12.8) at bd6ca061 (sync round 3b)
+
+2026-12-07, helper on the mi355 fleet host (CUDA 12.8 toolkit, nvcc V12.8.93, gcc 13.3; no NVIDIA GPU, compile and link only; nothing run on any GPU), requested by jeff. Fresh clone of the fork, `moat-port` at **bd6ca061206c3d1ea6ef4267198ee58806687ce7** (= `origin/moat-port` and tag `rocm-20261207`). `git diff --stat 59c620a8 bd6ca061` is empty (0 bytes of diff; both commits have tree `6329d173`), and 59c620a8 is an ancestor of upstream `brucefan1983/GPUMD` master, so the tree is upstream's and no comparison tree was built.
+
+Recipe: as in the earlier entries (upstream's unmodified `src/makefile`, `nvcc -std=c++14 -O3 -arch=sm_60 -Xcompiler="<makefile WARN_FLAGS>" -I./`), job count capped at 16. Upstream's makefile between 91287ce2 and 59c620a8 replaced the `tb` target with `nesk`, so default `all` is now `gpumd nep nesk`:
+
+    export PATH=/usr/local/cuda-12.8/bin:$PATH
+    utils/timeit.sh GPUMD compile -- make -C <clone>/src -j16 -O       # bd6ca061, 48 s
+
+| | bd6ca061 |
+|---|---|
+| make rc | 0 |
+| nvcc invocations (compile / link) | 236 / 3 |
+| executables | `gpumd` 31782704 B, `nep` 6652744 B, `nesk` 1555560 B |
+| nvcc errors | 0 |
+| nvcc warnings | 239, all `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` (one per invocation, `-arch=sm_60`) |
+| host compiler warnings (makefile's -Wall -Wextra set) | none |
+
+`git -C <clone> status --porcelain`: only untracked build output. PASS: at bd6ca061 the CUDA path builds with nvcc 12.8 with no error and no diagnostic beyond the per-invocation sm_60 deprecation note, as in every earlier entry. No platform states changed; nothing pushed to the fork.
