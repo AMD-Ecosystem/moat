@@ -7,7 +7,7 @@
   "priority": 5.508,
   "ext_type": "make",
   "adopted_at": "2026-05-29T23:57:04Z",
-  "updated_at": "2026-12-07T17:53:12Z",
+  "updated_at": "2026-12-07T17:59:13Z",
   "head_sha": "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
   "waivers": {},
   "license_clearance": {
@@ -244,10 +244,10 @@
   "review_pr": "https://github.com/AMD-Ecosystem/GPUMD/pull/1",
   "pr_approval": {
     "approved_by": "jeffdaily",
-    "at": "2026-11-10T21:22:46Z",
-    "head_sha": "d3658389dafad6735c8fa83aac86693ad49a0ed0",
-    "content_sha256": "f2bc0222525492c8c24c80c4ae1f014170856acbe8b2c4dc279128f864564eb6",
-    "review_pr": "https://github.com/AMD-Ecosystem/GPUMD/pull/1"
+    "at": "2026-12-07T17:57:55Z",
+    "head_sha": "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
+    "content_sha256": "c17adf7e7af70190e7d9f5dc034fe326172310cb76141535c1842261d3aa3102",
+    "review_pr": "https://github.com/AMD-Ecosystem/GPUMD/pull/2"
   },
   "pr_url": "https://github.com/brucefan1983/GPUMD/pull/1888",
   "pr_number": 1888,
