@@ -599,3 +599,56 @@ Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --no-checkout https://github.com/AMD-Eco
 ### Questions for jeff
 
 1. Non-ASCII in the port's new comments (observation above). AGENTS.md asks for ASCII in new comments and also asks the port to match the project's style; these lines copy the CUDA siblings character for character. Recommendation: leave them. They mirror upstream's own files, and changing them now would mean a fifth rewrite and re-review for no behavior change.
+
+## Validation 2026-12-07 (validator, linux-gfx942, headless fleet job)
+
+Full validation of `release/n1.7.amd0` at `10c15fd` (the head the fifth review passed), real `nvidia/Cosmos-Reason2-2B` backbone. **Verdict: completed.** Every GPU test passes except four that are environment limits jeff ruled on beforehand (fine-tune memory on the 24 GiB partition, LIBERO EGL and SimplerEnv Vulkan rendering on Instinct). No port defect found. Nothing pushed to the fork; no lock taken.
+
+### Setup
+
+- Host: one CPX partition of an MI300X (`gfx942:sramecc+:xnack-`, 24.00 GiB, device name "AMD Instinct MI300X"), `HIP_VISIBLE_DEVICES=3` as dispatched, Ubuntu 24.04, no `/opt/rocm`, no root.
+- Fork: `GIT_LFS_SKIP_SMUDGE=1 git clone -b release/n1.7.amd0 https://github.com/AMD-Ecosystem/Isaac-GR00T src` -> `10c15fd`; `git lfs pull` (git-lfs 3.6.1 release binary in the job dir) for `demo_data/` (55 MB).
+- System deps without root, as in earlier rounds: private `APT_CONFIG` (lists/cache in the job dir, `Dir::State::status /var/lib/dpkg/status`), `apt-get install --download-only --no-install-recommends ffmpeg libaio-dev libegl1 libegl-mesa0 libgl1-mesa-dri mesa-vulkan-drivers libglu1-mesa libgl1 libglx-mesa0 libgles2 libvulkan1` (129 debs), `dpkg-deb -x` into `<job>/root`, `LD_LIBRARY_PATH=<job>/root/usr/lib/x86_64-linux-gnu:<job>/root/usr/lib/x86_64-linux-gnu/pulseaudio` (the second entry because libpulse finds `libpulsecommon-16.1.so` by an absolute RUNPATH; without it torchcodec's FFmpeg 6 load fails, an artifact of the extraction). A job-local `dpkg` stand-in answers `-s` with 0, so the installer's apt step was skipped and again not exercised; a job-local `sudo` stand-in prints and skips (the LIBERO/SimplerEnv README blocks call `sudo apt`). `__EGL_VENDOR_LIBRARY_FILENAMES` -> extracted `50_mesa.json`, `LIBGL_DRIVERS_PATH` -> extracted `dri/`.
+- Install exactly as the README documents, from the fork root: `bash scripts/deployment/rocm/install_deps.sh` (default `.venv` in the checkout, inside the job dir; `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `HF_HOME`, `TEST_CACHE_PATH`, inductor/triton caches all under the job dir). Log: `found gfx942` via KFD topology, `Installed 154 packages`, editable gr00t. Then `source .venv/bin/activate; source scripts/activate_rocm.sh`.
+- Stack: Python 3.12.3 (uv chose the system 3.12), `torch 2.15.0+rocm10.2.0` (HIP 7.17.26434), torchvision 0.29.2+rocm10.2.0, transformers 4.57.3, torchcodec 0.13.0+cpu, deepspeed 0.17.6, SDPA attention (flash-attn opt-in not built: no ROCm toolkit on the host). venv 9.7 GB. torch was still `2.15.0+rocm10.2.0` after every run (`UV_NO_SYNC` holds).
+- Every run: `unshare -r -m` with `/tmp` bind-mounted from `<job>/privtmp` (SO100/DROID/LIBERO write fixed `/tmp` paths), `ulimit -c 0`, `timeout -k 30 <T>`, `HF_TOKEN` exported from the token file inside the runner only (`grep -F` of the token over every log and these notes: 0 files). Wrapped in `utils/timeit.sh Isaac-GR00T-n1.7 compile|test`.
+
+### Results (`python -m pytest <file> -v -rA -s --timeout=<T>` from the fork root)
+
+| Test | Result | Wall |
+|---|---|---|
+| non-GPU suite: `tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600` | **254 passed, 29 deselected**, 0 skipped | 32.4 s |
+| `tests/gr00t/policy/test_gr00t_policy_gpu.py` + `tests/gr00t/utils/test_torchcodec_import.py` | **8 passed** (7 + 1) | 59.8 s |
+| `tests/getting_started/test_finetune_new_embodiment_md.py` | **2 passed** (`test_open_loop_eval` GPU, `test_modality_config_block` non-GPU); open-loop MSE 327.45, MAE 13.83 (no threshold) | 80.9 s |
+| `tests/scripts/deployment/test_standalone_inference.py` | **12 passed** (libero, droid, simplerenv_fractal, simplerenv_bridge x 3) | 176.2 s |
+| `tests/examples/test_droid.py` | **3 passed** | 107.4 s |
+| `tests/examples/test_so100.py` | **1 passed** (conversion from scratch in the sub-project's own env, fine-tune `train_loss` 1.3330, open-loop MSE 249.88, MAE 13.38) | 151.4 s |
+| `tests/gr00t/experiment/test_experiment_run.py` | **1 failed: OOM, environment limit** (below) | 24.6 s |
+| `tests/examples/test_libero.py` | **1 failed: EGL on Instinct, environment gap** (below) | 254.7 s |
+| `tests/examples/test_simplerenv.py` | **2 failed: Vulkan on Instinct, environment gap** (below) | 20.2 s |
+
+GPU-marked tests (`-m gpu --collect-only`: 29): **25 passed, 4 failed, 0 skipped**; the 4 are environment limits, 0 are port defects. `test_trt_pipeline.py` is not collected (module-level `import tensorrt`; TensorRT is out of scope on ROCm, as the README says).
+
+- Experiment, `test_experiment_run_single_gpu` (trains the DiT with `load_bf16=False`, AdamW): `torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 18.00 MiB. GPU 0 has a total capacity of 24.00 GiB of which 0 bytes is free. Of the allocated memory 21.81 GiB is allocated by PyTorch, and 837.50 MiB is reserved by PyTorch but unallocated.`, in `torch/optim/adam.py:179` (step). The tf32 guard fired first (`UserWarning: tf32 is not supported on this GPU; training without it.`). The README asks for 40 GB+ to fine-tune; this is the CPX partition's 24 GiB, not the port. A temporary copy of the test with only `config.model.tune_diffusion_model = False` (line 116) **passed** in 35.1 s (1 step, checkpoint saved, `train_loss` 1.3406) and was deleted afterwards. The README fine-tunes inside the DROID, SO100 and LIBERO tests (DiT trainable, `--skip_weight_loading`) fit and ran.
+- LIBERO: dataset prep (61.4 s), the 2-step fine-tune (37.7 s), LIBERO repo prep (77.2 s) and the sim venv install all succeed; `setup_libero.sh`'s sanity `env.reset()` then fails: `radeonsi: error: can't create a graphics context on a compute chip`, `OpenGL.raw.EGL._errors.EGLError: EGLError(err = EGL_BAD_ALLOC, baseOperation = eglCreateContext)` from robosuite `renderers/context/egl_context.py:136`. The README's Instinct line describes exactly this. The test again orphaned its model server (`run_gr00t_server.py --model-path /tmp/libero_spatial/checkpoint-2 ... --port 5552`, started outside its `try/finally`); killed by hand before the next run.
+- SimplerEnv, first run with no Vulkan ICD visible (the extracted ICD JSONs name `/usr/lib/...`): SAPIEN logs `Vulkan is incompatible with your driver` and the setup step segfaults (rc 139). Rerun with `VK_ICD_FILENAMES` pointing at job-local copies of `lvp_icd.json` and `radeon_icd.json` (library paths rewritten to the extracted files), which is what an installed `mesa-vulkan-drivers` provides: both tests fail in `setup_SimplerEnv.sh`'s sanity `gym.make(...)` with `RuntimeError: vk::PhysicalDevice::createDeviceUnique: ErrorExtensionNotPresent` (lavapipe lacks `VK_KHR_external_semaphore_fd`; RADV has no device on gfx942), before any server or backbone loads. That is the README's Instinct line; the table counts the rerun.
+
+### Benchmark
+
+`python scripts/deployment/benchmark_inference.py --model-path <job>/g00t-cache/models/GR00T-N1.7-LIBERO/libero_10 --dataset-path demo_data/libero_demo` (README invocation; real libero_10 checkpoint and backbone, 4 denoising steps, action horizon 40, default iterations/warmup). The device is labeled "Instinct" this time.
+
+| Mode | E2E median | Data | Backbone | Action head | Freq |
+|---|---|---|---|---|---|
+| PyTorch eager | 119.1 ms (mean 119.0 +- 0.4) | 5.47 ms | 34.55 ms | 79.04 ms | 8.4 Hz |
+| torch.compile max-autotune | 70.7 ms (mean 70.8 +- 0.3) | 5.47 ms | 35.99 ms | 29.24 ms | 14.2 Hz |
+
+Speedup 1.69x E2E, 2.70x action head. "Prepared rewrite 3" measured 112.8 / 72.9 ms on the same partition and stack.
+
+### Gates
+
+- Integrity: `git -C projects/Isaac-GR00T-n1.7/src status --porcelain` empty at `10c15fd` after restoring `demo_data/droid_sample/meta/stats.json` (rewritten by `test_droid.py`, upstream behavior) and deleting the untracked `=2.1.1` (`setup_SimplerEnv.sh`'s unquoted `json-numpy>=2.1.1`) and `examples/LIBERO/libero_spatial_no_noops_1.0.0_lerobot` (LIBERO test dataset).
+- `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `python3 utils/moatlib.py audit-commits Isaac-GR00T-n1.7` -> `OK: fork commit messages conform (1 local clone(s) judged)`.
+- Docs: the README's "AMD GPUs (ROCm)" install block, `scripts/deployment/README.md` AMD section and `docker/README.md` document the ROCm build where the CUDA builds are documented; the install above followed them verbatim.
+- CUDA no-regression: the port has no CUDA source; `git diff --stat mirror-n1.7 10c15fd -- pyproject.toml uv.lock docker/Dockerfile scripts/deployment/dgpu scripts/deployment/spark scripts/deployment/thor scripts/deployment/orin` is empty (root manifest, lock and every CUDA file identical to the tag); the tf32 guard passes `tf32=True` through when `is_torch_tf32_available()`. No nvcc compile applies (`cuda-not-validated: no CUDA code in the project`).
+- Release wheel: none, per jeff's Decision 16 (the release is the tagged branch plus the ROCm installer and lock), so the installer path above is the release artifact tested.
+- Not validated (unchanged): `docker/Dockerfile.rocm` (no Docker on fleet jobs), the flash-attn opt-in (no ROCm toolkit), multi-GPU fine-tune (one GPU pinned), LIBERO/SimplerEnv rendering (needs a Radeon host).

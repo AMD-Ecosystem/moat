@@ -8,7 +8,7 @@
   "ext_type": "python-pytorch",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-07T18:32:48Z",
+  "updated_at": "2026-12-07T19:31:30Z",
   "head_sha": "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
   "depends_on": [
     "flash-attention"
@@ -24,11 +24,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
       "failed_sha": null,
       "started_at": "2026-12-04T16:57:20Z",
-      "completed_at": null,
-      "updated_at": "2026-12-07T18:32:48Z",
+      "completed_at": "2026-12-07T19:31:30Z",
+      "updated_at": "2026-12-07T19:31:30Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -42,7 +42,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer"
+      "last_agent": "validator",
+      "state": "completed"
     },
     "windows-gfx1151": {
       "blocked": false,
