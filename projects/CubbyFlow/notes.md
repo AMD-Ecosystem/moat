@@ -2283,3 +2283,38 @@ Results:
 - `CUDASPHSim.exe -f 5` (scratch dir): exit 0, 13824 particles, 0 non-finite in all 5 frames; mean z 0.25000, 0.23641, 0.21858, 0.20843, 0.20536 (identical to the expected values).
 - `UnitTests.exe` (CPU): 847/847 PASS in 171 suites.
 - Integrity: `git -C projects/CubbyFlow/src status --porcelain` shows only untracked build output. `python utils/jargon.py --port CubbyFlow` clean. CUDA gate runs separately on another host.
+
+## CUDA compile check 2026-12-04 (nvcc 12.8, compile and link only): fix-round head d2075133
+
+PASS at `d2075133886528e28ae01d6fd1f943a466c0758a` (`moat-fix-145`), checked against upstream main `aac2e6ac21e6affaa46856eb434c95e6bca4a04a` with the same recipe, so any difference is the port's. Run 2026-12-07 on the mi355 fleet host: nvcc 12.8 (V12.8.93) from `/usr/local/cuda-12.8`, host gcc 13.3, CMake 3.31.6, Ninja; no NVIDIA GPU, nothing was run. No platform state was changed; nothing pushed. Fresh fork clone and two worktrees (`cf-port` at d2075133, `cf-up` at aac2e6ac), and a fresh vcpkg clone (085a2c3559, `bootstrap-vcpkg.sh -disableMetrics`) with its binary cache pointed at a new empty directory, all in the job's agent_space; nothing installed into shared paths.
+
+Delta 7ee932ca..d2075133 checked here: eight `Sources/Core/CUDA/*.cu` files (PCISPHSolver2/3 and ParticleSystemData2/3 member init order, PointHashGridSearcher2/3 and SPHSystemData2/3 unused locals or member), `Tests/ManualTests/CMakeLists.txt` (`_USE_MATH_DEFINES` under WIN32, not reached on Linux), `Libraries/cnpy` overlay (new `fix-const-char-overload.patch`), plus `Builds/CMake/CompileOptions.cmake` (two HIP-only `-Wno-*` flags dropped, inside `if (USE_HIP)`, so not reached by the CUDA configure) and `Documents/Install.md`.
+
+Recipe: identical to the 2026-11-30 entry, per tree, upstream first, then port, `-j16`:
+
+```
+export VCPKG_ROOT=<job>/agent_space/vcpkg VCPKG_MAX_CONCURRENCY=16 VCPKG_DEFAULT_BINARY_CACHE=<job>/agent_space/vcpkg-cache
+export PATH=/usr/local/cuda-12.8/bin:$PATH
+cmake -B build-cuda -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_CUDA=ON \
+  -DCUDA_TOOLKIT_ROOT_DIR=/usr/local/cuda-12.8 \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc \
+  -DCMAKE_CUDA_ARCHITECTURES=80 -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON
+cmake --build build-cuda -j16 --target CubbyFlow CUDATests CUDASPHSim -- -v
+cmake --build build-cuda -j16      # extra: every default target
+```
+
+(`utils/timeit.sh CubbyFlow compile -- bash agent_space/scripts/build_cuda.sh <tree> <log>` for the first two steps, `utils/timeit.sh CubbyFlow compile -- cmake --build <tree>/build-cuda -j16` for the third.)
+
+cnpy was rebuilt from source for the port, with the new patch: upstream tree `cnpy package ABI 7628f790...`, "Building cnpy", applied `fix-size-t-accumulate.patch` only; port tree `cnpy package ABI 2b882a07...`, "Building cnpy", applied `fix-size-t-accumulate.patch` and `fix-const-char-overload.patch` (the other 25 packages restored from the upstream tree's fresh binary cache).
+
+| | port d2075133 | upstream aac2e6ac |
+|---|---|---|
+| CubbyFlow, CUDATests, CUDASPHSim | 184/184 steps, exit 0 | 184/184 steps, exit 0 |
+| NVCC device objects (`*_generated_*.cu.o`) | 21 (incl. all 8 changed `.cu`) | 21 |
+| nvcc flags (FindCUDA `.cu.o.Release.cmake`) | `-gencode;arch=compute_75,code=sm_75 --std=c++17 -Wno-deprecated-gpu-targets -m64` | identical (`diff` empty) |
+| warnings / errors | 2 / 0 | 2 / 0 |
+| full default build (all 14 executables incl. UnitTests, ManualTests) | exit 0, 0 further warnings | exit 0, 0 further warnings |
+
+The two warnings are the known upstream gcc `-Wattributes` "declared with greater visibility than the type of its field" from the host pass of `CUDAParticleSystemData3Tests.cu` and `CUDAPointHashGridSearcher3Tests.cu`, at `CUDAPointHashGridSearcher3.hpp:65` on the port and `:61` upstream, the same lines as at 7ee932ca. HipCxx23Shim is not reached in the CUDA configure (0 mentions in the port's `CMakeConfigureLog.yaml`). Fork worktree after the builds: `git status --porcelain` shows only untracked `build-cuda/`.
+
+Verdict: the CUDA path builds with nvcc the same way on the port as on upstream main; the round adds no nvcc or host-compiler error or warning.
