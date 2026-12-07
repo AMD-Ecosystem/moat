@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:29:59Z",
-  "updated_at": "2026-12-07T22:10:38Z",
+  "updated_at": "2026-12-07T22:14:20Z",
   "head_sha": "f0904defe41e0daf2dcf0258d3827fe73869254e",
   "depends_on": [],
   "waivers": {},
@@ -16,11 +16,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "21490ef6b1aaef855c4be12e302c5f44f87f58f6",
+      "validated_sha": "f0904defe41e0daf2dcf0258d3827fe73869254e",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:04Z",
-      "completed_at": "2026-12-05T08:25:42Z",
-      "updated_at": "2026-12-07T22:10:38Z",
+      "completed_at": "2026-12-07T22:14:19Z",
+      "updated_at": "2026-12-07T22:14:19Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -35,7 +35,19 @@
         "last_session_at": null
       },
       "last_agent": "reviewer",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "21490ef6b1aaef855c4be12e302c5f44f87f58f6"
+      ],
+      "carry_forward": {
+        "from": "21490ef6b1aaef855c4be12e302c5f44f87f58f6",
+        "to": "f0904defe41e0daf2dcf0258d3827fe73869254e",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Delta only ci/build_rocm_release.py cli license copy; nothing compiled changes. No-input archive: all 24 files same sha256 as 21490ef6; f0904def smoke passed on gfx942.",
+        "at": "2026-12-07T22:14:19Z",
+        "host_checked": true
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
@@ -63,11 +75,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "21490ef6b1aaef855c4be12e302c5f44f87f58f6",
+      "validated_sha": "f0904defe41e0daf2dcf0258d3827fe73869254e",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-05T08:07:18Z",
-      "updated_at": "2026-12-05T08:07:18Z",
+      "completed_at": "2026-12-07T22:14:20Z",
+      "updated_at": "2026-12-07T22:14:20Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -82,7 +94,19 @@
         "last_session_at": null
       },
       "last_agent": "planner",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "21490ef6b1aaef855c4be12e302c5f44f87f58f6"
+      ],
+      "carry_forward": {
+        "from": "21490ef6b1aaef855c4be12e302c5f44f87f58f6",
+        "to": "f0904defe41e0daf2dcf0258d3827fe73869254e",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Delta only ci/build_rocm_release.py cli license copy; nothing compiled changes. No-input archive: all 24 files same sha256 as 21490ef6; f0904def smoke passed on gfx942.",
+        "at": "2026-12-07T22:14:20Z",
+        "host_checked": true
+      }
     }
   },
   "delivery": {
