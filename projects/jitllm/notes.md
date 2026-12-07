@@ -944,6 +944,8 @@ Requested by Jeff Daily: fix findings 2, 3, 4 and 5 of Review 2026-12-04 as new 
 
 ### Pending, not touched in this round (Jeff's rulings)
 
+Update at the end of the round: Jeff's rulings of 2026-12-07 on Q1 (squash at PR prep) and Q2 (Gemma 4 Q4_0 on HIP matches CUDA, a5be95ed dropped) landed on the project branch at 21:08Z and 21:14Z, after this round started; see the two "Ruling 2026-12-07" sections. They send finding 1 to the next porter round and settle finding 6 by the squash, so nothing below was acted on here. The bullets record the state as this round found it; Q3, Q4 and Q5 remain open. The 606cf501 comment on the a5be95ed withholding goes when the next round drops the withholding.
+
 - Finding 1: the Gemma 4 Q4_0 native-library default on HIP (`NativeLibrarySupport.defaultFor` / `losesPrepacking`), and the a5be95ed withholding of Gemma 4's packed Q4_0 path on HIP. The H100 run shows CUDA's packed path misses Gemma4Q4_0ParityAccelTest too (6.28% / 0.0151), which bears on the withholding; the code is unchanged. Only the comment and the docs sentence that presented the 7.0% miss as HIP's alone were corrected (finding 2, commit 606cf501).
 - Finding 6: the round-3 commit bodies' Test Plans and claims. Not corrected in any new body; Q1 (squash at PR prep) may settle it.
 - Questions Q1-Q5 of Review 2026-12-04 (history rewrite; Gemma 4 Q4_0 native default; the session-layer bug upstream; test-debt fixes in or out of the port; the two unguarded upstream kernels): unruled.
