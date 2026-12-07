@@ -124,3 +124,4 @@
 {"kind":"phase","ts":"2026-12-07T21:58:51Z","phase":"test","seconds":32.507,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/work/runtests.sh nongpu"}
 {"kind":"phase","ts":"2026-12-07T22:01:12Z","phase":"test","seconds":134.294,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/work/runtests.sh gpu"}
 {"kind":"session","ts":"2026-12-07T22:02:30Z","epoch":1796680950.953886,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-07T22:53:24Z","epoch":1796684004.503964,"event":"start","platform":"linux-gfx942"}

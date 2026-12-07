@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-n1.7",
   "priority": 0.0,
   "ext_type": "python-pytorch",
-  "stage": "reviewing",
+  "stage": "changes-requested",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-07T22:53:24Z",
+  "updated_at": "2026-12-07T22:58:06Z",
   "head_sha": "4d99350ce7f85c3f7a282d6f04e2cbadee40757e",
   "depends_on": [
     "flash-attention"
@@ -28,7 +28,7 @@
       "failed_sha": null,
       "started_at": "2026-12-04T16:57:20Z",
       "completed_at": "2026-12-07T21:47:13Z",
-      "updated_at": "2026-12-07T22:53:24Z",
+      "updated_at": "2026-12-07T22:58:06Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -165,13 +165,9 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-07T21:15:59Z",
-    "at": "2026-12-07T21:18:47Z"
+    "since": "2026-12-07T22:53:24Z",
+    "at": "2026-12-07T22:58:06Z"
   },
   "reviewed_sha": "c73550cd84f94992a1cb04169c1626a269641ab8",
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-07T22:53:24Z",
-    "holder": "c2666c9452da"
-  }
+  "porting": null
 }
