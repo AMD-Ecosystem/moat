@@ -653,3 +653,62 @@ Speedup 1.69x E2E, 2.70x action head. "Prepared rewrite 3" measured 112.8 / 72.9
 - Release wheel: none, per jeff's Decision 16 (the release is the tagged branch plus the ROCm installer and lock), so the installer path above is the release artifact tested.
 - Not validated (unchanged): `docker/Dockerfile.rocm` (no Docker on fleet jobs), the flash-attn opt-in (no ROCm toolkit), multi-GPU fine-tune (one GPU pinned), LIBERO/SimplerEnv rendering (needs a Radeon host).
 - Disk: the full GPU run needs about 300 GB of job-local space, so a validator should check `df` before it starts. The test helpers' model cache was 113 GB (GR00T-N1.7-LIBERO, -SimplerEnv-Bridge and -SimplerEnv-Fractal are 34 GB each, -3B and -DROID 6.5 GB each), plus 18 GB HF cache, 22 GB test uv cache and 3.1 GB datasets. The private `/tmp` reached 92 GB (four fine-tune output dirs of 23 GB each: `droid_finetune`, `libero_spatial`, `so100`, `so100_finetune`). Add the 9.7 GB ROCm venv and the 4.6 GB benchmark `HF_HOME`. All of it was deleted at the end of the job (`/` back to 431 GB free).
+## Validation 2026-12-07 (validator, linux-gfx1100, headless fleet job)
+
+Validator run for jeff on a Radeon Pro W7800 48GB (gfx1100, wave32 gate), `HIP_VISIBLE_DEVICES=2` as dispatched (HIP device 0 = PCI 0000:23:00.0, 44.98 GiB visible to torch). Fork `release/n1.7.amd0` cloned into `projects/Isaac-GR00T-n1.7/src` at `10c15fd` (head_sha), `mirror-n1.7` = 23ace64; nothing pushed to the fork, no source edits. **Verdict: completed.** 28 of 29 GPU tests pass with the real `nvidia/Cosmos-Reason2-2B` backbone, LIBERO and SimplerEnv included in the count, and so does the non-GPU suite. The one failure (LIBERO) is upstream dependency drift in a file the port does not touch, and it would fail the same way on CUDA. Rendering works on this Radeon both ways: Mesa EGL (radeonsi) and SAPIEN on Vulkan (RADV).
+
+### Install (as the README documents)
+
+- `bash scripts/deployment/rocm/install_deps.sh` from the fork root (default `.venv` in the checkout, which is inside the job directory), then `source .venv/bin/activate` and `source scripts/activate_rocm.sh`. `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `XDG_CACHE_HOME`, `TEST_CACHE_PATH` and `HF_HOME` pointed into the job directory. The installer detected `gfx1100` from the KFD topology on its own (no `GPU_ARCHS`), created the venv from the image's CPython 3.12.3, and installed 155 packages plus editable gr00t (download about 2.1 GB; `.venv` 7.8 GB). `rc=0`.
+- apt step not exercised: the image has `ffmpeg` (6.1.1) but not `libaio-dev`, so the installer would run `sudo apt-get install ffmpeg libaio-dev`. A job-local `dpkg` stand-in answered `-s` with 0 instead (no sudo on fleet jobs). Nothing in the runs below needed libaio (deepspeed's async I/O op is never built). A host that runs the installer as documented needs sudo for that one package.
+- Stack: Python 3.12.3, `torch 2.15.0+rocm10.2.0` (HIP 7.17.26434), torchvision 0.29.2+rocm10.2.0, torchcodec 0.13.0+cpu, transformers 4.57.3, deepspeed 0.17.6, uv 0.12.23. Device name "AMD Radeon Pro W7800 48GB", gcnArchName `gfx1100`. SDPA attention (flash-attn opt-in is CK-only and refuses gfx1100, by design).
+- Mesa: the image already has `libegl1`, `libegl-mesa0`, `libgl1-mesa-dri`, `mesa-vulkan-drivers` (25.2.8), `libegl1-mesa-dev`, `libglu1-mesa` (the README's and the sim READMEs' packages). EGL lists 4 radeonsi devices plus the software device; Vulkan lists 4 RADV NAVI31 devices plus llvmpipe.
+- `HF_TOKEN` was exported from the token file inside the runner shell only; `grep -F -f <token file>` over every log and these notes finds nothing.
+- Private `/tmp`: not possible here. `unshare -r -m` is refused (`cannot change root filesystem propagation: Permission denied`; with `--propagation unchanged` every `mount` is refused), so the tests used the real `/tmp`. None of their fixed paths (`/tmp/so100`, `/tmp/so100_finetune`, `/tmp/droid_finetune`, `/tmp/libero_spatial`, `/tmp/open_loop_eval`) existed before the run, and all were deleted afterwards (about 92 GB of checkpoints).
+- The sim tests ran with `HOME=<job>/work/home`, because `setup_libero.sh` deletes and rewrites `$HOME/.libero`. The LIBERO run had `MUJOCO_EGL_DEVICE_ID=1`: EGL device 1 is `/dev/dri/renderD130` = PCI 23:00.0, the pinned GPU. SAPIEN's Vulkan picked device 0 on its own, which is also PCI bus 0x23 (svulkan2 info log), so all rendering ran on the pinned card. The sim READMEs' `sudo apt install libegl1-mesa-dev libglu1-mesa` hit a job-local `sudo` stub that prints and skips; both packages are already installed.
+
+### Results at 10c15fd (gfx1100, real backbone)
+
+Every command ran from the fork root after the install lines, with `ulimit -c 0` and `timeout`: `python -m pytest <file> -v -rA -s --timeout=<T>`.
+
+| Test | Result | Wall |
+|---|---|---|
+| non-GPU suite (`tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600`) | **254 passed, 29 deselected**, 0 failed/skipped; torch still 2.15.0+rocm10.2.0 afterwards | 43 s |
+| `tests/gr00t/policy/test_gr00t_policy_gpu.py` + `tests/gr00t/utils/test_torchcodec_import.py` | **8 passed** (7 + 1) | 160 s |
+| `tests/gr00t/experiment/test_experiment_run.py` | **1 passed** (DiT trainable as written; tf32 warning fired; `train_loss` 1.3384) | 59 s |
+| `tests/getting_started/test_finetune_new_embodiment_md.py` | **2 passed** (`train_loss` 1.2607; open-loop MSE 343.11, MAE 13.97, no threshold) | 104 s |
+| `tests/scripts/deployment/test_standalone_inference.py` | **12 passed** (libero, droid, simplerenv_fractal, simplerenv_bridge x 3) | 897 s (checkpoint downloads) |
+| `tests/examples/test_droid.py` | **3 passed** (`train_loss` 1.3796) | 221 s |
+| `tests/examples/test_so100.py` | **1 passed** (conversion, fine-tune `train_loss` 1.3331, open-loop MSE 184.89, MAE 11.17) | 207 s |
+| `tests/examples/test_libero.py` | **1 failed**: upstream MuJoCo drift, not rendering, not the port (below) | 384 s |
+| `tests/examples/test_simplerenv.py` | **2 passed**, fractal and bridge, **rollout included** (`has_rt_core_gpu()` True on gfx1100; the test asserts `results:` and `success rate:` in the rollout output; 1 episode, 2 steps) | 497 s |
+
+Total GPU-marked tests: 29 collected, **28 passed, 1 failed, 0 skipped**. No skips anywhere.
+
+- The fine-tune test that OOMed on the 24 GiB gfx942 partition passes here unmodified: 48 GB is enough, as the README's 40 GB+ says.
+- Benchmark, run as a README user (no test env vars): `python scripts/deployment/benchmark_inference.py --model-path <job>/work/g00t-cache/models/GR00T-N1.7-LIBERO/libero_10 --dataset-path demo_data/libero_demo`. Real libero_10 checkpoint, real backbone, 4 denoising steps, action horizon 40:
+  - PyTorch eager: E2E median **132.2 ms** (7.6 Hz); data 4.02, backbone 41.15, action head 86.94 ms.
+  - torch.compile max-autotune: E2E median **88.1 ms** (11.4 Hz); data 4.02, backbone 41.62, action head 42.42 ms. That is 1.50x E2E and 2.05x action head.
+  - The device label reads "Radeon" correctly this time ("Hardware: AMD Radeon Pro W7800 48GB").
+
+### LIBERO failure: upstream dependency drift (`mujoco` 3.17.0 vs `robosuite` 1.4.0)
+
+- Steps 1 (dataset, 62 s), 2 (2-step fine-tune with the backbone, 55 s, checkpoint written), 3a (submodule) and the LIBERO venv install all pass. The failure comes in `setup_libero.sh`'s own sanity check, in `gym.make("libero_sim/pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate")`: `robosuite/utils/binding_utils.py:521` `assert joint_type in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE)` -> `AssertionError`, reached from `robot.setup_references()` in `_setup_references()`.
+- Cause: `setup_libero.sh` installs LIBERO's `requirements.txt` (`robosuite==1.4.0`), and nothing pins `mujoco`, so the Python 3.10 venv resolved `mujoco 3.17.0` (PyPI, 2026-10-22; 4.x is newer but not for 3.10). Checked directly in that venv: for a hinge joint `m.jnt_type[0]` is `numpy.int32(3)`, `int(mjJNT_HINGE)` is 3, and `np.int32(3) in (mjJNT_HINGE, mjJNT_SLIDE)` is `False`. MuJoCo 3.17's enums no longer compare equal to integers, so every joint takes robosuite's assert branch.
+- Not the port: `git diff --stat mirror-n1.7 10c15fd -- gr00t/eval/sim/LIBERO examples/LIBERO external_dependencies` is empty (submodule LIBERO at 8f1084e as on the tag), so a CUDA host running the tag today fails the same way. On gfx942 the run never got this far: robosuite creates the EGL context (`base.py:296`) before `_setup_references()` (`base.py:302`), and there that context creation failed. So here the EGL context on the Radeon was created successfully before the assert.
+- Rendering itself, shown directly in the LIBERO venv as installed (mujoco 3.17.0, PyOpenGL), with a 256x256 offscreen `mujoco.Renderer` and `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl MUJOCO_EGL_DEVICE_ID=1`: `GL_RENDERER AMD Radeon Pro W7800 48GB (radeonsi, navi31, LLVM 20.1.2, DRM 3.65, 6.8.0-149-generic)`, frame (256, 256, 3), 91.0% nonzero pixels. (`MUJOCO_EGL_DEVICE_ID=4` gives llvmpipe with the same frame.) MuJoCo 3.17 prints `EGLError` from `Renderer.__del__` at interpreter exit after the frame is done; teardown noise.
+- Not tried: re-running LIBERO with an older `mujoco` pinned in the sim venv. The fleet guard refused `uv pip install` into a job-local test venv (it treats it as changing the shared environment), so the last working MuJoCo version was not determined. Registered as deferral `libero-setup-unpinned-mujoco-3.17-robosuite-1.4` (kind `other`, unruled).
+
+### Other checks
+
+- Jargon: `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `python3 utils/moatlib.py audit-commits Isaac-GR00T-n1.7` -> `OK: fork commit messages conform`; `audit-clean` OK.
+- Docs: the README AMD block, `scripts/deployment/README.md` AMD section and `docker/README.md` document the ROCm install where the CUDA ones are; the installer worked as written on a second arch family (RDNA3) with no `GPU_ARCHS`.
+- CUDA no-regression: no CUDA source in the port (`git diff --stat 23ace64 10c15fd` names no `.cu`/`.cuh`/C++ file); root `pyproject.toml`, `uv.lock`, `docker/Dockerfile` and the dgpu/spark/thor/orin directories are unchanged from the tag. No nvcc compile applies, as recorded at earlier heads.
+- Tree: `git status --porcelain` empty at `10c15fd` after restoring `demo_data/droid_sample/meta/stats.json` (rewritten by `test_droid.py`) and deleting `=2.1.1` (the shell redirect from `setup_SimplerEnv.sh`'s unquoted `json-numpy>=2.1.1`) and the LIBERO dataset symlink the test makes; both are upstream test behavior already noted at gfx942.
+- Not validated here: `docker/Dockerfile.rocm` (no Docker on fleet jobs), the flash-attn opt-in (CK-only; refuses gfx1100 by design), multi-GPU fine-tune.
+- Cleanup: the job's model, dataset, HF, uv and pip caches, the venvs and the `/tmp` checkpoints were deleted at the end of the job.
+
+### For jeff
+
+- The wave32 gate is satisfied at `10c15fd`. LIBERO's failure is the upstream `mujoco` drift above, which also breaks the CUDA path today. If you want this release line's LIBERO test green, a porter round could pin `mujoco` in `setup_libero.sh` once someone finds the last version that works; that is a ruling on deferral `libero-setup-unpinned-mujoco-3.17-robosuite-1.4`.
+- With SimplerEnv's two rollouts passing on RADV and EGL rendering on radeonsi, the Radeon rendering claims in the README hold.
