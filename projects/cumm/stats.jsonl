@@ -2,3 +2,7 @@
 {"kind":"session","ts":"2026-11-20T21:03:42Z","epoch":1795208622.692774,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-11-25T23:34:35Z","epoch":1795649675.554807,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-11-25T23:48:35Z","epoch":1795650515.946813,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-07T19:41:03Z","epoch":1796672463.379417,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-07T19:48:57Z","phase":"compile","seconds":6.172,"exit":1,"cmd":"python -c import cumm; from cumm import tensorview as tv; print(tv)"}
+{"kind":"phase","ts":"2026-12-07T19:56:29Z","phase":"compile","seconds":0.024,"exit":1,"cmd":"python -c \nimport sys; sys.path.insert(0,'test')\nimport test_gemm as t\nt.build_gemm_module(t._simt_params(), 'simt')\n"}
+{"kind":"phase","ts":"2026-12-07T19:56:43Z","phase":"compile","seconds":5.134,"exit":1,"cmd":"python -c \nimport sys; sys.path.insert(0,'/var/lib/jenkins/fleet/jobs/mi300b-20261207-113746-port-cumm-prompt/moat/projects/cumm/src/test')\nimport test_gemm as t\nt.build_gemm_module(t._simt_params(), 'simt')\n"}
