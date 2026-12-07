@@ -90,3 +90,5 @@
 {"kind":"phase","ts":"2026-12-07T21:56:26Z","phase":"compile","seconds":11.095,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300c-20261207-134325-r6-cusz-0-19/moat/agent_space/w/bhead --target package"}
 {"kind":"phase","ts":"2026-12-07T21:57:13Z","phase":"test","seconds":1.824,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi300c-20261207-134325-r6-cusz-0-19/moat/agent_space/w/bhead -R hip_bundle_reinstall --output-on-failure"}
 {"kind":"session","ts":"2026-12-07T21:58:31Z","epoch":1796680711.260407,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T22:05:48Z","epoch":1796681148.667771,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T22:09:06Z","epoch":1796681346.259405,"event":"end","platform":"linux-gfx942"}
