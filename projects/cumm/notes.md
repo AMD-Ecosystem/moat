@@ -602,3 +602,7 @@ For faults-wavefront.md or the matrix-instruction notes. With the ROCm 10.2 clan
 ## Ruling 2026-12-07: kernels compiled out for the running GPU trap (review finding 3)
 
 Jeff ruled (a): a device trap only. In each matrix-instruction family's mismatched branch (MFMA on RDNA, WMMA on CDNA or gfx1250), use `#elif defined(__HIP_DEVICE_COMPILE__)` followed by `__builtin_trap();`, with a short comment saying why (kernel selection on HIP offers only supported families, so reaching this means a selection bug or a forced algorithm, and failing loudly beats silent zero output). No host-side pre-launch check. HIP-only text, so the generated CUDA kernels stay identical.
+
+## Ruling 2026-12-07: runtime compilation from an installed wheel (review question 5)
+
+Jeff ruled (a): fix it in code, so that a `cumm-rocm102` wheel installed with only the ROCm runtime packages can compile kernels at run time through hipRTC, without `rocm[devel]`. The reviewer traced the failure to an arch-list lookup this path does not use; hipRTC supplies its own HIP headers. Prove it from a clean venv that has only the runtime packages.
