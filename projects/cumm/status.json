@@ -8,8 +8,8 @@
   "ext_type": "pccm",
   "stage": "porting",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-07T20:35:27Z",
-  "head_sha": "cf13215b849dea092ff9e672ad1e2eaabae7677e",
+  "updated_at": "2026-12-07T20:52:02Z",
+  "head_sha": "2be1c046dedaaca10c7064ae8d8955d961795884",
   "depends_on": [
     "ccimport"
   ],

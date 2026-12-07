@@ -311,3 +311,38 @@ Results on gfx942 after a clean rebuild (`rm -rf cumm/build test/build`):
     41 passed
 
 Upstream tests outside the harness: `test/reduce/test_reduce.py` passes (inliner + block reduce through hipRTC); `test/math/test_quat.py` fails in upstream's double-precision grad-check helper (`tv::array_nd<float,3,3> out = ... * grad_scale` with double inputs; no converting ctor; same on CUDA); `test/math/test_array.py` needs numba (not installed).
+
+### Batch 4 (pushed, head 2be1c04): bf16 tensors, MFMA GEMM family
+
+Commits 8e90546 `[ROCm] Enable bfloat16 tensors on HIP` (CUDA_VERSION gates in tensor.h/dtypes.h/tensorview.h also accept `__HIP_PLATFORM_AMD__`; pre-11.0 branches exclude HIP; fp8 stays off) and 2be1c04 `[ROCm] Add an MFMA GEMM kernel family for CDNA GPUs`.
+
+MFMA 16x16x16 layout verified on gfx942 with a standalone probe (`agent_space/mfma/probe.hip`, f16 and bf16_1k both exact): lane l holds A[l%16][4(l/16)+i], B[4(l/16)+i][l%16], D[4(l/16)+i][l%16], i<4 -- the plan's Quest layout.
+
+Design as built (`GemmAlgo.AmdMfma`, TensorOp (16,16,16)):
+- `cumm/gemm/algospec/amd.py`: `InputAmd` (existing `MaskTileIterator` + `PitchLinearWarpRaked`, 128-bit accesses, threads raked in logical groups of 32), `MmaAmd`, `OutputAmd`, `AlgoSpecificAmd` (exposes `warp_size`=64 and `device_guard`). `_FAMILY_INFO` table is where the WMMA family slots in (warp 32, D row base/step per gfx11/gfx12).
+- `cumm/gemm/amd_iters.py`: `AmdSmemIterator` (smem A as [M][K], B as [N][K], K contiguous, stages side by side along K, row length `TK*stages + 16 bytes`; transposing scalar stores when the global operand is M/N-contiguous), `AmdWarpIterator` (one 64/128-bit LDS read per 16-row block; `lane % (16*inst_k/kpack)` handles WMMA's repeated lanes), `AmdOutWarpIterator` (stages one 16-row block of every warp tile per epilogue iteration).
+- `cumm/gemm/wmma/amd.py`: `WarpMmaAmd` (`__builtin_amdgcn_mfma_f32_16x16x16f16` / `_bf16_1k`, operands memcpy'd into ext_vector types), compiled only under `MFMA_ARCH_GUARD` (gfx90a/gfx942/gfx950); min_arch (1000,0) so no compute capability selects it.
+- Epilogue reuse: `Out5DLinear` part_shape (1,1,warps_m,16,TN), dilation (1,1,1,WM/16,1) -> epilogue iteration t writes tile rows warp_m*WM + 16t + [0,16); staging tile = warps_m*16 rows x (TN+4) floats (matches the kernel's `OutputSmemStorage(TM/num_out_iters, TN)`); epilogue thread maps get the logical warp count `num_threads/32`. Output access 128 bits (8 for f16/bf16 C, 4 for f32), so N must be a multiple of 8/4 (`desp.supported` checks).
+- `BlockMmaStorage` sizes smem as (K*stages)x(rows+pad); `MmaAmd.padding_mn` picks pad so it holds rows x (K*stages + K padding).
+- kernel.py: `warp_size`/`device_guard` from the algo spec; prologue `warp_idx = threadIdx.x / 64; lane_idx = threadIdx.x % 64` for the family; `kernel_body_guard(arch_num, device_guard)`.
+- `get_available_algo_str_from_gfx(gfx)` in `algospec/core.py`: AmdMfma for gfx90a/942/950, plus the SIMT families. **spconv must select by this on HIP**, never by `min_arch` vs compute capability.
+- Constraints: dtype_a == dtype_b in {f16, bf16}, acc f32, warp K == tile K (no in-block split K), warp tile multiples of 16, tile K multiple of 16.
+
+Results on gfx942, clean rebuild:
+
+    python -m pytest -q test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py
+    42 passed   (test_matrix_instruction_kernels[AmdMfma]: 28 kernels -- f16/bf16 in; f16/bf16/f32 out; tiles 64x64x32/32x32, 128x128x32/64x64, 128x64x32/64x32; all trans; split-K serial (4 slices, K=1024); ShuffleAC/AB; sizes 136x72x96 and 1000x136x264)
+
+Performance, MI300X, 4096^3, 10-run average after 3 warm-up (`agent_space/mfma/bench1.py`):
+
+| kernel | ms | TFLOPS |
+|---|---|---|
+| AmdMfma f16->f16, 128x128x32 / 64x64, B row-major | 1.44 | 95.5 |
+| AmdMfma bf16->bf16, same | 1.41 | 97.2 |
+| AmdMfma f16, B column-major (`tnt`) | 1.18 | 116.6 |
+| Simt f32 128x128x8 | 26.30 | 5.2 |
+| Simt f16 (f32 acc) 128x128x8 | 293.33 | 0.5 |
+| hipblasGemmEx f16 (f32 compute), zero data | 0.160 | 857 |
+| hipblasGemmEx bf16 | 0.171 | 804 |
+
+The MFMA family clears the plan's "clearly faster than SIMT" bar (~200x fp16 SIMT) but is at ~12-14% of hipBLAS: the performance round still owes work (candidates: wider warp tiles / more blocks per warp, LDS layout for the transposed-store path, 32x32x8 instructions, gfx950's 16x16x32 forms, prefetch depth).
