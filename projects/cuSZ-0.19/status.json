@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-07T22:09:01Z",
+  "updated_at": "2026-12-07T22:14:08Z",
   "head_sha": "5a276813175cb52d9edd587477de210bf6c004de",
   "depends_on": [],
   "waivers": {},
@@ -16,11 +16,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "432fe960cde6c022b3ad974e387c3ad65ddf394c",
+      "validated_sha": "5a276813175cb52d9edd587477de210bf6c004de",
       "failed_sha": null,
       "started_at": "2026-12-04T07:19:55Z",
-      "completed_at": "2026-12-05T10:40:07Z",
-      "updated_at": "2026-12-07T22:09:01Z",
+      "completed_at": "2026-12-07T22:14:07Z",
+      "updated_at": "2026-12-07T22:14:07Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -37,17 +37,27 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "b40844155e4307f5961798c789104d81e58d8732"
-      ]
+        "b40844155e4307f5961798c789104d81e58d8732",
+        "432fe960cde6c022b3ad974e387c3ad65ddf394c"
+      ],
+      "carry_forward": {
+        "from": "432fe960cde6c022b3ad974e387c3ad65ddf394c",
+        "to": "5a276813175cb52d9edd587477de210bf6c004de",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Delta only install-time license copy (hip-bundle-runtime.cmake, a cache var, README); no compile change. No-input archive same 115 files; 5a276813 round trip passed gfx942.",
+        "at": "2026-12-07T22:14:07Z",
+        "host_checked": true
+      }
     },
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "432fe960cde6c022b3ad974e387c3ad65ddf394c",
+      "validated_sha": "5a276813175cb52d9edd587477de210bf6c004de",
       "failed_sha": "b40844155e4307f5961798c789104d81e58d8732",
       "started_at": "2026-12-05T05:48:41Z",
-      "completed_at": "2026-12-05T10:29:56Z",
-      "updated_at": "2026-12-05T10:29:56Z",
+      "completed_at": "2026-12-07T22:14:08Z",
+      "updated_at": "2026-12-07T22:14:08Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -62,7 +72,19 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "reviewer"
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "432fe960cde6c022b3ad974e387c3ad65ddf394c"
+      ],
+      "carry_forward": {
+        "from": "432fe960cde6c022b3ad974e387c3ad65ddf394c",
+        "to": "5a276813175cb52d9edd587477de210bf6c004de",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Delta only install-time license copy (hip-bundle-runtime.cmake, a cache var, README); no compile change. No-input archive same 115 files; 5a276813 round trip passed gfx942.",
+        "at": "2026-12-07T22:14:08Z",
+        "host_checked": true
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
