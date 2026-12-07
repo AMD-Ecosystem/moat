@@ -346,3 +346,84 @@ Performance, MI300X, 4096^3, 10-run average after 3 warm-up (`agent_space/mfma/b
 | hipblasGemmEx bf16 | 0.171 | 804 |
 
 The MFMA family clears the plan's "clearly faster than SIMT" bar (~200x fp16 SIMT) but is at ~12-14% of hipBLAS: the performance round still owes work (candidates: wider warp tiles / more blocks per warp, LDS layout for the transposed-store path, 32x32x8 instructions, gfx950's 16x16x32 forms, prefetch depth).
+
+### Batch 5 (pushed, head 7e7e5aa): MFMA implicit-GEMM convolution
+
+Commit 7e7e5aa `[ROCm] Add MFMA implicit-GEMM convolution kernels`. `cumm/conv/algospec/amd.py` = the conv `InputTuring` (now takes `warp_size`, default 32, so it thread-maps a 64-lane wavefront) + `MmaAmd` + `OutputAmd`. conv/kernel.py follows the family warp size; the per-tile sparse mask OR (num_mask_per_thread = TM/32, xor shuffles of width 32) keeps the 32-lane `lane_idx = threadIdx.x % 32`, while Mma/Output get `wave_lane_idx`. `test/test_conv.py` was restructured so the same dense and sparse cases run for SIMT and the matrix families; bf16 via bit patterns in `test/gpu_utils.py`. MFMA conv passed on the first build: dense 2D fwd/dgrad f16+bf16, sparse fwd/wgrad/dgrad f16+bf16 at C,K = (32,64) and (64,48).
+
+### Batch 6 (pushed, head ce9325a): ROCm wheels, README
+
+Commit ce9325a `[ROCm] Build ROCm wheels and document the ROCm build`.
+- `setup.py`: `HipPCCMBuild` (subclass of pccm's `PCCMBuild`) wraps `pccm.builder.build_pybind` during `build_extension` to add `get_hip_build_kwargs()` -- `PCCMExtension` cannot forward `suffix_to_compiler` (ccimport/pccm stay unmodified). `CUMM_ROCM_VERSION=10.2` names the wheel `cumm-rocm10` (jeff: never `cumm-rocm`/`spconv-rocm`). On ROCm, `CopyHeaderCallback` copies `include/` only (no cccl libcu++, no libcudadevrt) and writes `cumm/rocm_prebuilt.txt` (gfx list); `constants.py` treats that marker as "HIP prebuilt" even without the ROCm devel files.
+- Run path: JIT/dev builds keep `-Wl,-rpath,<rocm>/lib`; wheels (`CUMM_DISABLE_JIT=1`) have none, and `cumm/__init__.py` calls `rocm_sdk.preload_libraries("amdhip64", "hiprtc")` when `rocm_sdk` is importable (Linux and Windows DLL dirs).
+- Verified: `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST="gfx90a;gfx942;gfx1100" CUMM_ROCM_VERSION=10.2` wheel build -> `cumm_rocm10-0.8.2-cp311-cp311-linux_x86_64.whl` (1.7 MB, 253 files, `cumm/rocm_prebuilt.txt` = "gfx90a gfx942 gfx1100", shims included, no libcudacxx); installed with `--target` into a scratch dir and imported from `/tmp` with an empty LD_LIBRARY_PATH: `is_hip_build() True`, `get_compiled_hip_arch()` = the three targets, GPU round trip OK.
+- README: "Build for AMD GPUs (ROCm)" section (detection order, `CUMM_ROCM`, `CUMM_HIP_ARCH_LIST`, families per GPU, JIT and wheel steps, GPU tests, hipRTC needs system C++ headers), TheRock RELEASES.md link checked. Linux only until the Windows round.
+- CPU-only regression: `CUMM_ROCM=0` on this ROCm host with no nvcc, from a copy of the tree -> `CUMM_CPU_ONLY_BUILD True`, `tv.is_cpu_only() True`, `get_compiled_cuda_version() (-1, -1)`, `is_hip_build() False`.
+
+### Batch 7 (pushed, head a387b5f): WMMA family (built, not run)
+
+Commit a387b5f `[ROCm] Add a WMMA GEMM and convolution kernel family for RDNA GPUs` (its commit message has a cosmetic markdown nit -- a paragraph right after a list -- left in place because of the no-amend rule).
+- `GemmAlgo.AmdWmma`, warp = 32 lanes (the kernel uses the regular 32-lane prologue), fp16/bf16, GEMM and conv, one kernel for both layouts: gfx11 `__builtin_amdgcn_wmma_f32_16x16x16_{f16,bf16}_w32(16-vec, 16-vec, float8)` (lane holds 16 K of row l%16, lanes 16-31 repeat; D rows 2i + l/16), gfx12 `..._w32_gfx12(8-vec, 8-vec, float8)` (K = 8(l/16)+i; D rows 8(l/16)+i), selected by `__GFX11__`/`__GFX12__` inside `WarpMmaAmd`, `AmdWarpIterator(rdna_layouts=True)` (32-byte loads per block on gfx11, 16 on gfx12, fragment sized for gfx11) and the epilogue iterator's per-target row base/step. Body guard `defined(__GFX11__) || defined(__GFX12__)`; `get_available_algo_str_from_gfx` offers it on gfx11*/gfx12*.
+- Built with `CUMM_HIP_ARCH_LIST="gfx942;gfx1100;gfx1201"`: 32 GEMM + 10 conv kernels compile; the unbundled `.hip_fatbin` of an AmdWmma GEMM kernel holds 8 `v_wmma` instructions for gfx1100 and for gfx1201 (2x2 blocks x 2 K steps) and none (body guarded off) for gfx942. Builtin names/signatures probed in `agent_space/mfma/wmma_probe.hip`.
+- **Not run on RDNA hardware.** The wave32 validator must run `test_matrix_instruction_kernels[AmdWmma]` and `test_matrix_instruction_conv[AmdWmma]` on gfx11 and on gfx12 (skipped on gfx942 here).
+
+### Batch 8 (pushed, head 8ddf07f): CMake export
+
+Commit 8ddf07f `[ROCm] Export the cumm::cumm CMake target for HIP`: when CUDAToolkit is absent, `find_package(hip)` and an INTERFACE `cumm::cumm` with `include/` + `include/tensorview/hip/shim`, `hip::host`, `TV_ENABLE_HARDWARE_ACC`, `__HIP_PLATFORM_AMD__`; the installed config's `find_dependency` is `@CUMM_GPU_PACKAGE@` (CUDAToolkit as before, or hip). Verified with a consumer project (add_subdirectory, HIP source including tensor.h/parallel ops, kernel through `tv::cuda::Launch`) built with the pip SDK's clang and run on gfx942: "sum 100.000000".
+
+### Where this round stopped
+
+Head 8ddf07f, everything pushed, `advance-head` run after each batch. Final full run (clean rebuild before the last kernel batches, incremental after): `python -m pytest -q test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py` -> 43 passed, 2 skipped (AmdWmma, no RDNA device). `surface.py check cumm` clean; owed items (surface.json): WMMA runs on gfx11 and gfx12, launch-smem 64 KiB filter, test:math (upstream helper bug, numba), cutest_nvrtc_std (c++20 under hipRTC), the CUDA nvcc check, the Windows round.
+
+Open work for later rounds (none blocks review of what exists):
+1. **Performance**: MFMA is ~200x SIMT fp16 but ~12-14% of hipblasGemmEx at 4096^3 (table in batch 4). Plan's performance round.
+2. **Windows** round (MSVC host for .cc, amdclang++ through the clang++ slot for .cu; ccimport adds `-fPIC` for clang++ on every OS -- test first; hipRTC DLL via `rocm_sdk`).
+3. **WMMA** validation on gfx11 and gfx12 hardware.
+4. Filtering of >64 KiB shared-memory configurations on HIP.
+
+### CUDA-side changes (for the nvcc compile check on the gfx950 host)
+
+Everything HIP-specific sits behind `__HIP_PLATFORM_AMD__`/`__HIPCC__`/`__HIPCC_RTC__`/`__HIP_DEVICE_COMPILE__` or a Python `CUMM_HIP_BUILD` branch, so the generated CUDA kernel text is unchanged. Lines a CUDA build compiles differently, or code it runs, that changed:
+- `include/tensorview/cuda/device_ops.h`, `include/tensorview/parallel/ops.h`: `T warp_res = T(0);` (b283225; shared fix).
+- `include/tensorview/core/defs.h`: new `TV_DEVICE_COMPILE` (= `__CUDA_ARCH__` on CUDA); the `TV_PRAGMA_UNROLL` gate is now `#if defined(TV_DEVICE_COMPILE)` with `|| defined(__HIP__) || defined(__HIPCC_RTC__)` added to the `_Pragma` condition (same result on CUDA).
+- `include/tensorview/math/fastmath.h`: `fast_divmod` gates `#if defined(TV_DEVICE_COMPILE)` instead of `__CUDA_ARCH__` (identical on CUDA).
+- `include/tensorview/gemm/math/numeric_convert.h`: float->int32 gate `TV_DEVICE_COMPILE` (identical on CUDA); float/half->int8 block is now `#if __HIP_DEVICE_COMPILE__ ... #elif defined(__CUDA_ARCH__)` (CUDA takes the same branch as before).
+- `include/tensorview/core/printf2.h`: five `#if defined(__CUDA_ARCH__)` -> `TV_DEVICE_COMPILE` (identical on CUDA).
+- `include/tensorview/core/{array.h,mp_helper.h}`, `tensorview.h`, `dtypes.h`, `hash/hash_core.h`: the `TV_PARALLEL_RTC` include of `nvrtc_std.h` now goes through new `core/rtc_std.h`, which includes `nvrtc_std.h` when not hipRTC (NVRTC path: one more include level).
+- `tensorview.h` (6), `core/array.h` (3), `cuda/kernel_all.h` (1): `#ifndef __CUDACC_RTC__` -> `#if !defined(__CUDACC_RTC__) && !defined(__HIPCC_RTC__)`.
+- `tensor.h`, `dtypes.h`, `tensorview.h`: `CUDA_VERSION >= 11000` gates gained `|| defined(__HIP_PLATFORM_AMD__)`; `CUDA_VERSION < 11000` branches gained `&& !defined(__HIP_PLATFORM_AMD__)`.
+- `core/arrayops/mathbase.h`, `gemm/dtypes/{half,bfloat16}.h`: `#ifdef __CUDACC__` -> `#if defined(__CUDACC__) || defined(__HIPCC__)` (and `__CUDACC_VER_MAJOR__` checks `|| defined(__HIPCC__)`).
+- `gemm/arch/{memory.h,semaphore.h,transpose.h}`, `cuda/driver.h` (whole file wrapped), `cuda/nvrtc.h` (cubin gate `&& !defined(__HIP_PLATFORM_AMD__)`): new `#if defined(__HIP_PLATFORM_AMD__)` branches; CUDA text in `#else`.
+- `parallel/ops.h`: `lane_index`, `lanemask_lt`, `active_mask` HIP branches.
+- Python run on CUDA: `cumm/constants.py` (detection; nvcc still wins), `cumm/common.py` (new HIP helpers; `CompileInfo` gains `is_hip_build`, `get_compiled_hip_arch`, `hip_arch_is_compiled` in every build), `cumm/tensorview_bind.py` (new `get_device_arch` binding, returns `"sm_XY"` on CUDA), `cumm/tensorview/__init__.py`, `cumm/nvrtc/__init__.py` (include-option loop restructured: CUDA still emits `-I` `<path>` as two options), `cumm/gemm/constants.py` (`kernel_body_guard`), `cumm/gemm/kernel.py`/`cumm/conv/kernel.py` (warp_size/device_guard from the algo spec, default 32 -> same text), `cumm/conv/algospec/turing.py` (`warp_size` parameter, default 32), `cumm/gemm/algospec/core.py` (new enum values, min-arch entry (1000,0), `get_available_algo_str_from_gfx`), `cumm/gemm/algospec/all.py`, `cumm/conv/algospec/all.py`, `setup.py` (`HipPCCMBuild` used only on ROCm), `CMakeLists.txt`/`cmake/cummConfig.cmake.in` (CUDA branch unchanged; config uses `@CUMM_GPU_PACKAGE@` = CUDAToolkit).
+- New files (AMD families) are imported by `algospec/all.py` on CUDA too; constructing an AMD kernel on a non-HIP build raises.
+Suggested check: `CUMM_CUDA_ARCH_LIST=8.0 pip install -e .`, `python -c "import cumm.tensorview"`, then `pytest test/test_gemm.py -k simt` compile phase (build only, no NVIDIA GPU needed for the build), plus `nvcc` compile of `GemmMainUnitTest`/`ConvMainUnitTest` default param lists (SIMT + Volta + Turing + Ampere).
+
+## Install as a dependency
+
+For spconv's porter (and anything else that builds kernels with cumm on ROCm):
+
+- **Build/install cumm for ROCm**: ROCm SDK from TheRock pip (`rocm[libraries,devel]==10.2.*` plus `rocm-sdk-device-<gfx>`), then an editable install of the cumm fork (`moat-port`) or a wheel built with `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=<gfx list> CUMM_ROCM_VERSION=10.2` (named `cumm-rocm10`). Needs pccm>=0.4.15 and ccimport 0.4.4 from PyPI, unmodified. nvcc must not be on PATH, or set `CUMM_ROCM=1`. Do not set `CXX`: ccimport maps every CPU compiler slot, including the clang++ slot cumm uses for `.cu`, to `$CXX`.
+- **Building spconv's own kernels**: pass `**cumm.common.get_hip_build_kwargs()` to every `pccm.builder.build_pybind` (and wrap `PCCMExtension` builds like cumm's `setup.py` `HipPCCMBuild`). It maps `.cu` to the clang++ slot bound to ROCm's amdclang++ (via `CCIMPORT_COMPILER_LINKER_MAP`) and disables PCH. HIP device flags (`-x hip --offload-arch=... -D__HIP_PLATFORM_AMD__`) and the shim include path are global flags of `TensorViewCompileLinkFlags`, so any class depending on `cumm.common.TensorView` gets them. Targets come from `CUMM_HIP_ARCH_LIST` (`all` = gfx90a, gfx942, gfx950, gfx1100, gfx1101, gfx1102, gfx1151, gfx1200, gfx1201).
+- **Kernel selection on HIP**: never compare `min_arch` with `tv.get_compute_capability()` (gfx90a reports (9,0), gfx11xx share (11,0)). Use `tv.get_device_arch()` and `cumm.gemm.algospec.core.get_available_algo_str_from_gfx(arch)`, and `CompileInfo.hip_arch_is_compiled(arch)` / `get_compiled_hip_arch()` instead of `arch_is_compiled((maj, min))`. NVIDIA tensor-op descriptors (Volta/Turing/Ampere) must not be generated or selected on HIP; AMD families are `AmdMfma` (gfx90a/942/950) and `AmdWmma` (gfx11/gfx12, unvalidated), fp16/bf16 in, fp32 accumulate, `TensorOp((16, 16, 16))`, tile K a multiple of 16, warp K == tile K, warp M/N multiples of 16; channel counts (contiguous dims) must be multiples of 8 (16-byte access) and the output width a multiple of 8 for fp16/bf16 output, 4 for fp32 -- keep SIMT fallbacks for misaligned shapes, as spconv already does for CUDA.
+- **AMD kernel param lists**: the families' tested configurations are in `test/test_gemm.py::_matrix_params` and `test/test_conv.py::matrix_conv_params` (e.g. tile (64,64,32)/(32,32,32), (128,128,32)/(64,64,32), (128,64,32)/(64,32,32); sparse conv (64,64,32)/(32,32,32) with `mask_sparse=True, increment_k_first=True`).
+- **Sparse conv semantics** (unchanged from CUDA, but easy to get wrong in a new test): `mask` must be the row masks permuted by `mask_argsort`; backward weight takes the forward's `mask_output` with `mask_width` = forward tile M.
+- **Runtime compilation (hipRTC)**: works for SIMT and AMD kernels in `ConstantMemory`, `KernelAndCPU` and `Direct` modes; `DynamicParallism` raises `NotImplementedError` on HIP. `algo_can_be_nvrtc_compiled` returns true on HIP. hipRTC compiles against the host libstdc++ headers, so the machine that JIT-compiles needs them (build-essential). Constants are read from the code object (`mod.const_values` works as on CUDA).
+- **Runtime libraries**: importing cumm preloads amdhip64 and hiprtc from the pip SDK; import cumm before loading spconv's own extension (spconv already does).
+- **Known upstream limits to keep in mind**: dense (non-sparse) conv iterators are only correct for size-preserving convolutions (see batch 2); fp8 types are off on HIP.
+
+## Lesson for cuda-to-rocm: 32-bit-mask `*_sync` overloads keep 32-lane code correct on wave64
+
+For faults-wavefront.md. HIP declares `__shfl_sync`, `__ballot_sync`, `__all_sync`, `__any_sync` as `template <typename MaskT, ...>` with `static_assert(sizeof(MaskT) == 8)`, so CUDA code passing `0xffffffff` does not compile. When the code was written for 32-lane warps (lane math with `% 32`, 32-bit vote masks), adding non-template-mask overloads in the port's compatibility header -- `template <typename T> __device__ T __shfl_sync(unsigned mask, T var, int src, int width = 32)` forwarding to `__shfl(var, src, width)`, and votes returning the caller's 32-lane half `static_cast<unsigned>(__ballot(p) >> (__lane_id() & 32)) & mask` -- makes every call site compile unchanged and behave as 32-lane warps on wave64 (two logical warps per wavefront) and on wave32 (shift 0). Partial ordering prefers the overloads for `unsigned` masks. Pair them with `lane = __lane_id() & 31` wherever the code reads `%laneid`. Seen on a codegen GEMM library, 2026-12, ROCm 10.2.
+
+## Lesson for cuda-to-rocm: hipRTC has a standard library; NVRTC's replacement headers are not needed
+
+For platform-limits.md ("Runtime-compiled kernels"). NVRTC has no C++ standard library, so projects ship their own `<type_traits>`/`<limits>`/`<tuple>` subsets for it (sometimes copied from libstdc++ under GPL). hipRTC (comgr) compiles against the host's C++ standard library headers (libstdc++ on Linux; its search path ends in `/usr/include/c++/<ver>`) and predefines `__HIPCC__`, `__HIP__`, `__HIP_PLATFORM_AMD__`, `__HIP_DEVICE_COMPILE__` and `__HIPCC_RTC__`. Route the project's NVRTC std include through a small dispatcher that includes the real headers under `__HIPCC_RTC__`; this also avoids touching licence-restricted copies. Consequences: the machine that JIT-compiles needs the system C++ headers installed, and only constexpr std functions are device-callable (`std::swap` is constexpr only from C++20 in libstdc++, so a C++17 kernel calling it fails under hipRTC). Seen 2026-12, ROCm 10.2 pip SDK.
+
+## Lesson for cuda-to-rocm: a code generator's PTX constants come from the code object on HIP
+
+For platform-limits.md. Generators that read kernel constants (`__constant__ int kSizeOfParams = ...`) by parsing NVRTC's PTX text have nothing to parse on HIP: `hiprtcGetCode` returns an AMDGPU ELF. Read 4/8-byte STT_OBJECT symbols from `.symtab` with their initial bytes from the owning PROGBITS section and demangle the names; no module load is needed. Seen 2026-12.
+
+## Lesson for moat-porting: pccm/ccimport projects build HIP without changing either tool
+
+For moat-porting SKILL.md (build recipes). In pccm/ccimport builds (cumm, spconv), map `.cu` to the `clang++` compiler slot with `build_pybind(suffix_to_compiler={".cu": "clang++"}, disable_pch=True)`, bind the slot to ROCm's amdclang++ with `CCIMPORT_COMPILER_LINKER_MAP=clang++:<path>`, and put HIP flags in the `clang++` bucket as global flags (a class that doesn't depend on the kernel-flag classes otherwise sends `.cu` to clang without `-x hip`, which compiles it as CUDA). `PCCMExtension` can't forward `suffix_to_compiler`; wrap `pccm.builder.build_pybind` in a `PCCMBuild` subclass. `CXX` in the environment overrides every CPU slot, including the one used for `.cu`. Seen on cumm, 2026-12.

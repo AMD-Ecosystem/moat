@@ -272,7 +272,29 @@
       "doc": "int8 and tf32 matrix-instruction kernels"
     }
   ],
-  "covered": [],
+  "covered": [
+    "build:hip-target",
+    "build:cmake-export",
+    "build:wheel",
+    "library:core_cc",
+    "runtime:compile-info-arch",
+    "headers:tensorview-runtime",
+    "headers:compiler-identity",
+    "headers:warp-ops",
+    "headers:inline-ptx",
+    "headers:hash",
+    "runtime:hiprtc",
+    "runtime:hiprtc-std",
+    "generator:simt-gemm",
+    "generator:simt-conv",
+    "generator:amd-mfma",
+    "test:test_tensors",
+    "test:reduce",
+    "test:gemm-harness",
+    "test:conv-harness",
+    "test:tensorview-gpu",
+    "test:cpu-only"
+  ],
   "scoped_out": [
     {
       "id": "generator:nvidia-tensorop",
@@ -319,6 +341,35 @@
       "reason": "install toggle with no CUDA content; unchanged"
     }
   ],
-  "owed": [],
+  "owed": [
+    {
+      "id": "generator:amd-wmma-gfx11",
+      "reason": "implemented and built for gfx1100 (v_wmma in the code object) at 8ddf07f; not yet run on an RDNA3 GPU -- the wave32 validator runs test_matrix_instruction_kernels/conv[AmdWmma]"
+    },
+    {
+      "id": "generator:amd-wmma-gfx12",
+      "reason": "implemented and built for gfx1201 (v_wmma in the code object) at 8ddf07f; not yet run on an RDNA4 GPU -- needs a gfx12 run even after the wave32 gate passes on gfx11"
+    },
+    {
+      "id": "generator:launch-smem",
+      "reason": "cudaFuncSetAttribute maps to hipFuncSetAttribute (accepted up to 64 KiB) and the module path's carveout/opt-in is a no-op; configurations above the 64 KiB per-block limit are not yet filtered (they fail at launch, not silently); every tested and listed AMD tile fits (MFMA 128x128x32 two stages: 36 KiB mainloop, 33 KiB epilogue)"
+    },
+    {
+      "id": "test:math",
+      "reason": "test_quat fails in upstream's double-precision grad-check helper (assigns a double array to tv::array_nd<float>, same on CUDA); test_array needs numba, not installed on this host"
+    },
+    {
+      "id": "test:cutest_nvrtc_std",
+      "reason": "runs under hipRTC with std=c++20; with the script's c++17 std::swap is not constexpr in libstdc++ and so not device-callable under hipRTC"
+    },
+    {
+      "id": "check:cuda-no-regression",
+      "reason": "nvcc compile of the CUDA path owed on an NVIDIA-toolkit host (gfx950 host per jeff); every CUDA-visible change is listed in notes.md (Porting -- 2026-12-07, CUDA-side changes)"
+    },
+    {
+      "id": "platform:windows",
+      "reason": "Windows round not started (no Windows host in this job): MSVC host + amdclang++ for .cu through the clang++ slot, ccimport's -fPIC for clang++, hipRTC DLL discovery via rocm_sdk.preload_libraries"
+    }
+  ],
   "removed_from_floor": []
 }
