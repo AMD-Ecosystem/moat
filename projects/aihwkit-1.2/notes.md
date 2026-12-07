@@ -1126,3 +1126,75 @@ The gfx90a list above applies unchanged; gfx1100 adds no case to it.
 - `./rpucuda_pulsed_device_test --gtest_filter='RPUDeviceTestFixture/3.DeviceUpdate0Implicit' --gtest_repeat=20` (gfx1100: 13/20 fail), or the gfx90a seeded diagnostic copy.
 
 Scratch (job directory, not durable): `gt/clone`, `gt/wt` (patched worktree and build), `gt/run1` (discarded rc-127 run), `gt/run2` (recorded run: logs, XML, summary), `gt/diag` (diagnostic sources and binaries), `gt/powf` (`__powf` probe), `gt/gtest-local.patch`.
+## Porting round 6, 2026-12-07 (porter, linux-gfx90a, fleet job, headless): runtime version
+
+Implements "Ruling 2026-12-07: runtime version". Dispatched as porter on a `review-passed` project (the selector offers no role there); `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=3. Fresh clone of the fork into `projects/aihwkit-1.2/src` at 4f95892 (`git branch mirror-v1.2 origin/mirror-v1.2` for the jargon/commit range; `moatlib.py protect-fork aihwkit-1.2` before the push).
+
+### Environment
+- Build venv `$FLEET_VENV/py/b311` (uv, host Python 3.11.17; `--index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match`): `rocm[libraries,devel]==10.2.0`, `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, setuptools, wheel, `scikit-build==0.18.1`, pybind11, cmake 4.x, ninja, mypy, black, pycodestyle, pylint, numpy/scipy/requests/protobuf/tqdm/scikit-learn, pytest, parameterized.
+- Clean test venv `$FLEET_VENV/py/t311` (`python3.11 -m venv`): `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ 'torch[device-gfx90a]==2.15.0+rocm10.2.0'`, then the wheel by path with plain pip and `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then pytest and parameterized. Resolved aihwkit 1.2.0+rocm10.2.amd0, rocm / rocm-sdk-core / rocm-sdk-libraries / rocm-sdk-device-gfx90a 10.2.0, torchvision 0.29.2+rocm10.2.0; `pip check` clean.
+- Traps on this job: (1) the fleet job exports `PYTHONPATH=<job>/pylib` (the harness's own packages, including `typing_extensions`), so pip in a fresh venv treats those as installed and skips them; torch then fails to import (`No module named 'typing_extensions'`). Build and test venvs must be made with `PYTHONPATH` unset. (2) The host's root filesystem was down to ~1 GB free (shared by every job); the uv cache had to go, and the first t311 install died with ENOSPC. Venvs and caches here: b311 11 GB, t311 7.6 GB.
+
+### Commit on `release/1.2.0.amd0` (pushed 4f95892..a97f4c6; head_sha a97f4c6)
+
+`a97f4c6` [ROCm] Report the wheel's ROCm version label in aihwkit.__version__ (title 67 chars):
+- New `src/aihwkit/_rocm_revision.py` with `REVISION = 0` (the constant `ROCM_REVISION` leaves setup.py). setup.py `get_rocm_revision()` execs that file (no import of aihwkit) and `get_version()` forms `+rocm<X.Y>.amd<REVISION>` from it.
+- setup.py `update_rocm_build_file()`, called just before `setup()`: a HIP build (`HIP_BUILD`, the existing CMake-order detection) writes `get_rocm_version()[0]` (`10.2`) to `src/aihwkit/_rocm_build.txt`; any other run removes that file and every `_skbuild/**/aihwkit/_rocm_build.txt` (see the trap below). `package_data` lists `_rocm_build.txt` beside `VERSION.txt`; `.gitignore` lists `src/aihwkit/_rocm_build.txt`. No ROCm version in tracked source.
+- `src/aihwkit/version.py`: reads VERSION.txt as before; when `_rocm_build.txt` sits beside it, appends `+rocm<content>.amd<REVISION>`. No marker (source checkout, CPU or CUDA wheel): VERSION.txt unchanged.
+- New files carry upstream's standard IBM header, like the other files of the port.
+
+**Trap found and fixed before the push: scikit-build keeps package files in `_skbuild` across builds.** The first version (local 48e129f, never pushed) removed only `src/aihwkit/_rocm_build.txt` on a non-HIP run. A CPU wheel built in the same tree right after the ROCm wheel (`agent_space/build_cpu_wheel.sh`: `CMAKE_ARGS="-DUSE_HIP=OFF -DUSE_CUDA=OFF ... OpenBLAS"`, `pip wheel .`) was named `aihwkit-1.2.0-cp311-...whl` but contained `aihwkit/_rocm_build.txt` dated from the ROCm build: scikit-build 0.18 had left copies in `_skbuild/linux-x86_64-3.11/cmake-install/src/aihwkit/` and `_skbuild/linux-x86_64-3.11/setuptools/lib.linux-x86_64-cpython-311/aihwkit/`, and the build directory is packaged whole, so that CPU wheel would report `1.2.0+rocm10.2.amd0` at runtime. The fix removes those copies too; folded into the unpushed commit with `git reset --soft` and a recommit (no pushed history touched).
+
+### Checks at a97f4c6
+- `pycodestyle`, `pylint --rcfile=.pylintrc` (10.00), `mypy`, `black -t py310 -C --check` (line length 100 from pyproject) clean on setup.py, version.py, _rocm_revision.py.
+- egg_info cases (`agent_space/egg.sh`: `setup.py -q egg_info --egg-base <tmp>` with the b311 python, `USE_HIP`/`USE_CUDA`/`CMAKE_ARGS`/`ROCM_PATH` cleared first), run right after a real ROCm `pip wheel .` in the same tree (which left the marker and two `_skbuild` copies):
+
+| Case | Version | marker afterwards | torch / rocm requirement |
+|---|---|---|---|
+| E1 `CMAKE_ARGS=-DUSE_CUDA=ON` | `1.2.0` | none (also 0 `_skbuild` copies) | bare `torch`, no rocm |
+| E2 `CMAKE_ARGS=-DUSE_HIP=ON` | `1.2.0+rocm10.2.amd0` | `10.2` | `torch==2.15.0+rocm10.2.0`, `rocm[libraries]<10.3,>=10.2` |
+| E3 `USE_CUDA=1` (after E2) | `1.2.0` | none | bare |
+| E4 nothing set | `1.2.0` | none | bare |
+
+  Earlier at 48e129f, same results for: env `USE_HIP=ON`, `-- -DUSE_HIP=ON`, `AIHWKIT_CUDA_VERSION=132 USE_CUDA=ON` (the cibuildwheel environment), `CMAKE_ARGS=-DUSE_CUDA=ON` right after the ROCm wheel build; `CMAKE_ARGS=-DUSE_HIP=ON` with `-- -DUSE_HIP=OFF -DUSE_CUDA=ON` gives `+rocm10.2.amd0` and a marker, and `CMAKE_ARGS="-DUSE_CUDA=ON -DUSE_HIP=OFF"` with `-- -DUSE_HIP=ON` gives `1.2.0` and none, both matching what CMake configures (round 5's order).
+- With nothing set, egg_info PKG-INFO and requires.txt at a97f4c6 are byte-identical (`cmp`) to 4f95892's.
+- In-tree run (`PYTHONPATH=src`, b311 python, no marker): `aihwkit` from `src/src/aihwkit/__init__.py`, `__version__` `'1.2.0'`.
+- Build sequence in one tree at a97f4c6 (`agent_space/build_wheel.sh` = round 5's gfx90a `CMAKE_ARGS` recipe with `pip wheel --no-build-isolation --no-deps`; under `utils/timeit.sh aihwkit-1.2 compile`): CPU wheel over the stale state (no marker in the wheel), ROCm wheel, CPU wheel again: `aihwkit-1.2.0-cp311-cp311-linux_x86_64.whl`, METADATA `Version: 1.2.0`, bare torch, no `aihwkit/_rocm_build.txt`, 0 `_skbuild` copies and no marker in the tree afterwards. Then one more ROCm wheel before the egg_info table above.
+- Fork clone `git status --porcelain` empty (marker and build output ignored/untracked).
+
+### ROCm wheel (gfx90a only, cp311) and runtime checks
+`aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 9442990 bytes, sha256 `8faf42d58b97dbbcdd028d96b8d605153cdfce262ad2e5a412c70f948f6708a3` (job evidence, not a release asset). Contains `aihwkit/_rocm_build.txt` (`10.2`), `aihwkit/_rocm_revision.py`; METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`; no `Unknown distribution option`. Installed into t311 by path (`--force-reinstall --no-deps` over the 48e129f wheel, which was installed fresh the first time), `pip check` clean. From `/tmp`, `PYTHONPATH` unset, `python -I agent_space/rt_check.py`:
+
+```
+aihwkit from .../t311/lib/python3.11/site-packages/aihwkit/__init__.py
+__version__ '1.2.0+rocm10.2.amd0' metadata '1.2.0+rocm10.2.amd0' equal True
+cuda compiled True AMD Instinct MI250X / MI250
+saved analog_module.analog_tile_state aihwkit_version '1.2.0+rocm10.2.amd0'
+reloaded AnalogTile aihwkit_version '1.2.0+rocm10.2.amd0'
+weights equal True
+```
+
+(an `AnalogLinear(4, 3)` with `SingleRPUConfig(ConstantStepDevice())` on the GPU: forward, `torch.save(state_dict)`, `torch.load`, `load_state_dict` into a fresh layer). Nothing in the package parses `__version__`: its only users are the tile state (`tiles/base.py:665`, stored as is) and the cloud client's User-Agent.
+
+### GPU tests (installed wheel)
+A copy of the checkout's `tests/` under `/tmp` (no `src/` beside it), `PYTHONPATH` unset, `ulimit -c 0`, t311 python, `pytest -q -p no:cacheprovider` (`agent_space/gpu_tests.sh` under `utils/timeit.sh aihwkit-1.2 test`):
+
+| Wheel | bindings + simulator | specific + simulator + bindings |
+|---|---|---|
+| 48e129f (local) | 532 passed, 57 skipped | 577 passed, 60 skipped |
+| a97f4c6 | -- | 577 passed, 60 skipped |
+
+Identical to rounds 2-5 and the gfx90a validation. All-target cp311-cp314 wheels not rebuilt.
+
+### Gates
+- `python3 utils/jargon.py --port aihwkit-1.2`: clean; `utils/prose.py` clean on the commit body.
+- `python3 utils/check.py commits forks jargon`: forks ok, jargon ok; **commits fails on four earlier, already-reviewed commits, none of them a97f4c6**: `17e8a3c` and `c0083d1` "Test Plan has no fenced command block", `6fa2418` "title does not start with [ROCm] but the change is ROCm-specific" (its added line mentioning ROCm is the egg_info docstring), `057d7e3` "body has no Test Plan". The gate judges the whole branch (nothing is published, so nothing is skipped); the pre-push hook runs `check.py --fast`, which skips it, so the push went through. Not changed here: rewording them means rewriting the pushed `release/1.2.0.amd0`.
+
+### Question for jeff (headless: not decided)
+The four commits above fail the commit-message gate and cannot be fixed without rewriting the branch. Options: squash the line before `--finish-release` (tree-identical, so `squash-carry-forward` keeps the validations), or accept them as they are. Nothing in this round depends on the answer.
+
+Stage: `delta-ported` at a97f4c6 (setup.py and the Python package changed, so the review and the platforms' validations are behind the head).
+
+## Lesson for cuda-to-rocm: scikit-build keeps package files in _skbuild across builds
+
+Belongs in `build-cmake-link.md`, next to the other scikit-build notes. A setup.py that writes a build-time file into the package (a marker naming the GPU platform or toolkit version the wheel was built for) and removes it for other configurations has to remove scikit-build classic's copies too. scikit-build 0.18 copies package files into `_skbuild/<plat>/cmake-install/<package dir>/` and `_skbuild/<plat>/setuptools/lib.<plat>-<python>/<package>/` and keeps them between builds, and the wheel packs that directory whole. So after a ROCm build, deleting the marker from the source tree is not enough: a CPU or CUDA wheel built next in the same tree still ships the ROCm build's copy and reports the ROCm version at runtime. Remove `_skbuild/**/<package>/<marker>` as well (or the whole `_skbuild`), and check by listing the next wheel's contents, not the source tree. (aihwkit-1.2, 2026-12-07)
