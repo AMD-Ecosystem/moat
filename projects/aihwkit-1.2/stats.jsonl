@@ -82,3 +82,5 @@
 {"kind":"phase","ts":"2026-12-07T22:34:18Z","phase":"test","seconds":19.968,"exit":0,"cmd":"bash agent_space/gpu_tests.sh"}
 {"kind":"phase","ts":"2026-12-07T22:37:38Z","phase":"compile","seconds":185.415,"exit":0,"cmd":"bash agent_space/build_wheel.sh /var/lib/jenkins/fleet/jobs/mi200-20261207-140017-r6-aihwkit-1-2/moat/projects/aihwkit-1.2/src /var/lib/jenkins/fleet/jobs/mi200-20261207-140017-r6-aihwkit-1-2/moat/agent_space/dist-r2"}
 {"kind":"session","ts":"2026-12-07T22:39:39Z","epoch":1796683179.727471,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-07T22:43:58Z","epoch":1796683438.927675,"event":"start","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-07T22:46:50Z","epoch":1796683610.045383,"event":"end","platform":"linux-gfx90a"}
