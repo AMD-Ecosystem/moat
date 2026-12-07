@@ -344,11 +344,11 @@
   "owed": [
     {
       "id": "generator:amd-wmma-gfx11",
-      "reason": "implemented and built for gfx1100 (v_wmma in the code object) at 8ddf07f; not yet run on an RDNA3 GPU -- the wave32 validator runs test_matrix_instruction_kernels/conv[AmdWmma]"
+      "reason": "implemented and built for gfx1100 and gfx1151 (8 v_wmma per kernel in the code object) at c65dcfa, guarded to gfx1100-1103/gfx1150-1153; not yet run on an RDNA3 GPU -- the wave32 validator runs test_matrix_instruction_kernels/conv[AmdWmma]"
     },
     {
       "id": "generator:amd-wmma-gfx12",
-      "reason": "implemented and built for gfx1201 (v_wmma in the code object) at 8ddf07f; not yet run on an RDNA4 GPU -- needs a gfx12 run even after the wave32 gate passes on gfx11"
+      "reason": "implemented and built for gfx1201 (8 v_wmma per kernel) at c65dcfa, guarded to gfx1200/gfx1201 (gfx1250/gfx1251 compile the body out); not yet run on an RDNA4 GPU -- needs a gfx12 run even after the wave32 gate passes on gfx11"
     },
     {
       "id": "generator:launch-smem",
@@ -364,7 +364,7 @@
     },
     {
       "id": "check:cuda-no-regression",
-      "reason": "nvcc compile of the CUDA path owed on an NVIDIA-toolkit host (gfx950 host per jeff); every CUDA-visible change is listed in notes.md (Porting -- 2026-12-07, CUDA-side changes)"
+      "reason": "nvcc 12.8 compile check passed at 8ddf07f on the mi355 host (notes.md, CUDA 12.8 compile check); owed again for 8ddf07f..c65dcfa, whose CUDA-visible changes are listed in notes.md (Porter round 2, CUDA-side changes)"
     },
     {
       "id": "platform:windows",
