@@ -361,7 +361,21 @@ the `#else`. strategy-b-torch.md ("Headers and functions hipify leaves broken") 
 and how to prove the fallback against real 7.2.x headers. Dropping the include outright is
 right only when the code uses just `this_grid()`, `this_thread_block()` and `thread_rank()` --
 grep for `cg::reduce`, `reduce_update_async` and `plus<>` first. (diff-surfel-rasterizations,
-faster-gaussian-splatting)
+faster-gaussian-splatting) A shim that also defines `cg::plus`, `cg::less` or `cg::greater` needs
+the same gate, because they arrived in the same change: unconditional, they fail with `error:
+redefinition of 'plus'` on the newer release. (llm.c)
+
+**Tile shuffles of pointers and enums need `__shfl` overloads, declared before the
+cooperative-groups header.** CUDA's `thread_block_tile::shfl` takes any trivially copyable type.
+HIP's tile `shfl` calls `__shfl(var, src, width)`, which exists only for arithmetic types, so
+`g.shfl(ptr, lane)` or `g.shfl(enum_value, lane)` fails with "no matching function for call to
+'__shfl'" deep inside `amd_hip_cooperative_groups.h`. Add template overloads (a pointer through
+`unsigned long long`, an enum through `std::underlying_type`), declared after
+`hip/hip_runtime.h` and before `hip/hip_cooperative_groups.h`: for a pointer to a fundamental
+type there is no associated namespace for argument-dependent lookup, so only declarations
+visible at the template's definition are found. A HIP tile `ballot()` returns `unsigned long
+long` (the tile's own bits, compacted), so `const auto v = g.ballot(...); __ffs(v)` becomes
+ambiguous; store it in `unsigned int` as the CUDA type was. (HierarchicalKV, ROCm 10.2)
 
 **Count cooperative-groups call sites per feature before calling them a blocker.** A grep
 for `cooperative_groups` or `cg::` counts include lines and namespace aliases, and generated
@@ -708,6 +722,13 @@ To check any toolchain in one line, read the order in its own header:
 of the INSTALLED wrapper with the two includes reordered and puts it on the include path
 ahead of the resource dir -- the upstream fix, applied locally, with the language standard
 untouched.
+
+The asset's `execute_process` probe can also be written as two `try_compile(...
+SOURCE_FROM_CONTENT ... NO_CACHE HIP_STANDARD 23)` calls, which reuse the project's own HIP
+compiler settings. Keep `<hip/hip_runtime.h>` in the probe: a bare `__global__` fails the host
+pass ("Can't find declaration for hipLaunchKernel") and makes the shim look ineffective. In a
+target that mixes HIP and C++ sources, append the shim's `-I` to `CMAKE_HIP_FLAGS` so it
+reaches HIP translation units only. (CubbyFlow)
 
 Measured alternatives, all tried against ROCm 7.14 on gfx1151:
 

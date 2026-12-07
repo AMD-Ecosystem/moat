@@ -29,7 +29,19 @@ sites built from the same source expressions form the same FMAs. GPUMD's
 batched-vs-per-slot replica tests compare such instantiations bitwise and failed on gfx90a
 under `fast`. It did not make CV-CUDA's `float` and `float4` instantiations of one template
 agree (next entry). Integer-only components are unaffected.
-(CV-CUDA OpWarpPerspective; LC-framework; GPUMD.)
+Under `fast` (and `fast-honor-pragmas`) even ONE source expression inlined twice into the same
+kernel can be contracted differently in its two copies, because the backend fuses whatever each
+copy's surroundings allow, so evaluating the same thing twice gives different bits. A `dot(x, y)`
+written twice in one kernel differed in 23 to 33% of 4M random inputs on every AMD target tested
+(gfx90a, gfx942, gfx950, gfx1100, gfx1201), where CUDA on a V100 gave 0, and a geometry query
+evaluated twice disagreed with itself often enough to fail a test. `on` made every copy agree on
+every target. Its cost is register pressure, and that went in opposite directions per target: one
+large inlined BVH query spilled 383 VGPRs under `fast` on gfx90a (4.7x slower than `on`), but 412
+under `on` on gfx942 and gfx950 (2.5x slower than `fast`), and none either way on RDNA. Read
+`.vgpr_spill_count` per target (performance.md) before deciding. Where `on` spills, a
+`#pragma clang fp contract(fast)` inside the one hot function, guarded to the HIP device pass,
+was faster than both settings on gfx942/gfx950, within 5% of `on` on gfx90a, and the copies still
+agreed. (CV-CUDA OpWarpPerspective; LC-framework; GPUMD; Warp.)
 
 **One contraction setting cannot satisfy both kinds of bit-exact test.** A project can have
 tests that compare a kernel against a CPU gold (which want the contraction nvcc and the host
@@ -247,6 +259,17 @@ upstream is what found these; HIP runs cannot. (LichtFeld-Studio)
 
 ## Conversions and multi-word integers
 
+**HIP's OCP fp8 conversions do not compile for gfx942; E5M2 is the top byte of a half.**
+`hip_fp8.h`'s `__hip_cvt_*` functions assert "type is unsupported by current target device"
+for `__HIP_E5M2`/`__HIP_E4M3` when compiled for gfx942, which supports only the FNUZ encodings,
+so CUDA code that stores data (a kv cache) as OCP E5M2 cannot use them there. E5M2 is exactly
+the upper byte of an IEEE half: decode is `half_bits = byte << 8`; encode from half is
+round-to-nearest-even on the low byte (`(mag + 0x7f + ((mag >> 8) & 1)) >> 8`) with saturation
+to 0x7b and NaN to 0x7f; from float, rebias the exponent and round the mantissa to 2 bits, with
+a separate subnormal branch below 2^-14. That is bit-identical to `torch.float8_e5m2` over every
+half and bf16 pattern. An E5M2 value is also exact in bf16 (the upper half of its float bits),
+which avoids a rounding conversion entirely. (ColossalAI, ROCm 10.2)
+
 **Converting a NEGATIVE float to an UNSIGNED integer diverges silently between the back
 ends** -- it is undefined behaviour, and the two hardware conversions pick different
 answers. Measured on gfx90a, `(uint64_t)(-2.28)` is `0x00000000fffffffe`: the AMD lowering
@@ -350,6 +373,21 @@ HIP branch a helper with exactly the result of upstream's PTX for every shift co
 callers can produce, and drop your own fix rather than keeping a second, different one.
 (HEonGPU: upstream GPU-NTT later fixed the 61-bit case with PTX shift helpers, and the port
 replaced its explicit branches with HIP helpers that return zero for counts of 64 or more.)
+
+The same hardware difference bites 32-bit shifts whose count comes from data or from a count
+that can reach the word width, not only lane-index masks (faults-wavefront.md). NVIDIA's `shl`
+clamps the count; AMD uses its low five bits. Two forms: a data-derived shift in packed
+counters, `1u << ((radix - first) << 4)` for radix values outside the current group, where the
+code relies on the result being 0 (on ROCm the counters picked up bogus increments and ranks
+ran past their buffers, a memory fault on the first frame); and a mask from a count that can be
+exactly 32, `(1 << n) - 1` with `n` the children of a 32-wide tree node or the lanes of the last
+sub-warp, which NVIDIA turns into all 32 lanes and AMD into 0. The second can be silent: an
+empty mask fed a bounding-box reduction over no lanes, and a downstream overlap test happened
+to report a hit on the resulting infinite box. Spell out the intended result (`n < 32 ? (1u <<
+n) - 1 : ~0u`). A grep for mask expressions missed sites; what found them was listing every
+shift whose count is not a literal and classifying each count's range (a script that strips
+comments and takes the right operand up to the first lower-precedence operator; one project had
+280 such sites). (PhysX)
 
 ## Half-precision GEMM accuracy
 

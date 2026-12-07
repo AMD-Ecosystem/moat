@@ -7,6 +7,7 @@ Contents:
 
 - Device queries and counters
 - Runtime-compiled kernels
+- Triton kernels
 - Integrated APUs
 <!-- toc:end -->
 
@@ -31,6 +32,13 @@ from native detection lists one entry per GPU (`gfx90a;gfx90a;gfx90a;gfx90a` on 
 host): `list(REMOVE_DUPLICATES)` before creating per-arch targets (strategy-a-cmake.md).
 (MMseqs2: libmarv's per-arch AMD aligner tables.)
 
+**`rocminfo` prints pool sizes as `N (0xH) KB`, with a space.** A launcher that scrapes
+`rocminfo` for VRAM with a regex written against `25163776(0x17ff800) KB` (`(\d+)\(0x`) finds
+nothing on ROCm 10.1 and 10.2, which print `Size: 25163776 (0x17ff800) KB`. Allow the whitespace
+(`(\d+)\s*\(0x[0-9a-fA-F]+\)\s*KB`), or ask the HIP runtime (`hipMemGetInfo`) instead.
+rocminfo also ignores `HIP_VISIBLE_DEVICES` and lists every agent, so it is a poor source for
+the devices a process will see. (koboldcpp)
+
 **A query HIP reports as unsupported leaves a sticky error that the NEXT check reports.**
 Reading or setting `cudaLimitPrintfFifoSize` (`cudaDeviceGetLimit`/`cudaDeviceSetLimit`) maps
 to a call that returns `hipErrorUnsupportedLimit`. Code that ignores that return value and
@@ -41,6 +49,15 @@ CUDA path is unchanged. The same reading applies to any failure reported by a la
 check: confirm the blamed call's own return value first. (LichtFeld-Studio: a startup
 memory report read the printf FIFO limit, and model initialization then failed with
 `hipErrorUnsupportedLimit`.)
+
+**`HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE` is not supported.** `hipPointerGetAttribute(...,
+HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, p)` returns `hipErrorNotSupported` (801) for a
+`hipMallocAsync` pointer and a `hipMalloc` pointer alike (HIP 7.17, ROCm 10.2), and leaves that
+as the last error (previous entry). Code that tells pool memory from plain device memory through
+this attribute, as CUDA's `CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE` allows, sees every device pointer
+as plain device memory. Track pool membership yourself where it matters, and clear the last error
+after the failed query. `HIP_POINTER_ATTRIBUTE_IS_MANAGED` and `MEMORY_TYPE` work (managed memory
+reports type 1, host, with IS_MANAGED 1). (warp-1.15)
 
 **`clock64()` is a 20-bit wrapping counter on RDNA3, so a cycle-bounded spin, delay or
 timeout misbehaves.** HIP's `clock64()` is `__builtin_readcyclecounter()`. On gfx11 (RDNA3/3.5)
@@ -81,6 +98,17 @@ CTC decoder) and leaves the CUDA sources untouched. Check each candidate block s
 separately, because static shared memory (block-reduce scratch) grows with it. Sweep widths
 past 64 KiB/element-size on an RDNA card. Sweeping to 8192 only catches the
 8-byte-per-column backward kernels. (oneflow, gfx1100)
+
+**Dynamic shared memory is not 16-byte aligned on AMDGPU unless declared so.** CUDA starts a
+kernel's dynamic shared memory (`extern __shared__ char buf[];`) 16-byte aligned, and code that
+carves vector-typed tiles out of it relies on that. AMDGPU places the dynamic window right after
+the kernel's static `__shared__` variables, at the alignment declared on the `extern` array (1
+byte for `char`), so where it starts depends on the kernel's static shared size. Release builds
+usually run anyway (the hardware tolerates the misaligned LDS vector access); an alignment
+assertion in a debug build, or a static shared size that is not a multiple of 16 (read
+`.group_segment_fixed_size` with `llvm-readelf --notes`), shows it. Fix on HIP: `extern
+__shared__ char buf[] __attribute__((aligned(16)));` (an `alignas` after `__shared__` is a
+syntax error). (warp-1.14)
 
 **Launch geometry computed from device properties can overshoot a bound sized for NVIDIA.**
 MI300X reports `multiProcessorCount` 304 and `maxThreadsPerMultiProcessor` 2048, against 132 and
@@ -188,6 +216,31 @@ https://github.com/ROCm/rocm-libraries/issues/10551), while `hipModuleLaunchKern
 own that needs more than 65536 work-groups in y or z must fold them into x. A library kernel can hit
 it too: rocBLAS complex GEMM does (libraries.md, "On gfx12, rocBLAS complex GEMM with n > 2^21
 leaves columns unwritten"). (gpu4pyscf)
+
+**HIP limits each grid dimension to fewer than 2^32 work-items, not to 2^31 - 1 blocks.**
+CUDA counts blocks (2^31 - 1 in x, 65,535 in y and z); HIP counts `gridDim * blockDim` per
+dimension, which must stay below 2^32. A launch that runs on CUDA then fails on AMD only at
+large sizes and nothing runs: `hipLaunchKernel` returns `hipErrorInvalidConfiguration`,
+`hipModuleLaunchKernel` `hipErrorInvalidValue`, and Triton reports `Triton Error [HIP]: Code:
+1, Messsage: invalid argument`, often from inside autotuning and sometimes wrapped as
+`SystemError: <built-in method __reversed__ of list object ...> returned a result with an
+exception set`. Measured on ROCm 10.2: on MI300X grid 33,554,431 x block 128 runs and
+33,554,432 x 128 is rejected, with both launch APIs; on MI355X `grid=(1,4194303) x
+block=(1,1024)` runs and `(1,4194304) x (1,1024)` is rejected, while `grid=(1,33554432) x
+(128,1)` runs, so y is not capped at the 65,535 blocks `maxGridSize` reports (on gfx9; gfx12
+is, previous entry). A launch whose total across dimensions exceeds 2^32 is fine. Flat 1D
+grids with small tiles and an extra multiplier (a neighbor count, a batch) reach the limit
+first. Fix: keep the large program count on axis 0, at most `(2^32 - 1) / blockDim.x` there,
+put the overflow on a second axis whose block dimension is 1, compute the program index as
+`pid0 + pid1 * num_programs0`, and mask the programs that overrun the last row. Do this only
+on HIP, or keep the axis-1 count at or below 65,535: moving the large count itself to axis 1
+trades the HIP failure for a CUDA one. A capped grid with a grid-stride loop is the other
+option, and the usual one in HIP C++. In Triton the grid callable sees only the kernel
+arguments, not `num_warps`, so size axis 0 for the largest work-group (1024 work-items).
+Pruning autotune configs does not fix it: past some size every config is too large. Code
+that caps a grid-stride launch at CUDA's 2^31 - 1 blocks hits it only above about 4.3 billion
+elements, which tests rarely reach; cap at `0xFFFFFFFF / blockDim.x` on HIP. (FlexGEMM;
+warp-1.14)
 
 ## Runtime-compiled kernels
 
@@ -303,6 +356,44 @@ working directory. Before concluding that a cache-clearing test cleared
 anything, find the `.bin` files.
 
 (diff-surfel-tracing: OptiX to HIP RT, gfx942.)
+
+## Triton kernels
+
+Triton compiles kernels at run time, so its AMD faults appear on first use, often from inside
+autotuning, and only on the architectures a kernel was never run on.
+
+### Triton on AMD accepts `input_precision='tf32'` only on gfx942
+
+A kernel that runs on CUDA and on MI300X fails to compile on every other AMD GPU (MI200,
+MI355, every RDNA part) with `CompilationError: ... input_precision must be one of ('ieee',
+'bf16x3', 'bf16x6'). Got tf32`, even when the `tl.dot` operands are fp16. Triton's AMD backend
+(3.9, `backends/amd/compiler.py`) adds `'tf32'` to the allowed dot precisions only for
+gfx942. A project with an `allow_tf32` switch that passes `input_precision='tf32' if
+allow_tf32 else 'ieee'` breaks wherever a user, a benchmark or a default turns the switch on,
+and validating only on MI300X hides it. Ask Triton for the target's accepted set once on the
+host, `'tf32' in triton.compiler.make_backend(triton.runtime.driver.active.get_current_target()).parse_options({}).allowed_dot_input_precisions`,
+which follows Triton's own per-target rule (and honors `TRITON_OVERRIDE_ARCH`), and pass the
+result into the kernels as a `tl.constexpr`. The deprecated `tl.dot(allow_tf32=...)` makes the
+same choice in the kernel, but `TRITON_F32_DEFAULT` overrides it, which would change the CUDA
+path. (FlexGEMM)
+
+### Triton `num_warps` above 16 cannot launch on a 64-wide wavefront
+
+Triton's `num_warps` counts wavefronts, so 32 warps on CDNA is 2048 threads, and the launch
+fails with `OutOfResources: out of resource: threads, Required: 2048, Hardware limit: 1024`.
+Heuristics written for NVIDIA (`min(max(N // 256, 8), 32)`) hit it at large N. Cap with `1024
+// torch.cuda.get_device_properties(dev).warp_size`, which changes nothing on NVIDIA. Tests
+often never reach the large-N case, so check it directly. (ColossalAI)
+
+### CUDA-namespaced libdevice calls and hard-coded FP8 types
+
+Triton's AMD backend refuses `tl.extra.cuda.libdevice.*` ("Implicit conversion of CUDA
+__nv_tanhf device function has been dropped"). `triton.language.extra.libdevice` dispatches per
+backend and compiles to the same PTX on NVIDIA. Likewise, an FP8 quantizer that casts to the
+literal `tl.float8e4nv` with 448 clamps cannot emit gfx942's FNUZ format: cast to
+`y_ptr.dtype.element_ty` and pass the format's maximum as a `tl.constexpr`, so the host-side
+tensor dtype decides. The NVIDIA build then compiles to identical PTX (compare with the debug
+sections stripped). (Matrix-Game)
 
 ## Integrated APUs
 
