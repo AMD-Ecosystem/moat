@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-07T19:50:24Z",
+  "updated_at": "2026-12-07T19:50:37Z",
   "head_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
   "depends_on": [],
   "waivers": {
@@ -205,5 +205,10 @@
     "head_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
     "content_sha256": "5a0bb7ac629c05e09273b849dad65c3618f64630e733acccc1e065e39e89a453",
     "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/1"
-  }
+  },
+  "pr_url": "https://github.com/autowarefoundation/cuda_blackboard/pull/39",
+  "pr_number": 39,
+  "pr_opened_at": "2026-12-07T19:50:37Z",
+  "pr_state": "open",
+  "published_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec"
 }
