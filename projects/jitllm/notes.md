@@ -930,3 +930,7 @@ Verdict for every row: test debt confirmed (fails on CUDA the same way).
 - The failure messages of Qwen35Lifecycle and the two Qwen3.5 FP16-cache lifecycle classes (counts only), for the same reason.
 - Which NVRTC the test JVMs mapped (13.1 from the toolkit, or 12.9 from the cu12 wheels in the cu12 env) was not captured: the attempt to read `/proc/<pid>/maps` in the first job matched no process, and the final job meant to record it hit a Slurm prolog hang on the node (next section).
 
+
+## Ruling 2026-12-07: Gemma 4 Q4_0 on HIP matches CUDA (review question 2)
+
+Jeff ruled (a): match CUDA. On HIP, Gemma 4 Q4_0 takes the same default path as on CUDA. That means the JIT kernels with prepacking, not the native libraries; `--with-native-libraries` still reaches native. The HIP-only withholding of Gemma 4 packed Q4_0 (a5be95ed) is dropped, because the NVIDIA H100 run shows Gemma4Q4_0ParityAccelTest failing on CUDA and on unmodified upstream (6.28%). The failure is upstream's, as on CUDA. Review finding 1 goes to the next porter round. Questions 1, 3, 4 and 5 are still open.
