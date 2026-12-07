@@ -658,3 +658,57 @@ In every CUDA case the requirements are pyproject's list with bare `torch` and n
 ## Lesson for moat-porting: a job-local CUDA toolkit on a shared fleet host
 
 NVIDIA's runfile with `--toolkit --toolkitpath=<dir>` still points `/usr/local/cuda` at `<dir>` whenever `/usr/local` is writable, and it has no option to skip that. On fleet hosts where the jenkins user can write `/usr/local`, that link exposes CUDA host-wide (CMake's CUDA detection in other jobs' HIP builds), and parallel nvcc jobs overwrite each other's link. Use `sh cuda_<ver>_linux.run --extract=<job>/x --tmpdir=<job>/tmp` and merge the needed component trees with `cp -rl <comp>/. <job>/cuda/` (list in the aihwkit-1.2 notes above); it writes nothing outside the job. Also: the skill's "cuda-12.8" default does not fit torch >= 2.14 projects. PyTorch publishes no cu128 build past torch 2.11, and nvcc 12.8 fails in C++20 mode on `return new X<T>(*this);` inside a class template (six-line reproducer above). For a torch-2.15 project use CUDA 13.2 with the cu132 torch, upstream's own pairing, or record both.
+
+## CUDA facts for the RPU_USE_DOUBLE and BUILD_TEST questions (job-local nvcc 13.2, 2026-12-07)
+
+Evidence job on linux-gfx942 (fleet, headless), not a pipeline role: no lock taken, no stage or platform state changed. Answers the two scope questions under "Surface accounting (surface.json), and two new questions for jeff" on upstream's unmodified `v1.2.0` = `e6211c8` (`mirror-v1.2` tip; `git ls-remote https://github.com/IBM/aihwkit.git refs/tags/v1.2.0` -> `e6211c80db3d`). Configure, compile and link only, sm_80, no NVIDIA GPU, nothing run.
+
+**Result: both options are broken in upstream's own CUDA build at v1.2.0**, so neither is a port defect; a ROCm fix for either would be an upstream bug fix first. Because v1.2.0 failed both, the repeat at the release head `4f95892` was not run, as instructed (a head-only failure cannot exist when the baseline already fails). Nothing pushed to the fork.
+
+### Environment (all inside the job directory)
+
+- CUDA 13.2.1: `cuda_13.2.1_595.58.03_linux.run` (md5 `e5b4bdf19cc27d63a8254cb486764626`, NVIDIA's md5sum.txt value), `sh cuda_13.2.1.run --extract=<job>/cudax --tmpdir=<job>/tmp`, then the 23 component trees listed in "Toolkits and dependencies" above merged with `cp -rl <comp>/. <job>/cuda132/`; nvcc `V13.2.78`. No `--toolkitpath`, no system install; `/usr/local` has no `cuda` entry before or after. `LIBRARY_PATH=<job>/cuda132/lib64/stubs:<job>/cuda132/lib64` (no driver).
+- torch `2.15.0+cu132` in `$FLEET_VENV` from `https://download.pytorch.org/whl/cu132` (`torch.version.cuda` 13.2, `_GLIBCXX_USE_CXX11_ABI` True). scikit-build 0.18.1, pybind11 3.0.1, numpy 1.26.4, setuptools 79.0.1, ninja 1.13.0, Python 3.11.17, GCC 13.3.0.
+- CMake 4.5.1 (pyproject's `cmake >= 4.2.1`, installed into `$FLEET_VENV`; the build reports it as the scikit-build CMake).
+- OpenBLAS v0.3.30 from source (`make TARGET=HASWELL DYNAMIC_ARCH=0 USE_OPENMP=0 NO_FORTRAN=1`, installed to `<job>/deps/openblas`).
+
+Build command, developer_install.rst's CUDA build (README documents only the HIP one), each run in a fresh clone with `rm -rf _skbuild` first; when `setup.py` fails, `ninja -C _skbuild/linux-x86_64-3.11/cmake-build -k 0` collects every failing target, not just the first:
+```
+export PATH=$CUDA/bin:$VENV/bin:/usr/bin:/bin CUDA_HOME=$CUDA CUDA_PATH=$CUDA CUDACXX=$CUDA/bin/nvcc USE_CUDA=1
+export LIBRARY_PATH=$CUDA/lib64/stubs:$CUDA/lib64 VIRTUAL_ENV=$VENV
+unset USE_HIP ROCM_PATH HIP_PATH CMAKE_ARGS SKBUILD_CONFIGURE_OPTIONS
+python setup.py build_ext --inplace -j64 \
+  -DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80 \
+  -DCMAKE_CUDA_COMPILER=$CUDA/bin/nvcc -DCUDAToolkit_ROOT=$CUDA \
+  -DCMAKE_PREFIX_PATH=$(python -c 'import torch;print(torch.utils.cmake_prefix_path)') \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=<job>/deps/openblas/include \
+  -DOpenBLAS_LIB=<job>/deps/openblas/lib/libopenblas.so \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_VERBOSE_MAKEFILE=ON  <run's option>
+```
+Configure reports `Using C++20 (required by .../ATen/ATen.h)` and `CUDA compiler identification is NVIDIA 13.2.78 with host compiler GNU 13.3.0` in every run.
+
+### Run 1: `-DRPU_USE_DOUBLE=ON` at v1.2.0: compile fails, the same two TUs as HIP
+
+Configure passes (`Add DOUBLE as RPU number type.`). With `-k 0`, 35 of the 37 `.cu` TUs and all host `.cpp` TUs compile; exactly two fail, so the link is never reached:
+
+- `src/rpucuda/cuda/maximizer.cu:39`: `identifier "longlong" is undefined`, then the cascade `identifier "address_as_i" is undefined`, `expected an expression`, `expected a ";"` (39); `expected a ";"` (40); `identifier "assumed" is undefined`, `identifier "old" is undefined` (42 and 45). 9 errors. `longlong` is a vector-type-style name neither CUDA nor HIP defines as a scalar.
+- `src/rpucuda/cuda/rpucuda_dynamic_transfer_device.cu:42`: `no instance of overloaded function "atomicCAS" matches the argument list`, argument types `(long long *, long long, long long)`. CUDA's integer `atomicCAS` overloads are `int`, `unsigned int` and `unsigned long long`; the only template candidate (`crt/sm_90_rt.h:203`) requires a 16-byte type. 1 error.
+
+These are the HIP failures recorded by the porter, at the same file:line. On the second item in maximizer.cu, which the `longlong` error hides: a standalone reduction of `atomicMaxFP<double>` with `long long *` in place of `longlong *` (`nvcc -std=c++20 -arch=sm_80 -c`) fails with the same `atomicCAS` overload error, and the `unsigned long long` version compiles. So after a `longlong` fix maximizer.cu:39-45 still fails on CUDA exactly as rpucuda_dynamic_transfer_device.cu:42 does. The `::fmaxf(double, double)` there gives no diagnostic on nvcc: it narrows both doubles to float silently, so even a compiling double build would compute the max in float precision. That is a silent upstream bug on CUDA; the HIP compiler's rejection of it is the stricter behavior.
+
+### Run 2a: `-DBUILD_TEST=ON` with CMake 4.5.1: configure of the googletest ExternalProject fails
+
+The project's own configure passes (it prints `Cannot use torch buffers when BUILD_TEST=ON. Set RPU_USE_TORCH_BUFFERS=OFF` and forces OFF). The build then downloads googletest `release-1.11.0.zip` and its sub-configure (`cmake -DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0 -GNinja ...`) fails: `CMake Error at CMakeLists.txt:4 (cmake_minimum_required): Compatibility with CMake < 3.5 has been removed from CMake.` Build stops at step 5/166; no test source is compiled. Same failure as the porter's HIP evidence.
+
+### Run 2b: same with `CMAKE_POLICY_VERSION_MINIMUM=3.5` in the environment: configure passes, compile passes, every test link fails on the ABI
+
+googletest configures and builds (`libgtest.a libgmock.a libgtest_main.a libgmock_main.a`). All 27 test sources (3 CPU `src/rpucuda/*_test.cpp`, 24 GPU `src/rpucuda/cuda/*_test.cpp`) compile with `/usr/bin/c++ -std=gnu++20 -D_GLIBCXX_USE_CXX11_ABI=1` and no error (on CUDA the 16 GPU tests' direct `#include <cuda.h>` is harmless). With `-k 0` the libraries and the Python module build (the module's stub generation ran); all 27 test executables fail to link (`collect2: error: ld returned 1 exit status`, 27 `FAILED` targets, CPU and GPU tests alike). All 228 `undefined reference` lines are to googletest symbols with the C++11 ABI tag, five distinct: `testing::Message::GetString[abi:cxx11]() const`, `testing::internal::EqFailure(... std::__cxx11::basic_string ...)`, `testing::internal::GetBoolAssertionFailureMessage[abi:cxx11](...)`, `testing::internal::InsertSyntheticTestCase(std::__cxx11::basic_string ..., CodeLocation, bool)`, `testing::internal::StringStreamToString(std::__cxx11::basic_stringstream ...*)`. `nm -C libgtest.a` shows `T testing::Message::GetString() const` with no ABI tag. So yes: googletest built with `_GLIBCXX_USE_CXX11_ABI=0` (cmake/dependencies_test.cmake) against torch 2.15's ABI 1 breaks the link on CUDA too, for every test binary.
+
+Diagnostic only, in a throwaway clone outside the fork clones: the same 2b build with `cmake/dependencies_test.cmake`'s `CMAKE_ARGS` emptied (no ABI define for googletest) completes, `setup.py` rc 0, all 27 test executables link and `rpu_base.cpython-311-x86_64-linux-gnu.so` is built. Not run, as instructed. So on CUDA the two upstream build bugs (googletest 1.11 vs CMake 4, and the hard-coded ABI 0) are the only things between `BUILD_TEST=ON` and linked test binaries; on HIP the porter's notes add the GPU tests' language and `<cuda.h>` includes on top.
+
+### For jeff's rulings
+
+- `RPU_USE_DOUBLE`: broken on upstream's CUDA build in the same two places; supporting it on ROCm means an upstream fix first (`unsigned long long` CAS, `fmax` for double). The `scoped_out` record matches upstream reality.
+- `BUILD_TEST`: broken on upstream's CUDA build with the CMake upstream requires (>= 4.2.1), and still broken at link with the policy workaround. Both fixes are upstream bugs; the `owed` record could become `scoped_out` on this evidence, or the two CMake fixes go upstream as an issue, either way a person's call.
+
+Telemetry: the three `compile` entries of 2026-12-07 (20:55 run 2a, 21:02 run 1, 21:06 run 2b) are recorded `exit 0` because the wrapper script always exits 0; all three builds failed as described. The ABI diagnostic build was not wrapped. Clones (`<job>/src/base`, `head`, `base-test`, and the diagnostic clone) are back to their commits with `git status --porcelain` empty.
