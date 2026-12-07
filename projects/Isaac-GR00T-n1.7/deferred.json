@@ -35,7 +35,11 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-07T19:52:33Z",
-      "decided": null
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-07T22:18:39Z"
+      }
     }
   ]
 }
