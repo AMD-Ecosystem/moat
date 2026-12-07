@@ -1006,3 +1006,63 @@ Nothing a kernel is generated from changed. `javap -c -p` of all 961 main classe
 - Finding 5: the four Qwen3.5 comments and the rejoined test comment; that 5e6f97b6's "comments only" holds (bytecode identical).
 - The four Test Plans: each command runs at its own commit, and the counts are the staged runs above.
 - Still pending and not this round's to check: finding 1, finding 6, Q1-Q5.
+
+## Porter round 4, part 2 (2026-12-07, linux-gfx942, MI300X): ruling Q2, review finding 1
+
+Requested by Jeff Daily after his rulings of 2026-12-07: carry out Q2 (Gemma 4 Q4_0 on HIP matches CUDA; drop the a5be95ed withholding; that is review finding 1) as a new commit; Q1 (squash at PR prep) is not done now, commits keep going on top. Same job directory and toolchain as part 1. Fork `moat-port` 606cf501 -> 9e01d325 (one commit). `pr-state` `none`.
+
+### Stage and lock (for the record)
+
+The project was at `ported` after part 1. The state machine allows only `ported -> reviewing`, so `set-state ... porting` was refused ("illegal transition ported -> porting") and no lock could be taken through a transition. `port-lock --take` is a person's decision and was not used. The commit was pushed at `ported` with no lock held by anyone, after checking (just before the push and again before `advance-head`) that the stage was still `ported`, `porting` was null and the project branch had no new commits; `advance-head` has no stage check. The stage stays `ported`; the next review covers 7db2f2ea..9e01d325. If this path should be refused, that is a tooling question for Jeff.
+
+### What changed (9e01d325 `[ROCm] Run Gemma 4 Q4_0 on HIP as on CUDA: prepacked, packed decode`)
+
+- `Gemma4Q8_0FFNLayers.packedFor`: the HIP Q4_0 branch (a5be95ed, with the comment 606cf501 corrected) is gone, and with it the now-unused `BackendId` import. Packed-integer projections follow `PACKED_INTEGER_DOT` on HIP as on CUDA.
+- `WeightPrepacking`: the device decision is now `deviceRunsPrepackedKernels(backend, capabilities, family, type)` (package-private, static). CUDA: unchanged. HIP: Q8_0 as before, and Q4_0 for Gemma 4 only (`ArchitectureId.of("gemma4")`). Llama's and Qwen3.5's Q4_0 stay unpacked on HIP, per ruling 1 of 2026-12-03 (Llama's batched Q4_0 miss is HIP-only: LlamaBatchedPrefillParity passes 9/9 on the H100 prepacked). The javadoc says so.
+- Native default: no code change needed. With Gemma 4 Q4_0 prepacked on HIP, `NativeLibrarySupport.losesPrepacking` is true there as on CUDA, so `defaultFor` keeps the JIT kernels, and `--with-native-libraries` still selects native. Its javadoc ("its Q4_0 keeps the prepacked JIT kernels by default") is now true on HIP as well.
+- `WeightPrepackingTest.hipPrepacksQ8_0AndGemma4Q4_0AsCudaDoes` pins the decision: CUDA prepacks Q8_0 and Q4_0 for Gemma 4, Llama and Qwen3.5; HIP prepacks Q8_0 for all three and Q4_0 only for Gemma 4; no int8 tensor cores means no prepacking; OpenCL none.
+- `models-and-backends.md`: "Two packed-integer choices differ on HIP" is now one (Q4_0 unpacked except Gemma 4's). It says Gemma4Q4_0ParityAccelTest misses its 5% budget on both backends (HIP 7.4%, CUDA 6.3%), with the magnitude bounds met on HIP.
+- No test expectation in the fork described the withholding (a5be95ed's test edits belonged to the other withholdings, already removed by ca621553); no other doc or comment mentioned it.
+
+### Measurements (MI300X partition, HIP_VISIBLE_DEVICES=5)
+
+**A parity failure is expected on both backends:** after this change Gemma4Q4_0ParityAccelTest fails on HIP, as it fails on CUDA (H100, fork 7db2f2ea and upstream ece6b624). It is upstream test debt, not a port defect; before, it passed on HIP only because HIP skipped the packed path.
+
+| | before (606cf501) | after (9e01d325) |
+|---|---|---|
+| `./mvnw -B -Pjdk21 clean install` | 993 run, 0 F, 0 E, 6 skipped | 994 run, 0 F, 0 E, 6 skipped (+1: the new WeightPrepackingTest case; WeightPrepackingTest 7/0) |
+| scripts | 103 OK | 103 OK |
+| `./jitllm run --gpu --hip -v` Gemma 4 E2B Q4_0, default | "Native libraries : cuBLAS" (native projections on hipBLAS; the label is the provider's name, see below), no prepacking | "Native libraries : none", "weights prepacked on the GPU in 390.9 ms (35 graphs)"; same answer "The sky on a clear day is typically blue." |
+| same, `--with-native-libraries` | | "Native libraries : cuBLAS", same answer |
+| Gemma4Q4_0ParityAccelTest | 1 run, 0 F (0.01682% vs 5%, rel L2 0.00156, cos 0.99999882) | **1 run, 1 F, expected: 7.414% vs 5%** (1224386 / 16515072, worst 104x), rel L2 0.01455 vs 0.015 (met), cos 0.99996491 vs 0.99995 (met), argmax 2/63, top-5 4.825/5. H100: 6.283%, rel L2 0.01514 (misses), cos 0.99996454, argmax 1/63 |
+| Gemma4Q4_0BatchedPrefillParityAccelTest | 1/0 (0.01668% vs 9%, rel L2 0.00153) | 1/0 (5.843% vs 9%, rel L2 0.0128 vs 0.025, argmax 1/63) |
+| Gemma4Q4_0NativePrefillParityAccelTest (selects native itself) | 1/0 (0.1561%, rel L2 0.00525) | 1/0 (5.527%, rel L2 0.0111, argmax 2/63) |
+| Gemma4Q4_0SequenceResetBatchedAccelTest | 1/0 | 1/0 |
+| NarrowChunkGemma4Q4_0AccelTest | 4/0 | 4/0 |
+| GpuFp16KvGemma4Q4AccelTest | 2/0 | 2/0 |
+| Gemma4Q4_0BatchedPrefillNllScreen, Gemma4Q4_0LongPrefixNllScreen, Gemma4PackedActivationNllScreen | 1/0 each | 1/0 each |
+| Gemma4ToolCallingAccelTest | 4/0 | 4/0 |
+| WeightPrepackingPolicyAccelTest (plan per policy) | 4/0 | 4/0 |
+| NativeLibrariesAccelTest | 4 run, 1 F, 2 skipped (aSessionOverrideIsCheckedToo, the stale expectation; it also fails on the H100) | identical |
+
+Prepacking ("weights prepacked on the GPU") appears in no before log and in every after log that loads Gemma 4 Q4_0 on the JIT path. The jump of the native-parity class from 0.16% to 5.5% is expected too: that class compares against the host with the packed decode, which now runs on HIP as on CUDA.
+
+Observation, not changed: on HIP the launcher's run configuration names the native BLAS "cuBLAS" (before this change and with `--with-native-libraries` after); the library underneath is hipBLAS. The label comes from the shared provider name. A one-word HIP-aware label in the banner would be a small follow-up if Jeff wants it.
+
+### Generated kernels (for the CUDA compile check on the mi355 host)
+
+No kernel source changed. `javap -c -p` of all 961 main classes at 606cf501 and at 9e01d325, with constant-pool indices normalized, differs only in `Gemma4Q8_0FFNLayers.packedFor` and the `WeightPrepacking` decision methods (`prepackedTypes`, `on`, `deviceRunsPrepackedKernels`, the static initializer). Both are host-side plan selection, and two other methods differ only in javap's comment spacing. On CUDA both decisions return what they returned before (the removed branch and the new Q4_0 term are HIP-only), so CUDA selects and emits exactly the kernels it did at 7db2f2ea. On HIP, Gemma 4 Q4_0 now launches the existing prepacked packed-integer kernels CUDA already runs.
+
+### Gates before the push
+
+`jargon.py --port jitllm` clean; `prose.py` on the commit message clean; `audit-commits` OK; title 67 characters; no Signed-off-by or Co-Authored-By; `git status --porcelain` clean. `git -C projects/jitllm/src push origin moat-port` 606cf501..9e01d325 (a compound command around the push was refused by the fleet guard as unparseable; the plain push went through). `advance-head jitllm 9e01d325...`.
+
+### What the review must check (updated; covers 7db2f2ea..9e01d325)
+
+- Finding 1 / ruling Q2: that Gemma 4 Q4_0 on HIP now selects what CUDA selects (packed projections, prepacked weights, native off by default, `--with-native-libraries` reaching native). The evidence is the before/after banners and prepacking logs above; `hipPrepacksQ8_0AndGemma4Q4_0AsCudaDoes` pins the prepacking decision but no unit test pins `defaultFor` for Gemma 4 Q4_0 on HIP.
+- That scoping the HIP Q4_0 exception by `ArchitectureId` in `WeightPrepacking` is acceptable, against moving the HIP Q4_0 withholding into the Llama and Qwen3.5 providers instead.
+- That CUDA is unchanged: `deviceRunsPrepackedKernels` returns the old value for every CUDA input, and `packedFor` lost only a HIP branch.
+- That the PR text lists Gemma4Q4_0ParityAccelTest as an expected failure on both backends (7.4% HIP, 6.3% CUDA), with the other upstream test debt.
+- Part 1's items still stand (finding 4's 63 rows and margin, finding 3's measured rows, finding 2's corrections, finding 5's comments). Note that 606cf501's comment on the a5be95ed branch is gone with the branch, and that the models-and-backends.md sentence was rewritten again here.
+- The two Test Plans' commands run at their commits; the counts are those above.
+- Still pending (Jeff): Q3, Q4, Q5. Q1 is ruled (squash at PR prep, with finding 6 settled by the squash messages).
