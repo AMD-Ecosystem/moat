@@ -57,3 +57,7 @@ No ruling needed: main now records validations of a released commit per ROCm min
 
 Option (a), as for 1.14 and 1.15: the release waits for one gfx1250 run on the shared MI450 host at the final head, default and strict modes, because `gfx1250` and `gfx1250-strict` ship in the wheel. MI450 host failures (translator defects, hangs) stay out of the release notes. The host is shared: use it only when no process holds `/dev/kfd`, and coordinate with the other sessions that announce jobs on it.
 
+## Ruling on plan Q7 (jeff, 2026-12-07): exercise the LLVM SDK tooling once
+
+Option (b). Upstream's new `tools/llvm/` (Conan recipe and `test_package` smoke test for the LLVM/Clang SDK that `warp-clang` links; `build-llvm-sdk.yml` is `workflow_dispatch` only) gets one build and `test_package` run on a ROCm Linux host at the port head, recorded in notes with exact commands, versions and the result, as evidence that nothing in the port disturbs it. It stays CPU-only and outside `build_lib.py`; no HIP change is expected. If it fails for a reason unrelated to the port (Conan or network), record the failure and bring it to jeff rather than working around it.
+

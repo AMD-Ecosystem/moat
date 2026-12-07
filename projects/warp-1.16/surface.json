@@ -844,6 +844,10 @@
     {
       "id": "test:cuda-profiler",
       "reason": "Phase 1, per Q4"
+    },
+    {
+      "id": "test:test_package",
+      "note": "plan Q7 ruled (b) by jeff 2026-12-07: build upstream's tools/llvm Conan test_package once on a ROCm Linux host at the port head and record the result"
     }
   ],
   "removed_from_floor": [
