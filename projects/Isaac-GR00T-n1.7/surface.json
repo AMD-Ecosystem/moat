@@ -215,6 +215,10 @@
     {
       "id": "runtime:finetune-multi-gpu",
       "evidence": "README/examples finetune.sh with NUM_GPUS=2 on two 24 GiB MI300X CPX partitions (linux-gfx942), real nvidia/GR00T-N1.7-3B + Cosmos-Reason2-2B, tree 10c15fd (notes Owed items 2026-12-07 (linux-gfx942)): torchrun -> experiment.py nccl (RCCL) -> HF Trainer with DeepSpeed ZeRO-2 (world 2, 16/device, bf16, optimizer states sharded rank 0/1); with --no-tune-diffusion-model 20 steps passed, train_loss 1.0731, checkpoint-20 saved, peak 18.0/16.8 GiB; as written (DiT trainable, 1.62B fp32 params) it OOMs in the ZeRO-2 optimizer step at 23.2 GiB per partition (README: 40 GB+)"
+    },
+    {
+      "id": "backend:flash-attn-2",
+      "evidence": "fork c73550c (install_deps.sh switches flash-attn v2.8.3's two ROCm -std=c++17 lines to c++20) on a 24 GiB MI300X CPX partition (linux-gfx942), notes 'flash-attn opt-in porter round 2026-12-07 (linux-gfx942)': GR00T_ROCM_FLASH_ATTN=1 with TheRock ROCm 10.2 hipcc built and installed flash_attn 2.8.3 (rc 0, 1101.6 s); backbone loads flash_attention_2 (vision and text), one policy call makes 40 flash_attn_varlen_func calls running CK FmhaFwdKernel; test_gr00t_policy_gpu.py 7 passed + torchcodec 1 passed; benchmark libero_10 alternating on a loaded host: SDPA eager 132.3/132.8 ms, compile 80.7/71.0 ms; flash-attn eager 130.4/127.3 ms, compile 93.7/75.0 ms (no backbone speedup)"
     }
   ],
   "scoped_out": [
@@ -243,10 +247,6 @@
     {
       "id": "platform:docker",
       "reason": "in scope by jeff ruling 2026-12-04, but no fleet job can run docker: the porter writes docker/Dockerfile.rocm and it stays recorded-not-validated until jeff or a Docker-capable host builds it and runs the GPU policy test inside it"
-    },
-    {
-      "id": "backend:flash-attn-2",
-      "reason": "port defect in the opt-in (notes Owed items 2026-12-07 (linux-gfx942)): GR00T_ROCM_FLASH_ATTN=1 with TheRock ROCm 10.2 hipcc builds all 2775 CK kernels, then the 7 torch-binding objects fail because flash-attn v2.8.3's setup.py compiles them with -std=c++17 and torch 2.15's headers need C++20; the same 7 compile with -std=c++20; needs an install_deps.sh fix (porter round) before the GPU tests and benchmark can run with flash-attn"
     }
   ],
   "removed_from_floor": []

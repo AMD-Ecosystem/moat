@@ -766,3 +766,57 @@ Still owed, unchanged: jeff decides who builds the image.
 - `backend:flash-attn-2` needs a porter round for the `install_deps.sh` fix above (pinned `main` commit or the `c++20` substitution); after that, a gfx942 run can build it, run `test_gr00t_policy_gpu.py` and the benchmark with flash-attn and compare with SDPA (eager 119.1 ms on this partition).
 - The multi-GPU item is covered with the DiT frozen; a full-DiT 2-GPU run as written needs bigger GPUs (a full MI300X or the 48 GB W7800 pair).
 - Cleanup: the 30 GB checkpoint, HF/uv/pip caches, the flash-attn build tree and the `.venv` were deleted at the end of the job. TheRock 10.2 devel stays in this job's own venv.
+
+## flash-attn opt-in porter round 2026-12-07 (linux-gfx942)
+
+Headless fleet porter job for jeff on one 24 GiB CPX partition of an MI300X (`HIP_VISIBLE_DEVICES=3` as dispatched), answering "Owed items 2026-12-07 (linux-gfx942)", flash-attn item. `df -h /` at the start: 389 GB free. Lock taken with `set-state ... porting`; fork `release/n1.7.amd0` moved by a plain fast-forward push `10c15fd..c73550c`; `mirror-n1.7` untouched (23ace64). **Result: the opt-in builds, installs and is used; policy GPU tests pass with it; `backend:flash-attn-2` covered. It gives no backbone speedup over SDPA on gfx942 for this model.**
+
+### Change (`c73550c`, `[ROCm] Build flash-attn's ROCm backend as C++20 for PyTorch 2.15`)
+
+- `scripts/deployment/rocm/install_deps.sh`, after the v2.8.3 clone: a short `"$VENV_PYTHON" - setup.py <<'EOF'` block replaces exactly two whole lines of v2.8.3's `setup.py`, `        cc_flag += ["-O3","-std=c++17",` (line 377, hipcc flags) and `            "cxx": ["-O3", "-std=c++17"] + generator_flag,` (line 409, host flags), with `-std=c++20`. Each must occur exactly once or the install exits with `ERROR: expected exactly one line ...` (`set -e`). The CUDA-path `-std=c++17` lines (201, 220) are not touched. Pin stays v2.8.3; no unreleased commit.
+- Checked against the real v2.8.3 `setup.py` before the build: diff is exactly lines 377 and 409; applying it a second time exits 1 with the error.
+- Checks: `utils/prose.py` on the message -> clean; `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean` (needs a local `mirror-n1.7` branch in the clone: `git branch mirror-n1.7 origin/mirror-n1.7`; without it jargon says it cannot resolve `mirror-n1.7..release/n1.7.amd0`); `python3 utils/moatlib.py audit-commits Isaac-GR00T-n1.7` -> `OK`. No Signed-off-by or Co-Authored-By trailer.
+
+### Build
+
+- Toolkit: `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel]==10.2.0"` into this job's venv; `ROCM_HOME=$(rocm-sdk path --root)`; `hipcc --version` -> HIP 7.17.26434, AMD clang 24.0.0git (the torch HIP).
+- System libs without root as in earlier rounds: private `APT_CONFIG`, `apt-get install --download-only ffmpeg git-lfs` (118 debs) extracted into `<job>/work/root`, `LD_LIBRARY_PATH` with its `x86_64-linux-gnu` and `.../pulseaudio`; job-local `dpkg` stand-in (`-s` -> 0), so the installer's apt step was not exercised. `demo_data` via `git -c filter.lfs.*=... lfs pull` (do not run `git lfs install` in the fork clone: it refuses because the fork pre-push hook exists, and `--force` would overwrite that hook). `TMPDIR=/tmp/g17f5` -> `<job>/work/tmp` (short path; see the AF_UNIX note above); uv, HF, pip, triton, inductor caches in the job dir.
+- `GR00T_ROCM_FLASH_ATTN=1 bash scripts/deployment/rocm/install_deps.sh` from the fork root (MAX_JOBS 96), under `utils/timeit.sh ... compile`: found gfx942, 154 packages, cloned v2.8.3 with CK and cutlass submodules, `Successfully built flash_attn`, `flash_attn-2.8.3-cp312-cp312-linux_x86_64.whl` (46.9 MB) installed, `Install complete!`, rc 0, **1101.6 s** for the whole installer. Without the change the same build failed in the 7 torch-binding objects (round above).
+- Smoke: `torch 2.15.0+rocm10.2.0`, HIP 7.17.26434, `flash_attn 2.8.3`; `flash_attn_func(q,k,v,causal=True)` on bf16 (2,128,8,64) vs `F.scaled_dot_product_attention(is_causal=True)`: max abs diff 0.015625.
+
+### Proof it is used (`agent_space` probe; real libero_10 checkpoint + Cosmos-Reason2-2B)
+
+- Backbone config after `Gr00tPolicy(...)`: `_attn_implementation` = `flash_attention_2` for the model, `text_config` and `vision_config`. Transformers warns at load that the model is fp32 when flash_attention_2 is selected; the policy runs in bf16 afterwards and the calls below succeed.
+- One `policy.get_action(obs)` after a warm-up call: **40 `flash_attn_varlen_func` calls** (counted by wrapping `flash_attn.flash_attn_varlen_func`/`flash_attn_func`; 0 `flash_attn_func`), and the profiler's GPU attention kernels are only CK `ck_tile::kentry<256, 3|2, ck_tile::FmhaFwdKernel<BlockFmhaPipelineQRKSVSAsync...>>` (24 + 16 = 40 launches, matching 24 vision blocks + 16 kept text layers). Action finite, shapes (1,16,1) x 7.
+- The DiT action head does not use flash-attn (`dit.py` uses diffusers `Attention` with SDPA).
+
+### GPU tests with flash-attn (`python -m pytest <files> -v -rA -s --timeout=1800`, `timeout -k 30 2400`)
+
+`tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py`: **8 passed** (7 + 1) in 45.2 s, no skips.
+
+### Benchmark: flash-attn vs SDPA
+
+`python scripts/deployment/benchmark_inference.py --model-path <job>/work/models/GR00T-N1.7-LIBERO/libero_10 --dataset-path demo_data/libero_demo` (README invocation, default 20 iterations / 5 warmup, 4 denoising steps, horizon 40). The host was heavily loaded by other jobs (load average 57-210 on 384 cores during the runs; partitions of the same MI300X busy), so the recorded SDPA baseline (119.1 / 70.7 ms) is not comparable. SDPA was measured in the same session by putting a directory with a `flash_attn/__init__.py` that raises `ImportError` first on `PYTHONPATH` (backbone logs "Falling back to sdpa"), alternating SDPA and flash-attn. Medians, ms:
+
+| Run | Eager E2E | Eager backbone | Eager action head | Compile E2E | Compile backbone | Compile action head |
+|---|---|---|---|---|---|---|
+| flash-attn (first run, cold caches, during the test run) | 153.9 (mean 165.9 +- 38.1) | 45.13 | 87.95 | 89.8 | 51.40 | 28.90 |
+| SDPA 1 | 132.3 | 38.74 | 88.25 | 80.7 | 45.73 | 29.78 |
+| flash-attn 1 | 130.4 | 40.34 | 80.35 | 93.7 | 54.08 | 29.57 |
+| SDPA 2 | 132.8 | 37.38 | 87.50 | 71.0 | 34.94 | 28.08 |
+| flash-attn 2 | 127.3 | 41.67 | 80.89 | 75.0 | 41.91 | 28.08 |
+
+- Backbone: flash-attn is 2-4 ms slower than SDPA eager and 7-8 ms slower under torch.compile in both pairs. Likely causes, not measured: the sequences are short (one image plus a short instruction), where the varlen path's unpad/pad work outweighs any kernel gain, and under compile inductor cannot fuse around the flash-attn op.
+- Eager action head is 7-8 ms faster in both flash-attn runs, although it runs no flash-attn kernel; not explained, and the host load makes single-digit-ms differences weak evidence. E2E eager is therefore 1-4% lower with flash-attn and compile E2E 6-16% higher.
+- Conclusion: the opt-in works on gfx942 and stays an opt-in; SDPA remains the right default for this model on Instinct.
+
+### State
+
+- `advance-head Isaac-GR00T-n1.7 c73550c...` -> head `c73550c`; `reviewed_sha` stays `10c15fd` (not inert: the installer is code), so the project goes back to the reviewer; linux-gfx942 and linux-gfx1100 validations at `10c15fd` are behind the head. Stage left as `delta-ported` (porter.md: post-review fix goes `porting` -> `delta-ported`).
+- Telemetry: `stats.jsonl` has the installer compile phase, the test/benchmark phases, and two 9 s `exit 1` test phases from benchmark runs started without `HF_TOKEN` in the shell (gated backbone 401), rerun with it.
+- `HF_TOKEN` exported from the token file inside runner shells only; `grep -rlF -f <token file>` over every log, the project records and the scratch scripts: 0 files.
+- Cleanup: the 34 GB libero_10 checkpoint, 27 GB of HF/uv/pip/triton/inductor caches, the extracted debs, the fork `.venv` and the private tmp were deleted at the end; TheRock 10.2 devel stays in this job's own venv. `git -C projects/Isaac-GR00T-n1.7/src status --porcelain` empty at `c73550c`.
+
+### For jeff
+
+- `backend:flash-attn-2` is covered: built with TheRock ROCm 10.2 hipcc, used (40 CK FMHA calls per policy step), policy GPU tests 8/8. It is not faster than SDPA for GR00T on gfx942 (backbone slower in every paired run), which matches keeping it opt-in. The reviewer is next for `c73550c`; gfx942 and gfx1100 then revalidate (the delta touches only the opt-in branch of the installer, so a validator may judge whether a carry-forward applies).
