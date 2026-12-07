@@ -78,3 +78,4 @@
 {"kind":"phase","ts":"2026-12-07T21:27:58Z","phase":"misc","seconds":10.652,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi300c-20261207-131403-r5-cusz-0-19/work/bhead --target package"}
 {"kind":"phase","ts":"2026-12-07T21:28:59Z","phase":"test","seconds":1.767,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi300c-20261207-131403-r5-cusz-0-19/work/bhead -R hip_bundle_reinstall --output-on-failure"}
 {"kind":"session","ts":"2026-12-07T21:30:36Z","epoch":1796679036.775676,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T21:37:42Z","epoch":1796679462.987948,"event":"start","platform":"linux-gfx942"}
