@@ -716,3 +716,7 @@ Telemetry: the three `compile` entries of 2026-12-07 (20:55 run 2a, 21:02 run 1,
 ## Ruling 2026-12-07: BUILD_TEST
 
 jeff ruled option (c) on `BUILD_TEST`: the C++ gtest binaries are not built or shipped on this release line, matching upstream's own use, and surface.json now records the option as scoped out. The 27 tests (3 CPU, 24 GPU; most compare a GPU kernel against the CPU implementation) are run once as validation evidence at the release head on gfx90a (wave64) and gfx1100 (wave32), built with a job-local patch that touches only test files and build flags: CMAKE_POLICY_VERSION_MINIMUM=3.5, googletest built with torch's libstdc++ ABI, the GPU test sources compiled as HIP, and a `<cuda.h>` compatibility header for the 16 files that include it. Any ROCm failure is rerun on an NVIDIA GPU before it is called a port bug, since upstream's own CUDA build cannot link these tests (CUDA facts below, 2026-12-07); a real ROCm kernel bug becomes a fix round on this line. The release notes say the C++ gtests are not built.
+
+## Ruling 2026-12-07: RPU_USE_DOUBLE
+
+jeff ruled option (a): `RPU_USE_DOUBLE` stays scoped out, matching upstream, and the release notes list it as unsupported. Basis: upstream calls it a hidden, untested feature not exposed to PyTorch (IBM/aihwkit#396) and its wheels never set it; upstream's own CUDA build at v1.2.0 fails at the same two places as the HIP build (CUDA facts, 2026-12-07). No upstream report, since the maintainers already describe it as untested.

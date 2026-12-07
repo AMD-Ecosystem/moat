@@ -345,7 +345,7 @@
     },
     {
       "id": "option:RPU_USE_DOUBLE",
-      "reason": "EXPERIMENTAL; its device code does not compile on HIP (maximizer.cu uses an undeclared scalar type 'longlong'; rpucuda_dynamic_transfer_device.cu calls atomicCAS on 'long long int*', which neither CUDA nor HIP overloads), so it looks broken on CUDA too; nvcc confirmation pending on the mi355 host. Not ported; question in notes"
+      "reason": "EXPERIMENTAL, off by default, not exposed to PyTorch and untested upstream (IBM/aihwkit#396); upstream's wheels never set it. Broken in upstream's own CUDA build at v1.2.0 at the same places as HIP (maximizer.cu:39 `longlong` undefined; rpucuda_dynamic_transfer_device.cu:42 atomicCAS on long long), and nvcc computes ::fmaxf on doubles in float. jeff ruled 2026-12-07: scoped out, matching upstream; the release notes list it as unsupported."
     },
     {
       "id": "option:BUILD_TEST",
