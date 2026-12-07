@@ -886,3 +886,7 @@ That pins scikit-build-core's behavior to 0.11, the declared floor. Tested in a 
 Both wheel logs also print `Minimum CMake version not found in CMakeLists.txt`, which is not new.
 
 Verdict: no CUDA-path regression at `432fe960`. Configure, compile and link match v0.19.1, the objects are identical, and the CUDA wheel builds with only the version label changed. One new non-fatal packaging warning has a one-line fix proposed above. Clones clean (`git status --porcelain` empty in both). Telemetry was not wrapped with `timeit.sh`: this was not a pipeline role, and the builds took about 2 minutes each.
+
+## Ruling 2026-12-07: license texts the ROCm SDK does not ship
+
+jeff ruled option (a) on the license texts missing from the ROCm 10.2.0 SDK wheels for libraries our archive copies (rocm_kpack, bzip2, libdrm and libdrm_amdgpu, elfutils libelf, xz liblzma, numactl libnuma, zstd, zlib): take each text from the exact upstream source version that TheRock commit 9a27442c51d1 (the SDK's `the_rock_commit` in share/therock/therock_manifest.json) builds, put it in the archive's `licenses/` folder beside the bundled ROCm components' files and NOTICES.txt, and link those exact source versions in the release notes. A file the SDK ships wins over ours, so the archive stays correct once the SDK ships the texts. A ROCm/TheRock issue asking the SDK to ship them and an open-source-office follow-up on the two LGPL libraries (libelf, libnuma) are drafted for jeff separately. The porter round that adds the texts follows once the set (versions, files, sha256) is gathered.
