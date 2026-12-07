@@ -844,3 +844,37 @@ Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --no-checkout https://github.com/AMD-Eco
 ### Questions for jeff
 
 1. Should the flash-attn wheel cache directory include the torch version (e.g. `rocm-${GPU_ARCH}-torch${TORCH_VERSION}`)? Recommendation: no change now. It predates this delta, matches upstream's CUDA cache layout, and nothing in the wild holds a stale wheel; fix it only if a later torch bump in this line keeps the cache path.
+
+## Revalidation 2026-12-07 (validator, linux-gfx942, headless fleet job): carry-forward 10c15fd -> c73550c
+
+Validator run for jeff on one CPX partition of an MI300X (`gfx942:sramecc+:xnack-`, 24 GiB, `HIP_VISIBLE_DEVICES=3` as dispatched). `df -h /` at the start: 310 GB free. The delta `10c15fd..c73550c` is one commit, `scripts/deployment/rocm/install_deps.sh | 13 +` (0 deletions), all inside the `GR00T_ROCM_FLASH_ATTN=1` source-build branch. `moatlib.py classify` -> `class=mixed arch_independent=False inert=False` (`install_deps.sh: unknown file type`), so `source-class` does not apply. **Verdict: the default install at c73550c is identical to 10c15fd's apart from paths, an sdist's set ordering and a timestamp; carried forward as `binary-equiv --host-checked`.** No lock taken, no fork file changed, nothing pushed to the fork.
+
+### Method
+
+- Fork cloned into `projects/Isaac-GR00T-n1.7/src` at `c73550c`; worktrees `<job>/work/old` (10c15fd) and `<job>/work/new` (c73550c). The two worktree paths have the same length on purpose (see below).
+- Each install ran the documented command from its checkout root with a **separate, empty uv cache** (`UV_CACHE_DIR=<job>/work/uvcache-<tag>`), so every wheel was downloaded and hash-checked against the lock on its own: `bash -x scripts/deployment/rocm/install_deps.sh` under `strace -f -e trace=execve` (strace 6.8 from the Ubuntu deb, extracted into the job dir), with `BASH_XTRACEFD` sending the xtrace to its own file. Then `source scripts/activate_rocm.sh` (unchanged by the delta; it only exports `UV_NO_SYNC=1`). Default `.venv` in each checkout; `UV_PYTHON_INSTALL_DIR`, `XDG_CACHE_HOME`, `HF_HOME`, `TEST_CACHE_PATH` and `TMPDIR` (via a short `/tmp` symlink) in the job dir. Same job-local `dpkg` stand-in as earlier rounds (`-s` -> 0), so the apt step was skipped in both (identically) and FFmpeg came from extracted debs on `LD_LIBRARY_PATH`. Each install: `found gfx942` from the KFD topology, CPython 3.12.3, `Resolved 189 packages`, `Installed 154 packages`, editable gr00t, rc 0, 31-39 s.
+- Comparison (agent_space scripts, normalizing only the checkout path and the uv cache directory name):
+  - **Commands**: the bash xtraces are identical. The strace exec lists are identical as sorted multisets: 175 execs each (uv, the system interpreters uv probes, the setuptools build backends for the three sdists `rocm`, `deepspeed` and `antlr4-python3-runtime` plus editable gr00t, deepspeed's compiler probes, git, awk/sort/paste for the arch detection). In order, only concurrent children swap places (uv's parallel builds, the `awk | sort | paste` pipeline).
+  - **Packages**: `uv pip freeze` gives the same 155 lines in all three venvs (torch 2.15.0+rocm10.2.0, amd-torch-device-gfx942 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, triton 3.9.0+git0a6e13e6.rocm10.2.0, rocm 10.2.0, rocm-sdk-core/-libraries/-device-gfx942 10.2.0, deepspeed 0.17.6, transformers 4.57.3, torchcodec 0.13.0). `scripts/deployment/rocm/uv.lock` (sha256 d401a88f...) and `pyproject.toml` (c5682a31...) are byte-identical at both commits, so every wheel hash uv verified is the same.
+  - **Files**: sha256 of every file in both `.venv`s (47757 files each, the same paths, modes and symlinks). 47653 files contain no path and are byte-identical. 47716 are identical after replacing the checkout path. The 41 that differ: 39 `*.dist-info/RECORD` files, whose differing lines are only the hash/size of files that embed the absolute venv path (93 `bin/` entry points, `__editable___gr00t_0_1_0_finder.py`, gr00t `direct_url.json`) and of the next two files; `gr00t-0.1.0.dist-info/uv_cache.json` (the build timestamp); `deepspeed-0.17.6.dist-info/METADATA`, whose `extra == "all"` lines are the same set in a different order. deepspeed's `setup.py` builds that extra as `list(set())` (lines 121-125), so the order changes on every sdist build: the three installs (two of them both c73550c) give three different METADATA hashes and identical sorted contents.
+  - **Path length**: the first c73550c install went into `projects/Isaac-GR00T-n1.7/src/.venv`, whose interpreter path is 138 characters, over the 127-character shebang limit, so uv wrote its `#!/bin/sh` / `'''exec'` trampoline in the 93 `bin/` scripts instead of a plain shebang. That is a path artifact, so c73550c was installed again at `<job>/work/new`, the same length as `<job>/work/old`, and the file comparison above is between those two. The first venv has the same freeze and identical non-script files.
+  - `python3 utils/codeobj_diff.py <job>/work/old/.venv <job>/work/new/.venv`: 1035 ELF files `identical`, 0 `differ`, 44 `indeterminate` (prebuilt ROCm SDK libraries and hsaco: `nm failed` / `device-code extraction failed`), so the overall verdict is `indeterminate`. All 44 are byte-identical by sha256.
+- Host-side reading of the delta: the 13 added lines run only when `GR00T_ROCM_FLASH_ATTN=1` and no cached wheel is found, after the flash-attention clone. The default install never reaches them, which the identical xtraces show directly. Nothing else in the repository changed, so the editable gr00t source the tests import is the same.
+
+### Smoke check at c73550c (`projects/Isaac-GR00T-n1.7/src/.venv`, after `source .venv/bin/activate; source scripts/activate_rocm.sh`; `ulimit -c 0`, `timeout -k 30`)
+
+| Test | Result | Wall |
+|---|---|---|
+| `python -m pytest tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600 -v -rA` | **254 passed, 29 deselected**, 0 failed/skipped (as at 10c15fd) | 39.2 s |
+| `python -m pytest tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py -v -rA -s --timeout=1800` | **8 passed** (7 + 1), real `nvidia/Cosmos-Reason2-2B` backbone and `nvidia/GR00T-N1.7-3B`, SDPA | 56.2 s |
+
+Stack after the runs: `torch 2.15.0+rocm10.2.0`, HIP 7.17.26434, device "AMD Instinct MI300X", gcnArchName `gfx942:sramecc+:xnack-`.
+
+### Gates
+
+- `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `python3 utils/moatlib.py audit-commits Isaac-GR00T-n1.7` -> `OK: fork commit messages conform (1 local clone(s) judged)`.
+- Integrity: `git -C projects/Isaac-GR00T-n1.7/src status --porcelain` empty at `c73550c`.
+- CUDA no-regression: not applicable, as at 10c15fd (no CUDA source; the delta is the ROCm installer only).
+- `HF_TOKEN` exported from the token file inside the runner shell only; `grep -rlF -f <token file>` over every log and these notes: 0 files.
+- The flash-attn opt-in itself (the code the delta changes) was built and tested at c73550c on this platform in "flash-attn opt-in porter round 2026-12-07"; not repeated here.
+- Cleanup: the three `.venv`s, uv caches, `TEST_CACHE_PATH` models, HF cache, extracted debs and worktrees were deleted at the end of the job.
