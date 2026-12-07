@@ -720,3 +720,34 @@ jeff ruled option (c) on `BUILD_TEST`: the C++ gtest binaries are not built or s
 ## Ruling 2026-12-07: RPU_USE_DOUBLE
 
 jeff ruled option (a): `RPU_USE_DOUBLE` stays scoped out, matching upstream, and the release notes list it as unsupported. Basis: upstream calls it a hidden, untested feature not exposed to PyTorch (IBM/aihwkit#396) and its wheels never set it; upstream's own CUDA build at v1.2.0 fails at the same two places as the HIP build (CUDA facts, 2026-12-07). No upstream report, since the maintainers already describe it as untested.
+### Follow-up: `RPU_USE_DOUBLE=ON` with the two errors fixed builds completely on CUDA (2026-12-07)
+
+For the upstream issue jeff plans to file. Fresh worktree of `e6211c8` (v1.2.0), same toolkit (nvcc V13.2.78), torch `2.15.0+cu132`, CMake 4.5.1, OpenBLAS 0.3.30, sm_80 and build command as above, `-DRPU_USE_DOUBLE=ON`, upstream defaults otherwise (`RPU_USE_TORCH_BUFFERS=ON`). The only change is in the two `atomicMaxFP<double>` specializations:
+```diff
+--- a/src/rpucuda/cuda/maximizer.cu
++++ b/src/rpucuda/cuda/maximizer.cu
+@@ -36,12 +36,12 @@
+ #ifdef RPU_USE_DOUBLE
+ template <> __forceinline__ __device__ double atomicMaxFP(double *addr, double value) {
+-  longlong *address_as_i = (longlong *)addr;
+-  longlong old = *address_as_i, assumed;
++  unsigned long long int *address_as_i = (unsigned long long int *)addr;
++  unsigned long long int old = *address_as_i, assumed;
+   do {
+     assumed = old;
+     old = ::atomicCAS(
+-        address_as_i, assumed, __double_as_longlong(::fmaxf(value, __longlong_as_double(assumed))));
++        address_as_i, assumed, __double_as_longlong(::fmax(value, __longlong_as_double(assumed))));
+--- a/src/rpucuda/cuda/rpucuda_dynamic_transfer_device.cu
++++ b/src/rpucuda/cuda/rpucuda_dynamic_transfer_device.cu
+@@ -40,7 +40,7 @@
+     old = __longlong_as_double(atomicCAS(
+-        (long long int *)addr, __double_as_longlong(assumed), __double_as_longlong(value)));
++        (unsigned long long int *)addr, __double_as_longlong(assumed), __double_as_longlong(value)));
+```
+
+Result: **it builds.** `setup.py build_ext` rc 0, all 80 ninja steps (76 of them compile with `-DRPU_USE_DOUBLE`), no compile or link error anywhere, and no compiler warning; the only warnings are the pre-existing CMake `cmake_minimum_required` deprecation and setuptools' `overwritten in pyproject.toml` notices, as in every earlier build. The build produces one target set (RPU_CPU, RPU_GPU, the `rpu_base` module; tests and extension are off by default), and `rpu_base.cpython-311-x86_64-linux-gnu.so` (60605784 bytes, one `sm_80` cubin) is linked and copied in place. `ldd -r` with the toolkit, torch and OpenBLAS library directories on `LD_LIBRARY_PATH` reports no missing library, and every undefined symbol is a Python C-API one (`Py*`/`_Py*`, provided by the interpreter at import). The fixed code is really compiled: `maximizer.cu.o` instantiates `kernelMaximizeBatchTrans<..., double, ...>` (which calls `atomicMaxFP` at maximizer.cu:118 with `T=double`) and its SASS has 50 `ATOMG.E.CAS.64.STRONG.GPU` next to 50 32-bit CAS; `rpucuda_dynamic_transfer_device.cu.o` has `kernelDynamicTransfer<double>`, whose call at line 336 uses the double specialization, with a 64-bit CAS in its SASS. So on CUDA these two errors are everything a double build needs to compile and link. No GPU code was run, so runtime correctness of the double path is not covered by this.
+
+Upstream master: `git ls-remote`/clone of `https://github.com/IBM/aihwkit.git` (read-only) has `master` = `8ddf94e0c923` ("chore(deps): bump filelock from 4.2.4 to 4.3.0 (#849)"). `src/rpucuda/cuda/maximizer.cu` and `src/rpucuda/cuda/rpucuda_dynamic_transfer_device.cu` are byte-identical at `8ddf94e0c9` and `e6211c8`, so both functions are unchanged on master and the failure and fix apply there as well.
+
+Telemetry: the 2026-12-07 21:47 `compile` entry is this build (exit 0, and it did succeed). The worktree was removed after resetting it, the read-only upstream clone deleted, and `<job>/src/base`, `head`, `base-test` have empty `git status --porcelain`. Nothing pushed to any fork.
