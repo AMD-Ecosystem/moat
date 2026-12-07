@@ -346,6 +346,10 @@
     {
       "id": "option:RPU_USE_DOUBLE",
       "reason": "EXPERIMENTAL; its device code does not compile on HIP (maximizer.cu uses an undeclared scalar type 'longlong'; rpucuda_dynamic_transfer_device.cu calls atomicCAS on 'long long int*', which neither CUDA nor HIP overloads), so it looks broken on CUDA too; nvcc confirmation pending on the mi355 host. Not ported; question in notes"
+    },
+    {
+      "id": "option:BUILD_TEST",
+      "reason": "C++ gtest binaries not built or shipped, matching upstream's own use (its CI and wheels never build them); jeff ruled 2026-12-07 (option c). Upstream's CUDA build at v1.2.0 fails the googletest 1.11 configure under CMake 4 and, with CMAKE_POLICY_VERSION_MINIMUM=3.5, all 27 test binaries fail to link (googletest built with _GLIBCXX_USE_CXX11_ABI=0 against torch's ABI 1). The 27 tests are run once as validation evidence on gfx90a and gfx1100 with a job-local patch (notes.md)."
     }
   ],
   "owed": [
@@ -368,10 +372,6 @@
     {
       "id": "wheel:cp314-win_amd64",
       "reason": "Windows wheels ship unless waived; built and validated later on the Windows host (jeff 2026-12-04)"
-    },
-    {
-      "id": "option:BUILD_TEST",
-      "reason": "C++ gtest targets not ported: 16 of 24 GPU test sources include <cuda.h> directly, the GPU test TUs also need LANGUAGE HIP, and upstream's BUILD_TEST is already broken on CMake 4 (googletest 1.11 configure) and builds googletest with _GLIBCXX_USE_CXX11_ABI=0 against torch's ABI 1; the dev line never built it. Port or scope out is jeff's call (question in notes)"
     }
   ],
   "removed_from_floor": []
