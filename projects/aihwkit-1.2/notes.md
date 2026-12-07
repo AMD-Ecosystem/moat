@@ -1000,3 +1000,129 @@ Scratch (job directory, not durable): `gt/clone`, `gt/wt` (patched worktree and 
 jeff ruled option (a), as for warp-1.16: `aihwkit.__version__` reports the full label `<ver>+rocm<X.Y>.amd<rev>` of a ROCm build, equal to the wheel's metadata version, so pip and the module agree and saved tile state (`aihwkit_version`) records which build made it. The ROCm revision constant moves from setup.py into the package (one constant for the wheel and the runtime), and the build records the ROCm X.Y it used in the package, as catboost-1.2 does (`catboost/_rocm_revision.py`, `_rocm_build.txt`). A CUDA build or a source checkout still reports upstream's plain version. Accepted risk, as for Warp: code that splits the version on dots into integers breaks.
 
 Filed 2026-12-07 as https://github.com/IBM/aihwkit/issues/851 (jeff approved the draft; the RPU_USE_DOUBLE build failure on CUDA and the fix that makes v1.2.0 compile and link).
+
+## C++ gtest evidence run (gfx1100, job-local patch, 2026-12-07)
+
+Evidence job on linux-gfx1100 (fleet, headless), not a pipeline role: no lock taken, no stage or platform state changed, nothing pushed to the fork. The wave32 counterpart of the gfx90a run above, built and run from that brief independently. The two runs used slightly different job-local patches (below).
+
+**Result: 23 of 27 binaries pass every case; the same 4 binaries fail the same cases for the same reasons as on gfx90a (wave64).** Three are harness problems with no kernel result involved; two GPU results differ from the CPU reference (MixedPrecInt transfer, deterministic; PowStep implicit, input-dependent), both in upstream code the port does not touch. Nothing in the wave32 run implicates the port's warp shim: every binary that exercises the 32-lane ballot/shuffle bit-line path passes (bit_line_maker_test 28/28, pulsed_weight_updater_test 65/65, rpucuda_pulsed_test 25/25, and every UI32-format case of rpucuda_pulsed_device_test).
+
+### Environment
+
+- Host Radeon Pro W7800 48GB (`gfx1100`), `HIP_VISIBLE_DEVICES=1` (pinned by the dispatcher), Threadripper PRO 5975WX, Python 3.11.17, GCC 13.3.0 (host C++ and googletest), HIP compiler AMD clang 24.0.0git from the SDK, HIP runtime 7.17.26434, CMake 4.5.1.
+- `$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'torch[device-gfx1100]==2.15.0+rocm10.2.0' 'cmake>=4.2.1' 'scikit-build==0.18.1' 'pybind11>=3.0.1' ninja mypy` with `PYTHONPATH` unset. torch `_GLIBCXX_USE_CXX11_ABI` True. Same stale 10.1 `rocm-sdk-device-*` metadata from `venv-base-links` as on gfx90a (pip cannot uninstall it; nothing from it is loaded).
+- Fresh clone of https://github.com/AMD-Ecosystem/aihwkit `release/1.2.0.amd0` at `4f958926e5867a8807ffd2c7dc01ad36a3fdf799`; patch applied in a separate `git worktree` of it; clone `git status --porcelain` empty afterwards.
+
+### Job-local patch (test wiring and build flags only; md5 `9c92518d346f8a934b387be63343f02b`)
+
+```diff
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -271,6 +271,12 @@ if(BUILD_TEST)
+ 
+     if(${test_src} IN_LIST RPU_GPU_TEST_SRCS)
+       if(USE_HIP)
++        set_source_files_properties(${test_src} PROPERTIES LANGUAGE HIP)
++        target_include_directories(${test_name} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/src/rpucuda/cuda/test_hip_compat)
++        if(OPENMP_FOUND)
++          target_link_libraries(${test_name} ${OpenMP_CXX_LIBRARIES})
++        endif()
++        target_link_options(${test_name} PRIVATE "LINKER:--as-needed")
+         target_link_libraries(${test_name} RPU_GPU RPU_CPU roc::hipblas hip::hiprand hip::hipcub ${RPU_DEPENDENCY_LIBS})
+         set_target_properties(${test_name} PROPERTIES ${HIP_TARGET_PROPERTIES})
+         set_property(TARGET ${test_name} PROPERTY HIP_ARCHITECTURES ${CMAKE_HIP_ARCHITECTURES})
+diff --git a/cmake/dependencies_test.cmake b/cmake/dependencies_test.cmake
+--- a/cmake/dependencies_test.cmake
++++ b/cmake/dependencies_test.cmake
+@@ -9,7 +9,7 @@ if(BUILD_TEST)
+   ExternalProject_Add(GTest
+     URL               https://github.com/google/googletest/archive/release-1.11.0.zip
+     URL_HASH          MD5=52943a59cefce0ae0491d4d2412c120b
+-    CMAKE_ARGS        "-DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI\=0"
++    CMAKE_ARGS        "-DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI\=1" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+     INSTALL_COMMAND   ""
+     DOWNLOAD_EXTRACT_TIMESTAMP true
+   )
+diff --git a/src/rpucuda/cuda/test_hip_compat/cuda.h b/src/rpucuda/cuda/test_hip_compat/cuda.h
+new file mode 100644
+--- /dev/null
++++ b/src/rpucuda/cuda/test_hip_compat/cuda.h
+@@ -0,0 +1,5 @@
++#pragma once
++
++// Test-only stand-in for the CUDA driver header under HIP; the CUDA
++// spellings themselves come from cuda_util.h.
++#include <hip/hip_runtime.h>
+```
+
+Differences from the gfx90a patch, all build wiring: `CMAKE_POLICY_VERSION_MINIMUM=3.5` goes to the googletest sub-configure through `CMAKE_ARGS` instead of the environment; the compat header sits next to the GPU sources instead of under `cmake/`; and `LINKER:--as-needed` on the GPU tests replaces gfx90a's `LD_PRELOAD` of libpython. The HIP link drives lld, which keeps the unused `libtorch_python.so` NEEDED entry that Ubuntu's gcc driver drops by default (`--as-needed`), so without it every GPU binary exits 127 at load (`symbol lookup error: .../libtorch_python.so: undefined symbol: PyInstanceMethod_Type`; that was this job's first full run, 24/24 GPU binaries rc 127, discarded). With it, `readelf -d` shows no libpython or torch_python NEEDED in the GPU tests. The same two wiring traps as gfx90a hit here first: a compat `cuda.h` that includes `cuda_to_hip.h` breaks 13 GPU tests in `amd_hip_bf16.h:695-752` (`redefinition of '__shfl_down_sync'`, because the tests include `cuda.h` before ATen), and the 24 HIP-linked tests miss `GOMP_parallel`, `omp_get_thread_num` and `omp_get_num_threads` without `${OpenMP_CXX_LIBRARIES}`. `RPU_USE_TORCH_BUFFERS` is forced OFF by upstream's `BUILD_TEST=ON` handling, as on gfx90a.
+
+### Build and run
+
+```
+export PATH=$FLEET_VENV/bin:/usr/bin:/bin; unset PYTHONPATH VIRTUAL_ENV CMAKE_ARGS USE_CUDA
+R=$($FLEET_VENV/bin/rocm-sdk path --root); TORCH_CMAKE=$(python -c 'import torch;print(torch.utils.cmake_prefix_path)')
+USE_HIP=ON USE_CUDA=0 python setup.py build_ext --inplace -j16 -- \
+  -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TEST=ON -- -j16 -k 0
+# after each patch fix: ninja -j16 -k 0 in _skbuild/linux-x86_64-3.11/cmake-build
+
+ulimit -c 0
+SP=$FLEET_VENV/lib/python3.11/site-packages
+export LD_LIBRARY_PATH=$SP/_rocm_sdk_core/lib:$SP/_rocm_sdk_core/lib/rocm_sysdeps/lib:$SP/_rocm_sdk_libraries/lib:$SP/_rocm_sdk_devel/lib:$SP/torch/lib
+for t in *_test; do timeout -k 30 1200 ./$t --gtest_output=xml:<out>/$t.xml > <out>/$t.log 2>&1; done
+```
+
+The first wrapped build (telemetry 21:57:43Z, 636 s, exit 1) is the libgomp link failure; the two later fixes were incremental `ninja` relinks, not wrapped. `MAX_JOBS` 16 (`-j16`) on this shared 32-core host. Evidence run: telemetry 22:02:14Z, 37 s for all 27 binaries (the 22:01:08Z entry is the discarded rc-127 run). GPU tests are compiled `-x hip --offload-arch=gfx1100` (`llvm-objdump --offloading`: gfx1100 only); googletest with `-D_GLIBCXX_USE_CXX11_ABI=1`.
+
+| Binary | Kind | rc | Cases | Pass | Fail | Skip | Class |
+|---|---|---|---|---|---|---|---|
+| bit_line_maker_test | GPU | 0 | 28 | 28 | 0 | 0 | |
+| forward_backward_pass_test | GPU | 0 | 16 | 16 | 0 | 0 | |
+| io_iterator_test | GPU | 0 | 19 | 19 | 0 | 0 | |
+| io_manager_test | GPU | 0 | 14 | 14 | 0 | 0 | |
+| maximizer_test | GPU | 0 | 10 | 10 | 0 | 0 | |
+| pulsed_weight_updater_test | GPU | 0 | 65 | 65 | 0 | 0 | |
+| rpu_onesided_device_test | CPU | 139 | 8 | 6 | 2 (SIGSEGV) | 0 | harness (gfx90a Failure 1) |
+| rpu_pulsed_test | CPU | 0 | 6 | 6 | 0 | 0 | |
+| rpu_transfer_device_test | CPU | 0 | 14 | 14 | 0 | 0 | |
+| rpucuda_buffered_transfer_device_test | GPU | 0 | 8 | 8 | 0 | 0 | |
+| rpucuda_chopped_transfer_device_test | GPU | 0 | 20 | 20 | 0 | 0 | |
+| rpucuda_expstep_test | GPU | 0 | 2 | 2 | 0 | 0 | |
+| rpucuda_hidden_test | GPU | 0 | 2 | 2 | 0 | 0 | |
+| rpucuda_linearstep_test | GPU | 0 | 4 | 4 | 0 | 0 | |
+| rpucuda_mixedprec_device_test | GPU | 0 | 10 | 10 | 0 | 0 | |
+| rpucuda_mixedprec_int_device_test | GPU | 1 | 7 | 3 | 4 | 0 | **kernel-level**, deterministic (gfx90a Failure 4) |
+| rpucuda_onesided_device_test | GPU | 0 | 18 | 18 | 0 | 0 | |
+| rpucuda_powstep_test | GPU | 0 | 4 | 4 | 0 | 0 | |
+| rpucuda_pulsed_device_test | GPU | 1 | 77 | 68 | 9 | 0 | harness, DeviceUpdate1..9 ConstantStep (gfx90a Failure 2); plus intermittent **kernel-level** PowStep implicit in later runs (gfx90a Failure 3) |
+| rpucuda_pulsed_test | GPU | 0 | 25 | 25 | 0 | 0 | |
+| rpucuda_simple_device_test | GPU | 0 | 1 | 1 | 0 | 0 | |
+| rpucuda_test | GPU | 0 | 28 | 28 | 0 | 0 | |
+| rpucuda_transfer_device_test | GPU | 0 | 14 | 14 | 0 | 0 | |
+| rpucuda_vector_device_test | GPU | 1 | 9 | 8 | 1 | 0 | harness, ConstantStepDeviceUpdateFullyHidden (gfx90a Failure 2) |
+| update_management_helper_test | GPU | 0 | 3 | 3 | 0 | 0 | |
+| weight_clipper_cuda_test | GPU | 0 | 3 | 3 | 0 | 0 | |
+| weight_drifter_cuda_test | GPU | 0 | 3 | 3 | 0 | 0 | |
+
+Totals: 418 cases (the same 418 as gfx90a); 402 passed, 14 failed, 2 crashed, 0 skipped. rpu_onesided_device_test's 8 come from its log (the crash leaves no XML): 4 OK before the crash in the recorded run, and `--gtest_filter='-*doSparseUpdate*'` passes 6/6; `*doSparseUpdateInvert*` alone also SIGSEGVs.
+
+### Failures on gfx1100, against the gfx90a analysis
+
+- **rpu_onesided_device_test doSparseUpdate/0, doSparseUpdateInvert/0 (harness).** gdb: SIGSEGV in `RPU::VectorRPUDevice<float>::~VectorRPUDevice()` from the test body's `delete rpu_device`. Same cause as gfx90a (14 signed indices into `a_indices_`/`b_indices_` sized `x_size` = 6, `rpu_onesided_device.cpp:84-85`). CPU only; `git diff e6211c80db3d 4f958926 -- src/rpucuda/ ':!src/rpucuda/cuda'` is empty.
+- **rpucuda_pulsed_device_test RPUDeviceTestFixture/4.DeviceUpdate1..9 and rpucuda_vector_device_test RPUDeviceTestFixture/1.ConstantStepDeviceUpdateFullyHidden (harness).** `C++ exception with description "Error in bit_line_maker.cu:1887  Wrong format output requested!"`. Same mechanism as gfx90a: since upstream `a6a757b` (#763) the first update retunes (`m_batch > tuned_m_batch_` with `tuned_m_batch_` 0) and the timing-based pick overrides `_debug_kernel_index`. Timing-dependent here too: `DeviceUpdate1` alone passes, and `--gtest_filter='RPUDeviceTestFixture/4.DeviceUpdate0:RPUDeviceTestFixture/4.DeviceUpdate1'` fails DeviceUpdate1. Five further full runs failed 8 to 10 of the ConstantStep cases, DeviceUpdate0 included in 2 of them. Three further rpucuda_vector_device_test runs failed FullyHidden every time, and ConstantStepDeviceUpdateGamma in 2 of 3.
+- **rpucuda_pulsed_device_test RPUDeviceTestFixture/3.DeviceUpdate0Implicit (PowStep; kernel-level, input-dependent).** Passed in the recorded run; failed in 2 of 5 later full runs and in 13 of 20 runs of `--gtest_filter='*DeviceUpdate0Implicit' --gtest_repeat=20` (no other device type failed in those 20). Assertion `rpucuda_pulsed_device_test.cpp:190`, e.g. `The difference between weights[i][j] and cuweights[i][j] is 0.0079410672187805176 ... weights[i][j] evaluates to -0.35293483734130859, cuweights[i][j] evaluates to -0.36087590456008911`; differences seen 0.0016 to 0.0087, always at loop 0. Diagnostic copy: always `PowStep/SingleBase/Implicit` or `PowStep/BatchBase/Implicit`, and the same kernel matches to 1.2e-7 in passing runs. A failing run has 1 or 2 differing elements of 53 x 43 (e.g. ref 0.436648, CPU delta -0.0771, GPU delta -0.0829, x 0.8197, d 1.6515; ref 0.1150, CPU delta -0.0475, GPU delta -0.0510, x -0.8120, d -1.6672). That is about one PowStep pulse, consistent with gfx90a's reading of an implicit pulse count differing by one. `__powf` is ruled out on gfx1100 as well: a standalone HIP probe (x 0..1 in 4001 steps, gamma 0.70 to 1.30 in 0.01 steps) gives max abs error 5.9e-8 and max relative error 1.3e-7 against a double reference, the same as `powf`. Cause not established.
+- **rpucuda_mixedprec_int_device_test CudaCPUDifference/0,/1 and UpdateAndTransfer/0,/1 (kernel-level, deterministic).** `rpucuda_mixedprec_int_device_test.cpp:224: (num_t)chi[i] Which is: 2 / chi_cuda[i] Which is: 1` (n_d_bins 3) and `-30` vs `-21` (n_d_bins 10); `:370: weights[0][i] Which is: 2 / dw_min Which is: 0.2` for both. Diagnostic copy that steps CPU and GPU in lockstep (one `doDirectVectorUpdate` and one `doDirectUpdate` per step) and reads the private state through member pointers. CPU `md_`/`mx_` equal the GPU noise-manager scales `d_nm`/`x_nm` to every printed digit at every step (e.g. 0.665634274 / 1.24474084 for steps 1-10, then 0.612257183 / 0.836909175 and 0.580230892 / 0.592210174 after the input switch). Chi matches until the first transfer whose value is not a multiple of both thresholds. Recomputed from those scales, `thres_cpu` = 2, 3, 5 against `thres_gpu` = 1 (chi_scale 2). So in this test the running maxima agree, and the only CPU/GPU difference is the threshold formula identified on gfx90a: CPU `granularity*chi_scale/(|lr|*md*mx)` against GPU `granularity/(|lr|*chi_scale*d_nm*x_nm)`, a factor of chi_scale^2. UpdateAndTransfer's 2.0 = 10 pulses x 0.2, from the GPU threshold clamping to 1. Shared source, so it should reproduce on NVIDIA.
+
+### Reruns for jeff's primary session on an NVIDIA GPU
+
+The gfx90a list above applies unchanged; gfx1100 adds no case to it.
+
+- `./rpucuda_mixedprec_int_device_test --gtest_filter='Binsize/MixedPrecIntRPUDeviceCudaTestFixture.CudaCPUDifference/*:Binsize/MixedPrecIntRPUDeviceCudaTestFixture.UpdateAndTransfer/*'` (gfx1100: 4/4 fail every run).
+- `./rpucuda_pulsed_device_test --gtest_filter='RPUDeviceTestFixture/3.DeviceUpdate0Implicit' --gtest_repeat=20` (gfx1100: 13/20 fail), or the gfx90a seeded diagnostic copy.
+
+Scratch (job directory, not durable): `gt/clone`, `gt/wt` (patched worktree and build), `gt/run1` (discarded rc-127 run), `gt/run2` (recorded run: logs, XML, summary), `gt/diag` (diagnostic sources and binaries), `gt/powf` (`__powf` probe), `gt/gtest-local.patch`.
