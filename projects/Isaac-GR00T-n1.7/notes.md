@@ -878,3 +878,43 @@ Stack after the runs: `torch 2.15.0+rocm10.2.0`, HIP 7.17.26434, device "AMD Ins
 - `HF_TOKEN` exported from the token file inside the runner shell only; `grep -rlF -f <token file>` over every log and these notes: 0 files.
 - The flash-attn opt-in itself (the code the delta changes) was built and tested at c73550c on this platform in "flash-attn opt-in porter round 2026-12-07"; not repeated here.
 - Cleanup: the three `.venv`s, uv caches, `TEST_CACHE_PATH` models, HF cache, extracted debs and worktrees were deleted at the end of the job.
+## Revalidation 2026-12-07 (validator, linux-gfx1100, headless fleet job): binary-equiv carry-forward to c73550c
+
+Headless fleet validator job for jeff on the Radeon Pro W7800 48GB (gfx1100, wave32 gate), `HIP_VISIBLE_DEVICES=2` as dispatched. `df -h /` at the start: 1.6 TB free. Fork `release/n1.7.amd0` cloned into `projects/Isaac-GR00T-n1.7/src` at `c73550c` (head_sha); nothing pushed to the fork, no source edits, no lock taken. **Verdict: the default install at c73550c is identical to 10c15fd's apart from paths, so this platform's validation is carried forward (`binary-equiv --host-checked`). The non-GPU suite and the policy GPU tests pass at c73550c as a smoke check.**
+
+### The delta
+
+`git diff --stat 10c15fd c73550c` -> `scripts/deployment/rocm/install_deps.sh | 13 +`, all inside `if [ "${GR00T_ROCM_FLASH_ATTN:-0}" = "1" ]` in the source-build `else` branch (the C++20 `setup.py` edit for flash-attn v2.8.3). `moatlib.py classify ... 10c15fd c73550c` -> `class=unknown arch_independent=False`, so `source-class` does not apply. `scripts/deployment/rocm/pyproject.toml` and `uv.lock` are byte-identical at both commits (`cmp`; lock sha256 starts `d401a88f6fa22e57`, 772 hash entries).
+
+### Method
+
+- Two checkouts with the same path length (34 characters after the job dir): `moat/projects/Isaac-GR00T-n1.7/src` at c73550c and `work/src-10c15fd-samelen-xxxxxxxxx` at 10c15fd (local clone, `git checkout 10c15fd`). Each ran the documented install from its own root into its default `.venv`: `bash scripts/deployment/rocm/install_deps.sh`, then `source .venv/bin/activate; source scripts/activate_rocm.sh` (prints `UV_NO_SYNC=1`). No `GPU_ARCHS`, no `GR00T_ROCM_FLASH_ATTN`, no `GROOT_CACHE_DIR`. Separate cold uv caches per install (`UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `XDG_CACHE_HOME`, `PIP_CACHE_DIR` under `work/cache-<sha>`), `TMPDIR` in the job dir.
+- Trace: `strace -f -qq -e trace=execve -s 4096 -o strace-<sha>.txt bash -x scripts/deployment/rocm/install_deps.sh` with `PS4='+ ${BASH_SOURCE##*/}:${LINENO}: '`.
+- The apt step was not exercised, the same at both commits: `libaio-dev` is not installed and there is no sudo on fleet jobs, so a job-local `dpkg` stand-in answered `-s` with 0 (as in "Validation 2026-12-07").
+- Both runs: rc 0, gfx1100 found from the KFD topology, `Resolved 189 packages`, `Prepared 155 packages`, `Installed 155 packages`, then editable gr00t; Python 3.12.3, `torch 2.15.0+rocm10.2.0`, HIP 7.17.26434.
+- First attempt, discarded: the 10c15fd checkout was at `work/src-10c15fd` (shorter path). Then every console script differed: with the longer c73550c path the venv python's path exceeds the 127-byte shebang limit, so uv wrote the `#!/bin/sh` / `'''exec'` trampoline instead of a plain `#!` line (lesson below). That is why the final comparison uses equal-length paths.
+
+### Results (`agent_space/cmp_venvs.py`, `explain_diffs.py`, `norm_trace.py`; the checkout path replaced by `<CO>` before hashing)
+
+- Packages: 156 dist-infos at both (155 + gr00t); name, version and `direct_url.json` identical for every one. Key versions: torch and amd-torch-device-gfx1100 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, triton 3.9.0+git0a6e13e6.rocm10.2.0, rocm and rocm-sdk-core 10.2.0, torchcodec 0.13.0, transformers 4.57.3, deepspeed 0.17.6, numpy 1.26.4. Every wheel is pinned by sha256 in the identical `uv.lock`.
+- Files: 46,287 non-bytecode files in each venv; same file set, and the same sha256, size and mode for each after path normalization (100 of them embed the venv path: console scripts, `pyvenv.cfg`, activate scripts, the editable finder). `__pycache__` was excluded: the c73550c venv had already run the tests, and the post-install `import torch` check both runs did writes `.pyc` files whose headers carry source mtimes.
+- Three kinds of difference remain, all explained, none from the commit: (1) the 37 RECORD files differ only in the hash/size rows of files that embed the venv path; (2) deepspeed's `METADATA` (built locally from its sdist at both) lists the same `Requires-Dist: ...; extra == "all"` lines in a different order (deepspeed builds that extra from a Python set, so the order follows hash randomization), and its RECORD row for METADATA follows; (3) the editable gr00t's `uv_cache.json` differs only in its `timestamp` field.
+- Commands: 47 successful `execve` calls in each strace, and the same multiset of argv once the checkout path, the cache directory, uv's `.tmpXXXXXX`, Python's `tmpXXXXXXXX`, gcc's `ccXXXXXX` and env pointers are normalized; only the order of concurrent processes differs (the `awk | sort | paste` pipeline, parallel sdist builds). The bash `-x` traces (209 lines without uv's progress lines) are identical apart from the four closing `echo` lines, at `install_deps.sh:158-161` instead of `:145-148`, the 13 inserted lines. Neither trace reaches the flash-attn branch.
+
+### Smoke check at c73550c (gfx1100, real `nvidia/Cosmos-Reason2-2B` backbone)
+
+From the fork root after the install lines, `ulimit -c 0`, `timeout`, caches under the job dir:
+
+| Test | Result |
+|---|---|
+| `python -m pytest tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py -rA --timeout=600` | **254 passed, 29 deselected** (third run, 30.6 s; see below) |
+| `python -m pytest tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py -v -rA -s --timeout=1800` | **8 passed** (7 + 1), 130.5 s; device "AMD Radeon Pro W7800 48GB", gfx1100, SDPA ("Falling back to sdpa") |
+
+- The first two non-GPU runs (102 s and 80 s, host load average about 40 on 64 cores from other jobs, the first also while the 10c15fd install ran) failed one test each time, `tests/gr00t/utils/test_video_backend.py::TestTorchcodecNotImportedAtModuleLevel::test_torchcodec_not_in_sys_modules_after_import`: the subprocess hit the test's own 30 s `subprocess.run` timeout (`returncode: -9`), on the second run after it had already printed `PASS`, so the assertion held. The same code run by hand takes 6-7 s (import 4.5-5.1 s, cold first import 19 s); the test alone passed in 5.6 s and its file passed (7 tests). Control at load 12: the same suite at 10c15fd in its own install -> 254 passed (41 s), and right after at c73550c -> **254 passed** (30.6 s). A timing limit on a loaded host, not the delta (the delta changes no Python file).
+- Jargon: `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `audit-commits` -> OK; `audit-clean` -> OK; `git -C projects/Isaac-GR00T-n1.7/src status --porcelain` empty at c73550c.
+- CUDA no-regression: no CUDA source in the delta; not applicable, as at earlier heads.
+- `HF_TOKEN` exported from the token file inside runner shells only; `grep -rlF -f <token file>` over every log, the scratch scripts and these notes: 0 files.
+
+## Lesson for moat-porting: compare two Python venv installs at equal path lengths
+
+When proving two installs equivalent by hashing the venvs with the checkout path normalized out, put both checkouts at paths of the same length. uv (like pip) writes console-script shebangs as `#!<venv>/bin/python` only when that line fits the kernel's 127-byte limit, and otherwise a `#!/bin/sh` + `'''exec' '<venv>/bin/python' "$0" "$@"` trampoline. With one long and one short path every console script, and the RECORD of every package that ships one, differs for a reason that has nothing to do with the commits. Also exclude `__pycache__` (bytecode headers carry source mtimes, and any import writes it) and compare locally built sdists' METADATA order-insensitively (setuptools projects that build an extra from a set reorder it per build).

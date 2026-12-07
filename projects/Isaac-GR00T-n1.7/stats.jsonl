@@ -117,3 +117,9 @@
 {"kind":"phase","ts":"2026-12-07T21:31:41Z","phase":"test","seconds":42.546,"exit":0,"cmd":"agent_space/runtests.sh nongpu 1800 tests/ -m not gpu --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600 -v -rA"}
 {"kind":"phase","ts":"2026-12-07T21:32:53Z","phase":"test","seconds":58.859,"exit":0,"cmd":"agent_space/runtests.sh policygpu 2400 tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py -v -rA -s --timeout=1800"}
 {"kind":"session","ts":"2026-12-07T21:47:38Z","epoch":1796680058.303093,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T21:29:17Z","epoch":1796678957.869334,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-07T21:34:31Z","phase":"compile","seconds":260.768,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/work/install.sh c73550c /var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/moat/projects/Isaac-GR00T-n1.7/src"}
+{"kind":"phase","ts":"2026-12-07T21:44:27Z","phase":"test","seconds":302.649,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/work/runtests.sh nongpu"}
+{"kind":"phase","ts":"2026-12-07T21:53:16Z","phase":"test","seconds":243.251,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/work/runtests.sh nongpu"}
+{"kind":"phase","ts":"2026-12-07T21:58:51Z","phase":"test","seconds":32.507,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/work/runtests.sh nongpu"}
+{"kind":"phase","ts":"2026-12-07T22:01:12Z","phase":"test","seconds":134.294,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-132349-val2-isaac-gr00t-n1-7-gfx1100-prompt/work/runtests.sh gpu"}
