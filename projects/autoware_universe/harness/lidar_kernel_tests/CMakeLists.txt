@@ -1,0 +1,37 @@
+# Upstream's disabled GPU tests of autoware_lidar_centerpoint and autoware_lidar_transfusion
+# (autowarefoundation/autoware_universe#7724), built unchanged from the package sources given in
+# CENTERPOINT_SRC and TRANSFUSION_SRC against the installed packages. The test sources are host code
+# and compile with the host compiler, as they do in a CUDA build (nvcc hands them to g++).
+cmake_minimum_required(VERSION 3.21)
+project(lidar_kernel_tests LANGUAGES C CXX HIP)
+set(CMAKE_CXX_STANDARD 17)
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_gtest REQUIRED)
+find_package(autoware_cuda_utils REQUIRED)
+find_package(autoware_lidar_centerpoint REQUIRED)
+find_package(autoware_lidar_transfusion REQUIRED)
+ament_find_gtest()
+foreach(pkg centerpoint transfusion)
+  string(TOUPPER ${pkg} PKG)
+  set(src ${${PKG}_SRC})
+  find_library(${pkg}_cuda_lib autoware_lidar_${pkg}_cuda_lib REQUIRED)
+  set(${pkg}_preprocess_kernel_SRC ${src}/test/test_preprocess_kernel.cpp)
+  set(${pkg}_postprocess_kernel_SRC ${src}/test/test_postprocess_kernel.cpp)
+  if(pkg STREQUAL "centerpoint")
+    list(APPEND ${pkg}_preprocess_kernel_SRC ${src}/lib/utils.cpp)
+    list(APPEND ${pkg}_postprocess_kernel_SRC ${src}/lib/utils.cpp)
+  endif()
+  # CenterPoint's preprocess and voxel-generator tests and TransFusion's voxel-generator test call
+  # APIs the packages no longer have (stale since they were disabled), so they are not built.
+  if(pkg STREQUAL "centerpoint")
+    set(tests ${pkg}_postprocess_kernel)
+  else()
+    set(tests ${pkg}_preprocess_kernel ${pkg}_postprocess_kernel)
+  endif()
+  foreach(t ${tests})
+    ament_add_gtest(test_${t} ${${t}_SRC} TIMEOUT 600)
+    target_include_directories(test_${t} PRIVATE ${src}/include ${src}/test)
+    target_link_libraries(test_${t} ${${pkg}_cuda_lib} autoware_cuda_utils::autoware_cuda_utils)
+  endforeach()
+endforeach()
+ament_package()
