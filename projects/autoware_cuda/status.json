@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-05T00:51:27Z",
-  "head_sha": "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d",
+  "updated_at": "2026-12-07T17:57:27Z",
+  "head_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
   "depends_on": [],
   "waivers": {
     "windows": {
