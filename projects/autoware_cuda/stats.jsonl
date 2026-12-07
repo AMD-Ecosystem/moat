@@ -202,3 +202,8 @@
 {"kind":"phase","ts":"2026-12-07T18:37:45Z","phase":"test","seconds":13.668,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-100959-val4-autoware-cuda-gfx942-prompt/census/run.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-100959-val4-autoware-cuda-gfx942-prompt/census/probe/build/probe /var/lib/jenkins/fleet/jobs/mi300c-20261207-100959-val4-autoware-cuda-gfx942-prompt/census/nout.txt /var/lib/jenkins/fleet/jobs/mi300c-20261207-100959-val4-autoware-cuda-gfx942-prompt/val/census-fp16 fp16"}
 {"kind":"phase","ts":"2026-12-07T18:39:05Z","phase":"test","seconds":66.166,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261207-100959-val4-autoware-cuda-gfx942-prompt/cm/matrix.sh be397b6"}
 {"kind":"session","ts":"2026-12-07T18:40:42Z","epoch":1796668842.214734,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-07T18:40:56Z","phase":"misc","seconds":7.787,"exit":1,"cmd":"bash ../w/scripts/build_ros2.sh"}
+{"kind":"phase","ts":"2026-12-07T18:43:15Z","phase":"misc","seconds":115.087,"exit":0,"cmd":"bash ../w/scripts/build_ros2.sh"}
+{"kind":"phase","ts":"2026-12-07T18:43:38Z","phase":"compile","seconds":18.283,"exit":0,"cmd":"bash ../w/scripts/cuda_ws.sh be397b6"}
+{"kind":"phase","ts":"2026-12-07T18:43:57Z","phase":"compile","seconds":18.441,"exit":0,"cmd":"bash ../w/scripts/cuda_ws.sh 7e5aea3"}
+{"kind":"phase","ts":"2026-12-07T18:44:15Z","phase":"compile","seconds":18.331,"exit":0,"cmd":"bash ../w/scripts/cuda_ws.sh fc1b103"}
