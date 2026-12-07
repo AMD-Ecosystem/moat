@@ -679,3 +679,141 @@ No port regression on the CUDA path, so no fix is proposed. Not covered: Windows
 ## Ruling 2026-12-07: the wheel's ROCm dependency (open question 3)
 
 jeff ruled option (c): the wheel carries the rocThrust headers its runtime-compiled kernels need (with rocPRIM and hipCUB, which they include), copied from the ROCm used for the build at wheel-build time, so a user needs no `rocm[devel]` (about 7 GB). CuPy's CUDA wheels already carry NVIDIA's equivalent headers (CCCL). The wheel's dependency becomes `rocm[libraries]>=10.2,<10.3`; `device` is dropped too, because the `rocm` 10.2.0 sdist resolves it to gfx1010 on every fresh install (Finding 3), so the install line names the GPU's device package (`rocm[device-<gfx>]==10.2.*`). The headers' license files ship in the wheel. No ROCm version goes into tracked source. Until a porter round proves it, this is unvalidated; options (a) (depend on devel) and (b) (devel plus device) were the fallbacks offered.
+
+## Porter 2026-12-07, round 4 (linux-gfx942, porter): the ruling on open question 3
+
+Host: MI300X (gfx942), `HIP_VISIBLE_DEVICES=7` pinned by the dispatcher, Ubuntu 24.04 (glibc 2.39, GCC 13). ROCm: TheRock 10.2.0 Python packages (HIP 7.17.26434) in job venvs under `$FLEET_VENV/r5`. Build ROCm: `sdk` venv (`uv venv --seed -p /usr/bin/python3.12`) with `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942==10.2.0`, `rocm-sdk init`. Build venv `b312`: CPython 3.12.3, numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1, build, wheel, tomli, tomli_w. Entered from `review-passed` with `set-state cupy-14.2 linux-gfx942 porting`.
+
+Fork `release/14.2.0.amd0` pushed `5555733b0..0847f0d1b`, three new commits (no amend, no force):
+
+| commit | change |
+|---|---|
+| `cd29672b5` | `[ROCm] Ship the rocThrust, rocPRIM and hipCUB headers in ROCm wheels`: a build against the ROCm Python packages (the same condition that writes `_rocm_sdk.json`) copies `<root>/include/{thrust,rocprim,hipcub}` of the ROCm it builds with into `cupy/.data/rocm/{rocthrust,rocprim,hipcub}/include/`, and each component's files from `<root>/share/doc/<component>` beside them (`rocthrust/LICENSE`, `rocprim/LICENSE.md`, `hipcub/LICENSE.txt`), like CCCL's `cupy/_core/include/cupy/_cccl/LICENSE`. The build fails if a component has no license file. At run time `assemble_cupy_compiler_options` (`core.pyx`) prepends `-I` for each `cupy/.data/rocm/*/include` on HIP, ahead of every other option, as it prepends the bundled CCCL on CUDA; `_get_cub_path()` reports `<ROCm>` when the bundled hipCUB exists. Builds against a system ROCm copy nothing (no record, no headers), as before. Nothing ROCm-versioned is tracked: the files land in the gitignored `cupy/.data/` at build time. |
+| `29566e92a` | `[ROCm] Find the device library for hipcc in the ROCm Python packages`: found by this round's test (below). The CUB block reductions compile with `hipcc` (the `_cub_reduction.pyx` backend); core's `hipcc` looks for the device library in `<root>/amdgcn/bitcode`, which only devel has, while core keeps it in `<root>/lib/llvm/amdgcn/bitcode`, so every CUB reduction failed with `cannot find ROCm device library`. `_get_hipcc_command` now adds `--rocm-device-lib-path=<root>/lib/llvm/amdgcn/bitcode` when the root lacks `amdgcn/bitcode` and the LLVM tree has it (Linux and Windows). On Linux, for a `_rocm_sdk.json` build only, it also runs `get_hipcc_path()` (the root's `bin/hipcc`) instead of a bare `hipcc` from PATH, so the CUB path works without activating the venv; other Linux builds still run `hipcc` from PATH. |
+| `0847f0d1b` | `[ROCm] Depend on the ROCm runtime libraries without the device extra`: `setup.py` writes `rocm[libraries]>={X.Y},<{X.Y+1}` (from the build's ROCm, as before); `docs/source/install.rst` installs the wheel file with `"rocm[device-gfx942]==<X>.<Y>.*"` (replace with the GPU's ISA) and drops devel, `rocm-sdk init` and the 9 GB paragraph (now "about 6 GB"). |
+
+Docs line: jeff's instruction gave `pip install cupy-rocm-10-2 "rocm[device-<gfx>]==10.2.*"`. The committed guide keeps its wheel-file form and the `<X>.<Y>` placeholders, because the release ruling keeps ROCm versions out of tracked source and `cupy-rocm-10-2` is on no package index (the wheels are GitHub release assets, so a by-name install finds nothing). Only the package spec changed, to `rocm[device-<gfx>]` with no devel. The build-time long description (release tools, below) names the real version: `pip install cupy_rocm_10_2-*.whl "rocm[device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`. If jeff wants the literal by-name line in the guide, it is a one-line docs change.
+
+Release tools (`notes-release-tools.md`): the patch is regenerated against `61a014b` and checked by round trip (the patch block extracted from the notes, applied with `git apply` to a fresh `v14.2.0` clone, `diff -r` identical to the build clone apart from caches). The only code change is `WHEEL_LONG_DESCRIPTION_ROCM_SDK` (the install line above; it says the wheel carries the three header sets). The build still installs `rocm[libraries,devel]` (the headers are copied from devel), so `Dockerfile.rocm-sdk`, `build-wrapper` and `native_build.py` are unchanged. `ruff@0.14.9 check dist_config.py`: clean.
+
+Gates: `python3 utils/jargon.py --port cupy-14.2`: clean. `python3 utils/check.py commits`: ok. `utils/prose.py` on the three bodies: clean. Titles 68 characters each, `[ROCm]`, "Authored with Claude.", Test Plans, no trailer. Lint against the head: `ruff@0.14.9 check` and `autopep8@2.3.2 --diff` clean on `cupy/_environment.py cupy/cuda/compiler.py install/cupy_builder/cupy_setup_build.py setup.py`; `cython-lint@0.18.1 cupy/_core/core.pyx` output identical to `5555733b0`; `mypy==2.3.0 --platform linux` on `cupy/_environment.py setup.py`: no issues; on `install/`: the same single pre-existing `_command.py:249` error as at `5555733b0`. A first build attempt failed in Cython (`closures inside cpdef functions not yet supported` for a generator expression in the new `cpdef`); fixed before committing with a list comprehension.
+
+### Test wheels (gfx942 only, not release assets)
+
+Patched cupy-release-tools as above, one cp312 wheel per tree, `HCC_AMDGPU_TARGET=gfx942`, `CUPY_NUM_BUILD_JOBS=64`/`96`:
+
+```bash
+export ROCM_SDK_ROOT=$($FLEET_VENV/r5/sdk/bin/rocm-sdk path --root) HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=96
+utils/timeit.sh cupy-14.2 compile -- <b312>/bin/python native_build.py --cuda rocm-sdk --python 3.12 --python-exe <b312>/bin/python --source <tree> --output <dir>
+```
+
+| tree | wheel size | files | sha256 | build |
+|---|---|---|---|---|
+| before: fresh clone at `5555733b0` | 38141308 | 2435 | `ef328603f8819194846116f230e380879b6eebff84eebdce8c64b269838ada38` | 242 s |
+| after: `0847f0d1b` | 40779682 | 3748 | `80ed09ee00f6cac2c12ae7408d9368b652cabe81adea287142d1cca1837fac6b` | 225 s |
+
+- The headers add 2638374 bytes compressed (+6.9 % on this one-target wheel); they do not depend on the target count, so the 25-target cp312 release wheel (60196196 bytes at `5555733b0`, container-built) should grow by the same amount, about 62.8 MB. That is an estimate; the 25-target wheels come later from the manylinux_2_28 container. Installed, the three trees are 15.6 MB (1310 files: thrust 914, rocprim 222, hipcub 174) plus 3 license files.
+- METADATA: `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.amd0`, `Requires-Dist: numpy<2.6,>=2.0`, **`Requires-Dist: rocm[libraries]<10.3,>=10.2`**. Long description: the install line above. `cupy/.data/`: `_rocm_sdk.json`, `_wheel.json`, `rocm/{hipcub,rocprim,rocthrust}/include/...` and the three license files. No ROCm library inside.
+
+### Clean venvs on gfx942 (`ulimit -c 0`)
+
+Each a new venv (`uv venv --seed -p /usr/bin/python3.12`, CPython 3.12.3, real pip) under `$FLEET_VENV/r5`, installed and run with `env -i HOME=$HOME PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=7`, `python -I`, cwd `/tmp`; no `PYTHONPATH`, `LD_LIBRARY_PATH` or `ROCM_HOME`, venv not activated:
+
+```bash
+<v>/bin/python -I -m pip install <after wheel> "rocm[libraries]==10.2.*" "rocm[device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/         # t-nodevel
+<v>/bin/python -I -m pip install <after wheel> "rocm[libraries,devel]==10.2.*" "rocm[device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/   # t-devel
+```
+
+- **t-nodevel**: install 25 s; `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx942` at 10.2.0, numpy 2.5.5; no gfx1010 package (Finding 3 gone with the `device` extra). **`rocm-sdk-devel` is not installed**: `pip show rocm-sdk-devel` -> `WARNING: Package(s) not found: rocm-sdk-devel`, no `*devel*` in site-packages, `rocm-sdk path --root` -> `ERROR: rocm_sdk_devel module ... is not installed`. ROCm packages 6.0 GB on disk (site-packages 6.2 GB). `show_config()`: CuPy 14.2.0+rocm10.2.amd0, root and hipcc in `_rocm_sdk_core`, runtime 71726434, CUB build version 400700, NCCL 23203, AMD Instinct MI300X.
+- **t-devel**: install 33 s; the same plus `rocm-sdk-devel` (ROCm packages 9.1 GB); root and hipcc in `_rocm_sdk_devel`. The bundled `-I` options come first in `assemble_cupy_compiler_options`, ahead of `-I<_rocm_sdk_devel>/include`.
+- Smoke (validators' coverage; their script was not kept, recreated as `smoke.py` below): **SMOKE OK in both**. `/proc/self/maps`: every hip/roc library from the venv's own `_rocm_sdk_core/lib` or `_rocm_sdk_libraries/lib`, nothing outside the venv (asserted by the script).
+- `CUPY_ACCELERATORS=cub` (`cub_check.py` below: accelerators `[1]`, CUB path `<ROCm>`, float64/float32/int64 sums of 1000003 elements, axis sum/max of 513x1031, min) and a `cupyx.jit.cub` `BlockReduce[float32, 256]` kernel over 32x256: **both pass in both venvs**, in t-nodevel with and without the venv's `bin` on PATH. Before `29566e92a` (wheel from the uncommitted first version), t-nodevel failed the CUB reductions with `cannot find ROCm device library` (venv `bin` on PATH) and `No such file or directory: 'hipcc'` (not on PATH); `hipcc --genco ... --rocm-device-lib-path=<core>/lib/llvm/amdgcn/bitcode` compiled a hipCUB kernel by hand, which is what the commit does.
+- cupy-release-tools `release-tests` (pytest 7.3.2 etc. added to both venvs afterwards; t-nodevel still had no devel), from the patched clone: **common 8 passed, sparse 1 passed, nccl 1 passed** in both.
+
+### Test trees: no devel versus devel (`ulimit -c 0`, one tree at a time)
+
+Test tree: `git clone --depth 1 -b v14.2.0 https://github.com/cupy/cupy.git` (`dc1552a`), `tests/` and `pyproject.toml` copied to a directory with no `cupy/` package. Test packages in each venv: pytest 7.3.2, pytest-xdist 3.3.1, pytest-timeout 2.4.0, hypothesis 6.56.4, scipy 1.17.1, mpmath; numpy 2.5.5 as installed. All twelve runs serial, nothing else on the GPU (the CUDA compile below ran on the CPU at the same time):
+
+```bash
+cd <test tree> && env -i HOME=$HOME PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=7 GPU_MAX_HW_QUEUES=1 CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 CUPY_CACHE_DIR=<fresh> \
+  timeout --signal INT --kill-after 60 5400 <v>/bin/python -m pytest -n 12 -rfEX --timeout 600 -p no:cacheprovider -q --junitxml=<out>.xml tests/<tree>
+```
+
+Junit, one record per test id with its worst outcome:
+
+| tree | venv | ids | passed | failed | skipped | xfail | wall |
+|---|---|---|---|---|---|---|---|
+| cupy_tests/core_tests | no devel | 3304 | 2809 | 8 | 475 | 12 | 502 s |
+| | devel | 3304 | 2812 | 5 | 475 | 12 | 523 s |
+| cupy_tests/random_tests | no devel | 2072 | 2042 | 1 | 27 | 2 | 161 s |
+| | devel | 2072 | 2042 | 1 | 27 | 2 | 149 s |
+| cupy_tests/sorting_tests | no devel | 529 | 510 | 2 | 16 | 1 | 161 s |
+| | devel | 529 | 510 | 2 | 16 | 1 | 153 s |
+| cupy_tests/linalg_tests | no devel | 1549 | 1507 | 10 | 32 | 0 | 93 s |
+| | devel | 1549 | 1507 | 10 | 32 | 0 | 96 s |
+| cupy_tests/fft_tests | no devel | 2914 | 1559 | 0 | 1355 | 0 | 313 s |
+| | devel | 2914 | 1559 | 0 | 1355 | 0 | 295 s |
+| cupyx_tests/scipy_tests/sparse_tests | no devel | 25445 | 20922 | 40 | 776 | 3707 | 135 s |
+| | devel | 25445 | 20922 | 40 | 776 | 3707 | 122 s |
+
+- Per id, the two venvs differ in exactly 3 ids: `core_tests/test_raw.py::TestRaw::test_load_hsaco[NVRTC (no-jitify)]`, `[NVRTC (in-memory cache, no-jitify)]` and `[NVCC (no-jitify)]`, failed without devel and passed with it. The test makes its fixture by running `cupy._environment.get_hipcc_path()` itself (`hipcc -v --genco <file>.cu`, `test_raw.py:608-641`), outside CuPy's compile path, and core's hipcc has no device library (`cannot find ROCm device library`); the code under test (`RawModule(path=...)`) is never reached. Rerun in t-nodevel with `HIPCC_COMPILE_FLAGS_APPEND=--rocm-device-lib-path=<core>/lib/llvm/amdgcn/bitcode` (hipcc's own variable, which the fixture's command honors): **3 passed**. A test-environment difference, not a port defect: a user who runs `hipcc` by hand without devel needs that flag.
+- **Devel does not regress**: core_tests 2812 / 5 and sparse_tests 20922 / 40 equal the 2026-12-05 runs of the `5555733b0` cp312 wheel ("Container-built wheels 2026-12-05 (gfx942)"; same ids). The 5 core failures are the 2 `test_pow_python_scalar_fastpath` (known on both trees) and 3 from numpy 2.5.5 (`TestNdarrayTakeErrorTypeMismatch` x2, `TestFusionRounding::test_rounding[fix]`), as recorded then. random: `TestRandomState::test_methods` (hipRAND now implements MT19937, so the expected `KeyError` is not raised; in both trees' identical set). sorting: `TestSearch::test_argmax/argmin_int32_overflow` (in the 2026-12-05 gfx942 validator's identical set). linalg: 4 `TestSVD::test_svd_rank{3,4}_loop` (the "linalg 4" of the identical set) and 6 `TestCrossProductDeprecated::test_cross` ("Only numpy raises error": numpy 2.5.5 raises where CuPy computes; the validators ran linalg with numpy 2.0.2), the same in both venvs.
+- Extra, `CUPY_ACCELERATORS=cub` over `core_tests/test_cub_reduction.py` and `cupyx_tests/jit_tests` (`-n 8`): 164 passed, 1 failed, 19 skipped, 19 xfailed in **both** venvs; the failure is `jit_tests/test_raw.py::TestRaw::test_device_cache`, which uses `Device(1)` (one GPU visible).
+
+### CUDA no-regression compile at `0847f0d1b` (job-local nvcc 12.8)
+
+The toolkit the 2026-12-05 CUDA gate installed (`<nvcc job>/cuda`, nvcc V12.8.93), used read-only; baseline a copy of the `5555733b0` clone, head a copy of the fork clone at `0847f0d1b`; build venv `b312` (CPython 3.12.3, numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1); both concurrently:
+
+```bash
+cd <tree> && env -i HOME=$HOME LANG=C.UTF-8 PATH=<cuda>/bin:<b312>/bin:/usr/bin:/bin CUDA_PATH=<cuda> LIBRARY_PATH=<cuda>/lib64/stubs LD_LIBRARY_PATH=<cuda>/lib64 \
+  CUPY_NVCC_GENERATE_CODE=arch=compute_80,code=sm_80 CUPY_NUM_BUILD_JOBS=32 <b312>/bin/python -m pip wheel --no-build-isolation --no-deps -v -w <out> .
+```
+
+Both EXIT 0: `cupy-14.2.0-cp312-cp312-linux_x86_64.whl`, 39905826 (base) and 39913983 (head) bytes. METADATA byte-identical (`Name: cupy`, `Version: 14.2.0`, `cuda-pathfinder` and numpy requirements, no `rocm`); file lists identical, no `cupy/.data/` files; non-binary files that differ: `cupy/_environment.py`, `cupy/cuda/compiler.py` (and RECORD). 285 warning lines in each; the normalized, sorted logs (nvcc, g++ and warning lines) differ only in `core.pyx`/`core.cpp` line numbers shifted by the new lines. The CUDA path never calls the new code: the `core.pyx` branch is `else` of `if not _is_hip`, the copy runs only for `_rocm_sdk.json` builds under `ctx.use_hip`, and the `compiler.py` and `_get_cub_path` changes sit in HIP-only functions or branches.
+
+### Not done here
+
+- The 25-target wheels (cp310-cp314) in the manylinux_2_28 container, and their sizes; then install tests on the Linux gates.
+- wave32 (gfx1100/gfx1201) and Windows. On Windows, `29566e92a` adds the same `--rocm-device-lib-path` when the root lacks `amdgcn/bitcode`; whether the Windows core package keeps the bitcode under `lib/llvm/amdgcn/bitcode` is unchecked. The "Building CuPy for ROCm on Windows" docs still say devel must stay installed; left as is (untested without devel on Windows).
+
+### Scripts (scratch copies are in the job's `agent_space/`, wiped with the job)
+
+`smoke.py` (recreated from the validators' recorded coverage):
+
+```python
+import os, sys
+import numpy as np
+import cupy as cp
+import cupyx.scipy.sparse as sp
+from cupy.cuda import nvtx
+from cupyx.profiler import profile
+x = cp.arange(1000003, dtype=cp.float64)
+assert float(x.sum()) == float(np.arange(1000003, dtype=np.float64).sum())
+k = cp.ElementwiseKernel('T a, T b', 'T c', 'c = a * b + 1', 'smoke_ew')
+a = cp.arange(10, dtype=cp.float32); assert cp.allclose(k(a, a), a * a + 1)
+rk = cp.RawKernel(r'''extern "C" __global__ void smoke_raw(const float* x, float* y, int n) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x; if (i < n) y[i] = 2 * x[i]; }''', 'smoke_raw')
+y = cp.empty_like(a); rk((1,), (32,), (a, y, cp.int32(10))); assert cp.allclose(y, 2 * a)
+cp.random.seed(0); assert abs(float(cp.random.standard_normal(100000).mean())) < 0.05
+assert len(cp.unique(cp.random.choice(10000, 500, replace=False))) == 500
+m = cp.random.rand(64, 64); s = m @ m.T + 64 * cp.eye(64)
+assert cp.allclose(cp.linalg.eigvalsh(s), np.linalg.eigvalsh(cp.asnumpy(s)))
+b = cp.random.rand(64); assert cp.allclose(s @ cp.linalg.solve(s, b), b)
+f = cp.random.rand(1024); assert cp.allclose(cp.fft.fft(f), np.fft.fft(cp.asnumpy(f)))
+assert cp.allclose(m @ m, cp.asnumpy(m) @ cp.asnumpy(m))
+csr = sp.random(200, 200, density=0.05, format='csr', dtype=cp.float64); v = cp.random.rand(200)
+assert cp.allclose(csr @ v, csr.toarray() @ v)
+assert bool((cp.diff(cp.sort(cp.random.rand(100000))) >= 0).all())
+nvtx.RangePush('smoke'); nvtx.RangePop()
+with profile():
+    cp.ones(10).sum()
+libs = {l.split()[-1] for l in open('/proc/self/maps') if '.so' in l and os.path.basename(l.split()[-1]).startswith(('libamdhip64', 'libhiprtc', 'libhip', 'libroc', 'librccl', 'libamd_comgr'))}
+assert not [p for p in libs if sys.prefix not in p], libs
+print('SMOKE OK')
+```
+
+`cub_check.py` (run with `CUPY_ACCELERATORS=cub`): asserts `ACCELERATOR_CUB in get_reduction_accelerators()`, sums of `cp.random.rand(1000003) * 100` as float64/float32/int64 against NumPy (`rtol=1e-5`), `m.sum(axis=1)`, `m.max(axis=1)`, `m.min()` of a 513x1031 array, then a `@jit.rawkernel()` with `BlockReduce = jit.cub.BlockReduce[cp.float32, 256]`, `temp_storage = jit.shared_memory(dtype=BlockReduce.TempStorage, size=1)`, `y[i] = BlockReduce(temp_storage[0]).Sum(x[i, j])` launched `[32, 256]` on a 32x256 float32 array and checked against NumPy's row sums.
+
+## Lesson for cuda-to-rocm: runtime compilation with the ROCm Python packages but no development package
+
+For `libraries.md` (runtime compilation, depending on the ROCm Python packages). Without `rocm[devel]`, the core package carries hiprtc, `hipcc`, the HIP headers and the device library bitcode, but not rocThrust, rocPRIM or hipCUB, so any runtime-compiled kernel that includes them fails with a missing header. A wheel can carry those three header trees, copied at build time from the ROCm it is built with (`include/{thrust,rocprim,hipcub}`, about 15.6 MB, 2.6 MB compressed, with their licenses from `share/doc/<component>`), and put them first on the compiler's include path; the device-independent headers then always match the build's ROCm. Separately, core's `hipcc` looks for the device library under `<root>/amdgcn/bitcode`, which only devel provides, while core keeps it under `<root>/lib/llvm/amdgcn/bitcode`: pass `--rocm-device-lib-path=<root>/lib/llvm/amdgcn/bitcode` (hiprtc does not need it). Running hipcc by its path in the ROCm root, not from PATH, avoids needing the Python environment activated.

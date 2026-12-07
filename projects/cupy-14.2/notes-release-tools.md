@@ -15,11 +15,11 @@ git apply ../crt-rocm-sdk.patch
 
 Revised 2026-12-05 for the release ruling (no ROCm version in the CuPy source or in this config): the ROCm version comes from the ROCm the wheel is built with. `native_build.py` reads it from `$ROCM_SDK_ROOT/.info/version`; the Docker flow (`dist.py`) takes `ROCM_SDK_VERSION` (e.g. `10.2.0`), installs exactly that into the builder image (`rocm_sdk_version` build arg, no default) and derives everything from it. From `X.Y` the build derives: the package name (`cupy-rocm-{major}-{minor}` -> `cupy-rocm-10-2`), the local version label written into the copied tree's `cupy/_version.py` (`14.2.0` -> `14.2.0+rocm10.2.amd0`, `dist_utils.set_local_version`, so `cupy.__version__` and the METADATA agree; the `amd<rev>` part is the integer `_amd_revision` in the source's `cupy/_version.py`, read by `dist_utils.get_amd_revision_from_source_tree` from the same tree the version is read from, revised 2026-12-05 round 3), the `_wheel.json` `cuda` field (`rocm-10.2`) and the long description. A ROCm 10.3 build of the same commit therefore produces `cupy-rocm-10-3` `14.2.0+rocm10.3.amd0` with no source or config change, and a fix release (`_amd_revision = 1` on `release/14.2.0.amd1`) produces `14.2.0+rocm10.2.amd1`.
 
-- `dist_config.py`: a `rocm-sdk` entry in `WHEEL_LINUX_CONFIGS` (`--cuda rocm-sdk`), name template `cupy-rocm-{major}-{minor}`. Changing the name (jeff's open choice between `cupy-rocm-<X>-<Y>` and `amd-cupy`) is this one line plus the docs paragraph. CuPy's duplicate-installation check matches any `cupy-rocm-<X>-<Y>` and lists `amd-cupy`. Base image `quay.io/pypa/manylinux_2_28_x86_64`, builder `Dockerfile.rocm-sdk`, `platform_tag` `manylinux_2_28` (a new optional config key), no preloads, no system packages. A `WHEEL_LONG_DESCRIPTION_ROCM_SDK` text says the wheel depends on the ROCm Python packages and gives the validated install line (wheel file plus `rocm[devel,device-gfx942]==X.Y.*`, then `rocm-sdk init`).
+- `dist_config.py`: a `rocm-sdk` entry in `WHEEL_LINUX_CONFIGS` (`--cuda rocm-sdk`), name template `cupy-rocm-{major}-{minor}`. Changing the name (jeff's open choice between `cupy-rocm-<X>-<Y>` and `amd-cupy`) is this one line plus the docs paragraph. CuPy's duplicate-installation check matches any `cupy-rocm-<X>-<Y>` and lists `amd-cupy`. Base image `quay.io/pypa/manylinux_2_28_x86_64`, builder `Dockerfile.rocm-sdk`, `platform_tag` `manylinux_2_28` (a new optional config key), no preloads, no system packages. A `WHEEL_LONG_DESCRIPTION_ROCM_SDK` text says the wheel depends on the ROCm Python packages and carries the rocThrust, rocPRIM and hipCUB headers, and gives the validated install line (wheel file plus `rocm[device-gfx942]==X.Y.*`; no devel and no `rocm-sdk init`, revised 2026-12-07 for jeff's ruling on open question 3).
 - `dist_utils.wheel_linux_platform_tag`: takes the manylinux tag (default `manylinux2014`, unchanged for every other config).
 - `dist.py`: picks the long description and the manylinux tag from the config; for `Dockerfile.rocm-sdk` derives name, label and metadata from `ROCM_SDK_VERSION`, tags the image per ROCm version and passes the build arg. Untested here (no Docker on fleet hosts).
-- `builder/build-wrapper`: when there is no `/opt/rocm`, uses `ROCM_SDK_ROOT` or `/opt/rocm-sdk` (realpath, so the CuPy build recognizes the packages' `_rocm_sdk_devel` root and adds the `rocm[libraries,device]` dependency and the `_rocm_sdk.json` record), adds `--offload-compress` through `HIPCC_COMPILE_FLAGS_APPEND`, and defaults `CUPY_NUM_BUILD_JOBS` to the number of physical cores instead of 4 (an explicit value wins).
-- `builder/Dockerfile.rocm-sdk` (new): upstream's builder image steps (pyenv Pythons, pinned build requirements), plus `rocm[libraries,devel]==${rocm_sdk_version}` from `https://stable.repo.amd.com/rocm/whl-next/` in its own venv `/opt/rocm-sdk-venv`, expanded with `rocm-sdk init` and linked as `/opt/rocm-sdk`.
+- `builder/build-wrapper`: when there is no `/opt/rocm`, uses `ROCM_SDK_ROOT` or `/opt/rocm-sdk` (realpath, so the CuPy build recognizes the packages' `_rocm_sdk_devel` root and adds the `rocm[libraries]` dependency, the `_rocm_sdk.json` record and the copied rocThrust, rocPRIM and hipCUB headers with their licenses), adds `--offload-compress` through `HIPCC_COMPILE_FLAGS_APPEND`, and defaults `CUPY_NUM_BUILD_JOBS` to the number of physical cores instead of 4 (an explicit value wins).
+- `builder/Dockerfile.rocm-sdk` (new): upstream's builder image steps (pyenv Pythons, pinned build requirements), plus `rocm[libraries,devel]==${rocm_sdk_version}` (the build still needs devel: the headers the wheel carries are copied from it) from `https://stable.repo.amd.com/rocm/whl-next/` in its own venv `/opt/rocm-sdk-venv`, expanded with `rocm-sdk init` and linked as `/opt/rocm-sdk`.
 - `native_build.py` (new): the same steps as `dist.py --target wheel-linux` without Docker (including the version stamping), for a host that already is the build environment (the manylinux_2_28 container, or a fleet job): fresh copy of the source per wheel, project renamed, `description.rst` and `_wheel.json` written, `build-wrapper <python> -m build --no-isolation --wheel` with `CUPY_INSTALL_NO_RPATH=1`, `CUPY_INSTALL_WHEEL_METADATA` and `CUPY_INSTALL_LONG_DESCRIPTION`, and the wheel renamed to the config's tag. It needs `HCC_AMDGPU_TARGET` and `ROCM_SDK_ROOT`, and a Python with the pinned build requirements plus `build`, `tomli` and `tomli_w`.
 
 Usage (one wheel; repeat per Python, each from the same clean source clone):
@@ -216,7 +216,7 @@ index 855f600..add5933 100755
              if dry_run:
                  log('Dry run requested, exiting without actual build.')
 diff --git a/dist_config.py b/dist_config.py
-index 4ce57e8..1979c69 100644
+index 4ce57e8..e1f281d 100644
 --- a/dist_config.py
 +++ b/dist_config.py
 @@ -40,6 +40,7 @@ class _WheelLinuxConfig(TypedDict):
@@ -255,7 +255,7 @@ index 4ce57e8..1979c69 100644
  }
  
  
-@@ -248,6 +270,20 @@ If you have another version of CUDA, or want to build from source, refer to the
+@@ -248,6 +270,19 @@ If you have another version of CUDA, or want to build from source, refer to the
  '''  # NOQA
  
  
@@ -263,11 +263,10 @@ index 4ce57e8..1979c69 100644
 +# `{version}` will be replaced by the ROCm version (e.g., `10.2`).
 +WHEEL_LONG_DESCRIPTION_ROCM_SDK = _long_description_header + '''\
 +This is a CuPy wheel (precompiled binary) package for AMD ROCm {version}.
-+It depends on the ROCm {version} Python packages from AMD's package index instead of a system ROCm installation.
-+Install it together with the ROCm development package and the device libraries for your GPU (replace ``gfx942`` with the ISA name of your GPU)::
++It depends on the ROCm {version} Python packages from AMD's package index instead of a system ROCm installation, and carries the rocThrust, rocPRIM and hipCUB headers that kernels are compiled with at run time.
++Install it together with the device libraries for your GPU (replace ``gfx942`` with the ISA name of your GPU)::
 +
-+   $ pip install cupy_rocm_{wheel_suffix}-*.whl "rocm[devel,device-gfx942]=={version}.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
-+   $ rocm-sdk init
++   $ pip install cupy_rocm_{wheel_suffix}-*.whl "rocm[device-gfx942]=={version}.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
 +
 +If you have another version of ROCm, or want to build from source, refer to the `Installation Guide <https://docs.cupy.dev/en/latest/install.html>`_ for instructions.
 +'''  # NOQA
