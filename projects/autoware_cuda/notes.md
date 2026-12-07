@@ -2614,7 +2614,7 @@ fc1b103 (fetched by SHA) has tree 6bd927611ebd, equal to 02d947a's, so the delta
 
 ### State transitions
 
-`advance-head autoware_cuda be397b6c2652afc26ba5a29070b31323f1fad126` -> head_sha be397b6; reviewed_sha stays 02d947a and the completed validations stay at e6c14f1 (`classify` says `mixed`, no carry-forward attempted). The selector (`next-task linux-gfx942`) now reports **`delta-ported` -> reviewer**; that is where this round stops. Nothing was dispatched. Owed after review: revalidation at be397b6 on linux-gfx942, a wave32 platform and linux-gfx950, and the CUDA 12.8 + TensorRT 10.8 compile recheck.
+`advance-head autoware_cuda be397b6c2652afc26ba5a29070b31323f1fad126` -> head_sha be397b6; stage stays `review-passed`, reviewed_sha stays e6c14f1 and the completed validations stay at e6c14f1 (`classify` says `mixed`, no carry-forward attempted). The selector (`next-task linux-gfx942`) now reports **`delta-ported` -> reviewer**; that is where this round stops. Nothing was dispatched. Owed after review: revalidation at be397b6 on linux-gfx942, a wave32 platform and linux-gfx950, and the CUDA 12.8 + TensorRT 10.8 compile recheck.
 
 ### Open for a person (nothing here decided by the porter)
 
