@@ -9,13 +9,19 @@
       "refs": [
         "projects/Isaac-GR00T-n1.7/notes.md"
       ],
-      "status": "open",
+      "status": "not-applicable",
       "upstream_issue": null,
       "created_at": "2026-12-04T18:03:12Z",
       "decided": {
         "choice": "now",
         "by": "jeffdaily",
         "at": "2026-12-07T21:34:47Z"
+      },
+      "closed": {
+        "as": "not-applicable",
+        "reason": "The port moved to torch 2.15.0+rocm10.2 on 2026-12-04 (Decision 17), where the bf16 row-major matmul takes 0.01-0.10 ms; the stall exists only in the 2.10.0+rocm7.1 wheel, which the port does not use.",
+        "by": "jeffdaily",
+        "at": "2026-12-07T21:44:57Z"
       }
     },
     {
