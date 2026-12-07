@@ -820,3 +820,27 @@ Headless fleet porter job for jeff on one 24 GiB CPX partition of an MI300X (`HI
 ### For jeff
 
 - `backend:flash-attn-2` is covered: built with TheRock ROCm 10.2 hipcc, used (40 CK FMHA calls per policy step), policy GPU tests 8/8. It is not faster than SDPA for GR00T on gfx942 (backbone slower in every paired run), which matches keeping it opt-in. The reviewer is next for `c73550c`; gfx942 and gfx1100 then revalidate (the delta touches only the opt-in branch of the installer, so a validator may judge whether a carry-forward applies).
+
+## Review 2026-12-07 (sixth round: flash-attn C++20 delta, reviewer, linux-gfx942, headless fleet job)
+
+Delta review of `release/n1.7.amd0` at `c73550c` against `10c15fd` (the fifth review's head), with the pr-review skill. One independent child agent fact-checked every claim below and re-ran the commands; I re-read the diff and its surrounding installer code myself. No GPU used (`HIP_VISIBLE_DEVICES=3` left as dispatched), nothing pushed to the fork, no project code run; MOAT tools ran with `$FLEET_VENV/bin` first on PATH. **Verdict: review passed.** No finding.
+
+Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --no-checkout https://github.com/AMD-Ecosystem/Isaac-GR00T src`, local branches `release/n1.7.amd0` (-> c73550c) and `mirror-n1.7` (-> 23ace64).
+
+- Scope: `c73550c`'s parent is `10c15fd`; `git diff --stat 10c15fd c73550c` -> `scripts/deployment/rocm/install_deps.sh | 13 +` (13 insertions, 0 deletions). `git log --oneline mirror-n1.7..c73550c` = c73550c plus the same eight commits as at 10c15fd.
+- Exact edit, checked against the real v2.8.3 `setup.py` (raw.githubusercontent.com, 568 lines, ASCII): `-std=c++` occurs at 201 and 220 (inside `if not SKIP_CUDA_BUILD and not IS_ROCM:`, line 163) and 377 and 409 (inside `elif not SKIP_CUDA_BUILD and IS_ROCM:`, line 315). The heredoc (quoted `<<'EOF'`, terminator at column 0) run with `python -I` on a copy: rc 0, `diff` = exactly `377c377` and `409c409`, CUDA lines untouched, trailing newline preserved. Second run on the edited copy: rc 1, `ERROR: expected exactly one line 'cc_flag += ["-O3","-std=c++17",' ...`. Line 377 altered: rc 1, file unchanged. Line 409 duplicated: rc 1, file unchanged (the exit precedes the write, so no half-applied edit).
+- Fails loudly: `set -euo pipefail` at `install_deps.sh:16`; the python call is a plain command (not in a condition, pipeline, `||`/`&&` list or function), so its rc 1 aborts the installer.
+- Opt-in only: the block sits inside `if [ "${GR00T_ROCM_FLASH_ATTN:-0}" = "1" ]` (lines 99-156), in the source-build `else` branch; the default install and the cached-wheel branch never reach it.
+- flash-attention `main` has `-std=c++20` at `setup.py` 604 and 661; the newest tag `v2.8.3.post2` (`git ls-remote`) still has c++17 at 377/409, so "no release has it yet" holds.
+- Message vs these notes: 18 min (1101.6 s, MAX_JOBS=96), 0.016 (0.015625), HIP 7.17.26434 for hipcc and torch, flash_attention_2 in model/text/vision configs, 40 `flash_attn_varlen_func` calls and CK `FmhaFwdKernel`, 7 + 1 passed, and every benchmark figure (SDPA eager 132.3/132.8 (38.74, 37.38), compile 80.7/71.0 (45.73, 34.94); flash-attn eager 130.4/127.3 (40.34, 41.67), compile 93.7/75.0 (54.08, 41.91)) match the porter section. The load caveat is carried as "run alternately ... on a busy host": the message compares only same-session alternating runs, never the non-comparable 119.1/70.7 ms baseline, and claims no speedup, so the shorter caveat does not overstate anything. The build-failure symptoms match "Owed items 2026-12-07".
+- Hygiene: title 64 chars, `[ROCm]` correct (ROCm installer only), AI disclosure present, no Co-Authored-By or Signed-off-by, no email or handle in the message, message and added lines ASCII-only.
+- Tools: `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `python3 utils/moatlib.py audit-commits Isaac-GR00T-n1.7` -> `OK: fork commit messages conform (1 local clone(s) judged)`; `python3 utils/prose.py <message file>` -> `prose: clean`.
+
+### Observations (not findings)
+
+- Pre-existing, not in this delta: the cached-wheel path `${GROOT_CACHE_DIR}/wheels/rocm-${GPU_ARCH}` (`install_deps.sh:113`, same at 10c15fd) is not keyed by torch or ROCm version, so a wheel cached by an older installer (torch 2.10 era) would be reinstalled against torch 2.15 without a rebuild. Only applies when the user sets `GROOT_CACHE_DIR` (no Dockerfile sets it), mirrors the CUDA Spark installer's pattern, and no release of this line has shipped, so no stale cache exists outside our own runs. See question 1.
+- `open()` without `encoding=` and unclosed handles in the heredoc: harmless (v2.8.3 `setup.py` is ASCII; CPython flushes on exit). A CRLF `setup.py` would be rewritten with LF, irrelevant for a Linux git clone.
+
+### Questions for jeff
+
+1. Should the flash-attn wheel cache directory include the torch version (e.g. `rocm-${GPU_ARCH}-torch${TORCH_VERSION}`)? Recommendation: no change now. It predates this delta, matches upstream's CUDA cache layout, and nothing in the wild holds a stale wheel; fix it only if a later torch bump in this line keeps the cache path.
