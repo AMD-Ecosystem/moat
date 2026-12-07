@@ -994,3 +994,7 @@ Built by compiling the modified copy with the original target's ninja compile an
 ```
 
 Scratch (job directory, not durable): `gt/clone`, `gt/wt` (patched worktree and build), `gt/out` (per-binary logs and XML), `gt/rep`, `gt/diag` (diagnostic sources, valgrind log, `powprobe.hip`).
+
+## Ruling 2026-12-07: runtime version
+
+jeff ruled option (a), as for warp-1.16: `aihwkit.__version__` reports the full label `<ver>+rocm<X.Y>.amd<rev>` of a ROCm build, equal to the wheel's metadata version, so pip and the module agree and saved tile state (`aihwkit_version`) records which build made it. The ROCm revision constant moves from setup.py into the package (one constant for the wheel and the runtime), and the build records the ROCm X.Y it used in the package, as catboost-1.2 does (`catboost/_rocm_revision.py`, `_rocm_build.txt`). A CUDA build or a source checkout still reports upstream's plain version. Accepted risk, as for Warp: code that splits the version on dots into integers breaks.
