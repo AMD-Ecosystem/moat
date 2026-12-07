@@ -8,7 +8,7 @@
   "ext_type": "python-pytorch",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-07T21:47:13Z",
+  "updated_at": "2026-12-07T22:02:19Z",
   "head_sha": "c73550cd84f94992a1cb04169c1626a269641ab8",
   "depends_on": [
     "flash-attention"
@@ -83,11 +83,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
+      "validated_sha": "c73550cd84f94992a1cb04169c1626a269641ab8",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-07T19:53:30Z",
-      "updated_at": "2026-12-07T19:53:30Z",
+      "completed_at": "2026-12-07T22:02:19Z",
+      "updated_at": "2026-12-07T22:02:19Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -101,7 +101,19 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880"
+      ],
+      "carry_forward": {
+        "from": "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
+        "to": "c73550cd84f94992a1cb04169c1626a269641ab8",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Default install at c73550c identical to 10c15fd on gfx1100: documented installer run at both into separate venvs at equal-length paths; 156 packages with identical versions/sources from the byte-ident",
+        "at": "2026-12-07T22:02:19Z",
+        "host_checked": true
+      }
     }
   },
   "delivery": {
