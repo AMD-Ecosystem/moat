@@ -12,7 +12,11 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-05T00:20:57Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-07T22:29:32Z"
+      }
     },
     {
       "id": "catboost-devline-isnan-long-double",
