@@ -867,6 +867,82 @@
     {
       "id": "test:test_cuda_pointcloud_preprocessor",
       "evidence": "20/20 x20, 0 skipped; porter 2026-11-23 linux-gfx942 (MI300X) at fork 9574fe1 (notes.md, Porter stage 1 section)"
+    },
+    {
+      "id": "library:autoware_tensorrt_classifier",
+      "evidence": "built with HIP (preprocess kernels) against the MIGraphX TrtCommon; runs on the GPU through autoware_traffic_light_classifier test_cnn_classifier 10/10; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: traffic_light_classifier_mobilenetv2 batch 1 rel 8.9e-8, batch 6 rel 3.4e-6, ped batch 6 rel 4.7e-6; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:autoware_traffic_light_classifier",
+      "evidence": "CNN classifier built and run on MIGraphX: test_cnn_classifier 10/10, test_traffic_light_classifier 14/14, test_color_classifier 9/9, test_utils 13/13, integration 2/2 on the GPU; the lamp recognizer builds but its model is refused at setup (see test:traffic_light_classifier-gpu-tests, owed); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:autoware_lidar_centerpoint",
+      "evidence": "built with HIP (4 kernels, rocThrust); TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: pts_voxel_encoder [40000,32,9] rel 2.7e-7, pts_backbone_neck_head [1,32,560,560] six heads rel <= 8.8e-6; upstream postprocess kernel test built out of tree 4/5 x20 (the fifth demands bit-exact atan2f, 1 ulp off); CPU tests 9/9; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:pointpainting_cuda_lib",
+      "evidence": "built with HIP; test_pointpainting 4/4 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:pointpainting_lib",
+      "evidence": "built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: pointpainting encoder [40000,32,12] rel 5.1e-7, backbone/neck/head [1,32,560,560] rel <= 1.3e-5; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:autoware_lidar_transfusion",
+      "evidence": "built with HIP (3 kernels, rocThrust found by the package); TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: transfusion.onnx with 10000 voxels at unique cells gives the same 500 proposals matched one to one, worst |d| 1.9e-3 (median 5e-5), TopK order differing on near-tied random scores; upstream preprocess kernel test 4/4 x20; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:autoware_calibration_status_classifier",
+      "evidence": "built with HIP; test_preprocessing, test_model_inference 2/2, test_calibration_status_classifier 2/2 with the v2.0 model, test_filters, test_ros_utils pass on the GPU; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32 [1,5,1080,1920] rel 2.8e-7; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:autoware_simpl_prediction",
+      "evidence": "node built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: simpl.onnx both outputs rel <= 2.1e-6; test_simpl 49/49; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:autoware_lidar_apollo_instance_segmentation",
+      "evidence": "built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: vls-128.onnx rel 7.6e-7; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "library:autoware_bytetrack",
+      "evidence": "builds unchanged in the ROCm workspace (no GPU code); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:pointpainting-and-cpu-tests",
+      "evidence": "test_pointpainting 4/4, test_calc_iou_functions 3/3, test_geometry 4/4, test_utils 4/4 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:simpl-shape-diffusion-cpu-tests",
+      "evidence": "test_simpl 49/49, test_autoware_shape_estimation 37/37, test_diffusion_planner 122/122 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:test_calibration_status_classifier",
+      "evidence": "passes on the GPU (2 cases) with the v2.0 model; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:test_filters",
+      "evidence": "passes on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:test_model_inference",
+      "evidence": "passes on the GPU (2 cases) with the v2.0 model; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:test_preprocessing",
+      "evidence": "passes on the GPU (5 samples, within the test's array-error limits); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:test_ros_utils",
+      "evidence": "passes on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:test_postprocess_kernel",
+      "evidence": "CenterPoint test_postprocess_kernel built out of tree from the fork sources (harness/lidar_kernel_tests): 4/5 cases x20; SingleDetectionTest fails only on EXPECT_EQ of yaw, GPU atan2f 0.785398126 vs host 0.785398185 (1 ulp); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+    },
+    {
+      "id": "test:transfusion-disabled-kernel-tests",
+      "evidence": "built out of tree (harness/lidar_kernel_tests): test_preprocess_kernel 4/4 x20; test_postprocess_kernel 3/4 x20, SingleDetectionTest fails because the test predates upstream #9052 (length/width swapped in the kernel) and demands bit-exact atan2f; test_voxel_generator calls an API the package no longer has and does not compile on any backend; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
     }
   ],
   "scoped_out": [
@@ -877,36 +953,8 @@
   ],
   "owed": [
     {
-      "id": "library:autoware_diffusion_planner_component",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_traffic_light_recognition",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_traffic_light_recognition_node",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
       "id": "library:cuda_ops",
       "reason": "stage 3: MIGraphX custom ops"
-    },
-    {
-      "id": "library:pointpainting_cuda_lib",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:pointpainting_lib",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:single_image_debug_inference_node",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:yolox_single_image_inference_node",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
     },
     {
       "id": "option:CUDA_AVAIL",
@@ -923,134 +971,6 @@
     {
       "id": "option:TRT_AVAIL",
       "reason": "stage 3: MIGraphX custom ops"
-    },
-    {
-      "id": "test:test_calibration_status_classifier",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:test_filters",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:test_model_inference",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:test_postprocess_kernel",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:test_preprocess_kernel",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:test_preprocessing",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:test_ros_utils",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_tensorrt_classifier",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_tensorrt_yolox",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_traffic_light_classifier",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_traffic_light_fine_detector",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_lidar_centerpoint",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_lidar_transfusion",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_lidar_frnet",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_calibration_status_classifier",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_camera_streampetr",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_simpl_prediction",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_shape_estimation",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_lidar_apollo_instance_segmentation",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "library:autoware_bytetrack",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "feature:yolox-efficientnms-trt-custom-op",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "feature:yolox-classifier-int8-calibrators",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "feature:streampetr-fp32-sigmoid-softmax",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "feature:diffusion_planner-cuda-graph",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "feature:diffusion_planner-onnxruntime",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:yolox-gpu-tests",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:traffic_light_classifier-gpu-tests",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:traffic_light_recognition_node",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:pointpainting-and-cpu-tests",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:transfusion-disabled-kernel-tests",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:centerpoint-test_voxel_generator",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
-    },
-    {
-      "id": "test:simpl-shape-diffusion-cpu-tests",
-      "reason": "stage 2: needs autoware_cuda round 2 (MIGraphX TrtCommon)"
     },
     {
       "id": "library:autoware_tensorrt_plugins-migraphx",
@@ -1131,6 +1051,86 @@
     {
       "id": "library:autoware_tensorrt_bevdet",
       "reason": "Jeff Daily, 2026-11-23 (ruling Q2 = B): waits for the bevdet_vendor project and its licence clearance"
+    },
+    {
+      "id": "library:autoware_tensorrt_yolox",
+      "reason": "stage 2 code done and built with HIP (07ecd94), but the yolox models return wrong outputs on MIGraphX: autoware_tensorrt_common hands back outputs in MIGraphX's non-standard layout (deferral autoware-tensorrt-common-migraphx-output-layout); test_tensorrt_yolox_detector DetectReturnsEmptyObjectsForBlankImage fails. Fix belongs in autoware_cuda"
+    },
+    {
+      "id": "library:yolox_single_image_inference_node",
+      "reason": "built; blocked with autoware_tensorrt_yolox (output layout deferral)"
+    },
+    {
+      "id": "test:yolox-gpu-tests",
+      "reason": "test_label 10/10, test_tensorrt_yolox_node 1/1, test_tensorrt_yolox_detector 2/3: the blank-image case fails from the output layout deferral; the two passing cases assert only coarse properties"
+    },
+    {
+      "id": "library:autoware_traffic_light_fine_detector",
+      "reason": "built (07ecd94); its tlr_car_ped_yolox_s models hit the same output layout deferral (autoware-tensorrt-common-migraphx-output-layout); test_utils 6/6"
+    },
+    {
+      "id": "library:autoware_traffic_light_recognition",
+      "reason": "built; test_traffic_light_recognition_node passes on the GPU, but the fine detector stage it composes reads transposed outputs (output layout deferral)"
+    },
+    {
+      "id": "library:autoware_traffic_light_recognition_node",
+      "reason": "as library:autoware_traffic_light_recognition"
+    },
+    {
+      "id": "test:traffic_light_recognition_node",
+      "reason": "passes 1/1 on the GPU at 07ecd94, but the composed fine detector is affected by the output layout deferral, so the pass is not evidence of correct detections"
+    },
+    {
+      "id": "test:traffic_light_classifier-gpu-tests",
+      "reason": "test_cnn_classifier 10/10 on the GPU; test_cnn_lamp_recognizer 10 pass and 2 skip because setup() refuses traffic_light_lamp_recognizer_comlops.onnx (computed [N,48,64,64] vs declared [-1,7,256,256] for output 030_route; recorded in autoware_cuda notes as a model declaration conflict)"
+    },
+    {
+      "id": "library:single_image_debug_inference_node",
+      "reason": "built; not run"
+    },
+    {
+      "id": "library:autoware_camera_streampetr",
+      "reason": "stage 2 code done and built with HIP (07ecd94); image feature and position embedding models match CPU ONNX Runtime (rel 1.2e-6, 2.2e-6), but simplify_pts_head_memory.onnx (14 outputs) fails setup: deferral autoware-tensorrt-common-migraphx-many-outputs. Fix belongs in autoware_cuda"
+    },
+    {
+      "id": "feature:streampetr-fp32-sigmoid-softmax",
+      "reason": "implemented (fp16_excluded_ops on MIGraphX, layer walk skipped) but not exercised: the head model cannot be set up (many-outputs deferral)"
+    },
+    {
+      "id": "library:autoware_lidar_frnet",
+      "reason": "stage 2 code done and built with HIP (07ecd94); frnet_ot128/qt128 fail MIGraphX 2.19 ONNX parsing (ScatterND update shape; autoware_cuda deferral autoware-frnet-construction-parse), so the node cannot run"
+    },
+    {
+      "id": "library:autoware_diffusion_planner_component",
+      "reason": "stage 2 code done and built (07ecd94); the v5.0 models fail MIGraphX 2.19 parsing (autoware_cuda deferrals autoware-diffusion-planner-construction-parse, -decoder-, -turn-indicator-); the encoder NetworkIO also hard-codes dims MIGraphX reports as -1"
+    },
+    {
+      "id": "feature:diffusion_planner-cuda-graph",
+      "reason": "graph calls map to hipGraph (hipGraphInstantiateWithFlags) and compile; hipGraph capture of MIGraphX run_async not exercised because the models do not parse"
+    },
+    {
+      "id": "feature:diffusion_planner-onnxruntime",
+      "reason": "not built: no ONNX Runtime ROCm build in the environment; the path stays off as upstream does without onnxruntime"
+    },
+    {
+      "id": "library:autoware_shape_estimation",
+      "reason": "built with the TensorRT estimator on MIGraphX (USE_CUDA); its model is not on the AutowareFoundation Hugging Face repositories (S3 only), so the GPU path was not run; CPU tests 37/37"
+    },
+    {
+      "id": "feature:yolox-classifier-int8-calibrators",
+      "reason": "calibrator subclasses compile against the stand-in interfaces; int8 not exercised"
+    },
+    {
+      "id": "feature:yolox-efficientnms-trt-custom-op",
+      "reason": "stage 3: MIGraphX's ONNX parser rejects EfficientNMS_TRT (yolox-tiny.onnx: Unknown operator) and plugin libraries cannot supply ONNX operators to it (autoware_cuda round 2 open item 1)"
+    },
+    {
+      "id": "test:centerpoint-test_voxel_generator",
+      "reason": "upstream test calls APIs CenterPoint no longer has (stale since #7724 disabled it); does not compile on any backend"
+    },
+    {
+      "id": "test:test_preprocess_kernel",
+      "reason": "CenterPoint test_preprocess_kernel calls removed free functions (generateVoxels_random_launch and others, now PreprocessCuda members); stale since #7724, does not compile on any backend"
     }
   ],
   "removed_from_floor": [

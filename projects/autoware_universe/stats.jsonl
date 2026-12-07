@@ -53,3 +53,5 @@
 {"kind":"phase","ts":"2026-11-24T05:42:17Z","phase":"test","seconds":1154.077,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261123-210011-val2-autoware-universe-w32-prompt/agent_space/ogm_pcb/run.sh"}
 {"kind":"phase","ts":"2026-11-24T05:49:56Z","phase":"test","seconds":435.144,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261123-210011-val2-autoware-universe-w32-prompt/agent_space/ogm.sh test -E test_synchronized_grid_map_fusion_node"}
 {"kind":"session","ts":"2026-11-24T06:03:02Z","epoch":1795500182.449579,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-07T19:45:42Z","epoch":1796672742.318842,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T21:07:09Z","epoch":1796677629.882854,"event":"end","platform":"linux-gfx942"}

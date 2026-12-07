@@ -991,3 +991,137 @@ Applies to autoware_cuda, cuda_blackboard and autoware_universe alike (the same 
 3. **The TensorRT stand-ins of autoware_tensorrt_common (`NvInfer.h`, `NvInferRuntime.h`, `NvOnnxParser.h`) stay for now**, documented as limited. A neutral inference interface implemented by both engines is to be raised with upstream before stage 2 of autoware_universe, not built alone.
 
 Order: autoware_cuda first (rework of round 1's header plus the rename, folded into the pass that also fixes Review 2026-12-02's docstring finding), cuda_blackboard in parallel (option round), then autoware_universe stage 1 once autoware_cuda's header and option exist. Every round: nvcc recheck on the CUDA path before it is presented.
+
+## Porter stage 2 (2026-12-07, porter agent, linux-gfx942 fleet job mi300c-20261207-113740-stage2-autoware-universe-prompt; AMD Instinct MI300X CPX slice, HIP_VISIBLE_DEVICES=4 pinned by the dispatcher)
+
+Requested by Jeff Daily: stage 2 of plan.md ("plugin-free TensorRT consumers") against AMD-Ecosystem/autoware_cuda `moat-port` be397b6 (the MIGraphX `TrtCommon`, review page AMD-Ecosystem/autoware_cuda#1, with upstream #10's scoped header install) and cuda_blackboard `moat-port` 2a12124, under the AUTOWARE_HIP ruling of 2026-12-02. moatlib accepted `set-state ... porting` directly from `review-passed` (no detour needed); the work lock was taken by this job. `pr-state`: none, before and after the push.
+
+Fork `moat-port` fc79489 -> **07ecd94f98abe64db6a07e969172a450e81a3da8**, 14 commits, one per package (Q4 = iii), pushed with a plain `git push`; `advance-head` recorded. All 15 stage-2 packages build with HIP and run their model through `TrtCommon` on MIGraphX, and `autoware_traffic_light_pipeline`, `autoware_bytetrack` and `autoware_euclidean_cluster` build unchanged on top. Not all of them produce correct results yet: two defects in autoware_tensorrt_common (autoware_cuda, below) and four model-level MIGraphX failures stop yolox, the fine detector, the pipeline's detections, StreamPETR, FRNet, the diffusion planner and the lamp recognizer. Each is recorded with its evidence; none is worked around in the consumers.
+
+### Open for a person (nothing below was decided by the porter)
+
+1. **Two autoware_tensorrt_common defects block part of stage 2; the fixes belong in autoware_cuda** (a round there is Jeff's call to dispatch). Registered here as deferrals because this is where they were found:
+   - `autoware-tensorrt-common-migraphx-output-layout`: outputs are handed back in MIGraphX's compiled layout. The run path binds the caller's buffer with the compiled parameter shape (`src/migraphx_common.cpp`, `parameters.add(binding.name.c_str(), migraphx::argument(binding.shape, address))`), and MIGraphX 2.19 compiles the yolox-family outputs with strides `{E, 1, N}` (for example `{1, 18900, 8}` with strides `{151200, 1, 18900}`). The bytes returned equal CPU ONNX Runtime's output transposed (max |d| 1.3e-5) and differ from it as returned (max |d| 4.36). Hit: `yolox_s_car_ped_tl_detector_960_960_batch_1`, `yolox-sPlus-opt`, `yolox-sPlus-T4-960x960-pseudo-finetune`, `tlr_car_ped_yolox_s_batch_1/_6`. Not hit (row-major outputs): the multitask `yolox-sPlus-opt-pseudoV2-T4-960x960-T4-seg16cls`, every classifier, CenterPoint, pointpainting, TransFusion, calibration, StreamPETR, SIMPL, apollo (`probes/layout_census.txt` in the job; table below).
+   - `autoware-tensorrt-common-migraphx-many-outputs`: MIGraphX names output parameters from the eleventh on `main:#output_:00010` (colon, zero padding), and `migraphx_common.cpp:806` parses the index with `std::stoul`, which throws (`Fail to build engine: stoul`). Any model with more than 10 outputs fails `setup()`; StreamPETR's `simplify_pts_head_memory.onnx` has 14.
+2. **Stage 1 still uses the pre-ruling scheme.** fc79489's three stage-1 packages keep `AUTOWARE_CUDA_USE_HIP` and force-included compat headers; the 2026-12-02 ruling replaces both, and that rework was not dispatched here. The stage-2 commits follow the ruling (`AUTOWARE_HIP`, one explicit namespaced compat header per package, CUDA tried first), so the branch now mixes both until the stage-1 rework round runs. A workspace built with `-DAUTOWARE_HIP=ON` (or on a machine without CUDA) builds both sets.
+3. **Ruling item 3 is still open:** "a neutral inference interface implemented by both engines is to be raised with upstream before stage 2". Raising it is a person's act; nothing was posted.
+4. **EfficientNMS_TRT: left in stage 3.** It is not cheap here: MIGraphX's ONNX parser rejects `yolox-tiny.onnx` ("Unknown operator: EfficientNMS_TRT"), and autoware_cuda's round 2 found that plugin libraries cannot supply ONNX operators to that parser (its open item 1), so the op needs the stage-3 mechanism first. The plain-decode YOLOX models need nothing new.
+5. **Models that cannot run on MIGraphX 2.19 (recorded, not papered over):** `frnet_ot128` and `frnet_qt128` (ScatterND "incorrect update shape"; autoware_cuda deferral `autoware-frnet-construction-parse`); the diffusion planner v5.0 set (autoware_cuda deferrals `autoware-diffusion-planner-construction-parse`, `-decoder-`, `-turn-indicator-`); `traffic_light_lamp_recognizer_comlops.onnx` (setup refuses it: computed `[N, 48, 64, 64]` vs declared `[-1, 7, 256, 256]` for output `030_route`, as autoware_cuda's notes record). The shape estimation model is not on the AutowareFoundation Hugging Face repositories (S3 only), so its GPU path was not run.
+6. **Fork default branch and the stage-1 README build-type question** (Porter round 5) are unchanged.
+
+### What changed on the fork (fc79489..07ecd94; every commit `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`)
+
+- `3e4bce7` `[ROCm] Build autoware_tensorrt_classifier with HIP and MIGraphX`
+- `41df63f` `[ROCm] Build autoware_tensorrt_yolox with HIP and MIGraphX`
+- `8de235b` `[ROCm] Build the traffic light CNN classifier with MIGraphX`
+- `4791fc8` `[ROCm] Build autoware_traffic_light_fine_detector with MIGraphX`
+- `71d803b` `[ROCm] Build autoware_lidar_centerpoint with HIP and MIGraphX`
+- `50a4395` `[ROCm] Build pointpainting with HIP and MIGraphX`
+- `b854441` `[ROCm] Build autoware_lidar_transfusion with HIP and MIGraphX`
+- `e278390` `[ROCm] Build autoware_lidar_frnet with HIP and MIGraphX`
+- `4a79d7e` `[ROCm] Build calibration_status_classifier with HIP, MIGraphX`
+- `aff2ecc` `[ROCm] Build autoware_camera_streampetr with HIP and MIGraphX`
+- `0bd42b1` `[ROCm] Build autoware_simpl_prediction with MIGraphX`
+- `c0a2a1b` `[ROCm] Build autoware_shape_estimation with MIGraphX`
+- `a8f247e` `[ROCm] Build lidar_apollo_instance_segmentation on ROCm`
+- `07ecd94` `[ROCm] Build autoware_diffusion_planner with MIGraphX`
+
+The pattern, the same in every package:
+- **CMake.** `option(AUTOWARE_HIP ...)` skips `find_package(CUDA)` (and `TENSORRT`/`CUDAToolkit` where the package uses them) when ON. A local `HIP_AVAIL` (or `USE_HIP` in the classifier, which has no `CUDA_AVAIL`) is set beside upstream's `CUDA_AVAIL`/`TRT_AVAIL` when CUDA is not found and the installed autoware_tensorrt_common reports `autoware_tensorrt_common_BACKEND` = `migraphx`; with the option ON and no MIGraphX build, configure stops with a `FATAL_ERROR`, otherwise upstream's warn-and-skip stays. Upstream's GPU gates become `(TRT_AVAIL AND CUDA_AVAIL) OR HIP_AVAIL`. The HIP branch empties the FindCUDA and `find_library(nvinfer ...)` leftovers that shared link lines use (`CUDA_LIBRARIES`, `CUDA_INCLUDE_DIRS`, `CUDA_curand_LIBRARY`, `NVINFER`, `NVONNXPARSER`, `NVINFER_PLUGIN`), since NOTFOUND values fail the generate step (the stage-1 lesson). `.cu` files get `LANGUAGE HIP` and a plain `add_library`; `cuda_add_library` stays on the CUDA branch. HIP kernel libraries set `COMPILE_WARNING_AS_ERROR OFF` (nvcc never saw `autoware_package()`'s -Werror; the classifier and yolox kernels have dozens of unused-parameter warnings), and `-Wno-error=unused-result` is added on the HIP branch because `hipError_t` is `[[nodiscard]]` (HIP 7.17 has no opt-out macro) while upstream ignores some results, e.g. `cudaStreamSynchronize(*stream_);`. Device-only targets (`hip::hipcub`, `roc::rocthrust`) are linked PRIVATE so `hip::device` never reaches g++ consumers. The classifier exports CUDA/TensorRT dependencies on the CUDA branch only.
+- **Compat headers (ruling item 2).** `include/autoware/<pkg>/cuda_runtime_compat.hpp`, generated from the names each package actually spells (the header is the list; generator in the job's `agent_space/gen_compat.py`): under `__HIP_PLATFORM_AMD__` it includes `<hip/hip_runtime.h>` and `#define`s each name, otherwise `<cuda_runtime.h>`. It replaces each existing `<cuda_runtime*.h>` include and is added where a file used names with no include at all (nvcc pre-includes the runtime, hip-clang does not: streampetr `preprocess.hpp`, centerpoint and transfusion `circle_nms_kernel.hpp`, apollo `detector.cpp`). Unused `cuda.h` includes went with it (classifier, yolox, centerpoint, pointpainting, transfusion, streampetr), and the classifier's unused `cublas_v2.h` and `curand.h`. Notable mappings: `cudaMallocHost` -> `hipHostMalloc` (template with default flags), `cudaGraphInstantiate(exec, graph, flags)` -> `hipGraphInstantiateWithFlags` (HIP's `hipGraphInstantiate` has CUDA 11's 5-argument signature). streampetr's header also maps `cuda_fp16.h`; frnet's maps the half type, the CUB radix sort (`namespace cub = hipcub`) and `thrust::cuda::par` (`namespace thrust { namespace cuda = ::thrust::hip; }`), the last two only for device compiles, and on CUDA includes `cuda_fp16.h`, `cuda_runtime.h` and `<cub/device/device_radix_sort.cuh>` under `__CUDACC__`, which the kernel sources included directly before. No stand-in headers on the include path, no force-include.
+- **Source edits beyond includes:** only streampetr `network.cpp`: under `AUTOWARE_TENSORRT_COMMON_MIGRAPHX` the head's config sets `fp16_excluded_ops = {"sigmoid", "softmax"}` and the TensorRT layer walk is skipped.
+- **READMEs:** a short `## AMD GPUs (ROCm)` section per package with the build command (stage-1 form).
+- transfusion does not depend on autoware_cuda_utils, so its HIP branch finds rocThrust itself and hands its include directories to the host sources through `CUDA_INCLUDE_DIRS` (commented), which the existing lines already add.
+- autoware_lidar_apollo_instance_segmentation has no backend detection (it builds whenever autoware_tensorrt_common is found); it only gains the compat include and, when the backend is MIGraphX, `-Wno-error=unused-result`.
+
+### Checked and not changed (so the review does not redo it)
+
+- CenterPoint `generateFeatures_kernel` (and pointpainting's copy) returns before `__syncthreads()` for 32-thread pillar groups past `num_pillars`. On AMD the exited lanes are masked in a partly exited wavefront and a fully exited wavefront no longer counts at the barrier, so no change; both model paths match ONNX Runtime and the node-level runs are the validators'.
+- frnet builds `thrust::device_vector<Coord>(raw, raw + n)` from raw device pointers (host iterators to Thrust). Standalone check on this stack (`probes/dv/dv.hip`, 1,048,576 24-byte elements): 0 mismatches, identical to `thrust::device_pointer_cast`. Upstream style only; not changed.
+- `__constant__` copies (frnet) use `cudaMemcpyHostToDevice`, which `hipMemcpyToSymbol` accepts (the stage-1 deferral is about `cudaMemcpyDefault`).
+- Wave-size: no stage-2 kernel uses warp intrinsics; circle NMS uses 64-bit masks per thread, not lanes.
+
+### Environment (job directory only; nothing shared on the host changed)
+
+- TheRock ROCm 10.2.0 into `$FLEET_VENV` (`"$FLEET_VENV/bin/python" -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[devel,device-gfx942]==10.2.0'`, `rocm-sdk init`), HIP 7.17.26434.
+- MIGraphX 2.19.0 (f0239c9655a4, rocMLIR e0fd0da, CK off) rebuilt here for gfx942 from sources copied (`cp -a`) from job mi300c-20261207-100959-val4, build trees not copied, paths rewritten, `scripts/build_mgx.sh` with 192 jobs.
+- ROS 2 Jazzy and released Autoware packages from debs (the moat-porting recipe), by a helper agent: packages.ros.org noble (InRelease 2026-11-30; Autoware debs from the 20261105 builds) plus the Ubuntu noble archives, 930 downloaded, 926 unpacked into `<job>/root` (the Ubuntu ROCm 5.7 runtime debs skipped), relocated by `scripts/fixroot.py`. Source-built underlay `<job>/aw_ws` (18 packages, rc 0): autoware_cuda be397b6 (`AUTOWARE_HIP is ON, building autoware_cuda_utils with HIP 7.17.26434`, `building autoware_tensorrt_common with MIGraphX 2.19.0`), cuda_blackboard 2a12124 (+ osrf/negotiated eac198b5), autoware_core 15408eb6 (point_types, agnocast_wrapper, object_recognition_utils, test_utils: the 1.9.0 debs lack `pointcloud_classification.hpp` and `AutowareTestManager::test_pub_msg`), managed_transform_buffer 6c9a65b5, tier4_autoware_msgs efa41293, and eight in-repo dependencies from `git archive fc79489`. Recipe: `<job>/scripts/build_env.sh`, `env.sh`.
+- Copy check (text and binary): `grep -rlaE 'mi300c-2026(11|1207-(09|10))'` over `root`, `aw_ws/install`, `deps/mgx-prefix`, `deps/prefix`, `deps/ws-src`, `scripts` and both workspace installs finds nothing; the 20 ELF files with a RUNPATH under `deps/mgx-prefix`, `aw_ws/install` and `ws-hip/install` point only inside this job.
+- Environment-only workarounds: `-DPython3_EXECUTABLE=/usr/bin/python3` (the debs' Python 3.12); calibration's `test_ros_utils` links bare `gtest` and finds its headers only in a system include directory, so the builds pass `-DCMAKE_CXX_STANDARD_INCLUDE_DIRECTORIES=<job>/deps/gtest-inc` (gtest/gmock symlinks only); tests run with `HOME=<job>` because upstream tests look for models in `$HOME/autoware_data/ml_models` (`<job>/autoware_data` links the Hugging Face downloads).
+- Models: AutowareFoundation Hugging Face repositories at the artifacts role's tags (tensorrt_yolox v1.0, traffic_light_classifier v4.0, traffic_light_fine_detector v3.0, lidar_centerpoint v4.1, lidar_transfusion v2.1, lidar_frnet v2.0, calibration_status_classifier v2.0, camera_streampetr v1.0, simpl_prediction v0.1, lidar_apollo_instance_segmentation v1.0, diffusion_planner v5.0, image_projection_based_fusion v5.0), `hf download` into `<job>/models/hf` (`scripts/fetch_models.sh`).
+- `MAX_JOBS` 192 respected; every GPU run under `ulimit -c 0` and `timeout`.
+
+### Build at 07ecd94 (fresh workspaces from `git archive`, `scripts/fresh_build.sh`)
+
+```
+colcon build --packages-up-to <the 15 packages> autoware_traffic_light_pipeline autoware_euclidean_cluster autoware_bytetrack \
+  --cmake-args -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 "-DCMAKE_PREFIX_PATH=<ROCm SDK>;<MIGraphX prefix>"
+```
+rc 0, 17 packages, each GPU package printing `AUTOWARE_HIP is ON, building <pkg> with HIP 7.17.26434 and MIGraphX` (or `... with HIP and MIGraphX` where there are no kernels). The README command (no option, no build type, `-DCMAKE_PREFIX_PATH=<ROCm SDK>;<MIGraphX prefix> -DCMAKE_HIP_ARCHITECTURES=gfx942`) in a second empty workspace: rc 0 (`cuda is not found, building ...`). Every HIP kernel library carries a `.hip_fatbin` section. `ament_lint_cmake` on the 14 changed CMakeLists, `ament_copyright` on the 13 new headers, cpplint on the new headers: clean; clang-format 23.1.1 (the repository's pre-commit pin) applied. `utils/jargon.py --port autoware_universe`: clean; `utils/prose.py` on the 14 commit messages: clean.
+
+### Tests at 07ecd94 (`colcon test ... --ctest-args -R test_` in the fresh workspace; GPU 4)
+
+379 results, 1 real failure, 2 skips:
+- autoware_tensorrt_yolox: test_label 10/10, test_tensorrt_yolox_node 1/1, test_tensorrt_yolox_detector 2/3. **Fails** `DetectReturnsEmptyObjectsForBlankImage`: a black image yields detections. Cause traced to the output layout deferral: MIGraphX fp32 output scores up to 9.8 (impossible after the model's sigmoid); CPU ONNX Runtime on the same input gives max score 6.7e-6. The two passing cases assert only coarse properties, so they are not evidence of correct boxes.
+- autoware_traffic_light_classifier: test_cnn_classifier 10/10 (GPU), test_cnn_lamp_recognizer 10 pass, **2 skip** (lamp model refused at setup, item 5), test_color_classifier 9/9, test_traffic_light_classifier 14/14, integration 2/2, test_utils 13/13.
+- autoware_traffic_light_fine_detector test_utils 6/6; autoware_traffic_light_pipeline test_traffic_light_recognition_node 1/1 on the GPU (composes the affected fine detector, so not evidence of correct detections).
+- autoware_lidar_centerpoint 9/9 CPU; autoware_image_projection_based_fusion test_pointpainting 4/4 + 11 CPU; autoware_lidar_transfusion 3/3 CPU.
+- autoware_calibration_status_classifier: test_preprocessing (5 samples; worst counts R 4588, G 4552, B 4554, depth 44,014, intensity 29,198 pixels over the per-pixel threshold, within the test's array limit), test_model_inference 2/2 and test_calibration_status_classifier 2/2 with the v2.0 model, test_filters 14/14, test_ros_utils 3/3.
+- autoware_simpl_prediction test_simpl 49/49; autoware_shape_estimation 37/37; autoware_euclidean_cluster 27/27; autoware_diffusion_planner 122/122.
+
+### Every model through TrtCommon vs CPU ONNX Runtime (`probes/model_check.py`, `probes/trt_probe/probe2.cpp`; seeded standard-normal inputs, profiles pinned to the input shape, fp32)
+
+| model | result |
+|---|---|
+| traffic_light_classifier_mobilenetv2 b1 / b6, ped b6 | rel 8.9e-8 / 3.4e-6 / 4.7e-6 |
+| yolox seg16 multitask | det output rel 2.6e-4, segmenter rel 2.3e-5 |
+| yolox_s_car_ped_tl_detector b1, yolox-sPlus-opt, yolox-sPlus-T4-ft, tlr_car_ped_yolox_s b6 | **rel 1.35 / 1.38 / 1.11 / 1.28: same values, transposed** (output layout deferral) |
+| lamp recognizer | setup refused (item 5) |
+| CenterPoint encoder [40000,32,9] / head [1,32,560,560] | rel 2.7e-7 / <= 8.8e-6 (six heads) |
+| pointpainting encoder [40000,32,12] / head | rel 5.1e-7 / <= 1.3e-5 |
+| TransFusion (10000 voxels, unique cells) | same 500 proposals one to one, worst \|d\| 1.9e-3, median 5e-5; TopK order differs on near-tied random scores |
+| calibration [1,5,1080,1920] | rel 2.8e-7 |
+| StreamPETR image features / position embedding | rel 1.2e-6 / 2.2e-6 |
+| StreamPETR pts_head_memory (14 outputs) | setup fails (`stoul`, many-outputs deferral) |
+| SIMPL | rel 2.1e-6 |
+| apollo vls-128 | rel 7.6e-7 |
+| frnet, diffusion planner | do not parse (item 5) |
+
+Same check with `fp16` (the precision most nodes default to), raw comparison, random inputs, which exaggerate fp16 error against an fp32 reference: CenterPoint encoder rel 1.9e-3, head 3.2e-2 (worst output `rot`); pointpainting head 6.2e-2 (`rot`); calibration 1.4e-3; StreamPETR image features 2.1e-3; SIMPL 9.4e-3; apollo 1.4e-3; traffic light classifier b6 2.3e-2; yolox seg16 3.5e-1 on the decoded box output and 7.3e-2 on the segmenter; TransFusion's raw rel 1.93 is dominated by the TopK order (not proposal-matched for fp16). These bound nothing on real data; the validators' node runs on recorded inputs are the fp16 evidence to collect.
+
+### Upstream's disabled lidar kernel tests (#7724), built out of tree from the fork sources (`harness/lidar_kernel_tests`, no fork edit; 20 repetitions each)
+
+- TransFusion `test_preprocess_kernel` 4/4 x20.
+- TransFusion `test_postprocess_kernel` 3/4 x20: `SingleDetectionTest` fails because the test predates upstream #9052, which swapped length and width in the kernel (expects width 3.2, gets 9.3, the test's length), and because it demands bit-exact `atan2f`.
+- CenterPoint `test_postprocess_kernel` 4/5 x20: `SingleDetectionTest` fails only on `EXPECT_EQ(detection_yaw, det_box3d.yaw)`: GPU `atan2f` 0.785398126 vs host 0.785398185 (1 ulp; CUDA documents up to 2 ulp for `atan2f`).
+- Not built because they call APIs the packages no longer have (stale since disabled; would not compile on CUDA either): CenterPoint `test_preprocess_kernel` and `test_voxel_generator`, TransFusion `test_voxel_generator`.
+
+### Where this round stopped
+
+All 15 packages are ported, built, tested as far as their models allow, committed and pushed (07ecd94). surface.json: 20 stage-2 entries `covered` with evidence, 19 `owed` with the exact reason (the two autoware_tensorrt_common deferrals, the four model-level MIGraphX failures, the shape model's absence, int8 calibrators and the ONNX Runtime path not exercised, EfficientNMS_TRT in stage 3, three upstream tests that no longer compile). Stage 3 and 4 entries are untouched. Next stage is whatever moatlib gives; nothing was dispatched.
+
+### What the review must check
+
+1. Delta `fc79489...07ecd94`, 14 commits: that every edit is on the HIP branch or CUDA-equivalent. CUDA-visible edits: the compat header replaces `<cuda_runtime*.h>` and drops unused `cuda.h` (and the classifier's `cublas_v2.h`/`curand.h`), frnet's kernel sources get `cuda_fp16.h`, `cuda_runtime.h` and the CUB header through the compat header, source lists moved into variables, `if(NOT (${CUDA_FOUND} AND ${TENSORRT_FOUND}))` -> `if(NOT USE_HIP AND NOT (CUDA_FOUND AND TENSORRT_FOUND))` in the classifier, streampetr's layer walk wrapped in `#ifndef AUTOWARE_TENSORRT_COMMON_MIGRAPHX`.
+2. That each compat header's name list is complete and the mappings are right, especially `cudaMallocHost` -> `hipHostMalloc`, `cudaGraphInstantiate` -> `hipGraphInstantiateWithFlags`, and frnet's CUB/Thrust aliases being device-compile only.
+3. That no `hip::device` reaches a g++ target (transfusion and frnet PRIVATE links) and that transfusion handing rocThrust's include directories through `CUDA_INCLUDE_DIRS` is acceptable, or ask for an explicit variable.
+4. That the two failures traced to autoware_tensorrt_common are real and not a consumer mistake: the job's `probes/` (layout census, `out_fp32.bin` vs ONNX Runtime, the `stoul` log) reproduce them.
+5. Commit hygiene: titles <= 72 with `[ROCm]` (all HIP-specific), AI disclosure, Test Plans with literal commands, Jeff's sign-off, no trailer. The Test Plans' `colcon test` lines run the GPU tests, which need the models under `autoware_data`.
+6. Whether the stage-1/stage-2 scheme mix (item 2) should block review of this round or be fixed by the stage-1 rework first.
+
+### For the CUDA compile check (nvcc 12.8 + TensorRT on the gfx950 host)
+
+Files a CUDA + TensorRT build compiles that changed (fc79489..07ecd94), all in the 14 packages above:
+- New headers included on CUDA (each `#include <cuda_runtime.h>` there; frnet's also `cuda_fp16.h` and, under `__CUDACC__`, `cub/device/device_radix_sort.cuh`; streampetr's also `cuda_fp16.h`): `include/autoware/{tensorrt_classifier,tensorrt_yolox,traffic_light_classifier,lidar_centerpoint,image_projection_based_fusion,lidar_transfusion,lidar_frnet,calibration_status_classifier,camera_streampetr,simpl_prediction,shape_estimation,lidar_apollo_instance_segmentation,diffusion_planner}/cuda_runtime_compat.hpp`.
+- Headers and sources whose includes changed: classifier `preprocess.h` (drops cublas_v2.h, cuda.h, curand.h), `calibrator.hpp`; yolox `preprocess.hpp`, `calibrator.hpp`; traffic light classifier `cnn_lamp_recognizer.cpp`, `test/test_cnn_lamp_recognizer.cpp`; centerpoint `cuda_utils.hpp`, `scatter_kernel.hpp`, `circle_nms_kernel.hpp`, `postprocess_kernel.hpp`, `preprocess_kernel.hpp`; pointpainting `preprocess_kernel.hpp`; transfusion `cuda_utils.hpp`, `circle_nms_kernel.hpp`, `postprocess_kernel.hpp`, `preprocess_kernel.hpp`; frnet `preprocess_kernel.hpp`, `postprocess_kernel.hpp`, `preprocess_kernel.cu`, `postprocess_kernel.cu`; calibration `preprocess_cuda.hpp`, `test/test_model_inference.cpp`; streampetr `cuda_utils.hpp`, `camera_ego_mask.hpp`, `memory.cuh`, `network.hpp`, `node.hpp`, `preprocess.hpp`, `circle_nms_kernel.hpp`, `postprocess_kernel.hpp`; simpl `trt_simpl.hpp`; shape estimation `tensorrt_shape_estimator.cpp`; apollo `detector.cpp`; diffusion planner `inference/utils.hpp`, `single_step_inference.hpp`, `multi_step_inference.hpp`.
+- Source logic: streampetr `lib/network/network.cpp` (`#ifdef`/`#ifndef AUTOWARE_TENSORRT_COMMON_MIGRAPHX`; on CUDA the same code as before).
+- CMakeLists.txt of all 14 packages: the CUDA branch's `cuda_add_library` calls now take source-list variables in centerpoint, transfusion, frnet and streampetr; everything else added is inside `if(NOT AUTOWARE_HIP)` / HIP-only blocks, except `option(AUTOWARE_HIP ...)` and `set(HIP_AVAIL OFF)`.
+- Compare install trees and object files with upstream fc79489 as the earlier checks did; the expected differences are the new header files and preprocessed include order.
+
+### Lesson for cuda-to-rocm: MIGraphX may compile outputs with non-standard strides
+
+For `references/no-hip-equivalent.md` (TensorRT -> MIGraphX). After `program.compile(gpu, options)` with `offload_copy` off, an output parameter (`main:#output_N`) can have a non-standard layout: MIGraphX 2.19 gave YOLOX's `{1, 18900, 8}` output the strides `{151200, 1, 18900}`. A wrapper that binds the caller's buffer as `migraphx::argument(compiled_shape, ptr)` then fills it in that layout, while TensorRT-style callers expect row-major data, so detections decode as garbage with no error. Check `shape.standard()` on every output parameter after compiling; when it is not standard, run into a scratch buffer and copy out row-major, or make the outputs contiguous before compiling. Compare an output byte for byte with ONNX Runtime on one fixed input to catch it; random-input agreement between MIGraphX's GPU and reference targets (`migraphx-driver verify`) does not, because both see the same layout. (autoware_universe stage 2, autoware_tensorrt_common at autoware_cuda be397b6.)
+
+### Lesson for cuda-to-rocm: MIGraphX output parameter names change format past ten outputs
+
+For `references/no-hip-equivalent.md`. MIGraphX names a compiled program's output parameters `main:#output_0` ... `main:#output_9`, then `main:#output_:00010`, `main:#output_:00011` (a colon and zero padding). Code that recovers the output index by parsing the digits after `#output_` (`std::stoul`) throws on the eleventh output, so only models with more than ten outputs fail. Parse leniently (skip non-digits) or map parameters to outputs by order. (MIGraphX 2.19.0; StreamPETR's 14-output head.)
