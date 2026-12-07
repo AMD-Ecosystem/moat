@@ -84,3 +84,10 @@
 {"kind":"session","ts":"2026-12-07T22:39:39Z","epoch":1796683179.727471,"event":"end","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-07T22:43:58Z","epoch":1796683438.927675,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-07T22:46:50Z","epoch":1796683610.045383,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-07T22:49:48Z","epoch":1796683788.489714,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-07T22:53:05Z","phase":"compile","seconds":122.666,"exit":0,"cmd":"bash agent_space/src_build.sh"}
+{"kind":"phase","ts":"2026-12-07T22:53:16Z","phase":"compile","seconds":0.036,"exit":1,"cmd":"bash agent_space/wheel_build.sh"}
+{"kind":"phase","ts":"2026-12-07T22:56:20Z","phase":"test","seconds":161.015,"exit":0,"cmd":"bash agent_space/groups.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-144755-val2-aihwkit-1-2/venv/py/b311/bin/python /var/lib/jenkins/fleet/jobs/rx7900-20261207-144755-val2-aihwkit-1-2/moat/projects/aihwkit-1.2/src/tests /var/lib/jenkins/fleet/jobs/rx7900-20261207-144755-val2-aihwkit-1-2/moat/projects/aihwkit-1.2/src/src src"}
+{"kind":"phase","ts":"2026-12-07T23:20:35Z","phase":"compile","seconds":1619.435,"exit":0,"cmd":"bash agent_space/wheel_build.sh"}
+{"kind":"phase","ts":"2026-12-07T23:22:30Z","phase":"test","seconds":56.089,"exit":0,"cmd":"bash agent_space/groups.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-144755-val2-aihwkit-1-2/venv/py/t311/bin/python /tmp/aihwkit-val2/tests  whl"}
+{"kind":"session","ts":"2026-12-07T23:24:04Z","epoch":1796685844.052263,"event":"end","platform":"linux-gfx1100"}

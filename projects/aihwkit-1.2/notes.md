@@ -1214,3 +1214,38 @@ Checked independently:
 Not a defect, for the record: a source tree a ROCm build last ran in keeps the git-ignored marker, so an in-tree import (`PYTHONPATH=src`) reports the ROCm label until the next non-ROCm `setup.py` run. That follows from the ruling's marker-in-package design and is right for upstream's `make build_inplace` workflow, where the ROCm extension sits in that same tree; a fresh checkout and every CUDA or CPU build report `1.2.0`. A build refused by the `AIHWKIT_CUDA_VERSION`-with-HIP check also leaves the marker until the next run; that build produces nothing.
 
 The round 6 lesson (scikit-build keeps package files in `_skbuild`) matches what the planted-copy run shows and is stated correctly.
+
+## Validation 2026-12-07 (validator, linux-gfx1100, fleet job, headless)
+
+Head `a97f4c6` on `release/1.2.0.amd0` (round 6: runtime version label). Host Radeon Pro W7800 48GB (`gfx1100`, RDNA3, wave32), HIP_VISIBLE_DEVICES=1, host Python 3.11.17. Fresh fork clones: `projects/aihwkit-1.2/src` for the source build, a second clone for the wheel (no shared `_skbuild`). Fork clone `status --porcelain` empty after both builds; `jargon.py --port aihwkit-1.2` clean. Verdict: **pass**.
+
+Environment under `$FLEET_VENV/py`, all made with `PYTHONPATH` unset: build venv `b311` (uv, the round 2 package set with `torch[device-gfx1100]==2.15.0+rocm10.2.0`, `rocm[libraries,devel]==10.2.0`, `torchvision==0.29.2+rocm10.2.0`, `scikit-build==0.18.1`, cmake 4.x, plus pytest/parameterized). Trap: a `uv venv` has no pip, so `pip wheel .` first failed with `No module named pip`; `uv pip install pip` into b311 fixed it. Clean test venv `t311` from the system `python3.11 -m venv`.
+
+### Source build (README "Building from source" HIP command, gfx1100), 123 s
+
+Same command as the 2026-12-05 gfx1100 validation (`USE_HIP=ON USE_CUDA=0 python setup.py build_ext --inplace -j32 -- -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=... -DOpenBLAS_LIB=.../librocm-openblas.so -DCMAKE_BUILD_TYPE=Release -- -j32`). The build wrote `src/aihwkit/_rocm_build.txt` (`10.2`); in-tree `aihwkit.__version__` is `1.2.0+rocm10.2.amd0` (the marker-in-tree behavior the round 6 review recorded), `cuda.is_compiled()` True.
+
+### Release wheel through `pip wheel .` (all 25 targets), 27.0 min
+
+Round 5's recipe: no `USE_HIP`/`USE_CUDA`/`ROCM_PATH`/`VIRTUAL_ENV`/`TORCH_VERSION_SPECIFIER` in the environment, every define in `CMAKE_ARGS` (`-DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=$ARCHS -DCMAKE_HIP_COMPILER=... -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=... -DOpenBLAS_LIB=... -DCMAKE_BUILD_TYPE=Release`), `HIPFLAGS="--offload-compress --offload-jobs=2"`, `CMAKE_BUILD_PARALLEL_LEVEL=32`, `python -m pip wheel -v --no-build-isolation --no-deps -w dist .`. `ARCHS` = the 25 `dist_amdgpu_targets` of `$R/share/therock/dist_info.json`.
+
+`aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 28188464 bytes, sha256 `c36f76c6517db92346d6ca4e054a47a6a4316b5d3b7423aab081454ab5f04c0d` (job evidence, not a release asset). METADATA `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`; WHEEL `Tag: cp311-cp311-linux_x86_64`; no `Unknown distribution option` in the log. Contents: `aihwkit/_rocm_build.txt` (`10.2`), `aihwkit/_rocm_revision.py` (`REVISION = 0`), one `rpu_base.cpython-311-x86_64-linux-gnu.so` (35.9 MB), no other shared library. `llvm-objdump --offloading`: all 25 targets. NEEDED: libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0, libstdc++/libm/libgcc_s/libc/ld-linux.
+
+### Installed wheel, clean venv, tests from outside the tree
+
+README install method into `t311`: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ 'torch[device-gfx1100]==2.15.0+rocm10.2.0'`, then `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then pytest and parameterized. Resolved aihwkit 1.2.0+rocm10.2.amd0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, rocm / rocm-sdk-core / rocm-sdk-libraries / rocm-sdk-device-gfx1100 10.2.0; `pip check` clean. From `/tmp`, `python -I`: aihwkit from `t311/.../site-packages`, **`aihwkit.__version__` `'1.2.0+rocm10.2.amd0'` equals `importlib.metadata.version("aihwkit")`**, `cuda.is_compiled()` True on the W7800; `/proc/self/maps` shows libamdhip64 and librocm-openblas from `_rocm_sdk_core`, libhipblas/libhiprand/librocrand from `_rocm_sdk_libraries`, libtorch_python from `torch/lib`. An `AnalogLinear(4, 3)` (`SingleRPUConfig(ConstantStepDevice())`) on the GPU, forward, `torch.save`/`torch.load` of its state_dict: saved `analog_tile_state["aihwkit_version"]` `'1.2.0+rocm10.2.amd0'`, reload into a fresh layer gives equal weights.
+
+`pytest -q -p no:cacheprovider`, `ulimit -c 0`; source build with `PYTHONPATH=src` from the checkout's `tests/`, wheel from a copy of `tests/` under `/tmp` with no `src/` and no PYTHONPATH:
+
+| Group | Source build | Installed wheel |
+|---|---|---|
+| specific + simulator + bindings | 577 passed, 60 skipped | 577 passed, 60 skipped |
+| torch + inference | 406 passed, 55 skipped | 406 passed, 55 skipped |
+| layers_linear + layers_convolution | 566 passed, 216 skipped | 566 passed, 216 skipped |
+| analog_ctx | 179 passed, 29 skipped, 127 subtests | 179 passed, 29 skipped, 127 subtests |
+
+Identical to the 4f95892 validations on gfx1100 and gfx90a.
+
+cp314 `test_set_hidden_parameters_keeps_extra_state`: not exercisable on cp314 here (one wheel for this host's Python 3.11). On cp311 it passed in both full first-group runs and in 20 extra runs of the whole `test_specific_tiles.py` (10 source build, 10 installed wheel; 45 passed / 3 skipped each), so there is no differing key to record.
+
+CUDA no-regression gate: `cuda-not-validated: no CUDA toolkit on this host`. The 4f95892..a97f4c6 delta touches no compiled source (`.gitignore`, `setup.py`, `src/aihwkit/_rocm_revision.py`, `src/aihwkit/version.py`); the round 6 porter and reviewer showed the CUDA build's egg_info PKG-INFO/requires.txt byte-identical to 4f95892's. BUILD_TEST and RPU_USE_DOUBLE are scoped out by ruling, not findings.
