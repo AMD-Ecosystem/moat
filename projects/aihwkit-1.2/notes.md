@@ -751,3 +751,246 @@ Result: **it builds.** `setup.py build_ext` rc 0, all 80 ninja steps (76 of them
 Upstream master: `git ls-remote`/clone of `https://github.com/IBM/aihwkit.git` (read-only) has `master` = `8ddf94e0c923` ("chore(deps): bump filelock from 4.2.4 to 4.3.0 (#849)"). `src/rpucuda/cuda/maximizer.cu` and `src/rpucuda/cuda/rpucuda_dynamic_transfer_device.cu` are byte-identical at `8ddf94e0c9` and `e6211c8`, so both functions are unchanged on master and the failure and fix apply there as well.
 
 Telemetry: the 2026-12-07 21:47 `compile` entry is this build (exit 0, and it did succeed). The worktree was removed after resetting it, the read-only upstream clone deleted, and `<job>/src/base`, `head`, `base-test` have empty `git status --porcelain`. Nothing pushed to any fork.
+## C++ gtest evidence run (gfx90a, job-local patch, 2026-12-07)
+
+Evidence job on linux-gfx90a (fleet, headless), not a pipeline role: no lock taken, no stage or platform state changed, nothing pushed to the fork. Per the BUILD_TEST ruling above, the 27 gtest binaries were built once at the release head with a job-local patch touching only test wiring and build flags, and run on the GPU.
+
+**Result: 23 of 27 binaries pass every case. 4 binaries have failures; 3 of those are test-harness problems that do not involve a kernel result, and 2 are GPU results that differ from the CPU reference.** The two kernel-level items are in upstream source the port does not touch, and one of them (MixedPrecInt transfer) is a source-level CPU/GPU disagreement that does not depend on the architecture, so both are expected to reproduce on NVIDIA. Both need that rerun before anyone calls them port bugs.
+
+### Environment
+
+- Host MI250X (`gfx90a:sramecc+:xnack-`), `HIP_VISIBLE_DEVICES=2` (pinned by the dispatcher), Python 3.11.17, GCC 13.3.0 (host C++ and googletest), HIP compiler Clang 24.0.0 from the SDK, HIP runtime 7.17.26434.
+- `$FLEET_VENV` with `$FLEET_VENV/bin/pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple 'rocm[libraries,devel]==10.2.0' 'torch[device-gfx90a]==2.15.0+rocm10.2.0' 'scikit-build==0.18.1' 'pybind11>=3.0.1' 'cmake>=4.2.1' ninja mypy` (cmake 4.5.1, torch `compiled_with_cxx11_abi()` True, hipify 2.0.0). The job venv's `venv-base-links` still lists the image's 10.1 `rocm-sdk-device-*` metadata (pip cannot uninstall it, no files); the venv's own 10.2 `_rocm_sdk_*` copies shadow them, so nothing from 10.1 is loaded.
+- Source: fresh clone of https://github.com/AMD-Ecosystem/aihwkit at `4f958926e5867a8807ffd2c7dc01ad36a3fdf799` (`release/1.2.0.amd0`), patch applied in a separate `git worktree` of it. Clone `git status --porcelain` empty afterwards. `git diff e6211c80db3d 4f958926 -- src/rpucuda/` touches only `cuda_to_hip.h`, `cuda_buffer.h`, `cuda_util.h`, `rpu_cub.h` and a `class`/`struct` forward declaration; no test file and no CPU source differ from upstream v1.2.0.
+- googletest `release-1.11.0.zip` from upstream's ExternalProject.
+
+### Job-local patch (test wiring and build flags only; md5 `69db0aa05be263dedfcce4fb04dd1d47`)
+
+```diff
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -271,6 +271,9 @@ if(BUILD_TEST)
+ 
+     if(${test_src} IN_LIST RPU_GPU_TEST_SRCS)
+       if(USE_HIP)
++        set_source_files_properties(${test_src} PROPERTIES LANGUAGE HIP)
++        target_include_directories(${test_name} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/cmake/hip_test_compat)
++        target_link_libraries(${test_name} ${OpenMP_CXX_LIBRARIES})
+         target_link_libraries(${test_name} RPU_GPU RPU_CPU roc::hipblas hip::hiprand hip::hipcub ${RPU_DEPENDENCY_LIBS})
+         set_target_properties(${test_name} PROPERTIES ${HIP_TARGET_PROPERTIES})
+         set_property(TARGET ${test_name} PROPERTY HIP_ARCHITECTURES ${CMAKE_HIP_ARCHITECTURES})
+diff --git a/cmake/dependencies_test.cmake b/cmake/dependencies_test.cmake
+--- a/cmake/dependencies_test.cmake
++++ b/cmake/dependencies_test.cmake
+@@ -9,7 +9,7 @@ if(BUILD_TEST)
+   ExternalProject_Add(GTest
+     URL               https://github.com/google/googletest/archive/release-1.11.0.zip
+     URL_HASH          MD5=52943a59cefce0ae0491d4d2412c120b
+-    CMAKE_ARGS        "-DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI\=0"
++    CMAKE_ARGS        "-DCMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI\=1"
+     INSTALL_COMMAND   ""
+     DOWNLOAD_EXTRACT_TIMESTAMP true
+   )
+diff --git a/cmake/hip_test_compat/cuda.h b/cmake/hip_test_compat/cuda.h
+new file mode 100644
+--- /dev/null
++++ b/cmake/hip_test_compat/cuda.h
+@@ -0,0 +1,4 @@
++// Stand-in for the CUDA driver header that the GPU tests include directly.
++// The CUDA spellings come from cuda_to_hip.h through cuda_util.h, after torch.
++#pragma once
++#include <hip/hip_runtime.h>
+```
+
+`CMAKE_POLICY_VERSION_MINIMUM=3.5` came from the environment (CMake reads it for the googletest sub-configure), not from the patch. Beyond the four items the brief named, two things were needed, both build wiring:
+
+- The compat `cuda.h` must not include `cuda_to_hip.h`. A first version that did failed 13 GPU tests in `amd_hip_bf16.h:695-752` (`too many arguments provided to function-like macro invocation`, `redefinition of '__shfl_down_sync'`). The tests include `cuda.h` first, so the shim's `__shfl_*_sync` macros were defined before ATen pulled in `hip/hip_bf16.h`. The library gets those macros only from `cuda_util.h`, after torch. Plain `<hip/hip_runtime.h>` keeps the library's include order.
+- `${OpenMP_CXX_LIBRARIES}` (`/usr/lib/gcc/x86_64-linux-gnu/13/libgomp.so`) on the GPU tests' link. Once the tests are HIP sources they link through the HIP driver, which never sees the `-fopenmp` that `cmake/dependencies.cmake` puts in `CMAKE_CXX_FLAGS`, so `libRPU_CPU.a`'s `GOMP_parallel`, `omp_get_thread_num` and `omp_get_num_threads` were undefined in the 24 GPU tests. The 3 CPU tests link through g++ and were fine.
+
+As upstream's CMake always does with `BUILD_TEST=ON`, `RPU_USE_TORCH_BUFFERS` is forced OFF (`Cannot use torch buffers when BUILD_TEST=ON`; 0 `RPU_TORCH_CUDA_BUFFERS` in build.ninja), so the library under test uses its own device buffers instead of torch's allocator. The kernels are the same; porter round 2 already showed identical Python results with ON and OFF.
+
+### Build (199 s; telemetry 21:41:13Z)
+
+```
+export PATH=$FLEET_VENV/bin:/usr/bin:/bin; unset VIRTUAL_ENV CMAKE_ARGS
+R=$(rocm-sdk path --root); TORCH_CMAKE=$(python -c 'import torch;print(torch.utils.cmake_prefix_path)')
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
+USE_HIP=ON USE_CUDA=0 python setup.py build_ext --inplace -j64 -- \
+  -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R \
+  -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" -DRPU_BLAS=OpenBLAS \
+  -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TEST=ON
+```
+
+All 27 executables and `rpu_base` built, rc 0. Checked in build.ninja: GPU tests compiled by the SDK `clang++` with `-x hip --offload-arch=gfx90a -std=gnu++20 -D_GLIBCXX_USE_CXX11_ABI=1`; googletest's cache has `CMAKE_CXX_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=1`. The two earlier telemetry entries (21:33, 21:37, exit 1) are the compat-header and libgomp failures above.
+
+### Run (each binary alone, 20-minute timeout, from the build directory)
+
+```
+ulimit -c 0
+export LD_LIBRARY_PATH=<job>/gt/libs:$R/lib:$R/lib/host-math/lib:$R/lib/rocm_sysdeps/lib
+export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libpython3.11.so.1.0
+timeout 1200 ./<binary> --gtest_output=xml:<out>/<binary>.xml
+```
+
+Runtime environment, not code: the test executables link `torch_python` (upstream CMake), whose `libpython` symbols (`PyInstanceMethod_Type`) are unresolved outside an interpreter, hence the `LD_PRELOAD`. torch's ROCm dependencies come from the SDK directories, which the Python import normally preloads. `<job>/gt/libs/libgomp.so.1` is a symlink to the system `/usr/lib/x86_64-linux-gnu/libgomp.so.1`, which torch_cpu uses in a Python process; without it the binary's RUNPATH resolves the SDK's LLVM `libgomp.so.1`.
+
+| Binary | Kind | rc | Cases | Pass | Fail | Skip | Class |
+|---|---|---|---|---|---|---|---|
+| bit_line_maker_test | GPU | 0 | 28 | 28 | 0 | 0 | |
+| forward_backward_pass_test | GPU | 0 | 16 | 16 | 0 | 0 | |
+| io_iterator_test | GPU | 0 | 19 | 19 | 0 | 0 | |
+| io_manager_test | GPU | 0 | 14 | 14 | 0 | 0 | |
+| maximizer_test | GPU | 0 | 10 | 10 | 0 | 0 | |
+| pulsed_weight_updater_test | GPU | 0 | 65 | 65 | 0 | 0 | |
+| rpu_onesided_device_test | CPU | 139 | 8 | 6 | 2 (SIGSEGV) | 0 | harness (heap overflow in the test's input) |
+| rpu_pulsed_test | CPU | 0 | 6 | 6 | 0 | 0 | |
+| rpu_transfer_device_test | CPU | 0 | 14 | 14 | 0 | 0 | |
+| rpucuda_buffered_transfer_device_test | GPU | 0 | 8 | 8 | 0 | 0 | |
+| rpucuda_chopped_transfer_device_test | GPU | 0 | 20 | 20 | 0 | 0 | |
+| rpucuda_expstep_test | GPU | 0 | 2 | 2 | 0 | 0 | |
+| rpucuda_hidden_test | GPU | 0 | 2 | 2 | 0 | 0 | |
+| rpucuda_linearstep_test | GPU | 0 | 4 | 4 | 0 | 0 | |
+| rpucuda_mixedprec_device_test | GPU | 0 | 10 | 10 | 0 | 0 | |
+| rpucuda_mixedprec_int_device_test | GPU | 1 | 7 | 3 | 4 | 0 | **kernel-level**: GPU differs from CPU (upstream source) |
+| rpucuda_onesided_device_test | GPU | 0 | 18 | 18 | 0 | 0 | |
+| rpucuda_powstep_test | GPU | 0 | 4 | 4 | 0 | 0 | |
+| rpucuda_pulsed_device_test | GPU | 1 | 77 | 74 | 3 | 0 | 3 harness (autotuner overrides debug kernel index) in the recorded run; plus intermittent **kernel-level** PowStep implicit |
+| rpucuda_pulsed_test | GPU | 0 | 25 | 25 | 0 | 0 | |
+| rpucuda_simple_device_test | GPU | 0 | 1 | 1 | 0 | 0 | |
+| rpucuda_test | GPU | 0 | 28 | 28 | 0 | 0 | |
+| rpucuda_transfer_device_test | GPU | 0 | 14 | 14 | 0 | 0 | |
+| rpucuda_vector_device_test | GPU | 1 | 9 | 7 | 2 | 0 | harness (same autotuner mechanism) |
+| update_management_helper_test | GPU | 0 | 3 | 3 | 0 | 0 | |
+| weight_clipper_cuda_test | GPU | 0 | 3 | 3 | 0 | 0 | |
+| weight_drifter_cuda_test | GPU | 0 | 3 | 3 | 0 | 0 | |
+
+Totals: 418 cases; 407 passed, 9 failed, 2 crashed (rpu_onesided_device_test, counted from its log since the crash left no XML), 0 skipped. Whole run 93 s (telemetry 21:43:40Z). For rpu_onesided_device_test, "6 pass" is the other six cases run with `--gtest_filter=-*doSparseUpdate*` (6/6); the recorded full run stopped at the crash after 4 OK.
+
+### Failure 1 (harness): rpu_onesided_device_test, doSparseUpdate/0 and doSparseUpdateInvert/0, SIGSEGV
+
+CPU-only binary. gdb: the crash is in `RPU::VectorRPUDevice<float>::~VectorRPUDevice()` during the test's `delete rpu_device`, after the assertions. valgrind (`--gtest_filter='*doSparseUpdate/0'`): `Invalid write of size 4 at OneSidedRPUDevice<float>::doSparseUpdate`, `Address ... is 0 bytes after a block of size 24 alloc'd` in the `OneSidedRPUDevice(int, int)` constructor; under valgrind the test's assertions pass (`[ OK ] doSparseUpdate/0`, ERROR SUMMARY 6 errors). Cause: `rpu_onesided_device.cpp:84-85` size `a_indices_`/`b_indices_` to `x_size` (6). The fixture passes `n_pos + n_neg` = 9 + 5 = 14 signed indices, all `1` or `-1` (the same column repeated), and `doSparseUpdate` copies each into those vectors, so 9 writes go into a 6-element vector. Real callers pass at most one index per column. This is upstream's test violating the device's input contract, undefined behavior on any platform, and unrelated to HIP (no GPU code in the binary's path).
+
+### Failure 2 (harness): rpucuda_pulsed_device_test DeviceUpdate1..9 (ConstantStep) and rpucuda_vector_device_test ConstantStepDeviceUpdateGamma/FullyHidden (OneSided), "Wrong format output requested!"
+
+`C++ exception with description "Error in bit_line_maker.cu:1887  Wrong format output requested!" thrown in the test body.` The tests set `up._debug_kernel_index` to force one update kernel, then call `getCountsDebug`, which only supports the UI32 formats. Since upstream #763 (`a6a757b`, 2026-06-22, in v1.2.0; the tests predate it), `PulsedWeightUpdater::update` retunes whenever `m_batch > tuned_m_batch_`, and on the first update `tuned_m_batch_` is 0. So the forced kernel is replaced by `valid_kernels_[0]` and the autotuner's pick (`pulsed_weight_updater.cu`, the block after the `_debug_kernel_index` handling). Whenever the fastest kernel is a BO64-direct one, the count buffer is in BO64 format and `getCountsDebug` throws. Shown with the diagnostic copy below (`VERB=1`): in one run `DeviceUpdate4/6/8` failed and the tuner had picked `ConstantStepSumBC/BatchBase/Trans/BO64direct` for exactly those three; every passing case had a non-BO64 kernel (`ConstantStepFunctor/SingleBase`, `ConstantStepSum/BatchBase`). Which cases fail changes run to run with kernel timings (6 runs: DeviceUpdate1 failed 5 times, 5 five times, 3 four times, 7 three times, 2/6/8/9 twice each). The vector-device pair failed 3 of 3 runs. Same mechanism expected on CUDA wherever a BO64 kernel wins the tuning. The passing cases still compare CPU and GPU weights at 1e-5 after 3 updates, for whatever kernel the tuner chose.
+
+### Failure 3 (kernel-level, intermittent): rpucuda_pulsed_device_test RPUDeviceTestFixture/3.DeviceUpdate0Implicit (PowStep, DeterministicImplicit)
+
+Not in the recorded run's table (that run passed it); seen in 2 of 6 later full runs, 23 of 40 runs of the single case, and 10 of 20 runs of `*DeviceUpdate0Implicit` (only the PowStep one failed). Assertion `rpucuda_pulsed_device_test.cpp:190`: `The difference between weights[i][j] and cuweights[i][j] is 0.0019996166229248047, which exceeds 1e-5, where weights[i][j] evaluates to 0.58340734243392944, cuweights[i][j] evaluates to 0.58140772581100464`; differences seen 0.0011 to 0.0076, with `dw_min` = 0.01. The test draws `rx`/`rd` uniform in (-2, 2) from a `std::chrono::system_clock` seed, so each run has new inputs. The job-local diagnostic copy below (seed from `SEED`, prints differing elements) shows it is deterministic per input and not a tuner choice: always `PowStep/SingleBase/Implicit`; SEED 1, 5, 7, 8 pass 3/3; SEED 2, 3, 4, 6 fail 3/3 with 9, 6, 3 and 27 differing (loop, element) pairs. Only a few elements differ, all with a large |x| or |d| (|d| 1.67 to 1.87). On one element the difference grows by about one PowStep pulse per repeat (SEED 2, i 9 j 3: 0.0070, 0.0117, 0.0144 over the 3 loops), and one pulse at those weights is `dw_min * ((w - wmin)/range)^gamma`, about 0.004 to 0.006. So the likely cause is the implicit pulse count `n` differing by one between CPU and GPU on some elements. The two compute it in a different order: CPU `generateDetImplicit` (`|v|*p`, discretize, then `rint(d*BL*x)` in `generateCoincidencesDetI`), GPU `kernelUpdateGetCountsBatchImplicit` (`value*sprob`, clamp, discretize, `*K`, then `rint(d*x)` in `getNfromCount`), so float rounding can push a product across a `rint` boundary. `__powf` itself is ruled out: a standalone HIP probe on gfx90a (x in (0,1], gamma 0.7 to 1.3, 2^20 points) gives max relative error 1.36e-7 for `__powf`, the same as `powf`. Why only PowStep shows it among the 7 device types is not established. Inference only; the NVIDIA rerun decides whether this is HIP-specific.
+
+### Failure 4 (kernel-level, deterministic): rpucuda_mixedprec_int_device_test CudaCPUDifference/0,/1 and UpdateAndTransfer/0,/1
+
+- `UpdateAndTransfer` (GPU only, constant x = 1, d = -1, lr 0.05, dw_min 0.2, transfer_every 4, 5 updates): `rpucuda_mixedprec_int_device_test.cpp:370: Expected equality of these values: weights[0][i] Which is: 2 dw_min Which is: 0.2`, for both n_d_bins 3 and 10, every run.
+- `CudaCPUDifference`: `rpucuda_mixedprec_int_device_test.cpp:224: (num_t)chi[i] Which is: -11 vs chi_cuda[i] Which is: -10` (n_d_bins 3) and `17` vs `12` (n_d_bins 10). The values change per run (the fixture's `RealWorldRNG` inputs), but it fails every run.
+
+Diagnostic (job-local copy below): the same `UpdateAndTransfer` sequence on the CPU device (`doDirectVectorUpdate`) gives weights `0.2` (all 6) and chi `-13` (n_d_bins 3) / `-65` (n_d_bins 10), which is what the test expects. The GPU gives weights `2` and chi `-10` / `-50`. In `CudaCPUDifference` every chi element differs (one run: CPU/GPU `-14/-12 13/12 14/10 -13/-10 -4/-2 2/1` for n_d_bins 3; `65/63 55/54 -27/-27 -35/-31 -22/-18 -16/-14` for 10).
+
+Source comparison (upstream v1.2.0, untouched by the port): the CPU transfer threshold is `thres = max(round(granularity / |lr| / d_width / x_width), 1)` with `d_width = md / (n_d_bins/2)` and `x_width = mx / (n_x_bins/2)` (`rpu_mixedprec_int_device.cpp:207-210`), which is 20 here. The GPU passes `granularity / (|lr| * chi_scale)` with `chi_scale = (n_d_bins/2)*(n_x_bins/2)` and divides by the raw noise-manager scale values (`kernelMixedPrecIntTransfer`, `rpucuda_mixedprec_int_device.cu`, whose comment says the widths are "already divided by d_bins/2", but `kernelQuantizeInt` treats the same value as the max and divides it by `n_bins/2` itself). That gives `round(0.2/(0.05*5)/1) = 1` here instead of 20. With thres 1 every chi unit becomes a transfer pulse (the result is capped by the transfer update's bit length at 10 pulses = 2.0), and the chi subtraction changes accordingly. The two sides also bin from different running maxima (GPU `AbsMaxSingleValue`/`AverageAbsMaxSingleValue` noise managers, CPU `md_`/`mx_` momentum), which the GPU code's own comment calls out. This is a CPU/GPU disagreement in shared source and does not depend on the architecture, so it should reproduce identically on NVIDIA. MixedPrecInt is not exposed to Python (`grep -rn MixedPrecInt src/aihwkit` finds nothing), so the Python suites never reach it.
+
+### Reruns for jeff's primary session on an NVIDIA GPU
+
+Same patch minus the HIP lines (the CUDA path already links the GPU tests with nvcc): googletest with ABI 1 and `CMAKE_POLICY_VERSION_MINIMUM=3.5`, as in "Run 2b" above with `cmake/dependencies_test.cmake`'s ABI flag set to 1.
+
+- Kernel-level, deterministic: `./rpucuda_mixedprec_int_device_test --gtest_filter='Binsize/MixedPrecIntRPUDeviceCudaTestFixture.CudaCPUDifference/*:Binsize/MixedPrecIntRPUDeviceCudaTestFixture.UpdateAndTransfer/*'` (gfx90a: 4/4 fail every run; expected to fail the same on CUDA from the source).
+- Kernel-level, input-dependent: `./rpucuda_pulsed_device_test --gtest_filter='RPUDeviceTestFixture/3.DeviceUpdate0Implicit'`, run about 40 times (gfx90a: 23/40 fail). For a deterministic comparison, build the diagnostic copy below and run `SEED=2`, `3`, `4`, `6` (fail on gfx90a) and `SEED=1`, `5` (pass); the inputs come from libstdc++'s `std::default_random_engine` and `uniform_real_distribution` on the host, so a given seed gives the same `rx`/`rd` on both hosts with the same libstdc++.
+- Harness, for completeness: `./rpucuda_pulsed_device_test --gtest_filter='RPUDeviceTestFixture/4.DeviceUpdate*'`, `./rpucuda_vector_device_test --gtest_filter='RPUDeviceTestFixture/1.*'`, `./rpu_onesided_device_test --gtest_filter='*doSparseUpdate*'`.
+
+### Diagnostic copies (job-local, separate binaries, never in the evidence build)
+
+Built by compiling the modified copy with the original target's ninja compile and link lines (`ninja -t commands`) under a new output name; the recorded table comes from the unmodified tests.
+
+```diff
+--- a/src/rpucuda/cuda/rpucuda_pulsed_device_test.cpp
++++ b/src/rpucuda/cuda/rpucuda_pulsed_device_test.cpp
+@@ -126,9 +126,11 @@
+ 
+     // culayer
+     culayer_pulsed = RPU::make_unique<RPUCudaPulsed<num_t>>(context, *layer_pulsed);
++    culayer_pulsed->setVerbosityLevel(getenv("VERB") ? atoi(getenv("VERB")) : 0);
+     // culayer_pulsed->disp();
+ 
+-    unsigned int seed = std::chrono::system_clock::now().time_since_epoch().count();
++    unsigned int seed = getenv("SEED") ? (unsigned)atoi(getenv("SEED")) : (unsigned)std::chrono::system_clock::now().time_since_epoch().count();
++    std::cout << "SEED " << seed << std::endl;
+     std::default_random_engine generator{seed};
+     std::uniform_real_distribution<float> udist(-2.0, 2.0);
+     auto urnd = std::bind(udist, generator);
+@@ -187,7 +189,8 @@
+ 
+       for (int i = 0; i < this->d_size; i++) {
+         for (int j = 0; j < this->x_size; j++) {
+-          ASSERT_NEAR(weights[i][j], cuweights[i][j], 1e-5);
++          if (fabsf(weights[i][j] - cuweights[i][j]) > 1e-5) std::cout << "DIFF loop " << loop << " i " << i << " j " << j << " cpu " << weights[i][j] << " gpu " << cuweights[i][j] << " x " << this->rx[j] << " d " << this->rd[i] << std::endl;
++          EXPECT_NEAR(weights[i][j], cuweights[i][j], 1e-5);
+         }
+       }
+       this->context->synchronizeDevice();
+```
+
+```diff
+--- a/src/rpucuda/cuda/rpucuda_mixedprec_int_device_test.cpp
++++ b/src/rpucuda/cuda/rpucuda_mixedprec_int_device_test.cpp
+@@ -220,8 +220,11 @@
+       static_cast<MixedPrecIntRPUDeviceCuda<num_t> *>(&*rpucuda_device)->getHiddenWeights();
+   static_cast<MixedPrecIntRPUDevice<num_t> *>(&*rpu_device)->getChi(chi.data());
+ 
++  std::cout << "CHI cpu/gpu:";
++  for (int i = 0; i < x_size * d_size; i++) std::cout << " " << chi[i] << "/" << chi_cuda[i + chi_cuda.size() - x_size * d_size];
++  std::cout << "  (gpu hidden vector size " << chi_cuda.size() << ")" << std::endl;
+   for (int i = 0; i < x_size * d_size; i++) {
+-    ASSERT_FLOAT_EQ((num_t)chi[i], chi_cuda[i]);
++    EXPECT_FLOAT_EQ((num_t)chi[i], chi_cuda[i]);
+   }
+ 
+   dev_weights->copyTo(weights[0]);
+@@ -366,11 +369,42 @@
+   // std::cout << std::endl;
+ 
+   // weights should be constant dw_min as only one transfer-update occurred
++  std::cout << "GPU UpdateAndTransfer n_d_bins " << GetParam() << " weights:";
++  for (int i = 0; i < x_size * d_size; i++) std::cout << " " << weights[0][i];
++  std::cout << " chi:";
++  for (int i = 0; i < x_size * d_size; i++) std::cout << " " << chi_cuda[i + chi_cuda.size() - x_size * d_size];
++  std::cout << std::endl;
+   for (int i = 0; i < x_size * d_size; i++) {
+-    ASSERT_FLOAT_EQ(weights[0][i], dw_min);
++    EXPECT_FLOAT_EQ(weights[0][i], dw_min);
+   }
+ }
+ 
++TEST_P(MixedPrecIntRPUDeviceCudaTestFixture, DiagCPUUpdateAndTransfer) {
++  num_t dw_min = 0.2;
++  dp.n_d_bins = GetParam();
++  dp.n_x_bins = 10;
++  dynamic_cast<ConstantStepRPUDeviceMetaParameter<num_t> *>(&*dp.device_par)->dw_min = dw_min;
++  up.pulse_type = PulseType::StochasticCompressed;
++  dp.n_rows_per_transfer = d_size;
++  dp.momentum_chi = 0.4;
++  num_t lr = 0.05;
++  dp.compute_sparsity = false;
++  dp.transfer_every = roundf(dw_min / lr);
++  rpu_device = dp.createDeviceUnique(this->x_size, this->d_size, &this->rw_rng);
++  std::vector<num_t> x(x_size, 1.0), d(d_size, -1.0);
++  for (int i = 0; i < x_size * d_size; i++) weights[0][i] = 0;
++  for (int i = 0; i < dp.transfer_every + 1; i++) {
++    rpu_device->doDirectVectorUpdate(weights, x.data(), 1, d.data(), 1, lr, 1, up);
++  }
++  std::vector<num_t> chi(x_size * d_size);
++  static_cast<MixedPrecIntRPUDevice<num_t> *>(&*rpu_device)->getChi(chi.data());
++  std::cout << "CPU UpdateAndTransfer n_d_bins " << GetParam() << " weights:";
++  for (int i = 0; i < x_size * d_size; i++) std::cout << " " << weights[0][i];
++  std::cout << " chi:";
++  for (int i = 0; i < x_size * d_size; i++) std::cout << " " << chi[i];
++  std::cout << std::endl;
++}
++
+ } // namespace
+ 
+ int main(int argc, char **argv) {
+```
+
+Scratch (job directory, not durable): `gt/clone`, `gt/wt` (patched worktree and build), `gt/out` (per-binary logs and XML), `gt/rep`, `gt/diag` (diagnostic sources, valgrind log, `powprobe.hip`).

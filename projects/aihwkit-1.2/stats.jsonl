@@ -64,3 +64,7 @@
 {"kind":"phase","ts":"2026-12-07T21:02:01Z","phase":"compile","seconds":377.253,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261207-124827-nvcc-aihwkit-1-2-options/scripts/build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261207-124827-nvcc-aihwkit-1-2-options/src/base base-double -DRPU_USE_DOUBLE=ON"}
 {"kind":"phase","ts":"2026-12-07T21:06:07Z","phase":"compile","seconds":211.88,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261207-124827-nvcc-aihwkit-1-2-options/scripts/build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261207-124827-nvcc-aihwkit-1-2-options/src/base-test base-test-pvm35 -DBUILD_TEST=ON"}
 {"kind":"phase","ts":"2026-12-07T21:47:40Z","phase":"compile","seconds":374.892,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261207-124827-nvcc-aihwkit-1-2-options/scripts/build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261207-124827-nvcc-aihwkit-1-2-options/src/dbl dbl-fixed -DRPU_USE_DOUBLE=ON"}
+{"kind":"phase","ts":"2026-12-07T21:33:51Z","phase":"compile","seconds":201.181,"exit":1,"cmd":"bash ../gt/build.sh"}
+{"kind":"phase","ts":"2026-12-07T21:37:27Z","phase":"compile","seconds":196.667,"exit":1,"cmd":"bash ../gt/build.sh"}
+{"kind":"phase","ts":"2026-12-07T21:41:13Z","phase":"compile","seconds":198.309,"exit":0,"cmd":"bash ../gt/build.sh"}
+{"kind":"phase","ts":"2026-12-07T21:43:40Z","phase":"test","seconds":92.831,"exit":0,"cmd":"bash ../gt/run.sh"}
