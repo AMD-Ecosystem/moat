@@ -1,19 +1,90 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "name": "cumm-0.8",
   "upstream_url": "https://github.com/FindDefinition/cumm",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/cumm",
   "fork_default_branch": "mirror-v0.8",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "unclaimed",
+  "stage": "screened",
   "adopted_at": "2026-12-07T20:06:27Z",
-  "updated_at": "2026-12-07T20:06:27Z",
+  "updated_at": "2026-12-07T20:07:21Z",
   "head_sha": null,
   "depends_on": [
     "ccimport"
   ],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-07T20:07:21Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "delivery": {
+    "mode": "fork-release",
+    "by": "jeffdaily",
+    "at": "2026-12-07T20:06:36Z",
+    "tag_format": "v{version}-amd{rev}",
+    "reason": "release line ruled by jeff 2026-12-07: cumm release line based on upstream tag v0.8.2"
+  },
+  "fork_branch": "release/0.8.2.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/0.8.2.amd0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-07T20:06:37Z",
+    "reason": "release line ruled by jeff 2026-12-07: cumm release line based on upstream tag v0.8.2"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/cumm",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-07T20:06:38Z",
+    "reason": "release line ruled by jeff 2026-12-07: cumm release line based on upstream tag v0.8.2"
+  },
+  "upstream_tag": "v0.8.2",
+  "upstream_tag_ruling": {
+    "tag": "v0.8.2",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-07T20:06:40Z",
+    "reason": "upstream releases only as tags; v0.8.2 (4c77b38, 2025-05-28) is the latest"
+  },
+  "license_spdx": "Apache-2.0 AND BSD-3-Clause AND MIT AND BSL-1.0 AND Unlicense AND GPL-3.0-or-later WITH GCC-exception-3.1",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0 AND BSD-3-Clause AND MIT AND BSL-1.0 AND Unlicense AND GPL-3.0-or-later WITH GCC-exception-3.1",
+      "evidence": "https://github.com/FindDefinition/cumm/blob/v0.8.2/LICENSE",
+      "at": "2026-12-07T20:07:07Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "https://github.com/AMD-Ecosystem/cumm (the cumm development line on upstream main, whose port this line carries)",
+    "viable": true,
+    "summary": "FindDefinition/cumm v0.8.2 release line: release/0.8.2.amd0 on https://github.com/AMD-Ecosystem/cumm, the cumm port replayed onto upstream's v0.8.2, shipped as cumm-rocm102 wheels; ruled 2026-12-07",
+    "at": "2026-12-07T20:07:07Z"
+  }
 }
