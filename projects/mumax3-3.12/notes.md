@@ -600,3 +600,47 @@ Scope: `fbeec870...783fab15` on `release/3.12.amd0` (`deploy/deploy_linux_hip.ba
 Checked, no finding: unset or empty `ROCM_EXTRA_LICENSES` skips the block entirely, and `BUILDDIR` is `rm -rf`'d at line 35, so a previous build with the input cannot leak folders into a later build without it (the archive content is the previous archive's; the gzip bytes carry mtimes and never matched between builds anyway). An empty input directory (unmatched glob) copies nothing; files at its top level are ignored; a non-directory value exits 1. No MOAT path, TheRock commit or ROCm version is in the diff or the commit message. `utils/jargon.py --port mumax3-3.12` clean (after fetching `mirror-v3.12` into the clone), `utils/prose.py` on the commit body clean, `utils/check.py commits` reports only the pre-existing `4190e7f` Test Plan item the porter already recorded; title 61 chars, `[ROCm]` prefix correct (release script for the ROCm build), AI disclosure present, no trailer.
 
 Open for jeff, not a fork defect: the porter's question about `tools/` sitting inside `data/rocm-licenses/therock-9a27442c51d1/` (passing that directory as it is would add `licenses/tools/`). Either the release build stages the eight folders, or `tools/` moves out on main.
+
+## Porter round 2026-12-07b (linux-gfx90a, porter): the ROCm root's license folders win
+
+Answers "Review 2026-12-07" finding 1, with the rule jeff set for all three release lines that carry these texts (mumax3-3.12, cuSZ-0.19, catboost-1.2): for each subfolder `<name>` of the extra-licenses directory, if the ROCm root has `share/doc/<name>` or `lib/rocm_sysdeps/share/doc/<name>` (where TheRock installs sysdeps license texts in its native packages, TheRock PR 10387), the archive gets that folder and not ours; otherwise ours; a name already present in `licenses/` is still never overwritten. Host: MI250X / MI250 (gfx90a:sramecc+:xnack-), Ubuntu 24.04, Go 1.22.12 (go.dev tarball sha256 `4fa4f869...4d34`, `GOTOOLCHAIN=local`), `HIP_VISIBLE_DEVICES=1`, everything under `ulimit -c 0`. ROCm 10.2.0 in the job venv (`"$FLEET_VENV/bin/pip" install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-all]==10.2.0"`, rc 0; `.info/version` 10.2.0, `the_rock_commit` `9a27442c51d1857d642a0990bdd5de19a55226aa`). The real SDK root's `lib/rocm_sysdeps/share/doc` holds only `expat` and `mpfr`, and its `share/doc` none of the eight names.
+
+Fork `release/3.12.amd0` head now `e397193a` (pushed, fast-forward from `783fab15`): `[ROCm] Release scripts: prefer the ROCm root's license folders`. `deploy/deploy_linux_hip.bash` (loop body and header comment) and the README sentence in "Build for AMD GPUs"; both state the rule above (share/doc first, then lib/rocm_sysdeps/share/doc; a name already in `licenses/` never overwritten). Loop: skip non-directories and names already in `licenses/`; else use `$ROCM/share/doc/$c` or `$ROCM/lib/rocm_sysdeps/share/doc/$c` if a directory, else the input folder; `cp -R` into `licenses/$c`.
+
+### Tests (each build `cd deploy && rm -rf build && [ROCM_EXTRA_LICENSES=<dir>] ./deploy_linux_hip.bash [<root>]`, about 20 s)
+
+Input `<dir>` = the eight folders staged from this checkout's `data/rocm-licenses/therock-9a27442c51d1/` (`for c in bzip2 elfutils libdrm numactl rocm_kpack xz zlib zstd; do cp -R .../$c <dir>/; done`; `tools/` left out as in the previous round). Fake ROCm root = `cp -al` of the SDK's `_rocm_sdk_devel` (with `_rocm_sdk_libraries` symlinked beside it for the kpack files) plus `share/doc/zlib/LICENSE.sdk` and `lib/rocm_sysdeps/share/doc/bzip2/LICENSE.sdk`. Baselines built from a worktree at `783fab15` with the same SDK, Go and caches.
+
+| Build | Entries | Result |
+|---|---|---|
+| 783fab15, no input | 101 | |
+| e397193a, no input | 101 | listing identical to 783fab15 (`diff` empty) |
+| 783fab15, input, real SDK | 132 | |
+| e397193a, input, real SDK | 132 | listing identical; 23/23 files of the eight folders have the same sha256 as at 783fab15 and as the checkout's data |
+| 783fab15, input, fake root | 132 | licenses/zlib and licenses/bzip2 are ours (the reviewer's defect reproduced) |
+| e397193a, input, fake root | 130 | `licenses/zlib/LICENSE.sdk` and `licenses/bzip2/LICENSE.sdk` only (from the SDK root, our LICENSE and SOURCE.txt absent); the other six folders identical to the real-SDK build |
+| e397193a, input + `hip/FAKE` + top-level file, fake root | 130 | listing identical to the row above: `licenses/hip` stays the SDK's, the file is ignored |
+| e397193a, nonexistent input | | exit 1, `[ERROR] ROCM_EXTRA_LICENSES: ... is not a directory` |
+
+Fork tree clean after every build. Archives at e397193a: no input 193,395,701 bytes, sha256 `cb87b7475042edc1ff8e1c3ec58701e8f416fb1a33ffbdb38d2d57d664b9f0d9`; with the input `mumax3.12+rocm10.2.amd0_linux.tar.gz` 193,442,681 bytes, sha256 `c966106645d8c380ac6ab1aa67b4ce25e26bc4bca3e6f911a085c1b93f4ec46e` (gzip bytes carry mtimes, so archive hashes differ per build; the per-file hashes are what is compared).
+
+### Archive smoke (clean extract of the archive with the input, GPU 1)
+
+```
+tar -xzf mumax3.12+rocm10.2.amd0_linux.tar.gz -C <empty dir>
+cd <copies of the three scripts> && env -i HOME=<dir>/home PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=1 ROCM_KPACK_DEBUG=1 <extract>/mumax3 -paranoid=false -cache "" -http "" <script>.mx3
+```
+
+Boot `mumax 3.12 [linux_amd64 go1.22.12(gc) HIP-7.17]`, `commit hash: e397193a`, `HIP Driver 7.17, arch=gfx90a:sramecc+:xnack-, using generic amdgcnspirv image`. standardproblem4 exit 0, 6/6 OK, 11.4 s, final m = (-0.98461181, 0.12604637, 0.04326890); standardproblem5 exit 0, 3/3 OK, 11.1 s, (-0.23488347, -0.09453282, 0.02296200); rk4temperature exit 0, 3/3 OK, 3.0 s, `kpack: opened and cached archive: <extract>/.kpack/rand_lib_gfx90a.kpack`. Same as the `783fab15` smoke to within 1e-6.
+
+### Gates
+
+- `python3 utils/jargon.py --port mumax3-3.12`: clean (needs a local `mirror-v3.12` branch in the clone: `git branch mirror-v3.12 origin/mirror-v3.12`). `utils/prose.py` on the commit body: clean.
+- `python3 utils/check.py commits`: only the pre-existing `4190e7f: Test Plan has no fenced command block` (see the previous round); `e397193a` passes (title 63 chars, `[ROCm]`, AI disclosure, fenced Test Plan, no trailer).
+
+### Still owed
+
+- Review of `783fab15...e397193a`, then linux-gfx90a and linux-gfx1100 revalidation at `e397193a` (packaging-only delta).
+- cuSZ-0.19 and catboost-1.2 need the same rule in their release scripts (their own rounds).
+- jeff's open question from the previous round: stage the eight folders in the release build, or move `tools/` out of `data/rocm-licenses/therock-9a27442c51d1/` on main.
+- Windows script and CUDA compile check as before (`deploy/` and README only).
