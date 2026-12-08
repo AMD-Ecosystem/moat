@@ -836,6 +836,74 @@ Verdict: `set-state ZhiLight linux-gfx950 completed` at 2d3ab53.
 
 Other platforms: `carry-forward ZhiLight linux-gfx90a|linux-gfx1100 2d3ab53 source-class ...` refused by the tool (6173bd4..2d3ab53 classifies `mixed`). `binary-equiv --host-checked` is not claimable: the delta deliberately changes host behavior (which handle hipBLASLt receives), which codeobj_diff cannot see. OWED at 2d3ab53: linux-gfx1100 (wave32 gate; `fix-ready ZhiLight` blocks only on it) full revalidation. linux-gfx90a reads revalidate but its wave64 gate is satisfied by this linux-gfx950 pass, so its re-test is additive evidence, not a gate. Both (12-file test set, 77 expected; the quant probe is optional because the quant kernels did not change after 6173bd4). Windows is waived. The laptop (windows-gfx1151, if dispatched) is under the waived windows gate.
 
+## Validation 2026-12-08 (linux-gfx1100, validator): fix-round head 2d3ab53
+
+Platform: linux-gfx1100, AMD Radeon Pro W7800 48GB (gfx1100), warpSize 32, CC 11.0, GPU 0 pinned with `ROCR_VISIBLE_DEVICES=0` (no HIP_VISIBLE_DEVICES from the dispatcher; all 4 GPUs idle at start per `amd-smi monitor`/`amd-smi process`), `ulimit -c 0`, one GPU process at a time. Full revalidation: 6173bd4..2d3ab53 changes which handle hipBLASLt receives (host behavior), so no carry-forward (`classify` in this job printed `class=unknown ... -> revalidate` because the fork clone was not yet present; the gfx950 validator recorded `mixed`).
+
+Toolchain: identical to this platform's 6173bd4 run. TheRock ROCm 10.1.0 SDK (`/opt/python-3.11-venv/bin/rocm-sdk version` 10.1.0), ROCm torch 2.16.0a0+git6c3af02 (HIP 7.16.26385), Python 3.11; transformers 4.46.3, tokenizers 0.20.3, huggingface_hub 0.36.2, safetensors, regex, fsspec in `$FLEET_VENV/rocm-extra` (`pip install --no-deps --target`).
+
+### Build (fresh clone, fresh build dir)
+
+```
+GIT_LFS_SKIP_SMUDGE=1 git clone --branch moat-fix-81 https://github.com/AMD-Ecosystem/ZhiLight.git projects/ZhiLight/src
+# HEAD 2d3ab5316fda557c1cd5e053e46b93d8751ef581; lfs pre-push moved to .git/hooks/pre-push.lfs-orig; moatlib.py protect-fork ZhiLight -> installed; git lfs pull
+R=$(/opt/python-3.11-venv/bin/rocm-sdk path --root)
+export ROCM_PATH=$R HIP_PATH=$R PATH=$R/bin:/opt/python-3.11-venv/bin:$PATH CPLUS_INCLUDE_PATH=$R/include/rccl:$R/include
+HIPCXX=$R/lib/llvm/bin/clang++ ZHILIGHT_USE_HIP=1 ENABLE_NCCL_TP=on TESTING=1 cmake -S projects/ZhiLight/src -B agent_space/zhilight-build-gfx1100-2d3a -GNinja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_HIP_PLATFORM=amd \
+  -DCMAKE_PREFIX_PATH=$R -DCMAKE_BUILD_TYPE=Release -DWITH_TESTING=ON \
+  -DPYTHON_EXECUTABLE=/opt/python-3.11-venv/bin/python3 -DPython_EXECUTABLE=/opt/python-3.11-venv/bin/python3
+utils/timeit.sh ZhiLight compile -- cmake --build agent_space/zhilight-build-gfx1100-2d3a --target C internals_ -j 32
+# configure rc=0; build rc=0, [84/84], 0 errors
+llvm-objdump --offloading <C.so / internals_.so> | grep -o 'amdhsa--gfx[0-9a-z]*' | sort | uniq -c
+# 32 / 26 entries, all amdhsa--gfx1100
+```
+
+### 12-file kernel test set
+
+```
+ln -sf <build>/C.cpython-311-x86_64-linux-gnu.so <build>/tests/py_export_internal/internals_.cpython-311-x86_64-linux-gnu.so projects/ZhiLight/src/zhilight/
+export ROCR_VISIBLE_DEVICES=0
+utils/timeit.sh ZhiLight test -- bash -c "cd projects/ZhiLight/src && PYTHONPATH=.:$FLEET_VENV/rocm-extra /opt/python-3.11-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_softmax.py tests/test_attn_softmax.py tests/test_rotary_embedding.py tests/test_feedforward.py tests/test_linear.py tests/test_embedding.py tests/test_arthmetic.py tests/test_concat_tensor.py tests/test_index_along_dim.py tests/test_log_prob.py tests/test_attention.py tests/test_lazy_loader.py"
+# run 1: 77 passed in 6.62s
+# run 2: 77 passed in 4.14s
+# CC:110, mp_count:35, L2 Cache:6MB, max_smem:64KB
+```
+
+77/77, the same count as this platform's 6173bd4 and cffe5a4 runs. The real hipBLASLt handle changes nothing observable here.
+
+### Quant probe (notes-fix81-scripts.md, `--offload-arch=gfx1100`)
+
+```
+python3 -I agent_space/qprobe/extract.py projects/ZhiLight/src/src/nn/quant/int8/quant_reduce_kernel.cu agent_space/qprobe/kernels.inc
+$R/bin/hipcc -O3 --offload-arch=gfx1100 -ffp-contract=on -DUSE_HIP=1 -DUSE_ROCM=1 -I$S/hip_compat -include $S/hip_compat/zhilight_cuda_to_hip.h \
+  -I$S/3rd/bmengine/bmengine/include -Iagent_space/qprobe agent_space/qprobe/probe.hip -o agent_space/qprobe/probe
+ROCR_VISIBLE_DEVICES=0 utils/timeit.sh ZhiLight test -- agent_space/qprobe/probe
+```
+
+- quant_group_32 half/bf16 at M=32/256/8224: 0 q mismatches, 0 scale-bit mismatches (all six).
+- dequant_sum_quant_g32 half/bf16 at WS=2/4/8, M=257: 0 q / 0 scale-bit mismatches (all six). Fixture q[0.5 lane]=64, scale 0.00787353515625, reconstructed 0.50390625 (the CUDA base result).
+- quant_group_32_v2 (uncalled upstream kernel): q 0 mismatches; scale-bit 32/32, 256/256 at M=32/256, and 8223/8224 (half) / 8224/8224 (bf16) at M=8224. The 6173bd4 run recorded 8224/8224 for half; one scale matching the reference by chance in a kernel whose scale writeback is wrong is not a difference in the code under test. The probe prints FAIL (rc=1) only because of `_v2`, as on every platform and commit.
+- Identical to this platform's 6173bd4 result for the two kernels the round changed (expected: the quant kernels did not change after 6173bd4).
+
+### hipBLASLt handle-cast reproducer on gfx1100 (cast.cpp, notes-fix81-scripts.md)
+
+```
+$R/bin/hipcc -O2 --offload-arch=gfx1100 cast.cpp -o cast -L$R/lib -lhipblaslt -lhipblas -Wl,-rpath,$R/lib
+ROCR_VISIBLE_DEVICES=0 ./cast
+```
+
+Real `hipblasLtCreate` handle and the cast `hipblasHandle_t`: max_abs_err 0 at M=16/32/64 (K=4, N=2), nonzero_past_end 0 for both. On gfx1100 with ROCm 10.1 the invalid cast happens to give right answers, which is why this platform passed 77/77 before 2d3ab53; gfx950 gives 3.375 at M>=32 with the same program. The fix is still required (the cast is unsupported API), it just has no observable effect here.
+
+### Gates and integrity
+
+- CUDA gate at 2d3ab53: done by the porter round 2 (nvcc 12.8, arch 89, 0 errors, 93/93); not repeated.
+- Jargon: `python3 utils/jargon.py --port ZhiLight` clean (after `git -C projects/ZhiLight/src fetch origin main:main`).
+- Docs: no build-procedure change this round.
+- Fork tree: `.so` symlinks removed, `git -C projects/ZhiLight/src status --porcelain` empty, HEAD 2d3ab5316fda557c1cd5e053e46b93d8751ef581. No fork commits or pushes.
+
+Verdict: `set-state ZhiLight linux-gfx1100 completed` (wave32 gate at 2d3ab53). With linux-gfx950 completed at 2d3ab53 (wave64) and windows waived, the "Still owed" item in the fix review PR draft below is satisfied; linux-gfx90a at 2d3ab53 is additive evidence only.
+
 ## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
 
 Title: `Fix round for zhihu/ZhiLight#81: CUDA build, int8 quant reduction, gfx950 GEMM`

@@ -7,7 +7,7 @@
   "priority": 5.095,
   "ext_type": "cmake",
   "adopted_at": "2026-05-30T00:46:50Z",
-  "updated_at": "2026-12-08T16:15:41Z",
+  "updated_at": "2026-12-08T16:24:15Z",
   "head_sha": "2d3ab5316fda557c1cd5e053e46b93d8751ef581",
   "pr_url": "https://github.com/zhihu/ZhiLight/pull/81",
   "pr_number": 81,
@@ -50,10 +50,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "6173bd4c742901616fe171eaffeff02424e4016f",
+      "validated_sha": "2d3ab5316fda557c1cd5e053e46b93d8751ef581",
       "started_at": "2026-06-02T03:00:00Z",
-      "completed_at": "2026-12-08T01:39:06Z",
-      "updated_at": "2026-12-08T01:39:06Z",
+      "completed_at": "2026-12-08T16:24:15Z",
+      "updated_at": "2026-12-08T16:24:15Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -69,7 +69,8 @@
       },
       "last_agent": "validator",
       "validated_prior": [
-        "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3"
+        "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3",
+        "6173bd4c742901616fe171eaffeff02424e4016f"
       ]
     },
     "linux-gfx90a": {
