@@ -895,3 +895,66 @@ Source (sdist): `_dist_info.py:189-242` `discover_current_target_family()` prepe
 Corrections for the draft TheRock issue (not applied to the draft above; jeff's call): (a) for the reproduce command as written (fresh venv) the verbose cause is `offload-arch not found`, and `ModuleNotFoundError: No module named 'rocm_sdk_core'` only when `rocm-sdk-core` is already in the environment; the draft should name both. (b) Add that `setup.py:50` evaluates `determine_target_family()` unguarded before the drop logic, so that guard is dead code. (c) Workarounds: `rocm[device-gfx942]`, or `ROCM_SDK_TARGET_FAMILY=gfx942` together with `--no-cache-dir` (or a cold pip cache). (d) The reproduce command works as written with both `--index-url` and `--extra-index-url`; its output line to quote is `rocm-sdk-device-gfx1010 10.2.0`.
 
 Filed 2026-12-07: https://github.com/ROCm/TheRock/issues/10557 (rocm[device] installs gfx1010 when the GPU is not detected; Finding 3, reproduce check above). When TheRock fixes it, the wheel could depend on rocm[device] again in a later source release.
+## Validation 2026-12-08 (linux-gfx1100, validator): `0847f0d1b`
+
+Host: Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=1` pinned by the dispatcher, Ubuntu 24.04. ROCm: TheRock 10.2.0 Python packages installed into the job venv with `$FLEET_VENV/bin/pip install "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then `rocm-sdk init` (HIP runtime 71726434); Python 3.11.17, numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1, scipy 1.17.1, pytest 7.3.2, pytest-xdist 3.3.1, pytest-timeout 2.4.0, hypothesis 6.56.4. Fork: fresh `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git projects/cupy-14.2/src` at **`0847f0d1b`** (submodule pins as at the tag). Delta from the validated `5555733b0`: `classify` says `mixed`, not arch-independent (core.pyx, _environment.py, compiler.py, cupy_setup_build.py, setup.py), so this is a full run, with no carry-forward.
+
+### Development build
+
+The same command as the 2026-12-05 gfx1100 validation (`ROCM_HOME=<job venv>/_rocm_sdk_devel`, `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=32`, `python setup.py build_ext --inplace -v`, under `utils/timeit.sh cupy-14.2 compile`): EXIT 0, 192 s. The tree now has `cupy/.data/_rocm_sdk.json` `{"version": "10.2.0"}` and `cupy/.data/rocm/{hipcub,rocprim,rocthrust}`, so the suite below ran with the bundled headers first on the include path (devel installed).
+
+### Full test suite at `0847f0d1b` versus the 2026-12-05 run at `5555733b0`, gfx1100
+
+The same 53 targets, one at a time, one tree only (the `5555733b0` and `v14.2.0` junit files from the 2026-12-05 job were still on this host, so the comparison is per test id):
+
+```bash
+ulimit -c 0
+export CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 GPU_MAX_HW_QUEUES=1 CUPY_CACHE_DIR=<fresh> PYTHONPATH=<tree>
+cd <tree> && timeout --signal INT --kill-after 60 14400 python -m pytest -n 6 -rfEX --timeout 600 -p no:cacheprovider -q --junitxml=<out>.xml <target>
+```
+
+| tree | ids | passed | failed | error | skipped | xfail | wall (sum) |
+|---|---|---|---|---|---|---|---|
+| base v14.2.0 (2026-12-05) | 108618 | 95911 | 365 | 1 | 7601 | 4740 | 5999 s |
+| release 5555733b0 (2026-12-05) | 108618 | 96070 | 206 | 1 | 7601 | 4740 | 5949 s |
+| release 0847f0d1b | 108618 | 96071 | 206 | 1 | 7600 | 4740 | 5546 s |
+
+- Same test-id set. **The failure set is identical to `5555733b0`'s: 0 new failures, 207 identical (206 failed plus the `TestCubHistogram` collection error), same per-target rc for all 53 targets.** Against v14.2.0: 0 new, the same 159 fixed. The only outcome changes are 3 memory-dependent self-skips in `sparse_tests/test_sparse_int64_indices.py` (`TestInt64FormatConversion::test_csr_tocsc_int64` passed then and skipped now, "requires ~17 GB ... skipped if OOM"; `TestInt64Toarray::test_toarray_int64_no_overflow_error` and `test_toarray_order_f_no_overflow_error` skipped then and pass now).
+- No stall with one tree, `-n 6` and `GPU_MAX_HW_QUEUES=1`.
+
+### Test wheel with the release-tools patch (not a release asset)
+
+Patch block extracted from `notes-release-tools.md` (lines 47-471) and applied with `git apply` to a fresh `git clone -b v14.2.0 https://github.com/cupy/cupy-release-tools.git` (`61a014b`): applies cleanly. Source: a second fresh recursive clone of `release/14.2.0.amd0` at `0847f0d1b` (stayed clean). Build venv: CPython 3.12.3 (`uv venv --seed`) with `requirements.cupy-build.txt` (numpy 2.0.2, Cython 3.2.4), setuptools 84.2.1, build 1.6.1, wheel 0.48.0, tomli, tomli_w. One target, like the porter's round-4 test wheels:
+
+```bash
+export ROCM_SDK_ROOT=$($FLEET_VENV/bin/rocm-sdk path --root) HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=16
+utils/timeit.sh cupy-14.2 compile -- <b312>/bin/python native_build.py --cuda rocm-sdk --python 3.12 --python-exe <b312>/bin/python --source <clone> --output <dir>
+```
+
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl`, 40854106 bytes, 3748 files, sha256 `68a6a0c9f45c5af7572c039e213d98e4bfb61c667c08e9164c3a15b3967cc0b4`, 225 s. (A first attempt exited at once because I passed a wrong `--source` path: my error, not the port.)
+- METADATA `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.amd0`, `Requires-Dist: numpy<2.6,>=2.0`, **`Requires-Dist: rocm[libraries]<10.3,>=10.2`**. `cupy/.data/`: `_rocm_sdk.json`, `_wheel.json`, `rocm/{hipcub,rocprim,rocthrust}/include/...` (1313 entries under `cupy/.data/rocm/`) with `hipcub/LICENSE.txt`, `rocprim/LICENSE.md` and `rocthrust/LICENSE`. `_amd_revision = 0`.
+
+### Clean venv with only the wheel, `rocm[libraries]` and `rocm[device-gfx1100]` (`ulimit -c 0`)
+
+New venv (`uv venv --seed -p /usr/bin/python3.12`, CPython 3.12.3, real pip) under the job venv. Every command ran with `env -i HOME=$HOME PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=1`, `python -I`, cwd `/tmp`, no `ROCM_HOME`/`LD_LIBRARY_PATH`/`PYTHONPATH`, venv not activated:
+
+```bash
+<v>/bin/python -I -m pip install <wheel> "rocm[libraries]==10.2.*" "rocm[device-gfx1100]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+
+- Install 18 s: `cupy-rocm-10-2`, numpy 2.5.5, `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx1100`, all 10.2.0. No gfx1010 package. **`rocm-sdk-devel` is absent**: `pip show rocm-sdk-devel` -> `WARNING: Package(s) not found: rocm-sdk-devel`, no `*devel*` in site-packages, `rocm-sdk path --root` -> `ERROR: rocm_sdk_devel module ... is not installed`. site-packages 4.2 GB. Still absent after the test packages were added (pytest 7.3.2, pytest-xdist 3.3.1, pytest-timeout, hypothesis 6.56.4, scipy 1.17.1, mpmath).
+- `cupy.__version__` and `importlib.metadata.version('cupy-rocm-10-2')`: both `14.2.0+rocm10.2.amd0`. `show_config()`: AMD ROCm, root and hipcc in the venv's `_rocm_sdk_core`, runtime 71726434, CUB build version 400700, NCCL 23203, AMD Radeon Pro W7800 48GB, gfx1100.
+- Smoke (`smoke.py` from the round-4 notes, including the assertion that every hip/roc library maps from the venv): **SMOKE OK**.
+- `CUPY_ACCELERATORS=cub` (`cub_check.py` as described in round 4; CUB path from `cupy._environment._get_cub_path()`): accelerator active, CUB path `<ROCm>`, float64/float32/int64 sums of 1000003 elements, axis sum/max of 513x1031, min, and a `cupyx.jit.cub` `BlockReduce[float32, 256]` kernel: **CUB OK**, both with `PATH=/usr/bin:/bin` and with the venv's `bin` on PATH.
+- cupy-release-tools `release-tests` from the patched clone: **common 8 passed, sparse 1 passed, nccl 1 passed**. `pkg_wheel` 2 failed (`KeyError: 'nccl'`/`'cutensor'` in `test_preload.py`: the CUDA wheels' preload config, as on 5555733b0 and on gfx942).
+- Upstream tests against the installed wheel (copy of `tests/` and `pyproject.toml` with no `cupy/` package, `GPU_MAX_HW_QUEUES=1 CUPY_TEST_GPU_LIMIT=1`, `-n 6 --timeout 600`):
+  - `CUPY_ACCELERATORS=cub` over `core_tests/test_cub_reduction.py` and `cupyx_tests/jit_tests`: 161 passed, 3 failed, 20 skipped, 19 xfailed. The 3 are `jit_tests/test_cub.py::TestCubWarpReduce::test_sum`/`test_reduce_sum`/`test_reduce_max`, the wave32 failures in the identical set of both trees on 2026-12-05 (and above).
+  - `core_tests/test_raw.py test_include.py`, `cuda_tests/test_compiler.py`: 55 passed, 212 skipped, 3 failed, namely the 3 `TestRaw::test_load_hsaco` ids the review expects without devel (the fixture's own `hipcc --genco`: `cannot find ROCm device library`). With `HIPCC_COMPILE_FLAGS_APPEND=--rocm-device-lib-path=<core>/lib/llvm/amdgcn/bitcode`: 3 passed. This is the `therock-core-hipcc-no-device-lib` defect already registered in `deferred.json`.
+
+### Other gates
+
+- CUDA compile gate: already recorded at `0847f0d1b` ("CUDA no-regression compile at `0847f0d1b`" above); not rerun (no CUDA toolkit on this host).
+- `python3 utils/jargon.py --port cupy-14.2`: clean (after `git branch -f mirror-v14.2 origin/mirror-v14.2` in the clone). Docs: `docs/source/install.rst` installs the wheel with `rocm[device-<gfx>]` and no devel (checked by the review).
+- Integrity: `git -C projects/cupy-14.2/src status --porcelain` shows only untracked build output at `0847f0d1b`.
+
+Verdict for linux-gfx1100 (wave32): **pass** at `0847f0d1b`. The suite's failure set is the same as at `5555733b0`, and the test wheel works in a venv with no devel package.

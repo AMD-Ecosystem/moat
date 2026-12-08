@@ -47,3 +47,9 @@
 {"kind":"session","ts":"2026-12-07T23:24:04Z","epoch":1796685844.069872,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-07T23:29:12Z","epoch":1796686152.354431,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-07T23:39:55Z","epoch":1796686795.413579,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-07T23:59:39Z","epoch":1796687979.313982,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-08T00:04:27Z","phase":"compile","seconds":191.92,"exit":0,"cmd":"bash agent_space/devbuild.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-155739-val2-cupy-14-2/moat/projects/cupy-14.2/src"}
+{"kind":"phase","ts":"2026-12-08T00:05:51Z","phase":"compile","seconds":0.195,"exit":1,"cmd":"bash agent_space/wheel/wheel.sh"}
+{"kind":"phase","ts":"2026-12-08T00:20:14Z","phase":"compile","seconds":225.226,"exit":0,"cmd":"bash agent_space/wheel/wheel.sh"}
+{"kind":"phase","ts":"2026-12-08T01:37:14Z","phase":"test","seconds":5546.133,"exit":0,"cmd":"bash agent_space/suite3.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-155739-val2-cupy-14-2/moat/projects/cupy-14.2/src /var/lib/jenkins/fleet/jobs/rx7900-20261207-155739-val2-cupy-14-2/moat/agent_space/t-rel0847 6"}
+{"kind":"session","ts":"2026-12-08T01:41:37Z","epoch":1796694097.214521,"event":"end","platform":"linux-gfx1100"}
