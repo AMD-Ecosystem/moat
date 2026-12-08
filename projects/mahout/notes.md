@@ -2685,3 +2685,5 @@ My agent came up with this analysis, but I've read and approved it.
 ````
 
 Before `upstream.py --fix-review`: fill in the W7800 and 8060S lines (and add them to the reply only if they pass), record the nvcc result, then rerun prose.py and `jargon.py -` on the final body.
+
+- check.py `commits` reports "9 of 12 commits in main..moat-fix-1399 are not ours -- the fork default branch is behind upstream": the fork mirror `origin/main` is still ac30a8c95 (2026-05-18). Fast-forwarding it to upstream e6c10172 is a push to the fork default branch, outside this round; flagged for jeff. `jargon.py --port` was run with the local `main` fast-forwarded, so it scanned only our commits.
