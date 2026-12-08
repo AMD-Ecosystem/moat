@@ -803,6 +803,15 @@ Setup: fresh fork clone in `projects/ZhiLight/src` (`GIT_LFS_SKIP_SMUDGE=1`, lfs
 - CUDA (nvcc 12.8, `USE_HIP=OFF`, arch 89, the recipe in the fix-round section with deps reinstalled in this job's `$FLEET_VENV`: torch 2.4.1+cu121, pybind11 3.0.1, flash-attn 2.7.0.post2 cu12torch2.4cxx11abiFALSE cp311, NCCL from nvidia-nccl-cu12 linked under `<job>/cudadeps/nccl`): fresh build dir, `cmake --build ... --target C internals_ -j 64` rc=0, 0 errors, [93/93], both modules link.
 - Jargon: `python3 utils/jargon.py --port ZhiLight` clean before the push.
 
+## Review 2026-12-08 (reviewer, linux-gfx950, fork moat-fix-81 @ 2d3ab53, delta 1b7a1c9...2d3ab53)
+
+pr-review, local-branch mode, inline fact-check (no child dispatch; the delta is 5 files, +34/-7, of which 2d3ab53 is the new part: 3 files, +15). d16c3db and 6173bd4 were reviewed clean at 6173bd4 and are unchanged. Checked for 2d3ab53: CUDA path (`unifdef -UUSE_HIP` identical to 6173bd4 for all three files; the only `(cublasLtHandle_t)` cast left in the tree is the CUDA branch of `current_cublas_handle`; `DeviceHandles` layout unchanged on CUDA; CUDA nvcc 12.8 build 0 errors at 2d3ab53), ODR (`USE_HIP` comes from the top-level `add_definitions`, so every TU sees the same `DeviceHandles` layout), handle lifetime (created after the hipBLAS handle under the ctor's `DeviceGuard`, destroyed first in the dtor; `DeviceHandles` is only ever held by pointer (`new` in `EngineImpl`, `std::vector<DeviceHandles*>`), so the defaulted move ctor never runs and nothing double-destroys the handle), graph capture (the handle is created at engine construction, never during a capture), streams (`hipblasLtMatmul` takes the stream per call, so the Lt handle needs no `SetStream`), all six `current_cublas_handle()` callers (gemm.cpp x5, linear.cpp int8) are hipBLASLt calls, wave width (no device code changed), commit hygiene (title 48 chars, `[ROCm]` earned (hipBLASLt-only change), AI disclosure, Test Plan with commands, no trailer, ASCII), jargon clean, branch 0 behind upstream/main and fork main. The cuda-to-rocm lesson on the handle cast matches the evidence (port log, rocprofv3 trace, standalone `cast.cpp`).
+
+No findings.
+
+### Recommendation
+Approve.
+
 ## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
 
 Title: `Fix round for zhihu/ZhiLight#81: CUDA build and int8 quant reduction`
