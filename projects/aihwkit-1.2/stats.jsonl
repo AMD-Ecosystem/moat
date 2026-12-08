@@ -103,3 +103,5 @@
 {"kind":"phase","ts":"2026-12-08T02:19:37Z","phase":"test","seconds":18.663,"exit":0,"cmd":"bash agent_space/gpu_tests.sh"}
 {"kind":"session","ts":"2026-12-08T02:24:43Z","epoch":1796696683.198872,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-08T02:26:28Z","epoch":1796696788.942719,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-08T21:23:28Z","epoch":1796765008.417907,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-08T21:25:42Z","epoch":1796765142.307214,"event":"end","platform":"linux-gfx942"}
