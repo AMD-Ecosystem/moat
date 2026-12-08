@@ -2893,6 +2893,71 @@ Compared with this platform's record at c665e5cc: identical GPU test counts and 
 
 VALIDATION PASSED on linux-gfx1100 (Radeon Pro W7800) at 185ace12.
 
+## CUDA compile check 2026-12-08 (nvcc 12.8): fix-round head 185ace12
+
+jeff asked for this check of round 3 (`moat-fix-465` at `185ace125b09`, the merge of upstream main `f3745bc494ed`), compared against upstream main f3745bc4 itself. This was a fleet worker on a Linux host with NVIDIA's CUDA 12.8 toolkit (`/usr/local/cuda-12.8`, nvcc V12.8.93, host g++ 13.3.0, CMake and Ninja from the job venv) and no NVIDIA GPU. Compile and link only: nothing ran on any GPU. Build parallelism was capped at 16. No state changed, no fork push, no `gh` write.
+
+**Result: no CUDA regression.** At 185ace12 and at f3745bc4 the four Caspar test targets configure, compile and link with the same counts: 78 nvcc compiles, 6 host g++ compiles, 0 warnings in the build log. With `-Wall -Wextra` added, both trees give the same 2 upstream `-Wsign-compare` warnings in the generated tridiagonal `solver.cc`. The full build has the same 15 unique warnings in both trees, all in third_party, deps or Python packaging. The Caspar library path, which compiles the conflicted `pybind_array_tools.cc` through its CUDA branch, builds both examples with identical object and cubin counts and no compiler warning. The test binaries are byte-identical in size to those built at c665e5cc in the previous check.
+
+### Setup
+
+- `<job>/sf`: a fresh clone of AMD-Ecosystem/symforce, detached at 185ace12 (parents c665e5cc and f3745bc4, confirmed with `git log -1 --format='%H %P'`). `<job>/sf-base`: a worktree at upstream f3745bc4 (fetched from symforce-org/symforce main). Neither is under `projects/symforce/src`.
+- Job venv (`$FLEET_VENV`): `pip install pip==25.0.1 setuptools==75.3.2`, then `pip install -r requirements/dev_py311.txt` from inside `sf`. Both trees used this one venv, as in the c665e5cc check. apt libgmp-dev and libeigen3-dev were already present.
+
+### Commands (`<T>` = `sf` or `sf-base`)
+
+```
+export PATH=$FLEET_VENV/bin:$PATH
+cmake -S <job>/<T> -B <job>/build-<T> -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DSYMFORCE_PYTHON_OVERRIDE=$FLEET_VENV/bin/python -DSYMFORCE_BUILD_BENCHMARKS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+ninja -C <job>/build-<T> -v -j 16 bin.tests.caspar_padding_lane_cuda_test bin.tests.caspar_solver_cuda_test bin.tests.caspar_tridiagonal_cuda_test bin.tests.caspar_backend_coverage_cuda_test
+ninja -C <job>/build-<T> -j 16          # full build (symengine is needed for the library path below)
+```
+
+### 1. Caspar test targets
+
+| | f3745bc4 (upstream main) | 185ace12 (head) |
+|---|---|---|
+| configure | rc=0, "CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0" | same; no `HIP` entry in CMakeCache.txt, so the HIP fallback in `test/CMakeLists.txt` was not entered |
+| nvcc `-x cu -c` compiles | 78: 3 runtime, 1 backend_coverage, 1 padding_lane, 18 solver, 55 tridiagonal | 78, same split |
+| compiles with `arch=compute_75,code=[compute_75,sm_75]` / carrying `USE_HIP` | 78 / 0 | 78 / 0 |
+| host g++ compiles (4 `caspar_*_cuda_test.cc` + 2 generated `solver.cc`) | 6 | 6 |
+| `warning` lines in the verbose build log | 0 | 0 |
+| link of the 4 test binaries | rc=0 | rc=0 |
+| sm_75 cubins (`cuobjdump --list-elf`): padding_lane / solver / tridiagonal / backend_coverage | 2 / 21 / 58 / 1 | 2 / 21 / 58 / 1 |
+| binary sizes (bytes), same order | 1299320 / 3027608 / 4143008 / 1319608 | 1369488 / 3325552 / 5031112 / 1380128 |
+
+The head binaries are larger than upstream's, as at d5eb335d. They are byte-for-byte the same sizes as the c665e5cc binaries in the previous check, so the merge did not change what the CUDA build emits for these targets. The tests were not run: with no NVIDIA GPU they only reach `REQUIRE(HaveDevice())`.
+
+### 2. Warnings under -Wall -Wextra
+
+The Caspar targets do not receive `SYMFORCE_COMPILE_OPTIONS`. A job-local script replayed all 84 compile commands from each tree's verbose log (78 nvcc, 6 g++), writing to scratch objects, with `-Xcompiler=-Wall,-Wextra` added for nvcc and `-Wall -Wextra` for g++. Both trees: 84 commands, all rc=0, 2 unique warnings, the same 2:
+
+- `test/symforce_function_codegen_test_data/symengine/symforce_caspar_tridiagonal_test/solver.cc` `-Wsign-compare` ("comparison of integer expressions of different signedness: 'int' and 'size_t'"), at lines 552 and 594 upstream and at 555 and 597 at head. The 3-line offset is the three includes the port added in that generated file (c665e5cc). The code is upstream's.
+
+Full build (all targets, default flags): rc=0 in both trees. With paths normalized, the set of unique warning lines is identical: 15 lines, in metis GKlib (`-Wmisleading-indentation`), third_party symengine (`-Wunused-variable`, `-Wpessimizing-move`, `-Wredundant-move`), Cython `nogil` notices, CMake deprecation notices and setuptools/wheel deprecation notices.
+
+### 3. Caspar library path (CasparLibrary.generate + compile, CUDA)
+
+Upstream CI does not compile this path. A job-local wrapper stubbed `torch` (it is needed to run, not to build), loaded each example, and ran `caslib.generate(out)` then `caslib.compile(out, cuda_arch="75", jobs=16)`, with `CUDACXX=/usr/local/cuda-12.8/bin/nvcc`, `VERBOSE=1` and `PYTHONPATH=<T>:<build-T>/lcmtypes/python2.7:<T>/gen/python:<T>/third_party/skymarshal`. Examples: `symforce/caspar/examples/kernel_example/gen_and_run.py` and `bal_deployed/generate.py`.
+
+| | f3745bc4 | 185ace12 |
+|---|---|---|
+| kernel_example: rc / `.cu.o` (nvcc) / `.cc.o` / sm_75 cubins in the `.so` | 0 / 5 / 2 / 3 | 0 / 5 / 2 / 3 |
+| bal_deployed: rc / `.cu.o` / `.cc.o` / cubins | 0 / 34 / 3 / 30 | 0 / 34 / 3 / 30 |
+| `-DUSE_HIP` on any command | 0 | 0 |
+| warnings | pybind11 CMake deprecation notice, lto-wrapper "serial compilation" note | same |
+
+- `pybind_array_tools.cc` is one of the `.cc.o` compiles. The merge changed it: upstream's `cudaPointerAttributes attrs{};` in the CUDA branch, and `hipPointerAttribute_t attrs{};` in the HIP branch. I replayed its exact compile command with `-Wall -Wextra` for both examples in both trees: rc=0, 0 warnings.
+- At head both generated `caspar_lib` modules import with no GPU present (with `torch` stubbed): 12 and 15 public symbols.
+
+### Integrity
+
+`git status --porcelain` is empty in `sf` (185ace12) and `sf-base` (f3745bc4). Build trees and scratch stay in the job directory.
+
+### Gates
+
+This settles the nvcc compile owed at 185ace12, listed as still owed under "Validation linux-gfx942" and in the fix review draft's "Still owed" list. The draft's evidence section can now say the CUDA path at 185ace12 compiles and links with nvcc 12.8 with no new error or warning against upstream main f3745bc4. No record state was changed.
+
 ## Fix review PR draft (for jeff; do not open until the owed runs pass)
 
 Title: `Merge upstream main at f3745bc4 into the HIP port (for symforce#465)`
