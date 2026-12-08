@@ -2846,6 +2846,53 @@ Recorded `set-state symforce linux-gfx942 completed`. This satisfies the wave64 
 - linux-gfx90a: reads revalidate, but it is not gate-needed now that gfx942 satisfies wave64. A run there is extra evidence only.
 - The nvcc compile above.
 
+## Validation 2026-12-08 (linux-gfx1100, validator): fix-round head 185ace12
+
+Validator, jeff's request (fleet job). Fresh fork clone `projects/symforce/src`, `git checkout -B moat-fix-465 origin/moat-fix-465`, HEAD = `185ace125b0944ededecf6745dfb15dcf6c711e7` = head_sha, `protect-fork` installed, local `main` = `upstream/main` for `jargon.py --port`. GPU: AMD Radeon Pro W7800 48GB (gfx1100, wave32). The dispatcher set no `HIP_VISIBLE_DEVICES`; all four GPUs showed 0 % GFX activity and 28 MB VRAM used and no process held `/dev/kfd` (`fuser` is not installed; checked with `sudo -n lsof` and `amd-smi metric`), so I pinned `HIP_VISIBLE_DEVICES=1`. The tests do not set `CUDA_VISIBLE_DEVICES`. Every GPU program ran under `ulimit -c 0`, one GPU process at a time. Same recipe and toolchain as this platform's run at c665e5cc: TheRock `rocm-sdk-devel` 10.1.0 (`<SDK>`), HIP compiler AMD clang 24.0.0, host g++ 13.3.0, job venv with the merged tree's `requirements/dev_py311.txt` and `build_py311.txt` (cmake 4.2.1, clang-format 21.1.2, ruff 0.9.10), venv `bin` first on PATH. GMP 6.3.0 built again from the GNU tarball (sha256 a3c2b802...) into `<job>/deps/prefix` (no GMP headers in this image; environment only). `utils/timeit.sh` run with `MOAT_PYTHON=/opt/python-3.11-venv/bin/python3`.
+
+`classify c665e5cc 185ace12`: `mixed` (the upstream merge), so full revalidation, no carry-forward.
+
+### Build (fresh build directory)
+
+```
+cmake -S <src> -B <src>/build -GNinja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$FLEET_VENV/bin/python -DSYMFORCE_PYTHON_OVERRIDE=$FLEET_VENV/bin/python -DCMAKE_HIP_ARCHITECTURES=gfx1100 "-DCMAKE_PREFIX_PATH=<job>/deps/prefix;<SDK>"
+cmake --build <src>/build -j 32
+```
+
+rc=0, CUDA compiler NOTFOUND, HIP found. Warnings in Caspar test sources: 125 `-Wunused-result` and 32 `-Wunused-value`, all on ignored `hipError_t` returns; identical counts to this platform at aa31e636/c665e5cc. No other warning outside third_party symengine/metis.
+
+### Tests
+
+```
+export PYTHONPATH=<src>:<src>/build/lcmtypes/python2.7:<src>/gen/python:<src>/third_party/skymarshal
+ctest --test-dir <src>/build -R caspar --output-on-failure
+for t in padding_lane solver backend_coverage tridiagonal; do for i in 1 2 3 4 5; do <src>/build/bin/tests/caspar_${t}_cuda_test; done; done
+ctest --test-dir <src>/build -j16 -E 'caspar_.*_cuda_test|typescript' --output-on-failure
+ctest --test-dir <src>/build -R typescript
+make lint     # from <src>
+```
+
+- Caspar ctest: 6/6 (four GPU tests, symengine and sympy symforce_caspar_codegen_test).
+- Four GPU binaries, 5 runs each: 20/20 pass, same counts every run: padding_lane 6/6 (1 case), solver 24/24 (5 cases), backend_coverage 302/302 (1 case), tridiagonal 140/140 (2 cases). Same as this platform at c665e5cc and gfx942 at 185ace12.
+- Full ctest: 207/210 in the parallel run (GPU binaries excluded, they ran above) plus typescript 2/2 serially: 213/216 total. The 3 failures are the known environmental ones: symengine/sympy_symforce_rust_codegen_test (`'rustfmt' is not installed for the toolchain '1.97.1-x86_64-unknown-linux-gnu'`) and symengine_symforce_docs_test (`Could not import extension nbsphinx (exception: No module named 'jsonschema')`). The 4 extra tests versus 209/212 at c665e5cc are upstream's new ones from the merge, all passing.
+- `make lint`: rc=0.
+
+### README HIP example
+
+`symforce/caspar/examples/kernel_example/gen_and_run.py` copied to `agent_space/kex/`, only `caslib.compile(out_dir)` -> `caslib.compile(out_dir, use_hip=True, hip_arch="gfx1100")`; run with the venv python, `CMAKE_PREFIX_PATH=<SDK>`, PYTHONPATH as above plus the image site-packages last (torch 2.16.0a0). The generated library configured with `CMAKE_HIP_ARCHITECTURES=gfx1100`, built the HIP Python module (including the conflicted `pybind_array_tools.cc` through its HIP branch), ran on the GPU and printed "Success!".
+
+### Gates
+
+- CUDA no-regression compile: not run here (no CUDA toolkit: `/opt/conda/envs/cuda-12.8` and `/usr/local/cuda` absent). Still owed at 185ace12 on the nvcc host, as the gfx942 record says.
+- `python3 utils/jargon.py --port symforce`: clean.
+- Documentation: `symforce/caspar/README.md` "AMD GPUs (ROCm/HIP)" unchanged by the merge; its example ran above.
+- Integrity: `git -C projects/symforce/src status --porcelain` empty.
+- Not rerun: the SumStore harness and the Windows host-compile oracle (the merge changed no device code in `memops.cuh`; the oracle was run by the porter at this head).
+
+Compared with this platform's record at c665e5cc: identical GPU test counts and warning counts; ctest grows by upstream's 4 new tests, all passing, with the same 3 environmental failures. No regression. This satisfies the wave32 gate at 185ace12.
+
+VALIDATION PASSED on linux-gfx1100 (Radeon Pro W7800) at 185ace12.
+
 ## Fix review PR draft (for jeff; do not open until the owed runs pass)
 
 Title: `Merge upstream main at f3745bc4 into the HIP port (for symforce#465)`

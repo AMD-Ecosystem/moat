@@ -206,3 +206,8 @@
 {"kind":"phase","ts":"2026-12-08T01:24:01Z","phase":"test","seconds":125.94,"exit":8,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi300c-20261207-170356-fix-symforce-merge/moat/agent_space/wt-symforce/projects/symforce/src/build -j16 -E caspar_.*_cuda_test|typescript --output-on-failure"}
 {"kind":"phase","ts":"2026-12-08T01:24:11Z","phase":"test","seconds":10.052,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi300c-20261207-170356-fix-symforce-merge/moat/agent_space/wt-symforce/projects/symforce/src/build -R typescript"}
 {"kind":"session","ts":"2026-12-08T01:26:33Z","epoch":1796693193.503024,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-08T01:35:42Z","epoch":1796693742.881702,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-08T01:39:21Z","phase":"compile","seconds":106.104,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-08T01:39:49Z","phase":"test","seconds":16.289,"exit":0,"cmd":"bash agent_space/gputests.sh"}
+{"kind":"phase","ts":"2026-12-08T01:42:09Z","phase":"test","seconds":132.891,"exit":0,"cmd":"bash agent_space/fulltests.sh"}
+{"kind":"session","ts":"2026-12-08T01:43:22Z","epoch":1796694202.43084,"event":"end","platform":"linux-gfx1100"}
