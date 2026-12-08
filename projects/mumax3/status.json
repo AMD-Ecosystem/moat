@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
   "adopted_at": "2026-06-04T04:24:21Z",
-  "updated_at": "2026-12-08T22:59:29Z",
+  "updated_at": "2026-12-08T22:59:43Z",
   "head_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
   "depends_on": [],
   "pr_url": "https://github.com/mumax/3/pull/400",
@@ -215,13 +215,8 @@
       }
     }
   },
-  "published_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",
-  "fix": {
-    "branch": "moat-fix-400",
-    "base_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",
-    "review_pr": "https://github.com/AMD-Ecosystem/mumax3/pull/1",
-    "opened_at": "2026-12-08T01:06:45Z"
-  },
+  "published_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
+  "fix": null,
   "porting_released": {
     "arch": "linux-gfx942",
     "since": "2026-12-08T01:14:55Z",
@@ -234,5 +229,6 @@
     "head_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
     "content_sha256": "a43afa5d2b4dbc404a5f520fac3f7f42e1ac67f30c17324a67a05d7a3eac609e",
     "review_pr": "https://github.com/AMD-Ecosystem/mumax3/pull/1"
-  }
+  },
+  "fix_merged_at": "2026-12-08T22:59:43Z"
 }
