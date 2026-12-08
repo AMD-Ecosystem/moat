@@ -834,3 +834,62 @@ What was checked independently:
 - Lesson "runtime compilation with the ROCm Python packages but no development package": consistent with the above (`_rocm_sdk_core/include` has no thrust, rocprim or hipcub; the bitcode path is as stated).
 
 No findings. **Approve.**
+
+## rocm[device] reproduce check (gfx942, 2026-12-07)
+
+Evidence for the draft TheRock issue (Finding 3); no state changed, no lock taken. Host gfx942 (MI300X), `HIP_VISIBLE_DEVICES=3`, every case under `ulimit -c 0` in its own new venv made with `<job venv>/bin/python -m venv <job venv>/<name>` (Python 3.11.17, pip 24.0, setuptools 79.0.1, nothing else), run with `env -i HOME=$HOME PATH=<venv>/bin:/usr/bin:/bin HIP_VISIBLE_DEVICES=3` from `/tmp`: `which offload-arch hipcc` finds nothing, `LD_LIBRARY_PATH` and `PYTHONPATH` unset. The host's fleet guard refuses a bare `python -m pip install` in a command line, so each command was spelled `<venv>/bin/python -m pip ...`; with that venv first on `PATH` it is the interpreter `python` resolves to, so it is the issue's command as written. sdist: `https://stable.repo.amd.com/rocm/core/whl-next/rocm/rocm-10.2.0.tar.gz`, sha256 `1ed367cf6fcaeb183ac2cb930605320c6486888881b7d523c998f521f328f027`.
+
+**(1) `--index-url`** (venv r1):
+
+```bash
+python -m pip install "rocm[device]==10.2.0" --index-url https://stable.repo.amd.com/rocm/whl-next/
+python -m pip list | grep -i device
+```
+
+Installs, rc 0. The isolated build gets its `setuptools>=70.2.0` from the AMD index itself (`setuptools-81.0.0-py3-none-any.whl` is the only setuptools there; confirmed with `pip wheel -v --index-url`: `Using cached https://stable.repo.amd.com/rocm/core/whl-next/setuptools/setuptools-81.0.0-py3-none-any.whl`), so no setuptools failure. Output:
+
+```
+Collecting rocm-sdk-device-gfx1010==10.2.0 (from rocm[device]==10.2.0)
+Successfully installed rocm-10.2.0 rocm-sdk-core-10.2.0 rocm-sdk-device-gfx1010-10.2.0 rocm-sdk-libraries-10.2.0
+rocm-sdk-device-gfx1010 10.2.0
+```
+
+**(2) `--extra-index-url`** (venv r2, `Looking in indexes: https://pypi.org/simple, https://stable.repo.amd.com/rocm/whl-next/`): identical result, rc 0, `rocm-sdk-device-gfx1010 10.2.0`; the build's setuptools came from PyPI (84.2.1).
+
+**(3) why discovery fails** (venv r3):
+
+```bash
+ROCM_SDK_VERBOSE=1 python -m pip wheel -v --no-deps --no-binary rocm rocm==10.2.0 --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+
+rc 0. In a fresh venv (the issue's case) there is no launcher at all; each of the three hooks prints:
+
+```
+  [rocm_sdk] offload-arch not found
+  Loaded rocm dist_info: version=10.2.0, suffix_nonce='', default_target_family='gfx1010', available_target_families=['gfx1010', ..., 'gfx942', 'gfx950'], ...
+  install_requires=['rocm-sdk-core==10.2.0']
+  extras_require={'libraries': ['rocm-sdk-libraries==10.2.0'], 'device': ['rocm-sdk-device-gfx1010==10.2.0'], ...
+```
+
+The same command (plus `--no-cache-dir`) in venv r2, which already has `rocm-sdk-core` and its `offload-arch` launcher, finds the launcher but it cannot import its package under build isolation; this is the message Finding 3 quoted:
+
+```
+  [rocm_sdk] offload-arch failed with return code 1
+  [rocm_sdk] output: Traceback (most recent call last):
+  ModuleNotFoundError: No module named 'rocm_sdk_core'
+  extras_require={... 'device': ['rocm-sdk-device-gfx1010==10.2.0'], ...
+```
+
+Source (sdist): `_dist_info.py:189-242` `discover_current_target_family()` prepends `sysconfig.get_path("scripts")` to PATH, runs `offload-arch`, and returns None on `FileNotFoundError` or `CalledProcessError`; `determine_target_family()` (:250-271) then takes `DEFAULT_TARGET_FAMILY`, which :385 sets to `"DEFAULT"` and :469 reassigns to `'gfx1010'`. New detail: `setup.py:50` calls `determine_target_family()` unguarded (`TARGET_FAMILY = dist_info.determine_target_family()`), and the result is cached, so the `try: determine_target_family() except Exception: EXTRAS_REQUIRE.pop("device")` at `setup.py:73-78` can never take its except branch: a failure would already have raised at :50, and a success (including the gfx1010 fallback) is returned from the cache.
+
+**Outside the isolated build discovery works**: `offload-arch` from venv r2 (`rocm-sdk-core` installed normally, launcher `#!<venv>/bin/python`) prints `gfx942` eight times (one per agent; `HIP_VISIBLE_DEVICES` does not limit it), rc 0.
+
+**(4) `ROCM_SDK_TARGET_FAMILY`** with the command of (2). `AVAILABLE_TARGET_FAMILIES` in the 10.2.0 sdist (`_dist_info.py:470-494`): `gfx1010 gfx1011 gfx1012 gfx1030 gfx1031 gfx1032 gfx1033 gfx1034 gfx1035 gfx1036 gfx1100 gfx1101 gfx1102 gfx1103 gfx1150 gfx1151 gfx1152 gfx1153 gfx1200 gfx1201 gfx1250 gfx908 gfx90a gfx942 gfx950`; no family names such as `gfx94X-dcgpu`.
+
+- `ROCM_SDK_TARGET_FAMILY=gfx942 python -m pip install --no-cache-dir "rocm[device]==10.2.0" --extra-index-url ...` (venv r4a): rc 0, `Collecting rocm-sdk-device-gfx942==10.2.0`, `pip list` -> `rocm-sdk-device-gfx942 10.2.0` (2051 MB wheel). The name that works is the bare ISA, `gfx942`.
+- `ROCM_SDK_TARGET_FAMILY=gfx94X-dcgpu` (venv r4c): the build fails, rc 1, at `setup.py:50`: `ValueError: Requested ROCM_SDK_TARGET_FAMILY=gfx94X-dcgpu is not available in the distribution (available: gfx1010, ..., gfx942, gfx950)`.
+- **Cache trap**: the same `gfx942` command **without** `--no-cache-dir` (venv r4b), after cases (1)-(3) had run, prints `Using cached rocm-10.2.0-py3-none-any.whl` and installs `rocm-sdk-device-gfx1010 10.2.0`. pip 24.0 caches the wheel it built from the sdist (`Stored in directory: ~/.cache/pip/wheels/6a/42/45/...`) and reuses it regardless of the environment, so the env-var workaround only takes effect on a cold cache or with `--no-cache-dir`; a user who first hit the bug and retries with the variable still gets gfx1010. `rocm[device-gfx942]` does not depend on the build and is immune.
+
+**(5) newest sdist**: the index's `rocm/` page lists only `rocm-10.0.0.tar.gz`, `rocm-10.1.0.tar.gz` and `rocm-10.2.0.tar.gz`, so 10.2.0 is the newest and (2) is already that check.
+
+Corrections for the draft TheRock issue (not applied to the draft above; jeff's call): (a) for the reproduce command as written (fresh venv) the verbose cause is `offload-arch not found`, and `ModuleNotFoundError: No module named 'rocm_sdk_core'` only when `rocm-sdk-core` is already in the environment; the draft should name both. (b) Add that `setup.py:50` evaluates `determine_target_family()` unguarded before the drop logic, so that guard is dead code. (c) Workarounds: `rocm[device-gfx942]`, or `ROCM_SDK_TARGET_FAMILY=gfx942` together with `--no-cache-dir` (or a cold pip cache). (d) The reproduce command works as written with both `--index-url` and `--extra-index-url`; its output line to quote is `rocm-sdk-device-gfx1010 10.2.0`.
