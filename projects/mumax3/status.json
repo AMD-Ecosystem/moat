@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
   "adopted_at": "2026-06-04T04:24:21Z",
-  "updated_at": "2026-08-07T07:05:20Z",
+  "updated_at": "2026-12-08T01:06:45Z",
   "head_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",
   "depends_on": [],
   "pr_url": "https://github.com/mumax/3/pull/400",
@@ -142,5 +142,11 @@
       }
     }
   },
-  "published_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28"
+  "published_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",
+  "fix": {
+    "branch": "moat-fix-400",
+    "base_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",
+    "review_pr": null,
+    "opened_at": "2026-12-08T01:06:45Z"
+  }
 }
