@@ -89,3 +89,10 @@
 {"kind":"session","ts":"2026-12-07T21:39:57Z","epoch":1796679597.091501,"event":"end","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-07T22:06:32Z","epoch":1796681192.763799,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-07T22:08:17Z","epoch":1796681297.492249,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-08T23:04:33Z","epoch":1796771073.737167,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-08T23:11:04Z","phase":"compile","seconds":88.936,"exit":1,"cmd":"powershell -NoProfile -ExecutionPolicy Bypass -File D:\\Develop\\moat\\agent_space\\mx3_win_build.ps1"}
+{"kind":"phase","ts":"2026-12-08T23:12:20Z","phase":"test","seconds":0.487,"exit":1,"cmd":"powershell -NoProfile -File D:\\Develop\\mx3\\gate\\run.ps1 standardproblem4"}
+{"kind":"phase","ts":"2026-12-08T23:12:40Z","phase":"test","seconds":15.188,"exit":0,"cmd":"powershell -NoProfile -ExecutionPolicy Bypass -File D:\\Develop\\mx3\\gate\\run.ps1 standardproblem4"}
+{"kind":"phase","ts":"2026-12-08T23:12:55Z","phase":"test","seconds":3.917,"exit":0,"cmd":"powershell -NoProfile -ExecutionPolicy Bypass -File D:\\Develop\\mx3\\gate\\run.ps1 rk4temperature"}
+{"kind":"phase","ts":"2026-12-08T23:13:06Z","phase":"test","seconds":10.531,"exit":0,"cmd":"powershell -NoProfile -ExecutionPolicy Bypass -File D:\\Develop\\mx3\\gate\\run.ps1 standardproblem5"}
+{"kind":"session","ts":"2026-12-08T23:13:41Z","epoch":1796771621.453563,"event":"end","platform":"windows-gfx1151"}

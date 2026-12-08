@@ -666,3 +666,40 @@ Filed 2026-12-07 for the license-texts ruling: https://github.com/ROCm/TheRock/i
 AMD's open-source office answered jeff's 2026-12-04 license review request for the binary release (GPL-3.0 mumax3 with the bundled ROCm runtime): fine to proceed, provided mumax3 depends on the ROCm libraries and not the other way around, since putting them in one archive adds no reciprocal obligation (their analogy: a GIMP download that includes an MSVC runtime component); the obligations run from mumax3 to the libraries. That is the case (mumax3 loads the HIP runtime, hipFFT, hipRAND and their dependencies; nothing in ROCm depends on mumax3), so the publishing hold from decision 9 (2026-12-04) lifts once jeff confirms it to them. The LGPL source question for the bundled elfutils and numactl libraries goes to the office in the same reply.
 
 Open-source office, 2026-12-07 (answer to the LGPL follow-up on elfutils and numactl): the corresponding-source concern was "too paranoid"; getting TheRock to include the licenses is the right thing. The archive ships the texts from data/rocm-licenses as built; no source archive or written offer is needed. License questions for this archive are closed.
+
+## Validation 2026-12-08 (windows-gfx1151, validator): GPU gate passes; the Windows release script fails on the documented command
+
+Head `e397193a` (`release/3.12.amd0`), src checked out there, tracked tree clean. Host: Windows 11, AMD Radeon 8060S (gfx1151, wave32), Go 1.24.5 (`GOTOOLCHAIN=local`), Strawberry MinGW gcc/gendef/dlltool/objdump, ROCm 10.2.0 from `https://stable.repo.amd.com/rocm/whl-next/` (`pip install "rocm[libraries,devel,device-all]==10.2.0"` into a venv under `D:/Develop/mx3/sdk102venv`; `.info/version` 10.2.0, HIP 7.17, `the_rock_commit` `9a27442c51d1857d642a0990bdd5de19a55226aa`, so `data/rocm-licenses/therock-9a27442c51d1/` applies). Verdict: validation-failed (plain), for a packaging defect; the GPU runs below passed.
+
+### Build with the documented command
+
+```
+cd deploy && .\deploy_windows_hip.ps1        # PATH: venv Scripts (rocm-sdk), Go, MinGW; GOBIN outside the clone
+```
+
+- Compile and DLL bundling succeeded: `go install -tags hip` exit 0; `bin\` holds mumax3.exe, mumax3-convert.exe, mumax3-server.exe, amd_comgr.dll (127 MB), amdhip64_7.dll, hipfft.dll, hiprand.dll, hiprtc0717.dll, hiprtc-builtins0717.dll, rocfft.dll, rocfft_rtc_helper.exe, rocm_kpack.dll, rocrand.dll; `.kpack\` 44 files, 22 archs (gfx908 gfx90a gfx1010-1012 gfx1030-1036 gfx1100-1103 gfx1150-1153 gfx1200 gfx1201; the Windows SDK has no gfx942/950/1250). The missing-import check passed.
+- **The script then aborts, no zip is produced** (defect 1): the Windows 10.2.0 SDK ships `share/doc` folders only for amd_comgr, hipfft, hiprand, rocfft, rocm-core, rocrand (plus others not bundled); there is no `hip`, `rocr`, `rocprofiler-register` folder (three warnings, fine) and **no `share/doc/NOTICES.txt`**, so the unconditional `Copy-Item "$ROCM/share/doc/NOTICES.txt"` at `deploy_windows_hip.ps1:148` throws `PathNotFound` under `$ErrorActionPreference = "Stop"` before `Compress-Archive`. The Linux script is conditional on it; the Windows one needs the same guard.
+- **The Windows script has no `ROCM_EXTRA_LICENSES` input at all** (defect 2; `grep EXTRA_LIC deploy/deploy_windows_hip.ps1` empty; only the Linux script got it in the 2026-12-07 rounds, which said the Windows round would follow). The only bundled library without an SDK license folder on Windows is `rocm_kpack.dll`: no `rocm_sysdeps` DLL is bundled (the SDK's `lib/rocm_sysdeps/bin` holds rocm_sysdeps_va.dll, rocm_sysdeps_va_win32.dll, vaon12_drv_video.dll, none imported by the exe or the bundled DLLs), so MANIFEST finding 3's VA libraries do not apply to this archive. Mapping of bundled files to license folders: amd_comgr.dll amd_comgr, amdhip64_7.dll and hiprtc*.dll hip (absent from the SDK, so no hip folder), hipfft hipfft, hiprand hiprand, rocfft + rocfft_rtc_helper rocfft, rocrand rocrand, rocm_kpack rocm_kpack (only from our extra texts).
+
+### Stand-in archive (hand-finished, for the gate only)
+
+The build folder `deploy/build/mumax3.12+rocm10.2.amd0_windows/` was completed by hand with `licenses/rocm_kpack/` copied from `data/rocm-licenses/therock-9a27442c51d1/rocm_kpack` and zipped as the script's last line does (`Compress-Archive -Path <folder>/*`; the `.kpack` folder is included). This is NOT the script's output, so it is not a release candidate.
+
+- `D:\Develop\mx3\mumax3.12+rocm10.2.amd0_windows.zip`, 168,585,092 bytes, sha256 `b948da33065a14e25cc9fb7ddcf4478e936cca301c1726df69cf5acc84871697`. Contents `bin\`, `.kpack\` (44), `licenses\` (amd_comgr hipfft hiprand rocfft rocm-core rocm_kpack rocrand), `LICENSE`. No NOTICES.txt, no hip/rocr/rocprofiler-register folders (the SDK lacks them).
+
+### Driver-only gate (extract of the stand-in archive)
+
+Expanded into a fresh directory; each run in a fresh PowerShell with `PATH=C:\Windows\System32;C:\Windows` only (no ROCm SDK, no Go, no MinGW on PATH; no ROCM_PATH/HIP_PATH), `ROCM_KPACK_DEBUG=1`, working copies of the project's `test/` scripts, `<extract>\bin\mumax3.exe -paranoid=false -cache= -http= <script>.mx3`, one process at a time.
+
+- Boot: `mumax 3.12 [windows_amd64 go1.24.5(gc) HIP-7.17]`, `commit hash: e397193`, `AMD Radeon(TM) 8060S Graphics, HIP Driver 7.17, arch=gfx1151, using generic amdgcnspirv image`.
+- standardproblem4: exit 0, all expectations OK, 14.7 s; first block (0.96696639, 0.12527956, 0), final m = (-0.98461187, 0.12604561, 0.04326905). Linux gfx90a record: (-0.98461181, 0.12604637, 0.04326890); gfx1100: (-0.98461193, 0.12604560, 0.04326905).
+- standardproblem5: exit 0, 3/3 OK, 10.0 s; (-0.23488352, -0.09453281, 0.02296199); Linux (-0.23488347, -0.09453282, 0.02296200).
+- rk4temperature (hipRAND): exit 0, 3/3 OK, 3.4 s; m = (-0.00099450, 0.00087325, 0.83649778).
+- `ROCM_KPACK_DEBUG=1`: rocrand.dll's kernel loaded from `D:\Develop\mx3\gate\ex\.kpack\rand_lib_gfx1151.kpack` (3,594,304 bytes) via the pattern `..\.kpack\rand_lib_@GFXARCH@.kpack` relative to `bin\`; the `bin\.kpack` and generic-gfx11 candidates were "not found", as expected.
+- `-cache ""` loses its empty argument through PowerShell (the first sp4 run took `-http` as the cache path, harmless: a kernel-cache warning); later runs use `-cache= -http=`.
+- Not run: the full 181-script suite and `go test` on this host (laptop safety; the Linux records cover them at the same compiled tree, `deploy/` is the only delta since `4190e7f2`).
+
+### Verdict and what is owed
+
+- Compiled tree identical in effect to what linux-gfx90a and linux-gfx1100 validated; the Windows GPU gate passes with driver-only PATH. Plain `validation-failed` because the documented Windows release command does not produce the archive (defect 1) and lacks the extra-licenses input the ruling requires (defect 2). Porter: (1) guard the NOTICES.txt copy; (2) add `ROCM_EXTRA_LICENSES` with the Linux rule (ROCm root's `share/doc/<name>` or `lib/rocm_sysdeps/share/doc/<name>` wins, else the input folder, never overwrite a name already in `licenses/`), README sentence for Windows; (3) the release build needs the eight-folder staging or `tools/` moved (jeff's open question). Then a Windows rerun of the build and the gate (about 15 minutes; the SDK venv and Go are already in place at `D:/Develop/mx3`).
+- CUDA gate: not run (no Linux CUDA toolkit here).

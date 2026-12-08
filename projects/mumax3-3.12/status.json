@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-07T22:13:57Z",
+  "updated_at": "2026-12-08T23:13:40Z",
   "head_sha": "e397193ae339df1901f0167b4627d49467a1a669",
   "depends_on": [],
   "waivers": {},
@@ -17,10 +17,10 @@
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": null,
-      "failed_sha": null,
+      "failed_sha": "e397193ae339df1901f0167b4627d49467a1a669",
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-04T06:28:56Z",
+      "updated_at": "2026-12-08T23:13:40Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -34,7 +34,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "intake"
+      "last_agent": "intake",
+      "state": "validation-failed"
     },
     "linux-gfx1100": {
       "blocked": false,
