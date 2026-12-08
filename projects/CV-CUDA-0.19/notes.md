@@ -425,6 +425,27 @@ CVCUDA_BUILD_JOBS=8 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh relea
 cvcuda_test_cuda_architecture_policy   # 14 tests OK
 cvcuda_test_package_config             # 2 tests OK
 nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e), 0 failed
+## Validation 2026-12-08 (linux-gfx90a, port-ready, head `23363732` on release/0.19.0.amd0)
+
+RESULT: **completed** at `233637329687a368048bff535f5f3ea491684f04`. Every `run_tests.sh` binary and the Python suite (build tree, real runner) pass apart from the known copy-race families (CVCUDA/CV-CUDA#309), the GammaContrast case and the documented cudatools residuals. The installed release wheel passes the full Python suite from outside the tree in plain import order with the cupy-14.2 release wheel. Same shape as the development line's gfx90a record at `f5b1b521` and this line's gfx942 records.
+
+Host: MI250X (gfx90a, wave64), `HIP_VISIBLE_DEVICES=3` (dispatcher pin; `amd-smi process` idle on every GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: TheRock pip SDK 10.2.0 in the job venv over the image's 10.1 (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel,device-gfx90a]==10.2.0"`, `rocm-sdk init`; leftover 10.1 device packages of other targets warn, unused), `ROCM_PATH=$(rocm-sdk path --root)`, `$ROCM_PATH/bin` on PATH. Fresh fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA-0.19/src`, detached at `23363732`. googletest v1.14.0 into `<job>/deps/prefix`; `nanobind==3.0.1 numpy==2.4.6 patchelf auditwheel build wheel` in the job venv; Python 3.12 for the second wheel ABI from a `uv venv -p /usr/bin/python3.12` under `$FLEET_VENV/pyenvs/build-3.12` (nanobind 3.0.1, numpy), exposed as a `python3.12` wrapper script in `<job>/pybin`. All Python and CMake commands with `PYTHONPATH` unset (fleet trap above).
+
+### Build (documented ROCm command, one tree for tests and the wheel)
+```
+CVCUDA_BUILD_JOBS=128 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" -DPYTHON_VERSIONS="3.11;3.12"
+# rc=0, 415/415; gcc-14 (build.sh default), HIP compiler Clang 24.0.0 from the SDK, "ROCm wheel: ROCm 10.2"
+# -> build-rel/python3/repaired_wheels/cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-cp311.cp312-cp311.cp312-manylinux_2_38_x86_64.whl
+#    17,753,087 bytes, sha256 cda9291e85e65e18f4e9545a78bbce835b308a044ddf04fd6edd043921e97452 (job-local, gfx90a only, not a release asset)
+```
+`BUILD_TESTS` at its default ON builds every C++ test and the Python test runner in the same tree.
+
+### C++ (every `run_tests.sh` binary, each `utils/timeit.sh CV-CUDA-0.19 test -- env NVCV_LEAK_DETECTION=abort <job>/build-rel/bin/<t>`)
+```
+cvcuda_test_cuda_architecture_policy   # Ran 14 tests, OK
+cvcuda_test_package_config             # Ran 2 tests, OK ($ROCM_PATH/bin on PATH)
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e, the test's own), 0 failed
 nvcv_test_types_system_version_commit  # 1/1 passed
 nvcv_test_types_unit                   # 700/700 passed
 nvcv_test_cudatools_system             # 1188 run: 1180 passed, 8 failed (documented residuals)
@@ -472,3 +493,56 @@ In all three orders the process maps exactly one `libamdhip64.so.7`, `libhiprtc.
 - Jargon: `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`.
 - Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" with the wheel build and install lines; the build above used it as written (plus the googletest prefix).
 - Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `23363732`.
+cvcuda_test_system                     # 7967 run: 7932 passed, 18 skipped, 17 failed, 612 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs), + 1/1
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- The last four binaries need `LD_LIBRARY_PATH=$ROCM_PATH/lib` with the pip SDK (first attempt without it: exit 127, `librocprofiler-sdk-roctx.so.1: cannot open shared object file`; their RUNPATH carries only the SDK's clang runtime dirs, while the nvcv binaries carry `_rocm_sdk_devel/lib`). The development line's records set it for every binary; the recorded runs above are with it. Environment, not the port.
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,11,12,17}.correct_shift` (copy-race fixture, CVCUDA/CV-CUDA#309) and `TypeTraitsMakeTypeVectorTest/3`, the development line's families.
+- cvcuda_test_system: the 17 failures are all copy-race members or the GammaContrast case, and every name appears in the development line's gfx90a list at `f5b1b521`: `OpColorTwistPlanarVarShape/{0,1,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,86eb4c90,8ba5f8fc,b42abf91,bed91630}`. 18 skips = the development line's 18 on gfx90a (gfx90a has image support, so no `cuda_array_rejected_by_image_container` skips as on gfx942). OSD/BndBox/BoxBlur tests (case-insensitive name match): 135 run, 135 OK. No crash, hang or NaN.
+
+### Python, build tree (real runner)
+```
+utils/timeit.sh CV-CUDA-0.19 test -- env -u PYTHONPATH -u LD_LIBRARY_PATH bash <job>/build-rel/bin/run_tests.sh cvcuda,python
+    # cvcuda_test_python, python3.11: 13365 passed, 450 skipped, 0 failed, 248 s; HIPRTC_ERROR_COMPILATION: 0
+```
+CuPy in the job venv: the cupy-14.2 release wheel `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl` (staged fleet copy), plus `pytest==9.1.1 pillow==12.3.0 typing-extensions cuda-python==12.9.4 'scipy>=1.15,<1.17'`. The runner also probes `python3.12`, which (the build-only venv) has no CuPy, so it ran 3.11 only; 3.12 is covered by the installed-wheel run below. NVTX marker test skipped by the runner (no probe under HIP). Skips: torch/torchvision absent, free-threaded ABI, two-GPU cases.
+
+### Installed release wheel, clean venv, from outside the tree
+Venv exactly as the installation guide says: `uv venv --seed -p /usr/bin/python3.12 $FLEET_VENV/pyenvs/test-3.12`, then
+```
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx90a]==10.2.*"   # rocm, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-gfx90a 10.2.0
+python -m pip install <job>/build-rel/python3/repaired_wheels/cvcuda_rocm10_2-*.whl                                       # cvcuda-rocm10.2 0.19.0+rocm10.2.amd0
+```
+Test-only additions: the cupy-14.2 release wheel `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl` (with `rocm[libraries,device-gfx90a]==10.2.*`, already satisfied), `tests/requirements.tests.common.txt` (pytest 9.1.1, pillow 12.3.0), `cuda-python==12.9.4`. No `rocm[devel]`, no source-built CuPy. Environment for every run: `env -i HOME PATH=$T/bin:/usr/local/bin:/usr/bin:/bin VIRTUAL_ENV=$T HIP_VISIBLE_DEVICES=3` (a clean activated shell: no `LD_LIBRARY_PATH`, no `PYTHONPATH`, none of the image's ROCm 10.1 on PATH). `cvcuda.__file__` and `cupy.__file__` resolve to the venv's site-packages.
+
+Smoke: dist `0.19.0+rocm10.2.amd0`, `cvcuda.__version__` `0.19.0`, `cvcuda.flip` of a CuPy array equals the NumPy-style flip, `__dlpack_device__()` = `(10, 0)`, `osd`/`bndbox`/`boxblur` present.
+
+Full suite, tests copied out of the tree to `<job>/wheeltest/python`, plain order (no CuPy-first import):
+```
+utils/timeit.sh CV-CUDA-0.19 test -- env -i ... CVCUDA_VERSION=0.19.0 NVCV_LEAK_DETECTION=abort \
+  bash -c "cd <job>/wheeltest && python -X faulthandler -m pytest -q -rfE -p no:cacheprovider python --ignore=python/test_nvtx_markers.py"
+    # 13357 passed, 458 skipped, 0 failed, 241 s, rc=0; HIPRTC_ERROR_COMPILATION: 0 (repeat with -rs: same counts, 202 s)
+python -m pytest -q <src>/tests/cvcuda/python/test_samples_common.py     # same venv, cwd /tmp: 8 passed
+```
+The 8 extra skips are all `test_samples_common.py` ("common.py" / "interoperability/pynvvideocodec_interop.py is not available in this test installation"): it loads the source tree's `samples/*.py` with a mocked `cvcuda`, so an out-of-tree copy of the tests has none. Run in place against the same venv they pass, so 13357 + 8 = 13365 passed and 450 skipped, the build tree's result exactly. Remaining skips: torch 261, free-threaded ABI 123, torchvision 45, two-GPU cases 21.
+
+### J2 evidence (cvcuda before CuPy, cupy-14.2 release wheel)
+Probe `agent_space/j2_probe.py`: each case in a fresh interpreter with an empty `CUPY_CACHE_DIR` and a kernel body unique to the run, so the `ElementwiseKernel` really compiles through hiprtc; it checks the result and lists the `libamdhip64`/`libhiprtc` mappings in `/proc/self/maps`.
+```
+# installed-wheel venv (test-3.12: rocm-sdk-core/libraries/device-gfx90a only)
+cupy-only          PASS  HIPRTC_ERROR_COMPILATION=False
+cvcuda-first       PASS  HIPRTC_ERROR_COMPILATION=False
+cupy-then-cvcuda   PASS  HIPRTC_ERROR_COMPILATION=False
+#   every case maps one runtime: _rocm_sdk_core/lib/libamdhip64.so.7 and _rocm_sdk_core/lib/libhiprtc.so.7
+# job venv (python3.11, rocm-sdk-devel 10.2.0 also installed, build-tree cvcuda on PYTHONPATH): same three PASS, same core-path mappings
+```
+Result: **with the cupy-14.2 release wheel, importing cvcuda first does not break CuPy's runtime compilation on gfx90a.** No `HIPRTC_ERROR_COMPILATION` in the probe, in the installed-wheel suite (plain order), or in the build-tree suite. The release CuPy loads the HIP runtime and hiprtc from `_rocm_sdk_core`, the same path the cvcuda preload uses, so there is no core/devel split for hiprtc's header lookup, even with `rocm-sdk-devel` present. J2's failure (1073 `HIPRTC_ERROR_COMPILATION` in plain order on gfx942) is specific to a source-built CuPy that links the runtime through `_rocm_sdk_devel`. This bears on J2's options and on the Test Plan of `76e584c0` (plain-order `pytest` works with the release CuPy); still jeff's call, not decided here.
+
+### Other gates
+- CUDA no-regression: not rerun. The nvcc pass at `b0ee10e7` still covers the CUDA path; `b0ee10e7..23363732` is docs-only (`python/README.rocm.md.in`, `installation.rst`).
+- Jargon: `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" documents the build, the wheel build and the wheel install (used verbatim above, `gfx90a` for the target).
+- Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `23363732`.
+
+State: linux-gfx90a -> `completed` at `23363732`.
