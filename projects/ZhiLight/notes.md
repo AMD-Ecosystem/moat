@@ -657,6 +657,62 @@ Verdict: `set-state ZhiLight linux-gfx950 validation-failed` (plain: the GPU run
 
 Other platforms: `moatlib.py classify ZhiLight 1b7a1c9 6173bd4` -> `class=mixed arch_independent=False` (random_util.cu rename-only; quant_reduce_kernel.cu mixed). source-class is refused, and binary-equiv cannot hold because the HIP device code of the quant kernels changed on purpose (float -> T). No carry-forward was attempted. OWED at 6173bd4: linux-gfx90a (wave64 gate) and linux-gfx1100 (wave32 gate, and run the quant probe with `--offload-arch=gfx1100`). Windows is waived.
 
+## Validation 2026-12-08 (linux-gfx1100, validator): fix-round head 6173bd4c
+
+Platform: linux-gfx1100, AMD Radeon Pro W7800 48GB (gfx1100), warpSize 32, GPU 0 pinned with `ROCR_VISIBLE_DEVICES=0` (HIP_VISIBLE_DEVICES unset; GPU 3 was busy), `ulimit -c 0`, one GPU process at a time. Full revalidation: the delta 1b7a1c9..6173bd4 classifies `mixed` (quant_reduce_kernel.cu changes HIP device code on purpose), so no carry-forward.
+
+Toolchain differs from this platform's 2026-06-02 run (/opt/rocm 7.2.1, ROCm torch 2.13, Python 3.12): the host image now has no /opt/rocm, so this run used the same recipe as the gfx950 fix-round validation: TheRock ROCm 10.1.0 SDK from the base env (`rocm-sdk version` 10.1.0), ROCm torch 2.16.0a0+git6c3af02 (HIP 7.16.26385), Python 3.11. transformers 4.46.3 + tokenizers 0.20.3, huggingface_hub 0.36.2, safetensors, regex, fsspec installed `--no-deps --target $FLEET_VENV/rocm-extra`.
+
+### Build (fresh clone, fresh build dir)
+
+```
+GIT_LFS_SKIP_SMUDGE=1 git clone --branch moat-fix-81 https://github.com/AMD-Ecosystem/ZhiLight.git projects/ZhiLight/src
+# HEAD 6173bd4c742901616fe171eaffeff02424e4016f; lfs pre-push moved to .git/hooks/pre-push.lfs-orig; moatlib.py protect-fork ZhiLight -> installed; git lfs pull
+R=$(/opt/python-3.11-venv/bin/rocm-sdk path --root)
+export ROCM_PATH=$R HIP_PATH=$R PATH=$R/bin:/opt/python-3.11-venv/bin:$PATH CPLUS_INCLUDE_PATH=$R/include/rccl:$R/include
+HIPCXX=$R/lib/llvm/bin/clang++ ZHILIGHT_USE_HIP=1 ENABLE_NCCL_TP=on TESTING=1 cmake -S projects/ZhiLight/src -B agent_space/zhilight-build-gfx1100-6173 -GNinja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_HIP_PLATFORM=amd \
+  -DCMAKE_PREFIX_PATH=$R -DCMAKE_BUILD_TYPE=Release -DWITH_TESTING=ON \
+  -DPYTHON_EXECUTABLE=/opt/python-3.11-venv/bin/python3 -DPython_EXECUTABLE=/opt/python-3.11-venv/bin/python3
+utils/timeit.sh ZhiLight compile -- cmake --build agent_space/zhilight-build-gfx1100-6173 --target C internals_ -j 32
+# [84/84], rc=0, 36.5s
+llvm-objdump --offloading <C.so / internals_.so> | grep -o 'amdhsa--gfx[0-9a-z]*' | sort | uniq -c
+# 32 / 26 entries, all amdhsa--gfx1100
+```
+
+### 12-file kernel test set
+
+```
+ln -sf <build>/C.cpython-311-x86_64-linux-gnu.so <build>/tests/py_export_internal/internals_.cpython-311-x86_64-linux-gnu.so projects/ZhiLight/src/zhilight/
+export ROCR_VISIBLE_DEVICES=0
+utils/timeit.sh ZhiLight test -- bash -c "cd projects/ZhiLight/src && PYTHONPATH=.:$FLEET_VENV/rocm-extra /opt/python-3.11-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_softmax.py tests/test_attn_softmax.py tests/test_rotary_embedding.py tests/test_feedforward.py tests/test_linear.py tests/test_embedding.py tests/test_arthmetic.py tests/test_concat_tensor.py tests/test_index_along_dim.py tests/test_log_prob.py tests/test_attention.py tests/test_lazy_loader.py"
+# run 1: 77 passed in 4.48s
+# run 2: 77 passed in 3.89s
+```
+
+Matches this platform's 2026-06-02 count (77 passed, deterministic). The 15 cases that fail on linux-gfx950 (test_linear/test_feedforward at 8-4-SIZE0, 8 test_attention cases) all pass here under the same ROCm 10.1.0 SDK, so the `zhilight-gfx950-hipblaslt-gemm` failure is specific to gfx950, not to ROCm 10.1 or the port's HIP GEMM path in general.
+
+### Quant probe (notes-fix81-scripts.md, `--offload-arch=gfx1100`)
+
+```
+python3 extract.py projects/ZhiLight/src/src/nn/quant/int8/quant_reduce_kernel.cu <dir>/kernels.inc
+hipcc -O3 --offload-arch=gfx1100 -ffp-contract=on -DUSE_HIP=1 -DUSE_ROCM=1 -I<src>/hip_compat -include <src>/hip_compat/zhilight_cuda_to_hip.h \
+  -I<src>/3rd/bmengine/bmengine/include -I<dir> <dir>/probe.hip -o probe
+ROCR_VISIBLE_DEVICES=0 ./probe
+```
+
+- 6173bd4: quant_group_32 FP16/BF16 at M=32/256/8224: 0 q mismatches, 0 scale-bit mismatches. dequant_sum_quant_g32 FP16/BF16 at WS=2/4/8, M=257: 0/0 in every config. Fixture q=64, scale 0.00787353515625, reconstructed 0.50390625 (the CUDA base result). quant_group_32_v2: q 0 mismatches, scales mismatch 32/32, 256/256, 8224/8224 (the uncalled upstream kernel's scale writeback, same as on gfx950). The probe prints its overall FAIL only because of `_v2`.
+- 1b7a1c9 kernels, same probe and GPU: quant_group_32 0/0 (on wave32 the float max of a T-rounded input matches the T max for these inputs); dequant_sum_quant_g32 q mismatches 66/482/77/457/63/499 and scale-bit mismatches 75/56/65/78/72/64 (half/bf16 at WS=2/4/8); fixture q=63, reconstructed 0.4960327148. So on wave32 too this round is what makes HIP match the CUDA base.
+- Probe pitfall: `probe.hip` includes `"kernels.inc"` with quotes, so the copy next to `probe.hip` wins over `-I<dir>`. To probe another commit's kernels, put a copy of `probe.hip` in that commit's directory (a first contrast run here silently tested the 6173bd4 kernels).
+
+### Gates and integrity
+
+- CUDA gate: already recorded at 6173bd4 (fix-round section); not rerun.
+- Jargon: `python3 utils/jargon.py --port ZhiLight` clean (after `git -C projects/ZhiLight/src fetch origin main:main`; a single-branch clone otherwise reports "cannot resolve main..moat-fix-81"). Docs unchanged this round.
+- Fork tree: `.so` symlinks removed, `git -C projects/ZhiLight/src status --porcelain` empty, HEAD 6173bd4c742901616fe171eaffeff02424e4016f. No fork commits or pushes.
+
+Verdict: `set-state ZhiLight linux-gfx1100 completed` (wave32 gate at 6173bd4). Still owed for the round: linux-gfx90a (wave64), and the person's ruling on linux-gfx950. The "Still owed" list in the fix review PR draft below predates this entry.
+
 ## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
 
 Title: `Fix round for zhihu/ZhiLight#81: CUDA build and int8 quant reduction`

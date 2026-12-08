@@ -7,7 +7,7 @@
   "priority": 5.095,
   "ext_type": "cmake",
   "adopted_at": "2026-05-30T00:46:50Z",
-  "updated_at": "2026-12-08T01:28:28Z",
+  "updated_at": "2026-12-08T01:39:06Z",
   "head_sha": "6173bd4c742901616fe171eaffeff02424e4016f",
   "pr_url": "https://github.com/zhihu/ZhiLight/pull/81",
   "pr_number": 81,
@@ -59,10 +59,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3",
+      "validated_sha": "6173bd4c742901616fe171eaffeff02424e4016f",
       "started_at": "2026-06-02T03:00:00Z",
-      "completed_at": "2026-06-23T22:35:46Z",
-      "updated_at": "2026-06-23T22:35:46Z",
+      "completed_at": "2026-12-08T01:39:06Z",
+      "updated_at": "2026-12-08T01:39:06Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -77,12 +77,9 @@
         "last_session_at": "2026-06-02T03:05:05Z"
       },
       "last_agent": "validator",
-      "carry_forward": {
-        "to": "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3",
-        "method": "source-class",
-        "detail": "gfx90a pin removal in bundled bmengine; CMake default-path change, build byte-identical for explicit -D, no GPU re-run",
-        "at": "2026-06-23T22:35:46Z"
-      }
+      "validated_prior": [
+        "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3"
+      ]
     },
     "windows-gfx1101": {
       "state": "validation-failed",
