@@ -823,3 +823,86 @@ Observation, not a finding: an isolated pip build (`pip wheel .` or `pip install
 1. Wheel dependencies: `cumm-rocm102`'s metadata has no ROCm requirement, so `pip install cumm-rocm102` alone gives an import that cannot load the HIP runtime. Recommendation: add `Requires-Dist: rocm[libraries]==<major>.<minor>.*`, stamped at build time with the name, so the wheel pulls the runtime it was built against; decide with the wheel venue.
 2. gfx1251: the 10.2 compiler accepts it and emits the same 16x16x32 WMMA, but cumm (like rocWMMA 10.2) gives it SIMT only. Recommendation: leave it out until rocWMMA or TheRock ships gfx1251, since nothing can validate it now.
 3. Still unruled from round 2: the upstream dense-iterator defect (dense Optimized iterators correct only for size-preserving convolutions). Recommendation: file it upstream after the port's PR is open, as a person's GitHub write.
+
+## Porter round 4 -- 2026-12-08, linux-gfx1100 (fleet job, headless)
+
+Ordered by Jeff Daily to fix findings 1-6 of "Review 2026-12-08"; questions 1-3 of that review (wheel `rocm[libraries]` dependency, gfx1251, upstream dense-iterator issue) were left alone for Jeff. moatlib accepted `set-state cumm linux-gfx1100 porting` straight from `changes-requested` (lock taken 2026-12-08T01:49:44Z). Host: Radeon Pro W7800 48GB (gfx1100), pinned by the dispatcher with `HIP_VISIBLE_DEVICES=3` (another container was loading GPU 2). Fork `moat-port` aa481c8 -> **845acc3**, 4 commits on top (no rebase, amend or force), pushed with `git -C projects/cumm/src push origin moat-port`; `advance-head cumm 845acc37b7143ad5dcdd8cf09eb873a4e84757e9` run.
+
+Environment, reused from the round-3 job on this host by copying (never moving): the ROCm 10.2.0 wheels (`_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*`, `rocm_sdk_device_gfx1100` and dist-infos), pccm 0.4.16 and ccimport 0.4.4 were `cp -a`'d into this job's venv site-packages, and the 27 ROCm console scripts were copied with their shebang pointed at this venv; the venv's inherited 10.1 links were moved aside to a job-local directory (symlinks only). Re-verified: `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests; 3 failures before the console scripts amdflang, amdlld, amd-smi were copied), AMD clang 24.0.0git (bdc35841c97f). Added to the venv: portalocker 4.4.2, fire 0.7.1, lark 1.3.1 (the round-3 venv's versions; without portalocker the hipRTC conv and inliner tests fail at import). ccimport runs ninja without `-j` (66 jobs on this 64-core host), so the venv's `ninja` is a job-local wrapper that passes `-j$MAX_JOBS` (10). The fork clone was copied from round 3 and re-fetched; its build trees carried round 3's absolute paths, so every run below starts from a clean build. The runtime-only venv was copied from round 3 to `$FLEET_VENV/rtvenv` (rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0; no devel). All GPU runs under `ulimit -c 0` and `timeout`.
+
+Baseline re-verified at aa481c8 from a clean worktree: `CUMM_HIP_ARCH_LIST=gfx1100 pytest -q test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py` -> 48 passed, 4 skipped (AmdMfma), 2784 s under heavy host load. (A first attempt in the editable tree is void: Python edits landed mid-run and portalocker was missing.)
+
+### Commits
+
+| sha | title | finding |
+|---|---|---|
+| 526f0c3 | [ROCm] Pass __bf16 vectors to the gfx1250 bf16 WMMA builtin | 4; body carries 5 |
+| 5623467 | [ROCm] Describe WMMA operand layouts as AMD's calculator gives them | 6 |
+| 7976fba | [ROCm] Give hipRTC the HIP headers of the loaded runtime | 1, 2 |
+| 845acc3 | [ROCm] Return None from get_cudadevrt_path on HIP | 3 |
+
+### Findings 1 and 2 (7976fba): hipRTC headers follow the loaded runtime
+
+Choice: locate first, then check the version, then fail; no fallback to a near version. `cumm/common.py` `get_hiprtc_hip_include()`: the HIP runtime libraries the process has mapped (`/proc/self/maps`, `libamdhip64.so*`/`libhiprtc.so*`; off Linux, `rocm_sdk.find_libraries("amdhip64", "hiprtc")`, which is what a ROCm wheel preloads), the runtime version from `hipRuntimeGetVersion` (ctypes on the mapped library), candidates `<lib>/../include` for each library, then `CUMM_ROCM_PATH/include`; the first whose `hip/hip_version.h` HIP_VERSION (major*1e7+minor*1e5+patch) equals the runtime's exactly wins. Anything else raises a RuntimeError naming the runtime's HIP version and library, the other HIP versions found, `pip install "rocm[libraries]"` and `ROCM_PATH`. Justification: mismatched headers compile without a diagnostic (20 files of `include/hip` differ between ROCm 10.1 and 10.2 here, `diff -rq`), so the only safe outcomes are the runtime's own headers, a root with byte-for-byte the same HIP version (a same-release `/opt/rocm` when the runtime ships no headers), or a clear error. `cumm/nvrtc/__init__.py` `create_nvrtc_code`: for HIP device code the include list becomes shim, runtime include, then the rest with the kernel flags' HIP include directories (`_get_hip_include_lib()[0]`) removed. `_get_hip_include_lib()` with no root now returns the shim alone (`_find_hip_runtime_include` removed). `cumm/constants.py`: a ROCm wheel ignores, with a UserWarning, a found root whose `rocm_version.h` major.minor differs from the wheel's build version (the reviewer's suggested fix), so building against it cannot mix releases either. README: one sentence on the rule.
+
+Evidence (gfx1100, runtime-only venv, tests copied out of the tree, `CUMM_HIP_ARCH_LIST` unset; ROCm 10.1 root = the image's `_rocm_sdk_devel`, HIP 7.16.26385; 10.2 runtime HIP 7.17.26434):
+- Before (aa481c8 wheel), `ROCM_PATH=<10.1>`: `CUMM_ROCM_PATH` = the 10.1 root and the hipRTC `-I` list of a SIMT GEMM (`CummNVRTCModule(...).params.opts`) = shim, `<10.1>/include`, cumm include -- the review's finding 1 reproduced.
+- 7976fba wheel: `pytest -v test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc` 12 passed, 2 skipped (AmdMfma); with `ROCM_PATH=<10.1>` the warning "ignoring the ROCm installation at <10.1>: this cumm was built with ROCm 10.2", `test_nvrtc_gemm.py` 9 passed, 2 skipped, and the `-I` list = shim, `_rocm_sdk_core/include`, cumm include, with or without that ROCM_PATH. Loaded libraries `_rocm_sdk_core/lib/libhiprtc.so.7`, `libamdhip64.so.7`.
+- Forced paths (probe patches `_hip_header_version` to hide the runtime include): `ROCM_PATH` = this venv's 10.2 devel root -> accepted (`_rocm_sdk_devel/include`); `CUMM_ROCM_PATH` = 10.1 root -> "hipRTC needs the HIP 7.17.26434 headers of the loaded HIP runtime (.../_rocm_sdk_core/lib/libhiprtc.so.7), and none were found (found only HIP 7.16.26385 in .../_rocm_sdk_devel/include). Install the ROCm runtime package of the same version in this Python environment (pip install "rocm[libraries]"), or set ROCM_PATH to a ROCm installation with HIP 7.17.26434 headers."; no root -> the same without the parenthesis.
+- Source tree at 7976fba (development SDK, PYTHONPATH worktree): the three hipRTC test files 12 passed, 2 skipped; chosen include `_rocm_sdk_devel/include` (the SDK hard-links libamdhip64 into `_rocm_sdk_devel/lib`, which core_cc's RUNPATH loads).
+- Scripts: `agent_space/r4/rt_probe.py`, `rt_probe_opts.py`, `rt_probe_same.py`, `final_runs.sh` (job-local).
+
+### Finding 3 (845acc3)
+
+`get_cudadevrt_path()` returns None on HIP before touching the library directory. Runtime-only venv: 7976fba wheel -> "TypeError: unsupported operand type(s) for /: 'NoneType' and 'str'"; 845acc3 wheel -> None; its hipRTC tests 12 passed, 2 skipped, and 9 passed, 2 skipped with the 10.1 ROCM_PATH.
+
+### Finding 4 (526f0c3)
+
+`_call_wmma` typedefs the operand element per device pass: `__bf16` for bf16 under `WMMA_K32_GUARD` (gfx1250, gfx1250-strict), `short` for bf16 on gfx11/gfx12, `_Float16` for f16; still filled by `__builtin_memcpy`. Proof with `agent_space/r4/build_wmma.py` (builds the AmdWmma GEMM, 40 kernels, and conv, 11 kernels, test modules; extra flags appended to `_get_hip_device_cflags`), `CUMM_HIP_ARCH_LIST="gfx1100;gfx1201;gfx1250;gfx1250-strict"`:
+- aa481c8 + `-flax-vector-conversions=none`: 6 bf16 GEMM TUs fail on gfx1250 with "cannot initialize a parameter of type '... __bf16' ... with an rvalue of type 'short __attribute__((ext_vector_type(16)))'" before ninja stopped; none of the TUs that compiled had an error for gfx1100, gfx1201 or gfx1250-strict (ninja stops at the first failures, so not every TU was reached).
+- 526f0c3 tree + `-flax-vector-conversions=none`: all 51 kernels build for all four targets, 0 errors, the same warning set as the default build (pre-existing `-Wdeprecated-literal-operator` in `float8.h`, `-Wparentheses-equality`).
+- Default flags, aa481c8 vs the round-4 tree (`agent_space/r4/co_compare.sh`: unbundle each target, `llvm-objdump -d --no-show-raw-insn --no-leading-addr`, module name normalized; `llvm-readelf --notes` vgpr_count, vgpr_spill_count, sgpr_count, private_segment_fixed_size): GEMM 40 objects and conv 11 objects per target, 0 instruction differences and 0 metadata differences on gfx1100, gfx1201, gfx1250 and gfx1250-strict; v_wmma count 576 + 88 on each. gfx1250: 408 `v_wmma_f32_16x16x32_f16`, 256 `v_wmma_f32_16x16x32_bf16`; gfx1100/gfx1201: the same counts of `v_wmma_f32_16x16x16_{f16,bf16}`.
+- gfx11 WMMA tests on the 526f0c3 tree (clean worktree): `pytest -v -k 'AmdWmma or AmdMfma' test/test_conv.py test/test_gemm.py test/test_nvrtc_gemm.py` -> 4 passed (AmdWmma GEMM, conv, hipRTC f16 and bf16), 4 skipped (AmdMfma).
+
+### Finding 5 (in 526f0c3's body)
+
+The body corrects e4e6dfb's "up to 138 VGPRs" and carries the reviewer's gfx942 table (MFMA within 2%; SIMT f32 4.4 -> 44.4, f16 0.5 -> 1.0 TFLOPS). Re-measured here: AmdMfma GEMM + conv test modules (51 kernels) built at aa481c8 (MFMA kernel code unchanged since e4e6dfb) for gfx90a/gfx942/gfx950: max vgpr_count 148 / 147 / 147 (GEMM module), max spill 0, max_flat_workgroup_size 256 on all.
+
+### Finding 6 (5623467)
+
+Read from the source of ROCm/amd_matrix_instruction_calculator (clone 94b1f16, 2026-11-11; read as text, not run): InstCalcGfx12 dense 16-bit A/B wave32: lane = 16*((k/4)%2) + i, register 2*(k/8) + (k/2)%2, bits 16*(k%2), so operand element 4*(k/8) + k%4, i.e. element e holds K = 8*(e/4) + 4*(l/16) + e%4 (lanes 0-15: K 0-3, 8-11); output lane 16*(i/8)+j, register i%8. InstCalcGfx11: A element K = e in lanes i and i+16; f32 output register i/2, lane 16*(i%2)+j. The rdna4 table lists gfx1200/gfx1201 only; gfx1250 is not in the calculator. The docstring now gives those layouts, says the kernels load K = 8*(l/16)+i into element i of A and B alike (rocWMMA's order) and why the product is the same, and for gfx1250 that elements 8-15 of both operands are zero. `AmdWarpIterator`'s docstring and comment no longer call that order the WMMA register layout. Neither text reaches generated code (`grep -rl` over the built test modules: 0 files).
+
+### Final measurements at 845acc3 (gfx1100)
+
+    rm -rf cumm/build test/build cumm/core_cc*.so; CUMM_HIP_ARCH_LIST=gfx1100 python -m pytest -q test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py
+    48 passed, 4 skipped (AmdMfma x4) in 217 s
+
+(A real rebuild: e.g. the AmdWmma GEMM module's 58 ninja steps took 229 s of compile time vs 1768 s in the loaded baseline run; the host load had dropped.) Runtime-only proof at 845acc3: 12 passed, 2 skipped (above). `jargon.py --port cumm` clean. `prose.py`: clean on 526f0c3, 5623467 and 845acc3; on 7976fba's body it flags only the package identifiers `rocm[libraries]`, `rocm`, `rocm-sdk-core` written without backticks (clean once backticked); identifiers stay as written and the commit is not amended. Titles 49-67 characters, `[ROCm]` on all four (all HIP-only), no Signed-off-by or Co-Authored-By. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty.
+
+### What the review must check
+
+- The four commits aa481c8..845acc3 only.
+- 7976fba: the exact HIP_VERSION equality (patch included) as the acceptance rule for a non-adjacent root, and that it is the right strictness; `/proc/self/maps` as "loaded" on Linux and the `rocm_sdk.find_libraries` fallback elsewhere (Windows path not run; `<lib>/../include` from `bin/` there); the include list rewrite in `create_nvrtc_code` (shim forced first, every `_get_hip_include_lib()[0]` entry removed, runtime include second) and that no other hipRTC path bypasses it; the import-time warning that drops a mismatched root for ROCm wheels (constants.py); the error text names `rocm[libraries]` and ROCM_PATH as asked.
+- 526f0c3: per-target element typedef; the code-object identity evidence; the e4e6dfb correction and gfx942 table in its body.
+- 5623467: the calculator formulas above against the docstring; the gfx1250 wording (not in the calculator).
+- 845acc3: None on HIP before the library lookup.
+- Still open for the PR body (from round 2): c65dcfa's "Nothing in this series has been compiled with nvcc" is stale.
+
+### CUDA-side changes in aa481c8..845acc3 (for the nvcc check on the mi355 host)
+
+No header or generated CUDA kernel text changes. Python that runs or imports on CUDA builds:
+- `cumm/gemm/wmma/amd.py`: module docstring; `_call_wmma` text (emitted only for AmdWmma, HIP-only kernels). Imported on CUDA through `algospec/all.py`.
+- `cumm/gemm/amd_iters.py`: docstring and comment only.
+- `cumm/common.py`: new `import ctypes`; new `_loaded_hip_runtime_libs`, `_hip_runtime_version`, `_hip_header_version`, `_hip_version_str`, `get_hiprtc_hip_include` (called only on HIP); `_get_hip_include_lib` no-root branch; `_find_hip_runtime_include` removed.
+- `cumm/constants.py`: new `import warnings`; the root check is inside the ROCm-wheel branch only.
+- `cumm/nvrtc/__init__.py`: new import of `_get_hip_include_lib`, `get_hiprtc_hip_include` from `cumm.common` (module import on CUDA too); `create_nvrtc_code` builds the include list through a new `all_includes` variable for every backend, rewritten only under `CUMM_HIP_BUILD and not cpu_code`; `get_cudadevrt_path` returns early only under `CUMM_HIP_BUILD`.
+- `README.md`: one sentence in the ROCm paragraph.
+- Suggested check: the aa481c8 scripts at 845acc3 -- generated GEMM/conv kernel text byte-identical, NVRTC option lists of the 21 cases identical (the include list path changed shape on CUDA), and `import cumm.nvrtc` on a CUDA build.
+
+## Lesson for cuda-to-rocm: give hipRTC the HIP headers of the runtime that is loaded
+
+For platform-limits.md ("Runtime-compiled kernels"), next to the hip_runtime.h lesson. hipRTC builds in hip_runtime.h but takes hip_fp16.h, hip_bf16.h and the rest from the include directories it is given, and it compiles against another ROCm release's headers without a diagnostic (ROCm 10.1 and 10.2 differ in 20 files of include/hip, including bf16 comparisons). Do not take the first ROCm root you find (ROCM_PATH, /opt/rocm, a pip SDK): find the libamdhip64/libhiprtc the process actually mapped (`/proc/self/maps` on Linux), use `<lib dir>/../include`, and accept any other directory only if its `hip/hip_version.h` HIP_VERSION equals `hipRuntimeGetVersion()` (the same major*10000000 + minor*100000 + patch encoding). Otherwise fail with a message naming the runtime package and the override variable. Seen 2026-12, ROCm 10.2 pip SDK.
+
+## Lesson for cuda-to-rocm: the gfx1250 bf16 WMMA builtin takes __bf16 vectors, not short
+
+For the matrix-instruction notes. The gfx11 and gfx12 bf16 WMMA builtins (`__builtin_amdgcn_wmma_f32_16x16x16_bf16_w32`, `..._w32_gfx12`) take vectors of short, but gfx1250's `__builtin_amdgcn_wmma_f32_16x16x32_bf16` is declared with vectors of 16 `__bf16`. Passing short vectors compiles only through clang's default lax vector conversions and fails with `-flax-vector-conversions=none`. Choose the element type per target and compile matrix-instruction code once with `-flax-vector-conversions=none` to catch it; the code objects are identical either way. Seen 2026-12, ROCm 10.2.
