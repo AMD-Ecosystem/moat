@@ -1026,3 +1026,9 @@ Covered at `a7e3127c` on gfx1201: the installed-wheel full suite (twice; only th
 
 ### rocm-systems#17802: gfx1100 result posted (2026-12-08)
 jeff approved and posted the gfx1100 reproduction (Check on linux-gfx1100, "ROCm issue #17802 on wave32") as https://github.com/ROCm/rocm-systems/issues/17802#issuecomment-7530317913.
+
+## Ruling on F4 (jeff, 2026-12-08): (a) skip the one test on HIP
+
+The next porter round adds a HIP-only skip to `test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer`, naming the HIP limitation (`hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE)` returns `hipErrorNotSupported`). No ROCm report for now.
+
+Source reading for jeff's question (rocm-systems develop `ebbf2b79`): the attribute is unwired, not a missing capability. `hipPointerGetAttribute` (`projects/clr/hipamd/src/hip_memory.cpp:4744`) returns `hipErrorNotSupported` with the comment "allocations from mempool are not yet supported", grouped with ALLOWED_HANDLE_TYPES and GPU_DIRECT_RDMA_CAPABLE, which are unsupported features. Mempools themselves are implemented (`hip_mempool_impl.cpp`), and the runtime can already map a pointer to its pool: `Device::FreeMemory` (`hip_device.cpp:99`, the path `hipFreeAsync` takes) walks the device's `mem_pools_` and asks each pool whether it owns the allocation (`MemoryPool::FreeMemory`; `IsBusyMemory` checks the pool's busy heap). Answering the attribute would be the same walk returning the owning pool. hip-tests `hipPointerGetAttribute.cc:330` asserts the `hipErrorNotSupported` result, so a change would update that test too.
