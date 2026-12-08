@@ -557,6 +557,7 @@ No clone. "ROCm: building libspconv only, not the example". 253 `.cu.o` (HIP, `-
 2. 7f594f5's "CUDA builds against cumm releases are unchanged": false at 7f594f5 (finding 1); true from 03c313c on for the CPU-only path (measured above) and the CUDA lists; CUDA compile with nvcc owed by the mi355 re-check.
 3. 03c313c's Test Plan says gencode output equals the parent's "except the two get_available_algo_str_from_arch sources changed by a later commit"; at 03c313c alone it is fully identical (measured). Word it as such in the squashed message.
 4. Round-1 question: send spconv's PR only after cumm's (review question 1); e129745 makes the libspconv ROCm route independent of the upstream clone either way.
+5. a91b921's "only 11x to 80x slower" (backward weight falling back to SIMT f16) uses the round-2 forward MFMA vs SIMT f16 table; no backward-weight timing exists. Write "11x to 80x slower than MFMA in forward" or drop the number (review of round 4, M2).
 
 ### What the review must check (round 4 delta, 80ca46b..a91b921; earlier lists still apply)
 
@@ -572,3 +573,67 @@ No clone. "ROCm: building libspconv only, not the example". 253 `.cu.o` (HIP, `-
 - e129745: `example/libspconv/run_build.sh` CUDA branch (check with `getattr`, JIT exports first, clone and CUDA exports in the else branch) and the `add_subdirectory(cumm)` now inside `else()` of `SPCONV_USE_HIP`; expected: no ImportError traceback, same compile commands and `main` as 263d6b4.
 - 670d5a5: CUDA text of both `get_available_algo_str_from_arch` unchanged (only a `CUMM_HIP_BUILD` branch added); gencode identity covers it.
 - a91b921: test only; `test_algo_selection.py` is skipped on CUDA by its module-level mark.
+
+## Review 2026-12-08 (linux-gfx942, fleet job, headless): porter round 4
+
+Requested by Jeff Daily: reviewer role for the round-4 delta `80ca46b..a91b921` (03c313c, e129745, 670d5a5, a91b921) on AMD-Ecosystem/spconv `moat-port`, built against cumm 3d37de3, with the pr-review skill and an independent child agent fact-checking every finding; the whole `263d6b4..a91b921` diff re-checked only where round 4 touches it. Lock taken with `set-state spconv linux-gfx942 reviewing --agent reviewer` (from `ported`). MI300X, `HIP_VISIBLE_DEVICES=5`. Nothing pushed to the fork.
+
+**Verdict: review-passed.** Review 1's findings 1-4 are fixed. Nothing in code, tests or docs needs a change. Two commit-message wording points (M1, M2 below) can only be fixed when the history is squashed for the PR, so they are recorded in the squash list (records corrected in place). Whether a squash-only wording point should count as changes requested is question 1 for Jeff.
+
+### Environment
+
+Copied, not moved, from `mi300c-20261208-043526-port4-spconv-prompt`: one `cp -a` of every site-packages entry this venv lacked (`_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` and the 10.2.0 dist-infos with `rocm_sdk_device_gfx942`, `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx942`, triton, functorch, torchgen, pccm 0.4.16, ccimport 0.4.4, fire, termcolor, portalocker, fsspec, lark 1.3.1 dist-info, the two editable finders, repointed). The console scripts were copied with their shebangs repointed. The venv's ROCm 10.1 base links and lark 0.12.0 were moved aside to `moved-aside/`. Then, in separate copies: cumm (`deps-cumm`, 3d37de3), the spconv clone (a91b921, clean), the CPU-only trees, `agent/`, the comgr cache, the scratch venvs `cumm07`/`cumm08` and round 4's `agent_space`. `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests, 24.7 s). Disk before: 297 GB free of 3.5 TB. The first import JIT-rebuilt spconv's core_cc (508 steps, path change). Every other experiment ran in its own clone so that it could not rebuild the shared extension.
+
+### Findings (commit messages only; both for the squash)
+
+- **M1, 03c313c Test Plan.** "`python -m spconv.gencode` writes the same 10069 files as the parent commit except the two get_available_algo_str_from_arch sources changed by a later commit". 03c313c is a pure re-indentation of `spconv/core.py` (`git diff -w 80ca46b 03c313c`), and its gencode output is fully identical to the parent's (round 4 measured that). The sentence describes the whole-round comparison instead. This is already item 3 of round 4's squash list. The CPU-only claims in the same Test Plan were measured on a91b921's tree. This review re-ran them at 03c313c itself (below): they hold.
+- **M2, a91b921 body.** "f16 backward weight would quietly fall back to the SIMT f16 kernels: test_all_algo_float would still pass, only 11x to 80x slower." 11x to 80x is the round-2 **forward** `SubMConv3d` MFMA vs forced SIMT f16 table (9.90/0.870 = 11.4x to 332.8/4.140 = 80.4x). No backward-weight timing was ever measured. The fallback itself and "test_all_algo_float would still pass" are true (`test/test_all_algo.py:645-657` loops over kBackwardWeight descriptors with no family or non-empty assert; the round-4 and this review's mutation runs show SIMT-only selection). For the squash: say "11x to 80x slower than MFMA in forward" or drop the number.
+
+Fact-check (independent child agent, read-only): M1 valid (rewording); M2 valid (rewording); a third candidate (the e129745 and 670d5a5 Test Plans measured on a91b921's tree) was **invalid**: `git diff e129745 a91b921 -- example/` is empty and `git diff 670d5a5 a91b921 -- spconv/csrc` is empty, so nothing later changes what those plans report. The child agent re-read the round-4 code too and found no defect.
+
+### What was checked and holds (evidence)
+
+- **Finding 1 (03c313c).** At a91b921, every `_AMD_*`, `_gen_amd_*`, `SHUFFLE_AMD_PARAMS` and `IMPLGEMM_AMD_PARAMS` reference sits inside `if CUMM_HIP_BUILD:` (`spconv/core.py:1342-1437`), and nothing outside it names them. CPU-only wheels were built against released cumm (child agent, scratch venvs, `env -u PYTHONPATH SPCONV_DISABLE_JIT=1 CUMM_DISABLE_JIT=1 python -m pip wheel . --no-deps --no-build-isolation`):
+  - cumm 0.7.11 (v0.7.11 CPU build): 263d6b4 rc 0, **a91b921 rc 0**, 80ca46b rc 1 `AttributeError: AmdMfma`.
+  - cumm 0.8.2 (d971d02): 263d6b4 and a91b921 rc 0.
+  - `agent/cpu_check.py` (`OMP_NUM_THREADS=1`, GPU hidden; p2v (19602,5,4), subm (19602,16), conv (41068,16), pool (17202,8)): a91b921 is bit-identical to 263d6b4 in all 9 arrays, with either cumm. `import spconv, spconv.pytorch` from the a91b921 wheel works, `CUMM_HIP_BUILD False`, `cumm.constants.CUMM_CPU_ONLY_BUILD True`.
+  - This review also built the cumm 0.7.11 wheel at **03c313c itself** (rc 0): its cpu_check output is bit-identical to 263d6b4's.
+- **Generated CUDA code (all four commits).** The child agent emulated a CUDA build: upstream cumm d971d02, `CUMM_CUDA_VERSION=12.8 CUMM_CUDA_ARCH_LIST=8.0`, and a fake CUDA root with a stub nvcc. It ran full `python -m spconv.gencode`: 263d6b4 and a91b921 produce 29823 files each, `diff -r` empty, no AmdMfma/AmdWmma/gfx strings. Both `*_get_available_algo_str_from_arch.cc` files contain only upstream's compute-capability ladder. Against the cumm port forced to CUDA mode, 263d6b4, 80ca46b and a91b921 produce 29827 files each, pairwise identical. Not checked here: the nvcc compile itself (owed to the mi355 re-check, below).
+- **Finding 2 (e129745), documented command on gfx942.** Fresh clone of a91b921, ROCm cumm 3d37de3 installed editable, script unmodified: `CUMM_HIP_ARCH_LIST=gfx942 bash example/libspconv/run_build.sh` from the clone root gave **rc 0 in 307 s**:
+  - no clone of cumm; "ROCm: building libspconv only, not the example"; 253 `.cu.o` and 154 `.cc.o`;
+  - include dirs `deps-cumm/include` and `deps-cumm/include/tensorview/hip/shim`, the installed cumm;
+  - `libspconv.so` 52,292,864 bytes, gfx942 offload bundles, NEEDED `libamdhip64.so.7` and `libhiprtc.so.7`;
+  - the tree is clean afterwards.
+  `TENSORVIEW_INCLUDE_PATH` is read (`run_build.sh:18`) before the literal `CUMM_INCLUDE_PATH` export. That order matters, because `cumm/constants.py:42` reads that variable. The new expansions are quoted.
+  - With `CUMM_ROCM_PATH` unset (round 4's ROCm-10.2 cumm wheel on `PYTHONPATH`, `ROCM_PATH` = the image's ROCm 10.1 devel root, `env -i`), the script prints cumm's version warning, then `error: cumm is a ROCm build, but cumm.constants.CUMM_ROCM_PATH is not set: ...` and exits 1 before CMake, writing nothing.
+  - CUDA user with upstream cumm (child agent, cumm 0.8.2 CPU build as `python`, `env -i`): at a91b921 there is no traceback, the CUDA branch clones FindDefinition/cumm (d971d02), and the run then stops at gencode/cmake for lack of CUDA, as expected on this host. At 80ca46b the `ImportError` traceback comes first. The CUDA branch ends with the same exports, the same clone and the same gencode command as 263d6b4, and the CMake non-HIP branch is upstream's.
+- **Finding 3 (a91b921), the test is real.** Mutation in a separate clone (MFMA backward-weight tiles changed to tile K 64 / warp K 64, WMMA unchanged), with its own JIT core_cc: `test_algo_selection.py` **2 failed, 10 passed** (162 s). `[64-64-32]` and `[47-47-32]` fail with `assert {'Simt'} == {'AmdMfma'}`; mask widths 64 and 128 pass, as they should. The shared core_cc was untouched (its timestamp is unchanged). The parametrization pins mask widths 32, 64 and 128 for aligned (64) and unaligned (47) channels. A mutation to tile K 128 would also fail at 64.
+- **Finding 4 (670d5a5).** Both HIP renderings return `HipDeviceAlgos::get_available_algo_str_from_gfx(HipDeviceAlgos::get_device_gfx())` before the CUDA text (generated `ConvTunerSimple_get_available_algo_str_from_arch.cc` read). `HipDeviceAlgos` is a dependency of both tuners only under `CUMM_HIP_BUILD`. The C++ table is generated from cumm's `get_available_algo_str_from_gfx` for every listed gfx (`gfx90a`, `gfx942`, `gfx950`, gfx11xx, gfx12xx, `gfx1250`, `gfx1250-strict`). The fallback equals the helper's answer for any unlisted target (checked for gfx900/906/908/1010/1030/1036/1251). So it matches the Python `_get_available_algos` by construction, and `test_available_algo_str_follows_gfx` passes on gfx942. The CUDA text is unchanged (gencode identity above).
+- **Messages.**
+  - `jargon.py --port spconv` clean (whole branch).
+  - `prose.py` clean on all four messages.
+  - `check.py commits surface` ok.
+  - Titles 54 to 66 characters, all four `[ROCm]` and each ROCm-specific.
+  - No Co-Authored-By or Signed-off-by, and AI assistance is disclosed.
+  - No non-ASCII in the delta.
+- **Surface at `ported`.** `surface.py check spconv` reports it fully accounted for. The three question-1 items (`lib:hipblaslt-matmul`, `example:main`, `descriptors:int8-simtdp4a`) are owed with "waits on question 1". `example:mnist`, `example:mnist-quant` and `bench:benchmark` are owed as not yet run. `selection:algo-filter`, `build:libspconv-gencode` and `test:hip-harness` now describe round 4 truthfully. `descriptors:amd-wmma` is covered with its hardware runs left to the wave32 validators.
+
+### GPU suite on gfx942 at a91b921 (editable, JIT core_cc, cumm 3d37de3)
+
+    CUMM_HIP_ARCH_LIST=gfx942 timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py
+    25 passed, 11 warnings in 721.33 s
+
+No skips. runtime_compiled 201.4 s (warm copied comgr cache), unit 148.1 s, float 81.5 s, multi_impl 44.1 s, native 40.9 s, spdeconv3d 19.5 s, spconv3d 19.1 s. The libspconv build ran on the CPU at the same time. The warnings are upstream's torch indexing deprecations.
+
+### Records corrected in place
+
+- Round 4's squash list ("PR preparation"), new item 5: a91b921's "11x to 80x slower" is a forward-pass figure; word it as such or drop it (M2). Item 3 (M1) stands as written.
+
+### Still owed before the PR (unchanged, not review findings)
+
+- The mi355 nvcc re-check at a91b921 against upstream cumm d971d02 (round 4's "CUDA-side changes" list). The CUDA gencode identity above is emulated, not a compile.
+- Question 1 (round 1) and review 1's question 1 (PR sequencing) are still Jeff's.
+
+### Questions for Jeff
+
+1. Message wording fixable only at the squash (M1, M2). Recommendation: keep it in the squash list rather than requesting changes, because a porter round cannot change pushed messages without force-pushing. This is why this review passed. If you want such points to count as changes requested, `set-state spconv linux-gfx942 changes-requested` reverses it.
