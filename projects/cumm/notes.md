@@ -899,9 +899,9 @@ No header or generated CUDA kernel text changes. Python that runs or imports on 
 - `README.md`: one sentence in the ROCm paragraph.
 - Suggested check: the aa481c8 scripts at 845acc3 -- generated GEMM/conv kernel text byte-identical, NVRTC option lists of the 21 cases identical (the include list path changed shape on CUDA), and `import cumm.nvrtc` on a CUDA build.
 
-## Lesson for cuda-to-rocm: give hipRTC the HIP headers of the runtime that is loaded
+## Lesson for cuda-to-rocm: give hipRTC the HIP headers of the runtime your extension is bound to
 
-For platform-limits.md ("Runtime-compiled kernels"), next to the hip_runtime.h lesson. hipRTC builds in hip_runtime.h but takes hip_fp16.h, hip_bf16.h and the rest from the include directories it is given, and it compiles against another ROCm release's headers without a diagnostic (ROCm 10.1 and 10.2 differ in 20 files of include/hip, including bf16 comparisons). Do not take the first ROCm root you find (ROCM_PATH, /opt/rocm, a pip SDK): find the libamdhip64/libhiprtc the process actually mapped (`/proc/self/maps` on Linux), use `<lib dir>/../include`, and accept any other directory only if its `hip/hip_version.h` HIP_VERSION equals `hipRuntimeGetVersion()` (the same major*10000000 + minor*100000 + patch encoding). Otherwise fail with a message naming the runtime package and the override variable. Seen 2026-12, ROCm 10.2 pip SDK.
+For platform-limits.md ("Runtime-compiled kernels"), next to the hip_runtime.h lesson. hipRTC builds in hip_runtime.h but takes hip_fp16.h, hip_bf16.h and the rest from the include directories it is given, and it compiles against another ROCm release's headers without a diagnostic (ROCm 10.1 and 10.2 differ in 20 files of include/hip, including bf16 comparisons). Do not take the first ROCm root you find (ROCM_PATH, /opt/rocm, a pip SDK), and do not take the first libamdhip64 in `/proc/self/maps`: with two HIP runtimes in one process that is address order, not the copy your extension uses. Let the extension report it: in C++, `&hipRuntimeGetVersion` and `&hiprtcCreateProgram` resolve through the same dynamic-linker lookup as the calls, so `dladdr` on those addresses names the bound libamdhip64 and libhiprtc, and the extension's own `hipRuntimeGetVersion()` gives the version. `dlsym` on a handle to the extension is not equivalent: it searches only the extension's dependency list, while the linker searches `RTLD_GLOBAL` libraries first (the ROCm pip SDK's `preload_libraries` loads its runtime that way), so it can name the other copy. Use `<lib dir>/../include` of the bound runtime, and accept any other directory only if its `hip/hip_version.h` HIP_VERSION equals that version (the same major*10000000 + minor*100000 + patch encoding). Otherwise fail with a message naming the runtime package and the override variable. Seen 2026-12, ROCm 10.2 pip SDK (corrected after a two-runtime test: the first version of this lesson recommended `/proc/self/maps`).
 
 ## Lesson for cuda-to-rocm: the gfx1250 bf16 WMMA builtin takes __bf16 vectors, not short
 
@@ -972,3 +972,80 @@ Requested by Jeff Daily as the CUDA no-regression check for porter round 4. It r
 - Integrity: `git status --porcelain --untracked-files=no` is empty in all three worktrees (build output, `third_party/cccl` and `cumm/__version__.py` are untracked).
 
 Not checked: anything running on an NVIDIA GPU (GEMM/conv results, NVRTC module load and launch, the two tests' numerical checks), SASS listings (no nvdisasm), sm_86/sm_90 targets, Windows/MSVC, and CUDA 13.
+
+## Porter round 5 -- 2026-12-08, linux-gfx1100 (fleet job, headless)
+
+Ordered by Jeff Daily to fix finding 1 of "Review 2026-12-08 ... porter round 4" (hipRTC headers picked through `/proc/self/maps` with two HIP runtimes loaded), fix the error text that called `libhiprtc` "the loaded HIP runtime", and correct the round-4 cuda-to-rocm lesson. Questions 1-3 (wheel `rocm[libraries]` dependency, gfx1251, upstream dense-iterator issue) left alone for Jeff; 7976fba's backtick prose flags left for the squash at PR preparation, as the review said. moatlib accepted `set-state cumm linux-gfx1100 porting` straight from `changes-requested` (lock 2026-12-08T06:31:05Z). Host: Radeon Pro W7800 48GB (gfx1100), pinned by the dispatcher with `HIP_VISIBLE_DEVICES=3` (another container had GPU 2 at 100%). Fork `moat-port` 845acc3 -> **19caa1c**, 1 commit on top (no rebase, amend or force), pushed with `git -C projects/cumm/src push origin moat-port` (fork pre-push hook ran); `advance-head cumm 19caa1cee372ac770207e2be0419d29b662ce909` run.
+
+Environment, reused from the round-4 job on this host by copying (never moving): the ROCm 10.2.0 wheels (`_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*`, `rocm_sdk_device_gfx1100` and dist-infos), pccm 0.4.16, ccimport 0.4.4, portalocker 4.4.2, fire 0.7.1 and lark 1.3.1 `cp -a`'d into this job's venv site-packages (the venv's own lark 0.12.0 moved aside to a job-local directory); 26 ROCm console scripts copied with their shebang pointed at this venv; the venv's inherited ROCm 10.1 links moved aside to a job-local directory (symlinks only); `ninja` replaced by a job-local wrapper passing `-j$MAX_JOBS` (8); the fork clone copied (its copied worktree metadata, which named round 4's worktrees, deleted from this clone's `.git/worktrees` only; stale `__pycache__` and build trees removed); the runtime-only venv copied to `$FLEET_VENV/rtvenv` (rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0, no devel). Re-verified: `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests), AMD clang 24.0.0git (bdc35841c97f). The first copy, made with one `cp -a` per SDK tree, broke the hard links between `_rocm_sdk_core`, `_rocm_sdk_devel` and `_rocm_sdk_libraries` and `rocm-sdk test` failed `testLibrariesMirroredIntoDevel` (32 files "not hardlinked"); recopying the three trees in one `cp -a` fixed it (lesson below). The 845acc3 wheel was copied from round 4 (`wheels-final`) and verified (its `common.py`, `constants.py`, `nvrtc/__init__.py` byte-identical to `git show 845acc3:...`). The fork's editable install (`pip install -e . --no-build-isolation --no-deps` in `$FLEET_VENV`) supplies the source-tree runs. All GPU runs under `ulimit -c 0` and `timeout`.
+
+### Commit
+
+| sha | title | finding |
+|---|---|---|
+| 19caa1c | [ROCm] Ask core_cc which HIP runtime it uses for hipRTC headers | 1 (and the error wording) |
+
+### The review's suggested fix is wrong in one load order; what was done instead
+
+First implementation (not committed): the review's method, `ctypes.CDLL(<core_cc>)` and `dladdr` on `hipRuntimeGetVersion` / `hiprtcCreateProgram` looked up through that handle. It fixed the review's case, but `LD_DEBUG=bindings` showed it naming the wrong copy when ROCm 10.1 is loaded first (RTLD_LOCAL) and the wheel's own preload then loads 10.2: core_cc's real `hipMalloc`, `hipGetDevice` and `hiprtcCreateProgram` references were bound to **10.2**, while the handle lookup returned 10.1's libraries. Cause: `rocm_sdk.preload_libraries` (called by `cumm._preload_pip_rocm_runtime`) opens the SDK runtime with `RTLD_GLOBAL` (its default, `rocm_sdk/__init__.py:116-139`), and the dynamic linker resolves core_cc's references through the global scope first; `dlsym(handle, ...)` searches only core_cc's own dependency list, where the soname matches the first-loaded copy. (The review's fact-check ran only orders in which one runtime loaded or the first copy was also the global one.)
+
+Committed design (19caa1c): core_cc reports it. New pybind static `CompileInfo.get_hip_runtime_info()` -> `(version, address of hipRuntimeGetVersion, address of hiprtcCreateProgram)`; on HIP the body calls `hipRuntimeGetVersion` and takes `&hipRuntimeGetVersion` / `&hiprtcCreateProgram` (resolved through core_cc's GOT, the same lookup as its calls); off HIP it returns `(-1, size_t(0), size_t(0))`. Includes through `_CudaInclude` plus a new `_HipRTCInclude` (`cstdint`, `hip/hiprtc.h`), both used only in the HIP branch. Python `_bound_hip_runtime()` names the libraries with `dladdr` (from `CDLL(None)`, else `libdl.so.2`), realpath'd; without `dladdr` (Windows) the libraries are `rocm_sdk.find_libraries("amdhip64", "hiprtc")` as before, the version still from core_cc. `_loaded_hip_runtime_libs`, `_hip_runtime_version` and the `/proc/self/maps` scan are removed (no fallback to maps: on Linux `dladdr` always exists). `get_hiprtc_hip_include()` keeps round 4's rule: candidates `<libamdhip64 dir>/../include`, `<libhiprtc dir>/../include`, then `CUMM_ROCM_PATH/include`, exact HIP_VERSION equality, same error otherwise. Error text now: "hipRTC (<libhiprtc>) needs the HIP X headers of the HIP runtime cumm uses (<libamdhip64>), and none were found ..."; no-version error "can't find the HIP runtime library cumm uses, ...". `cumm/core_cc/common.pyi` regenerated by pccm (one line). README sentence and the `create_nvrtc_code` comment now say "the ROCm runtime cumm is linked to" / "the runtime cumm uses" instead of "loaded".
+
+### Evidence (gfx1100)
+
+Script `agent_space/r5/two_rt.py` (job-local): loads `libamdhip64.so.7`, `libhiprtc.so.7` by path from two ROCm lib dirs in order (`--hsa <dir>` first loads that dir's `libhsa-runtime64.so.1`, needed for 10.2 after 10.1: 10.2's libamdhip64 needs `hsa_amd_vmem_get_vmem_info@ROCR_1`, which 10.1's ROCr lacks; `--global` loads the first dir RTLD_GLOBAL), imports cumm, prints the hipRTC include and its HIP version and the `-I` options of a SIMT GEMM from `create_nvrtc_code`, then compiles and loads it; run under `LD_DEBUG=bindings`, whose core_cc lines are the ground truth (`run_two.sh`). 10.2 = rtvenv `_rocm_sdk_core/lib` (HIP 7.17.26434); 10.1 = the image's `_rocm_sdk_core/lib` (HIP 7.16.26385).
+
+Runtime-only venv (wheel; cumm preloads the 10.2 SDK runtime RTLD_GLOBAL):
+
+| case | core_cc bound to (LD_DEBUG) | 845acc3 headers | 19caa1c headers |
+|---|---|---|---|
+| A: 10.2, then 10.1 (the review's case) | 10.2 | 10.1 (wrong; compiled and loaded with no error) | 10.2 (compiles, loads) |
+| B: 10.1 local, then 10.2 (`--hsa`) | 10.2 (global preload wins) | 10.2 | 10.2 |
+| C: 10.1, then 10.2 (10.2 load fails, the review's reverse) | 10.1 | 10.1 | 10.1 |
+| D: 10.1 RTLD_GLOBAL, then 10.2 (`--hsa --global`) | 10.1 | 10.2 (wrong) | 10.1 |
+
+Source tree (development SDK, no preload, so the first copy loaded wins), 845acc3 worktree vs the 19caa1c tree: A bound 10.2, before 10.1 headers, after 10.2; B bound 10.1, before 10.2 headers, after 10.1; C bound 10.1, both 10.1; D bound 10.1, before 10.2 headers, after 10.1. So both orders are shown wrong before and right after: 10.2-first (A, wheel and source) and 10.1-first (D wheel; B and D source). In every run of 19caa1c the chosen include is next to the libamdhip64 that LD_DEBUG shows core_cc bound to. The handle-dlsym lookup disagrees with the binding only in wheel case B (it names 10.1, core_cc is bound to 10.2; both wheel runs); in the source tree, which has no global preload, it agrees in every case. Logs: `two-before.log`, `two-after.log`, `two-src-before.log`, `two-src-after.log`.
+
+Every run bound to 10.1 fails the kernel compile with "'stddef.h' file not found" before and after: ROCm 10.1's hipRTC (the image's pip SDK) fails the same on a 3-line kernel including `<stddef.h>` with no cumm involved (`rtc_min.py`: 10.1 compile result 6 with that error, 10.2 result 0). In case B the bound hipRTC is 10.2's but the comgr it uses is 10.1's (`libamd_comgr.so.3` soname matched to the first-loaded copy), with the same failure. Not a cumm issue; the header selection is the evidence.
+
+Single runtime and forced error paths, 19caa1c wheel in the runtime-only venv (`rt_probe.py`, `rt_probe_same.py`, `probes.sh`; log `probes-fix.log`):
+- bound `[.../_rocm_sdk_core/lib/libamdhip64.so.7, .../libhiprtc.so.7]`, HIP 7.17.26434, include `_rocm_sdk_core/include`, `-I` = shim, `_rocm_sdk_core/include`, cumm include; same with `ROCM_PATH=<10.1 devel>` after the warning "ignoring the ROCm installation at <10.1>: this cumm was built with ROCm 10.2"; `get_cudadevrt_path()` None.
+- runtime headers hidden: `ROCM_PATH` = this venv's 10.2 devel root -> accepted (`_rocm_sdk_devel/include`); 10.1 root -> "hipRTC (.../_rocm_sdk_core/lib/libhiprtc.so.7) needs the HIP 7.17.26434 headers of the HIP runtime cumm uses (.../_rocm_sdk_core/lib/libamdhip64.so.7), and none were found (found only HIP 7.16.26385 in <10.1>/_rocm_sdk_devel/include). Install the ROCm runtime package of the same version in this Python environment (pip install "rocm[libraries]"), or set ROCM_PATH to a ROCm installation with HIP 7.17.26434 headers."; no root -> the same without the parenthesis; version unavailable -> "can't find the HIP runtime library cumm uses, so hipRTC can't be given its HIP headers". Same behavior as round 4 apart from the wording.
+- `dladdr` patched out (Windows path): libraries from `rocm_sdk.find_libraries`, HIP 7.17.26434, include `_rocm_sdk_core/include` (`fallback.log`).
+- Source tree: `CompileInfo.get_hip_runtime_info()` = (71726434, <addr>, <addr>), libraries `_rocm_sdk_devel/lib/libamdhip64.so.7`, `libhiprtc.so.7`, include `_rocm_sdk_devel/include`.
+- CPU-only build (`CUMM_ROCM=0`, worktree at 19caa1c): core_cc builds (55 steps; only the existing 3 "#pragma once in main file" warnings), `get_hip_runtime_info()` = (-1, 0, 0), `is_hip_build()` False.
+
+### Final measurements at 19caa1c (gfx1100)
+
+    rm -rf cumm/build test/build cumm/core_cc*.so; CUMM_HIP_ARCH_LIST=gfx1100 python -m pytest -q -rs test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py
+    48 passed, 4 skipped (AmdMfma x4) in 143 s
+
+(212 objects rebuilt; the working-tree diff hash at the run equals the committed change.) Runtime-only venv, 19caa1c wheel, tests copied out of the tree, `CUMM_HIP_ARCH_LIST` unset, empty job-local `AMD_COMGR_CACHE_DIR`: `pytest -v test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc` -> 12 passed, 2 skipped (AmdMfma) in 78 s; with `ROCM_PATH=<10.1 devel>`, `test_nvrtc_gemm.py` -> 9 passed, 2 skipped in 69 s. (A first run against the shared `~/.cache/comgr` took 3.6 s: comgr served cached code objects; lesson below.) The same suite on the first, handle-dlsym implementation was also 48 passed, 4 skipped. `jargon.py --port cumm` clean; `prose.py` clean on the commit message (the quoted error text is in backticks so `rocm[libraries]` is code). Title 63 characters, `[ROCm]` (HIP-only behavior), AI disclosure in the body, no Signed-off-by or Co-Authored-By. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty.
+
+### What the review must check
+
+- 19caa1c only (845acc3..19caa1c).
+- The claim that `&hipRuntimeGetVersion` / `&hiprtcCreateProgram` in core_cc (GLOB_DAT through the GOT) resolve to the same definitions as core_cc's calls: the LD_DEBUG tables above, and whether a lazy (`RTLD_LAZY`, e.g. `sys.setdlopenflags`) import could make them differ (both are resolved through the same scope; the address is bound at load, a lazy call at first use).
+- That `dlsym` through a core_cc handle is wrong in case B (the reason the review's suggested method was not used), reproducible with `two_rt.py` / `run_two.sh`.
+- The new pybind function on non-HIP builds (`(-1, 0, 0)`, one new g++ TU), the `_HipRTCInclude` include class (HIP branch only), the regenerated stub.
+- Exact HIP_VERSION rule, candidates order and error text unchanged apart from wording; the Windows path (`rocm_sdk.find_libraries`, version from core_cc) is still not run on Windows.
+- Still open for the PR body (from round 2): c65dcfa's "Nothing in this series has been compiled with nvcc" is stale; 7976fba's body needs backticks around `rocm[libraries]`, `rocm`, `rocm-sdk-core` at the squash.
+
+### CUDA-side changes in 845acc3..19caa1c (for the nvcc check on the mi355 host)
+
+No header, kernel generator or generated CUDA kernel text changes. On CUDA and CPU-only builds:
+- `cumm/common.py` `CompileInfo.get_hip_runtime_info` (pybind static, `pccm.static_function`): core_cc gains one g++ TU, `CompileInfo_get_hip_runtime_info.cc`, whose body is `return std::make_tuple(-1, size_t(0), size_t(0));`, and one Python method. `_HipRTCInclude` is defined but referenced only in the HIP branch.
+- `cumm/common.py`: `_DlInfo`, `_get_dladdr`, `_bound_hip_runtime` replace `_loaded_hip_runtime_libs` and `_hip_runtime_version`; reached only from `get_hiprtc_hip_include` (HIP only).
+- `cumm/core_cc/common.pyi`: one stub line.
+- `cumm/nvrtc/__init__.py`: comment text only. `README.md`: one sentence in the ROCm paragraph.
+- Suggested check: core_cc with nvcc builds with exactly that one added g++ TU and otherwise identical command lines; `CompileInfo.get_hip_runtime_info()` == (-1, 0, 0) on the CUDA build; generated GEMM/conv kernel text byte-identical to 845acc3; NVRTC option lists of the 21 cases identical; `import cumm.nvrtc`.
+
+Scripts and logs: `agent_space/r5/` (job-local): `two_rt.py`, `run_two.sh`, `rtc_min.py`, `rt_probe.py`, `rt_probe_same.py`, `probes.sh`, `suite.sh`, `msg.txt`.
+
+## Lesson for cuda-to-rocm: comgr caches runtime-compiled code objects across processes
+
+For validation.md, where runtime-compilation tests are discussed. ROCm's code-object manager keeps a content-keyed cache of hipRTC output in `~/.cache/comgr` (here 6.2 GB, shared by every process of the user), so a rerun of hipRTC tests can skip compilation entirely: the same 14 tests took 77 s with an empty cache and 3.6 s against the shared one. The key covers the inputs, so a cached result is not wrong, but a "does it still compile" check should set `AMD_COMGR_CACHE_DIR` to an empty directory. Seen 2026-12, ROCm 10.2 pip SDK.
+
+## Lesson for moat-porting: copy the pip ROCm SDK trees with a single cp -a
+
+For the fleet build recipes. `_rocm_sdk_core`, `_rocm_sdk_devel` and `_rocm_sdk_libraries` share files through hard links (libamdhip64 in core and devel is one inode). Copying them into another job's venv with one `cp -a` per tree breaks those links: `rocm-sdk test` then fails `testLibrariesMirroredIntoDevel` (32 files "not hardlinked"), and a build that links devel's libamdhip64 loads a different file from the runtime's. Copy the three trees in one `cp -a` invocation, then run `rocm-sdk test`. Seen 2026-12, ROCm 10.2.
