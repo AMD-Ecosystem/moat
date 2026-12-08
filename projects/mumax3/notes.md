@@ -1185,6 +1185,30 @@ go build -p 16 -trimpath -buildvcs=false -o <job>/mxtrim-<T>/ ./cmd/mumax3
 ### Gates
 
 This settles the "CUDA no-regression compile" that the gfx942 validation and the fix review draft list as still owed at e063a0ee. The draft's "Still owed" sentence can drop it. No record state was changed.
+## Validation 2026-12-08 (linux-gfx1100, validator): fix-round head e063a0ee
+
+Pass. Fork `moat-fix-400` at `e063a0ee` (review-passed at this sha), fresh clone in `projects/mumax3/src` (`protect-fork` installed, `git rev-parse HEAD` = head_sha), fresh `GOCACHE`/`GOPATH`; `git status --porcelain` empty after every step. Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), all four GPUs idle at start, `HIP_VISIBLE_DEVICES=0` (none was pinned), everything under `ulimit -c 0`, one GPU process at a time. Go 1.22.12 (job-local go.dev tarball, sha256 `4fa4f869...`, `GOTOOLCHAIN=local`). ROCm: `"$FLEET_VENV/bin/pip" install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0"` into the job venv (`.info/version` 10.2.0, boot `HIP Driver 7.17`), the porter's and gfx942 validator's toolchain and the release line's gfx1100 recipe. Toolchain difference from this platform's previous run (2026-06-10, amdgcnspirv re-port): that ran on a system ROCm 7.2.1, which this host no longer has; the base image now carries TheRock 10.1.0, shadowed here by 10.2.0. Job-local `AMD_COMGR_CACHE_DIR`, emptied before the build (13 MB after all runs). Environment as in the porter section (`CGO_CFLAGS="-I$R/include -D__HIP_PLATFORM_AMD__"`, `CGO_LDFLAGS="-L$R/lib -Wl,-rpath,$R/lib"`, `GOFLAGS=-mod=mod`, `R=$(rocm-sdk path --root)`).
+
+- Build: `go -C <src> install -tags hip github.com/mumax/3/...` exit 0 (deprecated peer/context API warnings only).
+- `go -C <src> test -v -tags hip -count=1 -p 1 ./cuda/cu/ ./cuda/ ./cuda/cufft/`: cuda/cu 12/12 PASS (TestModule 0.19 s on the regenerated test module), cuda 8/8 PASS (TestReduceSum/Dot/MaxAbs 0.18-0.27 s: wave32 reductions correct), cufft TestExampleFFT1D PASS. Same counts as the 2026-06-10 gfx1100 run.
+- Non-GPU: `go -C <src> test -tags hip -count=1 -p 1 ./data/... ./httpfs/... ./script/...`: data ok, httpfs ok (port 12345 was free on this host), script ok.
+- `cd test; mumax3 -paranoid=false -http "" standardproblem4.mx3`: exit 0, 10.0 s, 6/6 OK, final m = (-0.98461187, 0.12604560, 0.04326905) vs this platform's 2026-06-10 (-0.9846120, 0.1260455, 0.0432691): within 1e-6. `standardproblem5.mx3`: exit 0, 8.4 s, mx/my/mz = (-0.23488352, -0.09453280, 0.02296199) vs (-0.2348835, -0.0945328, 0.0229620), all OK. Boot line `AMD Radeon Pro W7800 48GB(46064MB), HIP Driver 7.17, arch=gfx1100, using generic amdgcnspirv image`.
+- `mumax3 -vet *.mx3`: exit 0, 176/176 OK.
+- Full self-checking suite in the clone's `test/` (`*.out` is gitignored): `GOFLAGS="-mod=mod -tags=hip" mumax3 -paranoid=false -f -http "" *.go *.mx3`: 181 OK, 0 failed, 705 s (176 scripts and 5 Go programs). A first attempt reported 0 OK / 181 failed in 21 s because `utils/timeit.sh` runs its command from the MOAT checkout root, so every script was "no such file"; harness mistake, rerun wrapped as `timeit.sh mumax3 test -- bash -c "cd <src>/test && mumax3 ..."`. The stray empty `*.out/` dirs it left in the MOAT root were removed; its `stats.jsonl` line (exit 1, 21 s) is that attempt.
+- hipModuleLoadData of the madd2 image, standalone loader as in the porter section (`hipInit`, `hipSetDevice(0)`, `hipFree(0)`, timed `hipModuleLoadData`, then `hipModuleGetFunction("madd2")`, `getrusage` peak RSS), ROCm 10.2 runtime, gfx1100, empty comgr cache unless noted:
+
+| image | load time | peak RSS | comgr cache after |
+|---|---|---|---|
+| after: ROCm 10.2 image from `e063a0ee` (28,964 bytes), cold | 0.101 s (repeat: 0.087 s) | 128 MB | 28 KB |
+| after, cache warm | 0.011 s | 89 MB | 28 KB |
+| before: ROCm 7.2.1 image from `a76378a3` (31,344 bytes) | 54.197 s | 12,413 MB | 8.1 GB |
+
+  So the wave32 card shows the same signature and the same fix as the MI300X: the old image costs about a minute and 12 GB per module on 10.2, the new one about 0.1 s.
+- Jargon: `jargon.py --port mumax3` clean (needed a local `master` branch in the fork clone, `git branch master origin/master`, for the range). Docs: README "Build for AMD GPUs" present and unchanged; its "ROCm 7.2 or newer is recommended" sentence is still the porter's open question for jeff above, not a finding against this generated-files-only round.
+- CUDA no-regression compile: `cuda-not-validated: this host has no CUDA toolkit` (no `/opt/conda/envs/cuda-12.8`, no nvcc). Still owed on an nvcc host for this head.
+- Integrity gate: `git -C projects/mumax3/src status --porcelain` empty at completion; HEAD `e063a0ee`.
+
+Still owed at `e063a0ee` after this run: windows (windows-gfx1201 or windows-gfx1101) and the nvcc compile. The fix review draft below still lists wave32 as owed; this entry satisfies it, so update that sentence before the review PR is opened.
 
 ## Fix review draft for jeff (moat-fix-400 -> moat-port), 2026-12-08
 
