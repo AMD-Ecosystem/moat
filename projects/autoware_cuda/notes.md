@@ -3063,3 +3063,7 @@ The comparisons are `w/scripts/collect.sh <commit>`, unchanged, then `w/scripts/
 - **TrtCommon consumer** (`trtcons.cpp`, the same command as at be397b6): builds with 0 warnings at both, and with no model (nothing reaches a GPU) prints `sizeof(TrtCommon)=216 sizeof(TrtConvCalib)=232` at both.
 
 Not checked: run time on an NVIDIA GPU (`cuda-not-validated`), the lint tests and `colcon test` of the CUDA builds, TensorRT versions other than 10.8, SASS, and the header-alone and CMake-consumer checks of the be397b6 run. The last two are implied, because the installed headers and export files are byte-identical to be397b6's. surface.json was not touched.
+
+## Ruling 2026-12-07: row-major outputs through standardize_outputs, staging copy as the fallback (Decision 30)
+
+Jeff ruled (b): compile with MIGraphX's GPU option `standardize_outputs` when it is available, so the program itself returns row-major outputs, and keep the round-1 staging-buffer copy only as the fallback. The porter determines when the fallback is needed: a MIGraphX without the option (before rocm-10.2), and a program loaded from a cache written before the change, or any program whose output shapes still report non-standard strides. Decide by the reported output shapes, not by assuming the version. The cache key changes or the loaded program is checked, so old caches stay correct.
