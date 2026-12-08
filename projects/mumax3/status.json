@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
   "adopted_at": "2026-06-04T04:24:21Z",
-  "updated_at": "2026-12-08T02:15:03Z",
+  "updated_at": "2026-12-08T02:18:19Z",
   "head_sha": "e063a0ee83946b17dce772f42edb264aafbf2245",
   "depends_on": [],
   "pr_url": "https://github.com/mumax/3/pull/400",
@@ -161,13 +161,13 @@
       "state": "completed"
     },
     "windows-gfx1151": {
-      "blocked": true,
-      "blocked_reason": "host has only TheRock ROCm 7.14; hipModuleLoadData access-violates (2.6 s, 10 MB) on the ROCm 10.2-built amdgcnspirv images; needs a 10.2 runtime to validate",
-      "validated_sha": null,
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "e063a0ee83946b17dce772f42edb264aafbf2245",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-08T02:15:03Z",
+      "completed_at": "2026-12-08T02:18:19Z",
+      "updated_at": "2026-12-08T02:18:19Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -180,7 +180,8 @@
         "session_count": 0,
         "first_session_at": null,
         "last_session_at": null
-      }
+      },
+      "state": "completed"
     }
   },
   "published_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",

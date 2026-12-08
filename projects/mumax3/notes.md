@@ -1283,3 +1283,22 @@ Working reading, unconfirmed: this host has only ROCm 7.14 and the images were r
 ### Needed to finish this platform
 
 A ROCm 10.2 TheRock runtime on this host (core + devel + libraries for gfx1151, in a separate D:/Develop venv; do not touch the 7.14 venv other ports use), then rerun the single-load check and the planned unit tests and standardproblem4/5. Record: platform set `blocked` (host runtime version), not `validation-failed`, because the finding is not yet attributable to the code.
+
+## Validation 2026-12-08 (windows-gfx1151, validator): fix-round head e063a0ee, ROCm 10.2 rerun (PASS)
+
+Supersedes the entry above: the 7.14 crash there was an older runtime (TheRock 7.14.0a20260612) loading images built with ROCm 10.2; it is not a port fault. Same platform, same clone (`e063a0ee83946b17dce772f42edb264aafbf2245`, tree clean, `jargon.py --port mumax3` run), runtime now TheRock ROCm 10.2.0 (HIP 7.17 per the mumax3 banner). The 10.2 SDK was copied out of another project's venv (left untouched) into `D:/Develop/mx3/rocm102`: `bin/` (amdhip64_7, amd_comgr, rocm_kpack, hiprtc0717, hiprtc-builtins0717, hipfft, rocfft, hiprand, rocrand, rocfft_rtc_helper.exe), `include/`, `.kpack/` (fft and rand gfx1151 kpacks, at `../.kpack` from the DLLs' dir), and MinGW import libraries (`gendef` + `dlltool -D`) in `rocm102/lib`. The same DLLs were staged next to each exe; `AMD_COMGR_CACHE_DIR` a fresh `D:\Develop\mx3\comgr-cache102`.
+
+```
+CGO_CFLAGS="-ID:/Develop/mx3/rocm102/include -D__HIP_PLATFORM_AMD__"  CGO_LDFLAGS="-LD:/Develop/mx3/rocm102/lib -lamdhip64 -lhipfft -lhiprand"
+go test -tags hip -c -o out102/cu.test.exe ./cuda/cu     (likewise ./cuda, ./cuda/cufft)
+go build -tags hip -o out102/mumax3.exe ./cmd/mumax3
+```
+
+- Single-image load (`cu.test.exe -test.run ^TestModule$`, watchdog 10 s / 2 GB): EXIT 0, TestModule PASS in 0.57 s (0.04 s warm), no memory growth (watchdog peak 8 MB on the test process; free RAM stayed ~60 GB). The 7.14 crash and the old 100-150 GB / 130 s behavior are both gone.
+- Unit tests, one package at a time (HIP_VISIBLE_DEVICES=0, `-test.count=1`): `./cuda/cu` 12/12 PASS, `./cuda` 8/8 PASS (TestReduceSum/Dot/MaxAbs 0.16-0.18 s), `./cuda/cufft` TestExampleFFT1D PASS (1.7 s).
+- standardproblem4 (`test/standardproblem4.mx3`, self-checking, `mumax3 -f`): 18 s wall, "GPU info: AMD Radeon(TM) 8060S Graphics, arch=gfx1151, using generic amdgcnspirv image". Relaxed m average (0.9669663, 0.1252797, 0) OK (tol 1e-5); after field reversal m = (-0.9846119285, 0.1260457635, 0.0432690457) OK, versus the gfx1101 run (-0.9846119285, 0.1260455996, 0.0432690494): within 2e-7.
+- standardproblem5 (`test/standardproblem5.mx3`): 12 s wall, mx -0.2348835468 (ref -0.23479773), my -0.0945328102 (ref -0.09453578), mz 0.0229619890 (ref 0.02296375), all OK at 1e-4; gfx1101 run had mx -0.2348834872, my -0.0945327878, mz 0.0229619965.
+- Not run (reduced scope, deliberate): the 181-script self-checking suite and the vet sweep (laptop safety rules); non-GPU `data`/`httpfs` packages not rerun (no change in the delta). No stress loops.
+- Integrity: `git -C projects/mumax3/src status --porcelain` empty.
+
+Windows coupling note: `mumax3.exe` imports amdhip64_7.dll, hipfft.dll, hiprand.dll by name (the hiprtc/comgr versioned names, hiprtc0717 here, are staged next to the exe by the runtime itself); reading objdump imports was not done this round.
