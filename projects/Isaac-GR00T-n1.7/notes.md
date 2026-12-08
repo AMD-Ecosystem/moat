@@ -985,3 +985,12 @@ Delta review of `c73550c...4d99350` on `release/n1.7.amd0` (one commit, `gr00t/e
 ## Rewrite 5 pushed (2026-12-07)
 
 The seventh review's one finding (4d99350's body overstated the MuJoCo bisection) was fixed on the primary: 4d99350 re-made as 1be845c with `git commit-tree`, same tree and parent, author and date kept, the body reworded to the reviewer's text (names the nine releases tried; "3.9.0 works, 3.10.0 does not, and no release lies between them"). Jeff force-pushed `release/n1.7.amd0` 4d99350 -> 1be845c with his own script (`--force-with-lease` on 4d99350, tree and parent equality checked).
+
+## Review 2026-12-08 (eighth round: rewrite 5, message-only delta, reviewer, linux-gfx942, headless fleet job)
+
+Delta review of `4d99350 -> 1be845c` on `release/n1.7.amd0` (the tip re-made with only its message reworded, answering the seventh review's single finding). An independent child agent fact-checked every point below; no GPU used, nothing pushed to the fork. **Verdict: review passed, no findings.**
+
+- `git cat-file -p` on both commits: tree `086f2ba4ff72f863ac0af7f2c424334426db9efd`, parent `c73550cd84f94992a1cb04169c1626a269641ab8` and author (Jeff Daily, 1796683505 +0000) are identical; only the committer timestamp differs. The validated tree is unchanged.
+- `diff` of the two `%B` bodies: exactly two lines changed, the bisection paragraph and the closing sentence, both verbatim the seventh review's proposed text. The body now names exactly the nine releases tried (3.2.0, 3.6.0, 3.9.0 below the boundary; 3.10.0-3.13.0, 3.16.0, 3.17.0 above it; 3.14.0/3.15.0 not claimed) and ends "3.9.0 works, 3.10.0 does not, and no release lies between them, so the pin is mujoco<3.10." PyPI (read-only JSON fetch by the child): no 3.9.x patch release, so the closing claim holds; 4.x requires Python >= 3.11, so 3.17.0 is what a fresh Python 3.10 venv resolves.
+- Every other claim (per-version errors, 10 `env.step` calls on 3.9.0, 256x256 EGL frame, Test Plan: W7800 gfx1100, Mesa EGL, HF_TOKEN for Cosmos-Reason2-2B, the pytest command, mujoco 3.9.0 resolved, "Env OK", 1 passed in 431 s (430.89 s), 2-step fine-tune, 1-episode rollout, prior get_joint_qpos_addr assert failure) matches "MuJoCo pin porter round 2026-12-07" and the 10c15fd gfx1100 record. ASCII only, one line per paragraph.
+- Gates (fork clone in `agent_space/fork`, temporarily linked as the project `src`): `jargon.py --port Isaac-GR00T-n1.7` clean, `prose.py` on the message clean, `moatlib.py audit-commits` OK, `audit-clean` OK.
