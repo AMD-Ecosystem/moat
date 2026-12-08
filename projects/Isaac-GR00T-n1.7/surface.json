@@ -71,9 +71,7 @@
     {
       "id": "platform:docker",
       "kind": "install",
-      "where": "new docker/Dockerfile.rocm (ROCm base, Mesa EGL/Vulkan) + docker/build.sh rocm profile + docker/README.md; upstream docker/Dockerfile is nvidia/cuda based",
-      "status": "covered",
-      "reason": "Built and GPU-tested 2026-12-07 at 1be845c by Jeff Daily's session on the gfx1100 fleet host's own Docker (outside the fleet container, Jeff's Decision 29): bash docker/build.sh --profile=rocm --build-arg GPU_ARCHS=gfx1100 built in 518 s (44.5 GB on disk, 12.2 GB content); inside the image torch 2.15.0+rocm10.2.0 sees the Radeon Pro W7800 and tests/gr00t/policy/test_gr00t_policy_gpu.py + tests/gr00t/utils/test_torchcodec_import.py pass 8/8 with the real Cosmos-Reason2-2B backbone. notes.md 'Docker image build and GPU test 2026-12-07'."
+      "where": "new docker/Dockerfile.rocm (ROCm base, Mesa EGL/Vulkan) + docker/build.sh rocm profile + docker/README.md; upstream docker/Dockerfile is nvidia/cuda based"
     },
     {
       "id": "platform:windows",
@@ -221,6 +219,10 @@
     {
       "id": "backend:flash-attn-2",
       "evidence": "fork c73550c (install_deps.sh switches flash-attn v2.8.3's two ROCm -std=c++17 lines to c++20) on a 24 GiB MI300X CPX partition (linux-gfx942), notes 'flash-attn opt-in porter round 2026-12-07 (linux-gfx942)': GR00T_ROCM_FLASH_ATTN=1 with TheRock ROCm 10.2 hipcc built and installed flash_attn 2.8.3 (rc 0, 1101.6 s); backbone loads flash_attention_2 (vision and text), one policy call makes 40 flash_attn_varlen_func calls running CK FmhaFwdKernel; test_gr00t_policy_gpu.py 7 passed + torchcodec 1 passed; benchmark libero_10 alternating on a loaded host: SDPA eager 132.3/132.8 ms, compile 80.7/71.0 ms; flash-attn eager 130.4/127.3 ms, compile 93.7/75.0 ms (no backbone speedup)"
+    },
+    {
+      "id": "platform:docker",
+      "evidence": "Built and GPU-tested 2026-12-07 at 1be845c by Jeff Daily's session on the gfx1100 fleet host's own Docker (outside the fleet container, Jeff's Decision 29): bash docker/build.sh --profile=rocm --build-arg GPU_ARCHS=gfx1100 built in 518 s (44.5 GB on disk, 12.2 GB content); inside the image torch 2.15.0+rocm10.2.0 sees the Radeon Pro W7800 and tests/gr00t/policy/test_gr00t_policy_gpu.py + tests/gr00t/utils/test_torchcodec_import.py pass 8/8 with the real Cosmos-Reason2-2B backbone. notes.md 'Docker image build and GPU test 2026-12-07'."
     }
   ],
   "scoped_out": [
@@ -245,11 +247,6 @@
       "reason": "CPU data-augmentation pipeline with no device code; its library code is exercised by the non-GPU suite"
     }
   ],
-  "owed": [
-    {
-      "id": "platform:docker",
-      "reason": "in scope by jeff ruling 2026-12-04, but no fleet job can run docker: the porter writes docker/Dockerfile.rocm and it stays recorded-not-validated until jeff or a Docker-capable host builds it and runs the GPU policy test inside it"
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }
