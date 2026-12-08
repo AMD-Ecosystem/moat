@@ -3001,3 +3001,37 @@ My agent came up with this analysis, but I've read and approved it.
 
 - The retest line in the reply names only the MI300X. Add the wave32 and Windows GPUs once those runs record a pass at the final head.
 - The 185ace12 commit message has two wording errors (see the round 3 review). The replacement commit 936ed566 has the same tree. If you force-push the staging branch to it, the shas above change to 936ed566.
+
+## Validation 2026-12-08 (windows-gfx1151, validator): fix-round head 185ace12
+
+Validator, jeff's request, light run. GPU: AMD Radeon 8060S (gfx1151, RDNA3.5 APU, wave32), `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time, each test run exactly once. Fresh fork clone `agent_space/symforce-win2` (`git clone --reference` the earlier clone, then `git checkout 185ace125b0944ededecf6745dfb15dcf6c711e7`), HEAD == head_sha, `git status --porcelain` empty, nothing patched, `protect-fork` installed. `classify c665e5cc 185ace12` is `mixed` (the upstream merge), so a full run, no carry-forward.
+
+### Build (fresh build directory)
+
+Same standalone project as the c665e5cc entry: `agent_space/sf-caspar-tests-185a/CMakeLists.txt` is the earlier mirror with only `SRC` repointed at the new clone. `git diff c665e5cc 185ace12 -- test/CMakeLists.txt` is empty, so the mirrored Caspar block is still verbatim. TheRock `_rocm_sdk_devel` (clang 23.0.0), CMake 3.31.0, Ninja, GNU-driver route, Catch2 3.13.0 via FetchContent, Eigen from vcpkg:
+```
+cmake -S agent_space/sf-caspar-tests-185a -B agent_space/sf-caspar-build3 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=$R/lib/llvm/bin/clang.exe -DCMAKE_CXX_COMPILER=$R/lib/llvm/bin/clang++.exe -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++.exe -DCMAKE_PREFIX_PATH="$R/lib/cmake;D:/Develop/vcpkg/installed/x64-windows" -DCMAKE_HIP_ARCHITECTURES=gfx1151
+ninja -C agent_space/sf-caspar-build3 -k 0 -j 8      # R = D:/Develop/TheRock/.venv/Lib/site-packages/_rocm_sdk_devel
+```
+rc=0, 199 steps, 0 FAILED. 157 `-Wunused-value` warnings on ignored `hipError_t` returns, the same count as c665e5cc; no new warning. This compiles the regenerated headers (58 kernel headers without `shared_indices.h`) and the merged `shared_indices.cu` through the HIP branch. `amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll` from the earlier build were copied next to the exes (System32 amdhip64 wins over PATH).
+
+### Tests (each once, serial)
+
+```
+cd agent_space/sf-caspar-build3/bin/tests && for t in backend_coverage padding_lane solver tridiagonal; do ./caspar_${t}_cuda_test.exe; done
+```
+caspar_backend_coverage_cuda_test 302/302 (1 case), caspar_padding_lane_cuda_test 6/6 (1 case), caspar_solver_cuda_test 24/24 (5 cases), caspar_tridiagonal_cuda_test 140/140 (2 cases). All rc=0. Identical counts to this platform at c665e5cc and to gfx942 and gfx1100 at 185ace12.
+
+Read before running: the four tests allocate a few floats or doubles, have no repeat loops and no spinlock or contention loops; the tridiagonal `GENERATE` is 20 small combinations. The test sources are unchanged between c665e5cc and 185ace12.
+
+### Skipped, and why
+
+- SumStore race harness and any repeat loop (this laptop locked up on it 2026-11-04); the Linux validators ran the repeats.
+- Full ctest (symforce core, codegen, python, typescript, docs, lint): not built on this host; Linux gfx942 and gfx1100 record 213/216 with 3 known environmental failures. README HIP example needs the symengine python build; run on Linux.
+- CUDA gate: no toolkit here; recorded clean at 185ace12 by the nvcc host (commit 266165fb).
+
+### Gates
+
+`python3 utils/jargon.py --port symforce`: clean (junction of `projects/symforce/src` to the clone, local `main` = `upstream/main`, `moat-fix-465` = HEAD; junction removed afterward). Documentation: `symforce/caspar/README.md` "AMD GPUs (ROCm/HIP)" unchanged by the merge. Integrity: clone `git status --porcelain` empty.
+
+VALIDATION PASSED on windows-gfx1151 (Radeon 8060S) at 185ace12.
