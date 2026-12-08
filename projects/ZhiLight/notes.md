@@ -620,3 +620,15 @@ rc=0 at 6173bd4 and d16c3db. FINDING (TheRock layout, pre-existing, not fixed th
 - `zhilight/__init__` imports transformers: installed transformers 4.46.3 + tokenizers/hf-hub/safetensors/regex/fsspec with `--target $FLEET_VENV/rocm-extra` (packages the base env already has removed from the target), on PYTHONPATH.
 - Quant probe (notes-fix81-scripts.md): the three kernels extracted verbatim from the fork file, compiled with hipcc for gfx950 with the build's flags, compared with a host reference that reduces the max in T (CUDA base semantics). 6173bd4: quant_group_32 FP16/BF16 at M=32/256/8224 and dequant_sum_quant_g32 FP16/BF16 at WS=2/4/8, 257 groups: 0 q mismatches, 0 scale-bit mismatches; fixture (sum 1+2^-12, other lane 0.5): q=64, scale 0.00787353515625, reconstructed 0.50390625 (= maintainer's CUDA base). 1b7a1c9: fixture q=63; dequant_sum_quant_g32 63-499 q / 56-78 scale mismatches per config. quant_group_32_v2: q matches, scales mismatch identically at both commits; it has no caller and its scale writeback (all 32 lanes store their private `s[]`, only lane 0 fills it) is base upstream code. Not ours.
 - 12-file kernel test set: 62 passed, 15 failed at 6173bd4 AND at 1b7a1c9 (identical list): test_feedforward[8-4-SIZE0], test_linear[*-8-4-SIZE0] x6, test_attention[False-{17,257}-shapes{0,1}-{1,2}] x8. Garbage/NaN outputs only at BATCH=4/SEQLEN=8 (M=32, K=4, N=2) and the attention cases; torch's own hipBLASLt GEMM at that shape is correct (max err 1.8e-3 fp16), so the suspect is the port's HIP `find_algo` (top heuristic result at zero workspace) on gfx950/ROCm 10.1. First-ever gfx950 run of this port (gfx90a/gfx1100 were 77/77 at 1b7a1c9 under ROCm 7.2.1). Pre-existing, not caused by this round; not root-caused (budget).
+
+## Review 2026-12-08 (reviewer, linux-gfx950, fork moat-fix-81 @ 6173bd4, delta 1b7a1c9...6173bd4)
+
+pr-review, local-branch mode, inline fact-check (child dispatch not used; the delta is 2 files, 19+/7-). Checked: wave width (the width-32 reduction covers exactly one 32-element group per 32 lanes; on wave32 width = wave size, on wave64 it confines the shuffle to the half-wavefront; the CUDA branch is the base call), numerics (CUDA: SASS of quant_reduce_kernel.cu.o identical to ee844680 and kernel token streams identical; HIP: T-typed max now matches the CUDA base semantics, wave64 probe 0 mismatches), guard spelling matches reduce.cuh, CUDA build zero errors at both commits, commit titles 48/61 chars, `[ROCm]` only on the commit whose added lines name HIP, AI disclosure present, no trailer, ASCII, jargon clean, branch 0 commits behind origin/main and upstream/main.
+
+No findings.
+
+### Note for the validators
+- The 12-file kernel suite never calls the int8 group-quant kernels, so for the code this round changed the only GPU evidence is the quant probe (notes-fix81-scripts.md). It has run on wave64 (gfx950). A wave32 platform (gfx1100) revalidating this head should run the probe as well as the suite: build with `--offload-arch=gfx1100`, expect 0 mismatches and fixture q=64.
+
+### Recommendation
+Approve.
