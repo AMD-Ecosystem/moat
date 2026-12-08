@@ -432,3 +432,21 @@ Against gfx942 session 3 (`4b8b464d`: 8424 tests, skipped=135, failures being on
 ### What this covers from the plan
 - Phase 0's "nvcc build and `cuda_pp.sh`" at `4b8b464d`: done, above.
 - The gfx950 row of the plan's matrix only in part: the full default suite ran from the source build, not an installed release wheel, and the tile tests did not run in debug mode. Both remain for the gfx950 validation of the final head.
+## Check on linux-gfx1100 (2026-12-08): wave32 suite and test_package
+
+Requested by jeff Daily. A check, not a porter round: the work lock stays with linux-gfx942, the stage stays `porting`, nothing was pushed to the fork, no `set-state` or `port-lock`. One AMD Radeon Pro W7800 48GB (gfx1100, wave32, 64 KiB shared memory per block); dispatcher pin `HIP_VISIBLE_DEVICES=0` kept; `amd-smi process` showed no process on GPU 0 before the first run and at the start and end of every run (logged); `ulimit -c 0` on every GPU run. The host was shared with other fleet jobs building in parallel (load average 30 to 45 on 64 threads for the whole check), which matters for the timings below.
+
+**Interim (written while the full suite runs; replaced below when it finishes).**
+
+### Environment and build
+- `"$FLEET_VENV/bin/python" -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1100]==10.2.0" usd-core` (venv started at ROCm 10.1.0; pip warns only about the stale 10.1.0 `rocm-sdk-device-*` packages), `rocm-sdk init`, `rocm-sdk version` 10.2.0. No torch in the venv, as in gfx942 session 3.
+- Clone: `git clone --branch release/1.16.1.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.16/src` at `4b8b464d`, `git lfs pull` and `git lfs fsck` OK, LFS `pre-push` removed, `protect-fork warp-1.16`. Integrity: `git status --porcelain --untracked-files=no` empty throughout.
+- Build (`agent_space/build.sh` under `utils/timeit.sh warp-1.16 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 16 --no-rocm-rpath` -> "Warp build succeeded".
+- Banner: `Warp 1.16.1+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / `"cuda:0" : "AMD Radeon Pro W7800 48GB" (45 GiB, gfx1100, mempool enabled)`; `wp.__version__` = `wp.config.version` = `1.16.1+rocm10.2.amd0`.
+- Runs: `agent_space/run.sh <label> <src> <timeout> <python args>` under `utils/timeit.sh warp-1.16 test`, cwd outside the clone, `PYTHONPATH` = the clone (plus the venv's 10.2 `amd_smi` directory, the warp-1.15 gfx1100 trap), fresh `WARP_CACHE_PATH` per run.
+
+### Full default suite: the runner's one-hour limit
+- Run 1 (`-m warp.tests -s autodetect --maxjobs 8`, my own 3600 s `timeout`): stopped by that limit with 5350 tests reported `ok`, **0 FAIL, 0 ERROR**.
+- Run 2 (same command, 3 h `timeout`): **`Warning: Parallel execution timed out (total timeout=3600s)`**; 48 of 222 suites finished: 3249 pass, 83 skipped, 0 failures, and the other 5094 tests marked crashed by the runner, not run to an outcome. Warp's parallel runner has a hard-coded total wall-clock limit, `_SUITE_TIMEOUT = 3600` in `warp/_src/thirdparty/unittest_parallel.py`, and on this loaded host the suite takes longer than an hour.
+- Why it is slow here: CPU-side kernel compiles. A trivial one-kernel module (`agent_space/ktime.py`) takes 10.9 s to compile for `cpu` on the 1.15 release wheel and 10.9 s on the 1.16 build (`kcpu.py`: 8.8 s wall, 7.9 s user, so it is CPU-bound, not waiting); `test_fixedarray.py` alone runs 20 tests in 76 s (1.15 wheel) and 83 s (1.16). Same on both releases, so not a 1.16 regression. The GPU compile is 1.3 s once comgr's cache is warm.
+- Run 3: the same suite through `agent_space/run/suite_long.py`, which imports `warp._src.thirdparty.unittest_parallel`, sets `_SUITE_TIMEOUT = 14400` and calls its `main()` with the same arguments (`-s autodetect --maxjobs 8 --junit-report-xml ...`); the source tree is not modified. Result below.
