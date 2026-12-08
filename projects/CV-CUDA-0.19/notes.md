@@ -402,3 +402,73 @@ Delta re-review of `b0ee10e7..23363732` (`release/0.19.0.amd0`, one commit, `doc
 J2 and J3 stay open questions for jeff (above), not findings.
 
 Verdict: **review-passed** at `23363732`.
+
+## Validation 2026-12-08 (linux-gfx1100, port-ready, head `23363732` on release/0.19.0.amd0)
+
+RESULT: **completed** at `233637329687a368048bff535f5f3ea491684f04`. Fresh fork clone, the documented `build.sh` ROCm command for gfx1100 (which also builds the release wheel), every binary upstream's `run_tests.sh` runs plus the Python suite through the real runner, then the gfx1100 release wheel installed in a clean venv as the installation guide says and the Python suite run against it from outside the tree. Every result matches the development line's gfx1100 record at `f5b1b521` and this line's gfx942 records; no new finding. J2 does not reproduce with the CuPy 14.2 release wheel (below).
+
+Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=2` (dispatcher pin), every GPU run under `ulimit -c 0`, one GPU process at a time. Shared host under load (load average 30-45 from other jobs), so `CVCUDA_BUILD_JOBS=$MAX_JOBS` (8). ROCm: TheRock pip SDK 10.2.0 in the job venv over the image's 10.1 (`rocm[libraries,devel]==10.2.0` plus `rocm-sdk-device-gfx1100==10.2.0`, index `https://stable.repo.amd.com/rocm/whl-next/`, `rocm-sdk init`), HIP 7.17.26434, AMD clang 24.0.0, `ROCM_PATH=$(rocm-sdk path --root)`. Fork: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/0.19.0.amd0 https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA-0.19/src` at `23363732`, git-lfs `pre-push` moved to `pre-push.lfs`, `protect-fork` installed, local `mirror-v0.19`. googletest v1.14.0 into `<job>/deps/prefix`; `numpy==2.4.6 nanobind==3.0.1 patchelf auditwheel build wheel` in the job venv.
+
+### Build (documented command, from an empty directory)
+```
+CVCUDA_BUILD_JOBS=8 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" -DPYTHON_VERSIONS=3.11
+# rc=0, 407/407, 379 s (host ccache warm), 0 errors; only the known -Wunused-value nodiscard warnings
+#   (PerDeviceResource.hpp, OpTvResize.cu:1285)
+# -> build-rel/python3/repaired_wheels/cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-cp311-cp311-manylinux_2_38_x86_64.whl
+#    18,008,839 bytes, sha256 14701f3c8a5465897db77066712ff3bd5037b5d3632209b3e4cacae4e2b7aa44 (job-local, not published)
+```
+`OpFlip.cu.o`'s `.hip_fatbin` is a compressed (`CCOB`) bundle listing `hip-amdgcn-amd-amdhsa--gfx1100` plus the host entry. Wheel METADATA: `Name: cvcuda-rocm10.2`, `Version: 0.19.0+rocm10.2.amd0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`, README target list `gfx1100`; contents are CV-CUDA's own `libcvcuda`/`libnvcv_types` (hashed, in `cvcuda_rocm10_2.libs`), `_cvcuda.cpython-311`, `__init__.py`, `tv/`, stubs, `LICENSE.md`; no ROCm library.
+
+### C++ (every `run_tests.sh` binary, each `NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA-0.19 test -- <job>/build-rel/bin/<t>`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`)
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e), 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188 run: 1180 passed, 8 failed (documented residuals)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7930 passed, 18 skipped, 19 failed, 519 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs, same counts) + 1/1, rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,11,12,17}.correct_shift` (fixture copy race, CVCUDA/CV-CUDA#309) and `TypeTraitsMakeTypeVectorTest/3`: exactly the development line's gfx1100 set at `f5b1b521`.
+- cvcuda_test_system: the same 18 skips as the development line's gfx1100 record (no image-support skips: gfx1100 has image support). All 19 failures are copy-race members or the GammaContrast case, each name in an earlier record of its family: `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{13201701,2a17f1d7,30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a,c7767b43}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,524fa942,733015be,7ad6e0fc,86eb4c90,b42abf91,bed91630}` (`b6ce2c6a`, `524fa942` are in this line's gfx942 `b0ee10e7` record). OSD/BndBox/BoxBlur group (`--gtest_filter='*OSD*:*Osd*:*BndBox*:*BoxBlur*'`): 134/134 passed. No crash, hang or leak abort.
+
+### Python, build tree (real runner)
+```
+FORCE_PYTHON_TESTS=1 utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-rel/bin/run_tests.sh cvcuda,python   # PYTHONPATH unset, job venv first on PATH
+    # cvcuda_test_python: 13365 passed, 450 skipped, 0 failed, 205 s, rc=0 (runner skips test_nvtx_markers.py: no probe under HIP)
+```
+CuPy in the job venv: the cupy-14.2 release wheel `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl` from the fleet's shared manylinux staging directory (not a source build), plus `tests/requirements.tests.common.txt` and `cuda-python==12.9.4`. One warning: the image's old SciPy in the job venv complains about numpy 2.4.6 (test environment, no effect).
+
+### Installed release wheel (clean venv, plain order)
+Clean venv `uv venv --python 3.11 $FLEET_VENV/pyenvs/wheel-3.11` (CPython 3.11.5), then the installation guide's two lines for this GPU, in order:
+```
+pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx1100]==10.2.*"   # rocm, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-gfx1100 10.2.0
+pip install <job>/build-rel/python3/repaired_wheels/cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-cp311-cp311-manylinux_2_38_x86_64.whl
+```
+Test-only additions: the cupy-14.2 release wheel (cp311, above), `tests/requirements.tests.common.txt` (pytest 9.1.1, pillow 12.3.0), `cuda-python==12.9.4`. No `rocm[devel]` in this venv, no `LD_LIBRARY_PATH`, `ROCM_PATH` or `ROCM_HOME`, venv `bin` first on PATH (`env -i`). Suite from cwd `/tmp/j2run` (outside the tree; `cvcuda.__file__` resolves to the venv's site-packages), plain `python -m pytest`, no CuPy-first import, empty `CUPY_CACHE_DIR` so every JIT kernel is really compiled:
+```
+utils/timeit.sh CV-CUDA-0.19 test -- python -X faulthandler -m pytest -q -r fE -p no:cacheprovider <src>/tests/cvcuda/python --ignore=<src>/tests/cvcuda/python/test_nvtx_markers.py
+    # CVCUDA_VERSION=0.19.0 NVCV_LEAK_DETECTION=abort
+    # 13365 passed, 450 skipped, 0 failed, 223 s, rc=0; 66 kernels compiled into the empty cache
+grep -c HIPRTC_ERROR <log>   # 0
+```
+Matches the build-tree run, the development line's gfx1100 Python result at `f5b1b521` (13365/450/0) and this line's gfx942 installed-wheel result exactly.
+
+### J2 evidence on gfx1100 (cupy-14.2 release wheel)
+**J2 does not reproduce with the CuPy 14.2 release wheel: the plain-order suite above has no `HIPRTC_ERROR_COMPILATION`, and importing cvcuda first and then compiling CuPy kernels works.** Probe `agent_space/j2_probe.py <order>` (cwd `/tmp/j2run`, same clean venv and environment): imports in the given order, prints the mapped HIP libraries, compiles and runs a CuPy `ElementwiseKernel` and a `RawKernel` that includes `<initializer_list>` (the header that failed in J2), then a `cvcuda.flip` on CuPy data.
+```
+j2_probe.py cvcuda-first   # empty CUPY_CACHE_DIR (11 cache files written, so both kernels compiled): ElementwiseKernel ok, RawKernel ok, flip ok -> PASS
+j2_probe.py cupy-only      # PASS
+j2_probe.py cupy-first     # PASS
+```
+In all three orders the process maps exactly one `libamdhip64.so.7`, `libhiprtc.so.7` and `libamd_comgr.so.3`, all from the venv's `_rocm_sdk_core/lib`: the release-wheel CuPy loads the runtime from the same package the cvcuda preload uses, so the core/devel path split behind J2 does not arise. J2 stays a source-built-CuPy issue (CuPy linked through `_rocm_sdk_devel`); it is consistent with the cupy-14.2 release line's hiprtc header fix (its `2a1edfad9`). For jeff's J2 ruling: with the release CuPy wheel, option (a)'s README note about import order is not needed for users of that wheel.
+
+### Other gates
+- CUDA no-regression: not rerun. The nvcc result at `b0ee10e7` (PASS) covers this head: `b0ee10e7..23363732` touches only `python/README.rocm.md.in` (read only under `USE_HIP`) and `installation.rst`. No CUDA toolkit on this host either.
+- Jargon: `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" with the wheel build and install lines; the build above used it as written (plus the googletest prefix).
+- Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `23363732`.
