@@ -1940,3 +1940,7 @@ Checks: `jargon.py --port cumm` clean; `prose.py` clean on both messages; titles
 
 - 8186e72: none. Python inside `_hiprtc_hip_version`'s source constant, reached only from `get_hiprtc_hip_include` under `CUMM_HIP_BUILD`.
 - 33d8200: `setup.py` appends to `REQUIRED` only when `CUMM_HIP_BUILD`; a CUDA wheel's metadata should equal bcc98fd's (check `Requires-Dist` of `cumm-cu128`). README text only otherwise.
+
+## Records 2026-12-08: round 8 reopened for Jeff's Decisions 10 and 11 (no review held)
+
+Jeff ruled: no `libcublasLt.so` linker script in the ROCm wheel (spconv links `hipblaslt` by name on ROCm, Decision 10), and libspconv's CMake link path belongs to spconv's next round, not cumm (Decision 11). `ported -> reviewing -> changes-requested` recorded only to reach `porting` for the Decision 10 commit.
