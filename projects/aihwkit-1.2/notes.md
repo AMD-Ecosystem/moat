@@ -1417,3 +1417,5 @@ Checked independently:
 - Fork clone `git status --porcelain` empty; branch tip is 10b70b1 = `head_sha`.
 
 Primary check 2026-12-08: `gh api repos/AMD-Ecosystem/aihwkit/compare/8d33e4469f...10b70b155a` shows exactly the two paragraphs jeff approved (README.md Markdown and install.rst RST literals, wrapped as approved), each with a blank line on both sides, and nothing else; this settles the one point the 10b70b1 review could not check.
+
+Upstream issue filed 2026-12-08 by jeff: https://github.com/IBM/aihwkit/issues/852 (BUILD_TEST fails with CMake 4 and the C++11 ABI; MixedPrecInt, PowStep DeviceUpdate0Implicit and onesided doSparseUpdate fail on an H100 too).
