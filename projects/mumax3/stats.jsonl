@@ -89,3 +89,4 @@
 {"kind":"phase","ts":"2026-12-08T01:17:10Z","phase":"test","seconds":17.386,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-170405-fix-mumax3-400/work/validate.sh gates"}
 {"kind":"phase","ts":"2026-12-08T01:27:52Z","phase":"test","seconds":637.338,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-170405-fix-mumax3-400/work/validate.sh suite"}
 {"kind":"phase","ts":"2026-12-08T01:28:36Z","phase":"test","seconds":14.552,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-170405-fix-mumax3-400/work/validate.sh gosuite"}
+{"kind":"session","ts":"2026-12-08T01:29:27Z","epoch":1796693367.444277,"event":"end","platform":"linux-gfx942"}
