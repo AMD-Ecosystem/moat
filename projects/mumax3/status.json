@@ -7,13 +7,17 @@
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
   "adopted_at": "2026-06-04T04:24:21Z",
-  "updated_at": "2026-12-08T01:14:45Z",
+  "updated_at": "2026-12-08T01:14:55Z",
   "head_sha": "e063a0ee83946b17dce772f42edb264aafbf2245",
   "depends_on": [],
   "pr_url": "https://github.com/mumax/3/pull/400",
   "pr_number": 400,
   "pr_opened_at": "2026-06-11T00:02:34Z",
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-08T01:14:55Z",
+    "holder": "e157c1814fe3"
+  },
   "waivers": {},
   "pr_state": "open",
   "license_clearance": {
@@ -24,7 +28,7 @@
   },
   "license_spdx": "GPL-3.0",
   "upstream_repo_id": 12974128,
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "platforms": {
     "linux-gfx90a": {
       "state": "completed",
@@ -148,7 +152,7 @@
       "failed_sha": null,
       "started_at": "2026-12-08T01:06:55Z",
       "completed_at": null,
-      "updated_at": "2026-12-08T01:14:45Z",
+      "updated_at": "2026-12-08T01:14:55Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -162,7 +166,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "porter"
+      "last_agent": "reviewer"
     }
   },
   "published_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",
