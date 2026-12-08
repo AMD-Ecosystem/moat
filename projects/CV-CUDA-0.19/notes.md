@@ -390,3 +390,15 @@ Test-harness trap (not the wheel): the first run without activating the venv gav
 Gates: `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`; `python3 utils/check.py commits` -> `commits: ok`; `utils/prose.py` on the commit body -> clean (the first local draft flagged a bare `rocm[libraries]`; that commit and one with a Test Plan correction were redone locally with the same tree, before any push). Title 52 chars, `[ROCm]`, AI disclosure, fenced Test Plan, no trailer. Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty. Pushed `b0ee10e7..23363732` to `release/0.19.0.amd0` (plain push, protect-fork hook ran).
 
 CUDA: the delta touches only `python/README.rocm.md.in` (read only under `USE_HIP`) and `installation.rst`, so the nvcc result above at `b0ee10e7` still describes the CUDA path; not rerun.
+
+## Review 2026-12-08 (reviewer, linux-gfx942) at `23363732`
+
+Delta re-review of `b0ee10e7..23363732` (`release/0.19.0.amd0`, one commit, `docs/sphinx/installation.rst` and `python/README.rocm.md.in`, +2/-4). The rest of the line passed the `b0ee10e7` review apart from R1; nothing else changed.
+
+- R1 resolved. The README's "A system-wide ROCm ... works too." sentence and the installation guide's ", or from a system-wide ROCm installation" clause are gone; the README's Requirements bullet now reads "The ROCm ${_rocm} Python packages", consistent with the hard `rocm[libraries]` requirement in the metadata. `git diff mirror-v0.19 23363732` has no remaining added line claiming a system-wide install works or describing a `--no-deps` route; the one remaining "system-wide ROCm" is the generated `__init__.py` preload comment describing the runtime fallback, which the earlier review found accurate. The build-from-source `/opt/rocm` prerequisites are the development line's approved text, outside R1.
+- R2 resolved. Lesson trap (1) now says the generic `device` extra is resolved at sdist build time from `ROCM_SDK_TARGET_FAMILY` or `offload-arch`, and falls back to gfx1010 in a fresh venv; matches the `rocm==10.2.0` sdist behavior checked in the earlier review.
+- Commit: title 58 chars with `[ROCm]` (README.rocm is ROCm-only text), AI disclosure, fenced Test Plan (imports CuPy before the test run, per J2), no trailer. `jargon.py -C <src> --commits/--diff b0ee10e7..23363732` clean; `prose.py` on the body clean. Docs-only, no compiled or CMake logic touched, so the `b0ee10e7` nvcc result still covers the CUDA path.
+
+J2 and J3 stay open questions for jeff (above), not findings.
+
+Verdict: **review-passed** at `23363732`.
