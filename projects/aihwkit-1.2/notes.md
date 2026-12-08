@@ -1359,3 +1359,15 @@ So every compile and link command of the CPU and CUDA builds is the same as at a
 All-target (25 `dist_amdgpu_targets`) wheels, cp312-cp314, and the manylinux_2_28 container build were not rebuilt; the fix is a link option independent of the offload targets and Python version, so the release build should show RUNPATH `$ORIGIN` on every wheel, which the next release build should confirm with `readelf -d`.
 
 Stage: `delta-ported` at 8d33e44 (the HIP module's link options changed, so review and the gfx90a and gfx1100 validations are behind the head).
+
+## Review 2026-12-08, round 7 delta (reviewer, linux-gfx90a, fleet job, headless)
+
+Scope: `git diff a97f4c6..8d33e44` on `release/1.2.0.amd0` (reviewed_sha a97f4c6), one commit, `src/aihwkit/simulator/CMakeLists.txt` +5. pr-review skill, local-branch mode, fact-checks done inline. No findings.
+
+Checked independently:
+- Reach: the option sits in the `else()` of `if(WIN32)` inside `if (USE_HIP)` and names only `${python_module_name}`. Every module source is `LANGUAGE HIP`, so the module links through the HIP clang driver, which accepts `-fno-rtlib-add-rpath`. CPU and CUDA configure paths never enter the block; the porter's byte-identical `build.ninja`/`rules.ninja` comparison agrees.
+- Driver behavior: the round-7 build venv's TheRock clang (`_rocm_sdk_devel/lib/llvm/bin/rocm.cfg` holds `-Wl,--enable-new-dtags`, `--rocm-path`, `-frtlib-add-rpath`), `clang++ -x hip --offload-arch=gfx90a -shared --hip-link --rtlib=compiler-rt -unwindlib=libgcc -###`: three `-rpath` arguments (clang resource dir, LLVM per-target runtime dir, `<root>/lib`); with `-fno-rtlib-add-rpath` there are none.
+- The round-7 wheels (sha256 `153dc3a2...` before the change, `e4b2c9ad...` after): `readelf -d` on the module. The only change is RUNPATH, from `$ORIGIN:<3 build-venv _rocm_sdk_devel paths>` to `[$ORIGIN]`. NEEDED is identical, with no compiler-rt or libunwind shared object in it. The removed entries pointed into `_rocm_sdk_devel`, which an end-user install does not have.
+- Run-time resolution: in the clean venv t311 (`python -I -B`, cwd /tmp, `PYTHONPATH`/`LD_LIBRARY_PATH` unset), after `import torch` alone, all six non-system NEEDED libraries are already mapped (libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0, from torch/lib, `_rocm_sdk_core` and `_rocm_sdk_libraries`). The new module loaded from its file then reports `cuda.is_compiled()` True on the MI250X.
+- Commit message: the provenance of each RUNPATH entry, the scope statement and the Test Plan match the evidence above. The title is 64 chars and carries `[ROCm]`; the body is ASCII, discloses the agent and has no trailer.
+- Gates: `utils/jargon.py --port aihwkit-1.2` is clean (it needed a local `mirror-v1.2` branch in the fresh clone). `utils/check.py commits forks jargon` reports nothing for 8d33e44, only round 6's known four (17e8a3c, c0083d1, 6fa2418, 057d7e3), which are still the open squash-or-accept question. `utils/prose.py` on the body is clean, and the fork clone's `git status --porcelain` is empty.
