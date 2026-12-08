@@ -1023,3 +1023,6 @@ The only processes stopped were mine, by PID with SIGTERM: the two stalled 1.15 
 
 ### What this covers and what is still owed on gfx1201
 Covered at `a7e3127c` on gfx1201: the installed-wheel full suite (twice; only the known radix intermittent failed), `474f3107`'s new tests, the two-GPU session without peer access, and GL buffer interop from the wheel. F3 is reclassified: the stall reproduced with the 1.15 release wheel and not with 1.16, it depends on concurrency, and this time it cleared when its processes stopped. **For jeff:** (a) the R9700 stall is a host or driver matter, not a port defect. It would need host-side dmesg during a stall to report, and a gfx1201 validator should run the suite at `--maxjobs 6` or lower on this host. (b) The Phase 6 proof grep and the `config.py:521` docstring (above) are for the porter. Still owed: a validator run at the final head (this was a check) and the debug-mode tile run from the wheel.
+
+### rocm-systems#17802: gfx1100 result posted (2026-12-08)
+jeff approved and posted the gfx1100 reproduction (Check on linux-gfx1100, "ROCm issue #17802 on wave32") as https://github.com/ROCm/rocm-systems/issues/17802#issuecomment-7530317913.
