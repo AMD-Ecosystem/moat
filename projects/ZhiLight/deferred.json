@@ -52,6 +52,32 @@
         "by": "jeffdaily",
         "at": "2026-08-13T17:54:51Z"
       }
+    },
+    {
+      "id": "zhilight-therock-rocm-root",
+      "kind": "other",
+      "component": null,
+      "summary": "HIP build assumes /opt/rocm: bmengine CMake hardcodes /opt/rocm lib hints and NCCL_INCLUDE_DIRS, and host g++ TUs get no ROCm include dir, so the documented build fails with TheRock's Python ROCm SDK (hip/hip_runtime.h not found) unless CPLUS_INCLUDE_PATH is set. Fix: derive the ROCm root from ROCM_PATH/CMAKE_HIP_COMPILER in the HIP build.",
+      "refs": [
+        "projects/ZhiLight/notes.md#fix-round-moat-fix-81"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-08T01:26:59Z",
+      "decided": null
+    },
+    {
+      "id": "zhilight-gfx950-hipblaslt-gemm",
+      "kind": "other",
+      "component": null,
+      "summary": "linux-gfx950 (MI355X, TheRock ROCm 10.1): 15 of 77 kernel tests fail with garbage/NaN at 1b7a1c9 and 6173bd4 alike (test_linear/test_feedforward at M=32,K=4,N=2 and 8 test_attention cases); torch's hipBLASLt GEMM at the same shape is correct, so the port's HIP find_algo (top heuristic, zero workspace) is the suspect. Needs a porter round or a hipBLASLt report.",
+      "refs": [
+        "projects/ZhiLight/notes.md#fix-round-moat-fix-81"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-08T01:26:59Z",
+      "decided": null
     }
   ]
 }

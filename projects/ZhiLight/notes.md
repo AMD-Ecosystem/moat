@@ -559,3 +559,64 @@ This is host infrastructure portability work unrelated to GPU kernel porting; it
 BLOCKED. The bmengine host C++ runtime uses Linux POSIX APIs (`execinfo.h`, `sys/time.h`, `sched.h`, `pthread.h`, `sys/syscall.h`) that do not exist on Windows. The GPU kernel TUs compiled successfully for gfx1101; the blocking errors are entirely in the bmengine C++ runtime. Resolving this requires a Windows-compat layer for bmengine's host code, which is infrastructure work beyond the scope of the HIP kernel port.
 
 blocked_reason: bmengine host runtime uses Linux POSIX APIs (execinfo.h, sys/time.h, sched.h, pthread.h, sys/syscall.h) throughout core; these have no Windows equivalents in the TheRock SDK clang toolchain. GPU kernels compile correctly for gfx1101 -- the blocker is the host infrastructure, not the GPU port.
+
+## Fix round moat-fix-81 (porter, linux-gfx950, 2026-12-08)
+
+Trigger: upstream PR zhihu/ZhiLight#81 at 1b7a1c9; maintainer unix1986's comment of 2026-12-07 (validated on an RTX 4090, CUDA 12.8.93):
+1) `src/generator/random_util.cu` `radixSortPairsDescending` used `hipError_t`/`hipStream_t`/`hipSuccess` and `(hipStream_t)0` unguarded -> full CUDA build (USE_HIP=OFF) fails.
+2) `src/nn/quant/int8/quant_reduce_kernel.cu`: `warpReduceMaxB<T>(fabsf(x))` -> `warpReduceMaxWidthB<float, 32>(...)` changed the CUDA reduction dtype (T -> float) and the INT8 TP re-quant result (their fixture: 0.5 lane 64 -> 63).
+
+Staging: `set-state ZhiLight linux-gfx950 porting`, `fix-branch ZhiLight` -> `moat-fix-81` from 1b7a1c9 (PR head and record agreed). Fork clone's git-lfs pre-push hook was moved aside (`.git/hooks/pre-push.lfs-orig`) so `protect-fork` could install the freeze hook; this round adds no LFS objects.
+
+Commits (pushed to moat-fix-81 only, plain push; head_sha -> 6173bd4):
+- d16c3db `Use CUDA runtime names in the radix-sort wrapper` -- `cudaError_t`/`cudaStream_t`/`cudaSuccess`/`(cudaStream_t)0` in the wrapper and its call site (compat header maps them on HIP).
+- 6173bd4 `[ROCm] Keep the CUDA int8 group-quant max reduction unchanged` -- the three `abs_max` reductions are `#if defined(__HIP_PLATFORM_AMD__) || defined(USE_HIP)` -> `warpReduceMaxWidthB<T, 32>`, `#else` -> `warpReduceMaxB<T>` (base). Differs from the maintainer's suggestion on the HIP side only: T, not float.
+
+### Does HIP need the FP32 width-32 form?
+
+Width-32: yes. `KERNEL_quant_group_32` launches `dim3(32, 32)` (a 64-lane wavefront holds two 32-element groups) and `KERNEL_dequant_sum_quant_g32` launches 32-thread blocks (half a wavefront active), so the full-width `warpReduceMaxB` (BM_WARP_SIZE = 64 on gfx9) would mix groups or read inactive lanes. FP32: no. `warpReduceMaxWidthB<T, 32>` compiles for `__half` and `__hip_bfloat16` and reproduces the CUDA base numerics on wave64 exactly (probe below), so HIP and CUDA now quantize identically.
+
+### CUDA build (nvcc 12.8, USE_HIP=OFF, arch 89) -- the maintainer's configuration
+
+Deps in the job venv (`$FLEET_VENV`): torch 2.4.1+cu121 (download.pytorch.org cu121 index), flash-attn 2.7.0.post2 wheel (cu12torch2.4cxx11abiFALSE-cp311), NCCL from the torch wheel's nvidia-nccl-cu12 (symlinked to a `libnccl.so` prefix in the job dir), pybind11 3.0.1; LFS libs via `git lfs pull`. Needs `Python_EXECUTABLE` + `Python_FIND_VIRTUALENV=ONLY` or FindPython picks the base interpreter and the flash_attn glob fails.
+
+```
+export PATH=/usr/local/cuda-12.8/bin:$FLEET_VENV/bin:$PATH VIRTUAL_ENV=$FLEET_VENV
+CMAKE_CUDA_ARCHITECTURES=89 NCCL_INCLUDE_DIR=<job>/cudadeps/nccl/include NCCL_LIB_DIR=<job>/cudadeps/nccl/lib TESTING=1 \
+utils/timeit.sh ZhiLight cuda-compile -- cmake -S projects/ZhiLight/src -B <job>/build-cuda-tip -GNinja -DUSE_HIP=OFF \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=89 -DCMAKE_BUILD_TYPE=Release -DWITH_TESTING=ON \
+  -DPYTHON_EXECUTABLE=$FLEET_VENV/bin/python -DPython_EXECUTABLE=$FLEET_VENV/bin/python -DPython_FIND_VIRTUALENV=ONLY \
+  -Dpybind11_DIR=$($FLEET_VENV/bin/python -c "import pybind11;print(pybind11.get_cmake_dir())")
+utils/timeit.sh ZhiLight cuda-compile -- cmake --build <job>/build-cuda-tip --target C internals_ -j 64
+```
+
+- 6173bd4: rc=0, 0 errors, 93/93, C and internals_ link. d16c3db (commit 1 alone): rc=0, 0 errors.
+- 1b7a1c9 `random_util.cu` with the identical nvcc command: 9 errors -- `hipError_t` (27), `hipStream_t` (31), `hipSuccess` (35), `hipStream_t` (168) undefined. Reproduces the maintainer's report exactly.
+- Base ee844680 built with the same toolchain (separate worktree): rc=0.
+
+### CUDA path vs base ee844680 (GPU-free)
+
+- SASS: `cuobjdump -sass` (nvdisasm 12.4 from the venv's triton) of all 43 `.cu.o` objects in C/internals_, base build vs 6173bd4 build, addresses stripped: 42 identical, including `quant_reduce_kernel.cu.o`, `attention_kernel.cu.o`, `reduce.cuh` users. `topk.cu.o` differs: same 56 functions and same 4053 `SHFL.BFLY`, different predication/scheduling. Cause: the original port's `warpXorShfl` wrapper, which on CUDA is `__shfl_xor_sync(0xFFFFFFFF, v, laneMask)` exactly as base; semantics identical, codegen not. Not in the maintainer's report and not touched this round. A macro instead of the template would make it SASS-identical; jeff's call.
+- Tokens: `nvcc -E` with the real compile command for base and 6173bd4 `quant_reduce_kernel.cu`; `KERNEL_quant_group_32`, `KERNEL_quant_group_32_v2`, `KERNEL_dequant_sum_quant_g32` token streams identical (156/241/199 tokens). Same check on 1b7a1c9: not identical (158/243/201). Script: notes-fix81-scripts.md.
+- Whole-diff hip scan (ee844680..6173bd4, every added line in C/C++/CUDA files outside hip_compat/, tracking #if nesting): no hip* identifier outside a HIP guard except `HipBf16Key` (CUDA: primary template, false) and `RadixSortable`/its BM_EXCEPTION overload (CUDA: always true, unreachable), which are CUDA-inert. Unguarded shared-path changes reviewed: `dim3(32, 32)` launch configs, `warpShfl*`/`attnShfl*32`/`warpXorShfl` wrappers (CUDA branch = base `_sync` call), `warpReduceSumWidth<float, 32>`/`warpReduceMaxWidth<float, 32>` in attention (float as in base, width = warp size; SASS identical), `BM_WARP_SIZE` (32 on CUDA), the internals_ GIL test-harness fix. Nothing else found to fix.
+
+### HIP build (linux-gfx950, TheRock ROCm 10.1.0 SDK in the base env, ROCm torch 2.16.0a0)
+
+```
+R=$(/opt/python-3.11-venv/bin/rocm-sdk path --root)
+export ROCM_PATH=$R HIP_PATH=$R PATH=$R/bin:/opt/python-3.11-venv/bin:$PATH CPLUS_INCLUDE_PATH=$R/include/rccl:$R/include
+HIPCXX=$R/lib/llvm/bin/clang++ ZHILIGHT_USE_HIP=1 ENABLE_NCCL_TP=on TESTING=1 cmake -S projects/ZhiLight/src -B <job>/build-hip-tip -GNinja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx950 -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_HIP_PLATFORM=amd \
+  -DCMAKE_PREFIX_PATH=$R -DCMAKE_BUILD_TYPE=Release -DWITH_TESTING=ON \
+  -DPYTHON_EXECUTABLE=/opt/python-3.11-venv/bin/python3 -DPython_EXECUTABLE=/opt/python-3.11-venv/bin/python3
+utils/timeit.sh ZhiLight compile -- cmake --build <job>/build-hip-tip --target C internals_ -j 64
+```
+
+rc=0 at 6173bd4 and d16c3db. FINDING (TheRock layout, pre-existing, not fixed this round): without `CPLUS_INCLUDE_PATH` every host .cpp TU fails `hip_compat/zhilight_cuda_to_hip.h:26: fatal error: hip/hip_runtime.h: No such file or directory`. The port's CMake assumes `/opt/rocm` (`3rd/bmengine/bmengine/CMakeLists.txt`: `find_library(... HINTS /opt/rocm/lib)`, `NCCL_INCLUDE_DIRS /opt/rocm/include/rccl /opt/rocm/include`), and host g++ TUs never get the ROCm include dir. With TheRock's Python SDK (the approved configuration) the documented build does not work as written. Fix (separate round, jeff to rule): derive the ROCm root from `ROCM_PATH`/`CMAKE_HIP_COMPILER` and add `${ROCM_ROOT}/include` (+ `/include/rccl`) to the HIP-build targets. Registered as a deferral (below).
+
+### HIP GPU checks (MI355X gfx950, wave64, GPU 6 via ROCR_VISIBLE_DEVICES=6, ulimit -c 0)
+
+- `tests/__init__.py` sets `CUDA_VISIBLE_DEVICES=0`; with `HIP_VISIBLE_DEVICES` also set, this ROCm runtime aborts (`F agent.cpp:251 Conflicting visibility of agent-2 between HIP_VISIBLE_DEVICES and CUDA_VISIBLE_DEVICES`) at `import torch`. Pin with `ROCR_VISIBLE_DEVICES=<n>` instead.
+- `zhilight/__init__` imports transformers: installed transformers 4.46.3 + tokenizers/hf-hub/safetensors/regex/fsspec with `--target $FLEET_VENV/rocm-extra` (packages the base env already has removed from the target), on PYTHONPATH.
+- Quant probe (notes-fix81-scripts.md): the three kernels extracted verbatim from the fork file, compiled with hipcc for gfx950 with the build's flags, compared with a host reference that reduces the max in T (CUDA base semantics). 6173bd4: quant_group_32 FP16/BF16 at M=32/256/8224 and dequant_sum_quant_g32 FP16/BF16 at WS=2/4/8, 257 groups: 0 q mismatches, 0 scale-bit mismatches; fixture (sum 1+2^-12, other lane 0.5): q=64, scale 0.00787353515625, reconstructed 0.50390625 (= maintainer's CUDA base). 1b7a1c9: fixture q=63; dequant_sum_quant_g32 63-499 q / 56-78 scale mismatches per config. quant_group_32_v2: q matches, scales mismatch identically at both commits; it has no caller and its scale writeback (all 32 lanes store their private `s[]`, only lane 0 fills it) is base upstream code. Not ours.
+- 12-file kernel test set: 62 passed, 15 failed at 6173bd4 AND at 1b7a1c9 (identical list): test_feedforward[8-4-SIZE0], test_linear[*-8-4-SIZE0] x6, test_attention[False-{17,257}-shapes{0,1}-{1,2}] x8. Garbage/NaN outputs only at BATCH=4/SEQLEN=8 (M=32, K=4, N=2) and the attention cases; torch's own hipBLASLt GEMM at that shape is correct (max err 1.8e-3 fp16), so the suspect is the port's HIP `find_algo` (top heuristic result at zero workspace) on gfx950/ROCm 10.1. First-ever gfx950 run of this port (gfx90a/gfx1100 were 77/77 at 1b7a1c9 under ROCm 7.2.1). Pre-existing, not caused by this round; not root-caused (budget).
