@@ -1879,3 +1879,7 @@ Checks: `jargon.py --port cumm` clean; `prose.py` clean on both messages; titles
 - `cumm/common.py`: new module constant `TENSORVIEW_HIP_LINK_PATH`; one line in the `if CUMM_HIP_BUILD:` branch of `CUDALibs`.
 - Tests that also run on CUDA: `test_int8_inference_conv` is now parametrized (`[f32]` the old case with the same data; `[f16]` new, SimtDP4A int8 inference with an f16 epilogue, also exercises CUDA's `cvt` path); `test_half_to_int8_host_and_device` (new; on CUDA it uses the CUDA device specializations and, for the host loop, the generic `static_cast`, which nvcc's host compiler accepted upstream; worth running); `test_cublaslt.py` (new; on CUDA it links the real cuBLASLt; the CUDA 10 form is skipped).
 - Suggested check: header-alone compiles of `numeric_convert.h`, generated GEMM/conv kernel text and nvcc command lines identical to 887a68f for the existing lists; compile (and on an NVIDIA GPU, run) the three tests above.
+
+## Records 2026-12-08: round 8 reopened again for Jeff's Decisions 8 and 9 (no review held)
+
+Round 8 stopped at `ported` (bcc98fd) after its third part. Jeff ruled two more items for the same round: Decision 8 (the hipRTC release probe reports through `#pragma GCC error` so `HIPRTC_COMPILE_OPTIONS_APPEND=-w` cannot hide it) and Decision 9 (the ROCm wheel requires `rocm[libraries]==<major>.<minor>.*`, stamped from the ROCm used, as review question 1 recommended). `ported -> reviewing -> changes-requested` recorded only to reach `porting`; the single review of the round follows.
