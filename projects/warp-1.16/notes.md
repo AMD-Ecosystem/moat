@@ -795,3 +795,6 @@ No stall, no hung process, nothing killed. After the session both cards complete
 
 ### What this covers and what is still owed on wave32
 Covered on gfx1100 at `474f3107`: the installed-wheel full suite, tile tests and the new matrix-core test (WMMA confirmed), and the two-GPU session with peer and mempool access supported. Still owed: a validator run at the final head (this is a check), the debug-mode tile run from the wheel (the first check ran it from source at `4b8b464d`), and everything still listed for gfx1201.
+
+### Session 5's unpushed commit, pushed from the primary (2026-12-08)
+The fleet job could not push `9efbb855`. The primary applied its `format-patch` on `474f3107` and pushed it as `bc3d3418`: same tree (`b9369208`), same message, author unchanged; only the committer date differs. `advance-head warp-1.16 bc3d3418`. Session 5's test runs of `9efbb855` therefore apply to `bc3d3418`.
