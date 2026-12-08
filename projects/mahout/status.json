@@ -7,7 +7,7 @@
   "priority": 6.322,
   "ext_type": "rust-cc-cuda",
   "adopted_at": "2026-05-30T00:04:57Z",
-  "updated_at": "2026-12-08T01:23:36Z",
+  "updated_at": "2026-12-08T01:24:57Z",
   "head_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3",
   "pr_url": "https://github.com/apache/mahout/pull/1399",
   "pr_number": 1399,
@@ -16,7 +16,7 @@
   "pr_state": "open",
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 20089859,
-  "stage": "porting",
+  "stage": "reviewing",
   "platforms": {
     "linux-gfx942": {
       "blocked": false,
@@ -25,7 +25,7 @@
       "failed_sha": null,
       "started_at": "2026-12-08T01:06:27Z",
       "completed_at": null,
-      "updated_at": "2026-12-08T01:06:27Z",
+      "updated_at": "2026-12-08T01:24:57Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -39,7 +39,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "porter"
+      "last_agent": "reviewer"
     },
     "windows-gfx1101": {
       "state": "completed",
@@ -174,8 +174,8 @@
   "fix_merged_at": "2026-11-18T17:08:53Z",
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-11-04T07:53:26Z",
-    "at": "2026-11-04T07:57:04Z"
+    "since": "2026-12-08T01:06:27Z",
+    "at": "2026-12-08T01:24:57Z"
   },
   "pr_approval": {
     "approved_by": "jeffdaily",
@@ -186,7 +186,7 @@
   },
   "porting": {
     "arch": "linux-gfx942",
-    "since": "2026-12-08T01:06:27Z",
+    "since": "2026-12-08T01:24:57Z",
     "holder": "950a14123b8e"
   }
 }
