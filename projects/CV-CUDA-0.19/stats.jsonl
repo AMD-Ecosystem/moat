@@ -42,3 +42,5 @@
 {"kind":"phase","ts":"2026-12-08T04:03:35Z","phase":"test","seconds":1.332,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261207-170053-r2-cvcuda-0-19/build-rel/bin/cvcuda_test_unit"}
 {"kind":"session","ts":"2026-12-08T04:14:38Z","epoch":1796703278.156824,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-08T04:19:13Z","epoch":1796703553.964623,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-08T04:22:56Z","phase":"cuda-compile","seconds":292.13,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-201308-nvcc-cvcuda-0-19/cv/scripts/build.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-201308-nvcc-cvcuda-0-19/cv/base"}
+{"kind":"phase","ts":"2026-12-08T04:22:56Z","phase":"cuda-compile","seconds":292.372,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-201308-nvcc-cvcuda-0-19/cv/scripts/build.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-201308-nvcc-cvcuda-0-19/cv/head"}
