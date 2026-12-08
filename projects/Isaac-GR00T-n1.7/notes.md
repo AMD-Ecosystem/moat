@@ -1061,3 +1061,21 @@ From the fork root after `source .venv/bin/activate; source scripts/activate_roc
 - CUDA no-regression: the delta has no CUDA source; not applicable, as at earlier heads.
 - `HF_TOKEN`: `grep -rlF -f <token file>` over the logs, scratch scripts, `stats.jsonl` and these notes: 0 files.
 - Cleanup: the fork `.venv`, `libero_uv`, and the job's uv, HF, test-dataset and model caches deleted at the end.
+
+## Docker image build and GPU test 2026-12-07 (Jeff Daily's session, gfx1100 fleet host)
+
+Jeff ruled (Decision 29) that the image is built on a fleet host's own Docker, outside the fleet container. On the gfx1100 host (Radeon Pro W7800), from a clean clone of `release/n1.7.amd0` at 1be845c with LFS objects (cloned by a throwaway container from the fleet image, since the host has no git-lfs; HEAD checked):
+
+```bash
+bash docker/build.sh --profile=rocm --build-arg GPU_ARCHS=gfx1100
+docker run --rm --device=/dev/kfd --device=/dev/dri --group-add video --ipc=host \
+    --ulimit memlock=-1 --ulimit stack=67108864 -e HIP_VISIBLE_DEVICES=0 --env-file <file with HF_TOKEN> gr00t-rocm \
+    bash -lc 'python -c "import torch; print(torch.__version__, torch.version.hip, torch.cuda.is_available(), torch.cuda.get_device_name(0))";
+              python -m pytest tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py -v -rA'
+```
+
+- Build: `Image gr00t-rocm BUILT SUCCESSFULLY`, rc 0, 518 s; image 44.5 GB on disk (12.2 GB content), base `rocm/dev-ubuntu-24.04:10.2.0-full`.
+- In the container: `2.15.0+rocm10.2.0 7.17.26434 True AMD Radeon Pro W7800 48GB`.
+- Tests: 8 passed in 154.7 s (the seven TestGr00tPolicyGPU cases with the real Cosmos-Reason2-2B backbone, and test_torchcodec_importable).
+- The token file was mode 600 and deleted at the end; the image and clone were removed afterwards. Not tested in the image: the flash-attn build arg, simulators.
+- `surface.json` `platform:docker` moved to covered.

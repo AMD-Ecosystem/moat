@@ -71,7 +71,9 @@
     {
       "id": "platform:docker",
       "kind": "install",
-      "where": "new docker/Dockerfile.rocm (ROCm base, Mesa EGL/Vulkan) + docker/build.sh rocm profile + docker/README.md; upstream docker/Dockerfile is nvidia/cuda based"
+      "where": "new docker/Dockerfile.rocm (ROCm base, Mesa EGL/Vulkan) + docker/build.sh rocm profile + docker/README.md; upstream docker/Dockerfile is nvidia/cuda based",
+      "status": "covered",
+      "reason": "Built and GPU-tested 2026-12-07 at 1be845c by Jeff Daily's session on the gfx1100 fleet host's own Docker (outside the fleet container, Jeff's Decision 29): bash docker/build.sh --profile=rocm --build-arg GPU_ARCHS=gfx1100 built in 518 s (44.5 GB on disk, 12.2 GB content); inside the image torch 2.15.0+rocm10.2.0 sees the Radeon Pro W7800 and tests/gr00t/policy/test_gr00t_policy_gpu.py + tests/gr00t/utils/test_torchcodec_import.py pass 8/8 with the real Cosmos-Reason2-2B backbone. notes.md 'Docker image build and GPU test 2026-12-07'."
     },
     {
       "id": "platform:windows",
