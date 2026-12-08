@@ -115,3 +115,17 @@ class Gates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BlobSize(unittest.TestCase):
+    """The blob gate measures what git stores, not CRLF text on a Windows checkout."""
+
+    def test_crlf_text_counts_as_lf(self):
+        import pathlib, tempfile
+        import check
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / "notes.md"
+            p.write_bytes(b"line\r\n" * 10)
+            self.assertEqual(check._committed_size(p), 50)
+            p.write_bytes(b"\0\r\n" * 10)
+            self.assertEqual(check._committed_size(p), 30)
