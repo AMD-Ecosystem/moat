@@ -169,7 +169,174 @@ int main(int argc, char** argv) {
 ### Stage and what is next
 Stage stays `porting`, lock held by linux-gfx942 (this job has stopped; the next linux-gfx942 porter resumes with `set-state warp-1.16 linux-gfx942 porting`, a porter on another platform needs a person's `port-lock warp-1.16 --take <platform>`). Not `ported`, because Phase 0's regression proofs and Phases 4-6 are open and Q8 needs a ruling. Next: Q8 ruling; the nvcc compile and `cuda_pp.sh` on the mi355 host at `d661b685`; full default suite and the 1.15 regression baseline on gfx942; gfx950; Phase 4 on gfx1100/gfx1201 (with the Q7 `tools/llvm` `test_package` run); Phase 5 Windows; Phase 6 wheels.
 
+## Ruling on Q8 (jeff, 2026-12-07): (a) and (b)
+
+(b) A Warp-side workaround, HIP only, CUDA path unchanged, so that relaunching an `AutoFreeOnLaunch` graph that holds unfreed graph allocations does not hit the ROCm 10.2 crash; designed in notes first, then proven with test_volume_allocate_capture, the rest of test_volume_write, test_graph, test_hip_alloc_cache, test_mempool, test_apic and test_streams, while the plain-HIP reproducer still crashes without it. (a) Regardless of (b): register a `rocm-bug-report` deferral naming the defect, the reproducer and the workaround commit; run the reproducer on the newest ROCm nightly wheels and on 10.2.0; draft (not file) a `ROCm/rocm-systems` issue that mentions rocm-systems#16265 as a related `AutoFreeOnLaunch` defect with a different trigger. Skipping the test on HIP was allowed only if (b) could not be made to work; it was not needed.
+
+## Porting session 2 (2026-12-07, linux-gfx942 MI300X, porter): Q8 workaround and ROCm issue
+
+Requested by jeff Daily. Fresh job directory: lock resumed with `set-state warp-1.16 linux-gfx942 porting` (orient warned the lock was stamped by the previous job, which had stopped). Dispatcher pin `HIP_VISIBLE_DEVICES=6` kept, `ulimit -c 0` on every GPU run, `amd-smi process -g 6` empty before runs. Environment rebuilt as in session 1: `rocm[devel,device-gfx942]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` into `$FLEET_VENV` (HIP 7.17.26434), `rocm-sdk init`, clone of `release/1.16.1.amd0` at `d661b685`, `git lfs pull`, LFS `pre-push` removed, `protect-fork warp-1.16`. Build `agent_space/build.sh` (`build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath`). Before the change, `test_volume_write.py -k test_volume_allocate_capture` segfaulted (rc 139) at `d661b685` on this build.
+
+### Design of (b)
+
+Where the relaunch happens: `wp.capture_launch` -> `wp_cuda_graph_launch` (`warp.cu:5133`) -> `cudaGraphLaunch`, i.e. `hipGraphLaunch` on Linux (on Windows `wp_hip_graph_launch` in `hip_compat.h`, which synchronizes after the launch for rocm-systems#16265). Warp-captured graphs are instantiated in `wp_cuda_graph_create_exec` (`warp.cu:4237`) with `AutoFreeOnLaunch`; APIC graphs loaded from a `.wrp` file are rebuilt by a Warp capture (`apic_rebuild_cuda_graph`) and instantiated in `wp_apic_get_cuda_graph_exec` (`apic.cu:1084`) with flags 0.
+
+What Warp tracks: `g_graph_allocs` maps each allocation made during a Warp-known capture and not yet freed in it to `GraphAllocInfo` (capture id, context, its alloc node, `ref_exists`, `graph_destroyed`). A free during the capture (`wp_free_device_async`) adds a mem free node after the allocation's dependent leaf nodes, moves the capture dependencies of affected streams onto it, and drops the entry. A free while a conditional body is being captured instead sets `ref_exists = false` and keeps the entry, so the graph retains the allocation. At `wp_cuda_graph_end_capture` the entries left for the capture are the graph's `unfreed_allocs`, stored in a `GraphDestroyCallbackInfo` attached to the graph by a user object; when the graph is destroyed, each one without a user reference is freed (`process_deferred_graph_destroy_callbacks`).
+
+Semantics to keep: on CUDA, `AutoFreeOnLaunch` frees the previous launch's unfreed allocations before the relaunch and the graph allocates them again at the same addresses, so an array the capture handed back stays valid and holds the latest launch's results; allocations freed inside the graph are reusable within a launch; graph memory is released when the graph is destroyed and no user reference remains.
+
+The suggested design does not work on HIP. `agent_space/vw/rep_wa.hip` (the notes' reproducer plus a fifth argument: 1 = `hipFreeAsync` of each never-freed allocation on the launch stream before every relaunch, 2 = the same between two `hipStreamSynchronize` calls) still segfaults inside `hipGraphLaunch` on launch 1 (`./rep_wa 0 2 1 0 1`, `0 2 1 0 2`, `1 2 1 0 1`, `0 2 1 1 1`; gdb: `hipGraphLaunch` -> `libamdhip64.so.7` internals, so the crash is in the relaunch itself, not in the free). Without `AutoFreeOnLaunch` the explicit free does not count: `./rep_wa 0 2 0 0 1` -> `hipGraphLaunch ... invalid argument`. Reason, read in `ROCm/rocm-systems` develop `80065c5b` (`projects/clr/hipamd/src/hip_graph_internal.cpp:2051-2070`, `GraphExecClassic::Run`; the same in `GraphExecSegmented::Run` at 3857): the relaunch frees through the graph's own pool (`ReleaseCachedMapping` per alloc node, `FreeAllMemory`, `memalloc_nodes_ = 0`) and, without the flag, refuses a relaunch while the graph's `memalloc_nodes_` counter is nonzero; a `hipFreeAsync` from outside never decrements it.
+
+Also ruled out: deleting the free nodes after the capture ends. clr records at capture time which allocations have a matching free node (`Graph::memAllocNodePtrs_`, erased by `UntrackMemAllocPtr` when the free node is added, `hip_graph_internal.hpp:667-690`) and uses it at launch (`has_matching_free`, line 3678) to cache mappings; `hipGraphDestroyNode` does not restore the entry, so a never-freed allocation would be treated as freed.
+
+New trigger evidence: `./rep 0 1 1 1` (one round, temporary allocated and freed before the never-freed allocation) also crashes, as does `./rep 0 2 1 1`, while `./rep 0 1 1 0` (never-freed first) passes. So the trigger is a never-freed allocation captured after an in-graph free, not "two or more never-freed allocations". A graph whose allocations are all never freed relaunches correctly: order 3 of `rep_wa` (temporary allocated and never freed) with 2, 4 and 8 rounds runs 10 launches with correct results (`./rep_wa 0 8 1 3 0 10`).
+
+Chosen design, the smallest change that removes the trigger: on HIP, `wp_free_device_async` during an active, non-external Warp capture adds no free node and sets `ref_exists = false`, the existing conditional-body path. End capture then lists the allocation among the graph's unfreed allocations, `AutoFreeOnLaunch` frees it before each relaunch (all of the graph's allocations are now never freed, the shape that relaunches correctly), and graph destruction frees it through the existing callback. Exceptions: external captures keep the free node (the user instantiates their graph, possibly without `AutoFreeOnLaunch`, which cannot relaunch with unfreed allocations), and so does `wp_cuda_graph_insert_free_node` (the debug helper the `test_graph.py` topology tests use to get the free node back; those graphs are never launched). A first run of test_apic after the `warp.cu` change failed 2 tests (`test_save_load_padded_bsr_transpose_cuda_rebuild`, `..._too_small`: `wp_cuda_graph_launch` invalid argument), because the APIC rebuild capture now keeps its scratch allocations and was instantiated without `AutoFreeOnLaunch`; on HIP `wp_apic_get_cuda_graph_exec` now passes `AutoFreeOnLaunch` (those allocations have no user reference, so freeing them on relaunch is right). CUDA keeps flags 0 there and the free node in `wp_free_device_async`.
+
+Cost, measured (`agent_space/vw/memcost.py <k>`: one capture of k rounds of `t = wp.empty(16M floats)`, two kernels, `del t`, three launches): k = 1 -> 64 MiB graph memory after the launches, k = 8 -> 512 MiB (a CUDA build, or HIP before the change, reuses one 64 MiB block); 0 MiB after the graph is destroyed and `wp_cuda_device_graph_mem_trim`. Results correct (`out[0]` = 3k). A relaunch also maps every allocation again rather than reusing cached mappings. See Q9.
+
+### Commit and results
+
+Fork commit `c172ba10` "[ROCm] Keep captured allocations to avoid a HIP graph relaunch crash" (`warp/native/warp.cu` `wp_free_device_async`, `warp/native/apic.cu` `wp_apic_get_cuda_graph_exec`; 20 lines, both changes inside `#if defined(__HIP_PLATFORM_AMD__)`), pushed to `release/1.16.1.amd0` (`d661b685..c172ba10`), `advance-head warp-1.16 c172ba10b9ca`. `clang-format` 22.1.5 `--dry-run` on both files: no change. `jargon.py` clean on the commit message and the issue draft, and `jargon.py --port warp-1.16` clean at the head (it needs a local `release-1.16`: `git fetch origin release-1.16:release-1.16`); `prose.py` clean on both. Integrity: `git -C projects/warp-1.16/src status --porcelain --untracked-files=no` empty. Deferral registered: `hip-graph-autofree-relaunch-after-free` (`rocm-bug-report`, component clr, `projects/warp-1.16/deferred.json`).
+
+Runs at `c172ba10` (gfx942, ROCm 10.2.0, `agent_space/run.sh`, fresh `WARP_CACHE_PATH` each):
+
+| Run | Result |
+|---|---|
+| `warp/tests/geometry/test_volume_write.py` | **Ran 22, OK**, includes `test_volume_allocate_capture_cuda_0` (segfault rc 139 at `d661b685`, same build otherwise) |
+| test_graph | 46 OK (7 skipped) |
+| test_hip_alloc_cache | 12 OK (2) |
+| test_mempool | 9 OK (2) |
+| test_apic | 134 OK (7) (2 errors with only the `warp.cu` change, see design) |
+| test_apic_utility_algorithms | 19 OK |
+| test_streams | 31 OK (3) |
+| test_conditional | 54 OK |
+| test_volume | 59 OK |
+| test_utils, test_deterministic_backward | 85 OK, 17 OK |
+| `-m warp.tests -s autodetect --maxjobs 16` (full default suite) | **Ran 8424 tests in 465.1 s, OK (skipped=162)** |
+
+Baseline at `d661b685` for the same full suite: without `--fallback-on-crash` the `test_volume_allocate_capture` segfault breaks the process pool (8397 errors in 25 s, with and without `--isolate-test-processes`); with `--fallback-on-crash`: Ran 8424 in 3168 s, FAILED (errors=22, skipped=162), the 22 being test_volume_write's suite crash. So the workaround changes nothing else in the suite's outcome.
+
+`Warp CUDA error` lines printed inside passing tests in the full run at `c172ba10` (15): 7 x 906 (the legacy-stream capture refusals test_streams expects), 3 x 719 and 2 x `1: invalid argument` from `wp_cuda_launch_kernel` (the block_dim launch-failure tests, as in 1.15's inventory), 1 x `2: out of memory` (test_oom_failure, expected), 1 x `wp_cuda_stream_is_blocking` invalid argument, and 1 x `radix_sort_pairs_device` (`sort.cu:162`) invalid argument. The last is not caused by the workaround: on the `d661b685` build, `agent_space/vw/stale.py` (query `device.null_stream.is_blocking`, then `wp.utils.radix_sort_pairs`) prints both lines in that order. `test_stream_is_blocking` asks `hipStreamGetFlags` about the null stream (the registered `hip-stream-getflags-legacy-null` item), the failed call leaves HIP's last error set, and hipCUB's next launch check reports it from whichever test runs next in that worker. **Finding for the next porter round (Phase 1):** 1.16's `wp_cuda_stream_is_blocking` on HIP should not leave a sticky error (answer for the null stream without the call, or clear it with `hipGetLastError`); test_stream_is_blocking passes either way.
+
+The plain-HIP reproducers still crash on ROCm 10.2.0 without the workaround (it is Warp-only and cannot affect them): `./rep 0 2 1 0` rc 139, `graph_autofree_relaunch 0` rc 139, below.
+
+### (a) Reproducer on newer ROCm
+
+Rebuilt from the notes (`agent_space/vw/rep.hip`, extracted verbatim) with each ROCm's own hipcc, `--offload-arch=gfx942 -O2 -Wl,-rpath` to that SDK's `_rocm_sdk_devel/lib` and `_rocm_sdk_core/lib` (ldd checked). Nightlies from `https://nightly.repo.amd.com/rocm/whl-next/` (`rocm[devel,device-gfx942]==<version>` into `agent_space/venv-<version>`); the newest is 10.4.0a20261207, and the last 10.3 build there is 10.3.0a20261203 (the old `rocm.nightlies.amd.com/v2` index stops at 7.14.0a20260612). Same results on all three:
+
+| ROCm | HIP | `rep 0 2 1 0` | `rep 1 2 1 0` | `rep 0 1 1 1` | `rep 0 1 1 0` | `rep 0 2 1 2` | `rep 0 2 0 0` |
+|---|---|---|---|---|---|---|---|
+| 10.2.0 | 7.17.26434 | crash (139) | crash | crash | pass | pass | invalid argument |
+| 10.3.0a20261203 | 7.18.26482 | crash | crash | crash | pass | pass | invalid argument |
+| 10.4.0a20261207 | 7.18.26485 | crash | crash | crash | pass | pass | invalid argument |
+
+The shorter standalone reproducer in the issue draft (`agent_space/vw/graph_autofree_relaunch.hip`): order 0 crashes (139) after `launch 0: out = 0 1`, order 1 passes, on all three. Host: MI300X gfx942, Ubuntu 24.04.5, kernel 6.8.0-110-generic, amdgpu 6.16.13. The defect lives in the HIP runtime, not in the build: the 10.2 Warp build crashes the same way. No existing rocm-systems issue (searched "AutoFreeOnLaunch", "hipGraphLaunch segfault mem alloc node", "graph memory node relaunch", "hipMallocAsync graph relaunch crash"; only #16265 matches).
+
+### Draft ROCm/rocm-systems issue (not filed; for jeff's approval)
+
+Labels at creation: `bug`, `project: clr` (the labels #16265 carries; both exist per `gh label list --repo ROCm/rocm-systems`).
+
+````markdown
+Title: [HIP] AutoFreeOnLaunch graph relaunch segfaults after an in-graph free
+
+My agent came up with this analysis, but I've read and approved it.
+
+### Problem
+
+A graph captured from a stream that frees one stream-ordered allocation and afterwards makes another allocation it never frees, instantiated with `hipGraphInstantiateFlagAutoFreeOnLaunch`, runs correctly on its first launch and segfaults inside `hipGraphLaunch` on the second launch (`libamdhip64.so.7`, no error code returned). With the two allocations captured in the opposite order (the never-freed allocation first), every launch works, and so does a graph whose allocations are all never freed. Without `AutoFreeOnLaunch` the second launch returns `hipErrorInvalidValue`, as expected for a relaunch with unfreed graph allocations.
+
+We hit this in NVIDIA Warp, which instantiates its captured graphs with `AutoFreeOnLaunch`: a capture that allocates arrays it hands back to the caller and also uses temporaries crashes on its second replay.
+
+### Environment
+
+- AMD Instinct MI300X (gfx942), Ubuntu 24.04, kernel 6.8.0, amdgpu driver 6.16.13
+- ROCm 10.2.0 Python wheels (`rocm[devel,device-gfx942]==10.2.0`), HIP 7.17.26434: crashes
+- ROCm 10.3.0a20261203 nightly wheels, HIP 7.18.26482: crashes
+- ROCm 10.4.0a20261207 nightly wheels, HIP 7.18.26485: crashes
+
+### Reproducer
+
+Build with `hipcc --offload-arch=gfx942 -O2 -o graph_autofree_relaunch graph_autofree_relaunch.hip`, then run `./graph_autofree_relaunch 0` (crashes) and `./graph_autofree_relaunch 1` (passes).
+
+<details>
+<summary>graph_autofree_relaunch.hip</summary>
+
+```cpp
+// A captured graph frees one stream-ordered allocation (tmp) and then makes another that it never
+// frees (out). Instantiated with hipGraphInstantiateFlagAutoFreeOnLaunch, the second launch crashes.
+// Usage: graph_autofree_relaunch [order]
+//   order 0: tmp alloc/free, then out (crashes)
+//   order 1: out, then tmp alloc/free (works)
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#define CK(x) do { hipError_t e = (x); if (e != hipSuccess) { printf("%s:%d %s -> %s\n", __FILE__, __LINE__, #x, hipGetErrorString(e)); return 1; } } while (0)
+
+__global__ void fill(int* a, int v, int n)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) a[i] = v + i;
+}
+
+int main(int argc, char** argv)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    int order = argc > 1 ? atoi(argv[1]) : 0;
+    const int n = 1 << 16;
+    hipStream_t s;
+    CK(hipStreamCreate(&s));
+
+    hipGraph_t g;
+    hipGraphExec_t ge;
+    int* tmp;
+    int* out;
+    CK(hipStreamBeginCapture(s, hipStreamCaptureModeGlobal));
+    for (int step = 0; step < 2; ++step) {
+        if ((step == 0) == (order == 0)) {
+            CK(hipMallocAsync((void**)&tmp, n * sizeof(int), s));
+            fill<<<n / 256, 256, 0, s>>>(tmp, 100, n);
+            CK(hipFreeAsync(tmp, s));
+        } else {
+            CK(hipMallocAsync((void**)&out, n * sizeof(int), s));
+            fill<<<n / 256, 256, 0, s>>>(out, 0, n);
+        }
+    }
+    CK(hipStreamEndCapture(s, &g));
+    CK(hipGraphInstantiateWithFlags(&ge, g, hipGraphInstantiateFlagAutoFreeOnLaunch));
+
+    for (int i = 0; i < 3; ++i) {
+        CK(hipGraphLaunch(ge, s));
+        CK(hipStreamSynchronize(s));
+        int h[2];
+        CK(hipMemcpy(h, out, sizeof(h), hipMemcpyDeviceToHost));
+        printf("launch %d: out = %d %d\n", i, h[0], h[1]);
+    }
+    printf("PASS\n");
+    return 0;
+}
+```
+
+</details>
+
+### Expected vs actual
+
+Expected: both orders print three launches and `PASS`; on each relaunch `AutoFreeOnLaunch` frees the previous launch's `out` and the graph allocates it again at the same address.
+
+Actual: order 0 prints `launch 0: out = 0 1` and then dies with SIGSEGV inside `hipGraphLaunch` (frames `hipGraphLaunch` -> `libamdhip64.so.7` internals, called from `main`). Order 1 prints three launches and `PASS`.
+
+Freeing the never-freed allocation with `hipFreeAsync` on the launch stream before the second launch, with or without `hipStreamSynchronize` around it, does not avoid the crash. In `GraphExecClassic::Run` (`hipamd/src/hip_graph_internal.cpp`) the relaunch frees through the graph's own memory pool and checks the graph's count of unreleased alloc nodes, which an outside `hipFreeAsync` does not change.
+
+Related: https://github.com/ROCm/rocm-systems/issues/16265 is a different `AutoFreeOnLaunch` relaunch defect (Windows only, relaunch while the previous launch is still running). This one is on Linux and happens with the stream synchronized between launches.
+````
+
+### Q9 for jeff: the workaround's memory cost on HIP
+
+The workaround makes every graph Warp captures on HIP keep its temporaries until the next relaunch or its destruction, so a capture with many temporaries needs their sum in graph memory instead of reusing one block (k = 8 64 MiB temporaries: 512 MiB instead of 64 MiB), and each relaunch maps all of them again. Narrowing it to the graphs that would crash is not possible at the free: the trigger is a never-freed allocation captured after the free, which is not known yet when the free node would be added, and removing free nodes after capture breaks clr's bookkeeping (above). Options: (a) keep the workaround as committed (default; it is what the ruling asked for and fixes the crash on every graph shape); (b) also expose a switch (for example a `wp.config` flag) that turns it off for users who know their graphs never return allocations; (c) replace it with the skip of test_volume_allocate_capture on HIP and live with the crash for user graphs of that shape. Nothing waits on this; the port proceeds with (a).
+
+### Stage and what is next (session 2)
+Stage stays `porting`, lock held by linux-gfx942 (this job has stopped; the next linux-gfx942 porter resumes with `set-state warp-1.16 linux-gfx942 porting`). Q8 is closed by the ruling and `c172ba10`; Q9 is informational. Open from session 1, unchanged: the nvcc compile and `cuda_pp.sh` on the mi355 host (now at `c172ba10`; the new code is inside HIP guards, so CUDA sees no change, but the rule still asks for the real nvcc build), the 1.15 regression baseline, gfx950, Phase 4 (wave32, with the Q7 `tools/llvm` run), Phase 5 Windows, Phase 6 wheels; plus the `wp_cuda_stream_is_blocking` sticky-error finding above. On Windows the `hip_compat.h` relaunch sync for #16265 stays and composes with this workaround (the graph is relaunched with all allocations unfreed, then synchronized).
+
 ## Lesson for cuda-to-rocm: graph memory nodes with AutoFreeOnLaunch crash on relaunch
 
-For `faults-memory-streams.md`. On ROCm 10.2 (HIP 7.17, gfx942), a graph captured with stream-ordered allocations and instantiated with `hipGraphInstantiateFlagAutoFreeOnLaunch` segfaults inside the second `hipGraphLaunch` when it holds two or more allocations the graph never frees together with at least one allocation it frees. One unfreed allocation plus freed ones, or only unfreed ones, relaunch correctly. Symptom: the first replay is correct, the second crashes in the HIP runtime with no error code. A test that allocates several persistent buffers inside one capture and also uses temporaries (warp-1.16's `test_volume_allocate_capture`) hits it. Seen on warp-1.16; check a newer ROCm before working around it.
-
+For `faults-memory-streams.md`. On ROCm 10.2 (HIP 7.17) and the 10.3/10.4 nightlies (HIP 7.18), gfx942, a graph captured with stream-ordered allocations and instantiated with `hipGraphInstantiateFlagAutoFreeOnLaunch` segfaults inside the second `hipGraphLaunch` when an allocation the graph never frees was captured after an allocation the graph frees (one freed temporary followed by one allocation handed back to the caller is enough). The opposite order, or a graph whose allocations are all never freed, relaunches correctly. Symptom: the first replay is correct, the second crashes in the HIP runtime with no error code. Freeing the outstanding allocations yourself before the relaunch does not help: the runtime frees through the graph's own pool and, without the flag, refuses the relaunch while its count of unreleased alloc nodes is nonzero, which an outside `hipFreeAsync` does not change. Removing free nodes after capture is not safe either, because the runtime records at capture time which allocations have a matching free. What works: on HIP, add no free node for an allocation freed during capture and let the graph keep it until the next relaunch (AutoFreeOnLaunch frees it) or its destruction; the cost is no reuse of temporaries within one launch. Any graph instantiated from such a capture then needs `AutoFreeOnLaunch` to relaunch. Seen on warp-1.16 (`test_volume_allocate_capture`).

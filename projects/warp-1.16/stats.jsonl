@@ -38,3 +38,34 @@
 {"kind":"phase","ts":"2026-12-07T22:02:35Z","phase":"test","seconds":14.444,"exit":0,"cmd":"agent_space/run.sh p2-test_bvh 3600 -m warp.tests -s autodetect -p test_bvh.py"}
 {"kind":"phase","ts":"2026-12-07T22:03:31Z","phase":"test","seconds":56.072,"exit":0,"cmd":"agent_space/run.sh p2-test_mesh_query_point 3600 -m warp.tests -s autodetect -p test_mesh_query_point.py"}
 {"kind":"phase","ts":"2026-12-07T22:11:25Z","phase":"test","seconds":199.958,"exit":0,"cmd":"agent_space/run.sh p3-tile 5400 -m warp.tests -s autodetect -p test_tile*.py"}
+{"kind":"phase","ts":"2026-12-07T22:32:09Z","phase":"compile","seconds":70.734,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-07T22:35:39Z","phase":"test","seconds":2.982,"exit":139,"cmd":"agent_space/run.sh vac-before 600 warp/tests/geometry/test_volume_write.py -k test_volume_allocate_capture"}
+{"kind":"phase","ts":"2026-12-07T22:36:58Z","phase":"compile","seconds":70.282,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-07T22:37:08Z","phase":"test","seconds":9.819,"exit":0,"cmd":"agent_space/run.sh vac-after 600 warp/tests/geometry/test_volume_write.py"}
+{"kind":"phase","ts":"2026-12-07T22:37:35Z","phase":"test","seconds":11.947,"exit":0,"cmd":"agent_space/run.sh test_graph 3600 warp/tests/test_graph.py"}
+{"kind":"phase","ts":"2026-12-07T22:37:40Z","phase":"test","seconds":5.31,"exit":0,"cmd":"agent_space/run.sh test_hip_alloc_cache 3600 warp/tests/cuda/test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-07T22:37:41Z","phase":"test","seconds":1.092,"exit":0,"cmd":"agent_space/run.sh test_mempool 3600 warp/tests/cuda/test_mempool.py"}
+{"kind":"phase","ts":"2026-12-07T22:37:58Z","phase":"test","seconds":16.338,"exit":1,"cmd":"agent_space/run.sh test_apic 3600 warp/tests/test_apic.py"}
+{"kind":"phase","ts":"2026-12-07T22:38:04Z","phase":"test","seconds":5.957,"exit":0,"cmd":"agent_space/run.sh test_streams 3600 warp/tests/cuda/test_streams.py"}
+{"kind":"phase","ts":"2026-12-07T22:38:50Z","phase":"test","seconds":45.757,"exit":0,"cmd":"agent_space/run.sh test_volume 3600 warp/tests/geometry/test_volume.py"}
+{"kind":"phase","ts":"2026-12-07T22:38:59Z","phase":"test","seconds":8.489,"exit":0,"cmd":"agent_space/run.sh test_conditional 3600 warp/tests/test_conditional.py"}
+{"kind":"phase","ts":"2026-12-07T22:40:54Z","phase":"compile","seconds":69.785,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-07T22:41:07Z","phase":"test","seconds":12.956,"exit":0,"cmd":"agent_space/run.sh test_apic 3600 warp/tests/test_apic.py"}
+{"kind":"phase","ts":"2026-12-07T22:41:14Z","phase":"test","seconds":6.689,"exit":0,"cmd":"agent_space/run.sh test_apic_utility_algorithms 3600 warp/tests/test_apic_utility_algorithms.py"}
+{"kind":"phase","ts":"2026-12-07T22:41:23Z","phase":"test","seconds":9.676,"exit":0,"cmd":"agent_space/run.sh test_volume_write 3600 warp/tests/geometry/test_volume_write.py"}
+{"kind":"phase","ts":"2026-12-07T22:41:35Z","phase":"test","seconds":11.309,"exit":0,"cmd":"agent_space/run.sh test_graph 3600 warp/tests/test_graph.py"}
+{"kind":"phase","ts":"2026-12-07T22:41:40Z","phase":"test","seconds":4.696,"exit":0,"cmd":"agent_space/run.sh test_hip_alloc_cache 3600 warp/tests/cuda/test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-07T22:41:41Z","phase":"test","seconds":1.049,"exit":0,"cmd":"agent_space/run.sh test_mempool 3600 warp/tests/cuda/test_mempool.py"}
+{"kind":"phase","ts":"2026-12-07T22:41:49Z","phase":"test","seconds":7.592,"exit":0,"cmd":"agent_space/run.sh test_streams 3600 warp/tests/cuda/test_streams.py"}
+{"kind":"phase","ts":"2026-12-07T22:41:57Z","phase":"test","seconds":8.292,"exit":0,"cmd":"agent_space/run.sh test_conditional 3600 warp/tests/test_conditional.py"}
+{"kind":"phase","ts":"2026-12-07T22:50:04Z","phase":"test","seconds":469.504,"exit":0,"cmd":"agent_space/run.sh full 7000 -m warp.tests -s autodetect --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-07T22:58:59Z","phase":"test","seconds":18.637,"exit":0,"cmd":"agent_space/run.sh test_utils 3600 warp/tests/test_utils.py"}
+{"kind":"phase","ts":"2026-12-07T22:59:37Z","phase":"test","seconds":19.523,"exit":0,"cmd":"agent_space/run.sh test_deterministic_backward 3600 warp/tests/deterministic/test_deterministic_backward.py"}
+{"kind":"phase","ts":"2026-12-07T23:01:02Z","phase":"compile","seconds":71.171,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-07T23:01:33Z","phase":"test","seconds":31.066,"exit":255,"cmd":"agent_space/run.sh full-base 7000 -m warp.tests -s autodetect --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-07T23:10:47Z","phase":"test","seconds":27.66,"exit":255,"cmd":"agent_space/run.sh full-base2 7000 -m warp.tests -s autodetect --maxjobs 16 --isolate-test-processes"}
+{"kind":"phase","ts":"2026-12-08T00:03:53Z","phase":"test","seconds":3171.884,"exit":22,"cmd":"agent_space/run.sh full-base3 7000 -m warp.tests -s autodetect --maxjobs 16 --fallback-on-crash"}
+{"kind":"phase","ts":"2026-12-08T00:05:33Z","phase":"compile","seconds":70.017,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-08T00:05:43Z","phase":"test","seconds":10.027,"exit":0,"cmd":"agent_space/run.sh test_volume_write 3600 warp/tests/geometry/test_volume_write.py"}
+{"kind":"phase","ts":"2026-12-08T00:05:56Z","phase":"test","seconds":12.291,"exit":0,"cmd":"agent_space/run.sh test_apic 3600 warp/tests/test_apic.py"}
+{"kind":"phase","ts":"2026-12-08T00:06:07Z","phase":"test","seconds":11.093,"exit":0,"cmd":"agent_space/run.sh test_graph 3600 warp/tests/test_graph.py"}

@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "hip-graph-autofree-relaunch-after-free",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP runtime (clr), Linux, MI300X gfx942: a graph captured with stream-ordered allocations and instantiated with hipGraphInstantiateFlagAutoFreeOnLaunch segfaults inside the second hipGraphLaunch when an allocation the graph never frees was captured after an allocation the graph frees (one freed temporary then one never-freed allocation is enough; the opposite order, or only never-freed allocations, relaunch correctly; without the flag the relaunch returns invalid argument as expected). Crashes on ROCm 10.2.0 (HIP 7.17.26434), the 10.3.0a20261203 nightly (HIP 7.18.26482) and the 10.4.0a20261207 nightly (HIP 7.18.26485). Freeing the never-freed allocations with hipFreeAsync before the relaunch does not avoid it. Hit by warp-1.16 test_volume_allocate_capture. Reproducers: graph_autofree_relaunch.hip (verbatim in the issue draft in notes.md, 'Draft ROCm/rocm-systems issue') and the rep.hip parameter sweep in notes.md (Q8). Workaround: fork commit c172ba10 on release/1.16.1.amd0 (on HIP, frees during a Warp capture add no free node; the graph keeps the allocation until relaunch or destruction; APIC rebuilt graphs instantiated with AutoFreeOnLaunch). Related but different trigger: ROCm/rocm-systems#16265 (Windows relaunch race). Issue drafted in notes.md for jeff's approval; not filed.",
+      "refs": [
+        "projects/warp-1.16/notes.md#porting-session-2",
+        "https://github.com/ROCm/rocm-systems/issues/16265"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-08T00:06:46Z",
+      "decided": null
+    }
+  ]
+}
