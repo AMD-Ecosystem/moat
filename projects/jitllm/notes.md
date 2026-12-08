@@ -1113,3 +1113,94 @@ The porter pushed 9e01d325 and ran `advance-head` with the project at `ported` a
 
 1. **Close the lockless-push gap in moatlib?** Recommendation: yes, on `main`: allow `ported -> porting` and `delta-ported -> porting` (they take the lock and leave through `ported`/`delta-ported` as now), and make `advance-head` refuse a head move unless the project is in `porting` or a fix/sync round held by the caller, with an explicit override for recovery.
 2. **The HIP "cuBLAS" label in the run configuration: change it in this port?** Recommendation: a display-only mapping in `StartupSummary` (name hipBLAS when the backend is HIP), leaving the provider identifiers that `WorkPlan` and tests match on unchanged. It is a few lines, and a HIP user reading "cuBLAS" will take it for a bug.
+
+## Porter round 5 (2026-12-08, linux-gfx942, MI300X): Review 2026-12-07 findings 1-3 and question 2
+
+Requested by Jeff Daily: sync with upstream (finding 1), measure and correct the Qwen3.5 Q8_0 batched cache cell (finding 2), correct 9e01d325's "budget predates the packed path" in the next commit body (finding 3), and show hipBLAS instead of cuBLAS in the HIP run configuration, display only (question 2). No rebase, amend or force push; commits on top. Fork `moat-port` 9e01d325 -> 283ff83f (one merge, three commits). `pr-state` was `none` before the push. Stage: `changes-requested -> porting` was legal and took the lock (`set-state jitllm linux-gfx942 porting`).
+
+### Toolchain (copied from the round-4 job directory on this host, re-verified)
+
+- Copied, not moved: JDK Temurin 21.0.13.1+2, the Maven repository, TornadoVM v8.2.0 (`da4cd10a`) source and its `opencl,hip` SDK, `libOpenCL.so(.1)` shim, the six fixtures and the harness scripts. Rewritten to this job: SDK `tornado-argfile`, `setvars.sh`, the `bin/sdk` and `bin/bin` links, the OpenCL shim link, the scripts and `env.sh`; `lib/libtornado-ck.so` RUNPATH reset with patchelf (patchelf installed into `$FLEET_VENV`). The SDK's HIP code cache (8 MB) was emptied before any run.
+- `$FLEET_VENV` had ROCm 10.1.0 wheels and no devel tree; installed `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`) as round 4 did; `hipconfig --version` 7.17.26434 (same as round 4). pip warns that the venv's 10.1.0 device wheels for other GPUs want 10.1.0 libraries (unused here).
+- `tornado --devices`: 0:0 OpenCL gfx942:sramecc+:xnack-, 1:0 HIP AMD Instinct MI300X, 24.0 GB each. `HIP_VISIBLE_DEVICES=5` (dispatcher's) kept, `GPU_DEVICE_ORDINAL=5`, `ulimit -c 0`, `timeout` around every GPU run.
+- Fixtures added (finding 2 and the kernel-fix classes): `unsloth/Qwen3.5-0.8B-GGUF` at revision `6ab461498e2023f6e3c1baea90a8f0fe38ab64d0`, `Qwen3.5-0.8B-Q8_0.gguf` sha256 `0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c`, `Qwen3.5-0.8B-Q4_0.gguf` sha256 `444406ddd926550c724ec18d5120a9d40ded44908a063b0e66e9a7e5464c652c` (not pinned upstream; also hard-linked under `qwen35/`).
+- Class harness as before plus `-Dtornadovm.sdk` (after the merge the default profile's argLine names `target/tornadovm/cuda.argfile`, which an SDK build removes): `./mvnw -o -B -Pjdk21,accel-tests surefire:test -Dtornadovm.sdk -Dtest=<Class> -Dsurefire.failIfNoSpecifiedTests=false -Dmaven.test.additionalClasspath=<SDK tornado/tc jars>`. Maven user properties (`-Djitllm.*`) reach the forked test JVM (checked: `-Djitllm.q8_0.prepack=false` removes every "weights prepacked" line). Upstream's plain form without the extra class path (`./mvnw -Paccel-tests surefire:test -Dtornadovm.sdk -Dtest=...`) also runs on HIP: GpuFp16KvPhi3F16 (skips, no fixture), UnifiedMemoryWeights (skips), GpuFp16KvLlamaF16 3/0 with the harness's numbers.
+
+### Finding 1: mirror, merge, HIP on the SDK route
+
+- `moatlib.py mirror-branch jitllm`: fork `main` ece6b624 -> 322b4b7d. `git merge --no-ff upstream/main` (17 commits, 93b63dc9..322b4b7d) into `moat-port`: conflicts in `README.md` (2 hunks), `docs/architecture/development.md` (2) and `docs/architecture/models-and-backends.md` (1); `jitllm`, `jitllm4j`, `pom.xml` auto-merged, and the `-Dtornado.hip.priority=50` argLine survives.
+- Resolutions (merge b4f00924): upstream's text kept in every hunk. README feature line: AMD under HIP or OpenCL plus "HIP with a TornadoVM SDK built with it" in the auto-detection parenthesis; README HIP paragraph: upstream's SDK requirement (`--hip --tornadovm-sdk`) kept, its "the KV cache is FP32 (`--fp32-kv-cache`)" replaced by the port's matrix-core sentence (HIP runs the FP16 cache since ca621553). development.md: upstream's two-source table, SDK floor 8.2 instead of upstream's 8.1 (round 1 found unmodified upstream does not build with 8.1); the port's ranking sentence now says it applies to `-Dtornadovm.sdk` builds. models-and-backends.md: BackendId lists HIP with upstream's "which TornadoVM driver the JVM starts with".
+- How upstream's build intends HIP: `TORNADOVM_HOME` at an SDK built with HIP and `./mvnw ... -Dtornadovm.sdk`; that build removes `target/tornadovm`, so `./jitllm` picks the SDK by itself and plain `./jitllm run --gpu --hip` works (checked: "Detected TornadoVM backends: opencl, hip ... using hip (requested via --hip)", run configuration identical to round 4's line for line). After a default build `--hip` refuses unless `--tornadovm-sdk` is given (upstream code, `jitllm:278-282`, `jitllm4j:450-452`). No launcher or pom change was needed; jitllm4j already names HIP the same way.
+- 3d697308 `[ROCm] Give the HIP build and test commands on the SDK route`: README "Building from source" gets the three HIP commands (`export TORNADOVM_HOME=... ROCM_PATH=...`, `./mvnw clean package -DskipTests -Dtornadovm.sdk`, `./jitllm run --gpu --hip ...`); development.md gets `TORNADO_CK_GPU_TARGETS=gfx942 make BACKEND=opencl,hip` and the accelerator-test commands on HIP (`./mvnw clean install -Dtornadovm.sdk`, `./mvnw verify -Paccel-tests -Dtornadovm.sdk`; the full `verify` was not run, single classes were). Docs only. Its Test Plan ran literally at its tree: package BUILD SUCCESS, launcher on HIP "Hello! How can I help you today?", GpuFp16KvLlamaF16 3/0.
+- Plan R9 / notes N2 re-read: `-P release` still pins TornadoVM 8.2.0 from Maven Central and now refuses `-Dtornadovm.sdk`; Maven Central still has no `tornado-drivers-hip`, so a HIP user needs an SDK at build and run time, which the README now shows. Nothing to change in the release profile.
+
+### Finding 2: Qwen3.5 Q8_0 batched (GpuFp16KvQwen35Q8AccelTest, FP16 vs FP32 cache, bound rel L2 0.01 / cos 0.9999)
+
+| properties | single-token rel L2 | batched rel L2 | result |
+|---|---|---|---|
+| default (merged head) | 0.0532 | 0.0543 | 3 F |
+| `-Djitllm.q8_0.prepack=false` | 0.0526 | 0.0563 | 3 F |
+| `-Djitllm.qwen35.tensorCores=false -Djitllm.q8_0.prepack=false` | 0.0526 | 0.0560 | 3 F |
+| `-Djitllm.qwen35.packedIntegerDot=false -Djitllm.q8_0.prepack=false` | 3.7e-4 | 0.0397 | 1 F (batched) |
+| all three | 3.7e-4 | 4.2e-4 (cos 0.99999992) | 3/0 pass |
+
+- The two switches the review named turn off the int8 prefill GEMMs, but alone they leave the packed integer-dot decode on, which dominates (0.053). The row's other "packed decode off" numbers correspond to `-Djitllm.qwen35.packedIntegerDot=false` for Qwen3.5 (`PackedActivationTasks.DISABLE_PROPERTY`); with it the single-token 3.7e-4 reproduces round 3 exactly. Batched with the int8 GEMMs on reads 0.040 here where round 3 recorded 0.026 (round 3's exact switch set was not recorded; same TornadoVM/ROCm, different fixture download and GPU partition); either way it is outside the bound.
+- 283ff83f `[ROCm] Correct the Qwen3.5 Q8_0 batched cell of the cache matrix`: the sentence now says the cell stays at 0.040 on the int8 prefill GEMMs, that `-Djitllm.qwen35.tensorCores=false -Djitllm.q8_0.prepack=false` turns those off together with Qwen3.5's other tensor-core paths, and that with the packed decode also off the cell is inside the bound (4.2e-4). Docs only. Its Test Plan ran literally at its tree (install 995/0/0/6; the two accelerator runs as in the last two table rows).
+
+### Finding 3
+
+Corrected in 283ff83f's body: Gemma4Q4_0ParityAccelTest's bound was set on CUDA on 2026-09-17 with the packed-activation path running (27f4b78c); after it came the prepacked weights (cb2707c4, default since 2026-10-08, with d2a581ba) and the dp4a Q4_1 projections (118c84d2, 2026-10-05), which the test now runs; it fails the same way on unmodified upstream on CUDA. Dates checked with `git log`.
+
+### Question 2: hipBLAS in the HIP run configuration
+
+ee9dbec7 `[ROCm] Name hipBLAS and MIOpen in the HIP run configuration`: `StartupSummary.nativeLibrariesLabel(backend, libraries)` maps "cuBLAS" to "hipBLAS" and "cuDNN" to "MIOpen" for display when the backend is "HIP"; the plan's identifiers (`WorkPlan.runs(..., "cuBLAS")`, the layer builders' strings, `Implementation.library()`) are untouched, and other backends print what they did. cuDNN -> MIOpen was added beyond the request for the same reason (`NativePrefillSupport.attentionLibrary()` already names MIOpen on HIP; "hipBLAS, cuDNN" would read as a fault); revert that half if Jeff wants hipBLAS only. Unit test `StartupSummaryTest.namesAmdLibrariesOnHip` (HIP "cuBLAS, cuDNN (first-chunk attention)" renders "hipBLAS, MIOpen (first-chunk attention)"; HIP "none", CUDA "cuBLAS", Metal "MLX" unchanged). Launcher on HIP: "Native libraries : hipBLAS" with `--with-native-libraries`, "none" by default, same answer. The only other test text with "Native libraries" is a comment in NativeAttentionCapabilityAccelTest.
+
+### Measurements beside round 4 (MI300X partition, HIP_VISIBLE_DEVICES=5)
+
+| | round 4 (9e01d325) | merge b4f00924 | 283ff83f / its commit |
+|---|---|---|---|
+| Class A, SDK route `./mvnw -B -Pjdk21 clean install -Dtornadovm.sdk` | 994 / 0 / 0 / 6 (pre-merge build) | 994 / 0 / 0 / 6 | 995 / 0 / 0 / 6 (ee9dbec7 and 283ff83f trees; +1 the label test) |
+| Class A, default build (Maven Central, no TORNADOVM_HOME) | n/a | 994 / 0 / 0 / 6; upstream 322b4b7d 980 / 0 / 0 / 6 | |
+| scripts `python3 -m unittest discover -s scripts/tests` | 103 OK | 151 OK (14 skipped), upstream 322b4b7d the same | 151 OK (14 skipped) |
+| `./jitllm run --gpu --hip -v` Gemma 4 E2B Q4_0 | "Native libraries : none", prepacked, "The sky on a clear day is typically blue." | identical run configuration, same answer | same; `--with-native-libraries` now "hipBLAS" |
+
+Class B at the merge (b4f00924, built `-Dtornadovm.sdk`; run / F / E / skipped):
+
+| class | merge | round 4 or earlier |
+|---|---|---|
+| Qwen35AttentionTensorCoreNumericsAccelTest (6ef3fcbd) | 10 / 0 / 0 / 2 | round 3: passes |
+| Qwen35AttentionTensorCoreTransposedParityAccelTest (6ef3fcbd) | 5 / 0 / 0 / 1 | round 3: passes |
+| Qwen35SyntheticBatchPrefillParityAccelTest (6ef3fcbd) | 4 / 1: cross-width 103.27907 vs 103.277565, no NaN | round 3: identical (test debt, fails on H100) |
+| GpuFp16KvQwen35Q4AccelTest | 3 / 3: 0.0521 / 0.0626 | round 3: 0.052 / 0.063 (H100 fails too) |
+| GpuFp16KvQwen35Q8AccelTest | 3 / 3: 0.0532 / 0.0543 | round 3: 0.053 / 0.051 (H100 fails too) |
+| GptOssCpuGpuAgreementAccelTest (2ebcc5b3, b3eb6754) | 2 / 0; golden 62/63 both modes (0.1102 / 0.1126), free-running 13 of 63; second 63/63, 63 of 63 | round 4: identical numbers |
+| Qwen35GraphTopologyAccelTest | 18 / 3 (known plan-shape debt) | identical |
+| Gemma4Q8_0BatchedPrefillParityAccelTest | 1 / 1: 0.02028%, worst 24.77x, rel L2 0.00248 | identical |
+| GpuFp16KvLlamaF16AccelTest / GpuFp16KvLlamaQ8AccelTest | 3 / 0 each, same numbers (F16 single 0.00104, batched 0.00123) | identical |
+| Gemma4Q4_0ParityAccelTest | 1 / 1 expected: 7.414% vs 5%, worst 104.4x, rel L2 0.01455 | identical (CUDA 6.283%) |
+| Gemma4Q4_0BatchedPrefillParity / NativePrefillParity | 1 / 0 each (5.843% / 5.527% vs 9%) | identical |
+| Gemma4Q4_0SequenceResetBatched, NarrowChunkGemma4Q4_0 (4), GpuFp16KvGemma4Q4 (2), the three Gemma 4 NLL screens, Gemma4ToolCalling (4), WeightPrepackingPolicy (4) | all pass | identical |
+| NativeLibrariesAccelTest | 4 / 1 / 0 / 2 (stale expectation, fails on H100 too) | identical |
+
+The upstream delta changes no main-tree Java beyond a javadoc (`examples/package-info.java`) plus the staged argfiles, so identical numbers are what the merge should give, and they are.
+
+### Generated kernels (for the CUDA compile check on the mi355 host)
+
+No kernel source changed. `git diff --stat 9e01d325 283ff83f -- src/main`: `examples/package-info.java` (javadoc), `integration/cli/StartupSummary.java` (host-side banner text), and upstream's new `src/main/tornadovm/{cuda,metal,opencl}.argfile` and `tornadovm.properties` (launch files, not kernels). TornadoVM's emitted CUDA C for every kernel is therefore what it was at 7db2f2ea, which the 2026-12-04 gfx950 check compiled with NVRTC and the H100 run executed. What the mi355 host should check instead is the CUDA build path upstream just changed: the default build (Maven Central, `target/tornadovm/cuda.argfile`) and `-Dtornadovm.sdk` against a `BACKEND=cuda` SDK, Class A on each.
+
+### Gates before the push
+
+`python3 utils/prose.py` clean on all four messages. `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles: merge 37, the three commits 59-64 characters; no Signed-off-by or Co-Authored-By. `python3 utils/jargon.py --port jitllm`: one hit, in upstream's own commit 93b63dc9 (body names its file `docs/tornadovm-from-maven-central-plan.md`, matched as `plan.md`); upstream text brought in by the merge, not ours, and it does not block the push. `git status --porcelain` clean. `git -C projects/jitllm/src push origin moat-port`: 9e01d325..283ff83f. `advance-head jitllm 283ff83f5bf6be903834eaf27347d9596437ab0b`.
+
+### What the review must check
+
+The merge, separately from our changes:
+- Merge b4f00924 against its parents: upstream side https://github.com/AMD-Ecosystem/jitllm/compare/322b4b7d...b4f00924 (the port's whole delta on the new base) and port side https://github.com/AMD-Ecosystem/jitllm/compare/9e01d325...b4f00924 (what upstream brought in). Check that the five conflict hunks keep upstream's text and add only HIP content; that dropping upstream's "the KV cache is FP32" for HIP is right; that the SDK floor 8.2 in development.md's table (upstream says 8.1, and so does the pom's enforcer message, unchanged) is acceptable; and that `jitllm`, `jitllm4j` and `pom.xml` auto-merged correctly (the HIP priority argLine; upstream's `--hip` refusal without an SDK).
+- That the CUDA and default paths are exactly upstream's: the default-build Class A (994 vs upstream 980; the 14 are the port's tests) and `git diff 322b4b7d b4f00924 -- jitllm jitllm4j pom.xml scripts` showing only the port's earlier HIP lines.
+
+Our changes, https://github.com/AMD-Ecosystem/jitllm/compare/b4f00924...283ff83f:
+- 3d697308: that the README and development.md commands are the ones upstream's build intends for a local SDK, and that the docs say `./mvnw verify -Paccel-tests -Dtornadovm.sdk` although only single classes were run with it.
+- ee9dbec7: display-only mapping; that nothing compares against the rendered banner; whether cuDNN -> MIOpen should stay (Jeff asked for hipBLAS only).
+- 283ff83f: that the corrected sentence matches the table above (0.040, 4.2e-4, which switches), and that finding 3's correction in the body is accurate (27f4b78c, cb2707c4, 118c84d2 and the dates).
+- The four Test Plans ran at their own trees (merge and 3d697308 on worktrees at those trees; ee9dbec7 and 283ff83f on a worktree verified identical to each).
+- Still pending (Jeff): Q3, Q4, Q5 of Review 2026-12-04; Review 2026-12-07 question 1 (the lockless-push tooling gap) is for `main`.
