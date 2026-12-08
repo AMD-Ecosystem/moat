@@ -303,7 +303,7 @@ Commit cf13215 `[ROCm] Compile kernels at run time with hipRTC`.
 - pccm writes out-of-line member functions **inside the class with a qualified name** (`ConvParams::ConvParams(...)`) in header-only (RTC) generation; nvcc accepts, clang rejects ("extra qualification"). The conv `ConvParams` ctor is now `inline=CUMM_HIP_BUILD` (GEMM's was already inline). Other generated classes may hit the same when new RTC paths are exercised.
 - `tv::printf2_once` and friends now test `TV_DEVICE_COMPILE` (printed from every thread on HIP before).
 - Kernel attributes via `hipFuncGetAttribute` work on HIP; unsupported ones return -1 (`const_size_bytes`, carveout); `ptx_version`/`binary_version` report 94 on gfx942.
-- Under hipRTC with `-std=c++17`, `std::swap` (constexpr only from C++20 in libstdc++) is a host function and cannot be called in device code; `test/cutest_nvrtc_std.py` (upstream dev script) compiles with `std="c++20"` and runs. NVRTC users rely on nvrtc_std's HD versions. Kernels for HIP RTC should avoid non-constexpr std functions or use C++20.
+- Under hipRTC with `-std=c++17`, `std::swap` (constexpr only from C++20 in libstdc++) is a host function and cannot be called in device code; `test/cutest_nvrtc_std.py` (upstream dev script) asks for `std="c++17"` and fails there; our run used a copy changed to `std="c++20"`, which compiles and runs (corrected 2026-12-08, porter round 8 addendum). NVRTC users rely on nvrtc_std's HD versions. Kernels for HIP RTC should avoid non-constexpr std functions or use C++20.
 
 Results on gfx942 after a clean rebuild (`rm -rf cumm/build test/build`):
 
@@ -1701,3 +1701,116 @@ Incident, repaired: a first census script imported spconv from the finished spco
 ## Lesson for moat-porting: importing a pccm project from another job's checkout builds into that checkout
 
 A pccm/ccimport project (spconv, cumm) compiles its core_cc on first import when no prebuilt one is present, and writes the build tree and regenerated `.pyi` stubs into the source tree it was imported from. Putting another job's worktree on `sys.path` to read a Python list therefore starts a full device build inside that job's directory. To read such a project's configuration lists, load the one module file from a private copy with `importlib.util.spec_from_file_location` and stub the package modules it imports. Seen 2026-12-08 (cumm porter round 8).
+
+## Porter round 8 addendum -- 2026-12-08, linux-gfx90a: `test:cutest_nvrtc_std` (staged locally, NOT pushed)
+
+Ordered by Jeff Daily on 2026-12-08 for this round, before any review: make the hipRTC path supply device-callable standard pieces as NVRTC's `nvrtc_std` headers do, so upstream's unchanged `test/cutest_nvrtc_std.py` passes at `std="c++17"`; cumm's `-std` defaults (`c++14`) and the CUDA path unchanged.
+
+**State: the code is done and validated as local commit 887a68f, but it is not on the fork, and `head_sha` is still 62a777d (stage `ported`, no lock).** The order said to re-enter porting with `set-state cumm linux-gfx90a porting`; moatlib refused it ("illegal transition ported -> porting"; `ported` exits only to `reviewing`). The only route back is `ported -> reviewing -> changes-requested -> porting`, which would record a review verdict no review produced, and the harness denied that sequence. So no lock was taken, nothing was pushed, `advance-head` was not run, and `test:cutest_nvrtc_std` stays `owed` in surface.json until the commit is on `moat-port`. Needed from Jeff: either a ruling on how to re-enter porting from `ported` (for example `port-lock cumm --take linux-gfx90a` plus a moatlib edge, or recording the changes-requested route as his ruling), or a reviewer run that lands on `changes-requested` naming this item. Then the next porter on any Linux host applies the patch below on top of 62a777d (`git am`), pushes, runs `advance-head`, and moves `test:cutest_nvrtc_std` to `covered`; every measurement below was taken at exactly this tree.
+
+### Why the nvrtc_std headers are not used, or not sufficient, under hipRTC
+
+- `include/tensorview/core/rtc_std.h` (round 3) sends `__HIPCC_RTC__` to the real standard library headers and only NVRTC to `nvrtc_std.h`. hipRTC then reads the host's libstdc++ (`/usr/lib/gcc/x86_64-linux-gnu/14/../../../../include/c++/14/` in the diagnostics on this host).
+- clang makes only constexpr functions of a host header callable from device code. libstdc++ marks `std::swap` (`bits/move.h:226`) and `tuple::operator=` (`tuple:1909-1942`) `_GLIBCXX20_CONSTEXPR`, so at C++14/17 they are host-only. Measured at 62a777d, `std="c++17"`: "no matching function for call to 'swap'" (candidate "call to __host__ function from __global__ function") and "no viable overloaded '='" for `std::tie(val0) = std::move(tup3)`. At `c++20` the script compiles and runs.
+- `nvrtc_std.h` cannot just be used under hipRTC (experiment: `rtc_std.h` with its hipRTC branch disabled): the CUDA >= 12.6 branch needs libcu++ (`cuda/std/*`), and ROCm's libhipcxx ships only in the development package (`_rocm_sdk_devel/include/hipccl/{hip,cuda}/std`), absent from the runtime packages; the older branch (cumm's GPL libstdc++ copies, which do have `swap`, `tie`, `make_tuple` and tuple assignment) stops at "'cuda/std/cassert' file not found" from `nvrtc/core.h` (under `TV_PARALLEL_RTC`), and the bodies of `nvrtc/type_traits.h`, `limits.h` and `tuple.h` sit under `#ifdef __CUDACC_RTC__`. Making them work would mean editing those GPL files, which intake ruled stay unmodified.
+
+### The change (887a68f, `include/tensorview/core/rtc_std.h` only)
+
+hipRTC branch: `<cstddef>` and `<new>` first, then `<utility>`, `<tuple>`, `<array>` inside `#pragma clang force_cuda_host_device begin/end` (the mechanism clang's own `cuda_wrappers/complex` uses), then the remaining headers as before. Two traps found on the way: with `<utility>` first inside the pragma, clang's `cuda_wrappers/bits/c++config.h` device overload of `std::__glibcxx_assert_fail` conflicts ("exception specification in declaration does not match previous declaration"), fixed by reading `<cstddef>` before the pragma; at `c++20`, `<tuple>` pulls in `<new>` and every `operator new`/`delete` overload conflicts with `cuda_wrappers/new` ("__host__ __device__ function 'operator new' cannot overload __device__ function"), fixed by reading `<new>` before the pragma. Commit title 67 characters, `[ROCm]`; message in the patch below (`prose.py` clean, ASCII, AI disclosure, Test Plan, no trailers); `jargon.py --port cumm` clean with 887a68f in the clone.
+
+### Evidence (gfx90a, each run with its own empty `AMD_COMGR_CACHE_DIR`)
+
+- `test/cutest_nvrtc_std.py` unchanged, `std="c++17"`: 62a777d fails (2 errors above); 887a68f passes. The kernel prints 2 (rank), then `tuple_size` 1, 1.000000, 1, then 1.000000 0 1.000000 (val0 after the `std::tie` assignment, val1, `get<0>(tup)`), all as the source implies. The string literal `"tuple_size"` prints as garbage with both headers and also at 62a777d with `c++20`: a pre-existing `tv::printf2` string issue on HIP, not this change (recorded, not fixed).
+- Copies of the script with `c++20`: passes at 62a777d and at 887a68f. With `c++14`: fails at both on the script's own C++17 code (`std::is_same_v`, structured bindings), so the header compiles there.
+- Runtime-compiled kernels unaffected (`agent_space/std/dump_co.py`, `program.cubin()` per module): the 28 code objects of the test kernels (SIMT f32/f16 GEMM x3 transposes and AmdMfma f16/bf16 GEMM, each in ConstantMemory, KernelAndCPU, Direct; SIMT f32 and AmdMfma f16 sparse conv in ConstantMemory and KernelAndCPU) are byte-identical between the 62a777d and 887a68f headers. They compile at cumm's default `-std=c++14`.
+- Full suite at 887a68f (`rm -rf cumm/build test/build cumm/core_cc*.so`, empty cache; working-tree diff = `git diff 62a777d 887a68f`): `CUMM_HIP_ARCH_LIST=gfx90a timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py` -> **51 passed, 4 skipped** in 202.64 s (skips: the 4 AmdWmma cases, "device has no AmdWmma"; `cutest_nvrtc_std` passed). 66 cache entries.
+- Wheel from a clean clone at 887a68f: `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl`, 1722408 bytes, sha256 ee013ab62928afa5e22983bdfa01b68faeee443ea2b11cc6e4bf50a5662fc4bb, 253 files, `rocm_prebuilt.txt` gfx90a / 10.2; its `cumm/include/tensorview/core/rtc_std.h` carries the pragma.
+- Runtime-only venv (`/var/lib/jenkins/fleet/jobs/mi200-20261208-140736-fix8-cumm-prompt/venv/rtvenv`, rocm/rocm-sdk-core/rocm-sdk-libraries 10.2.0, no devel; wheel force-reinstalled; tests copied out; `env -i`; new empty cache): `pytest -v test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc test_gemm.py::test_hip_smem_limit test_conv.py::test_hip_smem_limit cutest_nvrtc_std.py` -> **15 passed, 2 skipped** (AmdWmma) in 104.57 s; 66 cache entries afterwards.
+- Note: hipRTC compiles against the host's libstdc++ (here GCC 14's), so this, like round 3's choice, assumes a host with libstdc++ headers; a runtime-only install on a machine without them was not tested.
+
+### What the review must check (once 887a68f is on the fork)
+
+- That forcing host+device on `<utility>`, `<tuple>`, `<array>` is safe across libstdc++ versions (only GCC 14's was tested) and across `-std` (c++14/17/20 measured with the script; the test kernels at c++14 byte-identical); that `<cstddef>`/`<new>` before the pragma cover clang's wrappers that these headers reach.
+- That no NVRTC, nvcc or hipcc build reads the changed branch (`#if defined(__HIPCC_RTC__)` only).
+- The pre-existing `tv::printf2` string garbling on HIP (not fixed).
+- Items from "Porter round 8" above stand.
+
+### CUDA-side changes in 62a777d..887a68f (for the nvcc check on the mi355 host)
+
+None that a CUDA build reads: the only change is inside `#if defined(__HIPCC_RTC__)` in `include/tensorview/core/rtc_std.h`; the `#else` branch (`#include "nvrtc_std.h"`) is unchanged. Suggested check: header-alone compiles, generated kernels and NVRTC option lists/code/PTX identical to 62a777d; plus the round-8 list above (3d37de3..62a777d).
+
+### The patch (`git am` on 62a777d)
+
+```
+From 887a68fc725fb01ba1fb80bb780d4ff78c99d059 Mon Sep 17 00:00:00 2001
+From: Jeff Daily <jeff.daily@amd.com>
+Date: Tue, 8 Dec 2026 22:56:31 +0000
+Subject: [PATCH] [ROCm] Make the standard library device-callable for hipRTC
+ kernels
+
+`test/cutest_nvrtc_std.py` compiles its kernel with `std="c++17"` and failed under hipRTC with two errors: no matching function for `std::swap(val0, val01)` ("call to __host__ function from __global__ function") and no viable `operator=` for `std::tie(val0) = std::move(tup3)`. NVRTC has no standard library, so `nvrtc_std.h` supplies device-callable pieces (libcu++ from CUDA 12.6, cumm's own copies before that). hipRTC does not use it: `rtc_std.h` includes the real standard library headers under `__HIPCC_RTC__`, and hipRTC reads the host's libstdc++. clang makes only constexpr functions of a host header callable from device code, and libstdc++ declares `std::swap` and tuple assignment constexpr only from C++20, so at C++14 and C++17 they are host-only. `nvrtc_std.h` cannot simply be used instead. Its CUDA 12.6 branch needs libcu++, which ROCm ships as libhipcxx only in the development package, not in the runtime packages a wheel install uses. Its older branch, cumm's own copies, stops under hipRTC at `'cuda/std/cassert' file not found` (included by `nvrtc/core.h`), and the bodies of `nvrtc/type_traits.h`, `nvrtc/limits.h` and `nvrtc/tuple.h` are compiled only under `__CUDACC_RTC__`.
+
+`rtc_std.h` now includes `<utility>`, `<tuple>` and `<array>` first, inside `#pragma clang force_cuda_host_device begin/end`, the mechanism clang's own CUDA wrapper headers use for `<complex>`: their functions are declared host and device at any `-std`. `<cstddef>` and `<new>` are included before the pragma, because clang's wrappers already add device functions to the configuration header and to `<new>`, and forcing those declarations host and device makes them conflict (an exception specification mismatch on `std::__glibcxx_assert_fail`, and the `operator new` and `operator delete` overloads at C++20). The other headers are unchanged. Only the `__HIPCC_RTC__` branch changes; NVRTC, nvcc and hipcc builds read the same headers as before. The `-std` defaults are unchanged (`c++14`).
+
+This change was written with the help of an AI coding agent (Claude).
+
+Test Plan:
+On an MI250X (gfx90a), with ROCm 10.2 from the pip SDK, an editable install and an empty `AMD_COMGR_CACHE_DIR` per run:
+```
+CUMM_HIP_ARCH_LIST=gfx90a python -m pytest -v -s test/cutest_nvrtc_std.py
+```
+Before: failed with the two errors above. After: passed. The kernel prints 1 for `tuple_size`, 1.0 for the element, 1 for `is_same_v`, and 1.0 for `val0` after the `std::tie` assignment. The test is unchanged. With the script's `std` changed to `c++20` it passes before and after; with `c++14` it fails before and after on its own C++17 code (`std::is_same_v`, structured bindings).
+
+The 28 code objects of the runtime-compiled kernels the tests build (SIMT f32 and f16 GEMM in three transposes and AmdMfma f16 and bf16 GEMM, each in ConstantMemory, KernelAndCPU and Direct mode; SIMT f32 and AmdMfma f16 sparse convolution in ConstantMemory and KernelAndCPU mode) are byte-identical before and after this change.
+
+The full suite from a clean build:
+```
+rm -rf cumm/build test/build cumm/core_cc*.so
+CUMM_HIP_ARCH_LIST=gfx90a python -m pytest -v test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py
+```
+51 passed, 4 skipped (the AmdWmma tests; gfx90a has no WMMA).
+---
+ include/tensorview/core/rtc_std.h | 19 ++++++++++++++-----
+ 1 file changed, 14 insertions(+), 5 deletions(-)
+
+diff --git a/include/tensorview/core/rtc_std.h b/include/tensorview/core/rtc_std.h
+index 33af388..7fe7cc8 100644
+--- a/include/tensorview/core/rtc_std.h
++++ b/include/tensorview/core/rtc_std.h
+@@ -1,19 +1,28 @@
+ // SPDX-License-Identifier: Apache-2.0
+ 
+ // Standard library for runtime-compiled kernels. NVRTC has none, so
+-// nvrtc_std.h supplies the parts tensorview uses; hipRTC compiles against
+-// the host C++ standard library, so the real headers are used there.
++// nvrtc_std.h supplies the parts tensorview uses, callable from device code.
++// hipRTC compiles against the host C++ standard library, where clang makes
++// only constexpr functions callable from device code, and before C++20
++// std::swap and tuple assignment are not constexpr. Declaring <utility>,
++// <tuple> and <array> host and device gives hipRTC kernels the same parts
++// at any -std. They come first so no other header has included them yet;
++// <cstddef> and <new> go before them, outside the pragma, because clang's
++// wrappers already add device functions to those two.
+ #pragma once
+ #if defined(__HIPCC_RTC__)
++#include <cstddef>
++#include <new>
++#pragma clang force_cuda_host_device begin
++#include <utility>
++#include <tuple>
+ #include <array>
++#pragma clang force_cuda_host_device end
+ #include <cassert>
+ #include <cmath>
+-#include <cstddef>
+ #include <cstdint>
+ #include <limits>
+-#include <tuple>
+ #include <type_traits>
+-#include <utility>
+ #ifndef M_PI
+ #define M_PI 3.14159265358979323846
+ #endif
+-- 
+2.56.0
+```
