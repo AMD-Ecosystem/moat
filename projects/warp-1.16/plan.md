@@ -171,18 +171,19 @@ Each phase ends with a buildable tree, commits on `release/1.16.1.amd0` and the 
 
 **Phase 5: Windows gfx1151.** Windows build from the documented command, kernel-cache long-path tests, Windows wheel and suite.
 
-**Phase 6: wheels and release.** Linux (manylinux_2_28) and Windows wheels for ROCm 10.2 from the final head, the wheel gate on every platform, versioning proof (METADATA version and `rocm` pin, banner, no ROCm label in the three source files), release notes from 1.15's draft (version, the 1.16 features and their HIP status: profiler, capturable volume rebuild, grouped hash grids, tile slicing, strided matmul, JAX CPU FFI), the review PR body listing each release file with its sha256.
+**Phase 6: wheels and release.** Linux (manylinux_2_28, built with `--no-rocm-rpath`; RUNPATH `$ORIGIN` only) and Windows wheels for ROCm 10.2 from the final head, the wheel gate on every platform, versioning proof (METADATA version and `rocm` pin, banner, no ROCm label in the three source files), release notes from 1.15's draft (version, the 1.16 features and their HIP status: profiler, capturable volume rebuild, grouped hash grids, tile slicing, strided matmul, JAX CPU FFI), the review PR body listing each release file with its sha256.
 
 ## Build commands
 
 As 1.15 (TheRock wheels `rocm[devel]==10.2.*` in the job venv, root from `rocm-sdk path --root`):
 ```
 python build_lib.py --rocm-path "$(rocm-sdk path --root)" --hip-arch gfx942      # one target, development
-python build_lib.py --rocm-path "$(rocm-sdk path --root)"                        # release: every ROCm 10.2 target, compressed
+python build_lib.py --rocm-path "$(rocm-sdk path --root)" --no-rocm-rpath        # release: every ROCm 10.2 target, compressed
 python build_lib.py --hip-arch gfx1151                                           # Windows, ROCm auto-detected
 python -m build --wheel -C--build-option=-Plinux-x86_64     # -> warp_lang-<VERSION.md>+rocm10.2[...]-py3-none-manylinux_2_28_x86_64.whl
 python -m build --wheel -C--build-option=-Pwindows-x86_64   # -> warp_lang-<VERSION.md>+rocm10.2[...]-py3-none-win_amd64.whl
 ```
+The Linux release build passes `--no-rocm-rpath` (F2, linux-gfx1201 check, 2026-12-08): without it `warp.so` gets RUNPATH `$ORIGIN:<build venv>/site-packages/_rocm_sdk_devel/lib`, so the build machine's path ships in the wheel; the published 1.15 wheel's `warp.so` has RUNPATH `$ORIGIN` only, and the wheel finds the HIP runtime through the `rocm` packages it requires. The option only changes the Linux link (`warp/_src/build_dll.py`); the Windows command needs nothing. The Linux wheel check includes `readelf -d warp/bin/warp.so`: RUNPATH `$ORIGIN` only, and no build path in the library.
 CUDA no-regression (mi355 host, nvcc 12.8): `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32` from a worktree at the head, plus `cuda_pp.sh release-1.16 <head>` (warp-1.14 notes, session 19 scripts).
 
 Tests: `python -m warp.tests -s autodetect` (default suite) from the installed wheel; single files with `python -m warp.tests -k <name>` or `python -m unittest warp.tests.<module>`; the CPU regression set with GPUs hidden (`HIP_VISIBLE_DEVICES=` empty) compared with a pristine `release-1.16` CPU build.
