@@ -265,3 +265,7 @@
 {"kind":"phase","ts":"2026-12-08T02:43:13Z","phase":"test","seconds":313.855,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261207-165845-fix2-autoware-cuda-pr14-prompt/scripts-fix/test_ws.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-165845-fix2-autoware-cuda-pr14-prompt/ws-default-rw2"}
 {"kind":"session","ts":"2026-12-08T03:05:52Z","epoch":1796699152.366125,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-08T03:14:43Z","epoch":1796699683.457688,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-08T03:14:13Z","phase":"compile","seconds":0.002,"exit":127,"cmd":"bash scripts/cuda_ws.sh 6269eb5"}
+{"kind":"phase","ts":"2026-12-08T03:14:13Z","phase":"compile","seconds":0.002,"exit":127,"cmd":"bash scripts/cuda_ws.sh be397b6"}
+{"kind":"phase","ts":"2026-12-08T03:14:37Z","phase":"compile","seconds":18.275,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-190520-cudacheck-autoware-cuda-6269eb5-prompt/w/scripts/cuda_ws.sh 6269eb5"}
+{"kind":"phase","ts":"2026-12-08T03:14:56Z","phase":"compile","seconds":18.305,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261207-190520-cudacheck-autoware-cuda-6269eb5-prompt/w/scripts/cuda_ws.sh be397b6"}
