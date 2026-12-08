@@ -7,14 +7,14 @@
   "priority": 0.0,
   "ext_type": "setuptools-cuda",
   "adopted_at": "2026-06-04T01:07:42Z",
-  "updated_at": "2026-11-25T23:07:40Z",
+  "updated_at": "2026-12-08T11:19:53Z",
   "head_sha": "279816eb40309950d964a98df7d85c408811b9cf",
   "depends_on": [],
   "pr_url": "https://github.com/CERN/TIGRE/pull/747",
   "pr_number": 747,
   "pr_opened_at": "2026-06-19T22:58:31Z",
   "waivers": {},
-  "pr_state": "open",
+  "pr_state": "merged",
   "license_spdx": "BSD-3-Clause",
   "upstream_repo_id": 61034131,
   "stage": "review-passed",
@@ -221,5 +221,15 @@
   },
   "fix_merged_at": "2026-11-25T23:07:40Z",
   "porting": null,
-  "reviewed_sha": "279816eb40309950d964a98df7d85c408811b9cf"
+  "reviewed_sha": "279816eb40309950d964a98df7d85c408811b9cf",
+  "landed_via": {
+    "url": "https://github.com/CERN/TIGRE/pull/1001",
+    "number": 1001,
+    "merged_at": "2026-12-08T11:12:21Z",
+    "carried": "commits",
+    "by": "jeffdaily",
+    "at": "2026-12-08T11:19:53Z",
+    "merge_commit": "4b2b318ca977877936da9f7c1094fa061a92a280"
+  },
+  "pr_merged_at": "2026-12-08T11:12:21Z"
 }
