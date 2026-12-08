@@ -108,3 +108,9 @@
 {"kind":"phase","ts":"2026-12-08T06:02:10Z","phase":"test","seconds":631.864,"exit":0,"cmd":"bash agent_space/run.sh full116-r5 w116 5400 -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261207-174440-warp116-rx7900-check-prompt/moat/agent_space/logs/full116-r5.xml"}
 {"kind":"phase","ts":"2026-12-08T06:20:11Z","phase":"test","seconds":891.708,"exit":0,"cmd":"bash agent_space/run.sh full115 w115 5400 -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261207-174440-warp116-rx7900-check-prompt/moat/agent_space/logs/full115.xml"}
 {"kind":"phase","ts":"2026-12-08T06:26:31Z","phase":"test","seconds":372.779,"exit":0,"cmd":"bash agent_space/run.sh tiledbg116 w116 5400 -m warp.tests -s autodetect --warp-debug -p test_tile*.py --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261207-174440-warp116-rx7900-check-prompt/moat/agent_space/logs/tiledbg116.xml"}
+{"kind":"phase","ts":"2026-12-08T06:36:17Z","phase":"compile","seconds":70.89,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-08T06:48:54Z","phase":"test","seconds":13.545,"exit":0,"cmd":"agent_space/run.sh strides2 900 -m warp.tests -s autodetect -p test_tile_matmul_strides.py"}
+{"kind":"phase","ts":"2026-12-08T06:49:04Z","phase":"test","seconds":9.482,"exit":0,"cmd":"agent_space/run.sh strides3 900 -m warp.tests -s autodetect -p test_tile_matmul_strides.py"}
+{"kind":"phase","ts":"2026-12-08T06:49:27Z","phase":"test","seconds":22.46,"exit":0,"cmd":"agent_space/run.sh strides_dbg 900 -m warp.tests -s autodetect --warp-debug -p test_tile_matmul_strides.py"}
+{"kind":"phase","ts":"2026-12-08T06:52:35Z","phase":"test","seconds":188.245,"exit":0,"cmd":"agent_space/run.sh matmul_all 1800 -m warp.tests -s autodetect -p test_tile_matmul*.py"}
+{"kind":"session","ts":"2026-12-08T06:54:37Z","epoch":1796712877.422633,"event":"end","platform":"linux-gfx942"}
