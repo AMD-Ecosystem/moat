@@ -2728,3 +2728,35 @@ HIP_VISIBLE_DEVICES= PYTHONPATH=$S:/opt/python-3.11-venv/lib/python3.11/site-pac
 
 ### Result
 `set-state mahout linux-gfx1100 completed --agent validator` at 0b41a3789513d20f14917ee2c8f8520b50173cc3. Satisfies the wave32 gate. For the fix review draft: "linux-gfx1100 (AMD Radeon PRO W7800, ROCm 10.1): Rust 405 passed, 0 failed, 4 ignored; Python 367 passed, 18 skipped, 0 failed, including the 19 Qiskit comparisons." Still owed: windows-gfx1151 full run, and the CUDA nvcc compile check.
+## CUDA compile check 2026-12-08 (nvcc 12.8): fix-round head 0b41a378
+
+Fleet worker on the mi355 host (no NVIDIA GPU, so compile and link only; nothing run on any GPU). Fix-round head `0b41a3789` (`moat-fix-1399`) against upstream main `e6c10172a` (`git merge-base --is-ancestor e6c10172 0b41a378` -> yes), each in its own worktree of a fresh fork clone, each with its own clean target dir. Toolchain: nvcc 12.8 V12.8.93 (`/usr/local/cuda-12.8`), host c++ GCC 13.3.0, rustc/cargo 1.97.1, maturin 1.16.0 (scratch venv). Default `cuda` feature, default arch list (no `QDP_CUDA_ARCH_LIST`).
+
+Script (`agent_space/cuda_check.sh <worktree> <tag>`), run once per worktree, sequentially:
+```
+export CUDA_PATH=/usr/local/cuda-12.8 PATH=/usr/local/cuda-12.8/bin:$PATH
+export RUSTFLAGS="-L $CUDA_PATH/lib64/stubs -L $CUDA_PATH/lib64"
+export CARGO_HOME=agent_space/cargo-home            # image /opt/rust registry is read-only
+export CARGO_TARGET_DIR=agent_space/target-<tag>
+unset QDP_USE_HIP QDP_HIP_ARCH_LIST ROCM_PATH HIP_PATH QDP_NO_CUDA QDP_CUDA_ARCH_LIST
+cd <worktree>/qdp
+cargo build -vv -p qdp-core -p qdp-kernels -j 16
+cargo test -p qdp-core -p qdp-kernels --no-run -j 16
+maturin build --manifest-path qdp-python/Cargo.toml --profile dev --compatibility linux --out agent_space/wheels-<tag> -j 16
+```
+
+| step | upstream e6c10172 | fix head 0b41a378 |
+|---|---|---|
+| cargo build (qdp-core, qdp-kernels) | exit 0, 44.7s | exit 0, 42.9s |
+| cargo test --no-run | exit 0, 27 executables | exit 0, 27 executables |
+| maturin build (qdp-python, cuda) | exit 0, wheel built | exit 0, wheel built |
+| libkernels.a members | amplitude basis angle validation iqp phase simulate + kernels_dlink | same 8 |
+| SASS / PTX | sm_75 80 86 89 90 100 120 / PTX sm_120 | same |
+| libkernels.a size | 64,660,548 B | 64,690,580 B |
+| `_qdp` .so NEEDED | libcudart.so.12, libstdc++, libgcc_s, libm, libc | same |
+
+- Both took the real nvcc branch: qdp-kernels build script `exit status: 0` after nvcc, emitting `rustc-link-lib=static=kernels`, `cudart_static`, `stdc++`; qdp-core emitted `rustc-link-lib=cudart` (not the `qdp_no_cuda` stub). simulate.cu is compiled and archived on both.
+- Warnings: no nvcc or host-compiler warning (no `cargo:warning` from either build script), no rustc warning in any qdp crate, in all three steps on both trees. Under `-vv` the dependency crates' warning summaries (`generated N warnings`, third-party crates only) are identical between the trees; the test and maturin logs contain no warning line at all.
+- Only build-script output difference: the fix head adds `cargo::rustc-cfg=qdp_gpu_platform` (+ its check-cfg) in qdp-core and qdp-kernels, as designed. The 30 KB libkernels.a difference is the port's pre-existing amplitude.cu change (`kernel_compat.h`, `QDP_FULL_WARP_MASK`, `threadIdx.x / warpSize`), the only `.cu`/header delta vs upstream; simulate.cu is byte-identical to upstream.
+
+Verdict: no new nvcc, host-compiler or rustc error or warning against upstream e6c10172. The CUDA path of fix round 1399 at 0b41a378 compiles and links. This fills the "CUDA nvcc compile check (mi355)" item owed above.
