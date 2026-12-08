@@ -546,3 +546,6 @@ Result: **with the cupy-14.2 release wheel, importing cvcuda first does not brea
 - Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `23363732`.
 
 State: linux-gfx90a -> `completed` at `23363732`.
+
+## J2 ruling (jeff, 2026-12-08)
+jeff ruled J2 option (a) after the gfx90a and gfx1100 evidence with the cupy-14.2 release wheel (plain order, 0 `HIPRTC_ERROR_COMPILATION`; one runtime from `_rocm_sdk_core`): change nothing in CV-CUDA. Keep the `rocm_sdk` preload, add no import-order note, file no TheRock issue. The release notes name the CuPy wheel the Python suite was validated with (`cupy-rocm-10-2` 14.2.0+rocm10.2.amd0); that sentence is drafted with the release review PR. A source-built CuPy linked through `_rocm_sdk_devel` is CuPy's to fix (the cupy release line's hiprtc header fix `2a1edfad9`, queued for the cupy development line's fix round).
