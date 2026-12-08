@@ -69,3 +69,24 @@
 {"kind":"phase","ts":"2026-12-08T00:05:43Z","phase":"test","seconds":10.027,"exit":0,"cmd":"agent_space/run.sh test_volume_write 3600 warp/tests/geometry/test_volume_write.py"}
 {"kind":"phase","ts":"2026-12-08T00:05:56Z","phase":"test","seconds":12.291,"exit":0,"cmd":"agent_space/run.sh test_apic 3600 warp/tests/test_apic.py"}
 {"kind":"phase","ts":"2026-12-08T00:06:07Z","phase":"test","seconds":11.093,"exit":0,"cmd":"agent_space/run.sh test_graph 3600 warp/tests/test_graph.py"}
+{"kind":"session","ts":"2026-12-08T00:56:34Z","epoch":1796691394.635675,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-08T01:00:16Z","phase":"compile","seconds":71.554,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-08T01:00:29Z","phase":"test","seconds":0.666,"exit":0,"cmd":"bash agent_space/run.sh stale-after 300 agent_space/vw/stale.py"}
+{"kind":"phase","ts":"2026-12-08T01:00:34Z","phase":"test","seconds":1.265,"exit":0,"cmd":"bash agent_space/run.sh stale-after 300 vw/stale.py"}
+{"kind":"phase","ts":"2026-12-08T01:00:43Z","phase":"test","seconds":1.189,"exit":0,"cmd":"bash agent_space/run.sh stale-after 300 vw/stale.py"}
+{"kind":"phase","ts":"2026-12-08T01:00:51Z","phase":"test","seconds":1.309,"exit":0,"cmd":"bash agent_space/run.sh legacy-after 300 vw/legacy.py"}
+{"kind":"phase","ts":"2026-12-08T01:01:00Z","phase":"test","seconds":8.537,"exit":0,"cmd":"bash agent_space/run.sh streams-after 900 -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-08T01:11:25Z","phase":"test","seconds":1.711,"exit":0,"cmd":"bash agent_space/run.sh stale-before 300 vw/stale.py"}
+{"kind":"phase","ts":"2026-12-08T01:11:26Z","phase":"test","seconds":1.534,"exit":0,"cmd":"bash agent_space/run.sh legacy-before 300 vw/legacy.py"}
+{"kind":"phase","ts":"2026-12-08T01:20:04Z","phase":"test","seconds":480.44,"exit":0,"cmd":"bash agent_space/run.sh full116 3000 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261207-165318-warp116-porter3-prompt/moat/agent_space/logs/full116.xml"}
+{"kind":"phase","ts":"2026-12-08T01:21:05Z","phase":"test","seconds":21.812,"exit":0,"cmd":"bash agent_space/run.sh utils116-1 900 -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-08T01:21:27Z","phase":"test","seconds":21.702,"exit":0,"cmd":"bash agent_space/run.sh utils116-2 900 -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-08T01:30:03Z","phase":"test","seconds":487.607,"exit":0,"cmd":"bash agent_space/run.sh full115 3600 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261207-165318-warp116-porter3-prompt/moat/agent_space/logs/full115.xml"}
+{"kind":"phase","ts":"2026-12-08T01:37:16Z","phase":"test","seconds":396.628,"exit":0,"cmd":"bash agent_space/run.sh full116b 3000 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261207-165318-warp116-porter3-prompt/moat/agent_space/logs/full116b.xml"}
+{"kind":"phase","ts":"2026-12-08T01:37:31Z","phase":"test","seconds":15.125,"exit":0,"cmd":"bash agent_space/run.sh radix-1 600 -m unittest warp.tests.test_utils -k radix_sort"}
+{"kind":"phase","ts":"2026-12-08T01:37:46Z","phase":"test","seconds":14.952,"exit":0,"cmd":"bash agent_space/run.sh radix-2 600 -m unittest warp.tests.test_utils -k radix_sort"}
+{"kind":"phase","ts":"2026-12-08T01:38:01Z","phase":"test","seconds":14.833,"exit":0,"cmd":"bash agent_space/run.sh radix-3 600 -m unittest warp.tests.test_utils -k radix_sort"}
+{"kind":"phase","ts":"2026-12-08T01:38:16Z","phase":"test","seconds":15.01,"exit":0,"cmd":"bash agent_space/run.sh radix-4 600 -m unittest warp.tests.test_utils -k radix_sort"}
+{"kind":"phase","ts":"2026-12-08T01:38:32Z","phase":"test","seconds":16.05,"exit":0,"cmd":"bash agent_space/run.sh radix-5 600 -m unittest warp.tests.test_utils -k radix_sort"}
+{"kind":"phase","ts":"2026-12-08T01:40:36Z","phase":"test","seconds":91.743,"exit":0,"cmd":"bash agent_space/run.sh async-1 1200 -m warp.tests -s autodetect -p test_async.py"}
+{"kind":"session","ts":"2026-12-08T01:42:32Z","epoch":1796694152.03365,"event":"end","platform":"linux-gfx942"}
