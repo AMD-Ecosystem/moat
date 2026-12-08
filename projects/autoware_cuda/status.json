@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-08T03:14:43Z",
+  "updated_at": "2026-12-08T03:54:35Z",
   "head_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
   "depends_on": [],
   "waivers": {
@@ -106,11 +106,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
+      "validated_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
       "failed_sha": null,
       "started_at": "2026-11-23T19:02:15Z",
-      "completed_at": "2026-12-07T18:55:18Z",
-      "updated_at": "2026-12-07T18:55:18Z",
+      "completed_at": "2026-12-08T03:54:35Z",
+      "updated_at": "2026-12-08T03:54:35Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -127,10 +127,10 @@
       "last_agent": "validator",
       "state": "completed",
       "validated_prior": [
-        "fafc0a1dba5a02a296fca2b27fdce6f28948d0b8",
         "fae6f32bb01b8317335e23bdbb150b8741656994",
         "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
-        "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d"
+        "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d",
+        "be397b6c2652afc26ba5a29070b31323f1fad126"
       ]
     }
   },
