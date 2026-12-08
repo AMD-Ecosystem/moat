@@ -1023,3 +1023,10 @@ For jeff (not defects in this commit):
 Filed 2026-12-07 for the license-texts ruling: https://github.com/ROCm/TheRock/issues/10555 (jeff approved the draft; packaging facts only, the LGPL source question is for the open-source office separately). When the wheels ship the texts, the archive packaging prefers the SDK copies by itself.
 
 Open-source office, 2026-12-07 (answer to the LGPL follow-up on elfutils and numactl): the corresponding-source concern was "too paranoid"; getting TheRock to include the licenses is the right thing. The archive ships the texts from data/rocm-licenses as built; no source archive or written offer is needed. License questions for this archive are closed.
+
+## psz wheel with the container-built CuPy wheel on a minimal distro (2026-12-08, primary)
+
+Throwaway AlmaLinux 8.10 container with only /dev/kfd and /dev/dri (MI300X GPU 7), a fresh Python 3.11 venv with the container-built `psz-0.19.1+rocm10.2.amd0-cp311` wheel, the container-built `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp311` wheel (cupy-14.2 at 0847f0d1b, which carries rocThrust/rocPRIM/hipCUB headers and depends on `rocm[libraries]` only) and `rocm[device-gfx942]==10.2.*`, no devel; upstream's `py_ext/test/test_compressor.py` from outside any checkout, `env -i`:
+- With nothing else installed: fails at CuPy's runtime include probe (`hipcc -nogpulib -x hip -E -v /dev/null` exits 1: the HIP compiler wrapper needs the system's standard C++ headers). The psz wheel inherits CuPy's requirement for a system C++ toolchain (cupy-14.2 notes, driver-only gate).
+- With `gcc-c++` installed: ALL PASS (pipeline parse, 3-stage round trip CR=12.62 PSNR=60.3, freed compressor and wrong-side rejections).
+The psz install docs and release notes should name the C++ toolchain requirement with CuPy's.
