@@ -297,7 +297,8 @@
     "generator:amd-wmma-gfx11",
     "generator:amd-wmma-gfx12",
     "check:cuda-no-regression",
-    "generator:launch-smem"
+    "generator:launch-smem",
+    "test:cutest_nvrtc_std"
   ],
   "scoped_out": [
     {
@@ -350,10 +351,6 @@
     }
   ],
   "owed": [
-    {
-      "id": "test:cutest_nvrtc_std",
-      "reason": "runs under hipRTC with std=c++20; with the script's c++17 std::swap is not constexpr in libstdc++ and so not device-callable under hipRTC"
-    },
     {
       "id": "platform:windows",
       "reason": "Windows round not started (no Windows host in this job): MSVC host + amdclang++ for .cu through the clang++ slot, ccimport's -fPIC for clang++, hipRTC DLL discovery via rocm_sdk.preload_libraries"
