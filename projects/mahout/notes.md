@@ -2509,3 +2509,87 @@ Not run: no CUDA toolkit on this host; not re-claimed (the linux-gfx90a/gfx1100 
 
 ### Result
 `set-state mahout windows-gfx1151 completed --agent validator` at head_sha 95845611e6f2baaeb80cf876b493678a97017135.
+
+## Fix round 2026-12-08 (porter, linux-gfx942) -- merge upstream main e6c10172 into moat-fix-1399 (#1399 conflicting again)
+
+Why: apache/mahout#1399 (head `moat-port` @ 95845611e, = `published_sha`) reads `mergeable: CONFLICTING`, `mergeStateStatus: DIRTY` again (checked read-only 2026-12-08). Thread since our 11-18 merge: only ryankert01's "cc @400Ping" (11-19); no new review comments or line threads (the 2026-06-21 threads were all answered 07-02). The standing CHANGES_REQUESTED review (ryankert01, 06-26) says only "Need to resolve conflicts". So the round is a pure sync: merge current main, port what it brought.
+
+Control plane: the record was trunk-resident (no `port/mahout`). `moatlib.ensure_port_branch('mahout')` from Python re-homed it (cut from origin/main df8f1c59; the pre-push hook passed this time), then on `port/mahout`: `set-state mahout linux-gfx942 porting --agent porter` (397b7567), `fix-branch mahout` -> `moat-fix-1399`, base 95845611e (left status.json uncommitted again; committed with `commit-project`, 481eda18). `fix-branch` did not re-verify the PR head because `published_sha` was already set; checked by hand: `gh pr view 1399 --json headRefOid` = 95845611e6f2... = `published_sha`, so no HEAD-MOVED case.
+
+Upstream: `git fetch upstream main` -> **e6c10172ab8073167d0278c8f135e63af18c6db5** (2026-12-06, #1540 "Add S gate to Circuit"). 10 commits since the last merge base 6f354a5cf: #1580, #1585, #1579, #1588, #1586, #1595, #1596, #1597, #1594, #1540.
+
+New staging tip / head_sha: **0b41a3789513d20f14917ee2c8f8520b50173cc3**.
+- 1f8941e12 -- `Merge main at e6c10172` (parents 95845611e, e6c10172a). Conflict resolutions only.
+- 60efa280b -- `[ROCm] Build and gate the circuit simulator for the HIP backend`.
+- 0b41a3789 -- `[ROCm] Refresh the HIP build notes after the main merge` (docs only).
+
+### What upstream changed that touches CUDA sources, headers or build files
+- #1594 (2141145) "Unify QuMat and QDP under one qumat API and add a native GPU circuit backend": NEW CUDA kernel file `qdp-kernels/src/simulate.cu` (gate/swap/load kernels, plus Thrust `transform_reduce`, `inclusive_scan`, `upper_bound` for norm and inverse-CDF sampling); new `launch_sim_*` FFI block + no-CUDA stubs in qdp-kernels/src/lib.rs; `simulate.cu` added to qdp-kernels/build.rs (CUDA branch only); new `qdp-core/src/gpu/simulator.rs` (imports `cudarc::driver` directly) and `circuit.rs` (CPU gate IR); QdpEngine `simulator` / `encode_into_simulator` / `encode_batch_into_simulator`; qdp-python `simulator.rs` + `StateVectorSimulator` class; workspace version 0.3.0-dev -> 0.7.0-dev; the Python package `qumat_qdp` moved into the `qumat` wheel as `qumat.qdp` (pyproject `python-packages` removed), and `qdp/qdp-python/tests/` moved into `testing/qdp_python/`.
+- #1586 (8c7fd40) "Bound amplitude pipeline chunk writes": amplitude.cu rejects `input_len > state_len` and rounds the grid up for odd `state_len`; pipeline.rs chunk constants; amplitude.rs in-crate GPU tests; 3 new kernel tests. No warp, lane-mask or wave-size code anywhere in the range.
+- The rest is QuMat Python, readers (#1585 null handling, CPU), CI, docs, website.
+
+### Conflicts (3) and resolution (all the same seam)
+Upstream's new code is gated `#[cfg(target_os = "linux")]`; the port gates GPU code on `qdp_gpu_platform` (Linux, or Windows with the hip feature).
+1. qdp-core/src/gpu/mod.rs: `pub mod simulator` added under `qdp_gpu_platform`.
+2. qdp-python/src/lib.rs: `m.add_class::<StateVectorSimulator>()` added under `qdp_gpu_platform`.
+3. qdp-kernels/tests/amplitude_encode.rs: upstream's 3 new tests kept, gated `qdp_gpu_platform`.
+
+### Port of what the merge brought (60efa280b)
+The clean auto-merge was the risk, as the cuda-to-rocm upstream-sync reference warns:
+- **simulate.cu never reached hipcc.** The port's HIP build compiles from the `KERNEL_SOURCES` list; upstream added simulate.cu only to the CUDA branch's explicit `.file()` chain. Rust tests still linked (no Rust test calls `launch_sim_*`), so `cargo test` was green, but `import _qdp` failed: `undefined symbol: launch_sim_apply_gate`. Added to `KERNEL_SOURCES`. After: `ar t libkernels.a` lists `simulate.o`, `nm` shows all five `T launch_sim_*`.
+- `cudaErrorUnknown` (simulate.cu's Thrust catch path) added to hip_compat/cuda_runtime.h -> `hipErrorUnknown`. Thrust builds unchanged against rocThrust from the pip SDK (`_rocm_sdk_devel/include/thrust`). Thrust ops run on the default (null) stream as on CUDA; simulator.rs synchronizes the device before norm/sample, same on both.
+- Every remaining upstream `target_os = "linux"` gate converted to `qdp_gpu_platform`: qdp-core gpu/mod.rs (`pub use StateVectorSimulator`), gpu/pipeline.rs (CHUNK_SIZE_* consts), gpu/encodings/amplitude.rs (`#[cfg(all(test, ...))]` GPU tests), lib.rs (3 simulator entry points); qdp-kernels lib.rs (sim FFI block + 5 stubs); qdp-python engine.rs (4) and lib.rs (2). `git grep 'target_os = "linux"'` afterwards: only the build.rs comment and the port's own platform/mod.rs Windows arms.
+- simulator.rs imports `crate::gpu_rt::{CudaDevice, DevicePtr, DevicePtrMut}` instead of `cudarc::driver` (cudarc on CUDA, the in-crate HIP device layer on hip). That layer gained `DeviceRepr`/`ValidAsZeroBits` for `u64` (the sampling outcomes buffer; first build error was `u64: ValidAsZeroBits is not satisfied`); cudarc has both.
+- qdp-python simulator.rs `load_tensor` accepted only `kDLCUDA`; HIP-built QuantumTensors carry `kDLROCM` (dlpack.rs), so it now matches `kDLCUDA | kDLROCM` like the port's other DLPack entry points.
+- Python side needed nothing: `qumat.qdp`'s `device="cuda"` names the native `_qdp` engine, which is the HIP build here (as before, the port touches no Python package file).
+
+Docs (0b41a3789): qdp-python/README.md said "the `backend=\"cuda\"` route" (renamed by #1594 to `device="cuda"`); DEVELOPMENT.md said "the same six `.cu` kernels" (now seven). DEVELOPMENT.md "### AMD GPU build (ROCm / HIP)" and README "### AMD ROCm Usage" otherwise intact.
+
+### Build + test (exact commands)
+Env: AMD Instinct MI300X (gfx942, wave64), `HIP_VISIBLE_DEVICES=5` (not dispatcher-pinned; GPU 7 was busy with another job, 5 idle), `ulimit -c 0`, ROCm 10.1 `rocm-sdk` pip packages in the image's Python (HIP 7.16.26385, AMD clang 24.0.0git), cargo/rustc 1.97.1, torch 2.16.0a0+git6c3af02 (image, ROCm), Python 3.11.17, pytest 7.3.2, maturin 1.16.0, qiskit 2.6.3 + qiskit-aer 0.17.2 (job venv).
+```
+# agent_space/mahout_env.sh: CARGO_HOME=agent_space/cargo-home RUSTUP_HOME=/opt/rust PATH=/opt/rust/bin:$PATH
+#   ROCM_PATH=.../_rocm_sdk_devel LD_LIBRARY_PATH=.../_rocm_sdk_core/lib QDP_USE_HIP=1 QDP_HIP_ARCH_LIST=gfx942
+#   HIP_VISIBLE_DEVICES=5; ulimit -c 0
+utils/timeit.sh mahout compile -- cargo build --manifest-path projects/mahout/src/qdp/Cargo.toml \
+  -p qdp-core -p qdp-kernels --no-default-features --features hip -j 48
+utils/timeit.sh mahout test -- cargo test --manifest-path projects/mahout/src/qdp/Cargo.toml \
+  -p qdp-core -p qdp-kernels --no-default-features --features hip -j 48 -- --test-threads=1 --nocapture
+```
+- build exit 0; test exit 0: **405 passed, 0 failed, 4 ignored** (29 `test result:` lines), zero `SKIP` lines with `--nocapture`. Per suite: lib 131, arrow_ipc_io 5, engine_init 3, estimate 9, gpu_angle_encoding 12, gpu_api_workflow 8, gpu_basis_encoding 7, gpu_dlpack 9, gpu_fidelity 17, gpu_iqp_encoding 22, gpu_memory_safety 4, gpu_norm_f32 2, gpu_ptr_encoding 69, gpu_validation 8, null_handling 6, numpy 4, parquet_f32 7, parquet_f32_fidelity 4, parquet_io 8, preprocessing 14, reader 3, tensorflow_io 9, torch_io 3, types 6, kernels lib 0, amplitude_encode 24, angle_encode 10, doctests 1 (+4 ignored, the same doctest fixtures).
+- Reconciliation vs 385 at 95845611e: +20 = upstream's added `#[test]`s (`git grep -c '#\[test\]'` over qdp-core/tests, qdp-core/src, qdp-kernels: 398 at 95845611e, 418 at e6c10172 and at the tip). lib 114 -> 131 (+17: circuit.rs unit tests, #1585 reader tests, #1586 amplitude pipeline GPU tests), amplitude_encode 21 -> 24 (+3, #1586).
+- Note the simulator has no Rust GPU test; its GPU coverage is Python `testing/qdp/test_circuit_backend.py` (below).
+- No-GPU path: `HIP_VISIBLE_DEVICES= cargo test ... --test engine_init --test gpu_angle_encoding -- --nocapture` -> 3 + 12 passed, GPU cases print `SKIP: No GPU available`; `HIP_VISIBLE_DEVICES= pytest testing/qdp_python/test_engine_init.py` -> 2 passed.
+- No-toolkit CUDA arm: `env -u QDP_USE_HIP -u QDP_HIP_ARCH_LIST -u ROCM_PATH QDP_NO_CUDA=1 CARGO_TARGET_DIR=agent_space/mahout-nocuda-target cargo check -p qdp-core -p qdp-python --tests` -> exit 0 (type-checks simulator.rs through `gpu_rt` -> cudarc, and the cudarc arm of everything else).
+- `cargo fmt --all -- --check` -> clean (rustfmt 1.97.1 installed into a job-local rustup home, `agent_space/rustup`; the image toolchain has no rustfmt component).
+
+Python (wheel built from the checkout; installed only into `$FLEET_VENV`; the image's torch read through PYTHONPATH):
+```
+cd projects/mahout/src/qdp/qdp-python
+maturin build --features hip --profile dev --compatibility linux     # -> qdp/target/wheels/qumat_qdp-0.7.0.dev0-cp311-cp311-linux_x86_64.whl
+cd ../..   # src root; wheel installed with $FLEET_VENV's pip, --no-deps --force-reinstall
+PYTHONPATH=$PWD:/opt/python-3.11-venv/lib/python3.11/site-packages \
+  pytest testing/qdp testing/qdp_python -k "not qiskit" -q -p no:cacheprovider
+PYTHONPATH=$PWD:$FLEET_VENV/lib/python3.11/site-packages:/opt/python-3.11-venv/lib/python3.11/site-packages \
+  pytest testing/qdp/test_circuit_backend.py testing/qdp_python/test_benchmark_cli_validation.py -k qiskit -q -p no:cacheprovider
+```
+- `qdp/qdp-python/tests` no longer exists (moved by #1594 to `testing/qdp_python`), so the test set is now `testing/qdp testing/qdp_python`. The repo root must be on PYTHONPATH (the Python API is `qumat.qdp` in the source tree now; the wheel ships only `_qdp`).
+- Without `--compatibility linux` maturin attempts a manylinux repair, needs `patchelf`, fails, and leaves a 22-byte bogus wheel that the installer rejects ("invalid wheel, .dist-info directory not found"). Keep the flag.
+- Run 1 (image numpy 1.26 + torch): **346 passed, 14 skipped, 25 deselected, 0 failed**. Skips: 2 multi-GPU, 1 tensorflow absent, 1 loader path-validation, 5 test_torch_ref CUDA-only reference, 2 test_engine_init (GPU present; run hidden above), 2 AmdQdpEngine not built, 1 NVIDIA triton reference absent (the same 14 as at 95845611e).
+- Run 2 (job venv numpy 2.4.6 first): **21 passed, 4 skipped, 0 failed** -- the 19 qiskit-reference GPU simulator checks in test_circuit_backend.py (every gate, every controlled pair, swap/cswap, initialize, load-data), the 2 benchmark-CLI qiskit argument tests, and the 4 `[i-i]` self-pair skips upstream intends.
+- Why two runs: the 19 compare against Qiskit; `qiskit` was absent, then installed into `$FLEET_VENV` (`qiskit>=2.2,<3`, `qiskit-aer>=0.17.2,<0.18`, the project's pins), but qiskit 2.6 needs numpy 2 (`ValueError: NoneType copy mode not allowed` under numpy 1.26), while the image torch is built against numpy 1.x (`tensor.numpy()` -> "Numpy is not available" under numpy 2, which fails `test_final_state_tensor_stays_on_gpu`; it passes in run 1). Environment, not the port.
+- Union: 385 collected, **367 passed, 18 skipped, 0 failed** (vs 321/14 of 335 at 95845611e; +48 test_circuit_backend.py and upstream's other added/moved tests).
+
+### CUDA (nvcc) compile check
+Not run: this host has no CUDA toolkit (`which nvcc` empty, no `/opt/conda/envs`). **Owed on the mi355 host at 0b41a3789**: the merge brings a new .cu (simulate.cu) and the round changes build.rs (KERNEL_SOURCES; the CUDA branch's `.file()` list is untouched), simulator.rs's import path, the sim FFI cfgs, and the device layer (hip module only). Suggested: `cd qdp && cargo build -p qdp-core -p qdp-kernels && cargo test -p qdp-core --no-run` with nvcc on PATH and `QDP_CUDA_ARCH_LIST=80`, plus `maturin build --manifest-path qdp-python/Cargo.toml --profile dev --compatibility linux`.
+
+### Gates
+- `git merge-base --is-ancestor upstream/main 0b41a3789` and `... 95845611e 0b41a3789`: both yes; `git rev-list --count HEAD..upstream/main` = 0.
+- Jargon: local `main` fast-forwarded to upstream/main first (`git branch -f main upstream/main`; the fork's mirror `origin/main` is at ac30a8c95), then `python3 utils/jargon.py --port mahout` -> clean.
+- Commit titles: 22, 63 and 55 chars. Bodies: rationale, "Authored with Claude.", Test Plan; no Co-Authored-By.
+- Pushed ONLY `moat-fix-1399` (plain push, new branch on the fork; the 11-18 round's branch had been deleted by the merge). `git ls-remote`: `moat-fix-1399` 0b41a3789, `moat-port` still 95845611e. Fork worktree clean.
+- `advance-head mahout 0b41a3789513d20f14917ee2c8f8520b50173cc3`.
+
+### Upstream reply (porter's draft, for the review body)
+- Merged current main (through #1540, e6c1017); three conflicts, all where the new circuit simulator and amplitude tests used the Linux-only gate instead of the GPU-build cfg.
+- The new simulate.cu kernels now build for the HIP backend too, and the Rust and Python QDP suites, including the new circuit-backend tests against Qiskit, pass on an AMD Instinct MI300X.
