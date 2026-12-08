@@ -8,7 +8,7 @@
   "ext_type": "python-pytorch",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-08T00:35:51Z",
+  "updated_at": "2026-12-08T00:55:37Z",
   "head_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
   "depends_on": [
     "flash-attention"
@@ -24,11 +24,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "c73550cd84f94992a1cb04169c1626a269641ab8",
+      "validated_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
       "failed_sha": null,
       "started_at": "2026-12-04T16:57:20Z",
-      "completed_at": "2026-12-07T21:47:13Z",
-      "updated_at": "2026-12-08T00:35:51Z",
+      "completed_at": "2026-12-08T00:55:37Z",
+      "updated_at": "2026-12-08T00:55:37Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -45,15 +45,16 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880"
+        "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
+        "c73550cd84f94992a1cb04169c1626a269641ab8"
       ],
       "carry_forward": {
-        "from": "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
-        "to": "c73550cd84f94992a1cb04169c1626a269641ab8",
+        "from": "c73550cd84f94992a1cb04169c1626a269641ab8",
+        "to": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "Default ROCm install traced at 10c15fd and c73550c into separate venvs with separate uv caches: identical bash xtrace, identical sorted execve lists (175 each), identical uv pip freeze (155), byte-ide",
-        "at": "2026-12-07T21:47:13Z",
+        "detail": "Delta c73550c..1be845c is the mujoco<3.10 pin in gr00t/eval/sim/LIBERO/setup_libero.sh only (LIBERO sim venv; not referenced by the main install). install_deps.sh, ROCm pyproject.toml/uv.lock and acti",
+        "at": "2026-12-08T00:55:37Z",
         "host_checked": true
       }
     },

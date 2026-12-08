@@ -128,3 +128,10 @@
 {"kind":"session","ts":"2026-12-07T22:58:11Z","epoch":1796684291.074405,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-08T00:34:21Z","epoch":1796690061.774543,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-08T00:35:51Z","epoch":1796690151.906113,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-08T00:42:20Z","epoch":1796690540.862839,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-08T00:43:50Z","phase":"compile","seconds":40.488,"exit":0,"cmd":"agent_space/install.sh new /var/lib/jenkins/fleet/jobs/mi300c-20261207-164024-val3-isaac-gr00t-n1-7-gfx942-prompt/moat/projects/Isaac-GR00T-n1.7/src"}
+{"kind":"phase","ts":"2026-12-08T00:43:54Z","phase":"compile","seconds":39.58,"exit":0,"cmd":"agent_space/install.sh old /var/lib/jenkins/fleet/jobs/mi300c-20261207-164024-val3-isaac-gr00t-n1-7-gfx942-prompt/work/src-c73550c-samelen-xxxxxxxxx"}
+{"kind":"phase","ts":"2026-12-08T00:45:35Z","phase":"test","seconds":44.542,"exit":0,"cmd":"agent_space/runtests.sh nongpu 1800 tests/ -m not gpu --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600 -v -rA"}
+{"kind":"phase","ts":"2026-12-08T00:53:34Z","phase":"test","seconds":26.746,"exit":0,"cmd":"agent_space/runtests.sh nongpu2 1800 tests/ -m not gpu --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600 -v -rA"}
+{"kind":"phase","ts":"2026-12-08T00:54:46Z","phase":"test","seconds":72.009,"exit":0,"cmd":"agent_space/runtests.sh policygpu 2400 tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py -v -rA -s --timeout=1800"}
+{"kind":"session","ts":"2026-12-08T00:55:49Z","epoch":1796691349.876545,"event":"end","platform":"linux-gfx942"}

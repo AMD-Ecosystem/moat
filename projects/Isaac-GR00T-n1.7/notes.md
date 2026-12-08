@@ -994,3 +994,38 @@ Delta review of `4d99350 -> 1be845c` on `release/n1.7.amd0` (the tip re-made wit
 - `diff` of the two `%B` bodies: exactly two lines changed, the bisection paragraph and the closing sentence, both verbatim the seventh review's proposed text. The body now names exactly the nine releases tried (3.2.0, 3.6.0, 3.9.0 below the boundary; 3.10.0-3.13.0, 3.16.0, 3.17.0 above it; 3.14.0/3.15.0 not claimed) and ends "3.9.0 works, 3.10.0 does not, and no release lies between them, so the pin is mujoco<3.10." PyPI (read-only JSON fetch by the child): no 3.9.x patch release, so the closing claim holds; 4.x requires Python >= 3.11, so 3.17.0 is what a fresh Python 3.10 venv resolves.
 - Every other claim (per-version errors, 10 `env.step` calls on 3.9.0, 256x256 EGL frame, Test Plan: W7800 gfx1100, Mesa EGL, HF_TOKEN for Cosmos-Reason2-2B, the pytest command, mujoco 3.9.0 resolved, "Env OK", 1 passed in 431 s (430.89 s), 2-step fine-tune, 1-episode rollout, prior get_joint_qpos_addr assert failure) matches "MuJoCo pin porter round 2026-12-07" and the 10c15fd gfx1100 record. ASCII only, one line per paragraph.
 - Gates (fork clone in `agent_space/fork`, temporarily linked as the project `src`): `jargon.py --port Isaac-GR00T-n1.7` clean, `prose.py` on the message clean, `moatlib.py audit-commits` OK, `audit-clean` OK.
+
+## Revalidation 2026-12-08 (validator, linux-gfx942, headless fleet job): binary-equiv carry-forward c73550c -> 1be845c
+
+Validator run for jeff on one CPX partition of an MI300X (`gfx942:sramecc+:xnack-`, 24.00 GiB, device "AMD Instinct MI300X"), `HIP_VISIBLE_DEVICES=3` as dispatched. `df -h /` at the start: 183 GB free. Fork `release/n1.7.amd0` cloned into `projects/Isaac-GR00T-n1.7/src` at `1be845c` (head_sha), `git lfs pull` for `demo_data/`. No lock taken, no fork file changed, nothing pushed to the fork. **Verdict: the main ROCm install at 1be845c is identical to c73550c's (same installer, lock and manifests; the venvs match apart from paths, deepspeed's set-ordered METADATA and a timestamp); carried forward as `binary-equiv --host-checked`. The non-GPU suite and the policy GPU tests pass at 1be845c.** LIBERO was not run (EGL cannot render on Instinct; jeff's ruled environment gap).
+
+### The delta
+
+- `git diff --stat c73550c 1be845c` -> `gr00t/eval/sim/LIBERO/setup_libero.sh | 3 ++-` (the `mujoco<3.10` pin and its comment). `git ls-tree -r` of the two commits differs in that one blob only (trees `252f96b8` vs `086f2ba4`). `moatlib.py classify` -> `class=mixed arch_independent=False inert=False` (`setup_libero.sh: unknown file type`).
+- Same git blob at both commits: `scripts/deployment/rocm/install_deps.sh` (sha256 dd6336c8...), `scripts/deployment/rocm/pyproject.toml` (c5682a31...), `scripts/deployment/rocm/uv.lock` (d401a88f...), `scripts/activate_rocm.sh`, root `pyproject.toml` and `uv.lock`.
+- Host-side reading: `setup_libero.sh` builds the separate Python 3.10 LIBERO simulator venv and is run only by `examples/LIBERO/README.md`, `scripts/deployment/README.md` and `tests/examples/test_libero.py` (`scripts/eval/check_sim_eval_ready.py` only names it in an error message, and no test runs that script). `git grep` finds no reference to LIBERO or `setup_libero` in the installer, the ROCm pyproject, the activate script or the root pyproject. It is a shell script, never imported, so the editable gr00t the tests import is unchanged.
+
+### Install comparison (`agent_space/install.sh`, `manifest.py`, `explain.py`)
+
+- Documented install, `bash -x scripts/deployment/rocm/install_deps.sh` from each checkout root into its default `.venv`, each with its own cold `UV_CACHE_DIR`: 1be845c in `moat/projects/Isaac-GR00T-n1.7/src`, c73550c in a worktree `work/src-c73550c-samelen-xxxxxxxxx` (both 34 characters after the job dir, so shebangs are written the same way). `UV_PYTHON_INSTALL_DIR`, `XDG_CACHE_HOME`, `HF_HOME`, `TEST_CACHE_PATH`, `TMPDIR` and `HOME` in the job dir; job-local `dpkg` stand-in (`-s` -> 0) as in earlier rounds, so the apt step was skipped in both, and FFmpeg/libaio came from 119 debs extracted into the job dir (private `APT_CONFIG`, `--download-only`, `dpkg-deb -x`). Both: rc 0, gfx942, CPython 3.12.3, `Resolved 189 packages`, `Prepared 154`, `Installed 154`, then editable gr00t; 40 s each.
+- Bash xtraces (43 lines each, checkout path and cache name normalized): identical except the order of the concurrent `awk | sort | paste` pipeline members.
+- `uv pip freeze`: the same 155 lines (torch and amd-torch-device-gfx942 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, triton 3.9.0+git0a6e13e6.rocm10.2.0, rocm/rocm-sdk-core/-libraries/-device-gfx942 10.2.0, deepspeed 0.17.6, transformers 4.57.3, torchcodec 0.13.0).
+- Files (`__pycache__` excluded, checkout path replaced): 47757 entries in each venv, the same paths, modes and symlinks; 100 embed the venv path. 41 differ, and `explain.py` accounts for all of them: 39 `RECORD` files whose differing rows are only the hash/size of path-embedding files (or of the next two files), deepspeed `METADATA` (same lines, different order: its `extra == "all"` list is built from a set), and gr00t's `uv_cache.json` (`timestamp` only).
+- `python3 utils/codeobj_diff.py <c73550c .venv> <1be845c .venv>`: 1035 ELF files `identical`, 0 `differ`, 44 `indeterminate` (prebuilt ROCm SDK libraries/hsaco, as at c73550c), so overall `verdict=indeterminate`; all 44 are byte-identical in the manifest comparison above.
+
+### Smoke check at 1be845c (`agent_space/runtests.sh`: fork root, `unshare -r -m` with a job-local `/tmp`, `ulimit -c 0`, `timeout -k 30`, `HF_TOKEN` from the token file inside the runner only)
+
+| Test | Result | Wall |
+|---|---|---|
+| `python -m pytest tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py --timeout=600 -v -rA` | **254 passed, 29 deselected**, 0 failed/skipped (as at c73550c) | 25.1 s |
+| `python -m pytest tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py -v -rA -s --timeout=1800` | **8 passed** (7 + 1), real `nvidia/Cosmos-Reason2-2B` backbone and `nvidia/GR00T-N1.7-3B` | 69.5 s |
+
+- A first non-GPU run before `git lfs pull` gave 242 passed, 12 skipped (`libero_demo dataset not available or parquet files are Git LFS stubs`); my setup, not the delta. The table is the rerun after the pull.
+- Stack: `torch 2.15.0+rocm10.2.0`, HIP 7.17.26434, "AMD Instinct MI300X", `gfx942:sramecc+:xnack-`, 24.0 GiB.
+
+### Gates
+
+- `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `moatlib.py audit-commits` -> OK; `audit-clean` -> OK; `git -C projects/Isaac-GR00T-n1.7/src status --porcelain` empty at `1be845c`.
+- CUDA no-regression: not applicable (no CUDA source; the delta is a LIBERO sim-venv pin).
+- `grep -rlF -f <token file>` over the logs, scratch scripts and these notes: 0 files.
+- Cleanup: both `.venv`s, the c73550c worktree, uv caches, test model/HF caches, extracted debs and the private `/tmp` were deleted at the end of the job.
