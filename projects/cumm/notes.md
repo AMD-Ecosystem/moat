@@ -1620,3 +1620,84 @@ Moved from `owed` to `covered` in surface.json, on the evidence recorded above a
 - `check:cuda-no-regression`: nvcc 12.8 compile check at 3d37de3 on linux-gfx950 passed (generated kernels, cubin `.text` and NVRTC option lists identical to d971d02).
 
 Still owed: `generator:launch-smem`, `test:math`, `test:cutest_nvrtc_std`, `platform:windows`.
+
+## Porter round 8 -- 2026-12-08, linux-gfx90a (fleet job, headless)
+
+Ordered by Jeff Daily on 2026-12-08: (1) the gfx90a f16 test inputs (found by spconv's gfx90a validator, `port/spconv` notes, "Validation 2026-12-08 (linux-gfx90a ...)"): fix the tests, not the kernels, no tolerance loosened, CUDA tests unchanged; (2) the owed `generator:launch-smem`: filter configurations over HIP's 64 KiB per-block limit on the ROCm path, CUDA path byte-identical, with a test that fails without the filter; (3) records only: `test:math` to `scoped_out`. `test:cutest_nvrtc_std`, `platform:windows` and Jeff's other open questions left alone. Host: AMD Instinct MI250X (device `gfx90a:sramecc+:xnack-`), pinned by the dispatcher with `HIP_VISIBLE_DEVICES=2`. orient on `port/cumm` offered nothing on linux-gfx90a (cumm was `review-passed`); moatlib accepted `set-state cumm linux-gfx90a porting` from `review-passed` (lock 2026-12-08T22:13:41Z). Fork `moat-port` 3d37de3 -> **62a777d**, 2 commits on top (no rebase, amend or force), pushed with a plain `git -C projects/cumm/src push origin moat-port`; `advance-head cumm 62a777dfd8e4cbb18f8981f9c23121daba0556ab` run.
+
+Environment: `df -h /` 348 GB free at the start. The job venv's inherited ROCm 10.1 links (symlinks only, from `venv-base-links`) and its lark 0.12.0 moved aside to job-local `moved-aside/`; the three SDK trees `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries` plus `rocm_sdk*` packages and the `rocm`/`rocm_sdk_*`/`rocm_sdk_device_gfx90a` 10.2.0 dist-infos, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, lark 1.3.1, portalocker 4.4.2 and termcolor copied in ONE `cp -a` (copied, not moved) from the spconv gfx90a validator's job venv on this host (its packages were installed from `rocm[libraries,devel]==10.2.*` plus `rocm-sdk-device-gfx90a` on `https://stable.repo.amd.com/rocm/whl-next/`); the 26 ROCm console scripts copied with their shebang pointed at this venv; ninja through a job-local wrapper passing `-j$MAX_JOBS` (64). `rocm-sdk version` 10.2.0, `rocm-sdk path --root` = `$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel`, `rocm-sdk test` OK (27 tests in 23.6 s). PATH = wrapper dir, `$FLEET_VENV/bin`, system dirs; `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx90a`; `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME`, `CUMM_CUDA_VERSION`, `LD_LIBRARY_PATH` unset; every GPU run under `ulimit -c 0`, `timeout` and its own empty `AMD_COMGR_CACHE_DIR`. Fork cloned fresh into `projects/cumm/src` (local `main` from `origin/main`), `protect-fork cumm` run, `pip install --no-build-isolation --no-deps -e .` (cumm-rocm102 0.8.2, core_cc JIT 55 steps). Scripts and logs job-local in `agent_space/` (`repro.log`, `fix1.log`, `ftz/`, `smem/`, `spc/`, `suite.log`, `math.log`, `quat.log`).
+
+### Commits
+
+| sha | title | item |
+|---|---|---|
+| 91e2a25 | [ROCm] Keep f16 test inputs out of the subnormal range on HIP | 1 |
+| 62a777d | [ROCm] Leave out kernels over the 64 KiB HIP shared memory limit | 2 |
+
+### 1. gfx90a f16 test inputs (91e2a25, tests only)
+
+Reproduced at 3d37de3 first: `-k Mfma test/test_conv.py test/test_gemm.py test/test_nvrtc_gemm.py` -> 2 failed, 2 passed: `test_matrix_instruction_conv[AmdMfma]` (`AmdMfma_f16f16f32f32f32tnt_m64n64k32m32n32k32A1T161616_200_C201LLL`, 29 / 10608 beyond atol 4.42116e-05, max abs diff 5.28689707e-05) and `test_matrix_instruction_kernels[AmdMfma]` (`..._f16f16f16f32f32ttt_m64n64k32m32n32k32A1T161616_200`: -0.01541900634765625 vs rounded reference -0.01537322998046875), the same figures as spconv's validator. spconv's `ftz_probe.py` (copied, run against the 3d37de3 test files in `agent_space/ftz/test`; it runs `run_gemm_case` over all 80 AmdMfma GEMM cases of `_matrix_params` with `uniform` wrapped): unchanged 67 passed / 13 failed, every failure with 3 subnormal inputs in A; |x| < 1e-4 set to 0: 80 / 0; 1% set to +-3e-5: 38 / 42. With the new test files and unchanged draws: 80 / 0.
+
+The change: `test/gpu_utils.py` `gen_data` sets f16 values with |x| < `np.finfo(np.float16).tiny` to 0 when `CUMM_HIP_BUILD` (docstring names gfx90a's f16 MFMA flush); `test/test_gemm.py` `run_gemm_case` takes float operands from `gen_data` instead of its own identical draw (`bf16_round` import and `npa` removed, now unused). No tolerance changed. Chosen over a flushed reference because it needs no per-family or per-arch knowledge in the reference, and over an arch gate because only the f16 subnormal entries change (about 6e-5 of the draws). Data check (`agent_space/smem/gen_check.py`, new vs 3d37de3 `gen_data`, f16/f32/bf16, 20 seeds, 7 shapes): `CUMM_HIP_BUILD` False -> identical arrays; True -> differences exactly the f16 subnormals, set to 0 (510 of 8252160 f16 values). After: `-k Mfma` -> 4 passed in 12.75 s.
+
+### 2. Shared-memory limit (62a777d)
+
+Device limit measured (`agent_space/smem/prop.hip`, amdclang++ `--offload-arch=gfx90a`): `sharedMemPerBlock` 65536, `sharedMemPerBlockOptin` 65536, `maxSharedMemoryPerMultiProcessor` 65536; `hipFuncSetAttribute(MaxDynamicSharedMemorySize)` + launch: 65536 OK, 65552 and 98304 `invalid argument`.
+
+The change: `cumm/gemm/constants.py` `HIP_MAX_SMEM_PER_BLOCK = 64 << 10`; `GemmAlgoParams.kernel_smem_size()` (builds the GEMM kernel), overridden in `ConvAlgoParams` (builds the conv kernel); `GemmAlgoParams.skipped()` returns `kernel_smem_size() > HIP_MAX_SMEM_PER_BLOCK` on HIP after the existing int8 rule (conv's `skipped()` reaches it through `super()`), so every generator that drops skipped params (`gen_gemm_params`, `gen_shuffle_params*`, conv `gen_gemm_params`, ...) never lists an over-limit kernel, and that includes spconv's `ALL_NATIVE_PARAMS`/`ALL_IMPGEMM_PARAMS`, which feed both its prebuilt module and its runtime-compile offers; `filter_hip_smem_limit` in `GemmMainUnitTest.__init__` and `ConvMainUnitTest.__init__` (HIP only) drops over-limit kernels from a directly passed list and raises ValueError if none is left. No generated C++ changes; CUDA builds take none of the new branches.
+
+Sizes found (`agent_space/smem/find.py`): f32 SIMT 128x128x32 / 32x64x32 GEMM 65792 (ta=F,tb=F), 66048 (F,T), 65536 (T,F), 65792 (T,T); conv fwd 66048; AmdMfma f16 128x128x64 69632, 256x128x64 104448, 256x128x32 f32-out 55296; 128x128x32 (spconv's largest) 36864. Every kernel in the tests' lists (max 36864) and in spconv's AMD lists (69 GEMM + 268 conv at a91b921, max 36864) fits.
+
+What it prevents (`agent_space/smem/launch.py`, module of the 65792- and 65536-byte SIMT kernels, 256x256x256): at 3d37de3 the 65792-byte kernel fails at `GemmMainUnitTest_matmul_split_Simt_f32f32f32_0.cu(313)` "result == cudaSuccess assert faild" (the `cudaFuncSetAttribute` check), and the 65536-byte kernel run after it in the same process fails too ("error with params"), while run first it passes; at 62a777d the module holds only the 65536-byte kernel, which passes.
+
+Tests: `test_gemm.py::test_hip_smem_limit` (the four transposes' sizes asserted exactly, `skipped()` [True, False], the AmdMfma 69632 skipped, `gen_gemm_params` keeps only (T, F), `GemmMainUnitTest` keeps only the 65536-byte kernel, ValueError when nothing fits) and `test_conv.py::test_hip_smem_limit` (conv generator returns [] for 128x128x32 f32 and 2 params for 128x128x16, a directly built over-limit conv param is skipped, `ConvMainUnitTest` drops it, ValueError). Both pure Python, skipped on CUDA builds. With the `cumm/` change stashed: both fail (`[False, False] == [True, False]`; the conv generator returns 2 params). With it: 2 passed.
+
+Cost, measured: spconv's lists (its `core.py` at a91b921 loaded from a private copy in `agent_space/spc/`, `spconv.constants` stubbed) build in 3.47-3.71 s instead of 0.27-0.30 s, same 69 + 268 kernel names (sha 11037872aafd4b36 both); `skipped()` builds 920 distinct candidate kernels (812 conv). The size needs the full algo spec (paddings, output spec), so a cheaper path would duplicate kernel internals; left for the review (question below).
+
+### 3. Records
+
+`surface.json`: `generator:launch-smem` moved to `covered` (plain id); `test:math` moved to `scoped_out`. Evidence measured here at 62a777d: `pytest test/math` -> `test_array.py` collection error `ModuleNotFoundError: No module named 'numba'`; `pytest test/math/test_quat.py` -> 1 failed, hipRTC error at the inlined `tv::array_nd<float, 3, 3> out_arr = inp_arr.op<op::uqmat_colmajor>() * grad_scale;`: "no viable conversion from 'array<array<... double ...>>'". `git diff main moat-port -- test/math` is empty, so this is upstream's test code, and the failure is a C++ type error (no converting constructor from a double array to `array_nd<float>`), not a HIP path. Not compiled with NVRTC here (no CUDA on this host); listed for the mi355 check below. `surface.py check cumm`: fully accounted for. Still owed: `test:cutest_nvrtc_std`, `platform:windows`.
+
+### Final measurements at 62a777d (gfx90a)
+
+    rm -rf cumm/build test/build cumm/core_cc*.so    # and a new empty AMD_COMGR_CACHE_DIR
+    CUMM_HIP_ARCH_LIST=gfx90a timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py
+    50 passed, 4 skipped, 2 warnings in 209.82s
+
+- 50 passed: the 48 of earlier rounds (AmdMfma conv, GEMM and both hipRTC AmdMfma GEMMs among them, now passing on gfx90a) plus the two `test_hip_smem_limit`. The working-tree diff at the suite equals `git diff 3d37de3 62a777d` (sha256 334469c3...).
+- Skipped (4), each "device has no AmdWmma" (WMMA is RDNA; gfx90a has MFMA): `test_conv.py:377` `test_matrix_instruction_conv[AmdWmma]`, `test_gemm.py:257` `test_matrix_instruction_kernels[AmdWmma]`, `test_nvrtc_gemm.py:136` x2 (`test_nvrtc_matrix_instruction_gemm` f16 and bf16 AmdWmma). No other skips, no failures.
+- Warnings: ccimport's `locale.getdefaultlocale` deprecation; numpy's overflow-in-cast in `test_float_to_int8`'s own reference (passed). The comgr cache held 64 entries afterwards.
+
+Wheel, from a clean `git clone --no-local` at 62a777d: `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx90a python -m pip wheel . --no-build-isolation --no-deps` -> `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl` (1722180 bytes, sha256 707953faf09e5e8361d464540d74bacbadc21dcc8d89f49717223165ff85f2f6, 253 files), METADATA `Name: cumm-rocm102`, `cumm/rocm_prebuilt.txt` = `gfx90a` / `10.2`; clone clean afterwards.
+
+Runtime-only venv: fresh `$FLEET_VENV/rtvenv` (`/usr/bin/python3.11 -m venv`), `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries]==10.2.*"` -> rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0 (no devel; `rocm-sdk path --root` fails "rocm_sdk_devel module ... is not installed"), then the wheel and pytest (pccm 0.4.16, ccimport 0.4.4, numpy 2.4.6, pybind11 3.1.0, pytest 9.2.0). Tests copied out of the tree, run under `env -i` (HOME, PATH = rtvenv bin + /usr/bin + /bin, `HIP_VISIBLE_DEVICES`, `AMD_COMGR_CACHE_DIR`, `TMPDIR`). Probe: `cumm.__file__` in the rtvenv, `CUMM_ROCM_PATH` None, build version (10, 2), device gfx90a, hipRTC include `<rtvenv>/.../_rocm_sdk_core/include`, the 65792-byte SIMT param `skipped()` True. With a new empty cache:
+
+    timeout 3600 python -m pytest -v -rs -p no:cacheprovider test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc test_gemm.py::test_hip_smem_limit test_conv.py::test_hip_smem_limit
+    14 passed, 2 skipped, 1 warning in 103.26s
+
+Passed: 6 SIMT `test_nvrtc_gemm`, `test_nvrtc_matrix_instruction_gemm` AmdMfma f16 and bf16, the DynamicParallism refusal, the inliner, `test_sparse_conv_nvrtc` ConstantMemory and KernelAndCPU, both `test_hip_smem_limit`. Skipped: the two AmdWmma cases. Cache: 64 entries (3.6 MB) afterwards.
+
+Checks: `jargon.py --port cumm` clean; `prose.py` clean on both messages; titles 61 and 64 characters, `[ROCm]` (both changes are HIP-only behavior); AI disclosure in both bodies; no Signed-off-by or Co-Authored-By; ASCII. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty at 62a777d. Not run: a CPU-only build, Windows, the CUDA build (no CUDA on this host; list below).
+
+Incident, repaired: a first census script imported spconv from the finished spconv gfx90a validator job's worktree, and spconv's import started its core_cc JIT build there (it created `spconv/build/` and rewrote one tracked stub). Killed within about 3 minutes; `spconv/build/` (created by this run, birth 22:17:39) removed and the stub restored with `git checkout`; that worktree's `git status --porcelain` is empty again (other stubs were rewritten with identical content, mtimes only). The census was then rerun from a private copy of `core.py`.
+
+### What the review must check
+
+- 3d37de3..62a777d: 91e2a25 (`test/gpu_utils.py`, `test/test_gemm.py`) and 62a777d (`cumm/gemm/constants.py`, `cumm/gemm/main.py`, `cumm/conv/main.py`, the two new tests).
+- Item 1: that zeroing f16 subnormals on HIP (all AMD targets, not only gfx90a) is the right scope; that no tolerance changed; that `run_gemm_case` draws the same values as before on CUDA (f32 via `get_npdtype`, bf16 via `bf16_round`, f16 via `astype`), and `gen_check.py`'s CUDA identity.
+- Item 2: that `skipped()` is where every list cumm offers passes (the generators), that the main-class filter covers directly built lists, that `kernel_smem_size` builds the right kernel class for conv params (override, not the GEMM kernel), and that the CUDA path takes no new branch (`CUMM_HIP_BUILD` guards; new imports and methods only). The fixed 64 KiB is the floor HIP grants per block; gfx950/gfx1250 have more LDS per CU, which this does not use.
+- The cost: spconv's list construction 0.3 s -> 3.5 s on HIP. Acceptable, or should the size come from a cheaper computation (or only the main-class filter, which costs nothing but lets spconv's runtime-compile path offer an over-limit kernel)?
+- The sticky-error observation (a failed `cudaFuncSetAttribute` check also failed the next kernel in the process); not changed here, now unreachable for over-limit kernels on HIP.
+- Still open for the PR body (rounds 2, 4, 7): c65dcfa's "Nothing in this series has been compiled with nvcc" is stale; 7976fba's backticks; 26f86fd's and 3d37de3's bodies merge into one account at the squash.
+
+### CUDA-side changes in 3d37de3..62a777d (for the nvcc check on the mi355 host)
+
+- `cumm/gemm/main.py`: `from cumm.constants import CUMM_HIP_BUILD, CUTLASS_MODE`; `from cumm.gemm.constants import HIP_MAX_SMEM_PER_BLOCK, NVRTCMode`; new method `GemmAlgoParams.kernel_smem_size()` (not called on CUDA); `skipped()` gains `if CUMM_HIP_BUILD:` before `return False`; new module function `filter_hip_smem_limit` (not called on CUDA); `GemmMainUnitTest.__init__` gains an `if CUMM_HIP_BUILD:` block.
+- `cumm/conv/main.py`: import of `CUMM_HIP_BUILD` and `filter_hip_smem_limit`; new `ConvAlgoParams.kernel_smem_size()`; `ConvMainUnitTest.__init__` gains the same `if CUMM_HIP_BUILD:` block.
+- `cumm/gemm/constants.py`: new constant `HIP_MAX_SMEM_PER_BLOCK`.
+- Tests: `test/gpu_utils.py` `gen_data` gains an `if CUMM_HIP_BUILD and dtype == float16` branch and imports `CUMM_HIP_BUILD`; `test/test_gemm.py` `run_gemm_case` draws through `gen_data`; two new `test_hip_smem_limit` tests that skip on CUDA.
+- No header, C++, pybind, build-file or README change. Suggested check: generated GEMM/conv kernel text and nvcc command lines byte-identical to 3d37de3; the parameter lists the generators return identical on CUDA (the `skipped()` change is HIP-only); `import cumm.gemm.main`, `cumm.conv.main` on the CUDA build; `test_hip_smem_limit` x2 skip on CUDA; `gen_data` output identical to 3d37de3's on CUDA; and, for `test:math`, compile `test/math/test_quat.py`'s inlined kernel with NVRTC to confirm the same "no viable conversion" error on CUDA.
+
+## Lesson for moat-porting: importing a pccm project from another job's checkout builds into that checkout
+
+A pccm/ccimport project (spconv, cumm) compiles its core_cc on first import when no prebuilt one is present, and writes the build tree and regenerated `.pyi` stubs into the source tree it was imported from. Putting another job's worktree on `sys.path` to read a Python list therefore starts a full device build inside that job's directory. To read such a project's configuration lists, load the one module file from a private copy with `importlib.util.spec_from_file_location` and stub the package modules it imports. Seen 2026-12-08 (cumm porter round 8).

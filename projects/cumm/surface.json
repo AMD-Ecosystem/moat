@@ -296,7 +296,8 @@
     "test:cpu-only",
     "generator:amd-wmma-gfx11",
     "generator:amd-wmma-gfx12",
-    "check:cuda-no-regression"
+    "check:cuda-no-regression",
+    "generator:launch-smem"
   ],
   "scoped_out": [
     {
@@ -342,17 +343,13 @@
     {
       "id": "option:CUMM_DISABLE_CMAKE_INSTALL",
       "reason": "install toggle with no CUDA content; unchanged"
-    }
-  ],
-  "owed": [
-    {
-      "id": "generator:launch-smem",
-      "reason": "cudaFuncSetAttribute maps to hipFuncSetAttribute (accepted up to 64 KiB) and the module path's carveout/opt-in is a no-op; configurations above the 64 KiB per-block limit are not yet filtered (they fail at launch, not silently); every tested and listed AMD tile fits (MFMA 128x128x32 two stages: 36 KiB mainloop, 33 KiB epilogue)"
     },
     {
       "id": "test:math",
-      "reason": "test_quat fails in upstream's double-precision grad-check helper (assigns a double array to tv::array_nd<float>, same on CUDA); test_array needs numba, not installed on this host"
-    },
+      "reason": "upstream's own tests, unchanged by the port, fail outside any HIP code: test_quat fails in upstream's double-precision grad-check helper, which assigns a double array to tv::array_nd<float, 3, 3> (no viable conversion, a C++ type error the same on CUDA; measured on gfx90a at 62a777d, notes.md 'Porter round 8'), and test_array needs numba (ModuleNotFoundError), not a cumm dependency"
+    }
+  ],
+  "owed": [
     {
       "id": "test:cutest_nvrtc_std",
       "reason": "runs under hipRTC with std=c++20; with the script's c++17 std::swap is not constexpr in libstdc++ and so not device-callable under hipRTC"
