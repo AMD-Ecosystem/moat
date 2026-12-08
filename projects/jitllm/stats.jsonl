@@ -57,3 +57,5 @@
 {"kind":"session","ts":"2026-12-07T23:33:31Z","epoch":1796686411.885671,"event":"end","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-07T23:47:01Z","phase":"compile","seconds":24.911,"exit":0,"cmd":"../work/classA.sh /var/lib/jenkins/fleet/jobs/mi300c-20261207-153801-fix5-jitllm-prompt/moat/projects/jitllm/src merge-sdk -Dtornadovm.sdk"}
 {"kind":"phase","ts":"2026-12-08T00:52:41Z","phase":"test","seconds":3761.471,"exit":0,"cmd":"../work/runB-merge.sh"}
+{"kind":"session","ts":"2026-12-08T01:03:48Z","epoch":1796691828.028297,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-08T01:14:31Z","epoch":1796692471.54226,"event":"end","platform":"linux-gfx942"}

@@ -1204,3 +1204,63 @@ Our changes, https://github.com/AMD-Ecosystem/jitllm/compare/b4f00924...283ff83f
 - 283ff83f: that the corrected sentence matches the table above (0.040, 4.2e-4, which switches), and that finding 3's correction in the body is accurate (27f4b78c, cb2707c4, 118c84d2 and the dates).
 - The four Test Plans ran at their own trees (merge and 3d697308 on worktrees at those trees; ee9dbec7 and 283ff83f on a worktree verified identical to each).
 - Still pending (Jeff): Q3, Q4, Q5 of Review 2026-12-04; Review 2026-12-07 question 1 (the lockless-push tooling gap) is for `main`.
+
+## Review 2026-12-08 (linux-gfx942, reviewer; fork `moat-port` 9e01d325..283ff83f: merge b4f00924 and porter round 5)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on a fresh clone of the fork, with the merge reviewed apart from our changes: `git show --remerge-diff b4f00924`, `git diff 322b4b7d b4f00924` and `git diff 9e01d325 b4f00924` for the merge, and `git diff b4f00924 283ff83f` (three commits, 5 files, +57/-4) for ours. Upstream `main` is still 322b4b7d. One independent child agent fact-checked every claim below against code and history (read-only). I re-read the cited code for each verdict and reproduced finding 1 on the GPU. Gates: `utils/jargon.py --port jitllm` clean, `moatlib.py audit-commits jitllm` OK, titles 37-64 characters, no trailers, `git status --porcelain` clean. No validation, nothing pushed to the fork. This job had no `FLEET_VENV`, so the moatlib tools ran on the image's `python3`, read-only, with nothing installed.
+
+Reproduction environment for finding 1: the round-5 job's JDK 21.0.13.1+2 and ROCm 10.2 devel tree were used read-only. Its Maven repository and its TornadoVM 8.2.0 `opencl,hip` SDK were copied into this job's `agent_space/`, and the SDK's `tornado-argfile` was re-pointed to the copy. The fork was built at 283ff83f in a scratch worktree with `./mvnw -o -B -Pjdk21 clean install -DskipTests -Dtornadovm.sdk`. `HIP_VISIBLE_DEVICES=5`, `GPU_DEVICE_ORDINAL=5`, `ulimit -c 0`.
+
+### Summary
+
+**Verdict: Request Changes.** The merge holds upstream's 17 commits plus only the conflict resolutions, and both deliberate departures are backed by evidence. The hipBLAS/MIOpen label is display-only and tested. Finding 2's corrected sentence and finding 3's history are right. Three problems remain:
+- the documented HIP accelerator-test command runs no test at all;
+- one sentence in the merge body overclaims;
+- the corrected kv-cache cell leaves out one switch and keeps one stale number.
+
+### What the request asked to check
+
+- **Merge b4f00924.** It has parents 9e01d325 and 322b4b7d. `--remerge-diff` touches only the three conflicted documents (README 2 hunks, development.md 2, models-and-backends.md 1), so `jitllm`, `jitllm4j`, `pom.xml` and `scripts/` are exactly git's automatic merge. `git diff 322b4b7d b4f00924` on those files matches `git diff ece6b624 9e01d325` hunk for hunk: the help strings, the jitllm4j usage, `-Dtornado.hip.priority=50` and `tornadovm-dev.sh`. Upstream's `--hip` refusal without an SDK is intact (`jitllm:278-282`, `jitllm4j:450-452`). In each hunk every upstream sentence survives except the two departures. Two HIP edits to upstream sentences are not in the "two departures" count, though the merge body names both: the feature line's "Intel & AMD (OpenCL)" becomes "AMD (HIP or OpenCL), Intel (OpenCL)", and models-and-backends.md drops upstream's "HIP device resolves to `BackendId.of("hip")`, which grants only the backend-neutral capabilities" because the port adds `BackendId.HIP` (`BackendId.java:52-53`). Both are correct.
+- **Departure 1, the FP32 KV-cache sentence.** It is right to drop it. `Fp16KeyValueSupport.unsupported` (`:107-111`) admits `TornadoDevices.warpShuffleBackend()`, which is CUDA or HIP (`TornadoDevices.java:293-294`). FP32 comes only from `--fp32-kv-cache` (`jitllm:456`, `jitllm4j:585`), and nothing forces it on HIP.
+- **Departure 2, the SDK floor 8.2.** The evidence still holds at 322b4b7d: the 8.2 calls that round 1 found breaking 8.1 on unmodified upstream are still there (`Lfm2Kernels.java:307-308` `simdBroadcastFirst`/`simdShuffle`, `GroupedExpertMmaKernels.java:279`). The tree now disagrees with itself, though: `pom.xml:268` (the enforcer message, upstream's line unchanged) and `docs/architecture/verification.md:481` still say 8.1. See question 2.
+- **HIP build path.** It works with upstream's Maven Central default. The `tornadovm-sdk` profile deletes `target/tornadovm` at `initialize` (pom `remove-staged-tornadovm`), and `select_tornadovm_source` (`jitllm:200-221`) then falls through to the SDK. With no backend flag, `select_primary_backend` walks `[CUDA, HIP, OPENCL, METAL]`, so an `opencl,hip` SDK runs HIP. That matches the README parenthesis. The README build and run commands are right. The accelerator-test command is not (finding 1).
+- **Banner (ee9dbec7).** Display only. `ExecutionInfo.backend()` is `getBackendType().name()`, which is "HIP" on HIP. The string it rewrites comes from `Implementation.library()` ("none", "MLX", "cuBLAS", "cuDNN") joined by `WorkPlan.libraries()`, plus the literal "cuBLAS, cuDNN (first-chunk attention)", so `replace` cannot hit anything else. No Java test, script or Python test parses the rendered line; the only other mention is a comment in `NativeAttentionCapabilityAccelTest:90`. `StartupSummaryTest.namesAmdLibrariesOnHip` covers the HIP rendering and the HIP/CUDA/Metal pass-through. **cuDNN to MIOpen belongs in this commit:** it is the same display fault in the same row. `NativePrefillSupport.attentionLibrary()` (`:141-143`) already names MIOpen as what runs on HIP, and "hipBLAS, cuDNN" would read as a bug. Question 1 asks Jeff to confirm.
+- **Finding 2 (kv-cache-support.md).** The table supports the sentence. The switch names exist: `jitllm.qwen35.tensorCores` (`Qwen35BatchPrefillLayers:129-130`, gating `int8Quantizes` at `:381-386` and so `q8Int8Eligible` at `:1573`; prepacked Q8_0 then throws at `:1631`), and `PackedActivationTasks.DISABLE_PROPERTY = "jitllm.qwen35.packedIntegerDot"` (`:49`). 0.0397 rounds to 0.040, and the in-bound result is 4.2e-4. Two imprecisions remain (finding 3).
+- **Finding 3 (283ff83f body).** It matches history. 27f4b78c (2026-09-17) adds `Q4_0_PACKED_ACTIVATION`, and 54110173 the same day raised it to 5%. cb2707c4 and d2a581ba are 2026-10-08. 118c84d2 has author date 2026-10-05 (committed 2026-10-08). All are ancestors of 322b4b7d. The H100 section records the class failing on CUDA at 6.283%, identical at upstream ece6b624.
+- **Commit messages.** Every count and output matches the round-5 record for its own tree: 994/0/0/6 and 151 OK (14 skipped) at the merge, GpuFp16KvLlamaF16 3/0 and the launcher at 3d697308, 995/0/0/6 at ee9dbec7 and 283ff83f, and 0.040 / 4.2e-4 / 3.7e-4. Two exceptions: finding 1 (3d697308 documents a command it never ran) and finding 2 (merge body).
+- **jargon.** The porter's one hit is not ours. `port_range` scans `main..moat-port` with the clone's local `main` (`jargon.py:181-183`). Upstream commit 93b63dc9's body line 28 names `docs/tornadovm-from-maven-central-plan.md`, and 93b63dc9 is an ancestor of 322b4b7d. The porter's local `main` was still ece6b624, so it fell in range. In a clone whose `main` is 322b4b7d the scan is clean.
+
+### Findings
+
+1. **`docs/architecture/development.md:110-113` (3d697308) documents `./mvnw verify -Paccel-tests -Dtornadovm.sdk` for HIP, and it runs no test.** Upstream's own accel-tests comment in `pom.xml` (~455-465) says so: with `-Dtornadovm.sdk` there is no TornadoVM on the class path, and surefire's in-Maven scan of test classes that name TornadoVM types fails. About 79 of the `*AccelTest` classes import `uk.ac.manchester.tornado`. Reproduced at 283ff83f on the MI300X with the round-5 SDK:
+   - `./mvnw -o -B -Pjdk21,accel-tests surefire:test -Dtornadovm.sdk -Dtest=Qwen35SwiGLUFP16AccelTest` gives BUILD FAILURE, `NoClassDefFoundError: uk/ac/manchester/tornado/api/WorkerGrid`, Tests run: 0.
+   - With `-Dtest=GpuFp16KvLlamaF16AccelTest,Qwen35SwiGLUFP16AccelTest` it is the same failure, and Tests run: 0. The scan aborts the whole execution, so even the class without the import never starts, and a full `verify` will not run anything.
+   - Adding the porter's harness argument, `-Dmaven.test.additionalClasspath=$(ls $TORNADOVM_HOME/share/java/tornado/{tornado,tc}-*.jar | grep -v -- -libs.jar | paste -sd,)`, makes the class load and run. It gives 1 F with the recorded HIP rounding difference (1765 halves, 0x368c vs 0x368b, as since round 2).
+
+   The single class 3d697308's Test Plan ran (GpuFp16KvLlamaF16AccelTest) imports no TornadoVM type, which is why it passed. On HIP the SDK route is the only route, so the documented gate command must work. Fix: make the command work and run it as written, or at least on a mixed pair of classes like the one above. Then state in the next body what was run. The fix can go in the docs (add the class path argument) or in the build (give surefire the SDK's `tornado`/`tc` jars under the `tornadovm-sdk` profile). The second also fixes upstream's own develop-SDK route. See question 3.
+2. **The b4f00924 body says "Nothing on the CUDA, OpenCL, Metal or default build paths differs from upstream." That is false for the tree.** `git diff 322b4b7d b4f00924` keeps the port's shared changes that CUDA runs, for example the `gid` guards in `TransformerComputeKernels.java:502-505, 517-519` and the Gemma 4/Qwen3.5 row bounds. The true statement is that the merge adds nothing on those paths beyond this branch's existing changes. There is no amend, so the correction goes in the next commit's body and, under ruling Q1, in the squash message.
+3. **`docs/architecture/kv-cache-support.md:51` (283ff83f): two imprecisions in the corrected cell.**
+   - The "stays at 0.040 on the int8 prefill GEMMs" was measured with `-Djitllm.qwen35.packedIntegerDot=false -Djitllm.q8_0.prepack=false` (round-5 table, row 4). The sentence's "with the packed decode off" names only the first switch, and the prepacked default was not measured under it. Name `-Djitllm.q8_0.prepack=false` there too.
+   - The same row still gives the default Qwen3.5 Q8_0 as "0.053 / 0.051" (round 3). At the merge, round 5 measured 0.0532 / 0.0543 with the same class. Use the round-5 figures so the row's Qwen3.5 Q8_0 numbers come from one run.
+
+   No conclusion changes: everything stays far outside 0.01 by default and inside with all three switches.
+
+### Not findings
+
+- `NativePrefillSupport.blasLibrary()` (`:136-138`) already maps BLAS to hipBLAS on HIP. The banner repeats that mapping as a string replace because the plan's names do not come from there. This is acceptable.
+- The README example's `ROCM_PATH=/opt/rocm` is a generic Linux path. The Test Plans use `/path/to/rocm`.
+
+### Recommendation
+
+**Request Changes.** All three findings go to the porter:
+- 1: make the HIP accelerator-test command work, run it as documented, and correct the body;
+- 2: correct the merge-body sentence in the next body;
+- 3: fix the two figures in the cell.
+
+The merge resolutions, the launcher behavior, the banner code and test, and CUDA selection need no change.
+
+### Questions for Jeff
+
+1. **Keep cuDNN to MIOpen in ee9dbec7 (you asked for hipBLAS only)?** Recommendation: keep it. It is the same display fault in the same banner row, it is display-only and unit-tested, and it names what `attentionLibrary()` already says runs on HIP.
+2. **The SDK floor: development.md says 8.2, while `pom.xml:268` and `verification.md:481` keep upstream's 8.1.** Recommendation: align both to 8.2 in the next round, in a commit without the `[ROCm]` prefix (shared text, no HIP content). The evidence is that unmodified upstream does not build with 8.1, and a HIP user, who can only take the SDK route, reads exactly those messages. The alternative is to revert development.md to 8.1 and send the floor upstream separately.
+3. **Finding 1's fix: in the docs or in the pom?** Recommendation: the pom. Under the `tornadovm-sdk` profile, give the accel-tests surefire run the SDK's `tornado-*`/`tc-*` jars (not `-libs`) as additional class path elements. This matches the rule that a port's documented command must just work, with workarounds in the build files. It is guarded to the SDK route, and it also repairs upstream's own develop-SDK route, which its pom comment calls broken. The docs-only alternative is a long `-Dmaven.test.additionalClasspath` argument that every HIP user must type.
