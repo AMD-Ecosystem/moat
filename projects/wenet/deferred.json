@@ -135,7 +135,11 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-02T22:46:46Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-08T01:01:57Z"
+      }
     }
   ]
 }
