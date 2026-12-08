@@ -19,14 +19,22 @@
       "id": "hip-pointer-attribute-mempool-handle-unsupported",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "HIP runtime (clr), Linux, MI300X gfx942, ROCm 10.2.0 (HIP 7.17): hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns hipErrorNotSupported for every device pointer -- hipMallocAsync from the default pool, hipMallocFromPoolAsync from an explicit pool, and plain hipMalloc -- where CUDA's cuPointerGetAttribute(CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns the pool (or NULL for non-pool memory). Warp's wp_cuda_pointer_get_memory_kind therefore classifies any raw (unowned) pool pointer as CUDA_DEVICE, and warp-1.16 test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer fails on HIP (CUDA_DEVICE is not CUDA_MEMPOOL); upstream's IOMMU-based check_p2p() skips that test on every host seen so far, so it only shows with check_p2p forced. Probe: agent_space/mp/mp.hip, verbatim in notes.md (porting session 5, F4). Not checked on a newer ROCm nightly. Not filed.",
+      "summary": "HIP runtime (clr), Linux, MI300X gfx942: hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns hipErrorNotSupported for every device pointer -- hipMallocAsync from the default pool, hipMallocFromPoolAsync from an explicit pool, and plain hipMalloc -- where CUDA's cuPointerGetAttribute(CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns the pool (or NULL for non-pool memory). Same on ROCm 10.2.0 (HIP 7.17.26434) and on the nightly 10.4.0a20261208 (HIP 7.18.26485). Deliberate in clr: hip_memory.cpp case HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE returns hipErrorNotSupported with the comment 'allocations from mempool are not yet supported' (rocm-systems ebbf2b79), and hip-tests hipPointerGetAttribute.cc asserts that result; so an upstream report would be a feature request. No existing issue found in ROCm/rocm-systems, ROCm/clr or ROCm/HIP. Warp's wp_cuda_pointer_get_memory_kind therefore classifies any raw (unowned) pool pointer as CUDA_DEVICE, and warp-1.16 test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer fails on HIP; upstream's IOMMU-based check_p2p() skips that test on every host seen so far. Probe sources verbatim in notes.md (porting session 6, F4). Not filed.",
       "refs": [
         "projects/warp-1.16/notes.md#porting-session-5"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-08T12:32:33Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP runtime (clr), Linux, MI300X gfx942, ROCm 10.2.0 (HIP 7.17): hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns hipErrorNotSupported for every device pointer -- hipMallocAsync from the default pool, hipMallocFromPoolAsync from an explicit pool, and plain hipMalloc -- where CUDA's cuPointerGetAttribute(CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns the pool (or NULL for non-pool memory). Warp's wp_cuda_pointer_get_memory_kind therefore classifies any raw (unowned) pool pointer as CUDA_DEVICE, and warp-1.16 test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer fails on HIP (CUDA_DEVICE is not CUDA_MEMPOOL); upstream's IOMMU-based check_p2p() skips that test on every host seen so far, so it only shows with check_p2p forced. Probe: agent_space/mp/mp.hip, verbatim in notes.md (porting session 5, F4). Not checked on a newer ROCm nightly. Not filed.",
+          "by": "porter linux-gfx942 (session 6)",
+          "at": "2026-12-08T13:07:34Z",
+          "reason": "the probe was not in notes.md, and the nightly check is now done"
+        }
+      ]
     }
   ]
 }

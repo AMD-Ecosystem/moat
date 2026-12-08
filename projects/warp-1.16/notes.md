@@ -798,3 +798,136 @@ Covered on gfx1100 at `474f3107`: the installed-wheel full suite, tile tests and
 
 ### Session 5's unpushed commit, pushed from the primary (2026-12-08)
 The fleet job could not push `9efbb855`. The primary applied its `format-patch` on `474f3107` and pushed it as `bc3d3418`: same tree (`b9369208`), same message, author unchanged; only the committer date differs. `advance-head warp-1.16 bc3d3418`. Session 5's test runs of `9efbb855` therefore apply to `bc3d3418`.
+
+## Porting session 6 (2026-12-08, linux-gfx942 MI300X, porter): F5 skip, F4 evidence on a ROCm nightly
+
+Requested by jeff Daily. Fresh job directory. Orient warned that the lock was taken at 11:45Z by another job on this platform (session 5's job, which had stopped); resumed with `set-state warp-1.16 linux-gfx942 porting`. Dispatcher pin `HIP_VISIBLE_DEVICES=6,7` (two MI300X) kept for every GPU run; `ulimit -c 0` and a `timeout` on every run; `amd-smi process -g 6 7` empty at the start of each run and at the end. Environment: `rocm[devel,device-gfx942]==10.2.0`, `usd-core` and `build` from `https://stable.repo.amd.com/rocm/whl-next/` into `$FLEET_VENV`, `rocm-sdk init`, `rocm-sdk version` 10.2.0 (hipcc `HIP version: 7.17.26434-0000000`); `ruff==0.15.20` and `typos` for lint. Fresh clone of `release/1.16.1.amd0` at `bc3d3418`, `git lfs pull`, LFS `pre-push` removed, `protect-fork warp-1.16`, local `release-1.16` created from `origin/release-1.16` (jargon needs it). A dry push (`git -C <clone> push --dry-run origin release/1.16.1.amd0`) went through the guard first, per session 5's lesson. Development build `build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath` -> "Warp build succeeded". Runs: `agent_space/run.sh` (session 5's) under `utils/timeit.sh warp-1.16 test`, `PYTHONPATH` = the clone, cwd outside it, fresh `WARP_CACHE_PATH`.
+
+**Head is now `a7e3127c`** (pushed, `ls-remote` confirms, `advance-head warp-1.16 a7e3127cecc5900f45faa26d37eba0e8866746d5`).
+
+### 1. F5: test_async's peer-to-peer copy cases on HIP
+Baseline at `bc3d3418`, both GPUs, `check_p2p` forced (`agent_space/p2p_forced.py`: `warp._src.utils.check_p2p = lambda: True` before the test module imports it, one `unittest` process): **Ran 6317 tests, FAILED (errors=2216)**, the same count as gfx1100. By message: 2088 `Failed to disable memory pool access from device cuda:N to device cuda:M`, 111 `Graph creation error: Warp CUDA error 801` (`wp_cuda_graph_create_exec`), 16 `d2d ... Graph_AccessBoth` copy errors 101 (`wp_array_copy_device`). Classified by name (`agent_space/cls.py`): every AccessNone case (696) fails on the revoke; of the access-on cases, 584 pass, 111 hit the graph error and the rest the revoke.
+
+What decides it: every generated p2p case enters `ScopedMempoolAccess(dst, src, flag)` and `ScopedMempoolAccess(src, dst, flag)` on the two devices, and each one calls `hipMemPoolSetAccess` on entry and again on exit (restoring the saved value). Run alone in a fresh process (`agent_space/p2p_k.py`, `c2c_p2p_SrcPoolOn_DstPoolOn_NoStream_NoGrad_NoGraph` with `AccessNone`, `AccessSrcDst`, `AccessNone`, `AccessBoth` in that order): **all four error on `Failed to disable`**, the first one included. So HIP rejects `hipMemAccessFlagsProtNone` even when access was never granted, and no p2p case can run on HIP without a revoke: AccessNone disables on entry, and an access-on case restores off on exit. The 584 that "passed" were AccessBoth cases running on access leaked by earlier failed cases (the failed disable leaves access on and Warp's cached state saying so). The 111 graph errors and the 16 d2d errors came after that leaked state too. So the revoke limit covers all 2784 cases, and the multi-device graph limit is only reached on leaked state. Adding a `MULTI_DEVICE_GRAPH_UNSUPPORTED` check after the revoke check would be dead code, so it was not added.
+
+Port change `a7e3127c` "[ROCm] Skip the peer-to-peer copy tests that toggle pool access on HIP" (test code only, `warp/tests/cuda/test_async.py`, +8): at the top of `copy_template`, when both devices are CUDA devices, they differ, and `not is_mempool_access_revocable((src_device, dst_device))`, `test.skipTest(MEMPOOL_ACCESS_NOT_REVOCABLE)`. These are the existing helper and reason from `unittest_utils.py`, applied the way `test_sparse`/`test_graph` apply their skips. On CUDA the helper returns True, so nothing changes; host and same-device copies are untouched (h2d/d2h have a CPU device, d2d the same device). Signed off, "Authored with Claude.", Test Plan in fences (the forced run written as a `python -c` that patches `check_p2p` and calls `unittest.main(module='warp.tests.cuda.test_async')`; checked to give the same result), no `Co-Authored-By`. `ruff check`, `ruff format --diff`, `typos`: clean. `prose.py` on the message: clean. `jargon.py --port warp-1.16`: clean. Integrity: `git status --porcelain --untracked-files=no` empty.
+
+| run at `a7e3127c` (ROCm 10.2, MI300X) | result |
+|---|---|
+| check forced, both GPUs, `agent_space/p2p_forced.py warp.tests.cuda.test_async` | **Ran 6317, OK (skipped=2784)**, every skip `HIP cannot revoke memory pool peer access (...)`, 0 `Warp CUDA error` lines, no p2p case ran |
+| same, as the commit's inline `python -c` | Ran 6317, OK (skipped=2784), 0 error lines |
+| check as is (off on this host), both GPUs, `python -m unittest warp.tests.cuda.test_async` | **Ran 3533, OK**, 0 error lines |
+| test runner, both GPUs, `-m warp.tests -s autodetect -p test_async.py --maxjobs 16` | **Ran 3533, OK**, 0 error lines |
+| test runner, one GPU (`HIP_VISIBLE_DEVICES=6`) | **Ran 2373, OK** |
+
+Logs: `agent_space/logs/async-forced-base`, `async-forced-fix`, `async-forced-inline`, `async-off-fix`, `async-normal-fix`, `async-1gpu-fix`, `k1`. Coverage note: with this change, peer-to-peer `wp.copy` between two AMD GPUs is no longer exercised by `test_async` on a host without IOMMU entries (it never was on a host with them). Peer copies stay covered by `test_peer`, `test_multigpu` pingpong (with the check forced, session 5) and the `test_streams`/`test_graph` multi-device tests.
+
+### 2. F4 evidence for jeff: `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE` on a current nightly
+The test is unchanged (jeff rules on it). Two probes, both built for gfx942 with each SDK's own `hipcc --offload-arch=gfx942` and run with `LD_LIBRARY_PATH=<sdk root>/lib` (`ldd` confirms that SDK's `libamdhip64.so.7`): `mp5.hip`, session 5's original, copied from session 5's job directory, which was still on this host (`.../mi300-20261208-034215-warp116-porter5-prompt/moat/agent_space/mp/mp.hip`; it had not been recorded in notes), and `mp.hip`, rewritten from session 5's description; it also prints the runtime version and the last error. Log `agent_space/logs/f4-probe.log`.
+
+- ROCm 10.2.0 (`$FLEET_VENV`, HIP runtime/driver `71726434`, hipcc `7.17.26434`): `MEMPOOL_HANDLE` -> **801 `hipErrorNotSupported`** for the `hipMallocAsync`, `hipMallocFromPoolAsync` (explicit pool) and `hipMalloc` pointers; pool output untouched; `hipGetLastError` afterwards 801; `MEMORY_TYPE` -> success, 2.
+- Newest nightly: `rocm[devel,device-gfx942]==10.4.0a20261208` from `https://nightly.repo.amd.com/rocm/whl-next/` (redirects to `.../rocm/core/whl-next/`; newest listed `rocm-10.4.0a20261208`), installed into a separate venv `<job>/venv-nightly` with `--index-url` that index, `rocm-sdk version` `10.4.0a20261208`, HIP runtime/driver `71826485`, hipcc `HIP version: 7.18.26485-0000000`, `AMD clang version 24.0.0git`: **identical, 801 `hipErrorNotSupported`** for all three pointers, `MEMORY_TYPE` 2. Both probes agree on both versions.
+- **It is deliberate in clr.** `projects/clr/hipamd/src/hip_memory.cpp` on rocm-systems `develop` (last commit to the file `ebbf2b79`), line 4744: `case HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE: { // allocations from mempool are not yet supported ... status = hipErrorNotSupported;`. `projects/hip-tests/catch/unit/memory/hipPointerGetAttribute.cc:330` asserts it: `SECTION("Pass HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE not supported by HIP")`. So a ROCm issue would be a feature request for an attribute HIP documents (by test) as unsupported, not a bug report.
+- **No existing report.** `gh search issues` in ROCm/rocm-systems for `HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE`, `MEMPOOL_HANDLE hipPointerGetAttribute`, `CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE`, `hipPointerGetAttribute mempool`, `hipPointerGetAttributes mempool`, `pointer attribute memory pool`, `mempool handle pointer`: no results. `hipPointerGetAttribute` alone: 12 issues, none about the pool handle (closest: #7099 OpenMP pointer queries, #17614 hipMemGetAccess host locations). ROCm/clr and ROCm/HIP for `MEMPOOL_HANDLE`: none. (ROCm/ROCm cannot be searched with this token.)
+- Deferred `hip-pointer-attribute-mempool-handle-unsupported` summary amended (`deferred.py amend`) with these versions and the clr source; its old text said the probe was in notes.md, which it was not. Still not filed, still unruled.
+- For jeff's F4 options, the evidence above means: (a) a HIP skip naming the limitation is grounded in clr's own source and test; (b) would be a feature request (pool lookup from a pointer), with the probe below as its reproducer; (c) remains as before.
+
+`mp.hip` (this session):
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#define CK(x) do { hipError_t e = (x); if (e != hipSuccess) { printf("%s:%d %s -> %s\n", __FILE__, __LINE__, #x, hipGetErrorString(e)); exit(1); } } while (0)
+
+static void query(const char* what, void* p) {
+    hipMemPool_t pool = nullptr;
+    hipError_t e = hipPointerGetAttribute(&pool, HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, (hipDeviceptr_t)p);
+    hipError_t last = hipGetLastError();
+    unsigned int type = 0;
+    hipError_t et = hipPointerGetAttribute(&type, HIP_POINTER_ATTRIBUTE_MEMORY_TYPE, (hipDeviceptr_t)p);
+    printf("%-24s MEMPOOL_HANDLE -> %d (%s) pool=%p last=%d | MEMORY_TYPE -> %d type=%u\n", what, (int)e,
+           hipGetErrorName(e), (void*)pool, (int)last, (int)et, type);
+}
+
+int main() {
+    int rt = 0, drv = 0;
+    CK(hipRuntimeGetVersion(&rt));
+    CK(hipDriverGetVersion(&drv));
+    hipDeviceProp_t prop;
+    CK(hipGetDeviceProperties(&prop, 0));
+    printf("HIP runtime %d, driver %d, device 0 %s %s\n", rt, drv, prop.name, prop.gcnArchName);
+    CK(hipSetDevice(0));
+    hipStream_t s;
+    CK(hipStreamCreate(&s));
+
+    void* a = nullptr;
+    CK(hipMallocAsync(&a, 1 << 20, s));
+
+    hipMemPoolProps props = {};
+    props.allocType = hipMemAllocationTypePinned;
+    props.location.type = hipMemLocationTypeDevice;
+    props.location.id = 0;
+    hipMemPool_t own;
+    CK(hipMemPoolCreate(&own, &props));
+    void* b = nullptr;
+    CK(hipMallocFromPoolAsync(&b, 1 << 20, own, s));
+
+    void* c = nullptr;
+    CK(hipMalloc(&c, 1 << 20));
+    CK(hipStreamSynchronize(s));
+
+    hipMemPool_t def;
+    CK(hipDeviceGetDefaultMemPool(&def, 0));
+    printf("default pool %p, created pool %p\n", (void*)def, (void*)own);
+    query("hipMallocAsync", a);
+    query("hipMallocFromPoolAsync", b);
+    query("hipMalloc", c);
+
+    CK(hipFreeAsync(a, s));
+    CK(hipFreeAsync(b, s));
+    CK(hipStreamSynchronize(s));
+    CK(hipFree(c));
+    CK(hipMemPoolDestroy(own));
+    return 0;
+}
+```
+
+`mp5.hip` (session 5's original):
+```cpp
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#define P(x) do { hipError_t e = (x); printf("%-70s -> %s\n", #x, hipGetErrorName(e)); } while (0)
+int main() {
+    hipSetDevice(0);
+    hipStream_t s; hipStreamCreate(&s);
+    void* pa = nullptr; void* pd = nullptr;
+    P(hipMallocAsync(&pa, 1 << 20, s));
+    P(hipStreamSynchronize(s));
+    P(hipMalloc(&pd, 1 << 20));
+    hipMemPool_t def = nullptr; P(hipDeviceGetDefaultMemPool(&def, 0));
+    printf("default pool %p\n", (void*)def);
+    for (void* p : {pa, pd}) {
+        hipMemPool_t pool = (hipMemPool_t)0x1;
+        P(hipPointerGetAttribute(&pool, HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, (hipDeviceptr_t)p));
+        printf("  ptr %p pool %p\n", p, (void*)pool);
+        unsigned int mt = 0;
+        P(hipPointerGetAttribute(&mt, HIP_POINTER_ATTRIBUTE_MEMORY_TYPE, (hipDeviceptr_t)p));
+        printf("  memory type %u\n", mt);
+        (void)hipGetLastError();
+    }
+    // explicit pool
+    hipMemPoolProps props = {}; props.allocType = hipMemAllocationTypePinned; props.location.type = hipMemLocationTypeDevice; props.location.id = 0;
+    hipMemPool_t mine; P(hipMemPoolCreate(&mine, &props));
+    void* pe = nullptr; P(hipMallocFromPoolAsync(&pe, 1 << 20, mine, s)); hipStreamSynchronize(s);
+    hipMemPool_t pool = (hipMemPool_t)0x1;
+    P(hipPointerGetAttribute(&pool, HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, (hipDeviceptr_t)pe));
+    printf("  explicit pool %p, attr %p\n", (void*)mine, (void*)pool);
+    return 0;
+}
+```
+
+### Processes and leftovers
+Nothing hung or was killed; `amd-smi process -g 6 7` empty after the last run. The job directory keeps `venv-nightly` (ROCm 10.4.0a20261208) and the clone with its gfx942 development build.
+
+### Stage and what is next (session 6)
+Stage stays `porting`, lock held by linux-gfx942 (this job stops at the end of the session; the next porter resumes with `set-state warp-1.16 linux-gfx942 porting`). Head `a7e3127c`. Done: F5 (skip on HIP, checked forced and unforced, one and two GPUs); F4 evidence (unchanged on the 10.4 nightly, deliberate in clr, no existing issue). Next, in order: (1) jeff's ruling on F4 with the evidence above (a skip, a feature-request draft, or leave it); (2) still open from session 4/5: gfx1201 after its cards are reset (installed-wheel suite, two-GPU session without peer access), Phase 5 Windows, Phase 6 release wheels from the final head on each platform, and a CUDA GPU run of `test_tile_matmul_strides.py`. `a7e3127c` is test code only and changes nothing on CUDA, so no nvcc build applies. Validators on gfx942 should still expect the two known intermittents (radix sort over a partial bit range under load, the #16355 pool-off async copy) and rerun them alone.
