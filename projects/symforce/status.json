@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:25:55Z",
-  "updated_at": "2026-11-18T15:19:12Z",
+  "updated_at": "2026-12-08T01:06:16Z",
   "head_sha": "c665e5cc723ccefd02e3505b0adeabc99cdb4838",
   "depends_on": [],
   "pr_url": "https://github.com/symforce-org/symforce/pull/465",
@@ -17,7 +17,7 @@
   "pr_state": "open",
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 444900243,
-  "stage": "review-passed",
+  "stage": "porting",
   "platforms": {
     "linux-gfx1100": {
       "state": "completed",
@@ -146,6 +146,28 @@
         "detail": "gfx90a pin removal; CMake default-path/dead-code change, build byte-identical, no GPU re-run",
         "at": "2026-06-23T22:23:19Z"
       }
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": "2026-12-08T01:06:16Z",
+      "completed_at": null,
+      "updated_at": "2026-12-08T01:06:16Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
     }
   },
   "published_sha": "c665e5cc723ccefd02e3505b0adeabc99cdb4838",
@@ -162,5 +184,10 @@
     "content_sha256": "993cab39e53691ac7e4f577934919c8842b6b05bbd0dcdbfab60d3f8a9d98fd5",
     "review_pr": "https://github.com/AMD-Ecosystem/symforce/pull/3"
   },
-  "fix_merged_at": "2026-11-18T15:19:12Z"
+  "fix_merged_at": "2026-11-18T15:19:12Z",
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-08T01:06:16Z",
+    "holder": "8175b927fe37"
+  }
 }
