@@ -150,3 +150,104 @@ For the cumm porter, so the names are exposed once (spconv's porter consumes the
 1. int8 on HIP. Planned: cumm's SimtDP4A kernels (correct, slower), which keeps upstream's int8 quantized inference and its test working. Alternative: extend cumm's AMD families to int8 (MFMA i8, WMMA iu8; cumm question 1) and use AMD int8 descriptors instead.
 2. bf16. Upstream spconv has no bf16 GEMM or conv descriptors on any backend (bf16 only in gather/pooling/inference). Planned: upstream parity, no HIP-only bf16 descriptors. Your Option B ruling names fp16 and bf16 for the matrix families; say if spconv should gain bf16 conv on HIP (a feature CUDA users do not have).
 3. Wheel name, venue and gfx list for `spconv-rocm7`, after the port is complete (same decision as cumm's).
+
+## Porter round 1 -- 2026-12-08, linux-gfx942 (fleet job, headless)
+
+Requested by Jeff Daily: porter role for spconv on an MI300X (gfx942, wave64, `gfx942:sramecc+:xnack-`), GPU pinned by the dispatcher (`HIP_VISIBLE_DEVICES=5`). Lock taken with `set-state spconv linux-gfx942 porting` (straight from `planned`). The fork had no `moat-port`; it was created from `master` (`263d6b4`), `protect-fork spconv` run, and **4 commits** pushed (`moat-port` 263d6b4 -> **8ac60b1**), plain push, no force. Stage left at `porting` (work remains, below); `advance-head spconv 8ac60b1c27448dd2cc514bd0c96e24f867a855c7` run.
+
+**cumm used for every result below: AMD-Ecosystem/cumm `3d37de3b0e42dd36dac197f8779518721e548d1c`** (`moat-port`, review-passed), cloned into the job directory, installed editable (`cumm-rocm102 0.8.2`) with `CUMM_HIP_ARCH_LIST=gfx942`. No cumm file was edited.
+
+### Environment
+
+- ROCm 10.2.0 pip SDK: `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries` copied in ONE `cp -a` (together with the `rocm_sdk*` packages and the 10.2.0 dist-infos incl. `rocm_sdk_device_gfx942`, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, lark 1.3.1, portalocker 4.4.2) from the job venv of `mi300c-20261208-010440-val1-cumm-gfx942-prompt` (copied, not moved). The venv's inherited ROCm 10.1 symlinks (`venv-base-links`, symlinks only) and its lark 0.12.0 were moved aside to `moved-aside/` in the job directory; the 26 ROCm console scripts were copied with their shebang pointed at this venv. Re-verified: `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests, 18.8 s).
+- `rocm-sdk path --root` = `<venv>/lib/python3.11/site-packages/_rocm_sdk_devel`. **Compiler the builds invoke** (from `spconv/build/core_cc/build.ninja`): `<root>/lib/llvm/bin/amdclang++` for `.cu`, "AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)"; system g++ for `.cc`. core_cc links `libamdhip64.so.7` from `_rocm_sdk_devel/lib` (RUNPATH).
+- PyTorch: the image's torch is a 10.1 source build and is not visible in the job venv, so `torch==2.15.0+rocm10.2.0` plus `amd-torch-device-gfx942==2.15.0+rocm10.2.0` were installed into the job venv from `https://stable.repo.amd.com/rocm/whl-next/` (it redirects to `/rocm/pytorch/whl-next/`; it also pulled triton 3.9.0+rocm10.2.0, rocm-bootstrap 0.3.0, fsspec). Without the device package every kernel launch fails with `hipErrorInvalidKernelFile`. `torch.version.hip` 7.17.26434, same HIP as the SDK.
+- Python 3.11 venv (`$FLEET_VENV`), ninja through a job-local wrapper passing `-j$MAX_JOBS` (192; 2x96 physical cores). All GPU runs under `ulimit -c 0` and `timeout`, `AMD_COMGR_CACHE_DIR` job-local.
+
+### Commits on `moat-port`
+
+| sha | title |
+|---|---|
+| 7f594f5 | [ROCm] Build spconv's kernels with cumm's ROCm backend |
+| 1a03dc4 | [ROCm] Select kernels by gfx target on AMD GPUs |
+| cc08279 | [ROCm] Test kernel selection and the float kernels on AMD GPUs |
+| 8ac60b1 | [ROCm] Document the ROCm build |
+
+(cc08279 and 8ac60b1 were recreated locally before the first push: the commits gate refused the test commit without `[ROCm]` because its added lines name AMD GPUs. Nothing had been pushed, so no published commit was rewritten.)
+
+### Design as built
+
+- **Build route** (plan step 1): `spconv/build.py` (JIT) and `setup.py` (wheel, `HipPCCMBuild`, a copy of cumm's) pass `cumm.common.get_hip_build_kwargs()` to `build_pybind`. The JIT path also needs `std="c++17"` on HIP (pccm's default C++14 fails in rocPRIM's headers: `no template named 'is_integral_v'`). `spconv/constants.py` reads `CUMM_HIP_BUILD` with `getattr(..., False)` so a cumm release without ROCm support still means a CUDA/CPU build. Name: `spconv-rocm<major><minor>` from `cumm.constants.CUMM_ROCM_BUILD_VERSION` (installed as `spconv-rocm102 2.3.8`), dependency `cumm-rocm102>=0.8.2` (no `<0.8.0` cap, per the plan); `CUMM_CUDA_VERSION` on a ROCm build raises. CUDA naming unchanged.
+- **Descriptor lists** (plan step 2): `spconv/core.py` on HIP builds SIMT (unchanged lists) + MFMA + WMMA f16 (`f16,f16,f16,f32,f32`, `TensorOp((16,16,16))`, 2 stages) + SimtDP4A int8 inference. Native (shuffle) tiles 64x64/32x32, 128x64/64x32, 64x128/32x64, 128x128 (warp 64x64 for MFMA, 64x32 for WMMA, following cumm round 3's gfx11 spill finding). Implicit GEMM fwd+dgrad tiles 32x64, 64x32, 64x64, 128x64, 64x128, 128x128, each with `access_per_vector` 0 and 1; wgrad tiles 32x64, 64x32, 64x64, 128x64 with tile K 32 (divides every forward tile M). Counts at 8ac60b1 (HIP): native 69 (SIMT 45, AmdMfma 12, AmdWmma 12, all prebuilt); implicit GEMM 268 (SIMT 50+50, AmdMfma 32+32, AmdWmma 32+32, SimtDP4A 20+20, as prebuilt + runtime-compiled dynamic-mask variants). `BUILD_NATIVE_PARAMS`/`BUILD_IMPGEMM_PARAMS` replace the hand concatenations in setup.py and build.py (CUDA: same four lists in the same order as before). AMD lists are generated only on HIP builds. `ALL_*_PARAMS` on CUDA unchanged.
+- **int8**: SimtDP4A forward-only (upstream's int8 test is forward-only) int8-inference kernels, tiles 64x64, 32x64, 64x32, 128x64, dtypes `s8,s8,s8,s32,f32`, `s8,s8,f32,s32,f32`, `s8,s8,f32,s32,f16`, `s8,s8,f16,s32,f32`, `s8,s8,f16,s32,f16`. **Left out: `s8,s8,s8,s32,f16`** (f16 epilogue, int8 output): it fails to compile, see the interface section.
+- **Selection** (plan step 3): new `_get_algo_checks()` and a `HipDeviceAlgos` pccm class in `convops.py`; the C++ tuners on HIP admit a descriptor when `desp.algo` is in cumm's family list for the device's gfx (gcnArchName read once per device, cached), mark it `is_nvrtc` when `CompileInfo::hip_arch_is_compiled(gfx)` is false (no PTX), drop the CC-7.0 SIMT-f16 skip, and drop SIMT f16 afterwards only when a matrix descriptor survived. The Python tuners (`spconv/algo.py`) do the same through `_get_available_algos`. The family table in C++ is generated from cumm's Python lists (`_AMD_MFMA_GFX`, `AMD_WMMA_GFX11/12/1250`, `get_available_algo_str_from_gfx`). Existing sort by `min_arch` descending puts AMD (1000,0) first.
+- **CUDA text check**: `agent_space/render_cmp.py` renders `get_all_available` and `get_available_algo_str_from_arch` of both tuners with `CUMM_HIP_BUILD` forced False and compares to the upstream file rendered the same way: all four IDENTICAL (1713, 732, 3520, 732 chars); the HIP rendering differs.
+- **Thrust** (plan step 4): `THRUST_PAR` in constants.py (`thrust::hip::par` on HIP); 7 live sites in all.py and indices.py; `CustomThrustLib` adds `-fvisibility=hidden` for clang++ on HIP (Linux).
+- **cuBLASLt debug matmul**: not built on HIP in the JIT build (`build.py` filters `SimpleExternalSpconvMatmul` out): cumm's `shim/cublasLt.h` maps only `cublasLtCreate/Destroy`, the handle and status types; the first build failed with `'CUDA_R_16F' was not declared` etc.
+- **Unaligned channels**: the `access_per_vector=0` MFMA kernels accept channel counts that are not multiples of 8 and are selected for them; measured correct (fp16 vs fp32, `SubMConv3d`, MaskImplicitGemm and MaskSplitImplicitGemm, fwd/dgrad max abs 5e-4 to 1.5e-3, wgrad relative 6e-4) at C,K = (47,47), (13,29), (64,62), (3,16). The SIMT f16 fallback is kept for shapes no matrix kernel takes.
+- Generated stub: a HIP JIT build rewrites the tracked `spconv/core_cc/csrc/sparse/convops/__init__.pyi` (drops `SimpleExternalSpconvMatmul`); it was restored with `git checkout` before every commit and is not part of the port. `spconv/core_cc/cumm/common.pyi` is committed with cumm's new `CompileInfo` HIP functions (present in every build with the cumm port).
+
+### Results on gfx942 at 8ac60b1 (cumm 3d37de3)
+
+Clean build (`rm -rf spconv/build spconv/core_cc/*.so`), empty comgr cache, the JIT build of core_cc runs at import inside the pytest process:
+
+    CUMM_HIP_ARCH_LIST=gfx942 timeout 3500 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_multi_impl.py test/test_algo_selection.py test/test_all_algo.py
+    12 passed, 11 warnings in 464.27 s   (includes the clean core_cc build, 0 compiler errors; core_cc .so 60.6 MB; 548 comgr cache entries afterwards, so hipRTC compiled for real)
+
+Per test: test_spconv3d 19.3 s, test_spdeconv3d 19.6 s, test_spmaxpool3d 1.5 s, test_spglobalmaxpool3d 0.6 s, test_multi_impl 49.5 s (fp32/fp16 networks, all algorithms, against `test/data/test_spconv.pkl`), test_algo_selection 5 tests (f16 fwd and dgrad conv -> only AmdMfma; 47-channel f16 conv -> only AmdMfma with access_per_vector 0; f16 shuffle GEMM -> AmdMfma first; int8 inference -> only SimtDP4A), **test_all_algo_unit 149.7 s** (upstream int8 sweep, subm and regular, through SimtDP4A including runtime-compiled dynamic-mask kernels for 5x5x5), **test_all_algo_float 81.4 s** (new: same sweep for f32 and f16; f16 goes through AmdMfma by selection). **No skips, no failures.** Warnings: torch's non-tuple indexing deprecation in spconv/pytorch/core.py and test_conv.py (upstream code, not port-related).
+
+Earlier incremental runs at the same source: test_conv.py + test_multi_impl.py 5 passed in 110 s; selection + test_all_algo 7 passed in 242 s.
+
+fp16 check that MFMA is selected: `test_algo_selection.py` asserts it on the C++ tuner (the default path, `SPCONV_CPP_GEMM = True`). Smoke (fp32 and fp16 `SubMConv3d` 32->64, ~19k voxels, all three algorithms, vs a CPU f64 dense reference): fp32 max abs 1.9e-7 to 4.8e-7, fp16 8.6e-4 to 1.2e-3 (|ref| up to 1.46).
+
+Timing (evidence only; `SubMConv3d` forward, ~280k voxels in 160^3, mean of 20 after 5 tuning/warm-up calls, indices cached):
+
+| C=K | f32 MaskImplicitGemm (SIMT) | f32 Native (SIMT) | f16 MaskImplicitGemm (MFMA) | f16 Native (MFMA) |
+|---|---|---|---|---|
+| 64 | 3.89 ms | 2.59 ms | 2.47 ms | 2.18 ms |
+| 128 | 8.76 ms | 5.04 ms | 5.35 ms | 3.78 ms |
+
+The plan's bar is MFMA vs **SIMT f16**; that comparison is not measured yet (the tuner never selects SIMT f16 here, so it needs a forced descriptor run).
+
+### What remains (for the next porter round)
+
+1. **libspconv / gencode** (plan step 5): `spconv/gencode/__main__.py` still concatenates the CUDA lists and emits CUDA-language CMake; the HIP CMake fragment, the `example/libspconv` HIP branch and `run_build.sh` variables are not done. Needs the cuBLASLt mappings below for `SimpleExternalSpconvMatmul` (the example uses it).
+2. **`tools/build-wheels-rocm.sh`** and a wheel build (`SPCONV_DISABLE_JIT=1 ... pip wheel`), plus the runtime-only (`rocm[libraries]`, no devel) check of runtime compilation from an installed spconv wheel, as cumm has.
+3. Port tests from the plan not written yet: `force_nvrtc` pass through hipRTC for prebuilt descriptors, the native GEMM sweep (`_test_native_conv_cuda`, commented out upstream), `test_point2voxel.py` (GPU vs CPU), `test_hash.py`; examples (`example/mnist/mnist_sparse.py --fp16`, `example/voxel_gen.py`); benchmark of MFMA vs forced SIMT f16.
+4. CPU-only regression build (`CUMM_ROCM=0` cumm + spconv import) and Python-side generation of the CUDA lists without a GPU; the generated-source diff on the mi355 host (below).
+5. Hardware runs owed by other platforms: WMMA (gfx1100, gfx1201, gfx1250; gfx1151 laptop last), gfx90a/gfx950 MFMA, Windows round.
+
+### Interface spconv needs from the cumm port
+
+None of these blocked this round; each is a separate cumm round if Jeff wants it.
+1. **`NumericConverter<int8_t, half_t>` in the HIP host pass.** The HIP specializations sit under `__HIP_DEVICE_COMPILE__` only; the host pass of an HD caller instantiates the generic `static_cast<int8_t>(half_t)`, which clang rejects as ambiguous (`numeric_convert.h:74`, via `Int8Inference.h:64`). Hit by the SimtDP4A int8-inference kernel with f16 epilogue and int8 output (`s8,s8,s8,s32,f16`), which upstream builds for Turing/Ampere. spconv leaves that dtype out on HIP.
+2. **cuBLASLt names in `shim/cublasLt.h`.** spconv's `SimpleExternalSpconvMatmul` (JIT build and libspconv example) needs `CUDA_R_{16F,32F,32I,8I,32U}`, `CUBLAS_COMPUTE_*`, `cublasOperation_t`, `CUBLAS_OP_N/T`, `CUBLAS_STATUS_NOT_SUPPORTED`, `cublasLtMatmul{,Desc*,AlgoGetHeuristic,HeuristicResult,Preference*}`, `cublasLtMatrixLayout{,Create,Destroy}`, `CUBLASLT_MATMUL_DESC_TRANSA/B/C`, `CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES` mapped to hipBLASLt, and `hipblaslt` as a library on HIP.
+3. **A public list of the gfx targets with matrix families.** spconv's generated C++ family table reads cumm's private `_AMD_MFMA_GFX` (plus the public `AMD_WMMA_GFX*` lists); a public name (or a C++ helper in cumm, item 3 of the planner's list) would avoid that.
+4. `get_hip_build_kwargs()` does not set the C++ standard; consumers using pccm's default (C++14) fail in rocPRIM. spconv sets `std="c++17"` itself; cumm could return it.
+
+### What the review must check
+
+- The four commits 263d6b4..8ac60b1.
+- 7f594f5: the AMD tile tables (WMMA warp tiles avoid 64x64; all unvalidated on RDNA); wgrad tile K 32 against every forward tile M; `access_per_vector=0` AMD kernels being selected for unaligned channels (measured correct only on gfx942, MFMA); the dropped `s8,s8,s8,s32,f16` int8 variant; `getattr` fallback for `CUMM_HIP_BUILD`; setup.py importing `cumm.constants` at top level (guarded by `ImportError`); `std="c++17"` only for the HIP JIT build; the `-fvisibility=hidden` clang flag in `CustomThrustLib` (no multi-module test was run); `SimpleExternalSpconvMatmul` filtered out of the HIP JIT build.
+- 1a03dc4: `HipDeviceAlgos` caching (static mutex + map per device id); `hip_arch_is_compiled` -> `is_nvrtc` for every descriptor on an uncompiled gfx (not exercised: gfx942 was compiled); the SIMT-f16 post-filter (C++ and Python) vs CUDA's unconditional skip; byte-identical CUDA rendering (`agent_space/render_cmp.py` is job-local; reproduce by rendering the methods with `CUMM_HIP_BUILD=False`).
+- cc08279: `test_algo_selection.py` asserts AmdMfma or AmdWmma by gfx; `test_all_algo_float` runtime (81 s here).
+- 8ac60b1: README claims vs evidence (WMMA targets listed from cumm, not run with spconv; "compiled at run time with hipRTC" for uncompiled GPUs follows from the code, not measured with spconv).
+- `jargon.py --port spconv` clean, `prose.py` clean on all four messages, `check.py commits` ok.
+
+### CUDA-side changes (for the nvcc check on the mi355 host)
+
+Everything HIP-specific is a Python-side `CUMM_HIP_BUILD` branch, so CUDA-generated text should be identical; lines a CUDA build runs that changed:
+- `setup.py`: top-level `from cumm.constants import CUMM_HIP_BUILD, CUMM_ROCM_BUILD_VERSION` in try/except; naming branch; `HipPCCMBuild` class (unused on CUDA); build lists now `BUILD_NATIVE_PARAMS`/`BUILD_IMPGEMM_PARAMS` (same lists, same order: SIMT, VOLTA, TURING, AMPERE).
+- `spconv/build.py`: same list change; `build_kwargs` empty on CUDA.
+- `spconv/constants.py`: imports `cumm.constants`; `CUMM_HIP_BUILD`, `THRUST_PAR = "thrust::cuda::par"` on CUDA.
+- `spconv/core.py`: `ConvFwd` import; `BUILD_*` aggregates; `_gen_amd_*` helpers defined but not called on CUDA.
+- `spconv/csrc/sparse/all.py`, `indices.py`: thrust policy now an f-string substitution (same text on CUDA); `CustomThrustLib` branch.
+- `spconv/csrc/sparse/convops.py`: `_get_algo_checks()` returns the original CUDA text; `HipDeviceAlgos` defined but not a dependency on CUDA; `fp16_check`/`fp16_filter` placeholders.
+- `spconv/algo.py`: `_get_available_algos` helper (CUDA: `get_available_algo_str_from_arch` + `arch_is_compiled_gemm`, hoisted out of the loop), `CUMM_HIP_BUILD` checks.
+- spconv now needs the cumm port for `cumm.common.get_hip_build_kwargs` only on HIP; CUDA builds against upstream cumm should still work (untested).
+- Suggested check: with the cumm port's CUDA path (`CUMM_CUDA_VERSION=12.8 CUMM_CUDA_ARCH_LIST=8.0`), `SPCONV_DISABLE_JIT=1 pip wheel . --no-build-isolation --no-deps`, import, and `python -m spconv.gencode` into two trees (263d6b4 vs 8ac60b1): identical.
+
+### Questions for Jeff (none blocks the next round)
+
+1. Whether the two cumm gaps (int8 f16-epilogue converter, cuBLASLt mappings) should become a cumm round now, or spconv should carry HIP-only cuBLASLt mappings itself for libspconv.
+2. Whether `access_per_vector=0` matrix kernels should keep taking unaligned channel counts (correct here, possibly slower than SIMT f16 for tiny C), pending the forced-SIMT benchmark.
