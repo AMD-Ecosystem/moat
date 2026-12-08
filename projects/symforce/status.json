@@ -7,8 +7,8 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:25:55Z",
-  "updated_at": "2026-12-08T01:06:16Z",
-  "head_sha": "c665e5cc723ccefd02e3505b0adeabc99cdb4838",
+  "updated_at": "2026-12-08T01:16:42Z",
+  "head_sha": "185ace125b0944ededecf6745dfb15dcf6c711e7",
   "depends_on": [],
   "pr_url": "https://github.com/symforce-org/symforce/pull/465",
   "pr_number": 465,
@@ -171,7 +171,12 @@
     }
   },
   "published_sha": "c665e5cc723ccefd02e3505b0adeabc99cdb4838",
-  "fix": null,
+  "fix": {
+    "branch": "moat-fix-465",
+    "base_sha": "c665e5cc723ccefd02e3505b0adeabc99cdb4838",
+    "review_pr": null,
+    "opened_at": "2026-12-08T01:06:19Z"
+  },
   "porting_released": {
     "arch": "linux-gfx90a",
     "since": "2026-11-18T04:53:56Z",

@@ -2732,3 +2732,57 @@ Tests (each once, serial, DLLs staged next to the exes): caspar_backend_coverage
 Skipped: SumStore race harness and repeat loops (laptop lockup history), full ctest (non-GPU suite validated on Linux), CUDA gate (no toolkit; nvcc check passed at c665e5cc on Linux), jargon and docs gates not re-run here (Linux reviewer and validators recorded them at this head; no new commits since).
 
 VALIDATION PASSED on windows-gfx1151 (Radeon 8060S) at c665e5cc.
+
+## Fix round moat-fix-465, round 3: merge upstream main (porter, linux-gfx942, 2026-12-08; tip 185ace12)
+
+jeff's request: PR #465 reads CONFLICTING against upstream main (last activity 2026-11-18, aaron-skydio will merge when he has time). Merge upstream's default branch into a new staging round as one merge commit, port any new CUDA code it brings, rebuild, review, validate.
+
+### Staging
+
+- The folder was trunk-resident, so `moatlib.ensure_port_branch('symforce')` (from Python, as in the moat-porting trap note) cut `port/symforce` from origin/main df8f1c59 before any record write; then `moatlib.py worktree symforce`, `set-state symforce linux-gfx942 porting` (lock), `fix-branch symforce` -> `moat-fix-465`, base c665e5cc (= published_sha = PR #465 head per `git ls-remote upstream refs/pull/465/head`). The previous round's `moat-fix-465` had been deleted by `--merge-fix`, so the name was free.
+- Fork clone `projects/symforce/src`, `protect-fork` installed, `moat-fix-465` cut from `origin/moat-port` (c665e5cc). Local `main` set to `upstream/main` so `jargon.py --port` scans only our commits.
+
+### Merge
+
+Upstream main at **f3745bc494ed209258991b1dc033580e73f81ea6** ("[SymForce] Upgrade macOS wheel runner from macos-14 to macos-15"), 22 commits past the previous merge base acdedd0b. Merge commit **185ace125b0944ededecf6745dfb15dcf6c711e7** "Merge main at f3745bc4" (parents c665e5cc, f3745bc4). Pushed plainly (new branch), `advance-head` to 185ace12.
+
+Conflicts (all from upstream 38a882d8 "Format Caspar's generated code in symforce's style and lint it" and 4abbe5fb "Make Caspar's generated code pass clang-tidy"):
+
+- `symforce/caspar/source/runtime/pybind_array_tools.h`: upstream `<pybind11/pybind11.h>` -> `<pybind11/pytypes.h>`; kept upstream's include after the port's HIP/CUDA runtime `#if`.
+- `symforce/caspar/source/runtime/pybind_array_tools.cc`: upstream `cudaPointerAttributes attrs{};`; kept in the CUDA branch, and the HIP branch got `hipPointerAttribute_t attrs{};` to match (the only line in the merged tree that is neither upstream's nor the previous port's).
+- 58 generated kernel headers under `test/symforce_function_codegen_test_data/symengine/symforce_caspar_{backend_coverage,solver,tridiagonal}_test/`: upstream drops `#include "shared_indices.h"` from kernels that do not use `SharedIndex` (kernel.h.jinja, which auto-merged with the port's `cuda_to_hip.h` include). Resolved by regenerating with `python test/symforce_caspar_codegen_test.py --update` from the merged templates; only those 58 files changed, each now `#include "cuda_to_hip.h"` with no `shared_indices.h`. Every other generated file regenerated identical to the auto-merged result.
+
+### Upstream's CUDA-side delta, read in full (acdedd0b..f3745bc4)
+
+Only 38a882d8 and 4abbe5fb touch Caspar sources, templates or runtime; the rest are Slang/TypeScript codegen backends, skymarshal, Python logging (`logging` -> `symforce.logger` in caspar code_generation/memory), requirements and CI. No CMake or build-file change in the range (`git diff acdedd0b f3745bc4 -- CMakeLists.txt test/CMakeLists.txt symforce/caspar/source/templates/buildfiles` is empty).
+
+- shared_indices.cu: braces only; the port's `memcpy_async` replacement auto-merged intact.
+- runtime pybinding headers: `#pragma once`, `inline`, `<pybind11/pytypes.h>`; pybinding.cc.jinja drops `sort_indices_pybinding.h`.
+- solver.cc.jinja: includes `kernel_*_jtjnjtr_direct.h` only when not `solved_by_preconditioner`, drops the start_w includes, `IterationData iter_data{}`, `reinterpret_cast` in two `cudaMemcpy` calls (already mapped).
+- solver.h.jinja: default member initializers. kernel.h.jinja: conditional `shared_indices.h`. templates/__init__.py: formats generated code with symforce's `.clang-format` via `FileType.autoformat`.
+- New CUDA runtime/library calls needing a HIP mapping: **none**. Kernels: no new `__shfl*`, `__ballot`, warp-width literal, cooperative-groups call or allocation. Nothing for wave32/wave64 to check beyond the unchanged runtime.
+- Host-include check: kernel headers no longer pull `shared_indices.h`, but `solver.h` includes it directly, so the generated `solver.cc` loses nothing. The Linux oracle for the Windows host compile (glibc BSD typedefs poisoned: `-include poison_bsd_types.h` defining `uint`/`ushort`/`ulong` to undeclared names after `<sys/types.h>`), run as `-fsyntax-only` on the exact ninja command lines: 6/6 TUs pass plain and poisoned (4 `caspar_*_cuda_test.cc`, both generated `solver.cc`). Negative control `uint x;` fails under the poison header.
+
+Closing check: for every file in `git diff acdedd0b c665e5cc` (the port's delta before), the sorted +/- lines equal those of `git diff f3745bc4 185ace12` (after), same file set, except `pybind_array_tools.cc` (the `attrs{}` line above). So the merge dropped and duplicated no port intent.
+
+The merge touched CUDA sources, headers and build-relevant templates (shared_indices.cu, pybind_array_tools.cc/.h, kernel/solver templates, generated test kernels), so **an nvcc compile check (mi355) is owed at 185ace12**.
+
+### Build and tests at 185ace12 (gfx942)
+
+Host: AMD Instinct MI300X (gfx942, wave64), `HIP_VISIBLE_DEVICES=2` (pinned by me; idle, other jobs on 4, 5, 7), GPU work under `ulimit -c 0`. TheRock `rocm-sdk-devel` 10.1.0 (`<SDK>` = `/opt/python-3.11-venv/.../_rocm_sdk_devel`), HIP compiler AMD clang 24.0.0, host g++ 13.3. Job venv with `requirements/dev_py311.txt` and `build_py311.txt` from the merged tree (cmake 4.2.1, clang-format 21.1.2, ruff 0.9.10). GMP 6.3.0 built from the GNU tarball (sha256 a3c2b802...) into `<job>/deps/prefix` (no GMP headers in this image).
+
+```
+cmake -S <src> -B <src>/build -GNinja -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$FLEET_VENV/bin/python -DSYMFORCE_PYTHON_OVERRIDE=$FLEET_VENV/bin/python -DCMAKE_HIP_ARCHITECTURES=gfx942 "-DCMAKE_PREFIX_PATH=<job>/deps/prefix;<SDK>"
+cmake --build <src>/build -j 64
+export PYTHONPATH=<src>:<src>/build/lcmtypes/python2.7:<src>/gen/python:<src>/third_party/skymarshal
+python test/symforce_caspar_codegen_test.py --update
+for t in padding_lane solver backend_coverage tridiagonal; do build/bin/tests/caspar_${t}_cuda_test; done
+ctest --test-dir build -j16 --output-on-failure
+make lint
+```
+
+- Build rc=0; CUDA compiler NOTFOUND, HIP found.
+- Caspar GPU tests: padding_lane 6/6 (1 case), solver 24/24 (5 cases), backend_coverage 302/302 (1 case), tridiagonal 140/140 (2 cases). Same counts as every platform at c665e5cc.
+- Full ctest: 212/216 in the parallel run (upstream's new tests add 4). Failures: the 3 known environment ones (symengine/sympy_symforce_rust_codegen_test: `rustfmt` not installed for toolchain 1.97.1; symengine_symforce_docs_test: nbsphinx, no module `jsonschema`), plus upstream's new symengine_symforce_typescript_codegen_test, which failed because both typescript tests ran `npx prettier` at once and npm's cache install raced (`TAR_ENTRY_ERROR ENOENT`); `ctest -R typescript` alone: 2/2 pass. So 213/216 with only the 3 known environment failures.
+- `make lint` (mypy, ruff format/check, clang-format over every .h/.cc/.cu): rc=0.
+- `jargon.py --port symforce`: clean. `prose.py` on the commit message: clean.
