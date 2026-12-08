@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T04:43:45Z",
-  "updated_at": "2026-12-08T03:12:57Z",
+  "updated_at": "2026-12-08T21:53:12Z",
   "head_sha": "ac47d587f220871217874c65a5373abfe3433e2e",
   "depends_on": [],
   "waivers": {
@@ -270,7 +270,7 @@
   "fix": {
     "branch": "moat-fix-5477",
     "base_sha": "50561a2c852ec80a82ffea6a997b44268e45a046",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/espresso/pull/2",
     "opened_at": "2026-12-08T01:07:40Z"
   }
 }
