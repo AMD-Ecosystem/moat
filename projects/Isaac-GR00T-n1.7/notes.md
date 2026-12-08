@@ -1029,3 +1029,35 @@ Validator run for jeff on one CPX partition of an MI300X (`gfx942:sramecc+:xnack
 - CUDA no-regression: not applicable (no CUDA source; the delta is a LIBERO sim-venv pin).
 - `grep -rlF -f <token file>` over the logs, scratch scripts and these notes: 0 files.
 - Cleanup: both `.venv`s, the c73550c worktree, uv caches, test model/HF caches, extracted debs and the private `/tmp` were deleted at the end of the job.
+## Revalidation 2026-12-08 (validator, linux-gfx1100, headless fleet job): binary-equiv carry-forward to 1be845c, LIBERO run
+
+Headless fleet validator job for jeff on the Radeon Pro W7800 48GB (gfx1100, wave32 gate), `HIP_VISIBLE_DEVICES=2` as dispatched (torch sees 1 device, "AMD Radeon Pro W7800 48GB", gcnArchName `gfx1100`). `df -h /` at the start: 1.6 TB free. Fork `release/n1.7.amd0` cloned into `projects/Isaac-GR00T-n1.7/src` at `1be845c` (head_sha); nothing pushed to the fork, no source edits, no lock taken. **Verdict: the main ROCm install at 1be845c is the same as c73550c's (identical installer, pyprojects and locks; the only changed file is outside it), so this platform's validation is carried forward (`binary-equiv --host-checked`). `tests/examples/test_libero.py` passes on this Radeon in the validator's own run (mujoco 3.9.0 resolved by the pin), and so do the non-GPU suite and the policy GPU tests.**
+
+### The delta and the main install
+
+- `git diff --stat c73550c 1be845c` -> `gr00t/eval/sim/LIBERO/setup_libero.sh | 3 ++-` (the `"mujoco<3.10"` pin plus its comment). `git ls-tree -r` of both commits differs in that one blob only (306d8e2 -> c1c789b); submodules LIBERO 8f1084e, SimplerEnv 8a2d286, robocasa d89d481 unchanged. `moatlib.py classify ... c73550c 1be845c` -> `class=mixed arch_independent=False inert=False` (`setup_libero.sh: unknown file type`), hence `--host-checked`.
+- Every input of the documented install has the same git blob at both commits: `scripts/deployment/rocm/install_deps.sh` 8f13e63, `scripts/deployment/rocm/pyproject.toml` 79e23bc, `scripts/deployment/rocm/uv.lock` c5cb39b (sha256 `d401a88f6fa22e57...`, the lock recorded at 10c15fd and c73550c), `scripts/activate_rocm.sh` 2c90009, root `pyproject.toml` f636b9c, root `uv.lock` 3642956. Nothing in `scripts/deployment/rocm/`, `activate_rocm.sh` or the root `pyproject.toml` mentions LIBERO, `setup_libero` or MuJoCo; `git grep setup_libero` finds it only in the two READMEs' LIBERO sections, `scripts/eval/check_sim_eval_ready.py` (an error message) and `tests/examples/test_libero.py`. gr00t is installed editable, so the venv does not copy the script. The changed file runs only when a user sets up the separate Python 3.10 LIBERO sim venv.
+- The install at 1be845c, run as documented (`bash scripts/deployment/rocm/install_deps.sh` from the fork root, default `.venv`, no `GPU_ARCHS`; cold uv cache under the job dir; job-local `dpkg -s` stand-in for the apt check as in earlier gfx1100 runs, since `libaio-dev` is not installed and there is no sudo): rc 0 in 34 s, gfx1100 detected from the KFD topology, `Resolved 189 packages`, `Prepared 155 packages`, `Installed 155 packages`, editable gr00t, the counts recorded at c73550c. `uv pip freeze`: 156 entries; torch and amd-torch-device-gfx1100 2.15.0+rocm10.2.0 (HIP 7.17.26434), torchvision 0.29.2+rocm10.2.0, triton 3.9.0+git0a6e13e6.rocm10.2.0, rocm and rocm-sdk-core 10.2.0, torchcodec 0.13.0, transformers 4.57.3, deepspeed 0.17.6, numpy 1.26.4, as at c73550c.
+
+### Tests at 1be845c (gfx1100, real `nvidia/Cosmos-Reason2-2B` backbone)
+
+From the fork root after `source .venv/bin/activate; source scripts/activate_rocm.sh`, `ulimit -c 0`, `timeout -k 30 <T>`, `UV_CACHE_DIR`/`HF_HOME`/`TEST_CACHE_PATH`/`XDG_CACHE_HOME`/`TMPDIR` in the job dir, `HF_TOKEN` exported from the token file inside the runner shell only:
+
+| Test | Result |
+|---|---|
+| `python -m pytest tests/ -m "not gpu" --ignore=tests/scripts/deployment/test_trt_pipeline.py -rA --timeout=600` | **254 passed, 29 deselected**, 41.9 s |
+| `python -m pytest tests/gr00t/policy/test_gr00t_policy_gpu.py tests/gr00t/utils/test_torchcodec_import.py -v -rA -s --timeout=1800` | **8 passed** (7 + 1), 282.5 s (includes the backbone download); SDPA ("Falling back to sdpa") |
+| `HOME=<job>/work/home MUJOCO_EGL_DEVICE_ID=1 python -m pytest tests/examples/test_libero.py -v -rA -s --timeout=2700` | **1 passed**, 279.7 s |
+
+- LIBERO steps: 1 dataset 62.0 s; 2 fine-tune 80.2 s (`train_loss` 1.2587, checkpoint written); 3a submodule 8.4 s; 3b sim venv 112.4 s, a cache miss (fresh `TEST_CACHE_PATH`), so `setup_libero.sh` from this tree ran, resolved `+ mujoco==3.9.0` and printed `Env OK`; 4 server; 5 rollout 16.4 s (1 episode), the test's `results:` and `success rate:` assertions passing. The sim venv afterwards: mujoco 3.9.0, robosuite 1.4.0.
+- Rendering on the pinned card: queried in the sim venv with `EGL_EXT_device_query`, EGL device 1 is `/dev/dri/card3` / `renderD130`, and `card3` is PCI 0000:23:00.0, the GPU behind `HIP_VISIBLE_DEVICES=2`.
+- With the 28 other GPU tests passed at 10c15fd (whose main install is the same, through c73550c), gfx1100's GPU tests are 29 of 29.
+
+### Other checks
+
+- `python3 utils/jargon.py --port Isaac-GR00T-n1.7` -> `jargon: clean`; `audit-commits` -> OK; `audit-clean` -> OK.
+- Tree: `git status --porcelain` empty at 1be845c after removing the test's dataset symlink `examples/LIBERO/libero_spatial_no_noops_1.0.0_lerobot` (`git clean -f examples/LIBERO/`).
+- `/tmp`: none of the tests' fixed paths existed before the run; `/tmp/libero_spatial` (23 GB, made by this run) deleted afterwards.
+- CUDA no-regression: the delta has no CUDA source; not applicable, as at earlier heads.
+- `HF_TOKEN`: `grep -rlF -f <token file>` over the logs, scratch scripts, `stats.jsonl` and these notes: 0 files.
+- Cleanup: the fork `.venv`, `libero_uv`, and the job's uv, HF, test-dataset and model caches deleted at the end.

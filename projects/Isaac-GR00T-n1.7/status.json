@@ -8,7 +8,7 @@
   "ext_type": "python-pytorch",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-08T00:55:37Z",
+  "updated_at": "2026-12-08T00:56:25Z",
   "head_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
   "depends_on": [
     "flash-attention"
@@ -84,11 +84,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "c73550cd84f94992a1cb04169c1626a269641ab8",
+      "validated_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-07T22:02:19Z",
-      "updated_at": "2026-12-07T22:02:19Z",
+      "completed_at": "2026-12-08T00:56:25Z",
+      "updated_at": "2026-12-08T00:56:25Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -104,15 +104,16 @@
       },
       "state": "completed",
       "validated_prior": [
-        "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880"
+        "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
+        "c73550cd84f94992a1cb04169c1626a269641ab8"
       ],
       "carry_forward": {
-        "from": "10c15fdc255ec6c6e3e11cedf024fadb4c4d7880",
-        "to": "c73550cd84f94992a1cb04169c1626a269641ab8",
+        "from": "c73550cd84f94992a1cb04169c1626a269641ab8",
+        "to": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "Default install at c73550c identical to 10c15fd on gfx1100: documented installer run at both into separate venvs at equal-length paths; 156 packages with identical versions/sources from the byte-ident",
-        "at": "2026-12-07T22:02:19Z",
+        "detail": "Delta c73550c->1be845c is one line in gr00t/eval/sim/LIBERO/setup_libero.sh (mujoco<3.10), used only by the separate LIBERO sim venv; install_deps.sh, rocm pyproject.toml/uv.lock, activate_rocm.sh, ro",
+        "at": "2026-12-08T00:56:25Z",
         "host_checked": true
       }
     }
@@ -169,6 +170,5 @@
     "since": "2026-12-08T00:34:21Z",
     "at": "2026-12-08T00:35:51Z"
   },
-  "reviewed_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
-  "porting": null
+  "reviewed_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0"
 }
