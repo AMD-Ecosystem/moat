@@ -227,7 +227,7 @@
     },
     {
       "id": "build:libspconv-gencode",
-      "note": "gencode HIP CMake fragment; libspconv.so built on gfx942 (round 3)"
+      "note": "gencode HIP CMake fragment; libspconv.so built on gfx942 (round 3); ROCm route uses the installed ROCm cumm's headers, no clone (round 4, e129745)"
     },
     {
       "id": "descriptors:simt",
@@ -243,7 +243,7 @@
     },
     {
       "id": "selection:algo-filter",
-      "note": "C++ and Python tuners select by gfx family (round 1)"
+      "note": "C++ and Python tuners select by gfx family (round 1); both C++ get_available_algo_str_from_arch answer by the device's gfx target on HIP (round 4, 670d5a5)"
     },
     {
       "id": "rtc:hiprtc-descriptors",
@@ -271,7 +271,7 @@
     },
     {
       "id": "test:hip-harness",
-      "note": "test_algo_selection.py, test_point2voxel.py, test_hash.py pass on gfx942"
+      "note": "test_algo_selection.py, test_point2voxel.py, test_hash.py pass on gfx942; backward weight selection pinned to the matrix family for mask widths 32/64/128 and the C++ family helpers (round 4, a91b921, 670d5a5)"
     },
     {
       "id": "example:python",

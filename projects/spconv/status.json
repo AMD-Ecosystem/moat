@@ -6,19 +6,15 @@
   "fork_default_branch": "master",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-08T12:38:54Z",
-  "head_sha": "80ca46b678a04ce8ad78a3e88555aef62a329dcd",
+  "updated_at": "2026-12-08T13:28:49Z",
+  "head_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
   "depends_on": [
     "cumm",
     "ccimport"
   ],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-08T12:38:54Z",
-    "holder": "e070a930b638"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "linux-gfx942": {
@@ -28,7 +24,7 @@
       "failed_sha": null,
       "started_at": "2026-12-08T09:50:45Z",
       "completed_at": null,
-      "updated_at": "2026-12-08T12:38:54Z",
+      "updated_at": "2026-12-08T13:28:49Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -87,7 +83,7 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-08T11:55:11Z",
-    "at": "2026-12-08T12:30:50Z"
+    "since": "2026-12-08T12:38:54Z",
+    "at": "2026-12-08T13:28:49Z"
   }
 }

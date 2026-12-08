@@ -489,3 +489,86 @@ Requested by Jeff Daily: the CUDA no-regression compile check for porter rounds 
 - Integrity: `git status --porcelain --untracked-files=no` empty in `up` and `hd`; `hp` carries only the scratch core.py guard and the regenerated stub.
 
 Not checked: anything running on an NVIDIA GPU (all tests, `main`, NVRTC kernels), SASS listings (no nvdisasm), sm_86/sm_90, Windows/MSVC, CUDA 13, and an unpatched 80ca46b against the cumm port's CUDA path (not the question: the CUDA path must work with upstream cumm). Scripts for the re-run after the fix: `w-spconv/scripts/run_core.sh`, `run_gencode.sh`, `run_libspconv.sh`, `libspconv_cc.py`, `run_wheels.sh`, `run_testcompile.sh`, `cubin_compare.py` (source `env.sh` first; `TREES=` selects trees).
+
+## Porter round 4 -- 2026-12-08, linux-gfx942 (fleet job, headless): review findings 1-4
+
+Requested by Jeff Daily: fix the review's findings 1-4 on the MI300X (gfx942, `HIP_VISIBLE_DEVICES=5`), cumm still **3d37de3** unchanged (question 1 still Jeff's), finding 5 left for the squash. Lock taken with `set-state spconv linux-gfx942 porting` straight from `changes-requested` (accepted, no detour). **4 commits** pushed, `moat-port` 80ca46b -> **a91b921** (plain `git push origin moat-port` from inside the clone), `advance-head spconv a91b9219608b160147d7923e4f3a8604d92d2173` run.
+
+### Environment
+
+Copied, not moved, from round 3's job directory (`mi300c-20261208-030125-port3-spconv-prompt`): one `cp -a` of every site-packages entry this venv lacked (`_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` and the 10.2.0 dist-infos with `rocm_sdk_device_gfx942`, `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx942`, triton, functorch, torchgen, pccm 0.4.16, ccimport 0.4.4, fire, termcolor, portalocker, fsspec, lark 1.3.1); the 31 console scripts with shebangs repointed; the venv's ROCm 10.1 base links and lark 0.12.0 moved aside to `moved-aside/`. `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests, 19.4 s). Disk before: 317 GB free of 3.5 TB (300 GB during the libspconv build). cumm (`deps-cumm`, 3d37de3, clean), the spconv clone (80ca46b, clean), round 3's CPU-only trees, `agent/` scripts and the comgr cache copied; cumm and spconv reinstalled editable (`$FLEET_VENV/bin/python -m pip install --no-deps --no-build-isolation -e .`). The job has a `pylib/` directory on `PYTHONPATH` (fleet tooling: typing_extensions, jsonschema, ...); scratch venvs must run with `PYTHONPATH` unset or they import its typing_extensions.
+
+### Commits
+
+| sha | title |
+|---|---|
+| 03c313c | [ROCm] Define the AMD tile tables only for ROCm builds |
+| e129745 | [ROCm] Build libspconv with the headers of the installed ROCm cumm |
+| 670d5a5 | [ROCm] Answer get_available_algo_str_from_arch by gfx target |
+| a91b921 | [ROCm] Test backward weight kernel selection on AMD GPUs |
+
+- **Finding 1 (03c313c).** The comment, `_AMD_SHUFFLE_TILES`, `_AMD_FWD_TILES`, `_AMD_BWD_WEIGHT_TILES`, `_gen_amd_shuffle_params` and `_gen_amd_conv_params` moved (indented, no content change) into the existing `if CUMM_HIP_BUILD:` block of `spconv/core.py`. No other module-level AMD name: `grep AmdMfma|AmdWmma` outside core.py finds only code under `CUMM_HIP_BUILD` (convops imports, tests).
+- **Finding 2 (e129745).** `run_build.sh`: `CUMM_DISABLE_JIT`/`SPCONV_DISABLE_JIT` exported first (the check imports cumm, which JIT-builds an editable cumm otherwise); `CUMM_HIP_BUILD` read with `getattr(cumm.constants, "CUMM_HIP_BUILD", False)`; on ROCm: refuse with a message naming `cumm.constants.CUMM_ROCM_PATH` when it is empty, no clone, `-DCUMM_INCLUDE_PATH=<cumm.constants.TENSORVIEW_INCLUDE_PATH>` (read before the script exports the literal `${CUMM_INCLUDE_PATH}` for gencode), plus the round-3 flags; the clone and the CUDA exports moved into the else branch. `example/libspconv/CMakeLists.txt`: on `SPCONV_USE_HIP` no `add_subdirectory(cumm)`, FATAL_ERROR if `CUMM_INCLUDE_PATH` is empty. Generated CMake already writes `${CUMM_INCLUDE_PATH}` and `${CUMM_INCLUDE_PATH}/tensorview/hip/shim` per target, so the cache variable is all it needs. README sentence updated.
+- **Finding 4 (670d5a5).** Both pybind-exported `get_available_algo_str_from_arch` (GemmTunerSimple, ConvTunerSimple) on HIP return `HipDeviceAlgos::get_available_algo_str_from_gfx(HipDeviceAlgos::get_device_gfx())`; `arch` kept for the signature (ignored on HIP, like the Python `_get_available_algos`). CUDA text unchanged. plan.md step 3 and surface `selection:algo-filter` already said this; now true (surface note updated). New test `test_available_algo_str_follows_gfx`. On gfx942 both return `['AmdMfma', 'SimtDP4A', 'SimtDP2A', 'Simt']` = cumm's helper; before: Ampere, Turing, Volta, SimtDP4A, SimtDP2A, Simt (plus nothing AMD).
+- **Finding 3 (a91b921).** `test_f16_conv_backward_weight_uses_matrix_kernels`, parametrized over mask width 32/64/128 and C,K (64,64)/(47,47): f16 kBackwardWeight from the C++ tuner must be non-empty and only the device's matrix family. `_conv_algos` gained a `mask_width` argument (default -1 as before).
+
+### Proof, finding 3: the test catches a broken pairing
+
+Scratch build (not committed; `agent_space/scratch-break.diff`): MFMA backward weight tiles changed to tile K 64 (warp K 64). A first try changed WMMA too and failed to compile (`AmdWmma_..._m32n64k64m32n32k64A0..._210_C321LLL_SK` `Mask.h:19: expected ';' after return statement`: WMMA access_per_vector 0 with K 64 is not buildable in cumm 3d37de3, worth knowing if anyone widens the tiles), so WMMA kept K 32. Result: `test_algo_selection.py` **2 failed, 10 passed** (162 s): `[64-64-32]` and `[47-47-32]` fail with `assert {'Simt'} == {'AmdMfma'}` (32 % 64 != 0 so only SIMT survives); the 64 and 128 cases pass, as they should. Scratch reverted (`git diff` byte-identical to the tested fix), rebuilt.
+
+### GPU suite at the fix (editable, JIT core_cc, cumm 3d37de3)
+
+    CUMM_HIP_ARCH_LIST=gfx942 timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py
+    25 passed, 11 warnings in 721.66 s
+
+= the review's 17 + 7 new selection tests + test_multi_impl. No skips. runtime_compiled 200.7 s (warm copied comgr cache), unit 148.6 s, float 80.8 s, multi_impl 44.2 s, native 40.8 s, spconv3d 21.2 s, spdeconv3d 19.2 s. core_cc rebuilt twice this round (508 steps each: path change, then the revert), nothing else running.
+
+### Proof, finding 1: released cumm
+
+Scratch venvs `$FLEET_VENV/scratch/cumm07` and `cumm08` (`/usr/bin/python3.11 -m venv`, pip into them; `pccm` 0.4.16, `ccimport` 0.4.4, `pybind11` 2.13.6, `fire`, `numpy` 2.4.6, CPU `torch` 2.15.0+cpu). Trees (worktrees of the clone): `up` = 263d6b4, `hd` = 80ca46b, `fx` = 80ca46b + the round's diff (identical to a91b921's tree).
+
+- **The PyPI `cumm` 0.7.11 wheel cannot host a locally built spconv on this host at any commit**: its core_cc carries `__pybind11_internals_v4_gcc_libstdcpp_cxxabi1016__`, the host gcc builds `...cxxabi1018__`, so spconv's core_cc import fails with `could not convert default argument 'workspace: tv::Tensor'` at 263d6b4 too. So cumm was built from upstream's **v0.7.11** tag (b8d83b6) and from **d971d02** (0.8.2), CPU-only, `CUMM_DISABLE_JIT=1 pip wheel . --no-deps --no-build-isolation`. Trap: building the cumm wheel while another cumm is installed in the venv makes pccm namespace the classes under `cumm.core_cc.cumm.*` (`cannot import name 'tensorview_bind'`); uninstall first.
+- CPU wheels `SPCONV_DISABLE_JIT=1 pip wheel . --no-deps --no-build-isolation` (GPU hidden, `PYTHONPATH` unset): with cumm v0.7.11 and with d971d02, `up` rc 0 (20-21 s), **`hd` rc 1 `AttributeError: AmdMfma`** (metadata step), `fx` rc 0 (21 s); all `spconv-2.3.8`.
+- `agent/cpu_check.py` from each unpacked wheel, `OMP_NUM_THREADS=1`, `env -i`: `CPU_ONLY True`, p2v 19602 voxels, subm (19602,16), conv (41068,16), pool (17202,8); **fx bit-identical to up** with v0.7.11 and with d971d02, fx with v0.7.11 identical to fx with d971d02, and up and fx each identical to themselves on a second run. CPU HashTable insert still raises (upstream defect 5).
+- Module imports (`spconv.constants, spconv.core, spconv.csrc.sparse.convops, spconv.csrc.sparse.all, spconv.gencode.__main__`, `CUMM_DISABLE_JIT=1 SPCONV_DISABLE_JIT=1`) from the source trees against each installed cumm: fx OK, `CUMM_HIP_BUILD False`, `thrust::cuda::par`, 84 native and 644 implicit GEMM descriptors (the review's CUDA counts); hd `AttributeError: AmdMfma`; up imports (my print then read `CUMM_HIP_BUILD`, which 263d6b4 lacks).
+- A source-tree `import spconv` (no wheel) needs `nvidia-smi` or `CUMM_CUDA_VERSION` at every commit including 263d6b4 (cumm's GemmKernelFlags; round 3 noted it): upstream behavior, not the CPU path.
+- CUDA-mode `python -m spconv.gencode` could not run here (`can't find cuda in /usr/local/cuda`); left to the nvcc check below.
+- **ROCm path unchanged**: full `python -m spconv.gencode` with the ROCm cumm, `hd` vs `fx`: 10069 files, `diff -r` differs only in `ConvTunerSimple_get_available_algo_str_from_arch.cc` and `GemmTunerSimple_get_available_algo_str_from_arch.cc` (finding 4). At 03c313c alone: identical to 80ca46b's output.
+- CPU-only check against the cumm port too (round 3's `cpu/cumm`, `CUMM_ROCM=0`): wheel at a91b921 rc 0 (22 s), outputs bit-identical to round 3's upstream 263d6b4 wheel.
+
+### Proof, finding 2: documented command from a clean checkout
+
+Fresh worktree (80ca46b + the round's diff, nothing else, no `example/libspconv/cumm`), ROCm cumm 3d37de3 installed editable, script unmodified (`-j 8`):
+
+    CUMM_HIP_ARCH_LIST=gfx942 bash example/libspconv/run_build.sh     # rc 0, 302 s
+
+No clone. "ROCm: building libspconv only, not the example". 253 `.cu.o` (HIP, `-std=gnu++17 --offload-arch=gfx942 -DTV_ENABLE_HARDWARE_ACC -fno-gpu-rdc -D__HIP_PLATFORM_AMD__ -O3 -fPIC`), 154 `.cc.o`; include dirs `deps-cumm/include` and `deps-cumm/include/tensorview/hip/shim` (the installed cumm), 0 errors. `libspconv.so` 52,296,960 bytes, `.hip_fatbin`, NEEDED `libamdhip64.so.7`, `libhiprtc.so.7`, RUNPATH the SDK lib dirs.
+
+- `CUMM_ROCM_PATH` unset: a ROCm cumm wheel built from a separate worktree of 3d37de3 (`cumm_rocm102-0.8.2`, `rocm_prebuilt.txt` gfx942 / 10.2) on `PYTHONPATH`, `ROCM_PATH` = the image's ROCm 10.1 devel root: cumm warns "ignoring the ROCm installation ...: this cumm was built with ROCm 10.2", `CUMM_ROCM_PATH None`, and the script prints `error: cumm is a ROCm build, but cumm.constants.CUMM_ROCM_PATH is not set: no ROCm installation of the version cumm was built with was found. Set ROCM_PATH ...` and exits 1 before cmake.
+- CUDA user with upstream cumm (d971d02 CPU build as `python`, `env -i`): at fx no traceback from the check, CUDA branch taken (clone, then gencode stops in cumm's `which nvcc`, expected without CUDA); at 80ca46b the check prints `ImportError: cannot import name 'CUMM_HIP_BUILD'` first. The clones were deleted afterwards.
+
+### Checks
+
+`jargon.py --port spconv` clean; `prose.py` clean on all four messages; `check.py commits` ok; titles 54-66 characters; no Signed-off-by or Co-Authored-By; `git status --porcelain` in the clone clean after restoring the regenerated `convops/__init__.pyi` stub; `surface.py check spconv` fully accounted for.
+
+### PR preparation (for the squash; pushed history is not rewritten)
+
+1. Finding 5: fa5696d's Test Plan (wheel 2 min 30 s and the runtime-only run, measured without a93bb3b) and 6bb5195's `runtime_compiled ... 291 s` (core_cc without a93bb3b): use figures measured at the squashed head (this round: runtime_compiled 200.7 s with a warm comgr cache; round 3: wheel at 80ca46b 149 s and the runtime-only check).
+2. 7f594f5's "CUDA builds against cumm releases are unchanged": false at 7f594f5 (finding 1); true from 03c313c on for the CPU-only path (measured above) and the CUDA lists; CUDA compile with nvcc owed by the mi355 re-check.
+3. 03c313c's Test Plan says gencode output equals the parent's "except the two get_available_algo_str_from_arch sources changed by a later commit"; at 03c313c alone it is fully identical (measured). Word it as such in the squashed message.
+4. Round-1 question: send spconv's PR only after cumm's (review question 1); e129745 makes the libspconv ROCm route independent of the upstream clone either way.
+
+### What the review must check (round 4 delta, 80ca46b..a91b921; earlier lists still apply)
+
+- 03c313c: pure re-indentation into `if CUMM_HIP_BUILD:` (compare with `git diff -w`); nothing at module level names AmdMfma/AmdWmma.
+- e129745: `TENSORVIEW_INCLUDE_PATH` read before the literal `CUMM_INCLUDE_PATH` export (a user-set `CUMM_INCLUDE_PATH` overrides it, as cumm itself does); JIT-disable exports moved above the check (CUDA behavior: gencode ran with them set before too); the CMake FATAL_ERROR path; the error message wording; the CUDA branch order (clone now after the check, same commands).
+- 670d5a5: `arch` ignored on HIP; static call into `HipDeviceAlgos` (a dependency of both tuners on HIP only).
+- a91b921: parametrization (6 cases), the wgrad operand layout `_conv_algos` passes (same as test_all_algo's `get_operands(kBackwardWeight)`: inp [N,C], weight [K,kv,C], out [N,K]).
+- Records: notes and surface notes only; plan.md unchanged (step 3 was already right once 670d5a5 landed).
+
+### CUDA-side changes (for the nvcc check on the mi355 host)
+
+- 03c313c: `spconv/core.py` -- the AMD tables and helpers are no longer defined on CUDA (they were never called there). This is the round's main CUDA fix: re-run the mi355 check scripts at a91b921 against upstream cumm d971d02 (`run_core.sh`, `run_gencode.sh`, `run_libspconv.sh`, `run_wheels.sh`, `run_testcompile.sh`); expected: everything equals 263d6b4 as the review's `hp` tree did.
+- e129745: `example/libspconv/run_build.sh` CUDA branch (check with `getattr`, JIT exports first, clone and CUDA exports in the else branch) and the `add_subdirectory(cumm)` now inside `else()` of `SPCONV_USE_HIP`; expected: no ImportError traceback, same compile commands and `main` as 263d6b4.
+- 670d5a5: CUDA text of both `get_available_algo_str_from_arch` unchanged (only a `CUMM_HIP_BUILD` branch added); gencode identity covers it.
+- a91b921: test only; `test_algo_selection.py` is skipped on CUDA by its module-level mark.
