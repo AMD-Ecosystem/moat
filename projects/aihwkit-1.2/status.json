@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-08T02:26:28Z",
+  "updated_at": "2026-12-08T02:27:38Z",
   "head_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
   "depends_on": [],
   "waivers": {},
@@ -62,11 +62,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
+      "validated_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-07T23:23:58Z",
-      "updated_at": "2026-12-07T23:23:58Z",
+      "completed_at": "2026-12-08T02:27:37Z",
+      "updated_at": "2026-12-08T02:27:37Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -82,17 +82,27 @@
       },
       "state": "completed",
       "validated_prior": [
-        "4f958926e5867a8807ffd2c7dc01ad36a3fdf799"
-      ]
+        "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
+        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a"
+      ],
+      "carry_forward": {
+        "from": "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
+        "to": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Delta is one link flag (-fno-rtlib-add-rpath, HIP module only): drops 3 build-path RUNPATH entries; objects and NEEDED unchanged; 8d33e44 GPU tests pass on gfx90a.",
+        "at": "2026-12-08T02:27:37Z",
+        "host_checked": true
+      }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
+      "validated_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:37Z",
-      "completed_at": "2026-12-07T23:55:59Z",
-      "updated_at": "2026-12-08T02:26:28Z",
+      "completed_at": "2026-12-08T02:27:36Z",
+      "updated_at": "2026-12-08T02:27:36Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -109,8 +119,18 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "4f958926e5867a8807ffd2c7dc01ad36a3fdf799"
-      ]
+        "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
+        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a"
+      ],
+      "carry_forward": {
+        "from": "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
+        "to": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Delta is one link flag (-fno-rtlib-add-rpath, HIP module only): drops 3 build-path RUNPATH entries; objects and NEEDED unchanged; 8d33e44 GPU tests pass on gfx90a.",
+        "at": "2026-12-08T02:27:36Z",
+        "host_checked": true
+      }
     }
   },
   "delivery": {
