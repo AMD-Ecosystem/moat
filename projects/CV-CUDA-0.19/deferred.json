@@ -13,6 +13,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-04T07:53:31Z",
       "decided": null
+    },
+    {
+      "id": "therock-hiprtc-headers-core-runtime",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.2.0 TheRock pip packages (gfx942): after rocm_sdk.preload_libraries('amdhip64') loads the HIP runtime through _rocm_sdk_core/lib (as TheRock PyTorch and the CV-CUDA ROCm wheel do on import), hiprtc resolves HIP headers relative to that path, where rocm-sdk-core ships none, so every later hiprtc compile fails (HIPRTC_ERROR_COMPILATION; CuPy built against rocm-sdk-devel loses all JIT kernels). Loading the runtime through _rocm_sdk_devel/lib first avoids it. Probe and full-suite evidence in CV-CUDA-0.19 notes (Porting 2026-12-08, question J2); issue draft for jeff.",
+      "refs": [
+        "projects/CV-CUDA-0.19/notes.md#porting-2026-12-08-porter-linux-gfx942-osd-group-replay-importable-module-wheel"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-08T04:08:53Z",
+      "decided": null
     }
   ]
 }

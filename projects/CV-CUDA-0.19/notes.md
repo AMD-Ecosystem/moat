@@ -138,3 +138,164 @@ jeff, 2026-12-04: a release tag changes only when the source changes; a new ROCm
 - No ROCm version in the source. Keep upstream's version string in the tree; stamp the `rocm<X.Y>` part of the wheel's local version label (`+rocm<X.Y>.amd<rev>`, below) and the ROCm requirement pin (`rocm...>=X.Y,<X.(Y+1)`) at build time from the ROCm actually used, and never make the build refuse a ROCm that differs from a hard-coded label. ROCm-specific package names (`cvcuda-rocm10.2`, `cupy-rocm-10-2`) and archive names are likewise derived at build time, so each ROCm's assets get distinct names and can sit side by side on one release.
 - When a new ROCm minor comes out (tooling on main since cabeea6f; AGENTS.md and the moat-checkup skill have the procedure): validate the released commit under that ROCm on every required gate and record each pass with `moatlib.py record-rocm-validation <name> <platform> --rocm X.Y --sha <released sha> --evidence "<notes section>"` (it refuses any other commit); build that ROCm's assets from the same commit and bring jeff their names and sha256s; his approval is recorded with `moatlib.py approve-rocm-assets <name> --rocm X.Y --asset <file>=<sha256>... --by jeffdaily` (refused while a required gate lacks a pass under that ROCm); then `upstream.py --release-assets --apply --name <name> --asset <file>... --via <host> --container <name>` attaches them to the existing release. On a fail, a sync-style fix round tags the next revision (`+rocm.1`).
 - Record per platform whether the binary is coupled to the ROCm minor (Warp's Windows DLL imports `hiprtc0717.dll` by name, so Windows needs a rebuild per minor; Linux imports only major-version sonames).
+
+## Porting 2026-12-08 (porter, linux-gfx942): OSD-group replay, importable module, wheel
+
+WHY: jeff ruled 2026-12-04 that OSD, BndBox, BoxBlur and their text renderer are ported on the `CV-CUDA` development line first and replayed here. That round (`310dd19d..f5b1b521` on the development line) passed review and validation on gfx90a, gfx1100 and gfx1201, jeff approved it (AMD-Ecosystem/CV-CUDA#2), and it is merged into the development line's port branch. This answers Q1 (option (b), by way of the development line). The earlier porter of this line had stopped; `set-state CV-CUDA-0.19 linux-gfx942 porting` re-stamped the lock to this job, as expected.
+
+Host: MI300X (gfx942, wave64), `HIP_VISIBLE_DEVICES=4` (dispatcher pin; `amd-smi process` idle on every GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: TheRock pip SDK 10.2.0 in the job venv over the image's 10.1 (`rocm[libraries,devel]==10.2.0` plus every `rocm-sdk-device-*==10.2.0`, index `https://stable.repo.amd.com/rocm/whl-next/`, `rocm-sdk init`), `ROCM_PATH=$(rocm-sdk path --root)`. Fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA-0.19/src`, `upstream` remote added, git-lfs `pre-push` moved to `pre-push.lfs`, `protect-fork` installed; local `mirror-v0.19` for `jargon.py --port`.
+
+### Replay of the development line's round (`9b7738b7..f3654b19`)
+
+`6f7bd6b5`, `3da1ef8f`, `c93ced77` are this line's `210ee74a`, `14dc247a`, `9b7738b7` (checked: `git diff 9b7738b7 c93ced77` empty, and this branch's tree at `9b7738b7` equals `c93ced77`'s), so they were skipped. The other twelve, in order, `git cherry-pick -x` (all clean):
+
+| development line | this line | title |
+|---|---|---|
+| `165c3fc6` | `2426c552` | Value-initialize the OSD text context colors with {} |
+| `3939c757` | `5742b373` | [ROCm] Build the OSD, bounding box and box blur operators |
+| `52d07530` | `24bf4024` | [ROCm] Document the Python bindings in the ROCm build (**adapted**) |
+| `06928120` | `dab1fb83` | [ROCm] Skip the CUDA array rejection tests without image support |
+| `a651e8d5` | `5a6b461f` | [ROCm] Describe the ROCm default stream in the DLPack comments |
+| `8bce9347` | `52508b7a` | [ROCm] Mix a host plane into the failed image rebind test on ROCm |
+| `10a67f14` | `82a4c5fc` | [ROCm] Keep the DLPack stream note's original lines intact |
+| `02b83283` | `b6cbfedc` | [ROCm] Recognize pageable host memory when wrapping an array |
+| `ac4d104d` | `5101353a` | [ROCm] Expect the HIP error name in the CheckError test |
+| `0334d457` | `b198ede8` | [ROCm] Spin on the wall clock in the Python test delay kernels |
+| `122417f9` | `10a726ab` | [ROCm] Find HIP instead of the CUDA Toolkit in the cvcuda package |
+| `f5b1b521` | `f3654b19` | [ROCm] Scale the test spin by the device's wall clock rate |
+
+Adaptation of `52d07530`: the development line passes `-DBUILD_PYTHON_WHEEL=0` and says wheel packaging is not supported for ROCm. This line ships a wheel, so its version drops `-DBUILD_PYTHON=0` without adding `-DBUILD_PYTHON_WHEEL=0` and leaves out the missing-wheel sentence; its message says so. Check: `git diff f5b1b521 f3654b19` is exactly that three-line installation.rst difference; every other file is byte-identical to the development line's approved tip.
+
+(Process slip, fixed before any push: the first local attempt committed the unadapted cherry-pick because the adapted text was never staged; the branch was reset to `9b7738b7` and the replay redone. Nothing of it was pushed.)
+
+### gfx942 build and tests of the replayed tree (`f3654b19`)
+
+Prerequisites (job-local): googletest v1.14.0 into `<job>/deps/prefix`; `numpy==2.4.6 nanobind==3.0.1 Cython==3.2.9 fastrlock 'scipy>=1.15,<1.17' patchelf 'auditwheel>=6.4' build` in the job venv; CuPy v14.2.0 from a `--recurse-submodules` clone in `<job>/deps/cupy` (`CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=96 ROCM_HOME=$ROCM_PATH $FLEET_VENV/bin/python -m pip install --no-build-isolation -v .`, rc=0; smoke `cupy 14.2.0, numpy 2.4.6, is_hip=True`, `arange(1000).sum()` = 499500).
+
+```
+cmake -S projects/CV-CUDA-0.19/src -B <job>/build-hip -G Ninja -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 \
+  -DCMAKE_HIP_COMPILER=$ROCM_PATH/llvm/bin/clang++ -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" \
+  -DBUILD_PYTHON=ON -DBUILD_PYTHON_WHEEL=OFF -DPYTHON_VERSIONS=3.11 -DBUILD_TESTS=ON -DBUILD_TESTS_CPP=ON -DBUILD_TESTS_PYTHON=ON \
+  -DBUILD_TESTS_WHEELS=OFF -DBUILD_BENCH=OFF -DBUILD_DOCS=OFF -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DPUBLIC_API_COMPILERS=
+utils/timeit.sh CV-CUDA-0.19 compile -- cmake --build <job>/build-hip -j96      # rc=0, 406/406
+PYTHONPATH=<job>/build-hip/python3 python -c "import cvcuda"                     # imports; osd, bndbox, boxblur present
+```
+**The Q1 stop is cleared: the module imports.**
+
+C++ (every `run_tests.sh` binary, each `NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA-0.19 test -- <job>/build-hip/bin/<t>`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`, `$ROCM_PATH/bin` on PATH):
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e, the test's own), 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188 run: 1180 passed, 8 failed (documented residuals)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7932 passed, 20 skipped, 15 failed, 488 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped; + 1/1
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,11,12,17}.correct_shift` (fixture copy race, CVCUDA/CV-CUDA#309) and `TypeTraitsMakeTypeVectorTest/3`, the development line's families.
+- cvcuda_test_system: OSD/BndBox/BoxBlur group 134 OK, 0 failed. 20 skips = the 18 of earlier records + the two `hipDeviceAttributeImageSupport` skips (`OpMerge_Negative`/`OpSplit_Negative ...cuda_array_rejected_by_image_container`, gfx942 has no image support). All 15 failures are copy-race members or the GammaContrast case: `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{30d50c81,74f61ec4,7e210ef2,93e396c0}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,86eb4c90,b42abf91,ba81082d,bed91630}` (`ba81082d` is a new member name of the same parametrized race family).
+
+Python (build tree, real runner):
+```
+env -u PYTHONPATH NVCV_LEAK_DETECTION=abort FORCE_PYTHON_TESTS=1 utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-hip/bin/run_tests.sh cvcuda,python
+    # cvcuda_test_python: 13365 passed, 450 skipped, 0 failed, 237 s, rc=0
+```
+Skips: torch/torchvision absent, free-threaded ABI, two-GPU cases; `test_nvtx_markers.py` skipped by the runner (no probe under HIP).
+
+**Comparison with the development line at `f5b1b521`:** identical shape. C++ counts match the gfx90a/gfx1100/gfx1201 records of that tip (types 2247/1 skip, types_unit 700, unit 79/1, cudatools residuals 6-10 in the same two families, system 7967 run with only race/GammaContrast failures, OSD group 134/134), and the Python suite matches exactly (13365 passed, 450 skipped, 0 failed). The gfx942-specific difference (2 extra skips for no image support) is the same as the development line's gfx942/gfx950 records.
+
+Fleet trap: the job environment exports `PYTHONPATH=<job>/pylib` (holds typing_extensions, jsonschema, ...). `pip install` into another interpreter then reports packages "already satisfied" that the build's own `PYTHONPATH=<build>/python3` hides (nanobind stubgen on Python 3.10 failed with "requires the 'typing_extensions' package"). Install with `env -u PYTHONPATH`.
+
+### The wheel (`f3654b19..c895c322`)
+
+- `[ROCm] Package the Python bindings as a ROCm wheel` (`cmake/BuildPython.cmake`, `python/setup.py.in`, `python/pyproject.toml.in`, `python/build_wheels.sh`, new `python/README.rocm.md.in`). Under `USE_HIP` with the wheel target on: the ROCm `X.Y` is read at configure time from `rocm-core/rocm_version.h` (found through `hip_INCLUDE_DIRS`, `ROCM_PATH`, `/opt/rocm`); distribution `cvcuda-rocm<X.Y>` (wheel file prefix `cvcuda_rocm<X>_<Y>`), version `<project version>+rocm<X.Y>.amd<rev>` with `set(CVCUDA_ROCM_WHEEL_REVISION 0)` the integer revision constant in `cmake/BuildPython.cmake`, `Requires-Dist: rocm[libraries]>=X.Y,<X.(Y+1)`, classifier `Environment :: GPU` instead of the two NVIDIA CUDA ones, the ROCm README. No ROCm version is in tracked source (checked: `grep -n '10\.2\|10_2'` over the changed files is empty); an explicit `-DPYTHON_WHEEL_VERSION_SUFFIX` still wins. auditwheel `--exclude`s `libamdhip64.so.*`, `librocprofiler-sdk-roctx.so.*`, `libhipsolver.so.*` (passed to `build_wheels.sh` through `CVCUDA_WHEEL_AUDITWHEEL_EXCLUDES`, `:`-separated because CMake splits `;` lists into separate arguments; default `libcuda.so.1`). Runtime library lookup: picked a preload over site-packages-relative RUNPATHs, as TheRock's PyTorch wheels do: the generated `cvcuda/__init__.py` (HIP builds only, prepended to `EXTRA_IMPORTS`) does `rocm_sdk.initialize_process(preload_shortnames=["amdhip64", "rocprofiler-sdk-roctx", "hipsolver"])` when `rocm_sdk` imports, and otherwise leaves the libraries to the dynamic linker (system-wide ROCm). Reason: RUNPATHs would hard-code the `_rocm_sdk_core`/`_rocm_sdk_libraries` package layout, while `rocm_sdk.find_libraries` is TheRock's supported lookup. CUDA path: the three templates expand byte-identically for CUDA 12 (`cmake -P agent_space/tmplcmp/cmp.cmake`, old vs new template with the CUDA branch's variables: `setup.py.in identical`, `pyproject.toml.in identical`, `README identical`), and the `build_wheels.sh` command line is unchanged on CUDA (`_build_wheels_env` is empty there).
+- `[ROCm] Document the ROCm wheel build` (`docs/sphinx/installation.rst`, ROCm section): wheel name/version scheme, the no-vendoring rule, the all-targets build command (`-DCMAKE_HIP_ARCHITECTURES="$(rocm-sdk targets)"`), wheel-step prerequisites, the install command with `device-<gfx>`.
+
+Release rulings applied: tag/branch untouched; version `0.19.0+rocm10.2.amd0` stamped at build time; revision an integer constant in source; no ROCm version in tracked source. The release-archive license-texts ruling does not apply: the wheel bundles no ROCm library (`unzip -l` lists only `libcvcuda`, `libnvcv_types`, the four extension modules, `__init__.py`, stubs, `tv/`, and CV-CUDA's `LICENSE.md`).
+
+Q2 (distribution name): read as answered by the 2026-12-04 release ruling, which names `cvcuda-rocm10.2` as the example of a build-time-derived ROCm package name; implemented as `cvcuda-rocm<X.Y>`. If jeff meant something else (the plan's `cvcuda-rocm10`), it is one line in `cmake/BuildPython.cmake`. Q4 (Python versions): the ruled matrix, 3.10-3.13 (`-DPYTHON_VERSIONS="3.10;3.11;3.12;3.13"`), so no 3.14 module; the generated metadata still carries upstream's 3.14 classifier and `<3.15` bound (cosmetic; the cp310-cp313 tags gate installation). Q3: the windows waiver is recorded on this project.
+
+gfx942-only wheel (iteration build, documented `build.sh` path):
+```
+CVCUDA_BUILD_JOBS=96 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-whl942 -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES=gfx942 -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13"
+# rc=0 -> cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-cp310.cp311.cp312.cp313-cp310.cp311.cp312.cp313-manylinux_2_38_x86_64.whl (28 MB)
+```
+Interpreters: Python 3.10/3.12/3.13 from `uv python install` into `<job>/pythons` (with per-version venvs holding `nanobind==3.0.1`, numpy, and for 3.10 `typing_extensions`, exposed as `python3.1x` wrapper scripts in `<job>/pybin`); 3.11 = the job venv. `uv python install` also drops `python3.1x` links into `~/.local/bin` (shared home): removed right away. Wheel contents: four `_cvcuda.cpython-31x` modules (NEEDED: the hashed `libcvcuda`/`libnvcv_types`, `librocprofiler-sdk-roctx.so.1`, `libamdhip64.so.7`; RPATH `$ORIGIN/../cvcuda_rocm10_2.libs`), `cvcuda_rocm10_2.libs/libcvcuda-<hash>.so.0.19.0` (148 MB, NEEDED adds `libhipsolver.so.1`) and `libnvcv_types-<hash>.so.0.19.0`; no ROCm library. METADATA: `Name: cvcuda-rocm10.2`, `Version: 0.19.0+rocm10.2.amd0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`. Platform tag `manylinux_2_38` (max `GLIBC_2.38`): built on the host (Ubuntu 24.04, glibc 2.39), not in a manylinux_2_28 container; see the question below.
+
+Installed-wheel tests (fresh `uv venv` per Python under `$FLEET_VENV/pyenvs/test-3.1x`, `rocm[libraries,device-gfx942]==10.2.*` from the TheRock index, then the wheel; `LD_LIBRARY_PATH` unset):
+- `rocm[device]` is NOT the local GPU: on the index it resolved to `rocm-sdk-device-gfx1010`. Install `device-<gfx>`; README and docs say so.
+- 3.12: `importlib.metadata.version("cvcuda-rocm10.2")` = `0.19.0+rocm10.2.amd0`, `cvcuda.__version__` = `0.19.0` (upstream's module version, unchanged), flip on the GPU, `__dlpack_device__()` = `(10, 0)`; no `LD_LIBRARY_PATH` needed (the preload works).
+- Full suite against the installed wheel, Python 3.11, in a venv with its own `rocm[libraries,devel,device-gfx942]==10.2.*` and a CuPy v14.2.0 built against that venv's `rocm-sdk path --root`, CuPy imported before collection (`python -c "import sys, cupy, pytest; sys.exit(pytest.main(sys.argv[1:]))" -q tests/cvcuda/python --ignore=tests/cvcuda/python/test_nvtx_markers.py`, `CVCUDA_VERSION=0.19.0`): **13365 passed, 450 skipped, 0 failed**, the build tree's result exactly.
+
+### The all-targets release build (plan risk 2) and `[ROCm] Compress the embedded GPU code objects`
+
+First attempt, every target of `rocm-sdk targets` (25: gfx1010-1012, gfx1030-1036, gfx1100-1103, gfx1150-1153, gfx1200, gfx1201, gfx1250, gfx908, gfx90a, gfx942, gfx950), at the wheel commits:
+```
+CVCUDA_BUILD_JOBS=128 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES="$(rocm-sdk targets)" -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13"
+# rc=1 after 3700 s: lib/libcvcuda.so.0.19.0 fails to link,
+# ld.lld: error: ...Types.cpp.o:(.gcc_except_table...): relocation R_X86_64_PC32 out of range
+```
+Magnitudes: `libcvcuda_priv.a` 2.93 GB; `OpRemap.cu.o` 539 MB (`.hip_fatbin` 532 MB), `OpWarpPerspective` 208 MB, `OpGaussian` 202 MB; the slowest objects take 20-58 min each at 25 targets. zlib level 6 on OpRemap's bundle: 5.4x.
+
+Fix, keeping every target: `b0ee10e7` adds `--offload-compress` to `CMAKE_HIP_FLAGS` under `USE_HIP` (top-level `CMakeLists.txt`, after `-ffp-contract=on`). Rebuild, same command: **rc=0**, wheel built and repaired. Results: `libcvcuda_priv.a` 152 MB, `libcvcuda.so.0.19.0` 121 MB (smaller than the uncompressed gfx942-only build's 148 MB), wheel `cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-cp310.cp311.cp312.cp313-cp310.cp311.cp312.cp313-manylinux_2_38_x86_64.whl` 92.7 MB, sha256 `d0bb9b4911665d543d869b5f196792d386d0efbf850eaa436f5c26308608dd15` (job-local artifact, not published). Each object embeds a `CCOB` (compressed) bundle; `clang-offload-bundler --list --type=o` on `OpFlip.cu.o`'s `.hip_fatbin` lists all 25 `hip-amdgcn-amd-amdhsa--gfx*` entries plus the host entry. Wheel README lists the 25 targets and the `device-gfx942` install line. Build time is dominated by the device compiles (about an hour at -j128/-j160 on this 192-core host, ccache warm for host objects on the second run); not shortened.
+
+### Tests at the head `b0ee10e7` (gfx942, from the all-targets tree and its wheel)
+
+C++ (the `run_tests.sh` list from `<job>/build-rel`, the tree the wheel packs; each `NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA-0.19 test -- <job>/build-rel/bin/<t>`):
+```
+cvcuda_test_cuda_architecture_policy   # 14 tests OK
+cvcuda_test_package_config             # 2 tests OK
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped, 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188 run: 1181 passed, 7 failed (InterpolationVarShapeWrapTest/{0,6,7,11,12,17}.correct_shift, TypeTraitsMakeTypeVectorTest/3)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7929 passed, 20 skipped, 18 failed, 485 s
+cvcuda_test_system_hqresize_env        # 193 passed, 2 skipped (three sub-runs) + 1/1
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+cvcuda_test_system failures, all copy-race (CVCUDA/CV-CUDA#309) or the GammaContrast case: `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{30d50c81,74f61ec4,7e210ef2,93e396c0,b6ce2c6a}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,524fa942,69fb71be,733015be,7ad6e0fc,86eb4c90,8ba5f8fc,b42abf91,bed91630}` (every name appears in an earlier record of this family). OSD/BndBox/BoxBlur 134 OK. So compressed bundles and the 25-target binary change nothing on gfx942.
+
+Installed release wheel (the `d0bb9b49...` file above):
+```
+# each of $FLEET_VENV/pyenvs/test-3.10 .. test-3.13 (fresh uv venvs, rocm[libraries,device-gfx942]==10.2.* + the wheel), LD_LIBRARY_PATH unset
+python agent_space/wheel_smoke.py   # all four: dist 0.19.0+rocm10.2.amd0, module 0.19.0, flip/resize/gaussian on a cvcuda.Stream, (10, 0) DLPack device, osd/bndbox/boxblur present: SMOKE OK
+# test-3.11 with its own rocm[devel] and CuPy built against it; CuPy imported first (see the question below)
+python -X faulthandler -c "import sys, cupy, pytest; sys.exit(pytest.main(sys.argv[1:]))" -q -rfE -p no:cacheprovider tests/cvcuda/python --ignore=tests/cvcuda/python/test_nvtx_markers.py
+    # 13365 passed, 450 skipped, 0 failed, 215 s
+```
+The plan asked for the full run on 3.12; it ran on 3.11 because the coherent CuPy-for-ROCm-10.2 test venv was built there (a CuPy built in the 3.12 venv against the job venv's ROCm put two HIP runtimes in the process: `hipErrorContextIsDestroyed`, wrong values; a test-environment error, not the wheel). 3.10, 3.12 and 3.13 got the import-plus-smoke run.
+
+Comparison with the development line at `f5b1b521`: same shape on every suite (see the build-tree comparison above); nothing new.
+
+### Gates
+- `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`. `python3 utils/check.py commits` -> ok. `utils/prose.py` clean on the new commit bodies (identifiers in code spans after it flagged lowercase `rocm`). Titles <= 72, `[ROCm]` on every new commit except `2426c552` (shared-code fix, as on the development line), AI disclosure and fenced Test Plan in each, no trailer.
+- Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `b0ee10e7`.
+- Pushed `9b7738b7..b0ee10e7` to `release/0.19.0.amd0` (plain push); `advance-head CV-CUDA-0.19 b0ee10e7`.
+
+### Still owed (not done on this host)
+- **CUDA compile (plan test step 6)** of `b0ee10e7` with nvcc and `-DBUILD_PYTHON=ON` (mi355 host). What can reach nvcc beyond the development line's nvcc-checked `f5b1b521`: the three Python packaging templates (proven to expand byte-identically for CUDA 12 by the `cmake -P` comparison above), `build_wheels.sh` (default exclude list unchanged), `cmake/BuildPython.cmake` (new blocks under `if(USE_HIP)`; `_build_wheels_env` empty on CUDA), top-level `CMakeLists.txt` (`--offload-compress` inside `if(USE_HIP)`), docs. No device source changed. Expected identical; unproven until run.
+- wave32 (gfx1100/gfx1201) and gfx90a runs of the same wheel: validators.
+
+### Questions for jeff (open; not decided here)
+- **J1. Wheel platform tag.** The plan's build container is TheRock's manylinux_2_28 image; this host has no docker/podman, so the wheel was built on the host (Ubuntu 24.04, glibc 2.39) and auditwheel tagged it `manylinux_2_38` (highest symbol `GLIBC_2.38`). It installs on glibc >= 2.38 only (not Ubuntu 22.04, not RHEL 9), while TheRock's own ROCm wheels are manylinux_2_28. Options: (a) build the release asset in a manylinux_2_28 container on a host that has a container runtime (nothing in the source changes; `AUDITWHEEL_PLAT` is honored by `build_wheels.sh`); (b) accept `manylinux_2_38` for this release. Recommendation: (a), because the wheel otherwise excludes the most common enterprise distributions. Does not block review of the source.
+- **J2. `import cvcuda` before CuPy breaks CuPy's runtime compilation in a TheRock pip environment.** The wheel finds the ROCm libraries through `rocm_sdk.initialize_process(preload_shortnames=["amdhip64", "rocprofiler-sdk-roctx", "hipsolver"])`, which is what TheRock's PyTorch wheels do. That loads `libamdhip64`/`libamd_comgr` through the `_rocm_sdk_core/lib` path. A CuPy built from source links the same files through `_rocm_sdk_devel/lib` (hardlinks of one inode, so one runtime), but hiprtc then resolves its HIP headers from the load path of the runtime, and `_rocm_sdk_core` carries no HIP headers: every CuPy JIT kernel compiled after `import cvcuda` fails with `HIPRTC_ERROR_COMPILATION` (libstdc++ `initializer_list` errors). Evidence: probe `agent_space/rtc_probe.py` (CuPy only: ok; preload of `amdhip64` alone, from the core path: FAIL; `import cupy` then `import cvcuda`: ok); full suite on the installed wheel, plain order: 1074 failed (1073 `HIPRTC_ERROR_COMPILATION`), 12291 passed; CuPy imported first: 13365 passed, 0 failed. The same preload in `import torch` (TheRock PyTorch) would break CuPy the same way, so this looks like a TheRock layout issue (headers only in `rocm-sdk-devel`, runtime loaded from `rocm-sdk-core`) rather than a CV-CUDA defect. Options: (a) keep the preload (PyTorch parity) and say in the wheel README that CuPy should be imported before `cvcuda` when CuPy JIT kernels are used; (b) skip the preload when `libamdhip64` is already loadable without it (does not help the cvcuda-first order); (c) drop the preload and require `LD_LIBRARY_PATH`/a system ROCm (worse for users). Separately, a ROCm/TheRock issue may be worth filing (component: clr/hiprtc header lookup). Recommendation: (a) plus the upstream report; not implemented, your call.
+- Q2 interpretation (above): `cvcuda-rocm<X.Y>` taken from the release ruling's example; confirm.
+
+## Lesson for cuda-to-rocm: compress offload bundles before building for every ROCm target
+
+Reference file: the build and link problems reference (Linux). A HIP library built for all ~25 targets a ROCm release supports can carry gigabytes of embedded code objects: here 2.9 GB in one static archive, 532 MB for a single object's `.hip_fatbin`. The final shared-library link then fails with `ld.lld: error: ... relocation R_X86_64_PC32 out of range`, because the device data pushes sections past the reach of 32-bit PC-relative relocations. Add `--offload-compress` to the HIP compile flags (CMake: `CMAKE_HIP_FLAGS`): each object then embeds a compressed (`CCOB`) bundle that the HIP runtime decompresses at module load. In this project the library went from unlinkable to 121 MB for 25 targets, smaller than the uncompressed single-target build (148 MB), with no test change. `clang-offload-bundler --list --type=o --input=<extracted .hip_fatbin>` still lists every target of a compressed bundle.
+
+## Lesson for cuda-to-rocm: ROCm Python packages (TheRock) and runtime compilation
+
+Reference file: `linux-host-setup.md` (pip-installed ROCm SDK) or `diagnosis.md`. Two traps when a port's Python package relies on the `rocm` pip packages. (1) `pip install "rocm[device]"` does not select the local GPU: from the index it resolved to `rocm-sdk-device-gfx1010` on an MI300X. Name the target extra, `rocm[libraries,device-gfx942]`. (2) `rocm_sdk.preload_libraries("amdhip64")` (what TheRock's PyTorch wheels do on import) loads the HIP runtime through `_rocm_sdk_core/lib`. hiprtc resolves its HIP headers relative to where the runtime was loaded, and the core package has no HIP headers, so any hiprtc user that runs afterwards (a CuPy built from source against `rocm-sdk path --root`, for example) fails every JIT compile with `HIPRTC_ERROR_COMPILATION` and libstdc++ errors such as `initializer_list: expected '{'`. Loading the runtime through the devel path first (import CuPy before the package that preloads) avoids it. Also: a test venv whose CuPy links one venv's ROCm while the package preloads another venv's ROCm puts two HIP runtimes in one process (`hipErrorContextIsDestroyed`, wrong values); build CuPy against the same environment's ROCm.
+
+## Lesson for moat-porting: fleet job Python environment traps
+
+Reference: fleet build recipes / test venvs. (1) Fleet jobs export `PYTHONPATH=<job>/pylib` (typing_extensions, jsonschema, ...). `pip install` into another interpreter then reports a package "already satisfied" that a build hides by setting its own `PYTHONPATH` (nanobind stubgen on Python 3.10 failed with "requires the 'typing_extensions' package"). Install with `env -u PYTHONPATH`. (2) `uv python install` also writes `python3.<minor>` links into `~/.local/bin`, which every job on the host shares; remove the links it created (or use `--no-bin`) and reach the interpreters by full path or job-local wrapper scripts. A symlink to a venv's interpreter does not activate the venv (the venv is found next to the invoked path); use a wrapper script that `exec`s the venv's interpreter. (3) The fleet guard refuses `pip install` whose command line does not name `$FLEET_VENV`; job-local venvs for extra Python versions go under `$FLEET_VENV/pyenvs/`.
