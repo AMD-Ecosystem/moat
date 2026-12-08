@@ -2687,3 +2687,44 @@ My agent came up with this analysis, but I've read and approved it.
 Before `upstream.py --fix-review`: fill in the W7800 and 8060S lines (and add them to the reply only if they pass), record the nvcc result, then rerun prose.py and `jargon.py -` on the final body.
 
 - check.py `commits` reports "9 of 12 commits in main..moat-fix-1399 are not ours -- the fork default branch is behind upstream": the fork mirror `origin/main` is still ac30a8c95 (2026-05-18). Fast-forwarding it to upstream e6c10172 is a push to the fork default branch, outside this round; flagged for jeff. `jargon.py --port` was run with the local `main` fast-forwarded, so it scanned only our commits.
+
+## Validation 2026-12-08 (linux-gfx1100, validator): fix-round head 0b41a378
+
+Full real-GPU revalidation at the staged tip (delta 95845611e..0b41a3789 is `mixed` and adds device code, so no carry-forward). Checkout: fresh clone of AMD-Ecosystem/mahout `moat-fix-1399` into `projects/mahout/src` (fresh `qdp/target`), `git rev-parse HEAD` = 0b41a3789513d20f14917ee2c8f8520b50173cc3, `protect-fork` hook installed, `git status --porcelain` empty before and after. `git ls-remote`: `moat-fix-1399` 0b41a3789, `moat-port` still 95845611e (freeze intact). upstream/main e6c10172.
+
+Env: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3 wave32), `HIP_VISIBLE_DEVICES=3` (self-pinned; not set by the dispatcher), `ulimit -c 0`, one GPU process at a time. ROCm 10.1 `rocm-sdk` pip packages in the image's Python (HIP 7.16.26385, AMD clang 24.0.0git), rustc/cargo 1.97.1, torch 2.16.0a0+git6c3af02 (image, via PYTHONPATH), Python 3.11.17, maturin 1.16.0 in `$FLEET_VENV`. Same toolchain as this platform's 2026-11-04 run. Env script `agent_space/mahout_env.sh` as in the 2026-11-04 gfx90a porter section with `QDP_HIP_ARCH_LIST=gfx1100` and `HIP_VISIBLE_DEVICES=3`.
+
+Host note (GPU pinning): on this host the HIP device order is not amd-smi's order. Mapped with `HIP_VISIBLE_DEVICES=$i python3 -c "...get_device_properties(0).pci_bus_id"`: HIP 0 = BDF 0x43, HIP 1 = 0x46, HIP 2 = 0x23, HIP 3 = 0x26, while amd-smi lists 0x23, 0x26, 0x43, 0x46 as GPU 0..3. So amd-smi "GPU 3 at 100%" during the run was HIP 1 (another job's pinned device), and HIP 3 (amd-smi GPU 1) was idle. Map by BDF before judging a device idle from amd-smi. `fuser` is not installed in this image; scanning `/proc/*/fd` for `/dev/kfd` plus each process's `HIP_VISIBLE_DEVICES` sees only this container's jobs.
+
+Rust (exact commands):
+```
+utils/timeit.sh mahout compile -- cargo build --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core -p qdp-kernels --no-default-features --features hip -j 32
+utils/timeit.sh mahout test -- cargo test --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core -p qdp-kernels --no-default-features --features hip -j 32 -- --test-threads=1 --nocapture
+HIP_VISIBLE_DEVICES= cargo test --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core --no-default-features --features hip -j 32 --test engine_init -- --test-threads=1
+```
+- build exit 0 (19.1s), same pre-existing warnings (iqp.cu unused parameter etc.). `ar t libkernels.a` lists `simulate.o` with the other six; `nm` shows all five `T launch_sim_*`.
+- test exit 0: **405 passed, 0 failed, 4 ignored** over 29 `test result:` lines, zero `SKIP` lines with `--nocapture`. Per suite identical to the gfx942 entry (lib 131, amplitude_encode 24, rest unchanged). No-GPU engine_init: 3 passed.
+- vs this platform's previous record (385 / 0 / 4 at 95845611e): +20 = upstream's added tests, as reconciled in the 2026-12-08 porter section.
+
+Python (wheel installed into `$FLEET_VENV` only, `--no-deps --force-reinstall`):
+```
+utils/timeit.sh mahout compile -- $FLEET_VENV/bin/maturin build --manifest-path projects/mahout/src/qdp/qdp-python/Cargo.toml --features hip --profile dev --compatibility linux --interpreter $FLEET_VENV/bin/python --out agent_space/mahout_wheels
+S=$PWD/projects/mahout/src; Q=<job dir>/qiskit-site
+utils/timeit.sh mahout test -- env PYTHONPATH=$S:/opt/python-3.11-venv/lib/python3.11/site-packages $FLEET_VENV/bin/python -m pytest --rootdir $S $S/testing/qdp $S/testing/qdp_python -k "not qiskit" -q -rs -p no:cacheprovider
+utils/timeit.sh mahout test -- env PYTHONPATH=$S:$Q:/opt/python-3.11-venv/lib/python3.11/site-packages $FLEET_VENV/bin/python -m pytest --rootdir $S $S/testing/qdp/test_circuit_backend.py $S/testing/qdp_python/test_benchmark_cli_validation.py -k qiskit -q -rs -p no:cacheprovider
+HIP_VISIBLE_DEVICES= PYTHONPATH=$S:/opt/python-3.11-venv/lib/python3.11/site-packages $FLEET_VENV/bin/python -m pytest --rootdir $S $S/testing/qdp_python/test_engine_init.py -q -p no:cacheprovider
+```
+- Run 1 (numpy 1.26 + image torch): **346 passed, 14 skipped, 25 deselected, 0 failed**; the same 14 skips as gfx942 (2 multi-GPU, tensorflow absent, 2 AmdQdpEngine not built, 2 engine_init with GPU present, loader path validation, 5 test_torch_ref CUDA-only reference, NVIDIA triton reference).
+- Run 2 (numpy 2): **21 passed, 4 skipped (the `[i-i]` self-pairs), 48 deselected, 0 failed**: the 19 Qiskit comparisons of the GPU circuit simulator plus the 2 benchmark-CLI qiskit tests. Union of the 385 collected: **367 passed, 18 skipped, 0 failed**, the same as gfx942. No-GPU test_engine_init: 2 passed.
+- The numpy 2 environment is a `pip install --target <job dir>/qiskit-site 'numpy>=2' 'qiskit>=2.2,<3' 'qiskit-aer>=0.17.2,<0.18'` (numpy 2.4.6, qiskit 2.6.3, qiskit-aer 0.17.2), put ahead of the image site-packages on PYTHONPATH. Two traps: (1) a target directory inside a git checkout breaks `import qiskit_aer` (its version.py runs git in its own directory and fails with `AttributeError: 'str' object has no attribute 'decode'`), so keep it outside any repository; (2) a PYTHONPATH that names the source tree and image site-packages, exported to `utils/timeit.sh` itself, makes timeit's interpreter probe fail ("no Python that can run MOAT's tools"), so pass it through `env` inside the timed command.
+
+### CUDA no-regression gate
+`cuda-not-validated: no CUDA toolkit on this host` (`which nvcc` empty, no `/opt/conda/envs`). Still owed at 0b41a3789 on the mi355 host, as the gfx942 entry says.
+
+### Gates
+- Integrity: `git -C projects/mahout/src status --porcelain` empty at 0b41a3789.
+- Jargon: `python3 utils/jargon.py --port mahout` clean (local `main` set to upstream/main e6c10172 first).
+- Docs: qdp/DEVELOPMENT.md:118 "### AMD GPU build (ROCm / HIP)" and qdp/qdp-python/README.md:52 "### AMD ROCm Usage" present.
+
+### Result
+`set-state mahout linux-gfx1100 completed --agent validator` at 0b41a3789513d20f14917ee2c8f8520b50173cc3. Satisfies the wave32 gate. For the fix review draft: "linux-gfx1100 (AMD Radeon PRO W7800, ROCm 10.1): Rust 405 passed, 0 failed, 4 ignored; Python 367 passed, 18 skipped, 0 failed, including the 19 Qiskit comparisons." Still owed: windows-gfx1151 full run, and the CUDA nvcc compile check.
