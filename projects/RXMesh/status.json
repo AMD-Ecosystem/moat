@@ -7,7 +7,7 @@
   "priority": 4.792,
   "ext_type": "unknown",
   "adopted_at": "2026-05-30T00:36:13Z",
-  "updated_at": "2026-12-08T23:17:21Z",
+  "updated_at": "2026-12-08T23:17:50Z",
   "head_sha": "091056d7eff6e385a2684be4aa6c9c1fcec55426",
   "depends_on": [
     "STRUMPACK"
@@ -178,13 +178,8 @@
       "state": "completed"
     }
   },
-  "published_sha": "df10bfe27ccff8b7095b459a018417c22bdd093c",
-  "fix": {
-    "branch": "moat-fix-73",
-    "base_sha": "df10bfe27ccff8b7095b459a018417c22bdd093c",
-    "review_pr": "https://github.com/AMD-Ecosystem/RXMesh/pull/1",
-    "opened_at": "2026-11-23T20:27:40Z"
-  },
+  "published_sha": "091056d7eff6e385a2684be4aa6c9c1fcec55426",
+  "fix": null,
   "porting_released": {
     "arch": "linux-gfx1100",
     "since": "2026-11-23T21:03:13Z",
@@ -197,5 +192,6 @@
     "head_sha": "091056d7eff6e385a2684be4aa6c9c1fcec55426",
     "content_sha256": "a95f02680ceaa164cdb5889b37319c6447bf5e8a7d05cc3b15f005480eddd440",
     "review_pr": "https://github.com/AMD-Ecosystem/RXMesh/pull/1"
-  }
+  },
+  "fix_merged_at": "2026-12-08T23:17:50Z"
 }
