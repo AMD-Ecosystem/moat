@@ -834,7 +834,7 @@ Gates: CUDA gate at 2d3ab53 done by the porter round (nvcc 12.8, arch 89, 0 erro
 
 Verdict: `set-state ZhiLight linux-gfx950 completed` at 2d3ab53.
 
-Other platforms: `carry-forward ZhiLight linux-gfx90a|linux-gfx1100 2d3ab53 source-class ...` refused by the tool (6173bd4..2d3ab53 classifies `mixed`). `binary-equiv --host-checked` is not claimable: the delta deliberately changes host behavior (which handle hipBLASLt receives), which codeobj_diff cannot see. OWED at 2d3ab53: linux-gfx90a (wave64) and linux-gfx1100 (wave32) full revalidation (12-file test set, 77 expected; the quant probe is optional because the quant kernels did not change after 6173bd4). Windows is waived. The laptop (windows-gfx1151, if dispatched) is under the waived windows gate.
+Other platforms: `carry-forward ZhiLight linux-gfx90a|linux-gfx1100 2d3ab53 source-class ...` refused by the tool (6173bd4..2d3ab53 classifies `mixed`). `binary-equiv --host-checked` is not claimable: the delta deliberately changes host behavior (which handle hipBLASLt receives), which codeobj_diff cannot see. OWED at 2d3ab53: linux-gfx1100 (wave32 gate; `fix-ready ZhiLight` blocks only on it) full revalidation. linux-gfx90a reads revalidate but its wave64 gate is satisfied by this linux-gfx950 pass, so its re-test is additive evidence, not a gate. Both (12-file test set, 77 expected; the quant probe is optional because the quant kernels did not change after 6173bd4). Windows is waived. The laptop (windows-gfx1151, if dispatched) is under the waived windows gate.
 
 ## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
 
@@ -866,8 +866,7 @@ Evidence at 2d3ab53:
 
 Still owed before the round can merge:
 
-- wave64: an MI250X (gfx90a) re-test at 2d3ab53 (the delta changes host code paths every GEMM uses, so the 6173bd4 result does not carry forward).
-- wave32: a W7800 (gfx1100) re-test at 2d3ab53, same reason.
+- wave32: a W7800 (gfx1100) re-test at 2d3ab53 (the delta changes the handle every GEMM uses, so the 6173bd4 result does not carry forward). wave64 is satisfied by the MI355X run at 2d3ab53; an MI250X (gfx90a) re-test is extra evidence.
 
 ## Upstream reply
 
