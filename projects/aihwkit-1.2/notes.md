@@ -1298,3 +1298,64 @@ The NVIDIA rerun jeff's BUILD_TEST ruling asks for before any ROCm gtest failure
 | `rpucuda_pulsed_device_test` `RPUDeviceTestFixture/4.DeviceUpdate*`, `rpucuda_vector_device_test` `RPUDeviceTestFixture/1.*` | "Wrong format output requested!" in some runs | 11 of 11 and 3 of 3 passed in this run |
 
 Result: both kernel-level failures reproduce in upstream's own CUDA build, at about the same rate for the input-dependent one, so neither is a port bug; nor is the one-sided crash. The format-error harness cases passed on CUDA in this one run, which fits the recorded mechanism (since upstream #763 the first update retunes by timing and replaces the kernel the test forces; on ROCm the tuner sometimes picks a BO64 kernel, which `getCountsDebug` does not support); they assert no numeric result either way. The ROCm gtest evidence therefore shows no port defect.
+
+## Porting round 7, 2026-12-08 (porter, linux-gfx90a, fleet job, headless): build-machine paths in the module RUNPATH
+
+Dispatched as porter on a `review-passed` project (the selector offers no role there) after the primary session's trial release build in the manylinux_2_28 container (2026-12-07) found every ROCm wheel's `aihwkit/simulator/rpu_base.cpython-3XX-x86_64-linux-gnu.so` carrying RUNPATH `$ORIGIN:<root>/lib/llvm/lib/clang/24/lib/x86_64-unknown-linux-gnu:<root>/lib/llvm/lib/x86_64-unknown-linux-gnu:<root>/lib`, `<root>` the build venv's absolute ROCm root. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (round 6's holder had released it). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=3. Fresh fork clone in `projects/aihwkit-1.2/src` at a97f4c6 (`git branch mirror-v1.2 origin/mirror-v1.2`; `moatlib.py protect-fork aihwkit-1.2` before the push).
+
+### Environment (all under the job directory, made with `PYTHONPATH` unset)
+- Build venv `$FLEET_VENV/py/b311` (uv, `/usr/bin/python3.11` 3.11.17): round 6's package set (`rocm[libraries,devel]==10.2.0`, `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, setuptools, wheel, pip, `scikit-build==0.18.1`, pybind11, cmake 4.x, ninja, numpy/scipy/requests/protobuf/tqdm/scikit-learn, pytest, parameterized).
+- Clean test venv `$FLEET_VENV/py/t311` (`/usr/bin/python3.11 -m venv`): README method, `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ 'torch[device-gfx90a]==2.15.0+rocm10.2.0'`, then the wheel by path with `--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then pytest and parameterized. Resolved aihwkit 1.2.0+rocm10.2.amd0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, rocm / rocm-sdk-core / rocm-sdk-libraries / rocm-sdk-device-gfx90a 10.2.0; `pip check` clean.
+- CUDA for the no-change check: CUDA 13.2.1 runfile extracted only (`sh cuda_13.2.1.run --extract=<job>/cudax --tmpdir=<job>/tmp`, component trees merged with `cp -rl` into `<job>/cuda132`, the list in "Toolkits and dependencies" above; `libnvfatbin` is not a separate component in 13.2.1, nothing needed it), nvcc `V13.2.78`; nothing outside the job directory (`/usr/local` has no `cuda` entry). venv `$FLEET_VENV/py/c311`: `torch==2.15.0+cu132` (cu132 index), `scikit-build==0.18.1`, pybind11, cmake, ninja, numpy, setuptools, wheel, mypy (the module's POST_BUILD runs `stubgen`; without mypy the link step's command exits 127). OpenBLAS for both the CPU and CUDA comparison builds: the ROCm SDK's `librocm-openblas.so` and headers (same in both trees of each pair).
+
+### Where each RUNPATH entry comes from
+
+Baseline wheel at a97f4c6 (`agent_space/build_wheel.sh`, round 5's gfx90a `CMAKE_ARGS` recipe through `pip wheel --no-build-isolation --no-deps`, 190 s; `aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 9416050 bytes, sha256 `153dc3a28aca027f8c0154d4201318efd52dbc54404c389da2ed5400b120a09b`) reproduces the reported value exactly: installed module RUNPATH `$ORIGIN:<root>/lib/llvm/lib/clang/24/lib/x86_64-unknown-linux-gnu:<root>/lib/llvm/lib/x86_64-unknown-linux-gnu:<root>/lib`.
+
+- **`$ORIGIN`: CMake's install RPATH.** `cmake/dependencies.cmake` (upstream) sets `CMAKE_INSTALL_RPATH` to `$ORIGIN` and `CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE` on Linux. The link line's own `-Wl,-rpath,<venv>/torch/lib:<root>/lib/host-math/lib:` (CMake's build RPATH, from the imported torch and OpenBLAS paths, padded with a trailing `:`) is what install replaces with `$ORIGIN`. No imported target contributes to the installed RUNPATH.
+- **All three absolute entries: the HIP link driver.** TheRock's clang reads `<root>/lib/llvm/bin/rocm.cfg`, which contains `-Wl,--enable-new-dtags`, `--rocm-path=<CFGDIR>/../../..` and **`-frtlib-add-rpath`**. With it, `clang++ -shared --hip-link --rtlib=compiler-rt -unwindlib=libgcc` (CMake's HIP module link flags) passes the linker `-rpath <root>/lib/llvm/lib/clang/24/lib/x86_64-unknown-linux-gnu` (compiler-rt resource dir), `-rpath <root>/lib/llvm/lib/x86_64-unknown-linux-gnu` (LLVM per-target runtime dir) and, from the HIP toolchain's runtime-library code under `--hip-link`, `-rpath <root>/lib`. Shown with `clang++ ... -###` on a one-line source: those three `-rpath` arguments appear; adding `-fno-rtlib-add-rpath` removes all three and nothing else. CMake's install-time RPATH rewrite replaces only the build RPATH it wrote, so the driver's entries survived behind `$ORIGIN`.
+- None of the three is needed: the module's NEEDED (libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0, libstdc++/libm/libgcc_s/libc/ld-linux) are all loaded through torch and the ROCm Python packages, and `--rtlib=compiler-rt` links the builtins statically.
+
+### Commit on `release/1.2.0.amd0` (pushed a97f4c6..8d33e44; head_sha 8d33e44)
+
+`8d33e44` [ROCm] Keep build-machine paths out of the HIP module's RUNPATH (title 64 chars): `src/aihwkit/simulator/CMakeLists.txt`, inside the existing `if (USE_HIP)` block, an `else()` to the `if(WIN32)` `/WHOLEARCHIVE` branch with `target_link_options(${python_module_name} PRIVATE -fno-rtlib-add-rpath)` and a three-line comment. Only the installed module gets it (libRPU_GPU is static; BUILD_TEST binaries are not installed and keep their build-tree paths). Windows is excluded (no RUNPATH there; clang-cl driver). The HIP module link line afterwards: `LINK_FLAGS = -shared -fno-rtlib-add-rpath --hip-link --rtlib=compiler-rt -unwindlib=libgcc -flto=auto ...`.
+
+### ROCm test wheel at 8d33e44 (gfx90a only, cp311)
+
+Same recipe, 189 s: `aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-linux_x86_64.whl`, 9416016 bytes, sha256 `e4b2c9ad98752c57ebea1d0f179ca4e757315f38245bddf6ed556f62ef2cb092` (job evidence, not a release asset). The module is the only ELF file in the wheel; `readelf -d`: **RUNPATH `[$ORIGIN]`**, no RPATH, and no `/` in any dynamic-section entry; NEEDED identical to the baseline (md5 of the NEEDED lines equal).
+
+Not changed, for the record: `strings` still finds 89 absolute build paths in the module (90 at a97f4c6, the difference being the RUNPATH). They are `__FILE__` strings in assertion and error messages: aihwkit's own `src/rpucuda/*.h`/`*.cpp` source paths and torch's `TORCH_INTERNAL_ASSERT` header paths (`.../torch/include/c10/core/TensorImpl.h` and the like). The loader never reads them, every C++ build of this project carries them (CUDA and CPU wheels too), and removing them would need `-ffile-prefix-map` on every build, outside this round's ROCm-only scope.
+
+### Installed wheel, clean venv, outside the tree
+
+From `/tmp/aihw-r7` (a copy of `tests/` and the check script, no `src/`), `PYTHONPATH` and `LD_LIBRARY_PATH` unset, `python -I agent_space/rt_check.py`: aihwkit from `t311/.../site-packages`, **`__version__` `'1.2.0+rocm10.2.amd0'` equals `importlib.metadata.version("aihwkit")`**, `cuda.is_compiled()` True on the MI250X, an `AnalogLinear(4, 3)` (`SingleRPUConfig(ConstantStepDevice())`) forward on the GPU gives shape (2, 3); `/proc/self/maps` shows libamdhip64 and librocm-openblas from `_rocm_sdk_core`, libhipblas from `_rocm_sdk_libraries`, libtorch_python from `torch/lib`. The installed module's sha256 matches the wheel's RECORD entry.
+
+GPU tests, `ulimit -c 0`, `pytest -q -p no:cacheprovider tests/test_bindings_tiles.py tests/test_simulator_tiles.py tests/test_specific_tiles.py` (`agent_space/gpu_tests.sh` under `utils/timeit.sh aihwkit-1.2 test`):
+
+| Run | Result |
+|---|---|
+| 1 | 576 passed, 60 skipped, **1 failed**: `test_simulator_tiles.py::TileForwardBackwardTest_Inference::test_set_forward_out_noise_std` |
+| 2 | 577 passed, 60 skipped |
+
+(stats.jsonl records run 1 as exit 0: the script pipes pytest through `tail`.) The failing check is stochastic: `assertNotAlmostEqualTensor` on the noisy column of two forward draws with `out_noise=0.1`, which can come out almost equal. Pre-existing, not this change: `agent_space/flake.sh` ran `-k test_set_forward_out_noise_std` (7 tests) 40 times with each wheel, reinstalled with `--force-reinstall --no-deps` in t311: **a97f4c6 wheel 4 of 40 runs fail, 8d33e44 wheel 4 of 40 runs fail**, the same test each time; 1 of a first 21 runs failed too. Earlier rounds did not hit it in their runs.
+
+### CUDA and CPU builds unchanged
+
+Each pair built in two fresh clones of the fork at a97f4c6, the second with the 8d33e44 diff applied (`git diff | git apply`), same flags and toolchain, full compile and link; `build.ninja` and `CMakeFiles/rules.ninja` compared after replacing each clone's path with `<SRC>`:
+
+| Build | Command | Result |
+|---|---|---|
+| CPU | `agent_space/build_cpu.sh`: `python setup.py build_ext --inplace -j64 -DUSE_CUDA=OFF -DUSE_HIP=OFF -DCMAKE_PREFIX_PATH=<torch cmake> -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=... -DOpenBLAS_LIB=... -DCMAKE_BUILD_TYPE=Release` (b311, GCC 13.3) | both pass; `build.ninja` and `rules.ninja` **byte-identical**; modules 2022632 bytes both, RUNPATH `$ORIGIN` |
+| CUDA | `agent_space/build_cuda.sh`: developer_install's CUDA command (`USE_CUDA=1 python setup.py build_ext --inplace -j32 -DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80 -DCMAKE_CUDA_COMPILER=$CUDA/bin/nvcc -DCUDAToolkit_ROOT=$CUDA -DCMAKE_PREFIX_PATH=<torch cmake> -DRPU_BLAS=OpenBLAS ... -DCMAKE_BUILD_TYPE=Release`, `LIBRARY_PATH=$CUDA/lib64/stubs:$CUDA/lib64`), nvcc 13.2.78 with GCC 13.3.0, torch 2.15.0+cu132 | both pass (after adding mypy for `stubgen`); `build.ninja` (141 build statements) and `rules.ninja` **byte-identical**; modules 38374008 bytes both (the size the 2026-12-05 CUDA job recorded), RUNPATH `$ORIGIN`, NEEDED libtorch_python, libcublas.so.13, libcurand.so.10, OpenBLAS, libstdc++/libm/libgomp/libgcc_s/libc |
+
+So every compile and link command of the CPU and CUDA builds is the same as at a97f4c6. No NVIDIA GPU here: compile and link only.
+
+### Gates
+- `python3 utils/jargon.py --port aihwkit-1.2`: clean. `utils/prose.py` on the commit body: clean.
+- `python3 utils/check.py commits forks jargon`: forks ok, jargon ok; commits reports only the four earlier commits named in round 6 (`17e8a3c`, `c0083d1`, `6fa2418`, `057d7e3`), nothing for 8d33e44. Still the open question from round 6 (squash before `--finish-release`, or accept).
+- Fork clone `git status --porcelain` empty after the builds.
+
+### Not covered here
+All-target (25 `dist_amdgpu_targets`) wheels, cp312-cp314, and the manylinux_2_28 container build were not rebuilt; the fix is a link option independent of the offload targets and Python version, so the release build should show RUNPATH `$ORIGIN` on every wheel, which the next release build should confirm with `readelf -d`.
+
+Stage: `delta-ported` at 8d33e44 (the HIP module's link options changed, so review and the gfx90a and gfx1100 validations are behind the head).
