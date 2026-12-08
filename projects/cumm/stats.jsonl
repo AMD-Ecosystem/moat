@@ -66,3 +66,5 @@
 {"kind":"phase","ts":"2026-12-08T08:26:45Z","phase":"compile","seconds":20.244,"exit":0,"cmd":"bash -c cd /tmp && python -c 'import cumm.core_cc, cumm; print(cumm.__file__)'"}
 {"kind":"phase","ts":"2026-12-08T08:29:07Z","phase":"compile","seconds":21.195,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261208-002025-fix7-cumm-prompt/moat/projects/cumm/src && python -m pip wheel . --no-build-isolation --no-deps -w /var/lib/jenkins/fleet/jobs/rx7900-20261208-002025-fix7-cumm-prompt/moat/agent_space/r7/wheels"}
 {"kind":"phase","ts":"2026-12-08T08:32:46Z","phase":"test","seconds":152.751,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261208-002025-fix7-cumm-prompt/moat/projects/cumm/src && python -m pytest -q -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py"}
+{"kind":"session","ts":"2026-12-08T08:42:37Z","epoch":1796719357.181258,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-08T08:57:56Z","epoch":1796720276.019501,"event":"end","platform":"linux-gfx942"}
