@@ -6,10 +6,10 @@
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "porting",
+  "stage": "delta-ported",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-08T21:19:02Z",
-  "head_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+  "updated_at": "2026-12-08T21:20:27Z",
+  "head_sha": "10b70b155a13ba51b16995da80178f82a5210147",
   "depends_on": [],
   "waivers": {},
   "platforms": {
@@ -20,7 +20,7 @@
       "failed_sha": null,
       "started_at": "2026-12-08T21:19:02Z",
       "completed_at": null,
-      "updated_at": "2026-12-08T21:19:02Z",
+      "updated_at": "2026-12-08T21:20:27Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -62,11 +62,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+      "validated_sha": "10b70b155a13ba51b16995da80178f82a5210147",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-08T02:27:37Z",
-      "updated_at": "2026-12-08T02:27:37Z",
+      "updated_at": "2026-12-08T21:20:13Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -83,26 +83,26 @@
       "state": "completed",
       "validated_prior": [
         "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
-        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a"
+        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
+        "8d33e4469f489d45b1ca03eccd9f4f6365e96de9"
       ],
       "carry_forward": {
-        "from": "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
-        "to": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "Delta is one link flag (-fno-rtlib-add-rpath, HIP module only): drops 3 build-path RUNPATH entries; objects and NEEDED unchanged; 8d33e44 GPU tests pass on gfx90a.",
-        "at": "2026-12-08T02:27:37Z",
-        "host_checked": true
+        "from": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+        "to": "10b70b155a13ba51b16995da80178f82a5210147",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-08T21:20:13Z"
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+      "validated_sha": "10b70b155a13ba51b16995da80178f82a5210147",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:37Z",
       "completed_at": "2026-12-08T02:27:36Z",
-      "updated_at": "2026-12-08T02:27:36Z",
+      "updated_at": "2026-12-08T21:20:13Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -120,16 +120,16 @@
       "state": "completed",
       "validated_prior": [
         "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
-        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a"
+        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
+        "8d33e4469f489d45b1ca03eccd9f4f6365e96de9"
       ],
       "carry_forward": {
-        "from": "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
-        "to": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "Delta is one link flag (-fno-rtlib-add-rpath, HIP module only): drops 3 build-path RUNPATH entries; objects and NEEDED unchanged; 8d33e44 GPU tests pass on gfx90a.",
-        "at": "2026-12-08T02:27:36Z",
-        "host_checked": true
+        "from": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+        "to": "10b70b155a13ba51b16995da80178f82a5210147",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-08T21:20:13Z"
       }
     }
   },
@@ -181,14 +181,10 @@
     "at": "2026-12-04T06:27:21Z"
   },
   "porting_released": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-08T02:24:43Z",
-    "at": "2026-12-08T02:26:28Z"
-  },
-  "reviewed_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
-  "porting": {
     "arch": "linux-gfx942",
     "since": "2026-12-08T21:19:02Z",
-    "holder": "709000db6652"
-  }
+    "at": "2026-12-08T21:20:27Z"
+  },
+  "reviewed_sha": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+  "porting": null
 }
