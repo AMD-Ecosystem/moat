@@ -26,6 +26,19 @@
           "reason": "case B's load order was misdescribed as 10.1's comgr being made global"
         }
       ]
+    },
+    {
+      "id": "cumm-wmma-gfx1251",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "gfx1251 stays on SIMT GEMM/conv kernels: the ROCm 10.2 compiler accepts gfx1251 and emits the same 16x16x32 WMMA as gfx1250, but rocWMMA 10.2 gives it none, TheRock ships no gfx1251 device package, and no gfx1251 hardware exists to validate on. Revisit when rocWMMA or TheRock adds gfx1251.",
+      "refs": [
+        "projects/cumm/notes.md (review 2026-12-08, question 2)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-08T23:41:28Z",
+      "decided": null
     }
   ]
 }
