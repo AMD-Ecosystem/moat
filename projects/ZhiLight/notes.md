@@ -632,3 +632,79 @@ No findings.
 
 ### Recommendation
 Approve.
+
+## Validation 2026-12-08 (linux-gfx950, fork moat-fix-81 @ 6173bd4)
+
+Platform: linux-gfx950, AMD Instinct MI355X (gfx950:sramecc+:xnack-), warpSize 64, CC 9.5, GPU 6 pinned via `ROCR_VISIBLE_DEVICES=6` (see the CUDA_VISIBLE_DEVICES abort in the fix-round section), `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.1.0 SDK (base env), ROCm torch 2.16.0a0+git6c3af02. Build: the fix-round HIP build command at 6173bd4 (rc=0).
+
+```
+export ROCR_VISIBLE_DEVICES=6
+utils/timeit.sh ZhiLight test -- bash -c "cd projects/ZhiLight/src && PYTHONPATH=.:$FLEET_VENV/rocm-extra /opt/python-3.11-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_softmax.py tests/test_attn_softmax.py tests/test_rotary_embedding.py tests/test_feedforward.py tests/test_linear.py tests/test_embedding.py tests/test_arthmetic.py tests/test_concat_tensor.py tests/test_index_along_dim.py tests/test_log_prob.py tests/test_attention.py tests/test_lazy_loader.py"
+# run 1: 15 failed, 62 passed in 7.13s
+# run 2: 15 failed, 62 passed in 6.25s  (identical failure list)
+# published 1b7a1c9, same toolchain/GPU: 15 failed, 62 passed  (identical failure list)
+```
+
+Failures (pre-existing on gfx950, not from this round): test_feedforward[8-4-SIZE0]; test_linear[DTYPE{0,1}-{,silu,gelu}-8-4-SIZE0]; test_attention[False-{17,257}-shapes{0,1}-{1,2}]. Wrong values/NaN, not tolerance misses. Deferral `zhilight-gfx950-hipblaslt-gemm`.
+
+Quant probe at 6173bd4: PASS for quant_group_32 and dequant_sum_quant_g32 (0 mismatches, fixture q=64); see the fix-round section.
+
+CUDA gate at 6173bd4: done (nvcc 12.8, arch 89, 0 errors; SASS/token comparison vs ee84468), fix-round section.
+
+Jargon: `python3 utils/jargon.py --port ZhiLight` clean. Docs: unchanged this round. Fork tree clean (`git status --porcelain` empty after removing the `.so` symlinks).
+
+Verdict: `set-state ZhiLight linux-gfx950 validation-failed` (plain: the GPU run failed). The failure describes 1b7a1c9 as well. A person rules whether gfx950 is blocked with the reason the port ships with it, or goes to a porter round.
+
+Other platforms: `moatlib.py classify ZhiLight 1b7a1c9 6173bd4` -> `class=mixed arch_independent=False` (random_util.cu rename-only; quant_reduce_kernel.cu mixed). source-class is refused, and binary-equiv cannot hold because the HIP device code of the quant kernels changed on purpose (float -> T). No carry-forward was attempted. OWED at 6173bd4: linux-gfx90a (wave64 gate) and linux-gfx1100 (wave32 gate, and run the quant probe with `--offload-arch=gfx1100`). Windows is waived.
+
+## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
+
+Title: `Fix round for zhihu/ZhiLight#81: CUDA build and int8 quant reduction`
+
+Body (prose.py clean, jargon.py - clean; the `## Upstream reply` section is the only part posted upstream, after the merge):
+
+On https://github.com/zhihu/ZhiLight/pull/81 (head 1b7a1c9) the maintainer validated on an RTX 4090 with CUDA 12.8.93 and reported two CUDA-path regressions. First, `radixSortPairsDescending` in `src/generator/random_util.cu` used `hipError_t`, `hipStream_t` and `hipSuccess` unguarded, so the full CUDA build (`USE_HIP=OFF`) fails. Second, the three int8 group-quant kernels in `src/nn/quant/int8/quant_reduce_kernel.cu` switched from `warpReduceMaxB<T>` to `warpReduceMaxWidthB<float, 32>`, which also changed the CUDA reduction dtype and the INT8 TP re-quantization result (their fixture: 64 became 63).
+
+Commits on the staging branch, on top of the published 1b7a1c9:
+
+- d16c3db Use CUDA runtime names in the radix-sort wrapper
+- 6173bd4 [ROCm] Keep the CUDA int8 group-quant max reduction unchanged
+
+Compare: https://github.com/AMD-Ecosystem/ZhiLight/compare/1b7a1c9...6173bd4
+
+The HIP side differs from the maintainer's suggestion. It uses `warpReduceMaxWidthB<T, 32>`, not `<float, 32>`: width 32 is required on wave64, FP32 is not, and reducing in T makes HIP quantize exactly like CUDA.
+
+Evidence at 6173bd4:
+
+- CUDA (nvcc 12.8, `USE_HIP=OFF`, arch 89, the maintainer's configuration): full `C` + `internals_` build with zero errors at d16c3db and at 6173bd4. The 1b7a1c9 `random_util.cu` reproduces the maintainer's four errors with the same command.
+- CUDA vs base ee84468: device SASS identical for 42 of 43 `.cu` objects, including `quant_reduce_kernel.cu.o` and `attention_kernel.cu.o`. `topk.cu.o` differs only in scheduling (same functions, same shuffle count), from the original port's `warpXorShfl` wrapper, which is semantically identical on CUDA and not touched here. The three quant kernels' token streams after `nvcc -E` are identical to base.
+- A scan of every added line in the whole PR diff found no other hip identifier reachable from the CUDA build.
+- MI355X (gfx950, wave64): HIP build OK. The quant kernels compiled from the fork file match a T-typed (CUDA-base) reference with 0 value and 0 scale-bit mismatches for FP16/BF16 at world sizes 2, 4 and 8, and the maintainer's fixture gives 64. The published head gives 63 and mismatches in every configuration.
+- MI355X kernel test set: 62 passed, 15 failed, deterministic. The same 15 fail at the published 1b7a1c9: `test_linear`/`test_feedforward` at M=32, K=4, N=2 and 8 `test_attention` cases, with garbage output. This is the port's first gfx950 run, the failures are not from this round, and the suspect is the HIP hipBLASLt algo selection. linux-gfx950 is recorded validation-failed at this head.
+
+Still owed before the round can merge:
+
+- wave64: an MI250X (gfx90a) re-test at 6173bd4 (the delta changes HIP device code, so the earlier result does not hold over).
+- wave32: a W7800 (gfx1100) re-test at 6173bd4, including the quant probe, because the kernel test set never calls these kernels.
+- A ruling on linux-gfx950: block it with the reason the port ships with it, or send it to a porter round for the GEMM failures.
+
+## Upstream reply
+
+My agent came up with this analysis, but I've read and approved it.
+
+> - CUDA build: the radix-sort wrapper and its call site now use `cudaError_t`, `cudaStream_t`, `cudaSuccess` and `(cudaStream_t)0` (d16c3db). The full `C` and `internals_` build with `USE_HIP=OFF`, arch 89 and nvcc 12.8 now finishes with zero errors; the old file reproduces your four errors with the same command.
+> - INT8 re-quantization: the CUDA path is back to `warpReduceMaxB<T>` in all three kernels (6173bd4). After `nvcc -E` the three kernels are token-identical to ee84468, and the SASS of `quant_reduce_kernel.cu.o` matches the base build.
+> - HIP still needs a width-32 reduction, because on a 64-lane wavefront the full-width one would mix two groups, but it does not need FP32. It now uses `warpReduceMaxWidthB<T, 32>`, so it reduces in the same type as CUDA. On an MI355X your fixture gives 64, and the kernels match a reference that reduces in T with no value or scale mismatches.
+
+## For our review
+
+- Pre-existing findings registered as deferrals: `zhilight-therock-rocm-root` (the HIP build assumes `/opt/rocm`, so with TheRock's Python SDK it needs `CPLUS_INCLUDE_PATH`) and `zhilight-gfx950-hipblaslt-gemm`.
+- Making `topk.cu` SASS-identical to base (a macro instead of the `warpXorShfl` template) is optional and not done.
+
+## Lesson for cuda-to-rocm: HIP_VISIBLE_DEVICES plus a test-set CUDA_VISIBLE_DEVICES aborts the process
+
+Belongs in references/diagnosis.md (environment failures). With the ROCm 10.1 runtime, a process that has `HIP_VISIBLE_DEVICES` set and also sets `CUDA_VISIBLE_DEVICES` (ZhiLight's `tests/__init__.py` does `os.environ["CUDA_VISIBLE_DEVICES"] = "0"`) aborts on the first HIP initialization, here at `import torch` under pytest, with `F ... agent.cpp:251] Conflicting visibility of agent-N between HIP_VISIBLE_DEVICES and CUDA_VISIBLE_DEVICES` and `Fatal Python error: Aborted`. It looks like a crash in the port's module load. Older runtimes only warned. Pin the GPU with `ROCR_VISIBLE_DEVICES=<n>` instead: the test's `CUDA_VISIBLE_DEVICES=0` then indexes inside that pin, and nothing conflicts. (ZhiLight, MI355X)
+
+## Lesson for moat-porting: protect-fork refuses a clone that has git-lfs's pre-push hook
+
+`moatlib.py protect-fork` will not replace a pre-push hook it did not write, and `git clone` of an LFS repository installs git-lfs's `pre-push`, so the fork clone is left UNPROTECTED. When the round adds no LFS objects, move the lfs hook aside (`.git/hooks/pre-push.lfs-orig`) and rerun protect-fork. A chained hook in protect-fork would be the durable fix. Clone with `GIT_LFS_SKIP_SMUDGE=1` and `git lfs pull` when the build needs the LFS files. (ZhiLight)
