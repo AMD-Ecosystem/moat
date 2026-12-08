@@ -1093,3 +1093,48 @@ Checked:
 - Fault classes: none apply to a regeneration of generic images; the device source and the `__HIP_PLATFORM_AMD__` branches (reduce.h, atomicf.h) are unchanged, and the images carry no wave width. wave64 is exercised by this host's validation; wave32 (gfx1100/gfx1101/gfx1201) is owed by real runs since the image bytes changed.
 - Commit hygiene: title 54 chars, `[ROCm]` correct (generated ROCm-only files), body has rationale, "Authored with Claude.", Test Plan with literal commands; no Co-Authored-By, no noreply, no internal account. `jargon.py --port mumax3` clean.
 - The README ROCm-version sentence is the porter's open question for jeff (above), not a finding against this generated-files-only round as ruled.
+
+## Validation 2026-12-08 (linux-gfx942, validator): pass at `e063a0ee`
+
+First validation of linux-gfx942 (wave64). Fork `moat-fix-400` at `e063a0ee` (review-passed at this sha), built in `projects/mumax3/src`; `git status --porcelain` empty after every step. Host: AMD Instinct MI300X (gfx942:sramecc+:xnack-, one partition, `HIP_VISIBLE_DEVICES=3`), Go 1.22.12 (`GOTOOLCHAIN=local`), ROCm 10.2.0 TheRock SDK in the job venv (HIP 7.17), environment as in the porter section, fresh `GOCACHE` and fresh job-local `AMD_COMGR_CACHE_DIR` (14 MB after every run below), everything under `ulimit -c 0`, one GPU process at a time.
+
+- Build: `go install -tags hip github.com/mumax/3/...` exit 0 (deprecated context-API warnings only).
+- `go test -v -tags hip -count=1 -p 1 ./cuda/cu/ ./cuda/ ./cuda/cufft/`: cuda/cu 12/12 PASS (TestModule 0.08 s on the regenerated test module), cuda 8/8 PASS (TestReduceSum/Dot/MaxAbs 0.08-0.11 s: wave64 reductions correct), cufft TestExampleFFT1D PASS.
+- Non-GPU: `go test -tags hip -count=1 -p 1 ./data/... ./httpfs/... ./script/...`: data ok, script ok; httpfs FAIL `panic: listen tcp :12345: bind: address already in use` (`httpfs_test.go:17` binds a fixed port; another process on this shared host holds it). Environment, same class the release line recorded; this delta touches no httpfs file.
+- standardproblem4.mx3: exit 0, 9 s, all OK; m = (-0.98461193, 0.12604609, 0.04326891). standardproblem5.mx3: exit 0, 7 s, mx/my/mz = (-0.23488347, -0.09453280, 0.02296199) all OK. Boot line `AMD Instinct MI300X(24574MB), HIP Driver 7.17, arch=gfx942:sramecc+:xnack-, using generic amdgcnspirv image`.
+- `mumax3 -vet *.mx3`: exit 0, 176/176 OK.
+- Full self-checking suite: `mumax3 -paranoid=false -f -http "" *.go *.mx3` run in a copy of `test/` outside the clone: 176 OK, 5 failed in 637 s; the 5 are exactly the `.go` programs, which outside the module resolved `github.com/mumax/3` from the Go proxy (v3.9.3, `cuda.h: No such file or directory`), a harness mistake of mine. Rerun of those in the clone's `test/` (`*.out` is gitignored there) with `GOFLAGS="-mod=mod -tags=hip" mumax3 -paranoid=false -f -http "" *.go`: 5 OK, 0 failed, 14 s. Total 181/181.
+- Jargon: `jargon.py --port mumax3` clean. Docs: README "Build for AMD GPUs" unchanged and present (see the porter's open question about its ROCm version sentence).
+- CUDA no-regression compile: `cuda-not-validated: this host has no CUDA toolkit` (no `/opt/conda/envs/cuda-12.8`, no nvcc). The delta changes only `//go:build hip` files and a HIP test fixture, so CUDA sources and wrappers are byte-identical to `a76378a3`; the nvcc compile is still owed on an nvcc host for this head.
+
+Other platforms: `classify mumax3 a76378a3 e063a0ee` = `class=mixed arch_independent=False` (the wrappers are an unknown file type to the classifier, and their device images really changed), so `carry-forward source-class` would be refused, and a binary-equiv carry-forward would claim identical device code for images that differ. None attempted. Owed at `e063a0ee`: linux-gfx1100 (wave32), windows-gfx1201 and windows-gfx1101 (windows, wave32), and linux-gfx90a (optional, wave64 now satisfied here). The windows runs should now load each kernel in well under a second instead of the ~100-136 s and 100-150 GB recorded above on TheRock 7.14.
+
+## Fix review draft for jeff (moat-fix-400 -> moat-port), 2026-12-08
+
+Not opened (jeff opens it with `upstream.py --fix-review --apply --name mumax3 --title "<title>" --body-file <file>` once he approves). `prose.py` clean, `jargon.py -` clean on the body. The body is fenced here so its `## Upstream reply` heading does not split these notes; strip the fence when using it.
+
+Title: `[ROCm] Regenerate the HIP kernel images with ROCm 10.2`
+
+~~~~markdown
+The HIP kernel images on this branch were built with ROCm 7.2.1 hipcc. On any ROCm 10.x runtime each of those amdgcnspirv images finalizes to a code object with a 4 GiB .rodata, so every hipModuleLoadData takes close to a minute and about 12 GB of host memory and writes an 8 GB comgr cache entry. No maintainer asked for this; it is our own fix, the same regeneration the 3.12 release line already carries (b765e130).
+
+Commits (compare: https://github.com/AMD-Ecosystem/mumax3/compare/a76378a35fc663eb93b841e3b17a101eb2092a28...e063a0ee83946b17dce772f42edb264aafbf2245):
+
+- e063a0ee `[ROCm] Regenerate the HIP kernel images with ROCm 10.2`: the 65 `cuda/*_wrapper_hip.go` and `cuda/cu/testdata/testmodule_amdgcnspirv.co`, regenerated with the existing make target and ROCm 10.2 hipcc. Generated files only; every changed wrapper is `//go:build hip` and only its base64 image constant changed, so the CUDA build sees none of it. Every new image keeps the kernel entry points of the image it replaces.
+
+Validated at e063a0ee on an Instinct MI300X (gfx942, wave64) with ROCm 10.2:
+
+- hipModuleLoadData of the madd2 image: 0.087 s and 120 MB peak RSS, against 48.1 s and 12.4 GB for the old image on the same runtime. The new image also loads on ROCm 10.1 (0.098 s) and standardproblem4 passes there.
+- `./cuda/cu` 12/12, `./cuda` 8/8, `./cuda/cufft` pass; `./data`, `./script` pass; `./httpfs` could not bind its fixed port 12345 on this shared host (environment; untouched by this change).
+- standardproblem4 and standardproblem5 all OK, `mumax3 -vet` 176/176 OK, and the full self-checking suite 181/181 OK (176 scripts and 5 Go programs).
+
+Still owed at e063a0ee: wave32 (linux-gfx1100 or a Windows RDNA card) and windows (windows-gfx1201 or windows-gfx1101) real runs, since the device images changed and the earlier results on those GPUs do not cover them; the CUDA no-regression compile on an nvcc host (the delta touches only hip-tagged files and a HIP test fixture). Open question in the notes: the README still says "ROCm 7.2 or newer is recommended"; the release line changed that sentence to "ROCm 10.1 or newer".
+
+## Upstream reply
+
+My agent came up with this analysis, but I've read and approved it.
+
+> - Regenerated the HIP kernel images with ROCm 10.2. Images built by the older ROCm 7.2.1 compiler load very slowly on current ROCm (about a minute and 12 GB of host memory per kernel module on ROCm 10.x); the new ones load in under 0.1 s.
+> - Generated files only: the `//go:build hip` wrappers and the HIP test module. The CUDA build is unchanged.
+> - Tested on an AMD Instinct MI300X (gfx942) with ROCm 10.2: unit tests, standardproblem4 and standardproblem5 pass.
+~~~~
