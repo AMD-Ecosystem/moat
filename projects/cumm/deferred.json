@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "cumm-hiprtc-comgr-release-unchecked",
+      "kind": "other",
+      "component": null,
+      "summary": "Known limitation pending Jeff's ruling (review of 26f86fd, question 2): neither cumm's hipRTC release check (3d37de3, the predefined HIP_VERSION_MAJOR/MINOR/PATCH compile through the bound libhiprtc) nor the header rule before it can tell which libamd_comgr does the compile. The predefined macros come from libhiprtc, not comgr (10.1's libhiprtc on 10.2's comgr reports 7.16.26385; porter round 7 mixA layout). In the two-runtime wheel case B (10.2's ROCr, then 10.1's libamdhip64 and libhiprtc, then 10.2's), cumm is bound to 10.2's runtime and hipRTC, but 10.1's comgr is already loaded and does the compile: cumm passes the right 10.2 headers, the SIMT GEMM fails loudly ('stddef.h' file not found), a simple kernel compiles. No comgr release check is exposed short of another probe on comgr's own version API, and the case needs a foreign comgr loaded before cumm. Reviewer's recommendation: record as a known limitation, no code change. Options: defer (keep as a known limitation) or now (add a comgr version check).",
+      "refs": [
+        "projects/cumm/notes.md#porter-round-7"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-08T08:36:44Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "Known limitation pending Jeff's ruling (review of 26f86fd, question 2): neither cumm's hipRTC release check (3d37de3, the predefined HIP_VERSION_MAJOR/MINOR/PATCH compile through the bound libhiprtc) nor the header rule before it can tell which libamd_comgr does the compile. The predefined macros come from libhiprtc, not comgr (10.1's libhiprtc on 10.2's comgr still reports 7.16.26385). In the two-runtime wheel case B (10.1's runtime loaded first, so 10.1's comgr is global, then 10.2's), 10.2's hipRTC runs on 10.1's comgr: cumm passes the right 10.2 headers, the SIMT GEMM fails loudly ('stddef.h' file not found), a simple kernel compiles. No comgr release check is exposed short of another probe on comgr's own version API, and the case needs a foreign comgr made global before cumm. Reviewer's recommendation: record as a known limitation, no code change. Options: defer (keep as known limitation) or now (add a comgr version check).",
+          "by": "porter (linux-gfx1100, fleet job)",
+          "at": "2026-12-08T08:36:59Z",
+          "reason": "case B's load order was misdescribed as 10.1's comgr being made global"
+        }
+      ]
+    }
+  ]
+}
