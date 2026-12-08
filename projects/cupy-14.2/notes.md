@@ -1023,3 +1023,22 @@ New venv (`uv venv --seed -p /usr/bin/python3.12`, CPython 3.12.3, real pip), ev
 - Integrity: `git -C projects/cupy-14.2/src status --porcelain --untracked-files=no` empty at `0847f0d1b`.
 
 Verdict for linux-gfx942 (wave64): **pass** at `0847f0d1b`. The suite has the 5555733b0 failure set or better (the one differing id is a cold-cache timeout that 5555733b0 shares). The wheel works without devel: the smoke test, the CUB reductions and upstream's release-tests pass.
+
+## Release wheels in the manylinux_2_28 container at 0847f0d1b, and the driver-only gate (2026-12-08, primary)
+
+Container build (`agent_space/manylinux/cupy_build.sh 0847f0d1b`, fresh cupy-release-tools v14.2.0 with the regenerated patch from notes-release-tools.md): all five wheels built, `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp31X-cp31X-manylinux_2_28_x86_64.whl`, 61.0 to 62.8 MB (sha256 cp310 7bf3ae3e..., cp311 d925d949..., cp312 64857ac3..., cp313 110188b7..., cp314 f14b84fc...), every ELF at most GLIBC_2.17 / GLIBCXX_3.4.21, no absolute RUNPATH, `Requires-Dist: rocm[libraries]<10.3,>=10.2`, and each carries 1310 rocThrust/rocPRIM/hipCUB header files plus `cupy/.data/rocm/{hipcub/LICENSE.txt,rocprim/LICENSE.md,rocthrust/LICENSE}`.
+
+Driver-only gate: throwaway `docker run --rm --device=/dev/kfd --device=/dev/dri` distro containers with no ROCm on the system, the wheel for the distro's Python plus `rocm[device-gfx942]==10.2.*` from the ROCm index (no devel; `rocm-sdk-devel` confirmed absent, no gfx1010 package), MI300X GPU 7, steps script `agent_space/manylinux/cupy_steps.py` (reduction, complex, ElementwiseKernel, plain RawKernel, RawKernel including `<thrust/swap.h>`, sort, eigvalsh, FFT, matmul, axis max):
+
+| System | Result |
+|---|---|
+| AlmaLinux 8.10, nothing extra | import and device query work; every kernel compile fails: CuPy's `hipcc -nogpulib -x hip -E -v /dev/null` include probe exits 1 (`cuda_wrappers/cmath: Could not find standard C++ header 'cmath'`, `'cstdlib' file not found`) |
+| AlmaLinux 8.10 + libstdc++-devel | same failure (clang finds the libstdc++ headers through the GCC installation, which comes with gcc) |
+| AlmaLinux 8.10 + gcc-c++ | all steps pass except the RawKernel that includes `<thrust/swap.h>` |
+| Ubuntu 22.04 (cp310 wheel), nothing extra | every kernel compile fails at the same probe |
+| Ubuntu 22.04 + g++ | all steps pass except the RawKernel that includes `<thrust/swap.h>` |
+| AlmaLinux 8.10 + gcc-c++ + rocm[devel] | the `<thrust/swap.h>` RawKernel fails the same way |
+
+Findings:
+1. Runtime kernel compilation needs the system C++ toolchain (g++ / gcc-c++) for the standard C++ headers the HIP compiler wrapper includes. This holds with or without devel (devel ships no libstdc++ headers), so it is not new with the bundled headers; the fleet hosts all had g++, which is why no validator saw it. The install docs and release notes must say so (question for jeff: document it, or also try to remove the requirement).
+2. A user RawKernel that includes `<thrust/swap.h>` directly fails under hiprtc (`rocprim/detail/various.hpp:303: unknown type name 'hipError_t'`): rocPRIM's host code is not hiprtc-clean. Same with devel installed and the same header version, so a ROCm header limitation, not a port regression; CuPy's own kernels include only rocThrust's configuration headers and are unaffected.
