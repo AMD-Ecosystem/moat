@@ -72,9 +72,11 @@
       "component": null,
       "summary": "linux-gfx950 (MI355X, TheRock ROCm 10.1): 15 of 77 kernel tests failed with garbage/NaN at 1b7a1c9 and 6173bd4 (test_linear/test_feedforward at M=32,K=4,N=2 and 8 test_attention cases). Root cause (port bug, not hipBLASLt): Context::current_cublas_handle() cast the hipBLAS handle (a rocBLAS handle) to hipblasLtHandle_t, a cast cuBLAS allows and hipBLAS does not; on gfx950 the GEMM then stored FP32 results into the FP16 output from M=32. Fixed on moat-fix-81 in 2d3ab53 (real hipblasLtCreate handle under USE_HIP).",
       "refs": [
-        "projects/ZhiLight/notes.md#fix-round-moat-fix-81"
+        "projects/ZhiLight/notes.md#fix-round-moat-fix-81",
+        "fork moat-fix-81 2d3ab53",
+        "projects/ZhiLight/notes.md#validation-2026-12-08-linux-gfx950-validator-fix-round-head-2d3ab53"
       ],
-      "status": "open",
+      "status": "done",
       "upstream_issue": null,
       "created_at": "2026-12-08T01:26:59Z",
       "decided": null,

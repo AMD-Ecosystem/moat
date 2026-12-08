@@ -812,36 +812,62 @@ No findings.
 ### Recommendation
 Approve.
 
+## Validation 2026-12-08 (linux-gfx950, validator): fix-round head 2d3ab53
+
+Platform: linux-gfx950, AMD Instinct MI355X (gfx950:sramecc+:xnack-), warpSize 64, CC 9.5, GPU 6 pinned via `ROCR_VISIBLE_DEVICES=6` (no HIP_VISIBLE_DEVICES from the dispatcher; all 8 GPUs idle at start), `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.1.0 SDK (`/opt/python-3.11-venv`), ROCm torch 2.16.0a0+git6c3af02, Python 3.11; transformers 4.46.3, tokenizers 0.20.3, huggingface_hub 0.36.2, safetensors, regex in `$FLEET_VENV/rocm-extra` (`--no-deps --target`).
+
+Fresh build directory at 2d3ab5316fda557c1cd5e053e46b93d8751ef581 (fork clone HEAD, tree clean), the fix-round HIP recipe with `-B <job>/build-hip-val`: configure rc=0, build rc=0 [84/84]; `llvm-objdump --offloading`: 32 / 26 entries, all `amdhsa--gfx950`.
+
+```
+ln -sf <job>/build-hip-val/C.cpython-311-x86_64-linux-gnu.so <job>/build-hip-val/tests/py_export_internal/internals_.cpython-311-x86_64-linux-gnu.so projects/ZhiLight/src/zhilight/
+export ROCR_VISIBLE_DEVICES=6
+utils/timeit.sh ZhiLight test -- bash -c "cd projects/ZhiLight/src && PYTHONPATH=.:$FLEET_VENV/rocm-extra /opt/python-3.11-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_softmax.py tests/test_attn_softmax.py tests/test_rotary_embedding.py tests/test_feedforward.py tests/test_linear.py tests/test_embedding.py tests/test_arthmetic.py tests/test_concat_tensor.py tests/test_index_along_dim.py tests/test_log_prob.py tests/test_attention.py tests/test_lazy_loader.py"
+# run 1: 77 passed in 5.81s
+# run 2: 77 passed in 5.81s
+```
+
+77/77 on gfx950 for the first time (6173bd4 and 1b7a1c9: 62 passed, 15 failed).
+
+Quant probe (notes-fix81-scripts.md, extractor + probe.hip copied out of the md into `agent_space/qprobe/`, `hipcc -O3 --offload-arch=gfx950 ...` as recorded): quant_group_32 half/bf16 at M=32/256/8224 0 q / 0 scale-bit mismatches; dequant_sum_quant_g32 half/bf16 at WS=2/4/8, M=257 0/0; fixture q=64, scale 0.00787353515625, reconstructed 0.50390625. quant_group_32_v2 scale mismatches every scale as at every earlier commit (the uncalled upstream kernel), which is the only reason the probe prints FAIL.
+
+Gates: CUDA gate at 2d3ab53 done by the porter round (nvcc 12.8, arch 89, 0 errors, 93/93). Jargon clean. Docs: no change needed (no build-procedure change). Integrity: `.so` symlinks removed, `git -C projects/ZhiLight/src status --porcelain` empty, HEAD 2d3ab53.
+
+Verdict: `set-state ZhiLight linux-gfx950 completed` at 2d3ab53.
+
+Other platforms: `carry-forward ZhiLight linux-gfx90a|linux-gfx1100 2d3ab53 source-class ...` refused by the tool (6173bd4..2d3ab53 classifies `mixed`). `binary-equiv --host-checked` is not claimable: the delta deliberately changes host behavior (which handle hipBLASLt receives), which codeobj_diff cannot see. OWED at 2d3ab53: linux-gfx90a (wave64) and linux-gfx1100 (wave32) full revalidation (12-file test set, 77 expected; the quant probe is optional because the quant kernels did not change after 6173bd4). Windows is waived. The laptop (windows-gfx1151, if dispatched) is under the waived windows gate.
+
 ## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
 
-Title: `Fix round for zhihu/ZhiLight#81: CUDA build and int8 quant reduction`
+Title: `Fix round for zhihu/ZhiLight#81: CUDA build, int8 quant reduction, gfx950 GEMM`
 
-Body (prose.py clean, jargon.py - clean; the `## Upstream reply` section is the only part posted upstream, after the merge):
+Body (the `## Upstream reply` section is the only part posted upstream, after the merge):
 
-On https://github.com/zhihu/ZhiLight/pull/81 (head 1b7a1c9) the maintainer validated on an RTX 4090 with CUDA 12.8.93 and reported two CUDA-path regressions. First, `radixSortPairsDescending` in `src/generator/random_util.cu` used `hipError_t`, `hipStream_t` and `hipSuccess` unguarded, so the full CUDA build (`USE_HIP=OFF`) fails. Second, the three int8 group-quant kernels in `src/nn/quant/int8/quant_reduce_kernel.cu` switched from `warpReduceMaxB<T>` to `warpReduceMaxWidthB<float, 32>`, which also changed the CUDA reduction dtype and the INT8 TP re-quantization result (their fixture: 64 became 63).
+On https://github.com/zhihu/ZhiLight/pull/81 (head 1b7a1c9) the maintainer validated on an RTX 4090 with CUDA 12.8.93 and reported two CUDA-path regressions. First, `radixSortPairsDescending` in `src/generator/random_util.cu` used `hipError_t`, `hipStream_t` and `hipSuccess` unguarded, so the full CUDA build (`USE_HIP=OFF`) fails. Second, the three int8 group-quant kernels in `src/nn/quant/int8/quant_reduce_kernel.cu` switched from `warpReduceMaxB<T>` to `warpReduceMaxWidthB<float, 32>`, which also changed the CUDA reduction dtype and the INT8 TP re-quantization result (their fixture: 64 became 63). Validating this round on an MI355X also exposed a pre-existing HIP bug that made 15 of 77 kernel tests fail on gfx950, fixed in the third commit.
 
 Commits on the staging branch, on top of the published 1b7a1c9:
 
 - d16c3db Use CUDA runtime names in the radix-sort wrapper
 - 6173bd4 [ROCm] Keep the CUDA int8 group-quant max reduction unchanged
+- 2d3ab53 [ROCm] Give the Lt GEMMs a real hipBLASLt handle
 
-Compare: https://github.com/AMD-Ecosystem/ZhiLight/compare/1b7a1c9...6173bd4
+Compare: https://github.com/AMD-Ecosystem/ZhiLight/compare/1b7a1c9...2d3ab53
 
-The HIP side differs from the maintainer's suggestion. It uses `warpReduceMaxWidthB<T, 32>`, not `<float, 32>`: width 32 is required on wave64, FP32 is not, and reducing in T makes HIP quantize exactly like CUDA.
+The HIP side of 6173bd4 differs from the maintainer's suggestion. It uses `warpReduceMaxWidthB<T, 32>`, not `<float, 32>`: width 32 is required on wave64, FP32 is not, and reducing in T makes HIP quantize exactly like CUDA.
 
-Evidence at 6173bd4:
+2d3ab53: `Context::current_cublas_handle()` returned the hipBLAS handle cast to `cublasLtHandle_t`. cuBLAS documents that cast; under hipBLAS the handle is a rocBLAS object, so hipBLASLt read a handle it does not own. On gfx950 an FP16 GEMM then stored FP32 results into the FP16 output from M = 32 (test_linear and test_feedforward at batch 4, sequence 8, and all 8 test_attention cases), while gfx90a and gfx1100 happened to pass. The HIP build now creates a hipBLASLt handle per device; the CUDA branch keeps the cast, and the three files are identical to before under `unifdef -UUSE_HIP`. A standalone hipBLASLt program reproduces the failure with the cast handle and is exact with a real one, so this was a port bug and there is no ROCm issue to file.
 
-- CUDA (nvcc 12.8, `USE_HIP=OFF`, arch 89, the maintainer's configuration): full `C` + `internals_` build with zero errors at d16c3db and at 6173bd4. The 1b7a1c9 `random_util.cu` reproduces the maintainer's four errors with the same command.
-- CUDA vs base ee84468: device SASS identical for 42 of 43 `.cu` objects, including `quant_reduce_kernel.cu.o` and `attention_kernel.cu.o`. `topk.cu.o` differs only in scheduling (same functions, same shuffle count), from the original port's `warpXorShfl` wrapper, which is semantically identical on CUDA and not touched here. The three quant kernels' token streams after `nvcc -E` are identical to base.
-- A scan of every added line in the whole PR diff found no other hip identifier reachable from the CUDA build.
-- MI355X (gfx950, wave64): HIP build OK. The quant kernels compiled from the fork file match a T-typed (CUDA-base) reference with 0 value and 0 scale-bit mismatches for FP16/BF16 at world sizes 2, 4 and 8, and the maintainer's fixture gives 64. The published head gives 63 and mismatches in every configuration.
-- MI355X kernel test set: 62 passed, 15 failed, deterministic. The same 15 fail at the published 1b7a1c9: `test_linear`/`test_feedforward` at M=32, K=4, N=2 and 8 `test_attention` cases, with garbage output. This is the port's first gfx950 run, the failures are not from this round, and the suspect is the HIP hipBLASLt algo selection. linux-gfx950 is recorded validation-failed at this head.
+Evidence at 2d3ab53:
+
+- CUDA (nvcc 12.8, `USE_HIP=OFF`, arch 89, the maintainer's configuration): full `C` + `internals_` build with zero errors (also at d16c3db and 6173bd4). The 1b7a1c9 `random_util.cu` reproduces the maintainer's four errors with the same command.
+- CUDA vs base ee84468 (at 6173bd4; 2d3ab53 adds only `USE_HIP`-guarded lines): device SASS identical for 42 of 43 `.cu` objects, including `quant_reduce_kernel.cu.o` and `attention_kernel.cu.o`. `topk.cu.o` differs only in scheduling (same functions, same shuffle count), from the original port's `warpXorShfl` wrapper, which is semantically identical on CUDA and not touched here. The three quant kernels' token streams after `nvcc -E` are identical to base.
+- A scan of every added line in the PR diff found no other hip identifier reachable from the CUDA build.
+- MI355X (gfx950, wave64): kernel test set 77 passed, twice (62/15 before 2d3ab53). The quant kernels compiled from the fork file match a T-typed (CUDA-base) reference with 0 value and 0 scale-bit mismatches for FP16/BF16 at world sizes 2, 4 and 8, and the maintainer's fixture gives 64.
+- MI250X (gfx90a) and W7800 (gfx1100): 77 passed and the quant probe clean at 6173bd4.
 
 Still owed before the round can merge:
 
-- wave64: an MI250X (gfx90a) re-test at 6173bd4 (the delta changes HIP device code, so the earlier result does not hold over).
-- wave32: a W7800 (gfx1100) re-test at 6173bd4, including the quant probe, because the kernel test set never calls these kernels.
-- A ruling on linux-gfx950: block it with the reason the port ships with it, or send it to a porter round for the GEMM failures.
+- wave64: an MI250X (gfx90a) re-test at 2d3ab53 (the delta changes host code paths every GEMM uses, so the 6173bd4 result does not carry forward).
+- wave32: a W7800 (gfx1100) re-test at 2d3ab53, same reason.
 
 ## Upstream reply
 
@@ -850,10 +876,11 @@ My agent came up with this analysis, but I've read and approved it.
 > - CUDA build: the radix-sort wrapper and its call site now use `cudaError_t`, `cudaStream_t`, `cudaSuccess` and `(cudaStream_t)0` (d16c3db). The full `C` and `internals_` build with `USE_HIP=OFF`, arch 89 and nvcc 12.8 now finishes with zero errors; the old file reproduces your four errors with the same command.
 > - INT8 re-quantization: the CUDA path is back to `warpReduceMaxB<T>` in all three kernels (6173bd4). After `nvcc -E` the three kernels are token-identical to ee84468, and the SASS of `quant_reduce_kernel.cu.o` matches the base build.
 > - HIP still needs a width-32 reduction, because on a 64-lane wavefront the full-width one would mix two groups, but it does not need FP32. It now uses `warpReduceMaxWidthB<T, 32>`, so it reduces in the same type as CUDA. On an MI355X your fixture gives 64, and the kernels match a reference that reduces in T with no value or scale mismatches.
+> - One more ROCm-only commit (2d3ab53): the HIP build now gives the cuBLASLt-style GEMMs their own hipBLASLt handle. The cast from the cuBLAS handle that cuBLAS allows is not valid for hipBLAS and gave wrong GEMM results on MI355X. The CUDA code keeps the cast, so nothing changes there.
 
 ## For our review
 
-- Pre-existing findings registered as deferrals: `zhilight-therock-rocm-root` (the HIP build assumes `/opt/rocm`, so with TheRock's Python SDK it needs `CPLUS_INCLUDE_PATH`) and `zhilight-gfx950-hipblaslt-gemm`.
+- Pre-existing findings registered as deferrals: `zhilight-therock-rocm-root` (the HIP build assumes `/opt/rocm`, so with TheRock's Python SDK it needs `CPLUS_INCLUDE_PATH`; still open, jeff to rule) and `zhilight-gfx950-hipblaslt-gemm` (root-caused and fixed in 2d3ab53; summary amended, status set to done; the ruling field stays jeff's).
 - Making `topk.cu` SASS-identical to base (a macro instead of the `warpXorShfl` template) is optional and not done.
 
 ## Lesson for cuda-to-rocm: HIP_VISIBLE_DEVICES plus a test-set CUDA_VISIBLE_DEVICES aborts the process
