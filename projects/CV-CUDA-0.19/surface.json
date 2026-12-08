@@ -420,8 +420,190 @@
       "note": "planner: ELF .symver blocks any Windows build; waiver for this line awaits jeff (plan Q3)"
     }
   ],
-  "covered": [],
-  "scoped_out": [],
+  "covered": [
+    {
+      "id": "library:cvcuda",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:cvcuda_priv",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:cvcuda_util",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:nvcv_test_main",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:nvcv_types",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:nvcv_types_priv",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:nvcv_util_compat",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:cvcuda_python_common",
+      "evidence": "built into the cp310-cp313 release wheel at b0ee10e7; installed wheel: smoke on 3.10-3.13, full pytest 13365 passed/450 skipped/0 failed on 3.11 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "module:cvcuda_python",
+      "evidence": "built into the cp310-cp313 release wheel at b0ee10e7; installed wheel: smoke on 3.10-3.13, full pytest 13365 passed/450 skipped/0 failed on 3.11 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:BUILD_LIB",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:BUILD_PYTHON",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:BUILD_PYTHON_WHEEL",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08); produces the ROCm wheel"
+    },
+    {
+      "id": "option:BUILD_TESTS",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:BUILD_TESTS_CPP",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:BUILD_TESTS_PYTHON",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:NVCV_BUILD_SHARED_LIBS",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:NVCV_ENABLE_INSTALL",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:WARNINGS_AS_ERRORS",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:EXPOSE_CODE",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "option:OPENSSL_USE_STATIC_LIBS",
+      "evidence": "built with the default value in the documented build.sh release build at b0ee10e7 (notes.md, Porting 2026-12-08) (test link option, host only)"
+    },
+    {
+      "id": "test:cvcuda_test_system",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 7967 run, 7929 passed, 20 skipped, 18 failed (copy-race family CVCUDA/CV-CUDA#309 and GammaContrast d1d45083 only)"
+    },
+    {
+      "id": "test:cvcuda_test_system_hqresize_env",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 193 passed, 2 skipped"
+    },
+    {
+      "id": "test:cvcuda_test_system_smoke",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 14/14"
+    },
+    {
+      "id": "test:cvcuda_test_unit",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 79 passed, 1 skipped"
+    },
+    {
+      "id": "test:nvcv_test_cudatools_system",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 1181/1188, the two documented residual families"
+    },
+    {
+      "id": "test:nvcv_test_types_system",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 2247 passed, 1 skipped"
+    },
+    {
+      "id": "test:nvcv_test_types_system_version_commit",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 1/1"
+    },
+    {
+      "id": "test:nvcv_test_types_unit",
+      "evidence": "built for gfx942 and for all 25 ROCm 10.2 targets at b0ee10e7; C++ suites from the all-targets tree on gfx942 match the development line's families (notes.md, Porting 2026-12-08); 700/700"
+    },
+    {
+      "id": "test:cvcuda_python_pytest",
+      "evidence": "built into the cp310-cp313 release wheel at b0ee10e7; installed wheel: smoke on 3.10-3.13, full pytest 13365 passed/450 skipped/0 failed on 3.11 (notes.md, Porting 2026-12-08); build tree 13365 passed/450 skipped/0 failed"
+    },
+    {
+      "id": "artifact:wheel-linux-x86_64",
+      "evidence": "cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-cp310.cp311.cp312.cp313-...-manylinux_2_38_x86_64.whl, 92.7 MB, all 25 targets, built by the documented build.sh at b0ee10e7; platform tag question J1 open for jeff (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "feature:osd-bndbox-boxblur",
+      "evidence": "replayed from the development line's approved round (165c3fc6, 3939c757); OSD/BndBox/BoxBlur C++ group 134/134 and their Python tests pass on gfx942 at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    }
+  ],
+  "scoped_out": [
+    {
+      "id": "library:cvcuda_bench_device_utils",
+      "reason": "benchmarks (BUILD_BENCH, default OFF) are outside the release line's plan scope (libraries, C++ tests, Python bindings and tests, wheel), as on the development line"
+    },
+    {
+      "id": "option:BUILD_BENCH",
+      "reason": "benchmarks, default OFF, outside the release line's plan scope, as on the development line"
+    },
+    {
+      "id": "option:BUILD_SAMPLES",
+      "reason": "samples, default OFF, outside the release line's plan scope, as on the development line"
+    },
+    {
+      "id": "option:BUILD_DOCS",
+      "reason": "documentation build (Sphinx/Doxygen), no GPU code; the ROCm text it renders is reviewed as source"
+    },
+    {
+      "id": "option:BUILD_TESTS_WHEELS",
+      "reason": "generates upstream's wheel test script for their CI containers; the wheel is tested directly by installing it (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:cvcuda_free_threading_probe",
+      "reason": "free-threaded Python (3.14t) is outside the ruled 3.10-3.13 matrix (plan Q4)"
+    },
+    {
+      "id": "library:cvcuda_nvtx_probe",
+      "reason": "uses the NVTX injection API (NvtxGetExportTableFunc_t), which roctx does not have; not built under USE_HIP and the runner skips test_nvtx_markers.py (plan, Python bindings section)"
+    },
+    {
+      "id": "option:CVCUDA_AARCH64_JETSON",
+      "reason": "NVIDIA Jetson (aarch64 CUDA) platform option; no ROCm counterpart"
+    },
+    {
+      "id": "option:ENABLE_QNX",
+      "reason": "QNX target option; not a ROCm platform"
+    },
+    {
+      "id": "option:ENABLE_SANITIZER",
+      "reason": "sanitized developer build, default OFF; not part of the release build"
+    },
+    {
+      "id": "option:ENABLE_COMPAT_OLD_GLIBC",
+      "reason": "a cmake_dependent_option that is forced OFF under USE_HIP by the port (development line); the wheel's glibc floor is question J1 for jeff"
+    },
+    {
+      "id": "library:nvcv_util_sanitizer",
+      "reason": "only built with ENABLE_SANITIZER (default OFF)"
+    },
+    {
+      "id": "test:NAME",
+      "reason": "scanner artifact: the NAME keyword of an add_test call, not a test"
+    },
+    {
+      "id": "feature:windows-build",
+      "reason": "windows gate waived for this project by jeffdaily 2026-12-04 (ELF .symver in SymbolVersioning.hpp)"
+    }
+  ],
   "owed": [],
   "removed_from_floor": []
 }
