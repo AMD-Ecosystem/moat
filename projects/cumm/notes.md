@@ -820,7 +820,7 @@ Observation, not a finding: an isolated pip build (`pip wheel .` or `pip install
 
 ### Questions for Jeff
 
-1. Wheel dependencies: `cumm-rocm102`'s metadata has no ROCm requirement, so `pip install cumm-rocm102` alone gives an import that cannot load the HIP runtime. Recommendation: add `Requires-Dist: rocm[libraries]==<major>.<minor>.*`, stamped at build time with the name, so the wheel pulls the runtime it was built against; decide with the wheel venue.
+1. Wheel dependencies: `cumm-rocm102`'s metadata has no ROCm requirement, so `pip install cumm-rocm102` alone gives an import that cannot load the HIP runtime. Recommendation: add `Requires-Dist: rocm[libraries]==<major>.<minor>.*`, stamped at build time with the name, so the wheel pulls the runtime it was built against; decide with the wheel venue. **Answered 2026-12-08 (Jeff Daily, Decision 9): yes; done in 33d8200, see "Porter round 8, part 4".**
 2. gfx1251: the 10.2 compiler accepts it and emits the same 16x16x32 WMMA, but cumm (like rocWMMA 10.2) gives it SIMT only. Recommendation: leave it out until rocWMMA or TheRock ships gfx1251, since nothing can validate it now.
 3. Still unruled from round 2: the upstream dense-iterator defect (dense Optimized iterators correct only for size-preserving convolutions). Recommendation: file it upstream after the port's PR is open, as a person's GitHub write.
 
@@ -1883,3 +1883,60 @@ Checks: `jargon.py --port cumm` clean; `prose.py` clean on both messages; titles
 ## Records 2026-12-08: round 8 reopened again for Jeff's Decisions 8 and 9 (no review held)
 
 Round 8 stopped at `ported` (bcc98fd) after its third part. Jeff ruled two more items for the same round: Decision 8 (the hipRTC release probe reports through `#pragma GCC error` so `HIPRTC_COMPILE_OPTIONS_APPEND=-w` cannot hide it) and Decision 9 (the ROCm wheel requires `rocm[libraries]==<major>.<minor>.*`, stamped from the ROCm used, as review question 1 recommended). `ported -> reviewing -> changes-requested` recorded only to reach `porting`; the single review of the round follows.
+
+## Porter round 8, part 4 -- 2026-12-08, linux-gfx90a: probe survives -w (8186e72); wheel requires its ROCm runtime (33d8200)
+
+After "Records 2026-12-08: round 8 reopened again", `set-state cumm linux-gfx90a porting` (lock 2026-12-08T23:37:01Z). Two items Jeff Daily ruled 2026-12-08, one commit each. Fork `moat-port` bcc98fd -> **33d8200**, plain push, `advance-head cumm 33d82001e4054f77a0c5137343bb5ba676175fcd`.
+
+| sha | title | item |
+|---|---|---|
+| 8186e72 | [ROCm] Read hipRTC's release from an error, not a warning | the `HIPRTC_COMPILE_OPTIONS_APPEND=-w` limitation (review of round 7, question 2) |
+| 33d8200 | [ROCm] Require the ROCm runtime packages in the ROCm wheel | Decision 9 (first 2026-12-08 review, question 1) |
+
+### 8186e72: probe through `#pragma GCC error`
+
+Measured first (`agent_space/pw/variants.py`: the three probe forms straight through the bound 10.2 `libhiprtc`, fresh process and empty comgr cache each): `#pragma message` reads 7.17.26434 unset and with `-Werror`, nothing with `-w` or `-Wno-#pragma-messages` (rc 0, ~540 ms); `#pragma GCC error` reads 7.17.26434 under all four (rc 6, ~100 ms); `static_assert(false, ...)` reads it under all four (rc 6, ~525 ms). `#pragma GCC error` chosen (survives and is cheapest: the error ends the compile before code generation). The image's 10.1 `libhiprtc` reads 7.16.26385 through it, with and without `-w`.
+
+Change: `cumm/common.py` `_HIPRTC_VERSION_SRC` uses `#pragma GCC error` with the same text, plus a comment; compile result still ignored (now always rc 6), `lru_cache` kept, mismatch and "didn't report" error texts unchanged. Python only.
+
+Evidence (`agent_space/pw/probe.py` via `run.sh`, each setting in fresh processes with its own empty `AMD_COMGR_CACHE_DIR`, cold then warm; logs `before.log` = bcc98fd's `common.py`, `after.log`):
+
+| `HIPRTC_COMPILE_OPTIONS_APPEND` | before: probe / runtime GEMM | after: probe / runtime GEMM |
+|---|---|---|
+| unset | 71726434 / OK | 71726434 / OK |
+| `-w` | None, "didn't report" / fails with that error | 71726434 / OK |
+| `-Wno-#pragma-messages` | None / fails | 71726434 / OK |
+| `-Werror` | 71726434 / fails (`float8.h`) | 71726434 / fails (`float8.h`) |
+
+Forced mismatch (runtime version lowered by one after `cache_clear`): after, in all four settings, the unchanged "hipRTC (...libhiprtc.so.7) is from HIP 7.17.26434, but the HIP runtime cumm uses (...) is from HIP 7.17.26433 ..." error; before, the same unset and with `-Werror`, the "didn't report" error with `-w`/`-Wno-#pragma-messages`. `CacheInfo` misses=1 per process, hits=1 on the second call. Tests `test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc cutest_nvrtc_std.py`, fresh cache each: with `-w` and with `-Wno-#pragma-messages`, before 12 failed, 1 passed, 2 skipped; after **13 passed, 2 skipped** (103.9 s, 104.3 s).
+
+**`-Werror` finding (not changed, for Jeff):** with `HIPRTC_COMPILE_OPTIONS_APPEND=-Werror` every cumm runtime compile fails before and after this change, on upstream's `include/tensorview/gemm/dtypes/float8.h` (unchanged from upstream main): 4 errors `identifier '_fe4m3' preceded by whitespace in a literal operator declaration is deprecated [-Werror,-Wdeprecated-literal-operator]` (and `_fe5m2`), from `operator "" _fe4m3(...)`. The probe itself reads the version under `-Werror`. Fixing it means editing a shared header (`operator""_fe4m3`), which changes the CUDA source text; left alone because this item's CUDA change is "none".
+
+Probe cost (first call in a process, `_hiprtc_hip_version` timed directly, gfx90a): before 464.1-477.0 ms with an empty cache and 35.7-37.4 ms warm; after 29.7-30.8 ms both cold and warm (a probe-only run leaves only an empty `llvmcache.timestamp` in a new cache directory: the failed compile caches no code object). Round 7's figures: gfx1100 340.5-342.0 ms cold / 24.9-25.5 ms warm; the round-7 review on gfx942 289-294 ms / 22.8-23.5 ms.
+
+Full suite at 8186e72 (`rm -rf cumm/build test/build cumm/core_cc*.so`, empty cache, the eight test files of part 3): **65 passed, 4 skipped** (AmdWmma x4) in 230.22 s, 70 cache entries; the diff under test equals the committed change.
+
+### 33d8200: `Requires-Dist: rocm[libraries]==<major>.<minor>.*`
+
+Change: `setup.py` appends `rocm[libraries]=={}.{}.*` formatted from `CUMM_ROCM_BUILD_VERSION` (the value the name's `-rocm{}{}` uses, read from the build root's `include/rocm-core/rocm_version.h`) when `CUMM_HIP_BUILD`; README's runtime-only sentence says the wheel requires its release's `rocm[libraries]`. Metadata checks (`setup.py egg_info` in a copy): ROCm 10.2 build -> `cumm-rocm102` + `rocm[libraries]==10.2.*`; `ROCM_PATH` = the image's 10.1 devel root -> `cumm-rocm101` + `rocm[libraries]==10.1.*`; `CUMM_ROCM=0` (CPU-only) -> `cumm` with the previous list (pccm, pybind11, fire, numpy, sympy, contextvars). CUDA wheels take the same branch as CPU-only (not built here; for the mi355 check).
+
+Wheel (clean clone at 33d8200, `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx90a pip wheel . --no-build-isolation --no-deps`): `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl`, 1724049 bytes, sha256 1220e1aff710e9847743361fb32f79682687227546b92270da9f6ea2c1648205, 254 files; METADATA `Name: cumm-rocm102`, ..., `Requires-Dist: rocm[libraries]==10.2.*`.
+
+Install alone: a fresh venv `$FLEET_VENV/rtvenv2` (`/usr/bin/python3.11 -m venv`, no ROCm package in it), then one install of the wheel and pytest with `--index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple` -> rocm 10.2.0, rocm-sdk-core 10.2.0, rocm-sdk-libraries 10.2.0 pulled by the requirement (no devel: `rocm-sdk path --root` fails "rocm_sdk_devel module ... is not installed"), pccm 0.4.16, ccimport 0.4.4, numpy 2.4.6, pybind11 3.1.0, sympy 1.14.0, pytest 9.2.0. Under `env -i` (PATH = that venv's bin, /usr/bin, /bin; tests copied out): `cumm.__file__` in that venv, `CUMM_ROCM_PATH` None, build version (10, 2), prebuilt archs ['gfx90a'], device gfx90a, hipRTC include `<rtvenv2>/.../_rocm_sdk_core/include`. With a new empty cache: `pytest -v test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc test_gemm.py::test_hip_smem_limit test_conv.py::test_hip_smem_limit cutest_nvrtc_std.py` -> **15 passed, 2 skipped** (AmdWmma) in 104.74 s, 64 cache entries. This is also the runtime-only proof for 8186e72's probe (same wheel).
+
+33d8200's commit message has the Test Plan commands but not these figures (the commit was made before the install proof; no amend): add the figures at the squash.
+
+Checks: `jargon.py --port cumm` clean; `prose.py` clean on both messages; titles 57 and 58 characters, `[ROCm]`; AI disclosure; no trailers; ASCII; `git status --porcelain --untracked-files=no` empty at 33d8200.
+
+### What the review must check
+
+- bcc98fd..33d8200: 8186e72 (`cumm/common.py`, probe text and comment only) and 33d8200 (`setup.py`, README).
+- 8186e72: the probe reads the right release under all four option settings and for both releases; the compile result is ignored by design (always rc 6 now); the `-Werror` row fails for an unrelated pre-existing reason (`float8.h`), recorded above for Jeff. The round-7 review's two other known limitations: the comgr limitation is unchanged; "`lru_cache` caches a `None`" is unchanged.
+- 33d8200: the requirement uses the build root's version (the same value as the name), `==X.Y.*` admits patch releases only; a source install (`pip install -e .` without `--no-deps`) on a host with a different ROCm now pulls `rocm[libraries]` of the build root's version as well. The requirement is only installable from the ROCm package index (PyPI has no `rocm` 10.2), which the README's TheRock instructions already use.
+- Still open for Jeff from part 3: the `libcublasLt.so` linker script in the ROCm wheel, and cumm covering libspconv's CMake link path. New: the `-Werror` + `float8.h` finding.
+- PR-body squash list additions: 33d8200's message needs its figures.
+
+### CUDA-side changes in bcc98fd..33d8200 (for the nvcc check on the mi355 host)
+
+- 8186e72: none. Python inside `_hiprtc_hip_version`'s source constant, reached only from `get_hiprtc_hip_include` under `CUMM_HIP_BUILD`.
+- 33d8200: `setup.py` appends to `REQUIRED` only when `CUMM_HIP_BUILD`; a CUDA wheel's metadata should equal bcc98fd's (check `Requires-Dist` of `cumm-cu128`). README text only otherwise.
