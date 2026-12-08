@@ -404,11 +404,11 @@ Suggested check: `CUMM_CUDA_ARCH_LIST=8.0 pip install -e .`, `python -c "import 
 For spconv's porter (and anything else that builds kernels with cumm on ROCm):
 
 - **Build/install cumm for ROCm**: ROCm SDK from TheRock pip (`rocm[libraries,devel]==10.2.*` plus `rocm-sdk-device-<gfx>`, index `https://stable.repo.amd.com/rocm/whl-next/`), then an editable install of the cumm fork (`moat-port`) or a wheel built with `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=<gfx list>`. From c65dcfa every ROCm build (editable or wheel) is named `cumm-rocm<major><minor>` from the ROCm version of the root it builds against (`cumm-rocm102` for 10.2); `CUMM_ROCM_VERSION` is gone, and `CUMM_CUDA_VERSION` on a ROCm build is refused. A prebuilt wheel refuses to import next to a pip `rocm_sdk` of another ROCm minor. Needs pccm>=0.4.15 and ccimport 0.4.4 from PyPI, unmodified. nvcc must not be on PATH, or set `CUMM_ROCM=1`. Do not set `CXX`: ccimport maps every CPU compiler slot, including the clang++ slot cumm uses for `.cu`, to `$CXX`.
-- **Building spconv's own kernels**: pass `**cumm.common.get_hip_build_kwargs()` to every `pccm.builder.build_pybind` (and wrap `PCCMExtension` builds like cumm's `setup.py` `HipPCCMBuild`). It maps `.cu` to the clang++ slot bound to ROCm's amdclang++ (via `CCIMPORT_COMPILER_LINKER_MAP`) and disables PCH. HIP device flags (`-x hip --offload-arch=... -D__HIP_PLATFORM_AMD__`) and the shim include path are global flags of `TensorViewCompileLinkFlags`, so any class depending on `cumm.common.TensorView` gets them. Targets come from `CUMM_HIP_ARCH_LIST` (`all` = gfx90a, gfx942, gfx950, gfx1100, gfx1101, gfx1102, gfx1151, gfx1200, gfx1201).
-- **Kernel selection on HIP**: never compare `min_arch` with `tv.get_compute_capability()` (gfx90a reports (9,0), gfx11xx share (11,0)). Use `tv.get_device_arch()` and `cumm.gemm.algospec.core.get_available_algo_str_from_gfx(arch)`, and `CompileInfo.hip_arch_is_compiled(arch)` / `get_compiled_hip_arch()` instead of `arch_is_compiled((maj, min))`. NVIDIA tensor-op descriptors (Volta/Turing/Ampere) must not be generated or selected on HIP; AMD families are `AmdMfma` (gfx90a/942/950) and `AmdWmma` (gfx11/gfx12, unvalidated), fp16/bf16 in, fp32 accumulate, `TensorOp((16, 16, 16))`, tile K a multiple of 16, warp K == tile K, warp M/N multiples of 16; channel counts (contiguous dims) must be multiples of 8 (16-byte access) and the output width a multiple of 8 for fp16/bf16 output, 4 for fp32 -- keep SIMT fallbacks for misaligned shapes, as spconv already does for CUDA.
+- **Building spconv's own kernels**: pass `**cumm.common.get_hip_build_kwargs()` to every `pccm.builder.build_pybind` (and wrap `PCCMExtension` builds like cumm's `setup.py` `HipPCCMBuild`). It maps `.cu` to the clang++ slot bound to ROCm's amdclang++ (via `CCIMPORT_COMPILER_LINKER_MAP`) and disables PCH. HIP device flags (`-x hip --offload-arch=... -D__HIP_PLATFORM_AMD__`) and the shim include path are global flags of `TensorViewCompileLinkFlags`, so any class depending on `cumm.common.TensorView` gets them. Targets come from `CUMM_HIP_ARCH_LIST` (`all` = gfx90a, gfx942, gfx950, gfx1100, gfx1101, gfx1102, gfx1151, gfx1200, gfx1201, and from aa481c8 gfx1250).
+- **Kernel selection on HIP**: never compare `min_arch` with `tv.get_compute_capability()` (gfx90a reports (9,0), gfx11xx share (11,0)). Use `tv.get_device_arch()` and `cumm.gemm.algospec.core.get_available_algo_str_from_gfx(arch)`, and `CompileInfo.hip_arch_is_compiled(arch)` / `get_compiled_hip_arch()` instead of `arch_is_compiled((maj, min))`. NVIDIA tensor-op descriptors (Volta/Turing/Ampere) must not be generated or selected on HIP; AMD families are `AmdMfma` (gfx90a/942/950) and `AmdWmma` (gfx1100-1103, gfx1150-1153, gfx1200-1201, gfx1250, gfx1250-strict; run on gfx1100, 2026-12-08), fp16/bf16 in, fp32 accumulate, `TensorOp((16, 16, 16))`, tile K a multiple of 16, warp K == tile K, warp M/N multiples of 16; channel counts (contiguous dims) must be multiples of 8 (16-byte access) and the output width a multiple of 8 for fp16/bf16 output, 4 for fp32 -- keep SIMT fallbacks for misaligned shapes, as spconv already does for CUDA.
 - **AMD kernel param lists**: the families' tested configurations are in `test/test_gemm.py::_matrix_params` and `test/test_conv.py::matrix_conv_params` (e.g. tile (64,64,32)/(32,32,32), (128,128,32)/(64,64,32), (128,64,32)/(64,32,32); sparse conv (64,64,32)/(32,32,32) with `mask_sparse=True, increment_k_first=True`).
 - **Sparse conv semantics** (unchanged from CUDA, but easy to get wrong in a new test): `mask` must be the row masks permuted by `mask_argsort`; backward weight takes the forward's `mask_output` with `mask_width` = forward tile M.
-- **Runtime compilation (hipRTC)**: works for SIMT and AMD kernels in `ConstantMemory`, `KernelAndCPU` and `Direct` modes; `DynamicParallism` raises `NotImplementedError` on HIP. `algo_can_be_nvrtc_compiled` returns true on HIP. hipRTC compiles against the host libstdc++ headers, so the machine that JIT-compiles needs them (build-essential). Constants are read from the code object (`mod.const_values` works as on CUDA).
+- **Runtime compilation (hipRTC)**: works for SIMT and AMD kernels in `ConstantMemory`, `KernelAndCPU` and `Direct` modes; `DynamicParallism` raises `NotImplementedError` on HIP. `algo_can_be_nvrtc_compiled` returns true on HIP. hipRTC compiles against the host libstdc++ headers, so the machine that JIT-compiles needs them (build-essential). From aa481c8 a ROCm wheel compiles at run time with `rocm[libraries]` only (no `rocm[devel]`); HIP headers come from the runtime package next to libhiprtc. Constants are read from the code object (`mod.const_values` works as on CUDA).
 - **Runtime libraries**: importing cumm preloads amdhip64 and hiprtc from the pip SDK; import cumm before loading spconv's own extension (spconv already does).
 - **Known upstream limits to keep in mind**: dense (non-sparse) conv iterators are only correct for size-preserving convolutions (see batch 2); fp8 types are off on HIP.
 
@@ -613,4 +613,107 @@ Jeff ruled: WMMA is part of cumm for gfx11 and gfx12, including gfx115x and gfx1
 
 ## Porter round 3 -- 2026-12-08, linux-gfx1100 (fleet job, headless)
 
-Ordered by Jeff Daily's rulings of 2026-12-07 (trap, runtime compilation, WMMA above). The project was `ported` at c65dcfa and moatlib refuses `porting` from `ported`, so by Jeff's instruction the lock was taken with `port-lock cumm --take linux-gfx1100` (2026-12-08T00:16:07Z). Host: Radeon Pro W7800 (gfx1100, wave32), GPU pinned by `HIP_VISIBLE_DEVICES`. Work in progress; results follow.
+Ordered by Jeff Daily's rulings of 2026-12-07 (trap, runtime compilation, WMMA above). The project was `ported` at c65dcfa and moatlib refuses `porting` from `ported`, so by Jeff's instruction the lock was taken with `port-lock cumm --take linux-gfx1100` (2026-12-08T00:16:07Z). Host: Radeon Pro W7800 48GB (gfx1100, wave32), GPU pinned by `HIP_VISIBLE_DEVICES` (HIP device 3 = PCI 26:00.0, idle; another container was loading a different GPU). Fork `moat-port` c65dcfa -> **aa481c8**, 4 commits on top (no rebase, amend or force), pushed; `advance-head cumm aa481c8b0b603f8376ba2d8c954815a01de0e9c1` run; stage stays `ported`.
+
+Toolchain: TheRock ROCm 10.2.0 wheels installed into the job venv (`rocm[libraries,devel]==10.2.*` + `rocm-sdk-device-gfx1100==10.2.*`, index `https://stable.repo.amd.com/rocm/whl-next/`); the venv's inherited 10.1 symlinks (job-local `venv-base-links`) were moved aside so only 10.2 is visible. `rocm-sdk path --root` = `<venv>/lib/python3.11/site-packages/_rocm_sdk_devel`; `rocm-sdk test` OK (27 tests). Compiler the builds invoke: `<root>/lib/llvm/bin/amdclang++`, "AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)". pccm 0.4.16, ccimport 0.4.4, pybind11 3.0.1, Python 3.11.17. Fork cloned fresh into `projects/cumm/src`, `protect-fork cumm` run, `pip install --no-build-isolation --no-deps -e .` (cumm-rocm102).
+
+### Commits
+
+| sha | title | item |
+|---|---|---|
+| e4e6dfb | [ROCm] Give HIP GEMM and conv kernels launch bounds of their block size | 1 (WMMA performance, found while benchmarking) |
+| 13a5091 | [ROCm] Add gfx1250 to the WMMA GEMM and convolution kernels | 2 (WMMA ruling) |
+| 5e7f4bc | [ROCm] Trap in AMD matrix kernels run on a GPU without the instructions | 3 (finding 3, trap ruling) |
+| aa481c8 | [ROCm] Compile kernels at run time from a ROCm runtime-only install | 4 (finding 6, runtime-compilation ruling), 5 (README) |
+
+### 1. WMMA on gfx1100
+
+At c65dcfa, unchanged: `CUMM_HIP_ARCH_LIST=gfx1100 python -m pytest -q -k AmdWmma test/test_gemm.py test/test_conv.py` -> 2 passed (GEMM: 28 descriptors, f16/bf16 in, f16/bf16/f32 out, 64x64/128x128/128x64 tiles, all trans, split-K serial, ShuffleAC/AB, sizes 136x72x96 and 1000x136x264, rounding-exact check; conv: dense 2D fwd/dgrad f16+bf16, sparse fwd/wgrad/dgrad f16+bf16 at C,K=(32,64),(64,48)). Full suite (`test_conv test_gemm test_tensorview_gpu test_tensors test_nvrtc_gemm test_nvrtc_inliner`, clean `test/build`): 46 passed, 2 skipped (AmdMfma). Nothing failed, so no WMMA layout fix was needed for the gfx11 layout. The gfx120x layout cannot run here; its code compiles for gfx1200/gfx1201 (8 `v_wmma_f32_16x16x16_{f16,bf16}` per 64x64 kernel) and is the gfx1201 validator's to run.
+
+Benchmark, 4096^3, operands uniform in [-1, 1] (and zeros for comparison), mean of 10 runs after 3 warm-up (`agent_space/bench/bench_wmma.py`, `agent_space/bench/blas_bench.cpp`):
+
+| kernel | random TFLOPS | zeros TFLOPS |
+|---|---|---|
+| hipblasGemmEx f16 NN (fp32 compute) | 73.1 | 88.6 |
+| hipblasGemmEx f16 TN | 49.0 | 57.4 |
+| hipblasGemmEx bf16 NN | 71.8 | 84.7 |
+| hipblasGemmEx bf16 TN | 50.0 | 57.3 |
+| AmdWmma f16 128x128x32 / warp 64x64, c65dcfa | 7.1 (spills 273 VGPRs at a 192 cap) | 9.4 |
+| AmdWmma bf16 same, c65dcfa | 8.8 (spills 306) | 10.0 |
+| AmdWmma f16 64x64x32 / 32x32, c65dcfa | 28.5 | 30.6 |
+| Simt f32 128x128x8, c65dcfa | 5.2 | 5.7 |
+| Simt f16 (f32 acc) 128x128x16, c65dcfa | 0.21 | 0.21 |
+| with launch bounds (e4e6dfb): AmdWmma f16 128x128x32 / 64x64 | 6.4 (spills 53 at 256) | 8.1 |
+| bf16 same | 21.5 (spills 126) | 23.1 |
+| f16 64x64x32 / 32x32 | 28.3 | 30.6 |
+| f16 128x128x32 / 64x32 | 29.9 | |
+| f16 128x128x32 / 32x64 | 30.9 | |
+| **f16 128x64x32 / 64x32** | **33.3 (46% of hipBLAS NN)** | |
+| f16 64x128x32 / 32x64 | 19.4 | |
+| bf16 128x128x32 / 64x32, 32x64 | 31.6, 31.7 | |
+| **bf16 128x64x32 / 64x32** | **34.2 (48%)** | |
+| Simt f32 | 11.3 | 12.5 |
+| Simt f16 | 0.17 | 0.16 |
+
+Cause of the 128x128 collapse: no `__launch_bounds__`, so HIP-clang assumed 1024-thread blocks and capped VGPRs at 192 (gfx1100) / 128 (gfx942) (the skill's platform-limits entry). e4e6dfb adds `__launch_bounds__(num_threads)` to the generated gemm/conv kernels on HIP only. Remaining f16-128x128/64x64 spill: the gfx11 operand layout duplicates operands across half-waves, so 64x64 warp tiles need >256 VGPRs on gfx11; f16 kernels also keep 644-728 B private segment with 0 spills (stack objects, not investigated). AmdMfma built for gfx90a/942/950 after e4e6dfb: max_flat_workgroup_size 256, 128x128 f16 kernel 136-138 VGPRs, 0 spills (above gfx942's former 128 cap, so it likely spilled before); not run here -- the gfx942 validator should re-measure the batch-4 MFMA table. Tuning guidance for spconv on gfx11: prefer 128x64x32/64x32 or 128x128x32 with 64x32/32x64 warps over 64x64 warps.
+
+### 2. gfx1250 WMMA (compile-checked; hardware run is the gfx1250 validator's)
+
+Evidence for the instructions: `__has_builtin` probes with the 10.2 compiler (`agent_space/g1250/probe.hip`): gfx1250 and gfx1250-strict have `__builtin_amdgcn_wmma_f32_16x16x32_{f16,bf16}(bool neg_a, v16 A, bool neg_b, v16 B, short c_mod, v8f C, bool reuse_a, bool reuse_b)` (assembles to `v_wmma_f32_16x16x32_{f16,bf16}`), not the 16x16x16 forms; gfx1201 has only `_w32_gfx12`, gfx1100 only `_w32`. The operand layout came from rocWMMA in the SDK (`include/rocwmma/internal/wmma_impl.hpp`, `config.hpp`): rocWMMA groups gfx1250 with the gfx12 register layout and runs its 16x16x16 shape on gfx1250 by zero-padding A/B into the 16x16x32 builtin (`concat(regsA, ARegsT{0})`), so operand elements 0-7 are exactly the gfx12 16x16x16 layout (K = 8(l/16)+i) and elements 8-15 hold K = 16+8(l/16)+i; accumulator layout = gfx12 (8 f32, row 8(l/16)+i). The public AMD ISA document for gfx1250 was not consulted (not found locally); the layout rests on rocWMMA's code.
+
+Design: gfx1250 keeps the gfx12 iterators/epilogue and issues one 16x16x32 instruction per 16-K step with operand elements 8-15 zero (same as rocWMMA's 16x16x16-on-gfx1250). Half of each instruction's K is wasted; a native 32-K step needs a warp K step of 32, which would double the gfx11 fragments shared by the same kernel (gfx11 already spills at 64x64 warps). Performance follow-up for after gfx1250 hardware validation: a separate gfx1250 kernel layout with a 32-K step. Targets: `AMD_WMMA_GFX1250 = ("gfx1250", "gfx1250-strict")` (the 10.2 clang accepts `gfx1250-strict`, macro `__gfx1250_strict__`, same instructions); `amd_target_guard` maps `-` to `_`; `CUMM_HIP_ARCH_LIST` accepts the `-strict` suffix; `hip_arch_to_cc` strips it; gfx1250 joined the `all` list.
+
+Check (`CUMM_HIP_ARCH_LIST="gfx1100;gfx1101;gfx1102;gfx1103;gfx1150;gfx1151;gfx1152;gfx1153;gfx1200;gfx1201;gfx1250;gfx1250-strict;gfx942"`, test modules 40 GEMM + 11 conv kernels): builds clean, both AmdWmma tests pass on gfx1100 from that 13-target build. Per target (`agent_space/co_extract.sh` + `llvm-objdump`): f16 64x64x32 GEMM has 8 `v_wmma_f32_16x16x16_f16` on gfx1100-1103, gfx1150-1153 (gfx115x stays in the gfx11 family), gfx1200, gfx1201; 8 `v_wmma_f32_16x16x32_f16` on gfx1250 and gfx1250-strict; none on gfx942 (after 5e7f4bc: one `s_trap`). bf16 128x64 GEMM: 16 per target, same split. bf16 conv: 8, same split. 0 VGPR spills on every target. gfx1250 and gfx1201 issue the same 24 `ds_load_b128`; gfx1250 operands get their upper halves from `v_mov_b64 ..., 0`. Selector: AmdWmma for gfx1100, gfx1151, gfx1201, gfx1250, gfx1250-strict, gfx1250:xnack-; not gfx1030, gfx942.
+
+### 3. Trap (finding 3)
+
+Measured correction to the review: the generated kernels already had `#else printf2_once(...); assert(0);`. At c65dcfa a forced AmdMfma GEMM on gfx1100 aborted with "Device-side assertion `0' failed" + HSA hardware exception + error 719 -- not silent. With `-DNDEBUG` added to the device flags (probe-only monkeypatch of `_get_hip_device_cflags`), the same launch returned normally and left the output at its fill value (all 7.0): the silent no-op is real for NDEBUG builds. 5e7f4bc adds, on HIP for kernels with a device guard only, `#elif defined(__HIP_DEVICE_COMPILE__)` + one-line comment + `__builtin_trap();` before the `#else` (`constants.add_hip_target_trap`). After: GEMM and conv (forced AmdMfma on gfx1100), with and without NDEBUG, all abort with "HSA_STATUS_ERROR_EXCEPTION: An HSAIL operation resulted in a hardware exception. code: 0x1016" and error 719 (`agent_space/trap/*.log`); the gfx1100 code object of the MFMA kernel is a single `s_trap 2`. The inner `#if` in `WarpMmaAmd` was left without a trap: it sits inside a body guarded by the same target list and cannot be reached. SIMT kernels (no device guard) and CUDA text unchanged.
+
+### 4. Runtime compilation from a runtime-only install (finding 6)
+
+Reproduced first: gfx1100 wheel (`CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx1100 pip wheel . --no-build-isolation --no-deps`) in a clean venv with only `rocm[libraries]==10.2.*` (rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0; no devel; `rocm_sdk path --root` fails) -> `AssertionError: ROCm not found, set ROCM_PATH` from `TensorViewNVRTC.__init__` -> `_get_cuda_include_lib` -> `_get_hip_include_lib` -> `_get_rocm_path`. After making the lookups tolerate no root, hipRTC failed with `'hip/hip_fp16.h' file not found`: hipRTC builds in hip_runtime.h but not hip_fp16.h/hip_bf16.h, so the review's "hipRTC carries its HIP headers" was only partly right. The `rocm-sdk-core` wheel ships `_rocm_sdk_core/include/hip/*`.
+
+Fix (aa481c8), all in the no-root branch (only a ROCm wheel can be HIP with no root): `_get_hip_include_lib` -> shim + the include dir next to the runtime's hipRTC library (`rocm_sdk.find_libraries("hiprtc")[0].parent.parent / "include"`, if it has `hip/hip_fp16.h`), lib None; `_get_hip_device_cflags` -> `["-D__HIP_PLATFORM_AMD__"]`; `get_hip_archs` -> the wheel's marker list (`CUMM_ROCM_PREBUILT_ARCHS`, new in constants.py); `_get_rocm_path` message now says compiling HIP sources needs `rocm[devel]` and hipRTC doesn't. Tests: `test_sparse_conv_nvrtc` no longer builds a prebuilt SIMT module (it fills the ConvAlgoDesp from the kernel, `_rtc_conv_desp`, asserted equal to `get_algo_name()`) and also runs the device's matrix family (f16 sparse fwd); new `test_nvrtc_matrix_instruction_gemm` (AmdMfma/AmdWmma, f16 and bf16, 3 modes); `test_nvrtc_gemm` body moved into `_run_rtc_gemm` (same cases, tolerance via `gpu_utils.rounding_atol`).
+
+Proof: the runtime-only venv was created at `$FLEET_VENV/rtvenv` (the fleet guard allows pip only under the job venv path; it is job-local), wheel installed from PyPI deps (pccm 0.4.16, ccimport 0.4.4, numpy 2.4.6, pybind11 3.1.0), tests copied to `agent_space/rt/tests` and run from there with `CUMM_HIP_ARCH_LIST` unset: `pytest -v test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc` -> 12 passed, 2 skipped (AmdMfma): 6 SIMT GEMM, AmdWmma GEMM f16 and bf16 (each in ConstantMemory/KernelAndCPU/Direct), DynamicParallism refusal, inliner, sparse conv (SIMT f32 + AmdWmma f16) in ConstantMemory and KernelAndCPU. In that venv `cumm.__file__` is the venv's site-packages, `CUMM_ROCM_PATH` None, prebuilt archs ['gfx1100'], rocm (10, 2), RTC includes = shim + `_rocm_sdk_core/include`; `get_hip_build_kwargs()` raises the new message. The host has libstdc++-13-dev (hipRTC still compiles against the system C++ headers).
+
+### 5. README
+
+AmdWmma line now lists gfx1100, gfx1101, gfx1102, gfx1103, gfx1150, gfx1151, gfx1152, gfx1153, gfx1200, gfx1201, gfx1250, gfx1250-strict with no "built, not yet run" note (13a5091); the hipRTC paragraph says a ROCm wheel compiles at run time with `rocm[libraries]` alone and building needs `rocm[devel]` (aa481c8). The AmdMfma line ("Tested on gfx942; built, not run, for gfx90a and gfx950") was left as is: the order covered WMMA only. No code comment says WMMA is untested (grep for untested/not run/unvalidated: README only).
+
+### Final measurements at aa481c8 (gfx1100)
+
+    rm -rf cumm/build test/build; CUMM_HIP_ARCH_LIST=gfx1100 python -m pytest -q test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py
+    48 passed, 4 skipped (AmdMfma x4)
+
+Each intermediate commit was tested on its own tree: e4e6dfb, 13a5091 and 5e7f4bc each 46 passed, 2 skipped. `jargon.py --port cumm` clean; `prose.py` clean on all four bodies. Integrity: `git -C projects/cumm/src status --porcelain` shows no modified tracked files.
+
+### What the review must check
+
+- The four commits c65dcfa..aa481c8 only.
+- e4e6dfb: `__launch_bounds__` on every HIP gemm/conv kernel (SIMT too); the measured mixed effect (f16 128x128/64x64 and SIMT f16 slower, bf16 128x128 and SIMT f32 faster); MFMA unmeasured on CDNA after the change. That `add_pre_attr` text is accepted by hipRTC (hipRTC tests pass).
+- 13a5091: the gfx1250 operand/accumulator layout rests on rocWMMA's padded mapping, not on the ISA document; the zero-padded 16x16x32 call (half the instruction's K unused); `gfx1250-strict` as a target (runtime gcnArchName of a strict device not observed); `all` list gains gfx1250; regex and `hip_arch_to_cc` changes.
+- 5e7f4bc: the review's "silent no-op" was true only under NDEBUG (measured); trap only where a device guard exists; no trap in `WarpMmaAmd`'s unreachable inner branch.
+- aa481c8: the no-root branch (prebuilt wheel only); include lookup via `rocm_sdk.find_libraries`, which ties runtime-only hipRTC to TheRock's wheels (an `/opt/rocm` runtime would be found by `_find_rocm_root` only if it has `include/hip/hip_runtime.h`); `get_hip_archs` ignoring `CUMM_HIP_ARCH_LIST` when no root; the conv test's Python descriptor duplicating `get_all_conv_algo_desp`; the test changes also run on CUDA (NVRTC), where the matrix cases skip.
+
+### CUDA-side changes in c65dcfa..aa481c8 (for the nvcc check on the mi355 host)
+
+No header or generated CUDA kernel text changes: launch bounds and the trap are emitted only under `CUMM_HIP_BUILD`. Python that runs on CUDA builds:
+- `cumm/gemm/constants.py`: new `add_hip_target_trap`, `add_hip_launch_bounds` (no-ops on CUDA), called from `cumm/gemm/kernel.py` (`gemm_kernel`) and `cumm/conv/kernel.py` (`conv_kernel`).
+- `cumm/gemm/algospec/core.py` (new `AMD_WMMA_GFX1250`, `amd_target_guard` `-`->`_`, selector), `cumm/gemm/wmma/amd.py` (new `WMMA_K32_GUARD`), `cumm/gemm/amd_iters.py` and `cumm/gemm/algospec/amd.py` (comments): imported on CUDA through `algospec/all.py`.
+- `cumm/common.py`: `_HIP_ALL_ARCHS`, `get_hip_archs` regex/no-root branch, `hip_arch_to_cc`, `_get_rocm_path` message, `_get_hip_device_cflags`, new `_find_hip_runtime_include`, `_get_hip_include_lib` (HIP-only functions; module-level import of `CUMM_ROCM_PREBUILT_ARCHS`). `cumm/constants.py`: new `CUMM_ROCM_PREBUILT_ARCHS` (empty on CUDA).
+- Tests that run on CUDA: `test/test_nvrtc_gemm.py` (`_run_rtc_gemm` refactor: data via `gpu_utils.gen_data`, output tensor via `tv.zeros`, tolerance via `rounding_atol`; new matrix-family test skips), `test/test_conv.py` (`test_sparse_conv_nvrtc` no longer takes `simt_lib`; descriptor from `_rtc_conv_desp`, which uses `tv.gemm.ConvAlgoDesp`, `ConvIterAlgo`, `ConvLayoutType`, `ShuffleStrideType` bindings).
+- Suggested check: rerun the 8ddf07f scripts at aa481c8 -- generated GEMM/conv kernel text byte-identical to c65dcfa, core_cc build, and an NVRTC run of `test_nvrtc_gemm.py` / `test_conv.py::test_sparse_conv_nvrtc` compile phase if a GPU is available.
+
+### Open for Jeff
+
+- Native 32-K gfx1250 kernels (performance), after the gfx1250 hardware run.
+- gfx11 tuning: 64x64 warp tiles spill on gfx11; spconv's gfx11 configurations should use 64x32/32x64 warps.
+
+## Lesson for cuda-to-rocm: hipRTC builds in hip_runtime.h but not hip_fp16.h or hip_bf16.h
+
+For platform-limits.md ("Runtime-compiled kernels"). A hipRTC compile resolves `hip_runtime.h` internally, but `#include <hip/hip_fp16.h>` and `<hip/hip_bf16.h>` need a real include directory: without one, the compile fails with "'hip/hip_fp16.h' file not found". A runtime-only install still has those headers, because the HIP runtime package ships `include/hip` (TheRock's `rocm-sdk-core` wheel puts it at `_rocm_sdk_core/include`). Find it next to the hipRTC library (`<lib dir>/../include`) and pass `-I` to hipRTC instead of requiring the development packages. Seen 2026-12, ROCm 10.2 pip SDK.
+
+## Lesson for cuda-to-rocm: gfx1250 WMMA is 16x16x32 with the gfx12 operand layout in its low half
+
+For the matrix-instruction notes. gfx1250 (and gfx1250-strict) has no 16x16x16 fp16/bf16 WMMA builtins; it has `__builtin_amdgcn_wmma_f32_16x16x32_{f16,bf16}(neg_a, A16, neg_b, B16, c_mod, C8, reuse_a, reuse_b)`. Operand elements 0-7 of lane l hold K = 8(l/16)+i, the gfx12 16x16x16 layout, and elements 8-15 hold K = 16+8(l/16)+i; the 8-float accumulator has the gfx12 layout. Code written for the gfx12 layout runs on gfx1250 by zero-filling elements 8-15 (rocWMMA does this for its 16x16x16 shape), at half the instruction's K; a native port packs two 16-K steps per instruction. Guard by target macro (`__gfx1250__`, `__gfx1250_strict__`), not `__GFX12__`. Seen 2026-12, ROCm 10.2.
