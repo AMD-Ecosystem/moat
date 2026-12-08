@@ -718,3 +718,80 @@ In this job, `git push origin <port branch>` from the fork clone was refused by 
 
 ### Stage and what is next (session 5)
 Stage stays `porting`, lock held by linux-gfx942 (this job stops at the end of the session; the next linux-gfx942 porter resumes with `set-state warp-1.16 linux-gfx942 porting`). Head `474f3107` (no fork push this session). Done: F2 (plan corrected); the CPU-only comparison with pristine `release-1.16` (no port failure; one port skip too wide, fixed in the unpushed `9efbb855`); the two-GPU session on gfx942 (every listed file passes, P2P tests checked with the IOMMU check forced); the Linux release wheel with the corrected command (RUNPATH `$ORIGIN`, no build path, version label correct; its full suite clean except the #16355 intermittent and two Pillow-less examples, all passing on rerun). Next, in order: (1) push `9efbb855` (diff above; branch `cluster-aot-skip` in this job's clone, which does not survive the job) from a session that may push, then `advance-head`; (2) jeff's call on F4; (3) still open from session 4: gfx1201 after its cards are reset (installed-wheel suite, two-GPU session without peer access, `474f3107`'s new tests), Phase 5 Windows, Phase 6 release wheels from the final head on each platform, and a CUDA GPU run of `test_tile_matmul_strides.py`. Validators on gfx942 should still expect the two known intermittents (radix sort over a partial bit range under load, the #16355 pool-off async copy) and rerun them alone.
+
+## Check 2 on linux-gfx1100 (2026-12-08): installed wheel and two GPUs
+
+Requested by jeff Daily. A check, not a porter round: no lock taken, no stage change, no `set-state`, no `port-lock`, nothing pushed to the fork (clone push URL set to `DISABLED`). Two AMD Radeon Pro W7800 48GB (gfx1100, wave32), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept: HIP index 0 is `43:00.0` (amd-smi GPU 2, KFD gpu_id 45614), HIP index 1 is `46:00.0` (amd-smi GPU 3, gpu_id 57837). Before the first run all four GPUs on the host were idle (`amd-smi process` empty, `GFX_ACTIVITY` 0 %, no KFD queue on any gpu_id, load average 0.7, no other fleet job). `ulimit -c 0` and a `timeout` on every GPU process; `amd-smi process` and the KFD queues logged before and after every run. No build ran beside a suite: the release build finished before the first GPU run.
+
+**Verdict at `474f3107`: the installed release wheel passes the full default suite (8430 tests, OK), the tile tests and `test_tile_matmul_strides.py`; session 4's new test compiles to WMMA here; every multi-device file passes with both GPUs visible. No card stopped completing work at any point (no F3 here).** With upstream's IOMMU check forced open, one test fails (session 5's F4, now seen on wave32 too), and `test_async` grows about 2200 peer-copy cases that error on known HIP limits (F5 below).
+
+### Environment and wheel build
+- `"$FLEET_VENV/bin/python" -m pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1100]==10.2.0" usd-core build` (pip warned only about the stale 10.1.0 `rocm-sdk-device-*` packages), `rocm-sdk init`, `rocm-sdk version` 10.2.0 (HIP 7.17). No torch.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.16.1.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.16/src` at `474f3107`, `git lfs pull` and `git lfs fsck` OK, LFS `pre-push` removed, `protect-fork warp-1.16`. Integrity: `git status --porcelain --untracked-files=no` empty before and after.
+- Release build (`agent_space/relbuild.sh` under `utils/timeit.sh warp-1.16 compile`, 1043 s), plan Phase 6 plus `--no-rocm-rpath`:
+```bash
+python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" -j 32 --no-rocm-rpath
+python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64
+```
+  26 targets (the SDK's 25 plus `gfx1250-strict`), .cu phase 1035.6 s with 16 workers, "Warp build succeeded", 540 `warning:` lines (clang's `hipError_t` `nodiscard`, as on gfx1201 and gfx942).
+- **`warp_lang-1.16.1+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 41,839,750 bytes, sha256 `af67f4f0f42065c3194ca4606c6d8c03d655a94f5dd58c6a0334eeba5792f097`**, 582 files. Evidence for this check, not a release file. METADATA `Version: 1.16.1+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`, no CUDA classifier; no `cuda-LICENSE`/libmathdx licence; packaged marker `warp/bin/warp.so.rocm` = `b'\n10.2.0\n'`; no member name contains the build path, and `strings warp.so | grep fleet/jobs` finds nothing.
+- `readelf -d warp/bin/warp.so` (build and installed copy): NEEDED `libamdhip64.so.7`, `libhiprtc.so.7`, `libm.so.6`, `libc.so.6`, `ld-linux-x86-64.so.2`; **RUNPATH `[$ORIGIN]` only**. `warp.so` 18,058,232 bytes, sha256 `ed0f71d04ab596b9d4ba751c4c60334c7a5143f7862acfadad7e0eb29b88cd26` in the build and installed. (The gfx942 wheel of session 5 differs in size and hash; both are from `474f3107` on different hosts, and neither build is bit-reproducible across hosts as built.)
+- **Where the wheel was installed (deviation from the request).** A fresh venv `<job>/venv-wheel` was created and given `rocm[libraries,device-gfx1100]==10.2.0`, `numpy==1.26.4` and `usd-core`, but the fleet guard then refused `pip install <wheel>` into it: it allows pip only into `$FLEET_VENV`. I did not route around it. The wheel was installed with `"$FLEET_VENV/bin/pip" install <wheel>` into the job venv instead: `warp-lang 1.16.1+rocm10.2.amd0`, a regular (non-editable) install in `site-packages/warp`. That venv also carries `rocm-sdk-devel`, so it is not the libraries-only environment a user gets. Every run used cwd `agent_space/run`, `python` from that venv, a fresh `WARP_CACHE_PATH`, and `PYTHONPATH` set only to `agent_space/site`, which holds one `sitecustomize.py` that calls `prctl(PR_SET_PTRACER, ANY)` so py-spy could attach on a stall (`kernel.yama.ptrace_scope` is 1). `LD_DEBUG=libs` shows `libamdhip64.so.7` and `libhiprtc.so.7` loaded from `_rocm_sdk_core/lib` (the runtime package, not devel). The tracebacks name `.../venv/lib/python3.11/site-packages/warp/tests/...`, so the tests ran from the installed wheel.
+- **`wp.__version__`:** from `/tmp`, `python -I -c 'import warp, warp.config as c; print(warp.__version__, c.version)'` prints `1.16.1+rocm10.2.amd0 1.16.1+rocm10.2.amd0`. Banner: `Warp 1.16.1+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / both W7800 `(45 GiB, gfx1100, mempool enabled)` / `CUDA peer access: Supported fully (all-directional)`; `wp.is_peer_access_supported` and `wp.is_mempool_access_supported("cuda:0", "cuda:1")` both True.
+- Runs: `agent_space/run.sh <label> <timeout> <python args>` under `utils/timeit.sh warp-1.16 test`. It includes a stall monitor: if the log stops growing for 300 s, it saves `py-spy dump` (Python and `--native`) of every process plus the KFD queue state and `GFX_ACTIVITY`. It never fired.
+
+### Results from the installed wheel (HIP index 0, one GPU)
+
+| run | result |
+|---|---|
+| `-m warp.tests -s autodetect --maxjobs 8 --junit-report-xml full.xml` | **Ran 8430 tests in 824.2 s, OK (skipped=130)** |
+| `-m warp.tests -s autodetect -p "test_tile*.py" --maxjobs 16` | **Ran 757 tests in 226.9 s, OK (skipped=13)** |
+| `-m warp.tests -s autodetect -p test_tile_matmul_strides.py` | **Ran 12 tests in 13.6 s, OK** |
+
+- 8430 = the 8426 of the first gfx1100 check plus `474f3107`'s four `test_tile_matmul_strided_view_mma_{fp16,fp32}_{cpu,cuda_0}`, which pass. Skips 130, the same count as the first check. The junit XML shows 8300 pass, 0 fail.
+- `Warp CUDA error` lines in the full suite: 13, the expected set (7 x 906 legacy-stream capture refusals, 3 x 719 and 2 x `1: invalid argument` from `wp_cuda_launch_kernel`, 1 x `2: out of memory` from `alloc_cache_alloc`), the same as every platform since session 3. None in the tile and strides runs.
+- Tile skips: 8 + 1 MathDx and the four 64 KiB shared-memory tests, as before.
+- **WMMA:** `agent_space/run/isa.py` runs the SDK's `llvm-objdump -d --mcpu=gfx1100` on each cached `.hsaco` of the strides run and counts matrix instructions per kernel symbol. `tile_matmul_strided_view_mma_kernel`'s fp16 overload (`array_t<wp::float16>`): **`v_wmma_f32_16x16x16_f16` x4 forward, x12 backward**, the same as the first check's probe at `block_dim` 64. Its fp32 overload: none (gfx11 has no fp32 WMMA, so fp32 takes the scalar path on wave32; MFMA covers fp32 on gfx942). The four older kernels (`tile_matmul_strided_view_kernel`, its fp16 variant, the broadcast kernel): none, which confirms F1's premise on gfx1100 as well. So the new test reaches the matrix-instruction path on wave32 for fp16.
+
+### Two-GPU session (both W7800 visible, installed wheel)
+Default test mode `unique_or_2x` adds `cuda:1` when the GPUs share one arch. One run per file (Warp's runner takes one `-p` glob): `-m warp.tests -s autodetect -p <file>.py --maxjobs 8 --junit-report-xml <xml>`.
+
+| file | result |
+|---|---|
+| test_peer.py | Ran 5, OK (skipped=1) |
+| test_mempool.py | Ran 12, OK (skipped=2) |
+| test_multigpu.py | Ran 5, OK (skipped=2) |
+| test_streams.py | Ran 56, OK (skipped=4) |
+| test_graph.py | Ran 78, OK (skipped=13) |
+| test_hip_alloc_cache.py | Ran 22, OK (skipped=2) |
+| test_async.py | Ran 3533, OK |
+| test_ipc.py | Ran 8, OK |
+| test_allocator.py | Ran 25, OK (skipped=2) |
+| test_sparse.py | Ran 89, OK (skipped=1) |
+| test_unified_memory.py | Ran 54, OK (skipped=12) |
+| test_array_fill_capture.py | Ran 8, OK |
+| test_capture_mode.py | Ran 6, OK |
+| test_pinned.py | Ran 2, OK |
+| test_devices.py | Ran 20, OK |
+
+- 3923 tests in all: 3884 pass, 39 skip, 0 fail. 140 are `cuda_1` variants (128 pass, 12 skip). The counts and skips per file match session 5's gfx942 table wherever both ran.
+- Skips by reason: 13 "Peer-to-Peer transfers not supported" (2 multigpu, 2 graph, 2 streams, 7 unified_memory: upstream's IOMMU check, below); recorded HIP-limit port skips: "HIP cannot instantiate a graph captured on a device other than 0 that copies between pinned host memory..." (graph 1, sparse 1), "HIP cannot revoke memory pool peer access" (mempool 1, unified_memory 1), "HIP maps stream priorities to normal priority" (streams 2); the opt-in alloc-cache OOM fill (2); "Requires devices without peer/mempool access support" (2, correct for this pair); graph: conditional nodes 2, flaky memory measurement 2, CPU-only pairs 6; unified_memory: 4 "cuda:N cannot access CPU memory"; allocator: rmm and torch not installed.
+- `Warp CUDA error` lines: 14 x 906 (expected capture refusals, both devices), 2 x `2: out of memory` (alloc-cache OOM test on each device), 1 x 900 from `wp_cuda_context_synchronize` (`test_synchronize_during_capture_cuda_1`, which passes; session 5 explains it).
+- **IOMMU and the P2P skips.** This host boots with `amd_iommu=pt` and both cards are in `identity` IOMMU groups (passthrough), but `/sys/kernel/iommu_groups` has 86 entries, so upstream's `check_p2p()` returns False. As in session 5, `agent_space/run/p2p_forced.py` sets `warp._src.utils.check_p2p = lambda: True` before the test modules import it and runs them in one `unittest` process (the tree is not modified).
+  - The 13 P2P-gated tests (`-k` by name over test_multigpu, test_streams, test_graph, test_unified_memory): **Ran 13, FAILED (failures=1, skipped=7)**. Pass: `test_multigpu_pingpong`, `test_multigpu_pingpong_streams`, `test_graph_launch_array_access_mode_checked_peer_access_cuda_capture`, `test_unified_memory_managed_array_cross_device_graph_capture_cuda_0` and `_cuda_1`. Skip on recorded HIP limits: `test_stream_arg_graph_mgpu` and `test_stream_scope_graph_mgpu` (multi-device graph), the mempool-access graph test and four unified_memory verify tests (revoke). Fail: `test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer`, `AssertionError: <MemoryKind.CUDA_DEVICE: 3> is not <MemoryKind.CUDA_MEMPOOL: 4>`, the same alone with `WARP_ENABLE_HIP_ALLOC_CACHE=1` and `=0`. This is session 5's F4, now on wave32. My ctypes probe (`agent_space/run/mempool_attr.py`, the venv's 10.2 `libamdhip64.so.7`, gfx1100) agrees: `hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE)` returns 801 `hipErrorNotSupported` for `hipMallocAsync`, `hipMallocFromPoolAsync` and `hipMalloc` pointers, at offset 0 and 64, while `MEMORY_TYPE` returns 2. In plain HIP the failed query also leaves 801 as the last error (`hipPeekAtLastError` and `hipGetLastError` both return 801). In Warp, session 5 notes the driver wrappers clear it. Consistent with that, `agent_space/run/stale_kind.py` reads `.memory_kind` of a pointer-wrapped array (the native query) and then runs `radix_sort_pairs` and `array_scan`: both correct.
+  - `test_async.py` with the check forced (whole module, one process): **Ran 6317 tests in 106.6 s, FAILED (errors=2216)**, no failures; see F5.
+
+### F5 for the next porter round: test_async's peer-copy cases have no HIP-limit skips
+`test_async.py` generates its `p2p` transfer cases only when `check_p2p()` is True (`test_async.py:519`). Every AMD host so far has IOMMU entries in sysfs (gfx942, gfx1100), or no peer access at all (gfx1201), so no run has generated them. Forced open on this pair, they add 2784 cases (6317 against 3533), and 2216 error:
+- 2090 `RuntimeError: Failed to disable memory pool access from device cuda:N to device cuda:M`. The native line is `Warp CUDA error 101: invalid device ordinal (in function wp_cuda_set_mempool_access_enabled, warp/native/warp.cu:3730)`. This is HIP's non-revocable pool access, which the port already skips elsewhere under `MEMPOOL_ACCESS_NOT_REVOCABLE`. Alone, `test_copy_s2s_p2p_SrcPoolOn_DstPoolOn_Stream1_NoGrad_NoGraph_AccessSrcDst` errors the same way.
+- 111 `Graph creation error: Warp CUDA error 801: operation not supported (in function wp_cuda_graph_create_exec, warp/native/warp.cu:4244)`, which is the multi-device graph limit (`MULTI_DEVICE_GRAPH_UNSUPPORTED`).
+- 16 `Warp copy error: Warp CUDA error 101: invalid device ordinal (in function wp_array_copy_device)`, all same-device `d2d ... NoStream ... Graph_AccessBoth` cases. These pass in the normal run, and two of them pass alone with the check forced (`-k test_copy_i2i_d2d_SrcPoolOff_DstPoolOff_NoStream_NoGrad_Graph_AccessBoth -k test_copy_s2s_d2d_SrcPoolOff_DstPoolOff_NoStream_Grad_Graph_AccessBoth`: Ran 2, OK). So they are state left by earlier failed peer cases in the single process, not a d2d defect.
+- No case produced wrong data; about 568 peer cases passed.
+
+So on an AMD host whose sysfs has no IOMMU entries (IOMMU disabled), the default suite would show about 2200 `test_async` errors. They come from known HIP limits the port already names elsewhere, not from new defects. Suggested change: apply the port's `MEMPOOL_ACCESS_NOT_REVOCABLE` and `MULTI_DEVICE_GRAPH_UNSUPPORTED` conditions to the generated `p2p` cases that disable access or use graphs, the way test_unified_memory and test_streams already do, and recheck with `check_p2p` forced. Whether to do that or leave upstream's IOMMU check hiding them is the porter's call, together with jeff's ruling on F4.
+
+### Processes and leftovers
+No stall, no hung process, nothing killed. After the session both cards complete a 4 MiB copy-and-compare in a fresh process, `amd-smi process` shows nothing, and no KFD queue is held. Logs and junit XMLs stay in `agent_space/logs` (`relbuild`, `full`, `tile`, `strides`, `strides-isa.txt`, `mg-*`, `p2p-*`, `mempool_attr`, `stale_kind`). The wheel is at `<job>/wheel/`. The unused `venv-wheel` and the job venv's `warp-lang` install stay in the job directory. The strides kernel cache was removed after the ISA count.
+
+### What this covers and what is still owed on wave32
+Covered on gfx1100 at `474f3107`: the installed-wheel full suite, tile tests and the new matrix-core test (WMMA confirmed), and the two-GPU session with peer and mempool access supported. Still owed: a validator run at the final head (this is a check), the debug-mode tile run from the wheel (the first check ran it from source at `4b8b464d`), and everything still listed for gfx1201.
