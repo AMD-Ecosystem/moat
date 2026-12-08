@@ -1021,3 +1021,5 @@ For jeff (not defects in this commit):
 - Still open: `tools/` inside `data/rocm-licenses/therock-9a27442c51d1/` (stage the eight folders or move `tools/` out on main), the container script's `-DPSZ_HIP_EXTRA_LICENSE_DIR=<dir>`, and `2771f97`'s Test Plan (rewriting it touches the published release branch).
 
 Filed 2026-12-07 for the license-texts ruling: https://github.com/ROCm/TheRock/issues/10555 (jeff approved the draft; packaging facts only, the LGPL source question is for the open-source office separately). When the wheels ship the texts, the archive packaging prefers the SDK copies by itself.
+
+Open-source office, 2026-12-07 (answer to the LGPL follow-up on elfutils and numactl): the corresponding-source concern was "too paranoid"; getting TheRock to include the licenses is the right thing. The archive ships the texts from data/rocm-licenses as built; no source archive or written offer is needed. License questions for this archive are closed.
