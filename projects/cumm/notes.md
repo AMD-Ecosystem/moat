@@ -1814,3 +1814,7 @@ index 33af388..7fe7cc8 100644
 -- 
 2.56.0
 ````
+
+## Records 2026-12-08: round 8 reopened for Jeff's rulings (no review held)
+
+Porter round 8 stopped at `ported` (62a777d) with two more items Jeff ruled for the same round still to land: Decision 5 (cutest_nvrtc_std: the hipRTC path gets device-callable standard-library code, patch 887a68f in "Porter round 8" turn 2) and Decision 6 (spconv question 1: `NumericConverter<int8_t, half_t>` on the HIP host pass and the missing cuBLASLt names in the hipBLASLt shim). No review was run; `ported -> reviewing -> changes-requested` was recorded only to reach `porting`, the one route the state table allows, so the same round can finish. The review of 3d37de3..<round 8 tip> happens once, after all three items.
