@@ -906,6 +906,23 @@ The same command as the 2026-12-05 gfx1100 validation (`ROCM_HOME=<job venv>/_ro
 ### Full test suite at `0847f0d1b` versus the 2026-12-05 run at `5555733b0`, gfx1100
 
 The same 53 targets, one at a time, one tree only (the `5555733b0` and `v14.2.0` junit files from the 2026-12-05 job were still on this host, so the comparison is per test id):
+## Validation 2026-12-08 (linux-gfx942, validator)
+
+Host: MI300X partition (gfx942, wave64, 24 GB VRAM), `HIP_VISIBLE_DEVICES=7` pinned by the dispatcher, Ubuntu 24.04 (glibc 2.39). ROCm: TheRock 10.2.0 Python packages installed into the job venv with `$FLEET_VENV/bin/pip install "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx942==10.2.0" numpy==2.0.2 Cython==3.2.4 scipy==1.17.1 pytest-timeout==2.4.0 setuptools==84.2.1 --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then `rocm-sdk init` (HIP 7.17.26434); Python 3.11.17, pytest 7.3.2, pytest-xdist 3.3.1, hypothesis 6.56.4. Fork: fresh `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git` into `projects/cupy-14.2/src`, at **`0847f0d1b`** (submodule pins identical to the tag). `classify 5555733b0 0847f0d1b`: `mixed`, so a full run.
+
+### Development build
+
+```bash
+export ROCM_HOME=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel PATH=$FLEET_VENV/bin:$ROCM_HOME/bin:$PATH
+export CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=64
+utils/timeit.sh cupy-14.2 compile -- bash -c "cd <tree> && python setup.py build_ext --inplace -v"
+```
+
+EXIT 0. `cupy/.data/` gets `_rocm_sdk.json` (`{"version": "10.2.0"}`) and `rocm/{hipcub,rocprim,rocthrust}` (the bundled headers of `cd29672b5`).
+
+### Full test suite at 0847f0d1b versus the 5555733b0 validation (gfx942)
+
+The same 53 targets, each its own pytest process, one at a time with nothing else on the GPU (the 25-target wheel below built on the CPU at the same time):
 
 ```bash
 ulimit -c 0
@@ -958,3 +975,51 @@ New venv (`uv venv --seed -p /usr/bin/python3.12`, CPython 3.12.3, real pip) und
 - Integrity: `git -C projects/cupy-14.2/src status --porcelain` shows only untracked build output at `0847f0d1b`.
 
 Verdict for linux-gfx1100 (wave32): **pass** at `0847f0d1b`. The suite's failure set is the same as at `5555733b0`, and the test wheel works in a venv with no devel package.
+cd <tree> && timeout --signal INT --kill-after 60 7200 python -m pytest -n 12 -rfEX --timeout 600 -p no:cacheprovider -q --junitxml=<out>.xml <target>
+```
+
+One record per test id (worst outcome), from junit:
+
+| tree | ids | passed | failed | error | skipped | xfail | wall (sum) |
+|---|---|---|---|---|---|---|---|
+| release 5555733b0 (Validation 2026-12-05) | 108618 | 96055 | 204 | 1 | 7617 | 4741 | |
+| release 0847f0d1b (this run) | 108618 | 96060 | 204 | 1 | 7612 | 4741 | 4804 s |
+
+- Same id set. Failures by target: interpolate 141, sparse 40, special 9, linalg 4 (`TestSVD` rank3/rank4 loop), core 2 (`test_pow_python_scalar_fastpath[3|3.0]`), sorting 2 (`test_argmax/argmin_int32_overflow`, OOM), math 2, and one each in binary (`test_bitwise_count`), cuda (`test_pointer_get_memory_type`), random (`TestRandomState::test_methods`) and testing (`TestPackageRequirements::test_installed`), plus the same collection error (`TestCubHistogram`). All are in the 5555733b0 identical set except one.
+- The 5555733b0 set's statistics failure does not fail here (statistics_tests: only the collection error).
+- One id differs: `math_tests/test_arithmetic.py::TestUfuncSlow::test_casting_out[unsafe]` failed with `Timeout (>600.0s)`, next to the known 600 s timeout of `test_casting_dtype_unsafe_ignore_warnings`. It is compile-bound, and it is not a regression: run serially with a cold `CUPY_CACHE_DIR`, nothing else on the GPU, `--timeout 1200`, it passes on **0847f0d1b in 533 s** and on a fresh build of **5555733b0 in 524 s** (same command, built here with the same recipe). Both TestUfuncSlow tests also pass on 0847f0d1b in a rerun of the class with `-n 12` (348 s and 32 s, warm cache). It sits close to the 600 s limit on either tree with a cold cache, and in the suite it ran while the wheel build loaded the CPU. Not a finding.
+- **No new failure against the 5555733b0 validation.** Verdict for the suite: same set or better.
+
+### Test wheel with the release-tools patch (not a release asset)
+
+The patch block of `notes-release-tools.md` (lines 47-471) applied with `git apply` to a fresh `git clone -b v14.2.0 https://github.com/cupy/cupy-release-tools.git` (`61a014b`) cleanly. Source: a second fresh recursive clone of `release/14.2.0.amd0` at `0847f0d1b` (stayed clean). Build venv: `uv venv --seed -p /usr/bin/python3.12` (CPython 3.12.3) with `requirements.cupy-build.txt` (numpy 2.0.2, Cython 3.2.4), setuptools 84.2.1, build, wheel, tomli, tomli_w. All 25 Linux targets (`dist_amdgpu_targets` of the 10.2.0 devel package):
+
+```bash
+export ROCM_SDK_ROOT=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel HCC_AMDGPU_TARGET=<the 25 targets in notes-release-tools.md> CUPY_NUM_BUILD_JOBS=64
+utils/timeit.sh cupy-14.2 compile -- <b312>/bin/python native_build.py --cuda rocm-sdk --python 3.12 --python-exe <b312>/bin/python --source <clone> --output <dir>
+```
+
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl`, 56660155 bytes, sha256 `b65c2b25b5bbd38bad14457425309865cbdb38753b5d52587a0232c3ab6c7812`, about 62 min (CPU shared with the suite and other jobs). Built on Ubuntu 24.04, so the manylinux tag is not honest; release wheels come from the manylinux_2_28 container.
+- METADATA `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.amd0`, `Requires-Dist: numpy<2.6,>=2.0`, **`Requires-Dist: rocm[libraries]<10.3,>=10.2`** (no devel, no device). 3748 files; `cupy/.data/` has `_rocm_sdk.json`, `_wheel.json`, `rocm/{hipcub,rocprim,rocthrust}/include` and `hipcub/LICENSE.txt`, `rocprim/LICENSE.md`, `rocthrust/LICENSE` (installed: 1313 files, 16 MB). No ROCm library inside; `cub.so`/`thrust.so` DT_NEEDED only `libamdhip64.so.7` plus the C/C++ runtime, `core.so` `librocfft.so.0`, no RPATH/RUNPATH. Against the 5555733b0 Ubuntu-built 25-target wheels (54.07 MB with a non-`-g` Python) it is 2.6 MB larger, the header payload the porter estimated.
+
+### Clean venv with only the wheel, `rocm[libraries]` and `rocm[device-gfx942]` (`ulimit -c 0`)
+
+New venv (`uv venv --seed -p /usr/bin/python3.12`, CPython 3.12.3, real pip), every command under `env -i HOME=$HOME PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=7`, `python -I`, cwd `/tmp`, no `ROCM_HOME`/`LD_LIBRARY_PATH`/`PYTHONPATH`, venv not activated:
+
+```bash
+<venv>/bin/python -I -m pip install <wheel> "rocm[libraries]==10.2.*" "rocm[device-gfx942]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+```
+
+- Install 25 s: `cupy-rocm-10-2 14.2.0+rocm10.2.amd0`, `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx942` 10.2.0, numpy 2.5.5; no gfx1010 package. **`rocm-sdk-devel` is absent**: `pip show rocm-sdk-devel` -> `WARNING: Package(s) not found: rocm-sdk-devel`; no `*devel*` in site-packages; `rocm-sdk path --root` -> `ERROR: rocm_sdk_devel module for the ROCm SDK development package is not installed`. site-packages 6.2 GB.
+- `show_config()`: CuPy 14.2.0+rocm10.2.amd0, CUDA Root and HIPCC in the venv's `_rocm_sdk_core`, runtime 71726434, CUB build 400700, NCCL 23203, AMD Instinct MI300X.
+- Smoke (`smoke.py` from "Porter 2026-12-07, round 4", unchanged): **SMOKE OK**; its assertion that every hip/roc library maps from inside the venv holds. `/proc/self/maps`: libamdhip64, libhiprtc, libamd_comgr, libhsa-runtime64, libroctracer64, libroctx64 and rocm_sysdeps from `_rocm_sdk_core/lib`; hipblas, hipblaslt, hipfft, hiprand, hipsparse, rccl, rocblas, rocfft, rocrand, rocsolver, rocsparse from `_rocm_sdk_libraries/lib`.
+- `CUPY_ACCELERATORS=cub` (`cub_check.py` as described in round 4: CUB accelerator active, `_get_cub_path()` = `<ROCm>`, float64/float32/int64 sums of 1000003 elements, axis sum/max and min of 513x1031, a `cupyx.jit.cub` `BlockReduce[float32, 256]` kernel over 32x256): **CUB OK**. With the fork's `tests/` and `pyproject.toml` copied outside any tree, `CUPY_ACCELERATORS=cub GPU_MAX_HW_QUEUES=1 CUPY_TEST_GPU_LIMIT=1 pytest -n 8 --timeout 600 tests/cupy_tests/core_tests/test_cub_reduction.py tests/cupyx_tests/jit_tests`: **164 passed, 20 skipped, 19 xfailed, 0 failed** (round 4's single failure, the two-GPU `test_device_cache`, is skipped here by `CUPY_TEST_GPU_LIMIT=1`).
+- cupy-release-tools `release-tests` (pytest 7.3.2, pytest-xdist, pytest-timeout, hypothesis 6.56.4, scipy 1.17.1, mpmath added afterwards; still no devel), from the patched clone: **common 8 passed, sparse 1 passed, nccl 1 passed**. `pkg_wheel` 2 failed (`KeyError` on `nccl`/`cutensor`: the CUDA wheels' preload config, not applicable to ROCm wheels, as recorded before).
+
+### Other gates
+
+- CUDA compile gate: already recorded at `0847f0d1b` ("CUDA no-regression compile at `0847f0d1b`", porter round 4); not repeated.
+- `python3 utils/jargon.py --port cupy-14.2`: clean. Docs: `docs/source/install.rst` installs the wheel with `rocm[device-<gfx>]` and no devel, matching what was tested.
+- Integrity: `git -C projects/cupy-14.2/src status --porcelain --untracked-files=no` empty at `0847f0d1b`.
+
+Verdict for linux-gfx942 (wave64): **pass** at `0847f0d1b`. The suite has the 5555733b0 failure set or better (the one differing id is a cold-cache timeout that 5555733b0 shares). The wheel works without devel: the smoke test, the CUB reductions and upstream's release-tests pass.

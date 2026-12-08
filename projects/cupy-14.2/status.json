@@ -8,7 +8,7 @@
   "ext_type": "setuptools-cuda",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-08T01:41:32Z",
+  "updated_at": "2026-12-08T02:04:40Z",
   "head_sha": "0847f0d1b206c6c21674305ca027ff6a2f84f32b",
   "depends_on": [],
   "waivers": {},
@@ -36,30 +36,6 @@
       },
       "last_agent": "intake"
     },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "5555733b06ee102bfeb2779ecc54435b80827dce",
-      "failed_sha": null,
-      "started_at": "2026-12-04T23:40:50Z",
-      "completed_at": "2026-12-05T09:51:00Z",
-      "updated_at": "2026-12-07T23:34:38Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer",
-      "state": "completed"
-    },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
@@ -81,6 +57,33 @@
         "first_session_at": null,
         "last_session_at": null
       },
+      "state": "completed",
+      "validated_prior": [
+        "5555733b06ee102bfeb2779ecc54435b80827dce"
+      ]
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "0847f0d1b206c6c21674305ca027ff6a2f84f32b",
+      "failed_sha": null,
+      "started_at": "2026-12-04T23:40:50Z",
+      "completed_at": "2026-12-08T02:04:39Z",
+      "updated_at": "2026-12-08T02:04:39Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
         "5555733b06ee102bfeb2779ecc54435b80827dce"
@@ -139,6 +142,5 @@
     "since": "2026-12-07T23:29:12Z",
     "at": "2026-12-07T23:34:38Z"
   },
-  "porting": null,
   "reviewed_sha": "0847f0d1b206c6c21674305ca027ff6a2f84f32b"
 }

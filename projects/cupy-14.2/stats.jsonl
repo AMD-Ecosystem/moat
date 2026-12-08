@@ -53,3 +53,8 @@
 {"kind":"phase","ts":"2026-12-08T00:20:14Z","phase":"compile","seconds":225.226,"exit":0,"cmd":"bash agent_space/wheel/wheel.sh"}
 {"kind":"phase","ts":"2026-12-08T01:37:14Z","phase":"test","seconds":5546.133,"exit":0,"cmd":"bash agent_space/suite3.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-155739-val2-cupy-14-2/moat/projects/cupy-14.2/src /var/lib/jenkins/fleet/jobs/rx7900-20261207-155739-val2-cupy-14-2/moat/agent_space/t-rel0847 6"}
 {"kind":"session","ts":"2026-12-08T01:41:37Z","epoch":1796694097.214521,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-07T23:59:19Z","epoch":1796687959.514781,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-08T00:04:28Z","phase":"compile","seconds":220.633,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300c-20261207-155736-val2-cupy-14-2/moat/projects/cupy-14.2/src && python setup.py build_ext --inplace -v"}
+{"kind":"phase","ts":"2026-12-08T01:06:41Z","phase":"compile","seconds":3661.121,"exit":0,"cmd":"agent_space/wheel.sh"}
+{"kind":"phase","ts":"2026-12-08T01:24:48Z","phase":"test","seconds":4804.163,"exit":0,"cmd":"agent_space/suite.sh"}
+{"kind":"session","ts":"2026-12-08T02:04:40Z","epoch":1796695480.128115,"event":"end","platform":"linux-gfx942"}
