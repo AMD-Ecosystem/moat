@@ -606,3 +606,7 @@ Jeff ruled (a): a device trap only. In each matrix-instruction family's mismatch
 ## Ruling 2026-12-07: runtime compilation from an installed wheel (review question 5)
 
 Jeff ruled (a): fix it in code, so that a `cumm-rocm102` wheel installed with only the ROCm runtime packages can compile kernels at run time through hipRTC, without `rocm[devel]`. The reviewer traced the failure to an arch-list lookup this path does not use; hipRTC supplies its own HIP headers. Prove it from a clean venv that has only the runtime packages.
+
+## Ruling 2026-12-07: WMMA covers every RDNA target and is validated, not footnoted (review question 4)
+
+Jeff ruled: WMMA is part of cumm for gfx11 and gfx12, including gfx115x and gfx1250, so each of those targets needs validation on hardware. A README or release note is not a substitute. gfx1250 therefore needs its own WMMA kernels (its WMMA instructions differ from gfx11/gfx120x), not an exclusion. Validation order: gfx1100 (rx7900) and gfx1201 first, then gfx1250 (the shared mi450 host, when free), and gfx1151 on the Windows laptop last, per the laptop rule.
