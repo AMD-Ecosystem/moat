@@ -739,5 +739,6 @@ Code objects of the JIT core_cc: every `.cu.o` under an `AmdMfma_*` or `SimtDP4A
 - `git -C projects/spconv/src status --porcelain` is empty at a91b921. The JIT build rewrote the tracked stub `spconv/core_cc/csrc/sparse/convops/__init__.pyi` (7 deletions, the known generated-stub behavior); it was restored with `git checkout`. deps-cumm and the wheel clone are clean.
 - `jargon.py --port spconv` clean.
 - Docs: the ROCm build is in README.md "Build for AMD GPUs (ROCm)" and `example/libspconv/README.md`. Both match what ran here.
-- **CUDA gate: not run by this job.** The nvcc re-check at a91b921 belongs to job `mi355-20261208-053308-nvcc2-spconv-prompt`, which was still running on this host during this validation. It records its own section.
+- **CUDA gate: not run by this job.** The nvcc re-check at a91b921 belonged to job `mi355-20261208-053308-nvcc2-spconv-prompt` on this host. It finished during this validation and recorded a pass at a91b921 in "CUDA 12.8 compile check at a91b921" above.
+- The first push of this record was refused by the pre-push `gh-guard` gate (`gh` resolved to `/usr/bin/gh`), because this job's clean PATH had left out `~/.local/bin`, where the guard's launcher lives. It was re-pushed through `commit-project` with `~/.local/bin` first on PATH.
 - Disk: 2.1 TB free of 3.5 TB before and after.
