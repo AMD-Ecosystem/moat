@@ -7,7 +7,7 @@
   "priority": 6.119,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-05T00:07:31Z",
+  "updated_at": "2026-12-08T00:41:35Z",
   "head_sha": "f5b1b521a111d08037e7a23a760c124c7ae482dd",
   "pr_url": "https://github.com/CVCUDA/CV-CUDA/pull/293",
   "pr_number": 293,
@@ -230,7 +230,7 @@
   "fix": {
     "branch": "moat-fix-293",
     "base_sha": "310dd19d21880f518adbd5181a12725528a4eb9b",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/CV-CUDA/pull/2",
     "opened_at": "2026-12-04T18:01:23Z"
   },
   "porting_released": {
