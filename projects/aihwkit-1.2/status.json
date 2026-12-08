@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-08T21:25:37Z",
-  "head_sha": "10b70b155a13ba51b16995da80178f82a5210147",
+  "updated_at": "2026-12-08T21:58:22Z",
+  "head_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
   "depends_on": [],
   "waivers": {},
   "platforms": {
@@ -62,11 +62,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "10b70b155a13ba51b16995da80178f82a5210147",
+      "validated_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-08T02:27:37Z",
-      "updated_at": "2026-12-08T21:20:13Z",
+      "updated_at": "2026-12-08T21:58:22Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -84,25 +84,25 @@
       "validated_prior": [
         "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
         "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
-        "8d33e4469f489d45b1ca03eccd9f4f6365e96de9"
+        "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+        "10b70b155a13ba51b16995da80178f82a5210147"
       ],
       "carry_forward": {
-        "from": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
-        "to": "10b70b155a13ba51b16995da80178f82a5210147",
-        "method": "source-class",
-        "class": "doc-only",
-        "detail": "no changes",
-        "at": "2026-12-08T21:20:13Z"
+        "from": "10b70b155a13ba51b16995da80178f82a5210147",
+        "to": "8869c2fbfe64858427547ac0bf0c4862113562dd",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-08T21:58:22Z"
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "10b70b155a13ba51b16995da80178f82a5210147",
+      "validated_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:37Z",
       "completed_at": "2026-12-08T02:27:36Z",
-      "updated_at": "2026-12-08T21:20:13Z",
+      "updated_at": "2026-12-08T21:58:22Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -121,15 +121,15 @@
       "validated_prior": [
         "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
         "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
-        "8d33e4469f489d45b1ca03eccd9f4f6365e96de9"
+        "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
+        "10b70b155a13ba51b16995da80178f82a5210147"
       ],
       "carry_forward": {
-        "from": "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
-        "to": "10b70b155a13ba51b16995da80178f82a5210147",
-        "method": "source-class",
-        "class": "doc-only",
-        "detail": "no changes",
-        "at": "2026-12-08T21:20:13Z"
+        "from": "10b70b155a13ba51b16995da80178f82a5210147",
+        "to": "8869c2fbfe64858427547ac0bf0c4862113562dd",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-08T21:58:22Z"
       }
     }
   },
@@ -185,6 +185,6 @@
     "since": "2026-12-08T21:23:28Z",
     "at": "2026-12-08T21:25:37Z"
   },
-  "reviewed_sha": "10b70b155a13ba51b16995da80178f82a5210147",
+  "reviewed_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
   "porting": null
 }
