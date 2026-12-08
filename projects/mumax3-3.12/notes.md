@@ -658,3 +658,5 @@ Checked, no finding:
 - No GPU source or build change, so no fault class applies; revalidation at `e397193a` on linux-gfx90a and linux-gfx1100 is still owed (packaging-only delta).
 
 Still open for jeff, not a fork defect: stage the eight folders in the release build, or move `tools/` out of `data/rocm-licenses/therock-9a27442c51d1/` on main.
+
+Filed 2026-12-07 for the license-texts ruling: https://github.com/ROCm/TheRock/issues/10555 (jeff approved the draft; packaging facts only, the LGPL source question went to the open-source office separately). When the wheels ship the texts, the archive packaging prefers the SDK copies by itself.
