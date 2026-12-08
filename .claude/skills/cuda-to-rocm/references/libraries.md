@@ -196,7 +196,11 @@ unusable. Head dims up to 256 are fine; above 512 the dispatcher finds no kernel
 to the math path. VAEs with single-head spatial attention over the full channel count (head
 dim 512) hit it. Rerun the call under `with sdpa_kernel([SDPBackend.MATH])` to tell it from a
 real fault, and route such calls to the math path, chunked if the [L, L] matrix is large.
-(Matrix-Game)
+torch 2.15.0 and later cap AOTriton SDPA at head dim 256 on every gfx11 GPU, so these head dims
+fall back to the math path correctly; upgrading is the fix. torch 2.14.x from
+download.pytorch.org (2.14.1+rocm7.2) has no cap and no error either: the broken kernel runs and
+returns NaN or unrelated output at head dims 384 and 512, so a silent wrong VAE decode on gfx11
+with that torch is this bug. (Matrix-Game)
 
 **flash-attn 2.8.3's Triton AMD backward reads `dout` with `out`'s strides.** In flash-attn
 2.8.3.post2's Triton AMD backend (the RDNA path, `FLASH_ATTENTION_TRITON_AMD_ENABLE=TRUE`), the
@@ -399,6 +403,15 @@ it against the query passes on NVIDIA and fails for a 2- or 3-element reduce of 
 type on AMD. Size the scratch as `max(own estimate, library query)`. (oneflow:
 `flow.tensor([True, False], device="cuda").all()` aborted.)
 
+**hipCUB's `DeviceReduce::ReduceByKey` is not run-to-run reproducible for floating point.** It
+calls `rocprim::reduce_by_key`, whose documentation says floating-point results may differ between
+runs and points to `rocprim::deterministic_reduce_by_key` (same arguments). Code that relies on
+CUB's ReduceByKey being reproducible (a "deterministic mode", a bit-exact test) must call the
+deterministic variant on HIP. On MI300X (ROCm 10.2), 2^22 float64 values spanning 16 orders of
+magnitude reduced into 64 keys gave 3 to 5 distinct results in 11 runs with `ReduceByKey` and 1
+with the deterministic variant, which cost 2-4% of the whole scatter-sort-reduce. A test with a few
+thousand values runs in one block and cannot see the difference. (warp-1.15)
+
 **hipCUB's segmented `ArgMax` returns an out-of-range key for a segment of NaNs.** rocPRIM
 folds a seed `{INT_MAX, lowest}` into every segment and keeps it when no element compares
 greater, so an all-NaN row yields `INT_MAX - segment_begin`; CUB returns an index inside the
@@ -413,10 +426,11 @@ translation unit does not use `I`, `#undef I` in the shim before including hipCU
 
 **Three rocPRIM radix sort defects give a wrong order or a broken permutation where CUB is
 correct.** They are the next three entries: float keys that mix signaling and quiet NaNs, a bit
-range on 64-bit keys that ends at bit 64 and starts above bit 0, and the choice of workaround for
+range that ends at the key width and starts above bit 0, and the choice of workaround for
 that bit range. All three are silent, so when a port's results go wrong after a `DeviceRadixSort`
 (or `torch.sort` on ROCm, which inherits the first), check the sort's output directly before looking
-further.
+further. A fourth difference is loud: a partial bit range on floating-point keys is refused (the
+entry after them).
 
 **rocPRIM radix sort corrupts float keys that mix signaling and quiet NaNs.** hipCUB/rocPRIM
 `DeviceRadixSort::SortPairs` on float keys that contain both signaling and quiet NaNs returns a
@@ -443,7 +457,15 @@ by the selected bits when `end_bit == 64` and `begin_bit > 0`, for more than 102
 any range ending below bit 64 are correct. Code that sorts packed `{payload, key}` words by their
 high half (`begin_bit = 32, end_bit = 64`, common in BVH builders) silently mis-groups. Workaround
 when the key is the high half: sort all 64 bits. Check this in any port that passes a sub-range
-ending at bit 64. (warp-1.14)
+ending at bit 64. 32-bit keys with `end_bit` 32 fail the same way (int32 and uint32 mismatched at
+every size from 1025 to 2^20). The cause is the merge-sort finisher's comparator
+(`rocprim::detail::radix_merge_compare`), which builds its upper mask as
+`(T(1) << (start_bit + radix_bits)) - 1`; a shift by the full key width wraps to a shift by 0 on
+AMDGPU, so the mask keeps the bits below `begin_bit` instead. rocPRIM 4.4 through at least 5.1 are
+affected (ROCm/rocm-libraries#16299). Besides the workarounds in the next entry, a port can carry
+explicit specializations of that comparator for its integer key types with the mask built
+correctly, gated on a `ROCPRIM_VERSION` range, and keep a test of `[b, width)` ranges at sizes
+from 1025 to 2^20 that fails if the gate lapses on an unfixed rocPRIM. (warp-1.14, warp-1.15)
 
 **Choosing the workaround for that bit-range defect: narrowing the range is only safe when the top
 key bit is 0 everywhere.** For the defect of the previous entry (64-bit keys, `end_bit` 64,
@@ -456,6 +478,23 @@ passes either way, because the colliding valid value is near 2^31. Read where ev
 written, sentinels included, before narrowing; otherwise sort the full width, which is correct
 whenever no caller depends on the order of keys equal in the selected bits (a 5-12% cost at up to
 2^20 64-bit keys on MI355X). (cuBQL)
+
+**rocPRIM radix sort refuses any partial bit range for `float` and `double` keys.**
+`rocprim::radix_sort_keys`/`radix_sort_pairs`, and hipCUB's `DeviceRadixSort` through them, return
+`hipErrorInvalidValue` when the key type is floating point and `[begin_bit, end_bit)` is not the
+full width (an explicit check in `rocprim/device/device_radix_sort.hpp`, rocPRIM 4.8, ROCm 10.2).
+CUB accepts the range and sorts the selected bits of the radix encoding (negative values with
+every bit flipped, others with the sign bit set), treating `-0.0` as `+0.0` and keeping each key's
+original bits; rocPRIM's full-width float sort already treats the zeros that way. A caller that
+ignores the error leaves the data unsorted, and if it ignored the temp-size query's error too, the
+next allocation asks for a garbage size. Workaround on HIP: encode the keys in place to that
+unsigned radix pattern, sort the range as unsigned integers, and decode. Map both zeros to `+0.0`'s
+pattern so they compare equal in every range, and restore their signs after the sort by relying
+on stability: before the sort, compact the signs of the input zeros in input order; after it, rank
+the output zeros with an exclusive scan, and output zero k takes input zero k's sign. An encoded
+range that ends at the key width then goes through the end-bit defect above, so it needs that fix
+as well. Cost on MI300X at 2^24 keys: +52% (float) and +34% (double) over a full-width sort. Reported as
+ROCm/rocm-libraries#16762. (warp-1.15)
 
 **libcu++ -> libhipcxx, and two atomic defects in it.** `ROCm/libhipcxx` keeps the
 `cuda::`/`cuda::std::` spelling, so CCCL-heavy code (`cuda::atomic_ref`, `cuda::stream_ref`,
@@ -491,13 +530,16 @@ throw helper that hip-clang rejects. Include `<cuda/std/cmath>` and `<cuda/std/f
 explicitly where the sources relied on CCCL including them transitively (`cuda::std::abs(float)`
 is otherwise ambiguous). (autoware_universe)
 
-**torchaudio's RNN-T loss and CTC forced alignment run only on the CPU in ROCm builds.**
+**torchaudio's RNN-T loss and CTC forced alignment run only on the CPU in pytorch.org ROCm builds.**
 `NotImplementedError: Could not run 'torchaudio::rnnt_loss' with arguments from the 'CUDA'
 backend` (likewise `torchaudio::forced_align`) as soon as the inputs are on an AMD GPU:
-torchaudio compiles those kernels only for CUDA, and `libtorchaudio.so` in the ROCm wheels has
-no HIP code (checked 2.8.0+rocm6.4, 2.8.0a0+rocm7.12.0, 2.11.0+rocm7.2). Move the inputs to the
-CPU for these two calls, or use k2's RNN-T losses, which have a HIP build. Check before porting
-a speech project whether its default loss is torchaudio's. (wenet)
+pytorch/audio compiles those kernels only for CUDA, and `libtorchaudio.so` in the download.pytorch.org
+ROCm wheels has no HIP code (checked 2.8.0+rocm6.4, 2.11.0+rocm7.2, 2.11.1+rocm10.0). pytorch/audio
+is frozen and will not take the HIP build. AMD's TheRock torchaudio wheels (repo.amd.com, ROCm
+10.2.0 and later, built from the ROCm/audio fork) do include the HIP kernels and match the CPU
+results, so install torchaudio from there. Otherwise move the inputs to the CPU for these two
+calls, or use k2's RNN-T losses, which have a HIP build. Check before porting a speech project
+whether its default loss is torchaudio's. (wenet)
 
 **CuPy-ROCm gaps a CuPy-based port meets at run time.** `cupy.cuda.runtime.deviceSetLimit` is a stub
 that always raises hipErrorUnknown (`cupy_backends/hip/cupy_hip_runtime.h`); call
