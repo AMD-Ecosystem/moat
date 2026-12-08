@@ -7,7 +7,7 @@
   "priority": 6.322,
   "ext_type": "rust-cc-cuda",
   "adopted_at": "2026-05-30T00:04:57Z",
-  "updated_at": "2026-12-08T22:27:04Z",
+  "updated_at": "2026-12-08T22:32:30Z",
   "head_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3",
   "pr_url": "https://github.com/apache/mahout/pull/1399",
   "pr_number": 1399,
@@ -186,10 +186,10 @@
   },
   "pr_approval": {
     "approved_by": "jeffdaily",
-    "at": "2026-11-04T23:11:22Z",
-    "head_sha": "95845611e6f2baaeb80cf876b493678a97017135",
-    "content_sha256": "b5b2a2980c1068617f7d8f693832860a828a91c12aac3f500771ccea988822d7",
-    "review_pr": "https://github.com/AMD-Ecosystem/mahout/pull/2"
+    "at": "2026-12-08T22:30:42Z",
+    "head_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3",
+    "content_sha256": "0363aa203c6aeb3f3c9cb6050763d9e317ac78c7e7132f396e5c74d7c37f495c",
+    "review_pr": "https://github.com/AMD-Ecosystem/mahout/pull/3"
   },
   "porting": null,
   "reviewed_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3"
