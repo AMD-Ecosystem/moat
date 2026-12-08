@@ -7,7 +7,7 @@
   "priority": 6.322,
   "ext_type": "rust-cc-cuda",
   "adopted_at": "2026-05-30T00:04:57Z",
-  "updated_at": "2026-12-08T01:41:43Z",
+  "updated_at": "2026-12-08T02:06:18Z",
   "head_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3",
   "pr_url": "https://github.com/apache/mahout/pull/1399",
   "pr_number": 1399,
@@ -146,11 +146,11 @@
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "95845611e6f2baaeb80cf876b493678a97017135",
+      "validated_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-11-04T16:41:15Z",
-      "updated_at": "2026-11-04T16:41:15Z",
+      "completed_at": "2026-12-08T02:06:18Z",
+      "updated_at": "2026-12-08T02:06:18Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -165,7 +165,10 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "validator"
+      "last_agent": "validator",
+      "validated_prior": [
+        "95845611e6f2baaeb80cf876b493678a97017135"
+      ]
     }
   },
   "published_sha": "95845611e6f2baaeb80cf876b493678a97017135",

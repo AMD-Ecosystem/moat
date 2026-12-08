@@ -2760,3 +2760,43 @@ maturin build --manifest-path qdp-python/Cargo.toml --profile dev --compatibilit
 - Only build-script output difference: the fix head adds `cargo::rustc-cfg=qdp_gpu_platform` (+ its check-cfg) in qdp-core and qdp-kernels, as designed. The 30 KB libkernels.a difference is the port's pre-existing amplitude.cu change (`kernel_compat.h`, `QDP_FULL_WARP_MASK`, `threadIdx.x / warpSize`), the only `.cu`/header delta vs upstream; simulate.cu is byte-identical to upstream.
 
 Verdict: no new nvcc, host-compiler or rustc error or warning against upstream e6c10172. The CUDA path of fix round 1399 at 0b41a378 compiles and links. This fills the "CUDA nvcc compile check (mi355)" item owed above.
+
+## Validation 2026-12-08 (windows-gfx1151, validator): fix-round head 0b41a378
+
+Full real-GPU validation at the staged tip (delta 95845611e..0b41a3789 is `mixed` and adds device code, so no carry-forward). Checkout: fresh clone of AMD-Ecosystem/mahout `moat-fix-1399` into `projects/mahout/src` of worktree `agent_space/wt-mahout` (fresh `qdp/target`), `git rev-parse HEAD` = 0b41a3789513d20f14917ee2c8f8520b50173cc3, `protect-fork` hook installed, `git status --porcelain` empty before and after. `git ls-remote`: `moat-fix-1399` 0b41a3789, `moat-port` still 95845611e (freeze intact). Nothing pushed to the fork. upstream/main e6c10172 is an ancestor of the head.
+
+Platform: AMD Radeon(TM) 8060S (gfx1151, RDNA3.5 wave32), Windows 11, TheRock ROCm 7.14 (`D:/Develop/TheRock/.venv`), `agent_space/win_rocm_env.sh` (clang-cl host), rustc/cargo 1.97.x msvc, Python 3.12.10, maturin 1.16.0, `-j6`, `ulimit -c 0`, TMPDIR/TEMP under D:/Develop/tmp, one GPU process at a time.
+
+Laptop safety read before running: the new simulator code and tests (`testing/qdp/test_circuit_backend.py`, qdp-core simulator) use 1 to 4 qubits and no repeat loops; the only large numbers in the Rust tests are `estimate.rs` byte arithmetic (no allocation). Nothing needed skipping or shrinking.
+
+Env note: the old `agent_space/torch_venv` (Python 3.13) no longer exists. New `agent_space/mahout_venv` (Python 3.12, only maturin installed); torch comes from `agent_space/torch312_venv` (torch 2.12.0+rocm7.14.0a20260519, numpy 2.5.5, pytest 9.2.0) via PYTHONPATH scoped to the pytest command, with the repo `src` first. Qiskit comparisons: `pip install --target D:/Develop/mahout_qiskit_site 'numpy>=2' 'qiskit>=2.2,<3' 'qiskit-aer>=0.17.2,<0.18'` (qiskit 2.6.3, qiskit-aer 0.17.2), outside any git checkout, on PYTHONPATH after `src`. Since torch312 already carries numpy 2, one pytest run covers everything (no separate numpy 1 run needed). Note `qdp/qdp-python/tests` no longer exists upstream, so it is dropped from the pytest paths.
+
+Rust (exact commands, after `source agent_space/win_rocm_env.sh` plus CARGO_HOME/RUSTUP_HOME D:/Develop, `QDP_USE_HIP=1 QDP_HIP_ARCH_LIST=gfx1151 QDP_HIPCC=<hipcc.exe>`):
+```
+utils/timeit.sh mahout compile -- cargo build --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core -p qdp-kernels --no-default-features --features hip -j6
+cargo build --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core -p qdp-kernels --no-default-features --features hip --tests -j6
+rocm_stage_runtime projects/mahout/src/qdp/target/debug/deps
+utils/timeit.sh mahout test -- cargo test --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core -p qdp-kernels --no-default-features --features hip -j6 -- --test-threads=1 --nocapture
+HIP_VISIBLE_DEVICES= cargo test --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core --no-default-features --features hip -j6 --test engine_init -- --test-threads=1
+```
+- build exit 0 (same pre-existing warnings: iqp.cu, phase.cu). test exit 0: **405 passed, 0 failed, 4 ignored** over 29 `test result:` lines, zero `SKIP` lines with `--nocapture`: identical to linux-gfx942 and linux-gfx1100 at this sha. vs this platform's 95845611e record (385): +20 = upstream's added tests. No-GPU engine_init: 3 passed.
+
+Python (wheel into `mahout_venv` only, `--no-deps --force-reinstall --ignore-requires-python`, runtime DLLs staged next to `_qdp*.pyd`):
+```
+utils/timeit.sh mahout compile -- mahout_venv/Scripts/python.exe -m maturin build --manifest-path projects/mahout/src/qdp/qdp-python/Cargo.toml --features hip --profile dev --out agent_space/mahout_wheels_win2 --interpreter mahout_venv/Scripts/python.exe
+mahout_venv/Scripts/python.exe -m pip install --no-deps --force-reinstall --ignore-requires-python agent_space/mahout_wheels_win2/*.whl; rocm_stage_runtime mahout_venv/Lib/site-packages/_qdp
+S=<abs src>; utils/timeit.sh mahout test -- env PYTHONPATH="$S;D:/Develop/mahout_qiskit_site;<torch312 site-packages>" mahout_venv/Scripts/python.exe -m pytest --rootdir $S $S/testing/qdp $S/testing/qdp_python -q -rs -p no:cacheprovider
+HIP_VISIBLE_DEVICES= PYTHONPATH="$S;<torch312 site-packages>" python -m pytest $S/testing/qdp_python/test_engine_init.py -q
+```
+- pytest exit 0: **332 passed, 53 skipped, 0 failed** (385 collected, the same set as Linux). Versus the Linux entries (367 passed, 18 skipped): the 35 extra skips here are all "Triton AMD backend unavailable" (Triton AMD not installed in this Windows venv, same as the 2026-11-04 entry); 332 + 35 = 367. The 18 other skips are the Linux set (2 multi-GPU, tensorflow absent, 4 qiskit self-pairs `[i-i]`, loader path validation, 2 AmdQdpEngine not built, 2 engine_init with a GPU present, 5 test_torch_ref CUDA-only reference (torch wheel lacks a gfx1151 arch entry), 1 NVIDIA triton reference). The 19 Qiskit comparisons of the GPU circuit simulator plus the 2 benchmark-CLI qiskit tests ran and passed (re-run alone: 21 passed, 4 skipped). No-GPU test_engine_init: 2 passed. `_qdp.cuda_available()` True with the GPU visible.
+
+### CUDA no-regression gate
+Not run here: no CUDA toolkit on this host. Recorded once for this head_sha by the mi355 nvcc 12.8 check above (clean).
+
+### Gates
+- Integrity: `git -C projects/mahout/src status --porcelain` empty at 0b41a3789.
+- Jargon: `python3 utils/jargon.py --port mahout` clean (local `main` fetched = upstream/main e6c10172 first).
+- Docs: qdp/DEVELOPMENT.md:118 "### AMD GPU build (ROCm / HIP)" and qdp/qdp-python/README.md:52 "### AMD ROCm Usage" present.
+
+### Result
+`set-state mahout windows-gfx1151 completed --agent validator` at 0b41a3789513d20f14917ee2c8f8520b50173cc3. For the fix review draft: "windows-gfx1151 (AMD Radeon 8060S, TheRock ROCm 7.14): Rust 405 passed, 0 failed, 4 ignored; Python 332 passed, 53 skipped (35 of them Triton AMD backend not installed), 0 failed, including the 19 Qiskit comparisons."
