@@ -776,6 +776,33 @@ Probe trap: `probe.hip` includes `"kernels.inc"` with quotes, which resolves in 
 
 Verdict: PASS. `set-state ZhiLight linux-gfx90a completed` (wave64 gate at 6173bd4).
 
+## Fix round moat-fix-81, porter round 2 (linux-gfx950, 2026-12-08): gfx950 GEMM failures root-caused and fixed
+
+Ruling (jeff): `zhilight-gfx950-hipblaslt-gemm` goes to a porter round, not a block. `set-state ZhiLight linux-gfx950 porting` (lock taken), continued on the existing `moat-fix-81` at 6173bd4.
+
+Setup: fresh fork clone in `projects/ZhiLight/src` (`GIT_LFS_SKIP_SMUDGE=1`, lfs pre-push moved to `.git/hooks/pre-push.lfs-orig`, `protect-fork` installed, `git lfs pull`). HIP build = the fix-round recipe above (TheRock ROCm 10.1.0 SDK, `CPLUS_INCLUDE_PATH` per `zhilight-therock-rocm-root`), build dir `<job>/build-hip`, rc=0. GPU: MI355X, `ROCR_VISIBLE_DEVICES=6` (dispatcher set no HIP_VISIBLE_DEVICES; all 8 idle), `ulimit -c 0`. At 6173bd4 the 15 failures reproduce exactly (test_linear/test_feedforward/test_attention subset: 15 failed, 23 passed).
+
+### Root cause: the hipBLAS handle cast to a hipBLASLt handle (port bug, not hipBLASLt)
+
+- The recorded suspect was wrong. `find_algo` never runs: it is gated on `algo_id != -1` and nothing calls `set_algo_id` on these paths, so every Lt GEMM is `hipblasLtMatmul(..., algo=nullptr, workspace=nullptr, 0, stream)`. `HIPBLASLT_LOG_MASK=32 HIPBLASLT_LOG_LEVEL=5` shows the port's call (rows/cols/ld, R_16F, COMPUTE_32F, TRANSA=T) picking solution 64400, the same solution torch picks for its reference GEMM (with an 80 MiB workspace), and rocprofv3 `--kernel-trace` shows the identical kernel `Cijk_Alik_Bljk_HHS_BH_Bias_HA_S_SAV_UserArgs_MT16x16x32_MI16x16x1_...` with the identical grid (128x1x1, WG 64) in both.
+- A standalone hipBLASLt program (`agent_space/gemmrepro/repro.cpp`) with the port's exact descriptors at M=32/16/8/64, K=4/8, N=2/4: `algo=nullptr` at workspace 0 and 64 MiB, and each of the 16 heuristic candidates at workspace 0 and at the preference: max_abs_err 0 in every case. So neither the algo, the workspace size nor the layouts/ld are the fault.
+- The wrong output is the right answer stored as FP32: reinterpreting the port's FP16 `[4,8,2]` output as float32 gives exactly the reference products (`-2.482077, -0.036054, -2.124467, ...`), e.g. FP16 pair (-203.25, -2.0586) is the two halves of -2.482f. M=16 is correct; M>=32 is wrong; K and N do not matter.
+- `Context::current_cublas_handle()` (`3rd/bmengine/bmengine/core/context.cpp`) returns `(cublasLtHandle_t) cur_dev_handle()->cublas_handle`. cuBLAS documents that cast. Under HIP the compat header maps it to a `hipblasHandle_t` (a rocBLAS handle) cast to `hipblasLtHandle_t`, so hipBLASLt reads a rocBLAS object as its own handle. Standalone confirmation (`cast.cpp`, notes-fix81-scripts.md): same GEMM through `hipblasLtCreate` handle exact at M=16/32/64; through a `hipblasCreate` handle cast: exact at M=16, max_abs_err 3.375 at M=32 and 64, the port's signature. Why gfx90a and gfx1100 got away with it is not established (plausibly what the rocBLAS handle holds differs per arch; not verified).
+- The 8 test_attention failures are the same defect (attention's GEMMs go through the same `Gemm`/handle); all pass after the fix with no attention-code change.
+- No ROCm issue: casting a hipBLAS handle to a hipBLASLt handle is not supported API, so there is nothing to report to rocm-libraries.
+
+### Fix (fork commit 2d3ab53, pushed to moat-fix-81 only, plain push 6173bd4..2d3ab53)
+
+`2d3ab53 [ROCm] Give the Lt GEMMs a real hipBLASLt handle` -- `DeviceHandles` gains `cublasLtHandle_t cublaslt_handle` under `#if defined(USE_HIP)` (`include/private/engine.h`), created with `hipblasLtCreate` after the hipBLAS handle and destroyed before it (`core/engine.cpp`), and `current_cublas_handle()` returns it under USE_HIP (`core/context.cpp`); the CUDA branch keeps the cast. 3 files, +15/-0. `unifdef -UUSE_HIP` on each file at 6173bd4 and 2d3ab53: identical (the CUDA build sees the same source text, and the DeviceHandles layout is unchanged on CUDA). `USE_HIP` reaches every TU through the top-level `add_definitions(-DUSE_HIP=1 -DUSE_ROCM=1)`, so the struct layout agrees across TUs. (A first local commit b944449 had a wrong word in its message, "non-causal"; it was amended before any push, so 2d3ab53 is the only published commit.)
+
+`advance-head ZhiLight 2d3ab53...` done. `classify 6173bd4 2d3ab53` -> `class=mixed arch_independent=False inert=False` (all three files "mixed").
+
+### Evidence at 2d3ab53
+
+- HIP (gfx950): incremental rebuild rc=0, 0 errors. 12-file kernel test set: **77 passed in 5.80s** (was 62/15).
+- CUDA (nvcc 12.8, `USE_HIP=OFF`, arch 89, the recipe in the fix-round section with deps reinstalled in this job's `$FLEET_VENV`: torch 2.4.1+cu121, pybind11 3.0.1, flash-attn 2.7.0.post2 cu12torch2.4cxx11abiFALSE cp311, NCCL from nvidia-nccl-cu12 linked under `<job>/cudadeps/nccl`): fresh build dir, `cmake --build ... --target C internals_ -j 64` rc=0, 0 errors, [93/93], both modules link.
+- Jargon: `python3 utils/jargon.py --port ZhiLight` clean before the push.
+
 ## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
 
 Title: `Fix round for zhihu/ZhiLight#81: CUDA build and int8 quant reduction`
@@ -827,3 +854,7 @@ Belongs in references/diagnosis.md (environment failures). With the ROCm 10.1 ru
 ## Lesson for moat-porting: protect-fork refuses a clone that has git-lfs's pre-push hook
 
 `moatlib.py protect-fork` will not replace a pre-push hook it did not write, and `git clone` of an LFS repository installs git-lfs's `pre-push`, so the fork clone is left UNPROTECTED. When the round adds no LFS objects, move the lfs hook aside (`.git/hooks/pre-push.lfs-orig`) and rerun protect-fork. A chained hook in protect-fork would be the durable fix. Clone with `GIT_LFS_SKIP_SMUDGE=1` and `git lfs pull` when the build needs the LFS files. (ZhiLight)
+
+## Lesson for cuda-to-rocm: a cuBLAS handle cast to cublasLtHandle_t is not a hipBLASLt handle
+
+Belongs in references/libraries.md ("BLAS, hipBLASLt and Composable Kernel"). cuBLAS documents that any `cublasHandle_t` may be cast to `cublasLtHandle_t`, and CUDA code does it to share one handle (`(cublasLtHandle_t) cublas_handle`). A compat header that maps both names turns it into a `hipblasHandle_t` (a rocBLAS handle) cast to `hipblasLtHandle_t`; it compiles, and hipBLASLt then reads the rocBLAS object as its own handle. No error status comes back. On an MI355X (gfx950, ROCm 10.1) an FP16-in/FP16-out GEMM with FP32 compute came out right at M = 16 and wrong from M = 32 (the FP32 results stored into the FP16 output, read back as garbage and NaN), while the same build passed on gfx90a and gfx1100, so it looked like a gfx950 hipBLASLt or heuristic bug: the chosen solution, its launch grid and every heuristic candidate were correct in a standalone program with a real handle. Grep the port for casts to `cublasLtHandle_t` and give hipBLASLt its own `hipblasLtCreate` handle under the HIP build. (ZhiLight)

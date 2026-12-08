@@ -243,3 +243,83 @@ for f in files:
             ok = hipg and not hipg[-1][1]
             print(('OK  ' if ok else 'CHK ')+f'{f}:{i}: {t[:110]}', '| guards:',[s[0][:60] for s in stack][-2:])
 ```
+
+## hipBLASLt handle-cast reproducer (gfx950 GEMM failure root cause)
+
+Build and run (no project code involved):
+
+```
+R=$(/opt/python-3.11-venv/bin/rocm-sdk path --root)
+$R/bin/hipcc -O2 --offload-arch=gfx950 cast.cpp -o cast -L$R/lib -lhipblaslt -lhipblas -Wl,-rpath,$R/lib
+ROCR_VISIBLE_DEVICES=<n> ./cast
+# gfx950:sramecc+:xnack-
+# hipblasLtCreate handle       M=16  K=4 N=2 max_abs_err=0
+# hipblasHandle_t cast         M=16  K=4 N=2 max_abs_err=0
+# hipblasLtCreate handle       M=32  K=4 N=2 max_abs_err=0
+# hipblasHandle_t cast         M=32  K=4 N=2 max_abs_err=3.375
+# hipblasLtCreate handle       M=64  K=4 N=2 max_abs_err=0
+# hipblasHandle_t cast         M=64  K=4 N=2 max_abs_err=3.375
+```
+
+```cpp
+// hipBLASLt called with a hipblasHandle_t cast to hipblasLtHandle_t (valid for
+// cuBLAS/cuBLASLt, not for hipBLAS/hipBLASLt) vs a real hipblasLtCreate handle.
+#include <hip/hip_runtime.h>
+#include <hip/hip_fp16.h>
+#include <hipblas/hipblas.h>
+#include <hipblaslt/hipblaslt.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cmath>
+#include <vector>
+#define CK(x) do { int s_ = (int)(x); if (s_) { printf("ERR line %d status %d\n", __LINE__, s_); exit(1); } } while (0)
+
+static void gemm(hipblasLtHandle_t h, const char* tag, int M, int K, int N) {
+  std::vector<__half> a(M * K), b(N * K), c(2 * M * N);
+  std::vector<float> ref(M * N);
+  for (int i = 0; i < M * K; ++i) a[i] = __float2half((i % 7 - 3) * 0.25f);
+  for (int i = 0; i < N * K; ++i) b[i] = __float2half((i % 5 - 2) * 0.5f);
+  for (int m = 0; m < M; ++m)
+    for (int n = 0; n < N; ++n) {
+      float s = 0;
+      for (int k = 0; k < K; ++k) s += __half2float(a[m * K + k]) * __half2float(b[n * K + k]);
+      ref[m * N + n] = s;
+    }
+  void *dA, *dB, *dC;
+  CK(hipMalloc(&dA, a.size() * 2)); CK(hipMalloc(&dB, b.size() * 2)); CK(hipMalloc(&dC, c.size() * 2));
+  CK(hipMemcpy(dA, a.data(), a.size() * 2, hipMemcpyHostToDevice));
+  CK(hipMemcpy(dB, b.data(), b.size() * 2, hipMemcpyHostToDevice));
+  CK(hipMemset(dC, 0, c.size() * 2));
+  hipblasLtMatmulDesc_t d;
+  CK(hipblasLtMatmulDescCreate(&d, HIPBLAS_COMPUTE_32F, HIP_R_32F));
+  hipblasOperation_t t = HIPBLAS_OP_T;
+  CK(hipblasLtMatmulDescSetAttribute(d, HIPBLASLT_MATMUL_DESC_TRANSA, &t, sizeof(t)));
+  hipblasLtMatrixLayout_t la, lb, lc;
+  CK(hipblasLtMatrixLayoutCreate(&lb, HIP_R_16F, K, N, K));
+  CK(hipblasLtMatrixLayoutCreate(&la, HIP_R_16F, K, M, K));
+  CK(hipblasLtMatrixLayoutCreate(&lc, HIP_R_16F, N, M, N));
+  float alpha = 1.f, beta = 0.f;
+  CK(hipblasLtMatmul(h, d, &alpha, dB, lb, dA, la, &beta, dC, lc, dC, lc, nullptr, nullptr, 0, 0));
+  CK(hipMemcpy(c.data(), dC, c.size() * 2, hipMemcpyDeviceToHost));
+  double err = 0;
+  for (int i = 0; i < M * N; ++i) err = fmax(err, fabs(__half2float(c[i]) - ref[i]));
+  int tail = 0;  // fp16 elements written past the M x N output
+  for (int i = M * N; i < 2 * M * N; ++i) tail += __half2float(c[i]) != 0.f;
+  printf("%-28s M=%-3d K=%d N=%d max_abs_err=%-10g nonzero_past_end=%d\n", tag, M, K, N, err, tail);
+  hipblasLtMatrixLayoutDestroy(la); hipblasLtMatrixLayoutDestroy(lb); hipblasLtMatrixLayoutDestroy(lc);
+  hipblasLtMatmulDescDestroy(d);
+  hipFree(dA); hipFree(dB); hipFree(dC);
+}
+
+int main() {
+  hipDeviceProp_t p; CK(hipGetDeviceProperties(&p, 0));
+  printf("%s\n", p.gcnArchName);
+  hipblasHandle_t hb; CK(hipblasCreate(&hb));
+  hipblasLtHandle_t hl; CK(hipblasLtCreate(&hl));
+  for (int M : {16, 32, 64}) {
+    gemm(hl, "hipblasLtCreate handle", M, 4, 2);
+    gemm((hipblasLtHandle_t)hb, "hipblasHandle_t cast", M, 4, 2);
+  }
+  return 0;
+}
+```
