@@ -3019,7 +3019,7 @@ Requested by Jeff Daily. pr-review skill on the local clone of `moat-fix-14` (e8
 
 ### For Jeff (not findings)
 
-- **Scope of e8806ed:** recommend keeping it. Without it the StreamPETR head, the model ea2dd0b's message names, still fails `setup()` with "does not return every output". The change is small, has its own test, and leaves every other model's result unchanged.
+- **Scope of e8806ed:** already ruled (Decision 28, keep). The review agrees on its merits. Without it the StreamPETR head, the model ea2dd0b's message names, still fails `setup()` with "does not return every output". The change is small, has its own test, and leaves every other model's result unchanged.
 - **Direction for finding 1:** asked separately below.
 
 ### Environment
