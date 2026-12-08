@@ -1524,3 +1524,63 @@ The two-flag commands still work and give the same build files (commit 1 compari
 ### Scratch (container-local)
 
 Builds `agent_space/b/{c1-hip1,c1-max,c2-hip1,c3-hip1,c4-hip1,cuda-base,cuda-c1,cmpA-hip1,cmpB-hip2,c5-cal}`, logs `agent_space/log/`, scripts `agent_space/{cfg-hip,run-hip,build-only,test-only,pipe234,cuda-build}.sh`, `treecmp.py`, `pertest.py`. Integrity: the fork clone and all worktrees are clean (`git status --porcelain` empty); nothing was edited in the fork.
+
+## Porter 2026-12-08 (fix round moat-fix-5477, clang-sanitizer CI failure, linux-gfx950)
+
+Directed by jeff. Upstream PR https://github.com/espressomd/espresso/pull/5477 was open at 50561a2c8; since 2026-11-24 its ICP GitLab `clang-sanitizer` job fails (pipeline 27206, job https://gitlab.icp.uni-stuttgart.de/espressomd/espresso/-/jobs/435083) while other PRs pass it. `set-state espresso linux-gfx950 porting` took the lock; `fix-branch espresso` named `moat-fix-5477` (base 50561a2c8; it did not refuse, PR head and record agreed). Host: MI355X, CUDA 12.8 nvcc (V12.8.93), pip ROCm SDK 10.1.0, GCC 13.3.0, CMake 3.31.6.
+
+### Root cause
+
+The CI log has two `modernize-return-braced-init-list` errors from clang-tidy 22.1.2 (run by CMake's `CUDA_CLANG_TIDY` with `--extra-arg=--cuda-host-only` and `-warnings-as-errors`) at `src/walberla_bridge/src/lattice_boltzmann/generated_kernels/FieldAccessors{Single,Double}PrecisionCUDA.cu:117`. **The flagged line is not unchanged from base** (the dispatch prompt assumed it was): upstream has `return make_uint3(blocks_per_grid_x, blocks_per_grid_y, 1);` in `calculate_dim_grid()`, which the port changed to `return dim3(blocks_per_grid_x, blocks_per_grid_y, 1u);` because HIP's `uint3` does not convert to `dim3` ("Lesson for cuda-to-rocm: HIP's built-in index variables do not convert to uint3 ..."). The check fires on a return statement that explicitly constructs the declared return type (`dim3(...)`), not on a function call (`make_uint3(...)`), so the port's change introduced the finding. The `#if defined(__CUDA__) or defined(__HIP__)` guard changes and the build system play no part: tidy already ran on these files upstream. Only the LB `FieldAccessors` template has `calculate_dim_grid()`; `EK_FieldAccessors.tmpl.cu` has no `dim3` return and needs no change.
+
+### Fix
+
+Fork `moat-fix-5477`:
+
+- `8d36b95ec` "Merge branch 'python' of https://github.com/espressomd/espresso": GitHub reported the PR `BEHIND` / `MERGEABLE`; merged upstream `python` at **2af2b6d63** ("Shared memory parallel resort (#5475)", 46 commits) with no conflicts. Port-side files that took upstream changes: `CMakeLists.txt`, `doc/sphinx/installation.rst`, `src/core/unit_tests/CMakeLists.txt`, `LBCollisionSetup.impl.hpp`, `LBWalberlaImpl.hpp` (all auto-merged).
+- `ac47d587f` "Return a braced dim3 from the LB field accessor grid helper": `return {blocks_per_grid_x, blocks_per_grid_y, 1u};` in `maintainer/walberla_kernels/templates/FieldAccessors.tmpl.cu` and both generated `FieldAccessors{Single,Double}PrecisionCUDA.cu` (the same edit, so template and generated code stay in sync). No `[ROCm]` prefix: the added lines name nothing ROCm-specific. Copy-list-initialization uses the non-explicit `dim3(unsigned, unsigned, unsigned)` constructor that both CUDA and HIP provide; all operands are `unsigned int`, so there is no narrowing.
+
+Pushed with a plain `git push origin moat-fix-5477` (new branch, strict descendant of `moat-port` 50561a2c8); `advance-head espresso ac47d587f`.
+
+### Reproduction of the CI job (clang-tidy 22.1.2)
+
+Toolchain installed into the job directory (`work/`): LLVM 22.1.2 release tarball (`LLVM-22.1.2-Linux-X64.tar.xz`, `clang-tidy --version` 22.1.2, the CI's exact version), OpenMPI 5.0.8 (`--disable-mpi-fortran --disable-sphinx --disable-opencl --disable-cuda --disable-nvml --disable-gl --disable-rsmi --disable-levelzero`), Boost 1.83.0 `mpi serialization test` (`b2 link=shared variant=release`, full prefix with CMake configs). Configure, matching the job's `build_cmake.sh` command (CC/CXX/CUDACXX = clang 22, `CXXFLAGS=--gcc-install-dir=<gcc>`, maxset, `RelWithAssert`, Kokkos debug + bounds check, ASan + UBSan, `ESPRESSO_BUILD_WITH_CLANG_TIDY=ON`, CUDA ON, waLBerla ON, warnings as errors); differences from CI: CUDA 12.8 at `/usr/local/cuda`, GCC 13 install dir (CI: 15), HDF5/GSL/ScaFaCoS/NLopt/Stokesian dynamics/Python off (not on host; none adds a CUDA file):
+
+```
+cp maintainer/configs/maxset.hpp <build>/myconfig.hpp
+CC=$LLVM/bin/clang CXX=$LLVM/bin/clang++ CUDACXX=$LLVM/bin/clang++ \
+CXXFLAGS=--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13 \
+cmake -G Ninja -S <src> -B <build> -D Kokkos_ENABLE_DEBUG=ON -D Kokkos_ENABLE_DEBUG_BOUNDS_CHECK=ON \
+  -D CMAKE_BUILD_TYPE=RelWithAssert -D CMAKE_CXX_EXTENSIONS=OFF -D ESPRESSO_WARNINGS_ARE_ERRORS=ON \
+  -D ESPRESSO_BUILD_WITH_CALIPER=OFF -D ESPRESSO_BUILD_WITH_HDF5=OFF -D ESPRESSO_BUILD_WITH_FFTW=ON \
+  -D ESPRESSO_BUILD_WITH_GSL=OFF -D ESPRESSO_BUILD_WITH_SCAFACOS=OFF -D ESPRESSO_BUILD_WITH_NLOPT=OFF \
+  -D ESPRESSO_BUILD_WITH_STOKESIAN_DYNAMICS=OFF -D ESPRESSO_BUILD_WITH_WALBERLA=ON \
+  -D ESPRESSO_BUILD_WITH_WALBERLA_AVX=OFF -D ESPRESSO_BUILD_WITH_ASAN=ON -D ESPRESSO_BUILD_WITH_UBSAN=ON \
+  -D ESPRESSO_BUILD_WITH_CLANG_TIDY=ON -D ESPRESSO_BUILD_WITH_CUDA=ON \
+  -D CUDAToolkit_ROOT=/usr/local/cuda -D Kokkos_CUDA_DIR=/usr/local/cuda -D CMAKE_CUDA_HOST_COMPILER=$LLVM/bin/clang++ \
+  -D ESPRESSO_BUILD_WITH_PYTHON=OFF -D Python_EXECUTABLE=/usr/bin/python3.12 -D ESPRESSO_BUILD_TESTS=ON \
+  -D CMAKE_PREFIX_PATH="$DEPS/boost;$DEPS/ompi" -D Boost_DIR=$DEPS/boost/lib/cmake/Boost-1.83.0 \
+  -D MPI_C_COMPILER=$DEPS/ompi/bin/mpicc -D MPI_CXX_COMPILER=$DEPS/ompi/bin/mpicxx
+ninja -C <build> -k 0 -j32 $(ninja -C <build> -t targets all | grep -o '^[^:]*\.cu\.o' | sort -u)   # 72 CUDA objects
+```
+
+The generated tidy command line has exactly the CI's `--checks=` list and `--extra-arg=--cuda-host-only`.
+
+| tree | CUDA objects (72, incl. cuda_test and the waLBerla tests) | result |
+|---|---|---|
+| published tip 50561a2c8 | 70 ok, 2 FAILED | the two CI errors verbatim: `FieldAccessors{Double,Single}PrecisionCUDA.cu:117:10: error: avoid repeating the return type ... [modernize-return-braced-init-list,-warnings-as-errors]` |
+| new tip ac47d587f | **72/72 ok, 0 diagnostics** | clean |
+
+Full build of the new tip with tidy (`ninja -k 0 -j48 all`, every C++ and CUDA TU of the libraries): 1 FAILED, `src/core/cell_system/LocalBondState.cpp` with `clang-analyzer-security.ArrayBound` inside `_deps/kokkos-src/core/src/impl/Kokkos_StringManipulation.hpp:132`. Not the port: the file is untouched by it, and the **same TU on pure upstream `python` 2af2b6d63** (`git worktree add <dir> upstream/python`, same configure, `ninja <that .o>`) fails identically. It is this host's environment (GCC 13 libstdc++ via `--gcc-install-dir`, CI uses GCC 15), and upstream's CI passes it. Everything else that built (all objects not downstream of `espresso_core`) is clean.
+
+### CUDA path (nvcc 12.8) at ac47d587f
+
+The `cuda12-maxset` recipe of "CUDA no-regression compile 2026-11-19" (maxset, `ESPRESSO_WARNINGS_ARE_ERRORS=ON`, waLBerla ON, Python OFF), deps from this job's prefixes; build `ninja -k 0 -j48 all <the 120 test executables>` (more than the 53 of 2026-11-19 because the waLBerla test executables are now included and upstream added tests): **676/676 steps, 0 FAILED, 0 warnings**. `espresso_core.so` carries 7 cubins each for sm_75/86/89. `Kokkos_ENABLE_CUDA=OFF`, `Heffte_ENABLE_CUDA=ON`.
+
+### HIP (gfx950) at ac47d587f
+
+The porter's 2026-11-20 recipe with `-DCMAKE_HIP_ARCHITECTURES=gfx950` and this job's OpenMPI/Boost pins: `cmake --build build-hip -j 64 -- -k 0`, then `python_test_data cuda_test local_samples local_benchmarks`: **0 FAILED**, 28 warnings (the known `nodiscard hipError_t`). `espresso_walberla.so`: 58 gfx950 code objects (as before).
+
+### Gates
+
+`python3 utils/jargon.py --port espresso`: clean (needed a local `python` branch tracking upstream `python`; the fork's `python` mirror is still at c0e34ecc0, behind upstream). Fork tree clean (`git status --porcelain` empty).
