@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:25:55Z",
-  "updated_at": "2026-12-08T01:20:35Z",
+  "updated_at": "2026-12-08T01:25:20Z",
   "head_sha": "185ace125b0944ededecf6745dfb15dcf6c711e7",
   "depends_on": [],
   "pr_url": "https://github.com/symforce-org/symforce/pull/465",
@@ -150,11 +150,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "185ace125b0944ededecf6745dfb15dcf6c711e7",
       "failed_sha": null,
       "started_at": "2026-12-08T01:06:16Z",
-      "completed_at": null,
-      "updated_at": "2026-12-08T01:20:35Z",
+      "completed_at": "2026-12-08T01:25:20Z",
+      "updated_at": "2026-12-08T01:25:20Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -168,7 +168,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer"
+      "last_agent": "validator",
+      "state": "completed"
     }
   },
   "published_sha": "c665e5cc723ccefd02e3505b0adeabc99cdb4838",

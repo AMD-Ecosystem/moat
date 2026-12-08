@@ -2807,3 +2807,85 @@ pr-review skill, local-branch mode. The porter in this job wrote the merge, so a
 Fixing either one means rewriting the pushed merge commit. An agent may not amend or force-push, so a porter round cannot fix it. I recorded the verdict on the code (review-passed) and **prepared the replacement for jeff**: commit `936ed56668f6d0ea9f1f62826c69b0c202e89377` has the same tree as 185ace12 (`git diff 185ace12 936ed566` is empty), the same parents (c665e5cc, f3745bc4) and the same author date, with only those two sentences corrected. `prose.py` and `jargon.py -` report it clean. It is stored as the local branch `moat-fix-465-msgfix` in this job's fork clone, and as a verified bundle at `<job>/symforce-moat-fix-465-msgfix.bundle`. To recreate it anywhere, take the 185ace12 message, change "kept that inside" to "kept that after", and change the last sentence of the paragraph beginning "Main's other Caspar changes" to: "Apart from the hipPointerAttribute_t initialization (and one blank line per regenerated header, which main's change removed), the branch's diff against main changes the same lines as before the merge, file for file." Then run `git commit-tree 185ace12^{tree} -p c665e5cc -p f3745bc4 -F <msg>`.
 
 **Decision for jeff:** (a) keep 185ace12 as it is; or (b) force-push `moat-fix-465` to 936ed566 yourself before the fix review PR opens (the staging branch is not upstream-visible yet), then `moatlib.py advance-head symforce 936ed566...`. The trees are identical, so the validation recorded at 185ace12 should carry over (`squash-carry-forward`, or `advance-head`'s inert-delta rule; check which one the tool accepts). Recommendation: (b), because the message reaches aaron-skydio's PR.
+
+## Validation linux-gfx942 2026-12-08 (fix round moat-fix-465 round 3, tip 185ace12)
+
+Validator, jeff's request. First record for this platform. The fork clone `projects/symforce/src` is on `moat-fix-465`, HEAD = `185ace125b0944ededecf6745dfb15dcf6c711e7` = head_sha, and `git status --porcelain` is empty (only the ignored in-tree `build/`). GPU: AMD Instinct MI300X (gfx942, wave64), `HIP_VISIBLE_DEVICES=2`. I pinned it myself because the dispatcher set none; it was idle, and the other jobs here hold 4, 5 and 7. Every GPU program ran under `ulimit -c 0`, one GPU process at a time. Toolchain and build as in the round 3 porter section: TheRock `rocm-sdk-devel` 10.1.0, AMD clang 24.0.0, `-DCMAKE_HIP_ARCHITECTURES=gfx942`; the rebuild at HEAD was a no-op. `utils/timeit.sh` needs `MOAT_PYTHON=/opt/python-3.11-venv/bin/python3` when the job venv is first on PATH, because the venv lacks jsonschema.
+
+```
+export PYTHONPATH=<src>:<src>/build/lcmtypes/python2.7:<src>/gen/python:<src>/third_party/skymarshal
+ctest --test-dir <src>/build -R caspar --output-on-failure
+for t in padding_lane solver backend_coverage tridiagonal; do for i in 1 2 3 4 5; do <src>/build/bin/tests/caspar_${t}_cuda_test; done; done
+ctest --test-dir <src>/build -j16 -E 'caspar_.*_cuda_test|typescript' --output-on-failure
+ctest --test-dir <src>/build -R typescript
+make lint     # from <src>
+```
+
+- Caspar ctest: 6/6 (the four GPU tests and both caspar codegen tests).
+- Four GPU binaries, 5 runs each: 20/20 pass with the same counts every run. backend_coverage 302/302 (1 case), padding_lane 6/6 (1 case), solver 24/24 (5 cases), tridiagonal 140/140 (2 cases). These match the gfx90a, gfx1100 and gfx1151 records at c665e5cc.
+- Full ctest: 207/210 in the parallel run (the GPU binaries were excluded from it so only one GPU process ran at a time; they ran above), plus typescript 2/2 run serially. That is 213/216 in total. The 3 failures are the known environmental ones: symengine/sympy_symforce_rust_codegen_test (`rustfmt` not installed for toolchain 1.97.1) and symengine_symforce_docs_test (nbsphinx: no module `jsonschema`). The two typescript tests are new upstream and use `npx prettier`; run in parallel they race on npm's cache, which is why they ran serially.
+- `make lint`: rc=0.
+- README HIP example: `symforce/caspar/examples/kernel_example/gen_and_run.py` copied to `agent_space/kex/`, changing only `caslib.compile(out_dir)` to `caslib.compile(out_dir, use_hip=True, hip_arch="gfx942")`. Run with the venv python, `CMAKE_PREFIX_PATH=<SDK>`, and PYTHONPATH as above plus the image site-packages last (for torch 2.16.0a0). It configured with `CMAKE_HIP_ARCHITECTURES=gfx942`, built the HIP Python module (which compiles the conflicted `pybind_array_tools.cc` through the HIP branch), ran on the GPU and printed "Success!".
+- Windows host-compile oracle (porter section): 6/6 TUs pass, both plain and with the glibc BSD typedefs poisoned.
+
+### Gates
+
+- CUDA no-regression compile: **owed at 185ace12 (mi355/nvcc host)**. This host has no CUDA toolkit (`/opt/conda/envs/cuda-12.8` and `/usr/local/cuda*` are absent), so this run records cuda-not-validated. The merge touched shared_indices.cu, pybind_array_tools.{h,cc}, the kernel/solver templates and the generated test kernels. Expected result: 78 nvcc and 6 host compiles for the 4 Caspar test targets, as at c665e5cc.
+- `python3 utils/jargon.py --port symforce`: clean.
+- Documentation: the ROCm build stays in `symforce/caspar/README.md` "AMD GPUs (ROCm/HIP)", unchanged by the merge; its example ran above.
+- Integrity: `git -C projects/symforce/src status --porcelain` is empty.
+
+Recorded `set-state symforce linux-gfx942 completed`. This satisfies the wave64 gate at 185ace12.
+
+### Other platforms: owed (no carry-forward)
+
+`classify symforce c665e5cc 185ace12` returns `class=mixed arch_independent=False inert=False`. The delta is the whole upstream merge: C++, .cu and Python. `carry-forward symforce linux-gfx90a 185ace12 source-class` was refused ("calls ... `mixed` ... cannot be carried forward as source-class"). jeff asked for carry-forward only where the tool accepts the delta on its own, so nothing was carried. `fix-ready` is False, and it blocks on:
+
+- **wave32**: linux-gfx1100 (or any RDNA platform) must revalidate at 185ace12.
+- **windows**: windows-gfx1151 (or gfx1201/gfx1101) must revalidate at 185ace12. A Windows RDNA run satisfies wave32 and windows together.
+- linux-gfx90a: reads revalidate, but it is not gate-needed now that gfx942 satisfies wave64. A run there is extra evidence only.
+- The nvcc compile above.
+
+## Fix review PR draft (for jeff; do not open until the owed runs pass)
+
+Title: `Merge upstream main at f3745bc4 into the HIP port (for symforce#465)`
+
+Body (`prose.py` clean, `jargon.py -` clean):
+
+## What the maintainer asked
+
+Nothing new from the maintainer. symforce-org/symforce#465 is open, and GitHub reports it CONFLICTING with main. aaron-skydio's last word (2026-11-18) was that he would merge it when he has time, so this round only brings the branch up to date with main so that the merge stays a one-click action for him.
+
+## What changed since the published PR head (c665e5cc)
+
+- `185ace12` Merge main at f3745bc4. One merge commit of upstream main `f3745bc494ed209258991b1dc033580e73f81ea6` (22 commits past the previous merge base acdedd0b), with no rebase.
+  - Conflicts: `symforce/caspar/source/runtime/pybind_array_tools.h` (main switched to `<pybind11/pytypes.h>`; kept after the HIP/CUDA runtime include selection), `pybind_array_tools.cc` (main value-initializes `cudaPointerAttributes`; the HIP branch's `hipPointerAttribute_t` gets the same `{}`), and 58 generated kernel headers in the Caspar codegen test data (main includes `shared_indices.h` only where a kernel uses `SharedIndex`). The headers were regenerated from the merged templates with the codegen test's `--update`.
+  - Main's other Caspar changes (the clang-tidy and formatting commits 38a882d8 and 4abbe5fb) add no CUDA runtime or library call, warp intrinsic or build-file change that needs HIP handling.
+  - After the merge, the branch's diff against main changes the same lines as before, file for file. The one exception is the `hipPointerAttribute_t attrs{}` line.
+
+Compare: https://github.com/AMD-Ecosystem/symforce/compare/c665e5cc723ccefd02e3505b0adeabc99cdb4838...185ace125b0944ededecf6745dfb15dcf6c711e7
+
+## Evidence at 185ace12
+
+- AMD Instinct MI300X (gfx942, wave64), ROCm 10.1 (TheRock `rocm-sdk-devel` 10.1.0):
+  - Caspar GPU tests: padding_lane 6/6, solver 24/24, backend_coverage 302/302 and tridiagonal 140/140, each run 5 times, all passing.
+  - ctest: 213/216. The 3 failures are environmental: rustfmt is not installed for the two rust codegen tests, and nbsphinx cannot import jsonschema for the docs test.
+  - `make lint` passes, and the Caspar README HIP example builds and runs.
+  - The Windows host-compile check for the generated `solver.cc` (glibc-only typedefs poisoned) passes.
+- Still owed before this merges:
+  - a wave32 run (gfx1100 or an RDNA Windows card);
+  - a Windows run (gfx1151);
+  - the nvcc compile of the CUDA path at 185ace12 (the merge touched CUDA sources and templates).
+
+## Upstream reply
+
+My agent came up with this analysis, but I've read and approved it.
+
+> - Merged current main (f3745bc4) into this branch, so the conflicts are gone.
+> - The conflicts came from the Caspar clang-tidy and formatting commits: `pybind_array_tools.h`/`.cc`, and the generated kernel headers in the codegen test data, which I regenerated from the merged templates. Main's changes needed no new HIP mappings.
+> - Retested on an AMD Instinct MI300X (gfx942): the four Caspar GPU tests, the codegen tests and lint pass, and so does the rest of ctest except three tests that need tools not installed on that machine (rustfmt and a docs dependency).
+
+## Notes for jeff (not posted)
+
+- The retest line in the reply names only the MI300X. Add the wave32 and Windows GPUs once those runs record a pass at the final head.
+- The 185ace12 commit message has two wording errors (see the round 3 review). The replacement commit 936ed566 has the same tree. If you force-push the staging branch to it, the shas above change to 936ed566.
