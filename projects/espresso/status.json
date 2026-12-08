@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T04:43:45Z",
-  "updated_at": "2026-12-08T21:53:12Z",
+  "updated_at": "2026-12-08T22:11:23Z",
   "head_sha": "ac47d587f220871217874c65a5373abfe3433e2e",
   "depends_on": [],
   "waivers": {
@@ -257,10 +257,10 @@
   "porting": null,
   "pr_approval": {
     "approved_by": "jeffdaily",
-    "at": "2026-11-24T18:54:41Z",
-    "head_sha": "50561a2c852ec80a82ffea6a997b44268e45a046",
-    "content_sha256": "9a05096587a55698f8bae2c0ff522daf7898e26dc05872cc67f64df1b885c45d",
-    "review_pr": "https://github.com/AMD-Ecosystem/espresso/pull/1"
+    "at": "2026-12-08T22:09:33Z",
+    "head_sha": "ac47d587f220871217874c65a5373abfe3433e2e",
+    "content_sha256": "c247fd87294dac9c05564f8798b4eea6e72ab00c29ef80509b78b7d144aba933",
+    "review_pr": "https://github.com/AMD-Ecosystem/espresso/pull/2"
   },
   "pr_url": "https://github.com/espressomd/espresso/pull/5477",
   "pr_number": 5477,
