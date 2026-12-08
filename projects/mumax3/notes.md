@@ -1239,3 +1239,47 @@ My agent came up with this analysis, but I've read and approved it.
 > - Generated files only: the `//go:build hip` wrappers and the HIP test module. The CUDA build is unchanged.
 > - Tested on an AMD Instinct MI300X (gfx942) with ROCm 10.2: unit tests, standardproblem4 and standardproblem5 pass.
 ~~~~
+
+## Validation 2026-12-08 (windows-gfx1151, validator): fix-round head e063a0ee
+
+Platform: windows-gfx1151, Radeon 8060S (gfx1151, RDNA3.5, wave32, 20 CUs, shared RAM, ~96 GB), Windows 11 Enterprise 10.0.26100. Runtime: TheRock ROCm 7.14.0a20260612 (the only SDK on this host; `_rocm_sdk_core` and `_rocm_sdk_devel`). Fresh clone of AMD-Ecosystem/mumax3 at `e063a0ee83946b17dce772f42edb264aafbf2245`, `protect-fork` installed, tree clean. Result: NOT validated; stopped at the single-image-load check, as instructed. No unit test, standardproblem4 or standardproblem5 was run.
+
+### Build (worked)
+
+Go 1.24.5 unzipped to `D:/Develop/mx3/go` (go.mod says 1.22.4); GOROOT/GOPATH/GOCACHE/TMP under `D:/Develop/mx3`. MinGW import libraries from TheRock DLLs, the dev line's recipe: `gendef` + `dlltool -D <dll>` for `amdhip64_7.dll` (core), `hipfft.dll`, `hiprand.dll` (devel) into `D:/Develop/mx3/mingw_libs`.
+
+```
+export CGO_CFLAGS="-I<_rocm_sdk_devel>/include -D__HIP_PLATFORM_AMD__"
+export CGO_LDFLAGS="-LD:/Develop/mx3/mingw_libs -lamdhip64 -lhipfft -lhiprand"
+go test -tags hip -c -o D:/Develop/mx3/out/cu.test.exe ./cuda/cu     # exit 0, only hipCtx*/hipMemAllocHost deprecation warnings
+```
+
+TheRock `amdhip64_7.dll amd_comgr.dll rocm_kpack.dll hiprtc0714.dll hiprtc-builtins0714.dll` plus devel `hipfft/rocfft/hiprand/rocrand.dll` and `rocfft_rtc_helper.exe` staged next to `cu.test.exe`. `AMD_COMGR_CACHE_DIR=D:\Develop\mx3\comgr-cache`, `HIP_VISIBLE_DEVICES=0`.
+
+### Single-image-load check
+
+Test: `cu.test.exe -test.v -test.count=1 -test.run ^TestModule$` run from `cuda/cu` (loads exactly one image, `testdata/testmodule_amdgcnspirv.co`, 28256 bytes, `hip-spirv64-amd-amdhsa--amdgcnspirv`, the e063a0ee fixture). Run under a watchdog (`agent_space`-side script `D:/Develop/mx3/watch.ps1`: kill the process tree at 10 s or 2 GB working set; polls Get-Process / Get-Counter).
+
+```
+EXIT=2 wall=2.62s peakWS=10MB
+Created CUDA context
+=== RUN   TestModule
+Exception 0xc0000005 0x0 0x1f8e2ea48f0 0x7ff96d1d050e
+PC=0x7ff96d1d050e   signal arrived during external code execution
+runtime.cgocall -> github.com/mumax/3/cuda/cu._Cfunc_hipModuleLoadData -> ModuleLoadData (module_hip.go:35) -> TestModule (module_hip_test.go:17)
+```
+
+So the load was neither slow nor large (2.6 s, 10 MB peak working set; the 100-150 GB / ~130 s of the older images did not appear), but the TheRock 7.14 runtime access-violates inside `hipModuleLoadData` on the ROCm 10.2-built image. Context creation before it succeeded, so the DLL binding and device are fine (not a DLL-load or 719 failure). Not run: a control load of the old a76378a3 image on this runtime (the one diagnostic that would separate "7.14 comgr cannot read a 10.2-built SPIR-V bundle" from a host problem was blocked by the permission system in this job, and the fixture was not touched; tree verified clean).
+
+Working reading, unconfirmed: this host has only ROCm 7.14 and the images were regenerated with ROCm 10.2; on Linux, a runtime at least as new as the image builder is the supported direction (mumax3-3.12 notes: "a newer user-installed runtime than the image builder works at least one release back"), and this is the opposite direction (older runtime, newer images). The README line "ROCm 7.2 or newer is recommended" is exactly the claim this contradicts if it is reproducible, so it stays an open question for the porter/jeff as well as a host question.
+
+### Not run, and why
+
+- cuda/cu (other tests), cuda, cuda/cufft: the gating image-load check did not pass; running further tests on a runtime that crashes in the loader is not evidence.
+- standardproblem4/5: same; also JIT of ~20 modules each.
+- Full 181-script suite and vet sweep: excluded on this laptop by the laptop-safety rules.
+- Integrity gate: `git -C projects/mumax3/src status --porcelain` clean.
+
+### Needed to finish this platform
+
+A ROCm 10.2 TheRock runtime on this host (core + devel + libraries for gfx1151, in a separate D:/Develop venv; do not touch the 7.14 venv other ports use), then rerun the single-load check and the planned unit tests and standardproblem4/5. Record: platform set `blocked` (host runtime version), not `validation-failed`, because the finding is not yet attributable to the code.
