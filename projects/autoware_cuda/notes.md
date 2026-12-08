@@ -3097,7 +3097,7 @@ Change (`migraphx_common.cpp`): `ProgramBuilder::compile()` sets `compile_option
 
 **New test `CachedProgramWithAnOutputInAnotherOrderStillWritesItRowMajor`** (the round-1 test `OutputsReachTheCallerRowMajor` kept, its comment now "Unless asked for row-major outputs, MIGraphX 2.19 compiles y in the memory order of the convolution"): `setup()` on `transposed_conv.onnx` at batch 2 builds and caches; with MIGraphX >= 2.19 (`migraphx/version.h`) it expects that program's output parameter `standard()`; it then compiles the same model with MIGraphX directly without the option, skips if that is row-major (no fallback to exercise), and overwrites the cached `.mxr` with it (same key, as a pre-change cache); a new `TrtCommon` must load it (`.mxr` write time unchanged) and write y row-major (each element within 1e-5 of the numpy reference). At e8806ed + this test (`ws-pre4`): fails its first check only. At 6269eb5: passes.
 
-The round-1 hang (`hip-async-handler-failure-hipfree-hang`) was set off by a test that compiled a MIGraphX program it never ran; this test compiles one, saves it, and TrtCommon runs it. The full binary (32 tests) passed in default order and with `--gtest_shuffle` seeds 1 to 4, and the pairs `*RowMajor*:*MoreThanTen*` and `*CachedProgramWithAnOutput*:*MoreThanTen*:*Constant*` passed (ws-dev, the same sources as 6269eb5; logs/orders-dev.log; seeds 1 and 2 and default in the first run, which the tool's time limit then stopped during seed 3, rerun complete); no hang in any run this round.
+The round-1 hang (`hip-async-handler-failure-hipfree-hang`) was set off by a test that compiled a MIGraphX program it never ran; this test compiles one, saves it, and TrtCommon runs it. The full binary (32 tests) passed in default order and with `--gtest_shuffle` seeds 1 to 4, and the pairs `*RowMajor*:*MoreThanTen*` and `*CachedProgramWithAnOutput*:*MoreThanTen*:*Constant*` passed (ws-dev, the same sources as 6269eb5; logs/orders-dev.log; seeds 1 and 2 and default in the first run, which the tool's time limit then stopped during seed 3, rerun complete); no hang in any run this round. [Corrected by review 2026-12-08 (fix round 2): logs/orders-dev.log holds only the rerun (seed 3, both pairs, seed 4, each passing). The rerun deleted the first run's log, so default order, seed 1 and seed 2 (32 passed each) are recorded only in the porter's transcript and a harness temp file, not in the job's logs.]
 
 **Measured** (`agent/timing2.sh`, `exp/ptime`: constructor + `setup()`, then 20 warm-up runs and 200 `enqueueV3` + `hipStreamSynchronize`, fp32; three alternating repetitions per variant; logs/timing2.log). `dev` = 6269eb5's sources (option), `nooption` = copy forced, `base` = be397b6 (no conversion: wrong layout), `prechange`/`round1` = dev library loading a program cached without the option. Per-run medians (ms) and `setup()` from the cache (ms, range of 3):
 
@@ -3110,7 +3110,7 @@ The round-1 hang (`hip-async-handler-failure-hipfree-hang`) was set off by a tes
 | tlr_car_ped_yolox_s b6 | 5.80 / 5.83 / 5.75; 953-979 | 5.80 / 5.80 / 5.89; 1209-1219 | 5.78 / 5.79 / 5.85; 965-1035 | 5.79 / 5.79 / 5.76; 1199-1262 | 5.81 / 5.75 / 5.79; 1192-1242 |
 | calibration_status_classifier (row-major control) | 0.44 / 0.43 / 0.43; 736-771 | 0.43 / 0.43 / 0.43; 756-847 | 0.44 / 0.43 / 0.44; 738-781 | 0.43; 759-777 | 0.43; 733-780 |
 
-Per run the option and the copy are the same within run-to-run noise (spread between repetitions of one variant up to 0.1 ms on the 5-8 ms models). `setup()` from the cache: the option is as fast as be397b6 (no copy program to compile); the copy adds 0.2 to 0.3 s. Compiling (`agent/timing3.sh`, MIGraphX kernel caches warm, fresh engine directories, copy and option alternating, two each; logs/timing3.log): 30.4 to 35.4 s for each model with either, no difference (the times fall on ~5 s steps in both). The first compile of each model in timing2 (option first: 100 to 110 s for the traffic light detector and fine detector, 40 s sPlus-opt, 25 s calibration, against 30 to 35 s for the next two variants) was on a cold MIOpen/kernel cache and only the first variant paid it, so it says nothing about the option.
+Per run the option and the copy are the same within run-to-run noise (spread between repetitions of one variant up to 0.1 ms on the 5-8 ms models). `setup()` from the cache: the option is as fast as be397b6 (no copy program to compile); the copy adds 0.2 to 0.3 s. Compiling (`agent/timing3.sh`, MIGraphX kernel caches warm, fresh engine directories, copy and option alternating, two each; logs/timing3.log): 30.4 to 35.4 s for each model with either, no difference (the times fall on ~5 s steps in both). The first compile of each model in timing2 (option first: 100 to 110 s for the traffic light detector and fine detector, 40 s sPlus-opt, 25 s calibration, against 30 to 35 s for the next two variants) was on a cold MIOpen/kernel cache and only the first variant paid it, so it says nothing about the option. [Corrected by review 2026-12-08 (fix round 2): "30 to 35 s for the next two variants" holds for the five YOLOX and fine detector models; the calibration classifier's next two compiles took 15.4 s (15373 and 15377 ms). timing3.log has no calibration runs. In the table, the calibration "pre-change cache" and "round-1 cache" cells stand for three runs each: 0.43 / 0.43 / 0.43 and 0.44 / 0.43 / 0.43 (setup ranges as given).]
 
 ### Findings 2-4
 
@@ -3206,3 +3206,68 @@ Unchanged by construction: 6269eb5 touches `migraphx_common.cpp` and `migraphx_c
 3. The `cuda-to-rocm` lesson below is rewritten for finding 1; it is promoted from `main` after review.
 4. Deferral `hip-async-handler-failure-hipfree-hang`: still unruled; this round saw no hang.
 5. The reply on #14 is Jeff's, after review, revalidation and the fix review PR.
+
+## Review 2026-12-08 (fix round 2) (reviewer, linux-gfx942 fleet job mi300c-20261207-190518-review8-autoware-cuda-fix14-prompt, delta be397b6...78e40fa, the rewritten series; head_sha 6269eb5, same tree)
+
+Requested by Jeff Daily. I ran the pr-review skill on the rewritten series be397b6..78e40fa (a33e383, a219e86, 78e40fa). It was fetched from the porter's bundle (`git fetch <job>/fix14-rewrite.bundle fix14-rewrite:refs/heads/fix14-rewrite`; bundle sha256 84c4a1ca..., `git bundle verify` okay) into a fresh clone of the fork whose push URL is `DISABLED`. `ls-remote`: `moat-fix-14` 6269eb5, `moat-port` be397b6. Two independent child agents re-checked the porter's claims: one covered trees, logs, counts and timing, the other the generator reproduction. Nothing was pushed and nothing was posted upstream. **Verdict: review-passed at head_sha 6269eb5.** I found nothing in code, tests or commit messages. Three records slips are corrected in place in the porter's section above, each marked `[Corrected by review 2026-12-08 (fix round 2) ...]`.
+
+### Checked, with no finding (commands and results)
+
+- **Tree identity:** `git rev-parse 6269eb5^{tree} fix14-rewrite^{tree}` gives 4539564a0001a29fa52d4aec5b5c3ce39e42cd21 for both. Each commit is authored and committed by Jeff Daily <jeff.daily@amd.com> and has exactly one `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`. None has a Co-Authored-By. Titles are 57, 58 and 64 characters, each with `[ROCm]`. `git diff ea2dd0b a33e383` is only the 2-line docstring re-wrap. `git diff 3cd5bb4 a219e86` changes the same lines as `git diff e8806ed 6269eb5`, apart from the docstring.
+- **Round-1 findings:**
+  - (1) a219e86 asks MIGraphX for row-major outputs with `standardize_outputs`, and the false "no compile option" premise is gone.
+  - (2) The message says "outputs such as", and its three shapes and strides match `probes/layout_census.txt`.
+  - (3) All three Test Plans say "every file it writes".
+  - (4) The docstring is greedily wrapped at 100 at every commit. The only short line, after "conv_network.onnx.", is upstream's (be397b6).
+- **Version gate, checked in MIGraphX source** (clone of the stage-2 job's AMDMIGraphX, tags fetched; `git show <tag>:CMakeLists.txt`, `git tag --contains`):
+  - `rocm_setup_version` is 2.15.0 at rocm-7.2.4, 2.16.0 at rocm-7.14, 2.17.0 at rocm-10.0, 2.18.0 at rocm-10.1 and 2.19.0 at rocm-10.2.
+  - `set_advance_backend_option` is absent at rocm-7.2.4 and present from rocm-7.14. Its template signature (`const std::string&, T`, which formats `{name:%s}`) is the same at rocm-7.14 and rocm-10.2, so the `#if` floor of 2.16 compiles on both sides.
+  - 31abe0962 (#4990, backend options) is contained in rocm-7.14, 10.0, 10.1 and 10.2. 1bbf90bef (#5345, `standardize_outputs`) is contained only in rocm-10.2.
+  - At 2.16 (rocm-7.14) `src/targets/gpu/target.cpp` never reads `backend_options`, so the key is stored and ignored.
+  - At 2.17 and 2.18, `get_backend_options` returns `from_value<backend_options>(value(opts))`. `from_value_impl(rank<5>)` (`serialize.hpp:225-232`) assigns only reflected fields that `v.contains(name)`, so an unknown key is ignored and nothing throws.
+  - The message's "takes backend options from 2.16 on and ignores keys it does not know" therefore holds. `migraphx/version.h` is included explicitly, at `migraphx_common.cpp:39` and in the test.
+- **Per-output check:**
+  - `describeProgram()` ends in `addRowMajorCopies()`. It is the only path for all three program sources: the `setup()` compile (`migraphx_common.cpp:1545`), per-shape compiles in `enqueueV3()` (:1413) and the cache load `loadEngine()` (:1613).
+  - The only `compile()` of a model is `ProgramBuilder::compile()` (:737-760), which sets the option for fp32, fp16 and int8 alike.
+  - A pre-change cache is loaded under the unchanged key, then checked output by output. If setting up the copy fails at load, the program is rebuilt ("Fail to load engine").
+  - Keeping the cache key is sound. The check is needed anyway (MIGraphX 2.16-2.18 accept the option without applying it), the key already names the full MIGraphX version, and a key bump would only force recompiles.
+- **Fallback copy, stream order and errors:**
+  - In `enqueueV3()` the model program, the copy program and the held-output `hipMemcpyAsync` are queued in that order on the caller's stream (`run_async(..., stream)`; round-1 review established that `run_async` uses the caller's queue).
+  - The staging buffers are allocated only after the copy program compiled and its parameters matched. A throw before then frees the buffers already made through the `shared_ptr` deleter.
+  - A copy-program failure at run time is caught and logged, and `enqueueV3()` returns false.
+  - The copy's output is checked to be row-major with the same lengths and type.
+- **New test, reproduced on the pinned GPU** (HIP_VISIBLE_DEVICES=4; `agent_space/b/run1.sh <ws> <filter>`, each tree built by `agent_space/b/build.sh` into an empty workspace from `git archive`; TMPDIR and HOME in this job):
+  - pre4 (e8806ed + 78e40fa's test file): `CachedProgramWithAnOutputInAnotherOrderStillWritesItRowMajor` FAILED at :1512, "setup() compiled a program that does not write y row-major". It fails only that check: e8806ed's copy already handles the cached program.
+  - nofallback (78e40fa with `return;` at the top of `addRowMajorCopies`): `OutputsReachTheCallerRowMajor` OK. The new test FAILED at :1547, "element 1", after "Loading engine".
+  - 78e40fa: both OK, with the cached program loaded.
+  - The porter's logs for the same three variants and for nooption agree (child agent).
+- **Intermediate trees build:** a33e383, a219e86, 78e40fa, pre4 and nofallback are each rc 0, 6 packages, 0 `warning:` lines, built with HIP 7.17.26434 and MIGraphX 2.19.0 (`-DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON`). `--gtest_list_tests` gives 29, 31 and 32 MIGraphX tests (14 TensorRT-API tests in each), matching the messages.
+- **Child agent: message counts against the porter's runs.**
+  - a33e383: 29/29 (`logs/rw-t1-mgxtest.log`).
+  - a219e86: 140/0/0/28 and 31/31 in both configurations (`val-test-rw2.log`, `default-test-rw2.log`, gtest XML).
+  - 6269eb5's tree: 141/0/0/28 and 32/32 in both.
+  - Fail-before logs: `rw-pre2.log` fails both tests at batch 2/element 1 and at :1512 plus :1547. `rw-pre3.log` fails with "does not return every output".
+  - Each workspace's `src` links to the stated tree. `trees2/head`, `rw/t1` and `rw/t2` equal 6269eb5, a33e383 and a219e86 exactly. `rw/pre2` and `rw/pre3` add exactly the next commit's test and data.
+  - Every timing cell and the message's "0.93 to 1.13 s", "1.18 to 1.36 s", "30 to 35 s" and the per-run medians match `timing2.log` and `timing3.log`. The setup ranges cover the five YOLOX and fine detector models and exclude the calibration control.
+  - The StreamPETR "two of the 1280 memory rows" matches `rows-head.log` (1278 of 1280, first differing row 178).
+- **Generator (child agent):** `generate_conv_network.py` was run with numpy 1.26.4 and onnx 1.21.0 (`-I -B`) on a fresh extract of each commit with every `.onnx`/`.bin` deleted. a33e383 wrote 38 of 38 byte-identical files, a219e86 40 of 40, 78e40fa 42 of 42 and 6269eb5 42 of 42. `dummy_network.onnx` is the only committed data file not written. The docstring at a33e383 names only many_outputs. a219e86 adds transposed_conv ("lays out row-major only when asked to"), and 78e40fa adds constant_output.
+- **CUDA path:** `git diff --name-only be397b6 78e40fa` touches only `migraphx_common.cpp`, `migraphx_common_test.cpp` (both only under `${PROJECT_NAME}_USE_HIP`, `CMakeLists.txt:47`, `:144`), `test/data` (with `dummy_network.onnx` unchanged) and one README bullet. No CMake file changed.
+- **Text gates:**
+  - `utils/jargon.py -C <clone> --commits be397b6..fix14-rewrite`, `--diff be397b6...fix14-rewrite` and `--port autoware_cuda`: clean.
+  - `utils/prose.py` on the three messages: clean. Messages and added lines are ASCII.
+  - `moatlib.py audit-commits autoware_cuda` with the clone at 78e40fa: OK.
+  - cspell 8.19.4 at 78e40fa (upstream's `remote.cspell.json`, sha256 957b3857...; 79 files listed): Files checked: 34, Issues found: 0.
+- **The cuda-to-rocm lesson** (rewritten in round 2): its version claims (option from 2.19, API from 2.16, 2.16-2.18 ignore the key) match the source above, and its cost claims match `timing2.log` and `timing3.log`. It is ready for promotion from `main`.
+
+### Records corrected in place (porter's section above)
+
+- Shuffled orders: `logs/orders-dev.log` holds only the rerun (seed 3, both pairs, seed 4). The rerun deleted the log of the first run (default order, seeds 1 and 2), whose results survive only in the porter's transcript and a harness temp file.
+- Cold-compile paragraph: "30 to 35 s for the next two variants" does not apply to the calibration classifier (15.4 s). The calibration "pre-change cache" and "round-1 cache" cells are each one value standing for three runs: 0.43 / 0.43 / 0.43 and 0.44 / 0.43 / 0.43.
+
+### Environment
+
+FLEET_VENV and FLEET_WORKTREE were unset in this job. Builds and runs used the porter job's TheRock ROCm 10.2.0 SDK, MIGraphX 2.19.0 prefix, ROS 2 root and cppcheck, all read-only, through a copy of its `scripts-fix/env.sh` with TMPDIR, ROS_HOME and the MIOpen caches redirected into this job's `agent_space`. Builds ran with `MAKEFLAGS=-j32`. GPU runs ran under `ulimit -c 0` and `timeout 900`, on HIP_VISIBLE_DEVICES=4 only, and only the three single-filter runs listed above. The generator ran with the porter job's venv interpreter, read-only (`-I -B`).
+
+### Next
+
+Jeff force-pushes 78e40fa to `moat-fix-14`. `moatlib.py squash-carry-forward autoware_cuda 78e40fa3ece6b53766c659e8917ce5227d69dff6` then moves head_sha to it. It refuses unless the tree is identical, and it carries this review with it. After that: revalidation on wave64 and wave32, the CUDA compile recheck on the gfx950 host, `fix-ready`, the fix review PR, and `upstream.py --merge-fix` with Jeff's reply on #14.

@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "reviewing",
+  "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-08T03:05:52Z",
+  "updated_at": "2026-12-08T03:14:43Z",
   "head_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
   "depends_on": [],
   "waivers": {
@@ -27,7 +27,7 @@
       "failed_sha": null,
       "started_at": "2026-11-23T22:51:19Z",
       "completed_at": "2026-12-07T18:40:37Z",
-      "updated_at": "2026-12-08T03:05:52Z",
+      "updated_at": "2026-12-08T03:14:43Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -153,10 +153,10 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-08T01:00:23Z",
-    "at": "2026-12-08T03:00:48Z"
+    "since": "2026-12-08T03:05:52Z",
+    "at": "2026-12-08T03:14:43Z"
   },
-  "reviewed_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
+  "reviewed_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
   "review_pr": "https://github.com/AMD-Ecosystem/autoware_cuda/pull/1",
   "pr_approval": {
     "approved_by": "jeffdaily",
@@ -176,9 +176,5 @@
     "review_pr": null,
     "opened_at": "2026-12-07T21:17:49Z"
   },
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-08T03:05:52Z",
-    "holder": "22722462315b"
-  }
+  "porting": null
 }
