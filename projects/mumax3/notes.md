@@ -1031,3 +1031,53 @@ Both gates: PASS. mumax3 boot confirmed "using generic amdgcnspirv image" on gfx
 - No source changes vs gfx1201 validated sha. Fork is clean (git status --porcelain: no tracked-file modifications).
 
 Verdict: PASS. State -> completed. validated_sha = a76378a35fc663eb93b841e3b17a101eb2092a28.
+
+## Fix round moat-fix-400, 2026-12-08: regenerate the HIP kernel images with ROCm 10.2
+
+Rulings behind the round: jeff 2026-12-07, regenerate the dev line's images with ROCm 10.2 the way the release line did (`mumax3-3.12`, fork commit `b765e130`); jeff 2026-12-04, the hipcc command lines embedded in the images are fine as they are, so no neutral-path build. No maintainer comment asked for this; it is our own fix (PR mumax/3#400 has no comments, head `a76378a3`, mergeStateStatus CLEAN, read 2026-12-08). Background evidence: `mumax3-3.12` notes, "Planning 2026-12-04" (ROCm 7.2.1 images finalize to a 4 GiB `.rodata` on any ROCm 10.x runtime) and deferred item `comgr-spirv-old-embedded-module-4gib-rodata` on that project. This also explains the windows-gfx1101/gfx1201 "cold JIT" readings above (~100-136 s and 100-150 GB per kernel on TheRock 7.14): same signature.
+
+### Porter 2026-12-08 (linux-gfx942, porter)
+
+Host: AMD Instinct MI300X (gfx942:sramecc+:xnack-, wave64, one partition, `HIP_VISIBLE_DEVICES=3`), Ubuntu, Go 1.22.12 (job-local go.dev tarball, sha256 `4fa4f869...`, `GOTOOLCHAIN=local`), TheRock `rocm[libraries,devel]==10.2.0` plus `rocm-sdk-device-gfx942==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` in the job venv (`.info/version` 10.2.0, HIP 7.17.26434, AMD clang 24.0.0git `bdc35841`), job-local `AMD_COMGR_CACHE_DIR`, everything under `ulimit -c 0`.
+
+Record steps: `fix-branch mumax3` (re-homed the trunk-resident folder onto `port/mumax3`, cut from origin/main `df8f1c59`; fix block `moat-fix-400`, base `a76378a3`), then `set-state mumax3 linux-gfx942 porting`. Fork clone at `projects/mumax3/src`, `protect-fork` installed, `moat-fix-400` cut from `moat-port` = `a76378a3`.
+
+Environment used for every command below:
+
+```
+R=$(rocm-sdk path --root)        # the 10.2.0 SDK in the job venv
+export PATH=<go>/bin:$GOPATH/bin:<venv>/bin:$R/bin:$PATH
+export CGO_ENABLED=1 GOFLAGS=-mod=mod GOTOOLCHAIN=local
+export CGO_CFLAGS="-I$R/include -D__HIP_PLATFORM_AMD__" CGO_LDFLAGS="-L$R/lib -Wl,-rpath,$R/lib"
+export AMD_COMGR_CACHE_DIR=<job>/work/comgr-cache HIP_VISIBLE_DEVICES=3
+```
+
+Regeneration (one generated-files-only commit):
+
+```
+cd cuda && rm -f *_wrapper_hip.go && make wrappers BACKEND=hip HIPCC=$R/bin/hipcc   # 65 wrappers, exit 0
+cd cu/testdata && $R/bin/hipcc --genco --offload-arch=amdgcnspirv -include hip/hip_runtime.h testmodule.cu -o testmodule_amdgcnspirv.co
+```
+
+- `git status --porcelain`: 66 modified tracked files, nothing else (the `.co` and `cuda2go` outputs are gitignored). All 65 wrappers start with `//go:build hip`; a script that blanks the `<name>_spirv` base64 constant and compares old and new found 0 differences outside the constant in all 65; the 66th file is `cuda/cu/testdata/testmodule_amdgcnspirv.co`, read only by the hip-tagged `module_hip_test.go`. `git show --stat`: 66 files, 65 insertions, 65 deletions. The CUDA build reads none of these files.
+- Fork commit `e063a0ee` `[ROCm] Regenerate the HIP kernel images with ROCm 10.2` on `moat-fix-400` (parent `a76378a3`), body with rationale, "Authored with Claude.", Test Plan. `jargon.py --port mumax3` clean. Pushed with `git push https://github.com/AMD-Ecosystem/mumax3 moat-fix-400:moat-fix-400` (new branch; `moat-port` still `a76378a3`), then `advance-head mumax3 e063a0ee...`.
+
+hipModuleLoadData of one image (madd2), standalone loader (`hipInit`, `hipSetDevice(0)`, `hipFree(0)`, then time `hipModuleLoadData` on the decoded `madd2_spirv` bytes; `getrusage` for peak RSS), ROCm 10.2 runtime, MI300X, empty comgr cache each time:
+
+| image | load time | peak RSS | comgr cache after |
+|---|---|---|---|
+| before: ROCm 7.2.1 image from `a76378a3` (31,344 bytes) | 48.096 s | 12,416 MB | 8.1 GB |
+| after: ROCm 10.2 image from `e063a0ee` (28,964 bytes), cold | 0.087 s | 120 MB | 32 KB |
+| after, second run (cache warm) | 0.007 s | 87 MB | 32 KB |
+
+Build and smoke tests at `e063a0ee` (ROCm 10.2, MI300X):
+
+- `go -C <src> install -tags hip github.com/mumax/3/...`: exit 0 (deprecated context-API warnings only).
+- `go test -tags hip -count=1 ./cuda/cu/ ./cuda/`: ok 0.872 s, ok 0.984 s. `./cuda/cufft/` ok 1.814 s, `./data/...` ok.
+- `cd test; mumax3 -paranoid=false -http "" standardproblem4.mx3`: exit 0, 6 s, every line OK, final m = (-0.98461193, 0.12604611, 0.04326893). `standardproblem5.mx3`: exit 0, 5 s, mx/my/mz = (-0.23488347, -0.09453280, 0.02296200) all OK. Boot line: `AMD Instinct MI300X(24574MB), HIP Driver 7.17, arch=gfx942:sramecc+:xnack-, using generic amdgcnspirv image`.
+- `mumax3 -vet *.mx3`: exit 0, 176/176 OK.
+- Older runtime: the same binary and image against the base env's ROCm 10.1.0 runtime (`LD_LIBRARY_PATH=<10.1 sdk>/lib...`; boot line `HIP Driver 7.16`): madd2 load 0.098 s, 138 MB; standardproblem4 exit 0, all OK. So the 10.2 images load on 10.1 too (matches the release line's gfx1100 reading).
+
+### Open question for jeff: the README's ROCm version line
+
+`README.md:125` on the dev line says "ROCm 7.2 or newer is recommended". With the regenerated images that is unverified for 7.x runtimes: this host has no 7.x runtime, the TheRock wheel indexes reachable here carry 10.0-10.2 (whl-next) and 7.10-7.13 (`repo.amd.com/rocm/whl/gfx94X-dcgpu/`), and the fleet guard refused installing the 7.13 core runtime into a separate job-local prefix (`--target`), so it was not tried. The release line changed the same sentence in its own commit (`2a689d11`) to "ROCm 10.1 or newer, since the committed kernel images are built with ROCm 10.2". This round stays generated-files-only as ruled; no README commit was made. Options: (a) leave the README as is; (b) add a second commit on `moat-fix-400` with the release line's wording (an inert doc delta: no revalidation); (c) first test the 10.2 images on a 7.x runtime (needs a job allowed to create a second venv) and decide from that. Recommendation: (b), since 10.1 and 10.2 are the runtimes measured to load these images and the old images were measured broken on all of 10.x.

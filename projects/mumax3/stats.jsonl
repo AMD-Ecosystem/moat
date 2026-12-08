@@ -80,3 +80,7 @@
 {"kind":"phase","ts":"2026-06-08T13:30:51Z","phase":"compile","seconds":0.003,"exit":2,"cmd":"make wrappers CUDA_CC=gfx1100"}
 {"kind":"phase","ts":"2026-06-08T13:31:03Z","phase":"compile","seconds":0.004,"exit":2,"cmd":"make wrappers CUDA_CC=gfx1100"}
 {"kind":"phase","ts":"2026-06-08T13:32:47Z","phase":"compile","seconds":0.004,"exit":2,"cmd":"make wrappers BACKEND=hip CUDA_CC=gfx1100"}
+{"kind":"session","ts":"2026-12-08T01:07:03Z","epoch":1796692023.140971,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-08T01:10:18Z","phase":"compile","seconds":0.004,"exit":2,"cmd":"make wrappers BACKEND=hip HIPCC=/var/lib/jenkins/fleet/jobs/mi300c-20261207-170405-fix-mumax3-400/venv/lib/python3.11/site-packages/_rocm_sdk_devel/bin/hipcc"}
+{"kind":"phase","ts":"2026-12-08T01:11:13Z","phase":"compile","seconds":42.936,"exit":0,"cmd":"make -C /var/lib/jenkins/fleet/jobs/mi300c-20261207-170405-fix-mumax3-400/moat/agent_space/wt-mumax3/projects/mumax3/src/cuda wrappers BACKEND=hip HIPCC=/var/lib/jenkins/fleet/jobs/mi300c-20261207-170405-fix-mumax3-400/venv/lib/python3.11/site-packages/_rocm_sdk_devel/bin/hipcc"}
+{"kind":"phase","ts":"2026-12-08T01:11:43Z","phase":"compile","seconds":6.524,"exit":0,"cmd":"go -C /var/lib/jenkins/fleet/jobs/mi300c-20261207-170405-fix-mumax3-400/moat/agent_space/wt-mumax3/projects/mumax3/src install -tags hip github.com/mumax/3/..."}
