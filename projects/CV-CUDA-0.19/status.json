@@ -6,16 +6,12 @@
   "fork_default_branch": "mirror-v0.19",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "reviewing",
+  "stage": "changes-requested",
   "adopted_at": "2026-12-04T06:26:13Z",
-  "updated_at": "2026-12-08T04:14:38Z",
+  "updated_at": "2026-12-08T04:19:09Z",
   "head_sha": "b0ee10e722f28a24fd195cf108e0ad0a48bfe504",
   "depends_on": [],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-08T04:14:38Z",
-    "holder": "b04fa4ec677d"
-  },
+  "porting": null,
   "waivers": {
     "windows": {
       "reason": "CV-CUDA cannot build natively on Windows with any compiler until upstream changes it: src/nvcv/util/SymbolVersioning.hpp emits ELF .symver inline assembly for every public API entry point with no platform guard, and clang-cl rejects it (error: unknown directive). Same obstacle as the CV-CUDA development line's approved windows waiver (windows-gfx1151 feasibility run 2026-08-20); v0.19.0 carries the same file. Upstream supports Linux only.",
@@ -54,7 +50,7 @@
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:20Z",
       "completed_at": null,
-      "updated_at": "2026-12-08T04:14:38Z",
+      "updated_at": "2026-12-08T04:19:09Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -120,7 +116,7 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-08T01:02:24Z",
-    "at": "2026-12-08T04:09:03Z"
+    "since": "2026-12-08T04:14:38Z",
+    "at": "2026-12-08T04:19:09Z"
   }
 }
