@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "porting",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-08T10:57:28Z",
+  "updated_at": "2026-12-08T11:02:50Z",
   "head_sha": "6bb5195890f38f235d4950267f04a3b4175d88d6",
   "depends_on": [
     "cumm",
@@ -16,8 +16,8 @@
   ],
   "porting": {
     "arch": "linux-gfx942",
-    "since": "2026-12-08T10:26:28Z",
-    "holder": "2c3657919027"
+    "since": "2026-12-08T11:02:50Z",
+    "holder": "53c37949a304"
   },
   "waivers": {},
   "platforms": {
@@ -28,7 +28,7 @@
       "failed_sha": null,
       "started_at": "2026-12-08T09:50:45Z",
       "completed_at": null,
-      "updated_at": "2026-12-08T10:26:28Z",
+      "updated_at": "2026-12-08T11:02:50Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
