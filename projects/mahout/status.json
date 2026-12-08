@@ -7,7 +7,7 @@
   "priority": 6.322,
   "ext_type": "rust-cc-cuda",
   "adopted_at": "2026-05-30T00:04:57Z",
-  "updated_at": "2026-12-08T01:24:57Z",
+  "updated_at": "2026-12-08T01:30:30Z",
   "head_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3",
   "pr_url": "https://github.com/apache/mahout/pull/1399",
   "pr_number": 1399,
@@ -16,16 +16,16 @@
   "pr_state": "open",
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 20089859,
-  "stage": "reviewing",
+  "stage": "review-passed",
   "platforms": {
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3",
       "failed_sha": null,
       "started_at": "2026-12-08T01:06:27Z",
-      "completed_at": null,
-      "updated_at": "2026-12-08T01:24:57Z",
+      "completed_at": "2026-12-08T01:30:30Z",
+      "updated_at": "2026-12-08T01:30:30Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -39,7 +39,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "reviewer"
+      "last_agent": "validator",
+      "state": "completed"
     },
     "windows-gfx1101": {
       "state": "completed",
@@ -174,8 +175,8 @@
   "fix_merged_at": "2026-11-18T17:08:53Z",
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-08T01:06:27Z",
-    "at": "2026-12-08T01:24:57Z"
+    "since": "2026-12-08T01:24:57Z",
+    "at": "2026-12-08T01:28:34Z"
   },
   "pr_approval": {
     "approved_by": "jeffdaily",
@@ -184,9 +185,6 @@
     "content_sha256": "b5b2a2980c1068617f7d8f693832860a828a91c12aac3f500771ccea988822d7",
     "review_pr": "https://github.com/AMD-Ecosystem/mahout/pull/2"
   },
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-08T01:24:57Z",
-    "holder": "950a14123b8e"
-  }
+  "porting": null,
+  "reviewed_sha": "0b41a3789513d20f14917ee2c8f8520b50173cc3"
 }

@@ -2610,3 +2610,78 @@ Recorded, not findings:
 2. Pre-existing, outside this delta: qdp/DEVELOPMENT.md:132 "tested on ROCm 7.2.1" and the gfx list omit what later rounds validated (ROCm 10.1, gfx942). A candidate for a future docs touch, not this sync.
 3. qdp-python/src/simulator.rs:118 "QuantumTensor is on CUDA device {}" and gpu/simulator.rs:84 "no NVIDIA driver" are upstream wording, consistent with the rest of the crate's messages.
 4. Untested, not port-specific: no simulator launch path binds the device (`hipSetDevice`) first, so a device-1 simulator driven from a fresh thread would launch on that thread's current device. cudarc has the same model and the code is upstream's; settling it needs a multi-GPU run.
+
+## Validation 2026-12-08 (validator, linux-gfx942) -- fix round 1399 at 0b41a3789, PASS
+
+Full real-GPU validation at the staged tip (first record for this platform; nothing to carry forward). Checkout `projects/mahout/src` on `moat-fix-1399`, `git rev-parse HEAD` = 0b41a3789513d20f14917ee2c8f8520b50173cc3, `git status --porcelain` empty before and after. `cargo clean` first (8.6 GiB removed), so the build is from scratch.
+
+Env: AMD Instinct MI300X GCD (gfx942, CDNA3 wave64), `HIP_VISIBLE_DEVICES=5` (self-pinned; `amd-smi process -g 5` empty before the run), `ulimit -c 0`, one GPU process at a time; same env script and versions as the porter section above.
+
+Rust (exact commands):
+```
+utils/timeit.sh mahout compile -- cargo build --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core -p qdp-kernels --no-default-features --features hip -j 48
+utils/timeit.sh mahout test -- cargo test --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core -p qdp-kernels --no-default-features --features hip -j 48 -- --test-threads=1 --nocapture
+HIP_VISIBLE_DEVICES= cargo test --manifest-path projects/mahout/src/qdp/Cargo.toml -p qdp-core --no-default-features --features hip -j 48 --test engine_init -- --test-threads=1
+```
+- build exit 0; test exit 0: **405 passed, 0 failed, 4 ignored** over 29 `test result:` lines, zero `SKIP` lines (per-suite counts identical to the porter section). No-GPU engine_init: 3 passed.
+
+Python (exact commands; wheel installed into `$FLEET_VENV` only, `--no-deps --force-reinstall`):
+```
+utils/timeit.sh mahout compile -- maturin build --manifest-path projects/mahout/src/qdp/qdp-python/Cargo.toml --features hip --profile dev --compatibility linux
+S=$PWD/projects/mahout/src
+PYTHONPATH=$S:/opt/python-3.11-venv/lib/python3.11/site-packages utils/timeit.sh mahout test -- pytest --rootdir $S $S/testing/qdp $S/testing/qdp_python -k "not qiskit" -q -rs -p no:cacheprovider
+PYTHONPATH=$S:$FLEET_VENV/lib/python3.11/site-packages:/opt/python-3.11-venv/lib/python3.11/site-packages utils/timeit.sh mahout test -- pytest --rootdir $S $S/testing/qdp/test_circuit_backend.py $S/testing/qdp_python/test_benchmark_cli_validation.py -k qiskit -q -rs -p no:cacheprovider
+HIP_VISIBLE_DEVICES= PYTHONPATH=$S:/opt/python-3.11-venv/lib/python3.11/site-packages pytest --rootdir $S $S/testing/qdp_python/test_engine_init.py -q -p no:cacheprovider
+```
+- Run 1: **346 passed, 14 skipped, 25 deselected, 0 failed**; run 2: **21 passed, 4 skipped, 0 failed**; union of the 385 collected: **367 passed, 18 skipped, 0 failed**. No-GPU test_engine_init: 2 passed. (Why two environments: porter section, "Why two runs".)
+
+### CUDA no-regression gate
+`cuda-not-validated: no CUDA toolkit on this host` (`which nvcc` empty, no `/opt/conda/envs`). **Owed at 0b41a3789 on the mi355 host** (new simulate.cu; build.rs, simulator import and FFI cfgs changed). Partial evidence: `QDP_NO_CUDA=1 cargo check -p qdp-core -p qdp-python --tests` exit 0 (porter section).
+
+### Gates
+- Jargon: `python3 utils/jargon.py --port mahout` clean (local `main` = upstream/main e6c10172).
+- Docs: qdp/DEVELOPMENT.md "### AMD GPU build (ROCm / HIP)" and qdp/qdp-python/README.md "### AMD ROCm Usage" present and updated this round.
+
+### Result
+`set-state mahout linux-gfx942 completed --agent validator` at 0b41a3789513d20f14917ee2c8f8520b50173cc3. Satisfies the wave64 gate.
+
+### Other platforms (no carry-forward)
+`moatlib.py classify mahout 95845611e 0b41a3789` -> `class=mixed arch_independent=False inert=False`. The delta adds device code (simulate.cu) and changes amplitude.cu, so `source-class` is refused and a `binary-equiv` comparison cannot read identical. Owed, full runs at 0b41a3789:
+- linux-gfx1100 (W7800, wave32; satisfies the wave32 gate). Validated 95845611e.
+- windows-gfx1151 (8060S; windows gate). Validated 95845611e. Run after the Linux platforms pass.
+- linux-gfx90a (MI250X): extra wave64 evidence, not gate-required now that gfx942 satisfies wave64.
+- windows-gfx1101 / windows-gfx1201: last validated at f84b39aef (June); extra evidence only.
+- CUDA nvcc compile check (mi355).
+
+## Fix review PR draft (for jeff; do not open until the owed runs are in)
+
+Title: `[ROCm] Merge main at e6c1017 and build the circuit simulator for HIP`
+
+Body (checked: `python3 utils/prose.py` clean, `python3 utils/jargon.py -` clean):
+
+````
+apache/mahout#1399 shows as conflicting with main again. Since our last update (main through #1582, merged 2026-11-18), main moved through #1540, and #1594 added a native GPU circuit simulator to QDP (a new CUDA kernel file, simulate.cu, plus Rust and Python bindings), so this round merges current main (e6c1017) into the PR branch. It is a merge, not a rebase. The only maintainer activity since the last round is a cc to 400Ping; the standing change request asks only for the conflicts to be resolved.
+
+What changed (compare: https://github.com/AMD-Ecosystem/mahout/compare/95845611e6f2baaeb80cf876b493678a97017135...0b41a3789513d20f14917ee2c8f8520b50173cc3):
+- 1f8941e: merge of main at e6c1017. Three conflicts, all at the same seam: upstream's new simulator and amplitude tests are gated on `target_os = "linux"`, where the PR gates GPU code on `qdp_gpu_platform`. Each resolution keeps upstream's code under the PR's cfg (gpu/mod.rs, qdp-python/src/lib.rs, qdp-kernels/tests/amplitude_encode.rs).
+- 60efa28: makes the simulator work on the HIP build. simulate.cu had merged only into the CUDA branch's file list in qdp-kernels/build.rs, so hipcc never compiled it: the Rust tests still passed, but `import _qdp` failed with an undefined `launch_sim_apply_gate`. It is now in the shared source list. Also: `cudaErrorUnknown` mapped in the HIP compat header (the Thrust calls build against rocThrust unchanged), the remaining Linux-only gates on the new code switched to `qdp_gpu_platform`, the simulator's device types imported through `gpu_rt`, `u64` device-buffer traits on the HIP device layer, and `StateVectorSimulator.load_tensor` accepting kDLROCM tensors. On CUDA the device types are the same cudarc types; the only CUDA-visible change is `load_tensor`'s error text ("not on a CUDA/ROCm device"). The commit body says the import path is the only CUDA change, which leaves out that error string.
+- 0b41a37: docs. The HIP paragraph in qdp-python/README.md used the old `backend="cuda"` name, now `device="cuda"`; DEVELOPMENT.md said six `.cu` files, now seven.
+
+Validated at 0b41a37:
+- linux-gfx942 (AMD Instinct MI300X, ROCm 10.1): Rust 405 passed, 0 failed, 4 ignored (385 + upstream's 20 new tests); Python 367 passed, 18 skipped, 0 failed, including all 44 runnable circuit-backend tests (the 19 Qiskit comparisons need numpy 2, so they ran in a second environment because the image's torch is built against numpy 1.x). With no GPU visible, engine init returns an error (Rust 3 passed, Python 2 passed).
+
+Still owed before approval:
+- linux-gfx1100 (Radeon PRO W7800, wave32): full run. The delta adds device code, so the earlier result cannot be reused.
+- windows-gfx1151 (Radeon 8060S): full run, after the Linux platforms pass.
+- CUDA nvcc compile check on the mi355 host: the merge adds simulate.cu and this round touches build.rs, the simulator import and the FFI cfgs. Not run here (no CUDA toolkit); the no-toolkit `QDP_NO_CUDA=1 cargo check -p qdp-core -p qdp-python --tests` passes.
+- The upstream reply below names only the MI300X; add the W7800 and 8060S if they pass.
+
+## Upstream reply
+
+My agent came up with this analysis, but I've read and approved it.
+
+> - Merged current main (through #1540). Three conflicts, all where the new circuit simulator and amplitude tests used the Linux-only cfg instead of the GPU-build cfg the HIP backend uses.
+> - The new simulate.cu kernels now also build for HIP. The Rust and Python QDP suites, including the circuit-backend tests against Qiskit, pass on an AMD Instinct MI300X.
+````
+
+Before `upstream.py --fix-review`: fill in the W7800 and 8060S lines (and add them to the reply only if they pass), record the nvcc result, then rerun prose.py and `jargon.py -` on the final body.
