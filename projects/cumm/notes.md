@@ -1475,3 +1475,45 @@ Runtime-only install: a fresh venv `$FLEET_VENV/rtvenv` from `/usr/bin/python3.1
 Passed: the six SIMT GEMM cases, AmdWmma f16 and bf16 GEMM (each in ConstantMemory, KernelAndCPU and Direct), the DynamicParallism refusal, the inliner, sparse conv (SIMT f32 + AmdWmma f16) in ConstantMemory and KernelAndCPU. Skipped: the two AmdMfma cases ("device has no AmdMfma"). The cache held 64 entries afterwards, so every kernel was compiled in this run.
 
 Gates: CUDA no-regression already recorded at 3d37de3 ("CUDA 12.8 compile check at 3d37de3", gfx950 host), not rerun. `jargon.py --port cumm` clean (after fetching the fork's `main` into the clone). Documentation: the README's "Build for AMD GPUs (ROCm)" section documents the ROCm build next to the CUDA one. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty, HEAD 3d37de3. Not run here: the gfx120x WMMA layout (gfx1201 validator), gfx1250, Windows. Logs job-local in `agent_space/val/` (`suite.log`, `trap/gemm.log`, `trap/conv.log`, `wheel.log`, `rtvenv-install.log`, `rt.log`).
+## Validation 2026-12-08 (linux-gfx1201, fleet job, headless)
+
+Requested by Jeff Daily: validator for linux-gfx1201 (wave32) at fork `moat-port` 3d37de3 (`review-passed`, no upstream PR). First hardware run of the gfx120x WMMA layout. Host GPU: AMD Radeon AI PRO R9700 (gfx1201, RX 9070-class), pinned by `HIP_VISIBLE_DEVICES`; amdgpu module 7.2.3.31700000, kernel 6.11.0-26. Every GPU run under `ulimit -c 0` and `timeout`. Nothing pushed to the fork (clone's push URL set to `DISABLED`). The CUDA gate is already recorded at 3d37de3 (linux-gfx950 section above), so it was not rerun.
+
+**Result: pass.** Both AmdWmma families run and pass on gfx1201 on the gfx12 16x16x16 path.
+
+Toolchain: no earlier cumm job directory exists on this host, so nothing was copied. The job venv's inherited 10.1 symlinks (job-local `venv-base-links`: `_rocm_sdk_*`, `rocm_sdk*`, `rocm-10.1.0.dist-info`, `rocm_origami`) were moved aside into the job directory so only 10.2 is visible. `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel]==10.2.*" "rocm-sdk-device-gfx1201==10.2.*"` into `$FLEET_VENV` -> rocm, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-libraries, rocm-sdk-device-gfx1201 all 10.2.0. `rocm-sdk path --root` = `<venv>/lib/python3.11/site-packages/_rocm_sdk_devel` (`include/rocm-core/rocm_version.h`: 10.2.0); `rocm-sdk test`: 27 tests OK. Compiler the builds invoke for `.cu` (`compiler__cu` in core_cc's `build.ninja`, and the same path in the wheel build): `<root>/lib/llvm/bin/amdclang++`, "AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)"; `.cc` through system g++ 13.3.0. Python 3.11.17, pccm 0.4.16, ccimport 0.4.4, pybind11 3.0.1, numpy 1.26.4, pytest 7.3.2, ninja 1.13.0. nvcc not on PATH, `CXX` unset. Fork cloned fresh into `projects/cumm/src` (HEAD 3d37de3), `protect-fork cumm` run, `CUMM_HIP_ARCH_LIST=gfx1201 python -m pip install --no-build-isolation --no-deps -e projects/cumm/src` -> `cumm-rocm102-0.8.2`. JIT core_cc: `is_hip_build()` True, `get_compiled_cuda_version()` (7, 17), `get_compiled_hip_arch()` ['gfx1201'], `tv.get_device_arch()` gfx1201, `CUMM_ROCM_BUILD_VERSION` (10, 2).
+
+### Full suite (clean build, empty comgr cache)
+
+    rm -rf cumm/build test/build cumm/core_cc*.so   # and a new empty AMD_COMGR_CACHE_DIR
+    CUMM_HIP_ARCH_LIST=gfx1201 timeout 5400 python -m pytest -q -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py
+    48 passed, 4 skipped, 2 warnings in 114.82s
+
+Skips, all four the CDNA family this RDNA GPU lacks: `test_conv.py:377` and `test_gemm.py:261` "device has no AmdMfma" (`test_matrix_instruction_conv[AmdMfma]`, `test_matrix_instruction_kernels[AmdMfma]`), `test_nvrtc_gemm.py:136` x2 "device has no AmdMfma" (`test_nvrtc_matrix_instruction_gemm` f16 and bf16 AmdMfma). Same counts as gfx1100 and gfx942 at this head (their 4 skips are AmdMfma and AmdWmma respectively). Warnings: ccimport's `locale.getdefaultlocale` deprecation, and numpy's overflow-in-cast inside `test_float_to_int8`'s own reference computation (passed). Nothing failed.
+
+AmdWmma on its own, fresh comgr cache: `CUMM_HIP_ARCH_LIST=gfx1201 python -m pytest -v -k Wmma test/test_conv.py test/test_gemm.py test/test_nvrtc_gemm.py` -> `test_matrix_instruction_conv[AmdWmma]`, `test_matrix_instruction_kernels[AmdWmma]`, `test_nvrtc_matrix_instruction_gemm[f16,f16,f16,f32,f32-AmdWmma]`, `[bf16,bf16,f32,f32,f32-AmdWmma]` PASSED (4 passed in 7.35 s). These are the tests round 3 ran on gfx1100: GEMM descriptors from `_matrix_params` (tiles 64x64x32/32x32x32, 128x128x32/64x64x32, 128x64x32/64x32x32, f16/bf16 in, f16/bf16/f32 out, all transposes, split-K serial, ShuffleAC/AB) at sizes 136x72x96 and 1000x136x264 with the rounding-exact check; conv: dense 2D fwd/dgrad and sparse fwd/wgrad/dgrad, f16 and bf16.
+
+Code objects (each `.cu.o` in `test/build`, `.hip_fatbin` unbundled for `hip-amdgcn-amd-amdhsa--gfx1201`, `llvm-objdump -d`, `llvm-readelf --notes`): `gemm_amdwmma` 40 kernel TUs, 576 `v_wmma_f32_16x16x16_{f16,bf16}` in total; `conv_amdwmma` 11 TUs, 88; `.vgpr_spill_count` 0 in every kernel (e.g. conv f16 64x64x32/32x32x32: 106 VGPRs). So the kernels that passed are the gfx12 operand layout, not a fallback.
+
+### Wheel
+
+    CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx1201 python -m pip wheel projects/cumm/src --no-build-isolation --no-deps -w <job>/scratch/wheel
+
+-> `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl` (1721740 bytes, sha256 9ddc0392eb1fbafee88698042a5e57fc5e263ca5e7043a5973309492adc7ae0a, 253 files). METADATA `Name: cumm-rocm102`; `cumm/rocm_prebuilt.txt` = `gfx1201` / `10.2`, read from the root the build used (`_rocm_sdk_devel`, `rocm_version.h` 10.2.0; `cumm.constants.CUMM_ROCM_BUILD_VERSION` (10, 2)).
+
+### Runtime-only venv (no devel)
+
+`$FLEET_VENV/bin/python -m venv $FLEET_VENV/rtvenv` (job-local), `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries]==10.2.*"` (rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0, no devel, no device package), then the wheel and pytest from PyPI (pccm 0.4.16, ccimport 0.4.4, numpy 2.4.6, pybind11 3.1.0, pytest 9.2.0). Tests copied out of the tree (`test/` without `build/`) and run from the copy, with `PYTHONPATH`, `CUMM_HIP_ARCH_LIST`, `ROCM_PATH`, `HIP_PATH`, `CXX` unset, PATH = the venv's `bin` plus system dirs, and a new empty `AMD_COMGR_CACHE_DIR` (64 entries afterwards). `rocm-sdk path --root` fails there ("rocm_sdk_devel module ... is not installed"). In that venv: `cumm.__file__` in the venv's site-packages, `CUMM_ROCM_PATH` None, build version (10, 2), prebuilt archs ['gfx1201'], device gfx1201, `get_hiprtc_hip_include()` = `<rtvenv>/.../_rocm_sdk_core/include`, `get_hip_build_kwargs()` raises "compiling HIP sources needs the ROCm development files (rocm[devel] or ROCM_PATH); compiling kernels at run time with hipRTC doesn't".
+
+    timeout 3600 python -m pytest -v -rs -p no:cacheprovider test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc
+    12 passed, 2 skipped in 64.56s
+
+Passed: 6 SIMT `test_nvrtc_gemm` (3 transposes x f32/f16), `test_nvrtc_matrix_instruction_gemm` AmdWmma f16 and bf16, `test_dynamic_parallelism_refused_on_hip`, `test_inliner_kernel_1d`, `test_sparse_conv_nvrtc[ConstantMemory]` and `[KernelAndCPU]`. Skipped: the two AmdMfma cases ("device has no AmdMfma"). Same as gfx1100 at this head.
+
+### Content checks
+
+`jargon.py --port cumm` clean (after creating the local `main` branch from `origin/main` in the fresh clone). README documents the ROCm build beside the CUDA one, with gfx1200/gfx1201 in the AmdWmma list. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty, HEAD 3d37de3b0e42.
+
+## Lesson for moat-porting: a fresh fork clone needs a local `main` before `jargon.py --port`
+
+`jargon.py --port <name>` resolves `main..moat-port` in `projects/<name>/src` and fails with "cannot resolve main..moat-port ... is the fork clone fetched?" in a clone made with `git clone -b moat-port`, which has only `origin/main`. `git -C projects/<name>/src branch main origin/main` fixes it; the tool could also fall back to `origin/<fork_default_branch>`. Seen 2026-12-08.
