@@ -1680,3 +1680,53 @@ The Test Plan in ac47d587f shows an abbreviated `cmake` line; the full configure
 ````
 
 Owed before `fix-ready`: wave32 (linux-gfx1201 or linux-gfx1100) at ac47d587f. `carry-forward ... source-class` was refused for linux-gfx942 and linux-gfx1201 (the classifier calls 50561a2c8..ac47d587f `mixed`), so both need a GPU run or a `binary-equiv` comparison on their own hardware. The fork `python` mirror is at c0e34ecc0, behind upstream 2af2b6d63 (`upstream.py --drift --apply` fast-forwards it).
+
+## Validation 2026-12-08 (linux-gfx1201, validator): fix-round head ac47d587f
+
+Validator on a Radeon AI PRO R9700 host (gfx1201, `rocminfo`: Wavefront Size 32). The dispatcher set no GPU pin; all four GPUs showed no process and 0 % activity (`amd-smi process`, `amd-smi metric -u -m`; `fuser`/`lsof` are not installed), so `HIP_VISIBLE_DEVICES=1` was pinned. `ulimit -c 0`; every GPU suite ran with `ctest -j 1`, one suite at a time. Pip ROCm SDK 10.1.0 (`rocm-sdk path --root`, no /opt/rocm; HIP 7.16.26385, AMD clang 24.0.0), GCC 13.3.0, CMake 3.31.6, system OpenMPI 4.1.6, Boost 1.83, FFTW 3.3.10 (the host setup of the 2026-11-24 gfx1201 run; no job-local deps, no MPI pins). Test venv `$FLEET_VENV/py312` by `uv` (Python 3.12.3, numpy 2.5.5, scipy 1.18.1, Cython 3.3.2, vtk 9.7.2, tqdm, matplotlib, pint), first on `PATH`; `MOAT_PYTHON` set for `utils/timeit.sh`. A full run, not a carry-forward (the classifier calls 50561a2c8..ac47d587f `mixed`).
+
+Source: fresh `-b moat-fix-5477` clone in `projects/espresso/src`, checked out at ac47d587f220871217874c65a5373abfe3433e2e (`git rev-parse HEAD`), `moatlib.py protect-fork espresso` installed the pre-push hook, local `python` (tracking upstream) and `moat-port` branches made for `jargon.py`. Configure: the 2026-11-24 gfx1201 single-option command, unchanged, each build in a new directory (`work/b-hip`, `work/b-max`):
+
+```
+cmake -S <src> -B <build> -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ \
+  -DESPRESSO_BUILD_WITH_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1201 \
+  -DCMAKE_HIP_COMPILER=$ROCM_SDK/llvm/bin/clang++ -DCMAKE_PREFIX_PATH="$ROCM_SDK" \
+  -DPython_EXECUTABLE=$FLEET_VENV/py312/bin/python \
+  -DESPRESSO_BUILD_WITH_WALBERLA=ON -DESPRESSO_BUILD_WITH_HDF5=OFF \
+  -DESPRESSO_BUILD_WITH_SCAFACOS=OFF -DESPRESSO_BUILD_WITH_STOKESIAN_DYNAMICS=OFF \
+  -DESPRESSO_BUILD_WITH_GSL=OFF -DESPRESSO_BUILD_WITH_NLOPT=OFF \
+  -DESPRESSO_BUILD_WITH_CALIPER=OFF -DESPRESSO_BUILD_WITH_FFTW=ON \
+  -DESPRESSO_BUILD_WITH_PYTHON=ON -DESPRESSO_BUILD_TESTS=ON \
+  [-DESPRESSO_MYCONFIG_FILE=<src>/maintainer/configs/maxset.hpp]
+cmake --build <build> -j 32 -- -k 0
+cmake --build <build> -j 32 --target python_test_data cuda_test local_samples local_benchmarks unit_tests_executables
+ctest --test-dir <build>/src --timeout 1200 -j 1 --output-on-failure     # = check_unit_tests
+ctest --test-dir <build> -L gpu --timeout 1200 -j 1 -V
+ctest --test-dir <build> -LE gpu --timeout 1200 -j 16                     # default build only
+```
+
+Cache (both builds): `ESPRESSO_BUILD_WITH_HIP=ON`, `ESPRESSO_BUILD_WITH_CUDA=OFF`, `WALBERLA_BUILD_WITH_HIP=on`, `WALBERLA_BUILD_WITH_CUDA=OFF`, `Heffte_ENABLE_ROCM=ON`, `Heffte_ENABLE_CUDA=OFF`, `MPIEXEC_EXECUTABLE=/usr/bin/mpiexec`. GPU-class counts by `agent_space/parse_gpu.py <log>` (rewritten for this run, the earlier parser was container-local): a unittest case is GPU-class when its class name names GPU or CUDA, its status is followed onto later lines, and a status token counts only at the end of a line, so a test's stderr `... ERROR: <message>` is not taken for an ERROR result. It resolves 907/908 of the 930 cases (12-13 unresolved), a lower bound as before.
+
+### Default myconfig (`work/b-hip`)
+
+- Build: 507/507, **0 FAILED**; 20 known `nodiscard hipError_t` `-Wunused-value` warnings (as at bbe25fdf8), plus 16 of the same in the extra targets (now including the unit-test executables). `llvm-objdump --offloading espresso_walberla.so`: **58 code objects, all `hip-amdgcn-amd-amdhsa--gfx1201`** (unchanged).
+- Unit tests: **156/156 passed** (118 s; 152 before plus upstream's new tests, as on gfx950). Run directly with `--log_level=test_suite`: `PoissonSolver_test_cuda` `ek_poisson_solver_fft_cuda<float>` 1.42 s, `<double>` 1.31 s, `ek_poisson_solver_none_cuda` 0.47 s; `LBWalberlaImpl_field_accessors_tests_cuda` (exercises the changed `calculate_dim_grid()`) `macroscopic_accessors<float>` 0.90 s, `<double>` 1.04 s; "No errors detected" in both. These two direct runs overlapped the start of the GPU ctest suite for about 5 s (my mistake against the one-GPU-process rule); the suite still passed every test.
+- `ctest -L gpu -j 1 -V`: **76/76 passed** (1740 s). 76 `Ran` lines, **930 cases**, 73 `OK`, **0 `FAILED`**; ctest's 3 Skipped are the usual no-test scripts `sample_p3m_with_gpu`, `benchmark_lb_with_gpu`, `benchmark_p3m_with_gpu`. Parsed 846 ok / 61 skipped / 0 FAIL/ERROR; **GPU-class 244 ok, 2 skipped, 0 FAIL/ERROR; 237 ok in 38 LB/EK/lattice scripts** (ek_interface 38, lb 56, lattice_vtk 17, lb_pressure_tensor 2, lb_thermostat_1_core 12, ek_eof 2, ek_potential_periodic 2, ...). Against bbe25fdf8 (243 / 1, 236 in 37) the only difference is upstream's new `lb_checkpoint_1_core` (from the merge): `LBCheckpointWalberlaSinglePrecisionGPU` 1 ok, and `test_checkpoint_lees_edwards` skipped by upstream ("Lees-Edwards LB doesn't support GPU"). The other GPU-class skip is the known 2-rank filter (`TestLBMomentumConservationRegularSinglePrecisionWalberlaGPU`). The `*checkpoint*gpu*` ctest tests: 68 ok, 36 skipped by mode/feature filters. **0 "compiled without CUDA support".** Serial, `lb_pressure_tensor` passes without the `-j 8` timeout of 2026-11-20.
+- Non-GPU `ctest -LE gpu -j 16` (425 tests, 291 s): **397 passed (29 exit-5 Skipped among them), 28 failed**: 26 `tutorial_*` Not Run, `test_convert` (`ModuleNotFoundError: No module named 'nbformat'`), `test_install` (`diff: /usr/local/lib/python3.12/site-packages/espressomd/...`, never installed). The gfx950 record at this head (425 / 397 / 28) and the same environmental set as every earlier run; no regression.
+
+### Maxset myconfig (`work/b-max`)
+
+- Build: 507/507, **0 FAILED**; 22 known `nodiscard hipError_t` warnings (as at bbe25fdf8) plus 16 in the extra targets. `myconfig-final.hpp` carries `LB_ELECTROHYDRODYNAMICS` (absent from the default build's). 58 gfx1201 code objects.
+- Unit tests: **156/156 passed**.
+- `ctest -L gpu -j 1 -V`: **76/76 passed** (1665 s; same 3 ctest Skipped). 930 cases, 73 `OK`, **0 `FAILED`**. Parsed 851 ok / 57 skipped; **GPU-class 244 ok, 2 skipped (the same two filters), 0 FAIL/ERROR; 237 ok in the 38 LB/EK/lattice scripts; 0 "compiled without CUDA support".** `lb_electrohydrodynamics` and `dipole_field_tracking` passed.
+
+No tolerance was changed and no test missed. Every difference from the 2026-11-24 gfx1201 record (156 unit tests, 76 GPU ctest tests and 930 cases, 425 non-GPU tests, one more GPU-class ok and skip) is upstream test additions from the merged `python` 2af2b6d63, matching the gfx950 record at this head.
+
+### Gates
+
+- CUDA path: not rerun (no CUDA toolkit on this host); PASS at this head ("Porter 2026-12-08": nvcc 12.8 `cuda12-maxset`, 676/676, 0 warnings; clang-tidy 22.1.2, 72/72 CUDA objects clean).
+- `python3 utils/jargon.py --port espresso`: clean.
+- Docs: `doc/sphinx/installation.rst` "AMD GPU acceleration" (:300), `-D ESPRESSO_BUILD_WITH_HIP=ON` (:311), options list (:917); this run used exactly that single option.
+- Integrity: `git -C projects/espresso/src status --porcelain` empty at ac47d587f. Nothing edited in or pushed to the fork.
+- Coverage: wave64 (gfx950) and wave32 (this run) are validated at ac47d587f; windows is waived. linux-gfx942 and linux-gfx1100 are extra evidence still at 50561a2c8.
