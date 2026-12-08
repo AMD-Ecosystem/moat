@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T23:25:55Z",
-  "updated_at": "2026-12-08T01:16:42Z",
+  "updated_at": "2026-12-08T01:17:35Z",
   "head_sha": "185ace125b0944ededecf6745dfb15dcf6c711e7",
   "depends_on": [],
   "pr_url": "https://github.com/symforce-org/symforce/pull/465",
@@ -17,7 +17,7 @@
   "pr_state": "open",
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 444900243,
-  "stage": "porting",
+  "stage": "reviewing",
   "platforms": {
     "linux-gfx1100": {
       "state": "completed",
@@ -154,7 +154,7 @@
       "failed_sha": null,
       "started_at": "2026-12-08T01:06:16Z",
       "completed_at": null,
-      "updated_at": "2026-12-08T01:06:16Z",
+      "updated_at": "2026-12-08T01:17:35Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -178,9 +178,9 @@
     "opened_at": "2026-12-08T01:06:19Z"
   },
   "porting_released": {
-    "arch": "linux-gfx90a",
-    "since": "2026-11-18T04:53:56Z",
-    "at": "2026-11-18T05:01:58Z"
+    "arch": "linux-gfx942",
+    "since": "2026-12-08T01:06:16Z",
+    "at": "2026-12-08T01:17:35Z"
   },
   "pr_approval": {
     "approved_by": "jeffdaily",
@@ -192,7 +192,7 @@
   "fix_merged_at": "2026-11-18T15:19:12Z",
   "porting": {
     "arch": "linux-gfx942",
-    "since": "2026-12-08T01:06:16Z",
+    "since": "2026-12-08T01:17:35Z",
     "holder": "8175b927fe37"
   }
 }
