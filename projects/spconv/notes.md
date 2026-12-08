@@ -339,3 +339,76 @@ Blocked on question 1 (cumm round or spconv-carried mappings): `SimpleExternalSp
 - fa5696d: new ROCm-only script and README text.
 - 6bb5195: shared tests. `test_all_algo_native` and `test_all_algo_runtime_compiled` run on CUDA too and are new there: run them with nvcc (`pytest test/test_all_algo.py -k "native or runtime_compiled"`), plus `test_point2voxel.py` and `test_hash.py`. Upstream had the native sweep commented out, so a CUDA failure there may be pre-existing upstream behavior; record it either way.
 - The round-1 list above still applies unchanged.
+
+## Porter round 3 -- 2026-12-08, linux-gfx942 (fleet job, headless)
+
+Requested by Jeff Daily: resume round 2 on the MI300X (gfx942, `HIP_VISIBLE_DEVICES=5`), cumm still **3d37de3** unchanged, question 1 still unruled (libspconv's cuBLASLt matmul and the `s8,s8,s8,s32,f16` int8 variant left as they are; no cumm edit). Lock re-stamped with `set-state spconv linux-gfx942 porting` (round-2 job had exited, `exit-0` = 0). **1 commit** pushed, `moat-port` 6bb5195 -> **80ca46b** (plain `git push origin moat-port` from inside the clone), `advance-head spconv 80ca46b678a04ce8ad78a3e88555aef62a329dcd` run. Stage set to **`ported`**: only question-1 items remain (below).
+
+### Environment
+
+Copied, not moved, from the round-2 job directory: one `cp -a` of `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, the `rocm_sdk*` packages and 10.2.0 dist-infos (with `rocm_sdk_device_gfx942`), `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx942`, triton, pccm 0.4.16, ccimport 0.4.4, fire, portalocker, lark 1.3.1, fsspec; the 31 console scripts with shebangs repointed; the venv's 10.1 base links and lark 0.12.0 moved aside to `moved-aside/`. `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests, 21.6 s); torch sees `gfx942:sramecc+:xnack-`. cumm (`deps-cumm`, 3d37de3, clean) and the spconv clone copied and reinstalled editable (`$FLEET_VENV/bin/python -m pip install --no-deps --no-build-isolation -e .`); one full JIT rebuild of core_cc (508 steps). `termcolor` had to be installed into the job venv (`fire` imports it; round 2 never ran `fire`, which `python -m spconv.gencode` needs).
+
+### Commit
+
+| sha | title |
+|---|---|
+| 80ca46b | [ROCm] Build libspconv for AMD GPUs with CMake |
+
+- `spconv/gencode/__main__.py`: kernel lists from `BUILD_NATIVE_PARAMS`/`BUILD_IMPGEMM_PARAMS` (CUDA: same four lists, same order as the old hand concatenation); on a ROCm build of cumm it drops `SimpleExternalSpconvMatmul` (as `build.py` does), passes `cxx_standard="17"` to `gen_cmake`, and writes `src/spconv_hip.cmake`. The fragment, for each object library `gen_cmake` declared (read back from the `add_subdirectory` list of the generated top-level CMakeLists, so stale directories from an earlier run are ignored): `.cu` sources (absolute paths: `SOURCES` is relative to the target's directory) get `LANGUAGE HIP` via `TARGET_DIRECTORY`, `HIP_STANDARD 17`, `HIP_ARCHITECTURES` = cumm's `get_hip_archs()`, and the class's own `clang++` flags under `$<COMPILE_LANGUAGE:HIP>` minus `-x hip`, `--offload-arch=`, `--rocm-path=` (CMake's HIP language adds those). Then `hip::host` and the ROCm lib directory on the `spconv` target. Per-class flags are needed: some classes carry `-DTV_ENABLE_HARDWARE_ACC` only in the `clang++` bucket, not in `g++`. The flags are read from a separate `CodeGenerator().build_graph(cus)` run before `gen_cmake` (which prefixes the namespaces); `copy.deepcopy` of pccm classes fails (`cannot pickle 'generator'`). Generated sources and CMakeLists with and without that pre-pass: identical (`diff -r`, only `spconv_hip.cmake` differs).
+- `example/libspconv/CMakeLists.txt`, `spconv/CMakeLists.txt`: option `SPCONV_USE_HIP` (default OFF): `LANGUAGES CXX HIP`, CMake >= 3.21, include `src/spconv_hip.cmake`; the top level returns before `add_executable(main)` with a STATUS message on ROCm. CUDA branch unchanged.
+- `run_build.sh`: when `cumm.constants.CUMM_HIP_BUILD`, passes `-DSPCONV_USE_HIP=ON -DCMAKE_PREFIX_PATH=<CUMM_ROCM_PATH> -DCMAKE_HIP_COMPILER=<CUMM_ROCM_PATH>/lib/llvm/bin/clang++`; the CUDA exports moved into the else branch unchanged. README: one paragraph.
+
+### libspconv on gfx942
+
+    CUMM_HIP_ARCH_LIST=gfx942 bash example/libspconv/run_build.sh    # working copy, cumm 3d37de3 as example/libspconv/cumm, -j192 instead of -j8
+    146 s; 253 .cu compiled as HIP, 154 .cc as C++; libspconv.so 52.3 MB, NEEDED libamdhip64.so.7 libhiprtc.so.7, RUNPATH the SDK lib dirs
+
+HIP compiler `_rocm_sdk_devel/lib/llvm/bin/clang++` (Clang 24.0.0). **Example binary with the matmul class left out: not as is.** Unchanged `main.cu` fails with `fatal error: 'spconvlib/spconv/csrc/sparse/convops/SimpleExternalSpconvMatmul.h' file not found` (it includes it unconditionally and uses it in the Native branch, twice). In a scratch copy with the include, the alias and the Native branch body compiled out (nothing committed), `main` builds and runs `main benchmark-pc.jarr` on the GPU: point-to-voxel 125562 voxels, then subm and regular implicit GEMM, `selected conv algo AmdMfma_f16f16f16f32f32tnt_m64n64k32m32n32k32A0T161616_200_C301LLL_SK` twice, exit 0. So libspconv works end to end without the class; the shipped example needs either the cuBLASLt mapping (question 1) or a ROCm guard around its Native branch (a change to upstream's example, not made).
+
+### CPU-only regression
+
+Upstream's CPU-only build is the `setup.py` path (`SPCONV_DISABLE_JIT=1`), which leaves the GEMM classes out when `CUMM_CPU_ONLY_BUILD`; the JIT path always builds them, and cumm's `GemmKernelFlags` then needs `CUMM_CUDA_VERSION`/`CUMM_CUDA_ARCH_LIST` or `nvidia-smi` (upstream behavior, same at 263d6b4). Copies of cumm 3d37de3 and spconv, cumm core_cc JIT-built CPU-only with `CUMM_ROCM=0` (cumm reports `CUMM_CPU_ONLY_BUILD True`, `CUMM_HIP_BUILD False`):
+
+    CUMM_ROCM=0 SPCONV_DISABLE_JIT=1 PYTHONPATH=<cpu cumm> python -m pip wheel <spconv at 80ca46b> --no-deps --no-build-isolation -w wheel     # spconv-2.3.8 (upstream's CPU name), 1.3 MB, 22 s
+    same for upstream 263d6b4 (baseline)
+
+Check (`agent/cpu_check.py`, GPU hidden, `torch.cuda.is_available()` False): `Point2VoxelCPU3d` (20000 points -> 19602 voxels), `SubMConv3d`, `SparseConv3d` (stride 2), `SparseMaxPool3d` on CPU through `spconv.pytorch`. With `OMP_NUM_THREADS=1` the port and upstream outputs are **bit-identical** (indices and features, all four), and upstream is identical to itself. **Upstream defect 4 (not fixed):** multithreaded, upstream's own CPU conv output differs run to run (same indices, features up to 0.75 apart at |y| <= 0.93; port the same), so the CPU Native scatter path has a race. The CPU `HashTable` insert raises `spconv not compiled with cuda, don't support cuda` in both builds (upstream defect 5, CPU-only builds; not fixed).
+
+### `fuse_bn_act.py` int8: traced
+
+The failing call (tracer wrapping `ops.implicit_gemm`) is the net's **first** conv, `SubMConv3d(16, 64, 3)`: features **`torch.int8`** (plain, not quantized), weight **`float32`**, output `float32`, bias `float32`. Its in_channels (16) is not a multiple of 32, so the example never flags it, and `enable_int8_test_mode` is not read anywhere (the code using it is commented out in `spconv/pytorch/conv.py:451` and `641-646`, upstream commit "still working on int8"); the example casts the whole input to int8 and feeds a float net. Input s8 with weight f32 exists in **no** descriptor list on any backend (every int8 descriptor, upstream Turing/Ampere included, is `s8,s8,...`). So it is **neither the left-out `s8,s8,s8,s32,f16` variant nor a missing descriptor**: it is an unfinished upstream example that fails the same way on CUDA. No spconv-side fix (changing upstream's example is not port work).
+
+### Wheel at head and tests
+
+    PYTHON=$FLEET_VENV/bin/python CUMM_HIP_ARCH_LIST=gfx942 bash tools/build-wheels-rocm.sh wheels     # clean clone at 80ca46b, 149 s
+
+`spconv_rocm102-2.3.8-cp311-cp311-linux_x86_64.whl` 8.7 MB, 104 files, core_cc 60.6 MB, NEEDED `libamdhip64.so.7` **and `libhiprtc.so.7`** (a93bb3b now in the wheel), no RPATH. Runtime-only check (round 2's `rt_check.py` in round 2's runtime-only venv, used read-only with `PYTHONDONTWRITEBYTECODE=1`, the new wheel unpacked first on `PYTHONPATH`; no room to copy that venv, see below): spconv loaded from the new wheel, `CUMM_ROCM_PATH None`, `_rocm_sdk_devel` not importable; Native / MaskImplicitGemm / MaskSplitImplicitGemm, k=3 and k=5, f32 and f16 vs float64 CPU dense: **OK**, f32 max abs 1.6e-7 to 4.1e-7, f16 2.4e-4 to 1.1e-3; 12 AmdMfma dynamic-mask kernels compiled with hipRTC (16.5 s), 48 comgr cache entries.
+
+    python -m pytest -q test/test_multi_impl.py test/test_all_algo.py -k "multi_impl or unit or float"     # at 80ca46b
+    3 passed in 453 s (test_all_algo_unit 153.9 s, test_all_algo_float 80.1 s, test_multi_impl 61.5 s)
+
+Round 2's 14-test set and `runtime_compiled` were not rerun: 80ca46b changes only gencode, the example CMake and docs, none of which a JIT or wheel build of core_cc uses.
+
+### Incidents this round (no effect on results above)
+
+- Running the CPU check with `python -I` ignored `PYTHONPATH`, so it imported the editable ROCm cumm with `CUMM_ROCM=0`, which JIT-rebuilt that cumm's core_cc CPU-only while a GPU pytest run was using it: that run segfaulted (exit 139) in `cumm.core_cc`. The ROCm core_cc was rebuilt (NEEDED libamdhip64/libhiprtc again) and the GPU run repeated (the 3 passed above). CPU checks afterwards ran with `CUMM_DISABLE_JIT=1 SPCONV_DISABLE_JIT=1`.
+- The host's shared disk filled (2.4 GB free of 3.5 TB) while copying round 2's 8.9 GB runtime venv; the partial copy was deleted, and one wheel build failed for lack of space (code 254) and was rerun.
+
+### What remains
+
+Blocked on question 1 only (cumm round or spconv-carried mappings): `SimpleExternalSpconvMatmul` on HIP (JIT build and the libspconv example program; libspconv itself builds and runs without it), and the `s8,s8,s8,s32,f16` int8-inference variant. Nothing else from the plan is outstanding for the porter. Owed by validators on other platforms, unchanged: WMMA (gfx1100, gfx1201, gfx1250; gfx1151 laptop last), gfx90a/gfx950 MFMA, Windows. Examples needing a download (`mnist_sparse.py --fp16`) are the validator's.
+
+### What the review must check (round 3 delta, 6bb5195..80ca46b; rounds 1-2 lists still apply)
+
+- 80ca46b: `_hip_compile_options` reads build metadata from a second `CodeGenerator().build_graph(cus)` on the same instances before `gen_cmake`; evidence that it does not perturb `gen_cmake` is the identical-tree diff above. The fragment's flag filter (drops `-x hip`, `--offload-arch=`, `--rocm-path=`; dedupes); `HIP_ARCHITECTURES` fixed at gencode time (CUDA's flow also fixes `-gencode` at gencode time); absolute ROCm lib path in `target_link_directories` (gencode-time path, like the include paths `gen_cmake` already writes); `SPCONV_USE_HIP` option name; top-level `return()` before the example on ROCm and its STATUS message; `run_build.sh` reorder of the CUDA exports into the else branch; README sentence. Upstream `run_build.sh` clones upstream cumm, which has no HIP CMake branch; libspconv does not link `cumm::cumm`, so the ROCm build only needs the installed ROCm cumm for gencode.
+- `jargon.py --port spconv` clean; `prose.py` clean on the commit message.
+
+### CUDA-side changes (for the nvcc check on the mi355 host)
+
+- 80ca46b: `spconv/gencode/__main__.py` on CUDA now uses `BUILD_NATIVE_PARAMS`/`BUILD_IMPGEMM_PARAMS` (`list(...)` copy) instead of the hand concatenation, and returns right after the unchanged `gen_cmake` call; new imports `re`, `pathlib`, `typing`, `spconv.constants.CUMM_HIP_BUILD`. Example CMake: CUDA branch is the old `project(... LANGUAGES CXX CUDA)` inside `if/else` on `SPCONV_USE_HIP` (OFF by default). `run_build.sh`: CUDA exports now after a `python -c 'from cumm.constants import CUMM_HIP_BUILD ...'` check.
+- Suggested check: `bash example/libspconv/run_build.sh` with nvcc (cumm port CUDA path) builds `main` as before; and `python -m spconv.gencode` into two trees, 263d6b4 vs 80ca46b, CUDA backend: identical.
+- Rounds 1-2 lists still apply unchanged.
+
+## Lesson for cuda-to-rocm: CMake written by a code generator that only knows CUDA
+
+Reference: `strategy-a-cmake.md`. When a project's build CMake is generated by a tool that emits only `LANGUAGES CUDA` targets with nvcc options under `$<COMPILE_LANGUAGE:CUDA>` (a tool you do not own), leave the generator alone and write a second, generated CMake file that is included after the targets exist: per target, take the `.cu` sources from the `SOURCES` property, make them absolute with `SOURCE_DIR` (relative paths bind to the including directory and silently do nothing), mark them `LANGUAGE HIP` with `set_source_files_properties(... TARGET_DIRECTORY <target> ...)`, set `HIP_ARCHITECTURES`/`HIP_STANDARD`, and add the target's own clang options under `$<COMPILE_LANGUAGE:HIP>` minus `-x hip`, `--offload-arch` and `--rocm-path` (CMake's HIP language supplies them). Take the target list from what the generator actually declared, not from every class it knows, and read per-target flags from the generator's metadata: host and device flag sets can differ per target, so "copy the CXX options" is not equivalent. Verify the extra step leaves the generated sources byte-identical.
