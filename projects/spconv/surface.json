@@ -27,7 +27,7 @@
       "id": "build:wheel",
       "kind": "packaging",
       "where": "setup.py, tools/build-wheels-rocm.sh, README.md",
-      "doc": "spconv-rocm<major> name, cumm-rocm<major> runtime pin, ROCm wheel script, README ROCm build section"
+      "doc": "spconv-rocm<major><minor> name (spconv-rocm102, ruling 2026-12-07), cumm-rocm<major><minor> runtime dependency, ROCm wheel script, README ROCm build section"
     },
     {
       "id": "build:libspconv-gencode",
@@ -176,7 +176,7 @@
     {
       "id": "test:hip-harness",
       "kind": "test",
-      "where": "test/test_hip_selection.py, test/test_point2voxel.py, test/test_hash.py (new)",
+      "where": "test/test_algo_selection.py, test/test_point2voxel.py, test/test_hash.py (new)",
       "doc": "selection lands on the matrix family; Point2Voxel GPU vs CPU; hash table vs dict"
     },
     {
