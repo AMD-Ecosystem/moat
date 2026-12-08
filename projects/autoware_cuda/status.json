@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-08T06:32:35Z",
-  "head_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+  "updated_at": "2026-12-08T21:19:50Z",
+  "head_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -23,11 +23,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+      "validated_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
       "failed_sha": null,
       "started_at": "2026-11-23T22:51:19Z",
       "completed_at": "2026-12-08T04:21:43Z",
-      "updated_at": "2026-12-08T04:21:43Z",
+      "updated_at": "2026-12-08T21:19:50Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -44,20 +44,27 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "fae6f32bb01b8317335e23bdbb150b8741656994",
         "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
         "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d",
-        "be397b6c2652afc26ba5a29070b31323f1fad126"
-      ]
+        "be397b6c2652afc26ba5a29070b31323f1fad126",
+        "6269eb575261bdbfab01874f44dc228a5b06eae6"
+      ],
+      "carry_forward": {
+        "from": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+        "to": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-08T21:19:50Z"
+      }
     },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+      "validated_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
       "failed_sha": null,
       "started_at": "2026-11-23T19:02:15Z",
       "completed_at": "2026-12-08T03:54:35Z",
-      "updated_at": "2026-12-08T03:54:35Z",
+      "updated_at": "2026-12-08T21:19:50Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -74,11 +81,18 @@
       "last_agent": "validator",
       "state": "completed",
       "validated_prior": [
-        "fae6f32bb01b8317335e23bdbb150b8741656994",
         "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
         "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d",
-        "be397b6c2652afc26ba5a29070b31323f1fad126"
-      ]
+        "be397b6c2652afc26ba5a29070b31323f1fad126",
+        "6269eb575261bdbfab01874f44dc228a5b06eae6"
+      ],
+      "carry_forward": {
+        "from": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+        "to": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-08T21:19:50Z"
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
@@ -106,11 +120,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+      "validated_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-08T06:32:35Z",
-      "updated_at": "2026-12-08T06:32:35Z",
+      "updated_at": "2026-12-08T21:19:50Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -127,11 +141,18 @@
       "state": "completed",
       "last_agent": "validator",
       "validated_prior": [
-        "fae6f32bb01b8317335e23bdbb150b8741656994",
         "02d947a35e3d35b477c1845ec6bffc6ff6a5c7ae",
         "e6c14f135e1b902ba2ed373a29a5beecc1cb7b8d",
-        "be397b6c2652afc26ba5a29070b31323f1fad126"
-      ]
+        "be397b6c2652afc26ba5a29070b31323f1fad126",
+        "6269eb575261bdbfab01874f44dc228a5b06eae6"
+      ],
+      "carry_forward": {
+        "from": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+        "to": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-08T21:19:50Z"
+      }
     }
   },
   "license_spdx": "Apache-2.0",
@@ -156,7 +177,7 @@
     "since": "2026-12-08T03:05:52Z",
     "at": "2026-12-08T03:14:43Z"
   },
-  "reviewed_sha": "6269eb575261bdbfab01874f44dc228a5b06eae6",
+  "reviewed_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
   "review_pr": "https://github.com/AMD-Ecosystem/autoware_cuda/pull/1",
   "pr_approval": {
     "approved_by": "jeffdaily",
