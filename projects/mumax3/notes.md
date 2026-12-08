@@ -1302,3 +1302,7 @@ go build -tags hip -o out102/mumax3.exe ./cmd/mumax3
 - Integrity: `git -C projects/mumax3/src status --porcelain` empty.
 
 Windows coupling note: `mumax3.exe` imports amdhip64_7.dll, hipfft.dll, hiprand.dll by name (the hiprtc/comgr versioned names, hiprtc0717 here, are staged next to the exe by the runtime itself); reading objdump imports was not done this round.
+
+## README commit on moat-fix-400 (2026-12-08, jeff's ruling (b))
+
+jeff ruled option (b) on the README ROCm-version question. Commit `fbce01b9 [ROCm] README: name the ROCm version the HIP images need` on `moat-fix-400` (e063a0ee..fbce01b9, plain push) changes README.md:125 to "ROCm 10.1 or newer is recommended, since the committed kernel images are built with ROCm 10.2". Evidence for dropping "7.2 or newer": the windows-gfx1151 validation's first attempt on a TheRock 7.14 runtime failed in hipModuleLoadData with the 10.2-built images; the same images passed on the 10.2 runtime. Documentation-only delta: `advance-head` treated it as inert, reviewed_sha and the validated platforms moved to fbce01b9, `fix-ready mumax3` True. `jargon.py --port mumax3` clean. The fix review draft's commit list needs this commit added before the page opens.

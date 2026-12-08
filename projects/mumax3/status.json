@@ -7,8 +7,8 @@
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
   "adopted_at": "2026-06-04T04:24:21Z",
-  "updated_at": "2026-12-08T02:18:19Z",
-  "head_sha": "e063a0ee83946b17dce772f42edb264aafbf2245",
+  "updated_at": "2026-12-08T21:09:23Z",
+  "head_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
   "depends_on": [],
   "pr_url": "https://github.com/mumax/3/pull/400",
   "pr_number": 400,
@@ -61,10 +61,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e063a0ee83946b17dce772f42edb264aafbf2245",
+      "validated_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
       "started_at": "2026-06-04T06:40:10Z",
       "completed_at": "2026-12-08T01:53:01Z",
-      "updated_at": "2026-12-08T01:53:01Z",
+      "updated_at": "2026-12-08T21:09:23Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -80,8 +80,17 @@
       },
       "last_agent": "validator",
       "validated_prior": [
-        "a76378a35fc663eb93b841e3b17a101eb2092a28"
-      ]
+        "a76378a35fc663eb93b841e3b17a101eb2092a28",
+        "e063a0ee83946b17dce772f42edb264aafbf2245"
+      ],
+      "carry_forward": {
+        "from": "e063a0ee83946b17dce772f42edb264aafbf2245",
+        "to": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-08T21:09:23Z"
+      }
     },
     "windows-gfx1101": {
       "state": "completed",
@@ -139,11 +148,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e063a0ee83946b17dce772f42edb264aafbf2245",
+      "validated_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
       "failed_sha": null,
       "started_at": "2026-12-08T01:06:55Z",
       "completed_at": "2026-12-08T01:29:03Z",
-      "updated_at": "2026-12-08T01:29:03Z",
+      "updated_at": "2026-12-08T21:09:23Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -158,16 +167,27 @@
         "last_session_at": null
       },
       "last_agent": "validator",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "e063a0ee83946b17dce772f42edb264aafbf2245"
+      ],
+      "carry_forward": {
+        "from": "e063a0ee83946b17dce772f42edb264aafbf2245",
+        "to": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-08T21:09:23Z"
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e063a0ee83946b17dce772f42edb264aafbf2245",
+      "validated_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-08T02:18:19Z",
-      "updated_at": "2026-12-08T02:18:19Z",
+      "updated_at": "2026-12-08T21:09:23Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -181,7 +201,18 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "e063a0ee83946b17dce772f42edb264aafbf2245"
+      ],
+      "carry_forward": {
+        "from": "e063a0ee83946b17dce772f42edb264aafbf2245",
+        "to": "fbce01b9ff542b3812a87c299a7cd972ac63270d",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-08T21:09:23Z"
+      }
     }
   },
   "published_sha": "a76378a35fc663eb93b841e3b17a101eb2092a28",
@@ -196,5 +227,5 @@
     "since": "2026-12-08T01:14:55Z",
     "at": "2026-12-08T01:15:50Z"
   },
-  "reviewed_sha": "e063a0ee83946b17dce772f42edb264aafbf2245"
+  "reviewed_sha": "fbce01b9ff542b3812a87c299a7cd972ac63270d"
 }
