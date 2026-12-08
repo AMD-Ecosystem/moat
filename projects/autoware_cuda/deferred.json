@@ -154,6 +154,27 @@
         "at": "2026-12-01T21:13:57Z",
         "note": "Decision 7 of 10, 2026-12-01: known limit of round 2"
       }
+    },
+    {
+      "id": "hip-async-handler-failure-hipfree-hang",
+      "kind": "rocm-bug-report",
+      "component": "HIP",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17.26434, gfx942 MI300X CPX, MIGraphX 2.19.0 f0239c965): one sequence in autoware_tensorrt_common_migraphx_test hangs forever in hipFree (main thread in a condition wait in libamdhip64; the two ROCr AsyncEventsLoop threads in hsaKmtWaitOnMultipleEvents) right after HIP logs 'rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!'. Sequence: a test that compiles transposed_conv.onnx with MIGraphX directly (a program that is never run) and then runs it through TrtCommon at three batches twice, followed in the same process by MoreThanTenOutputsAreReturnedInOrder (many_outputs.onnx, 12 outputs). 8 of 8 runs hung (7 with the fixed library, 1 with its row-major output copy disabled); without the never-run program, and in every other pair or order tried, no hang. Not reproduced outside gtest (standalone MIGraphX and TrtCommon drivers with the same programs, stream recreation, blocking sync and memcpy traffic all completed). The committed test does not compile the extra program and the full test binary passes in default and two shuffled orders. Not filed: no minimal reproducer yet. Evidence: autoware_cuda notes, fix round 1 for PR 14.",
+      "refs": [
+        "projects/autoware_cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-07T23:08:55Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17.26434, gfx942 MI300X CPX, MIGraphX 2.19.0 f0239c965): one sequence in autoware_tensorrt_common_migraphx_test hangs forever in hipFree (main thread in a condition wait in libamdhip64; the two ROCr AsyncEventsLoop threads in hsaKmtWaitOnMultipleEvents) right after HIP logs 'rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!'. Sequence: a test that compiles transposed_conv.onnx with MIGraphX directly (a program that is never run) and then runs it through TrtCommon at three batches twice, followed in the same process by MoreThanTenOutputsAreReturnedInOrder (many_outputs.onnx, 12 outputs). 7 of 7 runs hung, also with the row-major output copy disabled; without the never-run program, and in every other pair or order tried, no hang. Not reproduced outside gtest (standalone MIGraphX and TrtCommon drivers with the same programs, stream recreation, blocking sync and memcpy traffic all completed). The committed test does not compile the extra program and the full test binary passes in default and two shuffled orders. Not filed: no minimal reproducer yet. Evidence: autoware_cuda notes, fix round 1 for PR 14.",
+          "by": "porter agent, fix round 1 job",
+          "at": "2026-12-07T23:09:10Z",
+          "reason": "run count corrected before commit: 8 hung runs, one of them with the copy disabled"
+        }
+      ]
     }
   ]
 }
