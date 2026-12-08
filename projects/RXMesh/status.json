@@ -7,7 +7,7 @@
   "priority": 4.792,
   "ext_type": "unknown",
   "adopted_at": "2026-05-30T00:36:13Z",
-  "updated_at": "2026-12-03T23:35:52Z",
+  "updated_at": "2026-12-08T23:00:18Z",
   "head_sha": "091056d7eff6e385a2684be4aa6c9c1fcec55426",
   "depends_on": [
     "STRUMPACK"
@@ -182,7 +182,7 @@
   "fix": {
     "branch": "moat-fix-73",
     "base_sha": "df10bfe27ccff8b7095b459a018417c22bdd093c",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/RXMesh/pull/1",
     "opened_at": "2026-11-23T20:27:40Z"
   },
   "porting_released": {
