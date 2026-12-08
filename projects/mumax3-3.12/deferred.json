@@ -10,10 +10,16 @@
         "projects/mumax3-3.12/plan.md#risk-list",
         "projects/mumax3-3.12/notes.md"
       ],
-      "status": "open",
+      "status": "not-applicable",
       "upstream_issue": null,
       "created_at": "2026-12-04T07:13:19Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "not-applicable",
+        "reason": "Only images built by the old ROCm 7.2.1 hipcc hit the 4 GiB finalization; the release line regenerated its images with ROCm 10.2 (b765e130), and a 10.1-built image loads on 10.2 in 0.09 s, so there is no current ROCm defect to report.",
+        "by": "jeffdaily",
+        "at": "2026-12-08T00:56:30Z"
+      }
     }
   ]
 }
