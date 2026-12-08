@@ -653,3 +653,91 @@ Requested by Jeff Daily: re-run of the CUDA no-regression compile check after po
 - Integrity: `git status --porcelain --untracked-files=no` is empty in `up` and in `hd` (at a91b921) after the stub restore.
 
 Not checked: anything running on an NVIDIA GPU (all tests, `main`, NVRTC kernels), SASS listings (no nvdisasm), sm_86/sm_90, Windows/MSVC, CUDA 13. Scripts: `<job>/w-spconv/scripts` (`env.sh`, `run_all.sh`, `ninja_blocks.py` plus the earlier job's set).
+## Validation 2026-12-08 (linux-gfx950, fleet job, headless)
+
+Requested by Jeff Daily: validator for linux-gfx950 (wave64; extra evidence beside gfx942) at fork `moat-port` **a91b921** (`review-passed`, no upstream PR), against cumm **3d37de3** (AMD-Ecosystem/cumm `moat-port`, completed on this target). Host GPU: AMD Instinct MI355X, `gfx950:sramecc+:xnack-`, pinned by the dispatcher with `HIP_VISIBLE_DEVICES=6`; amdgpu 6.19.14, kernel 6.8.0-101. Every GPU run under `ulimit -c 0` and `timeout`. Fork cloned fresh into `projects/spconv/src` (HEAD a91b921, local `main` from `origin/master`, push URL `DISABLED`); cumm cloned fresh into `<job>/deps-cumm` at 3d37de3 (push URL `DISABLED`). Nothing pushed to either fork. **Result: pass**, `completed` at a91b921.
+
+### Toolchain
+
+- Nothing reused from earlier jobs: the earlier spconv jobs on this host are CUDA compile checks and hold no ROCm 10.2 SDK, so the SDK was pip-installed fresh. The venv's inherited ROCm 10.1 links (symlinks only, `venv-base-links/*`) and its lark 0.12.0 were moved aside into `<job>/moved-aside/`.
+- `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel]==10.2.*" "rocm-sdk-device-gfx950==10.2.*" pccm==0.4.16 ccimport==0.4.4 lark fire termcolor portalocker` gave rocm, rocm-sdk-core, -devel, -libraries and -device-gfx950 10.2.0, pccm 0.4.16, ccimport 0.4.4, lark 1.3.1, fire 0.7.1, termcolor 3.4.0 and portalocker 4.4.2. Then, from the same index, `torch==2.15.0+rocm10.2.0` and `amd-torch-device-gfx950==2.15.0+rocm10.2.0` (this also pulled triton 3.9.0+rocm10.2.0, rocm-bootstrap 0.3.0 and fsspec). `torch.version.hip` 7.17.26434; torch sees `AMD Instinct MI355X`, `gfx950:sramecc+:xnack-`.
+- `rocm-sdk version` 10.2.0. `rocm-sdk path --root` = `<venv>/lib/python3.11/site-packages/_rocm_sdk_devel`. `rocm-sdk test` was run once: OK, 27 tests in 12.9 s. There is no `/opt/rocm`.
+- Environment (`<job>/env.sh`): PATH = a ninja wrapper passing `-j$MAX_JOBS` (64, the exported value), then `$FLEET_VENV/bin`, then system dirs only. `nvcc` is not on PATH (CUDA 12.8 is on this host). `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx950`. Unset: `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME`, `CUDA_PATH`, `CUMM_CUDA_VERSION`, `LD_LIBRARY_PATH` and the image's `ROCM_VERSION=10.1`. `AMD_COMGR_CACHE_DIR` is job-local.
+- Versions: Python 3.11.17, g++ 13.3.0 (for `.cc`), cmake 3.31.6, pybind11 3.0.1, numpy 1.26.4, pytest 7.3.2.
+- cumm: `$FLEET_VENV/bin/python -m pip install --no-build-isolation --no-deps -e .` installed `cumm-rocm102 0.8.2`. Its core_cc was JIT-built on first import (55 steps, 15 s). `CUMM_HIP_BUILD` True, `CUMM_CPU_ONLY_BUILD` False, `CUMM_ROCM_PATH` = the 10.2 `_rocm_sdk_devel`, `CUMM_ROCM_BUILD_VERSION` (10, 2).
+- spconv: the same pip command installed `spconv-rocm102 2.3.8` (editable).
+- **Compiler the builds invoke** for `.cu`: `<root>/lib/llvm/bin/amdclang++`, "AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)". This is `compiler__cu` in the generated `build.ninja` of cumm's core_cc, spconv's JIT core_cc and the spconv wheel build, with 0 occurrences of `nvcc`. The wheel build passes `--offload-arch=gfx950` 332 times and no other target. libspconv's CMake uses `<root>/lib/llvm/bin/clang++` (Clang 24.0.0) as `CMAKE_HIP_COMPILER`.
+
+### Full GPU suite (clean JIT build, empty comgr cache)
+
+    # fresh clone: no spconv/build, no core_cc .so; AMD_COMGR_CACHE_DIR empty (0 entries)
+    timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py
+    25 passed, 11 warnings in 573.94s
+
+- This includes the JIT build of spconv's core_cc inside the pytest process (332 `.cu` through amdclang++).
+- The set is the same 25 tests the gfx942 review ran. **No skips, no failures, no deselections.**
+- Call times: runtime_compiled 129.2 s (empty cache at the start), unit 121.7 s, float 80.6 s, native 52.5 s, multi_impl 34.2 s, spdeconv3d 22.9 s, spconv3d 22.3 s; everything else is under 1.1 s.
+- The comgr cache held 746 entries (1.9 GB) afterwards, so the runtime compilation was real.
+- Warnings: torch's non-tuple indexing deprecation (`spconv/pytorch/core.py:127`, `test/test_conv.py:229,244`; upstream code) and ccimport's `locale.getdefaultlocale` deprecation.
+
+Selection on gfx950 (`test/test_algo_selection.py`, C++ tuner, the default path), all passed:
+
+- f16 forward (`test_f16_conv_uses_matrix_kernels[kForward]`) and dgrad (`[kBackwardInput]`) choose only **AmdMfma**.
+- 47-channel f16 chooses only AmdMfma with access_per_vector 0.
+- f16 wgrad (`test_f16_conv_backward_weight_uses_matrix_kernels`) chooses only **AmdMfma** in all 6 cases: mask width 32/64/128, C,K 64/64 and 47/47.
+- f16 shuffle GEMM puts AmdMfma first.
+- int8 inference (`test_int8_inference_has_kernels`) chooses only **SimtDP4A**.
+- `get_available_algo_str_from_arch` follows the gfx target.
+
+So cumm's `_AMD_MFMA_GFX` entry for gfx950 drives spconv's generated C++ family table as intended.
+
+Code objects of the JIT core_cc: every `.cu.o` under an `AmdMfma_*` or `SimtDP4A_*` kernel directory had its `.hip_fatbin` extracted (`llvm-objcopy`), unbundled for `hip-amdgcn-amd-amdhsa--gfx950`, and read with `llvm-objdump -d` and `llvm-readelf --notes`.
+
+- AmdMfma: 44 TUs, 648 `v_mfma_f32_16x16x16_f16`, `.vgpr_spill_count` 0 in all 44.
+- SimtDP4A: 20 TUs, 3389 `v_dot4c_i32_i8_e32`. **12 of the 20 report VGPR spills**: 202 to 217 in nine of them, and 882, 888, 893 in `s8s8f16s32f32 m32n64`, `s8s8f32s32f32 m64n32` and `s8s8s8s32f32 m64n64`. The spills follow no single tile or dtype.
+- So int8 is correct here (test_all_algo_unit passes) but may be slow. This was not compared with gfx942 and not chased; it is a performance observation on cumm's SimtDP4A kernels, not a gate.
+
+### Wheels
+
+    CUMM_DISABLE_JIT=1 $FLEET_VENV/bin/python -m pip wheel <job>/wb-cumm --no-deps --no-build-isolation -w <job>/wheels      # wb-cumm: clone of 3d37de3
+    PYTHON=$FLEET_VENV/bin/python bash <job>/wb-spconv/tools/build-wheels-rocm.sh <job>/wheels                            # wb-spconv: clean clone of a91b921, about 2 min
+
+- `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl` (1.7 MB): METADATA `Name: cumm-rocm102`; `cumm/rocm_prebuilt.txt` = `gfx950` / `10.2`.
+- `spconv_rocm102-2.3.8-cp311-cp311-linux_x86_64.whl` (8.7 MB, 104 files): METADATA `Name: spconv-rocm102` and **`Requires-Dist: cumm-rocm102>=0.8.2`**.
+- Both names come from `CUMM_ROCM_BUILD_VERSION` (10, 2), which cumm reads from the root it built against: the pip 10.2 SDK above, not the image's 10.1.
+- Wheel core_cc: 60.65 MB, NEEDED `libamdhip64.so.7` and `libhiprtc.so.7`, no RPATH or RUNPATH; its `.hip_fatbin` bundles list only `hip-amdgcn-amd-amdhsa--gfx950`.
+
+### Runtime-only venv (installed wheels, no devel)
+
+- The venv is `$FLEET_VENV/rt-venv`, made fresh with `/usr/bin/python3.11 -m venv` and `PYTHONPATH` unset.
+- It was filled with `$FLEET_VENV/rt-venv/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries]==10.2.*" "torch==2.15.0+rocm10.2.0" "amd-torch-device-gfx950==2.15.0+rocm10.2.0" pytest <the two wheels>`, then `tqdm`, which test_all_algo imports.
+- Unlike round 2, a real pip install worked, because the venv sits under `$FLEET_VENV`.
+- Installed: rocm 10.2.0, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-gfx950 10.2.0, cumm-rocm102 0.8.2 and spconv-rocm102 2.3.8 (pccm, ccimport, pybind11 3.1.0, fire and numpy 2.4.6 came from the wheels' requirements). **No rocm-sdk-devel**: `_rocm_sdk_devel` is not importable.
+- From a directory holding copies of only `test_conv.py` and `test_all_algo.py`, `cumm` and `spconv` load from `rt-venv/site-packages`. `CUMM_ROCM_PATH` is None and `CompileInfo.get_compiled_hip_arch()` is `['gfx950']`.
+
+      env -C <job>/rt-tests -i HOME=$HOME PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=6 AMD_COMGR_CACHE_DIR=<new empty dir> timeout 3600 rt-venv/bin/python -m pytest -v -rs -p no:cacheprovider --durations=0 test_conv.py test_all_algo.py -k "test_conv or runtime_compiled or spconv3d or spdeconv3d or maxpool"
+      5 passed, 3 deselected, 10 warnings in 212.80s
+
+- Passed: test_spconv3d, test_spdeconv3d, test_spmaxpool3d, test_spglobalmaxpool3d, and **test_all_algo_runtime_compiled** (177.1 s; every implicit-GEMM f32/f16 and native descriptor compiled with hipRTC instead of the prebuilt kernel).
+- Deselected on purpose: unit, float and native, which ran in the full suite above.
+- The comgr cache went from 0 to 734 entries.
+
+### libspconv
+
+    env -C <job>/wb-lib bash example/libspconv/run_build.sh      # wb-lib: clean clone of a91b921; script unmodified (-j 8); cumm 3d37de3 editable
+    rc 0, 3 min 42 s
+
+- The run printed "ROCm: building libspconv only, not the example" and cloned no cumm.
+- 253 `.cu.o` (HIP) and 154 `.cc.o`, every HIP compile with `--offload-arch=gfx950` (186 flag sets, no other target); 0 errors. Warnings: cumm's `float8.h` deprecated literal operators, plus a few upstream ones (`SpconvOps_reverse_bits.cu` shift count, extra parentheses).
+- `CUMM_INCLUDE_PATH` = `<job>/deps-cumm/include` (the installed cumm).
+- `libspconv.so` is 52,288,576 bytes, NEEDED `libamdhip64.so.7` and `libhiprtc.so.7`, RUNPATH the SDK lib dirs.
+- `CMAKE_HIP_ARCHITECTURES` in the cache reads `gfx950` eight times: CMake's default from the host's eight GPUs, overridden per target by the fragment's `HIP_ARCHITECTURES`. It is harmless. The example binary is not built on ROCm, by design (question 1).
+- The clone is clean afterwards.
+
+### Checks
+
+- `git -C projects/spconv/src status --porcelain` is empty at a91b921. The JIT build rewrote the tracked stub `spconv/core_cc/csrc/sparse/convops/__init__.pyi` (7 deletions, the known generated-stub behavior); it was restored with `git checkout`. deps-cumm and the wheel clone are clean.
+- `jargon.py --port spconv` clean.
+- Docs: the ROCm build is in README.md "Build for AMD GPUs (ROCm)" and `example/libspconv/README.md`. Both match what ran here.
+- **CUDA gate: not run by this job.** The nvcc re-check at a91b921 belongs to job `mi355-20261208-053308-nvcc2-spconv-prompt`, which was still running on this host during this validation. It records its own section.
+- Disk: 2.1 TB free of 3.5 TB before and after.
