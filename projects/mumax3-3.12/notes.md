@@ -659,4 +659,4 @@ Checked, no finding:
 
 Still open for jeff, not a fork defect: stage the eight folders in the release build, or move `tools/` out of `data/rocm-licenses/therock-9a27442c51d1/` on main.
 
-Filed 2026-12-07 for the license-texts ruling: https://github.com/ROCm/TheRock/issues/10555 (jeff approved the draft; packaging facts only, the LGPL source question went to the open-source office separately). When the wheels ship the texts, the archive packaging prefers the SDK copies by itself.
+Filed 2026-12-07 for the license-texts ruling: https://github.com/ROCm/TheRock/issues/10555 (jeff approved the draft; packaging facts only, the LGPL source question is for the open-source office separately). When the wheels ship the texts, the archive packaging prefers the SDK copies by itself.
