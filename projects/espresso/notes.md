@@ -1601,3 +1601,82 @@ pr-review skill, local-branch mode, `git diff 50561a2c8...ac47d587f` on `moat-fi
 - Merge 8d36b95ec (upstream `python` 2af2b6d63, 46 commits, no conflicts): no new `.cu`/`.cuh` files and no new device code. Changes in port-touched files are host-side: `cmake_host_system_information` for test oversubscription (`CMakeLists.txt`, `src/core/unit_tests/CMakeLists.txt`), `JOB_POOL console` on `check_unit_tests`, a Lees-Edwards `shear_direction` check in `LBCollisionSetup.impl.hpp`, LB checkpoint accessors in `LBWalberlaImpl.hpp`/`LBWalberlaBase.hpp` (no CUDA/GPU tokens), and new Kokkos host unit tests. The port's HIP guards are untouched by the merge (`git diff 50561a2c8 8d36b95ec` touches none of the port's hunks).
 - Fault classes: none apply to the delta (no warp-size, launch-bound, texture, index, or library code). Wave32/wave64: the change is grid-shape host code, arch-independent.
 - Commit hygiene: ac47d587f title 59 chars, no `[ROCm]` prefix (the added lines name nothing ROCm-specific; the gate agrees), body with rationale, "Authored with Claude.", Test Plan, no trailer. Merge title "Merge branch 'python' of https://github.com/espressomd/espresso", no branch-name jargon. `jargon.py --port espresso` clean.
+
+## Validation 2026-12-08 (linux-gfx950, MI355X wave64, fix round head ac47d587f)
+
+Validator on the MI355X host (gfx950, wave64). `HIP_VISIBLE_DEVICES=2` (the dispatcher set no pin; GPU 2 was idle), `ulimit -c 0`, every GPU test run with `ctest -j 1` (one GPU process at a time, apart from a test's own MPI ranks), one suite at a time. Pip ROCm SDK 10.1.0 (`rocm-sdk path --root`, no /opt/rocm), GCC 13.3.0, CMake 3.31.6, FFTW 3.3.10. OpenMPI 5.0.8 and Boost 1.83.0 (mpi, serialization, test) built in this job (see "Porter 2026-12-08"); `OPAL_PREFIX`, `PATH` and `LD_LIBRARY_PATH` point at them. Test venv `$FLEET_VENV/py312` by `uv` (Python 3.12, numpy 2.5.5, scipy 1.18.1, Cython 3.3.1, tqdm, matplotlib, pint, vtk 9.7.2). Source: `projects/espresso/src` at ac47d587f (`moat-fix-5477`), clean tree. Configure: the porter's 2026-11-20 recipe with `-DCMAKE_HIP_ARCHITECTURES=gfx950` and the MPI/Boost pins (`-DMPI_C_COMPILER`, `-DMPI_CXX_COMPILER`, `-DMPIEXEC_EXECUTABLE`, `-DBoost_DIR`), new build directories. Full GPU run (the delta touches device-side grid code and merges upstream), not a carry-forward.
+
+```
+cmake --build <build> -j 64 -- -k 0
+cmake --build <build> -j 64 --target python_test_data cuda_test local_samples local_benchmarks unit_tests_executables
+ctest --test-dir <build>/src --timeout 1200 -j 1 --output-on-failure     # = check_unit_tests
+ctest --test-dir <build> -L gpu --timeout 1200 -j 1 -V
+ctest --test-dir <build> -LE gpu --timeout 1200 -j 16                     # default myconfig only
+```
+
+### Default myconfig (`work/b-hip`)
+
+- Build: **0 FAILED**; 28 warnings, all the known `nodiscard hipError_t` (`-Wunused-value`). `llvm-objdump --offloading espresso_walberla.so`: 58 gfx950 code objects (unchanged).
+- Unit tests: **156/156 passed** (152 before plus upstream's new `particle_packing_test`, `scatter_view_replicas_test` and the `p3m_test_2_mpi_ranks_*` pair). `PoissonSolver_test_cuda --log_level=test_suite`: `ek_poisson_solver_fft_cuda<float>` 0.73 s, `<double>` 0.72 s, `ek_poisson_solver_none_cuda` 0.18 s; `LBWalberlaImpl_field_accessors_tests_cuda`: `macroscopic_accessors<float>` 0.44 s, `<double>` 0.36 s (this exercises the changed `calculate_dim_grid()`), "No errors detected".
+- `ctest -L gpu -j 1 -V`: **76/76 passed** (700 s; 74 before, upstream added GPU-labelled tests). 76 `Ran` lines, **930 cases**, 73 `OK` summaries, **0 `FAILED`**, 61 skipped cases (feature or upstream filters, as before); ctest's 3 "Skipped" are the upstream "NO TESTS RAN" scripts `sample_p3m_with_gpu`, `benchmark_lb_with_gpu`, `benchmark_p3m_with_gpu`. **0 occurrences of "compiled without CUDA support".** With `-j 1`, `lb_pressure_tensor` passes without the timeout seen under `-j 8` on gfx1201.
+- Non-GPU `ctest -LE gpu -j 16`: 425 tests, **397 passed, 28 failed**: 26 `tutorial_*` Not Run, `test_convert` (no `nbformat`), `test_install` (never installed). The same environmental set as every earlier run; no regression.
+
+### Maxset myconfig (`work/b-hip-max`, `-DESPRESSO_MYCONFIG_FILE=<src>/maintainer/configs/maxset.hpp`)
+
+- Build: **0 FAILED**; 38 warnings, all `nodiscard hipError_t` (more than the earlier 30 only because the unit-test executables were built in the same log).
+- Unit tests: **156/156 passed**.
+- `ctest -L gpu -j 1 -V`: **76/76 passed** (689 s), 930 cases, 73 `OK`, **0 `FAILED`**, 57 skipped cases, 0 "compiled without CUDA support". `lb_electrohydrodynamics` passed.
+
+### Gates
+
+- CUDA path: nvcc 12.8 `cuda12-maxset` build at ac47d587f, 676/676, 0 warnings ("Porter 2026-12-08").
+- clang-tidy 22.1.2 (clang-sanitizer job configuration): all 72 CUDA objects clean at ac47d587f.
+- `jargon.py --port espresso`: clean. Docs: unchanged by the delta; "AMD GPU acceleration" in `doc/sphinx/installation.rst` still present after the merge.
+- Integrity: `git -C projects/espresso/src status --porcelain` empty at ac47d587f.
+
+## Fix review draft 2026-12-08 (moat-fix-5477 -> moat-port; NOT opened, for jeff)
+
+The draft passes `utils/prose.py` and `jargon.py -`. Open it after the wave32 re-test with `python3 utils/upstream.py --fix-review --apply --name espresso --title '<title>' --body-file <file>`. The body follows verbatim between the fences. Its `## Upstream reply` heading is demoted to `### Upstream reply` here, so that it does not split these notes; restore `##` in the file.
+
+Title: `Fix the clang-tidy failure in the LB field accessors and merge python`
+
+````markdown
+### What failed
+
+Since 2026-11-24 the ICP GitLab `clang-sanitizer` job on espressomd/espresso#5477 fails (pipeline 27206, job https://gitlab.icp.uni-stuttgart.de/espressomd/espresso/-/jobs/435083), while other PRs pass it. clang-tidy 22.1.2, run on the CUDA sources with `--cuda-host-only` and warnings as errors, reports `modernize-return-braced-init-list` at `src/walberla_bridge/src/lattice_boltzmann/generated_kernels/FieldAccessors{Single,Double}PrecisionCUDA.cu:117`. GitHub also reported the PR branch BEHIND `python`. No maintainer has commented.
+
+### Cause
+
+The flagged line is ours. Upstream returns `make_uint3(blocks_per_grid_x, blocks_per_grid_y, 1)` from `calculate_dim_grid()`, relying on the CUDA conversion from `uint3` to `dim3`. The port changed it to `return dim3(...)` because HIP's `uint3` does not convert to `dim3`. The check flags a return that constructs the declared return type explicitly, and it does not flag a call to `make_uint3()`, so the port introduced the finding. The preprocessor guards and the build system play no part.
+
+### Commits
+
+- `8d36b95ec` Merge branch 'python' of https://github.com/espressomd/espresso (upstream 2af2b6d63, 46 commits, no conflicts)
+- `ac47d587f` Return a braced dim3 from the LB field accessor grid helper (`return {blocks_per_grid_x, blocks_per_grid_y, 1u};` in `maintainer/walberla_kernels/templates/FieldAccessors.tmpl.cu` and both generated `FieldAccessors*PrecisionCUDA.cu`; the EK accessors have no such helper)
+
+Compare: https://github.com/AMD-Ecosystem/espresso/compare/50561a2c852ec80a82ffea6a997b44268e45a046...ac47d587f220871217874c65a5373abfe3433e2e
+
+### Evidence at ac47d587f
+
+- clang-tidy 22.1.2 with the CI job's configuration (clang 22 as CUDA compiler, the job's `--checks=` list, maxset, ASan and UBSan, CUDA 12.8): published tip 50561a2c8 reproduces the two CI errors verbatim; the new tip builds all 72 CUDA objects with no diagnostic. The full tidy build has one failure, in upstream's unmodified `LocalBondState.cpp` (a clang-analyzer finding inside a Kokkos header); pure upstream `python` fails it the same way on this host (GCC 13 headers; CI uses GCC 15).
+- CUDA build: nvcc 12.8, upstream's `cuda12-maxset` recipe with warnings as errors, 676/676 steps, 0 warnings.
+- MI355X (gfx950, wave64), default and maxset configurations: unit tests 156/156 each; GPU suite 76/76 ctest tests and 930 cases each, 0 failures, run one test at a time; non-GPU suite 397/425 with the same 28 environmental failures as every earlier run (tutorials, `test_convert`, `test_install`).
+
+### Still owed
+
+- wave32: a GPU re-test on gfx1201 (or gfx1100) at ac47d587f. The delta mixes an upstream merge with device-side grid code, so the 50561a2c8 results there are not still valid for it.
+- gfx942: a GPU re-test at ac47d587f (additional evidence; wave64 is covered by gfx950).
+
+### Upstream reply
+
+My agent came up with this analysis, but I've read and approved it.
+
+> - The `clang-sanitizer` failure is fixed. The port had changed `return make_uint3(...)` to `return dim3(...)` in `calculate_dim_grid()` of the LB field accessors, because HIP's `uint3` does not convert to `dim3`, and clang-tidy's `modernize-return-braced-init-list` flags the explicit constructor. It now returns `{blocks_per_grid_x, blocks_per_grid_y, 1u}`, in the template and in both generated files.
+> - Merged the current `python` branch.
+
+### Notes for the reviewer
+
+The Test Plan in ac47d587f shows an abbreviated `cmake` line; the full configure (with `CC`, `CXX` and `CUDACXX` set to clang++ 22 and `CXXFLAGS=--gcc-install-dir=...`) is in the project notes. It cannot be corrected without rewriting the pushed commit.
+````
+
+Owed before `fix-ready`: wave32 (linux-gfx1201 or linux-gfx1100) at ac47d587f. `carry-forward ... source-class` was refused for linux-gfx942 and linux-gfx1201 (the classifier calls 50561a2c8..ac47d587f `mixed`), so both need a GPU run or a `binary-equiv` comparison on their own hardware. The fork `python` mirror is at c0e34ecc0, behind upstream 2af2b6d63 (`upstream.py --drift --apply` fast-forwards it).
