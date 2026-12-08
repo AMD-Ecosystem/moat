@@ -712,6 +712,69 @@ ROCR_VISIBLE_DEVICES=0 ./probe
 - Fork tree: `.so` symlinks removed, `git -C projects/ZhiLight/src status --porcelain` empty, HEAD 6173bd4c742901616fe171eaffeff02424e4016f. No fork commits or pushes.
 
 Verdict: `set-state ZhiLight linux-gfx1100 completed` (wave32 gate at 6173bd4). Still owed for the round: linux-gfx90a (wave64), and the person's ruling on linux-gfx950. The "Still owed" list in the fix review PR draft below predates this entry.
+## Validation 2026-12-08 (linux-gfx90a, validator): fix-round head 6173bd4c
+
+Platform: linux-gfx90a, AMD Instinct MI250X / MI250 (gfx90a:sramecc+:xnack-), warpSize 64, CC 9.0, GPU 1 pinned via `ROCR_VISIBLE_DEVICES=1` (tests/__init__.py sets `CUDA_VISIBLE_DEVICES=0`; see the fix-round section), `ulimit -c 0`, one GPU process at a time, all 4 GPUs idle at start (amd-smi: 0% activity, 10 MB VRAM).
+
+Toolchain: TheRock ROCm 10.1.0 SDK (`rocm-sdk path --root` in `/opt/python-3.11-venv`), ROCm torch 2.16.0a0+git6c3af02 (HIP 7.16.26385), Python 3.11. Explained difference from this platform's previous run (cffe5a4, ROCm 7.2.1 under /opt/rocm, torch 2.13, Python 3.12): the host image no longer has /opt/rocm, so this run uses the same TheRock recipe as the gfx950 fix-round build, with `CPLUS_INCLUDE_PATH` per deferral `zhilight-therock-rocm-root`.
+
+Fresh clone of AMD-Ecosystem/ZhiLight (`GIT_LFS_SKIP_SMUDGE=1`, then `git lfs pull`), detached at 6173bd4c742901616fe171eaffeff02424e4016f; git-lfs's pre-push moved to `.git/hooks/pre-push.lfs-orig` and `moatlib.py protect-fork ZhiLight` installed the freeze hook (moat-fork-hook v6). Fresh build directory `<job>/build-hip-tip`.
+
+```
+R=$(/opt/python-3.11-venv/bin/rocm-sdk path --root)
+export ROCM_PATH=$R HIP_PATH=$R PATH=$R/bin:/opt/python-3.11-venv/bin:$PATH CPLUS_INCLUDE_PATH=$R/include/rccl:$R/include
+HIPCXX=$R/lib/llvm/bin/clang++ ZHILIGHT_USE_HIP=1 ENABLE_NCCL_TP=on TESTING=1 utils/timeit.sh ZhiLight compile -- cmake -S projects/ZhiLight/src -B <job>/build-hip-tip -GNinja \
+  -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DCMAKE_HIP_PLATFORM=amd \
+  -DCMAKE_PREFIX_PATH=$R -DCMAKE_BUILD_TYPE=Release -DWITH_TESTING=ON \
+  -DPYTHON_EXECUTABLE=/opt/python-3.11-venv/bin/python3 -DPython_EXECUTABLE=/opt/python-3.11-venv/bin/python3
+utils/timeit.sh ZhiLight compile -- cmake --build <job>/build-hip-tip --target C internals_ -j 32
+# rc=0, [84/84], 0 errors
+```
+
+transformers 4.46.3 + tokenizers/hf-hub/safetensors/regex installed with `pip install --target $FLEET_VENV/rocm-extra transformers==4.46.3`, then every package the base env already has removed from the target (numpy, packaging, filelock, fsspec, requests, urllib3, idna, certifi, charset_normalizer, typing_extensions, yaml, tqdm).
+
+### Kernel test set (12 files)
+
+```
+ln -sf <job>/build-hip-tip/C.cpython-311-x86_64-linux-gnu.so projects/ZhiLight/src/zhilight/
+ln -sf <job>/build-hip-tip/tests/py_export_internal/internals_.cpython-311-x86_64-linux-gnu.so projects/ZhiLight/src/zhilight/
+export ROCR_VISIBLE_DEVICES=1
+utils/timeit.sh ZhiLight test -- bash -c "cd projects/ZhiLight/src && PYTHONPATH=.:$FLEET_VENV/rocm-extra /opt/python-3.11-venv/bin/python3 -m pytest -q -p no:cacheprovider tests/test_softmax.py tests/test_attn_softmax.py tests/test_rotary_embedding.py tests/test_feedforward.py tests/test_linear.py tests/test_embedding.py tests/test_arthmetic.py tests/test_concat_tensor.py tests/test_index_along_dim.py tests/test_log_prob.py tests/test_attention.py tests/test_lazy_loader.py"
+# run 1: 77 passed in 7.23s
+# run 2: 77 passed in 6.63s
+# CC:90, mp_count:104, L2 Cache:8MB, max_smem:64KB
+```
+
+77/77, the same count as this platform's cffe5a4 run (77/77 under ROCm 7.2.1). None of gfx950's 15 failures (`zhilight-gfx950-hipblaslt-gemm`) reproduce on gfx90a with ROCm 10.1, so that deferral is gfx950-specific, not a ROCm 10.1 effect. The MoE routing probe of the cffe5a4 run (a reviewer-stage `agent_space` binary, never recorded as a script) was not re-run; this round does not touch `DEV_softmax_inplace`/top_k_softmax.
+
+### Quant kernel probe (notes-fix81-scripts.md)
+
+Kernels extracted with the extractor script from the fork file, probe compiled with hipcc for gfx90a with the recorded flags:
+
+```
+python3 extract.py projects/ZhiLight/src/src/nn/quant/int8/quant_reduce_kernel.cu agent_space/qprobe/kernels.inc
+$R/bin/hipcc -O3 --offload-arch=gfx90a -ffp-contract=on -DUSE_HIP=1 -DUSE_ROCM=1 -I$S/hip_compat -include $S/hip_compat/zhilight_cuda_to_hip.h \
+  -I$S/3rd/bmengine/bmengine/include -Iagent_space/qprobe agent_space/qprobe/probe.hip -o agent_space/qprobe/probe
+ROCR_VISIBLE_DEVICES=1 utils/timeit.sh ZhiLight test -- agent_space/qprobe/probe
+```
+
+6173bd4 (device `AMD Instinct MI250X / MI250 gfx90a:sramecc+:xnack- warpSize=64`):
+- quant_group_32 half/bf16 at M=32/256/8224: 0 q mismatches, 0 scale-bit mismatches (all six).
+- dequant_sum_quant_g32 half/bf16 at WS=2/4/8, M=257: 0 q, 0 scale-bit mismatches (all six). Fixture: q[0.5 lane]=64, scale=0.00787353515625, reconstructed=0.50390625 (the maintainer's CUDA base value).
+- quant_group_32_v2: q 0 mismatches, scale-bit 32/32, 256/256, 8224/8224 (every scale). Same as gfx950 and identical at 1b7a1c9: the uncalled upstream kernel whose scale writeback is base code (fix-round section). It is what makes the probe print `FAIL`/rc=1; the two kernels this round changed pass.
+
+Published 1b7a1c9 kernels, same probe, compiler and GPU: quant_group_32 0/0 everywhere; dequant_sum_quant_g32 q/scale mismatches 66/75 (2,half), 482/56 (2,bf16), 77/65 (4,half), 457/78 (4,bf16), 63/72 (8,half), 499/64 (8,bf16); fixture q=63, reconstructed 0.4960327148. Same ranges as gfx950 (63-499 q, 56-78 scale): the round's HIP change is observable on wave64 gfx90a and fixes it.
+
+Probe trap: `probe.hip` includes `"kernels.inc"` with quotes, which resolves in probe.hip's own directory before any `-I`. A second build against other kernels must copy probe.hip next to that `kernels.inc`; my first 1b7a1c9 build reused the tip's file and silently tested the tip kernels twice (all zeros, fixture 64).
+
+### Gates
+
+- Integrity: `git -C projects/ZhiLight/src status --porcelain` empty after unlinking the two `.so` symlinks; `git rev-parse HEAD` = 6173bd4c742901616fe171eaffeff02424e4016f.
+- Jargon: `python3 utils/jargon.py --port ZhiLight` clean (needs local `main` and `moat-fix-81` branches in the fork clone: `git fetch origin main:main moat-fix-81:moat-fix-81`).
+- Docs: unchanged this round.
+- CUDA gate at 6173bd4: already recorded by the fix-round porter (nvcc 12.8, arch 89, 0 errors); not repeated.
+
+Verdict: PASS. `set-state ZhiLight linux-gfx90a completed` (wave64 gate at 6173bd4).
 
 ## Fix review PR draft (moat-fix-81 -> moat-port), for jeff; NOT opened
 

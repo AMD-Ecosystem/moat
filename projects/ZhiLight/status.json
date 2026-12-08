@@ -7,12 +7,11 @@
   "priority": 5.095,
   "ext_type": "cmake",
   "adopted_at": "2026-05-30T00:46:50Z",
-  "updated_at": "2026-12-08T01:39:06Z",
+  "updated_at": "2026-12-08T01:41:58Z",
   "head_sha": "6173bd4c742901616fe171eaffeff02424e4016f",
   "pr_url": "https://github.com/zhihu/ZhiLight/pull/81",
   "pr_number": 81,
   "pr_opened_at": "2026-06-18T21:21:42Z",
-  "porting": null,
   "waivers": {
     "windows": {
       "reason": "The obstacle is the operating system, not the GPU: bmengine's host runtime uses Linux POSIX APIs throughout (execinfo.h, sys/time.h, sched.h, pthread.h, sys/syscall.h), so it fails to build on Windows identically on every AMD card. Determined on windows-gfx1101 and confirmed host-wide on windows-gfx1201. Linux wave64 (gfx90a) and wave32 (gfx1100) both validated at head.",
@@ -26,14 +25,13 @@
   "upstream_repo_id": 899491463,
   "stage": "review-passed",
   "platforms": {
-    "linux-gfx90a": {
-      "state": "completed",
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3",
-      "started_at": "2026-06-02T01:59:50Z",
-      "completed_at": "2026-06-02T03:00:00Z",
-      "updated_at": "2026-06-23T22:35:46Z",
+    "windows-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "Host-wide block, GPU-independent (carried from windows-gfx1101 determination): bmengine host runtime uses Linux POSIX APIs (execinfo.h, sys/time.h, sched.h, pthread, sys/syscall) with no _WIN32 guards; GPU kernels compile for gfx1201 but host infra does not. Same Windows host.",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-06T23:40:22Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -46,13 +44,6 @@
         "session_count": 0,
         "first_session_at": null,
         "last_session_at": null
-      },
-      "last_agent": "validator",
-      "carry_forward": {
-        "to": "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3",
-        "method": "source-class",
-        "detail": "gfx90a pin removal in bundled bmengine; CMake default-path change, build byte-identical for explicit -D, no GPU re-run",
-        "at": "2026-06-23T22:35:46Z"
       }
     },
     "linux-gfx1100": {
@@ -81,6 +72,32 @@
         "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3"
       ]
     },
+    "linux-gfx90a": {
+      "state": "completed",
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "6173bd4c742901616fe171eaffeff02424e4016f",
+      "started_at": "2026-06-02T01:59:50Z",
+      "completed_at": "2026-12-08T01:41:58Z",
+      "updated_at": "2026-12-08T01:41:58Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "validated_prior": [
+        "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3"
+      ]
+    },
     "windows-gfx1101": {
       "state": "validation-failed",
       "blocked": true,
@@ -103,27 +120,6 @@
         "last_session_at": null
       },
       "failed_sha": "1b7a1c9e3bb6774ca76efb6b316ff752e2f15fd3"
-    },
-    "windows-gfx1201": {
-      "blocked": true,
-      "blocked_reason": "Host-wide block, GPU-independent (carried from windows-gfx1101 determination): bmengine host runtime uses Linux POSIX APIs (execinfo.h, sys/time.h, sched.h, pthread, sys/syscall) with no _WIN32 guards; GPU kernels compile for gfx1201 but host infra does not. Same Windows host.",
-      "validated_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-06-06T23:40:22Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
     },
     "linux-gfx950": {
       "blocked": false,
