@@ -7,7 +7,7 @@
   "priority": 5.095,
   "ext_type": "cmake",
   "adopted_at": "2026-05-30T00:46:50Z",
-  "updated_at": "2026-12-08T21:26:04Z",
+  "updated_at": "2026-12-08T21:54:55Z",
   "head_sha": "2d3ab5316fda557c1cd5e053e46b93d8751ef581",
   "pr_url": "https://github.com/zhihu/ZhiLight/pull/81",
   "pr_number": 81,
@@ -160,5 +160,12 @@
     "at": "2026-12-08T16:14:20Z"
   },
   "reviewed_sha": "2d3ab5316fda557c1cd5e053e46b93d8751ef581",
-  "porting": null
+  "porting": null,
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-08T21:51:04Z",
+    "head_sha": "2d3ab5316fda557c1cd5e053e46b93d8751ef581",
+    "content_sha256": "734b7e872a251b06fc8fa37e70a624f331fcfaefcc9b692209ca1bbaf00f69cd",
+    "review_pr": "https://github.com/AMD-Ecosystem/ZhiLight/pull/1"
+  }
 }
