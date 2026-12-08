@@ -660,3 +660,7 @@ Checked, no finding:
 Still open for jeff, not a fork defect: stage the eight folders in the release build, or move `tools/` out of `data/rocm-licenses/therock-9a27442c51d1/` on main.
 
 Filed 2026-12-07 for the license-texts ruling: https://github.com/ROCm/TheRock/issues/10555 (jeff approved the draft; packaging facts only, the LGPL source question is for the open-source office separately). When the wheels ship the texts, the archive packaging prefers the SDK copies by itself.
+
+## Open-source office answer (2026-12-07)
+
+AMD's open-source office answered jeff's 2026-12-04 license review request for the binary release (GPL-3.0 mumax3 with the bundled ROCm runtime): fine to proceed, provided mumax3 depends on the ROCm libraries and not the other way around, since putting them in one archive adds no reciprocal obligation (their analogy: a GIMP download that includes an MSVC runtime component); the obligations run from mumax3 to the libraries. That is the case (mumax3 loads the HIP runtime, hipFFT, hipRAND and their dependencies; nothing in ROCm depends on mumax3), so the publishing hold from decision 9 (2026-12-04) lifts once jeff confirms it to them. The LGPL source question for the bundled elfutils and numactl libraries goes to the office in the same reply.
