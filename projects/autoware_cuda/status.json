@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-08T21:19:50Z",
+  "updated_at": "2026-12-08T21:41:10Z",
   "head_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
   "depends_on": [],
   "waivers": {
@@ -194,7 +194,7 @@
   "fix": {
     "branch": "moat-fix-14",
     "base_sha": "be397b6c2652afc26ba5a29070b31323f1fad126",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/autoware_cuda/pull/2",
     "opened_at": "2026-12-07T21:17:49Z"
   }
 }
