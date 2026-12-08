@@ -1741,7 +1741,7 @@ None that a CUDA build reads: the only change is inside `#if defined(__HIPCC_RTC
 
 ### The patch (`git am` on 62a777d)
 
-```
+````
 From 887a68fc725fb01ba1fb80bb780d4ff78c99d059 Mon Sep 17 00:00:00 2001
 From: Jeff Daily <jeff.daily@amd.com>
 Date: Tue, 8 Dec 2026 22:56:31 +0000
@@ -1813,4 +1813,4 @@ index 33af388..7fe7cc8 100644
  #endif
 -- 
 2.56.0
-```
+````
