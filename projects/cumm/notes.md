@@ -1611,3 +1611,12 @@ Passed: 6 SIMT `test_nvrtc_gemm` (3 transposes x f32/f16), `test_nvrtc_matrix_in
 ### Content checks
 
 `jargon.py --port cumm` clean. README's "Build for AMD GPUs (ROCm)" documents the ROCm build beside the CUDA one, with gfx1250 and gfx1250-strict in the AmdWmma list. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty, HEAD 3d37de3b0e42. Not run here: `gfx1250-strict` (no such device), performance (the zero-padded path wastes half of each instruction's K; native 32-K kernels remain the open item for Jeff from round 3).
+
+## Surface accounting 2026-12-08 (moat-port-next session, after the 3d37de3 validations)
+
+Moved from `owed` to `covered` in surface.json, on the evidence recorded above at fork head 3d37de3:
+- `generator:amd-wmma-gfx11`: AmdWmma GEMM, conv and hipRTC tests pass on linux-gfx1100 (Validation 2026-12-08, linux-gfx1100). gfx1151 runs in the Windows round.
+- `generator:amd-wmma-gfx12`: AmdWmma tests pass on linux-gfx1201 (576 + 88 `v_wmma_f32_16x16x16`, no spills); the gfx1250 16x16x32 kernels pass on linux-gfx1250 (Validation 2026-12-08, linux-gfx1201 and linux-gfx1250).
+- `check:cuda-no-regression`: nvcc 12.8 compile check at 3d37de3 on linux-gfx950 passed (generated kernels, cubin `.text` and NVRTC option lists identical to d971d02).
+
+Still owed: `generator:launch-smem`, `test:math`, `test:cutest_nvrtc_std`, `platform:windows`.
