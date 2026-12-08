@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T04:43:45Z",
-  "updated_at": "2026-12-08T01:21:04Z",
+  "updated_at": "2026-12-08T01:21:49Z",
   "head_sha": "ac47d587f220871217874c65a5373abfe3433e2e",
   "depends_on": [],
   "waivers": {
@@ -26,7 +26,7 @@
   },
   "license_spdx": "GPL-3.0",
   "upstream_repo_id": 1524644,
-  "stage": "reviewing",
+  "stage": "review-passed",
   "platforms": {
     "linux-gfx1100": {
       "state": "completed",
@@ -122,7 +122,7 @@
       "failed_sha": null,
       "started_at": "2026-11-19T06:32:15Z",
       "completed_at": "2026-11-20T20:41:35Z",
-      "updated_at": "2026-12-08T01:21:04Z",
+      "updated_at": "2026-12-08T01:21:49Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -136,7 +136,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "validator",
+      "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
         "01090739cf852d70549a5699c5984b0f17414214",
@@ -255,16 +255,12 @@
   },
   "porting_released": {
     "arch": "linux-gfx950",
-    "since": "2026-12-08T01:07:34Z",
-    "at": "2026-12-08T01:20:55Z"
-  },
-  "reviewed_sha": "50561a2c852ec80a82ffea6a997b44268e45a046",
-  "review_pr": "https://github.com/AMD-Ecosystem/espresso/pull/1",
-  "porting": {
-    "arch": "linux-gfx950",
     "since": "2026-12-08T01:21:04Z",
-    "holder": "1f545394b7fa"
+    "at": "2026-12-08T01:21:49Z"
   },
+  "reviewed_sha": "ac47d587f220871217874c65a5373abfe3433e2e",
+  "review_pr": "https://github.com/AMD-Ecosystem/espresso/pull/1",
+  "porting": null,
   "pr_approval": {
     "approved_by": "jeffdaily",
     "at": "2026-11-24T18:54:41Z",

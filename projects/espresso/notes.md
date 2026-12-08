@@ -1584,3 +1584,20 @@ The porter's 2026-11-20 recipe with `-DCMAKE_HIP_ARCHITECTURES=gfx950` and this 
 ### Gates
 
 `python3 utils/jargon.py --port espresso`: clean (needed a local `python` branch tracking upstream `python`; the fork's `python` mirror is still at c0e34ecc0, behind upstream). Fork tree clean (`git status --porcelain` empty).
+
+## Review 2026-12-08 (fix round delta 50561a2c8...ac47d587f, linux-gfx950)
+
+pr-review skill, local-branch mode, `git diff 50561a2c8...ac47d587f` on `moat-fix-5477`, fact-checked inline (no child agents). Verdict: **review-passed**. No blocking findings.
+
+### Non-blocking finding (recorded, no action possible without a history rewrite)
+
+- The Test Plan in ac47d587f shows an abbreviated `cmake` line without `CC`/`CXX`/`CUDACXX=clang++` and the `--gcc-install-dir` flag; the prose above it says clang 22.1.2 is the C, C++ and CUDA compiler, so a reader can rebuild it, but the block alone would configure nvcc. The commit is pushed to the staging branch, and amending is not allowed; the full command is in "Porter 2026-12-08" above and can go in the fork review PR body.
+
+### Verified (no action; recorded so the validator and the next reviewer need not re-derive)
+
+- Root cause: upstream base c0e34ecc0 has `return make_uint3(blocks_per_grid_x, blocks_per_grid_y, 1);`; the port's `return dim3(...)` is a CXXFunctionalCastExpr/constructor of the declared return type, which is what `modernize-return-braced-init-list` matches; a call to `make_uint3` is not. Reproduced with clang-tidy 22.1.2 at 50561a2c8 (the CI's two errors verbatim) and clean at ac47d587f on all 72 CUDA objects.
+- `return {blocks_per_grid_x, blocks_per_grid_y, 1u};`: `dim3` has a non-explicit 3-argument constructor on CUDA (`vector_types.h`) and HIP (`hip/amd_detail/amd_hip_runtime.h` / `hip_runtime_api.h`), so copy-list-initialization is legal on both; operands are `unsigned int` (`threads_x`, `threads_y` are `uint`), so no narrowing error. Same value as the previous `uint3 -> dim3` conversion on CUDA, so the CUDA path behavior is unchanged; nvcc 12.8 builds it (676/676, 0 warnings, `-Werror`).
+- Template and generated code agree: the same one-line edit in `maintainer/walberla_kernels/templates/FieldAccessors.tmpl.cu` and both `FieldAccessors{Single,Double}PrecisionCUDA.cu`. `EK_FieldAccessors.tmpl.cu` and its generated files have no `calculate_dim_grid` or `dim3` return.
+- Merge 8d36b95ec (upstream `python` 2af2b6d63, 46 commits, no conflicts): no new `.cu`/`.cuh` files and no new device code. Changes in port-touched files are host-side: `cmake_host_system_information` for test oversubscription (`CMakeLists.txt`, `src/core/unit_tests/CMakeLists.txt`), `JOB_POOL console` on `check_unit_tests`, a Lees-Edwards `shear_direction` check in `LBCollisionSetup.impl.hpp`, LB checkpoint accessors in `LBWalberlaImpl.hpp`/`LBWalberlaBase.hpp` (no CUDA/GPU tokens), and new Kokkos host unit tests. The port's HIP guards are untouched by the merge (`git diff 50561a2c8 8d36b95ec` touches none of the port's hunks).
+- Fault classes: none apply to the delta (no warp-size, launch-bound, texture, index, or library code). Wave32/wave64: the change is grid-shape host code, arch-independent.
+- Commit hygiene: ac47d587f title 59 chars, no `[ROCm]` prefix (the added lines name nothing ROCm-specific; the gate agrees), body with rationale, "Authored with Claude.", Test Plan, no trailer. Merge title "Merge branch 'python' of https://github.com/espressomd/espresso", no branch-name jargon. `jargon.py --port espresso` clean.
