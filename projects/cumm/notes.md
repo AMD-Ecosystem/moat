@@ -610,3 +610,7 @@ Jeff ruled (a): fix it in code, so that a `cumm-rocm102` wheel installed with on
 ## Ruling 2026-12-07: WMMA covers every RDNA target and is validated, not footnoted (review question 4)
 
 Jeff ruled: WMMA is part of cumm for gfx11 and gfx12, including gfx115x and gfx1250, so each of those targets needs validation on hardware. A README or release note is not a substitute. gfx1250 therefore needs its own WMMA kernels (its WMMA instructions differ from gfx11/gfx120x), not an exclusion. Validation order: gfx1100 (rx7900) and gfx1201 first, then gfx1250 (the shared mi450 host, when free), and gfx1151 on the Windows laptop last, per the laptop rule.
+
+## Porter round 3 -- 2026-12-08, linux-gfx1100 (fleet job, headless)
+
+Ordered by Jeff Daily's rulings of 2026-12-07 (trap, runtime compilation, WMMA above). The project was `ported` at c65dcfa and moatlib refuses `porting` from `ported`, so by Jeff's instruction the lock was taken with `port-lock cumm --take linux-gfx1100` (2026-12-08T00:16:07Z). Host: Radeon Pro W7800 (gfx1100, wave32), GPU pinned by `HIP_VISIBLE_DEVICES`. Work in progress; results follow.
