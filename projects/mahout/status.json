@@ -7,7 +7,7 @@
   "priority": 6.322,
   "ext_type": "rust-cc-cuda",
   "adopted_at": "2026-05-30T00:04:57Z",
-  "updated_at": "2026-12-08T01:06:27Z",
+  "updated_at": "2026-12-08T01:06:30Z",
   "head_sha": "95845611e6f2baaeb80cf876b493678a97017135",
   "pr_url": "https://github.com/apache/mahout/pull/1399",
   "pr_number": 1399,
@@ -165,7 +165,12 @@
     }
   },
   "published_sha": "95845611e6f2baaeb80cf876b493678a97017135",
-  "fix": null,
+  "fix": {
+    "branch": "moat-fix-1399",
+    "base_sha": "95845611e6f2baaeb80cf876b493678a97017135",
+    "review_pr": null,
+    "opened_at": "2026-12-08T01:06:30Z"
+  },
   "fix_merged_at": "2026-11-18T17:08:53Z",
   "porting_released": {
     "arch": "linux-gfx942",
