@@ -1284,3 +1284,17 @@ Identical to the 4f95892 gfx90a validation and to the a97f4c6 gfx1100 validation
 cp314 `test_set_hidden_parameters_keeps_extra_state`: not exercisable on cp314 here (one wheel for this host's Python 3.11). On cp311 it passed in both full first-group runs and in 20 extra runs of the whole `test_specific_tiles.py` (10 source build, 10 installed wheel; 45 passed / 3 skipped each), so there is no differing key to record.
 
 CUDA no-regression gate: not run here (no CUDA toolkit set up in this job); the 4f95892..a97f4c6 delta touches no compiled source (`.gitignore`, `setup.py`, `src/aihwkit/_rocm_revision.py`, `src/aihwkit/version.py`), and the round 6 porter and reviewer showed the CUDA build's egg_info PKG-INFO/requires.txt byte-identical to 4f95892's. BUILD_TEST and RPU_USE_DOUBLE are scoped out by ruling, not findings. Docs: README "Prebuilt ROCm wheels" / "Building from source" and install.rst cover the ROCm build.
+
+## C++ gtests on an NVIDIA GPU (upstream v1.2.0, 2026-12-07, primary session)
+
+The NVIDIA rerun jeff's BUILD_TEST ruling asks for before any ROCm gtest failure is called a port bug. Upstream's unmodified `v1.2.0` (`e6211c80db3d`, IBM/aihwkit) built on an NVIDIA H100 80GB HBM3 (driver 590.48.01) in one bounded Slurm job: nvcc 13.3 (`cuda_13.3.r13.3`), torch `2.15.0+cu132` (C++11 ABI), OpenBLAS v0.3.30 from source, `RPU_CUDA_ARCHITECTURES=90`, `BUILD_TEST=ON`, the developer_install CUDA command (as in "CUDA facts" above). Test-only change, the CUDA-relevant half of the ROCm runs' job-local patch: googletest built with `_GLIBCXX_USE_CXX11_ABI=1` (`cmake/dependencies_test.cmake`) and `CMAKE_POLICY_VERSION_MINIMUM=3.5`. `setup.py build_ext` exited 1 after the test binaries used below were built and linked (the build log went with the job's temp directory, so the failing target is not recorded); the conclusions rest only on those four binaries. Script: `agent_space/nv-aihwkit-gtest.sh` on the primary.
+
+| Case | ROCm (gfx90a / gfx1100) | NVIDIA H100, upstream CUDA build |
+|---|---|---|
+| `rpucuda_mixedprec_int_device_test` `UpdateAndTransfer/*` | 2 of 2 fail every run (weights 2 vs dw_min 0.2) | 2 of 2 fail every run, same values (2 vs 0.2) |
+| same, `CudaCPUDifference/*` | 2 of 2 fail every run (chi differs) | fail in all 3 runs (1 of 2 once, 2 of 2 twice; chi -75 vs -71, 26 vs 22, ...) |
+| `rpucuda_pulsed_device_test` `RPUDeviceTestFixture/3.DeviceUpdate0Implicit` (PowStep) | 23 of 40 (gfx90a), 13 of 20 (gfx1100) | 17 of 40 separate runs; differences 0.0023 to 0.0064 (tolerance 1e-5) |
+| `rpu_onesided_device_test` `*doSparseUpdate*` (CPU only) | segfault | segfault (rc 139) |
+| `rpucuda_pulsed_device_test` `RPUDeviceTestFixture/4.DeviceUpdate*`, `rpucuda_vector_device_test` `RPUDeviceTestFixture/1.*` | "Wrong format output requested!" in some runs | 11 of 11 and 3 of 3 passed in this run |
+
+Result: both kernel-level failures reproduce in upstream's own CUDA build, at about the same rate for the input-dependent one, so neither is a port bug; nor is the one-sided crash. The format-error harness cases passed on CUDA in this one run, which fits the recorded mechanism (since upstream #763 the first update retunes by timing and replaces the kernel the test forces; on ROCm the tuner sometimes picks a BO64 kernel, which `getCountsDebug` does not support); they assert no numeric result either way. The ROCm gtest evidence therefore shows no port defect.
