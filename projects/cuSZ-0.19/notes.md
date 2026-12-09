@@ -1304,3 +1304,53 @@ The head's CUDA wheel carries no ROCm label and no ROCm requirement: version pla
 Warnings: both print `Minimum CMake version not found in CMakeLists.txt` (not new). The head also prints `WARNING: tool.scikit-build.metadata is deprecated; use the standard top-level [[tool.dynamic-metadata]] instead` twice, which the baseline does not. This is the same warning the 432fe960 check found (from `9be86072` and `09693704`, not this round); its one-line fix there (`minimum-version = "build-system.requires"` under `[tool.scikit-build]` in `py_ext/pyproject.toml`) has not been applied and still applies. Non-fatal.
 
 Verdict: no CUDA-path regression at `c6c7b480`. Configure, compile and link match v0.19.1 with no new errors or compiler warnings; the only object difference is the intended 16-byte alignment of the two `__constant__` tables; the CUDA wheel builds with only the version label changed. Clones clean (`git status --porcelain` empty in both). Builds took about 2 minutes each and were not wrapped with `timeit.sh` (not a pipeline role).
+
+## Validation 2026-12-09 (windows-gfx1151, head c6c7b480)
+
+Independent Windows validation of the porter round "Porter 2026-12-08 (windows-gfx1151 ...)". Host: Windows 11, Radeon 8060S (gfx1151, wave32), ROCm 10.2.0 pip SDK `D:/Develop/mx3/sdk102venv` (`the_rock_commit` 9a27442c51d1857d), CMake 3.31.0, Ninja, MSVC 14.44. Fork clone at `c6c7b480` (`release/0.19.1.amd0`), `git status --porcelain` empty. One GPU process at a time, no loops; scratch `agent_space/cusz19val`. The CUDA no-regression gate is already recorded at this head (section above); not rerun on this host.
+
+### Build and ctest (fresh tree, documented commands)
+
+```bash
+cmake -S $SRC -B b1151val -G Ninja -DPSZ_BACKEND=HIP -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$R \
+  -DCMAKE_C_COMPILER=$L/amdclang.exe -DCMAKE_CXX_COMPILER=$L/amdclang++.exe -DCMAKE_HIP_COMPILER=$L/amdclang++.exe -DBUILD_TESTING=ON   # no CMAKE_HIP_ARCHITECTURES
+utils/timeit.sh cuSZ-0.19 compile -- cmake --build b1151val -j16
+utils/timeit.sh cuSZ-0.19 test -- ctest --test-dir b1151val -j1 --timeout 600 --output-on-failure   # CUSZ_TEST_DATA set at configure and run; SDK bin on PATH
+```
+
+- Configure printed `GPU targets of this machine: gfx1151` (amdgpu-arch); all 82 HIP compiles in `build.ninja` carry `--offload-arch=gfx1151`, nothing else. Build 158/158, rc 0.
+- ctest: **100% tests passed, 0 failed out of 79** (all 79 start; 11 rtm_0480 cases Skipped as expected, so 68 pass).
+
+### SDK ZIP (all Windows targets)
+
+The porter's all-targets tree `agent_space/cusz19/bsdk` (configured with `-DPSZ_HIP_ALL_TARGETS=ON -DCMAKE_HIP_FLAGS=--offload-compress -DPSZ_HIP_BUNDLE_RUNTIME=ON -DPSZ_HIP_EXTRA_LICENSE_DIR=D:/Develop/moat/data/rocm-licenses/therock-9a27442c51d1`, 22 targets, `CMAKE_HOME_DIRECTORY` the clone at `c6c7b480`) was reused: `cmake --build` reported "no work to do", the old ZIP deleted, `cmake --build . --target package` rewrote it.
+
+- `cusz-0.19.1+rocm10.2.amd0-windows-x86_64.zip`: 59,557,976 bytes, sha256 `c0c1f0d3869221376d8ad19beb3e736b2a7631e882d9ed498757aa40564fa98c` (the porter's `bd75e3f8...` has the same size; the ZIP embeds timestamps, so its hash is not stable across repackaging).
+- `bin/` DLLs: `amd_comgr.dll`, `amdhip64_7.dll`, `rocm_kpack.dll` (sha256 equal to the SDK's: `cddea6cc...2189`, `1742ada7...7b16`, `7a490af9...2359`), the 11 cuSZ DLLs (`cusz`, `eval_cu`, `eval_seq`, `eval_viewer_cu`, `fzg_cu`, `lc_gen`, `phf_cu`, `psz_cu_core`, `psz_cu_mem`, `psz_cu_utils`, `psz_seq_core`) and `cusz.exe`.
+- `licenses/`: `amd_comgr`, `hip`, `rocm_kpack` (one folder per bundled ROCm DLL), `hipcub`, `rocprim`, `rocthrust`, plus the data folder's `bzip2`, `elfutils`, `libdrm`, `numactl`, `xz`, `zlib`, `zstd`.
+- Fresh extract, `env -i SYSTEMROOT=C:\Windows PATH=C:\Windows\System32;C:\Windows`, 1M-point `sin(0.001*i)` f32: `cusz.exe -z ... -e 1e-3` rc 0, 210,712-byte archive; `-x --compare` rc 0: **`[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`**, equal to the Linux records. Module list (`modwatch.py`, `EnumProcessModulesEx`) in both runs: `amd_comgr.dll`, `amdhip64_7.dll`, `rocm_kpack.dll`, all from the extract's `bin`; no System32 HIP DLL mapped.
+
+### psz wheels (documented command, fresh `build-psz_py/<tag>`, no CMAKE_GENERATOR in the environment)
+
+```bash
+PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$L/amdclang.exe CXX=$L/amdclang++.exe HIPCXX=$L/amdclang++.exe CMAKE_BUILD_PARALLEL_LEVEL=16 \
+  utils/timeit.sh cuSZ-0.19 compile -- python -m pip wheel $SRC/py_ext --no-deps --no-build-isolation -v -w wheels
+```
+
+All five rc 0 (about 15 minutes each); every cache has `CMAKE_GENERATOR:INTERNAL=Ninja` (picked by itself). Each wheel holds `psz/__init__.py`, `psz/_hip_runtime.py`, `psz/_psz_comp.<tag>.pyd`, `licenses/LICENSE`, `licenses/LICENSE-LC`.
+
+| wheel | bytes | sha256 |
+|---|---|---|
+| `psz-0.19.1+rocm10.2.amd0-cp310-cp310-win_amd64.whl` | 8,240,318 | `27f2eb39913cc37fb744136ff24d533436cd09c23237e13dbbcb3c2e13649cd8` |
+| `psz-0.19.1+rocm10.2.amd0-cp311-cp311-win_amd64.whl` | 8,241,199 | `b19e90b58b000818558bdbc1530814de2ecd9f46cfaafbc228a1953de3b6f93b` |
+| `psz-0.19.1+rocm10.2.amd0-cp312-cp312-win_amd64.whl` | 8,241,213 | `fd24b7c4bf621f9c1fa7297a47606b205b363287cac40d85ebb3a70f22ca8ae8` |
+| `psz-0.19.1+rocm10.2.amd0-cp313-cp313-win_amd64.whl` | 8,241,099 | `f052fd4f83cc45f656734ca9fa9a4a593b09bc9d308ac83c40ff7edecb045054` |
+| `psz-0.19.1+rocm10.2.amd0-cp314-cp314-win_amd64.whl` | 8,257,916 | `ca7f4e561e050a6e2ca3a4b0af409cfeebadc6cab844c44e24815d40ce8ea258` |
+
+Raw entry-point test (`agent_space/cusz19/psz_raw_test.py`, `env -i` with only System32 and Windows on PATH) in two fresh venvs, each `pip install "rocm[libraries,device-gfx1151]==10.2.*" numpy` (rocm, rocm-sdk-core, -libraries, -device-gfx1151 all 10.2.0) then the wheel with `--no-deps`: **cp312 and cp313 both `PSZ_WHEEL_OK`** (rc 0): runtime the venv's `_rocm_sdk_core/bin/amdhip64_7.dll`, 1 device, archive 210,712 bytes, CR 18.98, max abs error 1.000047e-03; METADATA `Version: 0.19.1+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`. CuPy layer untested on Windows (no ROCm CuPy for Windows). cp310, cp311, cp314 built and packaged, not installed.
+
+### Gates and notes
+
+- `python3 utils/jargon.py --port cuSZ-0.19`: clean. The README documents the Windows configure (`-G Ninja`, compilers, `CMAKE_PREFIX_PATH`, `cmake --build .`), the wheel build with Ninja, and the ZIP.
+- Host note: D: filled to 100% during the run (a first cp313 venv install failed with "No space left on device", leaving a broken venv); freed by deleting the old `agent_space/cusz19/cleanvenv`, the ctest build tree and the ZIP extract, then recreated the venv. Not a port issue.
+- Wheel and ZIP hashes differ from the porter's recorded ones (rebuilt from the same commit; PE and archive timestamps), sizes within 1 byte.
