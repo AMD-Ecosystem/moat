@@ -2671,3 +2671,39 @@ PYTHONPATH=./build python3 -m goofit     # CI "Verify Python built" step
 - Both trees have a clean `git status --porcelain --untracked-files=no` after the builds.
 
 Conclusion: the port introduces no CUDA compile or link regression under upstream's CI recipe, with or without KMatrix. The earlier `driver_types.h` failure belongs to the bundled-Thrust recipe and occurs identically on pristine upstream. With the bundled Thrust, `THRUST_INCLUDE_DIR` points at `extern/thrust`. The toolkit include directory is then added to host (`.cpp`) TUs only in the CUDA-13 relocated-CCCL branch (`CMakeLists.txt` near 401-407), so host TUs that include `GlobalCudaDefines.h` cannot find `driver_types.h`. Upstream does not test that configuration on CUDA 12. Therefore the record above was right that the failure is not the port's fault. It was wrong to say the CUDA path could not be checked: the CUDA gate passes at `e8dca9151` with upstream's recipe. Gaps: CUDA 12.9.1/13.0.1 (the CI images) were not tried, only 12.8, and nothing ran on a device.
+
+## CUDA compile check 2026-12-08 (nvcc 12.8): moat-port head e8dca915125a1c9fe193bc056fd9892095230eb4
+
+Fleet job on the linux-gfx950 host with the CUDA toolkit and no NVIDIA GPU, requested by Jeff before the first upstream review PR. Compile, link and Python import only; nothing ran on any GPU. Evidence only: no stage or platform record changed, nothing pushed to the fork. CUDA run time: **cuda-not-validated**.
+
+**Verdict: no CUDA regression at e8dca9151.** Under upstream's CI recipe, with and without KMatrix, the port configures, compiles and links exactly as its base: same step count, same set of nvcc objects (every `.cu` builds), byte-identical sorted warning diagnostics, 0 errors, and the only differing compile lines are the port's intended ones. This repeats the 2026-11-19 result at the same head with two separate worktrees and build directories.
+
+Toolchain: `/usr/local/cuda-12.8` (nvcc V12.8.93, Thrust 2.7.0 from the toolkit), host g++ 13.3.0 (Ubuntu 24.04), CMake 3.31.6 and Ninja from the job venv, Python 3.12.3 (`/usr/bin/python3`) for pybind11, ccache present (`/usr/bin/ccache` as compiler launcher, as configured by upstream's CMake). Trees: a fresh clone of AMD-Ecosystem/GooFit with `upstream` = GooFit/GooFit (master at 7af21b66a), `git merge-base origin/moat-port upstream/master` = **5fe1221a87feb7afa3cb22fc8200f7371240c753** (base); worktrees `goofit-head` (e8dca9151) and `goofit-base` (5fe1221a8), each with `git submodule update --init --recursive` (identical submodule SHAs, `extern/thrust` af8cce4ca, unused with the toolkit Thrust). Both trees `git status --porcelain --untracked-files=no` empty after the builds.
+
+Recipe: upstream `.github/workflows/ci.yml` job `cuda-build` (Configure, Build, Verify Python built), with Ninja, `-j16` and `-k 0`; run per tree (`<tree>` = base or head):
+```
+export PATH=/usr/local/cuda-12.8/bin:$FLEET_VENV/bin:/usr/bin:/bin
+cd goofit-<tree>
+cmake -S . -B build -GNinja -DGOOFIT_DEVICE=CUDA -DCMAKE_CUDA_ARCHITECTURES=75 \
+  -DGOOFIT_FORCE_LOCAL_THRUST=OFF -DCMAKE_CXX_STANDARD=17 -DCMAKE_CUDA_STANDARD=17 \
+  -DGOOFIT_SPLASH=OFF -DPython_EXECUTABLE=/usr/bin/python3
+ninja -C build -k 0 -j16 -v
+(cd build && PYTHONPATH=. python3 -m goofit)
+# second configuration: same with -B build-km -DGOOFIT_KMATRIX=ON
+```
+
+| Configuration | Tree | Configure | Build | nvcc `.cu` objects | `warning:` / `warning #` / `error:` lines | `python3 -m goofit` |
+|---|---|---|---|---|---|---|
+| CI recipe | base 5fe1221a8 | rc 0 | 524/524, rc 0, 130 s | 100 | 286 / 417 / 0 | rc 0 |
+| CI recipe | head e8dca9151 | rc 0 | 524/524, rc 0, 130 s | 100 | 286 / 417 / 0 | rc 0 |
+| + `-DGOOFIT_KMATRIX=ON` | base | rc 0 | 527/527, rc 0 | 103 | identical to head | rc 0 |
+| + `-DGOOFIT_KMATRIX=ON` | head | rc 0 | 527/527, rc 0 | 103 | identical to base | rc 0 |
+
+Comparison (source paths normalised to `SRC`):
+- Warning and diagnostic lines (all non-command lines matching `warning` or `error`, sorted): **identical** in both configurations (1683 lines CI recipe, 1705 KMatrix; the pre-existing Thrust `unary_function` deprecations, nvlink stack-size notes, `#128-D` loop not reachable, `#2417-D` fmt constexpr, `#20091-D`). Configure logs: 3 warning lines each, the same. No `FAILED`.
+- Object list: the same 321 objects (324 with KMatrix). The one move is the intended one: `utilities/DebugTools.cu` builds into `PDFPhysics` (`src/PDFs/physics/CMakeFiles/PDFPhysics.dir/__/utilities/DebugTools.cu.o`) instead of `PDFCore`, so the `ar qc` lines of `libPDFCore.a` and `libPDFPhysics.a` differ in that member.
+- Compile and link lines: 7 of the ~520 command lines differ, in both configurations: the DebugTools move (its compile line and the two archives), and the four `_goofit` pybind sources (`python/goofit.cpp`, `python/PDFs/GooPdf.cpp`, `CombinePdf.cpp`, `utilities/VariableBinTransform1DPdf.cpp`), which gain `-DGOOFIT_PHYSICS` from the port's `if(GOOFIT_PHYSICS)` in `python/CMakeLists.txt`. `GOOFIT_PHYSICS:BOOL=ON` on CUDA, so the guarded physics bindings are compiled as before: the head and base modules export the same 120 public names (`dir(goofit)` diff empty, Amp3Body classes present), and `python3 -m goofit` prints the same output (`CUDA 12.8`, `CUDA: Number of devices: 0`).
+- Port-touched `.cu` files built: `GooPdf.cu`, `MetricTaker.cu`, `ParameterContainer.cu`, `PdfBase.cu`, `basic/StepPdf.cu`, `utilities/DebugTools.cu` in both configurations; `physics/lineshapes/kMatrix.cu` and `physics/resonances/kMatrix.cu` (and `kMatrixUtils.cu`) in the KMatrix configuration (`GOOFIT_KMATRIX` defaults OFF on CUDA).
+- Test compile: `GOOFIT_TESTS` is ON by default here, so both builds compile the 24 test binaries (`tests/simple`, `tests/convert`, `tests/PDFs`) and the examples; `ctest -N` lists the same 26 tests at base and head, and the test executable lists are identical. Not run: they need a CUDA device.
+
+Gaps: CUDA 12.9.1 / 13.0.1 (upstream's CI images) not tried, only 12.8; the bundled-Thrust configuration not repeated (its `driver_types.h` failure is upstream's, recorded 2026-11-19); nothing ran on a device.
