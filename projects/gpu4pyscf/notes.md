@@ -6578,3 +6578,41 @@ So no failure is attributable to the merge or to dropping the call-site splits.
 **Follow-up pull request: not warranted.** There is no code left to send.
 
 Two loose ends, both yours to decide: (1) pyscf/gpu4pyscf#1054, the tracking issue, is still open although every PR it lists is merged; closing it is an upstream-visible action. (2) The fork's `master` mirror on GitHub is still at 61c2a1e4, 34 commits behind upstream; a fresh clone must `git branch -f master upstream/master` before `jargon.py --port` or `audit-commits` read the range correctly (both otherwise scan upstream's own commits as the port's).
+
+## Validation 2026-12-09 (linux-gfx942, validator): upstream-sync head ae9c4105
+
+Fleet job dispatched by jeff to show that upstream's own code works on the MI300X. Head ae9c4105 is the merge bbb0e63b of upstream master fd7d7331 plus the split removal; `git diff fd7d7331 ae9c4105` is empty, so the tree built here is upstream master fd7d7331. (Upstream master has since moved to 24902ae6, adding ca323a73 #1099 and 24902ae6 #1098; neither is on the fork and neither was tested here.) Full run, no carry-forward: `classify gpu4pyscf 7d877821 ae9c4105` says `mixed` (the 34-commit upstream sync).
+
+**Environment.** AMD Instinct MI300X in CPX mode (`gcnArchName` gfx942:sramecc+:xnack-; each partition reports 25.8 GB from `memGetInfo`, against the whole 192 GB card of the 2026-11-24 run). `HIP_VISIBLE_DEVICES=21` (the dispatcher set no pin; `amd-smi process` showed every partition idle; `fuser` is not installed in the image). `ulimit -c 0`, one GPU process at a time throughout. TheRock ROCm 10.1.0 SDK from the image (`/opt/python-3.11-venv/.../_rocm_sdk_devel`, clang d6f6cb69) as compiler and runtime: `ROCM_PATH=HIP_PATH=<sdk>`, `LD_LIBRARY_PATH=<sdk>/lib`, `PATH=<job>/work/bin:$FLEET_VENV/g4p/bin:<sdk>/bin:/usr/bin:/bin` (`work/bin/cmake` a symlink to the cmake wheel's binary). Job venv `$FLEET_VENV/g4p` (`/usr/bin/python3.11 -m venv`): numpy 2.2.6, scipy 1.17.1, cupy-rocm-7-0 14.2.0, pyscf 2.14.0, pyscf-dispersion 1.7.0, geometric 1.1.1, basis-set-exchange 0.12, MCFun 0.2.6, h5py 3.16.0, pytest 9.2.0, pytest-xdist 3.8.0, pytest-timeout 2.4.0, cmake 3.31.6 (the versions of the gfx1201 entry).
+
+**Clone.** `git clone -b moat-port https://github.com/AMD-Ecosystem/gpu4pyscf projects/gpu4pyscf/src`, `upstream` remote added and fetched, `git branch -f master upstream/master` (the fork's `master` mirror is stale, see the gfx1201 entry), `moatlib.py protect-fork gpu4pyscf` (hook installed). `git rev-parse HEAD` = ae9c41058aae (== head_sha == reviewed_sha); `git ls-remote origin refs/heads/moat-port` the same.
+
+**Build** (master's README procedure in `setup.py` form, gfx942 only, `utils/timeit.sh gpu4pyscf compile`):
+```
+cd projects/gpu4pyscf/src
+GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx942 CMAKE_BUILD_ARGS='--parallel 32 --verbose' python setup.py build_py
+```
+Exit 0 in 77 s, fresh clone so no stale `build/`. 11 libraries, 103 HIP compile lines and 11 `--hip-link` lines, `--offload-arch=gfx942` on 114/114 and nothing else, `-mllvm -disable-machine-licm` (master's `HIP_DISABLE_MACHINE_LICM`, ON by default) on 114/114.
+
+**Tests.** Whole upstream CI selection: every `gpu4pyscf/**/tests/test_*.py` (258 files, found with `find gpu4pyscf -path '*/tests/test_*.py'`), one pytest process per file, serially, from the source tree, under `utils/timeit.sh gpu4pyscf test` (wall 4754 s):
+```
+OMP_NUM_THREADS=2 timeout -k 30 1800 python -m pytest <file> -p no:xdist -p no:cacheprovider -q -rfE -m 'not slow and not benchmark and not special' -k 'not _high_cost' --junitxml=<file>.xml
+```
+**2250 passed / 35 failed / 111 skipped / 0 errors** over 2396 tests (junit). Exit codes: 226 x 0, 18 x 1, 14 x 5 (everything deselected or skipped). No timeout, no out-of-memory on the 25.8 GB partition, no hang, no sticky HIP error. (7d877821 on this platform, 2026-11-24, whole card, four files at a time: 2217/40/109/0 over 2366 tests in 254 files.)
+
+The 35, all in this platform's classification (2026-11-19 rescope table, plus the 3 RSH GDF misses of 0647712):
+- XC CPU fallback for GKS 7: pbc test_pbc_gks x5 (test_KGKS, collinear_gks_gga, collinear_kgks_gga, collinear_kgks_lda, veff_vs_cpu), test_pbc_scf_ghf gamma/kpoint_hf_conversion.
+- Upstream HIP design choices 5: test_get_rho_{rhf,krhf,uhf,kuhf}_built, pbc x2c test_to_cpu.
+- Margins, noise floor, unresolved PBC 12: df test_j_energy_per_atom (3.38e-12 vs 1e-12) and test_jk_energy_per_atom (3.17e-10 vs 3e-10); dft test_mcol_gks_mgga (mo_energy fp 1.19e-5 at 5 places, the MI300X noise-floor case); test_ft_ao_strain_deriv; x2c test_sfx2c1e_cart; test_pbc_gdm_krks_uniform_grid; test_multigrid_v3 test_scf_2d_against_fft; slabdipole test_automatic_cut_and_scanner and test_scf_finite_difference; slabgate test_fractional_scf_finite_difference; pbc ghf test_gamma/kpoint_scf_properties[gdf].
+- Newly reached at 7cbd3d2 8: pbc soscf test_nr_{krhf,kuhf,krks_lda,krks_rsh,kuks_lda}, test_pbc_gdm_kuhf, krks test_sr_rsh_grad, tdscf test_krylov_eigenvalue.
+- RSH GDF gradient finite-difference misses 3: krks and kuks test_df_rsh_grad, rks test_df_sr_rsh_grad.
+
+Against the 40 at 7d877821, five no longer fail, none for a code reason: the three d-aug-cc-pvdz tests (df test_general_contraction, scf test_rhf_df_against_qchem, tdscf test_rtda_ris_diffuse) pass because this venv's PySCF 2.14 resolves `d-aug-cc-pvdz` (`gto.basis.load('d-aug-cc-pvdz','O')` returns 9 shells), and they pass on the 7d877821 build in this venv too (3 passed); test_multigrid_image_boundary_strain_deriv no longer exists (removed from test_pbc_krks_stress.py by upstream #1039); test_rtddft_ris_diffuse, the fp32 noise-floor test that failed under concurrent load in the 2026-11-24 run, passed in this serial run.
+
+**Per-file comparison with 7d877821 on this host.** The previous run's per-file junit is not durable, so every file with a failure here (18 files) was run on a fresh 7d877821 build in the same venv, the same command, serially (`utils/timeit.sh gpu4pyscf test`, 692 s). Build: `git clone <the clone above> agent_space/v/old`, `git checkout 7d877821`, `USE_HIP=1 GPU_ARCHITECTURES=gfx942 CMAKE_BUILD_ARGS='--parallel 32 --verbose' python setup.py build_py`: exit 0, 12 libraries, `--offload-arch=gfx942` and `-disable-machine-licm` on 112/112. Result: **the same 35 tests fail on both trees, none on one tree only** (237/35/10/0 on 7d877821 over these files' 282 tests). Per file (passed/failed/skipped/errors, ae9c4105 then 7d877821), identical failure counts in every file: test_df_tdrhf_grad 7/2/0/0, 7/2/0/0; test_gks 10/1/0/0, 10/1/0/0; test_pbc_ft_ao 15/1/1/0, 15/1/1/0; test_multigrid_v3 48/1/1/0, 49/1/0/0; test_pbc_gks 1/5/6/0, 1/5/6/0; test_pbc_grad_krks 20/2/0/0, 20/2/0/0; test_pbc_grad_kuks 19/1/0/0, 19/1/0/0; test_pbc_grad_rks 16/1/0/0, 16/1/0/0; slabdipole 4/2/0/0, 4/2/0/0; slabgate 6/1/0/0, 6/1/0/0; test_pbc_gdm 4/2/0/0, 4/2/0/0; test_pbc_scf_ghf 18/4/0/0, 18/4/0/0; test_pbc_scf_hf 19/2/1/0, 18/2/1/0; test_pbc_scf_uhf 10/2/1/0, 10/2/1/0; test_pbc_soscf 14/5/0/0, 14/5/0/0; test_pbc_x2c 6/1/0/0, 6/1/0/0; test_krylov 2/1/0/0, 2/1/0/0; test_x2c 18/1/1/0, 18/1/1/0. (The pass and skip differences in test_multigrid_v3 and test_pbc_scf_hf are upstream test edits between the two trees.) So no file newly fails: nothing here is a regression from the sync or from dropping the call-site splits.
+
+**Gates.** CUDA compile: not run, no CUDA toolkit or conda on this host; the tree is upstream master fd7d7331, so the CUDA path is upstream's own, and the nvcc compile of ae9c4105 stays owed (mi355 host), as the gfx1201 entry records. `python3 utils/jargon.py --port gpu4pyscf`: clean. Documentation: master's README "Building for AMD GPUs (ROCm)" section, the procedure used above. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` empty after removing the test-generated `from_h5.xyz`; build output is ignored.
+
+**Verdict:** completed at ae9c4105 on linux-gfx942.
+
+**Still owed at ae9c4105:** linux-gfx90a and linux-gfx1100 (last 5a87452f), and the nvcc CUDA compile check. wave64 and wave32 are now both satisfied at head (gfx942, gfx1201); windows stays waived.
