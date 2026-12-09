@@ -1626,3 +1626,26 @@ What was checked, so the next round need not repeat it. aihwkit configure only (
 The body says "A driver fix is proposed in llvm/llvm-project#215663". GitHub links that form, and the push put a `referenced` event on llvm/llvm-project PR #215663 (`gh api repos/llvm/llvm-project/issues/215663/timeline`: `referenced`, `commit_url https://api.github.com/repos/AMD-Ecosystem/aihwkit/commits/14405f472018a1200154509743f0d25106751350`, 2026-12-09T19:03:50Z): a visible mention in a third-party repository that no person approved. That event stays whatever happens to the commit, and every further commit pushed with the same text (a squash of this branch, a pick onto another branch) adds another. Fix: when this branch is next squashed, or the change is carried to another branch, write the reference as the code comment at cmake/dependencies_hip.cmake:57-58 does ("llvm/llvm-project pull request 215663"). Neither `jargon.py` nor `check.py commits` flags the `owner/repo#N` form. The message is pushed and only a squash can change it, so per jeff's rule this goes on the squash list and does not block review-passed.
 
 Stage: `changes-requested` (Finding 1).
+
+## Porting round 11, 2026-12-09 (porter, windows-gfx1151, laptop): the README's clone branch (docs-only delta)
+
+Answers "Review 2026-12-09, round 10 delta", Finding 1. Lock taken with `set-state ... porting` from `changes-requested`. **Docs-only delta**: README.md and docs/source/developer_install.rst, no build file, no source, no build or GPU run this round (jeff's scope for the round).
+
+### Commit on `release/1.2.0.amd0` (pushed 71b4f11..db0c0ad; head_sha db0c0ad)
+
+- `db0c0ad` "[ROCm] Point the source build docs at the release branch" (56 characters; `[ROCm]` because the added lines name ROCm). README "Building from source": the sentence now reads "... maintained by AMD in a separate fork, [AMD-Ecosystem/aihwkit], where the ROCm build of aihwkit 1.2 is on the `release/1.2.0.amd0` branch:" and the clone is `git clone -b release/1.2.0.amd0 https://github.com/AMD-Ecosystem/aihwkit.git`; the Windows paragraph now says "then build in the `aihwkit` checkout cloned above, from an x64 Native Tools Command Prompt ...". `docs/source/developer_install.rst` had no `moat-port` reference, but its only clone step is upstream's `git clone https://github.com/IBM/aihwkit.git`, and upstream v1.2.0 has no ROCm build (`git grep -c USE_HIP mirror-v1.2 -- CMakeLists.txt cmake setup.py`: nothing), so every ROCm command in that guide, the Windows one included, had no checkout that could run it. Added under "Download the aihwkit source": a paragraph and clone block for the ROCm/HIP build (`git clone -b release/1.2.0.amd0 https://github.com/AMD-Ecosystem/aihwkit.git`, with an `AMD-Ecosystem/aihwkit` link target at the end of the file), and the Windows paragraph now says "build in the ``release/1.2.0.amd0`` checkout (see `Download the aihwkit source`_)". Nothing else changed: the Linux and Windows commands, the validation table and the PR #770 sentence stand as they were.
+- Commit message: no GitHub cross-reference of any kind (Finding 2's rule); `grep '#[0-9]'` on the message finds nothing.
+
+### Checks
+
+- `git ls-remote https://github.com/AMD-Ecosystem/aihwkit.git refs/heads/release/1.2.0.amd0` -> `71b4f11` before the push, `db0c0ad` after: the branch the docs name exists.
+- Sphinx 9.1.0 (the round 10 review's venv, `agent_space/rv10/sphv`), minimal project holding only developer_install.rst (`agent_space/r11aihw/{old,new}`), `sphinx-build -n -W --keep-going -b html`: exit 0 and 0 warnings both before (71b4f11's file) and after. In the built HTML the fork link is `href="https://github.com/AMD-Ecosystem/aihwkit"` and the section reference resolves to `#download-the-aihwkit-source` (the `:ref:` to `#rocm-windows-build-label` still resolves).
+- README rendered with markdown-it-py 4.3.0 (CommonMark plus tables, `agent_space/r11aihw/render.py`): the two edited paragraphs and the clone block render as intended, `[AMD-Ecosystem/aihwkit]` resolves. The one unresolved reference in the file, `[MIT License]` (defined as `[MIT License 2.0]`), is upstream's own at v1.2.0 (`git show mirror-v1.2:README.md` lines 281/283) and was left alone.
+- `utils/prose.py` on the body: clean. `utils/jargon.py --port aihwkit-1.2`: clean. `utils/check.py commits`: ok. Plain push; fork clone `git status --porcelain` empty.
+
+### Not done
+
+- Finding 2 (the LLVM pull request cross-reference in `14405f4`'s message) stays on the squash list, as the review ruled.
+- No CUDA compile check and no build: the delta touches only two documentation files.
+
+Stage: `delta-ported` at db0c0ad (as round 10: a post-review delta, so the reviewer reads `git diff 71b4f11..db0c0ad`; the windows-gfx1151 validation owed since 8869c2f is still owed at the new head, and gfx90a/gfx1100 revalidate per the head move).
