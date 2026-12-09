@@ -1326,3 +1326,43 @@ A discarded first 3.12 wheel attempt aborted (SIGABRT, `test_cai_input_stream_ra
 - Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `26b161bd`.
 
 State: linux-gfx90a -> `completed` at `26b161bd`.
+
+## Release build 2026-12-09 (manylinux_2_28 container, head `26b161bd`)
+
+J1 ruling: the release wheel is built in the manylinux_2_28 container (`quay.io/pypa/manylinux_2_28_x86_64@sha256:d325f4e0...`, AlmaLinux 8.10, glibc 2.28, gcc-toolset-14 14.2.1) on the mi300c build host, as the host user, with no GPU. Script: primary's `agent_space/manylinux/cvcuda_build.sh`. It follows the guide's all-targets command: a tools venv (CPython 3.12) with `rocm[libraries,devel]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`, plus `ninja patchelf auditwheel>=6.4 build wheel`, then `rocm-sdk init`. Each `PYTHON_VERSIONS` entry is a venv from the image's `/opt/python` (3.10.22, 3.11.18, 3.12.16, 3.13.18, 3.14.10, 3.14.10t with the GIL disabled) holding `nanobind==3.0.1 numpy typing_extensions`, exposed as `python3.<minor>`. The image sets `AUDITWHEEL_PLAT=manylinux_2_28_x86_64`. `CC`/`CXX` are the toolset's gcc/g++, because `build.sh` looks for `/usr/bin/gcc-1*`, which the image does not have.
+```
+ROCM_PATH=$R PATH=<pybin>:<tools>/bin:$R/bin:$PATH CVCUDA_BUILD_JOBS=160 src/build.sh release build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES="$(rocm-sdk targets)" -DCMAKE_PREFIX_PATH="$R" \
+  -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13;3.14;3.14t" -DBUILD_TESTS=0
+# 25 targets: gfx1010-1012, gfx1030-1036, gfx1100-1103, gfx1200, gfx1201, gfx1150-1153, gfx908, gfx90a, gfx942, gfx950, gfx1250
+# rc=0, 61 min
+```
+Asset: `cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, 95,580,972 bytes, sha256 `ff0c7dde078d8e4ccf3617fe769ec52324503657dbfdca8bbedb8d600f2dca13`.
+- Six `_cvcuda` modules (cp310 through cp314t), with RUNPATH `$ORIGIN/../cvcuda_rocm10_2.libs`.
+- `libcvcuda-f1dbebb4.so.0.19.0` and `libnvcv_types-d741df30.so.0.19.0`.
+- Highest symbol `GLIBC_2.27`, no `GLIBCXX` symbols, no ROCm library bundled.
+- NEEDED from ROCm: `libamdhip64.so.7`, `libhipsolver.so.1`, `librocprofiler-sdk-roctx.so.1`.
+- METADATA: `Name: cvcuda-rocm10.2`, `Version: 0.19.0+rocm10.2.amd0`, `Requires-Python: >=3.10, <3.15`, `Requires-Dist: numpy>=1.23.5`, `rocm[libraries]<10.3,>=10.2`.
+
+### Driver-only gates (mi300c, gfx942, GPU 7)
+Throwaway distro containers with no ROCm at all, only `/dev/kfd` and `/dev/dri`. Script: primary's `agent_space/manylinux/driver_only_cvcuda.sh`. Setup in each container:
+- Install as the guide says: `rocm[libraries,device-gfx942]==10.2.*`, then the wheel, then the matching cupy-14.2 release wheel (`8783b15e1`).
+- No `rocm-sdk-devel`. Clean environment (`env -i`, PATH = venv plus `/usr/bin:/bin`), empty `CUPY_CACHE_DIR`.
+- The smoke test imports cvcuda first, then cupy. It runs `flip` against the CuPy reference, nearest `resize`, and a CuPy JIT sum, then prints the libraries loaded.
+
+| Container | Python | Smoke | Python suite (out of tree, plain order) |
+|---|---|---|---|
+| almalinux:8 (glibc 2.28) | 3.12.16 | flip exact, JIT sum 135 | 13356 passed, 335 skipped, 1 deselected, 0 failed, 257 s; HIPRTC errors 0 |
+| manylinux_2_28 image (no ROCm) | 3.14.10t, GIL disabled | flip exact, JIT sum 135 | 13339 passed, 352 skipped, 1 deselected, 0 failed, 247 s; HIPRTC errors 0 |
+| ubuntu:22.04 (glibc 2.35) | 3.10.12 | flip exact, JIT sum 135 | not run |
+| ubuntu:24.04 (glibc 2.39) | 3.12.3 | flip exact, JIT sum 135 | not run |
+
+Suite command: `pytest -q python --ignore=python/test_nvtx_markers.py --ignore=python/test_free_threading_acceptance.py --deselect python/test_multi_threading.py::test_parallel_resource_submit`. The test deps were `pytest==9.1.1 pillow==12.3.0 typing-extensions cuda-python==12.9.4 scipy<1.17`.
+
+Results against the validators' installed-wheel runs:
+- 3.14t equals them exactly (13339/352).
+- 3.12 is their 13356/458 minus the free-threading file, which skips all 123 of its tests under a GIL build: 458 - 123 = 335.
+
+Every container loaded `libamdhip64`, `libhsa-runtime64` and `libhipsolver` from the venv's `_rocm_sdk_core`/`_rocm_sdk_libraries`, and libcvcuda from the wheel.
+
+The smoke test's nearest-resize comparison against `a[:, ::2, ::2]` printed False, because my expected offset was wrong. A follow-up check on ubuntu:24.04 matched `a[:, 1::2, 1::2]` exactly and no other offset. CV-CUDA's nearest resize samples pixel centers (`floor((dst + 0.5) * scale)`), and the resize tests in the suite above pass against their references.
