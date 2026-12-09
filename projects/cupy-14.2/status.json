@@ -8,42 +8,19 @@
   "ext_type": "setuptools-cuda",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-09T07:41:25Z",
+  "updated_at": "2026-12-09T08:03:15Z",
   "head_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
   "depends_on": [],
   "waivers": {},
   "platforms": {
-    "windows-gfx1151": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-04T21:42:07Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "intake"
-    },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "0847f0d1b206c6c21674305ca027ff6a2f84f32b",
+      "validated_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
       "failed_sha": null,
       "started_at": "2026-12-09T02:07:16Z",
-      "completed_at": "2026-12-08T01:41:32Z",
-      "updated_at": "2026-12-09T04:47:48Z",
+      "completed_at": "2026-12-09T08:03:14Z",
+      "updated_at": "2026-12-09T08:03:14Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -59,7 +36,8 @@
       },
       "state": "completed",
       "validated_prior": [
-        "5555733b06ee102bfeb2779ecc54435b80827dce"
+        "5555733b06ee102bfeb2779ecc54435b80827dce",
+        "0847f0d1b206c6c21674305ca027ff6a2f84f32b"
       ],
       "last_agent": "reviewer"
     },
@@ -113,6 +91,29 @@
         "last_session_at": null
       },
       "last_agent": "reviewer"
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T21:42:07Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
     }
   },
   "delivery": {
@@ -167,6 +168,5 @@
     "since": "2026-12-09T04:56:31Z",
     "at": "2026-12-09T04:56:49Z"
   },
-  "reviewed_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
-  "porting": null
+  "reviewed_sha": "8783b15e1f9934cbd377ee2855387d038a326c51"
 }

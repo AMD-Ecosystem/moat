@@ -1448,3 +1448,52 @@ Two targets hit this host's multi-process stall (workers at 100 % CPU, no I/O, G
 - Integrity: `git -C projects/cupy-14.2/src status --porcelain --untracked-files=no` empty at `8783b15e1`.
 
 Verdict for linux-gfx942 (wave64): **pass** at `8783b15e1`.
+## Validation 2026-12-09 (linux-gfx1100, validator): `8783b15e1`
+
+Host: Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=3` pinned by the dispatcher, Ubuntu 24.04. ROCm: TheRock 10.2.0 Python packages installed into the job venv with `$FLEET_VENV/bin/pip install "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0" numpy==2.0.2 Cython==3.2.4 scipy==1.17.1 pytest-timeout==2.4.0 setuptools==84.2.1 --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then `rocm-sdk init` (runtime 71726434); Python 3.11.17, pytest 7.3.2, pytest-xdist 3.3.1, hypothesis 6.56.4 (attrs and mpmath present). Fork: fresh `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git projects/cupy-14.2/src` at **`8783b15e1`** (submodule pins as at the tag). `classify 0847f0d1b 8783b15e1`: `mixed`, not arch-independent (rounds 6 and 7: `_environment.py`, `compiler.py`, `_cub_reduction.pyx`, `carray.cuh`, the hiprtc `assert.h`, `cupyx/jit/_compile.py`, tests, docs), so a full run.
+
+### Development build
+
+The same command as the 2026-12-08 gfx1100 validation (`ROCM_HOME=<job venv>/_rocm_sdk_devel`, `CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=16`, `python setup.py build_ext --inplace -v`, under `utils/timeit.sh cupy-14.2 compile`): EXIT 0. The first attempt was stopped by the harness's background time limit while the host was at load 55 from other jobs (not the port); the rerun reused the finished objects and completed (1539 s, `cupy_thrust.cu` alone about 25 min under that load). Smoke after the build, `CUPY_ACCELERATORS=cub`: float64 sum of 1000003 elements matches NumPy, `cp.sort`, `cp.histogram`, CUB and Thrust modules load.
+
+### Full suite at `8783b15e1` versus the gfx1100 validation at `0847f0d1b`
+
+The same 53 targets, one at a time, one tree, `-n 6`, junit compared per id with the 2026-12-08 run's files (still on this host):
+
+```bash
+ulimit -c 0
+export CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 GPU_MAX_HW_QUEUES=1 CUPY_CACHE_DIR=<fresh> PYTHONPATH=<tree>
+cd <tree> && timeout --signal INT --kill-after 60 14400 python -m pytest -n 6 -rfEX --timeout 600 -p no:cacheprovider -q --junitxml=<out>.xml <target>
+```
+
+| tree | ids | passed | failed | error | skipped | xfail | wall (sum) |
+|---|---|---|---|---|---|---|---|
+| release 0847f0d1b (2026-12-08) | 108618 | 96071 | 206 | 1 | 7600 | 4740 | |
+| release 8783b15e1 (this run) | 108618 | 96072 | 206 | 1 | 7599 | 4740 | 6996 s |
+
+- Same id set. **0 new failures; the 207 failures (206 plus the `TestCubHistogram` collection error) are identical**, and the per-target rc is identical for all 53 targets: interpolate 141, sparse 41, special 9, linalg 4, jit 3 (the wave32 `TestCubWarpReduce`), core 2, and one each in binary, cuda, math, random, sorting, statistics, testing.
+- The only outcome changes are 3 memory-dependent self-skips in `sparse_tests/test_sparse_int64_indices.py` (2 skipped then and pass now, 1 the other way).
+- No stall with one tree, `-n 6` and `GPU_MAX_HW_QUEUES=1`.
+
+### Probe forced to fail (no-compiler code path)
+
+A pytest plugin outside the tree (`-p v3_noprobe` on `PYTHONPATH`: `cupy._environment._hipcc_include_probe = lambda: None`), nothing uncommitted in the fork, an empty `CUPY_CACHE_DIR` per run, the same environment and `-n 6` (no `-m` filter, so slow tests are included). Compared per id with the probe-working full suite above:
+
+| run | probe works | probe forced off |
+|---|---|---|
+| `tests/cupyx_tests/jit_tests` | 136 passed, 3 failed (wave32 `TestCubWarpReduce`), 20 skipped, 19 xfailed | 64 passed, 113 skipped, 1 xfailed |
+| `core_tests/test_raw.py test_elementwise.py test_reduction.py test_userkernel.py test_ndarray_reduction.py`, `math_tests/test_sumprod.py` | 1315 passed, 322 skipped | 1189 passed, 448 skipped |
+| `core_tests/test_cub_reduction.py` | 25 passed | 25 skipped |
+| `tests/cupyx_tests/scipy_tests/signal_tests` | 9248 passed, 183 skipped, 317 xfailed | identical per id |
+
+- **0 failures with the probe forced off.** Every outcome change is a skip carrying the hipcc reason: jit 93 (`test_thrust` 70 passed + 18 xfailed, `test_cub` 2 passed + 3 failed, all `hipcc needs a system C++ compiler`); the slice 126 (72 `test_ndarray_reduction` + 40 `test_sumprod` `TestCubReduction[block]`, `CUB block reductions need hipcc and a system C++ compiler`, and 14 `test_raw` NVCC-backend cases, `hipcc needs a system C++ compiler`); `test_cub_reduction.py` 25. Every other test, the hiprtc ones, passes in both modes. The jit counts are the round-7 porter's and reviewer's; the slice changes are round 6's.
+- Direct check (`direct.py`, fresh cache): probe working, a `jit.rawkernel` with `atomic_add` gives 256, `gammatone(440, 'iir', fs=16000)` gives b0 1.31495e-06 and a1 -7.65646, a `jit.cub.WarpReduce` sum gives 32; probe forced off, the first two give the same values through hiprtc and the `WarpReduce` kernel raises `RuntimeError: Could not find the default include directories of hipcc. hipcc needs the system C/C++ headers (install g++ or gcc-c++).`
+
+### Other gates
+
+- CUDA compile gate: already recorded at `8783b15e` ("CUDA no-regression compile at 8783b15e" above); not rerun (no CUDA toolkit here).
+- `python3 utils/jargon.py --port cupy-14.2`: clean (after `git branch -f mirror-v14.2 origin/mirror-v14.2` in the clone). Docs: `docs/source/install.rst` gains the no-compiler paragraph (what falls back, what needs `g++`/`gcc-c++`).
+- Integrity: `git -C projects/cupy-14.2/src status --porcelain` shows only untracked build output at `8783b15e1`.
+- No wheel built here: the dispatch scoped this run to the in-place build, and the primary runs the no-compiler containers on the release wheels.
+
+Verdict for linux-gfx1100 (wave32): **pass** at `8783b15e1`. Same failure set as `0847f0d1b`; with the probe forced to fail, the hiprtc tests pass and only the hipcc-only cases skip.
