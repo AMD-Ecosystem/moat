@@ -1207,3 +1207,78 @@ Container build at 73aa9ce0d (`agent_space/manylinux/cupy_build.sh 73aa9ce0d 48`
 | AlmaLinux 8.10 + gcc-c++, PATH without python3 | all ok (CUB sort included) | FAIL (rocPRIM) | ok |
 
 Core steps: reduction, complex, ElementwiseKernel, plain RawKernel, sort, eigvalsh, FFT, matmul, axis max. The jit row is the round-6 review's finding, being fixed in round 7; the gate reruns on the round-7 wheels.
+## Porter 2026-12-09, round 7 (linux-gfx1100, porter): cupyx.jit without a system compiler
+
+Answers review round 6, finding 1. Host: RX 7900-class gfx1100 (wave32), `HIP_VISIBLE_DEVICES=3` pinned by the dispatcher, Ubuntu 24.04 (GCC 13). Job venv `$FLEET_VENV/cv`: CPython 3.11.17, `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx1100==10.2.0` (`rocm-sdk init`), numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1, scipy 1.17.1, pytest 7.3.2, pytest-xdist 3.3.1, pytest-timeout 2.4.0, hypothesis 6.56.4 (attrs 26.1.0 added later, see the full suite). Entered with `set-state cupy-14.2 linux-gfx1100 porting`.
+
+Fork `release/14.2.0.amd0` pushed `73aa9ce0d..8783b15e1`, two new commits (no amend, no force):
+
+| commit | change |
+|---|---|
+| `ee2e70618` | `[ROCm] Compile cupyx.jit kernels with hiprtc without a system compiler`: `cupyx/jit/_compile.py` `Generated.__init__`: when `runtime.is_hip and _environment._hipcc_include_probe() is None`, backend `'nvrtc'` (hiprtc, which then gets `_get_hiprtc_include_options()` in `_compile_with_cache_hip`) and options `('-DCUPY_JIT_MODE', '--std=c++20', '-DCUB_DISABLE_BF16_SUPPORT')`; otherwise unchanged (`'nvcc'` on HIP, `'nvrtc'` on CUDA). `cupyx/jit/cub.py` and `thrust.py` still set `'nvcc'` afterwards, so those kernels stay on hipcc and raise the existing "install g++ or gcc-c++" error. `carray.cuh`: `#include <utility>` beside `<tuple>` inside the existing `__HIPCC_RTC__ \|\| __HIPCC__` guard. `test_cub.py`, `test_thrust.py` (jit): module `pytestmark` skipif `runtime.is_hip and cupy._environment._hipcc_include_probe() is None`, reason `hipcc needs a system C++ compiler` (round 6's text). `install.rst`: the paragraph now names CUB block reductions, `RawKernel(..., backend='nvcc')` and `cupyx.jit` kernels using `cupyx.jit.cub`/`cupyx.jit.thrust`. |
+| `8783b15e1` | `[ROCm] Skip the CUB block reduction tests when hipcc cannot run`: `tests/cupy_tests/core_tests/test_cub_reduction.py` fixture skips on HIP when the probe fails (`CUB block reductions need hipcc and a system C++ compiler`), beside its existing hipcc-missing skip. Found by the tree search below. |
+
+### Beyond the dispatch: C++20 and `<utility>` on the hiprtc jit path
+
+Switching the backend alone (the reviewer's measurement) leaves 5 of 59 `jit_tests/test_raw.py` tests failing under hiprtc with the probe forced off (`test_raw_gridsize_2D`, `test_raw_grid_2D`, `test_raw_multidimensional_array`, `..._with_attr`, `test_shape_strides`); the reviewer's three kernels used no tuples. Two causes, both libc++ (what hiprtc uses with `-stdlib=libc++`), not seen with hipcc because `CUPY_JIT_NVCC` makes `STD` thrust:
+- `no member named 'make_pair' in namespace 'std'` / `implicit instantiation of undefined template 'std::pair<unsigned int, unsigned int>'`: libc++'s `<tuple>` does not provide `std::pair`/`make_pair` (libstdc++'s does). Fixed by `<utility>`.
+- `shapes = arr.get_shape();` `no viable overloaded '='`, candidates `call to __host__ function from __global__ function` at libc++ `tuple:810..853`: libc++'s `std::tuple::operator=` is constexpr (so implicitly host-device in clang HIP) only from C++20. Fixed by `--std=c++20` on this path only.
+
+Measured on `test_raw.py`, probe forced off: backend switch only, 5 failed; plus C++20, 4 failed (pair errors); C++17 plus `<utility>`, 1 failed (the `=` error); both, 59 passed / 1 skipped / 1 xfailed. CuPy's CUDA NVRTC path maps `std` onto libcu++ in `cuda_workaround.h`, so it has neither problem.
+
+### Tree search for other unconditional hipcc use on HIP
+
+`grep` for the hipcc backend, `_get_hipcc_command`, `compile_using_hipcc`, `backend='nvcc'`, `get_hipcc_path`, `'nvcc'` over `cupy`, `cupyx`, `cupy_backends` and `tests`:
+- `cupy/_core/_cub_reduction.pyx:56-61` (CUB block reduction, hipcc on HIP): handled in round 6 (falls back when the probe fails); its test `test_cub_reduction.py` was not, fixed in `8783b15e1` (copy of the file at `73aa9ce0d`, probe forced off: 10 failed / 15 passed; at the head: 25 skipped; probe working: 25 passed).
+- `cupy/_core/raw.pyx:402` sets `backend = 'nvcc'` only for a precompiled `path=` module (a label, nothing is compiled); `RawKernel/RawModule(backend='nvcc')` is the user's explicit choice, documented.
+- `cupyx/jit/cub.py:25`, `thrust.py:16`: stay hipcc (hipCUB/rocPRIM and rocThrust headers include host code hiprtc cannot compile; the 2026-12-08 `<thrust/swap.h>` hiprtc finding), tests skipped, documented.
+- `cupy/fft/_callback.pyx`: cuFFT callbacks raise `hipFFT does not support callbacks` on HIP before any compile.
+- `cupyx/_runtime.py:144`: only reports the hipcc path in `show_config()`.
+- `cupy/cuda/compiler.py`: `compile_using_hipcc`/`_preprocess_hipcc` run only for the hipcc backend; `compile_with_cache` defaults to `'nvrtc'`.
+- Tests: `test_raw.py` `test_load_hsaco` runs `hipcc --genco` in its own fixture, outside CuPy's compile path; left as round 6 recorded.
+
+### Build and checks
+
+```bash
+export ROCM_HOME=$FLEET_VENV/cv/lib/python3.11/site-packages/_rocm_sdk_devel PATH=$FLEET_VENV/cv/bin:$ROCM_HOME/bin:$PATH
+export CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=16
+utils/timeit.sh cupy-14.2 compile -- bash -c "cd projects/cupy-14.2/src && python setup.py build_ext --inplace -v"
+```
+
+EXIT 0, 196 s (fresh recursive clone at `73aa9ce0d`; the round's changes are Python and a header, read from the in-place tree). `ruff@0.14.9 check` and `autopep8@2.3.2 --diff` clean on the four changed `.py` files. `jargon.py --port cupy-14.2`: clean. `check.py commits`: ok. `prose.py` clean on both bodies. Titles 70 and 63 characters, "Authored with Claude.", fenced Test Plans, no trailer. CUDA path: the `_compile.py` condition short-circuits on `runtime.is_hip`, the header line is inside the HIP guard, the test skipifs check `is_hip` first, docs only; the new module-level `from cupy import _environment` in `cupyx/jit/_compile.py` is a module `cupy/__init__.py` already imports. The CUDA compile check runs from the primary.
+
+### Tests (`ulimit -c 0`, `-n 6 -rfEX --timeout 600 -p no:cacheprovider`, `CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 GPU_MAX_HW_QUEUES=1`, empty `CUPY_CACHE_DIR` per run)
+
+Probe forced to fail by a pytest plugin outside the tree (`-p r7_noprobe`, `agent_space/r7/plug/r7_noprobe.py`: `cupy._environment._hipcc_include_probe = lambda: None`), so nothing uncommitted sits in the fork. Quick check first (`agent_space/r7/smoke.py`): with the probe forced off, a `jit.rawkernel` with `atomic_add` and `cupyx.scipy.signal.gammatone(440, 'iir', fs=16000)` run (backend `nvrtc`), and a `jit.cub.WarpReduce` kernel raises the hipcc include-directory error; with the probe working, all three run (backend `nvcc`).
+
+| run | probe | passed | failed | skipped | xfail |
+|---|---|---|---|---|---|
+| `tests/cupyx_tests/jit_tests` | works | 136 | 3 | 20 | 19 |
+| `tests/cupyx_tests/jit_tests` | forced off | 64 | 0 | 113 | 1 |
+| `tests/cupyx_tests/scipy_tests/signal_tests` | works | 9247 | 0 | 184 | 317 |
+| `tests/cupyx_tests/scipy_tests/signal_tests` | forced off | 9247 | 0 | 184 | 317 |
+| round 6 slice, `-m "not slow"` | works | 1302 | 0 | 222 | 0 |
+| round 6 slice, `-m "not slow"` | forced off | 1176 | 0 | 348 | 0 |
+| `core_tests/test_cub_reduction.py` | works / forced off | 25 / 0 | 0 / 0 | 0 / 25 | 0 |
+
+- jit: same 178 ids; the only outcome changes are in `test_cub.py` (2 passed and the 3 known wave32 `TestCubWarpReduce` failures, now skipped) and `test_thrust.py` (70 passed and 18 xfailed, now skipped). Every other jit test passes through hiprtc.
+- signal: identical per id, including `TestGammatone` 6, `TestPeakProminences` 14, `TestPeakWidths` 14 passed in both modes.
+- Round 6 slice: same counts as round 6 on gfx942; the changes are 72 `test_ndarray_reduction` + 40 `test_sumprod` `TestCubReduction[block]` and 14 `test_raw` NVCC, passed then skipped.
+
+### Full suite with the probe working versus the gfx1100 record at `0847f0d1b`
+
+The 53 targets one at a time, `agent_space/r7/suite.sh` (the 2026-12-08 validator's `suite3.sh` with this venv), `-n 6`, compared per id with that run's junit files (still on this host):
+
+| tree | ids | passed | failed | error | skipped | xfail |
+|---|---|---|---|---|---|---|
+| release 0847f0d1b (gfx1100 validation 2026-12-08) | 108618 | 96071 | 206 | 1 | 7600 | 4740 |
+| release 8783b15e1 (this run) | 108618 | 96064 | 212 | 1 | 7601 | 4740 |
+
+- Same id set. Every one of the record's 207 failures fails here too.
+- 6 failed here and passed there, all `testing_tests/test_parameterized.py::test_parameterize_pytest_impl`: the nested pytester session hit `INTERNALERROR> ModuleNotFoundError: No module named 'attr'` (hypothesis's plugin; attrs was visible to this venv only through the job's PYTHONPATH, which the suite script replaces). Rerun after `pip install attrs==26.1.0` into the venv: 265 passed, 1 failed (`TestPackageRequirements::test_installed`, as in the record). Environment, not the change.
+- Other differences, all environment: `TestSOSFreqz::test_sos_freqz_against_mp` skipped (`requires: mpmath`, not in this venv), and four `test_sparse_int64_indices` cases swap between passed and the memory-dependent skip.
+- **No new failure.**
+
+## Lesson for cuda-to-rocm: libc++ under hiprtc needs C++20 for std::tuple in device code
+
+For `libraries.md` (runtime compilation), next to the no-compiler hiprtc lesson. When hiprtc compiles against the ROCm LLVM's libc++ (`-stdlib=libc++`, the no-GCC case), device code that assigns a `std::tuple` fails in C++17 with `no viable overloaded '='` / `call to __host__ function from __global__ function`: clang treats constexpr functions as host-device, and libc++ marks `tuple::operator=` constexpr only from C++20. Compile those kernels as C++20. libc++'s `<tuple>` also does not provide `std::pair` or `std::make_pair` (libstdc++'s does through its own includes), so include `<utility>` explicitly. Code that worked with hipcc and libstdc++ can hit both the first time it is compiled with hiprtc.
