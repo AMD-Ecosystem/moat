@@ -141,3 +141,4 @@
 {"kind":"phase","ts":"2026-12-09T00:44:24Z","phase":"test","seconds":444.862,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/lcb/gates.sh /d/Develop/moat/agent_space/lcb/hyb hyb"}
 {"kind":"phase","ts":"2026-12-09T00:48:30Z","phase":"test","seconds":196.79,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/lcb/standalone.sh"}
 {"kind":"session","ts":"2026-12-09T00:49:08Z","epoch":1796777348.210262,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-09T00:52:24Z","phase":"compile","seconds":35.069,"exit":0,"cmd":"bash -c cd /d/Develop/moat/agent_space/lcc/hyb && hipcc -O3 --offload-arch=gfx1151 -DUSE_CPU -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu > /d/Develop/moat/agent_space/lcc/hyb.log 2>&1"}

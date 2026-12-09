@@ -1901,3 +1901,13 @@ Standalone cross-device (`generate_standalone_GPU_compressor_decompressor.py "" 
 CUDA no-regression gate: not run, no CUDA toolkit on this host; recorded at this head_sha in "CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab" above (PASS).
 
 Pre-completion: `python3 utils/jargon.py --port LC-framework` clean; documentation is upstream's own README "HIP Conversion" sections, followed above; `git -C projects/LC-framework/src status --porcelain` empty before and after, no fork commit made or needed. Laptop safety: nothing larger than 1 MiB, no repeat loops, no GPU process outstanding.
+
+## Porting round 2026-12-08 (porter, windows-gfx1151): MSVC CPUTimer, 03b56ed
+
+Requested by jeff after the windows-gfx1151 validation of be1b4ab found the hybrid (`-DUSE_CPU -DUSE_GPU`) build failing with the clang-cl host (`lc.h:1125: unknown type name 'timeval'`). `pr-state LC-framework` read `merged`, so `moat-port` was not frozen. Lock taken with `set-state LC-framework windows-gfx1151 porting`.
+
+Source of `CPUTimer`: `framework.h` (the template the three framework generators splice into `lc.h`), lines 790-799 at be1b4ab, under `#ifdef USE_CPU`. The same struct also lives in `compressor-framework.cpp` / `decompressor-framework.cpp`, but those are the CPU standalone templates, built only with g++ (MinGW on Windows, which does not define `_MSC_VER` and has `<sys/time.h>`), so they were left alone. `framework.cu` only uses the struct.
+
+Change (03b56ed, `Use std::chrono for the CPU timer when building with MSVC headers`, framework.h +13): the existing `#ifndef _MSC_VER` / `<sys/time.h>` guard gains `#else #include <chrono>`, and `CPUTimer` gets an `#ifdef _MSC_VER` version using `std::chrono::steady_clock` (`stop()` returns `duration<double>` seconds, as before), with the `gettimeofday` version unchanged in the `#else`. No `[ROCm]` prefix: the added lines name no HIP. Non-MSVC compilers (nvcc + gcc, g++, clang on Linux/macOS) preprocess to the identical code as be1b4ab.
+
+Porter build (Windows TheRock SDK 7.14 as in the validation entry, `agent_space/lcc/hyb`, `utils/timeit.sh LC-framework compile`): `generate_Hybrid_LC-Framework.py`, `hipify/hipify-framework.sh`, `hipcc -O3 --offload-arch=gfx1151 -DUSE_CPU -DUSE_GPU ... -o lc lc.cu`: exit 0, smoke `./lc test.dat AL "" "RZE_4"` verification passed. `jargon.py --port LC-framework` clean, `audit-commits` OK, committed blob LF (only framework.h staged; `git show --stat HEAD` checked). Pushed be1b4ab..03b56ed plainly, `advance-head LC-framework 03b56ed...`, `delta-ported`.
