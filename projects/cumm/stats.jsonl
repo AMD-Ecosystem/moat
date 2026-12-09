@@ -107,3 +107,6 @@
 {"kind":"session","ts":"2026-12-09T10:53:38Z","epoch":1796813618.724672,"event":"end","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-09T11:05:57Z","phase":"compile","seconds":126.286,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261209-025438-port11-cumm-prompt/moat/agent_space/r11/build_all.sh"}
 {"kind":"phase","ts":"2026-12-09T11:10:35Z","phase":"test","seconds":169.649,"exit":0,"cmd":"bash -c cd projects/cumm/src && timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py"}
+{"kind":"session","ts":"2026-12-09T11:17:36Z","epoch":1796815056.626858,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-09T11:23:02Z","phase":"test","seconds":167.849,"exit":0,"cmd":"bash -c cd projects/cumm/src && CUMM_HIP_ARCH_LIST=gfx942 timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py"}
+{"kind":"session","ts":"2026-12-09T11:44:34Z","epoch":1796816674.694026,"event":"end","platform":"linux-gfx942"}
