@@ -127,3 +127,5 @@
 {"kind":"phase","ts":"2026-12-09T03:26:12Z","phase":"compile","seconds":911.091,"exit":0,"cmd":"/d/Develop/moat/agent_space/cusz19/pyv311/Scripts/python.exe -m pip wheel D:/Develop/moat-wt/cuSZ-0.19/projects/cuSZ-0.19/src/py_ext --no-deps --no-build-isolation -v -w /d/Develop/moat/agent_space/cusz19fix/wheels"}
 {"kind":"phase","ts":"2026-12-09T03:41:39Z","phase":"compile","seconds":925.887,"exit":0,"cmd":"/d/Develop/moat/agent_space/cusz19/pyv313/Scripts/python.exe -m pip wheel D:/Develop/moat-wt/cuSZ-0.19/projects/cuSZ-0.19/src/py_ext --no-deps --no-build-isolation -v -w /d/Develop/moat/agent_space/cusz19fix/wheels"}
 {"kind":"phase","ts":"2026-12-09T03:56:47Z","phase":"compile","seconds":906.178,"exit":0,"cmd":"/d/Develop/moat/agent_space/cusz19/pyv314/Scripts/python.exe -m pip wheel D:/Develop/moat-wt/cuSZ-0.19/projects/cuSZ-0.19/src/py_ext --no-deps --no-build-isolation -v -w /d/Develop/moat/agent_space/cusz19fix/wheels"}
+{"kind":"session","ts":"2026-12-09T03:59:34Z","epoch":1796788774.338624,"event":"start","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-09T04:04:03Z","epoch":1796789043.106434,"event":"end","platform":"linux-gfx90a"}
