@@ -1378,3 +1378,14 @@ The porter's round-7 section above still says the two causes are "both libc++". 
 
 ### Recommendation
 **Approve.** `review-passed` at `8783b15e1`.
+
+## Release wheels and driver-only gate at 8783b15e1 (primary, 2026-12-09)
+Container build at 8783b15e1 (`cupy_build.sh 8783b15e1 48`, `OUT=out-8783b15e1`): six wheels, each with the 1310 bundled rocThrust/rocPRIM/hipCUB headers and their three license files, highest GLIBC_2.17 / GLIBCXX_3.4.21:
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp310-cp310-manylinux_2_28_x86_64.whl`: `48edb246fcb2cb247538bf4895ce073bea8804c599cea68f7370be7fe550aed1`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl`: `3d85ec286641ed1ac7882c72e2d979ff2996ce519af99bf53e0a4f2cd67bb6a2`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl`: `992427e75a8099c7100e168f8c2994956091acea86fda47db60ceeef1067d3db`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp313-cp313-manylinux_2_28_x86_64.whl`: `6d6d5db32908042110973294c90ef2115b798b5d917db2ad7fc158ad9281acc1`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp314-cp314-manylinux_2_28_x86_64.whl`: `c6d7b7f51342012e1bc9cc2079d71a4cee3d9ae6984e991afcee9033eb74a01a`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp314-cp314t-manylinux_2_28_x86_64.whl`: `904c5f5a9fd04e0982e3eed1b9916c83cd2758f59554138fbb5c10e36aa84b3b`
+
+Gate (`driver_only_cupy.sh` + `cupy_steps.py`, throwaway containers with only /dev/kfd and /dev/dri, MI300X GPU 7), each in default and `CUPY_ACCELERATORS=cub` modes. All ten core steps and the `cupyx.jit` rawkernel pass in every configuration: AlmaLinux 8.10 with no gcc and no glibc headers (cp311); Ubuntu 24.04 the same (cp312); AlmaLinux 8.10 with `rocm[devel]` and no gcc; AlmaLinux 8.10 + gcc-c++; AlmaLinux 8.10 + gcc-c++ with no python3 on PATH. The `<thrust/swap.h>` RawKernel fails everywhere, as under NVRTC on CUDA (section above). Free-threaded: Ubuntu 24.04 with uv's CPython 3.14t (`sys._is_gil_enabled()` False), the cp314t wheel plus `rocm[device-gfx942]==10.2.*`, no compiler: the same results in both modes. Round 6's jit failure is gone.
