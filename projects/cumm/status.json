@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-09T19:01:20Z",
+  "updated_at": "2026-12-09T19:04:52Z",
   "head_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
   "depends_on": [
     "ccimport"
@@ -18,11 +18,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
       "failed_sha": null,
       "started_at": "2026-12-07T19:40:59Z",
-      "completed_at": "2026-12-09T12:01:06Z",
-      "updated_at": "2026-12-09T19:01:20Z",
+      "completed_at": "2026-12-09T19:04:52Z",
+      "updated_at": "2026-12-09T19:04:52Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -39,17 +39,27 @@
       "last_agent": "reviewer (linux-gfx942, fleet job)",
       "state": "completed",
       "validated_prior": [
-        "3d37de3b0e42dd36dac197f8779518721e548d1c"
-      ]
+        "3d37de3b0e42dd36dac197f8779518721e548d1c",
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+      ],
+      "carry_forward": {
+        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "method": "binary-equiv",
+        "class": "unclassified",
+        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
+        "at": "2026-12-09T19:04:52Z",
+        "host_checked": true
+      }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
       "failed_sha": null,
       "started_at": "2026-12-08T22:13:41Z",
-      "completed_at": "2026-12-09T12:07:48Z",
-      "updated_at": "2026-12-09T12:07:48Z",
+      "completed_at": "2026-12-09T19:04:49Z",
+      "updated_at": "2026-12-09T19:04:49Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -64,16 +74,28 @@
         "last_session_at": null
       },
       "last_agent": "validator (linux-gfx90a, fleet job)",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+      ],
+      "carry_forward": {
+        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "method": "binary-equiv",
+        "class": "unclassified",
+        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
+        "at": "2026-12-09T19:04:49Z",
+        "host_checked": true
+      }
     },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-09T12:11:17Z",
-      "updated_at": "2026-12-09T12:11:17Z",
+      "completed_at": "2026-12-09T19:04:50Z",
+      "updated_at": "2026-12-09T19:04:50Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -90,17 +112,27 @@
       "state": "completed",
       "last_agent": "validator:claude-code",
       "validated_prior": [
-        "3d37de3b0e42dd36dac197f8779518721e548d1c"
-      ]
+        "3d37de3b0e42dd36dac197f8779518721e548d1c",
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+      ],
+      "carry_forward": {
+        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "method": "binary-equiv",
+        "class": "unclassified",
+        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
+        "at": "2026-12-09T19:04:50Z",
+        "host_checked": true
+      }
     },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
       "failed_sha": null,
       "started_at": "2026-12-08T01:49:44Z",
-      "completed_at": "2026-12-09T12:02:30Z",
-      "updated_at": "2026-12-09T12:02:30Z",
+      "completed_at": "2026-12-09T19:04:50Z",
+      "updated_at": "2026-12-09T19:04:50Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -116,8 +148,18 @@
       },
       "state": "completed",
       "validated_prior": [
-        "3d37de3b0e42dd36dac197f8779518721e548d1c"
-      ]
+        "3d37de3b0e42dd36dac197f8779518721e548d1c",
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+      ],
+      "carry_forward": {
+        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "method": "binary-equiv",
+        "class": "unclassified",
+        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
+        "at": "2026-12-09T19:04:50Z",
+        "host_checked": true
+      }
     },
     "linux-gfx1250": {
       "blocked": true,
@@ -146,11 +188,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-09T12:02:43Z",
-      "updated_at": "2026-12-09T12:02:43Z",
+      "completed_at": "2026-12-09T19:04:51Z",
+      "updated_at": "2026-12-09T19:04:51Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -166,8 +208,18 @@
       },
       "state": "completed",
       "validated_prior": [
-        "3d37de3b0e42dd36dac197f8779518721e548d1c"
-      ]
+        "3d37de3b0e42dd36dac197f8779518721e548d1c",
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+      ],
+      "carry_forward": {
+        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "method": "binary-equiv",
+        "class": "unclassified",
+        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
+        "at": "2026-12-09T19:04:51Z",
+        "host_checked": true
+      }
     }
   },
   "license_spdx": "Apache-2.0 AND BSD-3-Clause AND MIT AND BSL-1.0 AND Unlicense AND GPL-3.0-or-later WITH GCC-exception-3.1",

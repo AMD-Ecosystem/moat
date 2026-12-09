@@ -3464,3 +3464,7 @@ Reviewer role, ordered by Jeff Daily. Host MI300X (`gfx942:sramecc+:xnack-`), `H
 ### Questions for Jeff
 
 1. `test/test_tensorview_gpu.py:366-367` comment ("called from host and device code, as an int8 epilogue with an f16 compute type is") repeats the overstatement fixed in the header. Fix it? Recommendation: fold a one-line wording fix ("called from host and device code") into any later code round, and do not open a round just for it; it is a comment inside a test's kernel string with no effect on code.
+
+## Records 2026-12-09: validations carried forward to b16a5f9
+
+After Review 2026-12-09 round 13 passed at b16a5f9 and the CUDA 12.8 check at b16a5f9 found no regression, `carry-forward --host-checked ... binary-equiv` from the 3404f92 validations for linux-gfx942, gfx90a, gfx950, gfx1100 and gfx1201 (both round 12 and round 13 reviewers agreed; 107/107 kernels identical, HIP preprocessed output identical apart from a rename, setup.py change only affects builds over a stale marker). linux-gfx1250 stays blocked (rocm-libraries#17176). Open for the next code round, if any: the `test/test_tensorview_gpu.py:366-367` comment overstates the int8 epilogue as host-and-device (review 13 question 1).
