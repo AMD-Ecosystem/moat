@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-09T00:27:58Z",
+  "updated_at": "2026-12-09T00:29:01Z",
   "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
   "depends_on": [],
   "waivers": {},
@@ -40,11 +40,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e397193ae339df1901f0167b4627d49467a1a669",
+      "validated_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
       "failed_sha": null,
       "started_at": "2026-12-04T07:19:38Z",
-      "completed_at": "2026-12-07T22:13:57Z",
-      "updated_at": "2026-12-07T22:13:57Z",
+      "completed_at": "2026-12-09T00:29:01Z",
+      "updated_at": "2026-12-09T00:29:01Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -62,26 +62,27 @@
       "state": "completed",
       "validated_prior": [
         "340ac4c892adf8688f8b6f0cb2c9e6e8ae5092b5",
-        "fbeec870607fcf74afd050825e69c91a3d62a61c"
+        "fbeec870607fcf74afd050825e69c91a3d62a61c",
+        "e397193ae339df1901f0167b4627d49467a1a669"
       ],
       "carry_forward": {
-        "from": "fbeec870607fcf74afd050825e69c91a3d62a61c",
-        "to": "e397193ae339df1901f0167b4627d49467a1a669",
+        "from": "e397193ae339df1901f0167b4627d49467a1a669",
+        "to": "b01245b2e4d43a82aa483eab27526dcb72417747",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "Delta only deploy_linux_hip.bash + README (license folders); nothing compiled changes. Archive without input same 101 entries; e397193a archive gate passed on gfx90a.",
-        "at": "2026-12-07T22:13:57Z",
+        "detail": "e397193a..b01245b2 touches only deploy/deploy_windows_hip.ps1 (Windows release script: NOTICES guard, -ROCM_EXTRA_LICENSES) and one README sentence; no compiled source, no CMake, and the Linux release",
+        "at": "2026-12-09T00:29:01Z",
         "host_checked": true
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e397193ae339df1901f0167b4627d49467a1a669",
+      "validated_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
       "failed_sha": null,
       "started_at": "2026-12-05T05:52:45Z",
-      "completed_at": "2026-12-07T22:13:56Z",
-      "updated_at": "2026-12-09T00:27:58Z",
+      "completed_at": "2026-12-09T00:29:00Z",
+      "updated_at": "2026-12-09T00:29:00Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -98,15 +99,16 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "fbeec870607fcf74afd050825e69c91a3d62a61c"
+        "fbeec870607fcf74afd050825e69c91a3d62a61c",
+        "e397193ae339df1901f0167b4627d49467a1a669"
       ],
       "carry_forward": {
-        "from": "fbeec870607fcf74afd050825e69c91a3d62a61c",
-        "to": "e397193ae339df1901f0167b4627d49467a1a669",
+        "from": "e397193ae339df1901f0167b4627d49467a1a669",
+        "to": "b01245b2e4d43a82aa483eab27526dcb72417747",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "Delta only deploy_linux_hip.bash + README (license folders); nothing compiled changes. Archive without input same 101 entries; e397193a archive gate passed on gfx90a.",
-        "at": "2026-12-07T22:13:56Z",
+        "detail": "e397193a..b01245b2 touches only deploy/deploy_windows_hip.ps1 (Windows release script: NOTICES guard, -ROCM_EXTRA_LICENSES) and one README sentence; no compiled source, no CMake, and the Linux release",
+        "at": "2026-12-09T00:29:00Z",
         "host_checked": true
       }
     }
