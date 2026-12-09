@@ -1707,3 +1707,14 @@ Still owed: the CUDA compile check of the three test files (primary, nvcc); opti
 
 ## Lesson for cuda-to-rocm: HIP's __powf is the accurate powf, so integer outputs can land on the other side of a rounding tie
 On ROCm, `__powf` is `__ocml_pow_f32`, the same full-accuracy routine as `powf` (faithfully rounded, not correctly rounded), while CUDA's `__powf` is the approximate `ex2.approx(y * lg2.approx(x))`. A kernel that computes an integer output as `round(powf(x, g) * scale)` in float can therefore produce a different integer on AMD for an input whose exact result lies within a float ULP or two of a .5 tie, even though the AMD value is closer to exact. A test that compares such outputs bit-exactly against a double-precision host reference passes on CUDA only while CUDA's error happens not to cross a tie for its seeded inputs. To diagnose a one-element integer mismatch in a pow-based op, dump the element's input, parameters, the device `powf` result in hex and the exact value in double: if the device product is exactly a .5 tie (or within float error of it) and the reference rounds the exact value the other way, the fix belongs in the test's comparison (accept either neighbor near a tie), not the kernel. Also check the element size before reading a "pixel index" in a byte-vector comparison: a U16 image compared as bytes reports byte indices and byte values.
+
+## NVIDIA side of the fix round's reproducers (primary, H100, 2026-12-09)
+
+The porter's three files (`pageable_async.cu` generated from the `.hip` file with the porter's `sed` command, `char_vec.cu`, `gamma_tie.cu`), each built with `nvcc -O2 -arch=sm_90 -std=c++17` (CUDA 13.3) and run on an H100 80GB HBM3 (driver 590.48.01) in one bounded Slurm job. Script: primary's `agent_space/nvchk/run.sh`.
+- `pageable_async`: **0 bytes read after the call returned in every row**. That covers `MemcpyAsync` and `Memcpy2DAsync`, idle and busy, from 9 B up to 16 MiB. CUDA reads a pageable 2D source before returning; gfx942 reads it later at every size (porter's table). This matches ROCm/rocm-systems#16190.
+- `char_vec`: `char1 signed char, char2 signed char, char3 signed char, char4 signed char`, which confirms the CUDA expectation in the porter's HIP issue draft. HIP prints `char` for all four.
+- `gamma_tie` (input 18313, gamma `0x1.eda552p-1`; exact result x255 = 15711.4986):
+  - CUDA `__powf` = `0x1.ece8e2p+5`, which is 2 ULPs below the correctly rounded `0x1.ece8e6p+5`. Times 255 that is 15711.497, stored as 15711.
+  - CUDA `powf` = `0x1.ece8e6p+5`, correctly rounded.
+  - HIP's `__powf` and `powf` (OCML) both give `0x1.ece8e8p+5`, 1 ULP above. Times 255 that is exactly 15711.5, stored as 15712.
+  - So the CUDA operator stays on the reference's side of the tie through an approximate intrinsic that errs downward, and HIP crosses it with a value closer to exact. The device results differ only at this tie, which is what the porter's tie-tolerant comparison allows.
