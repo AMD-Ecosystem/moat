@@ -1107,3 +1107,15 @@ Checked, no finding:
 Observation, not a finding for this round. `-DWARNINGS_AS_ERRORS=ON` is not the documented build (default `OFF`, `cmake/ConfigBuildTree.cmake:68`). The porter found that the HIP Python sub-build cannot complete with it on upstream lines that discard `cudaGetLastError()` (`[[nodiscard]]` `hipGetLastError`). I did not reproduce that here, and the porter's notes leave it for a person to rule. `CAPI.hpp:32` is an upstream line and only matters to a clang host build, which the documented build does not use.
 
 Verdict: review-passed at `26b161bd`. Still owed: the CUDA compile check on the primary, and revalidation on gfx90a and gfx1100.
+
+## NVIDIA comparison for the test_parallel_resource_submit scaling (primary, 2026-12-09)
+Upstream v0.19.0 for CUDA on an H100 node with 128 CPUs (Intel Xeon Gold 6430, cpuidle intel_idle/menu with POLL, C1, C1E and C6 all enabled), CPython 3.14.10t, the same build as the earlier comparison (`agent_space/nv-cvcuda-scaling.sh`), `test_multi_threading.py::test_parallel_resource_submit` alone under `taskset -c 0-<N-1>`, two repetitions:
+
+| threads | CUDA, H100 (rep 1 / rep 2) | ROCm gfx942 at 1a59c862 (porter) | ROCm, idle cores kept out of C2 |
+|---|---|---|---|
+| 8 | 1.5 s / 1.9 s | 1.5 s | 1.5 s |
+| 32 | 16.4 s / 130.5 s | 23.0 s | 4.55 s |
+| 64 | 1325 s / 1394 s | 152.8 s | 29.1 s |
+| 128 | > 2400 s (timeout) / > 2400 s | 1463 s | 234 s |
+
+Upstream on NVIDIA scales the same way, and worse at 64 and 128 threads on this host: the cost is the test's lock convoy (every thread's 10000 submits serialize on one tensor's submission lock) amplified by deep CPU idle states, not ROCm. The earlier 4.5 s at 32 threads came from a 32-CPU allocation. Under jeff's rule nothing here is ours to fix and nothing goes into release notes; the test simply cannot finish at a 384-thread host's `len(os.sched_getaffinity(0))` on either vendor, which is why the suite runs deselect it on such hosts.
