@@ -83,16 +83,6 @@
       "where": "warp\\examples\\cpp\\03_apic_visualization_cpu\\CMakeLists.txt"
     },
     {
-      "id": "library:cuBQL_${device}_${T}${D}",
-      "kind": "library",
-      "where": "warp\\native\\cuBQL\\CMakeLists.txt"
-    },
-    {
-      "id": "library:cuBQL_${device}_${T}${D}_static",
-      "kind": "library",
-      "where": "warp\\native\\cuBQL\\CMakeLists.txt"
-    },
-    {
       "id": "library:glad",
       "kind": "library",
       "where": "warp\\examples\\cpp\\02_apic_visualization\\CMakeLists.txt"
@@ -505,7 +495,60 @@
       "where": "warp/tests/test_cuda_profiler.py (new)"
     }
   ],
-  "covered": [],
+  "covered": [
+    {
+      "id": "test:test_package",
+      "evidence": "plan Q7 (b): tools/llvm Conan create and test_package passed on linux-gfx1100 at 4b8b464d (notes: Check on linux-gfx1100, Q7); the port does not touch tools/llvm"
+    },
+    {
+      "id": "example:00_cubin_launch",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "example:01_source_include",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "example:02_apic_visualization",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "example:03_apic_visualization_cpu",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "library:glad",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "test:apic_visualization_cpu_smoke",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "test:apic_visualization_smoke",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "test:cubin_launch_test",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "test:source_include_test",
+      "evidence": "C++ examples rebuilt with -DWARP_USE_HIP=ON against 1.16 at 27b3dd28 on windows-gfx1151 (CMake+Ninja, 27/27 targets); CTest 4 of 4 passed (notes: Porting session 8)"
+    },
+    {
+      "id": "feature:cuda-profiler-control",
+      "evidence": "Phase 1 per Q4 (c): HIP no-op returning success (9656e745); test_cuda_profiler passes on gfx942 and gfx1151"
+    },
+    {
+      "id": "test:cuda-profiler",
+      "evidence": "Phase 1 per Q4: test_cuda_profiler 8 OK (1 CPU-only skip) on gfx942 and from the gfx1151 wheel"
+    },
+    {
+      "id": "feature:tile-slicing-strided-matmul",
+      "evidence": "Phase 3/4: tile_view, tile_load_*, tile_solve*, tile_matmul_strides pass on gfx942 (64 KiB), gfx950, gfx1100, gfx1201 and gfx1151; strided operands on the matrix-core path (474f3107)"
+    }
+  ],
   "scoped_out": [
     {
       "id": "feature:conditional-graph-nodes",
@@ -549,46 +592,6 @@
     }
   ],
   "owed": [
-    {
-      "id": "example:00_cubin_launch",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "example:01_source_include",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "example:02_apic_visualization",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "example:03_apic_visualization_cpu",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "library:glad",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "test:apic_visualization_cpu_smoke",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "test:apic_visualization_smoke",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "test:cubin_launch_test",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "test:source_include_test",
-      "reason": "C++ example: the HIP CMake configuration carries by merge from warp-1.15; rebuild and run CTest on HIP against 1.16 (APIC API changes)"
-    },
-    {
-      "id": "test:test_package",
-      "reason": "plan Q7: upstream LLVM SDK Conan test_package, CPU-only and outside build_lib.py; recommended scoped out, pending jeff"
-    },
     {
       "id": "library:warp-native-aot",
       "reason": "carried from warp-1.15 by merge (plan: How the 1.15 port is carried) plus the 1.16 delta named in plan.md; re-proved at the 1.16 head"
@@ -832,22 +835,6 @@
     {
       "id": "packaging:windows-per-rocm-build",
       "reason": "Phase 5/6: Windows wheel for ROCm 10.2; each later ROCm minor builds its own (Q5 procedure)"
-    },
-    {
-      "id": "feature:cuda-profiler-control",
-      "reason": "Phase 1, handling per Q4"
-    },
-    {
-      "id": "feature:tile-slicing-strided-matmul",
-      "reason": "Phase 3: tile_view/tile_load_*/tile_solve*/tile_matmul_strides on 64 KiB, wave64 and wave32 devices"
-    },
-    {
-      "id": "test:cuda-profiler",
-      "reason": "Phase 1, per Q4"
-    },
-    {
-      "id": "test:test_package",
-      "note": "plan Q7 ruled (b) by jeff 2026-12-07: build upstream's tools/llvm Conan test_package once on a ROCm Linux host at the port head and record the result"
     }
   ],
   "removed_from_floor": [

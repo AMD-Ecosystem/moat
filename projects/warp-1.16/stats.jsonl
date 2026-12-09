@@ -221,3 +221,4 @@
 {"kind":"phase","ts":"2026-12-08T23:50:26Z","phase":"test","seconds":7039.83,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/runfiles.sh"}
 {"kind":"phase","ts":"2026-12-08T23:59:16Z","phase":"test","seconds":497.26,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/heldrun.sh"}
 {"kind":"session","ts":"2026-12-09T00:00:22Z","epoch":1796774422.345019,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-09T00:04:09Z","phase":"test","seconds":48.294,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/cppex.sh"}
