@@ -67,6 +67,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-09T00:33:12Z",
       "decided": null
+    },
+    {
+      "id": "gr00t-n17-amd-index-no-hashes",
+      "kind": "other",
+      "component": null,
+      "summary": "scripts/deployment/rocm/uv.lock records no sha256 for the 43 packages from stable.repo.amd.com (torch 2.15.0+rocm10.2.0, ROCm runtime wheels), because AMD's index pages publish no hashes; uv pins versions but cannot verify content. Fix needs the index to publish #sha256 fragments (raise with its owners), then relock.",
+      "refs": [
+        "projects/Isaac-GR00T-n1.7/notes.md (review 4, question 3)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-09T00:33:37Z",
+      "decided": null
     }
   ]
 }
