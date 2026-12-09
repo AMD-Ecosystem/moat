@@ -2165,3 +2165,7 @@ Jeff Daily ruled 2026-12-09 to record linux-gfx1250 as blocked rather than compl
 ## Records 2026-12-09: cumm pin ruled (Jeff Daily)
 
 Round 5 question 1 (ruling 4 cannot be a version pin): keep `cumm-rocm<maj><min>>=0.8.2` with no check. Jeff's reason: no `cumm-rocm102` has been released, so no older ROCm cumm exists outside our fork's development history; whatever is released first will carry every fix spconv needs.
+
+## Records 2026-12-09: round 7 reopened for Jeff's ruling (tile-K-64 WMMA entries)
+
+Jeff Daily ruled Decision 5, option (a): add `((128, 64, 64), (64, 32, 64))` and `((64, 128, 64), (32, 64, 64))` to spconv's AmdWmma shuffle and forward tables for every WMMA target, keeping every tile-K-32 entry (not 64x64x64, not 128x128x64). No review finding: `set-state spconv linux-gfx1100 reviewing` then `changes-requested` (records only, no review held), so porter round 7 can take the lock from `changes-requested`.
