@@ -2314,3 +2314,111 @@ Not checked: an isolated build where `/opt/rocm` exists (no `/opt/rocm` on this 
 ## Records 2026-12-09: reopened for Jeff's Decision 15 b (no review held)
 
 Jeff Daily ruled on 2026-12-08 (Decision 15 b) that cumm gets native 32-K gfx1250 WMMA kernels in their own round. moatlib refuses `porting` from `review-passed`, so by his instruction `set-state cumm linux-gfx1250 reviewing` and then `changes-requested` were recorded (2026-12-09T08:53Z, linux-gfx1250 fleet job) only to reopen the port for that round. No review was held and there is no review finding; the round-9 review's verdict (review-passed at 5d42823, no finding) stands for 83faea2..5d42823.
+
+## Porter round 10 -- 2026-12-09, linux-gfx1250 (fleet job, headless): native 32-K gfx1250 WMMA (Decision 15 b)
+
+Ordered by Jeff Daily: gfx1250's AmdWmma kernels used `v_wmma_f32_16x16x32_{f16,bf16}` with operand elements 8-15 zero (a 16-K step on a 32-K instruction); Decision 15 b (2026-12-08) gives cumm native 32-K kernels in their own round. Records: `reviewing` then `changes-requested` (records only, see "Records 2026-12-09" above), then `porting` (lock taken 2026-12-09T08:53Z). Host: MI450, `HIP_VISIBLE_DEVICES=0` (device `gfx1250`), shared with other teams: every GPU run went through a job-local guard (`agent_space/probe/guard.sh`: `ulimit -c 0`, `timeout`, refuse if `sudo -n fuser /dev/kfd /dev/dri/renderD*` shows any holder); no foreign holder was seen during the round. Fork `moat-port` 5d42823 -> **ca18d65**, 3 commits on top (no amend, rebase or force), pushed; `advance-head cumm ca18d65...` run.
+
+Toolchain: the ROCm 10.2.0 SDK trees (`_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*`, `rocm_sdk_device_gfx1250` dist-info), pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, lark 1.3.1, portalocker 4.4.2, termcolor 3.4.0 copied with one `cp -a` from the mi450-20261208-010448-val1-cumm-gfx1250-prompt job venv into `$FLEET_VENV` (the venv's inherited 10.1 links moved aside to job-local `venv-base-links-aside`, its lark 0.12.0 and lark-stubs to `venv-aside`; copied `__pycache__` removed); 26 ROCm console scripts copied and re-shebanged; `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests, 12.0 s). AMD clang 24.0.0git (bdc35841c97f). ninja through a job-local wrapper with `-j$MAX_JOBS` (128). Fork cloned fresh into `projects/cumm/src`, `protect-fork` run, `pip install --no-build-isolation --no-deps -e .` (cumm-rocm102 0.8.2). Comparison worktrees `agent_space/w/base` (5d42823) and `agent_space/w/head` (the round's tree), paths of equal length.
+
+### Commits
+
+| sha | title |
+|---|---|
+| ae59204 | [ROCm] Refuse AMD matrix kernels whose tile K is not a multiple of 32 |
+| d6dd959 | [ROCm] Step K by 32 in gfx1250 WMMA kernels with tile K 64 |
+| ca18d65 | [ROCm] Run the runtime-compiled matrix GEMM test with tile K 64 too |
+
+### Operand layout, measured on the GPU
+
+`agent_space/probe/layout.hip`: one `__builtin_amdgcn_wmma_f32_16x16x32_f16` with A holding a single 1 at (lane la, element ea) and B(l, e) = 16 l + e + 1, for la in {0, 5, 16, 21} and all 16 elements. In all 64 cases D holds exactly 16 nonzero values, at the gfx12 D position of row la % 16, and each equals the B value of lane (la / 16) * 16 + column, element ea. So A and B pair by lane half and element for all 16 elements, and D has the gfx12 layout: any K order shared by A and B is a correct 32-K operand. The kernels use elements 0-7 = K 8(l/16)+i (as before) and 8-15 = K 16+8(l/16)+i (rocWMMA's order for the 32-K instruction).
+
+### Design, and why the 32-K step needs tile K 64
+
+One generated kernel serves gfx11, gfx12 and gfx1250 (layouts chosen per device pass), but the mainloop's warp step count was a Python integer. The WMMA warp MMA is now a subclass, `WarpWmmaAmd`, with a constexpr `k_steps()` whose value depends on the device pass, and `MmaAmd.num_warp_mma_iters` is the C++ text `WarpMma::k_steps()` for WMMA (an integer for MFMA, so MFMA text is unchanged). pccm does not inherit decorated member functions, so the subclass redeclares `operator()` delegating to the base body. With `k32_step` (tile K % 64 == 0), the gfx1250 pass takes tile K / 32 steps, `AmdWarpIterator.load` reads two 16-byte pieces per block at K offsets 32 k + 8(l/16) and +16, and the warp MMA passes the full 16-element vectors to the instruction.
+
+A first attempt took 32-K steps for tile K 32 (one step per tile). Every gfx1250 AmdWmma test failed; a least-squares fit of the output (`agent_space/dbg/dbg.py`) gave exactly 2 * T0 + T1 for three K tiles. Cause: cumm's two-stage mainloop (`blockmma/mma.py`, CUTLASS's structure) loads the next global tile at warp step 0 and stores the previous one to shared memory at the last step, so with one step the store comes first and re-stores the old tile; it also double buffers warp fragments by `warp_mma_k % 2`, which needs an even count. A fragment swap for odd counts (tried, then reverted: `mma.py` is untouched) fixed the parity but not the ordering. So the 32-K step needs at least two, and an even number of, 32-K steps: tile K a multiple of 64. Tile K 32 kernels keep the 16-K step on gfx1250 (their code objects are identical to 5d42823's). The same constraint applies to the 16-K step on every target, which led to ae59204 below.
+
+### ae59204: a pre-existing defect, tile K 16 or 48
+
+`_check_family` accepted any tile K % 16 == 0. A 64x64x16 AmdWmma GEMM (one 16-K step per tile, on every target, at 5d42823 as well) with K = 48 gave 2 * T0 + T1 (residual 7e-24). No table uses such a tile (cumm's tests and spconv's tables are all tile K 32). ae59204 refuses tile K not a multiple of 32 at generation ("tile K must be a multiple of 32"); checked for AmdWmma and AmdMfma: 16 and 48 refused, 32 and 64 generate. Not run on CDNA here (no MFMA on gfx1250); MFMA shares the mainloop, so the same defect applies there by construction.
+
+### Code objects: what changed and what did not
+
+Built with `agent_space/scripts/build_mods.py` (the AmdWmma and AmdMfma GEMM and conv test modules, `_matrix_params` and `matrix_conv_params`), `CUMM_HIP_ARCH_LIST="gfx1100;gfx1201;gfx1250;gfx90a;gfx942;gfx950"`, at 5d42823 and at the round's tree; compared per kernel (`agent_space/scripts/co_extract.sh`: unbundle each target, `llvm-objdump -d` without addresses, `llvm-readelf --notes` VGPR/SGPR/spill/private/LDS):
+- All 102 kernels of 5d42823 (51 AmdWmma, 51 AmdMfma) have identical instructions and metadata on all six targets, gfx1250 included. The 5 new tile-K-64 test kernels are the only additions.
+- Generated sources: AmdMfma modules byte-identical (`build.ninja` identical after path normalization). AmdWmma kernels differ only by the class name (`WarpMmaAmd` -> `WarpWmmaAmd`), the `k_steps()` function, and `WarpMma::k_steps()` in place of the literal step count in the mainloop; tile-K-64 kernels also carry the gfx1250 branch of the warp iterator and warp MMA.
+- gfx1250, the same tile-K-64 kernels before (16-K steps, padded) and after (benchmark module, 35 kernels, `agent_space/scripts/co_table.py`): WMMA 680 -> 480 (each tile-K-64 kernel halves: 64x64x64 16 -> 8, 128x64x64 and 64x128x64 32 -> 16; tile K 32 kernels identical), instructions 447207 -> 446448, VGPRs per tile-K-64 kernel -2 to +27 (e.g. bf16 64x64x64 B-transposed 127 -> 154, 128x64x64 224 -> 242), 0 VGPR and 0 SGPR spills before and after. In every head tile-K-64 kernel, every WMMA operand's upper half (elements 8-15) is the destination of a `ds_load_b128` (`agent_space/scripts/upper_half.py`: 8/8, 12/12, 12/12 operands); the source path has no zero vector. The new dense-conv tile-K-64 test kernels spill 41 and 43 SGPRs on gfx1250 (to VGPR lanes), 0 on gfx1100/gfx1201; VGPRs 154-162 (gfx1250), 160-206 (gfx1100), 116-164 (gfx1201).
+
+### Tests (gfx1250)
+
+- Full suite, editable install, `rm -rf cumm/build test/build cumm/core_cc*.so`, `__pycache__` removed, empty `AMD_COMGR_CACHE_DIR`: `CUMM_HIP_ARCH_LIST=gfx1250 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py` at d6dd959's tree -> **53 passed, 4 skipped (AmdMfma), 12 failed** in 155.7 s (64 cache entries). The 12 failures are all `test_cublaslt.py::test_cublaslt_matmul` (f16/f16, f32/f32 and the third dtype pair, both transposes, both API forms): "stat == CUBLAS_STATUS_SUCCESS assert faild. heuristic 3" from `cublasLtMatmulAlgoGetHeuristic` (hipBLASLt). Pre-existing: the base worktree at 5d42823 gives the same 12 failures on this GPU (`CUMM_TEST_BUILD_DIR=<scratch> PYTHONPATH=<base> pytest test/test_cublaslt.py` -> 12 failed). The test was added in round 8 and had run only on gfx90a; the 3d37de3 gfx1250 validation predates it. Not investigated further (question for Jeff below).
+- `test_matrix_instruction_kernels[AmdWmma]` and `test_matrix_instruction_conv[AmdWmma]` pass, including the new tile-K-64 descriptors (GEMM f16 NN and TT, bf16 B-transposed to f32; dense conv fwd/dgrad f16), all `supported()` at the test sizes. Ad hoc, the f16 tile-K-64 GEMM gives exact integer results at K = 64, 192, 256 (fit: each tile counted once).
+- hipRTC: `test_nvrtc_gemm.py` at ca18d65, empty cache -> 11 passed, 4 skipped (AmdWmma f16 and bf16 at tile K 32 and 64, each in three launch modes). The hipRTC code object was not disassembled: `program.cubin()` on HIP is not an ELF or offload bundle (first bytes F0 AE F1 09), `clang-offload-bundler --list` finds no target, the comgr cache holds no ELF, and `AMD_COMGR_SAVE_TEMPS=1` left no files in the working directory; stopped after those three attempts. The runtime-compiled kernel is the same generator text as the prebuilt one, whose code objects are above.
+- `-flax-vector-conversions=none` (`agent_space/laxplug/laxnone.py`, absolute `CUMM_TEST_BUILD_DIR`): `pytest -p laxnone -k AmdWmma test/test_gemm.py` and `test/test_conv.py` -> 1 passed each; the flag is on the `.cu` rule of both `build.ninja`; 0 warnings.
+- Wheel and runtime-only install: clean `--no-local` clone at d6dd959, `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx1250 python -m pip wheel . --no-build-isolation --no-deps` -> `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl`, 1724517 bytes, sha256 7766e2c6866cfacab440210410859431a1b64bdbe601a3b6da7d8d236690e7c4, 253 files, `rocm_prebuilt.txt` gfx1250 / 10.2, `Requires-Dist: rocm[libraries]==10.2.*` plus the six usual. New venv `$FLEET_VENV/rtvenv` (`/usr/bin/python3.11 -m venv`), one `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple <wheel> pytest` under `env -i` -> rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0 (no devel), pccm 0.4.16, ccimport 0.4.4, numpy 2.4.6. Probe: `cumm.__file__` in the rtvenv, `CUMM_ROCM_PATH` None, (10, 2), ['gfx1250'], hipRTC include `_rocm_sdk_core/include`. Tests from `git archive ca18d65 test` (ca18d65 changes only a test, so the d6dd959 wheel is the same package), `env -i`, empty cache: `pytest -v -rs test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc test_gemm.py::test_hip_smem_limit test_conv.py::test_hip_smem_limit cutest_nvrtc_std.py` -> **17 passed, 4 skipped** (AmdMfma), 76 cache entries.
+- Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty at ca18d65.
+
+### Speed (gfx1250), before and after
+
+`agent_space/bench/bench.py` (one process per tree and tile, `runall.sh`; 5 warm-up and 20 timed launches between `tv.CUDAEvent`s; a correctness check per kernel at 256x192x320 first). GEMM f16 and bf16 in and out (f32 accumulate), A row-major, B row-major (`tt` in cumm's names) or transposed (`tn`); sparse 3D conv forward, f16, 100000 random voxels in a 64^3 grid, 3x3x3 submanifold pairs (1060496 valid pairs). Tiles: spconv's AmdWmma tile-K-32 set (64x64/32x32, 128x64/64x32, 64x128/32x64, 128x128/64x32) and tile-K-64 versions of the first three (128x128x64 exceeds the 64 KiB shared memory limit). TFLOPS, best tile per row; "before" is 5d42823's best over every tile (its tile-K-64 kernels take padded 16-K steps), "after" the round's best:
+
+| case | before best (tile) | after best (tile) | after/before |
+|---|---|---|---|
+| GEMM 4096^3 f16 tt | 451.1 (128x64x64, padded) | 459.5 (128x64x64) | 1.02 |
+| GEMM 4096^3 f16 tn | 444.1 (64x128x64, padded) | 449.7 (64x128x64) | 1.01 |
+| GEMM 4096^3 bf16 tt | 457.7 (128x64x64, padded) | 469.1 (128x64x64) | 1.02 |
+| GEMM 4096^3 bf16 tn | 454.4 (64x128x64, padded) | 460.7 (64x128x64) | 1.01 |
+| GEMM 262144x128x128 f16 tt / tn | 126.1 / 144.7 (tile K 32) | 136.6 / 144.4 | 1.08 / 1.00 |
+| GEMM 262144x128x128 bf16 tt / tn | 142.8 / 176.1 | 171.1 / 181.2 | 1.20 / 1.03 |
+| GEMM 262144x64x64 f16 tt / tn | 75.5 / 80.0 (tile K 32) | 75.1 / 80.6 (tile K 32) | 0.99 / 1.01 |
+| GEMM 262144x64x64 bf16 tt / tn | 89.4 / 99.2 (tile K 32) | 92.0 / 99.7 | 1.03 / 1.00 |
+| sparse conv fwd 64 -> 64 | 73.5 (64x64x32) | 73.7 (64x64x32) | 1.00 |
+| sparse conv fwd 128 -> 128 | 136.7 (64x128x64, padded) | 143.1 (64x128x64) | 1.05 |
+
+Against tile-K-32 kernels only (what spconv's tables offer today): 4096^3 GEMM 1.40x to 1.99x, sparse conv 128 -> 128 1.44x (99.7 -> 143.1), the other rows as above. Most of that is the larger tile K (half the block iterations and barriers), which 5d42823 could already compile with padded 16-K steps. Same tile, 32-K step against padded 16-K steps: mostly 0.98x to 1.05x, 1.54x (f16 tn 128x64x64 at 4096^3, 271 -> 418), 1.23x and 1.14x (f16 64x64x64 at 4096^3), and slower for the bf16 64x64x64 B-transposed kernel: 0.79x at 4096^3 and 0.85x at 262144x64x64 and 262144x128x128 (its VGPRs rise from 127 to 154). Single runs, not repeated for variance.
+
+Base's padded 128x64x64 kernel (in no kernel list) is intermittent on this GPU: in 7 processes running its four 4096^3 GEMMs, 4 failed (HSA memory fault / error 700 or 719, twice on the fourth kernel, bf16 B-transposed; once a bus error at start right after a timed-out process) and 3 passed, including that kernel alone twice. The round's native version of the same tile passed all 6 processes it ran in. Not investigated (pre-existing path, unused tile; could also be this shared host).
+
+### What spconv's next round needs (spconv not edited)
+
+Today's tables (AMD-Ecosystem/spconv `moat-port` 26c948f, `spconv/core.py` 1342-1400) have tile K 32 only, so spconv on gfx1250 gets nothing from this round until it adds tile-K-64 entries; the kernels it already has are unchanged on every target (code objects identical). Its selector needs no change: the algo stays `AmdWmma` with `TensorOp((16, 16, 16))`, and its tuner times every available kernel and keeps the fastest (`spconv/algo.py` 490-549). Recommended additions, from the measurements above:
+- `_AMD_SHUFFLE_TILES[GemmAlgo.AmdWmma]` and `_AMD_FWD_TILES[GemmAlgo.AmdWmma]`: add `((128, 64, 64), (64, 32, 64))` and `((64, 128, 64), (32, 64, 64))`; keep every tile-K-32 entry (fastest at 64 channels). Not 64x64x64 (slower than tile K 32 everywhere measured, and the bf16 B-transposed kernel loses 15-21% against its padded version). No 128x128x64 (over 64 KiB).
+- `_AMD_BWD_WEIGHT_TILES` (shared by MFMA and WMMA): not measured here; leave unless spconv's round measures wgrad. Its constraint (tile K divides the forward tile M) allows 64 with forward tile M 64 or 128.
+- Cost: each tile adds f16 kernels for every target in spconv's arch list (gfx11 and gfx12 take 16-K steps there; never timed on those GPUs). Validate on gfx1250 (the gain) and on gfx1100/gfx1201 (correctness of the new tiles there).
+
+### What the review must check
+
+- The three commits 5d42823..ca18d65 only.
+- ae59204: that tile K % 32 is the right rule for MFMA as well as WMMA (the defect was measured only for WMMA on gfx1250; MFMA shares the mainloop), and that no caller generates a tile K 16 or 48 AMD kernel (cumm tests, spconv tables: none found). Its Test Plan names a scratch script (`gemm_case.py`) and an elided `python -c`: squash list.
+- d6dd959: `num_warp_mma_iters` as C++ text only for WMMA and every use of it in `blockmma/mma.py` (all are emitted into C++; `mma_multistage.py` does Python arithmetic on it, reached only with more than 2 stages, which AMD kernels never use: check that nothing builds an AMD kernel with 3+ stages); `WarpWmmaAmd` redeclaring `operator()` because pccm does not inherit decorated functions; the even-step argument and the `tile_k % 64` gate; the operand order (elements 8-15 = K 16 + 8(l/16) + i) against the probe; the identity evidence for gfx11, gfx12, CDNA and gfx1250 tile-K-32 kernels; the bf16 64x64x64 slowdown; the SGPR spills of the dense-conv tile-K-64 test kernels on gfx1250. Its message overstates the same-tile gain ("1 to 3 percent ... up to 1.39x on the 262144-row ones" compares different tiles; the measured same-tile range is 0.79x to 1.54x): squash list. Its Test Plan names a scratch script (`build_test_modules.py`): squash list.
+- ca18d65: the new `tile_k` parametrization doubles the case count on every platform (MFMA cases at tile K 64 are new on CDNA and have not run anywhere yet); test ids do not depend on the GPU.
+- Owed to validators, not run here: the new tile-K-64 test kernels on gfx1100, gfx1201 (16-K steps, 4 per tile) and CDNA (hipRTC MFMA tile K 64).
+
+### CUDA-side changes in 5d42823..ca18d65 (for the nvcc check on the mi355 host)
+
+No header changes and no generated CUDA kernel text changes: the AMD families raise `NotImplementedError` in `_check_family` on a non-HIP build before any of the changed generator code runs. `blockmma/mma.py` is unchanged. Python that is imported on CUDA builds:
+- `cumm/gemm/algospec/amd.py` (imported through `algospec/all.py`): `_check_family` assertion text, `MmaAmd` construction (HIP only).
+- `cumm/gemm/wmma/amd.py`: new `WarpWmmaAmd` class (pccm class with a decorated `operator()` and `k_steps()`, defined at import), `WarpMmaAmd.__init__` gains `tile_k`.
+- `cumm/gemm/amd_iters.py`: new import of `WMMA_K32_GUARD`, `AmdWarpIterator` gains `k32_step`.
+- Tests collected on CUDA: `test/test_gemm.py` (`_matrix_params` AmdWmma branch; the test skips on CUDA), `test/test_conv.py` (`matrix_conv_params` imports `GemmAlgo`; skips), `test/test_nvrtc_gemm.py` (`tile_k` parametrization: 8 matrix-instruction cases instead of 4, all skip on CUDA).
+- Suggested check: `import cumm.gemm.algospec.all` and `import cumm.conv.algospec.all` on a CUDA build; generated GEMM (sm_80) and conv (sm_75/sm_80) kernel text byte-identical to 5d42823 as in the earlier compile checks; `pytest --collect-only` of the three test files, then a run where an NVIDIA GPU exists (the new cases skip).
+
+### PR-body squash list (additions)
+
+- ae59204's Test Plan: replace `gemm_case.py` and the elided `python -c` with literal commands.
+- d6dd959: the same-tile gain sentence is wrong (above); its Test Plan names `build_test_modules.py`, a scratch script.
+
+## Lesson for cuda-to-rocm: a two-stage CUTLASS-style mainloop needs an even number of warp K steps, at least two
+
+For the matrix-instruction notes (and faults-*). A pipelined GEMM mainloop of the CUTLASS two-stage kind loads the next global tile at warp step 0, stores the previous one to shared memory at the last warp step, and double buffers the warp fragments by step parity (`fragment[step % 2]`). With one warp step per block tile, the store runs before the load in the same iteration and re-stores the old tile, so every tile after the first is computed from stale data (measured: the output equals 2 * T0 + T1 for three K tiles); with an odd count the fragment slots trade places at each tile. Neither raises an error. So when a port moves to a matrix instruction with a larger K per instruction (gfx1250's 16x16x32 WMMA instead of a 16-K step), the block tile K must grow with it: tile K / instruction K must be even and at least 2 (here tile K 64 for a 32-K step), and code generators should refuse other tile K values rather than emit them. Seen 2026-12, cumm on gfx1250.
+
+## Lesson for cuda-to-rocm: gfx1250 16x16x32 WMMA pairs A and B by lane half and element for all 16 elements
+
+For the matrix-instruction notes, completing "gfx1250 WMMA is 16x16x32 with the gfx12 operand layout in its low half". A one-hot probe on gfx1250 hardware (`v_wmma_f32_16x16x32_f16`, A with a single 1 at (lane, element), B with distinct values) shows that A's element e in lane half h multiplies B's element e in the same lane half, for all 16 elements, and that D has the gfx12 layout. So any K order shared by A and B gives the same product; loading elements 0-7 as K = 8(l/16)+i and 8-15 as K = 16+8(l/16)+i (two 16-byte LDS reads per 16x16 block) fills the instruction with no zero padding. Seen 2026-12, ROCm 10.2.
+
+### Open for Jeff after this round
+
+- `test_cublaslt.py` fails all 12 cases on gfx1250 (hipBLASLt heuristic status 3), at 5d42823 too: question 1 below.
+- spconv's tile-K-64 entries (above): question 2 below.
+- Retiring the padded 16-K path on gfx1250: question 3 below.

@@ -99,3 +99,6 @@
 {"kind":"session","ts":"2026-12-09T01:01:29Z","epoch":1796778089.177321,"event":"end","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-09T01:46:54Z","epoch":1796780814.807101,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-09T02:12:20Z","epoch":1796782340.818637,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-09T08:54:11Z","epoch":1796806451.468424,"event":"start","platform":"linux-gfx1250"}
+{"kind":"phase","ts":"2026-12-09T10:06:30Z","phase":"test","seconds":155.99,"exit":1,"cmd":"agent_space/probe/guard.sh 5400 /var/lib/jenkins/fleet/jobs/mi450-20261209-005017-port10-cumm-gfx1250-prompt/venv/bin/python -m pytest -v -rs -p no:cacheprovider projects/cumm/src/test/test_conv.py projects/cumm/src/test/test_gemm.py projects/cumm/src/test/test_tensorview_gpu.py projects/cumm/src/test/test_tensors.py projects/cumm/src/test/test_nvrtc_gemm.py projects/cumm/src/test/test_nvrtc_inliner.py projects/cumm/src/test/cutest_nvrtc_std.py projects/cumm/src/test/test_cublaslt.py"}
+{"kind":"session","ts":"2026-12-09T10:23:22Z","epoch":1796811802.648457,"event":"end","platform":"linux-gfx1250"}
