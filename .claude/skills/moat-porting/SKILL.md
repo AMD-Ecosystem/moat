@@ -33,7 +33,7 @@ is already there instead of appending, and adds `Promoted to <file> in <sha>.` u
 heading. An entry is a bold lead sentence or a `###` heading, followed by symptom, cause,
 fix and where it was seen (project in parentheses, ROCm version or date where the workaround
 may expire). After promoting, run `python3 utils/gen_skill_index.py`: the index in
-`SKILL.md` and each file's contents list are generated, and `check.py skills` fails when
+`references/index.md` and each file's contents list are generated, and `check.py skills` fails when
 they are stale. `python3 utils/moatlib.py lessons` lists lessons awaiting promotion.
 
 When a project's `notes.md` nears the 1 MB file check (`check.py`), move its old dated
@@ -70,14 +70,23 @@ what passes and what does not).
 - `cant-port` means "no AMD-native target exists", not "hipify will not do it". When the
   blocker is CUTLASS or CuTe, the intake recommendation names the reimplementation target
   and a rough cost, and a person decides.
-- FlashKDA, NATTEN, mirage and spconv are recorded `cant-port` on CUTLASS/CuTe grounds from
-  before FlyDSL was available. Revisiting them is a person's call, not an agent's.
+- NATTEN and mirage are recorded `cant-port` on CUTLASS/CuTe grounds from before FlyDSL was
+  available. Revisiting them is a person's call, not an agent's. (This line used to name
+  FlashKDA and spconv too, which was never their disposition. Read
+  `data/dispositions.json`, not a list in prose.)
 - MOAT ported OpenCV's CUDA modules (opencv/opencv_contrib#4147). A project blocked on
   "OpenCV CUDA has no ROCm build" records `depends_on: [opencv_contrib]` rather than a
   decline.
-- A dependency that already has a ROCm port (`spconv_rocm`, pyg-rocm-build wheels,
+- A dependency that already has a ROCm port (`spconv-triton`, pyg-rocm-build wheels,
   `amd_gsplat`) is consumed through the `_deps/` mechanism as environment, not adopted as a
-  deliverable.
+  deliverable. `ZJLi2013/spconv_rocm` is not in that list on purpose: its default branch
+  is an unmodified spconv mirror and the work is on branch `rocm` (as is its cumm
+  counterpart `ZJLi2013/cumm-rocm`), a FlyDSL rewrite for gfx942 inference, not a ROCm
+  build of spconv as published. It can serve as environment where that is enough; it does
+  not make spconv or cumm `already-supported`, and MOAT's own cumm and spconv ports
+  proceed independently of it (recorded in the cumm notes). The repository that is empty
+  is the unrelated `jiaqiwang969/spconv-rocm`. `cuda-to-rocm`'s strategy-b-torch.md has
+  the details.
 - Generated CUDA belongs to its generator. colmap vendors Caspar kernels that SymForce
   generates; a colmap deferral placed the fix in colmap's `caspar_generate.py`, which
   contains no CUDA, while the templates and runtime were already ported in MOAT's own
@@ -111,15 +120,25 @@ what passes and what does not).
   delta itself: `source-class` only for a delta the classifier calls arch-independent,
   and `binary-equiv` over a `mixed` delta only with `--host-checked`, your statement
   that you read the delta and its host-side code and data are unchanged (the build
-  comparison sees exported symbols and device code only). `codeobj_diff` compares ELF;
-  a Windows (PE/COFF) binary answers `indeterminate`. It compares normalized device ISA,
+  comparison sees exported symbols and device code only). `codeobj_diff` compares ELF
+  only, and that is open work, not a setting: a Windows (PE/COFF) binary (`.pyd`, `.dll`,
+  `.exe`) answers `indeterminate`, so no windows platform can get a binary-equivalence
+  verdict and a Windows `revalidate` after a mixed delta always needs a real run. A
+  cheap partial check that does run there, as supporting evidence and not a verdict:
+  compare the object outputs of `ninja -t commands all` for both shas (relative `/Fo`
+  paths) to show the compiled source set is unchanged (h2o4gpu). On Linux it runs on a
+  pip-SDK host with no `/opt/rocm` and on a whole CMake build tree (it finds the LLVM
+  tools from `ROCM_PATH`, the pip SDK root, `/opt/rocm`, then PATH, reads `.hip_fatbin`
+  itself and skips `CMakeFiles/`); a compressed offload bundle is `indeterminate`.
+  It compares normalized device ISA,
   so its two builds may sit in different directories; the manual `.hip_fatbin` hash
   comparison may not (`cuda-to-rocm`'s validation.md, "Proving two builds carry the same
   device code"), and is the fallback only where the tool cannot run.
-  For a host-only library (one that compiles no device translation unit) `codeobj_diff`
-  reports `indeterminate`, with "No kernel section found" on both sides; that is not
-  `differ`. Compare such a library with `sha256sum`, and `nm -D --defined-only` as a
-  second signal (CV-CUDA's `libnvcv_types.so`).
+  For a host-only binary (one that carries no device code) the tool has nothing but
+  the exported symbols to compare, and since it does not read host code, `identical`
+  there says only that the exports match. (Before 2026-11-16 such a binary answered
+  `indeterminate`, which made every CMake build tree indeterminate.) Compare a
+  host-only library with `sha256sum` as well (CV-CUDA's `libnvcv_types.so`).
   Build both commits for a `codeobj_diff` at the SAME absolute source path: check out
   the old sha in place, build into its own build directory, check out the new sha in
   the same tree, build into a second one, and compare the two. A second worktree or
@@ -281,11 +300,30 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   job of this platform took the lock it is re-stamped to you with a WARNING. A person
   clears a lock nobody holds with `moatlib.py port-lock <name> --release`, or moves
   it with `--take <platform>`.
+- `ported` has no way back to `porting`: `set-state <name> <platform> porting` refuses
+  (`ported` -> `reviewing` is the only transition), so another porter round asked for
+  before any review has no direct command. The legal route is the reviewer's: a
+  reviewer enters `reviewing`, records `changes-requested`, and the selector then hands
+  the project to the porter. A porter never takes the lock with `port-lock --take`
+  itself; that is a person's command. (warp-1.15)
+- A follow-up round on a project whose upstream PR merged, and whose folder is on
+  `main` with no `port/<name>`, has no command that re-homes the folder before the
+  porter takes the lock. `set-state <name> <platform> porting` on `main` commits the
+  lock to the trunk, `fix-branch` refuses without an open PR, `sync-branch` refuses
+  without a maintained ruling, and `advance-head` (which does re-home) belongs inside
+  `porting`. cuBQL's round called `moatlib.ensure_port_branch(<name>)` from Python,
+  checked out the new branch and took the lock there. Still open as of 2026-11-19:
+  `set_state` does not call `ensure_port_branch`. (cuBQL)
 - The gh guard judges every `gh` call made inside a checkout. Pass `--repo` on every
   write, and in a `gh api graphql` call write the repository's owner and name
   literally in the query: a write whose target it cannot read is refused, and so are
   gh aliases and extensions. `python3 utils/gh_guard.py --explain -- <gh arguments>`
   says how a call would be judged without making it.
+- `git lfs install --local` in a fork clone stops with "Hook already exists: pre-push"
+  once `protect-fork` has installed the freeze hook, and a submodule update that needs LFS
+  then leaves pointer files. Run `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init ...`,
+  then inside the LFS submodule `git lfs install --local --skip-repo && git lfs pull`.
+  Never `git lfs update --force`, which replaces the freeze hook. (oidn)
 - A `moatlib.py` refusal is one line starting `moatlib:` and exit 1. It is an answer,
   not a crash; `MOAT_TRACEBACK=1` shows the traceback when it is one.
 - `timeit.sh` and `session.sh` refuse a `projects/<name>` that does not exist (exit
@@ -297,6 +335,50 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
 
 ## Fleet hosts
 
+- A fleet worker's background shell command is stopped at 2 hours, whatever `timeout` it
+  asked for. A cold Triton run was killed that way at 120 of its 150 allowed minutes. For
+  a GPU run that may go longer, start it with `setsid nohup <wrapper> &`, have the wrapper
+  write an exit marker, and wait on the marker in foreground polls of under 10 minutes.
+  Keep whatever makes the work resumable outside the process (there, a persistent
+  `TRITON_CACHE_DIR`, so the killed run's compiles were not lost). (Pointcept)
+  A test runner with a process pool (`multiprocessing`, `pytest -n`, `python -m
+  warp.tests`) leaves its workers running when only the parent is killed or the harness
+  stops it at its time limit. Orphans kept a hung kernel on a job's pinned GPU for over
+  an hour, and every later run there stalled in module load, which looked like a port
+  regression. `setsid` also gives such a run its own process group: record its id, stop
+  the run with `kill -- -<pgid>`, and afterwards confirm with `amd-smi process -g <gpu>`
+  that nothing of yours still holds the GPU. (warp-1.15)
+- Installing TheRock wheels into a job: the ROCm 10.x releases are on
+  `https://stable.repo.amd.com/rocm/whl-next/`, installed into `$FLEET_VENV` only
+  (`$FLEET_VENV/bin/python -m pip install --index-url ... "rocm[libraries,devel]==10.2.0"
+  "rocm-sdk-device-<gfx>==10.2.0"`). The job guard refuses an install outside it, and any
+  command whose text merely contains the two words of a pip install, even in a grep pattern
+  or a heredoc of notes; write notes with the editor tool. (koboldcpp, wenet)
+- Job venvs reach the base env's `amdsmi` through the base links, so after newer TheRock
+  wheels go into `$FLEET_VENV` (10.2 over a 10.1 base) `torch.cuda.device_count()` reads 0:
+  add a `.pth` putting `$(rocm-sdk path --root)/share/amd_smi` first (cuda-to-rocm
+  diagnosis.md has the general case), and put the venv's and the SDK's `bin` first on PATH,
+  or `cpp_extension.ROCM_HOME` resolves to the base env's SDK. (ColossalAI)
+- Run a project's tests with `PATH=$FLEET_VENV/bin:$PATH`: a test that `pip install`s a missing
+  module through `os.system` (wenet's tokenizer test) otherwise writes into the shared base env.
+  Pre-install what tests install for themselves. (wenet)
+- `pkill -f <pattern>` kills the worker's own shell, whose command line contains the whole
+  command text (exit 144, nothing reported). Collect PIDs with `ps -eo pid,args | grep
+  <pattern> | grep -v grep` into a file in one call and kill them in the next. (HierarchicalKV)
+- ROS 2 without root (the container blocks user-namespace mounts): a private apt
+  (`APT_CONFIG` with lists and cache in the job directory, `Dir::State::status
+  "/var/lib/dpkg/status"`, `Debug::NoLocking`), `apt-get install --download-only`,
+  `dpkg-deb -x` into `<job>/root`, then rewrite `/opt/ros/<distro>` and job-only `/usr/...`
+  paths (including `PACKAGE_PREFIX_DIR` in CMakePackageConfigHelpers configs and Qt5's
+  `"/usr/lib/x86_64-linux-gnu/../../"`), repoint dangling dev symlinks, and symlink in missing
+  host entries, but not the host's top-level `include/*.h` or
+  `c++`/`sys`/`linux`/`asm-generic` (FindCUDA turns them into `-I` ahead of libstdc++'s
+  wrappers) and not the host's Ubuntu ROCm runtime (`libhsa-runtime64.so.1`,
+  `libamdhip64.so.5`), and put `$ROCM_SDK/lib` first in `LD_LIBRARY_PATH`. Delete released packages the build replaces
+  from source when their headers are unscoped. colcon hangs with `CMAKE_VERBOSE_MAKEFILE=ON`
+  (one output line exceeds asyncio's 64 KiB reader limit). Fast DDS drops best-effort messages
+  over about 500 KB on localhost (512 KB shared-memory segment): give it a profile with a
+  64 MiB SHM `segment_size`. The cppcheck deb cannot run relocated. (autoware_universe)
 - Host and toolchain diagnostics specific to MOAT's machines (the gfx1151 laptop's System32
   runtime, TheRock layouts per host) belong in project notes or memory, not in
   `cuda-to-rocm`. Its `windows.md`, `linux-host-setup.md` and `platform-limits.md` are
@@ -308,5 +390,6 @@ This is a docs, diff, and review checkout, not a build checkout -- a compile nee
   them. Each fork MUST vendor its own copy (conventionally `cmake/hip_link_win.py`), copied
   in and never symlinked or downloaded, because the work is meant to be upstreamed and a
   pull request cannot depend on a file that lives only in this repository. The asset's own
-  docstring says none of this, since the vendored copy ships upstream. Known consumers of
-  `hip_link_win.py`: AMD-Ecosystem/alien (its origin) and LichtFeld-Studio.
+  docstring says none of this, since the vendored copy ships upstream. The only fork that
+  carries `hip_link_win.py` is AMD-Ecosystem/alien (its origin): it is needed only with a
+  clang-cl host and `-fgpu-rdc`, not by a port that uses the GNU-style clang++ throughout.

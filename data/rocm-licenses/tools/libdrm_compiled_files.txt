@@ -1,0 +1,36 @@
+libdrm.so.2:
+  include/drm/drm.h
+  include/drm/drm_fourcc.h
+  include/drm/drm_mode.h
+  libdrm_macros.h
+  util_math.h
+  xf86drm.c
+  xf86drm.h
+  xf86drmHash.c
+  xf86drmHash.h
+  xf86drmMode.c
+  xf86drmMode.h
+  xf86drmRandom.c
+  xf86drmRandom.h
+  xf86drmSL.c
+libdrm_amdgpu.so.1:
+  amdgpu/amdgpu.h
+  amdgpu/amdgpu_asic_id.c
+  amdgpu/amdgpu_bo.c
+  amdgpu/amdgpu_cs.c
+  amdgpu/amdgpu_device.c
+  amdgpu/amdgpu_gpu_info.c
+  amdgpu/amdgpu_internal.h
+  amdgpu/amdgpu_userq.c
+  amdgpu/amdgpu_vamgr.c
+  amdgpu/amdgpu_vm.c
+  amdgpu/handle_table.c
+  amdgpu/handle_table.h
+  include/drm/amdgpu_drm.h
+  include/drm/drm.h
+  include/drm/drm_mode.h
+  libdrm_macros.h
+  util_double_list.h
+  util_math.h
+  xf86atomic.h
+  xf86drm.h

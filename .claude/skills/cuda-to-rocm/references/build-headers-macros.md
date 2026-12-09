@@ -118,6 +118,17 @@ map each to a distinct value: `HIPBLAS_STATUS_UNKNOWN`, and `static_cast<hipfftR
 (inside the enum's range, and the value cuFFT used). Do not define `CUDART_VERSION` to switch
 the cases off: rocThrust and hipCUB key on it. (tsne-cuda)
 
+**`hipError_t` is `[[nodiscard]]`, so a `-Werror` host build breaks on ignored results CUDA
+allows.** HIP declares `hipError_t` as `[[nodiscard]]` whenever the code is compiled as C++17 or
+later (`__HIP_NODISCARD` in `hip_runtime_api.h`, with no opt-out macro), while CUDA's `cudaError_t`
+and `CUresult` carry no such attribute. Code that deliberately drops an error code (clearing a
+sticky error with `cudaGetLastError();`, or calling an error-string getter for its out-parameter)
+compiles silently with nvcc or g++ against CUDA headers and warns under HIP; in a host build that
+uses `-Werror` (Warp's g++ flags) the warning becomes an error. Fix the few host-side sites (cast to
+`(void)` or route through a void-returning wrapper) instead of adding `-Wno-unused-result`, which
+would also hide real ignored errors; in device-side translation units without `-Werror` the warnings
+are harmless noise. (warp-1.14)
+
 **Never name the pointee struct of an opaque CUDA handle.** `CUstream_st`/`CUevent_st` do
 not exist under HIP. Spell it `std::remove_pointer_t<cudaStream_t>` so it survives the
 typedef swap. (cuSZ)
@@ -224,6 +235,20 @@ compiles the launch in the host pass but drops the kernel's instantiation in the
 the launch fails "Cannot find Symbol" at run time. A first audit that looked only at trap bodies
 missed seven such sites; list every comparison (both operand orders, continuation lines) with its
 HIP resolution rather than sampling. (oneflow)
+
+**A code generator's device-pass guards live in strings, and fail only when a model uses
+them.** A project that generates CUDA at run time (a simulator that turns model equations
+into `.cu` files) can keep its `#if defined(__CUDA_ARCH__)` device/host selections in Python
+string templates, one per generated function. A grep of the headers does not see them as
+code, and each one reaches the compiler only when a user's model calls that function, so a
+HIP port can pass a test set of ordinary models while every model with a lookup table, a
+per-element random draw or a binomial sample fails to compile ("reference to __host__
+variable ... in __global__ function"). Grep the generator's own source for the macro names as
+well as the headers, and make the GPU tests call every function implementation the generator
+can emit, not just representative models. If all the snippets pass through one assembly
+function, widening the condition there only when the HIP backend is selected leaves the CUDA
+output byte-identical, which is easy to prove by generating projects with both trees and
+diffing them. (brian2cuda)
 
 **Audit every macro class that gates a dtype or arch path, not just `__CUDA_ARCH__`.** CUDA
 headers define feature macros that their HIP counterparts do not: `cuda_bf16.h` defines
@@ -336,7 +361,21 @@ the `#else`. strategy-b-torch.md ("Headers and functions hipify leaves broken") 
 and how to prove the fallback against real 7.2.x headers. Dropping the include outright is
 right only when the code uses just `this_grid()`, `this_thread_block()` and `thread_rank()` --
 grep for `cg::reduce`, `reduce_update_async` and `plus<>` first. (diff-surfel-rasterizations,
-faster-gaussian-splatting)
+faster-gaussian-splatting) A shim that also defines `cg::plus`, `cg::less` or `cg::greater` needs
+the same gate, because they arrived in the same change: unconditional, they fail with `error:
+redefinition of 'plus'` on the newer release. (llm.c)
+
+**Tile shuffles of pointers and enums need `__shfl` overloads, declared before the
+cooperative-groups header.** CUDA's `thread_block_tile::shfl` takes any trivially copyable type.
+HIP's tile `shfl` calls `__shfl(var, src, width)`, which exists only for arithmetic types, so
+`g.shfl(ptr, lane)` or `g.shfl(enum_value, lane)` fails with "no matching function for call to
+'__shfl'" deep inside `amd_hip_cooperative_groups.h`. Add template overloads (a pointer through
+`unsigned long long`, an enum through `std::underlying_type`), declared after
+`hip/hip_runtime.h` and before `hip/hip_cooperative_groups.h`: for a pointer to a fundamental
+type there is no associated namespace for argument-dependent lookup, so only declarations
+visible at the template's definition are found. A HIP tile `ballot()` returns `unsigned long
+long` (the tile's own bits, compacted), so `const auto v = g.ballot(...); __ffs(v)` becomes
+ambiguous; store it in `unsigned int` as the CUDA type was. (HierarchicalKV, ROCm 10.2)
 
 **Count cooperative-groups call sites per feature before calling them a blocker.** A grep
 for `cooperative_groups` or `cg::` counts include lines and namespace aliases, and generated
@@ -371,6 +410,17 @@ everywhere are absent from every ROCm release checked, through clr trunk. Define
 `__HIP_PLATFORM_AMD__` in the project's own bf16 fallback header (set `.x`/`.y`, and
 `__float22bfloat162_rn(make_float2(a, b))`), not in a force-included compat header, where a
 later ROCm definition would collide in every TU. (llm-awq)
+
+**HIP has no `half2` overload of `__hmax2`.** `amd_hip_fp16.h` provides `__hmax`/`__hmin` for
+`__half` and `__hmax2` only for `__hip_bfloat162`, so `__hmax2(half2, half2)` fails with "no
+matching function" and a conversion error from `__hip_bfloat162`. Defining it from `__hmax` on
+`__low2half`/`__high2half` keeps CUDA's NaN rule (a NaN yields the other input) and is correct, but
+in a max-heavy inner loop the packed builtin in performance.md ("Scalar emulation of a packed
+intrinsic") is many times faster, so prefer that form there. Putting the definition in the project's
+namespace does not protect against a future HIP overload: `__half2` is a global type, so
+argument-dependent lookup adds a global `__hmax2(__half2, __half2)` and the call becomes ambiguous
+(checked with a simulated overload and `-fsyntax-only`). That failure is a loud compile error at the
+call; the fix then is to delete the local definition. (Quest, ROCm SDK 10.1)
 
 **A `__shared__` array of a struct that has default member initializers is a hard error on
 HIP and silently accepted by nvcc.** Shared variables cannot be initialized; nvcc drops the
@@ -481,6 +531,34 @@ under HIP a host call with float arguments lands on `(int, int)` whatever this h
 (faults-numerics.md, "Host `min`/`max` on floating-point values truncate to int under
 hipcc"). Run that entry's detection pass on any project that uses helper_math.
 
+**HIP's `blockIdx`/`threadIdx` do not convert to `uint3`, and a `uint3` does not convert to
+`dim3`.** In CUDA the built-in index variables are `uint3`, and a `uint3` (from
+`make_uint3()`) converts to `dim3`. In HIP the built-ins are distinct types, so three things
+CUDA accepts fail to compile: passing them to a function that takes `uint3` (waLBerla's
+`gpu::FieldAccessor::set(uint3, uint3)`), `uint3(blockIdx)`, and returning a `uint3` from a
+function declared to return `dim3`. Construct from the members,
+`make_uint3(blockIdx.x, blockIdx.y, blockIdx.z)` or `uint3{threadIdx.x, ...}`, and return
+`dim3(...)`. The built-ins do convert to `dim3`: `dim3(blockIdx)` compiles. Do not write a
+helper that takes a built-in by value, because their copy constructor is deleted. (ESPResSo
+with waLBerla, HIP 7.16)
+
+**HIP's host-side `__half` needs the HIP compiler, and `HIP_vector_type`'s operators hijack
+mixed half arithmetic.** Host code that uses `__half` (integer constructors,
+`__ushort_as_half`, half arithmetic) cannot be built with a plain C++ compiler on ROCm:
+`hip/hip_fp16.h` falls back to `amd_detail/hip_fp16_gcc.h` there, whose `__half` has only
+float and double constructors (`__half(int)` is ambiguous), no arithmetic and no bit-cast
+functions. CUDA's `cuda_fp16.h` gives g++ the full host API, so this shows up only on ROCm.
+Compile those sources as HIP (`LANGUAGE HIP`), then expect two follow-ups: file-scope names
+`min`/`max` collide with the global `min`/`max` HIP declares, and `__half_raw{bits}`
+brace-initializes HIP's `_Float16` union member numerically (use `__ushort_as_half`).
+Separately, `HIP_vector_type`'s `operator OP(U, const vec&)` and `(const vec&, U)` accept any
+`U`, so `half3 - float3` with a project's own `half3` struct resolves to HIP's operator and
+fails inside `make_vector_type`; a concrete overload for the project's half type is more
+specialized and wins. Its member unary `-` and `~` also keep `char`/`short` element types
+where CUDA's promote to `int`; only non-template overloads beat the member templates.
+`__double2half` does not exist in HIP; `__half(static_cast<_Float16>(d))` rounds once, as
+CUDA does. (CV-CUDA)
+
 **A helper whose name the standard library also declares must NOT be guarded on
 `__CUDA_ARCH__`/`__HIP_DEVICE_COMPILE__`.** Those macros answer "am I in the device pass",
 not "is this name already taken", and two standard libraries answer the second question
@@ -496,6 +574,20 @@ helper a name the standard library does not use and define it once, unconditiona
 `__device__ __host__`, so it resolves in both passes on every toolchain. Keep only the
 same-name overloads whose PARAMETER TYPES differ from the standard one (`lerp(float2,...)`
 never conflicted). (faster-gaussian-splatting: the `helper_math.h` scalar `lerp`)
+
+When the maintainer keeps the name and every caller is device code, a second fix exists: on
+HIP only, declare the helper `__device__` (not `__host__ __device__`), unconditionally, not
+keyed on the compile pass. clang's HIP mode treats a `__device__` function and a host function
+of the same signature as distinct overloads, so it coexists with libstdc++'s global `using
+std::lerp;`, and because it is declared in both passes, the host pass with the MSVC STL still
+finds it when parsing device function bodies. With hipcc (HIP 7.16) on a file that includes
+`<math.h>` and calls `lerp(float, float, float)` from device code, `__host__ __device__` fails
+at `-std=c++20` with "declaration conflicts with target of using declaration already in
+scope", while `__device__` compiles at C++17 and C++20, and the device ISA was identical to
+the renamed version. It is not valid when host code also calls the helper. What exposes the
+collision in the first place: PyTorch's headers require C++20 from 2.14 on (`#error C++20 or
+later compatible compiler is required to use PyTorch`; 2.13 and earlier accept C++17), on
+CUDA and ROCm alike. (faster-gaussian-splatting)
 
 **Extend a CUDA guard for HIP; never re-key it.** Upstream's `#ifndef __CUDACC__` around
 host fallbacks for `fminf`/`min`/`max`/`rsqrtf` (CUDA-Samples `helper_math.h` and its
@@ -630,6 +722,13 @@ To check any toolchain in one line, read the order in its own header:
 of the INSTALLED wrapper with the two includes reordered and puts it on the include path
 ahead of the resource dir -- the upstream fix, applied locally, with the language standard
 untouched.
+
+The asset's `execute_process` probe can also be written as two `try_compile(...
+SOURCE_FROM_CONTENT ... NO_CACHE HIP_STANDARD 23)` calls, which reuse the project's own HIP
+compiler settings. Keep `<hip/hip_runtime.h>` in the probe: a bare `__global__` fails the host
+pass ("Can't find declaration for hipLaunchKernel") and makes the shim look ineffective. In a
+target that mixes HIP and C++ sources, append the shim's `-I` to `CMAKE_HIP_FLAGS` so it
+reaches HIP translation units only. (CubbyFlow)
 
 Measured alternatives, all tried against ROCm 7.14 on gfx1151:
 

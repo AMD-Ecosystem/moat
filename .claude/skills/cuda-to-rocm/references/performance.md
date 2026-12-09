@@ -15,7 +15,11 @@ Contents:
 
 A port that is byte-identical in output can still be an order of magnitude slower. The
 causes in this file were measured, not guessed: each was swapped in and out one at a time
-on the same binary and input. An hour is enough to find the cost:
+on the same binary and input. Before profiling, rule out an unoptimized build: a CMake HIP
+build with no build type compiles every kernel at `-O0` (build-cmake-link.md, "An unset CMake
+build type runs every HIP kernel unoptimized"), and a kernel launched with far fewer than
+1024 threads may need `__launch_bounds__` to get its registers (platform-limits.md). Then an
+hour is enough to find the cost:
 
 1. `rocprofv3 --kernel-trace --stats -d <dir> -o run --output-format csv -- <cmd>` gives
    per-kernel time and call counts (`run_kernel_stats.csv`). rocprofv3 aborts if
@@ -80,6 +84,30 @@ configs, but in the application the generic table, built from 128-thread configs
 faster, and a different RDNA table did no better. Time the real workload against the
 existing configs before keeping a tuned table, and keep the raw tuner output so the
 comparison can be checked. (MMseqs2)
+
+### Compare kernel variants warmed up, interleaved, against a noise floor
+
+On a shared multi-GPU board (other jobs at 100% on sibling GPUs), the same code's kernel times
+varied 4-18x between short processes, and per-process profiler runs starting from an idle GPU
+compared different clock states: a change looked 15-48% faster in 11 of 12 cells that way and
+was 0-54% slower when timed after a warm-up. What held up: warm up inside the process and time
+many launches; interleave the two builds in rounds (A, B, A, B) and take the median of per-run
+medians; include in the same rounds a metric whose code is identical in both builds, as the
+noise floor; and for functional regressions that show only as speed (a degenerate but valid
+acceleration structure passes correctness tests), add a query or throughput check of what was
+built. (warp-1.14)
+
+### Device `printf` and `assert` inlined at every call site made a debug compile 70x slower
+
+Symptom: a runtime-compiled (hipRTC) debug kernel that compiled in about 2 s takes minutes, and a
+debug test run looks hung (no GPU activity, one CPU core busy in the compile). Cause: a small
+bounds-check helper containing `printf` and `assert`, called from every indexing function and
+inlined everywhere. On AMDGPU `printf` lowers to a substantial hostcall sequence, so inlining it
+at every array access multiplies the code the optimizer sees. One tile reduction kernel at `-O3 -g
+-D_DEBUG` on MI300X (ROCm 10.2): 142 s, against 2.1 s with the helpers marked
+`__attribute__((noinline))`, which keeps every check. Keep diagnostic helpers out of line on HIP.
+When timing compiles, disable the compiler library's code object cache (`AMD_COMGR_CACHE=0`; the
+cache is in `~/.cache/comgr`), or a second run looks fast for the wrong reason. (warp-1.15)
 
 ### What did not matter: RDC layout and maskless shuffles
 
