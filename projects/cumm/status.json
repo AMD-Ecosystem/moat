@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "porting",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-09T17:39:01Z",
+  "updated_at": "2026-12-09T17:42:49Z",
   "head_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
   "depends_on": [
     "ccimport"
@@ -16,13 +16,13 @@
   "waivers": {},
   "platforms": {
     "linux-gfx1250": {
-      "blocked": false,
-      "blocked_reason": null,
+      "blocked": true,
+      "blocked_reason": "ROCm 10.2 hipBLASLt gfx1250v0 lacks .dat index files (rocm-libraries#17176, fixed in 10.3); all non-hipBLASLt tests pass at 3404f92 (59 passed, 6 skipped; the 12 failures are test_cublaslt.py); clear and revalidate on 10.3",
       "validated_sha": "3d37de3b0e42dd36dac197f8779518721e548d1c",
       "failed_sha": null,
       "started_at": "2026-12-09T08:53:59Z",
       "completed_at": "2026-12-08T09:40:57Z",
-      "updated_at": "2026-12-09T10:23:22Z",
+      "updated_at": "2026-12-09T17:42:49Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
