@@ -53,7 +53,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-09T00:32:47Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-09T00:34:03Z",
+        "note": "ruled 2026-12-08 (Decision 24): no patch release for this; take it up with the next source change on the line"
+      }
     },
     {
       "id": "gr00t-n17-non-ascii-comments",
