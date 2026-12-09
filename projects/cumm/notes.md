@@ -1978,3 +1978,7 @@ Checks: `jargon.py --port cumm` clean; `prose.py` clean; title 64 characters, `[
 ### CUDA-side changes in 33d8200..6e71d50 (for the nvcc check on the mi355 host)
 
 None in cumm proper: the removed file and the removed `CUDALibs` line were HIP-only. `test/test_cublaslt.py` on CUDA still links `cublasLt` (the expression picks it when `CUMM_HIP_BUILD` is False). Worth compiling and running there, as part 3 listed.
+
+## Records 2026-12-08: round 8 reopened for Jeff's Decision 21 (no review held)
+
+Jeff ruled the `-Werror` / `float8.h` literal-operator respelling into round 8 (unprefixed shared-code commit). `ported -> reviewing -> changes-requested` recorded only to reach `porting`.
