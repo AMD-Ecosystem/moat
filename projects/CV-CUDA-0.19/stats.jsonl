@@ -121,3 +121,7 @@
 {"kind":"phase","ts":"2026-12-09T04:34:35Z","phase":"test","seconds":478.66,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261208-180416-r5-cvcuda-0-19/build-rel/bin/cvcuda_test_python /var/lib/jenkins/fleet/jobs/mi300b-20261208-180416-r5-cvcuda-0-19/moat/projects/CV-CUDA-0.19/src/tests/cvcuda/python -rfEs -o faulthandler_timeout=900 --deselect projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_multi_threading.py::test_parallel_resource_submit"}
 {"kind":"session","ts":"2026-12-09T06:19:36Z","epoch":1796797176.017062,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-09T06:28:16Z","epoch":1796797696.408828,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-09T06:26:43Z","phase":"cuda-compile","seconds":219.385,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-221628-nvcc3-cvcuda-0-19/cv/head/build-cuda -j32 -- -k 0"}
+{"kind":"phase","ts":"2026-12-09T06:26:45Z","phase":"cuda-compile","seconds":220.837,"exit":1,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-221628-nvcc3-cvcuda-0-19/cv/base/build-cuda -j32 -- -k 0"}
+{"kind":"phase","ts":"2026-12-09T06:27:25Z","phase":"cuda-compile","seconds":7.024,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-221628-nvcc3-cvcuda-0-19/cv/head/build-cuda -j32 -- -k 0"}
+{"kind":"phase","ts":"2026-12-09T06:27:25Z","phase":"cuda-compile","seconds":7.043,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-221628-nvcc3-cvcuda-0-19/cv/base/build-cuda -j32 -- -k 0"}
