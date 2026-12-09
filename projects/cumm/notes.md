@@ -3210,7 +3210,7 @@ Full suite at d2042b3's tree, editable install, `rm -rf cumm/build test/build cu
     CUMM_HIP_ARCH_LIST=gfx942 timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py
     71 passed, 6 skipped, 2 warnings in 150.47s
 
-Same counts as round 11 and the 3404f92 validation (71/6). Skips: AmdWmma x6 (`test_conv.py:383`, `test_gemm.py:266`, `test_nvrtc_gemm.py:137` x4). `test_half_to_int8_host_and_device`, `test_int8_inference_conv[f32]` and `[f16]` passed. 82 comgr cache entries. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty at d2042b3. `jargon.py --port cumm` clean, `prose.py` clean on all three messages, `audit-commits cumm` OK; titles 38, 67 and 61 characters.
+Same counts as round 11 and the 3404f92 validation (71/6). Skips: AmdWmma x6 (`test_conv.py:383`, `test_gemm.py:266`, `test_nvrtc_gemm.py:137` x4). `test_half_to_int8_host_and_device`, `test_int8_inference_conv[f32]` and `[f16]` passed. 82 comgr cache entries. Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty at d2042b3. `jargon.py --port cumm` clean, `prose.py` clean on all three messages, `audit-commits cumm` OK; titles 38, 67 and 62 characters.
 
 ### What the review must check
 
