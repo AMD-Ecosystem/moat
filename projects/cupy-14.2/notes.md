@@ -1144,3 +1144,53 @@ The forced-probe test slice of round 6 and the primary's slice contained no `cup
 
 ### Recommendation
 **Request Changes** (finding 1).
+
+## CUDA no-regression compile at 73aa9ce0 (job-local nvcc 12.8, 2026-12-08)
+
+Evidence job on linux-gfx950 (mi355 host, no NVIDIA GPU), not a pipeline role: no lock, stage or platform state touched. **Result: no CUDA regression at the head, so no fix is proposed.** Configure, compile and link succeed on both trees. The module summary, every compile and link line, and the warnings are the same (warnings differ only in line numbers). The device code is identical.
+
+### Toolchain and trees
+
+- The host's CUDA 12.8 toolkit at `/usr/local/cuda-12.8` (`nvcc --version`: release 12.8, V12.8.93). Nothing was installed. That toolkit has no `nvdisasm`, so the device code was compared as extracted cubins rather than as SASS (see Results). Host compiler: GCC 13.3.0 (Ubuntu 24.04).
+- Build venv `<job>/cx/bv`: `/usr/bin/python3.11 -m venv`, Python 3.11, pip 24.0, `numpy==2.0.2 Cython==3.2.4 setuptools==84.2.1`, wheel 0.48.0. No cuDNN, NCCL, cuTENSOR or cuSPARSELt (optional; both trees configure them as No).
+- Head: `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git head`, checked out at `73aa9ce0d` (36 commits over the tag). Baseline: `git clone --recurse-submodules -b mirror-v14.2 https://github.com/ROCm/cupy.git base` at `dc1552a32`. Submodule pins are identical (cccl `4ee3a7b00` v3.1.2, dlpack `cd0d5e4ff`, jitify `1a0ca0e83`, xsf `fcbcbc5be`), and so is `pyproject.toml`.
+
+### Command (same for both trees, run concurrently)
+
+```bash
+cd <tree>
+env -i HOME=$HOME LANG=C.UTF-8 PATH=/usr/local/cuda-12.8/bin:<venv>/bin:/usr/bin:/bin \
+  CUDA_PATH=/usr/local/cuda-12.8 LIBRARY_PATH=/usr/local/cuda-12.8/lib64/stubs LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64 \
+  CUPY_NVCC_GENERATE_CODE=arch=compute_80,code=sm_80 CUPY_NUM_BUILD_JOBS=21 \
+  <venv>/bin/python -m pip wheel --no-build-isolation --no-deps -v -w <out> .
+```
+
+`LIBRARY_PATH` points at the driver stubs so that jitify configures (this host has no driver), as in the 5555733b check. The build was not wrapped in `timeit.sh`.
+
+### Results
+
+| tree | configure | compile | link | wall | wheel | compile + link lines | warning lines |
+|---|---|---|---|---|---|---|---|
+| base `dc1552a32` | OK | OK | OK | 88 s | `cupy-14.2.0-cp311-cp311-linux_x86_64.whl` (38634754 B) | 62 + 62 | 285 |
+| head `73aa9ce0d` | OK | OK | OK | 88 s | `cupy-14.2.0-cp311-cp311-linux_x86_64.whl` (38652402 B) | 62 + 62 | 285 |
+
+- Module summary (identical): cuda (12080), cusolver, nvtx, cub (300102), jitify (1a0ca0e), random, thrust (300102), dlpack Yes; nccl, cutensor, cusparselt No (headers absent). The NVCC options are identical: `--generate-code=arch=compute_80,code=sm_80 -Xfatbin=-compress-all -O2 --expt-relaxed-constexpr --std=c++17 -t2`.
+- Build logs: source root, temp paths and cache key were normalized, then sorted. Every `INFO:compilers` line (the 62 g++ compiles and the 62 links) is identical. The remaining differences are all explained by the head's own changes:
+  - `core.pyx` is 10 lines longer (`cd29672b5`), which shifts its line numbers.
+  - The include glob counts 2014 files against 2013.
+  - `_hiprtc_libc/assert.h` is copied into the wheel.
+  - The wheel's size and sha256 differ.
+- Warnings: **no warning is new at the head.** With line numbers masked, the sorted warning lines are identical. The only changes are the `core.pyx`/`core.cpp` line shifts (+1 in `core.pyx` at 253-270 and 1529; +259 in `core.cpp` for the `__pyx_v_is_correct_contiguous` maybe-uninitialized warning).
+- Device code: one sm_80 cubin each for `cupy/cuda/thrust` and `cupy/cuda/cub`, extracted with `cuobjdump -xelf all`. They are the same size (10858272 and 13287136 B). Every ELF section (1632 and 1517) has the same contents, except `.strtab`, which holds the nvcc module id. `DT_NEEDED` is the same for all 62 `.so` files.
+- Wheel contents: the file list is the same plus `cupy/_core/include/cupy/_hiprtc_libc/assert.h`. METADATA is byte-identical (`Name: cupy`, `Version: 14.2.0`, `Requires-Dist: numpy<2.6,>=2.0` and `cuda-pathfinder==1.*,>=1.3.4`, the `ctk` extra unchanged). There is no `rocm[...]` requirement, no `cupy/.data/_rocm_sdk.json` and no `cupy/.data/rocm` headers. The non-binary files that differ are the head's edits: `cupy/__init__.py`, `_environment.py`, `_version.py`, `cuda/compiler.py` and `hip_workaround.cuh` (plus RECORD).
+- Version: the built `cupy/_version.py` gives `__version__ == '14.2.0'` on both trees, with no local label (the head adds `_amd_revision = 0` outside it). The wheel name is upstream's source-build name, the same as the baseline's.
+- Import smoke test: each wheel was installed in its own Python 3.11 venv with numpy 2.0.2 and imported from `/tmp` with only the driver stub as `libcuda.so.1`. `import cupy, cupy._core.core` works on both trees (`14.2.0`, `is_hip False`), so the new module-level `from cupy import _environment` in `core.pyx` does not create an import cycle.
+- CUDA-path code reading of the delta since the last check (`5555733b0..73aa9ce0d`: `cd29672b5`, `29566e92a`, `0847f0d1b`, `5d9ca24bc`, `73aa9ce0d`):
+  - `core.pyx` prepends the ROCm SDK include options only in the `else` branch of `if not _is_hip`.
+  - `_get_cub_path` changes only its ROCm `else` branch, and `_cub_reduction.pyx` only the HIP `else` branch.
+  - `cupy_setup_build.py` copies headers only when `rocm_sdk_version` is set (under `ctx.use_hip`), and `setup.py` changes only the `ctx.use_hip` dependency.
+  - In `compiler.py`, `_get_hipcc_command` and `_compile_with_cache_hip` are HIP-only.
+  - The new `_environment` functions are called only from those paths.
+  - The test skips check `is_hip` before the probe.
+
+Not covered: Windows CUDA (MSVC) and CUDA runtime behavior (no NVIDIA GPU here).
