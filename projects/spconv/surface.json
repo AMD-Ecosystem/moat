@@ -312,6 +312,18 @@
     {
       "id": "kernels:count-bits",
       "note": "ported mechanically through cumm's HIP backend, exercised by the gfx942 tests"
+    },
+    {
+      "id": "lib:hipblaslt-matmul",
+      "note": "round 5 (c7f4330): SimpleExternalSpconvMatmul built on ROCm with cumm 5d42823's cuBLASLt-to-hipBLASLt mappings, linking hipblaslt by name (cublasLt on CUDA); JIT core_cc and libspconv NEEDED libhipblaslt.so.1; test/test_external_matmul.py 4 passed on gfx90a (hipBLASLt kernels in a kernel trace)"
+    },
+    {
+      "id": "example:main",
+      "note": "round 5 (38ee37e): main.cu built as HIP by example/libspconv on ROCm and run on gfx90a with benchmark-pc.jarr: Native example (hipBLASLt) and implicit GEMM example (AmdMfma), exit 0"
+    },
+    {
+      "id": "descriptors:int8-simtdp4a",
+      "note": "SimtDP4A int8-inference forward kernels, all six upstream dtype combinations; s8,s8,s8,s32,f16 restored in round 5 (08cf7be) with cumm 5d42823's HIP host f16-to-int8 conversion; test_all_algo_unit and test_all_algo_int8_f16_epilogue pass on gfx90a"
     }
   ],
   "scoped_out": [
@@ -333,18 +345,6 @@
     }
   ],
   "owed": [
-    {
-      "id": "lib:hipblaslt-matmul",
-      "reason": "SimpleExternalSpconvMatmul is left out of HIP builds: cumm 3d37de3's cuBLASLt shim maps only the handle functions; waits on question 1 (cumm round or spconv-carried hipBLASLt mappings)"
-    },
-    {
-      "id": "example:main",
-      "reason": "example/libspconv/main.cu uses SimpleExternalSpconvMatmul; libspconv builds and runs on gfx942 without it (round 3), the example program waits on question 1"
-    },
-    {
-      "id": "descriptors:int8-simtdp4a",
-      "reason": "SimtDP4A int8-inference kernels built and tested on gfx942 except the s8,s8,s8,s32,f16 variant, which needs cumm's NumericConverter<int8_t, half_t> in the HIP host pass; waits on question 1"
-    },
     {
       "id": "example:mnist",
       "reason": "not run on an AMD GPU yet (downloads MNIST); expected to need no source change"
