@@ -252,3 +252,10 @@
 {"kind":"phase","ts":"2026-12-09T02:08:52Z","phase":"test","seconds":629.6,"exit":0,"cmd":"bash agent_space/mg.sh"}
 {"kind":"phase","ts":"2026-12-09T02:25:09Z","phase":"test","seconds":391.837,"exit":0,"cmd":"bash agent_space/run.sh tile-debug 3000 -m warp.tests -s autodetect --warp-debug -p test_tile*.py --maxjobs 8"}
 {"kind":"session","ts":"2026-12-09T02:26:06Z","epoch":1796783166.782157,"event":"end","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-09T02:33:47Z","phase":"compile","seconds":46.796,"exit":0,"cmd":"agent_space/f/build.sh"}
+{"kind":"phase","ts":"2026-12-09T03:06:42Z","phase":"test","seconds":582.666,"exit":0,"cmd":"agent_space/f/items.sh d_items"}
+{"kind":"phase","ts":"2026-12-09T03:07:24Z","phase":"test","seconds":1985.312,"exit":0,"cmd":"agent_space/f/suite.sh default"}
+{"kind":"phase","ts":"2026-12-09T03:10:29Z","phase":"test","seconds":159.407,"exit":0,"cmd":"agent_space/f/one.sh d_tile test_tile*.py"}
+{"kind":"phase","ts":"2026-12-09T03:32:20Z","phase":"test","seconds":1211.022,"exit":0,"cmd":"agent_space/f/suite.sh strict HSA_DISABLE_GFX12_STRICT=0"}
+{"kind":"phase","ts":"2026-12-09T03:40:32Z","phase":"test","seconds":303.395,"exit":0,"cmd":"agent_space/f/items.sh s_items HSA_DISABLE_GFX12_STRICT=0"}
+{"kind":"phase","ts":"2026-12-09T05:50:59Z","phase":"test","seconds":229.895,"exit":0,"cmd":"agent_space/f/one.sh s_tile test_tile*.py HSA_DISABLE_GFX12_STRICT=0"}
