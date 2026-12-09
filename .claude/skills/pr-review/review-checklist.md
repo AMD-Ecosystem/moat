@@ -13,6 +13,7 @@ The fault classes are the entries of the `cuda-to-rocm` reference files, walked 
 - [ ] Every reference file was walked against the diff and the code around it, and each got a hit or a clean pass, as that step requires. For a hit, the fix is the one in the entry.
 - [ ] The three that every port meets were checked by reading code, not by grep alone: no hardcoded warp or lane count of 32 (device code uses a per-arch constant, host code queries `warpSize`, and a static array uses the bound that matches the direction the width enters its size); ballot and active-mask results are stored in 64 bits and `*_sync` masks are 64-bit on HIP; no allocation is read, or read-modify-written, before it is initialized.
 - [ ] Library substitutions follow the table in `libraries.md`, including its "not 1:1" column: a cuDNN call layer is rewritten for MIOpen, not renamed, and a routine or mode the ROCm library lacks has a named fallback.
+- [ ] No BLAS handle is reused as a BLASLt handle under HIP: grep for casts to `cublasLtHandle_t` and wrappers returning the BLAS handle as an Lt handle; the HIP build needs its own `hipblasLtCreate` handle (hipBLAS and hipBLASLt handles are not interchangeable, as PyTorch's ROCm handle pool shows).
 
 ## 3. Minimal footprint
 - [ ] Host (non-.cu) C++ is untouched except where genuinely required; the diff is small.
