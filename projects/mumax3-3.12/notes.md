@@ -703,3 +703,51 @@ Expanded into a fresh directory; each run in a fresh PowerShell with `PATH=C:\Wi
 
 - Compiled tree identical in effect to what linux-gfx90a and linux-gfx1100 validated; the Windows GPU gate passes with driver-only PATH. Plain `validation-failed` because the documented Windows release command does not produce the archive (defect 1) and lacks the extra-licenses input the ruling requires (defect 2). Porter: (1) guard the NOTICES.txt copy; (2) add `ROCM_EXTRA_LICENSES` with the Linux rule (ROCm root's `share/doc/<name>` or `lib/rocm_sysdeps/share/doc/<name>` wins, else the input folder, never overwrite a name already in `licenses/`), README sentence for Windows; (3) the release build needs the eight-folder staging or `tools/` moved (jeff's open question). Then a Windows rerun of the build and the gate (about 15 minutes; the SDK venv and Go are already in place at `D:/Develop/mx3`).
 - CUDA gate: not run (no Linux CUDA toolkit here).
+
+## Porter round 2026-12-08 (windows-gfx1151, porter): Windows release script
+
+Answers "Validation 2026-12-08 (windows-gfx1151, validator)" defects 1 and 2. Host: Windows 11, Radeon 8060S (gfx1151), Windows PowerShell 5.1, Go 1.24.5 (`GOTOOLCHAIN=local`), Strawberry MinGW gcc/gendef/dlltool/objdump, ROCm 10.2.0 in `D:/Develop/mx3/sdk102venv` (the validator's venv; `rocm-sdk path --root` = `_rocm_sdk_devel`, `the_rock_commit` `9a27442c51d1`). MOAT main at `1fb61a5a`, so `data/rocm-licenses/therock-9a27442c51d1/` holds the eight component folders and MANIFEST.md only (`tools/` moved to `data/rocm-licenses/tools/` on main, which answers the earlier staging question: the folder is passed as it is).
+
+Fork `release/3.12.amd0` head now `b01245b2` (pushed, fast-forward from `e397193a`), two commits, `deploy/deploy_windows_hip.ps1` and one README sentence only:
+
+- `3ab9b0af` `[ROCm] Windows release script: allow a ROCm root without NOTICES.txt`: the NOTICES.txt copy is now `Test-Path`-guarded with a warning, like the component folders above it. Correction to the validation note: the Linux script does NOT guard it (`deploy_linux_hip.bash:97` is a plain `cp` under `set -e`, as are the component copies at :95); it works only because the Linux 10.2.0 SDK ships NOTICES.txt and every listed folder. Not changed this round (Windows scope); it would fail the same way on a Linux ROCm root without the file.
+- `b01245b2` `[ROCm] Windows release script: add license texts the ROCm root lacks`: `[String]$ROCM_EXTRA_LICENSES = $env:ROCM_EXTRA_LICENSES` (parameter, house style of the script, defaulting to the Linux variable name), same rule as Linux: per subfolder `<name>` (`Get-ChildItem -Directory`, so top-level files and hidden folders are skipped), skip if `licenses/<name>` exists, else `$ROCM/share/doc/<name>`, else `$ROCM/lib/rocm_sysdeps/share/doc/<name>` (first directory wins), else the input folder; `Copy-Item -Recurse` to the absent `licenses/<name>`. A value that is not a directory throws `ROCM_EXTRA_LICENSES: <path> is not a directory`. `-LiteralPath` throughout for input-derived names. README "Build for AMD GPUs" release paragraph, after the Linux sentence: "With `deploy_windows_hip.ps1`, pass the same directory as `-ROCM_EXTRA_LICENSES <directory>` or set the same environment variable." No license text, MOAT path, TheRock commit or ROCm version in the fork.
+
+### Rule test (license section run verbatim, stub roots)
+
+`agent_space/mx3-lic-harness.ps1` extracts the script's lines from "# License files of the bundled ROCm components" to before "# Finally" and runs them under PowerShell 5.1. Input folders `hip zlib bzip2 xz NOTICES.txt` plus a top-level `MANIFEST.md`.
+
+- Root A (`share/doc/{hip,zlib}`, `share/doc/NOTICES.txt`, `share/doc/xz` as a plain file, `lib/rocm_sysdeps/share/doc/{bzip2,zlib}`): `hip` = SDK (fixed list), `zlib` = share/doc (not sysdeps), `bzip2` = sysdeps, `xz` = ours, `NOTICES.txt` = the SDK file (input folder of that name skipped), MANIFEST.md not copied.
+- Root B (empty share/doc): all five folders ours, NOTICES warning, no failure.
+- No input: block skipped. Empty input directory: nothing copied. Nonexistent input: throws with the message above.
+
+### Builds at the final tree (documented command from `deploy\`, each 70-110 s)
+
+```
+cd deploy
+.\deploy_windows_hip.ps1
+.\deploy_windows_hip.ps1 -ROCM_EXTRA_LICENSES D:\Develop\moat\data\rocm-licenses\therock-9a27442c51d1
+```
+
+(PATH: venv `Scripts`, Go, `C:\Strawberry\c\bin`; GOBIN/GOPATH/GOCACHE under `D:/Develop/mx3`; wrapper `agent_space/mx3-build.ps1`.) Both exit 0 with warnings for `hip`, `rocr`, `rocprofiler-register` and NOTICES.txt; the zip is written.
+
+- No input: 65 entries, 168,583,983 bytes, sha256 `90a7cbf91366caba989f8a2bbee9b5be76371c8ad43b0e4c3886d7dc4c874388`; `licenses\` = amd_comgr hipfft hiprand rocfft rocm-core rocrand.
+- With the input, rebuilt after committing so the embedded commit hash is `b01245b`: `D:\Develop\mx3\porter1208\final\mumax3.12+rocm10.2.amd0_windows.zip` (copy of `deploy\build\...zip`), 168,637,899 bytes, sha256 `ba1be3c3c4c38898811aa07b2df00b00d5cc55230df871b07720e1e2cd9d5bda`, 88 entries = no-input listing + 23 files under `licenses\` (an earlier with-input build of the same tree before the commit, hash `3ab9b0a`, had the identical listing). `licenses\` = amd_comgr bzip2 elfutils hipfft hiprand libdrm numactl rocfft rocm-core rocm_kpack rocrand xz zlib zstd; no `tools`, no MANIFEST.md. From `Expand-Archive` into a fresh folder: the six SDK folders are identical to the SDK's `share/doc/<c>` (`diff -r`), and all 23 files of the eight input folders have the checkout's sha256 (bzip2 2, elfutils 5, libdrm 2, numactl 3, rocm_kpack 2, xz 3, zlib 2, zstd 4).
+- Fork tree clean after every build (`git status --porcelain` empty).
+
+### Archive smoke (fresh `Expand-Archive` of the final zip)
+
+`<extract>\bin\mumax3.exe -paranoid=false -cache= -http= standardproblem4.mx3` from a working copy of `test/standardproblem4.mx3`, in a fresh PowerShell with `PATH=C:\Windows\System32;C:\Windows` only, no ROCM_PATH/HIP_PATH, fresh `AMD_COMGR_CACHE_DIR` (runner `agent_space/mx3-smoke.ps1`, 180 s cap). Run only after the other session's warp GPU suite on this laptop had ended (one GPU process at a time). Boot `mumax 3.12 [windows_amd64 go1.24.5(gc) HIP-7.17]`, `commit hash: b01245b`, `AMD Radeon(TM) 8060S Graphics, HIP Driver 7.17, arch=gfx1151, using generic amdgcnspirv image`. Exit 0, 6/6 OK, 17.6 s; first block (0.96696633, 0.12527966, 0), final m = (-0.98461193, 0.12604576, 0.04326905); the validator's stand-in run at `e397193a`: (-0.98461187, 0.12604561, 0.04326905). Full Windows validation (sp5, rk4temperature, kpack check) is the validator's rerun at `b01245b2`.
+
+### For jeff (not fork defects)
+
+- The rule copies every input folder, so the Windows archive also carries libdrm, elfutils and numactl (Linux-only libraries, not in the Windows SDK) and bzip2, xz, zlib, zstd (static in TheRock's Windows build; MANIFEST finding 3 did not check which DLLs embed them). Only rocm_kpack maps to a bundled DLL for certain. Extra texts are harmless; a Windows-specific input set is the alternative.
+- The Windows 10.2.0 SDK ships no `share/doc/hip`, yet the archive bundles `amdhip64_7.dll`, `hiprtc0717.dll` and `hiprtc-builtins0717.dll`, so HIP's license text is missing from the Windows archive (`rocr` and `rocprofiler-register` are not bundled on Windows, so their warnings are harmless). Adding a `hip` folder to `data/rocm-licenses/therock-9a27442c51d1/` would fill it with no fork change: on Windows `licenses/hip` is absent so the input is used, on Linux the SDK's `hip` folder is copied first and wins. NOTICES.txt is also absent from the Windows SDK. Both belong with TheRock issue 10555.
+
+### Gates
+
+- `python utils/jargon.py --port mumax3-3.12`: clean (after `git branch mirror-v3.12 FETCH_HEAD` from `git fetch origin mirror-v3.12` in the clone). `utils/prose.py` on both bodies: clean.
+- `python utils/check.py commits`: only the pre-existing `4190e7f: Test Plan has no fenced command block`; both new commits pass (titles 68 chars, `[ROCm]`, AI disclosure, fenced Test Plan, no trailer).
+- `moatlib.py protect-fork mumax3-3.12` run on the clone before the push (the clone had no pre-push hook).
+- Orient: `detect_arch` found no hipInfo on PATH in the worktree, so the session ran with `MOAT_PLATFORM=windows-gfx1151`.
+- CUDA compile check: not run (no CUDA path touched; `deploy/` and README only).
