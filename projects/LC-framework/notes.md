@@ -2072,3 +2072,34 @@ Result: PASS at 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8. Same host, toolchain, 
 - Hybrid: lossless 20/20, QUANT_* 20/20, TS 4492 / 0.
 - Standalone (`lcb/standalone.sh` with `--offload-arch=gfx1151` replaced by `--offload-arch=native`): 30/30 identical; encoded sizes test.dat 1048712, small.dat 47712 (as at 03b56ed).
 Before 57d7a5c the printed line without a target failed at the first launch with hipErrorInvalidImage (03b56ed-era note). HIP_VISIBLE_DEVICES=0, ulimit -c 0, one GPU process at a time.
+## Validation 2026-12-09 (linux-gfx1100, validator): hip-followup head 57d7a5c
+
+Result: PASS at 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8. Each binary was built by running the AMD hipcc line that the hipify scripts print at this head, copied from the script's output and run unchanged (`--offload-arch=native`, no other target flag). Every count matches the "Validation 2026-12-08 (linux-gfx1100, validator): follow-up head 03b56ed" entry, and the gate logs are line-for-line identical to that run's (diffed after normalizing the job paths). The tree differs from 03b56ed (= 6284451, tree 46c782d9) only in the four printed `hipcc` lines (`git diff 03b56ed 57d7a5c --stat`: hipify-framework.sh 4, hipify-standalone.sh 4).
+
+Host and toolchain: AMD Radeon Pro W7800 (gfx1100, wave32). The dispatcher set no pin. `amd-smi process` showed all four cards idle, so I pinned `HIP_VISIBLE_DEVICES=2`. `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK): the 03b56ed job's `pip install --target` tree, copied into this job's directory with `cp -a`. `PYTHONPATH` points at that tree, `ROCM_PATH=$(python -m rocm_sdk path --root)`, and `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` come first on PATH. g++ 13.3.0. Native detection: with `HIP_VISIBLE_DEVICES=2` set, `amdgpu-arch` (from `$ROCM_PATH/lib/llvm/bin`) exits 0 and prints gfx1100 four times. It enumerates through HSA, which ignores `HIP_VISIBLE_DEVICES`, so a pin does not narrow what native detects; it makes no difference here because every card is gfx1100.
+
+Source: fresh `git clone -b hip-followup` of the fork into `projects/LC-framework/src`, `moatlib.py protect-fork LC-framework` (hook installed), `git rev-parse HEAD` = 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8. Every build in its own fresh `git archive 57d7a5c` extraction. Inputs: the 03b56ed run's `test.dat`, `small.dat`, `test.f32`, `test.f64`, copied byte for byte (sha256 f12b5ef8.. small.dat, dc7dbe3e.. test.dat). Gate scripts as in the 03b56ed run, except that the build steps now take the printed line from the hipify script's stdout (`awk '/^For AMD GPUs, compile with$/{getline; print}'`) and `eval` it.
+
+Device (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 --offload-arch=native -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+The last line is the script's printed Device Mode AMD line, verbatim. Exit 0, 156 warnings (all nodiscard `-Wunused-value`), and `llvm-objdump --offloading lc` lists only `hip-amdgcn-amd-amdhsa--gfx1100`. hipify stderr contains only the known `ls: cannot access '<dir>/*.prehip'` lines plus hipify-perl's deprecated-identifier warnings. No 0-byte headers.
+
+Hybrid (generate_Device, then generate_Hybrid, then `hipify-framework.sh`; printed Hybrid Mode AMD line verbatim: `hipcc -O3 --offload-arch=native -DUSE_CPU -DUSE_GPU ... -o lc lc.cu`): exit 0, 158 `-Wunused-value`, offload target gfx1100 only, banner "Combined CPU + GPU version".
+
+Gates (`utils/timeit.sh LC-framework test`):
+- Device: lossless AL 20/20, lossy QUANT_* 20/20, `./lc small.dat TS` 4491 passed / 0 failed.
+- Hybrid: lossless 20/20, lossy 20/20, TS 4492 passed / 0 failed (the known one extra line for hybrid, same as 03b56ed).
+- Standalone cross-device. For each of "TUPL4_1 RRE_1 CLOG_1", "RZE_4" and "BIT_4 RAZE_4": `generate_standalone_GPU_compressor_decompressor.py "" "<pipe>"`, then `./hipify/hipify-standalone.sh`, then its two printed AMD lines verbatim (`hipcc -O3 --offload-arch=native -DUSE_GPU ... -o compress compressor-standalone.cu`, same `-o decompress decompressor-standalone.cu`). `compress` and `decompress` both target gfx1100 only. Compared against the g++ CPU standalone: 24/24 identical (GPU round trip, GPU->CPU, CPU->GPU, encodings byte-identical). All 12 GPU encodings are `cmp`-identical to the 03b56ed run's (sizes 23504 / 44404 / 36889 for small.dat, 1048712 for test.dat).
+- CPU/OpenMP (`generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`): banner "CPU version", AL RZE_4 and "BIT_4 RLE_4" LOSSLESS verification passed. The full gate set also passes on it: 20/20, 20/20, TS 4491 / 0.
+
+CUDA no-regression compile: not run, because this host has no CUDA toolkit. The delta changes only the AMD `printf` lines in two bash scripts; no file nvcc compiles changed, and the NVIDIA printed lines are byte-unchanged.
+
+Pre-completion: `jargon.py --port LC-framework` is clean. It first refused with "cannot resolve main..hip-followup": a `git clone -b hip-followup` creates no local `main`, so I ran `git branch main origin/main` in the clone first. Documentation: the README's "HIP Conversion" sections tell the reader to run the printed command, and that is exactly what was built here. `git -C projects/LC-framework/src status --porcelain` is empty, and `amd-smi process -g 2` shows nothing running.
+
+Harness notes (no product impact): `moatlib.py protect-fork` with no name printed "src: no fork clone at .../projects/src/src -- nothing to protect" and exited 2, while `protect-fork LC-framework` installed the hook. `utils/timeit.sh` changes to the MOAT root, so a bare `g++ ... lc.cpp` under it fails with "lc.cpp: No such file or directory". I wrapped the command as `bash -c "cd <dir> && ..."` and reran it.
