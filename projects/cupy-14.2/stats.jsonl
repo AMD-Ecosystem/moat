@@ -58,3 +58,9 @@
 {"kind":"phase","ts":"2026-12-08T01:06:41Z","phase":"compile","seconds":3661.121,"exit":0,"cmd":"agent_space/wheel.sh"}
 {"kind":"phase","ts":"2026-12-08T01:24:48Z","phase":"test","seconds":4804.163,"exit":0,"cmd":"agent_space/suite.sh"}
 {"kind":"session","ts":"2026-12-08T02:04:40Z","epoch":1796695480.128115,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-08T22:19:17Z","phase":"compile","seconds":207.799,"exit":0,"cmd":"bash -c cd projects/cupy-14.2/src && python setup.py build_ext --inplace -v"}
+{"kind":"phase","ts":"2026-12-09T00:44:19Z","phase":"test","seconds":826.688,"exit":0,"cmd":"agent_space/r6/suite.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/projects/cupy-14.2/src /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/agent_space/r6/suite-head"}
+{"kind":"phase","ts":"2026-12-09T01:16:04Z","phase":"test","seconds":1777.654,"exit":0,"cmd":"agent_space/r6/suite.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/projects/cupy-14.2/src /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/agent_space/r6/re-head"}
+{"kind":"phase","ts":"2026-12-09T01:47:07Z","phase":"test","seconds":1839.946,"exit":0,"cmd":"agent_space/r6/suite.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/agent_space/r6/base /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/agent_space/r6/re-base"}
+{"kind":"phase","ts":"2026-12-09T01:48:15Z","phase":"test","seconds":52.688,"exit":0,"cmd":"agent_space/r6/slice.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/projects/cupy-14.2/src slice-noprobe -p r6_noprobe"}
+{"kind":"phase","ts":"2026-12-09T01:50:43Z","phase":"test","seconds":147.165,"exit":0,"cmd":"agent_space/r6/slice.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/projects/cupy-14.2/src slice-probe"}

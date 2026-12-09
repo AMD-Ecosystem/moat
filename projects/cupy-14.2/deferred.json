@@ -34,6 +34,19 @@
         "by": "jeffdaily",
         "at": "2026-12-08T00:41:58Z"
       }
+    },
+    {
+      "id": "therock-hipcc-arch-detect-needs-python3",
+      "kind": "rocm-bug-report",
+      "component": "TheRock",
+      "summary": "ROCm 10.2.0 Python packages (gfx942): rocm-sdk-core's ELF bin/hipcc detects the GPU through bin/rocm_agent_enumerator, a '#!/usr/bin/env python3' script, so with no python3 on PATH (interpreter run by its full path, PATH=<empty dir>) 'hipcc --genco k.cpp' silently compiles for gfx906 (-target-cpu gfx906) and the code object fails to load with hipErrorInvalidImage; with /usr/bin on PATH it picks gfx942. No error or warning is printed. CuPy now passes --offload-arch for the current device; any other hipcc user without an explicit arch still hits it.",
+      "refs": [
+        "projects/cupy-14.2/notes.md#porter-2026-12-08-round-6-linux-gfx942-porter-no-system-compiler"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-08T22:44:30Z",
+      "decided": null
     }
   ]
 }

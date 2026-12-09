@@ -1051,3 +1051,75 @@ jeff ruled J3 (2026-12-08): benchmarks (`BUILD_BENCH`), samples (`BUILD_SAMPLES`
 
 ## No-compiler investigation (primary, 2026-12-08, jeff's system-packages ruling (a))
 Throwaway containers on mi300c (gfx942, GPU 7), cp311 release wheel plus `rocm[device-gfx942]==10.2.*`, no devel. Result: kernels compile with no GCC and no glibc headers when hiprtc gets `-nostdinc++ -I<ROCm root>/lib/llvm/include/c++/v1 -I<device assert.h shim dir>` after the hipcc include probe fails. comgr already reaches rocm-sdk-core's libc++ but searches it after clang's builtin headers and /usr/include (libc++ `<cstddef>` then stops on clang's stddef.h; a plain `-I` is dropped as a duplicate system dir); `__config_site` comes from comgr's embedded headers; libc++ `<cassert>` needs an assert.h, supplied by a 9-line shim expanding to HIP's device `__assert_fail`. libhipcxx (devel `include/hipccl`) not needed. `cupy_steps.py`: minimal AlmaLinux 8.10 and Ubuntu 22.04, patched, no gcc: 9/9 (all but the expected thrust RawKernel) in default and cub modes; unpatched: 0/10; with gcc-c++/g++: 9/9. Test slice (test_raw, test_elementwise, test_reduction, test_userkernel, test_sumprod, test_ndarray_reduction, not slow): unpatched with gcc 1337 passed / 24 failed (multi-GPU cases, test_load_hsaco); patched without gcc 1296 / 65, the 41 extra all hipcc-only (32 TestCubReduction[block-*], 9 test_raw NVCC). Without a toolchain, CUB block reductions fall back to the regular kernels (hipcc compiles them) and `backend='nvcc'` is unavailable; kernels cannot include C library headers (`<cmath>`, `<cstdlib>`), as under NVRTC. Side finding: TheRock's ELF hipcc needs python3 on PATH to detect the GPU; with gcc-c++ but no python3, a CUB-mode sort failed with hipErrorInvalidImage (`-target-cpu gfx906`). Porter round r6 dispatched to implement it (mi300b-20261208-140748-r6-cupy-14-2).
+
+## Porter 2026-12-08, round 6 (linux-gfx942, porter): no system compiler
+
+jeff's ruling of 2026-12-08 (driver-only gate, finding 1): the ROCm wheel must not need a system compiler, as CuPy's CUDA wheels do not; documenting `g++`/`gcc-c++` was only the fallback. Removal works, so nothing is documented as a requirement. Host: MI300X (gfx942), `HIP_VISIBLE_DEVICES=5` pinned by the dispatcher, Ubuntu 24.04 (GCC 13). ROCm: TheRock 10.2.0 Python packages (HIP 7.17.26434) in two job venvs, CPython 3.11.17, numpy 2.0.2, Cython 3.2.4, setuptools 84.2.1, scipy 1.17.1, pytest 7.3.2, pytest-xdist 3.3.1, pytest-timeout 2.4.0, hypothesis 6.56.4: `v` with `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942==10.2.0` (`rocm-sdk init`), and `nd` with only `rocm[libraries]==10.2.0` + `rocm[device-gfx942]==10.2.*` (what a wheel user has). Entered from `review-passed` with `set-state cupy-14.2 linux-gfx942 porting`.
+
+Fork `release/14.2.0.amd0` pushed `0847f0d1b..73aa9ce0d`, two new commits (no amend, no force):
+
+| commit | change |
+|---|---|
+| `5d9ca24bc` | `[ROCm] Compile kernels with hiprtc without a system C++ compiler`: `_environment._hipcc_include_probe()` (cached) runs the old `hipcc -nogpulib -x hip -E -v /dev/null` probe and returns the filtered search list, or None on OSError, nonzero exit or no list. `_get_hipcc_include_dirs()` still raises when it fails ("hipcc needs the system C/C++ headers (install g++ or gcc-c++)"). New cached `_get_hiprtc_include_options()`: the probe's dirs as `-I` exactly as before when it works; when it fails on Linux, `('-stdlib=libc++', '-I<cupy>/_core/include/cupy/_hiprtc_libc')`, raising the old error if `<ROCm root>/lib/llvm/include/c++/v1` is missing; Windows keeps raising. `compiler.py`: the hiprtc backend uses it, the hipcc backend is unchanged. New `cupy/_core/include/cupy/_hiprtc_libc/assert.h` (the shim from the dispatch prompt, verbatim). `_cub_reduction.pyx`: on ROCm the CUB block reduction returns None (regular kernel) when the probe is None, inside the `else` (HIP) branch. Tests: `TestCubReduction` with backend `block` (core_tests/test_ndarray_reduction.py, math_tests/test_sumprod.py) and the test_raw `NVCC` params skip on HIP when the probe is None. `docs/source/install.rst`: one paragraph after the 6 GB line (no compiler: CUB block reductions use the regular kernels and `RawKernel(..., backend='nvcc')` is unavailable; `g++` or `gcc-c++` enables both). |
+| `73aa9ce0d` | `[ROCm] Pass the GPU architecture to hipcc of the ROCm Python packages`: `_get_hipcc_offload_arch_options()` (shared with the Windows branch, same condition as before: none when `HCC_AMDGPU_TARGET` is set or an `--offload-arch` option is given) is now also appended for Linux `_rocm_sdk.json` builds. Linux system-ROCm builds still run plain `hipcc`. |
+
+### Deviation from the dispatch: `-stdlib=libc++` instead of `-nostdinc++ -I<root>/lib/llvm/include/c++/v1`
+
+The primary's option set works only while the ROCm root is the LLVM tree hiprtc's comgr runs from. With `rocm[devel]` installed, `get_rocm_path()` is the devel root, and libc++'s `#include <__config_site>` is not found (`__config:13: fatal error: '__config_site' file not found`); comgr supplies `__config_site` only for its own libc++. `-stdlib=libc++` makes clang put its own libc++ after `cuda_wrappers` and before its builtin headers and `/usr/include` (seen with `-v` in the hiprtc log), which is what `-nostdinc++ -I` was emulating, and needs no path. The libc++ directory check stays as the clear-error guard. Evidence, no Docker on this host, so a system with no GCC and no C library headers is simulated with `--sysroot=<empty dir>` (for the probe through `HIPCC_COMPILE_FLAGS_APPEND`, which reproduces the containers' `cuda_wrappers/cmath: Could not find standard C++ header 'cmath'` exactly; for hiprtc appended after CuPy's options), on a copy of the built tree with every RPATH removed (`patchelf --remove-rpath`; the in-place build's RPATH to devel otherwise changes comgr's install dir, unlike a wheel). `agent_space/r6/sim_nogcc.py`: sum, complex, ElementwiseKernel, RawKernel with `<cassert>` + `assert`, sort, eigvalsh, FFT, matmul, axis max, axis sum:
+
+| hiprtc options, simulated no-GCC system | `nd` (core only) | `v` (with devel) |
+|---|---|---|
+| none (sysroot only, as unpatched) | fail (every compile) | fail |
+| primary's `-nostdinc++ -I<root>/lib/llvm/include/c++/v1 -I<shim>` | 10/10 | fail (`__config_site`) |
+| committed `-stdlib=libc++ -I<shim>` | 10/10 | 10/10 |
+
+Same 10/10 with `CUPY_ACCELERATORS=cub` (block reductions fall back) in both venvs, and with the real probe (GCC present) in both. If jeff prefers the primary's exact flags, they would need comgr's own LLVM root rather than `get_rocm_path()`.
+
+### Side finding 6: hipcc without python3 on PATH (reproduced, fixed)
+
+TheRock's ELF `bin/hipcc` detects the GPU through `bin/rocm_agent_enumerator`, a `#!/usr/bin/env python3` script. `hipcc --genco` with `PATH=<empty dir>` builds `-target-cpu gfx906`; with `/usr/bin` on PATH, gfx942. Through CuPy (`nd` venv, RPATH-free tree, interpreter by full path, `CUPY_ACCELERATORS=cub`, axis sum/max of 513x1031): at `0847f0d1b` `CUDADriverError: hipErrorInvalidImage` with no python3 on PATH and OK with it; at `73aa9ce0d` OK both ways. Registered as `therock-hipcc-arch-detect-needs-python3` (rocm-bug-report, TheRock) in deferred.json.
+
+### Build and checks
+
+```bash
+export ROCM_HOME=$FLEET_VENV/r6/v/lib/python3.11/site-packages/_rocm_sdk_devel PATH=$FLEET_VENV/r6/v/bin:$ROCM_HOME/bin:$PATH
+export CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=64
+utils/timeit.sh cupy-14.2 compile -- bash -c "cd projects/cupy-14.2/src && python setup.py build_ext --inplace -v"
+```
+
+EXIT 0. A baseline tree (fresh clone at `0847f0d1b`) built the same way. `pip wheel --no-build-isolation --no-deps` of a clean clone at `73aa9ce0d` (one target): the wheel has `cupy/_core/include/cupy/_hiprtc_libc/assert.h` (the `setup.py` `cupy/_core/include/cupy/**` glob picks it up) beside the three `.data/rocm` license files. Lint: `ruff@0.14.9 check` and `autopep8@2.3.2 --diff` clean on the changed `.py` files; `cython-lint@0.18.1 cupy/_core/_cub_reduction.pyx` output identical to `0847f0d1b`; `mypy==2.3.0 --platform linux cupy/_environment.py`: no issues. Gates: `jargon.py --port cupy-14.2` clean, `check.py commits` ok, `prose.py` clean on both bodies; titles 64 and 69 characters, "Authored with Claude.", fenced Test Plans, no trailer. CUDA path: every change is in a HIP-only function, the hiprtc/hipcc branches of `_compile_with_cache_hip`, the HIP `else` of `_can_use_cub_block_reduction`, HIP-guarded test conditions (`is_hip` short-circuits before the probe), a new header only HIP hiprtc options name, and docs; the CUDA compile check runs from the primary.
+
+### Full suite with the toolchain present (`v` venv, in-place build, `ulimit -c 0`)
+
+The 53 targets, one at a time, the validators' command (`-n 12 -rfEX --timeout 600 -p no:cacheprovider`, `CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 GPU_MAX_HW_QUEUES=1`). Two targets stalled with workers spinning at 100 % CPU and the GPU idle, past pytest-timeout: `jit_tests` (10 ids, 23 min) and `math_tests` (46 min); both interrupted and rerun with creation_tests and testing_tests on the head and then the baseline tree, same command. The baseline's `jit_tests` stalled the same way on its rerun (9 workers spinning, interrupted after 122 passed) while the head's rerun passed, so the stall is this host's intermittent multi-process hang (as in the 2026-12-05 records), not the change; jit tests that stalled pass alone in 10 s on both trees. The 23-target tail ran in a second pass after the driver hit its time limit in `ndimage_tests` (whose rerun passed, 152 s). Merged per id, worst outcome:
+
+| tree | ids | passed | failed | error | skipped | xfail |
+|---|---|---|---|---|---|---|
+| release 0847f0d1b (gfx942 validation 2026-12-08, other host) | 108618 | 96060 | 204 | 1 | 7612 | 4741 |
+| release 73aa9ce0d (this run) | 108618 | 96073 | 207 | 1 | 7596 | 4741 |
+
+- Failures by target: interpolate 141, sparse 40, special 9, linalg 4, core 2, binary 1, cuda 1, random 1, math 1 (`TestUfuncSlow::test_casting_dtype_unsafe_ignore_warnings`, the known cold-cache 600 s timeout), testing 7, plus the `TestCubHistogram` collection error. Against the record: sorting 0 (was 2, OOM-dependent), math 1 (was 2), testing 7 (was 1).
+- **No new failure**: all 200 failing ids of the nine other targets fail on the baseline tree here too (rerun by id, `-n 6`); the rerun targets on the baseline: creation 0 failed, math the same single timeout, testing the same 7 (`TestPackageRequirements::test_installed` and 6 `test_parameterize_pytest_impl`, whose nested pytester sessions hit `INTERNALERROR` importing hypothesis: this venv's test environment).
+
+### Forced probe failure, test slice (`ulimit -c 0`)
+
+`tests/cupy_tests` `core_tests/test_raw.py core_tests/test_elementwise.py core_tests/test_reduction.py core_tests/test_userkernel.py math_tests/test_sumprod.py core_tests/test_ndarray_reduction.py -m "not slow"`, same environment, `-n 12`. The probe is forced to fail by a plugin outside the tree (`-p r6_noprobe`, `agent_space/r6/plug/r6_noprobe.py`: `cupy._environment._hipcc_include_probe = lambda: None`), so nothing uncommitted sits in the fork:
+
+| probe | passed | skipped | failed |
+|---|---|---|---|
+| works | 1302 | 222 | 0 |
+| forced to fail | 1176 | 348 | 0 |
+
+Same 1524 ids; the only outcome changes are 112 `TestCubReduction[...block...]` (`CUB block reductions need hipcc and a system C++ compiler`) and 14 `TestRaw[NVCC (no-jitify)]` (`hipcc needs a system C++ compiler`), passed then skipped. Every hiprtc test passes with the fallback options. `test_load_hsaco` passes here because GCC and devel are present; on a real no-compiler system its fixture's own `hipcc --genco` would fail (outside CuPy's compile path, as recorded for the no-devel case), and it is not skipped, per the dispatch's scope.
+
+### For the primary's container rerun
+
+Rebuild the release wheels at `73aa9ce0d`; rerun the minimal AlmaLinux 8.10 and Ubuntu 22.04 containers, also once with `rocm[devel]` added and no gcc (the combination that broke the primary's flags), and once with no python3 if the image allows it.
+
+## Lesson for cuda-to-rocm: hiprtc on a system with no C++ compiler
+
+For `libraries.md` (runtime compilation). With the ROCm Python packages and no GCC installation, clang finds no libstdc++ and falls back to libc++ but searches it after its builtin headers and `/usr/include`, so `<cstddef>` stops on clang's `stddef.h`. Passing `-stdlib=libc++` to hiprtc puts the ROCm LLVM's own libc++ in the right place, and comgr supplies its `__config_site`; `-nostdinc++ -I<libc++ dir>` works only when that directory belongs to the LLVM comgr runs from (it breaks once a second ROCm tree, such as the development package, is the root you look up). libc++'s `<cassert>` still needs a C library `assert.h`: a three-line header expanding to HIP's device `__assert_fail` is enough. Kernels can then use the C++ library headers but not C library ones (`<cmath>`, `<cstdlib>`), as under NVRTC. hipcc itself still needs the system headers.
+
+## Lesson for cuda-to-rocm: TheRock's hipcc needs python3 to find the GPU
+
+For `linux-host-setup.md` or `diagnosis.md`. The `hipcc` of the ROCm Python packages detects the GPU through `rocm_agent_enumerator`, a `python3` script; with no `python3` on PATH it silently compiles for gfx906, and the code object fails to load with `hipErrorInvalidImage`. Pass `--offload-arch=<gcnArchName>` of the current device whenever a program runs hipcc at run time.
