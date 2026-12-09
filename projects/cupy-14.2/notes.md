@@ -1279,9 +1279,9 @@ The 53 targets one at a time, `agent_space/r7/suite.sh` (the 2026-12-08 validato
 - Other differences, all environment: `TestSOSFreqz::test_sos_freqz_against_mp` skipped (`requires: mpmath`, not in this venv), and four `test_sparse_int64_indices` cases swap between passed and the memory-dependent skip.
 - **No new failure.**
 
-## Lesson for cuda-to-rocm: libc++ under hiprtc needs C++20 for std::tuple in device code
+## Lesson for cuda-to-rocm: device code that assigns a std::tuple needs C++20 in clang HIP
 
-For `libraries.md` (runtime compilation), next to the no-compiler hiprtc lesson. When hiprtc compiles against the ROCm LLVM's libc++ (`-stdlib=libc++`, the no-GCC case), device code that assigns a `std::tuple` fails in C++17 with `no viable overloaded '='` / `call to __host__ function from __global__ function`: clang treats constexpr functions as host-device, and libc++ marks `tuple::operator=` constexpr only from C++20. Compile those kernels as C++20. libc++'s `<tuple>` also does not provide `std::pair` or `std::make_pair` (libstdc++'s does through its own includes), so include `<utility>` explicitly. Code that worked with hipcc and libstdc++ can hit both the first time it is compiled with hiprtc.
+For `libraries.md` (runtime compilation), next to the no-compiler hiprtc lesson. In clang's HIP mode, device code that assigns a `std::tuple` fails in C++17 with `no viable overloaded '='` / `call to __host__ function from __global__ function`, with libstdc++ and libc++ alike and under hipcc as well as hiprtc: clang treats constexpr functions as host-device, and both libraries make `tuple::operator=` constexpr only from C++20. Compile those kernels as C++20. Separately, libc++'s `<tuple>` does not provide `std::pair` or `std::make_pair` (libstdc++'s does through its own includes), so code compiled against libc++ (hiprtc with `-stdlib=libc++`, the no-GCC case) must include `<utility>` explicitly. Code that worked because it used a host-device tuple (thrust/rocThrust, libcu++) hits the first point when it is switched to `std::tuple`. (Reworded 2026-12-09 after the round-7 review measured the tuple failure with hipcc and libstdc++ too.)
 
 ## Review 2026-12-09, round 7 (linux-gfx1100, reviewer)
 
