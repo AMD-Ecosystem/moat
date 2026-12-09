@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-v0.19",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-09T03:57:32Z",
+  "updated_at": "2026-12-09T03:59:34Z",
   "head_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
   "depends_on": [],
   "waivers": {},
@@ -109,6 +109,29 @@
       },
       "last_agent": "validator",
       "state": "validation-failed"
+    },
+    "linux-gfx90a": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-09T03:59:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer"
     }
   },
   "delivery": {
@@ -164,5 +187,9 @@
     "at": "2026-12-09T03:57:32Z"
   },
   "reviewed_sha": "5a276813175cb52d9edd587477de210bf6c004de",
-  "porting": null
+  "porting": {
+    "arch": "linux-gfx90a",
+    "since": "2026-12-09T03:59:34Z",
+    "holder": "fa285706dd75"
+  }
 }
