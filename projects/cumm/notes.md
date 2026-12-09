@@ -1848,10 +1848,10 @@ Test: new `test/test_cublaslt.py` (separately built class with `add_libraries("c
 
 ### What spconv must change to drop its filters
 
-1. `spconv/build.py`: delete `cus = [c for c in cus if not isinstance(c, SimpleExternalSpconvMatmul)]` and its comment under `if CUMM_HIP_BUILD:` (keep `get_hip_build_kwargs()` and `std="c++17"`). No change to `SimpleExternalSpconvMatmul` itself: `add_libraries("cublasLt")` and its `CUDART_VERSION` branches work with cumm bcc98fd.
+1. `spconv/build.py`: delete `cus = [c for c in cus if not isinstance(c, SimpleExternalSpconvMatmul)]` and its comment under `if CUMM_HIP_BUILD:` (keep `get_hip_build_kwargs()` and `std="c++17"`). In `SimpleExternalSpconvMatmul` (`spconv/csrc/sparse/convops.py`), link hipBLASLt by name on ROCm: `self.build_meta.add_libraries("hipblaslt" if CUMM_HIP_BUILD else "cublasLt")` (Jeff's Decision 10, 2026-12-08: cumm ships no `libcublasLt.so`; corrected in place 2026-12-09, after 6e71d50 removed bcc98fd's linker script). The rest of the class, its `cublasLt.h` include and its `CUDART_VERSION` branches, needs no change.
 2. `spconv/core.py`: add `"s8,s8,s8,s32,f16"` to the `IMPLGEMM_SIMT_INT8_PARAMS` dtype list and drop the comment that says it is left out.
-3. Depend on cumm at bcc98fd or later (`depends_on` stays `cumm`; the wheel's `cumm-rocm102>=0.8.2` does not express the head).
-4. Not covered by this round, for spconv's own round: `spconv/gencode/__main__.py` also drops the class on ROCm (libspconv). pccm's CMake export writes `target_link_libraries(<lib> PRIVATE ... cublasLt ...)` without library directories, so libspconv's HIP CMake fragment would need `<cumm include>/tensorview/hip/link` and the ROCm lib directory as link directories (or link `hipblaslt` itself) before that filter can go; and the example program's Native branch then needs a run. spconv's owed surface items `lib:hipblaslt-matmul`, `descriptors:int8-simtdp4a`, `example:main` stay spconv's to close with GPU evidence.
+3. Depend on cumm at 6e71d50 or later (the mappings are from bcc98fd; 6e71d50 removed the linker script, so the `hipblaslt` name in step 1 is required). `depends_on` stays `cumm`; the wheel's `cumm-rocm102>=0.8.2` does not express the head.
+4. Not covered by this round, for spconv's own round: `spconv/gencode/__main__.py` also drops the class on ROCm (libspconv). pccm's CMake export writes `target_link_libraries(<lib> PRIVATE ... cublasLt ...)` without library directories, so libspconv's HIP CMake fragment would need `<cumm include>/tensorview/hip/link` and the ROCm lib directory as link directories (or link `hipblaslt` itself) before that filter can go; and the example program's Native branch then needs a run. spconv's owed surface items `lib:hipblaslt-matmul`, `descriptors:int8-simtdp4a`, `example:main` stay spconv's to close with GPU evidence. **Ruled 2026-12-08 (Jeff Daily, Decision 11): libspconv's CMake link path belongs to spconv's round, not cumm's.** With no linker script in cumm, that fragment links `hipblaslt` by name too.
 
 ### Final measurements at bcc98fd (gfx90a)
 
@@ -1944,3 +1944,37 @@ Checks: `jargon.py --port cumm` clean; `prose.py` clean on both messages; titles
 ## Records 2026-12-08: round 8 reopened for Jeff's Decisions 10 and 11 (no review held)
 
 Jeff ruled: no `libcublasLt.so` linker script in the ROCm wheel (spconv links `hipblaslt` by name on ROCm, Decision 10), and libspconv's CMake link path belongs to spconv's next round, not cumm (Decision 11). `ported -> reviewing -> changes-requested` recorded only to reach `porting` for the Decision 10 commit.
+
+## Porter round 8, part 5 -- 2026-12-09, linux-gfx90a: no libcublasLt.so in the wheel (6e71d50)
+
+After the third "round 8 reopened" records commit, `set-state cumm linux-gfx90a porting` (lock 2026-12-09T00:00:28Z). Jeff Daily's rulings of 2026-12-08 on part 3's two questions:
+- **Decision 10:** do not ship a file named `libcublasLt.so` in the ROCm wheel. Remove bcc98fd's `hip/link/` linker script and the `CUDALibs` line, keep the `cublasLt.h` name mappings, and link hipBLASLt by name on HIP (cumm's `test_cublaslt.py` here; spconv in its own round).
+- **Decision 11:** libspconv's CMake link path goes to spconv's round. Both are recorded in "What spconv must change to drop its filters" above (corrected in place).
+
+Fork `moat-port` 33d8200 -> **6e71d50**, 1 commit on top (no history rewrite), plain push, `advance-head cumm 6e71d5047a1d79836fdb29f1df40a3b2b27a5374`.
+
+| sha | title |
+|---|---|
+| 6e71d50 | [ROCm] Link hipBLASLt by name instead of a libcublasLt.so script |
+
+Change: `git rm include/tensorview/hip/link/libcublasLt.so`; `cumm/common.py` loses `TENSORVIEW_HIP_LINK_PATH` and the `libpaths.append` line in `CUDALibs` (against 887a68f, `cumm/common.py` now differs only by 8186e72's probe); `test/test_cublaslt.py` uses `add_libraries("hipblaslt" if CUMM_HIP_BUILD else "cublasLt")` and a docstring without "the cublasLt library name". `cublasLt.h` unchanged.
+
+Evidence (gfx90a, empty `AMD_COMGR_CACHE_DIR` each):
+- **`test_cublaslt.py`:** after `rm -rf test/build/test_cublaslt`, **12 passed**. The module's `build.ninja` links `-lamdhip64 -lhipblaslt`, and it is NEEDED `libhipblaslt.so.1`.
+- **Full suite** (clean build, eight test files): **65 passed, 4 skipped** (AmdWmma x4) in 229.05 s, 70 cache entries. The suite ran on the staged change; the commit message carries the figures.
+- **Wheel** (clean clone at 6e71d50): `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl`, 1723618 bytes, sha256 50ddbb5bc5a1d554da3455a51aa4bfe8bbf613b923ad753b43d509316dbf829c, 253 files. It holds 0 `libcublasLt*` files and 0 `hip/link` entries; `cumm/include/tensorview/hip/shim/cublasLt.h` is present; `Requires-Dist: rocm[libraries]==10.2.*`.
+- **Runtime-only venv:** `$FLEET_VENV/rtvenv2` (made by part 4's install-alone proof), wheel force-reinstalled. It has no `libcublasLt*` under `cumm/`. Run under `env -i` with tests copied out and a new empty cache: the runtime-compilation set (`test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc test_gemm.py::test_hip_smem_limit test_conv.py::test_hip_smem_limit cutest_nvrtc_std.py`) gives **15 passed, 2 skipped** (AmdWmma) in 104.27 s, 64 cache entries.
+- **Scratch spconv** (own job directory, part 3's copy plus step 1's line in `SimpleExternalSpconvMatmul`, nothing committed): relinked against cumm 6e71d50 in one ninja step, with `-lamdhip64 -lhipblaslt -lhiprtc` and no `-lcublasLt`. `core_cc` is NEEDED `libhipblaslt.so.1`. Loaded: `SimpleExternalSpconvMatmul` present, 276 conv descriptors, 8 `SimtDP4A_s8s8s8s32f16`.
+
+Checks: `jargon.py --port cumm` clean; `prose.py` clean; title 64 characters, `[ROCm]`; AI disclosure; no trailers; ASCII; `git status --porcelain --untracked-files=no` empty at 6e71d50.
+
+### What the review must check
+
+- 62a777d..6e71d50 as a whole: bcc98fd plus 6e71d50 leave the `cublasLt.h` mappings and `test_cublaslt.py` (linking `hipblaslt` on HIP, `cublasLt` on CUDA), and no linker script or extra library path. Review bcc98fd's linker-script paragraph as superseded; its commit message describes the script, so it goes on the squash list (it is history now).
+- Part 4's items stand (8186e72, 33d8200).
+- Still open for Jeff: the `-Werror` + upstream `float8.h` finding (part 4).
+- PR-body squash list additions: bcc98fd's message describes the removed linker script; 33d8200's message needs its figures.
+
+### CUDA-side changes in 33d8200..6e71d50 (for the nvcc check on the mi355 host)
+
+None in cumm proper: the removed file and the removed `CUDALibs` line were HIP-only. `test/test_cublaslt.py` on CUDA still links `cublasLt` (the expression picks it when `CUMM_HIP_BUILD` is False). Worth compiling and running there, as part 3 listed.
