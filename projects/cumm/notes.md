@@ -2072,13 +2072,14 @@ Fork `moat-port` 3d37de3 -> 5d42823: 10 commits on top, no rewrite. 16 files cha
    - Any other root (classic layout via `ROCM_PATH`/`HIP_PATH`, `/opt/rocm`) gives the pre-33d8200 requirement list; the wheel name still follows the root's version.
    - Measured: metadata matrix of 8 cases before/after; the README's editable source install from a classic 7.2-labelled root fails before (`No matching distribution found for rocm==7.2.*`) and installs after; classic-root wheels (10.2 and 7.2 labels) have no ROCm requirement; the pip SDK wheel keeps `rocm[libraries]==10.2.*`, installs alone with the 10.2 runtime and passes the 15-test runtime set with an empty cache; full suite 65 passed, 4 skipped.
    - Not reproduced: an isolated build where `/opt/rocm` exists (this host has none and `/opt` is shared); same code path as the classic-root cases.
-   - Is the directory-name test the right identification, against comparing with `rocm_sdk path --root`?
+   - Is the directory-name test the right identification, against comparing with `rocm_sdk path --root`? Answered by "Review 2026-12-09, round 9": keep the directory-name test.
 10. **Records.** `surface.json` (`generator:launch-smem`, `test:cutest_nvrtc_std` covered; `test:math` scoped out; `platform:windows` owed), review question 1 answered, Decisions 10/11 and the spconv change list.
 
 ### Open for Jeff after this round
 
 - The CUDA compile failure of `test_tensorview_gpu.py::test_half_to_int8_host_and_device` ("CUDA 12.8 compile check at 83faea2"): options (a) widen 2bfa685's host converter to every non-RTC host pass, or (b) make the test's host part HIP-only. Not touched in round 9; Jeff rules.
 - The 64 KiB filter's list-construction cost (item 2 above); the review of 2026-12-09 recommends keeping the exact filter.
+- A stale `cumm/rocm_prebuilt.txt` in the source tree (left by a `CUMM_DISABLE_JIT=1` editable install) overrides the build root in later setup.py runs, and since 5d42823 also drops the pip SDK requirement ("Review 2026-12-09, round 9"). Pre-existing; Jeff rules whether a porter round fixes it.
 - `cumm-hiprtc-comgr-release-unchecked`: ruled defer by Jeff Daily (recorded 2026-12-09 with `deferred.py decide`).
 - gfx1251 (`cumm-wmma-gfx1251`): ruled defer by Jeff Daily (recorded 2026-12-09). The upstream dense-iterator defects: filed by Jeff Daily as https://github.com/FindDefinition/cumm/issues/37.
 
@@ -2220,7 +2221,7 @@ Environment: copied, not moved, from the mi200-20261208-164152-review8-cumm-prom
 
 ### Change (5d42823, `[ROCm] Require the ROCm runtime only in wheels built with the pip SDK`)
 
-- `cumm/constants.py`: new `CUMM_ROCM_FROM_PIP_SDK`, default False; in the build branch it is `CUMM_ROCM_PATH.name == "_rocm_sdk_devel"` (`_find_rocm_root` returns a resolved path, so `ROCM_PATH`/`HIP_PATH` at a pip SDK root, or a symlink to one, counts). The prebuilt-wheel branch never sets it (setup.py does not run there).
+- `cumm/constants.py`: new `CUMM_ROCM_FROM_PIP_SDK`, default False; in the build branch it is `CUMM_ROCM_PATH.name == "_rocm_sdk_devel"` (`_find_rocm_root` returns a resolved path, so `ROCM_PATH`/`HIP_PATH` at a pip SDK root, or a symlink to one, counts). The prebuilt-wheel branch never sets it (setup.py does not run there). (Corrected by "Review 2026-12-09, round 9": setup.py does reach the prebuilt branch when a `cumm/rocm_prebuilt.txt` sits in the source tree, which a `CUMM_DISABLE_JIT=1` editable install leaves; the flag is then False.)
 - `setup.py`: reads it and appends `rocm[libraries]=={}.{}.*` only when `CUMM_HIP_BUILD and CUMM_ROCM_FROM_PIP_SDK`. Wheel name unchanged (`-rocm<major><minor>` from the root used).
 - README: "...and a wheel built with the ROCm SDK installed from pip requires those of its ROCm release (`cumm-rocm102` requires `rocm[libraries]==10.2.*`), so installing it from the package index of that release brings them (a wheel built from any other ROCm installation requires no ROCm package); ...".
 - Identification by directory name rather than by comparing with `rocm_sdk path --root`, so a pip SDK root of another environment named by `ROCM_PATH` (the image's 10.1) is also recognized; its `rocm[libraries]==10.1.*` exists on the index.
@@ -2260,3 +2261,52 @@ This host has no system ROCm (no `/opt/rocm`; `find / -name rocm_version.h -path
 ### CUDA-side changes in 83faea2..5d42823 (for the nvcc check)
 
 - `cumm/constants.py`: one module-level flag, set only in the ROCm-root branch (unreachable when nvcc is found or `CUMM_CUDA_VERSION` selects CUDA). `setup.py`: the `rocm[libraries]` append now also needs the flag; a CUDA wheel's `Requires-Dist` must stay equal to 83faea2's (no `rocm[libraries]`). README text only. No C++ or header change.
+
+## Review 2026-12-09, round 9 (linux-gfx90a, fleet job, headless): 83faea2..5d42823
+
+Reviewer role, ordered by Jeff Daily. Host MI250X (`gfx90a:sramecc+:xnack-`), `HIP_VISIBLE_DEVICES=2`, `ulimit -c 0`, `timeout` around every GPU run. Lock taken from `ported`. Fork cloned fresh at 5d42823 (= `origin/moat-port`, push URL disabled, `protect-fork cumm` run). Environment: the SDK trees, `rocm_sdk*` packages and dist-infos, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, lark 1.3.1, portalocker 4.4.2, termcolor 3.4.0 copied (`cp -a`, not moved) from the mi200-20261208-170706-fix9-cumm-prompt job venv into `$FLEET_VENV` (its lark 0.12.0 and lark-stubs moved aside first), copied `__pycache__` deleted, 26 ROCm console scripts copied and re-shebanged; `rocm-sdk version` 10.2.0, `rocm-sdk test` OK (27 tests, 34.4 s). The fix9 job's classic-root fixtures link into that job's venv, so they were rebuilt here against this job's SDK (`agent_space/rocm-classic`, `rocm-classic72`, same layout). Reviewed with the pr-review skill; one independent child agent fact-checked every conclusion below.
+
+**Verdict: review-passed. No finding in code, tests, docs or an unpushed message.** 5d42823 fixes finding 1 of "Review 2026-12-09" as asked: the `rocm[libraries]` requirement is added only for a build whose resolved ROCm root is the pip SDK's `_rocm_sdk_devel`. The round-8 conclusions for 3d37de3..83faea2 still hold: 83faea2 is an ancestor of 5d42823 (no rewrite) and 5d42823 changes only `README.md`, `cumm/constants.py`, `setup.py` (+6/-2); 3d37de3..5d42823 is 16 files, +555/-35.
+
+### Records corrected in place (no verdict impact)
+
+- Porter round 9, "Change": "The prebuilt-wheel branch never sets it (setup.py does not run there)" is not true for a source tree holding a stale `cumm/rocm_prebuilt.txt` (below); annotated.
+- Consolidated item 9's question answered; the stale marker added to "Open for Jeff after this round".
+
+### Pip SDK detection: directory name versus `rocm_sdk path --root` (recommendation: keep the name test)
+
+- The name is rocm_sdk's own formula: `rocm_sdk/_dist_info.py:177` builds the devel root as `"_" + "rocm-sdk-devel".replace("-", "_") + PY_PACKAGE_SUFFIX_NONCE`, and `get_devel_root()` (what `rocm-sdk path --root` prints) returns `site-packages/<that name>`. The nonce is `''` in every published release read: the `rocm` sdists 7.12.0 and 7.13.0 (https://repo.amd.com/rocm/whl/gfx90a/) and 10.0.0, 10.1.0, 10.2.0 (https://stable.repo.amd.com/rocm/whl-next/), so the root is `_rocm_sdk_devel` in all of them. The nonce is fixed per sdist, so Windows gets the same name. (`_devel.py`'s docstring mentioning `_rocm_sdk_devel_linux_x86_64` is stale text; the code does not produce it.)
+- The comparison would lose two real cases the name test gets right:
+  - An isolated build (`pip install -e .`, build isolation on) with `ROCM_PATH` at the pip SDK: `rocm_sdk` is not importable in the build environment, so there is nothing to compare with. Measured (`pip install --dry-run --no-deps --report r.json -e .` in a clean 5d42823 clone): `ROCM_PATH`=pip SDK gives `cumm-rocm102` with `rocm[libraries]==10.2.*`; no `ROCM_PATH` gives `cumm` (CPU-only, pre-existing: no `rocm_sdk` in isolation and no `/opt/rocm` here); `ROCM_PATH`=rocm-classic72 gives `cumm-rocm72`, no requirement (child agent).
+  - `ROCM_PATH` at another environment's pip SDK (the image's 10.1): the name test gives `rocm[libraries]==10.1.*`, which exists on whl-next; the comparison with this venv's 10.2 root would drop it.
+- The only input where the comparison is right and the name test wrong is a non-pip tree whose resolved directory is literally named `_rocm_sdk_devel`; a symlink with that name to a classic root resolves to the real name and correctly gets no requirement (child agent). A future release with a non-empty nonce would make the name test miss, and the result is the safe pre-33d8200 state (no requirement), not an install failure.
+
+### Checks run (evidence, not findings)
+
+- **Metadata matrix** (`python setup.py -q egg_info`, clean `--no-local` clones at 83faea2 and 5d42823, `ROCM_PATH`/`HIP_PATH` unset unless named; `agent_space/md/run.sh`):
+
+  | build root | before (83faea2) | after (5d42823) |
+  |---|---|---|
+  | pip SDK, found by `rocm_sdk` | `cumm-rocm102`, `rocm[libraries]==10.2.*` | same |
+  | `ROCM_PATH` = pip SDK root | `cumm-rocm102`, `==10.2.*` | same |
+  | `HIP_PATH` = pip SDK root | `cumm-rocm102`, `==10.2.*` | same |
+  | `ROCM_PATH` = symlink to the pip SDK root | `cumm-rocm102`, `==10.2.*` | same |
+  | `ROCM_PATH` = image's 10.1 pip root | `cumm-rocm101`, `==10.1.*` | same |
+  | `ROCM_PATH` = rocm-classic (10.2) | `cumm-rocm102`, `==10.2.*` | `cumm-rocm102`, none |
+  | `ROCM_PATH` = rocm-classic72 | `cumm-rocm72`, `==7.2.*` | `cumm-rocm72`, none |
+  | `HIP_PATH` = rocm-classic72 | `cumm-rocm72`, `==7.2.*` | `cumm-rocm72`, none |
+  | `CUMM_ROCM=0` | `cumm`, none | same |
+
+  The child agent's own matrix agrees and adds: trailing slash and `SDK/../_rocm_sdk_devel` (requirement kept), `ROCM_PATH=/nonexistent` (falls through to the SDK, kept), `CUMM_ROCM=1` with rocm-classic72 (none), `CUMM_CUDA_VERSION=` (`cumm`, none), `CUMM_CUDA_VERSION=12.8` (the existing ValueError), a pip SDK root without a version header (the existing ValueError before line 64). CUDA and CPU-only requirement lists unchanged.
+- **Pip SDK wheel** (clean clone at 5d42823, `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx90a python -m pip wheel . --no-build-isolation --no-deps`): `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl`, 1723725 bytes, sha256 adaf32a2a877ab5f8fb2f37094d55299fdc950f2eef1b5881d9a261fbb3da4ec, 253 files, `rocm_prebuilt.txt` gfx90a / 10.2, `Requires-Dist` the six of a CUDA build plus `rocm[libraries]==10.2.*`; the only `cublasLt` name is `include/tensorview/hip/shim/cublasLt.h`.
+- **Installed alone in a fresh venv**: `$FLEET_VENV/rtvenv` (`/usr/bin/python3.11 -m venv`), `env -i`, one `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple <wheel> pytest` -> rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0 (no devel: `rocm-sdk path --root` fails "rocm_sdk_devel module ... is not installed"), pccm 0.4.16, ccimport 0.4.4, numpy 2.4.6, pybind11 3.1.0, sympy 1.14.0, pytest 9.2.0. Probe: `cumm.__file__` in the rtvenv, `CUMM_ROCM_PATH` None, (10, 2), ['gfx90a'], `CUMM_ROCM_FROM_PIP_SDK` False. Tests copied out (`__pycache__` removed), new empty `AMD_COMGR_CACHE_DIR`: `pytest -v -rs -p no:cacheprovider test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc test_gemm.py::test_hip_smem_limit test_conv.py::test_hip_smem_limit cutest_nvrtc_std.py` -> **15 passed, 2 skipped** (AmdWmma) in 104.00 s, 64 cache entries.
+- **Full suite** (editable install of the fork clone, `rm -rf cumm/build test/build cumm/core_cc*.so`, all `__pycache__` removed, empty cache): `CUMM_HIP_ARCH_LIST=gfx90a timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py` -> **65 passed, 4 skipped** (AmdWmma x4) in 230.69 s, 70 cache entries. `git status --porcelain --untracked-files=no` empty at 5d42823 afterwards.
+- **Commit and docs:** 5d42823's message and the new README sentence checked statement by statement (child agent): "as before the previous change" holds (`git show 33d8200^:setup.py` has no `rocm[` line), the quoted pip error is pip's exact text, whl-next lists only 10.0.0/10.1.0/10.2.0. Title 69 characters with `[ROCm]` (HIP-only change), AI disclosure, no trailers, ASCII; `jargon.py --port cumm` clean. "The previous change" wording is covered by the existing squash-list item (33d8200 and 5d42823 become one account).
+
+### Stale `cumm/rocm_prebuilt.txt` in a source tree (pre-existing; for Jeff, not a round-9 finding)
+
+- A `CUMM_DISABLE_JIT=1` editable install builds in place (setuptools sets `inplace=True` for editable builds), so setup.py's header callback writes `cumm/rocm_prebuilt.txt` into the source tree (untracked, not gitignored); the child agent reproduced it with `build_editable` (27 s). Every later setup.py run in that tree takes `constants.py`'s prebuilt branch, which never sets `CUMM_ROCM_FROM_PIP_SDK`.
+- Reproduced here with the marker written by hand (`gfx90a` / `10.2`): before 5d42823 every root gives `cumm-rocm102` with `rocm[libraries]==10.2.*`, including rocm-classic72 and `CUMM_ROCM=0` (already wrong: the marker overrides the root and `CUMM_ROCM=0`); after, every root gives `cumm-rocm102` with no requirement, so a real pip SDK rebuild now also loses it.
+- Not a finding for this round: the marker overriding the build root predates round 8, the README's ROCm paths (JIT editable install; `bdist_wheel`, which writes the marker under `build/lib`) never create it, and the new result is the no-requirement state the README promises for non-pip roots. Question for Jeff below.
+
+Not checked: an isolated build where `/opt/rocm` exists (no `/opt/rocm` on this host; `/opt` is shared), Windows, CUDA (no C++ change in the delta; the CUDA wheel's requirement list is unaffected by reading, `CUMM_HIP_BUILD` False there).
