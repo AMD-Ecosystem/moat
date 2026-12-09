@@ -81,6 +81,12 @@ class HardWrapped(unittest.TestCase):
         text = f'<details open class="{"x" * 70}">\nBody text.\n'
         self.assertEqual(prose.hard_wrapped(text), [])
 
+    def test_a_bare_quote_marker_separates_quoted_paragraphs(self):
+        text = f"> - {LONG}\n>\n> Next quoted paragraph.\n"
+        self.assertEqual(prose.hard_wrapped(text), [])
+        self.assertEqual([n for n, _ in prose.hard_wrapped(f"> {LONG}\nand continues.\n")],
+                         [2])
+
     def test_a_less_than_sign_in_prose_is_not_a_tag(self):
         self.assertEqual([n for n, _ in prose.hard_wrapped(f"{LONG}\n< 5 ms per frame.\n")],
                          [2])
