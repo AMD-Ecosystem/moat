@@ -8,8 +8,8 @@
   "ext_type": "python-torch",
   "stage": "porting",
   "adopted_at": "2026-11-06T03:22:49Z",
-  "updated_at": "2026-12-09T01:03:23Z",
-  "head_sha": "ce77a440870d28f7d75737509b8e7e7d4a83ff61",
+  "updated_at": "2026-12-09T01:03:36Z",
+  "head_sha": "bc24d33f2327389e251b59b3d5879fbe7b7055e9",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -125,5 +125,13 @@
     "arch": "linux-gfx942",
     "since": "2026-12-09T01:03:23Z",
     "holder": "4f6d3874f829"
+  },
+  "fork_branch": "rocm",
+  "fork_branch_ruling": {
+    "branch": "rocm",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-09T01:03:36Z",
+    "reason": "Jeff Daily's ruling of 2026-12-08: the ROCm PR comes from a clean branch rocm cut on modernize-torch (d6993c4) holding only the ROCm changes, without the ONNX/MIGraphX route; moat-port carries copies of the modernize commits and would duplicate the modernize PR."
   }
 }

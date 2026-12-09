@@ -488,16 +488,12 @@
       "evidence": "train.py --use_lora --only_optimize_lora --lora_reinit (gradient init: estimate_gradient, svd_lowrank on .cuda() grads) runs and converges on GPU"
     },
     {
-      "id": "python:onnx-gpu-export",
-      "evidence": "export_onnx_gpu.py offline and --streaming pass the script's own torch-vs-onnxruntime check on MIGraphXExecutionProvider; recognize_onnx_gpu.py MIGraphX == CPU provider (fork ff6185b). --fp16 blocked by onnxmltools/onnx version rot (not ROCm)"
-    },
-    {
       "id": "test:pytest-suite",
       "evidence": "official torch 2.8.0+rocm6.4: 78 passed, 1 failed (test_init_model: upstream sensevoice tokenizer gap, same on CPU)"
     },
     {
       "id": "docs:rocm-install",
-      "evidence": "README AMD GPU (ROCm) section, docs/python_package.md, runtime/libtorch README and README_CN, runtime/gpu NVIDIA-only note (fork 15c6342, ff6185b, 110f06c)"
+      "evidence": "README AMD GPU (ROCm) section on TheRock ROCm 10.2 wheels (torch 2.15.0, torchaudio 2.11.1), docs/python_package.md, runtime/libtorch README and README_CN (LIBTORCH_PATH with the wheel's torch directory, rocm[devel], LD_LIBRARY_PATH), runtime/gpu not-yet-supported note (fork rocm 74f8acc, bc24d33); install route run verbatim, Porter round 10"
     },
     {
       "id": "executable:decoder_main",
@@ -673,7 +669,7 @@
     },
     {
       "id": "python:transducer-torchaudio-rnnt",
-      "evidence": "Jeff Daily's ruling of 2026-12-02 (Q1 a) brings it back for the ROCm 10.2 stack. torchaudio 2.11.1+rocm10.2.0 has HIP kernels (libtorchaudio.so, torchaudio_prefixctc.so: NEEDED libamdhip64, .hip_fatbin); rnnt_loss cuda 56.539787 vs cpu 56.539791, forced_align cuda == cpu. examples/aishell/rnnt/conf/conformer_rnnt.yaml (enable_k2 default false) trained on the MI300X, torch 2.15.0+rocm10.2.0, toy set, 20 epochs: cv_loss 34.51 -> 0.27, acc 0.958, rc 0; trained-model loss cpu 0.290593 vs cuda 0.290652. README (ce77a44) says the default loss runs on the GPU with the 10.2 wheels and keeps k2 for the ROCm 6.4 / 7.2.4 torchaudio builds, which have no GPU rnnt_loss (checked: NotImplementedError). Porter round 9 in notes. Transducer decoding (greedy/beam search) is broken upstream on every device and not part of this item."
+      "evidence": "Jeff Daily's ruling of 2026-12-02 (Q1 a) brings it back for the ROCm 10.2 stack. torchaudio 2.11.1+rocm10.2.0 has HIP kernels (libtorchaudio.so, torchaudio_prefixctc.so: NEEDED libamdhip64, .hip_fatbin); rnnt_loss cuda 56.539787 vs cpu 56.539791, forced_align cuda == cpu. examples/aishell/rnnt/conf/conformer_rnnt.yaml (enable_k2 default false) trained on the MI300X, torch 2.15.0+rocm10.2.0, toy set, 20 epochs: cv_loss 34.51 -> 0.27, acc 0.958, rc 0; trained-model loss cpu 0.290593 vs cuda 0.290652. README (ce77a44) says the default loss runs on the GPU with the 10.2 wheels and keeps k2 for the ROCm 6.4 / 7.2.4 torchaudio builds, which have no GPU rnnt_loss (checked: NotImplementedError). Porter round 9 in notes. Transducer decoding (greedy/beam search) is broken upstream on every device and not part of this item. [2026-12-09, fork rocm bc24d33: the README now says only that transducer models train on the GPU with the default loss; the k2 and ROCm 6.4 / 7.2.4 sentences are gone with the TheRock-only ruling of 2026-12-08. Re-run in Porter round 10: cv_loss 34.91 -> 0.18, acc 0.96.]"
     }
   ],
   "scoped_out": [
@@ -760,6 +756,10 @@
     {
       "id": "option:CXX11_ABI",
       "reason": "only selects which upstream LibTorch zip is downloaded; a ROCm build passes Torch_DIR and takes that LibTorch's own ABI flags; unchanged by the port"
+    },
+    {
+      "id": "python:onnx-gpu-export",
+      "reason": "Jeff Daily's ruling of 2026-12-08: the ONNX route is dropped from the ROCm PR. The scripts need onnxruntime-migraphx, built for ROCm 7.2.4 from repo.radeon.com, and TheRock's ROCm Python wheels are the only configuration documented; the README marks export_onnx_gpu.py and recognize_onnx_gpu.py as not yet supported on AMD GPUs (fork rocm bc24d33). The earlier MIGraphX provider change and its evidence (moat-port ff6185b) are not on the rocm branch."
     }
   ],
   "owed": [],
