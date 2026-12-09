@@ -135,3 +135,4 @@
 {"kind":"session","ts":"2026-12-09T20:42:51Z","epoch":1796848971.961779,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T21:03:51Z","epoch":1796850231.783175,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T21:23:57Z","epoch":1796851437.97842,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-09T21:42:58Z","phase":"compile","seconds":453.174,"exit":0,"cmd":"bash /d/Develop/aih12w/r14/cleanrun.sh D:\\Develop\\aih12w\\r14\\build.bat"}
