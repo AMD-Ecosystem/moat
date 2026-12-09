@@ -1,0 +1,3 @@
+HIP runtime (amdhip64, hiprtc), as built for ROCm 10.2.0 by TheRock commit 9a27442c51d1857d642a0990bdd5de19a55226aa.
+Source: https://github.com/ROCm/rocm-systems/tree/43fa692e568e65a1fb84f2d1c74415b042839f10/projects/hip
+(the rocm-systems commit that TheRock pins as a submodule; projects/clr/LICENSE.md there is identical)
