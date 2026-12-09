@@ -1030,3 +1030,90 @@ Throwaway AlmaLinux 8.10 container with only /dev/kfd and /dev/dri (MI300X GPU 7
 - With nothing else installed: fails at CuPy's runtime include probe (`hipcc -nogpulib -x hip -E -v /dev/null` exits 1: the HIP compiler wrapper needs the system's standard C++ headers). The psz wheel inherits CuPy's requirement for a system C++ toolchain (cupy-14.2 notes, driver-only gate).
 - With `gcc-c++` installed: ALL PASS (pipeline parse, 3-stage round trip CR=12.62 PSNR=60.3, freed compressor and wrong-side rejections).
 The psz install docs and release notes should name the C++ toolchain requirement with CuPy's.
+
+## Validation 2026-12-08 (windows-gfx1151 -- validator, head 5a276813, verdict validation-failed)
+
+Host: Windows 11, AMD Radeon 8060S (gfx1151, wave32), the only Windows host. ROCm 10.2.0 pip SDK at `D:/Develop/mx3/sdk102venv` (`rocm[libraries,devel,device-all]==10.2.0`, `.info/version` 10.2.0, `the_rock_commit` 9a27442c51d1857d, amdclang 24.0.0), CMake 3.31.0, Ninja, MSVC 14.44 (dumpbin on PATH), Python 3.10 to 3.14 (3.10, 3.11 and 3.14 installed with winget for this run). Fork clone at `5a276813`, `third_party/lc` at `1cac09c9` (`git submodule update --init`); `git status --porcelain` clean at the end (two temporary edits to `test/src/test_hfd26_fused.cc` and an attempted one-line edit were all reverted with `git checkout`). Test data: the HF-mirror CESM/HURR/NYX files, `CUSZ_TEST_DATA`. One GPU process at a time, no loops, TMP/TEMP under `agent_space`.
+
+Result: **the Windows port builds and the GPU path works, but four defects stop this platform from `completed`**: 1 ctest case fails, 52 more cannot start without a PATH workaround, the SDK ZIP bundles no ROCm DLL, and the documented wheel command fails. Details and exact fixes below.
+
+### Build (documented command, Windows compiler selection)
+
+```bash
+# env: PATH has <SDK>/bin and MSVC HostX64/x64 (dumpbin); R=<SDK>/Lib/site-packages/_rocm_sdk_devel; L=$R/lib/llvm/bin
+cmake -S $SRC -B b1151 -G Ninja -DPSZ_BACKEND=HIP -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$R \
+  -DCMAKE_C_COMPILER=$L/amdclang.exe -DCMAKE_CXX_COMPILER=$L/amdclang++.exe -DCMAKE_HIP_COMPILER=$L/amdclang++.exe -DBUILD_TESTING=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151
+utils/timeit.sh cuSZ-0.19 compile -- cmake --build b1151 -j16     # 158/158, 0 errors, about 1 minute
+```
+
+- With no `CMAKE_HIP_ARCHITECTURES` the configure prints `gfx906` on Windows (CMake's fallback; there is no `rocm_agent_enumerator` to detect from), which the README's "targets the GPUs found on the build machine" does not say. `-DCMAKE_HIP_ARCHITECTURES=gfx1151` (or `-DPSZ_HIP_ALL_TARGETS=ON`) is needed on this OS.
+- The link step works with the plain command: the `0974ea76` fix (`-fuse-ld=lld`, `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS`) is confirmed on Windows, no `build.ninja` edit.
+
+### Tests
+
+```bash
+ctest --test-dir b1151 -j1 --timeout 600 --output-on-failure     # utils/timeit.sh test; CUSZ_TEST_DATA=D:/Develop/moat/agent_space/cusz-test-data
+```
+
+- **Defect 1 (ctest cannot start its executables)**: as built, 52 of 79 cases exit `0xc0000135` (DLL not found; `dumpbin /dependents test/l1_compact.exe` lists `portable_testutils.dll`, which sits in `portable/`, not beside the exe). With the shared libraries on Windows there is no common output directory and ctest sets no PATH. Workaround used for the run, not a fix: `PATH` prefixed with `b1151`, `b1151/codec/fzg`, `codec/hf`, `portable`, `utils`. A fix is a build-file one (`CMAKE_RUNTIME_OUTPUT_DIRECTORY`/`CMAKE_LIBRARY_OUTPUT_DIRECTORY` to one directory for WIN32, or `ENVIRONMENT PATH` on the tests).
+- With that PATH: **67 pass / 11 skip (rtm_0480, dataset not public) / 1 fail of 79** (about 1 minute; the 33 CESM/HURR/NYX data cases all passed, including HFR-PBKGO and LC, so the compress/decompress paths are correct on gfx1151). Linux gfx942 and gfx1201 pass this case.
+- **Defect 2 (`test_hfd26_fused_vs_two_kernel` FAILS)**: output `[shipped PBK LUT] FAIL: differs from build_lut`; the six decode cases after it pass. Diagnosis (temporary prints in the test, reverted): `build_lut` gives an all-zero table (`built_nonzero=0` of 6400 u4 words, the buffer memset to 0 first, `cudaGetLastError` and `cudaDeviceSynchronize` both "no error"), while the shipped `PBK25_R128_LUT_d` holds 6239 differing nonzero words; the rvbk bytes read through `pbk25_r128_rvbk_d_ptr()` are intact (7512 of 12800 nonzero). `pbk25_r128_rvbk_d_ptr()` returned `0x000001AE000267CD`, an odd address: `psz/src/book/pbk25_r128_d.cu` declares `__constant__ unsigned char PBK25_R128_BOOK_d[]` and `PBK25_R128_RVBK_d[]` with no alignment (the LUT one has `__align__(16)`), and `KCU_hfd26_build_lut` reads it as `u4`/`u2` through `reinterpret_cast`. Hypothesis (not verified: the one-line fix `__constant__ __align__(16)` on the BOOK and RVBK arrays was refused when I tried it as a throwaway, so it was not run): the misaligned dword loads return wrong values on this GPU with the Windows loader's placement of the array, so no code ever matches. The product path is not hit by this because `hf_buf.cc` hands the decoder a copy of the table from a normal allocation (all HFR-PBKGO ctest cases pass), but any consumer of the symbol address is exposed.
+- No GPU hang or crash occurred; no repeated or looped test was run.
+
+### SDK ZIP (`PSZ_HIP_BUNDLE_RUNTIME=ON`, all targets)
+
+```bash
+cmake -S $SRC -B bsdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP <compilers as above> -DCMAKE_PREFIX_PATH=$R -DPSZ_HIP_ALL_TARGETS=ON \
+  -DCMAKE_HIP_FLAGS=--offload-compress -DBUILD_TESTING=OFF -DPSZ_BUILD_EXAMPLES=OFF -DPSZ_HIP_BUNDLE_RUNTIME=ON \
+  -DCMAKE_INSTALL_PREFIX=D:/Develop/moat/agent_space/cusz19/sdkprefix -DPSZ_HIP_EXTRA_LICENSE_DIR=D:/Develop/moat/data/rocm-licenses/therock-9a27442c51d1
+cmake --build bsdk -j16            # 104/104; 22 targets (gfx1010..gfx1036, gfx1100..gfx1103, gfx1150..gfx1153, gfx1200, gfx1201, gfx908, gfx90a); about 27 minutes
+cmake --build bsdk --target package    # Package target writes cusz-0.19.1+rocm10.2.amd0-windows-x86_64.zip
+```
+
+- `cusz-0.19.1+rocm10.2.amd0-windows-x86_64.zip`: 10,045,794 bytes, sha256 `3175e28f932bf9c86a7ef37a44db23078bee0d38708b569db7194d5d2b081b35`. Contents: `bin/` = `cusz.exe` and 11 cuSZ DLLs, `lib/*.lib`, `include`, cmake files, `LICENSE`, `LICENSE-LC`, `licenses/`. The 22 targets match `dist_info.json` of the 10.2.0 SDK (no gfx942/gfx950/gfx1250 on Windows).
+- **Defect 3 (the ZIP bundles no ROCm DLL)**: `bin/` holds no `amdhip64_7.dll`, `rocm_kpack.dll` or `amd_comgr.dll`, and `cmake --install` prints no "Bundling:" line. Cause, reproduced with a small `file(GET_RUNTIME_DEPENDENCIES ... DIRECTORIES <install bin> <ROCm bin>)` script (dumpbin as the tool): the dependencies resolve to `C:\WINDOWS\system32/amdhip64_7.dll` and `C:/WINDOWS/system32/rocm_kpack.dll` (the display driver installs both; the search order puts System32 ahead of `DIRECTORIES`), and `cmake/hip-bundle-runtime.cmake` skips every dependency whose real path is not below the ROCm root (`string(FIND "${_real}" "${_rocm_real}/" _at)`, then `continue()`), so nothing is copied. Fix direction: on WIN32, resolve by file name against `${_rocm_dir}` (copy `${_rocm_dir}/<name>` when it exists there, whatever path the tool returned). That alone is still not enough, see the next point.
+- **`amd_comgr.dll` is needed and is not an import**: a copy of the extracted ZIP with `amdhip64_7.dll` and `rocm_kpack.dll` from the SDK beside `cusz.exe` fails with `GPU API failed at psz/src/cli/executor.cc:33: no ROCm-capable device is detected(100)` (rc 3); adding `amd_comgr.dll` makes it work (rc 0, same numbers). `GET_RUNTIME_DEPENDENCIES` never lists it (the HIP runtime loads it with `LoadLibrary`), so the WIN32 branch has to add it explicitly; on Linux it is a `DT_NEEDED`. `hsa-runtime`/`rocr` does not exist in the Windows SDK, so no `licenses/rocr`.
+- **What the ZIP does as built** (driver-only check): extracted into a fresh folder, `cusz.exe` runs with `PATH=C:\Windows\System32;C:\Windows` only, because the loader finds the driver's `amdhip64_7.dll` (version 10.0.3686.0, 17,382,040 bytes; the SDK's is the same file version, 17,352,192 bytes). 1M-point `sin(0.001*i)` f32 (4,000,000 bytes), `env -i`: `cusz.exe -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000` rc 0 (archive 210,712 bytes); `cusz.exe -x -i sine.f32.cusza --compare sine.f32` rc 0 -> `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, identical to every Linux run. So the archive runs on a machine with this driver but is not self-contained, which the README sentence "bin/cusz runs without a ROCm installation ... together with the ROCm runtime they load" claims it is. With the three SDK DLLs added by hand beside the exe (what a fixed script must produce) the same round trip gives the same numbers.
+- Licenses folder of the ZIP (`licenses/`): `bzip2`, `elfutils`, `hip`, `hipcub`, `libdrm`, `numactl`, `rocm_kpack`, `rocprim`, `rocthrust`, `xz`, `zlib`, `zstd`. `hip`, `rocm_kpack` and the seven Linux-sysdeps folders are the data folder's (the 10.2.0 Windows devel root has no `share/doc/hip` and no `rocm_kpack`); `hipcub`, `rocprim`, `rocthrust` are the ROCm root's header-component folders. No `NOTICES.txt` (the Windows root has none). `amd_comgr` is missing even though the SDK has `share/doc/amd_comgr` (the script copies only components it bundled, and bundled none). Passing the data folder whole puts seven folders (`bzip2`, `elfutils`, `libdrm`, `numactl`, `xz`, `zlib`, `zstd`) in the ZIP for libraries the Windows archive does not contain; the reviewer's note on this applies: stage only `hip`, `rocm_kpack` (and `amd_comgr` is the SDK's) for Windows. "Every bundled ROCm DLL has its component folder": vacuously true, since none is bundled; once `amdhip64_7.dll`, `rocm_kpack.dll` and `amd_comgr.dll` are, they need `hip`, `rocm_kpack` and `amd_comgr`.
+
+### psz wheels (Python 3.10 to 3.14)
+
+```bash
+# per interpreter: venv with scikit-build-core 1.1.2, nanobind 3.1.0, numpy, wheel; then
+CMAKE_GENERATOR=Ninja PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$L/amdclang.exe CXX=$L/amdclang++.exe HIPCXX=$L/amdclang++.exe CMAKE_BUILD_PARALLEL_LEVEL=16 \
+  utils/timeit.sh cuSZ-0.19 compile -- python -m pip wheel $SRC/py_ext --no-deps --no-build-isolation -w wheels      # 14 to 21 minutes each, 22 targets
+```
+
+- **Defect 4 (documented wheel command fails)**: without `CMAKE_GENERATOR=Ninja` scikit-build-core configures with "Visual Studio 17 2022" and CMake stops: `HIP language not currently supported by "Visual Studio 17 2022" generator` (`CMakeLists.txt:18 project()`), on this host although `ninja` is on PATH. Fix direction: a Windows override in `py_ext/pyproject.toml` (`cmake.args = ["-GNinja"]` or `[tool.scikit-build] cmake.generator`) for the HIP build. A build directory configured once with the wrong generator keeps it (`build-psz_py/<tag>` must be deleted).
+- All five wheels built with that variable (0 errors); each holds `psz/__init__.py`, `psz/_hip_runtime.py`, `psz/_psz_comp.<tag>.pyd` and dist-info with `LICENSE`, `LICENSE-LC`; METADATA `Version: 0.19.1+rocm10.2.amd0`, `Requires-Dist: numpy`, `Requires-Dist: rocm<10.3,>=10.2`:
+
+| wheel | bytes | sha256 |
+|---|---|---|
+| `psz-0.19.1+rocm10.2.amd0-cp310-cp310-win_amd64.whl` | 8,240,319 | `fdd7bcbf111ab71e0389ec64fe0b41ddf5ba22ac919cd57a6b55550c9e9b9afe` |
+| `psz-0.19.1+rocm10.2.amd0-cp311-cp311-win_amd64.whl` | 8,241,203 | `24b83cba18bd5d44d4bb6b19055180b40a6aaefc848928d3be6d8b2cca519013` |
+| `psz-0.19.1+rocm10.2.amd0-cp312-cp312-win_amd64.whl` | 8,241,223 | `75460d0db29d507bdc1e2cdd7557b042c563fecf852e035df0898e37820c0bc7` |
+| `psz-0.19.1+rocm10.2.amd0-cp313-cp313-win_amd64.whl` | 8,241,075 | `64985d40495b7bec64a7ba061e9a5e8ea0f0f558723b394e96f261d9bf17e72c` |
+| `psz-0.19.1+rocm10.2.amd0-cp314-cp314-win_amd64.whl` | 8,257,882 | `75922520b6c1482576087161ab0c359660310e8c943f02cc08560c6c3c1185b1` |
+
+- The wheel tag is `win_amd64` (a plain `platform` tag, no `abi3`). Host builds, not release assets (the release build is the owner's).
+- Install test (cp312 only): fresh venv `cleanvenv` (Python 3.12) with `rocm[libraries,device-gfx1151]==10.2.*` from `https://stable.repo.amd.com/rocm/whl-next/` (pulled rocm 10.2.0, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-gfx1151) plus numpy, then the cp312 wheel `--no-deps`. No ROCm CuPy exists for Windows: `pip download cupy-rocm-10-2`, `cupy-rocm-7-0`, `cupy-rocm-7-1` all "from versions: none" on PyPI and the AMD index, so the README example (CuPy array) was **not run**. The pip index here needs `PIP_CERT=D:\cla-bundle.pem` (corporate proxy), a host fact.
+- psz entry points without CuPy (`agent_space/cusz19/psz_raw_test.py`, run with the venv's python and no other PATH): `psz/_hip_runtime.py` `preload()` ran (the Windows `GetModuleHandleW` branch is exercised for the first time, nothing loaded beforehand), the runtime came from `cleanvenv/Lib/site-packages/_rocm_sdk_core/bin/amdhip64_7.dll`, `_psz_comp` loaded from the wheel, `hipGetDeviceCount` = 1, then the extension was driven with raw HIP pointers (`hipMalloc`/`hipMemcpy` through ctypes; `psz_compress_init` + `psz_compress_process_float("lrz..", eb=1e-3)` + `psz_compress_archive` + `psz_decompress_init` + `psz_decompress_process_float`): archive 210,712 bytes, CR 18.98, max abs error 1.000047e-03, `PSZ_WHEEL_OK`. The wheel's GPU path is correct on gfx1151; the CuPy layer (`psz/__init__.py` above `_psz_comp`) is untested on Windows.
+- Not tested: the cp310, cp311, cp313, cp314 wheels were built and inspected but not installed into a ROCm environment.
+
+### Other gates
+
+- CUDA no-regression gate: not run here (no CUDA toolkit on this host); recorded on the Linux hosts.
+- `python3 utils/jargon.py --port cuSZ-0.19` could not run in this checkout (the fork clone lacks the `mirror-v0.19` branch ref); not evaluated, the state is a failure on the GPU/packaging side.
+
+### What the porter needs to change (all in the fork, none done here)
+
+1. `cmake/hip-bundle-runtime.cmake`, WIN32: bundle by name from `${_rocm_dir}` (the System32 resolution is skipped today) and add `amd_comgr*.dll` explicitly; map `amd_comgr.dll` to its `share/doc/amd_comgr` folder (the existing name mapping already does).
+2. Windows ctest runs: one runtime/library output directory (or per-test PATH) so the 52 DLL-not-found cases start.
+3. `psz/src/book/pbk25_r128_d.cu`: `__align__(16)` on `PBK25_R128_BOOK_d` and `PBK25_R128_RVBK_d`, then re-run `test_hfd26_fused_vs_two_kernel` on Windows gfx1151 to confirm the hypothesis.
+4. `py_ext/pyproject.toml`: select the Ninja generator for the HIP wheel on Windows.
+5. README: say that on Windows `-DCMAKE_HIP_ARCHITECTURES` (or `PSZ_HIP_ALL_TARGETS`) is required.
+6. Release build: pass only the license folders for what the Windows archive bundles (`hip`, `rocm_kpack`).
+
+## Lesson for cuda-to-rocm: file(GET_RUNTIME_DEPENDENCIES) on Windows finds the driver's HIP runtime first
+
+A CMake install script that bundles "the ROCm DLLs the binaries import" with `file(GET_RUNTIME_DEPENDENCIES)` bundles nothing on a Windows machine with the AMD display driver: the dependency resolves to `C:\Windows\System32\amdhip64_7.dll` (and `rocm_kpack.dll`) ahead of the `DIRECTORIES` given, and a filter that keeps only files below the ROCm root drops them. Also, `amd_comgr.dll` is loaded by the HIP runtime at run time, so it never appears as a dependency; with the SDK's `amdhip64_7.dll` and `rocm_kpack.dll` beside the executable but no `amd_comgr.dll`, `hipGetDeviceCount` reports "no ROCm-capable device". Resolve names against the ROCm directory and list `amd_comgr` by hand, and check a packaged tree by running it from a fresh folder with `PATH` holding only System32 and with the driver's copy hidden (or renamed in a test container), because the driver's copy makes an incomplete archive look correct.
