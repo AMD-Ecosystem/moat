@@ -770,3 +770,24 @@ Checked, no finding:
 - No GPU source or build change, so no fault class applies and the CUDA path is untouched. The Windows validator rerun at `b01245b2` is owed (build with and without the input, the driver-only gate); linux-gfx90a and linux-gfx1100 evidence can carry forward over this `deploy/`-and-README delta.
 
 Still for jeff, as the porter recorded (not fork defects): the Windows archive gets all eight input folders (libdrm, elfutils, numactl are Linux-only), and the Windows SDK ships no `share/doc/hip` or NOTICES.txt although the HIP DLLs are bundled; a `hip` folder in the license data would fill that with no fork change.
+
+## Validation 2026-12-08 (windows-gfx1151, validator, rerun at b01245b2): pass
+
+Head `b01245b2` (`release/3.12.amd0`, review-passed), src checked out there, tracked tree clean, `jargon.py --port mumax3-3.12` clean, README documents the Windows script and `-ROCM_EXTRA_LICENSES`. Host: Windows 11, Radeon 8060S (gfx1151, wave32), Go 1.24.5 (`GOTOOLCHAIN=local`), Strawberry MinGW, ROCm 10.2.0 pip SDK in `D:/Develop/mx3/sdk102venv` (the_rock_commit `9a27442c51d1`).
+
+Build (clean `deploy/build`, documented command from `deploy\`, exit 0, wrapper `agent_space/mx3-build.ps1`):
+
+```
+.\deploy_windows_hip.ps1 -ROCM_EXTRA_LICENSES D:\Develop\moat\data\rocm-licenses\therock-9a27442c51d1
+```
+
+Warnings only for hip/rocr/rocprofiler-register in the SDK and NOTICES.txt (expected). Archive `D:\Develop\mx3\v1208\mumax3.12+rocm10.2.amd0_windows.zip`: 168,639,019 bytes, sha256 `c426dbf86874cbb991f12af51d2c2b80941dc1c5b538a3df255c6237301fec0e` (the script's own output, nothing hand-finished). Layout: `bin\` (mumax3/-convert/-server .exe, amd_comgr, amdhip64_7, hipfft, hiprand, hiprtc0717, hiprtc-builtins0717, rocfft, rocfft_rtc_helper.exe, rocm_kpack, rocrand), `.kpack\` (44 files), `licenses\`, `LICENSE`.
+
+Licenses folder: amd_comgr bzip2 elfutils hip (LICENSE.md, SOURCE.txt) hipfft hiprand libdrm numactl rocfft rocm-core rocm_kpack rocrand xz zlib zstd (15). Every bundled DLL has its folder (amdhip64 and hiprtc -> hip, amd_comgr, hipfft, hiprand, rocfft, rocrand, rocm-core, rocm_kpack); no `tools/`.
+
+Driver-only gate (fresh `Expand-Archive`, PATH=`C:\Windows\System32;C:\Windows` only, no ROCM_PATH/HIP_PATH, `ROCM_KPACK_DEBUG=1`, `bin\mumax3.exe -paranoid=false -cache= -http=`, one process at a time, runner `agent_space/mx3-smoke.ps1`): boot `mumax 3.12 [windows_amd64 go1.24.5(gc) HIP-7.17]`, `commit hash: b01245b`, `arch=gfx1151, using generic amdgcnspirv image`.
+- standardproblem4: exit 0, 6/6 OK, 12.9 s; first block (0.96696639, 0.12527956, 0), final (-0.98461193, 0.12604560, 0.04326905).
+- standardproblem5: exit 0, 3/3 OK, 6.8 s; (-0.23488352, -0.09453281, 0.02296199).
+- rk4temperature (hipRAND): exit 0, 3/3 OK, 2.7 s; (-0.00099450, 0.00087325, 0.83649778).
+- kpack: rocrand kernel loaded from `<extract>\.kpack\rand_lib_gfx1151.kpack` (3,594,304 bytes) via `..\.kpack` from `bin\`.
+Not run: the 181-script suite and `go test` (laptop safety; Linux gfx90a/gfx1100 cover the identical compiled tree, delta since is `deploy/` and README). CUDA gate: not run (no CUDA toolkit on this host; Linux validators own it).
