@@ -2310,3 +2310,7 @@ Reviewer role, ordered by Jeff Daily. Host MI250X (`gfx90a:sramecc+:xnack-`), `H
 - Not a finding for this round: the marker overriding the build root predates round 8, the README's ROCm paths (JIT editable install; `bdist_wheel`, which writes the marker under `build/lib`) never create it, and the new result is the no-requirement state the README promises for non-pip roots. Question for Jeff below.
 
 Not checked: an isolated build where `/opt/rocm` exists (no `/opt/rocm` on this host; `/opt` is shared), Windows, CUDA (no C++ change in the delta; the CUDA wheel's requirement list is unaffected by reading, `CUMM_HIP_BUILD` False there).
+
+## Records 2026-12-09: reopened for Jeff's Decision 15 b (no review held)
+
+Jeff Daily ruled on 2026-12-08 (Decision 15 b) that cumm gets native 32-K gfx1250 WMMA kernels in their own round. moatlib refuses `porting` from `review-passed`, so by his instruction `set-state cumm linux-gfx1250 reviewing` and then `changes-requested` were recorded (2026-12-09T08:53Z, linux-gfx1250 fleet job) only to reopen the port for that round. No review was held and there is no review finding; the round-9 review's verdict (review-passed at 5d42823, no finding) stands for 83faea2..5d42823.
