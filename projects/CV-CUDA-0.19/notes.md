@@ -925,3 +925,60 @@ Results:
 - Wheel: the same name on both. `METADATA` (`Name: cvcuda-cu12`, `Version: 0.19.0`, upstream's classifiers 3.10-3.14 and NVIDIA CUDA 12, `Requires-Python: >=3.10, <3.15`) and `WHEEL` (the four cross tags `cp312/cp314 x cp312/cp314t`) are byte-identical. Both have the same 22 members with the same sizes and the same `RECORD` names and sizes, except auditwheel's content hash in `cvcuda_cu12.libs/libcvcuda-<hash>.so.0.19.0` (`67c47688` head, `a4eb4cb2` base), which follows the path-derived fatbin bytes and the `__LINE__` immediates. Only four members differ in bytes. `_cvcuda.cpython-312-...so` and `_cvcuda.cpython-314t-...so` have identical `.text`, `.rodata` and `.data.rel.ro` (path-normalized) and identical NEEDED/RUNPATH (hash-normalized). `RECORD` differs only by those hashes, and the hashed `libcvcuda` has identical SASS. Wheel sizes are 52,452,422 bytes (head, sha256 `6e3b98c0...`) and 52,455,212 bytes (base, sha256 `afc128b0...`), both job-local and unpublished.
 
 No port regression, so no fix is proposed. Scratch: `<job>/cv/scripts/{build.sh,sass.sh,cmp.py,immcheck.sh,moatpy}`, logs `<job>/cv/{head,base}.{configure,build1,build}.log`, SASS dumps `<job>/cv/sass-{head,base}`, unpacked wheels `<job>/cv/whl-{head,base}` (job directory, not committed). The four `cuda-compile` lines this job added to `stats.jsonl` are the two first attempts (exit 1, wheel step) and the two wheel-step re-runs.
+
+## Porting 2026-12-09 (porter, linux-gfx942): review R1 (handoff stream per import)
+
+WHY: review R1 at `1a59c862`: `2ee51ccc` created a HIP stream on every free-threaded import of an allocation with no live wrapper. `set-state CV-CUDA-0.19 linux-gfx942 porting` took the lock (released by linux-gfx90a; no holder).
+
+Host: MI300X (gfx942), `HIP_VISIBLE_DEVICES=5` (dispatcher pin), `ulimit -c 0`, one GPU process at a time. Environment reused read-only from the finished r5 job directory on this host (its `rocm[libraries,devel,device-gfx942]==10.2.0` job venv as `ROCM_PATH`, googletest prefix, `uv` interpreters, the `run-3.12`/`run-3.14t` test venvs with the cp312 release CuPy and the source-built cp314t CuPy, and its gfx942 `build-base` (`56f2e64a`) and `build-it` (`1a59c862`) trees as the before builds). Nothing was written there. Fresh fork clone here (`GIT_LFS_SKIP_SMUDGE=1`, lfs pre-push removed, `protect-fork`). clang-format 14.0.6 (the repo's pre-commit pin) into `$FLEET_VENV`.
+
+### Measurements behind the design (gfx942, ROCm 10.2, standalone hipcc probes)
+- `hipStreamCreateWithFlags(NonBlocking)` 3250 us, `hipStreamDestroy` 1336 us, `hipStreamQuery` on an idle stream 0.19 us, record plus wait on one stream 0.43 us.
+- **`hipStreamDestroy` blocks the host until the stream's queued work completes**: destroying a stream that waits on an event behind a 2 s kernel took 1965 ms (CUDA's destroy returns at once). So at `1a59c862`, dropping the last wrapper of an import whose producer was still running stalled the thread that ran the deferred release: in CV-CUDA (`agent/where.py`) the next unrelated `as_tensor` took 2988 ms (at `56f2e64a` 0.1 ms). The review's per-import cost was the smaller half of the problem.
+- `hipStreamQuery` on a busy stream returns 600 (`hipErrorNotReady`) and leaves no last error (`hipPeekAtLastError`/`hipGetLastError` 0), so the pool needs no error cleanup.
+
+### Commit `ac289ad0` `[ROCm] Reuse idle handoff streams for imported producers`
+`python/mod_cvcuda/nvcv/Submission.cpp` (`USE_HIP` only) adds `HandoffPool`, a per-device pool of state-owned handoff streams; `seed` takes `m_handoff` from it instead of creating a stream. The pool stores `shared_ptr<StreamHandleOwner>`s that own their streams (`owns=true`, so `retainsHandleLifetime()` is unchanged) and hands out an aliasing `shared_ptr<const StreamHandleOwner>` whose deleter returns the owner to the pool. Acquire takes the first free stream for which `hipStreamQuery` is `hipSuccess`, otherwise creates one. Release keeps the stream unless the device already has 64 free streams and the released one is idle, in which case the owner destroys it, so a release never waits on GPU work. Kept from `2ee51ccc`: nothing records on the producer handle after the import (the seed's `wait` still runs while it is alive), and the writer is a state-owned stream that stays alive in the pool, so no new stream can take its handle value and `SameStream` cannot match a reused value. A stream referenced by a state or an exported view is never in the pool, so it is never shared between allocations; the idle check means a reused stream carries no pending wait (no false dependency). `cmake/hip/CvCudaHipCompat.h` gains `#define cudaStreamQuery hipStreamQuery`. `exportAccess`'s per-thread handoff creation (upstream's code) is unchanged.
+
+Considered and not taken: one shared carrier per device (every import would order behind every other import's producer); an event-only writer (would need `exportAccess`, `prepare` and `isOrderedOn` to handle a writer with no live stream, since `tensor.cuda()` advertises the writer stream).
+
+CUDA path: `unifdef -UUSE_HIP` of `Submission.cpp` equals `1a59c862` (the `<deque>` include sits inside `#ifdef USE_HIP`); the compat header is read only by the HIP build. The primary runs the nvcc compile check.
+
+### Build
+`CVCUDA_BUILD_JOBS=96 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-it -DUSE_HIP=1 -DCMAKE_HIP_ARCHITECTURES=gfx942 -DCMAKE_PREFIX_PATH="$ROCM_PATH;<deps>/prefix" -DPYTHON_VERSIONS="3.12;3.14t"`: rc=0. (The first attempt failed in `Submission.cpp` on the missing `cudaStreamQuery` mapping, hence the compat line.) The tests below ran on the build before the last edit, which only moved the `<deque>` include under `USE_HIP` and a blank line inside the block; after rebuilding, the 3.14t `Submission.cpp.o` differs from the tested one only in immediates (`objdump -d` with immediates and addresses normalized: 0 differing lines; `__LINE__` shifts), and the free-threading file, the timing and the smoke test were rerun on the final build (results below match). The documented all-targets release build was not rerun for this binding-only delta (last done at `1a59c862`, 449/449).
+
+### Timing (3.14t, `agent/bench_import.py`: per import a new `cp.cuda.Stream(non_blocking=True)`, `cp.full` on it, `cvcuda.as_tensor` timed inside the stream context, then the wrapper dropped; median of 300 after 10 warm-ups)
+| build | `as_tensor` median | import + `flip_into` enqueue (`agent/bench_e2e.py`) |
+|---|---|---|
+| `56f2e64a` (raw handle, crashes if the producer stream is destroyed) | 17.5 us | 47.2 us |
+| `1a59c862` (stream per import) | 3403-3507 us | 3587 us |
+| `ac289ad0` | 36.3-40.8 us | 58.7-65.7 us |
+
+3.12 (GIL; the free-threaded seed is not compiled): 13.7 us at `1a59c862`, 14.1 us at `ac289ad0`. The remaining ~20 us over `56f2e64a` is the work the fix needs at import, measured standalone: event record on the fresh producer stream 2.6 us, cross-stream wait 6.7 us, query of the handoff stream 3.4 us, plus the state's event creation (at `56f2e64a` the first consumer paid the event creation and record instead). Busy-stream check (`agent/pool_check.py`: import on a stream running a 3 s `wall_clock64` spin kernel, drop it, import an unrelated buffer from an idle stream and consume it): `ac289ad0` 5.5 ms from the drop to the unrelated consumer's completion while the spin still runs, and re-importing the busy allocation still waits 2917 ms for it; `1a59c862` 3005 ms (the destroy stall).
+
+### Tests (`build-it`, `LD_LIBRARY_PATH` unset)
+```
+# free-threading file, 3.14t, probe preloaded
+PYTHONPATH=<job>/build-it/python3 CVCUDA_FREE_THREADING_PROBE=<job>/build-it/lib/libcvcuda_free_threading_probe.so NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- python3.14t -X faulthandler -m pytest -q -rfEs -p no:cacheprovider <src>/tests/cvcuda/python/test_free_threading_acceptance.py
+    # 120 passed, 3 skipped (two GPUs), 263 s; on the final build 120 passed, 3 skipped, 258 s
+    # test_import_retains_completion_after_external_producer_stream_is_destroyed: passed (also alone on the final build)
+# 3.14t whole suite
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<testbin-3.14t>:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-it/bin/cvcuda_test_python <src>/tests/cvcuda/python -rfEs -o faulthandler_timeout=900 \
+  --deselect projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_multi_threading.py::test_parallel_resource_submit
+    # 13467 passed, 347 skipped, 1 deselected, 0 failed, 479 s (the 1a59c862 result exactly)
+# 3.12 whole suite
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<testbin-3.12>:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-it/bin/run_tests.sh cvcuda,python
+    # 13365 passed, 450 skipped, 0 failed, 225 s (the 1a59c862 result exactly)
+NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA-0.19 test -- <job>/build-it/bin/cvcuda_test_system_smoke   # 14/14 passed (also on the final build)
+```
+`test_parallel_resource_submit` deselected for the 384-thread count on this host, as in the last two rounds (it never imports with a producer stream).
+
+### Gates
+`jargon.py --port CV-CUDA-0.19`: clean. `check.py commits`: ok. `prose.py` on the body: clean. `git diff --check 1a59c862..HEAD`: clean, no non-ASCII. Title 56 characters, `[ROCm]` (HIP-only lines), AI disclosure, fenced Test Plan, no trailer. clang-format 14.0.6: the new code is clean apart from the unindented `#ifdef USE_HIP` lines, which match the port's existing block in this file. Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty. Pushed `1a59c862..ac289ad0` to `release/0.19.0.amd0` (plain push); `advance-head CV-CUDA-0.19 ac289ad029cb70c0355c795841b8caae5a77d59d`. Still owed: the CUDA compile check (primary), the reviewer, and revalidation on gfx90a and gfx1100.
+
+## Lesson for cuda-to-rocm: hipStreamDestroy waits for the stream's queued work
+
+Reference file: `faults-memory-streams.md`. `cudaStreamDestroy` returns at once and releases the stream once its queued work completes; `hipStreamDestroy` (ROCm 10.2, gfx942) blocks the calling thread until that work completes, including a pending `hipStreamWaitEvent` on another stream's work (1965 ms for a stream waiting behind a 2 s kernel). Code that creates a short-lived helper stream per object and destroys it in the object's destructor therefore stalls whichever thread drops the object, for as long as the work it waited on still runs, on top of the milliseconds that creating (about 3.3 ms) and destroying (about 1.3 ms) a HIP stream cost. Pool such streams instead, reuse one only when `hipStreamQuery` returns `hipSuccess` (a busy query returns `hipErrorNotReady` and sets no last error), and destroy only idle ones. (CV-CUDA free-threaded import handoff stream, gfx942.)
