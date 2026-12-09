@@ -135,3 +135,5 @@
 {"kind":"phase","ts":"2026-12-09T07:18:55Z","phase":"test","seconds":258.105,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261208-180416-r5-cvcuda-0-19/testbin-3.14t/python3.14t -X faulthandler -m pytest -q -rfEs -p no:cacheprovider /var/lib/jenkins/fleet/jobs/mi300b-20261208-224224-r6-cvcuda-0-19/moat/projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_free_threading_acceptance.py"}
 {"kind":"session","ts":"2026-12-09T07:22:02Z","epoch":1796800922.051616,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-09T07:28:25Z","epoch":1796801305.477133,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-09T07:30:56Z","phase":"cuda-compile","seconds":212.295,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-232134-nvcc4-cvcuda-0-19/cv/head/build-cuda -j32 -- -k 0"}
+{"kind":"phase","ts":"2026-12-09T07:30:57Z","phase":"cuda-compile","seconds":212.868,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-232134-nvcc4-cvcuda-0-19/cv/base/build-cuda -j32 -- -k 0"}
