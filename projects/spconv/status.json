@@ -6,9 +6,9 @@
   "fork_default_branch": "master",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "reviewing",
+  "stage": "porting",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-09T03:47:14Z",
+  "updated_at": "2026-12-09T03:47:24Z",
   "head_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
   "depends_on": [
     "cumm",
@@ -45,9 +45,9 @@
       "blocked_reason": null,
       "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
       "failed_sha": null,
-      "started_at": null,
+      "started_at": "2026-12-09T03:47:24Z",
       "completed_at": "2026-12-08T14:44:20Z",
-      "updated_at": "2026-12-09T03:47:14Z",
+      "updated_at": "2026-12-09T03:47:24Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -179,14 +179,14 @@
     "at": "2026-11-23T17:18:59Z"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-08T13:34:54Z",
-    "at": "2026-12-08T13:58:58Z"
+    "arch": "linux-gfx90a",
+    "since": "2026-12-09T03:47:14Z",
+    "at": "2026-12-09T03:47:18Z"
   },
   "reviewed_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
   "porting": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-09T03:47:14Z",
+    "since": "2026-12-09T03:47:24Z",
     "holder": "ffef04d87890"
   }
 }
