@@ -130,3 +130,4 @@
 {"kind":"session","ts":"2026-12-09T19:26:08Z","epoch":1796844368.215478,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T19:38:33Z","epoch":1796845113.724804,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T19:52:05Z","epoch":1796845925.050431,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-09T20:11:21Z","phase":"compile","seconds":552.078,"exit":0,"cmd":"cmd.exe /c D:\\Develop\\aih12w\\r12\\doc12.bat"}
