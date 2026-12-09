@@ -2388,3 +2388,59 @@ Requested by Jeff Daily: the CUDA no-regression compile check for porter round 7
 - **Integrity**: after the stub restore, `git status --porcelain --untracked-files=no` is empty in `up` (263d6b4), `hp` (26c948f), `hd` (c77ee1c) and the cumm clone (d971d02).
 
 Not checked: anything running on an NVIDIA GPU (tests, `main`, NVRTC kernels), SASS listings (no nvdisasm), sm_86/sm_90 in the JIT and wheel builds, Windows/MSVC, and CUDA 13. Telemetry was not recorded through `timeit.sh`; wall times come from the scripts' own timers.
+## Porter round 8 -- 2026-12-09, linux-gfx1201 (fleet job, headless): review F1 (test-file spacing) and the ShuffleAC row-major-B case
+
+Requested by Jeff Daily: fix the round-7 review's F1 (`test/test_algo_selection.py` had three blank lines before `def _matrix_tile_ks` and one before `def test_int8_inference_has_kernels`) in one new commit on top of c77ee1c, and add the review's optional ShuffleAC row-major-B case to `test_f16_gemm_matrix_tile_k` if small and clear, with cumm `moat-port` b16a5f9. Host AMD Radeon RX 9070 XT (`gfx1201`, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher), `ulimit -c 0`, `timeout` on every GPU run. `set-state spconv linux-gfx1201 porting --agent porter` (lock taken, from `changes-requested`). **1 commit** pushed (plain `git push origin moat-port`), `moat-port` c77ee1c -> **527d875**, `advance-head spconv 527d875a8421d6299d3fa0728cf6ac693b053190`. Stage set to `ported` and the lock released at the end.
+
+**The optional case was added** (one parametrize line, `(False, False, ShuffleStrideType.ShuffleAC)`); it is in the same commit as the F1 whitespace fix, for the reason below.
+
+### Why one combined commit and not a bare `lint` commit
+
+The F1 fix was first committed alone with the message `lint` (Jeff's rule for a pure-formatting commit) and the new case as a second commit. Before pushing, `moatlib.py audit-commits spconv` and `utils/check.py commits` both failed: `spconv aed8841: body does not disclose AI-agent assistance` (`commit_message_problems`, `utils/moatlib.py` on main, judges every commit past the published tips and has no exemption for formatting commits; `check.py commits` runs in the MOAT pre-push hook, so the bare `lint` commit on the fork would have blocked every later record push for spconv). Neither commit had been pushed, so the two local commits (aed8841 `lint`, 341a2e5 the new case) were folded with `git reset --soft c77ee1c` into one commit, 527d875, whose tree is identical to 341a2e5's (`git diff 341a2e5 527d875` empty), the tree the tests below ran on. With the new case in it the change is not pure formatting, so it carries a normal message (AI disclosure, Test Plan). Nothing published was rewritten. Question 1 below.
+
+### Environment
+
+- One `cp -a`, not a move, from `gfx1201-20261209-144247-review5-spconv-prompt` (finished, `exit-0` = 0, pid not running) of `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` with the 10.2.0 dist-infos (`rocm`, core, devel, libraries, `rocm_sdk_device_gfx1201`), `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx1201` dist-info, torchgen, functorch, triton 3.9.0+rocm10.2.0, fsspec, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, termcolor 3.4.0, portalocker 4.4.2, lark 1.3.1 into `$FLEET_VENV`; before it `zz-base-links.pth`, lark 0.12.0 and lark-stubs went to the job's `moved-aside/`. 31 console scripts written with shebangs pointed at this venv; copied `__pycache__` removed. **`rocm-sdk version` 10.2.0, `rocm-sdk test` OK, 27 tests in 11.9 s.** The cumm clone (`deps-cumm`, b16a5f9, push URL `DISABLED`) copied the same way; `pip install --no-deps --no-build-isolation -e .` for it and for a fresh spconv `moat-port` clone (c77ee1c, `protect-fork spconv` run, local `master` for jargon).
+- PATH = ninja `-j$MAX_JOBS` (12) wrapper, `$FLEET_VENV/bin`, system; `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx1201`, job-local `AMD_COMGR_CACHE_DIR` and `TMPDIR`; `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME`, `CUMM_CUDA_VERSION`, `LD_LIBRARY_PATH`, `PYTHONPATH` unset.
+- JIT core_cc at c77ee1c (built on the first `import spconv`, not wrapped in `timeit`): **530/530 ninja steps, 0 errors.** The round changes only the test file, so the same build serves 527d875.
+
+### Commit
+
+| sha | title |
+|---|---|
+| 527d875 | [ROCm] Test ShuffleAC row-major B tile K and fix test spacing |
+
+`test/test_algo_selection.py` only, +2 -1: one blank line removed before `_matrix_tile_ks`, one added before `test_int8_inference_has_kernels`, and the `(False, False, ShuffleStrideType.ShuffleAC)` parametrize entry. Every top-level `def`/decorator now has two blank lines before it (checked with awk over the file; the only other hits are lines after a comment or inside a multi-line decorator). With `trans_b` False, `b` is the same `[64, 64]` tensor shape as with it True (K = N = 64), so the test body needed no change.
+
+### Tests (gfx1201, editable, JIT core_cc)
+
+    timeout 1200 python -m pytest -v -rs -p no:cacheprovider --rootdir <src> <src>/test/test_algo_selection.py
+    20 passed, 1 warning in 12.25s
+
+    timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 --rootdir <src> <src>/test/test_conv.py <src>/test/test_algo_selection.py <src>/test/test_all_algo.py <src>/test/test_point2voxel.py <src>/test/test_hash.py <src>/test/test_multi_impl.py <src>/test/test_external_matmul.py
+    38 passed, 11 warnings in 446.03s     (comgr cache 4 -> 881 entries)
+
+- 38 = the review's 37 plus the new case; no skips. Durations: runtime_compiled 198.1 s, float 80.9 s, native 51.4 s, multi_impl 42.2 s, spdeconv3d 19.8 s, spconv3d 15.9 s, unit 13.3 s, int8_f16_epilogue 9.6 s. Warnings as before.
+- **The new case fails without the tiles**: worktree `<job>/sp-base` at 26c948f (own JIT build, rc 0), the round's test file copied out, `PYTHONPATH=<job>/sp-base`: **7 failed, 13 passed** -- the four `test_f16_conv_matrix_tile_k` cases and all three `test_f16_gemm_matrix_tile_k` cases, the new `[False-False-ShuffleAC]` among them (the review measured 6 failed with the round-7 file).
+- The ShuffleAC `ttt` tile-K-64 kernels themselves were already run and checked by `test_all_algo_native` (the review's rocprofv3 trace on this GPU, 2280 launches per tile); this round adds selection coverage only.
+
+### Checks
+
+- `python3 utils/jargon.py --port spconv`: clean. `utils/prose.py` on the message: clean. `moatlib.py audit-commits spconv`: OK. `utils/check.py commits`: ok. Title 62 characters, `[ROCm]` (the file is a HIP-only test module), AI assistance disclosed in prose, no trailers, ASCII only.
+- Integrity: `git -C projects/spconv/src status --porcelain --untracked-files=no` empty at 527d875.
+- Not run here: libspconv (no source, build or header change), other GPUs, Windows, any CUDA build.
+
+### What the review must check (round 8 delta, c77ee1c..527d875; earlier lists still apply)
+
+- The diff is `test/test_algo_selection.py` only, +2 -1: the two blank-line changes and one parametrize entry; F1 is closed (two blank lines before every top-level definition).
+- The new case `(False, False, ShuffleStrideType.ShuffleAC)`: `b` keeps shape `[64, 64]` (correct for row-major B, K x N), its id is fixed (not GPU-dependent), it expects `{32, 64}` on WMMA and `{32}` on MFMA through `_matrix_tile_ks`, and it fails on a build without the tiles (above).
+- The combined commit instead of a bare `lint` commit (section above): the message is accurate (the 20 and 38 counts, the old-build failure), and nothing at or below c77ee1c changed.
+- Carry-forward: the delta is test-only, so prior validations at c77ee1c would carry forward on each platform where they apply; no platform has validated c77ee1c yet (gfx1201's last validation is at 26c948f).
+
+### What the CUDA nvcc check must cover
+
+Nothing new: no source, header, build or kernel-table change. The round-7 item stands (the CUDA build collects the selection module's cases and skips them all; it is now 20 cases).
+
+### Questions for Jeff
+
+1. **A bare `lint` commit cannot pass the fork commit gate.** Your rule says a pure-formatting commit's message is `lint` and nothing else, but `commit_message_problems` (behind `audit-commits` and the pre-push `check.py commits`) requires an AI disclosure on every fork commit past the published tips, and a Test Plan unless the delta is inert. This round avoided the conflict by putting the whitespace fix in the same commit as the new test case (two local unpushed commits folded with `reset --soft`). Recommendation: on main, exempt from the disclosure and Test Plan checks a commit whose whole message is `lint` and whose diff is whitespace-only (`git diff -w` empty), so the next formatting-only fix can follow your rule; until then, porters combine formatting fixes with a real change.
