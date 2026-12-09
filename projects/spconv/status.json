@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-09T07:32:40Z",
+  "updated_at": "2026-12-09T07:35:32Z",
   "head_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
   "depends_on": [
     "cumm",
@@ -16,6 +16,30 @@
   ],
   "waivers": {},
   "platforms": {
+    "linux-gfx90a": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
+      "failed_sha": null,
+      "started_at": "2026-12-09T03:47:24Z",
+      "completed_at": "2026-12-08T14:44:20Z",
+      "updated_at": "2026-12-09T06:09:52Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "porter",
+      "state": "completed"
+    },
     "linux-gfx1250": {
       "blocked": false,
       "blocked_reason": null,
@@ -24,84 +48,6 @@
       "started_at": null,
       "completed_at": "2026-12-08T14:43:06Z",
       "updated_at": "2026-12-08T14:43:06Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator"
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
-      "failed_sha": null,
-      "started_at": "2026-12-08T09:50:45Z",
-      "completed_at": "2026-12-09T07:32:10Z",
-      "updated_at": "2026-12-09T07:32:10Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator",
-      "state": "completed",
-      "validated_prior": [
-        "a91b9219608b160147d7923e4f3a8604d92d2173"
-      ]
-    },
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-09T07:32:40Z",
-      "updated_at": "2026-12-09T07:32:40Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator",
-      "validated_prior": [
-        "a91b9219608b160147d7923e4f3a8604d92d2173"
-      ]
-    },
-    "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-08T14:33:40Z",
-      "updated_at": "2026-12-08T14:33:40Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -145,14 +91,14 @@
         "a91b9219608b160147d7923e4f3a8604d92d2173"
       ]
     },
-    "linux-gfx90a": {
+    "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
+      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
       "failed_sha": null,
-      "started_at": "2026-12-09T03:47:24Z",
-      "completed_at": "2026-12-08T14:44:20Z",
-      "updated_at": "2026-12-09T06:09:52Z",
+      "started_at": "2026-12-08T09:50:45Z",
+      "completed_at": "2026-12-09T07:32:10Z",
+      "updated_at": "2026-12-09T07:32:10Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -166,8 +112,65 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "porter",
-      "state": "completed"
+      "last_agent": "validator",
+      "state": "completed",
+      "validated_prior": [
+        "a91b9219608b160147d7923e4f3a8604d92d2173"
+      ]
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-09T07:35:32Z",
+      "updated_at": "2026-12-09T07:35:32Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "a91b9219608b160147d7923e4f3a8604d92d2173"
+      ]
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-09T07:32:40Z",
+      "updated_at": "2026-12-09T07:32:40Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "a91b9219608b160147d7923e4f3a8604d92d2173"
+      ]
     }
   },
   "license_spdx": "Apache-2.0 AND BSD-3-Clause",
