@@ -8,105 +8,11 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-09T00:52:42Z",
+  "updated_at": "2026-12-09T00:55:26Z",
   "head_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
   "depends_on": [],
   "waivers": {},
   "platforms": {
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "e52151ae175a3fe839bf1df391c66caad941b003",
-      "failed_sha": null,
-      "started_at": "2026-11-30T17:57:19Z",
-      "completed_at": "2026-12-02T20:19:15Z",
-      "updated_at": "2026-12-02T20:19:15Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "reviewer",
-      "validated_prior": [
-        "06bdc4c46ce3be658f25598f5af6db01febc78d8",
-        "de22f7cded1b309f411eb5a456e4413dafa5188b"
-      ],
-      "carry_forward": {
-        "from": "de22f7cded1b309f411eb5a456e4413dafa5188b",
-        "to": "e52151ae175a3fe839bf1df391c66caad941b003",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "lib/llvm/bin added after llvm/bin in the HIP-only find_program; Linux resolves llvm/bin as every validation recorded, so same compiler and objects",
-        "at": "2026-12-02T20:19:15Z",
-        "host_checked": true
-      }
-    },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
-      "failed_sha": null,
-      "started_at": "2026-11-23T19:18:08Z",
-      "completed_at": "2026-12-09T00:52:42Z",
-      "updated_at": "2026-12-09T00:52:42Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator",
-      "validated_prior": [
-        "06bdc4c46ce3be658f25598f5af6db01febc78d8",
-        "de22f7cded1b309f411eb5a456e4413dafa5188b",
-        "e52151ae175a3fe839bf1df391c66caad941b003"
-      ]
-    },
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
-      "failed_sha": "06bdc4c46ce3be658f25598f5af6db01febc78d8",
-      "started_at": "2026-11-25T20:37:04Z",
-      "completed_at": "2026-12-09T00:38:56Z",
-      "updated_at": "2026-12-09T00:38:56Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator",
-      "validated_prior": [
-        "de22f7cded1b309f411eb5a456e4413dafa5188b",
-        "e52151ae175a3fe839bf1df391c66caad941b003"
-      ]
-    },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
@@ -170,6 +76,92 @@
       "validated_prior": [
         "de22f7cded1b309f411eb5a456e4413dafa5188b"
       ]
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
+      "failed_sha": null,
+      "started_at": "2026-11-23T19:18:08Z",
+      "completed_at": "2026-12-09T00:52:42Z",
+      "updated_at": "2026-12-09T00:52:42Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "06bdc4c46ce3be658f25598f5af6db01febc78d8",
+        "de22f7cded1b309f411eb5a456e4413dafa5188b",
+        "e52151ae175a3fe839bf1df391c66caad941b003"
+      ]
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
+      "failed_sha": null,
+      "started_at": "2026-11-30T17:57:19Z",
+      "completed_at": "2026-12-09T00:55:26Z",
+      "updated_at": "2026-12-09T00:55:26Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "06bdc4c46ce3be658f25598f5af6db01febc78d8",
+        "de22f7cded1b309f411eb5a456e4413dafa5188b",
+        "e52151ae175a3fe839bf1df391c66caad941b003"
+      ]
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
+      "failed_sha": "06bdc4c46ce3be658f25598f5af6db01febc78d8",
+      "started_at": "2026-11-25T20:37:04Z",
+      "completed_at": "2026-12-09T00:38:56Z",
+      "updated_at": "2026-12-09T00:38:56Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "de22f7cded1b309f411eb5a456e4413dafa5188b",
+        "e52151ae175a3fe839bf1df391c66caad941b003"
+      ]
     }
   },
   "license_spdx": "Apache-2.0",
@@ -201,6 +193,5 @@
     "at": "2026-12-09T00:22:39Z",
     "reason": "upstream accepts PRs only into devel (atafra on RenderKit/oidn#258); jeff ruled 2026-12-08 to open our own PR against devel instead of coordinating via #302"
   },
-  "reviewed_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
-  "porting": null
+  "reviewed_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c"
 }

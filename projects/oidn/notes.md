@@ -1323,6 +1323,15 @@ Fleet job on the mi355 host (job ran 2026-12-09 UTC), AMD Instinct MI355X. Full 
 - Weights per Q4: `git config submodule.weights.url https://github.com/RenderKit/oidn-weights.git`, `GIT_LFS_SKIP_SMUDGE=1 git submodule update --recursive external/composable_kernel weights`, then `git lfs install --local --skip-repo && git lfs pull` in `weights/` (rt_alb.tza 1830792 bytes). CK a7ed94f71 (rocm-7.2.4), weights 28883d1. `.gitmodules` untouched.
 
 ### Build (default target list, fresh build directory, -j 32)
+## Validation 2026-12-09 (linux-gfx942, validator): devel merge eaa4c3d
+
+Full revalidation of linux-gfx942 at eaa4c3def20b77ba4a69357f68ad8da32418963c (`validated_sha` was e52151a, carried forward from the de22f7c run). No carry-forward: the merge of upstream `devel` d7afecf changes `core/unet_filter` tiling (minimum padded tile width 32) on every device. Compared below with this platform's last full run, "Validation 2026-11-30 (linux-gfx942, ... de22f7c)", which ran on the same kind of partition.
+
+- **Device:** AMD Instinct MI300X, **CPX / NPS1 partition** (one XCD, **38 CUs**, 24574 MB), as on 2026-11-30. The dispatcher set no `HIP_VISIBLE_DEVICES`; `amd-smi process` showed processes only on GPUs 3 and 5, so the job pinned `HIP_VISIBLE_DEVICES=12` (amd-smi GPU 12: no processes, 490 MB VRAM used at start). `oidnDenoise --ld`: Device 0 "AMD Instinct MI300X", Type HIP. One GPU process at a time, `ulimit -c 0`, `timeout` on every run.
+- **Toolchain (job directory only):** `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel,device-gfx90a,device-gfx942,device-gfx950]==10.2.0"` (resolver warnings against the image's 10.1 device links, harmless). `rocm-sdk version` 10.2.0, `hipconfig --version` 7.17.26434. `ROCM_PATH=$(rocm-sdk path --root)`, PATH += `$ROCM_PATH/bin:$ROCM_PATH/lib/llvm/bin`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`. HIP compiler (both caches): `$ROCM_PATH/llvm/bin/clang++`, AMD clang 24.0.0git (ROCm/llvm-project bdc35841c97f), same as every 10.2.0 run; host `/usr/bin/c++`. ISPC v1.32.0 and git-lfs v3.6.1 release tarballs under `<jobdir>/deps`.
+- **Fresh clone:** `git clone https://github.com/AMD-Ecosystem/oidn projects/oidn/src`, `git checkout moat-port`, `git rev-parse HEAD` = eaa4c3d (= `head_sha`), `moatlib.py protect-fork oidn` (hook installed). Weights per Q4 (`submodule.weights.url` override, `GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --recursive external/composable_kernel weights`, `git lfs install --local --skip-repo && git lfs pull` in `weights/`, rt_alb.tza 1830792 bytes). CK a7ed94f71 (rocm-7.2.4), weights 28883d1. A local `devel` branch at `origin/devel` (d7afecf) was created so `jargon.py` can resolve its range.
+
+### Build (fresh `build/`, default target list)
 ```
 cmake -G Ninja -S projects/oidn/src -B projects/oidn/src/build -DCMAKE_BUILD_TYPE=Release -DOIDN_DEVICE_HIP=ON -DOIDN_DEVICE_CPU=ON \
       -DROCM_PATH=$ROCM_PATH -DHIP_CLANG_NUM_PARALLEL_JOBS=4 -DISPC_EXECUTABLE=<ispc>
@@ -1370,3 +1379,26 @@ Exit 0 after 132 steps, with **0 warnings** in the configure and build logs (sam
 
 ### Verdict
 `completed` on linux-gfx950 at eaa4c3d.
+126 s (configure + build), 132 steps, exit 0, **0 warnings** in the configure and build logs. `libOpenImageDenoise_device_hip.so.2.5.2`. `.hip_fatbin` targets: `ck_conv_mfma.cpp.o` = gfx90a, gfx942, gfx950; `ck_conv_wmma.cpp.o` and `ck_conv_dl.cpp.o` = the 19 RDNA/APU targets, no CDNA. Unchanged.
+
+### Tests (compared with de22f7c on 2026-11-30)
+- `timeout 1800 build/oidnTest --device hip`, 3 runs: **All tests passed** each time, 2517, 2517 and 2493 assertions in 20 test cases (de22f7c: 2535, 2532, 2538; the count varies with the progress callback).
+- `timeout 3600 build/oidnTest --device cpu`: **All tests passed (1820 assertions in 20 test cases)** (de22f7c: 1820).
+- **CPU-reference differential**, the same 19 option sets x 3 sizes (RT hdr, hdr+alb+nrm, ldr+srgb+alb+nrm at -q high/balanced/fast; hdr+alb; hdr+alb+nrm --clean_aux; ldr+alb; RTLightmap hdr and dir; HIP-only -t half, --maxmem 256, --inplace, --buffer device, --buffer managed against the CPU balanced hdr+alb+nrm output), fresh deterministic numpy PFM inputs at 1920x1080, 1023x577, 257x129 (seeds 1234-1236), `oidnDenoise -d cpu ... -o ref.pfm` then `oidnDenoise -d hip ... -r ref.pfm`, default maxerror: **57/57 errors=0 and exit 0 in each of 3 runs** (de22f7c: 57/57 x3). The per-case avgerror lists of the three runs are identical. avgerror 1.03e-4 to 6.81e-4 on every set except RTLightmap dir (7.20e-3, 7.30e-3, 7.55e-3; highest, as before). RT hdr+alb+nrm balanced: 6.71e-4 (1920x1080), 6.69e-4 (1023x577), 6.75e-4 (257x129) (de22f7c 1920x1080: 6.62e-4; the inputs are regenerated per validation, so the values are comparable in range only).
+- **Narrow images (the new minimum padded tile width):** RT hdr+alb+nrm on crops of the 257x129 inputs at 1x1, 7x5, 17x9, 31x64, 32x33, 33x129 and 65x3, HIP vs CPU: **7/7 errors=0**, avgerror 4.8e-4 to 6.2e-4. Not run at earlier heads; added because the merge changes the tiling of images narrower than 32 pixels.
+- **Determinism:** 3 `oidnDenoise -d hip --hdr --alb --nrm` outputs bit-identical (md5) at each size: 1 distinct of 3 at 1920x1080, 1023x577 and 257x129.
+
+### MFMA path dispatch and code object (identical to de22f7c)
+- `rocprofv3 --kernel-trace --stats --output-format csv` on one 1023x577 RT hdr+alb+nrm run: 49 dispatches; **20 `kernel_grouped_conv_fwd_multiple_abd_xdl_cshuffle`**, 16 AddRelu (5.16 ms total) and 4 Add (1.90 ms) (de22f7c: 49, 20, 5.17 and 1.90 ms). LDS 25088, scratch 0, VGPR 124, Accum_VGPR 52, SGPR 112.
+- gfx942 code object unbundled from `ck_conv_mfma.cpp.o`: **96 `v_mfma_f32_32x32x8_f16`**, `.wavefront_size` 64, `.group_segment_fixed_size` 24768, private segment 0, VGPR/SGPR spills 0, AGPR 0, VGPRs max 124, SGPRs max 106, max workgroup 256, **24/24 `s_barrier` preceded by `s_waitcnt lgkmcnt(0)`**.
+
+### Benchmark (information only, same 38-CU CPX partition)
+`oidnBenchmark -d hip`: RT hdr_alb_nrm 1920x1080 26.27 ms, 3840x2160 109.53 ms, 1280x720 11.57 ms; RT hdr_calb_cnrm 1920x1080 46.57 ms; RTLightmap 2048x2048 52.73 ms, 4096x4096 230.97 ms. de22f7c on 2026-11-30: 26.21, 109.45, 11.56, 46.52, 52.62 ms. Within 0.2%: no performance change from the merge.
+
+### Integrity and gates
+- `git -C projects/oidn/src status --porcelain --untracked-files=no` empty at eaa4c3d. `jargon.py --port oidn`: clean. `moatlib.py audit-clean`: OK. Documentation: the ROCm build entries (README `OIDN_HIP_GFX950`, `doc/compilation.md`, `doc/overview.md`) are present; the merge adds only upstream's two AMX lines to README/doc.
+- **CUDA no-regression compile: cuda-not-validated on this host** (no nvcc, no `/opt/conda/envs/cuda-12.8`). Still owed once at eaa4c3d on the mi355 host, against `devel` d7afecf.
+- Training smoke run not repeated (the merge changes only upstream's `training/infer.py`; nothing in the HIP library path).
+
+### Verdict
+`completed` on linux-gfx942 at eaa4c3d. Satisfies the wave64 gate at this head. Still owed at eaa4c3d: linux-gfx90a and linux-gfx950 revalidation (additive), windows-gfx1151 (last), and the nvcc check.
