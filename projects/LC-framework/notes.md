@@ -1720,3 +1720,15 @@ bef607f9 integrated our content but did not merge our commits, so `main..moat-po
 
 - `dehipify.sh` prints `ls: cannot access '<dir>/*.prehip'` for every directory on a never-hipified tree (harmless stderr).
 - The hipify scripts are bash and must be run from the repository root; Windows (clang-cl host) needs a bash to run them. That is for the Windows validation to establish.
+
+## Review 2026-12-09 (reviewer, linux-gfx1100, follow-up delta bef607f9..be1b4ab)
+
+Lock taken with `set-state LC-framework linux-gfx1100 reviewing --agent reviewer`. Scope: `git diff bef607f9...be1b4ab` (framework.h +6, the two .cu templates +1 each, four generators +4 each) and the messages of a6528d4 and be1b4ab. Verdict: no problems found; review-passed.
+
+What was checked (context, not findings):
+- No duplication of upstream: `git diff bef607f9 be1b4ab` contains only the `_MSC_VER` guards, `<cstring>` and the `.prehip` cleanup; none of these exist in bef607f9 (`git grep` of bef607f9 for `_MSC_VER`, and the include lists of the .cu templates).
+- `_MSC_VER` guards: the only users of the three headers at the tip are the `CPUTimer` (`timeval`/`gettimeofday`) in framework.h:790-799 under `#ifdef USE_CPU`; nothing uses `<strings.h>` or `<unistd.h>` (grep for strcasecmp, bzero, sleep, usleep, getopt, sysconf, isatty, getpid: no hits). The `.cpp` twins keep their unguarded `<sys/time.h>` and are not part of the Windows HIP build. MinGW g++ does not define `_MSC_VER`, so the Windows CPU build keeps the headers.
+- `.prehip` cleanup: a no-op without a backup, so the CUDA-only flow (generate, nvcc) and a second hipify run without regenerating are unchanged; output paths match what each generator writes (`args.output_dir` for the framework generators, the cwd for the standalone one, which is where the hipify scripts operate). The loop variable `f` is rebound by later loops in each script before any use, and `exists`/`os` are already imported in all four.
+- CUDA path: no device or host code changed; `<cstring>` is additive. The nvcc compile is owed to a host with the CUDA toolkit (none here).
+- Fault-class sweep over the cuda-to-rocm references: the delta has no device code, so faults-wavefront, faults-memory-streams, faults-textures-interop, faults-numerics, libraries, platform-limits and performance have nothing to match; build-headers-macros (includes, macros HIP does not define) and windows.md (clang-cl host and POSIX headers) were checked against the guards and the include, clean; build-cmake-link does not apply (no CMake).
+- Commit hygiene: `jargon.py --port LC-framework` clean; `audit-commits` OK; be1b4ab carries `[ROCm]` (the change only matters to the hipify workflow), the merge carries none; both disclose AI assistance, have fenced Test Plans with commands that were run, and no trailer. No `## Lesson for` section was added this round.
