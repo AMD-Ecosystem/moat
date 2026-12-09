@@ -1321,3 +1321,44 @@ The code comment in `cupyx/jit/_compile.py` and the `ee2e70618` body describe th
 
 ### Recommendation
 **Request Changes** (finding 1, notes only). The fork delta `73aa9ce0d..8783b15e1` needs no change. The next review can be limited to the lesson text at the same head.
+
+## CUDA no-regression compile at 8783b15e (job-local nvcc 12.8, 2026-12-08)
+
+Evidence job on linux-gfx950 (mi355 host, no NVIDIA GPU), not a pipeline role: no lock, stage or platform state touched. **Result: no CUDA regression at the head, so no fix is proposed.** Configure, compile and link succeed on both trees. The module summary, every compile and link line, and the warnings are the same (warnings differ only in line numbers). The prebuilt device code is identical, and so are the NVRTC cubins for cupyx.jit kernels, the path round 7 changed.
+
+### Toolchain and trees
+
+- The host's CUDA 12.8 toolkit at `/usr/local/cuda-12.8` (`nvcc --version`: release 12.8, V12.8.93); nothing was installed or extracted. Host compiler GCC 13.3.0 (Ubuntu 24.04).
+- Build venv `<job>/cx/bv`: `/usr/bin/python3.11 -m venv`, Python 3.11, pip 24.0, `numpy==2.0.2 Cython==3.2.4 setuptools==84.2.1`, wheel 0.48.0. No cuDNN, NCCL, cuTENSOR or cuSPARSELt (optional; both trees configure them as No).
+- Head: `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git head`, checked out at `8783b15e1` (38 commits over the tag). Baseline: `git clone --recurse-submodules -b mirror-v14.2 https://github.com/ROCm/cupy.git base` at `dc1552a32`. Submodule pins are identical (cccl `4ee3a7b00` v3.1.2, dlpack `cd0d5e4ff`, jitify `1a0ca0e83`, xsf `fcbcbc5be`), and so is `pyproject.toml`.
+- Delta since the last check (`73aa9ce0d..8783b15e1`): `ee2e70618` (`cupyx/jit/_compile.py`, `carray.cuh`, jit test skips, `install.rst`) and `8783b15e1` (`test_cub_reduction.py` skip).
+
+### Command (same for both trees, run concurrently)
+
+```bash
+cd <tree>
+env -i HOME=$HOME LANG=C.UTF-8 PATH=/usr/local/cuda-12.8/bin:<venv>/bin:/usr/bin:/bin \
+  CUDA_PATH=/usr/local/cuda-12.8 LIBRARY_PATH=/usr/local/cuda-12.8/lib64/stubs LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64 \
+  CUPY_NVCC_GENERATE_CODE=arch=compute_80,code=sm_80 CUPY_NUM_BUILD_JOBS=32 \
+  <venv>/bin/python -m pip wheel --no-build-isolation --no-deps -v -w <out> .
+```
+
+`LIBRARY_PATH` points at the driver stubs so that jitify configures (this host has no driver). Not wrapped in `timeit.sh`.
+
+### Results
+
+| tree | configure | compile | link | wall | wheel | compile + link lines | warning lines |
+|---|---|---|---|---|---|---|---|
+| base `dc1552a32` | OK | OK | OK | 84 s | `cupy-14.2.0-cp311-cp311-linux_x86_64.whl` (38634578 B) | 62 + 62 | 285 |
+| head `8783b15e1` | OK | OK | OK | 84 s | `cupy-14.2.0-cp311-cp311-linux_x86_64.whl` (38652302 B) | 62 + 62 | 285 |
+
+- Module summary (identical): cuda (12080), cusolver, nvtx, cub (300102), jitify (1a0ca0e), random, thrust (300102), dlpack Yes; nccl, cutensor, cusparselt No (the only `error` lines in either log are those three header probes). NVCC options identical: `--generate-code=arch=compute_80,code=sm_80 -Xfatbin=-compress-all -O2 --compiler-options="-fPIC" --expt-relaxed-constexpr --std=c++17 -t2`.
+- Compile and link lines: with the source root, temp paths and `CUPY_CACHE_KEY` normalized, all 124 `INFO:compilers` lines are identical.
+- Warnings: **no warning is new at the head.** With line numbers masked the sorted warning lines are identical; the only changes are the known `core.pyx` (+1 at 253-270 and 1529) and `core.cpp` (+259, `__pyx_v_is_correct_contiguous` maybe-uninitialized) line shifts from `cd29672b5`.
+- Device code: the sm_80 cubins in `cupy/cuda/thrust` and `cupy/cuda/cub` (`cuobjdump -xelf all`) are the same size (10858272 and 13287136 B), and every ELF section is identical except `.strtab` (nvcc module id). `DT_NEEDED` is the same for all 62 `.so` files.
+- Wheel contents: the same file list plus `cupy/_core/include/cupy/_hiprtc_libc/assert.h`. METADATA is byte-identical (`Name: cupy`, `Version: 14.2.0`, `Requires-Dist: numpy<2.6,>=2.0` and `cuda-pathfinder==1.*,>=1.3.4`, the `ctk` extra unchanged); no `rocm[...]` requirement, no `cupy/.data`. Non-binary files that differ are the head's edits: `cupy/__init__.py`, `_environment.py`, `_version.py`, `cuda/compiler.py`, `hip_workaround.cuh`, `carray.cuh`, `cupyx/jit/_compile.py` (plus RECORD).
+- Version: the built `cupy/_version.py` gives `__version__ == '14.2.0'` on both trees, no local label (`_amd_revision = 0` sits outside it). The wheel name is upstream's source-build name, the same as the baseline's.
+- NVRTC check of the round-7 path (no GPU needed): each wheel installed in its own Python 3.11 venv with numpy 2.0.2, run from `/tmp` with only the driver stub as `libcuda.so.1`. `import cupy, cupyx.jit` works (`14.2.0`, `is_hip False`, NVRTC 12.8), so the new module-level `from cupy import _environment` in `cupyx/jit/_compile.py` creates no import cycle. The script (`<job>/cx/tools/nvrtc_check.py`) transpiles five jit kernels with `cupyx.jit._compile.transpile` -- the tuple-using `test_raw.py` kernels round 7 fixed on hiprtc (`multidimensional_array`, `..._with_attr`, `shape_strides`, `gridsize_2D`) plus an `atomic_add` -- and compiles each with `compiler.compile_using_nvrtc` for `-arch=sm_80` (the arch lookup patched to skip the device query), plus a hand kernel that assigns a `STD::tuple` from `carray.cuh` under `-DCUPY_JIT_MODE`. Every kernel reports backend `nvrtc` and options `('-DCUPY_JIT_MODE', '--std=c++17', '-DCUB_DISABLE_BF16_SUPPORT')` on both trees (the C++20 switch does not reach CUDA), and the generated source and the cubin are byte-identical between trees for all six (the `<utility>` include stays inside the HIP guard).
+- CUDA-path reading of the delta: the `_compile.py` override is under `runtime.is_hip and ...`, which short-circuits on CUDA before the probe; the `carray.cuh` line is inside `#if defined(__HIPCC_RTC__) || defined(__HIPCC__)`; the test skipifs check `runtime.is_hip` first; `install.rst` is docs.
+
+Not covered: Windows CUDA (MSVC) and CUDA runtime behavior (no NVIDIA GPU here).
