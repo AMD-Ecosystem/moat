@@ -1953,6 +1953,13 @@ Result: PASS at 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c, every count equal to t
 Host and toolchain: AMD Radeon Pro W7800 (gfx1100, wave32). No dispatcher pin; `amd-smi process` showed all four cards idle, pinned `HIP_VISIBLE_DEVICES=2` (as in the be1b4ab entry). `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (same release as the be1b4ab entry), installed into a job-local directory so the job venv's shared 10.1.0 packages stay untouched: `pip install --target <job dir>/rocm102 --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0"`, `PYTHONPATH` at that directory, `ROCM_PATH=$(python -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH: hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK. g++ 13.3.0.
 
 Source: fresh `git clone -b moat-port` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c. Every build in its own fresh `git archive 03b56ed` extraction (device, hybrid, pristine-hybrid reference, CPU, 3x2 standalone, standalone regeneration). Inputs: the be1b4ab run's own `test.dat` (1 MiB random), `small.dat` (64 KiB structured), `test.f32`, `test.f64`, copied byte for byte, so this run uses the same bytes as that entry.
+## Validation 2026-12-08 (linux-gfx942, validator): follow-up head 03b56ed
+
+Result: PASS at 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c. Every count equals the gfx1100 entry (be1b4ab) and the earlier gfx942 entry at be1b4ab, and the standalone encoded sizes are byte-for-byte the same as at be1b4ab. This is a full rerun (no carry-forward: be1b4ab..03b56ed classifies `mixed`).
+
+Host and toolchain: AMD Instinct MI300X (gfx942, wave64, CPX partition mode; runs report "AMD Instinct MI300X with 38 SMs"). The dispatcher set no pin, so `HIP_VISIBLE_DEVICES=37` (idle per `amd-smi process`; `fuser` is not installed on this host). `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK), the same `pip install --target` tree that the be1b4ab gfx942 entry installed (`rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942==10.2.0`). This job copied it into its own job directory with `cp -a`, because the host's fleet guard refuses any `pip install`, `--target` included. `ROCM_PATH=$(PYTHONPATH=<tree> python3 -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH. g++ 13.3.0. MOAT tools ran with `MOAT_PYTHON=<job venv>/bin/python` (the image's `python3` lacks jsonschema, so `timeit.sh`/`session.sh` refuse without it).
+
+Source: fresh `git clone -b moat-port` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c. Every build in its own fresh `git archive 03b56ed` extraction (dev, hyb, hyb-pristine, cpu, sa_gpu, sa_cpu). Gate scripts and the seeded input generator are the same as in the be1b4ab gfx942 entry (1 MB random `test.dat`, 64 KB structured `small.dat`, 65536-element `test.f32`/`test.f64`, seed 12345).
 
 Device build, upstream README verbatim (`utils/timeit.sh LC-framework compile`):
 
@@ -1978,3 +1985,29 @@ Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git 
 Harness note: `utils/timeit.sh` changes to the MOAT checkout root before running the command, so the wrapped command must `cd` to its build directory itself (`timeit.sh ... -- bash -c "cd <dir> && ..."`); with the job venv first on PATH, `MOAT_PYTHON` had to name the image's Python 3.11 because the venv's python lacks `jsonschema`.
 
 Still owed at 03b56ed: linux-gfx942 (wave64) revalidation and the nvcc compile check.
+hipcc -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_GPU -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 compiler warnings, all nodiscard `-Wunused-value` (be1b4ab: 156 on gfx942 and on gfx1100). The other "warning:" lines in the log are hipify-perl's own notices (deprecated `__shfl*`, unsupported `__trap`), plus dehipify's harmless `could not open verifiers/d_*.h.prehip` on a never-hipified tree. `llvm-objdump --offloading lc`: only `hip-amdgcn-amd-amdhsa--gfx942`. The generated `include/consts.h` carries upstream's WS selector (WS 64 on gfx9). Banner "AMD GPU version".
+
+Gates (`utils/timeit.sh LC-framework test`, `gates.sh <lc> <inputs> <logs>`):
+
+| binary | lossless AL (10 pipelines x 2 files) | lossy GPU QUANT_* + verifiers | TS on small.dat |
+|---|---|---|---|
+| device | 20/20 | 20/20 | 4491 passed / 0 failed |
+| hybrid | 20/20 | 20/20 | 4492 / 0 |
+| CPU (g++) | 20/20 | 20/20 | 4491 / 0 |
+
+The gfx1100 entry has 20/20, 20/20, 4491/0 for the device; the be1b4ab gfx942 entry has the same three rows as here. Lossless pipelines: RZE_4, RZE_1, RLE_4, "BIT_4 RLE_4", "RRE_4 RZE_4", RAZE_4, "TUPL4_1 RRE_1 CLOG_1", "DIFF_8 HCLOG_8", "TCMS_2 RARE_2", "BIT_1 RZE_1 CLOG_1". Lossy: ABS_0/ABS_R/IABS_0 + MAXABS, NOA_0/NOA_R/INOA_0 + MAXNOA, REL_0/REL_R + MAXREL at 0.01, ABS_REL_0/ABS_REL_R + MAXABSREL at (0.01,0.01); f32 with "BIT_4 RLE_4", f64 with "BIT_8 RLE_8".
+
+Hybrid, through the regenerate-after-hipify sequence in one tree: `generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`, then `hipcc -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -DUSE_GPU -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`. Exit 0, 158 `-Wunused-value` (be1b4ab: 158), banner "Combined CPU + GPU version". `lc.h.prehip`, `lc.cu.prehip` and `include/consts.h.prehip` are `cmp`-identical to a hybrid generation on a pristine extraction, and `lc.h.prehip` differs from the device one, so the `.prehip` fix still holds. The 03b56ed change on Linux: the hipified hybrid `lc.h` contains both CPUTimer variants, and the host preprocess (`hipcc -E --cuda-host-only -DUSE_CPU -DUSE_GPU ... lc.cu`) keeps the `gettimeofday` one (1 match) and drops the `std::chrono` one (0 matches). `g++ -E` on the CPU `lc.cpp` keeps `gettimeofday` too. So this platform compiles the same timer as at be1b4ab.
+
+CPU/OpenMP: `./generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`: exit 0, 0 warnings, banner "CPU version" (gates in the table).
+
+Standalone cross-device (`standalone.sh`). The GPU side follows upstream's recipe: `generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, then the two printed AMD hipcc lines. Each pipeline is regenerated and re-hipified in the same tree, and a check confirms that every requested component is named in the new `compressor-standalone.cu`. The CPU side is `generate_standalone_CPU_compressor_decompressor.py "" "<P>"` plus the two printed g++ lines. Pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4". All 12 builds exit 0 (354 `-Wunused-value` over the 6 hipcc builds, as at be1b4ab; gfx942 code object only; `#include <cstring>` at line 52 of the generated .cu). Four checks per pipeline and file (GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, GPU and CPU encodings byte-identical) on test.dat and small.dat: 24/24 identical (`cmp`). gfx1100: 24/24. Encoded sizes (GPU = CPU): small.dat 17860 / 36499 / 27190, test.dat 1048712 x3, the same as the be1b4ab gfx942 run (same seeded inputs).
+
+CUDA no-regression compile: not run, because this host has no CUDA toolkit (`/usr/local/cuda*` and the conda env are both absent). It is still owed at 03b56ed. The delta changes only `_MSC_VER` code, and it was compiled at be1b4ab ("CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab").
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the clone). Documentation is upstream's README "HIP Conversion" sections (README.md lines 68 and 219), followed verbatim above. `git -C projects/LC-framework/src status --porcelain` empty, and no fork commit was made or needed. `amd-smi process -g 37`: no processes left running.
+
+Still owed at 03b56ed: linux-gfx1100 (wave32) revalidation and the nvcc compile check.
