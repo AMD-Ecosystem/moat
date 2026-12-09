@@ -544,6 +544,10 @@
     {
       "id": "feature:osd-bndbox-boxblur",
       "evidence": "replayed from the development line's approved round (165c3fc6, 3939c757); OSD/BndBox/BoxBlur C++ group 134/134 and their Python tests pass on gfx942 at b0ee10e7 (notes.md, Porting 2026-12-08)"
+    },
+    {
+      "id": "library:cvcuda_free_threading_probe",
+      "evidence": "ported to rocprofiler-sdk callback tracing of the HIP runtime API at 6327333c (J3 ruling); built in the all-targets 3.10-3.14t release tree at 56f2e64a and preloaded by the runner on 3.14t on gfx942: 116 of the free-threading acceptance tests pass, 4 fail for reasons named in notes.md (Porting 2026-12-08, J3 round)"
     }
   ],
   "scoped_out": [
@@ -566,10 +570,6 @@
     {
       "id": "option:BUILD_TESTS_WHEELS",
       "reason": "generates upstream's wheel test script for their CI containers; the wheel is tested directly by installing it (notes.md, Porting 2026-12-08)"
-    },
-    {
-      "id": "library:cvcuda_free_threading_probe",
-      "reason": "free-threaded Python (3.14t) is outside the ruled 3.10-3.13 matrix (plan Q4)"
     },
     {
       "id": "library:cvcuda_nvtx_probe",

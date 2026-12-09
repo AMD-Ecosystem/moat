@@ -26,6 +26,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-08T04:08:53Z",
       "decided": null
+    },
+    {
+      "id": "hip-stream-synchronize-holds-stream-lock",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, gfx942): hipStreamSynchronize(S) holds S's internal lock for the whole host-side wait, so hipEventRecord(e, S) from another thread blocks until S drains; CUDA does not block the enqueuing thread. Waiting with hipEventSynchronize on an event recorded on S leaves the lock free (the other thread's record returns in 1 ms). Breaks CV-CUDA's free-threaded Image.cpu() ordering test (test_image_cpu_does_not_hold_submission_lock_while_waiting_for_copy[0,1]). Standalone reproducer with no CV-CUDA (agent_space/sync_repro.py, quoted in notes). Issue draft for jeff after the primary's NVIDIA comparison.",
+      "refs": [
+        "projects/CV-CUDA-0.19/notes.md#porting-2026-12-08-porter-linux-gfx942-j3-round-python-314-and-free-threaded-314t"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-09T01:13:18Z",
+      "decided": null
     }
   ]
 }

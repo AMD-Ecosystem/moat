@@ -552,3 +552,154 @@ jeff ruled J2 option (a) after the gfx90a and gfx1100 evidence with the cupy-14.
 
 ## J3 ruling (jeff, 2026-12-08)
 jeff ruled J3 (2026-12-08): benchmarks (`BUILD_BENCH`), samples (`BUILD_SAMPLES`) and the NVTX probe stay out of the release. Python 3.14 joins the release build (the 2026-12-04 matrix ruling, 3.10-3.14; this line had used the earlier 3.10-3.13). Free-threaded 3.14t is added to both the CV-CUDA 0.19 and the cupy 14.2 release builds, as upstream ships it, and validated with the free-threading tests (they need the cupy cp314t wheel). If a 3.14t build or test fails, do not drop it: build upstream with 3.14t for CUDA and run the same tests on real NVIDIA hardware first. If it fails there too, the release notes say so; if it passes there, find and fix our problem. The surface entry `library:cvcuda_free_threading_probe` is therefore in scope from this ruling on.
+
+## Porting 2026-12-08 (porter, linux-gfx942): J3 round, Python 3.14 and free-threaded 3.14t
+
+WHY: jeff's J3 ruling (above): the release wheel carries 3.10-3.14 plus the free-threaded 3.14t, as upstream's cvcuda-cu12 0.19.0 wheel does, and 3.14t is validated with the free-threading tests rather than dropped. `set-state CV-CUDA-0.19 linux-gfx942 porting` took the lock (no holder). Fresh job directory: fork re-cloned (`GIT_LFS_SKIP_SMUDGE=1`), `protect-fork` installed, local `mirror-v0.19` for the jargon gate.
+
+Host: MI300X (gfx942), `HIP_VISIBLE_DEVICES=3` (dispatcher pin; `amd-smi process` idle on every GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: `rocm[libraries,devel,device-gfx942]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` into the job venv over the image's 10.1, `rocm-sdk init`, `ROCM_PATH=$(rocm-sdk path --root)`; googletest v1.14.0 into `<job>/deps/prefix`. Interpreters: `uv python install --no-bin 3.10 3.12 3.13 3.14 3.14t` into `<job>/pythons` (job-local; nothing written to `~/.local/bin`), one venv per version under `$FLEET_VENV/pyenvs/build-3.X` with `nanobind==3.0.1 numpy typing_extensions`, exposed as `python3.X` wrapper scripts in `<job>/pybin` ahead of the image's interpreters; 3.11 = the job venv (`nanobind==3.0.1 numpy==2.4.6 patchelf auditwheel build wheel`). Build environment: `PYTHONPATH` unset, `PATH=<job>/pybin:$ROCM_PATH/bin:...`, `LD_LIBRARY_PATH=$ROCM_PATH/lib` (without it the wheel step's nanobind stubgen on 3.10 fails to import the module: `libhipsolver.so.1: cannot open shared object file`; the build venvs carry no `rocm_sdk`, so the module's preload is absent. Environment, not source).
+
+### Step 1, the release Python set
+
+`git grep -nE '3\.1[0-4]t?'` over `docs/`, `python/`, `build.sh`, `cmake/`, `CMakeLists.txt`, `README.md`, `ci/`, `docker/`: the only text naming this line's release set as 3.10-3.13 is the ROCm wheel build command in `docs/sphinx/installation.rst:418`. `python/README.rocm.md.in` says "Python 3.10 or later" (no set), `build_wheels.sh` already lists `310 ... 314 314t` (upstream), and the setup/pyproject templates carry upstream's 3.10-3.14 classifiers and `<3.15` bound. Changed only the installation guide line.
+
+### Step 2, the free-threading probe on rocprofiler-sdk
+
+`tests/cvcuda/free_threading_probe/FreeThreadingProbe.cpp` under `USE_HIP`:
+- includes `<rocprofiler-sdk/registration.h>` and `<rocprofiler-sdk/rocprofiler.h>` instead of `<cupti.h>`;
+- a small block gives the CUPTI identifiers the observers use (`CUpti_CallbackDomain`, `CUpti_CallbackId`, `CUpti_CallbackData::callbackSite`, `CUPTI_CB_DOMAIN_RUNTIME_API`, `CUPTI_API_ENTER/EXIT`, the nine `CUPTI_RUNTIME_TRACE_CBID_*`) as aliases of the rocprofiler-sdk values (`ROCPROFILER_CALLBACK_TRACING_HIP_RUNTIME_API`, `ROCPROFILER_CALLBACK_PHASE_ENTER/EXIT`, `ROCPROFILER_HIP_RUNTIME_API_ID_hipMemcpy2D`, `_hipMemcpy2D_spt`, `_hipMemcpy2DAsync`, `_hipMemcpy2DAsync_spt`, `_hipStreamSynchronize`, `_hipStreamSynchronize_spt`, `_hipEventRecord`, `_hipEventRecord_spt`, `_hipDeviceSynchronize`), so `ObserveImageCpuCopy`, `ObserveEventRecord`, `ObserveDeviceSynchronize` and `ObserveCudaRuntime` are shared unchanged;
+- `AbortCuptiFailure`/`CuptiSubscriber`/`EnableCuptiCallback` are replaced by a HIP version: `rocprofiler_configure` (exported from the probe) returns a tool whose `initialize` creates one context, configures callback tracing for the HIP runtime API domain with the nine operations, and starts it; the callback forwards `{record.phase}` to `ObserveCudaRuntime` only for operations enabled so far (an atomic bitmask), which is what `cuptiEnableCallback` gives the CUDA probe. Failures abort with `rocprofiler_get_status_string`.
+- CMake (`tests/cvcuda/free_threading_probe/CMakeLists.txt`) under `USE_HIP`: `find_library(CVCUDA_ROCPROFILER_SDK_LIBRARY NAMES rocprofiler-sdk HINTS ${ROCM_PATH} $ENV{ROCM_PATH} /opt/rocm PATH_SUFFIXES lib lib64)` (same pattern as the roctx lookup at top level; the headers are already on the HIP include path), and links `hip::host` plus that library instead of `CUDA::cudart CUDA::cupti`. `find_package(rocprofiler-sdk)` was not used: its config requires `AMDDeviceLibs` with build-machine hints. The CUDA branches are the original lines (only re-indented inside `else()`).
+
+The probe links `librocprofiler-sdk.so.1` and `libamdhip64.so.7` (RUNPATH the build's ROCm lib dir); `librocprofiler-sdk.so.1` is in `rocm-sdk-core`, so it also loads in a runtime-only environment. Header check: `ninja -t deps` on the probe object lists only the 10.2 SDK's `rocprofiler-sdk/*.h` and `hip/hip_runtime_api.h`.
+
+Direct check of the HIP tool path (before CuPy for 3.14t existed), `agent_space/probe_smoke.py` on 3.14t with the probe in `LD_PRELOAD`: arm the device-synchronize gate, call `hipDeviceSynchronize` from a thread, `cvcudaTestWaitForDeviceSynchronize(5000)` -> 1, release -> `hipDeviceSynchronize` returns 0; same for the `hipEventRecord` entry gate (count 1). So rocprofiler-sdk finds `rocprofiler_configure` in the preloaded probe, the callbacks fire on the calling thread, and blocking in them is safe.
+
+### Free-threaded bindings: CUDA driver names (found by the build)
+
+The 3.14t extension module failed to compile: under `NB_FREE_THREADED`, `python/mod_cvcuda/nvcv/Submission.cpp` uses `CUdeviceptr`, `cuPointerGetAttribute(..., CU_POINTER_ATTRIBUTE_RANGE_START_ADDR, ...)`, `Stream.cpp` uses `CUstreamCaptureStatus`, `cuStreamIsCapturing`, `CU_STREAM_CAPTURE_STATUS_NONE`, and `Image.cpp` uses `cudaHostAllocPortable`. Mapped in the existing compat headers: `cmake/hip/cuda.h` (driver names; `CUdeviceptr` is `uintptr_t` because the bindings `reinterpret_cast` a `const void *` to it) and `cmake/hip/CvCudaHipCompat.h` (`cudaHostAllocPortable` -> `hipHostMallocPortable`). Behavior check, `agent_space/ptrattr.py`: `hipPointerGetAttribute(RANGE_START_ADDR)` returns the allocation base for device (`base+4096` -> base) and pinned host memory; for pageable host memory it fails with 1 and, unlike the CUDA driver call, leaves that as the runtime's last error. The `cuPointerGetAttribute` wrapper therefore clears the error it recorded itself (only when no error was pending before the call).
+
+### Commits (on `release/0.19.0.amd0`, on top of `23363732`)
+
+| sha | title |
+|---|---|
+| `6327333c` | [ROCm] Trace the HIP runtime in the free-threading probe |
+| `48f9ad38` | [ROCm] Map the driver APIs the free-threaded bindings use |
+| `56f2e64a` | [ROCm] Build the ROCm wheel for Python 3.10 through 3.14t |
+
+All three `[ROCm]` (every added line is HIP-only or the ROCm wheel command), AI disclosure, fenced Test Plan, no trailer. CUDA path: the probe's CUDA code and CMake lines are unchanged under `#else`/`else()`; `cmake/hip/*` is read only by the HIP build. nvcc compile check: from the primary.
+
+### Step 3, build
+
+Iteration build (gfx942 only, same command with `-DCMAKE_HIP_ARCHITECTURES=gfx942`) found the driver-API break and the stubgen environment issue above. Release build, documented command, from an empty directory, at the committed tree:
+```
+CVCUDA_BUILD_JOBS=192 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES="$(rocm-sdk targets)" -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" \
+  -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13;3.14;3.14t"
+# rc=0, about 60 min (OpRemap.cu alone about 57 min at 25 targets)
+```
+(A first all-targets attempt was stopped and its directory deleted because the `cuda.h` change landed after it started; the recorded build started after the last source edit.)
+
+Wheel `cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-py3-none-manylinux_2_38_x86_64.whl`, 95101077 bytes, sha256 `130e0388e9589268457d8dee63ff4cfdb462ea75f506754817e9dd1edef73395` (job-local, not published). Six modules: `_cvcuda.cpython-310`, `-311`, `-312`, `-313`, `-314` and `-314t-x86_64-linux-gnu.so`; `cvcuda_rocm10_2.libs/libcvcuda-f4a721fc.so.0.19.0` (121 MB), `libnvcv_types-7268a085.so.0.19.0`. METADATA `Name: cvcuda-rocm10.2`, `Version: 0.19.0+rocm10.2.amd0`, `Requires-Python: >=3.10, <3.15`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`. The tag is now `py3-none` (was `cp310.cp311.cp312.cp313`): `build_wheels.sh` (upstream) uses `py3-none` when every entry of its supported list is present, so this matches upstream's own behavior; `Requires-Python` bounds it. Platform tag still `manylinux_2_38` (host build; J1 ruled the release asset comes from the manylinux_2_28 container).
+
+### Step 4, CuPy for 3.14 and 3.14t
+
+- 3.14t: the primary's `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp314-cp314t-manylinux_2_28_x86_64.whl` appeared in `/var/lib/jenkins/fleet/shared/manylinux/cupy-0847f0d1b/` at 21:36 UTC (sha256 `ac7630aa618b807a0fd7d0bff88bdbd5bcdbf328b920932760eb7bca267119d7`), used in place. JIT smoke with the GIL disabled: `(arange(10)*3).sum()` = 135 with an empty `CUPY_CACHE_DIR`, no ROCm on PATH.
+- 3.14 (build-tree runner only): no cp314 wheel of `0847f0d1b` is staged, so the runner's 3.14 venv used `cupy-5555733b0/..._cp314-cp314-...whl`, the previous release head. It predates the bundled thrust headers, so its JIT needs `rocm[devel]==10.2.0` in the same venv (without it: `fatal error: 'thrust/detail/config/namespace.h' file not found`). The 3.14 venv therefore carries `rocm[libraries,devel,device-gfx942]==10.2.0` and the venv's `bin` on PATH (CuPy finds the ROCm root from `hipcc`). One coherent ROCm in that process.
+
+### Step 5, tests (gfx942, `HIP_VISIBLE_DEVICES=3`, `ulimit -c 0`, one GPU process at a time)
+
+Python suite, release tree, real runner. The runner selects every `python3.X` on PATH that imports `pytest, cupy, numpy`, so each version ran with a PATH holding only that version's wrapper (`<job>/testbin-3.14`, `<job>/testbin-3.14t`); a PATH that also held the 3.14t venv's `bin` made the runner pick that venv's `python3.14` (the free-threaded interpreter under the plain name) as "3.14", and that attempt was discarded.
+```
+# 3.14
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<job>/testbin-3.14:$FLEET_VENV/pyenvs/build-3.14/bin:/usr/local/bin:/usr/bin:/bin \
+  NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-rel/bin/run_tests.sh cvcuda,python
+    # 13365 passed, 450 skipped, 0 failed, 207 s (the 3.11/3.12 result exactly; HIPRTC_ERROR_COMPILATION 0)
+# 3.14t (runs test_free_threading_acceptance.py with the probe preloaded)
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<job>/testbin-3.14t:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-rel/bin/cvcuda_test_python <src>/tests/cvcuda/python -rs --durations=25 \
+  -o faulthandler_timeout=900 --deselect projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_multi_threading.py::test_parallel_resource_submit
+    # 13463 passed, 347 skipped, 4 failed, 1 deselected, 535 s
+```
+3.14t was run through `cvcuda_test_python` (what `run_tests.sh cvcuda,python` executes) because `run_tests.sh` does not forward pytest arguments, and one test had to be deselected on the command line (below; source untouched). The deselect id is relative to the moat checkout because `timeit.sh` runs the command from there.
+
+3.14t accounting against 3.11/3.12 (13365 passed, 450 skipped, 13815 collected): same 13815 collected. Skips 347 = torch 261 + torchvision 45 + two-GPU 24 + 17 upstream free-threaded-only skips ("Free-threaded argument wrappers still retain consumed intermediates" 12, "Ordinary binding child-owner snapshots" 5). Of the 123 free-threading tests that skip on 3.11/3.12 ("requires the free-threaded ABI"), 116 pass, 3 skip (need two GPUs), 4 fail. 13365 + 116 - 17 - 1 = 13463.
+
+Installed release wheel, clean venv per the installation guide, tests from outside the tree:
+```
+uv venv --seed -p <job>/pythons/cpython-3.14.8+freethreaded-linux-x86_64-gnu/bin/python3.14t $FLEET_VENV/pyenvs/test-3.14t
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx942]==10.2.*"   # rocm, sdk-core, sdk-libraries, sdk-device-gfx942 10.2.0
+python -m pip install <job>/build-rel/python3/repaired_wheels/cvcuda_rocm10_2-*.whl                                       # cvcuda-rocm10.2 0.19.0+rocm10.2.amd0
+# test-only: the cp314t CuPy wheel above, tests/requirements.tests.common.txt (pytest 9.1.1, pillow 12.3.0), cuda-python==12.9.4, scipy 1.16.3; numpy 2.5.5
+# tests copied to <job>/wheeltest/python; every run under env -i HOME PATH=$T/bin:... VIRTUAL_ENV=$T
+python -X faulthandler -m pytest -q -rfE -p no:cacheprovider python --ignore=python/test_nvtx_markers.py \
+  --deselect python/test_multi_threading.py::test_parallel_resource_submit
+    # with LD_LIBRARY_PATH=$T/.../_rocm_sdk_core/lib and CVCUDA_FREE_THREADING_PROBE=<job>/build-rel/lib/libcvcuda_free_threading_probe.so:
+    # 13358 passed, 356 skipped, 100 failed (all in test_free_threading_acceptance.py), 1 deselected, 403 s; HIPRTC_ERROR_COMPILATION 0
+```
+Every file except `test_free_threading_acceptance.py` passed. Skips 356 = the build tree's 347 + 8 `test_samples_common.py` (the out-of-tree copy has no `samples/`, as in the earlier wheel runs) + 1 (`test_python_and_core_nvtx_first_use_are_independent` skips itself when `libcvcuda.so.0` is not loadable under that name). `LD_LIBRARY_PATH` points at the venv's own `_rocm_sdk_core/lib`, the directory the wheel's `rocm_sdk` preload and the CuPy wheel already load from, only so the probe's `libamdhip64.so.7`/`librocprofiler-sdk.so.1` resolve to the same files (the probe's RUNPATH names the build SDK, which would load a second HIP runtime).
+
+The 100 failures: 99 children exit with SIGABRT and empty stderr, 1 with SIGSEGV (`test_import_retains_completion_after_external_producer_stream_is_destroyed`, below). The aborts are the probe's own harness: `ResolveLibrary` in `FreeThreadingProbe.cpp` finds CV-CUDA's entry points with `dlopen("libcvcuda.so.0" / "libnvcv_types.so.0", RTLD_NOLOAD)` and calls `std::abort()` without a message when that fails, and in a wheel auditwheel has renamed both libraries (`cvcuda_rocm10_2.libs/libcvcuda-f4a721fc.so.0.19.0`, `libnvcv_types-7268a085.so.0.19.0`). This is upstream's probe design and applies to their auditwheel-repaired `cvcuda-cu12` wheels the same way (upstream's `test_wheels.sh` only imports the wheel). To still run the probe tests against the installed wheel's code, the file was rerun with a side directory of symlinks giving the two hashed libraries their unhashed names (same inodes, so `RTLD_NOLOAD` finds the loaded copies), `LD_LIBRARY_PATH=<job>/wheeltest/solinks:$T/.../_rocm_sdk_core/lib`:
+```
+python -X faulthandler -m pytest -q -rfE -p no:cacheprovider python/test_free_threading_acceptance.py
+    # 116 passed, 3 skipped, 4 failed, 303 s: the build tree's result exactly
+```
+
+C++ (only the probe changed among compiled tests): `NVCV_LEAK_DETECTION=abort LD_LIBRARY_PATH=$ROCM_PATH/lib <job>/build-rel/bin/cvcuda_test_system_smoke` -> 14/14 passed.
+
+Gates: `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`; `python3 utils/check.py commits` -> `commits: ok`; `utils/prose.py` on the three commit bodies -> clean; `git diff --check 23363732..HEAD` clean, no non-ASCII. Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `56f2e64a`. Pushed `23363732..56f2e64a` to `release/0.19.0.amd0` (plain push); `advance-head CV-CUDA-0.19 56f2e64a8d498ae4bdfeaf6ba5fac74e983433f9`. `surface.json`: `library:cvcuda_free_threading_probe` moved from scoped_out to covered (`check.py surface` ok).
+
+### Step 6, the 3.14t failures (none marked skipped; for the primary's NVIDIA comparison)
+
+All four are in `tests/cvcuda/python/test_free_threading_acceptance.py`, identical in the build tree and the installed wheel. An early run on the gfx942-only tree (before the release build) showed the same four.
+
+1. `test_python_and_core_nvtx_first_use_are_independent`: `Failed: libcvcuda.so.0 is not loadable despite libnvcv_types.so.0 being available: ... OSError: librocprofiler-sdk-roctx.so.1: cannot open shared object file` (installed wheel with the symlinks: `libhipsolver.so.1: cannot open shared object file`). Reading: environment, the same requirement the C++ binaries have with the pip ROCm (validator notes at `23363732`). The test loads `libcvcuda.so.0` in a fresh child with a bare `ctypes.CDLL`, outside the module's `rocm_sdk` preload, and the build-tree `libcvcuda.so.0` has RUNPATH `$ORIGIN` only: CMake treats the ROCm lib directory as an implicit link directory of the HIP linker and leaves it out (the CXX-linked `libnvcv_types.so.0` gets it). With `LD_LIBRARY_PATH=$ROCM_PATH/lib` it passes (`1 passed in 1.91s`); with a system ROCm in the loader path it would too. Not the probe port. If the primary wants it green without the variable, the port could add the ROCm lib directory to libcvcuda's build RPATH under `USE_HIP`; not done here.
+2. `test_import_retains_completion_after_external_producer_stream_is_destroyed`: child SIGSEGV (-11), empty stderr. gdb: `SIGSEGV` in libamdhip64 <- `hipEventRecord` <- `_cvcuda` at the script's `cvcuda.flip(tensor, ...)`, after `cp.cuda.runtime.streamDestroy(handle)`. Reading: upstream binding behavior that HIP does not tolerate. On import, `SubmissionState::seed` (`python/mod_cvcuda/nvcv/Submission.cpp:314`) stores the producer's raw stream handle from `__cuda_array_interface__["stream"]` (no owner, no event), and the first consumer's `prepare` -> `wait` records an event on that handle (`cudaEventRecord(event, previous.stream)`, line 232), after the producer destroyed the stream. HIP frees the stream object at destroy and the record dereferences it. If upstream's CUDA build passes this test on NVIDIA, CUDA accepts a record on a destroyed handle; the fix would be to record the completion event at import (in `seed`, while the stream is alive), which is what the test's name describes. The skill's stream-pool workaround (faults-memory-streams.md) does not apply: CuPy destroys the stream, not code behind the compat header. Not changed here; the primary's NVIDIA run decides.
+3. `test_image_cpu_does_not_hold_submission_lock_while_waiting_for_copy[0]` (gil=0): `AssertionError: Image.cpu() held the submission read lock while waiting for its producer, preventing a writer from releasing that producer`.
+4. `test_image_cpu_does_not_hold_submission_lock_while_waiting_for_copy[1]` (gil=1): child SIGABRT, `FreeThreadingProbe: GPU callback gate timed out after 20000 ms`.
+
+   3 and 4 have one cause, a HIP runtime behavior: **`hipStreamSynchronize(S)` holds S's lock for the whole host-side wait, so an enqueue to S from another thread (here `hipEventRecord(e, S)`) blocks until S drains.** CUDA does not block the other thread. Evidence: gdb on the test's child script (`agent_space/imgcpu_dbg.py`, built from the test with `agent_space/mkscript.py`) shows the `Image.cpu()` thread in `hipStreamSynchronize` on its private stream (busy-waiting on an HSA signal behind the probe's gated host function on the producer stream), and the writer thread in `hipEventRecord` blocked in `__lll_lock_wait` on a mutex at that private stream's object + 0x330; breakpoints show the writer's two records: the producer stream (returns), then the same event on `Image.cpu()`'s stream (blocks). All CV-CUDA streams are created `hipStreamNonBlocking`, so the null stream is not involved. Standalone reproducer with no CV-CUDA and no probe (`agent_space/sync_repro.py`, ROCm 10.2, gfx942): thread A drains S behind a blocked host function, thread B records an event on S -> `hipStreamSynchronize`: B blocked > 5 s; A waiting with `hipEventSynchronize` on an event recorded on S instead: B returns in 0.001 s. With gil=1 the blocked writer also keeps the main thread from releasing the gate, hence the probe's 20 s abort. Reading: ROCm (clr) behavior, not the probe port or the test. A port-side workaround exists (drain with an event plus `hipEventSynchronize` instead of `hipStreamSynchronize`), but `Image.cpu()` is not the only place the bindings drain a stream another thread may enqueue to, a global remap in the compat header would hide `hipStreamSynchronize` from the probe's own image-copy gate (it watches `hipStreamSynchronize` entry), and the choice belongs with the primary's NVIDIA result. Registered as deferred `hip-stream-synchronize-holds-stream-lock` (rocm-bug-report, clr).
+
+Not a failure but not run to completion in the suite: `test_multi_threading.py::test_parallel_resource_submit` runs `len(os.sched_getaffinity(0))` threads, 384 on this host, each doing 10000 `resource.submitStreamSync(cvcuda.Stream())` on one shared tensor. Under 3.14t it had not finished after 41 min in the runner (384 threads, about 378 parked in futex waits, about 450% CPU, steady progress, no deadlock in the stacks). Measured alone with CPU affinity limiting the thread count (`taskset -c 0-N python3.14t -m pytest test_multi_threading.py::test_parallel_resource_submit`): 3.14t 8 threads 3.0 s, 32 threads 18.8 s, 64 threads 92.7 s, 128 threads 548.7 s, all passed; 3.14 (GIL) 8 threads 1.2 s, 32 threads 1.5 s. Each doubling costs about 5-6x, so 384 threads extrapolates to about 2.4 h. Under free threading every submit serializes on the tensor's submission lock and pays a `hipEventRecord` plus `hipStreamWaitEvent`, with a futex convoy that grows with the thread count; the GIL build serializes in Python instead and stays cheap. Correct but host-size-dependent; the primary should time upstream on NVIDIA at the same thread counts (taskset 8/32/64/128) before deciding whether this is ours. `test_parallel_bndbox` (also 384 threads, one call each) passes in 1.5 s.
+
+Reproducer for 3 and 4 (`agent_space/sync_repro.py`; run as `python sync_repro.py stream` and `python sync_repro.py event` with the ROCm lib directory on `LD_LIBRARY_PATH`):
+```python
+# Thread A drains stream S (blocked behind a host function on stream P) while thread B records an event on S.
+import ctypes, sys, threading, time
+hip = ctypes.CDLL("libamdhip64.so.7")
+mode = sys.argv[1]  # "stream" -> hipStreamSynchronize(S); "event" -> hipEventSynchronize(event recorded on S)
+gate = threading.Event()
+CB = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+host_fn = CB(lambda _: gate.wait(20))
+def mk_stream():
+    s = ctypes.c_void_p(); assert hip.hipStreamCreateWithFlags(ctypes.byref(s), 1) == 0; return s
+def mk_event():
+    e = ctypes.c_void_p(); assert hip.hipEventCreateWithFlags(ctypes.byref(e), 2) == 0; return e
+P, S = mk_stream(), mk_stream()
+assert hip.hipLaunchHostFunc(P, host_fn, None) == 0
+dep = mk_event(); hip.hipEventRecord(dep, P); hip.hipStreamWaitEvent(S, dep, 0)
+def drain():
+    if mode == "stream":
+        hip.hipStreamSynchronize(S)
+    else:
+        done = mk_event(); hip.hipEventRecord(done, S); hip.hipEventSynchronize(done)
+a = threading.Thread(target=drain); a.start(); time.sleep(1)
+other = mk_event(); t0 = time.monotonic()
+b = threading.Thread(target=lambda: hip.hipEventRecord(other, S)); b.start(); b.join(5)
+print(f"{mode}: hipEventRecord on S from another thread {'BLOCKED >5 s' if b.is_alive() else 'returned in %.3f s' % (time.monotonic() - t0)}")
+gate.set(); a.join(); b.join()
+```
+Output on gfx942: `stream: hipEventRecord on S from another thread BLOCKED >5 s`, `event: hipEventRecord on S from another thread returned in 0.001 s`.
+
+### Questions and items for the primary (not decided here)
+- The four 3.14t failures above, for the upstream-on-NVIDIA comparison (jeff's J3 rule). Proposed fixes if NVIDIA passes: (2) record the completion event in `SubmissionState::seed`; (3, 4) drain with an event in `Image.cpu()` under `USE_HIP`, or wait for a clr fix; (1) a ROCm lib directory in libcvcuda's build RPATH, or keep documenting `LD_LIBRARY_PATH` for build-tree runs.
+- `test_parallel_resource_submit` timing at 384 threads (above).
+- The 3.14 runner used the previous release head's cp314 CuPy (`5555733b0`) plus `rocm[devel]`; a cp314 wheel of `0847f0d1b` would make that run match the release CuPy.
+
+## Lesson for cuda-to-rocm: rocprofiler-sdk callback tracing replaces CUPTI runtime-API callbacks
+
+Reference file: `libraries.md` (the "CUPTI | none" row and its "Negative entries" paragraph, which say CUPTI has no ROCm analogue). That holds for CUPTI's activity and metrics APIs, but a CUPTI runtime-API subscriber (`cuptiSubscribe` + `cuptiEnableCallback(1, sub, CUPTI_CB_DOMAIN_RUNTIME_API, cbid)`, reading `callbackSite` enter/exit) maps cleanly onto rocprofiler-sdk callback tracing: export `rocprofiler_configure` from the tool library, and in its `initialize` create a context, `rocprofiler_configure_callback_tracing_service(ctx, ROCPROFILER_CALLBACK_TRACING_HIP_RUNTIME_API, ops, n, cb, nullptr)` with the `ROCPROFILER_HIP_RUNTIME_API_ID_*` operations (per-thread-stream variants are `_spt`: `hipMemcpy2D_spt`, `hipStreamSynchronize_spt`, `hipEventRecord_spt`), and `rocprofiler_start_context`. The callback gets `record.operation` and `record.phase` (`ROCPROFILER_CALLBACK_PHASE_ENTER/EXIT`) on the calling thread, and blocking inside it is safe (a test probe gated `hipDeviceSynchronize` and `hipEventRecord` this way). Contexts are created only during tool initialization, so configure every operation you may need up front and gate forwarding with your own flags to mimic `cuptiEnableCallback` later. Discovery: rocprofiler-sdk finds `rocprofiler_configure` in any library already loaded when the HIP runtime registers, so an `LD_PRELOAD`ed tool works without `ROCP_TOOL_LIBRARIES`. Link `librocprofiler-sdk.so` (in TheRock's `rocm-sdk-core` too) by `find_library`; `find_package(rocprofiler-sdk)` in the 10.2 pip SDK requires `AMDDeviceLibs` with build-machine hints. (CV-CUDA free-threading test probe.)
+
+## Lesson for cuda-to-rocm: hipStreamSynchronize blocks other threads' enqueues to the same stream
+
+Reference file: `faults-memory-streams.md`. On ROCm 10.2 (clr), `hipStreamSynchronize(S)` holds S's internal lock for the whole host-side wait, so any other thread that enqueues to S (`hipEventRecord(e, S)`, presumably launches and copies too) blocks until S drains. CUDA lets the other thread enqueue. Code that tracks readers by recording "reader done" events onto the reader's stream, while the reader drains that stream, deadlocks if the drain waits on something the recording thread would release (a host-function gate, a writer that releases a producer). Fingerprint: one thread in `hipStreamSynchronize` (busy-waiting in `BusyWaitSignal::WaitRelaxed`), another in `hipEventRecord` -> two unexported libamdhip64 frames -> `__lll_lock_wait`, the mutex address a few hundred bytes into the `hipStream_t` being synchronized. Reproduce without the project: stream P runs a host function that blocks on a Python `threading.Event`, S waits on an event recorded on P, thread A calls `hipStreamSynchronize(S)`, thread B calls `hipEventRecord(e, S)`; B blocks. Workaround: drain with an event, `hipEventRecord(done, S)` then `hipEventSynchronize(done)`, which leaves S's lock free (B returned in 1 ms). (CV-CUDA `Image.cpu()` free-threading test, gfx942.)
