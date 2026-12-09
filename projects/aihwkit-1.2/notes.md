@@ -1932,3 +1932,18 @@ Second fresh venv `r2/vt`: `pip install --index-url https://stable.repo.amd.com/
 - Jargon: `python utils/jargon.py --port aihwkit-1.2` clean. Documentation: the Windows build is in README.md "Building from source" and docs/source/developer_install.rst, and it reproduced as written.
 - CUDA no-regression gate: `cuda-not-validated: Windows host, no nvcc on this path`; not run here (the Linux validators carry it).
 - Not done: all-target Windows release wheels (a separate step, as instructed); Python 3.11, 3.13, 3.14 not rebuilt in this run.
+
+## Linux release rebuild at 8f7f08c and the Linux carry-forward (2026-12-09, primary)
+
+`agent_space/manylinux/aihwkit_build.sh 8f7f08cf71f30a88397cc603b18d61efd9812dc5` in the mi300c manylinux container (same paths, venvs and toolchain as the 2026-12-08 build; the 8d33e44 wheels kept beside it as `wheelhouse-8d33e44`), 22:15-22:39, rc 0. The `rpu_base` module inside each wheel is byte-identical to the 8d33e44 build (sha256 prefix): cp311 2156088238aa7424, cp312 93ae0a923519bcfc, cp313 96c1a9e708fd434c, cp314 5289900ef32c71b1. Wheel file lists are identical; METADATA differs only in `Requires-Dist: scikit-build<0.19,>=0.18.1` (was `>=0.18.1`) and the README text in the long description.
+
+New wheels (8f7f08c), bytes and sha256:
+
+| Wheel | Bytes | sha256 |
+|---|---|---|
+| aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl | 28202085 | 64e30683df48973afb31f41f0e9c38e21d6c13e74f152da0d76db682383d1cd0 |
+| aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl | 28210266 | 7c48e658f72599c303e413ad435630cbc324d93adc556dfb2cdff71a1d897cb8 |
+| aihwkit-1.2.0+rocm10.2.amd0-cp313-cp313-manylinux_2_28_x86_64.whl | 28210180 | 29f205cd82f59ffeb6bdf5cdeab079773cd20fad69fca2635d41b26ecc360e0c |
+| aihwkit-1.2.0+rocm10.2.amd0-cp314-cp314-manylinux_2_28_x86_64.whl | 28210586 | 8d1e44ca61dba4b7a16d6f2683ebaabeb7ab2c97e793fbf65140d2f5d717a3b5 |
+
+Relation to the validated SHA: linux-gfx90a and linux-gfx1100 were validated at 8869c2f. 8d33e44 is a pre-squash SHA; 8869c2f has the same tree as the pre-squash 10b70b1 (12e572e9), and `git diff 8d33e44 8869c2f` is README.md and docs/source/install.rst only, so the 8869c2f module is the 8d33e44 module. The carry-forward detail's "8869c2f lies between them" means this content relation, not git ancestry. Both platforms carried forward to 8f7f08c with `carry-forward --host-checked ... binary-equiv`. These wheels are the Linux release candidates at 8f7f08c (a final rebuild is needed only if the before-release docs round changes the head).
