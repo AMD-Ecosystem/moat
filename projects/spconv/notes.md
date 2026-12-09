@@ -2169,3 +2169,107 @@ Round 5 question 1 (ruling 4 cannot be a version pin): keep `cumm-rocm<maj><min>
 ## Records 2026-12-09: round 7 reopened for Jeff's ruling (tile-K-64 WMMA entries)
 
 Jeff Daily ruled Decision 5, option (a): add `((128, 64, 64), (64, 32, 64))` and `((64, 128, 64), (32, 64, 64))` to spconv's AmdWmma shuffle and forward tables for every WMMA target, keeping every tile-K-32 entry (not 64x64x64, not 128x128x64). No review finding: `set-state spconv linux-gfx1100 reviewing` then `changes-requested` (records only, no review held), so porter round 7 can take the lock from `changes-requested`.
+
+## Porter round 7 -- 2026-12-09, linux-gfx1100 (fleet job, headless): tile-K-64 WMMA entries (Jeff's Decision 5 a)
+
+Requested by Jeff Daily: add `((128, 64, 64), (64, 32, 64))` and `((64, 128, 64), (32, 64, 64))` to `_AMD_SHUFFLE_TILES[GemmAlgo.AmdWmma]` and `_AMD_FWD_TILES[GemmAlgo.AmdWmma]` for every WMMA target, keeping every tile-K-32 entry, with cumm `moat-port` b16a5f9 (round 10's native 32-K gfx1250 step at tile K 64). Host Radeon Pro W7800 48GB (`gfx1100`, wave32), `HIP_VISIBLE_DEVICES=1` (dispatcher), `ulimit -c 0`, `timeout` on every GPU run. Records: `reviewing` then `changes-requested` (records only, section above), then `set-state spconv linux-gfx1100 porting` (lock taken). **1 commit** pushed (plain `git push origin moat-port`), `moat-port` 26c948f -> **c77ee1c**, `advance-head spconv c77ee1c3474e5f4a6ead206b09f8d7a6ca350e5a`. Stage set to `ported` and the lock released at the end.
+
+**Deviation from the ruling's letter, for Jeff (question 1):** the two tiles are built with `access_per_vector=1` only. Their `access_per_vector=0` variants (one-element loads, used for channel counts not a multiple of 8) need a 2-word predicate mask, and cumm's multi-word `Mask::query` (`cumm/gemm/mask.py:82`, upstream code since 8413a40) is missing its semicolon, so those two kernels do not compile (the first build attempt failed on them; `stats.jsonl` keeps that `exit 1` compile line). The native GEMM table has no `access_per_vector` and carries both tiles in full.
+
+### Environment
+
+- One `cp -a`, not a move, from `rx7900-20261208-230430-val2-spconv-gfx1100-prompt` (finished, its pid not running) of `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` with the 10.2.0 dist-infos (with `rocm_sdk_device_gfx1100`), `rocm-10.2.0.dist-info`, `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx1100`, torchgen, functorch, triton 3.9.0+rocm10.2.0, fsspec, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, lark 1.3.1, termcolor 3.4.0, portalocker 4.4.2 into `$FLEET_VENV`. Before it, `zz-base-links.pth` (ROCm 10.1 base links), lark 0.12.0 (package directory and dist-info) and lark-stubs went to `<job>/moved-aside/`. 31 console scripts written with their shebangs pointed at this venv; copied `__pycache__` removed. **`rocm-sdk version` 10.2.0, `rocm-sdk test` OK, 27 tests in 14.5 s.**
+- Fresh clones: cumm `moat-port` **b16a5f9** (`<job>/deps-cumm`, push URL `DISABLED`, editable install, `cumm-rocm102 0.8.2`) and spconv `moat-port` 26c948f (`projects/spconv/src`, `protect-fork spconv` run, editable, `spconv-rocm102 2.3.8`). A second cumm clone `<job>/deps-cumm-x` (same commit) was used only for the cross-target builds, through `PYTHONPATH` (see the lesson below). Baseline worktree `<job>/sp-base` at 26c948f, selected with `PYTHONPATH` (it takes precedence over the editable finder; checked through `spconv.__file__`).
+- PATH = ninja `-j$MAX_JOBS` (16) wrapper, `$FLEET_VENV/bin`, system; `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx1100`, job-local `AMD_COMGR_CACHE_DIR` and `TMPDIR`; `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME`, `CUMM_CUDA_VERSION`, `LD_LIBRARY_PATH`, `PYTHONPATH` unset. The MOAT tools ran with `MOAT_PYTHON` pointing at a wrapper that adds the job's `pylib` only for them.
+
+### Commit
+
+| sha | title |
+|---|---|
+| c77ee1c | [ROCm] Add tile K 64 WMMA kernels for gfx1250's 32-K instruction |
+
+- `spconv/core.py` (inside `if CUMM_HIP_BUILD:` only): the two tiles appended to both WMMA lists; the comment says tile K 64 lets gfx1250 step K by 32 and 128x128x64 exceeds 64 KiB; `_gen_amd_conv_params` builds `access_per_vector` 0 and 1 at tile K 32 and only 1 otherwise, with a two-line comment naming the wide-mask reason. MFMA tables and `_AMD_BWD_WEIGHT_TILES` unchanged.
+- `test/test_algo_selection.py`: `_matrix_tile_ks(family)` ({32, 64} for AmdWmma, {32} for AmdMfma); `test_f16_conv_matrix_tile_k` (kForward and kBackwardInput, C = K = 64 and 128: the tile K set of the matrix kernels equals that); `test_f16_conv_backward_weight_follows_forward_tiles` (the f16 forward tile Ms are exactly {32, 64, 128}, and for each, backward-weight kernels exist, are all the matrix family, and have tile K dividing the mask width); `test_f16_gemm_matrix_tile_k` (ShuffleAC forward and ShuffleAB weight-gradient shapes: the matrix-family tile K set); and `test_f16_conv_unaligned_channels_use_matrix_kernels` now also asserts tile K {32} only at 47 channels. Against the 26c948f build (`PYTHONPATH=<job>/sp-base`, the new test file copied out): **6 failed, 13 passed** (the four conv and two GEMM tile-K tests fail, as they should without the tiles); at c77ee1c 19/19 pass.
+- Backward weight and tile K 64: the backward-weight filter is `mask_width % tile_k == 0` (`spconv/algo.py:768`, `convops.py:1212`), with the mask width set to the forward kernel's tile M (`test_all_algo.py:450`, the ops path). The new forward tiles have tile M 128 and 64, values the table already had, and the backward-weight table stays tile K 32, so no backward-weight kernel is gained or lost. No tile-K-64 backward-weight kernel was added (cumm's recommendation: not measured).
+
+### Builds, sizes, build time (gfx1100)
+
+- JIT core_cc (`import spconv.core_cc`, cumm's core_cc already built): 26c948f 520 ninja steps, 186.2 s; c77ee1c **530** steps, 168.7 s (the 10 new TUs: 4 conv forward/backward-input, 6 native GEMM ShuffleAC/ShuffleAB). The order effect is larger than the growth here; the wheel builds below are the comparable pair. JIT core_cc 65,703,248 -> **67,173,992** bytes (+1,470,744, +2.2%).
+- Wheels (`PYTHON=$FLEET_VENV/bin/python bash tools/build-wheels-rocm.sh <dir>` from clean `--no-local` clones, back to back, nothing else running): 26c948f 171.4 s, `spconv_rocm102-2.3.8-cp311-cp311-linux_x86_64.whl` 9,455,631 bytes, core_cc 65,638,640; c77ee1c **174.2 s (+1.6%)**, **9,835,763 bytes (+380,132, +4.0%)**, core_cc 67,105,256 (+1,466,616, +2.2%). 336 -> 346 `--offload-arch=gfx1100` compile lines. A multi-target wheel grows by the same 10 TUs per target.
+- libspconv (`run_build.sh` unmodified, clean clone at 26c948f plus the c77ee1c `spconv/core.py`, `spconv/__version__.py` copied): rc 0, 4 min 35 s, 268 `.cu.o` (262 at 26c948f in the gfx1100 validation), `libspconv.so` 57,088,144 bytes (56,294,304 there).
+
+### Code objects
+
+`<job>/agent/co_table.py` (`.hip_fatbin` dumped with `llvm-objcopy`, unbundled per target with `clang-offload-bundler`, `llvm-readelf --notes`, `llvm-objdump -d`):
+
+- **gfx1100** (the JIT build): 54 AmdWmma kernels, **0 VGPR and 0 SGPR spills** in all of them. The 10 new: VGPR 231-256, SGPR 42-66, 32 `v_wmma_f32_16x16x16_f16` each (four 16-K steps per tile), 68 bytes of private segment in seven of them (also seen in tile-K-32 kernels; no spill counts). The tile-K-32 128-wide kernels are at 185-232 VGPRs. **All 88 pre-existing Amd TUs (44 AmdWmma, 44 AmdMfma) are identical** to 26c948f's (instructions and register/spill/segment notes compared per TU).
+- **gfx1201 and gfx1250, compile only** (`CUMM_HIP_ARCH_LIST="gfx1201;gfx1250"`, worktree `<job>/sp-x` at 26c948f plus the round's two files, `PYTHONPATH=<job>/deps-cumm-x:<job>/sp-x python -c "import spconv.core_cc"`): 530 steps, 0 errors, 4 min 42 s, 346 `--offload-arch=gfx1201` lines. 108 AmdWmma kernel entries (54 per target), **0 VGPR and 0 SGPR spills on both targets**. The 10 new: gfx1201 VGPR 185-234, 32 `v_wmma_f32_16x16x16_f16` each; gfx1250 VGPR 238-260, SGPR 68, **16 `v_wmma_f32_16x16x32_f16`** each (the native 32-K step, two per tile per block). Not run on either GPU.
+
+### Tests (gfx1100, editable, JIT core_cc)
+
+    CUMM_HIP_ARCH_LIST=gfx1100 timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py test/test_external_matmul.py
+    37 passed, 11 warnings in 517.96s
+
+- The 30 of round 6 plus the 7 new selection cases; no skips. Comgr cache 4 -> 884 entries. Durations: runtime_compiled 237.5 s, float 115.5 s, native 43.9 s, multi_impl 28.7 s, spdeconv3d 21.8 s, spconv3d 19.5 s, unit 19.2 s, int8_f16_epilogue 14.2 s. Warnings as before (torch indexing deprecation, ccimport locale).
+- **The new kernels ran** (`<job>/agent/k64_probe.py`: wraps `test_all_algo`'s `CONV_CPP`/`GEMM_CPP.run_with_tuned_result`, runs the tests unchanged, rc 0): 8800 tile-K-64 launches, all checked by the tests' own comparisons. `test_all_algo_float`: conv Forward and BackwardInput, 128x64x64 and 64x128x64, 38 launches each (prebuilt). `test_all_algo_native`: ShuffleAC 2280 and ShuffleAB 1140 per tile. `test_all_algo_runtime_compiled` (hipRTC): conv 2 per tile per op, ShuffleAC 600 and ShuffleAB 300 per tile. No tile-K-64 backward-weight launch (none exist).
+- libspconv `./build/main benchmark-pc.jarr`: rc 0, "native example", "implicit gemm example", `selected conv algo AmdWmma_f16f16f16f32f32tnt_m64n64k32m32n32k32A0T161616_200_C301LLL_SK` twice (as at 26c948f). The clone's only tracked change is the copied `spconv/core.py`.
+- The first full-suite launch segfaulted at collection (`import spconv.core_cc`), `exit 139`, 10.9 s, and its `timeit` line is still in `stats.jsonl` (an attempt to delete that line was refused by the harness). Cause: the concurrent cross-target build rebuilt cumm's JIT core_cc in place under it (lesson below); the rerun above is the result.
+
+### The access_per_vector=0 variants with cumm fixed (scratch experiment, nothing pushed)
+
+In `<job>/deps-cumm-x` only, `cumm/gemm/mask.py:82` given its semicolon, and in `<job>/sp-x` the apv filter removed (`for apv in [0, 1]`): gfx1100 build rc 0, 3 min 9 s; `k64_probe.py` with `test_all_algo_float` and `test_all_algo_unit`: rc 0, **the four A0 tile-K-64 kernels (Forward and BackwardInput, both tiles) ran 38 times each and passed**. So a one-character cumm fix is enough to build them on gfx1100; not timed, not built for other targets.
+
+### Speed on gfx1100
+
+Method of cumm round 10 (one process per run, 5 warm-up and 20 timed launches between CUDA events, a correctness check per GEMM kernel at 256x192x320 first). Scripts `<job>/agent/bench_gemm.py` (cumm's `test_gemm.build_gemm_module`, the six spconv AmdWmma tiles x f16/bf16 in and out with f32 accumulate x `tt`/`tn`), `bench_conv.py` (spconv's Python tuner path with every available f16 forward kernel timed on the tuner's own `ConvParams`; 100000 unique random voxels in a 64^3 grid, `SubMConv3d` 3x3x3, 1,059,806 valid pairs), `bench_net.py` (spconv's default C++ tuner). GEMM three runs, conv two; ranges are min-max over runs.
+
+GEMM 4096^3, TFLOPS:
+
+| case | 64x64x32 | 128x64x32 | 64x128x32 | 128x128x32 | **128x64x64** | **64x128x64** | best K64 / best K32 |
+|---|---|---|---|---|---|---|---|
+| f16 tt | 26.6-26.8 | 32.4-32.6 | 19.3-19.6 | 30.0-30.5 | **34.2-34.6** | 17.0-17.3 | **1.06** |
+| f16 tn | 25.2-25.7 | 27.8-28.4 | 29.7-30.5 | 38.2-38.6 | 23.6-25.2 | 28.9-29.1 | 0.75 |
+| bf16 tt | 27.0-27.4 | 33.3-33.8 | 19.5-19.9 | 30.6-31.0 | **36.9-37.1** | 17.4-17.7 | **1.10** |
+| bf16 tn | 27.2-27.6 | 29.5-29.8 | 30.6-31.4 | 42.6-43.0 | 26.2-27.7 | 31.9-32.2 | 0.75 |
+
+Same tile, tile K 64 against 32: 128x64 1.06 (f16 tt), 1.10 (bf16 tt), 0.87 and 0.92 (tn); 64x128 0.88 and 0.89 (tt), 0.96 and 1.03 (tn).
+
+Sparse conv forward, f16, TFLOPS (best of each kernel over 2 runs; spread under 1.5%):
+
+| case | best tile K 32 | 128x64x64 A1 | 64x128x64 A1 | best K64 / best K32 |
+|---|---|---|---|---|
+| 64 -> 64 | 12.75 (64x64x32 A0) | 6.96 | 5.60 | **0.55** |
+| 128 -> 128 | 17.81 (128x128x32 A1) | 8.95 | 13.27 | **0.74** |
+
+End to end, `SubMConv3d` net (64->64, 64->64, 64->128, 128->128, 128->128, each with ReLU, f16, same input), C++ tuner, three runs alternating base and head: **the tuner picks no tile-K-64 kernel**; c77ee1c and 26c948f choose the same kernels for every op: forward 64->64 `m64n64k32 A0`, 64->128 `m128n128k32 A1`, 128->128 `m128n128k32` (A1 in three of the four runs whose full pick list was printed, A0 in base run 1: the two time within 0.1% in bench_conv); dgrad `m64n64k32 A1` (64->64 and 64->128), `m128n128k32 A1` (128->128); wgrad `m64n64k32` at mask width 64 and `m128n64k32` at 128. Inference forward 26c948f 6.79 / 6.85 / 6.90 ms, c77ee1c 6.85 / 6.91 / 6.92 ms; training step 23.06 / 23.19 / 23.37 against 23.14 / 23.34 / 23.43 ms. Both drift up over the session by about the gap, so the difference is within noise (under 1%); the tuner's first call times 4 more forward and backward-input candidates per shape (not measured separately).
+
+**Plainly:** on gfx1100 the new tiles are slower than tile K 32 in every sparse conv case measured and in every `tn` GEMM; the one gain is the dense 4096^3 `tt` GEMM with 128x64x64 (1.06x f16, 1.10x bf16), a shape spconv's conv paths do not produce. spconv's tuner never selects them in the network above, so on gfx1100 they cost build time and size (+1.6%, +4.0% wheel) and some first-call tuning, not runtime. Because they are not slower everywhere, the narrowing question in Jeff's instruction does not strictly trigger; it is still asked below as a choice, with the data. The gain they exist for is gfx1250 (cumm round 10: sparse conv 128 -> 128 1.44x against tile K 32), not measured here.
+
+### Checks
+
+- `python3 utils/jargon.py --port spconv`: clean. `utils/prose.py` on the message: clean. `moatlib.py audit-commits spconv`: OK. `utils/check.py commits`: ok. Title 64 characters, `[ROCm]`, AI assistance disclosed in prose, no trailers, ASCII only.
+- Integrity: `git -C projects/spconv/src status --porcelain --untracked-files=no` empty at c77ee1c.
+- Not run here: Windows, the other wave32 or wave64 GPUs, any CUDA build.
+
+### What the review must check (round 7 delta, 26c948f..c77ee1c; earlier lists still apply)
+
+- The two tiles in both WMMA lists, nothing else in the tables; every hunk is inside `if CUMM_HIP_BUILD:`.
+- The `access_per_vector` filter (`[0, 1] if ts[2] == 32 else [1]`): it applies to MFMA and WMMA alike (MFMA has no tile K 64, so it changes nothing there); that A0 is the only variant with a >32-bit mask at these tiles (the generated `Mask.h` of A0 128x64x64 has `tv::array<uint32_t, 2>` for operand A, A0 64x128x64 for operand B; the A1 ones 1 word); that dropping A0 at tile K 64 leaves every channel count served (47 channels: tile K 32 A0 kernels, asserted by the test). The commit message's cumm cause (`Mask::query` missing a semicolon) against `cumm/gemm/mask.py:82`.
+- Backward weight: the reasoning above (mask width = forward tile M in {32, 64, 128}, backward-weight tile K 32), and the new test that derives the mask widths from the forward kernels.
+- The new tests: ids are fixed (op type, channel count, transposes), not GPU-dependent; on an MFMA GPU they expect tile K {32} and on WMMA {32, 64}; the six tile-K tests fail on 26c948f's build (above). `test_f16_gemm_matrix_tile_k` filters to the matrix family, since SIMT f16 kernels are also available for those shapes.
+- The commit message's figures: "about 2 percent" (core_cc +2.2%; the wheel is +4.0%, not stated in the message), "1.06x faster ... with row-major B" (f16 `tt`, 128x64x64 against the best tile K 32, 128x64x32), "picks none of them" (bench_net), 37 tests, 0 spills on gfx1201/gfx1250.
+- Code objects: 88 pre-existing Amd TUs identical on gfx1100; 0 spills on all three targets.
+- Owed to validators: gfx1250 (the gain, the 32-K kernels on hardware; blocked platform, but the new kernels are not hipBLASLt), gfx1201 (16-K steps on hardware), and the CDNA platforms (no new MFMA kernels; their AmdWmma TUs grow by 10, as every target's do).
+
+### What the CUDA nvcc check must cover
+
+Expected: CUDA tables untouched. All four `spconv/core.py` hunks are inside `if CUMM_HIP_BUILD:`, so on a CUDA build `ALL_NATIVE_PARAMS`, `ALL_IMPGEMM_PARAMS` and the build lists are those of 26c948f. Check: generated kernel lists (names) for the CUDA build identical to 26c948f's, the generated CUDA kernel text byte-identical (as in the earlier compile checks), and `pytest --collect-only test/test_algo_selection.py` on the CUDA build collects the 19 cases and they all skip (module `pytestmark`: not a HIP build). No header, C++ or CMake change.
+
+## Lesson for moat-porting: one cumm checkout cannot serve two GPU target lists at once
+
+cumm's JIT `core_cc` lives in the cumm checkout (`cumm/build/core_cc`, the `.so` next to the package) and is rebuilt in place whenever `CUMM_HIP_ARCH_LIST` differs from what it was built for. A second process importing the same checkout with another target list (a compile-only cross-target build beside a GPU test run) relinks the `.so` under the first, and the first segfaults at its next import (`Fatal Python error: Segmentation fault` in `spconv/cppconstants.py`); the cross build crashed the same way when the first process rebuilt it back. Give each target list its own cumm clone and select it with `PYTHONPATH=<cumm clone>:<spconv tree>` (a `PYTHONPATH` entry wins over the editable install's finder; check `cumm.__file__`). Seen 2026-12, spconv round 7 on gfx1100.
+
+### Questions for Jeff
+
+1. **The `access_per_vector=0` variants of the two tiles are not built.** They need cumm's multi-word predicate mask, whose `Mask::query` is missing a semicolon (`cumm/gemm/mask.py:82`, upstream code never compiled before), so this round builds the tiles with full-vector loads only, and channel counts that are not a multiple of 8 keep tile K 32. With the semicolon added in a scratch cumm clone, the four A0 kernels build and pass `test_all_algo_float` on gfx1100. Recommendation: accept the narrower set for this port: odd channel counts are rare in sparse conv networks, the tile-K-64 gain is a gfx1250 one, and it avoids reopening the review-passed cumm for a kernel family nobody has timed. If you want the A0 variants, the path is a one-line cumm round (with a test that builds a 2-word-mask kernel) followed by a spconv round that drops the filter.
+2. **Keep the tiles on gfx11 and gfx12, or narrow them to gfx1250?** On gfx1100 they are slower than tile K 32 in every sparse conv case (0.55x at 64 channels, 0.74x at 128) and in every `tn` GEMM, faster only in the dense 4096^3 `tt` GEMM (1.06x f16, 1.10x bf16), and the tuner picks none of them in a SubMConv3d network, so they cost +1.6% build time and +4.0% wheel size per target and a few more candidates at first tuning, and nothing at run time. Recommendation: keep them on every WMMA target as ruled, because spconv compiles one kernel list for every target in the build, so narrowing needs a new per-target mechanism in spconv, and the tuner already discards them where they lose; revisit only if the wheel size matters for the release.
