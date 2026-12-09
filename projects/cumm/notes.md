@@ -3295,3 +3295,64 @@ Agreed for this delta: it is `mixed`, HIP-side it changes only a host helper's n
 ### Questions for Jeff
 
 None new beyond the porter's two, answered above with recommendations (keep deletion; leave the CUDA analogue).
+
+## Porter round 13 -- 2026-12-09, linux-gfx942 (fleet job, headless): review round 12's two findings
+
+Ordered by Jeff Daily. Host MI300X (`gfx942:sramecc+:xnack-`), `HIP_VISIBLE_DEVICES=3` as pinned, `ulimit -c 0`. Stage `changes-requested` -> `porting` (lock taken by this job). Fork `moat-port` d2042b3 -> **b16a5f9**, 2 commits on top (no amend, rebase or force of anything pushed), plain push; `advance-head cumm b16a5f9...` run. No review PR is recorded, so there were no threads to answer. d2042b3..b16a5f9: 2 files, +7/-3. The "CUDA 12.8 compile check at d2042b3" section had not landed when this round started or ended; nothing here depends on it.
+
+Environment: the job's inherited ROCm 10.1 base links moved to job-local `venv-base-links-aside` and lark 0.12.0 / lark-stubs to `venv-aside`; then, with one `cp -a` from the mi300c-20261209-100309-review12-cumm-prompt job venv, `_rocm_sdk_{core,devel,libraries}`, `rocm_sdk*`, `rocm_bootstrap`, the `rocm`, `rocm_sdk_{core,devel,libraries}`, `rocm_sdk_device_gfx942` 10.2.0 dist-infos, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, lark 1.3.1, portalocker 4.4.2, termcolor 3.4.0 (copied `__pycache__` removed; 15 ROCm console scripts copied and re-shebanged). `rocm-sdk version` 10.2.0, `rocm-sdk path --root` = this venv's `_rocm_sdk_devel`, `rocm-sdk test` OK (27 tests, 21.0 s). Fork cloned fresh into `projects/cumm/src`, `protect-fork` run, editable install `pip install --no-build-isolation --no-deps -e .`. Plain pip/ninja (no `-j` wrapper this round).
+
+### Commits
+
+| sha | title | finding |
+|---|---|---|
+| 3baf926 | [ROCm] Remove a rocm_prebuilt.txt staged by an earlier wheel build | 1 |
+| b16a5f9 | [ROCm] Say which host passes use the host f16-to-int8 converters | 2 |
+
+Both were committed locally once (191943a, 51704e5), then recreated before any push with `git reset --mixed d2042b3` because `prose.py` flagged `rocm[libraries]` in 191943a's body as miscased ROCm (now in backticks); the trees are identical, and nothing at or below d2042b3 was touched.
+
+### 3baf926: `CopyHeaderCallback` removes a staged marker
+
+`setup.py`, right after `from cumm.constants import ROCM_PREBUILT_MARKER`: `(package_dir / "cumm" / ROCM_PREBUILT_MARKER).unlink(missing_ok=True)` with a one-line comment, the review's suggested fix. It runs for every build before the HIP branch, which rewrites the file right after, so ROCm output is unchanged. 65a6d3c's source-tree deletion stays as it is (Jeff did not overrule delete over ignore). `missing_ok` needs Python 3.8, which is `REQUIRES_PYTHON`'s floor.
+
+Reproduction (`agent_space/r13/run.sh <label> <0|1>`): a fresh `git clone --no-local` of the fork at d2042b3, "after" = the same with 3baf926's `setup.py` hunk applied; `$FLEET_VENV/bin/python -m pip wheel . --no-build-isolation --no-deps`; logs `agent_space/r13/{before,after}.out`, `w1.log`, `w2.log`.
+
+| step | before (d2042b3) | after (3baf926) |
+|---|---|---|
+| 1. `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx942 pip wheel .` | `cumm_rocm102-0.8.2`, 253 files, marker `gfx942\n10.2\n`, `Requires-Dist: rocm[libraries]==10.2.*`; marker left in `build/lib.linux-x86_64-cpython-311/cumm/` | identical file list (253), marker `gfx942\n10.2\n` byte for byte, same `Requires-Dist`; same staged marker |
+| 2. same tree, `CUMM_ROCM=0 CUMM_DISABLE_JIT=1 pip wheel .` | `cumm-0.8.2`, 253 files **including `cumm/rocm_prebuilt.txt` = `gfx942\n10.2\n`** | `cumm-0.8.2`, 252 files, no marker; file list identical to a `CUMM_ROCM=0 CUMM_DISABLE_JIT=1` wheel built in a clean tree with the fix (`agent_space/r13/cpu`, 251 = 251 names excluding RECORD) |
+| 3. `pip install --no-deps --target tgt` of wheel 2, `CUMM_ROCM=0 python -I -c "import cumm.constants ..."` | `TENSORVIEW_IS_ROCM_PREBUILT True`, `CUMM_HIP_BUILD True`, `CUMM_CPU_ONLY_BUILD False`, archs `['gfx942']` | `TENSORVIEW_IS_ROCM_PREBUILT False`, **`CUMM_HIP_BUILD False`**, `CUMM_CPU_ONLY_BUILD True`, archs `[]` |
+
+No marker in either source tree afterwards. Note on step 3: without the marker, `constants.py` detects the build kind at import from the environment, so an import of the fixed wheel without `CUMM_ROCM=0` on this ROCm host reports `CUMM_HIP_BUILD True` (from the ROCm SDK in the venv, `TENSORVIEW_IS_ROCM_PREBUILT False`), which is the upstream-style runtime detection of a non-prebuilt package, not the marker. `CUMM_ROCM=0` stands in for a host without ROCm, the host such a wheel is built for.
+
+### b16a5f9: comment at `numeric_convert.h:396-400`
+
+Now: "HIP's host pass instantiates these through the int8 epilogue with an f16 compute type; on CUDA they serve host code such as the converter test (nvcc's host pass does not instantiate the device-only epilogue). Same results as the device pass and as CUDA's cvt.{rni,rzi}.sat.s8.f32: NaN gives 0, ties round to even." Preprocessed output unchanged: `hipcc -x hip --offload-arch=gfx942 -E -P -DTV_CUDA -Iinclude -Iinclude/tensorview/hip/shim` of a TU including only `numeric_convert.h`, trees of d2042b3 (`git archive`) and the fixed tree (`agent_space/r13/pp_{base,head}`), `--cuda-host-only` 62570 lines and `--cuda-device-only` 62609 lines, both **byte-identical** (`cmp`). (The shim include is needed for `cuda_fp16.h`; round 12's runs got it some other way and report slightly different line counts.) `include/` differs between the trees only in that comment.
+
+### Tests (gfx942)
+
+Full suite at the b16a5f9 tree (the commits were made from the tested working tree; `git status --porcelain --untracked-files=no` empty after), editable install, `cumm/build`, `test/build`, `cumm/core_cc*.so` and all `__pycache__` removed, new empty `AMD_COMGR_CACHE_DIR`, wrapped in `utils/timeit.sh cumm test` (`MOAT_PYTHON=/opt/python-3.11-venv/bin/python3`):
+
+    CUMM_HIP_ARCH_LIST=gfx942 timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py
+    71 passed, 6 skipped, 2 warnings in 169.13s
+
+Same counts as rounds 11 and 12 and the 3404f92 validation. Skips: AmdWmma x6 (`test_conv.py:383`, `test_gemm.py:266`, `test_nvrtc_gemm.py:137` x4). `test_half_to_int8_host_and_device`, `test_int8_inference_conv[f32]` and `[f16]` passed. 82 comgr cache entries. `jargon.py --port cumm` clean, `prose.py` clean on both messages, `audit-commits cumm` OK; titles 66 and 64 characters, `[ROCm]` on both (3baf926 is the ROCm marker; b16a5f9's added lines name HIP).
+
+### What the review must check
+
+- Only d2042b3..b16a5f9 (2 commits, 2 files, +7/-3).
+- 3baf926: that the unlink runs on every path through `CopyHeaderCallback` before either branch, that the HIP branch still writes the marker after it (clean ROCm wheel identical: 253 files, `gfx942\n10.2\n`, `rocm[libraries]==10.2.*`), and that the second wheel of the reproduction has no marker and imports with `CUMM_HIP_BUILD False` (with `CUMM_ROCM=0`; see the note on step 3 above). That the JIT wheel (`build/lib`, no callback marker) and editable installs are unaffected. That its message describes the staging-directory deletion and that, together with 65a6d3c, the squash message must describe both deletions.
+- b16a5f9: the comment against the review's wording and the facts (`output_op/linear.py` device-only members; the converter test's host helper); preprocessed HIP output byte-identical.
+- Expected carry-forward: the delta is `setup.py` (build-time, arch-independent, only the staged-marker flow; clean ROCm wheel identical) and a comment (preprocessed output identical). `binary-equiv --host-checked` from the 3404f92 validations should hold for gfx90a, gfx950, gfx1100 and gfx1201, and gfx942 from this run, after review passes. gfx1250 stays blocked by Jeff's ruling (rocm-libraries#17176).
+
+### What the CUDA nvcc check must add for this delta (mi355 host)
+
+On top of the round 12 list (d2042b3 job): (1) with 3baf926, in one tree, a `CUMM_CUDA_VERSION=128 CUMM_DISABLE_JIT=1 pip wheel .` built after a ROCm `CUMM_ROCM=1 CUMM_DISABLE_JIT=1` wheel (if that host has a ROCm SDK; else hand-place `build/lib.*/cumm/rocm_prebuilt.txt`) carries no `rocm_prebuilt.txt` and imports as a CUDA build (`CUMM_HIP_BUILD False`), and a clean CUDA wheel's name, 968-file list and `Requires-Dist` are unchanged from d2042b3; (2) b16a5f9 is a comment, so the CUDA kernel text, cubin `.text` and core_cc must be identical to the d2042b3 check's (a re-run of the d2042b3 compile at b16a5f9 suffices if the d2042b3 check passed).
+
+### PR-body squash list (additions)
+
+- 65a6d3c + 3baf926: the squashed message describes both deletions (source tree at setup start, wheel staging directory in the callback); 65a6d3c's title "Ignore" should read "Remove" (round 12 review item, still open).
+
+### Questions for Jeff
+
+None. Round 12's two questions (keep deletion over ignore; leave the CUDA `libcudacxx_include` analogue) were followed as recommended by both porter and reviewer and not overruled; this round did not reopen them.

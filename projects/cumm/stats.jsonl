@@ -152,3 +152,4 @@
 {"kind":"session","ts":"2026-12-09T18:04:20Z","epoch":1796839460.936812,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-09T18:08:55Z","phase":"test","seconds":169.87,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261209-100309-review12-cumm-prompt/moat/agent_space/r12/suite.sh"}
 {"kind":"session","ts":"2026-12-09T18:19:36Z","epoch":1796840376.301812,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-09T18:29:51Z","phase":"test","seconds":169.903,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300c-20261209-102143-port13-cumm-prompt/moat/projects/cumm/src && CUMM_HIP_ARCH_LIST=gfx942 timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py"}
