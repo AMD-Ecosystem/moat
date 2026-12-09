@@ -2422,3 +2422,212 @@ For the matrix-instruction notes, completing "gfx1250 WMMA is 16x16x32 with the 
 - `test_cublaslt.py` fails all 12 cases on gfx1250 (hipBLASLt heuristic status 3), at 5d42823 too: question 1 below.
 - spconv's tile-K-64 entries (above): question 2 below.
 - Retiring the padded 16-K path on gfx1250: question 3 below.
+
+## Investigation 2026-12-09: test_cublaslt.py on gfx1250
+
+Requested by Jeff Daily: a read-only investigation (linux-gfx1250, MI450, fleet job, headless) of porter round 10's 12 `test/test_cublaslt.py` failures on gfx1250 (hipBLASLt status 3 from `hipblasLtMatmulAlgoGetHeuristic`; round 10's question 1). No lock taken, no state changed, nothing pushed to the fork; this section is the only write. Shared host: every GPU run went through a job-local guard (`ulimit -c 0`, `timeout 120`, refuse if `sudo -n fuser -v /dev/kfd /dev/dri/renderD*` shows a holder); no holder was seen. `HIP_VISIBLE_DEVICES=0` as pinned.
+
+**Result: (c), a ROCm 10.2 packaging defect, already tracked upstream as https://github.com/ROCm/rocm-libraries/issues/17176 (open). Neither cumm's cuBLASLt mapping (bcc98fd) nor the test is at fault, and no cumm change is needed.** spconv's `TORCH_BLAS_PREFER_HIPBLASLT=0` requirement on this host has the same cause (spconv's notes quote the identical hipBLASLt message).
+
+### Cause
+
+This MI450 is an A0 stepping (ASIC revision 0) that reports plain `gfx1250`. hipBLASLt 1.5 (`hipblasLtGetVersion` 100500, ROCm 10.2.0) then loads `lib/hipblaslt/library/gfx1250v0/` and by design refuses to fall back to `gfx1250/`. Its log, on the first handle:
+
+    rocblaslt error: gfx1250 device with asicRevision 0 (A0) needs the gfx1250v0 GEMM library, but ".../_rocm_sdk_devel/lib/hipblaslt/library/gfx1250v0" holds no Tensile library. Build with the gfx1250v0 subtree (the default for -a gfx1250), or run with HSA_DISABLE_GFX12_STRICT=0 and a gfx1250-strict build. Not falling back to ".../library/gfx1250": its kernels give wrong results on A0.
+    rocblaslt error: Cannot read ".../library/gfx1250v0/TensileLibrary_lazy_gfx1250.dat" (or .zlib variant): No such file or directory
+
+The 10.2.0 wheel ships `gfx1250v0/` without any Tensile index. `rocm_sdk_device_gfx1250-10.2.0.dist-info/RECORD` lists 436 `gfx1250v0/` entries (218 files each under `_rocm_sdk_devel` and `_rocm_sdk_libraries`), none of them `.dat`. The same RECORD lists 452 `.dat` entries under `gfx1250/`. So the files were never in the wheel; the job copies did not lose them. Per arch directory (both trees identical):
+
+| directory | files | `.dat.zlib` | `.co` | also missing in v0 |
+|---|---|---|---|---|
+| `gfx1250/` | 452 | 226 (incl. `TensileLibrary_lazy_gfx1250`, `TensileLiteLibrary_lazy_gfx1250_Mapping`, `hipblasltExtOpLibrary_gfx1250`) | 224 | |
+| `gfx1250v0/` | 218 | 0 | 217 | `extop_gfx1250.co`, `hipblasltTransform_gfx1250.hsaco`, and 9 solution code objects (`SS_SS_UA` plain f32 NN/NT/TN and CU96/CU192, `BB_BB_UA` NN, 3 `F8F8_F8F8_UA`) |
+
+Of the 215 code objects the two directories share by name, 111 differ in content, so v0 is a real separate build, not a copy. The image's ROCm 10.1 (`/opt/python-3.11-venv`, used by the image torch) has the same gap: `gfx1250v0/` 194 files, 0 `.dat`. The `.kpack` archives carry only device code embedded in `libhipblaslt.so.1.5`, not Tensile indexes.
+
+Upstream's account (rocm-libraries#17176, hipBLASLt maintainer comment 2026-12-03): the 10.2 packaging step drops `gfx1250v0/`'s `.dat.zlib` files. The packaging fix is ROCm/rocm-systems#13780, which reached TheRock on 2026-10-22 (ROCm/TheRock#9425) but is not in the 10.2 release pins. The 10.3 BKC (`release/bkc/therock-10.3-20261027`) and nightlies from 2026-10-22 ship a complete `gfx1250v0/` (validated there with full `hipblaslt-test`). Develop builds since 2026-11-09 (rocm-libraries PR #15123) drop revision-based selection: an A0 part reports `gfx1250-strict` and loads `library/gfx1250-strict/` (needs `HSA_DISABLE_GFX12_STRICT=0` and a package carrying that directory). Internal ticket ROCM-30193. The upstream check, `ls <prefix>/lib/hipblaslt/library/gfx1250v0/*.dat.zlib | wc -l`, prints 0 here.
+
+### Reproducer and measurements
+
+Standalone hipBLASLt C++ (source at the end of this section), no cumm or pccm involved. It builds the same problem as the test: row-major 133x70x96 computed column-major as c^T = op(b^T) a^T, so A = b (n x k, or k x n with TRANSA T), B = a (TRANSB N), C = D = c. It sweeps 7 type/compute combinations x TRANSA N/T x TRANSB N/T x workspace 0 / 32 MiB, requests 1 algorithm, and when one is found runs it and checks against a float64 host reference. Build: `hipcc -O2 --offload-arch=gfx1250 -std=c++17 repro.cpp -o repro -I$ROOT/include -L$ROOT/lib -lhipblaslt -Wl,-rpath,$ROOT/lib` with `ROOT=$(rocm-sdk path --root)`.
+
+1. Default library path: **56 of 56 fail**, all `heuristic 3 found 0` (`HIPBLAS_STATUS_INVALID_VALUE`), with and without workspace, for f16/f16 compute 16F (the test's f16 case), f16/f16 compute 32F, f32/f32 compute 32F (test), f32 `32F_FAST_TF32`, f16->f32 compute 32F (test), bf16/bf16 and bf16->f32 compute 32F. So the failure has nothing to do with the test's zero workspace, compute types or layouts.
+2. `HIPBLASLT_TENSILE_LIBPATH=<root>/lib/hipblaslt/library/gfx1250`, heuristic query only (`REPRO_HEURISTIC_ONLY=1`; no kernel launched, because hipBLASLt says those kernels give wrong results on A0): **56 of 56 return status 0, found 1, `workspaceSize` 0**, including every test combination with workspace 0. So with a complete library, hipBLASLt accepts exactly the attributes the test and cumm's mapping pass (including `HIPBLAS_COMPUTE_16F` with an f16 scale, which gfx90a also serves from its HPA f16 libraries; no architecture ships a non-HPA `HH_HH` library). This rules out (b). The `gfx1250` kernels were deliberately not run on this A0 part.
+
+Note for anyone repeating step 2: with `HIPBLASLT_TENSILE_LIBPATH` set, hipBLASLt reads the index straight from that directory (no arch subdirectory appended), and the A0 guard does not apply. Never use it to run GEMMs on A0.
+
+Comparison with gfx90a (round 8, bcc98fd): the same 12 cases pass there with the same attributes and workspace 0. The image's ROCm 10.1 gfx90a directory ships its `.dat` files (202 files, 101 `.dat`); the 10.2 gfx90a wheel was not inspected here.
+
+### The image torch is not a substitute here
+
+The image torch (`2.16.0a0+git6c3af02`, HIP 7.16, `/opt/python-3.11-venv`) has no gfx1250 kernels (`PYTORCH_ROCM_ARCH` lacks gfx1250): `torch.randn(..., device="cuda")` fails with `hipErrorInvalidImage` on this GPU, with or without `TORCH_BLAS_PREFER_HIPBLASLT=0`. spconv's gfx1250 validation used `torch==2.15.0+rocm10.2.0` with `amd-torch-device-gfx1250` from `stable.repo.amd.com/rocm/whl-next` and recorded the identical hipBLASLt message (spconv notes, "Validation" on linux-gfx1250: plain `torch.mm` fails for f32, f16 and bf16; rocBLAS through `TORCH_BLAS_PREFER_HIPBLASLT=0` is correct). nunchaku's notes record the same with torch 2.14 (lesson "TheRock torch 2.14 on gfx1250 A0 parts"). One cause covers cumm, spconv and nunchaku.
+
+### What is reachable now
+
+`stable.repo.amd.com/rocm/whl-next/` offers `rocm-sdk-device-gfx1250` 10.0.0, 10.1.0 and 10.2.0 only. The public nightly index (`rocm.nightlies.amd.com/whl-multi-arch/rocm-sdk-device-gfx1250/`) ends at 10.1.0a20260822, before the 2026-10-22 fix; `whl-staging-multi-arch` has no gfx1250 device wheel. No wheel with a complete `gfx1250v0/` (or `gfx1250-strict/`) was reachable from this host, so a passing run on this A0 part was not possible.
+
+### For cumm
+
+- No change to cumm, its shim or `test/test_cublaslt.py`. A skip on "no algorithm" would hide a real environment failure, and the test is correct as written.
+- On this host with ROCm 10.2, `test_cublaslt.py` fails all 12 cases for an environment reason. A gfx1250 validation at 10.2 should run it, record the 12 failures with the hipBLASLt message and rocm-libraries#17176, and not count them against the port. The other 53 tests are unaffected (round 10: 53 passed, 4 skipped).
+- Expected to pass on gfx1250 production parts with 10.2 (the step 2 heuristic result), and on this A0 part with a ROCm build carrying a complete `gfx1250v0/` (10.3 BKC) or `gfx1250-strict/`. Neither was run here.
+- No draft issue: rocm-libraries#17176 already has the cause, the fix and the supported pairings from a hipBLASLt maintainer. Our data adds nothing new.
+
+For the nunchaku lesson when it is promoted to `diagnosis.md`: the 10.2 A0 hipBLASLt failure covers f32 too (not only fp16/bf16) and every caller, not only torch. The one-line check is `ls <rocm root>/lib/hipblaslt/library/gfx1250v0/*.dat.zlib | wc -l` (0 means broken), and the upstream reference is rocm-libraries#17176.
+
+### Questions for Jeff
+
+1. How should gfx1250 validation at ROCm 10.2 treat `test_cublaslt.py`'s 12 failures on this A0 host? Recommendation: run it, record the failures as an environment failure citing rocm-libraries#17176, and count the platform on the other tests. Do not skip it in the test, because it passes everywhere the library is complete.
+2. Should we add a comment to rocm-libraries#17176 (cumm and spconv as more affected callers, f32 included)? Recommendation: no. The issue already has the root cause, the fix commits and the supported pairings, and our data changes none of them.
+
+### Reproducer source (`repro.cpp`)
+
+```cpp
+// Standalone hipBLASLt reproducer for cumm test/test_cublaslt.py.
+// The test computes row-major c[m,n] = a[m,k] @ b (b [k,n] or [n,k]) as the
+// column-major c^T = op(b^T) a^T: A = b (n x k, or k x n with TRANSA=T),
+// B = a (k x m, TRANSB=N), C = D = c (n x m). m, n, k = 133, 70, 96.
+// usage: repro [m n k]   (sweeps types, transposes, workspace)
+#include <hip/hip_runtime.h>
+#include <hipblaslt/hipblaslt.h>
+#include <hip/hip_fp16.h>
+#include <hip/hip_bfloat16.h>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#define HIPCHECK(x) do { hipError_t e = (x); if (e != hipSuccess) { \
+  printf("HIP error %s at %s:%d\n", hipGetErrorString(e), __FILE__, __LINE__); exit(2);} } while (0)
+
+struct Case {
+  const char* name;
+  hipDataType in, out, scale;
+  hipblasComputeType_t compute;
+};
+
+static size_t esize(hipDataType t) {
+  switch (t) {
+    case HIP_R_16F: case HIP_R_16BF: return 2;
+    case HIP_R_32F: return 4;
+    default: return 0;
+  }
+}
+static float load(const void* p, size_t i, hipDataType t) {
+  switch (t) {
+    case HIP_R_16F: return __half2float(((const __half*)p)[i]);
+    case HIP_R_16BF: return float(((const hip_bfloat16*)p)[i]);
+    default: return ((const float*)p)[i];
+  }
+}
+static void store(void* p, size_t i, hipDataType t, float v) {
+  switch (t) {
+    case HIP_R_16F: ((__half*)p)[i] = __float2half(v); break;
+    case HIP_R_16BF: ((hip_bfloat16*)p)[i] = hip_bfloat16(v); break;
+    default: ((float*)p)[i] = v;
+  }
+}
+
+int main(int argc, char** argv) {
+  int64_t m = 133, n = 70, k = 96;
+  if (argc == 4) { m = atoll(argv[1]); n = atoll(argv[2]); k = atoll(argv[3]); }
+  const char* only = getenv("REPRO_ONLY");
+  bool heur_only = getenv("REPRO_HEURISTIC_ONLY") != nullptr;
+  hipDeviceProp_t prop;
+  HIPCHECK(hipGetDeviceProperties(&prop, 0));
+  int ver = 0;
+  hipblasLtHandle_t handle;
+  if (hipblasLtCreate(&handle) != HIPBLAS_STATUS_SUCCESS) { printf("create failed\n"); return 2; }
+  hipblasLtGetVersion(handle, &ver);
+  printf("device %s (%s), CUs %d, hipBLASLt version %d, m n k %ld %ld %ld\n",
+         prop.name, prop.gcnArchName, prop.multiProcessorCount, ver, (long)m, (long)n, (long)k);
+
+  Case cases[] = {
+    {"f16 in/out, compute 16F, scale 16F (test f16/f16)", HIP_R_16F, HIP_R_16F, HIP_R_16F, HIPBLAS_COMPUTE_16F},
+    {"f16 in/out, compute 32F, scale 32F", HIP_R_16F, HIP_R_16F, HIP_R_32F, HIPBLAS_COMPUTE_32F},
+    {"f32 in/out, compute 32F, scale 32F (test f32/f32)", HIP_R_32F, HIP_R_32F, HIP_R_32F, HIPBLAS_COMPUTE_32F},
+    {"f32 in/out, compute 32F_FAST_TF32", HIP_R_32F, HIP_R_32F, HIP_R_32F, HIPBLAS_COMPUTE_32F_FAST_TF32},
+    {"f16 in, f32 out, compute 32F (test f16/f32)", HIP_R_16F, HIP_R_32F, HIP_R_32F, HIPBLAS_COMPUTE_32F},
+    {"bf16 in/out, compute 32F", HIP_R_16BF, HIP_R_16BF, HIP_R_32F, HIPBLAS_COMPUTE_32F},
+    {"bf16 in, f32 out, compute 32F", HIP_R_16BF, HIP_R_32F, HIP_R_32F, HIPBLAS_COMPUTE_32F},
+  };
+  hipblasOperation_t ops[2] = {HIPBLAS_OP_N, HIPBLAS_OP_T};
+  size_t workspaces[2] = {0, size_t(32) << 20};
+  void* dws = nullptr;
+  HIPCHECK(hipMalloc(&dws, workspaces[1]));
+
+  int failures = 0;
+  for (auto& cs : cases) {
+    if (only && !strstr(cs.name, only)) continue;
+    for (int ta = 0; ta < 2; ++ta) for (int tb = 0; tb < 2; ++tb) for (size_t ws : workspaces) {
+      hipblasOperation_t opA = ops[ta], opB = ops[tb];
+      // column-major A: rows x cols as stored; op(A) is n x k, op(B) is k x m
+      int64_t ar = opA == HIPBLAS_OP_N ? n : k, ac = opA == HIPBLAS_OP_N ? k : n;
+      int64_t br = opB == HIPBLAS_OP_N ? k : m, bc = opB == HIPBLAS_OP_N ? m : k;
+      size_t ie = esize(cs.in), oe = esize(cs.out);
+      std::vector<char> hA(ar * ac * ie), hB(br * bc * ie), hD(n * m * oe);
+      for (int64_t i = 0; i < ar * ac; ++i) store(hA.data(), i, cs.in, float((i * 7 + 3) % 17 - 8) / 8.f);
+      for (int64_t i = 0; i < br * bc; ++i) store(hB.data(), i, cs.in, float((i * 5 + 1) % 13 - 6) / 8.f);
+      void *dA, *dB, *dD;
+      HIPCHECK(hipMalloc(&dA, hA.size())); HIPCHECK(hipMalloc(&dB, hB.size())); HIPCHECK(hipMalloc(&dD, hD.size()));
+      HIPCHECK(hipMemcpy(dA, hA.data(), hA.size(), hipMemcpyHostToDevice));
+      HIPCHECK(hipMemcpy(dB, hB.data(), hB.size(), hipMemcpyHostToDevice));
+      HIPCHECK(hipMemset(dD, 0, hD.size()));
+
+      hipblasLtMatmulDesc_t op; hipblasLtMatrixLayout_t lA, lB, lD; hipblasLtMatmulPreference_t pref;
+      hipblasStatus_t st = hipblasLtMatmulDescCreate(&op, cs.compute, cs.scale);
+      if (st) { printf("desc create %d\n", st); return 2; }
+      hipblasLtMatmulDescSetAttribute(op, HIPBLASLT_MATMUL_DESC_TRANSA, &opA, sizeof(opA));
+      hipblasLtMatmulDescSetAttribute(op, HIPBLASLT_MATMUL_DESC_TRANSB, &opB, sizeof(opB));
+      hipblasLtMatrixLayoutCreate(&lA, cs.in, ar, ac, ar);
+      hipblasLtMatrixLayoutCreate(&lB, cs.in, br, bc, br);
+      hipblasLtMatrixLayoutCreate(&lD, cs.out, n, m, n);
+      hipblasLtMatmulPreferenceCreate(&pref);
+      uint64_t wsz = ws;
+      hipblasLtMatmulPreferenceSetAttribute(pref, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &wsz, sizeof(wsz));
+      hipblasLtMatmulHeuristicResult_t heur[1];
+      memset(heur, 0, sizeof(heur));
+      int found = 0;
+      st = hipblasLtMatmulAlgoGetHeuristic(handle, op, lA, lB, lD, lD, pref, 1, heur, &found);
+      char result[160] = "";
+      bool ok = st == HIPBLAS_STATUS_SUCCESS && found > 0;
+      if (ok && heur_only) {
+        snprintf(result, sizeof(result), "(heuristic only, not run) wsNeeded %zu", heur[0].workspaceSize);
+      } else if (ok) {
+        int alpha[2] = {0, 0}, beta[2] = {0, 0};
+        if (cs.scale == HIP_R_16F) { *(__half*)alpha = __float2half(1.f); *(__half*)beta = __float2half(0.f); }
+        else { *(float*)alpha = 1.f; *(float*)beta = 0.f; }
+        hipblasStatus_t ms = hipblasLtMatmul(handle, op, alpha, dA, lA, dB, lB, beta, dD, lD, dD, lD,
+                                             &heur[0].algo, ws ? dws : nullptr, ws, 0);
+        HIPCHECK(hipDeviceSynchronize());
+        HIPCHECK(hipMemcpy(hD.data(), dD, hD.size(), hipMemcpyDeviceToHost));
+        double maxerr = 0;
+        for (int64_t j = 0; j < m; ++j) for (int64_t i = 0; i < n; ++i) {
+          double ref = 0;
+          for (int64_t l = 0; l < k; ++l) {
+            float a = opA == HIPBLAS_OP_N ? load(hA.data(), i + l * ar, cs.in) : load(hA.data(), l + i * ar, cs.in);
+            float b = opB == HIPBLAS_OP_N ? load(hB.data(), l + j * br, cs.in) : load(hB.data(), j + l * br, cs.in);
+            ref += double(a) * b;
+          }
+          maxerr = fmax(maxerr, fabs(ref - load(hD.data(), i + j * n, cs.out)));
+        }
+        snprintf(result, sizeof(result), "matmul %d, max|err| %.3g, wsNeeded %zu", ms, maxerr, heur[0].workspaceSize);
+        if (ms || maxerr > 0.5) ok = false;
+      }
+      printf("%-52s A%c B%c ws %8zu: heuristic %d found %d %s%s\n", cs.name,
+             opA == HIPBLAS_OP_N ? 'N' : 'T', opB == HIPBLAS_OP_N ? 'N' : 'T', ws, st, found, result,
+             ok ? "" : "  <-- FAIL");
+      failures += !ok;
+      hipblasLtMatmulPreferenceDestroy(pref);
+      hipblasLtMatrixLayoutDestroy(lA); hipblasLtMatrixLayoutDestroy(lB); hipblasLtMatrixLayoutDestroy(lD);
+      hipblasLtMatmulDescDestroy(op);
+      HIPCHECK(hipFree(dA)); HIPCHECK(hipFree(dB)); HIPCHECK(hipFree(dD));
+    }
+  }
+  HIPCHECK(hipFree(dws));
+  hipblasLtDestroy(handle);
+  printf("failures: %d\n", failures);
+  return failures ? 1 : 0;
+}
+```
