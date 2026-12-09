@@ -1650,3 +1650,73 @@ nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o decompress de
 ```
 
 Result: PASS. All three flavours compiled and linked with exit 0 and no warnings. `cuobjdump --list-elf lc` shows sm_80 SASS. Upstream's tip was not built because nothing failed.
+
+## Follow-up porting round 2026-12-08 (porter, linux-gfx1100) -- merge of upstream bef607f9
+
+Requested by jeff: upstream PR #2 (head d7d98677) was closed by the maintainers, who integrated most of it into their own commit bef607f9 on upstream `main`. Goal: a follow-up PR for at least the `_MSC_VER` guards, and validation of the maintainers' own HIP path. Maintainer comments on #2 (read-only): burtchell 2026-12-07 "These suggested changes were integrated into commit bef607f9... Marking this pull request as resolved."; burtscher 2026-12-08 thanked us and said they believe they fixed all the issues pointed out.
+
+The folder was on `main` with no `port/LC-framework` (the cuBQL trap in moat-porting): re-homed with `python3 -c "import moatlib; moatlib.ensure_port_branch('LC-framework')"` from `utils/`, then `moatlib.py worktree LC-framework`, then `set-state LC-framework linux-gfx1100 porting`. `pr-state` read `merged`, so `moat-port` was not frozen; `protect-fork` installed on the fresh clone.
+
+### What upstream's bef607f9 contains (on top of 714da88 "adding HIP version", which had added a separate `HIPversion/` tree)
+
+- Deletes the whole `HIPversion/` tree (250 files) and `preprocessors/d_LOR1D_i32.h` (the only hipCUB/`cub::DeviceScan` user; the GPU LOR1D preprocessor no longer exists, so the old Gate-3 LOR1D_i32 check has nothing to run).
+- Adds `hipify/hipify-framework.sh`, `hipify/hipify-standalone.sh` (run `dehipify.sh`, then `hipify-perl -inplace` on `include/*.h`, `preprocessors/d_*.h`, `components/include/d_*.h`, `components/d_*.h`, `verifiers/d_*.h` and the generated sources, then print hipcc lines for NVIDIA and AMD) and `hipify/dehipify.sh` (moves every `*.prehip` back).
+- Takes our WS selector verbatim (`__GFX8__ || __GFX9__ || __AMDGCN_WAVEFRONT_SIZE == 64`) in the four templates and both consts.h emitters; the `__HIP_PLATFORM_AMD__` banner; `(int)warpSize`; the four thrust includes in `d_QUANT_INOA_0_f64.h`; the AMD block in `include/macros.h` gated on `__HIP_PLATFORM_AMD__` with `#include <limits>`, and the `__syncwarp` fallback gated on `(HIP_VERSION_MAJOR < 7) || defined(HIP_DISABLE_WARP_SYNC_BUILTINS) || !__has_include(<hip/amd_detail/amd_warp_sync_functions.h>)`.
+- Adds `#undef __all/__any/__ballot/__shfl*` in macros.h under `__HIP_PLATFORM_NVIDIA__` (HIP-on-NVIDIA), `memcpy` instead of `long long*` type punning in `h_RARE.h`/`h_RRE.h`/`h_RZE.h` (strict aliasing with newer clang), "Or hipify with" lines in the generators, and two README "HIP Conversion" sections replacing ours.
+- Does NOT take: the `#ifndef _MSC_VER` guards around `<strings.h>`, `<unistd.h>`, `<sys/time.h>` in framework.h (ea0df9b), nor `#include <cstring>` in compressor-framework.cu / decompressor-framework.cu (b51dbd1).
+
+### Merge (a6528d4)
+
+`git merge --no-ff bef607f9` on `moat-port` (d7d98677): conflicts in the four templates, both framework generators and macros.h; README auto-merged with both sets of sections. Every conflicted file and README.md resolved to bef607f9's version; `<cstring>` re-added after `<string>` in the two .cu templates; framework.h auto-merged keeping the guards. After the merge `git diff bef607f9 a6528d4 --stat` = framework.h +6, compressor-framework.cu +1, decompressor-framework.cu +1 -- exactly what upstream lacks.
+
+`<cstring>` is still needed: upstream's own standalone recipe on pristine bef607f9 fails on Linux:
+
+```
+./generate_standalone_GPU_compressor_decompressor.py "" "TUPL4_1 RRE_1 CLOG_1"
+./hipify/hipify-standalone.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o compress compressor-standalone.cu
+# compressor-standalone.cu:335:30: error: use of undeclared identifier 'strcmp'   (2 errors; decompressor: 261:30, 2 errors)
+```
+
+### Defect found in upstream's HIP path, fixed (be1b4ab, `[ROCm] Drop stale hipify backups when regenerating code`)
+
+The generators overwrite `lc.cu`, `lc.h`, `include/consts.h` (and the standalone generator `compressor-standalone.cu`/`decompressor-standalone.cu`) but leave the `.prehip` backups of the previous generation, and both hipify scripts start with `dehipify.sh`, which moves those stale backups back over the new files. Reproduced on pristine bef607f9:
+- `generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`: `lc.h.prehip` is byte-identical to the DEVICE `lc.h` (`cmp` vs the fresh hybrid lc.h differs at line 136): the hybrid generation is silently lost.
+- standalone generated for "TUPL4_1 RRE_1 CLOG_1", hipified, regenerated for "RZE_4", hipified: `compressor-standalone.cu` names d_TUPL4_1/d_RRE_1/d_CLOG_1 and no d_RZE_4 -- the wrong pipeline is built without any error.
+Fix: each of generate_Device / generate_Hybrid / generate_Host / generate_standalone_GPU removes `<file>.prehip` for the files it writes (4 lines each; a no-op when no backup exists, so the CUDA-only flow is unchanged). After the fix all three sequences give the fresh file, `generate_Host` then `dehipify.sh` keeps the host lc.h (g++ build verifies), the hybrid hipcc build verifies, and the regenerated RZE_4 standalone round-trips 1 MB byte for byte.
+
+### Toolchain and environment
+
+TheRock ROCm 10.2.0 wheels in the job venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0"`), `ROCM_PATH=$(rocm-sdk path --root)`, venv and `$ROCM_PATH/bin` first on PATH: hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK. AMD Radeon Pro W7800 (gfx1100, wave32), `HIP_VISIBLE_DEVICES=2` (all four cards idle; no pin was set by the dispatcher), `ulimit -c 0`. g++ 13.3.0 for the CPU builds. No CUDA toolkit on this host.
+
+### Build, upstream's README literally (from `git checkout-index` copies of the tree, never in `src`)
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh           # 1.7 s; no 0-byte or un-hipified files afterwards
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0 (wrapped in `utils/timeit.sh LC-framework compile`), 156 warnings, all `-Wunused-value` for nodiscard `hipError_t` (upstream's `-Wno-unused-result` does not silence clang's nodiscard-on-type warning; cosmetic, left alone). With no `--offload-arch`, hipcc built for the local GPU: `llvm-objdump --offloading lc` lists only `hip-amdgcn-amd-amdhsa--gfx1100`. Banner "AMD GPU version". The hybrid AMD line (`-DUSE_CPU -DUSE_GPU`) also builds, banner "Combined CPU + GPU version".
+
+### GPU gates (merge tree a6528d4 content; scripts in the job's build dir)
+
+Inputs generated locally (seeded): 1 MB random `test.dat`, 64 KB structured `small.dat` (runs of zeros, sevens and random bytes), 65536-element `test.f32` / `test.f64`.
+- Lossless AL round trips: 20/20 "LOSSLESS verification passed" (RZE_4, RZE_1, RLE_4, "BIT_4 RLE_4", "RRE_4 RZE_4", RAZE_4, "TUPL4_1 RRE_1 CLOG_1", "DIFF_8 HCLOG_8", "TCMS_2 RARE_2", "BIT_1 RZE_1 CLOG_1" on both inputs).
+- Lossy: all 20 GPU QUANT_* preprocessors (ABS_0/ABS_R/IABS_0 with MAXABS, NOA_0/NOA_R/INOA_0 with MAXNOA, REL_0/REL_R with MAXREL, ABS_REL_0/ABS_REL_R(0.01,0.01) with MAXABSREL; f32 with BIT_4 RLE_4, f64 with BIT_8 RLE_8): 20/20 "verification passed" (covers rocThrust minmax_element and the cuda::std::numeric_limits alias).
+- `./lc small.dat TS`: 4491 passed, 0 failed (same count as every earlier platform).
+- Standalone cross-device, upstream's standalone recipe + the CPU standalone (g++), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4" on test.dat and small.dat: 24/24 identical (GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, GPU and CPU encodings byte-identical).
+- CPU/OpenMP: `generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`, AL RZE_4 verifies.
+
+### Pushed
+
+`moat-port` d7d9867..be1b4ab (a6528d4 merge, be1b4ab fix). `jargon.py --port LC-framework` clean before the push. `advance-head LC-framework be1b4ab...`.
+
+### For whoever drafts the follow-up PR: its commit list
+
+bef607f9 integrated our content but did not merge our commits, so `main..moat-port` lists all seven earlier commits (040743e..d7d9867) plus the merge and be1b4ab, although the diff is only the 3 + 16 lines. A PR from `moat-port` will show that whole commit list to the maintainers (a squash merge on their side collapses it). The alternative, a branch cut from bef607f9 carrying just the delta, is jeff's call, since it is not the branch the pipeline records. The one recorded commit-message offence on the branch (ea0df9b, indented Test Plan) is among those seven.
+
+### Observations, not changed
+
+- `dehipify.sh` prints `ls: cannot access '<dir>/*.prehip'` for every directory on a never-hipified tree (harmless stderr).
+- The hipify scripts are bash and must be run from the repository root; Windows (clang-cl host) needs a bash to run them. That is for the Windows validation to establish.

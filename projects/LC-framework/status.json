@@ -7,13 +7,13 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-25T21:02:13Z",
-  "updated_at": "2026-12-08T23:53:18Z",
-  "head_sha": "d7d98677060e36cfa329db4229c8b3d14cf53b32",
+  "updated_at": "2026-12-09T00:02:00Z",
+  "head_sha": "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af",
   "depends_on": [],
   "waivers": {},
   "license_spdx": "BSD-3-Clause",
   "upstream_repo_id": 401500215,
-  "stage": "porting",
+  "stage": "ported",
   "platforms": {
     "windows-gfx1151": {
       "blocked": false,
@@ -46,7 +46,7 @@
       "validated_sha": "d7d98677060e36cfa329db4229c8b3d14cf53b32",
       "started_at": "2026-12-08T23:53:18Z",
       "completed_at": "2026-08-19T05:31:36Z",
-      "updated_at": "2026-12-08T23:53:18Z",
+      "updated_at": "2026-12-09T00:02:00Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -110,11 +110,7 @@
       "last_agent": "validator"
     }
   },
-  "porting": {
-    "arch": "linux-gfx1100",
-    "since": "2026-12-08T23:53:18Z",
-    "holder": "51b8a78d8616"
-  },
+  "porting": null,
   "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/1",
   "pr_approval": {
     "approved_by": "jeffdaily",
@@ -136,5 +132,10 @@
     "by": "jeffdaily",
     "at": "2026-12-08T23:48:12Z"
   },
-  "pr_merged_at": "2026-12-07T21:29:32Z"
+  "pr_merged_at": "2026-12-07T21:29:32Z",
+  "porting_released": {
+    "arch": "linux-gfx1100",
+    "since": "2026-12-08T23:53:18Z",
+    "at": "2026-12-09T00:02:00Z"
+  }
 }
