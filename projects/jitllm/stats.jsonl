@@ -75,3 +75,4 @@
 {"kind":"phase","ts":"2026-12-09T03:17:42Z","phase":"test","seconds":33.931,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300c-20261208-160858-fix6-jitllm-prompt/moat/projects/jitllm/src && ./mvnw verify -Paccel-tests -Dtornadovm.sdk -Dtest=GpuFp16KvQwen35Q8AccelTest -Djitllm.qwen35.packedIntegerDot=false -Djitllm.q8_0.prepack=false -Djitllm.qwen35.tensorCores=false"}
 {"kind":"phase","ts":"2026-12-09T03:18:35Z","phase":"test","seconds":24.004,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300c-20261208-160858-fix6-jitllm-prompt/moat/projects/jitllm/src && ./mvnw -B clean install"}
 {"kind":"session","ts":"2026-12-09T03:29:27Z","epoch":1796786967.081057,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-09T03:41:49Z","epoch":1796787709.273754,"event":"end","platform":"linux-gfx942"}
