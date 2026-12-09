@@ -1123,3 +1123,24 @@ For `libraries.md` (runtime compilation). With the ROCm Python packages and no G
 ## Lesson for cuda-to-rocm: TheRock's hipcc needs python3 to find the GPU
 
 For `linux-host-setup.md` or `diagnosis.md`. The `hipcc` of the ROCm Python packages detects the GPU through `rocm_agent_enumerator`, a `python3` script; with no `python3` on PATH it silently compiles for gfx906, and the code object fails to load with `hipErrorInvalidImage`. Pass `--offload-arch=<gcnArchName>` of the current device whenever a program runs hipcc at run time.
+
+## Review 2026-12-09, round 6 (linux-gfx1100, reviewer)
+
+Port Review: cupy-14.2 (`release/14.2.0.amd0`, delta `0847f0d1b..73aa9ce0d`): hiprtc falls back to `-stdlib=libc++` plus a device `assert.h` when the hipcc include probe fails, CUB block reductions and the hipcc test params step aside then, and Linux builds against the ROCm Python packages pass `--offload-arch` to hipcc. `jargon.py --port cupy-14.2`: clean. `check.py commits`: ok. Titles 69 and 64 characters, "Authored with Claude.", no trailer. Probe caching and conditions, the unchanged path when the probe works, the Windows raise, the shim (no license header, as CuPy's other headers; NDEBUG; `__assert_fail` matches `hip/amd_detail/hip_assert.h:26`), the CUB condition, the test-skip conditions (`is_hip` first, probe only on HIP), the `--offload-arch` condition (shared helper, `HCC_AMDGPU_TARGET` or an explicit `--offload-arch` suppresses it; the cache key already carries `arch`), and the CUDA path were checked with no finding.
+
+Evidence setup: a copy of the 2026-12-07 gfx1100 validation build tree (0847f0d1b, in-place, devel venv) with the three changed run-time files of 73aa9ce0d overlaid (`cupy/_environment.py`, `cupy/cuda/compiler.py`, `_hiprtc_libc/assert.h`; the `_cub_reduction.pyx` change is not in this tree and not involved), RX 7900 (gfx1100), `ulimit -c 0`, empty `CUPY_CACHE_DIR`, the probe forced to fail by `cupy._environment._hipcc_include_probe = lambda: None` (scripts `agent_space/rv6/t.py`, `t2.py`, `t3.py`).
+
+### Finding 1: cupyx.jit kernels, and the library functions built on them, still need the system compiler
+
+On HIP every `cupyx.jit.rawkernel` compiles with hipcc: `cupyx/jit/_compile.py:178` sets `self.backend = 'nvcc' if runtime.is_hip else 'nvrtc'` (an old workaround for hiprtc ignoring `-D` on ROCm 4.1), and `cupy/cuda/compiler.py:648-649` maps it to hipcc, whose `elif not _win32` branch (`compiler.py:1071-1075`) calls `_get_hipcc_include_dirs()`, which raises when the probe fails. CuPy itself uses jit kernels in `cupyx.scipy.signal` (`_filter_design.py:649` `_gammatone_iir_kernel`, `_peak_finding.py:765` `_check_prominence_invalid`). So on a system with no compiler these fail on ROCm while CuPy's CUDA wheels (NVRTC) run them, which is the gap the round set out to close, and `docs/source/install.rst:475` ("CuPy still compiles kernels, but CUB block reductions ... and `RawKernel(..., backend='nvcc')` ... is unavailable") understates it. Measured, probe forced to fail:
+
+| step | probe works | probe fails (73aa9ce0d) | probe fails, jit `Generated.backend` forced to `'nvrtc'` |
+|---|---|---|---|
+| ElementwiseKernel | OK | OK | OK |
+| `@jit.rawkernel` (threadIdx, store) | OK | `RuntimeError: Could not find the default include directories of hipcc. hipcc needs the system C/C++ headers (install g++ or gcc-c++).` | OK (also with `jit.atomic_add`) |
+| `cupyx.scipy.signal.gammatone(440, 'iir', fs=16000)` | OK | same RuntimeError | OK |
+
+The forced-probe test slice of round 6 and the primary's slice contained no `cupyx_tests/jit_tests` or `scipy_tests/signal_tests`, so neither saw it. Fix, in a new commit on top: when on HIP and `_environment._hipcc_include_probe()` is None, make `Generated.__init__` choose `'nvrtc'` (hiprtc) instead of `'nvcc'`; `cupyx/jit/cub.py:25` and `cupyx/jit/thrust.py:16` still force `'nvcc'` because hipCUB and rocThrust host code are not hiprtc-clean, so those two stay hipcc-only. Then skip the jit cub and thrust tests (`tests/cupyx_tests/jit_tests/test_cub.py`, `test_thrust.py`) on HIP when the probe fails, as done for `TestCubReduction[block]` and `TestRaw[nvcc]`; run `tests/cupyx_tests/jit_tests` and `tests/cupyx_tests/scipy_tests/signal_tests` with the probe forced to fail (and with it working, to show no change); and extend the `install.rst` paragraph to name `cupyx.jit` kernels that use `cupyx.jit.cub` or `cupyx.jit.thrust` among what needs `g++`/`gcc-c++`. The 5d9ca24bc body's "the tests of hipcc-compiled kernels are skipped then" is then true; the new commit's body states the jit change and its Test Plan names the two test directories. When the probe works nothing may change (the jit backend stays `'nvcc'`).
+
+### Recommendation
+**Request Changes** (finding 1).

@@ -64,3 +64,5 @@
 {"kind":"phase","ts":"2026-12-09T01:47:07Z","phase":"test","seconds":1839.946,"exit":0,"cmd":"agent_space/r6/suite.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/agent_space/r6/base /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/agent_space/r6/re-base"}
 {"kind":"phase","ts":"2026-12-09T01:48:15Z","phase":"test","seconds":52.688,"exit":0,"cmd":"agent_space/r6/slice.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/projects/cupy-14.2/src slice-noprobe -p r6_noprobe"}
 {"kind":"phase","ts":"2026-12-09T01:50:43Z","phase":"test","seconds":147.165,"exit":0,"cmd":"agent_space/r6/slice.sh /var/lib/jenkins/fleet/jobs/mi300b-20261208-140748-r6-cupy-14-2/moat/projects/cupy-14.2/src slice-probe"}
+{"kind":"session","ts":"2026-12-09T01:55:24Z","epoch":1796781324.010192,"event":"start","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-09T01:59:03Z","epoch":1796781543.043105,"event":"end","platform":"linux-gfx1100"}
