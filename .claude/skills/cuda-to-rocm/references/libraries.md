@@ -99,6 +99,20 @@ rejects `HIPBLAS_COMPUTE_16F` and hipSPARSE rejects `HIP_R_16F` as an SpMM compu
 both call sites kept passing `half` scalars, and the hipBLASLt one survived review and three
 platform validations because the assertion that would have caught it was never reached.)
 
+**A cuBLAS handle cast to `cublasLtHandle_t` is not a hipBLASLt handle.** cuBLAS documents
+that a `cublasHandle_t` may be cast to `cublasLtHandle_t`, and CUDA code does it to share one
+handle (`(cublasLtHandle_t) cublas_handle`). hipBLAS and hipBLASLt handles are not
+interchangeable: through a compat header the cast becomes a `hipblasHandle_t` (a rocBLAS
+object) reinterpreted as `hipblasLtHandle_t`. It compiles, no error status comes back, and
+hipBLASLt reads the rocBLAS object as its own. PyTorch already draws this line: on ROCm
+`getCurrentCUDABlasLtHandle()` creates its own hipBLASLt handle pool instead of reusing the
+BLAS handle. Grep every port for casts to `cublasLtHandle_t` (and wrappers that return the
+BLAS handle as an Lt handle) and give the HIP build a per-device `hipblasLtCreate` handle,
+keeping the cast on CUDA. The failure can hide per arch: an FP16 GEMM with FP32 compute was
+exact on gfx90a and gfx1100 but came back as FP32 results stored into the FP16 output (garbage
+and NaN) from M = 32 on gfx950, which looked like a heuristic or library bug until a
+standalone program with a real handle was exact on every candidate. (ZhiLight)
+
 **`hipblasGemmEx` rejects `HIPBLAS_COMPUTE_32F_FAST_16F` for FP16 inputs.** A shim that maps
 `CUBLAS_COMPUTE_32F_FAST_16F` to `HIPBLAS_COMPUTE_32F_FAST_16F` (the natural spelling since
 `hipblasComputeType_t` arrived) gets `HIPBLAS_STATUS_NOT_SUPPORTED` (7) on an FP16 x FP16 -> FP32
