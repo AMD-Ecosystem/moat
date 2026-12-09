@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-25T21:02:13Z",
-  "updated_at": "2026-12-09T21:25:31Z",
+  "updated_at": "2026-12-09T21:30:51Z",
   "head_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
   "depends_on": [],
   "waivers": {},
@@ -179,5 +179,6 @@
     "by": "jeffdaily",
     "at": "2026-12-09T21:25:30Z",
     "reason": "follow-up PR from a branch cut at upstream bef607f9 carrying only the delta; tree identical to moat-port 03b56ed"
-  }
+  },
+  "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/2"
 }
