@@ -215,14 +215,10 @@
     "test:go-nongpu",
     "test:mx3-suite",
     "bench:bench.mx3",
-    "artifact:linux-x86_64"
+    "artifact:linux-x86_64",
+    "artifact:windows-x86_64"
   ],
   "scoped_out": [],
-  "owed": [
-    {
-      "id": "artifact:windows-x86_64",
-      "reason": "deploy/deploy_windows_hip.ps1 written (fork 340ac4c8) but not run: needs the Windows host, where the archive is built and the artifact gate runs with only the Adrenalin driver"
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }
