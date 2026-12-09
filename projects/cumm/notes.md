@@ -1982,3 +1982,121 @@ None in cumm proper: the removed file and the removed `CUDALibs` line were HIP-o
 ## Records 2026-12-08: round 8 reopened for Jeff's Decision 21 (no review held)
 
 Jeff ruled the `-Werror` / `float8.h` literal-operator respelling into round 8 (unprefixed shared-code commit). `ported -> reviewing -> changes-requested` recorded only to reach `porting`.
+
+## Porter round 8, part 6 -- 2026-12-09, linux-gfx90a: float8 literal operators (83faea2), last item of round 8
+
+After the fourth "round 8 reopened" records commit, `set-state cumm linux-gfx90a porting` (lock 2026-12-09T00:19:06Z). Jeff Daily's Decision 21 (2026-12-08): fix the `-Werror` failure found in part 4. Fork `moat-port` 6e71d50 -> **83faea2**, one commit with no `[ROCm]` prefix (shared code), plain push, `advance-head cumm 83faea262f09c645dd6a58d52a3eff9de99debc3`.
+
+**Change.** `include/tensorview/gemm/dtypes/float8.h`: the four literal-operator declarations become `operator""_fe4m3` and `operator""_fe5m2`, spelled without the space (lines 1140-1155).
+
+**Grep of `include/` and `cumm/` for `operator ""` followed by a space and an identifier.** The other hits are not live:
+- the commented-out `_bf16`, `_hf` and `_tf32` operators in `bfloat16.h`, `half.h` and `tf32.h`;
+- the vendored nlohmann `json.hpp` 3.11.3. It already spells `operator ""_json` and keeps the spaced form only in an `#else` for GCC older than 4.9, which cannot parse the unspaced form. A TU including it gives no warning with clang `-Wdeprecated-literal-operator`.
+
+Left unchanged. `float8.h` is included only under `TV_HARDWARE_ACC_CUDA` (`dtypes/all.h`), which `-DTV_ENABLE_HARDWARE_ACC` sets.
+
+**Evidence** (gfx90a, empty `AMD_COMGR_CACHE_DIR` per run):
+- **Runtime-compilation tests** (`test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc cutest_nvrtc_std.py`), before = 6e71d50's header:
+
+  | `HIPRTC_COMPILE_OPTIONS_APPEND` | before | after |
+  |---|---|---|
+  | `-Werror` | 12 failed, 1 passed, 2 skipped (24 `_fe4m3` and 24 `_fe5m2` errors: `identifier '_fe4m3' preceded by whitespace in a literal operator declaration is deprecated [-Werror,-Wdeprecated-literal-operator]`) | **13 passed, 2 skipped** |
+  | unset | 13 passed, 2 skipped | **13 passed, 2 skipped** |
+
+- **Literal behavior:** a program using `1.5_fe4m3`, `2_fe5m2` and `0.375_fe5m2` (`-DTV_ENABLE_HARDWARE_ACC`) compiles with g++ 13.3 (host) and with amdclang++ (`-x hip --offload-arch=gfx90a -Werror=deprecated-literal-operator`). Types are `tv::float_e4m3_t` and `tv::float_e5m2_t`; both builds print `1.5 2 0.375`.
+- **Full suite** (clean build): **65 passed, 4 skipped** (AmdWmma x4) in 230.51 s, 70 cache entries. It ran on the staged change.
+- **Wheel** (clean clone at 83faea2): 1723604 bytes, sha256 134091d8abe7ffc4ba3e11bde7f05bce578c747d41e0f292e9cefe423271c0b2, 253 files, 0 `libcublasLt*`. Its `float8.h` has the 4 new spellings; `Requires-Dist: rocm[libraries]==10.2.*`.
+- **Runtime-only venv** (`$FLEET_VENV/rtvenv2`, wheel force-reinstalled, `env -i`, tests copied out, new empty cache each): the 15-test runtime set gives **15 passed, 2 skipped** (AmdWmma) unset, and **15 passed, 2 skipped** with `HIPRTC_COMPILE_OPTIONS_APPEND=-Werror`. 64 cache entries each.
+
+**Checks.** `jargon.py --port cumm` clean; `prose.py` clean; title 50 characters, no prefix; AI disclosure; no trailers; ASCII; tree clean at 83faea2.
+
+## What the review must check: round 8, 3d37de3..83faea2 (all in one place)
+
+Fork `moat-port` 3d37de3 -> 83faea2: 9 commits on top, no rewrite. 15 files changed, +551/-35. Every commit was validated on gfx90a (MI250X); the per-part sections above hold the evidence.
+
+| sha | title | ruling |
+|---|---|---|
+| 91e2a25 | [ROCm] Keep f16 test inputs out of the subnormal range on HIP | item 1 |
+| 62a777d | [ROCm] Leave out kernels over the 64 KiB HIP shared memory limit | item 2 |
+| 887a68f | [ROCm] Make the standard library device-callable for hipRTC kernels | Decision 5 |
+| 2bfa685 | [ROCm] Convert f16 to int8 in the HIP host pass | Decision 6 (spconv q1a) |
+| bcc98fd | [ROCm] Map the cuBLASLt matmul API to hipBLASLt | Decision 6 |
+| 8186e72 | [ROCm] Read hipRTC's release from an error, not a warning | -w limitation ruling |
+| 33d8200 | [ROCm] Require the ROCm runtime packages in the ROCm wheel | Decision 9 |
+| 6e71d50 | [ROCm] Link hipBLASLt by name instead of a libcublasLt.so script | Decision 10 |
+| 83faea2 | Spell the float8 literal operators without a space | Decision 21 |
+
+### Per change
+
+1. **91e2a25 (tests only).**
+   - f16 subnormals are zeroed in `gen_data` on all HIP targets, not only gfx90a. Is that the right scope?
+   - No tolerance changed.
+   - `run_gemm_case` draws the same values on CUDA (identity checked for f16/f32/bf16).
+2. **62a777d.**
+   - On HIP, `GemmAlgoParams.skipped()` drops kernels over 64 KiB, so every generator does; conv reaches it through the `kernel_smem_size` override, which builds the conv kernel.
+   - `GemmMainUnitTest` and `ConvMainUnitTest` filter directly passed lists and raise if nothing fits.
+   - The fixed 64 KiB is the floor HIP grants per block; gfx950/gfx1250 have more LDS, which is not used.
+   - Cost: spconv's list construction goes from 0.3 s to 3.5 s on HIP (920 kernel builds). Acceptable, or compute the size more cheaply?
+   - A failed `cudaFuncSetAttribute` check also failed the next kernel in the process. Not changed; now unreachable for over-limit kernels.
+3. **887a68f.**
+   - `#pragma clang force_cuda_host_device` around `<utility>`, `<tuple>` and `<array>` in the `__HIPCC_RTC__` branch only, with `<cstddef>` and `<new>` before it.
+   - Safe across libstdc++ versions? Only GCC 14's was tested.
+   - Across `-std`: c++14/17/20 were measured; the 28 runtime code objects are byte-identical.
+   - Pre-existing `tv::printf2` string garbling on HIP: not fixed.
+   - hipRTC depends on the host's libstdc++ headers.
+4. **2bfa685.**
+   - HIP host-pass `NumericConverter<int8_t, half_t>` under `#if defined(__HIPCC__)`: NaN gives 0, saturation, ties to even or toward zero, independent of `fesetround`.
+   - The f16 int8-inference conv reference is exact (products exact; only sums that saturate round).
+   - The f16 epilogue's NaN behavior is not tested.
+5. **bcc98fd + 6e71d50 (read together).**
+   - Each `cublasLt.h` macro maps to the hipBLASLt name with the same meaning (enum values differ).
+   - The CUDA 10 `cublasLtMatmulDescCreate` form, reached because HIP has no `CUDART_VERSION`, picks the compute type for the given data type.
+   - TRANSC is not mapped.
+   - After 6e71d50 there is no linker script and no extra library path; HIP consumers link `hipblaslt` by name (cumm's `test_cublaslt.py` does).
+   - bcc98fd's message describes the removed script (squash list).
+6. **8186e72.**
+   - The `#pragma GCC error` probe reads the right release under unset, `-w`, `-Wno-#pragma-messages` and `-Werror`, for 10.2 and 10.1.
+   - The compile result is ignored (always rc 6); the cache is per library; the mismatch error is unchanged.
+   - Cost went from about 470 ms to 30 ms cold, and from 36 ms to 30 ms warm.
+   - Still known limitations: comgr's own release is unchecked (`cumm-hiprtc-comgr-release-unchecked`), and the `lru_cache` keeps a `None`.
+7. **33d8200.**
+   - `Requires-Dist: rocm[libraries]==X.Y.*` comes from the same `rocm_version.h` value as the `rocmXY` name. CPU-only and CUDA requirement lists are unchanged.
+   - A source install without `--no-deps` now pulls that `rocm[libraries]` from the ROCm index.
+   - The message lacks its figures (squash list).
+8. **83faea2.**
+   - Meaning unchanged; `-Werror` runtime compiles now pass.
+   - The grep's other hits are deliberately untouched (comments; `json.hpp`'s old-GCC branch).
+9. **Records.** `surface.json` (`generator:launch-smem`, `test:cutest_nvrtc_std` covered; `test:math` scoped out; `platform:windows` owed), review question 1 answered, Decisions 10/11 and the spconv change list.
+
+### Open for Jeff after this round
+
+- The 64 KiB filter's list-construction cost (item 2 above).
+- `cumm-hiprtc-comgr-release-unchecked` (deferred record, unruled).
+- Earlier, still unruled: gfx1251; the upstream dense-iterator issue.
+
+### PR-body squash list (cumulative)
+
+- c65dcfa's "Nothing in this series has been compiled with nvcc" is stale.
+- 7976fba needs backticks around `rocm[libraries]`, `rocm`, `rocm-sdk-core`.
+- 26f86fd and 3d37de3 are superseded by the final hipRTC release rule: merge them into one account.
+- bcc98fd describes the linker script that 6e71d50 removed.
+- 33d8200 lacks its install-proof figures (in part 4 above).
+
+### CUDA-side changes in 3d37de3..83faea2 (for the nvcc check on the mi355 host, one list)
+
+- **Shared header text changed, so nvcc must compile it:** `include/tensorview/gemm/dtypes/float8.h` (83faea2, the four literal operators respelled). The generated GEMM/conv kernel text that includes it changes by those four lines. The nvcc command lines, objects and cubins should be identical to 3d37de3's (`.text` sections and `objdump -d` identical); `1.5_fe4m3` should still compile in a CUDA TU.
+- **Headers changed under HIP-only guards; check the CUDA preprocessed output is unchanged:**
+  - `numeric_convert.h` (2bfa685, `#if defined(__HIPCC__)` in the host branch);
+  - `rtc_std.h` (887a68f, `#if defined(__HIPCC_RTC__)`; NVRTC still takes `nvrtc_std.h`);
+  - `hip/shim/cublasLt.h` (HIP include path only).
+- **Python under `CUMM_HIP_BUILD`:**
+  - `cumm/gemm/main.py`, `cumm/conv/main.py` and `cumm/gemm/constants.py` (62a777d): new imports, `kernel_smem_size`, `filter_hip_smem_limit` and `HIP_MAX_SMEM_PER_BLOCK`, unused on CUDA. The generator outputs on CUDA must be identical.
+  - `cumm/common.py` (8186e72, the probe source): HIP-only.
+  - `setup.py` (33d8200): a CUDA wheel's `Requires-Dist` must equal 3d37de3's.
+- **Tests that also run on CUDA (compile; run on an NVIDIA GPU if possible):**
+  - `test_gemm.py` and `test_conv.py`: the new `test_hip_smem_limit` skips on CUDA. `run_gemm_case` uses `gen_data`, which gives the same data on CUDA.
+  - `test_int8_inference_conv[f32]` is the old case; `[f16]` is new.
+  - `test_tensorview_gpu.py::test_half_to_int8_host_and_device` (new; on CUDA the host loop uses the generic `static_cast`).
+  - `test_cublaslt.py` (new; real cuBLASLt on CUDA; the one-type form skips).
+- **README:** text only.
+- **Suggested check:** a CUDA 12.8 build of core_cc and of the GEMM (sm_80) and conv (sm_75/sm_80) kernel sets, compared with 3d37de3 as in the earlier compile checks; NVRTC option lists of the 21 cases identical; the CUDA wheel's metadata; the three new tests compiled.
