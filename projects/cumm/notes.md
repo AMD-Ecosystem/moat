@@ -3472,3 +3472,7 @@ After Review 2026-12-09 round 13 passed at b16a5f9 and the CUDA 12.8 check at b1
 ## Records 2026-12-09: 64 KiB filter cost ruled (Jeff Daily)
 
 Jeff ruled option (a): keep the exact 64 KiB shared-memory filter as is and accept its cost (about 1.8-3.5 s per `import spconv` on ROCm builds; CUDA pays nothing). No prefilter, no compile-time-only check.
+
+## Records 2026-12-09: two minor open items settled at the reviewers' recommendation
+
+Taken at the recommendation both porter and reviewer gave, with no trade-off for Jeff to weigh (he may reopen either): (1) pip-SDK detection keeps the directory-name test (`_rocm_sdk_devel`, rocm_sdk's own formula) rather than comparing with `rocm_sdk path --root`, which would lose isolated builds and another environment's pip SDK; (2) the 64x64x96 tile stays accepted for the one layout whose load is complete (A transposed, B row-major; 308/308 correct in review 11).
