@@ -1767,7 +1767,7 @@ Pre-completion: `jargon.py --port LC-framework` clean; documentation is upstream
 
 ## Follow-up PR draft (for jeff; title and body verbatim, not opened)
 
-Checked with `python3 utils/prose.py` (clean) and `python3 utils/jargon.py -` (clean); `jargon.py --port LC-framework` clean on the branch. Base: burtscher/LC-framework main (bef607f9). The testing paragraph names only the gfx1100 run; extend it with the wave64, nvcc and Windows results once those platforms validate this head, before the review PR is opened. See "For whoever drafts the follow-up PR: its commit list" above: a PR from `moat-port` lists the seven already-integrated commits too.
+Checked with `python3 utils/prose.py` (clean) and `python3 utils/jargon.py -` (clean); `jargon.py --port LC-framework` clean on the branch. Updated 2026-12-08 (windows-gfx1151 round) for 03b56ed (MSVC CPUTimer) and the Windows results; title unchanged ("Windows headers" covers the timer). The MI300X and nvcc sentences rest on be1b4ab runs; 03b56ed changes only `_MSC_VER` code, but linux-gfx1100, linux-gfx942 and the nvcc compile are owed at 03b56ed (carry-forward refused, classifier `mixed`) and must pass there before the review PR is opened. Base: burtscher/LC-framework main (bef607f9). The testing paragraph names only the gfx1100 run; extend it with the wave64, nvcc and Windows results once those platforms validate this head, before the review PR is opened. See "For whoever drafts the follow-up PR: its commit list" above: a PR from `moat-port` lists the seven already-integrated commits too.
 
 Title (72 chars):
 
@@ -1784,14 +1784,18 @@ Thank you for integrating the earlier HIP changes in bef607f. Building with the 
 
 **Regenerating after a hipify run silently restores the previous generated files.** The generators overwrite lc.cu, lc.h, include/consts.h and the standalone .cu files but leave their `.prehip` backups, and hipify-framework.sh and hipify-standalone.sh start by running dehipify.sh, which moves those old backups back over the new files. For example, running generate_Hybrid_LC-Framework.py and then hipify-framework.sh after a hipified device build produces the device lc.h again, and a standalone compressor regenerated for "RZE_4" after one for "TUPL4_1 RRE_1 CLOG_1" is built with the old pipeline without any error. Each generator now deletes the backups of the files it writes. When there is no backup, as in a CUDA-only checkout, nothing changes.
 
-**POSIX-only headers break the Windows build.** On Windows, hipcc uses clang-cl as the host compiler, and `<strings.h>`, `<unistd.h>` and `<sys/time.h>` do not exist there. framework.h now includes them only when `_MSC_VER` is not defined. Nothing in the tree uses the first two, and `<sys/time.h>` is needed only by the USE_CPU timer, which the GPU build does not compile.
+**POSIX-only headers break the Windows build.** On Windows, hipcc uses clang-cl as the host compiler, and `<strings.h>`, `<unistd.h>` and `<sys/time.h>` do not exist there. framework.h now includes them only when `_MSC_VER` is not defined. Nothing in the tree uses the first two. `<sys/time.h>` is needed only by the CPU timer in USE_CPU builds, so under `_MSC_VER` that timer now uses `std::chrono::steady_clock` instead of gettimeofday, which lets the combined CPU + GPU build (generate_Hybrid_LC-Framework.py) compile on Windows as well. Every other compiler keeps the gettimeofday timer.
 
-The CUDA code is unchanged apart from the added include.
+The CUDA code is unchanged apart from the added include, and builds with compilers other than MSVC's headers compile the same timer as before.
 
 Testing, on an AMD Radeon Pro W7800 (gfx1100) with ROCm 10.2, following the README's HIP instructions: lc built by hipify-framework.sh and the printed AMD hipcc line passes the TS self-test (4491 passed, 0 failed), 20 lossless AL round trips over 10 pipelines, and all 20 GPU QUANT_* preprocessors with their matching verifiers. The hybrid build also passes. Standalone compressors for "TUPL4_1 RRE_1 CLOG_1", "RZE_4" and "BIT_4 RAZE_4" round-trip a 1 MB random file and a 64 KB structured file byte for byte, their output is byte-identical to the CPU standalone compressor's, and each side decompresses the other's output. The CPU build (generate_Host_LC-Framework.py with g++) still passes. The generate, hipify, regenerate, hipify sequences above now keep the newly generated files.
 
+On Windows 11 with an AMD Radeon 8060S (gfx1151), where hipcc uses the clang-cl host, the device and hybrid builds pass the same TS self-test (4491 and 4492 passed, 0 failed), lossless and QUANT_* runs, the three standalone pipelines match the CPU standalone compressor byte for byte in both directions, and the CPU build with MinGW g++ still passes. Without these changes neither the device nor the hybrid build compiles there. The same device, hybrid and standalone tests also pass on an AMD Instinct MI300X (gfx942), and the device, hybrid and standalone CUDA builds compile with nvcc 12.8.
+
 This work was authored with the assistance of Claude, an AI assistant.
 ====
+
+Separate README point for jeff (not in the draft, no change made): on Windows the AMD hipcc line the hipify scripts print, run as printed without `--offload-arch`, links but fails at the first kernel launch with hipErrorInvalidImage (`CUDA error 200 ... device kernel image is invalid`); with `--offload-arch=gfx1151` it runs. Upstream's README shows no hipcc line of its own (it says to run the printed command); the scripts already print "On AMD, Use --offload-arch=<arch> to explicitly specify the target architecture", so the README was left unchanged. Whether to suggest making that hint stronger for Windows is jeff's call.
 
 ## CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab
 
@@ -1922,3 +1926,22 @@ What was checked (context, not findings):
 - hipify: `std::chrono` is untouched by hipify-perl (the porter's hipified `lc.h` carries it verbatim).
 - Fault classes: no device code, nothing in faults-*, libraries or platform-limits applies; build-headers-macros and windows.md (POSIX headers under the clang-cl host) checked, clean.
 - Commit hygiene: title 65 chars, no `[ROCm]` (added lines name no HIP; the fix is for any MSVC-header build), "Authored with Claude.", fenced Test Plan of commands run, no trailer; `jargon.py --port` clean, `audit-commits` OK.
+
+## Validation 2026-12-08 (windows-gfx1151, validator): head 03b56ed
+
+Result: PASS at 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c (`git -C projects/LC-framework/src rev-parse HEAD` matches; `status --porcelain` empty). Same host, toolchain, DLL staging, hipify-perl wrapper and inputs as the be1b4ab windows entry (`agent_space/lcb`; TheRock pip SDK 7.14, clang-cl host, MinGW g++ 13.2.0, Git Bash). `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time, `timeout` on every GPU run, inputs at most 1 MiB, no repeat loops. Every build in its own `git archive 03b56ed` extraction (`agent_space/lcc/{dev,hybv,cpu}`, `lcb/sg`, `lcb/sc`).
+
+Builds (`utils/timeit.sh LC-framework compile`), all exit 0, 0 errors:
+- Device: `./generate_Device_LC-Framework.py`, `./hipify/hipify-framework.sh`, `hipcc -O3 --offload-arch=gfx1151 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu` (145 warnings per compile pass, as at be1b4ab).
+- Hybrid, through the regenerate-after-hipify sequence (`generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`), then the same hipcc line with `-DUSE_CPU -DUSE_GPU`. `lc.h.prehip`, `lc.cu.prehip`, `include/consts.h.prehip` `cmp`-identical to a pristine hybrid generation, and different from the device one. At be1b4ab this build failed (`unknown type name 'timeval'`); now it builds with no source change.
+- CPU: `./generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp` (MinGW, no `_MSC_VER`, so the gettimeofday timer is what it compiles): 0 warnings.
+
+Gates (`utils/timeit.sh LC-framework test`, `lcb/gates.sh`, `lcb/standalone.sh`):
+- Device: lossless AL 20/20, lossy QUANT_* 20/20, TS 4491 passed / 0 failed.
+- Hybrid (banner "Combined CPU + GPU version"): lossless 20/20, lossy 20/20, TS 4492 / 0 (equal to the gfx942 hybrid and to the be1b4ab scratch-fix run).
+- CPU: AL "RZE_4" and "BIT_4 RLE_4" on test.dat, LOSSLESS verification passed.
+- Standalone cross-device ("TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4", regenerated and re-hipified in one GPU tree, `--offload-arch=gfx1151`): 30/30 identical; encoded sizes test.dat 1048712 x3, small.dat 35273 / 51654 / 47712 (same as at be1b4ab).
+
+Recorded `set-state LC-framework windows-gfx1151 completed`. `jargon.py --port LC-framework` clean.
+
+Other platforms at 03b56ed: `carry-forward LC-framework <p> 03b56ed source-class ...` refused for linux-gfx1100 and linux-gfx942 (classifier: be1b4ab..03b56ed `mixed`). `binary-equiv` would need `--host-checked` over a `mixed` delta, which is not the tool accepting the classification, so it was not used. OWED at 03b56ed: linux-gfx1100 (wave32) and linux-gfx942 (wave64) revalidation, and the nvcc compile check (CUDA path; the delta is `_MSC_VER`-only so nvcc + gcc should preprocess identically, but it has not been run).
