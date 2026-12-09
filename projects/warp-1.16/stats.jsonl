@@ -259,3 +259,8 @@
 {"kind":"phase","ts":"2026-12-09T03:32:20Z","phase":"test","seconds":1211.022,"exit":0,"cmd":"agent_space/f/suite.sh strict HSA_DISABLE_GFX12_STRICT=0"}
 {"kind":"phase","ts":"2026-12-09T03:40:32Z","phase":"test","seconds":303.395,"exit":0,"cmd":"agent_space/f/items.sh s_items HSA_DISABLE_GFX12_STRICT=0"}
 {"kind":"phase","ts":"2026-12-09T05:50:59Z","phase":"test","seconds":229.895,"exit":0,"cmd":"agent_space/f/one.sh s_tile test_tile*.py HSA_DISABLE_GFX12_STRICT=0"}
+{"kind":"session","ts":"2026-12-09T18:04:53Z","epoch":1796839493.936769,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-09T18:06:51Z","phase":"compile","seconds":112.19,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/build.sh"}
+{"kind":"phase","ts":"2026-12-09T20:28:42Z","phase":"test","seconds":8422.112,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/runfiles.sh"}
+{"kind":"phase","ts":"2026-12-09T20:37:30Z","phase":"test","seconds":497.537,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/heldrun.sh"}
+{"kind":"session","ts":"2026-12-09T20:40:12Z","epoch":1796848812.619248,"event":"end","platform":"windows-gfx1151"}
