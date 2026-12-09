@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:26:13Z",
-  "updated_at": "2026-12-09T13:47:17Z",
+  "updated_at": "2026-12-09T13:47:24Z",
   "head_sha": "6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65",
   "depends_on": [],
   "waivers": {
@@ -19,14 +19,14 @@
     }
   },
   "platforms": {
-    "linux-gfx942": {
+    "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65",
       "failed_sha": null,
-      "started_at": "2026-12-04T07:20:20Z",
-      "completed_at": null,
-      "updated_at": "2026-12-09T12:42:26Z",
+      "started_at": null,
+      "completed_at": "2026-12-09T13:47:24Z",
+      "updated_at": "2026-12-09T13:47:24Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -40,6 +40,11 @@
         "first_session_at": null,
         "last_session_at": null
       },
+      "state": "completed",
+      "validated_prior": [
+        "233637329687a368048bff535f5f3ea491684f04",
+        "26b161bdb96a5283b35c47e9398d7560e59473b0"
+      ],
       "last_agent": "reviewer"
     },
     "linux-gfx90a": {
@@ -93,14 +98,14 @@
       },
       "last_agent": "intake"
     },
-    "linux-gfx1100": {
+    "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "26b161bdb96a5283b35c47e9398d7560e59473b0",
+      "validated_sha": null,
       "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-09T09:32:31Z",
-      "updated_at": "2026-12-09T13:10:31Z",
+      "started_at": "2026-12-04T07:20:20Z",
+      "completed_at": null,
+      "updated_at": "2026-12-09T12:42:26Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -114,10 +119,6 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed",
-      "validated_prior": [
-        "233637329687a368048bff535f5f3ea491684f04"
-      ],
       "last_agent": "reviewer"
     }
   },
@@ -173,6 +174,5 @@
     "since": "2026-12-09T12:45:44Z",
     "at": "2026-12-09T13:10:31Z"
   },
-  "reviewed_sha": "6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65",
-  "porting": null
+  "reviewed_sha": "6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65"
 }
