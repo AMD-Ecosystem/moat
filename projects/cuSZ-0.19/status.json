@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-09T04:04:02Z",
+  "updated_at": "2026-12-09T04:08:18Z",
   "head_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
   "depends_on": [],
   "waivers": {},
@@ -16,11 +16,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "5a276813175cb52d9edd587477de210bf6c004de",
+      "validated_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
       "failed_sha": null,
       "started_at": "2026-12-04T07:19:55Z",
-      "completed_at": "2026-12-07T22:14:07Z",
-      "updated_at": "2026-12-07T22:14:07Z",
+      "completed_at": "2026-12-09T04:08:16Z",
+      "updated_at": "2026-12-09T04:08:16Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -38,26 +38,27 @@
       "state": "completed",
       "validated_prior": [
         "b40844155e4307f5961798c789104d81e58d8732",
-        "432fe960cde6c022b3ad974e387c3ad65ddf394c"
+        "432fe960cde6c022b3ad974e387c3ad65ddf394c",
+        "5a276813175cb52d9edd587477de210bf6c004de"
       ],
       "carry_forward": {
-        "from": "432fe960cde6c022b3ad974e387c3ad65ddf394c",
-        "to": "5a276813175cb52d9edd587477de210bf6c004de",
+        "from": "5a276813175cb52d9edd587477de210bf6c004de",
+        "to": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "Delta only install-time license copy (hip-bundle-runtime.cmake, a cache var, README); no compile change. No-input archive same 115 files; 5a276813 round trip passed gfx942.",
-        "at": "2026-12-07T22:14:07Z",
+        "detail": "5a276813..c6c7b480 is the Windows round: CMake changes under WIN32 only (runtime output dir, ROCm DLL bundling, amdgpu-arch default), the add_test(NAME..COMMAND target) form naming the same executable",
+        "at": "2026-12-09T04:08:16Z",
         "host_checked": true
       }
     },
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "5a276813175cb52d9edd587477de210bf6c004de",
+      "validated_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
       "failed_sha": "b40844155e4307f5961798c789104d81e58d8732",
       "started_at": "2026-12-05T05:48:41Z",
-      "completed_at": "2026-12-07T22:14:08Z",
-      "updated_at": "2026-12-07T22:14:08Z",
+      "completed_at": "2026-12-09T04:08:18Z",
+      "updated_at": "2026-12-09T04:08:18Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -74,15 +75,16 @@
       "state": "completed",
       "last_agent": "reviewer",
       "validated_prior": [
-        "432fe960cde6c022b3ad974e387c3ad65ddf394c"
+        "432fe960cde6c022b3ad974e387c3ad65ddf394c",
+        "5a276813175cb52d9edd587477de210bf6c004de"
       ],
       "carry_forward": {
-        "from": "432fe960cde6c022b3ad974e387c3ad65ddf394c",
-        "to": "5a276813175cb52d9edd587477de210bf6c004de",
+        "from": "5a276813175cb52d9edd587477de210bf6c004de",
+        "to": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "Delta only install-time license copy (hip-bundle-runtime.cmake, a cache var, README); no compile change. No-input archive same 115 files; 5a276813 round trip passed gfx942.",
-        "at": "2026-12-07T22:14:08Z",
+        "detail": "5a276813..c6c7b480 is the Windows round: CMake changes under WIN32 only (runtime output dir, ROCm DLL bundling, amdgpu-arch default), the add_test(NAME..COMMAND target) form naming the same executable",
+        "at": "2026-12-09T04:08:18Z",
         "host_checked": true
       }
     },
