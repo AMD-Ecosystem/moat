@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "reviewing",
+  "stage": "changes-requested",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-09T10:29:04Z",
+  "updated_at": "2026-12-09T10:53:38Z",
   "head_sha": "ca18d654987d61189951b2a4edb4e969311d1548",
   "depends_on": [
     "ccimport"
@@ -46,7 +46,7 @@
       "failed_sha": null,
       "started_at": "2026-12-07T19:40:59Z",
       "completed_at": "2026-12-08T09:15:16Z",
-      "updated_at": "2026-12-09T10:29:04Z",
+      "updated_at": "2026-12-09T10:53:38Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -181,14 +181,10 @@
     "note": "Cleared 2026-11-23 with a condition: the port must not modify the four GPL-3.0-or-later WITH GCC-exception-3.1 files (include/tensorview/core/nvrtc_std.h and core/nvrtc/core.h, limits.h, type_traits.h). A hipRTC path goes in new files under the project's own license. Not a legal opinion."
   },
   "porting_released": {
-    "arch": "linux-gfx1250",
-    "since": "2026-12-09T08:53:59Z",
-    "at": "2026-12-09T10:23:22Z"
-  },
-  "reviewed_sha": "5d42823af3f8634eef84e7b82704acfd1cf21510",
-  "porting": {
     "arch": "linux-gfx942",
     "since": "2026-12-09T10:29:04Z",
-    "holder": "8b4129731960"
-  }
+    "at": "2026-12-09T10:53:38Z"
+  },
+  "reviewed_sha": "5d42823af3f8634eef84e7b82704acfd1cf21510",
+  "porting": null
 }

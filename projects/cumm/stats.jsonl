@@ -102,3 +102,6 @@
 {"kind":"session","ts":"2026-12-09T08:54:11Z","epoch":1796806451.468424,"event":"start","platform":"linux-gfx1250"}
 {"kind":"phase","ts":"2026-12-09T10:06:30Z","phase":"test","seconds":155.99,"exit":1,"cmd":"agent_space/probe/guard.sh 5400 /var/lib/jenkins/fleet/jobs/mi450-20261209-005017-port10-cumm-gfx1250-prompt/venv/bin/python -m pytest -v -rs -p no:cacheprovider projects/cumm/src/test/test_conv.py projects/cumm/src/test/test_gemm.py projects/cumm/src/test/test_tensorview_gpu.py projects/cumm/src/test/test_tensors.py projects/cumm/src/test/test_nvrtc_gemm.py projects/cumm/src/test/test_nvrtc_inliner.py projects/cumm/src/test/cutest_nvrtc_std.py projects/cumm/src/test/test_cublaslt.py"}
 {"kind":"session","ts":"2026-12-09T10:23:22Z","epoch":1796811802.648457,"event":"end","platform":"linux-gfx1250"}
+{"kind":"session","ts":"2026-12-09T10:29:04Z","epoch":1796812144.03177,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-09T10:34:43Z","phase":"test","seconds":169.578,"exit":0,"cmd":"bash agent_space/r10/suite.sh"}
+{"kind":"session","ts":"2026-12-09T10:53:38Z","epoch":1796813618.724672,"event":"end","platform":"linux-gfx942"}
