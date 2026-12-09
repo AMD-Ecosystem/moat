@@ -70,3 +70,5 @@
 {"kind":"phase","ts":"2026-12-09T04:37:37Z","phase":"test","seconds":6170.724,"exit":0,"cmd":"bash agent_space/r7/suite.sh /var/lib/jenkins/fleet/jobs/rx7900-20261208-180541-r7-cupy-14-2/moat/projects/cupy-14.2/src /var/lib/jenkins/fleet/jobs/rx7900-20261208-180541-r7-cupy-14-2/moat/agent_space/r7/full 6"}
 {"kind":"session","ts":"2026-12-09T04:41:59Z","epoch":1796791319.347848,"event":"start","platform":"linux-gfx1100"}
 {"kind":"session","ts":"2026-12-09T04:47:48Z","epoch":1796791668.264121,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-09T04:56:31Z","epoch":1796792191.129945,"event":"start","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-09T04:56:49Z","epoch":1796792209.257129,"event":"end","platform":"linux-gfx90a"}

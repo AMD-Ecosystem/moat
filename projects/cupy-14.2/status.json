@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-v14.2",
   "priority": 0.0,
   "ext_type": "setuptools-cuda",
-  "stage": "reviewing",
+  "stage": "review-passed",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-09T04:56:31Z",
+  "updated_at": "2026-12-09T04:56:49Z",
   "head_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
   "depends_on": [],
   "waivers": {},
@@ -97,7 +97,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-09T04:56:31Z",
+      "updated_at": "2026-12-09T04:56:49Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -162,14 +162,10 @@
     "at": "2026-12-04T21:41:45Z"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-09T04:52:58Z",
-    "at": "2026-12-09T04:53:24Z"
-  },
-  "reviewed_sha": "0847f0d1b206c6c21674305ca027ff6a2f84f32b",
-  "porting": {
     "arch": "linux-gfx90a",
     "since": "2026-12-09T04:56:31Z",
-    "holder": "8c045f7d9f8c"
-  }
+    "at": "2026-12-09T04:56:49Z"
+  },
+  "reviewed_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
+  "porting": null
 }

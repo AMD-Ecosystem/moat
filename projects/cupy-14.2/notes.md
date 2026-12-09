@@ -1362,3 +1362,19 @@ env -i HOME=$HOME LANG=C.UTF-8 PATH=/usr/local/cuda-12.8/bin:<venv>/bin:/usr/bin
 - CUDA-path reading of the delta: the `_compile.py` override is under `runtime.is_hip and ...`, which short-circuits on CUDA before the probe; the `carray.cuh` line is inside `#if defined(__HIPCC_RTC__) || defined(__HIPCC__)`; the test skipifs check `runtime.is_hip` first; `install.rst` is docs.
 
 Not covered: Windows CUDA (MSVC) and CUDA runtime behavior (no NVIDIA GPU here).
+
+## Review 2026-12-09, round 8 (linux-gfx90a, reviewer)
+
+Scope: the reworded round-7 lesson (`## Lesson for cuda-to-rocm: device code that assigns a std::tuple needs C++20 in clang HIP`) at the unchanged head `8783b15e1`. The fork delta `73aa9ce0d..8783b15e1` passed the round-7 code review, and no fork commit has landed since (`head_sha` is still `8783b15e1`). **Round-7 finding 1 is resolved; no new finding.**
+
+Each point of the lesson checked against the measurements:
+- Tuple assignment in C++17 fails with libstdc++ and libc++ alike, under hipcc and hiprtc alike. The round-7 review measured hipcc with libstdc++ (gfx1100) and hiprtc with libstdc++ (`test_shape_strides`, `/usr/include/c++/14/tuple`). The porter measured hiprtc with libc++ (`tuple:810..853`). Rechecked here on gfx90a with a three-line `__global__` that assigns a `std::tuple<int,int>` (`agent_space/rv8/t.hip`), using TheRock 10.2 devel hipcc and GCC 14 libstdc++: `--std=c++17` fails with `no viable overloaded '='`, and the candidate note is `call to __host__ function from __global__ function` at `c++/14/tuple:2334`. `--std=c++20` builds. hipcc with `-stdlib=libc++` cannot be tried with this SDK (`'__config_site' file not found`). That does not weaken the lesson, because the libc++ case was measured through hiprtc.
+- The cause sentence is accurate. GCC 14's `tuple::operator=` overloads carry `_GLIBCXX20_CONSTEXPR`, and the SDK's libc++ `tuple` (lines 809, 832) carries `_LIBCPP_CONSTEXPR_SINCE_CXX20`. Clang HIP treats constexpr functions as implicitly host-device, so both become device-callable only from C++20.
+- The `<utility>` point is libc++-only, and the lesson now says so. libc++'s `<tuple>` includes only `<__fwd/pair.h>` (a declaration), which matches the porter's `implicit instantiation of undefined template 'std::pair<...>'` error. The pair tests passed on hiprtc with libstdc++ in round 7.
+- The host-device tuple sentence matches the cause. CuPy's hipcc jit path maps `STD` to rocThrust and the CUDA NVRTC path maps it to libcu++, which is why neither hit the failure.
+- The heading names neither libc++ nor hiprtc, and the wording is ASCII with no MOAT tool names, so it is ready for promotion to `libraries.md`.
+
+The porter's round-7 section above still says the two causes are "both libc++". That is a dated round record, and the lesson's reword note and this review correct it, so it is not a finding.
+
+### Recommendation
+**Approve.** `review-passed` at `8783b15e1`.
