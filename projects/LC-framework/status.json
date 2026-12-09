@@ -7,13 +7,13 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-25T21:02:13Z",
-  "updated_at": "2026-12-09T21:30:51Z",
-  "head_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
+  "updated_at": "2026-12-09T21:43:03Z",
+  "head_sha": "57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8",
   "depends_on": [],
   "waivers": {},
   "license_spdx": "BSD-3-Clause",
   "upstream_repo_id": 401500215,
-  "stage": "review-passed",
+  "stage": "reviewing",
   "platforms": {
     "linux-gfx1100": {
       "state": "completed",
@@ -93,7 +93,7 @@
       "failed_sha": "f0ce8cec27f130de90af3646e2c8776b54603db8",
       "started_at": "2026-08-12T21:43:40Z",
       "completed_at": "2026-12-09T01:01:20Z",
-      "updated_at": "2026-12-09T21:24:30Z",
+      "updated_at": "2026-12-09T21:43:03Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -108,7 +108,7 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "validator",
+      "last_agent": "reviewer",
       "validated_prior": [
         "d7d98677060e36cfa329db4229c8b3d14cf53b32",
         "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af",
@@ -180,5 +180,10 @@
     "at": "2026-12-09T21:25:30Z",
     "reason": "follow-up PR from a branch cut at upstream bef607f9 carrying only the delta; tree identical to moat-port 03b56ed"
   },
-  "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/2"
+  "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/2",
+  "porting": {
+    "arch": "windows-gfx1151",
+    "since": "2026-12-09T21:43:03Z",
+    "holder": "2e86842d8592"
+  }
 }
