@@ -1382,3 +1382,68 @@ https://github.com/AMD-Ecosystem/jitllm/compare/283ff83f...ecf8bcbb
 - ecf8bcbb: the cell's figures against the two tables above; the refusal explanation; and the duplicated merge-body correction in its body (see Findings 2 and 3).
 - Each Test Plan ran at its own tree: 907d063a in a worktree byte-identical to it; e83e1b93 and ecf8bcbb in the clone at those trees (e83e1b93's compile ran before the one-line SKILL.md edit, which compilation does not read).
 - Still pending (Jeff): Q3, Q4, Q5 of Review 2026-12-04; Review 2026-12-07 question 1 (tooling, `main`).
+
+## CUDA no-regression check 2026-12-09 (linux-gfx950, no NVIDIA GPU)
+
+Requested by Jeff Daily: show the CUDA build still works at fork head `ecf8bcbb` (porter round 6) against the round-5 head `283ff83f`, on a host with the CUDA toolkit (nvcc, NVRTC) but no NVIDIA GPU. Read-only on state: no lock taken, no stage change, nothing pushed to the fork. A reviewer job held the lock on linux-gfx942 for the same head meanwhile. Nothing that needs an NVIDIA GPU was run.
+
+**Result: no CUDA regression.** At both heads, Class A and the scripts suite give the same counts and the same per-test outcomes on the SDK route and the Maven Central route. 907d063a's new step is scoped exactly to `-Dtornadovm.sdk -Paccel-tests`. With a CUDA-only SDK, the documented `./mvnw verify -Paccel-tests -Dtornadovm.sdk` now runs all 270 accel classes (865 tests) where 283ff83f ran 0. Every device test stops at CUDA driver initialization ("CUDA driver library (libcuda) not found"), as expected on this host.
+
+### Toolchain (job directory, rebuilt; procedure of the 2026-12-04 check)
+
+- CUDA toolkit 12.8 (`nvcc` V12.8.93, `/usr/local/cuda-12.8`), NVRTC 12.8 (`libnvrtc.so.12.8.93`, `nvrtcVersion` 12.8). No `libcuda` on the host.
+- JDK Temurin 21.0.13.1+2 (Adoptium latest 21 GA). Maven 3.9.6 through the project's `./mvnw`, `MAVEN_USER_HOME` and `-Dmaven.repo.local` under the job directory (one private copy per worktree so the two heads could run in parallel). Job venv Python first on PATH, `ulimit -c 0`.
+- TornadoVM v8.2.0 `da4cd10adcedac6ce6af0f69a4db6adfa0176196`, CUDA backend alone: `make jdk21 BACKEND=cuda` (27 s) -> `dist/tornadovm-8.2.0-cuda-linux-amd64/tornadovm-8.2.0-cuda` as `TORNADOVM_HOME`. `share/java/tornado` has 9 `tc-*` and 19 non-`-libs` `tornado-*` jars (no HIP or OpenCL driver jar). `tornado --devices` stops with "CUDA driver library (libcuda) not found".
+
+### Class A and scripts, ecf8bcbb vs 283ff83f (CUDA-only SDK)
+
+```
+./mvnw -B -Dtornadovm.sdk clean install      # SDK route, TORNADOVM_HOME set
+./mvnw -B clean install                      # default route, TORNADOVM_HOME unset (TornadoVM 8.2.0-jdk21 from Maven Central)
+python3 -m unittest discover -s scripts/tests
+```
+
+| | SDK route run / fail / err / skip | default route | scripts |
+|---|---|---|---|
+| `283ff83f` | 995 / 0 / 0 / 7, BUILD SUCCESS | 995 / 0 / 0 / 7, BUILD SUCCESS | 151 OK (15 skipped) |
+| `ecf8bcbb` | 995 / 0 / 0 / 7, BUILD SUCCESS | 995 / 0 / 0 / 7, BUILD SUCCESS | 151 OK (15 skipped) |
+
+- The per-test outcome lists (surefire reports, sorted) are identical across all four builds.
+- The 7 skips: the 6 fixture-absent golden tests (ModelDescriptionTest 3, Qwen35WeightFootprintTest 2, PrepackedProjectionFootprintTest 1; no fixtures on this host) and ModelLoaderProviderBackendTest ("no accelerator resolves"), the same set as on 2026-12-04. Round 6 recorded 6 skips on gfx942 (fixtures present). The scripts suite skips 15 here and 14 on gfx942. The count is the same at both heads, so the difference comes from the host.
+- Named gates, both heads, both routes: `TornadoDevicesTest#cudaGrantsAreUnchanged` pass, `Fp16KeyValueSupportTest#hipAnswersEveryCombinationAsCudaDoes` pass, `CudaGraphDefaultTest` 4/4 pass (`neverOnWithoutCuda`, `offWhenDeclined`, `onByDefaultOnCuda`, `onHipOnlyWhenAskedFor`).
+- Default route: `target/tornadovm/{common,cuda,metal,opencl}` and the `*.argfile`s are staged as before.
+
+### The new step (907d063a) with the CUDA SDK
+
+Scoping, at each head with the SDK set:
+
+```
+./mvnw -q initialize org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=maven.test.additionalClasspath -DforceStdout <args>
+```
+
+| args | ecf8bcbb | 283ff83f |
+|---|---|---|
+| `-Dtornadovm.sdk -Paccel-tests` | 28 jars: `tc-{codegen,debug,frontend,ir,lower,opt,runtime,selftest,tornado}`, `tornado-{api,clblast,cublas,cudf,cudnn,cufft,curand,cusparse,cutlass,cuvs,drivers-common,drivers-cuda,examples,fuzz,matrices,mlx,nccl,runtime,unittests}` (all `-8.2.0.jar`, sorted, no `-libs`) | unset |
+| `-Dtornadovm.sdk` | unset | unset |
+| `-Paccel-tests` | unset | unset |
+| none | unset | unset |
+
+(28 here against round 6's 29 on gfx942: the CUDA SDK has `tornado-drivers-cuda` where the HIP+OpenCL SDK has the HIP and OpenCL driver jars.) So without `-Paccel-tests`, and on the default route, the class path is unchanged.
+
+The documented command, after `./mvnw -B clean install -Dtornadovm.sdk -DskipTests` in a fresh worktree:
+
+```
+./mvnw -B verify -Paccel-tests -Dtornadovm.sdk
+```
+
+- `283ff83f`: BUILD FAILURE, "Tests run: 0", `NoClassDefFoundError: uk/ac/manchester/tornado/api/WorkerGrid` while surefire scans the classes. This reproduces the review's report.
+- `ecf8bcbb`: `bsh-property (tornadovm-sdk-test-class-path)` runs at initialize. Then **270 classes, 865 tests: 21 pass, 2 F, 195 E, 647 skipped**, 1 min 40 s, BUILD FAILURE. The test count matches round 6's gfx942 run (270 / 865). No `NoClassDefFoundError` for a TornadoVM API class. Every surefire report's `surefire.test.class.path` holds the 28 SDK jars.
+  - 195 errors, all CUDA driver initialization: 42 `ExceptionInInitializerError` (the first device use in each class's JVM; cause `TornadoRuntimeException: [ERROR] CUDA driver library (libcuda) not found` at `CUDADriver.<clinit>(CUDADriver.java:74)`), then 153 `NoClassDefFoundError: Could not initialize class uk.ac.manchester.tornado.drivers.cuda.CUDADriver` (the same failed static initializer on later tests in the same JVM, not a missing class). Path: `CUDABackendImpl.<init>` <- `TornadoCoreRuntime.createBackend` <- `MetaDataUtils.resolveDevice`.
+  - 647 skips: fixtures absent (Llama/Qwen3/Qwen3.5/LFM2 GGUFs), "no TornadoVM device", Metal-only paths, `JITLLM_KERNEL_SCREEN` opt-in, and no tensor cores / int8 tensor cores / 32-lane shuffle on the (absent) device.
+  - 21 pass: host-only parts of accel classes (ForwardPlanAssembly 3, Qwen35GraphTopology 9 of 18, DeviceDiscovery, NativeLibraries `nativeLibrariesAreOffByDefault`, GoldenLogits `goldensDeclareTheirExecutionFlags`, the index/mapping checks of the Q4_0/Q4_1/Q5_K decoder classes, and others).
+  - 2 F, both Qwen35GraphTopologyAccelTest, host-side plan shape: `aPairedLayerConsumesFromTheGraphHoldingItsPredecessor` ("this fixture must span more than one graph") and `aRemainderGroupTakesASmallerGraph` ("a full graph and a remainder graph expected:<2> but was:<1>"). These are in the recorded plan-shape test debt (round-2 category 3; round 6 on HIP had Qwen35GraphTopology 18/3).
+- Default route `./mvnw -B verify -Paccel-tests` (TORNADOVM_HOME unset, Maven Central `cuda.argfile`) at both heads: 865 / 2 / 195 / 647 each, per-test outcomes identical to each other and to the SDK route's run at ecf8bcbb. The test class path is identical at both heads after normalizing the worktree and repository paths (14 `tornado-*`/`tc-*` `-8.2.0-jdk21` jars from Maven Central). That route is unchanged.
+
+### Not run (needs an NVIDIA GPU)
+
+The accel classes on a real CUDA device through the SDK route, to compare per class against the H100 run of 2026-12-04. Everything above stops at `libcuda`.
