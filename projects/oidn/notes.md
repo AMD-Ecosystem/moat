@@ -1309,3 +1309,64 @@ cmake --build ../oidn-build-<tree> -j 16 -v
 - Device code: 15 cubins extracted with `cuobjdump -xelf all` from the 4 CUDA objects of each tree (cuda_conv and cuda_engine x 5 archs, cutlass_conv_sm75 x 1, cutlass_conv_sm80 x 4), compared with a small script (`agent_space/cubcmp.py`: parse each cubin's ELF section table, compare section names, types, sizes and contents after replacing nvcc's `_INTERNAL_<hash>_<n>_<file>_cu_<hash>[_<n>]` and `_GLOBAL__N__<hash>_<n>_<file>_cu_<hash>` names with a same-length placeholder): **15/15 cubins equal**, **85/85 `.text.*` sections byte-identical raw**. Raw cubins differ only by those names (e.g. `_INTERNAL_885675a7_12_cuda_conv_cu_2320c2ac` at head vs `_INTERNAL_e937ffcc_12_cuda_conv_cu_2320c2ac` at base; 80 to 1120 differing bytes per cubin), which hash the source path and so differ between the two worktrees.
 - Source: `git diff --stat d7afecf eaa4c3d -- devices/cuda devices/cpu core common api include` is empty; the whole-tree diff is the port's 12 files (392+/16-).
 - Not run: `oidnTest --device cuda` and any CUDA run (no NVIDIA GPU here).
+
+## Validation 2026-12-08 (linux-gfx950, validator): devel merge eaa4c3d
+
+Fleet job on the mi355 host (job ran 2026-12-09 UTC), AMD Instinct MI355X. Full revalidation at eaa4c3def20b77ba4a69357f68ad8da32418963c (= `head_sha`), with the same recipe as this platform's 2026-12-01 entry at de22f7c so the numbers compare line by line. No carry-forward: the merge brings upstream's `core/unet_filter` tile padding (minimum padded tile width 32) into every device. All GPU runs were under `ulimit -c 0` and `timeout`, one GPU process at a time.
+- **Device:** the dispatcher set no `HIP_VISIBLE_DEVICES`. `fuser` is not installed in this image, so `amd-smi process` and `amd-smi metric -u` were checked instead: GPU 1 had no process and 0% GFX (GPU 2 was held by other tenants). Pinned `HIP_VISIBLE_DEVICES=1`, the same index as the 2026-12-01 run. `oidnDenoise --ld`: Device 0 "AMD Instinct MI355X" (PCI 0000:05:00.0), Type HIP; Device 1 EPYC 9575F CPU.
+
+### Toolchain (job directory only)
+- `$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel,device-gfx90a,device-gfx942,device-gfx950]==10.2.0" numpy`. pip warned about the image's 10.1 `rocm-sdk-device-*` links (harmless, as before). `rocm-sdk version` 10.2.0, `hipconfig --version` 7.17.26434. ROCM_PATH = `$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel`, PATH = `$FLEET_VENV/bin:$ROCM_PATH/bin:$ROCM_PATH/lib/llvm/bin:...`, `LD_LIBRARY_PATH=$ROCM_PATH/lib`.
+- Compiler from the caches: `OIDN_DEVICE_HIP_COMPILER` = HIP sub-build `CMAKE_CXX_COMPILER` = `$ROCM_PATH/llvm/bin/clang++`, AMD clang version 24.0.0git (ROCm/llvm-project bdc35841c97f), as at de22f7c. Host compiler `/usr/bin/c++`.
+- ISPC v1.32.0 Linux release tarball in `<jobdir>/deps`.
+- Fresh fork clone `projects/oidn/src`: `git clone https://github.com/AMD-Ecosystem/oidn.git`, `git checkout -b moat-port origin/moat-port`, `git rev-parse HEAD` = eaa4c3d, then `moatlib.py protect-fork oidn`.
+- Weights per Q4: `git config submodule.weights.url https://github.com/RenderKit/oidn-weights.git`, `GIT_LFS_SKIP_SMUDGE=1 git submodule update --recursive external/composable_kernel weights`, then `git lfs install --local --skip-repo && git lfs pull` in `weights/` (rt_alb.tza 1830792 bytes). CK a7ed94f71 (rocm-7.2.4), weights 28883d1. `.gitmodules` untouched.
+
+### Build (default target list, fresh build directory, -j 32)
+```
+cmake -G Ninja -S projects/oidn/src -B projects/oidn/src/build -DCMAKE_BUILD_TYPE=Release -DOIDN_DEVICE_HIP=ON -DOIDN_DEVICE_CPU=ON \
+      -DROCM_PATH=$ROCM_PATH -DHIP_CLANG_NUM_PARALLEL_JOBS=4 -DISPC_EXECUTABLE=<ispc>
+cmake --build projects/oidn/src/build -j 32
+```
+Exit 0 after 132 steps, with **0 warnings** in the configure and build logs (same as de22f7c). The output library is `libOpenImageDenoise_device_hip.so.2.5.2`.
+
+### Tests (compared with de22f7c on this platform)
+- `timeout 1800 build/oidnTest --device hip`, 3 runs: **All tests passed** each time, 2457, 2514 and 2475 assertions in 20 test cases. The de22f7c runs gave 2457, 2421 and 2388; the count varies with the progress callback.
+- `timeout 3600 build/oidnTest --device cpu`: **All tests passed (1820 assertions in 20 test cases)**, the same count as at de22f7c.
+
+### CPU-reference differential
+- **Option sets:** the same 19 option sets x 3 sizes as 2026-12-01: RT hdr, hdr+alb+nrm and ldr+srgb+alb+nrm at -q high/balanced/fast; hdr+alb; hdr+alb+nrm --clean_aux; ldr+alb; RTLightmap hdr and dir. On HIP only, compared with the CPU output for balanced hdr+alb+nrm: -t half, --maxmem 256, --inplace, --buffer device and --buffer managed.
+- **Inputs:** freshly generated deterministic numpy PFM inputs at 1920x1080, 1023x577 and 257x129, seeds 1234-1236.
+- **Method:** `oidnDenoise -d cpu ... -o ref.pfm`, then `oidnDenoise -d hip ... -r ref.pfm`, default maxerror.
+- **Result:** **57/57 errors=0 in each of 3 runs**, and the per-case avgerror lists of the three runs are identical.
+  - avgerror is 1.56e-4 to 6.95e-4 on every set except RTLightmap dir, which gives 7.03e-3 to 7.11e-3 (de22f7c: 1.18e-4 to 6.99e-4 and 7.03e-3 to 7.11e-3).
+  - RT hdr+alb+nrm balanced gives 6.88e-4 (1920x1080), 6.89e-4 (1023x577) and 6.84e-4 (257x129).
+  - The inputs are newly generated, so individual values are not comparable with de22f7c; the ranges are.
+- **Narrow images, for the new minimum padded tile width of 32:** widths 1, 7, 17, 31, 32 and 33 (1x1, 7x5, 17x300, 31x64, 32x32, 33x200). Each ran RT hdr+alb+nrm, RT ldr+srgb and RTLightmap hdr, HIP against CPU: **18/18 errors=0**, avgerror 1.9e-5 to 8.9e-4.
+- **Determinism:** 3 `oidnDenoise -d hip -f RT --hdr --alb --nrm` outputs are bit-identical (md5) at each size: 1 distinct output of 3 at 1920x1080, 1023x577 and 257x129.
+
+### MFMA path dispatch and code object
+- **Kernel trace:** `rocprofv3 --kernel-trace --stats --output-format csv` on one 1023x577 RT hdr+alb+nrm run.
+  - 49 dispatches, all on the gfx950 agent. **20 are `kernel_grouped_conv_fwd_multiple_abd_xdl_cshuffle`** (16 and 4 in two instantiations); the rest are 16 copyBuffer and 13 oidn kernels.
+  - Resources of the XDL kernel: LDS 25088, scratch 0, VGPR 112, Accum_VGPR 0, SGPR 112.
+  - All of this is identical to de22f7c.
+- **Code object:** `ck_conv_mfma.cpp.o` bundles gfx90a, gfx942, gfx950 and host only.
+  - gfx90a has 96x `v_mfma_f32_32x32x8f16`, gfx942 96x `v_mfma_f32_32x32x8_f16` and gfx950 48x `v_mfma_f32_32x32x16_f16`.
+  - Code-object sizes are 80976, 81128 and 81568 bytes, the same as at de22f7c.
+  - gfx950 notes: 4 kernels, wavefront 64, private segment 0, VGPR spills 0, SGPR spills 18 on two kernels and 0 on the other two (unchanged).
+
+### Benchmark (information only; the host had a load average of about 20-30 from other jobs)
+- **Steady values:** `oidnBenchmark -d hip` gave RT hdr_alb_nrm 1920x1080 2.78 ms, 3840x2160 11.34-12.14 ms and 1280x720 1.37-1.39 ms, and RT hdr_calb_cnrm 1920x1080 4.92-4.98 ms.
+- **RTLightmap repeats:** `-r 'RTLightmap.*2048' -n 64` x5 gave 5.38-5.41 ms at 2048x2048. `-n 32` x3 gave 23.99 and 24.08 ms at 4096x4096, plus one outlier of 36.6 ms.
+- **Comparison with de22f7c:** 2.79, 11.66, 1.37 and 4.90 ms; RTLightmap 5.37 and 23.94 ms. So there is no slowdown.
+- **Outliers:** some full benchmark runs had transient slow entries: in the first, 1280x720 at 6.03 ms, RTLightmap 2048x2048 at 27.1 ms and 4096x4096 at 505 ms; in the next two, RTLightmap 2048x2048 at 9.25 and 5.78 ms. GPU 1 had no other process each time it was checked. The cause is host or shared-node contention, not the code: the same entries are steady on repeat, and they match de22f7c.
+- Not repeated: the training smoke run. Upstream changed only `training/infer.py`, and the same was skipped on gfx1100 at this head.
+
+### Gates
+- **Integrity:** `git -C projects/oidn/src status --porcelain` is empty at eaa4c3d; `moatlib.py audit-clean` OK.
+- **Jargon:** `jargon.py --port oidn` is clean, after `git branch devel origin/devel` in the clone, because the range is now `devel..moat-port`.
+- **CUDA no-regression:** already recorded at this head by the separate nvcc job ("CUDA compile check 2026-12-08 ... devel merge eaa4c3d vs devel d7afecf": no CUDA regression), so it was not repeated.
+- **ROCm build documentation:** unchanged by the merge.
+
+### Verdict
+`completed` on linux-gfx950 at eaa4c3d.
