@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-09T22:40:47Z",
+  "updated_at": "2026-12-09T22:41:11Z",
   "head_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
   "depends_on": [],
   "waivers": {},
@@ -63,11 +63,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
+      "validated_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-08T02:27:37Z",
-      "updated_at": "2026-12-08T21:58:22Z",
+      "completed_at": "2026-12-09T22:41:11Z",
+      "updated_at": "2026-12-09T22:41:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -83,27 +83,29 @@
       },
       "state": "completed",
       "validated_prior": [
-        "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
         "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
         "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
-        "10b70b155a13ba51b16995da80178f82a5210147"
+        "10b70b155a13ba51b16995da80178f82a5210147",
+        "8869c2fbfe64858427547ac0bf0c4862113562dd"
       ],
       "carry_forward": {
-        "from": "10b70b155a13ba51b16995da80178f82a5210147",
-        "to": "8869c2fbfe64858427547ac0bf0c4862113562dd",
-        "method": "squash",
-        "detail": "tree-identical squash of the validated head",
-        "at": "2026-12-08T21:58:22Z"
+        "from": "8869c2fbfe64858427547ac0bf0c4862113562dd",
+        "to": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "rpu_base .so byte-identical (sha256) for cp311-cp314 between the manylinux container release builds at 8d33e44 and 8f7f08c (same paths and toolchain: cp311 2156088238aa7424, cp312 93ae0a923519bcfc, cp",
+        "at": "2026-12-09T22:41:11Z",
+        "host_checked": true
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
+      "validated_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:37Z",
-      "completed_at": "2026-12-08T02:27:36Z",
-      "updated_at": "2026-12-08T21:58:22Z",
+      "completed_at": "2026-12-09T22:41:10Z",
+      "updated_at": "2026-12-09T22:41:10Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -120,17 +122,19 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "4f958926e5867a8807ffd2c7dc01ad36a3fdf799",
         "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
         "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
-        "10b70b155a13ba51b16995da80178f82a5210147"
+        "10b70b155a13ba51b16995da80178f82a5210147",
+        "8869c2fbfe64858427547ac0bf0c4862113562dd"
       ],
       "carry_forward": {
-        "from": "10b70b155a13ba51b16995da80178f82a5210147",
-        "to": "8869c2fbfe64858427547ac0bf0c4862113562dd",
-        "method": "squash",
-        "detail": "tree-identical squash of the validated head",
-        "at": "2026-12-08T21:58:22Z"
+        "from": "8869c2fbfe64858427547ac0bf0c4862113562dd",
+        "to": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "rpu_base .so byte-identical (sha256) for cp311-cp314 between the manylinux container release builds at 8d33e44 and 8f7f08c (same paths and toolchain: cp311 2156088238aa7424, cp312 93ae0a923519bcfc, cp",
+        "at": "2026-12-09T22:41:10Z",
+        "host_checked": true
       }
     }
   },
