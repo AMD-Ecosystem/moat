@@ -102,3 +102,5 @@
 {"kind":"phase","ts":"2026-12-09T01:10:12Z","phase":"test","seconds":0.864,"exit":0,"cmd":"env -u PYTHONPATH HIP_VISIBLE_DEVICES=3 NVCV_LEAK_DETECTION=abort LD_LIBRARY_PATH=/var/lib/jenkins/fleet/jobs/mi300c-20261208-124603-r4-cvcuda-0-19/venv/lib/python3.11/site-packages/_rocm_sdk_devel/lib /var/lib/jenkins/fleet/jobs/mi300c-20261208-124603-r4-cvcuda-0-19/build-rel/bin/cvcuda_test_system_smoke"}
 {"kind":"session","ts":"2026-12-09T01:18:53Z","epoch":1796779133.791569,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-09T01:22:55Z","epoch":1796779375.215921,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-09T01:35:25Z","phase":"cuda-compile","seconds":218.047,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-171821-nvcc2-cvcuda-0-19/cv/base/build-cuda -j32 -- -k 0"}
+{"kind":"phase","ts":"2026-12-09T01:35:27Z","phase":"cuda-compile","seconds":220.132,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261208-171821-nvcc2-cvcuda-0-19/cv/head/build-cuda -j32 -- -k 0"}
