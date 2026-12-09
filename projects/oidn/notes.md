@@ -1445,3 +1445,35 @@ Exit 0 after 132 steps, with **0 warnings** in the configure and build logs (sam
 
 ### Verdict
 `completed` on linux-gfx942 at eaa4c3d. Satisfies the wave64 gate at this head. Still owed at eaa4c3d: linux-gfx90a and linux-gfx950 revalidation (additive), windows-gfx1151 (last), and the nvcc check.
+
+## Validation 2026-12-09 (windows-gfx1151, validator): devel merge eaa4c3d
+
+Full revalidation of windows-gfx1151 (AMD Radeon 8060S, wave32, `oidnDenoise --ld`: Device 0 HIP "AMD Radeon(TM) 8060S Graphics", PCI 0000:c3:00.0) at eaa4c3def20b77ba4a69357f68ad8da32418963c (= `head_sha`; `validated_sha` was e52151a). No carry-forward: the merge of upstream `devel` d7afecf changes `core/unet_filter` tile padding (minimum padded tile width 32) and Windows has no `binary-equiv` route. Compared below with "Validation 2026-12-02 (windows-gfx1151, e52151a)" and the de22f7c entry. Laptop rules kept: `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`, one GPU process at a time, `timeout` on every run, no repeat or stress loops, no training, no 4K-and-up benchmark, no 3001/3000 multi-filter sections and no 8192x4320 commit (same exclusions as before; they allocate several GB of this APU's system RAM).
+
+### Toolchain and build
+- Same as 2026-12-02: TheRock pip SDK `_rocm_sdk_devel` (rocm-sdk-devel 7.14.0a20260612) from `agent_space/win_rocm_env.sh`, HIP compiler `lib/llvm/bin/clang++.exe` (found by the search with no `OIDN_DEVICE_HIP_COMPILER` override needed after e52151a; here the cached value from the earlier build was reused), host MSVC cl 19.44 (Ninja), ISPC 1.32.0, vcpkg oneTBB. Runtime DLLs staged next to the exes (`rocm_stage_runtime`, `tbb12.dll`). No DLL-load or 719 problem.
+- Fork clone `projects/oidn/src`: `git fetch origin && git checkout -B moat-port origin/moat-port`, `git rev-parse HEAD` = eaa4c3d, `moatlib.py protect-fork oidn` (hook installed). The existing clone and build tree were reused instead of a fresh clone, so the build was incremental over e52151a; the merge's source change was rebuilt (HIP sub-build re-ran `ck_conv_*` objects and relinked `OpenImageDenoise_device_hip.dll`). CK a7ed94f71 (rocm-7.2.4), weights 28883d1, `.gitmodules` untouched.
+- `bash agent_space/oidn_build.sh` (configure: `cmake -G Ninja ... -DOIDN_DEVICE_HIP=ON -DOIDN_DEVICE_CPU=ON -DROCM_PATH=$ROCM_ROOT -DHIP_CLANG_NUM_PARALLEL_JOBS=2 -DISPC_EXECUTABLE=... -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl`; build `utils/timeit.sh oidn compile -- cmake --build projects/oidn/src/build -j 12`): **exit 0, 70 steps, 0 warnings** in the log, 10m00s wall.
+
+### Tests (compared with e52151a / de22f7c)
+- `timeout 1500 oidnTest.exe --device hip "~[multi_filter]~[size]"`: **All tests passed**, 18 test cases, 2521 and 2410 assertions in two runs (e52151a: 2581, 2566; de22f7c: 2638; the count varies with the progress callback). The small sections of the two excluded cases, run with `-c`: "image size: 0x0" 6, "[0,1]x[0,1]" 9, "[1,2]x[1,2]" 15, "3 filters / device: small" 21 assertions, all passed. Total HIP: 2521 + 51 = 2572 assertions in 20 test cases (de22f7c: 2689), with the same 5 sections not run.
+- `timeout 1500 oidnTest.exe --device cpu` (full, 44 s): **All tests passed (1820 assertions in 20 test cases)**, identical to every previous platform and run.
+
+### CPU-reference differential (`agent_space/oidn_diff.py`, the same 19 option sets x 3 sizes as de22f7c)
+- Inputs: the same deterministic numpy PFMs, 1920x1080 / 1023x577 / 257x129 (seeds 1234-1236). `oidnDenoise -d cpu ... -o ref`, then `oidnDenoise -d hip ... -r ref`, default maxerror, one run per case.
+- **57/57 errors=0** (de22f7c: 57/57). avgerror 1.57e-4 to 7.52e-4 on every set except RTLightmap hdr+dir (6.9e-3 to 7.8e-3; de22f7c 6.9e-3 to 7.8e-3). RT hdr+alb+nrm balanced: 6.82e-4 (1920x1080), 6.78e-4 (1023x577), 6.63e-4 (257x129), the same as at de22f7c.
+- **Determinism:** 3 HIP outputs bit-identical (md5) at each size, 1 distinct of 3.
+- **Narrow crops (new minimum padded tile width of 32), `agent_space/narrow.py`:** RT hdr+alb+nrm on crops of the 257x129 inputs, CPU reference vs HIP, widths 1, 7, 17, 31, 32, 33, 65, 3, and 257x1: 1x1, 7x5, 17x9, 31x64, 32x33, 33x129, 65x3, 1x129, 257x1, 3x129: **10/10 errors=0**, avgerror 4.4e-4 to 7.0e-4. Not run at earlier Windows heads.
+
+### Benchmark (information only)
+`oidnBenchmark -d hip -r "RT.hdr_alb_nrm.*(1920x1080|1280x720)$"`, two runs: 1920x1080 60.87 and 60.90 ms/image, 1280x720 32.85 and 30.42 ms/image. The de22f7c Windows run gave 37.18 and 16.42 ms. This is about 1.65-1.85x slower, which is **not** seen on Linux (gfx950, gfx942 and gfx1100 show no change at this head), and the correctness differential is exact. Not diagnosed: the laptop is a shared-power APU with a session of other load and clocks that vary, and one short run per head is not a benchmark. If it matters, it needs a rerun on an idle laptop with the e52151a build side by side; no gate depends on it.
+
+### Gates
+- **Integrity:** `git -C projects/oidn/src status --porcelain --untracked-files=no` empty at eaa4c3d. `audit-clean` cannot judge here (it needs the clone recorded for the host); the manual status check stands.
+- **Jargon:** `python utils/jargon.py --port oidn` clean (a local `devel` tracking `origin/devel` was created for its range).
+- **CUDA no-regression:** not run on this host (no nvcc); recorded at eaa4c3d by the mi355 job ("CUDA compile check 2026-12-08 ... devel merge eaa4c3d"), no regression.
+- **ROCm build documentation:** unchanged by the merge beyond upstream's AMX lines.
+- Not run, by rule: training smoke, 3x repetition, 4K and larger benchmarks, the 3001/3000 multi-filter and 8192x4320 sections.
+
+### Verdict
+`completed` on windows-gfx1151 at eaa4c3d. Satisfies the `windows` and `wave32` gates at this head.
