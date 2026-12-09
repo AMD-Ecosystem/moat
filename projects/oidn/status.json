@@ -3,12 +3,12 @@
   "name": "oidn",
   "upstream_url": "https://github.com/RenderKit/oidn",
   "fork_url": "https://github.com/AMD-Ecosystem/oidn",
-  "fork_default_branch": "master",
+  "fork_default_branch": "devel",
   "priority": 0.0,
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-02T20:19:18Z",
+  "updated_at": "2026-12-09T00:22:39Z",
   "head_sha": "e52151ae175a3fe839bf1df391c66caad941b003",
   "depends_on": [],
   "waivers": {},
@@ -211,10 +211,11 @@
     "at": "2026-12-02T19:59:30Z"
   },
   "base_branch_ruling": {
-    "branch": "master",
-    "previous": "main",
+    "branch": "devel",
+    "previous": "master",
     "by": "jeffdaily",
-    "at": "2026-11-23T19:15:35Z"
+    "at": "2026-12-09T00:22:39Z",
+    "reason": "upstream accepts PRs only into devel (atafra on RenderKit/oidn#258); jeff ruled 2026-12-08 to open our own PR against devel instead of coordinating via #302"
   },
   "reviewed_sha": "e52151ae175a3fe839bf1df391c66caad941b003",
   "porting": null
