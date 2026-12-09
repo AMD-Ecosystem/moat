@@ -6671,3 +6671,54 @@ The gfx1201-only items of that entry do not appear here: test_pbc_numint passes 
 **Gates.** CUDA compile: not run here; this host has no CUDA toolkit (no `/opt/conda/envs/cuda-12.8`, no `nvcc`). The tree is byte-identical to upstream master fd7d7331, so the CUDA path is upstream's own; the nvcc compile of ae9c4105 is still owed on the mi355 fleet host, as the gfx1201 entry says. `python3 utils/jargon.py --port gpu4pyscf`: clean. Documentation: master's README "Building for AMD GPUs (ROCm)" section, the procedure used above. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked `from_h5.xyz` (a test output file).
 
 **Verdict:** completed at ae9c4105 on linux-gfx90a.
+## Validation 2026-12-09 (linux-gfx1100, validator): upstream-sync head ae9c4105 -- COMPLETED
+
+Requested by jeff: evidence on this platform at the sync head, whose tree equals upstream master fd7d7331, so the record shows upstream's own code works on wave32 RDNA3. Fleet job; no pin from the dispatcher, HIP device 1 of amd-smi's order (BDF 26:00.0) busy with another job, so `HIP_VISIBLE_DEVICES=0` (BDF 43:00.0, idle by `amd-smi process`); AMD Radeon Pro W7800 48GB, `gcnArchName` b'gfx1100'. Every GPU run under `ulimit -c 0`, one GPU process at a time throughout. **No hang, no timeout, no wedge** in any run (the 2026-11-19 upstream evaluation on this card model wedged a W7800 in hessian/tests; this time hessian/tests and everything after it ran clean, with a CuPy liveness check before every file).
+
+**Environment.** TheRock ROCm 10.1.0 SDK from the image (`/opt/python-3.11-venv/.../_rocm_sdk_devel`) as compiler and runtime (`ROCM_PATH`, `PATH`, `LD_LIBRARY_PATH=<sdk>/lib`). Job venv `$FLEET_VENV/g4p` (`/usr/bin/python3.11 -m venv`): numpy 2.2.6, scipy 1.17.1, cupy-rocm-7-0 14.2.0, pyscf 2.14.0, pyscf-dispersion 1.7.0, geometric 1.1.1, basis-set-exchange 0.12, pytest 9.2.0, pytest-xdist 3.8.0, pytest-timeout 2.4.0, cmake 3.31.6, and **MCFun 0.2.6** (see the mcfun item below: an unpinned install picks MCFun 0.3.0, which PySCF 2.14 cannot call). `OMP_NUM_THREADS=2`.
+
+**Clone.** Fresh `git clone -b moat-port https://github.com/AMD-Ecosystem/gpu4pyscf projects/gpu4pyscf/src`, `protect-fork gpu4pyscf` installed, `git rev-parse HEAD` = ae9c41058aae103eff71830f4801ded625d60c9c = head_sha = reviewed_sha. `git diff fd7d7331 HEAD` is empty. (Upstream master has since moved to 24902ae6, two commits: #1099 UKS tagged-dm attributes and #1098 SYCL pbc build; not part of this head.) `classify gpu4pyscf 5a87452f ae9c4105` (this platform's validated_sha): mixed, so a full run.
+
+**Build** (`utils/timeit.sh gpu4pyscf compile`, 94 s, exit 0), master's README procedure, no prior build dir:
+```
+GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx1100 CMAKE_BUILD_ARGS='--parallel 16 --verbose' python setup.py build_py
+```
+11 libraries; 114 lines with `--offload-arch=gfx1100` and no other arch; `-mllvm -disable-machine-licm` on the same 114 (master's `HIP_DISABLE_MACHINE_LICM`, ON by default). Smoke: water B3LYP/def2-svp RKS on the GPU vs CPU PySCF, 7.2e-12 Ha.
+
+**Tests** (`utils/timeit.sh gpu4pyscf test`), the gfx1201 entry's selection: every `gpu4pyscf/**/tests/test_*.py` (258 files), one pytest process per file, serially:
+```
+timeout -k 30 1800 python -m pytest <file> -p no:xdist -p no:cacheprovider -q -rfE -m 'not slow and not benchmark and not special' -k 'not _high_cost' --junitxml=<per-file>
+```
+The first runner hit its 2-hour limit after 218 files during scf/test_smearing_soscf.py (as on gfx1201); a resuming runner re-ran that file from the start and finished the other 40. No file timed out; 224 files rc 0, 20 rc 1, 14 rc 5 (everything deselected). test_smearing_soscf.py took 1140 s (CPU contention from another job on the host), the longest file.
+
+**Full run: 2239 passed / 46 failed / 111 skipped / 0 errors over 2396 tests** (gfx1201 at this head: 2242/43/111/0 over the same 2396).
+
+**13 of the 46 are the environment: MCFun 0.3.0.** df test_df_gks test_to_cpu, dft test_gks (6: get_veff_complex, get_veff_real, mcol_x2c_gks_b3lyp, mcol_x2c_gks_pbe, to_cpu, to_gpu), dft test_numint2c (6: eval_xc_eff, mcol_{lda,gga,mgga}_vxc_mat, mcfun_spin_{lda,gga}) all fail with `TypeError: eval_xc_eff() got an unexpected keyword argument 'collinear_threshold'` raised at pyscf/dft/numint2c.py:312, before any GPU work. With `pip install mcfun==0.2.6` (the gfx1201 entry's version) the three files give df_gks 6/0/1, test_gks 11/0/0, test_numint2c 12/0/0 on ae9c4105, and the same on 7d877821. **With the corrected environment: 2252 passed / 33 failed / 111 skipped / 0 errors.**
+
+**Comparison with this platform's previous entry (5a87452, 2026-11-03).** That run was per directory with `-n 4` and no `-k 'not _high_cost'`, on the 10dcea3-era upstream base, with GPU libxc built (master evaluates XC on the CPU on HIP), so the counts are not comparable file by file; failures are compared by name. Of its 17 failures, these pass now: the RNG fingerprints (df jk_energy_per_atom, df/nac get_nacv_ee, grad tdrhf/tduhf grad_elec, pbc soscf gen_g_hop x2), the d-aug-cc-pvdz basis tests, mp dfmp2, df grad_hybrid, dft test_sparse_index and x2c test_sfx2c1e_cart. Still failing: pbc/df test_ft_ao_strain_deriv (3.046e-8 vs 3e-8, the same value as 5a87452) and tdscf test_krylov_eigenvalue (1.336e-5, same value). Every file that fails now but did not fail at 5a87452 (18 files: the three mcfun files plus df test_df_tdrhf_grad, pbc test_pbc_gks, test_multigrid_v3, test_pbc_grad_{krks,kuks,rks,slabdipole,slabgate}, test_pbc_gdm, test_pbc_scf_{ghf,hf,uhf}, test_pbc_soscf, test_pbc_x2c, tdscf test_diffuse_orbital_tdscf) was rerun on ae9c4105 and on a fresh 7d877821 build on this card (`USE_HIP=1 GPU_ARCHITECTURES=gfx1100 CMAKE_BUILD_ARGS='--parallel 8 --verbose' python setup.py build_py` in a `git worktree` of the clone, 12 libraries, 112/112 lines with the LICM flag), same command per file, MCFun 0.2.6:
+
+| file | ae9c4105 full run | ae9c4105 rerun | 7d877821 | failing tests (both trees unless noted) |
+|---|---|---|---|---|
+| df test_df_tdrhf_grad | 8/1/0 | 8/1/0 | 8/1/0 | test_j_energy_per_atom (2.41e-12 vs 2e-12) |
+| pbc/dft test_pbc_gks | 1/5/6 | 1/5/6 | 1/5/6 | test_KGKS, collinear_gks_gga, collinear_kgks_{gga,lda}, veff_vs_cpu (`IndexError: index 3 is out of bounds for axis 0 with size 2`, the XC CPU fallback for GKS) |
+| pbc/dft test_multigrid_v3 | 48/1/1 | 48/1/1 | 49/1/0 | test_scf_2d_against_fft (5.42e-7 vs 2e-8, same value as on gfx1201) |
+| pbc/grad test_pbc_grad_krks | 20/2/0 | 20/2/0 | 20/2/0 | test_df_rsh_grad (1.08e-5 vs 1e-5), test_sr_rsh_grad (2.52e-6 vs 2e-6) |
+| pbc/grad test_pbc_grad_kuks | 19/1/0 | 19/1/0 | 19/1/0 | test_df_rsh_grad |
+| pbc/grad test_pbc_grad_rks | 16/1/0 | 16/1/0 | 16/1/0 | test_df_sr_rsh_grad |
+| pbc/grad test_pbc_grad_slabdipole | 4/2/0 | 4/2/0 | 4/2/0 | automatic_cut_and_scanner (1.36e-5 vs 1e-5), scf_finite_difference |
+| pbc/grad test_pbc_grad_slabgate | 6/1/0 | 6/1/0 | 6/1/0 | fractional_scf_finite_difference |
+| pbc/scf test_pbc_gdm | 4/2/0 | 4/2/0 | 4/2/0 | krks_uniform_grid (1.29e-3 vs 1e-9), kuhf (2.50e-8 vs 5e-10) |
+| pbc/scf test_pbc_scf_ghf | 18/4/0 | 18/4/0 | 18/4/0 | gamma/kpoint scf_properties[gdf], gamma/kpoint hf_conversion |
+| pbc/scf test_pbc_scf_hf | 19/2/1 | 19/2/1 | 18/2/1 | get_rho_{rhf,krhf}_built (`None is not an instance of MultiGridNumInt`) |
+| pbc/scf test_pbc_scf_uhf | 10/2/1 | 10/2/1 | 10/2/1 | get_rho_{uhf,kuhf}_built |
+| pbc/scf test_pbc_soscf | 14/5/0 | 14/5/0 | 14/5/0 | nr_krhf, nr_krks_lda, nr_krks_rsh, nr_kuhf, nr_kuks_lda |
+| pbc/x2c test_pbc_x2c | 6/1/0 | 6/1/0 | 6/1/0 | test_to_cpu (`TypeError not raised`) |
+| tdscf test_diffuse_orbital_tdscf | 2/1/0 | 2/1/0 | **3/0/0** | test_rtddft_ris_diffuse, **ae9c4105 only** |
+
+So 32 of the 33 fail identically on the previous head on this card; they are the gfx1201 entry's classes (XC CPU fallback for GKS, upstream HIP design choices, PBC margins, the tests newly reached at 7cbd3d2), arriving with upstream's code at the 7cbd3d2 rescope, not with this sync.
+
+**The one difference: tdscf test_rtddft_ris_diffuse fails on ae9c4105 and passes on 7d877821, deterministically on this card** (single-test reruns: ae9c4105 failed 3/3, 7d877821 passed 3/3). It is a convergence-margin failure of the single-precision ris Krylov solver, not a wrong answer. Probe of the test's own steps on both trees (CH3F aug-cc-pvdz PBE0 DF, `overlap_zero_eigenvalue_threshold = 1e-3`, ris TDDFT nstates 3, conv_tol 1e-6, "Using single precision"): SCF energy -139.59047580019518 vs -139.59047580019524 (6e-14); the residuals are identical through iteration 8 (3.95e-6 vs 3.98e-6); then 7d877821 ends at iteration 9 or 10 with max|R| 7.8e-7 / 9.5e-7, while ae9c4105 stalls between 1.0e-6 and 6.6e-6 until max_iter (25), leaving states 2 and 3 marked unconverged; excitation energies 8.104543 / 8.386085 / 8.599413 eV vs 8.104545 / 8.385995 / 8.599417 eV (at most 9e-5 eV apart). ris.py, math_helper.py and the test file are unchanged between the trees; the one _krylov_tools.py change (#1039's eigenvector phase alignment) returns early unless the backend is SYCL. The residual floor of the fp32 solver sits at the 1e-6 tolerance, and something in upstream's 34 commits between 61c2a1e4 and fd7d7331 tips it to the wrong side on this card; the call-site splits ae9c4105 removed are not involved (complex products only, in the PBC AFT paths). gfx1201 recorded the same test failing at this head ("gfx1201 noise"); on this platform it was one of the noise-floor tests that passed at 5a87452. Not a GPU correctness finding; not traced further.
+
+**Gates.** CUDA compile: not run here (no CUDA toolkit on this host; the tree is upstream master's, and the nvcc check of ae9c4105 stays owed to the mi355 host, as the gfx1201 entry says). `python3 utils/jargon.py --port gpu4pyscf`: clean (local `master` fast-forwarded to upstream/master first). Documentation: master's README "Building for AMD GPUs (ROCm)", the procedure used above. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked `from_h5.xyz` (test output).
+
+**Verdict:** completed at ae9c4105 on linux-gfx1100. Upstream master's own HIP code builds with its README procedure and passes upstream's CI selection on gfx1100 except for failures that reproduce on the previous head on this card, plus one fp32 Krylov convergence margin.

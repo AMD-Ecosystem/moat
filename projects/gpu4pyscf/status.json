@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-09T06:33:31Z",
+  "updated_at": "2026-12-09T06:55:42Z",
   "head_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
   "waivers": {
     "windows": {
@@ -51,6 +51,48 @@
         "7d8778219124daf2eebc7e3752f086983d168c0e"
       ]
     },
+    "windows-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); same host as gfx1101, same blocker",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-05T21:10:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "windows-gfx1101": {
+      "blocked": true,
+      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); gpu4pyscf Python layer is entirely CuPy-ROCm-based (cupy.ndarray, cupy_backends.cuda.libs.*); no CuPy-ROCm on Windows means no GPU test path is exercisable on this host",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-05T21:10:19Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
@@ -79,48 +121,6 @@
         "7d8778219124daf2eebc7e3752f086983d168c0e"
       ]
     },
-    "windows-gfx1101": {
-      "blocked": true,
-      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); gpu4pyscf Python layer is entirely CuPy-ROCm-based (cupy.ndarray, cupy_backends.cuda.libs.*); no CuPy-ROCm on Windows means no GPU test path is exercisable on this host",
-      "validated_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-06-05T21:10:19Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
-    },
-    "windows-gfx1201": {
-      "blocked": true,
-      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); same host as gfx1101, same blocker",
-      "validated_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-06-05T21:10:34Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
-    },
     "linux-gfx90a": {
       "state": "completed",
       "blocked": false,
@@ -148,6 +148,33 @@
         "5a87452f319573c586fdd9776d280a0a2e980dd9"
       ]
     },
+    "linux-gfx1100": {
+      "state": "completed",
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "started_at": "2026-06-02T07:24:00Z",
+      "completed_at": "2026-12-09T06:55:42Z",
+      "updated_at": "2026-12-09T06:55:42Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 124,
+          "test": 207,
+          "misc": 0
+        },
+        "session_count": 1,
+        "first_session_at": "2026-06-02T07:24:00Z",
+        "last_session_at": "2026-06-02T07:55:00Z"
+      },
+      "last_agent": "validator",
+      "failed_sha": "e1ad6bc6d25e983b2dea21fe98af33ab4cfc3681",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9"
+      ]
+    },
     "windows-gfx1151": {
       "blocked": true,
       "blocked_reason": "Needs CuPy-ROCm on Windows, which does not exist (no Windows cupy-rocm wheel; upstream CuPy has no Windows ROCm build). jeff 2026-11-04: port CuPy-ROCm to Windows as its own MOAT project (cupy); this platform waits on it.",
@@ -169,30 +196,6 @@
         "first_session_at": null,
         "last_session_at": null
       }
-    },
-    "linux-gfx1100": {
-      "state": "completed",
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "5a87452f319573c586fdd9776d280a0a2e980dd9",
-      "started_at": "2026-06-02T07:24:00Z",
-      "completed_at": "2026-11-03T19:51:09Z",
-      "updated_at": "2026-11-03T19:51:09Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 124,
-          "test": 207,
-          "misc": 0
-        },
-        "session_count": 1,
-        "first_session_at": "2026-06-02T07:24:00Z",
-        "last_session_at": "2026-06-02T07:55:00Z"
-      },
-      "last_agent": "validator",
-      "failed_sha": "e1ad6bc6d25e983b2dea21fe98af33ab4cfc3681"
     }
   },
   "porting_released": {
