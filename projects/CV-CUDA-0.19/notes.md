@@ -1381,3 +1381,329 @@ Setup: upstream v0.19.0 (`3c06df7feb75`, unmodified) built for CUDA on an H100 8
 | whole `cvcuda_test_system` | 12-19 failed (the families above) | 7949 passed, 18 skipped, 0 failed |
 
 Every one of these passes on NVIDIA, so under the rule none of them can be release-noted and all three are ours to fix. A porter round is dispatched for them.
+
+## Porting 2026-12-09 (porter, linux-gfx942): the three C++ families the H100 passes (jeff's release-line rule)
+
+WHY: the primary's H100 comparison above: upstream v0.19.0 passes every C++ test the release line fails, so under jeff's rule none can be release-noted and each family is ours to fix. `set-state CV-CUDA-0.19 linux-gfx942 porting` took the lock (no holder; the selector offered nothing on linux-gfx942 because the head is `review-passed`, and the dispatch named the porter).
+
+Host: MI300X (gfx942), `HIP_VISIBLE_DEVICES=4` (dispatcher pin; `amd-smi process` idle on every GPU at start), every GPU run under `ulimit -c 0`, one GPU process at a time. Toolchain and test venvs reused read-only from the finished r5 job directory, as the R1/R2 round did (its `rocm[libraries,devel,device-gfx942]==10.2.0` venv as `ROCM_PATH`, googletest prefix, `pybin`, `testbin-3.12`/`testbin-3.14t` with the cp312 CuPy release wheel and the source-built cp314t CuPy). Fresh fork clone (`GIT_LFS_SKIP_SMUDGE=1`, lfs `pre-push` removed, `protect-fork`, local `mirror-v0.19`). clang-format 14.0.6 (the version upstream's pre-commit pins) run from another job's venv read-only; installing it into the job venv was refused by the fleet guard.
+
+### Family 1: `_/OpGammaContrast.varshape_correct_output/d1d45083`
+
+The earlier records describe this as "U8, single channel". It is not: `GetParam() = (17, 9, 2, 1133871300737, 1.2, false)`, the **U16** row (`NVCV_IMAGE_FORMAT_U16`, base gamma 1.2, per-sample gamma). The test compares `testVec` and `goldVec` as byte vectors, so "index 218, 96 vs 95" is byte 218, the low byte of U16 element 109. That is why the development line's analysis (U8 inputs, gamma `0x1.eda552p-1`, no input near a .5 boundary) could not reconcile it.
+
+Dump (temporary print in the test, reverted; `agent_space/gamma/`):
+```
+DBG img 1 w 16 h 7 srcW 16 gamma 0x1.eda552p-1 (0.964151919) srcRowStride 32 imgRowStride 32
+DBG elem 109 src 18313 dev 15712 gold 15711 tmp 0x1.1f4344p+6 powd*255 15711.498606730 powf*255 15711.499023438
+```
+Image 0 (13x7) has no mismatch. The image's gamma, its width and pitch, and the per-image gamma indexing agree on both sides (gamma[1] is the value above; the device row pitch 32 equals the packed host stride 32 for width 16). The input is the right pixel.
+
+Device evaluation of that element (`gamma_tie.cu`/`powprobe.hip`, same flags as the library: `-O3 -ffp-contract=on --offload-arch=gfx942`):
+```
+x=18313 gamma=0x1.eda552p-1 tmp dev 0x1.1f4344p+6 host 0x1.1f4344p+6
+exact pow (double)     61.613720026392  *255 = 15711.498606730
+float(exact pow)       0x1.ece8e6p+5  *255f = 15711.499023438
+__powf                 0x1.ece8e8p+5 (61.613723755)  ulps from exact +0.977  *255f = 15711.500000000 -> rint 15712
+powf                   0x1.ece8e8p+5 (61.613723755)  ulps from exact +0.977  *255f = 15711.500000000 -> rint 15712
+exp2f(g*log2f)         0x1.ece8ep+5 (61.613708496)  ulps from exact -3.023  *255f = 15711.496093750 -> rint 15711
+native exp2(g*log2)    0x1.ece8ep+5 (61.613708496)  ulps from exact -3.023  *255f = 15711.496093750 -> rint 15711
+```
+Cause: the library computes `SaturateCast<ushort>(cuda::pow(x / 255, gamma) * 255.0f)` in float, and `DevicePowImpl` maps `pow` to `__powf` for x >= 0. HIP's `__powf` is `__ocml_pow_f32` (clang `__clang_hip_math.h:329`), the full-accuracy powf. For this element it returns the upper neighbor of the exact result (0.98 ULP). Multiplied by 255 in float that is exactly 15711.5, and round-to-nearest-even makes it 15712. The exact result is 15711.4986, so the test's double-precision reference gives 15711. The division, the gamma, the indexing and the saturation are all correct. CUDA's `__powf` is `ex2.approx(y * lg2.approx(x))`, a different approximation; emulated here with the native `v_log_f32`/`v_exp_f32` it lands 3 ULPs below and gives 15711, which is consistent with the H100 passing.
+
+Where the defect is: in the test. The device result is within the precision of the formula the operator specifies (float `__powf`, an approximate intrinsic on CUDA too), and HIP's value is closer to exact than the one the CUDA-style evaluation gives. What the reference relies on is CUDA-specific: exact equality with a correctly rounded double result for U16 outputs, which holds only while the particular `__powf` implementation's error never crosses a .5 tie for the seeded inputs (here the exact result is 0.0014 from the tie, 1.4 float ULPs of the product). The same file's tensor tests already allow a difference of 1 for integer outputs "when host and device power approximations reach the cast boundary" (`ExpectTensorNear`). The library is unchanged.
+
+Fix (`86ef60fa`): the var-shape integer comparison now checks each element in the image's own type (U16 elements, not bytes), exactly, except where the exact result lies within 2^-20 (relative) of a tie, where either neighbor passes. Platform-neutral, stricter than `ExpectTensorNear` (every element away from a tie stays exact), CUDA results unchanged (they matched exactly before).
+
+For the primary (optional confirmation of the CUDA side; not needed for the fix): `agent_space/gamma/gamma_tie.cu` builds with nvcc as is (`nvcc -O3 -arch=sm_90 gamma_tie.cu`) and prints CUDA's `__powf` for this element:
+```cpp
+// The element OpGammaContrast.varshape_correct_output/d1d45083 checks: input 18313 (U16), gamma 0x1.eda552p-1.
+// Prints the device's __powf and powf results and what the operator's formula stores.
+#if defined(__HIPCC__)
+#include <hip/hip_runtime.h>
+#define cudaMalloc hipMalloc
+#define cudaMemcpy hipMemcpy
+#define cudaMemcpyDeviceToHost hipMemcpyDeviceToHost
+#else
+#include <cuda_runtime.h>
+#endif
+#include <cmath>
+#include <cstdio>
+
+__global__ void k(unsigned short v, float g, float *o)
+{
+    const float tmp = (v + 0.0f) / 255.0f;
+    o[0]            = tmp;
+    o[1]            = __powf(tmp, g);
+    o[2]            = powf(tmp, g);
+    o[3]            = __powf(tmp, g) * 255.0f;
+    o[4]            = rintf(__powf(tmp, g) * 255.0f);
+}
+
+int main()
+{
+    float *d = nullptr, h[5];
+    (void)cudaMalloc(reinterpret_cast<void **>(&d), sizeof h);
+    const unsigned short v = 18313;
+    const float          g = 0x1.eda552p-1f;
+    k<<<1, 1>>>(v, g, d);
+    (void)cudaMemcpy(h, d, sizeof h, cudaMemcpyDeviceToHost);
+    const double exact = std::pow(static_cast<double>(h[0]), static_cast<double>(g));
+    std::printf("tmp %a, exact pow %.12f (*255 = %.9f)\n", h[0], exact, exact * 255.0);
+    std::printf("__powf %a  powf %a  __powf*255 %.9f  stored %.0f (reference 15711)\n", h[1], h[2], h[3], h[4]);
+    return 0;
+}
+```
+gfx942 output: `__powf 0x1.ece8e8p+5  powf 0x1.ece8e8p+5  __powf*255 15711.500000000  stored 15712 (reference 15711)`.
+
+### Family 2: pageable uploads (CVCUDA/CV-CUDA#309)
+
+#### a. Reproducer
+
+`pageable_async.hip` fills a pageable `std::vector` with 0xAB, issues one host-to-device copy, overwrites the buffer with 0xCD at once, synchronizes and counts device bytes holding 0xCD (read after the call returned). Each shape runs with an idle stream and with a stream busy behind a ~0.1 s spin kernel. `pageable_async.cu` is the same file with the HIP names replaced by the CUDA ones (`sed`, nothing else changed).
+
+```cpp
+// Pageable host-to-device async copies: is the source read before the call returns?
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+#define CHECK(x)                                                                          \
+    do                                                                                    \
+    {                                                                                     \
+        hipError_t e = (x);                                                               \
+        if (e != hipSuccess)                                                              \
+        {                                                                                 \
+            std::printf("%s:%d %s: %s\n", __FILE__, __LINE__, #x, hipGetErrorString(e)); \
+            std::exit(1);                                                                 \
+        }                                                                                 \
+    } while (0)
+
+// Keeps the stream busy so the copy is queued behind earlier work, as in a real pipeline.
+__global__ void Spin(long long cycles)
+{
+    const long long start = clock64();
+    while (clock64() - start < cycles)
+    {
+    }
+}
+
+// Fill a pageable buffer with 0xAB, enqueue the copy, overwrite the buffer with 0xCD at once,
+// then synchronize: count the device bytes that hold the overwritten value.
+static size_t Run(bool twoD, bool busy, size_t width, size_t height, hipStream_t stream)
+{
+    const size_t   bytes = width * height;
+    std::vector<unsigned char> host(bytes, 0xAB);
+    unsigned char *dev   = nullptr;
+    size_t         pitch = 0;
+    CHECK(hipMallocPitch(reinterpret_cast<void **>(&dev), &pitch, width, height));
+    CHECK(hipMemset2D(dev, pitch, 0, width, height));
+    CHECK(hipDeviceSynchronize());
+    if (busy)
+        Spin<<<1, 1, 0, stream>>>(200000000LL);
+    if (twoD)
+        CHECK(hipMemcpy2DAsync(dev, pitch, host.data(), width, width, height, hipMemcpyHostToDevice, stream));
+    else
+        CHECK(hipMemcpyAsync(dev, host.data(), bytes, hipMemcpyHostToDevice, stream));
+    std::memset(host.data(), 0xCD, bytes);
+    CHECK(hipStreamSynchronize(stream));
+    std::vector<unsigned char> back(bytes);
+    CHECK(hipMemcpy2D(back.data(), width, dev, twoD ? pitch : width, width, height, hipMemcpyDeviceToHost));
+    size_t late = 0, other = 0;
+    for (unsigned char b : back)
+    {
+        late += b == 0xCD;
+        other += b != 0xCD && b != 0xAB;
+    }
+    if (other)
+        std::printf("    (%zu bytes neither value)\n", other);
+    CHECK(hipFree(dev));
+    return late;
+}
+
+int main()
+{
+    hipStream_t stream;
+    CHECK(hipStreamCreateWithFlags(&stream, hipStreamNonBlocking));
+    const size_t shapes[][2] = {{9, 1}, {64, 1}, {4096, 1}, {64, 64}, {1024, 1024}, {4096, 4096}};
+    for (bool busy : {false, true})
+        for (bool twoD : {false, true})
+            for (const auto &s : shapes)
+            {
+                const size_t w = twoD ? s[0] : s[0] * s[1], h = twoD ? s[1] : 1;
+                const size_t late = Run(twoD, busy, w, h, stream);
+                std::printf("%-13s %-4s %8zu x %-4zu: %8zu of %8zu bytes read after the call returned%s\n",
+                            twoD ? "Memcpy2DAsync" : "MemcpyAsync", busy ? "busy" : "idle", w, h, late, w * h,
+                            late ? "  <-- FAIL" : "");
+            }
+    CHECK(hipStreamDestroy(stream));
+    return 0;
+}
+```
+
+The CUDA file is generated from it with this one command (every HIP name the file uses mapped to its CUDA name); build with `nvcc -O2 pageable_async.cu -o pageable_async`:
+```
+sed -e 's/hip\/hip_runtime.h/cuda_runtime.h/' -e 's/hipError_t/cudaError_t/g' -e 's/hipSuccess/cudaSuccess/g' \
+    -e 's/hipGetErrorString/cudaGetErrorString/g' -e 's/hipMallocPitch/cudaMallocPitch/g' -e 's/hipMemset2D/cudaMemset2D/g' \
+    -e 's/hipDeviceSynchronize/cudaDeviceSynchronize/g' -e 's/hipMemcpy2DAsync/cudaMemcpy2DAsync/g' \
+    -e 's/hipMemcpyAsync/cudaMemcpyAsync/g' -e 's/hipMemcpyHostToDevice/cudaMemcpyHostToDevice/g' \
+    -e 's/hipMemcpyDeviceToHost/cudaMemcpyDeviceToHost/g' -e 's/hipStreamSynchronize/cudaStreamSynchronize/g' \
+    -e 's/hipMemcpy2D(/cudaMemcpy2D(/g' -e 's/hipFree/cudaFree/g' -e 's/hipStream_t/cudaStream_t/g' \
+    -e 's/hipStreamCreateWithFlags/cudaStreamCreateWithFlags/g' -e 's/hipStreamNonBlocking/cudaStreamNonBlocking/g' \
+    -e 's/hipStreamDestroy/cudaStreamDestroy/g' pageable_async.hip > pageable_async.cu
+```
+
+gfx942, ROCm 10.2 (`hipcc -O2 --offload-arch=gfx942 pageable_async.hip`):
+```
+MemcpyAsync   idle|busy  every size (9 B .. 16 MiB):           0 bytes read after the call returned
+Memcpy2DAsync idle        9 x 1   :        9 of        9 bytes read after the call returned  <-- FAIL
+Memcpy2DAsync idle       64 x 1   :       64 of       64 bytes read after the call returned  <-- FAIL
+Memcpy2DAsync idle     4096 x 1   :     4096 of     4096 bytes read after the call returned  <-- FAIL
+Memcpy2DAsync idle       64 x 64  :     4096 of     4096 bytes read after the call returned  <-- FAIL
+Memcpy2DAsync idle     1024 x 1024:  1048576 of  1048576 bytes read after the call returned  <-- FAIL
+Memcpy2DAsync idle     4096 x 4096: 16777216 of 16777216 bytes read after the call returned  <-- FAIL
+Memcpy2DAsync busy       (same six shapes): every byte read after the call returned            <-- FAIL
+# AMD_SERIALIZE_COPY=3: every row 0
+```
+(An earlier run without the busy rows gave 988992 of 1048576 for the idle 1024x1024 case: the copy started partway through the overwrite.) So on HIP the linear `hipMemcpyAsync` stages a pageable source before it returns, even behind a busy stream, as CUDA does, and `hipMemcpy2DAsync` reads it when it executes, at every size. For the primary: run `pageable_async.cu` on the H100; the expectation from the upstream tests passing is 0 in every row.
+
+The ROCm issue: **not drafted as a new issue**, because jeff already filed it: ROCm/rocm-systems#16190 "[HIP] Async 2D/3D copies read a pageable host source after returning" (open, labels `bug`, `project: clr`, 2026-11-19, gfx1100, ROCm 10.1 to 10.3 nightly, root cause in `KernelBlitManager::writeBufferRect`/`writeImage` pinning the caller's pages, plus a Windows gfx1151 reproduction by another user). A new issue would duplicate it. If jeff wants the gfx942 data on it, a comment draft (his call to post):
+
+====
+Also reproduced on gfx942 (MI300X) with ROCm 10.2.0 (TheRock Python packages). `hipMemcpy2DAsync` from a pageable `std::vector`, overwritten right after the call, delivers the overwritten bytes at every size from 9 B (9x1) to 16 MiB (4096x4096), with the stream idle and with it busy behind a running kernel; `hipMemcpyAsync` of the same buffers delivers the original bytes in every case, and `AMD_SERIALIZE_COPY=3` makes every 2D case correct. In CV-CUDA this shows up as intermittent test failures where a test frees its upload buffer before synchronizing (CVCUDA/CV-CUDA#309), all of which pass on CUDA.
+====
+
+#### b. Audit of shipped code (`src/`, `python/`)
+
+Every `cudaMemcpy*Async` call site (50 lines; `cudaMemcpyAsync`, `cudaMemcpy2DAsync`, `cudaMemcpy3DAsync`; no `ToArray`/`ToSymbol`/peer async copies exist; the compat header maps them one to one to the HIP calls):
+
+| direction | sites | verdict |
+|---|---|---|
+| H2D, `cudaMemcpyAsync` (1D) | `nvcv/src/priv/ImageBatchVarShape.cpp:240,244` (host buffers from `allocHostMem`), `TensorBatch.cpp:128` (pinned), `OpBoxBlur.cu:769` (`cudaMallocHost`), `OsdContext.hpp:87` (`cudaMallocHost`), `OpHQResizeKernel.cuh:3599` (pinned allocator), `OpHQResizeBatchWrap.cuh:393`, `OpRandomResizedCrop.cu:1021,1177` (`std::malloc`, reused per call), `OpPillowResize.cu:3116` (`ws.hostMem`), `OpInpaint.cu:894` (stack array `K[9]` that dies on return) | safe on HIP: the reproducer shows a 1D pageable upload is staged before the call returns, idle or busy, from 9 bytes up, so freeing or reusing the source afterwards is fine, as on CUDA. Pinned sources are only reused after the next call, as on CUDA. |
+| H2D, 2D or 3D | none | -- |
+| D2H into pageable, 1D or 2D | `OpAdaptiveThreshold.cu:855`, `OpMedianBlur.cu:886`, `OpErase.cu:336,338,349`, `OpInpaint.cu:886`, `OpFindHomography.cu:1424` | safe: each destination is a local that the same function reads only after `cudaStreamSynchronize` |
+| D2H, Python `Image.cpu()` (`python/mod_cvcuda/nvcv/Image.cpp:1372`) | pinned staging, drained before the `memcpy` out, kept alive if the drain fails | safe |
+| D2D (`OpBndBox`, `OpBoxBlur`, `OpCenterCrop`, `OpCustomCrop`, `OpCvtColor`, `OpErase`, `OpGammaContrast`, `OpGaussianNoise`, `OpInpaint`, `OpMorphology`, `OpReformat`, `OpStack`, `OpWarpAffine`, `OpWarpPerspective`) | 25 | not affected (no host memory) |
+
+No shipped site is affected, so no library change. The Python bindings call no async host-to-device copy at all.
+
+#### c. Tests (`863bc240`)
+
+Each upload source now lives in a container declared before the upload loop, so it outlives the `cudaStreamSynchronize`: `RunPadAndStackPlanarParity` (interleaved source and planar temporary, `hostSrc` with `reserve`), `OpPadAndStackF16.correct_output` (`srcHalfVec`), `OpColorTwistPlanarVarShape` (`srcPlanes`), `InterpolationVarShapeWrapTest.correct_shift` (`dstVec` per image). No synchronization added, data unchanged. Other tests in the same files were checked: `RunPadAndStackConstantGold` (`source[b]` persists), `OpPadAndStack.correct_output`, the ColorTwist interleaved uploads (`srcHwc[z]` persists), `TestBorderVarShapeWrap.cpp` (`srcVec[i]` persists) and the GammaContrast var-shape uploads (`srcVec[i]` persists) were already correct. The repeated runs below showed no other member of the family.
+
+### Family 3: `TypeTraitsMakeTypeVectorTest/3` (signed char)
+
+HIP's headers (`amd_hip_vector_types.h` in the 10.2 SDK): `using char1 = HIP_vector_type<char, 1>;` .. `char4` (lines 1259-1262), so the members are plain `char`, while `make_char1`..`make_char4` take `signed char` arguments (`DECLOP_MAKE_ONE_COMPONENT(signed char, char1)`, line 1535). CUDA's `vector_types.h` declares `char1`..`char4` with `signed char` members. Measured (`agent_space/charvec/char_vec.hip`, builds with nvcc too): HIP prints `char1 char, char2 char, char3 char, char4 char`; `signed char *p = &v.x;` for a `char4 v` fails to compile on HIP (`cannot initialize a variable of type 'signed char *' with an rvalue of type 'char *'`), and it compiles with CUDA. HIP's C++ language extensions page names `char1`..`char4` only through the `<type>i` naming rule and does not say whether the element is `char` or `signed char`, nor list a difference from CUDA. No existing issue in ROCm/rocm-systems, ROCm/HIP or ROCm/clr (searched "char4", "signed char vector", "HIP_vector_type char", "make_char4 signed char").
+
+Decision: change the test, not the traits. The port's `BaseType<char1..4> = char` is the only correct trait on HIP: `GetElement` returns a `BaseType<T>&` bound to `.x`, and with `signed char` it does not compile (the reason the port chose it). `MakeType<signed char, N>` must name a type that exists, and HIP has no vector type with `signed char` members, so the round trip `signed char -> char4 -> signed char` the test asserts cannot hold on HIP, whatever the traits say. The library's own S8 paths (`OpConvertTo`, `OpNormalize`, `OpCopyMakeBorder`, `OpReformat`, `OpPillowResize` with `signed char`) already compile and pass on HIP with these traits. `6f863a0e` makes the test expect `char` for a `signed char` vector type under `__HIP_PLATFORM_AMD__ || USE_HIP` (the same guard the traits use), with a comment stating why; scalar `signed char` and every other type keep the original expectation, and the CUDA branch is the original line.
+
+It does look like a HIP compatibility defect (CUDA source that takes `&v.x` as `signed char *`, overloads or specializes on the element type, or uses `decltype(v.x)` behaves differently or fails to compile), so a draft for jeff (his to file; not filed):
+
+Title: `[HIP] char1-char4 have char members, not signed char as in CUDA`
+
+Labels: `bug`, `project: clr` (the header is `hipamd/include/hip/amd_detail/amd_hip_vector_types.h`; `project: hip` also exists if jeff prefers it)
+
+Body:
+====
+My agent came up with this analysis, but I've read and approved it.
+
+**Versions:** ROCm 10.2.0 (TheRock Python packages, `hip/amd_detail/amd_hip_vector_types.h`), gfx942; the header is target-independent.
+
+**Problem:** HIP declares `char1` to `char4` as `HIP_vector_type<char, N>`, so their members are plain `char`. CUDA's `vector_types.h` declares them with `signed char` members. HIP's own `make_char1` to `make_char4` take `signed char` arguments. CUDA code that depends on the element type behaves differently or fails to compile under HIP: `signed char *p = &v.x;` for a `char4 v` is rejected (`cannot initialize a variable of type 'signed char *' with an rvalue of type 'char *'`), and templates or traits keyed on `decltype(v.x)` see `char` where CUDA gives `signed char`. CV-CUDA's type-trait tests hit this: `MakeType<signed char, 4>` is `char4`, whose base type is `signed char` under CUDA and `char` under HIP. The HIP documentation does not mention the difference.
+
+**Reproducer:** `hipcc char_vec.hip && ./a.out` (the same file builds with nvcc)
+```cpp
+#if defined(__HIPCC__)
+#include <hip/hip_runtime.h>
+#else
+#include <cuda_runtime.h>
+#endif
+#include <cstdio>
+#include <type_traits>
+
+template<class V>
+static const char *ElementName()
+{
+    using E = std::remove_reference_t<decltype(V{}.x)>;
+    return std::is_same_v<E, signed char> ? "signed char" : std::is_same_v<E, char> ? "char" : "other";
+}
+
+int main()
+{
+    std::printf("char1 %s, char2 %s, char3 %s, char4 %s\n", ElementName<char1>(), ElementName<char2>(),
+                ElementName<char3>(), ElementName<char4>());
+    return 0;
+}
+```
+**Expected (CUDA):** `char1 signed char, char2 signed char, char3 signed char, char4 signed char`. **Actual (HIP):** `char1 char, char2 char, char3 char, char4 char`.
+
+**Suggested fix:** declare `char1` to `char4` as `HIP_vector_type<signed char, N>` (matching CUDA and HIP's own `make_charN` signatures), or document the difference if it is intended.
+====
+
+The CUDA expectation in the draft comes from CUDA's `vector_types.h`, not from a run; the primary can confirm it by building the same file with nvcc on the H100 before jeff files it.
+
+### Commits (on `release/0.19.0.amd0`, on top of `26b161bd`)
+
+| sha | title |
+|---|---|
+| `86ef60fa` | Accept either rounding at gamma ties in the var-shape integer test |
+| `863bc240` | Keep pageable upload sources alive until the stream syncs in tests |
+| `6f863a0e` | [ROCm] Expect HIP's char vector base type in the MakeType test |
+
+The first two touch shared test code and name no HIP API, so no `[ROCm]` prefix; the third adds a HIP-only branch. All three are test-only, standard C++ (the first uses `std::pow`, `std::abs`, `std::floor` and a C++17 hex-float literal; the file already needs C++20 for `std::ranges`), AI disclosure, fenced Test Plan, no trailer. CUDA path: the CUDA build compiles the first two exactly as on HIP and the `#else` branch of the third is the original line. The primary runs the nvcc compile check.
+
+### Build (documented command, from an empty directory, `LD_LIBRARY_PATH` and `PYTHONPATH` unset)
+```
+CVCUDA_BUILD_JOBS=96 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES=gfx942 -DCMAKE_PREFIX_PATH="$ROCM_PATH;<r5>/deps/prefix" -DPYTHON_VERSIONS="3.12;3.14t"
+# rc=0, 417/417 at 6f863a0e (host ccache warm); repaired wheel cp312.cp314-cp312.cp314t (job-local, not a release asset)
+```
+An iteration tree (`<job>/build-it`, same command at `26b161bd`) reproduced the three families before the edits: `d1d45083` failed (element 109, 15712 vs 15711), and gave the dump above.
+
+### Tests (`build-rel` at `6f863a0e`, `LD_LIBRARY_PATH` unset)
+C++, every `run_tests.sh` binary, each `NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA-0.19 test -- env -u LD_LIBRARY_PATH NVCV_LEAK_DETECTION=abort <job>/build-rel/bin/<t>`:
+```
+cvcuda_test_cuda_architecture_policy   # Ran 14 tests, OK
+cvcuda_test_package_config             # Ran 2 tests, OK
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped, 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188/1188 passed (was 1178 passed, 10 failed at 1a59c862)
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7947 passed, 20 skipped, 0 failed, 486 s (was 7933/20/14 at 1a59c862)
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs) + 1/1
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse)
+```
+The families, repeated:
+```
+for r in 1 2 3 4 5; do <job>/build-rel/bin/cvcuda_test_system --gtest_filter='*GammaContrast*:*PadAndStack*:*ColorTwist*'; done
+    # each run: 247 run, 246 passed, 1 skipped (OpGammaContrast.ada_planar_u8_tensor_launch, "Requires SM89"), 0 failed
+for r in 1 2 3; do <job>/build-rel/bin/nvcv_test_cudatools_system; done
+    # each run: 1188/1188 passed
+```
+The same loops on `build-it` after the edits: 5 of 5 and 3 of 3 clean as well. The 20 skips of `cvcuda_test_system` are the count of every gfx942 record; no failure outside the families appeared, so nothing was stopped or skipped.
+
+Python, release tree, real runner (r5 test venvs read-only, empty per-version `CUPY_CACHE_DIR`):
+```
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<r5>/testbin-3.12:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-rel/bin/run_tests.sh cvcuda,python
+    # 13365 passed, 450 skipped, 0 failed, 224 s; HIPRTC_ERROR_COMPILATION 0
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<r5>/testbin-3.14t:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-rel/bin/cvcuda_test_python <src>/tests/cvcuda/python -rfEs \
+  -o faulthandler_timeout=900 --deselect projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_multi_threading.py::test_parallel_resource_submit
+    # 13467 passed, 347 skipped, 1 deselected, 0 failed, 480 s; HIPRTC_ERROR_COMPILATION 0
+PYTHONPATH=<job>/build-rel/python3 CVCUDA_FREE_THREADING_PROBE=<job>/build-rel/lib/libcvcuda_free_threading_probe.so NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- <r5>/testbin-3.14t/python3.14t -X faulthandler -m pytest -q -rfEs -p no:cacheprovider <src>/tests/cvcuda/python/test_free_threading_acceptance.py
+    # 120 passed, 3 skipped (requires 2 GPUs), 257 s
+```
+All three equal the gfx942 records at `1a59c862`/`26b161bd` exactly. `test_parallel_resource_submit` deselected for the reason recorded there (384 threads on this host).
+
+### Gates
+`jargon.py --port CV-CUDA-0.19`: clean. `check.py commits`: ok. `prose.py` on the three bodies: clean. `git diff --check 26b161bd..HEAD` clean, no non-ASCII; clang-format 14.0.6 `--dry-run` on the five changed files: no diagnostic. Titles 65/66/62. Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty. Pushed `26b161bd..6f863a0e` to `release/0.19.0.amd0` (plain push; `ls-remote` shows `6f863a0e`); `advance-head CV-CUDA-0.19 6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65`; stage `delta-ported` for the reviewer.
+
+Still owed: the CUDA compile check of the three test files (primary, nvcc); optionally `gamma_tie.cu`, `pageable_async.cu` and `char_vec.hip` (as `.cu`) on the H100 to confirm the CUDA side of each reading; the re-review; revalidation on gfx90a and gfx1100 at the new head. For jeff: the #16190 comment draft and the HIP `char1`-`char4` issue draft above (neither posted).
+
+## Lesson for cuda-to-rocm: HIP's __powf is the accurate powf, so integer outputs can land on the other side of a rounding tie
+On ROCm, `__powf` is `__ocml_pow_f32`, the same full-accuracy routine as `powf` (faithfully rounded, not correctly rounded), while CUDA's `__powf` is the approximate `ex2.approx(y * lg2.approx(x))`. A kernel that computes an integer output as `round(powf(x, g) * scale)` in float can therefore produce a different integer on AMD for an input whose exact result lies within a float ULP or two of a .5 tie, even though the AMD value is closer to exact. A test that compares such outputs bit-exactly against a double-precision host reference passes on CUDA only while CUDA's error happens not to cross a tie for its seeded inputs. To diagnose a one-element integer mismatch in a pow-based op, dump the element's input, parameters, the device `powf` result in hex and the exact value in double: if the device product is exactly a .5 tie (or within float error of it) and the reference rounds the exact value the other way, the fix belongs in the test's comparison (accept either neighbor near a tie), not the kernel. Also check the element size before reading a "pixel index" in a byte-vector comparison: a U16 image compared as bytes reports byte indices and byte values.
