@@ -1732,3 +1732,63 @@ What was checked (context, not findings):
 - CUDA path: no device or host code changed; `<cstring>` is additive. The nvcc compile is owed to a host with the CUDA toolkit (none here).
 - Fault-class sweep over the cuda-to-rocm references: the delta has no device code, so faults-wavefront, faults-memory-streams, faults-textures-interop, faults-numerics, libraries, platform-limits and performance have nothing to match; build-headers-macros (includes, macros HIP does not define) and windows.md (clang-cl host and POSIX headers) were checked against the guards and the include, clean; build-cmake-link does not apply (no CMake).
 - Commit hygiene: `jargon.py --port LC-framework` clean; `audit-commits` OK; be1b4ab carries `[ROCm]` (the change only matters to the hipify workflow), the merge carries none; both disclose AI assistance, have fenced Test Plans with commands that were run, and no trailer. No `## Lesson for` section was added this round.
+
+
+## Validation 2026-12-09 (validator, linux-gfx1100) -- PASS at be1b4ab
+
+Full real-GPU run at head_sha be1b4abf12b4fc20e17dd01ad18042c9ca57c0af (`git -C projects/LC-framework/src rev-parse HEAD` matches), built from `git archive be1b4ab` copies. AMD Radeon Pro W7800 (gfx1100, wave32), `HIP_VISIBLE_DEVICES=2`, `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 in the job venv (hipcc HIP 7.17.26434, AMD clang 24.0.0git); g++ 13.3.0.
+
+Build, upstream README verbatim (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 warnings (all nodiscard `-Wunused-value`), code object gfx1100 only (`llvm-objdump --offloading`), no 0-byte headers after hipify.
+
+Gates (`utils/timeit.sh LC-framework test`), same inputs as the porter round:
+- Lossless AL: 20/20 passed (10 pipelines x test.dat, small.dat).
+- Lossy: 20/20 GPU QUANT_* preprocessors with matching verifiers passed.
+- TS on small.dat: 4491 passed, 0 failed.
+- Standalone cross-device (upstream's hipify-standalone.sh + printed AMD hipcc lines vs the g++ CPU standalone), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4": 24/24 identical (GPU round trip, GPU->CPU, CPU->GPU, encodings byte-identical).
+- CPU/OpenMP (`generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`): AL RZE_4 and "BIT_4 RLE_4" LOSSLESS verification passed.
+
+CUDA no-regression compile: not run here, this host has no CUDA toolkit. Owed at be1b4ab (see below).
+
+Pre-completion: `jargon.py --port LC-framework` clean; documentation is upstream's own README "HIP Conversion" sections (main and standalone), both followed verbatim above and both work with the fork's fixes (the standalone one does not on pristine bef607f9). `git -C projects/LC-framework/src status --porcelain` empty. `amd-smi process -g 2`: nothing left running.
+
+### Owed at be1b4ab (to be dispatched separately)
+
+- wave64 Linux (gfx90a or gfx942): full run of the same gates. Also the first exercise of upstream's WS=64 selection through the hipify-script flow.
+- CUDA compile with nvcc on a CUDA-toolkit host: the README's nvcc lines for the device, hybrid and standalone flavors (and ideally upstream's printed "For NVIDIA GPUs" hipcc line, if HIP-on-NVIDIA is available there).
+- Windows (gfx1151, clang-cl host), last: the `_MSC_VER` guards are for this platform; it also has to establish how the bash hipify scripts run there.
+
+## Follow-up PR draft (for jeff; title and body verbatim, not opened)
+
+Checked with `python3 utils/prose.py` (clean) and `python3 utils/jargon.py -` (clean); `jargon.py --port LC-framework` clean on the branch. Base: burtscher/LC-framework main (bef607f9). The testing paragraph names only the gfx1100 run; extend it with the wave64, nvcc and Windows results once those platforms validate this head, before the review PR is opened. See "For whoever drafts the follow-up PR: its commit list" above: a PR from `moat-port` lists the seven already-integrated commits too.
+
+Title (72 chars):
+
+====
+[ROCm] Fix standalone hipcc build, stale hipify backups, Windows headers
+====
+
+Body:
+
+====
+Thank you for integrating the earlier HIP changes in bef607f. Building with the new hipify scripts on an AMD GPU turned up three remaining issues, which this PR fixes on top of bef607f.
+
+**Standalone compressor and decompressor do not compile with hipcc on Linux.** compressor-framework.cu and decompressor-framework.cu call strcmp but include only `<string>`, so following the README (`./generate_standalone_GPU_compressor_decompressor.py "" "TUPL4_1 RRE_1 CLOG_1"`, `./hipify/hipify-standalone.sh`, then the printed AMD hipcc lines) fails with "use of undeclared identifier 'strcmp'" in both files. This PR adds `#include <cstring>`, as the .cpp versions already have.
+
+**Regenerating after a hipify run silently restores the previous generated files.** The generators overwrite lc.cu, lc.h, include/consts.h and the standalone .cu files but leave their `.prehip` backups, and hipify-framework.sh and hipify-standalone.sh start by running dehipify.sh, which moves those old backups back over the new files. For example, running generate_Hybrid_LC-Framework.py and then hipify-framework.sh after a hipified device build produces the device lc.h again, and a standalone compressor regenerated for "RZE_4" after one for "TUPL4_1 RRE_1 CLOG_1" is built with the old pipeline without any error. Each generator now deletes the backups of the files it writes. When there is no backup, as in a CUDA-only checkout, nothing changes.
+
+**POSIX-only headers break the Windows build.** On Windows, hipcc uses clang-cl as the host compiler, and `<strings.h>`, `<unistd.h>` and `<sys/time.h>` do not exist there. framework.h now includes them only when `_MSC_VER` is not defined. Nothing in the tree uses the first two, and `<sys/time.h>` is needed only by the USE_CPU timer, which the GPU build does not compile.
+
+The CUDA code is unchanged apart from the added include.
+
+Testing, on an AMD Radeon Pro W7800 (gfx1100) with ROCm 10.2, following the README's HIP instructions: lc built by hipify-framework.sh and the printed AMD hipcc line passes the TS self-test (4491 passed, 0 failed), 20 lossless AL round trips over 10 pipelines, and all 20 GPU QUANT_* preprocessors with their matching verifiers. The hybrid build also passes. Standalone compressors for "TUPL4_1 RRE_1 CLOG_1", "RZE_4" and "BIT_4 RAZE_4" round-trip a 1 MB random file and a 64 KB structured file byte for byte, their output is byte-identical to the CPU standalone compressor's, and each side decompresses the other's output. The CPU build (generate_Host_LC-Framework.py with g++) still passes. The generate, hipify, regenerate, hipify sequences above now keep the newly generated files.
+
+This work was authored with the assistance of Claude, an AI assistant.
+====
