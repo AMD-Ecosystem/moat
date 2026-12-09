@@ -2161,3 +2161,7 @@ linux-gfx1250 at 26c948f: no state recorded. Every non-hipBLASLt test passes (26
 ## Records 2026-12-09: linux-gfx1250 blocked by Jeff's ruling (hipBLASLt packaging defect)
 
 Jeff Daily ruled 2026-12-09 to record linux-gfx1250 as blocked rather than completed: every gfx1250 failure goes through hipBLASLt, whose ROCm 10.2 `gfx1250v0/` directory lacks its `.dat` index files (this MI450 is an A0 part and loads that directory with no fallback; status 3 on every call). Tracked upstream at https://github.com/ROCm/rocm-libraries/issues/17176, fixed in ROCm 10.3 and nightlies after 2026-10-22. No test is skipped. When 10.3 is reachable: `set-blocked <name> linux-gfx1250 --clear`, revalidate, record the verdict. Release notes for this port should state the gfx1250 caveat, that ROCm 10.3 fixes it, and the workaround where one exists (`TORCH_BLAS_PREFER_HIPBLASLT=0` moves PyTorch's own GEMMs off hipBLASLt; it does not affect code that calls hipBLASLt directly).
+
+## Records 2026-12-09: cumm pin ruled (Jeff Daily)
+
+Round 5 question 1 (ruling 4 cannot be a version pin): keep `cumm-rocm<maj><min>>=0.8.2` with no check. Jeff's reason: no `cumm-rocm102` has been released, so no older ROCm cumm exists outside our fork's development history; whatever is released first will carry every fix spconv needs.
