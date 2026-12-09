@@ -245,3 +245,10 @@
 {"kind":"phase","ts":"2026-12-09T01:53:30Z","phase":"test","seconds":4.985,"exit":0,"cmd":"agent_space/run.sh forced-um 0,1 900 /var/lib/jenkins/fleet/jobs/mi300-20261208-171037-warp116-val-prompt/moat/agent_space/p2p_forced.py warp.tests.cuda.test_unified_memory"}
 {"kind":"phase","ts":"2026-12-09T01:54:27Z","phase":"test","seconds":56.606,"exit":0,"cmd":"agent_space/run.sh forced-async 0,1 1500 /var/lib/jenkins/fleet/jobs/mi300-20261208-171037-warp116-val-prompt/moat/agent_space/p2p_forced.py warp.tests.cuda.test_async"}
 {"kind":"session","ts":"2026-12-09T01:55:31Z","epoch":1796781331.659071,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-09T01:12:52Z","epoch":1796778772.276249,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-09T01:31:20Z","phase":"compile","seconds":1045.163,"exit":0,"cmd":"bash agent_space/relbuild.sh"}
+{"kind":"phase","ts":"2026-12-09T01:46:19Z","phase":"test","seconds":871.81,"exit":2,"cmd":"bash agent_space/run.sh full 5400 -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261208-171042-warp116-val-prompt/moat/agent_space/logs/full.xml"}
+{"kind":"phase","ts":"2026-12-09T01:57:57Z","phase":"test","seconds":661.813,"exit":0,"cmd":"bash agent_space/run.sh full2 5400 -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261208-171042-warp116-val-prompt/moat/agent_space/logs/full2.xml"}
+{"kind":"phase","ts":"2026-12-09T02:08:52Z","phase":"test","seconds":629.6,"exit":0,"cmd":"bash agent_space/mg.sh"}
+{"kind":"phase","ts":"2026-12-09T02:25:09Z","phase":"test","seconds":391.837,"exit":0,"cmd":"bash agent_space/run.sh tile-debug 3000 -m warp.tests -s autodetect --warp-debug -p test_tile*.py --maxjobs 8"}
+{"kind":"session","ts":"2026-12-09T02:26:06Z","epoch":1796783166.782157,"event":"end","platform":"linux-gfx1100"}

@@ -1214,3 +1214,68 @@ With upstream's `check_p2p()` forced True (`agent_space/p2p_forced.py`, patched 
 - Documentation: `docs/user_guide/installation.rst` documents the ROCm build beside the CUDA one (ROCm Python packages, `python build_lib.py`, `--hip-arch`, the release-package install line).
 
 **Verdict: linux-gfx942 completed at `27b3dd28`.** Nothing failed except the known #16355 pool-off async intermittent, each instance passing on rerun alone and in its module.
+## Validation at 27b3dd28 (linux-gfx1100) (2026-12-09, validator)
+
+Requested by jeff Daily. Validator role, no lock, no fork write (fork pre-push hook from `protect-fork warp-1.16`; nothing pushed). Two AMD Radeon Pro W7800 48GB (gfx1100, wave32); dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept: HIP index 0 is `43:00.0` (amd-smi GPU 2, KFD gpu_id 45614), HIP index 1 is `46:00.0` (amd-smi GPU 3, gpu_id 57837), as in check 2. One-GPU runs narrowed the pin to `HIP_VISIBLE_DEVICES=0`. `ulimit -c 0`, a `timeout` and a 600 s log-stall watchdog on every GPU process, `amd-smi process` and KFD queues logged before and after each run. No build ran beside a suite. Another fleet job (a wenet validator) started using amd-smi GPU 3 (our HIP index 1) partway through; nothing in our runs was affected. No card hung and no `amdgpu_gpu_recover` was needed.
+
+**Verdict: completed. The release wheel built from the documented command and installed into a fresh libraries-only venv passes the full default suite (8430 tests, OK, skipped=125), the debug-mode tile tests (757, OK) and the two-GPU session (3923 tests, 0 fail). With upstream's IOMMU check forced open, `a7e3127c` and `27b3dd28` close F5 and F4 on wave32: test_async 6317 OK (skipped=2784), test_unified_memory 54 OK (skipped=10).**
+
+### Build and wheel
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.16.1.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.16/src`, `git rev-parse HEAD` = `27b3dd28eda1da3b7406bddd345307cec75825e8`, `git lfs pull`, `git lfs fsck` OK, LFS `pre-push` removed, `protect-fork warp-1.16`. Integrity: `git status --porcelain --untracked-files=no` empty before and after.
+- Build venv (`$FLEET_VENV`): `pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1100]==10.2.0" usd-core build`, `rocm-sdk init`, `rocm-sdk version` 10.2.0.
+- Release build (`utils/timeit.sh warp-1.16 compile`, 1039 s), plan Phase 6 with `--no-rocm-rpath`:
+```bash
+python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" -j 16 --no-rocm-rpath
+python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64
+```
+  26 targets (the SDK's 25 plus `gfx1250-strict`), "Warp build succeeded", 540 `warning:` lines (clang's `hipError_t` `nodiscard`, as before).
+- **`warp_lang-1.16.1+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 41,821,139 bytes, sha256 `0d97f69db96989f2661e85247669d16736df9ed12eaae548c9936d8262045fa8`**, 582 files. Evidence for this validation, not a release file. METADATA `Version: 1.16.1+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`, no CUDA classifier, no `cuda-LICENSE` or libmathdx licence; `warp/bin/warp.so.rocm` = `b'\n10.2.0\n'`; no member name contains the build path and `strings warp.so | grep fleet/jobs` finds nothing. `readelf -d warp/bin/warp.so`: NEEDED `libamdhip64.so.7`, `libhiprtc.so.7`, `libm.so.6`, `libc.so.6`, `ld-linux-x86-64.so.2`; **RUNPATH `[$ORIGIN]` only**. `warp.so` 18,041,848 bytes, sha256 `4a6d87594c05276e26326ca1121709dec3a7c2ae37959a2683932dd89e67ba7e`.
+- Phase 6 source checks at the head: `cat VERSION.md` = `1.16.1`; the `config.py` and `version.h` greps each print one line (`version: str = "1.16.1"`, `#define WP_VERSION_STRING "1.16.1"`); `git grep -nE "[\"'][^\"']*rocm[0-9]" -- '*.py' '*.h' '*.cpp' '*.cu' ':!warp/tests'` is empty.
+- **Fresh venv for the wheel** (`<job>/venv-wheel`, made with `python -m venv`, its own pip): `rocm[libraries,device-gfx1100]==10.2.0`, `numpy==1.26.4`, `usd-core`, then `pip install --no-deps <wheel>`; `pip check` clean. No `rocm-sdk-devel` in it, so this is the environment a user gets. (Check 2 could not install into a second venv; the guard allows pip into a path derived from `$FLEET_VENV`, which `<job>/venv-wheel` is.) The first full run in this venv had 2 failures, both `ModuleNotFoundError: No module named 'PIL'` in `test_optim.example_particle_repulsion_cuda_0` and `test_tile.example_tile_mlp_cuda_0` (the examples need Pillow), so upstream's `examples` extra was added (`blosc>=1.11.1 matplotlib>=3.7.5 pillow>=10.4.0 psutil>=7.1.0 pyglet>=2.1.9`, plus `ml_dtypes`) and the suite rerun; no port or wheel change between the two runs. No torch, no JAX.
+- From `/tmp`, `python -I -c 'import warp, warp.config as c; print(warp.__version__, c.version)'` prints `1.16.1+rocm10.2.amd0 1.16.1+rocm10.2.amd0`, `warp.__file__` in `venv-wheel/.../site-packages`. Banner: `Warp 1.16.1+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / both W7800 `(45 GiB, gfx1100, mempool enabled)` / `CUDA peer access: Supported fully (all-directional)`; `wp.is_peer_access_supported` and `wp.is_mempool_access_supported("cuda:0", "cuda:1")` both True.
+- Runs: cwd `agent_space/run`, the wheel venv's `python`, a fresh `WARP_CACHE_PATH` per run, no `PYTHONPATH`; tracebacks name `venv-wheel/lib/python3.11/site-packages/warp/tests/...`.
+
+### Results from the installed wheel (HIP index 0, one GPU)
+
+| run | result |
+|---|---|
+| `-m warp.tests -s autodetect --maxjobs 8 --junit-report-xml full2.xml` | **Ran 8430 tests in 628.9 s, OK (skipped=125)** |
+| `-m warp.tests -s autodetect --warp-debug -p "test_tile*.py" --maxjobs 8` | **Ran 757 tests in 369.1 s, OK (skipped=13)**, 0 `Warp CUDA error` lines |
+
+- junit: 8305 pass, 125 skip, 0 fail. 8430 is check 2's count at `474f3107`. Skips 125 = check 2's 130 less its 5 "Requires Matplotlib" (that venv had no matplotlib); the reasons otherwise match, including the 4 shared-memory tile skips (66,688 to 67,584 bytes against 65,536), 8 + 1 MathDx, 19 + 1 + 5 conditional-node, 1 stream-priority and 1 opt-in alloc-cache OOM. 3 "Insufficient free memory" skips come from psutil's check, as with check 2's psutil.
+- `test_tile_matmul_strided_view_mma_{fp16,fp32}_{cpu,cuda_0}` and the other strided tile tests pass.
+- `Warp CUDA error` lines: 13, the expected set (7 x 906 legacy-stream capture refusals, 3 x 719 and 2 x `1: invalid argument` from `wp_cuda_launch_kernel`, 1 x `2: out of memory` from `alloc_cache_alloc`). No `wp_cuda_stream_is_blocking` or `radix_sort_pairs_device` line.
+
+### Two-GPU session (both W7800 visible, installed wheel)
+`HIP_VISIBLE_DEVICES=0,1`, `-m warp.tests -s autodetect -p <file>.py --maxjobs 8 --junit-report-xml <xml>`, one run per file:
+
+| file | result |
+|---|---|
+| test_peer.py | Ran 5, OK (skipped=1) |
+| test_mempool.py | Ran 12, OK (skipped=2) |
+| test_multigpu.py | Ran 5, OK (skipped=2) |
+| test_streams.py | Ran 56, OK (skipped=4) |
+| test_graph.py | Ran 78, OK (skipped=13) |
+| test_hip_alloc_cache.py | Ran 22, OK (skipped=2) |
+| test_async.py | Ran 3533, OK |
+| test_ipc.py | Ran 8, OK |
+| test_allocator.py | Ran 25, OK (skipped=2) |
+| test_sparse.py | Ran 89, OK (skipped=1) |
+| test_unified_memory.py | Ran 54, OK (skipped=12) |
+| test_array_fill_capture.py | Ran 8, OK |
+| test_capture_mode.py | Ran 6, OK |
+| test_pinned.py | Ran 2, OK |
+| test_devices.py | Ran 20, OK |
+
+- 3923 tests: 3884 pass, 39 skip, 0 fail; 140 `cuda_1` variants (128 pass, 12 skip). Every per-file count equals check 2's table. `Warp CUDA error` lines: 14 x 906, 2 x `2: out of memory`, 1 x 900 from `wp_cuda_context_synchronize`, the same set as check 2.
+- **Upstream's IOMMU check forced open** (this host has 86 `/sys/kernel/iommu_groups` entries, so `check_p2p()` is False): `agent_space/run/p2p_forced.py` sets `warp._src.utils.check_p2p = lambda: True` and runs the named test module in one `unittest` process.
+  - `warp.tests.cuda.test_async`: **Ran 6317 tests in 91.5 s, OK (skipped=2784)**; all 2784 skips are "HIP cannot revoke memory pool peer access (hipMemPoolSetAccess with hipMemAccessFlagsProtNone fails)", which is exactly the generated `p2p` cases (6317 - 3533). Check 2 at `474f3107`: errors=2216. So `a7e3127c` closes F5 on wave32.
+  - `warp.tests.cuda.test_unified_memory`: **Ran 54, OK (skipped=10)**: 1 "HIP cannot classify memory pool pointers (hipPointerGetAttribute with HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE returns hipErrorNotSupported)" (`test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer`, check 2's F4 failure), 5 non-revocable pool access, 4 "cuda:N cannot access CPU memory". So `27b3dd28` closes F4 on wave32.
+  - `test_multigpu` Ran 5, OK; `test_streams` Ran 56, OK (skipped=4); `test_graph` Ran 78, OK (skipped=12).
+
+### CUDA gate and content gates
+- CUDA: already recorded at this head ("CUDA GPU check of the fork at 27b3dd28", two V100, fork build with nvcc 12.9); not repeated.
+- `python3 utils/jargon.py --port warp-1.16`: clean (after fetching `release-1.16` into the clone). The ROCm build and wheels are documented in `docs/user_guide/installation.rst` beside the CUDA build.
+
+### Processes and leftovers
+No stall, no hung process, nothing killed. Afterwards both cards complete a 4 MiB copy-and-compare in a fresh process, and no `venv-wheel` process remains. Logs and junit XMLs are in `agent_space/logs` (`relbuild`, `full`, `full2`, `tile-debug`, `mg-*`, `p2p-*`, `p2pv-*`); the wheel is at `<job>/wheel/`. The banner check wrote a kernel cache under `~/.cache/warp/1.16.1+rocm10.2.amd0` (the first `warp.init()` ran without `WARP_CACHE_PATH`).
