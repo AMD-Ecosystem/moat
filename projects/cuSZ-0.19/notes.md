@@ -1117,3 +1117,111 @@ CMAKE_GENERATOR=Ninja PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$L/amdclang.exe CX
 ## Lesson for cuda-to-rocm: file(GET_RUNTIME_DEPENDENCIES) on Windows finds the driver's HIP runtime first
 
 A CMake install script that bundles "the ROCm DLLs the binaries import" with `file(GET_RUNTIME_DEPENDENCIES)` bundles nothing on a Windows machine with the AMD display driver: the dependency resolves to `C:\Windows\System32\amdhip64_7.dll` (and `rocm_kpack.dll`) ahead of the `DIRECTORIES` given, and a filter that keeps only files below the ROCm root drops them. Also, `amd_comgr.dll` is loaded by the HIP runtime at run time, so it never appears as a dependency; with the SDK's `amdhip64_7.dll` and `rocm_kpack.dll` beside the executable but no `amd_comgr.dll`, `hipGetDeviceCount` reports "no ROCm-capable device". Resolve names against the ROCm directory and list `amd_comgr` by hand, and check a packaged tree by running it from a fresh folder with `PATH` holding only System32 and with the driver's copy hidden (or renamed in a test container), because the driver's copy makes an incomplete archive look correct.
+
+## Porter 2026-12-08 (windows-gfx1151 -- validation-failed -> porting -> delta-ported): the four Windows defects
+
+Answers "Validation 2026-12-08 (windows-gfx1151 ...)". Five fork commits on `release/0.19.1.amd0`, pushed `5a276813..c6c7b480` (plain push), `head_sha` = `c6c7b480`. Linux and CUDA builds are unchanged by construction: every build-file change is under `WIN32` (or the Windows-only wheel override), and the two shared-file changes are behavior-neutral elsewhere (the `add_test(NAME ... COMMAND <target>)` form names the same file; `__align__(16)` only adds an alignment Linux already got implicitly).
+
+| commit | title | files |
+|---|---|---|
+| `a322d5d` | [ROCm] Target the build machine's GPU on Windows by default | `cmake/hip-targets.cmake`, `README.md` |
+| `d216806` | [ROCm] Put the Windows build tree's executables beside its DLLs | `cmake/hip.cmake`, `test/cmake/cuda-test.cmake` |
+| `7fc6845` | Declare the alignment of the prebuilt Huffman code tables | `psz/src/book/pbk25_r128_d.cu` |
+| `9e6c28b` | [ROCm] Bundle the ROCm DLLs from the ROCm directory on Windows | `cmake/hip-bundle-runtime.cmake` |
+| `c6c7b48` | [ROCm] Build the Windows psz wheel with Ninja | `py_ext/pyproject.toml`, `README.md` |
+
+`7fc6845` carries no `[ROCm]` prefix: it is a portable C++ fix to shared code (byte tables read as 32-bit words must say so), and its added lines name no HIP/ROCm.
+
+### Environment
+
+Same host and SDK as the validation round: Windows 11, Radeon 8060S (gfx1151), ROCm 10.2.0 pip SDK `D:/Develop/mx3/sdk102venv` (`the_rock_commit` 9a27442c51d1857d, amdclang 24.0.0), CMake 3.31.0, Ninja (VS BuildTools copy on PATH), MSVC 14.44 for dumpbin, the validator's Python 3.10 to 3.14 venvs (`agent_space/cusz19/pyv3xx`, scikit-build-core 1.1.2, nanobind 3.1.0) and `cleanvenv` (Python 3.12, `rocm[libraries,device-gfx1151]==10.2.*`). Environment script: the validator's `agent_space/cusz19/env.sh` (SDK `bin` and MSVC on PATH, TMP/TEMP under `agent_space`). Scratch: `agent_space/cusz19fix`. One GPU process at a time, no loops, `ulimit -c 0`.
+
+### Defect 3 (hfd26 LUT all zeros): cause found, our code, not a ROCm defect
+
+- Symbol addresses (ctypes on each tree's `phf_cu.dll`): at `5a276813` `PBK25_R128_BOOK_d` = `0x...203cd`, `PBK25_R128_RVBK_d` = `0x...267cd` (both odd; the LUT `0x...2ca40`). The gfx1151 code object of `pbk25_r128_d.cu.obj` (`llvm-objdump --offloading`, `llvm-readelf -S -s`): `.rodata` at offset `0x3cd` with alignment 1, holding BOOK at `0x3cd` and RVBK at `0x67cd`; the code object is loaded at a page-aligned base, so the runtime addresses keep the odd offsets.
+- Why only on Windows: device code inherits the host's large-array alignment (clang copies the aux target's `LargeArrayAlign` into the AMDGPU target). `clang++ -x hip --cuda-device-only --offload-arch=gfx1151 -nogpuinc -nogpulib -emit-llvm` on `__attribute__((constant)) unsigned char A[64]`: `-target x86_64-unknown-linux-gnu` gives `align 16`, `-target x86_64-pc-windows-msvc` gives `align 1`. So on Linux the tables were 16-byte aligned by ABI luck; on Windows nothing aligned them.
+- Why all zeros: `KCU_hfd26_build_lut` reads `first[L]` and `entry[L]` (`u4` through `reinterpret_cast` of the `u1` pointer) at block-uniform addresses, and the compiler emits scalar loads (`s_load_b32 s8, s[6:7], s3 offset:0x4`, `s_load_b64 s[6:7], s[4:5], 0x84` in the gfx1151 ISA of `hfd26.cu.obj`). SMEM loads ignore the low two address bits, so every word came back shifted by one byte (values >= 256), `v >= first_L` never held for an 8-bit prefix, and every LUT entry stayed `{0,0,0}`. The validator's diagnostic binary (still in `agent_space/cusz19/b1151`) prints exactly that: `rvbk ptr=00000122000267CD`, `built_nonzero=0`, `diff=6239`. The encoder reads BOOK per thread through VMEM loads, which tolerate the misalignment, which is why every HFR-PBKGO ctest case passed.
+- Not a compiler or runtime defect: the C++ reads an `unsigned char` array through `u4*` without declaring the alignment (undefined behavior); the compiler may assume 4-byte alignment for `u4` loads. No reproducer filed.
+- Fix `7fc6845`: `__constant__ __align__(16)` on both arrays (as on `PBK25_R128_LUT_d`). After: BOOK `0x...203d0`, RVBK `0x...267d0` (mod 16 = 0), `.rodata` alignment 16 at `0x3d0`; `test_hfd26_fused.exe` prints `[shipped PBK LUT] PASS: matches build_lut` and all six decode cases PASS (rc 0); the old binary still FAILs (rc 1).
+- CUDA compile: nvcc 12.8 (laptop toolkit `C:/Users/jdaily/cuda-win/cuda128`, MSVC 14.44, `nvcc -std=c++17 -arch=sm_75 -O3 -c psz/src/book/pbk25_r128_d.cu`) rc 0; `cuobjdump -elf`: `.nv.constant3` alignment 0x10, BOOK at 0, RVBK at 0x6400. The other files this round touches are CMake/TOML/README under `WIN32` or the HIP backend, plus the `add_test` form; the full CUDA build was not re-run (mi355 nvcc gate still owed before this goes to jeff).
+
+### Defect 2 (ctest DLL path)
+
+`d216806`: under `WIN32`, `CMAKE_RUNTIME_OUTPUT_DIRECTORY` = `${PROJECT_BINARY_DIR}` unless already set (all exes and DLLs at the top, where the CLI tests already run `./cusz`). The first try showed the 13 unit tests registered as `add_test(<name> <exe>)` then "Could not find executable" (the old signature looks in the test's own directory and does not resolve targets), so they now use `add_test(NAME ... COMMAND <target>)`, as `bin_hf` and `portable` tests already did.
+
+```bash
+# agent_space/cusz19fix/build1151.sh (fresh tree, NO CMAKE_HIP_ARCHITECTURES), then ctest1151.sh
+cmake -S $SRC -B b1151fix -G Ninja -DPSZ_BACKEND=HIP -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$R \
+  -DCMAKE_C_COMPILER=$L/amdclang.exe -DCMAKE_CXX_COMPILER=$L/amdclang++.exe -DCMAKE_HIP_COMPILER=$L/amdclang++.exe -DBUILD_TESTING=ON
+utils/timeit.sh cuSZ-0.19 compile -- cmake --build b1151fix -j16                                  # 158/158, 0 errors
+utils/timeit.sh cuSZ-0.19 test -- ctest --test-dir b1151fix -j1 --timeout 600 --output-on-failure  # CUSZ_TEST_DATA set at configure AND run
+```
+
+- **79/79 start, 68 pass, 11 skip (rtm_0480), 0 fail**, 196 s; PATH has the SDK `bin` (as for the build) and no build-tree directory. `CUSZ_TEST_DATA` is read at configure time (`test/cmake/cuda-test-cusz.cmake`): a tree configured without it skips all 44 data cases (first run here: 35 pass / 44 skip).
+- The SDK `bin` stays needed on PATH for the build tree: `portable_testutils.dll` imports `hiprand.dll`, which only the SDK has (the driver's System32 has `amdhip64_7.dll`, `rocm_kpack.dll`, `amd_comgr_2/3.dll`, no hiprand). Windows has no rpath; that is the build environment, not a packaging gap.
+
+### Item 4 (target default, generator)
+
+- `a322d5d`: on Windows with no `CMAKE_HIP_ARCHITECTURES`, `HIPARCHS` or `PSZ_HIP_ALL_TARGETS`, `cmake/hip-targets.cmake` runs `amdgpu-arch` found beside the HIP compiler (or `<prefix>/lib/llvm/bin`) and caches its targets; missing tool or empty output leaves CMake's default. The fresh configure above printed `GPU targets of this machine: gfx1151` and every HIP compile in `build.ninja` has `--offload-arch=gfx1151` (82, nothing else). The README's "targets the GPUs found on the build machine" is now true on Windows, and a new README sentence gives the Windows build settings (`-G Ninja`, compilers from `<ROCm root>/lib/llvm/bin`, `CMAKE_PREFIX_PATH`, `cmake --build .`).
+- Pre-existing, unchanged, harmless: `.cc` sources that link `hip::device` get `-x hip` without `--offload-arch` and compile a gfx906 device pass ("warnings generated when compiling for gfx906", also in the validator's logs, 28 lines); they contain no kernels.
+- `c6c7b48`: `[[tool.scikit-build.overrides]]` with `if.env.PSZ_BACKEND` and `if.platform-system = "^win32$"` sets `cmake.args = ["-GNinja"]` (the joined form, which scikit-build-core 0.11 already parses; 1.1.2 `resolve_generator` gives `-G` precedence over `CMAKE_GENERATOR`). README: Ninja must be installed for the Windows wheel.
+
+### Defect 1 (ZIP bundles no ROCm DLL)
+
+`9e6c28b`, WIN32 branch of `cmake/hip-bundle-runtime.cmake`: each dependency `file(GET_RUNTIME_DEPENDENCIES)` returns, plus `amd_comgr*.dll` globbed from the ROCm bin, is taken as `<ROCm bin>/<name>` when that file exists; a second `GET_RUNTIME_DEPENDENCIES` over those copies (their own directory is searched first) adds what they import from the ROCm bin, keeping only that directory (`POST_INCLUDE_REGEXES "^<escaped ROCm bin>/"`, `POST_EXCLUDE_REGEXES "."`, which also stops the walk into System32: 1 s instead of 33 s). Then the existing loop copies them and maps licenses (amdhip64 -> hip, amd_comgr, rocm_kpack). CMake's PE resolver searches origin, then GetSystemDirectory, then GetWindowsDirectory, then DIRECTORIES, which is why the driver's copies won before.
+
+- Imports checked with dumpbin: the cuSZ binaries import only `amdhip64_7.dll` (plus MSVC/CRT); `amdhip64_7.dll` imports `rocm_kpack.dll`; `rocm_kpack.dll` and `amd_comgr.dll` import only system/CRT DLLs; `amd_comgr.dll` is loaded by name at run time (string in `amdhip64_7.dll`).
+- Install test on the validator's `bsdk` tree (`cmake --install` twice into one prefix): both runs print `Bundling:` for `rocm_kpack.dll`, `amdhip64_7.dll`, `amd_comgr.dll`; sha256 equal to the SDK's. The script warns, as on Linux, that the ROCm root has no license folder for `hip` and `rocm_kpack`; the extra folder then supplies both.
+
+SDK ZIP (documented SDK configure as in the validation round, tree `agent_space/cusz19/bsdk` reused: reconfigure, rebuilt `pbk25_r128_d.cu` for the 22 targets, relinked; `utils/timeit.sh` wrapped):
+
+```bash
+cmake --build bsdk -j16 && cmake --build bsdk --target package     # 13/13 then CPack ZIP
+```
+
+- `cusz-0.19.1+rocm10.2.amd0-windows-x86_64.zip`: **59,557,976 bytes, sha256 `bd75e3f8487e8404bb924737443827f306d7993ce0f795159c0b01c3bb7fd2c5`**.
+- `bin/`: `amd_comgr.dll` (127,248,896 bytes, sha256 `cddea6cc...2189`), `amdhip64_7.dll` (17,352,192, `1742ada7...7b16`), `rocm_kpack.dll` (182,784, `7a490af9...2359`) -- all three byte-identical to the SDK's `bin` -- plus `cusz.exe` and the 11 cuSZ DLLs (`cusz`, `eval_cu`, `eval_seq`, `eval_viewer_cu`, `fzg_cu`, `lc_gen`, `phf_cu`, `psz_cu_core`, `psz_cu_mem`, `psz_cu_utils`, `psz_seq_core`).
+- `licenses/`: `amd_comgr` (SDK: `LICENSE.txt`, `README.md`), `hip` and `rocm_kpack` (data folder: `LICENSE.md`/`LICENSE` + `SOURCE.txt`), `hipcub`, `rocprim`, `rocthrust` (SDK header components), and the data folder's Linux-only `bzip2`, `elfutils`, `libdrm`, `numactl`, `xz`, `zlib`, `zstd` (accepted, the whole folder is passed). No `NOTICES.txt` (none in the Windows root). Every bundled ROCm DLL has its folder.
+- **Fresh extract, `env -i SYSTEMROOT=C:\Windows PATH=C:\Windows\System32;C:\Windows`**, the 1M-point `sin(0.001*i)` f32 (sha256 `211728a1...a201a`, same as Linux): `cusz.exe -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000` rc 0 (210,712 bytes); `cusz.exe -x -i sine.f32.cusza --compare sine.f32` rc 0 -> **`[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`**, identical to Linux.
+- **Not the driver's copies**: `agent_space/cusz19fix/modwatch.py` polls the child's module list (`EnumProcessModulesEx`) during both runs: the only `amdhip*`/`*comgr*`/`*kpack*` modules mapped are `bin\amdhip64_7.dll`, `bin\rocm_kpack.dll`, `bin\amd_comgr.dll` of the extract; none of System32's `amdhip64_7.dll`, `rocm_kpack.dll`, `amd_comgr_2/3.dll`, `amdhip64_6.dll`. (Hiding System32's copies needs admin; the application directory precedes System32 in the loader's order for these non-KnownDLLs, and the module list shows it.)
+
+### psz wheels
+
+Documented command, no `CMAKE_GENERATOR` in the environment, each `build-psz_py/<tag>` deleted first (fresh configure):
+
+```bash
+# agent_space/cusz19fix/wheels.sh fresh <ver>...: the validator's venv per interpreter
+PSZ_BACKEND=HIP CMAKE_PREFIX_PATH=$R CC=$L/amdclang.exe CXX=$L/amdclang++.exe HIPCXX=$L/amdclang++.exe CMAKE_BUILD_PARALLEL_LEVEL=16   utils/timeit.sh cuSZ-0.19 compile -- python -m pip wheel $SRC/py_ext --no-deps --no-build-isolation -v -w wheels
+```
+
+- All five configured with Ninja by themselves (`CMAKE_GENERATOR:INTERNAL=Ninja` in each fresh cache), 120/120, rc 0, about 15 minutes each, 22 targets.
+
+| wheel | bytes | sha256 |
+|---|---|---|
+| `psz-0.19.1+rocm10.2.amd0-cp310-cp310-win_amd64.whl` | 8,240,319 | `a80840664d3d0436076fa6513afe6ce5386e14310de43f0af325f4bfb8c9311f` |
+| `psz-0.19.1+rocm10.2.amd0-cp311-cp311-win_amd64.whl` | 8,241,198 | `adeb20ac0332071a9f70ecd9f3fc897de893c67ddd5ddec1193c7ce97927f14f` |
+| `psz-0.19.1+rocm10.2.amd0-cp312-cp312-win_amd64.whl` | 8,241,212 | `dff0fdd709e5f77ec126cd3e6c06e342346b2ebe6e093243e07051aefcc3144d` |
+| `psz-0.19.1+rocm10.2.amd0-cp313-cp313-win_amd64.whl` | 8,241,097 | `78518b4d6ecae277388d7ba850d53358c36eddbd2a7aa974493812a15dbddb2e` |
+| `psz-0.19.1+rocm10.2.amd0-cp314-cp314-win_amd64.whl` | 8,257,915 | `1e299c24f57ba08ad835acbf888906ab4a3015240b7ccd3ed35f40acfac9d922` |
+
+- Same in all five: METADATA Version: 0.19.1+rocm10.2.amd0; Requires-Dist: numpy; Requires-Dist: rocm<10.3,>=10.2; contents `psz/__init__.py`, `psz/_hip_runtime.py`, `psz/_psz_comp.<tag>.pyd`, dist-info `licenses/LICENSE`, `licenses/LICENSE-LC`.
+
+- Install test (cp312): the validator's `cleanvenv` (Python 3.12, `rocm` 10.2.0, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx1151` 10.2.0, numpy 2.5.5), `pip install --force-reinstall --no-deps` of the new wheel, then `agent_space/cusz19/psz_raw_test.py` with `env -i SYSTEMROOT=C:\Windows PATH=C:\Windows\System32;C:\Windows`: `_hip_runtime.preload()` ran, runtime `cleanvenv/Lib/site-packages/_rocm_sdk_core/bin/amdhip64_7.dll`, 1 device, archive 210,712 bytes, CR 18.98, max abs error 1.000047e-03, **`PSZ_WHEEL_OK`** (rc 0). METADATA `Version: 0.19.1+rocm10.2.amd0`, `Requires-Dist: numpy`, `Requires-Dist: rocm<10.3,>=10.2`. The CuPy layer stays untested on Windows (no ROCm CuPy for Windows).
+
+### Gates
+
+- `python3 utils/jargon.py --port cuSZ-0.19`: clean (local `mirror-v0.19` branch created in the clone). `python3 utils/check.py commits jargon forks`: ok, ok, ok. `utils/prose.py` on the five bodies: clean (after backticking the `rocm[...]` requirement).
+- `git -C projects/cuSZ-0.19/src status --porcelain`: empty (build output `build-psz_py/` is ignored).
+- Commit order makes each Test Plan true at its own commit (the target default comes before the ctest commit, which configures without `CMAKE_HIP_ARCHITECTURES`).
+
+### For jeff
+
+- Linux platforms read `revalidate` at this head. The Linux-visible deltas: `__align__(16)` on two tables (Linux already had 16-byte alignment, `.rodata` layout unchanged in principle), the `add_test` form (same commands), and README text; a `carry-forward` on Linux needs that classification, or a quick ctest.
+- The CUDA no-regression compile at this head (mi355 nvcc) is still owed; only `pbk25_r128_d.cu` was compiled with nvcc 12.8 here.
+- The release build passes the whole data folder on Windows too; seven Linux-only license folders ride along in the ZIP (accepted by your ruling).
+
+## Lesson for cuda-to-rocm: byte tables read as wider words lose their alignment when the host is Windows
+
+For `references/windows.md` (a Windows-only fault class; also relevant to `faults-memory-streams.md`).
+
+A `__constant__` or `__device__` `unsigned char` table that kernels read through `uint32_t*` (a packed codebook, a lookup table generated into an `.inc` file) works on Linux and returns garbage on Windows. HIP device code inherits the host ABI's large-array alignment: for an x86-64 Linux host, clang gives any array of 16 bytes or more 16-byte alignment, for an MSVC host it gives `unsigned char[]` alignment 1, and the device linker may then place the table at an odd offset (here `.rodata` started at `0x3cd`, right after `.dynstr`). Where the kernel's load address is wavefront-uniform, the compiler uses scalar loads (`s_load_b32`/`s_load_b64`), which ignore the low two address bits, so every word reads shifted by a byte with no error reported; per-thread vector loads of the same table may still work, which hides the fault in most tests. Check with `clang++ -x hip --cuda-device-only -emit-llvm -target x86_64-pc-windows-msvc` (look for `align 1` on the global) or `llvm-readelf -s` on the extracted code object (odd symbol values), and fix it in the source with `__align__(16)` (or `alignas`) on every byte array that is read as wider words; it is undefined behavior on every platform, not a compiler bug. (cuSZ: `PBK25_R128_BOOK_d`/`RVBK_d`, an all-zero decode LUT on gfx1151 Windows.)
