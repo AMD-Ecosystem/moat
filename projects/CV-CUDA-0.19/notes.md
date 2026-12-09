@@ -1794,3 +1794,59 @@ build-rel/bin/cvcuda_test_system
     # 7967 run: 7949 passed, 18 skipped, 0 failed, 490 s (H100 upstream: 7949 passed, 18 skipped, 0 failed)
 ```
 This host's `26b161bd` record failed these families on every run. Now none fails. Still owed outside this review: the nvcc compile check of the three test files (primary), and revalidation on gfx1100 and gfx90a at `6f863a0e`.
+
+## Validation 2026-12-09 (linux-gfx90a, revalidate, head `6f863a0e` on release/0.19.0.amd0)
+
+RESULT: **completed** at `6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65`, **zero failures**. The delta since this platform's `26b161bd` record is the three test-only commits of the fix round above (`86ef60fa` GammaContrast tie-tolerant compare, `863bc240` pageable upload sources kept alive, `6f863a0e` HIP char vector expectation). `classify 26b161bd 6f863a0e` = `mixed` (5 test files), so a full run, no carry-forward. The copy-race, GammaContrast and cudatools families that failed every run at `26b161bd` now pass on every run, and the whole `cvcuda_test_system` equals upstream on the H100 (7949 passed, 18 skipped, 0 failed).
+
+Host: MI250X (gfx90a, wave64), 128 CPUs, `HIP_VISIBLE_DEVICES=3` (dispatcher pin; `amd-smi process` idle on all four GPUs at start). Every GPU run under `ulimit -c 0`, one GPU process at a time. Toolchain reused read-only from this host's val2 job (the `26b161bd` record above): its `rocm[libraries,devel,device-gfx90a]==10.2.0` venv as `ROCM_PATH` (`_rocm_sdk_devel`), googletest v1.14.0 prefix, uv CPython 3.12.15 and 3.14.8t build venvs (`nanobind==3.0.1`, numpy, typing_extensions) exposed as `python3.12`/`python3.14t` wrappers in `<job>/pybin`, and its test venvs `run-3.12`/`run-3.14t` (`rocm[libraries,device-gfx90a]==10.2.0`, the cupy-14.2 release wheels `cupy_rocm_10_2-14.2.0+rocm10.2.amd0` from `/var/lib/jenkins/fleet/shared/manylinux/cupy-8783b15e1/`, pytest 9.1.1, numpy 2.5.5). Fork: fresh `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/0.19.0.amd0 https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA-0.19/src` at `6f863a0e` (`ls-remote` = `6f863a0e`), lfs `pre-push` moved aside, `protect-fork` installed, local `mirror-v0.19`.
+
+### Build (documented command, empty directory, `PYTHONPATH` and `LD_LIBRARY_PATH` unset)
+```
+PATH=<job>/pybin:<val2>/venv/bin:$ROCM_PATH/bin:/usr/local/bin:/usr/bin:/bin
+CVCUDA_BUILD_JOBS=128 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH="$ROCM_PATH;<val2>/deps/prefix" -DPYTHON_VERSIONS="3.12;3.14t"
+# rc=0, 316 s, no compile error (warnings only, as at 26b161bd)
+# -> cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-cp312.cp314-cp312.cp314t-manylinux_2_38_x86_64.whl (job-local; the two-version subset gets a cp tag, not a release asset)
+```
+
+### C++ (every `run_tests.sh` binary, each `utils/timeit.sh CV-CUDA-0.19 test -- env -u LD_LIBRARY_PATH NVCV_LEAK_DETECTION=abort <job>/build-rel/bin/<t>`)
+```
+cvcuda_test_cuda_architecture_policy   # Ran 14 tests, OK
+cvcuda_test_package_config             # Ran 2 tests, OK
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e), 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188/1188 passed
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7949 passed, 18 skipped, 0 failed, 630 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs, same counts) + 1/1, rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+The 18 `cvcuda_test_system` skips are the same list as at `23363732` and `26b161bd`. Repeats, same environment:
+```
+for r in 1..5: cvcuda_test_system --gtest_filter='*GammaContrast*:*PadAndStack*:*ColorTwist*'
+    # each run: 247 run, 246 passed, 1 skipped (OpGammaContrast.ada_planar_u8_tensor_launch), 0 failed
+for r in 1..3: nvcv_test_cudatools_system
+    # each run: 1188/1188 passed
+```
+No crash, hang or leak abort; every binary rc=0 with `LD_LIBRARY_PATH` unset.
+
+### Python, build tree (real runner `cvcuda_test_python`, which preloads the free-threading probe)
+```
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<job>/testbin-<v>:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-rel/bin/cvcuda_test_python <src>/tests/cvcuda/python -rfEs \
+  -o faulthandler_timeout=900 --deselect projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_multi_threading.py::test_parallel_resource_submit
+# 3.12:  13364 passed, 450 skipped, 1 deselected, 0 failed, 201 s; HIPRTC_ERROR_COMPILATION 0
+# 3.14t: 13467 passed, 347 skipped, 1 deselected, 0 failed, 401 s; HIPRTC_ERROR_COMPILATION 0
+#        test_free_threading_acceptance.py: 123 collected, 3 skipped ("requires at least 2 CUDA devices, found 1"), 0 failed -> 120 passed
+```
+`test_parallel_resource_submit` deselected because this host has 128 CPUs (one thread per CPU; does not finish at high thread counts on NVIDIA either, primary's H100 comparison). Both counts equal this platform's `26b161bd` record. The NVTX marker test was skipped by the runner (no probe under HIP), as before. The installed release wheel was not rerun: nothing it contains changed (the delta is test-only), and the container-built release wheel already passed the no-ROCm gates.
+
+### Other gates
+- CUDA no-regression: not rerun here; the primary's nvcc 12.8 compile at `6f863a0e` (above) covers this head; no CUDA toolkit on this host.
+- Jargon: `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" command used as written, with this GPU's target, the googletest prefix and the two Python versions.
+- Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `6f863a0e`.
+
+State: linux-gfx90a -> `completed` at `6f863a0e`.
