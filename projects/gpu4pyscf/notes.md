@@ -6473,3 +6473,57 @@ Install rc 0 in 171 s (a full recompile; it reuses `src/build`, whose `CMakeCach
 - numpy resolved to 2.4.6 here (earlier jobs: 2.2.6); the result is the same.
 
 Reproducer runs as written on gfx90a: yes.
+
+## Porter 2026-12-09 (porter, linux-gfx1201 R9700, fork moat-port 7d87782 -> bbb0e63 -> ae9c410, pushed) -- sync with upstream master fd7d7331; nothing of ours is left
+
+Requested by jeff: merge upstream master into `moat-port` and find out what, if anything, is still ours alone. Fleet job, `HIP_VISIBLE_DEVICES=1` (no pin from the dispatcher; both cards idle by `amd-smi process`, card 1 picked), every GPU run under `ulimit -c 0`, one GPU process at a time.
+
+**State before.** `pr-state gpu4pyscf`: `none` (no upstream PR recorded, so `moat-port` is not frozen); `protect-fork gpu4pyscf` installed on the fresh clone. `set-state gpu4pyscf linux-gfx1201 porting` from review-passed. All ten pull requests of tracking issue pyscf/gpu4pyscf#1054 are merged (read-only `gh pr view`): #1009 93a6a434, #1055 6f021080, #1056 9381d76a, #1057 2fb89cf0, #1058 ce364268, #1059 6cf69ba3, #1060 c9eea22a, #1061 871a54a7, #1069 e921ea19, #1075 77b04df9; #1054 itself is still open. Upstream master fd7d7331 was 34 commits past the merge base 61c2a1e4. `git diff 61c2a1e4 7d877821` (what moat-port carried) touched 11 files.
+
+**Environment.** Radeon AI PRO R9700 (`gcnArchName` b'gfx1201'; this card reports 16 GB, `memGetInfo` 17.1e9 total, unlike the 32 GB of earlier rounds' card). TheRock ROCm 10.1.0 SDK from the image (`/opt/python-3.11-venv/.../_rocm_sdk_devel`, read-only) as compiler and runtime (`ROCM_PATH`, `PATH`, `LD_LIBRARY_PATH=<sdk>/lib`). Job venv `$FLEET_VENV/g4p` (`/usr/bin/python3.11 -m venv`): numpy 2.2.6, scipy 1.17.1, cupy-rocm-7-0 14.2.0, pyscf 2.14.0, pyscf-dispersion 1.7.0, geometric 1.1.1, basis-set-exchange 0.12, MCFun 0.2.6, pytest 9.2.0, pytest-xdist 3.8.0, pytest-timeout 2.4.0, cmake 3.31.6. Scratch under the fleet job directory (`work/`), not durable.
+
+### The merge: bbb0e63b `Merge upstream master fd7d7331 into the ROCm branch` (parents 7d877821, fd7d7331)
+`git merge --no-ff upstream/master` conflicted in the five files jeff named. Resolution:
+- `__config__.py`, `lib/cusolver.py` (x2): `cupy.cuda.runtime.is_hip` vs master's `BACKEND == 'hip'` (#1063). Master's version.
+- `lib/CMakeLists.txt`: our `hip_compat/` include paths and 10.1-only LICM comment vs master's `compat/hip/` paths (#1066) and 10.1+10.2 comment (#1055). Master's version.
+- `lib/pbc/ft_ao.cu`: master's rewritten FT-AO kernels (#1062), which already carry #1056's Gv tile. Master's version.
+- `pbc/df/aft_jk.py`: imports and the comment block above the ek transformation. Master's imports plus our `COMPLEX_GEMM_MAX_N, complex_gemm_blocks` import and master's comment text; our call-site split itself kept, so the merge commit drops nothing of the branch and the split removal is its own commit.
+- Auto-merged to master's content: `mp/dfmp2_addons.py`, `pbc/df/grad/rhf.py`, `pbc/df/rsdf_builder.py` (upstream had merged our change there before 61c2a1e4's descendants touched them).
+- **After the merge, `git diff fd7d7331 bbb0e63b` is exactly the four call-site-split files** (pbc/df/ft_ao.py, aft_jk.py, grad/krhf.py, grad/kuhf.py; 87+/13-). No upstream-missing hunk anywhere else, so no conflict needed our side kept for the HIP build.
+
+**Build at bbb0e63b** (`utils/timeit.sh gpu4pyscf compile`): `GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx1201 CMAKE_BUILD_ARGS='--parallel 24 --verbose' python setup.py build_py`: exit 0, 11 libraries (multigrid-v2 off by default upstream), 114 lines with `--offload-arch=gfx1201` and the same 114 with `-mllvm -disable-machine-licm` (master's `HIP_DISABLE_MACHINE_LICM` option, ON by default since #1055, so no `CMAKE_CONFIGURE_ARGS` needed). Smoke test: `contract('ij,jk->ik')` with a (6, 2**21+64) complex operand exact; `cutensor.COMPLEX_GEMM_MAX_N` = 2097152, `contract_engine` 'cupy'.
+
+### Are the call-site splits (e34356b2, 7d877821) still needed beside #1075's central split? No.
+Three trees on the same 11 libraries (copied with `_build_config.py`): **master** (fd7d7331 = the merge minus the call-site splits), **nofix** (master with #1075's `lib/cutensor.py` block reverted by `git show 77b04df9 -- gpu4pyscf/lib/cutensor.py | git apply -R`), and **merge** (bbb0e63b, call-site and central splits).
+1. **The four test files the splits were written for** (test_pbc_aft.py, test_pbc_df_derivatives.py, test_pbc_grad_krhf.py, test_pbc_scf_jk.py), one pytest process per file, `-p no:xdist -m 'not slow and not benchmark and not special' -k 'not _high_cost'`, `OMP_NUM_THREADS=2`:
+
+| file | master (no call-site split) | nofix (no split at all) |
+|---|---|---|
+| test_pbc_aft.py | 33 passed | 29 / 4 failed: test_ej_ip1_kpts, test_vk_kpts_vs_fft, test_aft_get_nuc, test_aft_get_pp |
+| test_pbc_df_derivatives.py | 26 passed | 24 / 2: test_ejk_derivatives_kpts_with_long_range, test_uhf_... |
+| test_pbc_grad_krhf.py | 13 passed, 1 skipped | 12 / 1: test_krhf_grad_with_pseudo |
+| test_pbc_scf_jk.py | 34 passed | 33 / 1: test_vk_hermi1_kpts_vs_aft |
+
+So the tests still see the defect, and #1075's central split alone fixes all eight.
+2. **rocBLAS call log on master** (`ROCBLAS_LAYER=2`, `ROCBLAS_LOG_BENCH_PATH` per file, the same four files, same counts as above): complex GEMM calls 930 / 18575 / 2969 / 944 = 23418, **none with n > 2**21** (largest n 2097152).
+3. **The aft_jk sizes the tests do not reach.** Every pattern a call-site split covered, through `gpu4pyscf.lib.cupy_helper.contract` (it is `cutensor.contract`, checked), at rocBLAS n past 2**21, against a reference made of four real `cupy.einsum`s (real GEMM is unaffected), plain and with `alpha=.5, beta=2., out=`:
+
+| pattern (site) | shapes | master | nofix |
+|---|---|---|---|
+| `Lk,pLqG->kpqG` (ft_ao FTOpt) | L=k=8, nao 12, G 16384 (n 2.36M) | 9.0e-16 / 5.6e-16 | 2.00 / 1.00 |
+| `Lk,kpqG->LqpG` (grad krhf/kuhf) | same | 6.8e-16 / 5.6e-16 | 1.68 / 0.84 |
+| `Lk,kpqG->LpqG` (grad krhf/kuhf) | same | 7.0e-16 / 5.6e-16 | 1.76 / 0.88 |
+| `Lk,kjig->Ljig` (aft_jk ek) | same | 8.9e-16 / 5.6e-16 | 1.89 / 0.95 |
+| `Lk,kjig->Lijg` (aft_jk ek) | same | 6.8e-16 / 5.2e-16 | 1.71 / 0.85 |
+| `sjk,lkg->sjlg` (aft_jk ek, Gamma) | j 4, k 8, l 130, G 16384 (n 2.13M) | 7.1e-16 / 5.0e-16 | 1.62 / 0.81 |
+| `snjk,nlkg->snjlg` (aft_jk ek, k-points) | n 2, j 4, k 8, l 130, G 16384 | 7.0e-16 / 5.6e-16 | 1.53 / 0.77 |
+
+The merge tree gives master's numbers to the digit. The G-only patterns were shrunk in j and k (they only set rocBLAS m and k, not n) because the full 130-AO operands are 4.4 GB each and this card has 16 GB.
+4. **get_ek_derivatives end to end**, 2 He, s s p p per atom (16 AOs), 2x1x1 k-points, mesh 25^3 (rocBLAS n = 4.0M): against a finer central split (`cutensor.COMPLEX_GEMM_MAX_N = 2**17`), master 1.4e-14, merge 3.6e-15, nofix **7.35** (|ek| max 9.5). The earlier Gamma 130-Cartesian-AO case (13 He, s p d, mesh 26^3) runs out of GPU memory on this 16 GB card in every tree, nofix included (inside CuPy's einsum transpose of the `'sjk,lkg->sjlg'` operands), so it was replaced by the pattern check in 3.
+
+### Change: ae9c4105 `[ROCm] Drop the gfx12 complex GEMM splits at the k-point call sites`
+`git checkout upstream/master -- gpu4pyscf/pbc/df/ft_ao.py gpu4pyscf/pbc/df/aft_jk.py gpu4pyscf/pbc/df/grad/krhf.py gpu4pyscf/pbc/df/grad/kuhf.py` (13+/87-). **`git diff fd7d7331 ae9c4105` prints nothing: moat-port's tree is identical to upstream master.** No other hunk existed to check.
+
+**Gates.** `jargon.py --port gpu4pyscf`: clean (after `git branch -f master upstream/master` in the clone; the fork's own `master` mirror on GitHub is still at 61c2a1e4, so a fresh clone must fast-forward its local `master` first or jargon and `audit-commits` scan upstream's 34 commits as ours). `prose.py` and `jargon.py -` on both commit messages: clean; titles 52 and 68 characters; "Authored with Claude.", fenced Test Plan, no Co-Authored-By. `audit-commits gpu4pyscf`: our two commits pass; every flag it prints is an upstream commit (each checked an ancestor of upstream/master), for the stale-mirror reason above. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked build output. Pushed plainly 7d877821..ae9c4105 (protect-fork hook passed); `advance-head gpu4pyscf ae9c4105`.
+
+**What is left on moat-port, file by file: nothing.** Every change the port carried is in upstream master in its merged pull-request form, and the one piece that was not literally upstream (the per-call-site gfx12 splits) is superseded by #1075's central split, shown above to cover every site.
