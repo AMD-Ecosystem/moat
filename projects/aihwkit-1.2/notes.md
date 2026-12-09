@@ -2010,3 +2010,53 @@ Commit message: 670fd61's body repeats both points ("on Linux an installed wheel
 Fix: one docs commit on `release/1.2.0.amd0` (README.md only; docs/source has no table) plus the notes corrections under Finding 1. Check: the next review reads README.md:324-344 against points 1-3 and the cell at :330. The Git clause, the RST and the two "nothing added" decisions need no second read.
 
 Stage: `changes-requested`.
+
+## nvcc check at 670fd61 (job-local nvcc 13.2, linux-gfx950 fleet job, headless, 2026-12-09)
+
+Evidence job, not a pipeline role: no lock taken, no stage or platform state changed. Compile and link only, sm_80, no NVIDIA GPU and no driver. Head = `670fd61` (`release/1.2.0.amd0`, the planned release head), baseline = `e6211c8` (`mirror-v1.2`, upstream `v1.2.0`), separate clones, same toolkit, flags, OpenBLAS and torch. 4f95892 no longer exists on the fork (the 2026-12-08 squash), so the comparison with it is against its recorded result (config C in "CUDA no-regression compile at 4f958926" above), and the baseline is rebuilt beside the head as then.
+
+**Result: the CUDA path at 670fd61 configures, compiles and links in both the build_ext and the `pip wheel` path, with no error and no compiler warning, and its build commands are byte-identical to upstream v1.2.0's. Same outcome as at 4f95892.** Nothing to fix; nothing pushed to the fork.
+
+### Toolkit and environment (all inside the job directory)
+
+- CUDA 13.2.1: `cuda_13.2.1_595.58.03_linux.run`, md5 `e5b4bdf19cc27d63a8254cb486764626` (NVIDIA's md5sum.txt value), `sh cuda_13.2.1.run --extract=<job>/cudax --tmpdir=<job>/tmp`, the component trees listed in "Toolkits and dependencies" above merged with `cp -rl <comp>/. <job>/cuda132/`; nvcc `V13.2.78`. No `--toolkitpath`, no system install. `/usr/local` has nothing newer than the job; its `cuda -> /etc/alternatives/cuda -> /usr/local/cuda-12.8` link is the image's own (root, dated before the job) and no build used it (`CMAKE_CUDA_COMPILER` and `CUDAToolkit_ROOT` explicit, CMakeCache shows the job nvcc). `LIBRARY_PATH=<job>/cuda132/lib64/stubs:<job>/cuda132/lib64`.
+- torch `2.15.0+cu132` into `$FLEET_VENV` (`"$FLEET_VENV/bin/pip" install --index-url https://download.pytorch.org/whl/cu132 torch==2.15.0+cu132`; the guard refuses a pip path not spelled `$FLEET_VENV`). Python 3.11.17, scikit-build 0.18.1, setuptools 79.0.1, pip 26.3, CMake 3.31.6, ninja 1.13.0, pybind11 3.0.1, numpy 1.26.4, mypy 1.16.0, GCC 13.3.0. A `rocm` 10.1 distribution is visible through the venv's base links, as at 4f95892.
+- OpenBLAS v0.3.30 from source (`make TARGET=HASWELL DYNAMIC_ARCH=0 USE_OPENMP=0 NO_FORTRAN=1`, installed to `<job>/deps/openblas`), as at 4f95892.
+
+### Commands
+
+README.md documents only the HIP build, so the CUDA configuration is developer_install.rst's, the same as at 4f95892:
+
+```
+export PATH=$CUDA/bin:$VENV/bin:/usr/bin:/bin CUDA_HOME=$CUDA CUDA_PATH=$CUDA CUDACXX=$CUDA/bin/nvcc USE_CUDA=1
+export LIBRARY_PATH=$CUDA/lib64/stubs:$CUDA/lib64
+unset USE_HIP ROCM_PATH CMAKE_ARGS SKBUILD_CONFIGURE_OPTIONS HIP_PATH
+DEFS="-DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80 -DCMAKE_CUDA_COMPILER=$CUDA/bin/nvcc -DCUDAToolkit_ROOT=$CUDA \
+  -DCMAKE_PREFIX_PATH=<torch.utils.cmake_prefix_path> -DRPU_BLAS=OpenBLAS \
+  -DOpenBLAS_INCLUDE_DIR=<job>/deps/openblas/include -DOpenBLAS_LIB=<job>/deps/openblas/lib/libopenblas.so \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_VERBOSE_MAKEFILE=ON"
+rm -rf _skbuild build dist
+# 1. build_ext
+python setup.py build_ext --inplace -j32 $DEFS
+# 2. wheel, defines only through CMAKE_ARGS
+CMAKE_ARGS="$DEFS" pip wheel . --no-build-isolation --no-deps -w <job>/wheels/<tree> -v
+```
+
+Script: `<job>/scripts/build.sh <tree> ext|wheel <log>`. Head and baseline built concurrently, about 3 minutes each. Not wrapped in `timeit.sh` (no stats entries for this check).
+
+### Results
+
+| Path | Tree | CMakeCache | Configure | Compile | Link | Module |
+|---|---|---|---|---|---|---|
+| build_ext | 670fd61 | `USE_CUDA:BOOL=ON`, `USE_HIP:BOOL=OFF`, `RPU_CUDA_ARCHITECTURES=80`, `RPU_USE_TORCH_BUFFERS=ON`, job nvcc | pass | pass, 80 ninja steps, 0 compiler warnings | pass | 38374008 bytes |
+| build_ext | e6211c8 | `USE_CUDA:BOOL=ON` (no USE_HIP option), same | pass | pass, 80 steps, 0 warnings | pass | 38374008 bytes |
+| pip wheel, CMAKE_ARGS | 670fd61 | `USE_CUDA:BOOL=ON`, `USE_HIP:BOOL=OFF`, `RPU_CUDA_ARCHITECTURES=80` | pass | pass, 0 warnings | pass | 38374008 bytes (from a same-length tree name, below) |
+| pip wheel, CMAKE_ARGS | e6211c8 | `USE_CUDA:BOOL=ON`, same | pass | pass, 0 warnings | pass | 38374008 bytes |
+
+- Head vs baseline, both paths: `build.ninja` (138 build statements) and `CMakeFiles/rules.ninja` are byte-identical after path normalization, except that the head's CMake regeneration rule also lists `cmake/dependencies_hip.cmake` as an input. The skbuild CMake command lines are identical, the configure output differs only in the timing line, and the only warnings at either commit are CMake's `cmake_minimum_required` deprecation (CMakeLists.txt:1) and setuptools' three `overwritten in pyproject.toml` notices, as at 4f95892.
+- Module 38374008 bytes in every case is the size recorded at 4f95892 (config C) and at round 7's CUDA check. One sm_80 cubin (`cuobjdump --list-elf`), RUNPATH `$ORIGIN` (so the round 7 RUNPATH change leaves the CUDA module as upstream's), NEEDED `libtorch_python.so libcublas.so.13 libcurand.so.10 libopenblas.so.0 libstdc++ libm libgomp libgcc_s libc ld-linux`, nothing ROCm, same at both commits.
+- One size trap, explained: the first head wheel, built in a tree named `src`, had a 38369912-byte module against the baseline's 38374008 from `base`. The module embeds 72 absolute source paths, each one byte shorter under `src/`, so `.rodata` is 0x60 smaller and the read-only LOAD segment ends one page earlier (4096 bytes). Rebuilt from a tree named `head` (same commit, same name length as `base`), the head wheel's module is 38374008 bytes. Not a code difference.
+- Wheel METADATA (head): `Name: aihwkit`, `Version: 1.2.0`, no local label; `Requires-Dist` is pyproject's list with bare `torch` and no `rocm` entry. The only difference from the baseline's requirements is round 12's `scikit-build<0.19,>=0.18.1` (baseline `>=0.18.1`). "ROCm" appears in METADATA only in the README long description. `aihwkit/VERSION.txt` reads `1.2.0`.
+- Import smoke test of the head wheel's extracted tree from `/tmp` (`PYTHONPATH=<wheel tree>`, toolkit `lib64` and OpenBLAS on `LD_LIBRARY_PATH`, no GPU): `aihwkit.__version__` is `1.2.0` (no ROCm label from 3bf118e on a CUDA build), `rpu_base.cuda.is_compiled()` is True, `tiles.CudaAnalogTile` exists, a CPU `AnalogLinear(4,3)` forward returns `torch.Size([2, 3])`.
+
+So setup.py's CMAKE_ARGS reading at the head carries the CUDA defines to CMake intact, does not switch HIP on, and stamps neither a ROCm label nor a rocm requirement on a CUDA wheel; the CMake RUNPATH and Windows-only HIP changes do not reach the Linux CUDA build. The concurrent round 16 review (changes-requested, README.md only) does not touch the build; a docs-only follow-up commit needs no new nvcc run.
