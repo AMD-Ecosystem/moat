@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-09T02:06:21Z",
+  "updated_at": "2026-12-09T18:03:52Z",
   "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
   "depends_on": [],
   "waivers": {},
@@ -166,5 +166,11 @@
     "at": "2026-12-09T00:27:58Z"
   },
   "reviewed_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
-  "porting": null
+  "porting": null,
+  "license_clearance": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-09T18:03:52Z",
+    "tier": 3,
+    "note": "release line of the cleared mumax3 dev project (org review 2026-08-06); binary archives cleared by the open-source office 2026-12-07: mumax3 depends on ROCm, not the reverse; archives ship the ROCm license texts"
+  }
 }
