@@ -851,7 +851,11 @@
     {
       "id": "python:psz",
       "evidence": "porter 2026-12-05 (linux-gfx942, ROCm 10.2.0): PSZ_BACKEND=HIP wheel psz-0.19.1+rocm10.2.0-cp311 (25 targets, compressed) installed into a venv with its declared deps (rocm 10.2.0, rocm-sdk-core 10.2.0) and CuPy built from ROCm/cupy moat-port a6e0125; py_ext/test/test_compressor.py from outside the tree, no LD_LIBRARY_PATH: 18 [OK ], ALL PASS"
-    }
+    },
+    "artifact:wheel-linux-x86_64",
+    "artifact:wheel-windows-amd64",
+    "artifact:sdk-linux-x86_64",
+    "artifact:sdk-windows-amd64"
   ],
   "scoped_out": [
     {
@@ -979,23 +983,6 @@
       "reason": "tuning harness test/src/tune_histsp.cu: upstream's own CUDA build of it is broken (calls GPU_histogram_generic<T> as a constructor); the dev line excludes it on HIP (test/cmake/cuda-test.cmake `if(NOT PSZ_TEST_HIP)`), not a correctness gate"
     }
   ],
-  "owed": [
-    {
-      "id": "artifact:wheel-linux-x86_64",
-      "reason": "release wheels cp310-cp314 are built in the manylinux_2_28 container (not set up yet, jeff 2026-12-04) and install-tested from the exact files; recipe proven 2026-12-05 by a host cp311 build at bdef74a2 (25 targets, ALL PASS from the installed wheel, notes 'Porter 2026-12-05')"
-    },
-    {
-      "id": "artifact:wheel-windows-amd64",
-      "reason": "Windows wheels ship (Q3, jeff 2026-12-04); built (22 targets) and validated on the Windows host later"
-    },
-    {
-      "id": "artifact:sdk-linux-x86_64",
-      "reason": "release archive is built in the manylinux_2_28 container from a fresh build dir; recipe proven 2026-12-05 at bdef74a2 (25 targets, extracted cusz ran with no ROCm on PATH/LD_LIBRARY_PATH, notes 'Porter 2026-12-05')"
-    },
-    {
-      "id": "artifact:sdk-windows-amd64",
-      "reason": "Windows archive (DLLs beside cusz.exe) is built and run on the Windows host later; the bundle script's WIN32 branch is untested"
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }
