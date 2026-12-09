@@ -6,39 +6,15 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-09T17:42:49Z",
-  "head_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+  "updated_at": "2026-12-09T17:58:44Z",
+  "head_sha": "d2042b33997af5b7483d4aae2d55a9bb127c15a6",
   "depends_on": [
     "ccimport"
   ],
   "waivers": {},
   "platforms": {
-    "linux-gfx1250": {
-      "blocked": true,
-      "blocked_reason": "ROCm 10.2 hipBLASLt gfx1250v0 lacks .dat index files (rocm-libraries#17176, fixed in 10.3); all non-hipBLASLt tests pass at 3404f92 (59 passed, 6 skipped; the 12 failures are test_cublaslt.py); clear and revalidate on 10.3",
-      "validated_sha": "3d37de3b0e42dd36dac197f8779518721e548d1c",
-      "failed_sha": null,
-      "started_at": "2026-12-09T08:53:59Z",
-      "completed_at": "2026-12-08T09:40:57Z",
-      "updated_at": "2026-12-09T17:42:49Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "porter (linux-gfx1250, fleet job)"
-    },
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
@@ -46,7 +22,7 @@
       "failed_sha": null,
       "started_at": "2026-12-07T19:40:59Z",
       "completed_at": "2026-12-09T12:01:06Z",
-      "updated_at": "2026-12-09T17:39:01Z",
+      "updated_at": "2026-12-09T17:58:44Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -90,14 +66,14 @@
       "last_agent": "validator (linux-gfx90a, fleet job)",
       "state": "completed"
     },
-    "linux-gfx1201": {
+    "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-09T12:02:43Z",
-      "updated_at": "2026-12-09T12:02:43Z",
+      "completed_at": "2026-12-09T12:11:17Z",
+      "updated_at": "2026-12-09T12:11:17Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -112,6 +88,7 @@
         "last_session_at": null
       },
       "state": "completed",
+      "last_agent": "validator:claude-code",
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c"
       ]
@@ -142,14 +119,14 @@
         "3d37de3b0e42dd36dac197f8779518721e548d1c"
       ]
     },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+    "linux-gfx1250": {
+      "blocked": true,
+      "blocked_reason": "ROCm 10.2 hipBLASLt gfx1250v0 lacks .dat index files (rocm-libraries#17176, fixed in 10.3); all non-hipBLASLt tests pass at 3404f92 (59 passed, 6 skipped; the 12 failures are test_cublaslt.py); clear and revalidate on 10.3",
+      "validated_sha": "3d37de3b0e42dd36dac197f8779518721e548d1c",
       "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-09T12:11:17Z",
-      "updated_at": "2026-12-09T12:11:17Z",
+      "started_at": "2026-12-09T08:53:59Z",
+      "completed_at": "2026-12-08T09:40:57Z",
+      "updated_at": "2026-12-09T17:42:49Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -164,7 +141,30 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "validator:claude-code",
+      "last_agent": "porter (linux-gfx1250, fleet job)"
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-09T12:02:43Z",
+      "updated_at": "2026-12-09T12:02:43Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c"
       ]
@@ -195,13 +195,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-09T17:38:47Z",
-    "at": "2026-12-09T17:38:51Z"
-  },
-  "reviewed_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-  "porting": {
-    "arch": "linux-gfx942",
     "since": "2026-12-09T17:39:01Z",
-    "holder": "772bab61a91b"
-  }
+    "at": "2026-12-09T17:58:44Z"
+  },
+  "reviewed_sha": "3404f92990f92e6bb4e69722a3e108fe2421c70e"
 }
