@@ -1664,3 +1664,44 @@ Hypotheses (cuda = cpu in every mode): conformer attention and attention_rescori
 - **ONNX route, FSDP/DeepSpeed engines, LoRA, k2:** not in the named set (as on gfx942).
 - **2-GPU DDP:** the job is pinned to one GPU.
 - **CUDA no-regression:** no CUDA toolkit on this host (`/opt/conda/envs` absent, no nvcc); still owed on the nvcc host as the gfx942 record says.
+
+## CUDA compile check 2026-12-08 (nvcc 12.8): moat-port head ce77a440870d28f7d75737509b8e7e7d4a83ff61
+
+Fleet job on the mi355 host (CUDA toolkit, no NVIDIA GPU), requested by Jeff before the first upstream review PR. Compile, link, CPU unit tests, import and CPU pytest only; nothing ran on any GPU. Evidence only: no lock, no stage or platform record changed, nothing changed in or pushed to the fork. CUDA run time of wenet and `decoder_main`: **cuda-not-validated**.
+
+**Verdict: no CUDA regression at ce77a44.** The `runtime/libtorch` CUDA build (`-DGPU=ON`, upstream's download route) has identical compile database, compile/archive/link command lines, `link.txt` files and warnings at ce77a44 and at the upstream base; the only cache difference is the empty `LIBTORCH_PATH` declaration. The port's `LIBTORCH_PATH` route builds and links a CUDA LibTorch without downloading. wenet has no `.cu` file in any build the port touches (see the last bullet), so there is no nvcc compile of project sources to compare; nvcc reaches the build only through LibTorch's CUDA detection, which is identical at both.
+
+Toolchain: `/usr/local/cuda-12.8` (nvcc V12.8.93), gcc/g++ 13.3.0 (Ubuntu 24.04), GNU Make, CMake 3.31.6 (`$FLEET_VENV/bin/cmake`), PATH = `$FLEET_VENV/bin:/usr/local/cuda-12.8/bin:/usr/bin:/bin`, `CUDA_HOME=/usr/local/cuda-12.8`, PYTHONPATH unset, `ulimit -c 0`. Fresh clone of AMD-Ecosystem/wenet with `upstream` = wenet-e2e/wenet; upstream main = **be6ad97fdb512589df113042f7ff3a29d392fb38** = `git merge-base origin/moat-port upstream/main` (base). Two worktrees, `wenet-head` (ce77a44) and `wenet-base` (be6ad97), each with its own `runtime/libtorch/fc_base` and build directories. WeTextProcessing pinned at fd9026c through a copy in each tree's `fc_base/wetextprocessing-src-fd9026c` (as on 2026-11-25 and 2026-12-03). `git diff --stat be6ad97 ce77a44 -- runtime`: `runtime/core/cmake/libtorch.cmake` (+35, the `LIBTORCH_PATH` option), `runtime/libtorch/CMakeLists.txt` (+2, `/std:c++17` under MSVC only), three READMEs. Both worktrees `git status --porcelain` empty afterwards.
+
+### 1. Download route (upstream's documented GPU build), base and head
+```
+cd wenet-<tree>
+TORCH_CUDA_ARCH_LIST="8.0;8.6;9.0" cmake -S runtime/libtorch -B build/gpu -DGPU=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING=$PWD/runtime/libtorch/fc_base/wetextprocessing-src-fd9026c
+cmake --build build/gpu -j16 -- VERBOSE=1
+```
+(`TORCH_CUDA_ARCH_LIST` is needed at both: without it LibTorch 2.2.0 autodetects `9.0a` on a GPU-less host and configure fails identically, recorded 2026-11-25.)
+- Configure and build **rc 0 at both** (base 171 s, head 107 s). Both fetch `https://download.pytorch.org/libtorch/cu118/libtorch-shared-with-deps-2.2.0%2Bcu118.zip`; `Caffe2: CUDA detected: 12.8`, `CUDA nvcc is: /usr/local/cuda-12.8/bin/nvcc`, `-gencode` sm_80/86/90; `Found Torch: <tree>/runtime/libtorch/fc_base/libtorch-src/lib/libtorch.so`.
+- Built at both: `api_main decoder_main label_checker_main websocket_client_main websocket_server_main` and the test binaries `ctc_prefix_beam_search_test feature_pipeline_test post_processor_test utils_test`. `decoder_main` NEEDs `libtorch.so libtorch_cpu.so libtorch_cuda.so libc10.so libnvToolsExt.so.1`, RUNPATH into `fc_base/libtorch-src/lib` and `/usr/local/cuda-12.8/lib64`.
+- Comparison, worktree paths normalised: `compile_commands.json` (82 entries, all `-DUSE_GPU`) **identical**; the 144 compiler/archiver/linker command lines from the VERBOSE logs, sorted, **identical**; the 20 `link.txt` files **identical**; 50 warning lines each, sorted, **identical** (pre-existing: openfst `replace.h` "expected 'template' keyword", unused `fread` results in `frontend/wav.h`, and similar); 0 `error:` lines at both. `CMakeCache.txt`: only head's `LIBTORCH_PATH:PATH=` (empty). Configure logs differ only in `libtorch.cmake` and `CMakeLists.txt` line numbers inside CMake dev-warning call stacks (55/60 -> 88/93, 38 -> 40, 44 -> 46).
+- CPU unit tests from each CUDA build (run from `runtime/libtorch`): `utils_test` 1/1, `feature_pipeline_test` 2/2, `ctc_prefix_beam_search_test` 1/1 pass at both; `post_processor_test` fails `ProcessSpacekMandarinEnglishTest` and `ProcessSpacekIndoEuropeanTest` at both (pre-existing, as in every earlier run).
+
+### 2. `LIBTORCH_PATH` route (head only; the option does not exist at base)
+
+LibTorch: `"$FLEET_VENV/bin/python" -m pip install --target <job>/deps/torch28-cu128 --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0` (torch 2.8.0+cu128 with its `nvidia-*-cu12` wheels in the site-packages layout, so `libtorch_cuda.so` resolves cudnn, nccl and cusparseLt through its RPATH). Same command as section 1 with `-B build/lp -DLIBTORCH_PATH=<job>/deps/torch28-cu128/torch`.
+- Configure and build **rc 0** (76 s). `PyTorch: CUDA detected: 12.8`, nvcc `/usr/local/cuda-12.8/bin/nvcc`, `Found Torch: <job>/deps/torch28-cu128/torch/lib/libtorch.so`. No libtorch download: the configure log names no `libtorch-shared`/`cu118` zip, the cache and compile database name no `fc_base/libtorch-src` (16 compile entries carry the cu128 include paths). 50 warning lines, 0 errors.
+- `decoder_main` NEEDs `libtorch.so libtorch_cpu.so libtorch_cuda.so libc10.so`, RUNPATH `<job>/deps/torch28-cu128/torch/lib:/usr/local/cuda-12.8/lib64`; `ldd` reports no missing library.
+
+### 3. Python on a CUDA torch (import and CPU pytest)
+
+`$FLEET_VENV` (Python 3.11.17): `pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0 torchaudio==2.11.0` (the newest cp311 cu128 pair, as on 2026-12-03), then Pillow, pyyaml, sentencepiece, tensorboard, tensorboardX, textgrid, tqdm, deepspeed, librosa, soundfile, soxr, langid, transformers==4.40.1, matplotlib, jieba, tiktoken, more-itertools, pytest, imageio-ffmpeg, `setuptools<82`, and `openai-whisper==20231117 --no-deps --no-build-isolation`; `<job>/bin/ffmpeg` symlinked to imageio-ffmpeg's static FFmpeg n9.0.2. torch reports `2.11.0+cu128`, `version.cuda` 12.8, `version.hip` None, `cuda.is_available()` False. Per tree: `python -B -m pytest -q -p no:cacheprovider -rfEs test` with `OMP_NUM_THREADS=16`.
+
+| tree | result |
+|---|---|
+| ce77a44 | **79 passed, 1 skipped, 1 failed** (19 s). Skip: `test_make_shard.py:29` "torchaudio >= 2.9 has no sox_utils" (the test's own). Failure: `test_init_model` `NotImplementedError`, pre-existing at be6ad97 on every torch. Same counts as the 2026-12-03 check at d6993c4 and the gfx942 runs. |
+| be6ad97 | **6 collection errors, 0 tests run**: `ImportError: cannot import name 'Union' from 'torch.nn.modules.conv'` (upstream cannot import on torch >= 2.10; the port fixes it). |
+
+The ONNX GPU scripts (`wenet/bin/export_onnx_gpu.py`, `recognize_onnx_gpu.py`) and `runtime/core/cmake/libtorch.cmake` are unchanged since 73d889f (`git diff --stat 73d889f ce77a44` on those paths is empty), whose CUDA import check is recorded on 2026-11-25; on this CUDA torch the provider expression evaluates to `CUDAExecutionProvider`, as base hard-codes.
+
+### Not built, with reasons
+- `runtime/gpu/tensorrt/LayerNormPlugin/LayerNormPlugin.cu`, the only `.cu` file in the repository: it belongs to the Triton/TensorRT model-repository tooling, needs the TensorRT SDK headers (`NvInfer.h`, not installable into the job directory from a pip wheel), and the port does not touch it (`git diff --stat be6ad97 ce77a44 -- runtime/gpu` is `runtime/gpu/README.md` only).
+- Anything on a CUDA device: no NVIDIA GPU on this host.
