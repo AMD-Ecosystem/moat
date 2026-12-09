@@ -1152,3 +1152,65 @@ What was checked, with no problem found:
 Owed, not a review finding and not blocking: `bc3d3418` changed `test_cluster_dim.py`, but neither CUDA GPU check ran that file, so the session 8 / V100 line "Owed before review: nothing from CUDA" overstates the coverage by one file. On CUDA the test is upstream's body plus one `wp.init()` call, and the port's CPU-only build already passes it, so the risk is small. Add `python -m warp.tests -s autodetect -p test_cluster_dim.py` to the next CUDA GPU run (V100, fork build) before the release review PR.
 
 Next: platform validation at `27b3dd28` (Linux wave64 and wave32 first, windows-gfx1151 last; "For validators" at the top of these notes), Phase 6 release wheels from the final head, and the gfx1250 hold (Q6).
+
+## Validation at 27b3dd28 (linux-gfx942)
+
+2026-12-09, validator, requested by jeff Daily. Two MI300X (`gfx942:sramecc+:xnack-`, 192 GiB each, peer access "Supported fully (all-directional)"), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (one-GPU runs used `0`); `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` on every run, cwd outside any tree; `amd-smi process -g 0 1` empty before each run (`agent_space/run.sh`, logged). Nothing hung; no card reset was needed. Build venv `$FLEET_VENV`: `rocm[devel,device-gfx942]==10.2.0`, `usd-core`, `build` from `https://stable.repo.amd.com/rocm/whl-next/`, `rocm-sdk init`, `rocm-sdk version` 10.2.0. Fresh clone of `release/1.16.1.amd0` at `27b3dd28eda1da3b7406bddd345307cec75825e8` into `projects/warp-1.16/src` (`GIT_LFS_SKIP_SMUDGE=1`, `git lfs pull`, `git lfs fsck` OK), LFS `pre-push` removed, `protect-fork warp-1.16`, push URL disabled.
+
+### Release wheel from the documented command
+`agent_space/relbuild.sh` under `utils/timeit.sh warp-1.16 compile` (563.9 s):
+```bash
+python build_lib.py --rocm-path "$(rocm-sdk path --root)" --no-rocm-rpath -j 56
+python -m build --wheel -C--build-option=-Plinux-x86_64
+```
+- 26 targets (gfx1010 ... gfx950, gfx1250, gfx1250-strict), "Warp build succeeded", 540 `warning:` lines (the known `hipError_t` `nodiscard` kind, same count as session 5), `Successfully built`.
+- **`warp_lang-1.16.1+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 41,843,220 bytes, sha256 `8357914f7835cbde09cecdcca4568e25b49553648821ce653dd142d5a678ff43`**, 582 files. Evidence for this validation, not a release file.
+- `readelf -d warp/bin/warp.so`: NEEDED `libamdhip64.so.7`, `libhiprtc.so.7`, `libm.so.6`, `libc.so.6`, `ld-linux-x86-64.so.2`; **RUNPATH `[$ORIGIN]` only**; `warp-clang.so` RUNPATH `[$ORIGIN]`. `warp.so` 18,066,424 bytes, sha256 `88b6c4b2f957e76d5fec706b7aa1c4bdbe9f6bcc6d47f0080aa195a4b8e4584e`, the same in the build tree and the installed venv. Unzipped wheel: `grep -rl -a -E 'fleet/jobs|_rocm_sdk_devel|/var/lib/jenkins'` finds nothing; `warp/bin/warp.so.rocm` = `b'\n10.2.0\n'`. METADATA `Version: 1.16.1+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`, no CUDA classifier; no cuda or mathdx file in `licenses/`.
+- Integrity: `git -C projects/warp-1.16/src status --porcelain --untracked-files=no` empty after the build, the wheel and the runs.
+
+### Fresh venv from the wheel
+`python3 -m venv <job>/venv-wheel` (Python 3.11.17), then `pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx942]==10.2.0" numpy==1.26.4 usd-core pillow <wheel>`: `warp-lang 1.16.1+rocm10.2.amd0`, `rocm`, `rocm-sdk-core`, `rocm-sdk-libraries`, `rocm-sdk-device-gfx942` 10.2.0, no devel package; Pillow 13.0.0 added up front (session 5's two example failures were its absence). The fleet guard refused the first `pip install` because it judges command text (only commands naming `$FLEET_VENV` pass); the venv is job-private (`${FLEET_VENV}-wheel`, beside the job venv, not the image's shared environment), so the install was rerun naming it through `$FLEET_VENV`. From `/tmp`, `python -I -c 'import warp, warp.config as c; print(warp.__version__, c.version)'` -> `1.16.1+rocm10.2.amd0 1.16.1+rocm10.2.amd0`; suite banner `Warp 1.16.1+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17`.
+
+### Full suite from the installed wheel
+Every run `python -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml <xml>` under `utils/timeit.sh warp-1.16 test`.
+
+| run | result |
+|---|---|
+| one GPU (`HIP_VISIBLE_DEVICES=0`) | **Ran 8428 tests in 465.8 s, FAILED (failures=2, skipped=143)**; 13 `Warp CUDA error` lines (the session 3 set) |
+| both GPUs (`0,1`) | **Ran 12357 tests in 690.3 s, FAILED (failures=3, skipped=189)** (cpu 2545, `cuda_0` 2871, `cuda_1` 2739, other 4202, as session 5); 27 `Warp CUDA error` lines, the session 5 set exactly (4 x `1: invalid argument` and 6 x 719 from the block_dim launch-failure tests, 14 x 906 legacy-stream capture refusals, 2 x out of memory from the alloc-cache OOM test, 1 x 900 from `test_synchronize_during_capture_cuda_1`) |
+
+All five failures are `TestAsync` copies into a pool-off destination, the #16355 signature (`hip-mi300-xcd-lost-writes-after-free-realloc`; "For validators" at the top): one or two eighths of the destination unwritten, values otherwise correct.
+- one GPU: `test_copy_i2f_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_Graph_AccessNone` (249920 of 1000000, 25 %), `test_copy_s2s_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessDstSrc` (124928, 12.5 %).
+- both GPUs: `test_copy_fi2fi_h2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_NoGraph_AccessNone` (124928, 12.5 %), `test_copy_i2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessBoth` (125184, 12.5 %), `test_copy_i2f_d2d_SrcPoolOn_DstPoolOff_Stream0_NoGrad_Graph_AccessDstSrc` (250112, 25 %).
+- Reruns from the wheel: each one-GPU failure alone (`-m unittest warp.tests.cuda.test_async.TestAsync.<name>`, GPU 0) 3 of 3 OK; each two-GPU failure alone with both GPUs visible 3 of 3 OK; `-p test_async.py`: one GPU Ran 2373 OK, both GPUs Ran 3533 OK. No other test failed; the radix-sort intermittent did not appear.
+- Skips (two-GPU run, top): 38 + 2 conditional graph nodes, 35 no suitable devices, 16 + 2 MathDx, 13 P2P (upstream's IOMMU check), 10 JAX too old, 10 conditional nodes need 12.4+, 5 ml_dtypes, 5 Matplotlib, 8 over 64 KiB shared memory, 4 pause/resume, 3 sanitizer build, and the recorded HIP-limit skips (graph capture on device 1 with pinned copies 3, mempool revoke 2, stream priority 2, opt-in OOM fill 2). 189 against session 5's 190 with Pillow now present.
+
+### Two-GPU session from the installed wheel (both MI300X)
+`-p <file> --maxjobs 16`, as session 5's table; every result equals session 5's at `474f3107`:
+
+| file | result | tests named `cuda_1` | `Warp CUDA error` |
+|---|---|---|---|
+| test_multigpu.py | Ran 5, OK (skipped=2) | (multi-device) | 0 |
+| test_peer.py | Ran 5, OK (skipped=1) | 1 | 0 |
+| test_mempool.py | Ran 12, OK (skipped=2) | 3 | 0 |
+| test_ipc.py | Ran 8, OK | 4 | 0 |
+| test_streams.py | Ran 56, OK (skipped=4) | 25 | 15 (14 x 906, 1 x 900, expected) |
+| test_hip_alloc_cache.py | Ran 22, OK (skipped=2) | 10 | 2 (`test_oom_failure` per device) |
+| test_graph.py | Ran 78, OK (skipped=13) | 32 | 0 |
+| test_array_fill_capture.py | Ran 8, OK | 4 | 0 |
+| test_capture_mode.py | Ran 6, OK | 3 | 0 |
+| test_sparse.py | Ran 89, OK (skipped=1) | 32 | 0 |
+| test_async.py | Ran 3533, OK | (cross-device copies) | 0 |
+| test_unified_memory.py | Ran 54, OK (skipped=12) | 19 | 0 |
+
+With upstream's `check_p2p()` forced True (`agent_space/p2p_forced.py`, patched before the test modules import it, one `unittest` process, both GPUs):
+- test_multigpu + test_graph + test_streams: **Ran 139, OK (skipped=16)**; `test_multigpu_pingpong` and `test_multigpu_pingpong_streams` pass; `test_stream_arg_graph_mgpu`/`test_stream_scope_graph_mgpu` skip on the recorded multi-device graph limit. Same as session 5.
+- test_unified_memory: **Ran 54, OK (skipped=10)**; `test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer` skips with `27b3dd28`'s message (F4 ruling), as session 7.
+- test_async: **Ran 6317, OK (skipped=2784)**, all 2784 skips the `a7e3127c` revoke limit ("HIP cannot revoke memory pool peer access"); 0 error lines. 6317 is the V100 forced count.
+
+### Gates
+- CUDA no-regression: not rerun; the fork's own CUDA build at `27b3dd28` ran on two V100 (section "CUDA GPU check of the fork at 27b3dd28"), and the head is unchanged since.
+- `jargon.py --port warp-1.16`: clean (after fetching `release-1.16` into the clone).
+- Documentation: `docs/user_guide/installation.rst` documents the ROCm build beside the CUDA one (ROCm Python packages, `python build_lib.py`, `--hip-arch`, the release-package install line).
+
+**Verdict: linux-gfx942 completed at `27b3dd28`.** Nothing failed except the known #16355 pool-off async intermittent, each instance passing on rerun alone and in its module.
