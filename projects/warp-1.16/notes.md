@@ -1437,3 +1437,28 @@ Each run used `agent_space/rw/run.sh <label> <timeout> <python args>` (not commi
 
 ### Cleanup
 Kernel caches removed; logs, junit XML and `run.sh` stay in `agent_space/rw/` (container-local). The venv `${FLEET_VENV}-wheel` is left with the job.
+## Release wheel suite (linux-gfx1100), 836a2c1e
+
+Requested by jeff Daily on 2026-12-09: run the full suite from the exact Linux release wheel that goes to the AMD-Ecosystem/warp GitHub Release, built from `release/1.16.1.amd0` at `27b3dd28` in the manylinux_2_28 container ("Release wheel (Linux), 27b3dd28"). This is release evidence at the validated head, following warp-1.15's "Release wheel suite (linux-gfx1100), 90b80c1d". No lock was taken, no platform state changed, there was no fork change and no GitHub write. One Radeon Pro W7800 48GB (gfx1100, wave32). **Result: pass. The full suite ran 8430 tests, OK (skipped=122, 8308 pass, 0 fail, 0 error) and the debug-mode tile run 757, OK (skipped=13, 744 pass). Nothing failed, so no test needed a rerun alone.**
+
+### Wheel and install
+- `sha256sum /var/lib/jenkins/fleet/shared/warp116-release/warp_lang-1.16.1+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` printed `836a2c1edae1b515820d48d9d69984af53b2d69e180ad7ea147f4b7beca62268`, the expected value (41,892,654 bytes). The file was used in place: not copied, rebuilt or modified.
+- The fresh venv `<job>/venv-wheel` (Python 3.11.17, made with `python -m venv`) matches the environment of "Validation at 27b3dd28 (linux-gfx1100)". Install commands: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,device-gfx1100]==10.2.0" numpy==1.26.4 usd-core "blosc>=1.11.1" "matplotlib>=3.7.5" "pillow>=10.4.0" "psutil>=7.1.0" "pyglet>=2.1.9" ml_dtypes`, then `pip install --no-deps <wheel>`. `pip check` was clean. Installed versions: rocm, rocm-sdk-core, rocm-sdk-libraries and rocm-sdk-device-gfx1100 10.2.0; usd-core 26.11; no rocm-sdk-devel, torch or JAX.
+- From `/tmp`, run with `python -I`: `importlib.metadata.version("warp-lang")`, `warp.__version__` and `warp.config.version` all print `1.16.1+rocm10.2.amd0`, and `warp.__file__` is in `venv-wheel/.../site-packages`. `unzip -p <wheel> warp/bin/warp.so | sha256sum` and the installed `warp/bin/warp.so` both hash to `e79962e630c2c112a9b8d901ad0d46fb8c936eba3afa9ca05ca49f5ad439dbd8`, and `warp.so.rocm` contains `\n10.2.0\n`. Banner: "Warp 1.16.1+rocm10.2.amd0 initialized: ROCm 10.2, HIP runtime 7.17", `"cuda:0" : "AMD Radeon Pro W7800 48GB" (45 GiB, gfx1100, mempool enabled)`, PCI `43:00`. In a smoke test, a 2^20-element array round trip on cuda:0 returned exact values.
+
+### Environment
+- The dispatcher pin `HIP_VISIBLE_DEVICES=0` was kept; HIP index 0 is `43:00.0`, the validation's HIP index 0. `amd-smi process` showed "No running processes detected" on all four GPUs before and after each run, and this is logged at the top and bottom of each run log. Each run had `ulimit -c 0`, a fresh empty `WARP_CACHE_PATH` under `/tmp` (deleted afterwards) and no `PYTHONPATH`. The cwd was `<job>/rwrun/run`, outside any git checkout. Runs went through `utils/timeit.sh warp-1.16 test`, one at a time, each under a `timeout` with a 600 s log-stall watchdog. Host load average was under 1 at the start.
+- The first full-suite attempt never started a test: `timeit.sh` found no Python with jsonschema from the wrapper and exited with rc 2. Setting `MOAT_PYTHON` fixed it. This was a wrapper problem, not a test result.
+
+### Runs
+| run | result |
+|---|---|
+| `python -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml full.xml` | **Ran 8430 tests in 837.0 s, OK (skipped=122)**; junit: 8308 pass, 122 skip, 0 fail, 0 error |
+| `python -m warp.tests -s autodetect --warp-debug -p "test_tile*.py" --maxjobs 8` | **Ran 757 tests in 354.5 s, OK (skipped=13)**; 0 `Warp CUDA error` lines |
+
+- The 8430 and 757 counts equal those of "Validation at 27b3dd28 (linux-gfx1100)". That validation had 125 full-suite skips; the 3 it had beyond this run's 122 were psutil's "Insufficient free memory" skips, which did not trigger here. Every other skip reason matches that validation, including the 4 shared-memory tile skips (66,688 to 67,584 bytes against 65,536), 8 + 1 MathDx, 19 + 1 + 5 conditional-node, 1 stream-priority and 1 opt-in alloc-cache OOM. The debug tile skips are 8 + 1 MathDx and 4 shared-memory, the same 13 as that validation.
+- The full suite logged 13 `Warp CUDA error` lines, the expected set: 7 x 906 legacy-stream capture refusals, 3 x 719, 2 x `1: invalid argument`, and 1 x `2: out of memory` from `alloc_cache_alloc`. There was no `wp_cuda_stream_is_blocking` or `radix_sort_pairs_device` line, and no traceback, segfault or error 700 in either log.
+- The known intermittents did not show up: all 8 radix `*bit_range*` cases passed, and 2373 test_async cases passed with no pool-off copy failure. `test_tile_matmul_strided_view_mma_{fp16,fp32}_{cpu,cuda_0}`, `test_texture_mipmap_matches_cpu_cuda_0`, `test_texture_closest_wrap_seam_cuda_0`, and `core.example_dem` and `optim.example_diffray` (cpu and cuda_0) all passed.
+
+### Cleanup
+Every process exited on its own and nothing was killed. Afterwards no `venv-wheel` process remained and no `wpcache` directory was left under `/tmp`. The logs and junit XMLs are in `<job>/rwrun/logs/` (`full`, `tiledbg`), which is container-local. The `venv-wheel` venv was kept.
