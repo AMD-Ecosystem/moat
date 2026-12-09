@@ -119,3 +119,5 @@
 {"kind":"phase","ts":"2026-12-09T04:22:11Z","phase":"test","seconds":1.297,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261208-180416-r5-cvcuda-0-19/build-rel/bin/cvcuda_test_unit"}
 {"kind":"phase","ts":"2026-12-09T04:26:25Z","phase":"test","seconds":229.208,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261208-180416-r5-cvcuda-0-19/build-rel/bin/run_tests.sh cvcuda,python"}
 {"kind":"phase","ts":"2026-12-09T04:34:35Z","phase":"test","seconds":478.66,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261208-180416-r5-cvcuda-0-19/build-rel/bin/cvcuda_test_python /var/lib/jenkins/fleet/jobs/mi300b-20261208-180416-r5-cvcuda-0-19/moat/projects/CV-CUDA-0.19/src/tests/cvcuda/python -rfEs -o faulthandler_timeout=900 --deselect projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_multi_threading.py::test_parallel_resource_submit"}
+{"kind":"session","ts":"2026-12-09T06:19:36Z","epoch":1796797176.017062,"event":"start","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-09T06:28:16Z","epoch":1796797696.408828,"event":"end","platform":"linux-gfx90a"}
