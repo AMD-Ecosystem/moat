@@ -1264,3 +1264,121 @@ The merge resolutions, the launcher behavior, the banner code and test, and CUDA
 1. **Keep cuDNN to MIOpen in ee9dbec7 (you asked for hipBLAS only)?** Recommendation: keep it. It is the same display fault in the same banner row, it is display-only and unit-tested, and it names what `attentionLibrary()` already says runs on HIP.
 2. **The SDK floor: development.md says 8.2, while `pom.xml:268` and `verification.md:481` keep upstream's 8.1.** Recommendation: align both to 8.2 in the next round, in a commit without the `[ROCm]` prefix (shared text, no HIP content). The evidence is that unmodified upstream does not build with 8.1, and a HIP user, who can only take the SDK route, reads exactly those messages. The alternative is to revert development.md to 8.1 and send the floor upstream separately.
 3. **Finding 1's fix: in the docs or in the pom?** Recommendation: the pom. Under the `tornadovm-sdk` profile, give the accel-tests surefire run the SDK's `tornado-*`/`tc-*` jars (not `-libs`) as additional class path elements. This matches the rule that a port's documented command must just work, with workarounds in the build files. It is guarded to the SDK route, and it also repairs upstream's own develop-SDK route, which its pom comment calls broken. The docs-only alternative is a long `-Dmaven.test.additionalClasspath` argument that every HIP user must type.
+
+## Porter round 6 (2026-12-09, linux-gfx942, MI300X): Review 2026-12-08 findings 1-3, rulings of 2026-12-08
+
+Requested by Jeff Daily, with his rulings of 2026-12-08:
+- finding 1 / Q3: fix it in the pom, under `tornadovm-sdk`, not in the docs;
+- Q1: keep cuDNN -> MIOpen;
+- Q2: SDK floor 8.2, in its own commit without `[ROCm]`;
+- findings 2 and 3: a new docs commit with measured figures, and the merge-body overclaim on the squash list.
+
+No rebase, amend or force push. Fork `moat-port` 283ff83f -> ecf8bcbb (three commits). `pr-state` was `none` before the push. Stage: `changes-requested -> porting` took the lock.
+
+### Toolchain (rebuilt: the round-5 job directory no longer exists on this host)
+
+- The prompt asked to copy the round-5 job's SDK, JDK and build trees. That directory (and every earlier jitllm job directory) is gone, so everything was rebuilt in this job's directory as round 4 did. Nothing went into shared paths.
+- ROCm: `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`); `hipconfig --version` 7.17.26434. JDK Temurin 21.0.13.1+2 (Adoptium API). Private Maven repository through `MAVEN_OPTS=-Dmaven.repo.local=...`. The TornadoVM source build installs `8.2.0` artifacts there. They do not collide with Maven Central's `8.2.0-jdk21`, which the default route resolves.
+- TornadoVM v8.2.0 `da4cd10a`: `TORNADO_CK_GPU_TARGETS=gfx942 make jdk21 BACKEND=opencl,hip` -> `dist/tornadovm-8.2.0-hip-opencl-linux-amd64/tornadovm-8.2.0-hip-opencl` (`etc/tornado.jdk`: floor 21, preview). AMD OpenCL through the `libOpenCL.so(.1) -> $ROCM_PATH/lib/opencl/libamdocl64.so.2` shim. `tornado --devices`: 0:0 OpenCL gfx942, 1:0 HIP AMD Instinct MI300X, 24.0 GB each. `HIP_VISIBLE_DEVICES=5` (dispatcher's), `GPU_DEVICE_ORDINAL=5`, `ulimit -c 0`, `timeout` around every GPU run.
+- Fixtures (sha256 match rounds 4/5): gemma-4-E2B-it Q4_0 `31d3a3c6...` and Q8_0 `605d3c26...` (unsloth rev 0314792d), Llama-3.2-1B-Instruct F16 `7e2a46fe...` (unsloth substitute) and Q8_0 `3f87a880...`, Qwen3.5-0.8B Q4_0 `444406dd...` and Q8_0 `0ad885ff...` (unsloth rev 6ab46149, also under `qwen35/`), gpt-oss-20b-MXFP4 `27cd6c43...` (ggml-org rev 41e8a94d).
+- Upstream `main` has moved to 7a0702d6 (10 commits past the fork mirror 322b4b7d: kernel work for qwen4exp/q4k/q5k/q6k and a grid-scheduler change). This round did not sync. It is for the next sync round if Jeff wants one.
+
+### Finding 1 / Q3: the documented HIP accelerator-test command (907d063a)
+
+- Reproduced at 283ff83f: `./mvnw verify -Paccel-tests -Dtornadovm.sdk` -> BUILD FAILURE, `NoClassDefFoundError: uk/ac/manchester/tornado/api/GridScheduler` (the first class scanned; the review saw `WorkerGrid` with `-Dtest`), "Tests run: 0".
+- Mechanism and constraints:
+  - Surefire 3.2.2 adds each `<additionalClasspathElement>` verbatim; it does not split them on commas (`AbstractSurefireMojo:2573-2575`).
+  - The SDK jars carry the version in their names (`tornado-api-8.2.0.jar`), so a static list in the pom cannot name them.
+  - The surefire parameter does read the `maven.test.additionalClasspath` property at mojo time, and that includes project properties.
+- Change: under the `tornadovm-sdk` profile, a `build-helper-maven-plugin` 3.6.0 (already used by the `nccl` profile) `bsh-property` execution at `initialize`. When `accel-tests` is among the project's active profiles, it lists `${tornadovm.sdk.modules}` (`$TORNADOVM_HOME/share/java/tornado`), keeps `tornado-*.jar` and `tc-*.jar` minus `*-libs.jar`, sorts the names, and sets `maven.test.additionalClasspath` to the comma-joined paths. This is the same set as rounds 4/5's harness argument. The default route, the CUDA route and the `accel-tests` profile itself are byte-for-byte upstream's.
+- Scoping, checked with `./mvnw -q initialize org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=maven.test.additionalClasspath -DforceStdout <args>`: `-Dtornadovm.sdk -Paccel-tests` gives the 29 jars (9 `tc-*`, 20 `tornado-*`); `-Dtornadovm.sdk`, `-Paccel-tests` and no arguments each give "null object or invalid expression" (unset). The property is set only in the lifecycle, so a bare `surefire:test` goal (the earlier harness form) does not get it. The documented command is `verify`.
+- Proof:
+  - Mixed pair first: `./mvnw verify -Paccel-tests -Dtornadovm.sdk -Dtest=GpuFp16KvLlamaF16AccelTest,Qwen35SwiGLUFP16AccelTest` -> GpuFp16KvLlamaF16 3/0, Qwen35SwiGLUFP16 1 F (1765 halves, 0x368c vs 0x368b, the recorded HIP rounding difference).
+  - Then the documented pair exactly, in a worktree at 283ff83f plus the new pom (byte-identical to 907d063a's tree): `./mvnw clean install -Dtornadovm.sdk` (995/0/0/6), then `./mvnw verify -Paccel-tests -Dtornadovm.sdk` -> **270 classes, 865 tests, 34 failures, 9 errors, 420 skipped (130 classes all-skipped), 2 h 41 min, one JVM per class, all on HIP.** Before the change: 0 tests.
+
+The 23 failing classes. Each is in Review/round 2's classified list for 7db2f2ea (`### Class B at the new head 7db2f2ea`), and each figure matches the earlier records:
+
+| cause (round 2 category) | class: run/F/E/S, figure | earlier |
+|---|---|---|
+| 1 HIP rounding (ruling 1) | Qwen35SwiGLUFP16 1/1: 1765 halves 0x368c/0x368b; Qwen35Q5_KDequantGemm 3/2/0/1: 5 halves 0xd449/0xd44a, 5998 outputs; Qwen35MMAQ5_KPairedParity 4/2/0/1: 16, 3582; Qwen35Q41Q5KTiledPairsDecoder 7/3/0/1: 15587, 158, 14 halves; FacadeParity 4/1 (GPU text diverges) | round 2 identical |
+| 2 bounds older than the eight-bit activation paths (CUDA also misses) | GpuFp16KvQwen35Q4 3/3: 0.0521/0.0626; GpuFp16KvQwen35Q8 3/3: 0.0532/0.0543; GpuFp16KvGemma4Q8 2/2: 0.0116/0.0121; Gemma4Q8_0BatchedPrefillParity 1/1: 0.02028%, 24.8x; Gemma4Q8_0NativePrefillParity 1/1: 4.752%, 101x; LoweredGoldenParity 4/1: 0.118 vs 0.0829; Gemma4Q4_0Parity 1/1: 7.414% vs 5%, 104x (expected, ruling Q2; CUDA 6.283%) | round 5 identical for Qwen3.5 and the Gemma 4 parity classes; round 2: Gemma 4 Q8 batched 0.0156, NativePrefill 4.22% (before 9e01d325's Gemma 4 changes) |
+| 3 plan shapes (test debt) | Qwen35GraphTopology 18/3; Qwen35Int8Topology 8/3; CompiledProgramIdentity 2/0/2; ResolvedPolicyReachesThePlan 3/1; TaskGraphChainLlama 2/2 | round 2 / round 5 identical |
+| 4 single-token default assumed | DecodeAllocation 1/0/1; LoweredLlamaFp16 1/0/1; LoweredSharedWorkspace 7/1/5/1; LoweringCutover 2/1 | round 2 (LoweredSharedWorkspace then 1 F 6 E) |
+| 5 stale expectation | NativeLibraries 4/1/0/2 | round 5 identical |
+| 7 cross-width tolerance | Qwen35SyntheticBatchPrefillParity 4/1: 103.27907 vs 103.277565 | rounds 3/5 identical |
+
+Round 5's per-class list beside this run:
+- Passing as in round 5: Qwen35AttentionTensorCoreNumerics 10/0/0/2, Transposed 5/0/0/1, GptOssCpuGpuAgreement 2/0 (63/63 and 62/63, step 13 gap 0.0177, free-running 63 and 13 of 63), GpuFp16KvLlamaF16 and Q8 3/0 each, Gemma4Q4_0BatchedPrefillParity and NativePrefillParity 1/0, Gemma4Q4_0SequenceResetBatched 1/0, NarrowChunkGemma4Q4_0 4/0, GpuFp16KvGemma4Q4 2/0, Gemma4ToolCalling 4/0, WeightPrepackingPolicy 4/0, and the three Gemma 4 NLL screens 1/0 each.
+- Round-2 failures not exercised here, not fixed: Qwen35MmaBatchedPrefillWidth128/256(Fp16Kv)Parity, Qwen35KvPairDispatch, Qwen35DequantGemmLifecycle, Qwen35Lifecycle, Qwen35(Mma)BatchedFp16KvLifecycle and Qwen35LongPrefixNll skip ("Model fixture absent: Qwen3.8-27B-Q4_0.gguf" or a similar marker), and GpuFp16KvLlamaQ4 skips (no Llama Q4_0 fixture). Round 2 had about 42 fixtures; this round has the seven above.
+
+### Q2: the SDK floor (e83e1b93, no prefix)
+
+- Evidence that unmodified upstream does not build with 8.1, run this round: worktree at 322b4b7d, TORNADOVM_HOME unset, `./mvnw -B clean compile -Dtornadovm.release.version=8.1.0` (TornadoVM 8.1.0-jdk21 from Maven Central) -> BUILD FAILURE, 41 compile errors (GroupedExpertMmaKernels 40, Lfm2Kernels 1): `KernelContext.simdShuffle(int,int)` (48 messages), `simdShuffle(float,int)` (2) and `mmaFragmentB(int,int)` (32) not found. `javap` on `tornado-api-8.1.0-jdk21.jar` vs `8.2.0-jdk21`: all three methods are new in 8.2.0. At this branch the same command gives 48 errors: the 41 plus 7 for HIP types new in 8.2.0 (`BackendId.HIP`, `HipBlasLibraryProvider`, `MIOpenLibraryProvider`).
+- Changed:
+  - `pom.xml:268`: the enforcer message now reads "8.2 or newer".
+  - `pom.xml:64-66`: the comment listing the APIs this branch needs adds "TornadoVM 8.2.0 adds KernelContext.simdShuffle and mmaFragmentB". This keeps "an older one fails at compile time" true.
+  - `docs/architecture/verification.md:481`: "8.2 or newer".
+  - Beyond the ruling's two files, the same claim in upstream's `.agents/skills/build-tornado/SKILL.md:14` ("TornadoVM 8.1 on" -> "8.2 on"). Revert that one line if Jeff wants the ruling's files only.
+  - Left alone because they are history: CHANGELOG 8.1.0 and `docs/tornadovm-from-maven-central-plan.md`.
+- Test Plan at its own tree: `./mvnw -B validate -Dtornadovm.sdk` without TORNADOVM_HOME -> the 8.2 message; the 8.1.0 compile -> 48 errors.
+
+### Findings 2 and 3 (ecf8bcbb)
+
+- Qwen3.5 Q8_0 rows rerun at ecf8bcbb's tree through the documented route (`./mvnw verify -Paccel-tests -Dtornadovm.sdk -Dtest=GpuFp16KvQwen35Q8AccelTest ...`), first at 907d063a's tree with identical results:
+
+| properties | single-token rel L2 | batched rel L2 | result |
+|---|---|---|---|
+| default | 0.0531 | 0.0542 | 3 F |
+| `-Djitllm.qwen35.packedIntegerDot=false` (prepacked default) | refused | refused | 3 E: "qwen35 layer 0 fused gate/up reads a prepacked projection, and this path has no kernel for prepacked weights. Run with -Djitllm.q8_0.prepack=false -Djitllm.q4_0.prepack=false." |
+| `... -Djitllm.q8_0.prepack=false` | 3.72e-4 | 0.0397 (cos 0.999216) | 1 F (batched) |
+| `... -Djitllm.qwen35.tensorCores=false` added | 3.72e-4 | 4.21e-4 (cos 0.99999992) | 3/0 |
+
+  So the review's "the prepacked default was not measured under it" has an answer: it cannot run, because without the packed decode Qwen3.5 Q8_0 refuses prepacked weights. Qwen3.5 Q4_0 has no such dependence: `-Djitllm.qwen35.packedIntegerDot=false` alone runs 3/0 at 4.70e-4 / 0.00110, the cell's figures exactly.
+- The cell now reads, for the defaults: Gemma 4 Q8_0 0.012 / 0.012 (was 0.016 batched, a round-2 figure from before 9e01d325), Qwen3.5 Q4_0 0.052 / 0.063 (unchanged), Q8_0 0.053 / 0.054 (was 0.051). All come from one run (ecf8bcbb tree: 0.0116/0.0121, 0.0520/0.0626, 0.0531/0.0542; the full run at 907d063a agrees). The Qwen3.5 Q8_0 sentence now names both switches and why, and says that adding `tensorCores=false` puts the cell inside the bound (4.2e-4). Not remeasured, left as written:
+  - Llama Q4_0 0.069 (no fixture this round);
+  - the Llama and Gemma 4 "packed decode off" figures (round-3 scratch builds; there is no switch in the tree);
+  - the H100 figures.
+- Finding 2 (merge body): on the squash list below. ecf8bcbb's body also states the correction ("holds for what the merge adds; not true of the tree, which keeps this branch's earlier changes to shared code that CUDA runs, such as the gid guards in TransformerComputeKernels and the Gemma 4 and Qwen3.5 row bounds"). Jeff's instruction put it on the squash list, and I also put it in that body. That is not a rewrite, and the commit was not amended. The squash message is where it must be right.
+
+### Q1
+
+ee9dbec7's cuDNN -> MIOpen label is kept; nothing changed.
+
+### Squash list (for the PR-preparation squash, ruling 2026-12-07)
+
+Findings in pushed messages that only the squash messages can fix:
+1. b4f00924 (merge): "Nothing on the CUDA, OpenCL, Metal or default build paths differs from upstream" is false for the tree. Say that the merge adds nothing on those paths beyond this branch's existing changes (Review 2026-12-08 finding 2).
+2. 3d697308: it documents `./mvnw verify -Paccel-tests -Dtornadovm.sdk`, which it never ran and which ran 0 tests until 907d063a. The squashed message states what 907d063a ran (270 classes, the counts above).
+3. 9e01d325: "budget predates the packed path" is wrong (corrected in 283ff83f's body: the budget was set 2026-09-17 with the packed path, 27f4b78c; the prepacked weights cb2707c4 and dp4a Q4_1 118c84d2 came later). Its Test Plan prompt says "colour": use American spelling.
+4. Round-3 commit bodies (Review 2026-12-04 finding 6): Test Plans and claims those commits cannot produce. Settled by the squash messages per the 2026-12-07 ruling.
+5. Wording, harmless: 5e6f97b6's comments call the tensor-core check "the tensor-core guard" (HIP passes it only on MFMA/WMMA architectures).
+
+### Measurements beside round 5 (MI300X partition, HIP_VISIBLE_DEVICES=5)
+
+| | round 5 (283ff83f) | round 6 |
+|---|---|---|
+| Class A, SDK route `./mvnw clean install -Dtornadovm.sdk` | 995 / 0 / 0 / 6 | 995 / 0 / 0 / 6 at 283ff83f, 907d063a and ecf8bcbb (7 skipped in one run at 283ff83f while a fixture was still downloading) |
+| Class A, default route (no TORNADOVM_HOME) `./mvnw clean install` | 994 / 0 / 0 / 6 at the merge | 995 / 0 / 0 / 6 at 907d063a and ecf8bcbb (+1 is ee9dbec7's label test); `target/tornadovm` staged as upstream does |
+| scripts `python3 -m unittest discover -s scripts/tests` | 151 OK (14 skipped) | 151 OK (14 skipped) at 283ff83f+pom and at ecf8bcbb |
+| documented `./mvnw verify -Paccel-tests -Dtornadovm.sdk` | not run (0 tests, per the review) | 0 tests at 283ff83f; 270 classes / 865 / 34 F / 9 E / 420 S at 907d063a |
+| `./jitllm run --gpu --hip -v --temperature 0` Gemma 4 E2B Q4_0 (907d063a tree) | "Native libraries : none", prepacked, "The sky on a clear day is typically blue."; `--with-native-libraries` "hipBLAS" | identical: "Detected TornadoVM backends: opencl, hip", "Device : HIP / AMD Instinct MI300X", prepacked in 436.7 ms, same answer; "hipBLAS" with `--with-native-libraries` |
+
+### Generated kernels and the CUDA side (for the mi355 check)
+
+No Java or kernel source changed: `git diff --stat 283ff83f ecf8bcbb` touches `pom.xml`, `docs/architecture/verification.md`, `docs/architecture/kv-cache-support.md` and `.agents/skills/build-tornado/SKILL.md`. TornadoVM's emitted CUDA C is what it was at 7db2f2ea. The CUDA-side changes the mi355 host should check:
+1. The `tornadovm-sdk` profile's new `bsh-property` execution with a `BACKEND=cuda` SDK: `./mvnw clean install -Dtornadovm.sdk` (Class A, expect 995/0/0/6 and no extra class path) and `./mvnw verify -Paccel-tests -Dtornadovm.sdk` (the accel classes now run on CUDA through an SDK, where they ran 0 before; expect the H100 run's per-class results).
+2. The default route unchanged: `./mvnw clean install` and `./mvnw verify -Paccel-tests` (Maven Central, `target/tornadovm/cuda.argfile`) as at 283ff83f.
+3. The floor text: the enforcer message reads 8.2. Text only.
+
+### Gates before the push
+
+`python3 utils/prose.py` clean on all three messages. `python3 utils/jargon.py --port jitllm`: clean (the clone's local `main` is 322b4b7d, so upstream's 93b63dc9 is out of range). `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 55, 47, 57 characters; `[ROCm]` only on ecf8bcbb (HIP row); no Signed-off-by or Co-Authored-By. `git status --porcelain` clean. `git -C projects/jitllm/src push origin moat-port`: 283ff83f..ecf8bcbb. `advance-head jitllm ecf8bcbb972aeb0b1f39658e8df331b5e0e003f8`.
+
+### What the review must check
+
+https://github.com/AMD-Ecosystem/jitllm/compare/283ff83f...ecf8bcbb
+- 907d063a: that the `bsh-property` script is correct and scoped (only `-Dtornadovm.sdk` with `-Paccel-tests`; the default and CUDA routes and the `accel-tests` profile are unchanged); that putting the driver jars (`tornado-drivers-*`, non-`-libs`) on the class path is harmless, as the module path shadows them (Jeff's ruling named `tornado-*`; rounds 4/5 ran the same set); that the documented command ran as written (counts above), and that each of the 23 failures is the recorded one. Possible weakness: a user's own `-Dmaven.test.additionalClasspath` replaces the list rather than adding to it, because a session user property is evaluated first (not tested). The property approach also depends on surefire reading `maven.test.additionalClasspath`, which is the parameter's documented user property.
+- e83e1b93: the 8.1 evidence (41 errors at 322b4b7d; javap) and the extra SKILL.md line beyond the ruling's two files.
+- ecf8bcbb: the cell's figures against the two tables above; the refusal explanation; and the duplicated merge-body correction in its body (see Findings 2 and 3).
+- Each Test Plan ran at its own tree: 907d063a in a worktree byte-identical to it; e83e1b93 and ecf8bcbb in the clone at those trees (e83e1b93's compile ran before the one-line SKILL.md edit, which compilation does not read).
+- Still pending (Jeff): Q3, Q4, Q5 of Review 2026-12-04; Review 2026-12-07 question 1 (tooling, `main`).
