@@ -1044,3 +1044,46 @@ Results:
 - Wheel: the same name on both. `METADATA` (`Name: cvcuda-cu12`, `Version: 0.19.0`, `Requires-Python: >=3.10, <3.15`) and `WHEEL` (the four cross tags `cp312/cp314 x cp312/cp314t`) are byte-identical. Both have the same 22 members with the same sizes and the same `RECORD` names and sizes, except auditwheel's content hash in `cvcuda_cu12.libs/libcvcuda-<hash>.so.0.19.0` (`233b7d3d` head, `8bed6b64` base). Only four members differ in bytes: `_cvcuda.cpython-312-...so` and `_cvcuda.cpython-314t-...so` have identical `.text`, `.rodata` and `.data.rel.ro` (path-normalized) and identical NEEDED/RUNPATH (hash-normalized); `RECORD` differs only by the hashes of those three files; and the hashed `libcvcuda` has identical SASS. Wheel sizes are 52,454,945 bytes (head, sha256 `8d5a9ffc...`) and 52,450,879 bytes (base, sha256 `dec925d8...`), both job-local and unpublished.
 
 No port regression, so no fix is proposed. Scratch: `<job>/cv/scripts/{build.sh,sass.sh,cmp.py,immcheck.sh,moatpy}`, logs `<job>/cv/{head,base}.{configure,build}.log`, `cmp.out`, SASS dumps `<job>/cv/sass-{head,base}`, unpacked wheels `<job>/cv/whl-{head,base}` (job directory, not committed). The two `cuda-compile` lines this job added to `stats.jsonl` are the two builds.
+
+## Porting 2026-12-09 (porter, linux-gfx942): review R1 and R2 at `ac289ad0`
+
+WHY: review of `1a59c862..ac289ad0` (changes-requested): R1, the `HandoffPool` deleter captured the function-local static `pool`; R2, `ac289ad0`'s body misdescribed the pool cap. `set-state CV-CUDA-0.19 linux-gfx942 porting` took the lock (released by linux-gfx90a; no holder). `ac289ad0` not amended or rewritten.
+
+Host: MI300X (gfx942), `HIP_VISIBLE_DEVICES=5` (dispatcher pin, `amd-smi process` idle at start), `ulimit -c 0`, one GPU process at a time. Toolchain and test venvs reused read-only from the finished r5 job directory exactly as in the round above (its `rocm[libraries,devel,device-gfx942]==10.2.0` venv as `ROCM_PATH`, googletest prefix, `pybin`, `testbin-3.12`/`testbin-3.14t`); nothing written there. Fresh fork clone in this job (`GIT_LFS_SKIP_SMUDGE=1`, lfs `pre-push` removed, `protect-fork`; a local `mirror-v0.19` branch from `origin/mirror-v0.19` so `jargon.py --port` can resolve its range).
+
+### Commit `26b161bd` `[ROCm] Capture only automatic variables in the handoff stream deleter`
+`python/mod_cvcuda/nvcv/Submission.cpp` (inside `#ifdef USE_HIP`): the lease deleter captures `[device, owner]` and still calls `pool->release(...)` in its body (the static needs no capture); the three lines re-wrapped as clang-format 14.0.6 lays them out (the file's only remaining clang-format differences are the existing unindented `#ifdef USE_HIP` lines). The body states the pool behavior as the code has it (a released stream is destroyed only when its device already holds 64 free streams and that stream is idle; a busy stream is always kept and nothing trims the pool, so it keeps its peak) and says it corrects `ac289ad0`'s description. CUDA path: `unifdef -UUSE_HIP` of `Submission.cpp` identical at `ac289ad0` and `26b161bd`, and the file is the round's only change. The primary runs the nvcc compile check.
+
+### Build (documented command, build tree)
+```
+CVCUDA_BUILD_JOBS=96 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-it -DUSE_HIP=1 -DCMAKE_HIP_ARCHITECTURES=gfx942 \
+  -DCMAKE_PREFIX_PATH="$ROCM_PATH;<r5>/deps/prefix" -DPYTHON_VERSIONS="3.12;3.14t"
+# rc=0, 212 s, both repaired wheels (cp312.cp314 / cp312.cp314t tags)
+```
+
+### Compile checks of Submission.cpp (3.14t sub-build flags, `NB_FREE_THREADED`, `USE_HIP`)
+`-DWARNINGS_AS_ERRORS=ON`: the python3.14t sub-build was reconfigured from the exact `cmake` command the top-level `build.ninja` runs for it, with `-DWARNINGS_AS_ERRORS=ON` (134 `-Werror` lines in its `build.ninja`), once against this clone (`<job>/build-werror-fix`) and once against a worktree at `ac289ad0` (`<job>/build-werror-ac289ad0`); then the Submission.cpp command from `ninja -t commands mod_cvcuda/CMakeFiles/cvcuda_module_python.dir/nvcv/Submission.cpp.o | tail -1` was run.
+- `ac289ad0`: rc=1, g++ 13.3 `Submission.cpp:97:64: error: capture of variable 'pool' with non-automatic storage duration [-Werror]`.
+- `26b161bd`: rc=0, no diagnostic.
+
+amdclang++ (TheRock ROCm 10.2, `AMD clang version 24.0.0git`), same flags as the 3.14t compile in `build-it` (LTO flags dropped):
+- Unmodified, both versions also stop on an upstream line clang rejects: `python/mod_cvcuda/include/nvcv/python/CAPI.hpp:32:8: error: template specialization requires 'template<>'` (`struct type_caster<nvcv::DataType>;`, identical on `mirror-v0.19`; g++ accepts it). With `-I` pointed at a scratch copy of `python/mod_cvcuda/include` where only that line reads `template<> struct ...`:
+- `ac289ad0`: rc=1, `Submission.cpp:97:64: error: 'pool' cannot be captured because it does not have automatic storage duration` (with and without `-Werror`).
+- `26b161bd`: rc=0, no diagnostic, with and without `-Werror`.
+
+Observed, not part of this round: the HIP Python sub-build cannot complete with `-DWARNINGS_AS_ERRORS=ON` regardless of R1. Running all 128 compile commands of `build-werror-fix` directly (ignoring order) fails 5 files on `-Werror=unused-result` because `hipGetLastError` is `[[nodiscard]]` and upstream discards `cudaGetLastError()` to clear the error: `python/common/CheckError.cpp:47,56`, `src/nvcv/util/CheckError.cpp:98`, `python/mod_cvcuda/nvcv/DLPackUtils.cpp:51`, `python/mod_cvcuda/nvcv/ExternalBuffer.cpp:78,98`, `python/mod_cvcuda/include/nvcv/python/ResourceGuard.hpp:299` (via `Main.cpp`); every one is an upstream line (`git blame` commits are ancestors of `mirror-v0.19`). Two more failed only on generated `.inc` files the direct run skipped. Under ninja the build stops at the two `CheckError.cpp` objects, so `Submission.cpp` is never reached there. The top-level C++ library was not tried with `-Werror`. Not fixed here (outside the review's scope); for the reviewer or a person to rule whether the release line should build with warnings as errors.
+
+### Tests (`build-it`, `LD_LIBRARY_PATH` unset; same commands as the round above)
+```
+PYTHONPATH=<job>/build-it/python3 CVCUDA_FREE_THREADING_PROBE=<job>/build-it/lib/libcvcuda_free_threading_probe.so NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- <r5>/testbin-3.14t/python3.14t -X faulthandler -m pytest -q -rfEs -p no:cacheprovider <src>/tests/cvcuda/python/test_free_threading_acceptance.py
+    # 120 passed, 3 skipped (requires 2 GPUs), 260 s
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<r5>/testbin-3.12:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-it/bin/run_tests.sh cvcuda,python
+    # 13365 passed, 450 skipped, 0 failed, 204 s (the ac289ad0 result exactly)
+NVCV_LEAK_DETECTION=abort utils/timeit.sh CV-CUDA-0.19 test -- <job>/build-it/bin/cvcuda_test_system_smoke   # 14/14 passed
+```
+The 3.14t whole suite was not rerun (not asked; the change is a capture list).
+
+### Gates
+`jargon.py --port CV-CUDA-0.19`: clean. `check.py commits`: ok. `prose.py` on the body: clean. `git diff --check ac289ad0..HEAD`: clean, no non-ASCII. Title 69 characters, `[ROCm]` (the changed lines are HIP-only), AI disclosure, fenced Test Plan, no trailer. Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty. Pushed `ac289ad0..26b161bd` to `release/0.19.0.amd0` (plain push; `ls-remote` shows `26b161bd`); `advance-head CV-CUDA-0.19 26b161bdb96a5283b35c47e9398d7560e59473b0`. Still owed: the CUDA compile check (primary), the re-review, and revalidation on gfx90a and gfx1100.
