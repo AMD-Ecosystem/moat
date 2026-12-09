@@ -6,9 +6,9 @@
   "fork_default_branch": "devel",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-09T00:36:12Z",
+  "updated_at": "2026-12-09T00:36:25Z",
   "head_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
   "depends_on": [],
   "waivers": {},
@@ -94,7 +94,7 @@
       "failed_sha": "06bdc4c46ce3be658f25598f5af6db01febc78d8",
       "started_at": "2026-11-25T20:37:04Z",
       "completed_at": "2026-12-02T20:19:17Z",
-      "updated_at": "2026-12-09T00:36:12Z",
+      "updated_at": "2026-12-09T00:36:25Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -109,7 +109,7 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "porter",
+      "last_agent": "reviewer",
       "validated_prior": [
         "de22f7cded1b309f411eb5a456e4413dafa5188b"
       ],
@@ -218,5 +218,9 @@
     "reason": "upstream accepts PRs only into devel (atafra on RenderKit/oidn#258); jeff ruled 2026-12-08 to open our own PR against devel instead of coordinating via #302"
   },
   "reviewed_sha": "e52151ae175a3fe839bf1df391c66caad941b003",
-  "porting": null
+  "porting": {
+    "arch": "linux-gfx1100",
+    "since": "2026-12-09T00:36:25Z",
+    "holder": "a8deb00eb2bf"
+  }
 }
