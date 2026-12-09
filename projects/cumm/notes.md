@@ -2856,3 +2856,41 @@ Reviewer role, ordered by Jeff Daily. Host MI300X (`gfx942:sramecc+:xnack-`), `H
 ### Questions for Jeff
 
 None new. Porter round 11's question (keep accepting 64x64x96 with A transposed and B row-major) is answered by this review's evidence: yes, keep it.
+
+## Validation 2026-12-09 (linux-gfx942, fleet job, headless): revalidation at 3404f92 after rounds 8-11
+
+Requested by Jeff Daily: validator for linux-gfx942 (wave64) at fork `moat-port` **3404f92** (`review-passed`, no upstream PR), the revalidation after porter rounds 8-11. Host MI300X (`gfx942:sramecc+:xnack-`), GPU pinned by the dispatcher with `HIP_VISIBLE_DEVICES=5`; every GPU run under `ulimit -c 0` and `timeout`. Fork cloned fresh into `projects/cumm/src` (HEAD 3404f92990f9, push URL `DISABLED`, local `main` from `origin/main`, `protect-fork cumm` run). Nothing pushed to the fork. **Result: pass, `completed` at 3404f92.**
+
+Toolchain: the ROCm 10.2.0 SDK trees (`_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`), `rocm_sdk*`, `rocm_bootstrap` and the `rocm`, `rocm_sdk_{core,devel,libraries}`, `rocm_sdk_device_gfx942` 10.2.0 dist-infos, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, lark 1.3.1, portalocker 4.4.2, termcolor 3.4.0 copied (not moved) with one `cp -a` from the finished mi300c-20261209-031530-review11-cumm-prompt job venv into `$FLEET_VENV`; the job's inherited ROCm 10.1 base links (symlinks only) moved to job-local `venv-base-links-aside` and its lark 0.12.0 / lark-stubs to `venv-aside`; copied `__pycache__` removed; 16 ROCm console scripts copied and re-shebanged. Re-verified: `rocm-sdk version` 10.2.0, `rocm-sdk path --root` = `<venv>/lib/python3.11/site-packages/_rocm_sdk_devel` (`rocm_version.h` 10.2.0), `rocm-sdk test` OK (27 tests in 20.6 s). The image's `ROCM_VERSION=10.1` variable unset (cumm does not read it); `ROCM_PATH`, `HIP_PATH`, `CXX`, `CUMM_ROCM`, `CUMM_CUDA_VERSION`, `LD_LIBRARY_PATH`, `PYTHONPATH` unset; no nvcc on PATH. ninja through a job-local wrapper with `-j$MAX_JOBS` (192). Python 3.11.17, pytest 7.3.2, ninja 1.13.0, g++ 13.3.0.
+
+Compiler the builds invoke (`compiler__cu` in the `build.ninja` of the editable core_cc and of the wheel build): `<venv>/.../_rocm_sdk_devel/lib/llvm/bin/amdclang++`, "AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)", with `--offload-arch=gfx942`; `.cc` through system g++. Editable install: `CUMM_HIP_ARCH_LIST=gfx942 $FLEET_VENV/bin/python -m pip install --no-build-isolation --no-deps -e projects/cumm/src` -> `cumm-rocm102-0.8.2`; core_cc links `libamdhip64.so.7` and `libhiprtc.so.7` from that root; `tv.get_device_arch()` `gfx942:sramecc+:xnack-`, `CUMM_ROCM_BUILD_VERSION` (10, 2).
+
+### Full suite (clean `test/build`, empty comgr cache)
+
+    rm -rf cumm/build test/build cumm/core_cc*.so; find . -name __pycache__ -prune -exec rm -rf {} +   # new empty AMD_COMGR_CACHE_DIR
+    CUMM_HIP_ARCH_LIST=gfx942 timeout 5400 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py
+    71 passed, 6 skipped, 2 warnings in 168.96s
+
+82 comgr cache entries afterwards. Same counts as porter round 11 and the round-11 review on gfx942 (71/6). The 6 skips, all "device has no AmdWmma" (WMMA is the RDNA family; gfx942 has MFMA): `test_conv.py:383` `test_matrix_instruction_conv[AmdWmma]`, `test_gemm.py:266` `test_matrix_instruction_kernels[AmdWmma]`, `test_nvrtc_gemm.py:137` x4 (`test_nvrtc_matrix_instruction_gemm` f16 and bf16 at tile K 32 and 64). No failure. Warnings: ccimport's `locale.getdefaultlocale` deprecation, and numpy's overflow-in-cast in `test_float_to_int8`'s own reference (passed).
+
+AmdMfma ran and passed: `test_matrix_instruction_conv[AmdMfma]`, `test_matrix_instruction_kernels[AmdMfma]`, `test_nvrtc_matrix_instruction_gemm` `[f16,f16,f16,f32,f32-AmdMfma-32]`, `[...-AmdMfma-64]`, `[bf16,bf16,f32,f32,f32-AmdMfma-32]`, `[...-AmdMfma-64]`. Round 8-11 tests that ran here: `test_gemm.py::test_hip_smem_limit` and `test_conv.py::test_hip_smem_limit` (62a777d; the GEMM one includes the 128x128x64 MFMA tile), `test_amd_tile_refused` x4 (76f35c7, both families, generation only), `test_tensorview_gpu.py::test_half_to_int8_host_and_device` (2bfa685), `test_int8_inference_conv[f16]`, `cutest_nvrtc_std.py::test_nvrtc_std` (887a68f), `test_cublaslt.py` 12/12 (bcc98fd, 6e71d50). Tile K 64 on this target's family: the hipRTC MFMA GEMM at tile K 64 (f16 and bf16) and the 128x128x64 MFMA shared-memory test passed; the tile-K-64 GEMM and conv descriptors in `_matrix_params` and `matrix_conv_params` are AmdWmma-only by design (ca18d65), so they are among the WMMA skips here.
+
+### Wheel
+
+    git clone --no-local projects/cumm/src agent_space/wheelsrc   # 3404f92, no stale cumm/rocm_prebuilt.txt
+    CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx942 python -m pip wheel . --no-build-isolation --no-deps -w agent_space/wheel
+
+-> `cumm_rocm102-0.8.2-cp311-cp311-linux_x86_64.whl`, 1724797 bytes, sha256 82444804de8b1657b72d3d04f6c73e989d1e405c66dea6210c99c0f5a55888ac, 253 files. METADATA `Name: cumm-rocm102`, `Requires-Dist` pccm>=0.4.15, pybind11>=2.6.0, fire, numpy, sympy, contextvars (py3.6), `rocm[libraries]==10.2.*`. `cumm/rocm_prebuilt.txt` = `gfx942` / `10.2`, matching `rocm_version.h` of the root the build used (10.2.0). core_cc needs `libamdhip64.so.7` and `libhiprtc.so.7`, no RUNPATH; the only `cublasLt` file is `include/tensorview/hip/shim/cublasLt.h`. Stamp follows the root: in the same clean tree `python setup.py --name` gives `cumm-rocm102`, and with `ROCM_PATH=<the image's ROCm 10.1 pip devel root>` `cumm-rocm101`.
+
+### Runtime-only venv (no devel)
+
+`/usr/bin/python3.11 -m venv $FLEET_VENV/rtvenv` (job-local), then under `env -i` one `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple <wheel> pytest` -> rocm, rocm-sdk-core, rocm-sdk-libraries 10.2.0 pulled by the wheel's requirement (no devel, no device package; `rocm-sdk path --root` fails "rocm_sdk_devel module ... is not installed"), pccm 0.4.16, ccimport 0.4.4, numpy 2.4.6, pybind11 3.1.0, pytest 9.2.0. Probe: `cumm.__file__` in the rtvenv's site-packages, `CUMM_ROCM_PATH` None, (10, 2), `CUMM_ROCM_FROM_PIP_SDK` False, prebuilt archs ['gfx942'], device gfx942, `get_hiprtc_hip_include()` = `<rtvenv>/.../_rocm_sdk_core/include`. Tests from `git archive 3404f92 test`, run from that copy under `env -i` (PATH = the rtvenv's bin, /usr/bin, /bin), new empty `AMD_COMGR_CACHE_DIR`:
+
+    timeout 3600 python -m pytest -v -rs -p no:cacheprovider test_nvrtc_gemm.py test_nvrtc_inliner.py test_conv.py::test_sparse_conv_nvrtc test_gemm.py::test_hip_smem_limit test_conv.py::test_hip_smem_limit cutest_nvrtc_std.py
+    17 passed, 4 skipped, 1 warning in 77.14s
+
+76 cache entries (3.9 MB) afterwards, so the compiles were real. Passed: 6 SIMT `test_nvrtc_gemm`, `test_nvrtc_matrix_instruction_gemm` AmdMfma f16 and bf16 at tile K 32 and 64, `test_dynamic_parallelism_refused_on_hip`, `test_inliner_kernel_1d`, `test_sparse_conv_nvrtc[ConstantMemory]` and `[KernelAndCPU]`, both `test_hip_smem_limit`, `test_nvrtc_std`. Skipped: the four AmdWmma cases ("device has no AmdWmma").
+
+### Content checks
+
+`jargon.py --port cumm` clean. README documents the ROCm build ("Build for AMD GPUs (ROCm)") where the CUDA build is documented. CUDA gate not rerun: "CUDA 12.8 compile check at 3404f92" above records it at this head (no regression; the known `test_half_to_int8_host_and_device` CUDA host-pass failure awaits Jeff's ruling). Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty, HEAD 3404f92990f9.
