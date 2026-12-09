@@ -6616,3 +6616,58 @@ Against the 40 at 7d877821, five no longer fail, none for a code reason: the thr
 **Verdict:** completed at ae9c4105 on linux-gfx942.
 
 **Still owed at ae9c4105:** linux-gfx90a and linux-gfx1100 (last 5a87452f), and the nvcc CUDA compile check. wave64 and wave32 are now both satisfied at head (gfx942, gfx1201); windows stays waived.
+## Validation 2026-12-09 (linux-gfx90a, validator): upstream-sync head ae9c4105 -- COMPLETED
+
+Requested by jeff: evidence on gfx90a at the head whose tree is upstream master fd7d7331, so the record shows upstream's own code works here. Fleet job, AMD Instinct MI250X GCD (`gcnArchName` b'gfx90a:sramecc+:xnack-'), `HIP_VISIBLE_DEVICES=0` (none set by the dispatcher; `fuser` is not installed, so the card was picked as idle by `amd-smi process` and `amd-smi metric` showing 0 % and 10 MB; a concurrent job on this host holds card 2). Every GPU run under `ulimit -c 0`, one GPU process at a time, no hang, no reset. `classify gpu4pyscf 5a87452f ae9c4105` (this platform's validated_sha): mixed, so a full run; no carry-forward.
+
+**Environment.** TheRock ROCm 10.1.0 SDK from the image (`/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`, read-only; HIP 7.16.26385, AMD clang 24.0.0git d6f6cb69) as compiler and runtime: `ROCM_PATH=HIP_PATH=<sdk>`, `PATH=$FLEET_VENV/g4p/bin:<sdk>/bin:/usr/bin:/bin`, `LD_LIBRARY_PATH=<sdk>/lib`, `OMP_NUM_THREADS=2`. Job venv `$FLEET_VENV/g4p` (`/usr/bin/python3.11 -m venv`): numpy 2.2.6, scipy 1.17.1, cupy-rocm-7-0 14.2.0, pyscf 2.14.0, pyscf-dispersion 1.7.0, geometric 1.1.1, basis-set-exchange 0.12, MCFun 0.2.6, pytest 9.2.0, pytest-xdist 3.8.0, pytest-timeout 2.4.0, cmake 3.31.6 (the gfx1201 entry's versions).
+
+**Fork clone.** Fresh `git clone https://github.com/AMD-Ecosystem/gpu4pyscf projects/gpu4pyscf/src`, `moat-port` = origin/moat-port, `git rev-parse HEAD` = ae9c41058aae103eff71830f4801ded625d60c9c = head_sha = reviewed_sha; `protect-fork gpu4pyscf` installed; local `master` set to upstream/master. `git diff fd7d7331 HEAD` is empty. (Upstream master has since moved to 24902ae6, two commits past fd7d7331: #1099 and #1098; neither is in this head.)
+
+**Build** (master's README procedure in `setup.py` form, `build/` absent, no in-tree `.so`), in `utils/timeit.sh gpu4pyscf compile`:
+```
+GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx90a CMAKE_BUILD_ARGS='--parallel 32 --verbose' python setup.py build_py
+```
+Exit 0 in 145 s. 11 libraries (cupy_helper gdft gecp gint gvhf gvhf_md gvhf_rys mgrid_v3 pbc sem solvent; multigrid-v2 off by default upstream). 103 HIP compile lines plus 11 `--hip-link` lines; `--offload-arch=gfx90a` on all 114 and no other arch; `-mllvm -disable-machine-licm` on 114/114 (master's `HIP_DISABLE_MACHINE_LICM`, ON by default). That flag is the workaround the 2026-11-24 MI200 runs showed both ROCm 10.1 and 10.2 need on gfx90a; with it in master's default build, the README procedure no longer faults here.
+
+**Tests.** The whole upstream CI selection, as the gfx1201 entry ran it: every `gpu4pyscf/**/tests/test_*.py` (258 files), one pytest process per file, serially, from the fork root with `PYTHONPATH=<fork>`:
+```
+timeout -k 30 1800 python -m pytest <file> -p no:xdist -p no:cacheprovider -q -rfE -m 'not slow and not benchmark and not special' -k 'not _high_cost' --junitxml=<out>/<file>.xml
+```
+Run under `utils/timeit.sh gpu4pyscf test`. The first runner reached its 2-hour background limit after 218 files and was stopped between files (no orphan process, no xml missing, so its timeit record was not written); a resuming runner skipped files with a junit result and ran the other 40 (1230 s). Per-file wall times add up to 8321 s. No file timed out. Ten files collect nothing (pytest rc 5: all deselected by the marks or skipped at module level, e.g. test_cublas, test_lno, test_multigrid_v2).
+
+**Result: 2249 passed / 36 failed / 111 skipped / 0 errors over 2396 tests** (counts from the junit files). At 5a87452 on this platform: 1840/18/68/0 by directory with `-n 4`, on the older upstream base; the gfx1201 run of this head: 2242/43/111/0 over the same 2396 tests.
+
+Per directory (p/f/s/e): cc 3/0/0/0, df 228/2/2/0, df/hessian 24/0/0/0, dft 136/0/9/0, dispersion 17/0/0/0, fci 5/0/0/0, geomopt 0/0/5/0, grad 107/0/0/0, gto 75/0/6/0, gw 12/0/0/0, hessian 93/0/1/0, lib 71/0/5/0, lno 0/0/1/0, mcscf 8/0/0/0, md 50/0/0/0, mp 23/1/0/0, nac 41/0/1/0, pbc/df 146/1/6/0, pbc/dft 151/6/37/0, pbc/grad 186/7/3/0, pbc/gto 16/0/0/0, pbc/gto/pseudo 8/0/3/0, pbc/gw 21/0/0/0, pbc/hessian 0/0/6/0, pbc/lib 10/0/0/0, pbc/properties/berry 11/0/2/0, pbc/scf 167/15/2/0, pbc/tools 28/0/0/0, pbc/x2c 6/1/0/0, pop 2/0/0/0, properties 20/0/5/0, qmmm 25/0/0/0, qmmm/pbc 3/0/0/0, scf 232/1/14/0, sem/dmp 1/0/0/0, sem/grad 3/0/0/0, sem/gto 15/0/0/0, sem/integral 26/0/0/0, solvent 130/0/2/0, tdscf 130/2/0/0, x2c 19/0/1/0.
+
+**The 18 failures of the 5a87452 entry, at this head:**
+- Pass now (10): the seven RNG-fingerprint tests (df test_jk_energy_per_atom, df and nac test_get_nacv_ee, grad tdrhf/tduhf test_grad_elec, pbc soscf test_rks_gen_g_hop and test_uks_gen_g_hop), df test_grad_hybrid, dft test_sparse_index, x2c test_sfx2c1e_cart.
+- Gone from upstream's tests (1): scf test_rks_df_against_qchem.
+- Still fail, same class (7): d-aug-cc-pvdz missing from PySCF 2.14 (df test_int3c2e test_general_contraction, scf test_diffuse_orbital test_rhf_df_against_qchem, tdscf test_diffuse_orbital_tdscf test_rtda_ris_diffuse); DF-MP2 margin mp test_dfmp2_kernel_multi_gpu (1.053e-7 against 7 places; 1.07e-7 before); pbc/df test_ft_ao_strain_deriv (3.046e-8 against 3e-8, the same value as before); tdscf test_krylov_eigenvalue (1.3359e-5, the same value); df test_df_tdrhf_grad test_j_energy_per_atom (2.367e-12 against upstream's now 2e-12 tolerance; 1.12e-12 against 1e-12 before, so in the file comparison below).
+
+**The other 29 failures are new to this platform** (5a87452 predates the 7cbd3d2 rescope onto upstream's AMD port and upstream's newer tests), in 13 files plus test_df_tdrhf_grad. These are the 14 files run on a fresh 7d877821 build on this host: a separate worktree at 7d8778219124daf2eebc7e3752f086983d168c0e, built `USE_HIP=1 GPU_ARCHITECTURES=gfx90a CMAKE_BUILD_ARGS='--parallel 32 --verbose' python setup.py build_py` (exit 0, 12 libraries with mgrid_v2, `--offload-arch=gfx90a` and `disable-machine-licm` on 112/112), same environment, same pytest command (1331 s):
+
+| file | ae9c4105 p/f/s/e | 7d877821 p/f/s/e | failing tests (same set on both trees) |
+|---|---|---|---|
+| df test_df_tdrhf_grad | 8/1/0/0 | 8/1/0/0 | test_j_energy_per_atom 2.367e-12 / 2.342e-12 vs 2e-12 |
+| pbc/dft test_multigrid_v3 | 48/1/1/0 | 49/1/0/0 | test_scf_2d_against_fft 5.419e-7 vs 2e-8 on both (the gfx1201 value) |
+| pbc/dft test_pbc_gks | 1/5/6/0 | 1/5/6/0 | test_KGKS, collinear_gks_gga, collinear_kgks_gga, collinear_kgks_lda, veff_vs_cpu: `IndexError: index 3 is out of bounds` |
+| pbc/grad test_pbc_grad_krks | 20/2/0/0 | 20/2/0/0 | test_df_rsh_grad 1.0768e-5 vs 1e-5, test_sr_rsh_grad 2.517e-6 vs 2e-6 |
+| pbc/grad test_pbc_grad_kuks | 19/1/0/0 | 19/1/0/0 | test_df_rsh_grad 1.0768e-5 vs 4e-6 |
+| pbc/grad test_pbc_grad_rks | 16/1/0/0 | 16/1/0/0 | test_df_sr_rsh_grad 3.464e-6 vs 2e-6 |
+| pbc/grad test_pbc_grad_slabdipole | 4/2/0/0 | 4/2/0/0 | test_automatic_cut_and_scanner 1.362e-5 vs 1e-5, test_scf_finite_difference |
+| pbc/grad test_pbc_grad_slabgate | 6/1/0/0 | 6/1/0/0 | test_fractional_scf_finite_difference |
+| pbc/scf test_pbc_gdm | 4/2/0/0 | 4/2/0/0 | krks_uniform_grid 2.749e-9 vs 1e-9; kuhf 2.497e-8 (vs 5e-10 at head, 1e-10 in 7d877821's file) |
+| pbc/scf test_pbc_scf_ghf | 18/4/0/0 | 18/4/0/0 | gamma/kpoint_scf_properties[gdf], gamma/kpoint_hf_conversion (IndexError) |
+| pbc/scf test_pbc_scf_hf | 19/2/1/0 | 18/2/1/0 | test_get_rho_rhf_built, test_get_rho_krhf_built |
+| pbc/scf test_pbc_scf_uhf | 10/2/1/0 | 10/2/1/0 | test_get_rho_uhf_built, test_get_rho_kuhf_built |
+| pbc/scf test_pbc_soscf | 14/5/0/0 | 14/5/0/0 | test_nr_krhf, nr_krks_lda, nr_krks_rsh, nr_kuhf, nr_kuks_lda: about 1.0e-8 against 8 places, identical digits on both |
+| pbc/x2c test_pbc_x2c | 6/1/0/0 | 6/1/0/0 | test_to_cpu (TypeError not raised) |
+
+Every failing value matches between the trees to at least five significant digits, most to all printed digits. The two count differences come from upstream's test files, not the code under test: test_kpts_diis_damp is new in master and passes, and test_v2_singlet_triplet_response skips at head with "multigrid v2 kernels not compiled", because master builds without multigrid-v2 by default and the 7d877821 build included it. These failures fall in the classes the gfx1201 and gfx942 entries name for 7d877821: XC CPU fallback for GKS (pbc gks x5, ghf hf_conversion x2), upstream HIP design choices (get_rho_*_built x4, pbc x2c test_to_cpu: the three dropped differences of the 2026-11-20 ruling), margins and unresolved PBC (ghf scf_properties[gdf] x2, krks/kuks df_rsh_grad, rks df_sr_rsh_grad, krks sr_rsh_grad, slabdipole x2, slabgate, gdm krks_uniform_grid), and newly reached at 7cbd3d2 (pbc soscf nr_* x5, gdm_kuhf). The multigrid_v3 2D slab margin (5.42e-7) is the one gfx1201 found on both of its trees too. **So no failure is attributable to the merge or to dropping the call-site splits.**
+
+The gfx1201-only items of that entry do not appear here: test_pbc_numint passes (the MI250X GCD has 64 GB, so no hipErrorOutOfMemory), x2c test_sfx2c1e_cart and test_range_separation_in_kernel pass, and the gfx1201 noise-floor tests (test_gdm_rhf, test_rtddft_ris_diffuse, test_raman_hf_densityfitting) pass.
+
+**Gates.** CUDA compile: not run here; this host has no CUDA toolkit (no `/opt/conda/envs/cuda-12.8`, no `nvcc`). The tree is byte-identical to upstream master fd7d7331, so the CUDA path is upstream's own; the nvcc compile of ae9c4105 is still owed on the mi355 fleet host, as the gfx1201 entry says. `python3 utils/jargon.py --port gpu4pyscf`: clean. Documentation: master's README "Building for AMD GPUs (ROCm)" section, the procedure used above. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked `from_h5.xyz` (a test output file).
+
+**Verdict:** completed at ae9c4105 on linux-gfx90a.

@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-09T05:16:44Z",
+  "updated_at": "2026-12-09T06:33:31Z",
   "head_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
   "waivers": {
     "windows": {
@@ -21,6 +21,64 @@
   "upstream_repo_id": 410435607,
   "stage": "review-passed",
   "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "failed_sha": null,
+      "started_at": "2026-10-29T23:07:20Z",
+      "completed_at": "2026-12-09T05:16:44Z",
+      "updated_at": "2026-12-09T05:16:44Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer",
+      "state": "completed",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9",
+        "7cbd3d2fa9df649641a1277ea0478a9a6a30784e",
+        "06477124c88075009ae5741ce7cbe4173062f1e7",
+        "7d8778219124daf2eebc7e3752f086983d168c0e"
+      ]
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "failed_sha": "06477124c88075009ae5741ce7cbe4173062f1e7",
+      "started_at": "2026-11-01T01:47:21Z",
+      "completed_at": "2026-12-09T03:31:50Z",
+      "updated_at": "2026-12-09T03:31:50Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9",
+        "7d8778219124daf2eebc7e3752f086983d168c0e"
+      ]
+    },
     "windows-gfx1101": {
       "blocked": true,
       "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); gpu4pyscf Python layer is entirely CuPy-ROCm-based (cupy.ndarray, cupy_backends.cuda.libs.*); no CuPy-ROCm on Windows means no GPU test path is exercisable on this host",
@@ -28,6 +86,76 @@
       "started_at": null,
       "completed_at": null,
       "updated_at": "2026-06-05T21:10:19Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "windows-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); same host as gfx1101, same blocker",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-05T21:10:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "linux-gfx90a": {
+      "state": "completed",
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "started_at": "2026-06-02T06:21:22Z",
+      "completed_at": "2026-12-09T06:33:31Z",
+      "updated_at": "2026-12-09T06:33:31Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 1,
+        "first_session_at": "2026-06-02T06:21:22Z",
+        "last_session_at": "2026-06-02T08:00:00Z"
+      },
+      "last_agent": "validator",
+      "failed_sha": "066e91eee794766343ea54be6560dcf430415502",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9"
+      ]
+    },
+    "windows-gfx1151": {
+      "blocked": true,
+      "blocked_reason": "Needs CuPy-ROCm on Windows, which does not exist (no Windows cupy-rocm wheel; upstream CuPy has no Windows ROCm build). jeff 2026-11-04: port CuPy-ROCm to Windows as its own MOAT project (cupy); this platform waits on it.",
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-11-04T19:48:18Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -65,131 +193,6 @@
       },
       "last_agent": "validator",
       "failed_sha": "e1ad6bc6d25e983b2dea21fe98af33ab4cfc3681"
-    },
-    "linux-gfx90a": {
-      "state": "completed",
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "5a87452f319573c586fdd9776d280a0a2e980dd9",
-      "started_at": "2026-06-02T06:21:22Z",
-      "completed_at": "2026-11-03T20:09:38Z",
-      "updated_at": "2026-11-03T20:09:38Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 1,
-        "first_session_at": "2026-06-02T06:21:22Z",
-        "last_session_at": "2026-06-02T08:00:00Z"
-      },
-      "last_agent": "validator",
-      "failed_sha": "066e91eee794766343ea54be6560dcf430415502"
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
-      "failed_sha": null,
-      "started_at": "2026-10-29T23:07:20Z",
-      "completed_at": "2026-12-09T05:16:44Z",
-      "updated_at": "2026-12-09T05:16:44Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer",
-      "state": "completed",
-      "validated_prior": [
-        "5a87452f319573c586fdd9776d280a0a2e980dd9",
-        "7cbd3d2fa9df649641a1277ea0478a9a6a30784e",
-        "06477124c88075009ae5741ce7cbe4173062f1e7",
-        "7d8778219124daf2eebc7e3752f086983d168c0e"
-      ]
-    },
-    "windows-gfx1201": {
-      "blocked": true,
-      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); same host as gfx1101, same blocker",
-      "validated_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-06-05T21:10:34Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
-    },
-    "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
-      "failed_sha": "06477124c88075009ae5741ce7cbe4173062f1e7",
-      "started_at": "2026-11-01T01:47:21Z",
-      "completed_at": "2026-12-09T03:31:50Z",
-      "updated_at": "2026-12-09T03:31:50Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "reviewer",
-      "validated_prior": [
-        "5a87452f319573c586fdd9776d280a0a2e980dd9",
-        "7d8778219124daf2eebc7e3752f086983d168c0e"
-      ]
-    },
-    "windows-gfx1151": {
-      "blocked": true,
-      "blocked_reason": "Needs CuPy-ROCm on Windows, which does not exist (no Windows cupy-rocm wheel; upstream CuPy has no Windows ROCm build). jeff 2026-11-04: port CuPy-ROCm to Windows as its own MOAT project (cupy); this platform waits on it.",
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-11-04T19:48:18Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      }
     }
   },
   "porting_released": {
@@ -197,6 +200,5 @@
     "since": "2026-12-09T00:38:01Z",
     "at": "2026-12-09T00:38:56Z"
   },
-  "porting": null,
   "reviewed_sha": "ae9c41058aae103eff71830f4801ded625d60c9c"
 }
