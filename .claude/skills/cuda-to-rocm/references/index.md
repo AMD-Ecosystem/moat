@@ -1,7 +1,7 @@
 # Index of entries
 
-One line per entry of the reference files, generated from the entry titles (do not edit by
-hand). Scan it for your symptom, then open the file for the cause and the fix.
+One line per entry of the files grouped below, generated from the entry titles (do not edit
+by hand). Scan it for your symptom, then open the file for the cause and the fix.
 
 <!-- index:begin -->
 **`references/faults-wavefront.md`** -- Faults: wavefront and warp width
@@ -235,6 +235,7 @@ hand). Scan it for your symptom, then open the file for the cause and the fix.
 - heFFTe's rocFFT backend does not accept hipFFT complex types
 - Choosing the NVIDIA or AMD build of a library at run time
 - A scalar's WIDTH follows the compute/scale type, not the matrix type
+- A cuBLAS handle cast to `cublasLtHandle_t` is not a hipBLASLt handle
 - `hipblasGemmEx` rejects `HIPBLAS_COMPUTE_32F_FAST_16F` for FP16 inputs
 - hipBLASLt epilogues are not cuBLASLt's, per type and per format
 - PyTorch's ROCm MX GEMM wants unswizzled scales, M, N and K in multiples of 32, and no bias

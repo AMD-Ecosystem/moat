@@ -470,17 +470,66 @@ the approver and the review PR. A delivered line is frozen like a maintained for
 (`pr-state` says `delivered`; the hook also refuses moving or deleting a tag),
 `misplaced` treats it as finished, and `--drift` watches upstream's release branch for
 patch releases, which arrive as `sync-branch` rounds through `--fix-review` and
-`--merge-fix` like any sync. The merge tags the new tip as a release (`v1.14.1+rocm.0`
-from upstream's newest absorbed version tag, or the next `+rocm.<rev>` when there is
+`--merge-fix` like any sync. The merge tags the new tip as a release (`v1.14.1-amd0`
+from upstream's newest absorbed version tag, or the next `-amd<rev>` when there is
 none) and records it; a sync review PR may not carry `## Upstream reply`, since there
-is no upstream PR to post it on.
+is no upstream PR to post it on. A line that follows an upstream TAG (`upstream_tag`,
+for upstreams that cut releases only as tags) never drifts: `--drift` prints `NEWTAG`
+when upstream tags a newer patch in the same series. Bring it to the person, who moves
+the line with `moatlib.py set-upstream-tag <name> <tag> --by <who>` (refused unless the
+new tag descends from the old); then `--drift --apply` fast-forwards the mirror and a
+`sync-branch` round absorbs it. A new minor release (v0.20.0 beside a v0.19 line) is a
+new release line, which is the person's call too.
+
+Release files. The review PR body names each release file (wheel, archive) in
+backticks on one line with its sha256, and approving the PR approves exactly those
+files. A person creates the draft GitHub release with its notes (the notes are not
+in the review PR); then, once `--finish-release` has recorded the release:
+
+    python3 utils/upstream.py --release-assets --name <p> --asset <file>...     # READY / ATTACHED / REFUSED
+    python3 utils/upstream.py --release-assets --apply --name <p> --asset <file>...         --via <ssh-target> --container <name>                                # upload from that host
+
+`--release-assets --apply` is pre-authorized on the same contract: it re-reads the
+review PR, refuses unless its title and body still hash to the recorded approval,
+attaches a file only when its sha256 equals the one the body names (hashed again on
+the upload host), refuses when the release already has a different file of that name,
+and reads every uploaded asset's digest back from GitHub. An `--asset
+remote:<path>` is a file already on the `--via` host (inside `--container`); a local
+file is streamed there first. Use `--via` from the Windows laptop: its uploads to
+GitHub's asset host stall above a few MB, while a fleet container uploads the same
+42 MB wheel in seconds. It never creates or publishes the release.
+
+A new ROCm minor never makes a new release (Jeff Daily's ruling, 2026-12-04); a tag
+changes only when the source does. For each delivered line, validate its released
+commit under the new ROCm on every required gate, recording each pass with
+`moatlib.py record-rocm-validation <p> <platform> --rocm <X.Y> --sha <released sha>
+--evidence "<notes section>"`. With every gate met, bring the person the new ROCm's
+files (names and sha256s); their approval is recorded with `moatlib.py
+approve-rocm-assets <p> --rocm <X.Y> --asset <file>=<sha256>... --by <who>`, which
+refuses while a gate lacks a pass under that ROCm. `--release-assets` then attaches
+those files to the existing release like the review PR's own. A release line must
+therefore keep the ROCm version out of its source and tag: the tag format is
+`v{version}-amd{rev}`, and the build stamps the `+rocm<X.Y>.amd<rev>` label and ROCm pin, so
+each ROCm's files have their own names. If the released commit needs a source fix for
+the new ROCm, that is a sync-style fix round and a real patch release
+(`v<version>-amd<rev+1>`), reviewed and approved as usual.
+
+Names (Jeff Daily's ruling, 2026-12-04). The tag names our port's source revision:
+`v{version}-amd{rev}` (`v1.16.1-amd0`, then `v1.16.1-amd1` for a fix release), read
+the same way as the port branch `release/1.16.1.amd0`. The GitHub release title is
+plain English with no revision: "Warp 1.16.1 for AMD GPUs", and ", update N" for a fix
+release. Only the wheel version names ROCm, and it always carries the port revision:
+`<version>+rocm<X.Y>.amd<rev>` (`1.16.1+rocm10.2.amd0`, then `1.16.1+rocm10.2.amd1`
+with tag `-amd1`), so every wheel maps to exactly one tag. The build stamps the ROCm
+part from the ROCm it used; the revision is a constant in the port's source that a fix
+release increases. pip orders `rocm10.2.amd0` < `rocm10.2.amd1` < `rocm10.3.amd0`.
 
 Rollout: release-line records are `schema_version` 4, which tooling from before this
 feature refuses to load. A host must `branch-sync --apply` and re-run `orient.sh` (which
 re-runs `protect-fork`, replacing v3 fork hooks that would let a push to a delivered
-branch through) before it touches a release line. Publishing
-the line's wheels as a GitHub release is a separate act that needs the person's
-approval of the exact content.
+branch through) before it touches a release line. Creating and publishing the GitHub
+release (its notes) are separate acts that need the person's approval of the exact
+content; attaching the approved files is `--release-assets` above.
 
 ## 4. Keeping the record straight
 

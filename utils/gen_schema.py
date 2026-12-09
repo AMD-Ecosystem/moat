@@ -386,6 +386,21 @@ def build():
                     "reason": {"type": "string"},
                 },
             },
+            # A release line whose upstream cuts releases only as tags: the
+            # pristine mirror fork_default_branch copies this tag's history
+            # (moatlib.upstream_source), and the ruling records who set it.
+            "upstream_tag": {"type": ["string", "null"], "minLength": 1},
+            "upstream_tag_ruling": {
+                "type": ["object", "null"],
+                "required": ["tag", "by", "at"],
+                "properties": {
+                    "tag": {"type": "string", "minLength": 1},
+                    "previous": {"type": ["string", "null"]},
+                    "by": {"type": "string", "minLength": 1},
+                    "at": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+            },
             # A person's ruling on how the port is delivered when it is not an
             # upstream PR. fork-release makes the project a release line: the
             # review PR runs from fork_branch into the pristine mirror
@@ -421,6 +436,24 @@ def build():
                     "review_closed_at": {"type": "string"},
                     # Earlier releases of this line, oldest first.
                     "history": {"type": "array", "items": {"type": "object"}},
+                    # Per ROCm minor ("10.3"): validations of the released commit
+                    # under that ROCm, and a person's approval of the files built
+                    # for it (name -> sha256). A new ROCm adds files to this
+                    # release; only a source change makes a new one.
+                    "rocm_builds": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                                "validations": {"type": "object"},
+                                "assets": {"type": "object",
+                                           "additionalProperties": {"type": "string"}},
+                                "approved_by": {"type": "string"},
+                                "approved_at": {"type": "string"},
+                                "recorded_as": {"type": "string"},
+                            },
+                        },
+                    },
                 },
             },
             # The review PR on our own fork: where a maintainer sees the code, title

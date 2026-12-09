@@ -40,6 +40,8 @@ branch and opens a PR, and a human decides -- the same path everything else take
     python3 utils/upstream.py --finish-release   # approved release lines ready to tag
     python3 utils/upstream.py --finish-release --apply --name <p>  # tag that one line,
                                                  # close its review PR, freeze it
+    python3 utils/upstream.py --release-assets --apply --name <p> --asset <f>... \
+        [--via <ssh> [--container <c>]]          # attach the approved release files
 
 Record maintenance and one publishing step. None of it does any porting -- that needs a
 GPU host and a session. These keep the record true, tell someone, and send an approved
@@ -1596,7 +1598,7 @@ def base_conflict(name, d, tip):
         # A release line has no upstream PR by construction. What its rounds
         # must keep merging with is upstream's release branch -- the branch the
         # pristine mirror copies, under the same name.
-        base_ref = d.get("fork_default_branch") or "main"
+        src_ref, base_ref = moatlib.upstream_source(d)
         source, up = d.get("upstream_url") or "", d.get("upstream_url") or "?"
     else:
         m = re.search(r"github\.com/([^/]+/[^/]+)/pull/(\d+)", d.get("pr_url") or "")
@@ -1608,8 +1610,9 @@ def base_conflict(name, d, tip):
         if not base_ref:
             return ("unknown", f"cannot read the base branch of {up}#{num}")
         source = f"https://github.com/{up}"
+        src_ref = f"refs/heads/{base_ref}"
     f = _run(["git", "-C", str(clone), "fetch", source,
-                        f"+refs/heads/{base_ref}:refs/moat/base"],
+                        f"+{src_ref}:refs/moat/base"],
                        capture_output=True, text=True, timeout=120)
     if f.returncode:
         return ("unknown", f"cannot fetch {base_ref} from {up}")
@@ -1896,7 +1899,7 @@ def do_merge_fix(name, d, fix, pr):
         notes.append(stale)
     if fix.get("kind") == "sync" and moatlib.release_delivered(d):
         # A delivered release line names each approved patch sync as a release
-        # (v1.14.1+rocm.0 for upstream's v1.14.1), annotated with who approved it
+        # (v1.14.1-amd0 for upstream's v1.14.1), annotated with who approved it
         # and where, and records it so the next one is numbered from it.
         notes.append(_tag_release_sync(name, d, fix, pr, tip))
     elif fix.get("kind") == "sync":
@@ -2282,6 +2285,247 @@ def _finish_one(name, d, apply):
     return 0 if ok else 1
 
 
+# ---- release lines: attaching the approved assets ---------------------------
+#
+# The review PR of a release line names each release asset by file name and
+# sha256, and approving it approves exactly those files. --release-assets is the
+# third pre-authorized write, on the same contract as --publish and --merge-fix:
+# it runs only after --finish-release recorded the approval and the tag, re-reads
+# the review PR to confirm its title and body still hash to what was approved,
+# and attaches a file only when its own sha256 equals the approved one. After
+# each upload it reads the asset's digest back from GitHub. It never creates or
+# publishes the GitHub release: the release notes are not part of the review PR,
+# so the draft release and its publication stay a person's acts.
+#
+# --via runs the upload on another host over ssh (inside --container with docker
+# exec when given). Large uploads from some networks stall for hours while the
+# same files go up in seconds from a fleet host; a local file is streamed to the
+# host first and checked there again before anything is uploaded.
+
+ASSET_SUFFIXES = (".whl", ".tar.gz", ".tgz", ".zip", ".conda")
+_SHA256 = re.compile(r"\b[0-9a-f]{64}\b")
+_ASSET_NAME = re.compile(r"`([^`/\\\s]+)`")
+REMOTE_PREFIX = "remote:"
+
+
+def approved_assets(body):
+    """{file name: sha256} for every line of the review PR body that names exactly
+    one asset file (in backticks) and exactly one sha256."""
+    out = {}
+    for line in (body or "").splitlines():
+        names = [n for n in _ASSET_NAME.findall(line)
+                 if n.lower().endswith(ASSET_SUFFIXES)]
+        shas = _SHA256.findall(line)
+        if len(names) == 1 and len(shas) == 1:
+            out[names[0]] = shas[0]
+    return out
+
+
+def _file_sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _remote_argv(via, container, script, stdin=False):
+    """argv that runs `script` with sh on the upload host (inside the container)."""
+    import shlex
+    inner = ["sh", "-c", script]
+    if container:
+        inner = ["docker", "exec"] + (["-i"] if stdin else []) + [container] + inner
+    return ["ssh", "-o", "BatchMode=yes", via, shlex.join(inner)]
+
+
+def _release_view(real, fork, tag):
+    r = _run([real, "release", "view", tag, "-R", fork, "--json",
+              "tagName,isDraft,assets"], capture_output=True, text=True, timeout=90)
+    if r.returncode:
+        return None, (r.stderr or r.stdout).strip()[:160]
+    try:
+        return json.loads(r.stdout), None
+    except json.JSONDecodeError:
+        return None, "unreadable gh output"
+
+
+def _asset_digests(view):
+    return {a.get("name"): (a.get("digest") or "").removeprefix("sha256:")
+            for a in (view or {}).get("assets") or []}
+
+
+def release_assets_blockers(name, d, pr):
+    """(blockers, approved {name: sha256}) for attaching assets to `name`'s release."""
+    sys.path.insert(0, str(TOOLS_ROOT / "utils"))
+    import moatlib
+    bad = []
+    rel = d.get("release") or {}
+    if not moatlib.release_line(d):
+        bad.append("not a release line")
+    if not rel.get("tag"):
+        bad.append("no release recorded: run --finish-release --apply first")
+    a = d.get("pr_approval") or {}
+    if pr is None:
+        bad.append("could not read the review PR -- an outage is not an approval")
+        return bad, {}
+    if moatlib._approving_review(pr) is None:
+        bad.append("the review PR carries no standing approval")
+    if not a.get("content_sha256") or \
+            moatlib._content_digest(pr) != a["content_sha256"]:
+        bad.append("the review PR's title or body no longer matches what was "
+                   "approved")
+    approved = approved_assets(pr.get("body"))
+    added = moatlib.approved_rocm_assets(d)
+    clash = sorted(f for f, sha in added.items() if f in approved and approved[f] != sha)
+    if clash:
+        bad.append(f"approved twice with different sha256s: {', '.join(clash)}")
+    approved = {**approved, **added}
+    if not approved:
+        bad.append("neither the approved review PR body nor an approved ROCm build "
+                   "names an asset with a sha256")
+    return bad, approved
+
+
+def _check_asset(spec, approved, via, container):
+    """(file name, problem or None, local path or None, remote path or None)."""
+    remote = spec.startswith(REMOTE_PREFIX)
+    path = spec[len(REMOTE_PREFIX):] if remote else spec
+    base = path.replace("\\", "/").rsplit("/", 1)[-1]
+    want = approved.get(base)
+    if want is None:
+        return base, "not named in the approved review PR body", None, None
+    if remote:
+        if not via:
+            return base, f"{REMOTE_PREFIX} needs --via", None, None
+        import shlex
+        r = _run(_remote_argv(via, container, f"sha256sum {shlex.quote(path)}"),
+                 capture_output=True, text=True, timeout=600)
+        got = (r.stdout or "").split()[:1]
+        if r.returncode or not got:
+            return base, f"cannot hash it on {via}: {(r.stderr or '').strip()[:80]}", \
+                None, None
+        if got[0] != want:
+            return base, f"sha256 on {via} is {got[0][:12]}, approved {want[:12]}", \
+                None, None
+        return base, None, None, path
+    if not os.path.isfile(path):
+        return base, "no such file", None, None
+    got = _file_sha256(path)
+    if got != want:
+        return base, f"sha256 is {got[:12]}, approved {want[:12]}", None, None
+    return base, None, path, None
+
+
+def _upload(real, fork, tag, base, local, remote, via, container, want):
+    """Upload one checked asset; returns (ok, detail)."""
+    import shlex
+    if not via:
+        r = _run([real, "release", "upload", tag, "-R", fork, local],
+                 capture_output=True, text=True, timeout=3600)
+        return (r.returncode == 0, (r.stderr or r.stdout).strip()[:160])
+    staged = None
+    if local:
+        staged = f"/tmp/moat-release-assets-{os.getpid()}/{base}"
+        d = staged.rsplit("/", 1)[0]
+        with open(local, "rb") as f:
+            r = _run(_remote_argv(via, container,
+                                  f"mkdir -p {shlex.quote(d)} && cat > "
+                                  f"{shlex.quote(staged)}", stdin=True),
+                     stdin=f, capture_output=True, timeout=3600)
+        if r.returncode:
+            return False, f"could not copy it to {via}"
+        r = _run(_remote_argv(via, container, f"sha256sum {shlex.quote(staged)}"),
+                 capture_output=True, text=True, timeout=600)
+        if (r.stdout or "").split()[:1] != [want]:
+            return False, f"the copy on {via} does not hash to the approved sha256"
+        remote = staged
+    up = _run(_remote_argv(via, container,
+                           f"gh release upload {shlex.quote(tag)} -R "
+                           f"{shlex.quote(fork)} {shlex.quote(remote)}"),
+              capture_output=True, text=True, timeout=3600)
+    if staged:
+        _run(_remote_argv(via, container,
+                          f"rm -rf {shlex.quote(staged.rsplit('/', 1)[0])}"),
+             capture_output=True, text=True, timeout=120)
+    return (up.returncode == 0, (up.stderr or up.stdout).strip()[:160])
+
+
+def report_release_assets(name, assets, apply, via=None, container=None):
+    """Check (and with apply, attach) approved assets to one release line's
+    GitHub release. Returns 0 when every asset is attached or ready, else 1."""
+    sys.path.insert(0, str(TOOLS_ROOT / "utils"))
+    import moatlib
+    import gh_guard
+    d, _where = moatlib.project_record(name)
+    if not d:
+        print(f"release-assets: no project {name}")
+        return 1
+    rel = d.get("release") or {}
+    url = rel.get("review_pr") or d.get("review_pr")
+    pr = moatlib.fetch_review_pr(url) if url else None
+    bad, approved = release_assets_blockers(name, d, pr)
+    if bad:
+        print(f"  HELD       {name:26} {bad[0][:78]}")
+        for b in bad[1:]:
+            print(f"             {'':26} {b[:78]}")
+        return 1
+    real = gh_guard.real_gh()
+    if real is None:
+        print("release-assets: gh is not installed")
+        return 1
+    fork = (d.get("fork_url") or "").replace("https://github.com/", "")
+    tag = rel["tag"]
+    view, err = _release_view(real, fork, tag)
+    if view is None:
+        print(f"  HELD       {name:26} no GitHub release for {tag} on {fork} "
+              f"({err}); a person creates the draft release with its notes")
+        return 1
+    have = _asset_digests(view)
+    print(f"release-assets: {name} {tag} on {fork} "
+          f"({'draft' if view.get('isDraft') else 'published'}); approved: "
+          f"{', '.join(sorted(approved))}")
+    ret = 0
+    for spec in assets:
+        base, problem, local, remote = _check_asset(spec, approved, via, container)
+        if problem:
+            print(f"  REFUSED    {base}: {problem}")
+            ret = 1
+            continue
+        want = approved[base]
+        if base in have:
+            if have[base] == want:
+                print(f"  ATTACHED   {base}: already on the release, digest matches")
+            else:
+                print(f"  REFUSED    {base}: the release already has a different "
+                      f"file of that name (digest {have[base][:12] or '?'}); a "
+                      f"person removes it")
+                ret = 1
+            continue
+        if not apply:
+            print(f"  READY      {base}: sha256 matches the approval"
+                  + (f"; uploads via {via}" if via else ""))
+            continue
+        ok, detail = _upload(real, fork, tag, base, local, remote, via, container,
+                             want)
+        view, _err = _release_view(real, fork, tag)
+        got = _asset_digests(view).get(base)
+        if ok and got == want:
+            print(f"  UPLOADED   {base}: GitHub's digest matches the approval")
+        else:
+            print(f"  FAILED     {base}: {detail or 'upload failed'}; digest on "
+                  f"GitHub: {(got or 'none')[:12]}")
+            ret = 1
+    missing = sorted(set(approved) - set(_asset_digests(
+        _release_view(real, fork, tag)[0] if apply else view)))
+    if missing:
+        print(f"  MISSING    still not on the release: {', '.join(missing)}")
+    if not apply and ret == 0:
+        print(f"\n  --release-assets --apply --name {name} --asset <file>... "
+              f"uploads them.")
+    return ret
+
+
 # ---- maintained forks: the drift sweep --------------------------------------
 #
 # A maintained fork (moatlib.set_maintained) is a port branch upstream points its
@@ -2337,6 +2581,8 @@ def drift_status(name, d):
     (merges clean, but upstream touched files the port also changed), "behind"
     (upstream moved, nothing the port changed), "current", or "unknown" (the
     probe could not run -- which is an answer, never silence)."""
+    sys.path.insert(0, str(TOOLS_ROOT / "utils"))
+    import moatlib
     up_url, fork_url = d.get("upstream_url"), d.get("fork_url")
     base = d.get("fork_default_branch") or "main"
     branch = d.get("fork_branch") or "moat-port"
@@ -2348,10 +2594,14 @@ def drift_status(name, d):
         return _run(["git", "-C", str(repo), *a],
                               capture_output=True, text=True, timeout=timeout)
 
-    for remote, ref, local in (("upstream", base, "refs/drift/base"),
-                               ("fork", branch, "refs/drift/port")):
+    # A release line that follows an upstream TAG fetches the tag; the fork's
+    # mirror is still the branch named `base`.
+    up_ref = (moatlib.upstream_source(d)[0] if moatlib.release_line(d)
+              else f"refs/heads/{base}")
+    for remote, ref, local in (("upstream", up_ref, "refs/drift/base"),
+                               ("fork", f"refs/heads/{branch}", "refs/drift/port")):
         f = git("fetch", "-q", "--filter=blob:none", remote,
-                f"+refs/heads/{ref}:{local}", timeout=300)
+                f"+{ref}:{local}", timeout=300)
         if f.returncode:
             return ("unknown", {"why": f"cannot fetch {ref} from the {remote} "
                                        f"({(f.stderr or '').strip()[:60]})"})
@@ -2359,7 +2609,7 @@ def drift_status(name, d):
     if not mb:
         return ("unknown", {"why": f"no merge base between {base} and {branch}"})
     info = {"base": base, "branch": branch, "merge_base": mb,
-            "base_tip": git("rev-parse", "refs/drift/base").stdout.strip(),
+            "base_tip": git("rev-parse", "refs/drift/base^{commit}").stdout.strip(),
             "port_tip": git("rev-parse", "refs/drift/port").stdout.strip(),
             "behind": int(git("rev-list", "--count",
                               f"{mb}..refs/drift/base").stdout.strip() or 0)}
@@ -2402,6 +2652,31 @@ def drift_status(name, d):
     return ("overlap" if info["overlap"] else "behind", info)
 
 
+def newer_patch_tags(d):
+    """Upstream tags in the same release series as a tag-following release
+    line's `upstream_tag`, newer than it (v0.19.0 -> v0.19.1, v3.12 -> v3.12.1),
+    highest first. A fixed tag never drifts, so this is how its patch releases
+    are noticed. Empty for a line that follows a branch, and when unreadable."""
+    tag = d.get("upstream_tag")
+    m = re.fullmatch(r"(v?)(\d+)\.(\d+)((?:\.\d+)*)", tag or "")
+    if not m:
+        return []
+    r = _run(["git", "ls-remote", "--tags", "--refs", d.get("upstream_url") or ""],
+             capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        return []
+    key = lambda t: tuple(int(x) for x in re.findall(r"\d+", t))
+    cur = key(tag)
+    out = []
+    for line in r.stdout.splitlines():
+        t = line.split("refs/tags/", 1)[-1].strip()
+        n = re.fullmatch(rf"{re.escape(m.group(1))}{m.group(2)}\.{m.group(3)}"
+                         rf"(?:\.\d+)*", t)
+        if n and key(t) > cur:
+            out.append(t)
+    return sorted(out, key=key, reverse=True)
+
+
 def report_drift(apply=False):
     sys.path.insert(0, str(TOOLS_ROOT / "utils"))
     import moatlib
@@ -2433,6 +2708,11 @@ def report_drift(apply=False):
         else:
             print(f"  CURRENT    {name:26} the port branch contains upstream "
                   f"{info['base']}'s tip")
+        newer = newer_patch_tags(d)
+        if newer:
+            print(f"  NEWTAG     {name:26} upstream tagged {', '.join(newer[:3])} "
+                  f"after {d.get('upstream_tag')} -- a patch release: a person "
+                  f"rules `moatlib.py set-upstream-tag`, then a sync round")
         fix = d.get("fix")
         if fix:
             print(f"  {'':10} {'':26} sync round already in flight on "
@@ -2548,6 +2828,17 @@ def main():
                     help="release lines approved on their in-fork review PR: tag "
                          "the approved commit, freeze the branch and close the "
                          "review PR unmerged (--apply --name <p> to write)")
+    ap.add_argument("--release-assets", action="store_true",
+                    help="with --name and --asset: attach the release files the "
+                         "approved review PR names by sha256 to the line's GitHub "
+                         "release (--apply to upload)")
+    ap.add_argument("--asset", action="append", default=[],
+                    help="with --release-assets: a release file, local or "
+                         "remote:<path> on the --via host (repeatable)")
+    ap.add_argument("--via", help="with --release-assets: ssh target that runs "
+                                  "the upload")
+    ap.add_argument("--container", help="with --via: docker container on that "
+                                        "host to run it in")
     ap.add_argument("--resolve-threads", action="store_true",
                     help="with --name: resolve fork review PR threads whose last "
                          "word is ours (--apply to write)")
@@ -2646,6 +2937,13 @@ def main():
                   "--apply to list what is ready.", file=sys.stderr)
             return 2
         return report_finish_release(apply=a.apply, only=a.name)
+    if a.release_assets:
+        if not a.name or not a.asset:
+            print("--release-assets needs --name <project> and at least one "
+                  "--asset <file>", file=sys.stderr)
+            return 2
+        return report_release_assets(a.name, a.asset, apply=a.apply, via=a.via,
+                                     container=a.container)
     if a.resolve_threads:
         if not a.name:
             print("resolve-threads: pass --name <project>")
