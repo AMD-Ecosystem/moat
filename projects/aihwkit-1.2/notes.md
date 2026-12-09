@@ -2060,3 +2060,18 @@ Script: `<job>/scripts/build.sh <tree> ext|wheel <log>`. Head and baseline built
 - Import smoke test of the head wheel's extracted tree from `/tmp` (`PYTHONPATH=<wheel tree>`, toolkit `lib64` and OpenBLAS on `LD_LIBRARY_PATH`, no GPU): `aihwkit.__version__` is `1.2.0` (no ROCm label from 3bf118e on a CUDA build), `rpu_base.cuda.is_compiled()` is True, `tiles.CudaAnalogTile` exists, a CPU `AnalogLinear(4,3)` forward returns `torch.Size([2, 3])`.
 
 So setup.py's CMAKE_ARGS reading at the head carries the CUDA defines to CMake intact, does not switch HIP on, and stamps neither a ROCm label nor a rocm requirement on a CUDA wheel; the CMake RUNPATH and Windows-only HIP changes do not reach the Linux CUDA build. The concurrent round 16 review (changes-requested, README.md only) does not touch the build; a docs-only follow-up commit needs no new nvcc run.
+
+## Release wheels under the GPU test groups on gfx90a and gfx1100 (2026-12-09, primary)
+
+Answers the round 16 review's Finding 1 by testing instead of rewording: the four Linux release wheels built at 8f7f08c (module byte-identical to the 8d33e44 build; a rebuild at 670fd61 or later only changes the long description) ran the four GPU test groups on both Linux validation GPUs. Script `agent_space/manylinux/wheeltest_aihwkit.sh` in a throwaway `quay.io/pypa/manylinux_2_28_x86_64` container (AlmaLinux 8.10, glibc 2.28, no ROCm on the system, only `/dev/kfd` and `/dev/dri`, `HIP_VISIBLE_DEVICES=0`), per CPython 3.11-3.14 from the image's `/opt/python`: fresh venv, README two-step install (`torch[device-<gfx>]==2.15.0+rocm10.2.0` from the ROCm index, then the wheel with `--extra-index-url`), plus pytest and parameterized; `pip check` clean; tests from `git archive 670fd61 tests` with no `src/` and no PYTHONPATH, `env -i`, `python -I`, `pytest -q -p no:cacheprovider`, `ulimit -c 0`. Resolved aihwkit 1.2.0+rocm10.2.amd0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, rocm 10.2.0; `aihwkit.__file__` in the venv's site-packages; `cuda.is_compiled()` True.
+
+Every one of the 32 runs (4 wheels x 4 groups x 2 GPUs) gave the counts of the source-build validations, 0 failures:
+
+| Group | MI250X `gfx90a` (cp311, cp312, cp313, cp314) | Radeon Pro W7800 `gfx1100` (cp311, cp312, cp313, cp314) |
+|---|---|---|
+| specific + simulator + bindings | 577 passed, 60 skipped | 577 passed, 60 skipped |
+| torch + inference | 406 passed, 55 skipped | 406 passed, 55 skipped |
+| layers_linear + layers_convolution | 566 passed, 216 skipped | 566 passed, 216 skipped |
+| analog_ctx | 179 passed, 29 skipped, 127 subtests | 179 passed, 29 skipped, 127 subtests |
+
+Wheels (sha256 prefix): cp311 64e30683df48973a, cp312 7c48e658f72599c3, cp313 29f205cd82f59ffe, cp314 8d1e44ca61dba4b7. Wall time per group 10-83 s on gfx90a and 10-68 s on gfx1100, except two gfx1100 runs (cp312 analog_ctx 247 s, cp313 layers 276 s) with the same counts; not investigated (first-use kernel compilation or host load are the likely causes, no failure). Correction to "Porting round 16" (notes.md source note at about line 1959): before this run the a97f4c6 wheel results reached 8d33e44 through a binary-equivalence carry-forward over a link-flag change, not through the identical-binary rebuild, and they came from validator-built cp311 `linux_x86_64` wheels, not the manylinux release wheels; this section is now the evidence for the release wheels.
