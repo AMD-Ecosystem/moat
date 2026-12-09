@@ -2046,3 +2046,12 @@ The 03b56ed delta (MSVC `CPUTimer`, framework.h +13) is inert under nvcc + gcc: 
 bef607f9's standalone build again does NOT fail under nvcc: the generated `compressor-standalone.cu` calls `strcmp` (2 uses) without `<cstring>`, and nvcc's host headers supply it transitively; the failure stays specific to hipcc (clang). 03b56ed's `#include <cstring>` (line 52 of the generated file) is additive.
 
 Nothing remains owed for the CUDA path at 03b56ed.
+
+## Follow-up branch 2026-12-09 (checkup session): `hip-followup` cut from upstream bef607f9
+
+jeff ruled (b): open the follow-up PR from a fresh branch so the maintainers see only the new delta, not the seven already-integrated commits plus our merge. `hip-followup` on the fork = bef607f9 + four commits:
+- 739983b `Include <cstring> in the standalone code templates` (content of b51dbd1 / the a6528d4 merge's .cu lines; new message, fenced Test Plan from the 2026-12-08 gfx1100 run)
+- 7685a5f `Skip POSIX-only headers when building with MSVC headers` (framework.h guards from ea0df9b; new message replaces ea0df9b's indented Test Plan, so the recorded commit-message offence does not reach this PR)
+- 0cda2f7 = cherry-pick of be1b4ab, 6284451 = cherry-pick of 03b56ed (messages unchanged)
+
+`git rev-parse HEAD^{tree}` = 46c782d9 for both 6284451 and 03b56ed (byte-identical trees). `squash-carry-forward LC-framework 6284451` carried linux-gfx1100, linux-gfx942, windows-gfx1151 (linux-gfx90a stays at d7d98677, not required). `archive-pr` moved PR #2 into pr_history (round 2), the closed review PR #1 was cleared, then `set-fork-branch LC-framework hip-followup --by jeffdaily`. `jargon.py --port` clean, both new messages pass jargon and prose. `pr-ready` True. `moat-port` stays at 03b56ed, untouched.

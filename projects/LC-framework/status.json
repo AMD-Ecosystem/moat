@@ -7,8 +7,8 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-25T21:02:13Z",
-  "updated_at": "2026-12-09T01:12:22Z",
-  "head_sha": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c",
+  "updated_at": "2026-12-09T21:25:31Z",
+  "head_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
   "depends_on": [],
   "waivers": {},
   "license_spdx": "BSD-3-Clause",
@@ -19,10 +19,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c",
+      "validated_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
       "started_at": "2026-12-08T23:53:18Z",
       "completed_at": "2026-12-09T01:12:09Z",
-      "updated_at": "2026-12-09T01:12:09Z",
+      "updated_at": "2026-12-09T21:24:30Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -39,17 +39,25 @@
       "last_agent": "validator",
       "validated_prior": [
         "d7d98677060e36cfa329db4229c8b3d14cf53b32",
-        "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af"
-      ]
+        "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af",
+        "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c"
+      ],
+      "carry_forward": {
+        "from": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c",
+        "to": "6284451f8bbe88715006a677379f07d9388f6a93",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-09T21:24:30Z"
+      }
     },
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c",
+      "validated_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
       "failed_sha": null,
       "started_at": "2026-08-13T03:03:02Z",
       "completed_at": "2026-12-09T01:12:22Z",
-      "updated_at": "2026-12-09T01:12:22Z",
+      "updated_at": "2026-12-09T21:24:30Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -67,17 +75,25 @@
       "state": "completed",
       "validated_prior": [
         "d7d98677060e36cfa329db4229c8b3d14cf53b32",
-        "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af"
-      ]
+        "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af",
+        "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c"
+      ],
+      "carry_forward": {
+        "from": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c",
+        "to": "6284451f8bbe88715006a677379f07d9388f6a93",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-09T21:24:30Z"
+      }
     },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c",
+      "validated_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
       "failed_sha": "f0ce8cec27f130de90af3646e2c8776b54603db8",
       "started_at": "2026-08-12T21:43:40Z",
       "completed_at": "2026-12-09T01:01:20Z",
-      "updated_at": "2026-12-09T01:01:20Z",
+      "updated_at": "2026-12-09T21:24:30Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -95,8 +111,16 @@
       "last_agent": "validator",
       "validated_prior": [
         "d7d98677060e36cfa329db4229c8b3d14cf53b32",
-        "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af"
-      ]
+        "be1b4abf12b4fc20e17dd01ad18042c9ca57c0af",
+        "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c"
+      ],
+      "carry_forward": {
+        "from": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c",
+        "to": "6284451f8bbe88715006a677379f07d9388f6a93",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-09T21:24:30Z"
+      }
     },
     "linux-gfx90a": {
       "state": "completed",
@@ -122,32 +146,38 @@
       "last_agent": "validator"
     }
   },
-  "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/1",
-  "pr_approval": {
-    "approved_by": "jeffdaily",
-    "at": "2026-11-12T20:30:10Z",
-    "head_sha": "d7d98677060e36cfa329db4229c8b3d14cf53b32",
-    "content_sha256": "6ea4c84297495fbfe7f35285b7d2a931ac0ff0aa0185dc3aeab485fa620e4941",
-    "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/1"
-  },
-  "pr_url": "https://github.com/burtscher/LC-framework/pull/2",
-  "pr_number": 2,
-  "pr_opened_at": "2026-11-13T01:38:11Z",
-  "pr_state": "merged",
-  "published_sha": "d7d98677060e36cfa329db4229c8b3d14cf53b32",
-  "landed_via": {
-    "url": "https://github.com/burtscher/LC-framework/commit/bef607f9d974ccead30bc836f4ede87ecc4b4c5d",
-    "commit": "bef607f9d974ccead30bc836f4ede87ecc4b4c5d",
-    "merged_at": "2026-12-07T21:29:32Z",
-    "carried": "content-differs",
-    "by": "jeffdaily",
-    "at": "2026-12-08T23:48:12Z"
-  },
-  "pr_merged_at": "2026-12-07T21:29:32Z",
   "porting_released": {
     "arch": "windows-gfx1151",
     "since": "2026-12-09T00:53:58Z",
     "at": "2026-12-09T00:54:39Z"
   },
-  "reviewed_sha": "03b56ed1609ad7b99ce5d09813cebfd126e7cf3c"
+  "reviewed_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
+  "pr_history": [
+    {
+      "pr_url": "https://github.com/burtscher/LC-framework/pull/2",
+      "pr_number": 2,
+      "pr_state": "merged",
+      "pr_opened_at": "2026-11-13T01:38:11Z",
+      "pr_merged_at": "2026-12-07T21:29:32Z",
+      "published_sha": "d7d98677060e36cfa329db4229c8b3d14cf53b32",
+      "landed_via": {
+        "url": "https://github.com/burtscher/LC-framework/commit/bef607f9d974ccead30bc836f4ede87ecc4b4c5d",
+        "commit": "bef607f9d974ccead30bc836f4ede87ecc4b4c5d",
+        "merged_at": "2026-12-07T21:29:32Z",
+        "carried": "content-differs",
+        "by": "jeffdaily",
+        "at": "2026-12-08T23:48:12Z"
+      },
+      "archived_at": "2026-12-09T21:25:28Z"
+    }
+  ],
+  "pr_round": 2,
+  "fork_branch": "hip-followup",
+  "fork_branch_ruling": {
+    "branch": "hip-followup",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-09T21:25:30Z",
+    "reason": "follow-up PR from a branch cut at upstream bef607f9 carrying only the delta; tree identical to moat-port 03b56ed"
+  }
 }
