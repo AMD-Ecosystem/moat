@@ -216,3 +216,8 @@
 {"kind":"phase","ts":"2026-12-08T20:41:46Z","phase":"test","seconds":4.333,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300-20261208-123439-warp116-porter7-prompt/moat/agent_space/run.sh um-off 1200 -m unittest -v warp.tests.cuda.test_unified_memory"}
 {"kind":"phase","ts":"2026-12-08T20:42:02Z","phase":"test","seconds":4.846,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300-20261208-123439-warp116-porter7-prompt/moat/agent_space/run.sh um-forced-inline 1200 -c import warp._src.utils as u; u.check_p2p = lambda: True; import unittest; unittest.main(module='warp.tests.cuda.test_unified_memory', argv=['test_unified_memory'])"}
 {"kind":"session","ts":"2026-12-08T20:43:07Z","epoch":1796762587.881053,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-08T21:43:41Z","epoch":1796766221.679537,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-08T21:45:38Z","phase":"compile","seconds":110.829,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/build.sh"}
+{"kind":"phase","ts":"2026-12-08T23:50:26Z","phase":"test","seconds":7039.83,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/runfiles.sh"}
+{"kind":"phase","ts":"2026-12-08T23:59:16Z","phase":"test","seconds":497.26,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w116/heldrun.sh"}
+{"kind":"session","ts":"2026-12-09T00:00:22Z","epoch":1796774422.345019,"event":"end","platform":"windows-gfx1151"}
