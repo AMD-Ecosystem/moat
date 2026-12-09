@@ -6,10 +6,10 @@
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "porting",
+  "stage": "delta-ported",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-09T22:45:44Z",
-  "head_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+  "updated_at": "2026-12-09T22:54:05Z",
+  "head_sha": "670fd61545998303ed522389878b6f417aa420ed",
   "depends_on": [],
   "waivers": {},
   "platforms": {
@@ -39,11 +39,11 @@
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+      "validated_sha": "670fd61545998303ed522389878b6f417aa420ed",
       "failed_sha": "8869c2fbfe64858427547ac0bf0c4862113562dd",
       "started_at": "2026-12-09T06:52:49Z",
       "completed_at": "2026-12-09T22:40:47Z",
-      "updated_at": "2026-12-09T22:45:44Z",
+      "updated_at": "2026-12-09T22:54:05Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -58,16 +58,27 @@
         "last_session_at": null
       },
       "last_agent": "validator",
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "8f7f08cf71f30a88397cc603b18d61efd9812dc5"
+      ],
+      "carry_forward": {
+        "from": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+        "to": "670fd61545998303ed522389878b6f417aa420ed",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-09T22:52:43Z"
+      }
     },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+      "validated_sha": "670fd61545998303ed522389878b6f417aa420ed",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-09T22:41:11Z",
-      "updated_at": "2026-12-09T22:41:11Z",
+      "updated_at": "2026-12-09T22:52:43Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -83,29 +94,28 @@
       },
       "state": "completed",
       "validated_prior": [
-        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
         "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
         "10b70b155a13ba51b16995da80178f82a5210147",
-        "8869c2fbfe64858427547ac0bf0c4862113562dd"
+        "8869c2fbfe64858427547ac0bf0c4862113562dd",
+        "8f7f08cf71f30a88397cc603b18d61efd9812dc5"
       ],
       "carry_forward": {
-        "from": "8869c2fbfe64858427547ac0bf0c4862113562dd",
-        "to": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "rpu_base .so byte-identical (sha256) for cp311-cp314 between the manylinux container release builds at 8d33e44 and 8f7f08c (same paths and toolchain: cp311 2156088238aa7424, cp312 93ae0a923519bcfc, cp",
-        "at": "2026-12-09T22:41:11Z",
-        "host_checked": true
+        "from": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+        "to": "670fd61545998303ed522389878b6f417aa420ed",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-09T22:52:43Z"
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+      "validated_sha": "670fd61545998303ed522389878b6f417aa420ed",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:37Z",
       "completed_at": "2026-12-09T22:41:10Z",
-      "updated_at": "2026-12-09T22:41:10Z",
+      "updated_at": "2026-12-09T22:52:43Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -122,19 +132,18 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "a97f4c63532aea188f4ad2902eeda38b1d91fa5a",
         "8d33e4469f489d45b1ca03eccd9f4f6365e96de9",
         "10b70b155a13ba51b16995da80178f82a5210147",
-        "8869c2fbfe64858427547ac0bf0c4862113562dd"
+        "8869c2fbfe64858427547ac0bf0c4862113562dd",
+        "8f7f08cf71f30a88397cc603b18d61efd9812dc5"
       ],
       "carry_forward": {
-        "from": "8869c2fbfe64858427547ac0bf0c4862113562dd",
-        "to": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "rpu_base .so byte-identical (sha256) for cp311-cp314 between the manylinux container release builds at 8d33e44 and 8f7f08c (same paths and toolchain: cp311 2156088238aa7424, cp312 93ae0a923519bcfc, cp",
-        "at": "2026-12-09T22:41:10Z",
-        "host_checked": true
+        "from": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
+        "to": "670fd61545998303ed522389878b6f417aa420ed",
+        "method": "source-class",
+        "class": "doc-only",
+        "detail": "no changes",
+        "at": "2026-12-09T22:52:43Z"
       }
     }
   },
@@ -187,13 +196,9 @@
   },
   "porting_released": {
     "arch": "windows-gfx1151",
-    "since": "2026-12-09T22:08:42Z",
-    "at": "2026-12-09T22:12:09Z"
+    "since": "2026-12-09T22:45:44Z",
+    "at": "2026-12-09T22:54:05Z"
   },
   "reviewed_sha": "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
-  "porting": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-09T22:45:44Z",
-    "holder": "2e86842d8592"
-  }
+  "porting": null
 }
