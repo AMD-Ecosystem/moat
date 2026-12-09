@@ -1502,7 +1502,7 @@ Gates: `utils/prose.py` clean on both bodies; `utils/jargon.py --port aihwkit-1.
 
 - The cp311 wheel built the documented way, its install in a fresh venv with the README two-step, `tests/test_specific_tiles.py` and the short AnalogLinear training. Owed by the next windows-gfx1151 validation at c495102; the code delta from 8869c2f is two CMake lines in Windows-only branches, so the 8869c2f GPU results (577/60 etc. above) are expected to carry over once a wheel builds without workarounds.
 - No CUDA compile check: both changes sit in `WIN32`/`USE_HIP` branches that a CUDA configure never enters.
-- Scratch left for the validator to reuse or delete: `D:/Develop/aih12w/bfix311` (build tree), `fix_build.sh`, `fix_build311.log`, `offrepro/`.
+- Scratch: the build tree `D:/Develop/aih12w/bfix311` and its 370 MB log were deleted after the run; `D:/Develop/aih12w/fix_build.sh` (the command above) and `D:/Develop/aih12w/offrepro/` (k.hip and the extracted rdc images) remain.
 
 ### Toolchain defect behind the all-target Windows wheels: clang-cl `/Fo` with several `--offload-arch`
 
