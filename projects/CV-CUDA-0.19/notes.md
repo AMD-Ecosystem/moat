@@ -1905,3 +1905,24 @@ Every family recorded there is gone: the 19 `cvcuda_test_system` failures (Color
 - Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `6f863a0e`.
 
 State: linux-gfx1100 -> `completed` at `6f863a0e`.
+
+## Release build 2026-12-09 at the head `6f863a0e` (manylinux_2_28 container) and its driver-only gates
+
+This is the same script, container and command as the `26b161bd` build above. That build is kept on the build host as `cvcuda/build-rel-26b161bd`; it is superseded and not a release asset. The rebuild finished in 61 min.
+
+Asset: `cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`, 95,580,020 bytes, sha256 `22c46ca0db1c6804daaa7be8637ad0a4605b45c3dc502b7c5ae134bb4305565b`.
+- Contents: six modules, highest symbol `GLIBC_2.27`, no `GLIBCXX`, no ROCm library, and METADATA as before.
+- `libcvcuda` gets a new auditwheel hash (`libcvcuda-40ed4752`), because the library embeds the source commit. `libnvcv_types-d741df30` is unchanged.
+
+The driver-only gates were rerun with the same four containers, on MI300X GPU 7:
+
+| Container | Python | Result |
+|---|---|---|
+| almalinux:8 | 3.12.16 | suite 13356 passed, 335 skipped, 1 deselected, 0 failed (257 s), 0 HIPRTC errors |
+| manylinux_2_28 image | 3.14.10t, GIL disabled | suite 13339 passed, 352 skipped, 1 deselected, 0 failed (239 s), 0 HIPRTC errors |
+| ubuntu:22.04 | 3.10.12 | smoke: flip exact, CuPy JIT sum 135 |
+| ubuntu:24.04 | 3.12.3 | smoke: flip exact, CuPy JIT sum 135 |
+
+The counts equal those of the `26b161bd` wheel. The smoke's nearest-resize line still compared against the wrong offset. That offset is explained above, and the script now compares pixel centers.
+
+Release state: completed on linux-gfx90a and linux-gfx1100 at `6f863a0e` with zero failures, reviewed at `6f863a0e`, nvcc clean, windows waived, `pr-ready` True. The release review PR waits on jeff's approval of its draft.
