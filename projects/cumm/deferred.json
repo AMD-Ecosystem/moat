@@ -15,8 +15,8 @@
       "decided": {
         "choice": "defer",
         "by": "Jeff Daily",
-        "at": "2026-12-08T23:09:34Z",
-        "note": "ruled 2026-12-08: keep as a known limitation; needs a foreign comgr loaded before cumm, and fails loudly at compile time"
+        "at": "2026-12-09T00:54:20Z",
+        "note": "ruled defer by Jeff Daily, stated in his round-8 review order of 2026-12-09"
       },
       "summary_history": [
         {
@@ -41,8 +41,8 @@
       "decided": {
         "choice": "defer",
         "by": "Jeff Daily",
-        "at": "2026-12-08T23:41:50Z",
-        "note": "ruled 2026-12-08: leave gfx1251 on SIMT until TheRock/rocWMMA ship it"
+        "at": "2026-12-09T00:54:20Z",
+        "note": "ruled defer by Jeff Daily, stated in his round-8 review order of 2026-12-09"
       }
     }
   ]
