@@ -2011,3 +2011,38 @@ CUDA no-regression compile: not run, because this host has no CUDA toolkit (`/us
 Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the clone). Documentation is upstream's README "HIP Conversion" sections (README.md lines 68 and 219), followed verbatim above. `git -C projects/LC-framework/src status --porcelain` empty, and no fork commit was made or needed. `amd-smi process -g 37`: no processes left running.
 
 Still owed at 03b56ed: linux-gfx1100 (wave32) revalidation and the nvcc compile check.
+
+## CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head 03b56ed
+
+Fleet worker on a ROCm host that carries a CUDA toolkit (no NVIDIA GPU; compile and link only, nothing run on any GPU). Closes the nvcc item owed at 03b56ed. Toolkit `Cuda compilation tools, release 12.8, V12.8.93` (`/usr/local/cuda-12.8`), host compiler gcc 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1). Two trees compared: fork head 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c (`moat-port`) and upstream bef607f9. Every build ran in its own fresh `git archive <sha>` copy (the generators write into the tree), 26 builds at 16 parallel. Commands, the generators' printed lines (README's plus `-std=c++17`) with `-arch=sm_70` replaced by `-arch=sm_80`:
+
+```
+F='-O3 -march=native -fopenmp -mno-fma -ffp-contract=off'
+# device
+./generate_Device_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# hybrid
+./generate_Hybrid_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_CPU -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# CPU
+./generate_Host_LC-Framework.py
+g++ $F -DUSE_CPU -I. -std=c++17 -o lc lc.cpp
+# standalone GPU, for P in "TUPL4_1 RRE_1 CLOG_1" "RZE_4" "BIT_4 RAZE_4" "DIFF_8 HCLOG_8"
+./generate_standalone_GPU_compressor_decompressor.py "" "$P"
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o compress compressor-standalone.cu
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o decompress decompressor-standalone.cu
+# standalone CPU, same four pipelines
+./generate_standalone_CPU_compressor_decompressor.py "" "$P"
+g++ $F -I. -std=c++17 -o compress compressor-standalone.cpp
+g++ $F -I. -std=c++17 -o decompress decompressor-standalone.cpp
+```
+
+Plus the README's literal `-arch=sm_70` for the device build and the "TUPL4_1 RRE_1 CLOG_1" standalone pair, on both trees.
+
+Result: PASS, no regression. All 13 builds per tree exit 0 on both 03b56ed and bef607f9, with no nvcc, host-compiler or linker warning or error. The full build logs (generator output plus compiler output) are byte-identical between the trees for every one of the 13 builds. The only non-compiler line is the hybrid generator's `Warning: skipping unmatched preprocessors: h_LOR1D_i32` (same on both, as at be1b4ab). The sm_70 builds carry only nvcc's `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` deprecation warning, one per nvcc call, same on both. `cuobjdump --list-elf` lists sm_80 cubins for the device `lc` (sm_70 for the sm_70 build). The generated standalone sources name the requested components (e.g. d_BIT_4/d_RAZE_4, d_TUPL4_1/d_RRE_1/d_CLOG_1).
+
+The 03b56ed delta (MSVC `CPUTimer`, framework.h +13) is inert under nvcc + gcc: the generated hybrid `lc.cu` is identical between the trees, and `nvcc -E -arch=sm_80 -DUSE_CPU -DUSE_GPU -I. -std=c++17 -Xcompiler -P lc.cu` (the `USE_CPU` path that compiles `CPUTimer`) gives identical output (161840 lines, `cmp` clean) on 03b56ed and bef607f9.
+
+bef607f9's standalone build again does NOT fail under nvcc: the generated `compressor-standalone.cu` calls `strcmp` (2 uses) without `<cstring>`, and nvcc's host headers supply it transitively; the failure stays specific to hipcc (clang). 03b56ed's `#include <cstring>` (line 52 of the generated file) is additive.
+
+Nothing remains owed for the CUDA path at 03b56ed.
