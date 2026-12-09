@@ -1524,13 +1524,13 @@ Then the same command without the switch, as a same-environment reference.
 | round 7, default | 0.011649 / 0.99995 | 0.012131 / 0.99994 | 2 F |
 | round 6, default (cell: 0.012 / 0.012) | 0.011649 | 0.012131 | 2 F |
 
-- With the packed decode off, single-token reproduces round 3 (1.5e-4). Batched reads 0.0050 against round 3's 0.0068, which is inside the 0.01 bound either way. The margin on this partition is about 2x, not round 3's 1.5x. top1 agreement 1.0 in all four runs.
+- With the packed decode off, single-token reproduces round 3 (1.5e-4). Batched reads 0.0050 against round 3's 0.0068, which is inside the 0.01 bound either way. The margin on this partition is about 2x, not round 3's 1.5x. top1 agreement 1.0 in the three runs with logs (both round-7 runs and round 6's default; round 3's packed-off top-1 is not recorded) (corrected by Review 2026-12-09 round 7; it said "in all four runs").
 - The default figures reproduce round 6 exactly, so this partition and code cache give the same default result as the round-6 run behind the cell's 0.012 / 0.012.
 - `kv-cache-support.md` was not changed (Jeff's call; see the question below).
 
 ### Gates before the push
 
-`python3 utils/prose.py` on the message: clean. `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Title 54 characters, no `[ROCm]` (the diff names no HIP), no trailers, AI disclosure in the body. `git status --porcelain` clean (tracked files). `git push origin moat-port`: ecf8bcbb..629c86f9 (verified with `ls-remote`). `advance-head jitllm 629c86f9f17366b3bf2a4c511e3e791100e25936`.
+`python3 utils/prose.py` on the message: clean. `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Title 53 characters (corrected by Review 2026-12-09 round 7; it said 54), no `[ROCm]` (the diff names no HIP), no trailers, AI disclosure in the body. `git status --porcelain` clean (tracked files). `git push origin moat-port`: ecf8bcbb..629c86f9 (verified with `ls-remote`). `advance-head jitllm 629c86f9f17366b3bf2a4c511e3e791100e25936`.
 
 ### What the review must check
 
@@ -1539,3 +1539,31 @@ https://github.com/AMD-Ecosystem/jitllm/compare/ecf8bcbb...629c86f9
 - Question 1 evidence: the table above against `logs/g4-off.log` and `logs/g4-default.log` in this job's directory (container-local; the figures are copied here).
 - Not done, by instruction: the upstream sync (Review 2026-12-09 question 2) and any `kv-cache-support.md` edit.
 - Still pending (Jeff): Q3, Q4, Q5 of Review 2026-12-04; Review 2026-12-07 question 1 (tooling, `main`); Review 2026-12-09 questions 1 and 2.
+
+## Review 2026-12-09, round 7 (linux-gfx942, reviewer; fork `moat-port` ecf8bcbb..629c86f9, porter round 7)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on a fresh clone of the fork, over `git diff ecf8bcbb 629c86f9` (one commit, `pom.xml` +2/-3, a comment). An independent child agent fact-checked every claim below against the code, the history and the porter's round-7 and round-6 logs (read-only). I re-read the cited lines and log lines for each verdict. Gates: `utils/jargon.py --port jitllm` clean, `moatlib.py audit-commits jitllm` OK, `utils/prose.py` on the message clean, title 53 characters, no `[ROCm]` (the diff names no HIP), no trailers, AI disclosure and Test Plan present, `git status --porcelain` clean. No GPU used, no validation, no upstream sync, nothing pushed to the fork. Tools ran on `$FLEET_VENV`.
+
+**Verdict: review-passed. No finding in code, tests, docs or the message.** Review 2026-12-09 finding 1 is fixed. Two records slips in Porter round 7 are corrected in place. Review 2026-12-09's other conclusions stand: the delta touches only the comment.
+
+### What the request asked to check
+
+- **The new parenthesis (`pom.xml:464-465`) for every combination.** It sits in the `accel-tests` profile, so it speaks only when `-Paccel-tests` is active, and it is conditional on `-Dtornadovm.sdk`. Both given: true; the `bsh-property` step (`pom.xml:1067-1095`, in the `tornadovm-sdk` profile activated by the `tornadovm.sdk` property) finds `accel-tests` in `getActiveProfiles()` and sets `maven.test.additionalClasspath`; the round-7 logs show the step run at initialize and the CUDA no-regression check of 2026-12-09 saw the SDK jars on `surefire.test.class.path`. `-Dtornadovm.sdk` alone: the step adds nothing and the comment's profile is inactive, so nothing is claimed. `-Paccel-tests` alone, or neither: the clause does not apply. Edge cases, not findings: `-P tornadovm-sdk` without the property is stopped by the `one-tornadovm-source` enforcer rule at validate (`pom.xml:810-830`), before the step; `-Dtornadovm.sdk=false` still activates the SDK route (name-only activation, upstream behavior), consistently with the comment; `accel-tests` has no `<activation>`, so `-P` or a settings `activeProfiles` entry are the only ways on, and both appear in `getActiveProfiles()`. "tornado-* and tc-* jars" omits the `-libs.jar` exclusion and "for that scan" names the purpose, not every effect; the step's own comment (`pom.xml:1054-1060`) states both, so this is shorthand, not a misleading claim.
+- **No contradiction left.** The parenthesis agrees with the step comment. No other text in `pom.xml`, `docs/`, `README.md`, `CONTRIBUTING.md`, `.agents/` or `.claude/` says an SDK build has no TornadoVM on the accel-tests class path; `docs/tornadovm-from-maven-central-plan.md:260-263` still does, but it is upstream's historical plan doc (last changed in 468bff4d, an ancestor of the mirror 322b4b7d), as Review 2026-12-09 treated it. Observation, not new: "Only the drivers stay off the class path" (`pom.xml:456-457`) now holds for the Maven Central dependencies only, since the SDK list includes `tornado-drivers-*`; this dates from 907d063a and Review 2026-12-09 judged those jars harmless.
+- **The commit message claims only what was measured.** "Comment only; no build behavior changes" matches the diff. The history sentence matches 907d063a. "BUILD SUCCESS, Tests run: 995, Failures: 0, Errors: 0, Skipped: 6" matches the round-7 `install.log`. That log finished at 03:55:42Z, before the commit (03:57:35Z), and does not show whether the working tree already had the edit; for a comment-only XML change the outcome cannot differ, and the pom parses at 629c86f9.
+- **Round-7 Gemma 4 evidence.** Every figure in the Porter round 7 table matches `g4-off.log` and `g4-default.log`: off 1.5290946e-4 / 0.9999999969 and 0.0050324 / 0.99999669, 2/0, BUILD SUCCESS; default 0.011649257 / 0.99995487 and 0.012130902 / 0.99993888, 2 F on "relative L2 above 0.01". The defaults equal round 6's `c3-run1.log` exactly. Margins 0.01/0.005032 = 1.99 and 0.01/0.0068 = 1.47 are right. The switch is real (`Gemma4Q8_0FFNLayers.java:268`, `Gemma4PlanProvider.java:71`), and the 77x single-token difference between the two same-environment runs shows it reached the test JVM. `kv-cache-support.md:51` is unchanged, by instruction; its 0.012 / 0.012 and 1.5e-4 / 0.0068 match the runs they cite.
+
+### Records corrected in place (Porter round 7)
+
+1. "top1 agreement 1.0 in all four runs": round 3's packed-off top-1 is not recorded anywhere (line 535 gives rel L2 only). Now says the three runs with logs.
+2. "Title 54 characters": it is 53.
+
+Not corrected, because the records do not say: whether round 3's Gemma 4 packed-off figure came from `-Djitllm.gemma4.packedIntegerDot=false` or a scratch build like Llama's. The single-token match (1.5e-4) suggests the same path.
+
+### Squash list
+
+Nothing new. Items 6 and 7 of Review 2026-12-09 stand.
+
+### Still open for Jeff
+
+Review 2026-12-09 question 1 (whether the cell takes the round-7 Gemma 4 packed-off figure and names the switch) and question 2 (sync with upstream 7a0702d6 before the PR, then the mi355 CUDA compile check on the synced head). Review 2026-12-04 Q3-Q5 and Review 2026-12-07 question 1 as before.
