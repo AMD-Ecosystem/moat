@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-09T07:44:44Z",
+  "updated_at": "2026-12-09T17:43:11Z",
   "head_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
   "depends_on": [
     "cumm",
@@ -152,13 +152,13 @@
       ]
     },
     "linux-gfx1250": {
-      "blocked": false,
-      "blocked_reason": null,
+      "blocked": true,
+      "blocked_reason": "ROCm 10.2 hipBLASLt gfx1250v0 lacks .dat index files (rocm-libraries#17176, fixed in 10.3); all non-hipBLASLt tests pass at 26c948f (26/30; the 4 failures are external matmul, plus the libspconv native example exit 134); clear and revalidate on 10.3",
       "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
       "failed_sha": null,
       "started_at": null,
       "completed_at": "2026-12-08T14:43:06Z",
-      "updated_at": "2026-12-08T14:43:06Z",
+      "updated_at": "2026-12-09T17:43:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
