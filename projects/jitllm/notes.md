@@ -1491,3 +1491,51 @@ Upstream `main` is 7a0702d6, 29 commits past the fork mirror 322b4b7d (on the fi
 
 1. **The cell's packed-decode-off figures for Gemma 4 Q8_0 (1.5e-4 / 0.0068) and Llama Q4_0 (0.0035) are round-3 runs.** Gemma 4's default figures moved about 25% between environments with no code change (record 2), so 0.0068 against the 0.01 bound is not a wide margin, and a shipped switch now exists for Gemma 4. Recommendation: in the round that fixes finding 1, rerun GpuFp16KvGemma4Q8AccelTest with `-Djitllm.gemma4.packedIntegerDot=false`, put that figure in the cell and name the switch as the Qwen3.5 sentence does; leave Llama's 0.0035 as is but say it came from a build with the packed path off, since there is no switch for it.
 2. **Sync with upstream 7a0702d6 before the PR?** Recommendation: yes, as its own sync round after finding 1 is fixed and reviewed (reasons above), and then the mi355 CUDA compile check on the synced head.
+
+## Porter round 7 (2026-12-09, linux-gfx942, MI300X): Review 2026-12-09 finding 1 and question 1
+
+Requested by Jeff Daily: fix finding 1 as a one-line comment change in a new commit without `[ROCm]`; for question 1, evidence only (one GpuFp16KvGemma4Q8AccelTest run with `-Djitllm.gemma4.packedIntegerDot=false`), no edit to `kv-cache-support.md`; no upstream sync. No rebase, amend or force push. Fork `moat-port` ecf8bcbb -> 629c86f9 (one commit). `pr-state` was `none` before the push. Stage: `changes-requested -> porting` took the lock. No review PR is recorded, so there were no PR threads to answer.
+
+### Toolchain (copied from round 6)
+
+- One `cp -a` of round 6's job `tc/` (JDK Temurin 21.0.13.1+2, the private Maven repository, TornadoVM v8.2.0 `da4cd10a` `make jdk21 BACKEND=opencl,hip` dist, fixtures) into this job's directory. `env.sh`, `run-full.sh` and the `oclshim` links were repointed to this job's paths, so nothing reads round 6's directory.
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` installed into `$FLEET_VENV`. The job venv came with 10.1.0, and pip warns about the leftover 10.1.0 device packages for other arches, which nothing here loads. `rocm-sdk init` expands the devel tree; `hipconfig --version` 7.17.26434.
+- `tornado --devices`: 0:0 OpenCL gfx942, 1:0 HIP AMD Instinct MI300X. `HIP_VISIBLE_DEVICES=5` (dispatcher's), `ulimit -c 0`. Gemma 4 E2B Q8_0 fixture sha256 `605d3c26...`, as in rounds 4-6.
+
+### Finding 1 (629c86f9, no prefix)
+
+- `pom.xml:464-466` -> `:464-465`: the parenthesis now reads "(With -Dtornadovm.sdk the tornadovm-sdk profile adds the SDK's tornado-* and tc-* jars to the class path for that scan.)". This agrees with the comment above the `bsh-property` step. Comment only (+2/-3; the old parenthesis wrapped over three lines).
+- Test Plan at its tree: `./mvnw -B -Dtornadovm.sdk clean install` -> BUILD SUCCESS, **995 / 0 / 0 / 6** (round 6: 995 / 0 / 0 / 6).
+
+### Question 1: Gemma 4 Q8_0 with the packed decode off (evidence only)
+
+Command, at 629c86f9's tree (no Java changed since 7db2f2ea on this path):
+
+```
+./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dtest=GpuFp16KvGemma4Q8AccelTest -Dsurefire.failIfNoSpecifiedTests=false -Djitllm.gemma4.packedIntegerDot=false
+```
+
+Then the same command without the switch, as a same-environment reference.
+
+| | single-token rel L2 / min cos | batched rel L2 / min cos | result |
+|---|---|---|---|
+| round 3, packed decode off (cell: 1.5e-4 / 0.0068) | 1.5e-4 | 0.0068 | -- |
+| **round 7, `-Djitllm.gemma4.packedIntegerDot=false`** | **1.529e-4 / 0.9999999969** | **0.005032 / 0.9999967** | 2/0 |
+| round 7, default | 0.011649 / 0.99995 | 0.012131 / 0.99994 | 2 F |
+| round 6, default (cell: 0.012 / 0.012) | 0.011649 | 0.012131 | 2 F |
+
+- With the packed decode off, single-token reproduces round 3 (1.5e-4). Batched reads 0.0050 against round 3's 0.0068, which is inside the 0.01 bound either way. The margin on this partition is about 2x, not round 3's 1.5x. top1 agreement 1.0 in all four runs.
+- The default figures reproduce round 6 exactly, so this partition and code cache give the same default result as the round-6 run behind the cell's 0.012 / 0.012.
+- `kv-cache-support.md` was not changed (Jeff's call; see the question below).
+
+### Gates before the push
+
+`python3 utils/prose.py` on the message: clean. `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Title 54 characters, no `[ROCm]` (the diff names no HIP), no trailers, AI disclosure in the body. `git status --porcelain` clean (tracked files). `git push origin moat-port`: ecf8bcbb..629c86f9 (verified with `ls-remote`). `advance-head jitllm 629c86f9f17366b3bf2a4c511e3e791100e25936`.
+
+### What the review must check
+
+https://github.com/AMD-Ecosystem/jitllm/compare/ecf8bcbb...629c86f9
+- 629c86f9: the new parenthesis is true (the `tornadovm-sdk` profile's `bsh-property` step adds those jars only under `-Paccel-tests`, which is the profile the comment sits in), and it no longer contradicts the comment at the step (`pom.xml:1054-1060` after this change). It is shared text with no `[ROCm]` prefix. The Test Plan ran at its tree (995/0/0/6).
+- Question 1 evidence: the table above against `logs/g4-off.log` and `logs/g4-default.log` in this job's directory (container-local; the figures are copied here).
+- Not done, by instruction: the upstream sync (Review 2026-12-09 question 2) and any `kv-cache-support.md` edit.
+- Still pending (Jeff): Q3, Q4, Q5 of Review 2026-12-04; Review 2026-12-07 question 1 (tooling, `main`); Review 2026-12-09 questions 1 and 2.
