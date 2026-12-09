@@ -8,7 +8,7 @@
   "ext_type": "python-pytorch",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T16:43:23Z",
-  "updated_at": "2026-12-09T00:06:19Z",
+  "updated_at": "2026-12-09T00:06:49Z",
   "head_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
   "depends_on": [
     "flash-attention"
@@ -178,5 +178,15 @@
     "head_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
     "content_sha256": "0418e686149c8776780f3ab948bb0ce8b25ea7351d3564a231a0da4fd4e28448",
     "review_pr": "https://github.com/AMD-Ecosystem/Isaac-GR00T/pull/1"
-  }
+  },
+  "release": {
+    "tag": "v1.7-amd0",
+    "sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0",
+    "review_pr": "https://github.com/AMD-Ecosystem/Isaac-GR00T/pull/1",
+    "approved_by": "jeffdaily",
+    "at": "2026-12-09T00:06:49Z",
+    "version": "1.7",
+    "rev": 0
+  },
+  "published_sha": "1be845c1683a4ae1ff20b07ce79d5ea2257b02c0"
 }
