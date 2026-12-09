@@ -125,3 +125,4 @@
 {"kind":"session","ts":"2026-12-09T17:55:54Z","epoch":1796838954.42125,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T18:06:22Z","epoch":1796839582.57872,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T18:17:22Z","epoch":1796840242.881722,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-09T18:42:47Z","phase":"compile","seconds":1141.509,"exit":0,"cmd":"bash /d/Develop/aih12w/fix_build3.sh D:/Develop/aih12w/bfix3"}
