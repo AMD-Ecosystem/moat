@@ -72,3 +72,9 @@
 {"kind":"session","ts":"2026-12-09T04:47:48Z","epoch":1796791668.264121,"event":"end","platform":"linux-gfx1100"}
 {"kind":"session","ts":"2026-12-09T04:56:31Z","epoch":1796792191.129945,"event":"start","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-09T04:56:49Z","epoch":1796792209.257129,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-09T05:00:28Z","epoch":1796792428.817732,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-09T05:09:02Z","phase":"compile","seconds":207.143,"exit":0,"cmd":"bash -c cd /dev/shm/cupy-val3/src && python setup.py build_ext --inplace -v > /dev/shm/cupy-val3/build.log 2>&1"}
+{"kind":"phase","ts":"2026-12-09T06:40:17Z","phase":"test","seconds":5440.233,"exit":0,"cmd":"/dev/shm/cupy-val3/suite.sh /dev/shm/cupy-val3/out /dev/shm/cupy-val3/targets.txt"}
+{"kind":"phase","ts":"2026-12-09T07:29:26Z","phase":"test","seconds":2446.892,"exit":0,"cmd":"/dev/shm/cupy-val3/suite.sh /dev/shm/cupy-val3/out2 /dev/shm/cupy-val3/rerun.txt"}
+{"kind":"phase","ts":"2026-12-09T07:39:36Z","phase":"test","seconds":545.452,"exit":0,"cmd":"/dev/shm/cupy-val3/np.sh"}
+{"kind":"session","ts":"2026-12-09T07:41:25Z","epoch":1796802085.515558,"event":"end","platform":"linux-gfx942"}

@@ -1389,3 +1389,62 @@ Container build at 8783b15e1 (`cupy_build.sh 8783b15e1 48`, `OUT=out-8783b15e1`)
 - `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp314-cp314t-manylinux_2_28_x86_64.whl`: `904c5f5a9fd04e0982e3eed1b9916c83cd2758f59554138fbb5c10e36aa84b3b`
 
 Gate (`driver_only_cupy.sh` + `cupy_steps.py`, throwaway containers with only /dev/kfd and /dev/dri, MI300X GPU 7), each in default and `CUPY_ACCELERATORS=cub` modes. All ten core steps and the `cupyx.jit` rawkernel pass in every configuration: AlmaLinux 8.10 with no gcc and no glibc headers (cp311); Ubuntu 24.04 the same (cp312); AlmaLinux 8.10 with `rocm[devel]` and no gcc; AlmaLinux 8.10 + gcc-c++; AlmaLinux 8.10 + gcc-c++ with no python3 on PATH. The `<thrust/swap.h>` RawKernel fails everywhere, as under NVRTC on CUDA (section above). Free-threaded: Ubuntu 24.04 with uv's CPython 3.14t (`sys._is_gil_enabled()` False), the cp314t wheel plus `rocm[device-gfx942]==10.2.*`, no compiler: the same results in both modes. Round 6's jit failure is gone.
+
+## Validation 2026-12-09 (linux-gfx942, validator): `8783b15e1`
+
+Host: MI300X (gfx942:sramecc+:xnack-, wave64, 192 GB), `HIP_VISIBLE_DEVICES=6` pinned by the dispatcher, Ubuntu 24.04 (GCC 13). `classify 0847f0d1b 8783b15e1`: `mixed`, so a full run. Fork: fresh `git clone --recurse-submodules -b release/14.2.0.amd0 https://github.com/ROCm/cupy.git` at **`8783b15e1`** (submodule pins identical to the tag).
+
+Environment deviation: the host's root filesystem was full (10 GB free of 3.5 TB, shared by every job) and the 10.2 packages alone take 9.3 GB, so the venv, clone, build, `CUPY_CACHE_DIR`, `AMD_COMGR_CACHE_DIR` and `TMPDIR` lived in `/dev/shm/cupy-val3` (tmpfs, 410 GB free, removed after the run); `projects/cupy-14.2/src` was a symlink to that clone. The venv was a plain `python3.11 -m venv --without-pip` there, driven by the job's pip: `env -u PYTHONPATH "$FLEET_VENV/bin/pip" --python <venv>/bin/python install --no-cache-dir "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx942==10.2.0" numpy==2.0.2 Cython==3.2.4 scipy==1.17.1 pytest==7.3.2 pytest-xdist==3.3.1 pytest-timeout==2.4.0 hypothesis==6.56.4 setuptools==84.2.1 attrs==26.1.0 mpmath wheel --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`, then `rocm-sdk init` (CPython 3.11.17). The first install ran with the job's `PYTHONPATH` (which carries attrs) still set, so pip skipped attrs; the nested pytester sessions of `testing_tests` then failed with `No module named 'attr'` (as in round 7), and that target was rerun after the reinstall.
+
+### Development build
+
+```bash
+export ROCM_HOME=<venv>/lib/python3.11/site-packages/_rocm_sdk_devel PATH=<venv>/bin:$ROCM_HOME/bin:/usr/bin:/bin
+export CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=64
+utils/timeit.sh cupy-14.2 compile -- bash -c "cd <clone> && python setup.py build_ext --inplace -v"
+```
+
+EXIT 0. `cupy/.data/` has `_rocm_sdk.json` and `rocm/`.
+
+### Full test suite at `8783b15e1` versus the gfx942 validation at `0847f0d1b`
+
+The same 53 targets (every subdirectory of `tests/cupy_tests`, `tests/cupyx_tests` and `cupyx_tests/scipy_tests`, plus each top-level `test_*.py`), each its own pytest process, one at a time, nothing else on the GPU:
+
+```bash
+ulimit -c 0
+export CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 GPU_MAX_HW_QUEUES=1 CUPY_CACHE_DIR=<fresh per target> PYTHONPATH=<clone>
+cd <clone> && timeout --signal INT --kill-after 60 7200 python -m pytest -n 12 -rfEX --timeout 600 -p no:cacheprovider -q --junitxml=<out>.xml tests/<target>
+```
+
+Two targets hit this host's multi-process stall (workers at 100 % CPU, no I/O, GPU idle, pytest-timeout not firing) and were interrupted by hand: `ndimage_tests` at 88 % (0 failures so far; rerun alone: 23546 passed, 0 failed, 533 s) and `math_tests` at 99 % (rerun stalled the same way in its last two tests, the compile-bound `TestUfuncSlow::test_casting_out[unsafe]` and `test_casting_dtype_unsafe_ignore_warnings`, which the first pass had already recorded; the 8 `TestMatmulAxes` ids neither pass recorded ran with `-n 2`: 8 passed). `testing_tests` was rerun after the attrs fix. One record per test id, worst outcome, the first pass with those three targets replaced by their reruns (math: both passes merged):
+
+| tree | ids | passed | failed | error | skipped | xfail | wall (sum) |
+|---|---|---|---|---|---|---|---|
+| release 0847f0d1b (gfx942, 2026-12-08) | 108618 | 96060 | 204 | 1 | 7612 | 4741 | 4804 s |
+| release 8783b15e1 (this run) | 108619 | 96080 | 201 | 1 | 7596 | 4741 | 5438 s + 2447 s reruns |
+
+- Failures by target: interpolate 141, sparse 40, special 9 (digamma 6, lambertw 1, sici 2), linalg 4 (`TestSVD` rank3/rank4 loop), core 2 (`test_pow_python_scalar_fastpath[3|3.0]`), and one each in binary (`test_bitwise_count`, `HIPRTC_ERROR_COMPILATION`), cuda (`test_pointer_get_memory_type`), math (`TestUfuncSlow::test_casting_dtype_unsafe_ignore_warnings`, the known cold-cache 600 s timeout), random (`TestRandomState::test_methods`) and testing (`TestPackageRequirements::test_installed`), plus the `TestCubHistogram` collection error (reported once per xdist worker, one id). Every one is in the `0847f0d1b` set by target and count.
+- Better than the record: sorting 0 (the two `int32_overflow` OOM failures pass with the whole 192 GB card) and math 1 (`test_casting_out[unsafe]` passed in 429 s this time).
+- The one extra id is in `math_tests` (junit 10239 ids against 10238 collected; both passes merged), a reporting artifact of the merge, not a new test.
+- **No new failure.** Verdict for the suite: same set or better.
+
+### Forced probe failure (`ulimit -c 0`, same environment, `-n 8`)
+
+`cupy._environment._hipcc_include_probe` replaced by `lambda: None` from a pytest plugin outside the tree (`-p noprobe`, `PYTHONPATH=<clone>:<plugin dir>`), so the fork stays clean. Compared per id with the probe-working results of the full suite above:
+
+| run | probe works | probe forced off |
+|---|---|---|
+| `tests/cupyx_tests/jit_tests` | 139 passed, 20 skipped, 19 xfailed | 64 passed, 113 skipped, 1 xfailed, 0 failed |
+| `tests/cupyx_tests/scipy_tests/signal_tests` | 9248 passed, 183 skipped, 317 xfailed | identical per id |
+| `core_tests/test_raw.py test_elementwise.py test_reduction.py test_userkernel.py test_ndarray_reduction.py`, `math_tests/test_sumprod.py` (no `-m` filter) | 1316 passed, 321 skipped | 1190 passed, 447 skipped, 0 failed |
+
+- jit: the only changes are 75 passed and 18 xfailed becoming skipped with `hipcc needs a system C++ compiler`, all in `test_cub.py` (5, including the wave64 `TestCubWarpReduce` tests that pass here with the probe) and `test_thrust.py` (100 skips in all). Every other jit test passes through hiprtc.
+- slice: the only changes are 112 `TestCubReduction[...block...]` (`CUB block reductions need hipcc and a system C++ compiler`) and 14 `TestRaw` NVCC cases (`hipcc needs a system C++ compiler`), passed then skipped. Every hiprtc test passes with the `-stdlib=libc++` fallback.
+
+### Other gates
+
+- CUDA compile gate: already recorded at `8783b15e` ("CUDA no-regression compile at 8783b15e"); not rerun (no CUDA toolkit on this host).
+- `python3 utils/jargon.py --port cupy-14.2`: clean. Docs: `docs/source/install.rst` carries the no-compiler paragraph the round-7 review checked.
+- Integrity: `git -C projects/cupy-14.2/src status --porcelain --untracked-files=no` empty at `8783b15e1`.
+
+Verdict for linux-gfx942 (wave64): **pass** at `8783b15e1`.

@@ -8,7 +8,7 @@
   "ext_type": "setuptools-cuda",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-09T04:56:49Z",
+  "updated_at": "2026-12-09T07:41:25Z",
   "head_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
   "depends_on": [],
   "waivers": {},
@@ -66,11 +66,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "0847f0d1b206c6c21674305ca027ff6a2f84f32b",
+      "validated_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
       "failed_sha": null,
       "started_at": "2026-12-04T23:40:50Z",
-      "completed_at": "2026-12-08T02:04:39Z",
-      "updated_at": "2026-12-09T04:53:24Z",
+      "completed_at": "2026-12-09T07:41:25Z",
+      "updated_at": "2026-12-09T07:41:25Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -87,7 +87,8 @@
       "last_agent": "porter:primary",
       "state": "completed",
       "validated_prior": [
-        "5555733b06ee102bfeb2779ecc54435b80827dce"
+        "5555733b06ee102bfeb2779ecc54435b80827dce",
+        "0847f0d1b206c6c21674305ca027ff6a2f84f32b"
       ]
     },
     "linux-gfx90a": {
