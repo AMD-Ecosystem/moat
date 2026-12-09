@@ -140,3 +140,12 @@
 {"kind":"session","ts":"2026-12-09T22:04:12Z","epoch":1796853852.908449,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T22:08:42Z","epoch":1796854122.297818,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-09T22:12:17Z","epoch":1796854337.410975,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-09T22:17:50Z","epoch":1796854670.453644,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-09T22:24:33Z","phase":"compile","seconds":385.814,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\r2\\build.bat"}
+{"kind":"phase","ts":"2026-12-09T22:25:03Z","phase":"test","seconds":8.489,"exit":0,"cmd":"bash /d/Develop/aih12w/r2/runtests.sh"}
+{"kind":"phase","ts":"2026-12-09T22:27:31Z","phase":"test","seconds":93.054,"exit":0,"cmd":"bash /d/Develop/aih12w/r2/runtests.sh"}
+{"kind":"phase","ts":"2026-12-09T22:38:31Z","phase":"compile","seconds":628.324,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\r2\\wheel.bat"}
+{"kind":"phase","ts":"2026-12-09T22:39:56Z","phase":"test","seconds":0.077,"exit":127,"cmd":"../vt/Scripts/python -I -m pytest -q -p no:cacheprovider tests/test_specific_tiles.py"}
+{"kind":"phase","ts":"2026-12-09T22:40:02Z","phase":"test","seconds":0.336,"exit":4,"cmd":"/d/Develop/aih12w/r2/vt/Scripts/python -I -m pytest -q -p no:cacheprovider tests/test_specific_tiles.py"}
+{"kind":"phase","ts":"2026-12-09T22:40:20Z","phase":"test","seconds":0.33,"exit":4,"cmd":"/d/Develop/aih12w/r2/vt/Scripts/python -I -m pytest -q -p no:cacheprovider tests/test_specific_tiles.py"}
+{"kind":"session","ts":"2026-12-09T22:40:46Z","epoch":1796856046.71205,"event":"end","platform":"windows-gfx1151"}

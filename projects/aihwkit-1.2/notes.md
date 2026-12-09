@@ -1900,3 +1900,35 @@ Checked:
 - `utils/jargon.py` on the lesson line: clean.
 
 Stage: `review-passed` at 8f7f08c.
+
+## Validation 2026-12-09 (validator, windows-gfx1151, laptop)
+
+Head `8f7f08c` (`release/1.2.0.amd0`, fresh `git clone -b release/1.2.0.amd0` of AMD-Ecosystem/aihwkit into `D:/Develop/aih12w/r2/aihwkit`, `rev-parse HEAD` = 8f7f08cf71f30a88397cc603b18d61efd9812dc5). Host: Radeon 8060S (gfx1151, wave32), Windows 11, MSVC 14.44 BuildTools, Python 3.12.10 (python.org). Verdict: **completed**. Supersedes the plain failure at `8869c2f` ("Validation 2026-12-08" above): both defects named there are gone, and the documented build needed no workaround.
+
+### Build, exactly the README Windows section (`utils/timeit.sh aihwkit-1.2 compile`)
+
+`cmd //c D:\Develop\aih12w\r2\build.bat`: a `.bat` whose PATH is only `%SystemRoot%\system32;%SystemRoot%;%SystemRoot%\System32\Wbem`, then `call vcvars64.bat` (VS 2022 BuildTools), `python -m venv` (fresh venv `r2/vb`), then the README commands verbatim (`%i` doubled to `%%i` for a batch file): `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1151]" "rocm[libraries,devel]"` (resolved torch 2.15.0+rocm10.2.0, rocm 10.2.0), `pip install setuptools wheel "scikit-build>=0.18.1,<0.19" pybind11 cmake ninja mypy` (scikit-build 0.18.1, cmake 4.5.1, mypy 2.4.1 mypyc wheel), the two `for /f` lines, and `python setup.py build_ext --inplace -j16 -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1151 <clang-cl x3> -DROCM_PATH -DCMAKE_PREFIX_PATH -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR -DOpenBLAS_LIB`. 79 ninja steps, exit 0, whole script (venv, pip, configure, build) 386 s; stubgen step printed `Generated .\src/aihwkit/simulator/__init__.pyi`; `rpu_base.cp312-win_amd64.pyd` 211,702,272 bytes. **No workaround**: no `-DRPU_TORCH_LIBOMP_DLL`, no pure-Python mypy, no `--offload-jobs` question (single target). Deviations from the documented commands: none beyond the GPU target the README already parameterizes. Environment additions outside the documented commands (host plumbing, not build changes): `PIP_CERT=D:\cla-bundle.pem` and `TMP`/`TEMP` under `D:/Develop/aih12w/r2/tmp`. Running the tests needed the package's runtime dependencies (`scikit-learn scipy requests numpy protobuf tqdm`, `torchvision==0.29.2+rocm10.2.0` from the ROCm index) and `PYTHONPATH=src`, because an in-place build installs nothing; README's source build does not say so and it is not a build defect.
+
+### Tests, in-place build, same selection as 2026-12-08 (`utils/timeit.sh aihwkit-1.2 test`, `ulimit -c 0`, one GPU process at a time, `python -m pytest -q -p no:cacheprovider` from the checkout, `PYTHONPATH=src`)
+
+| Selection | 2026-12-08 (cp311/cp312 clean runs) | 2026-12-09 |
+|---|---|---|
+| test_specific_tiles + test_simulator_tiles + test_bindings_tiles | 577 passed / 60 skipped | 577 passed / 60 skipped (25.7 s) |
+| test_torch_tiles + test_inference_tiles | 406 / 55 | 406 / 55 (10.8 s) |
+| test_layers_linear + test_layers_convolution | 566 / 216 | 566 / 216 (42.2 s) |
+| test_analog_ctx | 179 / 29, 127 subtests | 179 / 29, 127 subtests (5.0 s) |
+
+Zero failures, no flake this run (one full pass; the 2026-12-08 flake class was seen on cp313/cp314 mostly). The test files are byte-identical to the copy used on 2026-12-08. Before running, the files were read for repeat loops and large allocations: none (the `2**30` mapping limits in test_bindings_tiles are config values, not allocations); nothing outside the 2026-12-08 selection was run.
+
+### Wheel and clean install (cp312)
+
+`pip wheel -v --no-build-isolation --no-deps -w dist .` in a second fresh local clone of 8f7f08c (`aihwkit_w`), in a vcvars64 cmd, `CMAKE_ARGS` holding the README's defines (`-DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1151`, the three clang-cl compilers, `-DROCM_PATH`, `-DCMAKE_PREFIX_PATH`, the OpenBLAS include and lib), `CMAKE_BUILD_PARALLEL_LEVEL=16`, no `HIPFLAGS`. The docs give no Windows wheel command, so this is the 2026-12-08 recipe minus its two workarounds. 628 s, exit 0. `aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-win_amd64.whl`, 39,466,962 bytes (uncompressed device code; the 2026-12-08 11 MB wheels used `--offload-compress`), sha256 ebb7ff4f8b976dde04741e888122663e92c8d02d869ae2e417849f72fcc419d1. Job-local evidence, not a release asset (gfx1151 only).
+
+Second fresh venv `r2/vt`: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ 'torch[device-gfx1151]==2.15.0+rocm10.2.0'`, then `pip install --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ <wheel>`; `pip check` clean. From `D:/Develop/aih12w/r2/wt` (a copy of `tests/` with no `src/` beside it), `python -I`: aihwkit imported from `vt/Lib/site-packages`, `__version__` = metadata version = `1.2.0+rocm10.2.amd0`, `rpu_base.cuda.is_compiled()` True, 50-step `AnalogLinear(4,2)` + `AnalogSGD` GPU training 0.1139 -> 0.0790 (`TRAIN OK`), and `tests/test_specific_tiles.py` 45 passed / 3 skipped.
+
+### Gates
+
+- Integrity: `git status --porcelain` empty in the fresh clone and in `projects/aihwkit-1.2/src` (HEAD 8f7f08c); no tracked file modified.
+- Jargon: `python utils/jargon.py --port aihwkit-1.2` clean. Documentation: the Windows build is in README.md "Building from source" and docs/source/developer_install.rst, and it reproduced as written.
+- CUDA no-regression gate: `cuda-not-validated: Windows host, no nvcc on this path`; not run here (the Linux validators carry it).
+- Not done: all-target Windows release wheels (a separate step, as instructed); Python 3.11, 3.13, 3.14 not rebuilt in this run.
