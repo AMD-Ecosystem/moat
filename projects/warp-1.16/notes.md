@@ -1119,3 +1119,12 @@ Phases 0 to 5 are complete: Phase 5 (Windows build from the documented command, 
 ## CUDA GPU check of the strided tile_matmul test (2026-12-08, RTX PRO 4000 Blackwell)
 
 Upstream's `warp-lang==1.16.0` wheel from PyPI (ships libmathdx; 1.16.1 is not on PyPI), with `warp/tests/tile/test_tile_matmul_strides.py` replaced by the fork's copy at `27b3dd28` (adds `test_tile_matmul_strided_view_mma`, 32x32 tiles), on one RTX PRO 4000 Blackwell (sm_120), driver CUDA 12.9, bounded `srun`: `python -m warp.tests -s autodetect -p test_tile_matmul_strides.py` ran 12 tests, OK. The fork's three HIP skips (`a7e3127c`, `27b3dd28`) call `Device.is_hip`, which upstream's wheel lacks, so they need the fork's own CUDA build; that run follows on a V100.
+
+## CUDA GPU check of the fork at 27b3dd28 (2026-12-08, two V100)
+
+The fork's own CUDA build, per the plan's fix-round rule: fresh fetch of `27b3dd28` (clean tree, LFS smudge skipped), `python build_lib.py --cuda-path /usr/local/cuda-12.9 -j 16` (CUDA 12.9, libmathdx on: `wp_is_mathdx_enabled()` = 1), `pip install -e .`, two Tesla V100-SXM2-32GB (sm_70, peer access full), bounded `srun`.
+
+- `python -m warp.tests -s autodetect -p <file>`: `test_tile_matmul_strides.py` 18 OK; `test_async.py` 3533 OK; `test_unified_memory.py` 54 OK (skipped=11); `test_streams.py` 56 OK (skipped=2).
+- This node's `check_p2p()` is False (IOMMU entries), which hides the cases the two HIP skips touch, so they were also run with it forced as in the commits' test plans: `test_async` 6317 OK (no skips, rc 0), and upstream's `warp-lang==1.16.0` wheel gives the same 6317 OK on the node; `test_unified_memory` 54 OK (skipped=4), with `test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer` running and passing.
+
+No CUDA regression from `474f3107`, `a7e3127c` or `27b3dd28`; the last native change (`4b8b464d`) is in this build too. Owed before review: nothing from CUDA.
