@@ -1461,3 +1461,101 @@ Scripts in `<job>/agent/` (`epi_emul.py`: the test's reference verbatim, a per-o
 
 1. **Ruling 4 is still open from round 5** (require cumm at the round-8 tip on ROCm). cumm's version is 0.8.2 both before and after round 8, so spconv's `cumm-rocm102>=0.8.2` pin admits both and a pin cannot express the ruling. Recommendation (the round-5 porter and the reviewer agree): keep the pin as is with no extra check, because no pre-round-8 `cumm-rocm*` wheel was ever published and an old fork build fails loudly at compile time. Revisit through cumm's version when its first ROCm wheel is released.
 2. **NVIDIA run for this test.** F1 rests on emulation and PTX, and so does its fix. Recommendation: dispatch one Slurm H100 `srun` job that builds 26c948f's CUDA JIT extension against upstream cumm d971d02 and runs `test_all_algo_int8_f16_epilogue` (and, as a control, af00d4c's version) plus `test_external_matmul.py` before the PR squash, because the test's commit message says it runs on CUDA and that claim is otherwise `cuda-not-validated`.
+
+## Review 2026-12-09 (linux-gfx942, fleet job, headless): porter round 6
+
+Requested by Jeff Daily: reviewer role for the round-6 delta `38ee37e..26c948f` (one commit, 26c948f "Make the int8 f16 epilogue test independent of fma rounding") on AMD-Ecosystem/spconv `moat-port`, built against AMD-Ecosystem/cumm `moat-port` 5d42823, with the pr-review skill and an independent child agent fact-checking every finding. The other conclusions of the round-5 review stand: the delta touches only `test/test_all_algo.py`. Lock taken with `set-state spconv linux-gfx942 reviewing --agent reviewer` (from `ported`). MI300X `gfx942:sramecc+:xnack-`, `HIP_VISIBLE_DEVICES=5` (dispatcher), `ulimit -c 0`, `timeout` on every GPU run. Nothing pushed to the fork.
+
+**Verdict: review passed. No findings.** Round 6 fixes F1 as asked. On the new grid, a fused and a per-op f16 epilogue give the same int8 output for every input the sweep can generate. The test still catches all five injected kernel faults. It has no ROCm-only dependency. The commit message claims only what was measured. One count in the message is specific to the emulation that produced it (note under squash list item 10); this does not block.
+
+### Environment
+
+- One `cp -a`, not a move, from `mi300c-20261208-204701-review3-spconv-prompt` (finished, exit 0) into `$FLEET_VENV` site-packages: `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` with the 10.2.0 dist-infos (including `rocm_sdk_device_gfx942`), `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx942`, triton, functorch, torchgen, fsspec, pccm 0.4.16, ccimport 0.4.4, fire, termcolor, portalocker and lark 1.3.1. Before the copy, the venv's lark 0.12.0, lark-stubs and `zz-base-links.pth` (ROCm 10.1 base links) went to the job's `moved-aside/`. The 31 console scripts were written with their shebangs pointed at this venv. **`rocm-sdk version` 10.2.0; `rocm-sdk test` OK, 27 tests in 20.3 s.** torch `torch.version.hip` 7.17.26434, one device (gfx942). numpy 1.26.4.
+- Fresh clones, both with push URL `DISABLED`:
+  - cumm `moat-port` **5d42823** in `<job>/deps-cumm`;
+  - spconv `moat-port` **26c948f** in `projects/spconv/src` (`protect-fork spconv` run).
+
+  Both installed with `$FLEET_VENV/bin/python -m pip install --no-deps --no-build-isolation -e .`, giving `cumm-rocm102 0.8.2` and `spconv-rocm102 2.3.8`.
+- PATH: a ninja wrapper running `-j$MAX_JOBS` (192), then `$FLEET_VENV/bin`, then system. Set: `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx942`, job-local `AMD_COMGR_CACHE_DIR` and `TMPDIR`. Unset: `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME`, `CUMM_CUDA_VERSION` and `LD_LIBRARY_PATH`.
+
+### Evidence at 26c948f (gfx942, cumm 5d42823)
+
+- **JIT build** (`import cumm.core_cc; import spconv.core_cc`): 2 min 23 s, **520/520 ninja steps**, 0 errors.
+- **Full GPU suite**, starting from an empty comgr cache. The first launch ran from the MOAT root, because `timeit.sh` changes into it, and collected nothing. Its exit-4 telemetry line was removed, and the suite was re-run with absolute test paths and `--rootdir` at the clone:
+
+      timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py test/test_external_matmul.py
+      30 passed, 11 warnings in 582.31s
+
+  These are the same 30 tests as round 6 on gfx90a and round 5 here, with no skips. Durations: runtime_compiled 201.4 s, unit 147.9 s, float 79.5 s, multi_impl 44.1 s, native 41.2 s, spconv3d 21.0 s, spdeconv3d 18.6 s, **int8_f16_epilogue 13.2 s (passed)**, and 0.01-0.02 s for each of the 4 external-matmul cases. The warnings are torch's deprecation of non-tuple indexing (in upstream code) and ccimport's locale deprecation. Comgr cache: 0 -> 759 entries.
+- **Exactness, CPU, exhaustive.** `<job>/agent/epi.py` and `exhaustive.py` were written independently of the porter's scripts. They implement three epilogues:
+  - the test's reference expression, verbatim;
+  - an explicit per-op version (every multiply and add rounded to f16);
+  - a fused version (each exact `a*b+c`, computed in f64, rounded to f16 once, as `fma.rn.f16` does).
+
+  Results:
+  - Over acc 0..2048 x the 9 scales x the 41 biases x source {-1, 0} (1,512,162 combinations, with and without ReLU): **reference vs per-op 0 differences, reference vs fused 0**.
+  - `scale*acc+bias` is exact in f16 wherever |value| < 256. The largest such value behind an unsaturated output is 140.625.
+  - Control with the old uniform draws (2,000,000 samples, acc 0..199): per-op 0, fused 15,388 (0.77%), max difference 1 step. This agrees with the porter's 15,323 (0.77%) from a different random sample.
+- **On the test's own data, GPU run** (`agent/ondata.py`). It wraps `_get_ref_output` to recompute every case's int32 accumulators from the tester's data and compares the three epilogues. The kernels still run and are still checked.
+  - **At 26c948f: the test passed. 38 cases, 996,480 int8 outputs, reference vs per-op 0, reference vs fused 0.** acc max 407; all 9 scale values and all 41 bias values were drawn.
+  - The outputs are not mostly saturated: 754,879 (75.8%) lie strictly between 0 and 127, 124,182 are 127 and 117,419 are 0.
+  - The same probe on the 38ee37e test file (old data): passed on gfx942, 968,288 outputs, per-op 0, **fused 4,245** (0.44%). The emulations disagree on this count: the porter got 4,348 and the round-5 review 4,317. All three agree on the conclusion: the old data diverges under fused rounding, the new data does not.
+- **Fault injection** (`agent/mutation.py`). The reference is computed in `__init__` from the true data; then only what the kernel receives is changed. Each fault fails at the forward compare (`test/test_all_algo.py:642`) in the first case:
+
+  | Fault | Mismatched outputs |
+  |---|---|
+  | scales shifted by one channel | 60,795 / 64,864 (93.7%) |
+  | one scale +1/8 | 4,054 (6.25%) |
+  | one scale +1/1024 (off the grid) | 198 (0.305%) |
+  | one bias +1/4 | 956 (1.47%) |
+  | weights missing filter offset (0,0,0) | 36,237 (55.9%) |
+  | no fault | passes |
+
+  The counts equal the porter's gfx90a figures exactly: the seed is fixed and the result is the same on another architecture.
+- **Checks:**
+  - `jargon.py --port spconv`: clean.
+  - `prose.py` on the message: clean.
+  - `audit-commits spconv`: OK.
+  - `check.py commits`: ok.
+  - Title is 59 characters, with no `[ROCm]` prefix. That is correct for a shared, numpy-only test change.
+  - AI assistance is disclosed in prose; there are no trailers and no non-ASCII.
+  - `git -C projects/spconv/src status --porcelain` is empty at 26c948f after the build and all runs; the cumm clone is also clean.
+
+### What the review checked and found sound
+
+- **Scope and the f32 path.** 26c948f touches only `test/test_all_algo.py:106-112` (scales) and `:194-201` (int8-inference bias), both under `dtype_comp == np.float16`.
+  - That condition is True for the `np.float16` class passed by `test_all_algo_int8_f16_epilogue` (`:1047-1048`). It is False for the default `np.dtype(np.float32)` and the `np.float32` class.
+  - Every other test therefore makes the same `np.random` calls in the same order with the same arguments as upstream.
+- **The exactness premises hold in the sweep.**
+  - The sweep has `in_channels = out_channels = [16]` (`:356-357`) and ksizes at most 5 (kv <= 125).
+  - Inputs and weights come from `randint(-1, 1)`, which gives {-1, 0} (`:182-186`). So acc is an integer in [0, 2000], exact in f16 and in the s32 -> half conversion.
+  - `output_add` is in {-1, 0}. `f16_array * 14.2` stays f16 under numpy 1.26.4, giving beta = 14.203125, and the kernel's beta is f16 too (cumm `gemm/output_op/linear.py:224`). So `beta*source` is exact, and the final add is rounded exactly once on both paths. That add is often inexact, which is harmless.
+  - Any `scale*acc+bias` >= 256 (the first inexact value on the grid is 256.125) ends >= 256.125 - 5 - 14.2 and saturates to 127.
+  - Exact .5 ties do occur on the new grid. Every path breaks them to even: `np.round`, CUDA `cvt.rni.sat.s8`, and HIP `__float2int_rn` (tensorview `numeric_convert.h`).
+- **CUDA.** The diff is pure numpy. Every int8 kernel family that can serve `s8,s8,s8,s32,f16` builds `Int8Inference` with the default `scale_bias=False`: simt, volta, turing and amd (cumm `simt.py:430`, `volta.py:344`, `turing.py:493`, `amd.py:325`). The bias is therefore not multiplied by alpha, and the CUDA fused epilogue computes exactly what the exhaustive check covers.
+  - Expected: the test passes on CUDA.
+  - Not run on NVIDIA hardware: this is `cuda-not-validated`, as the porter's "What an NVIDIA GPU run must show" says.
+- **Strength.** The grid did not blunt the test: a 1/1024 scale error, below the grid spacing, is still caught. 76% of the outputs are unsaturated. The child agent estimates that two adjacent channels get identical (scale, bias) with probability about 1/369, so a swap between them alone could go unnoticed. That is negligible, and other faults in the same kernel would still be caught.
+- **The commit message** matches the evidence above and the porter's record: 1 passed; 38 cases and 996,480 outputs; "every combination" of acc 0..2000, 9 scales, 41 biases and both source values; the five faults. "Every unsaturated value of scale * acc + bias is exact in f16", "beta * source is exact" and "round identically" are each true as worded. c7f4330 and 08cf7be are untouched, so squash items 6, 8 and 9 stand.
+- **The new code comment** (`:107-109`) is accurate.
+
+### Fact-check (child agent, independent, read-only, CPU only)
+
+The child agent independently confirmed all six claims it was given:
+1. the acc range;
+2. fused/per-op identity on the grid, with its own exhaustive check: 1,476,738 cases, 0 and 0;
+3. the f32 RNG stream is unchanged;
+4. CUDA behaves the same (`scale_bias` False in every family; tie-breaking);
+5. the message is accurate;
+6. no other defect, and the test is not weakened by saturation.
+
+It noted one wording point: the message could be read as saying the whole epilogue is exact, whereas the final add with the beta term is often inexact. The message does not say that: it says `scale * acc + bias` is exact and `beta * source` is exact, and both are. The point is not a finding. Its scripts are in `<job>/agent/child/`.
+
+### PR preparation (squash list addition)
+
+10. 26c948f's Test Plan gives "4348" as the old-data fused count. Three emulations of the same comparison got 4,348 (porter), 4,317 (round-5 review) and 4,245 (this review). In the squashed message, prefer "about 0.4% of outputs one step off", or name the emulation behind the count. Not blocking.
+
+### Questions for Jeff
+
+1. Ruling 4 is still open. It is restated from round 5 unchanged: keep `cumm-rocm102>=0.8.2` with no extra check.
+2. The NVIDIA run is the porter's question 2. Recommendation: one Slurm H100 `srun` job before the PR squash. It should build 26c948f's CUDA JIT extension against upstream cumm d971d02 and run `test_all_algo_int8_f16_epilogue`, af00d4c's version as a control (expected to fail at about 0.4%), and `test_external_matmul.py`. The commit message says the test runs on CUDA, and this review's conclusion that it passes there rests on source, PTX and emulation.
