@@ -1366,3 +1366,18 @@ Results against the validators' installed-wheel runs:
 Every container loaded `libamdhip64`, `libhsa-runtime64` and `libhipsolver` from the venv's `_rocm_sdk_core`/`_rocm_sdk_libraries`, and libcvcuda from the wheel.
 
 The smoke test's nearest-resize comparison against `a[:, ::2, ::2]` printed False, because my expected offset was wrong. A follow-up check on ubuntu:24.04 matched `a[:, 1::2, 1::2]` exactly and no other offset. CV-CUDA's nearest resize samples pixel centers (`floor((dst + 0.5) * scale)`), and the resize tests in the suite above pass against their references.
+
+## NVIDIA comparison 2026-12-09: the C++ failures the release line ships with (primary, H100)
+
+jeff's rule for release lines: a failure is release-noted only if upstream's CUDA build fails the same way on real NVIDIA hardware; if NVIDIA passes, find and fix our problem. The release head still fails three C++ families on every AMD platform. This entry checks each one on upstream.
+
+Setup: upstream v0.19.0 (`3c06df7feb75`, unmodified) built for CUDA on an H100 80GB HBM3. The machine had driver 590.48.01, nvcc 13.3 and gcc 13.2, and googletest v1.14.0 was built job-local. Build flags: `-DCMAKE_CUDA_ARCHITECTURES=90 -DENABLE_COMPAT_OLD_GLIBC=OFF -DBUILD_PYTHON=OFF -DBUILD_TESTS=ON -DBUILD_TESTS_CPP=ON`. Upstream's standalone `nvcv_standalone*` test sub-projects fail to configure there (`FindPackageHandleStandardArgs`), so after `build.sh` only the targets `cvcuda_test_system` and `nvcv_test_cudatools_system` were built. Script: primary's `agent_space/nv-cvcuda-cpp.sh`, one bounded Slurm job.
+
+| Test set | ROCm release line (every AMD platform) | H100, upstream |
+|---|---|---|
+| `*GammaContrast*` (114 tests, includes `varshape_correct_output/d1d45083`) | `d1d45083` fails every run (one pixel, device 96 vs gold 95) | 114/114 passed, 5 of 5 runs |
+| `*PadAndStack*:*ColorTwist*` (132 tests; the pageable-upload family of CVCUDA/CV-CUDA#309) | 10-18 members fail, varying per run | 132/132 passed, 3 of 3 runs |
+| cudatools `*InterpolationVarShapeWrapTest*:*TypeTraitsMakeTypeVectorTest*` (45 tests) | 6-15 `correct_shift` members (fixture copy race) plus `TypeTraitsMakeTypeVectorTest/3` (char vs signed char) | 45/45 passed, 3 of 3 runs |
+| whole `cvcuda_test_system` | 12-19 failed (the families above) | 7949 passed, 18 skipped, 0 failed |
+
+Every one of these passes on NVIDIA, so under the rule none of them can be release-noted and all three are ours to fix. A porter round is dispatched for them.
