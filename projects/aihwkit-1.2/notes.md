@@ -1480,3 +1480,74 @@ A build that runs a Python tool as `python -m <package>.<module>` breaks when th
 ### Lesson for cuda-to-rocm: `--offload-jobs` on Windows clang-cl
 
 `--offload-jobs=N` (clang's parallel device compile/link for multi-arch HIP builds, a large win on Linux) crashed the ROCm 10.2 Windows toolchain with `LLVM ERROR: invalid cpu 'gfxNNNN' for subarch amdgpuM.M` from `ld.lld -plugin-opt=mcpu=...`, naming a target that belongs to a sibling job (shared subtarget state between parallel jobs); one offload job (the default) works. Budget a many-target Windows build as N serial device compiles per source file and spread it over `ninja -j` instead.
+
+**Superseded 2026-12-09 (porter round 9 below): this diagnosis is wrong.** `--offload-jobs` is not the cause and one offload job does not work: any clang-cl HIP compile with two or more `--offload-arch` and an `/Fo` output fails the same way (clang-cl `/Fo` collision, llvm/llvm-project PR #215663). Do not promote this lesson; the replacement is `## Lesson for cuda-to-rocm: clang-cl /Fo breaks multi-target HIP compiles` below.
+
+## Porting round 9, 2026-12-09 (porter, windows-gfx1151, laptop): the two Windows build defects
+
+Answers "Validation 2026-12-08 (validator, windows-gfx1151, laptop)". Lock taken with `set-state ... porting` from `review-passed`. Environment as that validation (`D:/Develop/aih12w/env.sh`, build venv `b311`, ROCm 10.2.0 SDK wheels, torch 2.15.0+rocm10.2.0, `AMD clang version 24.0.0git (ROCm/llvm-project bdc35841c97f)`, MSVC 14.44). The b311 venv's pure-Python mypy workaround was undone first: `pip install --force-reinstall --no-deps --only-binary mypy --index-url https://pypi.org/simple mypy==2.4.1` (stock PyPI wheel, `mypy/stubgen.cp311-win_amd64.pyd` present); `python -m mypy.stubgen --help` then fails with `No code object available for mypy.stubgen`, and `python -c "from mypy.stubgen import main; main()" --help` prints the usage.
+
+### Commits on `release/1.2.0.amd0` (pushed 8869c2f..c495102; head_sha c495102)
+
+- `5aabbbf` "[ROCm] Find torch's OpenMP DLL in the directory FindTorch reports": `cmake/dependencies_hip.cmake` `find_file(RPU_TORCH_LIBOMP_DLL ... PATHS "${TORCH_LIB_DIR}" NO_DEFAULT_PATH)` (was `${TORCH_INSTALL_PREFIX}/lib`, which this tree's `cmake/Modules/FindTorch.cmake` never sets). One line, inside `if(WIN32)` under `USE_HIP`.
+- `c495102` "[ROCm] Run stubgen on Windows through its entry point": `src/aihwkit/simulator/CMakeLists.txt`, the `USE_HIP AND WIN32` branch only, `set(RPU_STUBGEN "${RPU_PYTHON_EXECUTABLE}" -c "from mypy.stubgen import main$<SEMICOLON> main()")` (the semicolon as `$<SEMICOLON>` so the CMake list keeps it one argument); comment updated. The generated POST_BUILD line in build.ninja: `python.exe -c "from mypy.stubgen import main; main()" --module src/aihwkit/simulator --output .`. Linux, CUDA and CPU still run the bare `stubgen` script (the default branch is untouched).
+
+Gates: `utils/prose.py` clean on both bodies; `utils/jargon.py --port aihwkit-1.2` clean; `utils/check.py commits` ok (the fork clone needed `origin/mirror-v1.2` fetched first). Fork clone `git status --porcelain` empty.
+
+### Documented Windows command, fresh build directory, no workarounds (`utils/timeit.sh aihwkit-1.2 compile`)
+
+`D:/Develop/aih12w/fix_build.sh D:/Develop/aih12w/bfix311`: the b3b6432 Test Plan cmake command (clang-cl for C, C++ and HIP, `-DCMAKE_HIP_ARCHITECTURES=gfx1151`, `-DRPU_BLAS=OpenBLAS` with ROCm's `rocm-openblas.lib`, `-DROCM_PATH`, `-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R;$R/lib/cmake`, Release) plus `-DPython3_EXECUTABLE`/`-DPYTHON_EXECUTABLE` for the venv, NO `-DRPU_TORCH_LIBOMP_DLL`, stock compiled mypy. Configure 14.9 s: CMakeCache `RPU_TORCH_LIBOMP_DLL=.../b311/Lib/site-packages/torch/lib/libomp140.x86_64.dll`, `libomp140.x86_64.def`/`.lib` (191160 bytes) written. `cmake --build -j16`: 78/78, `[78/78] Linking HIP shared module src\aihwkit\simulator\rpu_base.cp311-win_amd64.pyd`, then `Generated .\src/aihwkit/simulator/__init__.pyi`, exit 0. The stub it generates is byte-identical to what the validator's pure-Python `-m mypy.stubgen` produced at 8869c2f (both empty, md5 d41d8cd98f00b204e9800998ecf8427e; upstream's `--module "src/aihwkit/simulator"` argument is unchanged).
+
+### Not done in this round (stopped at the primary's request after the build)
+
+- The cp311 wheel built the documented way, its install in a fresh venv with the README two-step, `tests/test_specific_tiles.py` and the short AnalogLinear training. Owed by the next windows-gfx1151 validation at c495102; the code delta from 8869c2f is two CMake lines in Windows-only branches, so the 8869c2f GPU results (577/60 etc. above) are expected to carry over once a wheel builds without workarounds.
+- No CUDA compile check: both changes sit in `WIN32`/`USE_HIP` branches that a CUDA configure never enters.
+- Scratch left for the validator to reuse or delete: `D:/Develop/aih12w/bfix311` (build tree), `fix_build.sh`, `fix_build311.log`, `offrepro/`.
+
+### Toolchain defect behind the all-target Windows wheels: clang-cl `/Fo` with several `--offload-arch`
+
+The validator's reading (an `--offload-jobs` race) is wrong. Reduced on this host in about 20 minutes:
+
+```
+// k.hip
+#include <hip/hip_runtime.h>
+__global__ void k(float* p, float a) { p[threadIdx.x] *= a; }
+int main() { float* d = nullptr; hipLaunchKernelGGL(k, dim3(1), dim3(32), 0, 0, d, 2.0f); return 0; }
+```
+
+```
+R=<site-packages>/_rocm_sdk_devel                     # rocm-sdk-devel 10.2.0, Windows
+$R/lib/llvm/bin/clang-cl.exe -nologo -x hip --offload-arch=gfx1100 --offload-arch=gfx1201 -O2 -c k.hip -Fot.obj
+# LLVM ERROR: invalid cpu 'gfx1100' for subarch amdgpu12.01
+# Stack dump: ld.lld --no-undefined -shared -plugin-opt=mcpu=gfx1100 ... k-amdgpu11.00-amd-amdhsa-gfx1100-*.o
+# clang-cl: error: amdgcn-link command failed with exit code 1
+```
+
+Matrix (each a single clang-cl compile of k.hip):
+
+| Command | Result |
+|---|---|
+| one `--offload-arch` (gfx90a, gfx1151 or gfx1201) with `-Fo` | ok |
+| any two targets with `-Fo`/`/Fo` (gfx1201+gfx90a, gfx908+gfx90a, gfx1100+gfx1201, gfx1151+gfx1201, gfx1100+gfx1101, gfx1030+gfx1100) | `invalid cpu '<first target>' for subarch <last target's subarch>` |
+| two targets, `/Fo` naming a directory (`/Fosub\`) | same failure |
+| two targets, `--offload-jobs=2`, no `/Fo` | ok |
+| two targets, `--offload-jobs=2` with `/Fo` | same failure |
+| two targets with `/Fo` plus `--offload-compress`, `--offload-new-driver` or `--no-offload-new-driver` | same failure |
+| two targets, no `/Fo` (default output `k.obj`) | ok |
+| two targets, clang-cl with `-o t.obj` instead of `/Fo` | ok |
+| two targets, `clang++` (GNU driver) `-o t.o` | ok, with and without `--no-offload-new-driver` |
+| two targets with `/Fo` and `-fgpu-rdc` | exits 0 but **silently wrong**: both images in `.llvm.offloading` (extracted with `llvm-objcopy --dump-section` and `llvm-offload-binary`) are the same bitcode, md5 5bf5420e8adb8eb6d485c393e947f3d4, `target-cpu "gfx1201"` / triple `amdgpu12.01-amd-amdhsa`, while one is labeled gfx1100 |
+
+Cause (from `-###`): in clang-cl mode, every per-target device cc1 job gets `-o t.obj` (the `/Fo` value), so each target overwrites the previous one, and `llvm-offload-binary` packages `--image=file=t.obj,...,arch=gfx1100` and `--image=file=t.obj,...,arch=gfx1201`, i.e. the last target's code under every arch label. The device link of the first target then reads bitcode of another subarch. With `-o` or no output name the device jobs get unique temp names (`k-gfx1100-<hash>.obj`). CMake's HIP rule for clang-cl always passes `/Fo$out`, so every multi-target clang-cl HIP build on Windows hits it, with or without `--offload-jobs`; the validator's 22-target failure named gfx90a (the last entry of `dist_amdgpu_targets`) as the subarch for exactly that reason. This also means the all-target Windows wheel is not merely slow without `--offload-jobs`: as configured (`CMAKE_HIP_COMPILER=clang-cl`) it cannot build at all on ROCm 10.2.
+
+Linux: the release builds use `clang++` (GNU driver) with `-o`, which never takes this path, and the same SDK revision's `clang++` on Windows handles two targets correctly, so the Linux 25-target wheels are unaffected (they built and passed, "Release wheels in the manylinux_2_28 container" above).
+
+Existing upstream fix: llvm/llvm-project PR #215663 "[clang] Fix /Fo output path collision for HIP multi-arch compilation" (open since 2026-08-11), which describes the same root cause in `Driver::GetNamedOutputPath` (`/Fo` excluded from the temp-file gate regardless of `AtTopLevel`). The ROCm 10.2 Windows compiler (ROCm/llvm-project bdc35841c97f) does not have it. A ROCm-side report, if jeff wants one, would ask for that change in ROCm's LLVM and cite the reproducer above; no issue drafted or filed here. Not worked around in the fork. Options for the all-target Windows wheels, for jeff to rule (none tried): wait for a ROCm compiler with the fix; or a build-side change that makes CMake hand clang-cl `-o` instead of `/Fo` for HIP objects (not attempted; it would be a fork change).
+
+## Lesson for cuda-to-rocm: clang-cl /Fo breaks multi-target HIP compiles
+
+Reference file: `windows.md`, next to the clang-cl faults. With clang-cl as the HIP compiler (CMake's HIP language on Windows always uses it with `/Fo$out`), a compile with two or more `--offload-arch` values writes every target's device object to the `/Fo` path, so the last target's code is packaged under every arch label. Without `-fgpu-rdc` the device link then aborts with `LLVM ERROR: invalid cpu '<gfxA>' for subarch amdgpu<B>` from `ld.lld -plugin-opt=mcpu=<gfxA>`, where `<B>` is the last target's subarch; with `-fgpu-rdc` it succeeds and silently ships wrong code for all but the last target. It looks like an `--offload-jobs` race but is not: one offload job fails the same way. `-o` instead of `/Fo`, or the GNU-driver `clang++`, is correct. Fixed upstream by llvm/llvm-project PR #215663; check whether your ROCm compiler carries it (ROCm 10.2 on Windows does not) before planning a multi-target Windows build.
+
+## Lesson for cuda-to-rocm: mypyc-compiled mypy has no `python -m mypy.stubgen`
+
+Reference file: `build-cmake-link.md`. A build step that runs `python -m mypy.stubgen` fails with `No code object available for mypy.stubgen` when mypy comes from its PyPI wheel, which is mypyc-compiled (`stubgen.cp3XX-*.pyd`/`.so` beside `stubgen.py`; an extension module has no code object for `-m`). Call the entry point (`python -c "from mypy.stubgen import main; main()"`; in a CMake list spell the semicolon `$<SEMICOLON>`) or the `stubgen` console script. A CMake `POST_BUILD` step failing this way marks the target FAILED although the link succeeded.
