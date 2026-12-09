@@ -117,3 +117,7 @@
 {"kind":"phase","ts":"2026-12-09T00:33:30Z","phase":"test","seconds":23.587,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261208-162342-port-oidn-devel/venv/bin/python -I agent_space/diff.py projects/oidn/src/build/oidnDenoise agent_space/diffwork r1"}
 {"kind":"phase","ts":"2026-12-09T00:33:53Z","phase":"test","seconds":23.516,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261208-162342-port-oidn-devel/venv/bin/python -I agent_space/diff.py projects/oidn/src/build/oidnDenoise agent_space/diffwork r2"}
 {"kind":"phase","ts":"2026-12-09T00:34:17Z","phase":"test","seconds":23.548,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261208-162342-port-oidn-devel/venv/bin/python -I agent_space/diff.py projects/oidn/src/build/oidnDenoise agent_space/diffwork r3"}
+{"kind":"session","ts":"2026-12-09T00:37:27Z","epoch":1796776647.875113,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-09T00:37:44Z","phase":"test","seconds":15.75,"exit":0,"cmd":"timeout 1800 /var/lib/jenkins/fleet/jobs/rx7900-20261208-162342-port-oidn-devel/moat/agent_space/wt-oidn/projects/oidn/src/build/oidnTest --device hip"}
+{"kind":"phase","ts":"2026-12-09T00:38:08Z","phase":"test","seconds":23.621,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261208-162342-port-oidn-devel/venv/bin/python -I agent_space/diff.py projects/oidn/src/build/oidnDenoise agent_space/diffwork v1"}
+{"kind":"session","ts":"2026-12-09T00:38:56Z","epoch":1796776736.200271,"event":"end","platform":"linux-gfx1100"}

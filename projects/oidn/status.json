@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-09T00:37:15Z",
+  "updated_at": "2026-12-09T00:38:56Z",
   "head_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
   "depends_on": [],
   "waivers": {},
@@ -90,11 +90,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "e52151ae175a3fe839bf1df391c66caad941b003",
+      "validated_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
       "failed_sha": "06bdc4c46ce3be658f25598f5af6db01febc78d8",
       "started_at": "2026-11-25T20:37:04Z",
-      "completed_at": "2026-12-02T20:19:17Z",
-      "updated_at": "2026-12-09T00:37:15Z",
+      "completed_at": "2026-12-09T00:38:56Z",
+      "updated_at": "2026-12-09T00:38:56Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -109,19 +109,11 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "reviewer",
+      "last_agent": "validator",
       "validated_prior": [
-        "de22f7cded1b309f411eb5a456e4413dafa5188b"
-      ],
-      "carry_forward": {
-        "from": "de22f7cded1b309f411eb5a456e4413dafa5188b",
-        "to": "e52151ae175a3fe839bf1df391c66caad941b003",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "lib/llvm/bin added after llvm/bin in the HIP-only find_program; Linux resolves llvm/bin as every validation recorded, so same compiler and objects",
-        "at": "2026-12-02T20:19:17Z",
-        "host_checked": true
-      }
+        "de22f7cded1b309f411eb5a456e4413dafa5188b",
+        "e52151ae175a3fe839bf1df391c66caad941b003"
+      ]
     },
     "linux-gfx90a": {
       "blocked": false,

@@ -1237,3 +1237,53 @@ What was checked (inline; the review is of a merge with no new HIP code):
 - **Upstream changes that reach the HIP device.** `core/unet_filter.{h,cpp}` pads tile width to at least `minPaddedTileW` = 32 pixels on every device; `core/tensor_layout.h` adds `static_assert(memoryAlignment % 64 == 0)` (`memoryAlignment` = 256 in `common/platform.h:285`, holds). Neither touches HIP code; the narrow-image path is exercised by `oidnTest` on gfx1100 (porter run above). The MFMA (CDNA) path sees the same padding and is covered when the CDNA platforms revalidate.
 - **Fault-class sweep.** The delta adds no device code, no HIP API use and no build flag, so the cuda-to-rocm reference files (wavefront, memory/streams, textures, numerics, headers/macros, CMake/link, Windows, libraries, platform limits) have nothing new to match. The `.hip_fatbin` target split is unchanged (porter section).
 - **Authorship and hygiene.** 75bc1d9 still has author `wensongc <wensongc@amd.com>` and its original 10-file diff. Merge commit title 55 chars, no `[ROCm]` (upstream content; the commit gate skips merges), prose AI disclosure, Test Plan with literal commands in a fenced block, no `Co-Authored-By`, ASCII. `jargon.py --port oidn` clean. Fork clone: no modified tracked files; eaa4c3d = `origin/moat-port`.
+
+## Validation 2026-12-09 (linux-gfx1100, AMD Radeon Pro W7800 48GB, fork moat-port eaa4c3d)
+
+Full run at the new head (no carry-forward: the merge brings upstream `core/` changes into every device). Same toolchain, build tree and recipe as the porter section above (ROCm 10.2.0 TheRock wheels in `$FLEET_VENV`, AMD clang 24.0.0git bdc35841c97f, default target list, 0 warnings). `HIP_VISIBLE_DEVICES` was not set by the dispatcher; all four cards were idle (`amd-smi process`: no processes, 0% GFX), so the job pinned `HIP_VISIBLE_DEVICES=0` = PCI 0000:43:00.0. One GPU process at a time, `ulimit -c 0`.
+
+- `projects/oidn/src` at eaa4c3def20b77ba4a69357f68ad8da32418963c (= `head_sha`), `git status --porcelain --untracked-files=no` empty; `cmake --build` reports the HIP library up to date (the porter build was of this exact tree, staged and then committed unchanged).
+- `oidnTest --device hip`: 4 runs at this tree (3 porter, 1 validator), all passed: 2514, 2544, 2538, 2538 assertions in 20 test cases.
+- `oidnTest --device cpu`: All tests passed (1865 assertions in 20 test cases).
+- CPU-reference differential (19 option sets x 3 sizes): **57/57 errors=0 in 4 runs** (3 porter, 1 validator), per-case avgerror identical across runs; determinism 1 distinct output of 3 at each size in every run.
+- WMMA dispatch (rocprofv3), code-object target split and benchmark: porter section above; unchanged from de22f7c/e52151a.
+- Content gates: `jargon.py --port oidn` clean. ROCm build documentation (README `OIDN_HIP_GFX950` entry, `doc/compilation.md`, `doc/overview.md`) is unchanged by the merge and was checked by the earlier reviews.
+- CUDA no-regression compile: no CUDA toolkit on this host; owed at eaa4c3d (below).
+
+### Verdict
+`completed` on linux-gfx1100 at eaa4c3d. Satisfies the wave32 gate at this head.
+
+### Still owed at eaa4c3d (Jeff dispatches these separately)
+- linux-gfx90a, linux-gfx942, linux-gfx950: revalidation at eaa4c3d (`validated_sha` e52151a). The merge changes `core/unet_filter` tiling (minimum padded tile width 32) for every device, so this is a real delta, not a binary-equivalence carry-forward candidate.
+- windows-gfx1151: revalidation at eaa4c3d, after the Linux platforms (laptop runs last).
+- CUDA no-regression compile with nvcc 12.8 on the mi355 host at eaa4c3d, against upstream `devel` d7afecf as the base (the last check, 2026-12-08, was e52151a against master 6602ee2). The PR draft's CUDA sentence rests on it.
+
+## Review PR draft (against devel)
+
+Our own new upstream PR, `AMD-Ecosystem/oidn:moat-port` -> `RenderKit/oidn:devel`. Not a body for #302; nothing posted anywhere. Checked with `python3 utils/prose.py` (clean), `python3 utils/jargon.py -` (clean), ASCII only. Update the testing lines as the owed platforms revalidate at the new head, and confirm the CUDA sentence with the nvcc check at eaa4c3d before opening.
+
+Title:
+
+```
+HIP: add CDNA 2/3/4 (Instinct MI200, MI300, MI350) support
+```
+
+Body:
+
+````
+This builds on @wensongc's work in #302, which started CDNA support in the HIP device by adding gfx950 (Instinct MI350). Their commit 75bc1d9 is included here unchanged, with their authorship. This PR carries it forward with the rest of the HIP changes and targets `devel`, as the contribution guidelines ask.
+
+What it adds on top of #302:
+
+- gfx90a (MI200) and gfx942 (MI300) use the same MFMA convolution kernels as gfx950. The XDL tile was chosen so one tile works on all three CDNA generations, and the CDNA targets build into their own translation unit so wave64 kernels never share a fat binary with the wave32 RDNA kernels.
+- The bundled Composable Kernel moves to rocm-7.2.4. The previous pin had an LDS barrier race on RDNA 3 that gave wrong and nondeterministic output on gfx1100 (oidnTest failures and every CPU-comparison value wrong); rocm-7.2.4 fixes it.
+- The HIP compiler search also looks in `lib/llvm/bin`, which is where the ROCm Python wheel SDK puts clang on Windows.
+- README, compilation docs and CHANGELOG entries for the new targets and the `OIDN_HIP_GFX950` option.
+
+Testing, with ROCm 10.2.0 and the default HIP target list. On each GPU: `oidnTest --device hip` and `--device cpu` pass, and `oidnDenoise -r` against the CPU device over 19 filter, quality, precision and buffer configurations at three image sizes gives 0 errors in all 57 cases. On the Linux GPUs repeated runs give bit-identical output.
+
+- Radeon Pro W7800 (gfx1100, Linux): at this PR's head.
+- Instinct MI250X (gfx90a), MI300X (gfx942), MI355X (gfx950) on Linux, and Radeon 8060S (gfx1151) on Windows: the same HIP changes before the merge of `devel`. On the gfx1151 APU, oidnTest skips the two sections that allocate several GB of shared system memory.
+
+The CUDA device is unchanged: nothing under `devices/cuda` is touched, and an nvcc 12.8 build of this branch compiles the same CUDA sources with the same commands and byte-identical kernel code as upstream.
+````
