@@ -2055,3 +2055,12 @@ jeff ruled (b): open the follow-up PR from a fresh branch so the maintainers see
 - 0cda2f7 = cherry-pick of be1b4ab, 6284451 = cherry-pick of 03b56ed (messages unchanged)
 
 `git rev-parse HEAD^{tree}` = 46c782d9 for both 6284451 and 03b56ed (byte-identical trees). `squash-carry-forward LC-framework 6284451` carried linux-gfx1100, linux-gfx942, windows-gfx1151 (linux-gfx90a stays at d7d98677, not required). `archive-pr` moved PR #2 into pr_history (round 2), the closed review PR #1 was cleared, then `set-fork-branch LC-framework hip-followup --by jeffdaily`. `jargon.py --port` clean, both new messages pass jargon and prose. `pr-ready` True. `moat-port` stays at 03b56ed, untouched.
+
+## Review 2026-12-09 (reviewer, windows-gfx1151, delta 6284451..57d7a5c on hip-followup)
+
+Scope: 57d7a5c `[ROCm] Target the local GPU in the printed AMD hipcc lines`, 4 lines in hipify/hipify-framework.sh:29,33 and hipify/hipify-standalone.sh:32-33. No findings.
+
+- Only the four AMD `hipcc` lines gain `--offload-arch=native`; the NVIDIA lines and the trailing `--offload-arch=<arch>` hint are byte-unchanged. README.md:80 and :229 only say to run the printed command, so no doc copy of the lines goes stale.
+- Commit message: title 58 chars, `[ROCm]` justified (AMD-only lines), "Authored with Claude." present, no trailer, Test Plan commands fenced, no MOAT vocabulary.
+- Owed, not a finding: the Test Plan's last sentence claims the printed lines build and pass on Linux gfx1100 and gfx942; that is for the linux-gfx1100 and linux-gfx942 validators at 57d7a5c. Windows evidence at 57d7a5c (jeff's laptop run: device and hybrid lines built, lossless 20/20, lossy 20/20, TS 4491/4492 0 failed, standalone 30/30) is to be recorded separately by its validator entry.
+- Note on `--offload-arch=native` (no change needed): it resolves through clang's `amdgpu-arch`, so a build host with no visible GPU (container without /dev/kfd, headless build box) now gets a hard "cannot determine amdgcn architecture" error instead of hipcc's previous silent fallback to a default target that would not run on the user's GPU anyway. That is the better failure, and the unchanged hint line already tells such users to pass a specific `--offload-arch`. On a host with several different AMD GPUs, native targets each detected arch.

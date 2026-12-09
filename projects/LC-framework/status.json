@@ -7,13 +7,13 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-25T21:02:13Z",
-  "updated_at": "2026-12-09T21:43:03Z",
+  "updated_at": "2026-12-09T21:44:04Z",
   "head_sha": "57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8",
   "depends_on": [],
   "waivers": {},
   "license_spdx": "BSD-3-Clause",
   "upstream_repo_id": 401500215,
-  "stage": "reviewing",
+  "stage": "review-passed",
   "platforms": {
     "linux-gfx1100": {
       "state": "completed",
@@ -93,7 +93,7 @@
       "failed_sha": "f0ce8cec27f130de90af3646e2c8776b54603db8",
       "started_at": "2026-08-12T21:43:40Z",
       "completed_at": "2026-12-09T01:01:20Z",
-      "updated_at": "2026-12-09T21:43:03Z",
+      "updated_at": "2026-12-09T21:44:04Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -148,10 +148,10 @@
   },
   "porting_released": {
     "arch": "windows-gfx1151",
-    "since": "2026-12-09T00:53:58Z",
-    "at": "2026-12-09T00:54:39Z"
+    "since": "2026-12-09T21:43:03Z",
+    "at": "2026-12-09T21:44:04Z"
   },
-  "reviewed_sha": "6284451f8bbe88715006a677379f07d9388f6a93",
+  "reviewed_sha": "57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8",
   "pr_history": [
     {
       "pr_url": "https://github.com/burtscher/LC-framework/pull/2",
@@ -181,9 +181,5 @@
     "reason": "follow-up PR from a branch cut at upstream bef607f9 carrying only the delta; tree identical to moat-port 03b56ed"
   },
   "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/2",
-  "porting": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-09T21:43:03Z",
-    "holder": "2e86842d8592"
-  }
+  "porting": null
 }
