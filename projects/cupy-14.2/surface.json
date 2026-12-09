@@ -434,7 +434,9 @@
     {
       "id": "test:install_tests + import_tests (non-GPU)",
       "evidence": "13 passed, 1 skipped on both trees (linux-gfx942)"
-    }
+    },
+    "release:linux wheels cp310-cp314 manylinux_2_28",
+    "validation:cuda-linux-nvcc-no-regression (v14.2.0 vs head)"
   ],
   "scoped_out": [
     {
@@ -460,20 +462,12 @@
       "reason": "not written yet; requirements listed in notes-release-tools.md"
     },
     {
-      "id": "release:linux wheels cp310-cp314 manylinux_2_28",
-      "reason": "test wheels only (built on Ubuntu 24.04, auditwheel floor manylinux_2_39); the five release wheels must be built in the manylinux_2_28 container"
-    },
-    {
       "id": "release:windows wheels cp310-cp314 win_amd64",
       "reason": "Windows stage (laptop, last)"
     },
     {
       "id": "test:windows Ruling-3 stages ii-iv",
       "reason": "Windows stage (laptop, last)"
-    },
-    {
-      "id": "validation:cuda-linux-nvcc-no-regression (v14.2.0 vs head)",
-      "reason": "needs nvcc (mi355 host); not run here"
     },
     {
       "id": "validation:cuda-windows-no-regression (v14.2.0 vs head)",

@@ -1497,3 +1497,5 @@ A pytest plugin outside the tree (`-p v3_noprobe` on `PYTHONPATH`: `cupy._enviro
 - No wheel built here: the dispatch scoped this run to the in-place build, and the primary runs the no-compiler containers on the release wheels.
 
 Verdict for linux-gfx1100 (wave32): **pass** at `8783b15e1`. Same failure set as `0847f0d1b`; with the probe forced to fail, the hiprtc tests pass and only the hipcc-only cases skip.
+
+Surface (primary, 2026-12-09): `release:linux wheels cp310-cp314 manylinux_2_28` covered by the container wheels at 8783b15e1 (cp310-cp314 and cp314t, section above) and `validation:cuda-linux-nvcc-no-regression` by the nvcc checks at 73aa9ce0d and 8783b15e1. Still owed: the Windows items (release-tools Windows config, win_amd64 wheels, the Windows test stages, the Windows CUDA compile), for the laptop.
