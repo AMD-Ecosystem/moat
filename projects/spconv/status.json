@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-09T06:43:50Z",
+  "updated_at": "2026-12-09T07:25:21Z",
   "head_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
   "depends_on": [
     "cumm",
@@ -19,11 +19,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
+      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-08T14:23:50Z",
-      "updated_at": "2026-12-08T14:23:50Z",
+      "completed_at": "2026-12-09T07:25:21Z",
+      "updated_at": "2026-12-09T07:25:21Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -38,7 +38,10 @@
         "last_session_at": null
       },
       "state": "completed",
-      "last_agent": "validator"
+      "last_agent": "validator",
+      "validated_prior": [
+        "a91b9219608b160147d7923e4f3a8604d92d2173"
+      ]
     },
     "linux-gfx90a": {
       "blocked": false,
