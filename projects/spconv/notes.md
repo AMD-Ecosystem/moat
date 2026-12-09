@@ -1395,3 +1395,69 @@ Requested by Jeff Daily: the CUDA no-regression compile check for porter round 5
 - **Integrity**: after the stub restore, `git status --porcelain --untracked-files=no` is empty in `up` (263d6b4) and `hd` (38ee37e).
 
 Not checked: anything running on an NVIDIA GPU (all tests, `main`, NVRTC kernels), SASS listings (no nvdisasm), sm_86/sm_90 in the JIT and wheel builds (libspconv's own arch list includes sm_86), Windows/MSVC, and CUDA 13. Telemetry was not recorded through `timeit.sh`; the wall times above come from the scripts' own timers. Scripts: `<job>/w-spconv/scripts` (`env.sh`, `run_all.sh`, `compare.sh`, `kernel_check.py`, plus the earlier jobs' set). After porter round 6 fixes F1, re-run the same set with `TREES="up hd"` and `hd` at the new head. The compile and collection of the changed `test_all_algo.py` are the parts that change.
+
+## Porter round 6 -- 2026-12-09, linux-gfx90a (fleet job, headless): review F1 (int8 f16-epilogue test vs fused fma)
+
+Requested by Jeff Daily: fix review 2026-12-09's F1 (`test_all_algo_int8_f16_epilogue` assumes per-op f16 rounding; CUDA's epilogue is fused `fma.rn.f16`/`fma.rn.f16x2`, see "CUDA 12.8 compile check at 38ee37e") in a new commit, leaving c7f4330/08cf7be's messages alone (squash items 6, 8, 9). Host MI250X `gfx90a:sramecc+:xnack-`, `HIP_VISIBLE_DEVICES=2` (dispatcher), `ulimit -c 0`, `timeout` on every GPU run. `set-state spconv linux-gfx90a porting` (from `changes-requested`). **1 commit** pushed, `moat-port` 38ee37e -> **26c948f** (plain `git push origin moat-port` from the clone), `advance-head spconv 26c948f505095470588084af7b4b9f6fdda4fb0c`. Stage set to `ported` and the lock released at the end.
+
+### Environment
+
+- One `cp -a`, not a move, from `mi200-20261208-193556-port5-spconv-prompt` (finished, exit 0) of `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` with the 10.2.0 dist-infos (with `rocm_sdk_device_gfx90a`), `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx90a`, triton, functorch, torchgen, fsspec, pccm 0.4.16, ccimport 0.4.4, fire, termcolor, portalocker, lark 1.3.1 into `$FLEET_VENV`. Before it, `zz-base-links.pth` (ROCm 10.1 base links), lark 0.12.0's dist-info and lark-stubs were moved to the job's `moved-aside/`. The `lark/` package directory had been left behind by 0.12.0, so the copy merged into it; its one stale file (`lark/parsers/lalr_puppet.py`) was moved aside as well, and afterwards `diff -r` against the source tree is empty. 31 console scripts were written with their shebangs pointed at this venv. **`rocm-sdk version` 10.2.0, `rocm-sdk test` OK, 27 tests in 22.5 s.** torch `torch.version.hip` 7.17.26434, one device gfx90a.
+- Fresh clones: cumm `moat-port` **5d42823** (`<job>/deps-cumm`, push URL `DISABLED`) and spconv `moat-port` 38ee37e (`projects/spconv/src`, `protect-fork spconv` run), both `$FLEET_VENV/bin/python -m pip install --no-deps --no-build-isolation -e .` (`cumm-rocm102 0.8.2`, `spconv-rocm102 2.3.8`). PATH = ninja `-j$MAX_JOBS` (64) wrapper, `$FLEET_VENV/bin`, system; `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx90a`, job-local `AMD_COMGR_CACHE_DIR` and `TMPDIR`; `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME`, `CUMM_CUDA_VERSION`, `LD_LIBRARY_PATH` unset.
+- JIT build (`import cumm.core_cc; import spconv.core_cc`): 520/520 ninja steps, 0 errors, 3 min 54 s.
+
+### Commit
+
+| sha | title |
+|---|---|
+| 26c948f | Make the int8 f16 epilogue test independent of fma rounding |
+
+No `[ROCm]` prefix: a shared test change, nothing HIP-specific. Option (a) of the review. In `SparseConvTester.__init__`, only when `dtype_comp` is f16: scales = `randint(4, 13) / 8` (multiples of 1/8 in [0.5, 1.5], 9 values) instead of `uniform(0.5, 1.5)`, and int8-inference biases = `randint(-20, 21) / 4` (multiples of 1/4 in [-5, 5], 41 values) instead of `uniform(-5, 5)`, with a 3-line comment saying why. The f32 path (every upstream call) draws exactly as before, so its data and RNG stream are unchanged. The reference and the exact compare (atol = rtol = 1e-4) are unchanged.
+
+Why it is exact: the sweep has C = K = 16 and kv <= 125 with inputs and weights in {-1, 0}, so acc is an integer in [0, 2000] (exact in f16, < 2048). scale * acc is a multiple of 1/8, plus a bias that is a multiple of 1/4, which is exact in f16 for every |value| < 256. At or above 256 the output saturates to 127 whatever the rounding (bias >= -5 and the source term >= -14.2). So the first multiply-add rounds nothing, fused or not. In the second, beta * source is exact because source (output_add) is -1 or 0 (beta = f16(14.2) = 14.203125), so fused and unfused both round once, the same way. Relu and the saturating ties-to-even conversion are identical on both sides (child agent's fact-check in the review).
+
+### Evidence at 26c948f (gfx90a, cumm 5d42823)
+
+Scripts in `<job>/agent/` (`epi_emul.py`: the test's reference verbatim, a per-op emulation that rounds to f16 after each multiply and each add, and a fused emulation that computes each multiply-add exactly in f64 and rounds to f16 once, as `fma.rn.f16` does).
+
+- **CPU, exhaustive over the new grid** (`exhaustive.py`): every acc 0..2000 x 9 scales x 41 biases x source {-1, 0} = 1,476,738 combinations: **reference vs per-op 0 differences, reference vs fused 0**. Control with the old uniform distributions (2,000,000 samples, acc 0..199): per-op 0, fused 15,323 (0.77%), max difference 1 int8 step, so the emulation reproduces F1.
+- **On the test's own data** (`ondata_probe.py`: runs `test_all_algo_int8_f16_epilogue` with `_get_ref_output` wrapped to recompute the int32 accumulators of every case and compare the three epilogues on CPU; the GPU kernels still run and are still checked): **38 cases, 996,480 int8 outputs, per-op 0, fused 0**, wrapper's reference equal to the test's in all outputs, acc max 407, all 9 scale values and all 41 bias values drawn; test passed. On the af00d4c test (old data): 38 cases, 968,288 outputs, per-op 0, **fused 4,348** (the review counted 4,317 with its own emulation; same order, different emulation code).
+- **The test on the GPU:**
+
+      CUMM_HIP_ARCH_LIST=gfx90a timeout 1800 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_all_algo.py::test_all_algo_int8_f16_epilogue
+      1 passed, 1 warning in 20.13s
+
+- **It still fails on a wrong kernel** (`mutation.py`: the reference is computed from the true data in `__init__`, then only what the kernel receives is changed). Each mutation fails at the forward compare `test_all_algo.py:642` `assertAllClose(out_ref, out_my, ...)` in the first case:
+  - scales shifted by one output channel: 60,795 / 64,864 mismatched (93.7%)
+  - one channel's scale off by 1/8: 4,054 (6.25%)
+  - one channel's scale off by 1/1024 (below the grid): 198 (0.305%)
+  - one channel's bias off by 1/4: 956 (1.47%)
+  - weights missing filter offset (0,0,0): 36,237 (55.9%)
+  - no mutation: passes.
+- **Full GPU suite** (editable, comgr cache warm from the probes):
+
+      CUMM_HIP_ARCH_LIST=gfx90a timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py test/test_external_matmul.py
+      30 passed, 11 warnings in 1045.38s
+
+  Same 30 as round 5, no skips. unit 412.2 s, runtime_compiled 305.4 s, float 122.8 s, native 63.6 s, multi_impl 41.5 s, spdeconv3d 28.3 s, spconv3d 28.2 s, int8_f16_epilogue 20.6 s. Warnings: torch's non-tuple indexing deprecation (upstream code), ccimport's locale deprecation.
+- **Checks:** `jargon.py --port spconv` clean (after `git fetch origin master:master` in the clone); `prose.py` clean on the message; `audit-commits spconv` OK; `check.py commits` ok; title 59 characters; AI assistance disclosed in prose; no trailers; no non-ASCII added. `git -C projects/spconv/src status --porcelain` empty at 26c948f. Telemetry: one `timeit.sh` line from a first suite launch that ran from the MOAT root (exit 4, "file not found") was removed before commit; the real run is recorded.
+
+### What the review must check (round 6 delta, 38ee37e..26c948f; earlier lists still apply)
+
+- 26c948f touches only `test/test_all_algo.py`, only under `dtype_comp == np.float16`; the f32 draws (`uniform` scales and biases) and the order of RNG calls for every other test are byte-for-byte upstream's. `dtype_comp` arrives as `np.dtype('float32')` (default) or the `np.float16` class (the new test), and `== np.float16` is correct for both.
+- The exactness argument above, and that its premises hold in the sweep: C = K = 16 (`in_channels`/`out_channels` lists), kv <= 125, inputs/weights/output_add in {-1, 0} (`randint(-1, 1)`), beta = `output_add_scale` 14.2, `scale_bias` False in the int8 inference epilogue (bias not multiplied by alpha). A future change to the sweep's channel counts above C * kv = 2048 would break the exactness of acc; the comment does not state that bound.
+- The mutation results show the coarser grid did not blunt the test (a 1/1024 scale error is still caught).
+- The commit message's figures (1 passed; 38 cases, 996,480 outputs; 1,476,738-combination sweep stated as "every combination"; 4,348 with the old data; the five mutations) match the evidence above.
+- c7f4330/08cf7be messages untouched (squash items 6, 8, 9 stand).
+
+### What an NVIDIA GPU run must show
+
+- On an Ampere or Turing GPU (fleet Slurm H100 is sm_90: the `s8,s8,s8,s32,f16` tensor-op kernels are Turing/Ampere specs, which run on sm_90 too) with the CUDA JIT build of 26c948f and upstream cumm d971d02: `pytest -v test/test_all_algo.py::test_all_algo_int8_f16_epilogue` **passes** (exact int8 equality, 38 cases), and the tuner selects `Turing_s8s8s8s32f16*`/`Ampere_s8s8s8s32f16*` kernels (no `assert avail_desps` failure).
+- Optional, to close F1 on hardware: the af00d4c version of the test **fails** there with about 0.4% of outputs one step off, which confirms the fused-rounding premise directly.
+- `test_external_matmul.py` passes with real cuBLASLt (4 cases), as round 5 asks.
+- Compile-only (mi355): re-run the round-5 scripts with `TREES="up hd"`, `hd` = 26c948f; only the collected `test_all_algo.py` changes, so everything else is expected identical to 38ee37e.
+
+### Questions for Jeff
+
+1. **Ruling 4 is still open from round 5** (require cumm at the round-8 tip on ROCm). cumm's version is 0.8.2 both before and after round 8, so spconv's `cumm-rocm102>=0.8.2` pin admits both and a pin cannot express the ruling. Recommendation (the round-5 porter and the reviewer agree): keep the pin as is with no extra check, because no pre-round-8 `cumm-rocm*` wheel was ever published and an old fork build fails loudly at compile time. Revisit through cumm's version when its first ROCm wheel is released.
+2. **NVIDIA run for this test.** F1 rests on emulation and PTX, and so does its fix. Recommendation: dispatch one Slurm H100 `srun` job that builds 26c948f's CUDA JIT extension against upstream cumm d971d02 and runs `test_all_algo_int8_f16_epilogue` (and, as a control, af00d4c's version) plus `test_external_matmul.py` before the PR squash, because the test's commit message says it runs on CUDA and that claim is otherwise `cuda-not-validated`.

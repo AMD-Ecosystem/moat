@@ -99,3 +99,4 @@
 {"kind":"session","ts":"2026-12-09T04:41:02Z","epoch":1796791262.697124,"event":"end","platform":"linux-gfx90a"}
 {"kind":"session","ts":"2026-12-09T04:48:18Z","epoch":1796791698.919454,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-09T05:04:30Z","epoch":1796792670.962794,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-09T06:08:45Z","phase":"test","seconds":1048.462,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi200-20261208-213054-port6-spconv-prompt/moat/projects/spconv/src && timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py test/test_external_matmul.py"}
