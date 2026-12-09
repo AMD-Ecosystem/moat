@@ -265,9 +265,21 @@ def gate_blobs():
         elif any(path.startswith(a) for a in BLOB_ALLOW):
             continue
         elif p.stat().st_size > BLOB_MAX_BYTES:
-            problems.append(f"{path}: {p.stat().st_size // 1000} KB exceeds "
-                            f"{BLOB_MAX_BYTES // 1000} KB -- is this a build output?")
+            size = _committed_size(p)
+            if size > BLOB_MAX_BYTES:
+                problems.append(f"{path}: {size // 1000} KB exceeds "
+                                f"{BLOB_MAX_BYTES // 1000} KB -- is this a build output?")
     return problems
+
+
+def _committed_size(p):
+    """The size git stores for a working-tree file. A Windows checkout with
+    core.autocrlf=true writes text with CRLF, which made a 998 KB notes.md
+    measure 1007 KB on disk and fail the gate on that host only."""
+    data = p.read_bytes()
+    if b"\0" in data[:8192]:
+        return len(data)
+    return len(data.replace(b"\r\n", b"\n"))
 
 
 def gate_states():
@@ -755,7 +767,7 @@ def gate_skills():
     import gen_skill_index
     problems = [f"{rel}: generated index or contents is stale (run utils/gen_skill_index.py)"
                 for rel in gen_skill_index.stale(REPO)]
-    # The published skill format (amd/skills, graded by skillscope) caps the SKILL.md
+    # The published skill format (amd/skills, graded by skillgauge) caps the SKILL.md
     # body at 500 lines; past that, material belongs in a reference file.
     text = (STANDALONE_SKILL / "SKILL.md").read_text(encoding="utf-8")
     body = text.split("\n---\n", 1)[1] if text.startswith("---\n") else text

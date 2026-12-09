@@ -6769,3 +6769,9 @@ Linux values observed here: GPU "Radeon Pro W7800", gfx "gfx1100"; the interop f
 
 ### Verdict: COMPLETED (linux-gfx1100) at afe6ab6c
 The host-ordered timeline path behaves on Linux after the refactor: every suite that imports a timeline semaphore passes, three runs out of three, and the viewer renders through it. All other failures are recorded ones with their recorded causes and magnitudes, and the compute tests are identical to fc2cfd9d.
+
+## Open: Windows build vs CMake 4.4.5 mixed compiler frontends (2026-12-03)
+
+The validated Windows recipe (windows-gfx1151 at fc2cfd9d, `agent_space/lfs_val11.bat`) configures with clang-cl for C/C++ and GNU-style clang++ for HIP on CMake 4.3.2, with the port's own GNU-rule overrides in `cmake/HipCompute.cmake`. CMake 4.4.5 (released 2026-10-29, on PyPI 2026-11-30) rejects a mixed `CMAKE_C_COMPILER`/`CMAKE_HIP_COMPILER` frontend, per pytorch/pytorch#207665, so this recipe is expected to stop configuring on CMake >= 4.4.5. Not yet reproduced here: a minimal probe on windows-gfx1151 (`agent_space/cmprobe`, CMake 4.3.2 vs pip cmake 4.4.5) never got past compiler identification for environment reasons.
+
+Likely fix: one frontend on Windows, clang-cl for HIP too (`CMAKE_HIP_COMPILER=<ROCm>/lib/llvm/bin/clang-cl.exe`, needs CMake >= 4.3), which is what PyTorch is moving to in #207665. Before switching, audit the port's own GNU-style HIP flags: clang-cl silently ignores GNU spellings such as `-include<path>` (Quest hit exactly this; see its notes). If #207665 lands, the libtorch consumed by the tests (`find_package(Torch)`) no longer forces GNU HIP rules from `LoadHIP.cmake` and may raise a CMake >= 4.3 floor on Windows.

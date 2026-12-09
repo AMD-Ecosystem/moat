@@ -9,10 +9,11 @@ Use with SKILL.md. Spawn sub-agents to verify items against the actual code. Rep
 - [ ] Strategy B: no hand-renamed symbols and no compat header; only fixes hipify cannot do (e.g. warp size) are in source, guarded by USE_ROCM.
 
 ## 2. Fault classes (AMD strict where CUDA lenient)
-The list of fault classes is the index at the end of the `cuda-to-rocm` skill's `SKILL.md`: one line per entry, grouped by reference file, generated from the files so it is complete. Do not review against a remembered subset.
-- [ ] Every group of that index was walked against the diff and the code around it, and each got a hit or a clean pass: `faults-wavefront.md`, `faults-memory-streams.md`, `faults-textures-interop.md`, `faults-numerics.md`, `build-headers-macros.md`, `build-cmake-link.md`, `libraries.md`, `platform-limits.md`, and `windows.md` when the project builds there. For a hit, the fix is the one in the entry.
+The fault classes are the entries of the `cuda-to-rocm` reference files, walked as the "Reviewing a port" step of its `SKILL.md` says. Do not review against a remembered subset.
+- [ ] Every reference file was walked against the diff and the code around it, and each got a hit or a clean pass, as that step requires. For a hit, the fix is the one in the entry.
 - [ ] The three that every port meets were checked by reading code, not by grep alone: no hardcoded warp or lane count of 32 (device code uses a per-arch constant, host code queries `warpSize`, and a static array uses the bound that matches the direction the width enters its size); ballot and active-mask results are stored in 64 bits and `*_sync` masks are 64-bit on HIP; no allocation is read, or read-modify-written, before it is initialized.
 - [ ] Library substitutions follow the table in `libraries.md`, including its "not 1:1" column: a cuDNN call layer is rewritten for MIOpen, not renamed, and a routine or mode the ROCm library lacks has a named fallback.
+- [ ] No BLAS handle is reused as a BLASLt handle under HIP: grep for casts to `cublasLtHandle_t` and wrappers returning the BLAS handle as an Lt handle; the HIP build needs its own `hipblasLtCreate` handle (hipBLAS and hipBLASLt handles are not interchangeable, as PyTorch's ROCm handle pool shows).
 
 ## 3. Minimal footprint
 - [ ] Host (non-.cu) C++ is untouched except where genuinely required; the diff is small.
