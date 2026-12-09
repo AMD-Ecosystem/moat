@@ -1911,3 +1911,14 @@ Source of `CPUTimer`: `framework.h` (the template the three framework generators
 Change (03b56ed, `Use std::chrono for the CPU timer when building with MSVC headers`, framework.h +13): the existing `#ifndef _MSC_VER` / `<sys/time.h>` guard gains `#else #include <chrono>`, and `CPUTimer` gets an `#ifdef _MSC_VER` version using `std::chrono::steady_clock` (`stop()` returns `duration<double>` seconds, as before), with the `gettimeofday` version unchanged in the `#else`. No `[ROCm]` prefix: the added lines name no HIP. Non-MSVC compilers (nvcc + gcc, g++, clang on Linux/macOS) preprocess to the identical code as be1b4ab.
 
 Porter build (Windows TheRock SDK 7.14 as in the validation entry, `agent_space/lcc/hyb`, `utils/timeit.sh LC-framework compile`): `generate_Hybrid_LC-Framework.py`, `hipify/hipify-framework.sh`, `hipcc -O3 --offload-arch=gfx1151 -DUSE_CPU -DUSE_GPU ... -o lc lc.cu`: exit 0, smoke `./lc test.dat AL "" "RZE_4"` verification passed. `jargon.py --port LC-framework` clean, `audit-commits` OK, committed blob LF (only framework.h staged; `git show --stat HEAD` checked). Pushed be1b4ab..03b56ed plainly, `advance-head LC-framework 03b56ed...`, `delta-ported`.
+
+## Review 2026-12-08 (reviewer, windows-gfx1151, delta be1b4ab..03b56ed)
+
+Lock taken with `set-state LC-framework windows-gfx1151 reviewing --agent reviewer`. pr-review skill, inline (no child agents). Scope: `git diff be1b4ab..03b56ed` (framework.h +13) and the message of 03b56ed. Verdict: no problems found; review-passed.
+
+What was checked (context, not findings):
+- Completeness: `gettimeofday`/`timeval`/`sys/time.h` appear in no other `.h`, `.cu` or generator in the tree besides framework.h, so the hybrid `lc.h` has no other POSIX-timer user; the `.cpp` standalone twins are g++-only. `CPUTimer` users (framework.cu 220-628) call only `start()`/`stop()` and read a `double` in seconds, which the chrono version returns.
+- Upstream behavior: the `#else` branch is byte-identical to the old struct and `<chrono>` is included only under `_MSC_VER`, so nvcc+gcc, g++ and Linux/macOS clang preprocess to the same code as be1b4ab. The MSVC branch also makes a Windows CUDA hybrid build (nvcc with an MSVC host) compile, where it previously could not; additive.
+- hipify: `std::chrono` is untouched by hipify-perl (the porter's hipified `lc.h` carries it verbatim).
+- Fault classes: no device code, nothing in faults-*, libraries or platform-limits applies; build-headers-macros and windows.md (POSIX headers under the clang-cl host) checked, clean.
+- Commit hygiene: title 65 chars, no `[ROCm]` (added lines name no HIP; the fix is for any MSVC-header build), "Authored with Claude.", fenced Test Plan of commands run, no trailer; `jargon.py --port` clean, `audit-commits` OK.
