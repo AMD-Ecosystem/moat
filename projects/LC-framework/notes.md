@@ -1823,3 +1823,42 @@ Plus the README's literal `-arch=sm_70` for the device build and the "TUPL4_1 RR
 Result: PASS, no regression. All 11 builds per tree exit 0 on both be1b4ab and bef607f9, with no nvcc, host-compiler or linker warning or error. The compiler and generator output is identical between the trees; the only non-compiler line in either is the hybrid generator's `Warning: skipping unmatched preprocessors: h_LOR1D_i32` (upstream removed d_LOR1D_i32 in bef607f9; same on both). `cuobjdump --list-elf` on the device `lc` shows sm_80 cubins. The sm_70 builds exit 0 on both trees with only nvcc's `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` deprecation warning (one per nvcc call, same on both).
 
 bef607f9's standalone build does NOT fail under nvcc: `compressor-standalone.cu` calls `strcmp` (2 uses) without `<cstring>`, but nvcc's host headers pull it in transitively, so the `strcmp` failure is specific to hipcc (clang) as recorded in the porter round. be1b4ab's `#include <cstring>` (line 52 of the generated file) is additive and changes nothing in the nvcc build.
+
+## Validation 2026-12-08 (linux-gfx942, validator): follow-up head be1b4ab
+
+Result: PASS, every count equal to the gfx1100 entry above (or a superset of it). First wave64 run of the follow-up head and the first exercise of upstream's WS=64 selection through the hipify-script flow (`include/consts.h` generated and hipified on this host selects `#define WS 64`).
+
+Host and toolchain: AMD Instinct MI300X (gfx942, wave64, CPX partition mode), `HIP_VISIBLE_DEVICES=37` (no dispatcher pin; all partitions idle except one in use by another job), `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (same release as the gfx1100 entry): installed with `pip install --target <job dir>/rocm102 --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx942==10.2.0"` (a `--target` directory because the job venv links the image's shared 10.1.0 packages, which an in-venv install would uninstall), `PYTHONPATH` at that directory, `ROCM_PATH=$(python -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH. hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK. g++ 13.3.0. No CPU parallelism needed (single-file builds).
+
+Source: fresh `git clone -b moat-port` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = be1b4abf12b4fc20e17dd01ad18042c9ca57c0af before and after. Every build in its own fresh `git archive be1b4ab` extraction (device, hybrid, CPU, standalone GPU, standalone CPU).
+
+Device build, upstream README verbatim (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 warnings, all nodiscard `-Wunused-value` (gfx1100: 156). With no `--offload-arch`, hipcc enumerated the local GPU (it passes `--offload-arch=gfx942` once per partition, 64 times, ignoring `HIP_VISIBLE_DEVICES`; harmless); `llvm-objdump --offloading lc` lists only `hip-amdgcn-amd-amdhsa--gfx942`. Banner "AMD GPU version"; runs report "AMD Instinct MI300X with 38 SMs".
+
+Inputs, generated locally with a seeded script: 1 MB random `test.dat`, 64 KB structured `small.dat` (runs of zeros, 0x07 and random bytes), 65536-element `test.f32` / `test.f64` (sine plus Gaussian noise). Same shapes as the gfx1100 entry, not the same bytes.
+
+Gates (`utils/timeit.sh LC-framework test`), device `lc`:
+- Lossless AL: 20/20 "LOSSLESS verification passed" (RZE_4, RZE_1, RLE_4, "BIT_4 RLE_4", "RRE_4 RZE_4", RAZE_4, "TUPL4_1 RRE_1 CLOG_1", "DIFF_8 HCLOG_8", "TCMS_2 RARE_2", "BIT_1 RZE_1 CLOG_1" on test.dat and small.dat). gfx1100: 20/20.
+- Lossy: all 20 GPU QUANT_* preprocessors with matching verifiers (ABS_0/ABS_R/IABS_0 + MAXABS, NOA_0/NOA_R/INOA_0 + MAXNOA, REL_0/REL_R + MAXREL at 0.01, ABS_REL_0/ABS_REL_R + MAXABSREL at (0.01,0.01); f32 with "BIT_4 RLE_4", f64 with "BIT_8 RLE_8"): 20/20 "verification passed". gfx1100: 20/20.
+- `./lc small.dat TS`: 4491 passed, 0 failed. gfx1100: 4491/0.
+
+Hybrid, built through the regenerate-after-hipify sequence that be1b4ab fixes, in one tree: `generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`. Afterwards `lc.h.prehip`, `lc.cu.prehip` and `include/consts.h.prehip` are each byte-identical (`cmp`) to a hybrid generation on a separate pristine extraction, and `lc.h.prehip` differs from the device `lc.h`: the fix holds on this host. Then the printed AMD hybrid line `hipcc -O3 -DUSE_CPU -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`: exit 0, 158 `-Wunused-value`, banner "Combined CPU + GPU version". The full gate set on the hybrid binary: lossless 20/20, lossy 20/20, TS 4492 passed / 0 failed (the hybrid TS prints one more "verification passed" line than the device TS; no failures). gfx1100 recorded only that the hybrid builds and verifies.
+
+CPU/OpenMP: `generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`: exit 0, 0 warnings, banner "CPU version". AL RZE_4 and "BIT_4 RLE_4" LOSSLESS verification passed (gfx1100: same two), and the full gate set also on the CPU binary: lossless 20/20, lossy 20/20, TS 4491/0.
+
+Standalone cross-device: upstream's standalone recipe (`generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, the two printed AMD hipcc lines) against the CPU standalone (`generate_standalone_CPU_compressor_decompressor.py "" "<P>"` + the two printed g++ lines), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4", each regenerated and re-hipified in the SAME GPU tree (so it also exercises the standalone half of the `.prehip` fix: each regenerated `compressor-standalone.cu` names the requested components and not the previous pipeline's). All 12 builds exit 0 (354 `-Wunused-value` over the 6 hipcc builds, gfx942 code object only; the `<cstring>` include makes the hipcc build work). On test.dat and small.dat: GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, and GPU vs CPU encodings byte-identical: 24/24 identical (`cmp`). gfx1100: 24/24. Encoded sizes (GPU = CPU): small.dat 17860 / 36499 / 27190 bytes for the three pipelines; test.dat 1048712 for all three (incompressible).
+
+CUDA no-regression compile: not rerun; recorded at this head_sha in "CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab" above (PASS).
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the single-branch clone). Documentation is upstream's README "HIP Conversion" sections, followed verbatim above. `git -C projects/LC-framework/src status --porcelain` empty. `amd-smi process -g 37`: nothing running afterwards. No fork commit made or needed.
+
+Observation, not a defect: generating on a tree that was hipified before makes the generators print `Warning: skipping unmatched components: d_BIT_1.h.preh, ...` (and the same for preprocessors) because they glob the `*.prehip` component backups; the generated files are still byte-identical to a pristine generation, as shown above.
+
+Still owed at be1b4ab: Windows (gfx1151), last, per the gfx1100 entry.
