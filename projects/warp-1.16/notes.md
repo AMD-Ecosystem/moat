@@ -1462,3 +1462,7 @@ Requested by jeff Daily on 2026-12-09: run the full suite from the exact Linux r
 
 ### Cleanup
 Every process exited on its own and nothing was killed. Afterwards no `venv-wheel` process remained and no `wpcache` directory was left under `/tmp`. The logs and junit XMLs are in `<job>/rwrun/logs/` (`full`, `tiledbg`), which is container-local. The `venv-wheel` venv was kept.
+
+## Surface accounting closed at 27b3dd28 (2026-12-09)
+
+The 61 items session 8 left `owed` moved to `covered`, each with the notes section that re-proves it at the head (the release wheel suites at 836a2c1e, the three validations at 27b3dd28, the release wheel builds, the CUDA checks, the review's workflow check, session 5's CPU-only comparison). `utils/surface.py check warp-1.16`: fully accounted for. `moatlib.py pr-ready warp-1.16`: PR-ready=True.
