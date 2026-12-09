@@ -3468,3 +3468,7 @@ Reviewer role, ordered by Jeff Daily. Host MI300X (`gfx942:sramecc+:xnack-`), `H
 ## Records 2026-12-09: validations carried forward to b16a5f9
 
 After Review 2026-12-09 round 13 passed at b16a5f9 and the CUDA 12.8 check at b16a5f9 found no regression, `carry-forward --host-checked ... binary-equiv` from the 3404f92 validations for linux-gfx942, gfx90a, gfx950, gfx1100 and gfx1201 (both round 12 and round 13 reviewers agreed; 107/107 kernels identical, HIP preprocessed output identical apart from a rename, setup.py change only affects builds over a stale marker). linux-gfx1250 stays blocked (rocm-libraries#17176). Open for the next code round, if any: the `test/test_tensorview_gpu.py:366-367` comment overstates the int8 epilogue as host-and-device (review 13 question 1).
+
+## Records 2026-12-09: 64 KiB filter cost ruled (Jeff Daily)
+
+Jeff ruled option (a): keep the exact 64 KiB shared-memory filter as is and accept its cost (about 1.8-3.5 s per `import spconv` on ROCm builds; CUDA pays nothing). No prefilter, no compile-time-only check.
