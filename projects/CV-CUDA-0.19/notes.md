@@ -715,3 +715,13 @@ Lesson `hipStreamSynchronize blocks other threads' enqueues to the same stream`:
 Squash list (commit message only, non-blocking): `56f2e64a`'s title "Build the ROCm wheel for Python 3.10 through 3.14t" reads as a build change, but the commit only edits the documented command in `docs/sphinx/installation.rst`; something like "[ROCm] List Python 3.10 through 3.14t in the ROCm wheel command" if the line is ever rewritten.
 
 Verdict: review-passed at `56f2e64a`. The four 3.14t failures and the 384-thread timing stay with the primary's NVIDIA comparison (none comes from the code in this delta).
+
+## NVIDIA comparison for the 3.14t failures (primary, 2026-12-08, jeff's J3 rule)
+Upstream v0.19.0 (`3c06df7feb75`, unmodified) built for CUDA on an H100 80GB (driver 590.48, nvcc 13.3, gcc 13.2, `-DCMAKE_CUDA_ARCHITECTURES=90 -DPYTHON_VERSIONS=3.14t -DENABLE_COMPAT_OLD_GLIBC=OFF -DBUILD_TESTS_CPP=OFF -DBUILD_TESTS_PYTHON=ON`; the compat stubs are LFS files and the C++ standalone tests are not part of this comparison), CPython 3.14.10t (GIL disabled), nanobind 3.0.1, numpy 2.4.4, cupy-cuda13x 14.2.0, cuda-python 13.0.3, upstream's CUPTI free-threading probe. Script: primary's `agent_space/nv-cvcuda-314t.sh` (one bounded Slurm job, 32 cores, build 7 min).
+- `test_free_threading_acceptance.py`: **120 passed, 3 skipped** (the three need two GPUs), 158 s. The ROCm line: 116 passed, 3 skipped, 4 failed.
+- The four ROCm failures run by id: **4 passed** (`test_python_and_core_nvtx_first_use_are_independent`, `test_import_retains_completion_after_external_producer_stream_is_destroyed`, both `test_image_cpu_does_not_hold_submission_lock_while_waiting_for_copy` cases).
+- `test_parallel_resource_submit` under `taskset`: 8 threads 1.1 s, 32 threads 4.5 s (ROCm 3.14t on gfx942: 3.0 s and 18.8 s; 64 and 128 not available on the 32-core node).
+- Cross-thread record during a drain (the porter's reproducer with libcudart 13.3): `cudaStreamSynchronize` mode returned in 0.001 s, `cudaEventSynchronize` mode 0.001 s. On ROCm the stream mode blocks > 5 s.
+- Whole Python suite on 3.14t (nvtx marker test excluded, as on ROCm): **13468 passed, 347 skipped, 0 failed**, 317 s (includes `test_parallel_resource_submit` at 32 threads).
+
+Verdict under jeff's rule: NVIDIA passes every case, so all four failures and the scaling gap are ours to fix; none goes into release notes. Next: a porter round (seed the completion event at import; drain `Image.cpu()` and the stream-sync submit path with an event under USE_HIP; the build-tree RPATH for the nvtx loadability test; then time `test_parallel_resource_submit` again), and a clr report of the `hipStreamSynchronize` stream-lock behavior with the standalone reproducer, drafted for jeff.
