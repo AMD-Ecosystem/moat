@@ -41,6 +41,19 @@
         "by": "jeffdaily",
         "at": "2026-12-07T22:18:39Z"
       }
+    },
+    {
+      "id": "gr00t-n17-flash-attn-cache-key",
+      "kind": "other",
+      "component": null,
+      "summary": "The opt-in flash-attn ROCm build caches its wheel at ${GROOT_CACHE_DIR}/wheels/rocm-${GPU_ARCH} (scripts/deployment/rocm/install_deps.sh:113), not keyed by torch or ROCm version, so after a torch bump a stale wheel would be reinstalled without a rebuild. Latent: needs GROOT_CACHE_DIR set, the flash-attn opt-in and a torch change in this line. Fix with the next source change on the line.",
+      "refs": [
+        "projects/Isaac-GR00T-n1.7/notes.md (review 6, question 1)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-09T00:32:47Z",
+      "decided": null
     }
   ]
 }
