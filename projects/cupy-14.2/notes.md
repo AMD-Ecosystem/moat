@@ -1282,3 +1282,42 @@ The 53 targets one at a time, `agent_space/r7/suite.sh` (the 2026-12-08 validato
 ## Lesson for cuda-to-rocm: libc++ under hiprtc needs C++20 for std::tuple in device code
 
 For `libraries.md` (runtime compilation), next to the no-compiler hiprtc lesson. When hiprtc compiles against the ROCm LLVM's libc++ (`-stdlib=libc++`, the no-GCC case), device code that assigns a `std::tuple` fails in C++17 with `no viable overloaded '='` / `call to __host__ function from __global__ function`: clang treats constexpr functions as host-device, and libc++ marks `tuple::operator=` constexpr only from C++20. Compile those kernels as C++20. libc++'s `<tuple>` also does not provide `std::pair` or `std::make_pair` (libstdc++'s does through its own includes), so include `<utility>` explicitly. Code that worked with hipcc and libstdc++ can hit both the first time it is compiled with hiprtc.
+
+## Review 2026-12-09, round 7 (linux-gfx1100, reviewer)
+
+Port Review: cupy-14.2 (`release/14.2.0.amd0`, delta `73aa9ce0d..8783b15e1`: `ee2e70618`, `8783b15e1`). **Round-6 finding 1 is resolved.** I found no code defect. The one finding is the round's lesson. `jargon.py --port cupy-14.2`: clean. `check.py commits`: ok. Titles are 70 and 63 characters, the bodies say "Authored with Claude.", the Test Plans are fenced and there is no trailer. Checked with no finding:
+- The C++20 option is scoped to `runtime.is_hip and _hipcc_include_probe() is None` only. CUDA short-circuits on `is_hip`. With the probe working, `Generated()` gives `nvcc` and `('-DCUPY_JIT_MODE', '--std=c++17', '-DCUB_DISABLE_BF16_SUPPORT')` as before. `assemble_cupy_compiler_options` keeps the caller's `--std=` (`use_default_std`). The probe is `functools.cache`d.
+- If hipcc is missing entirely, the probe returns None and jit now uses hiprtc instead of failing.
+- On Windows, a failing probe now makes jit raise the same `_get_hiprtc_include_options` error that every other hiprtc kernel already raises there.
+- `<utility>` is reached only in `CUPY_JIT_MODE` without `CUPY_JIT_NVCC`. On HIP that means the hiprtc jit path, since the hipcc jit path maps `STD` to thrust. It is harmless on hiprtc with GCC 14's libstdc++ too (measured below).
+- The cub/thrust exception: `_include_cub` and the thrust wrapper set `'nvcc'` after `__init__`, so those kernels still raise the clear "install g++ or gcc-c++" error.
+- The three test skips check `is_hip` first, and both module-level `pytestmark`s have `pytest` imported. The `install.rst` sentence is accurate.
+
+Evidence: a copy of the porter's round-7 in-place tree at `8783b15e1` (clean, `HEAD == origin`), run with the round-7 job venv (`rocm[libraries,devel]==10.2.0`). The run used the RX 7900 (gfx1100, `HIP_VISIBLE_DEVICES=3`), `ulimit -c 0`, an empty `CUPY_CACHE_DIR` per run and `-n 6`. The probe was forced to fail by a pytest plugin outside the tree (scripts `agent_space/rv7/`).
+
+| run | probe works | probe forced off |
+|---|---|---|
+| `tests/cupyx_tests/jit_tests` | 136 passed, 3 failed (known wave32 `TestCubWarpReduce`), 20 skipped, 19 xfailed | 64 passed, 113 skipped, 1 xfailed |
+| `core_tests/test_cub_reduction.py` | 25 passed | 25 skipped |
+| signal `-k "Gammatone or Prominence or PeakWidths"` | not run | 35 passed |
+| direct (`t.py`): jit rawkernel with `atomic_add`, `gammatone`, `peak_prominences`, a `jit.cub.WarpReduce` kernel | nvcc / c++17; all four run (cub sum 32) | nvrtc / c++20; first three run with the same results, cub raises the hipcc include-directory RuntimeError |
+
+These counts match the porter's.
+
+### Finding 1: the round's lesson attributes the `std::tuple` assignment failure to libc++ and hiprtc; it is neither
+
+`## Lesson for cuda-to-rocm: libc++ under hiprtc needs C++20 for std::tuple in device code` says libc++ marks `tuple::operator=` constexpr only from C++20. It also says "Code that worked with hipcc and libstdc++ can hit both the first time it is compiled with hiprtc". The `<utility>`/`std::pair` half is right: it is libc++-specific. The tuple half is not, because libstdc++ behaves the same way, under hipcc as well as hiprtc. Measured:
+- **hipcc, libstdc++, C++17.** A five-line `__global__` that assigns a `std::tuple<int,int>` (`agent_space/rv7/tup/t.hip`) was compiled with `hipcc --offload-arch=gfx1100 --std=c++17` (TheRock 10.2 devel hipcc, GCC 14 libstdc++). It fails with `error: no viable overloaded '='`. With `--std=c++20` it builds.
+- **hiprtc, libstdc++, C++17.** With the probe working, I forced jit to hiprtc in C++17 (plugin `rv7_hiprtc_libstdcxx.py`). `jit_tests/test_raw.py` gave 58 passed and 1 failed (`test_shape_strides`). The error was `no viable overloaded '='`, with candidates `call to __host__ function from __global__ function` at `/usr/include/c++/14/tuple:1909..1942`. The pair tests passed.
+
+CuPy's hipcc jit path worked because `CUPY_JIT_NVCC` maps `STD` to rocThrust's host-device `thrust::tuple` (the porter's own round-7 analysis says so), not because of libstdc++ or hipcc. As written, the lesson would steer a reader with libstdc++ or hipcc away from the cause.
+
+Fix (notes only; no fork change, the head stays `8783b15e1`):
+- Retitle and reword the lesson. In clang HIP, device code that assigns a `std::tuple` needs C++20 with libstdc++ and libc++ alike, under hipcc or hiprtc, because both libraries make `tuple::operator=` constexpr (implicitly host-device) only from C++20.
+- Keep the libc++-only `<utility>` point.
+- Replace the last sentence. Code that worked because it used a host-device tuple (thrust/rocThrust, libcu++) hits this when it is switched to `std::tuple`.
+
+The code comment in `cupyx/jit/_compile.py` and the `ee2e70618` body describe the no-compiler path, where hiprtc does use libc++. They stay accurate.
+
+### Recommendation
+**Request Changes** (finding 1, notes only). The fork delta `73aa9ce0d..8783b15e1` needs no change. The next review can be limited to the lesson text at the same head.
