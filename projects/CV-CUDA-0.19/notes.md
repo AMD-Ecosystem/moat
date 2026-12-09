@@ -1242,3 +1242,87 @@ Python: same counts (3.12 build tree 13365/450/0 = 3.11 then; wheel 13357/458/0 
 - Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `26b161bd` (the `23363732` worktree was removed after use).
 
 State: linux-gfx1100 -> `completed` at `26b161bd`.
+## Validation 2026-12-09 (linux-gfx90a, revalidate, head `26b161bd` on release/0.19.0.amd0)
+
+RESULT: **completed** at `26b161bdb96a5283b35c47e9398d7560e59473b0`. The release head adds, since this platform's validation at `23363732`: Python 3.14 and free-threaded 3.14t, the free-threading probe on rocprofiler-sdk, the driver-API mappings for the 3.14t bindings, the event-based stream drain in the compat header, the seeded handoff stream from a per-device pool, and the ROCm lib directory in the build RPATH. Fresh fork clone; documented build for gfx90a with Python 3.10-3.14t and tests on. Every `run_tests.sh` C++ binary ran with `LD_LIBRARY_PATH` unset; only the known families fail. Python suite through the real runner: 3.12 and 3.14 13364 passed / 450 skipped, 3.14t 13467 passed / 347 skipped (free-threading file 120 passed, 3 skipped), 0 failed. Installed release wheel (py3-none, six modules) in clean 3.12 and 3.14t venvs per the installation guide with the cupy-14.2 release wheels, plain order from outside the tree: 0 failed, 0 `HIPRTC_ERROR_COMPILATION`. `classify 23363732 26b161bd` = `mixed` (6 source/CMake files), so a full run, no carry-forward.
+
+Host: MI250X (gfx90a, wave64), 128 CPUs, `HIP_VISIBLE_DEVICES=3` (dispatcher pin; `amd-smi process` idle on all four GPUs at start). Every GPU run under `ulimit -c 0`, one GPU process at a time. ROCm: `rocm[libraries,devel,device-gfx90a]==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/` into the job venv over the image's 10.1, `rocm-sdk init`, `ROCM_PATH=$(rocm-sdk path --root)` (`_rocm_sdk_devel`), AMD clang 24.0.0. Fork: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/CV-CUDA.git projects/CV-CUDA-0.19/src`, detached at `26b161bd` (`ls-remote` of `release/0.19.0.amd0` = `26b161bd`), lfs `pre-push` moved aside, `protect-fork` installed, local `mirror-v0.19` and `release/0.19.0.amd0` refs for the jargon range. googletest v1.14.0 into `<job>/deps/prefix`. Interpreters: `uv python install --no-bin 3.10 3.12 3.13 3.14 3.14t` into `<job>/pythons`, one `$FLEET_VENV/pyenvs/build-3.X` venv each with `nanobind==3.0.1`, numpy, typing_extensions, exposed as `python3.X` wrapper scripts in `<job>/pybin`; 3.11 = the job venv (`nanobind==3.0.1 numpy==2.4.6 patchelf auditwheel build wheel`).
+
+### Build (documented command, from an empty directory, `PYTHONPATH` and `LD_LIBRARY_PATH` unset)
+```
+PATH=<job>/pybin:$FLEET_VENV/bin:$ROCM_PATH/bin:/usr/local/bin:/usr/bin:/bin
+CVCUDA_BUILD_JOBS=128 utils/timeit.sh CV-CUDA-0.19 compile -- <src>/build.sh release <job>/build-rel -DUSE_HIP=1 \
+  -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH="$ROCM_PATH;<job>/deps/prefix" \
+  -DPYTHON_VERSIONS="3.10;3.11;3.12;3.13;3.14;3.14t"
+# rc=0, 449/449, 372 s (host ccache warm), no error; warnings: -Wunused-value 406, -Wunused-result 153 (nodiscard HIP calls),
+#   93 amdgpu-waves-per-eu occupancy remarks, -Wimplicit-const-int-float-conversion 12, -Wswitch 10, -Wbraced-scalar-init 4,
+#   -Winstantiation-after-specialization 4, -Wdangling-else 2
+# -> build-rel/python3/repaired_wheels/cvcuda_rocm10_2-0.19.0+rocm10.2.amd0-py3-none-manylinux_2_38_x86_64.whl
+#    22,654,914 bytes, sha256 032c92726564df2b71836fc9102b1a0331507cef3ae1326ae3ce31f33dc17ac0 (job-local, gfx90a only, not a release asset)
+```
+Six modules `_cvcuda.cpython-310/311/312/313/314/314t-x86_64-linux-gnu.so`, `cvcuda_rocm10_2.libs/libcvcuda-2abc824f.so.0.19.0`, `libnvcv_types-ebf15fdf.so.0.19.0`. METADATA `Name: cvcuda-rocm10.2`, `Version: 0.19.0+rocm10.2.amd0`, `Requires-Python: >=3.10, <3.15`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`. The wheel step's stubgen ran without `LD_LIBRARY_PATH` (earlier rounds set `LD_LIBRARY_PATH=$ROCM_PATH/lib` for it; the build RPATH from `1a59c862` makes that unnecessary). `env -i PATH=/usr/bin:/bin ldd` on every ELF in `build-rel/lib` and `build-rel/bin`: no unresolved library.
+
+### C++ (every `run_tests.sh` binary, each `utils/timeit.sh CV-CUDA-0.19 test -- env -u LD_LIBRARY_PATH NVCV_LEAK_DETECTION=abort <job>/build-rel/bin/<t>`)
+```
+cvcuda_test_cuda_architecture_policy   # Ran 14 tests, OK
+cvcuda_test_package_config             # Ran 2 tests, OK
+nvcv_test_types_system                 # 2248 run: 2247 passed, 1 skipped (TensorLayoutMakeExecTests.from_range/8c2fe60e), 0 failed
+nvcv_test_types_system_version_commit  # 1/1 passed
+nvcv_test_types_unit                   # 700/700 passed
+nvcv_test_cudatools_system             # 1188 run: 1178 passed, 10 failed
+cvcuda_test_system_smoke               # 14/14 passed
+cvcuda_test_system                     # 7967 run: 7937 passed, 18 skipped, 12 failed, 628 s
+cvcuda_test_system_hqresize_env        # 195 run: 193 passed, 2 skipped (three sub-runs, same counts) + 1/1, rc=0
+cvcuda_test_unit                       # 80 run: 79 passed, 1 skipped (StreamIdTest.HandleReuse), 0 failed
+```
+- cudatools: `InterpolationVarShapeWrapTest/{0,5,6,7,10,11,12,15,17}.correct_shift` (fixture copy race, CVCUDA/CV-CUDA#309; members vary per run, `/10` is a new member of the same family) and `TypeTraitsMakeTypeVectorTest/3`.
+- cvcuda_test_system: the same 18 skips as at `23363732`. The 12 failures are all copy-race members or the GammaContrast case, every name in this platform's `23363732` list: `OpColorTwistPlanarVarShape/{0,3}`, `OpPadAndStack.integer_planar_interleaved_parity`, `_/OpGammaContrast.varshape_correct_output/d1d45083`, `_/OpPadAndStackF16.correct_output/{74f61ec4,7e210ef2}`, `_/OpPadAndStackPlanar.varshape_matches_interleaved/{21ebbdc9,733015be,7ad6e0fc,8ba5f8fc,b42abf91,bed91630}`. No crash, hang or leak abort.
+- All ten ran with `LD_LIBRARY_PATH` unset (at `23363732` the last four needed `LD_LIBRARY_PATH=$ROCM_PATH/lib`, exit 127 without it): the build RPATH works on gfx90a.
+
+### Python, build tree (real runner, `cvcuda_test_python`, which `run_tests.sh cvcuda,python` runs and which preloads the free-threading probe)
+Test venvs `$FLEET_VENV/pyenvs/run-3.X` (uv CPython 3.12.15, 3.14.8, 3.14.8t): `rocm[libraries,device-gfx90a]==10.2.0`, the cupy-14.2 release wheels at `8783b15e1` from `/var/lib/jenkins/fleet/shared/manylinux/cupy-8783b15e1/` (cp312 sha256 `992427e7...`, cp314 `c6d7b7f5...`, cp314t `904c5f5a...`), `pytest==9.1.1 pillow==12.3.0 typing-extensions cuda-python==12.9.4 scipy 1.16.3`, numpy 2.5.5. No `rocm[devel]`: a JIT smoke with an empty `CUPY_CACHE_DIR` (ElementwiseKernel) passes in all three. Each version ran with a PATH holding only its own `python3.X` wrapper:
+```
+env -u PYTHONPATH -u LD_LIBRARY_PATH PATH=<job>/testbin-<v>:/usr/local/bin:/usr/bin:/bin NVCV_LEAK_DETECTION=abort \
+  utils/timeit.sh CV-CUDA-0.19 test -- bash <job>/build-rel/bin/cvcuda_test_python <src>/tests/cvcuda/python -rfEs \
+  -o faulthandler_timeout=900 --deselect projects/CV-CUDA-0.19/src/tests/cvcuda/python/test_multi_threading.py::test_parallel_resource_submit
+# 3.12:  13364 passed, 450 skipped, 1 deselected, 0 failed, 240 s; HIPRTC_ERROR_COMPILATION 0
+# 3.14:  13364 passed, 450 skipped, 1 deselected, 0 failed, 243 s; HIPRTC_ERROR_COMPILATION 0
+# 3.14t: 13467 passed, 347 skipped, 1 deselected, 0 failed, 436 s; HIPRTC_ERROR_COMPILATION 0
+#        test_free_threading_acceptance.py: 123 collected, 3 skipped ("requires at least 2 CUDA devices"), 0 failed -> 120 passed
+```
+`cvcuda_test_python` was called directly because `run_tests.sh` does not forward pytest arguments. `test_parallel_resource_submit` was deselected because this host has 128 CPUs: the test starts one thread per CPU in the affinity set and does not finish at high thread counts on NVIDIA either (primary's H100 comparison above). The result equals the gfx942 records at this line's fix round (3.12 13365/450 with that test included; 3.14t 13467/347 with it deselected). The NVTX marker test was skipped by the runner (no probe under HIP), as before.
+
+### Installed release wheel, clean venvs, from outside the tree, plain order
+Each venv exactly as the installation guide says, `uv venv --seed -p <job>/pythons/<cpython-3.12.15 | cpython-3.14.8+freethreaded>/bin/python3.X $FLEET_VENV/pyenvs/wheel-<v>`, then in a clean environment (`env -i HOME PATH=$T/bin:/usr/bin:/bin`):
+```
+python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,device-gfx90a]==10.2.*"   # rocm, rocm-sdk-core, rocm-sdk-libraries, rocm-sdk-device-gfx90a 10.2.0
+python -m pip install <job>/build-rel/python3/repaired_wheels/cvcuda_rocm10_2-*.whl                                       # cvcuda-rocm10.2 0.19.0+rocm10.2.amd0
+```
+Test-only: the matching cupy-14.2 release wheel (cp312 / cp314t above), `pytest==9.1.1 pillow==12.3.0 typing-extensions cuda-python==12.9.4 scipy 1.16.3` (numpy 2.5.5 from the wheel's dependency). No `rocm[devel]`, no `LD_LIBRARY_PATH`, `PYTHONPATH`, `ROCM_PATH`. Tests copied to `<job>/wheeltest/python`; each run first prints `cvcuda.__file__` and `cupy.__file__` (both the venv's site-packages; cvcuda imported first), then plain `pytest`, no CuPy-first import, an empty `CUPY_CACHE_DIR`:
+```
+utils/timeit.sh CV-CUDA-0.19 test -- env -i HOME PATH=$T/bin:/usr/local/bin:/usr/bin:/bin VIRTUAL_ENV=$T HIP_VISIBLE_DEVICES=3 \
+  CUPY_CACHE_DIR=<empty> CVCUDA_VERSION=0.19.0 NVCV_LEAK_DETECTION=abort bash -c "cd <job>/wheeltest && \
+  python -X faulthandler -m pytest -q -rfEs -p no:cacheprovider python --ignore=python/test_nvtx_markers.py \
+  --deselect python/test_multi_threading.py::test_parallel_resource_submit [--ignore=python/test_free_threading_acceptance.py]"
+# 3.12:  13356 passed, 458 skipped, 1 deselected, 0 failed, 237 s, rc=0; 66 kernels compiled into the empty cache; HIPRTC_ERROR_COMPILATION 0
+# 3.14t (free-threading file ignored, below): 13339 passed, 352 skipped, 1 deselected, 0 failed, 200 s, rc=0; 64 kernels compiled; HIPRTC_ERROR_COMPILATION 0
+```
+Accounting: 3.12 = the build tree's 13364/450 with the 8 `test_samples_common.py` cases skipped out of tree (they load the source tree's `samples/`), as at `23363732` (13357 + 8 then, with `test_parallel_resource_submit` included). 3.14t = the build tree's 13467/347 minus the free-threading file (120/3) = 13347/344, with the same 8 moved to skipped: 13339/352.
+
+The free-threading file needs the probe, which the wheel does not ship, and the probe resolves CV-CUDA by its unhashed sonames. So it ran separately against the installed wheel, as in the gfx942 rounds: `<job>/wheeltest/solinks/libcvcuda.so.0` and `libnvcv_types.so.0` are symlinks to the wheel's hashed libraries.
+```
+env -i ... LD_LIBRARY_PATH=<job>/wheeltest/solinks:$T/.../_rocm_sdk_core/lib:$T/.../_rocm_sdk_libraries/lib \
+  CVCUDA_FREE_THREADING_PROBE=<job>/build-rel/lib/libcvcuda_free_threading_probe.so \
+  python -X faulthandler -m pytest -q -rfEs -p no:cacheprovider python/test_free_threading_acceptance.py
+# 120 passed, 3 skipped (requires at least 2 CUDA devices), 241 s, rc=0
+```
+
+A discarded first 3.12 wheel attempt aborted (SIGABRT, `test_cai_input_stream_race.py::test_seeded_default_sentinel_synchronizes_consumer[1]`, at the first `cvcuda.cvtcolor_into`). That was my harness error. The venv-setup step still running in parallel ended with `rm -rf <job>/wheeltest` and a fresh copy, at 09:45:14, while the run was using that directory, and the abort came at 09:45:23. In the untouched tree the file then passed alone (8 passed, 1 skipped), and the full rerun above passed. Not a port finding.
+
+### Other gates
+- CUDA no-regression: not rerun. The primary's nvcc 12.8 compile at `26b161bd` (above, PASS) covers this head; no CUDA toolkit on this host.
+- Jargon: `python3 utils/jargon.py --port CV-CUDA-0.19` -> `jargon: clean`.
+- Docs: `docs/sphinx/installation.rst` "Building for AMD GPUs (ROCm)" names `PYTHON_VERSIONS="3.10;3.11;3.12;3.13;3.14;3.14t"` and the install lines; used as written, with this GPU's target and the googletest prefix.
+- Integrity: `git -C projects/CV-CUDA-0.19/src status --porcelain --untracked-files=no` empty at `26b161bd`.
+
+State: linux-gfx90a -> `completed` at `26b161bd`.
