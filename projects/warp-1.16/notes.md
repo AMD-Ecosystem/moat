@@ -1369,3 +1369,8 @@ Every PID started or stopped is in the job's `agent_space/f/pids.txt` (container
 - Held tests, each alone (`heldrun.sh`): the four `test_copy_large_stride_*` OK, `test_fill_large_cuda_0` OK, all 17 `test_large.py` tests OK (`test_large_arrays_cpu` 94 s), `test_examples.py` Ran 46, OK (286 s). 23 of 23 rc=0.
 - `jargon.py --port warp-1.16`: clean. CUDA gate: not re-run here (no CUDA toolkit on this host; recorded at this head by the Linux validators and the V100 check). Not repeated: the C++ examples (session 8 section 4, no change since).
 - Result: windows-gfx1151 passes at `27b3dd28`.
+
+## Rulings (jeff, 2026-12-09): Q6 hold met; mempool-handle deferral ruled now
+
+- **Q6:** (a) the gfx1250 hold is met by the evidence session at `27b3dd28` (every test passes alone or in its file group in both modes; the translator `s_set_pc_i64` failure in default mode and `example_torch` in strict mode as on 1.14 and 1.15; the device stall stopped all three full suites, as 1.15 shipped with). The release goes ahead after the windows gate and the Phase 6 wheels. MI450 host failures stay out of the release notes.
+- **`hip-pointer-attribute-mempool-handle-unsupported`:** (a) `now`, fixed through the approved ROCm/rocm-systems PR (not yet opened; waits on write access), summary amended (the 801 is an unwired stub, not deliberate), to be marked `filed` with the PR URL when it opens. No separate ROCm issue.
