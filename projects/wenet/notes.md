@@ -1812,3 +1812,79 @@ Not findings (judged):
 - f35b441: "LibTorch 2.10 and newer" should be 2.14 (already recorded by Porter round 10). "the build fails in fst/memory.h, fst/vector-fst.h and fst/cache.h": the logged errors are in `memory.h` and `vector-fst.h` only; `cache.h` is changed for the same `std::allocator` case.
 - bc24d33: "the u2++ model gives the same result as recognize.py with --chunk_size -1 and 16". recognize.py ran full-context only, and the match is with attention_rescoring (`hel`/`HEL`). `decoder_main` was run with `--chunk_size -1` and `16`. The C++ Test Plan block omits the devel-wheel install step (the job installed `rocm[libraries,devel]==10.2.0`). The training command shows a fixed `--master_port=29600` and no `--tensorboard_dir` (the script used a random port and passed `--tensorboard_dir`), and the override list omits shuffle_size 200, sort_size 100 and log_interval 4. "29.15 to 1.05" for conformer fp32 does not mention the epoch-16 spike to 79.24 (recorded in Porter round 10).
 - Porter round 10 figures corrected in place (marked): 24 lines replaced by 28 (not 26); 16 compile commands (not targets); aotriton has no RUNPATH. Items with no surviving log: rc 134 and the `HIP_VISIBLE_DEVICES=-1` message (printed to the terminal only), Python 3.11.17 (from `pyvenv.cfg`: `version = 3.11.17`), FFmpeg n9.0.2, and "6 whisper tests fail without ffmpeg" (the first pytest log was overwritten by the rerun).
+
+## Validation 2026-12-09, linux-gfx942 at bc24d33 (fleet job `mi300c-20261208-162943-port-wenet-rocm`, validator)
+
+The fork clone is checked out at bc24d33f2327389e251b59b3d5879fbe7b7055e9 and `git status --porcelain` is empty. All GPU work ran on an AMD Instinct MI300X (gfx942) with `HIP_VISIBLE_DEVICES=2`, under `ulimit -c 0`, one GPU process at a time. The one exception: step 1's closing version print ran before the pin was set, so it queried every device; it did only that, no GPU work. Driver script `agent_space/job/val.sh`, logs `logs/val*.log`.
+
+1. **README AMD route, verbatim**, in a fresh `/usr/bin/python3.11 -m venv` at `$FLEET_VENV`, from the source root (`readme-route.sh`, `logs/val-readme-route.log`):
+   - The six commands all exit 0.
+   - Installed: torch 2.15.0+rocm10.2.0, torchaudio 2.11.1+rocm10.2.0, HIP 7.17.26434.
+   - `torch.cuda.is_available()` True; `pip check` reports only whisper's `triton<3`.
+   - Test-only extras: transformers==4.40.1, matplotlib, jieba, imageio-ffmpeg (as `<job>/bin/ffmpeg`).
+2. **pytest** (`python -B -m pytest -q -p no:cacheprovider -rfEs test`, `timeit.sh wenet test`): **79 passed, 1 skipped (`test_sox_set_buffer`), 1 failed (`test_init_model`, pre-existing)**, 49 s.
+3. **Runtime README ROCm route** (`logs/val-rocm-devel.log`, `logs/val-rt*.log`):
+   - `rocm[devel]==10.2.0 --index-url https://stable.repo.amd.com/rocm/whl-next/`, run exactly as the README writes it (closing review 2026-12-09's evidence gap): rc 0, installed rocm-sdk-devel 10.2.0 from that index alone. `rocm-sdk path --root` = `<venv>/.../_rocm_sdk_devel`, version 10.2.0.
+   - The README's `LD_LIBRARY_PATH` export, then `build-rt.sh val bc24d33` (git archive of bc24d33; `-DGPU=ON -DLIBTORCH_PATH=$(python -c ...)`, plus `-DBUILD_TESTING=ON` and the WeTextProcessing fd9026c pin; `timeit.sh wenet compile`).
+   - Configure: "Found ROCm installation via rocm-sdk", "Found Torch: <venv>/.../torch/lib/libtorch.so", no LibTorch zip fetched. Configure and build rc 0.
+   - `utils_test` 1/1, `feature_pipeline_test` 2/2, `ctc_prefix_beam_search_test` 1/1 pass; `post_processor_test` 0/2 (pre-existing). `ldd decoder_main`: nothing missing.
+4. **GPU training** (`train-set.sh val`, the toy harness of Porter round 10, torch_ddp, RCCL, `--device cuda`): all rc 0, no traceback. cv_loss epoch 0 -> 19, acc at 19:
+   - conformer fp32: 29.152 -> 1.075, acc 1.000
+   - conformer `--use_amp`: 30.607 -> 0.834, acc 0.960, 5 GradScaler warnings
+   - u2++: 108.529 -> 7.654, acc 0.920
+   - transducer, default `rnnt_loss`: 34.905 -> 0.169, acc 0.960
+   - Epochs 0 to 6 match the porter's runs to 3 to 4 digits, then diverge (nondeterministic GPU kernels on a 128-utterance set; the porter's epoch-16 spike did not recur).
+5. **recognize.py cuda vs cpu** (four modes, 16 utterances, beam 10, batch 1): **identical in all 8 combinations**. Conformer attention and rescoring give the exact Mandarin reference.
+6. **decoder_main on the GPU** (TorchScript via `export_jit.py`, `rt-gpu.sh`):
+   - Conformer `--chunk_size -1`: aishell gives the exact reference, libri `hello world`.
+   - u2++ `-1` and `16`: `hel` on both wavs (= recognize.py rescoring).
+   - GPU hidden (`HIP_VISIBLE_DEVICES=` empty): rc 134, "CUDA is not available! Please check your GPU settings" (`logs/rt-val-nogpu.log`).
+   - `rocprofv3 --kernel-trace`: **1259 kernel dispatches**.
+7. **Jargon and docs**:
+   - `jargon.py --port wenet` clean.
+   - The ROCm build is documented where the CUDA build is (`runtime/libtorch/README.md` and `README_CN.md`), and the install is documented beside the NPU section of the README.
+
+Recorded `completed` for linux-gfx942 at bc24d33.
+
+### Owed elsewhere at bc24d33 (not run here, with reasons)
+- **linux-gfx1100 (wave32 gate)**: the same set with `torch[device-gfx1100]` on the RX 7900 XTX host. The wave32 gate is unsatisfied until then.
+- **nvcc / CUDA compile check**: no CUDA toolkit on this host (`/opt/conda/envs/cuda-12.8` absent). Owed on the mi355 host:
+  - `runtime/libtorch -DGPU=ON` download route (cu118 zip) at d6993c4 and bc24d33, compile commands compared; the three openfst headers are the only compiled delta.
+  - The `LIBTORCH_PATH` route with a CUDA torch wheel >= 2.14 (C++20), which exercises the header fix under CUDA.
+  - Python is unchanged from d6993c4, which has its CUDA check on 2026-12-03.
+- **Windows (gate waived 2026-11-30)**: an MSVC CPU runtime build at bc24d33 would show the new openfst headers under MSVC. This is extra evidence, not a gate.
+- **2-GPU DDP, FSDP, DeepSpeed**: not run. Python is unchanged from d6993c4, where Porter round 9 ran them.
+
+## Draft upstream PR: ROCm (for Jeff to open from `AMD-Ecosystem/wenet:rocm` at bc24d33 into `wenet-e2e/wenet:main`, after the modernize PR; nothing posted, needs his approval of the exact text)
+
+Title: `[ROCm] Document AMD GPU support and add LIBTORCH_PATH to the runtime` (68 characters)
+
+Body (`prose.py` and `jargon.py -` clean on it, and `jargon.py -` clean on the title):
+
+> This builds on #<modernize PR> and should be merged after it: it assumes the torchaudio 2.9+ and torch 2.10+ support from that PR, and its branch contains those commits. The diff of this PR on its own is the last three commits.
+>
+> WeNet already runs on AMD GPUs with the ROCm builds of PyTorch, which keep the `cuda` device name, so `--device cuda`, `--gpu` and the `nccl` backend (RCCL) work unchanged. What is missing is the documentation, and a way to build the C++ runtime against a ROCm LibTorch.
+>
+> Changes:
+> - `runtime/libtorch` gets a `LIBTORCH_PATH` option: set it to a LibTorch directory (such as the `torch` directory of an installed PyTorch wheel) to build against it instead of downloading LibTorch 2.2.0. With it unset, the download route is unchanged. A bad path stops configure with an error, and unsetting it in the same build directory goes back to the download.
+> - LibTorch 2.14 and newer require C++20 for the targets that link torch, and openfst 1.7.2.1's `memory.h`, `vector-fst.h` and `cache.h` use `std::allocator` members that C++20 removed. Those three headers are added to `runtime/core/patch/openfst`, which is copied over the downloaded openfst, with the members spelled in ways valid from C++11 to C++20. The default build compiles the same commands as before.
+> - Docs: an AMD GPU section in the README beside the Ascend NPU one (AMD's ROCm 10.2 wheels of torch 2.15.0 and torchaudio 2.11.1, and how to install the other requirements next to them), a note in `docs/python_package.md`, and the ROCm build of the C++ runtime in `runtime/libtorch/README.md` and `README_CN.md`. Those wheels' libraries find the ROCm libraries only when loaded from Python, so the runtime instructions put them on `LD_LIBRARY_PATH`.
+>
+> Not covered: `wenet/bin/export_onnx_gpu.py`, `wenet/bin/recognize_onnx_gpu.py` and the Triton Inference Server deployment in `runtime/gpu` stay NVIDIA-only for now; the README and `runtime/gpu/README.md` say they are not yet supported on AMD GPUs.
+>
+> Testing, on an AMD Instinct MI300X (gfx942) with the README's commands in a fresh Python 3.11 env (torch 2.15.0+rocm10.2.0, torchaudio 2.11.1+rocm10.2.0):
+> - `pytest test`: 79 passed, 1 skipped (`test_sox_set_buffer`), 1 failed (`test_init_model`, which fails the same way on every torch version and on CPU).
+> - Training on the GPU with `torch_ddp` on a small set built from the test wavs (320 steps, `speed_perturb` on): conformer fp32, conformer with `--use_amp`, u2++, and the conformer transducer with the default `rnnt_loss`; the loss falls in all four. `recognize.py` gives identical hypotheses on cuda and cpu in all four decoding modes for the conformer and the u2++ model.
+> - `runtime/libtorch` with `-DGPU=ON -DLIBTORCH_PATH=<the wheel's torch directory>`: builds; `utils_test`, `feature_pipeline_test` and `ctc_prefix_beam_search_test` pass (`post_processor_test` fails its two space-handling cases with the downloaded LibTorch as well). `decoder_main` on the GPU with TorchScript exports of those models gives the same transcripts as `recognize.py` with attention rescoring.
+> - Default CPU build of `runtime/libtorch` with and without the openfst headers: the same compile commands, warnings and test results.
+>
+> These runtime builds pin WeTextProcessing to fd9026c through `FETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING`, because its current master no longer builds against openfst 1.7.2.1, with or without this PR.
+>
+> This PR was prepared with the help of an AI coding agent (Claude).
+
+Notes on the draft:
+- The quote marks only delimit the draft; the body is posted unquoted.
+- Every result is from the gfx942 validation of bc24d33 above. The CPU-build comparison is Porter round 10's (d6993c4 with and without the three headers, identical to f35b441's content).
+- Once gfx1100 validates, add an RX 7900 XTX line to Testing. The nvcc check is not something the body claims.
+- `#<modernize PR>` is the placeholder for the modernize PR's number.
+- Because the branch contains the modernize commits, GitHub shows 11 commits until the modernize PR merges.
