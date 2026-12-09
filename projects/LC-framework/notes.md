@@ -1945,3 +1945,36 @@ Gates (`utils/timeit.sh LC-framework test`, `lcb/gates.sh`, `lcb/standalone.sh`)
 Recorded `set-state LC-framework windows-gfx1151 completed`. `jargon.py --port LC-framework` clean.
 
 Other platforms at 03b56ed: `carry-forward LC-framework <p> 03b56ed source-class ...` refused for linux-gfx1100 and linux-gfx942 (classifier: be1b4ab..03b56ed `mixed`). `binary-equiv` would need `--host-checked` over a `mixed` delta, which is not the tool accepting the classification, so it was not used. OWED at 03b56ed: linux-gfx1100 (wave32) and linux-gfx942 (wave64) revalidation, and the nvcc compile check (CUDA path; the delta is `_MSC_VER`-only so nvcc + gcc should preprocess identically, but it has not been run).
+
+## Validation 2026-12-08 (linux-gfx1100, validator): follow-up head 03b56ed
+
+Result: PASS at 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c, every count equal to the "Validation 2026-12-09 (validator, linux-gfx1100) -- PASS at be1b4ab" entry, and the standalone encodings byte-identical to that run's. Full real-GPU run rather than a carry-forward (be1b4ab..03b56ed classifies `mixed`; see the windows 03b56ed entry).
+
+Host and toolchain: AMD Radeon Pro W7800 (gfx1100, wave32). No dispatcher pin; `amd-smi process` showed all four cards idle, pinned `HIP_VISIBLE_DEVICES=2` (as in the be1b4ab entry). `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (same release as the be1b4ab entry), installed into a job-local directory so the job venv's shared 10.1.0 packages stay untouched: `pip install --target <job dir>/rocm102 --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0"`, `PYTHONPATH` at that directory, `ROCM_PATH=$(python -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH: hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK. g++ 13.3.0.
+
+Source: fresh `git clone -b moat-port` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c. Every build in its own fresh `git archive 03b56ed` extraction (device, hybrid, pristine-hybrid reference, CPU, 3x2 standalone, standalone regeneration). Inputs: the be1b4ab run's own `test.dat` (1 MiB random), `small.dat` (64 KiB structured), `test.f32`, `test.f64`, copied byte for byte, so this run uses the same bytes as that entry.
+
+Device build, upstream README verbatim (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 warnings, all nodiscard `-Wunused-value` (be1b4ab: 156). `llvm-objdump --offloading lc`: only `hip-amdgcn-amd-amdhsa--gfx1100`. No 0-byte headers after hipify. The generated `lc.h` carries the new `#ifdef _MSC_VER` chrono `CPUTimer` and `#include <chrono>` inside the `_MSC_VER` branches, inactive here as intended. Banner "AMD GPU version".
+
+Gates (`utils/timeit.sh LC-framework test`, the be1b4ab run's `gates.sh` with only the data path changed):
+- Device: lossless AL 20/20 (10 pipelines x test.dat, small.dat), lossy 20/20 (all GPU QUANT_* with matching MAX* verifiers, f32 "BIT_4 RLE_4", f64 "BIT_8 RLE_8"), TS on small.dat 4491 passed / 0 failed. be1b4ab: 20/20, 20/20, 4491/0.
+- Hybrid, through the regenerate-after-hipify sequence (`generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`), then `hipcc -O3 -DUSE_CPU -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`: exit 0, 158 `-Wunused-value`, banner "Combined CPU + GPU version". `lc.h.prehip`, `lc.cu.prehip`, `include/consts.h.prehip` each `cmp`-identical to a pristine hybrid generation, and `lc.h.prehip` differs from the device one. Full gate set: lossless 20/20, lossy 20/20, TS 4492 / 0 (be1b4ab gfx1100 recorded only that hybrid builds and verifies; gfx942 and gfx1151 hybrids: 4492/0). Under g++/clang on Linux the hybrid compiles the unchanged `gettimeofday` CPUTimer.
+- CPU/OpenMP: `./generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`: exit 0, 0 warnings, banner "CPU version". Full gate set: lossless 20/20, lossy 20/20, TS 4491 / 0 (be1b4ab: AL "RZE_4" and "BIT_4 RLE_4" only).
+- Standalone cross-device (upstream's `generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, the two printed AMD hipcc lines; against `generate_standalone_CPU_compressor_decompressor.py "" "<P>"` plus the two g++ lines), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4" on test.dat and small.dat: GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, GPU and CPU encodings byte-identical: 24/24 identical (be1b4ab: 24/24). All 12 builds exit 0 (64 `-Wunused-value` per hipcc compressor build). Encoded sizes small.dat 23504 / 44404 / 36889, test.dat 1048712 x3, and all 12 encoded streams (GPU and CPU) `cmp`-identical to the be1b4ab run's.
+- Standalone regeneration in one tree (the standalone half of the `.prehip` fix): generate "TUPL4_1 RRE_1 CLOG_1", hipify, generate "RZE_4", hipify: `compressor-standalone.cu` names d_RZE_4 (2 refs) and no d_TUPL4_1; built with the AMD lines, small.dat round trip identical and the encoding equal to the fresh-tree RZE_4 one.
+
+CUDA no-regression compile: not run, no CUDA toolkit on this host (`/opt/conda/envs/cuda-12.8` absent, no `nvcc` on PATH). Still owed at 03b56ed (the delta is `_MSC_VER`-only, so nvcc + gcc should preprocess as at be1b4ab, where it passed; not run).
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the single-branch clone). Documentation is upstream's README "HIP Conversion" sections, followed verbatim above. `git -C projects/LC-framework/src status --porcelain` empty. `amd-smi process -g 2`: nothing running afterwards. No fork commit made or needed.
+
+Harness note: `utils/timeit.sh` changes to the MOAT checkout root before running the command, so the wrapped command must `cd` to its build directory itself (`timeit.sh ... -- bash -c "cd <dir> && ..."`); with the job venv first on PATH, `MOAT_PYTHON` had to name the image's Python 3.11 because the venv's python lacks `jsonschema`.
+
+Still owed at 03b56ed: linux-gfx942 (wave64) revalidation and the nvcc compile check.
