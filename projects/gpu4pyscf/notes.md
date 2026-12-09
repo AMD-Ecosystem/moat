@@ -6540,3 +6540,41 @@ Checks that hold (each re-run by the reviewer, not taken from the porter record)
 - **Central split covers the removed sites:** the porter's evidence (8 target tests pass on master and fail without #1075; 0 of 23418 logged complex GEMMs past 2**21; the seven patterns at n > 2**21 exact to 1e-15 with and without alpha/beta/out, 1.5-2.0 off with no split; the k-point ek case 1.4e-14 vs 7.35) is consistent with reading the wrapper: it slices b and out along the largest b-only output index, which for each of the seven patterns is G or the AO index that the call-site split sliced.
 - **Commit hygiene.** bbb0e63b "Merge upstream master fd7d7331 into the ROCm branch" (52 chars, no prefix, correct for a merge) and ae9c4105 "[ROCm] Drop the gfx12 complex GEMM splits at the k-point call sites" (68 chars; ROCm-specific removal): "Authored with Claude.", fenced Test Plans with commands that were run, no Co-Authored-By, no AMD-internal references; the figures in ae9c4105's body match the porter record. `jargon.py --port gpu4pyscf` clean (local `master` fast-forwarded to upstream first).
 - **Docs.** README's "Building for AMD GPUs (ROCm)" section is master's; nothing to add.
+
+## Validation 2026-12-09 (validator, linux-gfx1201 Radeon AI PRO R9700, fork moat-port @ ae9c410 = upstream master fd7d7331's tree) -- COMPLETED
+
+Same fleet job and environment as the porter round above (ROCm 10.1.0 TheRock SDK, CuPy 14.2.0, PySCF 2.14.0, `$FLEET_VENV/g4p`), `HIP_VISIBLE_DEVICES=1`, `ulimit -c 0`, one GPU process at a time throughout, no hang, no reset.
+
+**Build.** projects/gpu4pyscf/src at ae9c4105 (== head_sha, == reviewed_sha), `build/` and every in-tree `.so` deleted first, master's README procedure in `setup.py` form: `GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx1201 CMAKE_BUILD_ARGS='--parallel 24 --verbose' python setup.py build_py` in `utils/timeit.sh gpu4pyscf compile`: exit 0, 11 libraries, 103 HIP compile lines and 11 `--hip-link` lines, `--offload-arch=gfx1201` only, `-mllvm -disable-machine-licm` on 103/103 and 11/11. **ROCm 10.2 machine-LICM deferral:** master now builds with that flag by default (#1055's `HIP_DISABLE_MACHINE_LICM` option, ON, with a comment naming 10.1 and 10.2), so this build carries the workaround the 2026-11-24 gfx1201 10.2 runs showed is needed (the `rys_k_1111` fault); this run used ROCm 10.1.0, where gfx1201 is not affected either way. `rocm-10-2-machinelicm-wrong-gradient-jk` stays open as a ROCm compiler report; nothing on the branch depends on it any more.
+
+**Tests.** Whole upstream CI selection: every `gpu4pyscf/**/tests/test_*.py` (258 files), one pytest process per file, serially, `python -m pytest <file> -p no:xdist -p no:cacheprovider -q -rfE -m 'not slow and not benchmark and not special' -k 'not _high_cost'`, `OMP_NUM_THREADS=2`, `timeout -k 30 1800` per file, junit per file, under `utils/timeit.sh gpu4pyscf test` (one runner was stopped at its 2-hour limit after 218 files and a resuming runner finished the other 40; no file was cut short, none timed out). **2242 passed / 43 failed / 111 skipped / 0 errors** over 2396 tests. (7d877821, 2026-11-23, on the older upstream base: 2217/40/109/0 over 2366 tests in 254 files.) The eight gfx12 complex-GEMM targets all pass.
+
+The 43 failures, by class:
+- In the 7d877821 classification, same tests: XC CPU fallback for GKS 7 (pbc test_pbc_gks x5, test_pbc_scf_ghf hf_conversion x2); missing d-aug-cc-pvdz basis 3 (test_df_int3c2e general_contraction, test_diffuse_orbital rhf_df_against_qchem, test_diffuse_orbital_tdscf rtda_ris_diffuse); upstream HIP design choices 5 (test_get_rho_{rhf,krhf,uhf,kuhf}_built, pbc x2c test_to_cpu; the three dropped differences of the 2026-11-20 ruling); margins and unresolved PBC 11 (pbc ghf scf_properties[gdf] x2, test_ft_ao_strain_deriv, krks/kuks test_df_rsh_grad, rks test_df_sr_rsh_grad, krks test_sr_rsh_grad, slabdipole x2, slabgate fractional_scf_finite_difference, gdm krks_uniform_grid); newly reached at 7cbd3d2 8 (pbc soscf x5, gdm_kuhf, krylov_eigenvalue, and the sr_rsh above counted once); gfx1201 noise 3 (test_gdm_rhf 6.2e-8 vs 5e-8, test_rtddft_ris_diffuse, test_raman_hf_densityfitting).
+- Not in that list, checked on this card against a fresh 7d877821 build (`USE_HIP=1 GPU_ARCHITECTURES=gfx1201 CMAKE_BUILD_ARGS='--parallel 24 --verbose' python setup.py build_py`, 12 libraries, flag on 112/112), the five files run once more on each tree:
+
+| test | ae9c4105 full run | 7d877821 | ae9c4105 rerun | class |
+|---|---|---|---|---|
+| test_multigrid_v3 test_scf_2d_against_fft | 5.42e-7 vs 2e-8 | 5.42e-7 (fail) | fail | same value on both: gfx1201 margin, not the sync |
+| test_x2c test_sfx2c1e_cart | 5.98e-11, 10 places | 5.98e-11 (fail) | fail | same value: margin |
+| test_pbc_numint eval_ao_kpts, knumint_nr_rks, knumint_nr_uks | 3 x hipErrorOutOfMemory | 3 x OOM | 1 x OOM | this card has 16 GB; also on 7d877821, which has no central split |
+| test_df_tdrhf_grad test_j_energy_per_atom | 1.20e-12 vs 1e-12 | 1.09e-12 (fail) | pass | margin, intermittent |
+| test_range_separation_in_kernel mr_rks_numerical_gradient | not converged | pass | pass | intermittent convergence |
+
+So no failure is attributable to the merge or to dropping the call-site splits.
+
+**Gates.** CUDA compile: not run here. The tree is byte-identical to upstream master fd7d7331, so the CUDA path is upstream's own; an nvcc compile of ae9c4105 is still owed for the record (below). `python3 utils/jargon.py --port gpu4pyscf`: clean. Documentation: master's README "Building for AMD GPUs (ROCm)" section, the procedure used above. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked build output.
+
+**Verdict:** completed at ae9c4105.
+
+**Owed at ae9c4105 (jeff dispatches separately):** linux-gfx90a (wave64, last validated 5a87452f), linux-gfx942 MI300X (wave64, last 7d877821), linux-gfx1100 W7800 (wave32, last 5a87452f), and the nvcc CUDA compile check (mi355 fleet host). windows stays waived (no CuPy-ROCm on Windows).
+
+## Summary for jeff, 2026-12-09: gpu4pyscf after the upstream sync
+
+**What upstream has.** Everything. All ten pull requests under pyscf/gpu4pyscf#1054 are merged (#1009, #1055, #1056, #1057, #1058, #1059, #1060, #1061, #1069, #1075), and upstream master fd7d7331 builds and runs the HIP backend on gfx1201 with its own README procedure. #1075's central split in `lib/cutensor.py` covers every complex product the two per-call-site gfx12 commits (e34356b2, 7d877821) split: the eight target tests pass on master and fail with #1075's block reverted, rocBLAS logs no complex GEMM past n = 2**21 in those tests, and all seven contraction patterns are exact at n > 2**21 through `contract`.
+
+**What remains on moat-port.** Nothing. moat-port is now 7d877821, the merge bbb0e63b, and ae9c4105 (drops the call-site splits), and `git diff upstream/master moat-port` is empty, file by file.
+
+**Follow-up pull request: not warranted.** There is no code left to send.
+
+Two loose ends, both yours to decide: (1) pyscf/gpu4pyscf#1054, the tracking issue, is still open although every PR it lists is merged; closing it is an upstream-visible action. (2) The fork's `master` mirror on GitHub is still at 61c2a1e4, 34 commits behind upstream; a fresh clone must `git branch -f master upstream/master` before `jargon.py --port` or `audit-commits` read the range correctly (both otherwise scan upstream's own commits as the port's).
