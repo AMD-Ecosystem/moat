@@ -1194,3 +1194,16 @@ env -i HOME=$HOME LANG=C.UTF-8 PATH=/usr/local/cuda-12.8/bin:<venv>/bin:/usr/bin
   - The test skips check `is_hip` before the probe.
 
 Not covered: Windows CUDA (MSVC) and CUDA runtime behavior (no NVIDIA GPU here).
+
+## Driver-only gate on the round-6 container wheels (primary, 2026-12-09)
+Container build at 73aa9ce0d (`agent_space/manylinux/cupy_build.sh 73aa9ce0d 48` with `OUT=out-73aa9ce0d`; PYS now 3.10-3.14 and 3.14t): six wheels (cp310 ... cp314, cp314t), each 1310 bundled headers and the three license files, highest GLIBC_2.17 / GLIBCXX_3.4.21. Gate (`agent_space/manylinux/driver_only_cupy.sh` with `cupy_steps.py`, now with a `cupyx.jit` rawkernel step; throwaway containers with only /dev/kfd and /dev/dri, MI300X GPU 7; a literal `\n` in the script's step line had silently skipped the steps since an earlier edit and is fixed), each configuration in default and `CUPY_ACCELERATORS=cub` modes:
+
+| Configuration | core steps (10) | thrust RawKernel | jit rawkernel |
+|---|---|---|---|
+| AlmaLinux 8.10, no gcc, no glibc headers, no devel (cp311) | all ok | FAIL (expected; libc++ `__mbstate_t.h` needs the C library) | FAIL (`_get_hipcc_include_dirs` raises) |
+| Ubuntu 24.04, same (cp312) | all ok | FAIL (same) | FAIL (same) |
+| AlmaLinux 8.10, no gcc, with `rocm[devel]` | all ok | FAIL (same) | FAIL (same) |
+| AlmaLinux 8.10 + gcc-c++ | all ok | FAIL (rocPRIM `various.hpp:303`, as before) | ok |
+| AlmaLinux 8.10 + gcc-c++, PATH without python3 | all ok (CUB sort included) | FAIL (rocPRIM) | ok |
+
+Core steps: reduction, complex, ElementwiseKernel, plain RawKernel, sort, eigvalsh, FFT, matmul, axis max. The jit row is the round-6 review's finding, being fixed in round 7; the gate reruns on the round-7 wheels.
