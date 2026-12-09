@@ -2075,3 +2075,37 @@ Every one of the 32 runs (4 wheels x 4 groups x 2 GPUs) gave the counts of the s
 | analog_ctx | 179 passed, 29 skipped, 127 subtests | 179 passed, 29 skipped, 127 subtests |
 
 Wheels (sha256 prefix): cp311 64e30683df48973a, cp312 7c48e658f72599c3, cp313 29f205cd82f59ffe, cp314 8d1e44ca61dba4b7. Wall time per group 10-83 s on gfx90a and 10-68 s on gfx1100, except two gfx1100 runs (cp312 analog_ctx 247 s, cp313 layers 276 s) with the same counts; not investigated (first-use kernel compilation or host load are the likely causes, no failure). Correction to "Porting round 16" (notes.md source note at about line 1959): before this run the a97f4c6 wheel results reached 8d33e44 through a binary-equivalence carry-forward over a link-flag change, not through the identical-binary rebuild, and they came from validator-built cp311 `linux_x86_64` wheels, not the manylinux release wheels; this section is now the evidence for the release wheels.
+
+## Porting round 17, 2026-12-09 (porter, windows-gfx1151, laptop): the validation table's wheel and GPU claims (docs-only delta)
+
+jeff asked for this round at `changes-requested` 670fd61. It answers both findings of "Review 2026-12-09, round 16 delta". Finding 1 is answered by evidence (option (b) plus (a)'s precision for the MI300X check): "Release wheels under the GPU test groups on gfx90a and gfx1100" above. `set-state aihwkit-1.2 windows-gfx1151 porting` took the lock from `changes-requested` with no warning (no other holder).
+
+### Commit on `release/1.2.0.amd0` (pushed 670fd61..623421c; head_sha 623421c)
+
+`623421c` "[ROCm] Name the tested wheels and the Windows GPU in the README" (63 characters; `[ROCm]` because the added lines name ROCm and AMD `gfx` targets). README.md +19/-10, nothing else (docs/source has no validation table, round 16 review); added lines ASCII, at most 80 columns, the README's hard-wrapped house style kept.
+
+1. **GPU table rows** (README.md:326-330). Linux rows: "source build, release wheels for Python 3.11 to 3.14" on the MI250X `gfx90a` and the W7800 `gfx1100`. Windows row: "source build, a locally built wheel for Python 3.12". Sources: Linux source builds from the per-platform validations (unchanged claim, counts checked by the round 16 review); the release wheels from "Release wheels under the GPU test groups on gfx90a and gfx1100" (32 runs, the four 8f7f08c manylinux wheels, AlmaLinux 8.10 container with no ROCm, README two-step install, the source-build counts, 0 failures); Windows from "Validation 2026-12-09 (validator, windows-gfx1151, laptop)" (the four groups on the in-place source build; the cp312 `pip wheel` from a second fresh clone of the same commit, `CMAKE_HIP_ARCHITECTURES=gfx1151` only, clean venv install, `test_specific_tiles` 45 passed / 3 skipped and a 50-step training).
+2. **Lead-in of the counts table** (:332-333) is now "Each source build and each Linux release wheel gave the same results with these test files:", so the Windows wheel, which ran `test_specific_tiles` only, is not claimed for the counts.
+3. **Paragraph after the counts** (:342-346, new): the Linux release wheels were installed following the steps above in fresh environments on a test system with no ROCm installation (AlmaLinux 8.10); on Windows the wheel was built from the same source for Python 3.12 with GPU code for `gfx1151` only and, installed in a fresh environment, passed `test_specific_tiles` and trained an analog layer on the GPU.
+4. **MI300X paragraph** (:348-353, was :341-344): "On an Instinct MI300X (`gfx942`), the Python 3.11 release wheel was also installed on a minimal AlmaLinux 8.10 system and the Python 3.12 release wheel on a minimal Ubuntu 24.04 system, each with the GPU driver and the system OpenMP runtime but no ROCm installation. Both took the ROCm libraries from the ROCm Python packages and trained an analog layer on the GPU, which was the only check run there." Kept because it still adds what the gfx90a/gfx1100 wheel runs do not cover: a third GPU (`gfx942`), a second distribution (Ubuntu 24.04), and minimal distribution images with only the driver devices and the OpenMP runtime added, where the gfx90a/gfx1100 runs used the manylinux build image. "also" is now true: the release wheels did pass the test files on the other two GPUs.
+5. **Finding 2**: the Windows GPU cell is `Radeon 8060S`. The APU name was not added, so the column names GPU products only, as in the other two rows.
+
+No ROCm version anywhere (`grep -n -i "rocm *[0-9]\|rocm10\|10\.2" README.md` finds nothing).
+
+Driver-only gate, the two Pythons (Finding 1 asked for them here; the 2026-12-08 record says only "the wheel"): `agent_space/manylinux/driver_only_aihwkit.sh` lines 11-12 install `python3.11` with dnf on AlmaLinux 8.10 and the distribution `python3` (3.12) with apt on Ubuntu 24.04, and line 17 picks the wheel whose tag matches, so the gate installed the cp311 wheel on AlmaLinux 8.10 and the cp312 wheel on Ubuntu 24.04; cp313 and cp314 did not run there. The correction to round 16's source line (notes.md, "Porting round 16", item 1) is in "Release wheels under the GPU test groups on gfx90a and gfx1100" above.
+
+### Squash list
+
+`670fd61`'s commit message repeats the two claims this round corrects: "the source build, and on Linux an installed wheel as well" (the installed wheel was a locally built cp311 wheel, not a release wheel) and "Ryzen AI Max on Windows" (the GPU is the Radeon 8060S), plus "A paragraph adds the check of the Linux release wheels on an Instinct MI300X", which covered the cp311 and cp312 wheels only. Only the PR-preparation squash can fix it: on the squash list beside round 10's Finding 2 (`14405f4`'s LLVM cross-reference). It does not block review.
+
+### Checks
+
+- README: markdown-it-py 4.3.0 (`commonmark` with `table` enabled, `agent_space/r16/rv`) renders 2 tables, 9 rows, cells as written, and the two paragraphs as two `<p>`. Table pipes aligned (all GPU-table rows 115 columns, all count-table rows 107).
+- Commit message: `utils/prose.py` on the body clean; no `#[0-9]` (grep rc 1), no URL other than the ROCm package index in the Test Plan, no trailer; AI disclosure as prose; fenced Test Plan. `utils/jargon.py --port aihwkit-1.2` clean; `utils/check.py commits` ok. Committed blob is LF (`git show HEAD:README.md | grep -c $'\r'` = 0). Fork clone `git status --porcelain` empty.
+- `moatlib.py classify aihwkit-1.2 670fd61 623421c`: `class=doc-only arch_independent=True inert=True`. `advance-head` carried linux-gfx90a, linux-gfx1100 and windows-gfx1151 forward to 623421c (`source-class`).
+
+**Docs-only delta: no rebuild and no GPU run needed or done.** For the release: README.md is the wheels' METADATA long description, so a release tagged at 623421c (or later) wants the Linux release wheels rebuilt there with the same script (the `rpu_base` modules should stay byte-identical to the 8f7f08c build, as they did from 8d33e44); the all-target Windows release wheels are still not built.
+
+Next review: read README.md:324-353 against the records named in items 1-4 and the cell at :330; nothing else changed.
+
+Stage: `porting` (lock) from `changes-requested`, `advance-head` to 623421c inside `porting` (reviewed_sha stays 8f7f08c), then `ported`, which releases the lock.
