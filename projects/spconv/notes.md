@@ -1277,3 +1277,83 @@ Requested by Jeff Daily: carry his 2026-12-08 rulings now that cumm round 8 (AMD
 ### Questions for Jeff
 
 1. **Ruling 4 cannot be expressed as a pin.** cumm is `0.8.2` at 3d37de3 and at 5d42823, so spconv's `cumm-rocm102>=0.8.2` (the existing pattern) already admits every cumm ROCm build, old or new; I left it unchanged. Recommendation: keep the pin as is and add no check, because every cumm with ROCm support that a user can get outside our fork's history (the upstream merge of cumm's PR, or our wheels from now on) contains round 8, and an older fork build fails at compile time with a cumm-side error rather than silently. If you want it enforced now, the cleaner route is a cumm version bump in cumm's next round (then spconv pins `>=` that version); the alternative, a spconv build-time check of cumm's header contents, works but couples spconv to cumm's internals.
+
+## Review 2026-12-09 (linux-gfx942, fleet job, headless): porter round 5
+
+Requested by Jeff Daily: reviewer role for the round-5 delta `a91b921..38ee37e` (c7f4330, 08cf7be, af00d4c, 38ee37e) on AMD-Ecosystem/spconv `moat-port`, built against AMD-Ecosystem/cumm `moat-port` 5d42823, with the pr-review skill and an independent child agent fact-checking every finding. Earlier reviews' conclusions stand where the delta does not touch them. Lock taken with `set-state spconv linux-gfx942 reviewing --agent reviewer` (from `ported`). MI300X `gfx942:sramecc+:xnack-`, `HIP_VISIBLE_DEVICES=5` (dispatcher), `ulimit -c 0`, `timeout` on every GPU run. Nothing pushed to the fork.
+
+**Verdict: changes requested.** One test defect (F1): the new int8 f16-epilogue test depends on the ROCm epilogue's rounding and would fail on CUDA. Two more items are commit-message wording that only the PR squash can fix (M1, M2). They go on the squash list and would not block on their own. Everything else Jeff asked to check holds.
+
+### Environment
+
+- Copied, not moved, from `mi300c-20261208-060146-val1-spconv-gfx942-prompt` (finished): one `cp -a` of `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` and the 10.2.0 dist-infos (with `rocm_sdk_device_gfx942`), `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx942`, triton, functorch, torchgen, pccm 0.4.16, ccimport 0.4.4, fire, termcolor, portalocker, fsspec, narwhals and lark 1.3.1 into `$FLEET_VENV`. The 31 console scripts were copied with their shebangs repointed. Before the copy, the venv's lark 0.12.0, lark-stubs and ROCm 10.1 base-links `.pth` were moved to the job's `moved-aside/`. `rocm-sdk version` 10.2.0, **`rocm-sdk test` OK, 27 tests in 19.8 s**. torch `torch.version.hip` 7.17.26434, one device gfx942.
+- Fresh clones: cumm `moat-port` 5d42823 (`deps-cumm`) and spconv `moat-port` 38ee37e (`projects/spconv/src`, `protect-fork spconv` run), both with push URL `DISABLED`. Both installed editable with `$FLEET_VENV/bin/python -m pip install --no-deps --no-build-isolation -e .` (`cumm-rocm102 0.8.2`, `spconv-rocm102 2.3.8`). PATH = ninja `-j$MAX_JOBS` (96) wrapper, `$FLEET_VENV/bin`, system. `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx942`, job-local `AMD_COMGR_CACHE_DIR` and `TMPDIR`. `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME` and `LD_LIBRARY_PATH` were unset.
+
+### Evidence at 38ee37e (gfx942, cumm 5d42823)
+
+- **JIT build** (`import cumm.core_cc; import spconv.core_cc`): 2 min 26 s, **520/520 ninja steps**, 0 errors. That is 519 objects plus the link: 8 objects are `SimpleExternalSpconvMatmul`'s and 4 are `SimtDP4A_s8s8s8s32f16tnt_*` ConvKernel objects. `ALL_IMPGEMM_PARAMS` 276; `-lhipblaslt` on the link line. core_cc NEEDED `libamdhip64.so.7`, `libhiprtc.so.7`, `libhipblaslt.so.1`, RUNPATH `_rocm_sdk_devel/lib`. Clone clean after the build.
+- **Full GPU suite** (empty comgr cache):
+
+      timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 test/test_conv.py test/test_algo_selection.py test/test_all_algo.py test/test_point2voxel.py test/test_hash.py test/test_multi_impl.py test/test_external_matmul.py
+      30 passed, 11 warnings in 591.98s
+
+  No skips. runtime_compiled 204.5 s, unit 148.5 s, float 80.5 s, multi_impl 45.0 s, native 42.0 s, spconv3d 21.5 s, spdeconv3d 20.1 s, int8_f16_epilogue 13.3 s, the 4 external-matmul cases 0.02-0.03 s each. Comgr cache 0 -> 762 entries. The libspconv build ran on the CPU at the same time.
+- **libspconv example, documented command, clean clone** (`git clone --no-local` at 38ee37e; `spconv/__version__.py` written as setup.py does; cumm 5d42823 editable; script unmodified):
+
+      bash example/libspconv/run_build.sh          # rc 0, 5 min 20 s, 0 errors
+      cd example/libspconv && ./build/main benchmark-pc.jarr   # rc 0
+
+  No cumm clone. 262 HIP and 161 C++ sources. `CMAKE_HIP_ARCHITECTURES` = gfx942 (from `get_hip_archs()`). `libspconv.so` 53,395,440 bytes, NEEDED `libamdhip64.so.7`, `libhiprtc.so.7`, `libhipblaslt.so.1`. `main` 923,416 bytes. `main` prints `num voxels [125562, 3]`, then "native example", then "implicit gemm example" selecting `AmdMfma_f16f16f16f32f32tnt_m64n64k32m32n32k32A0T161616_200_C301LLL_SK` twice. Under `rocprofv3 --kernel-trace` (`ROCM_PATH` = SDK root): 1 hipBLASLt kernel (`Cijk_Alik_Bljk_HHS_BH_Bias_HA_S_SAV_UserArgs_MT64x384x64_MI16x16x1...`), 50 AmdMfma launches, 212 others. Clone clean afterwards.
+- **Checks:** `jargon.py --port spconv` clean. `prose.py` clean on all four messages. `audit-commits spconv` OK. Titles are 54, 63, 65 and 54 characters. `[ROCm]` is on c7f4330, 08cf7be and 38ee37e, which are ROCm-specific (a HIP-only library name, a HIP-only list, a ROCm-only example branch). af00d4c, shared tests, has no prefix. AI disclosure is in prose; no trailers; no non-ASCII added. `surface.py check spconv`: fully accounted for.
+
+### What the review checked and found sound
+
+- **c7f4330.** Both HIP filters and their comments are gone (`spconv/build.py`, `spconv/gencode/__main__.py`). `SimpleExternalSpconvMatmul.__init__` links `"hipblaslt" if CUMM_HIP_BUILD else "cublasLt"` (`spconv/csrc/sparse/convops.py:90`): on CUDA the string is exactly upstream's `cublasLt`, and nothing else in the class changed. The `SimpleExternalSpconvMatmul` imports in `build.py` and `gencode/__main__.py` are upstream's and still used (in the cus lists), so the change leaves no orphan imports. `setup.py` still leaves the class out of the release wheel (upstream behavior). hipBLASLt is linked by name only under the HIP build; libspconv takes it through the existing ROCm library directory (measured NEEDED above).
+- **08cf7be.** The HIP `IMPLGEMM_SIMT_INT8_PARAMS` dtype list is `s8,s8,s8,s32,f32`, `s8,s8,s8,s32,f16`, `s8,s8,f32,s32,f32`, `s8,s8,f32,s32,f16`, `s8,s8,f16,s32,f32`, `s8,s8,f16,s32,f16`: upstream's six combinations in upstream's order. The restored kernels are checked numerically by `test_all_algo_int8_f16_epilogue`, which passes on gfx942 with exact int8 equality. The default `dtypes` of `_test_impgemm_conv_cuda` is `[(int8, int8)]` and the tuner admits only `dcomp == bias dtype`, so the f16 sweep runs exactly these kernels. The default `int8_comp_dtype=np.float32` leaves every existing call identical.
+- **af00d4c, `test_external_matmul.py`: real, and safe on CUDA.** The native GPU path calls the external matmul only for the subm centre offset (`convops.py:1684-1687`). `SimpleExternalSpconvMatmul` implements only `indice_conv_init_gemm`, so the test covers the class's whole GPU path. The monkeypatch works because `ops.indice_conv` looks up `TorchSpconvMatmul` at call time (`spconv/pytorch/ops.py:839`). Mutation (`agent/mm_mutation.py` in the job directory, C,K = 32,64): a matmul using `kv_center + 1` gives maxdiff 0.823 (f32) and 0.824 (f16) and fails. torch mm and `SimpleExternalSpconvMatmul` give 5.07e-7 (f32) and 1.46e-3 (f16) and pass. On CUDA, f16 uses `CUBLAS_COMPUTE_16F` (`convops.py:152-166`, CUDA 11 branch), i.e. f16 accumulation, unlike hipBLASLt's `HHS` kernel. Emulating the centre GEMM on the test's CPU-seeded data with sequential f16 accumulation (`agent/f16acc_emul.py`) gives max diff 9.8e-4 (32,64) and 7.3e-4 (16,48), at most 3.8% of the 2e-2 atol+rtol bound. The f32 case is unaffected by TF32 (`SPCONV_ALLOW_TF32 = False`).
+- **38ee37e.** The CUDA branch of `example/libspconv/CMakeLists.txt` is `add_executable(main main.cu)`, the include, and `target_link_libraries(main spconv cumm::cumm)`, the same as upstream 263d6b4. `find_package(hip)` and `CMAKE_HIP_ARCHITECTURES` appear only on ROCm. HIP is enabled in the top-level `project()`, so compiling `main.cu` as HIP there is legal. The README sentence matches the behavior. The example built and ran with the documented command on gfx942 (above).
+- **surface.json.** `lib:hipblaslt-matmul`, `example:main` and `descriptors:int8-simtdp4a` moved to covered, and each is supported by GPU evidence here and on gfx90a. One reservation: `descriptors:int8-simtdp4a` cites `test_all_algo_int8_f16_epilogue`, whose ROCm result stands but whose reference is being fixed (F1). The note needs no change.
+
+### Findings
+
+- **F1 (test; changes requested). `test_all_algo_int8_f16_epilogue` depends on the ROCm epilogue's rounding and would fail on CUDA** (af00d4c, `test/test_all_algo.py:1035-1038` with the reference at `test/test_all_algo.py:272-285` and the int8 tolerance at `:329`).
+  - The test compares int8 outputs exactly (atol = rtol = 1e-4) against a numpy reference that rounds every f16 operation: `acc*scale`, `+ bias`, `output_add*14.2`, `+`.
+  - The kernel epilogue is cumm's upstream `Int8Inference` op (`cumm/gemm/output_op/linear.py:300-321`, `CUTLASS_MODE = False` so `tv::math`). It computes `multiply_add(scale, acc, bias)` and then `multiply_add(beta, source, intermediate)` on `array<half_t, N>`.
+  - On CUDA (`__CUDA_ARCH__ >= 530`) that is `__hfma2` (`include/tensorview/gemm/math/functional.h:1129ff`): fused, one rounding per fma. On HIP it falls back to `C(a)*C(b)+c` with half_t operators that round each op (`dtypes/half.h:616-647`), which is why gfx90a and gfx942 match numpy exactly.
+  - Emulation on the test's own data (`agent/int8_fused_emul.py`: the real sweep run on the GPU, with the reference monkeypatched to count both variants):
+    - Fused epilogue: **4317 of 968,288 int8 outputs in 35 of 38 cases** differ from the test's reference by one.
+    - Per-op epilogue: 0 differ.
+  - The child agent's independent CPU check with the test's distributions gives 0.53%.
+  - Upstream never ran this sweep (263d6b4 hard-codes `dcomp = np.float32`). A CUDA failure would therefore come from this commit, not be pre-existing, and the commit message's claim that the test "runs on CUDA" stands unmeasured.
+  - Not run on NVIDIA hardware: the conclusion rests on the source and the emulation. Both were confirmed by the child agent.
+  - Fix, either option keeps the test strict enough to catch a wrong kernel:
+    - (a) Draw f16 scales and biases on a coarse grid, e.g. scales in multiples of 1/8 in [0.5, 1.5] and biases in multiples of 1/4 in [-5, 5], so that every in-range intermediate is exact in f16. Fused and per-op then agree, and the exact compare stays. This is how cumm's round-8 `test_int8_inference_conv[f16]` was built.
+    - (b) Allow a difference of one int8 step when `int8_comp_dtype` is f16.
+  - After the fix, re-run the test on gfx942 or gfx90a, and on an NVIDIA GPU if one is reachable (fleet Slurm H100). At least compile and collect it with nvcc on the mi355 host.
+- **M1 (message; squash list). c7f4330's Test Plan reports measurements that cannot come from c7f4330.** It runs `python -m pytest test/test_external_matmul.py` and reports "4 passed", but that file first appears in af00d4c. It also says "compiles all 520 units". 520 is the head's ninja step count: it includes 08cf7be's 4 `s8s8s8s32f16` objects, so at c7f4330 it would be about 516 steps (515 objects plus the link). Child agent: confirmed. This extends squash-list item 6.
+- **M2 (message; squash list). 08cf7be's Test Plan runs a test that does not exist at 08cf7be.** `pytest test/test_all_algo.py -k int8_f16_epilogue` selects nothing there, because `test_all_algo_int8_f16_epilogue` is added in af00d4c. So "1 passed" and "152 times" come from a later tree. Child agent: confirmed.
+
+af00d4c's and 38ee37e's figures were measured on trees equivalent at the commit for what they claim. 38ee37e changes only `example/`, so the JIT extension and the tests are identical at af00d4c; the libspconv run was af00d4c plus the 38ee37e diff.
+
+### Fact-check (child agent, independent, read-only)
+
+F1, M1, M2 confirmed. It verified `CUTLASS_MODE = False`. The CUDA turing, volta and simt algospecs build `Int8Inference` with `scale_bias` False, and the CUDA lists contain `s8,s8,s8,s32,f16`. Nothing else in the CUDA epilogue restores per-op rounding: s32 -> half is round-to-nearest of an exact integer, ReLU and the clamp are exact, and half -> int8 is `cvt.rni.sat` ties-to-even like `np.round`. It also checked the emulation's operation order and `f16(14.2)` = 14.203125. It confirmed the test_external_matmul analysis as a non-finding.
+
+### PR preparation (squash list additions)
+
+8. M1: c7f4330's Test Plan cites `test_external_matmul.py` (added in af00d4c) and 520 steps (the head's count). In the squashed message, cite figures measured at the squashed head.
+9. M2: 08cf7be's Test Plan cites `-k int8_f16_epilogue` (added in af00d4c). Same remedy.
+
+### Ruling 4 (the porter's question 1): judgment
+
+The porter is right that a version pin cannot express it: cumm's `version.txt` is 0.8.2 at 3d37de3 and at 5d42823, so `cumm-rocm102>=0.8.2` admits both. Recommendation: keep the pin and add no check, for these reasons:
+- No `cumm-rocm*` build older than round 8 exists in any distribution channel. PyPI returns 404 for `cumm-rocm102`, `cumm-rocm7` and `spconv-rocm102` (checked 2026-12-09), and no wheel has been published under the scope ruling. The pin can only ever resolve to a wheel we build from now on.
+- An older fork checkout fails loudly at compile time with a cumm-side error, so nothing breaks silently.
+- A cumm version bump is upstream-visible in cumm's PR, for no user benefit today.
+- A header sniff couples spconv to cumm internals.
+
+If Jeff wants the guarantee explicit, the place is cumm's version at its first ROCm wheel release, with spconv's pin following.
+
+### Questions for Jeff
+
+1. Ruling 4 (require cumm at the round-8 tip on ROCm) cannot be a version pin, because cumm is 0.8.2 before and after round 8. Recommendation: keep `cumm-rocm102>=0.8.2` with no extra check. No pre-round-8 `cumm-rocm*` wheel was ever published, and an old fork build fails at compile time. Revisit through cumm's version when its first ROCm wheel is released.
