@@ -1477,3 +1477,26 @@ Full revalidation of windows-gfx1151 (AMD Radeon 8060S, wave32, `oidnDenoise --l
 
 ### Verdict
 `completed` on windows-gfx1151 at eaa4c3d. Satisfies the `windows` and `wave32` gates at this head.
+
+## Benchmark A/B 2026-12-09 (windows-gfx1151): e52151a vs eaa4c3d
+
+Follow-up to the 1.65-1.85x slowdown noted in the eaa4c3d Windows validation. Evidence only; no state change.
+
+- A = eaa4c3d, the existing build in `projects/oidn/src/build`. B = e52151a, a separate local clone (`agent_space/oidn-ab/src`, CK a7ed94f71 and weights 28883d1, the same pins as A) built with the identical `agent_space/oidn_build.sh` recipe (TheRock SDK clang++ for HIP, MSVC cl host, ISPC 1.32.0, vcpkg oneTBB, `-j 12`) in its own build directory: exit 0, 0 warnings. Same runtime DLLs staged next to both exes.
+- Power plan: `powercfg /getactivescheme` = Balanced (381b4222-f694-41f0-9685-ff5bb260df2e), unchanged. On AC power (battery 88%, charging).
+- The laptop was **not** idle: another session was building cuSZ wheels (two `ninja -j16` HIP builds), CPU load 89-100% throughout. The A/B alternation controls for that, since both builds saw the same load.
+- Command (one GPU process at a time, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`, `timeout 300`): `oidnBenchmark.exe -d hip -r "RT.*" -s 1280 720` and `-s 1920 1080` (RT x4 input sets plus RTLightmap at that size), in the order A, B, A, B, A, B, A, B, 17:40-17:43.
+
+ms/image, rounds 1-4:
+
+| benchmark | A eaa4c3d | B e52151a |
+|---|---|---|
+| RT.hdr_alb_nrm 1280x720 | 31.73, 31.29, 31.94, 41.48 | 33.70, 31.81, 32.24, 39.59 |
+| RT.hdr_alb_nrm 1920x1080 | 60.94, 59.75, 60.37, 72.30 | 60.49, 61.59, 76.51, 72.36 |
+| RT.hdr_calb_cnrm 1920x1080 | 126.21, 125.24, 126.36, 154.06 | 128.50, 126.17, 148.08, 151.65 |
+| RTLightmap.hdr 1280x720 | 30.12, 30.48, 30.58, 38.19 | 30.40, 31.63, 31.33, 44.13 |
+| RTLightmap.hdr 1920x1080 | 58.24, 58.00, 61.92, 68.74 | 59.77, 61.58, 67.69, 74.87 |
+
+The other RT input sets (ldr_alb_nrm, ldr_calb_cnrm) track hdr_alb_nrm within a few percent in every run. Both builds rose together in rounds 3-4 as the background build's load changed.
+
+**Conclusion: laptop state, not the merge.** e52151a is as slow now (about 60 ms at 1080p, 31-33 ms at 720p) as eaa4c3d, and both match tonight's validation numbers; neither is consistently faster. The 37.2 / 16.4 ms from the de22f7c run (de22f7c and e52151a differ only by a CMake search path) reflect a less loaded laptop. The source diff agrees: `git diff e52151a eaa4c3d -- core` changes only `unet_filter` tile padding (`tileW = max(round_up(W, 16), minPaddedTileW = 32)`) plus a static_assert and comment in `tensor_layout.h`; for W = 1280 or 1920 the padded width is already >= 32, so the change is a no-op at these sizes, and the rest of the merge touches only the CPU and SYCL devices, docs and training. An idle-laptop rerun was not possible in this session; it would only re-establish the absolute numbers, not change the A/B result.
