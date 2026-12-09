@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-v3.12",
   "priority": 0.0,
   "ext_type": "go-cgo-driver-api",
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-09T00:21:32Z",
+  "updated_at": "2026-12-09T00:25:52Z",
   "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
   "depends_on": [],
   "waivers": {},
@@ -81,7 +81,7 @@
       "failed_sha": null,
       "started_at": "2026-12-05T05:52:45Z",
       "completed_at": "2026-12-07T22:13:56Z",
-      "updated_at": "2026-12-07T22:13:56Z",
+      "updated_at": "2026-12-09T00:25:52Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -164,5 +164,9 @@
     "at": "2026-12-09T00:21:32Z"
   },
   "reviewed_sha": "e397193ae339df1901f0167b4627d49467a1a669",
-  "porting": null
+  "porting": {
+    "arch": "linux-gfx90a",
+    "since": "2026-12-09T00:25:52Z",
+    "holder": "849905f38f03"
+  }
 }
