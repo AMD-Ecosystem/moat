@@ -1567,3 +1567,7 @@ Nothing new. Items 6 and 7 of Review 2026-12-09 stand.
 ### Still open for Jeff
 
 Review 2026-12-09 question 1 (whether the cell takes the round-7 Gemma 4 packed-off figure and names the switch) and question 2 (sync with upstream 7a0702d6 before the PR, then the mi355 CUDA compile check on the synced head). Review 2026-12-04 Q3-Q5 and Review 2026-12-07 question 1 as before.
+
+## Records 2026-12-09: round 8 reopened for Jeff's rulings (upstream sync, kv-cache table)
+
+Jeff Daily ruled Review 2026-12-09 question 2 (sync with upstream before the PR; Decision 7, option a) and question 1 (the Gemma 4 Q8_0 packed-decode-off cell takes the round-7 MI300X figure, names `-Djitllm.gemma4.packedIntegerDot=false`, and the Llama 0.0035 figure is annotated). The project was at `review-passed` at 629c86f9; it was moved `reviewing -> changes-requested` as a records step only, with no review held, so porter round 8 can take the lock.
