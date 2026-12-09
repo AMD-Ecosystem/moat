@@ -1792,3 +1792,34 @@ Testing, on an AMD Radeon Pro W7800 (gfx1100) with ROCm 10.2, following the READ
 
 This work was authored with the assistance of Claude, an AI assistant.
 ====
+
+## CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab
+
+Fleet worker on a ROCm host that carries a CUDA toolkit (no NVIDIA GPU; compile and link only, nothing run). Owed item from the gfx1100 validation above. Toolkit `Cuda compilation tools, release 12.8, V12.8.93` (`/usr/local/cuda-12.8`), host compiler gcc 13.3.0. Two trees compared: fork head be1b4abf12b4fc20e17dd01ad18042c9ca57c0af (`moat-port`) and upstream bef607f9. Every build ran in its own fresh `git archive <sha>` copy (the generators write into the tree), 22 builds at 16 parallel. Commands, the generators' printed lines (README's plus `-std=c++17`) with `-arch=sm_70` replaced by `-arch=sm_80`:
+
+```
+F='-O3 -march=native -fopenmp -mno-fma -ffp-contract=off'
+# device
+./generate_Device_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# hybrid
+./generate_Hybrid_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_CPU -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# CPU
+./generate_Host_LC-Framework.py
+g++ $F -DUSE_CPU -I. -std=c++17 -o lc lc.cpp
+# standalone GPU, for P in "TUPL4_1 RRE_1 CLOG_1" "RZE_4" "BIT_4 RAZE_4" "DIFF_8 HCLOG_8"
+./generate_standalone_GPU_compressor_decompressor.py "" "$P"
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o compress compressor-standalone.cu
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o decompress decompressor-standalone.cu
+# standalone CPU, same four pipelines
+./generate_standalone_CPU_compressor_decompressor.py "" "$P"
+g++ $F -I. -std=c++17 -o compress compressor-standalone.cpp
+g++ $F -I. -std=c++17 -o decompress decompressor-standalone.cpp
+```
+
+Plus the README's literal `-arch=sm_70` for the device build and the "TUPL4_1 RRE_1 CLOG_1" standalone pair, on both trees.
+
+Result: PASS, no regression. All 11 builds per tree exit 0 on both be1b4ab and bef607f9, with no nvcc, host-compiler or linker warning or error. The compiler and generator output is identical between the trees; the only non-compiler line in either is the hybrid generator's `Warning: skipping unmatched preprocessors: h_LOR1D_i32` (upstream removed d_LOR1D_i32 in bef607f9; same on both). `cuobjdump --list-elf` on the device `lc` shows sm_80 cubins. The sm_70 builds exit 0 on both trees with only nvcc's `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` deprecation warning (one per nvcc call, same on both).
+
+bef607f9's standalone build does NOT fail under nvcc: `compressor-standalone.cu` calls `strcmp` (2 uses) without `<cstring>`, but nvcc's host headers pull it in transitively, so the `strcmp` failure is specific to hipcc (clang) as recorded in the porter round. be1b4ab's `#include <cstring>` (line 52 of the generated file) is additive and changes nothing in the nvcc build.
