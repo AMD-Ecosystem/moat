@@ -9029,3 +9029,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 ```
 
 Environment: the earlier jobs' stack, read only (Python 3.12.3 venv with the v1.14.0+rocm10.2.0 wheel, mujoco 3.10.0, mujoco-warp 3.8.1, `rocm`/`rocm-sdk-core` 10.2.0; `microduck_velstand.mjb`, `probe_step.py` and `free_replay.hip` copied unchanged from the previous section's job; both scripts diffed equal to the copies in this file). free_replay built with the SDK clang (`clang++ -x hip --offload-arch=gfx942 -O2`) and linked with no rpath, so `LD_LIBRARY_PATH` alone picks the runtime. Root filesystem had 315 GB free at the start. Build trees, sources and the hip-tests build were deleted at the end; the two `libamdhip64` files were kept in the job directory (`work/lib-base`, `work/lib-pr`).
+
+## Deferral warp-hip-gfx1250-fp32-wmma done (2026-12-10)
+
+The `now` ruling of 2026-11-23 was carried out before the release: `e9644bf1a` "[ROCm] Use fp32 WMMA for tile_matmul on gfx1250" is in `v1.14.0+rocm10.2.0`, and the 1.14 and 1.15 release notes describe fp32 WMMA on gfx1250. Only the record was left open; set to `done`.
