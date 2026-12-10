@@ -1620,7 +1620,7 @@ Class-by-class against round 6's log (fix6 job `full-accel.log`), the only diffe
 
 ### Gates before the push
 
-`python3 utils/prose.py` clean on all three messages. `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 37, 66, 63 characters; `[ROCm]` on the two commits (both name HIP), none on the merge; no Signed-off-by or Co-Authored-By. `git status --porcelain` clean. `git push origin moat-port`: 629c86f9..d82fef6c (verified with `ls-remote`). `advance-head jitllm d82fef6c79dc7d5c86e0b78e05b4920ecd8ac9db`.
+`python3 utils/prose.py` clean on all three messages. `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 37, 65, 64 characters; `[ROCm]` on the two commits (both name HIP), none on the merge; no Signed-off-by or Co-Authored-By. `git status --porcelain` clean. `git push origin moat-port`: 629c86f9..d82fef6c (verified with `ls-remote`). `advance-head jitllm d82fef6c79dc7d5c86e0b78e05b4920ecd8ac9db`.
 
 ### What the review must check
 
