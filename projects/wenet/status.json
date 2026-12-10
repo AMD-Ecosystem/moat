@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "python-torch",
-  "stage": "reviewing",
+  "stage": "review-passed",
   "adopted_at": "2026-11-06T03:22:49Z",
-  "updated_at": "2026-12-10T01:21:28Z",
+  "updated_at": "2026-12-10T01:22:17Z",
   "head_sha": "4597f998a0070f3210498e0fb54165f7cdbe881b",
   "depends_on": [],
   "waivers": {
@@ -27,7 +27,7 @@
       "failed_sha": null,
       "started_at": "2026-11-23T19:44:05Z",
       "completed_at": "2026-12-09T01:29:44Z",
-      "updated_at": "2026-12-10T01:21:28Z",
+      "updated_at": "2026-12-10T01:22:17Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -119,15 +119,11 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-10T01:02:14Z",
-    "at": "2026-12-10T01:21:20Z"
-  },
-  "reviewed_sha": "bc24d33f2327389e251b59b3d5879fbe7b7055e9",
-  "porting": {
-    "arch": "linux-gfx942",
     "since": "2026-12-10T01:21:28Z",
-    "holder": "a08a75c546af"
+    "at": "2026-12-10T01:22:17Z"
   },
+  "reviewed_sha": "4597f998a0070f3210498e0fb54165f7cdbe881b",
+  "porting": null,
   "fork_branch": "rocm",
   "fork_branch_ruling": {
     "branch": "rocm",
