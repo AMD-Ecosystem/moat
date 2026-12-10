@@ -169,6 +169,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-10T02:44:07Z",
       "decided": null
+    },
+    {
+      "id": "hip-async-handler-stall-after-migraphx",
+      "kind": "rocm-bug-report",
+      "component": "rocm-systems/clr",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, gfx1100 W7800, MIGraphX 2.19.0): the CenterPoint and TransFusion nodes stall forever on their first frame after inference, in postprocess (a rocPRIM reduce on the null stream, then hipFree whose completion signal never fires; GPU idle, two threads in kfd_wait_on_events). AMD_LOG_LEVEL=3 shows 53 \"hsa_amd_signal_async_handler() failed to set the handler!\" errors, all in the subscription callback thread. With HSA_ENABLE_INTERRUPT=0 both nodes run normally. Apollo (plain subscription) and the stage-1 nodes do not stall. Not reproduced outside the nodes or on another arch yet.",
+      "refs": [
+        "projects/autoware_universe/notes.md: Validation 2026-12-10 (linux-gfx1100)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-10T22:14:25Z",
+      "decided": null
     }
   ]
 }

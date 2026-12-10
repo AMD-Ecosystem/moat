@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-05T23:13:25Z",
-  "updated_at": "2026-12-10T19:30:44Z",
+  "updated_at": "2026-12-10T22:59:18Z",
   "head_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
   "depends_on": [
     "autoware_cuda",
@@ -77,10 +77,10 @@
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "fc79489cfa73487ee4a497ce6940e609f528910f",
-      "failed_sha": "129d61b2dc9d63a7cab5d4b1e4bebf5f2c92030e",
+      "failed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
       "started_at": null,
       "completed_at": "2026-11-24T06:03:02Z",
-      "updated_at": "2026-11-24T06:03:02Z",
+      "updated_at": "2026-12-10T22:59:18Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -94,7 +94,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed",
+      "state": "validation-failed",
       "last_agent": "validator"
     }
   },
