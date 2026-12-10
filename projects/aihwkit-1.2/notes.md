@@ -2109,3 +2109,38 @@ Driver-only gate, the two Pythons (Finding 1 asked for them here; the 2026-12-08
 Next review: read README.md:324-353 against the records named in items 1-4 and the cell at :330; nothing else changed.
 
 Stage: `porting` (lock) from `changes-requested`, `advance-head` to 623421c inside `porting` (reviewed_sha stays 8f7f08c), then `ported`, which releases the lock.
+
+## Review 2026-12-09, rounds 16-17 delta (reviewer, windows-gfx1151, laptop)
+
+Scope: `git diff 8f7f08c..623421c` on `release/1.2.0.amd0` (reviewed_sha 8f7f08c; `git ls-remote` shows the branch at 623421c and `mirror-v1.2` at e6211c8; fork clone clean at 623421c). Two commits: 670fd61 (README.md, developer_install.rst; read in "Review 2026-12-09, round 16 delta") and 623421c (README.md +19/-10). pr-review skill in local-branch mode, fact-checks inline. Every claim in README.md:324-353 was read against its record and, where it still exists, the raw evidence: the release-wheel run logs on the two Linux test hosts, the driver-only script on the build host, and each test host's GPU identity. Verdict: **changes requested**, 1 finding. Both round 16 findings are answered. The squash-list entries for 14405f4 and 670fd61 are not re-counted.
+
+### Finding 1: the gfx90a GPU is an Instinct MI250, not an MI250X (README.md:328)
+
+Every gfx90a run this table rests on was made on one host: the 2026-12-05 and 2026-12-07 linux-gfx90a validations (HIP_VISIBLE_DEVICES 0, 2 and 3) and the 16 gfx90a release-wheel runs. Its GPUs are MI250s:
+
+- The FRU product name of each of the four GPUs (`/sys/class/drm/card{1..4}/device/product_name`, PCI `1002:740c`) is `AMD INSTINCT MI250 (MCM) OAM AC MBA`, part number 102-D65209-0C.
+- KFD topology gives `simd_count 416`, `simd_per_cu 4` on every GPU node: 104 CUs per GCD. An MI250X has 110 CUs per GCD (220 in all), an MI250 has 104 (208).
+- The device name the records quote (`AMD Instinct MI250X / MI250`, notes.md:1187, and the release-wheel log) is the marketing string the two products share. The records took it to mean MI250X.
+
+This is the same class as round 16's Finding 2: the cell names a product with the same ISA but a CU count that was not run. The other GPU names hold. The W7800 host's cards are PCI `1002:7449` (Radeon Pro W7800 48GB) with `simd_count 140` and `simd_per_cu 2`, i.e. 70 CUs, the W7800 configuration. The MI300X build host's cards read `AMD Instinct MI300X OAM` (`1002:74a1`).
+
+Fix: one docs commit changing README.md:328 to `Instinct MI250` (re-pad the cell if the aligned pipes are to stay). In notes.md, add a correction line saying the gfx90a records' "MI250X" (the validation headers, and the release-wheel table heading at :2070) means the MI250. For the squash list (it does not block): the commit messages that name an MI250X are 623421c (three times) and 670fd61, plus one mention each in 1a21b25, 3bf118e, 70f2ddc, cc9e51c, 0824053, 06fb6f1, 5167385, 266a53d, 4cf0d61 and d8b22aa. The next review reads README.md:328 and the notes line; nothing else.
+
+### Checked, so the next round need not repeat it
+
+- Release-wheel runs (README.md:328-329, :332-333, :342-343). Both hosts' `~/aihwtest/run.log` (read today) hold all 32 runs. Each shows AlmaLinux 8.10 with glibc 2.28 and "no ROCm on the system". Per Python, `pip check` is clean and the resolved set is aihwkit 1.2.0+rocm10.2.amd0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0 and rocm 10.2.0. aihwkit loads from the venv's site-packages, `compiled True`, on `AMD Radeon Pro W7800 48GB` or `AMD Instinct MI250X / MI250`. Every group gives 577/60, 406/55, 566/216, or 179/29 with 127 subtests passed, with 0 failures and the recorded wall times. The wheel sha256s on both hosts equal the 8f7f08c table (notes.md:1944-1947). `tests.tgz` (sha256 82eba5a3...) equals `agent_space/aihwkit-tests-670fd61.tgz`, whose `tests/` matches 623421c's, and `tests/` is unchanged from `mirror-v1.2`. On wording only: the script runs the import check with `python -I` (line 26) but pytest as plain `python -m pytest` (line 29) from a directory that holds only `tests/`. The record's "python -I" therefore describes the import line, and the installed copy is still the one tested.
+- Source builds (README.md:332). gfx90a and gfx1100 at 4f95892 and a97f4c6 (notes.md:507-512, :563-568, :1256-1261, :1291-1296), and gfx1151 in place at 8f7f08c (:1914-1919), give the table's counts. The lead-in correctly leaves out the Windows wheel.
+- Windows (README.md:330, :343-346). notes.md:1925-1927 record a second fresh clone of 8f7f08c built with `CMAKE_HIP_ARCHITECTURES=gfx1151` for cp312, installed in a clean venv, passing `test_specific_tiles` 45/3 and a 50-step GPU training. "Radeon 8060S" matches :1610 and :1906.
+- Driver-only gate (README.md:348-353). `driver_only_aihwkit.sh` on the build host is byte-identical to the `agent_space/manylinux` copy (sha256 4ad4f6e3...). Lines 11-12 install `python3.11` with dnf (AlmaLinux 8.10) or the distribution `python3` with apt (Ubuntu 24.04, 3.12), and lines 16-17 install the wheel with the matching tag from the 8d33e44 wheelhouse, whose `rpu_base` is byte-identical to 8f7f08c's (:1938). So cp311 ran on AlmaLinux and cp312 on Ubuntu. libgomp and libgomp1 come from `EXTRA_PKGS` (:1404). No log of that run survives; the Python per distribution follows from the script. "which was the only check run there" understates rather than overstates: version and `is_compiled` were checked too.
+- "following the steps above" refers to README.md:245-259 (torch with the device extra from the index, then the wheel with the index as an extra index; the runs install the wheel by path rather than URL). The manylinux image already provides libgomp.
+- Git clause: unchanged since the round 16 review, and identical in README.md:287-293 and developer_install.rst:283-289.
+- No ROCm version in README.md: grepping for `rocm` followed by a digit, `10.x` and `7.x` finds only a DOI.
+- Rendering at 623421c with markdown-it-py 4.3.0 (`commonmark` + `table`): 2 tables with cells as written, then 2 paragraphs. Prose lines are at most 80 columns (table rows 115 and 107), the added lines are ASCII, and the blob uses LF.
+- Commit 623421c: the title is 63 characters and `[ROCm]` is justified. The message has no `#<n>`, `@`, `github`, trailer or noreply address; its only URL is the ROCm package index. It discloses the AI agent in prose and has a fenced Test Plan. `jargon.py --port aihwkit-1.2` is clean, `check.py commits` reports ok and `prose.py` finds the body clean. The author is the same as on every other commit.
+- Round 16 Finding 1 is answered by evidence (option b) plus option a's precision for the MI300X paragraph. The two Pythons are recorded at notes.md:2095 and the source-line correction at :2077. Finding 2 is answered with `Radeon 8060S`.
+
+### Before release (not a finding)
+
+README.md is the wheels' METADATA long description, so the Linux release wheels get rebuilt at the final head. The README's "release wheels for Python 3.11 to 3.14" claim rests on the 32 runs of the 8f7f08c builds. The rebuild therefore has to show each `rpu_base` byte-identical to the 8f7f08c build, as the 8d33e44-to-8f7f08c rebuild did; if it does not, the runs must be repeated.
+
+Stage: `changes-requested`.
