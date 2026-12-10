@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-10T01:01:10Z",
+  "updated_at": "2026-12-10T01:07:29Z",
   "head_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
   "depends_on": [
     "cumm",
@@ -16,14 +16,14 @@
   ],
   "waivers": {},
   "platforms": {
-    "linux-gfx1201": {
+    "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
       "failed_sha": null,
-      "started_at": "2026-12-09T23:30:12Z",
-      "completed_at": "2026-12-10T00:50:08Z",
-      "updated_at": "2026-12-10T00:50:08Z",
+      "started_at": "2026-12-08T09:50:45Z",
+      "completed_at": "2026-12-10T00:50:34Z",
+      "updated_at": "2026-12-10T00:50:34Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -37,21 +37,21 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed",
       "last_agent": "validator",
+      "state": "completed",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
         "26c948f505095470588084af7b4b9f6fdda4fb0c"
       ]
     },
-    "linux-gfx942": {
+    "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
       "failed_sha": null,
-      "started_at": "2026-12-08T09:50:45Z",
-      "completed_at": "2026-12-10T00:50:34Z",
-      "updated_at": "2026-12-10T00:50:34Z",
+      "started_at": "2026-12-09T03:47:24Z",
+      "completed_at": "2026-12-10T01:01:10Z",
+      "updated_at": "2026-12-10T01:01:10Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -100,14 +100,14 @@
         "26c948f505095470588084af7b4b9f6fdda4fb0c"
       ]
     },
-    "linux-gfx1100": {
+    "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
+      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
       "failed_sha": null,
-      "started_at": "2026-12-09T21:46:19Z",
-      "completed_at": "2026-12-09T07:32:40Z",
-      "updated_at": "2026-12-09T22:36:37Z",
+      "started_at": "2026-12-09T23:30:12Z",
+      "completed_at": "2026-12-10T00:50:08Z",
+      "updated_at": "2026-12-10T00:50:08Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -124,17 +124,18 @@
       "state": "completed",
       "last_agent": "validator",
       "validated_prior": [
-        "a91b9219608b160147d7923e4f3a8604d92d2173"
+        "a91b9219608b160147d7923e4f3a8604d92d2173",
+        "26c948f505095470588084af7b4b9f6fdda4fb0c"
       ]
     },
-    "linux-gfx90a": {
+    "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
       "failed_sha": null,
-      "started_at": "2026-12-09T03:47:24Z",
-      "completed_at": "2026-12-10T01:01:10Z",
-      "updated_at": "2026-12-10T01:01:10Z",
+      "started_at": "2026-12-09T21:46:19Z",
+      "completed_at": "2026-12-10T01:07:29Z",
+      "updated_at": "2026-12-10T01:07:29Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -148,8 +149,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "validator",
       "state": "completed",
+      "last_agent": "validator",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
         "26c948f505095470588084af7b4b9f6fdda4fb0c"
