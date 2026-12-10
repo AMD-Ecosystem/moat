@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-10T23:28:17Z",
+  "updated_at": "2026-12-10T23:41:05Z",
   "head_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
   "waivers": {
     "windows": {
@@ -19,7 +19,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 410435607,
-  "stage": "review-passed",
+  "stage": "porting",
   "platforms": {
     "linux-gfx942": {
       "blocked": false,
@@ -128,7 +128,7 @@
       "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
       "started_at": "2026-06-02T06:21:22Z",
       "completed_at": "2026-12-09T06:33:31Z",
-      "updated_at": "2026-12-09T06:33:31Z",
+      "updated_at": "2026-12-10T23:41:05Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -142,7 +142,7 @@
         "first_session_at": "2026-06-02T06:21:22Z",
         "last_session_at": "2026-06-02T08:00:00Z"
       },
-      "last_agent": "validator",
+      "last_agent": "porter",
       "failed_sha": "066e91eee794766343ea54be6560dcf430415502",
       "validated_prior": [
         "5a87452f319573c586fdd9776d280a0a2e980dd9"
@@ -265,5 +265,10 @@
   "pr_number": 1075,
   "pr_state": "merged",
   "pr_merged_at": "2026-12-08T22:44:55Z",
-  "published_sha": "ae9c41058aae103eff71830f4801ded625d60c9c"
+  "published_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+  "porting": {
+    "arch": "linux-gfx90a",
+    "since": "2026-12-10T23:41:05Z",
+    "holder": "17f855aed8fa"
+  }
 }
