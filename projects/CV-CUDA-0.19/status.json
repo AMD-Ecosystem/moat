@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:26:13Z",
-  "updated_at": "2026-12-10T21:34:20Z",
+  "updated_at": "2026-12-10T23:35:56Z",
   "head_sha": "6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65",
   "depends_on": [],
   "waivers": {
@@ -175,5 +175,12 @@
     "at": "2026-12-09T13:10:31Z"
   },
   "reviewed_sha": "6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65",
-  "review_pr": "https://github.com/AMD-Ecosystem/CV-CUDA/pull/3"
+  "review_pr": "https://github.com/AMD-Ecosystem/CV-CUDA/pull/3",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-10T23:22:34Z",
+    "head_sha": "6f863a0e791bd5f3aa4a57d3505c9e7d288e5b65",
+    "content_sha256": "d1cf69769b972c0c72e7066bdc5a92f6163341eb64286be15ec864e590f88493",
+    "review_pr": "https://github.com/AMD-Ecosystem/CV-CUDA/pull/3"
+  }
 }
