@@ -36,3 +36,7 @@ Four questions for jeff are in `plan.md` (Q1 register options on HIP, Q2 kernel 
 ## Ruling on plan Q1 (jeff, 2026-12-10): register options ignored on HIP
 
 Option (a). `cuda_max_registers` and `enable_cuda_smem_spilling` have no effect on AMD GPUs: kernels that set them compile and run with the options ignored, as upstream does for older CUDA toolkits and `llvm_cuda`; each option's docstring gets one sentence saying so. jeff on (b), the AMD VGPR cap: "though compelling, seems potentially fragile" (the units differ by wavefront size and AGPRs, so the same number would not mean the same occupancy). The tests stay as shipped (codegen text plus kernel runs).
+
+## Ruling on plan Q2 (jeff, 2026-12-10): kernel properties through hipFuncGetAttribute
+
+Option (a). `wp.get_cuda_kernel_properties()` and the static shared-memory query are implemented on HIP through `hipFuncGetAttribute` (wrapper through `hip_driver_result()`): `register_count` = `HIP_FUNC_ATTRIBUTE_NUM_REGS` (vector registers per lane), `local_memory_size` = `HIP_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES` (scratch per lane), static shared memory = `HIP_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES`. One docstring sentence states the AMD meaning of the two keys. No AMD-only keys. The 1.17 shared-memory overflow messages use the static query on HIP too.
