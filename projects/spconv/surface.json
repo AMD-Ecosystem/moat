@@ -350,13 +350,12 @@
     {
       "id": "example:fx2trt",
       "reason": "TensorRT is an NVIDIA-only runtime with no ROCm build; the example is CUDA-only by purpose and stays unchanged"
-    }
-  ],
-  "owed": [
+    },
     {
       "id": "example:mnist-quant",
-      "reason": "port defect, fails before training: `import spconv.pytorch.quantization` raises AssertionError on ROCm (cumm/conv/algospec/turing.py:132, access_per_vector != 0). LinearPerChannelWeight (spconv/pytorch/quantization/quantized/conv.py:422-451) lists Turing TensorOp int8 descriptors at class level, and cumm 62a777d's HIP branch of GemmAlgoParams.skipped() (cumm/gemm/main.py:101-102) builds every kernel to size its shared memory; upstream skipped() returns False without building. mnist_qat.py and mnist_ptq.py both stop at import (gfx942, 527d875, cumm b16a5f9, 2026-12-10); needs a cumm or spconv fix"
+      "reason": "broken upstream on CUDA too (ruled by Jeff Daily 2026-12-10): upstream spconv 263d6b4's mnist_ptq.py/mnist_qat.py fail on an NVIDIA H100 with every torch tried (convert_fx asserts on the fused conv-add-ReLU since torch 2.0; conv_relu.py:45 passes stream positionally to cumm's keyword-only measure_and_print). The cumm import defect is fixed (cumm 088db6d); ROCm also lacks an int8 kernel for the 1-channel first layer. int8 kernels themselves are covered by test_all_algo and the int8 f16-epilogue test. See notes 'NVIDIA H100 parity run of the int8 quantization examples (2026-12-10)'."
     }
   ],
+  "owed": [],
   "removed_from_floor": []
 }
