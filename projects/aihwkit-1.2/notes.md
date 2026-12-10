@@ -29,6 +29,8 @@ The ROCm SDK wheel carries OpenBLAS on Linux too (`_rocm_sdk_core/lib/host-math/
 
 ## Porting 2026-12-04 (porter, linux-gfx90a, fleet job, headless)
 
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 Host: MI250X (gfx90a, wave64), Ubuntu 24.04, Python 3.11.17, job venv with `rocm[devel]==10.2.0` and `torch[device-gfx90a]==2.15.0+rocm10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`.
 
 ### Replay (plan commits 1-2): done, pushed
@@ -96,6 +98,8 @@ jeff, 2026-12-04: a release tag changes only when the source changes; a new ROCm
 - When a new ROCm minor comes out (tooling on main since cabeea6f; AGENTS.md and the moat-checkup skill have the procedure): validate the released commit under that ROCm on every required gate and record each pass with `moatlib.py record-rocm-validation <name> <platform> --rocm X.Y --sha <released sha> --evidence "<notes section>"` (it refuses any other commit); build that ROCm's assets from the same commit and bring jeff their names and sha256s; his approval is recorded with `moatlib.py approve-rocm-assets <name> --rocm X.Y --asset <file>=<sha256>... --by jeffdaily` (refused while a required gate lacks a pass under that ROCm); then `upstream.py --release-assets --apply --name <name> --asset <file>... --via <host> --container <name>` attaches them to the existing release. On a fail, a sync-style fix round tags the next revision (`+rocm.1`).
 - Record per platform whether the binary is coupled to the ROCm minor (Warp's Windows DLL imports `hiprtc0717.dll` by name, so Windows needs a rebuild per minor; Linux imports only major-version sonames).
 ## Porting round 2, 2026-12-05 (porter, linux-gfx90a, fleet job, headless)
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Resumed the round above (that job had stopped): `set-state aihwkit-1.2 linux-gfx90a porting` re-stamped the lock with the expected WARNING. Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=0.
 
@@ -278,6 +282,8 @@ With the ruling's label `+rocm<X.Y>` and the revision only in the tag, a respin 
 
 ## Porting round 3, 2026-12-05 (porter, linux-gfx90a, fleet job, headless)
 
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 Answers "Review 2026-12-05" under jeff's "Release ruling 2026-12-04". The reviewer's question (should the label carry the revision) is answered by that ruling: yes, `+rocm<X.Y>.amd<rev>`. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=0. Fresh job venv: `uv venv -p 3.12` build venv `b312` (same package set as round 2) and test venv `t312` (only `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, pytest, parameterized, pip) under `$FLEET_VENV/py`.
 
 ### Commits on `release/1.2.0.amd0` (pushed c0083d1..17e8a3c; head_sha 17e8a3c)
@@ -331,6 +337,8 @@ Scope: `release/1.2.0.amd0` delta `c0083d1..17e8a3c` (6fc9d09, 17e8a3c), read ag
 
 ## Porting round 4, 2026-12-05 (porter, linux-gfx90a, fleet job, headless)
 
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 Answers "Review 2026-12-05, round 3 delta" Finding 1. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=0. Fresh job venvs under `$FLEET_VENV/py`: build `b312` and test `t312`, same package sets as round 3 (rocm 10.2.0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, setuptools 84.2.1, scikit-build 0.18.1).
 
 ### Commit on `release/1.2.0.amd0` (pushed 17e8a3c..4e21fcd; head_sha 4e21fcd)
@@ -382,6 +390,8 @@ Scope: `release/1.2.0.amd0` delta `17e8a3c..4e21fcd` (one commit, setup.py only)
 `get_cmake_defines()` (setup.py:32-39) scans only `sys.argv`. scikit-build 0.18.1 also passes the whitespace-split environment variable `CMAKE_ARGS` to CMake, ahead of the setup and command-line arguments (`skbuild/setuptools_wrap.py:537-550`, `cmake_args = [*env_cmake_args, *cmake_args, *cmake_args_from_args]`, so argv wins on a repeat). `CMAKE_ARGS` is the only way to pass CMake defines through `pip install .` / `pip wheel .`, where setup.py gets no `--` arguments. With `CMAKE_ARGS=-DUSE_HIP=ON`, CMake builds the HIP extension but `is_hip_build()` returns False, so the wheel comes out as plain `1.2.0` with a bare `torch` requirement and no `rocm[libraries]` pin: a HIP wheel labeled and pinned as a CPU one, the outcome the label scheme is there to prevent. Likewise `CMAKE_ARGS=-DROCM_PATH=<root>` is missed by `get_rocm_path()` (setup.py:55-58), the same mismatch round 3 fixed for argv. This round's commit claims to resolve the ROCm root "in CMake's order", which does not hold for this input. Reproduced at 4e21fcd with `/opt/python-3.11-venv` (scikit-build 0.18.1), `setup.py -q egg_info --egg-base <tmp>`: `CMAKE_ARGS=-DUSE_HIP=ON` gives `Version: 1.2.0`; `USE_HIP=ON` gives `Version: 1.2.0+rocm10.1.amd0`. Fix: in `get_cmake_defines()`, scan `os.environ.get("CMAKE_ARGS", "").split()` first and then `sys.argv`, so an argv define overrides one from `CMAKE_ARGS` as it does in CMake. Recheck the two commands above plus `CMAKE_ARGS=-DUSE_HIP=ON ... -- -DUSE_HIP=OFF` (expect `1.2.0`), the round 4 table, and that PKG-INFO / requires.txt with no HIP setting stay byte-identical to 4e21fcd.
 
 ## Porting round 5, 2026-12-05 (porter, linux-gfx90a, fleet job, headless)
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Answers "Review 2026-12-05, round 4 delta" Finding 1. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=0. Fresh job venvs under `$FLEET_VENV/py`: build `b312` and test `t312`, same package sets as round 3 (rocm 10.2.0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, scikit-build 0.18.1; test venv also picked up `rocm-bootstrap` 0.3.0). The fork clone needed a local `mirror-v1.2` branch (`git branch mirror-v1.2 origin/mirror-v1.2`) before `jargon.py --port` could resolve the range.
 
@@ -486,6 +496,8 @@ Commits: titles 53 and 58 chars, `[ROCm]` earned (the change exists only for the
 `## Lesson for cuda-to-rocm: scikit-build passes CMAKE_ARGS after the command line`: the mechanism, file names and precedence are verified above. One wording correction to apply at promotion: "`CMAKE_ARGS` is also the only route through `pip install .`" overstates it, since `SKBUILD_CONFIGURE_OPTIONS` reaches CMake through pip the same way; write "the usual route". Not worth a round on its own (2e5f0af's body carries the same phrase and cannot be rewritten; the final tree is unaffected).
 
 ## Validation 2026-12-05 (validator, linux-gfx90a, fleet job, headless)
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Head `4f95892` on `release/1.2.0.amd0`, fresh clone of https://github.com/AMD-Ecosystem/aihwkit into `projects/aihwkit-1.2/src` (`git status --porcelain` empty after the build; only untracked build output). Host MI250X, `gfx90a:sramecc+:xnack-`, HIP_VISIBLE_DEVICES=0, host Python 3.11.17. Venvs under `$FLEET_VENV/py`: build `b311` (uv; `rocm[libraries,devel]==10.2.0`, `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, setuptools 84.2.1, scikit-build 0.18.1, cmake 4.5.1, pybind11, ninja, mypy, numpy/scipy/requests/protobuf/tqdm/scikit-learn, pytest, parameterized) and clean test venv `t311`.
 
@@ -768,6 +780,8 @@ Upstream master: `git ls-remote`/clone of `https://github.com/IBM/aihwkit.git` (
 
 Telemetry: the 2026-12-07 21:47 `compile` entry is this build (exit 0, and it did succeed). The worktree was removed after resetting it, the read-only upstream clone deleted, and `<job>/src/base`, `head`, `base-test` have empty `git status --porcelain`. Nothing pushed to any fork.
 ## C++ gtest evidence run (gfx90a, job-local patch, 2026-12-07)
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Evidence job on linux-gfx90a (fleet, headless), not a pipeline role: no lock taken, no stage or platform state changed, nothing pushed to the fork. Per the BUILD_TEST ruling above, the 27 gtest binaries were built once at the release head with a job-local patch touching only test wiring and build flags, and run on the GPU.
 
@@ -1144,6 +1158,8 @@ The gfx90a list above applies unchanged; gfx1100 adds no case to it.
 Scratch (job directory, not durable): `gt/clone`, `gt/wt` (patched worktree and build), `gt/run1` (discarded rc-127 run), `gt/run2` (recorded run: logs, XML, summary), `gt/diag` (diagnostic sources and binaries), `gt/powf` (`__powf` probe), `gt/gtest-local.patch`.
 ## Porting round 6, 2026-12-07 (porter, linux-gfx90a, fleet job, headless): runtime version
 
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 Implements "Ruling 2026-12-07: runtime version". Dispatched as porter on a `review-passed` project (the selector offers no role there); `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (no earlier holder). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=3. Fresh clone of the fork into `projects/aihwkit-1.2/src` at 4f95892 (`git branch mirror-v1.2 origin/mirror-v1.2` for the jargon/commit range; `moatlib.py protect-fork aihwkit-1.2` before the push).
 
 ### Environment
@@ -1268,6 +1284,8 @@ CUDA no-regression gate: `cuda-not-validated: no CUDA toolkit on this host`. The
 
 ## Validation 2026-12-07 (validator, linux-gfx90a, fleet job, headless)
 
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 Head `a97f4c6` on `release/1.2.0.amd0` (round 6: runtime version label). Host MI250X (`gfx90a`, wave64), HIP_VISIBLE_DEVICES=3, host Python 3.11.17. Fresh fork clones: `projects/aihwkit-1.2/src` for the source build, a second clone for the wheel (no shared `_skbuild`). Both clones `status --porcelain` empty after the builds; `jargon.py --port aihwkit-1.2` clean. Verdict: **pass**.
 
 Environment under `$FLEET_VENV/py`, made with `PYTHONPATH` unset: build venv `b311` (uv; `rocm[libraries,devel]==10.2.0`, `torch[device-gfx90a]==2.15.0+rocm10.2.0`, `torchvision==0.29.2+rocm10.2.0`, `scikit-build==0.18.1`, setuptools, wheel, pip, pybind11, cmake 4.x, ninja, mypy, numpy/scipy/requests/protobuf/tqdm/scikit-learn, pytest, parameterized). Clean test venv `t311` from `python3.11 -m venv`.
@@ -1316,6 +1334,8 @@ The NVIDIA rerun jeff's BUILD_TEST ruling asks for before any ROCm gtest failure
 Result: both kernel-level failures reproduce in upstream's own CUDA build, at about the same rate for the input-dependent one, so neither is a port bug; nor is the one-sided crash. The format-error harness cases passed on CUDA in this one run, which fits the recorded mechanism (since upstream #763 the first update retunes by timing and replaces the kernel the test forces; on ROCm the tuner sometimes picks a BO64 kernel, which `getCountsDebug` does not support); they assert no numeric result either way. The ROCm gtest evidence therefore shows no port defect.
 
 ## Porting round 7, 2026-12-08 (porter, linux-gfx90a, fleet job, headless): build-machine paths in the module RUNPATH
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Dispatched as porter on a `review-passed` project (the selector offers no role there) after the primary session's trial release build in the manylinux_2_28 container (2026-12-07) found every ROCm wheel's `aihwkit/simulator/rpu_base.cpython-3XX-x86_64-linux-gnu.so` carrying RUNPATH `$ORIGIN:<root>/lib/llvm/lib/clang/24/lib/x86_64-unknown-linux-gnu:<root>/lib/llvm/lib/x86_64-unknown-linux-gnu:<root>/lib`, `<root>` the build venv's absolute ROCm root. `set-state aihwkit-1.2 linux-gfx90a porting` took the lock (round 6's holder had released it). Host MI250X (gfx90a), HIP_VISIBLE_DEVICES=3. Fresh fork clone in `projects/aihwkit-1.2/src` at a97f4c6 (`git branch mirror-v1.2 origin/mirror-v1.2`; `moatlib.py protect-fork aihwkit-1.2` before the push).
 
@@ -1377,6 +1397,8 @@ All-target (25 `dist_amdgpu_targets`) wheels, cp312-cp314, and the manylinux_2_2
 Stage: `delta-ported` at 8d33e44 (the HIP module's link options changed, so review and the gfx90a and gfx1100 validations are behind the head).
 
 ## Review 2026-12-08, round 7 delta (reviewer, linux-gfx90a, fleet job, headless)
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Scope: `git diff a97f4c6..8d33e44` on `release/1.2.0.amd0` (reviewed_sha a97f4c6), one commit, `src/aihwkit/simulator/CMakeLists.txt` +5. pr-review skill, local-branch mode, fact-checks done inline. No findings.
 
@@ -1817,6 +1839,8 @@ Stage: `changes-requested` (Findings 1 and 2 go to the same round).
 
 ## Porting round 14, 2026-12-09 (porter, windows-gfx1151, laptop): quote the Windows command, name its Python and VS 2022
 
+Correction 2026-12-09: the "MI250X" in this section is quoted from the development line's README, which this line no longer carries. This line's gfx90a runs were on Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD); see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 Answers "Review 2026-12-09, round 13 delta". Lock taken with `set-state ... porting` from `changes-requested` (`porting` was null, released at 21:23:57 by the round 13 review; no earlier holder running). Docs-only fork delta: `README.md` and `docs/source/developer_install.rst`, nothing else.
 
 ### Commit on `release/1.2.0.amd0` (pushed cf37af2..8f7f08c; head_sha 8f7f08c)
@@ -1856,6 +1880,8 @@ Stage: `delta-ported` at 8f7f08c (a post-review delta, as rounds 10 to 13: the r
 For windows.md. When the ROCm SDK comes from the ROCm Python packages, its root (`python -m rocm_sdk path --root`) is inside the virtual environment's `site-packages`, and a Windows user's environment often sits under a profile whose name has a space. cmd expands `%ROCM%` before the program splits its command line, so an unquoted `-DCMAKE_C_COMPILER=%ROCM%/lib/llvm/bin/clang-cl.exe` reaches `setup.py` (or CMake) as two arguments (setuptools prints the rest of the split argument as typed: `invalid command name '...\_rocm_sdk_devel/lib/llvm/bin/clang-cl.exe'`). Quote every argument that expands such a variable, `"-DNAME=%ROCM%/..."`, and test the documented command from a virtual environment whose path has a space. The same documentation should name the Python versions the ROCm package index has Windows PyTorch builds for (read the index; it lags python.org's newest release), name the Visual Studio installer selection ("Desktop development with C++"; the MSVC x64/x86 build tools and a Windows SDK are Recommended components of that workload, not Required ones, so the installer window selects them but a command-line install with `--add Microsoft.VisualStudio.Workload.VCTools` gets neither unless `--includeRecommended` is given, and the link then fails on `kernel32.lib`), and run every command in the one prompt where the virtual environment is active.
 
 ## Review 2026-12-09, round 14 delta (reviewer, windows-gfx1151, laptop)
+
+Correction 2026-12-09: the "MI250X" in this section is quoted from the development line's README, which this line no longer carries. This line's gfx90a runs were on Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD); see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Scope: `git diff cf37af2..8f7f08c` on `release/1.2.0.amd0` (reviewed_sha 8869c2f), commit `8f7f08c` (`README.md` +22/-14, `docs/source/developer_install.rst` +24/-14, nothing else), pr-review skill in local-branch mode, fact-checks inline; then the new windows.md lesson (notes.md:1854-1856) and the round's spaced-path build record. Verdict: **changes requested**, 1 finding, in the lesson only (notes.md); the fork delta itself has none, so the fork head need not move. Round 10's Finding 2 stays on the squash list and is not re-counted.
 
@@ -1950,6 +1976,8 @@ Relation to the validated SHA: linux-gfx90a and linux-gfx1100 were validated at 
 
 ## Porting round 16, 2026-12-09 (porter, windows-gfx1151, laptop): before-release docs (docs-only delta)
 
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 jeff asked for this round at `review-passed` 8f7f08c, all three gates completed there. It answers the two items of "### Before release (not review findings; for the person preparing the release)" under the round 14 review, and two points of "Validation 2026-12-09 (validator, windows-gfx1151, laptop)" (no Windows wheel command; the test requirements). `set-state aihwkit-1.2 windows-gfx1151 porting` took the lock from `review-passed`, with no warning (no other holder).
 
 ### Commit on `release/1.2.0.amd0` (pushed 8f7f08c..670fd61; head_sha 670fd61)
@@ -1975,6 +2003,8 @@ Not checked here: whether the guide's `pip install -e .` keeps the ROCm PyTorch 
 Stage: `porting` (lock) from `review-passed`, `advance-head` to 670fd61 inside `porting` (reviewed_sha stays 8f7f08c), then `delta-ported`, so the reviewer reads the 2-file docs delta.
 
 ## Review 2026-12-09, round 16 delta (reviewer, windows-gfx1151, laptop)
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 Scope: `git diff 8f7f08c..670fd61` on `release/1.2.0.amd0` (reviewed_sha 8f7f08c; `git ls-remote` shows the branch at 670fd61, clone clean), one commit, `README.md` +24/-10 and `docs/source/developer_install.rst` +4/-3. pr-review skill in local-branch mode, fact-checks inline; the table and the MI300X paragraph checked against each platform's own record (linux-gfx90a and linux-gfx1100 "Validation 2026-12-05" and "Validation 2026-12-07", windows-gfx1151 "Validation 2026-12-09", "Release wheels in the manylinux_2_28 container, and the driver-only gate", the status.json carry-forward records) rather than round 16's summary. Verdict: **changes requested**, 2 findings, both in README.md. Round 10's Finding 2 stays on the squash list and is not re-counted.
 
@@ -2063,6 +2093,8 @@ So setup.py's CMAKE_ARGS reading at the head carries the CUDA defines to CMake i
 
 ## Release wheels under the GPU test groups on gfx90a and gfx1100 (2026-12-09, primary)
 
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
+
 Answers the round 16 review's Finding 1 by testing instead of rewording: the four Linux release wheels built at 8f7f08c (module byte-identical to the 8d33e44 build; a rebuild at 670fd61 or later only changes the long description) ran the four GPU test groups on both Linux validation GPUs. Script `agent_space/manylinux/wheeltest_aihwkit.sh` in a throwaway `quay.io/pypa/manylinux_2_28_x86_64` container (AlmaLinux 8.10, glibc 2.28, no ROCm on the system, only `/dev/kfd` and `/dev/dri`, `HIP_VISIBLE_DEVICES=0`), per CPython 3.11-3.14 from the image's `/opt/python`: fresh venv, README two-step install (`torch[device-<gfx>]==2.15.0+rocm10.2.0` from the ROCm index, then the wheel with `--extra-index-url`), plus pytest and parameterized; `pip check` clean; tests from `git archive 670fd61 tests` with no `src/` and no PYTHONPATH, `env -i`, `python -I`, `pytest -q -p no:cacheprovider`, `ulimit -c 0`. Resolved aihwkit 1.2.0+rocm10.2.amd0, torch 2.15.0+rocm10.2.0, torchvision 0.29.2+rocm10.2.0, rocm 10.2.0; `aihwkit.__file__` in the venv's site-packages; `cuda.is_compiled()` True.
 
 Every one of the 32 runs (4 wheels x 4 groups x 2 GPUs) gave the counts of the source-build validations, 0 failures:
@@ -2077,6 +2109,8 @@ Every one of the 32 runs (4 wheels x 4 groups x 2 GPUs) gave the counts of the s
 Wheels (sha256 prefix): cp311 64e30683df48973a, cp312 7c48e658f72599c3, cp313 29f205cd82f59ffe, cp314 8d1e44ca61dba4b7. Wall time per group 10-83 s on gfx90a and 10-68 s on gfx1100, except two gfx1100 runs (cp312 analog_ctx 247 s, cp313 layers 276 s) with the same counts; not investigated (first-use kernel compilation or host load are the likely causes, no failure). Correction to "Porting round 16" (notes.md source note at about line 1959): before this run the a97f4c6 wheel results reached 8d33e44 through a binary-equivalence carry-forward over a link-flag change, not through the identical-binary rebuild, and they came from validator-built cp311 `linux_x86_64` wheels, not the manylinux release wheels; this section is now the evidence for the release wheels.
 
 ## Porting round 17, 2026-12-09 (porter, windows-gfx1151, laptop): the validation table's wheel and GPU claims (docs-only delta)
+
+Correction 2026-12-09: the gfx90a host's GPUs are Instinct MI250s, not MI250X (FRU product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD; the HIP device string `AMD Instinct MI250X / MI250` is shared by both products). Every "MI250X" in this section means the MI250; see "Review 2026-12-09, rounds 16-17 delta", Finding 1.
 
 jeff asked for this round at `changes-requested` 670fd61. It answers both findings of "Review 2026-12-09, round 16 delta". Finding 1 is answered by evidence (option (b) plus (a)'s precision for the MI300X check): "Release wheels under the GPU test groups on gfx90a and gfx1100" above. `set-state aihwkit-1.2 windows-gfx1151 porting` took the lock from `changes-requested` with no warning (no other holder).
 
@@ -2144,3 +2178,46 @@ Fix: one docs commit changing README.md:328 to `Instinct MI250` (re-pad the cell
 README.md is the wheels' METADATA long description, so the Linux release wheels get rebuilt at the final head. The README's "release wheels for Python 3.11 to 3.14" claim rests on the 32 runs of the 8f7f08c builds. The rebuild therefore has to show each `rpu_base` byte-identical to the 8f7f08c build, as the 8d33e44-to-8f7f08c rebuild did; if it does not, the runs must be repeated.
 
 Stage: `changes-requested`.
+
+## Porting round 18, 2026-12-09 (porter, windows-gfx1151, laptop): the gfx90a GPU is an Instinct MI250 (docs-only delta)
+
+jeff asked for this round at `changes-requested` 623421c. It answers the one finding of "Review 2026-12-09, rounds 16-17 delta". `set-state aihwkit-1.2 windows-gfx1151 porting` took the lock from `changes-requested` with no warning (no other holder).
+
+### Commit on `release/1.2.0.amd0` (pushed 623421c..45603fd; head_sha 45603fd)
+
+`45603fd` "[ROCm] Name the gfx90a test GPU as the Instinct MI250" (53 characters; `[ROCm]` because the changed line names the AMD `gfx90a` target). README.md +1/-1: the gfx90a row's GPU cell `Instinct MI250X ` becomes `Instinct MI250   `, so every GPU-table row stays 115 columns and the pipes stay aligned. `git grep -n MI250 -- README.md docs/source` finds that row only (docs/source never named the GPU), so nothing else changed. The message gives the evidence from the review (board product name `AMD INSTINCT MI250 (MCM) OAM AC MBA`, 104 CUs per GCD against the MI250X's 110, the shared HIP device string), discloses the AI agent in prose, and has a fenced Test Plan.
+
+### notes.md corrections
+
+A "Correction 2026-12-09" line now opens each record section that names the gfx90a host's GPU as an MI250X; nothing written before was changed. 15 sections describe this line's own gfx90a runs or this line's README: Porting 2026-12-04, Porting rounds 2 to 7, Validation 2026-12-05 and 2026-12-07 (linux-gfx90a), the C++ gtest evidence run (gfx90a), Review round 7 delta, Porting round 16, Review round 16 delta, "Release wheels under the GPU test groups on gfx90a and gfx1100" (the table heading), and Porting round 17. 2 sections (Porting round 14, Review round 14 delta) quote the development line's README row; their line says the quote is that README's text and that this line's gfx90a runs were on MI250s. The device string quoted at "Porting round 6" (`AMD Instinct MI250X / MI250`) is what HIP reports and stays as written.
+
+Out of this line's scope, for jeff: the development line's README on `moat-port` (AMD-Ecosystem/aihwkit, README.md:262) also names the gfx90a GPU `Instinct MI250X`, and the aihwkit records quote the same shared device string. Whether its gfx90a runs used this same host is not checked here.
+
+### Squash list
+
+The commit messages that name the gfx90a GPU as an MI250X (Finding 1, does not block review; only the PR-preparation squash can fix them), with `git log -1 --format=%B <sha> | grep -o MI250X | wc -l` checked for each:
+
+1. `623421c` "[ROCm] Name the tested wheels and the Windows GPU in the README" (3)
+2. `670fd61` "[ROCm] Update the validation table and name Git for the Windows clone" (2)
+3. `1a21b25` "[ROCm] Keep build-machine paths out of the HIP module's RUNPATH" (1)
+4. `3bf118e` "[ROCm] Report the wheel's ROCm version label in aihwkit.__version__" (1)
+5. `70f2ddc` "[ROCm] Read the CMake defines in scikit-build's real order" (1)
+6. `cc9e51c` "[ROCm] Read USE_HIP and ROCM_PATH from CMAKE_ARGS too" (1)
+7. `0824053` "[ROCm] Read the ROCm root from -DROCM_PATH as CMake does" (1)
+8. `06fb6f1` "[ROCm] Document the prebuilt ROCm wheels" (1)
+9. `5167385` "[ROCm] Stamp the wheel's ROCm label from the ROCm the build uses" (1)
+10. `266a53d` "[ROCm] Pin a ROCm wheel to its torch build and ROCm release" (1)
+11. `4cf0d61` "[ROCm] Keep hipcub as the CUB namespace with RPU_USE_TORCH_BUFFERS" (1)
+12. `d8b22aa` "[ROCm] Add AMD GPU (HIP) support to the RPUCuda backend" (1)
+
+These are all the commits in `origin/mirror-v1.2..623421c` whose message contains "MI250X". The squash list also keeps round 10's Finding 2 (`14405f4`'s LLVM cross-reference) and round 17's `670fd61` entry. `45603fd`'s own message names the MI250X three times only to state the correction ("named the gfx90a GPU as an Instinct MI250X", "an MI250X has 110", the device string), which is correct as written.
+
+### Checks
+
+- README: markdown-it-py 4.3.0 (`commonmark` + `table`, `agent_space/r16/rv`) renders 2 tables, 9 rows, and the gfx90a cell as `Instinct MI250`. The committed blob is LF (0 CR bytes in `git cat-file -p HEAD:README.md`); fork clone `git status --porcelain` empty after the commit.
+- Commit message: `utils/prose.py` clean; no `#[0-9]` (grep rc 1); ASCII only; title 53 characters; no trailer. `utils/jargon.py --port aihwkit-1.2` clean; `utils/check.py commits` ok.
+- `moatlib.py classify aihwkit-1.2 623421c 45603fd`: `class=doc-only arch_independent=True inert=True`. `advance-head` carried linux-gfx90a, linux-gfx1100 and windows-gfx1151 forward to 45603fd.
+
+**Docs-only delta: no rebuild and no GPU run needed or done.** Next review: README.md:328 and the correction lines in this file (the "Correction 2026-12-09" lines and this section); nothing else changed.
+
+Stage: `porting` (lock) from `changes-requested`, `advance-head` to 45603fd inside `porting` (reviewed_sha stays 8f7f08c), then `ported`, which releases the lock.
