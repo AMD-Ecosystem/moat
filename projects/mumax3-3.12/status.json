@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-10T01:03:06Z",
+  "updated_at": "2026-12-10T01:26:59Z",
   "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
   "depends_on": [],
   "waivers": {},
@@ -173,5 +173,12 @@
     "tier": 3,
     "note": "release line of the cleared mumax3 dev project (org review 2026-08-06); binary archives cleared by the open-source office 2026-12-07: mumax3 depends on ROCm, not the reverse; archives ship the ROCm license texts"
   },
-  "review_pr": "https://github.com/AMD-Ecosystem/mumax3/pull/2"
+  "review_pr": "https://github.com/AMD-Ecosystem/mumax3/pull/2",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-10T01:25:09Z",
+    "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
+    "content_sha256": "4860a6c58725f392b62eff1217b6d9a2e2088696158d78a66e03e5e55500eb9f",
+    "review_pr": "https://github.com/AMD-Ecosystem/mumax3/pull/2"
+  }
 }
