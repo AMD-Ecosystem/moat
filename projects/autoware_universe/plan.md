@@ -29,6 +29,8 @@ Port versus rewrite: the pre/post-processing kernels are plain SIMT CUDA (voxeli
 
 ## Port strategy
 
+*Superseded in part (Review 2026-12-10, records only): Jeff Daily's ruling of 2026-12-02 (notes.md) renamed `AUTOWARE_CUDA_USE_HIP` to `AUTOWARE_HIP` and replaced the force-included compat headers below with one explicit, namespaced header per package that each file includes, empty with CUDA, with the original CUDA includes kept under `#if !defined(__HIP_PLATFORM_AMD__)`. The branch follows the ruling; read the text below with that substitution.*
+
 **Strategy A, per package**: a HIP branch next to the unchanged CUDA branch in each package's CMakeLists.txt, `enable_language(HIP)` with `set_source_files_properties(<.cu> PROPERTIES LANGUAGE HIP)` (or `hip_add_library`), sources kept in CUDA spelling and mapped through compat headers on the HIP include path only. A CUDA machine sees no new behaviour.
 
 Backend selection, identical in every package and matching autoware_cuda: the CUDA branch is tried first; the HIP branch is taken when CUDA is not found or when `-DAUTOWARE_CUDA_USE_HIP=ON` is set (needed on hosts that have both toolkits, because FindCUDA finds `/usr/local/cuda`). Each package must also honour the backend recorded by the installed `autoware_cuda_utils` (`autoware_cuda_utils_USE_HIP`, and its configure-time `FATAL_ERROR` when a consumer finds CUDA against a HIP build; see autoware_cuda notes "Install as a dependency"). A package with the option ON must therefore skip its own `find_package(CUDA)`/`CUDAToolkit`, or the deferred check fails its configure.

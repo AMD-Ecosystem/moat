@@ -143,6 +143,32 @@
         "at": "2026-12-10T01:22:11Z",
         "note": "2026-12-09: defer; run the same SIGINT shutdown probe once on an NVIDIA H100 before any upstream report"
       }
+    },
+    {
+      "id": "autoware-tensorrt-common-migraphx-double-output",
+      "kind": "other",
+      "component": null,
+      "summary": "autoware_tensorrt_common (autoware_cuda 78e40fa) on MIGraphX has no DOUBLE case in toDataType(), so getTensorDataType() returns nullopt for StreamPETR's simplify_pts_head_memory.onnx output post_memory_timestamp (DOUBLE [1,1280,1]); camera_streampetr's SubNetwork::set_bindings then fails and the node throws 'Failed to setup pts_head TRT bindings'. The node treats the buffer as float, so a fix must hand the output back as float (as the TensorRT path evidently does; not checked on TensorRT) or change the model. Found by code and model reading in the 2026-12-10 review; fix belongs in autoware_cuda.",
+      "refs": [
+        "projects/autoware_universe/notes.md#review-2026-12-10"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-10T02:44:07Z",
+      "decided": null
+    },
+    {
+      "id": "autoware-migraphx-per-frame-input-shapes",
+      "kind": "other",
+      "component": null,
+      "summary": "autoware_tensorrt_common on MIGraphX compiles one program per distinct input shape at enqueueV3 and keeps all of them for the object's life; lidar_transfusion binds its voxel count per frame (profile 5000/30000/60000), so a running node compiles on nearly every frame with an unbounded cache; frnet would too once it parses; calibration_status_classifier compiles once per camera resolution. autoware_cuda's open item 1 left the choice (pad in the consumer, bucket in TrtCommon, or record) to autoware_universe; undecided.",
+      "refs": [
+        "projects/autoware_universe/notes.md#review-2026-12-10"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-10T02:44:07Z",
+      "decided": null
     }
   ]
 }

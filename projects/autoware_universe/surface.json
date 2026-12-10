@@ -810,11 +810,11 @@
     },
     {
       "id": "feature:pointcloud_preprocessor-libcuxx",
-      "evidence": "libhipcxx from the ROCm SDK; all package sources compiled as HIP so cuda::std::optional is one type everywhere; porter 2026-11-23 linux-gfx942 (MI300X) at fork 9574fe1 (notes.md, Porter stage 1 section)"
+      "evidence": "libhipcxx from the ROCm SDK; every package source that uses cuda::std::optional is compiled as HIP (cuda_concatenate_and_time_sync_node.cpp, which does not, stays on the host compiler since fb40729), so it is one type everywhere; porter 2026-11-23 at 9574fe1; gtests 20x pass at b2267776 (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "feature:pointcloud_preprocessor-thrust-par_nosync",
-      "evidence": "namespace thrust::cuda = thrust::hip in the HIP-only compat header; sources unchanged; porter 2026-11-23 linux-gfx942 (MI300X) at fork 9574fe1 (notes.md, Porter stage 1 section)"
+      "evidence": "namespace thrust { namespace cuda = ::thrust::hip; } in the __HIPCC__ part of the explicitly included include/autoware/cuda_pointcloud_preprocessor/cuda_runtime_compat.hpp (stage 1 rework 47cbc73; force-included header before); porter 2026-11-23 at 9574fe1, gtests 20x pass again at b2267776 (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_probabilistic_occupancy_grid_map_common",
@@ -870,79 +870,87 @@
     },
     {
       "id": "library:autoware_tensorrt_classifier",
-      "evidence": "built with HIP (preprocess kernels) against the MIGraphX TrtCommon; runs on the GPU through autoware_traffic_light_classifier test_cnn_classifier 10/10; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: traffic_light_classifier_mobilenetv2 batch 1 rel 8.9e-8, batch 6 rel 3.4e-6, ped batch 6 rel 4.7e-6; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built with HIP (preprocess kernels compiled, never executed: upstream's preprocessGpu has no caller and doInference preprocesses on the CPU) against the MIGraphX TrtCommon; the model runs on the GPU through autoware_traffic_light_classifier test_cnn_classifier 10/10; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: traffic_light_classifier_mobilenetv2 batch 1 rel 8.9e-8, batch 6 rel 3.4e-6, ped batch 6 rel 4.7e-6; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_traffic_light_classifier",
-      "evidence": "CNN classifier built and run on MIGraphX: test_cnn_classifier 10/10, test_traffic_light_classifier 14/14, test_color_classifier 9/9, test_utils 13/13, integration 2/2 on the GPU; the lamp recognizer builds but its model is refused at setup (see test:traffic_light_classifier-gpu-tests, owed); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "CNN classifier built and run on MIGraphX: test_cnn_classifier 10/10, test_traffic_light_classifier 14/14, test_color_classifier 9/9, test_utils 13/13, integration 2/2 on the GPU; the lamp recognizer builds but its model is refused at setup (see test:traffic_light_classifier-gpu-tests, owed); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_lidar_centerpoint",
-      "evidence": "built with HIP (4 kernels, rocThrust); TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: pts_voxel_encoder [40000,32,9] rel 2.7e-7, pts_backbone_neck_head [1,32,560,560] six heads rel <= 8.8e-6; upstream postprocess kernel test built out of tree 4/5 x20 (the fifth demands bit-exact atan2f, 1 ulp off); CPU tests 9/9; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built with HIP (4 kernels, rocThrust); TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: pts_voxel_encoder [40000,32,9] rel 2.7e-7, pts_backbone_neck_head [1,32,560,560] six heads rel <= 8.8e-6; upstream postprocess kernel test built out of tree 4/5 x20 (the fifth demands bit-exact atan2f, 1 ulp off); CPU tests 9/9; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2). Only the postprocess kernel ran on a GPU; the preprocess (generateFeatures_kernel with its __syncthreads after an early return) and scatter kernels were never executed (the model check fed TrtCommon directly); a node run on recorded input is owed to the validators; package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:pointpainting_cuda_lib",
-      "evidence": "built with HIP; test_pointpainting 4/4 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built with HIP; kernels compiled, never executed on a GPU: test_pointpainting 4/4 is the CPU isInsideBbox cases only, and the pointpainting model check fed TrtCommon directly; pointpainting encoder/head through TrtCommon vs CPU ONNX Runtime rel 5.1e-7 / <= 1.3e-5; porter stage 2, 2026-12-07, fork moat-port 07ecd94 (notes.md, Porter stage 2); owed to a node run on recorded input (validators); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:pointpainting_lib",
-      "evidence": "built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: pointpainting encoder [40000,32,12] rel 5.1e-7, backbone/neck/head [1,32,560,560] rel <= 1.3e-5; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: pointpainting encoder [40000,32,12] rel 5.1e-7, backbone/neck/head [1,32,560,560] rel <= 1.3e-5; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_lidar_transfusion",
-      "evidence": "built with HIP (3 kernels, rocThrust found by the package); TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: transfusion.onnx with 10000 voxels at unique cells gives the same 500 proposals matched one to one, worst |d| 1.9e-3 (median 5e-5), TopK order differing on near-tied random scores; upstream preprocess kernel test 4/4 x20; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built with HIP (3 kernels, rocThrust found by the package); TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: transfusion.onnx with 10000 voxels at unique cells gives the same 500 proposals matched one to one, worst |d| 1.9e-3 (median 5e-5), TopK order differing on near-tied random scores; upstream preprocess kernel test 4/4 x20; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2). Library and model only: the running node binds the frame's voxel count each frame, which on MIGraphX compiles a new program per distinct count (feature:migraphx-per-frame-input-shapes, owed); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_calibration_status_classifier",
-      "evidence": "built with HIP; test_preprocessing, test_model_inference 2/2, test_calibration_status_classifier 2/2 with the v2.0 model, test_filters, test_ros_utils pass on the GPU; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32 [1,5,1080,1920] rel 2.8e-7; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built with HIP; test_preprocessing, test_model_inference 2/2, test_calibration_status_classifier 2/2 with the v2.0 model, test_filters, test_ros_utils pass on the GPU; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32 [1,5,1080,1920] rel 2.8e-7; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_simpl_prediction",
-      "evidence": "node built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: simpl.onnx both outputs rel <= 2.1e-6; test_simpl 49/49; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "node built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: simpl.onnx both outputs rel <= 2.1e-6; test_simpl 49/49; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_lidar_apollo_instance_segmentation",
-      "evidence": "built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: vls-128.onnx rel 7.6e-7; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built against the MIGraphX TrtCommon; TrtCommon on MIGraphX vs CPU ONNX Runtime, seeded inputs, fp32: vls-128.onnx rel 7.6e-7; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "library:autoware_bytetrack",
-      "evidence": "builds unchanged in the ROCm workspace (no GPU code); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "builds unchanged in the ROCm workspace (no GPU code); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:pointpainting-and-cpu-tests",
-      "evidence": "test_pointpainting 4/4, test_calc_iou_functions 3/3, test_geometry 4/4, test_utils 4/4 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "test_pointpainting 4/4, test_calc_iou_functions 3/3, test_geometry 4/4, test_utils 4/4 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:simpl-shape-diffusion-cpu-tests",
-      "evidence": "test_simpl 49/49, test_autoware_shape_estimation 37/37, test_diffusion_planner 122/122 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "test_simpl 49/49, test_autoware_shape_estimation 37/37, test_diffusion_planner 122/122 on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:test_calibration_status_classifier",
-      "evidence": "passes on the GPU (2 cases) with the v2.0 model; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "passes on the GPU (2 cases) with the v2.0 model; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:test_filters",
-      "evidence": "passes on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "passes on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:test_model_inference",
-      "evidence": "passes on the GPU (2 cases) with the v2.0 model; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "passes on the GPU (2 cases) with the v2.0 model; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:test_preprocessing",
-      "evidence": "passes on the GPU (5 samples, within the test's array-error limits); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "passes on the GPU (5 samples, within the test's array-error limits); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:test_ros_utils",
-      "evidence": "passes on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "passes on the HIP build; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:test_postprocess_kernel",
-      "evidence": "CenterPoint test_postprocess_kernel built out of tree from the fork sources (harness/lidar_kernel_tests): 4/5 cases x20; SingleDetectionTest fails only on EXPECT_EQ of yaw, GPU atan2f 0.785398126 vs host 0.785398185 (1 ulp); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "CenterPoint test_postprocess_kernel built out of tree from the fork sources (harness/lidar_kernel_tests): 4/5 cases x20; SingleDetectionTest fails only on EXPECT_EQ of yaw, GPU atan2f 0.785398126 vs host 0.785398185 (1 ulp); porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
     },
     {
       "id": "test:transfusion-disabled-kernel-tests",
-      "evidence": "built out of tree (harness/lidar_kernel_tests): test_preprocess_kernel 4/4 x20; test_postprocess_kernel 3/4 x20, SingleDetectionTest fails because the test predates upstream #9052 (length/width swapped in the kernel) and demands bit-exact atan2f; test_voxel_generator calls an API the package no longer has and does not compile on any backend; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2)"
+      "evidence": "built out of tree (harness/lidar_kernel_tests): test_preprocess_kernel 4/4 x20; test_postprocess_kernel 3/4 x20, SingleDetectionTest fails because the test predates upstream #9052 (length/width swapped in the kernel) and demands bit-exact atan2f; test_voxel_generator calls an API the package no longer has and does not compile on any backend; porter stage 2, 2026-12-07, linux-gfx942 (MI300X CPX slice), fork moat-port 07ecd94, autoware_cuda be397b6 (MIGraphX 2.19.0), cuda_blackboard 2a12124 (notes.md, Porter stage 2); package tests re-run at b2267776 against autoware_cuda 78e40fa, 379 results / 0 failures / 2 lamp skips over the 14 stage-2 packages and 3 consumers (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10))"
+    },
+    {
+      "id": "library:autoware_tensorrt_yolox",
+      "evidence": "built with HIP (preprocess kernels) against the MIGraphX TrtCommon; the output-layout defect of be397b6 is fixed in autoware_cuda 78e40fa (its fix round 2 model check: tl_yolox_b1 rel 2.6e-6, yolox_splus_opt 1.7e-4, yolox_splus_ft 1.1e-4, tlr b1 9.8e-6, tlr b6 1.0e-5 vs CPU ONNX Runtime, fp32); test_tensorrt_yolox_detector 3/3 (DetectReturnsEmptyObjectsForBlankImage included), test_tensorrt_yolox_node 1/1, test_label 10/10 with programs compiled fresh; review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10). EfficientNMS_TRT models stay owed (feature:yolox-efficientnms-trt-custom-op)"
+    },
+    {
+      "id": "test:yolox-gpu-tests",
+      "evidence": "test_label 10/10, test_tensorrt_yolox_node 1/1, test_tensorrt_yolox_detector 3/3 on the GPU (DetectReturnsEmptyObjectsForBlankImage passes since autoware_cuda 78e40fa); the node and the two other detector cases assert coarse properties only; review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10)"
     }
   ],
   "scoped_out": [
@@ -1053,24 +1061,16 @@
       "reason": "Jeff Daily, 2026-11-23 (ruling Q2 = B): waits for the bevdet_vendor project and its licence clearance"
     },
     {
-      "id": "library:autoware_tensorrt_yolox",
-      "reason": "stage 2 code done and built with HIP (07ecd94), but the yolox models return wrong outputs on MIGraphX: autoware_tensorrt_common hands back outputs in MIGraphX's non-standard layout (deferral autoware-tensorrt-common-migraphx-output-layout); test_tensorrt_yolox_detector DetectReturnsEmptyObjectsForBlankImage fails. Fix belongs in autoware_cuda"
-    },
-    {
       "id": "library:yolox_single_image_inference_node",
-      "reason": "built; blocked with autoware_tensorrt_yolox (output layout deferral)"
-    },
-    {
-      "id": "test:yolox-gpu-tests",
-      "reason": "test_label 10/10, test_tensorrt_yolox_node 1/1, test_tensorrt_yolox_detector 2/3: the blank-image case fails from the output layout deferral; the two passing cases assert only coarse properties"
+      "reason": "built; the output-layout blocker is fixed (autoware_cuda 78e40fa), but the node itself was never run on ROCm; owed to a node run on an image"
     },
     {
       "id": "library:autoware_traffic_light_fine_detector",
-      "reason": "built (07ecd94); its tlr_car_ped_yolox_s models hit the same output layout deferral (autoware-tensorrt-common-migraphx-output-layout); test_utils 6/6"
+      "reason": "built; its tlr_car_ped_yolox_s b1/b6 models now match CPU ONNX Runtime through TrtCommon (autoware_cuda 78e40fa (its fix round 2 model check: tl_yolox_b1 rel 2.6e-6, yolox_splus_opt 1.7e-4, yolox_splus_ft 1.1e-4, tlr b1 9.8e-6, tlr b6 1.0e-5 vs CPU ONNX Runtime, fp32)); test_utils 6/6 is CPU only; owed to a node run checking detections on a real image"
     },
     {
       "id": "library:autoware_traffic_light_recognition",
-      "reason": "built; test_traffic_light_recognition_node passes on the GPU, but the fine detector stage it composes reads transposed outputs (output layout deferral)"
+      "reason": "built; test_traffic_light_recognition_node passes on the GPU (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10)); the composed fine detector models now match ONNX Runtime (autoware_cuda 78e40fa), but correct detections through the pipeline were never checked; owed to a node run on a real image"
     },
     {
       "id": "library:autoware_traffic_light_recognition_node",
@@ -1078,7 +1078,7 @@
     },
     {
       "id": "test:traffic_light_recognition_node",
-      "reason": "passes 1/1 on the GPU at 07ecd94, but the composed fine detector is affected by the output layout deferral, so the pass is not evidence of correct detections"
+      "reason": "passes 1/1 on the GPU at b2267776 (review 2026-12-10 (linux-gfx942, MI300X, fork moat-port b2267776, autoware_cuda 78e40fa, MIGraphX 2.19.0; notes.md, Review 2026-12-10)); asserts only that the node runs, so it is not evidence of correct detections"
     },
     {
       "id": "test:traffic_light_classifier-gpu-tests",
@@ -1090,19 +1090,19 @@
     },
     {
       "id": "library:autoware_camera_streampetr",
-      "reason": "stage 2 code done and built with HIP (07ecd94); image feature and position embedding models match CPU ONNX Runtime (rel 1.2e-6, 2.2e-6), but simplify_pts_head_memory.onnx (14 outputs) fails setup: deferral autoware-tensorrt-common-migraphx-many-outputs. Fix belongs in autoware_cuda"
+      "reason": "built with HIP; image feature and position embedding models match CPU ONNX Runtime (rel 1.2e-6, 2.2e-6). The many-outputs defect is fixed in autoware_cuda 78e40fa and simplify_pts_head_memory.onnx now sets up and runs through TrtCommon there (11 of 14 outputs match ONNX Runtime, 3 differ in TopK order of 2 of 1280 rows; probe sized the DOUBLE output at 8 bytes). The node still cannot bind the head: its output post_memory_timestamp is DOUBLE, autoware_tensorrt_common 78e40fa toDataType() has no DOUBLE case (getTensorDataType returns nullopt), so SubNetwork::set_bindings (network.hpp:93-97) fails and network.cpp:183-184 throws \"Failed to setup pts_head TRT bindings\"; the node also treats that buffer as float. Fix belongs in autoware_tensorrt_common (hand back DOUBLE outputs as float) or the model; not run, read from code and the model file (review 2026-12-10). On ROCm the node logs the stand-in NvInfer.h version (10.0.0) as \"nvinfer\" (node.cpp:148-150)"
     },
     {
       "id": "feature:streampetr-fp32-sigmoid-softmax",
-      "reason": "implemented (fp16_excluded_ops on MIGraphX, layer walk skipped) but not exercised: the head model cannot be set up (many-outputs deferral)"
+      "reason": "implemented (fp16_excluded_ops on MIGraphX, matches the same 12 Softmax and 8 Sigmoid nodes as upstream's layer walk; layer walk skipped) but not exercised in fp16: the node cannot bind the head (DOUBLE output, see library:autoware_camera_streampetr), and autoware_cuda's head check was fp32"
     },
     {
       "id": "library:autoware_lidar_frnet",
-      "reason": "stage 2 code done and built with HIP (07ecd94); frnet_ot128/qt128 fail MIGraphX 2.19 ONNX parsing (ScatterND update shape; autoware_cuda deferral autoware-frnet-construction-parse), so the node cannot run"
+      "reason": "built with HIP; frnet_ot128/qt128 fail MIGraphX 2.19 ONNX parsing (ScatterND update shape; autoware_cuda deferral autoware-frnet-construction-parse), so the node cannot run, and none of its HIP kernels (half 64-bit CAS max, hipCUB radix sort, thrust::cuda::par alias calls, __constant__ copies) has run on a GPU: frnet has no tests and the kernels were not driven by a harness. Once it parses, its inputs change shape every frame (points N, voxel_coors M), so each frame would compile a new program (see feature:migraphx-per-frame-input-shapes)"
     },
     {
       "id": "library:autoware_diffusion_planner_component",
-      "reason": "stage 2 code done and built (07ecd94); the v5.0 models fail MIGraphX 2.19 parsing (autoware_cuda deferrals autoware-diffusion-planner-construction-parse, -decoder-, -turn-indicator-); the encoder NetworkIO also hard-codes dims MIGraphX reports as -1"
+      "reason": "built; the v5.0 models fail MIGraphX 2.19 parsing (autoware_cuda deferrals autoware-diffusion-planner-construction-parse, -decoder-, -turn-indicator-; still failing at 78e40fa). Behind that, every model's input NetworkIO entries (to_dynamic_dims: hard numbers for dims 1..n the files leave symbolic; multi_step_inference.cpp:116-174, single_step_inference.cpp:112-144) and the encoder output entry would be refused by setup() on MIGraphX (reportedDims from the file, equality check), so the whole NetworkIO/profile set needs a HIP-side change, not one entry (inferred from code, review 2026-12-10)"
     },
     {
       "id": "feature:diffusion_planner-cuda-graph",
@@ -1131,6 +1131,10 @@
     {
       "id": "test:test_preprocess_kernel",
       "reason": "CenterPoint test_preprocess_kernel calls removed free functions (generateVoxels_random_launch and others, now PreprocessCuda members); stale since #7724, does not compile on any backend"
+    },
+    {
+      "id": "feature:migraphx-per-frame-input-shapes",
+      "reason": "autoware_tensorrt_common on MIGraphX compiles one program per distinct input shape at enqueueV3 and keeps every program for the object's life (78e40fa migraphx_common.cpp:523, 1366-1410; README l.91). lidar_transfusion binds its voxel count per frame (transfusion_trt.cpp:242-249, profile 5000/30000/60000), so a running node compiles on nearly every frame with an unbounded cache; frnet would too once it parses; calibration_status_classifier compiles once per camera resolution (opt 1860x2880). autoware_cuda's open item 1 hands this decision to autoware_universe (pad in the consumer, bucket shapes in TrtCommon, or record it); nothing decided yet (review 2026-12-10, question for Jeff)"
     }
   ],
   "removed_from_floor": [
