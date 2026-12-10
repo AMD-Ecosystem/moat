@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "review-passed",
+  "stage": "porting",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-08T22:06:13Z",
+  "updated_at": "2026-12-10T23:13:43Z",
   "head_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
   "depends_on": [],
   "waivers": {
@@ -27,7 +27,7 @@
       "failed_sha": null,
       "started_at": "2026-11-23T22:51:19Z",
       "completed_at": "2026-12-08T04:21:43Z",
-      "updated_at": "2026-12-08T21:19:50Z",
+      "updated_at": "2026-12-10T23:13:43Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -191,6 +191,16 @@
   "pr_opened_at": "2026-12-07T19:48:26Z",
   "pr_state": "open",
   "published_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
-  "fix": null,
-  "fix_merged_at": "2026-12-08T22:06:13Z"
+  "fix": {
+    "branch": "moat-fix-14",
+    "base_sha": "78e40fa3ece6b53766c659e8917ce5227d69dff6",
+    "review_pr": null,
+    "opened_at": "2026-12-10T23:13:34Z"
+  },
+  "fix_merged_at": "2026-12-08T22:06:13Z",
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-10T23:13:43Z",
+    "holder": "5f5fd92c50cb"
+  }
 }
