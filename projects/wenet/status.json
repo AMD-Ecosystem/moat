@@ -6,10 +6,10 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "python-torch",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-11-06T03:22:49Z",
-  "updated_at": "2026-12-10T22:45:39Z",
-  "head_sha": "4597f998a0070f3210498e0fb54165f7cdbe881b",
+  "updated_at": "2026-12-10T23:04:37Z",
+  "head_sha": "257dfb86f7d0d20722243c53b80008da65277148",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -27,7 +27,7 @@
       "failed_sha": null,
       "started_at": "2026-11-23T19:44:05Z",
       "completed_at": "2026-12-10T01:32:46Z",
-      "updated_at": "2026-12-10T22:45:39Z",
+      "updated_at": "2026-12-10T23:04:37Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -120,21 +120,17 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-10T01:21:28Z",
-    "at": "2026-12-10T01:22:17Z"
+    "since": "2026-12-10T22:45:39Z",
+    "at": "2026-12-10T23:04:37Z"
   },
   "reviewed_sha": "4597f998a0070f3210498e0fb54165f7cdbe881b",
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-10T22:45:39Z",
-    "holder": "0ead8578a175"
-  },
-  "fork_branch": "rocm",
+  "porting": null,
+  "fork_branch": "rocm-support",
   "fork_branch_ruling": {
-    "branch": "rocm",
-    "previous": null,
+    "branch": "rocm-support",
+    "previous": "rocm",
     "by": "jeffdaily",
-    "at": "2026-12-09T01:03:36Z",
-    "reason": "Jeff Daily's ruling of 2026-12-08: the ROCm PR comes from a clean branch rocm cut on modernize-torch (d6993c4) holding only the ROCm changes, without the ONNX/MIGraphX route; moat-port carries copies of the modernize commits and would duplicate the modernize PR."
+    "at": "2026-12-10T23:02:30Z",
+    "reason": "fresh branch from upstream main after #2829/#2817; ruled 2026-12-10"
   }
 }
