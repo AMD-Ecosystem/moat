@@ -87,9 +87,10 @@
       "component": null,
       "summary": "When upstream re-enables autoware_probabilistic_occupancy_grid_map's tests (disabled by #7724), the HIP branch needs two more changes before they build on ROCm: test/test_utils.cpp compiles with g++ and calls cudaMemcpyAsync/cudaMemcpyHostToDevice through cuda_pointcloud.hpp (not mapped outside HIP sources), and test_utils links CUDA_LIBRARIES, which FindCUDA leaves NOTFOUND on a machine without CUDA unless AUTOWARE_CUDA_USE_HIP=ON. Checked in a scratch copy with the block uncommented; costmap_unit_tests and fusion_policy_unit_tests then build. Not a break of the documented build today.",
       "refs": [
-        "projects/autoware_universe/notes.md#porter-round-5"
+        "projects/autoware_universe/notes.md#porter-round-5",
+        "projects/autoware_universe/notes.md: Porter: stage 1 rework (AUTOWARE_HIP), fork 47cbc73; test_utils.cpp builds and passes 20/20 on gfx942; closed as done by Jeff Daily 2026-12-09"
       ],
-      "status": "open",
+      "status": "done",
       "upstream_issue": null,
       "created_at": "2026-11-24T04:23:15Z",
       "decided": {
