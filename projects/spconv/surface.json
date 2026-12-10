@@ -324,6 +324,14 @@
     {
       "id": "descriptors:int8-simtdp4a",
       "note": "SimtDP4A int8-inference forward kernels, all six upstream dtype combinations; s8,s8,s8,s32,f16 restored in round 5 (08cf7be) with cumm 5d42823's HIP host f16-to-int8 conversion; test_all_algo_unit and test_all_algo_int8_f16_epilogue pass on gfx90a"
+    },
+    {
+      "id": "example:mnist",
+      "note": "mnist_sparse.py --fp16 (test_before_push.sh) on gfx942 at 527d875, cumm b16a5f9: 14 epochs, test accuracy 98.24% after epoch 1, 99.09% final, rc 0, 100.8 s wall (2026-12-10)"
+    },
+    {
+      "id": "bench:benchmark",
+      "note": "test/benchmark.py on gfx942 at 527d875: 913,903 voxels, f16 MaskImplicitGemm forward 77.64 ms, all 14 SubMConv3d layers on AmdMfma conv kernels (rocprofv3); docs/BENCHMARK.md bench_basic/bench_large f16 and f32 tables recorded in notes (2026-12-10)"
     }
   ],
   "scoped_out": [
@@ -346,16 +354,8 @@
   ],
   "owed": [
     {
-      "id": "example:mnist",
-      "reason": "not run on an AMD GPU yet (downloads MNIST); expected to need no source change"
-    },
-    {
       "id": "example:mnist-quant",
-      "reason": "not run on an AMD GPU yet (downloads MNIST, int8 QAT/PTQ flow); expected to need no source change"
-    },
-    {
-      "id": "bench:benchmark",
-      "reason": "test/benchmark.py not run yet (MFMA vs SIMT measured with a separate script in round 2); performance record owed"
+      "reason": "port defect, fails before training: `import spconv.pytorch.quantization` raises AssertionError on ROCm (cumm/conv/algospec/turing.py:132, access_per_vector != 0). LinearPerChannelWeight (spconv/pytorch/quantization/quantized/conv.py:422-451) lists Turing TensorOp int8 descriptors at class level, and cumm 62a777d's HIP branch of GemmAlgoParams.skipped() (cumm/gemm/main.py:101-102) builds every kernel to size its shared memory; upstream skipped() returns False without building. mnist_qat.py and mnist_ptq.py both stop at import (gfx942, 527d875, cumm b16a5f9, 2026-12-10); needs a cumm or spconv fix"
     }
   ],
   "removed_from_floor": []

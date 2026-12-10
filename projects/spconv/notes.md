@@ -2972,3 +2972,81 @@ From a clean `git clone --no-local` at 527d875 (`wb-lib`; `spconv/__version__.py
 ## Lesson for moat-porting: a fleet job's PATH decides whether the pre-push hook can run
 
 `commit-project` reports only "push of port/<name> failed after 3 attempts; left committed locally", and it pushes only when it has something new to commit, so the stranded commit waits for the next record change. Two causes on a fleet job whose own venv is first on PATH, both found by running the hook's gate command by hand (`MOAT_PUSH_REFS=... python3 -c "$(git show origin/main:utils/trunk.py)" run check.py --fast`): (1) `install_hooks.py` wrote the job venv's `python3` into `.git/hooks/pre-push` as the gate interpreter, and that venv has no `jsonschema` (the MOAT tools get it from the job's `pylib`); the hook's fallback `python3`/`python` resolve to the same venv, so it refuses before any gate. `PYTHONPATH=<job>/pylib` fixes that. (2) the `gh-guard` gate fails when `~/.local/bin` (the guard launcher) is not ahead of `/usr/bin` on PATH, which a hand-written job PATH easily drops. Keep `~/.local/bin` before the system directories in the job's environment. Seen 2026-12-10, spconv validation on gfx1100.
+## Owed surface at 527d875 (2026-12-10, linux-gfx942)
+
+Requested by Jeff Daily: close the three items `pr-ready spconv` reported as owed in `surface.json` (`example:mnist`, `example:mnist-quant`, `bench:benchmark`) on an MI300X (`gfx942:sramecc+:xnack-`, `HIP_VISIBLE_DEVICES=6` from the dispatcher), fork `moat-port` **527d875**, cumm `moat-port` **b16a5f9**, fresh GitHub clones with push URL `DISABLED` (`protect-fork spconv` run). No lock taken, no project state changed, nothing pushed to either fork, no fork file changed (`git -C projects/spconv/src status --porcelain --untracked-files=no` empty at the end; deps-cumm clean). Every GPU run under `ulimit -c 0` and `timeout`. **Result: `example:mnist` and `bench:benchmark` covered; `example:mnist-quant` stays owed on a port defect (cumm 62a777d, below).**
+
+### Environment
+
+- `df -h /` at start: **6.1 GB free** of 3.5 TB. The val3 job's (`mi300c-20261209-162033-val3-spconv-gfx942-prompt`, finished, `exit-0` = 0, pid not running) SDK trees alone are larger than that (`_rocm_sdk_devel` 7.5 GB, `_rocm_sdk_libraries` 4.4 GB), so a byte copy could not fit. Used **one `cp -al`** (hard links: a copy, not a move; the source tree is untouched and nothing in it is written in place) of the same site-packages set the 527d875 validation copied (`_rocm_sdk_core/devel/libraries`, `rocm_sdk*` and the 10.2.0 dist-infos, `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx942`, triton, functorch, torchgen, fsspec, pccm 0.4.16, ccimport 0.4.4, fire, termcolor, portalocker, lark 1.3.1). `zz-base-links.pth`, lark 0.12.0 and lark-stubs moved to the job's `moved-aside/` first; 31 console scripts rewritten for this venv; copied torch `__pycache__` removed. Free space later rose to 68 GB (another job's cleanup).
+- **`rocm-sdk version` 10.2.0, `rocm-sdk path --root` = `<venv>/lib/python3.11/site-packages/_rocm_sdk_devel`, `rocm-sdk test`: OK, 27 tests in 23.4 s.** torch `2.15.0+rocm10.2.0`, `torch.version.hip` 7.17.26434.
+- Added for the MNIST examples (they import torchvision): `torchvision 0.29.2+rocm10.2.0` and `amd-torchvision-device-gfx942 0.29.2+rocm10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`, `--no-deps`; a `torchvision.ops.nms` call on the GPU returned the expected order.
+- `<job>/env.sh` as at the 527d875 validation (ninja wrapper `-j48` = exported `MAX_JOBS`, `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx942`, job-local `AMD_COMGR_CACHE_DIR`, ROCm/CUDA variables and `PYTHONPATH` unset), plus `~/.local/bin` first on PATH.
+- Builds: `pip install --no-deps --no-build-isolation -e .` in deps-cumm (cumm-rocm102 0.8.2) and `projects/spconv/src` (spconv-rocm102 2.3.8), then `utils/timeit.sh spconv compile -- python -c "import cumm.core_cc; import spconv.core_cc"`: rc 0. spconv core_cc **346 `.cu.o`**, `--offload-arch=gfx942` only, 61,465,080 bytes (the first JIT run was stopped part way and the second resumed it, 4 remaining steps).
+- MNIST data: downloaded by torchvision's `datasets.MNIST(download=True)` to `<job>/run/data` (64 MB); the examples run from `<job>/run/mnist`, so their `../data` is that directory.
+- Environment trap, not a port defect: with `TMPDIR` inside the long job directory, the examples' DataLoader worker (`num_workers=1`) failed with `OSError: AF_UNIX path too long` (socket path over the 108-byte limit). Rerun with `TMPDIR=/tmp/spcv-s`.
+
+### example:mnist -- covered
+
+    cd <job>/run/mnist && timeout 5400 python -u <src>/example/mnist/mnist_sparse.py --fp16     # as test_before_push.sh runs it
+
+rc 0, **100.8 s wall** (about 13 s start-up, then about 5.8 s per epoch). Upstream defaults: 14 epochs, batch 64, Adadelta lr 1.0, StepLR gamma 0.7, seed 1, `torch.cuda.amp` autocast and GradScaler.
+
+| epoch | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| test accuracy (of 10000) | 9824 | 9867 | 9887 | 9890 | 9898 | 9908 | 9893 | 9904 | 9906 | 9907 | 9909 | 9909 | 9910 | 9909 |
+| test loss | 0.0542 | 0.0396 | 0.0328 | 0.0356 | 0.0329 | 0.0325 | 0.0332 | 0.0328 | 0.0320 | 0.0325 | 0.0326 | 0.0324 | 0.0322 | 0.0324 |
+
+Final **99.09%**. Warnings only: torch's `torch.cuda.amp` deprecation (example code), the non-tuple indexing deprecation (`spconv/pytorch/core.py:127`, upstream) and `dropout2d` on a 2-D input (example code).
+
+### example:mnist-quant -- still owed: port defect (cumm), fails before training
+
+    cd <job>/run/mnist && timeout 3600 python -u <src>/example/mnist/mnist_qat.py     # rc 1 after 16.3 s
+    cd <job>/run/mnist && timeout 3600 python -u <src>/example/mnist/mnist_ptq.py     # rc 1 after 16.2 s
+
+Both stop at their top-level `import spconv.pytorch.quantization` (no training, calibration or int8 kernel ran, so nothing about the int8 flow on ROCm is measured yet). `python -c "import spconv.pytorch.quantization"` alone fails the same way, as do `spconv.pytorch.quantization.quantized` and `.intrinsic.quantized`. The chain:
+
+    spconv/pytorch/quantization/__init__.py:15 -> backend_cfg.py:24 -> intrinsic/quantized/__init__.py:15 -> intrinsic/quantized/conv_relu.py:18
+    -> quantization/quantized/__init__.py:15 -> quantized/conv.py:391 (class LinearPerChannelWeight) -> conv.py:437 (CUMM_CONV_PARAMS = gen_conv_params(...))
+    -> cumm/conv/main.py:174 gen_gemm_params `if not p.skipped()` -> cumm/conv/main.py:114 -> cumm/gemm/main.py:102 `self.kernel_smem_size() > HIP_MAX_SMEM_PER_BLOCK`
+    -> cumm/conv/main.py:107/213 builds kernel.ConvKernel -> cumm/conv/algospec/turing.py:258 -> turing.py:132 `assert self.access_per_vector != 0`  AssertionError
+
+- **Classification: port defect, introduced on the cumm side by 62a777d** ("[ROCm] Leave out kernels over the 64 KiB HIP shared memory limit", in b16a5f9's history). On HIP builds `GemmAlgoParams.skipped()` (`cumm/gemm/main.py:101-102`) now builds every parameter set's kernel to measure its shared memory. `LinearPerChannelWeight.CUMM_CONV_PARAMS` (`spconv/pytorch/quantization/quantized/conv.py:422-451`, upstream code the port did not touch) lists two NVIDIA Turing `TensorOp((16, 8, 16))` int8 descriptors at class-definition time, the second with `access_per_vector=0`, and building that one asserts in the Turing input iterator. Upstream cumm's `skipped()` (mirror-v0.8 `cumm/gemm/main.py:93-98`) returns False without building a kernel, so CUDA cannot fail this way (source reading; no CUDA run). 62a777d's own message says "Every kernel in the current AMD and SIMT lists of the tests and of spconv fits" -- this list is neither, and no spconv test imports `spconv.pytorch.quantization`, which is why the suite never saw it.
+- Diagnostic (in memory only, nothing written): replacing `skipped()` for Volta/Turing/Ampere tensor-op parameter sets with upstream's body, before the import, makes `import spconv.pytorch.quantization` succeed. So this one check is the whole import failure; whether the QAT/PTQ flow then runs on ROCm (and which int8 kernels it would use; on HIP the int8 inference kernels are the SimtDP4A ones, and the Turing descriptors in `LinearPerChannelWeight` cannot be generated) is not measured.
+- Fix belongs to a porter round, not here (fork unchanged by request). Candidates: cumm's HIP branch returns True for a tensor-op algo HIP cannot generate (Volta/Turing/Ampere) without building it, or catches the build failure; or spconv gates `LinearPerChannelWeight`'s Turing list off on HIP. Either changes the fork, so it needs a new head and the usual review and revalidation.
+
+### bench:benchmark -- covered
+
+    cd <src>/test && timeout 1800 python -u benchmark.py          # rc 0, 31.5 s wall
+
+`waymo_data_large()`: 1,585,040 points, **913,903 voxels**, grid [80, 1600, 1600]; f16, `ConvAlgo.MaskImplicitGemm`, eval, forward only, 100 calls: **`spconv time 77.64` ms** (mean of calls 10-99, `tv.measure_duration`). The script prints that one number, no table.
+
+Tuner picks (`rocprofv3 --kernel-trace`, `ROCM_PATH` set to the SDK root for the profiler only; the last forward's 14 conv dispatches, in layer order; 12 distinct AmdMfma kernels were tried while tuning, 0 SIMT, 0 hipBLASLt):
+
+| layer (SubMConv3d, k3) | C -> K | kernel picked |
+|---|---|---|
+| 1 | 3 -> 64 | `AmdMfma_f16f16f16f32f32tnt_m64n64k32m32n32k32A0T161616_200_C301LLL_SK` (access_per_vector 0, unaligned C) |
+| 2 | 64 -> 64 | `AmdMfma_..._m128n64k32m64n32k32A1T161616_200_C301LLL_SK` |
+| 3-6 | 64 -> 96, 96 -> 96, 96 -> 128, 128 -> 128 | `AmdMfma_..._m64n128k32m32n64k32A1...` |
+| 7-10 | 128 -> 160, 160 -> 160, 160 -> 192, 192 -> 192 | `AmdMfma_..._m128n64k32m64n32k32A1...` |
+| 11-12 | 192 -> 224, 224 -> 224 | `AmdMfma_..._m64n128k32m32n64k32A1...` |
+| 13-14 | 224 -> 256, 256 -> 256 | `AmdMfma_..._m64n64k32m32n32k32A1...` |
+
+All tile K 32 (the WMMA tile-K-64 kernels are compiled but never offered on gfx942, as the selection tests assert).
+
+The documented table (`docs/BENCHMARK.md`, `python -m spconv.benchmark bench_basic|bench_large f16|f32`, run from `<job>/run/bench`; tf32 not run: it is NVIDIA's TF32 tensor-op mode). Milliseconds, upstream's means (forward calls 50-99, backward calls 25-49), train mode:
+
+| case | Native fwd | Native bwd | MaskImplicitGemm fwd | MaskImplicitGemm bwd | MaskSplitImplicitGemm fwd | MaskSplitImplicitGemm bwd |
+|---|---|---|---|---|---|---|
+| basic f16 (120k voxels) | 29.23 | 134.97 | 16.64 | 26.03 | 16.79 | 24.05 |
+| basic f32 | 21.77 | 67.67 | 27.19 | 61.27 | 24.91 | 51.86 |
+| large f16 (900k voxels) | 199.79 | 961.11 | 79.14 | 145.80 | 76.66 | 130.60 |
+| large f32 | 106.39 | 293.37 | 134.48 | 332.30 | 120.78 | 279.08 |
+
+All four rc 0 (73.1 s, 68.1 s, 369.6 s, 286.7 s wall). Kernel families under `rocprofv3` for bench_basic: **f16** 92,781 AmdMfma, 8,049 SIMT f16, 3,514 hipBLASLt dispatches (62 distinct GEMM/conv kernels incl. tuning). The implicit-GEMM modes ran AmdMfma conv kernels; the SIMT f16 dispatches are Native-mode GEMMs, mostly `Simt_f16..tnt_m64n64k8m32n32k8A1_200_S1` (3,957 dispatches, about 27 offsets x 146 forward calls, i.e. the C=3 first layer, which no MFMA GEMM takes); hipBLASLt is torch's own matmul in Native mode. **f32** is SIMT throughout (102,837 SIMT dispatches, plus 3,514 hipBLASLt), as designed (no f32 MFMA descriptors). Two readings from the table: Native f16 backward is 5.2x (basic) and 6.6x (large) slower than MaskImplicitGemm f16 backward and slower than Native f32 backward, consistent with the slow SIMT f16 kernels noted in porter round 2 (Native backward has shapes no MFMA GEMM takes); and f32 forward is faster with Native than with either implicit-GEMM mode on this GPU (21.77 vs 27.19/24.91 ms basic, 106.39 vs 134.48/120.78 ms large), while f32 MaskSplitImplicitGemm backward is the fastest f32 backward. Neither is a correctness finding; both are performance notes for later work.
+
+### Records
+
+- `surface.json`: `example:mnist` and `bench:benchmark` moved from `owed` to `covered` with the evidence above; `example:mnist-quant` stays in `owed` with the defect as its reason. `utils/surface.py check spconv`: "1 project(s) fully accounted for". (`surface.py` has only `generate` and `check`; the entries were edited as JSON and checked with it.)
+- `pr-ready spconv` after the change: blocked on the `windows` gate (no attempt yet) and on `surface-owed=example:mnist-quant`.
+- For Jeff: mnist-quant needs a porter round (cumm or spconv change, so a new head, review and revalidation on every platform) before it can be covered; the cumm defect lives in cumm's 62a777d and cumm's own record was not touched here.
