@@ -44,6 +44,24 @@
         "at": "2026-12-09T00:54:20Z",
         "note": "ruled defer by Jeff Daily, stated in his round-8 review order of 2026-12-09"
       }
+    },
+    {
+      "id": "cumm-mask-query-semicolon-a0-k64",
+      "kind": "other",
+      "component": null,
+      "summary": "cumm/gemm/mask.py:82 Mask::query lacks a semicolon in the >32-bit mask branch (upstream 8413a40, 2021; no CUDA kernel reaches it). It blocks spconv's access_per_vector=0 (A0) variants of the tile-K-64 AmdWmma conv tiles; fix proven in a scratch clone (A0 kernels build and pass on gfx1100/gfx1201). Revisit with the spconv A0 filter if gfx1250 measurements show tile-K-64 conv winning (it loses 0.43-0.74x on RDNA3/4).",
+      "refs": [
+        "projects/spconv/notes.md: Porter round 7; Review 2026-12-09 (linux-gfx1201) porter round 7"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-10T00:52:58Z",
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-10T00:53:00Z",
+        "note": "Decision 10 (a), 2026-12-09"
+      }
     }
   ]
 }
