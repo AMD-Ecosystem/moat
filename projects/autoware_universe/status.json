@@ -6,19 +6,15 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "reviewing",
+  "stage": "review-passed",
   "adopted_at": "2026-11-05T23:13:25Z",
-  "updated_at": "2026-12-10T19:11:58Z",
+  "updated_at": "2026-12-10T19:30:44Z",
   "head_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
   "depends_on": [
     "autoware_cuda",
     "cuda_blackboard"
   ],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-10T19:11:58Z",
-    "holder": "1a5b096cd8e5"
-  },
+  "porting": null,
   "waivers": {
     "windows": {
       "reason": "Autoware is a Linux-only ROS 2 (Humble/Jazzy) stack; no Windows build exists upstream. Approved 2026-11-11 with the full-scope ruling.",
@@ -57,7 +53,7 @@
       "failed_sha": "9574fe17a463fa3384bfa0aa0f715923deb9787f",
       "started_at": "2026-11-23T21:41:30Z",
       "completed_at": "2026-11-24T04:58:04Z",
-      "updated_at": "2026-12-10T19:11:58Z",
+      "updated_at": "2026-12-10T19:30:44Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -121,8 +117,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-10T18:45:42Z",
-    "at": "2026-12-10T19:07:24Z"
+    "since": "2026-12-10T19:11:58Z",
+    "at": "2026-12-10T19:30:44Z"
   },
-  "reviewed_sha": "fc79489cfa73487ee4a497ce6940e609f528910f"
+  "reviewed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e"
 }
