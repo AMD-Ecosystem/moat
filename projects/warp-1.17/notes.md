@@ -567,3 +567,55 @@ Option (a), as committed in `4c51188a`: `-mllvm -enable-dfa-jump-thread=false` f
 Coordinator, for jeff Daily: porting session 4's `2df21085` changes CUDA device code (the generic `warp_shuffle_xor`/`warp_shuffle_down` templates now copy with `memcpy`), so the fork's own CUDA build ran the affected tests on a GPU. Fresh fetch of `4c51188a` (clean tree, LFS smudge skipped), `python build_lib.py --cuda-path /usr/local/cuda-12.9 -j 16` ("Warp build succeeded"; CUDA 12.9, libmathdx on: `wp_is_mathdx_enabled()` = 1), `pip install -e .`, one Tesla V100-SXM2-32GB (sm_70), bounded `srun`, a fresh `WARP_CACHE_PATH` per file (`agent_space/cuda117/run.sh`).
 
 `python -m warp.tests -s autodetect -p <file>`: test_fabricarray 32 OK (the new struct tile sort and reduce cases included); test_tile_sort 4 OK; test_tile_reduce 70 OK; test_tile_struct 28 OK; test_bvh 33 OK; test_cluster_dim 18 OK (skipped=8; owed from the 1.16 review); all tile tests (`-p "test_tile*.py" --maxjobs 8`) 793 OK (skipped=1). No CUDA regression from `2df21085` or `4c51188a`.
+## Phase 3 check (linux-gfx950), 4c51188a
+
+2026-12-10, requested by jeff Daily: plan.md's Phase 3 proof also asks for gfx950; porting session 4 ran it on gfx942 at the same head. Not a porter round: orient run only to sync, no lock taken (`porting` stays null), no stage or platform change, nothing pushed to the fork. Host: mi355 fleet host, one AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, 288 GiB, `max_shared_memory_per_block` 163840), dispatcher pin `HIP_VISIBLE_DEVICES=1` kept, so every two-GPU case skips here. While the environment was being set up, `amd-smi process` showed another workload (not visible from this container) on all eight cards, about 241 GB each; it was gone by the time of the full suite (`USED_VRAM` 284 MB, `GFX_ACTIVITY` 0 %). Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <timeout> <python args>`, under `utils/timeit.sh warp-1.17 test`).
+
+**Verdict: Phase 3 holds on gfx950.** Every requested run passed, the full suite had no failures (not even the known intermittents), the four BVH kinds match through the runtime-kind query at every optimization level, and the four 64 KiB-budget skips (plus one silently skipped fragment shape) run and pass on the 160 KiB device. Nothing to rerun and nothing for the porter.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17, ROCm 10.1.0 linked in from the image as in session 1): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx950]==10.2.0" usd-core`, then `rocm-sdk init`. `python -m rocm_sdk version` 10.2.0; usd-core 26.11; numpy 1.26.4. Compiler `AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)`, the same as session 4's.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.17.0.amd0 https://github.com/AMD-Ecosystem/warp agent_space/warp117`, push URL `DISABLED`, detached at `4c51188a03b0d00807eeab74866da77d23167395`, `git lfs install --local --skip-repo`, `git lfs pull` (git-lfs 3.4.1), LFS `pre-push` removed. `git status --porcelain --untracked-files=no` empty after the build and at the end.
+- Build (`utils/timeit.sh warp-1.17 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 42 --no-rocm-rpath` -> "Warp build succeeded" ("Building for AMD GPU targets: gfx950"). Compiler output: 40 `-Wunused-value` warnings (`hipError_t` declared `nodiscard`, return value ignored), 20 in `warp.cu`, 16 in `apic.cu`, 4 in `cuBQL/builder/cuda.h`; nothing else.
+- Banner: `Warp 1.17.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17`, `"cuda:0" : "AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`; device arch 95.
+
+### Results (head `4c51188a`, one GPU)
+| run | result |
+|---|---|
+| `-s autodetect -p "test_tile*.py" --maxjobs 8` | Ran 798 tests in 134.7 s, OK (skipped=9), 0 error lines |
+| `-s autodetect --warp-debug -p "test_tile*.py" --maxjobs 8` | Ran 798 tests in 220.4 s, OK (skipped=9), 0 error lines |
+| geometry, 10 files, `-s autodetect -p <file>` (usd-core installed) | test_bvh 33, test_grouped_bvh 13, test_hash_grid 47, test_marching_cubes 16, test_mesh 16, test_mesh_query_aabb 28, test_mesh_query_point 9, test_mesh_query_ray 11, test_volume 59, test_volume_write 22: all OK, no skips, 0 error lines |
+| test_texture | 139, OK (skipped=9), 0 error lines |
+| test_array | 147, OK, 0 error lines |
+| test_fabricarray | 32, OK, 0 error lines; `test_fabricarray_struct_tile_sort_cuda_0` and `test_fabricarray_struct_tile_reduce_cuda_0` pass |
+| full default suite, `-s autodetect --maxjobs 16` | **Ran 8742 tests in 430.9 s, OK (skipped=140)**, 13 `Warp CUDA error` lines |
+
+Counts are lower than session 4's because this host shows one GPU (no `cuda_1` cases). The tile skips are all MathDx (8 "Warp was not built with MathDx support", 1 "MathDx is not enabled"); session 4's 8 budget skips on gfx942 (4 per GPU) are gone. The texture skips are the 9 interop/surface tests gated on hardware image support ("No suitable devices to run the test."), the same set as gfx942. In the array, BVH and mesh files, `test_array_runtime_zero_step_{cpu,cuda_0}`, `test_bvh_query_runtime_kind_{cpu,cuda_0}`, `test_bvh_query_erased_func_param_{cpu,cuda_0}` and `test_mesh_query_runtime_kind_{cpu,cuda_0}` pass.
+
+Full suite error lines, all from tests that expect the failure and passed: 7 x 906 (capture-dependency tests), 3 x 719 and 2 x 1 (`invalid argument` in `wp_cuda_launch_kernel`, the expected-failure launch tests), 1 x 2 (`out of memory in alloc_cache_alloc`, from `TestHipAllocCache.test_oom_failure_cuda_0`). Neither known intermittent appeared: no #16355 pool-off async copy failure and no radix sort bit-range failure, so there was nothing to rerun. Session 2's once-seen `test_array_runtime_zero_step_cuda_0` timeout did not happen again. Full-suite skips, by reason: the carried rulings and capability gates (21 conditional graph nodes plus 5 + 2 + 1 conditional/pause-resume variants, the "No suitable devices" image-support tests, 8 + 1 MathDx), the one-GPU gates (7 "Requires at least two CUDA devices", 3 "Multi-GPU not available", and the peer/mempool-access variants), and optional packages (JAX too old 10, Matplotlib 5, torch 2, rmm 1). None names a shared-memory budget.
+
+### 64 KiB-budget tile skips that run on gfx950
+Every `skip_if_shared_memory_exceeded` case runs and passes in both tile runs (release and `--warp-debug`):
+| test | needs (dynamic + `4 * block_dim + 1024`) | gfx942 | gfx950 |
+|---|---|---|---|
+| `TestTileView.test_tile_assign_2d_cuda_0` (block 32) | 66688 | skip | pass |
+| `TestTileLoadAssign.test_tile_assign_2d_cuda_0` (the same function) | 66688 | skip | pass |
+| `TestTileReduce.test_tile_reduce_axis_tier2_cuda_0` (block 64) | 66816 | skip | pass |
+| `TestTileSharedMemory.test_tile_shared_mem_large_cuda_0` (block 256) | 67584 | skip | pass |
+
+Also, `test_tile_matmul_fragment_shapes_float64` drops its largest shape (32, 64, 32) on a 64 KiB device without a skip (a `continue` when `shared_memory_fits` is false; 81920 dynamic bytes for the backward pass, session 2's A.7 table). On gfx950 the shape fits and runs at every block size (16, 32, 48, 64, 96); the test passed (30.0 s release). The other three dtypes fit on both devices.
+
+### Finding 2 probe: four BVH kinds through the runtime-kind query
+`agent_space/probes/bvh_kind.py` (new on this host; session 4's probe is container-local on the gfx942 host): it imports the test's kernels from `warp.tests.geometry.test_bvh`, builds `_runtime_kind_test_bvh` (100 random bounds, seed 123), and runs all four comparisons of `test_bvh_query_runtime_kind` without stopping at the first. Each comparison is static kernel against erased kernel, with missing and extra hits counted separately. It runs on the CPU and cuda:0 at the default level twice, and on cuda:0 at `wp.config.optimization_level` 0, 1, 2 and 3, one process per level (each recompiles; a first attempt that changed the level inside one process compiled once and is discarded).
+
+| kind | static | erased (CPU, cuda:0 default x2, cuda:0 O0-O3) |
+|---|---|---|
+| ray | 47 | 47, missing 0, extra 0 |
+| aabb | 78 | 78, missing 0, extra 0 |
+| capsule | 89 | 89, missing 0, extra 0 |
+| sphere | 75 | 75, missing 0, extra 0 |
+
+All MATCH. The counts are those of session 4's gfx942 probe. So with `4c51188a`'s `-mllvm -enable-dfa-jump-thread=false` the ray kind is correct on gfx950 at -O2/-O3 as well. Whether gfx950 would also miscompile without the option was not tested: that needs a scratch build with the option removed, which this check did not make.
+
+### Surface
+No entry moved here (this is a check, not a porter round). The gfx950 evidence above is for `feature:tile-composite-row`, `feature:bvh-mesh-hashgrid`, `feature:device-textures`, `runtime:device-compile-predicate` and the tile, texture and geometry test entries; wave32 (gfx1100) and the gfx90a hardware texture sampling are still owed.
