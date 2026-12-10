@@ -86,3 +86,9 @@
 {"kind":"phase","ts":"2026-12-10T01:50:14Z","phase":"test","seconds":9077.227,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300c-20261209-150130-sync8-jitllm-prompt/wt-full && ./mvnw -B clean install -Dtornadovm.sdk > /var/lib/jenkins/fleet/jobs/mi300c-20261209-150130-sync8-jitllm-prompt/logs/full-install.log 2>&1; timeout 21600 ./mvnw -B verify -Paccel-tests -Dtornadovm.sdk > /var/lib/jenkins/fleet/jobs/mi300c-20261209-150130-sync8-jitllm-prompt/logs/full-accel.log 2>&1; echo accel-exit $? >> /var/lib/jenkins/fleet/jobs/mi300c-20261209-150130-sync8-jitllm-prompt/logs/full-accel.log"}
 {"kind":"session","ts":"2026-12-10T02:04:46Z","epoch":1796868286.145907,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-10T02:18:03Z","epoch":1796869083.229924,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-10T18:43:38Z","epoch":1796928218.589452,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-10T18:48:30Z","phase":"compile","seconds":0.002,"exit":127,"cmd":"./mvnw -B -Dtornadovm.sdk clean install"}
+{"kind":"phase","ts":"2026-12-10T18:49:08Z","phase":"compile","seconds":30.946,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261210-104138-fix9-jitllm-prompt/moat/projects/jitllm/src && ./mvnw -B -Dtornadovm.sdk clean install"}
+{"kind":"phase","ts":"2026-12-10T18:53:13Z","phase":"test","seconds":231.831,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261210-104138-fix9-jitllm-prompt/moat/agent_space/runs.sh"}
+{"kind":"phase","ts":"2026-12-10T18:57:02Z","phase":"test","seconds":210.852,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261210-104138-fix9-jitllm-prompt/moat/agent_space/repeat.sh"}
+{"kind":"session","ts":"2026-12-10T19:01:52Z","epoch":1796929312.201244,"event":"end","platform":"linux-gfx942"}

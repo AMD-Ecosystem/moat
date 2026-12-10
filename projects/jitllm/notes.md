@@ -1752,3 +1752,52 @@ Nothing new. Items 1-7 stand.
 
 1. **The H100 figures in the same cell (Qwen3.5 Q4_0 0.058 / 0.063, Q8_0 0.062 / 0.055) also predate the merge, and CUDA takes the same changed scan.** They cannot be remeasured on an AMD host. Recommendation: in the fix round, label them in the cell as measured on the earlier upstream code (before the batched delta-rule scan change), unless an H100 session runs anyway for item 4 of the mi355 check list, in which case rerun GpuFp16KvQwen35Q4/Q8AccelTest there and put the new figures in.
 2. **`theBatchedDeltaRuleScanIsSharedForThe128WideState` (porter question 2).** Recommendation: as the porter proposes, leave the test as upstream has it and count it with the plan-shape test debt; the expectation fix is upstream's to make.
+
+## Porter round 9 (2026-12-10, linux-gfx942, MI300X): Review 2026-12-10 finding 1
+
+Requested by Jeff Daily: remeasure every Qwen3.5 figure in the second HIP row of `docs/architecture/kv-cache-support.md` at d82fef6c (defaults and packed decode off, single-token and batched, the tests and switches the earlier figures came from) and update the cell in one new docs commit; leave the H100 figures and the stale upstream test `theBatchedDeltaRuleScanIsSharedForThe128WideState` alone. No rebase, amend or force push. Fork `moat-port` d82fef6c -> **ec941bf8** (one commit). `pr-state` was `none`. Stage `changes-requested -> porting` took the lock.
+
+### Toolchain (rebuilt in this job's directory)
+
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`), `rocm-sdk init`; `hipconfig --version` 7.17.26434.
+- Copied (not moved) from the 2026-12-04 review3 job directory on this host: JDK Temurin 21.0.13.1+2, the private Maven repository, the TornadoVM v8.2.0 source tree (`da4cd10a`, clean). TornadoVM rebuilt from that source here: `make clean && TORNADO_CK_GPU_TARGETS=gfx942 make jdk21 BACKEND=opencl,hip` -> `tc/tvm/dist/tornadovm-8.2.0-hip-opencl-linux-amd64/tornadovm-8.2.0-hip-opencl`; `setvars.sh`, the `bin/{sdk,bin}` links and the `libtornado-ck.so` RUNPATH name this job's directory and venv only. AMD OpenCL through the `libOpenCL.so(.1) -> $ROCM_PATH/lib/opencl/libamdocl64.so.2` shim.
+- Fixtures hard-linked from the same job, sha256 matching the recorded ones: Qwen3.5-0.8B Q4_0 `444406dd...` and Q8_0 `0ad885ff...` (also under `qwen35/`), gemma-4-E2B-it Q4_0 `31d3a3c6...` and Q8_0 `605d3c26...`.
+- `tornado --devices`: 0:0 OpenCL gfx942, 1:0 HIP AMD Instinct MI300X, **192 GB each: the whole device (304 CUs), not the 24 GB / 38-CU partition rounds 6-8 ran on.** `HIP_VISIBLE_DEVICES=2` (dispatcher's), `GPU_DEVICE_ORDINAL=2`, `ulimit -c 0`, `timeout` around every GPU run.
+
+### Measurements at d82fef6c (FP16 vs FP32 cache, rel L2, bound 0.01 / cos 0.9999)
+
+Install: `./mvnw -B -Dtornadovm.sdk clean install` -> 1002 / 0 / 0 / **7**, BUILD SUCCESS (round 8: 6 skips; the extra one is `PrepackedProjectionFootprintTest`, a fixture this job did not link; fixture-absent skips also in ModelDescriptionTest 3, Qwen35WeightFootprintTest 2, plus ModelLoaderProviderBackendTest 1).
+
+Each run `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dtest=<class> -Dsurefire.failIfNoSpecifiedTests=false [switches]`:
+
+| class, switches | single-token | batched | result | cell before |
+|---|---|---|---|---|
+| Q4, defaults | 0.05209 | 0.05407 | 3 F | 0.052 / 0.063 |
+| Q8, defaults | 0.05318 | **0.05956** | 3 F | 0.053 / 0.054 |
+| Q4, `-Djitllm.qwen35.packedIntegerDot=false` | 4.698e-4 | 0.001024 | 3/0 | 4.7e-4 / 0.0011 |
+| Q8, `-Djitllm.qwen35.packedIntegerDot=false -Djitllm.q8_0.prepack=false` | 3.722e-4 | 0.02927 | 1 F (batched) | 3.7e-4 / 0.040 |
+| Q8, the same plus `-Djitllm.qwen35.tensorCores=false` | 3.722e-4 | 4.010e-4 (cos 0.99999993) | 3/0 | 4.2e-4 |
+
+Top-1 1.0 everywhere; PREFILL_DECODE equals SINGLE_TOKEN in every run. The two defaults and the Q8 packed-off run were repeated twice more: identical to every digit (deterministic).
+
+**Q8_0 batched at the defaults is 0.0596 here, not round 8's 0.0522: it depends on the device's compute-unit count.** `Qwen35BatchPrefillLayers.int8GemmSplits` picks the int8 prefill GEMMs' split of K from `TornadoDevices.target().computeUnits()` (`getDeviceMaxComputeUnits()`), so 304 CUs and 38 CUs sum in a different order. Confirmed with a scratch worktree (not committed, removed) where `TornadoDevices.describe` reads the count from a property: `-Dscratch.cu=38` gives batched **0.05221999**, round 8's 0.0522 on the 38-CU partition; `-Dscratch.cu=304` gives 0.05956, this run. Q4_0's batched figure does not change with the device (round 8's 0.0541 = this 0.05407). The packed-off Q8 case with 38 CUs reads 0.02985 against 0.02927 here, so its move from round 6's 0.0397 comes from the merge, not the device.
+
+### The commit (ec941bf8, `[ROCm]`, docs only)
+
+`[ROCm] Remeasure the Qwen3.5 figures in the HIP cache row` (57 characters; `[ROCm]` because the changed line is the HIP row, as d82fef6c). The cell now reads Qwen3.5 0.8B Q4_0 0.052 / 0.054 and Q8_0 0.053 / 0.060, with "(the Q8_0 batched figure follows the device's compute-unit count, which sets how the int8 prefill GEMMs split K: 0.052 on a 38-CU partition of the same GPU)"; packed decode off Q4_0 4.7e-4 / 0.0010, Q8_0 single-token 3.7e-4, Q8_0 batched "stays at 0.029 on the int8 prefill GEMMs", and with `tensorCores=false` "(4.0e-4)". H100 figures and every other entry unchanged. The Test Plan lists the install and the five runs literally; they ran at d82fef6c's tree, which differs from ec941bf8's only by this doc line.
+
+Gates: `utils/prose.py` clean on the message, `utils/jargon.py --port jitllm` clean, `moatlib.py audit-commits jitllm` OK, no trailers, `git status --porcelain` clean. `git -C projects/jitllm/src push origin moat-port`: d82fef6c..ec941bf8 (verified with `ls-remote`; a first `cd ...; git push origin` form was refused by the fleet guard because it resolved the remote from the wrong directory). `advance-head jitllm ec941bf8...`.
+
+Upstream `main` has moved to **d2ccb906** (2026-12-10 18:51 +0200): 46 commits past the merged 312cda1d, 131 files +13255/-449 (diagnostics, Spring AI, a Llama 3 RoPE-scaling fix touching `TransformerBatchPrefillKernels` and `LlamaFP16LayersBatchDecodeMMA`, chat templates). `git merge-tree` against ec941bf8: one conflict, `README.md`; pom, `jitllm`, development.md and GGUF.java merge automatically. Not synced this round (question below).
+
+### What the review must check
+
+- ec941bf8's cell against the table above: each figure rounded from this round's logs, measured numbers only, nothing else in the row changed (`git show ec941bf8 --word-diff`: five replacements).
+- The compute-unit explanation in the cell and the body: `int8GemmSplits` (`Qwen35BatchPrefillLayers.java` around 1062-1106) reads the device's compute units; the scratch 38/304 runs above reproduce both figures exactly. Whether the cell should carry that parenthesis at all is question 1.
+- The Test Plan: the five commands and the install, and the stated outcomes (defaults 3 F each, packed-off Q8 1 F batched, the other two 3/0).
+- The H100 figures and `theBatchedDeltaRuleScanIsSharedForThe128WideState` untouched, as Jeff asked.
+
+### Questions for Jeff
+
+1. **Keep the compute-unit parenthesis in the cell?** The Q8_0 default batched figure is 0.060 on the whole MI300X and 0.052 on a 38-CU partition of it, because the int8 GEMM split follows the CU count. Recommendation: keep it, because the next person to rerun the class on a partition (as rounds 6-8 did) would otherwise see a figure that contradicts the doc; it is one clause and measured on both configurations.
+2. **Upstream moved 46 commits past 312cda1d today (d2ccb906, one README conflict, a Llama 3 RoPE-scaling kernel change).** Recommendation: do not sync in this fix round; let the review of ec941bf8 proceed, and run one more sync round (merge, never rebase) just before the PR-preparation squash, since upstream is merging daily and any sync now would be stale again by then.
