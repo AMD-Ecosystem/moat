@@ -135,3 +135,54 @@ Stage stays `porting`, lock released (`port-lock warp-1.17 --release`) so the ne
 - Q1 and Q2 rulings from jeff, then Phase 1 (findings 3-5 above with A.1-A.7);
 - Phase 2;
 - Phase 3, including findings 1 and 2.
+
+## CUDA compile check (mi355), a4494aa9
+
+2026-12-10, requested by jeff Daily: Phase 0's "nvcc build and `cuda_pp.sh`" line, which the gfx942 porter could not run (no CUDA toolkit there). Method as warp-1.16's "Check on linux-gfx950". Not a porter round: orient run only to sync, no lock taken (the lock record stays as it is), no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `a4494aa9` builds with nvcc. Its CUDA path differs from pristine `release-1.17` only by the carried 1.16 port and, from the Phase 0 commits, by `__LINE__` values. Nothing here for the next porter round.
+
+### Clone
+`GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp117`. Fetched local `release-1.17` (`f4c57f26`), `release-1.16` (`d331b0a6`), `release/1.17.0.amd0` (`a4494aa9`) and `release/1.16.1.amd0` (`27b3dd28`). Push URL set to `DISABLED`. Detached at `a4494aa94ab680de712111c5786c7695e14ff5a2`, then `git lfs install --local --skip-repo` and `git lfs pull` (git-lfs 3.4.1), and LFS's `pre-push` removed. Integrity: `git status --porcelain --untracked-files=no` was empty after the build and at the end.
+
+### 1. nvcc build
+From the clone, under `utils/timeit.sh warp-1.17 compile`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 41 s. `warp.so` is 263,878,128 bytes and `warp-clang.so` 69,059,544 bytes. `warp-clang` used LLVM from packman. Gencodes: sm_52 through sm_90, sm_100, sm_120, plus compute_75 and compute_120 PTX. Diagnostics, the same kinds as every earlier warp check: 13 nvcc "offline compilation for architectures prior to '<compute/sm/lto>_75'" warnings, and 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import. Host `.cpp` units compile with `-Werror`, and nothing else was printed.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+I used warp-1.14's `cuda_pp.sh` (`notes-session20-scripts.md`; a `diff` against the notes copy is empty). It runs at sm_90, without libmathdx, and keeps the device (`.cpp1.ii`) and host (`.cpp4.ii`) units. I ran it at `release-1.17`, `afe26400`, `0f5d5d00`, `7a26a396`, `08353348`, `a4494aa9`, and on the 1.16 pair `release-1.16` / `27b3dd28`. At every revision all 14 `.cu` files preprocess (28 units) and 13 objects compile. `apic.cu` is included by `warp.cu`, as on 1.16. Build paths are normalized. The per-step comparison is `pp_cmp.sh` (warp-1.14).
+
+| step | result |
+|---|---|
+| `release-1.17` -> `afe26400` (`merge -s ours`) | 28 identical |
+| `afe26400` -> `0f5d5d00` (1.16 port merge) | 28 differ, see the carried-delta check below |
+| `0f5d5d00` -> `7a26a396` (A.4, `hip_compat.h`) | 28 identical |
+| `7a26a396` -> `08353348` (A.1) | 2 identical (`apic`), 26 line-only |
+| `08353348` -> `a4494aa9` (C.1) | 14 device units identical; the 14 host units differ in one line each, a `__LINE__` value |
+
+- **Carried-delta check.** For each of the 28 units I compared the sorted `diff` lines of `release-1.17` -> `0f5d5d00` with those of `release-1.16` -> `27b3dd28` (`delta_cmp.sh -L`; `__LINE__` values after `"tree/warp/native/<file>", ` are replaced with `L`, including the `unsigned(N)` form). **All 28 are the same.** So is `release-1.17` -> `a4494aa9` against the same 1.16 pair: 28 the same, 4,724 diff lines in total. The merge therefore gives the CUDA path exactly the 1.16 port's changes. Those were checked on 1.16 by this host's nvcc compile at `4b8b464d` and by the two-V100 GPU run at `27b3dd28`. Without the `__LINE__` normalization, 27 of 28 differ, only because 1.17's headers moved the line numbers.
+- **A.1 declaration** (`08353348`). The only CUDA-visible change is the removal of the two `#if !WP_ENABLE_HIP` / `#endif` lines around `cuFuncGetAttribute_f` in `cuda_util.h`. The declaration was already active under CUDA. The 26 line-only units differ only in `cuda_util.h` `check_cu`/`check_cuda` `__LINE__` values, all shifted by exactly 2 (182 occurrences). The `cuda_util.cpp` and `hip_compat.h` additions sit in HIP sections and reach no CUDA unit.
+- **C.1 predicate** (`a4494aa9`). Every device unit is identical, so the CUDA `__trap()` branch of `slice_assert_step_nonzero` is unchanged. In each host unit the only difference is `_wp_assert("slice step cannot be zero", "tree/warp/native/builtin.h", unsigned(2034))` -> `unsigned(2038)`, from the 4 inserted preprocessor lines. `pp_cmp.sh` reports these 14 as DIFF only because its line regex expects `, N)` and not `unsigned(N))`. `warp.o` has the same size (766,480 B) and the same `nm -S --defined-only` (names, sizes, types) at `0f5d5d00` and `a4494aa9`, and all 13 object sizes match between the two.
+- Not done: `cuobjdump -sass` (this CUDA 12.8 install has no `nvdisasm`, as recorded on 1.16).
+
+### Scripts
+`agent_space/scripts/cuda_pp.sh` and `pp_cmp.sh` are warp-1.14's, verbatim. New:
+
+`agent_space/scripts/delta_cmp.sh`:
+```
+#!/bin/bash
+# For each preprocessed unit, compare the sorted diff lines of A1 -> B1 with those of A2 -> B2
+# (build paths normalized; with -L also __LINE__ values). Usage: delta_cmp.sh [-L] <A1> <B1> <A2> <B2>
+L=0; [ "$1" = -L ] && { L=1; shift; }
+norm() { sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g' "$1" | if [ $L = 1 ]; then sed -E 's#("tree/warp/native/[a-z_]+\.(cu|h)", (unsigned\()?)[0-9]+#\1L#g'; else cat; fi; }
+d() { diff <(norm "$1") <(norm "$2") | grep '^[<>]' | sort; }
+for f in "$1"/*.i; do
+  b=$(basename "$f")
+  if cmp -s <(d "$1/$b" "$2/$b") <(d "$3/$b" "$4/$b"); then echo "SAME $b $(d "$1/$b" "$2/$b" | wc -l)"
+  else echo "DIFFERENT $b $(d "$1/$b" "$2/$b" | wc -l) vs $(d "$3/$b" "$4/$b" | wc -l)"; fi
+done
+```
+Phase 0's "nvcc build and `cuda_pp.sh`" at `a4494aa9`: done.
