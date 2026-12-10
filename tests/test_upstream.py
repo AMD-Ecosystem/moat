@@ -211,6 +211,11 @@ class ReleaseAssets(unittest.TestCase):
         self.assertEqual(upstream.approved_assets(
             f"`a.whl` `b.whl` {self.SHA}\n`c.whl` no hash"), {})
 
+    def test_parses_xz_archives(self):
+        self.assertEqual(upstream.approved_assets(
+            f"- `sdk-1.0-linux-x86_64.tar.xz`, sha256 `{self.SHA}`, built in a container."),
+            {"sdk-1.0-linux-x86_64.tar.xz": self.SHA})
+
     def blockers(self, d, pr):
         with mock.patch.object(moatlib, "release_line", return_value=True), \
                 mock.patch.object(moatlib, "_approving_review",

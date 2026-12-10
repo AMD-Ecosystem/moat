@@ -2302,7 +2302,7 @@ def _finish_one(name, d, apply):
 # same files go up in seconds from a fleet host; a local file is streamed to the
 # host first and checked there again before anything is uploaded.
 
-ASSET_SUFFIXES = (".whl", ".tar.gz", ".tgz", ".zip", ".conda")
+ASSET_SUFFIXES = (".whl", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".zip", ".conda")
 _SHA256 = re.compile(r"\b[0-9a-f]{64}\b")
 _ASSET_NAME = re.compile(r"`([^`/\\\s]+)`")
 REMOTE_PREFIX = "remote:"
