@@ -1,0 +1,50 @@
+{
+  "schema_version": 4,
+  "name": "warp-1.17",
+  "upstream_url": "https://github.com/NVIDIA/warp",
+  "fork_url": "https://github.com/AMD-Ecosystem/warp",
+  "fork_default_branch": "release-1.17",
+  "priority": 0.0,
+  "ext_type": "unknown",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-10T00:31:26Z",
+  "updated_at": "2026-12-10T00:32:12Z",
+  "head_sha": null,
+  "depends_on": [
+    "warp-1.16"
+  ],
+  "porting": null,
+  "waivers": {},
+  "platforms": {},
+  "delivery": {
+    "mode": "fork-release",
+    "by": "jeffdaily",
+    "at": "2026-12-10T00:32:02Z",
+    "tag_format": "v{version}-amd{rev}",
+    "reason": "jeff 2026-12-10: next Warp line is 1.17 (in order); release-line rulings of 2026-12-04 (tag v{version}-amd{rev}, no ROCm in source or tag) apply to every line"
+  },
+  "fork_branch": "release/1.17.0.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/1.17.0.amd0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-10T00:32:03Z",
+    "reason": "jeff 2026-12-10: next Warp line is 1.17 (in order); release-line rulings of 2026-12-04 (tag v{version}-amd{rev}, no ROCm in source or tag) apply to every line"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/warp",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-10T00:32:05Z",
+    "reason": "jeff 2026-12-10: next Warp line is 1.17 (in order); release-line rulings of 2026-12-04 (tag v{version}-amd{rev}, no ROCm in source or tag) apply to every line"
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/NVIDIA/warp/blob/f4c57f26f1e3936a89afd283e39fcabf6d548dc7/LICENSE.md",
+      "at": "2026-12-10T00:32:12Z"
+    }
+  ]
+}
