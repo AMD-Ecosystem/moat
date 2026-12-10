@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-10T20:42:12Z",
+  "updated_at": "2026-12-10T20:42:26Z",
   "head_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
   "depends_on": [],
   "waivers": {},
@@ -197,5 +197,15 @@
     "head_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
     "content_sha256": "5c88f842449314e90d0b4d0e04b75ccb09b9a1bcfc89482e3da571bd516edb2f",
     "review_pr": "https://github.com/AMD-Ecosystem/cuSZ/pull/1"
-  }
+  },
+  "release": {
+    "tag": "v0.19.1-amd0",
+    "sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
+    "review_pr": "https://github.com/AMD-Ecosystem/cuSZ/pull/1",
+    "approved_by": "jeffdaily",
+    "at": "2026-12-10T20:42:26Z",
+    "version": "0.19.1",
+    "rev": 0
+  },
+  "published_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7"
 }
