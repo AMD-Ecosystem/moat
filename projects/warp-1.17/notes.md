@@ -385,3 +385,30 @@ No entry moved. `feature:graph-capturable-sort`, `feature:radix-sort-bit-range`,
 Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 2 is done on gfx942 apart from the CUDA compile. Next:
 - the nvcc build and `cuda_pp.sh` at `64af4d11` on the mi355 host (native file above; `58b71c06` was checked by the coordinator in the meantime, no break);
 - Phase 3, including findings 1 and 2.
+
+## CUDA compile check (mi355), 64af4d11
+
+2026-12-10, requested by jeff Daily: Phase 0's "nvcc build and `cuda_pp.sh`" line again, for the Phase 2 head (porting session 3 changed `warp/native/sort.cu`; the gfx942 host has no CUDA toolkit). Method as warp-1.16's "Check on linux-gfx950" and the two checks above. Not a porter round: orient run only to sync, no lock taken (the lock record stays with linux-gfx942, which took it for the next round), no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `64af4d11` builds with nvcc. Against `58b71c06`, the CUDA path changes only by `__LINE__` values in the two `sort` units: the `#if WP_ENABLE_HIP` arm of `acquire_temp_buffer` reaches no CUDA unit and the `#else` arm is the unchanged `cached_side_alloc(size, mempool_supported, ...)` line. Nothing here for the next porter round.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp117`, push URL set to `DISABLED`, local `release-1.17` (`f4c57f26`) and `release/1.17.0.amd0` (`64af4d11`, the tip) fetched, detached at `64af4d11018531edecbf35539c29fb59334638c3` (`58b71c06` is an ancestor), `git lfs install --local --skip-repo`, `git lfs pull`, LFS `pre-push` removed. `git diff --stat 58b71c06 64af4d11`: `warp/native/sort.cu` +6, `warp/tests/cuda/test_hip_alloc_cache.py` +6/-4, matching session 3's list; no build file changed. Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the clone, under `utils/timeit.sh warp-1.17 compile`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 41 s. `warp.so` 263,878,128 bytes and `warp-clang.so` 69,059,544 bytes, the same as at `a4494aa9` and `58b71c06`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else. Host `.cpp` units compile with `-Werror`.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+warp-1.14's `cuda_pp.sh` (the copy in warp-1.14 `notes.md`) and `pp_cmp.sh` (`notes-session20-scripts.md`; `diff` against the notes copy empty), sm_90, no libmathdx, run on `58b71c06` and `64af4d11` from this clone. Both: all 14 `.cu` files preprocess (28 units) and 13 objects compile (`apic.cu` is included by `warp.cu`).
+
+- `pp_cmp.sh 58b71c06 64af4d11`: **26 IDENTICAL, 2 LINE-ONLY** (`sort.cpp1.i`, `sort.cpp4.i`), no DIFF.
+- In each `sort` unit, with build paths normalized: 5 lines removed and 5 added, each pair differing only in its `sort.cu` `__LINE__` value, all by +6: 220 -> 226, 356 -> 362, 594 -> 600, 633 -> 639, 689 -> 695. The values before the insertion point (113, 119, 122, 124; the guard starts at line 178) are unchanged. This is exactly the 6 lines the source diff adds (`#if WP_ENABLE_HIP`, two comment lines, the HIP call, `#else`, `#endif`). No other line changes, so the HIP call does not reach the CUDA unit and the CUDA call is unchanged.
+- Objects: all 13 have the same size at both revisions (`sort.o` 5,591,752 B, `warp.o` 766,448 B). `sort.o`'s `nm -S --defined-only` (size, type, name, 712 symbols) differs in one line only, the per-unit anonymous-namespace hash in `_ZN4cuda3std3__439_GLOBAL__N__<hash>_7_sort_cu_7aaddaa06ignoreE` (`e38efc1b` -> `2fa76aba`; nvcc derives it from the unit); with that hash masked it is identical.
+- Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
+### What this covers from the plan
+Phase 0's "nvcc build and `cuda_pp.sh`" at `64af4d11`: done. All native-file changes through Phase 2 are now nvcc-checked.

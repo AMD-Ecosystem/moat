@@ -68,3 +68,5 @@
 {"kind":"phase","ts":"2026-12-10T19:51:57Z","phase":"test","seconds":68.333,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_linear_solvers 1800 -m warp.tests -s autodetect -p test_linear_solvers.py"}
 {"kind":"phase","ts":"2026-12-10T19:51:59Z","phase":"test","seconds":1.848,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_core_library_binary 1800 -m warp.tests -s autodetect -p test_core_library_binary.py"}
 {"kind":"phase","ts":"2026-12-10T20:04:49Z","phase":"test","seconds":732.148,"exit":0,"cmd":"agent_space/run.sh gpu-p2 3900 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261210-113343-warp117-porter-p2-prompt/moat/agent_space/gpu-p2.xml"}
+{"kind":"phase","ts":"2026-12-10T20:13:29Z","phase":"compile","seconds":0.006,"exit":2,"cmd":"python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"phase","ts":"2026-12-10T20:14:15Z","phase":"compile","seconds":40.775,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261210-120832-warp117-nvcc3-prompt/moat/agent_space/warp117 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
