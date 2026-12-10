@@ -1855,18 +1855,18 @@ Recorded `completed` for linux-gfx942 at bc24d33.
 - **Windows (gate waived 2026-11-30)**: an MSVC CPU runtime build at bc24d33 would show the new openfst headers under MSVC. This is extra evidence, not a gate.
 - **2-GPU DDP, FSDP, DeepSpeed**: not run. Python is unchanged from d6993c4, where Porter round 9 ran them.
 
-## Draft upstream PR: ROCm (for Jeff to open from `AMD-Ecosystem/wenet:rocm` at bc24d33 into `wenet-e2e/wenet:main`, after the modernize PR; nothing posted, needs his approval of the exact text)
+## Draft upstream PR: ROCm (for Jeff to open from `AMD-Ecosystem/wenet:rocm` at 4597f99 into `wenet-e2e/wenet:main`, after the modernize PR #2829; nothing posted, needs his approval of the exact text; revised 2026-12-10 in Porter round 11)
 
 Title: `[ROCm] Document AMD GPU support and add LIBTORCH_PATH to the runtime` (68 characters)
 
 Body (`prose.py` and `jargon.py -` clean on it, and `jargon.py -` clean on the title):
 
-> This builds on #<modernize PR> and should be merged after it: it assumes the torchaudio 2.9+ and torch 2.10+ support from that PR, and its branch contains those commits. The diff of this PR on its own is the last three commits.
+> This builds on #2829 and should be merged after it: it assumes the torchaudio 2.9+ and torch 2.10+ support from that PR, and its branch contains those commits. The diff of this PR on its own is the last four commits.
 >
 > WeNet already runs on AMD GPUs with the ROCm builds of PyTorch, which keep the `cuda` device name, so `--device cuda`, `--gpu` and the `nccl` backend (RCCL) work unchanged. What is missing is the documentation, and a way to build the C++ runtime against a ROCm LibTorch.
 >
 > Changes:
-> - `runtime/libtorch` gets a `LIBTORCH_PATH` option: set it to a LibTorch directory (such as the `torch` directory of an installed PyTorch wheel) to build against it instead of downloading LibTorch 2.2.0. With it unset, the download route is unchanged. A bad path stops configure with an error, and unsetting it in the same build directory goes back to the download.
+> - `runtime/libtorch` gets a `LIBTORCH_PATH` option: set it to a LibTorch directory (such as the `torch` directory of an installed PyTorch wheel) to build against it instead of downloading LibTorch 2.2.0. With it unset, the download route is unchanged. A bad path stops configure with an error, and unsetting it in the same build directory goes back to the download. It works with LibTorch 2.14 as well as 2.15: 2.14's CMake package does not pass its C++20 requirement on to the targets that link torch (2.15's does), so when the LibTorch found is 2.14 or newer the option adds `cxx_std_20` to the `torch` target's interface, as 2.15 does itself.
 > - LibTorch 2.14 and newer require C++20 for the targets that link torch, and openfst 1.7.2.1's `memory.h`, `vector-fst.h` and `cache.h` use `std::allocator` members that C++20 removed. Those three headers are added to `runtime/core/patch/openfst`, which is copied over the downloaded openfst, with the members spelled in ways valid from C++11 to C++20. The default build compiles the same commands as before.
 > - Docs: an AMD GPU section in the README beside the Ascend NPU one (AMD's ROCm 10.2 wheels of torch 2.15.0 and torchaudio 2.11.1, and how to install the other requirements next to them), a note in `docs/python_package.md`, and the ROCm build of the C++ runtime in `runtime/libtorch/README.md` and `README_CN.md`. Those wheels' libraries find the ROCm libraries only when loaded from Python, so the runtime instructions put them on `LD_LIBRARY_PATH`.
 >
@@ -1876,7 +1876,9 @@ Body (`prose.py` and `jargon.py -` clean on it, and `jargon.py -` clean on the t
 > - `pytest test`: 79 passed, 1 skipped (`test_sox_set_buffer`), 1 failed (`test_init_model`, which fails the same way on every torch version and on CPU).
 > - Training on the GPU with `torch_ddp` on a small set built from the test wavs (320 steps, `speed_perturb` on): conformer fp32, conformer with `--use_amp`, u2++, and the conformer transducer with the default `rnnt_loss`; the loss falls in all four. `recognize.py` gives identical hypotheses on cuda and cpu in all four decoding modes for the conformer and the u2++ model.
 > - `runtime/libtorch` with `-DGPU=ON -DLIBTORCH_PATH=<the wheel's torch directory>`: builds; `utils_test`, `feature_pipeline_test` and `ctc_prefix_beam_search_test` pass (`post_processor_test` fails its two space-handling cases with the downloaded LibTorch as well). `decoder_main` on the GPU with TorchScript exports of those models gives the same transcripts as `recognize.py` with attention rescoring.
-> - Default CPU build of `runtime/libtorch` with and without the openfst headers: the same compile commands, warnings and test results.
+> - Default CPU build of `runtime/libtorch` with and without the openfst headers and the C++20 change: the same compile commands, warnings and test results.
+> - `runtime/libtorch` with `LIBTORCH_PATH` pointed at the CPU wheel of torch 2.14.1: builds, with the same unit test results.
+> - The same tests on an AMD Radeon Pro W7800 (gfx1100) with `device-gfx1100`: the same pytest counts, training, decoding and runtime results.
 >
 > These runtime builds pin WeTextProcessing to fd9026c through `FETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING`, because its current master no longer builds against openfst 1.7.2.1, with or without this PR.
 >
@@ -1884,10 +1886,11 @@ Body (`prose.py` and `jargon.py -` clean on it, and `jargon.py -` clean on the t
 
 Notes on the draft:
 - The quote marks only delimit the draft; the body is posted unquoted.
-- Every result is from the gfx942 validation of bc24d33 above. The CPU-build comparison is Porter round 10's (d6993c4 with and without the three headers, identical to f35b441's content).
-- Once gfx1100 validates, add an RX 7900 XTX line to Testing. The nvcc check is not something the body claims.
-- `#<modernize PR>` is the placeholder for the modernize PR's number.
-- Because the branch contains the modernize commits, GitHub shows 11 commits until the modernize PR merges.
+- The gfx942 results are from the validation of bc24d33 above, to be replaced by the gfx942 validation of 4597f99 (Porter round 11 and the validation after it). The CPU-build comparisons are Porter round 10's (d6993c4 with and without the three headers, identical to f35b441's content) and Porter round 11's (bc24d33 and 4597f99, and torch 2.14.1 before and after).
+- The W7800 line is the gfx1100 validation of bc24d33 (2026-12-09, `AMD Radeon Pro W7800 48GB`, gfx1100; 79 passed / 1 skipped / 1 failed, the four trainings, cuda = cpu in all 8 decode combinations, runtime build and unit tests, `decoder_main` = recognize.py rescoring). The card is a W7800, not an RX 7900 XTX. gfx1100 must revalidate at 4597f99 before the body is posted (owed, separate job). The nvcc check is not something the body claims.
+- #2829 is Jeff's modernize PR (https://github.com/wenet-e2e/wenet/pull/2829, from `modernize-torch`).
+- Because the branch contains the modernize commits, GitHub shows 12 commits until the modernize PR merges.
+- Squash list: f35b441's body says "LibTorch 2.10 and newer require C++20: their TorchConfig.cmake adds cxx_std_20 to every target that links torch". It must say 2.14 and newer require C++20, and that only 2.15's TorchConfig.cmake adds `cxx_std_20`; 2.14's sets a `CXX_STANDARD` that does not propagate, which 4597f99 handles for `LIBTORCH_PATH`. (Also its "fails in fst/memory.h, fst/vector-fst.h and fst/cache.h": the logged errors are in the first two only, Review 2026-12-09.)
 
 ## Validation 2026-12-09 (linux-gfx1100, validator): rocm branch bc24d33 (fleet job `rx7900-20261208-173514-val-wenet-bc24-gfx1100`)
 
@@ -1990,3 +1993,58 @@ Either way the squash list should change f35b441's claim to "2.14 and newer requ
 - `runtime/gpu/tensorrt/LayerNormPlugin/LayerNormPlugin.cu`: unchanged by the port (`git diff --stat d6993c4 bc24d33 -- runtime/gpu` is `runtime/gpu/README.md` only) and needs the TensorRT SDK (as on 2026-12-08). wenet has no other `.cu` file, so nvcc compiles no project source in any of these builds; it enters only through LibTorch's CUDA detection, which is identical at both trees.
 - Python import or pytest: the Python tree is unchanged from d6993c4 (2026-12-03 check).
 - Anything on a CUDA device: no NVIDIA GPU on this host.
+
+## Porter round 11 (2026-12-10, linux-gfx942 fleet job `mi300c-20261209-165521-port-wenet-cxx20`, MI300X, HIP_VISIBLE_DEVICES=7), Jeff Daily's ruling (a) on the finding of "CUDA compile check 2026-12-09"
+
+Ruling (a), from the job prompt: in the LibTorch find logic, when the Torch found through `LIBTORCH_PATH` is 2.14 or newer, add `cxx_std_20` to the `torch` target's INTERFACE compile features (what 2.15's TorchConfig does itself; a no-op on 2.15); the download route (LibTorch 2.2.0) must compile exactly the same commands. One new commit on bc24d33, no amend or rebase.
+
+No pin came with the job. `amd-smi process` showed a process only on GPU 5, and the other running jobs on the host had pinned GPUs 3 and 5, so every GPU command here ran with `HIP_VISIBLE_DEVICES=7`, under `ulimit -c 0`, one GPU process at a time.
+
+### Commit (AMD-Ecosystem/wenet `rocm`, plain push `bc24d33..4597f99`)
+
+| commit | title | what |
+|---|---|---|
+| 4597f99 | runtime: request C++20 for LibTorch 2.14 found through LIBTORCH_PATH | `runtime/core/cmake/libtorch.cmake` +6: inside the `LIBTORCH_PATH` branch, after the `Torch_FOUND` check, `if(Torch_VERSION VERSION_GREATER_EQUAL 2.14) target_compile_features(torch INTERFACE cxx_std_20) endif()` with a three-line comment |
+
+Title 68 characters, no `[ROCm]` (nothing ROCm-specific in the added lines; any vendor's LibTorch 2.14 needs it). Body: rationale, "Authored with Claude.", Test Plan with the commands below. `git diff --check` clean, `jargon.py --port wenet` clean, `prose.py` clean on the body. `git ls-remote` after the push: `rocm` 4597f99, `modernize-torch` d6993c4 and `moat-port` ce77a44 unchanged. `advance-head wenet 4597f99...` accepted; `classify bc24d33 4597f99`: `mixed`, not arch-independent, not inert (the selector hands the project to the reviewer).
+
+Why `Torch_VERSION` works: both wheels ship `share/cmake/Torch/TorchConfigVersion.cmake` (`PACKAGE_VERSION "2.14.1"` and `"2.15.0"`), so `find_package(Torch PATHS ...)` sets it. 2.14.1's `TorchConfig.cmake:156-159` sets `CXX_STANDARD 20` on the imported target with `set_target_properties`; 2.15.0's (ROCm wheel) lines 161-174 add `cxx_std_20` when `cxx_std_20` is in `CMAKE_CXX_COMPILE_FEATURES` and otherwise append `-std=c++20` to the interface options. The new line does not copy that fallback: CMake knows `cxx_std_20` from 3.12 (wenet needs 3.14), and a compiler without C++20 cannot build a 2.14 LibTorch consumer anyway.
+
+### Environment (job directory only)
+
+- `$FLEET_VENV`: fresh `/usr/bin/python3.11 -m venv` (Python 3.11.17; the image's venv moved to `<job>/venv-orig`), the top-level README AMD route run verbatim from the source root (`<job>/scripts/readme-route.sh`, `logs/readme-route.log`), then the runtime README's `pip install "rocm[devel]==10.2.0" --index-url https://stable.repo.amd.com/rocm/whl-next/`, then test-only `transformers==4.40.1 matplotlib jieba imageio-ffmpeg` and `cmake==3.31.6`. torch 2.15.0+rocm10.2.0, torchaudio 2.11.1+rocm10.2.0, triton 3.9.0+git0a6e13e6.rocm10.2.0, rocm-sdk-devel 10.2.0; HIP 7.17.26434, `cuda.is_available()` True, 1 device.
+- Harness trap, not a port issue: the job's environment had `PYTHONPATH=<job>/pylib` (the job's tooling library: typing_extensions, pyflakes, attrs, jsonschema ...), so pip counted those as installed and left them out of the venv; the first CMVN step then failed with `No module named 'typing_extensions'` once `PYTHONPATH` was set to the source tree. Re-running the README's install commands with `PYTHONPATH=` installed typing-extensions 4.16.0, pyflakes 2.2.0 and attrs 26.1.0 (`logs/readme-route-fix.log`); `pip check` then reports only whisper's `triton<3`, as designed.
+- torch 2.14.1 CPU: `"$FLEET_VENV/bin/python" -m pip install --target <job>/deps/torch2141 --index-url https://download.pytorch.org/whl/cpu torch==2.14.1` (rc 0, `torch-2.14.1+cpu`).
+- Toolchain: GNU c++ 13.3.0, CMake 3.31.6, GNU Make, `-j32` (the host has 192 physical cores and other jobs).
+- Trees: two worktrees of the fork clone, `<job>/wt/base` (bc24d33) and `<job>/wt/new` (bc24d33 plus the change, byte-identical to 4597f99's `libtorch.cmake`), each with WeTextProcessing fd9026c copied into `runtime/libtorch/fc_base/wetext-fd9026c` (deferral `wenet-wetextprocessing-floating-master`). Both `git status` show only that change and build output.
+
+Build command (`<job>/scripts/build.sh <tree> <dir> [options]`, wrapped in `timeit.sh wenet compile` for the `LIBTORCH_PATH` builds), unit tests from `runtime/libtorch` (`<job>/scripts/unit.sh`):
+```
+cmake -S runtime/libtorch -B build/<dir> -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DFETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING=$PWD/runtime/libtorch/fc_base/wetext-fd9026c [options]
+cmake --build build/<dir> -j32 -- VERBOSE=1
+cd runtime/libtorch && ../../build/<dir>/test/{utils_test,feature_pipeline_test,ctc_prefix_beam_search_test,post_processor_test}
+```
+
+### Results (logs `<job>/logs/{cfg,build}-{base,new}-{cpu,lp2141,rocm}.log`, `unit-*.log`)
+
+1. **Default CPU build, no options (downloads `libtorch-shared-with-deps-2.2.0%2Bcpu.zip`)**, base and new: configure and build rc 0 at both. With the tree path normalized: `compile_commands.json` 82 entries (82 `-std=c++17`, 17 also `-std=gnu++11`, none C++20) **identical**; the 128 compile, archive and link lines from the VERBOSE logs **identical**; the 29 `link.txt` lines **identical**; the 26 warning lines **identical**; `CMakeCache.txt` **identical**; 0 `error:` lines. Unit tests at both: `utils_test` 1/1, `feature_pipeline_test` 2/2, `ctc_prefix_beam_search_test` 1/1 pass; `post_processor_test` fails `ProcessSpacekMandarinEnglishTest` and `ProcessSpacekIndoEuropeanTest` (pre-existing).
+2. **`-DLIBTORCH_PATH=<job>/deps/torch2141/torch` (torch 2.14.1+cpu)**: configure rc 0 at both ("Found Torch: <job>/deps/torch2141/torch/lib/libtorch.so", no zip fetched).
+   - base (bc24d33): **build rc 2, 18 `error:` lines**, the first `torch/include/ATen/ATen.h:5:2: error: #error C++20 or later compatible compiler is required to use ATen.`, then `torch/csrc/api/include/torch/all.h:5:2: #error C++20 ...` and `c10/util/intrusive_ptr.h:775:27: 'strong_ordering' in namespace 'std' does not name a type`: the nvcc host's finding reproduced on a CPU 2.14.1.
+   - new: **build rc 0**, 0 errors. 82 compile commands; the 16 sources of the torch-linking targets carry `-std=gnu++20` (the same 16 files as in the ROCm 2.15 build); the warning lines are the same 26 as build 1. `decoder_main` resolves `libtorch.so libtorch_cpu.so libc10.so` from the wheel. Unit tests: 1/1, 2/2, 1/1 pass, `post_processor_test` the same 2 pre-existing failures.
+3. **`-DGPU=ON -DLIBTORCH_PATH=$(python -c 'import os, torch; print(os.path.dirname(torch.__file__))')` with the ROCm torch 2.15.0** and the runtime README's `LD_LIBRARY_PATH`: configure rc 0 at both ("Found ROCm installation via rocm-sdk at: <job>/venv/.../_rocm_sdk_devel", "Found Torch: <job>/venv/.../torch/lib/libtorch.so", no zip fetched), build rc 0 at both. Compile commands (82; 16 with `-std=gnu++20`) **identical**, link lines **identical**, the 26 warnings **identical**, `CMakeCache.txt` **identical**: the change is a no-op on 2.15, as ruled. `ldd decoder_main`: nothing missing at both. Unit tests at both: 1/1, 2/2, 1/1 pass, `post_processor_test` the same 2 pre-existing failures.
+
+### Draft upstream PR section revised (above, in place)
+
+`#<modernize PR>` is now #2829; "the last three commits" is four and "11 commits" is 12; the `LIBTORCH_PATH` bullet says it works with LibTorch 2.14 and why; Testing gains the torch 2.14.1 build and the W7800 (gfx1100) line from the gfx1100 validation of bc24d33, replacing the "RX 7900 XTX" note (the card is a Radeon Pro W7800 48GB); the notes say gfx1100 must revalidate at 4597f99 before the body is posted; the squash list carries the f35b441 correction (2.14, and only 2.15's TorchConfig adds `cxx_std_20`). `prose.py` and `jargon.py -` clean on the revised body.
+
+### Corrections for the final history (squash list), added this round
+
+- f35b441: "LibTorch 2.10 and newer require C++20: their TorchConfig.cmake adds cxx_std_20 to every target that links torch" must read: LibTorch 2.14 and newer require C++20; only 2.15's TorchConfig.cmake adds `cxx_std_20` (2.14's sets a non-propagating `CXX_STANDARD 20`, handled for `LIBTORCH_PATH` by 4597f99).
+- Porter round 10's "any LibTorch >= 2.14, CUDA too, through `LIBTORCH_PATH`" was wrong for 2.14.x at bc24d33 and is true from 4597f99 (shown here with the CPU 2.14.1 wheel; a CUDA 2.14.x is owed on the nvcc host).
+
+### What the next steps must run (delta bc24d33..4597f99)
+
+1. Reviewer: `pr-review` on `git diff bc24d33...4597f99` (this job, below).
+2. linux-gfx942 at 4597f99 (this job, after the review).
+3. **Owed, separate jobs**: linux-gfx1100 (wave32) revalidation at 4597f99 (the delta classifies `mixed`, so `carry-forward` does not accept it on its own); the nvcc host: the download route `-DGPU=ON` (cu118) at bc24d33 and 4597f99 compared, and `LIBTORCH_PATH` with torch 2.14.1+cu126 (now expected to build) and 2.15.0+cu132 (expected unchanged).
+4. Windows: gate waived; not needed.
