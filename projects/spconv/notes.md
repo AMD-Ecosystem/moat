@@ -2426,7 +2426,7 @@ The F1 fix was first committed alone with the message `lint` (Jeff's rule for a 
 
 ### Checks
 
-- `python3 utils/jargon.py --port spconv`: clean. `utils/prose.py` on the message: clean. `moatlib.py audit-commits spconv`: OK. `utils/check.py commits`: ok. Title 62 characters, `[ROCm]` (the file is a HIP-only test module), AI assistance disclosed in prose, no trailers, ASCII only.
+- `python3 utils/jargon.py --port spconv`: clean. `utils/prose.py` on the message: clean. `moatlib.py audit-commits spconv`: OK. `utils/check.py commits`: ok. Title 61 characters (corrected from 62 by the round-8 review), `[ROCm]` (the file is a HIP-only test module), AI assistance disclosed in prose, no trailers, ASCII only.
 - Integrity: `git -C projects/spconv/src status --porcelain --untracked-files=no` empty at 527d875.
 - Not run here: libspconv (no source, build or header change), other GPUs, Windows, any CUDA build.
 
@@ -2444,3 +2444,52 @@ Nothing new: no source, header, build or kernel-table change. The round-7 item s
 ### Questions for Jeff
 
 1. **A bare `lint` commit cannot pass the fork commit gate.** Your rule says a pure-formatting commit's message is `lint` and nothing else, but `commit_message_problems` (behind `audit-commits` and the pre-push `check.py commits`) requires an AI disclosure on every fork commit past the published tips, and a Test Plan unless the delta is inert. This round avoided the conflict by putting the whitespace fix in the same commit as the new test case (two local unpushed commits folded with `reset --soft`). Recommendation: on main, exempt from the disclosure and Test Plan checks a commit whose whole message is `lint` and whose diff is whitespace-only (`git diff -w` empty), so the next formatting-only fix can follow your rule; until then, porters combine formatting fixes with a real change.
+
+## Review 2026-12-10 (linux-gfx1201, fleet job, headless): porter round 8
+
+Requested by Jeff Daily: reviewer role for the round-8 delta `c77ee1c..527d875` (one commit, 527d875 "[ROCm] Test ShuffleAC row-major B tile K and fix test spacing") on AMD-Ecosystem/spconv `moat-port`, with cumm `moat-port` b16a5f9, the pr-review skill and an independent child agent fact-checking the delta. The round-7 review's conclusions stand; the delta touches none of them. Lock taken with `set-state spconv linux-gfx1201 reviewing --agent reviewer` (from `ported`). Host AMD Radeon RX 9070 XT (gfx1201, wave32), `HIP_VISIBLE_DEVICES=0` (dispatcher), `ulimit -c 0`, `timeout` on every GPU run. Nothing pushed to either fork (clone push URLs `DISABLED`; `ls-remote` `moat-port` = 527d875).
+
+**Verdict: review passed, no finding.** The round closes round-7 F1, the new case is meaningful, the message claims only what was measured, and the suite passes 38/38 here. One records-only slip was corrected in place: the porter's Checks line said the title is 62 characters; it is 61.
+
+### Environment
+
+- One `cp -a`, not a move, from `gfx1201-20261209-152852-port8-spconv-prompt` (finished, `exit-0` = 0, pid not running) into `$FLEET_VENV` site-packages: `_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*` with the 10.2.0 dist-infos (`rocm`, core, devel, libraries, `rocm_sdk_device_gfx1201`), `rocm_bootstrap`, torch 2.15.0+rocm10.2.0, `amd_torch_device_gfx1201` dist-info, torchgen, functorch, triton 3.9.0+rocm10.2.0, fsspec, pccm 0.4.16, ccimport 0.4.4, fire 0.7.1, termcolor 3.4.0, portalocker 4.4.2, lark 1.3.1; before it `zz-base-links.pth`, lark 0.12.0 and lark-stubs went to the job's `moved-aside/`. 31 console scripts written with shebangs pointed at this venv. **`rocm-sdk version` 10.2.0, `rocm-sdk test` OK, 27 tests in 13.7 s.** The cumm clone (`deps-cumm`, b16a5f9, push URLs `DISABLED`) copied the same way, its build output and `__pycache__` removed so it rebuilt here.
+- Fresh spconv clone at `moat-port` 527d875 (`projects/spconv/src`, `protect-fork spconv` run, local `master` for jargon); both installed with `$FLEET_VENV/bin/python -m pip install --no-deps --no-build-isolation -e .`. Baseline worktree `<job>/sp-base` at 26c948f, selected with `PYTHONPATH` (checked through `spconv.__file__`).
+- PATH = ninja `-j$MAX_JOBS` (12) wrapper, `$FLEET_VENV/bin`, system; `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx1201`, job-local `AMD_COMGR_CACHE_DIR` and `TMPDIR`; `ROCM_PATH`, `HIP_PATH`, `CXX`, `CC`, `CUDA_HOME`, `CUMM_CUDA_VERSION`, `LD_LIBRARY_PATH`, `PYTHONPATH` unset. MOAT tools through `MOAT_PYTHON` = a wrapper adding the job's `pylib` to the image's MOAT Python (`timeit.sh` refused the venv Python, which has no jsonschema).
+
+### Evidence at 527d875 (gfx1201, cumm b16a5f9)
+
+- **JIT build** (first `import cumm, spconv`): 530/530 ninja steps, rc 0. Baseline 26c948f: 520/520, rc 0.
+- **Selection tests**: `timeout 1200 python -m pytest -v -rs -p no:cacheprovider --rootdir <src> <src>/test/test_algo_selection.py` -> **20 passed** in 12.3 s, `[False-False-ShuffleStrideType.ShuffleAC]` among them.
+- **Full GPU suite** (through `timeit.sh spconv test`, empty comgr cache):
+
+      timeout 5400 python -m pytest -v -rs -p no:cacheprovider --durations=0 --rootdir <src> <src>/test/test_conv.py <src>/test/test_algo_selection.py <src>/test/test_all_algo.py <src>/test/test_point2voxel.py <src>/test/test_hash.py <src>/test/test_multi_impl.py <src>/test/test_external_matmul.py
+      38 passed, 11 warnings in 413.59s     (comgr cache 4 -> 881 entries)
+
+  No skips. Durations: runtime_compiled 180.2 s, float 82.6 s, native 51.6 s, multi_impl 30.8 s, spdeconv3d 17.3 s, spconv3d 14.3 s, unit 13.6 s, int8_f16_epilogue 10.1 s. Part of the run overlapped the baseline's CPU-only JIT build; no effect on the result.
+- **The new case fails on the 26c948f build**: 527d875's test file copied out to `<job>/agent/newtest`, `PYTHONPATH=<job>/sp-base`: **7 failed, 13 passed**, the four `test_f16_conv_matrix_tile_k` cases and all three `test_f16_gemm_matrix_tile_k` cases, `[False-False-ShuffleStrideType.ShuffleAC]` included (asserting at `:134`). That is the porter's result exactly.
+- **Non-HIP collection** (simulated: `spconv.constants.CUMM_HIP_BUILD` set False before pytest imports the module, `<job>/agent/nohip.py`): **20 skipped**, 0 errors, all with the module reason "selection by gfx target applies to ROCm builds on an AMD GPU". The c77ee1c CUDA 12.8 check measured 19 skipped on a real CUDA build. The delta adds no import or module-level code (`ShuffleStrideType` was already imported at line 9), so the real CUDA build collects 20 cases and skips them the same way. Not rerun with nvcc: the round changed no source, header, build file or kernel table.
+- **Checks**: `jargon.py --port spconv` clean; `prose.py` on the message clean; `audit-commits spconv` OK; `check.py commits` ok; title 61 characters; no non-ASCII in the message or the diff; no trailer. `git -C projects/spconv/src status --porcelain --untracked-files=no` empty after all runs.
+
+### What the review checked and found sound
+
+- **Scope.** `git diff --stat c77ee1c 527d875` is `test/test_algo_selection.py` only, +2 -1: one blank line removed before `def _matrix_tile_ks` (`:91`), one added before `def test_int8_inference_has_kernels` (`:137`), one parametrize entry (`:121`). 527d875's only parent is c77ee1c, so nothing at or below c77ee1c was rewritten. F1 is closed: every top-level definition now has two blank lines before it (child agent's script over the whole file, no E302/E303/E305; no line over 79 characters, no trailing whitespace).
+- **The new case selects a different kernel set.** `GEMM_CPP` (`spconv/algo.py:1082`) groups kernels by `(trans_a, trans_b, trans_c, dtypes, shuffle_type)` and `get_all_available` (`spconv/csrc/sparse/convops.py:651`) considers only the exact key, so `(False, False, ShuffleAC)` and `(False, True, ShuffleAC)` are disjoint candidate sets. cumm's `gen_shuffle_params_v2` (`cumm/gemm/main.py:152-176`) builds ShuffleAC with B row-major, ShuffleAC with B transposed and ShuffleAB for every tile, so "the third native kernel built for each tile K 64 tile" is accurate; the build tree holds `AmdWmma_f16f16f16f32f32ttt_m128n64k64...` and `..._ttt_m64n128k64..._S1`. `a [1000,64]`, `b [64,64]`, `c [1000,64]` is a valid row-major-B shape (M 1000, K 64, N 64). The MFMA shuffle list (`spconv/core.py:1351-1354`) has tile K 32 only, so the `{32}` expectation on MFMA holds.
+- **Test id** `False-False-ShuffleStrideType.ShuffleAC` is fixed and distinct from the other two ids; nothing GPU-dependent.
+- **Commit message.** Every statement matches the code and the measurements here (20 selection tests, 38 in the suite, the new case failing on a build without the tile-K-64 kernels). The combined commit instead of a bare `lint` commit is explained in the porter's section and changes nothing published.
+
+### Fact-check (child agent, independent, read-only, CPU only)
+
+Six claims given (scope and parentage, the blank-line fix, the distinct kernel set and its absence at 26c948f, the fixed test id, non-HIP collection by count, the commit message). All six confirmed, with no defect found in the delta. Scripts in `<job>/agent/child/`.
+
+### Carry-forward from the 26c948f validations
+
+Not applicable on any platform. The validated commit is 26c948f, and the delta `26c948f..527d875` includes round 7. The source classifier calls both `26c948f..527d875` and `c77ee1c..527d875` `mixed` (not arch-independent, not inert), so `source-class` is refused. `binary-equiv --host-checked` would be a false statement everywhere. Every ROCm build compiles both the MFMA and the WMMA tables (`SHUFFLE_AMD_PARAMS` and `IMPLGEMM_AMD_PARAMS` concatenate both, `spconv/core.py:1412-1415`), so round 7's 14 new kernels change the host-side kernel tables and dispatch on MFMA platforms too. And the 8 new selection cases have never run on an MFMA GPU. Real revalidation is owed at 527d875 by linux-gfx1100 and linux-gfx1201 (wave32; the new kernels run there), and by linux-gfx90a, linux-gfx942 and linux-gfx950 (wave64; host tables changed, and the `{32}` MFMA assertions are new). linux-gfx1250 stays blocked (hipBLASLt, ROCm 10.3). Recorded nothing.
+
+### Porter's question: reviewer's view
+
+1. **Bare `lint` commit and the commit gate.** The conflict is real: `audit-commits` and `check.py commits` require an AI disclosure on every fork commit past the published tips, and Jeff's rule gives a formatting-only commit the message `lint` with no body. The fold in this round was legitimate (two unpushed local commits, tree identical to the one tested). The porter's proposed exemption (message exactly `lint`, `git diff -w` empty) is narrow enough to be safe on the fork, and it is a trunk tooling change, not a spconv change.
+
+### Questions for Jeff
+
+1. **Exempt whitespace-only `lint` commits from the fork commit gate.** Recommendation: yes. On main, have `commit_message_problems` accept a commit whose whole message is `lint` and whose `git diff -w` against its parent is empty, with no disclosure or Test Plan required, because your rule and the gate currently contradict each other and the next porter will hit the same conflict.

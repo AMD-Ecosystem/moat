@@ -6,9 +6,9 @@
   "fork_default_branch": "master",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "reviewing",
+  "stage": "review-passed",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-09T23:59:18Z",
+  "updated_at": "2026-12-10T00:13:08Z",
   "head_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
   "depends_on": [
     "cumm",
@@ -131,7 +131,7 @@
       "failed_sha": null,
       "started_at": "2026-12-09T23:30:12Z",
       "completed_at": "2026-12-09T07:35:32Z",
-      "updated_at": "2026-12-09T23:59:18Z",
+      "updated_at": "2026-12-10T00:13:08Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -195,13 +195,9 @@
   },
   "porting_released": {
     "arch": "linux-gfx1201",
-    "since": "2026-12-09T23:30:12Z",
-    "at": "2026-12-09T23:56:14Z"
-  },
-  "reviewed_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
-  "porting": {
-    "arch": "linux-gfx1201",
     "since": "2026-12-09T23:59:18Z",
-    "holder": "5a29b552ea43"
-  }
+    "at": "2026-12-10T00:13:08Z"
+  },
+  "reviewed_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+  "porting": null
 }
