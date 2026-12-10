@@ -2155,6 +2155,8 @@ No `FETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING` or any other pin in any build of t
 
 - **The README's whisper workaround is gone** (in c89fa8c, explained above). It was needed only for whisper 20231117.
 - **New pytest failure, upstream's:** `test_whisper.py::test_model[base-librispeech]` misses atol 8e-3 by 0.0003 on 1 of 768000 elements with openai-whisper 20250625 (upstream #2830), on the CPU, and passes with 20231117. The draft PR body states it as such. Whether it fails on a CPU or CUDA torch is owed (nvcc host); if it does, it may be worth a separate upstream issue or tolerance fix, your call.
+- **Deferrals that upstream main may now resolve** (closing or marking one is yours, not changed here): `wenet-wetextprocessing-floating-master` (#2817 pins WeTextProcessing `v1.2.0`; the runtime builds with no pin, shown above), and `wenet-torchaudio-29-removed-apis`, `wenet-processgroup-options-removed`, `wenet-deepspeed-0172-autocast` (the subjects of #2829, merged as 0c75583). `therock-torch-wheel-runpath-ci-paths` (TheRock#10078) is still present in torch 2.15.0+rocm10.2.0.
+- **surface.json** still has entries whose `where` is `runtime/core/patch/openfst/src/...`, which #2817 deleted upstream. `surface.py check wenet` is clean; the entries are stale inventory, left for a planner pass.
 - **Host disk full:** `/` had 14 GB free (100 %). This round worked from `/dev/shm`; other jobs on this host may fail on disk. Old fleet job directories hold most of it (the two earlier wenet jobs alone hold 38 GB and 26 GB).
 
 ### What the next steps must run (delta 4597f99..257dfb8; the PR base is upstream main 180caeef)
