@@ -2069,3 +2069,7 @@ The draft was checked against the reproducer runs above. The OS line is the cont
 2. The stage-1 preprocessor node's `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)` (`cuda_pointcloud_preprocessor_node.cpp:142`): skip it on HIP in the same way in this fork, or leave it, since it runs before the node creates any stream in its own process? Recommendation: skip it on HIP in the next autoware_universe porter round, because a shared component container would hit this hang.
 3. File the ROCm issue above on ROCm/rocm-systems (labels `bug`, `project: clr`) with the reproducer. Recommendation: yes, as drafted.
 4. Deferrals: rule `hip-legacy-stream-wait-node-hang` (autoware_universe) and `hip-async-handler-failure-hipfree-hang` (autoware_cuda) as the same ROCm bug, amend the first one's summary (the legacy-stream wait is not the cause), and record the issue URL on both once filed. Recommendation: yes.
+
+## Ruling 2026-12-10: reading of "each file includes" (Jeff Daily)
+
+The 2026-12-02 ruling's item 2 is read as: every file that had a CUDA include upstream includes its package's compat header directly; files that reach CUDA names only through their own package header (as upstream does) get the compat header the same way. No direct include is added where upstream relied on a transitive one. (Joint review question 2, option a.)
