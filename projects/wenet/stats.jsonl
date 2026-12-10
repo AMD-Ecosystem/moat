@@ -286,3 +286,12 @@
 {"kind":"phase","ts":"2026-12-10T23:16:21Z","phase":"test","seconds":20.211,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261210-144329-port-wenet-main/h/decode.sh /var/lib/jenkins/fleet/jobs/mi300c-20261210-144329-port-wenet-main/moat/agent_space/wt-wenet/projects/wenet/src /var/lib/jenkins/fleet/jobs/mi300c-20261210-144329-port-wenet-main/shm/work/toy /var/lib/jenkins/fleet/jobs/mi300c-20261210-144329-port-wenet-main/shm/work/exp-val-u2pp-fp32"}
 {"kind":"phase","ts":"2026-12-10T23:17:18Z","phase":"test","seconds":48.294,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261210-144329-port-wenet-main/h/rt-gpu.sh /var/lib/jenkins/fleet/jobs/mi300c-20261210-144329-port-wenet-main/shm/trees/val/build/val val"}
 {"kind":"session","ts":"2026-12-10T23:18:07Z","epoch":1796944687.358233,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-10T23:29:28Z","epoch":1796945368.945024,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-10T23:32:38Z","phase":"misc","seconds":176.459,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261210-152330-val-wenet-257d/moat/agent_space/job/readme-route.sh"}
+{"kind":"phase","ts":"2026-12-10T23:34:34Z","phase":"test","seconds":77.414,"exit":1,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261210-152330-val-wenet-257d/moat/agent_space/job/pytest.sh"}
+{"kind":"phase","ts":"2026-12-10T23:36:04Z","phase":"test","seconds":41.766,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261210-152330-val-wenet-257d/moat/agent_space/job/val-set.sh"}
+{"kind":"phase","ts":"2026-12-10T23:39:19Z","phase":"compile","seconds":226.343,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261210-152330-val-wenet-257d/moat/agent_space/job/build-rt.sh"}
+{"kind":"phase","ts":"2026-12-10T23:45:34Z","phase":"test","seconds":363.684,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261210-152330-val-wenet-257d/moat/agent_space/job/val-set.sh"}
+{"kind":"phase","ts":"2026-12-10T23:45:54Z","phase":"test","seconds":0.964,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261210-152330-val-wenet-257d/moat/agent_space/job/unit.sh"}
+{"kind":"phase","ts":"2026-12-10T23:46:34Z","phase":"test","seconds":39.418,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261210-152330-val-wenet-257d/moat/agent_space/job/rt-gpu.sh"}
+{"kind":"session","ts":"2026-12-10T23:47:49Z","epoch":1796946469.029552,"event":"end","platform":"linux-gfx1100"}
