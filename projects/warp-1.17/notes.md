@@ -283,3 +283,47 @@ Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 1 
 - the nvcc build and `cuda_pp.sh` at `58b71c06` on the mi355 host (native files above);
 - Phase 2: B.1's synchronous side allocation on HIP (the cache-off 900 above), `sparse.cu`, `sort.cpp` TLS;
 - Phase 3, including findings 1 and 2.
+## CUDA compile check (mi355), 58b71c06
+
+2026-12-10, requested by jeff Daily: Phase 0's "nvcc build and `cuda_pp.sh`" line again, for the Phase 1 head (porting session 2 changed `warp.h`, `warp.cpp` and `warp.cu`; the gfx942 host has no CUDA toolkit). Method as warp-1.16's "Check on linux-gfx950" and the a4494aa9 check above. Not a porter round: orient run only to sync, no lock taken (the lock record stays with linux-gfx942), no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `58b71c06` builds with nvcc. Against `a4494aa9`, the CUDA path changes only by the two new `wp_hip_compile_program` parameters (`int num_include_dirs, const char** include_dirs`) in the `warp.h` declaration and the non-HIP stub in `warp.cu`, plus the `__LINE__` values those added lines shift. Nothing here for the next porter round.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp117`, push URL set to `DISABLED`, local `release-1.17` (`f4c57f26`) and `release/1.17.0.amd0` (`58b71c06`, the tip) fetched, detached at `58b71c06e3c48367dabd866d1b7272f4c08a45e7` (`a4494aa9` is an ancestor), `git lfs install --local --skip-repo`, `git lfs pull` (git-lfs 3.4.1), LFS `pre-push` removed. `git diff --stat a4494aa9 58b71c06 -- warp/native build_lib.py warp/_src/build_dll.py`: `warp.cpp` +2, `warp.cu` +6, `warp.h` +2, matching session 2's list. Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the clone, under `utils/timeit.sh warp-1.17 compile`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 41 s. `warp.so` 263,878,128 bytes and `warp-clang.so` 69,059,544 bytes, both the same as at `a4494aa9`. Gencodes as before: sm_52 through sm_90, sm_100, sm_120, plus compute_75 and compute_120 PTX. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else. Host `.cpp` units, including the changed `warp.cpp`, compile with `-Werror`.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+warp-1.14's `cuda_pp.sh` (the copy in warp-1.14 `notes.md`; `diff` against it empty) and `pp_cmp.sh` (`notes-session20-scripts.md`; `diff` empty), sm_90, no libmathdx, run on `a4494aa9` and `58b71c06` from this clone. Both: all 14 `.cu` files preprocess (28 units) and 13 objects compile (`apic.cu` is included by `warp.cu`).
+
+- `pp_cmp.sh a4494aa9 58b71c06`: 2 IDENTICAL (`apic`), 26 DIFF. The 26 are every unit that includes `warp.h`, which carries the declaration.
+- With build paths and `__LINE__` values normalized (`sig_check.sh` below, the same `L` substitution as `delta_cmp.sh -L`): no unit removes a line. 24 units add exactly 2 lines, `int num_include_dirs,` and `const char** include_dirs,` in the `warp.h` declaration. `warp.cpp1.i` and `warp.cpp4.i` add exactly 4 lines, those two in the declaration and the same two in the non-HIP `wp_hip_compile_program` stub at the end of `warp.cu`. No other line is added anywhere. The HIP definition and its `-I` loop reach no CUDA unit.
+- `__LINE__` values in the `warp` units, without normalization (35 changed lines in each): of the 379 `warp.cu` values, 342 are unchanged (all up to line 5172, before the HIP definition at 5226), 7 move by +4 (5571 to 5726: the NVRTC compile path between the HIP definition, which gained 4 lines, and the stub) and 30 by +6 (from 6083, after the stub's 2 lines). This matches the source diff exactly.
+- Objects: all 13 have the same size at both revisions (`warp.o` 766,640 B), and `warp.o`'s `nm -S --defined-only` (size, type, name) is identical; `wp_hip_compile_program` stays a 0x31-byte `T` symbol. (The a4494aa9 check above recorded 766,480 B for `warp.o`. That check built in another job directory with a different path length, and these objects embed source paths.)
+- Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
+### Scripts
+`cuda_pp.sh` and `pp_cmp.sh` are warp-1.14's, verbatim. New, `agent_space/scripts/sig_check.sh`:
+```
+#!/bin/bash
+# Per preprocessed unit: diff A -> B with build paths and __LINE__ values normalized; print the
+# counts of removed lines, added lines, and added lines other than the two new wp_hip_compile_program
+# parameters. Usage: sig_check.sh <dirA> <dirB>
+norm() { sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g; s#("tree/warp/native/[a-z_]+\.(cu|h)", (unsigned\()?)[0-9]+#\1L#g' "$1"; }
+for f in "$1"/*.i; do
+  b=$(basename "$f")
+  d=$(diff <(norm "$f") <(norm "$2/$b") | grep '^[<>]')
+  rm=$(grep -c '^<' <<<"$d"); add=$(grep -c '^>' <<<"$d")
+  other=$(grep '^>' <<<"$d" | grep -vcE '^>     (int num_include_dirs,|const char\*\* include_dirs,)$')
+  echo "$b removed=$rm added=$add other=$other"
+done
+```
+Output: `apic.cpp{1,4}.i removed=0 added=0 other=0`, `warp.cpp{1,4}.i removed=0 added=4 other=0`, the other 24 `removed=0 added=2 other=0`.
+
+Phase 1's nvcc build and `cuda_pp.sh` at `58b71c06`: done.
