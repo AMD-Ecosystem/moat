@@ -1647,3 +1647,72 @@ Our changes, https://github.com/AMD-Ecosystem/jitllm/compare/f33cd888...d82fef6c
 
 1. **The Qwen3.5 figures in the HIP cache row are pre-merge.** The merge moved the batched values (Q4_0 0.063 -> 0.054, Q8_0 0.054 -> 0.052 at the defaults); the single-token values are unchanged, and the packed-decode-off batched figures (Q4_0 0.0011, Q8_0 0.040 and 4.2e-4) were not remeasured. Recommendation: one more docs commit in the review's fix round that remeasures the Qwen3.5 rows at d82fef6c (defaults, `-Djitllm.qwen35.packedIntegerDot=false` with prepack off, then with `tensorCores=false`) and puts those figures in the cell, measured numbers only.
 2. **`theBatchedDeltaRuleScanIsSharedForThe128WideState` is stale upstream since 22e97c78.** Recommendation: leave the test as upstream has it and count it with the plan-shape test debt, as the other upstream test-debt failures are counted, rather than editing a shared test in the port. The one-line fix (`VALUE_HEADS * stateSize / 4 * 32`) is upstream's to make.
+
+## CUDA no-regression check at d82fef6c (2026-12-09, linux-gfx950, no NVIDIA GPU)
+
+Requested by Jeff Daily: show that the CUDA path still builds, and that its generated kernels still compile, after porter round 8 merged upstream 312cda1d. Fork head `d82fef6c` against unported upstream `312cda1d`, on a host with the CUDA toolkit (nvcc, NVRTC) but no NVIDIA GPU. Read-only on state: no lock taken, no stage change, nothing pushed to the fork. A reviewer job on linux-gfx942 held the lock for the same head meanwhile. Nothing that needs an NVIDIA GPU was run: **GPU execution is cuda-not-validated.** (Upstream `main` has since moved to 287a35d4; this check uses 312cda1d, the commit the merge took.)
+
+**Result: no CUDA regression.** Both routes give d82fef6c = 312cda1d plus the port's 15 tests, with every upstream test's outcome unchanged. The CUDA C that TornadoVM generates is byte-identical at the two heads for every kernel except the five that round 3 changed. Those five differ from upstream exactly as they did on 2026-12-04. All 633 emitted kernels compile with NVRTC 12.8 for sm_80, compute_80, sm_90 and compute_90, at both heads.
+
+### Toolchain (job directory; the 2026-12-09 check's procedure and scripts, copied and re-verified)
+
+- CUDA toolkit 12.8 (`nvcc` V12.8.93), NVRTC `libnvrtc.so.12.8.93`. No `libcuda` on the host.
+- JDK Temurin 21.0.13.1+2, private Maven repository and `MAVEN_USER_HOME` copied from the 2026-12-09 check's job, one repository copy per worktree. Project `./mvnw` (Maven 3.9.6). Job venv Python first on PATH, `ulimit -c 0`.
+- TornadoVM v8.2.0 `da4cd10a`, the source tree copied and rebuilt here with `make jdk21 BACKEND=cuda` (16 s), so the dist and `tornado-argfile` name this job. `share/java/tornado` holds 28 `tc-*`/`tornado-*` jars (no HIP or OpenCL driver). `tornado --devices` stops at "CUDA driver library (libcuda) not found".
+- Fork cloned fresh. Worktrees at `d82fef6c`, `312cda1d` and, for the kernel inventory only, the old mirror `322b4b7d`.
+
+### CPU-side suite and scripts, d82fef6c vs 312cda1d
+
+```
+./mvnw -B -Dtornadovm.sdk clean install      # SDK route, TORNADOVM_HOME = the BACKEND=cuda dist
+./mvnw -B clean install                      # default route, TORNADOVM_HOME unset (TornadoVM 8.2.0-jdk21 from Maven Central)
+python3 -m unittest discover -s scripts/tests
+```
+
+| | SDK route run / fail / err / skip | default route | scripts |
+|---|---|---|---|
+| upstream `312cda1d` | 987 / 0 / 0 / 7, BUILD SUCCESS | 987 / 0 / 0 / 7, BUILD SUCCESS | 151 OK (15 skipped) |
+| port `d82fef6c` | **1002 / 0 / 0 / 7**, BUILD SUCCESS | 1002 / 0 / 0 / 7, BUILD SUCCESS | 151 OK (15 skipped) |
+
+- At each head the two routes have identical per-test outcome lists (sorted surefire reports). Between the heads, the only difference is 15 added tests, all passing: the 13 recorded on 2026-12-04, plus `WeightPrepackingTest#hipPrepacksQ8_0AndGemma4Q4_0AsCudaDoes` and `StartupSummaryTest#namesAmdLibrariesOnHip`. No upstream test is missing or changed outcome. 987 + 15 = 1002, round 8's count.
+- The 7 skips are the same on both heads and match 2026-12-09: 6 fixture-absent golden tests and ModelLoaderProviderBackendTest.
+- Named gates, both routes: `TornadoDevicesTest#cudaGrantsAreUnchanged` pass, `Fp16KeyValueSupportTest#hipAnswersEveryCombinationAsCudaDoes` pass, `CudaGraphDefaultTest` 4/4 pass (upstream's 3 also pass at 312cda1d).
+
+### Accel classes (every device test stops at the CUDA driver)
+
+`./mvnw -B verify -Paccel-tests [-Dtornadovm.sdk]`, after `./mvnw -B clean install -Dtornadovm.sdk -DskipTests` for the SDK route:
+
+| | SDK route | default route |
+|---|---|---|
+| `312cda1d` | BUILD FAILURE, Tests run: 0, `NoClassDefFoundError: uk/ac/manchester/tornado/api/WorkerGrid` (upstream lacks 907d063a; same as 283ff83f on 2026-12-09) | 271 classes, 867 / 2 F / 199 E / 645 S |
+| `d82fef6c` | **272 classes, 869 / 2 F / 199 E / 647 S**, 1 min 47 s | 272 classes, 869 / 2 / 199 / 647 |
+
+- At d82fef6c the SDK and default routes give identical per-test outcomes. Against 312cda1d's default route the only difference is the port's GptOssCpuGpuAgreementAccelTest (2 tests, skipped here). 272 classes / 869 tests is round 8's gfx942 count.
+- 199 errors, all CUDA driver initialization at both heads: 44 `ExceptionInInitializerError` (cause "CUDA driver library (libcuda) not found" in `CUDADriver.<clinit>`) and 155 `NoClassDefFoundError: Could not initialize class ...CUDADriver`. The 2 F are the host-side Qwen35GraphTopologyAccelTest plan-shape pair recorded on 2026-12-09.
+- Upstream's new device tests (KQuantKernelAccelTest's Q4_K/Q6_K cases, Qwen4ExpExpertGateUp, Qwen4ExpMatVecQ8_0) reach the driver and error there at both heads. `Qwen35GraphTopologyAccelTest#theBatchedDeltaRuleScanIsSharedForThe128WideState` skips here at both heads (no device). Round 8's expectation, that it fails the same way on a real CUDA device at both heads, is still unrun.
+- The surefire class path on the SDK route holds the 28 SDK jars.
+
+### Generated CUDA C of every kernel, d82fef6c vs 312cda1d
+
+Method (scripts in the job directory `work/scripts`): `tc emit --target cuda --cc {80,90} --cp <tree>/target/classes:tornado-api-8.2.0.jar <Class> <method>` for every `public static void` method of every class in `backend/tornado/kernels` (727 per tree, from `javap`), 48 at a time. `tc` loads the classes when tornado-api is on its class path, so `--arg argN=V` can give it the values the runtime would know. The classes carry no parameter names, so `argN` is positional with KernelContext as arg0. 206 kernels refuse without a shared-array length (TC-E1004). For those, `retry_args.py` reads the parameter named in the failing `allocate*LocalArray` line, or failing that every size-named parameter, and gives it a fixed value by name (local sizes 256, head and state dims 128, warp count 8, slots 4). The argument lists are identical for the two trees. 633 kernels emit at each head. The 94 that do not are the same at both heads, and their sources are unchanged by the port and by the merge: 90 Metal simdgroup kernels (TC-E4001 `Matrix8x8Float` is not supported on CUDA), `PackedTilePacker.pack` (host code, TC-E1003) and 3 overloaded `TransformerComputeKernelsLayered` methods the argument script skips.
+
+Comparison at cc 80 and at cc 90 (same result for both):
+- **624 byte-identical, 4 differing only in `// File.java:N` comments, 5 different.** The 5 are exactly the kernels round 3 changed: `Qwen35BatchKernels.attentionBatchFP16PagedTensorCoreT` and `...T32`, `Gemma4AttentionKernels.attentionPrefillTensorCoreFP16`, `TransformerComputeKernels.reductionOneBlock2WithLogits` and `mapContextWithQuantizeLogits`. The port's diff touches only these three kernel files (`git diff --stat 312cda1d d82fef6c -- .../kernels`).
+- For those five, after the 2026-12-04 normalization (`norm.py`: drop line comments and declaration lists, collapse `vN`), 312cda1d's code equals ece6b624's and d82fef6c's equals 7db2f2ea's. The upstream-to-port diff is the same, line for line: the active-row key bound and the `gid < weights.getSize()` guard. Their compute_90 PTX instruction counts (mma.sync, ldmatrix, cp.async, st/ld.global, setp, bar.sync) equal the 2026-12-04 table in both columns: one extra load and one extra compare per kernel.
+
+**The merge's kernels.** Against 322b4b7d, the merge added or changed 40 kernels: 16 new, 13 with changed code, and 11 Qwen4Exp kernels that did not emit at 322b4b7d with this round's arguments. All 40 emit at d82fef6c, are byte-identical to 312cda1d's, and compile for all four targets:
+- Qwen4ExpKernels, all 23: matVecQ8_0, matVecQ6_K, matVecF16, matVecF16Warp, matVecBatch{Q8_0,Q6_K,F16}, hcInit, hcInitBatch, groupedRmsNorm, lowActivate, collapse, collapseHead, combine, pleGate, pleConvResidual, gatedNormLogistic{Wide,Batch}, sharedGateUpSiLUQ8_0Warp, sharedDownResidualQ8_0Warp, expertGateUpSiLUIQ4_XS{,Warp}, expertDownResidualIQ4_XS.
+- Qwen3.5: `Qwen35BatchKernels.deltaRuleScanWarp` (four columns a warp), `Qwen35MMAKernels.dequantizeQ5_KToFP16Tiled`, `Qwen35MoeBatchKernels.{groupedDownQ4_K, groupedDownQ5_K, groupedGateUpIQ4_XS, routerTiled, routerTopKBatch}`.
+- K-quant: `TransformerComputeKernelsQ5_K.{matrixVectorQ5_KWarp, matrixVectorGenericQ5_K, matrixVectorGenericWithResidualQ5_K, fusedFFNGateUpSiLUQ5_K, expertGateUpSiLUQ5_KSimd32}` (the `dot8` word loads are inlined into these), `TransformerComputeKernelsQ6_K.matrixVectorQ6_KWarpShortRows`, `TransformerComputeKernelsQ4_K.expertDownResidualQ4_KWarpPerSlot`, `Qwen2MoEKernels.routedExpertsMatvecQ5_K`, `Qwen2MoEBatchKernels.groupedRoutedExpertsMatvecQ5_K`, `Int8GemmKernels.reduceSplitsSwiGLU`.
+
+NVRTC driver `nvrtcc2` (the 2026-12-04 `nvrtcc` extended to write a CUBIN for `sm_XX`, as `CUDACompiler` does when the toolkit knows the GPU's arch, and PTX for `compute_XX`; program name `tornado_kernel.cu`, arch option first, `--include-path=/usr/local/cuda-12.8/include`):
+
+```
+nvrtcc2 <kernel>.cu <out> --gpu-architecture={sm_80,compute_80,sm_90,compute_90} --include-path=/usr/local/cuda-12.8/include
+```
+
+cc 80 emits went to the `_80` targets and cc 90 emits to the `_90` targets: **633 / 633 NVRTC_SUCCESS for each of the four targets at each head, with an empty program log every time.** PTX is `.version 8.7`.
+
+### Not run (needs an NVIDIA GPU)
+
+Everything that loads `libcuda`: the accel classes on a real device through either route (including the new KQuant and Qwen4Exp kernel tests), the end-to-end Qwen3.5 and qwen4exp runs, and round 8's expectation for `theBatchedDeltaRuleScanIsSharedForThe128WideState` (fails identically at 312cda1d and d82fef6c on CUDA). cuda-not-validated.
