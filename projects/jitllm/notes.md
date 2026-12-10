@@ -1801,3 +1801,39 @@ Upstream `main` has moved to **d2ccb906** (2026-12-10 18:51 +0200): 46 commits p
 
 1. **Keep the compute-unit parenthesis in the cell?** The Q8_0 default batched figure is 0.060 on the whole MI300X and 0.052 on a 38-CU partition of it, because the int8 GEMM split follows the CU count. Recommendation: keep it, because the next person to rerun the class on a partition (as rounds 6-8 did) would otherwise see a figure that contradicts the doc; it is one clause and measured on both configurations.
 2. **Upstream moved 46 commits past 312cda1d today (d2ccb906, one README conflict, a Llama 3 RoPE-scaling kernel change).** Recommendation: do not sync in this fix round; let the review of ec941bf8 proceed, and run one more sync round (merge, never rebase) just before the PR-preparation squash, since upstream is merging daily and any sync now would be stale again by then.
+
+## Review 2026-12-10, round 9 (linux-gfx942, reviewer; fork `moat-port` d82fef6c..ec941bf8, porter round 9)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on a fresh clone of the fork at ec941bf8; review8's conclusions stand for everything outside this commit. One child agent independently checked every figure in the cell and the message against porter round 9's logs (read-only, from its job directory) and fact-checked the one candidate finding; I re-read the logs and the code for each verdict. Gates: `utils/jargon.py --port jitllm` clean, `moatlib.py audit-commits jitllm` OK, `utils/prose.py` clean on the message, title 57 characters with `[ROCm]` (the changed line is the HIP row), no trailers, `git status --porcelain` clean, fork `moat-port` is ec941bf8. Nothing pushed to the fork, no validation, no upstream sync.
+
+Toolchain for the reproduction: one `cp -a` of the fix9 job's `tc/` (JDK 21.0.13.1+2, Maven repository, TornadoVM 8.2.0 `opencl,hip` dist, fixtures), repointed to this job (`env.sh`, `setvars.sh`, `tornado-argfile`, the `bin/{sdk,bin}` and `oclshim` links, `libtornado-ck.so` RUNPATH via patchelf, SDK `var/` cache emptied); `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV`. `HIP_VISIBLE_DEVICES=2` (dispatcher's), `ulimit -c 0`. `amd-smi`: GPU 2 is SPX / NPS1, and `tornado --devices` shows 192 GB on both backends: the whole MI300X (304 CUs), as in round 9.
+
+### Summary
+
+**Verdict: review-passed, no finding.** Every Qwen3.5 figure in the cell rounds correctly from round 9's logs, the compute-unit explanation is right (code read, and the 304-CU figure reproduced to every digit here), the H100 figures and the rest of the row are untouched, and the message claims only what has been measured (one sentence was ahead of its evidence when written; the two missing repeats were run here and match to every digit, see Observation 1).
+
+### What the request asked to check
+
+- **The figures.** `git show ec941bf8 --word-diff`: exactly five replacements plus the added parenthesis, all on line 51. Against the `[kv-precision]` lines of round 9's logs: defaults Q4_0 0.0520907 / 0.0540687 -> 0.052 / 0.054; Q8_0 0.0531843 / 0.0595643 -> 0.053 / 0.060; Q4_0 packed off 4.698e-4 / 0.0010244 -> 4.7e-4 / 0.0010; Q8_0 packed off single-token 3.722e-4 -> 3.7e-4, batched 0.0292718 -> 0.029; with `tensorCores=false` batched 4.010e-4 -> (4.0e-4). The single-token figures equal d82fef6c's. Top-1 1.0 in every log. Each figure also matches the message's three-digit list.
+- **The compute-unit dependence.** `Qwen35BatchPrefillLayers.int8GemmSplits` (`:1092-1107`) takes `smCount()` = `TornadoDevices.target().computeUnits()` (`:1062-1064`), which `TornadoDevices.java:117` fills from `getDeviceMaxComputeUnits()`; the split minimizes waves x rounds over `ceil(tiles*s/sms)`, so a 38-CU and a 304-CU device choose different K splits and sum in a different order. Worked case: 2 x 8 tiles, 16 rounds picks s=2 at 38 CUs and s=8 at 304. The code is upstream's (e433c159 / 6d06f5c4, Orion Papadakis), not the port's. Round 9's `cu38-q8-default.log` (0.05221998735745111) and `cu304-q8-default.log` (0.059564307496132264) back the scratch reproduction, and round 8's 0.0522 on the 38-CU partition agrees. **Reproduced here at ec941bf8 on the whole device:** `GpuFp16KvQwen35Q8AccelTest` at the defaults, BATCHED maxRelativeL2 0.059564307496132264, SINGLE_TOKEN / PREFILL_DECODE 0.053184254512017755, 3 F (cosine below 0.9999), identical to round 9. The 38-CU figure could not be reached here (no partitioned device; reproducing it needs the scratch build, which round 9 already did). The clause is accurate and I think worth keeping (question 1).
+- **The Test Plan.** The install and the five commands are the ones in round 9's `runs.sh`; the outcomes match `install.log` (1002 / 0 / 0 / 7, BUILD SUCCESS) and `runs.out` (defaults 3 F each, packed-off Q8_0 1 F batched, the other two 3/0).
+- **Untouched.** The H100 figures (Llama Q4_0 0.043, Gemma 4 Q8_0 0.024 / 0.022, Qwen3.5 Q4_0 0.058 / 0.063, Q8_0 0.062 / 0.055) and every other entry of the row are unchanged; the commit touches only that line. `theBatchedDeltaRuleScanIsSharedForThe128WideState` is not touched by the commit.
+
+### Observations (not findings)
+
+1. **"each figure repeated to every digit over three runs" was not true when ec941bf8 was written.** Round 9's `repeat.sh` repeated only the two defaults and the Q8_0 packed-off run; Q4_0 packed off and Q8_0 with `tensorCores=false` ran once (`q4-off.log`, `q8-off-notc.log`; no other run exists in that job, child-agent check). I ran both twice more here at ec941bf8 on the same device model (whole MI300X): Q4_0 packed off 4.698243453545833E-4 / 0.00102443710960368 and Q8_0 `tensorCores=false` 3.7217893070477044E-4 / 4.0100923415699644E-4 (cos 0.9999999250552004), 3/0 each time, identical to every digit with round 9's runs. So the sentence is now true of the tree, and there is nothing a porter round could change: the message is pushed and no amend is allowed. Question 2 asks whether Jeff counts this as fixed or wants it on the squash list.
+2. **The packed-off Q8_0 batched figure also follows the CU count, by less.** Round 9's `cu38-q8-off.log` gives 0.02985 against 0.02927 on the whole device (0.030 vs 0.029 at two digits). The parenthesis sits on the defaults figure and the cell's 0.029 is the whole-device value, so the cell is correct as written; a reader rerunning on a 38-CU partition would see 0.030 there.
+
+### Records corrected in place
+
+None needed; porter round 9's notes say what was repeated accurately.
+
+### Squash list
+
+Nothing new. Items 1-7 stand.
+
+### Questions for Jeff
+
+1. **Keep the compute-unit parenthesis in the cell (porter question 1)?** It is accurate (code read; 0.0596 reproduced on the whole device; 0.0522 on 38 CUs from rounds 8 and 9). Recommendation: keep it, because rounds 6-8 ran on a 38-CU partition and the next rerun on one would otherwise contradict the doc. Leave the packed-off 0.029 as is (Observation 2): a 0.001 move at two digits does not need its own clause.
+2. **ec941bf8's "each figure repeated ... over three runs" (Observation 1).** Recommendation: count it as fixed by the repeats run in this review and add nothing to the squash list; if you would rather the message say only what round 9 itself ran, add as squash item 8: "ec941bf8: say the defaults and the Q8_0 packed-decode-off run repeated over three runs and the other two ran once", which needs no porter round now.
+3. **Upstream moved to d2ccb906 (46 commits past 312cda1d, one README conflict, a Llama 3 RoPE-scaling kernel change; porter question 2).** Recommendation: as the porter proposes, no sync in this round; one more sync round (merge, never rebase) just before the PR-preparation squash, then the mi355 CUDA compile check on that head.
