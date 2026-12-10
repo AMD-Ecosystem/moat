@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-09T01:20:14Z",
+  "updated_at": "2026-12-10T00:35:25Z",
   "head_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
   "depends_on": [],
   "waivers": {},
@@ -186,5 +186,6 @@
     "at": "2026-12-09T00:22:39Z",
     "reason": "upstream accepts PRs only into devel (atafra on RenderKit/oidn#258); jeff ruled 2026-12-08 to open our own PR against devel instead of coordinating via #302"
   },
-  "reviewed_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c"
+  "reviewed_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
+  "review_pr": "https://github.com/AMD-Ecosystem/oidn/pull/1"
 }
