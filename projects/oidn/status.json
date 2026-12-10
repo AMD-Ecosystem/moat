@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T02:27:16Z",
-  "updated_at": "2026-12-10T00:59:37Z",
+  "updated_at": "2026-12-10T01:00:07Z",
   "head_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
   "depends_on": [],
   "waivers": {},
@@ -194,5 +194,10 @@
     "head_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c",
     "content_sha256": "2b30d4f5d5dd2c5ff0af427929cbccef578e15b854cdf4c0847f3d38c17c826b",
     "review_pr": "https://github.com/AMD-Ecosystem/oidn/pull/1"
-  }
+  },
+  "pr_url": "https://github.com/RenderKit/oidn/pull/307",
+  "pr_number": 307,
+  "pr_opened_at": "2026-12-10T01:00:07Z",
+  "pr_state": "open",
+  "published_sha": "eaa4c3def20b77ba4a69357f68ad8da32418963c"
 }
