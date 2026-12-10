@@ -14,7 +14,6 @@
     "autoware_cuda",
     "cuda_blackboard"
   ],
-  "porting": null,
   "waivers": {
     "windows": {
       "reason": "Autoware is a Linux-only ROS 2 (Humble/Jazzy) stack; no Windows build exists upstream. Approved 2026-11-11 with the full-scope ruling.",
@@ -23,6 +22,33 @@
     }
   },
   "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "fc79489cfa73487ee4a497ce6940e609f528910f",
+      "failed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
+      "started_at": "2026-11-23T21:41:30Z",
+      "completed_at": "2026-11-24T04:58:04Z",
+      "updated_at": "2026-12-10T21:20:50Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "validation-failed",
+      "validated_prior": [
+        "129d61b2dc9d63a7cab5d4b1e4bebf5f2c92030e"
+      ]
+    },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
@@ -45,33 +71,6 @@
         "last_session_at": null
       },
       "last_agent": "intake"
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "fc79489cfa73487ee4a497ce6940e609f528910f",
-      "failed_sha": "9574fe17a463fa3384bfa0aa0f715923deb9787f",
-      "started_at": "2026-11-23T21:41:30Z",
-      "completed_at": "2026-11-24T04:58:04Z",
-      "updated_at": "2026-12-10T19:30:44Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer",
-      "state": "completed",
-      "validated_prior": [
-        "129d61b2dc9d63a7cab5d4b1e4bebf5f2c92030e"
-      ]
     },
     "linux-gfx1100": {
       "blocked": false,

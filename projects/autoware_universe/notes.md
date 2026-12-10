@@ -1752,3 +1752,319 @@ When checking a kernel's output against a numpy (or CPU) model bit for bit, mirr
 ## Lesson for moat-porting: a tensor-dump shim around the inference wrapper gives node-level evidence
 
 To compare a ROS node's model and its GPU preprocessing with a CPU reference on the node's own data, preload a small library that defines the wrapper's exported setters and `enqueueV3` (same mangled names), records each bound tensor, and writes them as `.npy` before and after the run (`env/probes/trt_dump` in this job). Traps: (1) composable-node executables `dlopen` the component library locally, so `RTLD_NEXT` and the shim's own undefined references cannot see the real wrapper or `libamdhip64`; resolve every real function with `dlopen("<lib>.so", RTLD_LAZY | RTLD_NOLOAD)` and `dlsym`, and link the shim with `-ldl` only so preloading it into the ros2 CLI loads nothing. (2) The MIGraphX wrapper reports dynamic dimensions as -1; record shapes from `setInputShape`/`setTensor`, and dump a dynamic output's whole allocation (`hipMemGetAddressRange`), trimming it to ONNX Runtime's output size offline. (3) In the probe's `bash -c`, escape `~/` remaps, or bash expands them to `$HOME`. (4) Keep synthetic scenes under the model's voxel or pillar capacity, or the kernel's atomic order picks which pillars survive and outputs vary between identical frames.
+## Noise-filter SIGINT fix test on gfx942 (2026-12-10)
+
+Requested by Jeff Daily. Fleet job mi300c-20261210-115759-sigintfix-autoware-universe-gfx942-promp, AMD Instinct MI300X gfx942, HIP_VISIBLE_DEVICES=6 pinned by the dispatcher. Tests the candidate fix for deferral `autoware-cuda-noise-filter-sigint-crash` (cause in "NVIDIA H100 check of `autoware-cuda-noise-filter-sigint-crash`"). No lock taken, no state changed, nothing pushed to the fork; the patch was never committed anywhere.
+
+**Result: control 8 of 30 runs crash at SIGINT shutdown (7 SIGSEGV, 1 heap-corruption abort); patched 0 of 30. GPU output equals the CPU node for all 3 seeds in all 60 runs.** One-sided Fisher exact test for 0/30 vs 8/30: p = 0.0023.
+
+**Patch.** `noise-filter-sigint-fix.patch` from Jeff's plans directory (sha256 `949844dd745d82e2...`): adds `CubExecutor::release_temp_storage()` (resets `temp_storage_`, zeroes `current_temp_storage_bytes_`) and calls it in `~CudaPolarVoxelNoiseFilter()`, followed by `cudaStreamSynchronize(stream_)`, before `cudaMemPoolDestroy(mem_pool_)` and `cudaStreamDestroy(stream_)`. Applied with `patch -p1` to `git archive 49f57b12f` of fork `moat-port`: both hunks apply with offsets only (+2 lines in `cub_executor.hpp`, +3 in `cuda_polar_voxel_noise_filter.cu`), no context adapted. `cub_executor_` is the only pooled member declared after `mem_pool_`/`stream_` (`cuda_polar_voxel_noise_filter.hpp:245-249`; `primary_return_type_dev_` is already freed in the body).
+
+**Builds.** `env/scripts/build_ws.sh --pkgs autoware_cuda_pointcloud_preprocessor <tree> <ws>` (Release, `-DAUTOWARE_HIP=ON`, gfx942, over the autoware_cuda 78e40fa underlay) for `w/src_ctl` (49f57b12f) and `w/src_fix` (49f57b12f + patch), workspaces `w/ws_ctl` and `w/ws_fix` (equal-length paths): rc 0, 61 s and 60 s, each `AUTOWARE_HIP is ON, building autoware_cuda_pointcloud_preprocessor with HIP 7.17.26434`. The destructor's disassembly in `libcuda_pointcloud_preprocessor_lib.so`: control calls `hipMemPoolDestroy` and `hipStreamDestroy` before the member deleter; patched calls the deleter and a third `hipStreamSynchronize` first.
+
+**Probe.** `harness/node_probes/p45_polar.py --filter noise`, unmodified, from a copy of `harness/node_probes` (same scenes, seeds 3/11/29, same shipped parameter file, same RMW profile `rmw_fastrtps_cpp` with `fastdds_shm64.xml`). The only addition is a wrapper (`w/np/rec_p45.py`) that replaces `probelib.kill_all` with the same logic (SIGINT to every node's process group, 8 s grace, then SIGKILL) and records each node's exit status, so the SIGINT timing is the earlier runs'. Driver `w/run_loop.sh 30`: alternates control and patched, 30 each, ROS domains 47/48, `ulimit -c 0`, `timeout 300` around each probe and `timeout 300` around each node. Exit status is the node's `ros2 run` status: 245 = SIGSEGV, 250 = SIGABRT.
+
+| Build | Clean exit (0) | SIGSEGV (245) | Abort / heap corruption (250) | Hang / killed | GPU == CPU, 3 seeds |
+|---|---|---|---|---|---|
+| 49f57b12f (control) | 22 | 7 (runs 12, 13, 17, 19, 23, 26, 28) | 1 (run 1, `malloc(): unsorted double linked list corrupted`) | 0 | 30/30 |
+| 49f57b12f + patch | 30 | 0 | 0 | 0 | 30/30 |
+
+- Every run kept 69,382 / 69,054 / 69,187 points (seeds 3/11/29) with 0 only-GPU and 0 only-CPU points, as in every earlier round.
+- Crashing control runs exit within 0.2 s of SIGINT, clean ones within 0.4 s; nothing needed SIGKILL.
+- One trial pair before the loop (both clean) is not counted.
+- The CPU node (`polar_voxel_noise_filter_node`, upstream, unchanged) exited 2 once in each build (control run 11, patched run 2), with nothing in its log after `signal_handler(SIGINT/SIGTERM)`. It is not the node under test and was 2 on both builds alike.
+- Control rate here is 8/30 (27 %), against 3/7 and 5/7 in the earlier ROCm runs and 28 crashes + 2 hangs of 30 on H100. The rate varies, so the comparison was interleaved run by run on one host and GPU.
+- No patched run failed, so no gdb backtrace was needed. A ROCm backtrace of a control crash was not taken; the H100 backtrace stands for the cause.
+
+**Environment.** Copied by `cp -al` from job mi300c-20261210-111038-review3-autoware-universe-prompt (val3 was still running): `env/` (`cache`, `logs`, `ros_home`, `etc` byte-copied, `cache/xdg/comgr` dropped), `w/*.sh`, `w/tools`, and that venv's TheRock ROCm 10.2.0 SDK packages into this job's venv. The review3 alias string (`/tmp/awr3` + `x` padding, 80 characters) was replaced byte for byte by a new 80-character alias `/tmp/awsg` + `x` padding, a symlink to this job directory, with `w/tools/relocate.py`: 843 files rewritten into new files, 29 symlinks relinked, 379 `.pyc` deleted; afterwards `grep -rlaF /tmp/awr3` over `env`, `w` and the SDK packages finds nothing. **The next job that copies this env replaces the `/tmp/awsg...` alias string.** The fork clone at `projects/autoware_universe/src` was cloned from review3's and fetched from the fork: `moat-port` = 49f57b12f, clean. Disk: 20 GB free at the start, 17 GB at the end with job val3 still running; the two workspaces and source trees were deleted, and the relocated `env` (mostly hard links) stays in the job directory.
+
+### Question for Jeff
+
+1. **Upstream report of `autoware-cuda-noise-filter-sigint-crash`.** The bug reproduces on CUDA (H100, upstream 6cea1ac) and on ROCm, and the patch removes it on gfx942 (0/30 vs 8/30) without changing output. Options: (a) draft an upstream issue plus a PR carrying this patch for autowarefoundation/autoware_universe (shared CUDA code, no `[ROCm]` prefix), bring the drafts to you, and first run the patched build on H100 with the same probe; (b) record it on the deferral only. Recommended: (a), with the H100 rerun first, because the fix is in shared code and the CUDA crash rate (28/30) is the stronger evidence for the maintainers.
+
+## H100 test of the noise-filter SIGINT fix (2026-12-10)
+
+Patch `noise-filter-sigint-fix.patch` (adds `CubExecutor::release_temp_storage()` and calls it, then syncs the stream, before `cudaMemPoolDestroy` in `~CudaPolarVoxelNoiseFilter()`) applied to upstream 6cea1ac, same method as the 2026-12-09 H100 check (bounded Slurm jobs 68837177, 68837342, 68837440). Patched: 0 segfaults in 150 runs (unpatched 28/30 on 2026-12-09; same-node control in job 1 with the patch reverted 10/10). GPU output equals the CPU node in every run. Remaining non-clean runs (a few `ros2 run` launchers that never reap an already-exited node, and an occasional launcher rc 2) hit the CPU node at the same rate; the zombies' exit status read from /proc was 0 in all 8 cases, so they come from the probe's launch path, not the filter. With the gfx942 result (control 8/30, patched 0/30, a9e6a216) the fix is confirmed on both vendors. Scripts and logs: laptop `agent_space/autoware-nvidia-sigint/fixtest/`.
+## Validation 2026-12-10 (validator, linux-gfx942 fleet job mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt; AMD Instinct MI300X gfx942, Device ID 0x74a1, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher; fork `moat-port` at 49f57b12f535f1a3597c9380d529c21407ca487e)
+
+Requested by Jeff Daily: the first validation of stage 2 and of the stage-1 AUTOWARE_HIP rework. **Verdict: validation-failed** (plain, not a content gate). Every build passes, every test suite passes, and every node whose model runs on MIGraphX gives the CPU reference's answer on the GPU. But three nodes as shipped hang forever inside a HIP wait on this ROCm 10.2 stack: `autoware_lidar_centerpoint_node` and `pointpainting_fusion_node` on their first point cloud, every time, and `autoware_lidar_transfusion` intermittently. Each one gives correct output only when `AMD_SERIALIZE_KERNEL=2` is set. A node that cannot process a point cloud as shipped is not a working port, so this goes back to the porter, as a runtime defect that needs a port-side workaround. The ROCm bug report is registered as deferral `hip-legacy-stream-wait-node-hang`. Everything else, stage 1 included, passes, and the details below are the evidence the next round can reuse. The fork clone is clean at the head. Nothing was pushed to the fork.
+
+### For the porter: three CenterPoint-family nodes hang in a HIP wait (deferral `hip-legacy-stream-wait-node-hang`)
+
+- **centerpoint** (base v4.1 model, synthetic 219,659-point scan): hangs on the first message in 5 of 5 runs, with all threads idle and two in `kfd_wait_on_events`. The default environment, `AMD_DIRECT_DISPATCH=0`, `GPU_MAX_HW_QUEUES=1`, `AMD_SERIALIZE_KERNEL=1` and `AMD_SERIALIZE_COPY=3` all hang. `AMD_SERIALIZE_KERNEL=2` and `=3` never hang (3 runs, 6 messages). The last logged calls are in `PostProcessCUDA::generateDetectedBoxes3D_launch` (`lib/postprocess/postprocess_kernel.cu`): `generateBoxes3D_kernel` on the node's `stream_` (a blocking stream from `cudaStreamCreate`), then `thrust::count_if(thrust::device, ...)` launching the rocprim reduce on the legacy null stream. Each null-stream launch that must wait on `stream_` logs `:1:rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!`: 2 per message in hanging runs, 0 in serialized runs.
+- **pointpainting** shares `CenterPointTRT::inference/postProcess`. It hangs in 2 of 2 runs without serialization and works with `AMD_SERIALIZE_KERNEL=2`.
+- **transfusion** stalls permanently inside a HIP call in 6 of 10 attempts. All 4 runtime compiles with the shipped `voxels_num` opt 30000 stalled; the same compiles with opt 19353 or 30597 passed 4 of 4, and `migraphx-driver` compiles the 19372-voxel shape on its own in 28 s. With `AMD_LOG_LEVEL=3` and a cached program, 2 of 2 runs stalled: the trace runs the preprocess, the whole MIGraphX graph, `generateBoxes3D`, the `count_if` reduce and a `hipMemcpyWithStream`, and then `hipFree` (thrust temporary storage) enters "Host active wait for Signal" and never returns. SIGINT does not stop the stalled process.
+- The same runtime signature (the async-handler error, then a wait that never completes) is autoware_cuda's open deferral `hip-async-handler-failure-hipfree-hang`, which was seen there only in a gtest sequence. Here it is reproduced in three real nodes.
+- Candidate trigger, not verified: all three nodes build their `CudaBlackboardSubscriber` without a user stream, so `user_stream_` is `cudaStreamLegacy` = `hipStreamLegacy` (`(hipStream_t)1`). cuda_blackboard 2a121244's `compatibleCallback` (`cuda_blackboard_subscriber.cpp:122`; `instanceIdCallback` at :90) then calls `hipStreamWaitEvent(0x1, ready_event, 0)` once per frame. The same file (:137-140) already avoids recording an event on hipStreamLegacy because that "crashes in hipStreamWaitEvent", but it still waits on that stream. MIGraphX then runs on the node's stream, and the null-stream thrust calls and `hipFree` follow. A standalone replay of the stream/thrust/event pattern without MIGraphX or ROS (`harness/stage2_nodes/b_cp_pp/repro/repro.hip`, 5 variants, up to 1000 kernels per iteration) did not hang. So something present only in the node is also needed, probably MIGraphX program execution on `stream_`.
+- Workarounds to try, none of them tried here (no fork edits): (a) in cuda_blackboard, wait on a real stream (or skip the wait) when `user_stream_` is the legacy stream; (b) in the consumers, pass a stream to the subscriber; (c) run the postprocess thrust calls on `stream_` (`thrust::cuda::par.on(stream_)`, which the compat headers map to `thrust::hip::par`), or synchronize `stream_` before them. The fix may belong in cuda_blackboard or autoware_cuda rather than in this fork. Whichever repository carries it, rerun the three node runs below without `AMD_SERIALIZE_KERNEL`.
+- Not run on CUDA. Upstream's pattern (thrust on the legacy stream after work on a blocking stream) is legal in CUDA and in HIP.
+
+### Environment (hard links, not moved, from job mi300c-20261210-111038-review3-autoware-universe-prompt; nothing shared on the host changed)
+
+- `cp -al` of that job's `env/`, `w/*.sh` and `w/sp_params.yaml`, and of its venv's TheRock ROCm 10.2.0 SDK packages (`_rocm_sdk_core`, `_rocm_sdk_devel`, `_rocm_sdk_libraries`, `rocm_sdk*`, plus clang-format, cpplint and patchelf). `env/cache`, `logs`, `ros_home` and `etc` were byte-copied.
+- The source env named the 80-character alias `/tmp/awr3x...x`. A new alias of the same length, `/tmp/awv3` padded with `x` (a symlink to this job directory), replaced it byte for byte with `w/tools/relocate.py`: 1,009 files rewritten into new files (the source job stays untouched), 29 symlinks relinked, 381 `.pyc` deleted. The three copied `w/` scripts that named the source job's real path were rewritten with sed. The copied comgr cache and old build logs were deleted.
+- After the copy, `grep -rlaE` for the source alias and every earlier autoware job name over `env`, `w` and the SDK finds only `env/logs/env_report.md`, which names its own job on purpose. No symlink points at another job.
+- Re-verified: `hipconfig --version` 7.17.26434-0000000; `migraphx-driver verify --onnx dummy_network.onnx` passes on GPU 3 (`MIGraphX Version: 2.19.0.f0239c9`).
+- Underlay clones are `git status` clean at AMD-Ecosystem/autoware_cuda `moat-port` 78e40fa3 and cuda_blackboard `moat-port` 2a121244. Also negotiated eac198b5, autoware_core 15408eb6, managed_transform_buffer 6c9a65b5, tier4_autoware_msgs efa41293, autoware_cmake 9849ad2e and tensorrt_cmake_module c9384302. The 9 in-repo underlay packages (from 07ecd94) are unchanged at 49f57b12 (`git diff --stat` empty for each).
+- onnxruntime 1.32.0 was pip-installed into `$FLEET_VENV`. Python steps used `$FLEET_VENV/bin/python -I`. colcon and rclpy used the debs' `/usr/bin/python3`, as in every earlier round.
+- `MAX_JOBS` 192 respected. Every GPU run used `ulimit -c 0` and `timeout`. Builds and tests were wrapped with `utils/timeit.sh`.
+- Disk: `df -h /` 26 GB free at the start, 17 GB at the lowest (other jobs on the host write too), 21 GB at the end.
+
+### Builds (all rc 0)
+
+- **Release `-DAUTOWARE_HIP=ON`**, empty workspace from `git archive 49f57b12` (`env/scripts/build_ws.sh <src> w/ws_h`: 17 port packages plus autoware_traffic_light_pipeline, autoware_euclidean_cluster and autoware_bytetrack, `-DCMAKE_HIP_ARCHITECTURES=gfx942 "-DCMAKE_PREFIX_PATH=<ROCm SDK>;<MIGraphX prefix>"`): 20 packages in 388 s. The log has 16 `AUTOWARE_HIP is ON, building <pkg> with HIP 7.17.26434 [and MIGraphX]` lines (image_projection_based_fusion prints `pointpainting`; apollo prints none, by design), 0 macro-redefinition warnings and 1,138 warning lines, as at b2267776. The 11 HIP kernel libraries carry `amdgcn-amd-amdhsa--gfx942` code objects only.
+- **Each README's command in turn, from an empty workspace** (`w/readme_each.sh`): for each of the 17 packages, `colcon build --packages-up-to <pkg> --cmake-args "-DCMAKE_PREFIX_PATH=<ROCm SDK>;<MIGraphX prefix>" -DCMAKE_HIP_ARCHITECTURES=gfx942`, then the three consumers with the same arguments. The README writes `/opt/rocm` for the ROCm prefix; the job adds the environment-only `--packages-ignore <underlay>`, `-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF` and `-DPython3_EXECUTABLE=/usr/bin/python3`. There is no option and no build type, and tests are on. All 18 invocations are rc 0, in 1,097 s total. The log has 16 `cuda is/was not found, building ...` lines and 0 `AUTOWARE_HIP is ON`; the caches hold `AUTOWARE_HIP:BOOL=OFF` and an empty `CMAKE_BUILD_TYPE`.
+
+### Tests
+
+- **Stage 2** (`w/test_s2.sh`: `colcon test --packages-select <14 stage-2 packages + 3 consumers> --ctest-args -R test_ --timeout 1200`, `HOME=<env>`, Release workspace): **379 results, 0 errors, 0 failures, 2 skipped** (both in test_cnn_lamp_recognizer, upstream's `GTEST_SKIP`), 215 s. No `*.mxr` existed anywhere under `env` beforehand, so all 6 programs compiled fresh (yolox seg16cls and tl_detector, calibration, the three traffic light classifiers, all `gfx942.fp16`). Among the results: test_tensorrt_yolox_detector 3/3, test_cnn_classifier 10/10, test_pointpainting 4/4, test_simpl 49/49, test_diffusion_planner 122/122, test_traffic_light_recognition_node 1/1.
+- **Stage 1 preprocessor gtests:**
+  - Release workspace (`colcon test ... --ctest-args -R test_cuda --repeat until-fail:20`): 20 `[  PASSED  ] 20 tests` and 20 `[  PASSED  ] 8 tests`, "100% tests passed".
+  - README-form workspace: test_cuda_combine_cloud_handler 8/8 in 20/20 runs, and test_cuda_pointcloud_preprocessor 19/19 in 20/20 runs with `--gtest_filter=-*UndistortionLeavesXyzirctTimeStampsUntouched`. Run alone, that test aborts on upstream's `twist_global_stamp_nsec > pointcloud_stamp_nsec` assert (the build has no `NDEBUG`; deferral `autoware-undistort-test-trips-stamp-assert`, recorded, not gated).
+  - `AMD_LOG_LEVEL=3`: `Gfx Major/Minor/Stepping: 9/4/2`, `Device ID: 0x74a1`.
+- **Ground segmentation vs the CPU reference, wave64** (`harness/ground_segmentation`, built against the 49f57b12 Release `libcuda_ground_segmentation_lib.so`):
+  - `./gs_fixed 20 <seed>` for seeds 7, 11 and 23: 60 of 60 runs give 0 mismatches, 0 missing, and are identical to run 0. Label hashes are `04516cba11e18f95`, `7cd4bb48f4483e7f` and `957f6d786c501316`, identical to every earlier round and to wave32. Seed 7: 150,516 ground, 4,848 non-ground, 7,832 box-filtered.
+  - Naive wave64 variant (`gs_naive 3 7`): 66,910 mismatches, all in the 180 odd sectors, hash `53c7d5f9646c3315`, unchanged.
+- **Occupancy grid** (upstream tests disabled, #7724; `harness/occupancy_grid_map` built out of tree against the 49f57b12 install, with the harness-only `-DCMAKE_PROJECT_INCLUDE` of `enable_language(C)` + `find_package(MPI COMPONENTS C)`), `ctest --repeat until-fail:20`: "100% tests passed, 0 tests failed out of 6", 570 s. The six are test_utils, costmap_unit_tests, fusion_policy_unit_tests, test_pointcloud_based_method (GPU node), test_synchronized_grid_map_fusion_node and test_ogm_geometry. The fusion-test race (recorded, not gated) did not fire in these 20 repetitions.
+- **Non-GPU tests**: `colcon test` of all 20 packages in the README-form workspace with `--ctest-args -E '^test_'`: 1,070 results, 0 errors, 0 failures, 445 skipped. Every skip is cppcheck: Ubuntu's cppcheck 2.13 is on ament_cppcheck's slow list, the environment gap of every round.
+
+### Stage 1 node references (`harness/node_probes`, `run.sh s1 <probe>` against the 49f57b12 Release install; driver `w/run_probes.sh`)
+
+Every result equals the 47cbc73 rework record (same scenes, same counts):
+- p1, voxel downsample: the 32x16x8 grid gives 4096 of 4096 voxels, max centroid error 4.77e-7. The 40x25x8 grid gives 19,713 outputs, which equals the upstream radix `end_bit` model (`cuda-voxel-downsample-radix-end-bit`; probe rc 1 by design).
+- p2, preprocessor: 56,582 / 56,586 / 56,582 points (vx 0 / vx 10 / vx 0 again). No output point is inside the crop box.
+- p3, concatenate vs upstream's CPU node: max |GPU - CPU| 3.81e-6 m. With the right lidar 40 ms late at vx 5, both shift it by +0.200 m.
+- p4, polar noise filter vs the CPU node, seeds 3/11/29: identical sets (69,382 / 69,054 / 69,187).
+- p5, polar outlier filter vs the CPU node: identical sets (68,676 / 68,580 / 68,501).
+- p6, ground-segmentation node on the harness scenes (`gs_fixed dump`): EXACT vs the CPU reference for seeds 7/11/23, no duplicates.
+- p7, component container: with the preprocessor loaded first, both nodes are correct and the preprocessor output is identical to p2. With ground segmentation first, the preprocessor fails to load ("Failed to find class with the requested plugin name"), the registered upstream issue `autoware-gs-component-preloads-preprocessor-components`; ground segmentation is still exact.
+- p8, occupancy grid projective blind spot: 13 cells at 99, 144 at 1, the rest 50. Wall, behind-wall and side checks pass. Free cells end at 5.0 m with this scene, as recorded at 47cbc73, so the probe's stale "free to 5.25 m" assertion prints FAIL exactly as it did then.
+- Noise-filter SIGINT crash (`p4x_noise_shutdown.py --frames 3`, 7 runs): exit 0 in 5, "corrupted double-linked list" (exit 250) in 1, segfault (exit 245) in 1. This is the registered upstream bug `autoware-cuda-noise-filter-sigint-crash` (reproduced on an H100), recorded, not gated.
+
+### Stage 2 nodes end to end (scripts and full write-ups in `harness/stage2_nodes/<group>/SECTION.md`; HF AutowareFoundation models; scratch model directories, so the node runs wrote no `.mxr` under `env`)
+
+| node (model) | reference | fp32 result | fp16 (shipped) | verdict |
+|---|---|---|---|---|
+| traffic_light_classifier, CNN (mobilenetv2 b6) | numpy replica of `preprocess_opt` + CPU ORT + upstream decode | 36/36 classes, max conf diff 1.8e-7 (synthetic scene + package test image) | 24/24, 2.5e-3 | PASS |
+| tensorrt_yolox (seg16cls, yolox.launch.xml default) | numpy replica of the GPU letterbox kernel + CPU ORT + upstream decode/NMS, argmax rule | 14/14 detections x 6 frames, 0 px box diff, score 6.9e-7; mask 0 of 595,200 px differ | 14/14, 0 px, score 3.6e-3; 0.085% px differ (low-margin pixels) | PASS |
+| tensorrt_yolox (car_ped_tl_detector b1) | same | 4/4 x 13 frames, 0 px, 2.4e-7 | | PASS |
+| traffic_light_fine_detector (tlr yolox b6) | numpy multi-scale letterbox + CPU ORT + decode + detectionMatch | 27 output ROIs, all 0 px | 18 ROIs, 0 px | PASS |
+| lidar_centerpoint (base v4.1) | numpy voxelization/features + CPU ORT (both models) + upstream decode, circle NMS, IoU-BEV NMS | 5/5 boxes (4 CAR, 1 TRUCK), position 4e-6 m, size 9e-6 m, yaw 1.3e-5, score 5e-6 | 5/5, 4e-4 m / 3.3e-3 m / 7.5e-4 / 4e-3 | numerics PASS (with `AMD_SERIALIZE_KERNEL=2`); **as shipped FAIL: hangs** |
+| pointpainting | the above plus a numpy replica of the ROI painting; the CAR threshold is lowered to 0.27 so one car is detected only if its points are painted | 2/2 boxes including the painting-dependent CAR (absent from the unpainted reference), 3e-6 m, 2.1e-5 m, score 3.7e-6 | 2/2, at fp16 level | numerics PASS (with serialization); **as shipped FAIL: hangs** |
+| lidar_transfusion | numpy voxelization + CPU ORT + upstream postprocess and class remapper | same counts and labels over 3 clouds, position 8.5e-5 m, score 6.2e-5 | 1 extra true positive and 1 CAR/TRUCK flip at the remap-area boundary; matched within 0.038 score / 0.077 m | numerics PASS; **FAIL: stalls in 6 of 10 attempts** |
+| calibration_status_classifier (package sample_102) | numpy replica of the 3 GPU preprocess kernels + CPU ORT | logits within 0.007 / 0.025 (calibrated / miscalibrated), same decision, projected points equal (86,665 / 86,589) | within 0.003 / 0.032 | PASS |
+| simpl_prediction (autoware_test_utils test_map, 12 frames, 5 agents) | CPU ORT on the node's own input tensors (captured with an LD_PRELOAD shim on hipMemcpyAsync) + numpy postprocess | 161/161 paths, conf 6.3e-6, waypoints 1.2e-4 m | 160/161 (the missing one has CPU score 0.1514 against threshold 0.15), conf 5.1e-3 | PASS |
+| lidar_apollo_instance_segmentation (vlp-16) | numpy FeatureGenerator + CPU ORT + Python Cluster2D | 5/5 clusters x 3 frames, identical point sets, score 3e-8 | same clusters, 1.5e-4 | PASS |
+| lidar_frnet (ot128, qt128) | none | `migraphx_parse_onnx: ... scatternd_op.hpp:101: compute_shape: ScatterND: incorrect update shape`, retried with dynamic lengths 1/64/256, then `Failed to initialize MIGraphX` (`migraphx_common.cpp:597`), exit -6 | | build-only (BLOCKED, per README) |
+| camera_streampetr | none | all 3 programs compile, then `Warning: Could not get data type for tensor: post_memory_timestamp`, `Failed to setup pts_head TRT bindings.`, rc 250 after 199 s (DOUBLE output, deferral `autoware-tensorrt-common-migraphx-double-output`) | | build-only (BLOCKED, per README) |
+| diffusion_planner (v5.0) | none | the encoder now parses; the process aborts in the MIGraphX compile: `LLVM ERROR: Failed to infer result type(s): "rock.transform"(...) {} : (tensor<64x40960xf32>) -> ( ??? )`, rc 250 after 26 s | | build-only (BLOCKED, per README) |
+| shape_estimation | pointnet.onnx unavailable (403, not on Hugging Face) | not run | | not run (per README) |
+
+Notes on the table:
+- The yolox seg16cls first fp32 launch compiled its program and then published nothing for 19 minutes until the harness killed it. Its log was empty (block-buffered pipe), so the cause is unknown. Every later launch answered, including three more fresh compiles. This was not reproduced, and is recorded only.
+- The diffusion planner's shipped launch file fails before the node starts with `package 'autoware_tensorrt_plugins' not found`, because that package is not built for HIP. The run used the param file with `plugins_path` pointing at a missing file. The earlier records call the failure a parse failure; at this head the encoder parses and rocMLIR aborts while compiling it. The decoder and turn indicator were not reached. The README's "do not parse" sentence is about the models on each of the node's paths, and the model the node reached first fails during compile, not parse. Whether the README wording needs adjusting is for the porter.
+- transfusion: upstream's `shufflePoints_kernel` permutes over the whole `cloud_capacity` (2,000,000), so about N^2/capacity points survive. A 24,520-point cloud gives "Too few voxels (300)". The run used capacity N+1 for a deterministic voxel count. This is upstream behavior, not the port's. Per-shape compiles were observed: 37-66 s at setup, 22-30 s for each new voxel count inside the callback, and a reused count answers in under 0.1 s. With the shipped capacity the count changes every frame, as the README's ROCm note says.
+- simpl: the node's lane tensors depend on lanelet iteration order (upstream CPU code), so the comparison uses the node's captured inputs. Its offline inference path matches CPU ORT to 7.9e-6 and is bit-identical over 3 runs.
+
+### Kernel coverage (the joint review's "never run on a GPU" list)
+
+- **Classifier preprocess (autoware_tensorrt_classifier): still never run, and unreachable.** `TrtClassifier::doInference` (`tensorrt_classifier.cpp:374-380`) preprocesses on the CPU (`preprocess_opt`). `preprocessGpu` (:265), the only caller of `resize_bilinear_letterbox_nhwc_to_nchw32_batch_gpu`, has no caller, and neither do the classifier's `crop_resize_*` and `multi_scale_resize_*` (`preprocess.cu:521,589`). The only `TrtClassifier` user is `cnn_classifier.cpp:43,68`. No classifier kernel launched (`AMD_LOG_LEVEL=3`).
+- **Pointpainting preprocess: ran, and matches the reference.** The `image_projection_based_fusion::generateVoxels_random_kernel`, `generateBaseFeatures_kernel` and `generateFeatures_kernel` kernels ran, plus the shared scatter, decode and circle NMS kernels.
+- **CenterPoint preprocess and scatter: ran, and match the reference.** The kernels were `generateSweepPoints_kernel`, `shufflePoints_kernel`, `generateVoxels_random_kernel`, `generateBaseFeatures_kernel`, `generateFeatures_kernel` (the `__syncthreads()` after an early return), `scatterFeatures_kernel`, `generateBoxes3D_kernel` and `circleNMS_Kernel`, plus the thrust/rocprim count_if, copy_if and sort kernels. They also launch in the hanging runs.
+- **frnet: still never run.** The constructor dies in the MIGraphX parse before `PreprocessCuda`/`PostprocessCuda` exist. The only HIP calls were `hipSetDeviceFlags`, `hipGetDevice` and `hipGetDevicePropertiesR0600`.
+- Also seen running: the yolox `resize_bilinear_letterbox_nhwc_to_nchw32_batch_kernel` and `argmax_gpu_kernel`, the fine detector's `multi_scale_resize_bilinear_letterbox_nhwc_to_nchw32_batch_kernel`, the calibration `undistort_image_kernel`, `project_points_kernel` and `dilate_kernel`, and the transfusion preprocess kernels and `generateBoxes3D_kernel`.
+
+### Gates
+
+- CUDA compile: already recorded at this head ("CUDA 12.8 + TensorRT 10.8 compile check at 49f57b12", gfx950: pass), so it was not repeated. This host has no nvcc.
+- `python3 utils/jargon.py --port autoware_universe`: clean.
+- Documentation: every package has its ROCm README section, and every README command builds from an empty workspace (above).
+- Fork clone clean at 49f57b12 (`git status --porcelain` empty).
+
+### Cleanup
+
+The workspaces (`ws_h`, `ws_r`), the exported source tree, the harness builds, the node-probe outputs, the scratch model directories, the `*.mxr` programs compiled by the tests and the `/tmp/awv3...` alias were all deleted at the end. The relocated `env/` stays in the job directory, hard-linked to the review3 job's copy except for the 1,009 rewritten files. A later job copying it replaces the alias string `/tmp/awv3` + `x` padding (80 characters). The stage-2 node scripts and the four write-ups were kept in `harness/stage2_nodes/` (scripts name this job's paths; adjust `J` and the alias when reusing them).
+
+## Investigation 2026-12-10: HIP legacy-stream hang in centerpoint, pointpainting, transfusion
+
+Requested by Jeff Daily: root-cause the hang that failed the gfx942 validation at fork head 49f57b12 (deferral `hip-legacy-stream-wait-node-hang`). Fleet job mi300c-20261210-132309-inv-hang-autoware-universe-prompt, linux-gfx942, AMD Instinct MI300X, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher. No lock taken, no project state changed, nothing pushed to any fork. All changes below were made in scratch copies under the job directory.
+
+### Root cause
+
+The trigger is `hipSetDeviceFlags(hipDeviceScheduleBlockingSync)` in autoware_cuda's MIGraphX TrtCommon constructor (`autoware_tensorrt_common/src/migraphx_common.cpp:577` at 78e40fa3). It mirrors upstream's `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)` in the TensorRT TrtCommon constructor (`src/tensorrt_common.cpp:52`). The nodes create their stream before they construct TrtCommon, so the call arrives after the device already has live queues. The probe shim recorded this order in centerpoint: `hipStreamCreate` (stream_), then `hipSetDeviceFlags(4)` twice (encoder and head TrtCommon), then cuda_blackboard's two `hipStreamCreateWithFlags(1)`. transfusion has the same order (`transfusion_trt.cpp:42` creates the stream, `:139` constructs TrtCommon). pointpainting uses CenterPointTRT.
+
+On this HIP runtime that call corrupts every queue that already exists. The source is rocm-systems 43fa692e (TheRock 9a27442c, ROCm 10.2.0, HIP 7.17.26434), read through the GitHub API:
+- `ihipSetDeviceFlags` (`clr/hipamd/src/hip_device_runtime.cpp:877`) calls `device->SetActiveWait(false)` on the live device. It never returns the `hipErrorSetOnActiveProcess` that `hip_runtime_api.h` documents, and the header calls BlockingSync "a synonym for hipDeviceScheduleYield" on ROCm, which the code does not do.
+- Each queue's `HwQueueTracker::Create()` (`clr/rocclr/device/rocm/rocvirtual.cpp` ~:722) made its signal ring with no interrupt, plus 5 interrupt signals in `signal_pool_irq_`, because ActiveWait was true at creation.
+- `HwQueueTracker::ActiveSignal` (:816) swaps an interrupt signal into the slot when a command needs a completion callback (a batch head or callback marker, as in a null-stream launch that waits for a blocking stream). It does so only `if ((flags_.interrupt_ != use_irq) && gpu_.dev().ActiveWait())`. After the flip, ActiveWait() is false, so the slot keeps its non-interrupt signal.
+- `hsa_amd_signal_async_handler` (ROCr `hsa_ext_amd.cpp`) returns `HSA_STATUS_ERROR_INVALID_SIGNAL` for a non-interrupt signal when interrupt waits are on. CLR logs `rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!`, decrements its counter and goes on. The command is then never marked complete, so the next wait for it never returns: `hipFree` (thrust temporaries), a device sync, or MIGraphX's own allocations in transfusion's compiles.
+- rocm-systems develop has the same `ActiveWait()` guard (`rocvirtual.cpp:1320`) and the same `SetActiveWait` calls (`hip_device_runtime.cpp:877-887`). That is from reading the source only; develop was not run.
+
+It is not resource exhaustion. In the minimal reproducer at `AMD_LOG_LEVEL=5`, flags set after the streams: 2 handlers register (before the flip), then the next 2 fail and it hangs. Flags never set, or set before any queue exists: 8 register and 0 fail. In the nodes, the failures are 2 per first message (or 19 to 62 in the runs that get further), with 0 in every fixed run.
+
+The validator's "thrust on the legacy null stream after work on a blocking stream" is the shape that needs the lost callback. cuda_blackboard's `hipStreamWaitEvent(hipStreamLegacy, ...)` is not involved (v3 below). Both shapes are legal CUDA and legal HIP.
+
+### Evidence
+
+Minimal reproducer (`w/repro/min.hip` in the job directory, source below), `hipcc --offload-arch=gfx942 -O2`, `timeout 20`, 10 runs per mode:
+
+| mode | result |
+|---|---|
+| 0: never call hipSetDeviceFlags | 10/10 complete |
+| 1: call it after a blocking stream and the null stream were used | 0/10 complete, 10/10 hang |
+| 2: call it before any other HIP call | 10/10 complete |
+
+- The validator's own `repro.hip`, plus the same call after the streams (argument 5: `repro_flags 5 20000 1 40 <0|1|2>`), gives the same 10/0/10. The validator's 5 runs without the call did not hang because that call was the missing ingredient. MIGraphX and ROS are not needed.
+- Mode 1 at `AMD_LOG_LEVEL=4`: `hipSetDeviceFlags ( 4 )`, the stream_ kernel, `hipMalloc`, the null-stream `hipLaunchKernel` logs `failed to set the handler!` twice, then `hipFree` logs `Host wait on completion_signal=...` and `Host active wait for Signal ... for 100000 ns` and never returns. That is the transfusion trace from validation.
+- gdb at the hang (mode 1; the binary started as gdb's child, ptrace_scope 1): thread 1 is in `std::condition_variable::wait` under `libamdhip64` from `hipFree` in `main`. Threads 2 and 3 are ROCr `Runtime::AsyncEventsLoop` in `hsaKmtWaitOnMultipleEvents_ExtCtx` (one via `Signal::WaitAnyExceptions`). That matches autoware_cuda's recorded gdb of `hip-async-handler-failure-hipfree-hang`.
+
+Nodes at 49f57b12: Release `-DAUTOWARE_HIP=ON` workspace `ws_h` (`env/scripts/build_ws.sh --pkgs "autoware_lidar_centerpoint autoware_image_projection_based_fusion autoware_lidar_transfusion"`, rc 0) over the underlay (autoware_cuda 78e40fa3, cuda_blackboard 2a121244). The validator's harness (`harness/stage2_nodes/b_cp_pp`, `c_tf_apollo_frnet`) was used with paths adapted. centerpoint: fp32, num_past_frames 0, the 219,659-point synthetic scan, 2 messages per run, `AMD_LOG_LEVEL=1`, and "published" means 2 of 2 outputs. Each variant changes one thing. The scratch overlays (`w/var/v*`) are built by `colcon build --packages-select <pkg>` over ws_h with the same CMake arguments, and sourced after ws_h.
+
+| centerpoint variant (single change) | runs | published | hung | handler failures per run | output |
+|---|---|---|---|---|---|
+| baseline (as shipped) | 10 | 0 | 10 | 2 or 53 | none |
+| LD_PRELOAD shim: `hipSetDeviceFlags` is a no-op returning hipSuccess | 10 | 10 | 0 | 0 | 5/5 boxes, identical to the AMD_SERIALIZE_KERNEL=2 run |
+| v1: autoware_tensorrt_common with the `hipSetDeviceFlags` line removed | 10 | 10 | 0 | 0 | 5/5 boxes, identical (20/20 outputs) |
+| v3: cuda_blackboard waits on `nullptr` instead of `hipStreamLegacy` (both callbacks) | 10 | 0 | 10 | 2 or 53 | none |
+| v2: centerpoint built with `-DCMAKE_HIP_FLAGS=-fgpu-default-stream=per-thread` | 10 | 9 | 1 | 62 (1 in the hung run) | WRONG: 0 objects in all 18 outputs |
+| v4: postprocess thrust calls on `thrust::hip::par.on(stream)` | 10 | 10 | 0 | 54 to 58 | 5/5 boxes, identical |
+| v5: LD_PRELOAD shim: `hipFree(p)` becomes `hipFreeAsync(p, nullptr)` | 10 | 0 | 10 | 2 or 53 | none |
+
+The identical output, from the serialized compile run and every v1/shim/v4 output: CAR 0.764 (-12.00, 2.05), CAR 0.699 (10.13, 3.42), CAR 0.446 (16.14, -4.98), CAR 0.389 (5.99, -12.05), TRUCK 0.357 (-8.15, -5.97). These are the validator's reference-matched boxes.
+
+- v2 publishes empty detections. On the per-thread stream, thrust no longer waits for `generateBoxes3D_kernel` on stream_, so it reads an unfilled buffer, and it still hung once. It is not a fix.
+- v4 publishes correct boxes while 54 to 58 callbacks per run are still lost. It only avoids the waits that would expose them, so it is a mask, not a fix.
+- pointpainting (`exp_pp.sh`, shipped thresholds, fp32, 2 messages): baseline 0/3 published (146 to 147 clouds sent, 2 handler failures each); v1 overlay 10/10, 0 handler failures. All 20 outputs are TRUCK 0.490 at (-8.148, -5.912), identical to the serialized run and to the validator's record.
+- transfusion (`tf_run.sh` with the shipped opt-30000 ML profile, fp32, cloud_capacity 100002, clouds 0 then 1, so each frame compiles a new MIGraphX shape: 19353, then 30597 voxels): baseline 0/2 runs answered any frame (19 handler failures each, killed after 400 s). v1 overlay 4/4 runs answered both frames (4 objects after 29 s, then 5 objects after 23 to 28 s, the reference counts), 0 handler failures. The validator's "all runtime compiles with opt 30000 stall" is the same lost callback; the shape dependence was timing.
+
+### On CUDA
+
+Upstream is correct by CUDA semantics. The CUDA Runtime API reference for cudaSetDeviceFlags: "If the current device has been set and that device has already been initialized, the previous flags are overwritten." It returns cudaSuccess or cudaErrorInvalidValue only, so CUDA applies the call to a live context consistently. Thrust with `thrust::device` on the legacy default stream after kernels on a `cudaStreamCreate` stream is ordered by the legacy-stream implicit synchronization. cuda_blackboard's wait on `cudaStreamLegacy` is legal. Not run on NVIDIA, because the semantics are documented and the HIP reproducer has no CUDA analogue to fail.
+
+Classification: a ROCm runtime bug (CLR: a scheduling-mode change on a live device leaves existing queues unable to register completion callbacks, silently). The port triggers it by copying upstream's call into the HIP backend. It is not a cuda_blackboard defect, not a defect in the node packages, and not an upstream latent bug.
+
+### Recommended fix
+
+In AMD-Ecosystem/autoware_cuda `moat-port` (no upstream PR is open; the stage is review-passed at 78e40fa3, so this is a porter round that moves head_sha): drop the `hipSetDeviceFlags(hipDeviceScheduleBlockingSync)` call from the MIGraphX TrtCommon constructor (`autoware_tensorrt_common/src/migraphx_common.cpp:575-577`). Add a one-line comment saying why: changing the schedule mode after streams exist loses HIP stream callbacks, so HIP keeps its default (active wait with yield). The CUDA backend (`tensorrt_common.cpp`) stays unchanged. This is v1 above: centerpoint 10/10, pointpainting 10/10, transfusion 4/4, with outputs equal to the serialized runs. Nothing changes in cuda_blackboard (its frozen `moat-port` is not needed) or in the autoware_universe node packages.
+
+The cost: HIP host waits spin-yield instead of sleeping on an interrupt, so a waiting thread uses more CPU. That is the default for every other HIP program, and calling BlockingSync before any stream exists is not something a library constructor can guarantee.
+
+Follow-up in this fork: `autoware_cuda_pointcloud_preprocessor` calls `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)` (mapped to `hipSetDeviceFlags`) first thing in its node constructor (`cuda_pointcloud_preprocessor_node.cpp:142`). That is safe in its own process, which is how every stage-1 run so far was done. It hits this bug if the node is loaded into a component container after another GPU node has already created a stream, as in a combined Autoware perception container. Not reproduced here.
+
+Deferral bookkeeping, for a person: `hip-legacy-stream-wait-node-hang` (autoware_universe) is misnamed, since the legacy-stream wait is not the cause. It and autoware_cuda's `hip-async-handler-failure-hipfree-hang` are one ROCm bug. autoware_cuda's gtest sequence fits too: a test that builds a TrtCommon (setting the flags) after earlier tests created streams.
+
+### Minimal reproducer (draft for ROCm/rocm-systems, not filed)
+
+```cpp
+// hipSetDeviceFlags(hipDeviceScheduleBlockingSync) after streams exist, then a legacy null-stream
+// launch that has to wait for a blocking stream, then hipFree. Hangs on ROCm 10.2 (HIP 7.17).
+// usage: min [mode] [iters]   mode 0: never set the flags; 1: set them after the streams are in
+// use; 2: set them before any other HIP call
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+
+#define CK(x)                                                              \
+  do {                                                                     \
+    hipError_t e = (x);                                                    \
+    if (e != hipSuccess) {                                                 \
+      printf("%s failed: %s\n", #x, hipGetErrorString(e));                 \
+      exit(1);                                                             \
+    }                                                                      \
+  } while (0)
+
+__global__ void spin(float * a, int n, int iters)
+{
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n) return;
+  float v = a[i];
+  for (int k = 0; k < iters; ++k) v = v * 0.999f + 0.001f;
+  a[i] = v;
+}
+
+int main(int argc, char ** argv)
+{
+  const int mode = argc > 1 ? atoi(argv[1]) : 1;
+  const int iters = argc > 2 ? atoi(argv[2]) : 3;
+  if (mode == 2) CK(hipSetDeviceFlags(hipDeviceScheduleBlockingSync));
+
+  hipStream_t stream;
+  CK(hipStreamCreate(&stream));  // blocking stream: the null stream synchronizes with it
+  const int n = 1 << 22;
+  float * a;
+  CK(hipMalloc(&a, n * sizeof(float)));
+  CK(hipMemsetAsync(a, 0, n * sizeof(float), stream));
+  CK(hipMemsetAsync(a, 0, 4, nullptr));
+  CK(hipDeviceSynchronize());
+
+  if (mode == 1) CK(hipSetDeviceFlags(hipDeviceScheduleBlockingSync));
+
+  for (int it = 0; it < iters; ++it) {
+    spin<<<n / 256, 256, 0, stream>>>(a, n, 20000);
+    float * tmp;
+    CK(hipMalloc(&tmp, 1 << 20));
+    spin<<<1, 64, 0, nullptr>>>(tmp, 64, 1);  // must wait for `stream`
+    CK(hipFree(tmp));
+    printf("iter %d\n", it);
+    fflush(stdout);
+  }
+  CK(hipDeviceSynchronize());
+  printf("done\n");
+  return 0;
+}
+```
+
+Draft issue for ROCm/rocm-systems (labels at creation: `bug`, `project: clr`; nothing similar found by `gh search issues` for "hipSetDeviceFlags hang", "hipDeviceScheduleBlockingSync hang" and "failed to set the handler" in ROCm/rocm-systems, ROCm/clr and ROCm/HIP):
+
+Title: `[CLR] hipSetDeviceFlags(BlockingSync) after stream creation hangs hipFree`
+
+Body:
+
+```
+### Problem Description
+Calling hipSetDeviceFlags(hipDeviceScheduleBlockingSync) after a stream has been used makes later cross-stream synchronization hang. A null-stream kernel launch that has to wait for a blocking stream logs `rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!` twice, and the next hipFree waits forever ("Host active wait for Signal", main thread in a condition variable under hipFree, both ROCr AsyncEventsLoop threads in hsaKmtWaitOnMultipleEvents). The same program completes when the flags are never set or are set before any other HIP call (10/10 each; 0/10 when set after the streams are in use). CUDA documents cudaSetDeviceFlags on an initialized device as overwriting the flags, and libraries that wrap TensorRT-style setup call it from constructors after the application created its streams, so this hangs real applications (ROS 2 Autoware lidar detection nodes ported to HIP).
+
+Cause, from reading the source: ihipSetDeviceFlags calls device->SetActiveWait(false) on the live device. Queues created earlier hold non-interrupt signals, and HwQueueTracker::ActiveSignal swaps in an interrupt signal for a callback command only while ActiveWait() is true. So the callback goes onto a non-interrupt signal, hsa_amd_signal_async_handler returns HSA_STATUS_ERROR_INVALID_SIGNAL, the failure is only logged, and the command never completes. The header documents hipErrorSetOnActiveProcess, which is never returned, and describes BlockingSync as a synonym for Yield on ROCm, which the implementation does not do.
+
+### Operating System
+Ubuntu 24.04 (kernel 6.2.0-25)
+
+### CPU
+x86_64
+
+### GPU
+AMD Instinct MI300X (gfx942)
+
+### ROCm Version
+ROCm 10.2.0 (TheRock 9a27442c, rocm-systems 43fa692e), HIP 7.17.26434
+
+### Steps to Reproduce
+(attach the reproducer above as min.hip)
+
+    hipcc --offload-arch=gfx942 -O2 min.hip -o min
+    ./min 0 3   # completes
+    ./min 2 3   # completes
+    AMD_LOG_LEVEL=1 timeout 20 ./min 1 3   # two "failed to set the handler!" lines, then hangs in hipFree
+
+### Additional Information
+Expected: either apply the new scheduling mode to existing queues (CUDA's documented behavior) or keep each queue's signal handling consistent with the mode it was created in (for example, do the interrupt-signal swap regardless of the current ActiveWait()), and never silently drop a completion callback.
+```
+
+The draft was checked against the reproducer runs above. The OS line is the container's Ubuntu userspace on the host kernel shown; confirm both before filing.
+
+### Environment and cleanup
+
+- `cp -al` of job mi300c-20261210-114246-val3's `env/`, `w/tools` and its venv's TheRock ROCm 10.2.0 SDK, onnxruntime and patchelf packages into this job's directory and `$FLEET_VENV`. Its `w/*.sh` and `sp_params.yaml` were copied as files.
+- The alias `/tmp/awv3` + `x` padding (80 characters) was replaced by `/tmp/awi4` + `x` padding with `w/tools/relocate.py` (944 files rewritten as new files, 30 symlinks relinked, 1081 `.pyc` deleted). The copied comgr cache was deleted.
+- Re-verified: `hipconfig --version` 7.17.26434-0000000; `migraphx-driver verify --onnx .../dummy_network.onnx` passes on GPU 3 (MIGraphX 2.19.0.f0239c9).
+- The underlay clones were not touched. Variants built from copies in `w/var` only.
+- The fork source came from a depth-1 fetch of 49f57b12 from AMD-Ecosystem/autoware_universe into `w/fork`, read-only use.
+- `ulimit -c 0` and `timeout` around every GPU run. `MAX_JOBS` 192.
+- Disk: 19 GB free at the start, 14 GB at the lowest. At the end, the workspaces, variant builds, fork clone, compiled `.mxr` programs, logs, reproducer binaries and the `/tmp/awi4...` alias were deleted. The relocated `env/` stays in the job directory, hard-linked to the earlier jobs' copies except for the rewritten files.
+
+### Questions for Jeff
+
+1. Fix location: remove `hipSetDeviceFlags(hipDeviceScheduleBlockingSync)` from autoware_cuda's MIGraphX TrtCommon constructor in a porter round on autoware_cuda (head moves from 78e40fa3, then review and revalidation), and revalidate autoware_universe at its unchanged head against the new underlay. Recommendation: yes. It is the single change that removed the hang in all three nodes with exact outputs, and cuda_blackboard and the node packages need nothing.
+2. The stage-1 preprocessor node's `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)` (`cuda_pointcloud_preprocessor_node.cpp:142`): skip it on HIP in the same way in this fork, or leave it, since it runs before the node creates any stream in its own process? Recommendation: skip it on HIP in the next autoware_universe porter round, because a shared component container would hit this hang.
+3. File the ROCm issue above on ROCm/rocm-systems (labels `bug`, `project: clr`) with the reproducer. Recommendation: yes, as drafted.
+4. Deferrals: rule `hip-legacy-stream-wait-node-hang` (autoware_universe) and `hip-async-handler-failure-hipfree-hang` (autoware_cuda) as the same ROCm bug, amend the first one's summary (the legacy-stream wait is not the cause), and record the issue URL on both once filed. Recommendation: yes.

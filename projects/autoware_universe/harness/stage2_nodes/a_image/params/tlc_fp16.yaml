@@ -1,0 +1,13 @@
+/**:
+  ros__parameters:
+    approximate_sync: false
+    precision: fp16
+    mean: [123.675, 116.28, 103.53]
+    std: [58.395, 57.12, 57.375]
+    over_exposure_threshold: 0.85
+    under_exposure_threshold: -0.83
+    traffic_light_type: 0
+    classifier_type: 1
+    model_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/a_image/models/tlc/traffic_light_classifier_mobilenetv2_batch_6.onnx
+    label_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/a_image/models/tlc/lamp_labels.txt
+    build_only: false

@@ -1,0 +1,35 @@
+/**:
+  ros__parameters:
+    max_depth: 128.0
+    dilation_size: 1
+    height: [1080, 1860, 2160]
+    width: [1920, 2880, 3840]
+    trt_precision: fp32
+    cloud_capacity: 2000000
+    onnx_path: "/var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/d_calib_simpl_misc/models/calib/calibration_status_classifier.onnx"
+    runtime_mode: active
+    period: 5.0
+    queue_size: 5
+    ego_box: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    input:
+      cloud_topics: ["/sensing/lidar/concatenated/pointcloud"]
+      image_topics: ["/sensing/camera/camera8/image_raw"]
+      approx_deltas: [0.1]
+      miscalibration_confidence_thresholds: [0.0]
+      already_rectified: [false]
+    prerequisite:
+      linear_velocity_check:
+        enabled: false
+        source: twist_with_cov_stamped
+        threshold: 3.0
+        timeout: 1.0
+      angular_velocity_check:
+        enabled: false
+        source: twist_with_cov_stamped
+        threshold: 0.1745
+        timeout: 1.0
+      objects_check:
+        enabled: false
+        source: predicted_objects
+        threshold: 100
+        timeout: 1.0
