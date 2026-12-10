@@ -1466,3 +1466,10 @@ Every process exited on its own and nothing was killed. Afterwards no `venv-whee
 ## Surface accounting closed at 27b3dd28 (2026-12-09)
 
 The 61 items session 8 left `owed` moved to `covered`, each with the notes section that re-proves it at the head (the release wheel suites at 836a2c1e, the three validations at 27b3dd28, the release wheel builds, the CUDA checks, the review's workflow check, session 5's CPU-only comparison). `utils/surface.py check warp-1.16`: fully accounted for. `moatlib.py pr-ready warp-1.16`: PR-ready=True.
+
+## Released: v1.16.1-amd0 (2026-12-10)
+
+- Review PR https://github.com/AMD-Ecosystem/warp/pull/47 approved by jeff Daily (`/moat approve`); `upstream.py --finish-release --apply --name warp-1.16` pushed the annotated tag `v1.16.1-amd0` at `27b3dd28`, closed PR 47 unmerged and froze `release/1.16.1.amd0`.
+- Draft release "Warp 1.16.1 for AMD GPUs" created by jeff with the approved notes (`agent_space/release-1.16/release-notes.md`); `upstream.py --release-assets --apply --via mi300 --container jdaily-fleet` attached both wheels, GitHub's digests matching the approved body: Linux `836a2c1e...2268` (41,892,654 bytes), Windows `e097dbbe...bf6a` (33,703,456 bytes).
+- Published by jeff 2026-12-10T00:10:04Z, marked latest: https://github.com/AMD-Ecosystem/warp/releases/tag/v1.16.1-amd0
+- Still open: deferral `hip-pointer-attribute-mempool-handle-unsupported` (ruled `now`) is marked `filed` when the approved ROCm/rocm-systems PR opens.
