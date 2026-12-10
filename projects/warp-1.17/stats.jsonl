@@ -48,3 +48,23 @@
 {"kind":"phase","ts":"2026-12-10T19:15:20Z","phase":"test","seconds":245.076,"exit":0,"cmd":"bash agent_space/run.sh p1-test_large 1800 -m warp.tests -s autodetect -p test_large.py"}
 {"kind":"phase","ts":"2026-12-10T19:28:39Z","phase":"test","seconds":762.116,"exit":0,"cmd":"bash agent_space/run.sh gpu-p1 3900 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261210-104404-warp117-porter-p1-prompt/moat/agent_space/gpu-p1.xml"}
 {"kind":"phase","ts":"2026-12-10T19:38:25Z","phase":"compile","seconds":40.912,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261210-113339-warp117-nvcc2-prompt/moat/agent_space/warp117 && /var/lib/jenkins/fleet/jobs/mi355-20261210-113339-warp117-nvcc2-prompt/venv/bin/python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"phase","ts":"2026-12-10T19:38:24Z","phase":"compile","seconds":72.532,"exit":0,"cmd":"bash agent_space/build.sh build0.log"}
+{"kind":"phase","ts":"2026-12-10T19:40:21Z","phase":"compile","seconds":70.878,"exit":0,"cmd":"bash agent_space/build.sh build1.log"}
+{"kind":"phase","ts":"2026-12-10T19:45:00Z","phase":"compile","seconds":70.174,"exit":0,"cmd":"bash agent_space/build.sh build2.log"}
+{"kind":"phase","ts":"2026-12-10T19:45:56Z","phase":"test","seconds":28.16,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_utils 1800 -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-10T19:46:04Z","phase":"test","seconds":8.069,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_hash_grid 1800 -m warp.tests -s autodetect -p test_hash_grid.py"}
+{"kind":"phase","ts":"2026-12-10T19:46:57Z","phase":"test","seconds":52.59,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_sparse 1800 -m warp.tests -s autodetect -p test_sparse.py"}
+{"kind":"phase","ts":"2026-12-10T19:47:26Z","phase":"test","seconds":29.054,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_deterministic_ 1800 -m warp.tests -s autodetect -p test_deterministic_*.py"}
+{"kind":"phase","ts":"2026-12-10T19:47:33Z","phase":"test","seconds":6.425,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_hip_alloc_cache 1800 -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-10T19:47:44Z","phase":"test","seconds":11.34,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_graph 1800 -m warp.tests -s autodetect -p test_graph.py"}
+{"kind":"phase","ts":"2026-12-10T19:49:27Z","phase":"test","seconds":102.829,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_linear_solvers 1800 -m warp.tests -s autodetect -p test_linear_solvers.py"}
+{"kind":"phase","ts":"2026-12-10T19:49:29Z","phase":"test","seconds":1.661,"exit":0,"cmd":"agent_space/run.sh p2-c1-test_core_library_binary 1800 -m warp.tests -s autodetect -p test_core_library_binary.py"}
+{"kind":"phase","ts":"2026-12-10T19:49:59Z","phase":"test","seconds":29.899,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_utils 1800 -m warp.tests -s autodetect -p test_utils.py"}
+{"kind":"phase","ts":"2026-12-10T19:50:05Z","phase":"test","seconds":5.371,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_hash_grid 1800 -m warp.tests -s autodetect -p test_hash_grid.py"}
+{"kind":"phase","ts":"2026-12-10T19:50:21Z","phase":"test","seconds":15.84,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_sparse 1800 -m warp.tests -s autodetect -p test_sparse.py"}
+{"kind":"phase","ts":"2026-12-10T19:50:33Z","phase":"test","seconds":11.598,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_deterministic_ 1800 -m warp.tests -s autodetect -p test_deterministic_*.py"}
+{"kind":"phase","ts":"2026-12-10T19:50:38Z","phase":"test","seconds":5.256,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_hip_alloc_cache 1800 -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-10T19:50:48Z","phase":"test","seconds":10.007,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_graph 1800 -m warp.tests -s autodetect -p test_graph.py"}
+{"kind":"phase","ts":"2026-12-10T19:51:57Z","phase":"test","seconds":68.333,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_linear_solvers 1800 -m warp.tests -s autodetect -p test_linear_solvers.py"}
+{"kind":"phase","ts":"2026-12-10T19:51:59Z","phase":"test","seconds":1.848,"exit":0,"cmd":"agent_space/run.sh p2-c0-test_core_library_binary 1800 -m warp.tests -s autodetect -p test_core_library_binary.py"}
+{"kind":"phase","ts":"2026-12-10T20:04:49Z","phase":"test","seconds":732.148,"exit":0,"cmd":"agent_space/run.sh gpu-p2 3900 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261210-113343-warp117-porter-p2-prompt/moat/agent_space/gpu-p2.xml"}

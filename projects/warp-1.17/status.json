@@ -8,8 +8,8 @@
   "ext_type": "python-build-nvrtc",
   "stage": "porting",
   "adopted_at": "2026-12-10T00:31:26Z",
-  "updated_at": "2026-12-10T19:35:17Z",
-  "head_sha": "58b71c06e3c48367dabd866d1b7272f4c08a45e7",
+  "updated_at": "2026-12-10T20:06:07Z",
+  "head_sha": "64af4d11018531edecbf35539c29fb59334638c3",
   "depends_on": [
     "warp-1.16"
   ],

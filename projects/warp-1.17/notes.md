@@ -327,3 +327,61 @@ done
 Output: `apic.cpp{1,4}.i removed=0 added=0 other=0`, `warp.cpp{1,4}.i removed=0 added=4 other=0`, the other 24 `removed=0 added=2 other=0`.
 
 Phase 1's nvcc build and `cuda_pp.sh` at `58b71c06`: done.
+
+## Porting session 3 (2026-12-10, linux-gfx942 MI300X, porter): Phase 2
+
+Requested by jeff Daily: Phase 2 of `plan.md` only (B.1 graph-capturable sorts on HIP, B.2 `sparse.cu` capturable compaction, B.3 `sort.cpp` TLS), proof with the allocation cache on and off; Phase 3 not started (findings 1-2 stay as recorded). Two MI300X, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (`amd-smi process -g 0 1` empty before the runs); every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh`, under `utils/timeit.sh warp-1.17 test`). Lock re-taken with `set-state warp-1.17 linux-gfx942 porting` (no earlier holder: session 2 had released it).
+
+### Environment
+Session 2's recipe in this job's directory: `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" ruff==0.15.20 clang-format==22.1.5` into the job venv (`rocm-sdk init`, `python -m rocm_sdk version` 10.2.0); fork clone `GIT_LFS_SKIP_SMUDGE=1 git clone --reference <session 2 clone> --dissociate --branch release/1.17.0.amd0`, `git lfs pull`, LFS `pre-push` moved to `.git/hooks/pre-push.lfs-original`, `protect-fork warp-1.17`. Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath` -> "Warp build succeeded" (71 s incremental).
+
+### Commit (pushed to `release/1.17.0.amd0`, `58b71c06..64af4d11`)
+| sha | title | plan item |
+|---|---|---|
+| `64af4d11` | [ROCm] Allocate a sort's capture side buffer without the memory pool | B.1 |
+
+`advance-head warp-1.17 64af4d11...`. Integrity clean (`git status --porcelain --untracked-files=no` empty). `jargon.py --port warp-1.17`: clean. `prose.py` on the body: clean. `audit-commits warp-1.17`: no finding on `64af4d11`. `ruff format --check`/`ruff check` on the test file and `clang-format --dry-run` on `sort.cu`: clean.
+
+**Native and build files touched (for the coordinator's nvcc build and `cuda_pp.sh` at `64af4d11`):** `warp/native/sort.cu` only, in `acquire_temp_buffer`: the `cached_side_alloc(...)` call is now inside `#if WP_ENABLE_HIP` / `#else` / `#endif`, with the CUDA arm the unchanged original line (`cached_side_alloc(size, mempool_supported, ...)`). The preprocessed CUDA units should differ from `58b71c06` only in `__LINE__` values after that point in `sort.cu`. Python: `warp/tests/cuda/test_hip_alloc_cache.py` (test registration and docstring).
+
+### B.1 graph-capturable sorts on HIP
+Change (`64af4d11`): in a child-graph or unregistered capture, `acquire_temp_buffer` now calls `cached_side_alloc(size, false, ...)` on HIP, i.e. the synchronous branch upstream uses for devices without memory pools: `wp_alloc_device_default` (`hipMalloc`) in relaxed capture mode, recorded as `is_async = false` and freed with `wp_free_device_default` (`hipFree`, deferred while any capture is active) when the graph is destroyed. The same reason and wording as the 1.15 deterministic-mode capture buffers (`det_buffer_allocation_scope`, `ScopedMempool(device, False)` on HIP); deferral `hip-mallocasync-refused-during-blocking-stream-capture` (warp-1.15) is the HIP defect behind it. With the cache on, the old path only worked because the side-stream request always missed the cache and the miss path used `hipMalloc`; now both settings take the same path and never touch the cache for this buffer.
+
+The registered top-level path (ephemeral graph allocation on the capturing stream, freed in-capture) is unchanged and takes the 1.16 Q8 path (no free node; the graph keeps the block until relaunch with `AutoFreeOnLaunch` or destruction), as the plan expected; covered by the relaunch loops below.
+
+Evidence:
+- Before (`58b71c06` build), cache off: `agent_space/probes/sortcap_nocache.py` (session 2's probe) -> `Warp CUDA error 900: operation not permitted when stream is capturing (in function wp_alloc_device_async, warp/native/warp.cu:1172)`, "Warp sort error: Failed to acquire radix sort buffer", wrong results. After: passes, cache off and on.
+- `test_sort_side_alloc_during_unregistered_capture` (session 2's test) is now registered for every HIP mempool device regardless of the cache (it was behind `add_cache_test`, so it skipped with the cache off). **Mutation check**: with the `sort.cu` guard reverted and rebuilt, `WARP_ENABLE_HIP_ALLOC_CACHE=0 -p test_hip_alloc_cache.py` -> FAILED (failures=2), the two cases, each printing the error 900 above; with the guard -> OK.
+- Matrix probe `agent_space/probes/sortcap_matrix.py` (int keys, float keys over bits 0-24 through the port's bit-range path with +0/-0 keys, segmented sort; 100000 pairs each; uncaptured warm-up checked first): (a) `wp.ScopedCapture`, launched 5 times, graph deleted, then uncaptured sorts; (b) unregistered `hipStreamBeginCapture` (global mode), `hipGraphInstantiate` flags 0, launched 5 times; (c) the same raw capture registered with `wp.ScopedCapture(..., external=True)`. On cuda:0 and cuda:1, cache on and off: 3 OK each (4 runs). (b) prints upstream's unregistered-capture leak warning, as designed. The float bit-range temporaries (`ScopedTemporary`) inside these captures are stream-ordered allocations on the capturing stream, which HIP allows, and need no change.
+
+Phase 2 proof set (`-s autodetect -p <file>`, head `64af4d11`):
+
+| file | cache on (default) | `WARP_ENABLE_HIP_ALLOC_CACHE=0` |
+|---|---|---|
+| test_utils | 138, OK (skipped=6) | 138, OK (skipped=6) |
+| geometry/test_hash_grid | 66, OK | 66, OK |
+| test_sparse | 97, OK (skipped=1) | 97, OK (skipped=1) |
+| deterministic/test_deterministic_* | 185, OK (skipped=4) | 185, OK (skipped=4) |
+| cuda/test_hip_alloc_cache | 24, OK (skipped=2) | 14, OK (skipped=11) |
+| test_graph | 78, OK (skipped=13) | 78, OK (skipped=13) |
+| test_linear_solvers | 82, OK (skipped=4) | 82, OK (skipped=4) |
+| test_core_library_binary | 4, OK (skipped=1) | 4, OK (skipped=1) |
+
+No `Warp CUDA error` line in any run except the two expected out-of-memory lines from `test_hip_alloc_cache`'s OOM tests (cache on). Skips, all carried rulings: test_utils 4 "Conditional graph nodes not supported" (`test_radix_sort_pairs_capture_while` and `test_radix_sort_pairs_capture_if_forked_stream`, both GPUs) + 2 "Graph capture pause/resume not supported"; deterministic 4 and linear_solvers 4 conditional graphs; test_sparse 1 = `test_capturability_cuda_1` (the carried pinned-host copy on a non-zero device skip); test_hip_alloc_cache cache on: the 2 opt-in OOM fill skips, cache off: the 11 cache-only tests (`test_sort_side_alloc_during_unregistered_capture` runs and passes on both GPUs); core_library_binary 1 Windows-only. So the child-graph (`capture_while`) case of B.1 is unreachable on HIP by the 1.14 ruling; the unregistered and external cases are covered.
+
+### B.2 `sparse.cu` capturable compaction
+No change needed. 1.17's tail invalidation in `bsr_compress_inplace_compact_counts_kernel` (64-bit grid-stride loop) is plain device code, no warp intrinsics; the port's HIP changes to that file (64-bit ballot masks in `bsr_compress_select_sorted_runs`, 16-byte aligned dynamic shared memory, `wp_hip_memcpy_d2d_async`) do not touch it. 1.17's new `test_bsr_stale_compact_tail`, `test_bsr_compress_trailing_capacity` and `test_bsr_compress_trailing_capacity_capturability` pass on cuda_0 and cuda_1 with the cache on and off (the table above). wave32 still owed (Phase 4).
+
+### B.3 `sort.cpp` TLS
+`readelf -lW warp/bin/warp.so` (gfx942 HIP build): `PT_TLS` MemSiz `0xb8` (184 bytes), limit 64 KiB; `test_linux_core_library_tls_allocation_size` passes. The port's own `thread_local`s are `g_hip_current_context` and `g_hip_context_stack` in `cuda_util.cpp` (8 + 24 bytes); 1.17's per-thread histogram vector in `sort.cpp` is 24 bytes. `warp-clang.so` `PT_TLS` 0x68. The PE check is Phase 5 (Windows).
+
+### Full suite (regression check, cache on)
+Without the two struct tile-sort cases (`agent_space/dropts` first on `PYTHONPATH`, `--maxjobs 16`): **Ran 12798 tests in 727.0 s, FAILED (failures=5, skipped=229)**, 27 `Warp CUDA error` lines (same count as sessions 1 and 2). Per test against session 2's run at `58b71c06` (`cmpx.py`): same 12564 pass + 229 skip, nothing absent; the only tests not passing here that passed there are three `TestAsync` pool-off copies with the #16355 signature (`test_copy_i2f_h2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_NoGraph_AccessNone` 12.5 %, `test_copy_s2c_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone` 12.5 %, `test_copy_s2f_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_NoGraph_AccessBoth` 25 %), each passing alone 3 times (`-m unittest warp.tests.cuda.test_async.TestAsync.<name>`). The other two failures are finding 2 (`TestBvh.test_bvh_query_runtime_kind_cuda_{0,1}`, 41 of 100, Phase 3, unchanged). Session 2's once-seen `test_array_runtime_zero_step_cuda_0` and `test_devices_can_access_self_cuda_1` passed in this run.
+
+### Surface
+No entry moved. `feature:graph-capturable-sort`, `feature:radix-sort-bit-range`, `feature:cub-to-hipcub`, `feature:sparse`, `feature:deterministic-mode`, `feature:optim-linear-capturable`, `feature:graph-capture` have gfx942 evidence above and still owe wave32 (Phase 4); `test:core-library-binary` owes the Windows PE run (Phase 5).
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 2 is done on gfx942 apart from the CUDA compile. Next:
+- the nvcc build and `cuda_pp.sh` at `64af4d11` on the mi355 host (native file above; `58b71c06` also still owes it);
+- Phase 3, including findings 1 and 2.
