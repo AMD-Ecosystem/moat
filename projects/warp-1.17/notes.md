@@ -557,3 +557,7 @@ Used as `python3 -I shift_check.py pp_64af4d11/warp.cpp4.i 5250 4 | diff - <(sed
 
 ### What this covers from the plan
 Phase 0's "nvcc build and `cuda_pp.sh`" at `4c51188a`: done. All native-file changes through Phase 3 are now nvcc-checked. Still owed for `2df21085`'s CUDA device change: the tile tests and `test_fabricarray.py` on the V100 (NVRTC instantiation of the two templates).
+
+## Ruling on the DFA jump threading workaround (jeff, 2026-12-10)
+
+Option (a), as committed in `4c51188a`: `-mllvm -enable-dfa-jump-thread=false` for every hipRTC compile, accepting the measured per-thread BVH/mesh query cost (2 to 10 percent on MI300X). jeff asked that the code explain why where the pass is turned off. The current comment in `wp_hip_compile_program` names the miscompile only; **the next porter round adds a follow-up commit (no amend) that expands it** to say: the pass threads a loop around a switch on a value that is constant per kernel and dropped results (found by `test_bvh_query_runtime_kind`; correct at -O0/-O1, `-opt-bisect-limit` names this pass); it is disabled for every kernel, not just the BVH query, because it also rewrites user kernels and every BVH/mesh traversal loop and a miscompile there is silent; the cost; and that it can be re-enabled once a ROCm compiler release fixes the pass, verified with that test. Option (c) (compiler report) stays open as deferral `rocm-llvm-dfa-jump-threading-miscompile`, waiting on a reduced reproducer.
