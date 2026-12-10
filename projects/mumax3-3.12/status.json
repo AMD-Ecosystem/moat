@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-10T01:27:14Z",
+  "updated_at": "2026-12-10T01:27:26Z",
   "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
   "depends_on": [],
   "waivers": {},
@@ -188,7 +188,8 @@
     "approved_by": "jeffdaily",
     "at": "2026-12-10T01:27:14Z",
     "version": "3.12",
-    "rev": 0
+    "rev": 0,
+    "review_closed_at": "2026-12-10T01:27:26Z"
   },
   "published_sha": "b01245b2e4d43a82aa483eab27526dcb72417747"
 }
