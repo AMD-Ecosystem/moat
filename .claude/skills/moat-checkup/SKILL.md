@@ -90,6 +90,13 @@ the work in a commit with no pull request (MMseqs2 #1174, synced from their own 
 repository), pass that commit's URL instead: it must be on the default branch of the same
 repository, and `--content-differs` is then always required.
 
+A port the maintainers asked for in pieces (gpu4pyscf: ten PRs tracked in an issue)
+has no single PR of ours to record. Once a person has compared the port branch with
+upstream and rules that the pieces carry it, `moatlib.py set-landed-split <name>
+<PR URL>... --by <who>` checks each PR is merged in the upstream repository, records
+them in `pr_split`, makes the latest one `pr_url` with `pr_state` merged, and sets
+`published_sha` to the head, so nothing is outstanding.
+
 ## The gate is the approval, and it covers exactly what was approved
 
 Approving the review PR on our own fork means approving the code, the title and the body.
