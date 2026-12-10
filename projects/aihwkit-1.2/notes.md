@@ -2221,3 +2221,20 @@ These are all the commits in `origin/mirror-v1.2..623421c` whose message contain
 **Docs-only delta: no rebuild and no GPU run needed or done.** Next review: README.md:328 and the correction lines in this file (the "Correction 2026-12-09" lines and this section); nothing else changed.
 
 Stage: `porting` (lock) from `changes-requested`, `advance-head` to 45603fd inside `porting` (reviewed_sha stays 8f7f08c), then `ported`, which releases the lock.
+
+## Review 2026-12-09, round 18 delta (reviewer, windows-gfx1151, laptop)
+
+Scope: `git diff 623421c..45603fd` on `release/1.2.0.amd0` (reviewed_sha 8f7f08c; the rounds 16-17 review found nothing else in 8f7f08c..623421c). `git ls-remote` shows the branch at 45603fd and `mirror-v1.2` at e6211c8; fork clone clean. One commit, 45603fd (README.md +1/-1), plus the round 18 notes (77 added lines, 0 removed). pr-review skill in local-branch mode, fact-checks inline. Verdict: **review passed**, no findings. The rounds 16-17 Finding 1 is answered. The squash-list entries for 14405f4, 670fd61 and the twelve MI250X messages are not re-counted.
+
+Checked:
+
+- README.md:328 reads `Instinct MI250`. All five GPU-table lines (:326-330) are 115 columns with the pipes aligned. markdown-it-py 4.3.0 (`commonmark` + `table`) renders 2 tables, and the GPU table's cells are as written. The blob uses LF.
+- `git grep -n -i MI250 45603fd` over the whole tree finds README.md:328 only, so README.md and docs/source name no MI250X.
+- notes.md: 17 "Correction 2026-12-09" lines were added and nothing was removed. A section scan finds every `##` section before the rounds 16-17 review that names an MI250X opens with one. The two round 14 sections get the development-line wording, which is accurate: at 8f7f08c README.md:328 still carried the development line's `Instinct MI250X` row with "Linux, ROCm 7.2.1". The out-of-scope note is correct: `moat-port` (f708ce6) README.md:262 names `Instinct MI250X`.
+- Squash list: `git rev-list origin/mirror-v1.2..623421c` gives the twelve commits whose message contains MI250X, with the listed counts. 45603fd's own three mentions state the correction.
+- Commit 45603fd: the title is 53 characters, and `[ROCm]` is justified because the changed line names `gfx90a`. The body is ASCII, with no `#`, `@`, URL, `github`, trailer or noreply address. It discloses the AI agent in prose and has a fenced Test Plan. The author matches the other commits. `jargon.py --port aihwkit-1.2` is clean, `check.py commits` ok, `prose.py` clean. The CU figures (104 per GCD on the MI250 against 110 on the MI250X) are correct.
+- `moatlib.py classify aihwkit-1.2 623421c 45603fd`: `class=doc-only arch_independent=True inert=True`.
+
+The README rebuild note under "Before release" in the rounds 16-17 review still applies at 45603fd.
+
+Stage: `reviewing` (lock) from `ported`, then `review-passed`, which stamps reviewed_sha 45603fd and releases the lock.
