@@ -17,9 +17,11 @@ For the planner:
 
 Carried from warp-1.16 (its "For validators" section and plan): linux-gfx1201 full suite with `--maxjobs 6` or lower; on linux-gfx942 rerun alone the radix partial-bit-range and rocm-systems#16355 pool-off async copy intermittents before calling a failure (1.17 rewrites the sort's scratch handling, so a bit-range failure that reproduces alone is a port finding); force `check_p2p()` for two-GPU sessions on hosts without IOMMU sysfs entries. The full list is in `plan.md`, Validation plan, "For validators".
 
-Added by porting session 1 (2026-12-10): at `a4494aa9` the new 1.17 test `test_fabricarray_struct_tile_sort` raises `Warp CUDA error 700` on gfx942 and hangs its worker, which spoils every later class on that worker and holds the suite until the runner's one-hour limit. Until it is fixed, run the full suite without its two cases (porting session 1, finding 1, has the recipe) and run `test_fabricarray.py` on its own.
+Added by porting session 1 (2026-12-10): at `a4494aa9` the new 1.17 test `test_fabricarray_struct_tile_sort` raises `Warp CUDA error 700` on gfx942 and hangs its worker, which spoils every later class on that worker and holds the suite until the runner's one-hour limit. Until it is fixed, run the full suite without its two cases (porting session 1, finding 1, has the recipe) and run `test_fabricarray.py` on its own. Fixed by porting session 4 (`2df21085`): from `4c51188a` on, run the full suite with every case included.
 
 Added by porting session 2 (2026-12-10): two once-seen suite-load failures on gfx942 at `58b71c06`, both passing alone; rerun each alone before calling a failure: `TestArray.test_array_runtime_zero_step_cuda_*` (its subprocess has a 120 s timeout) and `TestDevices.test_devices_can_access_self_cuda_1`.
+
+Added by porting session 4 (2026-12-10): add the `usd-core` package to the test environment, or `test_mesh_query_aabb.py`, `test_mesh_query_point.py` and `test_mesh_query_ray.py` skip 27 tests ("Requires usd-core"). From `4c51188a`, hipRTC compiles every kernel with `-mllvm -enable-dfa-jump-thread=false` (session 4, finding 2), so per-thread BVH and mesh query timings are a few percent slower than at earlier heads by design.
 
 ## Intake screen and planning (2026-12-10, windows-gfx1151 host, intake and planner)
 
@@ -412,3 +414,106 @@ warp-1.14's `cuda_pp.sh` (the copy in warp-1.14 `notes.md`) and `pp_cmp.sh` (`no
 
 ### What this covers from the plan
 Phase 0's "nvcc build and `cuda_pp.sh`" at `64af4d11`: done. All native-file changes through Phase 2 are now nvcc-checked.
+## Porting session 4 (2026-12-10, linux-gfx942 MI300X, porter): Phase 3
+
+Requested by jeff Daily: Phase 3 of `plan.md` (C.1-C.6) plus session 1's findings 1 (struct tile sort fault) and 2 (kind-erased BVH query), causes before fixes, no skip without a measured HIP reason and jeff's ruling. Two MI300X, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (`amd-smi process -g 0 1` empty before the runs); every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh`, under `utils/timeit.sh warp-1.17 test`). Lock re-taken with `set-state warp-1.17 linux-gfx942 porting` (no earlier holder: session 3 had released it). gfx950 and gfx1100 runs of Phase 3 are separate jobs.
+
+### Environment
+Session 3's recipe in this job's directory: `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" ruff==0.15.20 clang-format==22.1.5` (`rocm-sdk init`, `python -m rocm_sdk version` 10.2.0); fork clone `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.17.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.17/src`, `git lfs pull`, LFS `pre-push` moved to `.git/hooks/pre-push.lfs-original`, `protect-fork warp-1.17`. Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath` -> "Warp build succeeded". New this round: `pip install usd-core` into the job venv. Without it the three mesh query files skip 27 tests ("Requires usd-core"); earlier sessions' geometry counts had those skips.
+
+### Commits (pushed to `release/1.17.0.amd0`, `64af4d11..4c51188a`)
+| sha | title | item |
+|---|---|---|
+| `2df21085` | Move bytes with memcpy in the generic tile shuffles | finding 1 |
+| `4c51188a` | [ROCm] Disable DFA jump threading in hipRTC kernel compiles | finding 2 (C.3) |
+
+`advance-head warp-1.17 4c51188a...`. Integrity clean (`git status --porcelain --untracked-files=no` empty). `jargon.py --port warp-1.17`: clean. `prose.py` on both bodies: clean. `audit-commits warp-1.17`: no finding on either commit (its 115 lines are the upstream commits, as before). `clang-format --dry-run` on `tile_reduce.h`, `tile_radix_sort.h`, `warp.cu` and `ruff format --check`/`ruff check` on `test_fabricarray.py`: clean.
+
+**Native and build files touched (for the coordinator's nvcc build and `cuda_pp.sh` at `4c51188a`):**
+- `warp/native/tile_radix_sort.h` and `warp/native/tile_reduce.h` (`2df21085`, shared code, reaches CUDA): in the generic `warp_shuffle_xor<T>` and `warp_shuffle_down<T>` templates, `*reinterpret_cast<T*>(input) = val` / `return *reinterpret_cast<T*>(output)` become `memcpy(input, &val, sizeof(T))` / `T result; memcpy(&result, output, sizeof(T)); return result;`, and the `buffer_align` constant and the two `alignas(buffer_align)` are removed; comments updated. Both templates sit under `#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)`, so they are in runtime-compiled kernels (NVRTC) and in the device pass of AOT units that include the tile headers. The CUDA device code changes here (the NVRTC side has `memcpy` from `cuda_crt.h`, as `builtin.h`'s bfloat16 conversions already use); the V100 run of the tile tests should cover it (plan's validation table).
+- `warp/native/warp.cu` (`4c51188a`): `wp_hip_compile_program` only, inside `WP_ENABLE_HIP`; two `stored_options.push_back` lines and a comment. No CUDA unit should change except `__LINE__` values after that point in `warp.cu`.
+- Python: `warp/tests/test_fabricarray.py` (new kernel, function and registration).
+
+### Finding 1: `test_fabricarray_struct_tile_sort` (error 700, hung worker)
+Characterized in one process with a timeout, sort and dereference separated (`agent_space/probes/fa_sort.py`: sort only, read the sorted structs back to the host as raw words, no descriptor dereferenced on the GPU):
+- plain struct (three `uint64` and an `int`) at block_dim 32: correct.
+- `FabricArrayTilePayload` tile load/store without the sort: correct.
+- `FabricArrayTilePayload` through `wp.tile_sort` (block_dim 32): the `int` tag and the `indexedfabricarray_t::indices` pointer move correctly, but **both `fabricarray_t::buckets` pointers come back 0** (the outer `values.buckets` and `indexed_values.fa.buckets`). The test's second kernel then dereferences a null bucket pointer: that is the 700, and the hang is the worker after it.
+
+Cause: the struct shuffle Warp generates calls `wp::warp_shuffle_xor` per field. `array_t` and `indexedarray_t` have dedicated overloads, `fabricarray_t` does not, so it takes the generic template, which stores the value through `T*` into an `unsigned int` buffer and reads the words back. That is a strict-aliasing violation, and Clang drops the pointer stores. Proof: with a temporary `-fno-strict-aliasing` in the hipRTC options (rebuilt, original header), the sort is correct. With the header using `__builtin_memcpy` instead and no option, it is also correct. The `warp_shuffle_down` twin in `tile_reduce.h` (used by `tile_reduce`) has the same defect: `agent_space/probes/fa_reduce.py`, a `tile_reduce` over 64 such structs with a "pick the larger tag" `wp.func`, returns the right tag with zeroed `buckets` at block_dim 32, 64 and 128 on the original header, and correct descriptors after the fix. NVRTC is not known to exploit the aliasing here (the test passes upstream on CUDA), so this is latent UB in upstream code that Clang (HIP) exposes.
+
+Fix (`2df21085`, shared code, no `[ROCm]` prefix): `memcpy` in both templates, matching `builtin.h`'s bit casts; the over-alignment only served the casts and is removed. New test `test_fabricarray_struct_tile_reduce` (block_dim 32, 64, 128) compares the reduced descriptor bytes on the host before dereferencing them, so a regression fails instead of faulting. **Mutation check:** with `tile_reduce.h` reverted, the new test fails cleanly (`AssertionError`, bucket pointer bytes zero, no `Warp CUDA error`); restored, it passes.
+
+Evidence at the fix: `test_fabricarray.py` 47 OK (45 before plus the new test on two GPUs), 0 error lines; `test_tile_sort.py` 6 OK, `test_tile_reduce.py` 105 OK (4 skips, MathDx), `test_tile_struct.py` 45 OK.
+
+### Finding 2: `test_bvh_query_runtime_kind` (41 of 100 hits lost)
+`agent_space/probes/bvh_kind.py` runs all four comparisons (the test stops at the first). CPU: all four match. Both GPUs: **only the ray kind** is wrong (static 47, erased 6, 41 missing, 0 extra); AABB 78/78, capsule 89/89, sphere 75/75. `test_bvh_query_erased_func_param` (a ray query through `bvh_query_next_dynamic` without a runtime branch) passes. Generated code: the kernel builds `var_0 = bvh_query_ray(...)` or `var_2 = bvh_query_aabb(...)` in two `if` blocks, merges them with `wp::where`, and loops on `bvh_query_next_dynamic(var_4, ...)`, which switches on `query.kind`. The source is correct C++.
+
+Optimization levels (`wp.config.optimization_level`; note that `--warp-debug`/`mode="debug"` still compiles at -O3 on HIP): -O0 and -O1 correct, -O2 and -O3 wrong. `-fno-strict-aliasing` (temporary rebuild) changes nothing. A temporary `WARP_HIPRTC_EXTRA` hook in `wp_hip_compile_program` (scratch builds only, never committed) passed `-mllvm -opt-bisect-limit=N`: the module runs 17626 passes, limit 13069 gives 47, 13070 gives 6, and pass 13070 is **`dfa-jump-threading` on `bvh_query_runtime_ray_or_aabb_e5f809ff_cuda_kernel_forward`**. With only `-mllvm -enable-dfa-jump-thread=false` at -O3, every kind matches on both GPUs. The pass threads the loop around the switch on the loop-invariant kind (the `where` merge makes the kind a phi of two constants, the shape the pass targets). `printf` instrumentation inside `bvh_query_next_dynamic` changed the result (47 with an exit `printf`), as a miscompile would. Toolchain: ROCm 10.2.0 SDK `AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)`; `opt --help-hidden` lists `--enable-dfa-jump-thread`, and the bisect shows it runs by default at -O2/-O3 for gfx942.
+
+IR test case (container-local, `agent_space/dfa/`): `before_module.ll` (14714 lines, the whole module printed before the pass with `-print-module-scope`, verifies with `opt -passes=verify`); `opt -passes=dfa-jump-threading` on it reproduces the threaded kernel (152 phis, as in the hipRTC dump). A hand-written standalone HIP reproducer of the same loop-and-switch shape (`agent_space/dfa/repro.hip`, `hipcc -O3`) did **not** trigger the defect, so there is no reduced reproducer yet.
+
+How far the pass reaches: a full suite from a scratch build at `2df21085` with `-mllvm -print-changed=quiet -mllvm -filter-passes=dfa-jump-threading` (the filter takes the pass argument name; the class name prints nothing) shows the pass changing 123 functions, 36 distinct names: `bvh_query_next_impl<AABB/RAY/CAPSULE/SPHERE>` (52 of the 123), `mesh_query_next_impl`/`mesh_query_descend_impl` (20), `deterministic::is_reachable_counter_element` (18), the erased BVH kernel, and fem test kernels (`node_unity_test`, `finite_difference_test`, `grad_field`, `fill_element_node_indices`, `dispatch_bilinear_kernel_fn`, `_rigid_deformation_field`, `eval_grad_inner`). All of those pass their tests with the pass on; only the erased ray query was observed wrong. (`-pass-remarks` cannot be used for counting: remarks go to the hipRTC log, which Warp prints only on failure.)
+
+Fix (`4c51188a`): `-mllvm -enable-dfa-jump-thread=false` for every hipRTC compile, chosen over a narrow workaround because the pass also rewrites user kernels and the other traversal loops, and a miscompile there is silent. Measured cost (scratch build, pass on vs off, `HIP_VISIBLE_DEVICES=0`, two runs each, the runs agree to under 1 %), `benchmark_bvh.py` per-thread queries: AABB 0.816 -> 0.854 ms (+4.6 %), ray 0.866 -> 0.950 ms (+9.7 %), sphere 1.273 -> 1.316 ms (+3.4 %); tiled queries unchanged within noise at every block_dim. `benchmark_mesh.py` per-thread AABB 3.154 -> 3.221 ms (+2.1 %), tiled unchanged.
+
+**For jeff (not blocking; the committed fix is correctness-first):** options if the per-thread BVH cost matters more than the coverage:
+- (a) as committed: the pass off for every runtime-compiled kernel; costs the numbers above.
+- (b) narrow: keep the pass, and make the kind opaque to it on HIP only, e.g. an empty `asm volatile("" : "+v"(kind))` optimization barrier before the switch in `bvh_query_next_dynamic` (and `mesh_query`'s erased iterator). That restores the per-thread speed but only covers the shape seen, and leaves user kernels exposed to the same compiler defect.
+- (c) either of these plus a compiler bug report on ROCm/llvm-project; the draft is below, held for jeff. Registered as deferral `rocm-llvm-dfa-jump-threading-miscompile`.
+
+Draft compiler issue (not posted; needs a reduced reproducer before filing, and jeff's approval):
+====
+Title: [AMDGPU] DFAJumpThreading miscompiles a loop over a switch on a loop-invariant phi
+
+AMD clang 24.0.0git (ROCm 10.2.0, llvm-project bdc35841c97f) at -O2/-O3 for gfx942 miscompiles a kernel that builds one of two query structs in two branches, merges them, and then loops calling an inlined dispatcher that switches on the struct's kind field. The traversal loses results (6 of 47 hits) and reports no wrong ones. -O0 and -O1 are correct, -fno-strict-aliasing has no effect, -opt-bisect-limit names dfa-jump-threading on the kernel as the first pass that changes the result, and -mllvm -enable-dfa-jump-thread=false gives the correct result at -O3. The module before the pass is attached; `opt -passes=dfa-jump-threading` reproduces the transform.
+====
+
+Evidence at the fix: the probe matches on all four kinds on both GPUs; `test_bvh.py` 50 OK.
+
+### C.1 zero-step slicing trap, and session 2's timeout watch
+The trap path (session 1's `a4494aa9`: `__builtin_trap()` under `__HIP_DEVICE_COMPILE__`) reports on HIP as on CUDA in kind: the device `printf` "slice step cannot be zero", then `Warp CUDA error 700: an illegal memory access` from `wp_cuda_context_synchronize` and the later context calls (CUDA reports a trap differently, the test only requires "Warp CUDA error"). The child process exits 0. `agent_space/probes/zero_step_time.py` times the child exactly as `test_array_runtime_zero_step` runs it: cold kernel cache 2.3 s (the module has one kernel, 1.07 s to compile), warm 1.1 s, measured while a full suite was loading both GPUs. So session 2's 120 s timeout was not compile time. Twenty children back to back (`zero_step_loop.py`, alternating cuda:0/cuda:1) during the final full suite: all 20 printed the message and a `Warp CUDA error`, exit 0, 0.8 to 1.3 s each (median 1.1 s). Nothing here comes near 120 s; the one timeout in session 2 stays unexplained and was not seen again (watch item kept). The test passed on both GPUs and the CPU in all three full suites of this session.
+
+### C.2 trivially default `half`/`bfloat16`
+Every default-initialized `half`/`bfloat16` the port adds (`git diff release-1.17 HEAD -- warp/native`) is in the HIP 16-bit atomic helpers in `builtin.h` (`atomic_add`/`min`/`max` for float16/bfloat16), and each assigns `.u` before any read; the port's other paths value-initialize (`V {}`), which still zeroes. No change. `test_tile_low_precision_stack.py` and `test_tile_composite_row.py` pass in release and debug mode (50 cases in the release tile run).
+
+### C.3 sphere/capsule queries and the shared mesh stack
+Static sphere and capsule queries were already correct; the kind-erased path is finding 2. Shared memory on the 64 KiB device (`agent_space/probes/both_queries.py`, each kernel in its own module): a kernel with a mesh AABB query and a mesh sphere query uses the one mesh slab and runs at block_dim 64, 128 and 256. A kernel with a mesh query and a BVH query holds two slabs (`32 * 4 * block_dim` bytes each) and runs at 64 and 128; at 256 hipRTC refuses it at compile time, "local memory (66560) exceeds limit (65536)". On CUDA the same kernel at 256 needs 64 KiB of static shared memory, over the 48 KiB static limit, so this is upstream's limit, reached later on AMD, not a HIP regression. No change.
+
+### C.4 / C.6 textures
+`WP_WORKAROUND_CUDA_TEXTURE_CUBIN` is never defined on HIP, so the divergent-handle path is not compiled. The new lane-varying-handle cases `test_texture2d_array` and `test_texture3d_array` (both optimization levels) pass on cuda_0, cuda_1 and the CPU through the software sampler. C.6: every merged `sample_*` helper (hardware, software and CPU) dispatches on `lod < 0.0f`, and the CPU clamp treats a negative LOD as level 0. `test_texture.py` 209 OK; its 9 skips are the interop tests gated on hardware image support ("No suitable devices"), which gfx942 lacks, as in 1.16; hardware 1D/2D stays owed to gfx90a.
+
+### C.5 composite-row tiles
+No port change needed: `test_tile_composite_row.py` passes in the release and debug tile runs on the 64 KiB device.
+
+### Phase 3 proof (gfx942, head `4c51188a`)
+| run | result |
+|---|---|
+| `-p "test_tile*.py" --maxjobs 8` | Ran 1227 tests in 203.8 s, OK (skipped=26), 0 error lines |
+| `--warp-debug -p "test_tile*.py" --maxjobs 8` | Ran 1227 tests in 337.6 s, OK (skipped=26), 0 error lines |
+| geometry, 10 files `-p <file>` (with usd-core) | test_bvh 50, test_grouped_bvh 19, test_hash_grid 66, test_marching_cubes 24, test_mesh 23, test_mesh_query_aabb 42, test_mesh_query_point 13, test_mesh_query_ray 16, test_volume 93, test_volume_write 39: all OK, no skips, 0 error lines |
+| test_texture | 209, OK (skipped=9, image-support interop) |
+| test_array | 218, OK |
+| test_fabricarray | 47, OK |
+
+Tile skips, all carried: 18 MathDx ("MathDx is not enabled" 2, "Warp was not built with MathDx support" 16) and 8 of the 64 KiB budget (66688 x4, 66816 x2, 67584 x2 bytes needed), the session 2 A.7 cases.
+
+Full suite with every case included (`-s autodetect --maxjobs 16`, junit `agent_space/suite_final.xml`): **Ran 12802 tests in 659.4 s, FAILED (failures=1, skipped=193)**, 27 `Warp CUDA error` lines (the same count and kinds as sessions 1-3). The failure is `TestAsync.test_copy_i2f_d2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_Graph_AccessDstSrc`, 125184 of 1000000 (12.5 %), the #16355 signature; it passed alone 3 times (`-m unittest warp.tests.cuda.test_async.TestAsync.<name>`). Finding 2 (`test_bvh_query_runtime_kind_*`), `test_mesh_query_runtime_kind_*`, the zero-step cases and all four struct tile sort/reduce cases pass. 12802 = session 3's 12798 plus the two struct sort cases it had to drop plus the two new reduce cases.
+
+Earlier full suites from the scratch build at `2df21085` (finding 1 fixed, no DFA change, both struct cases included): Ran 12802 tests in 732.9 s and in 750.1 s, each FAILED (failures=3, skipped=193): finding 2 on both GPUs plus one #16355 pool-off copy each time (`test_copy_fi2fi_d2d_SrcPoolOff_DstPoolOff_Stream0_NoGrad_NoGraph_AccessSrcDst`, `test_copy_fi2s_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessBoth`), 27 error lines, the 4 struct tile sort/reduce cases OK. The skip count is 193 against sessions 2-3's 229-230 because usd-core is now installed.
+
+### Surface
+No entry moved: `feature:tile-composite-row`, `feature:bvh-mesh-hashgrid`, `feature:device-textures`, `runtime:device-compile-predicate` and the tile/texture/geometry test entries have gfx942 evidence above and still owe gfx950, wave32 and (textures) gfx90a hardware sampling.
+
+### Lesson for cuda-to-rocm: strict-aliasing word buffers in shuffle helpers
+A generic warp shuffle that stores a value through `T*` into an `unsigned int` buffer and reads the words back is undefined behavior that NVCC/NVRTC tolerated in practice and Clang (HIP) exploits: the pointer-typed fields of the value came back zero (here Fabric array descriptors, so a later kernel faulted with an illegal address). Copy the bytes with `memcpy`. Diagnose with `-fno-strict-aliasing` (if the result changes, it is aliasing UB).
+
+### Lesson for cuda-to-rocm: bisect a HIP miscompile through hipRTC
+hipRTC accepts `-mllvm` options. When a runtime-compiled kernel is correct at -O0/-O1 and wrong at -O2/-O3, `-mllvm -opt-bisect-limit=N` (binary search on N, about 15 compiles) names the first pass that breaks it, `-mllvm -print-before=<pass> -mllvm -print-module-scope -mllvm -filter-print-funcs=<kernel>` captures an IR test case that `opt -passes=<pass>` replays, and `-mllvm -print-changed=quiet -mllvm -filter-passes=<pass-arg-name>` shows every function the pass changes across a test suite (pass remarks go to the hipRTC log instead). ROCm 10.2's LLVM runs DFA jump threading by default for AMD GPUs, and it miscompiled a loop over a switch on a merged struct field.
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 3 is done on gfx942 apart from the CUDA compile. Next:
+- the nvcc build and `cuda_pp.sh` at `4c51188a` on the mi355 host (files above; `2df21085` changes CUDA device code), and the tile tests plus `test_fabricarray.py` on the V100;
+- Phase 3 on gfx950 and gfx1100 (separate jobs), including the new reduce test and the DFA option on wave32;
+- jeff: the DFA option choice (a)/(b) and whether to file the compiler issue once reduced;
+- Phase 4.

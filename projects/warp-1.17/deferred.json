@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "rocm-llvm-dfa-jump-threading-miscompile",
+      "kind": "rocm-bug-report",
+      "component": "llvm-project",
+      "summary": "ROCm 10.2.0 LLVM (AMD clang 24.0.0git bdc35841, gfx942): DFA jump threading, on by default at -O2/-O3, miscompiles a loop over a switch on a merged struct field (Warp's kind-erased BVH ray query loses 41 of 47 hits). Bisected through hipRTC with -opt-bisect-limit; -mllvm -enable-dfa-jump-thread=false fixes it. Warp now disables the pass for hipRTC compiles; an IR test case exists, a reduced reproducer does not yet.",
+      "refs": [
+        "projects/warp-1.17/notes.md (Porting session 4, Finding 2)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-10T21:42:14Z",
+      "decided": null
+    }
+  ]
+}
