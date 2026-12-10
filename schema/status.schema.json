@@ -348,6 +348,53 @@
         }
       }
     },
+    "pr_split": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "prs",
+        "by",
+        "at"
+      ],
+      "properties": {
+        "prs": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "url",
+              "number",
+              "merged_at"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "number": {
+                "type": "integer"
+              },
+              "merged_at": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
     "published_sha": {
       "type": [
         "string",
