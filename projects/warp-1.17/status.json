@@ -6,14 +6,18 @@
   "fork_default_branch": "release-1.17",
   "priority": 0.0,
   "ext_type": "python-build-nvrtc",
-  "stage": "planned",
+  "stage": "porting",
   "adopted_at": "2026-12-10T00:31:26Z",
-  "updated_at": "2026-12-10T00:49:36Z",
+  "updated_at": "2026-12-10T00:54:28Z",
   "head_sha": null,
   "depends_on": [
     "warp-1.16"
   ],
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-10T00:54:28Z",
+    "holder": "fdd675d66bd9"
+  },
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -38,6 +42,28 @@
         "last_session_at": null
       },
       "last_agent": "planner"
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": "2026-12-10T00:54:28Z",
+      "completed_at": null,
+      "updated_at": "2026-12-10T00:54:28Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
     }
   },
   "delivery": {
