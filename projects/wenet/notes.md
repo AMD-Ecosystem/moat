@@ -2278,3 +2278,82 @@ Judged, not findings:
 **Draft PR:** the gfx1100 Testing placeholder is filled in (above, in the draft), naming the AMD Radeon Pro W7800.
 
 **For jeff:** the draft's gfx942 whisper sentence says the miss "comes from the bump to 20250625". On this host the same versions pass, so the miss needs both whisper 20250625 and the MI300X host's CPU. The sentence is still true as far as it goes, but whether upstream's CI sees it depends on its CPU; the nvcc-host check of `test_whisper.py` that is owed would settle that.
+## CUDA compile check 2026-12-10 (nvcc 12.8): rocm-support 257dfb8
+
+Fleet job `mi355-20261210-152348-nvcc-wenet-257d` on the mi355 host (CUDA toolkit, no NVIDIA GPU: no `/dev/nvidia*`), requested by Jeff, answering the nvcc item of "Owed elsewhere at 257dfb8". Compile, link, CPU unit tests and CPU pytest only; nothing ran on any GPU. Evidence only: no lock taken, no stage or platform record changed, nothing pushed to or changed in the fork. CUDA run time of `decoder_main` remains **cuda-not-validated**.
+
+**Verdict: no CUDA regression at 257dfb8.** (1) Upstream's documented GPU build (download route, `-DGPU=ON`, cu118 LibTorch 2.2.0) has identical compile databases, compile/archive/link command lines, `link.txt` files and warnings at 180caeef and 257dfb8; the only cache difference is the empty `LIBTORCH_PATH`. (2) `LIBTORCH_PATH` builds and links against CUDA torch 2.14.1+cu126 and 2.15.0+cu132 with no download; at both the 16 torch-linking sources compile as `-std=gnu++20` and include openfst 1.8.5 headers with no error; the CPU unit tests give the usual results. (3) **The whisper tolerance miss is not reproduced off ROCm**: `test_whisper.py` passes 10/10 on torch 2.14.1+cu126 and on torch 2.15.0+cpu (pytorch.org wheels, MKL BLAS), with a worst layer difference of 0.00365 against `atol=8e-3`. It **does** reproduce on this host's CPU with TheRock's torch 2.15.0+rocm10.2.0 wheel and no GPU (the same element, the same 0.00828934), and that wheel's CPU BLAS is OpenBLAS (`BLAS_INFO=open`) where the pytorch.org wheels use MKL. So the miss follows the ROCm wheel's CPU math library, not the GPU, the host or this branch.
+
+Toolchain: `/usr/local/cuda-12.8/bin/nvcc` (V12.8.93), gcc/g++ 13.3.0, GNU Make, CMake 3.31.6 (`$FLEET_VENV/bin/cmake`). PATH = `$FLEET_VENV/bin:/usr/local/cuda-12.8/bin:/usr/bin:/bin`, `CUDA_HOME=/usr/local/cuda-12.8`, PYTHONPATH unset, `ulimit -c 0`, `-j20` per build, two builds at a time. Fresh clone of AMD-Ecosystem/wenet with `upstream` = wenet-e2e/wenet: `origin/rocm-support` = 257dfb86f7d0d20722243c53b80008da65277148, upstream main = `origin/main` = merge base = 180caeef2b771a696f163ea95f3087cd6af299af; `git diff --stat 180caeef 257dfb8`: `runtime/core/cmake/libtorch.cmake` (+40/-1) and five docs. Four fresh trees by `git archive <sha> | tar -x`: `base` (180caeef), `head`, `lp2141` and `lp215` (257dfb8), each with its own `runtime/libtorch/fc_base` (upstream keeps it in the source tree). No WeTextProcessing or other pin (upstream now pins WeTextProcessing v1.2.0 and openfst `v1.8.5-2026-04-11`).
+
+Build command (job script `build.sh <tree> <dir> [extra]`, wrapped in `timeit.sh wenet compile`; logs `cfg-<tree>-<dir>.log`, `build-<tree>-<dir>.log`); unit tests run from `<tree>/runtime/libtorch` with `OMP_NUM_THREADS=16`:
+```
+cd <tree>
+TORCH_CUDA_ARCH_LIST="8.0;8.6;9.0" cmake -S runtime/libtorch -B build/<dir> -DGPU=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DWITH_GTEST=OFF [extra]
+cmake --build build/<dir> -j20 -- VERBOSE=1
+cd runtime/libtorch && ../../build/<dir>/test/{utils_test,feature_pipeline_test,ctc_prefix_beam_search_test,post_processor_test}
+```
+
+**Host trap, why `-DWITH_GTEST=OFF`** (not a port issue; identical at base and head): the first attempt without it failed at both trees with gmake rc 2 and the same 7 link errors, all in glog 0.7.1's own unit tests (`cleanup_immediately_unittest`, `cleanup_with_{absolute,relative}_prefix_unittest`, `demangle_unittest`, `logging_unittest`, `stl_logging_unittest`, `symbolize_unittest`): `undefined reference to testing::internal::GetBoolAssertionFailureMessage(...)`. This host has the Ubuntu package `libgtest-dev` 1.14.0 (`/usr/lib/x86_64-linux-gnu/libgtest.a`, `GTest_DIR=/usr/lib/x86_64-linux-gnu/cmake/GTest` in the cache). With `BUILD_TESTING=ON` glog (whose `WITH_GTEST` defaults ON) finds that system GTest and links its `libgtest.a`, while its sources compile against the googletest 1.11 headers that `runtime/core/cmake/gtest.cmake` fetches and puts on the global include path. `-DWITH_GTEST=OFF` only stops glog from using GTest; wenet's own tests still use the fetched googletest. Upstream's default is `BUILD_TESTING=OFF` (`runtime/libtorch/CMakeLists.txt:7`), so the documented command is not affected. Earlier wenet checks on this host built trees with glog 0.4.0, before #2817 (180caeef) moved it to 0.7.1. Attempt-1 logs: `logs/attempt1/`.
+
+### 1. Download route (upstream's documented GPU build), 180caeef and 257dfb8
+- Configure and build **rc 0 at both** (132 s each). Both fetch `https://download.pytorch.org/libtorch/cu118/libtorch-shared-with-deps-2.2.0%2Bcu118.zip` and report `Caffe2: CUDA detected: 12.8`, `Caffe2: CUDA nvcc is: /usr/local/cuda-12.8/bin/nvcc`, `-gencode` sm_80/86/90, `Found Torch: <tree>/runtime/libtorch/fc_base/libtorch-src/lib/libtorch.so`.
+- Comparison with the tree path normalized (job script `cmp.py`):
+  - `compile_commands.json`: 96 entries at both (all `-DUSE_GPU`, none C++20), **identical**.
+  - Compiler, archiver and linker lines from the VERBOSE logs, sorted: 162 at both, **identical**.
+  - `link.txt` files under the build directory and `fc_base`: 56 at both, **identical**.
+  - Warning lines: 521 at both, sorted, **identical**; 0 `error:` lines at both.
+  - `CMakeCache.txt`: the only difference is 257dfb8's `LIBTORCH_PATH:PATH=` (empty, with its doc line).
+  - Configure logs, download-progress lines removed: only the `libtorch.cmake` line numbers in two CMake dev-warning call stacks differ (55 -> 94 `FetchContent_Declare`, 60 -> 99 `find_package`).
+- Built at both: `api_main decoder_main label_checker_main websocket_client_main websocket_server_main` and the four test binaries. `decoder_main` NEEDs `libfst.so.27 libglog.so.2 libtorch.so libtorch_cpu.so libtorch_cuda.so libc10.so libnvToolsExt.so.1`, RUNPATH into `fc_base/{openfst-build,glog-build,libtorch-src/lib}` and `/usr/local/cuda-12.8/lib64`.
+- CPU unit tests at both: `utils_test` 1/1, `feature_pipeline_test` 2/2, `ctc_prefix_beam_search_test` 1/1 pass; `post_processor_test` fails `ProcessSpacekMandarinEnglishTest` and `ProcessSpacekIndoEuropeanTest` (pre-existing).
+
+### 2. `LIBTORCH_PATH` at 257dfb8, CUDA LibTorch 2.14.1 and 2.15.0
+LibTorch installs (job directory only, `PIP_CACHE_DIR` in the job directory):
+```
+"$FLEET_VENV/bin/python" -m pip install --target <job>/deps/torch2141-cu126 --index-url https://download.pytorch.org/whl/cu126 torch==2.14.1
+"$FLEET_VENV/bin/python" -m pip install --target <job>/deps/torch215-cu132 --index-url https://download.pytorch.org/whl/cu132 --extra-index-url https://pypi.org/simple torch==2.15.0
+```
+Both rc 0 (`TorchConfigVersion.cmake` `PACKAGE_VERSION` 2.14.1 and 2.15.0). Builds: the common command with `-B build/lp -DLIBTORCH_PATH=<job>/deps/torch2141-cu126/torch` (tree `lp2141`) and `-DLIBTORCH_PATH=<job>/deps/torch215-cu132/torch` (tree `lp215`).
+
+| | torch 2.14.1+cu126 | torch 2.15.0+cu132 |
+|---|---|---|
+| configure, build | rc 0, rc 0 (86 s) | rc 0, rc 0 (86 s) |
+| configure | `PyTorch: CUDA detected: 12.8`, nvcc `/usr/local/cuda-12.8/bin/nvcc`, `Found CUDAToolkit ... 12.8.93`, `Found Torch: <job>/deps/torch2141-cu126/torch/lib/libtorch.so`, TorchConfig warning "library kineto not found" | same, `Found Torch: <job>/deps/torch215-cu132/torch/lib/libtorch.so` |
+| LibTorch download | none: 0 matches for `libtorch-shared` or `fc_base/libtorch-src` in the configure log, cache and compile database; `fc_base` has no `libtorch-*` directory | same |
+| compile database | 96 entries; **16 with `-std=c++17 -std=gnu++20`**: `api/wenet_api.cc`, `bin/{api,decoder,label_checker,websocket_client,websocket_server}_main.cc`, `decoder/{asr_decoder,asr_model,context_graph,ctc_endpoint,ctc_prefix_beam_search,ctc_wfst_beam_search,torch_asr_model}.cc`, `test/ctc_prefix_beam_search_test.cc`, `websocket/websocket_{client,server}.cc`; all 16 carry the `openfst-src/src/include` path | identical list |
+| openfst as C++20 | 5 decoder `.o.d` files include `fst/` headers; `ctc_wfst_beam_search.cc.o.d` lists 103 distinct openfst 1.8.5 headers; 0 warnings in `fst/` | same |
+| warnings, errors | 521 lines, identical (sorted, normalized) to the download route; 0 errors | same |
+| `decoder_main` | NEEDs `libtorch.so libtorch_cpu.so libtorch_cuda.so libc10.so`, RUNPATH `/lib/intel64:/lib/intel64_win:/lib/win-x64:<tree>/fc_base/openfst-build:<tree>/fc_base/glog-build:<job>/deps/torch2141-cu126/torch/lib:/usr/local/cuda-12.8/lib64` (the first three come from torch's CMake); `ldd`: nothing missing | same with `torch215-cu132` |
+| unit tests | 1/1, 2/2, 1/1 pass; `post_processor_test` the same 2 pre-existing failures | same |
+
+On 2.14.1 the C++20 comes from 46790bb (2.14.1's `TorchConfig.cmake` still sets only the non-propagating `CXX_STANDARD 20`), so the finding of "CUDA compile check 2026-12-09" is fixed for a CUDA 2.14.x, as Porter round 11 showed for a CPU one. As on 2026-12-09, the CUDA 13.2 LibTorch was compiled against the local CUDA 12.8 headers: enough for a compile and link check, not a runnable configuration.
+
+### 3. `test/wenet/models/whisper/test_whisper.py` off ROCm (CPU only)
+Three venvs in the job directory (`/usr/bin/python3.11 -m venv`, Python 3.11.17, created as `$FLEET_VENV-cu126`, `$FLEET_VENV-cpu`, `$FLEET_VENV-rocm`), each with `pip install -r requirements.txt` of 257dfb8 after its torch (pip kept the torch builds; `pip check` clean), so openai-whisper 20250625, numpy 2.4.6:
+```
+"$FLEET_VENV-cu126/bin/python" -m pip install --index-url https://download.pytorch.org/whl/cu126 torch==2.14.1 torchaudio==2.11.0
+"$FLEET_VENV-cpu/bin/python" -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchaudio==2.11.0
+"$FLEET_VENV-rocm/bin/python" -m pip install "torch==2.15.0+rocm10.2.0" torchaudio==2.11.1+rocm10.2.0 --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple
+```
+(cu126 has nothing newer than torch 2.14.1; the ROCm venv has no `device-*` extra, CPU use only.) FFmpeg n9.0.2 from imageio-ffmpeg linked as `<job>/bin/ffmpeg`. Run from the 257dfb8 checkout root, no `PYTHONPATH`, `CUDA_VISIBLE_DEVICES=` empty, `OMP_NUM_THREADS=16` (job script `whisper.sh`, `timeit.sh wenet test`, logs `whisper-<venv>.log`):
+```
+python -B -m pytest -q -p no:cacheprovider -rfEs test/wenet/models/whisper/test_whisper.py
+```
+
+| torch | BLAS (`torch.__config__.show()`) | result | worst layer difference (atol 8e-3) |
+|---|---|---|---|
+| 2.14.1+cu126 (`version.cuda` 12.6, `cuda.is_available()` False) | `BLAS_INFO=mkl` | **10 passed** | 0.00364685, `enc.layer5.mlp_ln` at [0, 523, 145] |
+| 2.15.0+cpu | `BLAS_INFO=mkl` | **10 passed** | 0.00364685, the same element |
+| 2.15.0+rocm10.2.0 (`version.hip` 7.17.26434, `cuda.is_available()` False, no AMD GPU on this host) | `BLAS_INFO=open` | **1 failed, 9 passed**: `test_model[base-test/resources/librispeech-1995-1837-0001.wav]`, "Mismatched elements: 1 / 768000", `[0, 588, 145]: 62.22003173828125 (ACTUAL), 62.21174240112305 (DESIRED)`, max 0.00828934 | 0.00828934, `enc.layer5.mlp_ln` at [0, 588, 145]; also 0.0073 in `enc.layer3.mlp_residul` and `enc.layer4.attn_residul` |
+
+The worst differences come from a copy of the test (job file `measure/test_whisper_measure.py`) that only prints `max |whisper - wenet|` per layer before the unchanged assert (logs `whisper-measure-<venv>.log`). The ROCm-wheel failure here is bit-for-bit the one recorded on the MI300X host (Porter round 12 item 6, Validation 2026-12-10 item 1), on a different CPU (EPYC 9575F) and with no GPU at all. **Answer: it does not fail off ROCm.** The pytorch.org wheels (MKL) keep a 2.2x margin; TheRock's wheel (OpenBLAS) lands 0.0003 over. Combined with the round-12 result that whisper 20231117 passes on the ROCm wheel, the miss is upstream's tight tolerance meeting the ROCm wheel's CPU BLAS on the newer whisper; nothing in the GPU path or this branch. For Jeff: the draft PR body's description of the failure ("upstream's whisper bump") is consistent with this; if it is to be mentioned upstream, the accurate statement is that it shows with OpenBLAS-backed torch builds (TheRock's ROCm wheels) and not with MKL ones.
+
+### Not built, with reasons
+- `runtime/gpu/tensorrt/LayerNormPlugin/LayerNormPlugin.cu`, the only `.cu` file: untouched by the branch (`git diff --stat 180caeef 257dfb8 -- runtime/gpu` is `runtime/gpu/README.md` only) and needs the TensorRT SDK (as on 2026-12-08). nvcc compiles no project source in any build here; it enters only through LibTorch's CUDA detection, identical at both trees.
+- Full pytest on a CUDA torch: not asked; the branch changes no Python file (`git diff --stat 180caeef 257dfb8` lists no `.py`).
+- Anything on a CUDA device: no NVIDIA GPU on this host.
+
+## Lesson for cuda-to-rocm: a system libgtest-dev breaks glog 0.7's own tests in a FetchContent build (linux-host-setup.md or build-cmake-link.md)
+
+A CMake project that fetches glog >= 0.7 and googletest with FetchContent and is configured with `-DBUILD_TESTING=ON` fails to link glog's unit tests (`undefined reference to testing::internal::GetBoolAssertionFailureMessage`) on a host with the distribution's `libgtest-dev` installed: glog's `WITH_GTEST` (default ON) finds the system `GTest` package and links `/usr/lib/x86_64-linux-gnu/libgtest.a`, while the project's global include path gives it the fetched googletest headers of another version. It is a host-environment failure and hits the CUDA and ROCm builds alike; `-DWITH_GTEST=OFF` (or `-DCMAKE_DISABLE_FIND_PACKAGE_GTest=ON`) avoids it without changing the project's own tests. Seen with wenet (glog 0.7.1, googletest 1.11, Ubuntu libgtest-dev 1.14.0), "CUDA compile check 2026-12-10" above.
