@@ -169,7 +169,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-10T02:44:07Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-10T23:31:03Z",
+        "note": "2026-12-10: documented limit (transfusion README); no bucketing in TrtCommon while PR #14 is parked; revisit with Autoware's shared inference library or an ONNX Runtime backend"
+      }
     },
     {
       "id": "hip-async-handler-stall-after-migraphx",
