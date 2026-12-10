@@ -179,23 +179,43 @@
       "refs": [
         "projects/autoware_universe/notes.md: Validation 2026-12-10 (linux-gfx1100)"
       ],
-      "status": "open",
+      "status": "superseded",
       "upstream_issue": null,
       "created_at": "2026-12-10T22:14:25Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "superseded",
+        "reason": "Same defect (late hipSetDeviceFlags), registered by the gfx1100 validation in parallel",
+        "by": "Jeff Daily",
+        "at": "2026-12-10T23:20:39Z",
+        "superseded_by": "hip-legacy-stream-wait-node-hang"
+      }
     },
     {
       "id": "hip-legacy-stream-wait-node-hang",
       "kind": "rocm-bug-report",
       "component": "HIP",
-      "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17.26434, gfx942 MI300X, MIGraphX 2.19.0 f0239c9): the lidar_centerpoint and pointpainting nodes (autoware_universe 49f57b12) hang forever on their first point cloud (5 of 5 and 2 of 2 runs), and lidar_transfusion stalls intermittently (6 of 10 attempts), all with every thread idle in a HIP wait (kfd_wait_on_events / 'Host active wait for Signal' in hipFree). HIP logs 'rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!' before each null-stream launch that must wait on the node's stream; the same signature as autoware_cuda's hip-async-handler-failure-hipfree-hang. AMD_SERIALIZE_KERNEL=2 or 3 avoids it; AMD_SERIALIZE_KERNEL=1, AMD_SERIALIZE_COPY=3, AMD_DIRECT_DISPATCH=0, GPU_MAX_HW_QUEUES=1 do not. Pattern: cuda_blackboard's compatible callback calls hipStreamWaitEvent(hipStreamLegacy, ...) (subscriber built without a user stream), MIGraphX runs on the node's blocking stream, then thrust::count_if(thrust::device) and hipFree on the legacy null stream. A standalone replay without MIGraphX and ROS did not hang. Not filed: no minimal reproducer yet. Evidence: autoware_universe notes, Validation 2026-12-10 (linux-gfx942); scripts harness/stage2_nodes.",
+      "summary": "ROCm 10.2.0 (HIP 7.17.26434; reproduced on gfx942 MI300X and gfx1100 W7800): hipSetDeviceFlags(hipDeviceScheduleBlockingSync) called after a stream has been used (autoware_cuda's MIGraphX TrtCommon constructor, mirroring upstream's cudaSetDeviceFlags) makes CLR drop completion callbacks for existing queues ('rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!'), and the next wait (hipFree) hangs forever. This hung lidar_centerpoint, pointpainting and lidar_transfusion (autoware_universe 49f57b12) on their first point cloud. The legacy-stream wait in cuda_blackboard is not involved. Standalone 40-line reproducer and draft rocm-systems issue in notes 'Investigation 2026-12-10: HIP legacy-stream hang ...' (d0d0b566). Same defect as rocm-systems#15387 (closed not planned 2026-11-09; fix PR #15388 closed unmerged). Avoided for us by removing the call from autoware_cuda's MIGraphX backend (PR #14 fix round 3).",
       "refs": [
         "projects/autoware_universe/notes.md"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-10T21:18:50Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-12-10T23:20:37Z",
+        "note": "2026-12-10: one ROCm bug with autoware_cuda hip-async-handler-failure-hipfree-hang; ROCm report pending James Newling's answer on rocm-systems#15387"
+      },
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17.26434, gfx942 MI300X, MIGraphX 2.19.0 f0239c9): the lidar_centerpoint and pointpainting nodes (autoware_universe 49f57b12) hang forever on their first point cloud (5 of 5 and 2 of 2 runs), and lidar_transfusion stalls intermittently (6 of 10 attempts), all with every thread idle in a HIP wait (kfd_wait_on_events / 'Host active wait for Signal' in hipFree). HIP logs 'rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!' before each null-stream launch that must wait on the node's stream; the same signature as autoware_cuda's hip-async-handler-failure-hipfree-hang. AMD_SERIALIZE_KERNEL=2 or 3 avoids it; AMD_SERIALIZE_KERNEL=1, AMD_SERIALIZE_COPY=3, AMD_DIRECT_DISPATCH=0, GPU_MAX_HW_QUEUES=1 do not. Pattern: cuda_blackboard's compatible callback calls hipStreamWaitEvent(hipStreamLegacy, ...) (subscriber built without a user stream), MIGraphX runs on the node's blocking stream, then thrust::count_if(thrust::device) and hipFree on the legacy null stream. A standalone replay without MIGraphX and ROS did not hang. Not filed: no minimal reproducer yet. Evidence: autoware_universe notes, Validation 2026-12-10 (linux-gfx942); scripts harness/stage2_nodes.",
+          "by": "Jeff Daily",
+          "at": "2026-12-10T23:20:36Z",
+          "reason": "Investigation 2026-12-10 found the real cause (late hipSetDeviceFlags), not the legacy-stream wait"
+        }
+      ]
     }
   ]
 }
