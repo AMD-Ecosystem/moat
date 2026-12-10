@@ -106,9 +106,10 @@
       "component": null,
       "summary": "autoware_tensorrt_common's MIGraphX backend (AMD-Ecosystem/autoware_cuda moat-port be397b6) binds each caller output buffer with the compiled program's parameter shape (src/migraphx_common.cpp, run path: parameters.add(binding.name, migraphx::argument(binding.shape, address))), and MIGraphX may give an output a non-standard layout. The caller then receives the data in that layout instead of the row-major layout the TensorRT API promises. Measured on gfx942 with MIGraphX 2.19.0: the yolox-family models (yolox_s_car_ped_tl_detector_960_960_batch_1, yolox-sPlus-opt, yolox-sPlus-T4-960x960-pseudo-finetune, tlr_car_ped_yolox_s_batch_1 and _6) compile output_0 [1,18900,8] (or [N,3549,8], [1,18900,13]) with strides {E,1,18900}; the bytes TrtCommon returns equal the CPU ONNX Runtime output transposed (max |d| 1.3e-5) and differ from it as returned (max |d| 4.36). Consequence: autoware_tensorrt_yolox and autoware_traffic_light_fine_detector decode garbage (test_tensorrt_yolox_detector DetectReturnsEmptyObjectsForBlankImage fails: a black image yields detections with scores up to 9.8). Fix belongs in autoware_tensorrt_common (request standard output layout, e.g. contiguous outputs before compile, or a layout copy after the run); not worked around in the consumers. Evidence: autoware_universe notes, Porter stage 2.",
       "refs": [
-        "projects/autoware_universe/notes.md"
+        "projects/autoware_universe/notes.md",
+        "fixed by AMD-Ecosystem/autoware_cuda 78e40fa3 (row-major outputs via standardize_outputs; output names past ten); confirmed by autoware_universe validation 2026-12-10 at 49f57b12 (yolox covered)"
       ],
-      "status": "open",
+      "status": "done",
       "upstream_issue": null,
       "created_at": "2026-12-07T20:57:23Z",
       "decided": null
@@ -119,9 +120,10 @@
       "component": null,
       "summary": "autoware_tensorrt_common's MIGraphX backend (AMD-Ecosystem/autoware_cuda moat-port be397b6) fails setup() for any model with more than 10 outputs: MIGraphX 2.19.0 names output parameters from the eleventh on main:#output_:00010, :00011, ... (a colon and zero padding), and src/migraphx_common.cpp:806 parses the index with std::stoul(parameter.substr(tag + strlen(\"#output_\"))), which throws std::invalid_argument ('Fail to build engine: stoul'). Hit by autoware_camera_streampetr's simplify_pts_head_memory.onnx (14 outputs) on gfx942, so StreamPETR cannot run on MIGraphX until fixed. The other two StreamPETR models match CPU ONNX Runtime (rel 1.2e-6, 2.2e-6). Fix belongs in autoware_tensorrt_common. Evidence: autoware_universe notes, Porter stage 2.",
       "refs": [
-        "projects/autoware_universe/notes.md"
+        "projects/autoware_universe/notes.md",
+        "fixed by AMD-Ecosystem/autoware_cuda 78e40fa3 (row-major outputs via standardize_outputs; output names past ten); confirmed by autoware_universe validation 2026-12-10 at 49f57b12 (yolox covered)"
       ],
-      "status": "open",
+      "status": "done",
       "upstream_issue": null,
       "created_at": "2026-12-07T20:57:23Z",
       "decided": null
