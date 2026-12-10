@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-11-05T23:13:25Z",
-  "updated_at": "2026-12-09T23:12:24Z",
-  "head_sha": "07ecd94f98abe64db6a07e969172a450e81a3da8",
+  "updated_at": "2026-12-10T00:49:48Z",
+  "head_sha": "47cbc73a0985936ae6473583629f1e7f1472487c",
   "depends_on": [
     "autoware_cuda",
     "cuda_blackboard"

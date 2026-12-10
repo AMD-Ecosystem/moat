@@ -124,6 +124,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-07T20:57:23Z",
       "decided": null
+    },
+    {
+      "id": "autoware-cuda-noise-filter-sigint-crash",
+      "kind": "other",
+      "component": null,
+      "summary": "cuda_polar_voxel_noise_filter_node (autoware_cuda_pointcloud_preprocessor) sometimes crashes on SIGINT at shutdown after its output is published: segfault or 'corrupted double-linked list' (Aborted), on fc79489 (3 of 7 runs) and 47cbc73 (5 of 7) alike on gfx942 ROCm 10.2; outputs unaffected; the outlier filter node never crashed. Not root-caused; not checked on CUDA.",
+      "refs": [
+        "projects/autoware_universe/notes.md#porter-stage-1-rework-autoware_hip"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-10T01:02:09Z",
+      "decided": null
     }
   ]
 }
