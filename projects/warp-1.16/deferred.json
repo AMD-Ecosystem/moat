@@ -23,8 +23,8 @@
       "refs": [
         "projects/warp-1.16/notes.md#porting-session-5"
       ],
-      "status": "open",
-      "upstream_issue": null,
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/pull/18023",
       "created_at": "2026-12-08T12:32:33Z",
       "decided": {
         "choice": "now",
