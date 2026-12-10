@@ -192,6 +192,23 @@ def build():
                     "note": {"type": "string"},
                 },
             },
+            # A person's ruling that the port landed as several merged PRs
+            # (gpu4pyscf). pr_url is the latest of them; this lists them all.
+            "pr_split": {
+                "type": ["object", "null"],
+                "required": ["prs", "by", "at"],
+                "properties": {
+                    "prs": {"type": "array", "minItems": 2, "items": {
+                        "type": "object",
+                        "required": ["url", "number", "merged_at"],
+                        "properties": {"url": {"type": "string", "minLength": 1},
+                                       "number": {"type": "integer"},
+                                       "merged_at": {"type": "string"}}}},
+                    "by": {"type": "string", "minLength": 1},
+                    "at": {"type": "string"},
+                    "note": {"type": "string"},
+                },
+            },
             # What the open upstream PR shows. While a fix round is staged,
             # head_sha runs ahead of this on the staging branch; only the trusted
             # merge path (upstream.py --merge-fix) advances it. Once the PR

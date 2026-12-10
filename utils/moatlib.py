@@ -2683,6 +2683,76 @@ def _landed_via_commit(name, obj, ours, repo, sha, by, note, content_differs):
     return obj
 
 
+def set_landed_split(name, urls, by, note=None):
+    """Record a person's ruling that the port reached upstream as several pull
+    requests rather than one, all merged.
+
+    gpu4pyscf is the origin case: the maintainers asked for the port in pieces
+    (#1009, #1055-#1061, #1069, #1075), tracked in an issue, and the fork's port
+    branch ended up with upstream's own tree. No single PR was ever recorded, so the
+    project sat at review-passed and pr-candidates kept offering it.
+
+    Verified live: every URL is a merged pull request in the upstream repository.
+    That the split PRs carry the whole port is the person's assertion (`by`), made
+    after comparing the port branch with upstream. The latest-merged PR becomes
+    `pr_url` so every reader of the single-PR fields (README, the sweep, archive_pr)
+    keeps working; `pr_split` lists them all; `published_sha` is the current head,
+    so the port has nothing outstanding until a later head moves past it."""
+    obj, _where = project_record(name)
+    if obj is None:
+        raise FileNotFoundError(str(status_path(name)))
+    if not by:
+        raise ValueError(f"{name}: --by is required -- this records a person's ruling")
+    if obj.get("pr_url"):
+        raise ValueError(f"{name}: an upstream PR is already recorded "
+                         f"({obj['pr_url']}); for a PR that landed through another "
+                         f"one use set-pr-landed-via")
+    if obj.get("fix"):
+        raise ValueError(f"{name}: a round is staged on {obj['fix'].get('branch')!r} "
+                         f"-- finish or abandon it first")
+    if not obj.get("head_sha"):
+        raise ValueError(f"{name}: no head_sha recorded")
+    repo = re.sub(r"^https://github\.com/", "", (obj.get("upstream_url") or "")
+                  .rstrip("/")).removesuffix(".git")
+    if len(urls) < 2:
+        raise ValueError(f"{name}: a split delivery names at least two pull requests")
+    refs = []
+    for url in urls:
+        r, num = _pr_ref(url)
+        if not r or not url.startswith("https://github.com/"):
+            raise ValueError(f"{name}: expected https://github.com/<owner>/<repo>/pull/"
+                             f"<n>, got {url!r}")
+        if r.lower() != repo.lower():
+            raise ValueError(f"{name}: {url} is not in {repo}, the upstream repository")
+        if num in (n for _, n, _ in refs):
+            raise ValueError(f"{name}: #{num} is listed twice")
+        refs.append((r, num, url))
+    rows = []
+    for r, num, url in refs:
+        pr = _gh_json("pr", "view", num, "--repo", r, "--json", "state,mergedAt,url")
+        if not pr:
+            raise ValueError(f"{name}: cannot read #{num} from GitHub -- not verified, "
+                             f"nothing written")
+        if pr.get("state") != "MERGED" or not pr.get("mergedAt"):
+            raise ValueError(f"{name}: #{num} is {pr.get('state')}, not merged")
+        rows.append({"url": pr.get("url") or url, "number": int(num),
+                     "merged_at": pr["mergedAt"]})
+    ok, why = record_writable_here(name)
+    if not ok:
+        raise ValueError(why)
+    rows.sort(key=lambda x: x["merged_at"])
+    last = rows[-1]
+    obj["pr_split"] = {"prs": rows, "by": by, "at": now_iso()}
+    if note:
+        obj["pr_split"]["note"] = note
+    obj["pr_url"], obj["pr_number"] = last["url"], last["number"]
+    obj["pr_state"], obj["pr_merged_at"] = "merged", last["merged_at"]
+    obj["published_sha"] = obj["head_sha"]
+    save_record(name, obj, f"{name}: delivered upstream as {len(rows)} split PRs "
+                           f"(last #{last['number']}), ruled by {by}")
+    return obj
+
+
 def set_base_branch(name, branch, by, reason=None):
     """Record a person's ruling that the upstream PR targets `branch` rather than
     the default branch recorded at scaffold. GOMC is the origin case: upstream's
@@ -3545,14 +3615,15 @@ def archive_pr(name):
         raise ValueError(why)
     entry = {k: obj[k] for k in ("pr_url", "pr_number", "pr_state", "pr_opened_at",
                                  "pr_merged_at", "pr_closed_at", "pr_closed_note",
-                                 "published_sha", "review_pr", "landed_via")
+                                 "published_sha", "review_pr", "landed_via", "pr_split")
              if obj.get(k) is not None}
     if obj.get("fix_abandoned"):
         entry["fix_abandoned"] = obj["fix_abandoned"]
     entry["archived_at"] = now_iso()
     for k in ("pr_url", "pr_number", "pr_state", "pr_opened_at", "pr_merged_at",
               "pr_closed_at", "pr_closed_note", "published_sha", "review_pr",
-              "pr_approval", "fix", "fix_merged_at", "fix_abandoned", "landed_via"):
+              "pr_approval", "fix", "fix_merged_at", "fix_abandoned", "landed_via",
+              "pr_split"):
         obj.pop(k, None)
     obj["pr_history"] = (obj.get("pr_history") or []) + [entry]
     obj["pr_round"] = (obj.get("pr_round") or 1) + 1
@@ -7879,6 +7950,15 @@ def _main(argv=None):
                    help="the merged PR does not carry our commits as they were; a "
                         "person asserts the work landed rewritten")
 
+    s = sub.add_parser("set-landed-split",
+                       help="record a person's ruling that the port landed upstream "
+                            "as several merged PRs (each verified live) and no "
+                            "single PR of ours was recorded")
+    s.add_argument("name")
+    s.add_argument("urls", nargs="+")
+    s.add_argument("--by", help="who ruled it; required, never defaulted")
+    s.add_argument("--note")
+
     s = sub.add_parser("set-upstream-url",
                        help="record a person's ruling that the upstream repository "
                             "was renamed or transferred to URL; refused unless URL "
@@ -8502,6 +8582,14 @@ def _main(argv=None):
         lv = obj["landed_via"]
         print(f"{args.name}: {obj['pr_url']} landed via {lv['url']} "
               f"(merged {lv['merged_at']}, {lv['carried']})")
+    elif args.cmd == "set-landed-split":
+        if not args.by:
+            print("set-landed-split: --by is required -- this records a person's "
+                  "ruling", file=sys.stderr)
+            return 2
+        obj = set_landed_split(args.name, args.urls, args.by, note=args.note)
+        print(f"{args.name}: delivered as {len(obj['pr_split']['prs'])} merged PRs, "
+              f"last {obj['pr_url']} ({obj['pr_merged_at']})")
     elif args.cmd == "set-upstream-url":
         if not args.by:
             print("set-upstream-url: --by is required -- this records a person's "

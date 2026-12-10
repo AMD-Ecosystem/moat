@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "therock-10-1-machinelicm-clobbers-live-vgpr",
+      "kind": "rocm-bug-report",
+      "component": "llvm-project",
+      "summary": "TheRock ROCm 10.1 SDK clang (AMD clang 24.0.0git d6f6cb69), gfx942 and gfx90a: miscompile in gpu4pyscf gvhf-rys rys_jk_kernel. A VGPR materialised once as 0 (the vaddr offset of the work-queue global_atomic_add on head) is reused as the destination of a predicated global_load_dwordx2 inside the loop, so the next iteration's atomic faults (HSA MEMORY_APERTURE_VIOLATION) for any basis with d shells. Cause: a register coalescer bug in the ROCm 10.1 compiler, already fixed in upstream LLVM 8c6e07731faf and in ROCm 10.2, so no upstream report is needed. The port carries -mllvm -disable-machine-licm on its HIP compile and link lines, unconditionally, because the 10.1 and 10.2 compilers both identify as Clang 24.0.0 and CMake cannot tell them apart; fork commit 1e6d12c names the bug and the fixing versions in the CMake comment and README. Remaining condition, not tracked here: drop the flag when the port's minimum ROCm is 10.2 or later.",
+      "refs": [
+        "projects/gpu4pyscf/notes.md#porter-fix-2026-10-30"
+      ],
+      "status": "done",
+      "upstream_issue": null,
+      "created_at": "2026-10-30T00:35:52Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "TheRock ROCm 10.1 SDK clang (AMD clang 24.0.0git d6f6cb69), gfx942 and gfx90a: MachineLICM-related miscompile in gpu4pyscf gvhf-rys rys_jk_kernel. A VGPR materialised once as 0 (v20, the vaddr offset of the work-queue global_atomic_add on head) is reused as the destination of a predicated global_load_dwordx2 inside the loop, so the next loop iteration's atomic faults (HSA MEMORY_APERTURE_VIOLATION) for any basis with d shells. -O1 still faults; -mllvm -disable-machine-licm (compile and link flags, -fgpu-rdc) fixes it. Reproducer: standalone device-only compile of gvhf-rys/rys_contract_jk.cu at fork 45d8053 and check the atomic's vaddr register for other defs. Choice for a person: file upstream ROCm/llvm-project, and whether the port should carry the flag.",
+          "by": "jeffdaily",
+          "at": "2026-11-18T18:25:32Z",
+          "reason": "the cause was identified and both questions were answered in the port; nothing is left to file"
+        }
+      ]
+    },
+    {
+      "id": "rocblas-trsm-accuracy-vs-lapack-gpu4pyscf",
+      "kind": "rocm-bug-report",
+      "component": "rocBLAS",
+      "summary": "rocBLAS strsm/dtrsm (TheRock ROCm 10.1, rocBLAS 5.7.0, gfx942) on gpu4pyscf's density-fitting Cholesky factors: on the DF-MP2 fp32 case (n=136, cond(L)=864, 270 structured right-hand sides) backward error 22 eps vs 3.8 eps for LAPACK, forward error 2.2e-5 vs 2.8e-6; on random right-hand sides with the same factor it matches LAPACK. Within the normwise n*eps bound, so an accuracy-margin report rather than a correctness bug. It makes test_dfmp2_kernel_one_gpu, test_grad_hybrid and test_j_energy_per_atom miss their tolerances by <3x (swapping in scipy's solve fixes each). Choice for a person: report to rocBLAS, or accept.",
+      "refs": [
+        "projects/gpu4pyscf/notes.md#review-2026-10-31",
+        "cause: explicit-inverse (trtri + GEMM) trsm path, taken for 2..32 and >=129 right-hand sides at m=136; unchanged on ROCm 10.1.0, 10.2.0a20261022, 10.3.0a20261118; reproducer in claude-shared plan gpu4pyscf-rocblas-trsm-accuracy-reproducer-mi300"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-libraries/issues/16268",
+      "created_at": "2026-10-31T10:09:16Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-18T18:31:03Z"
+      }
+    },
+    {
+      "id": "gpu4pyscf-dc45713-msg-trsm-classification",
+      "kind": "other",
+      "component": null,
+      "summary": "Before the upstream PR, correct the failure classification in the dc45713 commit body (repeated in notes 'Porter 2026-10-31' part 2) during the PR-prep squash. Of its '4 miss tolerances' list, the DF-MP2, DF-RKS hybrid gradient and multi-DM J energy cases come from rocBLAS trsm accuracy, not 'float32 DF-MP2' or 'atomic accumulation order'. Evidence: notes Review 2026-10-31.",
+      "refs": [
+        "projects/gpu4pyscf/notes.md#review-2026-10-31"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-10-31T10:09:17Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-18T18:35:10Z"
+      }
+    },
+    {
+      "id": "rocblas-gemm-strided-batched-m1n1-f64-gfx1100-wrong-results",
+      "kind": "rocm-bug-report",
+      "component": "rocBLAS",
+      "summary": "TheRock ROCm SDK 10.1.0 rocBLAS (librocblas.so.5.7) on gfx1100 (Radeon Pro W7800): rocblas_gemm_strided_batched_ex with f64, transA=transB=N, M=N=1, batch_count > 65536 returns wrong values for a varying handful of batch entries on many calls (k=64: 0 wrong at batch 65536, 4167 at 131072, 16589 at 262144 over 10 calls; k=16 and k=5 also, k=5 sporadically). rocblas_ddot_strided_batched on the same data is exact, and 4x4/8x8 or M/N=2 shapes and f32 are clean. In gpu4pyscf it reaches users through cupy.einsum batched contractions (no cuTENSOR on ROCm), e.g. dft/mcfun_gpu.py _eval_xc_lebedev, and fails dft/tests/test_numint2c.py::test_eval_xc_eff_fp (MGGA_C_M06 multicollinear vmat off by up to 4e-7, run to run). Port workaround (a person rules): avoid the m=n=1 batched GEMM, e.g. (a*b).sum(0). Reproducer in notes.md Validation 2026-10-31 (linux-gfx1100).",
+      "refs": [
+        "projects/gpu4pyscf/notes.md#validation-2026-10-31-validator-linux-gfx1100"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-libraries/issues/14819",
+      "created_at": "2026-10-31T10:47:00Z",
+      "decided": null
+    },
+    {
+      "id": "rocblas-complex-gemm-gfx12-grid-y-16bit",
+      "kind": "rocm-bug-report",
+      "component": "rocBLAS",
+      "summary": "TheRock ROCm 10.1 (rocBLAS 5.7.0.39d8d603, HIP 7.16.26385), gfx1201: rocblas_zgemm/cgemm (all transposes; also via gemm_ex f64_c/f32_c) with n > 2^21 = 65536*32 leave every column >= 2^21 unwritten and return success; dgemm/sgemm are correct. rocBLAS runs complex types on gfx12 with the generic fallback Tensile kernel Cijk_..._ZB/CB_MT32x32x8_..._WGM8 and launches it via hipExtModuleLaunchKernel with the n tiles in grid y (gridDim.y = ceil(n/32)). gfx12 passes work-group IDs y and z as 16-bit values (blockIdx.y = ttmp7 & 0xffff), and hipModuleLaunchKernel/hipExtModuleLaunchKernel accept gridDim.y/z > 65536 with hipSuccess and run with the index modulo 65536 (hipLaunchKernel rejects the same grid with hipErrorInvalidConfiguration). gfx1100/gfx942 get 32-bit IDs and are correct. This is the root cause of the 8 gfx1201-only k-point AFT failures in gpu4pyscf (expLk BvK-to-k transforms, n = 2.4M to 6.9M). Standalone reproducer (zgemm_min.cpp) and grid-wrap probe in the notes. Port-side workaround staged on fork branch rocm-gfx12-complex-gemm (e1b8041): split complex einsum steps wider than 2^21. Choice for a person: report to rocBLAS (Tensile launch geometry on gfx12) and/or HIP (module launch APIs accept and wrap an oversized grid), and whether the port carries the workaround.",
+      "refs": [
+        "projects/gpu4pyscf/notes.md#porter-2026-11-02",
+        "https://github.com/ROCm/rocm-libraries/issues/10551"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-libraries/issues/14983",
+      "created_at": "2026-11-02T21:32:14Z",
+      "decided": null
+    },
+    {
+      "id": "gpu4pyscf-windows-after-cupy",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Validate gpu4pyscf on windows-gfx1151 and offer Windows support once the CuPy-ROCm Windows port (MOAT project cupy, ROCm/cupy moat-port) lands; until then the approved windows waiver stands.",
+      "refs": [],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-05T07:02:53Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-11-05T07:03:16Z",
+        "note": "after cupy Windows lands"
+      }
+    },
+    {
+      "id": "gpu4pyscf-tests-seeded-cupy-random",
+      "kind": "other",
+      "component": null,
+      "summary": "Seven upstream tests compare against hard-coded fingerprints of results on seeded cupy.random inputs (df test_jk_energy_per_atom, df test_get_nacv_ee, grad test_tdrhf_grad and test_tduhf_grad test_grad_elec, nac test_tdrhf_nac_ee test_get_nacv_ee, pbc/scf test_pbc_soscf test_rks_gen_g_hop and test_uks_gen_g_hop). CuPy on ROCm draws from rocRAND, so the inputs differ from CUDA and the stored numbers cannot match. Fix: draw the inputs from NumPy. Candidate small upstream pull request under pyscf/gpu4pyscf issue 1054.",
+      "refs": [
+        "projects/gpu4pyscf/notes.md (RNG fingerprints (7))"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-20T20:45:16Z",
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-11-20T20:45:18Z",
+        "note": "Ruled 2026-11-20: defer until the maintainers have responded to the pull requests already open under issue 1054 (#1055 to #1061, plus two in preparation); then prepare as small test-only pull requests."
+      }
+    },
+    {
+      "id": "gpu4pyscf-tests-kpoint-soscf-references",
+      "kind": "other",
+      "component": null,
+      "summary": "Five k-point SOSCF tests (pbc/scf test_pbc_soscf test_nr_krhf, nr_kuhf, nr_krks_lda, nr_krks_rsh, nr_kuks_lda) miss hard-coded 8-place reference energies by about 1e-8 with all fixes applied; CPU PySCF 2.14 gives the GPU value, so the references do not match the current PySCF. Not AMD-specific. Candidate upstream issue or pull request updating the references.",
+      "refs": [
+        "projects/gpu4pyscf/notes.md (Pull request preparation for issue 1054, Found on the way)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-20T20:45:17Z",
+      "decided": {
+        "choice": "defer",
+        "by": "Jeff Daily",
+        "at": "2026-11-20T20:45:19Z",
+        "note": "Ruled 2026-11-20: defer until the maintainers have responded to the pull requests already open under issue 1054 (#1055 to #1061, plus two in preparation); then prepare as small test-only pull requests."
+      }
+    },
+    {
+      "id": "rocm-10-2-machinelicm-wrong-gradient-jk",
+      "kind": "rocm-bug-report",
+      "component": "llvm-project",
+      "summary": "Machine LICM miscompiles gpu4pyscf's nuclear-gradient J/K kernels (gvhf-rys ejk_ip1 path) with no error. ROCm 10.2.0 compiler (AMD clang 24.0.0git bdc35841, already has the 10.1 fix 8c6e07731faf): wrong gradients on gfx942, GPU hang on gfx90a, memory fault in rys_k_1111 on gfx1201; gfx1100 correct. 10.3.0a20261124 nightly compiler (424729db): correct on gfx942 and gfx1201, still wrong on gfx90a (1e94 to 1e282, wrong from 6-31g on). -mllvm -disable-machine-licm on the HIP compile and link fixes every case. Filed for gfx90a with a verified reproducer (gpu4pyscf c9eea22a, 10.3 compiler, 10.2 runtime, test_jk_energy_per_atom). Not narrowed to an instruction.",
+      "refs": [
+        "projects/gpu4pyscf/notes.md#rocm-102-check-of-the-readme-known-issue-2026-11-24"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/llvm-project/issues/5600",
+      "created_at": "2026-11-24T21:29:57Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0 SDK clang (AMD clang 24.0.0git bdc35841, which already has the 10.1 fix 8c6e07731faf), gfx942: gpu4pyscf gradient J/K (gvhf-rys ejk_ip1 path, unrolled and generic kernels) returns wrong values with no error (NaN, 1e102, different every run); energies correct. -mllvm -disable-machine-licm on the HIP compile and link lines fixes it, and the 10.3.0a20261124 nightly compiler (424729db) is correct without it. Reproducer: plain GPU4PYSCF_BACKEND=hip pip install . at upstream c9eea22a with the 10.2 SDK, then pytest gpu4pyscf/scf/tests/test_scf_jk.py -k test_jk_energy_per_atom. Not narrowed to an instruction; gfx90a/Radeon unchecked. Choice for a person: file upstream (fixed in the nightly) or not.",
+          "by": "jeffdaily",
+          "at": "2026-11-25T16:44:38Z",
+          "reason": "said the 10.3 nightly is correct; that holds on gfx942 and gfx1201 only, gfx90a is still wrong"
+        }
+      ]
+    }
+  ]
+}
