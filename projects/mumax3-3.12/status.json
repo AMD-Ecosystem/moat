@@ -8,7 +8,7 @@
   "ext_type": "go-cgo-driver-api",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:28:29Z",
-  "updated_at": "2026-12-10T01:26:59Z",
+  "updated_at": "2026-12-10T01:27:14Z",
   "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
   "depends_on": [],
   "waivers": {},
@@ -180,5 +180,15 @@
     "head_sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
     "content_sha256": "4860a6c58725f392b62eff1217b6d9a2e2088696158d78a66e03e5e55500eb9f",
     "review_pr": "https://github.com/AMD-Ecosystem/mumax3/pull/2"
-  }
+  },
+  "release": {
+    "tag": "v3.12-amd0",
+    "sha": "b01245b2e4d43a82aa483eab27526dcb72417747",
+    "review_pr": "https://github.com/AMD-Ecosystem/mumax3/pull/2",
+    "approved_by": "jeffdaily",
+    "at": "2026-12-10T01:27:14Z",
+    "version": "3.12",
+    "rev": 0
+  },
+  "published_sha": "b01245b2e4d43a82aa483eab27526dcb72417747"
 }
