@@ -517,3 +517,43 @@ Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 3 
 - Phase 3 on gfx950 and gfx1100 (separate jobs), including the new reduce test and the DFA option on wave32;
 - jeff: the DFA option choice (a)/(b) and whether to file the compiler issue once reduced;
 - Phase 4.
+
+## CUDA compile check (mi355), 4c51188a
+
+2026-12-10, requested by jeff Daily: Phase 0's "nvcc build and `cuda_pp.sh`" line again, for the Phase 3 head (porting session 4 changed `tile_radix_sort.h`, `tile_reduce.h` and `warp.cu`; the gfx942 host has no CUDA toolkit). Method as warp-1.16's "Check on linux-gfx950" and the three checks above. Not a porter round: orient run only to sync, no lock taken (the lock record stays as session 4 left it), no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `4c51188a` builds with nvcc. Against `64af4d11`, every device unit changes only in the two generic shuffle templates (the intended `memcpy` change of `2df21085`), and `warp.cu` changes only by `__LINE__` values (`+4` after the hipRTC option, which stays inside `WP_ENABLE_HIP`). No host unit other than `warp`'s changes. Nothing here for the next porter round.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp117`, push URL set to `DISABLED`, local `release-1.17` (`f4c57f26`) and `release/1.17.0.amd0` (`4c51188a`, the tip) fetched, detached at `4c51188a03b0d00807eeab74866da77d23167395` (`64af4d11` is an ancestor), `git lfs install --local --skip-repo`, `git lfs pull`, LFS `pre-push` removed. `git diff --stat 64af4d11 4c51188a`: `tile_radix_sort.h` +7/-7, `tile_reduce.h` +9/-10, `warp.cu` +4, `warp/tests/test_fabricarray.py` +74, matching session 4's list; no build file changed. Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the clone, under `utils/timeit.sh warp-1.17 compile`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 44 s. `warp.so` 263,878,128 bytes and `warp-clang.so` 69,059,544 bytes, the same as at `a4494aa9`, `58b71c06` and `64af4d11`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else. Host `.cpp` units compile with `-Werror`.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+warp-1.14's `cuda_pp.sh` (copied from warp-1.14 `notes.md`, "Scripts from this session") and `pp_cmp.sh` (`notes-session20-scripts.md`), sm_90, no libmathdx, run on `64af4d11` and `4c51188a` from this clone. Both: all 14 `.cu` files preprocess (28 units) and 13 objects compile (`apic.cu` is included by `warp.cu`).
+
+- `pp_cmp.sh 64af4d11 4c51188a`: **13 IDENTICAL** (every host `.cpp4.i` except `warp`'s), **1 LINE-ONLY** (`warp.cpp4.i`), **14 DIFF** (every device `.cpp1.i`: `apic`, `bvh`, `bvh_cubql`, `deterministic`, `hashgrid`, `mesh`, `reduce`, `runlength_encode`, `scan`, `sort`, `sparse`, `volume`, `volume_builder`, `warp`). All 14 device units include the tile headers through `builtin.h`.
+- The 14 device diffs, with build paths and `__LINE__` values normalized, are byte-identical to each other (same `diff` lines, md5 of the `<`/`>` lines `82b837e5` in all 14): 10 lines removed and 12 added, in two hunks, `warp_shuffle_xor<T>` and `warp_shuffle_down<T>`. In each: the `buffer_align` line and the two `alignas(buffer_align) Word ...[word_count] = {};` become plain `Word input[word_count] = {};` / `Word output[word_count] = {};`, `*reinterpret_cast<T*>(input) = val;` becomes `memcpy(input, &val, sizeof(T));`, and `return *reinterpret_cast<T*>(output);` becomes `T result; memcpy(&result, output, sizeof(T)); return result;`. Nothing else changes in any device unit (the comment edits do not survive preprocessing).
+- `warp`: in both units every `"tree/warp/native/warp.cu", N` with N >= 5250 was shifted by +4 in the `64af4d11` copy (`agent_space/scripts/shift_check.py`, below); the host unit is then identical to `4c51188a`'s (35 changed lines, all such shifts; the last value before the insertion, 5172, is unchanged), and the device unit differs only by the shuffle hunks above (same md5 `82b837e5`). The 4 added lines (the comment and the `-mllvm`/`-enable-dfa-jump-thread=false` pushes) reach no CUDA unit; `wp_hip_compile_program` appears in `warp.cpp4.i` only as the declaration and the non-HIP stub, unchanged.
+- Objects: all 13 have the same size at both revisions (`sort.o` 5,591,752 B, `warp.o` 766,480 B; the 64af4d11 check recorded 766,448 B for `warp.o` at the same revision, so object size varies between runs; within this run the two revisions agree). `nm -S --defined-only` (sorted, with nvcc's per-unit anonymous-namespace hashes masked, including the `_<n>_scan_cu_<hash>_<n>` form in `scan.o`) is identical for all 13. `cuobjdump -symbols` finds no `shuffle` symbol in any object: the generic templates are not instantiated in the AOT units, so their compiled form is exercised only by runtime-compiled (NVRTC) tile kernels. That is the V100 tile run's coverage (plan's validation table), not this check's.
+- Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
+`cuda_pp.sh` and `pp_cmp.sh` are warp-1.14's, verbatim. New, `agent_space/scripts/shift_check.py`:
+```
+# Add $3 to every "tree/warp/native/warp.cu", N with N >= $2 in file $1 (build paths normalized); print result.
+import re, sys
+start, delta = int(sys.argv[2]), int(sys.argv[3])
+t = re.sub(r'"[^"]*tree/warp/native/', '"tree/warp/native/', open(sys.argv[1]).read())
+def f(m):
+    n = int(m.group(2)); return m.group(1) + str(n + delta if n >= start else n)
+sys.stdout.write(re.sub(r'("tree/warp/native/warp\.cu", )(\d+)', f, t))
+```
+Used as `python3 -I shift_check.py pp_64af4d11/warp.cpp4.i 5250 4 | diff - <(sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g' pp_4c51188a/warp.cpp4.i)` (empty), and the same for `warp.cpp1.i`.
+
+### What this covers from the plan
+Phase 0's "nvcc build and `cuda_pp.sh`" at `4c51188a`: done. All native-file changes through Phase 3 are now nvcc-checked. Still owed for `2df21085`'s CUDA device change: the tile tests and `test_fabricarray.py` on the V100 (NVRTC instantiation of the two templates).
