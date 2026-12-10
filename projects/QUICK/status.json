@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "unknown",
   "adopted_at": "2026-06-05T00:05:54Z",
-  "updated_at": "2026-11-19T23:10:30Z",
+  "updated_at": "2026-12-08T23:20:22Z",
   "head_sha": "378bd83a8ef13d97c4a2e2207c59774329f34009",
   "depends_on": [],
   "waivers": {
@@ -176,6 +176,7 @@
   "pr_url": "https://github.com/merzlab/QUICK/pull/521",
   "pr_number": 521,
   "pr_opened_at": "2026-11-19T23:10:30Z",
-  "pr_state": "open",
-  "published_sha": "378bd83a8ef13d97c4a2e2207c59774329f34009"
+  "pr_state": "merged",
+  "published_sha": "378bd83a8ef13d97c4a2e2207c59774329f34009",
+  "pr_merged_at": "2026-12-08T23:20:22Z"
 }
