@@ -3476,3 +3476,7 @@ Jeff ruled option (a): keep the exact 64 KiB shared-memory filter as is and acce
 ## Records 2026-12-09: two minor open items settled at the reviewers' recommendation
 
 Taken at the recommendation both porter and reviewer gave, with no trade-off for Jeff to weigh (he may reopen either): (1) pip-SDK detection keeps the directory-name test (`_rocm_sdk_devel`, rocm_sdk's own formula) rather than comparing with `rocm_sdk path --root`, which would lose isolated builds and another environment's pip SDK; (2) the 64x64x96 tile stays accepted for the one layout whose load is complete (A transposed, B row-major; 308/308 correct in review 11).
+
+## Records 2026-12-10: round 14 reopened (spconv quantization import defect)
+
+Reopened by Jeff Daily's order with `set-state cumm linux-gfx942 reviewing` then `changes-requested` (records only, no review held). Cause: spconv's owed-surface run at 527d875 (`port/spconv` notes, "Owed surface at 527d875 (2026-12-10, linux-gfx942)") found that `import spconv.pytorch.quantization` fails on ROCm because 62a777d's `GemmAlgoParams.skipped()` builds every kernel on HIP to measure its shared memory, and spconv's unmodified `LinearPerChannelWeight` lists NVIDIA Turing int8 tensor-op descriptors whose `access_per_vector=0` member asserts in the Turing iterator (`cumm/conv/algospec/turing.py:132`). Upstream's `skipped()` returns False without building, so CUDA is unaffected. Porter round 14 fixes it.
