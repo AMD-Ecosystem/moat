@@ -211,6 +211,11 @@ class ReleaseAssets(unittest.TestCase):
         self.assertEqual(upstream.approved_assets(
             f"`a.whl` `b.whl` {self.SHA}\n`c.whl` no hash"), {})
 
+    def test_parses_xz_archives(self):
+        self.assertEqual(upstream.approved_assets(
+            f"- `sdk-1.0-linux-x86_64.tar.xz`, sha256 `{self.SHA}`, built in a container."),
+            {"sdk-1.0-linux-x86_64.tar.xz": self.SHA})
+
     def blockers(self, d, pr):
         with mock.patch.object(moatlib, "release_line", return_value=True), \
                 mock.patch.object(moatlib, "_approving_review",
@@ -305,3 +310,29 @@ class ReleaseAssets(unittest.TestCase):
             self.assertEqual(rc, 1)
             upload.assert_not_called()
             self.assertIn("different file", out.getvalue())
+
+
+class DirectRecordSync(unittest.TestCase):
+    """--apply --direct is the maintainer's override: only DIRECT_RECORD_SYNC
+    accounts, never in a fleet job."""
+
+    def refusal(self, login, fleet=False):
+        import identity
+        env = {k: v for k, v in __import__("os").environ.items() if k != "FLEET_JOB"}
+        if fleet:
+            env["FLEET_JOB"] = "j"
+        who = {"login": login} if login else None
+        with mock.patch.dict("os.environ", env, clear=True),                 mock.patch.object(identity, "recorded_as", return_value=who):
+            return upstream.direct_refusal()
+
+    def test_listed_account_allowed(self):
+        self.assertIsNone(self.refusal(upstream.DIRECT_RECORD_SYNC[0]))
+
+    def test_other_account_refused(self):
+        self.assertIn("reserved", self.refusal("someone-else"))
+
+    def test_no_account_refused(self):
+        self.assertIn("authenticated", self.refusal(None))
+
+    def test_fleet_job_refused(self):
+        self.assertIn("fleet job", self.refusal(upstream.DIRECT_RECORD_SYNC[0], fleet=True))

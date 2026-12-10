@@ -548,6 +548,13 @@ and on a failed git step it stops and returns the checkout to the branch it star
 on. Without this, every
 upstream merge needs a hand-made PR and the table silently rots.
 
+`--apply --direct` skips the PR and commits the same verified corrections straight to
+the trunk (the pre-push gates still run). It is the maintainer's override while he is
+MOAT's only developer: the tool refuses it unless `gh` is authenticated as an account
+in `DIRECT_RECORD_SYNC` (`utils/upstream.py`), and always in a fleet job. Agents run on
+his token, so an agent uses it only when he asks in that session, after reading the
+drift lines against GitHub. Emptying that tuple restores the PR for everyone.
+
 A port branch that falls behind the trunk's tooling is synced by `orient.sh`, or on
 demand with `moatlib.py branch-sync --apply`. `branch-sync --all --apply` sweeps
 every port branch; it skips one whose local copy holds commits the remote lacks
