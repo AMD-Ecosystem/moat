@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-10T00:50:08Z",
+  "updated_at": "2026-12-10T00:50:34Z",
   "head_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
   "depends_on": [
     "cumm",
@@ -71,14 +71,14 @@
         "a91b9219608b160147d7923e4f3a8604d92d2173"
       ]
     },
-    "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+    "linux-gfx1250": {
+      "blocked": true,
+      "blocked_reason": "ROCm 10.2 hipBLASLt gfx1250v0 lacks .dat index files (rocm-libraries#17176, fixed in 10.3); all non-hipBLASLt tests pass at 26c948f (26/30; the 4 failures are external matmul, plus the libspconv native example exit 134); clear and revalidate on 10.3",
+      "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
       "failed_sha": null,
-      "started_at": "2026-12-09T23:30:12Z",
-      "completed_at": "2026-12-10T00:50:08Z",
-      "updated_at": "2026-12-10T00:50:08Z",
+      "started_at": null,
+      "completed_at": "2026-12-08T14:43:06Z",
+      "updated_at": "2026-12-09T17:43:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -93,7 +93,31 @@
         "last_session_at": null
       },
       "state": "completed",
+      "last_agent": "validator"
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+      "failed_sha": null,
+      "started_at": "2026-12-08T09:50:45Z",
+      "completed_at": "2026-12-10T00:50:34Z",
+      "updated_at": "2026-12-10T00:50:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
       "last_agent": "validator",
+      "state": "completed",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
         "26c948f505095470588084af7b4b9f6fdda4fb0c"
@@ -126,38 +150,14 @@
         "a91b9219608b160147d7923e4f3a8604d92d2173"
       ]
     },
-    "linux-gfx1250": {
-      "blocked": true,
-      "blocked_reason": "ROCm 10.2 hipBLASLt gfx1250v0 lacks .dat index files (rocm-libraries#17176, fixed in 10.3); all non-hipBLASLt tests pass at 26c948f (26/30; the 4 failures are external matmul, plus the libspconv native example exit 134); clear and revalidate on 10.3",
-      "validated_sha": "a91b9219608b160147d7923e4f3a8604d92d2173",
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-08T14:43:06Z",
-      "updated_at": "2026-12-09T17:43:11Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator"
-    },
-    "linux-gfx942": {
+    "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "26c948f505095470588084af7b4b9f6fdda4fb0c",
+      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
       "failed_sha": null,
-      "started_at": "2026-12-08T09:50:45Z",
-      "completed_at": "2026-12-09T07:32:10Z",
-      "updated_at": "2026-12-09T07:32:10Z",
+      "started_at": "2026-12-09T23:30:12Z",
+      "completed_at": "2026-12-10T00:50:08Z",
+      "updated_at": "2026-12-10T00:50:08Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -171,10 +171,11 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "validator",
       "state": "completed",
+      "last_agent": "validator",
       "validated_prior": [
-        "a91b9219608b160147d7923e4f3a8604d92d2173"
+        "a91b9219608b160147d7923e4f3a8604d92d2173",
+        "26c948f505095470588084af7b4b9f6fdda4fb0c"
       ]
     }
   },
