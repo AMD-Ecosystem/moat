@@ -8,12 +8,16 @@
   "ext_type": "python-build-nvrtc",
   "stage": "porting",
   "adopted_at": "2026-12-10T00:31:26Z",
-  "updated_at": "2026-12-10T21:53:56Z",
+  "updated_at": "2026-12-10T23:43:59Z",
   "head_sha": "4c51188a03b0d00807eeab74866da77d23167395",
   "depends_on": [
     "warp-1.16"
   ],
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx1201",
+    "since": "2026-12-10T23:43:59Z",
+    "holder": "e13bc876669a"
+  },
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -47,6 +51,28 @@
       "started_at": "2026-12-10T00:54:28Z",
       "completed_at": null,
       "updated_at": "2026-12-10T20:10:22Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": "2026-12-10T23:43:59Z",
+      "completed_at": null,
+      "updated_at": "2026-12-10T23:43:59Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
