@@ -8,8 +8,8 @@
   "ext_type": "java-tornadovm",
   "stage": "porting",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-09T23:03:31Z",
-  "head_sha": "629c86f9f17366b3bf2a4c511e3e791100e25936",
+  "updated_at": "2026-12-10T01:52:45Z",
+  "head_sha": "d82fef6c79dc7d5c86e0b78e05b4920ecd8ac9db",
   "depends_on": [
     "TornadoVM"
   ],

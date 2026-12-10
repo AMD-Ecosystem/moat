@@ -1571,3 +1571,79 @@ Review 2026-12-09 question 1 (whether the cell takes the round-7 Gemma 4 packed-
 ## Records 2026-12-09: round 8 reopened for Jeff's rulings (upstream sync, kv-cache table)
 
 Jeff Daily ruled Review 2026-12-09 question 2 (sync with upstream before the PR; Decision 7, option a) and question 1 (the Gemma 4 Q8_0 packed-decode-off cell takes the round-7 MI300X figure, names `-Djitllm.gemma4.packedIntegerDot=false`, and the Llama 0.0035 figure is annotated). The project was at `review-passed` at 629c86f9; it was moved `reviewing -> changes-requested` as a records step only, with no review held, so porter round 8 can take the lock.
+
+## Porter round 8 (2026-12-09/10, linux-gfx942, MI300X): upstream sync (Decision 7, option a) and the kv-cache table
+
+Requested by Jeff Daily: merge upstream's tip into `moat-port` as round 5 did, adapt the HIP path in separate commits, and update `kv-cache-support.md` (Gemma 4 Q8_0 packed-decode-off cell with a fresh figure and the switch named; the Llama 0.0035 figure annotated). No rebase, amend or force push. Fork `moat-port` 629c86f9 -> d82fef6c (one merge, two commits). `pr-state` was `none`. Stage: `review-passed -> reviewing -> changes-requested` (records only, see Records 2026-12-09), then `changes-requested -> porting` took the lock.
+
+### Toolchain (copied from fix7, re-verified)
+
+- One `cp -a` of the fix7 job's `tc/` (JDK Temurin 21.0.13.1+2, private Maven repository, TornadoVM v8.2.0 `da4cd10a` `make jdk21 BACKEND=opencl,hip` dist, fixtures). Repointed to this job: `env.sh`, `run-full.sh`, the `oclshim` links, `tornadovm/bin/{sdk,bin}`, `setvars.sh` and the SDK `tornado-argfile`; both of those still named the fix6 directory, so round 7 had been reading fix6's SDK in place. `lib/libtornado-ck.so` RUNPATH reset with patchelf; the SDK's `var/` code cache emptied.
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`), `rocm-sdk init`; `hipconfig --version` 7.17.26434. `tornado --devices`: 0:0 OpenCL gfx942, 1:0 HIP AMD Instinct MI300X, 24.0 GB each. `HIP_VISIBLE_DEVICES=5` (dispatcher's), `ulimit -c 0`.
+
+### The merge (f33cd888)
+
+- Upstream `main` at the start: **312cda1d** (2026-12-10T00:47:50+02:00, "Merge pull request #192 from beehive-lab/skill/release-jitllm"), 36 commits past the fork mirror 322b4b7d (82 files, +7517/-444), seven past the 7a0702d6 the request named. `moatlib.py mirror-branch jitllm`: fork `main` 322b4b7d -> 312cda1d (fast-forward).
+- `git merge --no-ff upstream/main`: **no conflicts**. Four files changed on both sides merged automatically: `Qwen35BatchKernels.java`, `Qwen35BatchPrefillLayers.java`, `Qwen35FFNLayers.java` (the port's partial-tile key bound, comment edits, and the split-KV gate on `warpShuffleBackend`) and `GGUF.java` (the port's hyphen in metadata keys).
+- Both sides are exact (checked with `git patch-id --stable`): `git diff 629c86f9 f33cd888` equals upstream's own `git diff 322b4b7d 312cda1d`, and `git diff 312cda1d f33cd888` equals the port's earlier `git diff 322b4b7d 629c86f9` (57 files, +1163/-204 both). So the merge adds upstream's delta and nothing else, and the port's delta is unchanged on the new base.
+- Body: what was merged and what conflicted, plus the AI-disclosure line (a standing rule; the commit audit skips merges). No CUDA-path claim this time (round 5's squash item 1).
+
+Compare links:
+- Upstream part, what the merge brought in: https://github.com/AMD-Ecosystem/jitllm/compare/629c86f9...f33cd888 (the same delta as upstream's https://github.com/beehive-lab/jitllm/compare/322b4b7d...312cda1d).
+- Our part, the port's whole delta on the new base: https://github.com/AMD-Ecosystem/jitllm/compare/312cda1d...f33cd888 (unchanged from 322b4b7d...629c86f9).
+- Our new commits this round: https://github.com/AMD-Ecosystem/jitllm/compare/f33cd888...d82fef6c
+
+### Adapting the HIP path to upstream's changes
+
+- **Grid-scheduler binding (ec206e7b).** The three master plans now bind their scheduler on a graph's first selection (`boundGraph`) and rely on `withGraph` to re-apply it. TornadoVM 8.2.0's `TornadoExecutionPlan.withGraph` (`tornado-api`, line 500) re-applies `executionFrame.getGridScheduler()` for every backend; the port does not touch these classes or any `withGridScheduler` call. No change needed. Every HIP class that runs these plans gives the same result as round 6 (table below).
+- **New warp kernels.** Upstream's new selections reuse gates the port already opened to HIP: the Q5_K warp-per-row decode (0632955d) through `Lfm2Layers.warpExperts()`, the four-columns-a-warp delta-rule scan (22e97c78) through `warpScan` (`TensorCoreSupport.isTensorCoreCapableBackend()`), and qwen4exp batched prefill through `Qwen35PlanProvider.batchPrefillOn`. The qwen4exp kernels are not gated at all. No new `BackendId.CUDA` check came in (`git diff 322b4b7d 312cda1d -- src/main` has none). Q5_K's word loads (02955565) are `ByteArray.getInt` at 4-byte multiples inside 176-byte blocks, so they are aligned. Upstream's new kernel tests pass on HIP (below).
+- **08b1d1e7** `[ROCm] Say HIP also runs the warp-per-row Q5_K decode projections`: the one merged comment that the HIP gate makes false (`Qwen35FFNLayers.warpQ5_K`, "on CUDA" -> "on CUDA and HIP"). Comment only. Older upstream comments elsewhere that say CUDA (`Qwen35FFNLayers:1577`, `Qwen35BatchPrefillLayers:3176`, `TransformerComputeKernelsQ6_K:391`) predate the merge and were left as earlier rounds left them.
+
+### kv-cache-support.md (d82fef6c)
+
+- Fresh run after the merge (merge tree plus the comment edit), `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dtest=GpuFp16KvGemma4Q8AccelTest -Dsurefire.failIfNoSpecifiedTests=false -Djitllm.gemma4.packedIntegerDot=false`: single-token rel L2 **1.5290946e-4** / cos 0.9999999969, batched **0.0050324** / 0.9999967, top-1 1.0, 2/0. These are round 7's figures to every digit. Without the switch: 0.011649 / 0.012131, 2 F, the same as rounds 6 and 7.
+- The cell now reads "Gemma 4 Q8_0 1.5e-4 / 0.0050 with `-Djitllm.gemma4.packedIntegerDot=false`" and "Llama 1B Q4_0 single-token 0.0035, measured on a build with Llama's packed decode disabled in the code, as Llama has no switch for it" (confirmed: `LlamaQ4_0FFNLayers.dp4a()` returns `PackedActivationTasks.supported()`, which reads no property; round 3's 0.00355 came from the scratch build). The list separators became semicolons because the Llama entry carries commas. Docs only.
+
+### Tests after the merge (MI300X partition, HIP_VISIBLE_DEVICES=5)
+
+| | round 6/7 | round 8 |
+|---|---|---|
+| CPU-side `./mvnw -B -Dtornadovm.sdk clean install` | 995 / 0 / 0 / 6 | **1002 / 0 / 0 / 6** at f33cd888 and at d82fef6c (+7 are upstream's new tests: GGUFSplitTest, IQ4_NLFloatTensorTest, DataTypeTest and others) |
+| scripts `python3 -m unittest discover -s scripts/tests` | 151 OK (14 skipped) | 151 OK (14 skipped) at d82fef6c (a first try without `java` on PATH errored in `test_tornadovm_dev`: environment) |
+| documented `./mvnw verify -Paccel-tests -Dtornadovm.sdk` (worktree at d82fef6c, after `./mvnw clean install -Dtornadovm.sdk`) | 270 classes, 865 / 34 F / 9 E / 420 S, 23 failing classes | **272 classes, 869 / 35 F / 9 E / 420 S, 23 failing classes**, 2 h 30 min |
+
+Class-by-class against round 6's log (fix6 job `full-accel.log`), the only differences:
+- `KQuantKernelAccelTest` 7/0 -> **9/0** (upstream's two new Q5_K/Q6_K kernel cases pass on HIP).
+- New classes `Qwen4ExpExpertGateUpAccelTest` **1/0** and `Qwen4ExpMatVecQ8_0AccelTest` **1/0** (upstream's new qwen4exp kernels pass on HIP).
+- `Qwen35GraphTopologyAccelTest` 18/3 -> **18/4**: the new failure is `theBatchedDeltaRuleScanIsSharedForThe128WideState`, "state 128 layer 0 delta-rule global work expected:<16384> but was:<4096>". **Classified upstream (test debt from 22e97c78).** 22e97c78 changed the warp scan's launch from `heads * dim * 32` to `Qwen35BatchKernels.deltaWarpThreads(heads, dim)` = `heads * dim / 4 * 32` (four columns a warp) and left this test's `VALUE_HEADS * stateSize * 32` expectation; with VALUE_HEADS 4 that is 16384 against 4096, exactly what HIP builds. Upstream's copy of the test assumes CUDA, and upstream's main code takes the per-lane scan on HIP and OpenCL, so it cannot be run against upstream's tip on this host; the grid line is not backend-specific, so upstream on CUDA fails the same way by code. Substitute evidence: a scratch worktree at d82fef6c with only the expectation changed to `VALUE_HEADS * stateSize / 4 * 32` passes that test 1/0, local work 128 included; the delta-rule numerics classes pass on HIP (`Qwen35DeltaRuleWarpNumericsAccelTest` 5/0/0/1, `Qwen35DeltaRuleSharedParityAccelTest` 5/0/0/1, as in round 6). The port opened this test to HIP in round 3; it passed until this merge. The test was not changed (question below).
+- Every other class has round 6's counts. Figures: Gemma 4 Q8_0 (0.011649 / 0.012131), Gemma 4 Q4_0 kv (5.12e-4 / 0.00778), the Gemma 4 parity classes, and Qwen3.5 single-token (Q4_0 0.05209, Q8_0 0.05318) are identical. **Qwen3.5 batched moved**, as upstream's reassociated batched delta-rule scan predicts (22e97c78: "Not bit-preserving"): GpuFp16KvQwen35Q4 batched 0.0626 -> 0.0541, GpuFp16KvQwen35Q8 batched 0.0543 -> 0.0522, both still failing their 0.01 bound as before. Qwen35SyntheticBatchPrefillParity cross-width now 103.27734 vs 103.278595 (was 103.277565 vs 103.27907), the same tolerance failure.
+
+### Gates before the push
+
+`python3 utils/prose.py` clean on all three messages. `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 37, 66, 63 characters; `[ROCm]` on the two commits (both name HIP), none on the merge; no Signed-off-by or Co-Authored-By. `git status --porcelain` clean. `git push origin moat-port`: 629c86f9..d82fef6c (verified with `ls-remote`). `advance-head jitllm d82fef6c79dc7d5c86e0b78e05b4920ecd8ac9db`.
+
+### What the review must check
+
+The merge, apart from our changes:
+- f33cd888 against its parents with the links above: that the four auto-merged files keep upstream's new code and the port's earlier HIP lines (`git show --remerge-diff f33cd888` is empty because nothing conflicted; `git diff 312cda1d f33cd888 -- <file>` for each of the four shows only the port's lines). The patch-id equality above is the quick check.
+- The merge body says only what was merged and that nothing conflicted; its one-paragraph summary of the 36 commits matches `git log 322b4b7d..312cda1d`.
+- ec206e7b on HIP: that TornadoVM 8.2.0's `withGraph` re-applies the scheduler, so binding once is safe on HIP, and that the full run shows no grid-related regression.
+- The new warp paths on HIP (Q5_K warp per row, delta-rule four columns a warp, qwen4exp kernels): wave64 safety through TornadoVM's 32-lane warp semantics, as in earlier rounds; the evidence is KQuantKernel 9/0, Qwen4Exp 1/0 each, the delta-rule numerics classes and the unchanged Qwen3.5 single-token figures. There is no qwen4exp model fixture here, so the qwen4exp family end to end is unrun on HIP.
+
+Our changes, https://github.com/AMD-Ecosystem/jitllm/compare/f33cd888...d82fef6c:
+- 08b1d1e7: the comment matches the gate (`Lfm2Layers.warpExperts()` = `warpShuffleBackend`). Its Test Plan (1002/0/0/6) ran at d82fef6c's tree (the full run's install), which differs from 08b1d1e7's only by d82fef6c's doc change.
+- d82fef6c: the cell's new figures against the fresh run above; the Llama annotation against round 3's record (Porter round 3, finding 5); measured numbers only. Its Test Plan ran at the merge tree plus the comment edit, which has the same compiled output.
+- The classification of `theBatchedDeltaRuleScanIsSharedForThe128WideState` as upstream test debt.
+- Not changed, for Jeff (questions below): the cell's other Qwen3.5 figures, whose batched values the merge moved.
+
+### What the CUDA no-regression check on mi355 must cover (head d82fef6c against 629c86f9)
+
+1. Default build path (Maven Central TornadoVM 8.2.0-jdk21, TORNADOVM_HOME unset): `./mvnw -B clean install` (expect 1002 run, 0 fail, and per-test outcomes equal to upstream 312cda1d's plus the port's own tests) and `./mvnw -B verify -Paccel-tests` (all accel classes reach CUDA driver initialization; compare per-test outcomes at both heads and at upstream 312cda1d).
+2. `-Dtornadovm.sdk` path with a `BACKEND=cuda` SDK: `./mvnw -B -Dtornadovm.sdk clean install` and `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk` (the `bsh-property` class path still 28 jars; 272 classes / 869 tests reach the CUDA driver).
+3. The emitted CUDA C for the kernels the merge added or changed, compiled with NVRTC compute_90 as on 2026-12-04: Qwen35BatchKernels `deltaRuleScanWarp` (four columns a warp) and the two tensor-core attention kernels with the port's key bound, TransformerComputeKernelsQ5_K `matrixVectorQ5_KWarp` and `dot8` (word loads), the Q6_K and Q4_K warp kernels, Qwen35MoeBatchKernels, and the Qwen4ExpKernels.
+4. Expectation to record: `Qwen35GraphTopologyAccelTest.theBatchedDeltaRuleScanIsSharedForThe128WideState` on a real CUDA device fails the same way at upstream 312cda1d and at d82fef6c (needs an NVIDIA GPU; on mi355 it stops at the driver).
+
+### Questions for Jeff
+
+1. **The Qwen3.5 figures in the HIP cache row are pre-merge.** The merge moved the batched values (Q4_0 0.063 -> 0.054, Q8_0 0.054 -> 0.052 at the defaults); the single-token values are unchanged, and the packed-decode-off batched figures (Q4_0 0.0011, Q8_0 0.040 and 4.2e-4) were not remeasured. Recommendation: one more docs commit in the review's fix round that remeasures the Qwen3.5 rows at d82fef6c (defaults, `-Djitllm.qwen35.packedIntegerDot=false` with prepack off, then with `tensorCores=false`) and puts those figures in the cell, measured numbers only.
+2. **`theBatchedDeltaRuleScanIsSharedForThe128WideState` is stale upstream since 22e97c78.** Recommendation: leave the test as upstream has it and count it with the plan-shape test debt, as the other upstream test-debt failures are counted, rather than editing a shared test in the port. The one-line fix (`VALUE_HEADS * stateSize / 4 * 32`) is upstream's to make.
