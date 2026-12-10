@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-10T19:45:02Z",
+  "updated_at": "2026-12-10T19:49:05Z",
   "head_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
   "depends_on": [
     "ccimport"
@@ -18,11 +18,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
+      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
       "failed_sha": null,
       "started_at": "2026-12-07T19:40:59Z",
-      "completed_at": "2026-12-09T19:04:52Z",
-      "updated_at": "2026-12-10T19:45:02Z",
+      "completed_at": "2026-12-10T19:49:03Z",
+      "updated_at": "2026-12-10T19:49:03Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -40,26 +40,27 @@
       "state": "completed",
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
-        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "b16a5f98789f353891b87c0800dd66bc90dac149"
       ],
       "carry_forward": {
-        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
         "method": "binary-equiv",
         "class": "unclassified",
-        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
-        "at": "2026-12-09T19:04:52Z",
+        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
+        "at": "2026-12-10T19:49:03Z",
         "host_checked": true
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
+      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
       "failed_sha": null,
       "started_at": "2026-12-08T22:13:41Z",
-      "completed_at": "2026-12-09T19:04:49Z",
-      "updated_at": "2026-12-09T19:04:49Z",
+      "completed_at": "2026-12-10T19:49:03Z",
+      "updated_at": "2026-12-10T19:49:03Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -76,26 +77,27 @@
       "last_agent": "validator (linux-gfx90a, fleet job)",
       "state": "completed",
       "validated_prior": [
-        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "b16a5f98789f353891b87c0800dd66bc90dac149"
       ],
       "carry_forward": {
-        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
         "method": "binary-equiv",
         "class": "unclassified",
-        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
-        "at": "2026-12-09T19:04:49Z",
+        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
+        "at": "2026-12-10T19:49:03Z",
         "host_checked": true
       }
     },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
+      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-09T19:04:50Z",
-      "updated_at": "2026-12-09T19:04:50Z",
+      "completed_at": "2026-12-10T19:49:04Z",
+      "updated_at": "2026-12-10T19:49:04Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -113,26 +115,27 @@
       "last_agent": "validator:claude-code",
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
-        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "b16a5f98789f353891b87c0800dd66bc90dac149"
       ],
       "carry_forward": {
-        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
         "method": "binary-equiv",
         "class": "unclassified",
-        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
-        "at": "2026-12-09T19:04:50Z",
+        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
+        "at": "2026-12-10T19:49:04Z",
         "host_checked": true
       }
     },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
+      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
       "failed_sha": null,
       "started_at": "2026-12-08T01:49:44Z",
-      "completed_at": "2026-12-09T19:04:50Z",
-      "updated_at": "2026-12-09T19:04:50Z",
+      "completed_at": "2026-12-10T19:49:05Z",
+      "updated_at": "2026-12-10T19:49:05Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -149,15 +152,16 @@
       "state": "completed",
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
-        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "b16a5f98789f353891b87c0800dd66bc90dac149"
       ],
       "carry_forward": {
-        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
         "method": "binary-equiv",
         "class": "unclassified",
-        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
-        "at": "2026-12-09T19:04:50Z",
+        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
+        "at": "2026-12-10T19:49:05Z",
         "host_checked": true
       }
     },
@@ -188,11 +192,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "b16a5f98789f353891b87c0800dd66bc90dac149",
+      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-09T19:04:51Z",
-      "updated_at": "2026-12-09T19:04:51Z",
+      "completed_at": "2026-12-10T19:49:05Z",
+      "updated_at": "2026-12-10T19:49:05Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -209,15 +213,16 @@
       "state": "completed",
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
-        "3404f92990f92e6bb4e69722a3e108fe2421c70e"
+        "3404f92990f92e6bb4e69722a3e108fe2421c70e",
+        "b16a5f98789f353891b87c0800dd66bc90dac149"
       ],
       "carry_forward": {
-        "from": "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "to": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
         "method": "binary-equiv",
         "class": "unclassified",
-        "detail": "3404f92..b16a5f9 (rounds 12-13): host f16-to-int8 converter guard widened from __HIPCC__ to every non-RTC host pass (HIP host/device preprocessed output identical apart from a rename; device code unch",
-        "at": "2026-12-09T19:04:51Z",
+        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
+        "at": "2026-12-10T19:49:05Z",
         "host_checked": true
       }
     }
