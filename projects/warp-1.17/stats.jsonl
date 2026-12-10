@@ -31,3 +31,19 @@
 {"kind":"phase","ts":"2026-12-10T02:19:19Z","phase":"test","seconds":681.688,"exit":0,"cmd":"agent_space/run.sh gpu-w117b 4000 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261209-165152-warp117-porter-p0-prompt/moat/agent_space/gpu-w117b.xml"}
 {"kind":"session","ts":"2026-12-10T02:23:16Z","epoch":1796869396.352636,"event":"end","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-10T18:48:17Z","phase":"compile","seconds":40.709,"exit":0,"cmd":"bash -c cd agent_space/warp117 && /var/lib/jenkins/fleet/jobs/mi355-20261210-104357-warp117-nvcc-prompt/venv/bin/python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"phase","ts":"2026-12-10T19:00:21Z","phase":"compile","seconds":70.392,"exit":0,"cmd":"bash agent_space/build.sh build1.log"}
+{"kind":"phase","ts":"2026-12-10T19:04:11Z","phase":"test","seconds":9.499,"exit":0,"cmd":"bash agent_space/run.sh p1-test_hip_alloc_cache 1200 -m warp.tests -s autodetect -p test_hip_alloc_cache.py"}
+{"kind":"phase","ts":"2026-12-10T19:04:19Z","phase":"test","seconds":7.307,"exit":0,"cmd":"bash agent_space/run.sh p1-test_kernel_attributes 1200 -m warp.tests -s autodetect -p test_kernel_attributes.py"}
+{"kind":"phase","ts":"2026-12-10T19:06:19Z","phase":"test","seconds":120.091,"exit":0,"cmd":"bash agent_space/run.sh p1-test_module_parallel_load 1200 -m warp.tests -s autodetect -p test_module_parallel_load.py"}
+{"kind":"phase","ts":"2026-12-10T19:06:34Z","phase":"test","seconds":14.943,"exit":0,"cmd":"bash agent_space/run.sh p1-test_module_aot 1200 -m warp.tests -s autodetect -p test_module_aot.py"}
+{"kind":"phase","ts":"2026-12-10T19:09:04Z","phase":"test","seconds":54.673,"exit":0,"cmd":"bash agent_space/run.sh noskip 1800 probes/noskip.py TestTileMatmul.test_tile_matmul_fragment_shapes_float64_cuda_0"}
+{"kind":"phase","ts":"2026-12-10T19:09:46Z","phase":"test","seconds":4.456,"exit":0,"cmd":"bash agent_space/run.sh p1-test_cuda_max_registers 1800 -m warp.tests -s autodetect -p test_cuda_max_registers.py"}
+{"kind":"phase","ts":"2026-12-10T19:09:51Z","phase":"test","seconds":4.51,"exit":0,"cmd":"bash agent_space/run.sh p1-test_cuda_smem_spilling 1800 -m warp.tests -s autodetect -p test_cuda_smem_spilling.py"}
+{"kind":"phase","ts":"2026-12-10T19:09:57Z","phase":"test","seconds":6.693,"exit":0,"cmd":"bash agent_space/run.sh p1-test_external_build 1800 -m warp.tests -s autodetect -p test_external_build.py"}
+{"kind":"phase","ts":"2026-12-10T19:10:09Z","phase":"test","seconds":11.195,"exit":0,"cmd":"bash agent_space/run.sh p1-test_launch 1800 -m warp.tests -s autodetect -p test_launch.py"}
+{"kind":"phase","ts":"2026-12-10T19:10:47Z","phase":"test","seconds":37.58,"exit":0,"cmd":"bash agent_space/run.sh p1-test_tile_shared_memory 1800 -m warp.tests -s autodetect -p test_tile_shared_memory.py"}
+{"kind":"phase","ts":"2026-12-10T19:10:49Z","phase":"test","seconds":2.749,"exit":0,"cmd":"bash agent_space/run.sh p1-test_mempool 1800 -m warp.tests -s autodetect -p test_mempool.py"}
+{"kind":"phase","ts":"2026-12-10T19:11:03Z","phase":"test","seconds":13.3,"exit":0,"cmd":"bash agent_space/run.sh p1-test_streams 1800 -m warp.tests -s autodetect -p test_streams.py"}
+{"kind":"phase","ts":"2026-12-10T19:11:15Z","phase":"test","seconds":11.858,"exit":0,"cmd":"bash agent_space/run.sh p1-test_graph 1800 -m warp.tests -s autodetect -p test_graph.py"}
+{"kind":"phase","ts":"2026-12-10T19:15:20Z","phase":"test","seconds":245.076,"exit":0,"cmd":"bash agent_space/run.sh p1-test_large 1800 -m warp.tests -s autodetect -p test_large.py"}
+{"kind":"phase","ts":"2026-12-10T19:28:39Z","phase":"test","seconds":762.116,"exit":0,"cmd":"bash agent_space/run.sh gpu-p1 3900 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261210-104404-warp117-porter-p1-prompt/moat/agent_space/gpu-p1.xml"}

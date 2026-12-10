@@ -555,7 +555,32 @@
       "where": "tile/test_tile_shared_memory.py TestTileSharedMemoryMessages (usable dynamic shared-memory budget per kernel)"
     }
   ],
-  "covered": [],
+  "covered": [
+    {
+      "id": "feature:kernel-properties-query",
+      "evidence": "plan Q2 (a): hipFuncGetAttribute through hip_driver_result() (08353348), AMD meaning documented (70960295); test_kernel_attributes.py 39 run, OK (2 skips: cluster capability) on linux-gfx942 at 58b71c06; the 1.17 shared-memory budget messages report HIP's static size on 64 KiB gfx942 (notes: Porting session 2, A.7); gate validations re-run it"
+    },
+    {
+      "id": "feature:kernel-register-options",
+      "evidence": "plan Q1 (a): ignored on HIP, one docstring sentence each (70960295); test_cuda_max_registers.py 7 OK, test_cuda_smem_spilling.py 9 OK on linux-gfx942 at 58b71c06 (notes: Porting session 2)"
+    },
+    {
+      "id": "feature:external-build-options",
+      "evidence": "HIP include directories passed to hipRTC (f7a558c7); test_external_build.py 25 OK and a two-directory include hand test on cuda:0, cuda:1 and CPU on linux-gfx942 at 58b71c06 (notes: Porting session 2, A.3)"
+    },
+    {
+      "id": "test:kernel-attributes",
+      "evidence": "test_kernel_attributes.py 39 run OK (2 skips), test_cuda_max_registers.py 7 OK, test_cuda_smem_spilling.py 9 OK on linux-gfx942 at 58b71c06; HIP adaptations in eeb0e77a (notes: Porting session 2)"
+    },
+    {
+      "id": "test:external-build",
+      "evidence": "test_external_build.py 25 OK on linux-gfx942 at 58b71c06 (notes: Porting session 2)"
+    },
+    {
+      "id": "test:tile-shared-memory-messages",
+      "evidence": "test_tile_shared_memory.py 79 run OK (2 skips, 64 KiB) on linux-gfx942 at 58b71c06; the four 64 KiB skips re-derived against 1.17's messages (notes: Porting session 2, A.7)"
+    }
+  ],
   "scoped_out": [
     {
       "id": "feature:conditional-graph-nodes",
@@ -904,20 +929,8 @@
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:kernel-properties-query",
-      "reason": "plan Q2 awaits jeff's ruling; then Phase 1 and test_kernel_attributes plus TestTileSharedMemoryMessages on gfx942 (64 KiB), gfx950 and wave32"
-    },
-    {
-      "id": "feature:kernel-register-options",
-      "reason": "plan Q1 awaits jeff's ruling; then Phase 1 and test_cuda_max_registers/test_cuda_smem_spilling on every gate platform"
-    },
-    {
-      "id": "feature:external-build-options",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:launch-extent-validation",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+      "reason": "agrees with the HIP grid cap and test_launch.py 62 OK, test_large.py 22 OK on linux-gfx942 at 58b71c06 (notes: Porting session 2, A.6); owed until test_large.py runs on the Windows APU (plan A.6)"
     },
     {
       "id": "feature:tile-composite-row",
@@ -929,18 +942,6 @@
     },
     {
       "id": "test:core-library-binary",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:kernel-attributes",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:external-build",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:tile-shared-memory-messages",
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     }
   ],

@@ -19,6 +19,8 @@ Carried from warp-1.16 (its "For validators" section and plan): linux-gfx1201 fu
 
 Added by porting session 1 (2026-12-10): at `a4494aa9` the new 1.17 test `test_fabricarray_struct_tile_sort` raises `Warp CUDA error 700` on gfx942 and hangs its worker, which spoils every later class on that worker and holds the suite until the runner's one-hour limit. Until it is fixed, run the full suite without its two cases (porting session 1, finding 1, has the recipe) and run `test_fabricarray.py` on its own.
 
+Added by porting session 2 (2026-12-10): two once-seen suite-load failures on gfx942 at `58b71c06`, both passing alone; rerun each alone before calling a failure: `TestArray.test_array_runtime_zero_step_cuda_*` (its subprocess has a 120 s timeout) and `TestDevices.test_devices_can_access_self_cuda_1`.
+
 ## Intake screen and planning (2026-12-10, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.17 fork` (duplicate effort: the previous line `release/1.16.1.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.17` on the fork clone: the same 4 licence-notice files as 1.14-1.16 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.17` installed the fork guard.
@@ -186,3 +188,98 @@ for f in "$1"/*.i; do
 done
 ```
 Phase 0's "nvcc build and `cuda_pp.sh`" at `a4494aa9`: done.
+## Porting session 2 (2026-12-10, linux-gfx942 MI300X, porter): Phase 1
+
+Requested by jeff Daily: Phase 1 of `plan.md` (A.1 per Q2 (a), A.2 per Q1 (a), A.3-A.7) plus session 1's findings 3-5; findings 1-2 (struct tile_sort fault, kind-erased BVH query) left for Phase 3 untouched. Two MI300X, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (`amd-smi process -g 0 1` empty before the runs); every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh`, under `utils/timeit.sh warp-1.17 test`). Lock re-taken with `set-state warp-1.17 linux-gfx942 porting` (no earlier holder: session 1 had released it).
+
+### Environment
+Same recipe as session 1, in this job's own directory: ROCm 10.2.0 into the job venv with `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" ruff==0.15.20 clang-format==22.1.5` (`rocm-sdk init`; `python -m rocm_sdk test` OK). Fork clone `projects/warp-1.17/src` with `GIT_LFS_SKIP_SMUDGE=1 git clone --reference <session 1 clone> --dissociate --branch release/1.17.0.amd0`, `git lfs pull`, LFS `pre-push` moved aside, `protect-fork warp-1.17`. Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath` -> "Warp build succeeded". CPU-only build of the final head in a worktree (`python build_lib.py --no-cuda -j 32`): "Warp build succeeded" (it compiles the changed `warp.cpp` stub).
+
+### Commits (pushed to `release/1.17.0.amd0`, `a4494aa9..58b71c06`)
+| sha | title | plan item |
+|---|---|---|
+| `f7a558c7` | [ROCm] Pass extra CUDA include directories to hipRTC | A.3 |
+| `70960295` | [ROCm] Document kernel properties and register options on AMD GPUs | A.1 (Q2), A.2 (Q1) |
+| `eeb0e77a` | [ROCm] Adapt the kernel attribute tests to AMD GPUs | finding 3, section E arch check |
+| `db8513c3` | [ROCm] Check context restore after a failed module load on HIP | finding 4 |
+| `e6557399` | [ROCm] Check the AMD GPU artifact in compile_aot_module test | finding 5 |
+| `58b71c06` | [ROCm] Test a sort captured outside Warp with the allocation cache | A.5 |
+
+`advance-head warp-1.17 58b71c06...`. Integrity clean (`git status --porcelain --untracked-files=no` empty). `jargon.py --port warp-1.17`: clean. `prose.py` on the six bodies: clean. `audit-commits warp-1.17`: no finding on the six commits. `ruff format`/`ruff check` on the six Python files and `clang-format --dry-run` on `warp.cu`, `warp.h`, `warp.cpp`: clean.
+
+**Native and build files touched (for the coordinator's nvcc build and `cuda_pp.sh` at `58b71c06`):** `warp/native/warp.h`, `warp/native/warp.cpp` and `warp/native/warp.cu`, all in `f7a558c7` and all on `wp_hip_compile_program` only: two parameters (`int num_include_dirs, const char** include_dirs`) after `include_dir` in the declaration, in the CPU-only stub in `warp.cpp`, in the HIP definition and in the non-HIP stub at the end of `warp.cu` (the `#else` of `WP_ENABLE_HIP`, which the CUDA build compiles); the HIP definition adds one `-I` loop. No CUDA code path changes, so the preprocessed CUDA units should differ from `a4494aa9` only in that stub's signature. Python: `warp/_src/build.py` (HIP branch), `warp/_src/context.py` (ctypes argtypes, docstrings). Session 1's list for `a4494aa9` still stands for the earlier heads.
+
+### A.1 kernel properties (Q2 (a)) and finding 3
+The native part was already in session 1's `08353348` (`cuFuncGetAttribute_f` = `hip_driver_result(hipFuncGetAttribute(...))`, the three attributes mapped). This round added the docstring sentence to `wp.get_cuda_kernel_properties()`: on AMD GPUs `register_count` counts vector registers per lane, 0 for a kernel that uses none, and `local_memory_size` is scratch per lane. No AMD-only keys.
+
+Finding 3, why `register_count` was 0 for `external_constant_params_attribute_kernel`: its body (`value = params.value`) is dead code, and the external-constant-params entry point has no grid-stride loop, so hipRTC emits a lone `s_endpgm`. Probe `agent_space/probes/regs.py` plus `llvm-readelf --notes` / `llvm-objdump -d --mcpu=gfx942` on the cached `.hsaco`: `ecp_empty` `.vgpr_count: 0`, `.sgpr_count: 6`, code `s_endpgm`, query `{'register_count': 0, 'local_memory_size': 0}`; an empty ordinary kernel (`plain_empty`, grid-stride loop and the tile allocator init left) `.vgpr_count: 2`, query 2; `plain_tid` 12. So HIP reports the code object's real VGPR count and the query is correct; no native change. The test now checks `>= 0` for that kernel on HIP only (`eeb0e77a`), the CUDA assertion is unchanged, and the docstring says 0 is possible.
+
+Same commit, the plan's section E arch check: `test_cuda_kernel_properties_avoids_cluster_configuration` skipped on `device.arch < 90`, which on gfx942 (arch 94) went on to the NVRTC target search and skipped with "NVRTC has no cluster-capable target". Now `if not device.is_cluster_launch_supported` (CUDA: `not is_hip and arch >= 90`, the same test there), skipping on HIP with "Device does not support thread block clusters."
+
+### A.2 register options (Q1 (a))
+No code change: hipRTC defines no `__CUDACC_VER_MAJOR__`, so `WP_MAXNREG`/`WP_ENABLE_SMEM_SPILLING` expand to nothing. One sentence each in the `@wp.kernel` docstring ("It has no effect on AMD GPUs." / "The option has no effect on AMD GPUs.") and the same in the kernel option table of `docs/user_guide/configuration.rst`, which repeats the docstrings. `test_cuda_max_registers.py` 7 OK, `test_cuda_smem_spilling.py` 9 OK.
+
+### A.3 HIP extra include directories
+`build.py` already built the `cuda_include_dirs` array for NVRTC; the HIP branch now passes it to `wp_hip_compile_program`, which adds `-I<dir>` after `-I<warp/native>` in list order (NVRTC's order). Hand test `agent_space/probes/incdirs.py`: headers in two directories outside the tree (`inc_a/probe_a.h` includes `inc_b/probe_b.h`), `extra_cuda_preamble='#include "probe_a.h"'`, a `wp.func_native` calling the header's function: values `3 * i` on cuda:0 (compiled), cuda:1 and CPU. `test_external_build.py` 25 OK.
+
+### A.4 hipStreamGetId
+No code change beyond session 1's mapping. Probe `agent_space/probes/streamid.py` (ctypes on the venv's `libamdhip64.so.7`, ROCm 10.2.0): null stream id 1, per-thread stream id 2; 20000 create/destroy cycles (alternating blocking and non-blocking flags) plus 64 live streams: every id unique, ids increase monotonically (3 to 20066), so the sort's global cache keyed by stream id cannot see a reused id. `get_stream_id()` is a runtime-API call on both backends and is only called outside capture (its comment), so a failure leaves the same last-error state as `cudaStreamGetId` does on CUDA; not changed.
+
+### A.5 allocation cache with the explicit stream
+Read-through of the merged `wp_alloc_device_async(context, size, stream, tag)`, `alloc_cache_*` and 1.17's `sort.cu`:
+- Outside capture the sort's global buffer uses `wp_alloc_device` (current stream) and is served by the cache as before.
+- Ephemeral buffers in a registered top-level capture are allocated on the capturing stream, so the cache is bypassed (capture rule 1) and the in-capture free takes the 1.16 Q8 path.
+- `cached_side_alloc`'s async branch allocates on the per-context side stream, which is not capturing, so it reaches the cache. The cache files freed blocks under the context's current stream, so a side-stream request is always a miss, which the cache fills with `hipMalloc` in relaxed capture mode (`alloc_cache_hip_malloc`), legal while another stream captures. At graph destruction the block comes back through `wp_free_device_async` (`is_async = true`), which finds it in `cache.blocks` and returns it to the cache (or `deferred_free` during another capture, then the cache); it never reaches `hipFreeAsync`.
+- On HIP the async side branch is reached only from an unregistered capture: the child-graph case needs `capture_while`/`capture_if`, which skip on HIP (1.14 ruling). No 1.17 test captures a sort outside Warp, so `58b71c06` adds `test_sort_side_alloc_during_unregistered_capture` to `test_hip_alloc_cache.py`: `hipStreamBeginCapture` (global mode) directly, `wp.utils.radix_sort_pairs` of 50000 pairs inside, instantiate and launch twice, compare with a stable `np.argsort`. Passes on cuda_0 and cuda_1 (printing upstream's leak warning for unregistered captures, hence `check_output=False`). `test_hip_alloc_cache.py`: 24 run, OK (2 skips, the opt-in OOM fill).
+- **For Phase 2 (B.1, plan risk 2), measured here:** the same case with the cache off (`WARP_ENABLE_HIP_ALLOC_CACHE=0`, `agent_space/probes/sortcap_nocache.py`) gives `Warp CUDA error 900: operation not permitted when stream is capturing (in function wp_alloc_device_async, warp/native/warp.cu:1172)` and wrong results: the side allocation reaches `hipMallocAsync`, the deferred `hip-mallocasync-refused-during-blocking-stream-capture` defect. The plan's synchronous `wp_alloc_device_default` branch on HIP is still to do; the new test only runs with the cache on.
+
+### A.6 launch extent
+No change. 1.17 rejects 1-D extents above `2**31` in Python for scalar `wp.tid()` kernels (`codegen._SCALAR_TID_MAX_EXTENT`). The port's HIP cap in `wp_cuda_launch_kernel` limits a grid-stride launch to `0xFFFFFFFF / block_dim` blocks, which only binds above 2^32 - 1 threads, so every extent the Python check allows launches uncapped; larger extents (allowed for kernels without scalar `tid`) still loop, and the lean 3-D path keeps `grid_x * block_dim <= 2^24`. `test_launch.py` 62 OK (its 8 error lines are the expected block_dim failures), `test_large.py` 22 OK on gfx942. Still owed: `test_large.py` on the Windows APU (plan A.6, Phase 5).
+
+### A.7 the 64 KiB skips under 1.17's messages
+Each guarded case run on cuda:0 with the skip helper patched out (`agent_space/probes/noskip.py`; source not modified) fails on the 64 KiB device with 1.17's budget message, which reports the static size HIP returns:
+| case | request | static (HIP) | available |
+|---|---|---|---|
+| `test_tile_shared_mem_large` (forward, block 256) | 65536 | 1024 | 64512 |
+| `test_tile_assign_2d` (backward, block 32) | 65536 | 128 | 65408 |
+| `test_tile_reduce_axis_tier2` (backward, block 64) | 65536 | 528 | 65008 |
+| `test_tile_matmul_fragment_shapes_float64` largest shape (backward, block 16) | 81920 | 64 | 65472 |
+
+All four need more than 64 KiB of dynamic memory alone, so the skips stand as they are. The helper's static estimate (`4 * block_dim + 1024`) is above every measured static size (conservative). `test_tile_shared_memory.py` 79 run, OK (2 skips, "Needs 67584 bytes"), including `TestTileSharedMemoryMessages`. The 160 KiB case (gfx950) stays with the validators per the plan.
+
+### Finding 4: context restore on a failed load
+`test_force_load_restores_cuda_context_on_failure` clears the current context and expects `None` afterwards; under the port's emulation HIP always has a current device, so "none" reads back as the device's primary context. Kept the subject on HIP (`db8513c3`): make `cuda:1`'s context current, fail a load on `cuda:0`, check `cuda:1`'s context is current again; skip with a reason on a one-GPU HIP host. Mutation check: with `force_load()`'s `wp_cuda_context_set_current(saved_context)` removed, the HIP test fails (`246642736 != 246642800`); restored, it passes (`test_module_parallel_load.py` 11 OK). CUDA path unchanged (`assertEqual(..., None)`).
+
+### Finding 5: the sm_94 AOT skip
+On HIP `nvrtc_supported_archs` is empty and explicit `arch=` targets are NVRTC compute capabilities (`build_cuda` refuses an AMD compile without a target device), so "NVRTC does not support sm_94" was the wrong reason. `e6557399`: on HIP compile for the device only and check one `.hsaco` artifact whose name has the device's target (`gfx942_sramecc+_xnack-`); the CUDA branch is unchanged. `test_module_aot.py` 41 run, OK (3 skips, all NVRTC-only tests).
+
+### Phase 1 proof (gfx942, head `58b71c06`, `-s autodetect -p <file>`)
+| file | result |
+|---|---|
+| test_kernel_attributes | 39, OK (skipped=2) |
+| test_cuda_max_registers | 7, OK |
+| test_cuda_smem_spilling | 9, OK |
+| test_external_build | 25, OK |
+| test_launch | 62, OK |
+| test_tile_shared_memory | 79, OK (skipped=2) |
+| test_hip_alloc_cache | 24, OK (skipped=2) |
+| test_mempool | 12, OK (skipped=2) |
+| test_streams | 56, OK (skipped=4); 15 error lines from its expected-failure capture tests (906 x14, 900 x1) |
+| test_graph | 78, OK (skipped=13) |
+| test_large | 22, OK |
+| test_module_parallel_load | 11, OK |
+| test_module_aot | 41, OK (skipped=3) |
+
+Full suite without the two struct tile-sort cases (`agent_space/dropts` first on `PYTHONPATH`, `--maxjobs 16`): **Ran 12798 tests in 757.6 s, FAILED (failures=4, errors=1, skipped=229)**, 27 `Warp CUDA error` lines (the same count as session 1's run 2). Against session 1's run 2 at `a4494aa9`: findings 3, 4 and 5 now pass (`test_cuda_kernel_properties_accepts_external_constant_params_cuda_{0,1}`, `test_force_load_restores_cuda_context_on_failure`, `test_compile_aot_module_returns_cuda_artifact_paths`); nothing is absent. Failures left:
+- `TestBvh.test_bvh_query_runtime_kind_cuda_{0,1}`: finding 2, Phase 3, unchanged (41 of 100).
+- `TestAsync.test_copy_i2f_d2d_SrcPoolOn_DstPoolOff_Stream1_NoGrad_Graph_AccessDstSrc`: 124928 of 1000000 (12.5 %), the #16355 signature; passed alone 3 times.
+- `TestArray.test_array_runtime_zero_step_cuda_0`: its subprocess (`_trigger_runtime_zero_step`) hit the test's 120 s timeout under suite load; passed alone 3 times (about 1.3 s each), and `cuda_1` passed in the same run. Watch it in Phase 3 (C.1 is the trap it exercises).
+- `TestDevices.test_devices_can_access_self_cuda_1`: `device.can_access(cuda:0)` False while `is_mempool_access_enabled` True, once; passed alone 3 times and `test_devices.py` (20) passed as a file. Probably state left by an earlier test in the same worker; no Phase 1 change touches peer or mempool access. Watch for a recurrence.
+
+`surface.json`: `feature:kernel-properties-query`, `feature:kernel-register-options`, `feature:external-build-options`, `test:kernel-attributes`, `test:external-build`, `test:tile-shared-memory-messages` moved to `covered` with this evidence; `feature:launch-extent-validation` stays owed for the Windows `test_large.py` run. `surface.py check warp-1.17`: fully accounted for.
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 1 is done on gfx942 apart from the CUDA compile. Next:
+- the nvcc build and `cuda_pp.sh` at `58b71c06` on the mi355 host (native files above);
+- Phase 2: B.1's synchronous side allocation on HIP (the cache-off 900 above), `sparse.cu`, `sort.cpp` TLS;
+- Phase 3, including findings 1 and 2.
