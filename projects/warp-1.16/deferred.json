@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "hip-graph-autofree-relaunch-after-free",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP runtime (clr), Linux, MI300X gfx942: a graph captured with stream-ordered allocations and instantiated with hipGraphInstantiateFlagAutoFreeOnLaunch segfaults inside the second hipGraphLaunch when an allocation the graph never frees was captured after an allocation the graph frees (one freed temporary then one never-freed allocation is enough; the opposite order, or only never-freed allocations, relaunch correctly; without the flag the relaunch returns invalid argument as expected). Crashes on ROCm 10.2.0 (HIP 7.17.26434), the 10.3.0a20261203 nightly (HIP 7.18.26482) and the 10.4.0a20261207 nightly (HIP 7.18.26485). Freeing the never-freed allocations with hipFreeAsync before the relaunch does not avoid it. Hit by warp-1.16 test_volume_allocate_capture. Reproducers: graph_autofree_relaunch.hip (verbatim in the issue draft in notes.md, 'Draft ROCm/rocm-systems issue') and the rep.hip parameter sweep in notes.md (Q8). Workaround: fork commit c172ba10 on release/1.16.1.amd0 (on HIP, frees during a Warp capture add no free node; the graph keeps the allocation until relaunch or destruction; APIC rebuilt graphs instantiated with AutoFreeOnLaunch). Related but different trigger: ROCm/rocm-systems#16265 (Windows relaunch race). Issue drafted in notes.md for jeff's approval; not filed.",
+      "refs": [
+        "projects/warp-1.16/notes.md#porting-session-2",
+        "https://github.com/ROCm/rocm-systems/issues/16265"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17802",
+      "created_at": "2026-12-08T00:06:46Z",
+      "decided": null
+    },
+    {
+      "id": "hip-pointer-attribute-mempool-handle-unsupported",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP runtime (clr): hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns hipErrorNotSupported for every device pointer (ROCm 10.2.0, HIP 7.17.26434; nightly 10.4.0a20261208, HIP 7.18.26485), where CUDA returns the pool (NULL for non-pool memory). Cause: an unwired stub in clr hip_memory.cpp (the case returns hipErrorNotSupported; hip-tests assert it), not a missing capability: Device::FreeMemory already walks mem_pools_. Effect on Warp: a raw (unowned) pool pointer is classified CUDA_DEVICE, so test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer is skipped on HIP (fork 27b3dd28, F4 ruling (a)). Fix: an approved ROCm/rocm-systems PR (branch feat/clr-pointer-attribute-mempool-handle, commits 02e6340a and a66bef26: MemoryPool::ContainsMemory plus Device::FindMemoryPool, the attribute case, hip-tests Unit_hipPointerGetAttribute_MempoolHandle, the driver_types.h warning removed), waiting on write access to open; no separate ROCm issue (jeff, 2026-12-08).",
+      "refs": [
+        "projects/warp-1.16/notes.md#porting-session-5"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/pull/18023",
+      "created_at": "2026-12-08T12:32:33Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeff",
+        "at": "2026-12-09T20:41:11Z",
+        "note": "Fix through the approved ROCm/rocm-systems PR; mark filed with its URL once it opens; no separate issue (2026-12-09)"
+      },
+      "summary_history": [
+        {
+          "summary": "HIP runtime (clr), Linux, MI300X gfx942, ROCm 10.2.0 (HIP 7.17): hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns hipErrorNotSupported for every device pointer -- hipMallocAsync from the default pool, hipMallocFromPoolAsync from an explicit pool, and plain hipMalloc -- where CUDA's cuPointerGetAttribute(CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns the pool (or NULL for non-pool memory). Warp's wp_cuda_pointer_get_memory_kind therefore classifies any raw (unowned) pool pointer as CUDA_DEVICE, and warp-1.16 test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer fails on HIP (CUDA_DEVICE is not CUDA_MEMPOOL); upstream's IOMMU-based check_p2p() skips that test on every host seen so far, so it only shows with check_p2p forced. Probe: agent_space/mp/mp.hip, verbatim in notes.md (porting session 5, F4). Not checked on a newer ROCm nightly. Not filed.",
+          "by": "porter linux-gfx942 (session 6)",
+          "at": "2026-12-08T13:07:34Z",
+          "reason": "the probe was not in notes.md, and the nightly check is now done"
+        },
+        {
+          "summary": "HIP runtime (clr), Linux, MI300X gfx942: hipPointerGetAttribute(HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns hipErrorNotSupported for every device pointer -- hipMallocAsync from the default pool, hipMallocFromPoolAsync from an explicit pool, and plain hipMalloc -- where CUDA's cuPointerGetAttribute(CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE) returns the pool (or NULL for non-pool memory). Same on ROCm 10.2.0 (HIP 7.17.26434) and on the nightly 10.4.0a20261208 (HIP 7.18.26485). Deliberate in clr: hip_memory.cpp case HIP_POINTER_ATTRIBUTE_MEMPOOL_HANDLE returns hipErrorNotSupported with the comment 'allocations from mempool are not yet supported' (rocm-systems ebbf2b79), and hip-tests hipPointerGetAttribute.cc asserts that result; so an upstream report would be a feature request. No existing issue found in ROCm/rocm-systems, ROCm/clr or ROCm/HIP. Warp's wp_cuda_pointer_get_memory_kind therefore classifies any raw (unowned) pool pointer as CUDA_DEVICE, and warp-1.16 test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer fails on HIP; upstream's IOMMU-based check_p2p() skips that test on every host seen so far. Probe sources verbatim in notes.md (porting session 6, F4). Not filed.",
+          "by": "jeff",
+          "at": "2026-12-09T20:41:11Z",
+          "reason": "The old text called the hipErrorNotSupported deliberate; the clr case is an unwired stub, Device::FreeMemory already walks the pools, and the fix is written"
+        }
+      ]
+    }
+  ]
+}
