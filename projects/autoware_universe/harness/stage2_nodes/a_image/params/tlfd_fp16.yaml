@@ -1,0 +1,10 @@
+/**:
+  ros__parameters:
+    precision: fp16
+    score_thresh: 0.3
+    nms_thresh: 0.65
+    approximate_sync: false
+    gpu_id: 0
+    model_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/a_image/models/tlfd/tlr_car_ped_yolox_s_batch_6.onnx
+    label_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/a_image/models/tlfd/tlr_labels.txt
+    build_only: false

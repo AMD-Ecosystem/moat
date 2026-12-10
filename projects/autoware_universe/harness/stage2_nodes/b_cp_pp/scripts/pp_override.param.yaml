@@ -1,0 +1,21 @@
+/**:
+  ros__parameters:
+    encoder_onnx_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/b_cp_pp/models/pp/pts_voxel_encoder_pointpainting.onnx
+    encoder_engine_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/b_cp_pp/models/pp/pts_voxel_encoder_pointpainting.engine
+    head_onnx_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/b_cp_pp/models/pp/pts_backbone_neck_head_pointpainting.onnx
+    head_engine_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/b_cp_pp/models/pp/pts_backbone_neck_head_pointpainting.engine
+    trt_precision: fp32
+    densification_params:
+      world_frame_id: map
+      num_past_frames: 0
+    rois_number: 1
+    input/rois0: /b82/rois0
+    input/camera_info0: /b82/camera_info0
+    input/image0: /b82/image_raw0
+    rois_timestamp_offsets: [0.0]
+    point_project_to_unrectified_image: [false]
+    approximate_camera_projection: [true]
+    matching_strategy:
+      type: naive
+      threshold: 0.05
+    build_only: false

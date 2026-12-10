@@ -1,0 +1,7 @@
+/**:
+  ros__parameters:
+    model_path: /var/lib/jenkins/fleet/jobs/mi300c-20261210-114246-val3-autoware-universe-gfx942-prompt/w/s2nodes/b_cp_pp/models/cp_base
+    trt_precision: fp16
+    densification_params:
+      world_frame_id: map
+      num_past_frames: 0
