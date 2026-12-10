@@ -2197,3 +2197,38 @@ Judged, not findings:
 - c89fa8c: the pytest command ran as `python -B -m pytest -q -p no:cacheprovider -rfEs test` with `PYTHONPATH=<src>`. Two side claims, "fails the same way with the GPU hidden" and "passes with openai-whisper 20231117", had no log file when the body was written. The validation below writes both to logs and runs pytest without `PYTHONPATH`.
 - 257dfb8: the `readelf` RUNPATH output had no log file when the body was written (logged in the validation below). 8587cd9's check build directory was `build/lpchk`, not `build/chk`; 46790bb's before-build directory was `build/lp2141-noc20`.
 - Porter round 12 item 1: the first ROCm unit run's rc 127 (no `LD_LIBRARY_PATH`) has no surviving log. The abandoned `trees/new` CPU build's `post_processor_test` rc 127 (`unit-cpu-new.log`, while the 2.14.1 build was relinking in the same tree) is superseded by `trees/new2`.
+
+## Validation 2026-12-10, linux-gfx942 at 257dfb8 (fleet job `mi300c-20261210-144329-port-wenet-main`, validator)
+
+**Result: pass.** The fork clone `projects/wenet/src` (fresh clone, `protect-fork` installed) is on `rocm-support` at 257dfb86f7d0d20722243c53b80008da65277148, and `git status --porcelain` is empty before and after. The runtime was built from `git archive 257dfb86...` in `<job>/shm/trees/val`, because the disk was full; the recorded completion names that sha with `--sha`. Device: AMD Instinct MI300X (gfx942), `HIP_VISIBLE_DEVICES=7`, `ulimit -c 0`, one GPU process at a time. Environment: Porter round 12's `<job>/shm/venv` (README AMD route as now written, plus the runtime README's `rocm[devel]==10.2.0`). Driver: `<job>/h/val.sh`, log `logs/val.log`.
+
+1. **pytest, run from the source root WITHOUT `PYTHONPATH`** (`python -m pytest -q -p no:cacheprovider test`, `timeit.sh wenet test`, `logs/val-pytest.log`): **94 passed, 1 skipped (`test_make_shard`, no sox_utils in torchaudio >= 2.9), 2 failed**, 44 s. The failures are `test_init_model` (pre-existing) and `test_whisper.py::test_model[base-...librispeech-1995-1837-0001.wav]`, which is upstream's (Porter round 12, item 6). The c89fa8c Test Plan form (no `PYTHONPATH`) therefore works.
+2. **Whisper evidence, now logged.** `logs/val-whisper-nogpu.log`: `test_whisper.py` with `HIP_VISIBLE_DEVICES=` empty gives 1 failed, 9 passed. `logs/val-whisper-20231117.log`: "whisper 20231117 torch 2.15.0+rocm10.2.0" (the round 11 job's venv, run read-only with `python -B`) gives 10 passed.
+3. **RUNPATH, now logged** (`logs/val-runpath.log`): `libtorch_cpu.so` RUNPATH `[$ORIGIN:/opt/python/cp311-cp311/lib/python3.11/site-packages/_rocm_sdk_devel/lib/host-math/lib:/opt/python/cp311-cp311/lib/python3.11/site-packages/_rocm_sdk_devel/lib]`. TheRock#10078 is unchanged.
+4. **Runtime README ROCm route at the head** (`h/rocm-build.sh`, `timeit.sh wenet compile`, `logs/{cfg,build}-val.log`).
+   - Configure and build rc 0. Configure prints "Found ROCm installation via rocm-sdk" and "Found Torch: <job>/shm/venv/.../torch/lib/libtorch.so". There were 0 LibTorch zip fetches and 0 `FETCHCONTENT_SOURCE_DIR` pins.
+   - 96 compile commands, 16 of them `-std=gnu++20`; 0 `error:` lines.
+   - `utils_test` 1/1, `feature_pipeline_test` 2/2, `ctc_prefix_beam_search_test` 1/1 pass. `post_processor_test` fails ProcessSpacekMandarinEnglishTest and ProcessSpacekIndoEuropeanTest (pre-existing).
+   - `ldd decoder_main` with the README's `LD_LIBRARY_PATH`: nothing missing.
+5. **GPU training** (the toy harness, torch_ddp, RCCL, `--device cuda`, 20 epochs). All four exit rc 0 with no traceback. cv_loss for epochs 0 to 19, then acc at epoch 19:
+   - conformer fp32: `29.152 16.284 12.511 9.910 7.476 8.081 6.539 8.398 5.273 3.233 4.222 8.266 5.465 1.504 1.403 1.304 1.112 1.099 0.921 0.911`, acc 0.960
+   - conformer `--use_amp`: `30.606 17.094 14.076 10.690 7.912 7.831 6.087 5.859 4.763 4.350 1.522 1.627 1.242 1.318 1.332 0.863 0.617 0.558 0.581 0.658`, acc 0.960, 5 GradScaler warnings
+   - u2++: `108.529 21.407 ... 7.471 7.502`, acc 0.920
+   - transducer, default `rnnt_loss` on the GPU (`loss_rnnt` in all 80 train lines): `34.905 31.407 ... 0.158 0.154`, acc 0.960
+   - Epoch 0 matches every earlier gfx942 run. Later epochs drift with nondeterministic GPU kernels on the 128-utterance set, as recorded before.
+6. **recognize.py cuda vs cpu** (four modes, 16 utterances, beam 10, batch 1): **identical in all 8 combinations**. Conformer attention and rescoring give the exact aishell reference, and libri rescoring gives `HELLO▁WORLD`. u2++ attention gives the exact aishell reference and rescoring gives `HELL`.
+7. **decoder_main on the GPU** (TorchScript from `export_jit.py`, both rc 0):
+   - Conformer `--chunk_size -1`: aishell gives the exact reference and libri `hello world` (= recognize.py attention_rescoring).
+   - u2++ `-1` and `16`: `hell` on both wavs (= recognize.py rescoring `HELL`).
+   - GPU hidden: rc 134, "CUDA is not available! Please check your GPU settings".
+   - `rocprofv3 --kernel-trace`: **1259 kernel dispatches**.
+8. **Jargon and docs.** `jargon.py --port wenet` is clean. The ROCm build is documented in `runtime/libtorch/README.md` and `README_CN.md` (with the TheRock#10078 note), and the install is in the README's AMD GPU section.
+9. **CUDA gate.** This host has no CUDA toolkit, so it is not run here; it is owed on the nvcc host (below). The default CPU build (the download route's non-GPU form) is identical at 180caeef and 257dfb8 (Porter round 12, item 3).
+
+### Owed elsewhere at 257dfb8 (not run here, with reasons)
+- **linux-gfx1100 (wave32 gate)**: full revalidation with `device-gfx1100` (Radeon Pro W7800 host), separate job. `carry-forward wenet linux-gfx1100 257dfb8 source-class` was tried and refused ("the source classifier calls bc24d33f2327..257dfb86f7d0 `mixed`"). `classify 4597f99 257dfb8` gives `mixed` and not arch-independent (the delta carries upstream's 9 commits, including C++ runtime and Python changes), so `carry-forward source-class` does not apply, and `binary-equiv` would need builds on that host. Not carried forward.
+- **nvcc host (CUDA compile check)**, separate job:
+  - `runtime/libtorch -DGPU=ON` download route (cu118) at 180caeef and 257dfb8, compile commands compared.
+  - `LIBTORCH_PATH` with torch 2.14.1+cu126 and 2.15.0+cu132 (openfst 1.8.5 compiled as C++20 under a CUDA LibTorch).
+  - `test/wenet/models/whisper/test_whisper.py` on a CUDA (or CPU) torch with openai-whisper 20250625, to show whether upstream's whisper bump fails the same way off ROCm.
+- **Windows**: gate waived (2026-11-30); not needed.
