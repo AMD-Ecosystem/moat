@@ -17,6 +17,8 @@ For the planner:
 
 Carried from warp-1.16 (its "For validators" section and plan): linux-gfx1201 full suite with `--maxjobs 6` or lower; on linux-gfx942 rerun alone the radix partial-bit-range and rocm-systems#16355 pool-off async copy intermittents before calling a failure (1.17 rewrites the sort's scratch handling, so a bit-range failure that reproduces alone is a port finding); force `check_p2p()` for two-GPU sessions on hosts without IOMMU sysfs entries. The full list is in `plan.md`, Validation plan, "For validators".
 
+Added by porting session 1 (2026-12-10): at `a4494aa9` the new 1.17 test `test_fabricarray_struct_tile_sort` raises `Warp CUDA error 700` on gfx942 and hangs its worker, which spoils every later class on that worker and holds the suite until the runner's one-hour limit. Until it is fixed, run the full suite without its two cases (porting session 1, finding 1, has the recipe) and run `test_fabricarray.py` on its own.
+
 ## Intake screen and planning (2026-12-10, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.17 fork` (duplicate effort: the previous line `release/1.16.1.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.17` on the fork clone: the same 4 licence-notice files as 1.14-1.16 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.17` installed the fork guard.
@@ -48,3 +50,88 @@ Option (a). `platform:windows-arm64` moved from `owed` to `scoped_out` in `surfa
 ## Ruling on plan Q4 (jeff, 2026-12-10): the gfx1250 hold applies
 
 Option (a). The release waits for one gfx1250 run at the final head on the shared MI450 host, default and strict mode, as for 1.14-1.16 (1.16 Q6). MI450 host failures stay out of the release notes.
+
+## Porting session 1 (2026-12-10, linux-gfx942 MI300X, porter): Phase 0
+
+Requested by jeff Daily: Phase 0 of `plan.md` only (the two carry merges, then the first-build commits C.1, A.1 link symbols, A.4), stopping before Phase 1 because Q1 and Q2 decide Phase 1's behavior. Two MI300X (`gfx942:sramecc+:xnack-`, 64 KiB shared memory per block), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; `amd-smi process -g 0 1` empty before the runs; every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <timeout> <python args>`, under `utils/timeit.sh warp-1.17 test`). Lock taken with `set-state warp-1.17 linux-gfx942 porting`.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17) came with ROCm 10.1.0 linked in from the image's environment through a `.pth` (`venv-base-links`). A plain upgrade would have uninstalled 10.1.0 through those links, i.e. from the shared image environment, so ROCm 10.2.0 went into the job venv's own site-packages with `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0"`, which shadows the linked 10.1.0 (the image's environment was left as it was). `rocm-sdk init`; `python -m rocm_sdk version` 10.2.0; `python -m rocm_sdk test` 27 OK. Also `ruff==0.15.20`, `clang-format==22.1.5` (the `.pre-commit-config.yaml` pins).
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.17.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.17/src`, local `release-1.16` (`d331b0a6`), `release-1.17` (`f4c57f26`), `release/1.16.1.amd0` (`27b3dd28`, tag `v1.16.1-amd0`); git-lfs 3.4.1 `git lfs pull`; LFS's `pre-push` moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.17` (`moat-fork-hook v6`).
+- Build (`agent_space/build.sh` under `utils/timeit.sh warp-1.17 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath`. A.9 on this host: the build fetched upstream's new prebuilt LLVM SDK through packman with no problem (`warp-clang: 1.17.0 (LLVM 22.1.8)`).
+
+### Commits (pushed to `release/1.17.0.amd0`, `f4c57f26..a4494aa9`)
+| sha | title |
+|---|---|
+| `afe26400` | Record release-1.16 as superseded by release-1.17 (`merge -s ours`; `git diff --stat release-1.17 HEAD` empty) |
+| `0f5d5d00` | [ROCm] Merge the 1.16 HIP port into 1.17 (141 files, +7585/-676 against `release-1.17`) |
+| `7a26a396` | [ROCm] Map cudaStreamGetId to hipStreamGetId (A.4) |
+| `08353348` | [ROCm] Add cuFuncGetAttribute_f for HIP (A.1 link symbols) |
+| `a4494aa9` | [ROCm] Trap on a zero slice step in HIP device code (C.1) |
+
+`advance-head warp-1.17 a4494aa9...`. Integrity clean (`git status --porcelain --untracked-files=no` empty). `jargon.py --port warp-1.17`: clean. `audit-commits warp-1.17`: no finding on the five commits above; its 115 lines are all upstream commits that the merges bring in (titles over 72 characters, no AI disclosure or Test Plan in NVIDIA's own commits), as the plan expected.
+
+Cherry-mark check before step 1 (`git log --cherry-mark --left-only release-1.16...release-1.17`): 15 commits, 4 `=`, 8 version/changelog, 3 under other ids (`54f6d5ec` = `2421faf0`; `8712da82` + `8fffdc12` = `ee184d6c`), as the plan says.
+
+Merge resolutions: exactly the plan's 9 conflicting files, each resolved as its table says. Details beyond the table:
+- `warp/tests/geometry/test_bvh.py` had 4 hunks, not 2: the two registration blocks conflicted too. The tiled BVH query tests run on every device as 1.17 has them (1.17 moved them from `cuda_devices` to `devices`); the two dense tiled query tests from the port's GH-2181 backport (`fa21adcb`, cherry-picked onto the 1.15 line; 1.17 does not have the fix) stay on `cuda_devices`. The backport's native change to the tiled traversal merged cleanly.
+- `unittest_suites.py`: the four imports in isort order (`test_cuda_max_registers`, `test_cuda_smem_spilling`, `test_hip_alloc_cache`, `test_kernel_attributes`); all four classes registered.
+- `ruff check` / `ruff format --check` on the six Python files and `clang-format --dry-run` on the three native files: clean.
+
+First build failures, all as the plan predicted, each fixed in its own commit:
+1. `cuda_util.h:294: 'cudaStreamGetId' was not declared` -> A.4, one `hip_compat.h` line.
+2. `builtin.h:2034: use of undeclared identifier '_wp_assert'` in the HIP device pass of the AOT `.cu` files (`sort.cu`, `volume.cu`): there `__CUDA_ARCH__` is undefined, so 1.17's `slice_assert_step_nonzero` took its host branch. Under hipRTC (`__CUDA_ARCH__` defined to 1) it would have reached `__trap()` instead. C.1: device branch on `defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)`, `__builtin_trap()` under HIP, the `tile.h:562-568` pattern.
+3. `warp.cu:6206/6226/6228: use of undeclared identifier 'cuFuncGetAttribute_f'`: the port had guarded the declaration in `cuda_util.h` out of HIP builds (`#if !WP_ENABLE_HIP`), because only the CUDA-only cluster probe used it. A.1 removes that guard, defines `cuFuncGetAttribute_f` in the HIP section of `cuda_util.cpp` as `hip_driver_result(hipFuncGetAttribute(pi, attrib, hfunc))`, and maps `CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES`, `_NUM_REGS`, `_LOCAL_SIZE_BYTES`. That only makes the library link. It adds no docstring and makes no decision on what `wp.get_cuda_kernel_properties()` should mean on AMD (Q2). (The guard removal was folded into the A.1 commit locally before the push.)
+
+Build after the three commits: "Warp build succeeded". The only other output is two existing cuBQL `-Wdeprecated` warnings on `cudaMemPoolSetAttribute`.
+
+Design-rule check: `git diff release-1.16 release-1.17 -- warp/native | grep '^+.*__CUDA_ARCH__'` finds a single new gate, the C.1 one. Every boolean `#if defined(__CUDA_ARCH__)` left in `warp/native` (outside cuBQL and NanoVDB) is either an `#elif` after a HIP branch or a host-only check, as in 1.16.
+
+### Phase 0 proof (gfx942, head `a4494aa9`)
+- Banner from the source build: `Warp 1.17.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17`, both GPUs, `CUDA peer access: Supported fully`; `wp.config.version` = `warp.__version__` = `1.17.0+rocm10.2.amd0`; native `wp_version()` `1.17.0`; kernel cache directory `.../1.17.0+rocm10.2.amd0`. `_amd_revision: int = 0`; `VERSION.md`, `config.py`'s `version`, and `version.h` all say `1.17.0`, with no label.
+- `-s autodetect -p <file>`: test_version 11 OK, test_devices 20 OK, test_codegen 252 OK, test_launch 62 OK. The 8 `Warp CUDA error` lines in test_launch come from its `*_block_dim_failure` tests, which expect the launch to fail and pass.
+- Development wheel (`python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`): `warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 36,688,128 bytes, sha256 `fe0457d1738a8bac16ae2c01450d98fbb6a062a67854935fd09beb6b710038cb`, 596 files. METADATA: `Version: 1.17.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`, no NVIDIA CUDA classifier, no `cuda-LICENSE`/`libmathdx-LICENSE`. Packaged marker `warp/bin/warp.so.rocm` = `b'\n10.2.0\n'`, and no member path contains the build path. WHEEL `Tag: py3-none-manylinux_2_28_x86_64`. 1.17's new `p.os == machine_os()` library filter in `setup.py` still packages `warp.so.rocm` (plan risk 7). This is evidence for the check only. It is not a release file.
+- CPU-only suite (`HIP_VISIBLE_DEVICES= python -m warp.tests -s autodetect --maxjobs 24 --junit-report-xml <xml>`; worktrees `agent_space/pristine117` at `f4c57f26` and `agent_space/portcpu117` at `a4494aa9`, each `python build_lib.py --no-cuda -j 56` -> "Warp build succeeded"; compared by `classname.name` with `agent_space/cmpx.py`):
+
+| run | result |
+|---|---|
+| pristine `release-1.17`, CPU-only build | Ran 3827 tests in 90.7 s, **OK (skipped=576)** |
+| port `a4494aa9`, CPU-only build | Ran 3882 tests in 91.2 s, **OK (skipped=609)** |
+| port `a4494aa9`, ROCm build (gfx942), no GPU visible | Ran 3882 tests in 91.8 s, **OK (skipped=611)** |
+
+  Every test that passes on pristine also passes on the port's CPU-only build. None is absent and none fails. The ROCm build with no GPU visible differs in two tests that skip, exactly as in 1.16: `TestClusterDim.test_aot_cluster_dim_below_sm90_errors` ("Compiling for an AMD GPU requires the target device", the 1.16 `is_hip` guard) and `TestCudaProfiler.test_noop_on_cpu_build` ("Requires a CPU-only build"). No run printed a `Warp CUDA error` line.
+- GPU regression baseline against the released 1.16 wheel: see the next subsection.
+- **Not done here: the nvcc build and `cuda_pp.sh`.** This host has no CUDA toolkit. That line goes to the coordinator, the mi355 host with nvcc 12.8: `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32` at `a4494aa9`, plus `cuda_pp.sh release-1.17 a4494aa9`. Native/build files touched for nvcc: `hip_compat.h` (HIP only), `cuda_util.cpp` (HIP section only), `cuda_util.h` (the removed guard exposes a declaration CUDA already had), `builtin.h` (`slice_assert_step_nonzero`: the CUDA branch is unchanged, and the predicate only adds `|| defined(__HIP_DEVICE_COMPILE__)`), and through the merge `build_lib.py`, `setup.py`, `sort.cu`, `tile_reduce.h`.
+
+### GPU regression baseline against the 1.16 release wheel (gfx942, both GPUs)
+The 1.16 release wheel was fetched with `gh release download v1.16.1-amd0 --repo AMD-Ecosystem/warp --pattern '*manylinux*x86_64.whl'`. Its sha256, `836a2c1edae1b515820d48d9d69984af53b2d69e180ad7ea147f4b7beca62268`, is the released value recorded in warp-1.16's notes. It was unpacked with `unzip` into `agent_space/w116` and imported through `PYTHONPATH` (banner `Warp 1.16.1+rocm10.2.amd0`). Every run: `python -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml <xml>`, compared with `agent_space/cmpx.py` (by `classname.name`, then by name).
+
+| run | result |
+|---|---|
+| 1.16.1 release wheel | Ran 12357 tests in 608.9 s, FAILED (failures=1, skipped=215): `TestAsync.test_copy_s2c_d2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_Graph_AccessSrcDst`, 125184 of 1000000 (12.5 %), the #16355 signature; 27 `Warp CUDA error` lines |
+| 1.17 at `a4494aa9`, run 1 | **spoiled**: `TestFabricArray.test_fabricarray_struct_tile_sort_cuda_0` raised `Warp CUDA error 700: an illegal memory access` (first at `wp_memcpy_d2h`) and that worker printed 7923 error lines. Later test classes on the same worker then failed (205 TestSpatial, 32 TestTileStruct, 22 TestSnippets, 18 TestTileSolve, 16 TestSGD, ...), and the worker spun on the CPU with both GPUs idle. Stopped by hand after 45 minutes; no junit report. |
+| 1.17 at `a4494aa9`, run 2, without the two struct tile-sort cases | **Ran 12796 tests in 678.6 s, FAILED (failures=7, skipped=230)**; 27 `Warp CUDA error` lines, the same kinds as the 1.16 wheel's (906 capture-dependency, 719/1 from the expected-failure launch tests, 2 out of memory from the opt-in cache fill test, 1 x 900) |
+
+Run 2 drops the two cases with `agent_space/dropts/sitecustomize.py`, put first on `PYTHONPATH`. It wraps `unittest.TestLoader.getTestCaseNames` to drop names containing `struct_tile_sort`. The source tree was not modified.
+
+Per test against the 1.16 wheel: of the 12141 tests that passed there, two did not pass in run 2, and **neither is a 1.17 regression**:
+- `TestAsync.test_copy_c2s_d2d_SrcPoolOn_DstPoolOff_NoStream_NoGrad_NoGraph_AccessBoth`: 124928 of 1000000 (12.5 %) in a pool-off destination. This is the #16355 intermittent (the 1.16 wheel run hit a sibling case). It passed alone 3 times (`-m unittest warp.tests.cuda.test_async.TestAsync.<name>`).
+- `TestVolume.test_volume_write_cpu` (subtest `volume_name='vec3f', codec='zip'`): 160 of 5195840 values differ after an NanoVDB save and load on the CPU. That is CPU-only code that neither 1.17 nor the port changes (`git diff release-1.16 release-1.17` and `git diff release-1.17 a4494aa9` on `test_volume.py`, `volume.cpp`, `volume.h`: empty). `-p test_volume.py` alone: 93 OK, 3 runs. The CPU case also passed in the 1.16 wheel run and in all three CPU-only suites above. It was seen once under the full GPU suite's load; worth a look if it recurs.
+- 4 tests that pass on the 1.16 wheel are absent in 1.17 (`TestModuleContamination.test_function_validation_failure_contamination_{cpu,cuda_0,cuda_1}`, `TestOptions.test_cpu_isa_output_name_differentiation`). Pristine `release-1.17` does not have them either, so upstream removed them.
+- No test that ran on 1.16 newly skips. The 15 new skips are all new 1.17 tests: 8 conditional graph nodes (1.14 ruling), 2 graph capture pause/resume, 2 "NVRTC has no cluster-capable target", 1 "NVRTC does not support sm_94" (the AOT test's arch check that the plan's section E names), and 2 Windows-only (PE TLS, long paths). 443 tests are new in 1.17.
+
+The other 5 failures of run 2 are new 1.17 tests. They are Phase 1 and Phase 3 work and were not fixed in this round (see next subsection).
+
+### Findings for the next rounds (not fixed here; Phase 0 stops before Phase 1)
+1. **`test_fabricarray_struct_tile_sort` (new in 1.17, not in the plan) faults the GPU and hangs the worker** (Phase 3). The kernel `fa_struct_tile_sort_kernel` loads 8 `int` keys and 8 `FabricArrayTilePayload` structs (a `fabricarray[float]`, an `indexedfabricarray[float]` and an `int`) into shared tiles with `block_dim=32`, then calls `wp.tile_sort(keys, values)`. On gfx942 (wave64, so half a wavefront) this gives `Warp CUDA error 700` on `cuda_0`, after which the process never finishes. It reproduces alone (`-p test_fabricarray.py`: hung, killed after 10 minutes). The rest of test_fabricarray, 43 tests, passes without the two cases (`agent_space/fa_minus_tilesort.py`). Not characterized further (block_dim 64, a plain struct payload, debug mode), because a 700 on a shared card was not worth risking while the suites ran. **Validators and later rounds must run the full suite without these two cases until it is fixed, or the runner hangs until its one-hour limit.**
+2. **`TestBvh.test_bvh_query_runtime_kind_cuda_{0,1}`** (new 1.17 kind-erased query, C.3, Phase 3): reproduces alone. The first check (ray query through the runtime-chosen `BvhQuery` against the static `bvh_query_ray`) finds 41 of 100 hit flags missing on the erased path; it only loses hits and never adds one. `test_bvh_query_erased_func_param` and the static sphere/capsule tests pass.
+3. **`TestKernelAttributes.test_cuda_kernel_properties_accepts_external_constant_params_cuda_{0,1}`**: `register_count` is 0 from `hipFuncGetAttribute(HIP_FUNC_ATTRIBUTE_NUM_REGS)` for that kernel, and the test asserts > 0. The other 37 tests in the file pass or skip (2 skips). This is Phase 1, where Q2 decides what the query reports on HIP and how it is documented.
+4. **`TestModuleParallelLoad.test_force_load_restores_cuda_context_on_failure`** (new in 1.17, not in the plan; Phase 1): the test sets the current context to `None`, makes a module load fail, and asserts `wp_cuda_context_get_current()` is `None` afterwards. On HIP it returns the primary context, because the port's `cuCtxGetCurrent_f` (`cuda_util.cpp:155-169`) maps "no current context" to the current device's primary context (HIP always has a current device). Reproduces alone. Needs a HIP decision in Phase 1 (a capability skip naming the reason, or a context-emulation change); the test's real subject, that the caller's context is restored after the failure, should still be covered on HIP.
+5. Phase 1 should also re-derive the "NVRTC does not support sm_94" skip, the AOT arch check that section E of the plan names.
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.17 --release`) so the next round can be dispatched on any platform. Not `ported`: Phase 0 is done on gfx942 apart from the CUDA compile, and Phases 1-6 are open. Next:
+- the nvcc build and `cuda_pp.sh` at `a4494aa9` on the mi355 host;
+- Q1 and Q2 rulings from jeff, then Phase 1 (findings 3-5 above with A.1-A.7);
+- Phase 2;
+- Phase 3, including findings 1 and 2.

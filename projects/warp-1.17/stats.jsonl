@@ -1,2 +1,32 @@
 {"kind":"session","ts":"2026-12-10T00:34:10Z","epoch":1796862850.739593,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-10T00:49:36Z","epoch":1796863776.796987,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-10T00:54:34Z","epoch":1796864074.179095,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-10T01:00:15Z","phase":"compile","seconds":14.621,"exit":1,"cmd":"agent_space/build.sh agent_space/build1.log"}
+{"kind":"phase","ts":"2026-12-10T01:01:18Z","phase":"compile","seconds":16.787,"exit":1,"cmd":"agent_space/build.sh agent_space/build2.log"}
+{"kind":"phase","ts":"2026-12-10T01:02:52Z","phase":"compile","seconds":68.647,"exit":1,"cmd":"agent_space/build.sh agent_space/build3.log"}
+{"kind":"phase","ts":"2026-12-10T01:04:10Z","phase":"compile","seconds":68.822,"exit":1,"cmd":"agent_space/build.sh build3.log"}
+{"kind":"phase","ts":"2026-12-10T01:06:01Z","phase":"compile","seconds":71.265,"exit":0,"cmd":"agent_space/build.sh build4.log"}
+{"kind":"phase","ts":"2026-12-10T01:06:10Z","phase":"test","seconds":0.039,"exit":0,"cmd":"agent_space/run.sh banner 300 agent_space/banner.py"}
+{"kind":"phase","ts":"2026-12-10T01:06:16Z","phase":"test","seconds":0.915,"exit":0,"cmd":"agent_space/run.sh banner 300 banner.py"}
+{"kind":"phase","ts":"2026-12-10T01:06:24Z","phase":"test","seconds":2.236,"exit":0,"cmd":"agent_space/run.sh test_version 1800 -m warp.tests -s autodetect -p test_version.py"}
+{"kind":"phase","ts":"2026-12-10T01:06:27Z","phase":"test","seconds":2.825,"exit":0,"cmd":"agent_space/run.sh test_devices 1800 -m warp.tests -s autodetect -p test_devices.py"}
+{"kind":"phase","ts":"2026-12-10T01:07:01Z","phase":"test","seconds":33.835,"exit":0,"cmd":"agent_space/run.sh test_codegen 1800 -m warp.tests -s autodetect -p test_codegen.py"}
+{"kind":"phase","ts":"2026-12-10T01:07:12Z","phase":"test","seconds":11.424,"exit":0,"cmd":"agent_space/run.sh test_launch 1800 -m warp.tests -s autodetect -p test_launch.py"}
+{"kind":"phase","ts":"2026-12-10T01:11:11Z","phase":"test","seconds":94.626,"exit":0,"cmd":"agent_space/run.sh cpu-pristine 3000 -m warp.tests -s autodetect --maxjobs 24 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261209-165152-warp117-porter-p0-prompt/moat/agent_space/cpu-pristine.xml"}
+{"kind":"phase","ts":"2026-12-10T01:11:11Z","phase":"test","seconds":94.859,"exit":0,"cmd":"agent_space/run.sh cpu-portcpu 3000 -m warp.tests -s autodetect --maxjobs 24 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261209-165152-warp117-porter-p0-prompt/moat/agent_space/cpu-portcpu.xml"}
+{"kind":"phase","ts":"2026-12-10T01:11:13Z","phase":"test","seconds":97.089,"exit":0,"cmd":"agent_space/run.sh cpu-portrocm 3000 -m warp.tests -s autodetect --maxjobs 24 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261209-165152-warp117-porter-p0-prompt/moat/agent_space/cpu-portrocm.xml"}
+{"kind":"phase","ts":"2026-12-10T01:21:46Z","phase":"test","seconds":612.617,"exit":0,"cmd":"agent_space/run.sh gpu-w116 4000 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261209-165152-warp117-porter-p0-prompt/moat/agent_space/gpu-w116.xml"}
+{"kind":"phase","ts":"2026-12-10T01:54:13Z","phase":"test","seconds":9.176,"exit":0,"cmd":"agent_space/run.sh alone-test_bvh 900 -m warp.tests -s autodetect --maxjobs 8 -p test_bvh.py"}
+{"kind":"phase","ts":"2026-12-10T01:54:16Z","phase":"test","seconds":2.748,"exit":0,"cmd":"agent_space/run.sh alone-test_kernel_attributes 900 -m warp.tests -s autodetect --maxjobs 8 -p test_kernel_attributes.py"}
+{"kind":"phase","ts":"2026-12-10T02:06:01Z","phase":"test","seconds":11.896,"exit":0,"cmd":"agent_space/run.sh alone-test_module_parallel_load 900 -m warp.tests -s autodetect --maxjobs 8 -p test_module_parallel_load.py"}
+{"kind":"phase","ts":"2026-12-10T02:06:05Z","phase":"test","seconds":4.586,"exit":0,"cmd":"agent_space/run.sh alone-test_rounding 900 -m warp.tests -s autodetect --maxjobs 8 -p test_rounding.py"}
+{"kind":"phase","ts":"2026-12-10T02:06:08Z","phase":"test","seconds":2.203,"exit":0,"cmd":"agent_space/run.sh alone-test_runlength_encode 900 -m warp.tests -s autodetect --maxjobs 8 -p test_runlength_encode.py"}
+{"kind":"phase","ts":"2026-12-10T02:06:13Z","phase":"test","seconds":5.312,"exit":0,"cmd":"agent_space/run.sh alone-test_sgd 900 -m warp.tests -s autodetect --maxjobs 8 -p test_sgd.py"}
+{"kind":"phase","ts":"2026-12-10T02:06:19Z","phase":"test","seconds":5.425,"exit":0,"cmd":"agent_space/run.sh alone-test_smoothstep 900 -m warp.tests -s autodetect --maxjobs 8 -p test_smoothstep.py"}
+{"kind":"phase","ts":"2026-12-10T02:06:33Z","phase":"test","seconds":14.021,"exit":0,"cmd":"agent_space/run.sh alone-test_snippet 900 -m warp.tests -s autodetect --maxjobs 8 -p test_snippet.py"}
+{"kind":"phase","ts":"2026-12-10T02:06:59Z","phase":"test","seconds":25.46,"exit":0,"cmd":"agent_space/run.sh alone-test_spatial 900 -m warp.tests -s autodetect --maxjobs 8 -p test_spatial.py"}
+{"kind":"phase","ts":"2026-12-10T02:07:04Z","phase":"test","seconds":4.861,"exit":0,"cmd":"agent_space/run.sh alone-test_tile_solve 900 -m warp.tests -s autodetect --maxjobs 8 -p test_tile_solve.py"}
+{"kind":"phase","ts":"2026-12-10T02:07:20Z","phase":"test","seconds":16.631,"exit":0,"cmd":"agent_space/run.sh alone-test_tile_struct 900 -m warp.tests -s autodetect --maxjobs 8 -p test_tile_struct.py"}
+{"kind":"phase","ts":"2026-12-10T02:07:45Z","phase":"test","seconds":2734.69,"exit":0,"cmd":"agent_space/run.sh gpu-w117 4000 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261209-165152-warp117-porter-p0-prompt/moat/agent_space/gpu-w117.xml"}
+{"kind":"phase","ts":"2026-12-10T02:19:19Z","phase":"test","seconds":681.688,"exit":0,"cmd":"agent_space/run.sh gpu-w117b 4000 -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml /var/lib/jenkins/fleet/jobs/mi300-20261209-165152-warp117-porter-p0-prompt/moat/agent_space/gpu-w117b.xml"}
+{"kind":"session","ts":"2026-12-10T02:23:16Z","epoch":1796869396.352636,"event":"end","platform":"linux-gfx942"}
