@@ -1808,3 +1808,187 @@ Notes on the table:
 ### Cleanup
 
 The workspaces (`ws_h`, `ws_r`), the exported source tree, the harness builds, the node-probe outputs, the scratch model directories, the `*.mxr` programs compiled by the tests and the `/tmp/awv3...` alias were all deleted at the end. The relocated `env/` stays in the job directory, hard-linked to the review3 job's copy except for the 1,009 rewritten files. A later job copying it replaces the alias string `/tmp/awv3` + `x` padding (80 characters). The stage-2 node scripts and the four write-ups were kept in `harness/stage2_nodes/` (scripts name this job's paths; adjust `J` and the alias when reusing them).
+
+## Investigation 2026-12-10: HIP legacy-stream hang in centerpoint, pointpainting, transfusion
+
+Requested by Jeff Daily: root-cause the hang that failed the gfx942 validation at fork head 49f57b12 (deferral `hip-legacy-stream-wait-node-hang`). Fleet job mi300c-20261210-132309-inv-hang-autoware-universe-prompt, linux-gfx942, AMD Instinct MI300X, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher. No lock taken, no project state changed, nothing pushed to any fork. All changes below were made in scratch copies under the job directory.
+
+### Root cause
+
+The trigger is `hipSetDeviceFlags(hipDeviceScheduleBlockingSync)` in autoware_cuda's MIGraphX TrtCommon constructor (`autoware_tensorrt_common/src/migraphx_common.cpp:577` at 78e40fa3). It mirrors upstream's `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)` in the TensorRT TrtCommon constructor (`src/tensorrt_common.cpp:52`). The nodes create their stream before they construct TrtCommon, so the call arrives after the device already has live queues. The probe shim recorded this order in centerpoint: `hipStreamCreate` (stream_), then `hipSetDeviceFlags(4)` twice (encoder and head TrtCommon), then cuda_blackboard's two `hipStreamCreateWithFlags(1)`. transfusion has the same order (`transfusion_trt.cpp:42` creates the stream, `:139` constructs TrtCommon). pointpainting uses CenterPointTRT.
+
+On this HIP runtime that call corrupts every queue that already exists. The source is rocm-systems 43fa692e (TheRock 9a27442c, ROCm 10.2.0, HIP 7.17.26434), read through the GitHub API:
+- `ihipSetDeviceFlags` (`clr/hipamd/src/hip_device_runtime.cpp:877`) calls `device->SetActiveWait(false)` on the live device. It never returns the `hipErrorSetOnActiveProcess` that `hip_runtime_api.h` documents, and the header calls BlockingSync "a synonym for hipDeviceScheduleYield" on ROCm, which the code does not do.
+- Each queue's `HwQueueTracker::Create()` (`clr/rocclr/device/rocm/rocvirtual.cpp` ~:722) made its signal ring with no interrupt, plus 5 interrupt signals in `signal_pool_irq_`, because ActiveWait was true at creation.
+- `HwQueueTracker::ActiveSignal` (:816) swaps an interrupt signal into the slot when a command needs a completion callback (a batch head or callback marker, as in a null-stream launch that waits for a blocking stream). It does so only `if ((flags_.interrupt_ != use_irq) && gpu_.dev().ActiveWait())`. After the flip, ActiveWait() is false, so the slot keeps its non-interrupt signal.
+- `hsa_amd_signal_async_handler` (ROCr `hsa_ext_amd.cpp`) returns `HSA_STATUS_ERROR_INVALID_SIGNAL` for a non-interrupt signal when interrupt waits are on. CLR logs `rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!`, decrements its counter and goes on. The command is then never marked complete, so the next wait for it never returns: `hipFree` (thrust temporaries), a device sync, or MIGraphX's own allocations in transfusion's compiles.
+- rocm-systems develop has the same `ActiveWait()` guard (`rocvirtual.cpp:1320`) and the same `SetActiveWait` calls (`hip_device_runtime.cpp:877-887`). That is from reading the source only; develop was not run.
+
+It is not resource exhaustion. In the minimal reproducer at `AMD_LOG_LEVEL=5`, flags set after the streams: 2 handlers register (before the flip), then the next 2 fail and it hangs. Flags never set, or set before any queue exists: 8 register and 0 fail. In the nodes, the failures are 2 per first message (or 19 to 62 in the runs that get further), with 0 in every fixed run.
+
+The validator's "thrust on the legacy null stream after work on a blocking stream" is the shape that needs the lost callback. cuda_blackboard's `hipStreamWaitEvent(hipStreamLegacy, ...)` is not involved (v3 below). Both shapes are legal CUDA and legal HIP.
+
+### Evidence
+
+Minimal reproducer (`w/repro/min.hip` in the job directory, source below), `hipcc --offload-arch=gfx942 -O2`, `timeout 20`, 10 runs per mode:
+
+| mode | result |
+|---|---|
+| 0: never call hipSetDeviceFlags | 10/10 complete |
+| 1: call it after a blocking stream and the null stream were used | 0/10 complete, 10/10 hang |
+| 2: call it before any other HIP call | 10/10 complete |
+
+- The validator's own `repro.hip`, plus the same call after the streams (argument 5: `repro_flags 5 20000 1 40 <0|1|2>`), gives the same 10/0/10. The validator's 5 runs without the call did not hang because that call was the missing ingredient. MIGraphX and ROS are not needed.
+- Mode 1 at `AMD_LOG_LEVEL=4`: `hipSetDeviceFlags ( 4 )`, the stream_ kernel, `hipMalloc`, the null-stream `hipLaunchKernel` logs `failed to set the handler!` twice, then `hipFree` logs `Host wait on completion_signal=...` and `Host active wait for Signal ... for 100000 ns` and never returns. That is the transfusion trace from validation.
+- gdb at the hang (mode 1; the binary started as gdb's child, ptrace_scope 1): thread 1 is in `std::condition_variable::wait` under `libamdhip64` from `hipFree` in `main`. Threads 2 and 3 are ROCr `Runtime::AsyncEventsLoop` in `hsaKmtWaitOnMultipleEvents_ExtCtx` (one via `Signal::WaitAnyExceptions`). That matches autoware_cuda's recorded gdb of `hip-async-handler-failure-hipfree-hang`.
+
+Nodes at 49f57b12: Release `-DAUTOWARE_HIP=ON` workspace `ws_h` (`env/scripts/build_ws.sh --pkgs "autoware_lidar_centerpoint autoware_image_projection_based_fusion autoware_lidar_transfusion"`, rc 0) over the underlay (autoware_cuda 78e40fa3, cuda_blackboard 2a121244). The validator's harness (`harness/stage2_nodes/b_cp_pp`, `c_tf_apollo_frnet`) was used with paths adapted. centerpoint: fp32, num_past_frames 0, the 219,659-point synthetic scan, 2 messages per run, `AMD_LOG_LEVEL=1`, and "published" means 2 of 2 outputs. Each variant changes one thing. The scratch overlays (`w/var/v*`) are built by `colcon build --packages-select <pkg>` over ws_h with the same CMake arguments, and sourced after ws_h.
+
+| centerpoint variant (single change) | runs | published | hung | handler failures per run | output |
+|---|---|---|---|---|---|
+| baseline (as shipped) | 10 | 0 | 10 | 2 or 53 | none |
+| LD_PRELOAD shim: `hipSetDeviceFlags` is a no-op returning hipSuccess | 10 | 10 | 0 | 0 | 5/5 boxes, identical to the AMD_SERIALIZE_KERNEL=2 run |
+| v1: autoware_tensorrt_common with the `hipSetDeviceFlags` line removed | 10 | 10 | 0 | 0 | 5/5 boxes, identical (20/20 outputs) |
+| v3: cuda_blackboard waits on `nullptr` instead of `hipStreamLegacy` (both callbacks) | 10 | 0 | 10 | 2 or 53 | none |
+| v2: centerpoint built with `-DCMAKE_HIP_FLAGS=-fgpu-default-stream=per-thread` | 10 | 9 | 1 | 62 (1 in the hung run) | WRONG: 0 objects in all 18 outputs |
+| v4: postprocess thrust calls on `thrust::hip::par.on(stream)` | 10 | 10 | 0 | 54 to 58 | 5/5 boxes, identical |
+| v5: LD_PRELOAD shim: `hipFree(p)` becomes `hipFreeAsync(p, nullptr)` | 10 | 0 | 10 | 2 or 53 | none |
+
+The identical output, from the serialized compile run and every v1/shim/v4 output: CAR 0.764 (-12.00, 2.05), CAR 0.699 (10.13, 3.42), CAR 0.446 (16.14, -4.98), CAR 0.389 (5.99, -12.05), TRUCK 0.357 (-8.15, -5.97). These are the validator's reference-matched boxes.
+
+- v2 publishes empty detections. On the per-thread stream, thrust no longer waits for `generateBoxes3D_kernel` on stream_, so it reads an unfilled buffer, and it still hung once. It is not a fix.
+- v4 publishes correct boxes while 54 to 58 callbacks per run are still lost. It only avoids the waits that would expose them, so it is a mask, not a fix.
+- pointpainting (`exp_pp.sh`, shipped thresholds, fp32, 2 messages): baseline 0/3 published (146 to 147 clouds sent, 2 handler failures each); v1 overlay 10/10, 0 handler failures. All 20 outputs are TRUCK 0.490 at (-8.148, -5.912), identical to the serialized run and to the validator's record.
+- transfusion (`tf_run.sh` with the shipped opt-30000 ML profile, fp32, cloud_capacity 100002, clouds 0 then 1, so each frame compiles a new MIGraphX shape: 19353, then 30597 voxels): baseline 0/2 runs answered any frame (19 handler failures each, killed after 400 s). v1 overlay 4/4 runs answered both frames (4 objects after 29 s, then 5 objects after 23 to 28 s, the reference counts), 0 handler failures. The validator's "all runtime compiles with opt 30000 stall" is the same lost callback; the shape dependence was timing.
+
+### On CUDA
+
+Upstream is correct by CUDA semantics. The CUDA Runtime API reference for cudaSetDeviceFlags: "If the current device has been set and that device has already been initialized, the previous flags are overwritten." It returns cudaSuccess or cudaErrorInvalidValue only, so CUDA applies the call to a live context consistently. Thrust with `thrust::device` on the legacy default stream after kernels on a `cudaStreamCreate` stream is ordered by the legacy-stream implicit synchronization. cuda_blackboard's wait on `cudaStreamLegacy` is legal. Not run on NVIDIA, because the semantics are documented and the HIP reproducer has no CUDA analogue to fail.
+
+Classification: a ROCm runtime bug (CLR: a scheduling-mode change on a live device leaves existing queues unable to register completion callbacks, silently). The port triggers it by copying upstream's call into the HIP backend. It is not a cuda_blackboard defect, not a defect in the node packages, and not an upstream latent bug.
+
+### Recommended fix
+
+In AMD-Ecosystem/autoware_cuda `moat-port` (no upstream PR is open; the stage is review-passed at 78e40fa3, so this is a porter round that moves head_sha): drop the `hipSetDeviceFlags(hipDeviceScheduleBlockingSync)` call from the MIGraphX TrtCommon constructor (`autoware_tensorrt_common/src/migraphx_common.cpp:575-577`). Add a one-line comment saying why: changing the schedule mode after streams exist loses HIP stream callbacks, so HIP keeps its default (active wait with yield). The CUDA backend (`tensorrt_common.cpp`) stays unchanged. This is v1 above: centerpoint 10/10, pointpainting 10/10, transfusion 4/4, with outputs equal to the serialized runs. Nothing changes in cuda_blackboard (its frozen `moat-port` is not needed) or in the autoware_universe node packages.
+
+The cost: HIP host waits spin-yield instead of sleeping on an interrupt, so a waiting thread uses more CPU. That is the default for every other HIP program, and calling BlockingSync before any stream exists is not something a library constructor can guarantee.
+
+Follow-up in this fork: `autoware_cuda_pointcloud_preprocessor` calls `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)` (mapped to `hipSetDeviceFlags`) first thing in its node constructor (`cuda_pointcloud_preprocessor_node.cpp:142`). That is safe in its own process, which is how every stage-1 run so far was done. It hits this bug if the node is loaded into a component container after another GPU node has already created a stream, as in a combined Autoware perception container. Not reproduced here.
+
+Deferral bookkeeping, for a person: `hip-legacy-stream-wait-node-hang` (autoware_universe) is misnamed, since the legacy-stream wait is not the cause. It and autoware_cuda's `hip-async-handler-failure-hipfree-hang` are one ROCm bug. autoware_cuda's gtest sequence fits too: a test that builds a TrtCommon (setting the flags) after earlier tests created streams.
+
+### Minimal reproducer (draft for ROCm/rocm-systems, not filed)
+
+```cpp
+// hipSetDeviceFlags(hipDeviceScheduleBlockingSync) after streams exist, then a legacy null-stream
+// launch that has to wait for a blocking stream, then hipFree. Hangs on ROCm 10.2 (HIP 7.17).
+// usage: min [mode] [iters]   mode 0: never set the flags; 1: set them after the streams are in
+// use; 2: set them before any other HIP call
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+
+#define CK(x)                                                              \
+  do {                                                                     \
+    hipError_t e = (x);                                                    \
+    if (e != hipSuccess) {                                                 \
+      printf("%s failed: %s\n", #x, hipGetErrorString(e));                 \
+      exit(1);                                                             \
+    }                                                                      \
+  } while (0)
+
+__global__ void spin(float * a, int n, int iters)
+{
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= n) return;
+  float v = a[i];
+  for (int k = 0; k < iters; ++k) v = v * 0.999f + 0.001f;
+  a[i] = v;
+}
+
+int main(int argc, char ** argv)
+{
+  const int mode = argc > 1 ? atoi(argv[1]) : 1;
+  const int iters = argc > 2 ? atoi(argv[2]) : 3;
+  if (mode == 2) CK(hipSetDeviceFlags(hipDeviceScheduleBlockingSync));
+
+  hipStream_t stream;
+  CK(hipStreamCreate(&stream));  // blocking stream: the null stream synchronizes with it
+  const int n = 1 << 22;
+  float * a;
+  CK(hipMalloc(&a, n * sizeof(float)));
+  CK(hipMemsetAsync(a, 0, n * sizeof(float), stream));
+  CK(hipMemsetAsync(a, 0, 4, nullptr));
+  CK(hipDeviceSynchronize());
+
+  if (mode == 1) CK(hipSetDeviceFlags(hipDeviceScheduleBlockingSync));
+
+  for (int it = 0; it < iters; ++it) {
+    spin<<<n / 256, 256, 0, stream>>>(a, n, 20000);
+    float * tmp;
+    CK(hipMalloc(&tmp, 1 << 20));
+    spin<<<1, 64, 0, nullptr>>>(tmp, 64, 1);  // must wait for `stream`
+    CK(hipFree(tmp));
+    printf("iter %d\n", it);
+    fflush(stdout);
+  }
+  CK(hipDeviceSynchronize());
+  printf("done\n");
+  return 0;
+}
+```
+
+Draft issue for ROCm/rocm-systems (labels at creation: `bug`, `project: clr`; nothing similar found by `gh search issues` for "hipSetDeviceFlags hang", "hipDeviceScheduleBlockingSync hang" and "failed to set the handler" in ROCm/rocm-systems, ROCm/clr and ROCm/HIP):
+
+Title: `[CLR] hipSetDeviceFlags(BlockingSync) after stream creation hangs hipFree`
+
+Body:
+
+```
+### Problem Description
+Calling hipSetDeviceFlags(hipDeviceScheduleBlockingSync) after a stream has been used makes later cross-stream synchronization hang. A null-stream kernel launch that has to wait for a blocking stream logs `rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!` twice, and the next hipFree waits forever ("Host active wait for Signal", main thread in a condition variable under hipFree, both ROCr AsyncEventsLoop threads in hsaKmtWaitOnMultipleEvents). The same program completes when the flags are never set or are set before any other HIP call (10/10 each; 0/10 when set after the streams are in use). CUDA documents cudaSetDeviceFlags on an initialized device as overwriting the flags, and libraries that wrap TensorRT-style setup call it from constructors after the application created its streams, so this hangs real applications (ROS 2 Autoware lidar detection nodes ported to HIP).
+
+Cause, from reading the source: ihipSetDeviceFlags calls device->SetActiveWait(false) on the live device. Queues created earlier hold non-interrupt signals, and HwQueueTracker::ActiveSignal swaps in an interrupt signal for a callback command only while ActiveWait() is true. So the callback goes onto a non-interrupt signal, hsa_amd_signal_async_handler returns HSA_STATUS_ERROR_INVALID_SIGNAL, the failure is only logged, and the command never completes. The header documents hipErrorSetOnActiveProcess, which is never returned, and describes BlockingSync as a synonym for Yield on ROCm, which the implementation does not do.
+
+### Operating System
+Ubuntu 24.04 (kernel 6.2.0-25)
+
+### CPU
+x86_64
+
+### GPU
+AMD Instinct MI300X (gfx942)
+
+### ROCm Version
+ROCm 10.2.0 (TheRock 9a27442c, rocm-systems 43fa692e), HIP 7.17.26434
+
+### Steps to Reproduce
+(attach the reproducer above as min.hip)
+
+    hipcc --offload-arch=gfx942 -O2 min.hip -o min
+    ./min 0 3   # completes
+    ./min 2 3   # completes
+    AMD_LOG_LEVEL=1 timeout 20 ./min 1 3   # two "failed to set the handler!" lines, then hangs in hipFree
+
+### Additional Information
+Expected: either apply the new scheduling mode to existing queues (CUDA's documented behavior) or keep each queue's signal handling consistent with the mode it was created in (for example, do the interrupt-signal swap regardless of the current ActiveWait()), and never silently drop a completion callback.
+```
+
+The draft was checked against the reproducer runs above. The OS line is the container's Ubuntu userspace on the host kernel shown; confirm both before filing.
+
+### Environment and cleanup
+
+- `cp -al` of job mi300c-20261210-114246-val3's `env/`, `w/tools` and its venv's TheRock ROCm 10.2.0 SDK, onnxruntime and patchelf packages into this job's directory and `$FLEET_VENV`. Its `w/*.sh` and `sp_params.yaml` were copied as files.
+- The alias `/tmp/awv3` + `x` padding (80 characters) was replaced by `/tmp/awi4` + `x` padding with `w/tools/relocate.py` (944 files rewritten as new files, 30 symlinks relinked, 1081 `.pyc` deleted). The copied comgr cache was deleted.
+- Re-verified: `hipconfig --version` 7.17.26434-0000000; `migraphx-driver verify --onnx .../dummy_network.onnx` passes on GPU 3 (MIGraphX 2.19.0.f0239c9).
+- The underlay clones were not touched. Variants built from copies in `w/var` only.
+- The fork source came from a depth-1 fetch of 49f57b12 from AMD-Ecosystem/autoware_universe into `w/fork`, read-only use.
+- `ulimit -c 0` and `timeout` around every GPU run. `MAX_JOBS` 192.
+- Disk: 19 GB free at the start, 14 GB at the lowest. At the end, the workspaces, variant builds, fork clone, compiled `.mxr` programs, logs, reproducer binaries and the `/tmp/awi4...` alias were deleted. The relocated `env/` stays in the job directory, hard-linked to the earlier jobs' copies except for the rewritten files.
+
+### Questions for Jeff
+
+1. Fix location: remove `hipSetDeviceFlags(hipDeviceScheduleBlockingSync)` from autoware_cuda's MIGraphX TrtCommon constructor in a porter round on autoware_cuda (head moves from 78e40fa3, then review and revalidation), and revalidate autoware_universe at its unchanged head against the new underlay. Recommendation: yes. It is the single change that removed the hang in all three nodes with exact outputs, and cuda_blackboard and the node packages need nothing.
+2. The stage-1 preprocessor node's `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)` (`cuda_pointcloud_preprocessor_node.cpp:142`): skip it on HIP in the same way in this fork, or leave it, since it runs before the node creates any stream in its own process? Recommendation: skip it on HIP in the next autoware_universe porter round, because a shared component container would hit this hang.
+3. File the ROCm issue above on ROCm/rocm-systems (labels `bug`, `project: clr`) with the reproducer. Recommendation: yes, as drafted.
+4. Deferrals: rule `hip-legacy-stream-wait-node-hang` (autoware_universe) and `hip-async-handler-failure-hipfree-hang` (autoware_cuda) as the same ROCm bug, amend the first one's summary (the legacy-stream wait is not the cause), and record the issue URL on both once filed. Recommendation: yes.
