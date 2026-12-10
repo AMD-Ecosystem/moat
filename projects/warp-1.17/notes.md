@@ -44,3 +44,7 @@ Option (a). `wp.get_cuda_kernel_properties()` and the static shared-memory query
 ## Ruling on plan Q3 (jeff, 2026-12-10): Windows ARM64 scoped out
 
 Option (a). `platform:windows-arm64` moved from `owed` to `scoped_out` in `surface.json` with the reason: ROCm has no Windows ARM64 release, upstream's ARM64 build is CPU-only, and the fork keeps it unchanged. No HIP work and no test.
+
+## Ruling on plan Q4 (jeff, 2026-12-10): the gfx1250 hold applies
+
+Option (a). The release waits for one gfx1250 run at the final head on the shared MI450 host, default and strict mode, as for 1.14-1.16 (1.16 Q6). MI450 host failures stay out of the release notes.
