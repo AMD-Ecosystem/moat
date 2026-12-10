@@ -3624,7 +3624,7 @@ The child agent's list dump imported `spconv` from both trees at once, which ran
 
 ### Carry-forward (not recorded)
 
-binary-equiv from the b16a5f9 validations holds for this delta on linux-gfx942, gfx90a, gfx950, gfx1100 and gfx1201: it is host-side Python under `if CUMM_HIP_BUILD:` plus a pure-Python test; every SIMT and AMD list is identical by name, and those are the only kernels any HIP build compiles, so every platform's compiled kernels are unchanged (`source-class` would also be accurate: nothing in the delta depends on the GPU arch). gfx942 additionally ran the full suite here. linux-gfx1250 stays blocked (rocm-libraries#17176). The mi355 CUDA 12.8 compile check the porter listed should run first.
+binary-equiv from the b16a5f9 validations holds for this delta on linux-gfx942, gfx90a, gfx950, gfx1100 and gfx1201: it is host-side Python under `if CUMM_HIP_BUILD:` plus a pure-Python test; every SIMT and AMD list is identical by name, and those are the only kernels any HIP build compiles, so every platform's compiled kernels are unchanged (`source-class` would also be accurate: nothing in the delta depends on the GPU arch). gfx942 additionally ran the full suite here. linux-gfx1250 stays blocked (rocm-libraries#17176). The mi355 CUDA 12.8 compile check the porter listed already ran ("CUDA 12.8 compile check at 088db6d", landed during this review): no CUDA regression, compiled code and every CUDA list identical to b16a5f9.
 
 ### Questions for Jeff
 
