@@ -2238,3 +2238,14 @@ Checked:
 The README rebuild note under "Before release" in the rounds 16-17 review still applies at 45603fd.
 
 Stage: `reviewing` (lock) from `ported`, then `review-passed`, which stamps reviewed_sha 45603fd and releases the lock.
+
+## Linux release wheels at the release head 45603fd (2026-12-09, primary)
+
+`agent_space/manylinux/aihwkit_build.sh 45603fd4ba6064b67ebf84ce39a817945633aecd` in the mi300c manylinux container, 00:28-00:55, rc 0. Each `rpu_base` module is byte-identical to the 8f7f08c build whose wheels passed the four GPU test groups on gfx90a and gfx1100 (cp311 2156088238aa7424, cp312 93ae0a923519bcfc, cp313 96c1a9e708fd434c, cp314 5289900ef32c71b1); file lists identical; METADATA differs only in the README long description (rounds 16-18). These are the Linux release assets; a copy is kept on the build host as `~/manylinux/release-assets/aihwkit-1.2-45603fd/`.
+
+| Wheel | Bytes | sha256 |
+|---|---|---|
+| aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-manylinux_2_28_x86_64.whl | 28203012 | 353287e729370b054f84450e1c1bf045f6d68794e212a6ff7089294b185c26ef |
+| aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl | 28211194 | 50b1ee321d6d8d57c148529cc6f624a0e81401391e023de5890f09c8b6ddc5d9 |
+| aihwkit-1.2.0+rocm10.2.amd0-cp313-cp313-manylinux_2_28_x86_64.whl | 28211107 | 557e01a19bcdafbcda7744a821d1511d231704525aac79edb830a09fd43f1ad5 |
+| aihwkit-1.2.0+rocm10.2.amd0-cp314-cp314-manylinux_2_28_x86_64.whl | 28211513 | c245c43b3ada39fb479d6fc486ec981483d9cbf9d7ce17c08c85286216efade1 |

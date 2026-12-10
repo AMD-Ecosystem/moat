@@ -155,3 +155,9 @@
 {"kind":"session","ts":"2026-12-10T00:12:39Z","epoch":1796861559.728564,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-10T00:24:47Z","epoch":1796862287.165937,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-10T00:27:39Z","epoch":1796862459.375016,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-10T00:31:08Z","epoch":1796862668.151263,"event":"start","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-10T00:31:12Z","epoch":1796862672.62778,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-10T00:31:55Z","phase":"compile","seconds":15.724,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 --offload-jobs=2"}
+{"kind":"phase","ts":"2026-12-10T00:33:49Z","phase":"compile","seconds":14.34,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 --offload-jobs=2"}
+{"kind":"phase","ts":"2026-12-10T00:37:22Z","phase":"compile","seconds":15.286,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 --offload-jobs=2"}
+{"kind":"phase","ts":"2026-12-10T00:41:58Z","phase":"compile","seconds":113.282,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 --offload-jobs=2"}
