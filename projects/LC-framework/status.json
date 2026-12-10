@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-25T21:02:13Z",
-  "updated_at": "2026-12-10T00:36:27Z",
+  "updated_at": "2026-12-10T00:37:01Z",
   "head_sha": "57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8",
   "depends_on": [],
   "waivers": {},
@@ -169,5 +169,10 @@
     "head_sha": "57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8",
     "content_sha256": "fb5460266816383cf270385c88f0874daee9ad0ffa49b25289be986d2ccd91d8",
     "review_pr": "https://github.com/AMD-Ecosystem/LC-framework/pull/2"
-  }
+  },
+  "pr_url": "https://github.com/burtscher/LC-framework/pull/3",
+  "pr_number": 3,
+  "pr_opened_at": "2026-12-10T00:37:01Z",
+  "pr_state": "open",
+  "published_sha": "57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8"
 }
