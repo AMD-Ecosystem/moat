@@ -6722,3 +6722,7 @@ So 32 of the 33 fail identically on the previous head on this card; they are the
 **Gates.** CUDA compile: not run here (no CUDA toolkit on this host; the tree is upstream master's, and the nvcc check of ae9c4105 stays owed to the mi355 host, as the gfx1201 entry says). `python3 utils/jargon.py --port gpu4pyscf`: clean (local `master` fast-forwarded to upstream/master first). Documentation: master's README "Building for AMD GPUs (ROCm)", the procedure used above. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked `from_h5.xyz` (test output).
 
 **Verdict:** completed at ae9c4105 on linux-gfx1100. Upstream master's own HIP code builds with its README procedure and passes upstream's CI selection on gfx1100 except for failures that reproduce on the previous head on this card, plus one fp32 Krylov convergence margin.
+
+## Delivered as split PRs (2026-12-10, ruled by jeffdaily)
+
+The port reached upstream as ten merged PRs tracked in pyscf/gpu4pyscf#1054: #1009, #1055, #1056, #1057, #1058, #1059, #1060, #1061, #1069, #1075. `moat-port` ae9c4105 has upstream master fd7d7331's tree (sync round 2026-12-09), validated on gfx90a, gfx942, gfx1100 and gfx1201. Recorded with `moatlib.py set-landed-split gpu4pyscf <10 URLs> --by jeffdaily` (new command, main 9a1d8e66): pr_url = #1075 (last merged, 2026-12-08T22:44:55Z), pr_state merged, published_sha = ae9c4105. Open items for jeff: a comment on #1054 (every listed PR merged; its #1069 box is unticked) and whether to report the gfx1100 `test_rtddft_ris_diffuse` margin.

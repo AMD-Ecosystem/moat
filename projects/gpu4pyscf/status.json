@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-09T06:55:42Z",
+  "updated_at": "2026-12-10T23:28:17Z",
   "head_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
   "waivers": {
     "windows": {
@@ -203,5 +203,67 @@
     "since": "2026-12-09T00:38:01Z",
     "at": "2026-12-09T00:38:56Z"
   },
-  "reviewed_sha": "ae9c41058aae103eff71830f4801ded625d60c9c"
+  "reviewed_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+  "pr_split": {
+    "prs": [
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1009",
+        "number": 1009,
+        "merged_at": "2026-11-02T16:28:58Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1059",
+        "number": 1059,
+        "merged_at": "2026-11-22T18:47:31Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1061",
+        "number": 1061,
+        "merged_at": "2026-11-23T18:23:57Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1058",
+        "number": 1058,
+        "merged_at": "2026-11-24T16:53:30Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1056",
+        "number": 1056,
+        "merged_at": "2026-11-24T16:57:51Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1057",
+        "number": 1057,
+        "merged_at": "2026-11-24T17:42:27Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1060",
+        "number": 1060,
+        "merged_at": "2026-11-24T17:44:38Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1069",
+        "number": 1069,
+        "merged_at": "2026-11-25T16:21:49Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1055",
+        "number": 1055,
+        "merged_at": "2026-12-07T22:43:42Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1075",
+        "number": 1075,
+        "merged_at": "2026-12-08T22:44:55Z"
+      }
+    ],
+    "by": "jeffdaily",
+    "at": "2026-12-10T23:28:17Z",
+    "note": "split delivery tracked in pyscf/gpu4pyscf#1054; moat-port ae9c4105 has upstream master fd7d7331's tree"
+  },
+  "pr_url": "https://github.com/pyscf/gpu4pyscf/pull/1075",
+  "pr_number": 1075,
+  "pr_state": "merged",
+  "pr_merged_at": "2026-12-08T22:44:55Z",
+  "published_sha": "ae9c41058aae103eff71830f4801ded625d60c9c"
 }
