@@ -596,6 +596,10 @@
     {
       "id": "option:WARP_VERIFY_FP",
       "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.16): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "platform:windows-arm64",
+      "reason": "warp-1.17 Q3 ruling (a) (jeff Daily 2026-12-10): ROCm has no Windows ARM64 release, so there is no GPU path to port; upstream's ARM64 build is CPU-only and the fork keeps it unchanged (the port's build changes apply only to ROCm builds)"
     }
   ],
   "owed": [
@@ -922,10 +926,6 @@
     {
       "id": "feature:optim-linear-capturable",
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "platform:windows-arm64",
-      "reason": "plan Q3 (scope of Windows ARM64) awaits jeff's ruling; recommendation (a) scoped out of the ROCm port, no GPU support upstream there"
     },
     {
       "id": "test:core-library-binary",

@@ -40,3 +40,7 @@ Option (a). `cuda_max_registers` and `enable_cuda_smem_spilling` have no effect 
 ## Ruling on plan Q2 (jeff, 2026-12-10): kernel properties through hipFuncGetAttribute
 
 Option (a). `wp.get_cuda_kernel_properties()` and the static shared-memory query are implemented on HIP through `hipFuncGetAttribute` (wrapper through `hip_driver_result()`): `register_count` = `HIP_FUNC_ATTRIBUTE_NUM_REGS` (vector registers per lane), `local_memory_size` = `HIP_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES` (scratch per lane), static shared memory = `HIP_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES`. One docstring sentence states the AMD meaning of the two keys. No AMD-only keys. The 1.17 shared-memory overflow messages use the static query on HIP too.
+
+## Ruling on plan Q3 (jeff, 2026-12-10): Windows ARM64 scoped out
+
+Option (a). `platform:windows-arm64` moved from `owed` to `scoped_out` in `surface.json` with the reason: ROCm has no Windows ARM64 release, upstream's ARM64 build is CPU-only, and the fork keeps it unchanged. No HIP work and no test.
