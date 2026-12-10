@@ -1,0 +1,286 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "hip-mallocasync-refused-during-blocking-stream-capture",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X: while a blocking stream is being captured, hipMallocAsync on any other, uncaptured stream returns hipErrorStreamCaptureUnsupported (900) for every capture mode, even with the thread's mode exchanged to relaxed; CUDA allows it. Warp 1.15's deterministic mode allocates its capture buffers that way; the port allocates them without the memory pool on HIP. Reproducer in warp-1.15 notes (session 1, relaxed.hip).",
+      "refs": [
+        "projects/warp-1.15/notes.md#porting-session-1"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-25T01:36:24Z",
+      "decided": null
+    },
+    {
+      "id": "warp-hip-gfx1250-thread-block-clusters",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Thread block clusters (cluster_dim) on AMD GPUs that have them (gfx1250: hipLaunchAttributeClusterDimension, hipDeviceProp_t.clusterLaunch, runtime-only hipOccupancyMaxActiveClusters). warp-1.15 treats every AMD GPU as cluster-incapable by ruling Q2 (a): cluster_dim ignored, get_cuda_max_cluster_dim returns 1. Needs a gfx1250 host, a device-intrinsic replacement for the PTX %cluster_ctarank probe in test_cluster_dim, and the cluster launch through hipLaunchKernelExC.",
+      "refs": [
+        "projects/warp-1.15/notes.md#ruling-on-plan-q2"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-25T18:48:36Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:09:37Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
+    },
+    {
+      "id": "warp-hip-cmake-build",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "A HIP branch in Warp's optional CMake build (CMakeLists.txt, tools/cmake/WarpDependencies.cmake), which compiles for NVIDIA GPUs and CPUs only. warp-1.15 stops its configure on ROCm-only hosts with a pointer to build_lib.py, by ruling Q4 (b). Revisit if upstream makes CMake the release build.",
+      "refs": [
+        "projects/warp-1.15/notes.md#ruling-on-plan-q4"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-11-25T18:48:36Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-02T23:09:29Z",
+        "note": "Ruled with the 2026-12-02 batch (groups B and C): recorded, not pursued now."
+      }
+    },
+    {
+      "id": "rocprim-radix-sort-float-bit-range",
+      "kind": "rocm-bug-report",
+      "component": "rocprim",
+      "summary": "Feature request for ROCm/rocm-libraries (rocPRIM): radix_sort_keys/pairs (and hipCUB DeviceRadixSort) return hipErrorInvalidValue for floating-point keys with any bit range other than the full width (rocprim/device/device_radix_sort.hpp:796-799, ROCm 10.2), where CUB sorts the keys' radix encoding over the range. warp-1.15 works around it in sort.cu (encode, unsigned sort, decode). Draft in warp-1.15 notes, round 3; to be shown to jeff before filing.",
+      "refs": [
+        "projects/warp-1.15/notes.md#porting-session-3"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-libraries/issues/16762",
+      "created_at": "2026-11-25T20:48:08Z",
+      "decided": null
+    },
+    {
+      "id": "warp-hip-event-external-same-stream-capture-crash",
+      "kind": "other",
+      "component": null,
+      "summary": "Windows gfx1151 (warp 1.14 release wheel, ROCm 10.2): wp.record_event(e, external=True) then wp.wait_event(e, external=True) on the same stream inside a ScopedCapture crashes with an access violation 10/10 (in wait_event or later in capture_launch); upstream warp 1.14.0 on V100 passes. Test from AMD-Ecosystem/warp PR #21 commit d03ac24a (test_event_external_same_stream). Linux result pending (gfx942 short checks). jeff 2026-11-25: fix in 1.15 at the earliest; not a 1.14 blocker.",
+      "refs": [
+        "agent_space/release-1.14/short/report.md",
+        "https://github.com/AMD-Ecosystem/warp/commit/f86ccb2f",
+        "https://github.com/AMD-Ecosystem/warp/commit/2e9cce05",
+        "released in v1.15.0+rocm10.2.0"
+      ],
+      "status": "done",
+      "upstream_issue": null,
+      "created_at": "2026-11-26T00:52:11Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-26T00:52:47Z",
+        "note": "2026-11-25: address in warp 1.15 at the earliest; not a 1.14 blocker ('I want warp 1.14 out. Those problems seem niche.')"
+      }
+    },
+    {
+      "id": "warp-hip-readback-in-capture-no-error",
+      "kind": "other",
+      "component": null,
+      "summary": "Windows gfx1151 (warp 1.14 release wheel): a.numpy() inside a ScopedCapture does not raise and returns stale data, and the D2H copy is recorded into the graph; on CUDA (V100, upstream 1.14.0) it raises Warp CUDA error 906 in wp_memcpy_d2h. wp.copy to a CPU array inside a capture is recorded on both. jeff 2026-11-25: address in 1.15 at the earliest.",
+      "refs": [
+        "https://github.com/AMD-Ecosystem/warp/commit/4d4b155b",
+        "https://github.com/AMD-Ecosystem/warp/commit/04e530e3",
+        "released in v1.15.0+rocm10.2.0"
+      ],
+      "status": "done",
+      "upstream_issue": null,
+      "created_at": "2026-11-26T00:52:12Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-26T00:52:48Z",
+        "note": "2026-11-25: address in warp 1.15 at the earliest; not a 1.14 blocker ('I want warp 1.14 out. Those problems seem niche.')"
+      }
+    },
+    {
+      "id": "warp-tiled-bvh-query-stack-overflow-gh2181",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream NVIDIA/warp GH-2181 (tiled BVH/mesh query shared-stack overflow, wrong results or error 700 at large block_dim), fixed upstream only in release-1.20 (079c6defe2); present in our 1.14 and 1.15. AMD-Ecosystem/warp#6 reports wrong tiled AABB results at block_dim 128/256 on MI300X with the other port; upstream 1.14.0 benchmark_mesh.py passes at every block_dim on V100; gfx942 result on our port pending. jeff 2026-11-25: address in 1.15 at the earliest.",
+      "refs": [
+        "https://github.com/AMD-Ecosystem/warp/issues/6",
+        "https://github.com/AMD-Ecosystem/warp/commit/fa21adcb",
+        "released in v1.15.0+rocm10.2.0"
+      ],
+      "status": "done",
+      "upstream_issue": null,
+      "created_at": "2026-11-26T00:52:13Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-11-26T00:52:48Z",
+        "note": "2026-11-25: address in warp 1.15 at the earliest; not a 1.14 blocker ('I want warp 1.14 out. Those problems seem niche.')"
+      }
+    },
+    {
+      "id": "hip-stream-wait-event-external-same-stream-capture-segfault",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipStreamWaitEvent(s, e, hipEventWaitExternal) on an event e recorded earlier in the SAME capture fails. If e was recorded with hipEventRecordExternal, the wait segfaults inside hipStreamWaitEvent whether the record was on s itself or on another stream forked into the capture, in all 6 combinations of blocking/non-blocking streams and global/thread-local/relaxed capture mode (12 of 12 cases). If e was recorded there with the default flag, the wait returns hipErrorOutOfMemory, and when the record was on another stream the graph gets no dependency on it (same-stream order still holds). CUDA 12.9 (V100) returns success in all 24 cases; it orders the consumer after the producer inside the graph only when the record was on s itself (cross-stream: no path, results by timing), so the report is about the crash and the error, not about cross-stream ordering. A hipEventWaitDefault wait in the same places works (edge from the record, right replay results, 24 of 24 cases), so warp-1.15 turns such an external wait into a default wait on HIP, which orders more than CUDA in the cross-stream case. Plain HIP reproducer evt3.hip (record external|default on s or a forked s2, then the wait) in warp-1.15 notes, porting session 6; CUDA table under 'Coordinator: evt3 on CUDA'.",
+      "refs": [
+        "projects/warp-1.15/notes.md#porting-session-5"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17133",
+      "created_at": "2026-11-30T19:35:58Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipEventRecordWithFlags(e, s, hipEventRecordExternal) then hipStreamWaitEvent(s, e, hipEventWaitExternal) on the SAME stream segfaults inside hipStreamWaitEvent, in every capture mode (global, thread-local, relaxed) on blocking and non-blocking streams; the same wait from another stream of the capture works, and a default record followed by an external wait returns hipErrorOutOfMemory. CUDA captures it. warp-1.15 skips that wait on HIP (it adds no ordering). Plain HIP reproducer (evt.hip) in warp-1.15 notes, porting session 5.",
+          "by": "porter linux-gfx942 (round requested by jeffdaily)",
+          "at": "2026-11-30T20:44:48Z",
+          "reason": "Review 2026-11-30 (F8): the fault is not limited to the same stream; an external wait from another stream of the capture faults too, and the old text said that one works. Session 6 re-measured it."
+        },
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), MI300X: during stream capture, hipStreamWaitEvent(s, e, hipEventWaitExternal) on an event e recorded earlier in the SAME capture fails. If e was recorded with hipEventRecordExternal, the wait segfaults inside hipStreamWaitEvent whether the record was on s itself or on another stream forked into the capture, in all 6 combinations of blocking/non-blocking streams and global/thread-local/relaxed capture mode (12 of 12 cases). If e was recorded there with the default flag, the wait returns hipErrorOutOfMemory and the graph gets no dependency on the record (cross-stream: the waiting kernel has no path from the producer). CUDA captures both. A hipEventWaitDefault wait in the same places works (edge from the record, right replay results, 24 of 24 cases), so warp-1.15 turns such an external wait into a default wait on HIP. Plain HIP reproducer evt3.hip (record external|default on s or a forked s2, then the wait) in warp-1.15 notes, porting session 6; earlier evt.hip in session 5.",
+          "by": "warp-1.15 porter (Claude), session 7, for jeff Daily",
+          "at": "2026-11-30T22:52:56Z",
+          "reason": "'CUDA captures both' overstated CUDA: the coordinator's evt3 run on a V100 (CUDA 12.9) shows CUDA returns success in all 24 cases but orders the consumer inside the graph only when the record was on the waiting stream; the default-record cell also needed the reviewer's F12 qualification"
+        }
+      ]
+    },
+    {
+      "id": "hip-memcpyasync-legacy-stream-during-blocking-capture-accepted",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X: while a blocking stream is captured, hipMemcpyAsync (device-to-host or host-to-device) on the legacy null stream returns hipSuccess, runs eagerly (stale data) and leaves the capture valid; CUDA refuses it with cudaErrorStreamCaptureImplicit (906) and invalidates the capture, and HIP's own synchronous hipMemcpy does too. warp-1.15 routes its legacy-stream readback through hipMemcpy on HIP in that case. Plain HIP reproducer (rb.hip) in warp-1.15 notes, porting session 5.",
+      "refs": [
+        "projects/warp-1.15/notes.md#porting-session-5"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17128",
+      "created_at": "2026-11-30T19:35:58Z",
+      "decided": null
+    },
+    {
+      "id": "hip-stream-wait-event-legacy-stream-on-captured-event-accepted",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X: hipStreamWaitEvent(0, e, 0) on the legacy null stream, where e was recorded in an ongoing stream capture, returns hipSuccess for a blocking and a non-blocking capturing stream; the capture stays valid and later legacy-stream work runs eagerly outside the graph (a following hipMemcpyAsync on stream 0 reads stale data). CUDA refuses that wait with cudaErrorStreamCaptureImplicit (906) and invalidates the capture, whatever the capturing stream's flags. warp-1.15 refuses the wait itself on HIP (reports 906 and invalidates the capture with hipEventQuery on the captured event, which HIP refuses with hipErrorCapturedEvent in every capture mode). Plain HIP reproducer rb4.hip in warp-1.15 notes, review 2026-11-30 second round; invalidation probe inv2.hip in porting session 7.",
+      "refs": [
+        "projects/warp-1.15/notes.md#porting-session-7"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17142",
+      "created_at": "2026-11-30T22:52:56Z",
+      "decided": null
+    },
+    {
+      "id": "hip-gfx90a-mipmapped-array-sampling-wrong",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), gfx90a (MI250X): hipcc accepts tex1DLod/tex2DLod (and anything lowering to llvm.amdgcn.image.sample.l/.lz/.b) for gfx90a with no diagnostic and exit 0, and emits nothing for the call: a kernel whose body is out[0] = tex1DLod<float>(t, u, lod) compiles to a bare s_endpgm (hipcc --offload-arch=gfx90a -O2 --cuda-device-only -S), so the program reads whatever was in a register. gfx90a has no explicit-LOD image sample, and the same intrinsic in IR compiled directly (clang -target amdgcn-amd-amdhsa -mcpu=gfx90a) is refused with 'requested image instruction is not supported on this GPU'. The reportable defect is the silent drop: it should be a compile error, or the HIP headers should mark these functions unavailable for gfx90a as they mark the whole texture API on gfx942. Component: compiler (llvm-project AMDGPU) or HIP headers, not clr. Plain tex1D compiles to image_sample with implicit-derivative LOD (image_sample_lz on gfx1100), which likely explains the level mix-up seen on a 5-level mipmapped array (inferred, not proven on hardware). warp-1.15 samples mipmapped 1D/2D textures in software on gfx90a permanently and ignores lod on single-level hardware textures there. Reproducer lod.hip in warp-1.15 notes (Review 2026-12-01, porting session 9); first reported as a runtime fault in ROCm/rocm-systems#17143, whose diagnosis needs correcting.",
+      "refs": [
+        "projects/warp-1.15/notes.md#validation-2026-12-01-linux-gfx90a-58c182bc"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17143",
+      "created_at": "2026-12-01T00:14:10Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "On gfx90a (MI250X, ROCm 10.2 wheels, HIP 7.17) a hipMipmappedArray texture samples wrong values with every call returning hipSuccess: tex1DLod on a 16-texel float 1D mipmapped array returns 0.0625 (1/16) for every texel at every lod (1 or 5 levels), and plain tex1D on a 5-level array reads the smaller levels laid over the start of level 0. Standalone reproducer mip1d.hip in warp-1.15 notes (Validation 2026-12-01, linux-gfx90a); through Warp, test_texture.py mipmap tests fail on 1D and 2D (hardware path), 3D (software sampler) passes.",
+          "by": "warp-1.15 porter (Claude), session 9, for jeff Daily",
+          "at": "2026-12-01T01:17:44Z",
+          "reason": "Review 2026-12-01 (F1, F2): the old text blamed the runtime's mipmapped arrays (clr). The constant tex1DLod result is the compiler emitting nothing for the call on gfx90a, which has no explicit-LOD image sample; it fails the same way on a 1-level array, so it is not a mipmapped-array defect. The level mix-up with plain tex1D on a 5-level array is most likely implicit-derivative level selection (tex1D compiles to image_sample on gfx90a, image_sample_lz on gfx1100), inferred from the ISA. Component is the compiler or the HIP headers, not clr; this tool cannot change the component field."
+        }
+      ]
+    },
+    {
+      "id": "hip-graph-instantiate-801-device1-bsr-transpose",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), MI300X and MI355X: hipGraphInstantiate returns hipErrorNotSupported (801) for a graph captured on any device but 0 that holds a device-to-device copy between two allocations made in the same capture (Graph::ReserveAddress reserves graph allocations through device 0, so the copy node is assigned to device 0 and the graph is refused as multi-device); passes on device 0 and with HIP_MEM_POOL_USE_VM=0. Warp works around it (jeff Daily ruling 4): on HIP, a capture on a device other than 0 copies device to device with a kernel at the three sparse.cu sites and in wp_memcpy_d2d, and the four padded-BSR capture tests no longer skip; on the fork in 17d7a105 (porting session 17, landed in session 18, head 83e92257). The ROCm defect remains, and the pinned host-copy shape (1.14 skip) is not covered. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+      "refs": [
+        "projects/warp-1.15/notes.md#investigation-hipgraphinstantiate-801-on-device-1-padded-bsr-transpose",
+        "projects/warp-1.15/notes.md#porting-session-16"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/16188#issuecomment-7427101870",
+      "created_at": "2026-12-02T22:32:27Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), MI300X and MI355X: hipGraphInstantiate returns hipErrorNotSupported (801) for a graph captured on any device but 0 that holds a device-to-device copy between two allocations made in the same capture (Graph::ReserveAddress reserves graph allocations through device 0, so the copy node is assigned to device 0 and the graph is refused as multi-device); passes on device 0 and with HIP_MEM_POOL_USE_VM=0. Four padded-BSR capture tests in warp-1.15 skip on devices other than 0. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 17)",
+          "at": "2026-12-02T23:33:11Z",
+          "reason": "add that Warp works around it (jeff Daily ruling 4) and that the four tests no longer skip once the workaround is on the fork"
+        },
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), MI300X and MI355X: hipGraphInstantiate returns hipErrorNotSupported (801) for a graph captured on any device but 0 that holds a device-to-device copy between two allocations made in the same capture (Graph::ReserveAddress reserves graph allocations through device 0, so the copy node is assigned to device 0 and the graph is refused as multi-device); passes on device 0 and with HIP_MEM_POOL_USE_VM=0. Warp works around it (jeff Daily ruling 4): on HIP, a capture on a device other than 0 copies device to device with a kernel at the three sparse.cu sites and in wp_memcpy_d2d, and the four padded-BSR capture tests stop skipping; prepared in porting session 17, not yet on the fork (session 16's skip is still at 3a31d7ce). The ROCm defect remains, and the pinned host-copy shape (1.14 skip) is not covered. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 18)",
+          "at": "2026-12-03T00:16:32Z",
+          "reason": "the workaround is now on the fork (17d7a105); the old text said it was prepared but not yet pushed"
+        }
+      ]
+    },
+    {
+      "id": "hip-graph-alloc-placed-on-graph-device",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Per jeff Daily's ruling 6, a HIP-only Warp guard raises a RuntimeError instead of the crash (83e92257), narrowed in 5f4ca527 to pairs without peer access (wp.is_peer_access_supported false); on peer-capable pairs (two MI355X) the copy runs and is correct, with peer access enabled or not. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+      "refs": [
+        "projects/warp-1.15/notes.md#investigation-test_async-graph-copies-segfault-on-two-gpus-without-peer-access-gfx1201",
+        "projects/warp-1.15/notes.md#porting-session-17"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/17615",
+      "created_at": "2026-12-02T23:15:34Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Warp refuses that pattern with a RuntimeError on HIP (ruling 6, porting session 17). Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 17)",
+          "at": "2026-12-02T23:15:46Z",
+          "reason": "the first text said the Warp guard was in place; it is committed locally but not pushed, because the porting lock could not be taken"
+        },
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Per jeff Daily's ruling 6, a HIP-only Warp guard (a RuntimeError instead of the crash) is prepared in porting session 17 and not yet on the fork. Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 18)",
+          "at": "2026-12-03T00:16:32Z",
+          "reason": "the guard is now on the fork (83e92257); the old text said it was prepared but not yet pushed"
+        },
+        {
+          "summary": "HIP 7.17 (ROCm 10.2), two gfx1201 without peer access: a HIP graph backs every graph allocation with memory of the graph's device (the capturing stream's), ignoring the alloc node's location, so a captured copy between pageable host memory and an allocation made for another device crashes in hipGraphLaunch (ten warp-1.15 test_async cases; latent in 1.14). Per jeff Daily's ruling 6, a HIP-only Warp guard (a RuntimeError instead of the crash) is on the fork in 83e92257 (porting session 17, landed in session 18). Plain-HIP reproducer and draft report in the warp-1.15 notes investigation section; not filed.",
+          "by": "porter (session 19)",
+          "at": "2026-12-03T01:04:33Z",
+          "reason": "the guard was narrowed in 5f4ca527 to device pairs without peer access; the old text implied it refuses the copy on every HIP host"
+        }
+      ]
+    },
+    {
+      "id": "hip-debug-module-load-hang-multi-gpu",
+      "kind": "other",
+      "component": null,
+      "summary": "ROCm 10.2 (amdgpu 6.16.13, MEC firmware 0xc0, HWS), MI300X with two GPUs visible: the debug-mode tile suite (python -m warp.tests -s autodetect --warp-debug -p \"test_tile*.py\", 8 workers) hangs for good on physical GPUs 0,1 (8 of 8 runs at 5d567180..5f4ca527; recovering stalls of 34 to 140 s on GPUs 1,2). Workers wait in ROCr for one packet on their own queue (hipModuleLoadDataEx -> hsa_executable_freeze -> InvalidateCodeCaches PM4 or the loader blit) while both GPUs are idle. kfd debugfs at the hang: the queues holding the written, unread packets are unmapped on every XCC while every mapped queue is idle, although the runlist holds all 9 processes and 27 compute queues per GPU (24 slots) and is chained (oversubscribed). So the component is the KFD/CP HWS scheduler, not Warp, ROCr or clr. Passes with 4 workers, and with 8 workers under GPU_MAX_HW_QUEUES=1 (20 compute queues per GPU); GPU_MAX_HW_QUEUES=2 still hangs; 7 workers passed once although oversubscribed. Ships with 1.15 as a known issue per jeff Daily ruling 2026-12-03. Bug report drafted in warp-1.15 notes (\"Investigation: debug-mode tile hang on GPUs 0,1 (gfx942, 5f4ca527)\"); not filed, no standalone reproducer.",
+      "refs": [
+        "projects/warp-1.15/notes.md#investigation-debug-mode-tile-run-hangs-with-two-gpus-gfx942",
+        "projects/warp-1.15/notes.md#v3-the-two-gpu-debug-mode-tile-run-hangs-in-hipmoduleloaddataex"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-03T19:37:48Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2, MI300X with two GPUs visible (all-to-all xGMI): the debug-mode tile suite (python -m warp.tests -s autodetect --warp-debug -p \"test_tile*.py\", 8 workers) stalls with a worker waiting in ROCr for a GPU completion (hipModuleLoadDataEx -> hsa_executable_freeze blit copy, or hipMemcpyAsync D2H, or device synchronize) while both GPUs are idle; permanent on physical GPUs 0,1 (4 of 4), recovering stalls of 34 to 140 s on GPUs 1,2; never with one GPU or 4 workers (the runlist is oversubscribed at 8: 27 compute queues per GPU against 24 slots). Below Warp (ROCr/clr queue handling or the KFD scheduler), no standalone reproducer. Per jeff Daily's ruling 2026-12-03 the 1.15 release ships with it as a known issue; a time-boxed run on GPUs 0,1 follows. Not filed.",
+          "by": "warp-1.15 hang capture (Claude), for jeff Daily",
+          "at": "2026-12-03T20:57:31Z",
+          "reason": "The 2026-12-03 capture on GPUs 0,1 located the defect: pending packets sit on unmapped queues while the HWS keeps idle queues mapped, so the old \"ROCr/clr queue handling or the KFD scheduler, component not identified\" is now the KFD/CP HWS scheduler. The old \"never with 4 workers\" still holds and GPU_MAX_HW_QUEUES=1 is a second configuration that avoids it; the stalled call list is narrowed to the module-load paths seen in the permanent hangs. The component field stays null because this tool cannot set it."
+        }
+      ]
+    }
+  ]
+}
