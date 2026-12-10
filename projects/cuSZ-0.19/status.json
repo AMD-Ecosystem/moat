@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:50Z",
-  "updated_at": "2026-12-09T06:45:21Z",
+  "updated_at": "2026-12-10T01:25:46Z",
   "head_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
   "depends_on": [],
   "waivers": {},
@@ -189,5 +189,6 @@
     "at": "2026-12-09T04:04:02Z"
   },
   "reviewed_sha": "c6c7b480d8974ef93e60aefb19d213c89ab2f9f7",
-  "porting": null
+  "porting": null,
+  "review_pr": "https://github.com/AMD-Ecosystem/cuSZ/pull/1"
 }
