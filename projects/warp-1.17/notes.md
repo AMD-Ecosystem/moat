@@ -383,5 +383,5 @@ No entry moved. `feature:graph-capturable-sort`, `feature:radix-sort-bit-range`,
 
 ### Stage and what is next
 Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 2 is done on gfx942 apart from the CUDA compile. Next:
-- the nvcc build and `cuda_pp.sh` at `64af4d11` on the mi355 host (native file above; `58b71c06` also still owes it);
+- the nvcc build and `cuda_pp.sh` at `64af4d11` on the mi355 host (native file above; `58b71c06` was checked by the coordinator in the meantime, no break);
 - Phase 3, including findings 1 and 2.
