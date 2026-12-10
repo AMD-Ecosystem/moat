@@ -2060,3 +2060,34 @@ Verdict: **review-passed**. No finding. What was checked:
 - **Commit.** The title is 68 characters, with no `[ROCm]` because the added lines name nothing ROCm-specific. The body has the rationale and "Authored with Claude.", with no Co-Authored-By trailer and no non-ASCII. Its Test Plan was checked against Porter round 11's logs: 18 error lines before the change ("17 more" after the first), the 16 `-std=gnu++20` sources, the 26 warnings, and the identical 2.15 build. `audit-commits wenet` reports OK and `jargon.py --port wenet` is clean.
 - **Lesson** "a C++20 LibTorch breaks older dependency headers": still correct; it attributes `cxx_std_20` to 2.15 only. Its promotion should add what this round fixed, as the CUDA compile check of 2026-12-09 asked: 2.14 requires C++20 in `ATen.h` but sets only a non-propagating `CXX_STANDARD 20`, so a consumer must request C++20 itself (for example with `target_compile_features(torch INTERFACE cxx_std_20)` after `find_package(Torch)`).
 - **Draft PR section.** The revised body is `prose.py` and `jargon.py -` clean. Its W7800 line is the gfx1100 result at bc24d33, and the draft's notes say it must revalidate at 4597f99 before posting.
+
+## Validation 2026-12-10, linux-gfx942 at 4597f99 (fleet job `mi300c-20261209-165521-port-wenet-cxx20`, validator)
+
+**Result: pass.** The fork clone `projects/wenet/src` (fresh clone, `protect-fork` installed) is on `rocm` at 4597f998a0070f3210498e0fb54165f7cdbe881b, and `git status --porcelain` is empty before and after; build output is untracked. Device: AMD Instinct MI300X (gfx942), `HIP_VISIBLE_DEVICES=7`, `ulimit -c 0`, one GPU process at a time. Environment: the `$FLEET_VENV` of Porter round 11 (README AMD route verbatim, torch 2.15.0+rocm10.2.0, torchaudio 2.11.1+rocm10.2.0, rocm-sdk-devel 10.2.0 from the runtime README's command). Run environment `<job>/h/env.sh` (venv and `<job>/bin` first on PATH, `PYTHONPATH=<src>`, `OMP_NUM_THREADS=16`). Harness `<job>/h/{val.sh,train-set.sh,train.sh,decode.sh,rt-gpu.sh,prep.py}`: copies of the 2026-12-09 gfx942 job's scripts, found on this host, with paths and the GPU updated. `train.sh` passes `--deepspeed_config examples/aishell/whisper/conf/ds_stage2.json`, an existing file, as the gfx1100 job did, in place of the nonexistent `s0` path. The toy set came from `prep.py`: 23 units, CMVN from `tools/compute_cmvn_stats.py`. Logs are in `<job>/logs/val*.log`, `train-val-*.log`, `decode-val-*.log` and `rt-val-*.log`.
+
+1. **pytest** (`python -B -m pytest -q -p no:cacheprovider -rfEs test`, `timeit.sh wenet test`): **79 passed, 1 skipped (`test_sox_set_buffer`: torchaudio >= 2.9 has no sox_utils), 1 failed (`test_init_model`, NotImplementedError, pre-existing)**, 53 s.
+2. **Runtime README ROCm route at the head.** `ROCM_ROOT=$(rocm-sdk path --root)` (version 10.2.0) and the README's `LD_LIBRARY_PATH`, then `build.sh <src> val -DGPU=ON -DLIBTORCH_PATH=$(python -c 'import os, torch; print(os.path.dirname(torch.__file__))')`, plus `-DBUILD_TESTING=ON` and the WeTextProcessing fd9026c pin (`timeit.sh wenet compile`, 96 s).
+   - Configure and build rc 0. Configure prints "Found ROCm installation via rocm-sdk" and "Found Torch: <venv>/.../torch/lib/libtorch.so"; no LibTorch zip was fetched.
+   - `utils_test` 1/1, `feature_pipeline_test` 2/2, `ctc_prefix_beam_search_test` 1/1 pass; `post_processor_test` 0/2 (pre-existing).
+   - `ldd decoder_main`: nothing missing.
+3. **GPU training** (torch_ddp, 1 process, RCCL, `--device cuda`, 20 epochs = 320 steps each). All four exit 0 with no traceback. cv_loss for epochs 0 to 19, then acc at epoch 19:
+   - conformer fp32: `29.152 16.284 12.512 9.912 7.477 8.076 6.533 8.691 5.185 2.754 8.672 3.616 2.058 1.527 1.387 1.478 1.408 1.068 0.996 0.960`, acc 0.960
+   - conformer `--use_amp`: `30.607 17.095 14.079 10.716 7.911 7.877 5.969 6.655 8.046 4.034 3.847 3.728 3.058 1.366 1.275 1.245 1.168 0.883 1.028 1.059`, acc 0.960, 5 GradScaler "NaN or Inf" warnings (as in every earlier round)
+   - u2++ fp32: `108.529 21.407 ... 7.493 7.411`, acc 0.920
+   - transducer (`conformer_rnnt.yaml`, default torchaudio `rnnt_loss` on the GPU, `loss_rnnt` in all 80 train log lines): `34.905 31.407 26.414 ... 0.165 0.162`, acc 0.960
+   - Epoch 0 is identical to the 2026-12-09 gfx942 runs in all four (29.152, 30.607, 108.529, 34.905). Later epochs drift with nondeterministic GPU kernels on a 128-utterance set, as recorded before.
+4. **recognize.py cuda vs cpu** (four modes, 16 cv utterances, beam 10, batch 1): **identical in all 8 combinations**.
+   - Conformer: aishell gives the exact reference `广州市房地产中介协会分析` with attention and rescoring; libri gives `HELLO▁WORLD` with rescoring.
+   - u2++ (under-trained toy model): attention gives the exact aishell reference; rescoring gives `HELL`.
+5. **decoder_main on the GPU** (TorchScript from `export_jit.py`, both rc 0):
+   - Conformer `--chunk_size -1`: aishell gives the exact reference, libri `hello world` (= recognize.py attention_rescoring).
+   - u2++ `-1` and `16`: `hell` on both wavs (= recognize.py rescoring `HELL`).
+   - GPU hidden (`HIP_VISIBLE_DEVICES=` empty): rc 134, "CUDA is not available! Please check your GPU settings".
+   - `rocprofv3 --kernel-trace`: **1259 kernel dispatches**, the same count as at bc24d33.
+6. **Jargon and docs.** `jargon.py --port wenet` is clean. The ROCm build is still documented in `runtime/libtorch/README.md` and `README_CN.md`, and the delta changes no doc.
+7. **CUDA gate.** This host has no CUDA toolkit, so it is not run here. It is owed on the nvcc host (below).
+
+### Owed elsewhere at 4597f99 (not run here, with reasons)
+- **linux-gfx1100 (wave32 gate)**: full revalidation, as in "Validation 2026-12-09 (linux-gfx1100)". `classify bc24d33 4597f99` gives `mixed` and not arch-independent, so `carry-forward ... source-class` is refused, and `binary-equiv` over `mixed` needs builds and `--host-checked` on that host. Not carried forward; owed as a separate job (Radeon Pro W7800 host).
+- **nvcc host (CUDA compile check)**: `runtime/libtorch -DGPU=ON` download route (cu118) at bc24d33 and 4597f99, expected to be identical. Also the `LIBTORCH_PATH` route with torch 2.14.1+cu126, which should now build (it failed at bc24d33), and with 2.15.0+cu132, expected unchanged. Owed as a separate job.
+- **Windows**: gate waived (2026-11-30); not needed.
