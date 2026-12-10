@@ -2165,3 +2165,35 @@ No `FETCHCONTENT_SOURCE_DIR_WETEXTPROCESSING` or any other pin in any build of t
 2. linux-gfx942 at 257dfb8 (this job, after the review).
 3. **Owed, separate jobs:** linux-gfx1100 (wave32) at 257dfb8 (full set with `device-gfx1100`; `classify` gives `mixed`, so `carry-forward` will not accept it on its own); the nvcc host: `runtime/libtorch -DGPU=ON` download route (cu118) at 180caeef and 257dfb8 compared, `LIBTORCH_PATH` with torch 2.14.1+cu126 and 2.15.0+cu132 (openfst 1.8.5 as C++20 under CUDA), and `test_whisper.py` on a CPU/CUDA torch with openai-whisper 20250625.
 4. Windows: gate waived (2026-11-30); not needed.
+
+## Review 2026-12-10 (round 12: linux-gfx942 fleet job `mi300c-20261210-144329-port-wenet-main`, reviewer, `rocm-support` 180caeef...257dfb8, compared with the reviewed `rocm` d6993c4...4597f99)
+
+`pr-review` in local-branch mode. The same session wrote the round, so three independent child checks ran in parallel (code delta and CMake interactions; docs against the rulings and the whisper claim; every factual claim in the four bodies and in Porter round 12 against the logs, scripts and build trees). Each reported item was re-read before recording. `audit-commits wenet`: OK. `jargon.py --port wenet`: clean.
+
+Verdict: **review-passed**. No code or doc defect. What was checked:
+- **Our delta is the reviewed one, minus f35b441.** `git diff 4597f99 257dfb8 -- runtime/core/cmake/libtorch.cmake` is empty. The only non-doc file in `180caeef..257dfb8` is `libtorch.cmake` (+40/-1). There is no `.cu`, `.hip`, `.cpp`, `.h` or `.py` change, so no device code and nothing wave32- or wave64-sensitive.
+- **CMake on the new base.**
+  - `include(libtorch)` (runtime/libtorch/CMakeLists.txt:40) still precedes `include(openfst)` (:46) and `include(wetextprocessing)` (:52).
+  - Only `decoder` links torch (runtime/core/decoder/CMakeLists.txt:28), so `cxx_std_20` reaches `decoder` and its consumers. openfst 1.8.5, WeTextProcessing 1.2.0, gflags and glog stay C++17.
+  - `runtime/core/patch` now holds only `CPPLINT.cfg`, and nothing refers to a patch path, so dropping f35b441 loses nothing.
+  - With `LIBTORCH_PATH` unset, the download block is byte-identical to 180caeef (`if(NOT IOS)` became `elseif(NOT IOS)`).
+  - iOS and Android are untouched.
+  - The other runtimes that include `libtorch.cmake` through the `../core/cmake` symlinks (onnxruntime, raspberrypi, ios, android) keep the same include order.
+- **Docs.**
+  - The README whisper sentence is backed by evidence. The whisper 20250625 sdist asks for `triton>=2` and builds with `setuptools.build_meta`, with no `pkg_resources`. `readme-route.log` shows triton, torch and torchaudio "already satisfied" with the ROCm builds, the package lists before and after are identical, and `pip check` is clean.
+  - EN and CN TheRock#10078 notes agree and follow each file's style.
+  - No HIP SDK, 7.2.4, repo.radeon, MIGraphX, whisper 20231117, WeTextProcessing pin or openfst header text appears anywhere in the tree's `*.md`.
+  - The transducer and not-yet-supported wording follows the rulings.
+- **Commit rules.** Titles are 60, 62, 68 and 69 characters. `[ROCm]` is on the two doc commits only. All bodies are ASCII, include "Authored with Claude." and carry no Co-Authored-By trailer.
+
+Judged, not findings:
+- An MSVC build through `LIBTORCH_PATH` with LibTorch >= 2.14 would get upstream's `/std:c++17` (runtime/libtorch/CMakeLists.txt:33, added by #2817's base) and then `/std:c++20` from the compile feature. The later flag wins, possibly with cl warning D9025. This is a reading of CMake's flag order, unbuilt; the Windows gate is waived and the old branch had the same interaction.
+- "with 2.15 it changes nothing" (46790bb) is backed by Porter round 11's identical before/after 2.15 builds. Those were on the old base, and the CMake logic is byte-identical.
+- The 2.14.1 "after" build ran in `trees/new`, whose shared `fc_base` added duplicate `-I` flags. That does not affect a pass/fail result or the warning count, which is 497 as in the clean tree.
+
+### Corrections for the final history (pushed bodies are not rewritten; squash list)
+- The GPU evidence of Porter round 12 (pytest, training, recognize.py, export, decoder_main, rocprofv3) and its ROCm build ran with the source at cf70c65 (the plain cherry-pick stack) plus the uncommitted README whisper edit and TheRock note. `git diff cf70c65 257dfb8` touches only the three docs, so the content is the same as 257dfb8, but not the commit. The validation at 257dfb8 below supersedes it.
+- 8587cd9 and 46790bb: "with and without this change" for the default build rests on 180caeef vs the whole branch (`cpu-base` vs `cpu-new2`), not on each commit alone. 8587cd9's preface ("this and the following commits applied") covers it loosely; 46790bb has no such preface.
+- c89fa8c: the pytest command ran as `python -B -m pytest -q -p no:cacheprovider -rfEs test` with `PYTHONPATH=<src>`. Two side claims, "fails the same way with the GPU hidden" and "passes with openai-whisper 20231117", had no log file when the body was written. The validation below writes both to logs and runs pytest without `PYTHONPATH`.
+- 257dfb8: the `readelf` RUNPATH output had no log file when the body was written (logged in the validation below). 8587cd9's check build directory was `build/lpchk`, not `build/chk`; 46790bb's before-build directory was `build/lp2141-noc20`.
+- Porter round 12 item 1: the first ROCm unit run's rc 127 (no `LD_LIBRARY_PATH`) has no surviving log. The abandoned `trees/new` CPU build's `post_processor_test` rc 127 (`unit-cpu-new.log`, while the 2.14.1 build was relinking in the same tree) is superseded by `trees/new2`.
