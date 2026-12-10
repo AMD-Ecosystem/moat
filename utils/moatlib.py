@@ -3620,6 +3620,19 @@ def _published_tips(obj, repo):
     return tips
 
 
+def _is_lint_commit(repo, sha, title, body):
+    """A formatting-only commit in the maintainer's own form: the whole message is
+    `lint`, and the diff against its parent is whitespace or blank lines only.
+
+    Such a commit carries no disclosure or Test Plan by the maintainer's rule, and the
+    diff check keeps the exemption from covering any change a compiler could see."""
+    if title.strip() != "lint" or body.strip():
+        return False
+    r = subprocess.run(["git", "diff", "--quiet", "-w", "--ignore-blank-lines",
+                        sha + "~1", sha], cwd=str(repo), capture_output=True)
+    return r.returncode == 0
+
+
 def commit_message_problems(name, obj=None):
     """What the fork branch's commits get wrong, one string per offence.
 
@@ -3662,7 +3675,8 @@ def commit_message_problems(name, obj=None):
     # ROCm-specific, at least the AI disclosure every commit of ours has.
     ours = [r for r in records if len(r.split(_UNIT_SEP)) > 1
             and (r.split(_UNIT_SEP)[1].startswith("[ROCm]")
-                 or any(t in r.lower() for t in _DISCLOSURE_TOKENS))]
+                 or any(t in r.lower() for t in _DISCLOSURE_TOKENS)
+                 or r.split(_UNIT_SEP)[1].strip() == "lint")]
     # The fork default is meant to be an unmodified upstream mirror. When it falls behind,
     # base..moat-port stops describing our work and fills up with upstream's own commits,
     # which of course do not follow our rules. Reporting each of those as an offence buries
@@ -3683,6 +3697,8 @@ def commit_message_problems(name, obj=None):
             continue
         sha, title = parts[0][:7], parts[1]
         body = parts[2] if len(parts) > 2 else ""
+        if _is_lint_commit(repo, parts[0], title, body):
+            continue
         if not title.startswith("[ROCm]"):
             # The prefix marks a ROCm-specific commit. A fix to shared code that
             # CUDA builds compile too (a missing include, a glibc-only typedef)
