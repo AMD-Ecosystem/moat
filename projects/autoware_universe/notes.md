@@ -1485,3 +1485,111 @@ Requested by Jeff Daily. pr-review skill, local-branch mode on `moat-port` b2267
 3. **Packages whose model does not run on ROCm yet** (frnet: parse; diffusion_planner: parse; streampetr: DOUBLE output). Options: (a) hold their per-package PRs until the blocker clears; (b) send them as build-only ports with a README caveat. Recommended: (a), since a PR whose node cannot run is a partial port, and the other 14 packages need not wait.
 4. **Deferral housekeeping.** `autoware-tensorrt-common-migraphx-output-layout` and `-many-outputs` are fixed in autoware_cuda 78e40fa; `autoware-cuda-noise-filter-sigint-crash` reproduced on upstream CUDA (H100). Recommended: mark the first two done and amend the third's summary as an upstream bug-report candidate.
 5. **`autoware-tensorrt-common-migraphx-double-output` (new).** Recommended: fix it in autoware_tensorrt_common (hand DOUBLE outputs back as float, converting in the staging copy) in the same autoware_cuda round as question 1.
+
+## Porter: review 2026-12-10 fixes (2026-12-10, porter agent, linux-gfx942 fleet job mi300c-20261210-104141-fix3-autoware-universe-prompt; AMD Instinct MI300X, Device ID 0x74a1, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Requested by Jeff Daily: fix the two findings of "Review 2026-12-10" (README limits, uninitialized `USE_HIP`), each in its own commits on top of b2267776, no amend/rebase/force. `set-state ... porting` from `changes-requested` was accepted. Pushed `moat-port` b2267776..49f57b12f535f1a3597c9380d529c21407ca487e (plain push, fork pre-push hook ran), `advance-head` done. The review's five questions for Jeff were not acted on.
+
+### Commits (11, all `[ROCm]`, titles 52-70, AI disclosure in prose, fenced Test Plan, `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`)
+
+- `a3ffef2a6` `[ROCm] Initialize USE_HIP in autoware_tensorrt_classifier`
+- `f6afa09df` `[ROCm] Initialize USE_HIP in autoware_cuda_pointcloud_preprocessor`
+- `3d712372f` `[ROCm] Initialize USE_HIP in autoware_ground_segmentation_cuda`
+- `74569523c` `[ROCm] Initialize USE_HIP in autoware_probabilistic_occupancy_grid_map`
+- `37c42d90f` `[ROCm] Say the diffusion planner models do not parse on MIGraphX`
+- `1be3372f3` `[ROCm] Say the FRNet models do not parse on MIGraphX`
+- `b97e80bf4` `[ROCm] Say the StreamPETR node cannot bind its head model on ROCm`
+- `b361bff67` `[ROCm] Say EfficientNMS_TRT YOLOX models do not run on MIGraphX`
+- `580040e19` `[ROCm] Describe how apollo instance segmentation picks its backend`
+- `0f836695d` `[ROCm] Say the shape estimation model was not run on MIGraphX`
+- `49f57b12f` `[ROCm] Note per-frame MIGraphX compiles in lidar_transfusion's README`
+
+### Finding 2: `set(USE_HIP FALSE)`
+
+One line, `set(USE_HIP FALSE)`, right before the `if(NOT CUDA_FOUND)` detection block in `perception/autoware_tensorrt_classifier`, `sensing/autoware_cuda_pointcloud_preprocessor`, `perception/autoware_ground_segmentation_cuda` and `perception/autoware_probabilistic_occupancy_grid_map` (`CMakeLists.txt`); the only CMake files that read a bare `USE_HIP` (`git grep -n 'USE_HIP\b' -- '*CMakeLists.txt' '*.cmake'`). The normal variable now shadows any `USE_HIP` cache entry, as `set(HIP_AVAIL OFF)` does in the stage-2 packages.
+
+No CUDA on this host, so the CUDA side is shown with the CMake logic itself: `harness/use_hip/use_hip_logic.sh <fork> <rev> <scratch> cuda|nocuda` extracts each package's real detection block from `<rev>` into a one-file project, sets `CUDA_FOUND`/`TENSORRT_FOUND` (TRUE as `find_package(CUDA)`/`find_package(TENSORRT)` leave them on a CUDA host; `nocuda`: FALSE plus `-DCMAKE_DISABLE_FIND_PACKAGE_hip=ON`, so neither is found), configures with and without `-DUSE_HIP=ON` (cmake 3.31.6), and prints which way `if(USE_HIP)` then goes:
+
+    cuda b2267776 autoware_tensorrt_classifier (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda b2267776 autoware_tensorrt_classifier -DUSE_HIP=ON -- if(USE_HIP) -> HIP branch
+    cuda b2267776 autoware_ground_segmentation_cuda (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda b2267776 autoware_ground_segmentation_cuda -DUSE_HIP=ON -- if(USE_HIP) -> HIP branch
+    cuda b2267776 autoware_probabilistic_occupancy_grid_map (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda b2267776 autoware_probabilistic_occupancy_grid_map -DUSE_HIP=ON -- if(USE_HIP) -> HIP branch
+    cuda b2267776 autoware_cuda_pointcloud_preprocessor (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda b2267776 autoware_cuda_pointcloud_preprocessor -DUSE_HIP=ON -- if(USE_HIP) -> HIP branch
+    cuda 49f57b12f autoware_tensorrt_classifier (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda 49f57b12f autoware_tensorrt_classifier -DUSE_HIP=ON -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda 49f57b12f autoware_ground_segmentation_cuda (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda 49f57b12f autoware_ground_segmentation_cuda -DUSE_HIP=ON -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda 49f57b12f autoware_probabilistic_occupancy_grid_map (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda 49f57b12f autoware_probabilistic_occupancy_grid_map -DUSE_HIP=ON -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda 49f57b12f autoware_cuda_pointcloud_preprocessor (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    cuda 49f57b12f autoware_cuda_pointcloud_preprocessor -DUSE_HIP=ON -- if(USE_HIP) -> upstream (non-HIP) branch
+    nocuda b2267776 autoware_tensorrt_classifier (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    nocuda b2267776 autoware_tensorrt_classifier -DUSE_HIP=ON -- if(USE_HIP) -> HIP branch
+    nocuda b2267776 autoware_ground_segmentation_cuda (none) (block returned: package not built)
+    nocuda b2267776 autoware_ground_segmentation_cuda -DUSE_HIP=ON (block returned: package not built)
+    nocuda b2267776 autoware_probabilistic_occupancy_grid_map (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    nocuda b2267776 autoware_probabilistic_occupancy_grid_map -DUSE_HIP=ON -- if(USE_HIP) -> HIP branch
+    nocuda b2267776 autoware_cuda_pointcloud_preprocessor (none) (block returned: package not built)
+    nocuda b2267776 autoware_cuda_pointcloud_preprocessor -DUSE_HIP=ON (block returned: package not built)
+    nocuda 49f57b12f autoware_tensorrt_classifier (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    nocuda 49f57b12f autoware_tensorrt_classifier -DUSE_HIP=ON -- if(USE_HIP) -> upstream (non-HIP) branch
+    nocuda 49f57b12f autoware_ground_segmentation_cuda (none) (block returned: package not built)
+    nocuda 49f57b12f autoware_ground_segmentation_cuda -DUSE_HIP=ON (block returned: package not built)
+    nocuda 49f57b12f autoware_probabilistic_occupancy_grid_map (none) -- if(USE_HIP) -> upstream (non-HIP) branch
+    nocuda 49f57b12f autoware_probabilistic_occupancy_grid_map -DUSE_HIP=ON -- if(USE_HIP) -> upstream (non-HIP) branch
+    nocuda 49f57b12f autoware_cuda_pointcloud_preprocessor (none) (block returned: package not built)
+    nocuda 49f57b12f autoware_cuda_pointcloud_preprocessor -DUSE_HIP=ON (block returned: package not built)
+
+So at b2267776 a stray `-DUSE_HIP=ON` turned every package's `if(USE_HIP)` to the HIP branch on a CUDA configure (and in the classifier and occupancy grid on a configure with neither CUDA nor HIP); at 49f57b12f it changes nothing. The preprocessor and ground segmentation return inside the block when neither is found, before any `USE_HIP` read. A real configure on this host with `-DCMAKE_DISABLE_FIND_PACKAGE_hip=ON` agrees for those two (rc 0, "cuda was not found, so ... will not be built", with and without `-DUSE_HIP=ON`, both revs); for the classifier and occupancy grid it cannot run here, because the HIP-built underlay's `autoware_cuda_utils` config does `find_package(hip REQUIRED)` (rc 1 at both revs, both options, before the package's own block).
+
+### Finding 1: README sections
+
+Every stage-2 `## AMD GPUs (ROCm)` section was checked against surface.json and the review's evidence; seven change, each in its own commit:
+
+- diffusion_planner: builds against the MIGraphX `autoware_tensorrt_common`; the node does not run: MIGraphX fails to parse the v5.0 `diffusion_planner.onnx`, `diffusion_planner_decoder.onnx`, `diffusion_planner_turn_indicator.onnx`.
+- frnet: kernels compile; `frnet_ot128`/`frnet_qt128` do not parse.
+- streampetr: kernels compile, backbone and position embedding models run; the node does not run (head output `post_memory_timestamp` is a double, which the MIGraphX `autoware_tensorrt_common` cannot bind; deferral `autoware-tensorrt-common-migraphx-double-output`).
+- yolox: `EfficientNMS_TRT` models such as the sample `yolox-tiny.onnx` do not run; `yolox-sPlus-opt-pseudoV2-T4-960x960-T4-seg16cls.onnx` (yolox.launch.xml default) and `yolox_s_car_ped_tl_detector_960_960_batch_1.onnx` (both in the package's own tests) run.
+- apollo: no CUDA detection of its own; uses the backend `autoware_tensorrt_common` was built with; `-DAUTOWARE_HIP=ON` and the ROCm prefix are read by `autoware_tensorrt_common` and `autoware_cuda_utils` (both have the option, checked in autoware_cuda 78e40fa), which the `--packages-up-to` command builds.
+- shape_estimation (not in the review's list; same check): the README said the model runs, but `pointnet.onnx` was never run (surface `library:autoware_shape_estimation` owed). Now: the TensorRT estimator builds against the MIGraphX `autoware_tensorrt_common`; its model has not been run on MIGraphX. Download attempt from this host: `https://awf.ml.dev.web.auto/perception/models/shape_estimation/v1.0/pointnet.onnx` (and v1.1, `shape_estimation_pointnet/v1.0`) return HTTP 403.
+- transfusion (not in the review's list): the model runs, but the node binds each frame's voxel count (`transfusion_trt.cpp:242-249`) and the MIGraphX `autoware_tensorrt_common` compiles a program per new input shape (its README, "Dynamic shapes"), so a running node compiles on most frames; one sentence added (review R2, surface `feature:migraphx-per-frame-input-shapes`). Read from code and the dependency's documentation; not run on a node.
+- Unchanged, claims hold: tensorrt_classifier (kernels compile; the model runs through the traffic light classifier tests), traffic_light_classifier (documents only the CNN and HSV classifiers; the CNN runs), traffic_light_fine_detector (its tlr yolox models match ONNX Runtime), centerpoint and pointpainting (kernels compile, models match ONNX Runtime), calibration_status_classifier (model runs in its tests; one compile per camera resolution not mentioned, benign), simpl (model runs, test_simpl 49/49). The three stage-1 READMEs were outside this finding.
+
+Checked on this GPU with `migraphx-driver read --onnx <model>` (MIGraphX 2.19.0.f0239c9), logs in `<job>/w/parse/`: yolox-tiny abort "Unknown operator: EfficientNMS_TRT"; frnet_ot128 and frnet_qt128 "ScatterND: incorrect update shape"; diffusion_planner "reshape: Wrong number of elements" (0), decoder the same (1), turn_indicator "DOT: inner dimensions are not compatible: {1, 256} x {272, 5}"; `diffusion_planner_encoder.onnx` parses (rc 0), so the review's "every v5.0 model fails" means every model on each of the node's paths (single step needs `diffusion_planner.onnx`, multi-step the decoder and turn indicator). yolox-sPlus-opt-pseudoV2 and yolox_s_car_ped_tl_detector parse. `onnx` 1.21.0: `simplify_pts_head_memory.onnx` output `post_memory_timestamp` DOUBLE.
+
+### Build and tests (`ulimit -c 0`, `timeout` on every GPU run, GPU 3, gfx942 9/4/2)
+
+- `git archive 49f57b12f` over the copied underlay (autoware_cuda 78e40fa and cuda_blackboard 2a12124, both still their `moat-port` heads by `git ls-remote`). `env/scripts/build_ws.sh <src> <job>/w/ws_h` (Release, `-DAUTOWARE_HIP=ON`, gfx942): 20 packages, rc 0, 336 s, 16 `AUTOWARE_HIP is ON, building` lines, 0 macro-redefinition warnings, 1138 warning lines (as at b2267776).
+- README form (`w/readme_build.sh`, empty workspace, no option, no build type): rc 0, 340 s, 16 `cuda is/was not found, building` lines, 0 `AUTOWARE_HIP is ON`, `AUTOWARE_HIP:BOOL=OFF` cached in 16, no `USE_HIP` cache entry.
+- Stage 2 (`w/test_s2.sh`: `colcon test --packages-select <14 stage-2 packages + 3 consumers> --ctest-args -R test_ --timeout 1200`, `HOME=<job>/env`): **379 results, 0 errors, 0 failures, 2 skipped** (both in test_cnn_lamp_recognizer, upstream's GTEST_SKIP), 216 s; all cached `*.mxr*` deleted first, 6 programs compiled fresh.
+- Stage 1, Release workspace (`colcon test --packages-select autoware_cuda_pointcloud_preprocessor --ctest-args -R test_cuda --repeat until-fail:20`): 20 `[  PASSED  ] 20 tests` and 20 `[  PASSED  ] 8 tests`, 2/2 ctest. README-form workspace (`w/test_s1_readme.sh`): combine 8/8 in 20/20 runs, preprocessor 19/19 in 20/20 runs with the undistortion test filtered out (deferral `autoware-undistort-test-trips-stamp-assert`).
+- `python3 utils/jargon.py --port autoware_universe`: clean. `utils/prose.py` on the 11 commit messages: clean; on the added README lines: clean (the full READMEs' flagged lines are upstream text, flagged identically at b2267776).
+
+### Environment
+
+`cp -al` (hard links) of job mi300c-20261209-180645-review2-autoware-universe-prompt's `env/`, its `w/*.sh`, and its venv's TheRock ROCm 10.2.0 SDK packages plus clang-format, cpplint and patchelf into this job's venv. The new job path is 3 characters shorter, so the 2,314 files naming the old one were rewritten into new files (breaking their links, so the source job is untouched): 754 text files by substitution, 458 binaries (ELF, `.a`) by replacing the path inside each NUL-terminated string and padding with NULs (size unchanged; repeated until no occurrence is left, for RUNPATHs naming it twice), 1,102 `.pyc` deleted; the comgr cache and 12 cached `.mxr` programs deleted; 29 symlinks relinked; `env/cache`, `logs`, `ros_home`, `etc` byte-copied, since they are written in place. Afterwards `grep -rlaF` of the old job name over `env`, `venv`, `w` finds nothing, no symlink points there, every RUNPATH under `env` and the SDK points into this job (25 distinct, all this job) or system paths, the source job's files still name the source job, and 195 dangling links as before (deb doc links, SDK test links). Re-verified: `hipconfig --version` 7.17.26434-0000000; `migraphx-driver verify --onnx dummy_network.onnx` passes on GPU 3 (MIGraphX 2.19.0.f0239c9). Disk: 34 GB free at the start; workspaces deleted at the end.
+
+### What the review must check
+
+- The 11 commits `b2267776..49f57b12f`: 4 CMake lines and 8 README lines, nothing else (`git diff --stat b2267776 49f57b12f`: 11 files).
+- That each README sentence matches the evidence above (parse logs, model output type, surface entries), and that the unchanged sections still hold.
+- That `set(USE_HIP FALSE)` sits before every read of `USE_HIP` and does not change the HIP path (16 HIP lines and the tests above).
+- Squash list additions: `37c42d90f`'s Test Plan model paths omit the `v5.0/` directory the param file uses (`~/autoware_data/ml_models/diffusion_planner/v5.0/...`); the four `USE_HIP` commits' CUDA Test Plan line (`colcon build ... -DUSE_HIP=ON`) is not run here (no CUDA).
+
+### CUDA-side files for the nvcc check (README and CMake only)
+
+- `perception/autoware_tensorrt_classifier/CMakeLists.txt`
+- `sensing/autoware_cuda_pointcloud_preprocessor/CMakeLists.txt`
+- `perception/autoware_ground_segmentation_cuda/CMakeLists.txt`
+- `perception/autoware_probabilistic_occupancy_grid_map/CMakeLists.txt`
+- `planning/autoware_diffusion_planner/README.md`, `perception/autoware_lidar_frnet/README.md`, `perception/autoware_camera_streampetr/README.md`, `perception/autoware_tensorrt_yolox/README.md`, `perception/autoware_lidar_apollo_instance_segmentation/README.md`, `perception/autoware_shape_estimation/README.md`, `perception/autoware_lidar_transfusion/README.md` (documentation; no build effect)
+
+On CUDA the CMake change is the one line per package; a CUDA + TensorRT configure with `USE_HIP` unset is unchanged, so the nvcc check expects identical compile and link lines to b2267776.
+
+### Questions for Jeff (one per item, each with a recommendation)
+
+1. **The transfusion README sentence on per-frame compiles** goes beyond the review's list and touches the open review question 1 (bucket shapes in autoware_tensorrt_common, pad in each consumer, or ship as is). Options: (a) keep it until that question is ruled and the behavior changes; (b) drop it. Recommended: (a), because it describes what the code does today and a user of the node would hit it on the first frames.
+2. **The shape estimation model** (`pointnet.onnx`) is only on Autoware's artifact bucket, which returns 403 from this host, so the README now says it has not been run on MIGraphX. Options: (a) leave the caveat until someone with artifact access supplies the model for a validator run; (b) drop the package's ROCm claim entirely. Recommended: (a), because the build path is proven and the caveat is exact.
