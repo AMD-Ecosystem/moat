@@ -1841,3 +1841,114 @@ Nothing new. Items 1-7 stand.
 ## Records 2026-12-09: round 10 reopened for Jeff's ruling (final upstream sync)
 
 Jeff Daily ruled Review 2026-12-10 round 9 question 3 (Decision 6 of 2026-12-10, option a): one more upstream sync (merge, never rebase) before the PR-preparation squash, plus a label on the H100 Qwen3.5 figures in the kv-cache cell saying they predate the batched delta-rule scan change. The project was at `review-passed` at ec941bf8; it was moved `reviewing -> changes-requested` as a records step only, with no review held, so porter round 10 can take the lock.
+
+## Porter round 10 (2026-12-10/11, linux-gfx942, MI300X): final upstream sync (Decision 6 of 2026-12-10, option a)
+
+Requested by Jeff Daily: merge upstream's tip into `moat-port` (never rebase), adapt the HIP path in separate commits, date the H100 Qwen3.5 figures in `kv-cache-support.md` without changing them, and rerun the HIP Qwen3.5 and Gemma 4 kv-cache tests, updating any HIP figure in the cell that changed. Fork `moat-port` ec941bf8 -> **5cde4a93** (one merge, two docs commits). `pr-state` was `none`. Stage `review-passed -> reviewing -> changes-requested` (records only, see Records 2026-12-09: round 10), then `changes-requested -> porting` took the lock.
+
+### Toolchain (copied from fix9, rebuilt here)
+
+- One `cp -a` of the fix9 job's `tc/` (JDK Temurin 21.0.13.1+2, private Maven repository, TornadoVM v8.2.0 source `da4cd10a`, the four fixtures). `env.sh`, `setvars.sh` and the OpenCL shim links repointed to this job; TornadoVM rebuilt from the copied source (`make clean && TORNADO_CK_GPU_TARGETS=gfx942 make jdk21 BACKEND=opencl,hip`), so the dist, `tornado-argfile`, the `bin/{sdk,bin}` links and the `libtornado-ck.so` RUNPATH name this job only.
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`), `rocm-sdk init`; `hipconfig --version` 7.17.26434.
+- Fixtures: the fix9 four (Qwen3.5-0.8B Q4_0 / Q8_0, gemma-4-E2B-it Q4_0 / Q8_0, Gemma 4 Q8_0 sha256 `605d3c26...`), plus, hard-linked from the port2/port3 jobs for the second full run, the three rounds 6-8 also had: Llama-3.2-1B-Instruct F16 `7e2a46fe...` and Q8_0 `3f87a880...`, gpt-oss-20b-MXFP4 `27cd6c43...` (sha256 match the round-6 record). The fix9 copy lacked them, so a first full run skipped their classes (below).
+- `tornado --devices`: 0:0 OpenCL gfx942, 1:0 HIP AMD Instinct MI300X, 192 GB each; `amd-smi`: 304 compute units (the whole GPU, as rounds 9 and review 9; rounds 6-8 ran on a 38-CU partition). `HIP_VISIBLE_DEVICES=2` (dispatcher's), `ulimit -c 0`, `timeout` around GPU runs.
+
+### The merge (6b44f53d)
+
+- Upstream `main` at the start: **21345d82** (2026-12-10T19:19:17Z, "perf: record run #1053 @ d2ccb906"), 57 commits past the merged 312cda1d (16 of them merges; the 11 after d2ccb906 are perf records), 131 files +13849/-449. `moatlib.py mirror-branch jitllm`: fork `main` 312cda1d -> 21345d82 (fast-forward).
+- `git merge --no-ff --no-commit upstream/main`: **one conflict, README.md**, the feature list: the port's HIP wording on the "any GPU", "Built to serve" and "Vendor libraries" bullets sits next to upstream's new Spring AI clause on the "Java AI stack" bullet. Resolved with the port's lines plus upstream's clause. pom.xml, `jitllm`, `docs/architecture/development.md` and GGUF.java changed on both sides and merged automatically.
+- Both sides exact: per file, `git diff ec941bf8 6b44f53d` has the same `git patch-id --stable` as upstream's `git diff 312cda1d 21345d82` and `git diff 21345d82 6b44f53d` the same as the port's earlier `git diff 312cda1d ec941bf8`, for every file except README.md (131 files +13849/-449 and 57 files +1165/-206 both). README.md differs only in hunk context, because the conflicting lines are adjacent: its added and removed lines are identical on both sides (`git diff -U0 ... | grep '^[-+][^-+]'` compared, empty diff).
+- Body: what was merged and what conflicted, plus the AI-disclosure line; no build-path claim.
+
+Compare links:
+- Upstream part, what the merge brought in: https://github.com/AMD-Ecosystem/jitllm/compare/ec941bf8...6b44f53d (the same delta as upstream's https://github.com/beehive-lab/jitllm/compare/312cda1d...21345d82).
+- Our part, the port's whole delta on the new base: https://github.com/AMD-Ecosystem/jitllm/compare/21345d82...6b44f53d (unchanged from 312cda1d...ec941bf8).
+- Our new commits this round: https://github.com/AMD-Ecosystem/jitllm/compare/6b44f53d...5cde4a93
+- The whole port against upstream's tip: https://github.com/AMD-Ecosystem/jitllm/compare/21345d82...5cde4a93
+
+### Adapting the HIP path to upstream's changes: nothing needed
+
+The request names the grid-scheduler binding and the Qwen3.5 code: both came in with round 8's merge (ec206e7b, 22e97c78; Review 2026-12-10 checked them). This range touches neither (`git diff 312cda1d 21345d82 -- src/main` changes no file under `layers/` except `LlamaFP16LayersBatchDecodeMMA` and no kernel file except `TransformerBatchPrefillKernels`). What it does bring, checked for HIP:
+- **Llama 3 RoPE scaling (9bb89163).** The three batched RoPE kernels read the precomputed `freq_cis` table instead of `pow`/`cos`/`sin` from `rope_theta`; `LlamaFP16LayersBatchDecodeMMA` passes the table. Backend-neutral plain loads; no gate. Llama 3.2 1B's `rope_freqs.weight` is now applied on host and GPU alike, which moves LoweredGoldenParity's figures (below). GpuFp16KvLlamaF16 / Q8 stay inside the HIP row's stated bounds and the batched-decode engine agrees 1.000.
+- **Performance-cliff warnings (d69072e1, 921c90f1).** `CUDA_GRAPHS_OFF` fires only when the backend name contains CUDA or PTX. On HIP, `PlanDiagnostics` reports "HIP" and graphs are off by default by the port's design (`CudaGraphDefault`), so no warning on HIP is the right behavior. `FP32_KV_FORCED` reads the cache the plan uses, which the port makes FP16 on HIP. No change.
+- No new `BackendId`, CUDA, PTX or vendor gate in upstream's added lines of `src/main` or `src/test` beyond the cliff check above. Spring AI is a separate Maven project (`spring-ai/`, not a module of the root pom). The launcher's new `pull` code has no backend list.
+
+### kv-cache-support.md
+
+- **5b3353bd** `[ROCm] Date the H100 Qwen3.5 figures in the HIP cache row` (58 characters): appends "the Qwen3.5 figures measured before 22e97c78 changed the batched delta-rule scan, which CUDA runs too" to the H100 list. Numbers unchanged, MI300X figures untouched.
+- **Reruns at the merge tree** (`./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dtest=<class> -Dsurefire.failIfNoSpecifiedTests=false [switches]`, after `./mvnw -B -Dtornadovm.sdk clean install`), whole GPU:
+
+| class, switches | single-token | batched | result | cell before |
+|---|---|---|---|---|
+| Qwen35Q4, defaults | 0.0520907 | 0.0540687 | 3 F | 0.052 / 0.054 |
+| Qwen35Q8, defaults | 0.0531843 | 0.0595643 | 3 F | 0.053 / 0.060 |
+| Qwen35Q4, `-Djitllm.qwen35.packedIntegerDot=false` | 4.698e-4 | 0.0010244 | 3/0 | 4.7e-4 / 0.0010 |
+| Qwen35Q8, `-Djitllm.qwen35.packedIntegerDot=false -Djitllm.q8_0.prepack=false` | 3.722e-4 | 0.0292718 | 1 F | 3.7e-4 / 0.029 |
+| Qwen35Q8, the same plus `-Djitllm.qwen35.tensorCores=false` | 3.722e-4 | 4.0101e-4 | 3/0 | 4.0e-4 |
+| Gemma4Q8, defaults | 0.0116493 | **0.0155667** | 2 F | 0.012 / 0.012 |
+| Gemma4Q8, `-Djitllm.gemma4.packedIntegerDot=false` | 1.5291e-4 | **0.0067955** | 2/0 | 1.5e-4 / 0.0050 |
+| Gemma4Q4, defaults | 5.1246e-4 | 0.0082708 | 2/0 | (not in the cell) |
+
+  Every Qwen3.5 figure equals round 9's to every digit; top-1 1.0 everywhere.
+- **The Gemma 4 Q8_0 batched figures follow the compute-unit count, not the merge.** The same two tests at ec941bf8 (pre-merge) on this device give 0.0155667 and 0.0067955, identical. `Gemma4BatchPrefillLayers.gemmSplits` (`:782-800`, upstream's code) picks the int8 prefill GEMMs' split of K from `TornadoDevices.target().computeUnits()`, as Qwen3.5's `int8GemmSplits` does. A scratch worktree at 5cde4a93 (not committed, removed) where `TornadoDevices.java:117` reads the count from `-Dscratch.cu`: 38 gives **0.012130902** and **0.0050324229** (the cell's values, rounds 6-8 on the 38-CU partition), 304 gives 0.015566694 and 0.0067954512 (this run). Round 2 had recorded 0.0156 on a whole GPU.
+- **5cde4a93** `[ROCm] Update the Gemma 4 batched figures in the HIP cache row` (62 characters): Gemma 4 E2B Q8_0 0.012 / 0.016 and packed-off 1.5e-4 / 0.0068, "on the whole GPU (304 CUs)", with the 38-CU values in parentheses (Gemma 4 0.012 and Qwen3.5 Q8_0 0.052 for the defaults; 0.0050 for packed-off). Its Test Plan lists the install and the two Gemma 4 runs; they ran at the merge tree, which differs from 5cde4a93's only by the docs.
+
+### Tests after the merge
+
+| | round 8 (38-CU partition) | round 10 (whole GPU) |
+|---|---|---|
+| CPU-side `./mvnw -B -Dtornadovm.sdk clean install` (at 6b44f53d) | 1002 / 0 / 0 / 6 | **1056 / 0 / 0 / 7**, BUILD SUCCESS |
+| upstream 21345d82, `./mvnw -B -Dtornadovm.sdk clean verify` | | 1041 / 0 / 0 / 7; per-test outcomes (surefire XML) equal the port's minus the port's 15 tests, all passing |
+| scripts `python3 -m unittest discover -s scripts/tests` | 151 OK (14 skipped) | 160 OK (14 skipped) (+9: upstream's `test_launcher_pull.py`) |
+| documented `./mvnw verify -Paccel-tests -Dtornadovm.sdk` (worktree at 5b3353bd, after `./mvnw -B -Dtornadovm.sdk clean install -DskipTests`; same compiled tree as 5cde4a93) | 272 classes, 869 / 35 F / 9 E / 420 S, 23 failing classes | **274 classes, 879 / 37 F / 9 E / 422 S, 25 failing classes**, 2 h 24 min |
+
+The 7th skip of the install is `PrepackedProjectionFootprintTest` (fixture not linked), as in round 9. A first full run with only the four fix9 fixtures gave 274 classes, 879 / 28 F / 0 E / 546 S (the Llama and gpt-oss classes skipped); the table's run has all seven.
+
+Against round 8 (from the round-8 record; its log is not on this host):
+- **+2 classes, +10 tests:** upstream's new `EmbeddedTemplateAccelTest` 2/0/0/1 and `SpecialTokenEncodingAccelTest` 2/0/0/1; upstream's changed `ConversationAccelTest` 9/0, `DeviceResidentSamplingAccelTest` 3/0/0/1, `LlamaTemplateTokenizationAccelTest` 3/0, `Qwen35KernelAccelTest` 8/0. All pass on HIP.
+- **New failure 1, `ConversationEncodingAccelTest` 3/1 (`aSingleTurnConversationEncodesLikeThePromptForm`): upstream test debt from 59b5bd2d.** That commit makes Llama write the template's date lines (a system header) in every conversation; the test, untouched since the rename, still expects the prompt form without them (expected 14 tokens starting `128000, 128006, 882`, got 39 starting `128000, 128006, 9125`). Host-side tokenization only. **Fails the same way at upstream 21345d82 with no port changes**: worktree at 21345d82, TORNADOVM_HOME unset (Maven Central TornadoVM 8.2.0, no HIP), `./mvnw -B verify -Paccel-tests -Dtest=ConversationEncodingAccelTest` -> 3 / 1 F, the identical assertion and token lists.
+- **New failure 2, `Gemma4Q4_0LongPrefixNllScreenAccelTest` 1/1: the scored text changed, not the code.** "batched prefill raised pooled NLL by +0.02284 nats/token, above the 0.020 regression limit (host 6.92333, batched 6.94617 over 96 tokens)". The screen scores two passages read from the repository: `README.md` ("prose") and `docs/architecture/architecture.md`. The merge changed README.md's opening (upstream's Spring AI clause beside the port's HIP wording). All runs on this device, the class alone:
+
+| code, README.md, compute units | prose delta | architecture delta | pooled | result |
+|---|---|---|---|---|
+| 5cde4a93, its own, 304 | +0.01294 | +0.03275 | **+0.02284** | F (also the full run) |
+| ec941bf8 (pre-merge), its own, 304 | -0.02141 | +0.03275 | +0.00567 | pass |
+| 5cde4a93 code, ec941bf8's README, 304 | -0.02141 | +0.03275 | +0.00567 | pass (pre-merge figures to every digit) |
+| 5cde4a93 code, upstream 21345d82's README, 304 | -0.03771 | +0.03275 | -0.00248 | pass |
+| 5cde4a93, its own, scratch 38 CUs | -0.01852 | +0.02976 | +0.00562 | pass |
+
+  So with fixed text the merged code gives the pre-merge figures exactly; the failure appears only for the merged README's text on a 304-CU device. The architecture passage alone is +0.033 (above the limit) at every head; the pooled figure passes or fails with the prose passage. Upstream on CUDA scores its own README, which passes here; whether it passes on an H100 is not known. The test and the README were not changed (question 2).
+- **Moved figure, same failing class, `LoweredGoldenParityAccelTest` q8_0 4/1:** now "|gpu-cpu| = 0.0742 exceeds 0.0591" (row 0 element 10), recorded 0.118 vs 0.0829. ec941bf8 on this device gives the recorded 0.11815548 vs 0.08291311, so the merge moved it: Llama 3.2 1B carries `rope_freqs.weight`, which 9bb89163 now applies on host and GPU, so both the error and the bound change. The recorded cause still holds: with `-Djitllm.qwen35.packedIntegerDot=false` the class passes 4/0 at 5cde4a93.
+- **Device, not merge (whole GPU vs the 38-CU partition):** GpuFp16KvGemma4Q8 batched 0.0156 (above), Gemma4Q8_0BatchedPrefillParity 0.03691% (38.6x; round 4 on a whole GPU recorded 0.0369%, rounds 6-8 0.02028%), Gemma4Q8_0NativePrefillParity 4.220% (105x; round 2's whole-GPU 4.22%, rounds 6-8 4.752%). Same classes failing as before.
+- Every other recorded failure has round 8's message and figure: Qwen35SyntheticBatchPrefillParity 103.27734 vs 103.278595, Gemma4Q4_0Parity 7.414% (104x), Qwen35SwiGLUFP16 1765 halves 0x368c/0x368b, Qwen35GraphTopology 18/4 (with `theBatchedDeltaRuleScanIsSharedForThe128WideState`, 16384 vs 4096), Qwen35Int8Topology 8/3, Qwen35Q5_KDequantGemm 3/2/0/1, Qwen35MMAQ5_KPairedParity 4/2/0/1, Qwen35Q41Q5KTiledPairsDecoder 7/3/0/1, FacadeParity 4/1, NativeLibraries 4/1/0/2, CompiledProgramIdentity 2/0/2, ResolvedPolicyReachesThePlan 3/1, TaskGraphChainLlama 2/2, DecodeAllocation 1/0/1, LoweredLlamaFp16 1/0/1, LoweredSharedWorkspace 7/1/5/1, LoweringCutover 2/1. F and E columns sum to 37 and 9.
+- Passing as before: GpuFp16KvLlamaF16 3/0 (single-token 9.31e-4, batched 0.0010000, cos 0.9999995), GpuFp16KvLlamaQ8 3/0 (8.89e-4 / 0.0011968), GptOssCpuGpuAgreement 2/0, GpuFp16KvGemma4Q4 2/0, the other four Gemma 4 NLL screens 1/0 each, KQuantKernel, the Qwen4Exp classes.
+
+### Gates before the push
+
+`python3 utils/prose.py` clean on the three messages. `python3 utils/jargon.py --port jitllm`: clean (a first run flagged upstream's own `scripts/tests/test_launcher_pull.py` because the clone's local `main` was still 312cda1d; with `main` at the mirror's 21345d82 it is clean). `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 37, 58, 62 characters; `[ROCm]` on the two docs commits (the changed line is the HIP row), none on the merge; no Signed-off-by or Co-Authored-By. `git status --porcelain` clean. `git -C projects/jitllm/src push origin moat-port`: ec941bf8..5cde4a93 (verified with `ls-remote`). `advance-head jitllm 5cde4a9300b6ed6196783142aaf4da85829b5578`.
+
+### What the review must check
+
+The merge, apart from our changes:
+- 6b44f53d against its parents with the links above: `git show --remerge-diff 6b44f53d` shows only README.md, and the resolution keeps the port's three HIP bullets and upstream's Spring AI clause. The per-file patch-id equality above is the quick check for the other 130 files.
+- The merge body says only what was merged and what conflicted; its summary matches `git log 312cda1d..21345d82`.
+- That nothing in this range needs a HIP adaptation: the RoPE kernels and `LlamaFP16LayersBatchDecodeMMA` are backend-neutral, the cliff check's CUDA-only graphs warning is right for HIP's graphs-off default, and there is no new backend gate.
+- The two new failing classes: `ConversationEncodingAccelTest` as upstream test debt (the upstream-tip run), and `Gemma4Q4_0LongPrefixNllScreenAccelTest` as text-driven (the table).
+
+Our changes, https://github.com/AMD-Ecosystem/jitllm/compare/6b44f53d...5cde4a93:
+- 5b3353bd: the clause is accurate (the H100 Qwen3.5 figures predate the merge that brought 22e97c78, Review 2026-12-10 question 1) and no figure changed (`git show --word-diff 5b3353bd`).
+- 5cde4a93: the figures against the reruns above; the compute-unit explanation against the 38/304 scratch runs and `gemmSplits`; the Qwen3.5 figures and the packed-off Qwen3.5 0.029 untouched.
+- The Llama 1B Q4_0 figures in the cell (0.069, 0.0035) were not rerun: there is no Llama Q4_0 fixture here (GpuFp16KvLlamaQ4 skips). The RoPE change applies to Llama 3.2's Q4_0 file too, so those two figures predate the merge.
+
+### What the CUDA no-regression check on mi355 must cover (head 5cde4a93 against upstream 21345d82)
+
+1. Default build path (Maven Central TornadoVM 8.2.0-jdk21, TORNADOVM_HOME unset): `./mvnw -B clean install` (expect 1056 run, 0 fail; per-test outcomes equal upstream 21345d82's 1041 plus the port's 15) and `./mvnw -B verify -Paccel-tests` (274 classes / 879 tests reach CUDA driver initialization; per-test outcomes against upstream 21345d82's).
+2. `-Dtornadovm.sdk` path with a `BACKEND=cuda` SDK: `./mvnw -B -Dtornadovm.sdk clean install` and `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk` (the `bsh-property` class path still the SDK jars; 274 classes reach the driver). `spring-ai/` is outside the root build; nothing of the port touches it.
+3. The emitted CUDA C for the kernels this merge changed, compiled with NVRTC for sm_80/compute_80/sm_90/compute_90 as on 2026-12-09: the three `TransformerBatchPrefillKernels` RoPE-and-cache kernels that now take `freqCisReal`/`freqCisImag` (byte-identical to upstream 21345d82's expected), plus the five kernels round 3 changed (diff against upstream as on 2026-12-09).
+4. Expectations to record for an NVIDIA GPU: `ConversationEncodingAccelTest` fails at upstream 21345d82 and at 5cde4a93 alike (host tokenization); `Gemma4Q4_0LongPrefixNllScreenAccelTest`'s pooled delta at both heads (it scores each tree's own README).
+
+### Questions for Jeff
+
+1. **The cell's Llama 1B Q4_0 HIP figures (0.069 packed, 0.0035 packed off) predate the RoPE-scaling merge and cannot be remeasured here (no Llama Q4_0 fixture on this host).** Recommendation: fetch `Llama-3.2-1B-Instruct-Q4_0.gguf` (bartowski, as round 2) into the next validation job, rerun GpuFp16KvLlamaQ4AccelTest at the defaults, and update the two figures in a docs commit only if they move; until then leave them, since Llama's single-token decode reads the same precomputed table it read before and only `rope_freqs.weight`'s factors changed.
+2. **`Gemma4Q4_0LongPrefixNllScreenAccelTest` now fails on a whole MI300X because its "prose" passage is the repository README, whose opening the merge changed.** With the pre-merge README, or upstream's own, the merged code passes, and it passes on a 38-CU partition. Recommendation: count it as a text-dependent screen (not a regression), record it with the other known failures, and change neither the shared test nor the README to make it pass; the architecture passage alone is already above the limit at every head, so the screen sits on its margin.
+3. **`ConversationEncodingAccelTest` is stale upstream since 59b5bd2d (fails identically at upstream's tip).** Recommendation: leave it as upstream has it and count it with the upstream test debt, like `theBatchedDeltaRuleScanIsSharedForThe128WideState`; the expectation fix is upstream's.
