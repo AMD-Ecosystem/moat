@@ -3555,10 +3555,10 @@ No CUDA-visible change: `migraphx_common.cpp` and `migraphx_common_test.cpp` are
 2. The test: that it reproduces the node pattern (stream with work before the constructor, legacy-default-stream wait, `hipFree`), the threadsafe death-test style and `alarm(60)`, the fail-before (3/3 signal 14 at 78e40fa + test) and pass-after (3/3), the `/tmp` directory a hanging child leaves, and whether its runtime (about 6 s) is acceptable in the binary's 600 s budget.
 3. The commit message against what ran (142/0/0/28, 33, 3 of 3, 10 of 10) and the Test Plan commands.
 4. The census rebuild (22 oids, byte-identical before and after) and the consumer evidence above.
-5. Whether `hip-async-handler-failure-hipfree-hang` can be closed against this commit (Jeff's ruling), since the round-1 pair and shuffled orders pass and the mechanism is the one found here.
+5. That the round-1 hang (`hip-async-handler-failure-hipfree-hang`, deferred and filed as rocm-systems#18141) no longer shows: the round-1 pair and two shuffled orders pass with 0 handler errors.
 
 ### Open for a person (nothing here decided by the porter)
 
-1. Deferral `hip-async-handler-failure-hipfree-hang` (unruled): the same ROCm bug as autoware_universe's `hip-legacy-stream-wait-node-hang`; record the rocm-systems issue URL on both once the investigation's draft is filed.
+1. Deferral `hip-async-handler-failure-hipfree-hang`: ruled `defer` by Jeff Daily (2026-12-10T23:21Z, "avoided by PR #14 fix round 3") and filed as https://github.com/ROCm/rocm-systems/issues/18141 by another session while this round ran; nothing for this round to change there.
 2. After review: wave64 and wave32 revalidation at 42af48a, the CUDA compile recheck, `fix-ready`, the fix review PR, and `upstream.py --merge-fix` with Jeff's reply on #14 (the PR is a parked draft).
 3. autoware_universe still owes its revalidation at 49f57b12 against this underlay; the consumer evidence above is porter evidence, not a validator record.
