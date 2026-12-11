@@ -8,7 +8,7 @@
   "ext_type": "python-torch",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T03:22:49Z",
-  "updated_at": "2026-12-11T00:08:27Z",
+  "updated_at": "2026-12-11T00:08:41Z",
   "head_sha": "257dfb86f7d0d20722243c53b80008da65277148",
   "depends_on": [],
   "waivers": {
@@ -142,5 +142,10 @@
     "head_sha": "257dfb86f7d0d20722243c53b80008da65277148",
     "content_sha256": "1d19c07141805bf7947c0c6504957a695bdfe3053ff9f7c75b98c0c63e59e2b3",
     "review_pr": "https://github.com/AMD-Ecosystem/wenet/pull/1"
-  }
+  },
+  "pr_url": "https://github.com/wenet-e2e/wenet/pull/2831",
+  "pr_number": 2831,
+  "pr_opened_at": "2026-12-11T00:08:41Z",
+  "pr_state": "open",
+  "published_sha": "257dfb86f7d0d20722243c53b80008da65277148"
 }
