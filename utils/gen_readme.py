@@ -179,6 +179,9 @@ def outcome_cell(p):
             where = (f"#{via['number']}" if via.get("number") is not None
                      else (via.get("commit") or "commit")[:9])
             return f"{glyph} [#{num}]({p['pr_url']}) via [{where}]({via['url']})"
+        split = (p.get("pr_split") or {}).get("prs")
+        if split and state == "merged":
+            return f"{glyph} [#{num}]({p['pr_url']}) + {len(split) - 1} more split PRs"
         return f"{glyph} [#{num}]({p['pr_url']})"
     disp = p.get("disposition")
     if disp == "license-blocked":
