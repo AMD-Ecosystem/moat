@@ -313,3 +313,4 @@
 {"kind":"phase","ts":"2026-12-10T23:52:09Z","phase":"compile","seconds":125.62,"exit":0,"cmd":"agent_space/build.sh"}
 {"kind":"phase","ts":"2026-12-11T00:03:24Z","phase":"compile","seconds":125.486,"exit":0,"cmd":"agent_space/build.sh"}
 {"kind":"phase","ts":"2026-12-11T00:35:09Z","phase":"test","seconds":1895.005,"exit":0,"cmd":"agent_space/runtree.sh /var/lib/jenkins/fleet/jobs/mi200-20261210-153745-port-g4p-ecp/moat/agent_space/res /var/lib/jenkins/fleet/jobs/mi200-20261210-153745-port-g4p-ecp/moat/agent_space/subset.txt"}
+{"kind":"phase","ts":"2026-12-11T02:17:32Z","phase":"test","seconds":5953.685,"exit":0,"cmd":"agent_space/runtree.sh /var/lib/jenkins/fleet/jobs/mi200-20261210-153745-port-g4p-ecp/moat/agent_space/res /var/lib/jenkins/fleet/jobs/mi200-20261210-153745-port-g4p-ecp/moat/agent_space/all.txt"}
