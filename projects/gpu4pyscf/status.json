@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-11T00:38:06Z",
+  "updated_at": "2026-12-11T00:49:23Z",
   "head_sha": "17117e33b7365f467d0d8f9bfd1666e7e1eccb45",
   "waivers": {
     "windows": {
@@ -19,7 +19,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 410435607,
-  "stage": "reviewing",
+  "stage": "review-passed",
   "platforms": {
     "linux-gfx942": {
       "blocked": false,
@@ -128,7 +128,7 @@
       "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
       "started_at": "2026-06-02T06:21:22Z",
       "completed_at": "2026-12-09T06:33:31Z",
-      "updated_at": "2026-12-11T00:38:06Z",
+      "updated_at": "2026-12-11T00:49:23Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -200,10 +200,10 @@
   },
   "porting_released": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-10T23:41:05Z",
-    "at": "2026-12-11T00:37:51Z"
+    "since": "2026-12-11T00:38:06Z",
+    "at": "2026-12-11T00:49:23Z"
   },
-  "reviewed_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+  "reviewed_sha": "17117e33b7365f467d0d8f9bfd1666e7e1eccb45",
   "pr_split": {
     "prs": [
       {
@@ -266,11 +266,7 @@
   "pr_state": "merged",
   "pr_merged_at": "2026-12-08T22:44:55Z",
   "published_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-11T00:38:06Z",
-    "holder": "17f855aed8fa"
-  },
+  "porting": null,
   "fork_branch": "hip-ecp-gshell",
   "fork_branch_ruling": {
     "branch": "hip-ecp-gshell",
