@@ -8,7 +8,7 @@
   "ext_type": "python-torch",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T03:22:49Z",
-  "updated_at": "2026-12-10T23:47:48Z",
+  "updated_at": "2026-12-11T00:05:53Z",
   "head_sha": "257dfb86f7d0d20722243c53b80008da65277148",
   "depends_on": [],
   "waivers": {
@@ -134,5 +134,6 @@
     "by": "jeffdaily",
     "at": "2026-12-10T23:02:30Z",
     "reason": "fresh branch from upstream main after #2829/#2817; ruled 2026-12-10"
-  }
+  },
+  "review_pr": "https://github.com/AMD-Ecosystem/wenet/pull/1"
 }
