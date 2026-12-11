@@ -2249,3 +2249,37 @@ Stage: `reviewing` (lock) from `ported`, then `review-passed`, which stamps revi
 | aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-manylinux_2_28_x86_64.whl | 28211194 | 50b1ee321d6d8d57c148529cc6f624a0e81401391e023de5890f09c8b6ddc5d9 |
 | aihwkit-1.2.0+rocm10.2.amd0-cp313-cp313-manylinux_2_28_x86_64.whl | 28211107 | 557e01a19bcdafbcda7744a821d1511d231704525aac79edb830a09fd43f1ad5 |
 | aihwkit-1.2.0+rocm10.2.amd0-cp314-cp314-manylinux_2_28_x86_64.whl | 28211513 | c245c43b3ada39fb479d6fc486ec981483d9cbf9d7ce17c08c85286216efade1 |
+
+## Validation 2026-12-10, Windows release wheels (validator, windows-gfx1151, laptop)
+
+Head `45603fd` (`release/1.2.0.amd0`; `show` gave head_sha = reviewed_sha), a fresh `git clone -b release/1.2.0.amd0` per Python under `D:/Develop/aih12w/v5/src<ver>` (rev-parse = 45603fd4ba6064b67ebf84ce39a817945633aecd). Host: Radeon 8060S (gfx1151), Windows 11, VS 2022 BuildTools vcvars64, python.org CPython 3.11 and 3.12. Verdict: the cp311 and cp312 wheels are done; **cp313 and cp314 are not built** (see Not done).
+
+### Recipe (`utils/timeit.sh aihwkit-1.2 compile`)
+
+One `.bat` per Python through `cmd //c`: PATH reset to `%SystemRoot%\system32;%SystemRoot%;%SystemRoot%\System32\Wbem`, `call vcvars64.bat`, a fresh `python -m venv`, then the README's installs (`pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1151]" "rocm[libraries,devel]"` gave torch 2.15.0+rocm10.2.0 and rocm 10.2.0; `pip install setuptools wheel "scikit-build>=0.18.1,<0.19" pybind11 cmake ninja mypy`), the two `for /f` lines for `ROCM` and `TORCH_CMAKE`, then `pip wheel -v --no-build-isolation --no-deps -w dist .` with `CMAKE_ARGS` holding the README's defines (`-DUSE_HIP=ON -DUSE_CUDA=OFF`, the three clang-cl compilers, `-DROCM_PATH`, `-DCMAKE_PREFIX_PATH`, `-DRPU_BLAS=OpenBLAS`, the OpenBLAS include and lib) and `-DCMAKE_HIP_ARCHITECTURES` set from `dist_amdgpu_targets` in the SDK's `share/therock/dist_info.json` (22: gfx1010 gfx1011 gfx1012 gfx1030 gfx1031 gfx1032 gfx1033 gfx1034 gfx1035 gfx1036 gfx1100 gfx1101 gfx1102 gfx1103 gfx1150 gfx1151 gfx1152 gfx1153 gfx1200 gfx1201 gfx908 gfx90a), `HIPFLAGS="--offload-compress --offload-jobs=2"`. No `-DRPU_TORCH_LIBOMP_DLL`, no mypy workaround. Host plumbing only: `PIP_CERT` pointed at a bundle exported from the Windows trust store (`D:/Develop/aih12w/v5/winstore.pem`, because `D:/cla-bundle.pem` no longer verifies stable.repo.amd.com), `TMP`/`TEMP` under `D:/Develop/aih12w/v5/tmp`. Scripts kept in `agent_space/val5/` (`build.bat`, `post.sh`, `train_check.py`).
+
+**`--offload-jobs=2` kept**: the first wheel (cp311) built and the scan is clean, so the earlier note that it crashes the device link on Windows is not borne out at this head. It did not make the build fast: cp311 took 15660 s (4.35 h, `CMAKE_BUILD_PARALLEL_LEVEL=16`) and cp312 16530 s (4.6 h, `CMAKE_BUILD_PARALLEL_LEVEL=32`; the higher job count changed nothing, each of the 37 .cu files took about 1.5 to 3 h by itself with the CPU mostly under 60 percent). The earlier estimate for a serial build was about 2 h per Python, so `--offload-jobs=2` may be slower than serial on this host; not measured here. Stdout of each build was ~85 MB of `-Wignored-attributes` warnings from the torch headers.
+
+### Wheels
+
+| Wheel | Bytes | sha256 |
+|---|---|---|
+| aihwkit-1.2.0+rocm10.2.amd0-cp311-cp311-win_amd64.whl | 35810185 | 6722d822a9fb2e57d74749fa1bfd3c6e701e2ac723dd646e7ce442a03d4bee29 |
+| aihwkit-1.2.0+rocm10.2.amd0-cp312-cp312-win_amd64.whl | 35809130 | b4ecb2354e25cfa311c9135afca7a2e79f7ed6f64bcf92c2241110fee6cc6c35 |
+
+Copies are release assets in `D:/Develop/release-assets/aihwkit-1.2/` (never delete).
+
+### Checks, per wheel (`utils/timeit.sh aihwkit-1.2 test`, `ulimit -c 0`, one GPU process at a time)
+
+- `py -3.14 -I agent_space/fochk/scan_offload.py` on the extracted `rpu_base.cp3XX-win_amd64.pyd`: 660 images, 22 targets (the list above), `RESULT OK 0`, both wheels.
+- METADATA: `Version: 1.2.0+rocm10.2.amd0`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2` (plus `torchvision`).
+- Fresh venv, README's two-step install (`torch[device-gfx1151]==2.15.0+rocm10.2.0` from the ROCm index, then the wheel with the ROCm index as extra index): `pip check` "No broken requirements found". From outside the tree (`python -I`, `tests/` copied from the clone, no `src/`): `aihwkit.__version__` = metadata version `1.2.0+rocm10.2.amd0`, `rpu_base.cuda.is_compiled()` True, 50-step `AnalogLinear(4,2)` + `AnalogSGD` GPU training loss 0.1113 -> 0.0827 (cp311) and 0.1013 -> 0.0825 (cp312), `TRAIN OK`.
+- GPU groups, each wheel: test_specific_tiles + test_simulator_tiles + test_bindings_tiles 577 passed / 60 skipped; test_torch_tiles + test_inference_tiles 406 / 55; test_layers_linear + test_layers_convolution 566 / 216; test_analog_ctx 179 / 29 with 127 subtests. Zero failures. Same counts as the 2026-12-09 source build and the Linux wheels. The test files were not changed and contain no repeat loops or large allocations.
+
+### Not done
+
+- cp313 and cp314 all-target wheels: not built. The task budget (8 h) ran out inside the cp312 build. `agent_space/val5/build.bat <313|314>` with `HF="--offload-compress --offload-jobs=2"` (or without `--offload-jobs`, which is worth timing against the 4.4 h) and `JOBS=16` and then `post.sh <313|314>` reproduce the rest; each is a 4 to 5 h build. `surface.json` keeps `wheel:cp313-win_amd64` and `wheel:cp314-win_amd64` owed.
+- CUDA no-regression gate: not run (Windows host, no nvcc; recorded by the Linux validators).
+
+## Lesson for moat-porting: PIP_CERT bundles go stale
+`D:/cla-bundle.pem` stopped verifying stable.repo.amd.com on 2026-12-10 (one of its two certificates expired 2026-08-22, and the server chain moved). Python's own default context still verified via the Windows store, so `ssl.enum_certificates('ROOT')` plus `('CA')` written to a PEM (95 certificates) and passed as `PIP_CERT` restores pip in a venv. Check `python -c "import ssl,urllib.request; ..."` against the index before blaming the build.

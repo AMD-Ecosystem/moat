@@ -316,6 +316,18 @@
     {
       "id": "wheel:cp314-linux_x86_64",
       "evidence": "built, installed in a fresh venv, 576/60 (+1 intermittent failure, 0 in ~30 reruns), 406/55, 566/216, 179/29 (sha256 506794af...)"
+    },
+    {
+      "id": "build_path:cmake-hip-windows",
+      "evidence": "Built on windows-gfx1151 at 45603fd from the README's Windows commands (fresh venv, VS 2022 vcvars64 prompt, no workaround); validated 2026-12-09 (8f7f08c) and again in the 2026-12-10 all-target wheel builds (notes.md \"Validation 2026-12-10, Windows release wheels\")"
+    },
+    {
+      "id": "wheel:cp311-win_amd64",
+      "evidence": "all-target Windows release wheel built at 45603fd on windows-gfx1151: 22 targets, scan_offload RESULT OK 0, 35810185 bytes sha256 6722d822a9fb2e57d74749fa1bfd3c6e701e2ac723dd646e7ce442a03d4bee29; clean-venv install, pip check clean, GPU set 577/60, 406/55, 566/216, 179/29 and AnalogLinear training on gfx1151 (notes.md \"Validation 2026-12-10, Windows release wheels\")"
+    },
+    {
+      "id": "wheel:cp312-win_amd64",
+      "evidence": "all-target Windows release wheel built at 45603fd on windows-gfx1151: 22 targets, scan_offload RESULT OK 0, 35809130 bytes sha256 b4ecb2354e25cfa311c9135afca7a2e79f7ed6f64bcf92c2241110fee6cc6c35; clean-venv install, pip check clean, GPU set 577/60, 406/55, 566/216, 179/29 and AnalogLinear training on gfx1151 (notes.md \"Validation 2026-12-10, Windows release wheels\")"
     }
   ],
   "scoped_out": [
@@ -354,24 +366,12 @@
   ],
   "owed": [
     {
-      "id": "build_path:cmake-hip-windows",
-      "reason": "Built on windows-gfx1151 2026-12-08 at 8869c2f (first Windows build of b3b6432); does NOT work as documented: cmake/dependencies_hip.cmake:62 looks for libomp140.x86_64.dll under the undefined TORCH_INSTALL_PREFIX (configure FATAL_ERROR), and src/aihwkit/simulator/CMakeLists.txt POST_BUILD 'python -m mypy.stubgen' fails with PyPI's compiled mypy. Owed until both are fixed and the documented command builds unaided (notes.md Validation 2026-12-08, windows-gfx1151)"
-    },
-    {
-      "id": "wheel:cp311-win_amd64",
-      "reason": "gfx1151-only wheel built and GPU-tested on windows-gfx1151 2026-12-08 (with the two build workarounds in notes.md); the all-target release wheel (ROCm 10.2's 22 Windows targets) is not built: --offload-jobs crashes clang's device link on Windows and a serial all-target build is about 2 h per Python"
-    },
-    {
-      "id": "wheel:cp312-win_amd64",
-      "reason": "gfx1151-only wheel built and GPU-tested on windows-gfx1151 2026-12-08 (with the two build workarounds in notes.md); the all-target release wheel (ROCm 10.2's 22 Windows targets) is not built: --offload-jobs crashes clang's device link on Windows and a serial all-target build is about 2 h per Python"
-    },
-    {
       "id": "wheel:cp313-win_amd64",
-      "reason": "gfx1151-only wheel built and GPU-tested on windows-gfx1151 2026-12-08 (with the two build workarounds in notes.md); the all-target release wheel (ROCm 10.2's 22 Windows targets) is not built: --offload-jobs crashes clang's device link on Windows and a serial all-target build is about 2 h per Python"
+      "reason": "all-target release wheel not yet built: on windows-gfx1151 the cp311 and cp312 all-target builds took 4.4 h and 4.6 h each (--offload-jobs=2 built and scanned clean, so the earlier note that it crashes the device link is not borne out); cp313 and cp314 remain (notes.md \"Validation 2026-12-10, Windows release wheels\")"
     },
     {
       "id": "wheel:cp314-win_amd64",
-      "reason": "gfx1151-only wheel built and GPU-tested on windows-gfx1151 2026-12-08 (with the two build workarounds in notes.md); the all-target release wheel (ROCm 10.2's 22 Windows targets) is not built: --offload-jobs crashes clang's device link on Windows and a serial all-target build is about 2 h per Python"
+      "reason": "all-target release wheel not yet built: on windows-gfx1151 the cp311 and cp312 all-target builds took 4.4 h and 4.6 h each (--offload-jobs=2 built and scanned clean, so the earlier note that it crashes the device link is not borne out); cp313 and cp314 remain (notes.md \"Validation 2026-12-10, Windows release wheels\")"
     }
   ],
   "removed_from_floor": []

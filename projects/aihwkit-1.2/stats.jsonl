@@ -161,3 +161,13 @@
 {"kind":"phase","ts":"2026-12-10T00:33:49Z","phase":"compile","seconds":14.34,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 --offload-jobs=2"}
 {"kind":"phase","ts":"2026-12-10T00:37:22Z","phase":"compile","seconds":15.286,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 --offload-jobs=2"}
 {"kind":"phase","ts":"2026-12-10T00:41:58Z","phase":"compile","seconds":113.282,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 --offload-jobs=2"}
+{"kind":"phase","ts":"2026-12-10T02:24:00Z","phase":"compile","seconds":6044.657,"exit":127,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311"}
+{"kind":"session","ts":"2026-12-10T18:43:40Z","epoch":1796928220.153273,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-10T18:44:26Z","phase":"compile","seconds":15.543,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 \"--offload-compress --offload-jobs=2\""}
+{"kind":"phase","ts":"2026-12-10T18:45:59Z","phase":"compile","seconds":68.222,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 \"--offload-compress --offload-jobs=2\""}
+{"kind":"phase","ts":"2026-12-10T18:46:27Z","phase":"compile","seconds":6.875,"exit":1,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311 \"--offload-compress --offload-jobs=2\""}
+{"kind":"phase","ts":"2026-12-10T23:09:39Z","phase":"compile","seconds":15659.849,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 311"}
+{"kind":"phase","ts":"2026-12-10T23:14:06Z","phase":"test","seconds":193.514,"exit":0,"cmd":"bash D:/Develop/aih12w/v5/post.sh 311"}
+{"kind":"phase","ts":"2026-12-11T03:49:58Z","phase":"compile","seconds":16530.398,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\v5\\build.bat 312"}
+{"kind":"phase","ts":"2026-12-11T03:54:36Z","phase":"test","seconds":244.265,"exit":0,"cmd":"bash D:/Develop/aih12w/v5/post.sh 312"}
+{"kind":"session","ts":"2026-12-11T03:56:11Z","epoch":1796961371.938205,"event":"end","platform":"windows-gfx1151"}
