@@ -2283,3 +2283,7 @@ Copies are release assets in `D:/Develop/release-assets/aihwkit-1.2/` (never del
 
 ## Lesson for moat-porting: PIP_CERT bundles go stale
 `D:/cla-bundle.pem` stopped verifying stable.repo.amd.com on 2026-12-10 (one of its two certificates expired 2026-08-22, and the server chain moved). Python's own default context still verified via the Windows store, so `ssl.enum_certificates('ROOT')` plus `('CA')` written to a PEM (95 certificates) and passed as `PIP_CERT` restores pip in a venv. Check `python -c "import ssl,urllib.request; ..."` against the index before blaming the build.
+
+## Tracking the clang-cl /Fo compiler fix (2026-12-10, primary)
+
+jeff ruled 2026-12-10: no separate ROCm issue for the clang-cl `/Fo` multi-target defect behind commit 14405f4, because ROCm/TheRock#10527 already tracks it (same root cause in `Driver::GetNamedOutputPath`, found through TheRock's Windows PyTorch nightly; the LLVM fix is llvm/llvm-project PR 215663, open; PyTorch's workaround draft is pytorch/pytorch PR 208441). jeff added this line's data there (TheRock#10527, comment of 2026-12-10). Remove the `CMAKE_HIP_COMPILE_OBJECT` rewrite in `cmake/dependencies_hip.cmake` once the ROCm compiler a release line builds with carries that LLVM fix; check with the two-target reproducer in "Porting round 9".
