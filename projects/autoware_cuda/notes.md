@@ -3530,6 +3530,7 @@ The earlier census directories are gone from this host, so it was rebuilt (`w/ce
   - 78e40fa library: **3 of 3 runs hung** (no output, 53 / 2 / 53 handler errors), as recorded by the investigation.
   - Fixed underlay (42af48a): **10 of 10 runs published 2 of 2 outputs, 0 handler errors.** Every one of the 20 outputs holds the same 5 boxes, CAR 0.764 (-12.00, 2.05), CAR 0.699 (10.13, 3.42), CAR 0.446 (16.14, -4.98), CAR 0.389 (5.99, -12.05), TRUCK 0.357 (-8.15, -5.97), the reference-matched boxes of the val3 record; largest field difference between outputs 4.8e-6. The fixed runs loaded the fp32 programs the before-runs compiled (same MIGraphX).
 - **pointpainting** (`exp_pp.sh`, shipped thresholds, fp32, 2 messages): 5 of 5 runs published 2 of 2 outputs, 0 handler errors, every output TRUCK 0.490 at (-8.148, -5.912), the val3 record. transfusion was not rerun here (the investigation's v1 overlay, the same change, answered 4 of 4).
+- Not run this round: the cuda_blackboard de6abeb header-layout matrix (`cm/`; its harness left the host with the earlier jobs). It exercises only autoware_cuda_utils, whose sources this commit does not touch.
 
 ### Gates and text
 
