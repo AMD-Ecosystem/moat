@@ -579,6 +579,10 @@
     {
       "id": "test:tile-shared-memory-messages",
       "evidence": "test_tile_shared_memory.py 79 run OK (2 skips, 64 KiB) on linux-gfx942 at 58b71c06; the four 64 KiB skips re-derived against 1.17's messages (notes: Porting session 2, A.7)"
+    },
+    {
+      "id": "test:test_package",
+      "evidence": "plan Q7 (1.16 ruling (b) repeated): upstream's tools/llvm Conan recipe (untouched by the port: git diff release-1.17 07ebc0ac -- tools/llvm empty) built LLVM 22.1.8 with conan 2.30.0, gcc 14.2, cmake 3.31.6 on linux-gfx1201 at 07ebc0ac, package 508d0e6b4753524244d586381a59c6350ffd9c86 created, test_package ran 'clang clang version 22.1.8: JIT add(2, 3) == 5' (notes: Porting session 5, Q7)"
     }
   ],
   "scoped_out": [
@@ -662,10 +666,6 @@
     },
     {
       "id": "test:source_include_test",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:test_package",
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {

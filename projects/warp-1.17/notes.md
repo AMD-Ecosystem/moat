@@ -23,6 +23,8 @@ Added by porting session 2 (2026-12-10): two once-seen suite-load failures on gf
 
 Added by porting session 4 (2026-12-10): add the `usd-core` package to the test environment, or `test_mesh_query_aabb.py`, `test_mesh_query_point.py` and `test_mesh_query_ray.py` skip 27 tests ("Requires usd-core"). From `4c51188a`, hipRTC compiles every kernel with `-mllvm -enable-dfa-jump-thread=false` (session 4, finding 2), so per-thread BVH and mesh query timings are a few percent slower than at earlier heads by design.
 
+Added by porting session 5 (2026-12-11): the linux-gfx1201 host's two pinned cards are now 16 GiB Radeon RX 9070 XTs, not 32 GiB R9700s; run the full suite there with `--maxjobs 4`, because at 6 the workers run the card out of device memory (session 5, finding 1).
+
 ## Intake screen and planning (2026-12-10, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.17 fork` (duplicate effort: the previous line `release/1.16.1.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.17` on the fork clone: the same 4 licence-notice files as 1.14-1.16 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.17` installed the fork guard.
@@ -664,3 +666,142 @@ Pass-on control, so the option's need on wave32 is measured: a scratch copy of t
 
 ### Surface
 No entry moved here (this is a check, not a porter round). The gfx1100 evidence above covers wave32 for `feature:tile-composite-row`, `feature:bvh-mesh-hashgrid`, `feature:device-textures` (hardware sampling on an RDNA3 device, including the interop tests), `runtime:device-compile-predicate` and the tile, texture and geometry test entries; gfx90a hardware 1D/2D texture sampling is still owed.
+
+## Porting session 5 (2026-12-10/11, linux-gfx1201, porter): DFA comment, Phase 4 on wave32
+
+Requested by jeff Daily: (1) a follow-up commit that expands the comment where `wp_hip_compile_program` disables DFA jump threading, as his ruling of 2026-12-10 describes; (2) Phase 4 of `plan.md` on gfx1201: full suite, two-GPU session, tile tests in release and debug mode, the 64 KiB runs, GL interop under GLX, and the Q7 `tools/llvm` `test_package` run. Lock taken with `set-state warp-1.17 linux-gfx1201 porting` (no earlier holder: session 4 had released it). Dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept. Every GPU run under `ulimit -c 0`, `timeout -k 60` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <timeout> <devices> <python args>`, under `utils/timeit.sh warp-1.17 test`), with a watchdog (`agent_space/watchdog.py`: 600 s without log growth, then py-spy stacks and SIGTERM to the tree; it never fired). A trivial HIP kernel probe (`agent_space/probe/probe`, malloc, memset, fill, sync, compare) passed on both cards before the first run, between rounds and at the end.
+
+**Verdict.** The comment commit is pushed (`07ebc0ac`). Phase 4 passes on gfx1201 at `07ebc0ac`: full suite OK on both cards at `--maxjobs 4`, tile tests OK in release and debug mode, two-GPU session 4083 tests with 0 failures, GL buffer interop under GLX zero-copy and identical to the copy fallback, and Q7 `test_package` passes. Two findings, neither a port defect: this host's cards are 16 GiB, and at the documented `--maxjobs 6` the suite runs out of device memory (finding 1; validators here should use `--maxjobs 4`), and a ROCm runtime double free after a `hipMallocAsync` out-of-memory (finding 2, registered as a deferral).
+
+### Host
+The two pinned cards are **AMD Radeon RX 9070 XT** (gfx1201, wave32, **16 GiB**, 64 KiB shared memory per block, image support), not the 32 GiB Radeon AI PRO R9700s the warp-1.16 gfx1201 checks recorded, although the PCI addresses match (HIP index 0 = `e3:00.0` = amd-smi GPU 1; HIP index 1 = `c3:00.0` = amd-smi GPU 0; `hipDeviceGetPCIBusId` confirms it). 24-core Threadripper PRO 7965WX (48 threads), so `MAX_JOBS=24`. The banner says `CUDA peer access: Not supported` between the two; `amd-smi process` was empty on both before every run.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1201]==10.2.0" usd-core py-spy pyglet==2.1.19 ruff==0.15.20 clang-format==22.1.5`, `rocm-sdk init`; `python -m rocm_sdk version` 10.2.0. Later `conan==2.30.0`.
+- git-lfs is not installed in this image: `git-lfs-linux-amd64-v3.4.1.tar.gz` from the git-lfs GitHub release unpacked in `agent_space/tools` and put on PATH for every git command in the fork clone (the clone's LFS filter needs it even to commit).
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.17.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.17/src`, local `release-1.17`, `release-1.16`, `release/1.16.1.amd0`; `git lfs install --local --skip-repo`, `git lfs pull`, `git lfs fsck` OK; LFS `pre-push` moved to `.git/hooks/pre-push.lfs-original`; `protect-fork warp-1.17`.
+- Build (`agent_space/build.sh` under `utils/timeit.sh warp-1.17 compile`, 54 s): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1201 -j 24 --no-rocm-rpath` -> "Warp build succeeded", 40 warning lines (the known `hipError_t` `nodiscard` set). Banner `Warp 1.17.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / `"cuda:0" : "AMD Radeon RX 9070 XT" (16 GiB, gfx1201, mempool enabled)`; device arch 120.
+
+### Commit (pushed to `release/1.17.0.amd0`, `4c51188a..07ebc0ac`)
+| sha | title |
+|---|---|
+| `07ebc0ac` | [ROCm] Explain why hipRTC compiles without DFA jump threading |
+
+Comment only, per jeff's ruling: the pass threads a loop around a switch on a value that is constant per kernel and drops results; found by `test_bvh_query_runtime_kind` (correct at -O0/-O1, `-opt-bisect-limit` names the pass), seen on gfx942 and gfx1100; off for every kernel because it also rewrites user kernels and every BVH/mesh traversal loop, where a miscompile is silent; cost 2 to 10 percent on per-thread BVH/mesh queries, tiled queries unchanged; re-enable once a ROCm compiler release fixes the pass, checked with that test. Seven comment lines within the 120-column limit, `clang-format --dry-run` clean. Validated before the push by the gfx1201 build and `-p test_bvh.py` (33 tests, OK). `jargon.py --port warp-1.17`: clean; `prose.py` on the body: clean; signed off as the branch's other commits; integrity clean. `advance-head warp-1.17 07ebc0ac...`.
+
+**Native and build files touched (for the coordinator's nvcc check at `07ebc0ac`):** `warp/native/warp.cu` only, the comment above the two `-mllvm`/`-enable-dfa-jump-thread=false` pushes in `wp_hip_compile_program` (inside `WP_ENABLE_HIP`; 2 comment lines become 7). No code change; on CUDA only `__LINE__` values after that point in `warp.cu` move (+5). No build file changed.
+
+### Phase 4 results (head `07ebc0ac`, source build, `-m warp.tests -s autodetect ...`)
+| run | card | result |
+|---|---|---|
+| `-p "test_tile*.py" --maxjobs 6` | HIP 1 (`c3`) | Ran 798 tests in 173.1 s, **OK (skipped=13)**, 0 error lines |
+| `--warp-debug -p "test_tile*.py" --maxjobs 6` | HIP 1 | Ran 798 tests in 269.6 s, **OK (skipped=13)**, 0 error lines |
+| full suite `--maxjobs 4` (cache on, the default) | HIP 0 (`e3`) | Ran 8744 tests in 1065.8 s, **OK (skipped=140)**, 13 error lines |
+| full suite `--maxjobs 4` (cache on) | HIP 1 | Ran 8744 tests in 1028.1 s, **OK (skipped=141)**, 13 error lines |
+| full suite `--maxjobs 6` (cache on) | HIP 1 | Ran 8744 tests in 543.6 s, **OK (skipped=140)**, 13 error lines |
+| full suite `--maxjobs 6`, four more rounds | both | each hit device out-of-memory: finding 1 |
+
+- Tile skips (both modes, both cards): 8 + 1 MathDx and the 4 cases of the 64 KiB budget (66688 x2, 66816, 67584 bytes needed), the set gfx942 and gfx1100 keep (session 2, A.7). `test_tile_composite_row.py`, `test_tile_low_precision_stack.py` and `test_tile_shared_memory.py` pass in both modes. These are the 64 KiB runs on wave32: gfx1201 has 64 KiB per block.
+- Error lines in each passing full suite, all from tests that expect them: 7 x 906 (capture-dependency tests), 3 x 719 and 2 x `1: invalid argument` (`wp_cuda_launch_kernel`, the expected-failure launch tests), 1 x `2: out of memory` (`alloc_cache_alloc`, `TestHipAllocCache.test_oom_failure`). The same 13 as gfx950 and gfx1100 at `4c51188a`.
+- Skips (junit, `--maxjobs 4` on HIP 0) are gfx1100's set at `4c51188a` apart from free memory: 27 "No suitable devices", 21 + 5 + 2 + 2 + 1 + 1 conditional-node and pause/resume, 10 JAX too old, 8 + 1 MathDx, 7 + 3 one-GPU, the peer/mempool-access variants, 5 Matplotlib, 4 shared-memory budget, 3 warp-clang ASan, 4 "Insufficient free memory" (`test_copy_large_stride`; 5 on HIP 1, the one-skip difference between the cards, and absent on gfx1100's 48 GiB card). Neither gfx942 intermittent appeared (radix sort partial bit range, #16355 pool-off async copy), and session 2's zero-step timeout did not recur. `test_bvh_query_runtime_kind_{cpu,cuda_0}`, `test_mesh_query_runtime_kind_*`, `test_array_runtime_zero_step_*` and the four struct tile sort/reduce cases pass.
+- Texture: gfx1201 has image support, so the hardware sampler runs; the 27 "No suitable devices" skips are the gfx1100 set (the software-sampler-only and interop-requires-no-hardware cases).
+
+### Two-GPU session (both cards visible, `HIP_VISIBLE_DEVICES=0,1`, one file at a time, `--maxjobs 6`)
+Banner `"cuda:0"` and `"cuda:1"` : `"AMD Radeon RX 9070 XT" (16 GiB, gfx1201, mempool enabled)`, `CUDA peer access: Not supported`. No `check_p2p()` override: without peer access the generated p2p cases do not apply.
+
+| file | result | `cuda_1` |
+|---|---|---|
+| test_peer | Ran 5, OK (skipped=1) | 1 pass |
+| test_mempool | Ran 12, OK (skipped=1) | 3 pass |
+| test_multigpu | Ran 5, OK (skipped=2) | (multi-device) |
+| test_streams | Ran 56, OK (skipped=4) | 24 pass, 1 skip |
+| test_graph | Ran 78, OK (skipped=13) | 26 pass, 6 skip |
+| test_ipc | Ran 8, OK | 4 pass |
+| test_sparse | Ran 97, OK (skipped=1) | 34 pass, 1 skip |
+| test_async | Ran 3533, OK (152.3 s) | (cross-device cases) |
+| test_hip_alloc_cache | Ran 24, OK (skipped=3) | 10 pass, 1 skip |
+| test_unified_memory | Ran 54, OK (skipped=13) | 16 pass, 3 skip |
+| test_array_fill_capture | Ran 8, OK | 4 pass |
+| test_capture_mode | Ran 6, OK | 3 pass |
+| test_utils (1.17's capturable sorts) | Ran 138, OK (skipped=6) | 41 pass, 3 skip |
+| test_kernel_attributes | Ran 39, OK (skipped=2) | 17 pass, 1 skip |
+| test_devices | Ran 20, OK | 6 pass |
+
+4083 tests, 0 failures. Error lines: 14 x 906, 2 x `2: out of memory` (`test_oom_failure` per device), 1 x 900 (`test_synchronize_during_capture_cuda_1`, which passes), the set of warp-1.16's gfx1201 two-GPU session. The skips are the capability gates of a pair without peer or mempool access (as in 1.16), the HIP stream-priority and pinned-copy graph skips, conditional nodes, and the opt-in cache OOM fill. Not run: the debug-mode two-GPU session (deferred `hip-debug-module-load-hang-multi-gpu`).
+
+### GL interop under GLX (plan Phase 4, gfx1201 row)
+The warp-1.14/1.16 recipe, rebuilt because the older job directories are gone and this image has no apt lists: `weston` 13.0.0, `xwayland` 23.2.6 and their missing libraries resolved from the noble, noble-updates and noble-security `Packages.xz` indexes (`agent_space/resolve.py`, which skips what `dpkg -l` has), 141 `.deb` files fetched from `archive.ubuntu.com` (`libegl-mesa0` at the image's Mesa 25.2.8-0ubuntu0.24.04.4 from Launchpad, since the archive now carries .5), each `dpkg -x` into `agent_space/gl/root`; nothing went into the image's paths. Three differences from 1.16's container: (a) the Wayland socket path under the job directory is over 108 bytes, so `XDG_RUNTIME_DIR=/tmp/w117xdg`; (b) the image now has no libEGL, so Weston and the EGL comparison runs use the unpacked one (`LD_LIBRARY_PATH` plus `__EGL_VENDOR_LIBRARY_FILENAMES=<root>/usr/share/glvnd/egl_vendor.d/50_mesa.json`); GLX clients use the image's own libGL; (c) the image has no `/usr/bin/xkbcomp` or `/usr/share/X11/xkb`, which Xwayland hard-codes ("XKB: Failed to compile keymap"), and user namespaces are refused, so `weston.ini` launches a wrapper that adds `-xkbdir <root>/usr/share/X11/xkb` and preloads a 20-line `execl` shim (`agent_space/gl/shim/xkbshim.c`) that rewrites `/usr/bin/xkbcomp` to the unpacked one. Weston: `Using rendering device: /dev/dri/renderD128`, `GL renderer: AMD Radeon RX 9070 XT (radeonsi, gfx1201, LLVM 20.1.2, DRM 3.63, 6.11.0-21-generic)`, `xserver listening on display :0`. Clients: `HIP_VISIBLE_DEVICES=1 DISPLAY=:0 DRI_PRIME=pci-0000_c3_00_0`, source build at `07ebc0ac`, scripts `gl_buffer.py`, `render.py`, `mesa_interop_info.py` from warp-1.14's notes, unchanged (`agent_space/gl/gl_runs.sh`). `mesa_interop_info.py glx`: `ret 0 pci 0000:c3:00.0 vendor 1002 device 7550`, the HIP device; EGL device 1 is also `c3:00.0`.
+
+| run | result |
+|---|---|
+| `gl_buffer.py glx interop` (`fallback_to_copy=False`) | `NONE: resource True`, mapped 65536 bytes, kernel read 0 / GL read-back 0 mismatches; READ_ONLY 0 / GL buffer changed 0; WRITE_DISCARD 0; REMAP x3 0; **RESULT PASS**, no warning, no `Warp CUDA error` |
+| `gl_buffer.py glx fallback` | interop path registers, **RESULT PASS** |
+| `gl_buffer.py 1 fallback` (headless EGL, same GPU) | `resource False`, one copy-fallback `UserWarning`, 4 x `Warp CUDA error 1: invalid argument (wp_cuda_graphics_register_gl_buffer, warp.cu:6585)`, all cases 0 mismatches, **RESULT PASS** (HIP has no EGL interop, as before) |
+| `render.py glx` (OpenGLRenderer, hidden `XlibWindow`, `get_pixels` into `cuda:0`, 3 frames) | `register_gl_buffer: {'registered': 8, 'failed': 0}`, frame means 0.7862 / 0.7833 / 0.7839 |
+| `render.py 1` (headless EGL) | `{'registered': 0, 'failed': 8}` (copy fallback), same frame means |
+
+The GLX and EGL frame-2 images are identical (`np.array_equal`, max abs diff 0) and not blank (73,618 of 76,800 pixels differ from the corner pixel); the frame means and the non-background count equal warp-1.16's gfx1201 records on the same scene. So zero-copy GL buffer interop under GLX holds at `07ebc0ac` on gfx1201. GL texture interop stays unsupported (1.14 ruling).
+
+### Q7: LLVM SDK `test_package` (`tools/llvm`)
+`git diff release-1.17 07ebc0ac -- tools/llvm .github/workflows/build-llvm-sdk.yml` is empty: the port does not touch the recipe. Run once at `07ebc0ac` on this host (no GPU work beside it), following `tools/llvm/README.md` "Building locally", as warp-1.16's gfx1100 check did (`agent_space/llvm_test_package.sh` under `utils/timeit.sh warp-1.17 compile`):
+```bash
+pip install conan==2.30.0            # into $FLEET_VENV; cmake 3.31.6 and ninja 1.13.0 already on PATH
+export CONAN_HOME=<job>/agent_space/conan-home CC=<gcc-14> CXX=<g++-14>
+conan profile detect --force
+conan create tools/llvm --version 22.1.8 \
+  -pr:h tools/llvm/profiles/linux-x86_64 -pr:b default \
+  -c tools.build:jobs=24 \
+  -c 'tools.build:compiler_executables={"c":"<gcc-14>","cpp":"<g++-14>"}'
+```
+- The `linux-x86_64` profile pins `compiler.version=14` and this image has only gcc 13.3, so, as in 1.16, gcc 14 was used to match the recipe's pin: Ubuntu's `gcc-14`/`g++-14` 14.2.0-4ubuntu2~24.04.1 and their 6 dependent packages fetched from `archive.ubuntu.com` and unpacked into `agent_space/gcc14/root` (the relocated driver finds its own `cc1plus`, headers and libraries; a test program compiled and ran). Upstream's bit-exact path (the pinned manylinux_2_28 container) needs Docker, which this container lacks.
+- Result: **pass.** Source `llvm-project-22.1.8.src.tar.xz` from the GitHub release (checksum checked by the recipe); 3716 ninja steps; `Package '508d0e6b4753524244d586381a59c6350ffd9c86' created` (revision `a38d2c1a10feef3aa6809a6b5864a137`; gcc 14, libstdc++, cppstd 17, Release, x86_64), the same package id as warp-1.16's run. Conan built `tools/llvm/test_package` and ran it: **`clang clang version 22.1.8: JIT add(2, 3) == 5`**. Wall time 386 s for the whole run. The run left `tools/llvm/test_package/build/` and `CMakeUserPresets.json` untracked in the fork clone; removed, and the tree is clean.
+
+### Finding 1: the documented `--maxjobs 6` runs this host's 16 GiB cards out of device memory
+Four of five full suites at `--maxjobs 6` hit a device out-of-memory in a test that does not expect one; at `--maxjobs 4` both cards passed:
+- HIP 0, cache on: `Warp CUDA error 2: out of memory (wp_alloc_device_async)` in `test_array_from_data_cuda_0` (a 12-element array) 4.5 minutes in, then the runner's process pool broke ("process pool broken ... 28/230 suites completed"), so 5878 tests were reported as errors. Run without `PYTHONFAULTHANDLER`, so which worker died is not known.
+- HIP 0, cache on, repeated: Ran 8744, 1 error, `test_cuda_graph_alloc_transient_stream_cuda_0`, `Graph launch error: Warp CUDA error 2: out of memory (wp_cuda_graph_launch)`.
+- HIP 1, cache on, repeated: `out of memory (wp_cuda_graph_launch)` in `test_nanogrid_rebuild_capture_cuda_0`, one in `wp_cuda_stream_synchronize`, then one worker reported `Warp CUDA error 700: an illegal memory access` for every later test (1067 such lines; 468 x 201 from `wp_cuda_context_pop_current`), and the run ended with rc 130.
+- HIP 0, `WARP_ENABLE_HIP_ALLOC_CACHE=0`: Ran 8744, 2 failures: `example_diffray` (its child process ran out of memory allocating 89 MB, then aborted at exit; finding 2) and `test_disable_hashing_cpu` (below).
+- Device memory sampled with `amd-smi metric -m` (5 s, then 1 s): with the cache on, `USED_VRAM` reaches 15.5-16.3 GB of 16.3 GB at `--maxjobs 6` and also at `--maxjobs 4`; with the cache off the 5 s samples peaked at 7.7 GB, but that run still had one OOM between samples. The HIP allocation cache keeps each process's freed blocks up to the device's total memory (its documented default threshold), while upstream leaves the CUDA pool's release threshold at 0, so each worker holds more memory between tests than on CUDA. That raises the pressure, but the cache-off OOM shows that six workers' own peaks on 16 GiB are enough. Warp's suite was last run here on 32 GiB R9700s (1.16) and elsewhere on 48 GiB or larger cards.
+- **For validators:** on this host's 16 GiB RX 9070 XT cards, run the full suite with `--maxjobs 4`. Not a port defect.
+- **For jeff (no decision needed now):** the cache's default threshold (the device's total memory) suits one process per GPU; several Warp processes on one small GPU can starve each other in a way they would not on CUDA. A lower default threshold would change the documented behavior and its performance rationale, so it is noted, not changed.
+- `test_disable_hashing_cpu` (cache-off run): `res` came back 2s instead of 0s. The test rewrites the shared source file `warp/tests/aot/aux_test_hash_reload.py` and a shared cache directory, so its CPU and `cuda_0` cases racing in two workers explains it; `-p test_module_aot.py` passed alone twice (29 tests, OK, skipped=3). An upstream test race under parallel load.
+
+### Finding 2: ROCm double free at exit after a `hipMallocAsync` out-of-memory (deferral `hip-freeasync-after-mallocasync-oom-double-free`)
+Reproduced alone on HIP 0. `agent_space/probes/oom_loop2.py <grad> <release>` allocates 89 MB arrays until one fails and exits: with `WARP_ENABLE_HIP_ALLOC_CACHE=0`, every variant (with or without `requires_grad`, with or without freeing everything first) segfaults at exit (rc 139); with the cache on (`hipMalloc` path) it exits 0. Without Warp, `mallocasync_oom.hip` (below; SDK `hipcc --offload-arch=gfx1201 -O2`) shows the same: `hipMallocAsync` 89 MB blocks on a stream until `hipErrorOutOfMemory` (at block 182), `hipFreeAsync` the 182 blocks, synchronize, return from `main` -> **`free(): double free detected in tcache 2`**, abort (rc 134). The control with the same 182 blocks and no failed allocation exits 0, as do 100 and 181. So it is a HIP runtime defect after a failed pool allocation, not the port. Warp's default (cache on) avoids it; with the cache off, any caught device OOM ends the process with a crash at exit. Registered for jeff with `deferred.py add rocm-bug-report --component clr` (unruled); no issue drafted yet.
+```cpp
+// hipMallocAsync 89 MB blocks on a stream until it fails, optionally free them, then exit.
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+int main(int argc, char** argv) {
+  int release = argc > 1 ? atoi(argv[1]) : 0;
+  hipStream_t s; (void)hipStreamCreate(&s);
+  std::vector<void*> v;
+  for (int i = 0; i < 1000; ++i) {
+    void* p = nullptr;
+    hipError_t e = hipMallocAsync(&p, 89456640, s);
+    if (e != hipSuccess) { printf("failed at %d: %s\n", i, hipGetErrorName(e)); (void)hipGetLastError(); break; }
+    v.push_back(p);
+  }
+  (void)hipStreamSynchronize(s);
+  if (release) { for (void* p : v) (void)hipFreeAsync(p, s); (void)hipStreamSynchronize(s); printf("released\n"); }
+  printf("exiting\n"); fflush(stdout);
+  return 0;
+}
+```
+Run as `HIP_VISIBLE_DEVICES=0 ./mallocasync_oom 1` on an idle 16 GiB card (the block count depends on free memory).
+
+### Surface
+Moved `test:test_package` from `owed` to `covered` (Q7 above). Everything else stays owed: the gfx1201 evidence above adds wave32 runs for the tile, texture (hardware sampler), geometry, graph-capture, mempool, streams, IPC, sparse, sort and GL interop entries, and the Windows phase and the gate validations are still to come.
+
+### Processes and leftovers
+Stopped only my own processes, by PID: Weston and its three children (Xwayland, `weston-keyboard`, `weston-desktop-shell`), and my VRAM sampler loops. One of my early commands, `pkill -f 'full1.vram'`, matched its own shell and the wrapper subshell that writes the run's rc file, so that suite's rc file was not written (the run itself finished, `== full1 end ... rc=0` in its log). Nothing else was touched. At the end, both cards pass the probe and `amd-smi process` is empty on both. Logs, junit XMLs and scripts stay in `agent_space/` (container-local).
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 4 is done on gfx1201 at `07ebc0ac`. Next:
+- the nvcc build and `cuda_pp.sh` at `07ebc0ac` on the mi355 host (`warp.cu` comment only, so expected to be `__LINE__` shifts only);
+- Phase 4 on gfx1100 at `07ebc0ac` (full suite from the wheel, two-GPU session; Q7 is now done here);
+- jeff: deferral `hip-freeasync-after-mallocasync-oom-double-free` (report or not), and the note on the cache threshold in finding 1;
+- Phase 5 on Windows gfx1151, last.

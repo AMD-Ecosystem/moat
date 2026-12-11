@@ -13,6 +13,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-10T21:42:14Z",
       "decided": null
+    },
+    {
+      "id": "hip-freeasync-after-mallocasync-oom-double-free",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17), RX 9070 XT gfx1201 16 GiB: after hipMallocAsync on a stream returns hipErrorOutOfMemory, hipFreeAsync of the blocks that did succeed followed by process exit aborts with glibc 'free(): double free detected in tcache 2' (rc 134). Without the OOM (the same 182 blocks, one fewer than the failing count) the frees and exit are clean. In Warp with the HIP allocation cache off, any caught device OOM then segfaults or aborts at exit (example_diffray in a suite run at --maxjobs 6); the cache path (hipMalloc) is not affected. Reproducer mallocasync_oom.hip in warp-1.17 notes (Porting session 5).",
+      "refs": [
+        "projects/warp-1.17/notes.md (Porting session 5, Finding 2)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-11T00:38:49Z",
+      "decided": null
     }
   ]
 }
