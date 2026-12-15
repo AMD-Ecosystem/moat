@@ -3705,3 +3705,88 @@ The comparisons are `w/scripts/collect.sh <commit>` (unchanged), then `w/scripts
 - **TrtCommon consumer** (`trtcons.cpp`, the same command as before): builds with 0 warnings at both and, with no model (nothing reaches a GPU), prints `sizeof(TrtCommon)=216 sizeof(TrtConvCalib)=232` at both.
 
 Not checked: run time on an NVIDIA GPU (`cuda-not-validated`), the lint tests and `colcon test` of the CUDA builds, TensorRT versions other than 10.8, SASS, and the be397b6 run's header-alone and CMake-consumer checks (implied: the installed headers and export files are byte-identical to 78e40fa's). surface.json was not touched.
+## Review 2026-12-15 (fix rounds 3 and 4) (reviewer, linux-gfx942 fleet job mi300c-20261215-130336-review9-autoware-cuda-fix14-prompt, delta 78e40fa...650a9bd on `moat-fix-14`; AMD Instinct MI300X CPX slice, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Verdict: **changes requested** (two findings, one in code and one in a test). Rounds 3 and 4 are otherwise as recorded: every claim the prompt listed was rechecked below and held. Three independent child agents fact-checked the citations and both findings (the TensorRT and MIGraphX sources, an independent read of the round-4 code, and both findings); both findings came back VALID.
+
+### Findings
+
+1. **A scalar DOUBLE input fails every run** (`autoware_tensorrt_common/src/migraphx_common.cpp:999` and `:1543-1547`, 650a9bd).
+   - Cause: `addCopies()` keeps the input copy's `to_parameter` but not the shape `compileCopies()` checked for it (`:946`, `copies[i].to_shape`). `enqueueV3()` then passes the staging buffer to `input_copy` as `migraphx::argument(binding.shape, staging)`, which is the model's parameter shape. For a scalar input (`inputShapeOptions` leaves its lengths to MIGraphX; `matchesDims` accepts `{1}`), MIGraphX gives the model parameter `{double_type, {1}, {0}}` (stride 0). The copy program's `contiguous` output is `{double_type, {1}, {1}}`.
+   - Reproduced on GPU 3 (`w/scalar/`: `gen.py` makes y[2,3] = float(t) + x; `probe.cpp` sets t = 2.5 as float and x = 0..5; `run.sh ws-val`, log `w/logs/scalar-probe-val.log`). Results:
+     - t FLOAT scalar: `enqueueV3: 1`, y = 2.5 ... 7.5.
+     - t DOUBLE [1]: `enqueueV3: 1`, y = 2.5 ... 7.5.
+     - t DOUBLE scalar: `migraphx_program_run_async: ... program.cpp:620: operator(): Incorrect shape {double_type, {1}, {0}} for parameter: main:#output_0 should be: double_type, {1}, {1}`, then `Inference failed: Failed to call function`, `enqueueV3: 0`.
+   - Scope: the README bullet this commit adds (`README.md:91`, "A DOUBLE input or output is a float to the caller ... each run converts the caller's float input to a double") makes no scalar exception. No shipped model is affected: of the local Autoware models (`w/scalar/io_types.py` over `env/models`), the only DOUBLE IO tensor is StreamPETR's output `post_memory_timestamp` [1,1280,1]. The output and held-output paths are not affected, because they pass the shapes the copy was compiled with.
+   - Fix: keep `copies[i].to_shape` for an input (a `Binding` field such as `staging_shape`) and give `input_copy` `migraphx::argument(staging_shape, staging)`, while the model keeps `binding.shape`; both views cover the 8-byte buffer. Add a scalar DOUBLE input to the input test (a new model, or a scalar input added to `double_input.onnx` with its reference regenerated), and show that it fails before the fix and passes after.
+2. **`GTEST_FLAG_SET` does not compile on ROS 2 Humble** (`autoware_tensorrt_common/test/migraphx_common_test.cpp:1747`, round 3, 42af48a).
+   - On Humble, ament_cmake_gtest prefers `gtest_vendor` (ament/googletest branch humble, version 1.10.9006), and its fallback is Ubuntu 22.04's googletest 1.11.0. Neither defines `GTEST_FLAG_SET`: humble's `gtest-port.h:2163` and release-1.11.0's `:2205` have only `GTEST_FLAG`. The macro first appears in googletest v1.12.0 (`gtest-port.h:2206/2249`); Jazzy's vendor package is 1.14.
+   - The test is added under `if(BUILD_TESTING)` / `if(${PROJECT_NAME}_USE_HIP)` (`CMakeLists.txt:115`, `:144-146`), and BUILD_TESTING is on by default. A HIP build on Humble therefore stops at this compile error. `plan.md:150` names Humble, and upstream CI runs humble and jazzy, though CUDA only, so CI never compiles this file.
+   - Fix: `::testing::GTEST_FLAG(death_test_style) = "threadsafe";`. It compiles on googletest 1.10, 1.11 and 1.14; on 1.14 it is exactly what `GTEST_FLAG_SET` expands to without Abseil.
+   - Not compiled against Humble here: the evidence is the headers, read at the URLs above.
+
+While the porter is in the generator: the paragraph round 4 edited in `test/data/generate_conv_network.py`'s docstring (line 27, 151 characters) was not rewrapped to the file's 100 columns. flake8 ignores E501 here, so this is formatting, not a finding.
+
+Both findings need a new commit on `moat-fix-14` (no amend or force). Its message carries the usual sign-off, AI sentence and Test Plan.
+
+### Checked, with no finding (commands and results)
+
+Environment: `cp -al` of job mi300c-20261215-105820-fix4-autoware-cuda-pr14-prompt's `env/` (with `cache`, `logs`, `ros_home` and `etc` byte-copied), its `w/` scripts and `tools`, and its venv's TheRock ROCm 10.2.0 SDK, onnxruntime, patchelf, clang-format, cpplint, black and isort entries into `$FLEET_VENV`. The alias `/tmp/awf4`+x padding was moved to `/tmp/awr9`+x with `w/tools/relocate.py` (895 files rewritten as new files, 29 links), and the fix4 job's real path was sed-rewritten in 64 text files. Checks: `hipconfig --version` 7.17.26434-0000000; MIGraphX 2.19.0.f0239c9; `amd-smi process -g 3` showed no other process. Every GPU run was under `ulimit -c 0` and `timeout`. Trees: `w/trees/fix` = `git archive 650a9bd`; `w/trees/restore` = 650a9bd with 42af48a's source hunk reverted (`hipSetDeviceFlags(hipDeviceScheduleBlockingSync)` back at `:595`, nothing else); `w/trees/pre4` = `git archive 42af48a` plus 650a9bd's test file, generator and four data files. `w/acu_build.sh` was run for each (empty workspace, autoware_cmake and tensorrt_cmake_module from `git archive`, `-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF`), all under `utils/timeit.sh`: ws-val (Release `-DAUTOWARE_HIP=ON`), ws-default (no options), ws-restore and ws-pre4 (Release ON). All four: rc 0, 6 packages, 0 `warning:`, the expected `AUTOWARE_HIP is ON` / `cuda is not found` lines (HIP 7.17.26434, MIGraphX 2.19.0).
+
+- **Hang test, call restored vs removed** (`w/targeted.sh <ws> '*WaitsReturn*' <tag> 3`, logs `w/logs/{restore,fix}-wait-*.log`):
+  - ws-restore: 3 of 3 FAILED, "died but not with expected exit code: Terminated by signal 14", 60.9 to 61.1 s each.
+  - ws-val: 3 of 3 PASSED, 5.9 s each.
+  - Rerun once each with `AMD_LOG_LEVEL=1` (`*-wait-log1-1.log`): ws-restore has the child's `hsa_amd_signal_async_handler() failed to set the handler!` before the alarm; ws-val passes with 0 handler lines. Without the log level the handler line is not printed, which is why the first three logs show none.
+  - In the suite run the test took 5.55 s of the binary's 366 s.
+- **Removing the call changes nothing else.** `git diff 78e40fa 42af48a -- src/` is the one hunk (the call and two comment lines replaced by the three-line comment). `grep -rn 'hipSetDeviceFlags\|hipDeviceSchedule'` over the fork's C++ sources at 650a9bd finds nothing. `tensorrt_common.cpp:52` keeps `cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync)`.
+- **The two DOUBLE tests fail before round 4 and pass after** (`'*Double*'`, 3 runs each):
+  - ws-pre4: 3 of 3 runs with both tests FAILED.
+  - ws-val: 3 of 3 runs with both PASSED; in the suite run they took 10.5 s and 5.2 s.
+- **Full suites** (`w/acu_test.sh`, logs `w/logs/test-{val,default}.log`):
+  - ws-val: **144 tests, 0 errors, 0 failures, 28 skipped**; test_autoware_cuda_utils passed; `autoware_tensorrt_common_test` passed; `autoware_tensorrt_common_migraphx_test` **35 of 35** (366 s).
+  - ws-default: **144/0/0/28**, migraphx 35 of 35 (310 s).
+  - These are the round-4 record's counts. Round 3's 142/33 at 42af48a was not rebuilt here; 650a9bd's 144 is 142 plus the two round-4 tests.
+- **DOUBLE conversion on the GPU, in stream order.** All of it runs inside `enqueueV3`'s `run` (`migraphx_common.cpp:1564-1590`), all on the caller's stream:
+  - `input_copy->run_async(..., stream)` runs before `program.run_async(..., stream)`.
+  - A held double output's parameters are added after the model returns its results; other held outputs keep `hipMemcpyAsync(..., stream)`.
+  - `output_copy->run_async(..., stream)` runs last.
+  - There is no host synchronization on the run path. The only synchronous copy is the int8 calibration read at compile time (float read, widened on the host; sizes correct).
+- **Models without DOUBLE tensors.** With row-major outputs, `addCopies` collects nothing and compiles no program: the same parameters and the same held `hipMemcpyAsync`. A non-row-major float output gets the same single `contiguous` (no `convert`, since the types are equal), the same staging size and the same check.
+  - Two differences, neither behavioral. Held-output `hipMemcpyAsync`s now precede the row-major copy on the stream (they write disjoint buffers). The copy setup's error texts are generic (nothing outside the file matches them).
+  - The commit's "a program with no DOUBLE tensors is run exactly as before" holds for results.
+- **Constants:** `DoubleOutputsReachTheCallerAsFloat`'s `c` goes through the held path. The pre-round-4 failure "cannot copy output c" (48 bytes into a 24-byte buffer) is the round-4 record's, and the pass is ours.
+- **TensorRT 10.8's ONNX parser maps DOUBLE to FLOAT** (child agent, raw.githubusercontent.com, onnx-tensorrt `release/10.8-GA`): all four citations verified.
+  - `importerUtils.cpp:325`: `case ::ONNX_NAMESPACE::TensorProto::DOUBLE: *trt_dtype = nvinfer1::DataType::kFLOAT; break;` in `convertDtype`.
+  - `ModelImporter.cpp:402,414`: `importInput` calls `convertDtype`, then `addInput(..., trtDtype, ...)`.
+  - `ModelImporter.cpp:792-801`: `convertDtype`, then `output_tensor_ptr->setType(output_trt_dtype)` for every graph output. The only extra refusal is an INT32-tensor check that does not apply.
+  - `docs/operators.md:9`: the DOUBLE-to-FLOAT note.
+- **`convert` target_type** (MIGraphX at f0239c9, 2.19.0). The C enum puts `tuple_type` and `fp4x2_type` first and then `MIGRAPHX_SHAPE_VISIT_TYPES`. The internal `shape::type_t` is the same list from 0 with tuple and fp4x2 last. So `type - migraphx_shape_bool_type` is right for every listed type (float 4 -> 2, double 5 -> 3). A plain-enum attribute parses from an integer (`value.hpp` `static_cast`).
+  - This is an invariant of the two headers, not an API contract; MIGraphX's own `to_shape_type` maps by name. `compileCopies` checks each copy's type, lengths and row-major layout, so a renumbering fails at setup rather than corrupting data.
+- **Per-frame cost** (`w/mc/cost.sh`, log `w/logs/cost.log`). The StreamPETR probe was built against ws-pre4 (42af48a's library) and ws-val. pts_head was compiled once with ws-pre4, then both libraries ran on that cached program.
+  - `rocprofv3 --kernel-trace --stats`, 1 + 100 runs, from `run_results.db`: ws-pre4 had 51 kernels and 25900 dispatches; ws-val had 52 and 26001.
+  - The only difference is `convert_kernel`: 101 dispatches, mean 3.99 us (min 1.2, max 4.25). Every other kernel name and dispatch count is identical.
+  - Kernel time per run: 17.59 / 17.57 ms.
+  - Wall time of enqueueV3 + synchronize, 500 runs, alternating: ws-pre4 17714 / 17704 / 17721 us, ws-val 17701 / 17685 / 17709 us.
+  - `post_memory_timestamp` is nullopt with 42af48a and kFLOAT with 650a9bd. The record's "about 4 us of an 18 ms run" holds.
+- **Generator:** `generate_conv_network.py` run on a copy of the data directory (onnx 1.21.0, numpy 1.26.4) rewrote all 49 files, and `diff -rq` against 650a9bd's directory found no difference.
+- **Records:** the round-4 state path is as the notes say. On `port/autoware_cuda`:
+  - e136bee0 (19:08:02) is `reviewing` taken with `--agent porter` from `delta-ported`.
+  - f210fa3c (19:08:09) is `porting`, whose `porting_released` (`since` 19:08:02, `at` 19:08:09) records the lock released by the `changes-requested` step in between. That step has no commit of its own.
+  - c75d0ed2 advanced the head to 650a9bd, and ef0ed2b4 is `delta-ported`.
+  - The notes say plainly that no review was performed by that step and that Decision 12 was the request. Nothing to correct.
+- **Commit messages** (42af48a, 650a9bd):
+  - Titles 69 characters, `[ROCm]`.
+  - Author and committer Jeff Daily, one `Signed-off-by: Jeff Daily <jeff.daily@amd.com>` each, the AI-assistance sentence, no Co-Authored-By, ASCII.
+  - Each claim was matched to a measurement above or in the porter's records. Round 3's "after the handler error" was reproduced with `AMD_LOG_LEVEL=1`.
+  - `python3 utils/jargon.py --port autoware_cuda`: clean. `utils/prose.py` on both messages: clean.
+  - cspell 8.19.4 as upstream CI runs it (`git archive 650a9bd` tree with `remote.cspell.json` sha256 957b3857..., an empty local config and the import file at its root; `npm ci` of round 4's lockfile): 83 files listed (`origin/main` 7e5aea3 `...650a9bd`), **Files checked: 34, Issues found: 0**.
+- **CUDA path untouched:**
+  - `git diff --stat 78e40fa 650a9bd` touches only the README (ROCm section), `migraphx_common.cpp`, `migraphx_common_test.cpp`, the generator and four data files.
+  - `migraphx_common.cpp` and the migraphx test are selected only under `${PROJECT_NAME}_USE_HIP` (`CMakeLists.txt:47-52`, `:144-146`). `tensorrt_common.cpp`, `tensorrt_common_io.cpp`, the headers and CMake files are unchanged.
+  - The CUDA 12.8 + TensorRT 10.8 compile check is still owed, by rule, at the round's final head.
+
+Not rerun here: the 22-model census, the autoware_universe consumer runs and the StreamPETR node run (porter evidence; the changes they exercise are unchanged by the findings).
+
+### For Jeff
+
+Questions, one per item, are in this job's final report. Cleanup: build trees and probe builds deleted at the end of the job; scripts and logs are kept under the job's `w/`.
