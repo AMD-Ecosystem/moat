@@ -1535,3 +1535,74 @@ Findings:
 1. (non-blocking) `notes-release-tools.md:494` with `:672-674`: the Windows wheels reuse `WHEEL_LONG_DESCRIPTION_ROCM_SDK`, whose install line names `rocm[device-gfx942]`. gfx942 is not one of the 22 Windows targets, and the index has no Windows device package for it (`stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx942/` lists only `rocm_sdk_device_gfx942-10.2.0-py3-none-linux_x86_64.whl`; gfx1151 has `win_amd64` and `linux_x86_64`). The text says to replace `gfx942`, so the line is correct when followed, but a Windows user who pastes it verbatim gets a resolver failure. It is in the METADATA of the five built wheels, so it does not block them (fixing it means rebuilding all five). The release notes' Windows install line should name a Windows target (for example gfx1151 or gfx1100), and the next rebuild of the patch should give the Windows entry its own example target.
 
 Verdict: review-passed. No blocking finding.
+
+## Validation 2026-12-15 (windows-gfx1151, validator): `8783b15e1`, partial
+
+Host: the gfx1151 laptop (Radeon 8060S, wave32, 112 GB visible), Windows 11. Head `8783b15e1` unchanged (no fork change). Verdict: **not recorded as completed.** The CUDA Windows gate passed and the suite ran on the release wheel with no regression, but 17 of the 301 test files (the compile-bound ones) did not fit the time budget, so the platform state is left as it was and the stages stay owed in `surface.json`.
+
+### Install, the documented way
+
+`py -3.12 -m venv D:/Develop/cupy-wintest/venv312`; `pip install "D:/Develop/release-assets/cupy-14.2/win/cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-win_amd64.whl" "rocm[device-gfx1151]==10.2.*" numpy==2.0.2 scipy==1.17.1 pytest==7.3.2 pytest-timeout==2.4.0 hypothesis==6.56.4 attrs mpmath --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` (no devel package, no `rocm-sdk init`, no ROCm variables; setuptools 84.2.1 and Cython 3.2.4 added later for `tests/install_tests`). Smoke: `cupy.__version__` `14.2.0+rocm10.2.amd0`, `gcnArchName` `gfx1151`, `cupy.arange(1000).sum()` 499500. The wheel's cp310, cp311, cp313, cp314 siblings were smoke-tested by the porter (2026-12-14); only cp312 ran the suite here.
+
+Tests ran from a copy of the fork's `tests/`, `examples/`, `install/` and `pyproject.toml` in `D:/Develop/cupy-wintest/suite` (not the source tree, so the installed wheel is what imports).
+
+### Test command
+
+One pytest process per file, one at a time, no xdist, `ulimit -c 0`, TEMP/TMP under D:/Develop, driver `D:/Develop/cupy-wintest/drive.py` (logs and junit in `D:/Develop/cupy-wintest/val`, one `.log` and `.xml` per file, `progress.tsv`):
+
+```
+CUPY_TEST_GPU_LIMIT=1 CUPY_GPU_MEMORY_LIMIT=2147483648 CUPY_TEST_FULL_COMBINATION=0 PYTHONIOENCODING=utf-8
+python -m pytest -p no:cacheprovider -q -rfEX --timeout 1200 -m "not slow and not multi_gpu" --junitxml=<out> <file>
+```
+
+Files ordered by the dev line's recorded duration, shortest first (stages ii and iii interleaved, the texture file first, `ndimage_tests/test_interpolation.py` last). A file whose summary line printed and which then did not exit for 120 s would have been killed by the driver; none needed it.
+
+Laptop-safety measures and deselections:
+- `CUPY_GPU_MEMORY_LIMIT=2147483648` caps CuPy's pool at 2 GiB (the dev line used 25 percent of the card). Its only visible effect: `test_numpy_interop.py::TestAsnumpy::test_asnumpy_blocking[True|False]` allocate `4*128Mi` float64 = 4 GiB and fail with the pool's out-of-memory error. Those two are the laptop-safety deselections in effect; and `cuda_tests/test_memory.py::test_get_limit` fails because it expects no limit.
+- `-m "not slow and not multi_gpu"` excludes every test marked `slow` (the ones with 2**31/2**32-element, 4-17 GiB or repeat designs: `core_tests/test_carray.py`, `test_core.py` 4 GiB, `sparse_tests` int64 slow cases, `ndimage` int32-overflow cases, `test_pinned_array.py` 2 GiB pinned) and `multi_gpu`. No test was deselected by name.
+- `cuda_tests/test_texture.py` skips itself at module level (`HIP texture support is not yet ready`): 1 skipped. `ndimage_tests/test_interpolation.py`, the file with the only texture-backed class (skipped on HIP), is one of the 17 files not run.
+- No stress or repeat loop was read in any selected file; no GPU hang, TDR or bugcheck occurred.
+
+### Results (junit, one record per test id)
+
+| stage | files run | note |
+|---|---|---|
+| ii (non-texture suites) | 216 of 229 | |
+| iii (deferred cupyx suites) | 67 of 71 | |
+| iv (texture) | 1 of 2 | `test_texture.py` 1 skipped; `ndimage_tests/test_interpolation.py` not run |
+| other | `tests/install_tests` + `tests/import_tests` 12 passed 2 skipped; `tests/example_tests` 6 passed 5 skipped (kmeans, gmm need scikit-learn) | `typing_tests` not run (no mypy) |
+
+Totals over everything run: **59192 passed, 214 failed, 9190 skipped (68596 ids)**, including the rerun records below. Files not run (17, none started or interrupted, listed by the dev line's duration of 313-3328 s): `core_tests/fusion_tests/{test_array,test_routines,test_ufunc}.py`, `core_tests/test_ndarray_{adv_indexing,copy_and_view,elementwise_op,reduction}.py`, `functional_tests/test_vectorize.py`, `math_tests/{test_arithmetic,test_misc,test_sumprod}.py`, `random_tests/test_distributions.py`, `sorting_tests/test_search.py`, `ndimage_tests/{test_filters,test_morphology,test_interpolation}.py`, `signal_tests/test_signaltools.py`.
+
+Reruns that supersede first-pass records (harness, not code): `tests/install_tests` collected nothing until the venv had setuptools (the builder imports `distutils`) and `install/` was beside the tests: 12 passed 2 skipped after; `tests/example_tests` failed on a missing `examples/` directory, passed after copying it; `test_raw.py::test_load_hsaco[...]` x3, see below.
+
+### Classification of the 214 failures
+
+Compared per test id with the dev line's Windows record at `a6e01258f` (254 failures, 243 identical to the Linux upstream base) and with the Linux records of this line (gfx942 and gfx1100 at this head, same targets and counts):
+
+- Identical on Linux at this head (202): interpolate 141 (`TestInterp1D` 105, `TestCubicSpline` 14, `TestNdBSpline` 21, `test_rgi` 1), sparse 41 (`TestSpsolveTriangular` 24, LOBPCG 1, `test_sparray` 11, int64 5), special 9 (digamma 6, lambertw 1, sici/shichi 2), `TestSVD` 4, wave32 `TestCubWarpReduce` 3 (gfx1100 has the same 3), `binary_tests` `TestElementwise` 1, `cuda_tests/test_runtime` `test_pointer_get_memory_type` 1, `random_tests` `TestRandomState` 1, and the `TestCubHistogram` collection error 1.
+- Windows-specific, root-caused (9), the dev line's findings, reproduced here: seven double `nan("")` tests (`jit_tests/test_raw` `test_nan`, `special_tests` `test_zeta` x3 and `test_zetac` x1, `test_waveforms` sawtooth and square) from the `_WIN32` branch of `double nan(const char*)` in the SDK's `__clang_hip_math.h` (a shift of an int `0xFFF` by 51, undefined) -- a TheRock/clang header defect, not the port; `cuda_tests/test_memory.py::test_managed_memory_madvise_basic` (`hipErrorInvalidValue` from the managed-memory advise call on this APU runtime); `test_get_limit` (artifact of the memory cap, as above).
+- New against the dev line's record, all environment (4 ids): `test_numpy_interop` `test_asnumpy_blocking` x2 (4 GiB against the 2 GiB cap, above); `lib_tests/test_polynomial.py` `test_poly1d_arithmetic[power, python_scalar, python_scalar]` x1: NumPy 2.0.2 on Windows returns `int32` for `numpy.power(5, 5)` (checked without CuPy: `np.power(5,5).dtype` is int32 on 2.0.2 and int64 on 2.5.4, which the dev line ran), so the test's dtype comparison sees int64 from CuPy against int32 from NumPy; Linux numpy 2.0.2 does not do this.
+- Rerun, not a failure: `core_tests/test_raw.py::TestRaw::test_load_hsaco[NVCC|NVRTC (no-jitify)|NVRTC (in-memory cache, no-jitify)]` x3 failed with `hipErrorInvalidImage` when run with no environment. The fixture builds its hsaco with a bare `hipcc -v` (no `--offload-arch`) and TheRock's Windows hipcc then targets its default, not gfx1151. This is the recorded TheRock deferral `therock-core-hipcc-no-device-lib` / `therock-hipcc-arch-detect-needs-python3` family (the fixture, not CuPy's runtime paths, which pass the arch). With `HCC_AMDGPU_TARGET=gfx1151` the same 3 pass (`3 passed, 4 skipped`). The records in the totals above are the passing rerun.
+- Failures from the dev line's list that now pass (improvements): `test_rfft_input_alignment` float32 x6, `TestChirp` complex x8, `test_ufunc_dispatch[wofz]`.
+
+No new failure that is a Windows-only code fault. 0 TDR, hang or bugcheck; no teardown hang.
+
+### CUDA Windows no-regression (`validation:cuda-windows-no-regression`)
+
+Compile and link only, no NVIDIA GPU. Toolchain: `C:/Users/jdaily/cuda-win/cuda128/Library` (nvcc 12.8, conda-forge), MSVC 14.44.35207, CPython 3.13 venv `C:/Users/jdaily/cupy-work/cudavenv` (Cython 3.2.9, numpy 2.5.4, setuptools 84.2.1), `source agent_space/cupy_cuda_env.sh` (`CUPY_NVCC_GENERATE_CODE=arch=compute_90,code=sm_90`, `CUPY_LIBRARY_PATH`, `CUPY_NUM_BUILD_JOBS=8`, no HIP variables). Two clones under `D:/Develop/cupy-wintest` (`cuda-base` at `dc1552a32`, the tag; `cuda-head` at `8783b15e1`, submodules initialized), each built under `utils/timeit.sh cupy-14.2 cuda-compile`:
+
+```
+python -m pip wheel -v --no-build-isolation --no-deps -w <out> .
+```
+
+- Base: configure, compile and link rc=0, 229 s. Head: rc=0, 222 s. Same module summary (cuda 12080, cusolver, cub 300102, jitify, random, thrust 300102, dlpack Yes; nccl, nvtx No).
+- All 127 compile and link lines (`INFO:compilers`, the 5 `nvcc` commands, MSVC) identical after normalising the tree path, temp names and `CUPY_CACHE_KEY` (`diff` empty); 1663 warning lines in each log.
+- Wheel contents: the same 2434 files plus `cupy/_core/include/cupy/_hiprtc_libc/assert.h` at the head; METADATA identical (`Name: cupy`, `Version: 14.2.0`, no `rocm` requirement). The `.pyd` and `.cuh` differ as expected (`CUPY_CACHE_KEY` and the head's `carray.cuh` / `hip_workaround.cuh` / `compiler.py` / `_environment.py` / `_compile.py` edits). Device-code comparison and the NVRTC kernel check at this head are the Linux job's (section "CUDA no-regression compile at 8783b15e").
+- **Result: no CUDA regression on Windows.**
+
+### Other gates
+
+`python3 utils/jargon.py --port cupy-14.2`: clean. Docs: `docs/source/install.rst` carries the Windows ROCm build section and the wheel install text checked by the earlier reviews. Integrity: `git -C projects/cupy-14.2/src status --porcelain --untracked-files=no` empty at `8783b15e1`. Scratch (`D:/Develop/cupy-wintest`) holds the venv, suite copy, CUDA clones and logs; the release wheels in `D:/Develop/release-assets/cupy-14.2/win/` were not touched.
+
+Still owed on windows-gfx1151: the 17 files above (about 6 h of the dev line's cold timings, 1.5 h at the 3-hour budget used here). Re-run with `python D:/Develop/cupy-wintest/drive.py` (it skips files with a `.done` marker) and compare with `D:/Develop/cupy-wintest/cmp.py`.

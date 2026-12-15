@@ -444,6 +444,10 @@
     {
       "id": "release:windows wheels cp310-cp314 win_amd64",
       "evidence": "built 2026-12-14/15 on windows-gfx1151 with dist.py --target wheel-win --cuda rocm-sdk at 8783b15e1: cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp310..cp314-win_amd64, METADATA as on Linux (Requires-Dist rocm[libraries]<10.3,>=10.2), no DLL inside, 3 device-code .pyd with 22 targets each, scanner RESULT OK 0, fresh-venv smoke (wheel + rocm[device-gfx1151]==10.2.*, no devel) arange(1000).sum()=499500 on gfx1151; sha256 in notes.md; release-assets/cupy-14.2/win with SHA256SUMS"
+    },
+    {
+      "id": "validation:cuda-windows-no-regression (v14.2.0 vs head)",
+      "evidence": "windows-gfx1151, 2026-12-15: pip wheel with nvcc 12.8 (conda-forge toolkit) + MSVC 14.44, CUPY_NVCC_GENERATE_CODE sm_90, cp313, of dc1552a32 (tag) and 8783b15e1 (head): both rc=0, 127 normalized compile and link lines identical, 1663 warning lines each, same module summary; see notes.md Validation 2026-12-15 (windows-gfx1151)"
     }
   ],
   "scoped_out": [
@@ -467,11 +471,7 @@
   "owed": [
     {
       "id": "test:windows Ruling-3 stages ii-iv",
-      "reason": "Windows stage (laptop, last)"
-    },
-    {
-      "id": "validation:cuda-windows-no-regression (v14.2.0 vs head)",
-      "reason": "Windows stage (laptop, CUDA 12.8 toolkit)"
+      "reason": "partial 2026-12-15 on the release wheel (cp312): 284 of 301 files run, 214 failures all classified, 0 regressions; 17 compile-bound files (fusion_tests, ndarray_*, math_tests/test_arithmetic, ndimage filters/morphology/interpolation, signaltools, ...) not run for time; see notes.md"
     }
   ],
   "removed_from_floor": []

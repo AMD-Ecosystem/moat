@@ -91,3 +91,10 @@
 {"kind":"phase","ts":"2026-12-15T12:27:33Z","phase":"compile","seconds":4125.26,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cupy_rel.bat 314 3.14"}
 {"kind":"session","ts":"2026-12-15T12:31:38Z","epoch":1797337898.594655,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-15T12:35:45Z","epoch":1797338145.778326,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-15T12:43:29Z","phase":"cuda-compile","seconds":229.338,"exit":0,"cmd":"bash /d/Develop/cupy-wintest/cudabuild.sh base"}
+{"kind":"phase","ts":"2026-12-15T12:47:11Z","phase":"cuda-compile","seconds":221.875,"exit":0,"cmd":"bash /d/Develop/cupy-wintest/cudabuild.sh head"}
+{"kind":"session","ts":"2026-12-15T12:54:39Z","epoch":1797339279.812074,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-15T13:45:19Z","phase":"test","seconds":3038.869,"exit":1,"cmd":"python3 /d/Develop/cupy-wintest/drive.py"}
+{"kind":"phase","ts":"2026-12-15T15:03:15Z","phase":"test","seconds":4673.13,"exit":1,"cmd":"python3 /d/Develop/cupy-wintest/drive.py"}
+{"kind":"phase","ts":"2026-12-15T15:22:54Z","phase":"test","seconds":1074.122,"exit":1,"cmd":"python3 /d/Develop/cupy-wintest/drive.py"}
+{"kind":"session","ts":"2026-12-15T15:24:08Z","epoch":1797348248.5021,"event":"end","platform":"windows-gfx1151"}
