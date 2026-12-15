@@ -5,14 +5,22 @@
       "id": "rocm-llvm-dfa-jump-threading-miscompile",
       "kind": "rocm-bug-report",
       "component": "llvm-project",
-      "summary": "ROCm 10.2.0 LLVM (AMD clang 24.0.0git bdc35841, gfx942): DFA jump threading, on by default at -O2/-O3, miscompiles a loop over a switch on a merged struct field (Warp's kind-erased BVH ray query loses 41 of 47 hits). Bisected through hipRTC with -opt-bisect-limit; -mllvm -enable-dfa-jump-thread=false fixes it. Warp now disables the pass for hipRTC compiles; an IR test case exists, a reduced reproducer does not yet.",
+      "summary": "ROCm 10.2.0 and 10.1.0 LLVM (gfx942, gfx1100): a kernel looping over a switch on a merged struct field loses results at -O2/-O3. DFA jump threading (on by default) turns the loop into a two-entry cycle and its output is correct; the mandatory AMDGPU FixIrreducible step then miscompiles it (ControlFlowHub::reconnectPhis moves a PHI entry for an edge it does not redirect). Upstream llvm/llvm-project#232399, fixed by llvm#237917 (2edd62c274ea, 2026-11-04); upstream 23.1.7 affected, ROCm nightly 10.4.0a20261210 fixed. Warp disables the pass for every hipRTC compile (4c51188a, comment 07ebc0ac). Reproducer dfa_repro.hip (212 lines) and a 115-line IR test in plan rocm-llvm-dfa-jump-threading-repro-mi300; owed: a backport request to ROCm/llvm-project (draft for jeff) and correcting the Warp code comment, which blames the wrong pass.",
       "refs": [
         "projects/warp-1.17/notes.md (Porting session 4, Finding 2)"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-10T21:42:14Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0 LLVM (AMD clang 24.0.0git bdc35841, gfx942): DFA jump threading, on by default at -O2/-O3, miscompiles a loop over a switch on a merged struct field (Warp's kind-erased BVH ray query loses 41 of 47 hits). Bisected through hipRTC with -opt-bisect-limit; -mllvm -enable-dfa-jump-thread=false fixes it. Warp now disables the pass for hipRTC compiles; an IR test case exists, a reduced reproducer does not yet.",
+          "by": "Claude (agent, coordinator for jeffdaily)",
+          "at": "2026-12-15T06:11:04Z",
+          "reason": "reproducer job 2026-12-10 found the miscompile is in FixIrreducible, not DFA jump threading"
+        }
+      ]
     },
     {
       "id": "hip-freeasync-after-mallocasync-oom-double-free",

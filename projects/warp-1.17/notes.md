@@ -805,3 +805,12 @@ Stage stays `porting`, lock released (`port-lock warp-1.17 --release`). Phase 4 
 - Phase 4 on gfx1100 at `07ebc0ac` (full suite from the wheel, two-GPU session; Q7 is now done here);
 - jeff: deferral `hip-freeasync-after-mallocasync-oom-double-free` (report or not), and the note on the cache threshold in finding 1;
 - Phase 5 on Windows gfx1151, last.
+
+## DFA miscompile root cause (reproducer job, mi300, 2026-12-10)
+
+Fleet job `mi300-20261210-151020-rocm-llvm-dfa-jump-threading-repro-mi300`, plan `rocm-llvm-dfa-jump-threading-repro-mi300.md` (claude-shared plans; full sources and commands there). A 212-line Warp-free `dfa_repro.hip` prints `hits=5 expected=13 WRONG` at `hipcc -O3 --offload-arch=gfx942` on ROCm 10.2.0 and 10.1.0 and OK at -O1 or with `-mllvm -enable-dfa-jump-thread=false`; the Warp-derived kernel gives Warp's 6 of 47. **DFA jump threading is the trigger, not the defect**: its output is correct (checked by executing the IR on x86); it makes the traversal loop a two-entry cycle, and the mandatory AMDGPU `fix-irreducible` step miscompiles that (`ControlFlowHub::reconnectPhis` moves the PHI entry of an edge it does not redirect, so the traversal resumes with a stale stack). Upstream llvm/llvm-project#232399 (open), fixed by llvm/llvm-project#237917 `2edd62c274ea` (merged 2026-11-04; verified by building `opt` at it and its parent). Upstream LLVM 23.1.7 is affected; the ROCm nightly 10.4.0a20261210 (`e2b7ad284046`) carries the fix and gives the right answer. A 115-line IR test reproduces with `opt -passes=fix-irreducible` alone on x86.
+
+Consequences for this line:
+- The workaround stays right for ROCm 10.2 (jeff's ruling (a)): the defect is in a mandatory backend step, and any pass that creates this loop shape can trigger it.
+- **The code comment from `07ebc0ac` blames the wrong pass.** The next porter round corrects it (new commit): DFA jump threading creates a two-entry loop that ROCm 10.2's FixIrreducible miscompiles (upstream LLVM issue 232399, fixed in LLVM commit 2edd62c274ea); turning the pass off avoids creating that shape; re-enable it for ROCm compilers that carry the fix, checked with `test_bvh_query_runtime_kind`.
+- The compiler report becomes a backport request (draft in the plan, for jeff). Deferral `rocm-llvm-dfa-jump-threading-miscompile` amended.
