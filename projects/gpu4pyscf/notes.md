@@ -6821,3 +6821,56 @@ Requested by jeff: the notes' GPU test set on the pinned GPU at the new head. Sa
 **Other platforms.** `classify gpu4pyscf ae9c4105 17117e33`: mixed (our ECP files plus upstream's pbc/dft/multigrid changes), arch_independent False, so `carry-forward` does not apply and nothing was carried. Owed at 17117e33: linux-gfx1100 (wave32; the separate job jeff named), linux-gfx942 and linux-gfx1201 (both completed at ae9c4105 only), and the nvcc compile. The windows gates stay as recorded (waiver; blocked platforms).
 
 **Verdict:** completed at 17117e33 on linux-gfx90a.
+
+## CUDA compile check 2026-12-14 (nvcc 12.8): hip-ecp-gshell 17117e33
+
+Requested by jeff: the nvcc compile and link check owed at 17117e33 (porter and validation entries above). Fleet job on the mi355 host, no NVIDIA GPU, so compile and link only. Nothing pushed to the fork, no gh writes.
+
+**Toolchain.** nvcc 12.8.93 (`/usr/local/cuda-12.8`, `Build cuda_12.8.r12.8/compiler.35583870_0`), host gcc 13.3.0, cmake 3.31.6. For SASS inspection only, `cuda_nvdisasm` 12.8.90 from NVIDIA's redist (redistrib_12.8.1.json, sha256 `8ac63f40...12ae` checked `OK`) unpacked into the job's agent_space; the image's toolkit has no nvdisasm, so `cuobjdump -sass` fails without it.
+
+**Trees.** Fresh `git archive` exports of d8f67019 (upstream master the branch is cut from) and 17117e33 (fork `hip-ecp-gshell`, one commit on d8f67019; fork tip checked = 17117e33). Upstream master has since moved to 9cb99738; not relevant to this check.
+
+**Build** (master's README "Direct CMake Builds" route, default options, so libxc and CUTLASS ExternalProjects included), each tree in its own build dir, under `utils/timeit.sh gpu4pyscf compile`:
+```
+cmake -S <tree>/gpu4pyscf/lib -B <bdir> -DCUDA_ARCHITECTURES="80-real;90-real" -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCUDAToolkit_ROOT=/usr/local/cuda-12.8 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build <bdir> -j 64 -- VERBOSE=1
+```
+**Result: both exit 0**, each linked the same 11 libraries (cupy_helper gdft gecp gint gvhf gvhf_md gvhf_rys mgrid_v3 pbc sem solvent) plus libxc.so.15. nvcc accepts the new launcher: `template <auto kernel> static int type2_launch_lowmem(...)` with `cudaFuncSetAttribute(kernel, ...)` (CUDA's `T*` template overload) and `LAUNCH_KERNEL((kernel), ...)` -> `((kernel))<<<...>>>` compiles and links, with no warning, for sm_80 and sm_90. `nm -C libgecp.so` shows the host instantiations `type2_launch_lowmem<&type2_cart_ipipv_lowmem>` and `<&type2_cart_ipvip_lowmem>` (the ip1 instantiation has no symbol of its own; its only caller is `ECP_type2_ip_cart`, so presumably inlined).
+
+**Compile commands.** `compile_commands.json`: 119 entries in each tree (105 nvcc), and after replacing the tree and build-dir paths all 119 commands are identical, including the 7 ECP TUs (nr_ecp_driver, ecp_type1, ecp_type1_ip, ecp_type1_ipip, ecp_type2, ecp_type2_ip, ecp_type2_ipip). The ECP command, for the record: `nvcc -forward-unknown-to-host-compiler -Dgecp_EXPORTS --options-file CMakeFiles/gecp.dir/includes_CUDA.rsp --ptxas-options=-v -Xfatbin=-compress-all -O2 -g -DNDEBUG -std=c++17 "--generate-code=arch=compute_80,code=[sm_80]" "--generate-code=arch=compute_90,code=[sm_90]" -Xcompiler=-fPIC -x cu -c .../ecp/ecp_type2_ip.cu`.
+
+**Warnings.** Every `warning`/`error` line of the two build logs, paths normalized, sorted and counted: 174 distinct lines each, identical sets (all in CUTLASS conv3d_problem_size.h and libxc maple2c sources). None in any ECP TU, base or head.
+
+**New kernels (ptxas -v, from the head build).**
+
+| kernel | arch | regs | stack | spill st/ld (B) | static smem |
+|---|---|---|---|---|---|
+| type2_cart_ip1_lowmem | sm_80 | 255 | 2112 | 52/96 | 8944 |
+| type2_cart_ipipv_lowmem | sm_80 | 255 | 2208 | 156/372 | 4384 |
+| type2_cart_ipvip_lowmem | sm_80 | 255 | 2192 | 124/272 | 4560 |
+| type2_cart_ip1_lowmem | sm_90 | 255 | 3680 | 132/244 | 8944 |
+| type2_cart_ipipv_lowmem | sm_90 | 255 | 4048 | 244/540 | 4384 |
+| type2_cart_ipvip_lowmem | sm_90 | 255 | 3520 | 288/752 | 4560 |
+
+The general kernels they shadow are in the same range (e.g. type2_cart_ip1_general sm_80 1952 B stack, 88/224 B spill, 8944 B smem). libgecp exported symbols: base + the three `_lowmem` kernels and their `__device_stub__`s, nothing removed.
+
+**Device code of the existing kernels: NOT unchanged on CUDA (finding).** `cuobjdump -sass libgecp.so`, per function, base vs head: 108 kernel functions in base, 114 in head (the 3 new kernels x 2 arches); of the 108, 102 have identical SASS and 6 differ: `type2_cart_ip1_general`, `type2_cart_ipipv`, `type2_cart_ipvip` on both sm_80 and sm_90 (e.g. ip1_general sm_80 stack 1968 -> 1952 B, different register allocation; same instruction count within 0.03%). nvcc is deterministic here (the base ecp_type2_ip.cu compiled twice to sm_80 cubin: identical SASS), so this is a source effect. Cause, from `nvcc -ptx` of ecp_type2_ip.cu and ecp_type2_ipip.cu at sm_80 and sm_90 (recorded command, `-c` -> `-ptx`), splitting the PTX per function and normalizing the per-TU `_INTERNAL_<hash>` prefix, local-depot and callseq numbering: **every existing `.entry` and `.func` is identical except one, the non-inlined runtime-LI overload `type2_facs_omega(double* __restrict__ omega, int LI, int LC, double *r)` (ecp_type2.cuh:57)**. In base all its callers (`type2_cart_kernel`, inside the general kernels) pass shared-memory `omegai/omegaj`, so NVVM specializes the callee to shared stores: 396 `st.shared.f64` + 11 `st.shared.u64`. Head's `type2_cart_kernel_lowmem` (ecp_type2_ip.cuh:299-300) calls the same function with the global workspace pointer, so the one shared callee loses the specialization: 396 `st.f64` + 11 `st.u64` generic stores, used by the general kernels too. The floating-point opcodes of the function are identical (opcode histogram differs only in `st.*`, `cvta.to.shared`, and integer address arithmetic: `mov.u64` 4300 -> 4621, `add.s64`, `mul.wide.s32`, `shl.*`). So results do not change, but every accepted (non-fallback) g-shell ECP derivative launch on CUDA now runs generic instead of shared stores for omega in its callee. Speed effect unmeasured (no NVIDIA GPU); generic stores to shared memory cost an address-space check per store, so likely small, but it means the PR body's "Every case the device accepts keeps the existing kernel and launch, so nothing changes on GPUs with more shared memory per block" is true for the host calls and the arithmetic, not for the device code.
+
+**Minimal fix suggestion (tested by compile only, in a scratch copy, not pushed).** Give the low-memory path its own instantiation of the callee, so each copy keeps its own address-space specialization. Two lines in ecp_type2.cuh and ecp_type2_ip.cuh:
+```
+-__device__
++template <int = 0> __device__
+ static void type2_facs_omega(double* __restrict__ omega, const int LI, const int LC, double *r){
+```
+and in `type2_cart_kernel_lowmem` only:
+```
+-    type2_facs_omega(omegai, LI, LC, rca);
+-    type2_facs_omega(omegaj, LJ, LC, rcb);
++    type2_facs_omega<1>(omegai, LI, LC, rca);
++    type2_facs_omega<1>(omegaj, LJ, LC, rcb);
+```
+Existing calls `type2_facs_omega(omegai, LI, LC, rca)` deduce `<0>`; the compile-time overload `template <int LI, int LC> type2_facs_omega(double*, double*)` is not ambiguous with it (different arity). With this, `nvcc -ptx` at sm_80 and sm_90 for both TUs: every pre-existing kernel's PTX equals base after normalizing the callee name (`type2_facs_omegaEPdiiS0_` -> `type2_facs_omegaILi0EEEvPdiiS1_`); `type2_facs_omega<0>` has 396 `st.shared.f64` again and `<1>` gets 396 `st.global.f64` (direct global stores, better than generic for the fallback). SASS of ip1_general is still not byte-identical to base (ptxas sees a different callee; stack 1808 B vs base 1968 B, head 1952 B), so the PTX equality is the meaningful check. An alternative of the same effect is a separate copy of the function body for the workspace, at about 60 duplicated lines. Whether to take either is jeff's call; a porter round would also need the HIP side checked (below).
+
+**HIP side, for whoever takes the fix.** HIP compile of the same three trees for gfx90a (`GPU4PYSCF_BACKEND=hip`, TheRock SDK 10.1 from the image, `--offload-device-only -S` with the recorded commands): the device output is pre-link LLVM IR (relocatable device code), and there `type2_facs_omega` already stores through flat pointers in base (259 `store double ... ptr`), so any address-space inference would happen at device link time; not followed further here. The HIP build of head also adds `-Wunused-value` warnings (`nodiscard` `hipError_t` ignored) at ecp_type2_ip.cuh:408, 409, 412, 426, 427 (`cudaGetDevice`, `cudaGetDeviceProperties`, `cudaMalloc`, `cudaStreamSynchronize`, `cudaFree` in `type2_launch_lowmem`), ecp_type2_ip.cu:269 and ecp_type2_ipip.cu:377, 436 (the `cudaGetLastError();` that clears the refusal); base has none in these TUs. nvcc does not warn on them. Harmless, but a `(void)` cast or using the return values would keep the HIP build of these TUs warning-free.
+
+**Verdict.** CUDA compile and link pass at 17117e33 (nvcc 12.8.93, sm_80 and sm_90), no new nvcc diagnostics, compile commands identical to d8f67019. One device-code regression on the CUDA path (the shared `type2_facs_omega` callee's stores become generic in the existing general kernels), with a two-line fix suggested above; not a compile failure, and not fixed or pushed here.
