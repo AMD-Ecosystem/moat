@@ -372,15 +372,6 @@
       "reason": "C++ gtest binaries not built or shipped, matching upstream's own use (its CI and wheels never build them); jeff ruled 2026-12-07 (option c). Upstream's CUDA build at v1.2.0 fails the googletest 1.11 configure under CMake 4 and, with CMAKE_POLICY_VERSION_MINIMUM=3.5, all 27 test binaries fail to link (googletest built with _GLIBCXX_USE_CXX11_ABI=0 against torch's ABI 1). The 27 tests are run once as validation evidence on gfx90a and gfx1100 with a job-local patch (notes.md)."
     }
   ],
-  "owed": [
-    {
-      "id": "wheel:cp313-win_amd64",
-      "reason": "all-target release wheel not yet built: on windows-gfx1151 the cp311 and cp312 all-target builds took 4.4 h and 4.6 h each (--offload-jobs=2 built and scanned clean, so the earlier note that it crashes the device link is not borne out); cp313 and cp314 remain (notes.md \"Validation 2026-12-10, Windows release wheels\")"
-    },
-    {
-      "id": "wheel:cp314-win_amd64",
-      "reason": "all-target release wheel not yet built: on windows-gfx1151 the cp311 and cp312 all-target builds took 4.4 h and 4.6 h each (--offload-jobs=2 built and scanned clean, so the earlier note that it crashes the device link is not borne out); cp313 and cp314 remain (notes.md \"Validation 2026-12-10, Windows release wheels\")"
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }
