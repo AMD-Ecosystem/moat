@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-v14.2",
   "priority": 0.0,
   "ext_type": "setuptools-cuda",
-  "stage": "delta-ported",
+  "stage": "reviewing",
   "adopted_at": "2026-12-04T21:41:31Z",
-  "updated_at": "2026-12-15T12:30:25Z",
+  "updated_at": "2026-12-15T12:31:39Z",
   "head_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
   "depends_on": [],
   "waivers": {},
@@ -99,7 +99,7 @@
       "failed_sha": null,
       "started_at": "2026-12-15T06:28:53Z",
       "completed_at": null,
-      "updated_at": "2026-12-15T12:30:25Z",
+      "updated_at": "2026-12-15T12:31:39Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -113,7 +113,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "intake"
+      "last_agent": "reviewer"
     }
   },
   "delivery": {
@@ -169,5 +169,9 @@
     "at": "2026-12-15T12:30:25Z"
   },
   "reviewed_sha": "8783b15e1f9934cbd377ee2855387d038a326c51",
-  "porting": null
+  "porting": {
+    "arch": "windows-gfx1151",
+    "since": "2026-12-15T12:31:39Z",
+    "holder": "2e86842d8592"
+  }
 }
