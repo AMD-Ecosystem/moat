@@ -3783,7 +3783,7 @@ Environment: `cp -al` of job mi300c-20261215-105820-fix4-autoware-cuda-pr14-prom
 - **CUDA path untouched:**
   - `git diff --stat 78e40fa 650a9bd` touches only the README (ROCm section), `migraphx_common.cpp`, `migraphx_common_test.cpp`, the generator and four data files.
   - `migraphx_common.cpp` and the migraphx test are selected only under `${PROJECT_NAME}_USE_HIP` (`CMakeLists.txt:47-52`, `:144-146`). `tensorrt_common.cpp`, `tensorrt_common_io.cpp`, the headers and CMake files are unchanged.
-  - The CUDA 12.8 + TensorRT 10.8 compile check is still owed, by rule, at the round's final head.
+  - CUDA 12.8 + TensorRT 10.8 compile check at 650a9bd: done on linux-gfx950 while this review ran ("CUDA 12.8 + TensorRT 10.8 compile check at 650a9bd" above, rc 0). The commit that fixes the two findings needs its own check.
 
 Not rerun here: the 22-model census, the autoware_universe consumer runs and the StreamPETR node run (porter evidence; the changes they exercise are unchanged by the findings).
 
