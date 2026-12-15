@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-15T18:50:16Z",
+  "updated_at": "2026-12-15T18:50:27Z",
   "head_sha": "45603fd4ba6064b67ebf84ce39a817945633aecd",
   "depends_on": [],
   "waivers": {},
@@ -218,7 +218,8 @@
     "approved_by": "jeffdaily",
     "at": "2026-12-15T18:50:16Z",
     "version": "1.2.0",
-    "rev": 0
+    "rev": 0,
+    "review_closed_at": "2026-12-15T18:50:27Z"
   },
   "published_sha": "45603fd4ba6064b67ebf84ce39a817945633aecd"
 }
