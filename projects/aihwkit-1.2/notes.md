@@ -2316,3 +2316,7 @@ Count failures among the 7 selected tests per run; the Windows/Linux ROCm rate t
 ### Not done
 
 CUDA no-regression gate: not run (Windows host, no nvcc; recorded by the Linux validators).
+
+## NVIDIA comparison of the noise-std flake (2026-12-14, primary, H100)
+
+Upstream IBM/aihwkit `v1.2.0` (unmodified), CUDA build (`-DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=90 -DRPU_BLAS=OpenBLAS`, torch 2.15.0+cu132, scikit-build 0.18.1) on one H100 80GB HBM3 in a bounded Slurm job (primary's `agent_space/nvchk/aihw_flake.sh`), then `pytest -q test_simulator_tiles.py -k test_set_forward_out_noise_std` 40 times: **3 of 40 runs failed** (runs 10, 21, 33: the `ConstantStep`, `Inference` and `InferenceCuda` variants, `AssertionError not raised`). That is the ROCm rate (Windows 1 of 30 on cp313 and 0 of 30 on cp312, Linux gfx90a about 10 percent). Upstream's CUDA build fails the same way on NVIDIA hardware, so under jeff's parity rule this is an upstream test flake, release-noted, not a port defect.
