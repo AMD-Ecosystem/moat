@@ -8,7 +8,7 @@
   "ext_type": "python-torch",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T03:22:49Z",
-  "updated_at": "2026-12-11T00:08:41Z",
+  "updated_at": "2026-12-15T06:14:08Z",
   "head_sha": "257dfb86f7d0d20722243c53b80008da65277148",
   "depends_on": [],
   "waivers": {
@@ -146,6 +146,7 @@
   "pr_url": "https://github.com/wenet-e2e/wenet/pull/2831",
   "pr_number": 2831,
   "pr_opened_at": "2026-12-11T00:08:41Z",
-  "pr_state": "open",
-  "published_sha": "257dfb86f7d0d20722243c53b80008da65277148"
+  "pr_state": "merged",
+  "published_sha": "257dfb86f7d0d20722243c53b80008da65277148",
+  "pr_merged_at": "2026-12-15T06:14:08Z"
 }
