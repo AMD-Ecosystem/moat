@@ -2019,3 +2019,129 @@ cc 80 emits to the `_80` targets, cc 90 to the `_90` targets: **633 / 633 NVRTC_
 ### Not run (needs an NVIDIA GPU)
 
 Everything that loads `libcuda`: the accel classes on a real device through either route (including the three RoPE kernels in a Llama 3.2 batched decode, and round 10's expectations that `ConversationEncodingAccelTest` fails alike at 21345d82 and 5cde4a93 and that `Gemma4Q4_0LongPrefixNllScreenAccelTest`'s pooled delta is measured at both heads), the end-to-end runs, and `theBatchedDeltaRuleScanIsSharedForThe128WideState`. cuda-not-validated.
+## Review 2026-12-15, round 10 (linux-gfx942, reviewer; fork `moat-port` ec941bf8..5cde4a93: merge 6b44f53d and porter round 10)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on a fresh clone of the fork at 5cde4a93. Upstream's part (312cda1d..21345d82, brought in by 6b44f53d) is kept apart from ours (the conflict resolution, and 5b3353bd and 5cde4a93). One child agent independently checked the merge body, the "no HIP adaptation needed" claim, and every figure in the two docs commits against porter round 10's logs (read-only, from its job directory). I re-read the cited code and logs for each verdict and dropped one claim that did not hold.
+
+Gates:
+- `utils/jargon.py --port jitllm` clean; `moatlib.py audit-commits jitllm` OK; `utils/prose.py` clean on the three messages.
+- Titles are 37, 58 and 62 characters. `[ROCm]` is on the two docs commits (they change the HIP row) and not on the merge.
+- No trailers in our commits. The one `Co-authored-by` in the range is in upstream's 9038e526.
+- `git status --porcelain` clean; fork `moat-port` is 5cde4a93 (`ls-remote`).
+
+Toolchain:
+- One `cp -a` of the sync10 job's `tc/`, repointed to this job: `env.sh`, the scripts, `setvars.sh`, `tornado-argfile`, the `bin/{sdk,bin}` and `ocl` links, and the `libtornado-ck.so` RUNPATH (patchelf).
+- `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` installed into `$FLEET_VENV`, then `rocm-sdk init`; `hipconfig --version` 7.17.26434.
+- The copied SDK's `var/hip-codecache` was not emptied, because the removal was refused by the harness. It was built by the same TornadoVM for the same gfx942 target.
+- `HIP_VISIBLE_DEVICES=3` (the dispatcher's), `ulimit -c 0`. `tornado --devices` shows OpenCL gfx942 and HIP MI300X at 192 GB each, the whole GPU, as in round 10.
+
+Nothing was pushed to the fork, nothing was validated, and the GPU was used only for the screen reproduction below.
+
+### Summary
+
+**Verdict: review-passed.**
+- No code or docs finding.
+- The merge brings upstream's delta and nothing else, and the conflict resolution is right.
+- Nothing upstream added in this range needs a HIP adaptation.
+- The figures in 5b3353bd and 5cde4a93 are accurate.
+- Both of the porter's judgments are reproduced on this host to every digit.
+- Two pushed commit messages overstate something. Only the PR-preparation squash can change them, so under the standing rule they are squash items 9 and 10 below and do not block.
+
+The bigger news is outside the round: upstream has since landed its own HIP backend (question 1).
+
+### What the request asked to check
+
+**The merge (6b44f53d), upstream's part apart from ours.**
+- The parents are ec941bf8 and 21345d82, and fork `main` is 21345d82.
+- Excluding README.md, both halves of the merge have identical patch ids:
+
+| Comparison | patch id | Size |
+|---|---|---|
+| `git diff ec941bf8 6b44f53d` and upstream's `git diff 312cda1d 21345d82` | bd1dfbdc | 131 files +13849/-449 |
+| `git diff 21345d82 6b44f53d` and the port's earlier `git diff 312cda1d ec941bf8` | a83154cb | 57 files +1165/-206 |
+
+- `git show --remerge-diff 6b44f53d` touches only README.md, at the feature list. The resolution keeps the port's HIP wording on three bullets: "any GPU", "Built to serve" (tensor cores "(CUDA, HIP)") and "Vendor libraries" (hipBLAS and MIOpen). It also takes upstream's Spring AI clause on the "Java AI stack" bullet, and drops nothing from either side.
+- The body's list matches `git log 312cda1d..21345d82` (57 commits, 16 merges), with every named feature present. The one inaccuracy is squash item 9.
+
+**No HIP adaptation needed (upstream's added lines in `src`).**
+- The only backend gate upstream added is `PerformanceCliffs`' `CUDA_GRAPHS_OFF`. It fires when the backend string contains CUDA or PTX.
+- On HIP, `PlanDiagnostics` reports "HIP". The port's `CudaGraphDefault` keeps graphs off on HIP unless `-Djitllm.cudaGraphs=true` is set, so no warning on HIP is right.
+- `FP32_KV_FORCED` is backend-neutral.
+- The RoPE kernels read the precomputed table with plain loads and no gate.
+- The sampler device guard (0c11a6bd) is property-based, not backend-based.
+- No new `BackendId`, CUDA, PTX or vendor gate.
+
+**5b3353bd.**
+- The clause dates the four H100 Qwen3.5 figures, and no number changed.
+- 22e97c78 is upstream's ("run the batched delta-rule scan four columns a warp"; "Not bit-preserving"). It is reachable from 312cda1d, so round 8's merge brought it in.
+- The H100 run of 2026-12-04 predates it.
+- CUDA takes the scan: `warpScan()` is `deltaWarpEligible && isTensorCoreCapableBackend()`, and that is true for CUDA at sm >= 80 (`TornadoDevices.java:238-241`).
+
+**5cde4a93.** Every figure rounds correctly from porter round 10's `[kv-precision]` lines:
+
+| Test, device | single-token | batched | result |
+|---|---|---|---|
+| Gemma 4 Q8_0 defaults, 304 CUs | 0.011649257 | 0.015566694 | 2 F |
+| Gemma 4 Q8_0 packed-off, 304 CUs | 1.5290946e-4 | 0.006795451 | 2/0 |
+| Gemma 4 Q8_0 defaults, 38 CUs (scratch) | | 0.012130902 | |
+| Gemma 4 Q8_0 packed-off, 38 CUs (scratch) | | 0.0050324229 | |
+
+- The pre-merge ec941bf8 runs (`logs/pre/g4q8-*.log`, build banner jitllm 3.1.0) give identical values, so the body's "at this tree and before the latest upstream merge alike" holds.
+- `Gemma4BatchPrefillLayers.gemmSplits` (`:782-800`) takes `smCount()` (`:771-773`), which is `TornadoDevices.target().computeUnits()`. That is upstream's code; the file is unchanged by the port. The Qwen3.5 figures are unchanged at the head.
+- The cell's "on the whole GPU (304 CUs)" also covers Llama 1B Q4_0's 0.069. That figure was measured on a whole MI300X (round 2, re-measured as 0.06883 in round 3), so the device is right, but it predates the RoPE-scaling merge (question 2).
+
+**The porter's judgment 1: `ConversationEncodingAccelTest` is upstream test debt. Reproduced.**
+- Unported upstream 21345d82 in a worktree, with `TORNADOVM_HOME` unset (Maven Central TornadoVM 8.2.0, no HIP), ran `./mvnw -B verify -Paccel-tests -Dsurefire.failIfNoSpecifiedTests=false -Dtest=ConversationEncodingAccelTest`. Result: 3 / 1 F, `aSingleTurnConversationEncodesLikeThePromptForm:60`, expected 14 tokens `128000, 128006, 882, ...`, got 39 tokens `128000, 128006, 9125, ...` (the date-header system turn).
+- The same class at 5cde4a93 with `-Dtornadovm.sdk` gives the identical assertion and token lists.
+- The test is untouched since 59b5bd2d (2026-12-05, "llama: write the template's date lines in every conversation when it does"). It is still unchanged at upstream's current tip 69bdf068. 21722fb5 ("Fix two unit-test failures on main") fixes other tests.
+
+**The porter's judgment 2: `Gemma4Q4_0LongPrefixNllScreenAccelTest` depends on the text. Reproduced on GPU** (the whole MI300X, the class alone, one worktree at 5cde4a93, only README.md swapped):
+
+| code, README.md | prose delta | architecture delta | pooled | result |
+|---|---|---|---|---|
+| 5cde4a93, its own | +0.01294 | +0.03275 | +0.02284 | 1 F (0.020 limit) |
+| 5cde4a93 code, ec941bf8's README | -0.02141 | +0.03275 | +0.00567 | pass |
+| 5cde4a93 code, upstream 21345d82's README | -0.03771 | +0.03275 | -0.00248 | pass |
+
+- All three rows equal the porter's to every digit.
+- The architecture passage scores identically in all three, so the code path is the same. The pass or fail follows only the prose passage, that is the README text the merge changed.
+- The screen sits on its margin: the architecture passage alone is +0.033.
+
+### Findings
+
+None in code or docs.
+
+### Records corrected in place
+
+None. Porter round 10's notes check out, apart from what the squash items below cover. One child-agent claim was dropped: it said the scratch compute-unit worktree was at 5b3353bd rather than 5cde4a93, but the sync10 transcript shows `wt-cu` was created at both commits, and the code is identical either way.
+
+### Squash list
+
+Items 1-7 stand, and item 8 stays as Jeff rules it (Review 2026-12-10 round 9, question 2). Added:
+
+9. 6b44f53d (merge): "Llama 3.1/3.2 long-context RoPE scaling from rope_freqs.weight (in the batched prefill kernels and the batched MMA decode)" is wrong about where it applies.
+   - The three kernels 9bb89163 changed in `TransformerBatchPrefillKernels` are batched-decode RoPE kernels: `batchedDecodeRopeWithKVCachePacked`, `batchedDecodePagedRopeWithKVCachePacked` and `...KVFP16`. Their only caller is `LlamaFP16LayersBatchDecodeMMA`.
+   - The scaling itself is applied in the loaders (`AbstractModelLoader`/`RopeFrequencies`) for every path.
+   - Fix: say "applied by the model loaders, with the batched-decode RoPE kernels now reading the precomputed table". Porter round 10's notes ("the three batched RoPE kernels") are fine as written.
+10. 5b3353bd: "on the MI300X it moved the batched Qwen3.5 figures" states 22e97c78 as the cause. Review 2026-12-10 found it the likely cause but never bisected it. Fix: say "the batched Qwen3.5 figures moved on the MI300X across the merge that brought it in". The cell text only dates the figures and is accurate.
+
+### Upstream state at this review
+
+- Upstream `main` is now 69bdf068 (2026-12-15), 221 commits past 21345d82, 353 files +45921/-2453.
+- It includes upstream's own HIP work, merged 2026-12-11..15:
+  - #290 `-Djitllm.hip.capabilities`;
+  - #312-#320, which bring HIP decode kernels, prefill fragments, Qwen3.5, Gemma 4, Phi-3/Mistral/Granite, LFM2, gpt-oss, runtime switches and mixed quants;
+  - #328, the README;
+  - #362, RDNA4 defaults;
+  - then "Prepare release 3.2.0".
+- At 69bdf068, `TornadoDevices` grants HIP capabilities by default only on gfx12 (RDNA4, verified on a Radeon AI PRO R9700). On other AMD GPUs, gfx942 included, the scalar kernels run with an FP32 cache unless `-Djitllm.hip.capabilities` names a set.
+- `git merge-tree moat-port upstream/main` conflicts in 17 files: README, `CudaGraphDefault`, `Fp16KeyValueSupport`, `NativeLibrarySupport`, `PlanDiagnostics`, `TornadoDevices`, `NativePrefillSupport`, nine `*PlanProvider`, and two tests.
+- So round 10 is no longer the final sync, and the port's PR now overlaps upstream's own design (question 1).
+
+### Questions for Jeff
+
+1. **Upstream landed its own HIP backend after round 10's base: RDNA4 defaults, opt-in capabilities elsewhere, release 3.2.0. A sync of `moat-port` now conflicts in 17 files.** Recommendation: put jitllm on hold before validation runs on 5cde4a93, since that evidence would describe a branch that cannot be offered as is. Then give a porter a rescope round: merge upstream's tip (never rebase), adopt upstream's capability mechanism (`hipDefaultCapabilities`, `-Djitllm.hip.capabilities`), and reduce the port to what upstream lacks, chiefly default grants and the FP16 cache for CDNA (gfx942/gfx950) and RDNA3, backed by our MI300X evidence.
+2. **Llama 1B Q4_0 figures in the HIP cell (0.069, 0.0035) predate the RoPE-scaling merge (porter question 1).** Recommendation: rerun GpuFp16KvLlamaQ4AccelTest in the next validation job (fetch Llama-3.2-1B-Instruct-Q4_0.gguf there) and change the two figures in a docs commit only if they move. 9bb89163 changes the frequency table for every Llama 3.2 position, so they may move.
+3. **`Gemma4Q4_0LongPrefixNllScreenAccelTest` (porter question 2).** Recommendation: record it as a text-dependent screen, not a regression, and change neither the shared test nor the README. The same code passes with either the pre-merge README or upstream's, and fails only on the merged README's text, as reproduced above.
+4. **`ConversationEncodingAccelTest` (porter question 3).** Recommendation: count it as upstream test debt beside `theBatchedDeltaRuleScanIsSharedForThe128WideState`. It fails identically on unported upstream 21345d82 and is still unchanged at upstream's tip.
+5. **Squash items 9 and 10 (two message overstatements, merge body and 5b3353bd).** Recommendation: take them into the PR-preparation squash as worded above. They need no porter round.
