@@ -6874,3 +6874,30 @@ Existing calls `type2_facs_omega(omegai, LI, LC, rca)` deduce `<0>`; the compile
 **HIP side, for whoever takes the fix.** HIP compile of the same three trees for gfx90a (`GPU4PYSCF_BACKEND=hip`, TheRock SDK 10.1 from the image, `--offload-device-only -S` with the recorded commands): the device output is pre-link LLVM IR (relocatable device code), and there `type2_facs_omega` already stores through flat pointers in base (259 `store double ... ptr`), so any address-space inference would happen at device link time; not followed further here. The HIP build of head also adds `-Wunused-value` warnings (`nodiscard` `hipError_t` ignored) at ecp_type2_ip.cuh:408, 409, 412, 426, 427 (`cudaGetDevice`, `cudaGetDeviceProperties`, `cudaMalloc`, `cudaStreamSynchronize`, `cudaFree` in `type2_launch_lowmem`), ecp_type2_ip.cu:269 and ecp_type2_ipip.cu:377, 436 (the `cudaGetLastError();` that clears the refusal); base has none in these TUs. nvcc does not warn on them. Harmless, but a `(void)` cast or using the return values would keep the HIP build of these TUs warning-free.
 
 **Verdict.** CUDA compile and link pass at 17117e33 (nvcc 12.8.93, sm_80 and sm_90), no new nvcc diagnostics, compile commands identical to d8f67019. One device-code regression on the CUDA path (the shared `type2_facs_omega` callee's stores become generic in the existing general kernels), with a two-line fix suggested above; not a compile failure, and not fixed or pushed here.
+## Validation 2026-12-14 (linux-gfx1100, validator): hip-ecp-gshell 17117e33 -- COMPLETED
+
+Requested by jeff: wave32 evidence at the follow-up branch head. Fleet job; no pin from the dispatcher, all four cards idle by `amd-smi process`, so `HIP_VISIBLE_DEVICES=0`; AMD Radeon Pro W7800 48GB, `gcnArchName` b'gfx1100', `__config__.shm_size` 64512. Every GPU run under `ulimit -c 0`, one GPU process at a time, CuPy liveness check before every file. No hang, no timeout, no wedge.
+
+**Environment.** As the 2026-12-09 entry on this platform: TheRock ROCm 10.1.0 SDK from the image (`ROCM_PATH=HIP_PATH=<sdk>`, `LD_LIBRARY_PATH=<sdk>/lib`), `OMP_NUM_THREADS=2`, new job venv `$FLEET_VENV/g4p` (`/usr/bin/python3.11 -m venv`) installed from the 2026-12-09 job venv's `pip freeze`: numpy 2.2.6, scipy 1.17.1, cupy-rocm-7-0 14.2.0, pyscf 2.14.0, pyscf-dispersion 1.7.0, geometric 1.1.1, basis-set-exchange 0.12, h5py 3.16.0, pytest 9.2.0, pytest-xdist 3.8.0, pytest-timeout 2.4.0, cmake 3.31.6, **MCFun 0.2.6**.
+
+**Clone.** Fresh `git clone -b hip-ecp-gshell https://github.com/AMD-Ecosystem/gpu4pyscf projects/gpu4pyscf/src`, `protect-fork gpu4pyscf` installed, `git rev-parse HEAD` = 17117e33b7365f467d0d8f9bfd1666e7e1eccb45 = head_sha = reviewed_sha; merge-base with upstream master = d8f67019. (Upstream master has since moved to 9cb99738; not part of this head.) `classify gpu4pyscf ae9c4105 17117e33`: mixed, arch_independent False, so a full run.
+
+**Build** (`utils/timeit.sh gpu4pyscf compile`, exit 0), master's README procedure, no prior build dir:
+```
+GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx1100 CMAKE_BUILD_ARGS='--parallel 32 --verbose' python setup.py build_py
+```
+11 libraries; 114 lines with `--offload-arch=gfx1100` and no other arch; `-mllvm -disable-machine-licm` on the same 114.
+
+**ECP.** `python -m pytest gpu4pyscf/gto/tests/test_ecp.py -p no:xdist -p no:cacheprovider -v`: **9 passed, 0 skipped** (the six g-shell derivative tests that skip on master at shm_size 64512 all pass: cart_ip1, cart_ipipv, cart_ipvip_cart, ipip_per_atom_non_leading_ecp_atoms, sph_ipnuc, sph_iprinv). NaH end to end (Na 0 0 0, H 0 0 1.9 A; Na with test_ecp.py's `cu1_basis` and its G-projector ECP, H cc-pvdz; RHF conv_tol 1e-12; GPU vs CPU PySCF): energy 2.7e-13, gradient max diff 4.56e-11 (max |g| 0.046), Hessian max diff 7.91e-10 (max |h| 0.013); the porter's gfx90a values were 4.58e-11 / 7.90e-10.
+
+**Tests** (`utils/timeit.sh gpu4pyscf test`), the 2026-12-09 selection: all 258 `gpu4pyscf/**/tests/test_*.py`, one pytest process per file, serially:
+```
+timeout -k 30 1800 python -m pytest <file> -p no:xdist -p no:cacheprovider -q -rfE -m 'not slow and not benchmark and not special' -k 'not _high_cost' --junitxml=<per-file>
+```
+One runner, 1 h 45 min, per-file times add to 6156 s; 227 files rc 0, 17 rc 1, 14 rc 5 (all deselected), none timed out.
+
+**Result: 2258 passed / 33 failed / 105 skipped / 0 errors over 2396 tests**, against 2252/33/111/0 at ae9c4105 on this platform (2026-12-09 junit, with the three MCFun files from its MCFun 0.2.6 rerun). Compared per file and per test against those junit files: **the only difference in all 258 files is gto test_ecp.py 3/0/6/0 -> 9/0/0/0**; every other test has the same outcome. The 33 failures are the 2026-12-09 set by name: df test_j_energy_per_atom; pbc/df test_ft_ao_strain_deriv; multigrid_v3 test_scf_2d_against_fft; pbc gks x5; krks df_rsh_grad and sr_rsh_grad, kuks df_rsh_grad, rks df_sr_rsh_grad; slabdipole x2, slabgate x1; gdm krks_uniform_grid and kuhf; ghf scf_properties[gdf] x2 and hf_conversion x2; get_rho_*_built x4; pbc soscf nr_* x5; pbc x2c test_to_cpu; tdscf test_rtddft_ris_diffuse (the fp32 Krylov margin of the 2026-12-09 entry) and test_krylov_eigenvalue. None involves ECP, and no file failed that passed at ae9c4105, so no master rerun was needed. The upstream pbc and UKS commits in the delta (#1099, #1098, #1100) changed no outcome here.
+
+**Gates.** CUDA compile: not run here (no CUDA toolkit on this host); owed at 17117e33 on the mi355 host, as the porter entry says. `python3 utils/jargon.py --port gpu4pyscf` (local `master` = d8f67019): clean. Documentation: the build is unchanged and master's README "Building for AMD GPUs (ROCm)" section is the procedure used. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked `from_h5.xyz` (test output).
+
+**Verdict:** completed at 17117e33 on linux-gfx1100. With linux-gfx90a this satisfies both Linux wavefront gates at the head.
