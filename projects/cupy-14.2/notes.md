@@ -1606,3 +1606,7 @@ python -m pip wheel -v --no-build-isolation --no-deps -w <out> .
 `python3 utils/jargon.py --port cupy-14.2`: clean. Docs: `docs/source/install.rst` carries the Windows ROCm build section and the wheel install text checked by the earlier reviews. Integrity: `git -C projects/cupy-14.2/src status --porcelain --untracked-files=no` empty at `8783b15e1`. Scratch (`D:/Develop/cupy-wintest`) holds the venv, suite copy, CUDA clones and logs; the release wheels in `D:/Develop/release-assets/cupy-14.2/win/` were not touched.
 
 Still owed on windows-gfx1151: the 17 files above (about 6 h of the dev line's cold timings, 1.5 h at the 3-hour budget used here). Re-run with `python D:/Develop/cupy-wintest/drive.py` (it skips files with a `.done` marker) and compare with `D:/Develop/cupy-wintest/cmp.py`.
+
+## Ruling 2026-12-15: Windows wheels' long-description example
+
+The five Windows wheels built at 8783b15e1 carry the shared ROCm long description, whose example install line names `rocm[device-gfx942]`; ROCm 10.2 has no Windows gfx942 device package. jeff ruled (2026-12-15) to ship the five wheels as built. The release notes' Windows install line names `rocm[device-gfx1151]` with the same "replace with your GPU" wording, and the release-tools patch gives the Windows config its own example target at the next rebuild (a new ROCm or a patch release).
