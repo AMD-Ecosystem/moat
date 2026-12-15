@@ -89,3 +89,5 @@
 {"kind":"phase","ts":"2026-12-15T10:07:21Z","phase":"compile","seconds":4162.645,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cupy_rel.bat 312 3.12"}
 {"kind":"phase","ts":"2026-12-15T11:17:39Z","phase":"compile","seconds":4139.551,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cupy_rel.bat 313 3.13"}
 {"kind":"phase","ts":"2026-12-15T12:27:33Z","phase":"compile","seconds":4125.26,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cupy_rel.bat 314 3.14"}
+{"kind":"session","ts":"2026-12-15T12:31:38Z","epoch":1797337898.594655,"event":"start","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-15T12:35:45Z","epoch":1797338145.778326,"event":"end","platform":"windows-gfx1151"}
