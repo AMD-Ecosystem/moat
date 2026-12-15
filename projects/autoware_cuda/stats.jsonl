@@ -348,3 +348,5 @@
 {"kind":"phase","ts":"2026-12-15T19:50:55Z","phase":"test","seconds":29.933,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261215-105820-fix4-autoware-cuda-pr14-prompt/w/census/census2.sh"}
 {"kind":"phase","ts":"2026-12-15T19:54:58Z","phase":"test","seconds":222.112,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261215-105820-fix4-autoware-cuda-pr14-prompt/w/test_s2.sh"}
 {"kind":"phase","ts":"2026-12-15T19:55:49Z","phase":"test","seconds":50.146,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261215-105820-fix4-autoware-cuda-pr14-prompt/w/test_s1.sh"}
+{"kind":"phase","ts":"2026-12-15T21:12:58Z","phase":"compile","seconds":18.266,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261215-130344-cudacheck-autoware-cuda-650a9bd-prompt/moat/../w/scripts/cuda_ws.sh 650a9bd"}
+{"kind":"phase","ts":"2026-12-15T21:13:16Z","phase":"compile","seconds":18.185,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261215-130344-cudacheck-autoware-cuda-650a9bd-prompt/moat/../w/scripts/cuda_ws.sh 78e40fa"}
