@@ -877,3 +877,6 @@ Recommendation: (a). The deferral `rocm-llvm-dfa-jump-threading-miscompile` is c
 
 ### Stage and what is next
 Stage `porting`, lock released. Next: the coordinator's nvcc check at `e2000a04` (comment only), then Phase 5 on Windows gfx1151 as planned. The comment-only delta does not change compiled output.
+
+### Ruling: DFA workaround stays on for every compiler (jeff, 2026-12-15)
+After the gate round (fork e2000a04, comment fix only) measured that neither `hiprtcVersion` (9.0 in ROCm 10.2.0 and the 10.4 nightly) nor the HIP runtime version (7.18 spans fixed and unfixed nightlies; no released ROCm carries 2edd62c274ea) identifies a fixed compiler, jeff chose (a): keep `-enable-dfa-jump-thread=false` unconditional. Revisit when a ROCm release carrying the fix ships: gate on that release's HIP version and check with `test_bvh_query_runtime_kind`.
