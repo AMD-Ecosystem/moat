@@ -1,0 +1,767 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "be6ad97fdb51",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "runtime/gpu/tensorrt/LayerNormPlugin/LayerNormPlugin.cu",
+      "runtime/gpu/tensorrt/LayerNormPlugin/LayerNormPlugin.h"
+    ],
+    "markers": {
+      "kernel": 3,
+      "device_code": 8,
+      "launch": 2
+    },
+    "libraries": {
+      "cub": 2
+    }
+  },
+  "components": [
+    {
+      "id": "executable:api_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:arpa2fst",
+      "kind": "executable",
+      "where": "runtime/core/kaldi/CMakeLists.txt"
+    },
+    {
+      "id": "executable:decoder_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:fstspecial-bin",
+      "kind": "executable",
+      "where": "runtime/core/patch/openfst/src/extensions/special/CMakeLists.txt"
+    },
+    {
+      "id": "executable:grpc_client_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:grpc_server_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:http_client_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:http_server_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:label_checker_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:websocket_client_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "executable:websocket_server_main",
+      "kind": "executable",
+      "where": "runtime/core/bin/CMakeLists.txt"
+    },
+    {
+      "id": "library:bpu_asr_model",
+      "kind": "library",
+      "where": "runtime/horizonbpu/bpu/CMakeLists.txt"
+    },
+    {
+      "id": "library:decoder",
+      "kind": "library",
+      "where": "runtime/core/decoder/CMakeLists.txt"
+    },
+    {
+      "id": "library:frontend",
+      "kind": "library",
+      "where": "runtime/core/frontend/CMakeLists.txt"
+    },
+    {
+      "id": "library:fstspecial",
+      "kind": "library",
+      "where": "runtime/core/patch/openfst/src/extensions/special/CMakeLists.txt"
+    },
+    {
+      "id": "library:http",
+      "kind": "library",
+      "where": "runtime/core/http/CMakeLists.txt"
+    },
+    {
+      "id": "library:kaldi-decoder",
+      "kind": "library",
+      "where": "runtime/core/kaldi/CMakeLists.txt"
+    },
+    {
+      "id": "library:kaldi-util",
+      "kind": "library",
+      "where": "runtime/core/kaldi/CMakeLists.txt"
+    },
+    {
+      "id": "library:ov_asr_model",
+      "kind": "library",
+      "where": "runtime/openvino/ov/CMakeLists.txt"
+    },
+    {
+      "id": "library:post_processor",
+      "kind": "library",
+      "where": "runtime/core/post_processor/CMakeLists.txt"
+    },
+    {
+      "id": "library:utils",
+      "kind": "library",
+      "where": "runtime/core/utils/CMakeLists.txt"
+    },
+    {
+      "id": "library:websocket",
+      "kind": "library",
+      "where": "runtime/core/websocket/CMakeLists.txt"
+    },
+    {
+      "id": "library:wenet_api",
+      "kind": "library",
+      "where": "runtime/core/api/CMakeLists.txt"
+    },
+    {
+      "id": "library:wenet_grpc",
+      "kind": "library",
+      "where": "runtime/core/grpc/CMakeLists.txt"
+    },
+    {
+      "id": "library:xpu_conformer",
+      "kind": "library",
+      "where": "runtime/kunlun/xpu/CMakeLists.txt"
+    },
+    {
+      "id": "option:BPU",
+      "kind": "option",
+      "where": "runtime/horizonbpu/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to build with BPU"
+    },
+    {
+      "id": "option:BUILD_TESTING",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to build unit test"
+    },
+    {
+      "id": "option:CXX11_ABI",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "whether to use CXX11_ABI libtorch"
+    },
+    {
+      "id": "option:GPU",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "whether to build with GPU"
+    },
+    {
+      "id": "option:GRAPH_TOOLS",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "whether to build TLG graph tools"
+    },
+    {
+      "id": "option:GRPC",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "whether to build with gRPC"
+    },
+    {
+      "id": "option:HTTP",
+      "kind": "option",
+      "where": "runtime/raspberrypi/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "whether to build with http"
+    },
+    {
+      "id": "option:IPEX",
+      "kind": "option",
+      "where": "runtime/ipex/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to build with Torch+IPEX"
+    },
+    {
+      "id": "option:ITN",
+      "kind": "option",
+      "where": "runtime/android/app/src/main/cpp/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to use WeTextProcessing"
+    },
+    {
+      "id": "option:ONNX",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "OFF",
+      "doc": "whether to build with ONNX"
+    },
+    {
+      "id": "option:OPENVINO",
+      "kind": "option",
+      "where": "runtime/openvino/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to build with OpenVINO"
+    },
+    {
+      "id": "option:TORCH",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to build with Torch"
+    },
+    {
+      "id": "option:WEBSOCKET",
+      "kind": "option",
+      "where": "runtime/ios/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to build with websocket"
+    },
+    {
+      "id": "option:XPU",
+      "kind": "option",
+      "where": "runtime/kunlun/CMakeLists.txt",
+      "default": "ON",
+      "doc": "whether to build with XPU"
+    },
+    {
+      "id": "test:CTC_PREFIX_BEAM_SEARCH_TEST",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:FEATURE_PIPELINE_TEST",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:POST_PROCESSOR_TEST",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:UTILS_TEST",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_lexicographic",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_lexicographic-test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_log",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_log-test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_minmax",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_minmax-test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_power",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_power-test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_tropical",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:algo_test_tropical-test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:ctc_prefix_beam_search_test",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:feature_pipeline_test",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:fst_test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:fst_test-test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:post_processor_test",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:utils_test",
+      "kind": "test",
+      "where": "runtime/core/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:weight_test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:weight_test-test",
+      "kind": "test",
+      "where": "runtime/core/patch/openfst/src/test/CMakeLists.txt"
+    },
+    {
+      "id": "test:xpu_conformer_test",
+      "kind": "test",
+      "where": "runtime/kunlun/xpu/CMakeLists.txt"
+    },
+    {
+      "id": "python:wenet-train",
+      "kind": "feature",
+      "where": "wenet/bin/train.py, wenet/utils/train_utils.py, wenet/utils/executor.py",
+      "added_by": "planner",
+      "note": "torch_ddp (nccl->RCCL) training on --device cuda; AMP GradScaler/autocast fp16+bf16; invisible to the scan: pure PyTorch"
+    },
+    {
+      "id": "python:wenet-train-fsdp",
+      "kind": "feature",
+      "where": "wenet/utils/fsdp_utils.py, train_utils.py --train_engine torch_fsdp",
+      "added_by": "planner",
+      "note": "FSDP sharding strategies, mixed precision, activation checkpointing"
+    },
+    {
+      "id": "python:wenet-train-deepspeed",
+      "kind": "feature",
+      "where": "train_utils.py --train_engine deepspeed, examples/*/whisper/conf/ds_stage*.json",
+      "added_by": "planner",
+      "note": "DeepSpeed ZeRO engine; upstream DeepSpeed supports ROCm, may JIT-build ops"
+    },
+    {
+      "id": "python:wenet-recognize",
+      "kind": "feature",
+      "where": "wenet/bin/recognize.py, wenet/bin/alignment.py",
+      "added_by": "planner",
+      "note": "GPU decoding: ctc_greedy/ctc_prefix_beam/attention/attention_rescoring, autocast"
+    },
+    {
+      "id": "python:wenet-cli",
+      "kind": "feature",
+      "where": "wenet/cli/transcribe.py, wenet/cli/model.py, wenet/cli/punc_model.py",
+      "added_by": "planner",
+      "note": "wenet CLI / load_model(device='cuda') inference on pretrained models"
+    },
+    {
+      "id": "python:model-families",
+      "kind": "feature",
+      "where": "wenet/models/* (transformer, conformer, squeezeformer, efficient_conformer, branchformer, e_branchformer, paraformer, whisper, firered, ctl_model, transducer, ssl, finetune/lora)",
+      "added_by": "planner",
+      "note": "forward+backward on GPU per family; sdpa paths (use_sdpa) use F.scaled_dot_product_attention"
+    },
+    {
+      "id": "python:transducer-torchaudio-rnnt",
+      "kind": "feature",
+      "where": "wenet/models/transducer/transducer.py:180,495",
+      "added_by": "planner",
+      "note": "torchaudio.functional.rnnt_loss on GPU (default transducer loss); the ROCm torchaudio wheel's GPU kernel"
+    },
+    {
+      "id": "python:k2-optional",
+      "kind": "feature",
+      "where": "wenet/models/k2/model.py, wenet/models/transducer/transducer.py:503 (enable_k2)",
+      "added_by": "planner",
+      "note": "optional k2 (LF-MMI, HLG decode, pruned RNNT) against the merged k2 ROCm support"
+    },
+    {
+      "id": "python:lora-finetune",
+      "kind": "feature",
+      "where": "wenet/models/finetune/lora/utils.py",
+      "added_by": "planner",
+      "note": "hard-coded .cuda()/torch.cuda.empty_cache(); svd_lowrank on GPU"
+    },
+    {
+      "id": "python:onnx-gpu-export",
+      "kind": "feature",
+      "where": "wenet/bin/export_onnx_gpu.py:813,966,1089; wenet/bin/recognize_onnx_gpu.py",
+      "added_by": "planner",
+      "note": "hard-codes onnxruntime CUDAExecutionProvider; the AMD onnxruntime provider is MIGraphX (decision Q1)"
+    },
+    {
+      "id": "test:pytest-suite",
+      "kind": "test",
+      "where": "test/ (17 files), .github/workflows/unit_test.yml",
+      "added_by": "planner",
+      "note": "upstream's CPU pytest suite; non-GPU regression set, must stay green on the ROCm torch build"
+    },
+    {
+      "id": "cuda:tensorrt-layernorm-plugin",
+      "kind": "cuda",
+      "where": "runtime/gpu/tensorrt/LayerNormPlugin/LayerNormPlugin.{cu,h}",
+      "added_by": "planner",
+      "note": "TensorRT nvinfer1 IPluginV2 plugin (3 kernels, cub BlockReduce); no ROCm TensorRT API (decision Q1)"
+    },
+    {
+      "id": "deploy:triton-gpu-runtime",
+      "kind": "deploy",
+      "where": "runtime/gpu/ (model_repo*, tensorrt*, tensorrt_fastertransformer, cuda_decoders, Dockerfile, client)",
+      "added_by": "planner",
+      "note": "Triton Inference Server deployment: TensorRT, FasterTransformer, riva-asrlib-decoder (NVIDIA Riva CUDA WFST), onnxruntime-gpu (decision Q1)"
+    },
+    {
+      "id": "docs:rocm-install",
+      "kind": "docs",
+      "where": "README.md (Install), docs/python_package.md, runtime/libtorch/README.md",
+      "added_by": "planner",
+      "note": "ROCm install path beside the CUDA and NPU sections; mark NVIDIA-only deploy paths"
+    }
+  ],
+  "covered": [
+    {
+      "id": "python:wenet-train",
+      "evidence": "torch_ddp on 1 GPU (RCCL backend), fp32 / --use_amp fp16 / --dtype bf16, conformer and u2++ configs converge (notes table); official torch 2.8.0+rocm6.4 with speed perturb + AMP too. 2-GPU DDP not run (job pinned to one GPU)"
+    },
+    {
+      "id": "python:wenet-train-fsdp",
+      "evidence": "torch_fsdp fp32 and bf16 converge (u2++); needs a harness shim for wenet_join's ProcessGroup.options (torch-version break, deferral wenet-processgroup-options-removed)"
+    },
+    {
+      "id": "python:wenet-train-deepspeed",
+      "evidence": "DeepSpeed 0.17.1 ZeRO-1/2/3 with wenet's ds_stage*.json (bf16) converge; >= 0.17.2 breaks wenet's autocast on any vendor (deferral wenet-deepspeed-0172-autocast)"
+    },
+    {
+      "id": "python:wenet-recognize",
+      "evidence": "recognize.py --device cuda == --device cpu in ctc_greedy_search, ctc_prefix_beam_search, attention, attention_rescoring (conformer, u2++, both torch builds); alignment.py is broken upstream on every device (deferral wenet-upstream-device-independent-bugs), its force_align runs on CPU by design"
+    },
+    {
+      "id": "python:wenet-cli",
+      "evidence": "wenet CLI transcribe --device cuda with the downloaded WenetSpeech u2++ model prints the reference transcript, same as cpu"
+    },
+    {
+      "id": "python:model-families",
+      "evidence": "fwdbwd harness: 93 configs/variants PASS CPU-vs-GPU loss (<= 3e-7 rel) and grad norm (<= 1.3e-4 rel), sdpa on and off; whisper NaN on CPU too, paraformer needs LFR input, efficonformer v1 upstream bug, rnnt needs k2 (notes)"
+    },
+    {
+      "id": "python:k2-optional",
+      "evidence": "k2 master built for ROCm (gfx942) against torch 2.8; transducer training with enable_k2: true converges; k2.rnnt_loss_smoothed GPU == CPU. LF-MMI/HLG decoding not exercised (needs lexicon and LM graphs)"
+    },
+    {
+      "id": "python:lora-finetune",
+      "evidence": "train.py --use_lora --only_optimize_lora --lora_reinit (gradient init: estimate_gradient, svd_lowrank on .cuda() grads) runs and converges on GPU"
+    },
+    {
+      "id": "test:pytest-suite",
+      "evidence": "official torch 2.8.0+rocm6.4: 78 passed, 1 failed (test_init_model: upstream sensevoice tokenizer gap, same on CPU)"
+    },
+    {
+      "id": "docs:rocm-install",
+      "evidence": "README AMD GPU (ROCm) section on TheRock ROCm 10.2 wheels (torch 2.15.0, torchaudio 2.11.1), docs/python_package.md, runtime/libtorch README and README_CN (LIBTORCH_PATH with the wheel's torch directory, rocm[devel], LD_LIBRARY_PATH), runtime/gpu not-yet-supported note (fork rocm 74f8acc, bc24d33); install route run verbatim, Porter round 10"
+    },
+    {
+      "id": "executable:decoder_main",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: decoder_main GPU == GPU=OFF build on the same LibTorch (chunk -1 and 16), reference transcript on WenetSpeech u2++, 1854 GPU kernel dispatches"
+    },
+    {
+      "id": "executable:label_checker_main",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built and linked"
+    },
+    {
+      "id": "executable:api_main",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built and linked"
+    },
+    {
+      "id": "executable:websocket_client_main",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built and linked"
+    },
+    {
+      "id": "executable:websocket_server_main",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built and linked"
+    },
+    {
+      "id": "library:decoder",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: TorchAsrModel USE_GPU path ran on the GPU in decoder_main"
+    },
+    {
+      "id": "library:frontend",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: feature_pipeline_test 2/2"
+    },
+    {
+      "id": "library:post_processor",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built; post_processor_test fails ProcessSpacek* identically in the unchanged CPU build (upstream)"
+    },
+    {
+      "id": "library:utils",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: utils_test 1/1"
+    },
+    {
+      "id": "library:websocket",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built"
+    },
+    {
+      "id": "library:wenet_api",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built (libwenet_api.so)"
+    },
+    {
+      "id": "library:kaldi-decoder",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built"
+    },
+    {
+      "id": "library:kaldi-util",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X: built"
+    },
+    {
+      "id": "option:GPU",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X"
+    },
+    {
+      "id": "option:TORCH",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X"
+    },
+    {
+      "id": "option:BUILD_TESTING",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X with -DBUILD_TESTING=ON"
+    },
+    {
+      "id": "option:WEBSOCKET",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X (default ON)"
+    },
+    {
+      "id": "test:UTILS_TEST",
+      "evidence": "utils_test 1/1 on the GPU runtime build"
+    },
+    {
+      "id": "test:utils_test",
+      "evidence": "utils_test 1/1 on the GPU runtime build"
+    },
+    {
+      "id": "test:FEATURE_PIPELINE_TEST",
+      "evidence": "feature_pipeline_test 2/2 on the GPU runtime build"
+    },
+    {
+      "id": "test:feature_pipeline_test",
+      "evidence": "feature_pipeline_test 2/2 on the GPU runtime build"
+    },
+    {
+      "id": "test:CTC_PREFIX_BEAM_SEARCH_TEST",
+      "evidence": "ctc_prefix_beam_search_test 1/1 on the GPU runtime build"
+    },
+    {
+      "id": "test:ctc_prefix_beam_search_test",
+      "evidence": "ctc_prefix_beam_search_test 1/1 on the GPU runtime build"
+    },
+    {
+      "id": "test:POST_PROCESSOR_TEST",
+      "evidence": "post_processor_test built and run on the GPU runtime build; 2 cases fail identically on the unchanged CPU build (upstream)"
+    },
+    {
+      "id": "test:post_processor_test",
+      "evidence": "post_processor_test built and run on the GPU runtime build; 2 cases fail identically on the unchanged CPU build (upstream)"
+    },
+    {
+      "id": "executable:arpa2fst",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X with -DHTTP=ON -DGRAPH_TOOLS=ON: built and linked (host-side code, no GPU path)"
+    },
+    {
+      "id": "option:GRAPH_TOOLS",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X with -DHTTP=ON -DGRAPH_TOOLS=ON: built and linked (host-side code, no GPU path)"
+    },
+    {
+      "id": "executable:http_client_main",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X with -DHTTP=ON -DGRAPH_TOOLS=ON: built and linked (host-side code, no GPU path)"
+    },
+    {
+      "id": "executable:http_server_main",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X with -DHTTP=ON -DGRAPH_TOOLS=ON: built and linked (host-side code, no GPU path)"
+    },
+    {
+      "id": "library:http",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X with -DHTTP=ON -DGRAPH_TOOLS=ON: built and linked (host-side code, no GPU path)"
+    },
+    {
+      "id": "option:HTTP",
+      "evidence": "GPU runtime build (-DGPU=ON -DTorch_DIR=<ROCm torch LibTorch>, fork 15c6342) on MI300X with -DHTTP=ON -DGRAPH_TOOLS=ON: built and linked (host-side code, no GPU path)"
+    },
+    {
+      "id": "test:algo_test_lexicographic",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_lexicographic-test",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_log",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_log-test",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_minmax",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_minmax-test",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_power",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_power-test",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_tropical",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:algo_test_tropical-test",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:weight_test",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "test:weight_test-test",
+      "evidence": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): PASS"
+    },
+    {
+      "id": "python:transducer-torchaudio-rnnt",
+      "evidence": "Jeff Daily's ruling of 2026-12-02 (Q1 a) brings it back for the ROCm 10.2 stack. torchaudio 2.11.1+rocm10.2.0 has HIP kernels (libtorchaudio.so, torchaudio_prefixctc.so: NEEDED libamdhip64, .hip_fatbin); rnnt_loss cuda 56.539787 vs cpu 56.539791, forced_align cuda == cpu. examples/aishell/rnnt/conf/conformer_rnnt.yaml (enable_k2 default false) trained on the MI300X, torch 2.15.0+rocm10.2.0, toy set, 20 epochs: cv_loss 34.51 -> 0.27, acc 0.958, rc 0; trained-model loss cpu 0.290593 vs cuda 0.290652. README (ce77a44) says the default loss runs on the GPU with the 10.2 wheels and keeps k2 for the ROCm 6.4 / 7.2.4 torchaudio builds, which have no GPU rnnt_loss (checked: NotImplementedError). Porter round 9 in notes. Transducer decoding (greedy/beam search) is broken upstream on every device and not part of this item. [2026-12-09, fork rocm bc24d33: the README now says only that transducer models train on the GPU with the default loss; the k2 and ROCm 6.4 / 7.2.4 sentences are gone with the TheRock-only ruling of 2026-12-08. Re-run in Porter round 10: cv_loss 34.91 -> 0.18, acc 0.96.]"
+    }
+  ],
+  "scoped_out": [
+    {
+      "id": "library:bpu_asr_model",
+      "reason": "Horizon BPU runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "library:ov_asr_model",
+      "reason": "Intel OpenVINO runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "library:xpu_conformer",
+      "reason": "Kunlun XPU runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "option:BPU",
+      "reason": "Horizon BPU runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "option:IPEX",
+      "reason": "Intel IPEX runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "option:ITN",
+      "reason": "Android runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "option:OPENVINO",
+      "reason": "Intel OpenVINO runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "option:XPU",
+      "reason": "Kunlun XPU runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "test:xpu_conformer_test",
+      "reason": "Kunlun XPU runtime: another vendor's or a mobile backend, no CUDA and no GPU path a ROCm port touches; built and tested by upstream as is"
+    },
+    {
+      "id": "option:GRPC",
+      "reason": "upstream gRPC pin v1.37.1 (2021) does not compile with gcc 13: its bundled abseil str_format/extension.h lacks <cstdint>; fails the same in any build, host-side code with no GPU path"
+    },
+    {
+      "id": "executable:grpc_client_main",
+      "reason": "upstream gRPC pin v1.37.1 (2021) does not compile with gcc 13: its bundled abseil str_format/extension.h lacks <cstdint>; fails the same in any build, host-side code with no GPU path"
+    },
+    {
+      "id": "executable:grpc_server_main",
+      "reason": "upstream gRPC pin v1.37.1 (2021) does not compile with gcc 13: its bundled abseil str_format/extension.h lacks <cstdint>; fails the same in any build, host-side code with no GPU path"
+    },
+    {
+      "id": "library:wenet_grpc",
+      "reason": "upstream gRPC pin v1.37.1 (2021) does not compile with gcc 13: its bundled abseil str_format/extension.h lacks <cstdint>; fails the same in any build, host-side code with no GPU path"
+    },
+    {
+      "id": "library:fstspecial",
+      "reason": "openfst 'special' extension is not enabled by any wenet option (runtime/core/cmake/openfst.cmake), so no wenet build produces it; host-side code"
+    },
+    {
+      "id": "executable:fstspecial-bin",
+      "reason": "openfst 'special' extension binaries are not enabled by any wenet option; host-side code"
+    },
+    {
+      "id": "test:fst_test",
+      "reason": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): aborts 'Fst::Read: Unknown FST type vector' reading /tmp/test.fst independent of the GPU option; not port surface"
+    },
+    {
+      "id": "test:fst_test-test",
+      "reason": "openfst's own CPU test (wenet's patched openfst, no torch link, same tree for CPU and GPU builds): same fst_test abort; not port surface"
+    },
+    {
+      "id": "cuda:tensorrt-layernorm-plugin",
+      "reason": "Jeff Daily's ruling Q1=b (2026-11-23, notes 'Rulings on the planner's questions'): runtime/gpu is scoped out and documented as NVIDIA-only; TensorRT IPluginV2 has no ROCm API"
+    },
+    {
+      "id": "deploy:triton-gpu-runtime",
+      "reason": "Jeff Daily's ruling Q1=b (2026-11-23, notes 'Rulings on the planner's questions'): runtime/gpu is scoped out and documented as NVIDIA-only; Triton/TensorRT/FasterTransformer/Riva CUDA decoder stack"
+    },
+    {
+      "id": "option:ONNX",
+      "reason": "upstream option broken on every platform: its pinned onnxruntime-linux-x64-1.13.1.tgz release asset returns HTTP 404; CPU onnxruntime with no GPU path, untouched by the port"
+    },
+    {
+      "id": "option:CXX11_ABI",
+      "reason": "only selects which upstream LibTorch zip is downloaded; a ROCm build passes Torch_DIR and takes that LibTorch's own ABI flags; unchanged by the port"
+    },
+    {
+      "id": "python:onnx-gpu-export",
+      "reason": "Jeff Daily's ruling of 2026-12-08: the ONNX route is dropped from the ROCm PR. The scripts need onnxruntime-migraphx, built for ROCm 7.2.4 from repo.radeon.com, and TheRock's ROCm Python wheels are the only configuration documented; the README marks export_onnx_gpu.py and recognize_onnx_gpu.py as not yet supported on AMD GPUs (fork rocm bc24d33). The earlier MIGraphX provider change and its evidence (moat-port ff6185b) are not on the rocm branch."
+    }
+  ],
+  "owed": [],
+  "removed_from_floor": []
+}
