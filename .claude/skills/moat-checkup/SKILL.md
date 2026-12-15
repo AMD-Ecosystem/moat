@@ -90,6 +90,13 @@ the work in a commit with no pull request (MMseqs2 #1174, synced from their own 
 repository), pass that commit's URL instead: it must be on the default branch of the same
 repository, and `--content-differs` is then always required.
 
+A port the maintainers asked for in pieces (gpu4pyscf: ten PRs tracked in an issue)
+has no single PR of ours to record. Once a person has compared the port branch with
+upstream and rules that the pieces carry it, `moatlib.py set-landed-split <name>
+<PR URL>... --by <who>` checks each PR is merged in the upstream repository, records
+them in `pr_split`, makes the latest one `pr_url` with `pr_state` merged, and sets
+`published_sha` to the head, so nothing is outstanding.
+
 ## The gate is the approval, and it covers exactly what was approved
 
 Approving the review PR on our own fork means approving the code, the title and the body.
@@ -547,6 +554,13 @@ wrong for some repositories. It refuses a checkout that holds other modified fil
 and on a failed git step it stops and returns the checkout to the branch it started
 on. Without this, every
 upstream merge needs a hand-made PR and the table silently rots.
+
+`--apply --direct` skips the PR and commits the same verified corrections straight to
+the trunk (the pre-push gates still run). It is the maintainer's override while he is
+MOAT's only developer: the tool refuses it unless `gh` is authenticated as an account
+in `DIRECT_RECORD_SYNC` (`utils/upstream.py`), and always in a fleet job. Agents run on
+his token, so an agent uses it only when he asks in that session, after reading the
+drift lines against GitHub. Emptying that tuple restores the PR for everyone.
 
 A port branch that falls behind the trunk's tooling is synced by `orient.sh`, or on
 demand with `moatlib.py branch-sync --apply`. `branch-sync --all --apply` sweeps

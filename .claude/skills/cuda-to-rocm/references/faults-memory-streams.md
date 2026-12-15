@@ -515,13 +515,13 @@ Disassemble the APPLICATION's code object (`llvm-objdump --offloading <exe>`, th
 it fails; only `global_atomic_cmpswap` means it is passing by accident. A passing
 CPU-vs-GPU differential does not clear this risk. Fix it in the source, never by optimization
 level: put the atomically written buffer in `hipMalloc` memory and copy it back, or use the
-`_system` atomic variants. (cuda_voxelizer on gfx90a/MI250X: `atomicOr`/`atomicXor` voxel
+`_system` atomic variants. (cuda_voxelizer on gfx90a/MI250: `atomicOr`/`atomicXor` voxel
 table, exact at default `-O3` and Debug, 0 of 13,802 / 52,258 voxels at device `-O0`;
 gfx942 and the gfx1151 APU do not drop them. cudaKDTree: int `atomicMin`/`atomicMax`.)
 
 ## Multi-GPU
 
-**Cross-GPU flags in ordinary device memory are never seen by the peer on MI250X.** A barrier
+**Cross-GPU flags in ordinary device memory are never seen by the peer on MI250.** A barrier
 where each GPU writes a flag into its own buffer and spins on the peer's buffer through an IPC
 mapping (oneflow's P2P embedding shuffle) works on NVIDIA, where the owner's L2 is the point of
 coherence for peer accesses. With `hipMalloc` (coarse-grained) memory the write stays in the
