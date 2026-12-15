@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "review-passed",
+  "stage": "porting",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-15T19:09:21Z",
+  "updated_at": "2026-12-15T19:11:26Z",
   "head_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
   "depends_on": [
     "ccimport"
@@ -231,9 +231,9 @@
       "blocked_reason": null,
       "validated_sha": null,
       "failed_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
-      "started_at": null,
+      "started_at": "2026-12-15T19:11:26Z",
       "completed_at": null,
-      "updated_at": "2026-12-15T19:09:21Z",
+      "updated_at": "2026-12-15T19:11:26Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -280,5 +280,9 @@
     "at": "2026-12-10T19:45:02Z"
   },
   "reviewed_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
-  "porting": null
+  "porting": {
+    "arch": "windows-gfx1151",
+    "since": "2026-12-15T19:11:26Z",
+    "holder": "2e86842d8592"
+  }
 }
