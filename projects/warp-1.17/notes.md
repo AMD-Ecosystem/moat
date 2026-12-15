@@ -880,3 +880,30 @@ Stage `porting`, lock released. Next: the coordinator's nvcc check at `e2000a04`
 
 ### Ruling: DFA workaround stays on for every compiler (jeff, 2026-12-15)
 After the gate round (fork e2000a04, comment fix only) measured that neither `hiprtcVersion` (9.0 in ROCm 10.2.0 and the 10.4 nightly) nor the HIP runtime version (7.18 spans fixed and unfixed nightlies; no released ROCm carries 2edd62c274ea) identifies a fixed compiler, jeff chose (a): keep `-enable-dfa-jump-thread=false` unconditional. Revisit when a ROCm release carrying the fix ships: gate on that release's HIP version and check with `test_bvh_query_runtime_kind`.
+
+## CUDA compile check (mi355), e2000a04
+
+2026-12-15, requested by jeff Daily: the fork moved from `4c51188a` (last nvcc-checked) to `e2000a04` through two comment-only commits in `warp/native/warp.cu` (`07ebc0ac`, `e2000a04`), and a real nvcc build is owed before the round goes further. Method as "CUDA compile check (mi355), 4c51188a". Not a porter round: orient run only to sync (it offered `porter`, not taken), no lock taken, no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `e2000a04` builds with nvcc. Against `4c51188a`, 26 of 28 preprocessed units are identical and `warp.cu`'s two differ only by `__LINE__` values (`+5` after the comment); all 13 objects agree in size and symbols. Nothing here for the next round.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp117`, push URL set to `DISABLED`, local `release-1.17` and `release/1.17.0.amd0` (`e2000a04`, the tip) fetched, detached at `e2000a04c17b831f19e27dfccf1425f1e20328f5`, `git lfs install --local --skip-repo`, `git lfs pull`, LFS `pre-push` removed. `git log 4c51188a..e2000a04`: `07ebc0ac` and `e2000a04` only. `git diff --stat 4c51188a e2000a04`: `warp/native/warp.cu` +7/-2, one hunk at line 5250 inside `wp_hip_compile_program` (the 2-line DFA comment becomes 7 lines; net +5), no code line and no build file changed. Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the clone, under `utils/timeit.sh warp-1.17 compile`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 49 s. `warp.so` 263,878,128 bytes and `warp-clang.so` 69,059,544 bytes, the same as at `4c51188a`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else. Host `.cpp` units compile with `-Werror`.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+warp-1.14's `cuda_pp.sh` and `pp_cmp.sh` (as in the `4c51188a` check), sm_90, no libmathdx, run on `4c51188a` and `e2000a04` from this clone. Both: all 14 `.cu` files preprocess (28 units) and 13 objects compile.
+
+- `pp_cmp.sh pp_4c51188a pp_e2000a04`: **26 IDENTICAL**, **2 LINE-ONLY** (`warp.cpp1.i`, `warp.cpp4.i`), **0 DIFF**.
+- `warp`: in both units every `"tree/warp/native/warp.cu", N` with N >= 5252 shifted by +5 in the `4c51188a` copy is identical to `e2000a04`'s: `python3 -I shift_check.py pp_4c51188a/warp.cpp4.i 5252 5 | diff - <(sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g' pp_e2000a04/warp.cpp4.i)` empty, and the same for `warp.cpp1.i` (35 changed lines in each unit before the shift; the last value below the comment is 5172 and the first above it 5579, so no value falls inside the edited lines). Neither the old nor the new comment text, nor the `-enable-dfa-jump-thread` option, appears in any CUDA unit (`WP_ENABLE_HIP` code).
+- Objects: all 13 have the same size at both revisions (`warp.o` 766,480 B, `sort.o` 5,591,752 B, as at `4c51188a`). `nm -S --defined-only`, sorted, identical for all 13 after masking nvcc's per-unit anonymous-namespace hashes (`sed -E 's/__N__[0-9a-f]{8}_/__N__H_/g; s/_cu_[0-9a-f]{8}(_[0-9]+)?/_cu_H/g'`; this also covers the `_cu_<hash>` form without a trailing number, which appears in every unit using `cuda::std`).
+- Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
+### What this covers
+All native-file changes through `e2000a04` are nvcc-checked. Unchanged from the `4c51188a` check: the V100 tile tests for `2df21085`'s NVRTC-instantiated shuffle templates are recorded separately ("CUDA GPU check of the fork at 4c51188a"); the comment-only delta does not affect them.

@@ -172,3 +172,5 @@
 {"kind":"phase","ts":"2026-12-11T01:03:19Z","phase":"compile","seconds":385.638,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261210-154224-warp117-porter-p4-prompt/moat/agent_space/llvm_test_package.sh"}
 {"kind":"phase","ts":"2026-12-15T19:27:44Z","phase":"compile","seconds":74.926,"exit":0,"cmd":"agent_space/build.sh"}
 {"kind":"phase","ts":"2026-12-15T19:28:07Z","phase":"test","seconds":14.8,"exit":0,"cmd":"agent_space/t102.sh"}
+{"kind":"phase","ts":"2026-12-15T20:00:50Z","phase":"compile","seconds":0.008,"exit":2,"cmd":"python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"phase","ts":"2026-12-15T20:01:43Z","phase":"compile","seconds":48.982,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261215-113934-warp117-nvcc5-prompt/moat/agent_space/warp117 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
