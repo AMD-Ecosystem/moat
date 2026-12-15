@@ -3563,3 +3563,103 @@ No CUDA-visible change: `migraphx_common.cpp` and `migraphx_common_test.cpp` are
 1. Deferral `hip-async-handler-failure-hipfree-hang`: ruled `defer` by Jeff Daily (2026-12-10T23:21Z, "avoided by PR #14 fix round 3") and filed as https://github.com/ROCm/rocm-systems/issues/18141 by another session while this round ran; nothing for this round to change there.
 2. After review: wave64 and wave32 revalidation at 42af48a, the CUDA compile recheck, `fix-ready`, the fix review PR, and `upstream.py --merge-fix` with Jeff's reply on #14 (the PR is a parked draft).
 3. autoware_universe still owes its revalidation at 49f57b12 against this underlay; the consumer evidence above is porter evidence, not a validator record.
+
+## Porter fix round 4 for PR #14 (DOUBLE outputs) (2026-12-15, porter agent, linux-gfx942 fleet job mi300c-20261215-105820-fix4-autoware-cuda-pr14-prompt; AMD Instinct MI300X CPX slice, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Requested by Jeff Daily under Decision 12 of 2026-12-10 (option a): fix autoware_universe's deferral `autoware-tensorrt-common-migraphx-double-output` in this round, before one review of rounds 3 and 4 together. The MIGraphX `toDataType()` had no DOUBLE case, so `getTensorDataType()` returned nullopt for StreamPETR's `simplify_pts_head_memory.onnx` output `post_memory_timestamp` (DOUBLE [1,1280,1]) and camera_streampetr stopped at "Failed to setup pts_head TRT bindings"; the node treats that buffer as float.
+
+`pr-state` open, so `moat-port` stayed frozen at 78e40fa (`ls-remote` before and after the push). The project was `delta-ported` (round 3 awaiting review), from which `porting` is not a legal transition; the legal route was taken with Jeff's ruling as the change request: `set-state autoware_cuda linux-gfx942 reviewing`, `changes-requested`, `porting` (all `--agent porter`). No review was performed or recorded by that step; the review of rounds 3 and 4 is still owed. Nothing was posted upstream; no rebase or force push. One correction before the push: a first local commit (05f2a57, never pushed) said the change was "reviewed by the author", which is not so; it was undone with `git reset --soft 42af48a` and recommitted with the sentence round 3 uses and a results paragraph.
+
+**Pushed:** `moat-fix-14` = 42af48a + **650a9bd482c67c0dbcee0e6e290780fab1f31914** `[ROCm] Give MIGraphX DOUBLE inputs and outputs to the caller as float` (69 characters; author and committer Jeff Daily, one `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`, "This change was written with the help of an AI coding agent.", Test Plan with literal commands and a results paragraph, no Co-Authored-By, ASCII). `git diff --stat 42af48a 650a9bd`: README.md (+1), `src/migraphx_common.cpp`, `test/migraphx_common_test.cpp` (two tests), `test/data/generate_conv_network.py` (two models), and four new data files (`double_output.onnx`, `double_output_reference.bin`, `double_input.onnx`, `double_input_reference.bin`).
+
+### What TensorRT does (the behavior matched)
+
+TensorRT has no double tensor type; its ONNX parser maps DOUBLE to FLOAT for graph inputs and outputs. onnx-tensorrt at `release/10.8-GA` (the TensorRT version of the CUDA compile checks): `importerUtils.cpp:325` `case ::ONNX_NAMESPACE::TensorProto::DOUBLE: *trt_dtype = nvinfer1::DataType::kFLOAT; break;` in `convertDtype`; `ModelImporter.cpp:402-414` (`importInput`) converts the input's elem type with `convertDtype` and calls `addInput(name, trtDtype, dims)`; `ModelImporter.cpp:792-801` (`importModel`, per graph output) converts the output's ONNX type with `convertDtype` and calls `output_tensor_ptr->setType(output_trt_dtype)`, so a DOUBLE output is a kFLOAT binding. `docs/operators.md:9`: "There is limited support for DOUBLE type. TensorRT will attempt to cast DOUBLE down to FLOAT, clamping values to `+-FLT_MAX` if necessary." (Fetched from raw.githubusercontent.com; not run on TensorRT.)
+
+### The change
+
+- `toDataType()`: case 11 (DOUBLE) returns kFLOAT, with a two-line comment.
+- `callerType()` (new helper): float for `migraphx_shape_double_type`, the type otherwise.
+- `addRowMajorCopies()` became `compileCopies()` + `addCopies()`. Every tensor the caller does not have as the program does goes through a staging buffer of the backend's and a small second compiled program: a DOUBLE input (caller float -> program double, `input_copy`, run before the model), a DOUBLE output or an output not laid out row-major (program -> caller float row-major, `output_copy`, run after). A held output (a constant MIGraphX returns from its own memory) that is a double is converted by `output_copy` reading the program's memory directly (no staging buffer); other held outputs keep the `hipMemcpyAsync`. A program with no DOUBLE tensors and row-major outputs builds no copy program, as before. `CompiledProgram::Binding` fields renamed `row_major_parameter`/`row_major_shape` -> `caller_parameter`/`caller_shape`; `row_major` -> `output_copy`; `HeldOutput` gained `staging_parameter`, `caller_parameter`, `caller_shape`.
+- The `convert` operation's `target_type` attribute takes MIGraphX's internal type number, which the C API does not expose; it is computed as `type - migraphx_shape_bool_type` (the C enum lists `tuple_type` and `fp4x2_type` first and then the same `MIGRAPHX_SHAPE_VISIT_TYPES` list the internal enum is built from). Checked here: `{target_type: 2}` gives `float_type` (C value 4); `{target_type: float_type}` and the quoted string are refused ("Failed to parse"). `compileCopies()` checks every compiled copy's type, lengths and row-major layout and throws otherwise, so a different numbering would fail at setup, not corrupt data.
+- int8 calibration (`quantizeInt8`): a DOUBLE input's batch is read from the caller's buffer as float and widened on the host.
+- README (MIGraphX differences): one bullet on DOUBLE inputs and outputs.
+- Per-frame cost (the ruling asked for negligible and measured): `rocprofv3 --kernel-trace --stats` of 101 pts_head runs on the same cached program: the fixed library adds exactly one kernel, `convert_kernel`, 101 calls, mean 3.98 us (min 3.85, max 4.17); every other kernel name and call count is identical to 42af48a's; total kernel time per run 17.6 ms (0.02%). Wall time of `enqueueV3` + synchronize, 500 runs, alternating libraries on 42af48a's cached programs: 42af48a 18259 / 17544 / 17995 us, fix 17612 / 17707 / 17623 us; the run-to-run spread (about 0.7 ms) is larger than the conversion.
+
+### Tests (fail before, pass after)
+
+`DoubleOutputsReachTheCallerAsFloat` (`double_output.onnx`: y = Cast(x, DOUBLE) * 3, c = a DOUBLE constant [2,3], z = x + 1; fp32 with tolerance 1e-6 and fp16 with 2e-3, each built and then loaded from the cache; every tensor `getTensorDataType()` == kFLOAT, values against numpy) and `DoubleInputsAreTakenFromTheCallerAsFloat` (`double_input.onnx`: t DOUBLE [2,3], x [2,3] -> y = float(t) + x, u = t * 2 DOUBLE; built and cached). The generator reproduces every existing data file byte for byte (onnx 1.21.0, numpy 1.26.4; `git status` showed only the four new files).
+
+- **Before** (`w/trees/pre` = `git archive 42af48a` + the new test file and the four data files; `ws-pre`, Release `-DAUTOWARE_HIP=ON`): `--gtest_filter='*Double*'` 3 of 3 runs, both tests FAILED (`w/logs/pre-newtest-{1,2,3}.log`): `getTensorDataType` nullopt for y and c, then "Inference failed: cannot copy output c" (the 48-byte double constant into a 24-byte buffer); the input test's values all wrong.
+- **After**: both pass (10.5 s and 5.2 s in the suite run).
+
+### Full test set from empty workspaces (both configurations)
+
+`w/acu_build.sh` / `w/acu_test.sh` as in round 3 (empty workspace with autoware_cmake 9849ad2 and tensorrt_cmake_module c938430 from `git archive`; `-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF`; `MAKEFLAGS=-j$MAX_JOBS`, 64), on `w/trees/fix` (a `git ls-files -co` copy of the working tree; `diff -r` against `git archive 650a9bd`: identical), under `utils/timeit.sh`:
+
+- Release `-DAUTOWARE_HIP=ON` (`ws-val`): build rc 0, 0 `warning:`, both `AUTOWARE_HIP is ON` lines (HIP 7.17.26434, MIGraphX 2.19.0); test 5 min 35 s: **144 tests, 0 errors, 0 failures, 28 skipped**; `test_autoware_cuda_utils` 17/17, `autoware_tensorrt_common_test` 14/14, `autoware_tensorrt_common_migraphx_test` **35/35** (304 s).
+- No options (`ws-default`): build rc 0, 0 warnings, both `cuda is not found` lines; **144/0/0/28**, 17, 14, 35 (310 s).
+- Against round 3 (142/0/0/28; 17/14/33): the two new tests. The 28 skips are ament_cppcheck, as every round.
+- A first suite run on the tree before clang-format reported 145/0/3/28: cpplint's two line-length findings (lines 510, 941), which `clang-format -i` (23.1.5) then fixed; that run is kept as `w/logs/test-val-preformat.log` and is not the evidence.
+
+### 22-model census
+
+`w/census/scripts/fetch.py`: 22 of 22 files equal to their LFS oids (16 hard-linked from `env/models/hf`, 6 bevfusion/ptv3 downloaded), `sha.txt` identical to round 3's. `w/census/census2.sh`: each library first on `LD_LIBRARY_PATH`, no `setup.bash`, `ldd` logged: 650a9bd and 42af48a each **14 constructed, 31 outputs, 8 failed, no rc file**, `outs.sorted` byte-identical (`cmp`); the 8 are round 3's (bevfusion_camera_lidar, bevfusion_lidar, the three diffusion planner models, frnet_ot128, ptv3_encoder, ptv3_seg3d_head). The census constructs only; this change acts in `setup()` and runs, so StreamPETR's head setting up is shown by the next section, not by the census (StreamPETR is not among the 22).
+
+### StreamPETR's three models through TrtCommon vs CPU ONNX Runtime
+
+`w/mc` (rebuilt; the earlier `mc/` harness left the host): `gen.py` (seeded standard-normal float32 inputs, `default_rng(0)`, CPU ONNX Runtime 1.32.0 references), `probe/probe.cpp` (TrtCommon fp32, setup, one run dumped, then N timed runs; an output whose type is nullopt is sized at 8 bytes and dumped raw, as the round-1 probe did), `run.sh <ws> fp32 <N> [engine dir]`, `compare.py` (worst relative error max|d| / max|ref|; for the 1280-row memory outputs, rows equal in place and nearest-row distance, as round 1's `rows_check.py`). Models from `env/models/hf/camera_streampetr`.
+
+- 42af48a: setup OK, `post_memory_timestamp type nullopt` (dumped as 8-byte doubles). 650a9bd: setup OK, `post_memory_timestamp type kFLOAT`.
+- Both, and 650a9bd on its own fresh compile: img_feats 1.28e-06; pos_embed 2.75e-06, cone 7.79e-08; head: all_bbox_preds 1.16e-05, all_cls_scores 6.87e-06, outs_dec 1.01e-05, query_pos 1.77e-07, query_pos_in 0, reference_points 4.87e-08, temp_memory 2.12e-07, temp_pos 3.18e-07, tgt 2.85e-07, post_memory_egopose 0; post_memory_embedding / reference_point / velo 0.395 / 0.286 / 0.0482 from two of 1280 rows (1278 in place, first differing row 191, nearest-row distance 1.36e-05 / 3.51e-04 / 7.44e-05): the TopK order of near-equal random scores rounds 1 and 2 recorded.
+- **post_memory_timestamp**: worst relative error 0; the reference has 1024 nonzero, 1025 distinct values in [-3.43, 3.73]; the fix's floats equal `float32` of the doubles 42af48a wrote and of ONNX Runtime's doubles, exactly.
+- Same cached programs, both libraries: all 13 float head outputs byte-identical.
+
+### autoware_universe consumers (moat-port 49f57b12) against the fixed underlay
+
+- Underlay: `env/aw_ws` made a real copy (`find -links +1`: 0), `src/autoware_cuda` replaced by `w/trees/fix`, autoware_cuda's three packages rebuilt with `w/rebuild_underlay_acu.sh` (rc 0; the library carries the new strings, 42af48a's does not). 42af48a's install kept as `w/lib42a` for before-runs.
+- `env/scripts/build_ws.sh w/au_src w/ws_h -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON` (`git archive` of 49f57b12 from a depth-1 fetch of AMD-Ecosystem/autoware_universe; 17 port packages + 3 consumers): **20 packages, rc 0, 6 min 22 s**, 16 `AUTOWARE_HIP is ON` lines.
+- **Stage 2** (`w/test_s2.sh`): **379 tests, 0 errors, 0 failures, 2 skipped**, 221 s, 0 handler errors (round 3's result).
+- **Stage 1** (`w/test_s1.sh`, `--repeat until-fail:20`): 20 of 20 `[  PASSED  ] 20 tests`, 20 of 20 `[  PASSED  ] 8 tests`, 100%, 0 handler errors.
+- **lidar_centerpoint node** (`w/s2nodes/b_cp_pp/scripts/probe10.sh fix4 5`, round 3's probe, library = the fixed underlay): 5 of 5 runs published 2 of 2 outputs, 0 handler errors; all 10 outputs hold round 3's 5 boxes (CAR 0.764 (-12.00, 2.05), CAR 0.699 (10.13, 3.42), CAR 0.446 (16.14, -4.98), CAR 0.389 (5.99, -12.05), TRUCK 0.357 (-8.15, -5.97)), largest field difference to round 3's output 4.8e-6.
+- **pointpainting** (`exp_pp.sh fix4_{1,2,3}`): 3 of 3 runs, 2 of 2 outputs, 0 handler errors, TRUCK 0.490 at (-8.148, -5.912).
+- **camera_streampetr node** (`w/sp/run_node.sh`; `w/sp_params.yaml` with the shipped fp16 and scratch hard links of the three models in `w/sp_models`, the package's node config, the launch file's remaps):
+  - `build_only:=true` with 42af48a's library first on `LD_LIBRARY_PATH`: compiled the three fp16 programs, "Warning: Could not get data type for tensor: post_memory_timestamp", "terminate ... Failed to setup pts_head TRT bindings.", rc 134 after 194 s (the val3 record's failure).
+  - `build_only:=true` with the fixed underlay: "TensorRT engine files built successfully. Shutting Down...", rc 0 in 6 s (it loaded the programs the before-run compiled; same MIGraphX).
+  - Full run (`w/sp/drive.py 20 0.5`: rclpy driver, static TFs base_link -> 5 optical frames at 72 degree steps, map -> base_link moving 0.5 m per frame, per frame 5 CameraInfo + rgb8 640x480 images of seeded noise over a gradient, cameras 1-4 then anchor 0): the node logs `post_memory_timestamp, [1, 1280, 1], type = FLOAT32`, published **15 DetectedObjects for 20 frames** (the other 5: four "Not all camera info or image received" and one "Couldn't sync cameras" at start-up), 0 objects each (noise images under the shipped thresholds), no error, 0 handler errors, rc 0 on SIGINT. This shows the node binds and runs frame after frame with its temporal memory; detection quality on real images is not measured here.
+- Not run: cuda_blackboard's header-layout matrix (it exercises autoware_cuda_utils only, untouched), transfusion's node (no DOUBLE tensors).
+
+### Gates and text
+
+- clang-format 23.1.5 (upstream's pre-commit pin) on both C++ files: clean after `-i`; cpplint 2.0.2 `--quiet`: clean; black 26.10.1 and isort 10.0.0b3 (pre-commit pins, installed into the job venv) on the generator: unchanged.
+- cspell (Node 20.18.1 tarball, SHA-256 checked; cspell 8 with autoware-spell-check-dict and tier4 cspell-dicts; `remote.cspell.json` sha256 957b3857..., as earlier rounds) on the 83 files `origin/main...HEAD` adds or modifies plus the new ones: **Files checked: 34, Issues found: 0**.
+- `python3 utils/jargon.py --port autoware_cuda`: clean (after creating the clone's local `main` from `origin/main`; without it jargon cannot resolve `main..moat-fix-14`). `utils/prose.py` on the commit message: clean.
+- Integrity: `git status --porcelain` of the fork clone empty after the commit.
+
+### Environment (job directory only; nothing shared modified)
+
+At the start `df -h /` showed 1.4G free, falling to 0 within minutes while sibling jobs built; it recovered to 451G about three minutes later (not by this job) and stayed near 400G. `cp -al` of job mi300c-20261210-151040-fix3-autoware-cuda-pr14-prompt's `env/` and its `w/tools`, `w/census` (scripts, lists), `w/s2nodes`, `w/harness` and `w/*.sh`, with `env/cache`, `logs`, `ros_home`, `etc` byte-copied, and that job's venv entries for the TheRock ROCm 10.2.0 SDK, onnxruntime 1.32.0, patchelf, clang-format and cpplint linked into `$FLEET_VENV`. Alias `/tmp/awf3` + x padding (80 characters) replaced by `/tmp/awf4` + x padding with `w/tools/relocate.py` (1006 files rewritten as new files, 30 symlinks relinked, 798 `.pyc` removed); 71 text files naming the fix3 job's real path rewritten with sed (colcon setup scripts in `env/aw_ws/install`, harness scripts, venv bin scripts); the copied comgr cache and ROS logs deleted. Remaining strings naming earlier jobs: `env/logs/*` reports, an onnxruntime telemetry db, and old harness scripts under `w/harness` not used here; none a load path. Re-verified: `hipconfig --version` 7.17.26434-0000000; `migraphx-driver verify --onnx dummy_network.onnx --gpu`: "MIGraphX verification passed successfully" (2.19.0.f0239c9) on GPU 3; `amd-smi process -g 3`: no other process. Every GPU run under `ulimit -c 0` and `timeout`. Build trees deleted before the job ended (see the cleanup line below).
+
+### CUDA path
+
+No CUDA-visible change: `migraphx_common.cpp` and `migraphx_common_test.cpp` compile only under `${PROJECT_NAME}_USE_HIP`; the four data files are read only by the MIGraphX test; `generate_conv_network.py` is a script; no header, CMake file or TensorRT source changed. The README bullet is in the ROCm section. The standing CUDA 12.8 + TensorRT 10.8 compile check on the gfx950 host is owed by rule (now for 650a9bd, covering rounds 3 and 4); it would compile the same CUDA sources as 78e40fa.
+
+### State transitions
+
+`reviewing` -> `changes-requested` -> `porting` (above), `advance-head autoware_cuda 650a9bd482c67c0dbcee0e6e290780fab1f31914` inside `porting` (`classify 42af48a 650a9bd`: `class=mixed arch_independent=False inert=False`); `published_sha` stays 78e40fa. Then `set-state autoware_cuda linux-gfx942 delta-ported` releases the lock and hands rounds 3 and 4 to the reviewer. autoware_universe's deferral `autoware-tensorrt-common-migraphx-double-output` set to `done` on `port/autoware_universe` (see that project's notes).
+
+### What the review must check (rounds 3 and 4 together, delta 78e40fa...650a9bd)
+
+1. Round 3 (42af48a): the `hipSetDeviceFlags` removal and its comment (`migraphx_common.cpp`, constructor), TensorRT backend unchanged; the `WaitsReturnWhenConstructedAfterTheCallerStreamHasWork` death test (threadsafe style, `alarm(60)`, fail-before 3/3 and pass-after 3/3, the `/tmp` directory a hanging child leaves); its commit message against what ran. Round 3's section above lists the details.
+2. Round 4 (650a9bd): `toDataType` case 11; `callerType`; `compileCopies`/`addCopies` replacing `addRowMajorCopies` (the row-major path must behave as before: `OutputsReachTheCallerRowMajor` and `CachedProgramWithAnOutputInAnotherOrderStillWritesItRowMajor` still pass, and the copy program for a non-row-major float output is the same `contiguous`); the input copy run before the model on the same stream; the held-output double path (parameters added inside `run` after `run_async` returns the results); staging buffers for inputs and outputs; the `convert` attribute computed as `type - migraphx_shape_bool_type` and the shape check that guards it; the int8 calibration widening; the renamed fields.
+3. That DOUBLE -> float matches TensorRT (citations above) and that no other place sizes or reads a tensor from the model's elem type (checked: the model's elem type is read only by `toDataType` through `getTensorDataType`, which `setup()` and the shared `validateNetworkIO` (`tensorrt_common_io.cpp:254`) also use).
+4. The two tests and their models: fp16 tolerance 2e-3, the double constant through the held path, cached and built programs; fail-before evidence; the generator change and byte-identical regeneration.
+5. Cost: one `convert_kernel` of about 4 us per pts_head run (0.02% of kernel time), no change for models without DOUBLE tensors.
+6. Both commit messages against what ran (round 3: 142/0/0/28, 33; round 4: 144/0/0/28, 35; 3 of 3 before; StreamPETR model and node results), and their Test Plan commands.
+7. The census (unchanged, construction only) and the consumer evidence above, including the StreamPETR node's before/after.
+8. CUDA scope: nothing CUDA-visible in either round.
+
+### Open for a person (nothing here decided by the porter)
+
+1. After review: wave64 and wave32 revalidation at 650a9bd, the CUDA compile recheck, `fix-ready`, the fix review PR, and `upstream.py --merge-fix` with Jeff's reply on #14 (a parked draft).
+2. autoware_universe: the StreamPETR README text ("the node does not run on ROCm yet") and the `library:autoware_camera_streampetr` / `feature:streampetr-fp32-sigmoid-softmax` surface reasons describe the blocker this round removes; they change when autoware_universe moves its underlay to this round's tip. Its revalidation at 49f57b12 against this underlay is also still owed; the consumer evidence above is porter evidence, not a validator record.
