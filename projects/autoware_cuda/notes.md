@@ -3663,3 +3663,5 @@ No CUDA-visible change: `migraphx_common.cpp` and `migraphx_common_test.cpp` com
 
 1. After review: wave64 and wave32 revalidation at 650a9bd, the CUDA compile recheck, `fix-ready`, the fix review PR, and `upstream.py --merge-fix` with Jeff's reply on #14 (a parked draft).
 2. autoware_universe: the StreamPETR README text ("the node does not run on ROCm yet") and the `library:autoware_camera_streampetr` / `feature:streampetr-fp32-sigmoid-softmax` surface reasons describe the blocker this round removes; they change when autoware_universe moves its underlay to this round's tip. Its revalidation at 49f57b12 against this underlay is also still owed; the consumer evidence above is porter evidence, not a validator record.
+
+Cleanup (round 4): deleted the workspaces `ws-val`, `ws-default`, `ws-pre`, `ws_h`, the underlay's `env/aw_ws/build`, the model-check engines, probe builds, rocprofv3 traces and dumped outputs, the census models and probe builds, the node runs' `.mxr` programs, the source trees, the cspell `node_modules`, and the `/tmp/awf4` alias; kept scripts, logs, inputs and references under the job's `w/`. `df -h /` at the end: 404G free.
