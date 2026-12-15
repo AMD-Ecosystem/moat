@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-10T19:49:05Z",
+  "updated_at": "2026-12-15T19:09:21Z",
   "head_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
   "depends_on": [
     "ccimport"
@@ -225,6 +225,30 @@
         "at": "2026-12-10T19:49:05Z",
         "host_checked": true
       }
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-15T19:09:21Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "validation-failed",
+      "last_agent": "validator"
     }
   },
   "license_spdx": "Apache-2.0 AND BSD-3-Clause AND MIT AND BSL-1.0 AND Unlicense AND GPL-3.0-or-later WITH GCC-exception-3.1",
