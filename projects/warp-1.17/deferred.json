@@ -30,10 +30,17 @@
       "refs": [
         "projects/warp-1.17/notes.md (Porting session 5, Finding 2)"
       ],
-      "status": "open",
+      "status": "superseded",
       "upstream_issue": null,
       "created_at": "2026-12-11T00:38:49Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "superseded",
+        "reason": "duplicate of ROCm/rocm-systems#17242 (filed from warp-1.15); same signature on gfx1201",
+        "by": "jeffdaily",
+        "at": "2026-12-15T19:12:17Z",
+        "superseded_by": "https://github.com/ROCm/rocm-systems/issues/17242"
+      }
     }
   ]
 }
