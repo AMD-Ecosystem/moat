@@ -817,3 +817,63 @@ Consequences for this line:
 
 ### Ruling: no compiler backport request (jeff, 2026-12-15)
 jeff: no backport request for the DFA/FixIrreducible miscompile; the fix is upstream and in ROCm 10.4. At most, gate the workaround on the compiler version. Next porter round: (1) correct the `wp_hip_compile_program` comment to name FixIrreducible (llvm/llvm-project#232399, fixed by 2edd62c274ea) instead of DFA jump threading itself; (2) pass `-enable-dfa-jump-thread=false` only when the loaded hipRTC reports a version below 10.4 (`hiprtcVersion`); (3) verify `test_bvh_query_runtime_kind` on ROCm 10.2 (option passed, passes) and on a ROCm 10.4 nightly (option not passed, passes), and that the nightly's `hiprtcVersion` reports 10.4; (4) nvcc check of the round. The deferral `rocm-llvm-dfa-jump-threading-miscompile` is then closable as fixed upstream (a person's call).
+
+## Porting session 6 (2026-12-15, linux-gfx942 MI300X, porter): DFA comment correction and the version-gate question
+
+Fleet job `mi300-20261215-111425-warp117-porter-dfa-gate-prompt`, one GPU (`HIP_VISIBLE_DEVICES=3`, pinned by the dispatcher). Scope set by jeff: (1) correct the comment, (2) gate `-enable-dfa-jump-thread=false` on a compiler version per the 2026-12-15 ruling, or keep it unconditional and record why if no reliable check exists, (3) prove the gate. **Outcome: no reliable version check exists, so the option stays unconditional; (1) is done, (2) stopped there as the prompt directs, and (3) does not apply.** A decision for jeff is below.
+
+### Environment
+ROCm 10.2.0 into the job venv (`--ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" usd-core clang-format==22.1.5 ruff==0.15.20`). Fork clone `GIT_LFS_SKIP_SMUDGE=1 git clone --reference <session 4 clone> --dissociate --branch release/1.17.0.amd0`, `git lfs pull`, LFS `pre-push` moved aside, `protect-fork warp-1.17`, local `release-1.17` branch from `origin/release-1.17` (`jargon.py --port` needs it). Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath` -> "Warp build succeeded". The 10.4 nightly was not installed: its versions were read from the downloaded `rocm-sdk-core` wheel (`pip download --no-deps --pre --index-url https://nightly.repo.amd.com/rocm/whl-next/`), with its own libraries loaded through ctypes.
+
+### What each version check reports (measured)
+`hiprtcVersion` and `hipRuntimeGetVersion` were called through ctypes on the libraries themselves (`libhiprtc.so.7`, `libamdhip64.so.7`, `libamd_comgr.so.3` of each SDK), on the GPU:
+
+| SDK | hiprtcVersion | hipRuntimeGetVersion | comgr | compiler (comgr's LLVM) |
+|---|---|---|---|---|
+| ROCm 10.2.0 (stable) | 9.0 | 71726434 (7.17.26434) | 3.5 | `bdc35841c97f` |
+| ROCm 10.4.0a20261210 (nightly) | 9.0 | 71826491 (7.18.26491) | 3.5 | `e2b7ad284046` |
+
+`hiprtcVersion` is a constant 9.0 (it is not the HIP version, and not 7.17 as the ruling assumed), and comgr's 3.5 does not move either. Only the HIP runtime version moves.
+
+### Which ROCm builds carry 2edd62c274ea
+Released `rocm-sdk-core` versions on the stable index: 10.0.0, 10.1.0, 10.2.0. **No ROCm 10.3 was ever released**; the nightly line was 10.3.0aYYYYMMDD from 2026-10-23 to 2026-12-03 and 10.4.0a from 2026-12-04. The HIP version comes from the wheel's `hip_version.h`, and the compiler commit comes from the `AMD clang version ... llvm-project.git <sha>` string in `libamd_comgr.so.3` (the compiler hipRTC uses). "fix" is `gh api repos/ROCm/llvm-project/compare/2edd62c274ea...<sha>` (read-only): `ahead` means yes, `diverged` means no.
+
+| SDK | HIP | comgr LLVM | fix |
+|---|---|---|---|
+| 10.2.0 | 7.17.26434 | bdc35841c97f | no |
+| 10.3.0a20261023 | 7.17.26423 | 2792f8ceeb5a | no |
+| 10.3.0a20261104 | 7.18.26441 | 36c1564ff815 | no |
+| 10.3.0a20261106 | 7.18.26443 | 4b5cc0619e61 | no |
+| 10.3.0a20261113 | 7.18.26452 | caa9e462a14a | no |
+| 10.3.0a20261116 | 7.18.26455 | e974ae2ed237 | no |
+| 10.3.0a20261117 | 7.18.26456 | 6c98155189a4 | **yes** (first) |
+| 10.3.0a20261118 | 7.18.26461 | 6c98155189a4 | yes |
+| 10.3.0a20261119 | 7.18.26461 | f1eda33bf9fe | yes |
+| 10.3.0a20261120 | 7.18.26463 | 424729dba653 | yes |
+| 10.3.0a20261126 | 7.18.26472 | d196b6e0be62 | yes |
+| 10.3.0a20261203 | 7.18.26482 | d196b6e0be62 | yes |
+| 10.4.0a20261204 | 7.18.26483 | d196b6e0be62 | yes |
+| 10.4.0a20261210 | 7.18.26491 | e2b7ad284046 | yes |
+
+Why this is not a reliable gate: HIP 7.18 spans affected and fixed compilers. The HIP patch number is a HIP build stamp, not a compiler identifier: 26461 shipped with two different LLVM commits, and an early 10.3 nightly (26423) sorts below 10.2.0 (26434). A threshold such as HIP >= 7.18.26456 would happen to separate the nightlies above, but nothing ties a future release's HIP patch to its compiler (a release branch cut from before 2026-11-17 could carry a higher patch and no fix). The ROCm 10.4 release's HIP version is also unknown. Kept unconditional, per the prompt.
+
+### Commit (pushed to `release/1.17.0.amd0`, `07ebc0ac..e2000a04`)
+| sha | title |
+|---|---|
+| `e2000a04` | [ROCm] Name FixIrreducible as the hipRTC miscompile's cause |
+
+The comment above the two `-mllvm`/`-enable-dfa-jump-thread=false` pushes in `wp_hip_compile_program` now says: DFA jump threading is correct itself but makes two-entry loops; the AMDGPU FixIrreducible step in ROCm 10.2's compiler miscompiles them (llvm/llvm-project#232399, fixed by 2edd62c274ea); found by `test_bvh_query_runtime_kind`; off for every kernel because the pass also rewrites user kernels and every BVH/mesh traversal loop; cost 2 to 10 percent per-thread, tiled unchanged; it stays off for every compiler because neither `hiprtcVersion` nor the HIP runtime version tells a fixed compiler from an affected one. Still 7 lines (7 removed, 7 added), all under 120 columns, `clang-format --dry-run` clean. `jargon.py --port warp-1.17`: clean; `prose.py` on the body: clean; signed off like the branch's other commits. `advance-head warp-1.17 e2000a04c17b831f19e27dfccf1425f1e20328f5`.
+
+Validation before the push (ROCm 10.2.0, gfx942, fresh `WARP_CACHE_PATH`, `ulimit -c 0`, `timeout`): `python -m warp.tests -s autodetect -p test_bvh.py` -> 33 tests OK. With `WARP_DEBUG=1 ... -p test_bvh.py -k runtime_kind`, the hipRTC option list shows `-mllvm` / `-enable-dfa-jump-thread=false` on both compiles; under `WARP_DEBUG` the CUDA case reports FAIL only through the harness's unexpected-output check (the debug prints), which is expected and not a wrong result.
+
+**Native and build files touched (for the coordinator's nvcc check at `e2000a04`):** `warp/native/warp.cu` only, the comment inside `WP_ENABLE_HIP` in `wp_hip_compile_program`. No code change, and the line count is unchanged, so `__LINE__` values do not move. No build file changed.
+
+### For jeff (decision; not acted on)
+The ruling's gate (`hiprtcVersion` below 10.4) cannot be built: `hiprtcVersion` reports 9.0 on every SDK measured. The choices:
+- (a) as pushed: keep the option for every compiler until a ROCm release with the fix ships and its HIP version is known; then gate on HIP runtime version > that of the last affected release (for example HIP >= 7.19 if ROCm 10.4 ships as 7.19), verified with `test_bvh_query_runtime_kind` on that release.
+- (b) gate now on the HIP runtime version at patch granularity (`hipRuntimeGetVersion() >= 71826456`): correct for every nightly measured above, but it relies on the HIP build stamp, which is not tied to the compiler.
+- (c) gate on the ROCm version Warp records at build time (the rocm marker, >= 10.4): every 10.4 nightly carries the fix and the ROCm Python packages enforce that the runtime matches the build's ROCm, but a build against a system ROCm can run with other libraries, and this needs a new parameter from Python to `wp_hip_compile_program`.
+Recommendation: (a). The deferral `rocm-llvm-dfa-jump-threading-miscompile` is closable as fixed upstream (2edd62c274ea, in ROCm nightlies from 10.3.0a20261117); a person's call.
+
+### Stage and what is next
+Stage `porting`, lock released. Next: the coordinator's nvcc check at `e2000a04` (comment only), then Phase 5 on Windows gfx1151 as planned. The comment-only delta does not change compiled output.
