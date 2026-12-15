@@ -1650,3 +1650,503 @@ nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o decompress de
 ```
 
 Result: PASS. All three flavours compiled and linked with exit 0 and no warnings. `cuobjdump --list-elf lc` shows sm_80 SASS. Upstream's tip was not built because nothing failed.
+
+## Follow-up porting round 2026-12-08 (porter, linux-gfx1100) -- merge of upstream bef607f9
+
+Requested by jeff: upstream PR #2 (head d7d98677) was closed by the maintainers, who integrated most of it into their own commit bef607f9 on upstream `main`. Goal: a follow-up PR for at least the `_MSC_VER` guards, and validation of the maintainers' own HIP path. Maintainer comments on #2 (read-only): burtchell 2026-12-07 "These suggested changes were integrated into commit bef607f9... Marking this pull request as resolved."; burtscher 2026-12-08 thanked us and said they believe they fixed all the issues pointed out.
+
+The folder was on `main` with no `port/LC-framework` (the cuBQL trap in moat-porting): re-homed with `python3 -c "import moatlib; moatlib.ensure_port_branch('LC-framework')"` from `utils/`, then `moatlib.py worktree LC-framework`, then `set-state LC-framework linux-gfx1100 porting`. `pr-state` read `merged`, so `moat-port` was not frozen; `protect-fork` installed on the fresh clone.
+
+### What upstream's bef607f9 contains (on top of 714da88 "adding HIP version", which had added a separate `HIPversion/` tree)
+
+- Deletes the whole `HIPversion/` tree (250 files) and `preprocessors/d_LOR1D_i32.h` (the only hipCUB/`cub::DeviceScan` user; the GPU LOR1D preprocessor no longer exists, so the old Gate-3 LOR1D_i32 check has nothing to run).
+- Adds `hipify/hipify-framework.sh`, `hipify/hipify-standalone.sh` (run `dehipify.sh`, then `hipify-perl -inplace` on `include/*.h`, `preprocessors/d_*.h`, `components/include/d_*.h`, `components/d_*.h`, `verifiers/d_*.h` and the generated sources, then print hipcc lines for NVIDIA and AMD) and `hipify/dehipify.sh` (moves every `*.prehip` back).
+- Takes our WS selector verbatim (`__GFX8__ || __GFX9__ || __AMDGCN_WAVEFRONT_SIZE == 64`) in the four templates and both consts.h emitters; the `__HIP_PLATFORM_AMD__` banner; `(int)warpSize`; the four thrust includes in `d_QUANT_INOA_0_f64.h`; the AMD block in `include/macros.h` gated on `__HIP_PLATFORM_AMD__` with `#include <limits>`, and the `__syncwarp` fallback gated on `(HIP_VERSION_MAJOR < 7) || defined(HIP_DISABLE_WARP_SYNC_BUILTINS) || !__has_include(<hip/amd_detail/amd_warp_sync_functions.h>)`.
+- Adds `#undef __all/__any/__ballot/__shfl*` in macros.h under `__HIP_PLATFORM_NVIDIA__` (HIP-on-NVIDIA), `memcpy` instead of `long long*` type punning in `h_RARE.h`/`h_RRE.h`/`h_RZE.h` (strict aliasing with newer clang), "Or hipify with" lines in the generators, and two README "HIP Conversion" sections replacing ours.
+- Does NOT take: the `#ifndef _MSC_VER` guards around `<strings.h>`, `<unistd.h>`, `<sys/time.h>` in framework.h (ea0df9b), nor `#include <cstring>` in compressor-framework.cu / decompressor-framework.cu (b51dbd1).
+
+### Merge (a6528d4)
+
+`git merge --no-ff bef607f9` on `moat-port` (d7d98677): conflicts in the four templates, both framework generators and macros.h; README auto-merged with both sets of sections. Every conflicted file and README.md resolved to bef607f9's version; `<cstring>` re-added after `<string>` in the two .cu templates; framework.h auto-merged keeping the guards. After the merge `git diff bef607f9 a6528d4 --stat` = framework.h +6, compressor-framework.cu +1, decompressor-framework.cu +1 -- exactly what upstream lacks.
+
+`<cstring>` is still needed: upstream's own standalone recipe on pristine bef607f9 fails on Linux:
+
+```
+./generate_standalone_GPU_compressor_decompressor.py "" "TUPL4_1 RRE_1 CLOG_1"
+./hipify/hipify-standalone.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o compress compressor-standalone.cu
+# compressor-standalone.cu:335:30: error: use of undeclared identifier 'strcmp'   (2 errors; decompressor: 261:30, 2 errors)
+```
+
+### Defect found in upstream's HIP path, fixed (be1b4ab, `[ROCm] Drop stale hipify backups when regenerating code`)
+
+The generators overwrite `lc.cu`, `lc.h`, `include/consts.h` (and the standalone generator `compressor-standalone.cu`/`decompressor-standalone.cu`) but leave the `.prehip` backups of the previous generation, and both hipify scripts start with `dehipify.sh`, which moves those stale backups back over the new files. Reproduced on pristine bef607f9:
+- `generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`: `lc.h.prehip` is byte-identical to the DEVICE `lc.h` (`cmp` vs the fresh hybrid lc.h differs at line 136): the hybrid generation is silently lost.
+- standalone generated for "TUPL4_1 RRE_1 CLOG_1", hipified, regenerated for "RZE_4", hipified: `compressor-standalone.cu` names d_TUPL4_1/d_RRE_1/d_CLOG_1 and no d_RZE_4 -- the wrong pipeline is built without any error.
+Fix: each of generate_Device / generate_Hybrid / generate_Host / generate_standalone_GPU removes `<file>.prehip` for the files it writes (4 lines each; a no-op when no backup exists, so the CUDA-only flow is unchanged). After the fix all three sequences give the fresh file, `generate_Host` then `dehipify.sh` keeps the host lc.h (g++ build verifies), the hybrid hipcc build verifies, and the regenerated RZE_4 standalone round-trips 1 MB byte for byte.
+
+### Toolchain and environment
+
+TheRock ROCm 10.2.0 wheels in the job venv (`$FLEET_VENV/bin/python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0"`), `ROCM_PATH=$(rocm-sdk path --root)`, venv and `$ROCM_PATH/bin` first on PATH: hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK. AMD Radeon Pro W7800 (gfx1100, wave32), `HIP_VISIBLE_DEVICES=2` (all four cards idle; no pin was set by the dispatcher), `ulimit -c 0`. g++ 13.3.0 for the CPU builds. No CUDA toolkit on this host.
+
+### Build, upstream's README literally (from `git checkout-index` copies of the tree, never in `src`)
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh           # 1.7 s; no 0-byte or un-hipified files afterwards
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0 (wrapped in `utils/timeit.sh LC-framework compile`), 156 warnings, all `-Wunused-value` for nodiscard `hipError_t` (upstream's `-Wno-unused-result` does not silence clang's nodiscard-on-type warning; cosmetic, left alone). With no `--offload-arch`, hipcc built for the local GPU: `llvm-objdump --offloading lc` lists only `hip-amdgcn-amd-amdhsa--gfx1100`. Banner "AMD GPU version". The hybrid AMD line (`-DUSE_CPU -DUSE_GPU`) also builds, banner "Combined CPU + GPU version".
+
+### GPU gates (merge tree a6528d4 content; scripts in the job's build dir)
+
+Inputs generated locally (seeded): 1 MB random `test.dat`, 64 KB structured `small.dat` (runs of zeros, sevens and random bytes), 65536-element `test.f32` / `test.f64`.
+- Lossless AL round trips: 20/20 "LOSSLESS verification passed" (RZE_4, RZE_1, RLE_4, "BIT_4 RLE_4", "RRE_4 RZE_4", RAZE_4, "TUPL4_1 RRE_1 CLOG_1", "DIFF_8 HCLOG_8", "TCMS_2 RARE_2", "BIT_1 RZE_1 CLOG_1" on both inputs).
+- Lossy: all 20 GPU QUANT_* preprocessors (ABS_0/ABS_R/IABS_0 with MAXABS, NOA_0/NOA_R/INOA_0 with MAXNOA, REL_0/REL_R with MAXREL, ABS_REL_0/ABS_REL_R(0.01,0.01) with MAXABSREL; f32 with BIT_4 RLE_4, f64 with BIT_8 RLE_8): 20/20 "verification passed" (covers rocThrust minmax_element and the cuda::std::numeric_limits alias).
+- `./lc small.dat TS`: 4491 passed, 0 failed (same count as every earlier platform).
+- Standalone cross-device, upstream's standalone recipe + the CPU standalone (g++), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4" on test.dat and small.dat: 24/24 identical (GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, GPU and CPU encodings byte-identical).
+- CPU/OpenMP: `generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`, AL RZE_4 verifies.
+
+### Pushed
+
+`moat-port` d7d9867..be1b4ab (a6528d4 merge, be1b4ab fix). `jargon.py --port LC-framework` clean before the push. `advance-head LC-framework be1b4ab...`.
+
+### For whoever drafts the follow-up PR: its commit list
+
+bef607f9 integrated our content but did not merge our commits, so `main..moat-port` lists all seven earlier commits (040743e..d7d9867) plus the merge and be1b4ab, although the diff is only the 3 + 16 lines. A PR from `moat-port` will show that whole commit list to the maintainers (a squash merge on their side collapses it). The alternative, a branch cut from bef607f9 carrying just the delta, is jeff's call, since it is not the branch the pipeline records. The one recorded commit-message offence on the branch (ea0df9b, indented Test Plan) is among those seven.
+
+### Observations, not changed
+
+- `dehipify.sh` prints `ls: cannot access '<dir>/*.prehip'` for every directory on a never-hipified tree (harmless stderr).
+- The hipify scripts are bash and must be run from the repository root; Windows (clang-cl host) needs a bash to run them. That is for the Windows validation to establish.
+
+## Review 2026-12-09 (reviewer, linux-gfx1100, follow-up delta bef607f9..be1b4ab)
+
+Lock taken with `set-state LC-framework linux-gfx1100 reviewing --agent reviewer`. Scope: `git diff bef607f9...be1b4ab` (framework.h +6, the two .cu templates +1 each, four generators +4 each) and the messages of a6528d4 and be1b4ab. Verdict: no problems found; review-passed.
+
+What was checked (context, not findings):
+- No duplication of upstream: `git diff bef607f9 be1b4ab` contains only the `_MSC_VER` guards, `<cstring>` and the `.prehip` cleanup; none of these exist in bef607f9 (`git grep` of bef607f9 for `_MSC_VER`, and the include lists of the .cu templates).
+- `_MSC_VER` guards: the only users of the three headers at the tip are the `CPUTimer` (`timeval`/`gettimeofday`) in framework.h:790-799 under `#ifdef USE_CPU`; nothing uses `<strings.h>` or `<unistd.h>` (grep for strcasecmp, bzero, sleep, usleep, getopt, sysconf, isatty, getpid: no hits). The `.cpp` twins keep their unguarded `<sys/time.h>` and are not part of the Windows HIP build. MinGW g++ does not define `_MSC_VER`, so the Windows CPU build keeps the headers.
+- `.prehip` cleanup: a no-op without a backup, so the CUDA-only flow (generate, nvcc) and a second hipify run without regenerating are unchanged; output paths match what each generator writes (`args.output_dir` for the framework generators, the cwd for the standalone one, which is where the hipify scripts operate). The loop variable `f` is rebound by later loops in each script before any use, and `exists`/`os` are already imported in all four.
+- CUDA path: no device or host code changed; `<cstring>` is additive. The nvcc compile is owed to a host with the CUDA toolkit (none here).
+- Fault-class sweep over the cuda-to-rocm references: the delta has no device code, so faults-wavefront, faults-memory-streams, faults-textures-interop, faults-numerics, libraries, platform-limits and performance have nothing to match; build-headers-macros (includes, macros HIP does not define) and windows.md (clang-cl host and POSIX headers) were checked against the guards and the include, clean; build-cmake-link does not apply (no CMake).
+- Commit hygiene: `jargon.py --port LC-framework` clean; `audit-commits` OK; be1b4ab carries `[ROCm]` (the change only matters to the hipify workflow), the merge carries none; both disclose AI assistance, have fenced Test Plans with commands that were run, and no trailer. No `## Lesson for` section was added this round.
+
+
+## Validation 2026-12-09 (validator, linux-gfx1100) -- PASS at be1b4ab
+
+Full real-GPU run at head_sha be1b4abf12b4fc20e17dd01ad18042c9ca57c0af (`git -C projects/LC-framework/src rev-parse HEAD` matches), built from `git archive be1b4ab` copies. AMD Radeon Pro W7800 (gfx1100, wave32), `HIP_VISIBLE_DEVICES=2`, `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 in the job venv (hipcc HIP 7.17.26434, AMD clang 24.0.0git); g++ 13.3.0.
+
+Build, upstream README verbatim (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 warnings (all nodiscard `-Wunused-value`), code object gfx1100 only (`llvm-objdump --offloading`), no 0-byte headers after hipify.
+
+Gates (`utils/timeit.sh LC-framework test`), same inputs as the porter round:
+- Lossless AL: 20/20 passed (10 pipelines x test.dat, small.dat).
+- Lossy: 20/20 GPU QUANT_* preprocessors with matching verifiers passed.
+- TS on small.dat: 4491 passed, 0 failed.
+- Standalone cross-device (upstream's hipify-standalone.sh + printed AMD hipcc lines vs the g++ CPU standalone), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4": 24/24 identical (GPU round trip, GPU->CPU, CPU->GPU, encodings byte-identical).
+- CPU/OpenMP (`generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`): AL RZE_4 and "BIT_4 RLE_4" LOSSLESS verification passed.
+
+CUDA no-regression compile: not run here, this host has no CUDA toolkit. Owed at be1b4ab (see below).
+
+Pre-completion: `jargon.py --port LC-framework` clean; documentation is upstream's own README "HIP Conversion" sections (main and standalone), both followed verbatim above and both work with the fork's fixes (the standalone one does not on pristine bef607f9). `git -C projects/LC-framework/src status --porcelain` empty. `amd-smi process -g 2`: nothing left running.
+
+### Owed at be1b4ab (to be dispatched separately)
+
+- wave64 Linux (gfx90a or gfx942): full run of the same gates. Also the first exercise of upstream's WS=64 selection through the hipify-script flow.
+- CUDA compile with nvcc on a CUDA-toolkit host: the README's nvcc lines for the device, hybrid and standalone flavors (and ideally upstream's printed "For NVIDIA GPUs" hipcc line, if HIP-on-NVIDIA is available there).
+- Windows (gfx1151, clang-cl host), last: the `_MSC_VER` guards are for this platform; it also has to establish how the bash hipify scripts run there.
+
+## Follow-up PR draft (for jeff; title and body verbatim, not opened)
+
+Checked with `python3 utils/prose.py` (clean) and `python3 utils/jargon.py -` (clean); `jargon.py --port LC-framework` clean on the branch. Updated 2026-12-08 (windows-gfx1151 round) for 03b56ed (MSVC CPUTimer) and the Windows results; title unchanged ("Windows headers" covers the timer). The MI300X and nvcc sentences rest on be1b4ab runs; 03b56ed changes only `_MSC_VER` code, but linux-gfx1100, linux-gfx942 and the nvcc compile are owed at 03b56ed (carry-forward refused, classifier `mixed`) and must pass there before the review PR is opened. Base: burtscher/LC-framework main (bef607f9). The testing paragraph names only the gfx1100 run; extend it with the wave64, nvcc and Windows results once those platforms validate this head, before the review PR is opened. See "For whoever drafts the follow-up PR: its commit list" above: a PR from `moat-port` lists the seven already-integrated commits too.
+
+Title (72 chars):
+
+====
+[ROCm] Fix standalone hipcc build, stale hipify backups, Windows headers
+====
+
+Body:
+
+====
+Thank you for integrating the earlier HIP changes in bef607f. Building with the new hipify scripts on an AMD GPU turned up three remaining issues, which this PR fixes on top of bef607f.
+
+**Standalone compressor and decompressor do not compile with hipcc on Linux.** compressor-framework.cu and decompressor-framework.cu call strcmp but include only `<string>`, so following the README (`./generate_standalone_GPU_compressor_decompressor.py "" "TUPL4_1 RRE_1 CLOG_1"`, `./hipify/hipify-standalone.sh`, then the printed AMD hipcc lines) fails with "use of undeclared identifier 'strcmp'" in both files. This PR adds `#include <cstring>`, as the .cpp versions already have.
+
+**Regenerating after a hipify run silently restores the previous generated files.** The generators overwrite lc.cu, lc.h, include/consts.h and the standalone .cu files but leave their `.prehip` backups, and hipify-framework.sh and hipify-standalone.sh start by running dehipify.sh, which moves those old backups back over the new files. For example, running generate_Hybrid_LC-Framework.py and then hipify-framework.sh after a hipified device build produces the device lc.h again, and a standalone compressor regenerated for "RZE_4" after one for "TUPL4_1 RRE_1 CLOG_1" is built with the old pipeline without any error. Each generator now deletes the backups of the files it writes. When there is no backup, as in a CUDA-only checkout, nothing changes.
+
+**POSIX-only headers break the Windows build.** On Windows, hipcc uses clang-cl as the host compiler, and `<strings.h>`, `<unistd.h>` and `<sys/time.h>` do not exist there. framework.h now includes them only when `_MSC_VER` is not defined. Nothing in the tree uses the first two. `<sys/time.h>` is needed only by the CPU timer in USE_CPU builds, so under `_MSC_VER` that timer now uses `std::chrono::steady_clock` instead of gettimeofday, which lets the combined CPU + GPU build (generate_Hybrid_LC-Framework.py) compile on Windows as well. Every other compiler keeps the gettimeofday timer.
+
+The CUDA code is unchanged apart from the added include, and builds with compilers other than MSVC's headers compile the same timer as before.
+
+Testing, on an AMD Radeon Pro W7800 (gfx1100) with ROCm 10.2, following the README's HIP instructions: lc built by hipify-framework.sh and the printed AMD hipcc line passes the TS self-test (4491 passed, 0 failed), 20 lossless AL round trips over 10 pipelines, and all 20 GPU QUANT_* preprocessors with their matching verifiers. The hybrid build also passes. Standalone compressors for "TUPL4_1 RRE_1 CLOG_1", "RZE_4" and "BIT_4 RAZE_4" round-trip a 1 MB random file and a 64 KB structured file byte for byte, their output is byte-identical to the CPU standalone compressor's, and each side decompresses the other's output. The CPU build (generate_Host_LC-Framework.py with g++) still passes. The generate, hipify, regenerate, hipify sequences above now keep the newly generated files.
+
+On Windows 11 with an AMD Radeon 8060S (gfx1151), where hipcc uses the clang-cl host, the device and hybrid builds pass the same TS self-test (4491 and 4492 passed, 0 failed), lossless and QUANT_* runs, the three standalone pipelines match the CPU standalone compressor byte for byte in both directions, and the CPU build with MinGW g++ still passes. Without these changes neither the device nor the hybrid build compiles there. The same device, hybrid and standalone tests also pass on an AMD Instinct MI300X (gfx942), and the device, hybrid and standalone CUDA builds compile with nvcc 12.8.
+
+This work was authored with the assistance of Claude, an AI assistant.
+====
+
+Separate README point for jeff (not in the draft, no change made): on Windows the AMD hipcc line the hipify scripts print, run as printed without `--offload-arch`, links but fails at the first kernel launch with hipErrorInvalidImage (`CUDA error 200 ... device kernel image is invalid`); with `--offload-arch=gfx1151` it runs. Upstream's README shows no hipcc line of its own (it says to run the printed command); the scripts already print "On AMD, Use --offload-arch=<arch> to explicitly specify the target architecture", so the README was left unchanged. Whether to suggest making that hint stronger for Windows is jeff's call.
+
+## CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab
+
+Fleet worker on a ROCm host that carries a CUDA toolkit (no NVIDIA GPU; compile and link only, nothing run). Owed item from the gfx1100 validation above. Toolkit `Cuda compilation tools, release 12.8, V12.8.93` (`/usr/local/cuda-12.8`), host compiler gcc 13.3.0. Two trees compared: fork head be1b4abf12b4fc20e17dd01ad18042c9ca57c0af (`moat-port`) and upstream bef607f9. Every build ran in its own fresh `git archive <sha>` copy (the generators write into the tree), 22 builds at 16 parallel. Commands, the generators' printed lines (README's plus `-std=c++17`) with `-arch=sm_70` replaced by `-arch=sm_80`:
+
+```
+F='-O3 -march=native -fopenmp -mno-fma -ffp-contract=off'
+# device
+./generate_Device_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# hybrid
+./generate_Hybrid_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_CPU -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# CPU
+./generate_Host_LC-Framework.py
+g++ $F -DUSE_CPU -I. -std=c++17 -o lc lc.cpp
+# standalone GPU, for P in "TUPL4_1 RRE_1 CLOG_1" "RZE_4" "BIT_4 RAZE_4" "DIFF_8 HCLOG_8"
+./generate_standalone_GPU_compressor_decompressor.py "" "$P"
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o compress compressor-standalone.cu
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o decompress decompressor-standalone.cu
+# standalone CPU, same four pipelines
+./generate_standalone_CPU_compressor_decompressor.py "" "$P"
+g++ $F -I. -std=c++17 -o compress compressor-standalone.cpp
+g++ $F -I. -std=c++17 -o decompress decompressor-standalone.cpp
+```
+
+Plus the README's literal `-arch=sm_70` for the device build and the "TUPL4_1 RRE_1 CLOG_1" standalone pair, on both trees.
+
+Result: PASS, no regression. All 11 builds per tree exit 0 on both be1b4ab and bef607f9, with no nvcc, host-compiler or linker warning or error. The compiler and generator output is identical between the trees; the only non-compiler line in either is the hybrid generator's `Warning: skipping unmatched preprocessors: h_LOR1D_i32` (upstream removed d_LOR1D_i32 in bef607f9; same on both). `cuobjdump --list-elf` on the device `lc` shows sm_80 cubins. The sm_70 builds exit 0 on both trees with only nvcc's `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` deprecation warning (one per nvcc call, same on both).
+
+bef607f9's standalone build does NOT fail under nvcc: `compressor-standalone.cu` calls `strcmp` (2 uses) without `<cstring>`, but nvcc's host headers pull it in transitively, so the `strcmp` failure is specific to hipcc (clang) as recorded in the porter round. be1b4ab's `#include <cstring>` (line 52 of the generated file) is additive and changes nothing in the nvcc build.
+
+## Validation 2026-12-08 (linux-gfx942, validator): follow-up head be1b4ab
+
+Result: PASS, every count equal to the gfx1100 entry above (or a superset of it). First wave64 run of the follow-up head and the first exercise of upstream's WS=64 selection through the hipify-script flow (`include/consts.h` generated and hipified on this host selects `#define WS 64`).
+
+Host and toolchain: AMD Instinct MI300X (gfx942, wave64, CPX partition mode), `HIP_VISIBLE_DEVICES=37` (no dispatcher pin; all partitions idle except one in use by another job), `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (same release as the gfx1100 entry): installed with `pip install --target <job dir>/rocm102 --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx942==10.2.0"` (a `--target` directory because the job venv links the image's shared 10.1.0 packages, which an in-venv install would uninstall), `PYTHONPATH` at that directory, `ROCM_PATH=$(python -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH. hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK. g++ 13.3.0. No CPU parallelism needed (single-file builds).
+
+Source: fresh `git clone -b moat-port` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = be1b4abf12b4fc20e17dd01ad18042c9ca57c0af before and after. Every build in its own fresh `git archive be1b4ab` extraction (device, hybrid, CPU, standalone GPU, standalone CPU).
+
+Device build, upstream README verbatim (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 warnings, all nodiscard `-Wunused-value` (gfx1100: 156). With no `--offload-arch`, hipcc enumerated the local GPU (it passes `--offload-arch=gfx942` once per partition, 64 times, ignoring `HIP_VISIBLE_DEVICES`; harmless); `llvm-objdump --offloading lc` lists only `hip-amdgcn-amd-amdhsa--gfx942`. Banner "AMD GPU version"; runs report "AMD Instinct MI300X with 38 SMs".
+
+Inputs, generated locally with a seeded script: 1 MB random `test.dat`, 64 KB structured `small.dat` (runs of zeros, 0x07 and random bytes), 65536-element `test.f32` / `test.f64` (sine plus Gaussian noise). Same shapes as the gfx1100 entry, not the same bytes.
+
+Gates (`utils/timeit.sh LC-framework test`), device `lc`:
+- Lossless AL: 20/20 "LOSSLESS verification passed" (RZE_4, RZE_1, RLE_4, "BIT_4 RLE_4", "RRE_4 RZE_4", RAZE_4, "TUPL4_1 RRE_1 CLOG_1", "DIFF_8 HCLOG_8", "TCMS_2 RARE_2", "BIT_1 RZE_1 CLOG_1" on test.dat and small.dat). gfx1100: 20/20.
+- Lossy: all 20 GPU QUANT_* preprocessors with matching verifiers (ABS_0/ABS_R/IABS_0 + MAXABS, NOA_0/NOA_R/INOA_0 + MAXNOA, REL_0/REL_R + MAXREL at 0.01, ABS_REL_0/ABS_REL_R + MAXABSREL at (0.01,0.01); f32 with "BIT_4 RLE_4", f64 with "BIT_8 RLE_8"): 20/20 "verification passed". gfx1100: 20/20.
+- `./lc small.dat TS`: 4491 passed, 0 failed. gfx1100: 4491/0.
+
+Hybrid, built through the regenerate-after-hipify sequence that be1b4ab fixes, in one tree: `generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`. Afterwards `lc.h.prehip`, `lc.cu.prehip` and `include/consts.h.prehip` are each byte-identical (`cmp`) to a hybrid generation on a separate pristine extraction, and `lc.h.prehip` differs from the device `lc.h`: the fix holds on this host. Then the printed AMD hybrid line `hipcc -O3 -DUSE_CPU -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`: exit 0, 158 `-Wunused-value`, banner "Combined CPU + GPU version". The full gate set on the hybrid binary: lossless 20/20, lossy 20/20, TS 4492 passed / 0 failed (the hybrid TS prints one more "verification passed" line than the device TS; no failures). gfx1100 recorded only that the hybrid builds and verifies.
+
+CPU/OpenMP: `generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`: exit 0, 0 warnings, banner "CPU version". AL RZE_4 and "BIT_4 RLE_4" LOSSLESS verification passed (gfx1100: same two), and the full gate set also on the CPU binary: lossless 20/20, lossy 20/20, TS 4491/0.
+
+Standalone cross-device: upstream's standalone recipe (`generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, the two printed AMD hipcc lines) against the CPU standalone (`generate_standalone_CPU_compressor_decompressor.py "" "<P>"` + the two printed g++ lines), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4", each regenerated and re-hipified in the SAME GPU tree (so it also exercises the standalone half of the `.prehip` fix: each regenerated `compressor-standalone.cu` names the requested components and not the previous pipeline's). All 12 builds exit 0 (354 `-Wunused-value` over the 6 hipcc builds, gfx942 code object only; the `<cstring>` include makes the hipcc build work). On test.dat and small.dat: GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, and GPU vs CPU encodings byte-identical: 24/24 identical (`cmp`). gfx1100: 24/24. Encoded sizes (GPU = CPU): small.dat 17860 / 36499 / 27190 bytes for the three pipelines; test.dat 1048712 for all three (incompressible).
+
+CUDA no-regression compile: not rerun; recorded at this head_sha in "CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab" above (PASS).
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the single-branch clone). Documentation is upstream's README "HIP Conversion" sections, followed verbatim above. `git -C projects/LC-framework/src status --porcelain` empty. `amd-smi process -g 37`: nothing running afterwards. No fork commit made or needed.
+
+Observation, not a defect: generating on a tree that was hipified before makes the generators print `Warning: skipping unmatched components: d_BIT_1.h.preh, ...` (and the same for preprocessors) because they glob the `*.prehip` component backups; the generated files are still byte-identical to a pristine generation, as shown above.
+
+Still owed at be1b4ab: Windows (gfx1151), last, per the gfx1100 entry.
+
+## Validation 2026-12-08 (windows-gfx1151, validator): follow-up head be1b4ab
+
+Result: PASS. Counts equal the gfx1100 and gfx942 entries, and the `_MSC_VER` guards are shown to be required on this platform. One finding on the Windows hybrid build, below.
+
+Host and toolchain: AMD Radeon 8060S (gfx1151, RDNA3.5, 20 CUs, wave32), Windows 11. TheRock pip SDK 7.14.0a20260612 (hipcc HIP 7.14.60850, AMD clang 23.0.0git, `hipify-perl` HIP 8.0.0 from the same SDK); MSVC 14.44.35207 `link.exe` first on PATH; MinGW g++ 13.2.0 for the CPU builds; Git Bash for the hipify scripts. `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time, a `timeout 120` on every GPU run. The runtime DLLs (`amdhip64_7.dll`, `rocm_kpack.dll`, `amd_comgr*.dll`, `hiprtc*.dll`) were staged next to the binaries. Source: fresh clone of the fork `moat-port`, `protect-fork` installed, `HEAD` = be1b4abf12b4fc20e17dd01ad18042c9ca57c0af; every build in its own `git archive be1b4ab` extraction.
+
+Windows glue for upstream's bash scripts: `hipify-perl` is a Perl script with no launcher on Windows, so a one-line wrapper `hipify-perl` (`exec perl <sdk>/libexec/hipify/hipify-perl "$@"`) was put first on PATH; with it `./hipify/hipify-framework.sh`, `hipify-standalone.sh` and `dehipify.sh` run unchanged under Git Bash from the repository root, and the generators run through their `#!/usr/bin/env python3` line (`./generate_Device_LC-Framework.py`). The hipify scripts needed no change.
+
+Device build, upstream README lines (`utils/timeit.sh LC-framework compile`, 23 s):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0 (145 host-side `-Wformat`/nodiscard warnings, cosmetic; no 0-byte or un-hipified files; clang-cl host, so `-march=native -fopenmp` are accepted). The output is the PE file `lc`.
+
+Finding, environment/README note and not a port defect: that exact line (no `--offload-arch`) links, but the binary dies on its first kernel launch with `CUDA error 200 on line 512: device kernel image is invalid` (hipErrorInvalidImage; the Windows default arch list is a generic multi-arch bundle, `strings` shows gfx1010..gfx1151). Adding the README's own sentence "Use --offload-arch=<arch>" fixes it: `hipcc -O3 --offload-arch=gfx1151 ...` (same line otherwise), exit 0 and everything below runs. All results below use `--offload-arch=gfx1151`.
+
+Inputs (seeded numpy, in `agent_space/lcb`): 1 MiB random `test.dat`, 64000-byte structured `small.dat` (zeros, 0x07 runs, random), 65536-element `test.f32` / `test.f64` (sine plus noise). Same shapes as the Linux entries, not the same bytes.
+
+Gates (`utils/timeit.sh LC-framework test`, `./lc <in> AL "<pre>" "<components>" ["<verifier>"]`), device binary:
+- Lossless AL: 20/20 "LOSSLESS verification passed" (10 pipelines x test.dat, small.dat: RZE_4, RZE_1, RLE_4, "BIT_4 RLE_4", "RRE_4 RZE_4", RAZE_4, "TUPL4_1 RRE_1 CLOG_1", "DIFF_8 HCLOG_8", "TCMS_2 RARE_2", "BIT_1 RZE_1 CLOG_1"). gfx1100: 20/20.
+- Lossy: 20/20 GPU QUANT_* preprocessors with their MAX* verifiers (ABS_0/ABS_R/IABS_0 + MAXABS, NOA_0/NOA_R/INOA_0 + MAXNOA, REL_0/REL_R + MAXREL at 0.01, ABS_REL_0/ABS_REL_R + MAXABSREL at (0.01,0.01); f32 with "BIT_4 RLE_4", f64 with "BIT_8 RLE_8"). gfx1100: 20/20.
+- `./lc small.dat TS`: 4491 verification passed, 0 failed (one process, about 9 s; the TS self-test is one bounded pass over component pairs on 64 KB, not a repeat loop, so no reduction was needed). gfx1100: 4491/0.
+
+Were the `_MSC_VER` guards needed? Yes. Scratch copy with `framework.h` taken from bef607f9 (no guards; framework.h is a template spliced into the generated `lc.h`, so the generators must be rerun, hipify and build as above): `lc.h:53:10: fatal error: 'strings.h' file not found`, exit 1. With the guards the same build passes. `unistd.h` and `sys/time.h` are equally absent from the MSVC/UCRT include path (checked: `fatal error: 'unistd.h' file not found`). The guards are therefore the difference between a Windows HIP build that compiles and one that does not.
+
+Hybrid (`-DUSE_CPU -DUSE_GPU`), built through the regenerate-after-hipify sequence that be1b4ab fixes (`generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`): `lc.h.prehip`, `lc.cu.prehip` and `include/consts.h.prehip` are each `cmp`-identical to a pristine hybrid generation and `lc.h.prehip` differs from the device one, so the `.prehip` cleanup holds on Windows too. The README's hybrid hipcc line then fails on this host: `lc.h:1125:3: error: unknown type name 'timeval'`, the `CPUTimer` under `#ifdef USE_CPU`, whose `<sys/time.h>` the `_MSC_VER` guard removes (without the guard the include itself is the error, so the hybrid flavor has never been buildable with the clang-cl host, on upstream's bef607f9 either). It is the only error: in a scratch copy only, with `CPUTimer` replaced by a `std::chrono::steady_clock` version in the generated `lc.h`, the hybrid builds, and its full gate set passes: lossless 20/20, lossy 20/20, TS 4492 passed / 0 failed (same 4492 as the gfx942 hybrid). The CPUTimer replacement is NOT in the fork. Upstream describes hybrid as "only recommended for testing", the device and standalone flavors are unaffected, and no gate requires it, so this is recorded for jeff's decision rather than fixed here (see report).
+
+CPU/OpenMP (`generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`, MinGW, which does not define `_MSC_VER` so the POSIX headers are kept): exit 0, 0 warnings, 60 s; AL "RZE_4" and "BIT_4 RLE_4" on test.dat: LOSSLESS verification passed (gfx1100: same two).
+
+Standalone cross-device (`generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, the two printed AMD hipcc lines with `--offload-arch=gfx1151`, against `generate_standalone_CPU_compressor_decompressor.py "" "<P>"` plus the two printed g++ lines), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4", each regenerated and re-hipified in the same GPU tree (so the standalone half of the `.prehip` fix is exercised: every regenerated `compressor-standalone.cu` names the requested first component). All builds exit 0. On test.dat and small.dat: GPU round trip, CPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, and GPU vs CPU encodings byte-identical (`cmp`): 30/30 identical (3 pipelines x 2 files x 5 checks; the gfx1100 entry counts 24 without the CPU round trip). Encoded sizes (GPU = CPU): test.dat 1048712 for all three; small.dat 35273 / 51654 / 47712 bytes. No standalone build needed `-include cstring`: MSVC's `<string>` already pulls in `<cstring>` (see the 2026-08-12 entry), so `<cstring>` stays a Linux-only need.
+
+CUDA no-regression gate: not run, no CUDA toolkit on this host; recorded at this head_sha in "CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab" above (PASS).
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean; documentation is upstream's own README "HIP Conversion" sections, followed above; `git -C projects/LC-framework/src status --porcelain` empty before and after, no fork commit made or needed. Laptop safety: nothing larger than 1 MiB, no repeat loops, no GPU process outstanding.
+
+## Porting round 2026-12-08 (porter, windows-gfx1151): MSVC CPUTimer, 03b56ed
+
+Requested by jeff after the windows-gfx1151 validation of be1b4ab found the hybrid (`-DUSE_CPU -DUSE_GPU`) build failing with the clang-cl host (`lc.h:1125: unknown type name 'timeval'`). `pr-state LC-framework` read `merged`, so `moat-port` was not frozen. Lock taken with `set-state LC-framework windows-gfx1151 porting`.
+
+Source of `CPUTimer`: `framework.h` (the template the three framework generators splice into `lc.h`), lines 790-799 at be1b4ab, under `#ifdef USE_CPU`. The same struct also lives in `compressor-framework.cpp` / `decompressor-framework.cpp`, but those are the CPU standalone templates, built only with g++ (MinGW on Windows, which does not define `_MSC_VER` and has `<sys/time.h>`), so they were left alone. `framework.cu` only uses the struct.
+
+Change (03b56ed, `Use std::chrono for the CPU timer when building with MSVC headers`, framework.h +13): the existing `#ifndef _MSC_VER` / `<sys/time.h>` guard gains `#else #include <chrono>`, and `CPUTimer` gets an `#ifdef _MSC_VER` version using `std::chrono::steady_clock` (`stop()` returns `duration<double>` seconds, as before), with the `gettimeofday` version unchanged in the `#else`. No `[ROCm]` prefix: the added lines name no HIP. Non-MSVC compilers (nvcc + gcc, g++, clang on Linux/macOS) preprocess to the identical code as be1b4ab.
+
+Porter build (Windows TheRock SDK 7.14 as in the validation entry, `agent_space/lcc/hyb`, `utils/timeit.sh LC-framework compile`): `generate_Hybrid_LC-Framework.py`, `hipify/hipify-framework.sh`, `hipcc -O3 --offload-arch=gfx1151 -DUSE_CPU -DUSE_GPU ... -o lc lc.cu`: exit 0, smoke `./lc test.dat AL "" "RZE_4"` verification passed. `jargon.py --port LC-framework` clean, `audit-commits` OK, committed blob LF (only framework.h staged; `git show --stat HEAD` checked). Pushed be1b4ab..03b56ed plainly, `advance-head LC-framework 03b56ed...`, `delta-ported`.
+
+## Review 2026-12-08 (reviewer, windows-gfx1151, delta be1b4ab..03b56ed)
+
+Lock taken with `set-state LC-framework windows-gfx1151 reviewing --agent reviewer`. pr-review skill, inline (no child agents). Scope: `git diff be1b4ab..03b56ed` (framework.h +13) and the message of 03b56ed. Verdict: no problems found; review-passed.
+
+What was checked (context, not findings):
+- Completeness: `gettimeofday`/`timeval`/`sys/time.h` appear in no other `.h`, `.cu` or generator in the tree besides framework.h, so the hybrid `lc.h` has no other POSIX-timer user; the `.cpp` standalone twins are g++-only. `CPUTimer` users (framework.cu 220-628) call only `start()`/`stop()` and read a `double` in seconds, which the chrono version returns.
+- Upstream behavior: the `#else` branch is byte-identical to the old struct and `<chrono>` is included only under `_MSC_VER`, so nvcc+gcc, g++ and Linux/macOS clang preprocess to the same code as be1b4ab. The MSVC branch also makes a Windows CUDA hybrid build (nvcc with an MSVC host) compile, where it previously could not; additive.
+- hipify: `std::chrono` is untouched by hipify-perl (the porter's hipified `lc.h` carries it verbatim).
+- Fault classes: no device code, nothing in faults-*, libraries or platform-limits applies; build-headers-macros and windows.md (POSIX headers under the clang-cl host) checked, clean.
+- Commit hygiene: title 65 chars, no `[ROCm]` (added lines name no HIP; the fix is for any MSVC-header build), "Authored with Claude.", fenced Test Plan of commands run, no trailer; `jargon.py --port` clean, `audit-commits` OK.
+
+## Validation 2026-12-08 (windows-gfx1151, validator): head 03b56ed
+
+Result: PASS at 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c (`git -C projects/LC-framework/src rev-parse HEAD` matches; `status --porcelain` empty). Same host, toolchain, DLL staging, hipify-perl wrapper and inputs as the be1b4ab windows entry (`agent_space/lcb`; TheRock pip SDK 7.14, clang-cl host, MinGW g++ 13.2.0, Git Bash). `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time, `timeout` on every GPU run, inputs at most 1 MiB, no repeat loops. Every build in its own `git archive 03b56ed` extraction (`agent_space/lcc/{dev,hybv,cpu}`, `lcb/sg`, `lcb/sc`).
+
+Builds (`utils/timeit.sh LC-framework compile`), all exit 0, 0 errors:
+- Device: `./generate_Device_LC-Framework.py`, `./hipify/hipify-framework.sh`, `hipcc -O3 --offload-arch=gfx1151 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu` (145 warnings per compile pass, as at be1b4ab).
+- Hybrid, through the regenerate-after-hipify sequence (`generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`), then the same hipcc line with `-DUSE_CPU -DUSE_GPU`. `lc.h.prehip`, `lc.cu.prehip`, `include/consts.h.prehip` `cmp`-identical to a pristine hybrid generation, and different from the device one. At be1b4ab this build failed (`unknown type name 'timeval'`); now it builds with no source change.
+- CPU: `./generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp` (MinGW, no `_MSC_VER`, so the gettimeofday timer is what it compiles): 0 warnings.
+
+Gates (`utils/timeit.sh LC-framework test`, `lcb/gates.sh`, `lcb/standalone.sh`):
+- Device: lossless AL 20/20, lossy QUANT_* 20/20, TS 4491 passed / 0 failed.
+- Hybrid (banner "Combined CPU + GPU version"): lossless 20/20, lossy 20/20, TS 4492 / 0 (equal to the gfx942 hybrid and to the be1b4ab scratch-fix run).
+- CPU: AL "RZE_4" and "BIT_4 RLE_4" on test.dat, LOSSLESS verification passed.
+- Standalone cross-device ("TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4", regenerated and re-hipified in one GPU tree, `--offload-arch=gfx1151`): 30/30 identical; encoded sizes test.dat 1048712 x3, small.dat 35273 / 51654 / 47712 (same as at be1b4ab).
+
+Recorded `set-state LC-framework windows-gfx1151 completed`. `jargon.py --port LC-framework` clean.
+
+Other platforms at 03b56ed: `carry-forward LC-framework <p> 03b56ed source-class ...` refused for linux-gfx1100 and linux-gfx942 (classifier: be1b4ab..03b56ed `mixed`). `binary-equiv` would need `--host-checked` over a `mixed` delta, which is not the tool accepting the classification, so it was not used. OWED at 03b56ed: linux-gfx1100 (wave32) and linux-gfx942 (wave64) revalidation, and the nvcc compile check (CUDA path; the delta is `_MSC_VER`-only so nvcc + gcc should preprocess identically, but it has not been run).
+
+## Validation 2026-12-08 (linux-gfx1100, validator): follow-up head 03b56ed
+
+Result: PASS at 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c, every count equal to the "Validation 2026-12-09 (validator, linux-gfx1100) -- PASS at be1b4ab" entry, and the standalone encodings byte-identical to that run's. Full real-GPU run rather than a carry-forward (be1b4ab..03b56ed classifies `mixed`; see the windows 03b56ed entry).
+
+Host and toolchain: AMD Radeon Pro W7800 (gfx1100, wave32). No dispatcher pin; `amd-smi process` showed all four cards idle, pinned `HIP_VISIBLE_DEVICES=2` (as in the be1b4ab entry). `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (same release as the be1b4ab entry), installed into a job-local directory so the job venv's shared 10.1.0 packages stay untouched: `pip install --target <job dir>/rocm102 --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0"`, `PYTHONPATH` at that directory, `ROCM_PATH=$(python -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH: hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK. g++ 13.3.0.
+
+Source: fresh `git clone -b moat-port` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c. Every build in its own fresh `git archive 03b56ed` extraction (device, hybrid, pristine-hybrid reference, CPU, 3x2 standalone, standalone regeneration). Inputs: the be1b4ab run's own `test.dat` (1 MiB random), `small.dat` (64 KiB structured), `test.f32`, `test.f64`, copied byte for byte, so this run uses the same bytes as that entry.
+## Validation 2026-12-08 (linux-gfx942, validator): follow-up head 03b56ed
+
+Result: PASS at 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c. Every count equals the gfx1100 entry (be1b4ab) and the earlier gfx942 entry at be1b4ab, and the standalone encoded sizes are byte-for-byte the same as at be1b4ab. This is a full rerun (no carry-forward: be1b4ab..03b56ed classifies `mixed`).
+
+Host and toolchain: AMD Instinct MI300X (gfx942, wave64, CPX partition mode; runs report "AMD Instinct MI300X with 38 SMs"). The dispatcher set no pin, so `HIP_VISIBLE_DEVICES=37` (idle per `amd-smi process`; `fuser` is not installed on this host). `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK), the same `pip install --target` tree that the be1b4ab gfx942 entry installed (`rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942==10.2.0`). This job copied it into its own job directory with `cp -a`, because the host's fleet guard refuses any `pip install`, `--target` included. `ROCM_PATH=$(PYTHONPATH=<tree> python3 -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH. g++ 13.3.0. MOAT tools ran with `MOAT_PYTHON=<job venv>/bin/python` (the image's `python3` lacks jsonschema, so `timeit.sh`/`session.sh` refuse without it).
+
+Source: fresh `git clone -b moat-port` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c. Every build in its own fresh `git archive 03b56ed` extraction (dev, hyb, hyb-pristine, cpu, sa_gpu, sa_cpu). Gate scripts and the seeded input generator are the same as in the be1b4ab gfx942 entry (1 MB random `test.dat`, 64 KB structured `small.dat`, 65536-element `test.f32`/`test.f64`, seed 12345).
+
+Device build, upstream README verbatim (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 warnings, all nodiscard `-Wunused-value` (be1b4ab: 156). `llvm-objdump --offloading lc`: only `hip-amdgcn-amd-amdhsa--gfx1100`. No 0-byte headers after hipify. The generated `lc.h` carries the new `#ifdef _MSC_VER` chrono `CPUTimer` and `#include <chrono>` inside the `_MSC_VER` branches, inactive here as intended. Banner "AMD GPU version".
+
+Gates (`utils/timeit.sh LC-framework test`, the be1b4ab run's `gates.sh` with only the data path changed):
+- Device: lossless AL 20/20 (10 pipelines x test.dat, small.dat), lossy 20/20 (all GPU QUANT_* with matching MAX* verifiers, f32 "BIT_4 RLE_4", f64 "BIT_8 RLE_8"), TS on small.dat 4491 passed / 0 failed. be1b4ab: 20/20, 20/20, 4491/0.
+- Hybrid, through the regenerate-after-hipify sequence (`generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`), then `hipcc -O3 -DUSE_CPU -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`: exit 0, 158 `-Wunused-value`, banner "Combined CPU + GPU version". `lc.h.prehip`, `lc.cu.prehip`, `include/consts.h.prehip` each `cmp`-identical to a pristine hybrid generation, and `lc.h.prehip` differs from the device one. Full gate set: lossless 20/20, lossy 20/20, TS 4492 / 0 (be1b4ab gfx1100 recorded only that hybrid builds and verifies; gfx942 and gfx1151 hybrids: 4492/0). Under g++/clang on Linux the hybrid compiles the unchanged `gettimeofday` CPUTimer.
+- CPU/OpenMP: `./generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`: exit 0, 0 warnings, banner "CPU version". Full gate set: lossless 20/20, lossy 20/20, TS 4491 / 0 (be1b4ab: AL "RZE_4" and "BIT_4 RLE_4" only).
+- Standalone cross-device (upstream's `generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, the two printed AMD hipcc lines; against `generate_standalone_CPU_compressor_decompressor.py "" "<P>"` plus the two g++ lines), pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4" on test.dat and small.dat: GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, GPU and CPU encodings byte-identical: 24/24 identical (be1b4ab: 24/24). All 12 builds exit 0 (64 `-Wunused-value` per hipcc compressor build). Encoded sizes small.dat 23504 / 44404 / 36889, test.dat 1048712 x3, and all 12 encoded streams (GPU and CPU) `cmp`-identical to the be1b4ab run's.
+- Standalone regeneration in one tree (the standalone half of the `.prehip` fix): generate "TUPL4_1 RRE_1 CLOG_1", hipify, generate "RZE_4", hipify: `compressor-standalone.cu` names d_RZE_4 (2 refs) and no d_TUPL4_1; built with the AMD lines, small.dat round trip identical and the encoding equal to the fresh-tree RZE_4 one.
+
+CUDA no-regression compile: not run, no CUDA toolkit on this host (`/opt/conda/envs/cuda-12.8` absent, no `nvcc` on PATH). Still owed at 03b56ed (the delta is `_MSC_VER`-only, so nvcc + gcc should preprocess as at be1b4ab, where it passed; not run).
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the single-branch clone). Documentation is upstream's README "HIP Conversion" sections, followed verbatim above. `git -C projects/LC-framework/src status --porcelain` empty. `amd-smi process -g 2`: nothing running afterwards. No fork commit made or needed.
+
+Harness note: `utils/timeit.sh` changes to the MOAT checkout root before running the command, so the wrapped command must `cd` to its build directory itself (`timeit.sh ... -- bash -c "cd <dir> && ..."`); with the job venv first on PATH, `MOAT_PYTHON` had to name the image's Python 3.11 because the venv's python lacks `jsonschema`.
+
+Still owed at 03b56ed: linux-gfx942 (wave64) revalidation and the nvcc compile check.
+hipcc -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_GPU -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 compiler warnings, all nodiscard `-Wunused-value` (be1b4ab: 156 on gfx942 and on gfx1100). The other "warning:" lines in the log are hipify-perl's own notices (deprecated `__shfl*`, unsupported `__trap`), plus dehipify's harmless `could not open verifiers/d_*.h.prehip` on a never-hipified tree. `llvm-objdump --offloading lc`: only `hip-amdgcn-amd-amdhsa--gfx942`. The generated `include/consts.h` carries upstream's WS selector (WS 64 on gfx9). Banner "AMD GPU version".
+
+Gates (`utils/timeit.sh LC-framework test`, `gates.sh <lc> <inputs> <logs>`):
+
+| binary | lossless AL (10 pipelines x 2 files) | lossy GPU QUANT_* + verifiers | TS on small.dat |
+|---|---|---|---|
+| device | 20/20 | 20/20 | 4491 passed / 0 failed |
+| hybrid | 20/20 | 20/20 | 4492 / 0 |
+| CPU (g++) | 20/20 | 20/20 | 4491 / 0 |
+
+The gfx1100 entry has 20/20, 20/20, 4491/0 for the device; the be1b4ab gfx942 entry has the same three rows as here. Lossless pipelines: RZE_4, RZE_1, RLE_4, "BIT_4 RLE_4", "RRE_4 RZE_4", RAZE_4, "TUPL4_1 RRE_1 CLOG_1", "DIFF_8 HCLOG_8", "TCMS_2 RARE_2", "BIT_1 RZE_1 CLOG_1". Lossy: ABS_0/ABS_R/IABS_0 + MAXABS, NOA_0/NOA_R/INOA_0 + MAXNOA, REL_0/REL_R + MAXREL at 0.01, ABS_REL_0/ABS_REL_R + MAXABSREL at (0.01,0.01); f32 with "BIT_4 RLE_4", f64 with "BIT_8 RLE_8".
+
+Hybrid, through the regenerate-after-hipify sequence in one tree: `generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`, then `hipcc -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -DUSE_GPU -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`. Exit 0, 158 `-Wunused-value` (be1b4ab: 158), banner "Combined CPU + GPU version". `lc.h.prehip`, `lc.cu.prehip` and `include/consts.h.prehip` are `cmp`-identical to a hybrid generation on a pristine extraction, and `lc.h.prehip` differs from the device one, so the `.prehip` fix still holds. The 03b56ed change on Linux: the hipified hybrid `lc.h` contains both CPUTimer variants, and the host preprocess (`hipcc -E --cuda-host-only -DUSE_CPU -DUSE_GPU ... lc.cu`) keeps the `gettimeofday` one (1 match) and drops the `std::chrono` one (0 matches). `g++ -E` on the CPU `lc.cpp` keeps `gettimeofday` too. So this platform compiles the same timer as at be1b4ab.
+
+CPU/OpenMP: `./generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`: exit 0, 0 warnings, banner "CPU version" (gates in the table).
+
+Standalone cross-device (`standalone.sh`). The GPU side follows upstream's recipe: `generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, then the two printed AMD hipcc lines. Each pipeline is regenerated and re-hipified in the same tree, and a check confirms that every requested component is named in the new `compressor-standalone.cu`. The CPU side is `generate_standalone_CPU_compressor_decompressor.py "" "<P>"` plus the two printed g++ lines. Pipelines "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4". All 12 builds exit 0 (354 `-Wunused-value` over the 6 hipcc builds, as at be1b4ab; gfx942 code object only; `#include <cstring>` at line 52 of the generated .cu). Four checks per pipeline and file (GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, GPU and CPU encodings byte-identical) on test.dat and small.dat: 24/24 identical (`cmp`). gfx1100: 24/24. Encoded sizes (GPU = CPU): small.dat 17860 / 36499 / 27190, test.dat 1048712 x3, the same as the be1b4ab gfx942 run (same seeded inputs).
+
+CUDA no-regression compile: not run, because this host has no CUDA toolkit (`/usr/local/cuda*` and the conda env are both absent). It is still owed at 03b56ed. The delta changes only `_MSC_VER` code, and it was compiled at be1b4ab ("CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head be1b4ab").
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the clone). Documentation is upstream's README "HIP Conversion" sections (README.md lines 68 and 219), followed verbatim above. `git -C projects/LC-framework/src status --porcelain` empty, and no fork commit was made or needed. `amd-smi process -g 37`: no processes left running.
+
+Still owed at 03b56ed: linux-gfx1100 (wave32) revalidation and the nvcc compile check.
+
+## CUDA compile check 2026-12-08 (nvcc 12.8): follow-up head 03b56ed
+
+Fleet worker on a ROCm host that carries a CUDA toolkit (no NVIDIA GPU; compile and link only, nothing run on any GPU). Closes the nvcc item owed at 03b56ed. Toolkit `Cuda compilation tools, release 12.8, V12.8.93` (`/usr/local/cuda-12.8`), host compiler gcc 13.3.0 (Ubuntu 13.3.0-6ubuntu2~24.04.1). Two trees compared: fork head 03b56ed1609ad7b99ce5d09813cebfd126e7cf3c (`moat-port`) and upstream bef607f9. Every build ran in its own fresh `git archive <sha>` copy (the generators write into the tree), 26 builds at 16 parallel. Commands, the generators' printed lines (README's plus `-std=c++17`) with `-arch=sm_70` replaced by `-arch=sm_80`:
+
+```
+F='-O3 -march=native -fopenmp -mno-fma -ffp-contract=off'
+# device
+./generate_Device_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# hybrid
+./generate_Hybrid_LC-Framework.py
+nvcc -O3 -arch=sm_80 -fmad=false -DUSE_CPU -DUSE_GPU -Xcompiler "$F" -I. -std=c++17 -o lc lc.cu
+# CPU
+./generate_Host_LC-Framework.py
+g++ $F -DUSE_CPU -I. -std=c++17 -o lc lc.cpp
+# standalone GPU, for P in "TUPL4_1 RRE_1 CLOG_1" "RZE_4" "BIT_4 RAZE_4" "DIFF_8 HCLOG_8"
+./generate_standalone_GPU_compressor_decompressor.py "" "$P"
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o compress compressor-standalone.cu
+nvcc -O3 -arch=sm_80 -fmad=false -Xcompiler "$F" -I. -std=c++17 -o decompress decompressor-standalone.cu
+# standalone CPU, same four pipelines
+./generate_standalone_CPU_compressor_decompressor.py "" "$P"
+g++ $F -I. -std=c++17 -o compress compressor-standalone.cpp
+g++ $F -I. -std=c++17 -o decompress decompressor-standalone.cpp
+```
+
+Plus the README's literal `-arch=sm_70` for the device build and the "TUPL4_1 RRE_1 CLOG_1" standalone pair, on both trees.
+
+Result: PASS, no regression. All 13 builds per tree exit 0 on both 03b56ed and bef607f9, with no nvcc, host-compiler or linker warning or error. The full build logs (generator output plus compiler output) are byte-identical between the trees for every one of the 13 builds. The only non-compiler line is the hybrid generator's `Warning: skipping unmatched preprocessors: h_LOR1D_i32` (same on both, as at be1b4ab). The sm_70 builds carry only nvcc's `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` deprecation warning, one per nvcc call, same on both. `cuobjdump --list-elf` lists sm_80 cubins for the device `lc` (sm_70 for the sm_70 build). The generated standalone sources name the requested components (e.g. d_BIT_4/d_RAZE_4, d_TUPL4_1/d_RRE_1/d_CLOG_1).
+
+The 03b56ed delta (MSVC `CPUTimer`, framework.h +13) is inert under nvcc + gcc: the generated hybrid `lc.cu` is identical between the trees, and `nvcc -E -arch=sm_80 -DUSE_CPU -DUSE_GPU -I. -std=c++17 -Xcompiler -P lc.cu` (the `USE_CPU` path that compiles `CPUTimer`) gives identical output (161840 lines, `cmp` clean) on 03b56ed and bef607f9.
+
+bef607f9's standalone build again does NOT fail under nvcc: the generated `compressor-standalone.cu` calls `strcmp` (2 uses) without `<cstring>`, and nvcc's host headers supply it transitively; the failure stays specific to hipcc (clang). 03b56ed's `#include <cstring>` (line 52 of the generated file) is additive.
+
+Nothing remains owed for the CUDA path at 03b56ed.
+
+## Follow-up branch 2026-12-09 (checkup session): `hip-followup` cut from upstream bef607f9
+
+jeff ruled (b): open the follow-up PR from a fresh branch so the maintainers see only the new delta, not the seven already-integrated commits plus our merge. `hip-followup` on the fork = bef607f9 + four commits:
+- 739983b `Include <cstring> in the standalone code templates` (content of b51dbd1 / the a6528d4 merge's .cu lines; new message, fenced Test Plan from the 2026-12-08 gfx1100 run)
+- 7685a5f `Skip POSIX-only headers when building with MSVC headers` (framework.h guards from ea0df9b; new message replaces ea0df9b's indented Test Plan, so the recorded commit-message offence does not reach this PR)
+- 0cda2f7 = cherry-pick of be1b4ab, 6284451 = cherry-pick of 03b56ed (messages unchanged)
+
+`git rev-parse HEAD^{tree}` = 46c782d9 for both 6284451 and 03b56ed (byte-identical trees). `squash-carry-forward LC-framework 6284451` carried linux-gfx1100, linux-gfx942, windows-gfx1151 (linux-gfx90a stays at d7d98677, not required). `archive-pr` moved PR #2 into pr_history (round 2), the closed review PR #1 was cleared, then `set-fork-branch LC-framework hip-followup --by jeffdaily`. `jargon.py --port` clean, both new messages pass jargon and prose. `pr-ready` True. `moat-port` stays at 03b56ed, untouched.
+
+## Review 2026-12-09 (reviewer, windows-gfx1151, delta 6284451..57d7a5c on hip-followup)
+
+Scope: 57d7a5c `[ROCm] Target the local GPU in the printed AMD hipcc lines`, 4 lines in hipify/hipify-framework.sh:29,33 and hipify/hipify-standalone.sh:32-33. No findings.
+
+- Only the four AMD `hipcc` lines gain `--offload-arch=native`; the NVIDIA lines and the trailing `--offload-arch=<arch>` hint are byte-unchanged. README.md:80 and :229 only say to run the printed command, so no doc copy of the lines goes stale.
+- Commit message: title 58 chars, `[ROCm]` justified (AMD-only lines), "Authored with Claude." present, no trailer, Test Plan commands fenced, no MOAT vocabulary.
+- Owed, not a finding: the Test Plan's last sentence claims the printed lines build and pass on Linux gfx1100 and gfx942; that is for the linux-gfx1100 and linux-gfx942 validators at 57d7a5c. Windows evidence at 57d7a5c (jeff's laptop run: device and hybrid lines built, lossless 20/20, lossy 20/20, TS 4491/4492 0 failed, standalone 30/30) is to be recorded separately by its validator entry.
+- Note on `--offload-arch=native` (no change needed): it resolves through clang's `amdgpu-arch`, so a build host with no visible GPU (container without /dev/kfd, headless build box) now gets a hard "cannot determine amdgcn architecture" error instead of hipcc's previous silent fallback to a default target that would not run on the user's GPU anyway. That is the better failure, and the unchanged hint line already tells such users to pass a specific `--offload-arch`. On a host with several different AMD GPUs, native targets each detected arch.
+
+## Validation 2026-12-09 (windows-gfx1151, validator): hip-followup head 57d7a5c
+
+Result: PASS at 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8. Same host, toolchain, DLL staging and inputs as the 03b56ed windows entry (`agent_space/lcb/env.sh`, TheRock pip SDK, clang-cl host, Git Bash). Fresh `git archive 57d7a5c` extractions in `agent_space/lcn/{dev,hyb}`. The AMD hipcc lines were taken verbatim from what `./hipify/hipify-framework.sh` printed (device: `hipcc -O3 --offload-arch=native -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`; hybrid adds `-DUSE_CPU`), both exit 0. Hybrid via generate_Device -> hipify -> generate_Hybrid -> hipify.
+- Device (`lcb/gates.sh`): lossless 20/20, QUANT_* 20/20, TS 4491 passed / 0 failed.
+- Hybrid: lossless 20/20, QUANT_* 20/20, TS 4492 / 0.
+- Standalone (`lcb/standalone.sh` with `--offload-arch=gfx1151` replaced by `--offload-arch=native`): 30/30 identical; encoded sizes test.dat 1048712, small.dat 47712 (as at 03b56ed).
+Before 57d7a5c the printed line without a target failed at the first launch with hipErrorInvalidImage (03b56ed-era note). HIP_VISIBLE_DEVICES=0, ulimit -c 0, one GPU process at a time.
+## Validation 2026-12-09 (linux-gfx1100, validator): hip-followup head 57d7a5c
+
+Result: PASS at 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8. Each binary was built by running the AMD hipcc line that the hipify scripts print at this head, copied from the script's output and run unchanged (`--offload-arch=native`, no other target flag). Every count matches the "Validation 2026-12-08 (linux-gfx1100, validator): follow-up head 03b56ed" entry, and the gate logs are line-for-line identical to that run's (diffed after normalizing the job paths). The tree differs from 03b56ed (= 6284451, tree 46c782d9) only in the four printed `hipcc` lines (`git diff 03b56ed 57d7a5c --stat`: hipify-framework.sh 4, hipify-standalone.sh 4).
+
+Host and toolchain: AMD Radeon Pro W7800 (gfx1100, wave32). The dispatcher set no pin. `amd-smi process` showed all four cards idle, so I pinned `HIP_VISIBLE_DEVICES=2`. `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl` from the same SDK): the 03b56ed job's `pip install --target` tree, copied into this job's directory with `cp -a`. `PYTHONPATH` points at that tree, `ROCM_PATH=$(python -m rocm_sdk path --root)`, and `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` come first on PATH. g++ 13.3.0. Native detection: with `HIP_VISIBLE_DEVICES=2` set, `amdgpu-arch` (from `$ROCM_PATH/lib/llvm/bin`) exits 0 and prints gfx1100 four times. It enumerates through HSA, which ignores `HIP_VISIBLE_DEVICES`, so a pin does not narrow what native detects; it makes no difference here because every card is gfx1100.
+
+Source: fresh `git clone -b hip-followup` of the fork into `projects/LC-framework/src`, `moatlib.py protect-fork LC-framework` (hook installed), `git rev-parse HEAD` = 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8. Every build in its own fresh `git archive 57d7a5c` extraction. Inputs: the 03b56ed run's `test.dat`, `small.dat`, `test.f32`, `test.f64`, copied byte for byte (sha256 f12b5ef8.. small.dat, dc7dbe3e.. test.dat). Gate scripts as in the 03b56ed run, except that the build steps now take the printed line from the hipify script's stdout (`awk '/^For AMD GPUs, compile with$/{getline; print}'`) and `eval` it.
+
+Device (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 --offload-arch=native -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+The last line is the script's printed Device Mode AMD line, verbatim. Exit 0, 156 warnings (all nodiscard `-Wunused-value`), and `llvm-objdump --offloading lc` lists only `hip-amdgcn-amd-amdhsa--gfx1100`. hipify stderr contains only the known `ls: cannot access '<dir>/*.prehip'` lines plus hipify-perl's deprecated-identifier warnings. No 0-byte headers.
+
+Hybrid (generate_Device, then generate_Hybrid, then `hipify-framework.sh`; printed Hybrid Mode AMD line verbatim: `hipcc -O3 --offload-arch=native -DUSE_CPU -DUSE_GPU ... -o lc lc.cu`): exit 0, 158 `-Wunused-value`, offload target gfx1100 only, banner "Combined CPU + GPU version".
+
+Gates (`utils/timeit.sh LC-framework test`):
+- Device: lossless AL 20/20, lossy QUANT_* 20/20, `./lc small.dat TS` 4491 passed / 0 failed.
+- Hybrid: lossless 20/20, lossy 20/20, TS 4492 passed / 0 failed (the known one extra line for hybrid, same as 03b56ed).
+- Standalone cross-device. For each of "TUPL4_1 RRE_1 CLOG_1", "RZE_4" and "BIT_4 RAZE_4": `generate_standalone_GPU_compressor_decompressor.py "" "<pipe>"`, then `./hipify/hipify-standalone.sh`, then its two printed AMD lines verbatim (`hipcc -O3 --offload-arch=native -DUSE_GPU ... -o compress compressor-standalone.cu`, same `-o decompress decompressor-standalone.cu`). `compress` and `decompress` both target gfx1100 only. Compared against the g++ CPU standalone: 24/24 identical (GPU round trip, GPU->CPU, CPU->GPU, encodings byte-identical). All 12 GPU encodings are `cmp`-identical to the 03b56ed run's (sizes 23504 / 44404 / 36889 for small.dat, 1048712 for test.dat).
+- CPU/OpenMP (`generate_Host_LC-Framework.py` + `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`): banner "CPU version", AL RZE_4 and "BIT_4 RLE_4" LOSSLESS verification passed. The full gate set also passes on it: 20/20, 20/20, TS 4491 / 0.
+
+CUDA no-regression compile: not run, because this host has no CUDA toolkit. The delta changes only the AMD `printf` lines in two bash scripts; no file nvcc compiles changed, and the NVIDIA printed lines are byte-unchanged.
+
+Pre-completion: `jargon.py --port LC-framework` is clean. It first refused with "cannot resolve main..hip-followup": a `git clone -b hip-followup` creates no local `main`, so I ran `git branch main origin/main` in the clone first. Documentation: the README's "HIP Conversion" sections tell the reader to run the printed command, and that is exactly what was built here. `git -C projects/LC-framework/src status --porcelain` is empty, and `amd-smi process -g 2` shows nothing running.
+
+Harness notes (no product impact): `moatlib.py protect-fork` with no name printed "src: no fork clone at .../projects/src/src -- nothing to protect" and exited 2, while `protect-fork LC-framework` installed the hook. `utils/timeit.sh` changes to the MOAT root, so a bare `g++ ... lc.cpp` under it fails with "lc.cpp: No such file or directory". I wrapped the command as `bash -c "cd <dir> && ..."` and reran it.
+
+## Validation 2026-12-09 (linux-gfx942, validator): hip-followup head 57d7a5c
+
+Result: PASS at 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8, a full rerun. 57d7a5c adds `--offload-arch=native` to the four AMD hipcc lines printed by `hipify/hipify-framework.sh` and `hipify/hipify-standalone.sh`; the rest of the tree is identical to 03b56ed / 6284451. Every build below ran the AMD line exactly as the script printed it in that tree (taken from the script's own output and `eval`ed, no other target flag). Every count equals this platform's 03b56ed entry, and all 12 standalone encoded streams are `cmp`-identical to that run's.
+
+Host and toolchain: AMD Instinct MI300X (gfx942, wave64, CPX partition mode; runs report "AMD Instinct MI300X with 38 SMs"). The dispatcher set no pin, so `HIP_VISIBLE_DEVICES=37` (all 63 partitions idle per `amd-smi process`). `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.2.0 (hipcc HIP 7.17.26434, AMD clang 24.0.0git, `hipify-perl`, `amdgpu-arch`, `llvm-objdump` from the same SDK): the same `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx942==10.2.0` `--target` tree as the 03b56ed entry, copied into this job's directory with `cp -a`. `ROCM_PATH=$(PYTHONPATH=<tree> python3 -m rocm_sdk path --root)`, `$ROCM_PATH/bin` and `$ROCM_PATH/lib/llvm/bin` first on PATH. g++ 13.3.0. MOAT tools with `MOAT_PYTHON=/opt/python-3.11-venv/bin/python`.
+
+Source: fresh `git clone -b hip-followup` of the fork into `projects/LC-framework/src`, `protect-fork` installed, `git rev-parse HEAD` = 57d7a5c2a9d688500112de2b97bfa2dc8c54a6c8. Each build in its own `git archive 57d7a5c` extraction (dev, hyb, hyb-pristine, cpu, sa_gpu, sa_cpu). Gate scripts and seeded inputs (seed 12345) are the 03b56ed run's; the inputs are byte-identical to that run's.
+
+`--offload-arch=native` on this host: `amdgpu-arch` (which `native` runs) lists `gfx942` 63 times, once per partition, including with `HIP_VISIBLE_DEVICES=37` set (it does not apply that variable), and hipcc dedups it: `hipcc -### --offload-arch=native ...` shows one device compile, `target-cpu gfx942`. The be1b4ab entry recorded the old line (no `--offload-arch`) passing `--offload-arch=gfx942` once per partition. No error, no fallback target.
+
+Device build (`utils/timeit.sh LC-framework compile`):
+
+```
+./generate_Device_LC-Framework.py
+./hipify/hipify-framework.sh
+hipcc -O3 --offload-arch=native -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu
+```
+
+Exit 0, 156 warnings, all `-Wunused-value` (03b56ed: 156). `llvm-objdump --offloading lc`: only `hip-amdgcn-amd-amdhsa--gfx942`. Banner "AMD GPU version".
+
+Hybrid, through the regenerate-after-hipify sequence in one tree (`generate_Device` -> `hipify-framework.sh` -> `generate_Hybrid` -> `hipify-framework.sh`), then the printed hybrid AMD line `hipcc -O3 --offload-arch=native -DUSE_CPU -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o lc lc.cu`: exit 0, 158 `-Wunused-value` (03b56ed: 158), only a gfx942 code object, banner "Combined CPU + GPU version". `lc.h.prehip`, `lc.cu.prehip`, `include/consts.h.prehip` `cmp`-identical to a pristine hybrid generation; `lc.h.prehip` differs from the device one.
+
+CPU/OpenMP: `./generate_Host_LC-Framework.py`, `g++ -O3 -march=native -fopenmp -mno-fma -ffp-contract=off -DUSE_CPU -I. -std=c++17 -o lc lc.cpp`: exit 0, 0 warnings, banner "CPU version".
+
+Gates (`utils/timeit.sh LC-framework test`, `gates.sh <lc> <inputs> <logs>`, same pipelines and verifiers as the 03b56ed entry):
+
+| binary | lossless AL (10 pipelines x 2 files) | lossy GPU QUANT_* + verifiers | TS on small.dat |
+|---|---|---|---|
+| device | 20/20 | 20/20 | 4491 passed / 0 failed |
+| hybrid | 20/20 | 20/20 | 4492 / 0 |
+| CPU (g++) | 20/20 | 20/20 | 4491 / 0 |
+
+03b56ed on this platform: the same three rows.
+
+Standalone cross-device (`standalone.sh`, changed from the 03b56ed run only so that the GPU side compiles with the two AMD lines grepped from that pipeline's `hipify-standalone.sh` output and `eval`ed): `generate_standalone_GPU_compressor_decompressor.py "" "<P>"`, `./hipify/hipify-standalone.sh`, then the printed
+
+```
+hipcc -O3 --offload-arch=native -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o compress compressor-standalone.cu
+hipcc -O3 --offload-arch=native -DUSE_GPU -march=native -fopenmp -mno-fma -ffp-contract=off -I. -std=c++17 -Wno-unused-result -Wno-shift-negative-value -o decompress decompressor-standalone.cu
+```
+
+against `generate_standalone_CPU_compressor_decompressor.py "" "<P>"` plus the two g++ lines, for "TUPL4_1 RRE_1 CLOG_1", "RZE_4", "BIT_4 RAZE_4", each regenerated and re-hipified in the same GPU tree. All 12 builds exit 0 (354 `-Wunused-value` over the 6 hipcc builds, as at 03b56ed; 0 on g++); `llvm-objdump --offloading` on each compress/decompress pair: only `hip-amdgcn-amd-amdhsa--gfx942`. GPU round trip, GPU-encode -> CPU-decode, CPU-encode -> GPU-decode, GPU and CPU encodings identical, on test.dat and small.dat: 24/24 identical. Encoded sizes (GPU = CPU) small.dat 17860 / 36499 / 27190, test.dat 1048712 x3, and all 12 encoded streams `cmp`-identical to the 03b56ed run's.
+
+CUDA no-regression compile: not run, no CUDA toolkit on this host. The delta changes only shell `printf` text on the AMD lines; the NVIDIA lines and all compiled sources are byte-identical to 03b56ed.
+
+Pre-completion: `python3 utils/jargon.py --port LC-framework` clean (after `git fetch origin main:main` in the clone). Documentation: README "HIP Conversion" (lines 68 and 219) says to run the printed commands, which is what this run did. `git -C projects/LC-framework/src status --porcelain` empty, no fork commit made or needed. `amd-smi process -g 37`: nothing running afterwards. `utils/session.sh` was not used for this run.

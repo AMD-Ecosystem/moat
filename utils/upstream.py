@@ -24,6 +24,8 @@ branch and opens a PR, and a human decides -- the same path everything else take
     python3 utils/upstream.py --dry-run --stamp  # ... and record that the sweep ran
     python3 utils/upstream.py --apply            # record merges + verified published_sha
                                                  # backfills via the record-sync branch + PR
+    python3 utils/upstream.py --apply --direct   # ... committed straight to the trunk
+                                                 # (DIRECT_RECORD_SYNC accounts only)
     python3 utils/upstream.py --forks            # report projects awaiting a fork
     python3 utils/upstream.py --forks --apply    # release the ones whose fork exists
     python3 utils/upstream.py --approvals        # report approvals overtaken by a push or edit
@@ -2806,6 +2808,10 @@ def main():
     ap.add_argument("--stamp", action="store_true",
                     help="with the plain sweep: record in data/reconciled.json that "
                          "it ran (a tracked file; --apply stamps by itself)")
+    ap.add_argument("--direct", action="store_true",
+                    help="with the plain --apply sweep: commit the verified "
+                         "corrections straight to the trunk instead of the "
+                         "record-sync PR (only the accounts in DIRECT_RECORD_SYNC)")
     ap.add_argument("--title", help="with --review --apply: the upstream PR title")
     ap.add_argument("--body-file", help="with --review --apply: file holding the body")
     ap.add_argument("--forks", action="store_true",
@@ -2954,6 +2960,11 @@ def main():
     if a.attention:
         return report_attention(recorded(), TODAY)
 
+    if a.direct:
+        why = "--direct needs --apply" if not a.apply else direct_refusal()
+        if why:
+            print(f"upstream: {why}", file=sys.stderr)
+            return 2
     rows = recorded()
     drift, unreviewed, headdrift, backfill, errors = poll(rows)
     skipped = [r for r in rows if r.get("skipped")]
@@ -3041,10 +3052,10 @@ def main():
         return 0
     _run([sys.executable, _tool("gen_readme.py")], cwd=str(REPO),
          capture_output=True, env=_tool_env())
-    return publish(local)
+    return publish(local, direct=a.direct)
 
 
-def publish(applied):
+def publish(applied, direct=False):
     """Put the corrections on ONE stable branch and keep ONE PR current.
 
     A date-stamped branch would open a second PR every run while the first was still
@@ -3099,6 +3110,8 @@ def publish(applied):
     if started_on == "HEAD":                           # detached: return to the commit
         started_on = git("rev-parse", "HEAD").stdout.strip()
     try:
+        if direct:
+            return _publish_direct(git, applied, trunk, stash, started_on)
         return _publish_branch(git, applied, trunk, stash, started_on)
     except GitFailed as e:
         # Put the checkout back the way it was found: the starting branch, with the
@@ -3118,6 +3131,68 @@ def publish(applied):
 
 
 RECORD_SYNC_PATHS = ("README.md", "data/reconciled.json")
+
+# Accounts whose --apply --direct commits the verified corrections straight to the
+# trunk instead of the record-sync PR. The PR exists so a person checks GitHub's merge
+# facts before they become the record; while the trunk has one maintainer, who reads
+# the drift lines before running --apply anyway, the PR is a second click on the same
+# check. Empty this tuple (or remove an account) when more people work on MOAT and the
+# PR review is wanted again. Agents run on the maintainer's token, so the account test
+# cannot tell an agent from him; a fleet job (FLEET_JOB set) is refused outright, and
+# an interactive agent runs --direct only when he asks for it.
+DIRECT_RECORD_SYNC = ("jeffdaily",)
+
+
+def direct_refusal():
+    """None when --direct may commit to the trunk, otherwise why not."""
+    if os.environ.get("FLEET_JOB"):
+        return "--direct is refused in a fleet job; it is the maintainer's override"
+    import identity
+    who = (identity.recorded_as() or {}).get("login")
+    if not who:
+        return "--direct needs the authenticated GitHub account and gh reported none"
+    if who not in DIRECT_RECORD_SYNC:
+        return (f"--direct is reserved for {', '.join(DIRECT_RECORD_SYNC) or 'nobody'}; "
+                f"gh is authenticated as {who}, so this run would open the "
+                f"record-sync PR instead -- drop --direct")
+    return None
+
+
+def _publish_direct(git, applied, trunk, stash, started_on):
+    """publish() for --direct: the same corrections, committed on the trunk tip and
+    pushed to the trunk (the pre-push gates still run). A rejected push -- a race, or
+    a gate -- raises like any other git failure and publish() restores the checkout."""
+    git("checkout", "-q", "--", ".")
+    git("fetch", "-q", "origin", trunk)
+    git("checkout", "-q", "--detach", f"origin/{trunk}")
+    git("checkout", stash, "--", ".")
+    # The README was generated against the starting checkout; regenerate it on the
+    # trunk tip so the readme gate judges the tree actually being pushed.
+    _run([sys.executable, _tool("gen_readme.py")], cwd=str(REPO),
+         capture_output=True, env=_tool_env())
+    git("add", "-u")
+    if not git("diff", "--cached", "--quiet", check=False).returncode:
+        print("upstream: the trunk already matches; nothing to publish")
+        git("checkout", "-q", started_on)
+        return 0
+    merges = [r for r in applied if not r.get("live")]
+    stamps = [r for r in applied if r.get("live")]
+    what = " and ".join(w for w, rows in (("upstream merges", merges),
+                                          ("published_sha backfills", stamps)) if rows)
+    subject = f"records: {what} ({', '.join(r['name'] for r in applied)})"
+    if len(subject) > 72:
+        subject = f"records: {what} ({len(applied)} projects)"
+    body = "\n".join([f"- {r['name']}: {r['repo']}#{r['num']} merged "
+                      f"{(r['merged_at'] or '')[:10]}" for r in merges]
+                     + [f"- {r['name']}: published_sha backfilled to {r['live'][:12]}"
+                        for r in stamps])
+    git("commit", "-q", "-m", subject, "-m",
+        body + "\n\nCommitted directly by `upstream.py --apply --direct`.")
+    git("push", "-q", "origin", f"HEAD:{trunk}")
+    print(f"\nupstream: committed {len(applied)} correction(s) to {trunk} directly "
+          f"({git('rev-parse', '--short', 'HEAD').stdout.strip()})")
+    git("checkout", "-q", started_on)
+    return 0
 
 
 def _publish_branch(git, applied, trunk, stash, started_on):
