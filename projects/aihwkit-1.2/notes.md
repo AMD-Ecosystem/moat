@@ -2287,3 +2287,32 @@ Copies are release assets in `D:/Develop/release-assets/aihwkit-1.2/` (never del
 ## Tracking the clang-cl /Fo compiler fix (2026-12-10, primary)
 
 jeff ruled 2026-12-10: no separate ROCm issue for the clang-cl `/Fo` multi-target defect behind commit 14405f4, because ROCm/TheRock#10527 already tracks it (same root cause in `Driver::GetNamedOutputPath`, found through TheRock's Windows PyTorch nightly; the LLVM fix is llvm/llvm-project PR 215663, open; PyTorch's workaround draft is pytorch/pytorch PR 208441). jeff added this line's data there (TheRock#10527, comment of 2026-12-10). Remove the `CMAKE_HIP_COMPILE_OBJECT` rewrite in `cmake/dependencies_hip.cmake` once the ROCm compiler a release line builds with carries that LLVM fix; check with the two-target reproducer in "Porting round 9".
+
+## Validation 2026-12-14, cp313 and cp314 Windows wheels (validator, windows-gfx1151, laptop)
+
+Head `45603fd`. The unattended `D:/Develop/winbuild/run_all.sh` (log `D:/Develop/winbuild/logs/SUMMARY.txt`) built both with the 2026-12-10 recipe; wheels are release assets in `D:/Develop/release-assets/aihwkit-1.2/` (with SHA256SUMS for all four Windows wheels).
+
+| Wheel | Bytes | sha256 | Build | Flags |
+|---|---|---|---|---|
+| aihwkit-1.2.0+rocm10.2.amd0-cp313-cp313-win_amd64.whl | 35809008 | 2dcb23f55abe108ed5bc500f8d40e5c24b95f37ee1ff4ab3a0b7a2163709d6df | 11153 s (3.1 h) | `--offload-compress --offload-jobs=2` |
+| aihwkit-1.2.0+rocm10.2.amd0-cp314-cp314-win_amd64.whl | 35934298 | a2a6a944231ca50e0508cd13d82ce60ee39b9b8ea82d16024fbec9f98a9223f6 | 10059 s (2.8 h) | `--offload-compress` (no `--offload-jobs`) |
+
+Both: scan_offload 22 targets, `RESULT OK 0`. GPU groups (logs `D:/Develop/aih12w/v5/test313.*.log`, `test314.*.log`): cp314 577/60, 406/55, 566/216, 179/29 + 127 subtests, zero failures; cp313 576 passed/60 skipped/**1 failed**, then 406/55, 566/216, 179/29 + 127 subtests.
+
+### cp313 failure: `TileForwardBackwardTest_Inference::test_set_forward_out_noise_std`
+
+Same test as the Linux gfx90a flake recorded above (a97f4c6 and 8d33e44 wheels: 4 of 40 isolated runs each; earlier rounds 2026-12-08 saw it on cp313/cp314 as well). The check: after two series of 10 forwards with `out_noise` values [0.123, 0.0] and `manual_seed(123)` set once at the start, `assertNotAlmostEqualTensor` requires the noisy column of two forward results to differ at `decimal=4` (every element, abs diff above 1.5e-4). With noise std 0.123 on 2 elements an honest coincidence has probability near 1e-7, so a rate of several percent is not chance of the draw. Hypothesis, untested: the two forward series sometimes see identical or near-identical noise (RNG stream state; seeded once, not per forward). It reproduces on Linux ROCm too, so it is not a Windows fault. Not diagnosed further.
+
+Reruns (`agent_space/flake13.sh`: `pytest tests/test_simulator_tiles.py -k test_set_forward_out_noise_std`, one process at a time, `ulimit -c 0`, fresh venvs with the README two-step install from the release-asset wheels): **cp313 wheel 1 of 30 failed** (run 25, the `ConstantStepCuda` variant, i.e. on the GPU tile), **cp312 wheel 0 of 30 failed**. The rates are consistent with the Linux 4 of 40 (about 10 percent; the Windows counts are too small to tell cp313 from cp312). No fix attempted.
+
+Rule check (a release-line failure is not dropped as a flake until upstream's CUDA build fails the same way on NVIDIA hardware): not yet shown on NVIDIA. Command for a primary session on an NVIDIA GPU, upstream IBM/aihwkit CUDA build at the 1.2 base, in a venv with the CUDA wheel installed:
+
+```
+cd tests && for i in $(seq 1 40); do python -m pytest -q -p no:cacheprovider test_simulator_tiles.py -k test_set_forward_out_noise_std || echo "FAIL $i"; done 2>&1 | grep -c FAIL
+```
+
+Count failures among the 7 selected tests per run; the Windows/Linux ROCm rate to compare against is 3 to 10 percent per run.
+
+### Not done
+
+CUDA no-regression gate: not run (Windows host, no nvcc; recorded by the Linux validators).

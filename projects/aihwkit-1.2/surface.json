@@ -328,6 +328,14 @@
     {
       "id": "wheel:cp312-win_amd64",
       "evidence": "all-target Windows release wheel built at 45603fd on windows-gfx1151: 22 targets, scan_offload RESULT OK 0, 35809130 bytes sha256 b4ecb2354e25cfa311c9135afca7a2e79f7ed6f64bcf92c2241110fee6cc6c35; clean-venv install, pip check clean, GPU set 577/60, 406/55, 566/216, 179/29 and AnalogLinear training on gfx1151 (notes.md \"Validation 2026-12-10, Windows release wheels\")"
+    },
+    {
+      "id": "wheel:cp313-win_amd64",
+      "evidence": "all-target Windows release wheel built at 45603fd on windows-gfx1151 (unattended, 11153 s): 22 targets, scan_offload RESULT OK 0, 35809008 bytes sha256 2dcb23f55abe108ed5bc500f8d40e5c24b95f37ee1ff4ab3a0b7a2163709d6df; GPU set 576 passed/60 skipped/1 failed (the known stochastic test_set_forward_out_noise_std flake, 1 of 30 isolated reruns, 0 of 30 on cp312; Linux 4 of 40), 406/55, 566/216, 179/29 (notes.md \"Validation 2026-12-14, cp313 and cp314 Windows wheels\")"
+    },
+    {
+      "id": "wheel:cp314-win_amd64",
+      "evidence": "all-target Windows release wheel built at 45603fd on windows-gfx1151 (unattended, 10059 s, no --offload-jobs): 22 targets, scan_offload RESULT OK 0, 35934298 bytes sha256 a2a6a944231ca50e0508cd13d82ce60ee39b9b8ea82d16024fbec9f98a9223f6; GPU set 577/60, 406/55, 566/216, 179/29 with 127 subtests, zero failures (notes.md \"Validation 2026-12-14, cp313 and cp314 Windows wheels\")"
     }
   ],
   "scoped_out": [
