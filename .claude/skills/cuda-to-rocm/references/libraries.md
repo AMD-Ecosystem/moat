@@ -333,7 +333,7 @@ non-exhaustive Find there into the output buffer the run is about to overwrite. 
 descriptor's (cuDNN returns what it has), and MIOpen pooling reads alpha/beta as float and has
 no double. Key the "Find ran here" record on the live handle and drop it in the destroy wrapper:
 `miopenCreate` hands out a destroyed handle's address again (about once in 60 create/destroy
-cycles on an MI250X with ROCm 10.1), and a record keyed on the bare address then skips the Find
+cycles on an MI250 with ROCm 10.1), and a record keyed on the bare address then skips the Find
 on a handle that never ran one. (oneflow)
 
 **MIOpen 3.6 (ROCm 10.1) lacks several cuDNN operations outright.** Measured on gfx90a:
@@ -726,7 +726,7 @@ stream parameters (H.264/HEVC VUI values are right). Validate a port's decode ag
 software decoder frame by frame, not by eye. (LichtFeld-Studio)
 
 **A rocDecode success status does not mean right pixels: check a reference clip once per
-process before trusting a codec.** On gfx90a (MI250X, amdgpu-dkms 6.16.6), rocDecode 1.10
+process before trusting a codec.** On gfx90a (MI250, amdgpu-dkms 6.16.6), rocDecode 1.10
 from TheRock SDK 10.1 loads the SDK's bundled Mesa VA-API driver
 (`rocm_sysdeps/lib/radeonsi_drv_video.so`), and through it every H.264, HEVC and VP9 frame,
 8- and 10-bit, is wrong in nearly every byte while `rocDecGetDecodeStatus` says success;
@@ -740,7 +740,7 @@ row padding, the layout `av_image_copy_to_buffer(..., 1)` gives a host copy). A 
 refuses that codec for the process with a named CPU reason. Key the result by device,
 codec and bit depth under a mutex, run it inside the capability query (lazily, not at
 start-up), and do not cache a decode error (that is an error, not a verdict). Cost on
-MI250X: 40-46 ms for the first codec (includes loading the VA driver), 7-18 ms per further
+MI250: 40-46 ms for the first codec (includes loading the VA driver), 7-18 ms per further
 codec. Even the intra frame was wrong, and 10-bit failed with 8-bit, but check each codec
 and depth: one codec's result is not evidence for another. Test it without a broken driver
 by injecting a wrong digest, and add a test that the verdict agrees with a full decode of
