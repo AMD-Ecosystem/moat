@@ -2320,3 +2320,7 @@ CUDA no-regression gate: not run (Windows host, no nvcc; recorded by the Linux v
 ## NVIDIA comparison of the noise-std flake (2026-12-14, primary, H100)
 
 Upstream IBM/aihwkit `v1.2.0` (unmodified), CUDA build (`-DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=90 -DRPU_BLAS=OpenBLAS`, torch 2.15.0+cu132, scikit-build 0.18.1) on one H100 80GB HBM3 in a bounded Slurm job (primary's `agent_space/nvchk/aihw_flake.sh`), then `pytest -q test_simulator_tiles.py -k test_set_forward_out_noise_std` 40 times: **3 of 40 runs failed** (runs 10, 21, 33: the `ConstantStep`, `Inference` and `InferenceCuda` variants, `AssertionError not raised`). That is the ROCm rate (Windows 1 of 30 on cp313 and 0 of 30 on cp312, Linux gfx90a about 10 percent). Upstream's CUDA build fails the same way on NVIDIA hardware, so under jeff's parity rule this is an upstream test flake, release-noted, not a port defect.
+
+## Sign-off PR and squash-list ruling 2026-12-15
+
+The release sign-off review PR is open on the fork as pull request 2 (`release/1.2.0.amd0` into `mirror-v1.2`, head 45603fd, 26 commits), opened with jeff's approval of the exact title and body. jeff ruled (2026-12-15) that 45603fd is tagged as it is: no squash. The squash-list entries (14405f4's LLVM cross-reference, the twelve MI250X commit messages, 670fd61) are closed as accepted, consistent with his 2026-12-10 ruling to leave already-published MI250X text unchanged.
