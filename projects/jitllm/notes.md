@@ -1952,3 +1952,70 @@ Our changes, https://github.com/AMD-Ecosystem/jitllm/compare/6b44f53d...5cde4a93
 1. **The cell's Llama 1B Q4_0 HIP figures (0.069 packed, 0.0035 packed off) predate the RoPE-scaling merge and cannot be remeasured here (no Llama Q4_0 fixture on this host).** Recommendation: fetch `Llama-3.2-1B-Instruct-Q4_0.gguf` (bartowski, as round 2) into the next validation job, rerun GpuFp16KvLlamaQ4AccelTest at the defaults, and update the two figures in a docs commit only if they move; until then leave them, since Llama's single-token decode reads the same precomputed table it read before and only `rope_freqs.weight`'s factors changed.
 2. **`Gemma4Q4_0LongPrefixNllScreenAccelTest` now fails on a whole MI300X because its "prose" passage is the repository README, whose opening the merge changed.** With the pre-merge README, or upstream's own, the merged code passes, and it passes on a 38-CU partition. Recommendation: count it as a text-dependent screen (not a regression), record it with the other known failures, and change neither the shared test nor the README to make it pass; the architecture passage alone is already above the limit at every head, so the screen sits on its margin.
 3. **`ConversationEncodingAccelTest` is stale upstream since 59b5bd2d (fails identically at upstream's tip).** Recommendation: leave it as upstream has it and count it with the upstream test debt, like `theBatchedDeltaRuleScanIsSharedForThe128WideState`; the expectation fix is upstream's.
+
+## CUDA no-regression check at 5cde4a93 (2026-12-15, linux-gfx950, no NVIDIA GPU)
+
+Requested by Jeff Daily: show that the CUDA path still builds, and that its generated kernels still compile, after porter round 10 merged upstream 21345d82 (the final sync). Fork head `5cde4a93` against unported upstream `21345d82` (the fork's `main` mirror), on a host with the CUDA toolkit (nvcc, NVRTC) but no NVIDIA GPU. Read-only on state: no lock taken, no stage change, nothing pushed to the fork. A reviewer job on linux-gfx942 held the lock for the same head meanwhile. Nothing that needs an NVIDIA GPU was run: **GPU execution is cuda-not-validated.**
+
+**Result: no CUDA regression.** Both routes give 5cde4a93 = 21345d82 plus the port's 15 tests, every upstream test's outcome unchanged. The CUDA C generated at 5cde4a93 is byte-identical to 21345d82's for every kernel except the five round 3 changed, whose difference from upstream is the one recorded on 2026-12-04 and 2026-12-09. The three RoPE kernels the merge changed are byte-identical at the two heads. All 633 emitted kernels compile with NVRTC 12.8 for sm_80, compute_80, sm_90 and compute_90, at both heads.
+
+### Toolchain (the 2026-12-09 check's procedure and scripts, copied and re-verified)
+
+- CUDA toolkit 12.8 (`nvcc` V12.8.93), NVRTC `libnvrtc.so.12.8.93`. No `libcuda` on the host.
+- JDK Temurin 21.0.13.1+2, private Maven repository and `MAVEN_USER_HOME` copied from the 2026-12-09 check's job, one repository copy per worktree. Project `./mvnw` (Maven 3.9.6). Job venv Python first on PATH, `ulimit -c 0`.
+- TornadoVM v8.2.0 `da4cd10a`, source tree copied and rebuilt here with `make jdk21 BACKEND=cuda` (18 s), so the dist, `setvars.sh` and the `bin/{bin,sdk}` links name this job. The dist's jar list is identical to the 2026-12-09 dist's (CUDA driver jar only; no HIP or OpenCL driver). `tornado --devices` stops at "CUDA driver library (libcuda) not found".
+- Fork cloned fresh; fork `main` is 21345d82, `moat-port` 5cde4a93. Worktrees: two per head (one for the Maven suites, one compiled with `./mvnw -B -Dtornadovm.sdk compile` for kernel emission).
+- The scripts' only changes: job path and tree tags. `nvrtcc2` was also rebuilt from its unchanged source (`gcc ... -lnvrtc`); on the three RoPE kernels (sm_80, compute_90) it writes the same bytes as the copied binary.
+
+### CPU-side suite and scripts, 5cde4a93 vs 21345d82
+
+```
+./mvnw -B -Dtornadovm.sdk clean install      # SDK route, TORNADOVM_HOME = the BACKEND=cuda dist
+./mvnw -B clean install                      # default route, TORNADOVM_HOME unset (TornadoVM 8.2.0-jdk21 from Maven Central)
+python3 -m unittest discover -s scripts/tests
+```
+
+| | SDK route run / fail / err / skip | default route | scripts |
+|---|---|---|---|
+| upstream `21345d82` | 1041 / 0 / 0 / 7, BUILD SUCCESS | 1041 / 0 / 0 / 7, BUILD SUCCESS | 160 OK (15 skipped) |
+| port `5cde4a93` | **1056 / 0 / 0 / 7**, BUILD SUCCESS | 1056 / 0 / 0 / 7, BUILD SUCCESS | 160 OK (15 skipped) |
+
+- At each head the two routes give identical per-test outcome lists (sorted surefire reports). Between the heads the only difference is the port's 15 added tests, all passing (the 15 listed on 2026-12-09). No upstream test is missing or changed outcome. 1041 + 15 = 1056, round 10's count; 1041 is round 10's upstream count.
+- The 7 skips are the same at both heads: 6 fixture-absent golden tests (ModelDescription x3, PrepackedProjectionFootprint, Qwen35WeightFootprint x2) and ModelLoaderProviderBackendTest. Scripts: 160 = 151 + upstream's 9 `test_launcher_pull.py` tests; this host skips 15 (gfx942 skips 14, as on earlier checks).
+- Named gates, both routes: `TornadoDevicesTest#cudaGrantsAreUnchanged` pass, `Fp16KeyValueSupportTest#hipAnswersEveryCombinationAsCudaDoes` pass, `CudaGraphDefaultTest` 4/4 pass (upstream's 3 also pass at 21345d82).
+
+### Accel classes (every device test stops at the CUDA driver)
+
+`./mvnw -B verify -Paccel-tests [-Dtornadovm.sdk]`, after `./mvnw -B clean install -Dtornadovm.sdk -DskipTests` for the SDK route:
+
+| | SDK route | default route |
+|---|---|---|
+| `21345d82` | BUILD FAILURE, Tests run: 0, `NoClassDefFoundError: uk/ac/manchester/tornado/api/WorkerGrid` (upstream lacks 907d063a; as at 312cda1d on 2026-12-09) | 273 classes, 877 / 2 F / 199 E / 655 S |
+| `5cde4a93` | **274 classes, 879 / 2 F / 199 E / 657 S**, 1 min 37 s | 274 classes, 879 / 2 / 199 / 657 |
+
+- At 5cde4a93 the SDK and default routes give identical per-test outcomes. Against 21345d82's default route the only difference is the port's GptOssCpuGpuAgreementAccelTest (2 tests, skipped here). 274 classes / 879 tests is round 10's gfx942 count; +2 classes and +10 tests over 2026-12-09 are upstream's new EmbeddedTemplate and SpecialTokenEncoding classes and the changed ones round 10 lists.
+- 199 errors, all CUDA driver initialization, the same at both heads: 44 `ExceptionInInitializerError` (cause "CUDA driver library (libcuda) not found" in `CUDADriver.<clinit>`) and 155 `NoClassDefFoundError: Could not initialize class ...CUDADriver`. The 2 F are the host-side Qwen35GraphTopologyAccelTest plan-shape pair recorded on 2026-12-09, at both heads.
+- The surefire class path on the SDK route holds the 28 jars of this job's dist.
+- Round 10's two expectations for an NVIDIA GPU cannot be checked here: `ConversationEncodingAccelTest` (3 tests) and `Gemma4Q4_0LongPrefixNllScreenAccelTest` skip at both heads for want of their model fixtures, as does `theBatchedDeltaRuleScanIsSharedForThe128WideState` (no device).
+
+### Generated CUDA C of every kernel, 5cde4a93 vs 21345d82
+
+Method as on 2026-12-09: `tc emit --target cuda --cc {80,90}` for every `public static void` method of every class in `backend/tornado/kernels` (727 per tree), and `retry_args.py` for the 206 that refuse without a shared-array length (TC-E1004); the argument lists are identical for the two trees. **633 emit at each head**; the 94 that do not are the same set at both heads and the same set as 2026-12-09 (90 Metal simdgroup kernels TC-E4001, `PackedTilePacker.pack` TC-E1003, 3 overloaded `TransformerComputeKernelsLayered` methods).
+
+Comparison at cc 80 and at cc 90 (same result for both):
+- **624 byte-identical, 4 differing only in `// File.java:N` comments** (Gemma4AttentionKernels.attentionDecodeGroupFP16, Qwen35BatchKernels.{alphaBetaQ8_0, applyOutputGateBatch, fusedQKRmsNormBatch}), **5 different**: exactly the kernels round 3 changed (`Qwen35BatchKernels.attentionBatchFP16PagedTensorCoreT` and `...T32`, `Gemma4AttentionKernels.attentionPrefillTensorCoreFP16`, `TransformerComputeKernels.reductionOneBlock2WithLogits` and `mapContextWithQuantizeLogits`). `git diff --stat 21345d82 5cde4a93 -- .../kernels` touches only those three files.
+- For those five, after `norm.py`, 5cde4a93's code equals d82fef6c's (2026-12-09) and 21345d82's equals 312cda1d's, and the upstream-to-port diff is the same, line for line (the active-row key bound and the `gid < weights.getSize()` guard).
+
+**The merge's kernels.** Against the 2026-12-09 emits (d82fef6c, 312cda1d), each head's emits are 604 byte-identical, 26 line-comment-only, and 3 different, the same three at both heads: the RoPE-and-cache kernels of 9bb89163, `TransformerBatchPrefillKernels.{batchedDecodeRopeWithKVCachePacked, batchedDecodePagedRopeWithKVCachePacked, batchedDecodePagedRopeWithKVCachePackedKVFP16}`, the only kernel file 312cda1d..21345d82 changes. At 5cde4a93 these three are **byte-identical to 21345d82's** at cc 80 and cc 90; each takes the `freqCisReal`/`freqCisImag` table (one more kernel parameter) and no longer calls pow/cos/sin (3 calls each before, 0 now). The 26 line-comment changes are the other `TransformerBatchPrefillKernels` kernels, shifted by the added lines, and `Gemma4BatchPrefillKernels.gemmMMAQ8SplitK`, whose source line comments point into that file.
+
+NVRTC with the 2026-12-09 driver `nvrtcc2` (CUBIN for `sm_XX`, PTX for `compute_XX`; program name `tornado_kernel.cu`):
+
+```
+nvrtcc2 <kernel>.cu <out> --gpu-architecture={sm_80,compute_80,sm_90,compute_90} --include-path=/usr/local/cuda-12.8/include
+```
+
+cc 80 emits to the `_80` targets, cc 90 to the `_90` targets: **633 / 633 NVRTC_SUCCESS for each of the four targets at each head (5064 compiles), with an empty program log every time.** PTX is `.version 8.7`.
+
+### Not run (needs an NVIDIA GPU)
+
+Everything that loads `libcuda`: the accel classes on a real device through either route (including the three RoPE kernels in a Llama 3.2 batched decode, and round 10's expectations that `ConversationEncodingAccelTest` fails alike at 21345d82 and 5cde4a93 and that `Gemma4Q4_0LongPrefixNllScreenAccelTest`'s pooled delta is measured at both heads), the end-to-end runs, and `theBatchedDeltaRuleScanIsSharedForThe128WideState`. cuda-not-validated.
