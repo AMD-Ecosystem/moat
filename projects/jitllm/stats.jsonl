@@ -114,3 +114,4 @@
 {"kind":"phase","ts":"2026-12-11T03:38:51Z","phase":"test","seconds":8647.575,"exit":1,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261210-150040-sync10-jitllm-prompt/wt-accel && ./mvnw verify -Paccel-tests -Dtornadovm.sdk"}
 {"kind":"session","ts":"2026-12-11T03:43:52Z","epoch":1796960632.226191,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-15T19:01:32Z","epoch":1797361292.295517,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-15T19:48:21Z","epoch":1797364101.919133,"event":"end","platform":"linux-gfx942"}
