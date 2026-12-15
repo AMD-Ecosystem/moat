@@ -164,3 +164,5 @@
 {"kind":"session","ts":"2026-12-10T19:45:02Z","epoch":1796931902.823209,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-15T18:57:01Z","epoch":1797361021.617604,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-15T19:09:46Z","epoch":1797361786.411556,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-15T19:16:52Z","phase":"compile","seconds":43.016,"exit":0,"cmd":"bash -c cd projects/cumm/src && python -c \"import cumm, cumm.tensorview as tv; print(tv.get_device_arch())\""}
+{"kind":"phase","ts":"2026-12-15T19:28:49Z","phase":"test","seconds":298.866,"exit":0,"cmd":"bash -c cd projects/cumm/src && python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py"}

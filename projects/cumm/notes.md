@@ -3661,3 +3661,7 @@ Not run: the wheel build and the runtime-only (`rocm[libraries]`) venv with an e
 ### What the Windows porter round needs (file:line)
 
 `cumm/common.py:455-458` (1), a Windows launcher or flag handling for the clang++ slot reaching `-fPIC` and `-fms-runtime-lib=dll` (2, 3; `cumm/common.py` `get_hip_build_kwargs` / `TensorViewCompileLinkFlags`), `cumm/__init__.py:53-54,129-144` (4), `include/tensorview/gemm/dtypes/uint128.h:49-53` (5), `include/tensorview/core/rtc_std.h:13-21` (6), `test/test_cublaslt.py` host compile / `cumm/gemm/...` hipblaslt `.cc` host compiler (7), README Windows section, then rerun the whole list including the wheel and the runtime-only venv.
+
+## Porter round 15 (Windows) -- 2026-12-15, windows-gfx1151 (Radeon 8060S, laptop): in progress
+
+Fork `moat-port` 088db6d -> c90cc53 (9 commits, pushed plainly, `advance-head` run). Clean build + suite at c90cc53: 72 passed, 6 skipped (AmdMfma only). Wheel and runtime-only venv still to run; full record follows.
