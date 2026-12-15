@@ -172,3 +172,5 @@
 {"kind":"session","ts":"2026-12-15T19:46:51Z","epoch":1797364011.835824,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-15T20:03:04Z","phase":"test","seconds":191.935,"exit":0,"cmd":"bash -c run C $J/moat/projects/cumm/src gfx942"}
 {"kind":"session","ts":"2026-12-15T20:05:41Z","epoch":1797365141.20144,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-15T21:08:42Z","phase":"compile","seconds":20.235,"exit":0,"cmd":"bash -c cd projects/cumm/src && python -c 'import cumm; from cumm import tensorview as tv; print(repr(tv.cufilt(\"ab3foo\")), cumm.__file__)'"}
+{"kind":"phase","ts":"2026-12-15T21:12:29Z","phase":"test","seconds":180.062,"exit":0,"cmd":"bash -c cd projects/cumm/src && timeout 7200 python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py test/test_nvrtc_demangle.py"}

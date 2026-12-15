@@ -3813,3 +3813,43 @@ Not checked:
 - Anything running on an NVIDIA GPU (`cuda-not-validated`), including `test_cublaslt`'s matmul and the NVRTC kernels.
 - SASS listings (no nvdisasm); nvcc builds at sm_86/sm_90 (NVRTC covered sm_90; the `uint128.h` probe built sm_90); Windows/MSVC and the CUDA Windows build (`cumm/__init__.py`'s `compat.InWindows` branch on a CUDA build: the added lines run only under `CUMM_HIP_BUILD`); CUDA 13; clang as nvcc's host compiler.
 - The ROCm-then-CUDA wheel sequence (the round does not touch `setup.py`).
+
+## Porter round 16 -- 2026-12-15, linux-gfx942 (MI300X, fleet job, headless): the demangler's `_Z` guard
+
+Ordered by Jeff Daily: fix the one finding of "Review 2026-12-15, round 15". Lock taken with `set-state cumm linux-gfx942 porting` (from `changes-requested`). `HIP_VISIBLE_DEVICES=3` as pinned, `ulimit -c 0`. Environment: the job venv's inherited ROCm 10.1 links (`zz-base-links.pth`) and lark 0.12.0 moved aside to a job-local directory; the ROCm 10.2.0 SDK (`_rocm_sdk_*`, `rocm_sdk*`, `rocm-sdk-device-gfx942`), pccm 0.4.16, ccimport 0.4.4, lark 1.3.1, fire, portalocker, termcolor and the SDK console scripts copied with `cp -a` (not moved) from the round-14 review job's venv on this host, console-script shebangs repointed to this venv; `rocm-sdk version` 10.2.0, `rocm-sdk path --root` = this venv's `_rocm_sdk_devel`, `rocm-sdk test` 27 OK. AMD clang 24.0.0git (bdc35841c97f), Python 3.11.17, ninja through a job-local `-j$MAX_JOBS` (96) wrapper. Fork cloned fresh at 3ccd339, `protect-fork cumm` run, `pip install --no-build-isolation --no-deps -e .` (cumm-rocm102).
+
+Fork `moat-port` 3ccd339 -> **e53044d** `[ROCm] Decode only _Z names in the hipRTC variable-name demangler` (one commit, pushed plainly, `advance-head` run). `python3 utils/jargon.py --port cumm`: clean (needs a local `main` branch in the fork clone: `git branch main origin/main`); `utils/prose.py` clean on the message.
+
+### Change
+
+- `cumm/nvrtc/__init__.py` `_demangle_variable_name`: `if not name.startswith("_Z"): return None` first. None (not the name unchanged) keeps `cufilt`'s fallback to llvm-cxxfilt exactly as at 088db6d, so every non-`_Z` input gets llvm-cxxfilt's answer, including ones llvm-cxxfilt does decode (`__Z3foo` -> `foo`, Rust `_R` and MSVC `?` names) where returning the input would have differed.
+- New `test/test_nvrtc_demangle.py` (57 cases, pure Python except the comparison): the 9 logged hipRTC names (`_ZN8rtc_{gemm,conv}{11kNumThreads,13kSizeOfParams,9kSmemSize}E`, `_ZN8rtc_conv22kConstantParamDataSizeE`) plus `_Z3foo`, `_ZN3fooE`, `_GLOBAL__N_1` forms decode to the expected text; unmangled names (`ab3foo`, `foo`, `3foo`, `kSizeOfParams`, `Z3foo`, `__Z3foo`, empty) and other mangled names (`_Z3fooi`, `_ZL3foo`, `_ZNSt3fooE`, a template, a function, `.llvm.` suffix, `_Z3foo3bar`, corrupted forms) return None; with a HIP build and llvm-cxxfilt found, the decoder equals llvm-cxxfilt wherever it decodes, and `cufilt` equals llvm-cxxfilt wherever the extension's `tv.cufilt` returns empty (the path the decoder sits on). Without the fix, 2 fail (`test_demangle_variable_refuses[ab3foo]`, `test_cufilt_matches_llvm_cxxfilt[ab3foo]`), 55 pass.
+- Why the cufilt comparison is limited to names `tv.cufilt` declines: `__cxa_demangle` (libstdc++) is more lenient than llvm-cxxfilt on some inputs (`3foo` -> `foo` as a bare type name, `_ZN03fooE` -> `foo`, where llvm-cxxfilt returns both unchanged). That is upstream behavior on Linux and CUDA alike, the same at 088db6d, and not touched by this port.
+
+### Evidence (gfx942)
+
+- Demangler test: `python -m pytest -q -p no:cacheprovider test/test_nvrtc_demangle.py` -> 57 passed (llvm-cxxfilt = `_rocm_sdk_devel/lib/llvm/bin/llvm-cxxfilt`). `cumm.nvrtc.cufilt("ab3foo")` = `'ab3foo'` (was `'foo'`).
+- Generated-name comparison (`scratch/fuzz.py` in the job directory, seed 0): 2243 distinct names (`_Z`/`_ZN...E` with 1-4 components from `foo`, `rtc_gemm`, `kSizeOfParams`, `_GLOBAL__N_1`, `St`, `_`, ...; `_ZL`, `_ZNSt`, `__Z`, `ab`, `Z`, `_R`, `?` prefixes; `.llvm.1`, `v`, `IiE` suffixes; one corrupted character) -> 555 decoded, **0 mismatches** with llvm-cxxfilt, 0 non-`_Z` names decoded, and `tv.cufilt` non-empty for all 555, so on Linux `cufilt` never reaches the decoding part for any of them.
+- Full suite, clean `cumm/build`, `test/build`, `core_cc*.so` and an empty `AMD_COMGR_CACHE_DIR`, `CUMM_ROCM=1 CUMM_HIP_ARCH_LIST=gfx942`, wrapped in `utils/timeit.sh cumm test`: `python -m pytest -v -rs -p no:cacheprovider test/test_conv.py test/test_gemm.py test/test_tensorview_gpu.py test/test_tensors.py test/test_nvrtc_gemm.py test/test_nvrtc_inliner.py test/cutest_nvrtc_std.py test/test_cublaslt.py test/test_nvrtc_demangle.py` -> **129 passed, 6 skipped** in 178.9 s = the 72 passed / 6 skipped baseline + the 57 new cases. Skips: AmdWmma x6 (`test_conv.py:383`, `test_gemm.py:266`, `test_nvrtc_gemm.py:137` x4), as before. core_cc JIT build 55 steps.
+- Integrity: `git -C projects/cumm/src status --porcelain --untracked-files=no` empty after the commit.
+
+### What the review must check
+
+- e53044d: the guard returns None (fallback to llvm-cxxfilt, as at 088db6d) rather than the input; confirm that is the behavior wanted for non-`_Z` input on Windows runtime-only installs (no llvm-cxxfilt there: such a name raises `llvm-cxxfilt not found`, as at 088db6d, but no in-tree caller passes one, `:246` filters `startswith("_Z")`).
+- The claim "every name the decoder accepts is one `__cxa_demangle` also accepts" (so the decoder is unreachable on Linux): the 2243-name comparison above, plus the reviewer's 1957-name set if re-run.
+- `test/test_nvrtc_demangle.py` imports `cumm.nvrtc` at module level (needs core_cc, like every other test module); the llvm-cxxfilt case skips off HIP or without llvm-cxxfilt, the other cases run on CUDA and CPU builds too (pure Python).
+- Commit message accuracy and the Test Plan command.
+- Carry-forward for the Linux platforms: the delta 3ccd339..e53044d is one Python function and one new test file; no compiled source changed.
+
+### CUDA-side scope
+
+Python only. `_demangle_variable_name` runs only in `cufilt`'s `elif CUMM_HIP_BUILD` branch, after an empty `tv.cufilt`; on CUDA `cufilt` returns `tv.cufilt`'s result or runs cu++filt, as before, so the change is never reached on CUDA. The new test's decoder cases are pure Python and would run under a CUDA build (no GPU needed); the llvm-cxxfilt comparison skips there. No header, kernel, build file or `setup.py` changed, so no nvcc compile check is owed beyond confirming `cumm/nvrtc/__init__.py` still imports on CUDA (it adds no import).
+
+### For the next rounds
+
+- Windows validator (windows-gfx1151, laptop) at e53044d: as the round-15 review said (README Windows development steps verbatim with plain `pip install -e .`, the suite, the wheel and the runtime-only venv), plus `test/test_nvrtc_demangle.py` (on a runtime-only venv the llvm-cxxfilt case skips).
+- The round-15 review's PR-body squash-list item (Windows `pip install -e .` in c90cc53, f1c83af, 2f51cc7, 6f82796, 9426b98) still stands.
+
+### Questions for Jeff
+
+None.
