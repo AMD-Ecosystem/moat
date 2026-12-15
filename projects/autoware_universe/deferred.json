@@ -204,7 +204,8 @@
       "component": "HIP",
       "summary": "ROCm 10.2.0 (HIP 7.17.26434; reproduced on gfx942 MI300X and gfx1100 W7800): hipSetDeviceFlags(hipDeviceScheduleBlockingSync) called after a stream has been used (autoware_cuda's MIGraphX TrtCommon constructor, mirroring upstream's cudaSetDeviceFlags) makes CLR drop completion callbacks for existing queues ('rocvirtual.cpp:875 hsa_amd_signal_async_handler() failed to set the handler!'), and the next wait (hipFree) hangs forever. This hung lidar_centerpoint, pointpainting and lidar_transfusion (autoware_universe 49f57b12) on their first point cloud. The legacy-stream wait in cuda_blackboard is not involved. Standalone 40-line reproducer and draft rocm-systems issue in notes 'Investigation 2026-12-10: HIP legacy-stream hang ...' (d0d0b566). Same defect as rocm-systems#15387 (closed not planned 2026-11-09; fix PR #15388 closed unmerged). Avoided for us by removing the call from autoware_cuda's MIGraphX backend (PR #14 fix round 3).",
       "refs": [
-        "projects/autoware_universe/notes.md"
+        "projects/autoware_universe/notes.md",
+        "https://github.com/ROCm/rocm-systems/pull/18473"
       ],
       "status": "filed",
       "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/18141",
