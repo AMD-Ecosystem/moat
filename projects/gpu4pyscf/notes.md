@@ -6767,7 +6767,7 @@ Requested by jeff (ruling 2026-12-10): send the lower-memory g-shell ECP derivat
 
 ## Follow-up PR draft: g-shell ECP kernels
 
-Drafted 2026-12-10 by the porter round above, for jeff to review; nothing posted. Base pyscf/gpu4pyscf master, head AMD-Ecosystem/gpu4pyscf `hip-ecp-gshell` (17117e33, one commit on d8f67019). `utils/prose.py` and `jargon.py -` clean on the body; jargon clean on the title.
+Drafted 2026-12-10 by the porter round above, for jeff to review; nothing posted. Base pyscf/gpu4pyscf master, head AMD-Ecosystem/gpu4pyscf `hip-ecp-gshell` (2c97d382 since 2026-12-15, two commits on d8f67019: 17117e33 and 2c97d382; was 17117e33 alone). The "Every case the device accepts keeps the existing kernel and launch, so nothing changes on GPUs with more shared memory per block" sentence was not true of 17117e33's CUDA device code (nvcc check 2026-12-14); 2c97d382 is meant to make it true, and its final wording waits on the nvcc check of 2c97d382. If the PR goes out as one squashed commit, its message needs the two commits' content merged. `utils/prose.py` and `jargon.py -` clean on the body; jargon clean on the title.
 
 Title: `Run g-shell ECP derivative kernels within 64 KB of shared memory`
 
@@ -6901,3 +6901,36 @@ One runner, 1 h 45 min, per-file times add to 6156 s; 227 files rc 0, 17 rc 1, 1
 **Gates.** CUDA compile: not run here (no CUDA toolkit on this host); owed at 17117e33 on the mi355 host, as the porter entry says. `python3 utils/jargon.py --port gpu4pyscf` (local `master` = d8f67019): clean. Documentation: the build is unchanged and master's README "Building for AMD GPUs (ROCm)" section is the procedure used. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked `from_h5.xyz` (test output).
 
 **Verdict:** completed at 17117e33 on linux-gfx1100. With linux-gfx90a this satisfies both Linux wavefront gates at the head.
+
+## Porter 2026-12-15 (porter, linux-gfx90a MI250X GCD, fork hip-ecp-gshell 17117e33 -> 2c97d382, pushed) -- separate type2_facs_omega instantiation for the low-memory kernel
+
+Requested by jeff (ruling 2026-12-15): the follow-up PR must leave upstream's existing CUDA g-shell ECP kernels compiling exactly as on master (finding of the nvcc check 2026-12-14 above), and the HIP build must have no new warnings. Fleet job on the MI200 host, AMD Instinct MI250X GCD (`gcnArchName` b'gfx90a:sramecc+:xnack-'). No pin from the dispatcher; card 0 had a process of another job (785 MB by `amd-smi process`), cards 1-3 idle, so `HIP_VISIBLE_DEVICES=1`. Every GPU run under `ulimit -c 0`, one GPU process at a time. Record: `set-state gpu4pyscf linux-gfx90a porting --agent porter` from review-passed (lock taken), worktree from `moatlib.py worktree gpu4pyscf`.
+
+**Environment.** As the 2026-12-10 entry: TheRock ROCm 10.1.0 SDK from the image (`ROCM_PATH=HIP_PATH=<sdk>`, `LD_LIBRARY_PATH=<sdk>/lib`), `OMP_NUM_THREADS=2`, a new job venv `$FLEET_VENV/g4p` (`/usr/bin/python3.11 -m venv`) installed from the 2026-12-10 job venv's `pip freeze` (numpy 2.2.6, scipy 1.17.1, cupy-rocm-7-0 14.2.0, pyscf 2.14.0, pyscf-dispersion 1.7.0, geometric 1.1.1, basis-set-exchange 0.12, h5py 3.16.0, MCFun 0.2.6, pytest 9.2.0, pytest-xdist 3.8.0, pytest-timeout 2.4.0, cmake 3.31.6). Fresh clone of `hip-ecp-gshell` (17117e33), `protect-fork` installed, local `master` = d8f67019 (upstream master is now 9cb99738; not part of this branch).
+
+### Commit 2c97d382 `Keep the general ECP kernels' type2_facs_omega instantiation separate` (69 chars, no prefix)
+4 files, +14/-14, all in gpu4pyscf/lib/ecp:
+- ecp_type2.cuh:56: `__device__` -> `template <int = 0> __device__` on the runtime-LI `type2_facs_omega(double* __restrict__ omega, const int LI, const int LC, double *r)`. Every existing call (`type2_cart_kernel` in ecp_type2_ip.cuh:161-162 and ecp_type2.cu:212-213) is unchanged and uses `<0>`; the compile-time overload `template <int LI, int LC> type2_facs_omega(double*, double*)` differs in arity, so no ambiguity.
+- ecp_type2_ip.cuh:299-300, in `type2_cart_kernel_lowmem` only: `type2_facs_omega<1>(omegai, ...)`, `type2_facs_omega<1>(omegaj, ...)`.
+- `(void)` casts on the ignored returns: `cudaGetDevice`, `cudaGetDeviceProperties`, `cudaMalloc`, `cudaStreamSynchronize`, `cudaFree` in `type2_launch_lowmem` (ecp_type2_ip.cuh:408, 409, 412, 426, 427) and the `cudaGetLastError()` that clears the refusal (ecp_type2_ip.cu:269, ecp_type2_ipip.cu:377, 436). How upstream handles such returns elsewhere: bare calls (multigrid's `cudaMalloc`/`cudaMemsetAsync`/`cudaFree`, `cudaStreamSynchronize` in gint and multigrid), which is exactly what warns on HIP in master's own TUs (e.g. `cudaFuncSetAttribute(contract_int3c2e_auxvec_kernel, ...)`); the only checking macro, `checkCudaErrors`, is private to gint/cuda_alloc.cuh and aborts. So nothing better matched than the `(void)` cast jeff allowed. The return values were not put to use: the `cudaMalloc` failure is already caught by `work == NULL`, and changing the error path was not asked for.
+
+### HIP warnings, master vs 17117e33 vs 2c97d382
+To get per-file warnings out of a parallel build, each tree was rebuilt from clean with GNU make's output grouping (`MAKEFLAGS=-Otarget`, `cmake --build <bdir> --target clean` first for the two existing build dirs), with the README procedure:
+```
+GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx90a CMAKE_BUILD_ARGS='--parallel 32 --verbose' python setup.py build_py
+```
+All three exit 0, 11 libraries, 114 lines with `--offload-arch=gfx90a`. Every `warning:`/`error:` line, tree path normalized, sorted: **master d8f67019 859 lines (363 distinct), 2c97d382 859 lines, `diff` identical; 17117e33 915 lines, the extra 56 all in ecp (the 8 sites above, once per host/device compile of each including TU).** No warning in any ecp file at 2c97d382, as on master.
+
+### Results (gfx90a), all against 17117e33 on the same card
+- `python -m pytest gpu4pyscf/gto/tests/test_ecp.py -p no:xdist -p no:cacheprovider -v`: **9 passed** (same as 17117e33).
+- ECP-touching gradient and Hessian files (the 7 files of grad, hessian, df/hessian that mention ECP: test_rhf_grad, test_uhf_grad, test_tdrhf_grad, test_tdrks_grad, test_tduks_grad, test_rhf_hessian, test_df_rks_hessian) plus test_ecp.py, one process per file with the upstream CI selection (`timeout -k 30 1800 python -m pytest <file> -p no:xdist -p no:cacheprovider -q -rfE -m 'not slow and not benchmark and not special' -k 'not _high_cost' --junitxml=...`, under `utils/timeit.sh gpu4pyscf test`): **50/0/0/0**, per directory df/hessian 5, grad 28, gto 9, hessian 8, identical to these files in the 2026-12-10 run at 17117e33.
+- NaH end to end (the 2026-12-10 script: Na with test_ecp.py's g basis and G-projector ECP, H cc-pvdz, RHF conv_tol 1e-12, GPU vs CPU PySCF): energy 1.5e-13, gradient max diff 4.57e-11, Hessian max diff 7.91e-10 (17117e33's entry: 8.0e-14 / 4.58e-11 / 7.90e-10). Alternating the two builds twice in this job: 2c97d382 1.10e-13 / 4.57e-11 / 7.90e-10 and 6.35e-14 / 4.57e-11 / 7.90e-10; 17117e33 1.38e-13 / 4.57e-11 / 7.90e-10 and 8.24e-14 / 4.58e-11 / 7.90e-10. The last-digit spread is run-to-run (SCF), the same on both builds.
+- Matrices (Na2 of the test and the 2.5 A Na8 cube, vs CPU `ECPscalar_ipnuc_sph`, `ECPscalar_ipipnuc`, `ECPscalar_ipnucip`, norm of the difference): Na2 7.52e-12 / 5.87e-11 / 3.50e-11, Na8 7.25e-10 / 5.76e-09 / 3.88e-09 for ip / ipipv / ipvip, the 17117e33 values to the digit.
+- **Low-memory kernels forced** (scratch worktree outside the checkout at 2c97d382's tree with `|| getenv("ECP_FORCE_LOWMEM")` on the three refusal conditions, built the same way): `AMD_LOG_LEVEL=4` `ShaderName` counts with the switch 148 `type2_cart_ip1_lowmem`, 180 `_ipipv_lowmem`, 180 `_ipvip_lowmem` and no general kernel; without it 147+1, 177+3, 179+1 as on 17117e33 (the head build gives the same 147+1, 177+3, 179+1). Forced vs default: **max |difference| = 0** for ip, ipipv and ipvip on Na2 and Na8, so the `<1>` instantiation's results are bit-identical to the general kernels'.
+
+### Checks
+`python3 utils/jargon.py --port gpu4pyscf`: clean. `utils/prose.py` on the commit body: clean. No HIP, ROCm or AMD name in the added lines, so no `[ROCm]` prefix (the `(void)` casts are on the CUDA spellings and harmless under nvcc; the template change is for the CUDA path). Fork `git status --porcelain -uno`: clean. Pushed `hip-ecp-gshell` 17117e33..2c97d382 (plain push); `moat-port` untouched at ae9c4105. `advance-head gpu4pyscf 2c97d382...`. `classify gpu4pyscf 17117e33 2c97d382`: mixed, arch_independent False (token counts differ in all four files). No JIT extension builds.
+
+### Owed
+- nvcc check at 2c97d382 (separate job): whether every pre-existing kernel's PTX now equals master's (the 2026-12-14 scratch test of the same two-line change said yes after normalizing the callee name `type2_facs_omegaEPdiiS0_` -> `type2_facs_omegaILi0EEEvPdiiS1_`), and the final wording of the PR draft's "nothing changes" sentence.
+- Review of 17117e33..2c97d382, then this platform's validation (this job), linux-gfx1100 (separate job).

@@ -7,8 +7,8 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-15T19:03:06Z",
-  "head_sha": "17117e33b7365f467d0d8f9bfd1666e7e1eccb45",
+  "updated_at": "2026-12-15T19:46:36Z",
+  "head_sha": "2c97d38225eba032fbb0eda3d4abe93baad933c3",
   "waivers": {
     "windows": {
       "reason": "The obstacle is the operating system, not the GPU: there is no CuPy-ROCm on Windows. gpu4pyscf's entire Python layer is CuPy-based (cupy.ndarray throughout, plus cupy_backends.cuda.libs.* for cuBLAS/cuSOLVER), and cupy-rocm ships manylinux2014 wheels only, with no Windows distribution and no Windows build path. With no CuPy-ROCm there is no importable GPU array type, so no GPU test path exists to exercise on Windows at all -- this is not a build failure that could be fixed in the port. Confirmed on windows-gfx1101 and windows-gfx1201. The HIP work itself is validated at head on linux-gfx90a (wave64) and linux-gfx1100 (wave32); windows is the only gate not satisfied at head.",
@@ -19,7 +19,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 410435607,
-  "stage": "porting",
+  "stage": "ported",
   "platforms": {
     "linux-gfx942": {
       "blocked": false,
@@ -128,7 +128,7 @@
       "validated_sha": "17117e33b7365f467d0d8f9bfd1666e7e1eccb45",
       "started_at": "2026-06-02T06:21:22Z",
       "completed_at": "2026-12-11T02:21:18Z",
-      "updated_at": "2026-12-15T19:03:06Z",
+      "updated_at": "2026-12-15T19:46:36Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -202,8 +202,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-11T00:38:06Z",
-    "at": "2026-12-11T00:49:23Z"
+    "since": "2026-12-15T19:03:06Z",
+    "at": "2026-12-15T19:46:36Z"
   },
   "reviewed_sha": "17117e33b7365f467d0d8f9bfd1666e7e1eccb45",
   "pr_split": {
@@ -268,11 +268,7 @@
   "pr_state": "merged",
   "pr_merged_at": "2026-12-08T22:44:55Z",
   "published_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-15T19:03:06Z",
-    "holder": "fe0086052983"
-  },
+  "porting": null,
   "fork_branch": "hip-ecp-gshell",
   "fork_branch_ruling": {
     "branch": "hip-ecp-gshell",
