@@ -1499,3 +1499,27 @@ A pytest plugin outside the tree (`-p v3_noprobe` on `PYTHONPATH`: `cupy._enviro
 Verdict for linux-gfx1100 (wave32): **pass** at `8783b15e1`. Same failure set as `0847f0d1b`; with the probe forced to fail, the hiprtc tests pass and only the hipcc-only cases skip.
 
 Surface (primary, 2026-12-09): `release:linux wheels cp310-cp314 manylinux_2_28` covered by the container wheels at 8783b15e1 (cp310-cp314 and cp314t, section above) and `validation:cuda-linux-nvcc-no-regression` by the nvcc checks at 73aa9ce0d and 8783b15e1. Still owed: the Windows items (release-tools Windows config, win_amd64 wheels, the Windows test stages, the Windows CUDA compile), for the laptop.
+
+## Porter 2026-12-14/15 (windows-gfx1151, porter): Windows release-tools config and the win_amd64 release wheels
+
+Entered from `review-passed` with `set-state cupy-14.2 windows-gfx1151 porting`. No fork change: `head_sha` stays `8783b15e1`, so nothing is advanced and no arch's evidence moves. The change is to the cupy-release-tools patch only, recorded in `notes-release-tools.md` (section "Windows", and the regenerated patch block; the Linux part of the patch is byte-identical). Round trip: the patch block extracted from the notes and `git apply`'d to a fresh `v14.2.0` clone is `diff -r` identical to the build clone. `ruff@0.14.9 check` clean on `dist.py dist_config.py dist_utils.py native_build.py`; strict `mypy` (repository config) reports only the 4 `os.getuid`/`os.getgid` errors the unpatched tag also reports on Windows.
+
+Host: the gfx1151 laptop (Windows 11), VS 2022 Build Tools x64 Native Tools environment, python.org CPython 3.10-3.14, a build venv per Python with `rocm[libraries,devel]==10.2.0` (HIP runtime and headers 7.17.26434, `HIP_VERSION` 71726434; the HIP check in `_check_windows_environment` passed) plus `-r builder/requirements.cupy-build.txt setuptools==84.2.1 build wheel tomli tomli_w`. Source: fresh recursive clone of `release/14.2.0.amd0` at `8783b15e1`. Command per Python (scripts `D:/Develop/winbuild/cupy_rel.bat`, `cupy_rel_all.sh`, `cupy_check.sh`; logs `D:/Develop/winbuild/cupy/logs/`):
+
+```bat
+set CUPY_NUM_BUILD_JOBS=16
+python dist.py --action build --target wheel-win --cuda rocm-sdk --python 3.1X --source <clone> --output <dir>
+```
+
+Two environment notes, neither a patch change: Python 3.10's venv ships setuptools 65.5, which rejects CuPy's `project.license` (`invalid pyproject.toml config`), so the venv pins setuptools 84.2.1 as on Linux; and upstream's `build_windows` clean-up fails on the read-only `.git` pack files of the source copy (its own logged TODO), so `%TMP%\cupy-dist-*` is deleted after each wheel. Each wheel took 69-71 min (4126-4219 s), one at a time; build venvs, source and release-tools clones and temporary trees are deleted.
+
+Release wheels (`D:/Develop/release-assets/cupy-14.2/win/` with `SHA256SUMS`):
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp310-cp310-win_amd64.whl`: `a9373f28c37c2a6c4fc1dc10d665b9a35abd00f6c7cc06d9ae52aa6b0e5db137`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp311-cp311-win_amd64.whl`: `1f13995dd752988a69687dd2a54054b261e1771f2ab513825d9b961fb9d159eb`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp312-cp312-win_amd64.whl`: `c06152411435829a857829a5f2d75ebb5e79f75306368014b5191596ff4ee529`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp313-cp313-win_amd64.whl`: `316fd4ea01edf7f5475b7462e19b5ab4c5b211e6d423c51703a8cab159d91467`
+- `cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp314-cp314-win_amd64.whl`: `001ea9841ce729b77d17a56477f2a661b62b7f25e8a31df5674f507685bcf727`
+
+Checks, the same for all five (26.5-26.8 MB, 3749 files): METADATA `Name: cupy-rocm-10-2`, `Version: 14.2.0+rocm10.2.amd0`, `Requires-Dist: numpy<2.6,>=2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2` (as on Linux); WHEEL `Tag: cp31X-cp31X-win_amd64`; the wheel's `cupy/_version.py` `'14.2.0+rocm10.2.amd0'`, `_amd_revision = 0`; `_rocm_sdk.json` `{"version": "10.2.0"}`; `_wheel.json` `{"cuda": "rocm-10.2", "packaging": "pip"}`; `cupy/.data/rocm` 1313 files (rocThrust/rocPRIM/hipCUB headers plus the three license files, the Linux count); no `.dll` of any kind inside; 60 `.pyd`, of which `cub`, `thrust` and `random/_generator_api` carry device code, each one CCOB-compressed bundle with 22 images for the 22 Windows targets, `scan_offload.py` `RESULT OK 0`. Smoke per wheel in a fresh venv of the matching Python with the documented install line (`pip install <wheel> "rocm[device-gfx1151]==10.2.*" --extra-index-url https://stable.repo.amd.com/rocm/whl-next/`; no devel installed, no `rocm-sdk init`, no ROCm variables), `ulimit -c 0`: `import cupy; cupy.arange(1000).sum()` gives 499500, `cupy.__version__` `14.2.0+rocm10.2.amd0`, device `gfx1151`.
+
+Not done here (the validator's): the windows-gfx1151 validation and the Windows test stages (`test:windows Ruling-3 stages ii-iv`), and the Windows CUDA no-regression compile (`validation:cuda-windows-no-regression`), both still owed in `surface.json`.

@@ -413,7 +413,7 @@
     },
     {
       "id": "release:all-target device code (25 Linux / 22 Windows, offload-compress)",
-      "evidence": "Linux: all 25 targets compile, CCOB-compressed fatbins (cp312/cp310 wheels at cc1891cc3); Windows 22-target build owed with the Windows wheels"
+      "evidence": "Linux: all 25 targets compile, CCOB-compressed fatbins (cp312/cp310 wheels at cc1891cc3); Windows: all 22 targets in the cub, thrust and random modules of the five win_amd64 wheels at 8783b15e1, CCOB-compressed, scanner RESULT OK 0"
     },
     {
       "id": "release:wheel-artifact validation per gate (clean venv, no devel, no env)",
@@ -436,7 +436,15 @@
       "evidence": "13 passed, 1 skipped on both trees (linux-gfx942)"
     },
     "release:linux wheels cp310-cp314 manylinux_2_28",
-    "validation:cuda-linux-nvcc-no-regression (v14.2.0 vs head)"
+    "validation:cuda-linux-nvcc-no-regression (v14.2.0 vs head)",
+    {
+      "id": "release:cupy-release-tools rocm-10.2 Windows config",
+      "evidence": "implemented 2026-12-14 in the patch in notes-release-tools.md (section Windows): WHEEL_WINDOWS_CONFIGS['rocm-sdk'] kind rocm, HIP 7.x runtime check matched to the root's HIP_VERSION, version stamping and long description as on Linux, CUDA optional-library steps skipped; patch round-trip identical on a fresh v14.2.0 clone; used for the five win_amd64 release wheels at 8783b15e1"
+    },
+    {
+      "id": "release:windows wheels cp310-cp314 win_amd64",
+      "evidence": "built 2026-12-14/15 on windows-gfx1151 with dist.py --target wheel-win --cuda rocm-sdk at 8783b15e1: cupy_rocm_10_2-14.2.0+rocm10.2.amd0-cp310..cp314-win_amd64, METADATA as on Linux (Requires-Dist rocm[libraries]<10.3,>=10.2), no DLL inside, 3 device-code .pyd with 22 targets each, scanner RESULT OK 0, fresh-venv smoke (wheel + rocm[device-gfx1151]==10.2.*, no devel) arange(1000).sum()=499500 on gfx1151; sha256 in notes.md; release-assets/cupy-14.2/win with SHA256SUMS"
+    }
   ],
   "scoped_out": [
     {
@@ -457,14 +465,6 @@
     }
   ],
   "owed": [
-    {
-      "id": "release:cupy-release-tools rocm-10.2 Windows config",
-      "reason": "not written yet; requirements listed in notes-release-tools.md"
-    },
-    {
-      "id": "release:windows wheels cp310-cp314 win_amd64",
-      "reason": "Windows stage (laptop, last)"
-    },
     {
       "id": "test:windows Ruling-3 stages ii-iv",
       "reason": "Windows stage (laptop, last)"
