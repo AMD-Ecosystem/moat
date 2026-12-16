@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "review-passed",
+  "stage": "porting",
   "adopted_at": "2026-11-05T23:13:25Z",
-  "updated_at": "2026-12-10T22:59:18Z",
+  "updated_at": "2026-12-16T22:57:03Z",
   "head_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
   "depends_on": [
     "autoware_cuda",
@@ -29,7 +29,7 @@
       "failed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
       "started_at": "2026-11-23T21:41:30Z",
       "completed_at": "2026-11-24T04:58:04Z",
-      "updated_at": "2026-12-10T21:20:50Z",
+      "updated_at": "2026-12-16T22:57:03Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -43,7 +43,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "validator",
+      "last_agent": "porter",
       "state": "validation-failed",
       "validated_prior": [
         "129d61b2dc9d63a7cab5d4b1e4bebf5f2c92030e"
@@ -119,5 +119,10 @@
     "since": "2026-12-10T19:11:58Z",
     "at": "2026-12-10T19:30:44Z"
   },
-  "reviewed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e"
+  "reviewed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-16T22:57:03Z",
+    "holder": "e0f0f55a1941"
+  }
 }
