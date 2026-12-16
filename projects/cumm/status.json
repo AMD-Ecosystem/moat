@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-16T14:51:42Z",
+  "updated_at": "2026-12-16T15:53:32Z",
   "head_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
   "depends_on": [
     "ccimport"
@@ -234,11 +234,11 @@
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
       "failed_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
       "started_at": "2026-12-15T19:11:26Z",
-      "completed_at": null,
-      "updated_at": "2026-12-15T19:43:54Z",
+      "completed_at": "2026-12-16T15:53:32Z",
+      "updated_at": "2026-12-16T15:53:32Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -252,7 +252,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "validation-failed",
+      "state": "completed",
       "last_agent": "validator"
     }
   },
