@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "name": "colabfold-cuda",
+  "upstream_url": "https://github.com/sokrypton/colabfold-cuda",
+  "fork_url": null,
+  "fork_default_branch": "main",
+  "priority": 0.0,
+  "ext_type": "unknown",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-16T23:53:36Z",
+  "updated_at": "2026-12-16T23:53:36Z",
+  "head_sha": null,
+  "depends_on": [],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
