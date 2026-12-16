@@ -7265,3 +7265,58 @@ Checks that hold (evidence):
 - **Commit hygiene (b6181e19).** Title 72 chars, no `[ROCm]` (added lines name no HIP/ROCm/AMD target); rationale, "Authored with Claude.", fenced Test Plan of commands run in this job; no Co-Authored-By; ASCII. `python3 utils/jargon.py --port gpu4pyscf`: clean.
 
 Candidate dropped: the merge commit b8f81042 has a subject only (no body or AI disclosure). Merge commits on these branches have been subject-only before (bbb0e63b), and the PR-preparation squash replaces it (squash draft in the PR draft section), so it goes on the squash list and does not block.
+
+## CUDA compile check 2026-12-16 (nvcc 12.8): hip-ecp-gshell b6181e19
+
+Requested by jeff: repeat the d49852bc nvcc check at the new head (merge of upstream master c878f637 plus b6181e19, which reads the SM count with `cudaDeviceGetAttribute` in `type2_launch_lowmem`), now against upstream master c878f637. Fleet job on the mi355 host, no NVIDIA GPU, so compile and link only. Waited first, polling `git fetch origin port/gpu4pyscf` and `moatlib.py show gpu4pyscf` every 5 minutes from 22:38Z: the porter took the lock at 22:43:48Z, and the record showed head = reviewed = b6181e19, review-passed, at 23:08Z (review 23:06:18Z). Fork tip by `git ls-remote` = b6181e19. Nothing pushed to the fork, no gh writes.
+
+**Toolchain and trees.** nvcc 12.8.93 (`/usr/local/cuda-12.8`), gcc 13.3.0, cmake 3.31.6; `cuda_nvdisasm` 12.8.90 (the redist archive checked in the earlier entries) in the job's agent_space for `cuobjdump -sass`. Fresh `git archive` exports of c878f637 and b6181e19, each built in its own build dir with the README "Direct CMake Builds" route (head under `utils/timeit.sh gpu4pyscf compile`):
+```
+cmake -S <tree>/gpu4pyscf/lib -B <bdir> -DCUDA_ARCHITECTURES="80-real;90-real" -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCUDAToolkit_ROOT=/usr/local/cuda-12.8 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build <bdir> -j 128 -- VERBOSE=1
+```
+**Compile and link: pass.** Both exit 0, the same 11 libraries plus libxc.so.15. Branch against c878f637: 6 files, +523/-12, only gpu4pyscf/lib/ecp plus test_ecp.py.
+
+**Compile commands.** `compile_commands.json`: master 120 entries (106 nvcc), head 121 (107). After normalizing tree and build paths all 120 of master's are identical in head; the one new entry is `ecp/ecp_type2_lowmem.cu`, whose command equals ecp_type2_ip.cu's apart from the file names.
+
+**Warnings: identical.** Every `<file>(<line>): warning|error` and `<file>:<line>: warning|error:` occurrence, paths normalized, counted as a multiset: 175 occurrences, 87 distinct, identical in both; none in any ecp file. Substring count of `warning` 1043 in both logs, of `error` 0 in both. (Fewer than at d8f67019 because upstream's master changed; the comparison is head against its own base.)
+
+**SASS, every library, per function** (`cuobjdump -sass`; per arch and function, encodings and addresses stripped; per-build hashes normalized in `_INTERNAL_<hash>`, `__nv_static_<n>__<hash>_` and `_cu_<hash>[_<n>]` names, with a check that normalization merges no two functions):
+
+| library | master functions | head | identical | new |
+|---|---|---|---|---|
+| libgecp | 108 | 114 | 108 | 6 (3 `_lowmem` x sm_80/sm_90) |
+| libgint | 414 | 414 | 414 | 0 |
+| libgvhf_rys | 408 | 408 | 408 | 0 |
+| libgdft | 284 | 284 | 284 | 0 |
+| libmgrid_v3 | 269 | 269 | 269 | 0 |
+| libpbc | 251 | 251 | 251 | 0 |
+| libgvhf_md | 95 | 95 | 95 | 0 |
+| libcupy_helper | 56 | 56 | 56 | 0 |
+| libsem, libsolvent | 26, 26 | 26, 26 | 26, 26 | 0 |
+| libgvhf | 0 | 0 | 0 | 0 |
+
+**All 1937 of master's functions are identical in head**, no branch-target masking needed. Non-inlined device functions are listed inside each kernel's function by cuobjdump, so the device functions the 108 libgecp kernels call (`type2_facs_omega`, `type1_rad_ang`, the libdevice helpers, per the 2026-12-16 d49852bc entry) are covered. This includes `type2_cart_ip1_general`, `type2_cart_ipipv` and `type2_cart_ipvip`.
+
+**Cubins, byte level** (`cuobjdump -xelf all` per library; cubins paired by their set of `.text.*` sections, every ELF section hashed, names normalized): in every library every `.text.*`, `.nv.info*`, `.nv.constant*`, `.nv.shared*`, relocation and callgraph section is byte-identical; differing sections are only `.strtab` (libgecp ecp_type1_ip/ipip, ecp_type2/_ip/_ipip cubins; libcupy_helper and libgdft one pair each) and `.strtab` + `.shstrtab` (the single-cubin libraries libgint, libgvhf_md, libgvhf_rys, libmgrid_v3, libpbc), i.e. the build-path hash in internal names. The libgint `.symtab` / `.debug_frame` note of the d49852bc entry does not recur with this normalization. libgecp head adds two cubins (ecp_type2_lowmem.cu x 2 arches).
+
+**ptxas resources.** Every master `ptxas info : Used` line (1286) is in head (1292 = + 6 `_lowmem`); the one apparent mismatch is a single `ft_aopair_kernel` line whose name the parallel build log interleaved with other output (8 occurrences of the kernel in both logs, same resources).
+
+**Exports** (`nm -D --defined-only`, build hashes normalized): unchanged in every library except libgecp, 74 -> 83, none removed; added the 3 `_lowmem` kernels, their 3 `__device_stub__`s and the 3 launchers `ECP_type2_ip_cart_lowmem`, `ECP_type2_ipipv_cart_lowmem`, `ECP_type2_ipvip_cart_lowmem`.
+
+**`cudaDeviceGetAttribute` in the new launcher: compiles and links.** `nm -u ecp/CMakeFiles/gecp.dir/ecp_type2_lowmem.cu.o` lists `cudaDeviceGetAttribute`, `cudaGetDevice`, `cudaFuncSetAttribute`, `cudaMalloc`, `cudaFree`, `cudaLaunchKernel`, `cudaGetLastError`, `cudaGetErrorString`, `cudaStreamSynchronize` and no `cudaGetDeviceProperties`; in libgecp.so it resolves to the statically linked cudart (`t cudaDeviceGetAttribute`, as on master). No warning from the line (warning sets equal; nvcc does not warn on the `(void)` cast).
+
+**New low-memory kernels (SASS store instructions by address space, ptxas).** No generic `ST`; omega goes to global memory (STG 407 in each). Reductions are `RED` on sm_80 and `REDG` on sm_90.
+
+| kernel | arch | instr | STG | STS | ST | STL | ATOMS | RED/REDG | stack (B) | spill st/ld (B) | smem (B) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| type2_cart_ip1_lowmem | sm_80 | 80456 | 407 | 137 | 0 | 2109 | 6 | 3 | 2144 | 44/76 | 8944 |
+| type2_cart_ipipv_lowmem | sm_80 | 86552 | 407 | 208 | 0 | 2615 | 12 | 36 | 2208 | 204/372 | 4384 |
+| type2_cart_ipvip_lowmem | sm_80 | 88816 | 407 | 276 | 0 | 2759 | 12 | 36 | 2176 | 124/272 | 4560 |
+| type2_cart_ip1_lowmem | sm_90 | 83344 | 407 | 137 | 0 | 2201 | 6 | 3 | 3680 | 164/244 | 8944 |
+| type2_cart_ipipv_lowmem | sm_90 | 90392 | 407 | 208 | 0 | 2731 | 12 | 36 | 4048 | 292/540 | 4384 |
+| type2_cart_ipvip_lowmem | sm_90 | 92728 | 407 | 276 | 0 | 2888 | 12 | 36 | 3520 | 352/752 | 4560 |
+
+The same numbers as at d49852bc; all 114 libgecp functions of head are SASS-identical to the d49852bc build of the earlier job, as expected for a host-only change.
+
+**Verdict. Goal met at b6181e19.** CUDA compile and link pass (nvcc 12.8.93, sm_80 and sm_90) against upstream master c878f637. Compile commands equal master's plus the one new file, warnings identical. Every existing kernel in every library (1937 functions, including all 108 libgecp ones) and every device function they call has SASS identical to master's, with byte-identical code sections. `cudaDeviceGetAttribute` compiles and links in the new launcher. The PR draft's CUDA sentence may now be stated unconditionally for b6181e19 against c878f637 (nvcc 12.8, sm_80/sm_90). No fix suggestion needed.
