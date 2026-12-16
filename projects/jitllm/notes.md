@@ -2145,3 +2145,7 @@ Items 1-7 stand, and item 8 stays as Jeff rules it (Review 2026-12-10 round 9, q
 3. **`Gemma4Q4_0LongPrefixNllScreenAccelTest` (porter question 2).** Recommendation: record it as a text-dependent screen, not a regression, and change neither the shared test nor the README. The same code passes with either the pre-merge README or upstream's, and fails only on the merged README's text, as reproduced above.
 4. **`ConversationEncodingAccelTest` (porter question 3).** Recommendation: count it as upstream test debt beside `theBatchedDeltaRuleScanIsSharedForThe128WideState`. It fails identically on unported upstream 21345d82 and is still unchanged at upstream's tip.
 5. **Squash items 9 and 10 (two message overstatements, merge body and 5b3353bd).** Recommendation: take them into the PR-preparation squash as worded above. They need no porter round.
+
+## Records 2026-12-16: round 11 reopened for Jeff's ruling (rescope onto upstream's HIP backend)
+
+Jeff Daily ruled Review 2026-12-15 round 10 question 1 on 2026-12-16 (option a): upstream beehive-lab/jitllm merged its own HIP backend (#290, #312-#320, #328, #362) and released 3.2.0, so merge upstream's tip into `moat-port` (never rebase), take upstream's design wherever the two do the same thing, and cut the port down to what upstream lacks and our evidence supports. The project was at `review-passed` at 5cde4a93 and on hold (Jeff's, kept on through this round). It was moved `reviewing -> changes-requested` as a records step only, with no review held, so porter round 11 can take the lock.
