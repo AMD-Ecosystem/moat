@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-16T15:04:31Z",
+  "updated_at": "2026-12-16T15:05:35Z",
   "head_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
   "waivers": {
     "windows": {
@@ -19,7 +19,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 410435607,
-  "stage": "reviewing",
+  "stage": "review-passed",
   "platforms": {
     "linux-gfx1201": {
       "blocked": false,
@@ -129,7 +129,7 @@
       "validated_sha": "2c97d38225eba032fbb0eda3d4abe93baad933c3",
       "started_at": "2026-06-02T06:21:22Z",
       "completed_at": "2026-12-15T22:24:15Z",
-      "updated_at": "2026-12-16T15:04:31Z",
+      "updated_at": "2026-12-16T15:05:35Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -204,10 +204,10 @@
   },
   "porting_released": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-16T14:43:15Z",
-    "at": "2026-12-16T15:04:30Z"
+    "since": "2026-12-16T15:04:31Z",
+    "at": "2026-12-16T15:05:35Z"
   },
-  "reviewed_sha": "2c97d38225eba032fbb0eda3d4abe93baad933c3",
+  "reviewed_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
   "pr_split": {
     "prs": [
       {
@@ -278,9 +278,5 @@
     "at": "2026-12-11T00:36:05Z",
     "reason": "follow-up PR for the g-shell ECP kernels promised in #1054; ruled 2026-12-10"
   },
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-16T15:04:31Z",
-    "holder": "b18951870fea"
-  }
+  "porting": null
 }
