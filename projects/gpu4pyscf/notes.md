@@ -7168,3 +7168,32 @@ Their SASS is identical to the 2026-12-15 separate-TU prototype's (114/114 funct
 **Other libraries (not touched by the branch, extra check).** Same cubin comparison for the other 10: every `.text.*` section identical in all of them. Whole files differ only in string tables (`.strtab`, `.shstrtab`, from the build-path hash in `__nv_static_` names), except libgint sm_80, where `.symtab`, `.debug_frame` and the `.nv.info`/`.rela.text` of one static kernel name differ; that name occurs in 6 sections, so the name normalization merges several distinct kernels into one key (a limit of the comparison script, not traced further; the branch changes nothing that libgint compiles).
 
 **Verdict. Goal met at d49852bc.** CUDA compile and link pass (nvcc 12.8.93, sm_80 and sm_90). Compile commands equal master's plus the one new file, warnings identical. Every pre-existing libgecp kernel (108, including `type2_cart_ip1_general`, `type2_cart_ipipv`, `type2_cart_ipvip`) and every device function they call has SASS identical to master's, and their cubin code sections are byte-identical. The only differences are the per-TU internal-name hash in string tables and the new TU's kernels. The commit message's claim that ecp_type2_ip.cu and ecp_type2_ipip.cu "differ from before only in their host-side fallback branches" holds for nvcc device code too. The PR draft may state that the existing CUDA kernels compile to the same device code as on master (nvcc 12.8, sm_80/sm_90), as the 2026-12-16 porter entry's Owed item asked. No fix suggestion needed.
+## Validation 2026-12-16 (linux-gfx1100, validator): hip-ecp-gshell d49852bc -- COMPLETED
+
+Requested by jeff: wave32 evidence at the head after the porter round that moved the low-memory kernels into `ecp/ecp_type2_lowmem.cu` and its review. Fleet job. Waited first, polling `git fetch` plus `moatlib.py show gpu4pyscf` every 5 minutes from 14:37Z: porting from 14:47Z, head = reviewed = d49852bc at review-passed by 15:07Z. orient then dispatched validator, linux-gfx1100 `revalidate`; `classify gpu4pyscf 2c97d382 d49852bc`: mixed, arch_independent False, so a full run.
+
+**Card.** No pin from the dispatcher; all four cards idle by `amd-smi process`, so `HIP_VISIBLE_DEVICES=1` (bus 0x46, CuPy `pciBusID` 70; the card of the 2c97d382 run). AMD Radeon Pro W7800 48GB, `gcnArchName` b'gfx1100'. Every GPU run under `ulimit -c 0`, one GPU process of this job at a time, CuPy liveness check before every file. No hang, no timeout, no wedge.
+
+**Environment.** As the 2026-12-15 entry on this platform: TheRock ROCm 10.1.0 SDK from the image (`ROCM_PATH=HIP_PATH=<sdk>`, `LD_LIBRARY_PATH=<sdk>/lib`), `OMP_NUM_THREADS=2`, new job venv `$FLEET_VENV/g4p` (`/usr/bin/python3.11 -m venv`) installed from the 2026-12-15 job venv's `pip freeze` (numpy 2.2.6, scipy 1.17.1, cupy-rocm-7-0 14.2.0, pyscf 2.14.0, pyscf-dispersion 1.7.0, geometric 1.1.1, basis-set-exchange 0.12, h5py 3.16.0, MCFun 0.2.6, pytest 9.2.0, pytest-xdist 3.8.0, pytest-timeout 2.4.0, cmake 3.31.6).
+
+**Clone.** Worktree from `moatlib.py worktree gpu4pyscf`; fresh `git clone -b hip-ecp-gshell https://github.com/AMD-Ecosystem/gpu4pyscf projects/gpu4pyscf/src`, `protect-fork gpu4pyscf` installed, `git rev-parse HEAD` = d49852bcb669a59456c22f48eae57b9866df8930 = head_sha = reviewed_sha; merge-base with master = d8f67019.
+
+**Build** (`utils/timeit.sh gpu4pyscf compile`, exit 0), master's README procedure, no prior build dir:
+```
+GPU4PYSCF_BACKEND=hip HIP_ARCHITECTURES=gfx1100 CMAKE_BUILD_ARGS='--parallel 16 --verbose' python setup.py build_py
+```
+11 libraries; 115 lines with `--offload-arch=gfx1100` and no other arch (2c97d382: 114; the new TU ecp_type2_lowmem.cu); `-mllvm -disable-machine-licm` on the same 115. Warnings: 866 `warning:` lines (678 `-Wunused-value`), none in an ecp file, against 865 at 2c97d382; the sorted, path-normalized diff of the two logs is only lines split differently by the interleaved parallel output (the same `libxc.cu`/`cuda_alloc.cuh` warnings), so no new warning, and none from the new TU.
+
+**ECP.** `python -m pytest gpu4pyscf/gto/tests/test_ecp.py -p no:xdist -p no:cacheprovider -v`: **9 passed, 0 skipped** (same as 2c97d382). NaH end to end (the 2026-12-14 script: Na 0 0 0, H 0 0 1.9 A; Na with test_ecp.py's `cu1_basis` and G-projector ECP, H cc-pvdz; RHF conv_tol 1e-12; GPU vs CPU PySCF): energy 1.4e-14, gradient max diff 4.57e-11 (max |g| 0.046), Hessian max diff 7.90e-10 (max |h| 0.013); 2c97d382 on this platform: 6.2e-15 / 4.57e-11 / 7.91e-10 (last digits are SCF run-to-run).
+
+**Tests** (`utils/timeit.sh gpu4pyscf test`), the 2026-12-14 selection: all 258 `gpu4pyscf/**/tests/test_*.py`, one pytest process per file, serially, in one detached runner:
+```
+timeout -k 30 1800 python -m pytest <file> -p no:xdist -p no:cacheprovider -q -rfE -m 'not slow and not benchmark and not special' -k 'not _high_cost' --junitxml=<per-file>
+```
+15:11Z to 16:52Z, per-file times add to 5957 s; 227 files rc 0, 17 rc 1, 14 rc 5 (all deselected), none timed out.
+
+**Result: 2258 passed / 33 failed / 105 skipped / 0 errors over 2396 tests**, the same totals as 2c97d382 on this platform (2026-12-15). Compared per file and per test against the 2026-12-15 junit files: **no difference in any of the 258 files; every test has the same outcome.** The 33 failures are the 2026-12-14/15 set by name (classified in the 2026-12-09 entry); none involves ECP.
+
+**Gates.** CUDA compile: run at this head on the mi355 host (the 2026-12-16 nvcc entry: compile and link pass, every pre-existing libgecp kernel's SASS identical to master). `python3 utils/jargon.py --port gpu4pyscf`: clean. Documentation: the build is unchanged and master's README "Building for AMD GPUs (ROCm)" section is the procedure used. Integrity: `git -C projects/gpu4pyscf/src status --porcelain` shows only untracked `from_h5.xyz` (test output).
+
+**Verdict:** completed at d49852bc on linux-gfx1100. This satisfies the wave32 gate at the head; outcomes are per test identical to 2c97d382 on this card.

@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-16T15:05:35Z",
+  "updated_at": "2026-12-16T16:53:14Z",
   "head_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
   "waivers": {
     "windows": {
@@ -155,10 +155,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "2c97d38225eba032fbb0eda3d4abe93baad933c3",
+      "validated_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
       "started_at": "2026-06-02T07:24:00Z",
-      "completed_at": "2026-12-15T21:36:41Z",
-      "updated_at": "2026-12-15T21:36:41Z",
+      "completed_at": "2026-12-16T16:53:14Z",
+      "updated_at": "2026-12-16T16:53:14Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -177,7 +177,8 @@
       "validated_prior": [
         "5a87452f319573c586fdd9776d280a0a2e980dd9",
         "ae9c41058aae103eff71830f4801ded625d60c9c",
-        "17117e33b7365f467d0d8f9bfd1666e7e1eccb45"
+        "17117e33b7365f467d0d8f9bfd1666e7e1eccb45",
+        "2c97d38225eba032fbb0eda3d4abe93baad933c3"
       ]
     },
     "windows-gfx1201": {
