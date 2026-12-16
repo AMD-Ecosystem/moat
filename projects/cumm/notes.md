@@ -3912,3 +3912,7 @@ CUDA gate: not run (no CUDA toolkit on this host; the delta 3ccd339..e53044d is 
 ## Ruling 2026-12-16: Windows -fPIC fix stays in cumm
 
 Jeff Daily ruled (a): keep the Windows-only `-fPIC -fno-pic` flags of 2f51cc7 in cumm, relying on ccimport keeping the first copy of a repeated flag; ccimport stays unmodified (his earlier ruling stands). If ccimport stops deduplicating flags, the Windows HIP build fails loudly on `-fPIC`.
+
+## Ruling 2026-12-16: Windows runtime compilation needs the developer shell
+
+Jeff Daily ruled (a): keep the documented requirement that runtime (hipRTC) compilation on Windows runs from a Visual Studio developer shell (`tools/msvc_setup.ps1`), which sets `INCLUDE`; cumm does not discover Visual Studio itself, and no `INCLUDE` check is added.
