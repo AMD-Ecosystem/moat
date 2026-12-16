@@ -3914,3 +3914,86 @@ The comparisons are `w/scripts/collect.sh <commit>` (unchanged), then `w/scripts
 - **TrtCommon consumer** (`trtcons.cpp`, the same command as before): builds with 0 warnings at both and, with no model (nothing reaches a GPU), prints `sizeof(TrtCommon)=216 sizeof(TrtConvCalib)=232` at both.
 
 Not checked: run time on an NVIDIA GPU (`cuda-not-validated`), the lint tests and `colcon test` of the CUDA builds, TensorRT versions other than 10.8, SASS, and the be397b6 run's header-alone and CMake-consumer checks (implied: the installed headers and export files are byte-identical to 78e40fa's). surface.json was not touched.
+## Review 2026-12-16 (fix round 5) (reviewer, linux-gfx942 fleet job mi300c-20261216-090824-review10-autoware-cuda-fix14-prompt, delta 650a9bd...18726d6 on `moat-fix-14`; AMD Instinct MI300X CPX slice, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Verdict: **review-passed at 18726d6**, no findings. Both findings of "Review 2026-12-15 (fix rounds 3 and 4)" are fixed as recommended. That review's conclusions on rounds 3 and 4 stand. One independent child agent fact-checked the delta read-only: the staging shapes, the output path, the scalar-output refusal, the allocation and initializer, the googletest headers fetched from GitHub, each sentence of both messages against the diff, and the CUDA scope. All seven items came back VALID with no defect.
+
+### Environment
+
+- `df -h /` at the start: 394G free.
+- `cp -al` of job mi300c-20261216-063627-fix5-autoware-cuda-pr14-prompt's `env/` (`cache`, `logs`, `ros_home` and `etc` byte-copied), its `w/` and `spell/`, and that job's venv entries (TheRock ROCm 10.2.0 SDK, onnxruntime, patchelf, clang-format, cpplint, black, isort; bin scripts byte-copied) into `$FLEET_VENV`.
+- Alias `/tmp/awf5`+x moved to `/tmp/awrt`+x with `w/tools/relocate.py` (914 files rewritten as new files, 29 links). The fix5 job path was sed-rewritten in 97 text files, and `acu_build.sh`'s workspace guard was pointed at this job.
+- `hipconfig --version` 7.17.26434-0000000. `amd-smi process -g 3`: no process. Every GPU run was under `ulimit -c 0` and `timeout`.
+
+### Builds
+
+Trees under `w/trees`:
+
+- `fix` = `git archive 18726d6`
+- `b099` = `git archive b09998c`
+- `pre` = `git archive 650a9bd` plus b09998c's test file, generator and two data files. `diff -rq` against `b099` shows only `src/migraphx_common.cpp`.
+
+`w/acu_build.sh` was run under `utils/timeit.sh` with `MAX_JOBS=48` for each workspace:
+
+- ws-pre, ws-b099 and ws-val: Release `-DAUTOWARE_HIP=ON`
+- ws-default: no options, built from `fix`
+
+All four: rc 0, 6 packages, 0 `warning:`. The ON builds print both `AUTOWARE_HIP is ON` lines and ws-default prints both `cuda is not found` lines (HIP 7.17.26434, MIGraphX 2.19.0).
+
+### Checked, with no finding (commands and results)
+
+- **Scalar DOUBLE input test, before and after b09998c** (`w/targeted.sh <ws> '*Double*' <tag> 3`, logs `w/logs/{pre,b099}-double-*.log`):
+  - ws-pre: 3 of 3 runs, `DoubleInputsAreTakenFromTheCallerAsFloat` FAILED with `program.cpp:620: operator(): Incorrect shape {double_type, {1}, {0}} for parameter: main:#output_1 should be: double_type, {1}, {1}`, then `[E] [TRT] Inference failed: Failed to call function`. This is the review's error. `DoubleOutputsReachTheCallerAsFloat` passed.
+  - ws-b099: 3 of 3 runs, both tests PASSED.
+- **Copy-program shapes for non-scalar DOUBLE inputs are unchanged.**
+  - Probe: `w/rv/shape` (`gen.py` makes y = Cast(t, FLOAT) for a DOUBLE t; `probe.cpp` sets t[i] = 0.5 i + 0.25 and compares y; `run.sh <ws>`).
+  - Instrumented build: ws-instr is `fix` plus one `fprintf` in `addCopies()` printing `binding.shape` and `staging_shape` for each staged input. It was not committed anywhere.
+  - For t of [2,3], [1,1280,1], [1] and [3,1,2], the model and copy shapes are equal in type, lengths and strides (`equal=1`; for example [1,1280,1] has strides 1280,1,1 in both). enqueueV3 returns 1 with 0 mismatches.
+  - The same four models on ws-pre (650a9bd's library) also return 0 mismatches.
+  - Code reasoning, confirmed by the child agent: `compileCopies` accepts only a row-major `to_shape` of the same lengths and type. Before b09998c the one argument went to both programs, so any non-scalar input that ran before already had `to_shape == binding.shape`.
+- **Rank-0 outputs never reach the copy path.**
+  - `TrtCommon::TrtCommon` calls `initialize()` (`migraphx_common.cpp:617`, which throws "Failed to initialize MIGraphX"). `initialize()` checks every model output with `unsupportedOutput()` (`:269-278`, `:652-662`) before any program is parsed, built or loaded from cache. Each `describeProgram` caller (`:1513`, `:1658`, `:1726`) uses that same model.
+  - Run: `w/rv/shape/models/dscalar_out.onnx` (y = Cast(t, DOUBLE), both rank 0) and `dscalar.onnx` (DOUBLE t to FLOAT y, both rank 0) each print `[E] [TRT] Output y is not supported by the MIGraphX backend: it is a scalar (rank 0)...` and the constructor throws. No program was compiled.
+  - Outputs: `staging_shape = outputs[i]->shape` (`:1011`), and the output copy is compiled with `binding.shape` as its source (`:986`), so the output path passes the same argument as before. `HeldOutput` has no `staging_shape` (`:519-526`).
+  - The allocation `std::max(shape.bytes(), staging_shape.bytes())` (`:1026`) covers both views. The `bindings.push_back` initializer matches the field order (`:494-507`, `:1081`).
+- **Test data:** running `generate_conv_network.py` (onnx 1.21.0, numpy 1.26.4) on a copy of 18726d6's data directory rewrote all 49 files, and `diff -rq` found no difference.
+  - `double_input.onnx` has inputs t DOUBLE [2,3], x FLOAT [2,3] and s DOUBLE []; nodes Cast, Add and Mul(t, s); no initializer.
+  - The reference's u[0] = -1.25 = t[0] (-0.5) x 2.5, and the test uploads `s = 2.5F` and checks y and u to 1e-6.
+  - black 26.10.1 and isort 10.0.0b3 (line length 100) leave the generator unchanged, and no line is over 100 columns. `clang-format --dry-run --Werror` is clean on both C++ files.
+- **googletest header matrix** (`w/rv/hdr.sh <test.cpp> <gtest include> <tag>`): `/usr/bin/c++` with ws-val's `CXX_DEFINES`, `CXX_INCLUDES` and `CXX_FLAGS` from the `autoware_tensorrt_common_migraphx_test` target's `flags.make`. The script refuses to run unless Jazzy's gtest include is in the flags, replaces it, and compiles `-H -c`. All 21 gtest headers were read from the tree under test in every case.
+  - Sources, fetched fresh into `w/rv/gt`:
+    - `git clone --depth 1 -b release/humble/gtest_vendor/1.10.9006-1 https://github.com/ros2-gbp/googletest-release.git` (f403d62, `package.xml` 1.10.9006). rosdistro master `humble/distribution.yaml` lists googletest release 1.10.9006-1.
+    - google/googletest `release-1.11.0` (e2239ee). Jammy ships 1.11.0-3 (packages.ubuntu.com, child agent).
+    - Jazzy's gtest_vendor from the environment (`package.xml` 1.14.9000).
+  - Results:
+
+| googletest | 650a9bd test file | 18726d6 test file |
+| --- | --- | --- |
+| Humble gtest_vendor 1.10.9006 | rc 1: `'death_test_style' was not declared in this scope`, `'GTEST_FLAG_SET' was not declared in this scope` | rc 0 |
+| googletest 1.11.0 | rc 1, the same two errors | rc 0 |
+| Jazzy gtest_vendor 1.14.9000 | rc 0 | rc 0 |
+
+  - A compile-only check is enough for this finding: the defect was a compile error in one header macro. On Jazzy the new line is the expansion of the old one (`gtest-port.h:2294`, without Abseil: `(void)(::testing::GTEST_FLAG(name) = value)`).
+- **The death-test style is still set on Jazzy.**
+  - b09998c's and 18726d6's test files, each compiled from the same path with the same command against Jazzy's headers, give **byte-identical objects** (sha256 382a6a2e79e27802...).
+  - At run time, `WaitsReturnWhenConstructedAfterTheCallerStreamHasWork` on ws-val prints gtest's `Running main()` twice, so the child re-executes the binary, as the threadsafe style does. It does the same with `--gtest_death_test_style=fast` on the command line, because the test's assignment overrides that flag. Both runs PASSED (`w/rv/wait-run*.log`).
+  - Not installed here: strace.
+- **Full suites** (`w/acu_test.sh` under `utils/timeit.sh`, logs `w/logs/test-ws-{val,default}.log`):
+  - ws-val: **144 tests, 0 errors, 0 failures, 28 skipped**; `test_autoware_cuda_utils` 17 passed; `autoware_tensorrt_common_test` 14 passed; `autoware_tensorrt_common_migraphx_test` **35 of 35** (371.4 s; DoubleOutputs 10.4 s, DoubleInputs 5.3 s; WaitsReturn passed); 0 handler errors.
+  - ws-default: **144/0/0/28**, with 17, 14 and 35 of 35 (310.8 s).
+  - The 28 skips are ament_cppcheck ("cppcheck 2.13.0 has known performance issues"), as in every round.
+  - b09998c's tree differs from 18726d6's only by the test line, whose object is identical on Jazzy (above), so these counts also describe b09998c as its message states.
+- **Commit messages** (b09998c, 18726d6):
+  - Titles are 55 and 68 characters, each with `[ROCm]`. Author and committer are Jeff Daily, with one `Signed-off-by: Jeff Daily <jeff.daily@amd.com>` each, the AI-assistance sentence, no Co-Authored-By, and ASCII only.
+  - Each claim matches a measurement above. b09998c: fail before 3/3 with the shape error, pass after 3/3, 144/0/0/28 and 35 in both configurations, the cppcheck skip reason, and "a scalar output is refused at construction". 18726d6: the header errors and compiles, `GTEST_FLAG_SET` added in 1.12 (child agent: release-1.12.0 defines it), and the 1.14 expansion.
+  - Its "StreamPETR's three models ... match ONNX Runtime on the CPU as before" rests on the porter's round-5 run (`w/mc`, recorded above) and was not rerun here.
+  - The Test Plan's `-isystem` and `-O3 -DNDEBUG` match `flags.make`.
+  - Gates: `python3 utils/jargon.py --port autoware_cuda`: clean. `utils/prose.py` on both messages: clean.
+  - cspell 8.19.4 (Node 20.18.1, `remote.cspell.json` sha256 957b3857..., empty local config, `.cspell.json` importing both, `git archive 18726d6` tree): `--file-list` of the 83 files from `git diff --name-only --diff-filter=AM origin/main...18726d6` (origin/main 7e5aea3) gives **Files checked: 34, Issues found: 0**, rc 0. A misspelled canary file gave 4 issues, so the config was in force.
+- **CUDA path untouched:** `git diff --name-only 650a9bd 18726d6` lists `migraphx_common.cpp`, `migraphx_common_test.cpp`, the generator and the two `double_input` data files.
+  - `migraphx_common.cpp` is compiled only under `if(${PROJECT_NAME}_USE_HIP)` (`autoware_tensorrt_common/CMakeLists.txt:47-49`), and the test only under `:144-146`. The data files are read only by that test. No header, CMake file, `package.xml` or TensorRT source changed.
+  - The CUDA 12.8 + TensorRT 10.8 compile check at 18726d6 is still owed by rule.
+
+Not rerun here: the 22-model census, the autoware_universe consumer runs and the StreamPETR comparison (porter evidence; this round changes only the DOUBLE-input copy, which no shipped model uses).
+
+Cleanup: the build workspaces, source trees, probe builds and programs, header-check objects, the cspell tree and the `/tmp/awrt` alias were deleted at the end of the job. Scripts and logs are kept under the job's `w/`.
