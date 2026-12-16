@@ -6,10 +6,10 @@
   "fork_default_branch": "master",
   "priority": 0.0,
   "ext_type": "pccm",
-  "stage": "porting",
+  "stage": "delta-ported",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-16T15:54:28Z",
-  "head_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+  "updated_at": "2026-12-16T17:06:44Z",
+  "head_sha": "703db3f157d433c8a69f4230630d66df5602e750",
   "depends_on": [
     "cumm",
     "ccimport"
@@ -187,7 +187,7 @@
       "failed_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
       "started_at": "2026-12-16T15:54:28Z",
       "completed_at": null,
-      "updated_at": "2026-12-16T15:54:28Z",
+      "updated_at": "2026-12-16T17:06:43Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -222,14 +222,10 @@
     "at": "2026-11-23T17:18:59Z"
   },
   "porting_released": {
-    "arch": "linux-gfx1201",
-    "since": "2026-12-09T23:59:18Z",
-    "at": "2026-12-10T00:13:08Z"
-  },
-  "reviewed_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
-  "porting": {
     "arch": "windows-gfx1151",
     "since": "2026-12-16T15:54:28Z",
-    "holder": "2e86842d8592"
-  }
+    "at": "2026-12-16T17:06:43Z"
+  },
+  "reviewed_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+  "porting": null
 }
