@@ -3289,3 +3289,34 @@ Validator role, Radeon 8060S (gfx1151), Windows laptop, fork AMD-Ecosystem/spcon
 1. pccm bug: filed as https://github.com/FindDefinition/PCCM/issues/4 (the draft in "Porter round 9", line citation as corrected by review). pccm has had no commit since 2024-09-29, so spconv keeps its `spconv/gencode` workaround.
 2. Limited `test_all_algo` grids on the laptop: not accepted as they stand. The first-3 harness runs every available kernel but only 3 of 36 non-submanifold implicit-GEMM points and 3 of 144 native non-submanifold points per dtype (no 47/62 channels, no stride 2 or 3, no kernel size 5 there). Ruling: add a pairwise-sample run on the laptop (`agent_space/tmp/test_all_algo_pairwise.py`, every pair of axis values covered: implicit GEMM submanifold 2/2, non-submanifold 9/36, native submanifold 6/12, non-submanifold 11/144 points per dtype), each test in its own process under a timeout. Its result is recorded below when it runs; a failure there reopens windows-gfx1151.
 3. Windows JIT build compiles all binding files with amdclang++ (ce5948b): keep as is.
+
+## Validation 2026-12-16 (windows-gfx1151, pairwise test_all_algo at 703db3f)
+
+Validator role, Radeon 8060S (gfx1151), fork `moat-port` 703db3f157d433c8a69f4230630d66df5602e750, the same `agent_space/val_spconv` clone, venv and JIT build as the validation above. Ruling 2 of "Rulings 2026-12-16" asked for this run. **Result: pass, 5 of 5.**
+
+Harness: `agent_space/tmp/test_all_algo_pairwise.py` copied to its own directory `val_spconv/pairwise/` (not next to the `cumm` clone), `SPCONV_TEST_DIR=val_spconv/spconv/test`, test bodies unchanged. Each test in its own process, one at a time, 30 s apart, from `val_spconv/spconv` after `source ../env.sh`:
+
+```
+TALLY=<t> timeout 1800 python -m pytest -v -rs -p no:cacheprovider --rootdir <val_spconv/spconv> ../pairwise/test_all_algo_pairwise.py -k test_pairwise_<t> -s
+```
+
+| test | result | pytest time (wall) | `[pairwise]` points (per dtype group) |
+|---|---|---|---|
+| test_pairwise_unit | pass | 16.19 s (21 s) | 2 of 2; 9 of 36 |
+| test_pairwise_int8_f16_epilogue | pass | 15.59 s (20 s) | 2 of 2; 9 of 36 |
+| test_pairwise_float | pass | 28.93 s (34 s) | 4 of 4; 18 of 72 |
+| test_pairwise_native | pass | 21.52 s (27 s) | 12 of 24; 22 of 288 |
+| test_pairwise_runtime_compiled | pass | 48.84 s (54 s) | 4 of 4; 12 of 24 |
+
+Combined kernel tally over every `get_all_available` call (algorithm, tile K, dtype code; counts per file summed):
+
+| algorithm | tile K | count |
+|---|---|---|
+| AmdWmma | 32 | 1560 (float 1320, runtime_compiled 240) |
+| AmdWmma | 64 | 52 (float 44, runtime_compiled 8) |
+| Simt | 8 | 624 |
+| Simt | 16 | 390 |
+| Simt | 32 | 130 |
+| SimtDP4A | 32 | 88 (unit 44, int8_f16_epilogue 44) |
+
+`test_pairwise_native` calls no `get_all_available`, so its tally file is empty. AmdWmma tile K 32 and 64 both ran and matched the reference. No timeout, display or driver reset, DLL-load, exit 127 or 719 failures. The recorded state stays `completed`.
