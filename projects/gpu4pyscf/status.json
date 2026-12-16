@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-16T15:02:54Z",
+  "updated_at": "2026-12-16T15:04:31Z",
   "head_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
   "waivers": {
     "windows": {
@@ -19,7 +19,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 410435607,
-  "stage": "porting",
+  "stage": "reviewing",
   "platforms": {
     "linux-gfx1201": {
       "blocked": false,
@@ -129,7 +129,7 @@
       "validated_sha": "2c97d38225eba032fbb0eda3d4abe93baad933c3",
       "started_at": "2026-06-02T06:21:22Z",
       "completed_at": "2026-12-15T22:24:15Z",
-      "updated_at": "2026-12-16T14:43:15Z",
+      "updated_at": "2026-12-16T15:04:31Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -143,7 +143,7 @@
         "first_session_at": "2026-06-02T06:21:22Z",
         "last_session_at": "2026-06-02T08:00:00Z"
       },
-      "last_agent": "porter",
+      "last_agent": "reviewer",
       "failed_sha": "066e91eee794766343ea54be6560dcf430415502",
       "validated_prior": [
         "5a87452f319573c586fdd9776d280a0a2e980dd9",
@@ -204,8 +204,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-15T19:46:49Z",
-    "at": "2026-12-15T19:49:11Z"
+    "since": "2026-12-16T14:43:15Z",
+    "at": "2026-12-16T15:04:30Z"
   },
   "reviewed_sha": "2c97d38225eba032fbb0eda3d4abe93baad933c3",
   "pr_split": {
@@ -280,7 +280,7 @@
   },
   "porting": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-16T14:43:15Z",
+    "since": "2026-12-16T15:04:31Z",
     "holder": "b18951870fea"
   }
 }
