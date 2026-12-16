@@ -7113,3 +7113,58 @@ Checks that hold (evidence):
 - **HIP device code.** The porter's per-function ISA comparison shows 10 of master's 105 libgecp functions differ at d49852bc (2c97d382: layout only), including `type1_cart_kernel`, from whole-program device linking under `-fgpu-rdc`; no fp64 opcode count changes, and master vs head ECP matrices (ip, ipipv, ipvip) are bitwise equal on a def2 test molecule. Not a defect: inherent to adding a translation unit to an RDC library, and outside jeff's CUDA goal; recorded so nobody claims byte-identical HIP code.
 - **Wavefront / fault classes.** Nothing new in the delta; the moved kernels were reviewed on 2026-12-10.
 - **Commit hygiene (d49852bc).** Title 63 chars, no `[ROCm]` (added lines name no HIP/ROCm/AMD target); body gives the cause (nvcc optimizing `<0>` differently beside a `<1>`, from the 2026-12-15 nvcc entry), the change, and only claims that are source facts or HIP results ("differ from before only in their host-side fallback branches"; HIP warnings equal); "Authored with Claude."; fenced Test Plan of commands run in this job; no Co-Authored-By. `python3 utils/jargon.py --port gpu4pyscf`: clean. 2c97d382's message ("so the general kernels compile as before") stays in history; the squash draft under the PR draft replaces all three messages and does not repeat it.
+
+## CUDA compile check 2026-12-16 (nvcc 12.8): hip-ecp-gshell d49852bc
+
+Requested by jeff: repeat the 2026-12-15 nvcc check at the head after the low-memory kernels moved into `ecp/ecp_type2_lowmem.cu`, against upstream master d8f67019, and confirm that every pre-existing kernel of the touched library (all 108 libgecp kernels, including `type2_cart_ip1_general`, `type2_cart_ipipv`, `type2_cart_ipvip`) and every device function they call has SASS identical to master's. Fleet job on the mi355 host, no NVIDIA GPU, so compile and link only. Waited first, polling `git fetch origin port/gpu4pyscf` and `moatlib.py show gpu4pyscf` every 5 minutes from 14:38Z: the porter took the lock at 14:43Z, pushed d49852bc, and the record showed head = reviewed = d49852bc, review-passed, at 15:08Z (review 15:05Z). Fork tip by `git ls-remote` = d49852bc. Nothing pushed to the fork, no gh writes.
+
+**Toolchain and trees.** nvcc 12.8.93 (`/usr/local/cuda-12.8`), gcc 13.3.0, cmake 3.31.6; `cuda_nvdisasm` 12.8.90 from NVIDIA's redist (sha256 checked against redistrib_12.8.1.json) unpacked into the job's agent_space for `cuobjdump -sass`. Fresh `git archive` exports of d8f67019 and d49852bc, each built in its own build dir with the README "Direct CMake Builds" route:
+```
+cmake -S <tree>/gpu4pyscf/lib -B <bdir> -DCUDA_ARCHITECTURES="80-real;90-real" -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCUDAToolkit_ROOT=/usr/local/cuda-12.8 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build <bdir> -j 64 -- VERBOSE=1
+```
+**Compile and link: pass.** Both exit 0, the same 11 libraries plus libxc.so.15. The branch touches one library: against master it changes only gpu4pyscf/lib/ecp (plus test_ecp.py), and `ecp_launchers.h` is included only by ecp TUs.
+
+**Compile commands.** `compile_commands.json`: master 119 entries (105 nvcc), head 120 (106). After normalizing tree and build paths all 119 of master's are identical in head; the one new entry is `ecp/ecp_type2_lowmem.cu`, whose command equals ecp_type2_ip.cu's apart from the file names (`nvcc -forward-unknown-to-host-compiler -Dgecp_EXPORTS --options-file CMakeFiles/gecp.dir/includes_CUDA.rsp --ptxas-options=-v -Xfatbin=-compress-all -O2 -g -DNDEBUG -std=c++17 "--generate-code=arch=compute_80,code=[sm_80]" "--generate-code=arch=compute_90,code=[sm_90]" -Xcompiler=-fPIC -x cu -c .../ecp/ecp_type2_lowmem.cu -o CMakeFiles/gecp.dir/ecp_type2_lowmem.cu.o`).
+
+**Warnings: identical.** Every `<file>(<line>): warning|error` and `<file>:<line>: warning|error:` occurrence in both logs, paths normalized, extracted by pattern (the parallel build interleaves lines, so a per-line `sort | uniq -c` gave a spurious 3-line diff), counted: 848 occurrences, 160 distinct, identical sets; none in any ecp file, including the new TU. The plain substring count of `warning` is 1062 in both logs, of `error` 0 in both.
+
+**SASS of libgecp, per function** (`cuobjdump -sass libgecp.so`; per arch and function, encodings and addresses stripped, the per-TU `_INTERNAL_<hash>` prefix normalized; a second pass masking branch/call targets was not needed): master 108 functions, head 114; **all 108 of master's identical in head**, the 6 new ones being the 3 `_lowmem` kernels x sm_80/sm_90. Non-inlined device functions are listed inside each kernel's function in cuobjdump output, so this covers them; per the cubins' symbol tables they are `type2_facs_omega` (the plain master function again, `_ZN..16type2_facs_omegaEPdiiS0_`, one copy each in ecp_type2.cu, ecp_type2_ip.cu, ecp_type2_ipip.cu), `type1_rad_ang` (ecp_type1_ip.cu, ecp_type1_ipip.cu), `__internal_accurate_pow`, `__cuda_sm70_shflsync_down_p`, `__cuda_sm20_div_rn_f64_full`, `__cuda_sm20_dblrcp_rn_slowpath_v3`.
+
+**Cubins, byte level, per file** (`cuobjdump -xelf all libgecp.so`; head cubin paired with master's by its set of `.text.*` sections; every ELF section hashed, section names normalized as above). Head has 16 cubins: master's 14 plus ecp_type2_lowmem.cu x 2 arches.
+
+| source file | kernels/arch | sm_80 | sm_90 |
+|---|---|---|---|
+| nr_ecp_driver.cu | 0 | file identical | file identical |
+| ecp_type1.cu | 10 | file identical | file identical |
+| ecp_type1_ip.cu | 10 | all sections identical except `.strtab` | same |
+| ecp_type1_ipip.cu | 2 | all sections identical except `.strtab` | same |
+| ecp_type2.cu | 15 | all sections identical except `.strtab` | same |
+| ecp_type2_ip.cu | 15 (incl. `type2_cart_ip1_general`) | all sections identical except `.strtab` | same |
+| ecp_type2_ipip.cu | 2 (`type2_cart_ipipv`, `type2_cart_ipvip`) | all sections identical except `.strtab` | same |
+| ecp_type2_lowmem.cu (new) | 3 | new | new |
+
+All `.text.*` (the code with encodings), `.nv.info.*`, `.nv.constant*`, `.nv.shared.*`, relocation and `.nv.callgraph` sections are byte-identical. Every `.strtab` difference is the per-TU `_INTERNAL_<hash>` prefix of the internal device-function names only (`readelf -p .strtab` equal after normalizing it); that hash differs for ecp_type2.cu too, whose source is byte-identical in both trees, so it comes from the build path, not the code.
+
+**ptxas resources.** The 108 master `ptxas info` resource lines of ECP kernels (stack, spill, registers, smem, cmem) are identical in head.
+
+**PTX** (`nvcc -ptx` with the recorded command of ecp_type2_ip.cu and ecp_type2_ipip.cu at `-arch=sm_80` and `sm_90`, per function, `_INTERNAL_` prefix, depot, callseq and label numbering normalized, no renaming needed now): ecp_type2_ip.cu 17/17 functions identical at both arches, ecp_type2_ipip.cu 4/4, including `type2_facs_omega` (the 2c97d382 difference is gone).
+
+**libgecp exports** (`nm -D --defined-only`): master 74, head 83, none removed; added the 3 `_lowmem` kernels, their 3 `__device_stub__`s, and the 3 host launchers `ECP_type2_ip_cart_lowmem`, `ECP_type2_ipipv_cart_lowmem`, `ECP_type2_ipvip_cart_lowmem` (C++ linkage, like master's `ECP_type2_*_cart`).
+
+**New low-memory kernels (SASS store instructions by address space, ptxas).** No generic `ST` anywhere; omega goes to global memory (STG 407 in each).
+
+| kernel | arch | instr | STG | STS | ST | STL | ATOMS | RED/REDG | stack (B) | spill st/ld (B) | smem (B) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| type2_cart_ip1_lowmem | sm_80 | 80456 | 407 | 137 | 0 | 2109 | 6 | 3 | 2144 | 44/76 | 8944 |
+| type2_cart_ipipv_lowmem | sm_80 | 86552 | 407 | 208 | 0 | 2615 | 12 | 36 | 2208 | 204/372 | 4384 |
+| type2_cart_ipvip_lowmem | sm_80 | 88816 | 407 | 276 | 0 | 2759 | 12 | 36 | 2176 | 124/272 | 4560 |
+| type2_cart_ip1_lowmem | sm_90 | 83344 | 407 | 137 | 0 | 2201 | 6 | 3 | 3680 | 164/244 | 8944 |
+| type2_cart_ipipv_lowmem | sm_90 | 90392 | 407 | 208 | 0 | 2731 | 12 | 36 | 4048 | 292/540 | 4384 |
+| type2_cart_ipvip_lowmem | sm_90 | 92728 | 407 | 276 | 0 | 2888 | 12 | 36 | 3520 | 352/752 | 4560 |
+
+Their SASS is identical to the 2026-12-15 separate-TU prototype's (114/114 functions of libgecp equal between the prototype build and d49852bc).
+
+**Other libraries (not touched by the branch, extra check).** Same cubin comparison for the other 10: every `.text.*` section identical in all of them. Whole files differ only in string tables (`.strtab`, `.shstrtab`, from the build-path hash in `__nv_static_` names), except libgint sm_80, where `.symtab`, `.debug_frame` and the `.nv.info`/`.rela.text` of one static kernel name differ; that name occurs in 6 sections, so the name normalization merges several distinct kernels into one key (a limit of the comparison script, not traced further; the branch changes nothing that libgint compiles).
+
+**Verdict. Goal met at d49852bc.** CUDA compile and link pass (nvcc 12.8.93, sm_80 and sm_90). Compile commands equal master's plus the one new file, warnings identical. Every pre-existing libgecp kernel (108, including `type2_cart_ip1_general`, `type2_cart_ipipv`, `type2_cart_ipvip`) and every device function they call has SASS identical to master's, and their cubin code sections are byte-identical. The only differences are the per-TU internal-name hash in string tables and the new TU's kernels. The commit message's claim that ecp_type2_ip.cu and ecp_type2_ipip.cu "differ from before only in their host-side fallback branches" holds for nvcc device code too. The PR draft may state that the existing CUDA kernels compile to the same device code as on master (nvcc 12.8, sm_80/sm_90), as the 2026-12-16 porter entry's Owed item asked. No fix suggestion needed.
