@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-16T14:47:49Z",
+  "updated_at": "2026-12-16T14:51:42Z",
   "head_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
   "depends_on": [
     "ccimport"
@@ -18,11 +18,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
+      "validated_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
       "failed_sha": null,
       "started_at": "2026-12-07T19:40:59Z",
-      "completed_at": "2026-12-10T19:49:03Z",
-      "updated_at": "2026-12-16T14:47:49Z",
+      "completed_at": "2026-12-16T14:51:38Z",
+      "updated_at": "2026-12-16T14:51:38Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -41,26 +41,27 @@
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
         "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "b16a5f98789f353891b87c0800dd66bc90dac149"
+        "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "088db6d839605162e069df80cb5b30f2b88c32de"
       ],
       "carry_forward": {
-        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
-        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "from": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "to": "e53044d66aabc225e96e7fd2d79c07c346610378",
         "method": "binary-equiv",
-        "class": "unclassified",
-        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
-        "at": "2026-12-10T19:49:03Z",
+        "class": "mixed",
+        "detail": "088db6d, 3ccd339 objects, shared libraries and hipRTC outputs byte-identical for all five Linux targets (round-15 review, mi300c); round 16 is Python only and compiles nothing (round-16 review)",
+        "at": "2026-12-16T14:51:38Z",
         "host_checked": true
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
+      "validated_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
       "failed_sha": null,
       "started_at": "2026-12-08T22:13:41Z",
-      "completed_at": "2026-12-10T19:49:03Z",
-      "updated_at": "2026-12-10T19:49:03Z",
+      "completed_at": "2026-12-16T14:51:39Z",
+      "updated_at": "2026-12-16T14:51:39Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -78,26 +79,27 @@
       "state": "completed",
       "validated_prior": [
         "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "b16a5f98789f353891b87c0800dd66bc90dac149"
+        "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "088db6d839605162e069df80cb5b30f2b88c32de"
       ],
       "carry_forward": {
-        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
-        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "from": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "to": "e53044d66aabc225e96e7fd2d79c07c346610378",
         "method": "binary-equiv",
-        "class": "unclassified",
-        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
-        "at": "2026-12-10T19:49:03Z",
+        "class": "mixed",
+        "detail": "088db6d, 3ccd339 objects, shared libraries and hipRTC outputs byte-identical for all five Linux targets (round-15 review, mi300c); round 16 is Python only and compiles nothing (round-16 review)",
+        "at": "2026-12-16T14:51:39Z",
         "host_checked": true
       }
     },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
+      "validated_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-10T19:49:04Z",
-      "updated_at": "2026-12-10T19:49:04Z",
+      "completed_at": "2026-12-16T14:51:40Z",
+      "updated_at": "2026-12-16T14:51:40Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -116,26 +118,27 @@
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
         "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "b16a5f98789f353891b87c0800dd66bc90dac149"
+        "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "088db6d839605162e069df80cb5b30f2b88c32de"
       ],
       "carry_forward": {
-        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
-        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "from": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "to": "e53044d66aabc225e96e7fd2d79c07c346610378",
         "method": "binary-equiv",
-        "class": "unclassified",
-        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
-        "at": "2026-12-10T19:49:04Z",
+        "class": "mixed",
+        "detail": "088db6d, 3ccd339 objects, shared libraries and hipRTC outputs byte-identical for all five Linux targets (round-15 review, mi300c); round 16 is Python only and compiles nothing (round-16 review)",
+        "at": "2026-12-16T14:51:40Z",
         "host_checked": true
       }
     },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
+      "validated_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
       "failed_sha": null,
       "started_at": "2026-12-08T01:49:44Z",
-      "completed_at": "2026-12-10T19:49:05Z",
-      "updated_at": "2026-12-10T19:49:05Z",
+      "completed_at": "2026-12-16T14:51:41Z",
+      "updated_at": "2026-12-16T14:51:41Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -153,15 +156,16 @@
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
         "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "b16a5f98789f353891b87c0800dd66bc90dac149"
+        "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "088db6d839605162e069df80cb5b30f2b88c32de"
       ],
       "carry_forward": {
-        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
-        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "from": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "to": "e53044d66aabc225e96e7fd2d79c07c346610378",
         "method": "binary-equiv",
-        "class": "unclassified",
-        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
-        "at": "2026-12-10T19:49:05Z",
+        "class": "mixed",
+        "detail": "088db6d, 3ccd339 objects, shared libraries and hipRTC outputs byte-identical for all five Linux targets (round-15 review, mi300c); round 16 is Python only and compiles nothing (round-16 review)",
+        "at": "2026-12-16T14:51:41Z",
         "host_checked": true
       }
     },
@@ -192,11 +196,11 @@
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "088db6d839605162e069df80cb5b30f2b88c32de",
+      "validated_sha": "e53044d66aabc225e96e7fd2d79c07c346610378",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-10T19:49:05Z",
-      "updated_at": "2026-12-10T19:49:05Z",
+      "completed_at": "2026-12-16T14:51:42Z",
+      "updated_at": "2026-12-16T14:51:42Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -214,15 +218,16 @@
       "validated_prior": [
         "3d37de3b0e42dd36dac197f8779518721e548d1c",
         "3404f92990f92e6bb4e69722a3e108fe2421c70e",
-        "b16a5f98789f353891b87c0800dd66bc90dac149"
+        "b16a5f98789f353891b87c0800dd66bc90dac149",
+        "088db6d839605162e069df80cb5b30f2b88c32de"
       ],
       "carry_forward": {
-        "from": "b16a5f98789f353891b87c0800dd66bc90dac149",
-        "to": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "from": "088db6d839605162e069df80cb5b30f2b88c32de",
+        "to": "e53044d66aabc225e96e7fd2d79c07c346610378",
         "method": "binary-equiv",
-        "class": "unclassified",
-        "detail": "b16a5f9..088db6d (round 14): GemmAlgoParams.skipped() on HIP now skips NVIDIA tensor-op families (Volta/Turing/Ampere) without building them, via _HIP_GEMM_ALGOS, plus a test. Every SIMT/AMD kernel li",
-        "at": "2026-12-10T19:49:05Z",
+        "class": "mixed",
+        "detail": "088db6d, 3ccd339 objects, shared libraries and hipRTC outputs byte-identical for all five Linux targets (round-15 review, mi300c); round 16 is Python only and compiles nothing (round-16 review)",
+        "at": "2026-12-16T14:51:42Z",
         "host_checked": true
       }
     },
