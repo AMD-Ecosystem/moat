@@ -7,8 +7,8 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-16T22:43:48Z",
-  "head_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
+  "updated_at": "2026-12-16T23:05:26Z",
+  "head_sha": "b6181e19fc5a96f7ccec8db2b6217935c7de7bb5",
   "waivers": {
     "windows": {
       "reason": "The obstacle is the operating system, not the GPU: there is no CuPy-ROCm on Windows. gpu4pyscf's entire Python layer is CuPy-based (cupy.ndarray throughout, plus cupy_backends.cuda.libs.* for cuBLAS/cuSOLVER), and cupy-rocm ships manylinux2014 wheels only, with no Windows distribution and no Windows build path. With no CuPy-ROCm there is no importable GPU array type, so no GPU test path exists to exercise on Windows at all -- this is not a build failure that could be fixed in the port. Confirmed on windows-gfx1101 and windows-gfx1201. The HIP work itself is validated at head on linux-gfx90a (wave64) and linux-gfx1100 (wave32); windows is the only gate not satisfied at head.",
@@ -19,7 +19,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 410435607,
-  "stage": "porting",
+  "stage": "ported",
   "platforms": {
     "linux-gfx90a": {
       "state": "completed",
@@ -28,7 +28,7 @@
       "validated_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
       "started_at": "2026-06-02T06:21:22Z",
       "completed_at": "2026-12-16T17:16:28Z",
-      "updated_at": "2026-12-16T22:43:48Z",
+      "updated_at": "2026-12-16T23:05:26Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -206,8 +206,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx90a",
-    "since": "2026-12-16T15:04:31Z",
-    "at": "2026-12-16T15:05:35Z"
+    "since": "2026-12-16T22:43:48Z",
+    "at": "2026-12-16T23:05:26Z"
   },
   "reviewed_sha": "d49852bcb669a59456c22f48eae57b9866df8930",
   "pr_split": {
@@ -280,9 +280,5 @@
     "at": "2026-12-11T00:36:05Z",
     "reason": "follow-up PR for the g-shell ECP kernels promised in #1054; ruled 2026-12-10"
   },
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-16T22:43:48Z",
-    "holder": "26af28ab5ab3"
-  }
+  "porting": null
 }
