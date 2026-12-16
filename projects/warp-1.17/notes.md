@@ -1368,3 +1368,16 @@ When several independent test processes on the same GPUs stop at the same moment
 
 ### Surface
 No entry moved.
+
+## Validation 2026-12-16 (windows-gfx1151, validator), 01543347
+
+Windows laptop, Radeon 8060S APU (gfx1151, 20 CUs, 105 GiB shared), ROCm 10.2.0 Windows wheels (HIP 7.17), Python 3.12.10, fork clone at `01543347` (clean: `git status --porcelain --untracked-files=no` empty). Scripts and environment under `agent_space/w117/`, as in "Porting session 7 (windows-gfx1151)". The laptop guard `foreign.sh` ran before every file and held test. It also matched two remote-job dispatchers (`fleet.py wait`, `fleet.py run`; no local GPU use), which stopped the first start and one mid-run; it now ignores them and the run resumed at file 191. No TDR (Display 4101 count 0 throughout), timeout or driver error.
+
+- Build, `utils/timeit.sh warp-1.17 compile -- bash agent_space/w117/build_novs.sh` (`python build_lib.py --hip-arch gfx1151 -j 8`, vswhere path): "Warp build succeeded", 62 warning lines, same count as session 8's build, no `/FORCE`. warp.dll sha256 `6060fdf6ede4b95715a5adb1b26b2ff41a0851599f1a1ed16033cf651027c8aa` (differs from session 8's `06a7c9e4...`; the build is not byte-reproducible, same source).
+- Wheel: `python -m build --wheel -C--build-option=-Pwindows-x86_64` from the build venv: `warp_lang-1.17.0+rocm10.2.amd0-py3-none-win_amd64.whl`, 34,609,605 bytes, sha256 `ba30e11f4a564803cabd3d15c9afc66c7b55abed8e0b420bb2544cbb03350b2e` (gfx1151 only, a validation wheel, not a release asset). Fresh venv `tv`, `torch[device-gfx1151]==2.15.0+rocm10.2.0`, usd-core, psutil, pillow, the wheel. Installed warp.dll equals the build's; banner `ROCm 10.2, HIP runtime 7.17`, `cuda:0` AMD Radeon(TM) 8060S Graphics gfx1151, mempool enabled.
+- Suite from the wheel, `utils/timeit.sh warp-1.17 test -- bash agent_space/w117/runfiles.sh` (one file per process, `python -m warp.tests -s autodetect -p <file> -m 2`, timeout 900, fresh `WARP_CACHE_PATH`, cwd outside the tree): **194 files, every one rc=0 and OK; 8728 tests, 168 skipped, 0 failures, 0 errors.** Identical to session 7 at `17dcc9e6`. 12 `Warp CUDA error` lines, all provoked by passing tests (7 x 906 legacy-stream capture refusals, 3 x 719 and 2 x `1: invalid argument` in launch-failure tests), the same set as session 7. No traceback, `hipError`, `HSA_STATUS` or memory access fault in any log.
+- Held tests, each alone (`heldrun.sh`): the four `test_copy_large_stride_*` OK (3-9 s), `test_fill_large_cuda_0` OK (7 s), the 17 `test_large.py` test ids OK (the same set `heldrun.sh` ran in session 7; that session's "22" over-counted it), `test_examples.py` Ran 48, OK (233 s). 23 of 23 rc=0.
+- C++ examples (`cppex.sh`, CMake with `-DPython_EXECUTABLE` set to the venv Python): 27 of 27 targets built; `ctest` 100% passed, 0 failed out of 4.
+- The delta under test (`17dcc9e6..01543347`: all-device synchronize after a capture with deferred teardown) is exercised by test_sparse (`test_bsr_compress_trailing_capacity_capturability_cuda_0`), test_apic, test_graph and test_hip_alloc_cache, all OK in the suite.
+- CUDA gate: not run on this host (no CUDA toolkit); recorded at this head by the coordinator's nvcc check and the other validators.
+- `python3 utils/jargon.py --port warp-1.17`: clean.

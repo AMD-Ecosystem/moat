@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-12-10T00:31:26Z",
-  "updated_at": "2026-12-16T22:49:18Z",
+  "updated_at": "2026-12-16T23:40:26Z",
   "head_sha": "015433477f221ca798ea0d8608a981a6c0f31249",
   "depends_on": [
     "warp-1.16"
@@ -89,11 +89,11 @@
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "015433477f221ca798ea0d8608a981a6c0f31249",
       "failed_sha": null,
       "started_at": "2026-12-15T21:01:52Z",
-      "completed_at": null,
-      "updated_at": "2026-12-16T21:12:34Z",
+      "completed_at": "2026-12-16T23:40:25Z",
+      "updated_at": "2026-12-16T23:40:25Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -107,7 +107,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "planner"
+      "last_agent": "planner",
+      "state": "completed"
     }
   },
   "delivery": {
