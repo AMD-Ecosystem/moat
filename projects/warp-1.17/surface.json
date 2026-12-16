@@ -591,6 +591,38 @@
     {
       "id": "test:core-library-binary",
       "evidence": "test_core_library_binary.py 4 run OK (1 skip: ELF on Linux only) on windows-gfx1151 at e2000a04, PE TLS of warp.dll 384 bytes, warp-clang.dll 353 (limit 64 KiB); 4 run OK (1 skip: Windows only) on linux-gfx942 at 64af4d11 (notes: Porting session 3; Porting session 7 (windows-gfx1151))"
+    },
+    {
+      "id": "example:00_cubin_launch",
+      "evidence": "C++ examples built with -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 against the fork at 17dcc9e6 on windows-gfx1151 (kernels generated with the installed 1.17.0+rocm10.2.amd0 wheel, CMake+Ninja with the ROCm 10.2 SDK clang, 27/27 targets); CTest 4 of 4 passed: cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke (notes: Porting session 7 (windows-gfx1151), continuation)"
+    },
+    {
+      "id": "example:01_source_include",
+      "evidence": "C++ examples built with -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 against the fork at 17dcc9e6 on windows-gfx1151 (kernels generated with the installed 1.17.0+rocm10.2.amd0 wheel, CMake+Ninja with the ROCm 10.2 SDK clang, 27/27 targets); CTest 4 of 4 passed: cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke (notes: Porting session 7 (windows-gfx1151), continuation)"
+    },
+    {
+      "id": "example:02_apic_visualization",
+      "evidence": "C++ examples built with -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 against the fork at 17dcc9e6 on windows-gfx1151 (kernels generated with the installed 1.17.0+rocm10.2.amd0 wheel, CMake+Ninja with the ROCm 10.2 SDK clang, 27/27 targets); CTest 4 of 4 passed: cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke (notes: Porting session 7 (windows-gfx1151), continuation)"
+    },
+    {
+      "id": "example:03_apic_visualization_cpu",
+      "evidence": "C++ examples built with -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 against the fork at 17dcc9e6 on windows-gfx1151 (kernels generated with the installed 1.17.0+rocm10.2.amd0 wheel, CMake+Ninja with the ROCm 10.2 SDK clang, 27/27 targets); CTest 4 of 4 passed: cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke (notes: Porting session 7 (windows-gfx1151), continuation)"
+    },
+    {
+      "id": "library:glad",
+      "evidence": "C++ examples built with -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 against the fork at 17dcc9e6 on windows-gfx1151 (kernels generated with the installed 1.17.0+rocm10.2.amd0 wheel, CMake+Ninja with the ROCm 10.2 SDK clang, 27/27 targets); CTest 4 of 4 passed: cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke (notes: Porting session 7 (windows-gfx1151), continuation)"
+    },
+    {
+      "id": "test:apic_visualization_cpu_smoke",
+      "evidence": "C++ examples built with -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 against the fork at 17dcc9e6 on windows-gfx1151 (kernels generated with the installed 1.17.0+rocm10.2.amd0 wheel, CMake+Ninja with the ROCm 10.2 SDK clang, 27/27 targets); CTest 4 of 4 passed: cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke (notes: Porting session 7 (windows-gfx1151), continuation)"
+    },
+    {
+      "id": "test:apic_visualization_smoke",
+      "evidence": "C++ examples built with -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151 against the fork at 17dcc9e6 on windows-gfx1151 (kernels generated with the installed 1.17.0+rocm10.2.amd0 wheel, CMake+Ninja with the ROCm 10.2 SDK clang, 27/27 targets); CTest 4 of 4 passed: cubin_launch_test, source_include_test, apic_visualization_smoke, apic_visualization_cpu_smoke (notes: Porting session 7 (windows-gfx1151), continuation)"
+    },
+    {
+      "id": "feature:launch-extent-validation",
+      "evidence": "agrees with the HIP grid cap: test_launch.py 62 OK and test_large.py 22 OK on linux-gfx942 at 58b71c06 (notes: Porting session 2, A.6); on the Windows APU at 17dcc9e6 from the installed wheel, test_launch.py 41 OK, test_template_launch_bounds.py 59 OK, and test_large.py's 22 tests each alone OK (including test_large_launch_very_large_kernel_cuda_0, test_large_dim_lean_3d_cuda_0, test_set_dim_lean_3d_cuda_0) (notes: Porting session 7 (windows-gfx1151), continuation)"
     }
   ],
   "scoped_out": [
@@ -640,34 +672,6 @@
     }
   ],
   "owed": [
-    {
-      "id": "example:00_cubin_launch",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "example:01_source_include",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "example:02_apic_visualization",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "example:03_apic_visualization_cpu",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "library:glad",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:apic_visualization_cpu_smoke",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:apic_visualization_smoke",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
     {
       "id": "test:cubin_launch_test",
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
@@ -931,10 +935,6 @@
     {
       "id": "feature:graph-capturable-sort",
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:launch-extent-validation",
-      "reason": "agrees with the HIP grid cap and test_launch.py 62 OK, test_large.py 22 OK on linux-gfx942 at 58b71c06 (notes: Porting session 2, A.6); owed until test_large.py runs on the Windows APU (plan A.6)"
     },
     {
       "id": "feature:tile-composite-row",

@@ -179,3 +179,9 @@
 {"kind":"phase","ts":"2026-12-16T14:56:52Z","phase":"compile","seconds":150.154,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build.sh"}
 {"kind":"phase","ts":"2026-12-16T14:59:28Z","phase":"compile","seconds":121.844,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build_novs.sh"}
 {"kind":"session","ts":"2026-12-16T16:29:47Z","epoch":1797438587.110268,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-16T18:08:12Z","epoch":1797444492.889711,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-16T18:59:48Z","phase":"compile","seconds":103.228,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build_novs.sh"}
+{"kind":"phase","ts":"2026-12-16T19:04:02Z","phase":"compile","seconds":94.864,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build_novs.sh"}
+{"kind":"phase","ts":"2026-12-16T20:26:51Z","phase":"test","seconds":40.625,"exit":3,"cmd":"bash D:/Develop/moat/agent_space/w117/cppex.sh"}
+{"kind":"phase","ts":"2026-12-16T20:28:03Z","phase":"test","seconds":38.49,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w117/cppex.sh"}
+{"kind":"session","ts":"2026-12-16T20:29:26Z","epoch":1797452966.979369,"event":"end","platform":"windows-gfx1151"}
