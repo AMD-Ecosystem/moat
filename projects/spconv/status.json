@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-23T17:18:16Z",
-  "updated_at": "2026-12-16T18:15:31Z",
+  "updated_at": "2026-12-16T18:16:47Z",
   "head_sha": "703db3f157d433c8a69f4230630d66df5602e750",
   "depends_on": [
     "cumm",
@@ -19,11 +19,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+      "validated_sha": "703db3f157d433c8a69f4230630d66df5602e750",
       "failed_sha": null,
       "started_at": "2026-12-08T09:50:45Z",
-      "completed_at": "2026-12-10T00:50:34Z",
-      "updated_at": "2026-12-16T18:15:31Z",
+      "completed_at": "2026-12-16T18:16:42Z",
+      "updated_at": "2026-12-16T18:16:42Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -41,17 +41,27 @@
       "state": "completed",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
-        "26c948f505095470588084af7b4b9f6fdda4fb0c"
-      ]
+        "26c948f505095470588084af7b4b9f6fdda4fb0c",
+        "527d875a8421d6299d3fa0728cf6ac693b053190"
+      ],
+      "carry_forward": {
+        "from": "527d875a8421d6299d3fa0728cf6ac693b053190",
+        "to": "703db3f157d433c8a69f4230630d66df5602e750",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "527d875 vs 703db3f against cumm e53044d: 529 JIT objects, core_cc.so, 429 libspconv objects, libspconv.so and main byte-identical with device code for all five Linux targets (round-9 review, mi300c 20",
+        "at": "2026-12-16T18:16:42Z",
+        "host_checked": true
+      }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+      "validated_sha": "703db3f157d433c8a69f4230630d66df5602e750",
       "failed_sha": null,
       "started_at": "2026-12-09T03:47:24Z",
-      "completed_at": "2026-12-10T01:01:10Z",
-      "updated_at": "2026-12-10T01:01:10Z",
+      "completed_at": "2026-12-16T18:16:43Z",
+      "updated_at": "2026-12-16T18:16:43Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -69,17 +79,27 @@
       "state": "completed",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
-        "26c948f505095470588084af7b4b9f6fdda4fb0c"
-      ]
+        "26c948f505095470588084af7b4b9f6fdda4fb0c",
+        "527d875a8421d6299d3fa0728cf6ac693b053190"
+      ],
+      "carry_forward": {
+        "from": "527d875a8421d6299d3fa0728cf6ac693b053190",
+        "to": "703db3f157d433c8a69f4230630d66df5602e750",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "527d875 vs 703db3f against cumm e53044d: 529 JIT objects, core_cc.so, 429 libspconv objects, libspconv.so and main byte-identical with device code for all five Linux targets (round-9 review, mi300c 20",
+        "at": "2026-12-16T18:16:43Z",
+        "host_checked": true
+      }
     },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+      "validated_sha": "703db3f157d433c8a69f4230630d66df5602e750",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-10T00:43:09Z",
-      "updated_at": "2026-12-10T00:43:09Z",
+      "completed_at": "2026-12-16T18:16:45Z",
+      "updated_at": "2026-12-16T18:16:45Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -97,17 +117,27 @@
       "last_agent": "validator",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
-        "26c948f505095470588084af7b4b9f6fdda4fb0c"
-      ]
+        "26c948f505095470588084af7b4b9f6fdda4fb0c",
+        "527d875a8421d6299d3fa0728cf6ac693b053190"
+      ],
+      "carry_forward": {
+        "from": "527d875a8421d6299d3fa0728cf6ac693b053190",
+        "to": "703db3f157d433c8a69f4230630d66df5602e750",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "527d875 vs 703db3f against cumm e53044d: 529 JIT objects, core_cc.so, 429 libspconv objects, libspconv.so and main byte-identical with device code for all five Linux targets (round-9 review, mi300c 20",
+        "at": "2026-12-16T18:16:45Z",
+        "host_checked": true
+      }
     },
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+      "validated_sha": "703db3f157d433c8a69f4230630d66df5602e750",
       "failed_sha": null,
       "started_at": "2026-12-09T23:30:12Z",
-      "completed_at": "2026-12-10T00:50:08Z",
-      "updated_at": "2026-12-10T00:50:08Z",
+      "completed_at": "2026-12-16T18:16:47Z",
+      "updated_at": "2026-12-16T18:16:47Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -125,17 +155,27 @@
       "last_agent": "validator",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
-        "26c948f505095470588084af7b4b9f6fdda4fb0c"
-      ]
+        "26c948f505095470588084af7b4b9f6fdda4fb0c",
+        "527d875a8421d6299d3fa0728cf6ac693b053190"
+      ],
+      "carry_forward": {
+        "from": "527d875a8421d6299d3fa0728cf6ac693b053190",
+        "to": "703db3f157d433c8a69f4230630d66df5602e750",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "527d875 vs 703db3f against cumm e53044d: 529 JIT objects, core_cc.so, 429 libspconv objects, libspconv.so and main byte-identical with device code for all five Linux targets (round-9 review, mi300c 20",
+        "at": "2026-12-16T18:16:47Z",
+        "host_checked": true
+      }
     },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "527d875a8421d6299d3fa0728cf6ac693b053190",
+      "validated_sha": "703db3f157d433c8a69f4230630d66df5602e750",
       "failed_sha": null,
       "started_at": "2026-12-09T21:46:19Z",
-      "completed_at": "2026-12-10T01:07:29Z",
-      "updated_at": "2026-12-10T01:07:29Z",
+      "completed_at": "2026-12-16T18:16:46Z",
+      "updated_at": "2026-12-16T18:16:46Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -153,8 +193,18 @@
       "last_agent": "validator",
       "validated_prior": [
         "a91b9219608b160147d7923e4f3a8604d92d2173",
-        "26c948f505095470588084af7b4b9f6fdda4fb0c"
-      ]
+        "26c948f505095470588084af7b4b9f6fdda4fb0c",
+        "527d875a8421d6299d3fa0728cf6ac693b053190"
+      ],
+      "carry_forward": {
+        "from": "527d875a8421d6299d3fa0728cf6ac693b053190",
+        "to": "703db3f157d433c8a69f4230630d66df5602e750",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "527d875 vs 703db3f against cumm e53044d: 529 JIT objects, core_cc.so, 429 libspconv objects, libspconv.so and main byte-identical with device code for all five Linux targets (round-9 review, mi300c 20",
+        "at": "2026-12-16T18:16:46Z",
+        "host_checked": true
+      }
     },
     "linux-gfx1250": {
       "blocked": true,
