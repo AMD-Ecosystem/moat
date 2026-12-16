@@ -25,6 +25,8 @@ Added by porting session 4 (2026-12-10): add the `usd-core` package to the test 
 
 Added by porting session 5 (2026-12-11): the linux-gfx1201 host's two pinned cards are now 16 GiB Radeon RX 9070 XTs, not 32 GiB R9700s; run the full suite there with `--maxjobs 4`, because at 6 the workers run the card out of device memory (session 5, finding 1).
 
+Added by the linux-gfx942 validation of 2026-12-16: on the mi300 host, `-p "test_tile*.py" --maxjobs 8` with both GPUs visible stalls (workers spinning in copy-engine calls, GPUs idle, no output). The released 1.16.1 wheel does the same, so it is the host, not the port. Run that tile command with `HSA_ENABLE_SDMA=0`, or one GPU at a time, and stop any run with a log that has not grown for two minutes ("Validation 2026-12-16 (linux-gfx942, validator)", host finding).
+
 ## Intake screen and planning (2026-12-10, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.17 fork` (duplicate effort: the previous line `release/1.16.1.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.17` on the fork clone: the same 4 licence-notice files as 1.14-1.16 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.17` installed the fork guard.
@@ -1297,3 +1299,72 @@ Phase 4 on this host at `07ebc0ac` (source build) and this run at `01543347` (wh
 ### For validators (added)
 - Run one full suite at a time per installed Warp package. `test_module_aot.py` writes into the package's own `warp/tests/aot/test_module_aot_cache`, which a fresh `WARP_CACHE_PATH` does not isolate, so two suites from one install race there.
 - On this host's 16 GiB cards, `--maxjobs 4` still reaches the memory limit (peaks 16.28-16.29 GB of 16.30 GB) and sometimes fails an allocation; `--maxjobs 3` peaked at the same level and passed. Rerun any OOM-marked failure alone before treating it as a finding.
+## Validation 2026-12-16 (linux-gfx942, validator)
+
+Requested by jeff Daily. Fleet job `mi300-20261216-153112-warp117-val-prompt`, two MI300X (`AMD Instinct MI300X HF`, 192 GiB, `gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; `amd-smi process -g 0 1` empty before the runs. amdgpu 6.16.13. No lock (validation). Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH`, cwd outside the tree (`agent_space/run.sh <label> <timeout> <python args>`, under `utils/timeit.sh warp-1.17 test`). Later runs also went through `agent_space/watchdog.sh`, which stops a run whose log has not grown for 120-150 s, after dumping every worker's Python stack (a `faulthandler` SIGUSR1 `sitecustomize` first on `PYTHONPATH`).
+
+**Verdict: completed at `01543347`.** The full default suite, the tile tests in both modes, the two-GPU session and the allocation-cache-off set all pass. Their counts equal Phases 2-4 apart from known intermittents. One host-level stall is not a port defect (next subsection but one).
+
+### Environment and build
+- Job venv (Python 3.11.17): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" usd-core` (it shadows the linked 10.1.0, as in session 1), `rocm-sdk init`, `python -m rocm_sdk version` 10.2.0, `python -m rocm_sdk test` OK.
+- Fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.17.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.17/src` at `015433477f22`, `git lfs pull`, LFS `pre-push` moved to `.git/hooks/pre-push.lfs-original`, `protect-fork warp-1.17`, push URL `DISABLED`.
+- Build (`utils/timeit.sh warp-1.17 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 112 --no-rocm-rpath` -> "Warp build succeeded" (build 67.6 s). The only warnings are the existing `-Wunused-value` lines on `hipError_t` returns in `warp.cu`, none in the Windows-only code of `01543347`. `warp.so` sha256 `defb72feedd716af86545fa87a1619db6314ef6ded834368b0a560dbd57be7a6`.
+- Wheel: `python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` -> `warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 36,690,241 bytes, 596 files, sha256 `03ca63d67f74fa3b1143857e1c7b573f1ddb9e45b019b82d01c645c7f6b6221d` (a one-target gfx942 development wheel; not a release file). METADATA `Version: 1.17.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; `warp/bin/warp.so` RUNPATH `$ORIGIN` only; `warp.so.rocm` = `\n10.2.0\n`. Installed into the job venv with `pip install --no-deps`; its `warp.so` is byte-identical to the build's. **Every test below ran from the installed wheel.** Banner: `Warp 1.17.0+rocm10.2.amd0`, `ROCm 10.2, HIP runtime 7.17`, both GPUs `mempool enabled`, `CUDA peer access: Supported fully (all-directional)`.
+- Integrity: `git -C projects/warp-1.17/src status --porcelain --untracked-files=no` empty. `jargon.py --port warp-1.17`: clean. Docs: the ROCm build is documented in `docs/user_guide/installation.rst` beside the CUDA build (unchanged since the review). CUDA gate: already done at this head ("CUDA compile check (mi355), 01543347"), so not repeated.
+
+### Results (head `01543347`)
+| run | result | earlier (Phases 2-4) |
+|---|---|---|
+| full suite `python -m warp.tests -s autodetect --maxjobs 16` (both GPUs) | Ran 12802 tests in 643.2 s, FAILED (failures=1, skipped=193); 27 `Warp CUDA error` lines | session 4 at `4c51188a`: 12802, failures=1 (#16355), skipped=193, 27 lines |
+| ...the failure | `TestDevices.test_devices_can_access_self_cuda_1` (`can_access` False against `is_mempool_access_enabled` True). Passes alone 3 of 3 (`-m unittest warp.tests.test_devices.TestDevices.test_devices_can_access_self_cuda_1`), and `-p test_devices.py` gives 20 OK | session 2's once-seen suite-load case ("For validators") |
+| tile `-p "test_tile*.py" --maxjobs 8`, both GPUs, `HSA_ENABLE_SDMA=0` | Ran 1227 tests in 20.9 s, **OK (skipped=26)**, 0 error lines | session 4: 1227, OK (skipped=26) |
+| tile `--warp-debug`, same, `HSA_ENABLE_SDMA=0` | Ran 1227 tests in 56.7 s, **OK (skipped=26)**, 0 error lines | session 4: 1227, OK (skipped=26) |
+| tile, `HIP_VISIBLE_DEVICES=0` only, SDMA on | Ran 798, **OK (skipped=13)**, 0 error lines | |
+| tile, `HIP_VISIBLE_DEVICES=1` only, SDMA on | Ran 798, **OK (skipped=13)**, 0 error lines | |
+| tile, both GPUs, SDMA on (default and debug) | **stalled** (4 runs, next subsection) | |
+| CPU-only suite (`HIP_VISIBLE_DEVICES=`, `--maxjobs 24`) | Ran 3884 tests in 82.3 s, **OK (skipped=599)**, 0 error lines | session 1 at `a4494aa9`: 3882, OK (skipped=611) |
+
+- Full-suite error lines, all from tests that expect them: 14 x 906 (capture dependency), 6 x 719 and 4 x `1: invalid argument` (expected-failure launch tests), 2 x `2: out of memory` (`test_oom_failure`), 1 x 900. Skips are session 4's set: 42 + 10 + 4 + 4 + 2 + 2 conditional-node and pause/resume, 35 "No suitable devices", 16 + 2 MathDx, 13 "Peer-to-Peer transfers not supported" (`check_p2p()` on this host's IOMMU entries; the two-GPU session forces it), 10 JAX, 8 of the 64 KiB budget, and the carried HIP capability skips. Neither gfx942 intermittent appeared: the radix-sort bit-range tests (26 pass) and the #16355 pool-off copies.
+- Tile skips (both modes): 16 + 2 MathDx and 8 of the 64 KiB budget (66688 x4, 66816 x2, 67584 x2), session 4's set. `test_tile_composite_row.py`, `test_tile_low_precision_stack.py`, `test_tile_shared_memory.py` (including `TestTileSharedMemoryMessages`) ran and passed in both modes.
+
+Two-GPU session (both GPUs, one file per process, `-s autodetect -p <file> --maxjobs 6`, `check_p2p()` forced with `agent_space/p2p/sitecustomize.py` setting `warp._src.utils.check_p2p = lambda: True`, SDMA on):
+
+| file | result |
+|---|---|
+| test_peer | 5, OK (skipped=1) |
+| test_mempool | 12, OK (skipped=2) |
+| test_multigpu | 5, OK |
+| test_streams | 56, OK (skipped=4) |
+| test_graph | 78, OK (skipped=12) |
+| test_ipc | 8, OK |
+| test_sparse | 97, OK (skipped=1) |
+| test_hip_alloc_cache | 24, OK (skipped=2) |
+| test_unified_memory | 54, OK (skipped=10) |
+| test_array_fill_capture | 8, OK |
+| test_capture_mode | 6, OK |
+| test_utils (capturable sorts) | 138, OK (skipped=6) |
+| test_kernel_attributes | 39, OK (skipped=2) |
+| test_devices | 20, OK |
+| test_async (peer cases included) | 6317, OK (skipped=2784), 187.2 s |
+
+6867 tests, 0 failures; 190 `cuda_1` tests ran (15 skipped). No "Peer-to-Peer transfers not supported" skip, so the override took. Error lines: 14 x 906, 2 x OOM, 1 x 900 (gfx1201 session 5's set). Skips are the carried HIP capability rulings: 2784 + 7 "HIP cannot revoke memory pool peer access", the pinned-copy graph on device 1, multi-device kernel-node graphs, stream priorities, conditional nodes, the opt-in OOM fill, clusters, and two "Requires devices without peer/mempool access" (this pair has both).
+
+Allocation cache off (`WARP_ENABLE_HIP_ALLOC_CACHE=0`, both GPUs, `-p <file> --maxjobs 6`), the Phase 2 set: test_utils 138 OK (skipped=6); test_hash_grid 66 OK; test_sparse 97 OK (skipped=1); `test_deterministic*.py` 185 OK (skipped=4); test_hip_alloc_cache 14 OK (skipped=11); test_graph 78 OK (skipped=13); test_linear_solvers 82 OK (skipped=4); test_core_library_binary 4 OK (skipped=1). 0 error lines. Every count equals session 3's cache-off column. `test_sort_side_alloc_during_unregistered_capture_cuda_{0,1}` passes with the cache off (this table) and on (two-GPU session). The cache-on side of the set is in the full suite and the two-GPU session.
+
+### Host finding: copy-engine stall with both GPUs under the tile run (not a port defect)
+`-p "test_tile*.py" --maxjobs 8` with both GPUs visible and SDMA on (the default) stalled in **4 of 4 runs**: twice default mode (at about 25 s each time, the first stopped by hand after 10 min), once more as the control below, and once in debug mode (after about 8 min). The stall looks the same each time. Four to six workers spin at 100% CPU in user mode (no syscalls, no context switches), both GPUs show `GFX_ACTIVITY` 0%, and no kernel compiles after the stall. No error line is printed, and the processes never exit. The SIGUSR1 stacks put each spinning worker inside a native HIP call that goes through a copy engine, never a kernel launch: `wp_cuda_load_module` (code-object upload) x3, `wp_memset_device`, `wp_memcpy_h2d` and `wp_memcpy_d2h` (one 6-worker sample; the control run's stuck workers were in `copy` too).
+
+What separates it:
+- `HSA_ENABLE_SDMA=0` (blit kernels instead of the DMA engines), same command, both GPUs: passes, default and debug mode (table above). SDMA on, same command, immediately after: stalls again.
+- One GPU at a time, SDMA on: passes on each card.
+- **The released 1.16.1 wheel** (`gh release download v1.16.1-amd0`, sha256 `836a2c1e...`, the recorded release value, unpacked first on `PYTHONPATH`, banner `Warp 1.16.1+rocm10.2.amd0`): its tile run, both GPUs, SDMA on, **stalls the same way** (watchdog after 120 s without output, at the same matmul tests as the first 1.17 stall). Code this round never touched stalls here, so it is a property of this host's driver, firmware or card state, not of `01543347`. Session 4 ran the same command on this host's GPUs 0,1 at `4c51188a` and passed. Since then the Linux-compiled code has not changed (the delta is comments and `_WIN32`-only code), which agrees.
+- The device-side trap test (`test_tile_oob`'s `test_cuda_shared_tile_oob_reports_tile_index`, in flight before the first stalls) is not the trigger: run alone next to a process that loops kernels and synchronizes on the same GPU, that process kept its rate (about 45000 iterations/s) through the trap.
+- The full suite with `--maxjobs 16` (which includes all the tile tests) passed with SDMA on, and so did the two-GPU session. The stall depends on load and timing.
+
+Not chased further. Without ptrace (`ptrace_scope` 1) or dmesg no native stack or kernel log is available, and the stop rules apply. Not reduced to a HIP-only reproducer, and no deferral registered: whether it is one host's state or a ROCm driver defect is unknown until another MI300X host is tried. **For jeff:** try the 1.16.1 wheel's tile command on another gfx942 host (or this one after a reboot or a card recover) before calling it a ROCm bug; if it reproduces there, it becomes a `rocm-bug-report` deferral (the amdgpu/SDMA component).
+
+### Lesson for cuda-to-rocm: telling a stalled copy engine from a hung kernel
+When several independent test processes on the same GPUs stop at the same moment, spinning on the CPU while the GPU shows no activity, dump their Python stacks (`faulthandler.register(signal.SIGUSR1, all_threads=True)` from a `sitecustomize` works without ptrace) and look at which runtime calls they are blocked in. If every one is a copy or something that does a copy (a module/code-object load, a memset, H2D or D2H), and none is a kernel launch or a synchronize after a launch, suspect the DMA (SDMA) engines rather than a kernel: rerun with `HSA_ENABLE_SDMA=0`, which moves copies onto blit kernels. To decide whether it is your change or the machine, run the same workload with a build that predates the change (the previous release); if that stalls too, it is the host, driver or firmware. A device-side trap in another process is a tempting suspect when an out-of-bounds test ran just before; check it by running the trap next to a process that loops kernels and timing that process.
+
+### Surface
+No entry moved.
