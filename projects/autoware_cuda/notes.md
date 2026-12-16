@@ -3790,3 +3790,87 @@ Not rerun here: the 22-model census, the autoware_universe consumer runs and the
 ### For Jeff
 
 Questions, one per item, are in this job's final report. Cleanup: build trees and probe builds deleted at the end of the job; scripts and logs are kept under the job's `w/`.
+
+## Porter fix round 5 for PR #14 (scalar DOUBLE inputs, GTEST_FLAG) (2026-12-16, porter agent, linux-gfx942 fleet job mi300c-20261216-063627-fix5-autoware-cuda-pr14-prompt; AMD Instinct MI300X CPX slice, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Requested by Jeff Daily: fix both findings of "Review 2026-12-15 (fix rounds 3 and 4)", taking the reviewer's recommended option for each. `pr-state` open, so `moat-port` stayed frozen at 78e40fa (`ls-remote` before and after the push). `set-state autoware_cuda linux-gfx942 porting --agent porter` took the lock from `changes-requested`. Nothing was posted upstream; no amend, rebase or force push.
+
+**Pushed:** `moat-fix-14` 650a9bd..**18726d64509b55723e13efde62feadb96edc1572**, two commits (author and committer Jeff Daily, one `Signed-off-by: Jeff Daily <jeff.daily@amd.com>` each, "This change was written with the help of an AI coding agent.", Test Plan with literal commands and a results paragraph, no Co-Authored-By, ASCII):
+
+- **b09998c** `[ROCm] Fix scalar DOUBLE inputs of the MIGraphX backend` (55 characters): `migraphx_common.cpp`, `test/migraphx_common_test.cpp`, `test/data/generate_conv_network.py`, `test/data/double_input.onnx`, `test/data/double_input_reference.bin`.
+- **18726d6** `[ROCm] Set the death-test style with GTEST_FLAG for older googletest` (68 characters): one line of `test/migraphx_common_test.cpp`.
+
+`git diff --stat 650a9bd 18726d6`: 5 files, +29/-15.
+
+### Finding 1: scalar DOUBLE input (b09998c)
+
+- `CompiledProgram::Binding` gains `staging_shape`, the shape in which the copy program sees the staging buffer. `addCopies()` sets it to `copies[i].to_shape` (the row-major shape `compileCopies()` checked) for an input and to the binding's own shape for an output (the output copy is compiled with that shape, so outputs behave as before). `enqueueV3()` gives the model `argument(binding.shape, staging)` and the copy program `argument(binding.staging_shape, staging)`. The staging allocation is `max(shape.bytes(), staging_shape.bytes())` (8 bytes either way for a scalar double). The `bindings.push_back` initializer gained one `{}` (`-Wmissing-field-initializers` under `-Werror` stopped the first build without it).
+- Outputs: a scalar output of any type, DOUBLE included, is refused at construction ("Output y is not supported by the MIGraphX backend: it is a scalar (rank 0)"), checked with `w/scalar/gen_out.py` (y = Cast(t, DOUBLE), t a FLOAT scalar) and the review's probe, log `w/logs/scalar-out-probe-val.log`. So the output path does not apply.
+- Test (the reviewer's second option): `double_input.onnx` gains a third input `s`, a DOUBLE scalar; `u = t * s` replaces `u = t * 2` (the `two` initializer is gone), reference `t * 2.5`. `DoubleInputsAreTakenFromTheCallerAsFloat` uploads `s = 2.5F`, binds it and checks its type is kFLOAT. The generator docstring gained the scalar and its round-4 paragraph was rewrapped to 100 columns (the reviewer's formatting note). Regenerated with onnx 1.21.0, numpy 1.26.4 (job venv): `git status` showed only `double_input.onnx` and `double_input_reference.bin` changed, so every other data file regenerates byte for byte.
+- **Before** (`w/trees/pre` = `git archive 650a9bd` + the new test file, generator and two data files; `ws-pre`, Release `-DAUTOWARE_HIP=ON`): `w/targeted.sh ws-pre '*Double*' pre-double 3`: 3 of 3 runs, `DoubleInputsAreTakenFromTheCallerAsFloat` FAILED with `Incorrect shape {double_type, {1}, {0}} for parameter: main:#output_1 should be: double_type, {1}, {1}`, then `Inference failed: Failed to call function` (the review's error); `DoubleOutputsReachTheCallerAsFloat` passed.
+- **After** (`ws-val`): 3 of 3 runs, both DOUBLE tests PASSED (logs `w/logs/fix-double-{1,2,3}.log`).
+- The review's probe (`w/scalar/run.sh`): `ws-val` float scalar, DOUBLE [1] and DOUBLE scalar all `enqueueV3: 1`, y = 2.5 ... 7.5; `ws-pre` (650a9bd's library) DOUBLE scalar still fails as the review recorded (`w/logs/scalar-probe-{val,pre}.log`).
+
+### Finding 2: GTEST_FLAG_SET on Humble (18726d6)
+
+- `GTEST_FLAG_SET(death_test_style, "threadsafe");` became `::testing::GTEST_FLAG(death_test_style) = "threadsafe";` (the reviewer's fix).
+- Humble's googletest: rosdistro `humble/distribution.yaml` (fetched from ros/rosdistro master) lists repository `googletest`, release version **1.10.9006-1**, packages gmock_vendor and gtest_vendor, release repo ros2-gbp/googletest-release. Fetched into `w/humble/dl/`: `git clone --depth 1 -b release/humble/gtest_vendor/1.10.9006-1 https://github.com/ros2-gbp/googletest-release.git` (f403d62, `package.xml` version 1.10.9006; `gtest-port.h:2163` defines `GTEST_FLAG` and no `GTEST_FLAG_SET`), and Ubuntu 22.04's fallback, google/googletest `release-1.11.0` (e2239ee; `gtest-port.h:2205`, likewise).
+- `w/humble/compile.sh <test file> <gtest include> <tag>`: `/usr/bin/c++` with `ws-val`'s exact `CXX_DEFINES`, `CXX_INCLUDES` and `CXX_FLAGS` from the `autoware_tensorrt_common_migraphx_test` target's `flags.make`, Jazzy's `gtest_vendor/include` replaced by the given directory, `-H -c` to an object. The rest of the includes (HIP, MIGraphX, Jazzy's rclcpp) stay as built: this is a googletest-header check, not a Humble build. `-H` shows all 21 gtest headers read from the tree under test in every case.
+
+| googletest | 650a9bd test file | 18726d6 test file |
+| --- | --- | --- |
+| Humble gtest_vendor 1.10.9006 | rc 1: `'GTEST_FLAG_SET' was not declared in this scope`, `'death_test_style' was not declared` | rc 0 |
+| Ubuntu 22.04 googletest 1.11.0 | rc 1, the same two errors | rc 0 |
+| Jazzy gtest_vendor (1.14) | rc 0 | rc 0 |
+
+Logs `w/humble/out-{before,after}-*/compile.log`. Compile only; nothing was linked against Humble's gtest.
+
+### Full test set from empty workspaces (both configurations)
+
+`w/acu_build.sh` / `w/acu_test.sh` as in rounds 3 and 4 (empty workspace, autoware_cmake 9849ad2 and tensorrt_cmake_module c938430 by `git archive`, `-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF`, `MAKEFLAGS=-j<MAX_JOBS/2>`), on `w/trees/fix` (`git ls-files -co` of the working tree plus the finding-2 line; `diff -r` against `git archive 18726d6`: identical), under `utils/timeit.sh`:
+
+- Release `-DAUTOWARE_HIP=ON` (`ws-val`): build rc 0, 0 `warning:`, both `AUTOWARE_HIP is ON` lines (HIP 7.17.26434, MIGraphX 2.19.0); **144 tests, 0 errors, 0 failures, 28 skipped**; `test_autoware_cuda_utils` 17/17, `autoware_tensorrt_common_test` 14/14, `autoware_tensorrt_common_migraphx_test` **35/35** (371.8 s; DoubleOutputs 10.5 s, DoubleInputs 5.3 s, WaitsReturn 5.5 s); 0 handler errors.
+- No options (`ws-default`): build rc 0, 0 warnings, both `cuda is not found` lines; **144/0/0/28**, 17, 14, 35 (310.3 s).
+- Same counts as round 4: the scalar case is inside an existing test. The 28 skips are ament_cppcheck, as every round.
+- b09998c alone was not built: its tree differs from 18726d6's only by the one test line of finding 2, which compiles on Jazzy either way (table above).
+
+### StreamPETR's three models vs CPU ONNX Runtime
+
+`w/mc` (round 4's harness and inputs/references, CPU ONNX Runtime 1.32.0): probe rebuilt against `ws-val`, `w/mc/run.sh ws-val fp32 10`, fresh compile of the three fp32 programs, then `compare.py` (`w/mc/cmp-out-ws-val-fp32.txt`): img_feats 1.22e-06 (round 4: 1.28e-06, a fresh compile), pos_embed 2.75e-06, cone 7.79e-08; head: all_bbox_preds 1.16e-05, all_cls_scores 6.87e-06, outs_dec 1.01e-05, query_pos 1.77e-07, query_pos_in 0, reference_points 4.87e-08, temp_memory 2.12e-07, temp_pos 3.18e-07, tgt 2.85e-07, post_memory_egopose 0, **post_memory_timestamp 0** (type kFLOAT); post_memory_embedding / reference_point / velo 0.395 / 0.286 / 0.0482 from rows 191 on two of 1280 rows (1278 in place, nearest-row 1.36e-05 / 3.51e-04 / 7.44e-05), the TopK order of near-equal random scores every round has recorded. Mean pts_head run 17617 us (10 runs).
+
+Not rerun: the 22-model census and autoware_universe consumer runs (this round changes only the DOUBLE-input copy, which no shipped model uses: StreamPETR's DOUBLE tensor is an output, and the review's `io_types.py` found no DOUBLE input among the local Autoware models), and the hang-test before/after (unchanged code; the test passes in both suites).
+
+### Gates and text
+
+- clang-format 23.1.5 on both C++ files: clean; cpplint 2.0.2 `--quiet`: clean; black 26.10.1 (`--line-length=100`) and isort 10.0.0b3 (`--profile=black --line-length=100`), upstream's pre-commit pins, on the generator: unchanged. (The black and isort linked from the review job lacked their mypyc modules; reinstalled with pip into the job venv.)
+- cspell 8.19.4 (the review job's Node 20.18.1 and `npm` directory, `remote.cspell.json` sha256 957b3857...) on the 83 files `origin/main...650a9bd` plus this round's: **Files checked: 34, Issues found: 0**.
+- `python3 utils/jargon.py --port autoware_cuda`: clean. `utils/prose.py` on both messages: clean.
+- Integrity: `git status --porcelain` of the fork clone empty after the commits.
+
+### Environment (job directory only; nothing shared modified)
+
+`df -h /` at the start: 398G free. `cp -al` of job mi300c-20261215-130336-review9-autoware-cuda-fix14-prompt's `env/` (with `cache`, `logs`, `ros_home`, `etc` byte-copied) and `w/`, and of that job's venv entries for the TheRock ROCm 10.2.0 SDK, onnxruntime 1.32.0, patchelf, clang-format, cpplint, black and isort into `$FLEET_VENV` (bin scripts byte-copied). Alias `/tmp/awr9` + x padding (80 characters) moved to `/tmp/awf5` + x padding with `w/tools/relocate.py` (899 files rewritten as new files, 29 links, 395 `.pyc` removed); the review9 job's real path sed-rewritten in 79 text files (colcon install scripts in `env/aw_ws/install`, harness scripts, venv bin shebangs), and `acu_build.sh`'s workspace guard pointed at this job. The comgr cache was deleted. A fixed-string scan for the other 19 job directory names on this host: only `env/logs/build_ws-ws_h.log`, one colcon `events.log` and two copied notes drafts in `w/`, none a load path; 0 in binaries under `env/deps`, `env/aw_ws/install`, `env/root`, `env/bin` and the linked SDK and onnxruntime. Re-verified: `hipconfig --version` 7.17.26434-0000000; `migraphx-driver verify --onnx dummy_network.onnx --gpu`: "MIGraphX verification passed successfully" (2.19.0.f0239c9) on GPU 3; `amd-smi process -g 3`: no process. Every GPU run under `ulimit -c 0` and `timeout`.
+
+### CUDA path
+
+No CUDA-visible change: `migraphx_common.cpp` is compiled only in the HIP `add_library` (`autoware_tensorrt_common/CMakeLists.txt:47-49`) and `migraphx_common_test.cpp` only under `if(${PROJECT_NAME}_USE_HIP)` (`:144-146`); `double_input.onnx` and its reference are read only by that test; the generator is a script; no header, CMake file, `package.xml` or TensorRT source changed. The CUDA 12.8 + TensorRT 10.8 compile check is owed by rule for 18726d6; it would compile the same CUDA sources as 650a9bd and 78e40fa.
+
+### State transitions
+
+`changes-requested` -> `porting` (above), `advance-head autoware_cuda 18726d64509b55723e13efde62feadb96edc1572` inside `porting` (`classify autoware_cuda 650a9bd 18726d6`: `class=mixed arch_independent=False inert=False`); `published_sha` stays 78e40fa. Then `set-state autoware_cuda linux-gfx942 delta-ported` releases the lock and hands the round to the reviewer.
+
+### What the review must check (delta 650a9bd...18726d6)
+
+1. `staging_shape`: set from the compiled copy's `to_shape` for inputs and from the binding's shape for outputs; the model and the copy program each get their own view of the one staging buffer; the `max` allocation; that output and held-output paths are unchanged (outputs pass the same shape as before, held outputs do not use `staging_shape`).
+2. That scalar DOUBLE outputs cannot reach this path (rank-0 outputs are refused at construction; `w/logs/scalar-out-probe-val.log`).
+3. The test change: `s` added to `double_input.onnx` with `u = t * s`, reference regenerated (`t * 2.5`), only the two files changed on regeneration; fail-before 3/3 with the review's shape error, pass-after 3/3; the generator docstring.
+4. `GTEST_FLAG(death_test_style)` and the header compile matrix (Humble gtest_vendor 1.10.9006-1 and googletest 1.11.0 fail before and compile after; Jazzy 1.14 both); that a compile-only check against those headers is enough for the finding.
+5. Both commit messages against what ran (144/0/0/28, 35 in both configurations; 3 of 3 before and after; StreamPETR unchanged) and their Test Plan commands.
+6. CUDA scope: nothing CUDA-visible.
+
+### Open for a person (nothing here decided by the porter)
+
+1. After review: wave64 and wave32 revalidation at 18726d6, the CUDA compile recheck, `fix-ready`, the fix review PR, and `upstream.py --merge-fix` with Jeff's reply on #14 (a parked draft).
+2. autoware_universe still owes its revalidation against this underlay (round 4's open item 2, unchanged).
+
+Cleanup (round 5): deleted the workspaces `ws-val`, `ws-default`, `ws-pre`, the source trees, the cspell tree, the StreamPETR probe build, engines and dumped outputs, the scalar probe builds and programs, the header-check objects, and the `/tmp/awf5` alias; kept scripts, logs, inputs, references and the fetched googletest sources under the job's `w/`. `df -h /` at the end: 396G free.

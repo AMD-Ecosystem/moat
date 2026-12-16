@@ -8,8 +8,8 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-16T14:39:49Z",
-  "head_sha": "650a9bd482c67c0dbcee0e6e290780fab1f31914",
+  "updated_at": "2026-12-16T15:01:25Z",
+  "head_sha": "18726d64509b55723e13efde62feadb96edc1572",
   "depends_on": [],
   "waivers": {
     "windows": {
