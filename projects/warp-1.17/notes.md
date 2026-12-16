@@ -1005,5 +1005,32 @@ jeff arranged exclusive use of the GPU (the coordinator relayed it); only a non-
 - Phase 6;
 - jeff: deferral `hip-windows-graph-launch-hang-after-deferred-graph-destroy` (whether to build a Warp-free reproducer and file it).
 
+## CUDA compile check (mi355), 17dcc9e6
+
+2026-12-16, requested by jeff Daily: the fork moved from `e2000a04` (last nvcc-checked) to `17dcc9e6`, one commit ("[ROCm] Wait for deferred work after a graph capture on Windows") that adds a `#if WP_ENABLE_HIP && defined(_WIN32)` block in `wp_cuda_graph_end_capture` in `warp/native/warp.cu`, and a real nvcc build is owed before the round goes further. Method as "CUDA compile check (mi355), e2000a04". Not a porter or reviewer round: `orient.sh` run only to sync (on `main` it stopped at the trunk guard; then `port/warp-1.17` checked out from origin and `orient.sh --read-only`, which offered `reviewer`, not taken), no lock taken, no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `17dcc9e6` builds with nvcc. Against `e2000a04`, 26 of 28 preprocessed units are identical and `warp.cu`'s two differ only by `__LINE__` values (`+7` from line 4225 on); the new block reaches no CUDA unit, and all 13 objects agree in size and symbols. Nothing here for the next round.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp117`, push URL set to `DISABLED`, local `release-1.17` and `release/1.17.0.amd0` (`17dcc9e6`, the tip) fetched, detached at `17dcc9e627b46ee58c8f274f2d568735f400a538`, `git lfs install --local --skip-repo`, `git lfs pull`, LFS `pre-push` removed. `git log e2000a04..17dcc9e6`: `17dcc9e6` only. `git diff --stat e2000a04 17dcc9e6`: `warp/native/warp.cu` +7, one hunk at line 4221: the existing `run_deferred_actions();` (old line 4224) is wrapped as `#if WP_ENABLE_HIP && defined(_WIN32)` / comment / `if (run_deferred_actions() > 0) check_cu(cuCtxSynchronize_f());` / `#else` / `run_deferred_actions();` / `#endif`. No build file changed. Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the clone, under `utils/timeit.sh warp-1.17 compile`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 40 s. `warp.so` 263,878,128 bytes and `warp-clang.so` 69,059,544 bytes, the same as at `e2000a04`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else. Host `.cpp` units compile with `-Werror`.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+warp-1.14's `cuda_pp.sh` and `pp_cmp.sh` and the `shift_check.py` of the `4c51188a` check, verbatim, sm_90, no libmathdx, run on `e2000a04` and `17dcc9e6` from this clone. Both: all 14 `.cu` files preprocess (28 units) and 13 objects compile.
+
+- `pp_cmp.sh pp_e2000a04 pp_17dcc9e6`: **26 IDENTICAL**, **2 LINE-ONLY** (`warp.cpp1.i`, `warp.cpp4.i`), **0 DIFF**. No unit other than `warp.cu`'s changes.
+- `warp`: in both units every `"tree/warp/native/warp.cu", N` with N >= 4225 shifted by +7 in the `e2000a04` copy is identical to `17dcc9e6`'s: `python3 -I shift_check.py pp_e2000a04/warp.cpp4.i 4225 7 | diff - <(sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g' pp_17dcc9e6/warp.cpp4.i)` empty, and the same for `warp.cpp1.i` (99 changed lines in each unit before the shift; the last value below the block is 4219, the `cudaStreamEndCapture` check in the same function, unchanged, and the first above it 4235 in the `e2000a04` copy). `wp_cuda_graph_end_capture` in `17dcc9e6`'s `warp.cpp4.i` keeps upstream's `if (g_captures.empty()) { run_deferred_actions(); }`; `run_deferred_actions() > 0` appears in no unit at either revision.
+- Objects: all 13 have the same size at both revisions (`warp.o` 766,480 B, `sort.o` 5,591,752 B, as at `e2000a04`). `nm -S --defined-only`, sorted, identical for all 13 after masking nvcc's per-unit anonymous-namespace hashes (`sed -E 's/__N__[0-9a-f]{8}_/__N__H_/g; s/_cu_[0-9a-f]{8}(_[0-9]+)?/_cu_H/g'`).
+- Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
+### What this covers
+All native-file changes through `17dcc9e6` are nvcc-checked. The new block is `WP_ENABLE_HIP`-only, so the V100 results recorded in "CUDA GPU check of the fork at 4c51188a" are unaffected.
+
 ## Lesson for cuda-to-rocm: on Windows, synchronize before launching a graph when deferred graph teardown or async frees are pending
 For `windows.md` (HIP graphs on Windows). A program that destroys a graph exec and graph (or frees graph allocations with `hipFreeAsync`) and then launches another graph on ROCm 10.2's Windows runtime can hang in the launch, with the host spinning and no TDR. Libraries that defer destruction during a stream capture and run it when the capture ends, as Warp does, hit this whenever an old graph is released while a new capture is active, for example when a `with capture(...) as g` loop rebinds `g`. The same sequence completes on Linux. A device synchronize between the deferred teardown and the next launch avoids it; do it only when teardown actually ran, so captures without it pay nothing. Evidence: warp-1.17 notes, Porting session 7 (windows-gfx1151), continuation.

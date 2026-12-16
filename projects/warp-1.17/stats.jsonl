@@ -185,3 +185,5 @@
 {"kind":"phase","ts":"2026-12-16T20:26:51Z","phase":"test","seconds":40.625,"exit":3,"cmd":"bash D:/Develop/moat/agent_space/w117/cppex.sh"}
 {"kind":"phase","ts":"2026-12-16T20:28:03Z","phase":"test","seconds":38.49,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/w117/cppex.sh"}
 {"kind":"session","ts":"2026-12-16T20:29:26Z","epoch":1797452966.979369,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-16T20:34:16Z","phase":"compile","seconds":0.008,"exit":2,"cmd":"python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"phase","ts":"2026-12-16T20:35:00Z","phase":"compile","seconds":40.771,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261216-143044-warp117-nvcc6-prompt/moat/agent_space/warp117 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
