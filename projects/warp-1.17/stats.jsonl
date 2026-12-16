@@ -197,3 +197,4 @@
 {"kind":"phase","ts":"2026-12-16T20:49:59Z","phase":"test","seconds":21.727,"exit":0,"cmd":"agent_space/run.sh test_utils 1200 -m warp.tests -s autodetect -p test_utils.py --maxjobs 4"}
 {"kind":"phase","ts":"2026-12-16T20:50:10Z","phase":"test","seconds":11.221,"exit":0,"cmd":"agent_space/run.sh test_graph 1200 -m warp.tests -s autodetect -p test_graph.py --maxjobs 4"}
 {"kind":"session","ts":"2026-12-16T20:51:28Z","epoch":1797454288.13475,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-16T20:57:53Z","phase":"compile","seconds":176.123,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build_novs.sh"}
