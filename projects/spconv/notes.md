@@ -3054,3 +3054,74 @@ All four rc 0 (73.1 s, 68.1 s, 369.6 s, 286.7 s wall). Kernel families under `ro
 ## NVIDIA H100 parity run of the int8 quantization examples (2026-12-10)
 
 Upstream spconv 263d6b4 (v2.3.8) with PyPI `spconv-cu126` 2.3.8 + `cumm-cu126` 0.7.11 on an H100 (bounded Slurm jobs), torch 2.14.1+cu126, 2.15.0+cu132 and 2.5.1+cu124, `example/mnist/mnist_ptq.py` and `mnist_qat.py` unmodified. Both blockers cumm round 14 found on ROCm occur on CUDA with every torch version, so they are **upstream defects**, not port defects: (1) `convert_fx` asserts `Expected reference node to have exactly 1 arg` on spconv's fused conv-add-ReLU (the check entered torch with pytorch/pytorch#90157 for torch 2.0, so the example cannot pass on any torch 2.x); (2) `spconv/pytorch/quantization/intrinsic/quantized/conv_relu.py:45` passes `stream` positionally to `measure_and_print`, keyword-only since cumm efe97ea (v0.6.0), and spconv requires cumm `>=0.7.11,<0.8.0`. With both worked around in memory, int8 runs to completion on CUDA: PTQ 98.36% / 97.55% / 98.39% and QAT 98.59% / 98.63% / 98.62% (torch 2.14.1 / 2.15.0 / 2.5.1), using 38 Ampere and 16 Turing int8 tensor-op kernels compiled through NVRTC, including the unaligned Turing `A0` kernel for the 1-channel first layer. The third ROCm blocker (no HIP int8 kernel for the 1-channel layer) is therefore a ROCm-only gap. Scripts and logs: laptop `agent_space/spconv-nvidia-quant/`.
+
+## Validation 2026-12-16 (windows-gfx1151, Radeon 8060S, laptop): validation-failed at 527d875
+
+Validator role, ordered by Jeff Daily (the laptop run for cumm and spconv; cumm is not yet complete on Windows, so the selector would call spconv dependency-blocked). Fork `moat-port` **527d875**, shallow-fetched into `projects/spconv/src` (`git status --porcelain --untracked-files=no` empty; no push possible or attempted; `jargon.py` could not resolve `master..moat-port` in the shallow clone and was not rerun, nothing was committed). Built against cumm `moat-port` **3ccd339** (copy of the `port/cumm` fork clone, `agent_space/cumm_for_spconv`, built from clean: `cumm-rocm102 0.8.2`). Python 3.12.10 venv `agent_space/spconv_venv` (`rocm[libraries,devel]==10.2.*`, `rocm-sdk-device-gfx1151` via amd-torch-device, torch 2.15.0+rocm10.2.0 sees "AMD Radeon(TM) 8060S Graphics", pccm 0.4.16, ccimport 0.4.4, numpy 2.5.5, pytest 9.2.0), env script `agent_space/spconv_win_env.sh` (cumm's, VS 2022 BuildTools 14.44.35207 `INCLUDE`/`LIB`/PATH, `CUMM_ROCM=1`, `CUMM_HIP_ARCH_LIST=gfx1151`, `MAX_JOBS=12`, empty `AMD_COMGR_CACHE_DIR`). One GPU process at a time, `timeout` around every run.
+
+**Result: validation-failed at 527d875.** The documented build (`pip install --no-build-isolation -e .` then `import spconv`) does not build on Windows. With one throwaway shim (kept outside the fork, below) the build, the suite, the wheel and the runtime-only run all pass.
+
+### Compilers the build invokes
+
+`.cu` files: `amdclang++` (bare name on PATH from cumm's `get_hip_build_kwargs`, `<root>/lib/llvm/bin`), `-x hip --offload-arch=gfx1151 -D__HIP_PLATFORM_AMD__ -fPIC -fno-pic -fms-runtime-lib=dll -std=c++17`; 346 units with `--offload-arch=gfx1151` (the Linux count). `.cc` files: **MSVC `cl.exe` 14.44.35207**. Link: MSVC `link.exe`.
+
+### The failure (port defect, not environment)
+
+Unmodified 527d875, `python -c "import cumm.core_cc; import spconv.core_cc"` (through `timeit.sh`, 530 ninja steps, 7 failures, all the same):
+
+    hipblaslt\hipblaslt_e5m3.h(332): error C3861: '__builtin_clz': identifier not found
+
+The seven failing units are every `.cc` unit of `spconv/csrc/sparse/convops/SimpleExternalSpconvMatmul` (`SimpleExternalSpconvMatmul_{dtor_pccm_destructor,SimpleExternalSpconvMatmul,check_cublas_status,tv_dtype_to_blaslt,matmul_colmajor,matmul,indice_conv_init_gemm}.cc`), because the class does `self.add_include("cublasLt.h")` (`spconv/csrc/sparse/convops.py:91`), which cumm's shim maps to `<hipblaslt/hipblaslt.h>`, and cl.exe cannot parse the ROCm library headers. After fixing those, the pybind unit `PyBindSimpleExternalSpconvMatmul_bind_SimpleExternalSpconvMatmul.cc` fails the same way (`build.py:74` `build_pybind` default `.cc` suffix). This is the same class as cumm's defect 7 (fixed there in b1b27e9: files that include hipBLASLt are `.cu` on Windows HIP, and the import library is passed by full path because TheRock's Windows SDK ships `libhipblaslt.dll.a` only, with no `hipblaslt.lib`; `convops.py:90` `add_libraries("hipblaslt")` would hit LNK1181 the same way). It is not an environment fault (no DLL load, exit 127 or 719 involved; the build stops at a compile error).
+
+What the fix needs (file:line): `spconv/csrc/sparse/convops.py:90-130` (`SimpleExternalSpconvMatmul`: `impl_file_suffix=".cu"` on the constructor, destructor and static/member functions, and the full-path `libhipblaslt.dll.a` as a `cl` linker flag when `hipblaslt.lib` is absent, on Windows with `CUMM_HIP_BUILD` only) and `spconv/build.py:74` (`pybind_file_suffix=".cu"` on Windows HIP, or a pybind unit for that class compiled by clang). The class is for debugging and tests (`build.py:64` "won't be included in release"), so leaving it out of the Windows build is the other option (the release wheel omits it already, as on Linux).
+
+### Throwaway shim (outside the fork; `agent_space/spconv_shim_src` is a `git archive` of 527d875, diff in `agent_space/tmp/spconv_shim.diff`, 84 lines)
+
+`@pccm.constructor/destructor/static_function/member_function(impl_file_suffix=".cu")` on the 8 decorators of `SimpleExternalSpconvMatmul`, `add_ldflags("cl", '"<root>/lib/libhipblaslt.dll.a"')` in place of `add_libraries`, and `build_kwargs["pybind_file_suffix"] = ".cu"` in `build.py`. Nothing else differs from 527d875. With it, `import cumm.core_cc; import spconv.core_cc` builds clean: 530 ninja steps, 0 errors (JIT build 207 s through `timeit.sh`), `tv.get_device_arch()` = gfx1151. All results below are with this shim.
+
+### Tests (shim build, editable JIT, empty comgr cache at start)
+
+- `pytest test/test_algo_selection.py test/test_hash.py test/test_point2voxel.py test/test_external_matmul.py`: **28 passed**, 0 skipped, 19.7 s (20 selection cases, all passing: f16 conv and GEMM select AmdWmma, including the tile-K-64 cases; hash 2, point2voxel 2, `test_simple_external_matmul` 4 on hipBLASLt).
+- `pytest test/test_conv.py test/test_multi_impl.py`: **5 passed**, 209.6 s (`test_multi_impl` runs f32 and f16 sparse conv and checks all three algorithms against the CPU reference; error norms about 1e-5).
+- `test/test_all_algo.py` was NOT run as written (laptop safety, see below). Its own test bodies were run through a harness outside the fork (`agent_space/tmp/test_all_algo_limited.py`: `params_grid` truncated to the first 3 grid points per dtype), once each: `unit`, `int8_f16_epilogue`, `float` (f32 and f16), `native`, `runtime_compiled` (hipRTC): **5 passed** (4 passed in 270 s, then float and runtime_compiled again with a tally, 2 passed in 390 s). Every available descriptor of each call runs, as in the full test. The tally over `float` and `runtime_compiled` (all calls to `get_all_available`): **AmdWmma tile K 32: 840, AmdWmma tile K 64: 28**, Simt 616; the test compares every one against the reference (tolerance as in the test). So the WMMA conv kernels (forward, dgrad, wgrad, tile K 32 and 64, the GEMM variants) ran and passed on gfx1151. No AmdMfma is selected (the GPU has no MFMA).
+- Totals with the shim: 28 + 5 + 5 = **38 passed, 0 failed** (the Linux count is 38 for the full suite, so these 38 are not the same tests: the 4 `test_all_algo` tests were run on 3 grid points per dtype, and `test_all_algo_runtime_compiled` once; the full grids were not run).
+- GPU-run safety: I read all seven test files first. No test allocates over 2 GB (largest: 19x18x17 grids, at most about 2000 points, at most 128 channels). The four full `test_all_algo` grids launch 2400 to 13680 kernels in one test (the Linux traces), so the same kernel runs far more than 20 times in one test; not run as written. `test/benchmark.py`, the MNIST examples and the int8 quantization examples were not run (benchmark loops, downloads). Nothing else was skipped.
+
+### Wheel (documented script, shim tree copy without build output)
+
+    PYTHON=python bash tools/build-wheels-rocm.sh agent_space/wheels_spconv      # through timeit.sh, 0 errors, 346 units --offload-arch=gfx1151
+    spconv_rocm102-2.3.8-cp312-cp312-win_amd64.whl   8,845,618 bytes
+
+`Name: spconv-rocm102`; cumm wheel built from a clean clone of 3ccd339 with `CUMM_DISABLE_JIT=1 CUMM_HIP_ARCH_LIST=gfx1151 python setup.py bdist_wheel`: `cumm_rocm102-0.8.2-cp312-cp312-win_amd64.whl` 1,345,507 bytes. Unmodified 527d875 cannot build this wheel (same defect).
+
+### Runtime-only venv (no devel)
+
+`agent_space/spconv_rtvenv`: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries]==10.2.*" "torch==2.15.0+rocm10.2.0" "amd-torch-device-gfx1151==2.15.0+rocm10.2.0" pytest tqdm` plus the two local wheels (`pip check` clean; rocm 10.2.0, rocm-sdk-core and libraries, no rocm-sdk-devel). Tests copied outside the tree; `env -i` with only `SYSTEMROOT/WINDIR/USERPROFILE/LOCALAPPDATA/APPDATA/TEMP/TMP`, a new empty `AMD_COMGR_CACHE_DIR`, PATH = venv Scripts + System32, and `INCLUDE` from the developer shell (hipRTC needs it on Windows, cumm README). In that environment `CUMM_ROCM_PATH` is None, `CUMM_HIP_BUILD` True, the device gfx1151, `_rocm_sdk_devel` not importable.
+
+    selection 20, conv 4, multi_impl, hash 2, point2voxel 2, external_matmul 4, limited all_algo (int8_f16_epilogue, float, runtime_compiled)
+    32 passed, 4 skipped in 614.8 s
+
+The 4 skips are `test_simple_external_matmul` ("SimpleExternalSpconvMatmul is not built": the release wheel leaves the class out, as on Linux). hipRTC (forced runtime compilation) passed with no devel files.
+
+### libspconv: not built (several Windows gaps; stopped after a bounded attempt)
+
+`bash example/libspconv/run_build.sh` from a clean copy of the example (run from the clone root, `CMAKE_GENERATOR=Ninja`) stops in this order:
+1. No generator: CMake picks "Visual Studio 17 2022", which has no HIP language (`CMakeLists.txt:6 project(...)`); needs `-G Ninja` or `CMAKE_GENERATOR`.
+2. `run_build.sh` passes `-DCMAKE_HIP_COMPILER=$ROCM_ROOT/lib/llvm/bin/clang++` with no `.exe`, which CMake on Windows rejects as "not a full path", and the default C++ compiler is MSVC, so CMake refuses to mix ("The current configuration mixes Clang and MSVC", Windows-Clang.cmake:168); `CMAKE_CXX_COMPILER` must be the same clang++.
+3. `spconv.gencode` writes backslash paths into `CMakeLists.txt` (`add_subdirectory(spconvlib\cumm\...)` and the include directories), which CMake reads as invalid escapes. Source: pccm 0.4.16 `pccm/core/__init__.py:2448` (`str(Path(...))`), an external tool.
+4. With 1-3 worked around by hand (sed to forward slashes, explicit clang++, Ninja), the build runs 55 steps and fails on the generated `.cc` flags: `/O2 /MD /EHsc /Zc:__cplusplus /DNOMINMAX /D__HIP_PLATFORM_AMD__ ...` (MSVC spelling, from pccm's generated CMake) go to GNU-driver clang++: `clang++: error: no such file or directory: '/O2'` (and the others). `spconv/gencode/__main__.py:26-87` rewrites only the `.cu` (HIP) options; the CXX options need the same on Windows.
+`main` was therefore not built or run. This is part of what the Windows round must settle (the README documents only Linux for ROCm, see below).
+
+### Content checks
+
+- `README.md`, "Build for AMD GPUs (ROCm)": "On Linux:" only; no Windows ROCm steps (cumm's README now has them, 3ccd339). Owed by the Windows round.
+- CUDA gate: not run (Windows host; recorded at c77ee1c on Linux, this validation changed nothing).
+- Telemetry: the failed `compile` lines (826 s, 261 s: unmodified defect, then the second shim step) and the successful ones are in `stats.jsonl`.
+
+### Environment faults met and cleared (not port defects)
+
+Intermittent network (`getaddrinfo failed`, `early EOF`, `Connection was reset`) made two pip installs and five git fetches fail; retried until complete. `timeit.sh` refuses to run without a MOAT Python on PATH (`agent_space/py3shim` first); once a run's `timeit` line was lost to that and the run repeated.
+
+### What the Windows porter round needs (file:line)
+
+`spconv/csrc/sparse/convops.py:90-130` and `spconv/build.py:74` (SimpleExternalSpconvMatmul under cl.exe, above); `example/libspconv/run_build.sh` plus `spconv/gencode/__main__.py:26-87` (libspconv on Windows: generator, `.exe` compiler, clang++ for CXX, MSVC-spelled flags; plus the pccm backslash paths, which want a bug report or a post-processing step in `gencode`); `README.md` ROCm section (Windows steps). Then rerun the whole list on the unshimmed head, including the full `test_all_algo.py` once the laptop-safety question for its 2400-launch grids is ruled.
