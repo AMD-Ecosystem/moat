@@ -187,3 +187,13 @@
 {"kind":"session","ts":"2026-12-16T20:29:26Z","epoch":1797452966.979369,"event":"end","platform":"windows-gfx1151"}
 {"kind":"phase","ts":"2026-12-16T20:34:16Z","phase":"compile","seconds":0.008,"exit":2,"cmd":"python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
 {"kind":"phase","ts":"2026-12-16T20:35:00Z","phase":"compile","seconds":40.771,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261216-143044-warp117-nvcc6-prompt/moat/agent_space/warp117 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"session","ts":"2026-12-16T20:39:09Z","epoch":1797453549.53715,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-16T20:43:19Z","phase":"compile","seconds":0.02,"exit":2,"cmd":"python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/mi300-20261216-143746-warp117-review-prompt/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx942 -j 56 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-16T20:44:35Z","phase":"compile","seconds":70.04,"exit":0,"cmd":"bash -c cd projects/warp-1.17/src && python build_lib.py --rocm-path \"$(python -m rocm_sdk path --root)\" --hip-arch gfx942 -j 56 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-16T20:47:00Z","phase":"test","seconds":14.248,"exit":0,"cmd":"agent_space/run.sh test_bvh 1200 -m warp.tests -s autodetect -p test_bvh.py --maxjobs 4"}
+{"kind":"phase","ts":"2026-12-16T20:48:40Z","phase":"test","seconds":99.872,"exit":0,"cmd":"agent_space/run.sh test_fabricarray 1200 -m warp.tests -s autodetect -p test_fabricarray.py --maxjobs 4"}
+{"kind":"phase","ts":"2026-12-16T20:49:30Z","phase":"test","seconds":49.926,"exit":0,"cmd":"agent_space/run.sh test_sparse 1200 -m warp.tests -s autodetect -p test_sparse.py --maxjobs 4"}
+{"kind":"phase","ts":"2026-12-16T20:49:37Z","phase":"test","seconds":6.439,"exit":0,"cmd":"agent_space/run.sh test_hip_alloc_cache 1200 -m warp.tests -s autodetect -p test_hip_alloc_cache.py --maxjobs 4"}
+{"kind":"phase","ts":"2026-12-16T20:49:59Z","phase":"test","seconds":21.727,"exit":0,"cmd":"agent_space/run.sh test_utils 1200 -m warp.tests -s autodetect -p test_utils.py --maxjobs 4"}
+{"kind":"phase","ts":"2026-12-16T20:50:10Z","phase":"test","seconds":11.221,"exit":0,"cmd":"agent_space/run.sh test_graph 1200 -m warp.tests -s autodetect -p test_graph.py --maxjobs 4"}
+{"kind":"session","ts":"2026-12-16T20:51:28Z","epoch":1797454288.13475,"event":"end","platform":"linux-gfx942"}
