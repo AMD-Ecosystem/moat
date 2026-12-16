@@ -1112,3 +1112,30 @@ The coordinator reported the GPU free (spconv finished). Lock retaken with `set-
 `pr-state`: none. Pushed `release/1.17.0.amd0` `17dcc9e6..01543347` (plain push), `advance-head warp-1.17 015433477f221ca798ea0d8608a981a6c0f31249`. Integrity: `git status --porcelain --untracked-files=no` empty.
 
 **Stage `ported`, lock released.** Next: the coordinator's nvcc check at `01543347` (files above), then the reviewer for the delta `17dcc9e6..01543347` and the edited lessons, then the gate validations at the new head (Linux first, this laptop last).
+
+## CUDA compile check (mi355), 01543347
+
+2026-12-16, requested by jeff Daily: the fork moved from `17dcc9e6` (last nvcc-checked) to `01543347` through the two review-fix commits of porting session 8: `eaa9b12b` (comments only, in `warp/native/sort.cu` inside `#if WP_ENABLE_HIP`, and `warp/_src/deterministic.py`) and `01543347` (Windows-HIP-only code in `warp/native/warp.cu`: the `get_deferred_action_contexts()` helper after line 1051, +25, and the per-context synchronize in `wp_cuda_graph_end_capture`, +5). A real nvcc build is owed before the round goes further. Method as "CUDA compile check (mi355), 17dcc9e6". Not a porter or reviewer round: `port/warp-1.17` checked out from origin and `orient.sh` run only to sync, no lock taken, no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `01543347` builds with nvcc. Against `17dcc9e6`, 26 of 28 preprocessed units are identical (both `sort.cu` units among them) and `warp.cu`'s two differ only by `__LINE__` values (+25 from line 1052, +30 from line 4229); the new code reaches no CUDA unit, and all 13 objects agree in size and symbols. Nothing here for the next round.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp117`, push URL set to `DISABLED`, local `release-1.17` and `release/1.17.0.amd0` (`01543347`, the tip) fetched, detached at `015433477f221ca798ea0d8608a981a6c0f31249`, `git lfs install --local --skip-repo`, `git lfs pull`, LFS `pre-push` removed. `git log 17dcc9e6..01543347`: `eaa9b12b`, `01543347`. `git diff --stat 17dcc9e6 01543347`: `warp/_src/deterministic.py` 4, `warp/native/sort.cu` 4, `warp/native/warp.cu` 38 (+34/-4); no build file changed. Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the clone, under `utils/timeit.sh warp-1.17 compile` (as `bash -c "cd <clone> && ..."`, because `timeit.sh` runs from the MOAT root; a first attempt without the `cd` found no `build_lib.py`, exit 2, nothing built):
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 42 s. `warp.so` 263,878,128 bytes and `warp-clang.so` 69,059,544 bytes, the same as at `17dcc9e6`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else. Host `.cpp` units compile with `-Werror`.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+The `cuda_pp.sh`, `pp_cmp.sh` and `shift_check.py` of the `17dcc9e6` check, verbatim, sm_90, no libmathdx, run on `17dcc9e6` and `01543347` from this clone. Both: all 14 `.cu` files preprocess (28 units) and 13 objects compile.
+
+- `pp_cmp.sh pp_17dcc9e6 pp_01543347`: **26 IDENTICAL** (including `sort.cpp1.i` and `sort.cpp4.i`), **2 LINE-ONLY** (`warp.cpp1.i`, `warp.cpp4.i`), **0 DIFF**.
+- `warp`: shifting the `17dcc9e6` copy by +25 for every `"tree/warp/native/warp.cu", N` with N >= 1052 and then by +5 for N >= 4254 (that is, +30 for original N >= 4229) gives `01543347`'s unit exactly, for both units: `python3 -I shift_check.py pp_17dcc9e6/warp.cpp4.i 1052 25 > s1; python3 -I shift_check.py s1 4254 5 | diff - <(sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g' pp_01543347/warp.cpp4.i)` empty, and the same for `warp.cpp1.i` (245 changed lines in each unit before the shift). In the `17dcc9e6` units the nearest values around the first insertion are 981 and 1088, and around the second 4219 (the `cudaStreamEndCapture` check, now 4244) and 4242 (now 4272); no value falls on the removed lines 4225-4228. `get_deferred_action_contexts` and `deferred_context` appear in no unit, and `wp_cuda_graph_end_capture` in `01543347`'s `warp.cpp4.i` keeps upstream's `if (g_captures.empty()) { run_deferred_actions(); }`.
+- Objects: all 13 have the same size at both revisions (`warp.o` 766,480 B, `sort.o` 5,591,752 B, as at `17dcc9e6`). `nm -S --defined-only`, sorted, identical for all 13 after masking nvcc's per-unit anonymous-namespace hashes (`sed -E 's/__N__[0-9a-f]{8}_/__N__H_/g; s/_cu_[0-9a-f]{8}(_[0-9]+)?/_cu_H/g'`).
+- Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
+### What this covers
+All native-file changes through `01543347` are nvcc-checked. Both commits are `WP_ENABLE_HIP`-only in native code (and a comment in Python), so the V100 results recorded in "CUDA GPU check of the fork at 4c51188a" are unaffected.
