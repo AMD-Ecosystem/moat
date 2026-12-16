@@ -1229,3 +1229,71 @@ This host exposes IOMMU entries (`/sys/class/iommu/ivhd0..3`), so upstream's `ch
 
 ### Content gates
 `jargon.py --port warp-1.17`: clean. Documentation: the ROCm build and install are in `docs/user_guide/installation.rst`, beside the CUDA build. One observation for Phase 6, not a gate: its install example still names the `v1.16.1-amd0` wheel URL. Integrity clean. No GitHub Actions change.
+## Validation 2026-12-16 (linux-gfx1201, validator), 01543347
+
+Requested by jeff Daily: validate the reviewed head `015433477f221ca798ea0d8608a981a6c0f31249` (`release/1.17.0.amd0`) on gfx1201 as the role and plan define, full run (no carry-forward). Fleet job on the gfx1201 host, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; no lock (validation). Every GPU run under `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, cwd outside the tree, a log watchdog (600 s without output, then py-spy and SIGTERM; it never fired) and `utils/timeit.sh warp-1.17 test`; the scripts are session 5's `run.sh`/`watchdog.py`/`vram.sh`, changed only to test the installed wheel (`PYTHONPATH` unset). A trivial HIP probe (malloc, memset, fill, compare) passed on both cards before the runs and at the end; `amd-smi process` was empty on both before every run and nothing else used the GPUs.
+
+**Verdict: pass.** The release wheel built from `01543347` for gfx1201 passes the full default suite (card 0 clean at `--maxjobs 3`; card 1 at `--maxjobs 4` with one error that my own concurrent second suite caused), the tile tests in release and debug mode, and the two-GPU session, with the same test ids, skips and expected error lines as Phase 4 at `07ebc0ac`. The failures seen at `--maxjobs 4` on card 0 are device out-of-memory on these 16 GiB cards (session 5 finding 1), and each failing file passes alone.
+
+### Host and environment
+- Two AMD Radeon RX 9070 XT (gfx1201, wave32, 16 GiB); HIP 0 = `e3:00.0` (amd-smi GPU 1), HIP 1 = `c3:00.0` (amd-smi GPU 0). Banner `Warp 1.17.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17`, both devices `(16 GiB, gfx1201, mempool enabled)`, `CUDA peer access: Not supported`, `Device.arch` 120.
+- Job venv (Python 3.11.17; the image's base links carried ROCm 10.1.0): `python -m pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1201]==10.2.0" usd-core py-spy build`, then `pyglet==2.1.19`; `python -m rocm_sdk version` 10.2.0. No torch, JAX or Matplotlib, as in session 5 (same skips).
+- Fork clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.17.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.17/src` at `01543347`, git-lfs 3.4.1 from its GitHub release on PATH, `git lfs pull`, `git lfs fsck` OK, LFS `pre-push` moved aside, `protect-fork warp-1.17`; local `release-1.17` fetched for `jargon.py`.
+
+### Build and wheel
+```
+python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1201 -j 24 --no-rocm-rpath
+python -m build --wheel -C--build-option=-Plinux-x86_64
+python -m pip install --no-deps --force-reinstall dist/warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl
+```
+"Warp build succeeded", 40 `hipError_t` `nodiscard` warnings (the known set, as in session 5). Wheel `warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` (gfx1201 only, a test wheel and not a release file), sha256 `8c41ec6b3227be9dc9ab506e3034c2ae95c8b8445b8990da8b6f1752fddffc80`; METADATA `Version: 1.17.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; installed `warp/bin/warp.so` RUNPATH `[$ORIGIN]` only. Every run below imports `warp` from the installed wheel in the job venv.
+
+### Results (installed wheel, `python -m warp.tests -s autodetect ...`)
+| run | card | result |
+|---|---|---|
+| `-p "test_tile*.py" --maxjobs 4` | HIP 1 | Ran 798 in 181.0 s, **OK (skipped=13)**, 0 error lines |
+| `--warp-debug -p "test_tile*.py" --maxjobs 4` | HIP 1 | Ran 798 in 292.0 s, **OK (skipped=13)**, 0 error lines |
+| full suite `--maxjobs 4` (beside the tile runs on HIP 1) | HIP 0 | Ran 8744, process pool broken after 72/230 suites (device OOM): see below |
+| full suite `--maxjobs 4` (beside the next row) | HIP 0 | Ran 8744 in 1251.7 s, errors=2, skipped=141: `test_cuda_graph_alloc_transient_stream_cuda_0` (OOM), `test_disable_hashing_cuda_0` (race, below) |
+| full suite `--maxjobs 4` (beside the previous row) | HIP 1 | Ran 8744 in 1233.8 s, errors=1, skipped=141: `test_disable_hashing_cpu` (race, below) |
+| full suite `--maxjobs 3`, alone | HIP 0 | Ran 8744 in 844.0 s, **OK (skipped=141)** |
+
+- Tile: the 13 skips are Phase 4's (8 + 1 MathDx, the 4 cases over the 64 KiB per-block budget). `test_tile_composite_row.py`, `test_tile_low_precision_stack.py` and `test_tile_shared_memory.py` pass in both modes.
+- Full suite against session 5's `--maxjobs 4` junit at `07ebc0ac` (`full0j4.xml`, still on this host): the same 8744 test ids, none only on one side. The only differences in status are the errors explained here and `test_copy_large_stride_cpu_cpu` skipped for "Insufficient free memory" (141 skips, as session 5's HIP 1 run). The clean `--maxjobs 3` run's error lines are the 13 expected ones (7 x 906, 3 x 719, 2 x `1: invalid argument`, 1 x `2: out of memory` from `alloc_cache_alloc` in `test_oom_failure`), Phase 4's set.
+- Device OOM at `--maxjobs 4` on HIP 0 (session 5 finding 1, not a port defect). First run: 115 x `out of memory (wp_alloc_device_async)` while `test_async` ran beside other suites, failures in `test_counter_reproducibility_cuda_0`, `test_array_from_data_cuda_0` and `test_graph_fill_vecmat_cuda_0`, then a worker died and the runner marked 158 suites crashed (4480 errors). Second run: one `Graph launch error: ... out of memory (wp_cuda_graph_launch)`. `amd-smi metric -m` at 1 s: `USED_VRAM` peaked at 16289 MB (HIP 0) and 16276 MB (HIP 1) of 16304 MB at `--maxjobs 4`, and at 16294 MB even at `--maxjobs 3`, so this suite runs these cards at their memory limit and whether an allocation fails is a matter of timing. Session 5 had both cards pass at `--maxjobs 4` once each.
+- Reruns alone on the failing files (`-p <file> --maxjobs 4`, 0 error lines each): `test_module_aot.py` on HIP 0 and HIP 1 (29, OK, skipped=3, each), `test_graph.py` on HIP 0 (46, OK, skipped=7), `test_array.py` (147, OK), `test_deterministic_counter.py` (29, OK).
+- `test_disable_hashing_*` is a harness artifact of this session, not session 5's in-suite race: the test writes its AOT binaries to `warp/tests/aot/test_module_aot_cache` inside the installed package, not under `WARP_CACHE_PATH`, and my two full suites ran at once from the same installed wheel, so they deleted each other's `.hsaco`/`.o` (`FileNotFoundError: Binary file not found`). Both cases passed in the `--maxjobs 3` run and alone.
+- The plan's known intermittents did not appear in any run: no `test_copy_i2f_d2d_*` mismatch (#16355; nothing to rerun), no radix sort partial-bit-range failure.
+
+### Two-GPU session (`HIP_VISIBLE_DEVICES=0,1`, one file at a time, `--maxjobs 4`)
+| file | result | `cuda_1` |
+|---|---|---|
+| test_peer | Ran 5, OK (skipped=1) | 1 pass |
+| test_mempool | Ran 12, OK (skipped=1) | 3 pass |
+| test_multigpu | Ran 5, OK (skipped=2) | (multi-device) |
+| test_streams | Ran 56, OK (skipped=4) | 24 pass, 1 skip |
+| test_graph | Ran 78, OK (skipped=13) | 26 pass, 6 skip |
+| test_ipc | Ran 8, OK | 4 pass |
+| test_sparse | Ran 97, OK (skipped=1) | 34 pass, 1 skip |
+| test_async | Ran 3533, OK (170.7 s) | (cross-device cases) |
+| test_hip_alloc_cache | Ran 24, OK (skipped=3) | 10 pass, 1 skip |
+| test_unified_memory | Ran 54, OK (skipped=13) | 16 pass, 3 skip |
+| test_array_fill_capture | Ran 8, OK | 4 pass |
+| test_capture_mode | Ran 6, OK | 3 pass |
+| test_utils | Ran 138, OK (skipped=6) | 41 pass, 3 skip |
+| test_kernel_attributes | Ran 39, OK (skipped=2) | 17 pass, 1 skip |
+| test_devices | Ran 20, OK | 6 pass |
+
+4083 tests, 0 failures, every file and every `cuda_1` count identical to Phase 4. Error lines 14 x 906, 2 x `2: out of memory` (`test_oom_failure` per device), 1 x 900, Phase 4's set. Debug-mode two-GPU session not run (deferred `hip-debug-module-load-hang-multi-gpu`).
+
+### Comparison with Phase 3/4
+Phase 4 on this host at `07ebc0ac` (source build) and this run at `01543347` (wheel) agree test by test once memory pressure is accounted for. Between the two heads the native delta is the Windows-only end-of-capture synchronize and comments, so this was expected; the run shows the release wheel packaging gives the same result as the source build.
+
+### Gates and content
+- CUDA gate: already recorded at this head ("CUDA compile check (mi355), 01543347"), not repeated.
+- `jargon.py --port warp-1.17`: clean. Documentation: the ROCm build is in `docs/user_guide/installation.rst` (`--rocm-path`, `--hip-arch`, the CMake stop) as in 1.16. For the release round, not a gate: the `pip install` example there still names the `v1.16.1-amd0` release file.
+- Integrity: `git -C projects/warp-1.17/src status --porcelain --untracked-files=no` empty at `01543347`; no fork edit, nothing pushed to the fork.
+
+### For validators (added)
+- Run one full suite at a time per installed Warp package. `test_module_aot.py` writes into the package's own `warp/tests/aot/test_module_aot_cache`, which a fresh `WARP_CACHE_PATH` does not isolate, so two suites from one install race there.
+- On this host's 16 GiB cards, `--maxjobs 4` still reaches the memory limit (peaks 16.28-16.29 GB of 16.30 GB) and sometimes fails an allocation; `--maxjobs 3` peaked at the same level and passed. Rerun any OOM-marked failure alone before treating it as a finding.
