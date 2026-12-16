@@ -198,3 +198,8 @@
 {"kind":"phase","ts":"2026-12-16T20:50:10Z","phase":"test","seconds":11.221,"exit":0,"cmd":"agent_space/run.sh test_graph 1200 -m warp.tests -s autodetect -p test_graph.py --maxjobs 4"}
 {"kind":"session","ts":"2026-12-16T20:51:28Z","epoch":1797454288.13475,"event":"end","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-16T20:57:53Z","phase":"compile","seconds":176.123,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build_novs.sh"}
+{"kind":"phase","ts":"2026-12-16T21:11:10Z","phase":"test","seconds":21.328,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/run_src.sh s8-test_sparse 900 -m warp.tests -s autodetect -p test_sparse.py -m 2"}
+{"kind":"phase","ts":"2026-12-16T21:11:27Z","phase":"test","seconds":16.001,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/run_src.sh s8-test_apic 900 -m warp.tests -s autodetect -p test_apic.py -m 2"}
+{"kind":"phase","ts":"2026-12-16T21:11:36Z","phase":"test","seconds":9.263,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/run_src.sh s8-test_graph 900 -m warp.tests -s autodetect -p test_graph.py -m 2"}
+{"kind":"phase","ts":"2026-12-16T21:11:39Z","phase":"test","seconds":2.241,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/run_src.sh s8-test_hip_alloc_cache 900 -m warp.tests -s autodetect -p cuda/test_hip_alloc_cache.py -m 2"}
+{"kind":"phase","ts":"2026-12-16T21:12:00Z","phase":"test","seconds":5.831,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/run_src.sh s8-test_hip_alloc_cache 900 -m warp.tests -s autodetect -p test_hip_alloc_cache.py -m 2"}

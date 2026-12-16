@@ -1096,3 +1096,19 @@ Findings 1 and 2 are fork commits: one comment-only commit for 1, and one code c
 3. If anything fails: the code commit stays unpushed; record the failure and leave the stage at `porting`.
 
 Stage stays `porting`; lock released (`port-lock warp-1.17 --release`) for the pause.
+
+### Resumed: GPU tests, push, head (2026-12-16, 15:10-15:12)
+The coordinator reported the GPU free (spconv finished). Lock retaken with `set-state warp-1.17 windows-gfx1151 porting`. `foreign.sh` showed only `fleet.py wait` processes (remote-job watchers, no GPU use). From the source build at `01543347` (`run_src.sh`: `python -m warp.tests -s autodetect -p <file> -m 2`, timeout 900, fresh `WARP_CACHE_PATH`, cwd outside the tree, `ulimit -c 0`, under `utils/timeit.sh warp-1.17 test`):
+
+| file | result |
+|---|---|
+| test_sparse.py | **Ran 62, OK**, 21 s; `test_bsr_compress_trailing_capacity_capturability_cuda_0` ok (the test that hung without the sync) |
+| test_apic.py | Ran 134, OK (skipped=7), 15 s |
+| test_graph.py | Ran 46, OK (skipped=7), 8 s |
+| test_hip_alloc_cache.py | Ran 13, OK (skipped=3), 5 s; `test_sort_side_alloc_during_unregistered_capture_cuda_0` ok |
+
+0 `Warp CUDA error` lines, Display 4101 count 0 before and after each file. (A first attempt ran nothing: `timeit.sh` found no MOAT Python without `env.sh`, and `-p cuda/test_hip_alloc_cache.py` matches no suite, "Ran 0"; both are invocation mistakes, re-run as above.)
+
+`pr-state`: none. Pushed `release/1.17.0.amd0` `17dcc9e6..01543347` (plain push), `advance-head warp-1.17 015433477f221ca798ea0d8608a981a6c0f31249`. Integrity: `git status --porcelain --untracked-files=no` empty.
+
+**Stage `ported`, lock released.** Next: the coordinator's nvcc check at `01543347` (files above), then the reviewer for the delta `17dcc9e6..01543347` and the edited lessons, then the gate validations at the new head (Linux first, this laptop last).
