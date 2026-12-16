@@ -6,12 +6,53 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "unclaimed",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-16T23:53:36Z",
+  "updated_at": "2026-12-16T23:57:34Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-16T23:57:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "Beerware",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Beerware",
+      "evidence": "https://github.com/sokrypton/colabfold-cuda/blob/1ca029dba6dbe4502531eeda8c0c8f866e385113/LICENSE",
+      "at": "2026-12-16T23:54:27Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "No public AMD port; internal AMD cf-af2 port (gfx1151 + MI355X, 7 gate cases) to coordinate with",
+    "viable": true,
+    "summary": "Standalone C++/CUDA AF2/AF3/ESMFold2/BioEmu2/RFD4 folding (~170k lines, Beerware tier 1); fork it and submodule colabfold-cpp (device code in 3 headers); internal AMD cf-af2 port to build on; scope ruling needed; daily upstream churn",
+    "at": "2026-12-16T23:57:34Z"
+  }
 }
