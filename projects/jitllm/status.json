@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-15T19:48:16Z",
+  "updated_at": "2026-12-16T16:22:01Z",
   "head_sha": "5cde4a9300b6ed6196783142aaf4da85829b5578",
   "depends_on": [
     "TornadoVM"
@@ -91,5 +91,7 @@
     "since": "2026-12-15T19:01:32Z",
     "at": "2026-12-15T19:48:16Z"
   },
-  "reviewed_sha": "5cde4a9300b6ed6196783142aaf4da85829b5578"
+  "reviewed_sha": "5cde4a9300b6ed6196783142aaf4da85829b5578",
+  "on_hold": true,
+  "on_hold_reason": "Upstream merged its own HIP backend (beehive-lab/jitllm #290, #312-#320, #328, #362; release 3.2.0). Rescope round first: merge upstream tip, adopt -Djitllm.hip.capabilities, keep only CDNA/RDNA3 defaults and FP16 cache. Ruled by jeffdaily 2026-12-16 (option a)."
 }
