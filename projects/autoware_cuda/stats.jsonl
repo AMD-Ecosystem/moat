@@ -371,3 +371,7 @@
 {"kind":"phase","ts":"2026-12-16T14:51:49Z","phase":"test","seconds":402.346,"exit":0,"cmd":"bash ../w/acu_test.sh ../w/ws-val"}
 {"kind":"phase","ts":"2026-12-16T14:57:30Z","phase":"test","seconds":340.721,"exit":0,"cmd":"bash ../w/acu_test.sh ../w/ws-default"}
 {"kind":"phase","ts":"2026-12-16T15:00:49Z","phase":"test","seconds":183.095,"exit":0,"cmd":"bash ../w/mc/run.sh ws-val fp32 10"}
+{"kind":"phase","ts":"2026-12-16T15:16:52Z","phase":"compile","seconds":0.003,"exit":127,"cmd":"bash scripts/cuda_ws.sh 18726d6"}
+{"kind":"phase","ts":"2026-12-16T15:16:52Z","phase":"compile","seconds":0.001,"exit":127,"cmd":"bash scripts/cuda_ws.sh 78e40fa"}
+{"kind":"phase","ts":"2026-12-16T15:17:14Z","phase":"compile","seconds":18.084,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261216-090834-cudacheck-autoware-cuda-18726d6-prompt/w/scripts/cuda_ws.sh 18726d6"}
+{"kind":"phase","ts":"2026-12-16T15:17:32Z","phase":"compile","seconds":18.075,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261216-090834-cudacheck-autoware-cuda-18726d6-prompt/w/scripts/cuda_ws.sh 78e40fa"}
