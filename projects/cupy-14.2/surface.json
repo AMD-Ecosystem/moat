@@ -448,6 +448,10 @@
     {
       "id": "validation:cuda-windows-no-regression (v14.2.0 vs head)",
       "evidence": "windows-gfx1151, 2026-12-15: pip wheel with nvcc 12.8 (conda-forge toolkit) + MSVC 14.44, CUPY_NVCC_GENERATE_CODE sm_90, cp313, of dc1552a32 (tag) and 8783b15e1 (head): both rc=0, 127 normalized compile and link lines identical, 1663 warning lines each, same module summary; see notes.md Validation 2026-12-15 (windows-gfx1151)"
+    },
+    {
+      "id": "test:windows Ruling-3 stages ii-iv",
+      "evidence": "windows-gfx1151, 2026-12-15/16: cp312 release wheel, all 301 test files run; 95k passed, 396 failed, 396 classified (203 identical on Linux, 9 Windows-specific toolchain/runtime, 181 NumPy 2.0.2 Windows int32 quirk (pass under 2.5.4), 2 cap, 1 collection error); 0 port faults; see notes.md"
     }
   ],
   "scoped_out": [
@@ -468,11 +472,6 @@
       "reason": "upstream's cupy sdist already serves source builds; the ruling is wheels"
     }
   ],
-  "owed": [
-    {
-      "id": "test:windows Ruling-3 stages ii-iv",
-      "reason": "partial 2026-12-15 on the release wheel (cp312): 284 of 301 files run, 214 failures all classified, 0 regressions; 17 compile-bound files (fusion_tests, ndarray_*, math_tests/test_arithmetic, ndimage filters/morphology/interpolation, signaltools, ...) not run for time; see notes.md"
-    }
-  ],
+  "owed": [],
   "removed_from_floor": []
 }

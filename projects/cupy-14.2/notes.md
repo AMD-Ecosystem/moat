@@ -1610,3 +1610,26 @@ Still owed on windows-gfx1151: the 17 files above (about 6 h of the dev line's c
 ## Ruling 2026-12-15: Windows wheels' long-description example
 
 The five Windows wheels built at 8783b15e1 carry the shared ROCm long description, whose example install line names `rocm[device-gfx942]`; ROCm 10.2 has no Windows gfx942 device package. jeff ruled (2026-12-15) to ship the five wheels as built. The release notes' Windows install line names `rocm[device-gfx1151]` with the same "replace with your GPU" wording, and the release-tools patch gives the Windows config its own example target at the next rebuild (a new ROCm or a patch release).
+
+### Validation 2026-12-16 (windows-gfx1151, validator): the remaining 17 files, final totals
+
+The coordinator's driver run finished the 17 files left above; the laptop slept on and off and lost Wi-Fi during it. Two files were killed by the driver's wall clock (`ndimage_tests/test_interpolation.py` at 7219 s and `test_filters.py` at 62453 s of wall time, no junit written, logs kept in `D:/Develop/cupy-wintest/val-killed`). No log carries a 719, device-lost, hipErrorLaunchFailure or hipErrorLost message. Each of the two was rerun once with the same harness (`drive.py`, same environment, 2 GiB cap, one process, `ulimit -c 0`): `test_interpolation.py` 4624 passed, 392 skipped, 3 deselected, 68 xfailed (1245 s) and `test_filters.py` 7979 passed, 1032 skipped, 18 xfailed (2459 s), both rc=0. No other file was killed or timed out.
+
+All 301 files have a record. Final totals over the cp312 release wheel (NumPy 2.0.2), one record per id:
+
+| stage | files | passed | failed | skipped |
+|---|---|---|---|---|
+| ii | 229 | 48144 | 253 | 7760 |
+| iii | 70 | 42176 | 143 | 3077 |
+| iv (texture) | 2 | 4624 | 0 | 461 |
+| install, import, example (reruns with the harness fixed) | 3 dirs | 12 | 0 | 5 |
+| **total** | | **94956** | **396** | **11303** (106655 ids) |
+
+The 396 failures, compared per id with the dev line's Windows record (`a6e01258f`) and with the Linux records at this head:
+- 203 identical on Linux: the 202 listed above plus `TestArrayElementwiseOp::test_pow_python_scalar_fastpath[3|3.0]` (2, run in this batch) minus the collection error counted below.
+- 1 `TestCubHistogram` collection error, as on Linux.
+- 9 Windows-specific, root-caused above (7 double `nan("")` header defect, managed-memory madvise on the APU runtime, `test_get_limit` from the memory cap).
+- 183 not in the dev line's failure list, all environment: 181 are the NumPy 2.0.2 Windows quirk (`numpy.power/floor_divide/fmod/remainder` with Python-int operands return `int32` where CuPy returns `int64`; `TestArithmeticBinary`/`Binary2`/`Binary3` 178 in `math_tests/test_arithmetic.py`, `test_pow_python_scalar_fastpath[2]` and `test_pow_python_scalar_negative_one` in `test_ndarray_elementwise_op.py`, and the `power` poly1d case). Proof: a second venv, identical but `numpy==2.5.4` (`D:/Develop/cupy-wintest/venv312n`), ran the arithmetic file filtered to the four affected functions (5053 passed, 0 failed) and `test_ndarray_elementwise_op.py` plus `test_polynomial.py` (707 passed, 56 skipped, 42 xfailed, 2 failed: only `test_pow_python_scalar_fastpath[3|3.0]`, the two Linux-identical failures). Junit in `val3/`. The other 2 are `test_asnumpy_blocking[True|False]` (4 GiB allocation against the 2 GiB cap).
+- Failures from the dev line that now pass: `test_rfft_input_alignment`, `TestChirp` complex, `test_ufunc_dispatch[wofz]`, and the `TestHilbert2` round-off case.
+
+No Windows-only port fault remains: every failure is identical on Linux, a documented toolchain or runtime defect, an environment quirk shown to vanish with NumPy 2.5.4, or the laptop-safety cap. No hang, TDR or bugcheck. Verdict for windows-gfx1151 (wave32, Windows): **pass** at `8783b15e1` on the release wheel (cp312), CUDA Windows no-regression passed above.
