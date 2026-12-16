@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-12-10T00:31:26Z",
-  "updated_at": "2026-12-16T21:29:26Z",
+  "updated_at": "2026-12-16T22:26:08Z",
   "head_sha": "015433477f221ca798ea0d8608a981a6c0f31249",
   "depends_on": [
     "warp-1.16"
@@ -83,6 +83,29 @@
         "first_session_at": null,
         "last_session_at": null
       }
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "015433477f221ca798ea0d8608a981a6c0f31249",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-16T22:26:08Z",
+      "updated_at": "2026-12-16T22:26:08Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed"
     }
   },
   "delivery": {

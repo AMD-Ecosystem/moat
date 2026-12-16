@@ -207,3 +207,11 @@
 {"kind":"phase","ts":"2026-12-16T21:17:08Z","phase":"compile","seconds":41.568,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261216-151256-warp117-nvcc7-prompt/moat/agent_space/warp117 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
 {"kind":"session","ts":"2026-12-16T21:25:19Z","epoch":1797456319.517334,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-16T21:29:29Z","epoch":1797456569.354193,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-16T21:33:09Z","epoch":1797456789.06478,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-16T21:35:48Z","phase":"compile","seconds":77.95,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-16T21:40:19Z","phase":"test","seconds":235.877,"exit":0,"cmd":"agent_space/run.sh tile_rel 2400 2 -m warp.tests -s autodetect -p test_tile*.py --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261216-153118-warp117-val-prompt/moat/agent_space/runs/tile_rel.xml"}
+{"kind":"phase","ts":"2026-12-16T21:42:35Z","phase":"test","seconds":371.101,"exit":0,"cmd":"agent_space/run.sh tile_dbg 2400 3 -m warp.tests -s autodetect --warp-debug -p test_tile*.py --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261216-153118-warp117-val-prompt/moat/agent_space/runs/tile_dbg.xml"}
+{"kind":"phase","ts":"2026-12-16T22:13:25Z","phase":"test","seconds":1840.55,"exit":0,"cmd":"agent_space/run.sh full2 4200 2,3 -X faulthandler -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261216-153118-warp117-val-prompt/moat/agent_space/runs/full2.xml"}
+{"kind":"phase","ts":"2026-12-16T22:23:04Z","phase":"test","seconds":559.497,"exit":0,"cmd":"bash agent_space/twogpu.sh"}
+{"kind":"phase","ts":"2026-12-16T22:25:16Z","phase":"test","seconds":119.248,"exit":0,"cmd":"agent_space/run.sh p2p_forced 1800 2,3 /var/lib/jenkins/fleet/jobs/rx7900-20261216-153118-warp117-val-prompt/moat/agent_space/p2p_forced.py warp.tests.cuda.test_multigpu warp.tests.cuda.test_streams warp.tests.cuda.test_unified_memory warp.tests.test_graph warp.tests.cuda.test_async"}
+{"kind":"session","ts":"2026-12-16T22:26:16Z","epoch":1797459976.110861,"event":"end","platform":"linux-gfx1100"}

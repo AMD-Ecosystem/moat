@@ -1176,3 +1176,56 @@ Neither route is needed for this release. If a later round touches this block, t
 
 ### Next
 Gate validations at `01543347`: Linux wave64 and wave32 first, the Windows laptop last. The Linux evidence from `17dcc9e6` describes the same compiled code, so carry-forward (`source-class`, arch-independent delta) is open to the validators to judge.
+
+## Validation 2026-12-16 (linux-gfx1100, validator), 01543347
+
+Requested by jeff Daily: gate validation of `01543347` (review passed at that head) on wave32. Fleet job `rx7900-20261216-153118-warp117-val-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=2,3` kept: two AMD Radeon Pro W7800 48GB (gfx1100, wave32, 45 GiB usable, 64 KiB shared memory per block), HIP index 0 = PCI `23:00.0`, 1 = `26:00.0` (amd-smi numbers these GPU 0 and 1, so amd-smi's indices do not follow `HIP_VISIBLE_DEVICES`); banner `CUDA peer access: Supported fully (all-directional)`. `amd-smi process` was empty on every card before the first run and at the end. No lock (validation), no fork edit, no GitHub write. Every GPU run under `ulimit -c 0`, `timeout -k 60` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <timeout> <devices> <python args>`, under `utils/timeit.sh warp-1.17 test`), cwd outside the tree. 48 GiB cards, so `--maxjobs 8` as in the `4c51188a` gfx1100 check (the `--maxjobs 4` rule is for gfx1201's 16 GiB cards).
+
+**Verdict: pass.** The release-built wheel from `01543347` passes the full default suite on both cards, the tile tests in release and debug mode, and the two-GPU session, with 0 failures and no rerun needed. The counts and error lines match the `4c51188a` gfx1100 check and gfx1201's Phase 4 at `07ebc0ac`. Neither known intermittent appeared: no #16355 `test_copy_i2f_d2d_*` or pool-off async copy mismatch, and no radix-sort bit-range failure. The CUDA gate at this head is already recorded ("CUDA compile check (mi355), 01543347"), so it was not repeated.
+
+### Environment and build
+- Job venv `$FLEET_VENV` (Python 3.11.17): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1100]==10.2.0" usd-core py-spy`; `python -m rocm_sdk version` 10.2.0. numpy 1.26.4, usd-core 26.11.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.17.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.17/src`, detached at `015433477f221ca798ea0d8608a981a6c0f31249`, `git lfs pull`, LFS `pre-push` moved to `.git/hooks/pre-push.lfs-original`, `protect-fork warp-1.17`.
+- Build (`utils/timeit.sh warp-1.17 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 16 --no-rocm-rpath` -> "Warp build succeeded"; 40 warnings, all the known `hipError_t` `nodiscard` set (20 `warp.cu`, 16 `apic.cu`, 4 `cuBQL/builder/cuda.h`), nothing else.
+- Wheel: `python -m build --wheel -C--build-option=-Plinux-x86_64` -> `warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl` (gfx1100 only, a validation wheel, not the release file), sha256 `31b964ce0f96981d9165b19aad595354e95a872ad118e40d84b0676f07bb874f`; METADATA `Version: 1.17.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; installed with `pip install --no-deps --force-reinstall`; every run below imports it from site-packages. `readelf -d warp/bin/warp.so`: RUNPATH `$ORIGIN` only. Banner `Warp 1.17.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / `"cuda:0"`, `"cuda:1"` : `"AMD Radeon Pro W7800 48GB" (45 GiB, gfx1100, mempool enabled)`.
+- Integrity: `git -C projects/warp-1.17/src status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### Results (head `01543347`, installed wheel, `python -m warp.tests -s autodetect ...`)
+| run | devices | result |
+|---|---|---|
+| `-p "test_tile*.py" --maxjobs 8` | HIP 2 | Ran 798 tests in 235.1 s, **OK (skipped=13)**, 0 error lines |
+| `--warp-debug -p "test_tile*.py" --maxjobs 8` | HIP 3 | Ran 798 tests in 370.4 s, **OK (skipped=13)**, 0 error lines |
+| full default suite, `--maxjobs 8` (cache on, the default) | HIP 2,3 | **Ran 12814 tests in 1836.7 s, OK (skipped=185)**, 0 failures, 27 error lines |
+| two-GPU session, 15 files, one per process, `--maxjobs 8` | HIP 2,3 | 4083 tests, 0 failures (table below) |
+| p2p-gated tests with `check_p2p` forced (extra evidence) | HIP 2,3 | Ran 6510 tests in 118.3 s, OK (skipped=2810) |
+
+- Tile skips (both modes): 8 + 1 MathDx and the 4 cases of the 64 KiB budget (66688 x2, 66816, 67584 bytes needed), the same 13 as at `4c51188a` here and on gfx1201. `test_tile_composite_row.py`, `test_tile_low_precision_stack.py`, `test_tile_shared_memory.py` and `test_tile_matmul_strides.py` pass in both modes. WMMA: `llvm-objdump -d --mcpu=gfx1100` on the release run's cached code objects shows 16 `v_wmma` instructions in each of two `test_tile_matmul_strides` modules (`_2e88d2e`, `_2ef67ca`), so the strided-matmul tests reach the gfx11 matrix-core path; `tile_matmul_strided_view_fp16_kernel` has none.
+- Full suite: 2644 `cpu`, 3013 `cuda_0` and 2880 `cuda_1` cases. Error lines, all from tests that expect them and passed: 14 x 906 (capture dependency), 6 x 719 and 4 x `1: invalid argument` (expected-failure launch tests), 2 x `2: out of memory` (`test_oom_failure` per device), 1 x 900 (`test_synchronize_during_capture_cuda_1`). That is the one-GPU set of 13 per device, plus the 900 that gfx1201's two-GPU session also showed. Skips by reason (junit): 42 + 10 + 4 + 4 + 2 + 2 conditional graph nodes and pause/resume; 27 "No suitable devices"; 16 + 2 MathDx; 13 "Peer-to-Peer transfers not supported" (below); 10 JAX too old; 8 shared-memory budget (the 4 tile cases per device); 5 Matplotlib; 4 "cannot access CPU memory"; 3 HIP multi-device graph instantiation; 3 warp-clang ASan; 2 each for the opt-in cache OOM fill, cluster dims, HIP mempool access revocation, stream priority, torch missing, memory-measurement flakiness, two-arch NVRTC and the CPU-only copy/fill cases; and 1 each for Windows-only, CPU-build-only, rmm, NVRTC, the torch allocator and the AOT sm90 cluster case. None is a failure, and none is new against the earlier checks once the second device is counted. `test_bvh_query_runtime_kind_*`, `test_mesh_query_runtime_kind_*`, `test_array_runtime_zero_step_*`, `test_fabricarray_struct_tile_{sort,reduce}_*`, the radix-sort bit-range cases and the `test_copy_i2f_d2d_*` cases pass on both devices.
+- Comparison with the earlier phases: Phase 3 here (`4c51188a`, one W7800) ran 8744 tests, OK (skipped=139), with 13 error lines; Phase 4 on gfx1201 (`07ebc0ac`) ran 8744 per card, OK. Two cards add 4070 `cuda_1` cases, and every one-GPU gate in the 139 (`Requires at least two CUDA devices`, `Multi-GPU not available` and the like) now runs. Tile counts are identical (798, skipped=13, both modes).
+
+### Two-GPU session (`agent_space/twogpu.sh`)
+| file | result | `cuda_1` ok | error lines |
+|---|---|---|---|
+| test_peer | Ran 5, OK (skipped=1) | 1 | 0 |
+| test_mempool | Ran 12, OK (skipped=2) | 3 | 0 |
+| test_multigpu | Ran 5, OK (skipped=2) | (multi-device) | 0 |
+| test_streams | Ran 56, OK (skipped=4) | 24 | 15 (14 x 906, 1 x 900) |
+| test_graph | Ran 78, OK (skipped=13) | 26 | 0 |
+| test_ipc | Ran 8, OK | 4 | 0 |
+| test_sparse | Ran 97, OK (skipped=1) | 34 | 0 |
+| test_async | Ran 3533, OK (472.8 s) | (cross-device) | 0 |
+| test_hip_alloc_cache | Ran 24, OK (skipped=2) | 10 | 2 (OOM test) |
+| test_unified_memory | Ran 54, OK (skipped=12) | 16 | 0 |
+| test_array_fill_capture | Ran 8, OK | 4 | 0 |
+| test_capture_mode | Ran 6, OK | 3 | 0 |
+| test_utils | Ran 138, OK (skipped=6) | 41 | 0 |
+| test_kernel_attributes | Ran 39, OK (skipped=2) | 17 | 0 |
+| test_devices | Ran 20, OK | 6 | 0 |
+
+The same 4083 tests as gfx1201's two-GPU session, with the same `cuda_1` counts in every file. Skip counts differ by one in three files: test_mempool 2 (gfx1201 1), test_unified_memory 12 (13) and test_hip_alloc_cache 2 (3). This pair has peer and mempool access and gfx1201's has none, which flips capability gates both ways; the individual reasons were not compared. Not run: the debug-mode two-GPU session (deferred `hip-debug-module-load-hang-multi-gpu`).
+
+### Peer-to-peer tests and the IOMMU gate
+This host exposes IOMMU entries (`/sys/class/iommu/ivhd0..3`), so upstream's `check_p2p()` returns False and the 13 p2p-gated tests skip in the suite. That is upstream's intended behavior on an IOMMU host, not a port gate; the plan's override is for hosts with no IOMMU sysfs entries. As extra evidence only, `agent_space/p2p_forced.py` (`warp._src.utils.check_p2p = lambda: True` before the test modules import it) ran `test_multigpu`, `test_streams`, `test_unified_memory`, `test_graph` and `test_async` on both cards: Ran 6510, OK (skipped=2810), 15 error lines (`test_streams`' expected set). Of the 13: `test_multigpu_pingpong`, `test_multigpu_pingpong_streams`, `test_unified_memory_managed_array_cross_device_graph_capture_cuda_{0,1}` and `test_graph_launch_array_access_mode_checked_peer_access_cuda_capture` run and pass. The other 8 skip on HIP capability gates carried from earlier lines: the mempool access revocation gate (`hipMemPoolSetAccess` with `hipMemAccessFlagsProtNone`), which also covers the 2790 generated `test_async` mempool-access cases; the multi-device graph instantiation gate; and the mempool pointer-classification gate.
+
+### Content gates
+`jargon.py --port warp-1.17`: clean. Documentation: the ROCm build and install are in `docs/user_guide/installation.rst`, beside the CUDA build. One observation for Phase 6, not a gate: its install example still names the `v1.16.1-amd0` wheel URL. Integrity clean. No GitHub Actions change.
