@@ -2149,3 +2149,190 @@ Items 1-7 stand, and item 8 stays as Jeff rules it (Review 2026-12-10 round 9, q
 ## Records 2026-12-16: round 11 reopened for Jeff's ruling (rescope onto upstream's HIP backend)
 
 Jeff Daily ruled Review 2026-12-15 round 10 question 1 on 2026-12-16 (option a): upstream beehive-lab/jitllm merged its own HIP backend (#290, #312-#320, #328, #362) and released 3.2.0, so merge upstream's tip into `moat-port` (never rebase), take upstream's design wherever the two do the same thing, and cut the port down to what upstream lacks and our evidence supports. The project was at `review-passed` at 5cde4a93 and on hold (Jeff's, kept on through this round). It was moved `reviewing -> changes-requested` as a records step only, with no review held, so porter round 11 can take the lock.
+## Porter round 11 (rescope onto upstream's HIP backend) (2026-12-16, linux-gfx942, MI300X)
+
+Requested by Jeff Daily (ruling of 2026-12-16, option a): merge upstream's tip into `moat-port` (never rebase), take upstream's design where its HIP backend and the port do the same thing, and keep only what upstream lacks and this GPU's evidence supports. Fork `moat-port` 5cde4a93 -> **de04cd4a** (one merge, four commits). `pr-state` was `none`. Stage `review-passed -> reviewing -> changes-requested` (records only, see Records 2026-12-16), then `changes-requested -> porting` took the lock. The hold stays on.
+
+### Toolchain
+
+- One `cp -a` of the review10 job's `tc/` (JDK Temurin 21.0.13.1+2, private Maven repository, TornadoVM source). Scripts and the OpenCL shim links repointed to this job.
+- **TornadoVM moved to v8.3.0** (`8f699416`), because upstream 3.2.0 pins `tornadovm.release.version` 8.3.0: `git checkout v8.3.0` in the copied source, then `make clean && TORNADO_CK_GPU_TARGETS=gfx942 make jdk21 BACKEND=opencl,hip`. Dist `tornadovm-8.3.0-hip-opencl`.
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`), `rocm-sdk init`; `hipconfig --version` 7.17.26434.
+- Fixtures: the round-1 job's full `models/` tree hard-linked (`cp -al`, the files round 1 fetched, not re-hashed here), gpt-oss-20b-MXFP4 from the review10 copy, and `Qwen3-4B-Q8_0.gguf` fetched from `unsloth/Qwen3-4B-GGUF` (sha256 `eed55523...`) for upstream's throughput table. `JITLLM_TEST_MODELS` points at that tree, so more fixture-gated classes run than in rounds 8-10.
+- `tornado --devices`: 0:0 OpenCL gfx942, 1:0 HIP AMD Instinct MI300X, 192 GB, 304 compute units (whole GPU). `HIP_VISIBLE_DEVICES=3` (the dispatcher's), `ulimit -c 0`, `timeout` around every GPU run.
+- **A toolchain slip, corrected and rerun.** The copied TornadoVM `setvars.sh` still set `JAVA_HOME` to the review10 job's JDK, and `env.sh` sources it, so the TornadoVM 8.3.0 build and every run before the fix used that job's JDK in place (read-only; `diff -rq` of the two `jdk/` trees is empty, the same Temurin 21.0.13.1+2). `setvars.sh` was repointed to this job's copy, TornadoVM rebuilt, the worktrees rebuilt, and every GPU figure below rerun with it (logs `logs/`; the first session's logs are kept in `logs/old-jdk-in-place/` and agree, apart from the pp512 spread noted below). Only the CPU-side `clean install` runs at 0a2fee82 and f00d275f quoted in their Test Plans predate the fix.
+
+### The merge (0a2fee82)
+
+- Upstream `main` **69bdf068** (2026-12-15, "perf: record run #1170 @ f98e9b30"; f98e9b30 is the `jitllm-v3.2.0` tag), 221 commits (58 merges) past 21345d82, 353 files +45921/-2453. Still the tip at the end of this round (`ls-remote`). `moatlib.py mirror-branch jitllm`: fork `main` 21345d82 -> 69bdf068 (fast-forward).
+- `git merge --no-ff --no-commit upstream/main`: **17 conflicts** (README.md, CudaGraphDefault, Fp16KeyValueSupport, NativeLibrarySupport, NativePrefillSupport, PlanDiagnostics, TornadoDevices, eight plan providers, CudaGraphDefaultTest, Fp16KeyValueSupportTest), as Review 2026-12-15 predicted. Resolution: the whole tree set to upstream's (`git checkout upstream/main -- .`, `git rm` of the port-only `GptOssCpuGpuAgreementAccelTest.java`), then the kept hunks re-applied with `git apply -3` from `git diff 21345d82 5cde4a93` for the three kernel files, the Qwen3.5 reference kernel and pom.xml, and the pom's two 8.2-floor hunks (e83e1b93) taken back out. So `git diff upstream/main 0a2fee82` is exactly what the branch kept: 5 files +101/-19 (pom.xml, Gemma4AttentionKernels, Qwen35BatchKernels, TransformerComputeKernels, Qwen35ReferenceKernels).
+- The merge body lists what came in, what was taken from upstream, what was dropped and what was kept. Its "Kept" list includes the logits-norm guard that f00d275f then removes (squash item 11).
+
+Compare links:
+- What the merge brought in: https://github.com/AMD-Ecosystem/jitllm/compare/5cde4a93...0a2fee82
+- The branch's whole delta on upstream's tip after the merge: https://github.com/AMD-Ecosystem/jitllm/compare/69bdf068...0a2fee82
+- This round's commits on top: https://github.com/AMD-Ecosystem/jitllm/compare/0a2fee82...de04cd4a
+- The whole port against upstream's tip: https://github.com/AMD-Ecosystem/jitllm/compare/69bdf068...de04cd4a (12 files +213/-75: the merge's 5 minus TransformerComputeKernels, plus TornadoDevices, CudaGraphDefault, Fp16KeyValueSupport, StartupSummary, the two tests, README.md and kv-cache-support.md)
+### Each port commit before the merge: upstream's, kept or dropped
+
+"Upstream's" means upstream 3.2.0 does the same thing its own way and the merge takes theirs; "dropped" means the change is not carried, with the reason; "kept" means it is on the branch now (`git diff upstream/main de04cd4a`).
+
+| commit | what it did | now | reason |
+|---|---|---|---|
+| fadbe716 | `BackendId.HIP`; HIP grants in `capabilitiesOf` (shuffle-reduced FP16 GEMV, packed integer dot, single-pass RMS on every HIP device; MMA by gfx name read by reflection) | upstream's | upstream's `BackendId.HIP` (#312) and `-Djitllm.hip.capabilities` plus per-architecture defaults read from `Device version : HIP X.Y` (#290, #362). The CDNA default is re-added in that mechanism (below) |
+| 1bb3e75a | backend gate `warpShuffleBackend` (CUDA or HIP) on the FP16 cache, LFM2 warp kernels, Qwen3.5 split-KV decode, DeepSeek2, int8 prepacking | FP16 cache: upstream's; the rest dropped | upstream admits the FP16 cache on HIP through `-Djitllm.hip.fp16KeyValue` and the device default (#319, #362). The other gates opened CUDA-only families to every HIP device by backend name; upstream keeps them CUDA-only and selects HIP kernels by capability, and none of these families has MI300X evidence at upstream's tip |
+| f4f9d02f | native-library prefill on hipBLAS and MIOpen for every family | upstream's (hipBLAS); MIOpen and the per-family weight sets dropped | upstream runs the native projections on hipBLAS for Qwen3 and keeps attention on the JIT kernels (#313). Extending the native path to other families and to MIOpen is a separate feature, not part of this rescope |
+| 4061dab3 | HIP graphs opt-in, accel tests on HIP (`-Dtornado.hip.priority=50`), README/development/models docs, launcher help, `tornadovm-dev.sh --backend hip` | graphs and docs: upstream's; the test priority kept; the rest dropped | upstream's `CudaGraphDefault.enabledOnHip` (#319, #362), README HIP section (#328, #362) and launchers (#284). The test-JVM priority is what makes a two-backend (OpenCL and HIP) SDK run the accel tests on HIP; upstream's argLine sets CUDA and OpenCL only. `tornadovm-dev.sh` HIP detection dropped: a convenience upstream did not ask for |
+| ac8de299 | startup summary reports HIP graph capture | upstream's | #362 "`-v` fix" |
+| 8171305b | HIP native libraries opt-in, Q4_0 unpacked on HIP | dropped | later reversed by cab1b1d4/9e01d325; the subject is upstream's now |
+| 4229b86d | drop an unreachable install notice | dropped | the code it edited is upstream's now |
+| a5be95ed | withhold four HIP paths | dropped | reversed in ca621553; net zero |
+| 5b83eb1a | Qwen3.5 cache FP32 on HIP; two Qwen3.5 parity gates opened to HIP | dropped | the withholding was reversed in ca621553; the test gates used `warpShuffleBackend` (dropped with 1bb3e75a) |
+| 88b4c09a | gpt-oss on HIP | upstream's | #318 |
+| 6ef3fcbd | tensor-core prefill attention stages no key past the last active row (Qwen3.5 T/T32, Gemma 4, the Qwen3.5 reference kernel) | kept | shared kernels upstream's HIP path selects with `tensor-core-mma` and the FP16 cache, both default on CDNA3 at the head; upstream's #319 lists "with tensor-core-mma granted, Qwen35SyntheticBatchPrefillParityAccelTest produces a NaN at width 16" as a known issue. Upstream's 2adcac31 since forces that test onto the FP32 cache, so it no longer reaches the kernel; a scratch copy without that line reproduces the NaN without the fix and not with it (below) |
+| 2ebcc5b3 | logits norm apply returns past the hidden width | dropped (kept by the merge, removed by f00d275f) | the overrun is still possible at upstream's tip (`LogitsQ8_0Layer` launches `config.dim()` = 2880 lanes in groups of `logitsRmsLocalSize()`), but gpt-oss on HIP with the head's defaults runs without a device fault (below), so it is not a fix for a failing HIP path on this GPU. Shared code CUDA runs too; deferred as `jitllm-logits-norm-overrun` |
+| 338a154e | accept a hyphen in GGUF metadata keys | upstream's | upstream's GGUF reader accepts `-` (its own comment: "llama.cpp's architecture prefixes may also hold a `-` (glm5-next, gpt-oss)"); only our comment line remained, dropped |
+| b3eb6754, d3bbcb5e | `GptOssCpuGpuAgreementAccelTest`, `GoldenCapture` prompt overload | dropped | the evidence for our gpt-oss enablement; gpt-oss on HIP is upstream's (#318) |
+| cab1b1d4 | native libraries on by default on HIP | upstream's | upstream's `NativeLibrarySupport` HIP branch (#313) |
+| ca621553 | drop the cache and native-library withholdings | dropped | net effect folded into the above |
+| 7db2f2ea | three CUDA-only test gates opened to HIP; dp4a comment | dropped | the gates used `warpShuffleBackend`; the comment sat in our `capabilitiesOf` |
+| 5e6f97b6 | Qwen3.5 warp-path comments name HIP | dropped | comment-only, on gates upstream keeps as written |
+| ab88cbc5, 283ff83f, ecf8bcbb, d82fef6c, ec941bf8, 5b3353bd, 5cde4a93 | HIP rows of `kv-cache-support.md` | dropped, replaced | they described the old all-HIP design; a new MI300X row measured this round replaces them, keeping the H100 figures and their label as before |
+| 606cf501 | docs note on CUDA's packed Gemma 4 Q4_0 | dropped | rested on our HIP prepacking text |
+| 9e01d325 | Gemma 4 Q4_0 prepacked on HIP | dropped | `WeightPrepacking` on HIP needs `INT8_TENSOR_CORE_MMA`, which upstream grants no AMD GPU ("the int8 tensor-core family is not verified on AMD", its test) |
+| 3d697308 | HIP build and test commands in README and development.md | dropped | upstream's README documents the HIP SDK build (`--hip --tornadovm-sdk`) |
+| ee9dbec7 | startup summary names hipBLAS and MIOpen | kept, trimmed to hipBLAS (C3 below) | upstream's `-v` prints `Native libraries : cuBLAS` on HIP, where hipBLAS runs (seen on 4 of the 6 bench models here). MIOpen is gone with f4f9d02f, and upstream never runs the cuDNN path on HIP (`Probe.CUDNN = !HIP && ...`), so only the BLAS name is mapped |
+| 907d063a, 629c86f9 | SDK jars on the accel tests' class path, and its comment | kept | reproduced at upstream 69bdf068: `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dtest=Qwen35KernelAccelTest` stops at `NoClassDefFoundError: uk/ac/manchester/tornado/api/WorkerGrid`, 0 tests run; upstream's #362 reports nine classes not loading the same way |
+| e83e1b93 | SDK floor stated as 8.2 | dropped | upstream now pins TornadoVM 8.3.0; the floor text is theirs to keep, unrelated to HIP |
+| 08b1d1e7 | comment: HIP runs the warp-per-row Q5_K decode | dropped | rested on `warpShuffleBackend` |
+
+### The commits on top of the merge
+
+- **f00d275f** `Drop the logits norm bound from this branch` (43 characters, shared code, no prefix): removes 2ebcc5b3's guard again, for the reason in the table above.
+- **10af8d53** `[ROCm] Turn on the HIP defaults on CDNA3 (Instinct MI300)` (57): in upstream's mechanism. `hipArchitectureMajor(deviceInfo)` becomes `hipArchitecture(deviceInfo)`, major*10+minor from the same `Device version : HIP X.Y` line (`HIP 9.4` on gfx942; TornadoVM 8.3.0 `HIPDevice` writes the HIP compute-capability major and minor there), because the major alone, 9, also covers gfx90a, gfx908 and gfx906. New `HIP_CDNA3 = 94` and `hipDefaultsApply(int)` (gfx major 12, as before, or version 94); `hipDefaultCapabilities` and `targetHipDefaultsApply()` (which gates the FP16 cache and graph replay) go through it. So CDNA3 gets exactly RDNA4's seven families, the FP16 cache and graph replay, and every override upstream documents. RDNA3 (110), CDNA2 (90), CDNA4 (95) unchanged. TornadoDevicesTest's two HIP tests updated (versions 120, 94 and 90; RDNA3, CDNA2, CDNA4 and unknown get nothing). Comments in CudaGraphDefault and Fp16KeyValueSupport, the README HIP paragraph and option table ("On RDNA4 and CDNA3"; tensor-core-mma "WMMA on RDNA4, MFMA on CDNA3", which TornadoVM 8.3.0's `Helpers.MMA_COMMON` confirms: `TC_MFMA` for gfx908, gfx90a, gfx940-942 and gfx950).
+- **3289b91b** `[ROCm] Add MI300X rows to the key/value cache matrix` (52): two HIP rows replacing nothing (upstream has no HIP row), with this round's figures; the H100 figures and their 22e97c78 label carried over unchanged from the old rows.
+- **de04cd4a** `[ROCm] Name hipBLAS in the HIP run configuration` (48): ee9dbec7 trimmed to the BLAS name (see the table), with `StartupSummaryTest.namesHipBlasOnHip`.
+
+### Measurements (MI300X, whole GPU, 304 CUs; the clean-toolchain session)
+
+Throughput, `./jitllm bench --gpu --hip --tornadovm-sdk -v [flags] -m <model> --pp 512 --tg 128 --repetitions 5` (median tok/s, pp512 / tg128), upstream's model set from #362 for which fixtures exist here (Qwen3-4B Q8_0 fetched for it). "Before" is upstream's gfx942 default at f00d275f, which refuses the FP16 cache, so it runs with `--fp32-kv-cache --no-cuda-graphs`; the other columns set `JAVA_TOOL_OPTIONS` at f00d275f; "head" is de04cd4a's 10af8d53 tree with no option:
+
+| model | before | 7 families, FP32 cache, graphs | 7 families, FP16 cache, no graphs | 7 families, FP16 cache, graphs | head |
+|---|---|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 823 / 137 | 17624 / 477 | 13838 / 250 | 19337 / 589 | 20889 / 602 |
+| Qwen3-4B Q8_0 | 193 / 89 | 4899 / 211 | 2465 / 103 | 4824 / 213 | 4672 / 212 |
+| Llama-3.1-8B Q8_0 | 106 / 33 | 4359 / 93 | 4088 / 95 | 4238 / 163 | 3826 / 161 |
+| gemma-4-E2B Q8_0 | 73 / 72 | 2150 / 173 | 2039 / 75 | 2095 / 171 | 2024 / 156 |
+| Qwen3.5-0.8B Q8_0 | 2710 / 113 | 4101 / 424 | 3993 / 149 | 4144 / 424 | 4053 / 414 |
+| Qwen3-0.6B F16 | 1220 / 149 | 12459 / 601 | 7338 / 225 | 7642 / 600 | 7443 / 592 |
+
+- tg128 repeats to within a few percent across invocations and across the two sessions. pp512 medians do not always: the first session gave Llama-3.2-1B 17146 (7 families, FP32 cache, no graphs) where this one gave 10024, and Qwen3-4B 4381 where this one gave 2465 (FP16 cache, no graphs). Only differences far larger than that are drawn on.
+- With 4096 tokens already in the cache (`--depth 4096`), pp512 / tg128: Llama-3.2-1B before 379 / 5.8, FP32 cache with families and graphs 1568 / 30, FP16 cache 3866 / 461; Llama-3.1-8B 42.8 / 0.94, 332 / 3.5, 667 / 129; Qwen3-4B 48 / 73, 299 / 150, 614 / 157; Qwen3-0.6B F16 142 / 108, 752 / 272, 849 / 310. So the FP16 cache is what makes long-context decode usable; its one cost is Qwen3-0.6B F16's short-prompt prefill (12459 against 7642 at depth 0, reproduced in both sessions).
+- Leave one family out (FP16 cache and graphs on; `loo.sh`), pp512 / tg128; the full set is the "FP16 cache, graphs" column:
+
+| left out | Llama-3.2-1B Q8_0 | Qwen3-0.6B F16 | Qwen3.5-0.8B Q8_0 | gemma-4-E2B Q8_0 |
+|---|---|---|---|---|
+| tensor-core-mma | 815 / 601 | 1229 / 590 | 2708 / 427 | 168 / 172 (single-token prefill) |
+| packed-integer-dot | 22168 / 272 | 7695 / 601 | 4148 / **478** | 2113 / 151 |
+| warp-shuffle | 20695 / 600 | 7688 / 604 | 4149 / 424 | 2099 / 173 |
+| subgroup-shuffle-32 | 21459 / 596 | 7710 / 605 | 4139 / 212 | 2074 / 171 |
+| packed-half2-math | 21442 / 598 | 7717 / 607 | 4150 / 423 | 2098 / 173 |
+| single-pass-rms | refused | refused | 4157 / 407 | 2112 / 166 |
+| shuffle-reduced-fp16-gemv | 22562 / 599 | 7706 / 605 | 4144 / 424 | 2104 / 172 |
+
+  "refused": `[GPUL-CFG-002] an FP16 key/value cache ... is not supported for llama / Q8_0 / STANDARD on hip: the non-NVIDIA decode layers keep an FP32 cache` (upstream's #319: the Llama and Qwen3 layers take the FP16 cache only on the NVIDIA-class scheduler, which needs `single-pass-rms`). Every family is either needed or neutral; the one cost is packed-integer-dot on Qwen3.5 decode (478 against 424). `packed-half2-math` is granted to every non-OpenCL backend by upstream anyway. No family was dropped.
+
+Correctness, before and after: the 80 classes of `tc/parity-classes.txt` (every `*ParityAccelTest` but Metal and MLX, and every `GpuFp16Kv*AccelTest`; upstream's #362 verification set plus the FP16-cache classes), one `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>` each, all fixtures linked. Before = f00d275f at upstream's gfx942 default; after = 10af8d53's tree with no option. The two ran at the same time on the GPU (no timing taken from them).
+
+| | tests | fail | error | skip |
+|---|---|---|---|---|
+| before | 262 | 7 | 76 | 47 |
+| after | 262 | 17 | 31 | 33 |
+
+- 33 classes pass both ways, 27 go from failing to passing (17 GpuFp16Kv classes that stopped at the refused FP16 cache, Facade, Granite, LoweredGranite, LlamaBatchedPrefill, Gemma4KQuantBatchedPrefill, Gemma4Q4_0BatchedPrefill, Qwen35MmaBatchedPrefill, Width64, Width128), 1 goes from skipped to passing (LlamaNarrowChunkPrefill).
+- **Pass -> fail, 2 classes, both the packed integer-dot decode, which CUDA runs too:** Gemma4Q4_0ParityAccelTest (7.385% elementwise against the 5% budget, worst 123x; the H100 run of 2026-12-04 missed it at 6.283% on unmodified upstream too, ruling of 2026-12-07); `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity` (rel L2 0.0565781 against 0.055, min cosine 0.99841552 against 0.9991, argmax 1/64, top-5 4.906/5). Bisected by switch (wt-final, `-Djitllm.hip.capabilities` six of seven, and `-Djitllm.kvcache.fp32`, `-Djitllm.cudaGraphs=false`): unchanged by the cache, graphs and five families; passes without packed-integer-dot (1.1e-5, the unpacked path) or without single-pass-rms (0.0407 / 0.99935). Bisected in upstream's history with the same seven families and FP16 cache: ff26492e (just before the merge of upstream's "perf/cuda-decode" pull request) 0.0359756 / 0.99939491, pass; d1cd7272 (that merge, which brings 326e423b "Speed up CUDA decode kernels for Q4_0, Q8_0, K-quants and the delta rule", rewriting `TransformerComputeKernelsQ4_0Packed`) 0.0565781 / 0.99841552, identical to the head. Round 1 had this case at 0.0396 / 0.99924 with the same two grants, and the H100 run of 2026-12-04 passed the class; whether CUDA now misses it needs an NVIDIA GPU (question 2).
+- **Skip -> error, 3 classes:** Gemma4Q4_0NativePrefill, Gemma4Q8_0NativePrefill, Lfm2NativeBatchedPrefill force `--with-native-libraries`, and upstream implements no native path for Gemma 4 or LFM2 on HIP ("no native-library path is implemented for gemma4 / Q4_0 on hip yet"; upstream's #362 lists the same). Before, the FP16 refusal came first and they skipped.
+- **Fail both ways:** Glm5NextDecodeParity (22 E, "the glm5next layers are written for the CUDA backend"), Qwen35MMAQ5_KPairedParity (2 F, kernel-level, identical messages, recorded since round 3), Qwen35MmaBatchedPrefillWidth256Parity ("ssm_delta_rule global work expected 196608 but was 49152") and Qwen35SyntheticParity ("logit 0 at position 1 expected 450.20795 but was 449.5097", the Q5_K case upstream's #362 records as failing with or without the defaults). Error -> fail: Gemma4Q8_0BatchedPrefillParity 0.03690% against 0.01%, worst 38.6x (test debt; H100 0.09219% on unmodified upstream, 2026-12-04); Qwen35MmaBatchedPrefillWidth256Fp16KvParity ("expected deltaRuleScanWarp but was deltaRuleScanSegmented": upstream's e7ea2f30 runs the scan eight lanes a column on HIP by design; the test asserts CUDA's plan); Lfm2Fp16KvParity 6 E -> 3 E (the three native-library cases, as above); and the four FP16-cache classes below.
+- FP16 against FP32 cache (`[kv-precision]` lines), inside the 0.01 / 0.9999 bound: 26 rows over Llama 1B F16 and Q8_0 (single-token, prefill/decode, batched), Llama-3.1-8B Q8_0 batched, Qwen3 0.6B F16 and Q8_0, Qwen3-8B Q8_0 batched, Qwen2.5 0.5B and 1.5B F16 and Q8_0, DeepSeek-R1-Distill-Qwen 1.5B Q8_0, Phi-3 mini F16 and Q8_0, Granite 3.2 2B and 4.0 1B F16 and Q8_0, Mistral-7B Q8_0: min cosine 0.9999955, max rel L2 0.0031 (Qwen2.5 0.5B F16), top-1 1.0. Gemma 4 E2B Q4_0 5.1e-4 / 0.0083 and Qwen1.5-MoE Q4_0 0.040 pass their classes. Outside the bound, all four the packed decode: Llama 1B Q4_0 0.038 (round 10's cell: 0.069), Gemma 4 E2B Q8_0 0.0132 / 0.0141 (0.012 / 0.016), Qwen3.5 Q4_0 0.0507 / 0.0498 (0.052 / 0.054), Qwen3.5 Q8_0 0.0842 / 0.0669 (0.053 / 0.060). With `-Djitllm.hip.capabilities` minus packed-integer-dot each is inside: 0.0010; 2.1e-4 / 0.0068; 4.6e-4 / 0.0011; 3.5e-4 / 3.6e-4 (`logs/packedoff/`).
+
+The kept kernel fix 6ef3fcbd, on upstream's HIP path: upstream's own `Qwen35SyntheticBatchPrefillParityAccelTest` now sets `jitllm.kvcache.fp32=true` (2adcac31), so it no longer reaches the tensor-core attention and passes with or without the fix (3 runs each, first session). A scratch copy with that line set to `false` (the FP16 cache, so width 16 takes `attentionBatchFP16PagedTensorCoreT`), with the seven families, FP16 cache and graphs: without the fix `width 16 decode row 0 logit 0 is NaN` in 4 of 4 runs; with it, no NaN in 4 of 4, and the remaining failure is the FP16 rounding the cross-width check does not allow (`width 16 disagrees with width 2 at decode row 0, logit 8 expected:<34.43582> but was:<34.435028>`), which is why upstream moved the test to the FP32 cache. Both sessions alike. This is the NaN upstream's #319 lists as a known issue.
+
+The dropped guard 2ebcc5b3: gpt-oss-20b MXFP4 at the head (no guard, the defaults on), `./jitllm --gpu --hip --tornadovm-sdk -v -m gpt-oss-20b-MXFP4.gguf --temperature 0 --max-new-tokens 64 --prompt "Explain in three sentences why GPUs are good at matrix multiplication."`: 3 of 3 runs complete (142 tokens, 223-226 tok/s), no device fault; the first session's 2 runs at f00d275f's code with the families set by property agree.
+
+The hipBLAS label (de04cd4a): `./jitllm --gpu --hip --tornadovm-sdk -v -m Qwen3-4B-Q8_0.gguf ...` prints `Native libraries : hipBLAS` (upstream's tree prints `cuBLAS` for the same run in the bench logs: 4 of 6 models, the other 2 `none`).
+
+### CPU-side suite and scripts (final tree de04cd4a's code; upstream 69bdf068 beside it)
+
+```
+./mvnw -B -Dtornadovm.sdk clean install      # SDK route, TORNADOVM_HOME = this job's TornadoVM 8.3.0 HIP+OpenCL dist
+./mvnw -B clean install                      # default route, TORNADOVM_HOME unset (TornadoVM 8.3.0-jdk21 from Maven Central)
+python3 -m unittest discover -s scripts/tests
+./mvnw -B -Pspotless spotless:check          # upstream CI's format gate (ratchet from origin/main)
+```
+
+| | SDK route run / fail / err / skip | default route | scripts |
+|---|---|---|---|
+| upstream 69bdf068 | 1233 / 0 / 0 / 1 | 1233 / 0 / 0 / 1 | 177 OK (14 skipped) |
+| port de04cd4a | **1234 / 0 / 0 / 1** | 1234 / 0 / 0 / 1 | 177 OK (14 skipped) |
+
+- Per-test outcomes (surefire XML) differ only by TornadoDevicesTest's renamed `onlyRdna4AndCdna3GetTheHipDefaultGrants` (was `onlyRdna4GetsTheHipDefaultGrants`) and the new `StartupSummaryTest.namesHipBlasOnHip`, all passing. The one skip is a fixture-gated golden. Counts are with every fixture linked; rounds 8-10 counted with seven.
+- Spotless clean at de04cd4a (it first reformatted two comments in 10af8d53's files; the committed tree is the formatted one). The scripts suite needs `java` on PATH (four tornadovm-dev tests error without it, at upstream too).
+- Earlier states, each `-Dtornadovm.sdk clean install`: 0a2fee82 1233 / 0 / 0 / 6 (seven fixtures), f00d275f 1233 / 0 / 0 / 1.
+
+### The documented full accelerator suite at the head
+
+`./mvnw -B verify -Paccel-tests -Dtornadovm.sdk` in a worktree of 10af8d53's tree (de04cd4a differs by docs and the banner label), after `./mvnw -B -Dtornadovm.sdk clean install -DskipTests`, with round 10's seven fixtures so the counts compare: **278 classes, 911 tests, 36 F / 35 E / 445 S, 27 failing classes, 2 h 10 min** (round 10, the old port's design on TornadoVM 8.2.0: 274 classes, 879 / 37 F / 9 E / 422 S, 25 failing classes).
+
+- Gone since round 10: FacadeParity, LoweredGoldenParity (q8_0 now inside its bound), Qwen35SyntheticBatchPrefillParity (upstream moved it to the FP32 cache, above), Qwen35Int8Topology (now 8 of 8 skipped: int8 tensor cores are not granted on HIP), Gemma4Q4_0LongPrefixNllScreen (now passes), Qwen35GraphTopology down from 4 to 1 failure.
+- As in round 10 (recorded causes unchanged): ConversationEncoding 3/1 (upstream test debt, 59b5bd2d), Gemma4Q8_0BatchedPrefillParity, Gemma4Q4_0Parity, GpuFp16KvGemma4Q8 and GpuFp16KvQwen35Q4/Q8 (packed decode, above), Qwen35SwiGLUFP16 1/1, Qwen35Q5_KDequantGemm 3/2, Qwen35MMAQ5_KPairedParity 4/2, Qwen35Q41Q5KTiledPairsDecoder 7/3, NativeLibraries 4/1, CompiledProgramIdentity 2/0/2, ResolvedPolicyReachesThePlan 3/1, TaskGraphChainLlama 2/2, DecodeAllocation 1/0/1, LoweredLlamaFp16 1/0/1, LoweredSharedWorkspace 7/1/5, LoweringCutover 2/1, Qwen35GraphTopology 18/1.
+- Native-library refusals instead of round 10's figures (upstream implements native libraries on HIP for Llama and Qwen3 only): Gemma4Q4_0NativePrefillParity and Gemma4Q8_0NativePrefillParity 1/0/1, WeightPrepackingPolicy 4/0/2 (it forces `--with-native-libraries` on Gemma 4; at upstream's default it stops earlier, at the refused FP16 cache, 4/0/1/3).
+- New classes or new failures, each checked one class at a time at upstream's default (f00d275f) and at the head:
+  - Glm5NextDecodeParity 22/0/22: a class upstream added; "the glm5next layers are written for the CUDA backend", the same before.
+  - Qwen35SyntheticParity 2/1: the Q5_K case upstream's #362 records as failing with or without the defaults; the same before.
+  - ServerLifecycle 1/1 (`content=How can` expected, `How can I` returned at the length limit): fails identically at upstream's default, so not the defaults.
+  - TornadoMetrics 2/1 ("device kernel time: 0"): passes 2/0 at the head with `-Djitllm.cudaGraphs=false`. With HIP graph replay on, TornadoVM 8.3.0 reports no per-kernel device time to the metrics sink. RDNA4's defaults turn graph replay on too, so this is a property of upstream's HIP graph default, not of CDNA3; recorded for the PR body. At upstream's default it errors at the refused FP16 cache.
+  - Lfm2BatchKernel 16/7: the test runs Metal's SIMD-group-matrix kernels (`GroupedExpertSimdgroupKernels`, `Matrix8x8Float`) whenever `SchedulerDetectionService.isSubgroupShuffle32Supported()`, i.e. whenever `subgroup-shuffle-32` is granted, and TornadoVM's HIP compiler has no lowering for that type (`TC-E4001 type obj<...Matrix8x8Float> is not supported on HIP`). Passes (16/0/0/15) at the head without `subgroup-shuffle-32`. The production LFM2 batched prefill on HIP takes upstream's fragment kernels and passes (Lfm2BatchedPrefillParity 5/0, Lfm2CpuGpuParity 4/0). Upstream test debt that RDNA4's defaults hit the same way.
+
+### Gates before the push
+
+`python3 utils/prose.py` clean on the four new commit messages and the merge body. `python3 utils/jargon.py --port jitllm` clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 61, 43, 57, 52, 48 characters; `[ROCm]` on the three commits whose added lines are HIP-specific, none on the merge or the shared-code f00d275f; no Signed-off-by or Co-Authored-By; the commit bodies name upstream changes by commit, not by `owner/repo#N`, so the fork push writes nothing into upstream's timeline. `git status --porcelain` clean. `moatlib.py protect-fork jitllm` (fresh clone), then `git -C projects/jitllm/src push origin moat-port`: 5cde4a93..de04cd4a (verified with `ls-remote`). `advance-head jitllm de04cd4a4c7066f8c318b92ad286ec8fb6036277`.
+
+### Squash list additions (PR preparation)
+
+11. 0a2fee82 (merge): its "Kept" list names the logits-norm guard, which f00d275f removes. In the squash, the guard and f00d275f vanish together and the merge body's list loses that item.
+12. Items 2, 3, 5, 6, 9 and 10 concern commits whose content this round dropped, and lapse with them. Items 1, 4 and 7 still apply as far as they touch kept content (the merge bodies, 6ef3fcbd's round-3 body, 907d063a's body); item 8 stays as Jeff rules it.
+
+### What the review must check
+
+The merge, apart from our changes:
+- 0a2fee82 against its parents: `git diff 69bdf068 0a2fee82` is the 5 kept files and nothing else; `git show --remerge-diff 0a2fee82` shows every conflict resolved to upstream's side and the non-conflicting port changes undone.
+- The merge body's lists against the disposition table above.
+- Each "upstream's" verdict in the table: that upstream's code does what the dropped commit did (capability grants, FP16 cache and graph defaults, hipBLAS native prefill, gpt-oss, GGUF hyphen, startup-summary graphs line).
+
+Our changes (https://github.com/AMD-Ecosystem/jitllm/compare/0a2fee82...de04cd4a):
+- 10af8d53: `hipArchitecture` parses major and minor (a two-digit minor is not possible for a HIP compute capability today); `hipDefaultsApply` keeps RDNA4 exactly as upstream had it (major 12: gfx1200, gfx1201, gfx1250) and adds only version 94; no CUDA, OpenCL or Metal line changes; the README and comments say only what was measured (MI300X) plus what the code does (gfx940-942).
+- That the families are supported: the throughput, depth and leave-one-out tables; the correctness comparison, in particular the two pass -> fail classes (packed integer-dot; Gemma 4 Q4_0 recorded on the H100, Llama Q4_0 bisected to upstream's 326e423b) and the four FP16-cache classes outside 0.01 that are inside it with packed-integer-dot left out.
+- 3289b91b: every figure against the `[kv-precision]` lines in `logs/after/` and `logs/packedoff/`; the H100 sentence and its label unchanged from the old row (5cde4a93's `kv-cache-support.md`).
+- de04cd4a: only the BLAS name is mapped, only on HIP; CUDA prints what it printed.
+- 6ef3fcbd's kernels (kept) still match their review of 2026-12-04, now on upstream's tip: `git diff 69bdf068 de04cd4a -- '*Kernels.java'`.
+- f00d275f's reason, and the deferral it records.
+
+### What the CUDA no-regression check on mi355 must cover (head de04cd4a against upstream 69bdf068)
+
+1. Both routes with a `BACKEND=cuda` TornadoVM **8.3.0** SDK (upstream now pins 8.3.0) and from Maven Central: `./mvnw -B [-Dtornadovm.sdk] clean install` (expect upstream's outcomes plus `namesHipBlasOnHip` and the renamed TornadoDevicesTest case) and `./mvnw -B verify -Paccel-tests [-Dtornadovm.sdk]` (on the SDK route upstream stops at `NoClassDefFoundError: .../WorkerGrid`, the port's pom reaches the driver).
+2. Generated CUDA C at both heads, NVRTC sm_80/compute_80/sm_90/compute_90 as on 2026-12-15: every kernel byte-identical to upstream's except the three 6ef3fcbd changes (`Qwen35BatchKernels.attentionBatchFP16PagedTensorCoreT`, `...T32`, `Gemma4AttentionKernels.attentionPrefillTensorCoreFP16`); `TransformerComputeKernels` is now upstream's (the guard was dropped).
+3. No host-side CUDA path changed: `git diff 69bdf068 de04cd4a -- src/main` touches TornadoDevices' HIP branch only, CudaGraphDefault and Fp16KeyValueSupport comments, and StartupSummary's HIP-only label.
+4. For an NVIDIA GPU when one is available: `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity` at upstream 69bdf068 and at ff26492e (question 2).
+
+### Questions for Jeff
+
+1. **Is the remaining delta worth an upstream PR?** What is left against upstream 3.2.0 is small and each piece answers something upstream itself reported: the CDNA3 defaults in their own mechanism (`HIP 9.4`, the same seven families, FP16 cache and graphs as RDNA4: MI300X pp512 / tg128 1.5x to 36x faster, and at 4096 tokens of context Llama-3.2-1B decodes at 461 tok/s instead of 5.8, Llama-3.1-8B at 129 instead of 0.94), the tensor-core attention fix for the width-16 NaN their #319 lists as a known issue, the accel-test class path for `-Dtornadovm.sdk` builds (their #362 reports nine classes not loading), the MI300X cache-matrix rows and the hipBLAS label. Recommendation: yes, one PR framed as extending their HIP backend to Instinct MI300, squashed (ruling of 2026-12-07) into three commits: the kernel fix (no `[ROCm]`, shared code), the test class path, and the CDNA3 defaults with docs and label. Their maintainers asked for exactly this kind of CDNA work (issue comment of 2026-12-02).
+2. **One CPU-parity case now misses with the defaults on, and upstream moved it.** `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity`: rel L2 0.0566 against 0.055 with packed-integer-dot and single-pass-rms together; 0.0360 with the same defaults just before upstream merged 326e423b ("Speed up CUDA decode kernels for Q4_0 ..."), which CUDA also runs. Recommendation: keep packed-integer-dot in the CDNA3 set (it doubles Llama Q8_0 decode, and every other packed miss is the recorded amplification an H100 shows too), and add this one case at 69bdf068 and at ff26492e to the next NVIDIA H100 session. If CUDA misses too, it is upstream's test debt and the PR body says so; if CUDA passes, a porter looks at the new packed Q4_0 kernel on wave64 before the PR.
+3. **gfx950, gfx1100 and gfx90a stay on the scalar defaults.** Nothing in the notes measured the HIP backend on a W7800 or any non-MI300X GPU, and this round could measure only gfx942. Recommendation: before the PR, dispatch one measurement job each on the gfx950 (mi355) and gfx1100 hosts running this round's scripts at de04cd4a with the families set by property (`tc/bench.sh`, `tc/loo.sh`, `tc/classes.sh` with `tc/parity-classes.txt`, all in this job's directory), and add version 95 or 110 to `hipDefaultsApply` in a porter commit only where they pass. Leave gfx90a out: it reports `HIP 9.0` like gfx908, gfx906 and gfx900, so the device version cannot single it out (deferral `jitllm-hip-defaults-other-archs`).
+4. **The logits-norm overrun (2ebcc5b3) is dropped from the port.** The guard is still correct and the overrun still exists at upstream's tip, but nothing fails on the MI300X, so it does not belong in a PR about AMD defaults. Recommendation: offer it upstream later as its own one-line shared-code PR, not in this one (deferral `jitllm-logits-norm-overrun`, for your ruling).
+5. **The CUDA-only families the old port opened to HIP by backend name are dropped** (LFM2 warp kernels, DeepSeek2, Qwen3.5 split-KV decode, int8 prepacking, native-library weights beyond Qwen3, MIOpen). Recommendation: leave them out of this PR; upstream chose capability gates and has none for these, so each would be a separate proposal with fresh evidence (deferral `jitllm-hip-cuda-only-families`).
+6. **The hold.** The head moved to de04cd4a and the project is back at `porting` for the reviewer. Recommendation: lift the hold for the review and the mi355 CUDA compile check now; keep the validators for after question 3's measurements, so gfx942 is validated once on the head that goes to the PR.
+
+## Lesson for moat-porting: a copied TornadoVM tree's setvars.sh still names the source job's JDK
+
+Reference: the fleet section, next to the per-class surefire lessons. TornadoVM's build writes `setvars.sh` with absolute `JAVA_HOME` and `TORNADOVM_HOME`; after `cp -a` of another job's toolchain, repointing the job's own scripts misses it, and an `env.sh` that sources it runs the other job's JDK in place (porter round 11 of jitllm did, until `grep -rl <old job> tc --exclude-dir=m2` found it). Repoint `setvars.sh` before the first build, then check `echo $JAVA_HOME` and the JVM path in `ps` once.

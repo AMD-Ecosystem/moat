@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "jitllm-logits-norm-overrun",
+      "kind": "other",
+      "component": null,
+      "summary": "Shared logits norm apply (TransformerComputeKernels.reductionOneBlock2WithLogits, mapContextWithQuantizeLogits) has no bound check; gpt-oss launches 2880 lanes in groups of logitsRmsLocalSize(), so a partial last workgroup writes past the hidden width. No device fault seen on MI300X at upstream 69bdf068 (porter round 11 dropped the guard, 2ebcc5b3, from the port for that reason). Candidate for a separate shared-code fix upstream.",
+      "refs": [
+        "projects/jitllm/notes.md#porter-round-11"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-16T21:28:34Z",
+      "decided": null
+    },
+    {
+      "id": "jitllm-hip-defaults-other-archs",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "HIP defaults (seven capability families, FP16 KV cache, graph replay) are on for RDNA4 upstream and CDNA3 in porter round 11; CDNA4 (gfx950, HIP 9.5) and RDNA3 (gfx1100, HIP 11.0) need the same bench and parity measurements before joining; CDNA2 (gfx90a) reports HIP 9.0 like gfx908/gfx906/gfx900, so the device version cannot single it out.",
+      "refs": [
+        "projects/jitllm/notes.md#porter-round-11"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-16T21:28:34Z",
+      "decided": null
+    },
+    {
+      "id": "jitllm-hip-cuda-only-families",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Dropped in porter round 11 as outside upstream's capability design: HIP for LFM2 warp kernels, DeepSeek2, Qwen3.5 split-KV decode, int8 weight prepacking (needs INT8_TENSOR_CORE_MMA, which upstream grants no AMD GPU), native-library weight sets beyond Qwen3, MIOpen attention. Each would need a capability gate and MI300X evidence at upstream's tip.",
+      "refs": [
+        "projects/jitllm/notes.md#porter-round-11"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-16T21:28:34Z",
+      "decided": null
+    }
+  ]
+}
