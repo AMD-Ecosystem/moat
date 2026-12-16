@@ -583,6 +583,14 @@
     {
       "id": "test:test_package",
       "evidence": "plan Q7 (1.16 ruling (b) repeated): upstream's tools/llvm Conan recipe (untouched by the port: git diff release-1.17 07ebc0ac -- tools/llvm empty) built LLVM 22.1.8 with conan 2.30.0, gcc 14.2, cmake 3.31.6 on linux-gfx1201 at 07ebc0ac, package 508d0e6b4753524244d586381a59c6350ffd9c86 created, test_package ran 'clang clang version 22.1.8: JIT add(2, 3) == 5' (notes: Porting session 5, Q7)"
+    },
+    {
+      "id": "build_path:build_lib-hip-windows",
+      "evidence": "documented `python build_lib.py --hip-arch gfx1151 -j 8` on windows-gfx1151 at e2000a04, ROCm auto-detected through `rocm-sdk path --root`: 'Warp build succeeded' both with a pre-configured VS 2022 BuildTools environment (MSVC 14.44.35207) and with none, where 1.17's `vswhere -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64` found VS 18 Community (MSVC 14.50.35717); host sources by the SDK's clang-cl, strict link (no /FORCE), warp.dll dependents amdhip64_7.dll, hiprtc0717.dll, KERNEL32.dll; banner 'Warp 1.17.0+rocm10.2.amd0' / 'ROCm 10.2' (notes: Porting session 7 (windows-gfx1151))"
+    },
+    {
+      "id": "test:core-library-binary",
+      "evidence": "test_core_library_binary.py 4 run OK (1 skip: ELF on Linux only) on windows-gfx1151 at e2000a04, PE TLS of warp.dll 384 bytes, warp-clang.dll 353 (limit 64 KiB); 4 run OK (1 skip: Windows only) on linux-gfx942 at 64af4d11 (notes: Porting session 3; Porting session 7 (windows-gfx1151))"
     }
   ],
   "scoped_out": [
@@ -674,10 +682,6 @@
     },
     {
       "id": "build_path:build_lib-hip-linux",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "build_path:build_lib-hip-windows",
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
@@ -938,10 +942,6 @@
     },
     {
       "id": "feature:optim-linear-capturable",
-      "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:core-library-binary",
       "reason": "re-proved at the 1.17 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     }
   ],

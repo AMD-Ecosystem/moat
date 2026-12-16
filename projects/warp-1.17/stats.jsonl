@@ -174,3 +174,8 @@
 {"kind":"phase","ts":"2026-12-15T19:28:07Z","phase":"test","seconds":14.8,"exit":0,"cmd":"agent_space/t102.sh"}
 {"kind":"phase","ts":"2026-12-15T20:00:50Z","phase":"compile","seconds":0.008,"exit":2,"cmd":"python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
 {"kind":"phase","ts":"2026-12-15T20:01:43Z","phase":"compile","seconds":48.982,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261215-113934-warp117-nvcc5-prompt/moat/agent_space/warp117 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"session","ts":"2026-12-15T21:03:11Z","epoch":1797368591.804005,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-16T14:52:01Z","phase":"compile","seconds":135.578,"exit":1,"cmd":"bash /d/Develop/moat/agent_space/w117/build.sh"}
+{"kind":"phase","ts":"2026-12-16T14:56:52Z","phase":"compile","seconds":150.154,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build.sh"}
+{"kind":"phase","ts":"2026-12-16T14:59:28Z","phase":"compile","seconds":121.844,"exit":0,"cmd":"bash /d/Develop/moat/agent_space/w117/build_novs.sh"}
+{"kind":"session","ts":"2026-12-16T16:29:47Z","epoch":1797438587.110268,"event":"end","platform":"windows-gfx1151"}
