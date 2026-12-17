@@ -1188,3 +1188,66 @@ Platform record unchanged (windows-gfx1151 stays `validation-failed` at f0904def
 - TPairwise/TPointwise TestPointwiseTreeSearcherDocParallelWithoutOneHot: test verdict `[good] TPointwiseHistogramTest::TestPointwiseTreeSearcherDocParallelWithoutOneHot`; process line `rc=0 pakGB=ÿþ1.44 vrict=non wall=83s`; wall 83s, peak working set 1.44 GB.
 - TPairwise/TPointwise TestPointwiseTreeSearcherDocParallelWithOneHot: test verdict `[good] TPointwiseHistogramTest::TestPointwiseTreeSearcherDocParallelWithOneHot`; process line `rc=0 pakGB=ÿþ1.43 vrict=non wall=63s`; wall 63s, peak working set 1.43 GB.
 - TPairwise/TPointwise TestPairwiseHistWithOneHot: test verdict `[good] TPairwiseHistogramTest::TestPairwiseHistWithOneHot`; process line `rc=0 pakGB=ÿþ3.69 vrict=non wall=1158s`; wall 1158s, peak working set 3.69 GB.
+## Diagnosis: methods-ut multistat exit crash (2026-12-17, linux-gfx90a, AMD Instinct MI250X / MI250, ROCm 10.2.0 pip SDK)
+
+Evidence work requested by jeff, not a pipeline role: no platform state or stage changed, nothing pushed to the fork. Fork `release/1.2.10.amd0` at `290fe125`, built for gfx90a only by the recipe in "Development build and GPU tests" (`-DCMAKE_HIP_ARCHITECTURES=gfx90a`, target `catboost-cuda-methods-ut`, job-local `CONAN_HOME` and venv with `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx90a==10.2.0`). Every run: one process per test (`catboost-cuda-methods-ut --print-times --show-fails TPointwiseMultiStatHistogramTest::<test>`, own working directory), `ulimit -c 0`, `HIP_VISIBLE_DEVICES=1`, `LD_LIBRARY_PATH=$(rocm-sdk path --root)/lib`.
+
+### Short answer
+- Linux does not reproduce the Windows exit crash with the real code: 6 of 6 tests exit 0 in every configuration below, with no memory error reported by ASan or glibc.
+- Reading the teardown code found a Windows-only race in upstream v1.2.10 code (`util/system/tls.cpp`, `util/system/thread.cpp`, `library/cpp/threading/local_executor/local_executor.cpp`; `git diff v1.2.10 290fe125` on all three is empty, so the port did not touch it). A scratch Linux build that copies the Windows code path (diagnostic only, below) produces exactly that race under ASan: a double free of a per-thread TLS block, or a SEGV in `free` on the main thread at exit. That second form matches the Windows symptom (access violation in `RtlFreeHeap` called from the test exe, after `[DONE] ok: 1`).
+- Shown: the race exists and becomes a heap error once an executor thread lags about 1 ms or more. Inference, not shown: that this race is the Windows crash. The Windows run at the end of this section settles that.
+
+### 1. Each test in its own process, shipped configuration (tcmalloc, as the Linux CMake links it)
+| Test | rc | wall |
+|---|---|---|
+| TestSplitPropsHelperWithoutOneHot1 | 0 | 12 s |
+| TestSplitPropsHelperWithoutOneHot2 | 0 | 11 s |
+| TestSplitPropsHelperWithoutOneHot17 | 0 | 22 s |
+| TestSplitPropsHelperWithOneHot3 | 0 | 16 s |
+| FatSplitPropsTest | 0 | 382 s |
+| TestSplitPropsHelperWithOneHot13 | 0 | 16 s |
+
+Allocator difference, from the build files: Linux links methods-ut with `cpp-malloc-tcmalloc` and `libs-tcmalloc-no_percpu_cache` (`catboost/cuda/methods/ut/CMakeLists.linux-x86_64-cuda.txt`), while Windows links `system_allocator` (`CMakeLists.windows-x86_64-cuda.txt`). That is why the runs below use `-DCUSTOM_ALLOCATORS=OFF`, which puts Linux on the system allocator, as on Windows.
+
+### 2. Host memory checking (all six tests, one process each)
+| Build | Settings | Result |
+|---|---|---|
+| ASan on all host code (C, C++ and the host side of the HIP TUs: `-fsanitize=address -fno-omit-frame-pointer -gline-tables-only`, HIP also `-fno-gpu-sanitize`, link `-fsanitize=address`), `-DCUSTOM_ALLOCATORS=OFF` | `ASAN_OPTIONS=detect_leaks=0:check_initialization_order=1:strict_init_order=1:detect_odr_violation=0` (`verbosity=1` confirmed ASan active through thread teardown at exit) | 6/6 rc 0, no ASan report (Fat 714 s) |
+| plain `-DCUSTOM_ALLOCATORS=OFF` (glibc malloc) | `LD_PRELOAD=libc_malloc_debug.so.0 MALLOC_CHECK_=3 MALLOC_PERTURB_=165` (glibc 2.39 needs the preload for MALLOC_CHECK_; confirmed mapped in the test process) | 6/6 rc 0, no glibc report (Fat 523 s) |
+
+No out-of-bounds write, use after free or double free in the code as built for Linux. Valgrind was not run, because ASan already covers the host heap. Conan dependencies (OpenSSL) were not instrumented.
+
+### 3. Teardown order, and what differs on Windows
+Exit sequence of one of these processes: the test's `StartCudaManager()` guard stops the manager at the end of `RunTests` (inside the test, so before exit). Then util's `AtExit` destroys singletons, higher priority first and later-created first among equals: `TDevicesProvider` (joins the GPU worker thread), then `NPar::LocalExecutor` (the test called `RunAdditionalThreads(ncpu - 1)`, at `test_multistat_histograms.cpp:612`), and finally the TLS registry, priority 1. Two Windows-only differences in upstream code:
+
+1. **TLS implementation.** Linux uses `TMasterTls` (a pthread key, freed per thread at thread exit, and `TKey::Cleanup()` is a no-op). Windows uses `TGenericTls`, one `THashMap<TThread::TId, THolder<TPerThreadStorage>>` behind a `TMutex` (`util/system/tls.cpp:183-212`), which the main thread destroys at exit with no lock taken. A thread erases its own entry only when util's Windows `TThread` trampoline runs `NTls::TCleaner` (`util/system/thread.cpp:131-132`).
+2. **The race.** `TLocalExecutor::TImpl::~TImpl` (`local_executor.cpp:156-163`) waits only until `ThreadCount` reaches 0. Each worker decrements it as the last statement of `HostWorkerThread` (`:197`), inside `Proc`. On Windows the detached `TThread` (`:218-222`) still has to return through `Proxy`: it frees its params, then `~TCleaner` calls `TGenericTls::Cleanup()`, which locks `Lock_` and runs `Datas_.erase(id)` (`tls.cpp:199-202`). Nothing orders that epilogue before the main thread's `~TGenericTls`. A lagging executor thread then frees its `TPerThreadStorage` while the main thread is freeing the same map (double free), or erases from a map and mutex that are already destroyed. On Linux the POSIX `ThreadProxy` has no `TCleaner` and `Cleanup` is empty, so this path cannot run there. The test ran 31 executor threads on the laptop (from the CPU count) and 127 here.
+
+Also Windows-only, but shown harmless on Linux: the GPU worker is a `std::thread` (`gpu_single_worker.h:337`), not a `TThread`, so on Windows its TLS (`TCudaStreamsProvider`, `TCudaEventsProvider`) is never cleaned at thread exit. The main thread destroys it in `~TGenericTls`, calling `hipStreamDestroy` and `hipEventDestroy` last of all. Scratch build A below copies that on Linux: 6/6 rc 0 under ASan.
+
+Scratch diagnostic builds (ASan, system allocator; never committed, the `src` clone was restored to `290fe125` with `git status` clean):
+- A, `TGenericTls` on Linux: in `util/system/tls.cpp`, the `#if defined(_unix_)` at line 120 becomes `#if defined(_unix_) && !defined(CB_DIAG_GENERIC_TLS)`, with the define and `thread.h`/`mutex.h`/`guard.h` includes added at the top. Result: 6/6 rc 0, no report (Fat 712 s).
+- B, A plus the Windows `Proxy` order in the POSIX `ThreadProxy`: `NTls::TCleaner cleaner;` first, then `Proc` with the params freed in an inner scope, as in the Windows `Proxy`. A local object's destructor sleeps for `CB_DIAG_CLEANER_DELAY_US` microseconds before the cleaner runs, which models a thread preempted after `--ThreadCount`. Results on `TestSplitPropsHelperWithOneHot13` (the other four short tests were also run once at delay 0):
+
+| Delay | Runs | Bad exits | Report (symbolized with the SDK's `llvm-symbolizer`) |
+|---|---|---|---|
+| 0 (the Windows order, no forced lag) | 8 (5 tests + 3 repeats) | 0 | none |
+| 100 us | 2 | 0 | none |
+| 1 ms | 5 | 2 (rc 1) | `attempting double-free` in thread `ParLocalExecuto`: `operator delete` <- `THolder<TPerThreadStorage>::DoDestroy` <- `NTls::TKey::TImpl::Cleanup` <- `ThreadProxy`; first freed by T0 (main) in `THolder<TPerThreadStorage>::DoDestroy`; allocated by that executor thread in `TLocalExecutor::TImpl::HostWorkerThread` |
+| 3 ms | 3 | 2 (rc 1) | SEGV on T0 (main): `operator delete` <- `THolder<TPerThreadStorage>::DoDestroy` <- `TGenericTls::~TGenericTls` <- `NPrivate::Destroyer<TGenericTls>` <- util `OnExit` |
+| 10 ms | 2 | 2 (rc 1) | SEGV on an executor thread in `NTls::TKey::TImpl::Cleanup` -> `NPrivate::Panic` (the mutex of the destroyed registry) -> `TTempBuf` TLS |
+| 100 ms | 2 | 0 | none (the process ended before the thread woke) |
+
+Every bad exit came after `[good]` and `[DONE] ok: 1`, as on Windows. The 3 ms form, the main thread faulting in `free` inside the TLS registry's destructor at exit, is the Linux equivalent of "access violation in `RtlFreeHeap` called from the test exe". Inference: on Windows, a 15.6 ms scheduler quantum and 31 threads leaving one after another make a lag of 1 ms or more plausible, so a probabilistic 4-of-6 failure rate fits. `TExactLeavesEstimationTest` also starts executor threads and exited 0 once on Windows, which fits a race and proves nothing either way.
+
+Round 9 (`cda1f138`, static CRT only): the race is in the order of code, not in which CRT is linked, and it does not need a cross-CRT free to fail. With `/MT` the exe's `free` still goes to the process heap through its own static UCRT. There is no before-and-after Windows evidence: before round 9, the multistat tests never ran as single processes on Windows (round 8's methods-ut aborted on the 719 before reaching them). Inference only: the static CRT can change the timing, and whether a double free shows as `0xC0000005` or as a heap-corruption status, but it is not needed for the race. The `127` exits are unexplained. The MSYS bash in the laptop harness may map an NTSTATUS it does not know (such as `0xC0000374` heap corruption or `0xC0000409` fail-fast) to 127; that is not verified.
+
+No fix proposed: the Windows run below must first show that this is the crash. The defect, if confirmed, is upstream code that every Windows catboost build carries; the port does not touch it. Upstream's CUDA Windows build was not checked. Whether an exit-time failure after `[DONE] ok: 1` counts against the windows-gfx1151 platform is a person's call.
+
+### Smallest Windows run that settles it
+On the laptop, the existing gfx1151 test binary (no rebuild; util names its threads with `SetThreadDescription`, so the thread name shows without PDBs), the shortest crashing test, under the console debugger, from PowerShell, not MSYS bash:
+```
+cdb -G -c 'sxe -c "~;.lastevent;kn 30;q" av; sxe -c "~;.lastevent;kn 30;q" c0000374; sxe -c "~;.lastevent;kn 30;q" c0000409; g' catboost-cuda-methods-ut.exe --print-times TPointwiseMultiStatHistogramTest::TestSplitPropsHelperWithOneHot13
+```
+(Use `sxe -c2` in place of `sxe -c` for `av` if the run stops on a first-chance access violation before `[DONE]`.)
+Repeat until one run faults (4 of 6 did); without the debugger, `'{0:X8}' -f $LASTEXITCODE` gives the real NTSTATUS behind the 127. It is this race if the faulting thread is `ParLocalExecutor` in `RtlFreeHeap` called from `catboost-cuda-methods-ut`, or if it is the main thread in `RtlFreeHeap` during exit while `~` still lists a `ParLocalExecutor` thread. A fault on a `GpuWorker` thread, or inside `amdhip64_7.dll`, rules it out and points back at the HIP teardown.
