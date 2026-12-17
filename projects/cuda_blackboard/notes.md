@@ -1846,6 +1846,6 @@ Not repeated here, as on 2026-12-07: the step-1 consumer matrix against autoware
 
 ### Other gates
 
-- CUDA compile check: not run here (no CUDA toolkit on this host). At 4557a78 it is still owed to a host with real nvcc (the porter's stub-toolkit configure and link checks are recorded in "Porter 2026-12-17").
+- CUDA compile check: not run here (no CUDA toolkit on this host). It is recorded as passed at 4557a78 by another job while this run was in progress ("CUDA compile check at 4557a78", real nvcc 12.8).
 - `python3 utils/jargon.py --port cuda_blackboard`: clean. The README still documents the ROCm build next to the CUDA requirement (lines 6-9); the merge did not touch it.
 - `git -C projects/cuda_blackboard/src status --porcelain`: empty, HEAD 4557a78. Nothing was pushed to the fork.
