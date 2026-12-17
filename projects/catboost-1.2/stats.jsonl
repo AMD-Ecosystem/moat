@@ -88,3 +88,4 @@
 {"kind":"phase","ts":"2026-12-17T07:56:06Z","phase":"compile","seconds":0.119,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\cfg.bat D:/Develop/winbuild/cb/w3 gfx1010;gfx1151;gfx90a"}
 {"kind":"phase","ts":"2026-12-17T07:56:34Z","phase":"compile","seconds":22.517,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\cfg_w3.bat"}
 {"kind":"phase","ts":"2026-12-17T10:02:39Z","phase":"compile","seconds":6184.487,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\b_s22.bat"}
+{"kind":"phase","ts":"2026-12-17T11:44:34Z","phase":"compile","seconds":5159.97,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\rel_wheels3.bat wheels3"}
