@@ -309,3 +309,7 @@
 {"kind":"phase","ts":"2026-12-17T20:21:30Z","phase":"compile","seconds":374.341,"exit":0,"cmd":"bash agent_space/cuda-build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261217-140530-port-open3d-r3/moat/agent_space/up/fix-lu-status-buffer /var/lib/jenkins/fleet/jobs/mi300b-20261217-140530-port-open3d-r3/moat/agent_space/cu-fix-lu-status-buffer"}
 {"kind":"phase","ts":"2026-12-17T20:21:32Z","phase":"compile","seconds":376.053,"exit":0,"cmd":"bash agent_space/cuda-build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261217-140530-port-open3d-r3/moat/agent_space/up/fix-svd3x3-double /var/lib/jenkins/fleet/jobs/mi300b-20261217-140530-port-open3d-r3/moat/agent_space/cu-fix-svd3x3-double"}
 {"kind":"phase","ts":"2026-12-17T20:21:51Z","phase":"compile","seconds":394.874,"exit":0,"cmd":"bash agent_space/cuda-build.sh /var/lib/jenkins/fleet/jobs/mi300b-20261217-140530-port-open3d-r3/moat/agent_space/up/fix-voxelize-null-arithmetic /var/lib/jenkins/fleet/jobs/mi300b-20261217-140530-port-open3d-r3/moat/agent_space/cu-fix-voxelize-null-arithmetic"}
+{"kind":"phase","ts":"2026-12-17T20:39:53Z","phase":"compile","seconds":323.251,"exit":0,"cmd":"../w/scripts/build.sh base-nc 64"}
+{"kind":"phase","ts":"2026-12-17T20:39:54Z","phase":"compile","seconds":323.636,"exit":0,"cmd":"../w/scripts/build.sh fix-nc 64"}
+{"kind":"phase","ts":"2026-12-17T20:40:00Z","phase":"compile","seconds":330.22,"exit":1,"cmd":"../w/scripts/build.sh fix-c 64"}
+{"kind":"phase","ts":"2026-12-17T20:41:36Z","phase":"compile","seconds":62.248,"exit":0,"cmd":"../w/scripts/build.sh fix-c 64"}

@@ -3225,3 +3225,48 @@ This change was written with the help of Claude, an AI coding assistant.
 ~~~~
 
 Draft notes for jeff: the bodies follow upstream's pull_request_template.md, trimmed of its comments and of the documentation sub-item. Each body is shown inside a ~~~~ fence; the text between the fences is the body. They contain no issue or PR references; issue 3900 is deliberately not linked (see the duplicate search).
+
+## CUDA sm_90 test binaries for an H100 run of the three upstream fixes (2026-12-17)
+
+Requested by jeff: CUDA test binaries the primary session runs on an NVIDIA H100 elsewhere. Evidence build on the linux-gfx942 fleet host (no NVIDIA GPU): not a pipeline role, so no lock, stage or platform state changed, and nothing was pushed to the fork. The source commits below are local to the job and were never pushed.
+
+### Sources
+- base-nc: local commit e80516c71 = isl-org/Open3D main d40a92d1f plus `cpp/tests/core/Linalg.cpp` and `cpp/tests/t/geometry/PointCloud.cpp` checked out from AMD-Ecosystem/Open3D `fix-svd3x3-double` b3de90886 (the new KernelOps double svd3x3 case and `PointCloudPermuteDevices.EstimateColorGradients`; no fix).
+- fix-nc and fix-c: local octopus merge 5baf88545 of d40a92d1f with `fix-lu-status-buffer` fec963340, `fix-voxelize-null-arithmetic` 97ffa5d45 and `fix-svd3x3-double` b3de90886 (clean; diff from d40a92d1f touches LUCUDA.cpp, SVD3x3.h, Voxelize.cuh, Linalg.cpp, PointCloud.cpp only).
+
+### Toolchain (job-local)
+CUDA 12.8.1 from `cuda_12.8.1_570.124.06_linux.run` (md5 e281945bf4ea42788db29457ebc1e6ae), `sh <runfile> --extract=<job>/w/cuda-x --tmpdir=<job>/w/tmp`, components merged into `<job>/w/cuda` with `tar ... --keep-directory-symlink` as in "CUDA no-regression compile at a3cd7fed7"; nvcc V12.8.93. GCC 13.3.0, CMake 3.31.6 and Ninja from the job venv, Python 3.11. GL/EGL/X11/Wayland dev packages: the same 42 debs, `dpkg-deb -x` into `<job>/w/sysprefix`, dangling `.so` links repointed at /usr/lib/x86_64-linux-gnu, `.pc` prefixes rewritten. `torch==2.11.0+cu128` and python/requirements_build.txt (yapf is needed by `generate_torch_ops_wrapper.py`; without it the first fix-c build stopped on `No module named 'yapf'`) installed with `"$FLEET_VENV/bin/pip" install --target <job>/w/torchlib`, put on PYTHONPATH (a plain `pip install` is refused by the fleet guard).
+
+### Commands
+```
+export PATH=$W/cuda/bin:$FLEET_VENV/bin:$W/sysprefix/usr/bin:$PATH CUDAToolkit_ROOT=$W/cuda CUDA_HOME=$W/cuda
+export PKG_CONFIG_PATH=$W/sysprefix/usr/lib/x86_64-linux-gnu/pkgconfig:$W/sysprefix/usr/share/pkgconfig
+export CMAKE_PREFIX_PATH=$W/sysprefix/usr CPATH=$W/sysprefix/usr/include LIBRARY_PATH=$W/sysprefix/usr/lib/x86_64-linux-gnu
+export PYTHONPATH=$W/torchlib
+cmake -S $src -B b-$t -G Ninja \
+  -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_COMPILER=$W/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=90 \
+  -DCUDAToolkit_ROOT=$W/cuda -DCMAKE_PREFIX_PATH=$W/sysprefix/usr \
+  -DBUILD_SHARED_LIBS=OFF -DENABLE_CACHED_CUDA_MANAGER=$cache \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF \
+  -DBUILD_UNIT_TESTS=ON -DBUILD_PYTHON_MODULE=$py -DBUILD_PYTORCH_OPS=$py -DBUILD_TENSORFLOW_OPS=OFF \
+  -DBUNDLE_OPEN3D_ML=OFF -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python -DCMAKE_BUILD_TYPE=Release
+cmake --build b-$t -j 64 --target $target -- -k 0
+# base-nc, fix-nc: cache=OFF py=OFF target=tests
+# fix-c:           cache=ON  py=ON  target="tests pip-package"
+```
+All three configure with `CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0` and `CMAKE_CUDA_ARCHITECTURES ... 90`; fix-c also prints `Building PyTorch ops with CUDA` and `Using top level CMAKE_CUDA_ARCHITECTURES for TORCH_CUDA_ARCH_LIST: 9.0+PTX`. Builds rc=0, 0 FAILED (base-nc 313 s, fix-nc 313 s, fix-c 316 s plus a 58 s rerun after yapf). bin/tests 888258816 B (base-nc), 888250648 B (fix-nc), 888250584 B (fix-c). Wheel `open3d-0.20.0+5baf8854-cp311-cp311-manylinux_2_39_x86_64.whl` (sha256 a92b1a117a450439910df502fd9d925e678c94661a864431bebcd90a143bb1fd), Python 3.11 only.
+
+### Packaging
+Each tarball holds `open3d-cuda-sm90-<tree>/`: `bin/tests` (`strip --strip-unneeded`), `lib/` with every library ldd resolves outside glibc, libstdc++, libgcc_s and libcuda (libcudart.so.12 from CUDA 12.8.1, libtbb.so.12, and the glvnd libEGL/libGL/libGLX/libGLdispatch plus libX11/libxcb/libXau/libXdmcp/libbsd/libmd from Ubuntu 24.04), `data/` (the `OPEN3D_DATA_ROOT` with DemoICPPointClouds and DemoDopplerICPSequence, `download/` and `extract/`, 449 MB; Linalg and EstimateColorGradients need none), `run.sh` (sets `LD_LIBRARY_PATH=$HERE/lib` and `OPEN3D_DATA_ROOT=$HERE/data`, then execs `bin/tests "$@"`) and `BUILD-INFO.txt`. fix-c adds `wheel/`, `python/test/ml_ops/` from the merged tree and `run-voxelize.sh`, which runs `pytest -q -p no:randomly -p no:cacheprovider test_voxelize.py` from that directory with `$PYTHON` (a Python 3.11 env with torch 2.11.0+cu128, pytest and the wheel installed). The torch libraries the wheel's open3d_torch_ops.so needs come from that torch install and are not bundled.
+
+| tarball | bytes | sha256 |
+|---|---|---|
+| open3d-cuda-sm90-base-nc.tar.gz | 754845189 | 88dfad2f33e277d0c1b8f7d47cc7915a98f863120a10dd3f6d816c0d8d07f756 |
+| open3d-cuda-sm90-fix-nc.tar.gz | 754822309 | c86b397b22e014eb951a072b0bfd15f5614499a0fc14486d57df7a543ae09ecf |
+| open3d-cuda-sm90-fix-c.tar.gz | 1637243272 | eabfbe721b283c39727934514d45fa048c9b40a0305498622c420c9a85820cc3 |
+
+### Checks on this host (no NVIDIA GPU, no /dev/nvidia*)
+Each tarball extracted to a fresh directory and run under `env -i` with no LD_LIBRARY_PATH: `ldd` with only `lib/` shows nothing not found. `./run.sh --gtest_list_tests` rc 0, 1763 lines, identical across the three trees except the raw pointer bytes gtest prints for struct parameters. It prints the three `[Open3D INFO]` banner lines (`CompilerInfo: C++ 17, GNU 13.3.0, NVIDIA 12.8.93, SYCL disabled.`, CPUInfo, ISAInfo) and no CUDA warning or error; with no GPU every device-parameterized suite lists only `/0 # GetParam() = CPU:0` (384 CPU instances, 0 CUDA), so the CUDA instances (`/1`) appear only on a host with a GPU. CPU run of `Registration/*:Linalg/*:*EstimateColorGradients*`, data read from the bundled root with no download: base-nc 20 pass, 2 fail (`Linalg/LinalgPermuteDevices.KernelOps/0` and `PointCloud/PointCloudPermuteDevices.EstimateColorGradients/0`, the CPU svd3x3 double bug), rc 1; fix-nc and fix-c 22/22, rc 0. fix-c wheel: imports with torch 2.11.0+cu128 (`o3d.core.cuda.is_available()` False, `open3d.ml.torch.ops.voxelize` present); `run-voxelize.sh` here runs the CPU half, 1344 passed, rc 0 (the gfx942 GPU run had 2688).
+
+Nothing ran on an NVIDIA GPU here. Tarballs at `<job>/moat/out/` with `SHA256SUMS`; scripts `<job>/w/scripts/{build,pack}.sh`, logs `<job>/w/logs/` (container-local).
