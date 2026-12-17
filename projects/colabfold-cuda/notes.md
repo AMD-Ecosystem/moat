@@ -2697,6 +2697,9 @@ Every named kernel is a consumer of the primitive layer in `af3/src/flash.cuh` (
 cpAsync16), which on HIP ran upstream's sm_70 shuffle emulation (`LF_CUDA_ARCH` 700). cf-af2 on 6mrr (68 residues) is a
 different story: the in-process profiler shows 27 ms of kernels in a 395 ms fold (7% busy) - a small fold is bound by the
 graph replay's per-launch cost on HIP (about 6,000 launches a pass), not by kernels.
+Correction (porter fix round 2026-12-17, gfx942, below): that table was the undercount the 85a9706 validators found; with the
+fixed `--profile`, 6mrr on this card is kernel time for essentially the whole fold (rocprofv3 agrees), so the small fold is not
+launch-bound. The statement is withdrawn.
 
 ### Step 1: `--profile` through rocprofiler-sdk (fork commit fb1e852)
 
@@ -3695,7 +3698,9 @@ Both printed their table on this host (`librocprofiler-sdk.so.1` from the TheRoc
 #   Cijk_Ailk_Bljk_HHS_BH_MT64x64x32 107.34 ms 15.3% (3039), flashGrid2R<32,2,32,...> 82.82 ms 11.8% (299), atomAttentionMMA<32,128> 25.75 ms; fold 96.46 / 0.8121
 ```
 Same scores as the unprofiled folds. The cf-af2 6mrr figure says what the P4 notes said of gfx942: a small cf-af2 fold on HIP is the
-graph replay's per-launch cost, not kernels (16 ms of kernels in a 510 ms fold here).
+graph replay's per-launch cost, not kernels (16 ms of kernels in a 510 ms fold here). (Correction, porter fix round 2026-12-17 on gfx942: this cf-af2 table
+is the undercount fixed in that round, so the launch-bound reading does not follow from it; this card's next `--profile` run says
+what its small fold does.)
 
 ### Timing table, this card (fold timing lines, ms; default / `--no-fp8` / `--exact`), beside this card's 7f0c9b2 record
 
@@ -4114,7 +4119,8 @@ dispatches, flashGrid2R 0.84 ms (7), gridOutK 0.44 ms (2), then hipBLASLt kernel
 cf-af2 table's dispatch counts (about 200 in all, 6 gridInK over 4 passes) are a small fraction of what the fold launches (the P4 round
 counts about 6,000 launches a pass through the graph replay), so on this host the kernel-dispatch buffer appears to record the dispatches
 outside the replayed graphs only; the P4 record's gfx942 figure for the same fold (27 ms of kernels in a 395 ms fold) has the same character,
-so this is how the port's profiler branch behaves, not a gfx90a difference. cf-af3's table (892 ms of a 1626 ms span) looks complete.
+so this is how the port's profiler branch behaves, not a gfx90a difference. cf-af3's table (892 ms of a 1626 ms span) looks complete. (Porter fix round 2026-12-17 on gfx942: the cause is rocprofiler-sdk delivering a dispatch's
+record some time after the kernel ends, not the graph replay; graph-replayed launches are seen. Fixed in that round.)
 
 ### Timing table for this card (fold timing lines, one fresh process each; `--exact` beside; 7f0c9b2 = this card's earlier record where it has the case)
 
@@ -4165,3 +4171,137 @@ byte for byte on all 32 compared folds (12 + 4 + 11 gate files, 2 smoke, 3 timin
 binaries. GPU wall time 29 min through `timeit.sh` (19 phases: compile 348 s, af2 gate 230 s, its two arms 124 s each, af3 gate and arms
 2 min, stand-ins 3 min 47 s, trunk 55 s, repeats 63 s, timing 455 s, profile 11 s). This record states what this card ran; the wave64 gate
 stays satisfied by this platform at head.
+
+## Porter fix round 2026-12-17 (linux-gfx942, MI300X, wave64; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4.1, rocprofiler-sdk 1.4.1, amdgpu 6.16.13, kernel 6.8; answers the 85a9706 validators' `--profile` and README findings)
+
+Porter, fleet job on the mi300 host, pinned to GPU 0 (`HIP_VISIBLE_DEVICES=0`; `amd-smi process` empty on every GPU before use),
+every GPU run under `ulimit -c 0`. Fresh recursive clone of the fork at 85a9706 (cpp `2ef67e2`, unchanged). jeff's brief: two
+small fixes, nothing else -- the cf-af2 `--profile` undercount (the gfx942 validator's second ground) and the stale `--profile`
+sentences in the READMEs; models as ruled (the cached AF2 five, boltz2, intellifold2, opendde v1; no `--accept-model-terms`, no
+cf-af3 without a non-af3 `--model=`, no AlphaFold 3 weights); the FP8 default untouched. Fork commits: e64bec6 (profiler), d5c966e (READMEs).
+
+### The cause, measured
+
+Both validators' readings were tested with a debug build of `af3/src/profile.cuh` that counted, in `dispatchCb`, every kernel
+dispatch record rocprofiler-sdk delivered (accounted or not, by queue) and printed the counts before `stop()`'s flush, after it,
+and after a further 500 ms sleep and flush. cf-af2 5caj-msa (`--sequence=<5caj A> --a3m=fixtures/5caj-a.a3m --profile`):
+
+```
+[dbg before flush]           cb calls 1, records 2167 (off 2167), accounted 0,    queues: q4=7 q3=4 q1=1829 q2=327
+[dbg after flush]            cb calls 2, records 3214 (off 2167), accounted 1047, queues: q4=7 q3=4 q1=2876 q2=327
+[dbg after 500 ms + flush]   cb calls 3, records 11655 (off 2167), accounted 9488, queues: q4=7 q3=4 q1=11317 q2=327
+```
+
+and cf-af2 6mrr: 2170 / 4154 (1984 accounted) / 13580 (11410 accounted). So rocprofiler-sdk does see every dispatch, graph-replayed
+ones included (11655 of rocprofv3's 11666; the gfx90a reading, that the kernel-dispatch buffer records only the launches outside
+the replayed graphs, is not what happens), and the gfx942 reading is right in kind: at `stop()`, right after `cudaDeviceSynchronize`,
+only the records rocprofiler-sdk's own thread had already written were in the buffer (1047 of 9488 for the fold), and the rest
+arrived within the next half second, when `on` was already false, and were dropped. The validator's "below the watermark" detail is
+not the mechanism -- the records were not in the buffer yet, so no flush could have delivered them -- but the fix it asked for
+(wait for delivery) is the right one. cf-af3 agreed within 1% by accident of placement: it calls `prof::stop()` after the
+confidence stage and the output files are written, which gave rocprofiler-sdk the time to catch up; cf-af2 calls it right after
+the last pass. (The lag is rocprofiler-sdk's completion handling, run from its own thread per dispatch; the fold itself is not
+slowed by it: the profiled fold times equal the unprofiled ones.)
+
+### The fix (fork commit e64bec6, HIP branch of `af3/src/profile.cuh` only)
+
+The context also subscribes to the kernel-dispatch *callback* service for the `ROCPROFILER_KERNEL_DISPATCH_ENQUEUE` operation
+(exit phase), which runs on the launching thread as each packet is written, and counts dispatches in an atomic; `dispatchCb` counts
+delivered records the same way. A new `settle()` does `cudaDeviceSynchronize`, then flushes the buffer in a 5 ms loop until
+`delivered >= enqueued` (30 s cap, with a stderr line naming the shortfall if ever hit); `start()` and `stop()` both call it, so the
+window is exact at both ends (records of kernels launched before `start()` are all delivered, and dropped, before `on` goes true).
+The record layouts, the buffer and the CUPTI branch are unchanged; the table's format is unchanged. The enqueue callback needs
+no payload, so the `hip/api_args.h` trap from fb1e852 is not re-entered (only the record header from `fwd.h` is read).
+
+### Tables against rocprofv3, same binaries, same card (the brief's four folds; `agent_space/verify_profile.sh`)
+
+Quiet host (load average below 2; a first measurement of the final binaries overlapped the CUDA compile below and ran cf-af2
+5caj-msa 29% slower in both columns, so it was repeated). Each row is one fresh process per column, default path, `--profile`
+against `rocprofv3 --kernel-trace --output-format csv` of the same binary; the rocprofv3 column is the whole process, and for cf-af2
+also the fold window alone (the trace's dispatches after the first 2170 / 2167 of the process, the counts the debug build saw
+delivered before `start()`, i.e. the load and embedder phase; cf-af3 launches almost nothing before `start()`):
+
+| fold | `--profile` table | rocprofv3, whole process | rocprofv3, fold window | fold time, profiled / traced |
+|---|---|---|---|---|
+| cf-af2 6mrr (68 res) | 200.6 ms over a 201.1 ms span, 100% busy | 13595 dispatches, 209.5 ms | 11425 dispatches, 201.0 ms | 201.2 / 201.7 ms |
+| cf-af2 5caj-msa (261 res, deep MSA) | 2078.0 ms over 2078.2 ms, 100% | 11666, 2109.3 ms | 9499, 2083.3 ms | 2078.3 / 2083.3 ms |
+| cf-af3 boltz2 6mrr | 783.8 ms over 943.7 ms, 83% | 64318, 788.0 ms | (whole) | 948.4 / 951.9 ms |
+| cf-af3 boltz2 5caj-msa | 2388.7 ms over 2577.2 ms, 93% | 62072, 2391.0 ms | (whole) | 2587.4 / 2604.0 ms |
+
+Top rows, table / rocprofv3 (ms / calls): cf-af2 6mrr gridInK<128,512,4,float,64,1,3> 73.65 / 416 vs 73.61 / 420, flashGrid2R<32,2,32>
+28.61 / 608 vs 28.89 / 613, gridOutK 11.48 / 208 vs 11.64 / 210 (the 4, 5 and 2 extra rocprofv3 calls are the embedder's, before
+`start()`); cf-af2 5caj-msa flashGrid2R<32,2,48> 515.96 / 192 vs 522.91 / 193, flashGrid2R<32,2,32> 514.06 / 608 vs 518.52 / 613,
+triIn256K 175.52 / 416 vs 177.48 / 420; cf-af3 6mrr flashGridHalf<48,4,...> 147.48 / 4800 vs 147.68 / 4800, gridInK 99.40 / 560 vs
+99.14 / 560, hipBLASLt Cijk_..._MT32x16x64 61.01 / 4800 vs 61.05 / 4800; cf-af3 5caj-msa flashGridHalf 363.52 / 4800 vs 363.48 / 4800,
+fusedTransitionK<...bf16> 295.10 / 272 vs 295.24 / 272, flashGrid2R<32,2,32> 276.65 / 560 vs 277.28 / 560. With the debug counters
+still in (same accounting, one extra stderr line) the final build's logic reported enqueued = delivered on all four folds (13583,
+11655, 64318, 62072), and accounted 11413 / 9488 / 64125 / 61895 of them inside the window. Against the 85a9706 table on this card
+(204.7 ms, 808 calls on 5caj-msa; 30.7 ms, 1529 calls on 6mrr) the cf-af2 figures are now within 0.3% of rocprofv3's fold window,
+and cf-af3's within 0.6% of the whole process (they lost a tail before: 56079 of 61958 calls on kitchen-sink). The `--profile` fold
+takes the same time as the traced or the plain one (cf-af2 5caj-msa 2078 ms; the gate's plain fold 2261 ms is the gate's own run
+with the a3m under its tmp directory, same scores).
+
+### Small cf-af2 folds are not launch-bound on this card (correction of the P4 round's statement)
+
+The P4 section above says "cf-af2 on 6mrr (68 residues) is a different story: the in-process profiler shows 27 ms of kernels in a
+395 ms fold (7% busy) - a small fold is bound by the graph replay's per-launch cost on HIP". That reading came from the broken table.
+With the fixed table (and rocprofv3 agreeing), cf-af2 6mrr on this card is kernel time for essentially the whole fold: 200.6 ms of kernels over a 201.1 ms span, 100% busy, in a 201.2 ms fold; rocprofv3's fold window 201.0 ms over 11425 dispatches (gridInK<128,512,4,float,64,1,3> alone 73.65 ms, 37%, then flashGrid2R<32,2,32> 28.61 ms and gridOutK 11.48 ms). 5caj-msa is the same: 2078.0 ms of kernels in a 2078.3 ms fold.
+The gfx1201 validator's sentence that repeats it ("a small cf-af2 fold on HIP is the graph replay's per-launch cost, not kernels
+(16 ms of kernels in a 510 ms fold here)") and the gfx90a observation (6.4 ms in a 449 ms fold) rest on the same undercount, so the
+"launch-bound" claim is withdrawn for every card; what each card's small fold actually does is for its next `--profile` run to say.
+Correction notes are added at those three places.
+
+### Gates and tests at this head (this card)
+
+Build: `bash build.sh af2 af3` (the README's command, hipcc from the TheRock wheels, no nvcc) -> `built ./cf-af2 ./cf-af3`, 0 errors,
+246.1 s through `timeit.sh` (compile); `cf-af2.arch` gfx942. Then the chain `agent_space/chain.sh`: the four-fold profile check above,
+the gates and trunk tests plainly, and the same with a wrapper in the binaries' place that appends `--profile` to every cf-af2 /
+cf-af3 call (`exec .../cf-af2.real "$@" --profile`; the gate drivers only ever name `cf-af2` / `cf-af3`). The multi arm ran plainly
+only: a flag appended to a `--multi` command line lands in its last lane, and profiling one lane of a shared process is not a
+supported use on CUDA either. Weights as ruled, served arm model-filtered (`af3_served.py`, the earlier jobs' driver).
+
+- Plain: `python3 af2/gate.py --only=folds,refusals,served,multi` exit 0 (12 folds ok, 2 refusals ok, served ok on 17, multi ok on 3:
+  6mrr 1.884 / 85.34 / 0.6082, 5caj-seq 21.833 / 31.95 / 0.2133, 5caj-template 0.208 / 97.46 / 0.9274, 1brs-multimer 17.221 / 38.34 /
+  0.1803, 1brs-multimer-template 0.284 / 94.91 / 0.8922, 6mrr-x12-monomer 0.901 / 81.29 / 0.2357, 5caj-msa 1.809 / 96.01 / 0.9136,
+  5caj-msa-defaults 1.794 / 96.08 / 0.9145, 5caj-template-model2 0.227 / 97.75 / 0.9327, 5caj-seq-model3 22.979 / 31.37 / 0.2151,
+  1brs-multimer-template-model5 0.245 / 95.75 / 0.9106, 5caj-two-slots 0.206 / 97.47 / 0.9275: every cell equals the 85a9706 validator's
+  on this card). `python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults` exit 0 (boltz2-6mrr 0.581 / 96.48 / 0.8111,
+  intellifold2-6mrr 1.612 / 85.19 / 0.7007, opendde-6mrr 0.821 / 89.58 / 0.8737, boltz2-5caj-template 0.266 / 97.76 / 0.9757, defaults
+  rows ok; as at 85a9706); `af3_served.py` 7 of 7 rms 0.0000 A. `python3 dev/test_trunk.py af2 --model=model_1_ptm` PASS x3,
+  `af3 --model=boltz2` PASS x3.
+- With `--profile` appended to every call: `af2/gate.py --only=folds,refusals,served` exit 0, 12 folds with the same twelve score
+  triples (6mrr 1.884 / 85.34 / 0.6082 in 201.5 ms; 5caj-msa 1.809 / 96.01 / 0.9136 in 2090.3 ms), 2 refusals, served ok on 17;
+  `af3/gate.py` exit 0, the same four triples and the defaults rows; `af3_served.py` 7 of 7 rms 0.0000 A; trunk tests PASS x3 and x3
+  (the af3 runs print 6 tables, the af2 runs 3: cf-af2's `--embeddings-only` exit is before its `prof::stop`, as upstream has it).
+  No run printed the "records were not delivered" line.
+
+All GPU runs through `timeit.sh` (compile 1, test 29) and `session.sh`.
+
+### CUDA no-regression compile
+
+`af3/src/profile.cuh` is compiled by nvcc too (the change is inside its `#if defined(__HIP__)` branch), so the CUDA 13.5 compile was
+re-run as in the earlier rounds, on a copy of the committed tree with the CUDA 13.5 toolchain wheels from the earlier job directory
+(`PATH`, `LIBRARY_PATH`, `CPATH` into it): `bash build.sh af2 af3 --archs="75 80 89 90 100" --cuda-home=<cuda13>` ->
+`built ./cf-af2 ./cf-af3` for sm_75,sm_80,sm_89,sm_90,sm_100, exit 0, 1 min 49 s, 0 errors. sm_70 with CUDA 12.8 stays owed to the
+mi355 host, as before.
+
+### READMEs (fork commit d5c966e)
+
+`README.md`'s ROCm bullet no longer says `--profile` is unavailable on AMD GPUs; it says `--profile` reads rocprofiler-sdk
+(`librocprofiler-sdk.so.1`, in the same wheels) in place of CUPTI. `af2/README.md` and `af3/README.md` flag tables: "needs CUPTI
+... ; on an AMD GPU, ROCm's rocprofiler-sdk". The requirements lines that name CUPTI's headers describe the CUDA build and stand.
+
+### Integrity and bookkeeping
+
+`git status --porcelain` clean (tracked files) in the clone and in `cpp` after the chain (the wrapper scripts restored to the real
+binaries; untracked build output only). `python3 utils/jargon.py --port colabfold-cuda`: clean, both before and after the push.
+Pushed `moat-port` 85a9706..d5c966e (two commits, nothing amended; the fork's ref read back d5c966e). `advance-head` to d5c966e,
+stage `ported`, work lock released. The 85a9706 validators' records stand as written; the `validation-failed` of this card is
+answered by this head for its second ground only -- the first (data-test59 FP8 block-0 relRMS 3.08e-3, the FP8 default) is jeff's open
+question and nothing here touches it.
+
+### Owed after this round
+
+- jeff: the data-test59 FP8 figure, as before.
+- Reviewer: the delta 85a9706..d5c966e (one HIP-branch header change, three README lines).
+- Unchanged: sm_70 CUDA 12.8 compile on the mi355 host; the multi-arm HIP capture hazard's ruling; the squash-list items.
