@@ -4341,3 +4341,38 @@ The table and the trace agree to 0.3% in total and to 0.03 ms a row (the 85a9706
 
 `review-passed` at d5c966e. Owed, unchanged: sm_70 CUDA 12.8 compile on the mi355 host; the multi-arm HIP capture hazard's ruling (the note above joins that round); the squash-list items; jeff's data-test59 FP8 question.
 
+
+## NVIDIA reference run 2026-12-17 (H100 80GB HBM3, upstream unmodified; primary session, bounded Slurm jobs)
+
+jeff released the hold on the NVIDIA runs 2026-12-17 and asked for the H100 if available; it was. Upstream colabfold-cuda
+`1ca029dba6dbe4502531eeda8c0c8f866e385113` (the port's base), `cpp` `15a2135e1acd986be6d86d1578038982a372b234`, `bash build.sh af2 af3`,
+CUDA 13.3 (nvcc 13.3.73), driver 590.48.01, sm_90a, 0 errors. Weights: AF2 x5, boltz2, intellifold2, opendde v1, ccd only; no AF3
+weights, every cf-af3 run with an explicit non-af3 `--model=`. The Baseline GPUs note above (V100 + RTX PRO 4000) is superseded for
+`--exact` and `--no-fp8` by this run; the Blackwell card is still the only one that runs upstream's FP8 forms (below).
+
+- **FP8 is off on Hopper upstream**: `fp8Tensor()` (`af3/src/common.cuh`) ends `return ccOf() >= 89 && ccOf() != 90;`. Default equals
+  `--no-fp8` byte for byte on all 27 PDBs on the H100. The A100 (the card the oracle bounds and gate files were recorded on) has no
+  FP8 either. So upstream's 2e-3 block-0 bound has no recorded measurement with an FP8 form running.
+- **data-test59 block-0 pair relRMS (fast bound 2e-3)**: H100 default 5.34e-4 (no FP8 form runs), `--no-fp8` 5.34e-4, `--exact`
+  3.73e-7; gfx942 3.08e-3 / 2.63e-4 / 3.25e-7. Diagnostic only (not upstream's shipped behaviour): a copy with the Hopper exclusion
+  removed reads block 0 1.19e-2 and final pair 1.87e-2 (bound 5e-3), all four oracle fast arms fail; that build turns on every FP8
+  form, more than the AMD port reaches.
+- **Templated oracles**: against CPU-JIT-built oracles the H100's f32 arms miss with gfx942's figures to three digits (5caj-template
+  9.40e-3 / 3.10e-3 / 2.38e-3; 1brs-template 1.22e-2 / 2.10e-2 / 2.08e-2; model5 8.21e-3 / 1.41e-2 / 2.53e-2); against no-JIT oracles
+  all six arms pass (f32 at 3e-7 to 1.3e-6). This confirms the Investigations section on CUDA hardware.
+- **`--exact` agreement, NVIDIA against AMD** (plan P2 exit criterion): af2 `--exact` equals gfx942's to the printed digit on 6mrr
+  (1.883 / 85.35 / 0.6084), 5caj-seq (21.882 / 31.95), 5caj-seq-model3 (23.136 / 31.18), 5caj-msa (1.809 / 96.01 / 0.9136) and
+  1brs-multimer-template-model5 (0.245 / 95.75 / 0.9106); 1brs-multimer 17.192 / 38.34 against 17.175 / 38.36. af3 gate `--exact` equals
+  gfx942's on all four cleared cases. The nine boltz2 stand-ins `--exact` equal gfx942's on every row and bond figure (6mrr 0.581 /
+  96.48 / 0.8113; kitchen-sink 66.27 / 0.9525, ligand 0.517; glycan 94.23 / 0.8861; 5caj-msa 1.625 / 95.13 / 0.9552; ...).
+- **af2 gate, H100 default, held to the A100 file**: exit 1 with 2 MOVED: 1brs-multimer 17.427 / 38.35 / 0.1791 and
+  1brs-multimer-template-model5 0.242 / 95.76 / 0.9104 (A100 0.388 / 95.52 / 0.9095). Upstream's own build on another NVIDIA card
+  misses the A100 file on two of the four cases the AMD cards moved on. Served 17/17, multi 3/3, refusals 2/2. af3 gate (cleared
+  models) exit 0, filtered served 7/7. Trunk tests 6/6 PASS.
+- **Stand-ins default (= `--no-fp8`) on the H100**: 6mrr 0.580 / 96.49 / 0.8068; 6mrr-gol-sep3 1.638 / 88.62 / 0.9238, ligand 0.086;
+  dna-duplex 95.24 / 0.5749; dna-5cm 91.14 / 0.8000; kitchen-sink 64.64 / 0.9380, ligand 0.447; glycan 94.16 / 0.8816; 5caj-msa 1.618 /
+  95.12 / 0.9557; 5caj-template 0.267 / 97.76 / 0.9757; 1brs-template 0.559 / 96.13 / 0.9691.
+- **Timing, H100, ms, median of 3** (default / `--exact`): cf-af2 6mrr 63 / 150; 5caj-msa 550 / 5308; 6mrr-x12-monomer 1780 / 17988;
+  cf-af3 boltz2 6mrr 415 / 992; kitchen-sink 543 / 2605; 5caj-msa 853 / 3848. (gfx942 default at 00370c8: 193, 2086, 9600, -, 2394, 2580.)
+- Full record with commands and logs is on the primary's scratch (`nv-h100-results.md`); the test59 featurise command was
+  reconstructed (query row of `fixtures/test.a3m`, `--a3m=fixtures/test.a3m --recycles=0`).
