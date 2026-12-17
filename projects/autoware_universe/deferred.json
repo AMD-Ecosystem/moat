@@ -239,6 +239,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-17T00:22:58Z",
       "decided": null
+    },
+    {
+      "id": "autoware-streampetr-first-frame-memory-uninitialized",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream camera_streampetr: the first inference reads the head's pre_memory_* input buffers before anything zeroes them (wipe_memory() runs only once is_inference_initialized_ is set; CudaTensor allocates with cudaMalloc, which does not zero). On gfx1100 at 6dadb250 one fp16 run of 20 frames got pre_memory_velo values up to 1.25e7 on frame 0; fp16 overflowed them to inf in post_memory_velo (70 values), which carried into frame 1 (CPU ONNX Runtime on those inputs gives NaN; the node published 195 objects against a normal ~100). By frame 2 the memory was finite. A second fp16 run on the same host read zeros and matched CPU 99%. Code unchanged from upstream merge base 5f8fccaa; a fix is zeroing the pre_memory_* bindings once after allocation. Not run on CUDA.",
+      "refs": [
+        "projects/autoware_universe/notes.md: Validation 2026-12-17 (linux-gfx1100)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T06:25:10Z",
+      "decided": null
     }
   ]
 }

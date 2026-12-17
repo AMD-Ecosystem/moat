@@ -2307,3 +2307,103 @@ Requested by Jeff Daily. pr-review skill on `git diff e8954bc2...6dadb250` (`per
 - `6dadb250` body: "The head excludes only reduce_mean, sqdiff and rsqrt from FP16 quantization" omits sigmoid and softmax, which it also excludes. The squash should say "Of the layer normalization's operations, the head excludes only reduce_mean, sqdiff and rsqrt ...".
 
 Environment: no `FLEET_VENV`. The first attempt at a private venv created it and installed packages into it in one command, which the fleet guard refused as a whole, so no venv existed and every MOAT tool in this review (orient, `set-state reviewing` and `review-passed`, `session.sh`, `jargon.py`, `prose.py`, the first two `commit-project` calls) ran on the image's `/opt/python-3.11-venv` interpreter, with MOAT's `jsonschema`/`pyflakes` from the job's `pylib` on `PYTHONPATH`. Nothing was installed into or changed in that interpreter. A private venv with no package installer (`python -m venv` in the job directory) was then made and put first on PATH for this correction's commit. The ONNX op count used the image interpreter with `-I`, read-only, on the fourth review job's hard-linked model file.
+
+## Validation 2026-12-17 (validator, linux-gfx1100 fleet job rx7900-20261216-230514-val4-autoware-universe-gfx1100-prompt; AMD Radeon Pro W7800 48GB, gfx1100, wave32, Device ID 0x7449, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher; fork `moat-port` at 6dadb250baf6bb21c5ecbf8dd247fc4cf3c03cc9)
+
+Requested by Jeff Daily: revalidate this platform, which failed at 49f57b12 on the hipSetDeviceFlags hang (rocm-systems#18141), now that the underlay is autoware_cuda `moat-port` 18726d6 (no hipSetDeviceFlags in the MIGraphX TrtCommon constructor; DOUBLE tensors as float) and the fork carries 7a6c7192, 4b40b406, e8954bc2 and 6dadb250. No lock was taken; nothing was pushed to the fork.
+
+**Verdict: completed at 6dadb250.** Both build forms build from an empty workspace. Stage 2's tests give 379 results, 0 errors, 0 failures, 2 skipped. To get there, the three tests that compile a program inside a 60 s or 600 s ctest limit were run directly with fresh programs (below). Every stage 1 check reproduces the earlier rounds. The three nodes that stalled here at 49f57b12 now answer every frame with no environment override: CenterPoint 10/10, pointpainting 5/5 and TransFusion 4/4. The component-container case passes 3/3. StreamPETR matches CPU ONNX Runtime in FP32 and FP16. Every other MIGraphX node matches its CPU reference. No log of any run has a `failed to set the handler` line. One upstream finding is new: the StreamPETR first frame reads memory that nothing has zeroed; it is registered as deferral `autoware-streampetr-first-frame-memory-uninitialized` and is not gated.
+
+### Environment (hard links, not moved, from autoware_cuda job rx7900-20261216-093612-val6-autoware-cuda-gfx1100-prompt; nothing shared on the host changed)
+
+- `cp -al` of that job's `env/` and `deps/` (MIGraphX 2.19.0.20250912-17-889-gf0239c965 built for gfx1100, protobuf/abseil prefix, ROS 2 Jazzy debs root, HF models, underlay sources). From its venv, the missing site-packages entries were hard-linked into `$FLEET_VENV`: the TheRock ROCm 10.2.0 SDK (`_rocm_sdk_*`, `rocm_sdk*`, `rocm_sdk_device_gfx1100`), onnxruntime 1.32.0, colcon, patchelf and friends. Their console scripts were copied with this venv's shebang. Two dist-infos whose modules already exist here (packaging, filelock) were skipped, and stale `.pyc` were deleted.
+- That job's path is 4 characters shorter, so the alias is **`/tmp/awg4` padded with `x` to 84 characters, a symlink to this job directory**. `env/scripts/relocate.py` replaced the old path: 498 text files with this path, 682 binaries with the alias, 23 symlinks relinked, each written to a new inode. patchelf then reset the 12 alias RUNPATHs to this job's real path.
+- Checks: `tools/oldscan.py` over `env`, `deps`, `au` and both installs finds no file naming any of the 179 other job directories or older aliases, apart from the stage-2 helper instructions file (`au/COMMON.md`), which names the old gfx942 alias in prose. No symlink points at another job, and no RUNPATH names the alias or another job.
+- Re-verified: `hipconfig --version` 7.17.26434-0000000; `rocm-sdk version` 10.2.0; `rocm-sdk path --root` is this venv. `rocminfo` shows gfx1100 (AMD Radeon Pro W7800 48GB). `migraphx-driver verify dummy_network.onnx --gpu` reports "MIGraphX verification passed successfully".
+- Underlay `env/aw_ws`: `git ls-remote` gives autoware_cuda `moat-port` 18726d64, cuda_blackboard 2a121244 and autoware_universe `moat-port` 6dadb250. The underlay source equals a fresh `git archive 18726d6` and a fresh cuda_blackboard clone (`diff -rq`, identical). `build_underlay.sh` (Release, `-DAUTOWARE_HIP=ON`, gfx1100, `BUILD_TESTING=OFF`) built 16 packages, rc 0, in 1 min 32 s, with `AUTOWARE_HIP is ON` for autoware_cuda_utils, cuda_blackboard and autoware_tensorrt_common (MIGraphX 2.19.0). `strings` finds 0 `hipSetDeviceFlags` in the installed `libautoware_tensorrt_common.so`.
+- `MAX_JOBS=8` (2 colcon workers x `-j4`). Every GPU run used `ulimit -c 0` and `timeout`. colcon and rclpy ran on the debs' `/usr/bin/python3`; MOAT tools and ONNX Runtime on `$FLEET_VENV/bin/python`. Disk: 522 GB free at the start, 304 GB before cleanup (other jobs write too).
+- Seen in every log and harmless: about 108 `Failed to load device type specific kpack object for ISA amdgcn-amd-amdhsa--gfx1100` lines for `libMIOpen.so.1` at `AMD_LOG_LEVEL=1`, and a `register-python-argcomplete` traceback when ROS setup files are sourced (the copied argcomplete has no `scripts` module; shell completion only).
+
+### Builds at 6dadb250 (rc 0)
+
+- **`-DAUTOWARE_HIP=ON`, Release**, empty workspace from `git archive 6dadb250` (`env/scripts/build_ws.sh w/ws_h`): the 17 port packages, the three consumers and upstream's CPU autoware_pointcloud_preprocessor, 29 packages in 18 min 50 s. The log has 16 `AUTOWARE_HIP is ON, building ...` lines (apollo prints none by design; image_projection_based_fusion prints `pointpainting`), 0 macro-redefinition lines and 1,142 `warning:` lines. All 11 HIP kernel libraries carry `hip-amdgcn-amd-amdhsa--gfx1100` code objects only (SDK `clang-offload-bundler --list` on `.hip_fatbin`). `nm -D` of the preprocessor node library finds 0 `hipSetDeviceFlags` (7a6c7192).
+- **README form**, empty workspace (`env/scripts/readme_build.sh w/ws_r`): each of the 17 READMEs' command in turn, then the 3 consumers, as `colcon build --packages-up-to <pkg> --cmake-args "-DCMAKE_PREFIX_PATH=<ROCm SDK>;<MIGraphX prefix>" -DCMAKE_HIP_ARCHITECTURES=gfx1100`. The README's `/opt/rocm` is replaced by the SDK and MIGraphX prefixes. The environment-only additions are `-DPython3_EXECUTABLE=/usr/bin/python3 -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF`. All 20 invocations are rc 0, 2,018 s in total; the longest are pointpainting 419 s and the preprocessor 414 s. The log has 16 `cuda is not found, building ...` lines and 0 `AUTOWARE_HIP is ON`. The caches hold `AUTOWARE_HIP:BOOL=OFF` (16) and an empty `CMAKE_BUILD_TYPE` (29).
+
+### Stage 1
+
+- **Preprocessor gtests** (`env/scripts/test_s1.sh`):
+  - Release workspace with `--repeat until-fail:20`: 20 runs of `[  PASSED  ] 8 tests` and 20 of `[  PASSED  ] 20 tests`, "100% tests passed".
+  - README workspace: test_cuda_combine_cloud_handler 8/8 in 20/20 runs, and test_cuda_pointcloud_preprocessor 19/19 in 20/20 runs with `--gtest_filter=-*UndistortionLeavesXyzirctTimeStampsUntouched`.
+  - The excluded test alone aborts (rc 134) on upstream's `undistort_kernels.cu:234` assert `twist_global_stamp_nsec > pointcloud_stamp_nsec` (deferral `autoware-undistort-test-trips-stamp-assert`; recorded, not gated).
+  - `AMD_LOG_LEVEL=3`: `Gfx Major/Minor/Stepping: 11/0/0, Device ID: 0x7449`, 26 `hipLaunchKernel`.
+- **Ground segmentation vs the CPU reference on wave32** (`harness/ground_segmentation` against the README install; `naive.cu` from `make_naive.sh`):
+  - `./gs_fixed 20 <seed>` for seeds 7, 11 and 23: 60 of 60 runs give 0 mismatches and 0 missing, and every run is identical to run 0.
+  - Label hashes `04516cba11e18f95`, `7cd4bb48f4483e7f` and `957f6d786c501316`, identical to every earlier round. Seed 7: 150,516 ground, 4,848 non-ground, 7,832 box-filtered.
+  - `gs_naive 3 7` on this 32-wide wavefront: 0 mismatches, hash `04516cba11e18f95`, as at 49f57b12 here.
+- **Occupancy grid** (`env/scripts/ogm.sh`, `harness/occupancy_grid_map` out of tree against the README install):
+  - test_utils, costmap_unit_tests, fusion_policy_unit_tests, test_pointcloud_based_method (GPU node) and test_ogm_geometry, `--repeat until-fail:20`: "100% tests passed, 0 tests failed out of 5".
+  - `test_synchronized_grid_map_fusion_node`, the known upstream publish-before-discovery race (recorded, not gated): 0 of 40 single runs passed, each with `IndexError: list index out of range` (1 of 40 here at 49f57b12, 0 of 40 at fc79489).
+- **Node probes** (`harness/node_probes`, copy in `env/probes/stage1`; `run.sh` calls `/usr/bin/python3`; `s1` = README workspace, `h` = Release workspace). Every count equals the 49f57b12 records:
+  - p1 voxel (h): 32x16x8 gives 4096/4096 with max centroid error 4.77e-7; 40x25x8 gives 19,713, equal to the upstream radix `end_bit` model.
+  - p2 preprocessor: 56,582 / 56,586 / 56,582 on both workspaces.
+  - p3 concatenate vs upstream's CPU node: max |GPU-CPU| 0 m stationary and 3.81e-6 m moving; the late lidar is shifted +0.200 m by both.
+  - p4 noise filter, seeds 3/11/29: 69,382 / 69,054 / 69,187, identical sets. p5 outlier filter: 68,676 / 68,580 / 68,501, identical sets.
+  - p6 ground segmentation, scenes 7/11/23: EXACT, no duplicates.
+  - p7 container, preprocessor first: both components load, the preprocessor output is identical to standalone p2, and ground segmentation is exact. Ground segmentation first: `Failed to find class with the requested plugin name` (registered upstream issue `autoware-gs-component-preloads-preprocessor-components`); ground segmentation is still exact.
+  - p8 projective grid: wall, behind-wall and side checks pass. Free cells end at 4.75 m, so the probe's stale 5.25 m assertion prints FAIL, as at 49f57b12 here.
+  - Noise-filter SIGINT (`p4x_noise_shutdown.py --frames 3`, 7 runs, h): exit 245 (segfault) in 6, clean exit in 1. This is upstream bug `autoware-cuda-noise-filter-sigint-crash`, recorded, not gated.
+  - The README build's p2 bytes differ from the Release build's p2 bytes (different optimization); each matches its own container run.
+- **Container case** (`harness/node_probes/p9_container_gpu_first.py` via `harness/stage2_nodes/gfx1100_6dadb250/p9.sh`; CenterPoint base v4.1 fp32 loaded first, then the preprocessor; 2 clouds each; `AMD_LOG_LEVEL=1`; Release workspace): **3 of 3 runs** load both components. CenterPoint publishes 2 of 2, each the 5 reference boxes (CAR 0.764 (-12.00, 2.05), CAR 0.699 (10.13, 3.42), CAR 0.446 (16.14, -4.98), CAR 0.389 (5.99, -12.05), TRUCK 0.357 (-8.15, -5.97)). The preprocessor publishes 2 of 2 (56,582 / 56,586). Each container log has 0 handler lines. A fourth run with `--ref` against standalone p2 on the same Release build: "identical to the standalone probe 2 output: True" for both clouds.
+- **Non-GPU tests** (README workspace, `colcon test --ctest-args -E '^test_'` over every built package): 1,489 results, 0 errors, 0 failures, 603 skipped. Every skip is ament_cppcheck, because Ubuntu's cppcheck 2.13 is on its slow-version list (the environment gap of every round).
+
+### Stage 2 tests
+
+`env/scripts/test_s2.sh w/ws_h` (`colcon test` of the 14 stage-2 packages plus 3 consumers, `--ctest-args -R test_ --timeout 1200`, `HOME=<job>/env`). No `*.mxr` existed anywhere under the job beforehand, so every program compiled fresh. The run took 20 min 18 s, while the README build and two node helpers shared the CPU and GPU.
+- First pass: 370 results, 3 errors, 3 failures, 2 skipped. The three are ctest TIMEOUT kills during the MIGraphX compile; the package's own TIMEOUT property overrides `--timeout`:
+  - `test_model_inference` (calibration, TIMEOUT 60; compiles the 1x5x1860x2880 program);
+  - `test_cnn_classifier` (TIMEOUT 600);
+  - `test_traffic_light_recognition_node` (TIMEOUT 600).
+- Every other test passed: yolox 17, traffic_light_classifier 66 with 2 lamp skips (upstream `GTEST_SKIP`), fine_detector 7, centerpoint 12, image_projection_based_fusion 19, transfusion 5, simpl 50, shape_estimation 38, diffusion_planner 123, euclidean_cluster 30.
+- Run directly without the ctest limit (`harness/stage2_nodes/gfx1100_6dadb250/tl_direct.sh`; all `*.mxr` moved aside first, so the programs compiled fresh), each rc 0 with 0 handler lines:
+  - test_model_inference `[  PASSED  ] 2 tests` in 36 s;
+  - test_cnn_classifier `[  PASSED  ] 10 tests` in 941 s (nearly all compile);
+  - test_traffic_light_recognition_node `[  PASSED  ] 1 test` in 171 s.
+- With those programs cached, `colcon test` of the three packages passes in 8, 13 and 3 s. **Stage 2 totals 379 results, 0 errors, 0 failures, 2 skipped**, the same as gfx942 at e8954bc2. As at 49f57b12 here, a first run on this GPU needs a longer test limit or a warm cache; recorded, not gated.
+
+### Stage 2 nodes on the GPU (no `AMD_SERIALIZE_KERNEL`, `HSA_ENABLE_INTERRUPT` or other override; scratch model directories, so no program landed under `env`)
+
+| node | runs and reference | result | handler lines |
+|---|---|---|---|
+| lidar_centerpoint (base v4.1, fp32, `harness/stage2_nodes/b_cp_pp` via val6's `probe10.sh`) | 10 runs x 2 messages; reference = the 5 reference-matched boxes (round 3 / val6 18726d6 run) | **10 of 10 runs publish 2 of 2**; all 20 outputs have the 5 boxes, max field difference 2.9e-6 (`cmp_ref.py`); run 1 compiled both fp32 programs | 0 |
+| pointpainting (fp32, shipped thresholds, `exp_pp.sh`, N=2) | 5 runs; reference = TRUCK 0.490 at (-8.148, -5.912) (investigation and gfx942 validation) | **5 of 5 publish 2 of 2**, each that box | 0 |
+| lidar_transfusion (fp32, shipped `voxels_num` opt 30000, cloud_capacity 100002, clouds 0 then 1, `.mxr` deleted before each run) | 4 runs vs `tf_reference.py` (numpy voxelization + CPU ORT + upstream postprocess; 4/5/5 objects, as on gfx942) | **4 of 4 answer both clouds**: 4 and 5 objects, labels equal, max \|d\| score 2.4e-4, xy 3.6e-4 m, z 7.8e-4 m, dims 1.2e-3 m; frame wait 65.8/73.3 s (run 1, cold), then 23.6-28.6 s (runtime compiles of each new voxel count) | 0 |
+| camera_streampetr fp32 (dump variant: `sp/dump/patch.py` on a scratch copy, overlay `w/ws_spd`; `sp_params_fp32_003.yaml`; 20 frames) | `cmp_ort.py` (CPU ORT 1.32.0 on each call's inputs) + `match.py` | node rc 0, 19 messages; all_cls_scores 6.5e-5, all_bbox_preds 4.1e-4, outs_dec 9.5e-5, img_feats 2.0e-6, post_memory_timestamp 0 (FLOAT32); published = node decode 19/19 and = CPU decode counts 19/19 (49 to 131 objects); **1690/1690 matched both ways**, centers vs CPU 6.3e-5 m (README: within 2e-4 m), scores 7.0e-7 | 0 |
+| camera_streampetr fp16, committed exclusion list (`sp_params_fp16_003.yaml`), run A (fresh fp16 compile) | same | published = node decode 19/19; 1707/1972 published with a same-class CPU box within 0.1 m, 1707/1780 the other way; the gap is the first-frame finding below | 0 |
+| camera_streampetr fp16, run B (cached program) | same | frame-0 memory all zero; published = node decode 19/19; **1762/1775 (99.3%) published with a same-class CPU box within 0.1 m, 1761/1779 the other way**; all_cls_scores <= 3.5e-2 on the first frames | 0 |
+| camera_streampetr, shipped library and shipped params (fp16, shipped thresholds) | node runs | rc 0, 19 messages for 20 frames, `post_memory_timestamp ... FLOAT32` | 0 |
+| tensorrt_yolox seg16cls, car_ped_tl_detector; traffic_light_fine_detector; traffic_light_classifier CNN (helper, `harness/stage2_nodes/gfx1100_6dadb250/a_image_SECTION.md`) | numpy replicas + CPU ORT + upstream decode, as on gfx942 | all PASS: seg16cls fp32 14/14 x 6 frames, 0 px, score 2.4e-7, mask 0/595,200 px; fp16 14/14, 2 px, 1.4e-3, 0.070% px; car_ped_tl 4/4 x 15, 0 px, 1.8e-7; fine detector fp32/fp16 all ROIs 0 px; classifier fp32 54/54, 1.2e-7, fp16 24/24, 2.7e-6 | 0 in all 12 logs |
+| lidar_apollo_instance_segmentation, calibration_status_classifier, simpl_prediction (helper, `d_misc_SECTION.md`) | as on gfx942 | all PASS: apollo 5/5 clusters x 3 frames, identical point sets, 3.2e-8 (fp16 1.5e-4); calibration logits within 0.0070 / 0.0246 of CPU (fp16 0.0070 / 0.0278), same decision, projected points 86,665 / 86,589; SIMPL 161/161 paths, conf 4.6e-6, waypoints 8.2e-5 m (fp16 162/161 against a 0.1498 CPU score at the 0.15 threshold) | 0 |
+
+Notes on the table:
+- The YOLOX letterbox comparison needed the FMA-contracted replica, as at 49f57b12 here ("Lesson for cuda-to-rocm: modelling a GPU kernel's arithmetic needs the compiler's FMA contraction"). With it the node's tensor is matched bit for bit; `preprocess.cu` is unchanged from upstream.
+- **StreamPETR first frame (upstream; deferral `autoware-streampetr-first-frame-memory-uninitialized`, recorded, not gated).** In fp16 run A, the frame-0 dump of the head's `pre_memory_velo` input holds values up to 1.25e7. Nothing had written that memory yet. `wipe_memory()` zeroes the `pre_memory_*` bindings only once `is_inference_initialized_` is set, and `CudaTensor` allocates with `cudaMalloc`, which does not zero (`network.cpp`, unchanged from upstream merge base 5f8fccaa). In fp16 those values overflow to inf in `post_memory_velo` (70 values), which carries into frame 1's input (36 values). CPU ONNX Runtime on that input returns NaN, and the node published 195 objects against about 100 on neighbouring frames. From frame 2 on, the memory is finite. Run B on the same host read zeros. Without frame 1, run A matches 1707/1777 (96%). The fp32 run is not affected in its comparison: CPU gets the same inputs, and fp32 does not overflow. The fix would zero the four bindings once after allocation. Not run on CUDA.
+- Build-only packages, exact failures on this host (`migraphx-driver read --onnx`, logs `<job>/logs/parse/`):
+  - frnet_ot128 and frnet_qt128: `ScatterND: incorrect update shape. Update dimensions must match indices and data`.
+  - diffusion_planner: `reshape: Wrong number of elements for reshape: reshape has 0 elements whereas the input has ...`; its decoder: `... has 1 elements ...`; its turn indicator: `DOT: inner dimensions are not compatible: {1, 256} x {272, 5}`.
+  - The diffusion_planner encoder parses, and `migraphx-driver compile --gpu` aborts: `LLVM ERROR: Failed to infer result type(s): "rock.transform"(...) {} : (tensor<64x3200xf32>) -> ( ??? )` (rc 134; gfx942 reported the same with 64x40960).
+  - shape_estimation: `pointnet.onnx` is not on Hugging Face; not run (README says so).
+
+### Gates
+
+- CUDA compile: not run here (no nvcc). It passed at e8954bc2 ("CUDA 12.8 + TensorRT 10.8 compile check at e8954bc2"), and 6dadb250 changes only a README line (`classify`: doc-only).
+- `python3 utils/jargon.py --port autoware_universe`: clean (after fetching the fork's `main` into the clone).
+- Documentation: every README's ROCm command builds from an empty workspace on gfx1100 (above).
+- Fork clone `projects/autoware_universe/src` at 6dadb250, `git status --porcelain` empty. Nothing was pushed to the fork.
+
+### Kept for reuse
+
+`harness/stage2_nodes/gfx1100_6dadb250/`: the two helper write-ups, their instructions (`COMMON.md`), and the runners written here: `p9.sh`, `cmp_ref.py`, the StreamPETR `run_dump.sh` and `tl_direct.sh`. They name this job's path.
+
+### Cleanup
+
+Deleted at the end: the workspaces `w/ws_h`, `w/ws_r` and `w/ws_spd`, the ground-segmentation and occupancy-grid harness builds, the underlay's `build`/`install`/`log`, the fresh fork-check clones, the StreamPETR tensor dumps, every `*.mxr`/`.mxr.key` compiled in this job, and the `/tmp/awg4...` alias. No node process of this job is left running. The job keeps `env/` and `deps/` (hard-linked to val6's copies, apart from the relocated files), the node-run scripts and logs under `au/` (29 MB), and `logs/`. A later job copying `env/`/`deps/` must replace the alias string `/tmp/awg4` + `x` padding (84 characters) and rebuild the underlay. `df -h /`: 312 GB free at the end.
