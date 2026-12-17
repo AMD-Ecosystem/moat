@@ -438,13 +438,13 @@ translation unit that includes `<complex.h>` before a hipCUB shim fails deep ins
 `rocprim/types/tuple.hpp` with `expected ')'` and `_Complex float` conversion errors. If the
 translation unit does not use `I`, `#undef I` in the shim before including hipCUB. (gpu4pyscf)
 
-**Three rocPRIM radix sort defects give a wrong order or a broken permutation where CUB is
-correct.** They are the next three entries: float keys that mix signaling and quiet NaNs, a bit
-range that ends at the key width and starts above bit 0, and the choice of workaround for
-that bit range. All three are silent, so when a port's results go wrong after a `DeviceRadixSort`
-(or `torch.sort` on ROCm, which inherits the first), check the sort's output directly before looking
-further. A fourth difference is loud: a partial bit range on floating-point keys is refused (the
-entry after them).
+**rocPRIM radix sort has silent defects that give a wrong order or a broken permutation where
+CUB is correct.** They are the entries on float keys that mix signaling and quiet NaNs and on a
+bit range that ends at the key width and starts above bit 0, with the choice of workaround for
+that bit range. All are silent, so when a port's results go wrong after a `DeviceRadixSort`
+(or `torch.sort` on ROCm, which inherits the NaN defect), check the sort's output directly before
+looking further. A difference that is loud is covered separately: a partial bit range on
+floating-point keys is refused.
 
 **rocPRIM radix sort corrupts float keys that mix signaling and quiet NaNs.** hipCUB/rocPRIM
 `DeviceRadixSort::SortPairs` on float keys that contain both signaling and quiet NaNs returns a
