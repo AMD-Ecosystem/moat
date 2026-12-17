@@ -281,3 +281,11 @@
 {"kind":"phase","ts":"2026-12-17T15:14:33Z","phase":"test","seconds":18.31,"exit":0,"cmd":"timeout -s KILL 1200 agent_space/b942/bin/tests --gtest_filter=Registration/*"}
 {"kind":"phase","ts":"2026-12-17T15:16:13Z","phase":"test","seconds":1.254,"exit":4,"cmd":"timeout -s KILL 3000 /var/lib/jenkins/fleet/jobs/mi300-20261217-090042-review-open3d-a3cd7fed7/venv/bin/python -m pytest ml_ops/test_voxelize.py -p no:randomly -q"}
 {"kind":"session","ts":"2026-12-17T15:18:54Z","epoch":1797520734.063557,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T15:04:28Z","phase":"compile","seconds":10.882,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh head shared 44"}
+{"kind":"phase","ts":"2026-12-17T15:04:28Z","phase":"compile","seconds":10.907,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh head static 44"}
+{"kind":"phase","ts":"2026-12-17T15:05:34Z","phase":"compile","seconds":77.143,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh base static 44"}
+{"kind":"phase","ts":"2026-12-17T15:05:40Z","phase":"compile","seconds":82.697,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh base shared 44"}
+{"kind":"phase","ts":"2026-12-17T15:12:08Z","phase":"compile","seconds":363.587,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh base static 90"}
+{"kind":"phase","ts":"2026-12-17T15:12:13Z","phase":"compile","seconds":369.262,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh head static 90"}
+{"kind":"phase","ts":"2026-12-17T15:16:50Z","phase":"compile","seconds":282.424,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh base shared 90"}
+{"kind":"phase","ts":"2026-12-17T15:17:02Z","phase":"compile","seconds":288.204,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261217-090045-nvcc-open3d-a3cd7fed7/scripts/build.sh head shared 90"}
