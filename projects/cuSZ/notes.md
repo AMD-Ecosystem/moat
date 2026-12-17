@@ -77,6 +77,8 @@ Python binding: `-DPSZ_BUILD_PYBINDING=ON -DPython_EXECUTABLE=$FLEET_VENV/bin/py
 
 ## Fix review PR draft
 
+Superseded 2026-12-17 by "Fix review PR draft 2026-12-17 (head 68910da9)" at the end of this file; this one (and the "Upstream reply" below it) is kept as the record of the November round. Its "MI250X" is wrong: the gfx90a cards on that host are Instinct MI250.
+
 Title: Merge master (0.19) into the HIP backend for szcompressor/cuSZ#91
 
 Body:
@@ -2194,3 +2196,45 @@ CUDA no-regression gate: not run here (no CUDA toolkit on this host); the nvcc c
 Jargon: `utils/jargon.py --port cuSZ` clean. Docs: README already names `-DPSZ_BACKEND=HIP`; the round makes the Windows command simpler and documents nothing new. Integrity: `git status --porcelain` empty at 68910da9.
 
 Owed at 68910da9: linux-gfx1201 (wave32) and the nvcc compile check (separate jobs, waiting for this review-passed record); windows-gfx1151 (windows gate), last and only on jeff's go-ahead.
+
+## Fix review PR draft 2026-12-17 (head 68910da9)
+
+For jeff. Not opened (`upstream.py --fix-review` is his call once the owed gates pass). No `## Upstream reply` section: no maintainer has commented on #91. Checked with `python3 utils/prose.py <body>` (clean) and `python3 utils/jargon.py - < <body>` (clean, title too). Update the "Still owed" list as the gfx1201, nvcc and Windows results land.
+
+Title: Merge master (0.19) and fix the Windows build for szcompressor/cuSZ#91
+
+Body:
+
+````markdown
+Upstream PR szcompressor/cuSZ#91 (published head 11140547) conflicts with upstream master. No maintainer has commented or reviewed, and nobody asked for a code change. This round merges current master into the PR branch, makes the HIP backend build and pass on the merged tree, fixes the Windows build, and makes the installed HIP package usable from `find_package(CUSZ)`.
+
+Delta: https://github.com/AMD-Ecosystem/cuSZ/compare/11140547...68910da9
+
+## Upstream commits
+
+The merge 850f79bb brings in master b63d8c68: 43 upstream commits (2026-06-12 to 2026-10-02, the 0.19 refactor). They are upstream's code, merged unchanged except for the conflict resolutions listed with 850f79bb below.
+
+## Our commits
+
+- 850f79bb `[ROCm] Merge master (0.19) into the HIP backend`: the merge; conflicts resolved to master's behavior with the HIP branch kept, and the HIP CMake lists follow master's moves.
+- 6c9293a0 `Add template keyword to dependent ptr_of calls`: shared C++ fix that clang requires.
+- 6d1d4e21 `Match the spline-y24 forward declarations to their definitions`: shared C++ fix that clang requires.
+- 6695d762 `[ROCm] Default the HIP warp-shuffle width to 32 lanes`: CUDA's default width; fixes LC output on 64-wide GPUs.
+- 16623130 `[ROCm] Build the LC codecs and master's new GPU code on HIP`: master now calls LC unconditionally.
+- b61a885e `[ROCm] Parse HIP's bf16 header before the shuffle macros`: lets HIP sources include rocprim, hipcub or hip_bf16.h after the prelude.
+- 4d0d4b27 `Match the LC kernel declarations to their definitions`: shared fix for the Windows link; Linux and CUDA symbols are unchanged.
+- 92ecf386 `Set PSZ_DBG with _putenv_s on Windows`: Windows has no setenv.
+- 9d56ad38 `[ROCm] Keep HIP's warp-sync builtins on Windows`: LC needs `__syncwarp` there.
+- dfb14a8f `[ROCm] Link the Windows DLLs with the documented CMake command`: export all symbols and select lld-link under WIN32, so the Windows build needs no extra flag or build.ninja edit; Linux configure output is identical.
+- 68910da9 `[ROCm] Find HIP, not the CUDA toolkit, in the installed HIP package`: CUSZConfig.cmake asked for CUDAToolkit even in a HIP install; the CUDA branch is unchanged.
+
+## Validated at 68910da9
+
+- Linux, AMD Instinct MI250 (gfx90a, wave64), ROCm 10.1: fresh build; ctest 68 pass, 11 skip (rtm_0480, dataset not public), 0 fail of 79, including the CESM (with the LC codecs), Hurricane and NYX round trips. A HIP install plus a small `find_package(CUSZ)` consumer configures, builds and runs on the GPU.
+
+## Still owed before approval
+
+- Linux, Radeon AI PRO R9700 (gfx1201, wave32): passed 68/11/0 at b61a885e; not yet run at 68910da9.
+- nvcc compile of the CUDA path at 68910da9: clean at 9d56ad38 (nvcc 12.8, sm_80 and sm_90); the two new commits touch no file nvcc compiles.
+- Windows (Radeon 8060S, gfx1151): not yet run on this branch. The plain configure and build command is the point of dfb14a8f and needs a real run here, followed by the test suite.
+````
