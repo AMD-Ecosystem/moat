@@ -3303,3 +3303,7 @@ Validate on gfx1201 as well as gfx1100: `Lfm2BatchedPrefillParityAccelTest` and 
 3. **The `hipErrorIllegalAddress` after several 24B cases in one JVM on a 16 GB card**, with fragments off too. Recommendation: do not chase it in this PR (each case passes alone); mention it in the validation notes.
 
 Scripts (`env.sh`, `runclass.sh`, `loo.sh`, `one.sh`, `bench.sh`, `GQ8Probe.java`, `ggufinfo.py`, `fetch.py`) and logs are in the job's `work/` directory (container-local).
+
+## Ruling 2026-12-17 (jeffdaily): defaults on gfx950 and gfx1100, LFM2 off the fragment path
+
+Approved for the next porter round: (1) `hipDefaultsApply` also accepts `HIP 9.5` (95) and `HIP 11.0` (110), which may include gfx1101 and gfx1102, untested here; (2) LFM2's batched prefill stays off the matrix-fragment GEMMs on every wave32 HIP GPU, RDNA4 included, described in the PR as a fix for upstream's RDNA4 configuration too; (3) the intermittent `hipErrorUnknown (999)` of `Gemma4CpuGpuParityAccelTest` on gfx950 (1 in 13 runs) is explained before the PR goes out; (4) the LFM2-8B miss on gfx1201 is listed as a known precision gap, not gated; (5) the kv-cache-support.md finding of review round 11 is fixed. Not ruled yet: the Qwen3.5 tensor-core projections default on CDNA3, so that stays out of this round.
