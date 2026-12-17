@@ -2148,3 +2148,15 @@ CUDA branch of the generated config: a `cmake -P` script runs `configure_package
 Jargon: `python3 utils/jargon.py --port cuSZ` clean (local `master` set to upstream/master b63d8c68); `jargon.py -` clean on both messages; ASCII only; titles 62 and 67 chars; `[ROCm]` on both (the added lines name HIP / are WIN32 HIP-build settings); "Authored with Claude.", no trailer.
 
 Pushed: `git push origin moat-fix-91` 9d56ad38..68910da9, plain fast-forward; moat-port still 11140547. `advance-head cuSZ 68910da9`.
+
+## Review 2026-12-17 (linux-gfx90a, moat-fix-91 delta 9d56ad38..68910da9 -- review-passed)
+
+Scope: `git diff 9d56ad38..68910da9` (dfb14a8f cmake/hip.cmake, 68910da9 cmake/CUSZConfig.cmake.in), pr-review skill, findings fact-checked inline. Verdict: no defect; review-passed.
+
+Checked (no finding):
+- CUDA path: cmake/hip.cmake is included only under `PSZ_BACKEND STREQUAL HIP/hip` (CMakeLists.txt:39-41), so dfb14a8f cannot reach a CUDA or SYCL configure. The CUDA branch of CUSZConfig.cmake.in keeps `find_package(CUDAToolkit REQUIRED)` verbatim, and the generated config takes it for PSZ_BACKEND CUDA and cuda (porter's `cmake -P` probe above, re-read). sycl.cmake uses a different template (`${CMAKE_CURRENT_SOURCE_DIR}/CUSZConfig.cmake.in`), untouched.
+- Guards: the export/linker block is inside `if(WIN32)` and sits after `project(HIPSZ LANGUAGES HIP CXX C)` (CMakeLists.txt:17), so the Windows-Clang platform module has already set `CMAKE_<LANG>_USING_LINKER_DEFAULT` and this directory-scope `set` overrides it; it sits before the first `add_library` (hip.cmake:49) and every `add_subdirectory`, so `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` initializes the property on every project DLL. Linux configure output is byte-identical (porter's comparison). The regex `^(HIP|hip)$` matches exactly the HIP spellings CMakeLists.txt accepts.
+- Dependency set: the installed *Targets.cmake files reference only project targets and `hip::device` as external targets (grep of INTERFACE_LINK_LIBRARIES in the gfx90a install), so `find_dependency(hip)` is sufficient; hiprand/rocthrust/rocprim are not in any exported interface.
+- Commit messages: both are true for this branch. dfb14a8f's Linux claim matches the recorded configure comparison; its Windows paragraph says it is not yet run on this branch and names the other run's platform (Windows 11, gfx1151, ROCm 10.2) without naming the release line, and it drops the ctest line that would not run plainly there. 68910da9's commands are the ones run here, and the "Could not find nvcc" failure was reproduced. Titles 62/67 chars, `[ROCm]` correct on both (WIN32 HIP-build settings; HIP-package lookup), "Authored with Claude.", no trailer, ASCII, jargon clean.
+
+Still owed (not review findings): nvcc compile of the tree at 68910da9 (separate job; the delta touches no file nvcc compiles, and the config template only on the CUDA branch's untouched line), linux-gfx1201 validation, and the windows-gfx1151 run of the plain command on this branch (needs jeff's go-ahead).
