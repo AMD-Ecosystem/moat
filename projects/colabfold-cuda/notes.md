@@ -5708,3 +5708,93 @@ tuning effort (deferral `colabfold-cuda-p4-speed`, already ruled `defer`): the h
 gfx942, per-kernel tuning (register pressure, kernel-native attention, the small cf-af2 folds), and whether to keep, version-gate or
 drop the gfx120x rocBLAS twin handle once ROCm 10.2 is the floor. After the gfx1201 round: review, revalidate all five platforms,
 CUDA no-regression compile, then round two (ef2).
+## Review 2026-12-17 (linux-gfx1100, Radeon Pro W7800 48GB, reviewer; pr-review skill, local-branch mode; delta 195aefeb..db99408)
+
+Scope: colabfold-cuda `moat-port` @ `db994088a186332c511a494b2c841e2997bedf65` (head_sha) against the reviewed `195aefeb`, two
+commits: `4af8e04` (the wave32 WMMA form of the fragment layer: `af3/src/arch.cuh`, `af3/src/flash.cuh`, `af3/src/mfma.cuh`,
++105/-10) and `db99408` (`af2/gate-baseline.radeon-pro-w7800-48gb.json`, one case); colabfold-cpp gitlink unchanged at `2ef67e2`.
+Fresh recursive clone, `git status --porcelain` clean in the clone and in `cpp`, `python3 utils/jargon.py --port colabfold-cuda`
+clean (the clone needed a local `main` ref). Read first: the porter's WMMA section above, its lesson, and the 7f0c9b2..00370c8
+review of the MFMA layer. Fleet job on the rx7900 host, GPU pinned (`HIP_VISIBLE_DEVICES=3` = PCI 26:00.0 = amd-smi GPU 1, 0% busy
+before each run), every GPU run under `ulimit -c 0`; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24.
+Drivers under `agent_space/rv/` (not committed): `probe/rvprobe.hip` (the guarded entry under partial exec masks), the porter's
+`probe.hip` re-run as is, `cmp_one.sh` / `cmp_all.sh` (before/after device code), `exact_case.py`, `gates.sh`.
+
+Fact-checks done on this card (built, run, disassembled; not a source read alone):
+
+- **The layer, re-derived and run.** The WMMA A-operand column table `lfWmmaCol` (mfma.cuh:105; nibbles 0 7 2 1 4 3 6 5 4 3 6 5 0 7
+  2 1) puts mma lane (g, t)'s four results at four distinct element indices as the header comment says; the B-operand quad
+  broadcast (`lfQuadBcast<I>`, mfma.cuh:107) leaves position I with its own `a0`/`a2` and the other three positions with `a1`/`a3`
+  of position I, so the rows >= 8 gather from position I ^ 1 reads the right word. Run: `rvprobe` on 1000 random (A 16x16, B 16x8,
+  C 16x8) fragments in [-1, 1] against a double-precision host product, every lane: max abs err 1.07e-6, 0 of 128000 values off by
+  more than 1e-5 relative; 500 more in [-16, 16]: max abs err 2.1e-4 on sums of magnitude up to ~4000 (f32 roundoff). The porter's
+  probe re-run: raw layout mode 0 max err 3.43e-7, modes 1 and 2 (one half's copy zeroed) 128 of 256 off; exec test "idle lanes
+  16-31 registers changed in 128 of 128 slots"; layer 8.2e-7, emulation 1.76e-6; PROBE OK. The porter's figures reproduce to the digit.
+- **Whole-wave guard, measured through the entry shape of flash.cuh:65-70** (`if (lfWaveWhole()) lfMma16816 else mma16816EmuV`, with
+  counters): the whole wave takes the layer 32000 of 32000 calls, 0 fallbacks; under exec = lanes 0-15, odd lanes, lane 0 alone and
+  all-but-lane-31, the layer is never entered (`lfWaveWhole()` true inside the branch 0 times, matrix calls 0, fallback calls exactly
+  one per active lane group), and the idle lanes' values are untouched in every case (0 of 64000+ slots changed). `lfWaveWhole()` on
+  wave32 is `exec_lo == ~0u` (mfma.cuh:100), the right register for a 32-lane wave.
+- **In the built code (device-only compile of `af3.cu` and `af2.cu` for gfx1100 at db99408, the fork's flags, `llvm-objdump -d`):**
+  af3 15622 `v_wmma_f32_16x16x16_f16` against 16402 `s_cmp_{eq,lg}_u32 exec_lo, -1` (252 of 711 kernels carry a WMMA, none with
+  fewer exec compares than WMMAs); af2 10938 WMMAs against exactly 10938 compares (224 kernels). The sampled flashGrid2R block is:
+  exec compare, `s_cbranch_scc1` to the fallback, then the eight `v_mov_b32_dpp ... quad_perm:[i,i,i,i] bound_ctrl:1`, the
+  `v_cndmask` selects, the 16 operand `ds_bpermute_b32`, the WMMA with a zero accumulator, the 8 result gathers; no exec write between
+  the compare and the WMMA. No `row_ror` and no `v_mfma` in the gfx1100 code (the MFMA layer is not compiled in). The DPP moves
+  (124978 af3, 87504 af2) and gathers (453064, 319753) all sit on the whole-exec path, so the DPP-under-a-condition and
+  bpermute-from-an-idle-lane classes do not arise.
+- **Other GPUs keep their code.** `af3.cu` and `af2.cu` compiled `--offload-device-only` with the fork's flags at 195aefeb and at db99408
+  (same relative paths, `__hip_cuid_*` normalized) and disassembled: identical for gfx90a (2,279,004 / 1,634,492 instruction lines),
+  gfx942 (2,236,437 / 1,539,440), gfx950 (2,206,467 / 1,496,009) and gfx1201 (1,424,620 / 1,056,751); the only differing line is the
+  dump's file-name header. So the `LF_MATRIX` rename changed no gfx9 (MFMA) or gfx12 (emulation) device code, and gfx12 is not
+  enabled (`arch.cuh:16-17` lists gfx1100-1103 and gfx1150-1153 only; a `gfx11-generic` build would take the emulation, still correct).
+  The layer compiles for every listed gfx11 member (gfx1101, 1102, 1103, 1150, 1151, 1152, 1153; device-only compile of the probe).
+- **Fat binary at db99408:** `bash build.sh af2 af3 --archs="gfx90a gfx942 gfx950 gfx1100 gfx1201"` -> `built ./cf-af2 ./cf-af3`, 0
+  errors (the usual warnings), 1252 s on a loaded host; cf-af2 58,238,008 B, cf-af3 80,105,200 B (the porter's sizes). The gate runs
+  below used these binaries.
+- **CUDA passes, read:** `arch.cuh` defines `LF_WMMA 0` and `LF_MFMA 0` in both nvcc passes, so `LF_MATRIX` is 0 and every `#if
+  LF_MATRIX` block in `flash.cuh` (48, 65, 104, 131) excludes what `#if LF_MFMA` excluded at 195aefeb; `mfma.cuh` is empty outside
+  `#if LF_MFMA || LF_WMMA`. **No nvcc on this host: the CUDA no-regression compile is owed for this head** (CUDA 13 sm_75..sm_100 and
+  the CUDA 12.8 sm_70 compile on the mi355 host), since `arch.cuh`, `flash.cuh` and `mfma.cuh` are files nvcc compiles. Validators.
+- **The re-recorded baseline, this card, these binaries.** `python3 af2/gate.py --only=folds` against the committed file: 12 of 12 ok,
+  6mrr-x12-monomer 0.899 / 81.36 / 0.2352 (65.8 s), equal to the file; a second fresh-process default fold of the case (`exact_case.py`)
+  0.899 / 81.36 / 0.2352 again; the card's `--exact` fold 0.902 / 81.35 / 0.2346 (61.4 s). Gaps default against `--exact`: 0.003 A
+  (bound max(0.05, 1%) = 0.05), 0.01 pLDDT (0.5), 0.0006 pTM (0.01): inside the gate's rule, as the per-card rule requires (jeff's
+  rulings above: model5, and the MI355X fifth case "the per-card rule applies to any case that meets it"). The file re-records that
+  one case only (diff: three values), keeps the no-trailing-newline shape of the other per-card files, 952 bytes, sha256
+  `8fc225f7eb071c0d794b5dc4f561115c9922ed4a726df29734d0be4dcd3a7235` as the porter recorded. The other eleven default triples equal
+  the porter's list above (6mrr 319 ms, 5caj-msa 9.9 s, 5caj-msa-defaults 11.0 s: the WMMA layer's times).
+- **Numerics class checked:** the `faults-numerics.md` entry "gfx11 and gfx12 WMMA drift over long k" (the WMMA's f32 accumulator does
+  not round to nearest, a bias growing with k) does not reach this layer: every call passes a zero accumulator to the WMMA and adds
+  the k16 result to `d` in f32 outside it (mfma.cuh:132-133, 144-145), so the instruction's chain is 16 products long and the running
+  sum stays in the compiler's f32 adds, which is what the probe's 1e-6 at k = 16 shows.
+- **Commit messages against the evidence:** `4af8e04`'s claims hold (the exec-mask measurement, the gfx942/gfx1201 identical
+  disassembly, now also gfx90a and gfx950; the 8.2e-7 figure; `LF_WMMA` 1 only in the gfx11 device pass; the dead-warp pairing on
+  `LF_MFMA`, flash.cuh:355 and :1256). Its fold times are one sweep's rather than the record's best-of-2 table (5caj-msa "29.8 ->
+  9.8 s" against 29.4 -> 9.5 s; cf-af3 6mrr "1547 -> 1330 ms" against 1546 -> 1360 ms, 1330 being the `--no-fp8` cell), within
+  run-to-run spread. `db99408`'s figures are exactly what this card reproduces.
+
+### Findings
+
+1. **Lesson wording (`## Lesson for cuda-to-rocm: on wave32 a per-warp mma.sync is one WMMA ...`; for the promoter, not blocking).**
+   "the same whole-wave guard and lane-local fallback apply" overstates the wave32 side. On wave64 the fallback is lane-local in the
+   sense that matters: a lone 32-lane warp is whole, and the shuffle emulation is correct for it. On wave32 the wave IS the warp, so
+   a partial wave is a diverged warp, and the shuffle emulation is a 32-lane collective that then reads the idle lanes (zeros):
+   measured through the flash.cuh entry shape with exec = lanes 0-15, the active lanes' results were wrong in 31999 of 64000 values
+   while the idle lanes stayed untouched and the WMMA never issued. The guard's value on wave32 is only to keep the WMMA from writing
+   idle lanes' registers in a situation `mma.sync` already makes undefined; no correct partial-wave path exists and none is needed,
+   because the kernels call the primitive with whole warps (as CUDA requires) and the launches are multiples of 32 lanes. Say that
+   (mfma.cuh:92-93 already says the gathers would read zeros); and the `(a lone warp takes the emulation)` comment at flash.cuh:66,
+   written for the MFMA layer, now also covers a path with no lone warp. Reword in the lesson; the code comment is the squash list's.
+2. **Squash list** (message-only; fixed in the pre-PR squash per the standing rule, not blocking): `db99408`'s title is 78
+   characters (the porter's own item; "[ROCm] cf-af2 W7800 baseline: 6mrr-x12-monomer on matrix cores", 62); `4af8e04`'s body may
+   cite the record's table or say "about" for the fold times (above).
+
+### Verdict
+
+Review passed: review-passed at `db994088a186332c511a494b2c841e2997bedf65` (colabfold-cpp `2ef67e2`). The WMMA layer is correct on
+every lane against a double-precision reference, its guard and fallback behave as claimed on this card and in the built gfx1100 code,
+gfx9 and gfx12 device code are byte-identical before and after, gfx12 stays on the emulation, the re-recorded W7800 case meets the
+per-card rule on this card with these binaries, and the lesson's one overstatement is for the promoter. Owed to the validators: the
+CUDA no-regression compile at this head (no nvcc here), and the per-platform revalidation or carry-forward the porter's "Other GPUs
+keep their code" section argues for (the four identical disassemblies above are that evidence, now including gfx90a and gfx950).
