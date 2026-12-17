@@ -624,3 +624,175 @@ Both equal the porter's `--exact` numbers at this head. The build log carries 35
 
 Approve: review-passed at `6368a691a3999be0cbb5c32e956c5c858653cbec` (colabfold-cpp `2ef67e2`). Nothing found changes a
 result on any path this round reaches; the one evidence gap (finding 1) is cross-host and gates `pr-ready`, not this review.
+
+## Validation 2026-12-17 (linux-gfx942, MI300X, validator; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16 / AMD clang 24)
+
+Validated colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` (head_sha) with the `cpp` submodule at
+colabfold-cpp `moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp`).
+Fresh clone (`git clone --recurse-submodules -b moat-port`, checkout of the head), `HIP_VISIBLE_DEVICES=0` (GPU 0 idle before and
+during the run), every GPU command under `ulimit -c 0`. Weights as ruled: the cached AF2 (`model_1_ptm`, `model_2_ptm`,
+`model_3_ptm`, `model_1_multimer_v3`, `model_5_multimer_v3`), boltz2, intellifold2 and opendde (v1) files only; no
+`--accept-model-terms`, no cf-af3 without `--model=`, no AlphaFold 3 weights fetched (none on the host).
+
+**Verdict: validation-failed at this head.** Build, the af2 gate's folds/refusals/served/multi arms, the whole af3 gate, the
+boltz2 stand-ins and the trunk tests pass and reproduce the porter's numbers to the digit; the af2 gate's **oracle arm**, owed
+since round one and built here, **fails 7 of 14 arms**: every templated input misses in float32 (a deterministic logic-level
+difference, see below), and the default FP8 path misses the block-0 bound on the deep-MSA input. Under the per-card baseline
+ruling the `1brs-multimer-template-model5` baseline is now unsupported (its `--exact` disagrees with the oracle), so the fork
+needs a porter commit either way. Details and what the porter needs follow.
+
+### Build (the README's command)
+
+```
+bash build.sh af2 af3        # built ./cf-af2 ./cf-af3 for gfx942, 150 s, 0 errors (the usual hipError_t nodiscard warnings)
+```
+
+### af2 gate, fold arms
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: exit 0, 36 ok lines (12 folds against
+`gate-baseline.mi300x.json`, 2 refusals, 17 served folds rms 0.0000, 3 multi checks). The `--no-fp8` and `--exact` arms through the
+gate's own `fold_cases()`/`run_fold()` (the porter's `af2_arm.py` driver): RMSD / pLDDT / pTM, every number equal to the porter's table
+at this head (6mrr 1.884 / 85.34 / 0.6084 default and `--no-fp8`, 1.883 / 85.35 / 0.6084 `--exact`; 5caj-msa 1.809 / 96.01 / 0.9135
+default, 0.9136 `--no-fp8` and `--exact`; 1brs-multimer-template-model5 0.244 / 95.75 / 0.9106 default and `--no-fp8`, 0.245 `--exact`;
+the other nine identical to the porter's rows). Default times: 6mrr 573 ms, 5caj-msa 9.55 s, 6mrr-x12-monomer 50.1 s; `--exact`
+146 ms / 4.17 s / 15.3 s.
+
+### af2 gate, oracle arm (built this round)
+
+Recipe, all on this host, CPU only for the reference (JAX 0.10.2 CPU, `jax[cpu] dm-haiku ml_collections etils[epath] dm-tree chex`
+in the job venv; reference = a shallow clone of https://github.com/sokrypton/alphafold3, whose `src/` must be on `PYTHONPATH`
+because `oracle.py` adds only `dev/oracles`; DeepMind params from
+https://storage.googleapis.com/alphafold/alphafold_params_2022-12-06.tar, CC BY 4.0, unpacked to `<params>/params/`):
+
+```
+PYTHONPATH=<ref>/src JAX_PLATFORMS=cpu python dev/tools/af2/export_weights.py --model <m> --params <params> --reference <ref> --out af2/weights-<m>
+cpp/featurise/af2-featurise af2/data-<case> --sequence=... [--a3m=... | --template=...] --recycles=0 --weights=af2/weights-<m>
+PYTHONPATH=<ref>/src JAX_PLATFORMS=cpu python af2/oracle.py af2/data-<case> --weights af2/weights-<m> --model <m> --params <params> --reference <ref> --out af2/data-<case>/oracle
+python3 af2/gate.py --only=oracles --tmp=<job>/af2-oracle     # the --tmp directory must exist (the folds arm creates it, this arm does not)
+```
+
+Inputs: upstream's four (dev/af2.md: `data-test59` = fixtures/test.a3m's 59 residues, 512 MSA / 1024 extra rows, model_1_ptm;
+`data-5caj-template` = 5CAJ A with its crystal, model_1_ptm; `data-1brs` = 1BRS A:D sequences, model_1_multimer_v3;
+`data-1brs-template` = 1BRS A:D with its crystal `A+D`, model_1_multimer_v3) plus three more so that every per-card baseline case
+has an oracle: `data-5caj-seq` (model_1_ptm), `data-5caj-seq-model3` (model_3_ptm), `data-1brs-template-model5`
+(model_5_multimer_v3, crystal `A+D`). Each oracle took 1 to 4 minutes on the CPU (96 cores). The data and exported weights (2.5 GB)
+are kept job-independent at `~/.cache/localfold-af2-oracle/` on this host (copy `data-*` and `weights-*` back under `af2/`;
+`af2/.gitignore` ignores both), so the NVIDIA run of the same arm needs only this directory and the gate command.
+
+Result (`gate.py --only=oracles`, exit 1), relRMS against the reference after one pass:
+
+| input | arm | atoms (bound) | pair (bound) | block 0 pair (bound) | |
+|---|---|---|---|---|---|
+| data-test59 | f32 | 7.22e-07 (1e-4) | 2.72e-07 (1e-4) | 3.25e-07 (1e-5) | ok |
+| data-test59 | fast | 2.04e-03 (2e-2) | 7.45e-04 (5e-3) | **3.08e-03 (2e-3)** | FAILED |
+| data-5caj-seq | f32 | 2.52e-05 | 9.52e-07 | 2.38e-07 | ok |
+| data-5caj-seq | fast | 1.34e-02 | 2.16e-03 | 5.19e-04 | ok |
+| data-5caj-seq-model3 | f32 | 1.15e-05 | 9.13e-07 | 2.36e-07 | ok |
+| data-5caj-seq-model3 | fast | 1.83e-02 | 1.35e-03 | 5.16e-04 | ok |
+| data-1brs | f32 | 2.35e-05 | 1.80e-06 | 2.65e-07 | ok |
+| data-1brs | fast | 4.40e-03 (5e-2) | 2.30e-03 (1e-2) | 7.29e-04 | ok |
+| data-5caj-template | f32 | **9.40e-03** | **3.10e-03** | **2.38e-03** | FAILED |
+| data-5caj-template | fast | 9.26e-03 | 3.14e-03 | **2.44e-03** | FAILED |
+| data-1brs-template | f32 | **1.22e-02** | **2.10e-02** | **2.08e-02** | FAILED |
+| data-1brs-template | fast | 1.20e-02 | **2.10e-02** | **2.08e-02** | FAILED |
+| data-1brs-template-model5 | f32 | **8.22e-03** | **1.41e-02** | **2.53e-02** | FAILED |
+| data-1brs-template-model5 | fast | 1.58e-02 | **1.41e-02** | **2.53e-02** | FAILED |
+
+Reading, per failure class:
+
+1. **Template inputs, float32.** The four template-free inputs agree with the reference at 1e-5 or better in float32 (the
+   emulated path's f32 arithmetic is right), and the three templated inputs miss by 1e-2 with the SAME figures in the f32 and fast
+   arms, so this is a logic difference (a feature, mask or index), not rounding. Where it enters (`./cf-af2 <data> --oracle=... --exact`
+   per seam): multimer templates at the embedding (`embed msa` 0, `embed pair` 1.645e-02 for data-1brs-template, 1.452e-02 for
+   model5; then extra block 0 1.88e-2, evoformer block 0 2.08e-2 / 2.53e-2); the monomer template AFTER the embedding (`template
+   torsion features` 2.1e-06, `embed pair` 7.1e-08, `extra stack pair` 1.5e-07, then `evoformer block 0 msa` 8.2e-04 and
+   `evoformer block 0 pair` 2.38e-03), i.e. in the first Evoformer block with the template row present. In angstroms the f32 folds
+   sit 0.086 (5caj-template), 0.146 (1brs-template) and 0.104 A (model5) CA RMS from the reference's atoms in the same frame
+   (max 0.17 to 0.26 A); test59 0.000 A. The port diff touches none of the template code (`af2/src/templates.cuh` unchanged; af2/src
+   changes are fp8msa, fp8pair, outln, structure), and upstream reworked the template path after the oracle bounds were set
+   (8f5101e 2026-12-09 "keep the blocked triangle off the template stack's buffers", e7fb00a 2026-12-10 multi-template input,
+   468272e 2026-12-16 the gate's template cases), while `af2/oracle.py` is unchanged since 2026-11-15. One hint that CUDA shares the
+   deviation: this card's 5caj-template `--exact` fold equals the A100 baseline to 0.001 A / 0.01 pLDDT / 0.0001 pTM, which a
+   HIP-only 0.09 A CA deviation would be unlikely to leave untouched. The multimer template folds are 0.04 to 0.14 A / 0.25 pLDDT
+   from the A100, so the same argument is weaker there. Not settled from this host: the gate's oracle arm on the V100 at this head,
+   with the directory above, says whether upstream's CUDA build deviates the same way (then the mismatch is upstream's, between
+   `af2-featurise`/cf-af2 and `oracle.py`, and goes to the maintainer) or not (then it is a HIP fault in template code and goes to
+   the porter).
+2. **Deep-MSA input, default path (FP8 on), block 0.** data-test59 fast: block-0 pair 3.08e-3 against 2e-3, final pair and atoms
+   within bounds. The same run with `--no-fp8` reads block 0 2.63e-4, extra stack pair 2.95e-4 (default 3.47e-3), atoms 1.23e-3
+   (default 2.04e-3): the e4m3 FNUZ outer product mean (the one FP8 form this round reaches, P3 notes) costs 10x at the first seam
+   and passes the bound without it. The bounds were measured on an A100, which has no FP8; whether upstream's default on an FP8
+   card (L4, H100, RTX PRO 4000) misses the same bound is the owed Blackwell run. For the porter/jeff: either the gfx942 default
+   keeps FP8 for the opm and the block-0 bound is argued per card, or FP8 stays off by default on the emulated path until P4.
+3. **Per-card baselines.** `5caj-seq`, `5caj-seq-model3` and `1brs-multimer` are now confirmed: their `--exact` agrees with the
+   oracle (atoms 2.5e-5, 1.2e-5, 2.4e-5). `1brs-multimer-template-model5` is not: its `--exact` is 8.2e-3 from the oracle (class 1
+   above). Under the ruling ("a case that misses and also disagrees under `--exact` is a bug, never a new baseline") that case
+   must leave `af2/gate-baseline.mi300x.json` unless the V100 run shows CUDA deviating identically, in which case the ruling's
+   "oracle" is the wrong reference for templated inputs and jeff decides. A validator does not push fork commits; the porter owns
+   the edit.
+
+Also seen: every oracle run prints `angles LENGTH <7L*2> against the oracle's <8*7L*2>` (cf-af2 compares the last structure
+iteration's angles, `oracle.py` writes all eight); upstream's `run_oracle` ignores it, and so does this record.
+
+### af3 gate
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0; the model-filtered served arm
+(`af3_served.py`, 7 served folds, all rms 0.0000) ok; `--no-fp8` and `--exact` arms via `af3_arm.py`: every row equal to the
+porter's table at this head (boltz2-6mrr 0.581 / 96.48 / 0.8113 on all three paths; intellifold2-6mrr 1.612 / 85.19 / 0.7007,
+`--exact` 1.615; opendde-6mrr 0.820 / 89.57 / 0.8736; boltz2-5caj-template 0.267 / 97.76 / 0.9757, `--exact` 0.267 / 97.75 /
+0.9759). Default equals `--no-fp8` on every af3 case, as before (no e4m3 form reachable in cf-af3 on this path).
+
+### Boltz-2 stand-ins for the nine af3-model inputs (ruling above; `af3_standin.py`)
+
+RMSD / pLDDT / pTM, then the gate's ligand and nucleic bond rms (A) where it scores them; every row equals the porter's at this head:
+
+| input | default (FP8 on) | `--no-fp8` | `--exact` |
+|---|---|---|---|
+| 6mrr | 0.581 / 96.48 / 0.8113 | same | same |
+| 6mrr-gol-sep3 | 1.628 / 89.05 / 0.9254, ligand 0.074 | same | 1.631 / 89.05 / 0.9253, ligand 0.072 |
+| dna-duplex | - / 95.25 / 0.5744, nucleic 0.064 | same | - / 95.26 / 0.5744, nucleic 0.064 |
+| dna-5cm | - / 91.12 / 0.7977, ligand 0.039, nucleic 0.035 | same | - / 91.12 / 0.7978, same bonds |
+| kitchen-sink | - / 64.60 / 0.9386, ligand 0.515, nucleic 0.035 | same | - / 66.27 / 0.9525, ligand 0.517, nucleic 0.036 |
+| glycan | - / 94.15 / 0.8813, ligand 0.029 | same | - / 94.23 / 0.8861, ligand 0.027 |
+| 5caj-msa | 1.619 / 95.13 / 0.9557 | same | 1.625 / 95.13 / 0.9552 |
+| 5caj-template | 0.267 / 97.76 / 0.9757 | same | 0.267 / 97.75 / 0.9759 |
+| 1brs-template | 0.561 / 96.12 / 0.9690 | same | 0.567 / 96.14 / 0.9689 |
+
+Default times 1.4 to 8.0 s a fold (kitchen sink 6.6 s, 5caj-msa 8.0 s); `--exact` 0.8 to 3.5 s. The NVIDIA boltz2 numbers these are
+held to are still owed from the V100 / RTX PRO 4000 jobs.
+
+### Trunk tests
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm` and `af3 --model=boltz2`: PASS on `--exact`, `--no-fp8` and default (6 PASS).
+
+### Other gates at this head
+
+- CUDA no-regression compile: recorded by the porter at this head (CUDA 13.5 wheels, sm_75/80/89/90/100, exit 0), not repeated;
+  no nvcc on this host. sm_70 with CUDA 12.x is still the mi355 host's.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (needs the fork clone's `main` fetched: `git fetch origin main:main`).
+- Documentation: the README's Install section has the ROCm bullet with the build command used above.
+- Integrity: `git status --porcelain` empty in the fork clone and in `cpp` after every run (`af2/weights-*` and `af2/data-*` are
+  ignored by `af2/.gitignore`).
+
+### What the porter needs to do (validation-failed, linux-gfx942, at 6368a69)
+
+1. Get the gate's oracle arm run on the V100 at this head with the kept `~/.cache/localfold-af2-oracle/` directory (or rebuild it
+   with the recipe above; the reference and params are public), and compare seam by seam with the table above. Same deviation on
+   CUDA: the template mismatch is upstream's, record it in notes with the V100 figures, keep the model5 baseline, and draft the
+   upstream report for jeff. Different: a HIP fault in `af2/src/templates.cuh`'s path (multimer: the template pair embedding;
+   monomer: the first Evoformer block with the template row), to be found and fixed, and the model5 baseline re-recorded.
+2. Decide the gfx942 default for the FNUZ outer product mean against the block-0 oracle bound (class 2 above), with the RTX PRO
+   4000 default-path oracle figure when it exists.
+3. Until 1 is settled, `af2/gate-baseline.mi300x.json` carries one case (`1brs-multimer-template-model5`) whose `--exact` does not
+   agree with the oracle; the ruling says such a case is not a baseline.
+
+## Lesson for cuda-to-rocm: an oracle deviation equal in the fp32 and fast arms is a logic difference, and the CUDA baseline tells whose it is
+
+Belongs in `validation.md` (reference comparisons) or `diagnosis.md`. When a port is held to a reference network on identical inputs
+at several precisions, read the two arms together: a deviation that shrinks with precision is arithmetic (summation order, a
+low-precision GEMM) and is argued per card, while one that is the same in float32 and in the fast path to two digits is a feature,
+mask or index difference and will not move with any tolerance. Before chasing it in the port, check whether the CUDA build shares
+it: a fold whose per-structure scores equal the CUDA card's baseline to the last printed digit cannot be carrying a deviation the
+CUDA build does not have, so the mismatch is between the project and its own reference and goes upstream; a fold that differs from
+the CUDA baseline by more than the arithmetic cases do is the port's. Run the reference arm on the CUDA card at the same commit
+when in doubt; the reference's bounds may predate a rework of the path. Found in colabfold-cuda's templated AF2 inputs on gfx942.
