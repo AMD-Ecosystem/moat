@@ -85,3 +85,6 @@
 {"kind":"phase","ts":"2026-12-17T06:56:44Z","phase":"compile","seconds":5617.505,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_rel.bat"}
 {"kind":"phase","ts":"2026-12-17T07:01:57Z","phase":"compile","seconds":187.315,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_pyd.bat"}
 {"kind":"session","ts":"2026-12-17T07:51:27Z","epoch":1797493887.692553,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-17T07:56:06Z","phase":"compile","seconds":0.119,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\cfg.bat D:/Develop/winbuild/cb/w3 gfx1010;gfx1151;gfx90a"}
+{"kind":"phase","ts":"2026-12-17T07:56:34Z","phase":"compile","seconds":22.517,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\cfg_w3.bat"}
+{"kind":"phase","ts":"2026-12-17T10:02:39Z","phase":"compile","seconds":6184.487,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\b_s22.bat"}
