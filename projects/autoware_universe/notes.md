@@ -2495,3 +2495,7 @@ Notes on the table:
 ### Cleanup
 
 Deleted at the end: workspaces `ws_h`, `ws_r`, `ws_spd`, `ws_ogm`, the exported tree `w/src_head`, the ground-segmentation build, the StreamPETR dumps (2.4 GB) and compiled programs, the centerpoint/pointpainting/transfusion programs, the subagents' scratch directories, the stage-2 test programs and the `/tmp/awv4...` alias. The relocated `env/` stays in the job directory (hard-linked to review4's except rewritten files); a later job copying it replaces the alias string `/tmp/awv4` + `x` padding (80 characters) and review4's real path, and should relink `w/` symlinks by real path.
+
+## Ruling 2026-12-17 (jeffdaily): hold frnet and diffusion_planner out of the per-package PRs
+
+Option (a) on the earlier question 3 ("Packages whose model does not run on ROCm yet"): frnet (MIGraphX parse, ScatterND) and diffusion_planner (encoder aborts in MIGraphX's MLIR compile; decoder and turn indicator do not parse) are held out of the per-package upstream PRs; the other packages go ahead once autoware_cuda PR #14 merges. Both stay on the fork as build-only with their README caveats, and can return later through the hip-ep ONNX Runtime path. StreamPETR, on the original list, now runs and is no longer held.
