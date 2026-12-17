@@ -3113,3 +3113,87 @@ By class: 34 pass both ways, **26 go from failing to passing**, 1 from skipped t
 
 1. **Enable the defaults on gfx1100 (version 110, all seven families, FP16 cache, graphs) in the next porter round, together with an LFM2-only change that keeps LFM2's batched prefill off the wave32 fragment GEMMs on gfx11?** Recommendation: yes. The alternative is to leave gfx1100 on upstream's default, which here is 2x to 163x slower and faults on Granite 3.2 2B F16 (`hipErrorIllegalAddress`). A third option, enabling it without the LFM2 change and listing LFM2.5-24B as a known issue, is not recommended: it ships a device fault.
 2. **Is RDNA4 affected?** Upstream turned the same fragment path on for RDNA4 (#362). If a gfx1201 host is available, one run of `Lfm2BatchedPrefillParityAccelTest` at de04cd4a with no property (RDNA4's defaults are on there) says whether the fragment defect is in upstream's verified configuration too; if it is, the fix is shared code and belongs in the PR body as a fix for their RDNA4 path, not a gfx11 gate.
+
+## Two checks on MI300X at de04cd4a before the next porter round (2026-12-17)
+
+Requested by Jeff Daily before the porter round that turns upstream's HIP defaults on for more GPUs: (1) run `GpuFp16KvLlama3BAccelTest` on gfx942, which the gfx950 and gfx1100 measurements found failing with packed-integer-dot on; (2) find what makes Qwen3.5-0.8B Q4_K_M pp512 slower at the head's defaults than at upstream's (sizing job: 1994 against 2866). Measurement only: no lock, no state change, nothing committed or pushed to the fork. One AMD Instinct MI300X (whole GPU, 304 CUs), `HIP_VISIBLE_DEVICES=3` from the dispatcher, `ulimit -c 0`, `timeout` around every GPU run, everything one at a time on the GPU.
+
+**Results.** (1) The class fails all four cases at the head's defaults with exactly gfx950's digits and passes all four with only packed-integer-dot left out. It is the same eight-bit activation rounding class as the Llama Q4_0 case and the other `GpuFp16Kv*` packed misses, not a defect: compared against an unpacked FP32-cache run, the packed path is 0.021-0.029 away with the FP32 cache and 0.022-0.045 away with the FP16 cache, top-1 24/24 and identical greedy tokens throughout, so the test is comparing two independent draws of the int8 rounding. (2) The prefill loss is `tensor-core-mma` alone, and within it the Qwen3.5 batched tensor-core projections (dequantize to FP16, then MFMA GEMM). `-Djitllm.qwen35.tensorCores=false` keeps every family and the decode win and makes Q4_K_M prefill 2.2x the head's (4430 against 1995) and 1.5x upstream's (2960), with byte-identical greedy text.
+
+### Setup
+
+- One `cp -a` of the size12 job's `tc/` without `models*`, the fixtures hard-linked (`cp -al`). Repointed to this job: every script, `tvm/setvars.sh`, the dist's `tornado-argfile`, `OpenCL-Headers.pc`, the `ocl/` and `tvm/bin/{bin,sdk}` symlinks, and the RUNPATH of all three `libtornado-ck.so` copies (`patchelf`, installed into `$FLEET_VENV`; the two under `tornado-native-libs/.../target` still named the rescope11 job). The copied `var/hip-codecache` was deleted. Afterwards `grep -rlI` of the tree (outside `m2` and `models*`), `find -type l` and `readelf -d` name no other job; the one remaining exception is the composable_kernel `__FILE__` strings inside `libtornado-ck.so` from the rescope11 build, which nothing loads (as the sizing job recorded). `JAVA_HOME`, `which java`, `TORNADOVM_HOME`, `MAVEN_OPTS` and `ROCM_PATH` resolve to this job.
+- `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (real copies; the image's 10.1.0 untouched), `rocm-sdk init`, `hipconfig --version` 7.17.26434. TornadoVM 8.3.0 `8f699416` HIP+OpenCL dist from the copy; `tornado --devices`: OpenCL gfx942 and HIP AMD Instinct MI300X, 192 GB.
+- Fresh fork clone. `wt-head` = de04cd4a; `wt-up` = upstream 69bdf068 with the port's pom hunk and without `Qwen35DequantGemmLifecycleAccelTest.java`, as the earlier jobs did. Each `./mvnw -B -o -Dtornadovm.sdk clean install -DskipTests`. `git status --porcelain` clean in `wt-head` at the end.
+- New fixtures: `Llama-3.2-3B-Instruct-Q8_0.gguf` (sha256 `f34112a11b7dad74ab517dedf6dcf00d624c9adac2dc0c72c719ca0478554ef2`) and `Llama-3.2-3B-Instruct-Q4_0.gguf` (`18eafaccbd0a63d9f2f5bd9d76e718ff57d8fc6e147d1f753f3975ac4a8938f0`) from `unsloth/Llama-3.2-3B-Instruct-GGUF` at commit `e7d0997e`, anonymously.
+- Properties were set through `JAVA_TOOL_OPTIONS` (the surefire log shows `Picked up JAVA_TOOL_OPTIONS` in the test JVM). Scripts `tc/c12-class.sh`, `tc/c12-bench.sh`, `tc/c12-bench2.sh`, `scripts/cmp.py`; logs `logs/` (container-local). No `timeit.sh` wrapping, because this job was to write nothing but this section.
+
+### 1. GpuFp16KvLlama3BAccelTest on gfx942
+
+`./mvnw -B -o verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=GpuFp16KvLlama3BAccelTest` in `wt-head`, `JITLLM_TEST_MODELS` set. The class compares the GPU's FP16 key/value cache against its FP32 one (`GpuFp16KvPrecision.check`, bound min cosine 0.9999 and max rel L2 0.01, top-1 0.95; 293 prompt tokens, 24 decode rows). Printed min cosine / max rel L2, top-1 1.0 in every row:
+
+| case | head's defaults | packed-integer-dot left out | gfx950 defaults | gfx1100 defaults |
+|---|---|---|---|---|
+| Q8_0 batched | 0.99975544 / 0.0246 F | 0.99999962 / 9.8e-4 pass | 0.99976 / 0.025 | 0.99960 / 0.0287 |
+| Q8_0 single-token | 0.99911783 / 0.0434 F | 0.99999981 / 6.2e-4 pass | 0.99912 / 0.043 | 0.99912 / 0.0434 |
+| Q4_0 batched | 0.99960227 / 0.0284 F | 0.99999832 / 0.0019 pass | 0.99960 / 0.028 | 0.99943 / 0.0343 |
+| Q4_0 single-token | 0.99799733 / 0.0648 F | 0.99999989 / 5.4e-4 pass | 0.99800 / 0.065 | 0.99800 / 0.0648 |
+
+"Left out" is `-Djitllm.hip.capabilities=tensor-core-mma,warp-shuffle,subgroup-shuffle-32,packed-half2-math,single-pass-rms,shuffle-reduced-fp16-gemv` (FP16 cache and graphs stay on by the device default). The left-out figures are also gfx950's, digit for digit. Every assertion is `cosine below 0.9999`; rel L2 is over 0.01 too.
+
+**Same class as the Llama Q4_0 case, not a defect.** A scratch copy of de04cd4a (`logs/scratch-dump.diff`: 21 test-only lines that write both runs' logits rows and tokens to files; never committed, worktree removed) ran the class with packed-integer-dot on and off, reproducing the digits above. Each run compared against the unpacked FP32-cache run (`scripts/cmp.py`), min cosine / max rel L2 / mean per-row rel L2:
+
+| case | unpacked FP16 | packed FP32 | packed FP16 | packed FP16 vs packed FP32 (the test) |
+|---|---|---|---|---|
+| Q8_0 batched | 0.9999996 / 0.0010 / 0.0005 | 0.9997918 / 0.0208 / 0.0122 | 0.9997714 / 0.0216 / 0.0113 | 0.9997554 / 0.0246 / 0.0144 |
+| Q8_0 single-token | 0.9999998 / 0.0006 / 0.0003 | 0.9996422 / 0.0269 / 0.0142 | 0.9995392 / 0.0318 / 0.0147 | 0.9991178 / 0.0434 / 0.0161 |
+| Q4_0 batched | 0.9999983 / 0.0019 / 0.0005 | 0.9995877 / 0.0288 / 0.0124 | 0.9997522 / 0.0227 / 0.0119 | 0.9996023 / 0.0284 / 0.0139 |
+| Q4_0 single-token | 0.9999999 / 0.0005 / 0.0003 | 0.9996371 / 0.0277 / 0.0134 | 0.9990374 / 0.0449 / 0.0148 | 0.9979973 / 0.0648 / 0.0196 |
+
+Greedy tokens identical in all 16 runs, top-1 24/24 everywhere.
+- The FP16 cache costs 5e-4 to 2e-3 by itself (first column). The packed path costs 0.02-0.03 by itself with the FP32 cache (second column), which is the int8 activation rounding's own cost. That is inside the 0.055 bound upstream sets for its packed Llama Q4_0 CPU parity (`CpuGpuParity.LLAMA_Q4_0_PACKED`).
+- With the FP16 cache the packed path is no further from the reference on average (mean 0.011-0.015 against 0.012-0.014); only the worst row moves. The test compares two packed runs, each with its own int8 rounding draw, so their distance is about the two errors combined. The `GpuFp16Kv*` bound of 0.01 was set for unpacked paths and sits below the packed path's own noise.
+- That is the mechanism of the Llama Q4_0 investigation and the NVIDIA rounding-noise check: a last-bit difference upstream of the int8 quantization (there the RMS sum order, here the cache's FP16 rounding) is amplified into a different but equally good result. The mean error is unchanged, the worst row swings, and top-1 is 1.0. The gfx942 and gfx950 runs give the same digits (same wave64 code), and gfx1100 differs only in the batched rows (its own prefill kernels).
+
+**What CUDA gives:** the notes and `kv-cache-support.md` record no CUDA figure for Llama-3.2-3B (the CUDA Llama row lists 3B as "Structural"). The nearest recorded CUDA figures are on the same packed path: the H100 missed the same bound on `GpuFp16KvLlamaQ4` (Llama 1B Q4_0, 0.043; MI300X 0.038), Gemma 4 Q8_0 (0.024 / 0.022), and Qwen3.5 Q4_0 / Q8_0 (0.058 / 0.063, 0.062 / 0.055), and CUDA's Gemma 4 Q4_0 row records 0.027 with packed on. So CUDA is expected to miss this class as well. Nothing was run on NVIDIA.
+
+### 2. Qwen3.5-0.8B Q4_K_M prefill
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v [flags] -m Qwen3.5-0.8B-Q4_K_M.gguf --pp 512 --tg 128 --repetitions 5`, median tok/s pp512 / tg128, two full passes run one after the other (each pass runs every row in table order). "up" = `wt-up` with `--fp32-kv-cache --no-cuda-graphs` (upstream's gfx942 default refuses the FP16 cache); "head" = `wt-head`, no option; "no X" = the head's seven minus X with `-Djitllm.hip.fp16KeyValue=true -Djitllm.cudaGraphs=true`; "FP32 cache" = head with `--fp32-kv-cache`; "graphs off" = head with `--no-cuda-graphs`.
+
+| config | pass 1 | pass 2 |
+|---|---|---|
+| up | 2970 / 117.6 | 2949 / 115.1 |
+| head | 1993 / 355.8 | 1996 / 355.3 |
+| no tensor-core-mma | **2945** / 355.2 | **2933** / 357.2 |
+| no packed-integer-dot | 1998 / 386.1 | 1986 / 381.6 |
+| no warp-shuffle | 1755 / 353.8 | 1987 / 356.5 |
+| no subgroup-shuffle-32 | 1974 / 213.9 | 1975 / 214.0 |
+| no packed-half2-math | 1961 / 353.3 | 1970 / 351.1 |
+| no single-pass-rms | 1998 / 344.0 | 1988 / 341.7 |
+| no shuffle-reduced-fp16-gemv | 1993 / 354.8 | 1986 / 352.5 |
+| FP32 cache | 1982 / 352.3 | 1984 / 356.3 |
+| graphs off | 1942 / 125.6 | 1960 / 138.6 |
+
+The banner names the cause. At the head the Q4_K_M plan is `tensor-core projections: 0 INT8 / 150 dequantized FP16 / 0 direct FP16 (prefill)`; without tensor-core-mma, and at upstream's default, it is `JIT kernels (no tensor-core MMA at width 512)`. Every other family, the cache and graph replay leave prefill within noise. The 1755 is one draw, and pass 2 gives 1987. Decode is unaffected by tensor-core-mma (355-357); it rests on subgroup-shuffle-32 and graphs as before.
+
+The finer switch: `Qwen35BatchPrefillLayers.TENSOR_CORES` reads `-Djitllm.qwen35.tensorCores` (default true; upstream's javadoc calls it a developer diagnostic) and turns off only Qwen3.5's tensor-core projections. Every other tensor-core-mma use, in Qwen3.5 and elsewhere, stays on. Same bench, two passes each, with the other two quantizations (same-session up / head / no tensor-core-mma rows for comparison):
+
+| model | up | head | no tensor-core-mma | head + `-Djitllm.qwen35.tensorCores=false` | projections at head |
+|---|---|---|---|---|---|
+| Q4_K_M | 2970, 2949 / 116 | 1993, 1996 / 355 | 2945, 2933 / 356 | **4430, 4385** / 356 | 150 dequantized FP16 |
+| Q4_0 | 3362, 3364 / 117 | 4051, 4055 / 434 | 3369, 3324 / 434 | **5212, 5240** / 428 | 30 dequantized FP16, 120 direct FP16 |
+| Q8_0 | 2722, 2710 / 116 | 4125, 4139 / 426 | 2699, 2713 / 422 | 4120, 4140 / 422 | none (JIT kernels at width 512) |
+| Qwen3.8-27B Q4_0 (`--gpu-memory 64GB`, one run) | | 121 / 66.3 | | 157 / 66.1 | 400 dequantized FP16 |
+
+- The Q4_K_M loss against upstream's default holds only for Q4_K_M. Q4_0 and Q8_0 are faster at the head than at upstream's default, as the notes' tables have them (round 11: Q8_0 4053 against 2710; sizing: Q4_0 3961 against 3226). But the projections cost Q4_0 too: it loses 22% to them (4053 against 5226), which the rest of tensor-core-mma more than makes up. Q8_0 takes no tensor-core projections at width 512, so the switch changes nothing there.
+- The rest of tensor-core-mma is worth about 1.5x on Q8_0 (4130 against 2706) and is not in the projections; which kernel carries it was not traced here (the tensor-core prefill attention is the likely one). Dropping `tensor-core-mma` from `-Djitllm.hip.capabilities` therefore fixes Q4_K_M only by losing that, and with it every other family's tensor-core prefill (round 11: Llama-3.2-1B 19337 -> 815). It is not the knob.
+- Correctness with the switch: `./jitllm run --gpu --hip --tornadovm-sdk -v -c 2048 -m <model> --prompt <the first 3500 characters of README.md, 1063 tokens, then "Summarize the text above in three sentences."> --temperature 0 --max-new-tokens 64 --stream false` gives **byte-identical output** at the head, with the switch, and at upstream's default, for Q4_K_M and for Q4_0 (sha256 of the output equal per model). Prefill on that run: Q4_K_M 1088 (head), 2161 (switch), 1556 (up) tok/s; Q4_0 1874, 2257, 1903.
+- The Qwen3.5 parity classes do not reach this path: `Qwen35BatchedPrefillParity`, `...Width64`, `...Width7`, `Qwen35PrefillDecodeParity` and `Qwen35Fp16KvSequenceResetBatched` pass with identical digits with and without the switch (Q4_0 worst rel L2 0.0421 against 0.12, 0.0333 against 0.075), so their widths never select the tensor-core projections. `GpuFp16KvQwen35Q4` (width 128 batched) fails both ways on the packed decode, as recorded: batched 0.0498 at the head, 0.0501 with the switch, single-token 0.0507 both. The `Qwen35Mma*` classes assert the tensor-core plan, so the switch fails them by design, and they were not run with it.
+
+**The property value:** `-Djitllm.qwen35.tensorCores=false`, with `-Djitllm.hip.capabilities` left at the head's seven. It keeps the whole decode win (Q4_K_M tg128 356 against upstream's 116) and turns the prefill loss into a 1.5x gain over upstream, and it makes Q4_0 prefill 29% faster than the head. Not measured: whether the same holds on gfx950 (MFMA too) or gfx1100 (WMMA, where tensor-core-mma carries 1.8x of Qwen3.5 Q8_0 prefill per its notes), and whether the tensor-core projections win on MI300X at widths other than 512.
+
+### Recommendation for the porter round
+
+1. Keep packed-integer-dot in the defaults, and add `GpuFp16KvLlama3BAccelTest` to the PR body's list of `GpuFp16Kv*` packed-decode misses: gfx942, gfx950 and gfx1100 give the same figures, all of them pass with packed-integer-dot left out, and the miss is the int8 rounding draw (the H100 misses the same bound on the 1B classes). No code change.
+2. For Qwen3.5 on CDNA3, do not drop `tensor-core-mma`. The narrow change is to default Qwen3.5's tensor-core projections off on HIP MFMA devices, the same thing `-Djitllm.qwen35.tensorCores=false` does by hand, gated so that CUDA and RDNA4 keep upstream's choice. It changes upstream's Qwen3.5 selection, so it is Jeff's call whether it joins the MI300 PR or follows it as its own small PR. Before either, measure it on gfx950 with the same bench (three quantizations, two passes) and run the `Qwen35Mma*` classes to see which plan assertions need a HIP case. If it stays out, the PR body should say that Qwen3.5 Q4_K_M prefill on MI300X is 0.67x upstream's default (1995 against 2960) while decode is 3.1x, and that the cause is the tensor-core projection path, not the defaults as a whole.
