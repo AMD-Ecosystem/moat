@@ -5173,3 +5173,99 @@ under the rule, not a case to re-record; no other case misses. The MI300X file s
 is now behind the head: a data-only delta the classifier can carry forward if a validator judges it so; the gfx942 `validation-failed`
 at d5c966e stands on the data-test59 FP8 figure, which no data file changes), then `ported` (releases the lock). Review: the delta is
 four json files, each equal to its plan block.
+
+## Review 2026-12-17 (linux-gfx942, MI300X, reviewer; pr-review skill, local-branch mode; delta d5c966e..195aefeb, data files only)
+
+Reviewer, fleet job on the mi300 host (`HIP_VISIBLE_DEVICES=0`). Fresh clone of the fork at 195aefeb (cpp `2ef67e2`, unchanged), fork
+`main` as a local ref for `jargon.py`; claude-shared pulled, plan `colabfold-cuda-per-card-baselines.md` read in full (sections gfx90a,
+gfx950, gfx1100, gfx1201). Scope: one commit, `[ROCm] cf-af2 gate baselines for MI250X, MI355X, W7800 and RX 9070 XT`, four files
+added under `af2/`, no code. No GPU run on this card: nothing in the delta compiles and this card's own file is untouched. Problems
+only, per the skill; what was checked and held is listed once.
+
+### Port Review: colabfold-cuda (moat-port vs main)
+
+**Summary.** The delta adds the per-card af2 gate baseline files the four AMD cards without one owed under the per-card rule (notes,
+"AMD per-card gate baselines") and jeff's model5 ruling, each the A100 file with that card's ruled cases re-recorded. Verdict:
+**Approve** (review-passed); two message-only items go on the squash list.
+
+### Commit Hygiene (squash list; message-only, fixed in the pre-PR squash per the standing rule, not blocking)
+
+1. **The body's blanket sentence overstates the MI355X's fifth case.** "Every re-recorded case ... agrees within the gate's tolerances
+   with the same card's float32 --exact fold, which misses the A100 numbers the same way" holds for the sixteen ruled-case entries,
+   but not for `6mrr-x12-monomer` on the MI355X: its `--exact` fold (0.902 / 81.34 / 0.2346) is inside the A100 bound (0.049 A of the
+   0.05 A allowed; pLDDT 0.06; pTM 0.0019), so on that case only the default path (0.898, a 0.053 A miss) moves off the A100. The
+   MI355X paragraph of the body states that case correctly; the general sentence should say "the four ruled cases" or carry the
+   exception. The entry itself is in order under the rule as written (the default misses the A100, the `--exact` agrees with the
+   default within 0.004 A), and jeff's dispatch named it (porter's section above).
+2. **"The 12 folds of af2/gate.py read ok against its own file on each card" is observed on three cards and derived on the fourth.**
+   The gfx950 worker ran the folds arm against the four-case file (11 of 12; the fifth case MOVED at 0.898 / 81.28 / 0.2348) and the
+   committed five-case file records exactly that triple, so 12 of 12 follows, but no `gate.py` run has read the committed
+   `af2/gate-baseline.mi355x.json` on an MI355X. The same overstatement is in the porter's section above ("with it the gfx950 folds
+   arm reads 12 of 12"): read it as derived until the gfx950 validator observes it (see carry-forward, below).
+
+### Record hygiene (not a port finding; for whoever reads the d5c966e records)
+
+- The gfx1100 d5c966e validation's af2-gate text (the W7800's gaps 0.051 / 0.077 / 0.159 A, "no `gate-baseline.radeon-pro-w7800-48gb.json`
+  on the branch") sits under the gfx1201 heading (about lines 4686-4697), while the gfx1201 run's own af2 table is further down (about
+  4818-4843): the two validators' sections were union-merged into each other. The numbers themselves are each card's; only the
+  headings are misleading.
+
+### Checked and held (for the record, not findings)
+
+- **Bytes.** sha256 of each committed file equals the plan's recorded hash: `mi250x-mi250` 688e1491..., `mi355x` 953178d4... (the
+  five-case variant the gfx950 worker described; the four-case 5ff88e23... was not committed), `radeon-pro-w7800-48gb` 538f713a...,
+  `radeon-rx-9070-xt` d2bb885d...; 951 / 952 / 952 / 949 bytes, no trailing newline (last byte `}`), each byte-identical to its own
+  `json.dump(indent=1, sort_keys=True)` re-serialization, the shape `gate.py --write` produces and the mi300x file has.
+- **Change sets.** Against `af2/gate-baseline.json` each file differs in exactly the ruled cases and in no other key: the four cases on
+  MI250X, W7800 and RX 9070 XT, the four plus `6mrr-x12-monomer` on MI355X; no case added or dropped. On the W7800 the `1brs-multimer`
+  diff is `rmsd` alone because that card's default pLDDT 38.35 and pTM 0.1795 coincide with the A100's (the plan says so).
+- **Values.** Every re-recorded triple equals the card's own d5c966e validation record in these notes (gfx950: the twelve-triple list
+  in its section; gfx90a: its af2 table; gfx1201: its af2 table; gfx1100: its text, interleaved as noted) and the plan's `--write`
+  output. The `--exact` gaps the plan tabulates are inside the gate's rule on every entry (largest: 5caj-seq-model3 0.186 A of 0.230
+  allowed on the RX 9070 XT); I did not re-run them, this host has none of the four cards.
+- **Names.** `gate_baseline.gpu()`'s slug of the marketing name each worker recorded from rocminfo gives the four file names
+  ("AMD Instinct MI250X / MI250" -> `mi250x-mi250`, "AMD Instinct MI355X" -> `mi355x`, "AMD Radeon Pro W7800 48GB" ->
+  `radeon-pro-w7800-48gb`, "AMD Radeon RX 9070 XT" -> `radeon-rx-9070-xt`; checked by running the function's regexes on those
+  strings); each worker printed `gpu()` on its card and the gfx90a and gfx1100 workers also printed `cuda_baseline('af2', write=True)`
+  naming the file. `cuda_baseline()` reads `gate-baseline.<gpu>.json` whenever it exists, so each card now reads its own file with no
+  code change; on this host `gpu()` = `mi300x` and resolves `af2/gate-baseline.mi300x.json`.
+- **Rule.** The per-card rule (a case that misses the A100 while its `--exact` agrees gets a per-card baseline, written with
+  `gate.py --write`, listed with its `--exact` evidence) is met by all seventeen entries; the body lists each with default, `--exact`
+  and A100. The gfx942 file needs no change: `6mrr-x12-monomer` is 0.901 here against 0.951, `abs(0.901 - 0.951) <= 0.05` is true
+  (0.04999...), so it is ok and not a case to re-record.
+- **Commit.** Title 70 characters, `[ROCm]` (AMD-card data); body numbers equal the plan's for all 17 default / `--exact` pairs; AI
+  assistance disclosed in prose, no trailer; Test Plan literal and MOAT-free; `jargon.py --port colabfold-cuda` clean; `prose.py`
+  clean on the body; `moatlib` `commit_message_problems` flags only the four older commits already on the squash list (00370c8,
+  70a0488, bbc478c titles; 4fcf0e1 prefix), nothing at 195aefeb.
+- **Integrity.** Fresh clone clean (`git status --porcelain` empty); the delta is `A` on four files, cpp unchanged at 2ef67e2. No new
+  `## Lesson` section in the porter's round.
+
+### Carry-forward of the d5c966e validations to 195aefeb (the delta is data only the gate script reads)
+
+`moatlib.py classify colabfold-cuda d5c966e 195aefeb` says `class=mixed arch_independent=False inert=False` (a `.json` under `af2/` is
+build-or-data to the classifier), so `carry-forward ... source-class` is refused and `binary-equiv` is accepted only with
+`--host-checked`. The host-side statement is true for every platform: no compiled source changes, so both binaries are identical
+without a build; the only reader of the new files is `af2/gate.py` through `gate_baseline.cuda_baseline()`, and each card reads only
+the file its own slug names. What each file changes is the af2 gate's verdict on its card (the ruled cases from MOVED to ok), not any
+fold, and that verdict was observed on d5c966e's tree plus the byte-identical file (sha256 above) by the plan's runs.
+
+- **linux-gfx90a, linux-gfx1100, linux-gfx1201: carry-forward justified.** Each card's worker ran `af2/gate.py --only=folds` at d5c966e
+  with the committed bytes in place (12 of 12 ok on each; the RX 9070 XT needed one rerun of two start-up deaths, the known host fault)
+  and the four `--exact` folds; that is exactly the gate run 195aefeb would ask of them, and every other arm is unaffected. Record it as
+  `carry-forward colabfold-cuda <platform> 195aefeb binary-equiv --host-checked "<detail>"` with the detail naming the porter's
+  section (sha256) and the plan section's folds run.
+- **linux-gfx950: carry-forward justified, with the derivation named.** The committed five-case file was never read by `gate.py` on an
+  MI355X; its fifth entry equals the triple that card's d5c966e validation and the plan's run both observed (0.898 / 81.28 / 0.2348,
+  reproducible to the digit since 85a9706), so 12 of 12 follows by the gate's own comparison. Say so in the detail. If a validator is
+  on an MI355X anyway, one `python3 af2/gate.py --only=folds` run (about a minute of folds) turns the derived 12 of 12 into an observed
+  one and closes squash item 2's caveat; either record is sufficient for the wave64 gate, which gfx90a also satisfies.
+- **linux-gfx942: nothing to carry.** The platform is `validation-failed` at d5c966e on the `data-test59` FP8 block-0 figure (jeff's
+  open question), which reads oracle files, not gate baselines; this card's file is unchanged. `carry_forward` needs a `completed`
+  validation, and a revalidation at 195aefeb would reproduce d5c966e's result exactly. The head move does not make the failure stale:
+  it stands at 195aefeb until jeff rules on the figure or a porter changes the FP8 path.
+- **windows-gfx1151:** the windows gate is waived; no validation exists to carry.
+
+### Verdict
+
+`review-passed` at 195aefeb. Owed, unchanged from the d5c966e review: sm_70 CUDA 12.8 compile on the mi355 host; the multi-arm HIP
+capture hazard's ruling; the squash-list items (now plus the two above); jeff's data-test59 FP8 question.
