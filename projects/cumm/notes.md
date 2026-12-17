@@ -3916,3 +3916,7 @@ Jeff Daily ruled (a): keep the Windows-only `-fPIC -fno-pic` flags of 2f51cc7 in
 ## Ruling 2026-12-16: Windows runtime compilation needs the developer shell
 
 Jeff Daily ruled (a): keep the documented requirement that runtime (hipRTC) compilation on Windows runs from a Visual Studio developer shell (`tools/msvc_setup.ps1`), which sets `INCLUDE`; cumm does not discover Visual Studio itself, and no `INCLUDE` check is added.
+
+## PR-preparation squash 2026-12-16 (ruled by jeffdaily)
+
+Jeff ruled (a): rewrite moat-port (61 commits, d97ee3c..e53044d on upstream main d971d02) as 13 logical commits with a byte-identical tree, the five non-ROCm fixes first, every squash-list item fixed in the new messages, no per-commit build check (upstream is not expected to merge; only the final tree matters). Built locally (agent_space/cumm-sq, squash-wip), jargon, prose and the commit-message gate clean, then pushed by Jeff with a guarded `--force-with-lease` script: moat-port e53044d -> **4a9f44fd** (tree a47015f0 both). `squash-carry-forward cumm 4a9f44fd` carried linux-gfx942, gfx90a, gfx950, gfx1100, gfx1201 and windows-gfx1151; linux-gfx1250 stays blocked. Commits: 09b9443 atomicAggInc init; ca7eca6 ignored runtime API results; 00e6b2b float8 literals; 449cdce native int128; 1f7780a host f16-to-int8; 221cd3f HIP build target + SIMT; d30c706 MFMA; 672b732 WMMA; 3068497 ROCm wheels, CMake target, docs; 119bea3 hipRTC; 1a89d17 f16-to-int8 HIP tests; e44f075 cuBLASLt to hipBLASLt; 4a9f44f Windows.
