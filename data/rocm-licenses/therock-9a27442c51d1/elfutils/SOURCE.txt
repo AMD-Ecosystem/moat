@@ -1,0 +1,5 @@
+elfutils 0.195 (libelf, libdw, libasm), as built for ROCm 10.2.0 by TheRock commit 9a27442c51d1857d642a0990bdd5de19a55226aa.
+Source: https://sourceware.org/elfutils/ftp/0.195/elfutils-0.195.tar.bz2
+sha256: 37629fdf7f1f3dc2818e138fca2b8094177d6c2d0f701d3bb650a561218dc026
+Build recipe, including any changes TheRock makes to the source before building:
+https://github.com/ROCm/TheRock/tree/9a27442c51d1857d642a0990bdd5de19a55226aa/third-party/sysdeps/linux/elfutils

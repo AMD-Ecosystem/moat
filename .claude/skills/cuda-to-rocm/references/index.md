@@ -67,7 +67,7 @@ by hand). Scan it for your symptom, then open the file for the cause and the fix
 - Creating a hipBLASLt or MIOpen handle while ANY thread captures a graph exits the process
 - hipFFT plan creation fails the same way, but quietly
 - Bitwise and min/max atomics on `hipMallocManaged` memory are silently dropped on a ...
-- Cross-GPU flags in ordinary device memory are never seen by the peer on MI250X
+- Cross-GPU flags in ordinary device memory are never seen by the peer on MI250
 - The DATA a peer reads, not only the flags, needs uncached memory -- and on gfx1100 ...
 - Streams share hardware queues on HIP, so a spinning kernel can block another stream's ...
 
@@ -235,6 +235,7 @@ by hand). Scan it for your symptom, then open the file for the cause and the fix
 - heFFTe's rocFFT backend does not accept hipFFT complex types
 - Choosing the NVIDIA or AMD build of a library at run time
 - A scalar's WIDTH follows the compute/scale type, not the matrix type
+- A cuBLAS handle cast to `cublasLtHandle_t` is not a hipBLASLt handle
 - `hipblasGemmEx` rejects `HIPBLAS_COMPUTE_32F_FAST_16F` for FP16 inputs
 - hipBLASLt epilogues are not cuBLASLt's, per type and per format
 - PyTorch's ROCm MX GEMM wants unswizzled scales, M, N and K in multiples of 32, and no bias

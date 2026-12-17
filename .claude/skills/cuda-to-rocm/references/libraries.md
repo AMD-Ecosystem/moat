@@ -99,6 +99,20 @@ rejects `HIPBLAS_COMPUTE_16F` and hipSPARSE rejects `HIP_R_16F` as an SpMM compu
 both call sites kept passing `half` scalars, and the hipBLASLt one survived review and three
 platform validations because the assertion that would have caught it was never reached.)
 
+**A cuBLAS handle cast to `cublasLtHandle_t` is not a hipBLASLt handle.** cuBLAS documents
+that a `cublasHandle_t` may be cast to `cublasLtHandle_t`, and CUDA code does it to share one
+handle (`(cublasLtHandle_t) cublas_handle`). hipBLAS and hipBLASLt handles are not
+interchangeable: through a compat header the cast becomes a `hipblasHandle_t` (a rocBLAS
+object) reinterpreted as `hipblasLtHandle_t`. It compiles, no error status comes back, and
+hipBLASLt reads the rocBLAS object as its own. PyTorch already draws this line: on ROCm
+`getCurrentCUDABlasLtHandle()` creates its own hipBLASLt handle pool instead of reusing the
+BLAS handle. Grep every port for casts to `cublasLtHandle_t` (and wrappers that return the
+BLAS handle as an Lt handle) and give the HIP build a per-device `hipblasLtCreate` handle,
+keeping the cast on CUDA. The failure can hide per arch: an FP16 GEMM with FP32 compute was
+exact on gfx90a and gfx1100 but came back as FP32 results stored into the FP16 output (garbage
+and NaN) from M = 32 on gfx950, which looked like a heuristic or library bug until a
+standalone program with a real handle was exact on every candidate. (ZhiLight)
+
 **`hipblasGemmEx` rejects `HIPBLAS_COMPUTE_32F_FAST_16F` for FP16 inputs.** A shim that maps
 `CUBLAS_COMPUTE_32F_FAST_16F` to `HIPBLAS_COMPUTE_32F_FAST_16F` (the natural spelling since
 `hipblasComputeType_t` arrived) gets `HIPBLAS_STATUS_NOT_SUPPORTED` (7) on an FP16 x FP16 -> FP32
@@ -319,7 +333,7 @@ non-exhaustive Find there into the output buffer the run is about to overwrite. 
 descriptor's (cuDNN returns what it has), and MIOpen pooling reads alpha/beta as float and has
 no double. Key the "Find ran here" record on the live handle and drop it in the destroy wrapper:
 `miopenCreate` hands out a destroyed handle's address again (about once in 60 create/destroy
-cycles on an MI250X with ROCm 10.1), and a record keyed on the bare address then skips the Find
+cycles on an MI250 with ROCm 10.1), and a record keyed on the bare address then skips the Find
 on a handle that never ran one. (oneflow)
 
 **MIOpen 3.6 (ROCm 10.1) lacks several cuDNN operations outright.** Measured on gfx90a:
@@ -712,7 +726,7 @@ stream parameters (H.264/HEVC VUI values are right). Validate a port's decode ag
 software decoder frame by frame, not by eye. (LichtFeld-Studio)
 
 **A rocDecode success status does not mean right pixels: check a reference clip once per
-process before trusting a codec.** On gfx90a (MI250X, amdgpu-dkms 6.16.6), rocDecode 1.10
+process before trusting a codec.** On gfx90a (MI250, amdgpu-dkms 6.16.6), rocDecode 1.10
 from TheRock SDK 10.1 loads the SDK's bundled Mesa VA-API driver
 (`rocm_sysdeps/lib/radeonsi_drv_video.so`), and through it every H.264, HEVC and VP9 frame,
 8- and 10-bit, is wrong in nearly every byte while `rocDecGetDecodeStatus` says success;
@@ -726,7 +740,7 @@ row padding, the layout `av_image_copy_to_buffer(..., 1)` gives a host copy). A 
 refuses that codec for the process with a named CPU reason. Key the result by device,
 codec and bit depth under a mutex, run it inside the capability query (lazily, not at
 start-up), and do not cache a decode error (that is an error, not a verdict). Cost on
-MI250X: 40-46 ms for the first codec (includes loading the VA driver), 7-18 ms per further
+MI250: 40-46 ms for the first codec (includes loading the VA driver), 7-18 ms per further
 codec. Even the intra frame was wrong, and 10-bit failed with 8-bit, but check each codec
 and depth: one codec's result is not evidence for another. Test it without a broken driver
 by injecting a wrong digest, and add a test that the verdict agrees with a full decode of
