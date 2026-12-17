@@ -2387,5 +2387,9 @@ was the arm that failed at 6368a69); and the round's defect is gone: kitchen-sin
 sink `--exact` are bitwise identical across three fresh processes each. The OCP e4m3 form runs through hipBLASLt as before. Seen
 and recorded, not failures: one process-start stall (second on this card, before any GEMM, kill-recovered, cause unknown) and the
 4.4x deep-MSA cost of the rocBLAS route on cf-af3, both above. Integrity: `git status --porcelain` clean in both clones; no fork
-commit by this validator. No other platform has a record at this head yet (gfx942, gfx90a, gfx950, gfx1100 take no new code path
-at runtime per the review). Telemetry through `timeit.sh` (compile 1, test 16) and `session.sh`.
+commit by this validator. Other records at this head, read after this run (pushed while it ran): gfx950 and gfx1100 completed;
+gfx942 validation-failed on one ground only, the af2 oracle arm's `data-test59` default-path block-0 pair relRMS 3.08e-3 against
+the 2e-3 bound (2.63e-4 with `--no-fp8`), the FNUZ outer product mean question that is open for jeff. This card does not show that
+finding and cannot: the oracle arm was not run here (no JAX environment in this job), and this card's e4m3 form is OCP, not FNUZ.
+This verdict stands on what ran here; it is not withdrawn by consistency with the gfx942 record. gfx90a stands at 6368a69.
+Telemetry through `timeit.sh` (compile 1, test 16) and `session.sh`.
