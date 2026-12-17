@@ -5312,3 +5312,100 @@ since the matrix-core kernels landed; 0.044 A before), its `--exact` fold is 0.9
 to the digit, and the result is reproducible. This confirms the porter round's choice at 195aefeb; the per-card rule applies to any
 case that meets it, not only the four named earlier. gfx942 sits at exactly 0.050 A on this case and passes; if a later kernel
 change tips it over, the same rule applies there.
+## Validation 2026-12-17 (linux-gfx942, MI300X, validator; revalidation at 195aefeb under the FP8 ruling; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4.1, rocprofiler-sdk 1.4.1, amdgpu 6.16.13, kernel 6.8)
+
+Validated colabfold-cuda `moat-port` @ `195aefeb251f36a9c396062994d6b344e68a92f4` (head_sha; the fork's `origin/moat-port` read back the
+same) with the `cpp` submodule at colabfold-cpp `moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` =
+`git ls-tree HEAD cpp`, unchanged since 85a9706). Fresh recursive clone at `projects/colabfold-cuda/src`, checkout of the head. Delta since
+this card's d5c966e record (`git diff --stat d5c966e 195aefeb`): the four per-card af2 gate baseline files for the other cards, 248 added
+lines, no source; this card's `gate-baseline.mi300x.json` is untouched. `classify d5c966e 195aefeb` answers `mixed` (json under `af2/`), and
+this platform stood `validation-failed`, so no carry-forward: the head was built and every gate rerun. GPU 0 pinned (`HIP_VISIBLE_DEVICES=0`;
+`amd-smi process` showed no process on any GPU and GFX_ACTIVITY 0 % before use), every GPU command under `ulimit -c 0`, no repeat above 1.
+Weights as ruled: the cached AF2 five, boltz2, intellifold2, opendde (v1) from the shared `~/.cache/localfold/` (the cache holds no other
+model); no `--accept-model-terms`, no cf-af3 without a non-af3 `--model=`, no AlphaFold 3 weights; the served arm model-filtered. Nothing
+pushed to the fork; `git status --porcelain` clean (tracked files) in the clone and in `cpp` after the chain.
+
+**Verdict: completed at 195aefeb.** Every gate passes except the one item jeff ruled on today ("Ruling 2026-12-17 (jeff): FP8 stays on
+by default on gfx942"): the `data-test59` default-path (FP8 on) oracle `fast` arm misses the 2e-3 block-0 bound at 3.08e-3, the figure of
+6368a69, 7f0c9b2, 00370c8, 85a9706 and d5c966e to three digits. The ruling's condition holds on this run: data-test59 is a template-free
+input, the same `fast` arm passes with `--no-fp8` (block 0 2.75e-4, pair 2.36e-4, atoms 9.90e-4; the whole oracle arm 14 of 14 with the
+flag), and the f32 arm passes (block 0 3.25e-7). No other oracle arm misses. This closes the only ground of this platform's failures since
+85a9706; the second ground of the 85a9706 record (the `--profile` undercount) was closed at d5c966e and stays closed here.
+
+### Build
+
+`bash build.sh af2 af3` (the README's ROCm command; `hipcc` on the PATH from the TheRock wheels, `which nvcc` empty, `offload-arch` gfx942):
+`built ./cf-af2 ./cf-af3`, 0 `error` lines, 407 `warning:` lines (the usual nodiscard set), 248.6 s through `timeit.sh` (compile).
+`cf-af2.arch` / `cf-af3.arch`: gfx942. No CUDA compile this round: the delta compiles nothing, and the CUDA gate at d5c966e (CUDA 13.5
+sm_75..sm_100 by the porter, CUDA 12.8 sm_70..sm_100 on the mi355 host) covers the same source.
+
+### Gates (RMSD A / pLDDT / pTM; af2 held to `gate-baseline.mi300x.json`, af3 to the A100 file; drivers: the d5c966e job's `af2_arm.py`,
+`af3_arm.py`, `af3_served.py` and a new `oracle_arm.py` that adds one flag to every cf-af2 run of the gate's oracle arm, in `agent_space/`;
+exit codes from `stats.jsonl`, since the chain's own `rc.txt` line reads `$?` after a command substitution)
+
+- `python3 af2/gate.py --only=folds,refusals,served,multi`: exit 0, 33 of 33 (101.8 s). Folds, default / `--no-fp8` / `--exact`: 6mrr 1.884 /
+  85.34 / 0.6082, same, 1.883 / 85.35 / 0.6084; 5caj-seq 21.833 / 31.95 / 0.2133, same, 21.882 / 31.95 / 0.2132; 5caj-template 0.208 /
+  97.46 / 0.9274, same, 0.208 / 97.47 / 0.9274; 1brs-multimer 17.221 / 38.34 / 0.1803, same, 17.175 / 38.36 / 0.1812; 1brs-multimer-template
+  0.284 / 94.91 / 0.8922, same, 0.286 / 94.92 / 0.8924; 6mrr-x12-monomer 0.901 / 81.29 / 0.2357, same, 0.902 / 81.34 / 0.2346; 5caj-msa
+  1.809 / 96.01 / 0.9136, 1.808 / 96.01 / 0.9136, 1.809 / 96.01 / 0.9136; 5caj-msa-defaults 1.794 / 96.08 / 0.9145, 0.9146, 0.9145;
+  5caj-template-model2 0.227 / 97.75 / 0.9327 on all three; 5caj-seq-model3 22.979 / 31.37 / 0.2151, same, 23.136 / 31.18 / 0.2149;
+  1brs-multimer-template-model5 0.245 / 95.75 / 0.9106 on all three; 5caj-two-slots 0.206 / 97.47 / 0.9275, same, 0.207. **Every cell on
+  every path equals this card's d5c966e record** (and 85a9706's). 2 of 2 refusals, 17 of 17 served folds rms 0.0000 A / max 0.000 A on the
+  five model servers, 3 of 3 multi checks. The four per-card cases (5caj-seq, 1brs-multimer, 5caj-seq-model3, 1brs-multimer-template-model5)
+  read ok against this card's file as before; 6mrr-x12-monomer 0.901 against the A100's 0.951 is at the bound and ok, as the porter's
+  data round recorded.
+- `python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults`: exit 0 (11.1 s); boltz2-6mrr 0.581 / 96.48 / 0.8111, intellifold2-6mrr
+  1.612 / 85.19 / 0.7007, opendde-6mrr 0.821 / 89.58 / 0.8737, boltz2-5caj-template 0.266 / 97.76 / 0.9757, `--defaults rows` ok. Served
+  arm restricted to the three cleared models: 7 of 7 rms 0.0000 A / max 0.000 A, exit 0. `--no-fp8` identical to the default on all four;
+  `--exact` 0.581 / 96.48 / 0.8113, 1.615 / 85.19 / 0.7007, 0.820 / 89.57 / 0.8736, 0.267 / 97.75 / 0.9759 (all as at d5c966e).
+- `python3 dev/test_trunk.py af2 --model=model_1_ptm`: PASS `--exact`, `--no-fp8`, default (6mrr 85.35 / 0.6084, 85.34 / 0.6082, 85.34 /
+  0.6082). `af3 --model=boltz2`: PASS x3. 6 of 6, both exit 0.
+
+### af2 oracle arm (the ruled item)
+
+`python3 af2/gate.py --only=oracles` with the kept `~/.cache/localfold-af2-oracle/` data and weights (data-1brs, data-5caj-seq,
+data-5caj-seq-model3, data-test59 and the three templated inputs; weights model_1_ptm, model_3_ptm, model_1_multimer_v3,
+model_5_multimer_v3) and the three templated oracle directories from `~/.cache/localfold-af2-oracle-nojit/` (model.bin md5s 4a878992
+5caj-template, 5e057240 1brs-template, 5a71b0a3 model5; 42fbee7f data-test59; copied into `af2/`, not modified, removed after):
+**13 of 14 arms ok, exit 1, `1 case(s) failed`** (38.0 s). f32 arms atoms 3.7e-7 to 2.5e-5, pair 2.7e-7 to 1.8e-6, block 0 2.4e-7 to
+5.4e-7; fast arms atoms 3.2e-4 to 9.9e-3, pair 4.3e-4 to 2.9e-3, block 0 3.9e-4 to 6.7e-4 except the ruled one: **`data-test59` fast:
+atoms 2.46e-3 (bound 2e-2), pair 7.47e-4 (5e-3), block 0 3.08e-3 (2e-3) FAILED**. Every figure equals the d5c966e record.
+
+The same arm with `--no-fp8` on every cf-af2 run (`oracle_arm.py`): **14 of 14 ok, exit 0** (35.9 s); `data-test59` fast atoms 9.90e-4,
+pair 2.36e-4, block 0 2.75e-4. The six other inputs print the same figures with and without the flag to the printed digit, so on this card
+the FP8 form engages only on data-test59's input among the seven (the deep-MSA one; the gate folds show the same, with only 5caj-msa and
+5caj-msa-defaults moving under `--no-fp8`).
+
+data-test59 seam by seam (`./cf-af2 af2/data-test59 --weights=af2/weights-model_1_ptm --oracle=af2/data-test59/oracle --recycles=0`),
+default / `--no-fp8` / `--exact`: extra stack pair 3.466e-3 / 3.076e-4 / 3.760e-7; evoformer block 0 pair **3.081e-3 / 2.747e-4 /
+3.253e-7**; evoformer pair 7.474e-4 / 2.357e-4 / 2.718e-7; atom37 2.464e-3 / 9.902e-4 / 7.219e-7; pLDDT 96.35 / 96.35 / 96.35, pTM 0.7504 /
+0.7505 / 0.7505; 3271.9 / 2365.0 / 740.3 ms (the first run of each binary after the arm paid the load). The three figures the ruling asks
+for, recorded: block 0 3.08e-3 default, 2.75e-4 `--no-fp8`, 3.25e-7 `--exact`; against the 2e-3 bound the second and third pass.
+The ruling's basis is unchanged: upstream's own FP8 card reads 1.194e-2 on this seam (the Blackwell section above).
+
+### `--profile`, one fold of each binary (fresh process per column, default path; the plain fold of the same input for comparison)
+
+| fold | `--profile` table | fold timing line, profiled | plain fold | PDB |
+|---|---|---|---|---|
+| cf-af2 6mrr (68 res) | 202.3 ms over a 202.8 ms span, 100% busy | 4 passes, 202.9 ms | 4 passes, 192.8 ms | md5 7a00d99e both |
+| cf-af3 boltz2 6mrr | 784.3 ms over a 945.6 ms span, 83% busy | total 950.9 ms (trunk 365.5, diffusion 516.4) | total 890.5 ms | md5 5a52d125 both |
+
+Top rows (ms / calls): cf-af2 gridInK<128,512,4,float,64,1,3> 72.84 / 416, flashGrid2R<32,2,32> 28.67 / 608, gridOutK 11.51 / 208, lnGemmK
+10.86 / 192; cf-af3 flashGridHalf<48,4,...> 147.31 / 4800, gridInK 99.41 / 560, hipBLASLt MT32x16x64 61.09 / 4800, MT32x32x64 47.82 / 4800.
+Call counts equal the d5c966e tables row for row and the times agree within 1.3%; no run printed the "records were not delivered" line.
+Scores identical with and without the flag and equal to the gate's: cf-af2 6mrr 85.34 / 0.6082, cf-af3 boltz2 6mrr 96.48 / 0.8111; the
+profiled and plain PDBs are md5-identical for each binary. The profiled fold costs 5% (cf-af2) and 7% (cf-af3) over the plain one, as at
+d5c966e.
+
+### README, integrity and bookkeeping
+
+README unchanged since d5c966e (the delta adds no prose): lines 76-82 describe what ran here, as that record found. `python3 utils/jargon.py
+--port colabfold-cuda`: clean. `git status --porcelain` clean (tracked files) in the clone and in `cpp` after the chain, the oracle copies
+removed. Telemetry through `timeit.sh` (compile 1, test 15) and `session.sh`. Recorded `completed` for linux-gfx942 at 195aefeb with
+`moatlib.py set-state`, citing the ruling above for the one oracle miss.
+
+### Owed after this round
+
+- Unchanged from the earlier rounds: the multi-arm HIP capture hazard's ruling (with the reviewer's `settle()` / `CAPTURE_MU` note); the
+  squash-list items (including the two message-only items of the 195aefeb review).
+- jeff's data-test59 question is closed by the ruling; nothing is owed on it.
