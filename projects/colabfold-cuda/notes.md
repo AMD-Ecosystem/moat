@@ -525,3 +525,16 @@ which library forms the host paths actually reach: capability tests such as `ccM
 the same code can keep an FP8 GEMM out of a fold even though the predicate says FP8 is on, and the only proof is the library's own
 log (`HIPBLASLT_LOG_MASK=32`) or a counter at the GEMM entry point. Found in colabfold-cuda: of five e4m3 GEMM sites, one is
 reached on gfx942 in the correctness round.
+
+### Surface accounting at 6368a69 (pre-push `surface` gate, stage `ported`)
+
+`surface.json`: 17 components covered (evidence lines name this section), 6 owed (`fp8-fnuz-gfx942` for its MFMA hand kernels,
+`fp8-ocp-gfx950-gfx12`, `fp8-off-clean`, `multigpu`, `profile`, `matrix-core-f16`: P4 or other platforms' validation), 12 scoped out
+(the 11 from planning plus `test:omm-relax-test_ff`, host-only against an OpenMM JSON absent from the tree; it compiles).
+Host tests run for it: `test_clean` (hipcc, three gate folds: 6mrr OXT 1 / 596 hydrogens / total 1317.62 kcal/mol, equal to
+omm-relax's initial energy; 5caj-template 37077.33; 1brs-multimer-template 2506.20) and the `cpp/featurise/*_test.cpp` set
+(`c++ -std=c++17 -O2 -ffp-contract=off`, from `cpp/`): 14 of 16 pass (a3m_chain_boundary, bioemu2_single_atom,
+bioemu2_declared_bonds, rf3_template_centers, job_chain_ids, mol1_cap_bonds, af3_query_row, folding_output, ccd_metal,
+esmfold2_empty_polymer, esmfold2_declared_bonds, esmfold2_contact_bins, af3_empty_polymer, standalone_cif linked with
+`featurise/standalone.o`); `protenix_restype_test` wants the CCD `components.cif` and `bioemu2_physicality_test` the Node /
+LocalFold differential driver, neither available here. None of these touch device code.

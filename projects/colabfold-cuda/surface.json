@@ -1,469 +1,567 @@
 {
-  "generated_by": "utils/surface.py",
-  "source_sha": "1ca029dba6db",
-  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
-  "cuda": {
-    "files": [
-      "af2\\src\\af2.cu",
-      "af2\\src\\chi_tables.cuh",
-      "af2\\src\\dropout.cuh",
-      "af2\\src\\dropout_test.cuh",
-      "af2\\src\\evoformer.cuh",
-      "af2\\src\\fast.cuh",
-      "af2\\src\\flash2.cuh",
-      "af2\\src\\fp8msa.cuh",
-      "af2\\src\\fp8pair.cu",
-      "af2\\src\\fp8pair.cuh",
-      "af2\\src\\globalattn.cuh",
-      "af2\\src\\ops.cuh",
-      "af2\\src\\smallmsa.cuh",
-      "af2\\src\\structure.cuh",
-      "af2\\src\\templates.cuh",
-      "af3\\src\\af3.cu",
-      "af3\\src\\atom.cuh",
-      "af3\\src\\common.cuh",
-      "af3\\src\\confidence.cuh",
-      "af3\\src\\constraints.cuh",
-      "af3\\src\\diffusion.cuh",
-      "af3\\src\\elementwise.cuh",
-      "af3\\src\\flash.cuh",
-      "af3\\src\\flash_tc5.cuh",
-      "af3\\src\\fp8host.cuh",
-      "af3\\src\\fp8kern.cuh",
-      "af3\\src\\fp8pair.cu",
-      "af3\\src\\frames.cuh",
-      "af3\\src\\fused256.cuh",
-      "af3\\src\\fusedtransition.cuh",
-      "af3\\src\\fusedtriangle.cuh",
-      "af3\\src\\glu80.cuh",
-      "af3\\src\\glu90.cuh",
-      "af3\\src\\multigpu.cuh",
-      "af3\\src\\pair_tc5.cuh",
-      "af3\\src\\pairtrack.cuh",
-      "af3\\src\\profile.cuh",
-      "af3\\src\\sampler.cuh",
-      "af3\\src\\sharded.cuh",
-      "af3\\src\\structural.cuh",
-      "af3\\src\\triblocked.cuh",
-      "af3\\src\\tricontract.cuh",
-      "af3\\src\\triingemm.cuh",
-      "af3\\src\\trunk.cuh",
-      "af3\\test_flash_tc5.cu",
-      "af3\\test_pair_tc5.cu",
-      "bioemu2\\src\\attention.cuh",
-      "bioemu2\\src\\bioemu2.cu",
-      "bioemu2\\src\\denoise.cuh",
-      "bioemu2\\src\\denoise_call.cuh",
-      "bioemu2\\src\\fasttrunk.cuh",
-      "bioemu2\\src\\layers.cuh",
-      "bioemu2\\src\\net.cuh",
-      "bioemu2\\src\\sampler.cuh",
-      "bioemu2\\src\\trunk.cuh",
-      "bioemu2\\src\\vjp.cuh",
-      "cpp\\af3\\src\\rigid.cuh",
-      "cpp\\af3\\src\\scores.cuh",
-      "cpp\\rfd4p\\src\\generate.cuh",
-      "dev\\tools\\rfd4p\\fp8check.cu",
-      "ef2\\src\\atoms.cuh",
-      "ef2\\src\\confidence.cuh",
-      "ef2\\src\\diffusion.cuh",
-      "ef2\\src\\ef2.cu",
-      "ef2\\src\\fast.cuh",
-      "ef2\\src\\fp8tri.cu",
-      "ef2\\src\\fp8tri.cuh",
-      "ef2\\src\\fused256.cuh",
-      "ef2\\src\\inference.cuh",
-      "ef2\\src\\mgtrunk.cuh",
-      "ef2\\src\\msa.cuh",
-      "ef2\\src\\ops.cuh",
-      "ef2\\src\\pair90.cuh",
-      "ef2\\src\\sampler.cuh",
-      "ef2\\src\\shim.cuh",
-      "ef2\\src\\small_walk.cuh",
-      "ef2\\src\\transf8.cuh",
-      "ef2\\src\\triin90.cuh",
-      "ef2\\src\\trunk.cuh",
-      "grad\\adam.cuh",
-      "grad\\af2.cuh",
-      "grad\\af2io.cuh",
-      "grad\\af2sm.cuh",
-      "grad\\af2tmpl.cuh",
-      "grad\\af3.cuh",
-      "grad\\af3conf.cuh",
-      "grad\\af3denoise.cuh",
-      "grad\\af3diff.cuh",
-      "grad\\af3embed.cuh",
-      "grad\\af3tmpl.cuh",
-      "grad\\bench_af2_block.cu",
-      "grad\\bench_af3_block.cu",
-      "grad\\bench_flash.cu",
-      "grad\\bioemu2.cuh",
-      "grad\\bioemu2den.cuh",
-      "grad\\bioemu2trunk.cuh",
-      "grad\\boltz2contact.cuh",
-      "grad\\boltz2source.cuh",
-      "grad\\compare_af2_stack.cu",
-      "grad\\core.cuh",
-      "grad\\ef2atom.cuh",
-      "grad\\ef2conf.cuh",
-      "grad\\ef2diff.cuh",
-      "grad\\ef2trunk.cuh",
-      "grad\\flash.cuh",
-      "grad\\flash_tc5.cuh",
-      "grad\\gradcheck.cuh",
-      "grad\\msap.cuh",
-      "grad\\msapmodel.cuh",
-      "grad\\of3dist.cuh",
-      "grad\\of3loss.h",
-      "grad\\of3train.cuh",
-      "grad\\opendde.cuh",
-      "grad\\ops.cuh",
-      "grad\\pair.cuh",
-      "grad\\plm.cuh",
-      "grad\\recipe_boltz2.h",
-      "grad\\rf3chiral.cuh",
-      "grad\\rfd4ae.cuh",
-      "grad\\rfd4p.cuh",
-      "grad\\rfd4trunk.cuh",
-      "grad\\tape.cuh",
-      "grad\\test_af2_block.cu",
-      "grad\\test_af2_frozen.cu",
-      "grad\\test_af2io.cu",
-      "grad\\test_af2loss.cu",
-      "grad\\test_af2model.cu",
-      "grad\\test_af2sm.cu",
-      "grad\\test_af2tmpl.cu",
-      "grad\\test_af3.cu",
-      "grad\\test_af3conf.cu",
-      "grad\\test_af3denoise.cu",
-      "grad\\test_af3diff.cu",
-      "grad\\test_af3embed.cu",
-      "grad\\test_af3tmpl.cu",
-      "grad\\test_atom.cu",
-      "grad\\test_bf16.cu",
-      "grad\\test_bioemu2.cu",
-      "grad\\test_bioemu2den.cu",
-      "grad\\test_bioemu2trunk.cu",
-      "grad\\test_boltz2contact.cu",
-      "grad\\test_boltz2crop.cu",
-      "grad\\test_boltz2loss.cu",
-      "grad\\test_boltz2sym.cu",
-      "grad\\test_droplines.cu",
-      "grad\\test_dropout.cu",
-      "grad\\test_ef2.cu",
-      "grad\\test_ef2atom.cu",
-      "grad\\test_ef2diff.cu",
-      "grad\\test_ef2trunk.cu",
-      "grad\\test_flash.cu",
-      "grad\\test_msap.cu",
-      "grad\\test_msapmodel.cu",
-      "grad\\test_of3loss.cu",
-      "grad\\test_opendde.cu",
-      "grad\\test_plm.cu",
-      "grad\\test_protenixcrop.cu",
-      "grad\\test_protenixperm.cu",
-      "grad\\test_rfd4ae.cu",
-      "grad\\test_rfd4p.cu",
-      "grad\\test_rfd4trunk.cu",
-      "grad\\test_tc5.cu",
-      "grad\\test_tc5_attn.cu",
-      "grad\\test_tc5_bwd.cu",
-      "grad\\train_af2_smoke.cu",
-      "grad\\train_boltz2.cu",
-      "grad\\train_core.cuh",
-      "grad\\train_mol1.cu",
-      "grad\\train_of3.cu",
-      "grad\\train_protenix.cu",
-      "grad\\train_rf3.cu",
-      "mfold\\src\\mfold.cu",
-      "mfold\\src\\qwen3.cuh",
-      "msap\\src\\msap.cu",
-      "msap\\src\\select.cuh",
-      "msap\\src\\swiglu.cuh",
-      "omm\\openmm\\OmmBarostat.cuh",
-      "omm\\openmm\\OmmForce.cu",
-      "omm\\openmm\\OmmGB.cuh",
-      "omm\\openmm\\OmmIntegrator.cuh",
-      "omm\\relax\\lbfgs_gpu.cuh",
-      "omm\\relax\\relax_gpu.cuh",
-      "omm\\relax\\relax_lib.cu",
-      "omm\\relax\\relax_main.cu",
-      "omm\\relax\\test_clean.cu",
-      "omm\\relax\\test_gpu.cu",
-      "omm\\relax\\test_relax.cu",
-      "omm\\relax\\violations.h",
-      "omm\\src\\allpairs.cuh",
-      "omm\\src\\bonded.cuh",
-      "omm\\src\\integrate.cuh",
-      "omm\\src\\md.cu",
-      "omm\\src\\mesh.cuh",
-      "omm\\src\\nbtest.cu",
-      "omm\\src\\nonbonded.cuh",
-      "omm\\src\\pairlist.cuh",
-      "omm\\src\\shortrange.cuh",
-      "omm\\src\\sorted.cuh",
-      "plm\\esm2.cuh",
-      "plm\\esm3.cuh",
-      "plm\\esm3_encoder.cuh",
-      "plm\\esm3_input.cuh",
-      "plm\\esmc.cuh",
-      "plm\\export.cuh",
-      "plm\\src\\plm.cu",
-      "rfd4p\\src\\bundle.cuh",
-      "rfd4p\\src\\chirality.cuh",
-      "rfd4p\\src\\decoder.cuh",
-      "rfd4p\\src\\encoder.cuh",
-      "rfd4p\\src\\fp8.cuh",
-      "rfd4p\\src\\lt16.cuh",
-      "rfd4p\\src\\ops.cuh",
-      "rfd4p\\src\\pairbias.cuh",
-      "rfd4p\\src\\partial.cuh",
-      "rfd4p\\src\\rfd4p.cu",
-      "rfd4p\\src\\sampler.cuh",
-      "rfd4p\\src\\triin.cuh",
-      "rfd4p\\src\\triout.cuh",
-      "rfd4p\\src\\trunk.cuh"
-    ],
-    "markers": {
-      "kernel": 1306,
-      "launch": 2298,
-      "device_code": 781,
-      "warp_intrinsic": 708,
-      "driver_api": 6
-    },
-    "libraries": {
-      "curand": 78,
-      "cublas": 565,
-      "nccl": 21,
-      "cufft": 32,
-      "cub": 4,
-      "cupti": 5
-    }
+ "generated_by": "utils/surface.py",
+ "source_sha": "1ca029dba6db",
+ "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+ "cuda": {
+  "files": [
+   "af2\\src\\af2.cu",
+   "af2\\src\\chi_tables.cuh",
+   "af2\\src\\dropout.cuh",
+   "af2\\src\\dropout_test.cuh",
+   "af2\\src\\evoformer.cuh",
+   "af2\\src\\fast.cuh",
+   "af2\\src\\flash2.cuh",
+   "af2\\src\\fp8msa.cuh",
+   "af2\\src\\fp8pair.cu",
+   "af2\\src\\fp8pair.cuh",
+   "af2\\src\\globalattn.cuh",
+   "af2\\src\\ops.cuh",
+   "af2\\src\\smallmsa.cuh",
+   "af2\\src\\structure.cuh",
+   "af2\\src\\templates.cuh",
+   "af3\\src\\af3.cu",
+   "af3\\src\\atom.cuh",
+   "af3\\src\\common.cuh",
+   "af3\\src\\confidence.cuh",
+   "af3\\src\\constraints.cuh",
+   "af3\\src\\diffusion.cuh",
+   "af3\\src\\elementwise.cuh",
+   "af3\\src\\flash.cuh",
+   "af3\\src\\flash_tc5.cuh",
+   "af3\\src\\fp8host.cuh",
+   "af3\\src\\fp8kern.cuh",
+   "af3\\src\\fp8pair.cu",
+   "af3\\src\\frames.cuh",
+   "af3\\src\\fused256.cuh",
+   "af3\\src\\fusedtransition.cuh",
+   "af3\\src\\fusedtriangle.cuh",
+   "af3\\src\\glu80.cuh",
+   "af3\\src\\glu90.cuh",
+   "af3\\src\\multigpu.cuh",
+   "af3\\src\\pair_tc5.cuh",
+   "af3\\src\\pairtrack.cuh",
+   "af3\\src\\profile.cuh",
+   "af3\\src\\sampler.cuh",
+   "af3\\src\\sharded.cuh",
+   "af3\\src\\structural.cuh",
+   "af3\\src\\triblocked.cuh",
+   "af3\\src\\tricontract.cuh",
+   "af3\\src\\triingemm.cuh",
+   "af3\\src\\trunk.cuh",
+   "af3\\test_flash_tc5.cu",
+   "af3\\test_pair_tc5.cu",
+   "bioemu2\\src\\attention.cuh",
+   "bioemu2\\src\\bioemu2.cu",
+   "bioemu2\\src\\denoise.cuh",
+   "bioemu2\\src\\denoise_call.cuh",
+   "bioemu2\\src\\fasttrunk.cuh",
+   "bioemu2\\src\\layers.cuh",
+   "bioemu2\\src\\net.cuh",
+   "bioemu2\\src\\sampler.cuh",
+   "bioemu2\\src\\trunk.cuh",
+   "bioemu2\\src\\vjp.cuh",
+   "cpp\\af3\\src\\rigid.cuh",
+   "cpp\\af3\\src\\scores.cuh",
+   "cpp\\rfd4p\\src\\generate.cuh",
+   "dev\\tools\\rfd4p\\fp8check.cu",
+   "ef2\\src\\atoms.cuh",
+   "ef2\\src\\confidence.cuh",
+   "ef2\\src\\diffusion.cuh",
+   "ef2\\src\\ef2.cu",
+   "ef2\\src\\fast.cuh",
+   "ef2\\src\\fp8tri.cu",
+   "ef2\\src\\fp8tri.cuh",
+   "ef2\\src\\fused256.cuh",
+   "ef2\\src\\inference.cuh",
+   "ef2\\src\\mgtrunk.cuh",
+   "ef2\\src\\msa.cuh",
+   "ef2\\src\\ops.cuh",
+   "ef2\\src\\pair90.cuh",
+   "ef2\\src\\sampler.cuh",
+   "ef2\\src\\shim.cuh",
+   "ef2\\src\\small_walk.cuh",
+   "ef2\\src\\transf8.cuh",
+   "ef2\\src\\triin90.cuh",
+   "ef2\\src\\trunk.cuh",
+   "grad\\adam.cuh",
+   "grad\\af2.cuh",
+   "grad\\af2io.cuh",
+   "grad\\af2sm.cuh",
+   "grad\\af2tmpl.cuh",
+   "grad\\af3.cuh",
+   "grad\\af3conf.cuh",
+   "grad\\af3denoise.cuh",
+   "grad\\af3diff.cuh",
+   "grad\\af3embed.cuh",
+   "grad\\af3tmpl.cuh",
+   "grad\\bench_af2_block.cu",
+   "grad\\bench_af3_block.cu",
+   "grad\\bench_flash.cu",
+   "grad\\bioemu2.cuh",
+   "grad\\bioemu2den.cuh",
+   "grad\\bioemu2trunk.cuh",
+   "grad\\boltz2contact.cuh",
+   "grad\\boltz2source.cuh",
+   "grad\\compare_af2_stack.cu",
+   "grad\\core.cuh",
+   "grad\\ef2atom.cuh",
+   "grad\\ef2conf.cuh",
+   "grad\\ef2diff.cuh",
+   "grad\\ef2trunk.cuh",
+   "grad\\flash.cuh",
+   "grad\\flash_tc5.cuh",
+   "grad\\gradcheck.cuh",
+   "grad\\msap.cuh",
+   "grad\\msapmodel.cuh",
+   "grad\\of3dist.cuh",
+   "grad\\of3loss.h",
+   "grad\\of3train.cuh",
+   "grad\\opendde.cuh",
+   "grad\\ops.cuh",
+   "grad\\pair.cuh",
+   "grad\\plm.cuh",
+   "grad\\recipe_boltz2.h",
+   "grad\\rf3chiral.cuh",
+   "grad\\rfd4ae.cuh",
+   "grad\\rfd4p.cuh",
+   "grad\\rfd4trunk.cuh",
+   "grad\\tape.cuh",
+   "grad\\test_af2_block.cu",
+   "grad\\test_af2_frozen.cu",
+   "grad\\test_af2io.cu",
+   "grad\\test_af2loss.cu",
+   "grad\\test_af2model.cu",
+   "grad\\test_af2sm.cu",
+   "grad\\test_af2tmpl.cu",
+   "grad\\test_af3.cu",
+   "grad\\test_af3conf.cu",
+   "grad\\test_af3denoise.cu",
+   "grad\\test_af3diff.cu",
+   "grad\\test_af3embed.cu",
+   "grad\\test_af3tmpl.cu",
+   "grad\\test_atom.cu",
+   "grad\\test_bf16.cu",
+   "grad\\test_bioemu2.cu",
+   "grad\\test_bioemu2den.cu",
+   "grad\\test_bioemu2trunk.cu",
+   "grad\\test_boltz2contact.cu",
+   "grad\\test_boltz2crop.cu",
+   "grad\\test_boltz2loss.cu",
+   "grad\\test_boltz2sym.cu",
+   "grad\\test_droplines.cu",
+   "grad\\test_dropout.cu",
+   "grad\\test_ef2.cu",
+   "grad\\test_ef2atom.cu",
+   "grad\\test_ef2diff.cu",
+   "grad\\test_ef2trunk.cu",
+   "grad\\test_flash.cu",
+   "grad\\test_msap.cu",
+   "grad\\test_msapmodel.cu",
+   "grad\\test_of3loss.cu",
+   "grad\\test_opendde.cu",
+   "grad\\test_plm.cu",
+   "grad\\test_protenixcrop.cu",
+   "grad\\test_protenixperm.cu",
+   "grad\\test_rfd4ae.cu",
+   "grad\\test_rfd4p.cu",
+   "grad\\test_rfd4trunk.cu",
+   "grad\\test_tc5.cu",
+   "grad\\test_tc5_attn.cu",
+   "grad\\test_tc5_bwd.cu",
+   "grad\\train_af2_smoke.cu",
+   "grad\\train_boltz2.cu",
+   "grad\\train_core.cuh",
+   "grad\\train_mol1.cu",
+   "grad\\train_of3.cu",
+   "grad\\train_protenix.cu",
+   "grad\\train_rf3.cu",
+   "mfold\\src\\mfold.cu",
+   "mfold\\src\\qwen3.cuh",
+   "msap\\src\\msap.cu",
+   "msap\\src\\select.cuh",
+   "msap\\src\\swiglu.cuh",
+   "omm\\openmm\\OmmBarostat.cuh",
+   "omm\\openmm\\OmmForce.cu",
+   "omm\\openmm\\OmmGB.cuh",
+   "omm\\openmm\\OmmIntegrator.cuh",
+   "omm\\relax\\lbfgs_gpu.cuh",
+   "omm\\relax\\relax_gpu.cuh",
+   "omm\\relax\\relax_lib.cu",
+   "omm\\relax\\relax_main.cu",
+   "omm\\relax\\test_clean.cu",
+   "omm\\relax\\test_gpu.cu",
+   "omm\\relax\\test_relax.cu",
+   "omm\\relax\\violations.h",
+   "omm\\src\\allpairs.cuh",
+   "omm\\src\\bonded.cuh",
+   "omm\\src\\integrate.cuh",
+   "omm\\src\\md.cu",
+   "omm\\src\\mesh.cuh",
+   "omm\\src\\nbtest.cu",
+   "omm\\src\\nonbonded.cuh",
+   "omm\\src\\pairlist.cuh",
+   "omm\\src\\shortrange.cuh",
+   "omm\\src\\sorted.cuh",
+   "plm\\esm2.cuh",
+   "plm\\esm3.cuh",
+   "plm\\esm3_encoder.cuh",
+   "plm\\esm3_input.cuh",
+   "plm\\esmc.cuh",
+   "plm\\export.cuh",
+   "plm\\src\\plm.cu",
+   "rfd4p\\src\\bundle.cuh",
+   "rfd4p\\src\\chirality.cuh",
+   "rfd4p\\src\\decoder.cuh",
+   "rfd4p\\src\\encoder.cuh",
+   "rfd4p\\src\\fp8.cuh",
+   "rfd4p\\src\\lt16.cuh",
+   "rfd4p\\src\\ops.cuh",
+   "rfd4p\\src\\pairbias.cuh",
+   "rfd4p\\src\\partial.cuh",
+   "rfd4p\\src\\rfd4p.cu",
+   "rfd4p\\src\\sampler.cuh",
+   "rfd4p\\src\\triin.cuh",
+   "rfd4p\\src\\triout.cuh",
+   "rfd4p\\src\\trunk.cuh"
+  ],
+  "markers": {
+   "kernel": 1306,
+   "launch": 2298,
+   "device_code": 781,
+   "warp_intrinsic": 708,
+   "driver_api": 6
   },
-  "components": [
-    {
-      "id": "executable:cf-af2",
-      "kind": "executable",
-      "where": "build.sh; af2/src/af2.cu, af2/src/fp8pair.cu, omm/relax/relax_lib.cu (includes af3/src flash and triangle kernels)"
-    },
-    {
-      "id": "executable:cf-af3",
-      "kind": "executable",
-      "where": "build.sh; af3/src/af3.cu, af3/src/fp8pair.cu, plm/esm2.cuh, cpp/af3/src/rigid.cuh"
-    },
-    {
-      "id": "build:build.sh-rocm",
-      "kind": "build",
-      "where": "build.sh: hipcc branch, AMD arch detection, gfx --archs, hipBLAS/hipBLASLt link"
-    },
-    {
-      "id": "executable:featurise",
-      "kind": "executable",
-      "where": "cpp/featurise/featurise.cpp (host g++; must not regress)"
-    },
-    {
-      "id": "executable:omm-relax",
-      "kind": "executable",
-      "where": "omm/relax/relax_main.cu (README hand build)"
-    },
-    {
-      "id": "test:af2-gate",
-      "kind": "test",
-      "where": "af2/gate.py (folds, oracles, served, multi, refusals)"
-    },
-    {
-      "id": "test:af3-gate",
-      "kind": "test",
-      "where": "af3/gate.py (20 AF3-lineage cases, served)"
-    },
-    {
-      "id": "test:test_trunk",
-      "kind": "test",
-      "where": "dev/test_trunk.py af2|af3 (--exact, --no-fp8, default)"
-    },
-    {
-      "id": "test:omm-relax-test_gpu",
-      "kind": "test",
-      "where": "omm/relax/test_gpu.cu"
-    },
-    {
-      "id": "test:omm-relax-test_relax",
-      "kind": "test",
-      "where": "omm/relax/test_relax.cu"
-    },
-    {
-      "id": "test:omm-relax-test_clean",
-      "kind": "test",
-      "where": "omm/relax/test_clean.cu"
-    },
-    {
-      "id": "test:omm-relax-test_ff",
-      "kind": "test",
-      "where": "omm/relax/test_ff.cpp (host)"
-    },
-    {
-      "id": "test:cpp-featurise-tests",
-      "kind": "test",
-      "where": "cpp/featurise/*_test.cpp (16, host)"
-    },
-    {
-      "id": "test:af3-test_flash_tc5",
-      "kind": "test",
-      "where": "af3/test_flash_tc5.cu (sm_100a only)"
-    },
-    {
-      "id": "test:af3-test_pair_tc5",
-      "kind": "test",
-      "where": "af3/test_pair_tc5.cu (sm_100a only)"
-    },
-    {
-      "id": "component:colabfold-cpp-rigid",
-      "kind": "component",
-      "where": "cpp/af3/src/rigid.cuh (AMD-Ecosystem/colabfold-cpp moat-port)"
-    },
-    {
-      "id": "feature:exact-fp32",
-      "kind": "feature",
-      "where": "--exact path (cuBLAS pedantic, f32 kernels)"
-    },
-    {
-      "id": "feature:no-fp8-f16",
-      "kind": "feature",
-      "where": "--no-fp8 f16 mma path (Volta emulation on HIP)"
-    },
-    {
-      "id": "feature:fp8-fnuz-gfx942",
-      "kind": "feature",
-      "where": "FP8 forms, e4m3 FNUZ on gfx942 (hipBLASLt + MFMA fp8)"
-    },
-    {
-      "id": "feature:fp8-ocp-gfx950-gfx12",
-      "kind": "feature",
-      "where": "FP8 forms, OCP e4m3 on gfx950 and gfx12"
-    },
-    {
-      "id": "feature:fp8-off-clean",
-      "kind": "feature",
-      "where": "fp8Tensor() false on gfx90a/gfx11/gfx1151; default == --no-fp8"
-    },
-    {
-      "id": "feature:cuda-graphs",
-      "kind": "feature",
-      "where": "5 stream-capture sites (af2.cu, af3.cu, diffusion.cuh, omm/relax)"
-    },
-    {
-      "id": "feature:multigpu",
-      "kind": "feature",
-      "where": "af3 --gpus=N (multigpu.cuh: IPC, mapped host memory)"
-    },
-    {
-      "id": "feature:relax",
-      "kind": "feature",
-      "where": "cf-af2 --relax (omm/relax, cooperative launch)"
-    },
-    {
-      "id": "feature:profile",
-      "kind": "feature",
-      "where": "--profile (af3/src/profile.cuh, CUPTI -> rocprofiler-sdk)"
-    },
-    {
-      "id": "feature:matrix-core-f16",
-      "kind": "feature",
-      "where": "MFMA/WMMA replacement of emulated mma.sync f16 primitives (performance)"
-    },
-    {
-      "id": "kernels:hopper-blackwell",
-      "kind": "kernels",
-      "where": "flash_tc5.cuh, pair_tc5.cuh, glu90.cuh, TMA, clusters, wgmma, tcgen05"
-    },
-    {
-      "id": "executable:cf-ef2",
-      "kind": "executable",
-      "where": "ef2/"
-    },
-    {
-      "id": "executable:cf-bioemu2",
-      "kind": "executable",
-      "where": "bioemu2/"
-    },
-    {
-      "id": "executable:cf-rfd4p",
-      "kind": "executable",
-      "where": "rfd4p/ + cpp/rfd4p/src/generate.cuh"
-    },
-    {
-      "id": "executable:cf-msap",
-      "kind": "executable",
-      "where": "msap/"
-    },
-    {
-      "id": "executable:cf-mfold",
-      "kind": "executable",
-      "where": "mfold/"
-    },
-    {
-      "id": "executable:cf-plm",
-      "kind": "executable",
-      "where": "plm/ (cf-plm)"
-    },
-    {
-      "id": "component:omm",
-      "kind": "component",
-      "where": "omm/src MD engine + omm/openmm plugin"
-    },
-    {
-      "id": "component:grad",
-      "kind": "component",
-      "where": "grad/ (training)"
-    }
-  ],
-  "covered": [],
-  "scoped_out": [
-    {
-      "id": "kernels:hopper-blackwell",
-      "reason": "jeff ruling 2026-12-16: Hopper/Blackwell-only kernels (wgmma, tcgen05, TMA, clusters) stay CUDA-only; generic paths exist and are what HIP runs"
-    },
-    {
-      "id": "test:af3-test_flash_tc5",
-      "reason": "tests the sm_100a tcgen05 kernel only; CUDA-only by the same ruling"
-    },
-    {
-      "id": "test:af3-test_pair_tc5",
-      "reason": "tests the sm_100a tcgen05 kernel only; CUDA-only by the same ruling"
-    },
-    {
-      "id": "executable:cf-ef2",
-      "reason": "deferral colabfold-cuda-ef2, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    },
-    {
-      "id": "executable:cf-bioemu2",
-      "reason": "deferral colabfold-cuda-bioemu2, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    },
-    {
-      "id": "executable:cf-rfd4p",
-      "reason": "deferral colabfold-cuda-rfd4p, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    },
-    {
-      "id": "executable:cf-msap",
-      "reason": "deferral colabfold-cuda-msap, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    },
-    {
-      "id": "executable:cf-mfold",
-      "reason": "deferral colabfold-cuda-mfold, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    },
-    {
-      "id": "executable:cf-plm",
-      "reason": "deferral colabfold-cuda-plm, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    },
-    {
-      "id": "component:omm",
-      "reason": "deferral colabfold-cuda-omm, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    },
-    {
-      "id": "component:grad",
-      "reason": "deferral colabfold-cuda-grad, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
-    }
-  ],
-  "owed": [],
-  "removed_from_floor": []
+  "libraries": {
+   "curand": 78,
+   "cublas": 565,
+   "nccl": 21,
+   "cufft": 32,
+   "cub": 4,
+   "cupti": 5
+  }
+ },
+ "components": [
+  {
+   "id": "executable:cf-af2",
+   "kind": "executable",
+   "where": "build.sh; af2/src/af2.cu, af2/src/fp8pair.cu, omm/relax/relax_lib.cu (includes af3/src flash and triangle kernels)"
+  },
+  {
+   "id": "executable:cf-af3",
+   "kind": "executable",
+   "where": "build.sh; af3/src/af3.cu, af3/src/fp8pair.cu, plm/esm2.cuh, cpp/af3/src/rigid.cuh"
+  },
+  {
+   "id": "build:build.sh-rocm",
+   "kind": "build",
+   "where": "build.sh: hipcc branch, AMD arch detection, gfx --archs, hipBLAS/hipBLASLt link"
+  },
+  {
+   "id": "executable:featurise",
+   "kind": "executable",
+   "where": "cpp/featurise/featurise.cpp (host g++; must not regress)"
+  },
+  {
+   "id": "executable:omm-relax",
+   "kind": "executable",
+   "where": "omm/relax/relax_main.cu (README hand build)"
+  },
+  {
+   "id": "test:af2-gate",
+   "kind": "test",
+   "where": "af2/gate.py (folds, oracles, served, multi, refusals)"
+  },
+  {
+   "id": "test:af3-gate",
+   "kind": "test",
+   "where": "af3/gate.py (20 AF3-lineage cases, served)"
+  },
+  {
+   "id": "test:test_trunk",
+   "kind": "test",
+   "where": "dev/test_trunk.py af2|af3 (--exact, --no-fp8, default)"
+  },
+  {
+   "id": "test:omm-relax-test_gpu",
+   "kind": "test",
+   "where": "omm/relax/test_gpu.cu"
+  },
+  {
+   "id": "test:omm-relax-test_relax",
+   "kind": "test",
+   "where": "omm/relax/test_relax.cu"
+  },
+  {
+   "id": "test:omm-relax-test_clean",
+   "kind": "test",
+   "where": "omm/relax/test_clean.cu"
+  },
+  {
+   "id": "test:omm-relax-test_ff",
+   "kind": "test",
+   "where": "omm/relax/test_ff.cpp (host)"
+  },
+  {
+   "id": "test:cpp-featurise-tests",
+   "kind": "test",
+   "where": "cpp/featurise/*_test.cpp (16, host)"
+  },
+  {
+   "id": "test:af3-test_flash_tc5",
+   "kind": "test",
+   "where": "af3/test_flash_tc5.cu (sm_100a only)"
+  },
+  {
+   "id": "test:af3-test_pair_tc5",
+   "kind": "test",
+   "where": "af3/test_pair_tc5.cu (sm_100a only)"
+  },
+  {
+   "id": "component:colabfold-cpp-rigid",
+   "kind": "component",
+   "where": "cpp/af3/src/rigid.cuh (AMD-Ecosystem/colabfold-cpp moat-port)"
+  },
+  {
+   "id": "feature:exact-fp32",
+   "kind": "feature",
+   "where": "--exact path (cuBLAS pedantic, f32 kernels)"
+  },
+  {
+   "id": "feature:no-fp8-f16",
+   "kind": "feature",
+   "where": "--no-fp8 f16 mma path (Volta emulation on HIP)"
+  },
+  {
+   "id": "feature:fp8-fnuz-gfx942",
+   "kind": "feature",
+   "where": "FP8 forms, e4m3 FNUZ on gfx942 (hipBLASLt + MFMA fp8)"
+  },
+  {
+   "id": "feature:fp8-ocp-gfx950-gfx12",
+   "kind": "feature",
+   "where": "FP8 forms, OCP e4m3 on gfx950 and gfx12"
+  },
+  {
+   "id": "feature:fp8-off-clean",
+   "kind": "feature",
+   "where": "fp8Tensor() false on gfx90a/gfx11/gfx1151; default == --no-fp8"
+  },
+  {
+   "id": "feature:cuda-graphs",
+   "kind": "feature",
+   "where": "5 stream-capture sites (af2.cu, af3.cu, diffusion.cuh, omm/relax)"
+  },
+  {
+   "id": "feature:multigpu",
+   "kind": "feature",
+   "where": "af3 --gpus=N (multigpu.cuh: IPC, mapped host memory)"
+  },
+  {
+   "id": "feature:relax",
+   "kind": "feature",
+   "where": "cf-af2 --relax (omm/relax, cooperative launch)"
+  },
+  {
+   "id": "feature:profile",
+   "kind": "feature",
+   "where": "--profile (af3/src/profile.cuh, CUPTI -> rocprofiler-sdk)"
+  },
+  {
+   "id": "feature:matrix-core-f16",
+   "kind": "feature",
+   "where": "MFMA/WMMA replacement of emulated mma.sync f16 primitives (performance)"
+  },
+  {
+   "id": "kernels:hopper-blackwell",
+   "kind": "kernels",
+   "where": "flash_tc5.cuh, pair_tc5.cuh, glu90.cuh, TMA, clusters, wgmma, tcgen05"
+  },
+  {
+   "id": "executable:cf-ef2",
+   "kind": "executable",
+   "where": "ef2/"
+  },
+  {
+   "id": "executable:cf-bioemu2",
+   "kind": "executable",
+   "where": "bioemu2/"
+  },
+  {
+   "id": "executable:cf-rfd4p",
+   "kind": "executable",
+   "where": "rfd4p/ + cpp/rfd4p/src/generate.cuh"
+  },
+  {
+   "id": "executable:cf-msap",
+   "kind": "executable",
+   "where": "msap/"
+  },
+  {
+   "id": "executable:cf-mfold",
+   "kind": "executable",
+   "where": "mfold/"
+  },
+  {
+   "id": "executable:cf-plm",
+   "kind": "executable",
+   "where": "plm/ (cf-plm)"
+  },
+  {
+   "id": "component:omm",
+   "kind": "component",
+   "where": "omm/src MD engine + omm/openmm plugin"
+  },
+  {
+   "id": "component:grad",
+   "kind": "component",
+   "where": "grad/ (training)"
+  }
+ ],
+ "covered": [
+  {
+   "id": "executable:cf-af2",
+   "evidence": "built by build.sh (HIP branch) and gated: af2 gate 33/33 ok; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "executable:cf-af3",
+   "evidence": "built and gated on the cleared models (boltz2, intellifold2, opendde) plus the boltz2 stand-in inputs; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "build:build.sh-rocm",
+   "evidence": "bash build.sh af2 af3 on gfx942, and the four-target fat binary gfx942 gfx950 gfx1100 gfx1201; CUDA sm_75..sm_100 unchanged; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "executable:featurise",
+   "evidence": "host g++ build unchanged (build.sh builds standalone.o/featurisers on the HIP path too); 14 of 16 cpp/featurise host tests run and pass, 2 need external inputs (CCD, LocalFold JS); notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "executable:omm-relax",
+   "evidence": "built by hand with hipcc (notes: relax build line), run on three gate folds; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "test:af2-gate",
+   "evidence": "folds, refusals, served, multi: 33/33 ok against gate-baseline.mi300x.json (four approved per-card cases); notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "test:af3-gate",
+   "evidence": "cleared models (boltz2, intellifold2, opendde, --defaults) and model-filtered served arm ok; af3-weight cases excluded by the weights ruling, their inputs run under boltz2 as recorded validation commands; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "test:test_trunk",
+   "evidence": "dev/test_trunk.py af2 (model_1_ptm) and af3 (boltz2): PASS on --exact, --no-fp8, default; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "test:omm-relax-test_gpu",
+   "evidence": "GPU energy and forces against host double on three structures (rel RMS 1e-7); notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "test:omm-relax-test_relax",
+   "evidence": "one relax pass on three gate folds, no violations; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "test:omm-relax-test_clean",
+   "evidence": "built with hipcc, run on three gate folds (energies match omm-relax initial energies); notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "test:cpp-featurise-tests",
+   "evidence": "host-only, unchanged by the port: 14 of 16 built and passed (standalone_cif_test linked with standalone.o); protenix_restype_test needs the CCD components.cif and bioemu2_physicality_test the Node/LocalFold differential driver, neither in the tree; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "component:colabfold-cpp-rigid",
+   "evidence": "colabfold-cpp moat-port 2ef67e2 (gitlink of 6368a69): rigid.cuh compiles under hipcc; exercised by every cf-af3 fold; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "feature:exact-fp32",
+   "evidence": "--exact arms of the af2 and af3 gates and the boltz2 stand-ins; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "feature:no-fp8-f16",
+   "evidence": "--no-fp8 arms of both gates, identical to the default except one digit of 5caj-msa; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "feature:cuda-graphs",
+   "evidence": "all five capture sites run on HIP: af2/af3 folds and served arms, af3 diffusion, omm relax (--relax, omm-relax, test_relax); notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  },
+  {
+   "id": "feature:relax",
+   "evidence": "cf-af2 --relax plus omm-relax / test_relax / test_gpu / test_clean on gfx942; notes.md \"Porter round 1, per-card baselines and P3 FP8\" (2026-12-17, gfx942, head 6368a69)"
+  }
+ ],
+ "scoped_out": [
+  {
+   "id": "kernels:hopper-blackwell",
+   "reason": "jeff ruling 2026-12-16: Hopper/Blackwell-only kernels (wgmma, tcgen05, TMA, clusters) stay CUDA-only; generic paths exist and are what HIP runs"
+  },
+  {
+   "id": "test:af3-test_flash_tc5",
+   "reason": "tests the sm_100a tcgen05 kernel only; CUDA-only by the same ruling"
+  },
+  {
+   "id": "test:af3-test_pair_tc5",
+   "reason": "tests the sm_100a tcgen05 kernel only; CUDA-only by the same ruling"
+  },
+  {
+   "id": "executable:cf-ef2",
+   "reason": "deferral colabfold-cuda-ef2, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "executable:cf-bioemu2",
+   "reason": "deferral colabfold-cuda-bioemu2, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "executable:cf-rfd4p",
+   "reason": "deferral colabfold-cuda-rfd4p, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "executable:cf-msap",
+   "reason": "deferral colabfold-cuda-msap, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "executable:cf-mfold",
+   "reason": "deferral colabfold-cuda-mfold, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "executable:cf-plm",
+   "reason": "deferral colabfold-cuda-plm, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "component:omm",
+   "reason": "deferral colabfold-cuda-omm, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "component:grad",
+   "reason": "deferral colabfold-cuda-grad, ruled defer by jeffdaily 2026-12-16: later round on the same branch"
+  },
+  {
+   "id": "test:omm-relax-test_ff",
+   "reason": "host-only C++ (no device code, unchanged by the port) that compares the force field with an OpenMM-generated JSON (af2_terms.py) not in the tree; compiled here with g++ (exit 0), not run"
+  }
+ ],
+ "owed": [
+  {
+   "id": "feature:fp8-fnuz-gfx942",
+   "reason": "the hipBLASLt e4m3 FNUZ forms are done, gated and measured (one form reachable on the Volta-emulation path, no saturation at 240); the MFMA fp8 hand kernels (fp8kern, flash8, transition8K) are P4, deferral colabfold-cuda-p4-speed"
+  },
+  {
+   "id": "feature:fp8-ocp-gfx950-gfx12",
+   "reason": "OCP encoding and HIP_R_8F_E4M3 selected per target and compiled for gfx950 and gfx1201 (fat binary); not run: no gfx950/gfx1201 GPU reachable from this job; owed to the validator on those platforms"
+  },
+  {
+   "id": "feature:fp8-off-clean",
+   "reason": "fp8Tensor() returns false on gfx90a/gfx11/gfx1151 by gcnArchName and --no-fp8 turns it off everywhere (code); the default == --no-fp8 assertion on such a card is owed to the gfx1100 (and gfx90a) validation"
+  },
+  {
+   "id": "feature:multigpu",
+   "reason": "--gpus device count fixed for ROCm (6368a69); the fold then stops at the trunk rule that a sharded pair is bf16, whose fused forms do not fit 64 KB LDS on gfx942 (as on a T4); needs P4 forms or a larger-LDS card (gfx950)"
+  },
+  {
+   "id": "feature:profile",
+   "reason": "--profile is refused on HIP (profile.cuh stub); the rocprofiler-sdk branch is P4, deferral colabfold-cuda-p4-speed"
+  },
+  {
+   "id": "feature:matrix-core-f16",
+   "reason": "P4 (deferral colabfold-cuda-p4-speed, ruled OWED by jeff 2026-12-17): MFMA/WMMA f16 fragment layer replacing the Volta emulation"
+  }
+ ],
+ "removed_from_floor": []
 }
