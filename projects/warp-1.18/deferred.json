@@ -28,10 +28,16 @@
       "refs": [
         "projects/warp-1.18/notes.md#porting-session-3"
       ],
-      "status": "open",
+      "status": "not-applicable",
       "upstream_issue": null,
       "created_at": "2026-12-17T21:15:36Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "not-applicable",
+        "reason": "Upstream Warp behavior, not a port or ROCm defect: NVIDIA's own 1.18.0 wheel on a V100 gives the same wrong textures (138 of 256 at block_dim 32, 1064 of 2048 at 256) as gfx942. Not sent to NVIDIA.",
+        "by": "jeffdaily",
+        "at": "2026-12-17T21:43:30Z"
+      }
     },
     {
       "id": "warp-bvh-flat-loop-slower-on-gfx942",
