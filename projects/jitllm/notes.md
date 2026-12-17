@@ -2462,3 +2462,9 @@ The outputs at de04cd4a and 69bdf068 are **byte-identical** (`cmp`). For example
 ### Not run (needs an NVIDIA GPU)
 
 Everything that loads `libcuda`: the accel classes on a real device through either route (including the three attention kernels in a Qwen3.5 / Gemma 4 FP16-cache batched prefill at a partial last chunk), the end-to-end runs, and round 11's item 4: `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity` at upstream 69bdf068 and at ff26492e (question 2). cuda-not-validated.
+
+## Ruling 2026-12-16 (jeffdaily): the remaining delta goes upstream as one PR
+
+Jeff ruled yes on porter round 11's question 1: one PR to beehive-lab/jitllm, framed as extending their HIP backend to Instinct MI300, squashed into three commits (the attention kernel fix, the accelerator-test class path, the MI300 defaults with docs and label), drafted only after review, the CUDA check and validation pass. The PR body opens in Jeff's own voice (no agent preface on that part, no colons in its prose) and playfully acknowledges the history in https://github.com/AMD-Ecosystem/moat/issues/64: mikepapadim asked on 2026-11-25 whether jitllm fit this work (performance behind CUDA and Metal) and on 2026-12-02 for wave64 Instinct MI200/MI300 (CDNA) support; Jeff said yes; upstream then shipped its own HIP backend (#290, #312-#320, #362, release 3.2.0) before our port landed. This PR is the follow-up that brings that backend to MI300. Draft of the opening, to be finalized with the body:
+
+> You asked me about MI300 support back in our tracker and I said I'd take it on, and then you went and shipped a whole HIP backend before I got there. Well played. This is the follow-up I owe you, which turns that backend on for Instinct MI300 and fixes a couple of things we hit along the way.
