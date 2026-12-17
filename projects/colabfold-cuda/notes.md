@@ -4305,3 +4305,39 @@ question and nothing here touches it.
 - jeff: the data-test59 FP8 figure, as before.
 - Reviewer: the delta 85a9706..d5c966e (one HIP-branch header change, three README lines).
 - Unchanged: sm_70 CUDA 12.8 compile on the mi355 host; the multi-arm HIP capture hazard's ruling; the squash-list items.
+## Review 2026-12-17 (linux-gfx942, MI300X, reviewer; pr-review skill, local-branch mode; delta 85a9706..d5c966e)
+
+Reviewer, fleet job on the mi300 host, pinned to GPU 0 (`HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`). Fresh clone of the fork at d5c966e (cpp `2ef67e2`), fork `main` fetched for the jargon check. Scope: the porter fix round above (e64bec6, the HIP branch of `af3/src/profile.cuh`; d5c966e, three README lines), read against the whole header, its call sites (af2.cu:533/843/1020, af3.cu:264/602/795/1297, ef2.cu:355/370), `common.cuh`'s capture rules, and rocprofiler-sdk 1.4.1's headers on this host (`_rocm_sdk_devel/include/rocprofiler-sdk/fwd.h`, `callback_tracing.h`, `buffer_tracing.h`). Problems only, per the skill; what was checked and held is listed once so the next reader does not redo it.
+
+### Port Review: colabfold-cuda (moat-port vs main)
+
+**Summary.** The delta makes the HIP `--profile` table wait for rocprofiler-sdk to deliver every dispatch record before it is printed (an enqueue count from the kernel-dispatch callback service, a delivered count in the buffer callback, a `settle()` that flushes until they meet, 30 s cap) and corrects three README sentences. Verdict: **Approve** (review-passed); one non-blocking note for the round that takes the multi-arm hazard.
+
+### Fault Classes / Minimal Footprint (non-blocking)
+
+1. **`settle()` synchronizes the device outside `CAPTURE_MU`** (`af3/src/profile.cuh:138`, `CK(cudaDeviceSynchronize())`). `common.cuh:57-60` makes device-wide calls take `CAPTURE_MU` (`lfDeviceSynchronize()`) because `--multi` folds on threads of one process and a device synchronize on one thread while another captures breaks the capture, on CUDA as on HIP. The pre-existing `stop()` already made the same raw call on both branches (upstream's CUPTI branch still does at line 193), so this is not new in kind; `start()` now makes it too, on HIP only, and only under `--profile`, which in a `--multi` lane is not a supported use (one process-wide profiler, several lanes). Not blocking. When the multi-arm HIP capture hazard gets its round (owed since the 00370c8..85a9706 fix round), `settle()` should call `lfDeviceSynchronize()`; a one-token change inside the HIP branch.
+
+### Checked and held (for the record, not findings)
+
+- **Nothing runs without `--profile`.** `init()` is the only place the library is `dlopen`ed and the only caller of `forceConfigure`, so `toolInit` (which registers `enqueueCb` and `dispatchCb`) never runs without it; `settle()` is reached only from `start()`/`stop()`, and every call site is behind the flag (`profile`/`profiling`/`profileStep`). Confirmed at runtime: the same 6mrr fold without `--profile` under `LD_DEBUG=libs` logs no `rocprofiler-sdk` library at all (0 lines), so nothing of the profiler is loaded, registered or called on a plain fold.
+- **Counters against the delivery thread.** `enqueued` and `delivered` are `std::atomic<long>` (seq_cst `++`, atomic reads in `settle()`); `delivered` is also under `mu`, like everything else `dispatchCb` touches; `on` keeps its pre-existing discipline (written under `mu` in `start()`/`stop()`, read under `mu` in `dispatchCb`). The enqueue callback runs on the launching thread (fwd.h's `ROCPROFILER_KERNEL_DISPATCH_ENQUEUE` doc: enter/exit around the enqueue), the buffer callback on rocprofiler's thread; neither touches the other's non-atomic state. A record cannot be delivered before its enqueue exit callback has run in a way that matters: `settle()` is called after `cudaDeviceSynchronize` by the only launching thread, so no enqueue is in flight while it compares.
+- **The count is exact by rocprofiler-sdk's contract.** fwd.h: a context active at the enqueue exit phase is captured and its record is delivered even if the context is later stopped; the context here is never stopped. Buffer records are only `COMPLETE` records (buffer_tracing.h:424), counted regardless of `on`, so `delivered` counts what `enqueued` counted. The porter measured enqueued = delivered at the end of all four folds (13583 / 11655 / 64318 / 62072).
+- **30 s cap.** 6000 iterations of flush + 5 ms sleep; on expiry one stderr line with the shortfall and `settle()` returns, so `start()` still opens the window and `stop()` still prints the table (undercounted, and said so). Nothing exits or hangs past the cap. No run of the porter's chain or of this review hit it.
+- **Library absent.** Unchanged path: `dlopen` fails in `init()`, message, `lfExit(1)`; `settle()`'s `flushBuffer` is only reached after `init()` succeeded, so the null pointer is never called. `librocprofiler-sdk.so.1` is in `_rocm_sdk_core/lib` of the TheRock wheels on this host, which is what the README line says.
+- **CUDA path untouched.** Every changed line of `profile.cuh` is inside `#if defined(__HIP__)` (the `<unistd.h>`/`<atomic>` includes too); the CUPTI branch is byte-identical. The porter re-ran the CUDA 13.5 compile (sm_75..sm_100) at this head.
+- **Notes.** The porter's three correction notes exist (notes.md lines 2700, 3701, 4122). No new `## Lesson` section in this round.
+- **Commit hygiene.** Both titles `[ROCm]` (both changes are HIP-only or describe AMD GPUs), 65 and 58 characters, no trailers, AI assistance disclosed in prose, literal Test Plans; `jargon.py --port colabfold-cuda` clean, `prose.py` clean on both bodies. Nothing added to the squash list.
+
+### GPU fact-check on this card (gfx942, MI300X; cf-af2 built here with `bash build.sh af2`, hipcc from the TheRock wheels)
+
+One fresh process per column, `--weights=<cached model_1_ptm> --sequence=<6MRR>`, default path, card otherwise idle:
+
+- `--profile`: `GPU kernel time 201.9 ms over a 202.3 ms span (100% busy)`; top rows gridInK<128,512,4,float,64,1,3> 72.91 ms / 416 calls, flashGrid2R<32,2,32,...> 28.71 ms / 608, gridOutK<128,128,4,float,4,2> 11.49 ms / 208; scores 85.34 / 0.6082, 4 passes 202.4 ms (the unprofiled fold's scores; no "not delivered" line).
+- `rocprofv3 --kernel-trace --output-format csv` of the same binary and fold: 13595 dispatches in the process, 211.9 ms; the fold window (dispatches after the first 2170, the porter's embedder count) 11425 dispatches, 202.5 ms of kernels, with the same three top rows at 72.88 ms / 416, 28.72 ms / 608, 11.52 ms / 208.
+
+The table and the trace agree to 0.3% in total and to 0.03 ms a row (the 85a9706 table on this card was 30.7 ms over 1529 calls for this fold). The porter's 200.6 / 201.0 ms reading reproduces.
+
+### Verdict
+
+`review-passed` at d5c966e. Owed, unchanged: sm_70 CUDA 12.8 compile on the mi355 host; the multi-arm HIP capture hazard's ruling (the note above joins that round); the squash-list items; jeff's data-test59 FP8 question.
+
