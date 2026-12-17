@@ -3197,3 +3197,109 @@ The finer switch: `Qwen35BatchPrefillLayers.TENSOR_CORES` reads `-Djitllm.qwen35
 
 1. Keep packed-integer-dot in the defaults, and add `GpuFp16KvLlama3BAccelTest` to the PR body's list of `GpuFp16Kv*` packed-decode misses: gfx942, gfx950 and gfx1100 give the same figures, all of them pass with packed-integer-dot left out, and the miss is the int8 rounding draw (the H100 misses the same bound on the 1B classes). No code change.
 2. For Qwen3.5 on CDNA3, do not drop `tensor-core-mma`. The narrow change is to default Qwen3.5's tensor-core projections off on HIP MFMA devices, the same thing `-Djitllm.qwen35.tensorCores=false` does by hand, gated so that CUDA and RDNA4 keep upstream's choice. It changes upstream's Qwen3.5 selection, so it is Jeff's call whether it joins the MI300 PR or follows it as its own small PR. Before either, measure it on gfx950 with the same bench (three quantizations, two passes) and run the `Qwen35Mma*` classes to see which plan assertions need a HIP case. If it stays out, the PR body should say that Qwen3.5 Q4_K_M prefill on MI300X is 0.67x upstream's default (1995 against 2960) while decode is 3.1x, and that the cause is the tensor-core projection path, not the defaults as a whole.
+
+## LFM2 batched prefill on gfx1201 at de04cd4a (2026-12-17)
+
+Requested by Jeff Daily, following "Measurement of upstream's HIP defaults on gfx1100 at de04cd4a" (question 2 there): does the LFM2 batched-prefill failure sit in upstream's own RDNA4 configuration? Measurement only: no lock, no state change, nothing pushed or committed to the fork. Fork `moat-port` **de04cd4a**, one AMD Radeon RX 9070 XT (gfx1201, 16 GB, wave32), `HIP_VISIBLE_DEVICES` from the dispatcher, `ulimit -c 0`, `timeout` around every GPU run, everything one at a time on the GPU.
+
+**Result: yes, the defect is in upstream's verified RDNA4 configuration.** At upstream's defaults (no property; they apply to this GPU unchanged), LFM2.5-24B-A2B batched prefill returns wrong logits on gfx1201 exactly as on gfx1100 (98.28% of elements outside tolerance against gfx1100's 98.31%, cosine 0.117, 27/63 argmax wrong), and `-Djitllm.prefill.fragments=false` makes the 24B pass. The `hipErrorIllegalAddress` is secondary: every 24B case run alone returns wrong numbers without faulting, and the fault appears only when a later case reuses the JVM. The fragment GEMM itself (`FragmentExpertKernels.groupedQ8` on the gfx12 WMMA branch) is correct in isolation at every shape the 24B gives it, so the defect is in how `Lfm2BatchPrefillLayers` drives the fragment path, which runs on every wave32 GPU and on no wave64 one. gfx1201 also shows a second, smaller problem that gfx1100 did not: LFM2-8B-A1B batched prefill at widths 64 and 512 misses the FP32-cache bound (rel L2 0.054 against 0.002, argmax 63/63), following `tensor-core-mma` and not the fragments.
+
+### Toolchain
+
+- Built fresh in the job directory (no earlier jitllm job on this host): JDK Temurin 21.0.13.1 (Adoptium API, latest 21 GA); Maven through `./mvnw` with `MAVEN_USER_HOME` and `-Dmaven.repo.local` in the job directory; TornadoVM **v8.3.0 `8f699416`**, `TORNADO_CK_GPU_TARGETS=gfx1201 make jdk21 BACKEND=opencl,hip`. The generated `setvars.sh` named this job's JDK and dist.
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx1201==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`), a real copy in the job venv (the image's 10.1.0 untouched), `rocm-sdk init`, `ROCM_PATH=$(rocm-sdk path --root)`; `hipconfig --version` 7.17.26434. OpenCL through a job-local `libOpenCL.so.1 -> $ROCM_PATH/lib/opencl/libamdocl64.so.2`. `tornado --devices`: HIP 1:0 `AMD Radeon RX 9070 XT`, 15.9 GB.
+- Fork cloned fresh, detached at de04cd4a, `./mvnw -B -Dtornadovm.sdk clean install -DskipTests`. `git status --porcelain` clean at the end.
+- Fixtures: only the two these classes need, from the repositories `GoldenFixture` names: `unsloth/LFM2-8B-A1B-GGUF` `LFM2-8B-A1B-UD-Q4_K_XL.gguf` and `unsloth/LFM2.5-24B-A2B-GGUF` `LFM2.5-24B-A2B-UD-Q4_K_XL.gguf` (the pinned short revision `faa77113` is refused by the Hub API, so fetched at `main`); both SHA-256 match `GoldenFixture`. No token needed.
+- GPU memory: 15.8 GB free before the first run; the 14.9 GB 24B fits for every case here (no OOM), so no smaller substitute was needed.
+- Tests: `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>` with `JITLLM_TEST_MODELS` set (the accel-tests profile ranks HIP above OpenCL). Single methods with `-Dtest=<Class>#<method>`; capabilities with `-Djitllm.hip.capabilities=...`. Maven user properties reach the test JVM (the fragments switch changes results); benches take them through `JAVA_TOOL_OPTIONS` ("Picked up" line checked).
+
+### 1. The device version string
+
+A probe in the `org.beehive.jitllm.backend.tornado.device` package (compiled against de04cd4a's classes, run with the SDK's `tornado-argfile`):
+
+```
+deviceName=AMD Radeon RX 9070 XT ... Device version   : HIP 12.0   Driver version   : 7.17.26434
+hipArchitecture=120 hipDefaultsApply=true
+defaultCaps=[warp-shuffle, packed-integer-dot, subgroup-shuffle-32, packed-half2-math, tensor-core-mma, single-pass-rms, shuffle-reduced-fp16-gemv]
+targetHipDefaultsApply=true
+```
+
+gfx1201 reports `HIP 12.0` (not 12.1); `120 / 10 == HIP_RDNA4` holds, so upstream's defaults (all seven families, FP16 cache, graph replay) apply unchanged. The generated fragment source takes the `(defined(__gfx1200__) || defined(__gfx1201__))` branch, `__builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12`. The bench banners print `KV cache : FP16`, `CUDA graphs : on`.
+
+### 2. The two classes, defaults and fragments off
+
+Whole classes, one Maven run each, in this order:
+
+| class | config | tests / F / E | result |
+|---|---|---|---|
+| Lfm2BatchedPrefillParity | defaults | 5 / 1 / 4 | 24B At64: `Q4_K: 7925211/8064000 elementwise violations (98.28%) ... worst was 793x tolerance`, rel L2 1.517, min cosine 0.117, argmax 27/63 wrong. 24B At512: `hipStreamSynchronize failed: hipErrorIllegalAddress (700)`. The three 8B cases: `hipMalloc status=700` (poisoned context). |
+| Lfm2BatchedPrefillParity | `-Djitllm.prefill.fragments=false` | 5 / 2 / 0 | 24B At64 and At512 pass (0 violations, rel L2 1.65e-4, cosine 0.99999999); 8B At7 passes (5.7e-4); **8B At64 and At512 fail**: `350247/4128768 elementwise violations (8.483%) ... worst was 36.2x`, rel L2 0.0538 (bound 0.002), cosine 0.99855, argmax 0/63 wrong, identical at both widths. |
+| Lfm2Fp16KvParity | defaults | 9 / 0 / 4 | three native-library cases `[GPUL-CFG-002] native libraries ... are not implemented for lfm2moe / Q4_K ... on hip` (as gfx1100 and MI300X); `lfm2_5_24b_a2b_batchedPrefillParity`: `hipErrorIllegalAddress (700)` (run last). The other five pass: the 24B single-token cases at rel L2 3.5e-4, and all three 8B cases (single-token, prefill/decode and batched 512) at 0.057-0.058 against the class's 0.12 bound. |
+| Lfm2Fp16KvParity | `-Djitllm.prefill.fragments=false` | 9 / 0 / 4 | the same four errors, including the 24B batched fault. |
+
+The last row differs from gfx1100 (where fragments off left only the three native errors), so each 24B case was rerun alone, one method per JVM:
+
+| case, run alone | config | result |
+|---|---|---|
+| BatchedPrefill 24B At512 | defaults | fails, **no fault**: 98.28%, rel L2 1.517, cosine 0.117 (the At64 numbers) |
+| Fp16Kv 24B batched (512) | defaults | fails, **no fault**: `7978968/8064000 (98.95%)`, rel L2 1.365, cosine 0.114 |
+| Fp16Kv 24B batched | defaults + `-Djitllm.prefill.fragmentAttention=false` | identical to the line above |
+| Fp16Kv 24B batched | `fragments=false`, all seven families | **passes**: 0.315% against 45%, rel L2 4.7e-4, cosine 0.99999989 |
+
+So on this GPU the wrong logits are the primary defect, and the `hipErrorIllegalAddress` is a consequence of running after other cases in the same JVM, with fragments off too (the earlier 24B loads in 16 GB are the likely trigger; not pursued). The fragment attention is not involved.
+
+### 3. Narrowing
+
+**The 24B (fragment defect).** In `Lfm2BatchPrefillLayers` the only fragment kernel is `FragmentExpertKernels.groupedQ8`, Q8_0 only: the attention projections (`fragmentDense`, `n == dim`), the dense feed-forward (`denseGemm` through `fragmentQ8`), Q8_0 experts (none in these files) and the output projection; plus `TensorCoreBatchAttention` under the FP16 cache, which is ruled out above. From the GGUF headers: the 24B keeps attention q/k/v/output (2048 -> 2048 / 512), dense `ffn_gate`/`ffn_up` (2048 -> 11776), `ffn_down` (11776 -> 2048) and `token_embd` (2048 -> 128000) in Q8_0. **The 8B has no Q8_0 tensor at all** (Q4_K and Q6_K throughout), so it never runs a fragment kernel; that is why the 8B is unaffected by fragments and why no smaller LFM2 fixture can show this defect.
+
+A standalone probe outside the fork (`GQ8Probe`: random FP16 rows and random Q8_0 weights, `groupedQ8` through one TaskGraph on HIP, against a double-precision CPU reference) found the kernel correct at every one of those shapes:
+
+| rows x n -> d | accumulate | rel L2 | bad elements |
+|---|---|---|---|
+| 64 x 2048 -> 2048, 63 x 2048 -> 2048, 512 x 2048 -> 2048 | 0 | 1.5e-7 | 0 |
+| 64 x 2048 -> 2048 | 1 | 1.5e-7 | 0 |
+| 64 x 2048 -> 512 | 0 | 1.5e-7 | 0 |
+| 64 and 512 x 2048 -> 11776 | 0 | 1.5e-7 | 0 |
+| 64 x 11776 -> 2048; 512 x 11776 -> 2048 | 0; 1 | 3.4e-7 | 0 |
+| 64 x 2048 -> 128000 | 0 | 1.5e-7 | 0 |
+| 63 x 2048 -> 6144 | 0 | 1.5e-7 | 0 |
+
+So the WMMA arithmetic and the kernel's indexing hold for these shapes; what fails is the LFM2 wiring around the kernel: the FP16 staging (`halvesWithBlockSums` into `wrapMoeHalvesBatch`), the tile lists (`fragmentTiles`, `denseTiles`), the shared scratch, or the grids the plan attaches to these tasks. Which one was not isolated: that needs fork edits. That gfx1100 (WMMA11 branch) and gfx1201 (WMMA12 branch) give the same 98% figure points the same way, away from the arch-specific code. Upstream's history agrees: `4ee4b1a6` "Run LFM2 expert and projection GEMMs on matrix fragments" (2026-12-07) and `807a7899` (fragment attention) precede `3461eee2` "Turn on the verified HIP kernels ... on RDNA4" (2026-12-15), and upstream's `docs/architecture/verification.md` claims LFM2 only on Metal and CUDA, so LFM2 on HIP was likely never in the RDNA4 verification.
+
+**The 8B at widths 64 and 512 (gfx1201 only).** Leave one family out, `Lfm2BatchedPrefillParityAccelTest#lfm2_8b_a1b_batchedPrefillParityAt64`, defaults otherwise:
+
+| left out | result |
+|---|---|
+| none | fail, 8.483%, rel L2 0.0538 |
+| tensor-core-mma | **pass**, 0 violations, rel L2 4.9e-5 |
+| packed-integer-dot, warp-shuffle, packed-half2-math, shuffle-reduced-fp16-gemv | fail, identical digits |
+| subgroup-shuffle-32, single-pass-rms | fail, 0.0537 / 0.0538 |
+
+Width 7 passes, because a 7-row chunk does not take the 64-row tensor-core tiles. With no fragments involved, this is the non-fragment tensor-core prefill path on gfx12 (the grouped Q4_K/Q6_K expert MMA and the dense MMA), which gfx1100 passes at the same bound. The magnitude (rel L2 0.054, cosine 0.9986, argmax 63/63) is a precision gap rather than corruption: upstream documents the same envelope for this 8B with FP16 operands in every prefill GEMM on CUDA (`Lfm2NativeBatchedPrefillParityAccelTest`, "8B up to 5.8e-2"), and in the FP16-cache class every 8B case, single-token included, sits at 0.057-0.058 here, so a gap of this size is what FP16 rounding does to this model. Not narrowed further.
+
+The same leave-one-out on the 24B FP16-cache batched case with fragments off passes in all eight configurations (rel L2 2.8e-4 to 4.7e-4).
+
+### 4. Throughput, LFM2 only
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 5`, upstream's defaults (FP16 cache, graphs on), median tok/s:
+
+| model | fragments on (default) | `-Djitllm.prefill.fragments=false` | cost of turning them off |
+|---|---|---|---|
+| LFM2-8B-A1B Q4_K_XL | 1215 / 290 | 1211 / 288 | none (no Q8_0 tensor) |
+| LFM2.5-24B-A2B Q4_K_XL | 812 / 180 | 736 / 177 | pp512 -9.4%, tg128 within noise |
+
+The 24B's "on" figure is the speed of wrong output. Spread was under 0.5% for every pp512 row.
+
+### Recommendation
+
+**Neither a gfx11-only exclusion nor a global switch: keep LFM2's batched prefill off the matrix-fragment GEMMs on every wave32 HIP GPU (RDNA3 and RDNA4), and say in the PR body that this fixes upstream's own RDNA4 configuration.** The defect reproduces in upstream's verified setup with the defaults it ships (same 98% figure on gfx1201 as gfx1100), and the fragment path runs on all wave32 GPUs and on no wave64 one, so in practice "every wave32 GPU" means "wherever `PrefillFragments.enabled()` is true". The change is LFM2-local: in `Lfm2BatchPrefillLayers`, do not take `fragmentExperts` / `fragmentTiles` (the `GroupedExpertMmaKernels` path that `fragments=false` selects and that passes on both GPUs). It costs only the 24B's prefill (9% here) and nothing elsewhere; Qwen3.5 and Gemma 4 keep their fragments. The PR body should describe it as a defect in upstream's LFM2 fragment wiring, with these numbers, since `groupedQ8` itself is shown correct; a real fix of that wiring is upstream's to make, or a later round's once a fork edit can bisect the fragment tasks.
+
+Validate on gfx1201 as well as gfx1100: `Lfm2BatchedPrefillParityAccelTest` and `Lfm2Fp16KvParityAccelTest`, with each 24B method also run alone (the class runs can still fault from JVM reuse on a 16 GB card).
+
+### Questions for Jeff
+
+1. **Exclude LFM2 from the fragment GEMMs on all wave32 HIP GPUs (not a gfx11 gate), in the next porter round, and describe it in the PR body as a fix for upstream's RDNA4 configuration?** Recommendation: yes, for the reasons above. The alternative, a gfx11-only gate, would leave gfx1201 at upstream's default returning 98% wrong logits for LFM2.5-24B.
+2. **The 8B miss on gfx1201 (rel L2 0.054 at widths 64/512 under `tensor-core-mma`, argmax 63/63, gfx1201 only).** Recommendation: list it in the PR body as a known precision gap on RDNA4, comparable to upstream's own CUDA FP16-operand envelope for this model, and do not gate it, since it is upstream's default on its verified GPU and the output stays correct to the token. The alternative is to have the next round narrow it with fork edits (expert MMA versus dense MMA on WMMA12) before the PR.
+3. **The `hipErrorIllegalAddress` after several 24B cases in one JVM on a 16 GB card**, with fragments off too. Recommendation: do not chase it in this PR (each case passes alone); mention it in the validation notes.
+
+Scripts (`env.sh`, `runclass.sh`, `loo.sh`, `one.sh`, `bench.sh`, `GQ8Probe.java`, `ggufinfo.py`, `fetch.py`) and logs are in the job's `work/` directory (container-local).
