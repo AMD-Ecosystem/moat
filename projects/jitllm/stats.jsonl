@@ -556,3 +556,4 @@
 {"kind":"session","ts":"2026-12-17T23:00:52Z","epoch":1797548452.01493,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-17T23:10:37Z","phase":"compile","seconds":46.057,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261217-165904-review12-jitllm-prompt/tc/r12-build.sh"}
 {"kind":"phase","ts":"2026-12-17T23:36:48Z","phase":"test","seconds":1497.856,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261217-165904-review12-jitllm-prompt/tc/r12-gpu.sh"}
+{"kind":"session","ts":"2026-12-17T23:48:05Z","epoch":1797551285.337502,"event":"end","platform":"linux-gfx942"}
