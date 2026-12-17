@@ -201,6 +201,17 @@
       "upstream_issue": null,
       "created_at": "2026-12-17T13:38:28Z",
       "decided": null
+    },
+    {
+      "id": "hip-startup-sigsegv-gfx1201-intermittent",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.1.0 TheRock wheels (HIP 7.16.26385, hipBLASLt 1.4, rocBLAS 5.7), gfx1201 (RX 9070 XT), amdgpu 6.12.12: from about 14:08Z on 2026-12-17 roughly 10 to 30 percent of process starts on the card die with SIGSEGV about 0.2 s in, at the HIP/hipBLAS handle-creation stage, before any kernel: colabfold-cuda's cf-af2 and cf-af3 at 85a9706, the same binaries built at 7f0c9b2 and 6368a69 (both validated on this card earlier the same day with no such death), and a 60-line hipBLAS probe with no project code (3 handles, one Sgemm and one f16 GemmEx each) at 1 of 9. The signal is seen by neither gdb (Program terminated with signal SIGSEGV, no stop) nor an LD_PRELOAD sigaction handler, which points at a runtime thread's stack rather than user code; dmesg is not readable in the container. Not reproduced in the first 50 starts of the session; neither the featuriser thread, the ROCBLAS_USE_HIPBLASLT setenv, nor a concurrent monitor is the cause (each ruled out by a 9-start arm). Reproducer: any hipBLAS program on the card while the host is in this state; needs the kernel log (segfault at ... in lib...) from outside the container to name the library.",
+      "refs": [],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T14:29:28Z",
+      "decided": null
     }
   ]
 }
