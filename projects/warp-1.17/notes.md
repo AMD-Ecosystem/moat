@@ -1514,3 +1514,13 @@ Every process exited on its own; nothing was killed apart from the two harness-l
 
 ### Windows warp.dll size versus 1.16 (coordinator, 2026-12-17)
 1.17's warp.dll is 14,472,704 bytes against 1.16's 24,096,768. The device code is the same size: both hold 13 CCOB bundles, 6,468,398 compressed bytes in 1.17 against 6,559,121 in 1.16. The whole difference is in `.rdata` (0x383000 against 0xC91000): 1.16's DLL carries one 9,437,362-byte run of zero bytes, and 1.17's has no zero run of 4 KiB or more. zlib-compressed, the two DLLs are 7.87 MB and 7.99 MB. So 1.17 lost a zero-filled block that 1.16 stored in the file, not code or kernels. The wheel's checks and the smoke test pass, so this needs no change.
+
+## Surface accounting at 01543347
+
+2026-12-17, coordinator, requested by jeff Daily before the fork review PR. `surface.json` had 68 entries in `owed` with a placeholder reason. 66 moved to `covered`, each with evidence citing a section of these notes by heading: the four "Validation 2026-12-16 ... 01543347" sections, "Release wheel (Linux|Windows), 01543347", the passing "Release wheel suite (linux-gfx942), 3f1041ff" rerun and "Release wheel suite (linux-gfx1100), 3f1041ff", Porting sessions 1-8, the CUDA compile checks (mi355), "CUDA GPU check of the fork at 4c51188a", the Phase 3 checks, both Reviews and the rulings. Where the evidence predates 01543347 (gfx950 and gfx1100 Phase 3 at 4c51188a, GL interop at 07ebc0ac, the V100 run at 4c51188a), the entry says why it still holds: the later commits are comments or Windows-HIP-only code, per the CUDA compile checks at e2000a04, 17dcc9e6 and 01543347 and the two Reviews. Stated limits inside the entries: `test:nvidia-libmathdx` (the V100 ran the files the shared-code change touched plus all tile tests and test_cluster_dim; test_kernel_attributes, test_module_parallel_load and test_module_aot were not run on NVIDIA, their CUDA assertions unchanged per the review), `test:cpu-regression` (pristine comparison at a4494aa9, CPU-only suite OK at 01543347 without a pristine rerun), and the texture entries (gfx90a, an extra platform, not run).
+
+Two stay `owed` because no section of these notes re-checks them at the 1.17 head:
+- `packaging:release-tag-workflows`: no `tags:` trigger grep or read of 1.17's new `ci.yml` `refs/tags` conditions and `changelog.yml` is recorded (plan section D).
+- `feature:cmake-build-hip`: the optional CMake build's configure-time stop (`warp_check_rocm_only_host` before `project()`) is not shown on a ROCm-only host after the merge (plan, Build classification).
+
+`surface.py check warp-1.17`: fully accounted for. `moatlib.py pr-ready warp-1.17`: PR-ready=False, blocking only on those two owed entries.
