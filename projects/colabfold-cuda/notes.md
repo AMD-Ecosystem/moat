@@ -2187,6 +2187,8 @@ never appearing here.
 ### Verdict
 
 linux-gfx1100 completed at `7f0c9b24673883c9bab893f04300099567ae5b46` (cpp `2ef67e2`). Other platforms' records at this head are
-their own: linux-gfx1201 failed 6368a69 on the run-to-run difference this delta fixes and owes its own revalidation; gfx942 holds
-validation-failed at 6368a69 for the oracle and FP8 block-0 questions, which this card does not show (no FP8 here) and which the
-Investigations section settles for the templated inputs.
+their own: linux-gfx1201 failed 6368a69 on the run-to-run difference this delta fixes and owes its own revalidation; linux-gfx942's
+revalidation at 7f0c9b2 (its section above) records validation-failed on one ground, the af2 oracle arm's `data-test59` default
+path (FP8 on, the FNUZ e4m3 outer product mean) at Evoformer block-0 pair relRMS 3.08e-3 against the 2e-3 bound. This card has
+no FP8 form at all (default equals `--no-fp8` byte for byte, above), so it cannot show that miss and this record does not adopt
+it; the gfx942 miss is noted as that card's and jeff's question. linux-gfx950 completed 7f0c9b2.
