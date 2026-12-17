@@ -877,8 +877,8 @@ differ from the A100 file:
 "5caj-seq":                      {"plddt": 31.97, "ptm": "0.2129", "rmsd": 21.811}
 "5caj-seq-model3":               {"plddt": 31.36, "ptm": "0.2150", "rmsd": 22.946}
 ```
-A porter commits that file (`[ROCm]`, a new commit on top; the reviewer's finding 1 applies to it as to the gfx942 file: provisional until the
-V100 `--exact` or oracle numbers agree with this card's `--exact`, which are gfx942's to the digit). Until it lands, the af2 gate on an MI355X
+A porter commits that file (`[ROCm]`, a new commit on top) WITHOUT the model5 entry: see the addendum at the end of this section, written
+after the gfx942 oracle record was read (model5's `--exact` disagrees with the oracle; the other three are confirmed by it). Until it lands, the af2 gate on an MI355X
 reads exit 1 with these four MOVED against the A100. No af3 baseline is needed: every cleared af3 case passes against the A100 file (below).
 
 `python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate` (held to the A100 file; the af3-model cases and the
@@ -950,6 +950,27 @@ baseline for gfx950. The remaining ~3 s of cf-af3's wall time is host-side (laun
   gfx950 FP8 default stated. Integrity: `git status --porcelain` clean in the clone and in `cpp` after every run; the baseline trial file
   was moved out before the verdict.
 
-Verdict: linux-gfx950 completed at `6368a691a3999be0cbb5c32e956c5c858653cbec` (colabfold-cpp `2ef67e2`). The per-card baseline file for
-this card is recorded above for a porter; without it the af2 gate exits 1 on the four A100-relative MOVED cases, all of which agree with
-this card's and gfx942's `--exact`.
+Verdict: linux-gfx950 **validation-failed** at `6368a691a3999be0cbb5c32e956c5c858653cbec` (colabfold-cpp `2ef67e2`), on the gfx942 oracle
+evidence below; every gate this job was asked to run passed on this card. (`completed` was recorded first and withdrawn in the same
+session, before the gfx942 record was read; the addendum says why.)
+
+### Addendum: the gfx942 oracle arm applies to this card
+
+The linux-gfx942 validation record at this head (the section above this one, pushed while this run was in progress) builds the af2 gate's
+oracle arm and finds the three templated inputs 1e-2 from the JAX reference in float32 (the same figures in the fast arm: a logic-level
+difference) and the FP8 default path over the block-0 bound on the deep-MSA input. This card's `--exact` folds equal gfx942's to the last
+printed digit on all 12 af2 cases, 4 af3 cases and 9 stand-ins (tables above), so the fp32 template deviation is present on gfx950 exactly
+as on gfx942; the oracle arm itself was not run here (no JAX environment in this job; the gfx942 host keeps the data and weights at
+`~/.cache/localfold-af2-oracle/`, and `python3 af2/gate.py --only=oracles` on this card needs only that directory copied under `af2/`).
+Consequences for this record:
+
+- `1brs-multimer-template-model5` leaves the per-card list above: its `--exact` disagrees with the oracle (8.2e-3 on gfx942, identical
+  numbers here), so under the ruling it is a bug or an upstream mismatch, never a baseline. The entries a porter may commit in
+  `af2/gate-baseline.mi355x.json` are the other three, each confirmed by the oracle on gfx942 (atoms 2.5e-5, 1.2e-5, 2.4e-5):
+  `5caj-seq` {31.97, "0.2129", 21.811}, `1brs-multimer` {38.31, "0.1790", 17.164}, `5caj-seq-model3` {31.36, "0.2150", 22.946}.
+- The FP8 block-0 finding (class 2 there) is FNUZ-specific in its measurement; on this card's OCP form the only e4m3 GEMM reached is the same
+  outer product mean, and 5caj-msa's default differs from `--no-fp8` by 0.001 A of RMSD and nothing else (table above). Whether the
+  block-0 bound is met here is the oracle arm's question, not the gate's.
+- What the porter needs is the gfx942 record's list (the V100 oracle run at this head decides upstream mismatch versus HIP fault). When
+  the head moves, this platform comes back as `port-ready`; the gfx950 numbers above are the comparison point for that run, and the
+  OCP FP8 form needs no change on this evidence.
