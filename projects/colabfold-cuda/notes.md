@@ -4597,3 +4597,145 @@ with the JAX reference built without JIT (about 4e-7), the H100 `--exact` fold e
 per-card file carries all four cases (5caj-seq, 1brs-multimer, 5caj-seq-model3, 1brs-multimer-template-model5), each written with
 `gate.py --write --only=` on that card and each agreeing with that card's `--exact`. This supersedes the validators' "model5 leaves
 the list" addenda at 6368a69. Files owed: gfx90a, gfx950, gfx1100, gfx1201 (gfx942's exists).
+## Validation 2026-12-17 (linux-gfx1100, Radeon Pro W7800 48GB, validator; revalidation at d5c966e, the `--profile` accounting fix; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, rocprofiler-sdk 1.4.1, rocprofv3 1.4.1, amdgpu 7.1.9, kernel 6.8)
+
+Scope: colabfold-cuda `moat-port` @ `d5c966e752cdb657f14b7d1540bcbfd677ddc47b` (head_sha = reviewed_sha), `cpp` submodule colabfold-cpp
+`moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git ls-tree HEAD cpp` = `git -C cpp rev-parse HEAD`, unchanged since the first
+validation), fresh recursive clone at `projects/colabfold-cuda/src`. Delta from this card's 85a9706 run (the GPU pass kept as
+`gpu_passed_sha` behind a `--gate docs` failure): e64bec6 (the HIP branch of `af3/src/profile.cuh`: an enqueue count from the
+kernel-dispatch callback service and a `settle()` that flushes until every record is delivered, so the table no longer loses the
+records rocprofiler-sdk had not yet written at `stop()`) and d5c966e (three README lines). `moatlib.py classify 85a9706 d5c966e`
+says `mixed` (`af3/src/profile.cuh`: token count differs), so `carry-forward source-class` is refused and `binary-equiv --host-checked`
+would be a false statement on this platform (the header is compiled into both HIP binaries here), hence a full rerun, as the brief
+allowed. The porter fix round and the review of this delta were read first. One GPU pinned by the dispatcher (`HIP_VISIBLE_DEVICES=3`;
+`amd-smi process` showed no process on any GPU, `gpu_busy_percent` 0 on cards 1 to 3 before use), every GPU run under `ulimit -c 0`,
+repeats in single digits (3 fresh processes where asked), host quiet (load average 0.4 before, 2.0 during). Weights as ruled: the
+cached AF2 five, boltz2, intellifold2, opendde v1 from the shared `~/.cache/localfold/` (reused, nothing fetched, nothing modified);
+no `--accept-model-terms`, no cf-af3 without an explicit non-af3 `--model=`, no AlphaFold 3 weights, the served arm model-filtered
+to boltz2 / intellifold2 / opendde. Drivers (`arms.py`, `af3_served.py`, `af3_standin.py`, `nofp8_equal.py`, `repro2.py`) are the
+earlier gfx1100 jobs'; `profile_check.py` (one fresh process each for `--profile`, plain, and `rocprofv3 --kernel-trace` of the same
+fold; parses the table and the trace csv) and `trace_window.py` (the trace's fold window beside the table) are this job's; all under
+`agent_space/cf`, not committed. No fork commit pushed; the clone got a local `moat-port` branch at d5c966e for `jargon.py` only.
+
+### Build (the README's command)
+
+```
+bash build.sh af2 af3        # "compiling ./cf-af2 ./cf-af3 for gfx1100", built both, exit 0, 130 s through timeit.sh, 0 errors, 372 warnings (the nodiscard hipError_t noise)
+```
+`cf-af2.arch` / `cf-af3.arch` say gfx1100; `strings` finds the `amdgcn-amd-amdhsa--gfx1100` bundles (3 in cf-af2, 2 in cf-af3), as before.
+
+### `--profile` against the fold's timing line and against rocprofv3 (`profile_check.py`, one fresh process per column)
+
+Default path, `--weights` from the cache, the table printed by the binary under `--profile`, the plain fold, and
+`rocprofv3 --kernel-trace --output-format csv` of the same binary and input. The rocprofv3 column is the whole process; for cf-af2 also
+the fold window alone (the dispatches after the embedder's 136.7 / 144.6 ms gap at dispatch 2133 / 2148, which is where the trace's
+per-kernel counts become the table's: 416 gridInK, 608 + 192 flashGrid2R, 208 gridOutK, against 420 / 613 / 193 / 210 for the process).
+cf-af3 launches 19 dispatches before `start()`, so its whole process is the window.
+
+| fold | `--profile` table | fold time: profiled / plain / traced | rocprofv3, whole process | rocprofv3, fold window |
+|---|---|---|---|---|
+| cf-af2 6mrr (68 res) | 431.1 ms over a 474.5 ms span, 91% busy | 474.5 / 459.0 / 476.7 ms | 13595 dispatches, 452.8 ms | 11462 dispatches, 433.6 ms over 511.9 ms |
+| cf-af2 5caj-msa (261 res, 7721-row a3m) | 29568.7 ms over 29602.9 ms, 100% | 29603.0 / 30224.3 / 30502.9 ms | 11244, 30711.9 ms | 9096, 30469.1 ms over 30566.5 ms |
+| cf-af3 boltz2 6mrr | 1214.0 ms over 1575.3 ms, 77% | 1578.0 / 1453.9 / 1588.9 ms | 64318, 1231.8 ms | (whole; 64299 after the first gap, 1217.0 ms) |
+
+Top rows, table / rocprofv3 fold window (ms / calls): cf-af2 6mrr gridInK<128,512,4,float,64,1,3> 165.63 / 416 vs 165.55 / 416,
+flashGrid2R<32,2,32,...> 123.49 / 608 vs 124.85 / 608, flashGrid2R<32,2,48,...> 23.64 / 192 vs 24.27 / 192, gridOutK 13.03 / 208 vs
+13.02 / 208; cf-af2 5caj-msa flashGrid2R<32,2,48> 10988.67 / 192 vs 11501.42 / 192, flashGrid2R<32,2,32> 10143.44 / 608 vs 10231.20 /
+608, fusedTransitionK 2529.64 / 208 vs 2646.90 / 208, triIn256K 1182.40 / 416 vs 1214.11 / 416; cf-af3 6mrr gridInK 222.47 / 560 vs
+222.88 / 560, flashGridHalf<48,4,...> 185.79 / 4800 vs 186.27 / 4800, flashGrid2R<32,2,32> 146.61 / 560 vs 146.46 / 560,
+atomAttentionMMA<32,128> 44.16 / 1200 vs 44.07 / 1203 (the 3 extra are before `start()`). Every named kernel's call count agrees
+exactly; the totals agree to 0.6% (cf-af2 6mrr), 0.3% (cf-af3) and 3% (cf-af2 5caj-msa, where the traced process itself ran 3% slower
+than the profiled one, 30503 against 29603 ms, and inside each process kernels fill 100% of the span). Against this card's 85a9706
+tables (cf-af2 6mrr 15.7 ms over 509.9 ms, 3% busy; cf-af3 6mrr 702.8 ms over 1647.6 ms, 43%) the undercount is gone: the table's
+total is now within the fold's own timing line in every case (431 of 475, 29569 of 29603, 1214 of 1578 ms). No run printed the
+"records were not delivered" line. The profiled fold's scores equal the plain fold's and the traced fold's, and the three PDB files
+are byte-identical (md5 `60bbd039` x3 for cf-af2 6mrr, `08f8726e` x3 for 5caj-msa, `3197b016` x3 for cf-af3 6mrr; the cf-af3 md5 is
+the one this card's 7f0c9b2 and 85a9706 records name). Reading for this card: the P4 and 85a9706 "launch-bound small fold" sentence
+is withdrawn here as the porter withdrew it on gfx942; a cf-af2 6mrr fold on the W7800 is 91% kernel time, and the kernel mix is
+the emulation path's (gridInK 38%, the two flashGrid2R 34%, then the hipBLASLt f16 GEMMs and gridOutK).
+
+### Plain folds: scores unchanged from this card's 85a9706 record
+
+cf-af2 6mrr 85.34 / 0.6084 (459.0 ms), cf-af2 5caj-msa 96.01 / 0.9135 (30224.3 ms), cf-af3 boltz2 6mrr 96.46 / 0.8121 (1453.9 ms; md5
+`3197b016`): every score equal to the 85a9706 section's, as expected of a delta whose only compiled change is reached under `--profile`.
+
+### Trunk tests
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm`: PASS `--exact`, PASS `--no-fp8`, PASS default, exit 0.
+`python3 dev/test_trunk.py af3 --model=boltz2`: PASS x3, exit 0.
+
+### af2 gate
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: exit 1 with the same four MOVED as at 85a9706, 7f0c9b2
+and 6368a69 (held to the A100 file; no `gate-baseline.radeon-pro-w7800-48gb.json` on the branch), 8 of 12 folds ok, 2 of 2 refusals
+ok, 17 of 17 served folds rms 0.0000 A / max 0.000 A against their cold folds (five servers), 3 of 3 multi checks ok (one run; no
+capture hazard seen). `--no-fp8` and `--exact` through the gate's own `fold_cases()` / `run_fold()` (`arms.py af2 --flag=...`).
+Compared cell by cell against the 85a9706 job's logs (`compare_prev.py`): 36 of 36 af2 cells (12 cases x 3 arms) equal to the printed
+digit, the RMSD / pLDDT / pTM table in the 85a9706 section stands unchanged. The four MOVED against this card's own `--exact` under
+the gate's rule: 5caj-seq 0.051 A of 0.219 allowed, pLDDT 0.03, pTM 0.0000; 1brs-multimer 0.077 A of 0.172, pLDDT 0.01, pTM 0.0014;
+5caj-seq-model3 0.159 A of 0.231, pLDDT 0.17, pTM 0.0003; model5 0.000 A, pLDDT 0.01, pTM 0.0000: the per-card baseline cases,
+expected, not failures. Oracle arm not run (no oracle data or JAX on this host, as before).
+
+### af3 gate
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0, 4 of 4 folds ok (boltz2-6mrr 0.581 /
+96.46 / 0.8121, intellifold2-6mrr 1.612 / 85.19 / 0.7007, opendde-6mrr 0.822 / 89.57 / 0.8737, boltz2-5caj-template 0.268 / 97.75 /
+0.9756), `--defaults rows` ok. Model-filtered served arm (`af3_served.py`): 7 of 7 served folds rms 0.0000 A / max 0.000 A against
+their cold folds (boltz2 3, intellifold2 2, opendde 2), exit 0. `--exact` and `--no-fp8` arms: all ok; 12 of 12 af3 cells equal to
+the 85a9706 record. Default-path md5s boltz2-6mrr `3197b016`, boltz2-5caj-template `84f1fa41`: the 7f0c9b2 / 85a9706 bytes.
+
+### Boltz-2 stand-ins (`af3_standin.py`, 27 folds, no refusal, no NaN)
+
+27 of 27 rows (9 inputs x default / `--no-fp8` / `--exact`, RMSD / pLDDT / pTM and ligand / nucleic bond rms) equal to the 85a9706
+section's table to the printed digit; kitchen-sink default md5 `e777f390`.
+
+### wave32, no FP8: default equals `--no-fp8` byte for byte
+
+`nofp8_equal.py`: 25 pairs (12 af2 gate, 4 af3 gate, 9 stand-ins), 25 byte-identical whole PDB files, 0 differ.
+
+### Fresh-process repeats, default path (`repro2.py`, `served.compare` in place)
+
+cf-af3 `--model=boltz2 --job=fixtures/af3-jobs/alphafold_input.json` (kitchen sink, both seeds), 3 fresh processes: 64.26 / 0.9356 all
+three, md5 `e777f3904d9b5138ec525ac7b0616ae8` x3, rms 0.0000 A / max 0.000 A between every pair; total 9627 / 9521 / 9547 ms.
+
+### README: the ROCm text matches what runs
+
+README.md's ROCm bullet now reads "the hand-written FP8 kernels are not available there yet. `--profile` reads rocprofiler-sdk
+(`librocprofiler-sdk.so.1`, in the same wheels) in place of CUPTI." Checked on this host: `--profile` printed its table from both
+binaries with no CUPTI and no CUDA toolkit present; `librocprofiler-sdk.so.1` is in `_rocm_sdk_core/lib` of the same `rocm[libraries,devel]`
+wheels that supply `hipcc`; the hand-written FP8 kernels are indeed not taken here (gfx1100 has no FP8 and `fp8Tensor()` is false, which
+is also why default equals `--no-fp8` byte for byte above); the bullet's "On MI300 (gfx942), MI350 (gfx950) and RDNA4 (gfx12) GPUs the
+default takes the FP8 matrix products" names no gfx11 card, consistent with this card. `af2/README.md:148` and `af3/README.md:187`
+flag tables say "needs CUPTI ...; on an AMD GPU, ROCm's rocprofiler-sdk": what the binaries did here. The 85a9706 docs finding is closed.
+
+### Other gates at this head
+
+- CUDA no-regression compile: re-run by the porter at d5c966e (CUDA 13.5, sm 75/80/89/90/100, 0 errors); no nvcc on this host. sm_70
+  with CUDA 12.8 stays the mi355 host's, as before.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+- Integrity: `git status --porcelain` empty in the fork clone and in `cpp` after every run (`cf-af2` / `cf-af3` / `*.arch` are ignored).
+- Telemetry: compile 130 s; 14 test phases, 1414 s; session start/end recorded for linux-gfx1100.
+
+### Timing table, this card (fold timing lines, ms; default / `--no-fp8` / `--exact`), beside the 85a9706 run
+
+| case | d5c966e default | `--no-fp8` | `--exact` | 85a9706 default / `--no-fp8` / `--exact` |
+|---|---|---|---|---|
+| cf-af2 6mrr | 463 | 480 | 253 | 458 / 479 / 252 |
+| cf-af2 5caj-msa | 30595 | 30701 | 18313 | 30477 / 30511 / 18318 |
+| cf-af2 6mrr-x12-monomer | 169003 | 164977 | 60753 | 164668 / 165062 / 60956 |
+| cf-af3 boltz2 6mrr | 1534 (stand-in 1526) | 1535 | 2529 | 1646 (1530) / 1533 / 2526 |
+| cf-af3 boltz2 kitchen-sink (2 seeds) | 9378 | 9616 | 8924 | 9378 / 9402 / 8938 |
+| cf-af3 boltz2 5caj-msa | 15213 | 15430 | 14946 | 15193 / 15311 / 14938 |
+
+Within run-to-run noise of the 85a9706 run (the x12 monomer 2.6% slower, the no-fp8 kitchen sink 2.3%; everything else within 1%):
+nothing in this delta runs on a plain fold, and nothing moved.
+
+### Verdict
+
+linux-gfx1100: build and every GPU gate PASSED at `d5c966e752cdb657f14b7d1540bcbfd677ddc47b` (cpp `2ef67e2`): 75 of 75 score cells equal
+to this card's 85a9706 record, the default path byte-identical to `--no-fp8` and to the 7f0c9b2 / 85a9706 outputs, fresh processes
+bitwise reproducible, trunk tests 6 PASS, the `--profile` table within the fold's timing line and in agreement with rocprofv3 kernel
+by kernel on all three folds, the README's ROCm text matching what ran. Recorded `completed` for this platform with `moatlib.py
+set-state`; the record describes this commit. Owed elsewhere, unchanged by this run: sm_70 CUDA 12.8 compile on the mi355 host; the
+multi-arm HIP capture hazard's ruling (the reviewer's `settle()` / `CAPTURE_MU` note joins it); jeff's data-test59 FP8 question; the
+`feature:matrix-core-f16-wmma` layer, which is the one that would move this card's times.
