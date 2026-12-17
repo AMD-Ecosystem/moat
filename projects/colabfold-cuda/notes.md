@@ -640,20 +640,6 @@ since round one and built here, **fails 7 of 14 arms**: every templated input mi
 difference, see below), and the default FP8 path misses the block-0 bound on the deep-MSA input. Under the per-card baseline
 ruling the `1brs-multimer-template-model5` baseline is now unsupported (its `--exact` disagrees with the oracle), so the fork
 needs a porter commit either way. Details and what the porter needs follow.
-## Validation 2026-12-17 (linux-gfx950, MI355X, validator; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4.1, amdgpu 6.19.14, kernel 6.8)
-
-Scope: colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` (head_sha), cpp submodule AMD-Ecosystem/colabfold-cpp
-`moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp` = 2ef67e2 in the clone built).
-One GPU (HIP_VISIBLE_DEVICES=4, idle before use: no process, 0% activity), every GPU run under `ulimit -c 0`. First hardware run of the
-OCP e4m3 form (gfx950 FP8 through hipBLASLt, HIP_R_8F_E4M3). This card has 160 KB of LDS (hipDeviceProp sharedMemPerBlock 163840).
-## Validation 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16 / AMD clang 24, amdgpu 6.12.12)
-
-Validator, fleet job on the gfx1201 host, pinned to one GPU (`HIP_VISIBLE_DEVICES=1`, idle before use, the other card busy with
-another job), every GPU run under `ulimit -c 0`. Fresh recursive clone of the fork at `projects/colabfold-cuda/src`:
-colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` = head_sha = reviewed_sha, colabfold-cpp `moat-port` @
-`2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp`). `git status --porcelain` clean in
-both at the end (build output is ignored upstream). Upstream tips were not re-checked here; the review recorded no sync owed.
-This is the first hardware run of the wave32 path and of the OCP e4m3 form (`HIP_R_8F_E4M3`, `fp8Max()` 448) through hipBLASLt on gfx12.
 
 ### Build (the README's command)
 
@@ -810,6 +796,13 @@ it: a fold whose per-structure scores equal the CUDA card's baseline to the last
 CUDA build does not have, so the mismatch is between the project and its own reference and goes upstream; a fold that differs from
 the CUDA baseline by more than the arithmetic cases do is the port's. Run the reference arm on the CUDA card at the same commit
 when in doubt; the reference's bounds may predate a rework of the path. Found in colabfold-cuda's templated AF2 inputs on gfx942.
+
+## Validation 2026-12-17 (linux-gfx950, MI355X, validator; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4.1, amdgpu 6.19.14, kernel 6.8)
+
+Scope: colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` (head_sha), cpp submodule AMD-Ecosystem/colabfold-cpp
+`moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp` = 2ef67e2 in the clone built).
+One GPU (HIP_VISIBLE_DEVICES=4, idle before use: no process, 0% activity), every GPU run under `ulimit -c 0`. First hardware run of the
+OCP e4m3 form (gfx950 FP8 through hipBLASLt, HIP_R_8F_E4M3). This card has 160 KB of LDS (hipDeviceProp sharedMemPerBlock 163840).
 bash build.sh af2 af3        # hipcc on PATH, no nvcc: built ./cf-af2 ./cf-af3 for gfx950, 84 s, 0 errors (401 warnings, the nodiscard hipError_t noise)
 llvm-objdump --offloading cf-af2 cf-af3   # hip-amdgcn-amd-amdhsa--gfx950 bundles in both (3 and 2)
 ```
@@ -982,6 +975,20 @@ Consequences for this record:
 - What the porter needs is the gfx942 record's list (the V100 oracle run at this head decides upstream mismatch versus HIP fault). When
   the head moves, this platform comes back as `port-ready`; the gfx950 numbers above are the comparison point for that run, and the
   OCP FP8 form needs no change on this evidence.
+
+
+## Validation 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16 / AMD clang 24, amdgpu 6.12.12)
+
+Validator, fleet job on the gfx1201 host, pinned to one GPU (`HIP_VISIBLE_DEVICES=1`, idle before use, the other card busy with
+another job), every GPU run under `ulimit -c 0`. Fresh recursive clone of the fork at `projects/colabfold-cuda/src`:
+colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` = head_sha = reviewed_sha, colabfold-cpp `moat-port` @
+`2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp`). `git status --porcelain` clean in
+both at the end (build output is ignored upstream). Upstream tips were not re-checked here; the review recorded no sync owed.
+This is the first hardware run of the wave32 path and of the OCP e4m3 form (`HIP_R_8F_E4M3`, `fp8Max()` 448) through hipBLASLt on gfx12.
+
+### Build (the README's command)
+
+```
 bash build.sh af2 af3        # hipcc on PATH, no nvcc; arch from offload-arch: built ./cf-af2 ./cf-af3 for gfx1201, 1 min 28 s wall
 ```
 `cf-af2.arch` / `cf-af3.arch` say gfx1201; 0 `error` lines, 382 warnings (the nodiscard `hipError_t` noise the review recorded).
@@ -1167,3 +1174,16 @@ form runs through hipBLASLt; what fails is `dev/test_trunk.py af3` on the defaul
 nondeterminism of cf-af3's f16 path on this card that the kitchen sink makes gross. Integrity: `git status --porcelain` clean in
 both clones; no fork commit was made by this validator. Session telemetry recorded through `timeit.sh` (compile 1, test 12) and
 `session.sh`.
+
+### Addendum: the gfx942 oracle arm applies to this card's per-card list
+
+Read after this section was written (the gfx942 and gfx950 records at this head were pushed while this run was in progress). The
+gfx942 record's af2 oracle arm finds `1brs-multimer-template-model5`'s `--exact` fold 8.2e-3 from the JAX reference, and this card's
+`--exact` for that case is digit-identical to gfx942's (0.245 / 95.75 / 0.9106), so under the ruling model5 leaves the per-card
+list: a porter commits `af2/gate-baseline.radeon-rx-9070-xt.json` with the other three cases only (5caj-seq, 1brs-multimer,
+5caj-seq-model3), each confirmed by the oracle on gfx942. This card's `--exact` for 5caj-seq and 5caj-seq-model3 equals gfx942's to
+the digit; 1brs-multimer's (17.192 / 38.34 / 0.1809) is 0.017 A / 0.02 / 0.0003 from gfx942's (17.175 / 38.36 / 0.1812), inside the
+gate's tolerances. The templated fp32 deviation the gfx942 oracle found is present here as well (this card's `--exact` for
+5caj-template, 1brs-multimer-template and model5 equals gfx942's to the digit); the oracle arm itself was not run here (no JAX
+environment in this job). The verdict above stands on its own ground (the f16 reproducibility defect) and would be
+validation-failed on the oracle evidence too.
