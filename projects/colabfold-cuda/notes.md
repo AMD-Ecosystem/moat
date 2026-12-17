@@ -4588,3 +4588,12 @@ and the af3 gate (4 of 4, `--defaults rows`, 7 of 7 model-filtered served folds)
 `dev/test_trunk.py` af2 and af3 PASS x6; the `--profile` table on cf-af2 6mrr, cf-af2 5caj-msa and cf-af3 boltz2 6mrr equal to the fold's
 own timing line and to rocprofv3's trace within 0.4%, call for call; scores and PDBs unchanged by the flag and unchanged from 85a9706; the
 README's ROCm text matching what runs. Expected, not failures: the five af2 per-card MOVED against the A100 file.
+
+## Ruling 2026-12-17 (jeff): `1brs-multimer-template-model5` stays in the per-card baseline files
+
+jeff: "keep 1brs-multimer-template-model5 in the per-card baseline files". Evidence he ruled on: the case's `--exact` fold agrees
+with the JAX reference built without JIT (about 4e-7), the H100 `--exact` fold equals gfx942's to the printed digit (0.245 / 95.75 /
+0.9106), and upstream's own H100 default path also misses the A100 number on it (0.242 against 0.388 A). So every AMD card's
+per-card file carries all four cases (5caj-seq, 1brs-multimer, 5caj-seq-model3, 1brs-multimer-template-model5), each written with
+`gate.py --write --only=` on that card and each agreeing with that card's `--exact`. This supersedes the validators' "model5 leaves
+the list" addenda at 6368a69. Files owed: gfx90a, gfx950, gfx1100, gfx1201 (gfx942's exists).
