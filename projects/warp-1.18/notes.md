@@ -22,6 +22,11 @@ Added by porter session 1 (2026-12-17):
 - The suite reaches the GPU tile radix sort (`tile_sort()` above 2048 elements) only through `TestTileSort.test_tile_sort_radix_path_cuda_*`, added in `c89a7981`. A failure there on a 64-wide GPU means the 32-thread grouping in `tile_radix_sort.h` was lost again.
 - **Debug mode:** every GPU radix-path sort traps on upstream's `assert(value == num_elements_to_sort)` (`tile_radix_sort.h:787`), the 1.17 release wheel included (finding 1 under porter session 1). Until it is resolved, `test_tile_sort_radix_path_cuda_*` traps the GPU in a debug-mode tile run, and the sticky error (719) then fails every later test in that worker: leave the two cases out of debug runs (as warp-1.17 dropped `struct_tile_sort` with a `sitecustomize.py` filter) and do not count them as a port regression.
 
+Added by porter session 2 (2026-12-17):
+- Install `usd-core` and `nlopt` with pip, then pin `numpy==1.26.4` again where the environment's scipy needs numpy < 1.27: nlopt's wheel pulls numpy 2.x but runs on 1.26.4.
+- `test_graph.py` takes about 80 s with `WARP_ENABLE_HIP_ALLOC_CACHE=0` against 10 s with the cache (gfx942); not a hang.
+- `test_hip_alloc_cache.py` runs correctly with `WARP_ENABLE_MEMPOOLS_AT_INIT=0` from `5a89b827` on; before it, 15 of its cases failed under that variable (a test assumption, not a library defect).
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -322,3 +327,74 @@ open(out, "w").write(ptx.value.decode())
 ```
 
 Phase 0's "nvcc build and `cuda_pp.sh`" at `bf826edc`: done.
+
+## Porting session 2 (2026-12-17, linux-gfx942 MI300X, porter): Phase 1 on wave64
+
+Requested by jeff: Phase 1 of `plan.md` (sections A and B) with the plan's wave64 proof, cache on and off; the Windows items (A.3, the Windows halves of A.1 and A.7) checked by reading only, for Phase 4; finding 1's assertion left alone and `test_tile_sort_radix_path_cuda_*` kept out of debug runs (no debug run was needed this round); `usd-core` and `nlopt` installed in the job venv. Two MI300X (`gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; `amd-smi process -g 0 1` empty before and after. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`). Lock taken with `set-state warp-1.18 linux-gfx942 porting`.
+
+### Environment
+- New job directory, so the session 1 setup was repeated: ROCm 10.2.0 into the job venv (the session 1 pip command: `--ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" ruff==0.15.20 clang-format==22.1.5`; `python -m rocm_sdk version` 10.2.0); fork clone as in session 1 (`GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 ...`, local `release-1.17`, `release-1.18`, `release/1.17.0.amd0`, `git lfs pull`, LFS `pre-push` moved aside, `protect-fork warp-1.18`).
+- `usd-core` 26.11 and `nlopt` 2.11.0 installed with pip into the job venv. **nlopt pulls numpy 2.4.6, which breaks the image's scipy 1.10.1** (needs numpy < 1.27), so `numpy==1.26.4` was installed again afterwards. pip then warns that nlopt wants numpy >= 2, but nlopt 2.11.0 works on numpy 1.26.4 (an `LD_MMA` minimization of `x @ x` converges to 1e-164). Later gfx942 rounds and validators: install both, then pin numpy back.
+- Build at `bf826edc` (`agent_space/build.sh`, `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath`, under `utils/timeit.sh warp-1.18 compile`): "Warp build succeeded", the known `nodiscard` warning set.
+
+### Phase 1 test set, cache on and off
+Each file alone, both GPUs visible, `python -m warp.tests -s autodetect -p <file> --maxjobs 8` (`agent_space/p1set.sh`), library at `bf826edc`, first with the allocation cache on (default), then with `WARP_ENABLE_HIP_ALLOC_CACHE=0`:
+
+| file | cache on | cache off |
+|---|---|---|
+| test_utils.py | 169 OK (skipped=6) | 169 OK (skipped=6) |
+| test_sparse.py | 103 OK (skipped=1) | 103 OK (skipped=1) |
+| test_apic.py | 216 OK (skipped=14) | 216 OK (skipped=14) |
+| test_apic_mesh.py | 18 OK | 18 OK |
+| test_apic_utility_algorithms.py | 34 OK | 34 OK |
+| test_graph.py | 78 OK (skipped=13), 10 s | 78 OK (skipped=13), 83 s |
+| test_mempool.py | 12 OK (skipped=2) | 12 OK (skipped=2) |
+| test_hip_alloc_cache.py | 24 OK (skipped=2) | 14 OK (skipped=11) |
+| test_module_variants.py | 13 OK | 13 OK |
+| test_template_launch_bounds.py | 104 OK | 104 OK |
+| test_volume.py | 123 OK | 123 OK |
+| test_volume_validation.py | 44 OK | 44 OK |
+| test_volume_write.py | 40 OK | 40 OK |
+| test_launch.py | 63 OK | 63 OK |
+| test_large.py | 22 OK | 22 OK |
+| test_core_library_binary.py | 4 OK (skipped=1, the Windows TLS case) | same |
+| test_cpu_block_codegen.py | 3 OK | 3 OK |
+| test_cpu_block_dim.py | 17 OK | 17 OK |
+
+`Warp CUDA error` lines: test_launch's 8 (its expected block_dim failures, as in session 1) in both columns, and test_hip_alloc_cache's 2 x `2: out of memory` from `test_oom_failure` with the cache on; nothing else. Every skip has a recorded reason: conditional graph nodes and graph pause/resume (1.14 ruling), the two HIP graph limits on device 1 (`test_capturability_cuda_1`, `test_cuda_graph_alloc_transient_stream_cuda_1`), `test_cuda_graph_alloc_retained_release` (upstream's flakiness skip), CPU-only cases, HIP pool-access revoke, the OOM recovery opt-in, the Windows TLS case, and test_graph's two `Peer-to-Peer transfers not supported` cases (the two-GPU session's `check_p2p()` override covers them in Phase 3). The cache-off column has the 10 cache-only cases skipped by design.
+
+### A. Host runtime and build
+- **A.1 (Linux half).** `warp.so` exports 2311 `wp_` functions (the 1.17 wheel 2302); every `self.core.wp_*` name `context.py` binds (336) is exported. `-DWP_BUILD_DLL` is in `hip_opts` (`a91417fb`); on Linux it only matters under `_WIN32`, which the mi355 check confirmed for CUDA.
+- **A.2** was Phase 0 (`ecfc7cd6`); every hipRTC compile of this round went through it.
+- **A.4 per-block-size symbols:** shared Python, no HIP change; `test_module_variants.py` above.
+- **A.5 `WARP_ENABLE_MEMPOOLS_AT_INIT`.** `agent_space/probes/mempool_init.py` (state flags, five alloc/launch/free cycles of 4 MiB and 1000 B, then `set_mempool_enabled(True)` and a kernel), in the four combinations of the two variables: with `0` the banner says `mempool supported` instead of `mempool enabled`, `is_mempool_enabled` is False on both devices, `is_hip_alloc_cache_enabled` follows its own variable, every cycle is correct, enabling the pool afterwards works, and no error line. With the pool off Warp allocates with `hipMalloc`, so the cache, which keeps pool blocks, is idle, as designed. `test_mempool.py` with the variable `0`: 12 OK (skipped=2) with the cache on and off. **`test_hip_alloc_cache.py` with the variable `0` failed** (cache on: failures=11, errors=4; cache off: failures=1): the port's cache tests assumed the pool was on (the capture cases then raise upstream's "memory pools are not enabled" error and the `hipMalloc` fallback's error 900, as CUDA would), and `test_switch`'s child process inherited the variable. Library correct, test wrong. **Fixed in `5a89b827`** ("[ROCm] Run the allocation cache tests with the memory pool on"): each cache test runs under `wp.ScopedMempool(device, True)` (all HIP devices for the device-less peer test), and `test_switch` drops the variable from its child's environment. After it, `test_hip_alloc_cache.py`: pools at init on, cache on 24 OK (skipped=2); on, off 14 OK (skipped=11); off, on 24 OK (skipped=2); off, off 14 OK (skipped=11). ruff check and format clean.
+- **A.6 launch extents.** The port's HIP cap in `wp_cuda_launch_kernel` (`warp.cu:6477-6481`, grid times block within 2^32-1) is unchanged and independent of 1.18's `uint32_t` `launch_bounds_t::shape`; the cases of 2^31 and more (`test_large_launch_very_large_kernel`, `test_large_arrays`, `set_dim(2**31)` with and without grid stride) pass in both columns.
+- **A.7 CPU blocks (Linux half).** The ROCm library runs the CPU block tests (`test_cpu_block_codegen.py`, `test_cpu_block_dim.py`) and `test_core_library_binary.py` (its Windows TLS case skips here). Not run: tile tests with `wp.config.enable_cpu_blocks`, which `test:cpu-blocks` names; they go with Phase 2's tile runs.
+
+### B. Ahead-of-time library kernels
+- **B.1 segmented sort offsets.** All 1.18 `test_segmented_sort_pairs_*` cases (invalid ranges, inferred range, large segments, graph capture, empty, the error cases) pass on `cuda_0` and `cuda_1` in both columns. **Mutation check:** in a scratch worktree at `bf826edc` with the HIP functor's validation removed (`return is_begin ? start : end;` only) and rebuilt, `test_segmented_sort_pairs_invalid_ranges_cuda_0` faults (error 700, illegal memory access), so the tests reach the HIP functor and the validation is what keeps them in bounds. Owed for this item: the wave32 run.
+- **B.2 scans report failure.** `scan_device` and the four `wp_array_scan_*_device` return `bool`, `array_scan` raises on `False`; `cuda_util.cpp`/`.h` are unchanged from 1.17 (`git diff release-1.17 release-1.18` empty), so every HIP wrapper still clears the last error through `hip_driver_result()`. `agent_space/probes/stale_scan.py`: a scan, a radix sort and a segmented sort, correct before and after the two queries known to leave HIP errors (`null_stream.is_blocking`, an aliased array's `memory_kind`); no exception, no error line.
+- **B.3 sparse topology.** test_sparse and the four `test_save_load_bsr_*_cuda` cases pass in both columns. With every `capture_launch` repeated (`agent_space/probes/bsr_relaunch.py 3`, both devices, cache on and off), three of the four graphs are correct after each of three launches (`from_triplets`, `set_from_triplets_padded`, `mm_reuse_topology`). `axpy_mm` is not: from the second launch C has 3 blocks. Narrowed (`agent_space/probes/bsr_axpy_only.py`): a captured in-place `bsr_axpy(A, B)` that changes B's topology gives B = offsets `[0 2 3]`, columns `[0 1 1]`, values `[10 2 9]` from its second launch on, where the eager calls give `[0 2 4]`, `[0 1 0 1]`, `[6 4 5 12]`. **The CPU device gives exactly the same numbers with 1.18, and `cuda:0` gives them with the 1.17 release wheel, so this is upstream behavior, not the port** (the upstream test launches once). Registered as `warp-bsr-axpy-inplace-graph-relaunch` (`deferred.py add other`, unruled); an NVIDIA run would come before any report. Owed for B.3: the wave32 run.
+- **B.4 APIC format 16.** `agent_space/probes/apic_save.py` (kernel, scan, two copies, radix sort under `ScopedCapture(apic=True)`) run with the unpacked `v1.17.0-amd0` wheel (sha256 `3f1041ff...b23486`, as session 1) writes a `.wrp` with format byte 15; 1.18 writes 16. `apic_load.py` with 1.18 loads the 1.17 file and is correct over three launches; 1.18's own file likewise; the 1.17 wheel loads its own file likewise.
+- **B.5 NanoVDB:** `test_volume*.py` above.
+
+### Windows items, read only (for Phase 4)
+- **A.1:** `api.h` gives `dllexport` under `WP_BUILD_DLL`, which the HIP device compile (`hip_opts`) and the host `cl`/`clang-cl` flags (`/D "WP_BUILD_DLL"`, `build_dll.py:815`) both define. Phase 4 must check the built `warp.dll` exports (`dumpbin /exports`, the same `wp_` count as Linux apart from platform-specific ones) and that no `redeclared without 'dllimport'` warning appears in the build log.
+- **A.3:** the HIP Windows link shares the `/IMPLIB:"<dll>.lib"` step (`build_dll.py:938-939`); `setup.py` packages `.lib` files for Windows and refuses a wheel without `warp.dll`, `warp.lib`, `warp-clang.dll`, `warp-clang.lib` (`WINDOWS_REQUIRED_LIBRARIES`); the `.rocm` marker goes only beside `warp.dll`. Phase 4 must: build from the documented command, check both `.lib` files are in the wheel, run the wheel's path-string check over the `.lib` members too, build `tools/ci/windows_import_library_smoke` against the ROCm build, and build the two APIC C++ examples with `WARP_USE_HIP=ON`; then the `installation.rst` and `warp/examples/cpp/README.md` text (plan file list).
+- **A.7:** `cpu_fiber.cpp` uses Win32 fibers (`CreateFiber`/`SwitchToFiber`), no assembly, on Windows; `cpu_block_runtime.cpp` uses `_BitScanForward64` under `_MSC_VER`, which `clang-cl` defines and provides through `<intrin.h>`. Nothing found that clang-cl should refuse, but nothing has compiled them yet: Phase 4's build is the proof, plus `test_core_library_binary.py`'s Windows TLS case, which skips on Linux.
+
+### Commits
+| sha | title |
+|---|---|
+| `5a89b827` | [ROCm] Run the allocation cache tests with the memory pool on (test only) |
+
+Pushed `bf826edc..5a89b827` to `release/1.18.0.amd0`; `advance-head warp-1.18 5a89b827...`. `jargon.py --port warp-1.18`: clean. `audit-commits`: no finding on `5a89b827`. Integrity (`git status --porcelain --untracked-files=no`): empty. The Phase 1 runs above used the `bf826edc` library; `5a89b827` changes only `warp/tests/cuda/test_hip_alloc_cache.py`, which was rerun at `5a89b827`.
+
+### Native and build files touched in this round (for the nvcc check)
+None. The only change is `warp/tests/cuda/test_hip_alloc_cache.py` (a HIP-only test file; on CUDA its tests skip). The mi355 check at `bf826edc` still describes the native tree.
+
+### Surface accounting
+Moved `owed` -> `covered` (6), each with its evidence: `feature:module-variant-symbols` (A.4), `feature:mempools` (A.5), `feature:launch-extent-validation` (A.6), `feature:apic` (B.4), `feature:nanovdb-volume` and `test:volume-validation` (B.5). Left `owed`, with what each still needs: `feature:segment-offset-validation`, `feature:sparse`, `feature:apic-bsr-topology` (the wave32 run, plan B.1/B.3); `feature:cub-to-hipcub`, `library:warp-native-aot` (wave32 and the Windows build); `packaging:native-api-header`, `build_path:build_lib-hip-windows`, `packaging:wheel-windows`, the import-library smoke executable and test, the two APIC C++ examples (Phase 4; the examples also Phase 2); `build_path:build_lib-hip-linux` (the release build of every target, Phase 6); `feature:cpu-blocks`, `test:cpu-blocks` (tile tests with CPU blocks, and clang-cl on Windows); `runtime:nvrtc-to-hiprtc`, `runtime:device-compile-predicate` (Phase 2 device code, wave32, Windows). `surface.py check warp-1.18`: fully accounted for (97 owed, 6 covered, 11 scoped out).
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). Phase 1's wave64 part is done; owed from Phase 1 are the wave32 runs of B.1 and B.3 (they can go with Phase 2's wave32 device) and the Windows halves (Phase 4). Next: Phase 2 (sections C and D) on gfx942, which now includes the finding-1 assertion fix decided after the V100 run; no nvcc check is owed for this round.

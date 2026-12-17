@@ -646,7 +646,32 @@
       "where": "warp/tests/test_render_opengl.py"
     }
   ],
-  "covered": [],
+  "covered": [
+    {
+      "id": "feature:nanovdb-volume",
+      "evidence": "plan B.5: test_volume.py 123 OK, test_volume_validation.py 44 OK, test_volume_write.py 40 OK with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, Phase 1 test set)"
+    },
+    {
+      "id": "feature:apic",
+      "evidence": "plan B.4: a format-15 .wrp written by the v1.17.0-amd0 wheel loads in 1.18 (format 16) and is correct over three launches; test_apic.py 216 OK, test_apic_mesh.py 18 OK, test_apic_utility_algorithms.py 34 OK with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, B.4)"
+    },
+    {
+      "id": "feature:mempools",
+      "evidence": "plan A.5: WARP_ENABLE_MEMPOOLS_AT_INIT=0 composes with the allocation cache (banner 'mempool supported', is_mempool_enabled False, alloc loop and kernel correct, set_mempool_enabled works) on linux-gfx942; test_mempool.py 12 OK and test_hip_alloc_cache.py OK in all four pool/cache combinations after the test fix 5a89b827 (notes: Porting session 2, A.5)"
+    },
+    {
+      "id": "feature:launch-extent-validation",
+      "evidence": "plan A.6: HIP grid cap unchanged and correct with 1.18's uint32 shape; test_launch.py 63 OK, test_template_launch_bounds.py 104 OK, test_large.py 22 OK (2**31+ launches) with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, A.6)"
+    },
+    {
+      "id": "feature:module-variant-symbols",
+      "evidence": "plan A.4: shared Python, no HIP change; test_module_variants.py 13 OK with the allocation cache on and off on linux-gfx942 (two MI300X) at bf826edc (notes: Porting session 2, Phase 1 test set)"
+    },
+    {
+      "id": "test:volume-validation",
+      "evidence": "test_volume_validation.py 44 OK with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, Phase 1 test set)"
+    }
+  ],
   "scoped_out": [
     {
       "id": "feature:conditional-graph-nodes",
@@ -791,23 +816,11 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:nanovdb-volume",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:sparse",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:apic",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:graph-capture",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:mempools",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
@@ -1007,10 +1020,6 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:launch-extent-validation",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:tile-composite-row",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -1067,10 +1076,6 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:module-variant-symbols",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:geometry-module",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -1084,10 +1089,6 @@
     },
     {
       "id": "test:geometry-module",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:volume-validation",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {

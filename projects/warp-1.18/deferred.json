@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "warp-bsr-axpy-inplace-graph-relaunch",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream Warp, not a port defect: a captured in-place wp.sparse.bsr_axpy(A, B) that changes B's topology gives a wrong B from its second graph launch on (offsets [0 2 3], the (1,0) block lost, values 10 2 9 instead of 6 4 5 12), the same on cpu and cuda:0 with 1.18 at bf826edc and on cuda:0 with the 1.17 release wheel; eager calls are right. test_save_load_bsr_axpy_mm_cuda launches its graph once and passes. Needs an NVIDIA run before any upstream report (jeff's call).",
+      "refs": [
+        "projects/warp-1.18/notes.md#porting-session-2"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T20:38:43Z",
+      "decided": null
+    }
+  ]
+}

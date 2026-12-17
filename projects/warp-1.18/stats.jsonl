@@ -10,3 +10,10 @@
 {"kind":"phase","ts":"2026-12-17T19:57:02Z","phase":"test","seconds":656.723,"exit":0,"cmd":"agent_space/gpu118.sh"}
 {"kind":"session","ts":"2026-12-17T20:02:21Z","epoch":1797537741.445761,"event":"end","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-17T20:08:53Z","phase":"compile","seconds":40.999,"exit":0,"cmd":"bash -c cd agent_space/warp118 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"session","ts":"2026-12-17T20:06:24Z","epoch":1797537984.913884,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T20:09:29Z","phase":"compile","seconds":79.665,"exit":0,"cmd":"bash agent_space/build.sh projects/warp-1.18/src"}
+{"kind":"phase","ts":"2026-12-17T20:19:40Z","phase":"test","seconds":587.806,"exit":0,"cmd":"bash agent_space/p1set.sh on"}
+{"kind":"phase","ts":"2026-12-17T20:31:38Z","phase":"compile","seconds":0.005,"exit":127,"cmd":"bash build.sh mut118"}
+{"kind":"phase","ts":"2026-12-17T20:31:42Z","phase":"test","seconds":709.463,"exit":0,"cmd":"bash agent_space/p1set.sh off"}
+{"kind":"phase","ts":"2026-12-17T20:33:03Z","phase":"compile","seconds":82.053,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300-20261217-140446-warp118-porter-p1-prompt/moat/agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261217-140446-warp118-porter-p1-prompt/moat/agent_space/mut118"}
+{"kind":"session","ts":"2026-12-17T20:41:12Z","epoch":1797540072.202101,"event":"end","platform":"linux-gfx942"}
