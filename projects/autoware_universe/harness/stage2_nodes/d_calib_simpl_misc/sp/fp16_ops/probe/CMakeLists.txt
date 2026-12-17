@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(mc_probe CXX)
+find_package(autoware_tensorrt_common REQUIRED)
+find_package(hip REQUIRED)
+add_executable(probe probe.cpp)
+target_link_libraries(probe autoware_tensorrt_common::autoware_tensorrt_common hip::host)
+set_target_properties(probe PROPERTIES CXX_STANDARD 17 BUILD_RPATH_USE_LINK_PATH ON)
