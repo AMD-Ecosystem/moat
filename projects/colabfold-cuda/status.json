@@ -5,17 +5,13 @@
   "fork_url": "https://github.com/AMD-Ecosystem/colabfold-cuda",
   "fork_default_branch": "main",
   "priority": 0.0,
-  "ext_type": "unknown",
-  "stage": "planning",
+  "ext_type": "shell-nvcc",
+  "stage": "planned",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T03:46:44Z",
+  "updated_at": "2026-12-17T04:05:20Z",
   "head_sha": null,
   "depends_on": [],
-  "porting": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-17T03:46:44Z",
-    "holder": "2e86842d8592"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -25,7 +21,7 @@
       "failed_sha": null,
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-12-17T03:46:44Z",
+      "updated_at": "2026-12-17T04:05:20Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -58,5 +54,10 @@
     "viable": true,
     "summary": "Native CUDA AF2/AF3/ESMFold2 ports, Beerware; fork colabfold-cuda + colabfold-cpp; scope needs ruling",
     "at": "2026-12-17T00:10:50Z"
+  },
+  "porting_released": {
+    "arch": "windows-gfx1151",
+    "since": "2026-12-17T03:46:44Z",
+    "at": "2026-12-17T04:05:20Z"
   }
 }

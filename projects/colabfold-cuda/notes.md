@@ -118,3 +118,15 @@ colabfold-cuda PR's submodule pointer must then reference the upstream colabfold
 
 Fork (both colabfold-cuda and colabfold-cpp). Tier-1 licence, real CUDA, no AMD port, strong gates. Risks: size, inline PTX/TMA in af3/ef2/grad, FP8 format
 differences, and the sync cadence.
+
+## Planning (2026-12-16, windows-gfx1151 host, no GPU work)
+
+- Base pinned: colabfold-cuda `1ca029dba6dbe4502531eeda8c0c8f866e385113`, cpp `15a2135e1acd986be6d86d1578038982a372b234`
+  (both forks' `main` equal these at planning time).
+- `ext_type` = `shell-nvcc` (build.sh drives nvcc; no CMake). Plan and rationale in plan.md; surface accounting in
+  surface.json (35 components, 11 scoped out with reasons).
+- Main findings: cf-af2 includes most of af3's kernels via `af3/src/flash.cuh`; upstream's Volta (sm_70) shuffle
+  emulation of mma.sync/ldmatrix is the HIP correctness-first path; `ccOf()` returns gfx numbers on HIP (gfx1201 ->
+  12.0 and gfx90a -> 9.0 would select NVIDIA sm_12x / sm_90a paths); FNUZ e4m3 max 240 vs the code's 448 scales.
+- Open questions for jeff are listed at the end of plan.md (AF3 weight terms, Windows gate waiver, per-card
+  baselines, round-one exit criterion, scoped_out vs owed for the deferred models).
