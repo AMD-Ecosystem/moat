@@ -175,3 +175,4 @@
 {"kind":"phase","ts":"2026-12-17T21:23:41Z","phase":"compile","seconds":37.385,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261217-151543-fix-cusz-91b/cfg-tip -j64"}
 {"kind":"phase","ts":"2026-12-17T21:28:13Z","phase":"compile","seconds":39.319,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261217-151543-fix-cusz-91b/build-hip -j64"}
 {"kind":"phase","ts":"2026-12-17T21:28:53Z","phase":"test","seconds":39.548,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi200-20261217-151543-fix-cusz-91b/build-hip --output-on-failure -j1 --timeout 600"}
+{"kind":"session","ts":"2026-12-17T21:29:38Z","epoch":1797542978.659196,"event":"end","platform":"linux-gfx90a"}
