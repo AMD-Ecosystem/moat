@@ -89,3 +89,4 @@
 {"kind":"phase","ts":"2026-12-17T07:56:34Z","phase":"compile","seconds":22.517,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\cfg_w3.bat"}
 {"kind":"phase","ts":"2026-12-17T10:02:39Z","phase":"compile","seconds":6184.487,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\b_s22.bat"}
 {"kind":"phase","ts":"2026-12-17T11:44:34Z","phase":"compile","seconds":5159.97,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\rel_wheels3.bat wheels3"}
+{"kind":"phase","ts":"2026-12-17T12:02:45Z","phase":"compile","seconds":282.84,"exit":0,"cmd":"bash -c JOBS=96 /var/lib/jenkins/fleet/jobs/mi300c-20261217-055245-nvcc-catboost-1-2-c0502db0/scripts/build.sh head p2 & sleep 1; until [ -f /var/lib/jenkins/fleet/jobs/mi300c-20261217-055245-nvcc-catboost-1-2-c0502db0/build-head/build.ninja ] || ! kill -0 $! 2>/dev/null; do sleep 15; done; JOBS=96 /var/lib/jenkins/fleet/jobs/mi300c-20261217-055245-nvcc-catboost-1-2-c0502db0/scripts/build.sh base p2; wait"}

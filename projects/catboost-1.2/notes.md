@@ -872,3 +872,46 @@ The dev line's `moat-port` (frozen under the open upstream PR) has the same thre
 
 ## Lesson for cuda-to-rocm: an APU's reported GPU memory may exceed what the system can back
 Reference file: `windows.md` (or `diagnosis.md`, next to hipErrorLaunchFailure). On a Windows APU (Ryzen AI Max, gfx1151, 128 GB with a 32 GB carve-out, ROCm 10.2), `hipMemGetInfo` reports free and total memory as the dedicated carve-out plus the shared system memory (107 GB total here, while Windows sees 95.8 GB of RAM). An application that sizes a memory pool as a fraction of the reported free memory (catboost reserves 95%) then takes most of the machine's RAM; under that pressure the same program failed with `hipErrorLaunchFailure` (719) after hundreds of correct iterations and gave a different model for the same seed, while at a 10% pool it passed and repeated bit for bit. When a GPU program fails intermittently on an APU only, check its pool size against physical memory before suspecting a kernel. `GPU_MAX_HEAP_SIZE` does not bound the reported value enough to help (79 GB at 15%).
+
+## CUDA no-regression compile at c0502db0 (job-local nvcc 12.8, 2026-12-17)
+
+Evidence job on the mi300c fleet host (no NVIDIA GPU; compile, link and wheel only), requested by jeff, not a pipeline role: no lock taken, no stage or platform state changed. Head `c0502db0` (`release/1.2.10.amd0`, round 8) against the previously checked head `f0904def` (round 7), as `git worktree`s `<job>/head` and `<job>/base` of one job-local clone of the fork, built with the same toolchain, flags and dependency versions and one shared `CONAN_HOME`. Both trees carry the two `pow` hunks of upstream 5f87627a43 (`dcg.cu:56`, `score_calcers.cuh:55`) applied locally (`git diff 5f87627a43~1 5f87627a43 -- <the two files> | git apply`; the third hunk, `reduce.cu`, is not needed under 12.8, see "CUDA no-regression compile at 21490ef6"); nothing was committed or pushed to the fork.
+
+**Verdict: no CUDA-path regression at c0502db0.** Both heads configure, compile and link all four targets; the generated build is identical; all 82 `.cu` objects are identical in SASS and in host code once nvcc's per-compile unique ids are normalized; warnings are identical; the CUDA wheels have byte-identical METADATA with plain `Version: 1.2.10`.
+
+### Toolchain (all under the job directory)
+- CUDA 12.8.1 (nvcc V12.8.93): runfile `cuda_12.8.1_570.124.06_linux.run`, md5 e281945bf4ea42788db29457ebc1e6ae (matches NVIDIA's `md5sum.txt`), unpacked with `sh <runfile> --extract=<job>/cuda-extract --tmpdir=<job>/tmp` (no `--toolkitpath`; `/usr/local/cuda` was not created, checked before and after). `--extract` writes one folder per component, so the toolkit root is assembled with `cp -a <job>/cuda-extract/<c>/. <job>/cuda/` for `cuda_cccl cuda_cudart cuda_cuobjdump cuda_cupti cuda_cuxxfilt cuda_nvcc cuda_nvdisasm cuda_nvml_dev cuda_nvprune cuda_nvrtc cuda_nvtx cuda_profiler_api cuda_sanitizer_api libcublas libcufft libcurand libcusolver libcusparse libnvfatbin libnvjitlink libnpp libnvjpeg`.
+- Host compiler: conda-forge `clang=18.1.8 clangxx lld llvm-tools` through a job-local micromamba into `<job>/clang18`, as on 2026-12-05. `<job>/scripts/cuda-clang18.toolchain` = upstream `build/toolchains/clang.toolchain` with absolute paths (C/CXX clang 18, `CMAKE_CUDA_HOST_COMPILER` clang-18, `CMAKE_CUDA_COMPILER` the job nvcc, `-fuse-ld=lld`, same `CMAKE_CUDA_FLAGS_INIT` and `NVCC_PREPEND_FLAGS`).
+- conan 2.35.0 and cython 3.0.12 installed into the job venv (`$FLEET_VENV`, Ubuntu CPython 3.11.17, numpy 1.26.4); cmake 3.31.6, ninja 1.13.0; JDK via `conan install --tool-requires=openjdk/21.0.2 -g VirtualBuildEnv --output-folder=<job>/jdk --build=missing`. CMake's Python is uv's python-build-standalone 3.11.17 (`UV_PYTHON_INSTALL_DIR=<job>/pythons uv python install --no-bin 3.11`), because Ubuntu's multiarch `pyconfig.h` breaks under conda's sysroot clang (2026-12-05); the NumPy include dir is the job venv's.
+
+### Commands (`T` = head or base, `S=<job>/$T`, `B=<job>/build-$T`; env `CONAN_HOME=<job>/conan_home`, `CC`/`CXX` = clang 18, `PATH=<job>/cuda/bin:$FLEET_VENV/bin:$PATH`, `PYTHONPATH` and `LD_LIBRARY_PATH` unset, `source <job>/jdk/conanbuild.sh`)
+```
+cmake -G Ninja -S $S -B $B -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE=<job>/scripts/cuda-clang18.toolchain \
+  -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$S/cmake/conan_provider.cmake -DCMAKE_POSITION_INDEPENDENT_CODE=On \
+  -DHAVE_CUDA=yes -DCUDAToolkit_ROOT=<job>/cuda -DCMAKE_CUDA_RUNTIME_LIBRARY=Static -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DPython3_ROOT_DIR=<job>/pythons/cpython-3.11.17-linux-x86_64-gnu -DPython3_EXECUTABLE=<same>/bin/python3.11 \
+  -DPython3_NumPy_INCLUDE_DIR=<job venv numpy include> -DCython_ROOT=$FLEET_VENV/bin
+ninja -C $B -j96 -k 0 _catboost _hnsw catboost catboost-cuda-cuda_util-ut
+cd $S/catboost/python-package && $FLEET_VENV/bin/python setup.py bdist_wheel --dist-dir <job>/dist-$T \
+  --with-hnsw --no-widget --prebuilt-extensions-build-root-dir=$B
+```
+Configures run one after the other (head first; it populated the conan cache), the two builds then overlapped at 96 jobs each; 283 s wall for both configures and builds.
+
+### Results
+| Check | head c0502db0 | base f0904def |
+|---|---|---|
+| configure | OK | OK |
+| configure output after conan's install step | identical (paths normalized) | |
+| `CMakeCache.txt`, `CMakeFiles/rules.ninja` | identical (paths normalized) | |
+| `build.ninja` | identical except the order of the `RERUN_CMAKE` dependency list (same set; head's lists the conan openssl cmake file first, because head ran conan's first-time builds) | |
+| build, 4680 steps | exit 0, 0 FAILED, all four targets linked | exit 0, 0 FAILED, all four targets linked |
+| `lib_catboost.so` / `lib_hnsw.so` / `catboost` / `catboost-cuda-cuda_util-ut` bytes | 94271880 / 3235024 / 105222248 / 44791496 | the same |
+| `catboost` app | NEEDED libc, ld-linux, libm only (cudart static); 76 sm_80 ELFs; `--version` commit c0502db042 | the same; commit f0904defe4 |
+| warnings (`warning:`/`warning #`, paths and line numbers normalized) | 401, 14 distinct | 401, 14 distinct, identical list |
+
+Device and host code of the 82 `.cu.o` (same object list in both trees): raw bytes differ in every object, because nvcc embeds a per-compile unique id in internal and anonymous-namespace names (`_INTERNAL_<hash>_<len>_<file>_cu_<hash>_<n>`, `_GLOBAL__N__<hash>_...`): recompiling `fill.cu.o` in the head tree alone gives another id (`..._7547fec7_28342034` became `..._0a076975_28486984`), so raw identity is not reachable between any two compiles. Raw `cuobjdump -sass` (source path normalized) is identical for 81 of 82; `scan.cu.o` differs only in the anonymous-namespace id inside two `cub::DeviceScanKernel` names. With those ids replaced by a placeholder (`sed -E 's/_(INTERNAL|GLOBAL__N_)_[0-9a-f]{8}_[0-9]+_[A-Za-z0-9_]+_cu_[0-9a-f]{8}[0-9_]*/UID/g'`), `cuobjdump -sass` and `llvm-objdump -d -r --no-show-raw-insn` both match for **82 of 82** objects.
+
+Wheels: both `catboost-1.2.10-cp311-cp311-linux_x86_64.whl` (31401205 and 31400965 bytes), the same file list (head and base both already carry `catboost/_rocm_revision.py`), `METADATA` byte-identical: `Version: 1.2.10`, no `rocm` requirement, tag `cp311-cp311-linux_x86_64`. No `_rocm_build.txt` in either build tree or wheel. `_catboost.so`/`_hnsw.so` have equal sizes and differ in the embedded commit, the nvcc ids and the order of embedded source paths in the string table; `RECORD` differs only in their hashes. Each unpacked wheel imported with `$FLEET_VENV/bin/python -I` (cwd `/tmp`): `__version__` 1.2.10, `get_gpu_device_count()` 0 after `Error 35 ... ignored` (no NVIDIA driver), CPU fit accuracy 0.9975 in both, `import catboost.hnsw` OK, GPU fit raises `CUDA error 35` in both.
+
+So round 8's claim holds for the CUDA build: the `cuda.cmake` hunks (MSVC-front-end HIP branch), the `_WIN32` guard in `cuda_to_hip.h` and the release script change nothing nvcc or the CUDA build sees. The 5f87627a43 `pow` backport proposed on 2026-12-05 is still not on the line; this check, like that one, applied it locally.
