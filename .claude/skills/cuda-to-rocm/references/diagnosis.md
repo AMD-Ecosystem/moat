@@ -267,7 +267,7 @@ of registers (platform-limits.md, "A kernel launched with fewer than 1024 thread
 `__launch_bounds__` on HIP to get its registers"). Separate the first call from the steady
 state, and read `.private_segment_fixed_size`, `.vgpr_count` and `.vgpr_spill_count` for each
 kernel from `hipcc --cuda-device-only -S`. Remove the spill rather than the test: a smaller
-unroll (4 voxels per thread instead of 8 was also about 2x faster on MI250X) or
+unroll (4 voxels per thread instead of 8 was also about 2x faster on MI250) or
 `__launch_bounds__` with the real block size (no spill, but slower there). Wave32 RDNA did
 not spill on the same kernel. (TIGRE cone backprojectors)
 

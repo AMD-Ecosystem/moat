@@ -72,5 +72,32 @@ class PublishedCommitsAreSkipped(unittest.TestCase):
         self.assertEqual(found, [f"proj {sha[:7]}: body has no Test Plan"])
 
 
+class LintCommits(PublishedCommitsAreSkipped):
+    """A message of exactly `lint` passes only over a whitespace-only diff."""
+
+    def edit(self, fname, text, message):
+        (self.repo / (fname + ".c")).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def test_whitespace_and_blank_line_lint_commit_passes(self):
+        self.commit("a", GOOD.format(t="first"))
+        self.edit("a", "int  a;\n\n\n", "lint")
+        self.assertEqual(moatlib.commit_message_problems("proj", self.record()), [])
+
+    def test_lint_message_over_a_code_change_is_judged(self):
+        self.commit("a", GOOD.format(t="first"))
+        sha = self.edit("a", "int b;\n", "lint")
+        found = moatlib.commit_message_problems("proj", self.record())
+        self.assertIn(f"proj {sha[:7]}: body does not disclose AI-agent assistance", found)
+
+    def test_lint_title_with_a_body_is_judged(self):
+        self.commit("a", GOOD.format(t="first"))
+        sha = self.edit("a", "int  a;\n", "lint\n\nReformat.")
+        found = moatlib.commit_message_problems("proj", self.record())
+        self.assertIn(f"proj {sha[:7]}: body does not disclose AI-agent assistance", found)
+
+
 if __name__ == "__main__":
     unittest.main()
