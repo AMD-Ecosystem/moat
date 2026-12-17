@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "ported",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T09:16:58Z",
+  "updated_at": "2026-12-17T09:17:11Z",
   "head_sha": "7f0c9b24673883c9bab893f04300099567ae5b46",
   "depends_on": [],
   "waivers": {
