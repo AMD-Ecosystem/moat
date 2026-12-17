@@ -9,7 +9,7 @@
       "refs": [
         "projects/warp-1.17/notes.md (Porting session 4, Finding 2)"
       ],
-      "status": "open",
+      "status": "superseded",
       "upstream_issue": null,
       "created_at": "2026-12-10T21:42:14Z",
       "decided": null,
@@ -20,7 +20,14 @@
           "at": "2026-12-15T06:11:04Z",
           "reason": "reproducer job 2026-12-10 found the miscompile is in FixIrreducible, not DFA jump threading"
         }
-      ]
+      ],
+      "closed": {
+        "as": "superseded",
+        "reason": "Fixed upstream by llvm#237917 (2edd62c274ea) and in the ROCm 10.4 nightly; jeff ruled no backport request; Warp 1.17 keeps the DFA jump threading pass off for every compiler.",
+        "by": "jeffdaily",
+        "at": "2026-12-17T18:55:52Z",
+        "superseded_by": "https://github.com/llvm/llvm-project/pull/237917"
+      }
     },
     {
       "id": "hip-freeasync-after-mallocasync-oom-double-free",
