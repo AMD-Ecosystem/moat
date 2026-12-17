@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "review-passed",
+  "stage": "porting",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-07T20:43:03Z",
+  "updated_at": "2026-12-17T06:52:38Z",
   "head_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
   "depends_on": [],
   "waivers": {
@@ -175,6 +175,29 @@
         "detail": "tree-identical squash of the validated head",
         "at": "2026-12-04T06:14:34Z"
       }
+    },
+    "linux-gfx90a": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": "2026-12-17T06:52:38Z",
+      "completed_at": null,
+      "updated_at": "2026-12-17T06:52:38Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "porter"
     }
   },
   "license_spdx": "Apache-2.0",
@@ -200,7 +223,11 @@
     "at": "2026-12-03T19:33:48Z"
   },
   "reviewed_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx90a",
+    "since": "2026-12-17T06:52:38Z",
+    "holder": "1ddbb3e5a0f1"
+  },
   "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/1",
   "pr_approval": {
     "approved_by": "jeffdaily",
