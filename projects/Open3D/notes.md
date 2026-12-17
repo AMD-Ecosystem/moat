@@ -3012,3 +3012,7 @@ Separate clones `src-head` (a3cd7fed7) and `src-base` (5b6b36615), same path len
 Not covered here: anything at run time. The review of 5b6b36615..a3cd7fed7 (section above) found 4154b95fb leaks `dinfo` when getrf throws, which aborts LU test processes on cached-memory builds, CUDA included. That is a run-time defect this compile check cannot see. The head that fixes it needs its own nvcc compile check (LUCUDA.cpp host code and a new `Blob` include).
 
 Scripts and logs (container-local, job directory): scripts/build.sh, scripts/dev.py, scripts/kstat.py, scripts/hostcmp.sh, scripts/fdiff.py; work/cfg-*-{static,shared}.log, work/build-*-{static,shared}.log, work/dev.txt, work/host.txt.
+
+## Ruling 2026-12-17: where the three shared-code fixes go
+
+jeff, 2026-12-17: (a). The LU status-buffer fix, the voxelize null-pointer fix and the double precision svd3x3 fix each go upstream as their own small PR against upstream main, and the same fixes also stay on the fix round branch for PR 7509 until upstream merges them. jeff approves each upstream PR's exact title and body before it is posted; nothing is posted by an agent.
