@@ -2605,3 +2605,5 @@ None of the review's own. On the porter's six questions:
 
 - Question 2 (Llama-3.2-1B Q4_0 parity 0.0566 against 0.055, bisected to upstream 326e423b): (a) keep the MI300 defaults and check NVIDIA parity first. No H100 was free (one node down, the other fully held), so Jeff ruled to run it on the cluster's RTX PRO 4000 Blackwell node at ff26492e, 326e423b and 69bdf068. Result recorded here when it lands.
 - Question 4 (logits-norm overrun): stays out of the MI300 PR; offered later as its own small shared-code PR (deferral `jitllm-logits-norm-overrun`).
+
+- Question 5 (CUDA-only families, ruled 2026-12-17 by jeffdaily): they stay out of the MI300 PR. A sizing job on MI300X (pn size12) measures the three small families (LFM2 warp kernels, Qwen3.5 split-KV decode, DeepSeek2) granted by capability and estimates the native-library, MIOpen and int8 prepacking work, so Jeff can pick follow-up PRs, one family per PR.
