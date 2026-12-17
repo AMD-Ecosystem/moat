@@ -2619,3 +2619,121 @@ Run from the laptop session over the shared Slurm cluster (no H100 was free). To
 | 69bdf068 | 0.0349730 | 0.99939965 | 0/64 | pass |
 
 On MI300X: ff26492e 0.0359756 pass, 326e423b and the head 0.0565781 fail. 326e423b's packed Q4_0 decode rewrite improves CUDA and worsens HIP, so the miss is not upstream test debt on CUDA: it is HIP-specific and ours to find (per the round 11 question 2 plan: a porter looks at the new packed Q4_0 kernel on wave64 before the PR). Caveat: sm_120, not the H100's sm_90. Logs and scripts kept on the laptop.
+
+## Investigation: Llama Q4_0 packed decode on HIP after 326e423b (2026-12-17)
+
+Requested by Jeff Daily, after the NVIDIA parity run above showed 326e423b moving CUDA the other way. Investigation only (linux-gfx942, MI300X, `HIP_VISIBLE_DEVICES=4` from the dispatcher, `ulimit -c 0`, `timeout` around every GPU run). No lock taken, no state changed, nothing committed or pushed to the fork; scratch worktrees only.
+
+**Result: there is no HIP-specific defect, and the packed Q4_0 rewrite is not the cause.** On HIP, the whole 0.0360 -> 0.0566 move comes from the 12 lines 326e423b changes in `TransformerComputeKernelsLayered.reductionOneBlockWithLayerSingleGroup`, the RMS-norm reduction that `single-pass-rms` selects. Those lines unroll the sum of squares four ways: the same values, added in a different order, which changes the last bits of one scalar per norm. The packed decode quantizes every activation to int8, which amplifies that last-bit difference into a different but equally valid result. On this case the test's bound (rel L2 0.055, cosine 0.9991) sits inside that rounding noise. Thirteen orderings and 1-ulp nudges of the same RMS scale on MI300X give worst rel L2 from 0.0351 to 0.0667, and 6 of the 13 fail a gate. The most accurate variant (FP64 accumulation) gives 0.0363. CUDA shows the same sensitivity: it failed this test (cosine 0.99888) at ff26492e, the commit HIP passes, and passes at 326e423b, where HIP fails. Neither backend computes anything wrong. Each draws a different rounding outcome, and each fails at one of the two commits. By the rule that a failure is upstream's when NVIDIA fails the same way, this one is upstream's: NVIDIA fails this test at ff26492e, one commit earlier.
+
+### Toolchain
+
+- One `cp -a` of the review11 job's `tc/` (without `models*`). `models/` and `models-all/` were hard-linked with `cp -al`, as review11 did. Every script, `tvm/setvars.sh`, the dist's `tornado-argfile`, the `ocl/` and `tvm/bin/{bin,sdk}` symlinks and both `libtornado-ck.so` RUNPATHs (patchelf) were repointed. After that, `grep -rl` of the tree (outside `m2`, `models*`, logs), `find -lname` and `readelf -d` name no other job. `JAVA_HOME`, `TORNADOVM_HOME` and `which java` resolve to this job.
+- `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV`, then `rocm-sdk init`. TornadoVM 8.3.0 (`8f699416`, HIP+OpenCL dist from the copy). `tornado --devices`: 1:0 HIP AMD Instinct MI300X, 192 GB.
+- A fresh fork clone with worktrees at de04cd4a (head), ff26492e and 326e423b. The two upstream trees carry the port's pom hunk and drop `Qwen35DequantGemmLifecycleAccelTest.java`, as review 11 did. Each worktree has its own Maven repository copy: `./mvnw -B -Dtornadovm.sdk clean install -DskipTests`.
+- One run is `./mvnw -B -o verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity' -Djitllm.parity.dumpRows=<file> [options]`, about 25 s. With `-Djitllm.parity.dumpRows`, the GPU's 64 teacher-forced logits rows are written so runs can be compared bit for bit. Scripts are this job's `tc/inv-*.sh` and `agent_space/rmsvar.py`; logs are in `logs/q4/` and `logs/bench/`.
+
+### Capability variants at the head (and the bisect endpoints)
+
+The worst rel L2 / min cosine pair is the test's own output. The mean and p90 are of the per-row rel L2 over the 64 rows, measured against the head run with packed-integer-dot left out. That run matches the CPU reference to 1.1e-5 (the test's own figure), so it stands in for the CPU rows.
+
+| tree | options | worst rel L2 | min cosine | mean / p90 | result |
+|---|---|---|---|---|---|
+| de04cd4a | none (gfx942 defaults), twice | 0.0565781 | 0.99841552 | 0.0225 / 0.0354 | F (bit-identical rows both times) |
+| ff26492e | seven families, FP16 cache, graphs | 0.0359756 | 0.99939491 | 0.0193 / 0.0276 | pass |
+| 326e423b | the same | 0.0565781 | 0.99841552 | 0.0225 / 0.0354 | F |
+| de04cd4a | each one of tensor-core-mma, warp-shuffle, subgroup-shuffle-32, packed-half2-math, shuffle-reduced-fp16-gemv left out; `-Djitllm.kvcache.fp32=true`; `-Djitllm.cudaGraphs=false` | 0.0565781 | 0.99841552 | | F, rows identical to the default's |
+| de04cd4a | packed-integer-dot left out | 1.14298e-05 | 1.00000000 | | pass (unpacked path; the test applies the tight unpacked bound) |
+| de04cd4a | single-pass-rms left out | 0.0407061 | 0.99935388 | 0.0187 / 0.0230 | pass |
+| de04cd4a | `packed-integer-dot` only | 0.0407061 | 0.99935388 | | pass, rows identical to the line above |
+| ff26492e | `packed-integer-dot` only | 0.0407061 | 0.99935388 | | pass, **rows bit-identical to the head's** |
+| de04cd4a / ff26492e | `packed-integer-dot,single-pass-rms` | 0.0565781 / 0.0359756 | | | F / pass |
+
+So two families are involved: packed-integer-dot (it quantizes the activations, which is what amplifies) and single-pass-rms (it selects the changed kernel). Every other family, the cache type and graph replay change no bit of the output. With single-pass-rms off, ff26492e and the head give **bit-identical** logits through upstream's rewritten `blockDot`. So on HIP the new unsigned-nibble, bias-corrected DP4A form computes exactly the integers the old `q4Word` form did, as it should.
+
+### Which part of 326e423b
+
+The head with one file's 326e423b hunks reverted (`git show 326e423b -- <file> | git apply -R`), seven families by default:
+
+| reverted | worst rel L2 | min cosine | result |
+|---|---|---|---|
+| `TransformerComputeKernelsLayered.java` (only the RMS loop hunk) | **0.0359756** | 0.99939491 | pass, rows bit-identical to ff26492e's |
+| `TransformerComputeKernelsQ6_K.java` | 0.0565781 | 0.99841552 | F |
+| `TransformerComputeKernelsQ4_1.java` | 0.0565781 | 0.99841552 | F |
+
+(`Q8_0DP4A` no longer reverts cleanly at the head and was not needed. `matVecLocal`, the other Q4_0 change, is used only by `Qwen35FFNLayers`, not by Llama.)
+
+The kernel, as 326e423b writes it (`TransformerComputeKernelsLayered.java:1966-1979` at de04cd4a):
+
+```
+for (; j + 3 * groupSize < size; j += 4 * groupSize) {
+    float a = x.get(j); float b = x.get(j + groupSize);
+    float c = x.get(j + 2 * groupSize); float e = x.get(j + 3 * groupSize);
+    partial += a * a + b * b + c * c + e * e;
+}
+```
+
+It runs with one workgroup of `state.localSize` = 256 lanes over the 2048-wide residual (the same on CUDA and HIP), so each lane adds 8 squares, now in the order `partial + (e*e + (c*c + (a*a + b*b)))` instead of ff26492e's `((((partial + a*a) + b*b) + c*c) + e*e)`.
+
+### Generated source: no arithmetic differs between the backends
+
+`tc emit --target hip` and `--target cuda --cc 90` (`--arg arg5=256` for the shared array of the RMS kernel), at the head and at ff26492e:
+
+- `TransformerComputeKernelsQ4_0Packed.matrixVectorQ4_0Packed`, HIP against CUDA after removing comments: only identifier spellings (`pair_`, `block_`), `__dp4a` against `tc_dp4a`, and `__shfl_down_sync(0xffffffffu, v, k)` against `__shfl_down(v, k, 32)` differ. The scale application (`fmaf((float) dp4a(...), (float) __short_as_half(...) * xScale, acc)`), the bias, and the masks and shifts are the same text.
+- `tc_dp4a` (TornadoVM 8.3.0 `Helpers.java:736`) is a signed byte-by-byte product sum plus `c`, which is `__dp4a`'s semantics: no saturation and no unsigned operand. Every operand here is within int8 (nibbles 0-15, activations -127..127), and the sums are exact in int32. Nothing is lowered to a clamping `sdot4`.
+- The packed kernels have no FP16 rounding (`__short_as_half` is a bit cast, and the half-to-float widening is exact), so the half-conversion fold recorded in the lesson above cannot fire here.
+- Wavefront width: `reduceOctet` shuffles with width 32 and offsets 4, 2, 1, inside octets that never cross a 32-lane half, and the warp index is `localIdx >> 5` on both. Leaving out warp-shuffle or subgroup-shuffle-32 changes no bit (table above).
+- `reductionOneBlockWithLayerSingleGroup`: the HIP and CUDA text is **identical** at the head (the diff is empty): an `fmaf(e, e, fmaf(c, c, fmaf(a, a, b * b)))` chain added to `partial`, a shared-memory tree, and `rsqrtf(localX[0] / size + eps)`.
+
+What does differ between the backends is below the source: each library function and the compiler's instruction choices (for instance `rsqrtf`, `expf` and the division) can round differently in the last bit on the two GPUs. No ISA was compared. That is enough to draw a different outcome from the same noise, and it is why ff26492e lands well on HIP and badly on CUDA while 326e423b does the reverse.
+
+### Rounding-level variants of the same RMS (the head, seven families by default)
+
+Each is a semantically equivalent sum of squares, or a scale nudged by about 1 ulp (`agent_space/rmsvar.py`). Mean and p90 are per row, as above:
+
+| variant | worst rel L2 | min cosine | mean / p90 | result |
+|---|---|---|---|---|
+| ff26492e's order (one load at a time) | 0.0359756 | 0.99939491 | 0.0193 / 0.0276 | pass |
+| 326e423b's order (the head) | 0.0565781 | 0.99841552 | 0.0225 / 0.0354 | F |
+| four loads in flight, added one at a time (`seq4`) | 0.0359756 | 0.99939491 | identical to ff26492e | pass |
+| two-way unroll | 0.0612097 | 0.99812762 | 0.0209 / 0.0289 | F |
+| four-way, pairwise `(a*a + b*b) + (c*c + e*e)` | 0.0666982 | 0.99786268 | 0.0213 / 0.0297 | F |
+| one at a time, reversed | 0.0481182 | 0.99884886 | 0.0222 / 0.0330 | F (cosine) |
+| FP64 accumulation (the most accurate) | 0.0362677 | 0.99934865 | 0.0188 / 0.0256 | pass |
+| ff26492e's order, scale x 1.00000012f / x 0.99999994f | 0.0383195 / 0.0392215 | 0.99928207 / 0.99930788 | 0.0203 / 0.0199 | pass / pass |
+| 326e423b's order, scale x 1.00000012f | 0.0499893 | 0.99887627 | 0.0197 / 0.0255 | F (cosine) |
+| 326e423b's order, scale x 0.99999994f | **0.0351223** | 0.99938303 | 0.0194 / 0.0259 | pass |
+| 326e423b's order, scale x 1.00000024f / x 0.99999988f | 0.0399901 / 0.0446656 | 0.99920280 / 0.99905682 | 0.0203 / 0.0197 | pass / F (cosine) |
+
+- Moving one bit of the head's own RMS scale takes it from 0.0566 (F) to 0.0351 (pass). Across the 13 runs, worst rel L2 spans 0.035-0.067 and min cosine 0.9979-0.9994, both straddling the bounds. 6 of 13 fail, 7 pass.
+- The mean per-row error stays between 0.0188 and 0.0225 in every variant. Only the worst row and the worst cosine swing. That is noise in the extremes, not a shifted error.
+- The most accurate RMS (FP64) is not closer to the CPU than the luckiest float orders. "Better arithmetic" does not decide this test.
+- The CPU reference does not quantize activations (with packed-integer-dot left out, the GPU agrees with it to 1e-5). So the 0.02 mean error is the int8 activation path's own cost, and which logits row comes out worst depends on where rounding lands near the int8 boundaries. The test's own javadoc (`CpuGpuParity.LLAMA_Q4_0_PACKED`) quotes CUDA's single-token measurement as 0.0359 and sets the bound at about 1.5x that. The spread measured here is about 2x.
+
+### The scratch change that brings HIP back, and its cost
+
+`seq4` (the 4 loads issued first, added in ff26492e's order: `partial += a * a; partial += b * b; partial += c * c; partial += e * e;`) gives the HIP rows bit-identical to ff26492e's (0.0359756). It keeps 326e423b's speed. Llama-3.2-1B Q4_0 (unsloth), `./jitllm bench --gpu --hip --tornadovm-sdk -v -m .../Llama-3.2-1B-Instruct-Q4_0.gguf --pp 512 --tg 128 --repetitions 5`, the head's defaults, median tok/s, two interleaved rounds:
+
+| tree | pp512 | tg128 |
+|---|---|---|
+| de04cd4a | 15240 / 10356 | 723.6 / 728.4 |
+| de04cd4a, RMS hunk reverted | 17825 / 20198 | 698.4 / 707.9 |
+| de04cd4a with `seq4` | 19931 / 15796 | 736.4 / 728.4 |
+
+tg128 shows the unroll is worth about 3% of decode on MI300X, and `seq4` keeps it. pp512 swings by 2x between identical runs, as round 11 recorded, so nothing is drawn from it.
+
+**But `seq4` is not a fix, and it changes CUDA's generated code.** Its CUDA emit is the chain `fmaf(a, a, partial)`, `fmaf(b, b, ...)`, `fmaf(c, c, ...)`, `fmaf(e, e, ...)`, which is exactly ff26492e's sequence of roundings. So on CUDA it should recreate ff26492e's RMS bits, where the RTX PRO 4000 measured cosine 0.99888 (FAIL). That is inferred from the emitted source, not measured. No change to the ordering source can be shown to pass both backends, because each ordering is a fresh draw on each GPU. A HIP-only choice of ordering (a host-side selection, which would leave CUDA's generated code alone) would only tune the code to this one test's rounding luck on this one GPU. It is not recommended.
+
+### Where the fix belongs
+
+- Not in jitllm's kernels: the RMS kernel and the packed Q4_0 kernels compute the same values on both backends, the integer path exactly.
+- Not in TornadoVM's HIP backend: the emitted HIP has the same arithmetic as the CUDA, and `tc_dp4a` matches `__dp4a`.
+- Not ROCm: there is no compiler miscompile to reproduce. Every result here is consistent with last-bit rounding differences only.
+- In upstream's test: `CpuGpuParity.LLAMA_Q4_0_PACKED` was set from one CUDA draw (0.0359, x1.5). The same test fails on CUDA at ff26492e and on HIP at 326e423b, and rounding-only changes move it across both gates on MI300X. Its bound is narrower than the spread of the arithmetic it measures. Fixing that means a wider bound measured over perturbations, or a reference that quantizes activations as the packed path does. That is upstream's design choice, and not part of the MI300 PR.
+
+### Recommendation for Jeff
+
+1. Keep the MI300 defaults as they are, with no kernel change for this case. The packed Q4_0 decode is correct on HIP: it gives bit-identical logits to the old kernel when the RMS is the same, and the test's mean error is unchanged.
+2. Close question 2 of round 11 as "the test's bound sits inside rounding noise on both backends", not "HIP-specific". Under the NVIDIA-parity rule, CUDA fails the same test at ff26492e (cosine 0.99888 against 0.9991), one commit before the commit HIP fails at. If more NVIDIA evidence is wanted, a cheap direct check is to run two or three of the variants above (reverse, two-way, the 1-ulp scale nudges) on the RTX PRO 4000 node, about 30 s each. A spread like this one's settles it.
+3. In the MI300 PR body, state the case plainly: one line saying this Llama Q4_0 CPU-parity case lands at 0.0566 against 0.055 on MI300X at upstream's tip. Say why: the same test fails on CUDA one commit earlier, and 1-ulp changes to one RMS scale move it across the bound on MI300X. Do not add a test change or a HIP-only workaround to the PR.
+4. Not checked here: whether the other packed-path misses on HIP (Gemma4Q4_0Parity 7.4% against 5%, and the four FP16-cache classes outside 0.01) are the same mechanism. The H100 already missed Gemma4Q4_0Parity on unmodified upstream (2026-12-04). The same RMS-nudge experiment would answer it in a few minutes per class.
