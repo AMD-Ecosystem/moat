@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "porting",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T10:59:48Z",
+  "updated_at": "2026-12-17T11:00:04Z",
   "head_sha": "f8b7d209b89962b8b1c4640c3e9974a34b8edad9",
   "depends_on": [],
   "waivers": {
@@ -189,14 +189,10 @@
     "at": "2026-12-17T00:10:50Z"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-17T09:23:23Z",
-    "at": "2026-12-17T09:31:54Z"
-  },
-  "reviewed_sha": "7f0c9b24673883c9bab893f04300099567ae5b46",
-  "porting": {
     "arch": "linux-gfx1201",
     "since": "2026-12-17T10:39:04Z",
-    "holder": "1aa4fd5eaf5e"
-  }
+    "at": "2026-12-17T11:00:04Z"
+  },
+  "reviewed_sha": "7f0c9b24673883c9bab893f04300099567ae5b46",
+  "porting": null
 }
