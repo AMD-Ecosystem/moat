@@ -7,7 +7,7 @@
   "priority": 4.871,
   "ext_type": "cmake-cupy-plugin",
   "adopted_at": "2026-05-30T00:46:51Z",
-  "updated_at": "2026-12-17T03:59:52Z",
+  "updated_at": "2026-12-17T04:00:29Z",
   "head_sha": "39e46f953bc2583d32aa41a85982eccd0a498819",
   "waivers": {
     "windows": {
@@ -307,5 +307,10 @@
     "head_sha": "39e46f953bc2583d32aa41a85982eccd0a498819",
     "content_sha256": "8c88a57822fda69a2dcb1d1bec6b4367eaf9fd0028aa5d8b1d4453eca6c940aa",
     "review_pr": "https://github.com/AMD-Ecosystem/gpu4pyscf/pull/1"
-  }
+  },
+  "pr_url": "https://github.com/pyscf/gpu4pyscf/pull/1121",
+  "pr_number": 1121,
+  "pr_opened_at": "2026-12-17T04:00:29Z",
+  "pr_state": "open",
+  "published_sha": "39e46f953bc2583d32aa41a85982eccd0a498819"
 }
