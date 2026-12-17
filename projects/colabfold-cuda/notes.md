@@ -3145,3 +3145,66 @@ during capture" at its next launch, a short-window race that passes most runs. `
 (or `hipStreamPerThread`) followed by `hipStreamSynchronize` of that stream is accepted, so a compatibility header can map the
 synchronous copy and memset forms to that pair. Diagnose with a two-thread probe (begin capture on A, copy on B, end capture on A):
 it reproduces every time, where the application does so once in tens of runs.
+
+## Review 2026-12-17 (linux-gfx942, MI300X, reviewer; pr-review skill, local-branch mode; delta 00370c8..85a9706)
+
+Scope: colabfold-cuda `moat-port` @ `85a9706446bb02f91d5f40a4c2ea94125be1aab6` (head_sha) against the changes-requested
+`00370c8`, one commit, one file (`hip/cuda_to_hip.h`, +8/-3); `cpp` gitlink unchanged at `2ef67e2`; `moat-port` 0 commits behind
+the fork's `main`. Fresh clone, `git status --porcelain` clean, `jargon.py --port colabfold-cuda` clean (whole branch). The last
+review's finding 1 and the porter's fix round read first. GPU 0 pinned, `ulimit -c 0`; no fold run (the validators' job): one
+standalone runtime probe for the new lesson. The rest of 7f0c9b2..00370c8 was checked in the last review and this delta touches
+none of it.
+
+Fact-checks done (code read, not grep alone):
+
+- Finding 1 resolved as asked: `lfBlasCreate` (cuda_to_hip.h:276-293) now returns the plain `hipblasCreate` when `split` is false
+  (no lock, as before) and otherwise takes `lfBlasMutex()` before the primary create, so the primary, the `setenv`, the twin's
+  create and the `unsetenv` are one critical section; a primary of ours can no longer be created inside another thread's window.
+  The only other `getenv("ROCBLAS_USE_HIPBLASLT")` is `split`'s one-time initializer, and a thread can be in the window only after
+  `split` is initialized (the window is behind the `split` test, and a magic static blocks concurrent first callers until the
+  initializer returns), so the initializer never reads the toggled value. `lfBlasF32` and `lfBlasDestroy` take the same
+  non-recursive mutex but never from inside the critical section, and `hipblasCreate` calls back into none of this, so no
+  nesting. The error paths are the old ones: a failed primary returns its status (the guard releases), a failed twin returns the
+  twin's status with the primary created and no twin recorded, as before. The failure the last review described (cf-af2 `--multi`,
+  one handle per lane thread after its own weight load) is now excluded by construction; the porter's two-lane
+  `HIPBLASLT_LOG_MASK=32` runs (3216 = 2616 + 600 matmuls, all `f16_r`, three of three) are the matching evidence.
+- The header comment states the residual in the words asked for (cuda_to_hip.h:263-267): the toggle is visible to any other
+  thread reading the environment at that instant, which no public rocBLAS or hipBLAS API avoids. glibc's `unsetenv` shift of
+  the later entries during that read is one form of the same residual, bounded to the twin's create on gfx120x only.
+- Nothing else moved: `git diff --stat 00370c8..85a9706` is the one header; the `#if !defined(__HIPCC_RTC__)` block it sits in is
+  reached only through build.sh's hipcc `-include` (build.sh:211, :213), so the CUDA build is untouched and no CUDA compile is owed
+  for this delta (the sm_70 compile on the mi355 host stays owed from 6368a69, as before).
+- Lesson `a synchronous copy on any thread fails while another thread captures a graph on HIP`: reproduced here, not only read.
+  `agent_space/capture_probe/probe.hip` (not committed; thread A begins a capture in `hipStreamCaptureModeThreadLocal`, launches,
+  waits for B, launches again, ends; thread B runs one operation inside the window) on gfx942, HIP runtime 7.16.26385, built with
+  and without `-fgpu-default-stream=per-thread`: a synchronous `hipMemcpy` or `hipMemset` on B returns
+  `hipErrorStreamCaptureImplicit` and A's next launch and `hipStreamEndCapture` return `hipErrorStreamCaptureInvalidated`, with A
+  capturing on a blocking stream, a `hipStreamNonBlocking` stream or `hipStreamPerThread` (6 of 6 failing combinations per build);
+  `hipMemcpyAsync` on `hipStreamPerThread` or on B's own stream followed by `hipStreamSynchronize` of that stream succeeds and
+  A's capture completes and instantiates in all 6 combinations per build. The lesson's claims (every synchronous copy and
+  memset, every capturing-stream kind, `_spt` too, the async-plus-sync form accepted) hold on wave64 as on the porter's gfx1201;
+  its CUDA statement (the error only for the legacy null stream against a blocking capturing stream) is CUDA's documented
+  `cudaErrorStreamCaptureImplicit`. The deferred `hip-sync-memcpy-fails-while-another-thread-captures` (clr) is registered in
+  `projects/colabfold-cuda/deferred.json`; the fix choice (HIP header mapping of the sync forms, or upstream's `CAPTURE_MU`
+  around `download()` at common.cuh:2929 and the memsets at af2.cu:494) is jeff's ruling, outside this delta, and the multi arm's
+  low-rate failure with that signature is not a defect of 85a9706.
+- Last review's findings 2 and 4 are applied in place (notes.md:2851 says the recorded fat binary had no gfx90a pass and names the
+  fix round's five-arch build; the `__noinline__` lesson at notes.md:2905 says "on any compiler").
+- Commit hygiene: title 65 characters, `[ROCm]` earned (HIP-only header), AI assistance disclosed, fenced Test Plan, no
+  `Co-Authored-By`, ASCII throughout, one new commit on top of 00370c8, author the same as every branch commit.
+
+### Findings
+
+None blocking.
+
+1. **Squash list** (message-only; fixed in the pre-PR squash per the standing rule, not blocking): unchanged from the last review,
+   titles over 72 characters on `bbc478c` (81), `70a0488` (89), `00370c8` (76) and the `f8b7d20` body's "19% slower" (27% by its
+   own numbers). `85a9706` adds nothing to it.
+
+### Verdict
+
+review-passed at `85a9706446bb02f91d5f40a4c2ea94125be1aab6` (cpp `2ef67e2`). The lock's extent is the whole handle pair, the
+comment states the residual, nothing else moved, and the new lesson reproduces on a second architecture. The completed platforms
+owe a revalidation at this head (one header every build includes; on a non-gfx120x card every wrapper is the plain hipBLAS call,
+so `classify` may well say `source-class` for them); linux-gfx942's standing validation-failed at 7f0c9b2 (data-test59 FP8 pair
+relRMS, the open question for jeff) is untouched by this delta.
