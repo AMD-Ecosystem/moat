@@ -8,7 +8,7 @@
   "ext_type": "pccm",
   "stage": "review-passed",
   "adopted_at": "2026-11-20T20:55:39Z",
-  "updated_at": "2026-12-17T06:12:48Z",
+  "updated_at": "2026-12-17T06:17:16Z",
   "head_sha": "4a9f44fdbca8df955188521042b829d8b691251d",
   "depends_on": [
     "ccimport"
@@ -287,5 +287,12 @@
   },
   "reviewed_sha": "4a9f44fdbca8df955188521042b829d8b691251d",
   "porting": null,
-  "review_pr": "https://github.com/AMD-Ecosystem/cumm/pull/1"
+  "review_pr": "https://github.com/AMD-Ecosystem/cumm/pull/1",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-17T06:16:15Z",
+    "head_sha": "4a9f44fdbca8df955188521042b829d8b691251d",
+    "content_sha256": "02306e816fcf2c1f482d51e383de5768b2277066f47b2a566c5e657003643d88",
+    "review_pr": "https://github.com/AMD-Ecosystem/cumm/pull/1"
+  }
 }
