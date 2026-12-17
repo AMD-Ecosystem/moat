@@ -217,3 +217,4 @@
 {"kind":"phase","ts":"2026-12-17T12:07:38Z","phase":"compile","seconds":246.272,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh af2 af3"}
 {"kind":"phase","ts":"2026-12-17T12:20:49Z","phase":"compile","seconds":265.109,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh af2 af3"}
 {"kind":"session","ts":"2026-12-17T12:41:53Z","epoch":1797511313.98413,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-17T12:45:11Z","epoch":1797511511.177828,"event":"start","platform":"linux-gfx942"}

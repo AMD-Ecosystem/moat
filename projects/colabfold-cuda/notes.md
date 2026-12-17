@@ -2920,3 +2920,106 @@ no repacking. Computing D^T = B^T A^T lands a 32-lane warp's 16x8 result in its 
 of the second warp's operand (p ^ 8) removes the operand selects; the way back is a DPP row_ror:8 exchange plus one gather.
 Ten gathers and two MFMAs per wavefront replaced 32 shuffles, 64 conversions and 128 FMAs, 2.5 to 4.5x on the kernels here,
 without touching the ~420 kernels written in the mma.sync layout.
+
+## Review 2026-12-17 (linux-gfx942, MI300X, reviewer; pr-review skill, local-branch mode; delta 7f0c9b2..00370c8)
+
+Scope: colabfold-cuda `moat-port` @ `00370c8d2d23cc57139d85a904b4526c43ecb98b` (head_sha) against the reviewed `7f0c9b24`, five
+commits (`f8b7d20`, `fb1e852`, `bbc478c`, `70a0488`, `00370c8`; 6 files, +328/-50: `hip/cuda_to_hip.h`, `af3/src/profile.cuh`,
+`af3/src/arch.cuh`, `af3/src/mfma.cuh` new, `af3/src/flash.cuh`, `af2/src/af2.cu`); colabfold-cpp gitlink unchanged at `2ef67e2`.
+Fresh clone, `git status --porcelain` clean, `jargon.py --port colabfold-cuda` clean. The two porter speed rounds' notes read first.
+GPU 0 pinned, `ulimit -c 0`; no fold was run (the validators' job): one standalone probe of the matrix-core layer and a read of the
+porter's built gfx942 code objects.
+
+Fact-checks done (code read, library headers compared, ISA inspected; not grep alone):
+
+- `mfma.cuh` layout re-derived from the mma.sync m16n8k16 fragment map and the gfx9 16x16x16 MFMA operand map (A: row L&15,
+  k-block L>>4; B: column L&15; D: column L&15, rows 4(L>>4)+i): the k-block j = {2j, 2j+1, 2j+8, 2j+9} choice makes `sB` (b0, b1 of
+  lane 4n+j) and the four A gathers (`sB`, `sB ^ 32`) exact; `useP = p3 == w` picks the MFMA whose B^T rows and A^T columns are the
+  same warp's; after `lfRor8` the h-select yields the fragment of mma.sync lane (g, t = 2(j&1)+h); `src` (mfma.cuh:59) is that lane's
+  address. Tested, not only derived: `agent_space/mfma_probe/probe.hip` (not committed) includes the fork's `mfma.cuh`, builds 50
+  random (A, B, C) pairs per warp, packs them as mma.sync fragments and compares `lfMfma16816` with a double-precision host
+  reference for both warps of the wavefront: max abs error 9.3e-7 to 1.3e-6 over 50 trials, 0 failures.
+- Whole-wavefront guard: every MFMA in the tree is reached through `lfMfma16816`, called only at `flash.cuh:66` and `flash.cuh:108`,
+  each under `if (lfWaveWhole())`; `mma1688h` (flash.cuh:132) routes through `mma16816h`; no other `__builtin_amdgcn_mfma` or
+  `lfMfma` user exists (grep over the tree). The same probe runs the guarded shape with one warp skipping the block (`if (w != skip)`,
+  both ways round): the fallback was taken every time, the MFMA never issued (atomic counter 0), and the skipped warp's values were
+  untouched. The intrinsic carries no `speculatable` attribute, so the compiler may not hoist it out of the guard, and the porter's
+  built binaries agree: in the gfx942 code objects of `cf-af3` and `cf-af2` (extracted from the porter-p4 build at 00370c8 with
+  `llvm-objcopy --dump-section .hip_fatbin`, `clang-offload-bundler --unbundle`, `llvm-objdump -d --mcpu=gfx942`) there are 35988 and
+  22428 `v_mfma_f32_16x16x16_f16` against 17994 and 11214 `s_cmp_lg_u64 exec, -1`: exactly one compare per layer call (two MFMAs),
+  none merged away. The sampled layout (lnNormHeadsK, flashGridHalf) is: compare, `s_cbranch_scc0` to a block that sets a flag,
+  the fallback `s_swappc_b64` call inline with the flag cleared, a flag test that jumps around the gathers and the two MFMAs; the
+  MFMA block is entered only from the whole-exec path.
+- DPP under a condition: the four `lfRor8` calls (mfma.cuh:55) are straight-line inside the guarded path, selects after them; the
+  ISA shows `v_mov_b32_dpp ... row_ror:8 ... bound_ctrl:1` directly after the `v_cndmask` selects with no exec change between.
+- Fallback equivalence: `mma16816hEmuV` (flash.cuh:57) skips the second k8 round when `b1 | a2 | a3 == 0`; that round would add
+  zero products to an f16-exact accumulator and round it to f16 again, which is the identity (inf and NaN included), so a lone
+  warp's `mma1688h` and `mma16816h` are bitwise what the 7f0c9b2 emulation gave. `mma16816EmuV` is the two rounds unchanged.
+- Dead-warp pairing (`flash.cuh:355`, `:1256`): on the MFMA path a dead warp whose partner is live runs the block. Its Q rows come
+  from `q2`, which returns 0 past the bound (flash.cuh:488 `i >= QN`, :1248 `i >= n`) and was already executed by dead warps before
+  this change; its bias, K, V and mask reads are shared-memory addresses indexed by `warp < WARPS` inside the block's stages; the
+  flashGridHalf gate load stays `if (warpLive)` (flash.cuh:429) and the dead warp returns at `flash.cuh:634` before the gate read
+  and every global store; flashGrid2R's epilogue reads `ga/gb` under `i0 < n` / `i1 < n` or from its own shared slice and stores
+  only under `live && i < n` (flash.cuh:1558), where the dead warp already wrote its (unused) staging rows before this change. No
+  barrier sits inside either block (a dead warp skipped them before, so one there would have hung upstream). `warp ^ 1` is the
+  wavefront partner because `warp = tr >> 5` with `tr = threadIdx.x % (WARPS*32)` and the launches use `WARPS` 2 and 4; a lone
+  last warp of an odd-WARPS instance would at worst compute through the emulation and store nothing. On CUDA and on gfx11/gfx12
+  `LF_MFMA` is 0 and `warpWork` folds to `warpLive`.
+- Other GPUs keep their paths: `LF_MFMA` is 1 only in the device pass for gfx90a/gfx942/gfx950 (arch.cuh:11) and 0 in the host
+  pass, in the CUDA passes and on every other gfx (arch.cuh:13-19); `LF_LDSM_EMU` is `__noinline__` under CUDA (flash.cuh:210);
+  `mfma.cuh` is empty outside `#if LF_MFMA`; `af2.cu:1020` is under `__HIP__`. `profile.cuh`'s CUPTI block does what it did: the
+  factored `account` and `report` are the old statements in the old order; `stop()` keeps flushAll, on = false, report. The
+  porter's CUDA 13.5 compile for sm 75/80/89/90/100 at 00370c8 is recorded (0 errors); sm_70 stays owed to the mi355 host.
+- Twin-handle table: `lfBlasCreate` is the only spelling of handle creation (grep); creation paths are cf-af3's main handle
+  (af3.cu:265) before the warm thread spawns, the warm thread's own (af3.cu:274), cf-af2's (af2.cu:1040), one per `--multi` lane
+  thread (af2.cu:1148-1152, `H` thread_local), and `--gpus` ranks forked before any HIP call, each with its own process table.
+  `lfBlasDestroy` erases under the lock and destroys both; `SetStream`, `SetWorkspace`, `SetMathMode` apply to both, so the twin
+  shares the primary's 64 MB workspace on the same stream (stream-ordered, and the twin's f32 GEMMs can then be graph-captured);
+  `GemmEx`/`GemmStridedBatchedEx` route on `HIP_R_32F` A type only, so the warm thread's f16->f16, f16->f32 and bf16 GEMMs stay
+  on the primary and its two f32 forms go to the twin, as the fold's do. `split` is read once (the later setenv/unsetenv do not
+  change it) and false wherever the user set the variable or the card is not gfx120x. The race below is the one gap.
+- rocprofiler-sdk: the two hand-declared records match the installed 1.4.1 headers field for field
+  (`rocprofiler_buffer_tracing_kernel_dispatch_record_t`, buffer_tracing.h:412; `..._kernel_symbol_register_data_t`,
+  callback_tracing.h:226); `rocprofiler_create_buffer`, `..._configure_callback_tracing_service` and `rocprofiler_force_configure`
+  signatures match. Library absent: `dlopen` null prints the hint and `lfExit(1)` (profile.cuh:110), the CUPTI branch's behavior;
+  a missing symbol or a refused `force_configure` exits the same way; `init()` is idempotent through `ready` (cf-af2 calls it
+  twice on HIP). Shared state is under `mu` in both callbacks and in `start`/`stop`.
+
+### Findings
+
+1. **Port correctness, blocking: a primary handle can be created inside another thread's `ROCBLAS_USE_HIPBLASLT=0` window.**
+   `hip/cuda_to_hip.h:280` runs the primary `hipblasCreate(h)` before taking `lfBlasMutex()` (:282); the twin's `setenv` /
+   `hipblasCreate` / `unsetenv` (:284-286) run under the lock. rocBLAS reads the variable inside `hipblasCreate`, so a primary
+   created by thread A while thread B is between :284 and :286 is a rocBLAS-kernels handle for the process's life, and A's f16
+   GEMMs lose the hipBLASLt route this commit exists to restore (the 5x deep-MSA trunk, silently; results stay correct). The
+   overlap is real in cf-af2 `--multi`: every lane's `foldMain` reaches `cublasCreate(&H)` (af2.cu:1040) on its own thread after
+   its own weight load, and `hipblasCreate` takes milliseconds. (cf-af3 is safe by ordering: its main handle exists before the
+   warm thread starts, and the warm thread's is the last.) The 7f0c9b2 design had one `setenv` before any thread; this one writes
+   `environ` per handle, so the warm thread's create (af3.cu:274) now also toggles it while the main thread runs its uploads, and
+   glibc's `setenv`/`unsetenv` are not safe against a concurrent `getenv` (a new variable reallocates the array). Fix: take the lock
+   before the primary `hipblasCreate` so the whole pair is one critical section and our creates never overlap each other's window;
+   say in the header comment that the toggle is still visible to any other thread reading the environment at that instant, which
+   no public rocBLAS or hipBLAS API avoids (the variable is the only per-handle switch). gfx120x only; elsewhere `split` is false and
+   nothing is toggled.
+2. **Notes correction (porter, not blocking)**: the step-2 record says the fat binary's "gfx950 and gfx90a passes carry the MFMA
+   layer", but the build recorded is `--archs="gfx942 gfx950 gfx1100 gfx1201"`, which has no gfx90a pass. Compiled here instead:
+   `mfma.cuh` through the probe with `hipcc --offload-arch=gfx90a` and `gfx950` (HIP 7.16.26385), both clean; the real binaries'
+   gfx90a pass is the gfx90a validator's build. Say so, or add gfx90a to the fat-binary list in the next round.
+3. **Squash list** (message-only; fixed in the pre-PR squash per the standing rule, not blocking):
+   - Titles over 72 characters: `bbc478c` (81), `70a0488` (89), `00370c8` (76). For instance "[ROCm] f16 mma on AMD matrix cores
+     under the mma.sync fragment layouts" (66), "[ROCm] matrix-core layer: fewer selects, DPP exchange, inline ldsm" (65), "[ROCm]
+     flash kernels: a dead warp computes beside its live partner" (64).
+   - `f8b7d20` body: "cf-af2's 12-copy 6MRR fold 19% slower". The notes' figures are 91.6 s on rocBLAS's kernels against 72.1 s
+     after the change (the body gives these two numbers itself): 27% slower, or 21% faster the other way. Say "a quarter slower"
+     or drop the percentage and keep the times.
+4. **Lesson wording** (`## Lesson for cuda-to-rocm: a __noinline__ helper that takes a pointer to a register array ...`; for the
+   promoter, not blocking): "On HIP that address escape keeps those arrays in scratch memory" reads as HIP-specific. An addressed
+   local array lives in local memory under nvcc too; the point for a porter is that the inherited Volta-class emulation paths were
+   never tuned on any compiler, so their `__noinline__` pointer helpers cost scratch wherever they run. Say "on any compiler".
+
+### Verdict
+
+Request changes: changes-requested at `00370c8d2d23cc57139d85a904b4526c43ecb98b` (colabfold-cpp `2ef67e2`) for finding 1 alone.
+The matrix-core layer, its guard and fallback, the dead-warp pairing, the profiler port and the CUDA/gfx11/gfx12 paths all check out;
+the fix is the lock's extent in `lfBlasCreate`, one header every build includes, so the validators should wait for the fixed head
+rather than run at this one.
