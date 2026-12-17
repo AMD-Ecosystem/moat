@@ -2077,3 +2077,102 @@ The 2026-12-02 ruling's item 2 is read as: every file that had a CUDA include up
 ## autoware_cuda PR #14 fix round 4: DOUBLE outputs (2026-12-15, porter agent, linux-gfx942 fleet job mi300c-20261215-105820-fix4-autoware-cuda-pr14-prompt)
 
 Deferral `autoware-tensorrt-common-migraphx-double-output` (found by the 2026-12-10 joint review, finding R1) is fixed in autoware_cuda `moat-fix-14` at 650a9bd482c67c0dbcee0e6e290780fab1f31914 (Jeff Daily, Decision 12 of 2026-12-10, option a): the MIGraphX `TrtCommon` reports a DOUBLE input or output as kFLOAT, as TensorRT's ONNX parser does, and converts between the caller's float buffer and the program's double on the GPU. Evidence is in autoware_cuda's notes, "Porter fix round 4 for PR #14 (DOUBLE outputs)". For this project: StreamPETR's head now sets up through `TrtCommon` (`post_memory_timestamp` kFLOAT, equal to ONNX Runtime's doubles rounded to float); with 49f57b12's `ws_h` over the fixed underlay, the camera_streampetr node's `build_only:=true` run, which stopped at "Failed to setup pts_head TRT bindings" with 42af48a's library (rc 134), succeeds, and a 20-frame synthetic run publishes 15 DetectedObjects (5 start-up frames unsynchronized), no errors; stage 2 tests 379/0/0/2, stage 1 20 of 20, centerpoint 5 of 5 and pointpainting 3 of 3 node runs as before. The deferral is set `done`. Still open here: the README's "the node does not run on ROCm yet" for camera_streampetr and the `library:autoware_camera_streampetr` / `feature:streampetr-fp32-sigmoid-softmax` surface reasons change once this project's underlay moves to that autoware_cuda tip (and autoware_cuda's round 3+4 review and validation pass); the node's detection quality on real images is not measured.
+
+## Porter round (fix 4): preprocessor device flags and StreamPETR (2026-12-16/17, porter agent, linux-gfx942 fleet job mi300c-20261216-165237-fix4-autoware-universe-prompt; AMD Instinct MI300X, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Requested by Jeff Daily: on top of 49f57b12 (`review-passed`; gfx942 and gfx1100 `validation-failed` on the hipSetDeviceFlags hang), (1) skip the stage-1 preprocessor node's `cudaSetDeviceFlags` on HIP (his ruling (a) of 2026-12-10 on the investigation's question 2), (2) make StreamPETR's README and surface say what runs now that autoware_cuda 18726d6 hands DOUBLE tensors back as float, then rebuild and rerun everything against autoware_cuda 18726d6 and cuda_blackboard 2a121244. `set-state ... porting` from `validation-failed` took the lock. Pushed `moat-port` 49f57b12..e8954bc219a4729015b9ccad4cb5ff8d7e458718 (plain push, fork pre-push hook ran), `advance-head` done (`classify 49f57b12 e8954bc2`: `class=mixed arch_independent=False inert=False`), then `delta-ported`.
+
+### Commits (3, `[ROCm]`, titles 65/61/60, AI disclosure in prose, fenced Test Plan, `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`; no amend, rebase or force)
+
+- `7a6c7192b` `[ROCm] Skip setting device flags in the preprocessor node on ROCm`: `cuda_pointcloud_preprocessor_node.cpp:142` now sits in `#if !defined(__HIP_PLATFORM_AMD__)` (the package's existing guard form) with an `#else` comment naming rocm-systems#18141. The compat header's `cudaSetDeviceFlags` and `cudaDeviceScheduleBlockingSync` defines had no other user in the package (`git grep`), so they were dropped in the same commit (orphan cleanup). CUDA path unchanged.
+- `4b40b406b` `[ROCm] Keep StreamPETR's head layer norms in FP32 on MIGraphX`: **not in Jeff's list**; found while doing item 2 (below). `pts_head_config.fp16_excluded_ops` goes from `{"sigmoid", "softmax"}` to `{"sigmoid", "softmax", "reduce_mean", "sqdiff", "rsqrt"}`, inside the existing `#ifdef AUTOWARE_TENSORRT_COMMON_MIGRAPHX`, comment extended. See question 1.
+- `e8954bc21` `[ROCm] Say what was measured for the StreamPETR node on ROCm`: the README's `## AMD GPUs (ROCm)` paragraph (one line changed).
+
+### Item 1: the preprocessor in a shared component container
+
+New probe `harness/node_probes/p9_container_gpu_first.py`: one `rclcpp_components` container loads `autoware::lidar_centerpoint::LidarCenterPointNode` first (base v4.1 model, fp32, the `b_cp_pp` 219,659-point scan) and `CudaPointcloudPreprocessorNode` second (probe 2's parameters and crop box), then sends two clouds to each, `AMD_LOG_LEVEL=1`, 30 s wait per message. The baseline overlay `ws_base` is the 49f57b12 preprocessor built alone over the same underlay and sourced after `ws_h`.
+
+| preprocessor | runs | centerpoint outputs | preprocessor outputs | `failed to set the handler` per run |
+|---|---|---|---|---|
+| 49f57b12 (calls hipSetDeviceFlags) | 3 | 0 of 2 in every run | 0 of 2 in every run | 56 |
+| 7a6c7192 (call skipped on HIP) | 3 | 2 of 2, the 5 reference boxes (CAR 0.764 (-12.00, 2.05) ... TRUCK 0.357 (-8.15, -5.97)) | 2 of 2, 56,582 / 56,586 points, byte-identical to standalone probe 2 | 0 |
+
+Standalone probe 2 on `ws_h`: 56,582 / 56,586 / 56,582, as every round since 47cbc73. So the reproduced hang is the one the investigation predicted: the preprocessor's flag change after centerpoint's stream existed hangs both nodes.
+
+### Item 2: StreamPETR
+
+**Node runs.** `w/sp/run_node.sh` (`ws_h`, `w/sp_params.yaml` = the package's example param file with the HF model paths, shipped fp16, the package's node config, five camera remaps; `drive.py` publishes 5 synthetic 640x480 noise-over-gradient images + CameraInfo per frame, static camera TFs, a moving map->base_link): `build_only:=true` rc 0 in 200 s, three programs compiled; run with 20 frames: 15 DetectedObjects published (the first frames are unsynchronized, as in autoware_cuda fix round 4), 0 objects (noise images reach no shipped threshold), node rc 0, 0 handler errors. The head binding log: `post_memory_timestamp, [1, 1280, 1], type = FLOAT32`.
+
+**Node-level reference.** A scratch copy of the package (`w/spd`, harness only, never the fork) adds `sp_dump()` to `lib/network/network.cpp`: after a stream sync, every binding of a sub-network is written as `<frame>_<net>_<phase>_<tensor>.bin` plus dtype/iomode/dims, for pos_embed (after enqueue), backbone (after enqueue) and pts_head (inputs after `mem_.step_pre`, outputs after enqueue). `w/spd/cmp_ort.py` runs CPU ONNX Runtime 1.32.0 on each call's own inputs (the three HF AutowareFoundation `camera_streampetr` models, sha256 322c2f42 / 629f1482 / 49b038bd), compares every output, decodes both head outputs with a numpy copy of `generate_boxes3d_kernel`, and compares with the published DetectedObjects (`drive_cap.py` records them); `w/spd/match.py` checks published centers against the decode of the node's own tensors. Params `sp_params_fp{32,16}_003.yaml`: confidence 0.03 for every class (the synthetic scenes give max scores 0.04 to 0.19), IoU NMS off, so every thresholded box is published.
+
+| run (20 frames, 16 inferences) | head vs CPU ORT, worst relative error over frames | published vs node-tensor decode | published vs CPU decode |
+|---|---|---|---|
+| fp32 | all_cls_scores 6.0e-5, all_bbox_preds 1.7e-4 (2.2e-4 in a 12-frame run), outs_dec 4.9e-5, img_feats 3.9e-6, pos_embed 1.3e-6, post_memory_timestamp 0 (kFLOAT), post_memory_* rows in place >= 1276 of 1280 (nearest row <= 2.0e-4; TopK order of near-tied scores) | 16/16 messages equal (1 mm) | counts 16/16 equal (80 to 233 objects), 2314/2314 matched both ways, centers within 8.0e-5 m, scores 2.6e-6 |
+| fp16, shipped list (sigmoid, softmax) | all_cls_scores 0.72, all_bbox_preds 0.40, outs_dec 1.04 | 16/16 | 4545 to 5293 objects vs CPU 90 to 4154: broken |
+| fp16, with 4b40b406 | all_cls_scores 0.11, all_bbox_preds 0.26 (frame 0 7.5e-2, later frames mostly 3e-3 to 6e-3) | 16/16 | counts within 0 to 6 (e.g. 100/106, 236/236), 2368/2448 published objects have a same-class CPU box within 0.1 m, 2384/2482 the other way |
+
+The dump hook only syncs and copies; a shipped-library run with the same params gives the same object counts within a few per frame but not identical lists, because the node's inputs come from the wall clock (stamps, TF), as the simpl record found for its node.
+
+**Why the fp16 head was wrong** (`w/fx`: probe = autoware_cuda round 4's `mc` TrtCommon probe plus an `FX_EXCLUDE` environment list for `fp16_excluded_ops`, fed the frame-0 pts_head inputs captured from the fp32 node run; reference CPU ORT fp32; one fresh compile per variant):
+
+| kept in fp32 | all_cls_scores rel | proposals > 0.03 (CPU 143) | same argmax class | head run |
+|---|---|---|---|---|
+| (fp32 program) | 3.0e-6 | 143 | 1.000 | 17.6 ms |
+| sigmoid, softmax (shipped) | 0.715 | 5400 | 0.282 | 8.7 ms |
+| + reduce_mean | 0.715 | 5400 | 0.282 | 8.9 ms |
+| + rsqrt | 0.715 | 5400 | 0.282 | 8.7 ms |
+| + dot | 0.715 | 5400 | 0.282 | 17.8 ms |
+| + topk | 0.715 | 5400 | 0.282 | 8.5 ms |
+| + sin, cos, log, div, clip | 0.715 | 5400 | 0.282 | 9.1 ms |
+| + reduce_mean, sqdiff | 3.5e-3 | 142 | 0.997 | 9.1 ms |
+| + reduce_mean, sqdiff, rsqrt (committed) | 3.5e-3 | 142 | 0.997 | 8.8 ms |
+| reduce_mean, sqdiff, rsqrt only | 3.5e-3 | 141 | 0.998 | 8.8 ms |
+
+The head has 40 ONNX `LayerNormalization` nodes (opset 18); MIGraphX lowers each to 2 `reduce_mean`, 1 `sqdiff`, 1 `rsqrt` (80/40/40 in `migraphx-driver read`, all from layer norms), and the variance in fp16 is what fails. TensorRT parses `LayerNormalization` into `INormalizationLayer`, whose compute precision defaults to FP32 also in an fp16 engine (TensorRT API documentation; no TensorRT on this host, not run on NVIDIA), so upstream's CUDA path does not see this. The program key carries the list: the first run after the change logged `Program was compiled with a different MIGraphX, GPU, precision or model!` and recompiled; the new key reads `fp16-excluded reduce_mean rsqrt sigmoid softmax sqdiff`. Deferral `migraphx-fp16-layernorm-variance` (rocm-bug-report, MIGraphX) registered for a person's ruling.
+
+**README** (e8954bc2): the three models run on MIGraphX; with FP16, sigmoid, softmax and layer normalization stay in FP32; on an MI300X with synthetic camera images and a 0.03 threshold the node's detections matched CPU ONNX Runtime given the same model inputs (FP32: same detections, centers within 1e-4 m; FP16: 97% (2368/2448) with a same-class detection within 0.1 m); detection quality on recorded camera data not measured.
+
+**surface.json**: `library:autoware_camera_streampetr` and `feature:streampetr-fp32-sigmoid-softmax` moved from owed to covered with the evidence above; `component:cuda_pointcloud_preprocessor_node`, `library:autoware_lidar_centerpoint`, `library:pointpainting_lib` and `library:autoware_lidar_transfusion` gained this round's node evidence.
+
+### Builds and tests at e8954bc2 (`ulimit -c 0`, `timeout` on every GPU run, GPU 3)
+
+- Underlay: the copied `env/aw_ws` holds autoware_cuda 18726d6 (`diff -rq` against a fresh `moat-port` clone: identical; installed by val6's `rebuild_underlay_acu.sh`) and cuda_blackboard 2a121244 (identical to `moat-port`); `git ls-remote` of both forks: `moat-port` 18726d64 and 2a121244.
+- **Release `-DAUTOWARE_HIP=ON`** (`env/scripts/build_ws.sh <git archive of the head tree> w/ws_h`; 17 port packages + autoware_traffic_light_pipeline, autoware_euclidean_cluster, autoware_bytetrack): 20 packages, rc 0, 386 s; 16 `AUTOWARE_HIP is ON` lines (as before), 0 macro-redefinition warnings, 1,138 `warning:` lines (as at 49f57b12); the 11 HIP kernel libraries carry `amdgcn-amd-amdhsa--gfx942` only. Built from the commit-1 tree; StreamPETR rebuilt in place after commit 2 (`w/rebuild_pkg.sh`); the head tree differs from the build tree only in the README (`diff -r`).
+- **Stage 2** (`w/test_s2.sh`, all `*.mxr` under `env` deleted first, so 6 programs compiled fresh): **379 results, 0 errors, 0 failures, 2 skipped** (test_cnn_lamp_recognizer, upstream's `GTEST_SKIP`), 226 s, 0 handler errors. Per package: yolox 17, traffic_light_classifier 66 (2 skips), fine_detector 7, centerpoint 12, image_projection_based_fusion 19, transfusion 5, calibration 10, simpl 50, shape_estimation 38, diffusion_planner 123, traffic_light_pipeline 2, euclidean_cluster 30. (`colcon test-result --all` over the workspace says 409 because it also counts the 30 stage-1 results.)
+- **Stage 1** (`w/test_s1.sh`, `--repeat until-fail:20`): 20 of 20 `[  PASSED  ] 20 tests`, 20 of 20 `[  PASSED  ] 8 tests`, 2/2 ctest.
+- **lidar_centerpoint node** (`b_cp_pp/scripts/probe10.sh fix4 10`, base v4.1, fp32, 2 messages per run, `AMD_LOG_LEVEL=1`): **10 of 10 runs publish 2 of 2**, 0 handler errors; all 20 outputs within 4.8e-6 of round 3's reference (`ref_fix3_run1.json`).
+- **pointpainting node** (`exp_pp.sh`, shipped thresholds, fp32, N=2, 5 runs): **5 of 5 publish 2 of 2**, each TRUCK 0.490 at (-8.148, -5.912), the investigation's and validation's result; 0 handler errors.
+- **lidar_transfusion node** (`c_tf_apollo_frnet/scripts/tf_run.sh`, fp32, shipped `voxels_num` opt 30000, cloud_capacity 100002, clouds 0 then 1, so each run compiles two new shapes at run time; `.mxr` deleted before each run): **4 of 4 runs answer both clouds** (4 objects after 22.3 to 26.9 s, 5 after 22.8 to 27.1 s), 0 handler errors; against `tf_reference.py` (numpy voxelization + CPU ORT + upstream postprocess): same counts and labels in all 8 outputs, xy within 1.1e-3 m (the random shuffle offset; same-input runs are not bit-identical, as recorded).
+- Not rerun this round: the README-form build (no CMake change), the non-GPU test sweep, ground segmentation and occupancy grid harnesses and the stage-1 node probes other than p2 (packages unchanged since 49f57b12 apart from the preprocessor node constructor).
+- `python3 utils/jargon.py --port autoware_universe`: clean. `utils/prose.py` on the three commit messages and the added README line: clean. `moatlib.py audit-commits autoware_universe`: none of the three flagged (it lists only upstream commits). Fork clone `git status --porcelain` empty.
+
+### Environment (hard links, not moved, from autoware_cuda job mi300c-20261216-093605-val6-autoware-cuda-gfx942-prompt; nothing shared on the host changed)
+
+No autoware_universe job directory was left on this host, so the newest autoware_cuda validation's environment was used (the same `env/` lineage: ROS 2 Jazzy from relocated debs, MIGraphX 2.19.0.f0239c9 built for gfx942, HF models, underlay `aw_ws` already rebuilt at 18726d6). `cp -al` of `env/{autoware_data,bin,deps,models,root,scripts,srcs}`; `env/{cache,logs,ros_home,etc,aw_ws}`, `env.sh` and `w/` byte-copied; TheRock ROCm 10.2.0 SDK packages (`_rocm_sdk_*`, `rocm_sdk*`, device gfx942), onnxruntime 1.32.0 and patchelf hard-linked into `$FLEET_VENV`, their entry scripts copied and the val6 path sed-rewritten. Alias `/tmp/awv6`+x (80 characters) replaced by `/tmp/awf4`+x with `w/tools/relocate.py` over `env`, `w` and the SDK packages (859 files rewritten as new files, 31 symlinks, 1,346 `.pyc` removed); 11 colcon text files in `env/aw_ws/install` naming val6's real path sed-rewritten; copied `.mxr`/`.key`, comgr cache and build logs deleted. Checks: fixed-string grep for all 26 other job directory names over `env`, `w`, the SDK packages and `$FLEET_VENV/bin`: 0 files; every absolute RUNPATH under `env/deps env/aw_ws/install env/bin` points through this job's alias (25 entries) and no symlink points at another job. `hipconfig --version` 7.17.26434-0000000; `rocm-sdk path --root` = this job's venv `_rocm_sdk_devel`; `migraphx-driver verify --onnx dummy_network.onnx --gpu` passes (2.19.0.f0239c9). colcon, rclpy and the ROS probes use the debs' `/usr/bin/python3` via `env.sh` (as every round); MOAT tools and numpy/ONNX Runtime work use `$FLEET_VENV/bin/python`. `MAX_JOBS` 192 (8 colcon workers x `-j24`). Disk: 355 GB free at the start, 333 GB before cleanup.
+
+### What the review must check
+
+- The three commits `49f57b12..e8954bc2` (`git diff --stat`: 4 files): the preprocessor guard and the two dropped compat names (CUDA: the call is unchanged; the compat header is empty with CUDA); the StreamPETR `fp16_excluded_ops` list (MIGraphX-only block); the README sentence against the tables above.
+- Commit 2 is outside the requested scope (question 1); its TensorRT sentence ("TensorRT's normalization layer computes in FP32 by default also in an FP16 engine") is from the API documentation, not run here.
+- That the p9 container probe exercises the claimed case (centerpoint creates its stream in its constructor before the preprocessor constructor runs; baseline 56 lost callbacks).
+- The surface.json moves.
+
+### CUDA-side files for the nvcc check
+
+- `sensing/autoware_cuda_pointcloud_preprocessor/src/cuda_pointcloud_preprocessor/cuda_pointcloud_preprocessor_node.cpp` (the call is now inside `#if !defined(__HIP_PLATFORM_AMD__)`; the CUDA compile should be unchanged)
+- `sensing/autoware_cuda_pointcloud_preprocessor/include/autoware/cuda_pointcloud_preprocessor/cuda_runtime_compat.hpp` (HIP-only block; empty with CUDA)
+- `perception/autoware_camera_streampetr/lib/network/network.cpp` (change inside `#ifdef AUTOWARE_TENSORRT_COMMON_MIGRAPHX`; CUDA objects should be identical)
+- `perception/autoware_camera_streampetr/README.md` (documentation)
+
+### Questions for Jeff (one per item, each with a recommendation)
+
+1. **StreamPETR fp16 layer norms (commit 4b40b406, not in the request).** With autoware_cuda 18726d6 the node runs, and the shipped fp16 head was wrong (0.72 relative, every proposal over 0.03). Options: (a) keep the commit: StreamPETR adds the layer-norm operations to its existing MIGraphX `fp16_excluded_ops`, mirroring upstream's per-network FP32 choice; (b) revert it and instead keep `LayerNormalization` in fp32 for every model inside the MIGraphX `autoware_tensorrt_common` (an autoware_cuda fix round on PR #14, changing other models' fp16 programs, each needing revalidation); (c) revert it and document that the ROCm fp16 head is inaccurate. Recommended: (a), because it is the smallest change that makes the shipped default correct, it touches only the package that showed the defect, and the deferral `migraphx-fp16-layernorm-variance` carries the general fix to MIGraphX.
+2. **Deferral `migraphx-fp16-layernorm-variance`** (new, rocm-bug-report on MIGraphX): rule `defer` or `now` (draft a ROCm/AMDMIGraphX issue with the `w/fx` reproducer: the head model, frame-0 inputs and the exclusion table). Recommended: `now`, because any transformer model run through MIGraphX fp16 meets it and TensorRT users will not expect it.
+
+### Cleanup
+
+Deleted at the end: workspaces `w/ws_h`, `w/ws_base`, `w/ws_spd`, the exported trees, the StreamPETR dumps and compiled programs (`w/sp_models`, `w/fx/eng-*`), the centerpoint/pointpainting/transfusion programs, the fresh fork-check clones and the `/tmp/awf4...` alias. The job keeps `env/` (hard-linked to val6's except rewritten files) and the scripts under `w/`; the new probe is committed as `harness/node_probes/p9_container_gpu_first.py`.
+
+## Lesson for cuda-to-rocm: MIGraphX fp16 computes layer-norm variance in fp16, which TensorRT does not
+
+For `no-hip-equivalent.md` (TensorRT -> MIGraphX), next to the `quantize_fp16` operation-list item. A TensorRT engine built with the FP16 flag still computes ONNX `LayerNormalization` in FP32 (`INormalizationLayer` compute precision defaults to FP32), so a CUDA project that ships fp16 as its default and keeps only a few named layers (sigmoid, softmax) in FP32 can be correct on TensorRT and wrong on MIGraphX. MIGraphX lowers each `LayerNormalization` to `reduce_mean`, `sqdiff`, `reduce_mean`, `rsqrt`, and `quantize_fp16` converts all of them. In a transformer detection head with 40 layer norms (StreamPETR, MIGraphX 2.19), the fp16 program's class logits were off by 0.72 of their range and every proposal passed a threshold the fp32 model passes for 3 %. Keeping `reduce_mean` and `sqdiff` (the variance) in fp32 restored it to 3.5e-3 at the same speed; keeping `rsqrt`, `dot`, `topk` or the trigonometric operations did not help. When porting a model that runs in fp16, compare one fp16 run against the fp32 model on the same inputs before trusting it, and check transformer blocks' layer norms first. (autoware_universe, porter round fix 4, linux-gfx942.)

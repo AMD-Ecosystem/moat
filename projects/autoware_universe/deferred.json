@@ -226,6 +226,19 @@
           "reason": "Investigation 2026-12-10 found the real cause (late hipSetDeviceFlags), not the legacy-stream wait"
         }
       ]
+    },
+    {
+      "id": "migraphx-fp16-layernorm-variance",
+      "kind": "rocm-bug-report",
+      "component": "MIGraphX",
+      "summary": "MIGraphX 2.19.0 (f0239c9, gfx942) quantize_fp16 converts the reduce_mean/sqdiff/rsqrt that ONNX LayerNormalization lowers to, so the variance is computed in fp16; StreamPETR's head (40 LayerNormalization, opset 18) then gives all_cls_scores off by 0.72 relative and 5400 of 5400 proposals over 0.03 vs 143 in fp32. Keeping reduce_mean+sqdiff in fp32 restores it (3.5e-3, same speed). TensorRT's normalization layer computes in FP32 by default in fp16 engines (API docs; not run on NVIDIA here). The port works around it in StreamPETR (fork 4b40b406); a MIGraphX change (keep layer-norm reductions in fp32 under quantize_fp16, or accumulate them in fp32) would cover every model.",
+      "refs": [
+        "projects/autoware_universe/notes.md#porter-round-fix-4-preprocessor-device-flags-and-streampetr"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:22:58Z",
+      "decided": null
     }
   ]
 }
