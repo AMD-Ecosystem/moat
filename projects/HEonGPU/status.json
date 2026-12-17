@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-17T08:44:10Z",
+  "updated_at": "2026-12-17T15:45:21Z",
   "head_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
   "depends_on": [],
   "waivers": {
@@ -160,7 +160,7 @@
   "fix": {
     "branch": "moat-fix-41",
     "base_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/HEonGPU/pull/2",
     "opened_at": "2026-12-17T06:53:01Z"
   },
   "fix_abandoned": [
