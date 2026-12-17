@@ -199,3 +199,7 @@ wp.launch_tiled(k, dim=1, inputs=[a, v], block_dim=64, device=dev)
 wp.synchronize()
 print("RESULT", wp.__version__, mode, "n", n, "max key", hi - 1, "sorted:", bool((a.numpy() == np.sort(src)).all()), flush=True)
 ```
+
+## Ruling: Q1 (gfx1250 hold)
+
+jeff, 2026-12-17: "(a) keep the hold for now on gfx1250". The 1.18 release waits for one run on the MI450 host at the final head, in default and strict mode. If the host is still down when everything else is finished, the choice goes back to jeff with the other results. Porting, review and the other validations do not wait.
