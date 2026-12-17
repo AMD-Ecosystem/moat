@@ -8,7 +8,7 @@
   "ext_type": "python-build-nvrtc",
   "stage": "review-passed",
   "adopted_at": "2026-12-10T00:31:26Z",
-  "updated_at": "2026-12-17T15:46:44Z",
+  "updated_at": "2026-12-17T18:42:07Z",
   "head_sha": "015433477f221ca798ea0d8608a981a6c0f31249",
   "depends_on": [
     "warp-1.16"
@@ -156,5 +156,12 @@
     "at": "2026-12-16T21:29:26Z"
   },
   "reviewed_sha": "015433477f221ca798ea0d8608a981a6c0f31249",
-  "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/48"
+  "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/48",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-17T18:40:56Z",
+    "head_sha": "015433477f221ca798ea0d8608a981a6c0f31249",
+    "content_sha256": "fc26669188e689764acb0b7f5be7e6acb301d12d7b421cae2e796e6aca7efe76",
+    "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/48"
+  }
 }
