@@ -1456,3 +1456,156 @@ for leaf in (1, 4):
             print(f"leaf {leaf} {'aabb  ' if kind == 0 else 'sphere'} block {'8x4x2' if three_d else '64x1x1'}: err {err}, queries differing from Warp's own kernel: {bad} of {NQ}, hits {int(cnt.numpy().sum())} (Warp {int(ref[0].sum())})")
 print("RESULT", "ok" if ok else "WRONG")
 ```
+
+## Phase 3 check (linux-gfx950), 5daf7903
+
+2026-12-17, requested by jeff Daily: plan.md's Phase 3 needs full suites on more than one arch, and a porter on gfx1100 holds the lock. Not a porter round: orient run only to sync, no lock taken (the lock stays with linux-gfx1100), no stage or platform change, nothing pushed to the fork, fork not edited. Host: mi355 fleet host, two AMD Instinct MI355X (`gfx950:sramecc+:xnack-`, 288 GiB, `max_shared_memory_per_block` 163840), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (one-GPU runs used `0`); `amd-smi process -g 0 1` empty and both GPUs at 0 % activity before the runs. Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`, under `utils/timeit.sh warp-1.18 test`).
+
+**Verdict: one failure that is not known, so the check stops here.** The int32-key segmented sort cases new in 1.18 (`test_segmented_sort_pairs_invalid_ranges`, `..._invalid_inferred_range`, `TestApicSegmentedSort.test_capture_with_invalid_segmented_sort_range`) fail on gfx950 on both GPUs, deterministically (alone 3 of 3 each). Cause, from a standalone hipCUB probe and rocPRIM's config tables: on gfx950 rocPRIM sorts 32-bit int keys in 7-bit passes (5 passes), so the sort ends in the DoubleBuffer's alternate half, and Warp's copy of all `n` elements from `d_keys.Current()` (upstream code) brings back stale alternate-half data wherever no segment covers an element. gfx942 and gfx1100 use 8-bit passes (4 passes), so the result stays in the primary half and the same tests pass there. Everything else requested passed: tiles in release and debug mode, geometry, texture (one known load intermittent), and both full suites apart from these cases. The 64 KiB-budget tile skips all run and pass on the 160 KiB device. Nothing was changed in the fork. Details and the probe are below; the decision is jeff's.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17, ROCm 10.1.0 linked from the image): session 1's pip command with the gfx950 device package (`pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx950]==10.2.0" ruff==0.15.20 clang-format==22.1.5`); `python -m rocm_sdk version` 10.2.0; `usd-core` 26.11 and `nlopt` 2.11.0, then `numpy==1.26.4` again (session 2's note). Compiler `AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git bdc35841c97ff51400273b91d7bc05c96e19c2d9)`.
+- Fresh clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, detached at `5daf7903c2ecfa319e349e8b5621bd6adfda0ca2` (= `origin/release/1.18.0.amd0`), `git lfs pull`, LFS `pre-push` moved to `.git/hooks/pre-push.lfs-original`, `protect-fork warp-1.18`.
+- Build (`utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 32 --no-rocm-rpath` -> "Warp build succeeded", 44 warning lines (the known `nodiscard` `hipError_t` set). Banner: `Warp 1.18.0+rocm10.2.amd0`, ROCm 10.2, HIP runtime 7.17, both `"AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`, `CUDA peer access: Supported fully (all-directional)`.
+- Integrity (`git -C projects/warp-1.18/src status --porcelain --untracked-files=no`): empty after the build and at the end.
+
+### Results (library at `5daf7903`)
+`python -m warp.tests -s autodetect ...`:
+
+| run | result |
+|---|---|
+| `-p "test_tile*.py" --maxjobs 16`, both GPUs | **Ran 1482 tests in 136.2 s, OK (skipped=25)**, 0 `Warp CUDA error` lines. Skips: MathDx 24 (16 "not built with MathDx", 8 "MathDx is not enabled"), NVRTC 1. gfx942 (session 3) and gfx1100 (session 4) ran the same 1482 with 33 skips: the 8 budget skips below now pass |
+| `-p "test_tile*.py" --maxjobs 12 --warp-debug --fallback-on-crash`, one GPU | Ran 1021 in 333.2 s: 979 pass, 13 skip (MathDx 12, NVRTC 1), 29 crashed, all in `test_tile_struct.py`: the host assertion `thread_idx >= 0 && thread_idx < WP_TILE_BLOCK_DIM` from `test_tile_struct_constructor_assign_stack_cpu` (deferral `warp-cpu-blocks-debug-broadcast-assert`, upstream, CPU only), as on gfx942 and gfx1100. 0 error lines |
+| `test_tile_struct.py` in debug mode without that one case (`agent_space/probes/run_except.py debug warp.tests.tile.test_tile_struct test_tile_struct_constructor_assign_stack_cpu`, one GPU) | **Ran 28, OK** (its `gfx950` code objects carry `.debug_info`, so the mode took). Debug total: **1007 pass, 13 skip, the one upstream CPU case left out**; gfx942/gfx1100: 1003 pass, 17 skip |
+| geometry, each file alone, `-p <file> --maxjobs 16`, both GPUs | test_bvh 54, test_delaunay 48 (skipped=2, `test_flip_graph_capture_cuda_*`, conditional graph nodes), test_grouped_bvh 19, test_hash_grid 65, test_marching_cubes 36, test_mesh 23, test_mesh_query_aabb 45, test_mesh_query_point 13, test_mesh_query_ray 16, test_sparse_marching_cubes 63, test_swept_volume 48, test_volume 123, test_volume_validation 44, test_volume_write 40: **all OK**, no mesh-query skip, 0 error lines |
+| `cuda/test_texture.py`, both GPUs | Ran 221 in 140.6 s, FAILED (errors=1, skipped=9): `test_texture_sample_rejects_32bit_int_cuda_1` (route `struct`, `uint32`), its trapping subprocess hit the 120 s limit. **Alone 3 of 3 OK** (3.9, 4.1, 4.1 s): the known load intermittent (session 3). Skips: the 9 "No suitable devices" hardware texture cases, as on gfx942 |
+| `cuda/test_texture_compiler.py`, both GPUs | Ran 56, OK |
+| full default suite, `--maxjobs 16`, one GPU | Ran 9459 tests in 461.2 s, **FAILED (failures=6, skipped=149)**: the segmented sort cases below. 13 error lines (7 x 906, 3 x 719, 2 x 1, 1 x 2), the same 13 as warp-1.17's gfx950 check |
+| full default suite, `--maxjobs 16`, both GPUs | Ran 13767 tests in 700.1 s, **FAILED (failures=12, errors=1, skipped=198)**: the segmented sort cases below on `cuda_0` and `cuda_1`, plus the same `test_texture_sample_rejects_32bit_int_cuda_1` timeout (known, above). 27 error lines (14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900), the same set as session 1's gfx942 suite |
+
+Both full-suite skip lists hold only recorded reasons (conditional graph nodes and pause/resume, the 1.14 ruling; MathDx; NVRTC; "No suitable devices" texture-hardware cases; JAX too old, Matplotlib, torch, rmm; one-GPU gates in the one-GPU run; the HIP graph and mempool-access gates). No skip names a shared-memory budget. **Not done:** the two-GPU suite ran without the validators' `check_p2p()` override (`warp._src.utils.check_p2p = lambda: True`), so its 13 "Peer-to-Peer transfers not supported" cases skipped although the banner reports peer access fully supported; that override run is owed.
+
+### 64 KiB-budget tile skips that run on gfx950
+Every `skip_if_shared_memory_exceeded` case runs and passes on both GPUs in the release run and on `cuda_0` in the debug run (needs = dynamic + `4 * block_dim + 1024`; `shared_memory_fits` True for each on this device):
+
+| test | needs (bytes) | gfx942 / gfx1100 | gfx950 |
+|---|---|---|---|
+| `TestTileView.test_tile_assign_2d` (block 32) | 66688 | skip | pass |
+| `TestTileReduce.test_tile_reduce_axis_lengths_33_to_256` (block 64) | 66816 | skip | pass |
+| `TestTileReduce.test_tile_reduce_axis_lengths_33_to_256_single_warp` (block 32) | 66688 | skip | pass |
+| `TestTileSharedMemory.test_tile_shared_memory_supports_64_kib_allocation` (block 256) | 67584 | skip | pass |
+
+Also `test_tile_matmul_fragment_shapes_float64` keeps its (32, 64, 32) shape here (83328 bytes with block 96; on a 64 KiB device it is dropped by a `continue`, without a skip) and passes on both GPUs in both modes. Also passing in both modes: `test_tile_sort_radix_path_cuda_*`, `test_tile_reduce_struct_texture_field{,_single_warp}_cuda_*`.
+
+### The failure: int32 segmented sorts on gfx950
+Failing cases (all with int32 keys; every float32 subtest passes):
+- `TestUtils.test_segmented_sort_pairs_invalid_ranges_cuda_{0,1}`, subtests `key_type=int` with `(start, end)` = `(-2, -1)`, `(-2, 0)`, `(4, 5)`, `(3, 2)`: the 20-element storage comes back `[0 1 2 3 8 9 10 11 8 9 ...]` where it should be unchanged (`[0 1 ... 19]`). The sort view is storage `[4:8]`; `8 9 10 11` is its alternate half.
+- `TestUtils.test_segmented_sort_pairs_invalid_inferred_range_cuda_{0,1}`: offsets `(0, 2, 5)`, count 4: `keys[:4]` = `[1 2 0 0]`, expected `[1 2 4 3]`. The valid segment `[0, 2)` is sorted; the elements of the invalid segment come back as the alternate half's zeros.
+- `TestApicSegmentedSort.test_capture_with_invalid_segmented_sort_range_cuda_{0,1}`: keys `[0 0 0 0 0 0 0 0]`, expected `[4 3 2 1 0 0 0 0]`.
+
+Each fails alone 3 of 3 on `cuda_0` and on `cuda_1` (`python -m unittest <id>`; logs `agent_space/logs/alone_*`), so this is not load. These tests are new in 1.18, which is why warp-1.17's gfx950 check (full suite OK) did not see it. Nothing in warp-1.14 to 1.17's notes or deferrals, or in this project's, mentions it.
+
+**Probe** (`agent_space/probes/segsort/segsort_selector.hip`, below): Warp's call, `hipcub::DeviceSegmentedRadixSort::SortPairs` on `hipcub::DoubleBuffer<int>` keys and values, `n` 4, one segment, `begin_bit` 0, keys `[4 5 6 7]` with alternate half `[8 9 10 11]`; prints the selector and both halves. Built with the SDK's `hipcc -O2 --offload-arch=gfx950 -std=c++17`, run on `cuda:1` (`HIP_VISIBLE_DEVICES=1`):
+
+| segment | end_bit 32 | 8 | 16 | 24 |
+|---|---|---|---|---|
+| empty `[0, 0)` | selector **1**, alternate `[8 9 10 11]` | 0 | **1**, `[8 9 10 11]` | 0 |
+| `[0, 2)` | selector **1**, alternate `[4 5 10 11]` | 0 | **1**, `[4 5 10 11]` | 0 |
+| `[0, 4)` | selector **1**, alternate `[4 5 6 7]` | 0 | **1**, `[4 5 6 7]` | 0 |
+
+The selector is odd exactly when `ceil(end_bit / 7)` is odd (32 -> 5 passes, 16 -> 3, 24 -> 4, 8 -> 2), and the alternate half is never written outside the segments. Warp's `segmented_sort_pairs_device` (`warp/native/sort.cu`, int and float overloads) then runs `if (d_keys.Current() != keys) wp_memcpy_d2d(..., keys, d_keys.Current(), sizeof(int) * n)` (and the same for values), copying all `n` elements, so every element outside a segment takes the alternate half's stale value. That copy is upstream 1.18 code: `git diff origin/release-1.18 5daf7903 -- warp/native/sort.cu` adds only the HIP offset functor, the capture side allocation and the float bit-range path.
+
+rocPRIM 10.2's tuned configs (`include/rocprim/device/detail/config/device_segmented_radix_sort.hpp`), `radix_bits` for int keys with int values: 8 on gfx942, gfx1100, gfx1200, gfx1201 and gfx906; 7 on gfx908, gfx90a and gfx1030. gfx950 has no tuned table, and the generic target falls back to gfx908's config, so it gets 7 bits; this agrees with the probe. float keys with int values use 8 bits on gfx908 and gfx942, which is why the float subtests pass here. So the same failure is expected on gfx90a and gfx1030, and on any other arch without a tuned table (gfx1151, gfx1250); none of those was run here.
+
+Reading of rocPRIM: CUB documents that, for segmented sorts, elements outside the segments are neither read nor written, and that the DoubleBuffer selector says which half holds the sorted segments. rocPRIM's output above fits that contract. So this does not look like a ROCm defect; it looks like upstream Warp's copy-back assuming the elements outside the segments are the same in both halves, which holds only when the pass count is even. Not checked: CUB's pass count for this case on NVIDIA. No V100 run covered `test_utils.py`'s segmented cases (the V100 check at `5c5d62d4` ran the tile, texture and inline files). Impact beyond the tests: on gfx950 any int32-key `wp.utils.segmented_sort_pairs` whose segments do not cover `[0, n)` (gaps, empty or invalid segments) overwrites the uncovered elements with scratch data. Sorts whose segments cover everything are correct, because each segment is written to the half the selector names.
+
+For jeff (not acted on; the fork is unchanged): whether to fix the copy-back in shared code (copy only within segments, or seed the alternate half from the primary before the sort when `Current()` can differ), with a V100 run of the same cases first to see CUDA's parity, or to treat it as upstream behavior. It affects every AMD target whose pass count for the key width is odd.
+
+### Known intermittents seen
+- `TestTexture.test_texture_sample_rejects_32bit_int_cuda_1` (subprocess 120 s limit under load), once in the texture file run and once in the two-GPU suite; alone 3 of 3 OK. Session 3 named it.
+- Not seen: the #16355 pool-off `TestAsync` copies, `test_radix_sort_pairs_*bit_range*`, `test_array_runtime_zero_step`, `test_devices_can_access_self_cuda_1`.
+
+### Surface
+No entry moved (a check, not a porter round). This is gfx950 evidence for `device:tile-wavefront-width` and `test:tile` (C.1's gfx950 run, release and debug), and it reopens `feature:segment-offset-validation` (B.1) for gfx950, pending jeff's decision above.
+
+### Scripts
+`agent_space/probes/segsort/segsort_selector.hip` (`hipcc -O2 --offload-arch=gfx950 -std=c++17 segsort_selector.hip -o segsort_selector`, then `LD_LIBRARY_PATH=$(python -m rocm_sdk path --root)/lib ./segsort_selector`):
+```cpp
+// hipCUB DeviceSegmentedRadixSort::SortPairs with DoubleBuffer, as Warp's sort.cu calls it (begin_bit 0, end_bit 32).
+// Prints the selector after the call and both halves of the keys buffer, for an empty segment [0, 0) and a valid
+// segment [0, 2). Usage: ./segsort_selector
+#include <cstdio>
+#include <hip/hip_runtime.h>
+#include <hipcub/hipcub.hpp>
+
+#define CHECK(x) do { hipError_t e = (x); if (e != hipSuccess) { printf("%s: %s\n", #x, hipGetErrorString(e)); return 1; } } while (0)
+
+static int run(const char* label, int seg_begin, int seg_end, int end_bit)
+{
+    const int n = 4;
+    int h_keys[2 * n] = {4, 5, 6, 7, 8, 9, 10, 11};  // keys then the alternate half, as Warp's test lays them out
+    int h_vals[2 * n] = {104, 105, 106, 107, 108, 109, 110, 111};
+    int *d_keys, *d_vals, *d_begin, *d_end;
+    CHECK(hipMalloc(&d_keys, sizeof(h_keys)));
+    CHECK(hipMalloc(&d_vals, sizeof(h_vals)));
+    CHECK(hipMalloc(&d_begin, sizeof(int)));
+    CHECK(hipMalloc(&d_end, sizeof(int)));
+    CHECK(hipMemcpy(d_keys, h_keys, sizeof(h_keys), hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(d_vals, h_vals, sizeof(h_vals), hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(d_begin, &seg_begin, sizeof(int), hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(d_end, &seg_end, sizeof(int), hipMemcpyHostToDevice));
+    hipcub::DoubleBuffer<int> k(d_keys, d_keys + n), v(d_vals, d_vals + n);
+    size_t temp = 0;
+    CHECK(hipcub::DeviceSegmentedRadixSort::SortPairs(nullptr, temp, k, v, n, 1, d_begin, d_end, 0, end_bit, 0));
+    void* d_temp;
+    CHECK(hipMalloc(&d_temp, temp));
+    CHECK(hipcub::DeviceSegmentedRadixSort::SortPairs(d_temp, temp, k, v, n, 1, d_begin, d_end, 0, end_bit, 0));
+    CHECK(hipDeviceSynchronize());
+    CHECK(hipMemcpy(h_keys, d_keys, sizeof(h_keys), hipMemcpyDeviceToHost));
+    printf("%-26s end_bit %2d: keys.selector %d  buffer0 [%d %d %d %d]  buffer1 [%d %d %d %d]\n", label, end_bit,
+           k.selector, h_keys[0], h_keys[1], h_keys[2], h_keys[3], h_keys[4], h_keys[5], h_keys[6], h_keys[7]);
+    hipFree(d_temp); hipFree(d_keys); hipFree(d_vals); hipFree(d_begin); hipFree(d_end);
+    return 0;
+}
+
+int main()
+{
+    hipDeviceProp_t p;
+    hipGetDeviceProperties(&p, 0);
+    printf("device %s\n", p.gcnArchName);
+    for (int end_bit : {32, 8, 16, 24}) {
+        run("empty segment [0,0)", 0, 0, end_bit);
+        run("valid segment [0,2)", 0, 2, end_bit);
+        run("valid segment [0,4)", 0, 4, end_bit);
+    }
+    return 0;
+}
+```
+
+`agent_space/probes/run_except.py` (`python run_except.py <release|debug> <module> <method> [<method> ...]`):
+```python
+# Run one test module in the given mode, leaving out the named test methods.
+import sys
+import unittest
+
+import warp as wp
+
+mode, module, skip = sys.argv[1], sys.argv[2], set(sys.argv[3:])
+wp.config.mode = mode
+wp.init()
+suite = unittest.defaultTestLoader.loadTestsFromName(module)
+
+
+def flatten(s):
+    for t in s:
+        if isinstance(t, unittest.TestSuite):
+            yield from flatten(t)
+        else:
+            yield t
+
+
+kept = [t for t in flatten(suite) if t._testMethodName not in skip]
+print(f"left out: {len(list(flatten(suite))) - len(kept)}")
+res = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(kept))
+sys.exit(0 if res.wasSuccessful() else 1)
+```
