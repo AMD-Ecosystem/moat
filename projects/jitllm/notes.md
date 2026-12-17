@@ -2336,3 +2336,129 @@ Our changes (https://github.com/AMD-Ecosystem/jitllm/compare/0a2fee82...de04cd4a
 ## Lesson for moat-porting: a copied TornadoVM tree's setvars.sh still names the source job's JDK
 
 Reference: the fleet section, next to the per-class surefire lessons. TornadoVM's build writes `setvars.sh` with absolute `JAVA_HOME` and `TORNADOVM_HOME`; after `cp -a` of another job's toolchain, repointing the job's own scripts misses it, and an `env.sh` that sources it runs the other job's JDK in place (porter round 11 of jitllm did, until `grep -rl <old job> tc --exclude-dir=m2` found it). Repoint `setvars.sh` before the first build, then check `echo $JAVA_HOME` and the JVM path in `ps` once.
+
+## CUDA no-regression check at de04cd4a (2026-12-16, linux-gfx950, no NVIDIA GPU)
+
+Requested by Jeff Daily: show that after porter round 11 (rescope onto upstream 69bdf068, release 3.2.0, TornadoVM 8.3.0) the CUDA path still builds, its generated kernels still compile, and the port's delta does not change CUDA behavior. Fork head `de04cd4a` against unported upstream `69bdf068` (the fork's `main` mirror), on a host with the CUDA toolkit (NVRTC) but no NVIDIA GPU and no `libcuda`. Read-only on state: no lock taken, no stage change, nothing pushed to the fork. A reviewer job on linux-gfx942 held the lock for the same head meanwhile. Nothing that needs an NVIDIA GPU was run: **GPU execution is cuda-not-validated.**
+
+**Result: no CUDA regression.** On both build routes, de04cd4a gives upstream 69bdf068's outcomes plus the port's one new test, with one test renamed (1234 = 1233 + 1). The CUDA C generated at de04cd4a is byte-identical to 69bdf068's for every kernel except the three attention kernels 6ef3fcbd changes; their upstream-to-port difference is the same, line for line, as on 2026-12-04 and 2026-12-15. All 731 emitted kernels, plus the Qwen3.5 reference attention kernel from the test tree, compile with NVRTC 12.8 for sm_80, compute_80, sm_90 and compute_90 at both heads. The CUDA capability grants, the CUDA graph default, the FP16 key/value cache answers on CUDA and the CUDA `-v` label are identical at the two heads, both in the source and when the methods are called directly.
+
+### Toolchain (the 2026-12-15 check's procedure and scripts, copied and re-verified)
+
+- CUDA toolkit 12.8, NVRTC `libnvrtc.so.12.8.93`. No `libcuda` on the host.
+- JDK Temurin 21.0.13.1+2, private Maven repository and `MAVEN_USER_HOME` copied (`cp -a`) from the 2026-12-15 check's job, one repository copy per worktree. Project `./mvnw`. Job venv Python first on PATH, `ulimit -c 0`.
+- **TornadoVM v8.3.0 `8f699416`** (upstream 3.2.0 pins 8.3.0): the 2026-12-15 job's TornadoVM source copied, `git fetch origin tag v8.3.0 && git checkout v8.3.0`, `setvars.sh` repointed to this job's JDK before the build (the round 11 lesson), then `make clean && make jdk21 BACKEND=cuda` (19 s). Dist `tornadovm-8.3.0-cuda`, CUDA driver jar only (no HIP or OpenCL driver). `tornado --devices`: "CUDA Driver Provider (unavailable: CUDA driver library (libcuda) not found)", 0 devices.
+- Fork cloned fresh: `origin/moat-port` de04cd4a, `origin/main` = `upstream/main` = 69bdf068. Two worktrees per head: one for the Maven suites, one compiled with `./mvnw -B -Dtornadovm.sdk compile` (and `test-compile` for the reference kernel) for kernel emission.
+- The scripts' only changes: job path, tree tags, the `8.3.0` API jar name, and the emission worktree path. `nvrtcc2` rebuilt from its unchanged source (`gcc ... -lnvrtc`); on the three attention kernels (sm_80, compute_90) it writes the same bytes as the copied binary.
+
+### CPU-side suite and scripts, de04cd4a vs 69bdf068
+
+```
+./mvnw -B -Dtornadovm.sdk clean install      # SDK route, TORNADOVM_HOME = the BACKEND=cuda 8.3.0 dist
+./mvnw -B clean install                      # default route, TORNADOVM_HOME unset (TornadoVM 8.3.0-jdk21 from Maven Central)
+python3 -m unittest discover -s scripts/tests
+```
+
+| | SDK route run / fail / err / skip | default route | scripts |
+|---|---|---|---|
+| upstream `69bdf068` | 1233 / 0 / 0 / 7, BUILD SUCCESS | 1233 / 0 / 0 / 7, BUILD SUCCESS | 177 OK (15 skipped) |
+| port `de04cd4a` | **1234 / 0 / 0 / 7**, BUILD SUCCESS | 1234 / 0 / 0 / 7, BUILD SUCCESS | 177 OK (15 skipped) |
+
+- At each head the two routes give identical per-test outcome lists (sorted surefire reports). Between the heads the only differences are `TornadoDevicesTest#onlyRdna4GetsTheHipDefaultGrants` renamed to `#onlyRdna4AndCdna3GetTheHipDefaultGrants` (pass at both) and the new `StartupSummaryTest#namesHipBlasOnHip` (pass). No upstream test is missing or changed outcome. Counts equal round 11's (1233 / 1234).
+- The 7 skips are fixture-gated and the same at both heads (ModelDescription x3, PrepackedProjectionFootprint, Qwen35WeightFootprint x2, ModelLoaderProviderBackendTest); round 11 had 1 with every fixture linked, and this host has no fixtures. The scripts suite skips 15 here (gfx942: 14), as on earlier checks.
+- CUDA-default gates, both routes, both heads: `TornadoDevicesTest` all pass (including the CUDA compute-capability cases), `CudaGraphDefaultTest` 5/5 (`onByDefaultOnCuda`, `offWhenDeclined`, `neverOnWithoutCuda`, `onByDefaultOnRdna4`, `optInOnOtherAmdGpus`), `Fp16KeyValueSupportTest` all pass.
+
+### Accel profile (every device test stops at the CUDA driver)
+
+`./mvnw -B verify -Paccel-tests [-Dtornadovm.sdk]`, after `./mvnw -B clean install -Dtornadovm.sdk -DskipTests` for the SDK route:
+
+| | SDK route | default route |
+|---|---|---|
+| `69bdf068` | BUILD FAILURE, Tests run: 0, `NoClassDefFoundError: uk/ac/manchester/tornado/api/WorkerGrid` (upstream lacks 907d063a, as round 11 reproduced) | 278 classes, 910 / 17 F / 213 E / 657 S |
+| `de04cd4a` | **278 classes, 910 / 17 F / 213 E / 657 S**, 1 min 57 s | 278 classes, 910 / 17 / 213 / 657 |
+
+- The three runs that reach the tests give identical per-test outcome lists.
+- Causes, the same at both heads: 189 errors and all 17 failures carry `TornadoBackendNotFound: CUDA Driver Provider is not available on this host: [ERROR] CUDA driver library (libcuda) not found`. With TornadoVM 8.3.0 most surface as `TornadoBailoutRuntimeException: Recover option disabled` with that cause, not as 8.2.0's `ExceptionInInitializerError` in `CUDADriver.<clinit>`. The 17 failures are KQuantKernelAccelTest (9), Lfm2KernelAccelTest (7) and Lfm2BatchKernelAccelTest (1): tests that catch the bailout and fail an assertion on it. The other 24 errors are upstream's GLM-5-next loader (Glm5NextDecodeParity 22, LayerWeightBytes 2): `IllegalArgumentException: Invalid number of elements (-1)` from `FloatArray.fromSegmentShallow` in `Glm5NextModelLoader.layerWeights`. These are the same at 69bdf068 and outside the port's delta; round 11 recorded the class as "written for the CUDA backend" on HIP.
+
+### Generated CUDA C of every kernel, de04cd4a vs 69bdf068
+
+Method as on 2026-12-15: `tc emit --target cuda --cc {80,90}` for every `public static void` method of every class in `backend/tornado/kernels` (825 per tree), and `retry_args.py` for the 210 that refuse without a shared-array length (TC-E1004). The argument lists are identical for the two trees. **731 emit at each head**. The 94 that do not are the same set at both heads and the same set as 2026-12-15: 90 Metal simdgroup kernels (TC-E4001), `PackedTilePacker.pack` (TC-E1003), and 3 overloaded `TransformerComputeKernelsLayered` methods (TC-E1004, no unique signature for the retry).
+
+Comparison at cc 80 and at cc 90 (same result for both):
+- **724 byte-identical, 4 differing only in `// File.java:N` comments** (Gemma4AttentionKernels.attentionDecodeGroupFP16, Qwen35BatchKernels.{alphaBetaQ8_0, applyOutputGateBatch, fusedQKRmsNormBatch}: lines shifted by the edits in those two files), **3 different**: exactly the kernels 6ef3fcbd changes, `Qwen35BatchKernels.attentionBatchFP16PagedTensorCoreT` and `...T32`, `Gemma4AttentionKernels.attentionPrefillTensorCoreFP16`. `TransformerComputeKernels` is now byte-identical to upstream's (the logits-norm guard was dropped in f00d275f), and so is every other kernel.
+- Against the 2026-12-15 emits (TornadoVM 8.2.0, upstream 21345d82), about 330 kernels differ at either head, because of the new TornadoVM's code generator and upstream's 221 commits. So the two checks are compared through the upstream-to-port diff. After `norm.py`, that diff for each of the three kernels at cc 80 and at cc 90 is **identical, line for line, to the 2026-12-15 one** (`diff` of the two diffs is empty), and the cc 80 and cc 90 diffs are identical to each other.
+
+**The attention kernels' diff (normalized; T32 is the same with 32 for 16):**
+
+```
+attentionBatchFP16PagedTensorCoreT (T32: 16 -> 32)
+<     V = (int) ((unsigned int) startPos + (unsigned int) rowBase);
+<     maxPos = (int) ((unsigned int) (int) ((unsigned int) V + (unsigned int) 16) - (unsigned int) 1);
+---
+>     lastRow = (int) ((unsigned int) (int) ((unsigned int) rowBase + (unsigned int) 16) - (unsigned int) 1);
+>     if (lastRow < *((int *) (batchInfo_data + 4LL))) {
+>       lastRow_1 = lastRow;
+>     } else {
+>       lastRow_1 = (int) ((unsigned int) *((int *) (batchInfo_data + 4LL)) - (unsigned int) 1);
+>     }
+>     maxPos = (int) ((unsigned int) startPos + (unsigned int) lastRow_1);
+(and the `startPos + rowBase` temporary moves to its other use, statPos)
+
+attentionPrefillTensorCoreFP16
+<     lastKey = (int) ((unsigned int) (int) ((unsigned int) V + (unsigned int) 32) - (unsigned int) 1);
+---
+>     lastRow = (int) ((unsigned int) (int) ((unsigned int) rowBase + (unsigned int) 32) - (unsigned int) 1);
+>     if (lastRow < count) {
+>       lastRow_1 = lastRow;
+>     } else {
+>       lastRow_1 = (int) ((unsigned int) count - (unsigned int) 1);
+>     }
+>     lastKey = (int) ((unsigned int) startPos + (unsigned int) lastRow_1);
+```
+
+PTX (compute_90) instruction counts, upstream -> port, the same as on 2026-12-04:
+
+| kernel | mma.sync | ldmatrix | cp.async | st.global | ld.global | setp | bar.sync |
+|---|---|---|---|---|---|---|---|
+| attentionBatchFP16PagedTensorCoreT | 32 -> 32 | 50 -> 50 | 32 -> 32 | 48 -> 48 | 38 -> 39 | 78 -> 79 | 12 -> 12 |
+| attentionBatchFP16PagedTensorCoreT32 | 32 -> 32 | 50 -> 50 | 20 -> 20 | 48 -> 48 | 30 -> 31 | 74 -> 75 | 12 -> 12 |
+| attentionPrefillTensorCoreFP16 | 48 -> 48 | 52 -> 52 | 44 -> 44 | 50 -> 50 | 27 -> 27 | 88 -> 89 | 12 -> 12 |
+
+**Why it is correct on CUDA too.** In the emitted CUDA C, the new bound sits inside `if (rowBase < batchInfo[1])` (Gemma 4: `if (rowBase < count)`), at both heads. A tile with no active row, and a `count == 0` launch, never reach it. Inside, `count - 1 >= rowBase`, so `lastRow_1 >= rowBase` and the bound is at least `startPos + rowBase`, never negative. Inside the guard there are three cases:
+- **Full tile** (`rowBase + 16 <= count`): the branch keeps the old value, so the code computes exactly what upstream computes.
+- **Partial tile**: every active row `q` has position `startPos + rowBase + q <= startPos + count - 1`, the new bound. So every key an active row may attend is still staged, and the masking, statistics, MMA and stores are token-identical. What changes is only that keys past the last active row's position are no longer staged from cache rows the chunk never wrote. Staging clamps them to the last valid key's row, which is masked.
+- **Effect on results.** Those masked slots enter the P x V MMA with probability 0. When the unwritten rows hold finite values the output bits are unchanged. When they hold an FP16 Inf or NaN, upstream's kernel gets 0 x NaN = NaN and the port's does not.
+
+CUDA device memory is not initialized either, so the port's kernel is the same on CUDA except where upstream's can produce that NaN. The bound depends only on `rowBase`, `startPos` and the active count, all uniform across the thread block, so every thread reaches the same `__syncthreads()` (bar.sync count unchanged). The detailed source reading (three-pass softmax, `min(rowPos, lastKey)` statistics, padding rows) is in Review 2026-12-04's 6ef3fcbd entry and still matches the code.
+
+**The Qwen3.5 reference kernel** (test tree, `Qwen35ReferenceKernels.attentionBatchFP16PagedTensorCore`): emitted from `target/test-classes` after `./mvnw -B -Dtornadovm.sdk test-compile`; it emits at both heads and compiles for all four targets with an empty NVRTC log. Its normalized diff is the same `lastRow` clamp as the T kernel's, nothing else.
+
+NVRTC with `nvrtcc2` (CUBIN for `sm_XX`, PTX for `compute_XX`; program name `tornado_kernel.cu`):
+
+```
+nvrtcc2 <kernel>.cu <out> --gpu-architecture={sm_80,compute_80,sm_90,compute_90} --include-path=/usr/local/cuda-12.8/include
+```
+
+- cc 80 emits go to the `_80` targets, cc 90 emits to the `_90` targets: **731 / 731 NVRTC_SUCCESS for each of the four targets at each head (5848 compiles)**. PTX is `.version 8.7`.
+- **New since 2026-12-15:** 10 kernels log `warning #177-D: function "..." was declared but never referenced` for an unused helper in TornadoVM 8.3.0's preamble (`make_half4`, `tc_frag_load_bn_g`, `tc_frag_set`, `tc_frag_store_g`). The kernels are Fp16WideGemvKernels x3, FragmentExpertKernels.{groupedMXFP4, groupedQ8}, FragmentGemmKernels.{gemm, gemmQ8, gemmStrided}, and TransformerPagedKvKernels.processHeadsFlashAttentionSplitKVFP16PagedQuadHead64[Scaled]. The set of kernels and the warnings are the same at both heads, and none is a kernel the port changes. Every other log is empty.
+- **NVRTC 12.8 is not deterministic on one kernel.** At both heads, every byte-identical source compiles to byte-identical CUBIN and PTX, except `FragmentGemmKernels.gemmQ8` (an upstream kernel; its source is identical at the two heads). Here sm_80, compute_80 and compute_90 differed between the heads. 24 concurrent compiles of the same file to compute_80 gave two different PTX outputs (22 and 2; register count `%rs<333>` and `%rs<329>`, parameter loads reordered), and sequential compiles always gave the majority one. This is NVRTC behavior, not a port difference.
+
+### CUDA defaults, de04cd4a vs 69bdf068
+
+Source: `git diff 69bdf068 de04cd4a -- src/main` touches CudaGraphDefault and Fp16KeyValueSupport only in comments, StartupSummary's label, and the HIP branch of `TornadoDevices` (`hipArchitecture`, `HIP_CDNA3`, `hipDefaultsApply`, `targetHipDefaultsApply`):
+- **Capability grants:** `capabilitiesOf`'s CUDA branch (by compute capability), the name-based `SINGLE_PASS_RMS`, `SPLIT_KV_ATTENTION` and `PACKED_HALF2_MATH` lines are untouched; the changed call is inside `if (type.name().equals("HIP"))`.
+- **Graph replay:** `CudaGraphDefault.enabled()` takes `enabledOnHip(...)` only when the target backend is HIP; CUDA still goes through the unchanged `enabled(property, true)`.
+- **Cache type:** `Fp16KeyValueSupport.unsupported` still admits CUDA by `BackendId.CUDA.equals(c.backend())` and OpenCL on an NVIDIA-class device; only the HIP disjunct calls `targetHipDefaultsApply()`. That reads -1 on any non-HIP backend, and `hipDefaultsApply(-1)` is false, as upstream's `MAJOR == 12` was.
+- **The `-v` label:** `nativeLibrariesLabel` rewrites `cuBLAS` only when the backend string is exactly `"HIP"`.
+
+Executed: a probe (three small classes in the matching packages, compiled with `javac` against each head's `target/classes` and the TornadoVM 8.3.0 API jar, run on this host) prints:
+- `capabilitiesOf` for CUDA and OpenCL, 4 platform names (`NVIDIA CUDA`, `nvidia`, `CUDA`, `other`) and 13 device strings (null, empty, `CUDA 5.2` to `CUDA 12.0`, `HIP 9.4`, `HIP 12.0`);
+- `targetHipDefaultsApply()` on this host;
+- `CudaGraphDefault.enabled(property, cuda)` for 4 property values, and `enabled()` on this host;
+- `Fp16KeyValueSupport.unsupported` for CUDA and OpenCL, 21 architecture names, every `DataType` and `ExecutionMode`, and all 8 scheduler / tensor-core / NVIDIA-device combinations (13,113 lines).
+
+The outputs at de04cd4a and 69bdf068 are **byte-identical** (`cmp`). For example, CUDA 9.0 on `NVIDIA CUDA` gets `[int8-tensor-core-mma, packed-half2-math, packed-integer-dot, shuffle-reduced-fp16-gemv, single-pass-rms, split-kv-attention, tensor-core-mma]`, `targetHipDefaultsApply()` is false, and graphs default on for CUDA (`enabled(null, true)` true, `enabled("false", true)` false). At de04cd4a, `nativeLibrariesLabel` returns its input unchanged for `CUDA`, `OPENCL`, `PTX` and `CPU` with each of `cuBLAS`, `cuBLAS, cuDNN`, `cuDNN`, `none` and `CLBlast`, and maps `cuBLAS` to `hipBLAS` only for `HIP`.
+
+### Not run (needs an NVIDIA GPU)
+
+Everything that loads `libcuda`: the accel classes on a real device through either route (including the three attention kernels in a Qwen3.5 / Gemma 4 FP16-cache batched prefill at a partial last chunk), the end-to-end runs, and round 11's item 4: `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity` at upstream 69bdf068 and at ff26492e (question 2). cuda-not-validated.
