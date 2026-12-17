@@ -123,3 +123,5 @@
 {"kind":"phase","ts":"2026-12-17T04:17:28Z","phase":"test","seconds":28.351,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261216-214618-review4-autoware-universe-prompt/w/spd/run_dump.sh d_fp16 /var/lib/jenkins/fleet/jobs/mi300c-20261216-214618-review4-autoware-universe-prompt/w/spd/sp_params_fp16_003.yaml 20 /var/lib/jenkins/fleet/jobs/mi300c-20261216-214618-review4-autoware-universe-prompt/w/ws_spd"}
 {"kind":"phase","ts":"2026-12-17T04:19:59Z","phase":"test","seconds":46.222,"exit":0,"cmd":"bash ../w/test_s1.sh"}
 {"kind":"session","ts":"2026-12-17T04:21:23Z","epoch":1797481283.643144,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-17T04:58:51Z","epoch":1797483531.214247,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-17T05:01:25Z","epoch":1797483685.305083,"event":"end","platform":"linux-gfx942"}

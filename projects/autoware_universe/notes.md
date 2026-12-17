@@ -2285,3 +2285,25 @@ Requested by Jeff Daily: fix the fourth review's one finding (StreamPETR `README
 - Checks: `python3 utils/jargon.py --port autoware_universe`: clean. `utils/prose.py` on the commit message and on README line 9: clean. The whole README still reports hard wraps (lines 23, 100-102) and em-dashes (lines 85, 101, 102, 111); all are upstream's own text, identical at e8954bc2, and not touched.
 - Not acted on, as asked: the review's two squash-list items (7a6c7192 Test Plan, 4b40b406 body) and its two questions for Jeff. The code comment at `network.cpp:144-145` ("with the layer norms (reduce_mean, sqdiff, rsqrt)") was not changed.
 - Environment: the dispatcher set no `FLEET_VENV`; a private venv was made in the job directory (`python -m venv --without-pip`, MOAT's `jsonschema`/`pyflakes` from the job's `pylib` on `PYTHONPATH`) and put first on PATH, so nothing in the image's Python ran the tools. The first push attempt, inside a compound command, was refused by the fleet guard (it could not resolve the remote); the plain `git -C <path> push origin moat-port` form passed.
+
+## Review 2026-12-17, fifth round (reviewer, linux-gfx942 fleet job mi300c-20261216-225810-review5-autoware-universe-prompt; delta `e8954bc2...6dadb250`, 1 commit, docs only)
+
+Requested by Jeff Daily. pr-review skill on `git diff e8954bc2...6dadb250` (`perception/autoware_camera_streampetr/README.md`, 1 line), fact-checked inline. Blobless clone of the fork at `moat-port` 6dadb250; nothing pushed to the fork. No GPU run (docs only, `classify`: doc-only, inert). The fourth review's conclusions on e8954bc2 stand. **Verdict: review passed.** No finding in docs, code or a non-squashable message.
+
+### Checks requested by Jeff (results, not findings)
+
+- **README line 9 states what the code does.** `network.cpp:146` excludes `{"sigmoid", "softmax", "reduce_mean", "sqdiff", "rsqrt"}` from fp16 quantization on MIGraphX. The head ONNX (`simplify_pts_head_memory.onnx`, read with `onnx` 1.21: 40 LayerNormalization, 8 Sigmoid, 12 Softmax, 0 ReduceMean, 0 Sqrt, 0 Pow, 0 Reciprocal) has no other source of `reduce_mean`, `sqdiff` or `rsqrt`, so all three come from the layer norms' lowering (`reduce_mean`, `sub`, `sqdiff`, `reduce_mean`, `add`, `rsqrt`, `mul`, then scale `mul` and bias `add`, per the fourth review). "the mean, variance and reciprocal square root of its layer normalizations, in FP32; the rest of each layer normalization runs in FP16" is exact: the first `reduce_mean` is the mean, `sqdiff` plus the second `reduce_mean` the variance, and centering `sub`, epsilon `add`, normalizing `mul` and the affine run in fp16.
+- **README line 9 states what was measured.** "in FP32 the same detections with centers within 2e-4 m" is met by both runs (porter 8.0e-5 m, fourth review 1.07e-4 m); "97% ... within 0.1 m" is the porter's 2368/2448 (96.7%), and the review rerun gave 99%. Style: one unwrapped paragraph like the rest of the section, FP16/FP32 capitalization as before, ASCII only; `utils/prose.py` on the line: clean.
+- **Commit message 6dadb250** claims only a README change and its two reasons, both true; the Test Plan's `grep` finds `network.cpp:146`; the build and launch lines are the e8954bc2 Test Plan's (the launch file exists). Title 67 characters, `[ROCm]`, prose AI disclosure, no trailer. `utils/prose.py`: clean. `utils/jargon.py --port autoware_universe`: clean.
+- **Code comment `network.cpp:144-145`** ("it keeps these operations in FP32 instead, with the layer norms (reduce_mean, sqdiff, rsqrt), whose FP16 variance spoils the head"): accurate. The parenthetical names exactly the three layer-norm operations kept, and the ONNX shows they come only from the layer norms; "whose FP16 variance spoils the head" matches the measurement (`reduce_mean` alone leaves 0.715, adding `sqdiff` restores 3.5e-3). Terse, not wrong: no finding.
+- **surface.json** states the README's scope (which layer-norm steps stay fp32, which run fp16) and both runs' center deltas with the 2e-4 m bound.
+
+### Records corrected in place by this review
+
+- `feature:streampetr-fp32-sigmoid-softmax` evidence: "8.8 ms vs 8.7 ms" (the direction the fourth review could not reproduce) now reads "head run time unchanged at about 8.7 ms"; the TensorRT FP32 layer-norm default is scoped to TensorRT 10, as the fourth review established.
+
+### Squash list addition (already-pushed message; only the PR-preparation squash can fix it; not blocking)
+
+- `6dadb250` body: "The head excludes only reduce_mean, sqdiff and rsqrt from FP16 quantization" omits sigmoid and softmax, which it also excludes. The squash should say "Of the layer normalization's operations, the head excludes only reduce_mean, sqdiff and rsqrt ...".
+
+Environment: no `FLEET_VENV`; a private venv in the job directory first on PATH ran the MOAT tools (MOAT's `jsonschema`/`pyflakes` from the job's `pylib`); the ONNX op count used `python -I` read-only on the fourth review job's hard-linked model file.
