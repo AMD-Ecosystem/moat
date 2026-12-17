@@ -6,18 +6,14 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "java-tornadovm",
-  "stage": "reviewing",
+  "stage": "changes-requested",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-17T04:25:13Z",
+  "updated_at": "2026-12-17T04:44:11Z",
   "head_sha": "de04cd4a4c7066f8c318b92ad286ec8fb6036277",
   "depends_on": [
     "TornadoVM"
   ],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-17T04:25:13Z",
-    "holder": "f6e14d12dfc5"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -50,7 +46,7 @@
       "failed_sha": null,
       "started_at": "2026-11-30T22:02:08Z",
       "completed_at": null,
-      "updated_at": "2026-12-17T04:25:13Z",
+      "updated_at": "2026-12-17T04:44:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -92,8 +88,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-16T16:27:02Z",
-    "at": "2026-12-16T23:35:46Z"
+    "since": "2026-12-17T04:25:13Z",
+    "at": "2026-12-17T04:44:11Z"
   },
   "reviewed_sha": "5cde4a9300b6ed6196783142aaf4da85829b5578"
 }
