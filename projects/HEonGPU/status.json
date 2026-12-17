@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-17T15:45:21Z",
+  "updated_at": "2026-12-17T20:06:18Z",
   "head_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
   "depends_on": [],
   "waivers": {
@@ -147,10 +147,10 @@
   },
   "pr_approval": {
     "approved_by": "jeffdaily",
-    "at": "2026-11-17T17:48:09Z",
-    "head_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
-    "content_sha256": "ae9ce471ca3881ae6a6223c13b4f54ec87784a5009c0416d178fdfd295163b91",
-    "review_pr": "https://github.com/AMD-Ecosystem/HEonGPU/pull/1"
+    "at": "2026-12-17T20:05:05Z",
+    "head_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
+    "content_sha256": "adb863312f49e092e8ef23fd2e645b0defdfa73af6fd7c0f9435a00bb51f6f3c",
+    "review_pr": "https://github.com/AMD-Ecosystem/HEonGPU/pull/2"
   },
   "pr_url": "https://github.com/enCRYPTON-labs/HEonGPU/pull/41",
   "pr_number": 41,
