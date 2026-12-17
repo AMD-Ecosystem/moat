@@ -112,3 +112,4 @@
 {"kind":"phase","ts":"2026-12-16T23:07:36Z","phase":"compile","seconds":386.582,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261216-165237-fix4-autoware-universe-prompt/env/scripts/build_ws.sh /var/lib/jenkins/fleet/jobs/mi300c-20261216-165237-fix4-autoware-universe-prompt/w/trees/new /var/lib/jenkins/fleet/jobs/mi300c-20261216-165237-fix4-autoware-universe-prompt/w/ws_h"}
 {"kind":"phase","ts":"2026-12-17T00:05:48Z","phase":"test","seconds":47.511,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261216-165237-fix4-autoware-universe-prompt/w/test_s1.sh"}
 {"kind":"phase","ts":"2026-12-17T00:09:40Z","phase":"test","seconds":226.23,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261216-165237-fix4-autoware-universe-prompt/w/test_s2.sh"}
+{"kind":"session","ts":"2026-12-17T00:24:47Z","epoch":1797467087.439494,"event":"end","platform":"linux-gfx942"}
