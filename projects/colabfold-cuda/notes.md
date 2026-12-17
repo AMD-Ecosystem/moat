@@ -93,11 +93,17 @@ Sibling repo colabfold-metal (Apple) shares the `cpp` featurisers.
   maintainer about carrying HIP in-tree matters more than usual. Upstream PR versus an AMD-org release
   is a delivery ruling for a person.
 
-### Scope (not decided)
+### Scope (ruled by jeff, 2026-12-16)
 
-jeff has not ruled scope. Suggested order for that ruling: cf-af2 + cf-af3 inference first,
-then ef2, bioemu2, rfd4p, msap, mfold, plm, omm, and `grad` (training) last.
-Per AGENTS.md a partial port needs his explicit answer before the porter starts.
+First round: cf-af2 and cf-af3 inference. Order inside the round: the `--exact` and `--no-fp8` paths
+correct on every gate platform first, then the FP8 fast paths (per-arch format: FNUZ on gfx942, OCP on
+gfx950/gfx12, none on gfx11/gfx1151). Hopper/Blackwell-only kernels (wgmma, tcgen05, TMA) may stay
+CUDA-only where a generic path exists.
+
+Deferred to later rounds on the same branch, each registered in `deferred.json` and ruled `defer` by
+jeff: ef2, bioemu2, rfd4p, msap, mfold, plm, omm, grad (training). jeff asked that momentum carry on
+past round one: when round one is validated, start the next deferred model rather than parking the
+project. Suggested order: ef2, bioemu2, rfd4p, msap, mfold, plm, omm, grad.
 
 ### Recommendation
 

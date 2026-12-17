@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "colabfold-cuda-ef2",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port ESMFold2 (ef2/, cf-ef2) to HIP: inline PTX/mma and TMA kernels, includes colabfold-cpp rigid.cuh",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:24Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:25Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    },
+    {
+      "id": "colabfold-cuda-bioemu2",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port BioEmu2 (bioemu2/) to HIP; includes colabfold-cpp rigid.cuh",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:25Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:26Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    },
+    {
+      "id": "colabfold-cuda-rfd4p",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port RFD4-Proteina (rfd4p/) to HIP, including colabfold-cpp rfd4p/src/generate.cuh kernels",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:27Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:28Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    },
+    {
+      "id": "colabfold-cuda-msap",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port MSA Pairformer (msap/, cf-msap) to HIP",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:29Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:30Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    },
+    {
+      "id": "colabfold-cuda-mfold",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port mfold (mfold/) to HIP",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:31Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:32Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    },
+    {
+      "id": "colabfold-cuda-plm",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port the protein language model port (plm/) to HIP",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:33Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:34Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    },
+    {
+      "id": "colabfold-cuda-omm",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port omm relax tools and the OpenMM CUDA-platform plugin (omm/) to HIP, targeting OpenMM's HIP platform",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:35Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:36Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    },
+    {
+      "id": "colabfold-cuda-grad",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Port training (grad/, train-of3 and the backward passes) to HIP: heavy inline PTX/mma, includes rigid.cuh",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T00:16:37Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T00:16:38Z",
+        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+      }
+    }
+  ]
+}
