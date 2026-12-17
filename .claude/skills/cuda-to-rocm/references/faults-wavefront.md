@@ -240,7 +240,8 @@ subgroup whatever the physical width. That includes the tile's `ballot()`: HIP's
 `thread_block_tile<N>::ballot` returns `unsigned long long`, but compacts the tile's lanes
 to bits `0..N-1` (`internal::helper::adjust_mask`), so storing it in a 32-bit integer and
 indexing it with `__ffs`/`__popc`/`__fns` is correct on wave64. Only a RAW `__ballot`
-truncated to 32 bits (the next entry) is the fault. (faster-gaussian-splatting)
+truncated to 32 bits ("Sweep for THREE patterns" and the compat `__ballot_sync` entry,
+both above) is the fault. (faster-gaussian-splatting)
 
 **A compat layer for CUDA's `*_sync` warp functions must pin every member to 32 lanes, and
 ROCm's native `*_sync` functions are not that layer.** A CUDA warp is always 32 lanes, so

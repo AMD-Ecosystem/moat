@@ -1,0 +1,269 @@
+{
+  "schema_version": 3,
+  "name": "gpu4pyscf",
+  "upstream_url": "https://github.com/pyscf/gpu4pyscf",
+  "fork_url": "https://github.com/AMD-Ecosystem/gpu4pyscf",
+  "fork_default_branch": "master",
+  "priority": 4.871,
+  "ext_type": "cmake-cupy-plugin",
+  "adopted_at": "2026-05-30T00:46:51Z",
+  "updated_at": "2026-12-10T23:28:17Z",
+  "head_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+  "waivers": {
+    "windows": {
+      "reason": "The obstacle is the operating system, not the GPU: there is no CuPy-ROCm on Windows. gpu4pyscf's entire Python layer is CuPy-based (cupy.ndarray throughout, plus cupy_backends.cuda.libs.* for cuBLAS/cuSOLVER), and cupy-rocm ships manylinux2014 wheels only, with no Windows distribution and no Windows build path. With no CuPy-ROCm there is no importable GPU array type, so no GPU test path exists to exercise on Windows at all -- this is not a build failure that could be fixed in the port. Confirmed on windows-gfx1101 and windows-gfx1201. The HIP work itself is validated at head on linux-gfx90a (wave64) and linux-gfx1100 (wave32); windows is the only gate not satisfied at head.",
+      "suggested_at": "2026-08-20T07:51:02Z",
+      "approved_by": "jeffdaily",
+      "at": "2026-08-20T20:14:18Z"
+    }
+  },
+  "license_spdx": "Apache-2.0",
+  "upstream_repo_id": 410435607,
+  "stage": "review-passed",
+  "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "failed_sha": null,
+      "started_at": "2026-10-29T23:07:20Z",
+      "completed_at": "2026-12-09T05:16:44Z",
+      "updated_at": "2026-12-09T05:16:44Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer",
+      "state": "completed",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9",
+        "7cbd3d2fa9df649641a1277ea0478a9a6a30784e",
+        "06477124c88075009ae5741ce7cbe4173062f1e7",
+        "7d8778219124daf2eebc7e3752f086983d168c0e"
+      ]
+    },
+    "windows-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); same host as gfx1101, same blocker",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-05T21:10:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "windows-gfx1101": {
+      "blocked": true,
+      "blocked_reason": "cupy-rocm has no Windows distribution (manylinux2014-only wheels); gpu4pyscf Python layer is entirely CuPy-ROCm-based (cupy.ndarray, cupy_backends.cuda.libs.*); no CuPy-ROCm on Windows means no GPU test path is exercisable on this host",
+      "validated_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-06-05T21:10:19Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "failed_sha": "06477124c88075009ae5741ce7cbe4173062f1e7",
+      "started_at": "2026-11-01T01:47:21Z",
+      "completed_at": "2026-12-09T03:31:50Z",
+      "updated_at": "2026-12-09T03:31:50Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9",
+        "7d8778219124daf2eebc7e3752f086983d168c0e"
+      ]
+    },
+    "linux-gfx90a": {
+      "state": "completed",
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "started_at": "2026-06-02T06:21:22Z",
+      "completed_at": "2026-12-09T06:33:31Z",
+      "updated_at": "2026-12-09T06:33:31Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 1,
+        "first_session_at": "2026-06-02T06:21:22Z",
+        "last_session_at": "2026-06-02T08:00:00Z"
+      },
+      "last_agent": "validator",
+      "failed_sha": "066e91eee794766343ea54be6560dcf430415502",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9"
+      ]
+    },
+    "linux-gfx1100": {
+      "state": "completed",
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+      "started_at": "2026-06-02T07:24:00Z",
+      "completed_at": "2026-12-09T06:55:42Z",
+      "updated_at": "2026-12-09T06:55:42Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 124,
+          "test": 207,
+          "misc": 0
+        },
+        "session_count": 1,
+        "first_session_at": "2026-06-02T07:24:00Z",
+        "last_session_at": "2026-06-02T07:55:00Z"
+      },
+      "last_agent": "validator",
+      "failed_sha": "e1ad6bc6d25e983b2dea21fe98af33ab4cfc3681",
+      "validated_prior": [
+        "5a87452f319573c586fdd9776d280a0a2e980dd9"
+      ]
+    },
+    "windows-gfx1151": {
+      "blocked": true,
+      "blocked_reason": "Needs CuPy-ROCm on Windows, which does not exist (no Windows cupy-rocm wheel; upstream CuPy has no Windows ROCm build). jeff 2026-11-04: port CuPy-ROCm to Windows as its own MOAT project (cupy); this platform waits on it.",
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-11-04T19:48:18Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    }
+  },
+  "porting_released": {
+    "arch": "linux-gfx1201",
+    "since": "2026-12-09T00:38:01Z",
+    "at": "2026-12-09T00:38:56Z"
+  },
+  "reviewed_sha": "ae9c41058aae103eff71830f4801ded625d60c9c",
+  "pr_split": {
+    "prs": [
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1009",
+        "number": 1009,
+        "merged_at": "2026-11-02T16:28:58Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1059",
+        "number": 1059,
+        "merged_at": "2026-11-22T18:47:31Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1061",
+        "number": 1061,
+        "merged_at": "2026-11-23T18:23:57Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1058",
+        "number": 1058,
+        "merged_at": "2026-11-24T16:53:30Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1056",
+        "number": 1056,
+        "merged_at": "2026-11-24T16:57:51Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1057",
+        "number": 1057,
+        "merged_at": "2026-11-24T17:42:27Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1060",
+        "number": 1060,
+        "merged_at": "2026-11-24T17:44:38Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1069",
+        "number": 1069,
+        "merged_at": "2026-11-25T16:21:49Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1055",
+        "number": 1055,
+        "merged_at": "2026-12-07T22:43:42Z"
+      },
+      {
+        "url": "https://github.com/pyscf/gpu4pyscf/pull/1075",
+        "number": 1075,
+        "merged_at": "2026-12-08T22:44:55Z"
+      }
+    ],
+    "by": "jeffdaily",
+    "at": "2026-12-10T23:28:17Z",
+    "note": "split delivery tracked in pyscf/gpu4pyscf#1054; moat-port ae9c4105 has upstream master fd7d7331's tree"
+  },
+  "pr_url": "https://github.com/pyscf/gpu4pyscf/pull/1075",
+  "pr_number": 1075,
+  "pr_state": "merged",
+  "pr_merged_at": "2026-12-08T22:44:55Z",
+  "published_sha": "ae9c41058aae103eff71830f4801ded625d60c9c"
+}

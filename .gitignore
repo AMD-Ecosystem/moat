@@ -83,7 +83,7 @@ data/blindspot_candidates.json
 # owners will not see it. They stay on disk and in the private history.
 findings/
 
-# skillscope run reports (routing/behavioral JSON), written under the repo it grades.
+# skillgauge run reports (routing/behavioral JSON), written under the repo it grades.
 .skillscope/
 .skillgauge/
 

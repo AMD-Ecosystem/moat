@@ -33,7 +33,8 @@ LIST_MARKERS = ("- ", "* ", "+ ", "> ", "| ")
 def _is_new_block(line):
     """A line that legitimately starts its own rendered block."""
     t = line.lstrip()
-    if not t:
+    # An empty blockquote line (a bare ">") separates paragraphs inside a quote.
+    if not t or t.rstrip() == ">":
         return True
     if t.startswith(LIST_MARKERS) or t.startswith("|") or t.startswith("#"):
         return True
