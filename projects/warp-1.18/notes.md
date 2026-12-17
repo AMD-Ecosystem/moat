@@ -680,3 +680,16 @@ for k in range(3):
     g = show(B)
     print("RESULT", wp.__version__, dev, "launch", k + 1, "OK" if g == eager[k] else "WRONG", "got", g, "eager", eager[k], flush=True)
 ```
+
+## Struct sort with a texture field on NVIDIA (2026-12-17, coordinator, one V100)
+
+Porting session 3's finding 1 (deferral `warp-struct-sort-texture-field-not-shuffled`), checked with upstream's own `warp_lang-1.18.0+cu12` wheel from NVIDIA's v1.18.0 GitHub release, Tesla V100-SXM2-32GB, driver 575.57.08, one short `srun`, session 3's `struct_tex.py` unchanged (`python struct_tex.py cuda:0 32 64 128 256`):
+
+| block_dim | reduce: key / texture | sort: key / texture wrong |
+|---|---|---|
+| 32 | ok / ok | ok / 138 of 256 |
+| 64 | ok / ok | ok / 244 of 512 |
+| 128 | ok / ok | ok / 492 of 1024 |
+| 256 | ok / ok | ok / 1064 of 2048 |
+
+The sort counts equal gfx942's, so the struct sort with a texture field is upstream behavior on NVIDIA GPUs, not a port or ROCm defect. The reduce is right on NVIDIA's build, as on the port after `da0e84b2`. The ruling on the deferral is jeff's.
