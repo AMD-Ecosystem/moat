@@ -1713,3 +1713,80 @@ Plan `colabfold-cuda-af3-f16-repro-rx7900.md`. cf-af3 `--model=boltz2` default p
 kitchen-sink x4 (64.26 / 0.9356), `--exact` x2 (66.26 / 0.9522), 6mrr x6 (96.46 / 0.8121), glycan x3 (94.19 / 0.8818). Correction to
 the gfx1100 validation section above: its stand-in table lists gfx942's default-path numbers; this card's own are the ones here
 (6mrr 96.46 / 0.8121, kitchen-sink 64.26 / 0.9356), a stable fixed point inside the gate tolerances.
+
+## Review 2026-12-17 (linux-gfx942, MI300X, reviewer; pr-review skill, local-branch mode; delta 6368a69..7f0c9b2)
+
+Scope: colabfold-cuda `moat-port` @ `7f0c9b24673883c9bab893f04300099567ae5b46` (head_sha) against the reviewed `6368a691`, one
+commit (`7f0c9b2`, `hip/cuda_to_hip.h` +22/-2, `hip/shim/cupti.h` deleted); colabfold-cpp gitlink unchanged at `2ef67e2`
+(`git ls-tree HEAD cpp`). Fresh recursive clone, `git status --porcelain` clean, `jargon.py --port colabfold-cuda` clean. The
+round's notes ("Porter fix round 2026-12-17", "Investigations 2026-12-17") read first. No fold was run here: the delta is a
+host-side routing switch for gfx120x, which this card never takes; the one GPU run was a rocBLAS probe (below).
+
+Fact-checks done (code and library source read, not grep alone):
+
+- Where rocBLAS reads the variable: `_rocblas_handle::_rocblas_handle()` (rocm-libraries `projects/rocblas/library/src/handle.cpp`)
+  calls `read_env("ROCBLAS_USE_HIPBLASLT")` once per handle; a value starting with `1` forces hipBLASLt on, any other value forces
+  it off, unset leaves `isDefaultHipBLASLtArch()` to decide, whose list is gfx1200, gfx1201, gfx1250, gfx1251, gfx950, gfx942,
+  gfx1170, gfx1171 (`handle.hpp`); `useHipBLASLt()` (`tensile_host.cpp`) restricts gfx942 by type and CU count (228 or 304) and
+  sends every other listed arch, gfx12 included, to `tryHipBLASLt()` for all types. So the header's "every GEMM on gfx12" and the
+  "before the first handle is made" claim match the source: a handle made before the setenv keeps routing for its whole life, one
+  made after does not. Confirmed on this card with `agent_space/rbprobe.cpp` (not committed; `ROCBLAS_USE_HIPBLASLT=1` to force
+  routing on gfx942, `HIPBLASLT_LOG_MASK=32`): handle A, GEMMs, `setenv(...,"0",1)`, handle B, GEMMs, A again logged 4 hipBLASLt
+  matmuls (A's), none for B. (Default routing on this MI300X did not take a 512^3 f32 or f16 GEMM to hipBLASLt at all; the
+  gfx942 evidence is unchanged either way.)
+- Every rocBLAS handle in the two ROCm binaries goes through `lfBlasCreate`: `#define cublasCreate lfBlasCreate` is the only
+  spelling and the sources never name `hipblasCreate` or `rocblas_` (grep over af2, af3, cpp, hip). Paths: cf-af3 main handle
+  (af3.cu:265) before the `cublasWarm` thread's (af3.cu:274) is even spawned; the served arm is the same process with that one
+  start-up handle; `--gpus=N` forks the ranks in `mg::launch` before any HIP call (multigpu.cuh:161), each rank then
+  `cudaSetDevice(RANK)` and makes its own first handle, so the per-process environment and `hipGetDevice` are the rank's own;
+  cf-af2 (af2.cu:1037) and its `--multi` lanes (threads calling `foldMain` concurrently, af2.cu:1143) serialize on the
+  function-local static's initialization, so the setenv happens-before every lane's `hipblasCreate`. `cublasLtCreate` handles
+  (fast.cuh:50, fp8msa.cuh:143, tricontract.cuh:28/83/131) are hipBLASLt's own and read no rocBLAS variable. No other `setenv`
+  in the port, so the one call swaps `environ` to a fresh array (glibc leaves the old one in place) and a lane reading another
+  variable at that instant is not disturbed.
+- Other gfx targets: the prefix test is `strncmp(gcnArchName, "gfx120", 6)`, true for gfx1200 and gfx1201 only (no gfx12
+  generic names exist as `gcnArchName`); on every other card the lambda sets nothing and `hipblasCreate` runs as before. A user's
+  `ROCBLAS_USE_HIPBLASLT` wins (`setenv` overwrite 0).
+- CUDA path: `hip/cuda_to_hip.h` reaches a unit only through `-include` on build.sh's hipcc branch (build.sh:211, 213); nvcc
+  never sees it. `hip/shim/cupti.h` was dead: `af3/src/profile.cuh:13` includes `<cupti.h>` under the `#else` of
+  `#if defined(__HIP__)` and nothing else names it; `hip/shim/` keeps its eight other headers, so `-I hip/shim` is unchanged.
+- The deferred record `hipblaslt-gfx1201-f32-heuristic-order-varies-per-process` exists in `projects/colabfold-cuda/deferred.json`
+  with the probe's shapes and indices; nothing drafted upstream, as the rules require.
+- TF32: hipBLAS 10.1 declares `HIPBLAS_XF32_XDL_MATH` ("equivalent to rocblas_xf32_xdl_math_op") and exports
+  `hipblasSetMathMode`; `HIPBLAS_TF32_TENSOR_OP_MATH` answers not-supported on the rocBLAS backend (porter round 1 notes). The
+  reworded header comment ("hipBLAS exposes no TF32 mode: f32, slower and more accurate") stands; the commit body does not
+  (squash list).
+
+### Findings
+
+1. **Squash list** (message-only; fixed in the pre-PR squash, per the standing rule, and not blocking):
+   - `7f0c9b2` body: "The f32 path (--exact) was reproducible throughout". The gfx1201 validation ran the kitchen sink `--exact`
+     three times at 6368a69 and got 66.26 / 66.27 / 66.27 pLDDT, rms 0.0013 A / max 0.003 A between runs: reproducible to a
+     thousandth of an Angstrom, not bitwise (cf-af2 was). Say "reproducible to 0.001 A". That jitter is the same mechanism in
+     miniature (the `--exact` f32 GEMMs went through the same heuristic), so the fix should make `--exact` bitwise as well; the
+     fix round did not repeat `--exact` at 7f0c9b2, so the gfx1201 revalidation should.
+   - `7f0c9b2` body: "landed up to 5.7 A apart". The validation measured rms 25.3 A / max 45 A between every pair of default
+     kitchen-sink folds (no `--seed`); 5.73 A is the fix round's `--seed=10` detector. Say "5 to 25 A" or name the seed.
+   - `7f0c9b2` Test Plan comment: "before the change every pair differed (rms 4 to 6 A)". The notes have one pre-fix pair
+     measured under that command (5.73 A) and record that runs sharing a solution index agreed; no "4 to 6 A" range and no
+     "every pair" was measured. Say "the two pre-fix runs differed by 5.7 A".
+   - `7f0c9b2` body: "what is missing is a hipBLAS math mode for it [xf32]". hipBLAS has one (`HIPBLAS_XF32_XDL_MATH`,
+     `hipblasSetMathMode`, exported). What is missing is a per-call TF32 compute type for `CUBLAS_COMPUTE_32F_FAST_TF32` and
+     TF32 itself on the rocBLAS backend. Say "hipBLAS has no per-call TF32 compute type, and its TF32 math mode is not
+     supported on rocBLAS".
+2. **Lesson wording** (`## Lesson for cuda-to-rocm: run-to-run differences with a reproducible f32 path ...`; for the promoter,
+   not blocking): the title and "the f32 path and every hand kernel innocent" overstate the control. On the same card the f32
+   path jittered 0.001 A between processes (validation record), because its own f32 GEMMs ran through the same heuristic; the
+   discriminator is "an f32 path that reproduces to 1e-3 A while the fast path moves Angstroms", and the small f32 jitter is
+   evidence FOR the library mechanism, not against it. The routing summary ("on by default on gfx12, gfx950 and parts of
+   gfx942") matches the rocBLAS source read above.
+3. **For the validators at 7f0c9b2** (not findings): gfx1201 should repeat `--exact` and the default kitchen sink in fresh
+   processes (bitwise expected now for both); gfx942, gfx90a, gfx950 and gfx1100 take no new code path at runtime (the setenv
+   is never reached), so their revalidation is the gates at the new head and nothing more. The 6368a69 owed items stand:
+   sm_70 CUDA compile, the templated oracle rebuild with `JAX_DISABLE_JIT=1`, finding 1 of the previous review.
+
+### Verdict
+
+Approve: review-passed at `7f0c9b24673883c9bab893f04300099567ae5b46` (colabfold-cpp `2ef67e2`). The delta does what its header
+comment says, on every handle-creating path, for gfx120x only, with the user's setting honored and the CUDA build untouched;
+every mismatch found is in the commit body and goes to the squash.
