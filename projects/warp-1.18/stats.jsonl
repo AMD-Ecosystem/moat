@@ -25,3 +25,4 @@
 {"kind":"phase","ts":"2026-12-17T21:15:12Z","phase":"test","seconds":23.029,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300-20261217-144253-warp118-porter-p2-prompt/moat/agent_space/cppex.sh"}
 {"kind":"phase","ts":"2026-12-17T21:16:45Z","phase":"test","seconds":447.583,"exit":0,"cmd":"bash agent_space/tiledebug.sh"}
 {"kind":"phase","ts":"2026-12-17T21:29:17Z","phase":"test","seconds":150.945,"exit":0,"cmd":"bash agent_space/p2set.sh p2_final 3600"}
+{"kind":"phase","ts":"2026-12-17T21:44:13Z","phase":"compile","seconds":50.224,"exit":0,"cmd":"bash -c cd agent_space/warp118 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}

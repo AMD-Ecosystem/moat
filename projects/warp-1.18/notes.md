@@ -333,6 +333,50 @@ open(out, "w").write(ptx.value.decode())
 
 Phase 0's "nvcc build and `cuda_pp.sh`" at `bf826edc`: done.
 
+## CUDA compile check (mi355), 5c5d62d4
+
+2026-12-17, requested by jeff Daily: "CUDA compile check (mi355), bf826edc" repeated at `5c5d62d4968359e7a71b85bae4b548fbc4bb25f1` after porting session 3 changed `tile_radix_sort.h` (`e0c01aea`, the debug assertion) and `codegen.py` (`da0e84b2`, the generated struct `warp_shuffle_down` back to `int mask`). Not a porter round: `port/warp-1.18` checked out and `orient.sh` run only to sync, no lock taken, no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), NVRTC 12.8, g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break, and the struct `tile_reduce` overload now matches pristine 1.18.** The fork builds with nvcc; all 14 `.cu` files preprocess and compile at every commit `bf826edc..5c5d62d4`. Against `bf826edc` the CUDA units change only by `__LINE__` values after `tile_radix_sort.h:786` (host units) and one whitespace-only line (device units, below). NVRTC: the port now calls `wp::warp_shuffle_down<S>(S, int, unsigned)`, the generic template, as pristine 1.18 does, and the probe kernel's PTX is the same as pristine 1.18's.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp118`, push URL set to `DISABLED`, local `release-1.18` (`f2eaed82`) and `release/1.18.0.amd0` (`5c5d62d4`, the tip) fetched, detached at `5c5d62d4`, `git lfs install --local --skip-repo`, `git lfs pull`, LFS `pre-push` removed. `bf826edc..5c5d62d4` is `5a89b827` (test only), `da0e84b2` (`codegen.py` and a test), `e0c01aea` (`tile_radix_sort.h` +2/-1), `721cdc71` and `5c5d62d4` (tests only). Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the MOAT root, under `utils/timeit.sh warp-1.18 compile -- bash -c "cd agent_space/warp118 && ..."`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 50 s. `warp.so` 264,046,064 bytes and `warp-clang.so` 69,063,608 bytes, both the same as at `bf826edc`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+Same scripts as the `bf826edc` section (`cuda_pp.sh`, `pp_cmp.sh`, `ndiff.sh`, and `delta_cmp.sh` with its `__LINE__` pattern extended to `(unsigned\(|\(unsigned int\))?`), sm_90, no libmathdx. Run at `release-1.18`, `bf826edc`, `5a89b827`, `da0e84b2`, `e0c01aea` and `5c5d62d4`: each time all 14 `.cu` files preprocess (28 units) and 13 objects compile.
+
+| step | result |
+|---|---|
+| `bf826edc` -> `5a89b827` | 28 identical |
+| `5a89b827` -> `da0e84b2` | 28 identical (`codegen.py` reaches no `.cu` unit) |
+| `da0e84b2` -> `e0c01aea` | 28 differ, see below |
+| `e0c01aea` -> `5c5d62d4` | 28 identical |
+
+- **Host units (14):** after build-path normalization the only changed lines are 4 `tile_radix_sort.h` `(unsigned int)N` values per unit, each +1: 1068 -> 1069, 1130 -> 1131, 1254 -> 1255, 1298 -> 1299 (the CPU allocators' `_wp_assert` lines, all after the comment added before line 786). `ndiff.sh`: 0 lines.
+- **Device units (14):** 1 changed line each, and it is whitespace. These units are compiled with `-DNDEBUG`, so `crt.h` turns the changed `assert(...)` into `((void)0)`; nvcc's preprocessor keeps the statement's `;` at its source column, and the longer assertion expression moves it right (`mesh.cpp1.i` line 69266, 52 -> 71 leading spaces). `diff -w` after normalization: 0 lines in all 28 units. So the requested expectation (only `__LINE__` shifts) holds up to that whitespace.
+- **Against pristine `release-1.18`:** `delta_cmp.sh -L pp_release-1.18 pp_bf826edc pp_release-1.18 pp_5c5d62d4`: 14 host units SAME; 14 device units DIFFERENT by exactly the whitespace line above (for example `apic.cpp1.i` 145 vs 147 diff lines). With whitespace runs collapsed and `diff -w`, all 28 deltas from `release-1.18` are the same at `bf826edc` and `5c5d62d4`. The carried-delta result of the `bf826edc` section therefore still holds unchanged.
+- The release CUDA build does not compile the new assertion's expression (`NDEBUG`). The debug-mode tile radix sort on NVIDIA is the coordinator's V100 run (section "Debug-mode tile radix sort on NVIDIA"), not this check.
+
+### 3. NVRTC: the struct `warp_shuffle_down` overload
+Same probe as the `bf826edc` section, step 3: `gen.py` run with the `5c5d62d4` tree's Warp (`warp.__file__` confirmed in `agent_space/warp118`), output from `#define WP_TILE_BLOCK_DIM` on saved as `port.cu`. `codegen.py` now differs from `release-1.18` only in the `__HIP_DEVICE_COMPILE__` cluster-dims branch of `cuda_module_header`, so `pristine.cu` is `port.cu` with that branch removed (3 lines) and nothing else. For comparison `bf826edc.cu` is `port.cu` with the generated function's `int mask` changed back to `wp_tile_lane_mask_bits_t mask`. Each compiled against its own tree's `warp/native` (the archived `5c5d62d4`, `release-1.18` and `bf826edc` trees) with `nvrtc_ptx.py`, sm_90, release and `-G`, all six without errors:
+
+| source / headers | `-G` PTX: which overload `warp_reduce` calls | release PTX `shfl.sync.down` |
+|---|---|---|
+| pristine 1.18 | `wp::warp_shuffle_down<S>(S, int, unsigned)` (generic template); generated `(S, int, int)` emitted but uncalled | 5 |
+| port `5c5d62d4` | `wp::warp_shuffle_down<S>(S, int, unsigned)` (generic template); generated `(S, int, int)` emitted but uncalled | 5 |
+| port `bf826edc` (for comparison) | generated `warp_shuffle_down(S, int, unsigned)` | 10 |
+
+With the `_INTERNAL_<file hash>` prefixes normalized, the `probe` entry of the release PTX is identical between pristine 1.18 and `5c5d62d4`, and the `-G` entry differs only in `.loc`/debug lines (the 3 extra header lines). The rest of the release module differs only by two `.global` declarations from the carried port's headers (`bvh_query_thread_block_t::stack_reserve`, `mesh_query_aabb_thread_block_t::stack_reserve`). So the `bf826edc` section's "different CUDA overload" finding is resolved: on CUDA, struct `tile_reduce` now takes the same path as pristine 1.18.
+
+Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
 ## Porting session 2 (2026-12-17, linux-gfx942 MI300X, porter): Phase 1 on wave64
 
 Requested by jeff: Phase 1 of `plan.md` (sections A and B) with the plan's wave64 proof, cache on and off; the Windows items (A.3, the Windows halves of A.1 and A.7) checked by reading only, for Phase 4; finding 1's assertion left alone and `test_tile_sort_radix_path_cuda_*` kept out of debug runs (no debug run was needed this round); `usd-core` and `nlopt` installed in the job venv. Two MI300X (`gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; `amd-smi process -g 0 1` empty before and after. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`). Lock taken with `set-state warp-1.18 linux-gfx942 porting`.
