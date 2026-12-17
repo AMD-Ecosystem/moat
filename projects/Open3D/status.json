@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-17T14:58:35Z",
+  "updated_at": "2026-12-17T14:59:44Z",
   "head_sha": "a3cd7fed792144947da4c022b4170c20442f94e5",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -16,7 +16,7 @@
   "waivers": {},
   "license_spdx": "MIT",
   "upstream_repo_id": 75413130,
-  "stage": "porting",
+  "stage": "ported",
   "platforms": {
     "windows-gfx1201": {
       "state": "completed",
@@ -183,7 +183,7 @@
       "failed_sha": "5b6b36615441720250359ee83a531c674532f402",
       "started_at": "2026-11-20T21:33:01Z",
       "completed_at": "2026-12-04T08:32:40Z",
-      "updated_at": "2026-12-17T14:34:02Z",
+      "updated_at": "2026-12-17T14:59:44Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -212,9 +212,9 @@
     "opened_at": "2026-12-04T18:24:33Z"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-05T01:16:18Z",
-    "at": "2026-12-05T01:34:59Z"
+    "arch": "windows-gfx1151",
+    "since": "2026-12-17T14:34:02Z",
+    "at": "2026-12-17T14:59:44Z"
   },
   "reviewed_sha": "5b6b36615441720250359ee83a531c674532f402",
   "pr_approval": {
@@ -225,9 +225,5 @@
     "review_pr": "https://github.com/AMD-Ecosystem/Open3D/pull/1"
   },
   "fix_merged_at": "2026-12-04T18:10:25Z",
-  "porting": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-17T14:34:02Z",
-    "holder": "2e86842d8592"
-  }
+  "porting": null
 }
