@@ -2909,3 +2909,69 @@ Belongs in references/diagnosis.md (wrong results that look like a library bug).
 
 ## Lesson for cuda-to-rocm: float-style bit-mask selects in a double template read uninitialized bits
 Belongs in references/diagnosis.md (order-dependent NaN). Code ported from a float SVD/eigen kernel sometimes templates `union { T f; unsigned int ui; }` and selects with `ui` masks; for `T = double` only the low 32 bits are masked and the first `.ui` write leaves the upper half uninitialized, so results depend on stale register contents and on the compiler version (Open3D svd3x3<double>: NaN only after another test ran, only with one ROCm release). Make `ui` the same width as `f` and use 64-bit masks and constants.
+
+## Review 2026-12-17 (reviewer, linux-gfx942, fix round moat-fix-7509, 5b6b36615..a3cd7fed7)
+
+Scope: the windows-gfx1151 porter round (4154b95fb LUCUDA, ba834de79 Voxelize.cuh, a3cd7fed7 SVD3x3.h), `git diff 5b6b36615..a3cd7fed7`, 3 files. Requested by jeff. Fork clone at a3cd7fed792144947da4c022b4170c20442f94e5, tracked tree clean at the end (two untracked configure outputs only).
+
+Build (MI300X gfx942, `HIP_VISIBLE_DEVICES=5`, `ulimit -c 0`): job venv with `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0`, `torch[device-gfx942]==2.15.0+rocm10.2.0` (stable.repo.amd.com/rocm/whl-next) plus the python requirements and yapf, and the `.pth` putting `<R>/share/amd_smi` first; configure exactly as in "Full Open3D (agent_space/cfg.sh ...)" of the ba58bf490 round (amdclang++, `-DBUILD_UNIT_TESTS=ON -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON`, CMake from the venv), into agent_space/b942; `cmake --build agent_space/b942 -j 112 --target tests python-package`: [991/991] rc=0. "CUDA cached memory manager ... ON" (the Linux default, `ENABLE_CACHED_CUDA_MANAGER` in CMakeLists.txt:75; Windows defaults it OFF at :72).
+
+Tests at a3cd7fed7:
+| run | result |
+|---|---|
+| `bin/tests --gtest_filter=Registration/*` | 18/18 pass, rc 0 |
+| `bin/tests --gtest_filter=Linalg/*` | 24/24 pass, **process rc 134**: `Cacher::~Cacher() MemoryManagerCached.cpp:370: 2 leaking memory blocks on CUDA:0`, terminate |
+| `Linalg/*LU/1`, `Linalg/*LUIpiv/1` (each alone) | pass, rc 134 (same leak) |
+| `Linalg/*:-*LU*` | 20/20, rc 0 |
+| `Linalg/*:Registration/*` | 42/42, rc 134 (same leak) |
+| python `ml_ops/test_voxelize.py` (open3d 0.20.0+a3cd7fed, 1 GPU) | 2688 passed |
+| python `ml_ops` | 7358 passed, 114 skipped, 0 failed (same count as 0ef70fc6d) |
+Controls (throwaway edits of LUCUDA.cpp only, `tests` rebuilt incrementally, then `git checkout` restored the file and `tests` was rebuilt at head): LUCUDA.cpp as at 5b6b36615 -> `Linalg/*` 24/24 rc 0; LUCUDA.cpp with `Blob` (patch below) -> `Linalg/*` 24/24 rc 0.
+
+### Findings
+
+1. **Blocking: 4154b95fb leaks `dinfo` whenever getrf fails, and on a default Linux build (CUDA or HIP) every LU test process now aborts at exit.** `cpp/open3d/core/linalg/LUCUDA.cpp:39-42`: `OPEN3D_CUSOLVER_CHECK_WITH_DINFO` throws through `utility::LogError` (`LinalgUtils.h:64-71`) when getrf reports a singular matrix, so the `MemoryManager::Free(dinfo, device)` moved below it never runs. `cpp/tests/core/Linalg.cpp:170` and `:217` (`EXPECT_ANY_THROW(Zeros({3,3}).LU())`, for Float32 and Float64) hit that path on purpose, leaking two blocks; with the cached memory manager (ON by default off Windows) `Cacher::~Cacher` turns the leak into `std::runtime_error` at static destruction, `terminate`, rc 134. gtest prints PASSED, but ctest and CI see the abort. Measured above: rc 0 at 5b6b36615 (where the free came before the check), rc 134 at a3cd7fed7. The Windows validator and porter could not see it because Windows defaults the cache OFF. This is the upstream CUDA CI configuration too (Linux, cache ON), so the commit as is would fail LU tests on CUDA. Fix, verified here (24/24, rc 0): hold `dinfo` and `workspace` in `Blob`, as SolveCUDA, InverseCUDA, SVDCUDA and LeastSquaresCUDA already do, so they are released on the throw too:
+   ```
+   +#include "open3d/core/Blob.h"
+   ...
+   -        int* dinfo =
+   -                static_cast<int*>(MemoryManager::Malloc(sizeof(int), device));
+   -        void* workspace = MemoryManager::Malloc(len * sizeof(scalar_t), device);
+   +        Blob dinfo(sizeof(int), device);
+   +        Blob workspace(len * sizeof(scalar_t), device);
+            cusolverStatus_t getrf_status = getrf_cuda<scalar_t>(
+                    handle, rows, cols, static_cast<scalar_t*>(A_data), rows,
+   -                static_cast<scalar_t*>(workspace), static_cast<int*>(ipiv_data),
+   -                dinfo);
+   -
+   -        MemoryManager::Free(workspace, device);
+   +                static_cast<scalar_t*>(workspace.GetDataPtr()),
+   +                static_cast<int*>(ipiv_data),
+   +                static_cast<int*>(dinfo.GetDataPtr()));
+            OPEN3D_CUSOLVER_CHECK_WITH_DINFO(getrf_status, "getrf failed in LUCUDA",
+   -                                         dinfo, device);
+   -        MemoryManager::Free(dinfo, device);
+   +                                         static_cast<int*>(dinfo.GetDataPtr()),
+   +                                         device);
+   ```
+   (Full patch was agent_space/lu_blob.patch on the mi300 job; the hunk above is the whole change.) As a new commit on top; the root cause the porter and validator found (use after free, exposed by the plain allocator) is right, only the remedy leaks. Validate with `Linalg/*` checking the process exit code, on a Linux build with the cache ON and on Windows (cache OFF). The commit message of 4154b95fb also says the macro "copies it to the host when getrf reports an error"; the copy is unconditional (`LinalgUtils.h:63`), every call reads `dinfo`.
+
+2. **Should fix: a3cd7fed7 is right, but it changes CUDA and CPU results, not only removes an uninitialized read, and it adds no test that would catch a regression.** Verified independently: the double constants are the exact IEEE-754 patterns of 1.0, sin(pi/8), cos(pi/8) (`struct.pack('<d')`: 0x3ff0000000000000, 0x3fd87de2a6aea963, 0x3fed906bcf328d46); every constant-mask line of the double function (18: 6 per Jacobi conjugation x 3, 3 column swaps, 2 per Givens QR step x 3) now has its 64-bit counterpart and the remaining `.ui` lines are value-to-value ops; `svd3x3<float>` and `un<float>` are byte-identical in effect (`unsigned int`), and the float function, like McAdams et al.'s original float-only algorithm, still uses the 32-bit patterns. A host harness compiling SVD3x3.h at 5b6b36615 and at a3cd7fed7 with stub headers (agent_space/svd on the mi300 job) shows how far the old double path was from working: for A = [[4,1,0],[1,3,0],[0,0,2]] old `svd3x3<double>`/`solve_svd3x3<double>` return NaN for S and x with g++ -O0/-O2/-O3 and amdclang++ -O2, every time; new gives S = 4.61803, 2.38197, 2 and x = 0.0909, 0.6364, 1.5 (numpy agrees). Over 20000 random 3x3 (a third rank-deficient), old double has reconstruction/orthogonality error up to 6.3 on every matrix with zero-initialized locals (-ftrivial-auto-var-init=zero), new double's worst error equals float's (0.0155, the fixed four-sweep accuracy of the algorithm). The mechanism is deterministic, not only uninitialized bits: `Ssh.ui = Stmp1.ui & Ssh.ui` with a zero-extended 32-bit mask clears the sign and exponent of `Ssh`, and when the off-diagonal is tiny `Sch` becomes the upper half of whatever was there with 0x3f800000 in the low word. So every Float64 user of `solve_svd3x3` (EstimateColorGradients, `PointCloudImpl.h:1162`) got wrong or NaN results on the upstream CPU and CUDA builds too; the commit message ("With the ROCm 10.2 compiler the stale bits depend on what ran before") understates that, and upstream reviewers will want to know a CUDA/CPU output changes. Ask: (a) add a Float64 case of the existing `solve_svd3x3` check in `cpp/tests/core/Linalg.cpp:559-563` (KernelOps runs it on the host only and only for float), with a matrix that has a zero off-diagonal so the old code returns NaN; (b) the message point goes on the squash list (or into the separate upstream PR's message), see the dependency below.
+
+### No finding
+- ba834de79 (Voxelize.cuh): `nullptr + 1` is undefined ([expr.add]/4); in the size pass `out_batch_splits` and `out_voxel_row_splits` are the only null bases (the temp allocator's base is `(char*)1`, `Voxelize.cuh:600-603`), and both are now formed only when allocated; every other use of them in the size pass is inside `!get_temp_size`. CUB/hipCUB size queries do not touch `d_out`, so CUDA behavior is unchanged. A minimal pattern compiled with Linux amdclang++ 24 -O2 kept the guard (it passed `inttoptr 8`), consistent with the porter's report that only clang-cl folded it; I did not reproduce the folding, the porter's per-stage dumps are the evidence for that part. The same `+ 1` pattern in `FixedRadiusSearchImpl.cuh:948` and `InvertNeighborsList.cuh:274` gets caller-preallocated row splits (`InvertNeighborsListOpKernel.cu:25`), so not affected. test_voxelize.py 2688/2688 on gfx942.
+- No HIP content in any of the three commits, so no `[ROCm]` prefix is correct; author Jeff Daily, "Authored with Claude.", no trailer; `prose.py` clean on all three bodies; `jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622.
+
+### Lesson sections
+- "free-before-check on a device status word hides until the allocator cache is off": the diagnosis half is right, but "Moving the free after the status check is correct on every backend" is wrong (finding 1: it leaks when the check throws, and a caching allocator that audits leaks aborts). Reword to: keep the buffer alive across the check with an RAII owner (or free on both paths).
+- "float-style bit-mask selects in a double template": add that the results are wrong deterministically (zero-extended masks clear the sign/exponent), not only through stale bits, so the CPU build is wrong too.
+
+### Depends on jeff's open question (keep the three upstream-bug fixes in the 7509 round or send them upstream separately)
+- Where the finding 1 fix lands: a new commit on moat-fix-7509, or the separate upstream LU PR (with 4154b95fb reverted on the staging branch). Either way the head must not stay at 4154b95fb's version, since it breaks LU on default Linux builds.
+- Where the finding 2 test lands, and whether the a3cd7fed7 message is rewritten at squash or in the separate PR.
+Not dependent: the fix itself in both cases.
+
+### Owed regardless
+- nvcc compile of LUCUDA.cpp (never compiled with nvcc this round) and the whole round on the mi355 host before presenting.
+
+Verdict: changes-requested (finding 1 blocking, finding 2 test).
