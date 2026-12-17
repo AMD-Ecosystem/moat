@@ -115,8 +115,9 @@ the arches where textures do work is a THROUGHPUT question the compile does not 
 texture path reads through the read-only cache), so if the tables are hot, time the affected
 tests before and after on a texture-capable arch instead of asserting the texture bought
 nothing. A project that genuinely needs
-hardware linear filtering has no CDNA3 hardware path at all and needs the software-lerp
-fallback below unconditionally on gfx94x+. (arrayfire: `fast.cu`/`orb.cu`/`regions.cu` FAST/
+hardware linear filtering has no CDNA3 hardware path at all and needs the software lerp of the entry "A hardware
+linear-filter texture over an element-read float array is ARCH-SPECIFIC, not a blanket AMD limitation" above,
+with its two point fetches read from a buffer (no texture object can be created there), unconditionally on gfx94x+. (arrayfire: `fast.cu`/`orb.cu`/`regions.cu` FAST/
 ORB/connected-components kernels, all plain LUT point-lookups with no filtering, on MI300X.)
 A port that already point-samples and lerps in software for that fallback is one step from
 the buffer form: the texture then supplies only two point fetches and the border address

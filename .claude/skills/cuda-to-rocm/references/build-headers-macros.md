@@ -522,13 +522,13 @@ let HIP's operators, which compute the same per-component results, take every ca
 (cuda_voxelizer)
 
 The header's second block, the host fallbacks for `fminf`/`fmaxf`/`min`/`max`/`rsqrtf` under
-`#ifndef __CUDACC__`, needs its guard extended as the next entry describes, because clang's
-HIP math header already defines host `min`/`max(int, int)` and the copies are redefinitions in
-`.hip`/`LANGUAGE HIP` TUs. Host `.cpp` files compiled by the host compiler still need the
+`#ifndef __CUDACC__`, needs its guard extended as "Extend a CUDA guard for HIP; never
+re-key it" below describes, because clang's HIP math header already defines host
+`min`/`max(int, int)` and the copies are redefinitions in `.hip`/`LANGUAGE HIP` TUs. Host `.cpp` files compiled by the host compiler still need the
 block. Guarding it off neither causes nor cures the separate truncation fault: stock
 helper_math never supplied a floating-point host `min`/`max`, CUDA's own headers did, and
 under HIP a host call with float arguments lands on `(int, int)` whatever this header does
-(faults-numerics.md, "Host `min`/`max` on floating-point values truncate to int under
+(faults-numerics.md, "Host `min`/`max` on non-`int` values truncate to int under
 hipcc"). Run that entry's detection pass on any project that uses helper_math.
 
 **HIP's `blockIdx`/`threadIdx` do not convert to `uint3`, and a `uint3` does not convert to
