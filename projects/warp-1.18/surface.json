@@ -686,6 +686,66 @@
     {
       "id": "test:source_include_test",
       "evidence": "ctest source_include_test passed (0.27 s) on linux-gfx942 at 5c5d62d4, HIP build of the examples (notes: Porting session 3, C++ examples)"
+    },
+    {
+      "id": "feature:libmathdx-replacement",
+      "evidence": "plan C.6: Cholesky and matmul adjoint barriers kept, cost within -5.5 % to +2.9 % of the 1.17 wheel on linux-gfx942 (notes: Porting session 3, C.6); tile Cholesky, solve and matmul tests pass in release and debug mode on linux-gfx942 and linux-gfx1100 at 5c5d62d4 (notes: Porting session 4)"
+    },
+    {
+      "id": "feature:sparse",
+      "evidence": "plan B.3: test_sparse.py 103 OK with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2) and on linux-gfx1100 at 5c5d62d4 (notes: Porting session 4); the captured in-place bsr_axpy relaunch is upstream behavior (V100, deferral closed not-applicable)"
+    },
+    {
+      "id": "feature:device-textures",
+      "evidence": "plan C.3: software sampler on linux-gfx942 (test_texture.py + test_texture_compiler.py 288 OK, skipped=11; inline check costs no time, notes: Porting session 3) and hardware sampler on linux-gfx1100 at 5c5d62d4 (test_texture.py 232 pass / 1 skip, image_sample in the gfx1100 code object) (notes: Porting session 4); V100 CUDA run of the fork (notes: CUDA GPU check of the fork at 5c5d62d4)"
+    },
+    {
+      "id": "test:texture",
+      "evidence": "test_texture.py at 5c5d62d4: linux-gfx942 OK apart from one load intermittent that passes alone 3 of 3 (notes: Porting session 3), linux-gfx1100 232 pass / 1 skip with the hardware sampler (notes: Porting session 4), V100 149 OK (skipped=1)"
+    },
+    {
+      "id": "feature:deterministic-mode",
+      "evidence": "plan C.7: deterministic/* 210 pass / 4 skip on linux-gfx942 (notes: Porting session 3) and linux-gfx1100 at 5c5d62d4 (notes: Porting session 4)"
+    },
+    {
+      "id": "test:deterministic",
+      "evidence": "deterministic/* 210 pass / 4 skip (the recorded skips) on linux-gfx942 (notes: Porting session 3) and linux-gfx1100 at 5c5d62d4 (notes: Porting session 4)"
+    },
+    {
+      "id": "feature:segment-offset-validation",
+      "evidence": "plan B.1: every test_segmented_sort_pairs_* case passes on both GPUs with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, B.1, including the mutation check that faults without the HIP validation) and on linux-gfx1100 at 5c5d62d4, test_utils.py 169 OK both columns (notes: Porting session 4)"
+    },
+    {
+      "id": "feature:texture-int32-rejection",
+      "evidence": "plan C.3: test_texture_sample_rejects_32bit_int passes on cpu and both GPUs on linux-gfx942 (software sampler, notes: Porting session 3) and on linux-gfx1100 (hardware sampler) at 5c5d62d4 (notes: Porting session 4)"
+    },
+    {
+      "id": "feature:func-inline-hint",
+      "evidence": "plan C.4: inline=False helpers stay real calls and inline=True helpers vanish in gfx942 code objects at -O3 and -O0, real calls with shared-memory tiles correct at block_dim 32-256 in release and debug mode on linux-gfx942 (notes: Porting session 3) and on linux-gfx1100 (notes: Porting session 4)"
+    },
+    {
+      "id": "feature:composite-slot-atomics",
+      "evidence": "plan C.7: test_composite_component_adjoint.py 70 pass on linux-gfx942 (notes: Porting session 3) and linux-gfx1100 at 5c5d62d4 (notes: Porting session 4)"
+    },
+    {
+      "id": "feature:apic-bsr-topology",
+      "evidence": "plan B.3: test_apic.py 216 OK (the four test_save_load_bsr_*_cuda cases and the padded BSR transpose captures on both GPUs) with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2) and linux-gfx1100 at 5c5d62d4 (notes: Porting session 4)"
+    },
+    {
+      "id": "feature:geometry-module",
+      "evidence": "plan D: geometry/* pass on linux-gfx942 (635 / 2) and linux-gfx1100 (634 / 2) at 5c5d62d4; delaunay_edge_flip race check on wave32, 212 of 212 GPU runs equal to the CPU triangulation (notes: Porting session 4)"
+    },
+    {
+      "id": "test:texture-compiler",
+      "evidence": "test_texture_compiler.py at 5c5d62d4: 56 of 56 on linux-gfx942 (notes: Porting session 3) and on linux-gfx1100 (notes: Porting session 4), V100 28 OK"
+    },
+    {
+      "id": "test:geometry-module",
+      "evidence": "geometry/* at 5c5d62d4: linux-gfx942 635 pass / 2 skip (conditional graph nodes, 1.14 ruling; notes: Porting session 3), linux-gfx1100 634 / 2 (notes: Porting session 4)"
+    },
+    {
+      "id": "test:func-inline",
+      "evidence": "test_func_inline.py at 5c5d62d4: 9 pass / 2 skip (the sm_80 PTX checks, 5c5d62d4) on linux-gfx942 (notes: Porting session 3) and linux-gfx1100 (notes: Porting session 4); 10 OK on the V100 with the PTX checks running"
     }
   ],
   "scoped_out": [
@@ -800,10 +860,6 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:libmathdx-replacement",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:cub-to-hipcub",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -816,10 +872,6 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:sparse",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:graph-capture",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -829,10 +881,6 @@
     },
     {
       "id": "feature:streams-events",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:device-textures",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
@@ -877,10 +925,6 @@
     },
     {
       "id": "test:cuda-runtime",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:texture",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
@@ -944,10 +988,6 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:deterministic-mode",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:thread-block-clusters",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -969,10 +1009,6 @@
     },
     {
       "id": "feature:cmake-build-hip",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:deterministic",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
@@ -1056,43 +1092,7 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:segment-offset-validation",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:texture-int32-rejection",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:func-inline-hint",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:composite-slot-atomics",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:apic-bsr-topology",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:geometry-module",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:cpu-blocks",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:texture-compiler",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:geometry-module",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:func-inline",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {

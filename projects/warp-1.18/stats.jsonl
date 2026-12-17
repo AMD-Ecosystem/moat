@@ -26,3 +26,35 @@
 {"kind":"phase","ts":"2026-12-17T21:16:45Z","phase":"test","seconds":447.583,"exit":0,"cmd":"bash agent_space/tiledebug.sh"}
 {"kind":"phase","ts":"2026-12-17T21:29:17Z","phase":"test","seconds":150.945,"exit":0,"cmd":"bash agent_space/p2set.sh p2_final 3600"}
 {"kind":"phase","ts":"2026-12-17T21:44:13Z","phase":"compile","seconds":50.224,"exit":0,"cmd":"bash -c cd agent_space/warp118 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"session","ts":"2026-12-17T21:40:57Z","epoch":1797543657.589361,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-17T21:44:17Z","phase":"compile","seconds":112.703,"exit":0,"cmd":"bash agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-17T21:50:29Z","phase":"test","seconds":347.542,"exit":0,"cmd":"agent_space/run.sh p2rel 3500 -m warp.tests -s autodetect --maxjobs 12 --junit-report-xml agent_space/logs/p2rel.xml -k warp.tests.tile. -k warp.tests.geometry. -k warp.tests.deterministic. -k warp.tests.cuda.test_texture -k warp.tests.test_func_inline. -k warp.tests.test_composite_component_adjoint."}
+{"kind":"phase","ts":"2026-12-17T21:52:49Z","phase":"test","seconds":106.715,"exit":0,"cmd":"agent_space/run.sh delaunay 3000 agent_space/probes/delaunay_race.py cuda:0 20 5 40 100"}
+{"kind":"phase","ts":"2026-12-17T21:54:19Z","phase":"test","seconds":86.329,"exit":0,"cmd":"agent_space/run.sh delaunay300 3000 agent_space/probes/delaunay_race.py cuda:0 4 3 300"}
+{"kind":"phase","ts":"2026-12-17T22:05:42Z","phase":"test","seconds":900.068,"exit":29,"cmd":"agent_space/run.sh tiledbg 3500 -m warp.tests -s autodetect --maxjobs 12 --warp-debug --fallback-on-crash --junit-report-xml agent_space/logs/tiledbg.xml -k warp.tests.tile."}
+{"kind":"phase","ts":"2026-12-17T22:05:50Z","phase":"test","seconds":7.008,"exit":0,"cmd":"agent_space/run.sh tiledbg-struct 1800 agent_space/probes/run_except.py debug warp.tests.tile.test_tile_struct test_tile_struct_constructor_assign_stack_cpu"}
+{"kind":"phase","ts":"2026-12-17T22:06:29Z","phase":"test","seconds":26.112,"exit":0,"cmd":"agent_space/run.sh p1-test_utils-on 1800 -m warp.tests -s autodetect -p test_utils.py --maxjobs 8"}
+{"kind":"phase","ts":"2026-12-17T22:08:08Z","phase":"test","seconds":98.151,"exit":0,"cmd":"agent_space/run.sh p1-test_sparse-on 1800 -m warp.tests -s autodetect -p test_sparse.py --maxjobs 8"}
+{"kind":"phase","ts":"2026-12-17T22:08:25Z","phase":"test","seconds":17.488,"exit":0,"cmd":"agent_space/run.sh p1-test_apic-on 1800 -m warp.tests -s autodetect -p test_apic.py --maxjobs 8"}
+{"kind":"phase","ts":"2026-12-17T22:08:51Z","phase":"test","seconds":26.261,"exit":0,"cmd":"agent_space/run.sh p1-test_utils-off 1800 -m warp.tests -s autodetect -p test_utils.py --maxjobs 8"}
+{"kind":"phase","ts":"2026-12-17T22:09:17Z","phase":"test","seconds":24.938,"exit":0,"cmd":"agent_space/run.sh p1-test_sparse-off 1800 -m warp.tests -s autodetect -p test_sparse.py --maxjobs 8"}
+{"kind":"phase","ts":"2026-12-17T22:09:35Z","phase":"test","seconds":18.086,"exit":0,"cmd":"agent_space/run.sh p1-test_apic-off 1800 -m warp.tests -s autodetect -p test_apic.py --maxjobs 8"}
+{"kind":"phase","ts":"2026-12-17T22:10:06Z","phase":"test","seconds":9.476,"exit":0,"cmd":"agent_space/run.sh bench-bvh-w117-1 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:15Z","phase":"test","seconds":8.638,"exit":0,"cmd":"agent_space/run.sh bench-mesh-w117-1 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:25Z","phase":"test","seconds":9.381,"exit":0,"cmd":"agent_space/run.sh bench-bvh-head-1 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:32Z","phase":"test","seconds":7.41,"exit":0,"cmd":"agent_space/run.sh bench-mesh-head-1 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:38Z","phase":"test","seconds":5.568,"exit":0,"cmd":"agent_space/run.sh bench-bvh-scratch-1 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:43Z","phase":"test","seconds":5.252,"exit":0,"cmd":"agent_space/run.sh bench-mesh-scratch-1 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:44Z","phase":"test","seconds":0.867,"exit":0,"cmd":"agent_space/run.sh bench-bvh-w117-2 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:45Z","phase":"test","seconds":1.001,"exit":0,"cmd":"agent_space/run.sh bench-mesh-w117-2 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:46Z","phase":"test","seconds":0.97,"exit":0,"cmd":"agent_space/run.sh bench-bvh-head-2 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:48Z","phase":"test","seconds":0.97,"exit":0,"cmd":"agent_space/run.sh bench-mesh-head-2 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:49Z","phase":"test","seconds":0.881,"exit":0,"cmd":"agent_space/run.sh bench-bvh-scratch-2 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:10:49Z","phase":"test","seconds":0.882,"exit":0,"cmd":"agent_space/run.sh bench-mesh-scratch-2 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:11:10Z","phase":"test","seconds":0.884,"exit":0,"cmd":"agent_space/run.sh bench-bvh-w117-3 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:11:11Z","phase":"test","seconds":1.021,"exit":0,"cmd":"agent_space/run.sh bench-mesh-w117-3 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:11:13Z","phase":"test","seconds":1.376,"exit":0,"cmd":"agent_space/run.sh bench-bvh-head-3 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:11:14Z","phase":"test","seconds":1.482,"exit":0,"cmd":"agent_space/run.sh bench-mesh-head-3 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"phase","ts":"2026-12-17T22:11:16Z","phase":"test","seconds":1.457,"exit":0,"cmd":"agent_space/run.sh bench-bvh-scratch-3 1200 agent_space/probes/benchmark_bvh.py"}
+{"kind":"phase","ts":"2026-12-17T22:11:17Z","phase":"test","seconds":1.362,"exit":0,"cmd":"agent_space/run.sh bench-mesh-scratch-3 1200 agent_space/probes/benchmark_mesh.py"}
+{"kind":"session","ts":"2026-12-17T22:14:23Z","epoch":1797545663.516656,"event":"end","platform":"linux-gfx1100"}

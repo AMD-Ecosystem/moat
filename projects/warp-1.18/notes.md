@@ -32,6 +32,10 @@ Added by porter session 3 (2026-12-17):
 - `TestTexture.test_texture_sample_rejects_32bit_int_cuda_*` (new in 1.18, traps the GPU on purpose in subprocesses with a 120 s limit): one subprocess timed out once in the release Phase 2 set with both GPUs and `HSA_ENABLE_SDMA=0`; OK alone 3 of 3 (about 6 s). Load intermittent: rerun alone before calling a failure.
 - `test_tile_reduce_struct_texture_field*` (CUDA devices only, from `da0e84b2`) reduces structs that carry a texture field; a failure there on any GPU means the generated struct shuffle is selected again. A tile sort of such structs is wrong on every backend, upstream included (deferral `warp-struct-sort-texture-field-not-shuffled`); no suite test covers it.
 
+Added by porter session 4 (2026-12-17, gfx1100):
+- gfx1100 needs no `HSA_ENABLE_SDMA=0` for the tile files with both GPUs visible (the Phase 2 set ran in 343 s). The debug-mode tile exclusion above applies here unchanged (the same 29 crashed cases without it).
+- Benchmarks on a GPU shared with other jobs: compare trees within one round, and repeat a round; one round here was uniformly about 30 % slower in the tiled rows of every tree.
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -754,3 +758,238 @@ Porting session 3 changed CUDA-visible shared code (`e0c01aea`, the radix sort d
 | `test_tile*.py` | release | Ran 1016, OK (skipped=1) |
 
 No CUDA regression from Phase 2. Script: `agent_space/cuda118/job.sh`.
+
+## Porting session 4 (2026-12-17, linux-gfx1100 W7800, porter): Phase 2 on wave32, Phase 1's owed wave32 runs
+
+Requested by jeff: Phase 2's wave32 part (C.1 lane masks in release and debug mode, the hardware texture sampler and `test_texture_sample_rejects_32bit_int`, `delaunay_edge_flip` races, the BVH and mesh benchmarks against the 1.17 release wheel including the scratch tree with 1.17's loop), and Phase 1's owed wave32 runs of B.1 and B.3 with the cache on and off; fix only what wave32 shows to be wrong; the open deferrals left alone. Two AMD Radeon Pro W7800 48GB (`gfx1100`, 64 KiB shared memory per block), dispatcher pin `HIP_VISIBLE_DEVICES=1,3` kept (single-GPU runs used one of the two); other jobs used the host's other two GPUs. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`, or `TREE=<dir>`). Lock taken with `set-state warp-1.18 linux-gfx1100 porting`.
+
+**Verdict: wave32 shows nothing wrong at `5c5d62d4`.** No fork commit, no push, head unchanged. Every requested run passed; the upstream behaviors behind the deferrals look the same on wave32 as on gfx942 and the V100.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17, ROCm 10.1.0 linked from the image): ROCm 10.2.0 into the job venv with session 1's pip command, device package `gfx1100` (`--ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1100]==10.2.0" ruff==0.15.20 clang-format==22.1.5`; `python -m rocm_sdk version` 10.2.0); `usd-core` 26.11 and `nlopt` 2.11.0, then `numpy==1.26.4` again (session 2's note).
+- Fork clone as in session 1 (`GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 ...`, local `release-1.17`, `release-1.18`, `release/1.17.0.amd0`, tags, `git lfs pull`, LFS `pre-push` moved aside, `protect-fork warp-1.18`).
+- Build at `5c5d62d4` (`agent_space/build.sh`, under `utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 10 --no-rocm-rpath` -> "Warp build succeeded", the known `nodiscard` warning set. Banner: `Warp 1.18.0+rocm10.2.amd0`, ROCm 10.2, HIP runtime 7.17, both GPUs `gfx1100, mempool enabled`, peer access supported fully; `is_texture_hardware_supported` True on both.
+- 1.17 release wheel: `gh release download v1.17.0-amd0 --repo AMD-Ecosystem/warp --pattern '*manylinux*x86_64.whl'`, sha256 `3f1041ff7e1218202f043744f39a94572ca7e4e6bf2f9c0fe4e6280d3eb23486` (as sessions 1 to 3), unpacked into `agent_space/w117`.
+- Integrity (`git -C projects/warp-1.18/src status --porcelain --untracked-files=no`): empty at the end.
+
+### 1. Phase 2 test set, release mode, both GPUs
+Session 3's set (`agent_space/p2set.sh`: `python -m warp.tests -s autodetect --maxjobs 12 -k warp.tests.tile. -k warp.tests.geometry. -k warp.tests.deterministic. -k warp.tests.cuda.test_texture -k warp.tests.test_func_inline. -k warp.tests.test_composite_component_adjoint.`, no `HSA_ENABLE_SDMA` setting) at `5c5d62d4`: **Ran 2703 tests in 343 s, OK (skipped=42)**, no `Warp CUDA error` line in the log.
+
+| group | gfx1100 | gfx942 (session 3) |
+|---|---|---|
+| tile | 1438 pass / 33 skip | 1449 / 33 |
+| geometry | 634 / 2 | 635 / 2 |
+| deterministic | 210 / 4 | 210 / 4 |
+| `cuda/test_texture.py` | 232 / 1 | (with the compiler file) 267 / 9 / 1 error |
+| `cuda/test_texture_compiler.py` | 56 / 0 | |
+| `test_composite_component_adjoint.py` | 70 / 0 | 70 / 0 |
+| `test_func_inline.py` | 9 / 2 | 9 / 2 |
+
+Skips, each with its known reason: MathDx 24 (16 + 8), conditional graph nodes 6 (4 + 2, the 1.14 ruling), the 64 KiB guards 8 (66688 x4, 66816 x2, 67584 x2 bytes needed), the two PTX checks (C.4), NVRTC 1, and in `test_texture.py` only `test_texture_interop_requires_hardware` ("No suitable devices": it needs a GPU without texture hardware). The 8 hardware-only texture cases that skip on gfx942 run and pass here.
+
+- **C.1 on wave32:** every `*_single_warp` case that fits passes on `cuda_0` and `cuda_1` (`axis_lengths_up_to_32`, `axis_lengths_over_256`, `custom_struct_argmax`, `matrix`, `product`, `struct_texture_field`, `vector`; `axis_lengths_33_to_256_single_warp` skips on the 64 KiB guard, as on gfx942), `test_tile_sort_radix_path_cuda_{0,1}`, `test_tile_reduce_struct_texture_field_cuda_{0,1}`, and `test_tile_sort.py` with 1.18's new sort sizes.
+- **Hardware sampler:** `test_texture_sample_rejects_32bit_int_cuda_{0,1}` OK (5.97 s and 3.85 s; `_cpu` 4.99 s), `test_texture_uint32_storage_round_trip_cuda_{0,1}` OK (the CUDA array part runs here), `TestTextureCompiler` 56 of 56. `agent_space/probes/tex_isa.py` (a CLOSEST-filtered 2D and 3D float texture sampled at 16 points): values correct, and the module's `gfx1100.hsaco` has 2 `image_sample` instructions under `llvm-objdump -d`, so the hipRTC build takes the hardware path.
+
+### 2. Tile files in debug mode (one GPU)
+`HIP_VISIBLE_DEVICES=3 python -m warp.tests -s autodetect --maxjobs 12 --warp-debug --fallback-on-crash -k warp.tests.tile.` at `5c5d62d4`: Ran 1021, **975 pass, 17 skip, 29 crashed, all in `test_tile_struct.py`**: the host assertion `thread_idx >= 0 && thread_idx < WP_TILE_BLOCK_DIM` from `test_tile_struct_constructor_assign_stack_cpu` (deferral `warp-cpu-blocks-debug-broadcast-assert`) ends the file's process, as on gfx942. The same counts as gfx942. `agent_space/probes/run_except.py debug warp.tests.tile.test_tile_struct test_tile_struct_constructor_assign_stack_cpu`: **Ran 28, OK**. So debug mode: 1003 pass, 17 skip (MathDx 12, the 64 KiB guards 4, NVRTC 1), the one upstream CPU case left out. Passing in debug mode: `test_tile_sort_radix_path_cuda_0`, both `test_tile_reduce_struct_texture_field*`, and the six `*_single_warp` cases that fit.
+
+Debug-mode radix sort, session 1's V100 script (`agent_space/probes/radix_debug.py`, `block_dim=64`, `cuda:0`): debug 2049 full-range int32 keys sorted; debug 1025 sorted; release 2049 sorted; debug 2049 keys 0..7 sorted.
+
+### 3. Phase 1 on wave32 (B.1, B.3), cache on and off
+`agent_space/p1set.sh`, each file alone, both GPUs, `python -m warp.tests -s autodetect -p <file> --maxjobs 8`, first the default cache, then `WARP_ENABLE_HIP_ALLOC_CACHE=0`:
+
+| file | cache on | cache off |
+|---|---|---|
+| test_utils.py | 169 OK (skipped=6) | 169 OK (skipped=6) |
+| test_sparse.py | 103 OK (skipped=1) | 103 OK (skipped=1) |
+| test_apic.py | 216 OK (skipped=14) | 216 OK (skipped=14) |
+
+The same counts as gfx942 in both columns; no `Warp CUDA error` line. B.1: all 30 GPU `test_segmented_sort_pairs_*` cases (15 per device) pass in each column. B.3: test_sparse, the four `test_save_load_bsr_*_cuda` cases and `test_capture_*padded_bsr_transpose*` pass on both devices in each column; the 14 test_apic skips are the conditional-node and pause/resume cases (1.14 ruling). The captured in-place `bsr_axpy` (the coordinator's V100 script, `agent_space/probes/bsr_axpy_graph.py cuda:0`): launch 1 right, launches 2 and 3 wrong, cache on and off, the upstream behavior gfx942 and the V100 show (deferral closed as not applicable).
+
+### 4. `delaunay_edge_flip` races
+The flip kernels use only global atomics (`atomic_max` claims, `atomic_add` counters), no wave intrinsics, so the check is repetition at scale. `agent_space/probes/delaunay_race.py` (below): jittered grids (jitter 0.3, general position, so the Delaunay triangulation is unique), each flipped on the CPU once and on `cuda:0` several times from the same input; each GPU result checked for positive areas, manifold edges and the in-circle condition, compared triangle for triangle with the CPU result, and flipped again (must flip 0):
+
+| grid | seeds x repeats | result |
+|---|---|---|
+| 40 x 40 (3200 triangles) | 20 x 5 | 100 of 100 match |
+| 100 x 100 (20000 triangles) | 20 x 5 | 100 of 100 match |
+| 300 x 300 (180000 triangles) | 4 x 3 | 12 of 12 match |
+
+Plus the suite's geometry group above (`test_flip_grid_large` and the others, both devices). No race seen on wave32.
+
+### 5. Struct texture field (finding 1 of session 3)
+`agent_space/probes/struct_tex.py cuda:0 32 64 128 256` (session 3's script): head `5c5d62d4`: reduce key and texture right at every block_dim; sort keys right, textures wrong 138 of 256, 244 of 512, 492 of 1024, 1064 of 2048. 1.17 release wheel: reduce texture wrong at every block_dim, sort the same counts. The same as gfx942 and NVIDIA's 1.18.0 wheel on the V100; `warp-struct-sort-texture-field-not-shuffled` was closed by jeff as upstream behavior while this round ran. Not changed.
+
+### 6. BVH and mesh benchmarks (C.5 on wave32; deferral `warp-bvh-flat-loop-slower-on-gfx942`)
+Upstream's `benchmark_bvh.py` and `benchmark_mesh.py` copied to `agent_space/probes`; three trees: the 1.17 wheel, the head, and `agent_space/scratchbvh` (a copy of the head's `warp` package whose `bvh_query_next_impl` body is 1.17's loop with `prim_cur` standing in for `primitive_counter`, made by `agent_space/mkscratch.py`); three rounds of the three trees (`agent_space/bench.sh`), `HIP_VISIBLE_DEVICES=1`. Round 1 ran while the GPU showed about 20 % activity from outside this job at its start and its tiled numbers are uniformly about 30 % higher in all three trees, so the table gives rounds 2 and 3 (ms; the per-thread rows agree within 1 % between rounds except where noted):
+
+| query | 1.17 wheel | 1.18 `5c5d62d4` | 1.18 with 1.17's loop (scratch) |
+|---|---|---|---|
+| BVH AABB, per thread | 0.394, 0.423 | **0.629, 0.629 (+49 to +60 %)** | 0.393, 0.393 |
+| BVH ray, per thread | 0.426, 0.439 | **0.559, 0.559 (+27 to +31 %)** | 0.426, 0.427 |
+| BVH sphere, per thread | 0.609, 0.624 | **0.774, 0.775 (+24 to +27 %)** | 0.613, 0.614 |
+| BVH AABB tiled, block_dim 32 / 256 | 0.032-0.035 / 0.023-0.025 | 0.032 / 0.023 | 0.032-0.034 / 0.023-0.026 |
+| BVH ray tiled, block_dim 32 / 256 | 0.039-0.041 / 0.023-0.025 | 0.039 / 0.023 | 0.038 / 0.023 |
+| mesh AABB, per thread | 1.540, 1.607 | 1.394, 1.395 (-9 to -13 %) | 1.394, 1.394 |
+| mesh AABB tiled, block_dim 32 / 256 | 0.060-0.063 / 0.032-0.035 | 0.060 / 0.032 | 0.060-0.061 / 0.032 |
+
+Every run verified its tiled results against the per-thread ones (average hits 34.9 AABB, 16.9 ray for the BVH, 235.8 for the mesh, the same in all trees). **On wave32 the flat loop costs per-thread BVH queries 24 to 60 %, as on gfx942 (31 to 53 %), and 1.17's loop restores 1.17's speed exactly**; tiled queries and the mesh query (which does not use `bvh_query_next_impl`) are unaffected, the mesh per-thread query faster than 1.17 as on gfx942. For jeff's open BVH decision: the cost is the same on both wave widths. Not changed.
+
+### 7. C.4 `inline=False` with tiles on wave32
+`agent_space/probes/inline_tiles.py <mode>` (two `inline=False` functions, one doing a shared-memory `tile_load`/`tile_map`/`tile_reduce`, one a shared-memory `tile_sort`, called from a tiled kernel; 8 rows of 256 floats): correct at block_dim 32, 64, 128, 256 in release and in debug mode, and in every module's `gfx1100.hsaco` both functions and their adjoints are `FUNC` symbols (`llvm-readelf -sW`), so the calls stay real.
+
+### Deferrals (wave32 behavior; code not changed)
+- `warp-bvh-flat-loop-slower-on-gfx942` (open): measured on wave32, section 6.
+- `warp-cpu-blocks-debug-broadcast-assert` (open): the same host assertion and the same 29 crashed cases in the debug tile run, section 2; host code, independent of the GPU.
+- `warp-struct-sort-texture-field-not-shuffled` (closed by jeff during this round): the same counts on wave32, section 5.
+Nothing in this round failed, so no ROCm defect is suspected and no comparison with the warp-1.14 to 1.17 deferrals was needed.
+
+### Native and build files touched in this round (for the nvcc check)
+None. No fork commit; the mi355 check and the V100 check at `5c5d62d4` still describe the tree.
+
+### Surface accounting
+Moved `owed` -> `covered` (15), each with its evidence: `feature:segment-offset-validation`, `feature:sparse`, `feature:apic-bsr-topology` (B.1/B.3, wave64 and wave32, cache on and off); `feature:device-textures`, `feature:texture-int32-rejection`, `test:texture`, `test:texture-compiler` (software sampler on gfx942, hardware sampler on gfx1100, the V100 run); `feature:func-inline-hint`, `test:func-inline`; `feature:composite-slot-atomics`, `feature:deterministic-mode`, `test:deterministic`; `feature:geometry-module`, `test:geometry-module`; `feature:libmathdx-replacement` (C.6 measured on gfx942, the Cholesky and matmul tile tests passing on wave32 in both modes). Left `owed`: `device:tile-wavefront-width` and `test:tile` (C.1's proof also names gfx950, release and debug mode, not yet run); `feature:bvh-mesh-hashgrid` (jeff's open BVH decision); `runtime:device-compile-predicate`, `feature:cpu-blocks`, `test:cpu-blocks`, `feature:cub-to-hipcub`, `library:warp-native-aot` (Windows, Phase 4); the rest as session 3 left them. `surface.py check warp-1.18`: fully accounted for (78 owed, 25 covered, 11 scoped out).
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). Phase 2's wave32 part and Phase 1's owed wave32 runs are done with no change needed. Open: jeff's ruling on the BVH loop (now measured on both wave widths) and on the CPU-block debug assertion deferral; C.1's gfx950 run (release and debug tiles); Phases 3 to 6.
+
+### Scripts
+`agent_space/probes/delaunay_race.py` (`python delaunay_race.py <device> <seeds> <repeats> <n> [<n> ...]`):
+```python
+import sys
+
+import numpy as np
+
+import warp as wp
+import warp.geometry
+
+wp.config.log_level = getattr(wp, "LOG_WARNING", 30)
+wp.init()
+dev, seeds, reps = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+sizes = [int(s) for s in sys.argv[4:]] or [40]
+
+
+def grid(n, jitter, seed):
+    xs, ys = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+    p = np.stack([xs.ravel(), ys.ravel()], axis=1).astype(np.float32)
+    rng = np.random.default_rng(seed)
+    inner = (xs.ravel() > 0) & (xs.ravel() < n) & (ys.ravel() > 0) & (ys.ravel() < n)
+    p[inner] += rng.uniform(-jitter, jitter, size=(int(inner.sum()), 2)).astype(np.float32)
+    vid = lambda i, j: i * (n + 1) + j
+    t = []
+    for i in range(n):
+        for j in range(n):
+            bl, br, tr, tl = vid(i, j), vid(i + 1, j), vid(i + 1, j + 1), vid(i, j + 1)
+            t += [[bl, br, tr], [bl, tr, tl]]
+    return p, np.array(t, dtype=np.int32)
+
+
+def canon(tris):
+    return sorted(tuple(np.roll(t, -int(np.argmin(t)))) for t in tris.tolist())
+
+
+def valid(p, tris):
+    a = p[tris[:, 0]]; b = p[tris[:, 1]]; c = p[tris[:, 2]]
+    area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    if (area <= 0).any():
+        return "non-positive area"
+    edges = {}
+    for ti, t in enumerate(tris.tolist()):
+        for j in range(3):
+            e = (min(t[(j + 1) % 3], t[(j + 2) % 3]), max(t[(j + 1) % 3], t[(j + 2) % 3]))
+            edges.setdefault(e, []).append((ti, j))
+    for e, inc in edges.items():
+        if len(inc) > 2:
+            return "non-manifold"
+        if len(inc) == 2:
+            (t0, _), (t1, a1) = inc
+            A, B, C = (p[k].astype(np.float64) for k in tris[t0]); D = p[tris[t1][a1]].astype(np.float64)
+            m = np.array([[A[0]-D[0], A[1]-D[1], (A[0]-D[0])**2+(A[1]-D[1])**2],
+                          [B[0]-D[0], B[1]-D[1], (B[0]-D[0])**2+(B[1]-D[1])**2],
+                          [C[0]-D[0], C[1]-D[1], (C[0]-D[0])**2+(C[1]-D[1])**2]])
+            if np.linalg.det(m) > 1e-9:
+                return "not Delaunay"
+    return None
+
+
+bad = 0
+total = 0
+for n in sizes:
+    for seed in range(seeds):
+        p, t = grid(n, 0.3, seed)
+        pc = wp.array(p, dtype=wp.vec2, device="cpu"); tc = wp.array(t, dtype=wp.int32, device="cpu")
+        fc = int(warp.geometry.delaunay_edge_flip(pc, tc).numpy()[0])
+        ref = canon(tc.numpy())
+        for r in range(reps):
+            pg = wp.array(p, dtype=wp.vec2, device=dev); tg = wp.array(t, dtype=wp.int32, device=dev)
+            fg = int(warp.geometry.delaunay_edge_flip(pg, tg).numpy()[0])
+            out = tg.numpy()
+            err = valid(p, out)
+            same = canon(out) == ref
+            again = int(warp.geometry.delaunay_edge_flip(pg, tg).numpy()[0])
+            total += 1
+            if err or not same or again != 0:
+                bad += 1
+                print(f"BAD n={n} seed={seed} rep={r}: {err} same_as_cpu={same} flips gpu={fg} cpu={fc} second_pass={again}", flush=True)
+    print(f"n={n}: {seeds} seeds x {reps} repeats done", flush=True)
+print(f"RESULT {wp.__version__} {dev}: {total - bad} of {total} runs match the CPU triangulation and are valid Delaunay")
+```
+
+`agent_space/mkscratch.py <copy>/warp/native/bvh.h` replaces the text from `    // A single flat loop: every iteration` up to `// Per-kind public iterators.` with warp-1.17's `while (query.count) { ... } return false; }` body from `release/1.17.0.amd0:warp/native/bvh.h`, with `query.primitive_counter` spelled `query.prim_cur` (1.18's constructor initializes it to 0).
+
+`agent_space/probes/inline_tiles.py` (`ROCM_ROOT=<rocm root> python inline_tiles.py <release|debug>`):
+```python
+import glob, os, subprocess, sys
+
+import numpy as np
+
+import warp as wp
+
+wp.config.mode = sys.argv[1]
+wp.init()
+dev = "cuda:0"
+N = 256
+
+
+@wp.func(inline=False)
+def ool_row_sum(a: wp.array2d[float], row: int) -> float:
+    t = wp.tile_load(a[row], shape=N, storage="shared")
+    t2 = wp.tile_map(wp.mul, t, t)
+    s = wp.tile_reduce(wp.add, t2)
+    return s[0]
+
+
+@wp.func(inline=False)
+def ool_row_sorted_min(a: wp.array2d[float], row: int) -> float:
+    k = wp.tile_load(a[row], shape=N, storage="shared")
+    v = wp.tile_arange(N, dtype=int, storage="shared")
+    wp.tile_sort(k, v)
+    return k[0] + float(v[0]) * 0.0
+
+
+@wp.kernel
+def kern(a: wp.array2d[float], out_sum: wp.array[float], out_min: wp.array[float]):
+    row = wp.tid()
+    s = ool_row_sum(a, row)
+    m = ool_row_sorted_min(a, row)
+    out_sum[row] = s
+    out_min[row] = m
+
+
+rng = np.random.default_rng(3)
+x = rng.standard_normal((8, N)).astype(np.float32)
+a = wp.array(x, device=dev)
+ok = True
+for bd in (32, 64, 128, 256):
+    s = wp.zeros(8, dtype=float, device=dev); m = wp.zeros(8, dtype=float, device=dev)
+    wp.launch_tiled(kern, dim=8, inputs=[a, s, m], block_dim=bd, device=dev)
+    good = np.allclose(s.numpy(), (x * x).sum(1), rtol=1e-4) and np.array_equal(m.numpy(), x.min(1))
+    ok &= good
+    print(sys.argv[1], "block_dim", bd, "correct", good, flush=True)
+nm = os.path.join(os.environ["ROCM_ROOT"], "lib/llvm/bin/llvm-readelf")
+for f in glob.glob(os.path.join(os.environ["WARP_CACHE_PATH"], "**", "*.hsaco"), recursive=True):
+    syms = subprocess.run([nm, "-sW", f], capture_output=True, text=True).stdout
+    funcs = sorted({l.split()[-1] for l in syms.splitlines() if "FUNC" in l and "ool_row" in l})
+    print(os.path.basename(f), "out-of-line symbols:", funcs)
+print("RESULT", "ok" if ok else "WRONG")
+```
