@@ -9,10 +9,16 @@
       "refs": [
         "projects/warp-1.18/notes.md#porting-session-2"
       ],
-      "status": "open",
+      "status": "not-applicable",
       "upstream_issue": null,
       "created_at": "2026-12-17T20:38:43Z",
-      "decided": null
+      "decided": null,
+      "closed": {
+        "as": "not-applicable",
+        "reason": "Upstream Warp behavior, not a port or ROCm defect: NVIDIA's own 1.17.0 to 1.20.0 wheels give the same wrong result on a V100 from the second graph launch on. Not sent to NVIDIA.",
+        "by": "jeffdaily",
+        "at": "2026-12-17T20:48:24Z"
+      }
     },
     {
       "id": "warp-struct-sort-texture-field-not-shuffled",

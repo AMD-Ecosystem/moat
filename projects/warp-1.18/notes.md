@@ -639,3 +639,44 @@ The sort experiment's codegen change (`warp/_src/codegen.py`, the `else` branch 
 
 ## Lesson for cuda-to-rocm: widening a parameter type for HIP can change which overload CUDA picks
 For `faults-wavefront.md`, beside the 64-bit lane-mask entries. A port changed the mask parameter of a generated struct overload from `int` to the project's lane-mask type, which is 64-bit on AMD GPUs and `unsigned int` on CUDA, so that it would not truncate a wave64 mask. The caller passes that mask type, and a generic `template <typename T> T f(T, int, mask_t)` competes with the non-template overload. With `int` the template was the exact match and won, on CUDA (an `unsigned int` argument) and on HIP (a 64-bit argument); after the change the non-template overload became the exact match on both backends and won instead. It handled fewer field types than the template (it copied a texture field from the calling lane rather than shuffling it), so reductions over such structs returned wrong values on both backends, and the CUDA build silently called different code from upstream. When a port edits the parameter type of an overload, list the other candidates for each call and check which one wins on each backend (a `-G` PTX or `-O0` code object shows the call), and prefer leaving upstream's signature alone when the overload is not meant to be selected on the port's backend.
+## Captured in-place bsr_axpy on NVIDIA (2026-12-17, coordinator, one V100)
+
+Porting session 2's B.3 finding (deferral `warp-bsr-axpy-inplace-graph-relaunch`), checked on upstream's own `+cu12` wheels from NVIDIA's GitHub releases, Tesla V100-SXM2-32GB, driver 575.57.08, one short `srun` (script below). A graph captures one `bsr_axpy(A, B)` that adds blocks to B, and is launched three times; each launch is compared with the same number of eager calls.
+
+| upstream version | `cuda:0` | `cpu` |
+|---|---|---|
+| 1.17.0 | launch 1 right, 2 and 3 wrong | wrong from launch 1 |
+| 1.18.0 | launch 1 right, 2 and 3 wrong | same as `cuda:0` |
+| 1.19.0 | launch 1 right, 2 and 3 wrong | same |
+| 1.20.0 | launch 1 right, 2 and 3 wrong | same |
+
+From launch 2 on B has 3 blocks instead of 4 (offsets `[0 2 3]`), the same shape as on gfx942. This is upstream behavior on NVIDIA GPUs, present through 1.20.0, so it is not a port or ROCm defect. The ruling on the deferral is jeff's.
+
+```python
+import sys
+import warp as wp, warp.sparse as sp
+wp.config.log_level = getattr(wp, "LOG_WARNING", 30)
+wp.init()
+dev = sys.argv[1]
+def mats():
+    i = lambda x: wp.array(x, dtype=int, device=dev)
+    f = lambda x: wp.array(x, dtype=float, device=dev)
+    A = sp.bsr_from_triplets(2, 2, i([0, 1]), i([1, 0]), f([4.0, 5.0]))
+    B = sp.bsr_from_triplets(2, 2, i([0, 1]), i([0, 1]), f([1.0, 2.0]))
+    return A, B
+def show(B):
+    wp.synchronize()
+    o = B.offsets.numpy()[:3].tolist(); n = o[-1]
+    return o, B.columns.numpy()[:n].tolist(), B.values.numpy()[:n].ravel().tolist()
+A, E = mats()
+eager = []
+for _ in range(3):
+    sp.bsr_axpy(A, E); eager.append(show(E))
+A, B = mats()
+with wp.ScopedCapture(device=dev) as c:
+    sp.bsr_axpy(A, B)
+for k in range(3):
+    wp.capture_launch(c.graph)
+    g = show(B)
+    print("RESULT", wp.__version__, dev, "launch", k + 1, "OK" if g == eager[k] else "WRONG", "got", g, "eager", eager[k], flush=True)
+```
