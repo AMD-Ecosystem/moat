@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-17T07:16:48Z",
+  "updated_at": "2026-12-17T07:47:35Z",
   "head_sha": "4557a78b7fc71106a4d98b20b50da095009dd5c7",
   "depends_on": [],
   "waivers": {
@@ -20,66 +20,6 @@
     }
   },
   "platforms": {
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-07T20:43:03Z",
-      "updated_at": "2026-12-07T20:43:03Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "validated_prior": [
-        "9e0fb865cd2e38dcc0db5e0e55497f40fb71f733"
-      ]
-    },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
-      "failed_sha": null,
-      "started_at": "2026-12-02T17:19:55Z",
-      "completed_at": "2026-12-03T19:38:49Z",
-      "updated_at": "2026-12-04T06:14:34Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer",
-      "state": "completed",
-      "validated_prior": [
-        "2990b404105a2886916b6095e0e3d95ff06fee24"
-      ],
-      "carry_forward": {
-        "from": "2990b404105a2886916b6095e0e3d95ff06fee24",
-        "to": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
-        "method": "squash",
-        "detail": "tree-identical squash of the validated head",
-        "at": "2026-12-04T06:14:34Z"
-      }
-    },
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
@@ -117,14 +57,14 @@
         "at": "2026-12-04T06:14:34Z"
       }
     },
-    "windows-gfx1151": {
+    "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
       "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-11-11T18:18:28Z",
+      "started_at": "2026-12-02T17:19:55Z",
+      "completed_at": "2026-12-03T19:38:49Z",
+      "updated_at": "2026-12-04T06:14:34Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -138,7 +78,18 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "intake"
+      "last_agent": "reviewer",
+      "state": "completed",
+      "validated_prior": [
+        "2990b404105a2886916b6095e0e3d95ff06fee24"
+      ],
+      "carry_forward": {
+        "from": "2990b404105a2886916b6095e0e3d95ff06fee24",
+        "to": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
+        "method": "squash",
+        "detail": "tree-identical squash of the validated head",
+        "at": "2026-12-04T06:14:34Z"
+      }
     },
     "linux-gfx1201": {
       "blocked": false,
@@ -176,6 +127,33 @@
         "at": "2026-12-04T06:14:34Z"
       }
     },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "4557a78b7fc71106a4d98b20b50da095009dd5c7",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-17T07:47:34Z",
+      "updated_at": "2026-12-17T07:47:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "9e0fb865cd2e38dcc0db5e0e55497f40fb71f733",
+        "2a121244557e06bf2a5de13c9a11af024ba4dfec"
+      ]
+    },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
@@ -199,6 +177,29 @@
       },
       "last_agent": "validator",
       "state": "completed"
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-11-11T18:18:28Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
     }
   },
   "license_spdx": "Apache-2.0",
@@ -224,7 +225,6 @@
     "at": "2026-12-17T07:12:15Z"
   },
   "reviewed_sha": "4557a78b7fc71106a4d98b20b50da095009dd5c7",
-  "porting": null,
   "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/1",
   "pr_approval": {
     "approved_by": "jeffdaily",
