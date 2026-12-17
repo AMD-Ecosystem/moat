@@ -1251,3 +1251,4 @@ cdb -G -c 'sxe -c "~;.lastevent;kn 30;q" av; sxe -c "~;.lastevent;kn 30;q" c0000
 ```
 (Use `sxe -c2` in place of `sxe -c` for `av` if the run stops on a first-chance access violation before `[DONE]`.)
 Repeat until one run faults (4 of 6 did); without the debugger, `'{0:X8}' -f $LASTEXITCODE` gives the real NTSTATUS behind the 127. It is this race if the faulting thread is `ParLocalExecutor` in `RtlFreeHeap` called from `catboost-cuda-methods-ut`, or if it is the main thread in `RtlFreeHeap` during exit while `~` still lists a `ParLocalExecutor` thread. A fault on a `GpuWorker` thread, or inside `amdhip64_7.dll`, rules it out and points back at the HIP teardown.
+- TPairwise/TPointwise TestPairwiseHistPlusDiagDer2WithoutOneHot: test verdict `[good] TPairwiseHistogramTest::TestPairwiseHistPlusDiagDer2WithoutOneHot`; process line `rc=0 pakGB=ÿþ4.66 vrict=non wall=1838s`; wall 1838s, peak working set 4.66 GB.
