@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T14:20:14Z",
+  "updated_at": "2026-12-17T14:20:16Z",
   "head_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
   "depends_on": [],
   "waivers": {
@@ -20,6 +20,54 @@
     }
   },
   "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
+      "started_at": "2026-12-17T04:08:58Z",
+      "completed_at": null,
+      "updated_at": "2026-12-17T14:20:16Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "validation-failed"
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "7f0c9b24673883c9bab893f04300099567ae5b46",
+      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
+      "started_at": "2026-12-17T08:43:46Z",
+      "completed_at": "2026-12-17T10:10:11Z",
+      "updated_at": "2026-12-17T13:39:31Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator"
+    },
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
@@ -48,77 +96,6 @@
       ],
       "last_agent": "validator"
     },
-    "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "7f0c9b24673883c9bab893f04300099567ae5b46",
-      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
-      "started_at": "2026-12-17T08:43:46Z",
-      "completed_at": "2026-12-17T10:10:11Z",
-      "updated_at": "2026-12-17T13:39:31Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator"
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": "7f0c9b24673883c9bab893f04300099567ae5b46",
-      "started_at": "2026-12-17T04:08:58Z",
-      "completed_at": null,
-      "updated_at": "2026-12-17T13:53:11Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer",
-      "state": "validation-failed"
-    },
-    "windows-gfx1151": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-17T04:05:20Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "planner"
-    },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
@@ -144,6 +121,29 @@
       "validated_prior": [
         "6368a691a3999be0cbb5c32e956c5c858653cbec"
       ]
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-17T04:05:20Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner"
     },
     "linux-gfx1100": {
       "blocked": false,
@@ -195,6 +195,5 @@
     "since": "2026-12-17T13:49:36Z",
     "at": "2026-12-17T13:53:11Z"
   },
-  "reviewed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
-  "porting": null
+  "reviewed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6"
 }
