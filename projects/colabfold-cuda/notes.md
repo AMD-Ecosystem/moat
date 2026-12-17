@@ -331,3 +331,197 @@ upstream's `gate.py`.
 Baseline GPUs (jeff, 2026-12-17): no H100 was free, so the NVIDIA side runs on the Slurm cluster's V100
 (sm_70, the same Volta path the HIP build uses) for `--exact` and `--no-fp8`, and on the RTX PRO 4000
 Blackwell (sm_120) for FP8. Not yet run.
+
+## Porter round 1, per-card baselines and P3 FP8 (2026-12-17, linux-gfx942, MI300X, TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16 / AMD clang 24)
+
+Resumed the stopped job mi300b-20261216-231959 (two local commits, never pushed, plus an uncommitted `multigpu.cuh` diff): its
+commits were fetched into a fresh clone and checked, its diff finished, and every gate re-run on the final tree. P4 (speed)
+is not started. Upstream had no new commits on either repository at the time (colabfold-cuda `1ca029d`, colabfold-cpp `15a2135`
+both still the tips), so no sync merge was needed at the end of P3.
+
+### Branches and commits
+
+- colabfold-cpp `moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0`, unchanged this round (one commit on `15a2135`, scanned by
+  hand again for in-house words: clean).
+- colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` = head_sha, three commits on `7685bcd`:
+  1. `ece5cbc` `[ROCm]` `gate_baseline.gpu()` names AMD cards (rocminfo's marketing name, else the gfx target, after nvidia-smi
+     answers nothing: "AMD Instinct MI300X" -> `mi300x`), and `af2/gate-baseline.mi300x.json` (below).
+  2. `6aa28fb` `[ROCm]` FP8 through hipBLASLt: `fp8Tensor()` true on gfx94x / gfx950 / gfx12 (false on gfx90a, gfx11, gfx1151 and
+     under `--no-fp8`), the e4m3 encoding per target (`LF_E4M3`: FNUZ in a gfx94x device pass, OCP elsewhere; the host pass and
+     the hipBLASLt type follow the running GPU through `lfE4m3Fnuz()`), `fp8Max()` (240 on FNUZ, 448 otherwise) replacing the
+     literal 448 in the three power-of-two weight scales, and `fp8Mma()` (false on HIP, `fp8Tensor()` on CUDA) gating the
+     hand-written e4m3 `mma.sync` kernels, which stay compiled out on AMD.
+  3. `6368a69` `[ROCm]` `visibleGpus()` counts HIP/CUDA/ROCR_VISIBLE_DEVICES, else the kfd topology's GPU nodes (below).
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. `git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp` = 2ef67e2.
+
+### AMD per-card baselines (approved rule, notes above)
+
+`af2/gate-baseline.mi300x.json` is the A100 file with four cases re-recorded by `python3 af2/gate.py --write
+--only=5caj-seq,1brs-multimer,5caj-seq-model3,1brs-multimer-template-model5` on this card at `ece5cbc`'s tree. Each had MOVED
+against the A100 on the default path and agrees within the gate's tolerances (RMSD 0.05 A, pLDDT 0.5, pTM 0.01) with this
+card's own float32 `--exact` fold, which misses the A100 the same way:
+
+| case | default (recorded) | `--exact` (this card) | A100 |
+|---|---|---|---|
+| 5caj-seq | 21.826 / 31.97 / 0.2131 | 21.882 / 31.95 / 0.2132 | 22.636 / 32.14 / 0.2133 |
+| 1brs-multimer | 17.285 / 38.41 / 0.1798 | 17.175 / 38.36 / 0.1812 | 17.68 / 38.35 / 0.1795 |
+| 5caj-seq-model3 | 22.999 / 31.31 / 0.2150 | 23.136 / 31.18 / 0.2149 | 22.701 / 31.88 / 0.2177 |
+| 1brs-multimer-template-model5 | 0.244 / 95.75 / 0.9106 | 0.245 / 95.75 / 0.9106 | 0.388 / 95.52 / 0.9095 |
+
+The other eight af2 cases keep the A100 numbers (they pass against them here). No af3 baseline was written: every cleared af3
+case passes against the A100 file. The baseline is CUDA-neutral: nvidia-smi still answers first, and an A100 still reads and
+writes `gate-baseline.json`.
+
+### P3 as built: which FP8 forms run on gfx942
+
+With `fp8Tensor()` true, the default path differs from `--no-fp8` only where a caller reaches an e4m3 GEMM. On the round-one
+(Volta-emulation, `ccOf()` = 70) HIP path that is exactly one form:
+
+- **AF2 outer product mean** (`evoformer.cuh` `f8 = fp8Tensor()`: `opmToF8K` writes both operands e4m3 at the row scale 2^-k, and
+  `fp8GemmTN` runs them through hipBLASLt into f16). hipBLASLt's log (`HIPBLASLT_LOG_MASK=32`) of a 5caj-msa fold shows 320 e4m3
+  matmuls of 8352 x 320|8032 x 512|1024 with the FNUZ data type (the `CUDA_R_8F_E4M3` macro evaluates to
+  `HIP_R_8F_E4M3_FNUZ` = 1000 on this card, checked in-process; the log's `f8_r` is hipBLASLt's bench name for it).
+- Not reached on HIP, by upstream's own guards, not by anything added: the MSA attention/transition e4m3 GEMMs (`f8m::gemm`,
+  behind the bf16 MSA path `BF`, and `MSA16_HALF = !bf16Kernels()` is true here); AF2's fused e4m3 triangle (`af2Wide128()` needs
+  `ccMajor() >= 8` and 96 KB of shared memory); af3's blocked e4m3 triangle (`blockedFused` needs `bf16Tensor()` = `ccMajor() >= 8`);
+  the sharded multi-GPU triangle (below). These come with P4, when `ccOf()` stops reporting the Volta class.
+- Compiled out on HIP and gated by `fp8Mma()`: `fp8kern.cuh`, flash8 (`LF_FP8_ATTN`), `fp8msa.cuh`'s `transition8K`. So the
+  attention-probability bound (flash's P scaled to 2^8.5 = 362 > 240) is not reachable in this round; it is P4's problem, to be
+  solved with a per-format scale when flash8 gets its MFMA form.
+
+**FNUZ saturation (240 max-normal).** The weight scales fill `fp8Max()`, so a weight is never saturated. The opm operands are
+the LayerNorm'd MSA projections scaled by 2^-k (k from the row count), unscaled otherwise: measured with a scratch-only build (never committed:
+`--define=LF_F8_SAT_PROBE`, a device-side byte counter at the two e4m3 GEMM entry points, accumulated across every call,
+capture-safe) over whole folds on gfx942:
+
+| fold | e4m3 operand bytes counted (A / B) | bytes at +-240 (0x7f / 0xff) | FNUZ NaN (0x80) | zero |
+|---|---|---|---|---|
+| 5caj-msa, default | 1,941,405,696 / 970,702,848 | 0 / 0 | 0 | 0.078% / 0.077% |
+| 6mrr, default | none: no e4m3 GEMM ran | | | |
+| 1brs-multimer, default | none | | | |
+
+So on the one FP8 form this round reaches, nothing saturates at the FNUZ maximum (the 2^-k row scale keeps the opm operands far
+inside 240), no NaN encoding is produced, and the in-process `CUDA_R_8F_E4M3` is `HIP_R_8F_E4M3_FNUZ` (1000). The 6mrr and
+1brs folds reach no e4m3 GEMM at all (the fused outer product mean runs on the deep-MSA path only), which is why their default
+and `--no-fp8` numbers are byte-identical.
+
+### Gate results at 6368a691a3999be0cbb5c32e956c5c858653cbec's tree (gfx942)
+
+All runs under `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`, from the fork checkout, with the af2 gate holding this card to
+`gate-baseline.mi300x.json` and the af3 gate to the A100 file. Default path = FP8 on (`fp8Tensor()` true).
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: exit 0, 33 of 33 lines ok (12 folds, 2 refusals,
+17 served folds all rms 0.0000 against their cold folds, 3 multi checks). Default against `--no-fp8` and `--exact` (the two arms
+through the gate's own `fold_cases()`/`run_fold()`, RMSD / pLDDT / pTM):
+
+| case | default (FP8 on) | `--no-fp8` | `--exact` | A100 |
+|---|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6084 | 1.884 / 85.34 / 0.6084 | 1.883 / 85.35 / 0.6084 | 1.884 / 85.44 / 0.6084 |
+| 5caj-seq | 21.826 / 31.97 / 0.2131 | same | 21.882 / 31.95 / 0.2132 | 22.636 / 32.14 / 0.2133 |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | same | 0.208 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 |
+| 1brs-multimer | 17.285 / 38.41 / 0.1798 | same | 17.175 / 38.36 / 0.1812 | 17.68 / 38.35 / 0.1795 |
+| 1brs-multimer-template | 0.284 / 94.91 / 0.8923 | same | 0.286 / 94.92 / 0.8924 | 0.323 / 94.66 / 0.8912 |
+| 6mrr-x12-monomer | 0.901 / 81.30 / 0.2352 | same | 0.902 / 81.34 / 0.2346 | 0.951 / 81.28 / 0.2365 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | 1.809 / 96.01 / 0.9136 | 1.813 / 96.02 / 0.9135 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | same | same | 1.795 / 96.08 / 0.9145 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | same | 0.227 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 |
+| 5caj-seq-model3 | 22.999 / 31.31 / 0.2150 | same | 23.136 / 31.18 / 0.2149 | 22.701 / 31.88 / 0.2177 |
+| 1brs-multimer-template-model5 | 0.244 / 95.75 / 0.9106 | same | 0.245 / 95.75 / 0.9106 | 0.388 / 95.52 / 0.9095 |
+| 5caj-two-slots | 0.206 / 97.47 / 0.9275 | same | 0.207 / 97.47 / 0.9275 | 0.208 / 97.47 / 0.9274 |
+
+FP8 on moves one digit of one case (5caj-msa pTM 0.9136 -> 0.9135), consistent with the one e4m3 form reached (the outer product
+mean of a deep MSA). Times: default 6mrr 572 ms, 5caj-msa 9.56 s, 6mrr-x12-monomer 50.2 s; `--exact` 153 ms / 4.15 s / 14.9 s.
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0 (4 folds ok, `--defaults rows` ok);
+the model-filtered served arm (`af3_served.py`, 7 served folds, all rms 0.0000) ok; `--no-fp8` and `--exact` arms through the
+gate's `cases()` with the flag appended:
+
+| case | default | `--no-fp8` | `--exact` | A100 |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.48 / 0.8113 | same | same | 0.578 / 96.49 / 0.8093 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | same | 1.615 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 | same | same | 0.823 / 89.58 / 0.8727 |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 | same | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 |
+
+Default equals `--no-fp8` on every af3 case, as it must: no e4m3 form is reachable in cf-af3 on this path (above).
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm` and `af3 --model=boltz2`: PASS on `--exact`, `--no-fp8` and default (6 PASS).
+
+**Boltz-2 stand-in for the nine af3-model inputs** (ruling above; `af3_standin.py`: the gate's af3 cases run with `--model=boltz2`,
+scored by the gate's `run()` with its bond checks, A100 af3 numbers beside them for orientation only, since the model differs;
+the NVIDIA boltz2 numbers these are held to are owed from the V100 / RTX PRO 4000 jobs). RMSD / pLDDT / pTM, then the gate's
+ligand and nucleic bond rms (A) where it scores them:
+
+| input | default (FP8 on) | `--no-fp8` | `--exact` | A100 af3 |
+|---|---|---|---|---|
+| 6mrr | 0.581 / 96.48 / 0.8113 | same | same | 0.616 / 87.77 / 0.7653 |
+| 6mrr-gol-sep3 | 1.628 / 89.05 / 0.9254, ligand 0.074 | same | 1.631 / 89.05 / 0.9253, ligand 0.072 | 1.509 / 90.04 / 0.8487 |
+| dna-duplex | - / 95.25 / 0.5744, nucleic 0.064 | same | - / 95.26 / 0.5744, nucleic 0.064 | - / 93.43 / 0.2056 |
+| dna-5cm | - / 91.12 / 0.7977, ligand 0.039, nucleic 0.035 | same | - / 91.12 / 0.7978, same bonds | - / 93.8 / 0.8138 |
+| kitchen-sink | - / 64.60 / 0.9386, ligand 0.515, nucleic 0.035 | same | - / 66.27 / 0.9525, ligand 0.517, nucleic 0.036 | - / 83.1 / 0.8573 |
+| glycan | - / 94.15 / 0.8813, ligand 0.029 | same | - / 94.23 / 0.8861, ligand 0.027 | - / 45.77 / 0.4064 |
+| 5caj-msa | 1.619 / 95.13 / 0.9557 | same | 1.625 / 95.13 / 0.9552 | 2.029 / 95.48 / 0.9518 |
+| 5caj-template | 0.267 / 97.76 / 0.9757 | same | 0.267 / 97.75 / 0.9759 | 0.489 / 94.89 / 0.9502 |
+| 1brs-template | 0.561 / 96.12 / 0.9690 | same | 0.567 / 96.14 / 0.9689 | 0.547 / 94.74 / 0.9375 |
+
+Every input folds under boltz2 (ligands, modified residue, DNA, methylated bases, the kitchen sink's RNA/ions/glycans/SMILES ATP,
+the glycan chain, MSA, templates, the two-chain template), with finite scores and bond geometry within the gate's usual range.
+The kitchen sink is the chaotic one here too (f16 path 64.60 against f32 66.27); it is the case upstream names as card-dependent.
+Default and `--no-fp8` are identical on all nine.
+
+### Owed checks done here
+
+omm relax, all on GPU 0, programs built by hand from the HIP sources (`hipcc -x hip -O3 -std=c++17 --offload-arch=gfx942
+-fgpu-default-stream=per-thread -Ihip/shim -include hip/cuda_to_hip.h -Iomm/relax`, `lbfgs.cpp` through g++ as plain C++, since
+the forced include is HIP-only):
+- `./cf-af2 --sequence=<6MRR> --out=6mrr.pdb --relax`: fold 85.34 / 0.6084, `relaxed: energy 1317.6 -> -2067.0 kcal/mol, rmsd
+  0.451 A, 1 pass, 0 residues with violations (182 ms)`.
+- `omm-relax --pdb=<pred> --out=...` / `test_relax <pred> <out> 0` / `test_gpu <relaxed>` on the 6mrr, 5caj-template and
+  1brs-multimer-template gate folds:
+
+| structure | omm-relax energy (kcal/mol), rmsd, violations | test_relax | test_gpu (host double vs GPU) |
+|---|---|---|---|
+| 6mrr | 1317.6 -> -2066.8, 0.447 A, 0 | einit 1317.63 efinal -2017.02, rmsd 0.379 A, 331 evaluations / 4 passes | 1170 atoms: -606.7315 vs -606.7339 (diff -2.5e-3), forces rel RMS 2.1e-7 |
+| 5caj-template | 37077.6 -> -6437.3, 0.400 A, 0 | 37077.55 -> -6224.90, 0.364 A, 328 / 4 | 4213 atoms: 4937.2570 vs 4937.2263 (diff -3.1e-2), rel RMS 9.9e-8 |
+| 1brs-multimer-template | 2506.2 -> -5331.1, 0.397 A, 0 | 2506.20 -> -5116.87, 0.317 A, 303 / 4 | 3103 atoms: 1963.7107 vs 1963.6869 (diff -2.4e-2), rel RMS 8.4e-8 |
+
+The GPU energies agree with the host double evaluation to 1e-5 relative and the forces to 1e-7, and every relax converges with no
+violations; the same magnitudes the stopped job saw at 6aa28fb's tree.
+
+`--gpus=2` (GPUs 0 and 1, GPU 1 idle, `HIP_VISIBLE_DEVICES=0,1`): before `6368a69`, cf-af3 refused with "0 GPUs are visible to
+this process" (it counted CUDA_VISIBLE_DEVICES, else `/proc/driver/nvidia/gpus`). After it, the count is right and the fold stops
+one step later, in the trunk: `a sharded pair is bf16: fold with --fast`. The sharded pair needs the bf16 pair (`t.p16`), whose
+eligibility (`pair16Eligible`: the fused triangle and grid forms fit the card's shared memory) is false on this 64 KB-LDS card,
+the same as upstream's T4. So `--gpus` is not available on gfx942 in round one; it needs the forms that fit 64 KB (P4), or a card
+with more LDS (gfx950, 160 KB). Recorded, not a defect of the port.
+
+### Compiles at 6368a691a3999be0cbb5c32e956c5c858653cbec
+
+- HIP, four targets in one fat binary (`bash build.sh af2 af3 --archs="gfx942 gfx950 gfx1100 gfx1201"`, worktree of the pushed
+  head): `built ./cf-af2 ./cf-af3`, exit 0, 6 min 52 s, no `error:` in the log. The gfx950 and gfx1201 objects carry the OCP e4m3 encoding (`LF_E4M3` = `__HIP_E4M3` in their device
+  passes); they are compiled, not run: **owed to the validator on gfx950 (FP8 OCP through hipBLASLt, `HIP_R_8F_E4M3`) and gfx1201**.
+  No gfx950 GPU is reachable from a fleet job (no fleet or ssh configuration in this container).
+- CUDA no-regression, same tree, CUDA 13.5 toolchain wheels as last round (`PATH`, `LIBRARY_PATH`, `CPATH` pointing into the
+  earlier job's `cuda13` directory, read-only): `bash build.sh af2 af3 --archs="75 80 89 90 100" --cuda-home=<cuda13>` ->
+  `built ./cf-af2 ./cf-af3 for sm_75,sm_80,sm_89,sm_90,sm_100`, exit 0, 1 min 49 s, no errors. sm_70 (CUDA 12.8) is being checked separately on the mi355 host.
+
+### Still owed after this round
+
+- gfx950 (OCP FP8 on hardware) and the wave32 platforms (gfx1100 no FP8; gfx1201 OCP FP8): validator.
+- The af2 oracle arm (JAX reference), the NVIDIA `--exact` comparison and the NVIDIA side of the boltz2 stand-in cases (V100
+  for `--exact`/`--no-fp8`, RTX PRO 4000 Blackwell for FP8): separate jobs.
+- `--gpus` on gfx942: P4 (see above).
+- Larger-than-gate inputs on the FP8 path were not folded; the gate's largest is 6mrr-x12-monomer.
+
+## Lesson for cuda-to-rocm: split "the library has FP8 GEMMs" from "the hand e4m3 tensor-core kernels compile here"
+
+Belongs in `libraries.md` (FP8 section) or `faults-numerics.md`. A CUDA project usually has one predicate for FP8 ("the card has FP8
+tensor cores"), and both its cuBLASLt e4m3 GEMMs and its hand-written `mma.sync ... e4m3` kernels hang off it. On AMD those two
+arrive at different times: hipBLASLt's e4m3 GEMMs work on gfx942 (FNUZ), gfx950 and gfx12 (OCP) as soon as the data type and the
+scale maximum (240 on FNUZ, 448 otherwise) are right, while the inline-PTX e4m3 kernels are compiled out until they get MFMA/WMMA
+forms. Give the hand kernels their own predicate (true on CUDA exactly when the old one is, so nothing changes there; false on
+HIP until the kernels exist) and let every caller fall back to the form it already has for cards without the kernel. Then check
+which library forms the host paths actually reach: capability tests such as `ccMajor() >= 8` or shared-memory fits elsewhere in
+the same code can keep an FP8 GEMM out of a fold even though the predicate says FP8 is on, and the only proof is the library's own
+log (`HIPBLASLT_LOG_MASK=32`) or a counter at the GEMM entry point. Found in colabfold-cuda: of five e4m3 GEMM sites, one is
+reached on gfx942 in the correctness round.

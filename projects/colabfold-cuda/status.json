@@ -8,8 +8,8 @@
   "ext_type": "shell-nvcc",
   "stage": "porting",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T06:14:39Z",
-  "head_sha": "7685bcd895b3ba0cb3fecdabb6f716b5ec06c607",
+  "updated_at": "2026-12-17T06:36:02Z",
+  "head_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
   "depends_on": [],
   "porting": {
     "arch": "linux-gfx942",
