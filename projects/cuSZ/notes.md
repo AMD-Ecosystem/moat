@@ -2397,3 +2397,73 @@ Checked (no finding):
 - Commit messages true on this branch: d17df7bb's Linux claims match the configure comparison and the 79-test run; 6022782c's Linux claims match the readelf, codeobj_diff and ctest results; both Windows paragraphs say the run is not yet repeated here and report the other branch's run (Windows 11, Radeon 8060S gfx1151, ROCm 10.2) as recorded in its notes, and name no release line. `[ROCm]` on d17df7bb (WIN32 HIP-backend settings; the shared add_test change is part of the same Windows fix), none on 6022782c (portable shared C++). Titles 63/57, ASCII, "Authored with Claude.", no trailer; `jargon.py --port cuSZ` clean.
 
 Still owed (not review findings): linux-gfx90a validation at 6022782c (this job, next), linux-gfx1100 and the nvcc compile check (separate jobs), windows-gfx1151 (last, jeff's go-ahead).
+
+## Validation 2026-12-17 round 2 (linux-gfx90a @ 6022782c -- PASS, single run, no retries)
+
+Platform: AMD Instinct MI250 (gfx90a, wave64), ROCm 10.1.0 pip SDK (AMD clang 24.0.0git), CMake 3.31.6, Ninja, HIP_VISIBLE_DEVICES=0 (dispatcher pin, kept; `amd-smi process -g 0` empty before the run), ulimit -c 0, one GPU process at a time. Fork clone at moat-fix-91 = 6022782c, third_party/lc 1cac09c9, `git status --porcelain` empty. Previous validated_sha 68910da9.
+
+Datasets in <job>/cusz-test-data (copied from the earlier gfx90a job's HF-mirror download): CESM/CLDHGH.f4 25,920,000 B, HURR/Uf48.f4 100,000,000 B, NYX/velocity_x.f32 536,870,912 B; RTM/0480 absent (not public).
+
+```bash
+export CUSZ_TEST_DATA=<job>/cusz-test-data      # read from the environment at configure time
+cmake -S $SRC -B <job>/build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH=$(rocm-sdk path --root) -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+utils/timeit.sh cuSZ compile -- cmake --build <job>/build-hip -j64      # fresh dir, 158/158, rc=0, 0 errors
+utils/timeit.sh cuSZ test -- ctest --test-dir <job>/build-hip --output-on-failure -j1 --timeout 600
+```
+
+`llvm-objdump --offloading build-hip/libpsz_cu_core.so` -> 16 code objects, gfx90a only.
+
+**68 PASS / 11 SKIP / 0 FAIL of 79** (39.5 s, "100% tests passed, 0 tests failed out of 79"), one run, no retries; all 11 skips are rtm_0480. The 13 re-registered unit tests (now full paths) and test_hfd26_fused_vs_two_kernel pass; the CESM CLDHGH matrix with the LC cases, Hurricane and NYX round trips and the non-GPU tests pass.
+
+CLI sine 1M round trip (`np.sin(0.001*np.arange(1000000)).astype(np.float32)`, `cusz -z -t f32 -m abs -e 1e-3 -l 1000000`, then `-x --compare`): `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, identical to 68910da9.
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host); the nvcc compile at 6022782c is the separate job.
+
+Jargon: `python3 utils/jargon.py --port cuSZ` clean. Docs: README already names `-DPSZ_BACKEND=HIP`; the round documents nothing new. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at 6022782c.
+
+Owed at 6022782c: linux-gfx1100 (wave32) and the nvcc compile (separate jobs, waiting for this review-passed record); windows-gfx1151 (windows gate), last and only on jeff's go-ahead.
+
+## Fix review PR draft 2026-12-17 (head 6022782c)
+
+Supersedes the draft for 68910da9 above. For jeff; not opened (`upstream.py --fix-review` is his call once the owed gates pass). No `## Upstream reply` section: no maintainer has commented on #91. Checked with `python3 utils/prose.py <body>` (clean) and `python3 utils/jargon.py - < <body>` (clean, title too), ASCII only. Update "Still owed" as the gfx1100, nvcc and Windows results land.
+
+Title: Merge master (0.19) and fix the Windows build for szcompressor/cuSZ#91
+
+Body:
+
+````markdown
+Upstream PR szcompressor/cuSZ#91 (published head 11140547) conflicts with upstream master. No maintainer has commented or reviewed, and nobody asked for a code change. This round merges current master into the PR branch, makes the HIP backend build and pass on the merged tree, fixes the Windows build and test run, and makes the installed HIP package usable from `find_package(CUSZ)`.
+
+Delta: https://github.com/AMD-Ecosystem/cuSZ/compare/11140547...6022782c
+
+## Upstream commits
+
+The merge 850f79bb brings in master b63d8c68: 43 upstream commits (2026-06-12 to 2026-10-02, the 0.19 refactor). They are upstream's code, merged unchanged except for the conflict resolutions listed with 850f79bb below.
+
+## Our commits
+
+- 850f79bb `[ROCm] Merge master (0.19) into the HIP backend`: the merge; conflicts resolved to master's behavior with the HIP branch kept, and the HIP CMake lists follow master's moves.
+- 6c9293a0 `Add template keyword to dependent ptr_of calls`: shared C++ fix that clang requires.
+- 6d1d4e21 `Match the spline-y24 forward declarations to their definitions`: shared C++ fix that clang requires.
+- 6695d762 `[ROCm] Default the HIP warp-shuffle width to 32 lanes`: CUDA's default width; fixes LC output on 64-wide GPUs.
+- 16623130 `[ROCm] Build the LC codecs and master's new GPU code on HIP`: master now calls LC unconditionally.
+- b61a885e `[ROCm] Parse HIP's bf16 header before the shuffle macros`: lets HIP sources include rocprim, hipcub or hip_bf16.h after the prelude.
+- 4d0d4b27 `Match the LC kernel declarations to their definitions`: shared fix for the Windows link; Linux and CUDA symbols are unchanged.
+- 92ecf386 `Set PSZ_DBG with _putenv_s on Windows`: Windows has no setenv.
+- 9d56ad38 `[ROCm] Keep HIP's warp-sync builtins on Windows`: LC needs `__syncwarp` there.
+- dfb14a8f `[ROCm] Link the Windows DLLs with the documented CMake command`: export all symbols and select lld-link under WIN32, so the Windows build needs no extra flag or build.ninja edit; Linux configure output is identical.
+- 68910da9 `[ROCm] Find HIP, not the CUDA toolkit, in the installed HIP package`: CUSZConfig.cmake asked for CUDAToolkit even in a HIP install; the CUDA branch is unchanged.
+- d17df7bb `[ROCm] Put the Windows build tree's executables beside its DLLs`: on Windows 52 of 79 tests could not find their DLLs; on Linux and CUDA only the 13 unit-test registrations change, to the full path of the same file.
+- 6022782c `Declare the alignment of the prebuilt Huffman code tables`: shared fix; the byte tables read as 32-bit words had alignment 1 for a Windows host, which gave an all-zero decode LUT there; the Linux code objects are unchanged.
+
+## Validated at 6022782c
+
+- Linux, AMD Instinct MI250 (gfx90a, wave64), ROCm 10.1: fresh build; one ctest run, 68 pass, 11 skip (rtm_0480, dataset not public), 0 fail of 79, including the CESM (with the LC codecs), Hurricane and NYX round trips.
+
+## Still owed before approval
+
+- Linux, Radeon Pro W7800 (gfx1100, wave32): passed 68/11/0 at 68910da9; not yet run at 6022782c.
+- nvcc compile of the CUDA path at 6022782c: clean at 68910da9 (nvcc 12.8, sm_80 and sm_90); 6022782c adds `__align__(16)` to two `__constant__` arrays in a file nvcc compiles.
+- Windows (Radeon 8060S, gfx1151): not yet run on this branch. The plain configure and build command (dfb14a8f) and the test run (d17df7bb, 6022782c) need a real run here.
+- Linux, RX 9070 XT (gfx1201, wave32): passed 68/11/0 at 68910da9 (with per-test retries for a host runtime crash at init); not rerun at 6022782c, and not needed while gfx1100 covers wave32.
+````
