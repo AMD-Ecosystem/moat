@@ -737,3 +737,20 @@ Porting session 3's finding 1 (deferral `warp-struct-sort-texture-field-not-shuf
 | 256 | ok / ok | ok / 1064 of 2048 |
 
 The sort counts equal gfx942's, so the struct sort with a texture field is upstream behavior on NVIDIA GPUs, not a port or ROCm defect. The reduce is right on NVIDIA's build, as on the port after `da0e84b2`. The ruling on the deferral is jeff's.
+
+## CUDA GPU check of the fork at 5c5d62d4 (2026-12-17, coordinator, one V100)
+
+Porting session 3 changed CUDA-visible shared code (`e0c01aea`, the radix sort debug assertion; `da0e84b2`, the generated struct `warp_shuffle_down` back to upstream's `int mask`), so the fork's own CUDA build ran the tests session 3 named. Fresh blobless clone of `5c5d62d4` (LFS smudge skipped) on the compute node, `python build_lib.py --cuda-path /usr/local/cuda-12.9 -j 16` ("Warp build succeeded", 6 m 41 s; libmathdx on: `wp_is_mathdx_enabled()` = 1), `pip install -e .`, one Tesla V100-SXM2-32GB (sm_70), driver 575.57.08, bounded `srun`, a fresh `WARP_CACHE_PATH` per run, `python -m warp.tests -s autodetect --maxjobs 8`:
+
+| files | mode | result |
+|---|---|---|
+| `test_tile_sort.py` | release | Ran 10, OK |
+| `test_tile_sort.py` | `--warp-debug` | Ran 10, OK (the radix path passes in debug mode, `e0c01aea`) |
+| `test_tile_reduce.py` | release | Ran 83, OK (struct texture-field and `custom_struct_argmax` cases included) |
+| `test_tile_reduce.py` | `--warp-debug` | Ran 83, OK |
+| `test_texture.py` | release | Ran 149, OK (skipped=1) |
+| `test_texture_compiler.py` | release | Ran 28, OK |
+| `test_func_inline.py` | release | Ran 10, OK (the two PTX checks run on CUDA) |
+| `test_tile*.py` | release | Ran 1016, OK (skipped=1) |
+
+No CUDA regression from Phase 2. Script: `agent_space/cuda118/job.sh`.
