@@ -36,6 +36,9 @@ Added by porter session 4 (2026-12-17, gfx1100):
 - gfx1100 needs no `HSA_ENABLE_SDMA=0` for the tile files with both GPUs visible (the Phase 2 set ran in 343 s). The debug-mode tile exclusion above applies here unchanged (the same 29 crashed cases without it).
 - Benchmarks on a GPU shared with other jobs: compare trees within one round, and repeat a round; one round here was uniformly about 30 % slower in the tiled rows of every tree.
 
+Added by porter session 5 (2026-12-17):
+- From `5daf7903` on, HIP device code uses 1.17's BVH traversal loop (jeff's ruling). `benchmark_bvh.py` per-thread rows on an MI300X should read about 0.85 (AABB), 1.01 (ray) and 1.34 ms (sphere); about 1.31, 1.24 and 1.87 ms means upstream's flat loop is compiled for HIP again.
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -997,3 +1000,398 @@ print("RESULT", "ok" if ok else "WRONG")
 ## Ruling: BVH query loop on AMD GPUs
 
 jeff, 2026-12-17: (b). On HIP, `bvh_query_next_impl` keeps 1.17's loop body behind the HIP device-compile predicate; CUDA keeps upstream 1.18's flat loop (GH-1840). Reason: upstream's loop makes per-thread BVH queries 31 to 53 percent slower on gfx942 and 24 to 60 percent slower on gfx1100, and 1.17's loop restores 1.17's speed exactly on both (porting session 3, C.5; wave32 round, section 6). The loop is unchanged in upstream 1.20, so the change carries through 1.19 and 1.20. Proof owed: the BVH and mesh tests and the benchmark on gfx942 and gfx1100, then the nvcc check.
+
+## Porting session 5 (2026-12-17, linux-gfx942 MI300X, porter): the BVH loop ruling
+
+Requested by jeff: implement "Ruling: BVH query loop on AMD GPUs" (deferral `warp-bvh-flat-loop-slower-on-gfx942`, decided `now`) as one `[ROCm]` commit at `5c5d62d4`, keeping CUDA's preprocessed output identical to pristine 1.18 apart from `__LINE__` and keeping 1.18's flattened stack index, `__ldg` loads and sphere and capsule kinds right on HIP; prove it on gfx942 with the BVH and mesh tests in release and debug mode and with upstream's two benchmarks against the 1.17 release wheel and the previous head. The wave32 run is a separate job. Two MI300X (`gfx942:sramecc+:xnack-`); dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (single-GPU runs used one of the two); `amd-smi process -g 0 1` empty at the start, and both GPUs at 0 % activity before the benchmarks. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`, or `TREE=<dir>`). Lock taken with `set-state warp-1.18 linux-gfx942 porting` (nobody held it; `porting_released` by linux-gfx1100).
+
+**Verdict: done on gfx942.** `5daf7903` puts 1.17's loop body in `bvh_query_next_impl` for HIP device compiles only. Per-thread AABB and sphere queries are back at 1.17's speed. Ray queries are 19 % faster than at the head but still 6 % slower than 1.17 (sphere 2 %), and that remainder is 1.18's GH-1864 stack index, which must stay (section 3). Every test passes in both modes, and the hit sets are unchanged for every query kind, leaf size and builder.
+
+### Environment
+- New job directory: ROCm 10.2.0 into the job venv with session 1's pip command (`--ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" ruff==0.15.20 clang-format==22.1.5`; `python -m rocm_sdk version` 10.2.0); `usd-core` 26.11 and `nlopt` 2.11.0, then `numpy==1.26.4` again (session 2's note). Fork clone as in session 1 (`GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 ...`, local `release-1.17`, `release-1.18`, `release/1.17.0.amd0`, `git lfs pull`, LFS `pre-push` moved aside, `protect-fork warp-1.18`).
+- Build (`agent_space/build.sh`: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath`, under `utils/timeit.sh warp-1.18 compile`) at `5c5d62d4` and with the change: "Warp build succeeded" both times, the same 44 warning lines (the known `nodiscard` set).
+- Trees compared: the 1.17 release wheel (`warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, copied from session 3's job directory on this host, sha256 `3f1041ff7e1218202f043744f39a94572ca7e4e6bf2f9c0fe4e6280d3eb23486`, the released file, unpacked to `agent_space/w117`); the head `5c5d62d4` (`agent_space/head`, a copy of the built package before the edit); the new tree (the fork clone at `5daf7903`); and session 3's `scratchbvh` (head package with 1.17's loop and plain loads, copied from that job directory).
+
+### 1. The change (`5daf7903`, `warp/native/bvh.h` +67/-0)
+`bvh_query_next_impl` now reads `#if defined(__HIP_DEVICE_COMPILE__)` <1.17's loop> `#else` <upstream's flat loop, unchanged> `#endif`. The HIP body is 1.17's `while (query.count)` loop with `query.prim_cur` standing in for 1.17's `primitive_counter` (1.18's constructor sets it to 0, which is the value 1.17's `bvh_query()` set before the first call; `prim_end` stays unused on HIP), including 1.17's reset of the counter on inner nodes. It keeps 1.18's read-only loads: `bvh_load_int` for primitive indices and `bvh_load_vec3` for AABB item bounds, as the flat loop has them (on HIP `__ldg` is a plain load from `hip_ldg.h`), and `bvh_load_node` for nodes, as both loops do. The single-primitive fast path and `bvh_query_test<QUERY_KIND>` (AABB, ray, capsule, sphere) are shared. Nothing else changed: `bvh_query()` with GH-1864's flattened stack index, `bvh_query_next_dynamic`, `iter_cmp`, the tiled queries and `mesh.h` (whose own flat loop made per-thread mesh queries faster, session 3) are untouched. clang-format 22.1.5 clean.
+
+**Non-HIP view.** Removing the `#if defined(__HIP_DEVICE_COMPILE__)` block, its `#else` and its `#endif` from the new `bvh.h` gives exactly `git show 5c5d62d4:warp/native/bvh.h` (67 lines removed, compared in Python; no other preprocessor line inside the HIP block). So nvcc, NVRTC and every host compile (the CPU kernels of a ROCm build included) see the head's text, and only line numbers after `bvh.h:587` move (+66 for the flat loop's own lines, +67 after the function). The mi355 check below confirms this for CUDA.
+
+Commit body: rationale with the numbers of sections 2 and 3, "Authored with Claude.", Test Plan in fences, `Signed-off-by`, no `Co-Authored-By`. `jargon.py --port warp-1.18`: clean. `prose.py` on the message: clean. `audit-commits warp-1.18`: the same 152 lines as session 1, none on `5daf7903`. Pushed `5c5d62d4..5daf7903` to `release/1.18.0.amd0` (plain push); `advance-head warp-1.18 5daf7903c2ecfa319e349e8b5621bd6adfda0ca2`. Integrity (`git status --porcelain --untracked-files=no`): empty.
+
+### 2. Benchmarks (`benchmark_bvh.py`, `benchmark_mesh.py`, identical in 1.17 and 1.18)
+Copied from the tree to `agent_space/probes`; `agent_space/bench.sh <round>` runs both on each tree; three rounds, `HIP_VISIBLE_DEVICES=1`, ms (each cell: rounds 1, 2, 3):
+
+| query | 1.17 wheel | head `5c5d62d4` | new `5daf7903` | session 3 scratch |
+|---|---|---|---|---|
+| BVH AABB, per thread | 0.854, 0.854, 0.854 | 1.306, 1.307, 1.305 | **0.848, 0.847, 0.848** | 0.842, 0.843, 0.842 |
+| BVH ray, per thread | 0.950, 0.951, 0.949 | 1.239, 1.240, 1.240 | **1.007, 1.008, 1.008** | 1.008, 1.008, 1.008 |
+| BVH sphere, per thread | 1.316, 1.315, 1.316 | 1.866, 1.867, 1.866 | **1.340, 1.341, 1.340** | 1.340, 1.341, 1.340 |
+| BVH AABB tiled, block_dim 32 / 256 | 0.039-0.041 / 0.028-0.029 (all four trees) | | | |
+| BVH ray tiled, block_dim 32 / 256 | 0.050-0.051 / 0.023 | 0.050 / 0.023 | 0.050 / 0.023 | 0.050 / 0.023 |
+| mesh AABB, per thread | 3.220, 3.218, 3.221 | 2.822, 2.822, 2.819 | 2.821, 2.821, 2.824 | 2.823, 2.824, 2.819 |
+| mesh AABB tiled, block_dim 32-256 | 0.091-0.110 (rounds 2, 3; round 1 0.121-0.285) | 0.094-0.119 | 0.089-0.110 | 0.090-0.110 |
+
+Against the head: AABB -35 %, ray -19 %, sphere -28 %. Against 1.17: AABB -0.7 %, ray +6.1 %, sphere +1.8 %. The new tree matches the scratch tree within 0.7 %, so 1.18's load helpers in the HIP loop cost nothing measurable. Tiled BVH queries and the mesh query (both outside `bvh_query_next_impl`) are unchanged. The 1.17 wheel's round 1 tiled mesh rows (0.187-0.285 ms) were a one-off: rounds 2 and 3 agree with the other trees. **Hit counts:** every run's tiled-vs-per-thread check passed with the same averages in all four trees (BVH AABB 34.9, ray 16.9; mesh AABB 235.8). Sphere hits are not counted by the benchmark; section 4 covers them.
+
+### 3. Where the remaining ray and sphere difference comes from
+`intersect.h` and `bvh_query_test` are byte-identical between the 1.17 wheel and the new tree. A copy of the new tree with only GH-1864's index reverted (`query.stack.ptr = &stack[threadIdx.x];` in `bvh_query()`, `agent_space/exp_tid`, measurement only, never committed), two rounds: AABB 0.859, 0.858; **ray 0.950, 0.950; sphere 1.317, 1.316**, exactly 1.17's numbers. So the loop's cost is fully recovered, and the remaining +6 % ray and +2 % sphere is the price of 1.18's flattened multidimensional thread index (`threadIdx.y/z`, `blockDim.x/y` read per query), which the ruling keeps and section 5 shows is needed. For jeff, not acted on: a cheaper HIP spelling of that index (for example, skipping the `y`/`z` terms when the launch is one-dimensional, which Warp's own launches always are) could recover the rest; it would be a second HIP-only change to code the ruling did not cover.
+
+### 4. Hit sets of every query kind (`agent_space/probes/bvh_hits.py`, below)
+20000 random boxes (the last 50 duplicate the first 50, so packed leaves hold identical bounds), 4096 queries; per query the hit count, the sum of the indices and the sum of their squares. Reference: the CPU device (upstream's flat loop, host compile) with an SAH tree; its AABB and sphere results equal a NumPy brute force. Compared exactly on `cuda:0` for the builders `sah`, `median`, `lbvh` at `leaf_size` 1, 2, 4, 8 (12 trees): AABB, ray with a finite `max_dist`, ray with the default, capsule (`max_dist` 1.0, with 64 axis-aligned directions), sphere, a kind-erased AABB-or-sphere query, a kind-erased ray-or-capsule query (the loop shape the warp-1.17 DFA jump-threading miscompile hit), and a closest-hit ray that shrinks `max_dist` while iterating (compared by its nearest entry distance).
+
+| run | result |
+|---|---|
+| release, seeds 1, 2, 3 | all 12 trees x 8 kinds identical to the CPU; `RESULT ok` |
+| debug (`wp.config.mode = "debug"`; the code object has `.debug_info`, the release one none), seeds 2, 3 | the same; `RESULT ok` |
+| **mutation:** the new tree with the HIP loop's leaf re-push removed (`agent_space/mut`) | leaf size 1 identical; every leaf size 2, 4, 8 case differs for every kind and builder (AABB hits 90623 / 46539 / 23612 against 122275); `RESULT WRONG` |
+
+The mutation shows the probe runs the HIP loop and catches a wrong packed-leaf walk. The DFA jump-threading pass is still off for every hipRTC compile in this tree (`warp.cu:5295`, `-enable-dfa-jump-thread=false`, the 1.17 ruling; warp-1.17's deferral `rocm-llvm-dfa-jump-threading-miscompile` is closed as superseded by llvm#237917), and the kind-erased cases pass with it off.
+
+### 5. 1.18's flattened stack index on HIP (`agent_space/md`, below)
+1.18 added the index for external kernels with multidimensional blocks (GH-1864; no upstream test). `md_query.hip` includes a tree's `warp/native/aot.h` and `bvh.h` with `WP_TILE_BLOCK_DIM` 64 and runs scalar AABB and sphere queries from an external kernel with an 8x4x2 or a 64x1x1 block, so all 64 threads of a block traverse at once; built with the SDK's `clang++ -x hip --offload-arch=gfx942 -O3 -std=c++17 -shared -fPIC` and loaded by `md_query.py` through ctypes, which builds a `wp.Bvh` on `cuda:0` (leaf size 1 and 4), passes `bvh.id`, and compares with a Warp kernel on the same queries:
+
+| headers / Warp | result |
+|---|---|
+| new tree | 8 of 8 cases identical to Warp's kernel (AABB 124890 hits, sphere 119644), 1D and 3D blocks |
+| head `5c5d62d4` | the same |
+| 1.17 wheel (stack indexed by `threadIdx.x` only; control) | 1D blocks right; 3D blocks: 3772 of 4096 AABB and 3669 of 4096 sphere queries wrong (11468 and 10606 hits), then error 700 (illegal memory access) |
+
+So the check catches stack aliasing, and the new HIP loop keeps 1.18's per-thread stack right.
+
+### 6. Tests (library at `5daf7903`)
+- **Release**, both GPUs: `HSA_ENABLE_SDMA=0 python -m warp.tests -s autodetect --maxjobs 16 -k warp.tests.tile. -k warp.tests.geometry. -k warp.tests.test_apic_mesh.` -> **Ran 2137 tests in 242 s, OK (skipped=35)**, no `Warp CUDA error` line. Geometry 635 pass / 2 skip (`TestDelaunay.test_flip_graph_capture_cuda_*`, conditional graph nodes); tile 1449 / 33 (MathDx, the 64 KiB guards, NVRTC, as session 3); `test_apic_mesh.py` 18 / 0. Per file: `test_bvh.py` 54 (the tiled BVH queries, `test_bvh_query_runtime_kind`, `test_bvh_query_erased_func_param` included), `test_grouped_bvh.py` 19, `test_mesh.py` 23, `test_mesh_query_aabb.py` 45 (the tiled mesh queries included), `test_mesh_query_point.py` 13, `test_mesh_query_ray.py` 16, `test_swept_volume.py` 48, `test_sparse_marching_cubes.py` 63, all pass, no mesh-query skip (`usd-core` installed). The same counts as session 3 at `5c5d62d4`.
+- **Debug**, one GPU: `HIP_VISIBLE_DEVICES=1 python -m warp.tests -s autodetect --maxjobs 12 --warp-debug -k warp.tests.geometry. -k warp.tests.test_apic_mesh.` -> **Ran 445 tests in 443 s, OK (skipped=1)** (the Delaunay graph-capture case), no `Warp CUDA error` line; `test_bvh.py` 37, `test_grouped_bvh.py` 13, `test_mesh*.py` 16 + 31 + 9 + 11, `test_apic_mesh.py` 12. The tile files contain no BVH or mesh query and `5daf7903` changes nothing they compile on the GPU outside `bvh_query_next_impl`, so their debug run (session 3, `5c5d62d4`) was not repeated.
+
+### Native and build files touched in this round (for the nvcc check)
+- `warp/native/bvh.h` (`5daf7903`): one `#if defined(__HIP_DEVICE_COMPILE__)` block added inside `bvh_query_next_impl`, before upstream's loop, and its `#endif` after it. Expected on CUDA: the 28 preprocessed units equal `5c5d62d4`'s after `__LINE__` normalization (values after `bvh.h:587` move by 66 inside the function and 67 after it), and NVRTC output for a per-thread BVH query kernel is unchanged. Run `cuda_pp.sh` at `5c5d62d4` and `5daf7903` with `ndiff.sh`, plus the nvcc build.
+
+### Surface accounting
+Unchanged: `feature:bvh-mesh-hashgrid` stays `owed` until the wave32 run of this round's tests and benchmarks and the nvcc check. No other item is affected.
+
+### Deferral
+`warp-bvh-flat-loop-slower-on-gfx942` stays `open` (decided `now`): the code is in, the gfx1100 proof and the nvcc check are still owed. Mark it `done` after both.
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). Next: the wave32 run of the same tests and benchmarks on gfx1100 (expected per-thread numbers about 1.17's: session 4's scratch tree gave 0.393 / 0.426 / 0.613 ms against the head's 0.629 / 0.559 / 0.774); the mi355 nvcc check above; jeff's call on whether to pursue section 3's remaining ray and sphere cost.
+
+### Scripts
+`agent_space/bench.sh <round>` (`TREES` overrides the tree list):
+```bash
+#!/bin/bash
+A=<job>/moat/agent_space
+r=$1
+for t in ${TREES:-w117 head new scratchbvh}; do
+  case $t in new) T=<job>/moat/projects/warp-1.18/src;; *) T=$A/$t;; esac
+  for b in bvh mesh; do
+    (cd $A/probes && TREE=$T $A/run.sh bench_${b}_${t}_r$r 900 benchmark_$b.py)
+  done
+done
+```
+
+`agent_space/probes/bvh_hits.py` (`python bvh_hits.py <device> [seed] [debug]`):
+```python
+# Per-thread BVH queries of every kind, on a GPU and on the CPU (upstream's host loop), compared
+# hit set for hit set, plus brute force for AABB and sphere. Usage: python bvh_hits.py <device> [seed] [debug]
+import sys
+
+import numpy as np
+
+import warp as wp
+
+dev = sys.argv[1]
+seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+if "debug" in sys.argv[3:]:
+    wp.config.mode = "debug"
+wp.init()
+
+NB, NQ = 20000, 4096
+rng = np.random.default_rng(seed)
+c = rng.uniform(0.0, 10.0, (NB, 3)).astype(np.float32)
+e = rng.uniform(0.02, 0.4, (NB, 3)).astype(np.float32)
+lo_np, hi_np = c - e, c + e
+# a few duplicated boxes so packed leaves hold identical bounds
+lo_np[-50:], hi_np[-50:] = lo_np[:50], hi_np[:50]
+qc = rng.uniform(-0.5, 10.5, (NQ, 3)).astype(np.float32)
+qe = rng.uniform(0.05, 0.8, (NQ, 3)).astype(np.float32)
+qd = rng.normal(size=(NQ, 3)).astype(np.float32)
+qd /= np.linalg.norm(qd, axis=1, keepdims=True)
+qd[:64] = [1.0, 0.0, 0.0]  # axis-aligned rays for the robust capsule slab test
+qr = rng.uniform(0.05, 0.6, NQ).astype(np.float32)
+qmax = rng.uniform(1.0, 8.0, NQ).astype(np.float32)
+
+
+@wp.func
+def acc(i: int, cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64], t: int):
+    cnt[t] = cnt[t] + 1
+    s1[t] = s1[t] + wp.int64(i)
+    s2[t] = s2[t] + wp.int64(i) * wp.int64(i)
+
+
+@wp.kernel
+def k_aabb(bvh: wp.uint64, qc: wp.array[wp.vec3], qe: wp.array[wp.vec3], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    t = wp.tid()
+    q = wp.bvh_query_aabb(bvh, qc[t] - qe[t], qc[t] + qe[t])
+    i = int(0)
+    while wp.bvh_query_next(q, i):
+        acc(i, cnt, s1, s2, t)
+
+
+@wp.kernel
+def k_ray(bvh: wp.uint64, qc: wp.array[wp.vec3], qd: wp.array[wp.vec3], qmax: wp.array[float], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    t = wp.tid()
+    q = wp.bvh_query_ray(bvh, qc[t], qd[t])
+    i = int(0)
+    while wp.bvh_query_next(q, i, qmax[t]):
+        acc(i, cnt, s1, s2, t)
+
+
+@wp.kernel
+def k_ray_inf(bvh: wp.uint64, qc: wp.array[wp.vec3], qd: wp.array[wp.vec3], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    t = wp.tid()
+    q = wp.bvh_query_ray(bvh, qc[t], qd[t])
+    i = int(0)
+    while wp.bvh_query_next(q, i):
+        acc(i, cnt, s1, s2, t)
+
+
+@wp.kernel
+def k_capsule(bvh: wp.uint64, qc: wp.array[wp.vec3], qd: wp.array[wp.vec3], qr: wp.array[float], qmax: wp.array[float], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    t = wp.tid()
+    q = wp.bvh_query_capsule(bvh, qc[t], qd[t] * qmax[t], qr[t])
+    i = int(0)
+    while wp.bvh_query_next(q, i, 1.0):
+        acc(i, cnt, s1, s2, t)
+
+
+@wp.kernel
+def k_sphere(bvh: wp.uint64, qc: wp.array[wp.vec3], qr: wp.array[float], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    t = wp.tid()
+    q = wp.bvh_query_sphere(bvh, qc[t], qr[t])
+    i = int(0)
+    while wp.bvh_query_next(q, i):
+        acc(i, cnt, s1, s2, t)
+
+
+@wp.kernel
+def k_dynamic(bvh: wp.uint64, qc: wp.array[wp.vec3], qe: wp.array[wp.vec3], qr: wp.array[float], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    # the kind is only known at run time: even threads AABB, odd threads sphere
+    t = wp.tid()
+    q = wp.bvh_query_aabb(bvh, qc[t] - qe[t], qc[t] + qe[t])
+    if t % 2 == 1:
+        q = wp.bvh_query_sphere(bvh, qc[t], qr[t])
+    i = int(0)
+    while wp.bvh_query_next(q, i):
+        acc(i, cnt, s1, s2, t)
+
+
+@wp.kernel
+def k_dynamic_ray(bvh: wp.uint64, qc: wp.array[wp.vec3], qd: wp.array[wp.vec3], qr: wp.array[float], qmax: wp.array[float], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    # kind-erased ray or capsule, the shape of the loop the DFA jump threading miscompile hit
+    t = wp.tid()
+    q = wp.bvh_query_ray(bvh, qc[t], qd[t] * qmax[t])
+    if t % 3 == 1:
+        q = wp.bvh_query_capsule(bvh, qc[t], qd[t] * qmax[t], qr[t])
+    i = int(0)
+    while wp.bvh_query_next(q, i, 1.0):
+        acc(i, cnt, s1, s2, t)
+
+
+@wp.func
+def ray_entry(o: wp.vec3, d: wp.vec3, lo: wp.vec3, hi: wp.vec3) -> float:
+    tmin = float(-1.0e30)
+    tmax = float(1.0e30)
+    for a in range(3):
+        if d[a] != 0.0:
+            t1 = (lo[a] - o[a]) / d[a]
+            t2 = (hi[a] - o[a]) / d[a]
+            tmin = wp.max(tmin, wp.min(t1, t2))
+            tmax = wp.min(tmax, wp.max(t1, t2))
+        elif o[a] < lo[a] or o[a] > hi[a]:
+            return 1.0e30
+    if tmax < wp.max(tmin, 0.0):
+        return 1.0e30
+    return wp.max(tmin, 0.0)
+
+
+@wp.kernel
+def k_closest(bvh: wp.uint64, qc: wp.array[wp.vec3], qd: wp.array[wp.vec3], lo: wp.array[wp.vec3], hi: wp.array[wp.vec3], cnt: wp.array[int], s1: wp.array[wp.int64], s2: wp.array[wp.int64]):
+    # shrink max_dist while iterating (the closest-hit pattern); s1 holds the nearest entry distance in 1e-4 units
+    t = wp.tid()
+    q = wp.bvh_query_ray(bvh, qc[t], qd[t])
+    i = int(0)
+    best = float(1.0e30)
+    while wp.bvh_query_next(q, i, best):
+        d = ray_entry(qc[t], qd[t], lo[i], hi[i])
+        if d < best:
+            best = d
+        cnt[t] = cnt[t] + 1
+    s1[t] = wp.int64(wp.min(best, 1.0e6) * 1.0e4)
+
+
+def run(device, ctor, leaf):
+    lo = wp.array(lo_np, dtype=wp.vec3, device=device)
+    hi = wp.array(hi_np, dtype=wp.vec3, device=device)
+    bvh = wp.Bvh(lo, hi, constructor=ctor, leaf_size=leaf)
+    A = lambda x, dt: wp.array(x, dtype=dt, device=device)  # noqa: E731
+    qcv, qev, qdv, qrv, qmv = A(qc, wp.vec3), A(qe, wp.vec3), A(qd, wp.vec3), A(qr, float), A(qmax, float)
+    cases = {
+        "aabb": (k_aabb, [bvh.id, qcv, qev]),
+        "ray": (k_ray, [bvh.id, qcv, qdv, qmv]),
+        "ray_inf": (k_ray_inf, [bvh.id, qcv, qdv]),
+        "capsule": (k_capsule, [bvh.id, qcv, qdv, qrv, qmv]),
+        "sphere": (k_sphere, [bvh.id, qcv, qrv]),
+        "dynamic": (k_dynamic, [bvh.id, qcv, qev, qrv]),
+        "dynamic_ray": (k_dynamic_ray, [bvh.id, qcv, qdv, qrv, qmv]),
+        "closest": (k_closest, [bvh.id, qcv, qdv, lo, hi]),
+    }
+    out = {}
+    for name, (k, args) in cases.items():
+        cnt = wp.zeros(NQ, dtype=int, device=device)
+        s1 = wp.zeros(NQ, dtype=wp.int64, device=device)
+        s2 = wp.zeros(NQ, dtype=wp.int64, device=device)
+        wp.launch(k, dim=NQ, inputs=[*args, cnt, s1, s2], device=device)
+        out[name] = np.stack([cnt.numpy().astype(np.int64), s1.numpy(), s2.numpy()])
+    return out
+
+
+def brute():
+    ql, qh = qc - qe, qc + qe
+    res = {}
+    ov = np.all((ql[:, None, :] <= hi_np[None]) & (qh[:, None, :] >= lo_np[None]), axis=2)
+    res["aabb"] = ov
+    cl = np.clip(qc[:, None, :], lo_np[None], hi_np[None])
+    d2 = np.sum((cl - qc[:, None, :]) ** 2, axis=2)
+    res["sphere"] = d2 <= (qr[:, None] ** 2)
+    out = {}
+    for k, m in res.items():
+        idx = np.arange(NB, dtype=np.int64)
+        out[k] = np.stack([m.sum(1), (m * idx).sum(1), (m * idx * idx).sum(1)])
+    return out
+
+
+bf = brute()
+ok = True
+ref = run("cpu", "sah", 1)
+for k in ("aabb", "sphere"):
+    good = np.array_equal(ref[k], bf[k])
+    ok &= good
+    print(f"cpu sah leaf 1 {k:8s} vs brute force: {'same' if good else 'DIFFERENT'}")
+ctors = ["sah", "median"] + (["lbvh"] if dev != "cpu" else [])
+for ctor in ctors:
+    for leaf in (1, 2, 4, 8):
+        r = run(dev, ctor, leaf)
+        line = []
+        for k in r:
+            # closest: compare the nearest distance only (the visit count depends on traversal order)
+            same = np.abs(r[k][1] - ref[k][1]).max() <= 2 if k == "closest" else np.array_equal(r[k], ref[k])
+            ok &= same
+            line.append(f"{k}={'ok' if same else 'DIFF'}")
+        tot = {k: int(r[k][0].sum()) for k in ("aabb", "ray", "capsule", "sphere")}
+        print(f"{dev} {ctor:6s} leaf {leaf}: {' '.join(line)}  hits {tot}")
+print("RESULT", "ok" if ok else "WRONG")
+```
+
+`agent_space/md/md_query.hip` (build: `clang++ -x hip --rocm-path=<rocm root> --offload-arch=gfx942 -O3 -std=c++17 -shared -fPIC -I<tree>/warp/native -o md_<tag>.so md_query.hip`):
+```cpp
+// Scalar BVH queries from an external kernel with a 3D thread block (8 x 4 x 2 = 64 threads, the
+// same count as WP_TILE_BLOCK_DIM) or a 1D block of 64. Built against a tree's warp/native headers.
+#define WP_TILE_BLOCK_DIM 64
+#include "aot.h"
+#include "bvh.h"
+
+template <int KIND>
+__global__ void md_query(uint64_t id, const wp::vec3* qc, const wp::vec3* qe, int n, int* cnt, long long* sum)
+{
+    const int lin = threadIdx.x + blockDim.x * (threadIdx.y + blockDim.y * threadIdx.z);
+    const int t = blockIdx.x * 64 + lin;
+    const bool active = t < n;
+    const int tq = active ? t : 0;
+    wp::bvh_query_t q = KIND == 0 ? wp::bvh_query_aabb(id, qc[tq] - qe[tq], qc[tq] + qe[tq], -1)
+                                  : wp::bvh_query_sphere(id, qc[tq], qe[tq][0], -1);
+    int idx = 0, c = 0;
+    long long s = 0;
+    bool more = true;
+    // every thread of the block traverses at once, so aliased stacks would corrupt each other
+    while (more) {
+        more = KIND == 0 ? wp::bvh_query_next(q, idx, FLT_MAX) : wp::bvh_query_sphere_next(q, idx, FLT_MAX);
+        if (more) {
+            c++;
+            s += idx;
+        }
+    }
+    if (active) {
+        cnt[t] = c;
+        sum[t] = s;
+    }
+}
+
+extern "C" int launch(int kind, int three_d, uint64_t id, const void* qc, const void* qe, int n, int* cnt, long long* sum)
+{
+    dim3 block = three_d ? dim3(8, 4, 2) : dim3(64, 1, 1);
+    dim3 grid((n + 63) / 64);
+    if (kind == 0)
+        md_query<0><<<grid, block>>>(id, (const wp::vec3*)qc, (const wp::vec3*)qe, n, cnt, sum);
+    else
+        md_query<1><<<grid, block>>>(id, (const wp::vec3*)qc, (const wp::vec3*)qe, n, cnt, sum);
+    hipError_t e = hipDeviceSynchronize();
+    return e == hipSuccess ? (int)hipGetLastError() : (int)e;
+}
+```
+
+`agent_space/md/md_query.py` (`TREE=<tree> run.sh <label> 600 md_query.py <md_tag.so>`):
+```python
+# Load md_<tag>.so and compare its 1D and 3D block results with a Warp kernel's. Usage: python md_query.py <so>
+import ctypes
+import sys
+
+import numpy as np
+
+import warp as wp
+
+lib = ctypes.CDLL(sys.argv[1])
+lib.launch.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
+wp.init()
+dev = "cuda:0"
+NB, NQ = 20000, 4096
+rng = np.random.default_rng(3)
+c = rng.uniform(0.0, 10.0, (NB, 3)).astype(np.float32)
+e = rng.uniform(0.02, 0.4, (NB, 3)).astype(np.float32)
+qc = wp.array(rng.uniform(-0.5, 10.5, (NQ, 3)).astype(np.float32), dtype=wp.vec3, device=dev)
+qe = wp.array(rng.uniform(0.05, 0.8, (NQ, 3)).astype(np.float32), dtype=wp.vec3, device=dev)
+
+
+@wp.kernel
+def ref_k(bvh: wp.uint64, kind: int, qc: wp.array[wp.vec3], qe: wp.array[wp.vec3], cnt: wp.array[int], s: wp.array[wp.int64]):
+    t = wp.tid()
+    i = int(0)
+    if kind == 0:
+        q = wp.bvh_query_aabb(bvh, qc[t] - qe[t], qc[t] + qe[t])
+        while wp.bvh_query_next(q, i):
+            cnt[t] += 1
+            s[t] += wp.int64(i)
+    else:
+        q2 = wp.bvh_query_sphere(bvh, qc[t], qe[t][0])
+        while wp.bvh_query_next(q2, i):
+            cnt[t] += 1
+            s[t] += wp.int64(i)
+
+
+ok = True
+for leaf in (1, 4):
+    bvh = wp.Bvh(wp.array(c - e, dtype=wp.vec3, device=dev), wp.array(c + e, dtype=wp.vec3, device=dev), leaf_size=leaf)
+    for kind in (0, 1):
+        rc_ = wp.zeros(NQ, dtype=int, device=dev)
+        rs = wp.zeros(NQ, dtype=wp.int64, device=dev)
+        wp.launch(ref_k, dim=NQ, inputs=[bvh.id, kind, qc, qe, rc_, rs], device=dev)
+        ref = (rc_.numpy(), rs.numpy())
+        for three_d in (0, 1):
+            cnt = wp.zeros(NQ, dtype=wp.int32, device=dev)
+            s = wp.zeros(NQ, dtype=wp.int64, device=dev)
+            wp.synchronize_device(dev)
+            err = lib.launch(kind, three_d, bvh.id, qc.ptr, qe.ptr, NQ, cnt.ptr, s.ptr)
+            bad = int(np.sum((cnt.numpy() != ref[0]) | (s.numpy() != ref[1])))
+            ok &= err == 0 and bad == 0
+            print(f"leaf {leaf} {'aabb  ' if kind == 0 else 'sphere'} block {'8x4x2' if three_d else '64x1x1'}: err {err}, queries differing from Warp's own kernel: {bad} of {NQ}, hits {int(cnt.numpy().sum())} (Warp {int(ref[0].sum())})")
+print("RESULT", "ok" if ok else "WRONG")
+```
