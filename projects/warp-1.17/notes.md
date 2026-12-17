@@ -1620,3 +1620,9 @@ Still only the `s_set_pc_i64` module-load failure, now with two more 1.17 module
 
 ### Processes and cleanup
 Every PID started is in the job's `agent_space/f/pids.txt` (container-local). Nothing was stopped or killed in this session: every run ended on its own, and the one watcher alert (strict run 2, `example_sph`) cleared without intervention. No process of this job holds `/dev/kfd` at the end (`sudo fuser -v /dev/kfd` empty). Logs, junit XMLs, stall stacks and kernel caches stay in the job directory's `agent_space/f/run/` until the job is cleaned.
+
+## Released: v1.17.0-amd0 (2026-12-17)
+
+- Review PR https://github.com/AMD-Ecosystem/warp/pull/48 approved by jeff (`/moat approve 015433477f22`); `upstream.py --finish-release --apply --name warp-1.17` pushed the annotated tag `v1.17.0-amd0` at `01543347`, closed PR 48 unmerged and froze `release/1.17.0.amd0`.
+- Draft release "Warp 1.17.0 for AMD GPUs" created by jeff with the approved notes (`agent_space/release-1.17/release-notes.md`); `upstream.py --release-assets --apply` through the mi300 host attached both wheels, GitHub's digests matching the approved body: Linux `3f1041ff...3486` (44,287,641 bytes), Windows `6344220c...1263` (39,720,838 bytes).
+- Published by jeff 2026-12-17T18:50:07Z, marked latest: https://github.com/AMD-Ecosystem/warp/releases/tag/v1.17.0-amd0. Both install URLs in the notes were downloaded afterwards without credentials; size and sha256 match.
