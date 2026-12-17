@@ -419,7 +419,7 @@
     {
       "id": "feature:matrix-core-f16-wmma",
       "kind": "feature",
-      "where": "af3/src/mfma.cuh: the wave32 WMMA form of the fragment layer (LF_WMMA, gfx11); gfx12 keeps the shuffle emulation until its operand layouts are done"
+      "where": "af3/src/mfma.cuh: the wave32 WMMA forms of the fragment layer (LF_WMMA, gfx11; LF_WMMA12, gfx12), the same entry as the MFMA form"
     }
   ],
   "covered": [
@@ -497,11 +497,11 @@
     },
     {
       "id": "feature:matrix-core-f16",
-      "evidence": "MFMA fragment layer (mfma.cuh) under mma16816/mma16816h/mma1688h for gfx90a/gfx942/gfx950, measured 2.5x to 4.5x kernel time on gfx942, gates at the head; the gfx11 WMMA side landed at 4af8e04 (feature:matrix-core-f16-wmma), gfx12 still owed there; notes.md \"Porter speed round P4 2026-12-17 (linux-gfx942)\" (head 00370c8)"
+      "evidence": "MFMA fragment layer (mfma.cuh) under mma16816/mma16816h/mma1688h for gfx90a/gfx942/gfx950, measured 2.5x to 4.5x kernel time on gfx942, gates at the head; the gfx11 and gfx12 WMMA sides landed at 4af8e04 and dceaeb5 (feature:matrix-core-f16-wmma): every gfx family the port builds for now has a matrix-core form; notes.md \"Porter speed round P4 2026-12-17 (linux-gfx942)\" (head 00370c8)"
     },
     {
       "id": "feature:matrix-core-f16-wmma",
-      "evidence": "WMMA form of the fragment layer (mfma.cuh, LF_WMMA) under mma16816/mma16816h/mma1688h for the gfx11 family, run on gfx1100 (Radeon Pro W7800): fold time 1.14x to 3.10x (cf-af2 5caj-msa 29.4 -> 9.5 s), flashGrid2R 4.4 to 5.4x, standalone probe against a double-precision reference 8.2e-7, gates at the head; gfx12 keeps the emulation (its operand layouts differ; owed to a gfx1201 round); notes.md \"Porter speed round, wave32 WMMA 2026-12-17 (linux-gfx1100\" (layer commit 4af8e04, head db99408 with this card's re-recorded x12 baseline)"
+      "evidence": "WMMA forms of the fragment layer (mfma.cuh) under mma16816/mma16816h/mma1688h: gfx11 (LF_WMMA, run on gfx1100, Radeon Pro W7800: fold time 1.14x to 3.10x, probe 8.2e-7, commit 4af8e04) and gfx12 (LF_WMMA12, run on gfx1201, Radeon RX 9070 XT: fold time 1.14x to 2.42x (cf-af2 6mrr-x12-monomer 70.1 -> 29.0 s, 5caj-msa 13.5 -> 6.1 s), every layer consumer faster in the kernel traces, probe against a double-precision reference 6e-7, af2/af3 gates and stand-ins at the head, commit dceaeb5); gfx90a/gfx942/gfx950/gfx1100 device code byte-identical before and after the gfx12 commit; notes.md \"Porter speed round, wave32 WMMA 2026-12-17 (linux-gfx1100\" and \"Porter speed round, gfx12 WMMA 2026-12-17 (linux-gfx1201\""
     }
   ],
   "scoped_out": [

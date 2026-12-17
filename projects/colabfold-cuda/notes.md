@@ -5798,3 +5798,287 @@ gfx9 and gfx12 device code are byte-identical before and after, gfx12 stays on t
 per-card rule on this card with these binaries, and the lesson's one overstatement is for the promoter. Owed to the validators: the
 CUDA no-regression compile at this head (no nvcc here), and the per-platform revalidation or carry-forward the porter's "Other GPUs
 keep their code" section argues for (the four identical disassemblies above are that evidence, now including gfx90a and gfx950).
+
+## Porter speed round, gfx12 WMMA 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4 / rocBLAS 5.7 sonames, rocprofv3 1.4.1, amdgpu 6.12.12, kernel 6.11)
+
+Porter, fleet job on the gfx1201 host, pinned to GPU 1 (`HIP_VISIBLE_DEVICES=1`; `amd-smi process` empty and both cards at 3% busy
+before use), every GPU run under `ulimit -c 0`, no stress or repeat loops (2 fresh processes per timing cell, 3 where the gate
+asks, reruns of dead starts only). jeff's dispatch under his ruling above ("where the speed work of round one ends"): the last
+gfx family without a matrix-core form of the fragment layer is gfx12, this card's; derive its WMMA operand mapping, prove it with a
+standalone probe against a double-precision reference before touching the kernels, enable the layer beside the gfx11 form guarded to
+gfx12, measure before and after, keep gfx9 / gfx11 / CUDA device code bit for bit, and stop there (no tuning). Weights as ruled: the
+cached AF2 five, boltz2, intellifold2, opendde v1 from the shared `~/.cache/localfold/` (reused, nothing fetched); no
+`--accept-model-terms`, no cf-af3 without an explicit non-af3 `--model=`, no AlphaFold 3 weights, the served arm model-filtered to
+boltz2 / intellifold2 / opendde. `set-state colabfold-cuda linux-gfx1201 porting` took the work lock from `review-passed` (the
+selector offered this card `revalidate`; jeff dispatched the porter instead). Fresh recursive clone of the fork at `db99408` (cpp
+`2ef67e2`, unchanged this round) in the job's `agent_space/cf`; a second copy at db99408 (`cf-before`) built the before binaries.
+Drivers under `agent_space/` (not committed): `probe/raw12.hip` and `probe/probe12.hip` (below), `timing.sh` + `parse_timing.py`
+(the six timing cases on default / `--no-fp8` / `--exact`), `gates.sh` with the earlier gfx1201 jobs' `af2_arms.py`, `af3_arms.py`,
+`af3_served.py`, `af3_standin.py`, `trunk_paths.py`, `cmp_runs.py`, `watchdog.sh`, `isa_cmp.sh` (per-arch device code before/after),
+`res_cmp.py` (`-Rpass-analysis=kernel-resource-usage`), `traces.sh` + `kcmp.py` (rocprofv3 per-kernel before/after).
+
+### The gfx12 operand layouts, measured first (`probe/raw12.hip`, the raw builtin alone)
+
+`__builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(v8f16 A, v8f16 B, v8f32 C)` compiles for gfx1200 and gfx1201 only (gfx1250 and
+gfx11 refuse it: "needs target feature wmma-128b-insts"; gfx1250's WMMA is another instruction set, 16x16x32, and is not touched
+here). 50 random (A 16x16, B 16x16) trials against a double-precision host product under the hypothesis "A lane (r = L & 15,
+R = L >> 4) element j = A[r][8R + j]; B lane element j = B[8R + j][r]; D lane element i = D[8R + i][r]": max abs err 3.5e-7, 0 of
+12800 off. So on gfx12 the two halves of the wave split the k range (nothing duplicated, 4 words an operand per lane against
+gfx11's 8) and a D lane holds a column at rows 8R + i (gfx11: rows 2i + R). Issued under exec = lanes 0-15 (the loads inside the
+branch too): all 128 destination slots of the idle lanes 16-31 changed, and the active lanes' results were wrong in 128 of 128,
+because their k 8-15 half lives in the idle lanes' registers. Both reasons keep the whole-wave guard.
+
+### The mapping (fork commit dceaeb5; `af3/src/arch.cuh`, `af3/src/mfma.cuh`; flash.cuh untouched)
+
+`LF_WMMA12` (arch.cuh): 1 in the device pass for `__gfx1200__` / `__gfx1201__`, 0 everywhere else; `LF_MATRIX` is now
+`LF_MFMA || LF_WMMA || LF_WMMA12`, so flash.cuh's `#if LF_MATRIX` blocks and the one entry `lfMma16816` are what they were, and
+`LF_WMMA` keeps its gfx11 list. In mfma.cuh the wave32 helpers (`lfWaveWhole` = `exec_lo == ~0u`, `lfGather`, `lfSel4`, `lfFloat8`)
+moved under `LF_WMMA || LF_WMMA12`; the gfx11 `lfWmma16816` is unchanged under `LF_WMMA`; the gfx12 one is new under `LF_WMMA12`.
+
+The same transposed scheme as gfx11, D^T = B^T A^T with the idle rows of the WMMA A operand carrying B's eight columns a second
+time, under the measured layouts. The k order of a reduction is free, so half R, word i of an operand carries the mma.sync k-pair
+of quad position t = 2R + (i & 1) with register half hi = i >> 1 (k = 8 hi + 2t + {0, 1}): every operand word is then ONE register
+of ONE source lane, where gfx11's halves each needed all eight k-pairs. WMMA A operand, lane (r, R), word i = `b_hi` of mma lane
+4 col(r) + 2R + (i & 1), col = 0 2 4 6 0 2 4 6 7 1 3 5 7 1 3 5 (even columns in rows 0-3 and again in 4-7, odd as 7 1 3 5 in 8-11
+and 12-15): one gather a word, four a call. WMMA B operand (A^T), lane (r, R), word i = `a[2 hi]` (r < 8) or `a[2 hi + 1]`
+(r >= 8) of mma lane 4 (r & 7) + 2R + (i & 1): rows r and r + 8 are two registers of one source lane, so in each quad the positions
+of the other parity first take `a[2 hi + 1]` from their neighbour (one DPP `quad_perm [0,0,2,2]` or `[1,1,3,3]`, `lfPairBcast`,
+issued unconditionally), a select keeps the lane's own `a[2 hi]` where its parity is the word's, and the rows >= 8 gather from the
+neighbour position (`sB ^ P`): one DPP, one select and one gather a word. The result: lane (r, R) element i holds D[r][col(8R + (i &
+3))], i.e. D[r][0 2 4 6] in the lower half and D[r][7 1 3 5] in the upper (elements 4-7 repeat 0-3), so mma lane (g, t)'s d0 is at
+lane g element t and d1 at lane 16 + g element (t + 1) & 3, exactly gfx11's result addressing for the first row, and d2 / d3 the
+same from lanes 8 + g / 24 + g at elements 4 + t / 4 + ((t + 1) & 3): eight gathers and four `lfSel4`. Per call: 16 gathers, 4 DPP
+moves, 1 WMMA, 20 `v_cndmask` and 4 adds (the probe's `layerK` disassembly: 1 `v_wmma`, 16 `ds_bpermute`, 4 `v_mov_b32_dpp`
+quad_perm, 20 `v_cndmask`), against gfx11's 24 gathers and 8 DPP moves and the emulation's 32 shuffles, 64 conversions and 128 FMAs.
+Eight result gathers is the floor of this scheme (each gather serves at most two of the four quad positions, 16 values are needed), so
+no cleverer col() table was looked for; the straightforward mapping is what jeff asked for.
+
+### Probe of the layer (`probe/probe12.hip`; includes the fork's `mfma.cuh` with `LF_WMMA12` 1, `LF_MFMA` / `LF_WMMA` 0)
+
+```
+hipcc -x hip --offload-arch=gfx1201 -O3 -std=c++17 -DMFMA_HEADER='"<clone>/af3/src/mfma.cuh"' probe12.hip -o probe12
+./probe12 1000
+```
+```
+layer, inputs in [-1, 1]: 1000 trials x 32 lanes x 4: max abs err 5.95e-07 (lane 7 elem 1), 0 values off by more than 1e-05 + 1e-05 rel
+emulation by value, inputs in [-1, 1]: 1000 trials x 32 lanes x 4: max abs err 9.54e-07 (lane 28 elem 1), 0 values off
+layer, inputs in [-16, 16]: 1000 trials x 32 lanes x 4: max abs err 0.000166 (lane 2 elem 3), 0 values off by more than 1e-03 + 1e-05 rel
+emulation by value, inputs in [-16, 16]: 1000 trials x 32 lanes x 4: max abs err 0.000277 (lane 29 elem 3), 0 values off
+guard, exec = whole wave      : layer calls 32, fallback calls 0, lfWaveWhole() true inside 32; idle lanes touched 0; active lanes correct 32 of 32
+guard, exec = lanes 0-15      : layer calls 0, fallback calls 16, lfWaveWhole() true inside 0; idle lanes touched 0; active lanes correct 8 of 16
+guard, exec = odd lanes       : layer calls 0, fallback calls 16, lfWaveWhole() true inside 0; idle lanes touched 0; active lanes correct 0 of 16
+guard, exec = lane 0 alone    : layer calls 0, fallback calls 1, lfWaveWhole() true inside 0; idle lanes touched 0; active lanes correct 0 of 1
+guard, exec = all but lane 31 : layer calls 0, fallback calls 31, lfWaveWhole() true inside 0; idle lanes touched 0; active lanes correct 21 of 31
+  1 wave/SIMD  layer  161.7 ns per call per wave   emulation by value  195.1
+  4 wave/SIMD  layer   59.1 ns per call per SIMD   emulation by value   82.5
+  8 wave/SIMD  layer   42.4 ns per call per SIMD   emulation by value   69.4
+PROBE OK
+```
+The reference is a double-precision host product of the f16 inputs plus the f32 C, random (A 16x16, B 16x8, C 16x8) packed as
+mma.sync fragments, every lane and element checked; three runs gave the same figures to the digit (the first start of the probe
+binary died with the host's SIGSEGV, below). The guard rows are the flash.cuh entry shape (`if (lfWaveWhole()) lfMma16816 else
+mma16816EmuV`) under four partial masks: the layer is never entered, the fallback runs once per active lane, idle lanes keep their
+sentinel; the "active lanes correct 8 of 16 / 0 / 0 / 21 of 31" columns are the shuffle emulation's own behaviour on a diverged warp
+(it reads zeros from the idle lanes), which the gfx1100 review already described: no correct partial-wave path exists or is needed,
+the kernels call the primitive with whole warps. The bench chains calls through a data dependence; the standalone gain (1.2 to
+1.6x) understates the kernels' (below), where the operand words are shared across the n-tiles and the emulation's scratch is gone.
+
+### Results, this card (fold timing lines, best of 2 fresh processes; before = db99408, after = dceaeb5; same host, same hour)
+
+| case | before default | after default | before `--no-fp8` | after `--no-fp8` | `--exact` before / after | scores before -> after (pLDDT / pTM); `--exact` |
+|---|---|---|---|---|---|---|
+| cf-af2 6mrr (68 res) | 337 ms | 229 ms (1.47x) | 341 ms | 229 ms | 291 / 291 ms | 85.34 / 0.6084 -> 85.35 / 0.6085; 85.35 / 0.6084 |
+| cf-af2 5caj-msa (261 res, 512+1024 rows) | 13.5 s | 6.12 s (2.21x) | 13.8 s | 6.18 s | 17.5 / 17.1 s | 96.01 / 0.9136 -> 96.01 / 0.9135; 96.01 / 0.9136 |
+| cf-af2 6mrr-x12-monomer (816 res) | 70.1 s | 29.0 s (2.42x) | 70.6 s | 28.9 s | 55.6 / 55.6 s | 81.34 / 0.2349 -> 81.30 / 0.2354; 81.34 / 0.2346 |
+| cf-af3 boltz2 6mrr | 1586 ms | 1386 ms (1.14x) | 1580 ms | 1371 ms | 2795 / 2796 ms | 96.48 / 0.8110 -> 96.48 / 0.8109; 96.48 / 0.8113 |
+| cf-af3 boltz2 kitchen-sink (2 seeds; sum of the two `fold n:` totals) | 6392 ms | 3894 ms (1.64x) | 6393 ms | 3886 ms | 9270 / 9323 ms | 64.98 / 0.9461 -> 66.46 / 0.9560 (chaotic case); 66.26 / 0.9522 |
+| cf-af3 boltz2 5caj-msa | 9.87 s | 6.23 s (1.58x) | 9.91 s | 6.18 s | 13.7 / 13.7 s | 95.13 / 0.9555 -> 95.13 / 0.9553; 95.13 / 0.9552 |
+
+`--exact` is bitwise what it was on every case (the six PDB md5s equal before and after: the layer is not in the f32 path), and the
+default path is now faster than `--exact` on every case (before, the x12 monomer was 1.26x slower than `--exact`, 5caj-msa 1.29x
+faster). Default against `--no-fp8` on this card: 5caj-msa differs as before (the one e4m3 GEMM reached; md5 `a011c6fe9c07` against
+`20dca710d6a5`), every other case byte-identical. Scores move in the last digit and toward `--exact` where they move (the kitchen
+sink, the chaotic case, 64.98 -> 66.46 against `--exact` 66.26; the x12 monomer pTM 0.2349 -> 0.2354 against 0.2346): the WMMA
+accumulates each k16 in f32 and rounds once where the emulation rounded per k8 through f32 FMAs, the same difference the MFMA and
+gfx11 layers made. The before binaries reproduce this card's d5c966e record (6mrr 85.34 / 0.6084 at 337-343 ms, 5caj-msa 96.01 /
+0.9136, x12 0.905 / 81.34 / 0.2349, cf-af3 6mrr 96.48 / 0.8110 md5 `faf6de4de03d`).
+
+Kernel time (rocprofv3 `--kernel-trace`, default path, one fresh process each, the whole process; `traces.sh` / `kcmp.py`),
+db99408 -> dceaeb5:
+
+| kernel | cf-af2 6mrr | cf-af2 5caj-msa | cf-af3 boltz2 6mrr | cf-af3 kitchen-sink |
+|---|---|---|---|---|
+| whole process | 337 -> 225 ms (1.49x) | 13792 -> 6156 ms (2.24x) | 1129 -> 858 ms (1.32x) | 5829 -> 3326 ms (1.75x) |
+| flashGrid2R<32,2,32> | 69.6 -> 29.1 (2.39x) | 4044 -> 1261 (3.21x) | 64.3 -> 31.3 (2.05x) | 905 -> 327 (2.76x) |
+| flashGrid2R<32,2,48> | 14.7 -> 6.5 (2.27x) | 4505 -> 1583 (2.85x) | - | - |
+| fusedTransitionK | - | 1100 -> 367 (3.00x, float) | - | 1075 -> 479 (2.24x, bf16) |
+| triIn256K | - | 992 -> 472 (2.10x) | - | 1071 -> 508 (2.11x) |
+| gridInK | 138.6 -> 83.9 (1.65x) | 840 -> 561 (1.50x) | 193 -> 115 (1.68x) | 714 -> 408 (1.75x) |
+| flashGridHalf | - | 196 -> 92 (2.13x, <16,4>) | 213 -> 70 (3.03x, <48,4>, 4800 launches) | 440 -> 213 (2.07x) |
+| triangleOutK | - | 284 -> 190 (1.49x) | - | 200 -> 115 (1.75x) |
+| gridOutK | 10.6 -> 7.7 (1.37x) | 113 -> 104 (1.09x) | 13.3 -> 9.6 (1.38x) | 192 -> 156 (1.23x) |
+| lnGemmK | 10.6 -> 4.8 (2.22x) | 248 -> 121 (2.05x) | - | - |
+| atomAttentionMMA<32,128> | - | - | 32.3 -> 18.8 (1.72x) | 37.7 -> 20.6 (1.83x) |
+| hipBLASLt Cijk_* (all) | 57.6 -> 58.6 | 1077 -> 1062 | 500 -> 502 | 831 -> 833 |
+
+Every consumer of the layer gains, the two that sat at parity on gfx11 included (gridOutK 1.09 to 1.38x, atomAttentionMMA 1.7 to
+1.8x); no kernel loses, so the layer stays under every kernel and no call site changes. hipBLASLt (the f16 GEMMs on its route, the
+f32 ones on the rocBLAS twin handle, both unchanged) is now 17 to 58% of a fold's kernel time; the remaining consumers are
+register-bound (table below), the ceiling the gfx942 and gfx1100 rounds named, deferred with the rest of the tuning.
+
+Register pressure (`-Rpass-analysis=kernel-resource-usage` on af3.cu and af2.cu for gfx1201, before -> after; VGPRs / occupancy
+in waves per SIMD / scratch bytes per lane), the same shape as gfx11's: more live registers, lower occupancy, far less scratch.
+
+| kernel (gfx1201) | VGPRs | occupancy | scratch |
+|---|---|---|---|
+| flashGrid2R<32,2,32,2,2,false,true,__half,false> | 135 -> 214 | 10 -> 7 | 352 -> 176 |
+| flashGrid2R<32,2,48,2,2,true,true,__half,false> (af2) | 135 -> 224 | 10 -> 6 | 384 -> 176 |
+| flashGridHalf<48,4,false,48,true,1,false> | 167 -> 225 | 9 -> 6 | 224 -> 32 |
+| fusedTransitionK<128,4,true,1,16,float,1,1> (af2) | 114 -> 184 | 12 -> 8 | 304 -> 160 |
+| fusedTransitionK<128,4,false,1,16,__hip_bfloat16,1,1> | 124 -> 252 | 10 -> 5 | 432 -> 144 |
+| gridInK<128,512,4,float,32,2,2> | 181 -> 256 | 8 -> 5 | 208 -> 112 |
+| gridInK<128,512,4,float,64,1,3> | 167 -> 242 | 9 -> 5 | 272 -> 176 |
+| gridOutK<128,128,4,float,4,2> | 256 -> 256 | 5 -> 5 | 368 -> 272 |
+| triIn256K<128,4,__half,2,true,float,2,4,__half> (af2) | 166 -> 218 | 9 -> 6 | 208 -> 112 |
+| atomAttentionMMA<32,128> | 139 -> 164 | 4 -> 4 | 336 -> 32 |
+| lnGemmK<256,4,1,__half> (af2) | 128 -> 160 | 10 -> 9 | 112 -> 112 |
+
+(gfx11 at 4af8e04 for comparison: flashGrid2R<32,2,32> 224, fusedTransitionK<bf16> 256, gridInK<64,1,3> 246; the gfx12 form's smaller
+operands buy a few registers back on some kernels, none on the ones already at 256.)
+
+### Gates at dceaeb5 (this card; `gates.sh` then `rerun.sh`, the latter rerunning only the cases whose start died; binaries = the main clone's `bash build.sh af2 af3`)
+
+Fork `moat-port` @ `dceaeb5f5704dd8ab314089a33e691e742634a10` = head_sha: one commit on db99408 (`af3/src/arch.cuh` +11/-4,
+`af3/src/mfma.cuh` +79/-11); cpp `2ef67e2` (gitlink unchanged). `git status --porcelain` clean in the clone and in `cpp` after every
+run (`cf-af2` / `cf-af3` / `*.arch` ignored); `python3 utils/jargon.py --port colabfold-cuda` clean before the push (the clone
+needed a local `main` ref, as the reviewers found); `origin/moat-port` read back dceaeb5. Default path on this card = FP8 on (OCP
+e4m3 through hipBLASLt).
+
+- **af2 gate, this card's file** (`af2/gate-baseline.radeon-rx-9070-xt.json`, committed at 195aefeb). The first `gate.py
+  --only=folds,refusals,served,multi` run fell to the A100 file (the rocminfo deaths, below) and lost four folds to start-up deaths,
+  so the folds arm was redone through the gate's own `fold_cases()` / `run_fold()` (`af2_arms.py`, default path, cold folds into
+  the gate's tmp), then `gate.py --only=refusals,served,multi` against them: **12 of 12 folds ok against this card's file** (6mrr
+  1.884 / 85.35 / 0.6085, 5caj-seq 21.820 / 32.00 / 0.2133, 5caj-template 0.208 / 97.46 / 0.9274, 1brs-multimer 17.248 / 38.33 /
+  0.1804, 1brs-multimer-template 0.284 / 94.91 / 0.8923, 6mrr-x12-monomer 0.902 / 81.30 / 0.2354, 5caj-msa 1.809 / 96.01 / 0.9135,
+  5caj-msa-defaults 1.794 / 96.08 / 0.9145, 5caj-template-model2 0.227 / 97.75 / 0.9327, 5caj-seq-model3 22.986 / 31.30 / 0.2150,
+  model5 0.245 / 95.75 / 0.9106, 5caj-two-slots 0.206 / 97.47 / 0.9275), 2 of 2 refusals, 17 of 17 served folds rms 0.0000 A / max
+  0.000 A against their cold folds, 3 of 3 multi checks (both lanes rms 0.0000 A, the failing-lane check ok), in two complete runs
+  (runs 3 and 5 of the arm; the other runs lost a server or the multi lane to a dead or hung start). **No case moved, so nothing
+  was re-recorded**: the per-card cases land where the file has them (5caj-seq 21.820 against 21.83; 1brs-multimer 17.248 against
+  17.193, 0.055 of 0.172 allowed; model3 22.986 against 22.95; model5 equal), and 6mrr-x12-monomer, the case the matrix cores moved
+  on the W7800 and the MI355X, reads 0.902 / 81.30 / 0.2354 here against the A100's 0.951 / 81.28 / 0.2365 the file carries: 0.049 A
+  of the 0.05 A bound, pLDDT 0.02, pTM 0.0011 of 0.01, so it is ok under the rule and not a case to re-record (jeff's per-card
+  rulings above: re-record only what moves); its `--exact` fold is 0.902 / 81.34 / 0.2346 (gap 0.000 A / 0.04 / 0.0008).
+- af2 `--no-fp8` arm (`af2_arms.py --no-fp8`, this card's file): 12 of 12 ok, 5caj-msa 1.809 / 96.01 / 0.9136 (FP8 off moves the
+  one e4m3 GEMM's digit as before), every other case equal to the default triple.
+- af2 `--exact` arm: 12 of 12 ok, every triple equal to this card's d5c966e record to the digit (5caj-seq 21.882 / 31.95 / 0.2132,
+  1brs-multimer 17.175 / 38.36 / 0.1812, x12 0.902 / 81.34 / 0.2346, 5caj-msa 1.809 / 96.01 / 0.9136, model3 23.136 / 31.18 /
+  0.2149, model5 0.245 / 95.75 / 0.9106): the layer is not in the f32 path.
+- `python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults`: boltz2-5caj-template 0.268 / 97.76 / 0.9758 ok and `--defaults
+  rows` ok in the first run, the three 6mrr folds dead at start and redone through the gate's `run()` (`af3_arms.py`): boltz2-6mrr
+  0.581 / 96.48 / 0.8109, intellifold2-6mrr 1.612 / 85.19 / 0.7007, opendde-6mrr 0.820 / 89.58 / 0.8737, 4 of 4 ok (held to the A100
+  file; no per-card af3 file exists). Model-filtered served arm (`af3_served.py`): 7 of 7 served folds rms 0.0000 A / max 0.000 A
+  against their cold folds, in four complete runs of six. `--no-fp8` 4 of 4 ok (equal to the default), `--exact` 4 of 4 ok (0.581 /
+  96.48 / 0.8113, 1.615 / 85.19 / 0.7007, 0.821 / 89.57 / 0.8736, 0.267 / 97.75 / 0.9759: this card's d5c966e values).
+- Boltz-2 stand-ins (`af3_standin.py`, 27 of 27 rows after reruns; default / `--exact`; RMSD / pLDDT / pTM, bond rms where scored):
+  6mrr 0.581 / 96.48 / 0.8109 (0.581 / 96.48 / 0.8113); 6mrr-gol-sep3 1.630 / 89.05 / 0.9253, ligand 0.073 (1.631 / 89.05 / 0.9253,
+  0.072); dna-duplex - / 95.25 / 0.5746, nucleic 0.064 (95.26 / 0.5744, 0.064); dna-5cm - / 91.12 / 0.7977, ligand 0.039, nucleic
+  0.035 (91.12 / 0.7978, same); kitchen-sink - / 66.46 / 0.9560, ligand 0.511, nucleic 0.037 (66.26 / 0.9522, 0.517, 0.036; db99408
+  default 64.98 / 0.9461); glycan - / 94.18 / 0.8797, ligand 0.029 (94.23 / 0.8861, 0.027); 5caj-msa 1.617 / 95.13 / 0.9553 (1.625 /
+  95.13 / 0.9552); 5caj-template 0.268 / 97.76 / 0.9758 (0.267 / 97.75 / 0.9759); 1brs-template 0.559 / 96.12 / 0.9691 (0.567 /
+  96.14 / 0.9689). `--no-fp8` equal to the default on all nine. No refusal, no NaN; the default moved by thousandths toward `--exact`
+  against this card's d5c966e stand-in table (the chaotic kitchen sink by more, as on gfx1100).
+- `python3 dev/test_trunk.py af2 --model=model_1_ptm` as written: PASS `--exact`, PASS `--no-fp8`, PASS default, exit 0; and the
+  same six steps through `trunk_paths.py` (retrying only a start that died): PASS x3. `dev/test_trunk.py af3 --model=boltz2`:
+  as written PASS `--exact`, PASS `--no-fp8`, PASS default, exit 0 on its third attempt (the first two
+  chains lost a start to the host, one of them after two PASS lines: `check=True` ends the script); the same six steps through `trunk_paths.py`: PASS boltz2 `--exact`, PASS `--no-fp8`, PASS default (three starts died
+  with rc -11 and were retried).
+- Fresh-process repeats, default path: kitchen-sink (both seeds) 3 fresh processes md5 `94482bc53e38` x 3, 66.46 / 0.9560, pairwise
+  rms 0.0000 A / max 0.000 A; cf-af3 boltz2 5caj-msa 3 fresh processes md5 `c92e27e1b701` x 3, 95.13 / 0.9553, pairwise 0.0000 /
+  0.000. (The timing sweep's two default folds of each case gave the same md5s.)
+- OCP e4m3 FP8 still reached on cf-af2 5caj-msa (`HIPBLASLT_LOG_MASK=32` over the default fold): 2608 hipBLASLt matmuls, 2288
+  `--a_type f16_r` and **320 `--a_type f8_r`** (`-m 8352 -n 8032 -k 1024 --a_type f8_r --b_type f8_r --c_type f16_r --d_type f16_r
+  --compute_type f32_r`, the outer-product mean), no `f32_r`: the f16 GEMMs on the hipBLASLt route, the f32 ones on the rocBLAS twin
+  handle as the route round left them. cf-af3 boltz2 5caj-msa default: 2377 matmuls, all `f16_r`, no `f32_r`.
+- Integrity: `git status --porcelain` empty in the clone and in `cpp` after every run; no weights fetched, nothing under
+  `~/.cache/localfold` modified. Telemetry through `timeit.sh` (compile 4: the before and after builds, the fat binary; test: the
+  sweep's 72 folds, the gate arms and reruns) and `session.sh` start/end for linux-gfx1201.
+
+### Other GPUs keep their code
+
+`af3/src/af3.cu` and `af2/src/af2.cu` compiled with the fork's flags (`-x hip -O3 -std=c++17 --offload-arch=<gfx>
+--offload-device-only -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero -Ihip/shim -include hip/cuda_to_hip.h`) at
+db99408 and at dceaeb5, unbundled (`clang-offload-bundler --unbundle`) and disassembled (`llvm-objdump -d --no-show-raw-insn`,
+`__hip_cuid_*` normalized), `isa_cmp.sh`:
+
+| arch | af3 lines before / after, differing | af2 lines before / after, differing | after: v_wmma / v_mfma / ds_bpermute / `s_cmp_*_u32 exec_lo, -1` |
+|---|---|---|---|
+| gfx90a | 2,279,006 / 2,279,006, 0 | 1,634,494 / 1,634,494, 0 | 0 / 35988 / 267508 / 0 (af3) |
+| gfx942 | 2,236,439 / 2,236,439, 0 | 1,539,442 / 1,539,442, 0 | 0 / 35988 / 267508 / 0 |
+| gfx950 | 2,206,469 / 2,206,469, 0 | 1,496,011 / 1,496,011, 0 | 0 / 35988 / 267508 / 0 |
+| gfx1100 | 2,760,678 / 2,760,678, 0 | 2,064,258 / 2,064,258, 0 | 15622 / 0 / 453064 / 16402 |
+| gfx1201 | 1,424,622 / 2,502,303 | 1,056,753 / 1,747,330 | 16768 / 0 / 351724 / 17104 (af3); 10948 / 0 / 233405 / 10948 (af2); before: 0 WMMA, 2 DPP, 90636 bpermute |
+
+So the helper moves in mfma.cuh changed no gfx9 or gfx11 instruction, and gfx1201 now carries the layer (no kernel has fewer exec
+compares than WMMAs; the af3 excess of 336 is `mma16816h`'s entry shape as on gfx1100). CUDA: `arch.cuh` defines `LF_WMMA12 0` in
+both nvcc passes beside `LF_MFMA 0` and `LF_WMMA 0`, `LF_MATRIX` folds to 0, and mfma.cuh is empty outside `#if LF_MFMA || LF_WMMA
+|| LF_WMMA12`. No nvcc on this host: **the CUDA no-regression compile (CUDA 13 sm_75..sm_100, and CUDA 12.8 sm_70 on the mi355
+host) is owed for dceaeb5**, since `arch.cuh` and `mfma.cuh` are files nvcc compiles (flash.cuh is untouched this round).
+Fat binary at dceaeb5 (a copy of the tree): `bash build.sh af2 af3 --archs="gfx90a gfx942 gfx950 gfx1100 gfx1201"` -> `built ./cf-af2
+./cf-af3`, 0 errors, 0 warnings in the log, 729 s niced beside the gate runs; cf-af2 62,688,192 B, cf-af3 87,060,744 B (58 / 80 MB at
+db99408: the gfx1201 passes now carry the layer), each with all five `amdgcn-amd-amdhsa--gfx*` bundles. The gfx90a / gfx942 / gfx950
+passes carry the MFMA layer, gfx1100 the RDNA3 WMMA form, gfx1201 the RDNA4 form.
+
+### Start-up deaths on this card in this session (the host, not the delta)
+
+The deferred `hip-startup-sigsegv-gfx1201-intermittent` face, worse again: in the timing sweep the before binaries died 12 times in
+48 starts (SIGSEGV 139 at 0.27 s, 6; and a new face, **exit 0 at 0.35 s with the featuriser summary line the last output and no
+fold**, 6, all of them cf-af3 boltz2 5caj-msa default, four in a row once, so the second repeat of that cell is missing from the
+table), while the after binaries died 0 times in 36 starts that followed; a recheck of the same before binary and case right after,
+6 starts, 6 folds. Then during the gates the rate rose: `rocminfo` itself, 20 starts in a row with no GPU work of mine beside it,
+died 9 times (rc 139, no output), which is why `af2/gate.py`'s per-card lookup (`gate_baseline.gpu()`, three rocminfo calls)
+read this card as `unknown` on one call and held the first af2 gate run to the A100 file (rerun against this card's file below).
+The face is the HSA runtime's initialization, not the port's binaries. Counted: the timing sweep 12 dead starts of 48 (before binaries) and 0 of 36 (after); the first gate chain about 30 of roughly
+110 starts (folds, servers, the multi lane, trunk steps); the rerun pass 50 dead starts or rocminfo-fallen lookups; the af3 trunk
+test as written 3 chains, 2 broken; the probe binary 1 of 4 starts; plus two **hung starts** (a `--multi` server asleep for 19 min with
+0.14 s of CPU, both threads in `futex_wait`, killed by hand; a served-arm server the same, killed after 5 min by a second watchdog
+written for it, `watchdog2.sh`) and one zombie-leader stall killed by the first watchdog. The faces are the d5c966e record's
+(SIGSEGV at 0.27 s, the stall) plus the exit-0 one above, all before the first fold pass, and every death's rerun folded with the
+same numbers and md5 as the other paths. Not correlated with compile load alone (20 of 20 rocminfo starts survived under the
+five-arch build) but bursty: runs of 4 to 6 in a row, then quiet stretches of 30 or more starts. `amd-smi` showed the card idle and
+healthy throughout, nothing was reset. A person's look at the host stands owed, as the d5c966e validator wrote.
+
+### Owed after this round
+
+- The CUDA no-regression compile at dceaeb5 (above).
+- Review of the delta db99408..dceaeb5; then revalidation on the other platforms: `advance-head` puts every completed platform at
+  `revalidate` by the rules, although the gfx9 and gfx11 device code is byte-identical (above) and no host code changed (the two files
+  are device headers; the host pass sees `LF_MATRIX` 0 as before), so a `binary-equiv` carry-forward with `--host-checked` is what the
+  evidence supports on gfx90a, gfx942, gfx950 and gfx1100: the validators' call, with this record.
+- gfx1200 (the other RDNA4 chip) is enabled on the ISA's word, as gfx11's siblings were; gfx1250 is not (another WMMA instruction set).
+- Tuning (deferral `colabfold-cuda-p4-speed`, ruled `defer`): register pressure, the kernel-native attention, the kernels at parity.
+- The host's start-up deaths (above).
+
+### State
+
+`set-state colabfold-cuda linux-gfx1201 porting` (took the work lock from `review-passed`), one fork commit pushed (`dceaeb5`;
+`origin/moat-port` read back), `advance-head` to dceaeb5 (a compiled delta: the project leaves `review-passed`'s `reviewed_sha` db99408
+behind and goes to the reviewer as `delta-ported` / `ported`, and every completed platform reads `revalidate`; the carry-forward evidence
+for gfx9 and gfx11 is in "Other GPUs keep their code" above), `surface.json`'s `feature:matrix-core-f16-wmma` evidence and `where` now
+name both wave32 forms and the `feature:matrix-core-f16` evidence says every gfx family has a matrix-core form, then `ported`
+(releases the lock): the gates are clean on this card at dceaeb5, nothing re-recorded. `session.sh` start/end for linux-gfx1201;
+`timeit.sh` wrapped the builds, the sweep and the gate runs.
+
+## Lesson for cuda-to-rocm: on gfx12 the WMMA halves split k, so pick the k order that makes each fragment word one gather
+
+Belongs in `strategy.md` (matrix cores), as a note under the wave32 WMMA entry. RDNA4 (gfx12) keeps `v_wmma_f32_16x16x16_f16` but
+changes its operand layouts from RDNA3's: an A or B lane holds 8 k (4 words) of one row or column, the two 16-lane halves of the
+wave holding k 0-7 and 8-15 (nothing duplicated), and a D lane holds a column at rows 8R + i (`__builtin_amdgcn_wmma_..._w32_gfx12`,
+which gfx11 and gfx1250 refuse to compile; measured on a Radeon RX 9070 XT). The k order of a reduction is free, so let half R,
+word i carry the mma.sync k-pair of quad position 2R + (i & 1) with register half i >> 1: every operand word is then one register
+of one source lane, one `ds_bpermute` each (the gfx11 form needs eight words a lane and a DPP broadcast for half of them), and the
+same transposed D^T = B^T A^T trick with B's columns twice in the A operand (even columns in one half's rows, odd in the other's)
+returns the result through eight gathers. Two things carry over unchanged: the instruction writes every lane whatever the exec mask,
+and on gfx12 a half-wave's result is also wrong for the active lanes (their k half sits in the idle lanes), so the whole-wave guard
+is not optional; and the register-pressure picture is the same as gfx11's (more VGPRs, lower occupancy, much less scratch) even
+with half-size operands. 16 gathers, 4 DPP moves and one WMMA replaced the emulation here: 1.1 to 2.4x on a fold.
