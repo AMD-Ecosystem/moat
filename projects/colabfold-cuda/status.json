@@ -8,13 +8,13 @@
   "ext_type": "shell-nvcc",
   "stage": "porting",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T05:24:57Z",
+  "updated_at": "2026-12-17T06:14:39Z",
   "head_sha": "7685bcd895b3ba0cb3fecdabb6f716b5ec06c607",
   "depends_on": [],
   "porting": {
     "arch": "linux-gfx942",
-    "since": "2026-12-17T05:24:57Z",
-    "holder": "2d5a8037f5b4"
+    "since": "2026-12-17T06:14:39Z",
+    "holder": "f50678d600a8"
   },
   "waivers": {
     "windows": {
@@ -55,7 +55,7 @@
       "failed_sha": null,
       "started_at": "2026-12-17T04:08:58Z",
       "completed_at": null,
-      "updated_at": "2026-12-17T05:24:57Z",
+      "updated_at": "2026-12-17T06:14:39Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
