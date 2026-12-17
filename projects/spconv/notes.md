@@ -3324,3 +3324,7 @@ Combined kernel tally over every `get_all_available` call (algorithm, tile K, dt
 ## README fix before the PR-preparation squash (2026-12-17)
 
 Ruling 2026-12-17 (jeffdaily): fix the README grouping of gfx1250 before the squash. Commit 08614e9 on moat-port changes one README line ("WMMA on RDNA GPUs (gfx1100-gfx1103, gfx1150-gfx1153, gfx1200, gfx1201) and on gfx1250"), since gfx1250 has WMMA but is not RDNA. Docs only; `advance-head` classified the delta as inert and carried review and every validated platform to 08614e9. `jargon.py --port spconv` clean. The squash is rebuilt with this line folded into the docs commit (formerly 9ae681f) and must have a tree equal to 08614e9.
+
+## PR-preparation squash 2026-12-17
+
+jeffdaily ran the guarded push: moat-port 08614e9 (24 commits) -> ea25164 (7 commits, identical tree). `squash-carry-forward` carried gfx942, gfx90a, gfx950, gfx1201, gfx1100 and windows-gfx1151; gfx1250 stays blocked. The upstream PR waits for FindDefinition/cumm#38 to merge.
