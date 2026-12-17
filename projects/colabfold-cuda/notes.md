@@ -5409,3 +5409,26 @@ removed. Telemetry through `timeit.sh` (compile 1, test 15) and `session.sh`. Re
 - Unchanged from the earlier rounds: the multi-arm HIP capture hazard's ruling (with the reviewer's `settle()` / `CAPTURE_MU` note); the
   squash-list items (including the two message-only items of the 195aefeb review).
 - jeff's data-test59 question is closed by the ruling; nothing is owed on it.
+
+## ROCm defects found on the 10.1.0 wheels, rerun on newer ROCm 2026-12-17 (gfx1201; primary session, three read-only fleet jobs)
+
+jeff's rule (2026-12-17): before a ROCm bug report is drafted, search existing issues and PRs and rerun the reproducer on the latest
+release, the current rc and the nightly. Plans: `colabfold-cuda-hipblaslt-f32-order-gfx1201.md` (mechanism),
+`colabfold-cuda-hipblaslt-rocm102-check-gfx1201.md`, `colabfold-cuda-rocm-newer-versions-check-gfx1201.md`.
+
+- **hipBLASLt f32 solution order varies per process (deferral `hipblaslt-gfx1201-f32-heuristic-order-varies-per-process`)**: cause is
+  the heuristic's fallback for sizes outside the tuned table, `getAllSolutions` iterating a `std::set` of `shared_ptr` (heap-address
+  order; stable with ASLR off). Each solution is itself deterministic; no split-K, atomics mode irrelevant. Already upstream:
+  rocm-libraries issue 13476 (closed), fix PR 11340 (merged 2026-10-02). Confirmed gone on 10.2.0 (hipBLASLt 1.5.0: 24 of 24 probe
+  processes same order; cf-af3 kitchen-sink and 5caj-msa byte-identical in 7 of 7 processes each with the port's workaround off via
+  `ROCBLAS_USE_HIPBLASLT=1`), 10.3.0rc1 and the 10.4.0a20261217 nightly (12 of 12 each). NOT filed. The port's gfx120x twin-handle
+  workaround is needed only on ROCm 10.1 and earlier; whether to keep, version-gate or drop it is jeff's call. Per GEMM, hipBLASLt's
+  f32 kernels are up to 1.45x faster than rocBLAS's on this card; whole folds tie within 1 percent. The port builds and passes its
+  trunk tests and af3 gate on 10.2 at 195aefeb with numbers equal to the 10.1 record.
+- **rocprofiler-sdk headers under `-fgpu-default-stream=per-thread` (deferral `rocprofiler-sdk-headers-per-thread-default-stream`)**:
+  reproduces identically (19 duplicate-member errors in `rocprofiler-sdk/hip/api_args.h`) on 10.1.0, 10.2.0, 10.3.0rc1 and the nightly
+  (rocprofiler-sdk 1.4.1, 1.4.2, 1.5.2, 1.6.0); no matching issue found in ROCm/rocm-systems. Draft shown to jeff 2026-12-17.
+- **Start-up SIGSEGV on gfx1201 (deferral `hip-startup-sigsegv-gfx1201-intermittent`)**: 8 to 11 deaths in 40 starts on every ROCm
+  version, interleaved; a program whose only HIP call is `hipGetDeviceCount` dies 10 of 40; link-only programs never die. Host-side
+  (kernel 6.11, amdgpu 6.12.12, or the container), not the ROCm userspace version. Not reportable until checked on a second gfx1201
+  host or after a driver change.
