@@ -997,3 +997,35 @@ Gates: `jargon.py --port catboost-1.2` clean; `prose.py` clean on the three bodi
 
 ### Scratch (D:/Develop/winbuild/cb)
 `g2` (new gfx1151-only provider-path tree from the fork source at cda1f138's cmake), `s22` (relinked, still configured for b310), `p/r9` (scripts, logs, `before`/`after` binaries, `out_test` test archive with the placeholder NOTICES, `smoke_new`, `neg_nohip`, `neg_extra`, `g2app`). Tracked files in the fork clone are clean.
+
+## CUDA no-regression compile at cda1f138 (job-local nvcc 12.8, 2026-12-17)
+
+Evidence job on the mi300c fleet host (no NVIDIA GPU; compile, link and wheel only), requested by jeff, not a pipeline role: no lock taken, no stage or platform state changed. Head `cda1f138` (`release/1.2.10.amd0`, round 9) against `c0502db0` (round 8, checked clean in "CUDA no-regression compile at c0502db0"), as `git worktree`s `<job>/head` and `<job>/base` of one job-local clone of the fork. The recipe of that section was followed exactly: same toolchain, flags, targets and commands, one fresh shared `CONAN_HOME`, and the two `pow` hunks of upstream 5f87627a43 (`dcg.cu`, `score_calcers.cuh`) applied locally to both trees with `git diff 5f87627a43~1 5f87627a43 -- <the two files> | git apply`, reverted afterwards; nothing was committed or pushed to the fork.
+
+**Verdict: no CUDA-path regression at cda1f138.** Both heads configure, compile and link all four targets; the generated build is identical; all 82 `.cu` objects match in SASS and host code once nvcc's per-compile unique ids are masked; warnings are identical; the CUDA wheels have byte-identical METADATA with plain `Version: 1.2.10`. The delta (`ci/build_rocm_release.py`, and in `cmake/cuda.cmake` the dynamic CRT import libraries dropped from `CB_HIP_WIN_LINK_LIBS` plus its comment, inside the `HAVE_HIP` MSVC-front-end branch) is invisible to the CUDA build.
+
+### Toolchain (all under the job directory)
+- CUDA 12.8.1 (nvcc V12.8.93): the same runfile `cuda_12.8.1_570.124.06_linux.run`, md5 e281945bf4ea42788db29457ebc1e6ae, copied into `<job>/dl`, unpacked with `sh <runfile> --extract=<job>/cuda-extract --tmpdir=<job>/tmp` (no `--toolkitpath`; `/usr/local/cuda` absent before and after), toolkit root assembled with `cp -a <job>/cuda-extract/<c>/. <job>/cuda/` for the same 22 components as on c0502db0.
+- Host compiler: conda-forge clang 18.1.8 (`clang=18.1.8 clangxx=18.1.8 lld llvm-tools`, job-local micromamba into `<job>/clang18`); `<job>/scripts/cuda-clang18.toolchain` is the c0502db0 job's file with only the job path changed.
+- conan 2.35.0, cython 3.0.12, numpy 1.26.4 in the job venv (CPython 3.11.17); cmake 3.31.6, ninja 1.13.0; JDK via `conan install --tool-requires=openjdk/21.0.2 -g VirtualBuildEnv --output-folder=<job>/jdk --build=missing`; CMake's Python is uv's python-build-standalone 3.11.17 in `<job>/pythons`.
+
+### Commands
+Exactly the cmake, `ninja -C $B -j96 -k 0 _catboost _hnsw catboost catboost-cuda-cuda_util-ut` and `setup.py bdist_wheel ... --with-hnsw --no-widget --prebuilt-extensions-build-root-dir=$B` lines of the c0502db0 section. Head configured first (conan's first-time builds), base configured once head's `build.ninja` existed, builds overlapped at 96 jobs each; 274 s wall for both configures and builds.
+
+### Results
+| Check | head cda1f138 | base c0502db0 |
+|---|---|---|
+| configure | OK | OK |
+| configure output after conan's install step (152 lines, paths normalized) | identical except one backtrace line, `cmake/cuda.cmake:311 (find_package)` vs `:313` (the two comment lines removed above it), and the timings | |
+| `CMakeCache.txt`, `CMakeFiles/rules.ninja` | identical (paths normalized) | |
+| `build.ninja` | identical except the order of the `RERUN_CMAKE` dependency list (sorted sets equal; head lists the conan openssl cmake file first, because head ran conan's first-time builds) | |
+| build, 4680 steps | exit 0, 0 FAILED, all four targets linked | exit 0, 0 FAILED, all four targets linked |
+| `lib_catboost.so` / `lib_hnsw.so` / `catboost` / `catboost-cuda-cuda_util-ut` bytes | 94271976 / 3235120 / 105222344 / 44791592 | the same |
+| `catboost` app | NEEDED libc, ld-linux, libm only (cudart static); 76 sm_80 ELFs; `--version` commit cda1f138f6 | the same; commit c0502db042 |
+| warnings (`warning:`/`warning #`, paths and line numbers normalized) | 401, 14 distinct | 401, 14 distinct, identical list |
+
+Device and host code of the 82 `.cu.o` (same object list): raw bytes differ in all 82 (nvcc's per-compile unique ids, as recorded at c0502db0). Raw `cuobjdump -sass` (paths normalized) is identical for 81 of 82; `scan.cu.o` differs in 2 lines, the anonymous-namespace id inside the `cub::DeviceScanKernel` names. With the ids masked (`sed -E 's/_(INTERNAL|GLOBAL__N_)_[0-9a-f]{8}_[0-9]+_[A-Za-z0-9_]+_cu_[0-9a-f]{8}[0-9_]*/UID/g'`), `cuobjdump -sass` and `llvm-objdump -d -r --no-show-raw-insn` both match for **82 of 82** objects.
+
+Wheels: both `catboost-1.2.10-cp311-cp311-linux_x86_64.whl` (31400297 and 31400651 bytes), the same 36-file list (both carry `catboost/_rocm_revision.py`), `METADATA` byte-identical: `Version: 1.2.10`, no `rocm` requirement, tag `cp311-cp311-linux_x86_64`. No `_rocm_build.txt` in either build tree or wheel. Only `_catboost.so`, `_hnsw.so` and the `RECORD` lines of those two differ. Each unpacked wheel imported with `$FLEET_VENV/bin/python -I` (cwd `/tmp`, wheel dir prepended to `sys.path`): `__version__` 1.2.10, `catboost.utils.get_gpu_device_count()` 0 after `Error 35 ... ignored` (no NVIDIA driver), `import catboost.hnsw` OK, a 200-iteration CPU fit on 2000 synthetic rows reaches training accuracy 1.0 in both, GPU fit raises `CUDA error 35` in both.
+
+The 5f87627a43 `pow` backport proposed on 2026-12-05 is still not on the line; this check, like the two before it, applied it locally.
