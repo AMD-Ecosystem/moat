@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-17T20:06:18Z",
+  "updated_at": "2026-12-17T20:06:43Z",
   "head_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
   "depends_on": [],
   "waivers": {
@@ -156,13 +156,8 @@
   "pr_number": 41,
   "pr_opened_at": "2026-11-17T18:45:29Z",
   "pr_state": "open",
-  "published_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
-  "fix": {
-    "branch": "moat-fix-41",
-    "base_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
-    "review_pr": "https://github.com/AMD-Ecosystem/HEonGPU/pull/2",
-    "opened_at": "2026-12-17T06:53:01Z"
-  },
+  "published_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
+  "fix": null,
   "fix_abandoned": [
     {
       "branch": "moat-fix-41",
@@ -180,5 +175,6 @@
     "at": "2026-11-18T03:53:36Z",
     "reason": "Repository transferred from Alisah-Ozcan to the enCRYPTON-labs organization; upstream PR 41 lives there."
   },
-  "reviewed_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa"
+  "reviewed_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
+  "fix_merged_at": "2026-12-17T20:06:43Z"
 }
