@@ -3320,3 +3320,7 @@ Combined kernel tally over every `get_all_available` call (algorithm, tile K, dt
 | SimtDP4A | 32 | 88 (unit 44, int8_f16_epilogue 44) |
 
 `test_pairwise_native` calls no `get_all_available`, so its tally file is empty. AmdWmma tile K 32 and 64 both ran and matched the reference. No timeout, display or driver reset, DLL-load, exit 127 or 719 failures. The recorded state stays `completed`.
+
+## README fix before the PR-preparation squash (2026-12-17)
+
+Ruling 2026-12-17 (jeffdaily): fix the README grouping of gfx1250 before the squash. Commit 08614e9 on moat-port changes one README line ("WMMA on RDNA GPUs (gfx1100-gfx1103, gfx1150-gfx1153, gfx1200, gfx1201) and on gfx1250"), since gfx1250 has WMMA but is not RDNA. Docs only; `advance-head` classified the delta as inert and carried review and every validated platform to 08614e9. `jargon.py --port spconv` clean. The squash is rebuilt with this line folded into the docs commit (formerly 9ae681f) and must have a tree equal to 08614e9.
