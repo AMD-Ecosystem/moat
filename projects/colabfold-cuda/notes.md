@@ -41,12 +41,8 @@ Sibling repo colabfold-metal (Apple) shares the `cpp` featurisers.
 - AMD-Ecosystem and ROCm orgs: no colabfold repo. GitHub repo search "colabfold hip" / "colabfold rocm":
   nothing. The `amd` and `AMD-AGI` orgs could not be searched (SAML SSO blocks the token used); a person
   with that access should check them.
-- Internal AMD effort (known out of band, not public): an AMD engineer has already ported the cf-af2 part,
-  running on gfx1151 and MI355X, with 7 gate cases within A100 tolerance. Where that code lives has not
-  been shared yet. This is coordination, not a duplicate to decline over: the MOAT port should start from
-  or align with that work, and those gate cases become part of the validation bar (in addition to the
-  upstream `gate.py` gates). Upstream `af2/gate-baseline.json` now has 12+ cases, so the internal set may
-  predate some of them. Nothing about this goes in upstream text.
+- Internal AMD work: jeff ruled 2026-12-16 that this is a fresh port; MOAT does not wait on or build
+  from any internal effort. Validation bar is upstream's own `gate.py` gates plus `--exact`.
 - Disposition: no mature AMD port exists; not `already-supported`.
 
 ### colabfold-cpp (submodule)
@@ -78,8 +74,7 @@ Sibling repo colabfold-metal (Apple) shares the `cpp` featurisers.
 - Inline PTX and tensor-core instructions (asm / mma / wmma / wgmma / tcgen05 / ldmatrix / cp.async):
   af3 ~130 asm + 165 mma hits, ef2 61 + 83, grad 69 + 81; af2 only 2 + 7. TMA (`cuTensorMap`) in af3 and
   ef2 (sm_90a/sm_100a kernels). These need MFMA/WMMA or generic replacements; the arch-specific
-  Hopper/Blackwell paths can stay CUDA-only if a generic path exists. af2 being the lightest is
-  consistent with it being ported first internally.
+  Hopper/Blackwell paths can stay CUDA-only if a generic path exists. af2 is the lightest.
 - Warp-size assumptions everywhere (`__shfl*` ~560 hits, `& 31`/`>> 5`/`== 32` ~460 hits, some
   `__ballot`). wave64 (gfx90a/gfx942/gfx950) is the larger risk; wave32 (gfx11/gfx12) is closer to CUDA.
 - FP8 by default on cc >= 8.9 (`__nv_fp8_e4m3`, `CUDA_R_8F_E4M3` via cuBLASLt) in af2, af3, ef2, rfd4p,
@@ -95,17 +90,16 @@ Sibling repo colabfold-metal (Apple) shares the `cpp` featurisers.
 - Upstream is NOT archived, and is extremely active: 1,594 commits since creation on 2026-11-10, 214 in
   the last week, pushed daily, 177 stars, outside contributors merged. Sync-cadence risk is high: a port
   will fall behind within days, and every sync round will touch kernels. An early conversation with the
-  maintainer about carrying HIP in-tree matters more than usual. The internal thread also leaves
-  "upstream PR or release under an AMD GitHub org" open; that is a delivery ruling for a person.
+  maintainer about carrying HIP in-tree matters more than usual. Upstream PR versus an AMD-org release
+  is a delivery ruling for a person.
 
 ### Scope (not decided)
 
-jeff has not ruled scope. Suggested order for that ruling: cf-af2 + cf-af3 inference first (af2 building
-on the internal port), then ef2, bioemu2, rfd4p, msap, mfold, plm, omm, and `grad` (training) last.
+jeff has not ruled scope. Suggested order for that ruling: cf-af2 + cf-af3 inference first,
+then ef2, bioemu2, rfd4p, msap, mfold, plm, omm, and `grad` (training) last.
 Per AGENTS.md a partial port needs his explicit answer before the porter starts.
 
 ### Recommendation
 
-Fork (both colabfold-cuda and colabfold-cpp). Tier-1 licence, real CUDA, no public AMD port, internal
-cf-af2 port to build on, strong gates. Risks: size, inline PTX/TMA in af3/ef2/grad, FP8 format
+Fork (both colabfold-cuda and colabfold-cpp). Tier-1 licence, real CUDA, no AMD port, strong gates. Risks: size, inline PTX/TMA in af3/ef2/grad, FP8 format
 differences, and the sync cadence.

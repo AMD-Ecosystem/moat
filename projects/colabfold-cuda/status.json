@@ -8,7 +8,7 @@
   "ext_type": "unknown",
   "stage": "awaiting-fork",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-16T23:57:34Z",
+  "updated_at": "2026-12-17T00:10:50Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
@@ -50,9 +50,9 @@
   "intake": {
     "verdict": "fork",
     "reason": null,
-    "duplicate_effort": "No public AMD port; internal AMD cf-af2 port (gfx1151 + MI355X, 7 gate cases) to coordinate with",
+    "duplicate_effort": "none",
     "viable": true,
-    "summary": "Standalone C++/CUDA AF2/AF3/ESMFold2/BioEmu2/RFD4 folding (~170k lines, Beerware tier 1); fork it and submodule colabfold-cpp (device code in 3 headers); internal AMD cf-af2 port to build on; scope ruling needed; daily upstream churn",
-    "at": "2026-12-16T23:57:34Z"
+    "summary": "Native CUDA AF2/AF3/ESMFold2 ports, Beerware; fork colabfold-cuda + colabfold-cpp; scope needs ruling",
+    "at": "2026-12-17T00:10:50Z"
   }
 }
