@@ -90,3 +90,9 @@
 {"kind":"phase","ts":"2026-12-17T10:02:39Z","phase":"compile","seconds":6184.487,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\b_s22.bat"}
 {"kind":"phase","ts":"2026-12-17T11:44:34Z","phase":"compile","seconds":5159.97,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\rel_wheels3.bat wheels3"}
 {"kind":"phase","ts":"2026-12-17T12:02:45Z","phase":"compile","seconds":282.84,"exit":0,"cmd":"bash -c JOBS=96 /var/lib/jenkins/fleet/jobs/mi300c-20261217-055245-nvcc-catboost-1-2-c0502db0/scripts/build.sh head p2 & sleep 1; until [ -f /var/lib/jenkins/fleet/jobs/mi300c-20261217-055245-nvcc-catboost-1-2-c0502db0/build-head/build.ninja ] || ! kill -0 $! 2>/dev/null; do sleep 15; done; JOBS=96 /var/lib/jenkins/fleet/jobs/mi300c-20261217-055245-nvcc-catboost-1-2-c0502db0/scripts/build.sh base p2; wait"}
+{"kind":"session","ts":"2026-12-17T11:53:53Z","epoch":1797508433.25348,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T11:58:58Z","phase":"compile","seconds":123.967,"exit":1,"cmd":"bash agent_space/build_cmp.sh f0904defe41e0daf2dcf0258d3827fe73869254e"}
+{"kind":"phase","ts":"2026-12-17T11:59:41Z","phase":"compile","seconds":8.882,"exit":1,"cmd":"bash agent_space/build_cmp.sh f0904defe41e0daf2dcf0258d3827fe73869254e"}
+{"kind":"phase","ts":"2026-12-17T12:04:04Z","phase":"compile","seconds":238.996,"exit":0,"cmd":"bash agent_space/build_cmp.sh f0904defe41e0daf2dcf0258d3827fe73869254e"}
+{"kind":"phase","ts":"2026-12-17T12:08:03Z","phase":"compile","seconds":238.959,"exit":0,"cmd":"bash agent_space/build_cmp.sh c0502db042fd9ff63ca35ea4ae965cc7a94f06a4"}
+{"kind":"phase","ts":"2026-12-17T12:18:36Z","phase":"compile","seconds":240.431,"exit":0,"cmd":"bash agent_space/build_cmp.sh f0904defe41e0daf2dcf0258d3827fe73869254e"}
