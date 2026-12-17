@@ -6,16 +6,12 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "shell-nvcc",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T06:36:02Z",
+  "updated_at": "2026-12-17T06:38:07Z",
   "head_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
   "depends_on": [],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-17T06:14:39Z",
-    "holder": "f50678d600a8"
-  },
+  "porting": null,
   "waivers": {
     "windows": {
       "reason": "Upstream has no Windows build at all: build.sh is bash calling nvcc, and the code is POSIX throughout (mmap'd weights, fork, POSIX paths); the CUDA version does not run on Windows either (screened at 1ca029db). A Windows build would be new functionality, not a port.",
@@ -55,7 +51,7 @@
       "failed_sha": null,
       "started_at": "2026-12-17T04:08:58Z",
       "completed_at": null,
-      "updated_at": "2026-12-17T06:14:39Z",
+      "updated_at": "2026-12-17T06:38:07Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -90,7 +86,7 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-17T04:29:51Z",
-    "at": "2026-12-17T05:18:26Z"
+    "since": "2026-12-17T06:14:39Z",
+    "at": "2026-12-17T06:38:07Z"
   }
 }
