@@ -640,6 +640,12 @@ since round one and built here, **fails 7 of 14 arms**: every templated input mi
 difference, see below), and the default FP8 path misses the block-0 bound on the deep-MSA input. Under the per-card baseline
 ruling the `1brs-multimer-template-model5` baseline is now unsupported (its `--exact` disagrees with the oracle), so the fork
 needs a porter commit either way. Details and what the porter needs follow.
+## Validation 2026-12-17 (linux-gfx950, MI355X, validator; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4.1, amdgpu 6.19.14, kernel 6.8)
+
+Scope: colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` (head_sha), cpp submodule AMD-Ecosystem/colabfold-cpp
+`moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp` = 2ef67e2 in the clone built).
+One GPU (HIP_VISIBLE_DEVICES=4, idle before use: no process, 0% activity), every GPU run under `ulimit -c 0`. First hardware run of the
+OCP e4m3 form (gfx950 FP8 through hipBLASLt, HIP_R_8F_E4M3). This card has 160 KB of LDS (hipDeviceProp sharedMemPerBlock 163840).
 
 ### Build (the README's command)
 
@@ -796,3 +802,154 @@ it: a fold whose per-structure scores equal the CUDA card's baseline to the last
 CUDA build does not have, so the mismatch is between the project and its own reference and goes upstream; a fold that differs from
 the CUDA baseline by more than the arithmetic cases do is the port's. Run the reference arm on the CUDA card at the same commit
 when in doubt; the reference's bounds may predate a rework of the path. Found in colabfold-cuda's templated AF2 inputs on gfx942.
+bash build.sh af2 af3        # hipcc on PATH, no nvcc: built ./cf-af2 ./cf-af3 for gfx950, 84 s, 0 errors (401 warnings, the nodiscard hipError_t noise)
+llvm-objdump --offloading cf-af2 cf-af3   # hip-amdgcn-amd-amdhsa--gfx950 bundles in both (3 and 2)
+```
+
+### CUDA no-regression compile at this head (owed sm_70, done here)
+
+Separate clone of the same head (cpp at 2ef67e2), host nvcc 12.8 (`/usr/local/cuda-12.8`, V12.8.93, g++ 13.3), no NVIDIA GPU:
+```
+PATH=/usr/local/cuda-12.8/bin:$PATH bash build.sh af2 af3 --archs="70 75 80 89 90 100"
+# built ./cf-af2 ./cf-af3 for sm_70,sm_75,sm_80,sm_89,sm_90,sm_100   exit 0, 164 s, 0 errors
+cuobjdump --list-elf cf-af2   # sm_70, sm_75, sm_80, sm_89, sm_90a, sm_100 cubins (4 each); --list-ptx: compute_100
+```
+So the Volta (sm_70) CUDA path that the HIP build shares compiles and links under CUDA 12.8; with the porter's CUDA 13.5 run
+(sm_75..sm_100) the CUDA gate at `6368a69` is complete. Compile-checked, not run.
+
+### The e4m3 encoding on this card (in-process probe, `hipcc --offload-arch=gfx950 -Ihip/shim -include hip/cuda_to_hip.h`)
+
+`lfE4m3Fnuz()` = 0; `CUDA_R_8F_E4M3` -> 28 = `HIP_R_8F_E4M3` (OCP; FNUZ is 1000); host `LF_E4M3` = `__HIP_E4M3`; `__nv_fp8_e4m3(448)` = 0x7e,
+`(-240)` = 0xf7, `(1)` = 0x38, round-tripping to 448 / -240 / 1 (OCP's max normal 448 is representable, as `fp8Max()` assumes).
+hipBLASLt 1.4.1's log of a 5caj-msa default fold (`HIPBLASLT_LOG_MASK=32`): 320 matmuls with `--a_type f8_r --b_type f8_r`
+(8352 x 320 | 8032 x 512 | 1024, f16 out), beside 1968 f16 and 320 bf16; this hipBLASLt distinguishes `f8_r` (OCP) from `f8_fnuz_r`
+(both strings are in the library), so the GEMMs ran in OCP e4m3. No "no cuBLASLt FP8 algorithm" exit (the reviewer's gfx950 worry): the
+deep-MSA default fold completes.
+
+### Gate results at 6368a691a3999be0cbb5c32e956c5c858653cbec's tree (gfx950)
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`, held to the A100 file (`gate_baseline.gpu()` says `mi355x`
+and no `gate-baseline.mi355x.json` exists): exit 1, 29 of 33 lines ok, 4 MOVED, the same four cases that moved on gfx942 (12 folds:
+8 ok; 2 refusals ok; 17 served folds all rms 0.0000 / max 0.000 against their cold folds on the five model servers; multi 3 checks ok).
+Default (FP8 on, `fp8Tensor()` true on gfx950) against `--no-fp8` and `--exact` (`af2_arms.py`: the gate's own `fold_cases()` /
+`run_fold()` with the flag appended), RMSD / pLDDT / pTM, with the A100 and the gfx942 `--exact` beside them:
+
+| case | default (FP8 on) | `--no-fp8` | `--exact` | A100 | gfx942 `--exact` |
+|---|---|---|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6084 | same | 1.883 / 85.35 / 0.6084 | 1.884 / 85.44 / 0.6084 | 1.883 / 85.35 / 0.6084 |
+| 5caj-seq | 21.811 / 31.97 / 0.2129 MOVED | same | 21.881 / 31.95 / 0.2132 | 22.636 / 32.14 / 0.2133 | 21.882 / 31.95 / 0.2132 |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | same | 0.208 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 | 0.208 / 97.47 / 0.9274 |
+| 1brs-multimer | 17.164 / 38.31 / 0.1790 MOVED | same | 17.175 / 38.36 / 0.1812 | 17.68 / 38.35 / 0.1795 | 17.175 / 38.36 / 0.1812 |
+| 1brs-multimer-template | 0.285 / 94.92 / 0.8924 | same | 0.286 / 94.92 / 0.8924 | 0.323 / 94.66 / 0.8912 | 0.286 / 94.92 / 0.8924 |
+| 6mrr-x12-monomer | 0.907 / 81.35 / 0.2350 | same | 0.902 / 81.34 / 0.2346 | 0.951 / 81.28 / 0.2365 | 0.902 / 81.34 / 0.2346 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.808 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | 1.813 / 96.02 / 0.9135 | 1.809 / 96.01 / 0.9136 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | same | same | 1.795 / 96.08 / 0.9145 | same |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | same | 0.227 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 | 0.227 / 97.75 / 0.9327 |
+| 5caj-seq-model3 | 22.946 / 31.36 / 0.2150 MOVED | same | 23.136 / 31.18 / 0.2149 | 22.701 / 31.88 / 0.2177 | 23.136 / 31.18 / 0.2149 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 MOVED | same | 0.245 / 95.75 / 0.9106 | 0.388 / 95.52 / 0.9095 | 0.245 / 95.75 / 0.9106 |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 | same | 0.207 / 97.47 / 0.9275 | 0.208 / 97.47 / 0.9274 | 0.207 / 97.47 / 0.9275 |
+
+- `--exact` (f32) on this card equals gfx942's `--exact` to the last printed digit on every case but 5caj-seq's RMSD (21.881 vs 21.882).
+- FP8 on versus `--no-fp8`: identical on every case but 5caj-msa (RMSD 1.809 vs 1.808), the one deep-MSA input whose outer product mean
+  reaches the e4m3 GEMM; the first hardware run of the OCP form moves nothing past a last digit.
+- The f16 fast path (default and `--no-fp8`) differs from gfx942's by a digit or two on the chaotic cases (5caj-seq 21.811 vs 21.826,
+  1brs-multimer 17.164 vs 17.285, 5caj-seq-model3 22.946 vs 22.999); the determined cases are identical.
+- Each MOVED case agrees with this card's own `--exact` within the gate's tolerances (RMSD `max(0.05 A, 1%)`, pLDDT 0.5, pTM 0.01): 5caj-seq
+  0.070 A of 0.219 allowed, 0.02 pLDDT, 0.0003 pTM; 1brs-multimer 0.011 A, 0.05, 0.0022; 5caj-seq-model3 0.190 A of 0.231, 0.18, 0.0001;
+  model5 identical. Under the per-card-baseline ruling they qualify for a `gate-baseline.mi355x.json`; see below for what a porter
+  would commit. The gfx942 file's four default numbers would also pass here (largest gap 1brs-multimer RMSD 0.121 A of 0.173 allowed),
+  but `gate_baseline.gpu()` picks the file by card name, so this card needs its own file (or a family rule).
+- Times (default / `--no-fp8` / `--exact`): 6mrr 1209 / 1202 / 112 ms, 5caj-msa 6878 / 6898 / 3174 ms, 6mrr-x12-monomer 32580 / 32386 /
+  10724 ms. The first default fold of a process pays a one-time hipBLASLt cost (6mrr 4339 ms on the first run after the build, 1202 ms after).
+
+### Per-card baseline for this card: what a porter would commit (not committed here; a validator pushes no fork commit)
+
+Under the approved rule (each case misses the A100 on the default path and agrees with this card's `--exact`, table above),
+`af2/gate-baseline.mi355x.json` was produced in the clone exactly as the gfx942 file was: `cp af2/gate-baseline.json
+af2/gate-baseline.mi355x.json`, then `python3 af2/gate.py --write --only=5caj-seq,1brs-multimer,5caj-seq-model3,1brs-multimer-template-model5
+--tmp=<job>/af2-gate-write` (the four re-recorded, byte-identical folds to the gate run above), then `python3 af2/gate.py --only=folds` against
+it: exit 0, 12 of 12 ok. The file was then moved out of the clone (`git status --porcelain` clean). Its four entries, the only lines that
+differ from the A100 file:
+
+```
+"1brs-multimer":                 {"plddt": 38.31, "ptm": "0.1790", "rmsd": 17.164}
+"1brs-multimer-template-model5": {"plddt": 95.75, "ptm": "0.9106", "rmsd": 0.245}
+"5caj-seq":                      {"plddt": 31.97, "ptm": "0.2129", "rmsd": 21.811}
+"5caj-seq-model3":               {"plddt": 31.36, "ptm": "0.2150", "rmsd": 22.946}
+```
+A porter commits that file (`[ROCm]`, a new commit on top; the reviewer's finding 1 applies to it as to the gfx942 file: provisional until the
+V100 `--exact` or oracle numbers agree with this card's `--exact`, which are gfx942's to the digit). Until it lands, the af2 gate on an MI355X
+reads exit 1 with these four MOVED against the A100. No af3 baseline is needed: every cleared af3 case passes against the A100 file (below).
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate` (held to the A100 file; the af3-model cases and the
+unlicensed models never run, the served arm is not selected because its `served_seeds` folds the af3 model): exit 0, 4 folds ok, `--defaults
+rows` ok. The model-filtered served arm (`af3_served.py`: the gate's `served_arm()` body restricted to the three models, same server flags,
+featuriser and comparison): boltz2 3 served folds, intellifold2 2, opendde 2, all rms 0.0000 / max 0.000, exit 0. `--no-fp8` and
+`--exact` arms through the gate's `cases()` / `run()` with the flag appended (`af3_arms.py`):
+
+| case | default | `--no-fp8` | `--exact` | A100 | gfx942 `--exact` |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.580 / 96.48 / 0.8073 | same | 0.581 / 96.48 / 0.8113 | 0.578 / 96.49 / 0.8093 | 0.581 / 96.48 / 0.8113 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | same | 1.615 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 | 1.615 / 85.19 / 0.7007 |
+| opendde-6mrr | 0.822 / 89.57 / 0.8737 | same | 0.820 / 89.57 / 0.8736 | 0.823 / 89.58 / 0.8727 | 0.820 / 89.57 / 0.8736 |
+| boltz2-5caj-template | 0.266 / 97.76 / 0.9757 | same | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9759 |
+
+- `--exact` equals gfx942's `--exact` to the digit on all four. Default equals `--no-fp8` on every af3 case, as it must (no e4m3 form is
+  reachable in cf-af3 on this path).
+- The f16 fast path differs from gfx942's on boltz2-6mrr (pTM 0.8073 here, 0.8113 there and under `--exact`; 0.002 from the A100's
+  0.8093, inside the 0.01 tolerance) and opendde-6mrr (RMSD 0.822 / pTM 0.8737 against 0.820 / 0.8736), another card's f16 rounding;
+  intellifold2 and the templated boltz2 case are identical to gfx942's.
+- Times (default / `--no-fp8` / `--exact`): boltz2-6mrr 5240 / 5577 / 766 ms, boltz2-5caj-template 9392 / 9156 / 1786 ms. The f16 fast
+  path is 5-7x SLOWER than `--exact` on this card (on gfx942 the fast path was the faster one, as designed); see the timing note below.
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm` and `af3 --model=boltz2`: PASS on `--exact`, `--no-fp8` and default (6 PASS, both exit 0).
+
+**Boltz-2 stand-in for the nine af3-model inputs** (ruling above; `af3_standin.py`: the gate's af3 cases run with `--model=boltz2`, scored by the
+gate's `run()` with its bond checks; the gfx942 default numbers beside them, since the NVIDIA boltz2 numbers these are held to are still owed from
+the V100 / RTX PRO 4000 jobs). RMSD / pLDDT / pTM, then the gate's ligand and nucleic bond rms (A) where it scores them:
+
+| input | default (FP8 on) | `--no-fp8` | `--exact` | gfx942 default | gfx942 `--exact` |
+|---|---|---|---|---|---|
+| 6mrr | 0.580 / 96.48 / 0.8073 | same | 0.581 / 96.48 / 0.8113 | 0.581 / 96.48 / 0.8113 | same as its default |
+| 6mrr-gol-sep3 | 1.640 / 88.54 / 0.9239, ligand 0.083 | same | 1.631 / 89.05 / 0.9253, ligand 0.071 | 1.628 / 89.05 / 0.9254, ligand 0.074 | 1.631 / 89.05 / 0.9253, ligand 0.072 |
+| dna-duplex | - / 95.25 / 0.5751, nucleic 0.064 | same | - / 95.26 / 0.5744, nucleic 0.064 | - / 95.25 / 0.5744, nucleic 0.064 | - / 95.26 / 0.5744, nucleic 0.064 |
+| dna-5cm | - / 91.17 / 0.8002, ligand 0.039, nucleic 0.035 | same | - / 91.12 / 0.7978, same bonds | - / 91.12 / 0.7977, same bonds | - / 91.12 / 0.7978, same bonds |
+| kitchen-sink | - / 65.98 / 0.9419, ligand 0.522, nucleic 0.035 | same | - / 66.27 / 0.9525, ligand 0.517, nucleic 0.036 | - / 64.60 / 0.9386, ligand 0.515, nucleic 0.035 | - / 66.27 / 0.9525, ligand 0.517, nucleic 0.036 |
+| glycan | - / 94.18 / 0.8817, ligand 0.029 | same | - / 94.23 / 0.8861, ligand 0.027 | - / 94.15 / 0.8813, ligand 0.029 | - / 94.23 / 0.8861, ligand 0.027 |
+| 5caj-msa | 1.620 / 95.14 / 0.9556 | same | 1.625 / 95.13 / 0.9552 | 1.619 / 95.13 / 0.9557 | 1.625 / 95.13 / 0.9552 |
+| 5caj-template | 0.266 / 97.76 / 0.9757 | same | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9759 |
+| 1brs-template | 0.560 / 96.10 / 0.9689 | same | 0.567 / 96.14 / 0.9689 | 0.561 / 96.12 / 0.9690 | 0.567 / 96.14 / 0.9689 |
+
+Every input folds under boltz2 on all three paths (27 folds, no refusal, no NaN), with finite scores and bond geometry in the gate's usual
+range. `--exact` equals gfx942's `--exact` on every input to the digit except one ligand rms (6mrr-gol-sep3 0.071 vs 0.072). The f16 fast path
+again differs from gfx942's by a card's rounding; the largest move is the kitchen sink (f16 65.98 here, 64.60 on gfx942, 66.27 under f32 on
+both), upstream's own card-dependent case, and 6mrr-gol-sep3's pLDDT (88.54 vs 89.05, inside the gate's 0.5). Default and `--no-fp8` are
+identical on all nine: cf-af3 reaches no e4m3 GEMM on this path.
+
+### Timing note for P4 (not a gate)
+
+The f16 fast path (default and `--no-fp8`) is SLOWER than `--exact` on this card, the opposite of gfx942 and of the design: cf-af2 6mrr
+1202 vs 112 ms (gfx942: 572 vs 153), cf-af3 boltz2 6mrr trunk 4570 vs 190 ms (whole fold 5246 vs 766 ms). `rocprofv3 --kernel-trace --stats`
+on one default-path 6mrr fold of each binary puts the time in the port's own emulated f16 kernels, not in hipBLASLt: cf-af3 2171 ms of
+kernel time over 60,990 launches, led by `fusedTransitionK<128,4,false,1,16,bf16,1,1>` 486 ms (272 calls, 1.79 ms each), `triInK<128,4,bf16,
+false,bf16>` 397 ms (544 calls, 730 us), `gridInK<128,512,4,bf16,64,1,3>` 327 ms (544, 602 us), `flashSplitHalf<48,4,false>` 198 ms (4800
+calls), `flashGrid2R<32,2,32,...>` 117 ms, `atomAttentionMMA<32,128>` 102 ms; the largest hipBLASLt kernel (`Cijk_..._MT64x32x256`) is 37 ms.
+cf-af2: 1223 ms over 8,980 launches, `fusedTransitionK<128,4,true,...,float>` 354 ms (210 calls, 1.68 ms each), `triInK` 306 ms, `gridInK`
+250 ms, `flashGrid2R` 122 ms. These are the sm_70 shuffle-emulated `mma.sync` / `ldmatrix` kernels (`LF_CUDA_ARCH` = 700 on HIP) that P4
+(`colabfold-cuda-p4-speed`) replaces with MFMA forms, so no action here; the per-call times (1.7 ms for a 68-token transition) are the P4
+baseline for gfx950. The remaining ~3 s of cf-af3's wall time is host-side (launch and hipBLASLt call overhead across 61k launches).
+
+### Owed checks: state after this round
+
+- Done here: the gfx950 (OCP FP8 on hardware) validation and the sm_70 CUDA 12.8 compile.
+- Still owed: wave32 (gfx1100 no FP8; gfx1201 OCP FP8): validator. The af2 oracle arm, the NVIDIA `--exact` comparison and the NVIDIA boltz2
+  stand-in numbers: separate jobs. `--gpus=2`, omm relax and the featuriser host tests were not repeated on this card (this job is pinned to
+  one GPU; the host-side tests are arch-independent and were run on gfx942). `--gpus` on gfx950 would be the first card whose 160 KB LDS
+  fits the bf16 pair (`pair16Eligible`), but it needs two GPUs: not tested.
+- Jargon at this head: `python3 utils/jargon.py --port colabfold-cuda` clean. README documents the ROCm build (Install section) with the
+  gfx950 FP8 default stated. Integrity: `git status --porcelain` clean in the clone and in `cpp` after every run; the baseline trial file
+  was moved out before the verdict.
+
+Verdict: linux-gfx950 completed at `6368a691a3999be0cbb5c32e956c5c858653cbec` (colabfold-cpp `2ef67e2`). The per-card baseline file for
+this card is recorded above for a porter; without it the af2 gate exits 1 on the four A100-relative MOVED cases, all of which agree with
+this card's and gfx942's `--exact`.
