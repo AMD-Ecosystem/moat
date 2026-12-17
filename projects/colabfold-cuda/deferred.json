@@ -184,8 +184,8 @@
       "refs": [
         "projects/colabfold-cuda/notes.md: Porter speed round P4 2026-12-17 (linux-gfx942), step 1"
       ],
-      "status": "open",
-      "upstream_issue": null,
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/18731",
       "created_at": "2026-12-17T12:23:09Z",
       "decided": null
     },
