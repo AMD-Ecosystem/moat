@@ -244,3 +244,20 @@
 {"kind":"phase","ts":"2026-12-05T14:59:57Z","phase":"compile","seconds":340.343,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261205-063952-nvcc-open3d/scripts/build.sh head static 32"}
 {"kind":"phase","ts":"2026-12-05T15:10:45Z","phase":"compile","seconds":293.864,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261205-063952-nvcc-open3d/scripts/build.sh base shared 32"}
 {"kind":"phase","ts":"2026-12-05T15:10:57Z","phase":"compile","seconds":306.544,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300c-20261205-063952-nvcc-open3d/scripts/build.sh head shared 32"}
+{"kind":"session","ts":"2026-12-17T11:53:43Z","epoch":1797508423.994289,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-17T11:54:04Z","phase":"compile","seconds":19.278,"exit":0,"cmd":"bash agent_space/o3d_cfg_cl.sh"}
+{"kind":"phase","ts":"2026-12-17T12:00:17Z","phase":"compile","seconds":372.42,"exit":0,"cmd":"bash agent_space/o3d_build_cl.sh"}
+{"kind":"phase","ts":"2026-12-17T12:01:32Z","phase":"test","seconds":59.188,"exit":0,"cmd":"bash agent_space/run_val4.sh"}
+{"kind":"phase","ts":"2026-12-17T12:03:33Z","phase":"test","seconds":54.114,"exit":0,"cmd":"bash agent_space/run_hash6.sh"}
+{"kind":"phase","ts":"2026-12-17T12:10:31Z","phase":"compile","seconds":49.235,"exit":1,"cmd":"bash agent_space/o3d_cfg_cl10.sh"}
+{"kind":"phase","ts":"2026-12-17T12:11:08Z","phase":"compile","seconds":4.433,"exit":1,"cmd":"bash agent_space/o3d_cfg_cl10.sh"}
+{"kind":"phase","ts":"2026-12-17T12:11:35Z","phase":"compile","seconds":4.4,"exit":1,"cmd":"bash agent_space/o3d_cfg_cl10.sh"}
+{"kind":"phase","ts":"2026-12-17T12:11:57Z","phase":"compile","seconds":4.407,"exit":1,"cmd":"bash agent_space/o3d_cfg_cl10.sh"}
+{"kind":"phase","ts":"2026-12-17T12:12:48Z","phase":"compile","seconds":44.604,"exit":0,"cmd":"bash agent_space/o3d_cfg_cl10.sh"}
+{"kind":"phase","ts":"2026-12-17T12:17:56Z","phase":"compile","seconds":302.964,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T12:21:35Z","phase":"compile","seconds":148.078,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T12:23:06Z","phase":"compile","seconds":3.333,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T12:29:58Z","phase":"compile","seconds":316.128,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T12:42:01Z","phase":"compile","seconds":687.744,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T12:42:46Z","phase":"compile","seconds":5.981,"exit":0,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"session","ts":"2026-12-17T13:13:19Z","epoch":1797513199.108614,"event":"end","platform":"windows-gfx1151"}
