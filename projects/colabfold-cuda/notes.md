@@ -538,3 +538,89 @@ bioemu2_declared_bonds, rf3_template_centers, job_chain_ids, mol1_cap_bonds, af3
 esmfold2_empty_polymer, esmfold2_declared_bonds, esmfold2_contact_bins, af3_empty_polymer, standalone_cif linked with
 `featurise/standalone.o`); `protenix_restype_test` wants the CCD `components.cif` and `bioemu2_physicality_test` the Node /
 LocalFold differential driver, neither available here. None of these touch device code.
+
+## Review 2026-12-17 (linux-gfx942, MI300X, reviewer; pr-review skill, local-branch mode)
+
+Scope: colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` (head_sha) vs base `1ca029db`, seven commits
+(`4fcf0e1`, `6f863aa`, `ade30af`, `7685bcd`, `ece5cbc`, `6aa28fb`, `6368a69`), plus colabfold-cpp `moat-port` @
+`2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` vs `15a2135e` (one commit, `af3/src/rigid.cuh` guard `#if defined(__CUDACC__) ||
+defined(__HIPCC__)`), reviewed by hand as part of this port. `git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp` = 2ef67e2.
+Upstream tips at review time (`git ls-remote`): colabfold-cuda `1ca029db`, colabfold-cpp `15a2135e`, both still the base, so no
+sync merge is owed; fork `main` and cpp fork `main` are 0 commits ahead of the port branches. `jargon.py --port colabfold-cuda`
+clean; added lines are ASCII with no in-house vocabulary; `git status --porcelain` clean in both clones. Deferred by ruling and
+not reported here: P4 (`colabfold-cuda-p4-speed`) and the eight deferred models; the windows gate is waived.
+
+Fact-checks done (code read, not grep alone): the compat header's `__shfl*_sync`/`__ballot_sync`/`__any_sync`/`__all_sync`
+overloads take an `unsigned int` mask and are more specialized than HIP 7.16's templated `MaskT` warp-sync builtins (enabled by
+default in `amd_warp_sync_functions.h`), so every `~0u` call resolves to the 32-lane form; the ballot shift
+`>> (__lane_id() & ~31u)` returns the caller's half on wave64 and the whole wave on wave32. No `__NV_NOSAT`, `__syncwarp(mask)`,
+`__activemask`, `__match_any_sync` or 64-bit mask literal in the closure; no BLAS handle is cast to an Lt handle (separate
+`cublasLtCreate` at fp8msa.cuh:143, fast.cuh:50, tricontract.cuh:28/83/131). No raw `__CUDA_ARCH__` is left in af2/src, af3/src,
+omm/relax, plm or cpp/af3/src; `arch.cuh` is entered right after `common.cuh` (or `fp8kern.cuh`) in all five translation units
+(`hipcc -E -H`), before any `LF_CUDA_ARCH` user, so the sm_70 CUDA build sees `LF_CUDA_ARCH` = 700 exactly where it saw
+`__CUDA_ARCH__`. `fusedTransitionSplitK`'s named barrier became `__syncthreads()` inside a chunk loop whose trip count
+(`chunks = I / NC`) is block-uniform with no early return (fusedtransition.cuh:473-560). `triangleOutK`'s fixed loop writes
+`xa[ks]` for `ks < KS` only and every later read is `xa[ks]` with `ks < KS` (fused256.cuh:419-520), so the CUDA result is
+unchanged by construction. The stubbed `cublasLtMatmulAlgoCheck`/`AlgoConfigGetAttribute` leave `pl.ok` false and the callers
+fall back to `cublasGemmStridedBatchedEx` or the heuristic's first algorithm (tricontract.cuh:55, 152). `fp8Tensor()`'s target
+list matches hipBLASLt's data-type support page (OCP `f8` on gfx950 and gfx12, FNUZ on gfx942 only). `af2Wide128()` and
+`blockedFused()` need `ccMajor() >= 8`, so the af2 fused e4m3 triangle (evoformer.cuh:1654) and af3's blocked e4m3 triangle are
+unreachable on HIP, as the porter recorded. `gate-baseline.mi300x.json` differs from the A100 file in exactly the four recorded
+cases, with the recorded numbers. HIP 7.16 defines no `__cvta_generic_to_shared` and its `__hmax2` is the bf16 overload only, so
+the compat header's definitions do not collide.
+
+Built and ran at this tree (fresh clone, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, TheRock ROCm 10.1.0, hipcc HIP 7.16):
+
+```
+bash build.sh af2 af3                      # the README's command: built ./cf-af2 ./cf-af3 for gfx942, 2 min 19 s
+llvm-objdump --offloading cf-af2 cf-af3    # hip-amdgcn-amd-amdhsa--gfx942 bundles in both
+./cf-af2 --exact --model=model_1_ptm --sequence=<6MRR> --out=...   # pLDDT 85.35  pTM 0.6084  147.8 ms
+./cf-af3 --exact --model=boltz2 --sequence=<6MRR> --out=...        # pLDDT 96.48  pTM 0.8113  971 ms
+```
+Both equal the porter's `--exact` numbers at this head. The build log carries 357 `-Wunused-value` warnings (HIP marks
+`hipError_t` nodiscard, CUDA does not) from upstream's deliberately unchecked calls: noise, not port defects.
+
+### Findings
+
+1. **Per-card baselines rest on half the ruled evidence** (`ece5cbc`, `af2/gate-baseline.mi300x.json`). The ruling above
+   admits a baseline when the case's `--exact` run agrees with the oracle (plan.md risk 8: or with an NVIDIA `--exact` fold of
+   the same input). What is recorded is the default path agreeing with THIS card's `--exact`, which shows the fast path tracks
+   the card's fp32 path, not that the fp32 path tracks the reference. The af2 oracle arm and the V100 `--exact` run are both
+   still owed. The baseline is therefore provisional: before `pr-ready`, the V100 `--exact` (or oracle) numbers for 5caj-seq,
+   1brs-multimer, 5caj-seq-model3 and 1brs-multimer-template-model5 must agree with this card's `--exact` within the gate's
+   tolerances; a case that disagrees is a bug and leaves the file. Precision note for that comparison: the gate's RMSD
+   tolerance is `max(0.05 A, 1% of the baseline RMSD)` (af2/gate.py:56-58, 293), not 0.05 A flat; three of the four cases pass
+   the default-vs-`--exact` check only through the 1% clause (0.056, 0.11, 0.137 A). Not blocking the review: the fix is
+   evidence from another host, not a code change, and the gfx942 record is otherwise complete.
+2. **Squash list** (message-only; fixed in the pre-PR squash, per the standing rule, and not blocking):
+   - `6aa28fb` body says the e4m3 triangle of the multi-GPU pair runs on MI300. It does not in this round: the sharded pair
+     needs the bf16 pair, and `pair16Eligible` is false at 64 KB of LDS, as `6368a69`'s own body records. Say it is reachable
+     only on a card whose LDS fits the bf16 pair (gfx950) and is unverified.
+   - `4fcf0e1` body calls the colabfold-cpp change "the warp mask in af3/src/rigid.cuh"; the change is the `__HIPCC__`
+     compile guard and no mask moved. (The commit is reverted at delivery anyway.)
+   - `6f863aa` names hipcc in its title with no `[ROCm]` prefix; it is rewritten at delivery when the gitlink moves to
+     upstream's colabfold-cpp commit.
+3. **Code, next commit on the branch** (not blocking):
+   - `hip/shim/cupti.h` is dead: `af3/src/profile.cuh:13` includes `<cupti.h>` only in the non-HIP branch. Remove the shim.
+   - `hip/cuda_to_hip.h:32` says "(no TF32 in rocBLAS...)". rocBLAS has xf32 on gfx94x through its own math-mode API; what is
+     missing is hipBLAS's `hipblasSetMathMode(HIPBLAS_TF32_TENSOR_OP_MATH)`, which answers not-supported (porter notes). Reword
+     to "hipBLAS exposes no TF32 mode: f32, slower and more accurate".
+4. **PR preparation**:
+   - `gate_baseline.py` is a byte-for-byte shared file with colabfold-metal (upstream `CLAUDE.md`, "Still shared by hand").
+     The upstream PR body must say so and offer the same hunk to colabfold-metal, or the maintainer's `diff` rule fails.
+   - The sm_70 CUDA compile (CUDA 12.x, `--archs="70 ..."`) is still owed; with the include order verified, the remaining
+     risk is ptxas only.
+   - gfx950 and gfx12 FP8 are compiled and documented, not run. If hipBLASLt returns no e4m3 algorithm on a card,
+     `fp8GemmTN` exits the process (tricontract.cuh:110, "no cuBLASLt FP8 algorithm"); the gfx1201 and gfx950 validators
+     should fold a deep-MSA case (5caj-msa) on the default path, with `--no-fp8` as the workaround if it refuses.
+5. **Lessons** (both sound; wording for the promoter): lesson 1's title says "fatal on clang" where the symptom was NaN output,
+   not a crash; "silent on nvcc, visible on clang" is the claim the body supports. Lesson 2 states hipBLASLt's e4m3 GEMMs
+   "work on gfx942 (FNUZ), gfx950 and gfx12 (OCP)": observed on gfx942, documented for the other two; say so until they validate.
+6. **P4 pointer** (not a finding): `LF_CUDA_ARCH` = 700 makes `LF_SM_SMEM` 96 KB on HIP where gfx942 has 64 KB; it feeds only
+   the `__launch_bounds__` min-blocks at flash.cuh:148 (HIP reads that argument as waves per EU) and `LN_VEC_MIN_K` (8 either
+   way), so occupancy hints, not correctness.
+
+### Verdict
+
+Approve: review-passed at `6368a691a3999be0cbb5c32e956c5c858653cbec` (colabfold-cpp `2ef67e2`). Nothing found changes a
+result on any path this round reaches; the one evidence gap (finding 1) is cross-host and gates `pr-ready`, not this review.
