@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "reviewing",
+  "stage": "review-passed",
   "adopted_at": "2026-12-04T06:29:59Z",
-  "updated_at": "2026-12-17T14:34:37Z",
+  "updated_at": "2026-12-17T14:48:27Z",
   "head_sha": "cda1f138f6053d9cad69474a76ca8f8d2806bb27",
   "depends_on": [],
   "waivers": {},
@@ -16,11 +16,11 @@
     "linux-gfx942": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "c0502db042fd9ff63ca35ea4ae965cc7a94f06a4",
+      "validated_sha": "cda1f138f6053d9cad69474a76ca8f8d2806bb27",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:04Z",
-      "completed_at": "2026-12-17T12:21:48Z",
-      "updated_at": "2026-12-17T14:34:37Z",
+      "completed_at": "2026-12-17T14:48:05Z",
+      "updated_at": "2026-12-17T14:48:27Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -38,15 +38,16 @@
       "state": "completed",
       "validated_prior": [
         "21490ef6b1aaef855c4be12e302c5f44f87f58f6",
-        "f0904defe41e0daf2dcf0258d3827fe73869254e"
+        "f0904defe41e0daf2dcf0258d3827fe73869254e",
+        "c0502db042fd9ff63ca35ea4ae965cc7a94f06a4"
       ],
       "carry_forward": {
-        "from": "f0904defe41e0daf2dcf0258d3827fe73869254e",
-        "to": "c0502db042fd9ff63ca35ea4ae965cc7a94f06a4",
+        "from": "c0502db042fd9ff63ca35ea4ae965cc7a94f06a4",
+        "to": "cda1f138f6053d9cad69474a76ca8f8d2806bb27",
         "method": "binary-equiv",
         "class": "mixed",
-        "detail": "gfx942 builds of both shas at one path: build/rules.ninja identical, 4350/4351 objects identical (only __vcs_version__ sha stamp), codeobj_diff identical on 10 binaries",
-        "at": "2026-12-17T12:21:48Z",
+        "detail": "gfx942 builds of c0502db0 and cda1f138 at one path: build.ninja, rules.ninja and CMakeCache identical, 4350/4351 objects identical (only __vcs_version__ stamp), lib_hnsw.so identical, codeobj_diff ide",
+        "at": "2026-12-17T14:48:05Z",
         "host_checked": true
       }
     },
@@ -159,14 +160,10 @@
     "at": "2026-12-04T06:30:12Z"
   },
   "porting_released": {
-    "arch": "windows-gfx1151",
-    "since": "2026-12-17T13:14:58Z",
-    "at": "2026-12-17T14:32:07Z"
-  },
-  "reviewed_sha": "f0904defe41e0daf2dcf0258d3827fe73869254e",
-  "porting": {
     "arch": "linux-gfx942",
     "since": "2026-12-17T14:34:37Z",
-    "holder": "672c511342c9"
-  }
+    "at": "2026-12-17T14:48:27Z"
+  },
+  "reviewed_sha": "cda1f138f6053d9cad69474a76ca8f8d2806bb27",
+  "porting": null
 }

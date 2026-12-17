@@ -101,3 +101,5 @@
 {"kind":"phase","ts":"2026-12-17T14:00:19Z","phase":"compile","seconds":1699.821,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\r9\\cfg_g2.bat"}
 {"kind":"phase","ts":"2026-12-17T14:27:49Z","phase":"compile","seconds":4227.244,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\r9\\b_s22.bat"}
 {"kind":"session","ts":"2026-12-17T14:32:07Z","epoch":1797517927.808726,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-17T14:34:36Z","epoch":1797518076.954421,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-17T14:48:31Z","epoch":1797518911.853928,"event":"end","platform":"linux-gfx942"}
