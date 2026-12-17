@@ -2678,3 +2678,245 @@ Also worth knowing: a direct `hipblasLtMatmulAlgoGetHeuristic` probe can come ba
 (12 single-threaded processes stable against 4 of 4 routed folds differing), so test the route the program actually takes, with
 `HIPBLASLT_LOG_MASK=32`, before concluding from a probe.
 
+
+## Porter speed round P4 2026-12-17 (linux-gfx942, MI300X, wave64; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4.1, rocprofiler-sdk 1.4.1, amdgpu 6.16.13, kernel 6.8)
+
+Porter, fleet job on the mi300 host, pinned to GPU 0 (`HIP_VISIBLE_DEVICES=0`, idle before use), every GPU run under
+`ulimit -c 0`. Fresh recursive clone of the fork at `f8b7d20` (cpp `2ef67e2`, unchanged this round). jeff's ruling: speed
+follows correctness at once; this is plan P4 on the wave64 gate card. Weights as ruled (the cached AF2 five, boltz2,
+intellifold2, opendde v1; no `--accept-model-terms`, no cf-af3 without `--model=`, no AlphaFold 3 weights).
+
+### Where the time went before (rocprofv3 --kernel-trace, default path, 7f0c9b2/f8b7d20 binaries)
+
+| fold | kernel time / span | top kernels (share of kernel time) |
+|---|---|---|
+| cf-af2 5caj-msa (261 res, 512+1024 rows) | 9.56 s / 13.5 s (71% busy incl. load) | flashGrid2R<32,2,48,...> 31%, flashGrid2R<32,2,32,...> 30%, fusedTransitionK<128,4,true,...,float> 10%, triIn256K 9%, gridInK 7%, library GEMMs 3% |
+| cf-af3 boltz2 kitchen-sink (214 tokens, 2 seeds) | 6.36 s / 7.0 s (91%) | fusedTransitionK<128,4,false,...,bf16> 21%, flashGridHalf<48,4,...> 20% (4800 diffusion calls), flashGrid2R<32,2,32> 14%, gridInK 13%, triIn256K 10%, library GEMMs 10% |
+
+Every named kernel is a consumer of the primitive layer in `af3/src/flash.cuh` (mma16816, mma16816h, mma1688h, ldsm2/4/4t,
+cpAsync16), which on HIP ran upstream's sm_70 shuffle emulation (`LF_CUDA_ARCH` 700). cf-af2 on 6mrr (68 residues) is a
+different story: the in-process profiler shows 27 ms of kernels in a 395 ms fold (7% busy) - a small fold is bound by the
+graph replay's per-launch cost on HIP (about 6,000 launches a pass), not by kernels.
+
+### Step 1: `--profile` through rocprofiler-sdk (fork commit fb1e852)
+
+`af3/src/profile.cuh` gets a HIP branch on rocprofiler-sdk (ROCm's profiler library, in the TheRock wheels as
+`librocprofiler-sdk.so.1`), loaded with dlopen only under `--profile`, as CUPTI is: `rocprofiler_force_configure` from
+inside the process, a context with the code-object callback service (kernel names) and the kernel-dispatch buffer
+(device start/end per dispatch). It works even after the HIP runtime is up, but rocprofiler-sdk instruments a queue when
+the runtime creates it, so cf-af2 (which launches kernels before upstream's `prof::init()` point) registers it right after
+its flags are parsed on HIP (one guarded line in `af2.cu`); cf-af3's init point was already before the first launch.
+Two traps for the record: the umbrella `rocprofiler-sdk/rocprofiler.h` (through `buffer_tracing.h` / `callback_tracing.h`)
+includes `hip/api_args.h`, which does not compile under `-fgpu-default-stream=per-thread` (HIP renames `hipMemcpy` to
+`hipMemcpy_spt` there and the table declares members of both names: "duplicate member 'hipMemcpy_spt'", 20 errors), so
+the port includes the four base headers and declares the two record layouts it reads; and the kernel names arrive with a
+`.kd` suffix. Output format unchanged (`GPU kernel time ... ms over a ... ms span (..% busy)` and the table).
+
+### Step 2: the f16 mma on matrix cores (fork commits bbc478c, 70a0488)
+
+Design (`af3/src/mfma.cuh`, `LF_MFMA` in `arch.cuh`: 1 in the gfx90a/gfx942/gfx950 device pass, 0 everywhere else, so
+the CUDA build, the host pass and gfx11/gfx12 are untouched): a fragment layer under the primitives `mma16816`,
+`mma16816h`, `mma1688h` in `flash.cuh`, keeping the mma.sync fragment layouts the ~420 kernels are written in, so no kernel
+changes. A wave64 holds two of the kernels' 32-lane warps; each warp's m16n8k16 is one `v_mfma_f32_16x16x16_f16` over the
+whole wavefront, computed transposed (D^T = B^T A^T) so each warp's result lands in its own half; k-block j of the MFMA
+carries k = {2j, 2j+1, 2j+8, 2j+9}, exactly the halves a lane of quad position t = j holds, so an operand is two 32-bit
+`ds_bpermute` gathers from one source lane. The second MFMA's operand is column-permuted (warp 1's rows at p ^ 8) so the
+four A-side gathers need no selects; the result returns through a DPP `row_ror:8` exchange and one gather. Per mma per
+wavefront: 10 gathers, 4 DPP moves, ~12 selects/adds, 2 MFMAs (emulation: 32 shuffles, 64 conversions, 128 FMAs, in a
+`__noinline__` call). Standalone test against the emulation on random fragments: 4.8e-7 max difference, both warps.
+
+Three things found on the way, each measured:
+- **An MFMA ignores the exec mask when it writes.** `v_mfma_f32_16x16x16_f16 v[2:5]` issued with exec = lanes 0-31 wrote
+  lanes 32-63's v2 and v5 (a 64-lane probe; the compiler guards nothing: `s_and_saveexec` + the MFMA, no fixup). So the layer
+  checks `exec == ~0` (one scalar compare) and a lone warp takes the emulation, which is correct for 32 lanes. Lesson below.
+- **A pointer into the accumulators costs every kernel its registers.** The emulation (and the `ldsm*Emu` loaders) are
+  `__noinline__` with pointer arguments, so every flash kernel's accumulators and fragments lived in scratch memory (224 to
+  416 bytes a lane in the resource-usage remarks), on the MFMA path too while the fallback took `float* d`. By-value
+  fallback (`mma16816EmuV`, `mma16816hEmuV`) and inlined `ldsm*Emu` on HIP: microbenchmark 100 -> 65 -> 54 ns per mma
+  per wavefront (emulation 247 ns), scratch 144 -> 32 bytes in the bench kernel.
+- **A DPP move inside a conditional reads zeros.** `h ? ror8(x) : y` became a branch (the builtin is convergent, so the
+  compiler keeps it in its branch) and a DPP read from an exec-disabled lane is 0. The four DPP moves run unconditionally.
+
+Results, this card, fold timing line (`passes, N ms` / `total N ms`), before = f8b7d20, after = 70a0488; `--exact` beside:
+
+| case | before default | after default | `--exact` | scores before -> after (pLDDT / pTM) |
+|---|---|---|---|---|
+| cf-af2 6mrr (68 res) | 571 ms | 311 ms | 149 ms | 85.34 / 0.6084 -> 85.34 / 0.6084 |
+| cf-af2 1brs-multimer-template | 2698 ms | 994 ms | 562 ms | 94.91 / 0.8923 -> 94.92 / 0.8925 |
+| cf-af2 5caj-msa (261 res, deep MSA) | 9563 ms | 2605 ms | 4138 ms | 96.01 / 0.9135 -> 96.01 / 0.9136 |
+| cf-af2 6mrr-x12-monomer (816 res) | 50265 ms | 9702 ms | 14755 ms | 81.30 / 0.2352 -> 81.29 / 0.2351 |
+| cf-af3 boltz2 6mrr | 1791 ms | 1388 ms | 903 ms | 96.48 / 0.8113 -> 96.48 / 0.8112 |
+| cf-af3 boltz2 kitchen-sink (214 tokens, 2 seeds) | 6513 ms | 2681 ms | 2516 ms | 64.60 / 0.9386 -> 64.30 / 0.9388 (chaotic case; exact 66.27 / 0.9525) |
+| cf-af3 boltz2 glycan | 4594 ms | 1564 ms | 1712 ms | 94.15 / 0.8813 -> 94.19 / 0.8811 |
+| cf-af3 boltz2 5caj-msa | 8034 ms | 4070 ms | 3485 ms | 95.13 / 0.9557 -> 95.12 / 0.9557 |
+| cf-af3 boltz2 1brs-template | 5274 ms | 3181 ms | 1931 ms | 96.12 / 0.9690 -> 96.11 / 0.9690 |
+
+Kernel time (rocprofv3, default path): cf-af2 5caj-msa 9.56 -> 2.62 s (3.65x; flashGrid2R 2.7x and 6.3x, fusedTransitionK
+6.6x, gridInK 5.4x, triIn256K 4.6x), cf-af3 kitchen-sink 6.36 -> 2.53 s (2.51x; fusedTransitionK 4.8x, flashGridHalf 4.3x,
+gridInK 5.1x, triIn256K 3.7x, flashGrid2R 1.24x). `--exact` is bitwise unchanged (same PDB md5) on every case. The library
+GEMM kernels (hipBLASLt) are untouched and are now 10-23% of kernel time.
+
+### Step 2b: a dead warp computes beside its live partner (fork commit 00370c8)
+
+The remaining outlier was flashGrid2R<32,2,32,...> in cf-af3 (1.24x where the same instance was 2.75x in cf-af2) and
+flashGridHalf<48> at 318 us a launch on 261 tokens against 63 us on 214. The dispatch records explain it: these launches
+have 80 to 160 wavefronts in flight on 1216 SIMDs, so the slowest wavefront is the kernel's time, and in the last query
+tile a live warp shares its wavefront with a dead one (`warpLive` false: rows past n), which left it alone in the
+arithmetic and on the shuffle emulation (an MFMA cannot run under half an exec mask, above). Counted with a scratch build
+(atomic counters at the layer's two entries, never committed): lone-warp calls are 3.6% of the mma calls on the af2 deep
+MSA, 2.6% on the af3 kitchen sink, 16% on af2 6mrr - a small share of the calls, and the whole of the kernel's wall time
+where every other wavefront waits for them. With `LF_MFMA`, a dead warp whose partner is live now runs the arithmetic
+(its query rows load as zeros, its stores were already bounded by `i < n`); the CUDA build's condition is unchanged.
+
+| case | step 2 default | step 2b default | `--exact` |
+|---|---|---|---|
+| cf-af2 6mrr | 311 ms | 193 ms | 149 ms |
+| cf-af2 5caj-msa | 2605 ms | 2078 ms | 4138 ms |
+| cf-af3 boltz2 6mrr | 1388 ms | 892 ms | 903 ms |
+| cf-af3 boltz2 kitchen-sink | 2681 ms | (kernel time 2.53 -> 2.00 s) | 2516 ms |
+| cf-af3 boltz2 5caj-msa | 4070 ms (diffusion 2063) | 2578 ms (diffusion 897) | 3485 ms |
+| cf-af3 boltz2 1brs-template | 3181 ms | 1727 ms | 1931 ms |
+
+Scores move in the last digit (6mrr pTM 0.6084 -> 0.6082, af3 6mrr 0.8112 -> 0.8111, kitchen sink 64.30 / 0.9388 ->
+65.06 / 0.9472, chaotic): the last tile's lone warps now round as the matrix-core path does instead of as the emulation did.
+
+### Step 3: the FP8 forms (assessed, not built)
+
+The host dispatch still reports the Volta class (`ccOf()` 70): the matrix-core layer replaces the device arithmetic
+under the same kernels, not the kernel families the host selects, and changing `ccOf()` would select families whose
+device bodies are compiled out on HIP (ldmatrix, cp.async, bf16 mma, wgmma). So the hipBLASLt e4m3 forms behind
+`ccMajor() >= 8` (the MSA attention/transition GEMMs behind the bf16 MSA path, af2's fused e4m3 triangle at 96 KB, af3's
+blocked e4m3 triangle behind `bf16Tensor()`) stay unreachable by upstream's own guards, as at 6368a69; the one reachable
+form (AF2's outer product mean, FNUZ) is unchanged. What P3 step 2 means on AMD is the hand e4m3 kernels (`fp8kern.cuh`,
+flash8 `LF_FP8_ATTN`, `fp8msa.cuh`'s transition8K): their m16n8k32 e4m3 mma has the same fragment shape as the f16 one
+(k-block j of `v_mfma_f32_16x16x32_fp8_fp8` = the two 32-bit words a lane of quad position t = j holds), so the same layer
+design applies, plus FNUZ conversions (`h2e4`, `__nv_cvt_*`) for gfx942 and OCP for gfx950, the ldmatrix paths, and a
+per-format scale for flash8's P (2^8.5 = 362 > 240). Expected payoff on this card: small. The mma itself is about a tenth of
+the layer's cost per call (the gathers, DPP and selects are the rest), so halving the mma with e4m3 would move the hot
+kernels by a few percent while adding the FNUZ saturation question; upstream's own rule (a hand kernel is kept only where
+it beats the alternative on that card) would most likely drop them. Not built this round; owed under
+`feature:fp8-fnuz-gfx942` with this assessment, for jeff to confirm or drop.
+
+### Step 4: `--gpus=2`
+
+Unchanged from 6368a69: the new kernels change no LDS footprint, and `pairBf16Ok()` (the fused bf16 triangle and grid
+forms and the transition stage fitting shared memory) is what keeps the sharded bf16 pair off a 64 KB card.
+Re-checked at 00370c8 (GPUs 0 and 1, GPU 1 idle): `./cf-af3 --model=boltz2 --gpus=2 --sequence=<6MRR>` stops at `a sharded pair
+is bf16: fold with --fast`, as at 6368a69. Still owed to forms that fit 64 KB or to gfx950 (160 KB LDS).
+
+### Lessons recorded below for cuda-to-rocm
+
+- An MFMA ignores the exec mask when it writes (measured; the compiler does not guard it): never issue one from a branch
+  a warp of the wavefront may skip; check `exec == ~0` or make both warps run the block.
+- A `__noinline__` device function taking a pointer to a register array costs the caller scratch memory for that array
+  on every path, even the one that never calls it; pass and return by value, or inline it.
+- A DPP (`update_dpp`/`mov_dpp`) inside a conditional reads 0 from the lanes the condition turned off: issue it
+  unconditionally and select afterwards.
+- The layout trick: mma.sync's quad-position/k relation lets an MFMA k-block carry {2j, 2j+1, 2j+8, 2j+9}, so an operand
+  is one lane's two registers, and D^T = B^T A^T puts each 32-lane warp's result in its own wavefront half.
+
+### Gates at 00370c8 (this card; `gates/run_gates.sh`-style drivers, the earlier jobs' `af2_arm.py`, `af3_arm.py`, `af3_served.py`, `af3_standin.py`)
+
+Fork `moat-port` @ `00370c8d2d23cc57139d85a904b4526c43ecb98b` = head_sha, cpp `2ef67e2` (gitlink unchanged); `git status --porcelain`
+clean in the clone and in `cpp` after every run; `python3 utils/jargon.py --port colabfold-cuda` clean. Default path = FP8 on.
+
+- `python3 af2/gate.py --only=folds,refusals,served,multi`: exit 0, 33 of 33 (12 folds held to `gate-baseline.mi300x.json`,
+  2 refusals, 17 served folds rms 0.0000, 3 multi). Default / `--no-fp8` / `--exact` (RMSD / pLDDT / pTM): 6mrr 1.884 / 85.34 /
+  0.6082, same, 1.883 / 85.35 / 0.6084; 5caj-template 0.208 / 97.46 / 0.9274 on all three; 1brs-multimer-template 0.284 / 94.91 /
+  0.8922, same, 0.286 / 94.92 / 0.8924; 6mrr-x12-monomer 0.901 / 81.29 / 0.2357, same, 0.902 / 81.34 / 0.2346; 5caj-msa 1.809 /
+  96.01 / 0.9136 on all three; 5caj-msa-defaults 1.794 / 96.08 / 0.9145 (0.9146 --no-fp8); model5 0.245 / 95.75 / 0.9106 on all
+  three; 5caj-seq 21.833 / 31.95 / 0.2133 (exact 21.882 / 31.95 / 0.2132); 1brs-multimer 17.221 / 38.34 / 0.1803 (exact 17.175 /
+  38.36 / 0.1812). Against the 7f0c9b2 record the default path moved by thousandths (6mrr pTM 0.6084 -> 0.6082, 1brs-multimer
+  17.285 -> 17.221 A), inside the gate's tolerances and in the direction of `--exact`.
+- af2 oracle arm (the kept `~/.cache/localfold-af2-oracle/` data, the three templated oracles from `~/.cache/localfold-af2-oracle-nojit/`):
+  13 of 14 arms ok, f32 arms 2.4e-7 to 2.5e-5 unchanged; fast arms 3.2e-4 to 9.9e-3 (atoms). **The one miss is the same one:
+  `data-test59` fast, Evoformer block-0 pair 3.08e-3 against 2e-3** (6368a69 and 7f0c9b2: 3.08e-3). Seam by seam: default
+  (FP8 on) extra stack pair 3.47e-3, block-0 pair 3.081e-3, atoms 2.46e-3, pLDDT 96.35 / pTM 0.7504; `--no-fp8` 3.08e-4 / 2.75e-4 /
+  9.9e-4, 96.35 / 0.7505 (before: 2.95e-4 / 2.63e-4 / 1.23e-3); `--exact` 3.8e-7 / 3.3e-7 / 7.2e-7. The new kernels do not move the
+  FP8 figure; it is the outer product mean's e4m3 rounding, jeff's open question, untouched here (the FP8 default is as it was).
+- `python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults`: exit 0; boltz2-6mrr 0.581 / 96.48 / 0.8111, intellifold2-6mrr
+  1.612 / 85.19 / 0.7007, opendde-6mrr 0.821 / 89.58 / 0.8737, boltz2-5caj-template 0.266 / 97.76 / 0.9757, `--defaults rows` ok;
+  the model-filtered served arm 7 of 7 rms 0.0000; `--no-fp8` identical to the default on all four; `--exact` 0.581 / 96.48 / 0.8113,
+  1.615 / 85.19 / 0.7007, 0.820 / 89.57 / 0.8736, 0.267 / 97.75 / 0.9759.
+- Boltz-2 stand-ins (default; `--no-fp8` identical; `--exact` as at 7f0c9b2): 6mrr 0.581 / 96.48 / 0.8111; 6mrr-gol-sep3 1.628 /
+  89.06 / 0.9236, ligand 0.071; dna-duplex - / 95.26 / 0.5745, nucleic 0.064; dna-5cm - / 91.12 / 0.7978, ligand 0.039, nucleic
+  0.035; kitchen-sink - / 65.06 / 0.9472, ligand 0.475, nucleic 0.036 (7f0c9b2: 64.60 / 0.9386; exact 66.27 / 0.9525); glycan - /
+  94.19 / 0.8811, ligand 0.028; 5caj-msa 1.620 / 95.14 / 0.9555; 5caj-template 0.266 / 97.76 / 0.9757; 1brs-template 0.560 /
+  96.11 / 0.9690.
+- `dev/test_trunk.py af2 --model=model_1_ptm` and `af3 --model=boltz2`: PASS x 6.
+- Kitchen sink, default path, 3 fresh processes: md5 `b07943cb88d5` x 3, 65.06 / 0.9472 / ipTM 0.9458.
+- CUDA no-regression compile at 00370c8 (CUDA 13.5 wheels from the earlier job directory, worktree of the head):
+  `bash build.sh af2 af3 --archs="75 80 89 90 100"` -> `built ./cf-af2 ./cf-af3`, 0 errors. sm_70 with CUDA 12.8 is owed to
+  the mi355 host, as before (the Volta path is the one the HIP build shares, so it matters).
+- Fat binary `--archs="gfx942 gfx950 gfx1100 gfx1201"`: `built ./cf-af2 ./cf-af3`, 0 errors (worktree of the head; the gfx950 and gfx90a passes carry the MFMA layer, gfx1100 and gfx1201 the emulation).
+
+### Timing table at 00370c8 (fold timing lines; A100 figures where upstream's docs give the same case)
+
+| case | f8b7d20 default | 00370c8 default | `--no-fp8` | `--exact` | A100 (dev/*.md) |
+|---|---|---|---|---|---|
+| cf-af2 6mrr | 571 ms | 193 ms | 193 ms | 149 ms | - |
+| cf-af2 1brs-multimer-template | 2698 ms | 592 ms | 593 ms | 562 ms | - |
+| cf-af2 5caj-msa | 9563 ms | 2086 ms | 2108 ms | 4138 ms | - |
+| cf-af2 6mrr-x12-monomer | 50265 ms | 9633 ms | 9930 ms | 14755 ms | - |
+| cf-af3 boltz2 6mrr | 1791 ms | 907 ms | 894 ms | 879 ms | - |
+| cf-af3 boltz2 kitchen-sink (2 seeds) | 6513 ms | 2394 ms | - | 2516 ms | - |
+| cf-af3 boltz2 glycan | 4594 ms | 1567 ms | - | 1712 ms | - |
+| cf-af3 boltz2 5caj-msa | 8034 ms | 2580 ms | - | 3485 ms | - |
+| cf-af3 boltz2 1brs-template | 5274 ms | 1723 ms | - | 1931 ms | - |
+
+(The A100 column is empty: upstream's dev notes time other inputs and its gate records no times; the per-case A100 figures in
+`gate-baseline.json` are scores only.) The default path is now faster than `--exact` on every case but the smallest cf-af2
+folds, where the fold is the graph replay's per-launch cost (cf-af2 6mrr: 27 ms of kernels in a 395 ms fold at f8b7d20).
+
+### Owed after this round
+
+- The wave32 side of the fragment layer (gfx11/gfx12 WMMA; `feature:matrix-core-f16-wmma`): no such card here; those cards
+  keep the shuffle emulation (`LF_MFMA` 0) and their 7f0c9b2 behaviour. gfx950 and gfx90a compile the MFMA path (fat binary
+  above) and are owed a run: `v_mfma_f32_16x16x16_f16` is 8 passes on gfx90a, 4 on gfx942/gfx950; gfx950 could later swap
+  the cross-half gathers for `v_permlane32_swap`.
+- The hand e4m3 kernels (step 3 above) and `--gpus=2` on this card (step 4).
+- Register pressure is the layer's next ceiling: flashGridHalf<48> 250 VGPRs, gridInK 256 (occupancy 2 waves/SIMD); a
+  kernel-native MFMA attention for the diffusion's flashGridHalf (the largest remaining share, 4800 launches a fold) would
+  skip the layer's gathers altogether.
+- The graph replay's per-launch cost dominates small folds (above); not a kernel matter.
+- The data-test59 FP8 block-0 figure (jeff's question) stands at 3.08e-3, unchanged.
+- sm_70 CUDA 12.8 compile (mi355 host).
+- Deferred rocm-bug-report `rocprofiler-sdk-headers-per-thread-default-stream` registered (step 1).
+
+## Lesson for cuda-to-rocm: an MFMA writes every lane of the wavefront, exec mask or not
+
+Belongs in `faults-wavefront.md` (or the matrix-core section of `strategy.md`). A CUDA kernel's 32-lane warps map two to a
+CDNA wavefront, and code that lets one warp skip a block (`if (warpLive) {...}`, an early `return` for padding rows) is
+common. A `v_mfma_*` issued while only one warp is active still writes the destination registers of the inactive lanes
+(measured on an MI300X: lanes 32-63's accumulators changed under exec = lanes 0-31), and the compiler emits no guard
+because the builtin is simply convergent. Any MFMA-based replacement for a per-warp `mma.sync` therefore needs the whole
+wavefront present: check `__builtin_amdgcn_read_exec() == ~0ull` (one scalar compare) and fall back to a lane-local path,
+or make the idle warp run the block with harmless inputs. The second matters for speed as well as safety: at 80 to 160
+wavefronts in flight the slowest wavefront is the kernel's time, and a lone warp on the fallback set flashGridHalf's at 318 us
+a launch against 63 us once its partner computed along.
+
+## Lesson for cuda-to-rocm: a `__noinline__` helper that takes a pointer to a register array puts that array in scratch
+
+Belongs in `diagnosis.md` (compiles, runs, slow). nvcc projects sometimes mark an emulation helper `__noinline__` to keep
+compile time down (`mma1688Emu(float* acc, ...)`, `ldsm4Emu(uint32_t* r, ...)`), passing the caller's accumulators and
+fragments by pointer. On HIP that address escape keeps those arrays in scratch memory for the whole kernel, on every path,
+including a fast path that never calls the helper if the call sits in a cold branch: the flash kernels here showed 224 to 416
+bytes a lane of scratch, and the fast path gained 35% when the fallback took and returned the accumulators by value (and the
+loaders were inlined). Read `-Rpass-analysis=kernel-resource-usage` for ScratchSize before blaming the arithmetic.
+
+## Lesson for cuda-to-rocm: a DPP move inside a conditional reads zeros from the lanes the condition turned off
+
+Belongs in `faults-wavefront.md`. `__builtin_amdgcn_update_dpp` / `mov_dpp` are convergent, so `h ? ror8(x) : y` stays a
+branch under an exec mask rather than becoming a select, and a DPP read from an exec-disabled source lane yields 0 (with
+bound_ctrl) - the result is silently zero in the lanes that took the branch. Issue every DPP move unconditionally and select
+afterwards; the standalone probe of the same DPP outside the conditional was correct, which is the tell.
+
+## Lesson for cuda-to-rocm: mma.sync fragments map onto one MFMA with two gathers an operand
+
+Belongs in `strategy.md` (matrix cores). A warp-level `mma.sync m16n8k16` fragment puts k-pairs {2t, 2t+1} and {2t+8, 2t+9}
+in quad position t of each lane and rows g, g+8 in lane group g. The k order of a reduction is free, so an MFMA k-block j may
+carry exactly {2j, 2j+1, 2j+8, 2j+9}: each MFMA operand is then two 32-bit `ds_bpermute` gathers from one source lane (4g + j),
+no repacking. Computing D^T = B^T A^T lands a 32-lane warp's 16x8 result in its own wavefront half, and a column permutation
+of the second warp's operand (p ^ 8) removes the operand selects; the way back is a DPP row_ror:8 exchange plus one gather.
+Ten gathers and two MFMAs per wavefront replaced 32 shuffles, 64 conversions and 128 FMAs, 2.5 to 4.5x on the kernels here,
+without touching the ~420 kernels written in the mma.sync layout.

@@ -175,6 +175,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-17T09:06:43Z",
       "decided": null
+    },
+    {
+      "id": "rocprofiler-sdk-headers-per-thread-default-stream",
+      "kind": "rocm-bug-report",
+      "component": "rocprofiler-sdk",
+      "summary": "rocprofiler-sdk 1.4.1 (ROCm 10.1 TheRock wheels): rocprofiler-sdk/hip/api_args.h, included by buffer_tracing.h and callback_tracing.h (and so by the umbrella rocprofiler.h), does not compile in a HIP translation unit built with -fgpu-default-stream=per-thread: HIP defines hipMemcpy as hipMemcpy_spt (and 19 others) under that flag, and the API-argument union declares members of both names, so clang reports 'duplicate member hipMemcpy_spt' and the like, 20 errors. Reproducer: a .hip file that includes <hip/hip_runtime.h> then <rocprofiler-sdk/rocprofiler.h>, compiled with hipcc -fgpu-default-stream=per-thread -c. An application that embeds rocprofiler-sdk tracing (rocprofiler_force_configure, kernel-dispatch buffer) and is built per-thread has to include only the base headers (fwd.h, registration.h, buffer.h, context.h) and declare the record layouts itself, which is what colabfold-cuda's --profile does on HIP.",
+      "refs": [
+        "projects/colabfold-cuda/notes.md: Porter speed round P4 2026-12-17 (linux-gfx942), step 1"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T12:23:09Z",
+      "decided": null
     }
   ]
 }
