@@ -3399,3 +3399,112 @@ For validators of this port on any AMD GPU, so that a recurrence identifies the 
 - Record the time, so other GPU jobs on the host can be checked.
 
 Side observation, not investigated: with `AMD_LOG_LEVEL_FILE=<path>` set, the surefire fork JVM exits at start ("The forked VM terminated without properly saying goodbye") and writes an empty log, while `tornado --devices` under the same variables works. Use stderr (the default) for runtime logs in these suites.
+## Porter round 12 (gfx950 and RDNA3 defaults, LFM2 off the fragment path, kv-cache rows) (2026-12-17, linux-gfx1100, Radeon Pro W7800)
+
+Requested by Jeff Daily, implementing his ruling of 2026-12-17 ("defaults on gfx950 and gfx1100, LFM2 off the fragment path") and review round 11's finding. Fork `moat-port` de04cd4a -> **90728d53** (three commits, no merge), `pr-state` none. Stage `changes-requested -> porting` (lock taken by linux-gfx1100) -> `ported`. The Qwen3.5 tensor-core projections default is untouched (not ruled).
+
+### Toolchain
+
+- One `cp -a` of the meas11 gfx1100 job's `tc/` (JDK Temurin 21.0.13.1, private Maven repository, TornadoVM v8.3.0 `8f699416` HIP+OpenCL dist built for gfx1100, scripts). The fixtures (174 GB) were hard-linked with `cp -al`, as earlier rounds did, because `/` was 92% full (277 GB free); they are only read. The copied fork clone and worktree were deleted and the fork cloned fresh (`protect-fork` run).
+- Repointed to this job: every script, `tornadovm/setvars.sh`, the dist's `tornado-argfile` and `.template`, `OpenCL-Headers.pc`, the `ocl/libOpenCL.so.1` and `tornadovm/bin/{bin,sdk}` symlinks, the RUNPATH of all three `libtornado-ck.so` copies (`patchelf` in `$FLEET_VENV`), and 1578 text files of the TornadoVM build trees (CMake caches, `target/` metadata). The copied `var/hip-codecache` and `bin/__pycache__` were deleted. A byte search of every regular file under `tc/` (outside `m2` and `jdk`) and `find -type l` then name no other job, apart from composable_kernel `__FILE__` strings inside `libtornado-ck.so` and its build objects, which nothing reads as a path (as the size12 and checks jobs recorded). Lesson: `grep -rl` stopped early on this tree (it listed 10 files and missed `setvars.sh` and the argfile); a per-file search found 4395.
+- `JAVA_HOME`, `which java`, `TORNADOVM_HOME` resolve to this job. `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx1100==10.2.0` into `$FLEET_VENV` (real copies; the image's 10.1.0 untouched), `rocm-sdk init`. `tornado --devices`: HIP 1:0 `AMD Radeon Pro W7800 48GB`. `HIP_VISIBLE_DEVICES=2` (the dispatcher's), `ulimit -c 0`, `timeout` around every GPU run, everything one at a time on the GPU. **No property override in any head run** (`JAVA_TOOL_OPTIONS` unset).
+- Scripts in the job's `tc/` (`env.sh`, `one.sh`, `campaign.sh`, `bench.sh`, `classes.sh`, `compare.py`), logs in `logs/` (container-local).
+
+### The commits (de04cd4a..90728d53)
+
+Order: the LFM2 change first, so that no commit on the branch turns the defaults on for gfx1100 while LFM2.5-24B still returns wrong logits there (the ruling numbered it second).
+
+- **9f0de7a2** `[ROCm] Keep LFM2 batched prefill off the matrix-fragment GEMMs` (62): `Lfm2BatchPrefillLayers` sets `fragmentExperts = false` instead of `mmaExperts && PrefillFragments.enabled()`. Since `PrefillFragments.enabled()` is true only on HIP, this changes nothing on CUDA, Metal or OpenCL; on every HIP GPU LFM2 takes the grouped tensor-core GEMMs, exactly what `-Djitllm.prefill.fragments=false` selects for it. `fragmentTiles` and the fragment attention follow from `fragmentExperts`, so they are off with it. Qwen3.5, Gemma 4, gpt-oss and the other `PrefillFragments` users are unchanged.
+- **2186ac05** `[ROCm] Turn on the HIP defaults on gfx950 and RDNA3` (51): `HIP_CDNA4 = 95` and `HIP_RDNA3 = 110` beside `HIP_CDNA3 = 94` in 10af8d53's `hipDefaultsApply`; RDNA4 stays `architecture / 10 == HIP_RDNA4`. TornadoDevicesTest: parses 9.5 and 11.0; `onlyVerifiedAmdArchitecturesGetTheHipDefaultGrants` (renamed from `onlyRdna4AndCdna3...`) grants the seven families to 120, 94, 95, 110 and nothing to 90 (CDNA2), 115 (RDNA3.5), 103 (RDNA2) and -1. Comments in TornadoDevices, CudaGraphDefault, Fp16KeyValueSupport; README paragraph and option table name the measured GPUs (MI355X, W7800 gfx1100) and say gfx1101 and gfx1102 report HIP 11.0 and were not tested.
+- **90728d53** `[ROCm] Split the MI300X key/value cache rows by mode` (52): review round 11's finding. The one MI300X row becomes five: Llama 1B and Qwen3 0.6B F16/Q8_0 in all three modes; Llama-3.1-8B and Qwen3-8B Q8_0 batched only; Qwen2 / DeepSeek, Phi-3, Granite 3.2 / 4.0, Mistral single-token only (Granite 4.0 and Mistral Q8_0 only; "batched prefill not compared on HIP: these classes compare it on Metal only"); Gemma 4 Q4_0 single-token and batched; Qwen2-MoE Q4_0 single-token (0.040, inside its own bound). The modes follow from each class's `check`/`checkBatchedOnMetal` calls. Figures unchanged; per-row MI300X figures beyond the recorded aggregate (cos >= 0.9999955, rel L2 <= 0.0031) are not in the notes, so the split rows cite that aggregate. Granite 4.0 F16 is not claimed: `GpuFp16KvGranite4F16` has no published fixture.
+
+Compare: https://github.com/AMD-Ecosystem/jitllm/compare/de04cd4a...90728d53
+
+### The fault in LFM2's fragment path (about 25 minutes, scratch tree only, nothing committed)
+
+A scratch worktree at de04cd4a with the new gate applied (no property), plus test-only switches (`-Djitllm.dbg.fragOff=<sites>`, `-Djitllm.dbg.shareTiles`; diff kept as `logs/scratch-lfm2-debug.diff`, worktree removed). Each row is one `Lfm2BatchedPrefillParityAccelTest#lfm2_5_24b_a2b_batchedPrefillParityAt64` JVM (FP32 cache, as the class sets):
+
+| fragment sites on | worst rel L2 (bound 0.002) | result |
+|---|---|---|
+| all (the gate alone) | 1.517, 98.31% elements | F (reproduces the measurement) |
+| none | 1.7e-4 | pass |
+| dense feed-forward only (layers 0-1) | 1.4e-4 | pass |
+| q/k/v projections only | 1.517 | F |
+| q only / k only / v only | 0.72 / 1.24 / 1.48 | F each |
+| attention output projection only | 1.07 | F |
+| conv projections only | identical to none (they are not Q8_0) | pass |
+
+So the same `groupedQ8` is right in the dense feed-forward and wrong in every attention projection. The difference is the tile table: the dense GEMMs read `denseTiles`, the attention projections `fragmentTiles`, a second `IntArray` with identical contents. Both are appended to the scratch the first layer uploads with `transferToDevice(FIRST_EXECUTION, ...)` and later layers `consumeFromDevice`; LFM2.5-24B's layer 0 is a short-convolution layer with a dense feed-forward, so `denseTiles` is used there and `fragmentTiles` is not. With `fragmentTiles` replaced by the `denseTiles` object (`shareTiles`):
+
+| sites on, tiles shared | worst rel L2 | elementwise | result |
+|---|---|---|---|
+| q/k/v only | 1.7e-4 | | pass |
+| output projection only | 1.9e-4 | | pass |
+| q/k/v + output | 3.6e-4 | | pass |
+| q/k/v + dense FFN | 2.9e-4 | | pass |
+| output + dense FFN | 1.4e-4 | 0 | pass |
+| all three (At64; At512 identical digits; graphs off identical) | 0.0487 (row 24) | 2.646%, worst 47.5x | F, argmax 0/63 wrong, top-5 5/5 |
+| all, `Lfm2Fp16KvParityAccelTest#lfm2_5_24b_a2b_batchedPrefillParity` (FP16 cache, fragment attention built) | 0.0365 (bound 0.12) | 3.0% (budget 45%) | pass (98.9% / 1.37 without sharing) |
+
+Reading: the attention projections read a tile table that, as far as these runs show, never reached the device: sharing the uploaded object fixes them. That TornadoVM skips a `FIRST_EXECUTION` upload of an object no task in that graph reads is inferred, not traced in TornadoVM. The fix would be small (reuse `denseTiles`, or upload `fragmentTiles` in the first layer that reads it), but with it the FP32-cache class still misses at 2.6% when all three sites are on, while every pair passes, a pattern that looks like a near-tie expert-routing flip from FP16 operand rounding (one row carries the worst error; not verified). So the fix does not make the fragment path pass the class, and the ruled exclusion shipped (question 1).
+
+### Tests at the head 90728d53 (no property override)
+
+- **Device probe** (`tc/probe`, compiled against the head's classes, `-Dtornado.hip.priority=50` as `--hip` and the accel-tests profile set): `Device version : HIP 11.0`, `hipArchitecture=110 hipDefaultsApply=true`, all seven families, `targetHipDefaultsApply=true`. Without the priority property the default backend is OpenCL and `targetHipDefaultsApply` is false, as designed.
+- **CPU suite** `./mvnw -B -Dtornadovm.sdk clean install`: **1234 / 0 / 0 / 1** (as de04cd4a; TornadoDevicesTest 15/0, StartupSummaryTest 5/0). `python3 -m unittest discover -s scripts/tests`: 177 OK (14 skipped). `./mvnw -B -Pspotless spotless:check`: clean (spotless reformatted two comments of the gate commit before it was committed).
+- **LFM2**, one Maven run each:
+
+| run | result |
+|---|---|
+| Lfm2BatchedPrefillParityAccelTest (whole class) | **5 / 0 / 0 / 0**: 24B At64 and At512 rel L2 1.7e-4, 0 violations; the three 8B cases 2.1e-4 to 1.0e-3 |
+| Lfm2Fp16KvParityAccelTest (whole class) | **9 / 0 / 3 / 0**: only the three native-library refusals (`[GPUL-CFG-002] native libraries ... are not implemented for lfm2moe`); 24B batched 5.4e-4 (0.34% against 45%), 24B single-token and prefill/decode 2.7e-4, the three 8B cases 0.057 to 0.061 against 0.12. No device fault |
+| each 24B method alone (At64, At512, Fp16Kv batched, cpuGpu, prefillDecode, native At64, native) | the same digits as in the class runs; the two native cases the same refusal |
+
+- **The 80 classes** (`tc/parity-classes.txt`, the gfx1100 measurement's set), one Maven run each, one after the other (1 h 36 min), compared case by case with the measurement's "after" column (`tc/compare.py`, `logs/compare-head-vs-after.txt`): **262 / 18 F / 31 E / 30 S** against 262 / 19 / 36 / 30. **78 classes give the same outcome for every case** (the failing ones with the same digits where checked: Llama Q4_0 0.0565826 at row 40, Gemma4Q4_0 1219683 violations, GpuFp16KvLlama3B 4 F, Granite 3/0). The two differences are the LFM2 change: Lfm2BatchedPrefillParity 1 F + 4 E -> 5 pass (the 24B wrong logits, the `hipErrorIllegalAddress`, and the 8B cases that then ran out of memory in the poisoned JVM), and Lfm2Fp16KvParity 4 E -> 3 E (the 24B batched fault gone; the three native refusals remain). Every other difference from upstream's scalar default is as the measurement explained it.
+- **Throughput**, `./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 5`, median tok/s pp512 / tg128. "head" twice (start and end of the bench block), "de04cd4a + properties" is the measurement's after configuration in the same session, "de04cd4a default" the scalar default with `--fp32-kv-cache --no-cuda-graphs`:
+
+| model | head (1) | head (2) | de04cd4a + properties | measurement after | de04cd4a default |
+|---|---|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 4421 / 264 | 3990 / 258 | 4327 / 263 | 4140 / 257 | 289 / 127 (measurement) |
+| LFM2.5-24B-A2B Q4_K_XL | 669 / 157 | 655 / 155 | 715 / 156 (wrong logits) | | 340 / 35.9 |
+| Qwen3.5-0.8B Q8_0 | 15138 / 179 | 14762 / 180 | 14873 / 179 | 14936 / 179 | 6657 / 92 (measurement) |
+| gemma-4-E2B Q8_0 | 8000 / 102 | 8036 / 103 | 7917 / 102 | 7946 / 102 | 48.7 / 49.0 (measurement) |
+
+  Banners at the head: `KV cache : FP16`, `CUDA graphs : on`, tensor-core MMA prefill (LFM2: `JIT kernels (SIMD-group GEMMs, grouped expert GEMMs)`, as with the fragments; the banner does not name fragments). The measured speedups hold; Qwen3.5 and Gemma 4 prefill are within noise of the same-session reference (Llama 1B pp512 spreads +-600 within one invocation, as recorded before). LFM2.5-24B costs 7-8% of prefill against the fragment path's wrong output and is 2.0x / 4.4x the scalar default.
+- **Granite 3.2 2B F16** (`./jitllm run --gpu --hip --tornadovm-sdk -v -m granite-3.2-2b-instruct-f16.gguf --prompt "Explain in three sentences why GPUs are good at matrix multiplication." --temperature 0 --max-new-tokens 64`): completes, coherent text, decode 60.9 tok/s, FP16 cache, graphs on, no device fault (the scalar default faulted here in the measurement).
+- `git -C projects/jitllm/src status --porcelain`: clean.
+
+### Gates before the push
+
+`python3 utils/jargon.py --port jitllm`: clean. `python3 utils/prose.py` on the three messages: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 62, 51, 52 characters, `[ROCm]` on all three (each names HIP, ROCm or an AMD GPU), "Authored with Claude." in each body, Test Plans with literal commands, no trailers. `git -C projects/jitllm/src push origin moat-port`: de04cd4a..90728d53 (`ls-remote` verified). `advance-head jitllm 90728d5359b4205f1173b84a1e29cd88f1c3e279`.
+
+### Scope on CUDA, OpenCL, Metal and RDNA4
+
+- **CUDA, OpenCL, Metal: none.** `hipDefaultsApply` is reached only from the HIP branch of `capabilitiesOf` and from `targetHipDefaultsApply()`, whose callers sit behind `HIP.equals(backend)` (review round 11). In LFM2, `fragmentExperts` was `mmaExperts && PrefillFragments.enabled()`, and `PrefillFragments.enabled()` is false off HIP, so it was already false there; no kernel source changed. The CUDA no-regression check should still confirm the generated CUDA C of every kernel is byte-identical at 90728d53 and de04cd4a and the CPU suite on the CUDA SDK route matches.
+- **RDNA4: LFM2 only.** Its gate is untouched (`architecture / 10 == 12`); LFM2's batched prefill leaves the fragment GEMMs there, as ruled (the fix for upstream's own RDNA4 configuration).
+- **Wave64 HIP (gfx942, gfx950): LFM2 unchanged** (fragments need 32-lane groups, so they never ran there); gfx950 gains the defaults.
+- **Other HIP GPUs**: gfx1101 and gfx1102 (HIP 11.0, untested) gain the defaults with gfx1100; RDNA3.5 (gfx1150/1151, 11.5), CDNA2 and older (9.0) unchanged.
+
+### What the review must check
+
+- 9f0de7a2: that `fragmentExperts = false` turns off every LFM2 fragment use (`fragmentTiles`, `fragmentAttention`, `fragmentDense`, `fragmentQ8`, the grids) and nothing outside LFM2; the comment and message against this section's table (the cause text says "appear to", the routing-flip reading is not claimed in the message).
+- 2186ac05: the gate admits exactly 95 and 110 beside 94 and major 12; the tests; README and comments name only gfx942, gfx950 (MI355X) and gfx1100 (W7800) as measured, with gfx1101/gfx1102 stated as untested; the message's figures against the gfx950 and gfx1100 measurement sections (the before/after tables, depth, leave-one-out, 30/26 fail->pass).
+- 90728d53: each mode claimed against the classes' `check` / `checkBatchedOnMetal` calls; figures unchanged from 3289b91b's row.
+- That the three commits are ordered LFM2 first, so no commit turns the gfx1100 defaults on with the LFM2 fault.
+- The head-run evidence above (no property set: `JAVA_TOOL_OPTIONS` unset in `one.sh`, `bench.sh`, `classes.sh`).
+
+### What each validator must run (head 90728d53, no property override)
+
+- **linux-gfx950 (MI355X)**: the probe line (`Device version : HIP 9.5`, `hipDefaultsApply=true`) or the bench banner (`KV cache : FP16`, `CUDA graphs : on`); the CPU suite; the 80 classes one at a time, compared case by case with the gfx950 measurement's "after" (expect the same outcomes, since the properties are now the default; LFM2 unchanged on wave64); the bench for the six models and `--depth 4096` for Llama-3.2-1B and 3.1-8B against that section; `Lfm2BatchedPrefillParityAccelTest` and `Lfm2Fp16KvParityAccelTest`; and, for ruling item 3, `Gemma4CpuGpuParityAccelTest` repeated at least 20 times with any `hipErrorUnknown (999)` captured with its plan stage, so the intermittent error is explained (or shown not to recur) before the PR.
+- **linux-gfx942 (MI300X)**: nothing in its path changed, so a revalidation: CPU suite, the 80 classes compared with round 11's "after" (expect identical), the LFM2 two classes (expect 5/0 and 9/0/3 as before), and the six-model bench against round 11's head column.
+- **linux-gfx1201 (RX 9070 XT)**: the LFM2 change is the only change there. `Lfm2BatchedPrefillParityAccelTest` and `Lfm2Fp16KvParityAccelTest` as whole classes and each 24B method alone (expect the 24B to pass; the 8B At64/At512 miss at rel L2 0.054 is the known precision gap of ruling item 4, listed and not gated; a fault after several 24B cases in one JVM on the 16 GB card is the known JVM-reuse issue); the LFM2 bench (8B and 24B, expect the 24B near the measured 736 pp512); and the 80 classes once, since RDNA4 has no recorded baseline at this head.
+- **windows-gfx1151**: gfx1151 reports HIP 11.5 and keeps the scalar defaults; validate last, as always.
+
+### Questions for Jeff
+
+1. **The LFM2 fragment fault is found, and the exclusion still ships.** LFM2.5-24B's attention projections read `fragmentTiles`, which the first (convolution) layer never uses, so the table apparently never reaches the device; sharing the uploaded `denseTiles` makes them correct, and the FP16-cache 24B case then passes (0.036 against 0.12). But the FP32-cache class still misses with all fragment sites on (2.6% of elements, rel L2 0.049, argmax 0/63 wrong). Recommendation: keep the exclusion in this PR as ruled, describe the cause in the PR body (as the commit message does), and offer the one-line upload fix upstream separately later, not in this PR, since it does not make LFM2's fragment path pass its own class.
+2. **The key/value matrix has rows for MI300X only**, while the defaults now also apply on MI355X and the W7800, whose measurements recorded the same `[kv-precision]` aggregates (cos >= 0.9999902 / 0.9999956, rel L2 <= 0.0083 / 0.0031). Recommendation: add gfx950 and gfx1100 rows in the PR-preparation docs pass, from those sections, rather than in this round, which was scoped to the review finding.
+
+## Lesson for moat-porting: search a copied toolchain per file, not with `grep -rl`
+
+Reference: the fleet section, with the setvars.sh lesson above. On a copied TornadoVM tree, `grep -rl <old job> tc --exclude-dir=m2` listed 10 files and stopped without an error, missing `setvars.sh`, the dist's `tornado-argfile` and 4385 more files (cause not traced). `find tc -type f -size -50M -print0 | xargs -0 -n 200 grep -l <old job>` found all 4395, and a Python byte search of every regular file confirmed only composable_kernel `__FILE__` strings were left. Do the repoint from a per-file list, then verify with a second independent search (porter round 12 of jitllm).
