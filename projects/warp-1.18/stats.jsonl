@@ -1,2 +1,11 @@
 {"kind":"session","ts":"2026-12-17T19:00:31Z","epoch":1797534031.49544,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-17T19:10:29Z","epoch":1797534629.006535,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-17T19:23:22Z","epoch":1797535402.619254,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T19:24:36Z","phase":"compile","seconds":73.493,"exit":0,"cmd":"agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261217-131131-warp118-porter-p0-prompt/moat/projects/warp-1.18/src /var/lib/jenkins/fleet/jobs/mi300-20261217-131131-warp118-porter-p0-prompt/moat/agent_space/build1.log"}
+{"kind":"phase","ts":"2026-12-17T19:29:34Z","phase":"compile","seconds":72.232,"exit":0,"cmd":"agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300-20261217-131131-warp118-porter-p0-prompt/moat/projects/warp-1.18/src /var/lib/jenkins/fleet/jobs/mi300-20261217-131131-warp118-porter-p0-prompt/moat/agent_space/build2.log"}
+{"kind":"phase","ts":"2026-12-17T19:30:32Z","phase":"compile","seconds":31.124,"exit":0,"cmd":"agent_space/cpubuild.sh"}
+{"kind":"phase","ts":"2026-12-17T19:32:27Z","phase":"test","seconds":166.038,"exit":0,"cmd":"agent_space/p0tests.sh"}
+{"kind":"phase","ts":"2026-12-17T19:36:31Z","phase":"test","seconds":291.515,"exit":0,"cmd":"agent_space/cpusuites.sh"}
+{"kind":"phase","ts":"2026-12-17T19:45:56Z","phase":"test","seconds":779.851,"exit":0,"cmd":"agent_space/gpu117.sh"}
+{"kind":"phase","ts":"2026-12-17T19:57:02Z","phase":"test","seconds":656.723,"exit":0,"cmd":"agent_space/gpu118.sh"}
+{"kind":"session","ts":"2026-12-17T20:02:21Z","epoch":1797537741.445761,"event":"end","platform":"linux-gfx942"}

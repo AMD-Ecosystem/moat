@@ -18,6 +18,10 @@ For the planner:
 
 The full list is in `plan.md`, Validation plan, "For validators" (carried from warp-1.17's notes section of the same name): the load-only intermittents to rerun alone, the gfx942 two-GPU tile stall (`HSA_ENABLE_SDMA=0` or one GPU at a time), `--maxjobs 4` on the 16 GiB gfx1201 cards, one suite at a time per installed package, `usd-core` in the environment. Porter rounds add to this section.
 
+Added by porter session 1 (2026-12-17):
+- The suite reaches the GPU tile radix sort (`tile_sort()` above 2048 elements) only through `TestTileSort.test_tile_sort_radix_path_cuda_*`, added in `c89a7981`. A failure there on a 64-wide GPU means the 32-thread grouping in `tile_radix_sort.h` was lost again.
+- **Debug mode:** every GPU radix-path sort traps on upstream's `assert(value == num_elements_to_sort)` (`tile_radix_sort.h:787`), the 1.17 release wheel included (finding 1 under porter session 1). Until it is resolved, `test_tile_sort_radix_path_cuda_*` traps the GPU in a debug-mode tile run, and the sticky error (719) then fails every later test in that worker: leave the two cases out of debug runs (as warp-1.17 dropped `struct_tile_sort` with a `sitecustomize.py` filter) and do not count them as a port regression.
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -45,3 +49,117 @@ HIP facts, checked on the ROCm 10.2.0 SDK on this host (`D:/Develop/aih12w/b312`
 Not verified here, and left to the porter: anything that needs a GPU (no run was made); rocPRIM's behavior at run time with iterator-defined segment offsets; the code-size and speed effects listed in the plan (texture check, Cholesky barrier, BVH loop); whether the 64 cleanly merged files hold further drift beyond the four found, since most were read as upstream's diff against the port's diff and not line by line in the merged tree.
 
 One question for jeff is in `plan.md` (Q1, the gfx1250 hold while that host is down). It does not block Phase 0, so the stage moves to `planned`.
+
+## Porting session 1 (2026-12-17, linux-gfx942 MI300X, porter): Phase 0
+
+Requested by jeff: Phase 0 of `plan.md` only (the two carry merges with the resolution table, then the first-build commits A.1, A.2, B.1, C.1, C.2 and C.3's compile fixes, including the four cleanly merged but wrong files), a semantic re-read of the cleanly merged files Phase 0 touches, a test of the wave64 `tile_radix_sort.h` error before and after its fix, and the Phase 0 proof on gfx942 except the nvcc build and `cuda_pp.sh`. Q1 (gfx1250) gates only the release and does not affect this round. Two MI300X (`gfx942:sramecc+:xnack-`, 64 KiB shared memory per block), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (single-GPU runs used a subset of it); `amd-smi process -g 0 1` empty before the runs. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <timeout> <python args>`, under `utils/timeit.sh warp-1.18 test`). Lock taken with `set-state warp-1.18 linux-gfx942 porting`.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17) came with ROCm 10.1.0 linked from the image; ROCm 10.2.0 went into the job venv's own site-packages as in warp-1.17 session 1: `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" ruff==0.15.20 clang-format==22.1.5`; `python -m rocm_sdk version` 10.2.0. The image environment was not touched. `usd-core` and `nlopt` are not installed in this venv (the 27 mesh-query skips and 4 example skips are equal in both GPU suites below).
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, local `release-1.17` (`f4c57f26`), `release-1.18` (`f2eaed82`), `release/1.17.0.amd0` (`01543347` = tag `v1.17.0-amd0`); `git lfs pull`; LFS's `pre-push` moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` (`moat-fork-hook v6`).
+- Build (`agent_space/build.sh`, under `utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath`. First attempt with all Phase 0 commits applied: "Warp build succeeded" (72 s); the only diagnostics are the 40 `hipError_t` `nodiscard` warning lines on `apic.cu`/`warp.cu` statements that all exist in the 1.17 port (the known set). Rebuilt at the pushed head `bf826edc`: same result. Integrity (`git status --porcelain --untracked-files=no`) empty after the builds, the wheel and the suites.
+
+### Commits (pushed to `release/1.18.0.amd0`, `f2eaed82..bf826edc`)
+| sha | title |
+|---|---|
+| `9fbdcce4` | Record release-1.17 as superseded by release-1.18 (`merge -s ours`; `git diff release-1.18 HEAD` empty) |
+| `79e4ef8a` | [ROCm] Merge the 1.17 HIP port into 1.18 (145 files, +7787/-657 against `release-1.18`) |
+| `a91417fb` | [ROCm] Export the library API from HIP builds through api.h (A.1: `api.h` HIP term, `-DWP_BUILD_DLL` in `hip_opts`) |
+| `ecfc7cd6` | [ROCm] Take the HIP compiler's verbosity from the log level (A.2, `build.py:114`) |
+| `22994197` | [ROCm] Give the tile lane-mask macros their HIP values (C.1 macros, bitonic mask, `codegen.py` struct `warp_shuffle_down` mask type) |
+| `4927166f` | [ROCm] Use one segment offset functor type for hipCUB (B.1) |
+| `c89a7981` | [ROCm] Keep the tile radix sort in 32-thread groups on 64-wide GPUs (C.1 radix rows, plus a new test) |
+| `bd7c20c8` | [ROCm] Add the HIP device predicate to 1.18's new device-code gates (C.2) |
+| `bf826edc` | [ROCm] Keep 1.18's CUDA texture workaround out of HIP device code (C.3 compile fixes) |
+
+`git diff --stat release-1.18 bf826edc`: 147 files, +7909/-687. `advance-head warp-1.18 bf826edc...`. `jargon.py --port warp-1.18`: clean. `audit-commits warp-1.18`: no finding on the nine commits above; its 152 lines name 90 commits, 23 of them upstream's `release-1.17` commits and 67 the history of the earlier lines (NVIDIA's commits plus three earlier-line commits in released tags: `06a3f7c6` "lint", `1713eb55` and `85ad22eb`, titles over 72), as the plan expected.
+
+Cherry-mark check before step 1 (`git log --cherry-mark --left-only --oneline release-1.17...release-1.18`): 23 commits, 13 `=`, 10 `+`: the 8 version/changelog commits and the two the plan names. `5dde47d8` and `2835cc75` have identical added and removed lines (different patch-ids only through context); `84d70f85` and `11fd9995` identical in all six files.
+
+### Merge resolutions
+`git merge release/1.17.0.amd0` after step 1: exactly the plan's 19 conflicting files, each resolved as its table says; the merge body lists them. Details beyond the table:
+- `test_atomic_cas.py`: 1.18's pre-Volta condition moved into `is_independent_thread_scheduling_supported()` in `unittest_utils.py` (a cleanly merged file): CPU true, HIP false, CUDA `arch >= 70`. The port's own CAS and exchange tests register on `get_test_devices()` as before.
+- `test_tile_reduce.py`: the tier-2 kernels are unchanged in 1.18, so the guard keeps `2 * 8 * 8 * 128 * 4` bytes; on gfx942 it skips `..._33_to_256` and the new `..._33_to_256_single_warp` (66816 and 66688 bytes needed), as 1.17 skipped `tier2`.
+- `tile.h` `WP_TILE_THREAD_IDX`: `__CUDA_ARCH__ || __HIP_DEVICE_COMPILE__ || __CUDACC_RTC__ || clang CUDA` (1.18 added `__CUDA_ARCH__`; the port's `__HIPCC_RTC__` is covered by `__HIP_DEVICE_COMPILE__`, which hipRTC defines).
+- `texture.h`: in the six vector samplers the HIP branch (`WP_TEXTURE_OBJECT`) sits beside 1.18's CUDA lines, which stay byte for byte; C.3 then gates the cleanly merged `sample_base_*` block.
+- `tile_radix_sort.h`: the conflict regions take the port's 32-thread semantics under 1.18's names; the cleanly merged lines (`warp_id`, `lane_id`, three last-lane tests) were left as merged so the next-but-one commit fixes them and the fix could be tested (below).
+- `sparse.cu`: 1.18's text; the compress kernel's block size is a power of two in [64, 1024] (`bsr_next_power_of_two` clamped by `BSR_COMPRESS_MIN/MAX_INPLACE_THREADS`), so every lane takes part and `WP_TILE_LANE_MASK_ALL` is the right ballot mask once it is 64-bit.
+- The merge commit alone builds on neither backend: it uses `WP_TILE_SYNC_MASK`, which `22994197` defines (stated in that commit's body). Bisection must step over the pair.
+- `ruff check`/`ruff format --check` on the Python files and `clang-format --dry-run` on the native files: clean (one `#if` line in `tile.h` reformatted).
+- Mechanical check: every line the 1.17 port added (`git diff release-1.17 release/1.17.0.amd0`) in the 83 files changed on both sides is present in the merged tree, except the lines replaced on purpose (the retired `tile_mask_t`/`WP_TILE_FULL_MASK`/`tile_ffs` block, `sparse.cu`'s HIP branches, the `WP_TILE_THREAD_IDX` line, `build.py`'s `verbose`, the old example file name, the old scheduling getter).
+
+### Re-read of the cleanly merged files Phase 0 touches
+Method: for the 64 files changed on both sides without a conflict, the port's hunks and 1.18's hunks were paired when within 15 lines of each other (`build_dll.py` 23 pairs, `context.py` 5, `builtin.h` 2, `tile_cholesky.h` 2, `warp.cu` 2, `warp.h` 2, `apic.cu` 2, `bvh.h` 2, `deterministic.h` 1, `apic_internal.h` 1, tests), and the merged regions read in full for the native files, `build_lib.py`, `build_dll.py`, `build.py`, `codegen.py` and `context.py`; plus a grep of the port's delta for names 1.18 removed (`config.verbose`/`quiet`, `jax_experimental`, `HashGridQueryH/D`, `tile_mask_t`). **No new finding beyond the planner's four** (all fixed here: `build.py` verbose, `tile_radix_sort.h` rows, `build_dll.py` `-DWP_BUILD_DLL`, `codegen.py` mask type). Checked and fine:
+- `context.py`: 1.18's new toolkit checks (`_validate_cuda_device_arch`, the CUDA 13.1 O0 warning) key on `runtime.toolkit_version`, which stays `None` on HIP; the port's 52 hunks (device `arch_name`, `is_hip`, the version label in `_verify_library_version`, the alloc-cache peer-access path) are intact.
+- `builtin.h`: `launch_bounds_t::shape` became `uint32_t`; the port touches no launch-bounds shape. `block_dim()` keeps its HIP predicate.
+- `deterministic.h`: 1.18's two changed macros merged into the port's `__HIP_DEVICE_COMPILE__` branch correctly.
+- `warp.cu`: the scan wrappers now return `bool` (1.18), the port's HIP sections and `01543347` (end-of-capture synchronize) are intact; `-enable-dfa-jump-thread=false` kept (`warp.cu:5295`).
+- `tile_cholesky.h`: the cooperative adjoint's scratch is allocated under the HIP predicate and C.2 makes its release match.
+- `build_dll.py`/`build_lib.py`: the Linux HIP path is sound. Not checked here (Windows, Phase 4): the HIP Windows link now gets 1.18's `/IMPLIB`, and `cpu_block_runtime.cpp`/`cpu_fiber.cpp` must compile with ROCm's clang-cl.
+
+### The wave64 tile radix sort (plan risk 1), tested before and after
+No existing test sorts more than 2048 elements on a GPU (`test_tile_sort.py`'s GPU sizes stop at 1025; only its CPU cases use 2049), so `test_tile_sort.py` alone would never have shown the error. Reproducer `agent_space/radix_repro.py`: `create_sort_kernel()` from the test file, int32 and float32 keys, lengths 2049 and 3001, block_dim 32/64/128/256/512 (20 sorts), on `cuda:0` (`HIP_VISIBLE_DEVICES=0`):
+
+| tree | result |
+|---|---|
+| all Phase 0 commits except the radix rows (as merged) | **0 of 20 correct** (2047 to 3001 keys out of place each, block_dim 32 included) |
+| with `c89a7981` | 20 of 20 correct |
+| CPU device, same tree (reproducer check) | 20 of 20 correct |
+| 1.17 release wheel (`v1.17.0-amd0`) | 20 of 20 correct |
+
+`c89a7981` adds `test_tile_sort_radix_path` (2049 int32/float32 keys, block_dim 32/64/256, CUDA devices): with the merged rows it fails (`dtype=int32, block_dim=32`: 2049 of 2049 mismatched); with the fix it passes (`python -m unittest -v warp.tests.tile.test_tile_sort.TestTileSort.test_tile_sort_radix_path_cuda_0`). The HIP kernels are compiled at run time from the headers, so both states ran on the same library build.
+
+### Phase 0 proof (gfx942, head `bf826edc`)
+- Banner from the source build: `Warp 1.18.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17`, both GPUs, `CUDA peer access: Supported fully (all-directional)`; `wp.__version__` = `wp.config.version` = `1.18.0+rocm10.2.amd0`; native `wp_version()` `1.18.0`; kernel cache directory `.../1.18.0+rocm10.2.amd0`.
+- `python -m warp.tests -s autodetect -p <file>` (tile files with `HSA_ENABLE_SDMA=0`): test_version 11 OK, test_devices 20 OK, test_codegen 272 OK, test_launch 63 OK (8 `Warp CUDA error` lines from its expected-failure block_dim tests), test_tile_sort 13 OK, test_tile_reduce 112 OK (skipped=5: the four 64 KiB guards above and `test_tile_reduce_has_no_dynamic_shared_initialization`, "NVRTC not available", which the plan expects).
+- CPU-only suites (`HIP_VISIBLE_DEVICES= python -m warp.tests -s autodetect --maxjobs 24 --junit-report-xml <xml>`; worktrees `agent_space/pristine118` at `f2eaed82` and `agent_space/portcpu118` at `bf826edc`, each `python build_lib.py --no-cuda -j 56` -> "Warp build succeeded"; compared with `agent_space/cmpx.py` by `classname.name`):
+
+| run | result |
+|---|---|
+| pristine `release-1.18`, CPU-only build | Ran 4336 tests in 84.7 s, **OK (skipped=629)** |
+| port `bf826edc`, CPU-only build | Ran 4394 tests in 94.6 s, **OK (skipped=665)** |
+| port `bf826edc`, ROCm build (gfx942), no GPU visible | Ran 4394 tests in 96.0 s, **OK (skipped=667)** |
+
+  Every test that passes on pristine also passes on the port's CPU-only build; none is absent and none fails. The port adds 22 passing CPU tests (its own) and 36 that skip without a GPU. The ROCm build with no GPU visible differs in the same two skips as in 1.16 and 1.17: `TestClusterDim.test_aot_cluster_dim_below_sm90_errors` and `TestCudaProfiler.test_noop_on_cpu_build`.
+- GPU regression baseline against the 1.17 release wheel, same GPUs: `gh release download v1.17.0-amd0 --repo AMD-Ecosystem/warp --pattern '*manylinux*x86_64.whl'`, sha256 `3f1041ff7e1218202f043744f39a94572ca7e4e6bf2f9c0fe4e6280d3eb23486` (the released file), unpacked into `agent_space/w117` and imported through `PYTHONPATH`. Both runs: `HSA_ENABLE_SDMA=0 python -m warp.tests -s autodetect --maxjobs 16 --junit-report-xml <xml>`.
+
+| run | result |
+|---|---|
+| 1.17.0 release wheel | Ran 12802 tests in 774.8 s, FAILED (failures=1, skipped=229): `TestAsync.test_copy_f2s_d2h_SrcPoolOff_DstPoolOff_NoStream_NoGrad_NoGraph_AccessNone`, 249920 of 1000000, the #16355 signature |
+| 1.18 at `bf826edc` | **Ran 13763 tests in 652.4 s, FAILED (failures=4, errors=3, skipped=245)** |
+
+  Both runs print the same 27 `Warp CUDA error` lines (14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900). Per test against the 1.17 wheel:
+  - 3 tests passed on 1.17 and failed here, all known load intermittents, each OK alone 3 of 3 (`-m unittest <id>`): `TestAsync.test_copy_c2f_h2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_NoGraph_AccessNone` (24.6 %) and `..._s2fi_d2d_SrcPoolOff_DstPoolOff_Stream1_NoGrad_Graph_AccessNone` (24.8 %), the #16355 pool-off copies; `TestUtils.test_radix_sort_pairs_bit_range_to_key_width_cuda_0` (uint64, begin_bit 32).
+  - 4 new 1.18 tests fail, all planned Phase 2 work: `TestTexture.test_texture_uint32_storage_round_trip_cuda_{0,1}` ("cuda_array is not available on cuda:0: it has no texture hardware", the C.3 hardware guard) and `TestFuncInline.test_{noinline,forceinline}_honored_in_ptx` ("Compiling for an AMD GPU requires the target device", the C.4 skips).
+  - 158 tests that passed on 1.17 are absent: none of them exists in pristine `release-1.18` either (upstream renames and removals: the deprecated `verbose`/`quiet` and legacy hash-grid tests, `TestTileReduce`/`TestTileSharedMemory`/`TestTileStack` reorganized, `example_marching_cubes` replaced by `example_sparse_marching_cubes`), and no CPU twin of them ran on pristine.
+  - 22 new tests skip, each for an expected reason: conditional graph nodes (`TestDelaunay.test_flip_graph_capture_cuda_*`, 1.14 ruling), MathDx (6), Clang CUDA (1), the 64 KiB guards (6, including `test_tile_shared_memory_supports_64_kib_allocation_cuda_*`, renamed from 1.17's `test_tile_shared_mem_large`, skipped there too), NVRTC (1), ASan warp-clang (1), and `usd-core`/NLopt missing from the venv (5).
+  - Both `test_tile_sort_radix_path_cuda_*` pass in the suite.
+- Development wheel (`python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64`, from the source tree): `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 36,972,892 bytes, sha256 `14583db7d92734b75a47a2a4b83a4da80120a5200ccbc7a74b1cca6dbacde32a`, 624 files. METADATA `Version: 1.18.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`, no NVIDIA CUDA classifier, no `cuda-LICENSE`/`libmathdx-LICENSE`; `warp/bin/warp.so.rocm` = `b'\n10.2.0\n'`; WHEEL `Tag: py3-none-manylinux_2_28_x86_64`; no member path contains the build path. Evidence only, not a release file.
+- **Not done here: the nvcc build and `cuda_pp.sh`.** This host has no CUDA toolkit. They go to the coordinator (the mi355 host, nvcc 12.8): `python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32` at `bf826edc`, plus `cuda_pp.sh release-1.18 bf826edc`.
+
+### Native and build files touched in this round (for the nvcc check)
+By the merge resolutions: `setup.py`, `warp/native/crt.h`, `sort.cu`, `sparse.cu`, `texture.h`, `tile.h`, `tile_fft.h`, `tile_radix_sort.h`, `tile_reduce.h`, `tile_scan.h`, `warp/examples/cpp/02_apic_visualization/CMakeLists.txt` (plus everything the 1.17 port brings, as in every carry). By the commits: `warp/native/api.h`, `warp/_src/build_dll.py` (A.1); `warp/_src/build.py` (A.2); `warp/native/tile.h`, `tile_radix_sort.h`, `warp/_src/codegen.py` (C.1); `warp/native/sort.cu` (B.1); `tile_radix_sort.h` (radix rows); `builtin.h`, `tile.h`, `tile_cholesky.h`, `tile_solve.h` (C.2); `texture.h` (C.3). Changes a CUDA compile can see, all intended to be equivalent:
+- `tile_radix_sort.h`: `WP_TILE_RADIX_SORT_GROUP_SIZE` (32) where 1.18 has `WP_TILE_WARP_SIZE` (32 on CUDA); the broadcast `__shfl_sync` gains an explicit width of 32 (the default on CUDA); masks are `WP_TILE_SYNC_MASK`, which is `WP_TILE_LANE_MASK_ALL` on CUDA.
+- `tile_reduce.h`, `tile_scan.h`: `WP_TILE_SYNC_MASK` (= `WP_TILE_LANE_MASK_ALL`) where 1.18 passes `WP_TILE_LANE_MASK_ALL`; `WP_TILE_WARP_THREADS` from the 1.17 port.
+- `codegen.py`: the generated struct `warp_shuffle_down` takes `wp_tile_lane_mask_bits_t` (`unsigned int` on CUDA) instead of `int`.
+- `tile.h` `print()`: `WP_TILE_SHARED_ARRAY(T, smem, L::Size)`, which is `__shared__ T smem[L::Size]` on CUDA.
+- `builtin.h:27`: one `#if` split over two lines by clang-format, the same predicate plus the HIP term.
+Everything else is behind `__HIP_PLATFORM_AMD__`, `__HIP_DEVICE_COMPILE__` or `WP_ENABLE_HIP`. `cuda_pp.sh` should show exactly these differences in the CUDA preprocessed units.
+
+### Findings for the next rounds (not fixed here)
+1. **Upstream debug-mode assertion in the GPU tile radix sort.** `radix_sort_thread_block_core()` asserts `value == num_elements_to_sort` at lane 15 after `value = warp_scan_exclusive(lane_id, buckets[lane_id])` (`tile_radix_sort.h:787`; the same line is in upstream `release-1.17` and `release-1.18`). The exclusive scan at lane 15 leaves out bucket 15, so the assertion holds only when no key has digit 15 in that pass. With `wp.config.mode = "debug"` every GPU radix-path sort traps (`Device-side assertion 'value == num_elements_to_sort' failed`, then `HSA_STATUS_ERROR_EXCEPTION` and error 719): on this head (`agent_space/radix_repro.py cuda:0 debug`) and on the 1.17 release wheel alike, while release mode sorts 20 of 20 correctly on both. This is shared upstream code, not a ROCm defect: no deferral or note in warp-1.14 to 1.17 mentions it, and nothing in the suite reached this path on a GPU before `test_tile_sort_radix_path`. The likely fix is to compare the inclusive sum (`value + buckets[lane_id]`) with the total, but that is not verified on CUDA here, and the plan does not cover it. Needs a decision: fix it in the port as a shared-code commit, which needs a CUDA debug-mode run on the V100, or only leave the two cases out of debug runs. Until then the debug-mode tile run must leave out `test_tile_sort_radix_path_cuda_*` (see "For validators").
+2. C.3, Phase 2: `test_texture_uint32_storage_round_trip` needs the port's texture-hardware guard for its `cuda_array` part (planned).
+3. C.4, Phase 2: `test_func_inline.py`'s two PTX cases need the skip the plan names, and the `.hsaco` check with `llvm-objdump` (planned).
+4. The job venv lacks `usd-core` and `nlopt`; later gfx942 rounds should install them in the job venv, as the plan's validator notes ask.
+
+### Surface accounting
+Unchanged (`surface.json` still has 103 `owed` entries). Phase 0 starts several items (`packaging:native-api-header`, `runtime:nvrtc-to-hiprtc`, `feature:segment-offset-validation`, `device:tile-wavefront-width`, `runtime:device-compile-predicate`, `feature:device-textures`), but none has its planned proof yet: those need wave32, Windows, debug-mode or Phase 1/2 runs.
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`) so the next round can be dispatched on any platform. Not `ported`: Phase 0 is done on gfx942 apart from the CUDA compile, and Phases 1 to 6 are open. Next:
+- the nvcc build and `cuda_pp.sh` at `bf826edc` on the mi355 host;
+- a ruling on finding 1 (fix the upstream assertion now, or exclude the case from debug runs);
+- Phase 1 (sections A and B) on wave64.
+
+## Lesson for cuda-to-rocm: check that a test reaches the code a wavefront-width fix touches
+For `validation.md` (or wherever the skill lists what a wave64 run must cover). A library can choose between two device implementations by size: here a tile sort uses a bitonic network up to 2048 elements and a radix sort above that. The radix sort's warp-group bookkeeping was wrong on 64-wide wavefronts after an upstream merge, and every sort through it returned wrong order on MI300X, yet the project's whole test suite passed, because none of its GPU tests sorted more than 1025 elements. Before relying on a suite as evidence for a wavefront-width change, find the size or option that selects each implementation and check that some GPU test crosses it; if none does, add one (here: 2049 elements at block sizes 32, 64 and 256), and show it failing without the fix.
