@@ -1666,3 +1666,97 @@ Not findings:
 - The CUDA install's extra `check_gpu_backend.cmake` is the port's intended backend check from 2a12124.
 - `ament_export_dependencies(Threads)` and its comment are upstream's; redundant but harmless on HIP (hip-config finds Threads itself).
 - Commit 4557a78: 62-character title, no `[ROCm]` (no added line names HIP), ASCII, "Authored with Claude.", fenced Test Plan, Signed-off-by Jeff Daily, no trailer, `jargon.py --port` clean; its factual claims hold against the installs.
+
+## Validation 2026-12-17 (linux-gfx90a) (validator role, linux-gfx90a fleet job; one GCD of an AMD Instinct MI250X, gfx90a, wave64, HIP_VISIBLE_DEVICES=1 pinned by this job)
+
+Result: **pass at 4557a78b7fc71106a4d98b20b50da095009dd5c7** (`moat-fix-39`), the first gfx90a validation of this port. The fork clone `projects/cuda_blackboard/src` at 4557a78 (tracked tree clean) was built into an empty workspace `<job>/cbb/ws_val`. This is a full run of the gfx1100 recipe of "Validation 2026-12-07 (linux-gfx1100)": the build, the 3 tests 20 times each, the AMD-log GPU check, the upstream non-GPU baseline, the option ON, the consumer check, the probe (a)-(d) and the example pipeline. Probe, consumer and pipeline sources were rewritten in `<job>/cbb/{probe,consumer,example}/` because no earlier harness was on this host (throwaway, not committed). Environment as in "Porter 2026-12-17". Every GPU run used `ulimit -c 0` and `timeout`, one GPU process at a time, and `amd-smi process -g 1` showed no other process first.
+
+**Device.** Probe: `AMD Instinct MI250X / MI250 arch=gfx90a:sramecc+:xnack- warpSize=64 pciBus=44`. AMD log: `Gfx Major/Minor/Stepping: 9/0/10, Device ID: 0x740c`, `Enumerated GPU agents = 1`.
+
+### Build and gate tests (wrapped in `utils/timeit.sh`; `<job>/cbb/build.sh <src> <ws> "-DCMAKE_PREFIX_PATH=$ROCM_SDK" -DCMAKE_VERBOSE_MAKEFILE=ON`, `<job>/cbb/test.sh <src> <ws>`)
+
+- Build (option OFF, no CUDA on this host): rc 0, `-- cuda was not found, building cuda_blackboard with HIP 7.17.26434`, no "will not be built" warning. Warnings: the 11 known `-Wunused-result` sites, 24 `warning:` lines. Compiler `CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++` (g++ 13.3.0), 26 `/usr/bin/c++` lines in the verbose log. The one hipcc mention is hip-config's "Using hipcc from relative path". `libcuda_blackboard.so` NEEDs `libamdhip64.so.7` (the job venv's 10.2 SDK). Installed `set(cuda_blackboard_USE_HIP TRUE)`, and `cuda_blackboardTargetsExport.cmake` exports `cuda_blackboard::cuda_blackboard` with `hip::host`.
+- Tests: `timeout 1800 colcon test --base-paths <src> --packages-select cuda_blackboard --event-handlers console_direct+ --ctest-args --repeat until-fail:20`: rc 0, `100% tests passed, 0 tests failed out of 3`, 21.25 s. Each test passed 20 times. gtest: 60 `[  PASSED  ]`, **0 `[  FAILED  ]`, 0 `[  SKIPPED ]`**. `colcon test-result`: `Summary: 10 tests, 0 errors, 0 failures, 0 skipped`.
+- **On the GPU:** `AMD_LOG_LEVEL=3 timeout 300 ./test_cuda_blackboard_publisher`: rc 0, `[  PASSED  ] 2 tests.`, 62 `Returned hipSuccess` and 0 other returns. Calls: hipMemPoolCreate 1, hipMallocFromPoolAsync 3, hipMemsetAsync 3, hipMemcpyAsync 4, hipEventRecord 8, hipStreamWaitEvent 5, hipFreeAsync 3. These are the same as on gfx942, gfx950, gfx1201 and gfx1100.
+- **Non-GPU baseline:** upstream main 414c8ef (`git archive`, `<job>/cbb/ws_up`, same scripts). It prints "cuda was not found.  the cuda_blackboard package will not be built.", builds only `test_publish_mailbox`, and passes it 20/20 (`Summary: 5 tests, 0 errors, 0 failures, 0 skipped`). The port passes it 20/20 too, so there is no regression.
+
+### The option ON
+
+- `-DAUTOWARE_HIP=ON` (fresh `<job>/cbb/ws_on`): rc 0, `-- AUTOWARE_HIP is ON, building cuda_blackboard with HIP 7.17.26434`, 24 warning lines. Tests rc 0, 3/3, 60 PASSED, 0 FAILED/SKIPPED, `Summary: 10 tests, 0 errors, 0 failures, 0 skipped`.
+- ON with no ROCm prefix (fresh workspace): rc 1, `CMake Error at CMakeLists.txt:15 (message): AUTOWARE_HIP is ON, but HIP is not found.  Add the ROCm prefix to CMAKE_PREFIX_PATH or set ROCM_PATH.` (line 15 now, since the merge added a line above it.)
+
+### Extra checks (throwaway sources in `<job>/cbb/`, not committed)
+
+1. **Consumer check** (`consumer.sh <job>/cbb/ws_val val "-DCMAKE_PREFIX_PATH=$ROCM_SDK"`): `cbb_export_consumer` (`consumer_auto`, `consumer_targets`, `consumer_classic`, built with `-Werror`) and the plain-CMake `find_package` consumer all configure with `cuda_blackboard_USE_HIP=TRUE`, build, and print `consumer OK`, rc 0 (4/4).
+2. **Probe** (`cbb_probe`, `-Wall -Wextra -Werror`, linked against the ws_val install; `ldd` resolves `libcuda_blackboard.so` to ws_val and `libamdhip64.so.7` to the job venv's SDK). `probe all` rc 0 (`probe OK (fails=0)`):
+   - (c) 1 MiB PointCloud2 through the constructor, and through the TypeAdapter ROS -> CUDA -> ROS: byte-identical, device memory.
+   - (a) **Stream-less subscriber** (deprecated constructor, `cudaStreamLegacy`), 1000 messages with 64 KiB seed-patterned payloads checked in the callback: published 1004, received 1001, 0 mismatches, 0 non-device pointers, `last_error=hipSuccess`. The library printed its expected legacy-stream warning. Created non-blocking stream: 1004/1001, 0 mismatches, 0 non-device, hipSuccess. These are the same counts as gfx1100.
+   - (b) Pool. Warm, inside `probe all`: the threshold reads back 1073741824. Holding 50 x 4 MiB: used 200 MiB, reserved 256 MiB. After free + sync: reserved 128 MiB in both rounds (mean `make_unique` 22.6 / 19.8 us). Cold, default threshold: 128 MiB in both rounds (187.0 / 19.9 us). Cold, `CUDA_BLACKBOARD_MEM_POOL_RELEASE_THRESHOLD_MB=64`: reads back 67108864, reserved after free 0 MiB in both rounds (165.8 / 21.2 us). This is the known `hip-vmheap-unmap-threshold-lost-or-overtrimmed` picture. It affects performance only, not correctness.
+   - (d) Every probe run exited 0, with no teardown crash.
+3. **Example pipeline** (`<job>/cbb/example/run.sh <job>/cbb/ws_val`): `ros2 launch cuda_blackboard example.launch.py image_path:=in.png` under `setsid timeout 90` with a random `ROS_DOMAIN_ID`, using a generated 64x48 RGB PNG. The rclpy subscriber on `/output_image` received 3 of 3 messages, each `64x48 bgr8 step=192 bytes=9216` and byte-identical to the input's BGR. The log has 4 `Received message with resolution` lines. After SIGINT to its own process group: `process has finished cleanly`, launch rc 0.
+
+### Other gates
+
+- `python3 utils/jargon.py --port cuda_blackboard`: clean. The README documents the ROCm build next to the CUDA requirement (unchanged by the merge).
+- `git -C projects/cuda_blackboard/src status --porcelain`: empty, HEAD 4557a78.
+- CUDA compile check: not run here (no CUDA toolkit; the porter's stub-toolkit configure is not the gate). Owed, see below.
+
+## Owed after this round (at 4557a78b7fc71106a4d98b20b50da095009dd5c7)
+
+`moatlib.py classify cuda_blackboard 2a12124 4557a78` is `mixed`, and `carry-forward ... linux-gfx942 ... source-class` was refused ("the source classifier calls ... `mixed`"). So no platform was carried forward, and every earlier platform reads `revalidate`. `fix-ready`: False.
+
+- **linux-gfx1100 (wave32 gate): full revalidation at 4557a78.** This is the separate job that waits for this review-passed record. The recipe is "Validation 2026-12-07 (linux-gfx1100)". The build also needs autoware_cmake now: autowarefoundation/autoware_cmake 531cde9 in the workspace or on the prefix path. Add the consumer check of "Porter 2026-12-17" (ament consumer with 3 link styles, plus the plain `find_package` consumer linking `cuda_blackboard::cuda_blackboard`).
+- **CUDA compile check at 4557a78 (mi355 host, real nvcc 12.8):** also a separate job. Compare against upstream 414c8ef built the same way. It must link a CUDA consumer through `cuda_blackboard::cuda_blackboard` and through the classic variables with the real toolkit, because the stub here has no `libcudart_static.a`.
+- **windows:** gate waived (Jeff Daily, 2026-11-11). Nothing owed.
+- linux-gfx942, linux-gfx950 and linux-gfx1201 read `revalidate`. They gate nothing once gfx90a (wave64) and gfx1100 (wave32) pass at 4557a78. They are extra evidence if a host is free.
+- **Fork mirror:** fork `main` is still e4e1206. Fast-forwarding it to 414c8ef was refused by this job's permission policy (see "Porter 2026-12-17"). For Jeff: `git push origin 414c8ef:refs/heads/main` from a fork clone.
+
+## Fix review PR draft (moat-fix-39 -> moat-port; for Jeff, not opened)
+
+No maintainer has commented on or reviewed autowarefoundation/cuda_blackboard#39 (read-only `gh pr view`: 0 comments, 0 reviews, `mergeable: CONFLICTING`). This round answers no maintainer, so the draft has no `## Upstream reply` section. The PR head moves when the merge lands, and the branch then merges cleanly.
+
+Title:
+
+```
+Merge upstream main into the HIP port (resolves the #39 conflict)
+```
+
+Body:
+
+```
+## Why
+
+autowarefoundation/cuda_blackboard#39 (published head 2a12124) no longer merged into upstream main 414c8ef. Upstream added #40 (export the CMake targets of the libraries: autoware_cmake, `autoware_ament_auto_package(EXPORT_LIBRARY_TARGETS)`, `ament_export_dependencies(Threads)`) and #41 (CI only). A test merge conflicted at the top of CMakeLists.txt. No maintainer comment asked for this; the PR showed as conflicting.
+
+## Commits
+
+- 4557a78 Merge upstream main: export the CMake targets of the libraries. It is a merge commit (parents 2a12124 and 414c8ef), not a rebase. The conflict resolution puts `find_package(autoware_cmake REQUIRED)` right after `find_package(ament_cmake_auto REQUIRED)` and leaves the backend selection unchanged. The diff against 2a12124 is exactly upstream's e4e1206..414c8ef delta (3 files, +6/-2). No HIP-specific change was needed: on HIP the exported `cuda_blackboard::cuda_blackboard` carries `hip::host`, and the installed `cuda_blackboard-hip-extras.cmake` runs `find_package(hip)` before the exported targets load.
+
+Compare: https://github.com/AMD-Ecosystem/cuda_blackboard/compare/2a121244557e06bf2a5de13c9a11af024ba4dfec...4557a78b7fc71106a4d98b20b50da095009dd5c7
+
+## Validated at 4557a78
+
+- gfx90a (AMD Instinct MI250X, wave64, ROCm 10.2, ROS 2 Jazzy, autoware_cmake 531cde9), full run:
+  - The build passes, and so do the 3 tests 20 times each (60 passed, 0 failed, 0 skipped). The AMD log shows 62 hipSuccess and nothing else.
+  - The option ON build passes, and so do its tests.
+  - The upstream non-GPU baseline passes.
+  - The consumers built with -Werror pass: an ament consumer linking through ament_auto, `${cuda_blackboard_TARGETS}` and the classic variables, and a plain CMake project doing `find_package(cuda_blackboard)` and linking `cuda_blackboard::cuda_blackboard`. They also pass against a `--symlink-install` build and an `AUTOWARE_HIP=ON` build.
+  - The probe passes: 1000 messages through the stream-less and the stream subscribers, the pool, and the PointCloud2 round trip.
+  - The example pipeline passes, 3 of 3 images byte-identical.
+- CUDA configuration (CUDA 12.8 headers and runtime with a version-only nvcc, gfx90a host): the compile/link flags of all 20 targets and the installed `cuda_blackboardTargetsExport.cmake` are identical to upstream 414c8ef's. CUDA consumers configure, compile and link the same way against the port and against upstream.
+- Independent review of the delta: no findings.
+
+## Still owed before merge
+
+- gfx1100 (wave32) full GPU run at 4557a78 (queued job).
+- Real nvcc 12.8 compile and consumer link at 4557a78 on the mi355 host (queued job).
+- Windows: gate waived. gfx942, gfx950 and gfx1201 are not needed for the gates.
+
+## Not in this PR
+
+The fork's `main` mirror is still at e4e1206. It fast-forwards to 414c8ef with `git push origin 414c8ef:refs/heads/main`.
+```
+
+## Lesson for moat-porting: pin vision_opencv when building ROS 2 Jazzy from source on a fleet host
+
+The fleet's from-source ROS 2 Jazzy recipe (Fleet hosts, the ROS 2 entries) clones `ros-perception/vision_opencv` at `rolling` for cv_bridge 4.x. As of 2026-12-17 that tip no longer builds against Jazzy: `cv_bridge` fails with `'std::endian' has not been declared` (C++20) and `'NV12' is not a member of 'enc'` (a newer `sensor_msgs` encoding), and `negotiated`, `rclcpp_components` and `rclpy` abort with it. Check out `a56ad9a` (the commit the 2026-12 cuda_blackboard jobs used), and the 152-package build passes (43.6 s incremental after the first attempt). Seen on linux-gfx90a; the failure is host-independent.
