@@ -2855,7 +2855,7 @@ Python (b7, 10.2, `python -c "import torch,pytest;pytest.main([...])"` because o
 validation-failed at 5b6b36615 for windows-gfx1151. The KNN warpFence fix and the new `KnnSearchTiledParityCPU` pass on gfx1151 (wave32), HashMap/VoxelBlockGrid Slab backend passes without a hang, `RGBDOdometryMultiScaleHybrid/1` passes. Gate note: the windows gate is carried by this arch alone (windows-gfx1201's evidence is at an old sha).
 
 ## Lesson for cuda-to-rocm: free-before-check on a device status word hides until the allocator cache is off
-A CUDA library routine that frees a small device buffer (a `dinfo` status word) and then copies from it to host works on the CUDA build because the caching allocator keeps the block mapped and `cudaPointerGetAttributes` still reports a device pointer. With a plain `hipMalloc`/`hipFree` allocator the pointer attribute query fails and a pointer-validating memcpy throws. Moving the free after the status check is correct on every backend. Surfaced only by running the whole unit suite on Windows, not by the filtered subsets earlier rounds ran.
+A CUDA library routine that frees a small device buffer (a `dinfo` status word) and then copies from it to host works on the CUDA build because the caching allocator keeps the block mapped and `cudaPointerGetAttributes` still reports a device pointer. With a plain `hipMalloc`/`hipFree` allocator the pointer attribute query fails and a pointer-validating memcpy throws. The fix is to keep the buffer alive across the check with an RAII owner (Open3D's `Blob`), not to move the free below the check: the check throws when the library reports an error, so a free placed after it never runs, and a caching allocator that audits leaks at exit then aborts the process even though every test passed (Open3D: `Cacher::~Cacher` "2 leaking memory blocks", exit 134, because the LU tests factor a singular matrix on purpose). Check the process exit code as well as the gtest summary, and run with the allocator cache on and off. Surfaced only by running the whole unit suite on Windows (cache off by default there), not by the filtered subsets earlier rounds ran. (Corrected 2026-12-17 after review: the first version recommended moving the free after the check.)
 
 ## Porter round 2026-12-17 (windows-gfx1151): validation 2026-12-17 findings 1-3, head a3cd7fed7
 
@@ -2908,7 +2908,7 @@ Not run this round: HashMap/VoxelBlockGrid (untouched code), the non-ml_ops Pyth
 Belongs in references/diagnosis.md (wrong results that look like a library bug). CUB-style two-pass functions often call the library size query with `out + 1` where `out` is still `nullptr` in the size pass. That is undefined behavior, and clang (seen with clang-cl on Windows, ROCm 10.2) may infer `out != nullptr`, fold the `if (!get_temp_size)` guards and execute real-pass memsets and copies on placeholder pointers during the size pass. The pending `hipErrorInvalidValue` is then returned by the next rocPRIM/hipCUB call (a radix sort that silently does not sort). Symptom: a hipCUB call returns invalid-argument although a standalone call with the same arguments works; check `hipPeekAtLastError()` before it. Fix: only form `p + 1` when `p` is non-null.
 
 ## Lesson for cuda-to-rocm: float-style bit-mask selects in a double template read uninitialized bits
-Belongs in references/diagnosis.md (order-dependent NaN). Code ported from a float SVD/eigen kernel sometimes templates `union { T f; unsigned int ui; }` and selects with `ui` masks; for `T = double` only the low 32 bits are masked and the first `.ui` write leaves the upper half uninitialized, so results depend on stale register contents and on the compiler version (Open3D svd3x3<double>: NaN only after another test ran, only with one ROCm release). Make `ui` the same width as `f` and use 64-bit masks and constants.
+Belongs in references/diagnosis.md (order-dependent NaN). Code ported from a float SVD/eigen kernel sometimes templates `union { T f; unsigned int ui; }` and selects with `ui` masks; for `T = double` only the low 32 bits are masked and the first `.ui` write leaves the upper half uninitialized. The results are also wrong deterministically, on every compiler and on the CPU: a zero-extended 32-bit mask ANDed with a double clears its sign and exponent, so for example any matrix with a zero off-diagonal gives NaN. The stale-bit part only decides how it shows up (Open3D svd3x3<double>: on GPU, NaN only after another test ran, only with one ROCm release; on the CPU build, NaN for a matrix with a zero off-diagonal every time). Make `ui` the same width as `f` and use 64-bit masks and constants, and add a double-precision test with a zero off-diagonal, which fails on the old code on every device. (Corrected 2026-12-17 after review: the first version described only the uninitialized bits.)
 
 ## Review 2026-12-17 (reviewer, linux-gfx942, fix round moat-fix-7509, 5b6b36615..a3cd7fed7)
 
@@ -3016,3 +3016,212 @@ Scripts and logs (container-local, job directory): scripts/build.sh, scripts/dev
 ## Ruling 2026-12-17: where the three shared-code fixes go
 
 jeff, 2026-12-17: (a). The LU status-buffer fix, the voxelize null-pointer fix and the double precision svd3x3 fix each go upstream as their own small PR against upstream main, and the same fixes also stay on the fix round branch for PR 7509 until upstream merges them. jeff approves each upstream PR's exact title and body before it is posted; nothing is posted by an agent.
+
+## Porter round 2026-12-17 (linux-gfx942): review 2026-12-17 findings 1-2, upstream fix branches, head a187de7f3
+
+Requested by jeff, scope per "Ruling 2026-12-17: where the three shared-code fixes go". Host MI300X (gfx942), `HIP_VISIBLE_DEVICES=0` (dispatcher pin), `ulimit -c 0` and `timeout -s KILL` on every GPU run. Fork clone fresh at `moat-fix-7509` a3cd7fed7, `protect-fork` run; pushes only to `moat-fix-7509` and the three new branches below (`moat-port` stays bee3129d7). Job venv: `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0`, `torch[device-gfx942]==2.15.0+rocm10.2.0` (stable.repo.amd.com/rocm/whl-next), python/requirements_build.txt, requirements.txt, requirements_test.txt, requirements_style.txt (clang-format 18.1.8), yapf, scipy, cmake 3.31.6, the `<R>/share/amd_smi` `.pth`. AMD clang 24.0.0git (bdc35841c97f).
+
+### Commits on moat-fix-7509 (a3cd7fed7..a187de7f3)
+- 6f962aab0 Hold the getrf status and workspace in Blobs in LUCUDA (finding 1; the reviewer's patch, clang-formatted)
+- c286533c1 Test the double precision svd3x3 on the host and the GPU (finding 2)
+- a187de7f3 lint (upstream `util/check_style.py` flagged one line wrap in Voxelize.cuh from ba834de79; `classify c286533c1 a187de7f3`: comment-only, inert)
+
+Finding 2 test: `Linalg KernelOps` gains a double `solve_svd3x3` of [[4,1,0],[1,3,0],[0,0,2]] (host code, as the rest of KernelOps; runs the same on /0 and /1), and a new `PointCloud/PointCloudPermuteDevices.EstimateColorGradients` runs on every device for Float32 and Float64: a 5x5 grid on z = 0 with intensity 0.2 + 0.1 x, so the exact gradient is (0.1, 0, 0), checked with hybrid (8, 1.5), KNN (8) and radius (1.5) search, `AllClose(expected, 1e-4, 1e-4)`. EstimateColorGradients is the only GPU caller of `svd3x3<double>` (FillInLinearSystem calls it on a float covariance).
+
+### Builds (agent_space/cfg.sh = the ba58bf490 recipe with `-DCMAKE_HIP_COMPILER=<R>/lib/llvm/bin/amdclang++`, wrapped in `utils/timeit.sh Open3D compile`)
+- b942: default (cached memory manager ON), unit tests + Python module + PyTorch ops, `--target tests python-package`: [991/991] rc=0.
+- b942nc: `-DENABLE_CACHED_CUDA_MANAGER=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_PYTORCH_OPS=OFF`, `--target tests`: [838/838] rc=0.
+
+### Tests at c286533c1 (= a187de7f3 minus whitespace), process exit codes checked (agent_space/gt.sh prints gtest summary and `process_rc`)
+| build | filter | gtest | process rc |
+|---|---|---|---|
+| b942 (cache ON) | `Linalg/*` | 24/24 pass | 0 (was 134 at a3cd7fed7, review) |
+| b942nc (cache OFF) | `Linalg/*` | 24/24 pass | 0 |
+| b942 | `*EstimateColorGradients*:Linalg/*KernelOps*` | 4/4 pass (CPU:0, CUDA:0) | 0 |
+| b942nc | same | 4/4 pass | 0 |
+| b942 | `Registration/*` | 18/18 pass | 0 |
+| b942nc | `Registration/*` | 18/18 pass | 0 |
+| b942 | `PointCloud/*` | 98/98 pass | 0 |
+| b942nc | `PointCloud/*` | 98/98 pass | 0 |
+| b942 python | `cd python/test/ml_ops && python -m pytest -q -p no:randomly -p no:cacheprovider test_voxelize.py` (PYTHONPATH = b942/lib/python_package, open3d 0.20.0+a3cd7fed7 tree with this round's edits, `o3d.core.cuda.is_available()` True) | 2688 passed | 0 |
+
+b942nc was rebuilt after the control below and rerun: `Linalg/*` 24/24 rc 0, `Registration/*` 18/18 rc 0, `*EstimateColorGradients*` 2/2 rc 0.
+
+Control (b942nc, throwaway: SVD3x3.h from a3cd7fed7~1 and LUCUDA.cpp from upstream main, `tests` rebuilt, files restored afterwards and the tree rebuilt):
+- `*EstimateColorGradients*:Linalg/*KernelOps*`: 0 pass, 4 fail (KernelOps/0, KernelOps/1, EstimateColorGradients/0, EstimateColorGradients/1), rc 1. Each EstimateColorGradients fails 3 asserts (hybrid, KNN, radius), only in the Float64 iteration.
+- `Linalg/*`: 20 pass, 4 fail (KernelOps/0, /1, LU/1, LUIpiv/1 with `MemoryManagerCUDA.cpp:75: src_ptr is not a CUDA pointer`), rc 1. So the original upstream LUCUDA.cpp also fails on Linux with the cache off, not only on Windows.
+- `Registration/*`: 18/18 pass with the old SVD3x3.h on this host and build (the ICPColored/1 order dependence was seen only on the Windows ROCm 10.2 build).
+
+### Part 2: upstream fix branches (AMD-Ecosystem/Open3D, each from isl-org/Open3D main d40a92d1f, 2026-12-13)
+| branch | tip | content |
+|---|---|---|
+| fix-lu-status-buffer | fec963340 | one commit, LUCUDA.cpp identical to moat-fix-7509's |
+| fix-voxelize-null-arithmetic | 97ffa5d45 | 77455d577 (the ba834de79 change) + 97ffa5d45 `lint` (same one-line wrap; pushed before check_style was run, so not one commit; no force push) |
+| fix-svd3x3-double | b3de90886 | one commit: a3cd7fed7's SVD3x3.h change + c286533c1's two tests |
+
+Each fixed file is byte-identical between the branch and moat-fix-7509 except SVD3x3.h, which differs only by the port's three HIP guard lines. Upstream `python util/check_style.py`: all three branches pass (rc 0).
+
+Bug still present on upstream main d40a92d1f: LUCUDA.cpp frees dinfo before `OPEN3D_CUSOLVER_CHECK_WITH_DINFO` (lines 36-42); SVD3x3.h has `union un { scalar_t f; unsigned int ui; }` and the float constants in the double function; Voxelize.cuh forms `out_batch_splits + 1` (844, 852) and `out_voxel_row_splits + 1` (912, 919) in the size pass.
+
+Duplicate search (read-only `gh search issues --repo isl-org/Open3D --include-prs`, queries LUCUDA, dinfo, getrf, "LU decomposition CUDA", svd3x3, solve_svd3x3, "color_gradients NaN", EstimateColorGradients, Voxelize, "voxelize nullptr", "SVD3x3 double"): no existing issue or PR reports or fixes any of the three. Closest hits: open PR 7348 (non-default CUDA streams) touches LUCUDA.cpp only to set the cusolver stream, not the free order, so a merge conflict is possible but no overlap; open issue 3900 "Voxelize returns voxels outside of min/max bounds" (2021, Open3D 0.13, links Open3D-ML issue 349: PointPillars intermittently gets out-of-range pillar coordinates from GPU voxelize) has the same symptom as the voxelize bug (a point outside the range ends up in a voxel), but nothing shows it is this cause on CUDA; do not claim it as fixed.
+
+CPU path of svd3x3 from fix-svd3x3-double (agent_space/cfg-cpu.sh: `-DBUILD_CUDA_MODULE=OFF`, unit tests, no Python, GCC 13.3, Release; the default shared build fails to link bin/tests with the known BoringSSL `undefined reference to SSL_*` errors, so `-DBUILD_SHARED_LIBS=OFF`):
+- `*EstimateColorGradients*:Linalg/*KernelOps*`: 2/2 pass, rc 0; `Linalg/*:PointCloud/*:Registration/*`: 69/69 (12 + 48 + 9), rc 0.
+- With upstream main's SVD3x3.h (throwaway, restored and rebuilt): KernelOps/0 and EstimateColorGradients/0 fail (Float64 iteration only), rc 1.
+
+CUDA compile (job-local CUDA 12.8.1 from `cuda_12.8.1_570.124.06_linux.run`, md5 e281945bf4ea42788db29457ebc1e6ae, `sh <runfile> --extract=<job>/cu/cuda-x --tmpdir=<job>/cu/tmp`, components merged into `<job>/cu/cuda` with `tar ... --keep-directory-symlink` as in the a3cd7fed7 compile section; nvcc V12.8.93; CUDA torch 2.11.0+cu128 installed with `$FLEET_VENV/bin/pip install --target <job>/cu/pylib` and put first on PYTHONPATH, because the fleet guard refuses a second venv; agent_space/cuda-build.sh: `-DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_ARCHITECTURES=80`, static, unit tests, Python module, PyTorch ops, `--target tests open3d_torch_ops`): all three branches configure with "CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0" and "Building PyTorch ops with CUDA", build [897/897] rc=0, 0 FAILED, each compiling LUCUDA.cpp.o, PointCloudCUDA.cu.o, VoxelizeOpKernel.cu.o, tests Linalg.cpp.o and t/geometry/PointCloud.cpp.o; no warning names LUCUDA, Voxelize, SVD3x3, Linalg.cpp or PointCloud.cpp. The voxelize branch was compiled before its lint commit (whitespace only). Nothing ran on an NVIDIA GPU.
+
+What could not run on a GPU from the upstream branches: everything. Upstream main has no HIP build, and this host has no NVIDIA GPU, so the branches got a CPU run (svd3x3 only; LUCUDA and Voxelize.cuh are CUDA-only code) and an nvcc compile. The GPU evidence for each fix is from moat-fix-7509, which carries the same file content: LU and svd3x3 on gfx942 (this round), voxelize on gfx942 (test_voxelize 2688 pass, but gfx942 never failed without the fix) and on gfx1151 Windows clang-cl (the 2026-12-17 Windows porter round: ml_ops 988 failures before, 0 after).
+
+### Not verified / owed
+- No NVIDIA GPU run of any of the three fixes (compile only). The moat-fix-7509 head itself was not compiled with nvcc; its changed files compiled with identical content on the three branches, and every other file is unchanged since the a3cd7fed7 nvcc PASS.
+- Windows gfx1151 was not rerun with the Blob LUCUDA.cpp; the cache-off Linux build stands in for the Windows default here. linux-gfx90a, linux-gfx1100 and windows-gfx1151 need revalidation at a187de7f3 (the round is `mixed`, no carry-forward); the round goes to the reviewer first.
+- Whole `bin/tests` and the rest of ml_ops were not run this round (only the filters above).
+- The voxelize UB being folded was seen only with clang-cl on Windows; it was not reproduced on Linux (the reviewer could not either).
+- Upstream `util/check_style.py` (clang-format 18.1.8) fails 9 files on moat-fix-7509 that come from earlier, already published port commits (73a209622, 37abe52c0 and others): core/hip/CUDAToHIP.h, core/hip/hip_compat/{cuda.h, cuda_runtime.h, cuda_runtime_api.h, cub/cub.cuh, c10/cuda/CUDAStream.h, ATen/cuda/CUDAContext.h}, core/nns/kernel/PtxUtils.cuh, t/pipelines/kernel/RegistrationImpl.h. Upstream's style CI will flag PR 7509 for them. Not touched here (outside this round's scope); for jeff: a `lint` commit in the next fix round, or leave.
+- "Allow edits from maintainers" in the upstream PR template cannot be ticked for a PR from an organization-owned fork (GitHub offers it only for user-owned forks).
+
+### PR drafts for jeff (nothing posted; each head is the branch above, base isl-org/Open3D main)
+
+PR 1, head AMD-Ecosystem:fix-lu-status-buffer
+
+Title: `Keep the getrf status buffer alive through its check in LUCUDA`
+
+~~~~
+## Type
+
+-   [x] Bug fix (non-breaking change which fixes an issue)
+
+## Motivation and Context
+
+LUCUDA() frees the device status word dinfo and then passes it to OPEN3D_CUSOLVER_CHECK_WITH_DINFO, which copies it to the host on every call, so every LU on a CUDA device reads freed memory. With the cached memory manager the block stays mapped and nothing shows. With ENABLE_CACHED_CUDA_MANAGER=OFF (the Windows default) MemoryManagerCUDA::Memcpy rejects the freed pointer and Linalg LU/1 and LUIpiv/1 fail with "src_ptr is not a CUDA pointer".
+
+## Checklist:
+
+-   [x] I have run `python util/check_style.py --apply` to apply Open3D **code style** to my code.
+-   [ ] This PR changes Open3D behavior or adds new functionality.
+-   [x] I will follow up and update the code if CI fails.
+-   [ ] For fork PRs, I have selected **Allow edits from maintainers**.
+
+## Description
+
+dinfo and the workspace are now Blobs, as in the Solve, Inverse, SVD and LeastSquares wrappers, so they stay allocated through the check and are released when it throws. Only moving the free below the check would leak dinfo whenever getrf reports a singular matrix, which the LU tests do on purpose, and the cached memory manager then aborts the test process at exit.
+
+Test plan. Compiled with CUDA 12.8 (no NVIDIA GPU available, so not run on CUDA):
+
+```
+cmake -S . -B build -G Ninja -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_ARCHITECTURES=80 -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWITH_STUBGEN=OFF -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build build --target tests open3d_torch_ops
+```
+
+Run on an AMD MI300X (ROCm 10.2) in a HIP build of Open3D with the same LUCUDA.cpp, once with the default configuration and once with -DENABLE_CACHED_CUDA_MANAGER=OFF:
+
+```
+build/bin/tests --gtest_filter='Linalg/*'; echo $?
+```
+
+24 of 24 pass and the process exits 0 in both builds. Before the change the uncached build fails LU/1 and LUIpiv/1.
+
+This change was written with the help of Claude, an AI coding assistant.
+
+~~~~
+
+PR 2, head AMD-Ecosystem:fix-voxelize-null-arithmetic
+
+Title: `Avoid null pointer arithmetic in the CUDA voxelize temp size pass`
+
+~~~~
+## Type
+
+-   [x] Bug fix (non-breaking change which fixes an issue)
+
+## Motivation and Context
+
+VoxelizeCUDA() runs twice: first with temp == nullptr to compute the temporary memory size, then for real. In the size pass the output buffers are not allocated yet, but the InclusiveSum size queries still compute out_batch_splits + 1 and out_voxel_row_splits + 1 from null pointers. That is undefined behavior, and a compiler may conclude from it that the pointers are non-null, which only holds in the real pass, and run code under the !get_temp_size guards during the size pass. A HIP build compiled with clang-cl on Windows did that: the size pass issued copies on placeholder pointers, the pending error made the next radix sort return without sorting, and voxels got wrong point indices whenever a point lay outside the range (988 GPU failures in test_voxelize.py).
+
+## Checklist:
+
+-   [x] I have run `python util/check_style.py --apply` to apply Open3D **code style** to my code.
+-   [ ] This PR changes Open3D behavior or adds new functionality.
+-   [x] I will follow up and update the code if CI fails.
+-   [ ] For fork PRs, I have selected **Allow edits from maintainers**.
+
+## Description
+
+The size queries now get a null output pointer, and the offset pointer is only formed once the buffers exist. The size queries never write to the output, so results with a compiler that did not exploit the undefined behavior are unchanged.
+
+Test plan. Compiled with CUDA 12.8 (no NVIDIA GPU available, so not run on CUDA):
+
+```
+cmake -S . -B build -G Ninja -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_ARCHITECTURES=80 -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWITH_STUBGEN=OFF -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build build --target tests open3d_torch_ops
+```
+
+Run on an AMD MI300X (Linux, ROCm 10.2) in a HIP build of Open3D with the PyTorch ops and the same Voxelize.cuh:
+
+```
+cd python/test/ml_ops && python -m pytest -p no:randomly test_voxelize.py
+```
+
+2688 passed. On a Radeon 8060S (Windows, clang-cl, ROCm 10.2) the whole ml_ops directory passes with the change (7358 passed, 114 skipped); before it test_voxelize.py had 988 GPU failures.
+
+This change was written with the help of Claude, an AI coding assistant.
+
+~~~~
+
+PR 3, head AMD-Ecosystem:fix-svd3x3-double
+
+Title: `Use 64-bit masks in the double precision svd3x3`
+
+~~~~
+## Type
+
+-   [x] Bug fix (non-breaking change which fixes an issue)
+
+## Motivation and Context
+
+svd3x3<double> reuses the branch-free selects of the float version, but the mask member of un<scalar_t> was a 32-bit unsigned int for both types. For double every select touched only the low half of the value, the 1.0, sin(pi/8) and cos(pi/8) constants were float bit patterns, and the upper half of Sch was read before it was written. A zero-extended 32-bit mask clears the sign and exponent of a double, so solve_svd3x3<double> returns NaN or wrong values on CPU and CUDA builds, for example for any matrix with a zero off-diagonal entry. EstimateColorGradients on a Float64 point cloud therefore produces wrong or NaN color gradients, which also feeds colored ICP.
+
+## Checklist:
+
+-   [x] I have run `python util/check_style.py --apply` to apply Open3D **code style** to my code.
+-   [ ] This PR changes Open3D behavior or adds new functionality.
+    -   [x] I have added or updated C++ and / or Python **unit tests** OR included **test results** (e.g. screenshots or numbers) here.
+-   [x] I will follow up and update the code if CI fails.
+-   [ ] For fork PRs, I have selected **Allow edits from maintainers**.
+
+## Description
+
+The mask member is now 64 bits wide for double, the masks are all-ones 64-bit values, and the double function uses the double bit patterns of the three constants. svd3x3<float> is unchanged. KernelOps now also solves a double 3x3 system with a zero off-diagonal, and a new EstimateColorGradients test checks Float32 and Float64 on every device against an exact linear color ramp.
+
+Test plan. CPU build on Linux, GCC 13:
+
+```
+cmake -S . -B build -G Ninja -DBUILD_CUDA_MODULE=OFF -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON -DBUILD_PYTHON_MODULE=OFF -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DDEVELOPER_BUILD=ON -DBUILD_SHARED_LIBS=OFF
+cmake --build build --target tests
+build/bin/tests --gtest_filter='*EstimateColorGradients*:Linalg/*KernelOps*'
+build/bin/tests --gtest_filter='Linalg/*:PointCloud/*:Registration/*'
+```
+
+2 of 2 pass, then 69 of 69. With the old SVD3x3.h both new checks fail, EstimateColorGradients only for Float64.
+
+Compiled with CUDA 12.8 (no NVIDIA GPU available, so not run on CUDA):
+
+```
+cmake -S . -B build -G Ninja -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_ARCHITECTURES=80 -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWITH_STUBGEN=OFF -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF
+cmake --build build --target tests open3d_torch_ops
+```
+
+Run on an AMD MI300X (ROCm 10.2) in a HIP build of Open3D with the same SVD3x3.h and tests:
+
+```
+build/bin/tests --gtest_filter='*EstimateColorGradients*:Linalg/*KernelOps*'
+```
+
+4 of 4 pass on CPU:0 and CUDA:0; with the old SVD3x3.h all four fail.
+
+This change was written with the help of Claude, an AI coding assistant.
+
+~~~~
+
+Draft notes for jeff: the bodies follow upstream's pull_request_template.md, trimmed of its comments and of the documentation sub-item. Each body is shown inside a ~~~~ fence; the text between the fences is the body. They contain no issue or PR references; issue 3900 is deliberately not linked (see the duplicate search).
