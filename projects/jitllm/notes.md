@@ -3601,11 +3601,11 @@ Nothing was pushed to the fork and nothing was validated. Scripts `tc/r12-*.sh`,
 1. **`docs/architecture/kv-cache-support.md:50-54` (90728d53): the split rows do not match round 11's MI300X evidence.**
    - **Granite 4.0 F16 is dropped.** Row 3 gives "F16, Q8_0 (Granite 4.0, Mistral: Q8_0)" and lists "Granite 4.0 1B Q8_0" only. Round 11 ran `GpuFp16KvGranite4F16AccelTest` on this host: `[kv-precision] gpu granite-4.0-1b-F16.gguf SINGLE_TOKEN ... minCosine=0.9999997447, maxRelativeL2=7.740e-4`, Tests run 2, skipped 1 (the Metal-only batched case) (rescope11 `logs/after/GpuFp16KvGranite4F16AccelTest.log`). It is one of the 26 rows the old row summarized. The split rows hold 25 (12 + 2 + 11). The porter's reason ("no published fixture") holds on the MI355X and W7800 hosts, not here. The row's own class glob still names the Granite4F16 class.
    - **Llama-3.2-3B is missing.** Row 1 claims "Llama | F16, Q8_0 | ... supported" inside cos >= 0.9999955 / rel L2 <= 0.0031. But `GpuFp16KvLlama3BAccelTest` on this MI300X at de04cd4a ("Two checks on MI300X at de04cd4a", section 1) misses the bound: Q8_0 single-token 0.0434, batched 0.0246; Q4_0 0.0648 / 0.0284. It passes with packed-integer-dot left out (6.2e-4 / 9.8e-4, 5.4e-4 / 0.0019). The unchanged packed-decode row (line 55) names only "Llama Q4_0" (the 1B). The MI300X evidence for 3B exists, and the row already covers this mechanism.
-   - **Em-dashes.** Each new row adds " — " before its class names (five), where de04cd4a's row had none. They are upstream's house style in this file. Jeff's rule (no em-dash anywhere) and AGENTS.md (ASCII in new upstream prose) still apply.
+   - **Em-dashes.** Each new row adds a spaced em-dash (U+2014) before its class names (five), where de04cd4a's row had none. They are upstream's house style in this file. Jeff's rule (no em-dash anywhere) and AGENTS.md (ASCII in new upstream prose) still apply.
    - Fix (docs-only commit, `[ROCm]`):
      - Row 3: weights "F16, Q8_0 (Mistral: Q8_0)", evidence "Granite 4.0 1B F16/Q8_0".
      - Line 55: add Llama-3.2-3B Q8_0 and Q4_0, single-token / batched 0.043 / 0.025 and 0.065 / 0.028, and without packed-integer-dot 6.2e-4 / 9.8e-4 and 5.4e-4 / 0.0019.
-     - Replace " — " with "; " in the new rows.
+     - Replace each spaced em-dash in the new rows with "; ".
    - Every other figure and mode label in the five rows is right (child check against the `check` / `checkBatchedOnMetal` calls and the `[kv-precision]` lines). The 8B rows are 0.00106 and 0.00235, Gemma 4 Q4_0 5.13e-4 / 0.00829, Qwen1.5-MoE 0.0404, and the 0.0031 maximum is Qwen2.5 0.5B F16 (0.0030976). Batched is "not compared on HIP" where the class compares it on Metal only, as round 11's finding asked.
 
 2. **`README.md:200-202`, `TornadoDevices.java:179-181` and the `HIP_RDNA3` javadoc (`TornadoDevices.java:289-291`) (2186ac05): gfx1103 also reports HIP 11.0 and gets the defaults, but is not named.**
@@ -3652,7 +3652,7 @@ Nothing was pushed to the fork and nothing was validated. Scripts `tc/r12-*.sh`,
 - `prose.py` on the three messages: clean.
 - `audit-commits`: OK.
 - Titles are 62, 51 and 52 characters, all `[ROCm]`; the messages are ASCII with no trailers. `git status --porcelain` is clean.
-- The README's added lines are ASCII. The added javadoc items keep upstream's `<li><b>...</b> —` list form, whose em-dashes were already there at de04cd4a.
+- The README's added lines are ASCII. The added javadoc items keep upstream's `<li><b>...</b>` list form with an em-dash (U+2014) after the bold term, which were already there at de04cd4a.
 
 ### Records corrected in place
 
