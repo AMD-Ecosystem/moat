@@ -1,5 +1,90 @@
 # colabfold-cuda notes
 
+## START HERE: handoff state as of 2026-12-17 23:10 UTC
+
+Written by jeff's primary session for a colleague taking this port over. Everything below this section is
+chronological evidence; read this first, then `plan.md`, then the sections it names. `python3 utils/moatlib.py
+show colabfold-cuda` is the live state and wins over this text if they disagree.
+
+### Ruling 2026-12-17 (jeff): a colleague takes the port over and may rule
+
+jeff's words: "My colleague wants to take over this work." and "I assume he will use his own hardware. I allow
+him to rule on deferrals and waivers." So for this project the colleague's rulings on deferrals and gate
+waivers count as a person's decision; record them with `--by <his GitHub login>`. Still jeff's (or the
+colleague's own, never an agent's): anything visible upstream, licence clearances, a not-portable verdict.
+Access checked 2026-12-17: the `moat-devs` team has the write role on `AMD-Ecosystem/moat`,
+`AMD-Ecosystem/colabfold-cuda` and `AMD-Ecosystem/colabfold-cpp`, and no branch rule blocks `port/*` or
+`moat-port`. Nothing but convention protects the moat `main` branch: do not push it from a port session.
+
+### Where things are
+
+- Upstream https://github.com/sokrypton/colabfold-cuda (base `1ca029db`), submodule
+  https://github.com/sokrypton/colabfold-cpp (base `15a2135e`). Neither upstream has been contacted.
+- Port: https://github.com/AMD-Ecosystem/colabfold-cuda branch `moat-port` at `dceaeb5`; submodule
+  https://github.com/AMD-Ecosystem/colabfold-cpp branch `moat-port` at `2ef67e2`. Diff:
+  https://github.com/AMD-Ecosystem/colabfold-cuda/compare/main...moat-port
+- Stage `review-passed`, `reviewed_sha` = `head_sha` = `dceaeb5`. The work lock is free. No upstream PR.
+- Scope of round one: `cf-af2` and `cf-af3` inference. Done: the HIP port, FP8 through hipBLASLt (gfx942,
+  gfx950, gfx12), `--profile` through rocprofiler-sdk, and a first matrix-core (MFMA on gfx90a/gfx942/gfx950,
+  WMMA on gfx11 and gfx12) form of the fragment layer in `af3/src/mfma.cuh`.
+- Validation: all five Linux platforms (gfx90a, gfx942, gfx950, gfx1100, gfx1201) passed at `195aefeb`. Two
+  later commits (`4af8e04` gfx11 WMMA, `dceaeb5` gfx12 WMMA; `db99408` re-records one W7800 baseline case)
+  moved the head, so every platform reads `revalidate`. The reviews found device code for the untouched gfx
+  targets byte-identical across both, which is the basis for a `carry-forward ... binary-equiv
+  --host-checked` on a platform that is not rerun; gfx1100 and gfx1201 passed their gates in the porter and
+  reviewer runs but have no validator record at the head.
+- The `windows` gate is waived (upstream has no Windows build).
+
+### What is left, in order
+
+1. Validate at `dceaeb5`: run the validator on the hardware you have; for platforms you cannot run, either
+   carry forward (see above) or ask jeff for a fleet run.
+2. CUDA no-regression compile at `dceaeb5` with real nvcc (files nvcc compiles changed since the last clean
+   compiles: CUDA 13 sm_75..sm_100 at `00370c8`, nvcc 12.8 sm_70..sm_100 at `85a9706`). No GPU needed.
+3. ef2 (`cf-ef2`, ESMFold2): ruled the next model after round one (deferral `colabfold-cuda-ef2`).
+4. Before any PR: the squash list (search "Squash list"), a merge of current upstream (it moves about 200
+   commits a week), then two coordinated PRs, colabfold-cpp first (search "colabfold-cpp ruling").
+5. Two findings about upstream's own gates that an upstream note could carry (jeff has not approved any text):
+   the af2 templated oracle misses are an artifact of the JAX CPU-JIT oracle build ("af2 templated oracle
+   misses"), and upstream's FP8 bound fails on upstream's own Blackwell build ("NVIDIA reference run ...
+   Blackwell").
+6. Open decision under the speed-tuning deferral: the gfx120x twin rocBLAS handle works around a hipBLASLt
+   1.4.1 defect that ROCm 10.2 fixed; keep it, gate it on the version, or drop it ("ROCm defects found on the
+   10.1.0 wheels").
+
+`python3 utils/deferred.py list --project colabfold-cuda` lists the eleven deferred items (eight models,
+speed tuning, the ROCm defects). One is filed upstream: https://github.com/ROCm/rocm-systems/issues/18731.
+
+### Rulings that bind every run (search the heading for the full text)
+
+- Model weights ("Model weights ruling", "Weights and licences", "OpenDDE-v2 and RoseTTAFold3 weights"):
+  treat AMD as commercial. Never download, cache or load AlphaFold 3 weights, never pass
+  `--accept-model-terms=alphafold3`, always give an explicit non-af3 `--model=`. Use only: AF2 (CC BY 4.0),
+  boltz2 (MIT), intellifold2 (Apache-2.0), opendde v1 (Apache-2.0). Skip af3, protenix2, opendde_v2,
+  rosettafold3, helico, openbind0, mol1.
+- The bar is upstream's `gate.py` gates plus `--exact`. Nine af3-only gate inputs run with Boltz-2 instead
+  ("Boltz-2 stand-in"), as notes-only commands.
+- Per-card af2 baseline files: a case that misses the A100 file while agreeing with the card's own `--exact`
+  goes in that card's file ("per-card", and the two baseline rulings near the end).
+- FP8 stays on by default on gfx942; the `data-test59` block-0 miss is upstream's gate, not a port failure.
+- Speed: no threshold was ever set. Round one ends at the first MFMA/WMMA form on every target; the rest is
+  deferred tuning ("where the speed work of round one ends").
+- Before drafting any ROCm bug report: search existing issues and PRs, and rerun on the newest ROCm release,
+  release candidate and nightly.
+
+### Practical notes
+
+- Build is the README's command: `bash build.sh af2 af3` with hipcc from the TheRock ROCm wheels (10.1.0
+  was used throughout). Each validation section has "Build" and "Weights" subsections with exact commands.
+- Performance before and after the matrix-core work is in "Porter speed round P4" (MI300X, MI250), "Porter
+  speed round, wave32 WMMA" (W7800) and the last porter section (RX 9070 XT). NVIDIA numbers from unmodified
+  upstream are in the two "NVIDIA reference run" sections (H100, RTX PRO 4000 Blackwell).
+- An AI agent working on this project may trip biology safety filters on some models; the runs here used
+  Claude Fable. If a job is refused, stop and report it; do not route around it.
+- The longer investigation write-ups (hipBLASLt solution order on gfx1201, the af2 oracle, the per-card
+  baselines, newer-ROCm reruns) are in jeff's private plan files; their conclusions and commands are in the
+  sections named above. Ask jeff if the full text is needed.
+
 ## Intake screen (2026-12-16, windows-gfx1151 host, no GPU work)
 
 Upstream: https://github.com/sokrypton/colabfold-cuda, screened at
