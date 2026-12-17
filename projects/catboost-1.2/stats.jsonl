@@ -107,3 +107,14 @@
 {"kind":"phase","ts":"2026-12-17T16:02:10Z","phase":"compile","seconds":316.8,"exit":0,"cmd":"bash agent_space/build_cmp.sh cda1f138f6053d9cad69474a76ca8f8d2806bb27"}
 {"kind":"phase","ts":"2026-12-17T16:06:27Z","phase":"compile","seconds":256.587,"exit":0,"cmd":"bash agent_space/build_cmp.sh 290fe125f34e9bfac3c9e964fabf7e37b6229ef0"}
 {"kind":"session","ts":"2026-12-17T16:09:54Z","epoch":1797523794.57316,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-17T16:25:12Z","epoch":1797524712.598246,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-17T16:39:51Z","phase":"compile","seconds":878.513,"exit":0,"cmd":"cmd //c start /belownormal /wait /b cmd /c D:\\Develop\\winbuild\\cb\\p\\v\\b_g3.bat"}
+{"kind":"phase","ts":"2026-12-17T16:42:14Z","phase":"test","seconds":14.312,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh train_lib catboost/cuda/train_lib/ut catboost-cuda-train_lib-ut.exe"}
+{"kind":"phase","ts":"2026-12-17T16:43:12Z","phase":"test","seconds":58.276,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh gpu_data catboost/cuda/gpu_data/ut catboost-cuda-gpu_data-ut.exe"}
+{"kind":"phase","ts":"2026-12-17T16:43:58Z","phase":"compile","seconds":9.472,"exit":0,"cmd":"cmd //c start /belownormal /wait /b cmd /c D:\\Develop\\winbuild\\cb\\p\\v\\b_g3.bat"}
+{"kind":"phase","ts":"2026-12-17T16:44:12Z","phase":"test","seconds":9.077,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh train_lib catboost/cuda/train_lib/ut catboost-cuda-train_lib-ut.exe"}
+{"kind":"phase","ts":"2026-12-17T16:45:11Z","phase":"test","seconds":58.053,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh gpu_data catboost/cuda/gpu_data/ut catboost-cuda-gpu_data-ut.exe"}
+{"kind":"phase","ts":"2026-12-17T16:59:45Z","phase":"test","seconds":873.758,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh cuda_util catboost/cuda/cuda_util/ut catboost-cuda-cuda_util-ut.exe"}
+{"kind":"phase","ts":"2026-12-17T17:02:19Z","phase":"test","seconds":153.971,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh ctrs catboost/cuda/ctrs/ut catboost-cuda-ctrs-ut.exe -TCtrTest::TestSimpleCatTargetCtrBenchmark"}
+{"kind":"phase","ts":"2026-12-17T17:02:47Z","phase":"test","seconds":27.253,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh targets catboost/cuda/targets/ut catboost-cuda-targets-ut.exe -TAucTest::TestAuc"}
+{"kind":"phase","ts":"2026-12-17T17:09:06Z","phase":"test","seconds":378.495,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runv.sh cuda_lib catboost/cuda/cuda_lib/ut catboost-cuda-cuda_lib-ut.exe -TPerformanceTests -TCudaManagerTest::TestKernelDDOS -TStripeReduceTest::BenchmarkReducePerformance"}

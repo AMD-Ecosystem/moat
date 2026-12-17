@@ -1148,3 +1148,23 @@ Results:
 - `utils/codeobj_diff.py` on `catboost`, `lib_catboost.so`, `lib_hnsw.so` and the seven `-ut` binaries: all 10 `identical (exported symbols + device ISA identical)`.
 
 Recorded: `carry-forward --host-checked catboost-1.2 linux-gfx1201 290fe125 binary-equiv` (accepted at the first attempt; the fork clone was placed at `projects/catboost-1.2/src` for the call and moved out after). The validator role was not run.
+
+## Validation 2026-12-17 (validator, windows-gfx1151, AMD Radeon 8060S, ROCm 10.2.0 pip SDK): in progress at 290fe125
+
+Head `290fe125` (review-passed; linux-gfx942 and linux-gfx1201 completed there). This section is appended as suites finish.
+
+### Diagnostic reservation hook (scratch only, never committed)
+Per jeff's ruling of 2026-12-17 (no exception to the 20 GB working-set rule) the unit-test binaries ran through a scratch hook in a `git worktree` of the fork (`D:/Develop/winbuild/cb/diagsrc`, detached at `290fe125`, the fork `src` tree stays clean): `StartCudaManager(loggingLevel)` in `catboost/cuda/cuda_lib/cuda_manager.cpp` and `CreateDeviceRequestConfig` in `catboost/cuda/cuda_lib/devices_provider.cpp` read `CB_DIAG_GPU_RAM_PART` and override `GpuMemoryPartByWorker`; every run used `CB_DIAG_GPU_RAM_PART=0.1`. This is the only difference from the fork source and it is diagnostic-only. (Patch: `D:/Develop/winbuild/cb/p/diag_hook_290fe125.patch`. The first hook, in `cuda_manager.cpp` only, did not cover `TrainModelTests`, which goes through `CreateDeviceRequestConfig`: that first `train_lib-ut` process reached a 25.5 GB working set and the guard killed it; the second hook line fixed it and everything below ran after that.) gfx1151-only tree `D:/Develop/winbuild/cb/g3`, configured as `ci/build_rocm_release.py configure` does (conan provider, clang-cl, CMake 4.5.1) with `CMAKE_HIP_ARCHITECTURES=gfx1151`, 4320 steps, ninja `-j12` below normal priority. A working-set guard killed any catboost or python process above 20 GB; peak seen in these runs 3.87 GB.
+
+### Results so far (one GPU process at a time, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`)
+| Suite | Result | Wall |
+|---|---|---|
+| train_lib-ut | ok: 1 | 9 s |
+| gpu_data-ut | ok: 20 | 57 s |
+| cuda_util-ut | ok: 48 | 873 s |
+| ctrs-ut (`TCtrTest::TestSimpleCatTargetCtrBenchmark` deselected: `tries = 20` over 10M objects, a benchmark) | ok: 3 | 154 s |
+| targets-ut (`TAucTest::TestAuc` deselected: 10M-document step reached a 31 GB working set at default reservation in the earlier run; to be tried alone under the guard) | ok: 10 | 27 s |
+| cuda_lib-ut (deselected: `TPerformanceTests::*`, `TCudaManagerTest::TestKernelDDOS`, `TStripeReduceTest::BenchmarkReducePerformance`: launch/latency/bandwidth loops) | ok: 51 (of 68) | 378 s |
+
+### Interrupted run, 2026-12-17 (not a pass, not a port failure)
+`methods-ut` was running as one process, inside `TPairwiseHistogramTest` (639 `Scores OK` lines in its log), alongside a 22-target wheel build, when the laptop entered Modern Standby (System log event 506 at 10:03:24 with no 507 afterwards) and would not wake; jeff powered it off at 12:28:50 and it rebooted at 12:29:43. No bugcheck and no dump. The cause is likely the standby, not proven. All processes were lost; the cp312 wheel build was unfinished. `methods-ut` produced no verdict from that run: the only result in its log is `TAddingLangevinNoiseTest::LangevinTest` failing (0.657182672 vs 0.4308123035, the known failure on every platform) and `TExactLeavesEstimationTest` 15 good. Resumed after jeff disabled standby on AC power, under stricter rules: no build alongside a GPU process, an AC-power and no-standby check before each start, `methods-ut` split into groups with `TPairwiseHistogramTest` alone and last, 10 minute hard timeout and 2 minute no-progress kill per GPU process.
