@@ -2607,3 +2607,15 @@ None of the review's own. On the porter's six questions:
 - Question 4 (logits-norm overrun): stays out of the MI300 PR; offered later as its own small shared-code PR (deferral `jitllm-logits-norm-overrun`).
 
 - Question 5 (CUDA-only families, ruled 2026-12-17 by jeffdaily): they stay out of the MI300 PR. A sizing job on MI300X (pn size12) measures the three small families (LFM2 warp kernels, Qwen3.5 split-KV decode, DeepSeek2) granted by capability and estimates the native-library, MIOpen and int8 prepacking work, so Jeff can pick follow-up PRs, one family per PR.
+
+## NVIDIA parity, Llama-3.2-1B Q4_0 CPU-vs-GPU (2026-12-17, RTX PRO 4000 Blackwell, sm_120, driver 590.48.01, CUDA 13.1)
+
+Run from the laptop session over the shared Slurm cluster (no H100 was free). TornadoVM v8.3.0 `make jdk21 BACKEND=cuda`, Temurin 21.0.13.1, unsloth Llama-3.2-1B-Instruct-Q4_0.gguf (sha256 matches the test's pin), upstream worktrees with the port's pom hunk and `Qwen35DequantGemmLifecycleAccelTest.java` removed, upstream's CUDA defaults. `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity`, each commit twice, identical numbers:
+
+| upstream | worst rel L2 (0.055) | min cosine (0.9991) | argmax disagreements | result |
+|---|---|---|---|---|
+| ff26492e | 0.0487892 | 0.99888494 | 1/64 | FAIL (cosine) |
+| 326e423b | 0.0349730 | 0.99939965 | 0/64 | pass |
+| 69bdf068 | 0.0349730 | 0.99939965 | 0/64 | pass |
+
+On MI300X: ff26492e 0.0359756 pass, 326e423b and the head 0.0565781 fail. 326e423b's packed Q4_0 decode rewrite improves CUDA and worsens HIP, so the miss is not upstream test debt on CUDA: it is HIP-specific and ours to find (per the round 11 question 2 plan: a porter looks at the new packed Q4_0 kernel on wave64 before the PR). Caveat: sm_120, not the H100's sm_90. Logs and scripts kept on the laptop.
