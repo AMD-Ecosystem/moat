@@ -3315,3 +3315,87 @@ Decision (a): the MI300 PR also defaults Qwen3.5's tensor-core projections off o
 ## Ruling 2026-12-17 (jeffdaily): open the upstream PR right after round 12
 
 Upstream is moving on HIP itself (beehive-lab/jitllm#363 by kotselidis, open), so the PR goes out as soon as porter round 12 passes review and validation. This supersedes the earlier ruling the same day on Qwen3.5: its tensor-core projections fix moves to the first follow-up PR, and the MI300 PR body says that Qwen3.5 Q4_K_M prefill on MI300X is slower than upstream's default (about 0.67x) while decode is about 3x faster, with the fix to follow. After round 12: review, the mi355 CUDA check and validation on gfx942, gfx950, gfx1100 and gfx1201 run in parallel, then the squash and the PR.
+
+## hipErrorUnknown in Gemma4CpuGpuParity on gfx950 (2026-12-17)
+
+Requested by Jeff Daily (ruling of 2026-12-17, item 3): explain the one `hipEventSynchronize failed: hipErrorUnknown (999)` of `Gemma4CpuGpuParityAccelTest#gemma4E2bQ8_0CpuGpuParity` in "Measurement of upstream's HIP defaults on gfx950 at de04cd4a" before the PR goes out. Investigation only: no lock, no state change, nothing pushed to the fork (a porter round held the lock on linux-gfx1100). Fork `moat-port` de04cd4a, one AMD Instinct MI355X, `HIP_VISIBLE_DEVICES=5` from the dispatcher, `ulimit -c 0`, `timeout` around every GPU run.
+
+**Result: not reproduced. 0 failures in 124 runs with the defaults on (60 with the GPU otherwise idle, 40 beside a second jitllm process on the same GPU, 20 with a cold kernel cache, 4 others) and 0 in 30 with them off. Counting the measurement's 13 runs, the rate with the defaults on is 1 in 137. The error is a sticky device-level error raised outside the API call that reports it. It has now appeared three times, on two GPU architectures, in three different classes, under TornadoVM 8.2.0 and 8.3.0, and twice before the defaults existed. Nothing ties it to jitllm or to the defaults. It should not hold the PR.**
+
+### Toolchain
+
+- Copied with one `cp -a` from the meas11 job on this host: JDK Temurin 21.0.13.1+2, private Maven repository and `MAVEN_USER_HOME`, the TornadoVM v8.3.0 `8f699416` HIP SDK, the jitllm tree at de04cd4a, the scripts, and three fixtures (gemma-4-E2B-it BF16 and Q8_0, the two models the class loads; Llama-3.2-1B-Instruct Q8_0 for the load). ROCm `rocm[libraries,devel]==10.2.0` plus `rocm-sdk-device-gfx950==10.2.0` installed into this job's `$FLEET_VENV`, as the measurement did (`hipconfig --version` 7.17.26434).
+- Repointed: `setvars.sh` (JAVA_HOME, TORNADOVM_HOME), `tornado-argfile`, the `bin/bin` and `bin/sdk` symlinks, the RUNPATH of `lib/libtornado-ck.so` (`patchelf --set-rpath`). The copied HIP code cache was emptied, the jitllm tree rebuilt (`./mvnw -B -Dtornadovm.sdk clean install -DskipTests`; `git status --porcelain` clean). Then `grep -rla` over the runtime tree found no reference to another job except `__FILE__` strings of the composable_kernel sources inside `libtornado-ck.so` (assert text, not loaded paths). `echo $JAVA_HOME`, `which java`, `tornado --devices` (0:0 HIP AMD Instinct MI355X) all named this job.
+- Defaults on, as the measurement set them: `JAVA_TOOL_OPTIONS="-Djitllm.hip.capabilities=tensor-core-mma,packed-integer-dot,warp-shuffle,subgroup-shuffle-32,packed-half2-math,single-pass-rms,shuffle-reduced-fp16-gemv -Djitllm.hip.fp16KeyValue=true -Djitllm.cudaGraphs=true"`. Defaults off: no property.
+- Every run is the whole class, as in the measurement (the failing case is the second of its two tests: BF16 runs first in the same JVM, then Q8_0): `./mvnw -B -o verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=Gemma4CpuGpuParityAccelTest` under `timeout 900`. The scripts are in the job's `work/scripts/inv/` (`loop.sh` records the start time, load average before and after, GPU activity and VRAM, and the host's java processes for each run; `load.sh` runs the bench back to back). Logs are in `work/logs/`.
+
+### The earlier occurrences
+
+Both were on **MI300X (linux-gfx942), `HIP_VISIBLE_DEVICES=0`**, under TornadoVM 8.2.0, with six to eight GPU processes of the same job sharing that GPU and host load 300-900. Both predate round 11's rescope onto upstream's HIP backend and its defaults:
+
+- Porter round 2 (2026-12-02, section 1b): the F16 case of a W2 `LlamaBatchedPrefillParityAccelTest` run under `-ffp-contract=off`, with six other GPU processes running; the rerun was 9/9.
+- Porter round 3 (2026-12-04, Class B at 7db2f2ea): `GpuFp16KvQwen2F16AccelTest`, among 8 parallel drivers; it passed alone.
+
+So the measurement's "Not seen on MI300X" is true only of this class: the same error was seen twice on MI300X, in other classes.
+
+### 1. Rate
+
+| series | defaults | condition | runs | failures | load average at run start |
+|---|---|---|---|---|---|
+| measurement (2026-12-16/17) | on | first run, then 12 reruns | 13 | 1 | not recorded |
+| idle | on | GPU otherwise idle, warm cache | 60 | 0 | 24-101 |
+| load | on | `jitllm bench` (Llama-3.2-1B Q8_0, pp512/tg128 x5) back to back on the same GPU, 258 bench runs, every one exit 0, no HIP error | 40 | 0 | 59-269 |
+| cold | on | kernel cache emptied before each run, `AMD_LOG_LEVEL=1` (passing logs not kept) | 20 | 0 | 61-200 |
+| other | on | smoke run (cold cache), one cold probe, one `AMD_LOG_LEVEL=1`, one under `rocprofv3` | 4 | 0 | - |
+| off | off | GPU otherwise idle | 30 | 0 | 27-77 |
+
+The GPU showed 283-287 MB in use and 0% activity at the start of every idle run, so nothing outside this job ran on it. Most of the load average is the test's own multithreaded CPU reference: one run alone takes the host from about 3 to about 54.
+
+The cold series tests something the measurement's own records show. That job's kernel cache holds entries written during the failing run: `TransformerComputeKernelsLayered_reductionOneBlockWithLayerSingleGroup` at 06:17:59, during the BF16 test, and two `Gemma4Kernels_rmsNormFused` at 06:18:20, while the Q8_0 plan was being built. The run lasted 06:17:48-06:18:22 and the error was raised 9.2 s into the Q8_0 test. So the failure came on the first run of the class in that configuration, with hipRTC compiling and `hipModuleLoadDataEx` loading during the upload, and all 12 passing reruns had a warm cache. Twenty fully cold runs passed, so a cold cache does not reproduce it either.
+
+At 06:18Z on 2026-12-17 the only other GPU job on this host was a pytorch job pinned to GPU 0 (05:43-07:54). The measurement's GPU 7 ran only that job's work, so concurrency on the GPU is not required.
+
+With 1 in 137 runs with the defaults on and 0 in 31 with them off (30 here, plus the measurement's one "before" run), the numbers cannot show whether the defaults raise the rate. The MI300X occurrences, which predate the defaults, show the error exists without them.
+
+### 2. What raises it: the HIP runtime source
+
+The source is ROCm's `clr` and `rocr-runtime` from `ROCm/rocm-systems` (main at af4fbfd, 2026-12-17). The strings and flags quoted below are present in the 10.2.0 `libamdhip64.so.7` and `libhsa-runtime64.so` this job ran.
+
+- `hipEventSynchronize` (`hipamd/src/hip_event.cpp:556`) never produces 999 itself: `Event::synchronize()` returns `hipSuccess` once the event completes. The 999 comes from the `HIP_INIT_API` / `HIP_RETURN` macros (`hip_internal.hpp:159`, `:184`). When `amd::Device::IsGPUInError()` is set, they return `ConvertCLErrorIntoHIPError(GetGPUError())` from **every** HIP call on **every** thread. That process-wide flag is set asynchronously. `hipEventSynchronize` was only the first HIP call after it was set. It is not the failing operation, and neither is the copy before it.
+- `gpu_error_` is written in two places (`rocclr/device/rocm/rocdevice.cpp`), and `HIP_SKIP_ABORT_ON_GPU_ERROR` defaults to true, so the process continues with the sticky error:
+  - The HSA system-event handler `BackendErrorCallBackHandler`: `HSA_AMD_GPU_MEMORY_FAULT_EVENT` maps to `CL_INVALID_MEM_OBJECT` (700) and prints the faulting address at `LOG_ALWAYS`. `HSA_AMD_GPU_HW_EXCEPTION_EVENT` (a GPU hang or ECC) maps to `CL_INVALID_OPERATION` (719). `HSA_AMD_GPU_MEMORY_ERROR_EVENT` and any unknown event type map to `CL_DEVICE_NOT_AVAILABLE`, which `ConvertCLErrorIntoHIPError` (`trace_helper.h:174-176`) turns into **`hipErrorUnknown` (999)**. The last three print only `LogError`, which needs `AMD_LOG_LEVEL>=1`.
+  - The queue-error callback, which prints `Callback: Queue ... aborting with error` at `LOG_ALWAYS` and maps HSA statuses that are mostly not 999.
+- The failing log has no `LOG_ALWAYS` line (no queue-abort message, no faulting address), and the error is 999, not 700 or 719. That leaves **`HSA_AMD_GPU_MEMORY_ERROR_EVENT` or an unrecognized system event**. ROCr raises the memory-error event in exactly one place: `Runtime::FreeMemory` (`core/runtime/runtime.cpp:433`, the event at `:540`), when `hsaKmtFreeMemory` fails for an allocation already removed from ROCr's map (reason `HSA_AMD_MEMORY_ERROR_MEMORY_IN_USE`). Device frees (`hipFree`), pinned host frees (`hipHostFree`) and pool frees all go through it. `hipHostUnregister` does not (it unlocks).
+- **The first failing call is therefore most likely a device or host-allocation free that the kernel driver refused, or a driver event the runtime does not know.** Either way the cause sits in the HIP runtime/KFD layer, below TornadoVM's API use. The measurement ran with `AMD_LOG_LEVEL=0` and the container cannot read `dmesg`, so which of the two it was is not recorded and cannot be recovered. A level-3 trace of a failing run was not possible because nothing failed. The 21 runs at `AMD_LOG_LEVEL=1` passed; the one whose log was kept printed no runtime line.
+
+### 3. The TornadoVM 8.3.0 HIP upload path (source at 8f699416, plus one traced run)
+
+The trace is `rocprofv3 --hip-runtime-trace` of one passing run with the defaults on. It has 89,323 HIP calls in the fork JVM, on two threads only.
+
+- **Streams and threads.** Every stream operation runs on the test's main thread: 4,025 `hipMemcpyHtoDAsync`, 3,936 `hipGraphLaunch`, 1,503 module loads, 465 `hipEventSynchronize`, three streams created and destroyed. The only other thread is TornadoVM's `tornado-hip-unpin` (`HIPContext.unregisterPinnedMemoryLater`). It issues only `hipSetDevice` + `hipDeviceSynchronize` + `hipHostUnregister`, 20 of them, in two bursts. Each burst comes about 1 s after a plan's teardown (14.000 s after the BF16 plan closed at 12.8 s; 33.834 s after the Q8_0 plan closed at 32.9 s), and nearly 18 s before the next plan's first upload (31.8 s). So in this class the deferred unpinning does not overlap the upload that failed. No stream is shared across threads. `HIPCommandQueueTable.cleanup` freeing only the calling thread's streams (noted in round 2) does not apply.
+- **Events.** `HIPEventPool` is circular. When a slot is reused, it releases the old event (`hipEventDestroy` of the end and start events) unless retained. Destroying a pending event is legal in HIP: the runtime defers it. The handle is released from `HIPHandles` at the same time, so a later `clWaitForEvents` resolves it to null and skips it; there is no sync on a destroyed event. `hipEventCreateWithFlags` / `hipEventDestroy` balance (10,915 / 10,911, the rest released at context teardown). Event misuse would also give `hipErrorInvalidHandle` or `hipErrorContextIsDestroyed`, not 999.
+- **Host memory.** `forceCopyInReadOnlyData` uploads the weights with `hipMemcpyHtoDAsync` straight from jitllm's tensor mappings. These are `FileChannel.map(PRIVATE ...)` over the GGUF file, held by `Arena.ofAuto()` segments that the model's tensor entries keep reachable while the plan lives. They are not registered: `HIPPinnedMemoryRegistry.PIN_ALL_BUFFERS` is false by default, so one-shot uploads stay pageable and the runtime stages or pins them itself (`DmaBlitManager::pinHostMemory`, released through `addPinnedMem`). Only buffers transferred on every execution are `hipHostRegister`ed (21 in the trace). The registry keeps each registered segment alive until the driver has unregistered it, and `hipHostUnregister` runs after a device-wide synchronize. A freed or unmapped source under an in-flight copy would show up as wrong data or a host segfault in the runtime's staging copy, not as a sticky 999.
+- **Device frees.** `HIPContext.clReleaseMemObject` calls `hipCtxSynchronize` before every `hipFree` (1,466 frees, 1,465 device syncs in the trace), so TornadoVM does not free memory under in-flight work.
+
+Nothing in the upload path is a TornadoVM or jitllm misuse that explains a free failing in the driver or an unknown system event.
+
+### 4. Conclusion
+
+**Not reproduced.** The only explanation the evidence supports is a transient error raised by the HIP runtime or driver, outside jitllm and TornadoVM:
+
+- The 999 can only come from the runtime's sticky device error (a failed free in ROCr/KFD, or an unrecognized system event); it does not come from the API call that reported it.
+- It has struck three classes on two architectures under two TornadoVM versions, twice before the defaults existed.
+- No jitllm or TornadoVM code path that could raise it was found.
+- 154 runs here, idle, under load and with a cold cache, did not bring it back.
+
+The evidence does not reach a ROCm defect claim: there is no reproducer, and the failing run kept no runtime log. So no issue is drafted, and none should be filed until a failure is caught with logging on.
+
+**It should not hold the PR.** The PR does not change the upload path, and the error is not specific to the defaults it enables. The PR body needs no mention of it.
+
+For validators of this port on any AMD GPU, so that a recurrence identifies the cause:
+
+- Run the GPU classes with `AMD_LOG_LEVEL=1` in the environment. It printed nothing in a passing run here, and on this error it prints `GPU Memory Error` (a refused free) or `Unknown Event Type`.
+- Keep `dmesg` if the host allows it.
+- Record the time, so other GPU jobs on the host can be checked.
+
+Side observation, not investigated: with `AMD_LOG_LEVEL_FILE=<path>` set, the surefire fork JVM exits at start ("The forked VM terminated without properly saying goodbye") and writes an empty log, while `tornado --devices` under the same variables works. Use stderr (the default) for runtime logs in these suites.
