@@ -148,3 +148,11 @@ agrees with the oracle may get an AMD per-card baseline via upstream's `gate.py 
 `gate_baseline.gpu()` learns AMD card names (MI300/gfx942, MI355/gfx950, MI250/gfx90a, gfx1100,
 gfx1201). List every such baseline here with its `--exact` evidence. A case that misses and also
 disagrees under `--exact` is a bug, never a new baseline.
+
+### Round order (jeff, 2026-12-17)
+
+Correctness first, speed immediately after. Round one = plan P0-P3 (correct `--exact`, `--no-fp8`, then
+FP8, on the emulated path). Round two = P4 (matrix-core MFMA/WMMA kernels and `--profile`, deferral
+`colabfold-cuda-p4-speed`), started as soon as round one validates, with no pause. Round three = ef2,
+then the remaining deferred models. Anything shared from round one is described as the correctness
+release, with the speed pass following.
