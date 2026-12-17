@@ -140,3 +140,11 @@ weights whose licence allows commercial use, verified from the model's own licen
 (URL recorded here): AF2 (CC BY 4.0), Boltz-2 (MIT) and any other AF3-lineage model verified the same
 way. A model whose licence is non-commercial, research-only, unclear or unverified is treated like AF3.
 cf-af3 itself is still ported (it runs the AF3-lineage models); the af3 checkpoint is not validated at AMD.
+
+### AMD per-card gate baselines (jeff, 2026-12-17)
+
+Approved under one rule: a gate case that misses the A100 baseline while its `--exact` (fp32) run
+agrees with the oracle may get an AMD per-card baseline via upstream's `gate.py --write`, after
+`gate_baseline.gpu()` learns AMD card names (MI300/gfx942, MI355/gfx950, MI250/gfx90a, gfx1100,
+gfx1201). List every such baseline here with its `--exact` evidence. A case that misses and also
+disagrees under `--exact` is a bug, never a new baseline.
