@@ -1511,3 +1511,6 @@ Every process exited on its own and nothing was killed. No `wpcache` directory i
 
 ### Cleanup
 Every process exited on its own; nothing was killed apart from the two harness-limited starts above, and the cache directory of each was removed. No `wpcache` directory is left under `/tmp`. Logs, junit XMLs, `run.sh` and `cmp.py` are in `<job>/rwrun/` (container-local). The venv `$FLEET_VENV/wheel-suite` was kept with the job.
+
+### Windows warp.dll size versus 1.16 (coordinator, 2026-12-17)
+1.17's warp.dll is 14,472,704 bytes against 1.16's 24,096,768. The device code is the same size: both hold 13 CCOB bundles, 6,468,398 compressed bytes in 1.17 against 6,559,121 in 1.16. The whole difference is in `.rdata` (0x383000 against 0xC91000): 1.16's DLL carries one 9,437,362-byte run of zero bytes, and 1.17's has no zero run of 4 KiB or more. zlib-compressed, the two DLLs are 7.87 MB and 7.99 MB. So 1.17 lost a zero-filled block that 1.16 stored in the file, not code or kernels. The wheel's checks and the smoke test pass, so this needs no change.
