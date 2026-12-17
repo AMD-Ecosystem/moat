@@ -3720,3 +3720,5 @@ Requested by jeff: the full upstream selection one file at a time at the new hea
 **Other platforms.** Owed at b6181e19: linux-gfx1100 (separate job, waits for this review-passed), linux-gfx942 and linux-gfx1201 (validated ae9c4105 only), and the nvcc check. Windows gates as recorded (waiver; blocked platforms).
 
 **Verdict:** completed at b6181e19 on linux-gfx90a.
+
+**Addendum (after merging the linux-gfx1100 b6181e19 entry).** That run has dft/tests/test_vv10.py 4 passed on the W7800 (gfx1100), so the four vv10 emulation failures above are specific to gfx90a (MI250), on plain c878f637 as on ours. It also confirms the PR body's gfx1100 line at b6181e19 (test_ecp.py 9 passed; every common test has the same outcome as at d49852bc). The nvcc entry at b6181e19 found all pre-existing functions SASS-identical to c878f637; the PR draft's CUDA sentence is left for whoever acts on that entry, as jeff asked.
