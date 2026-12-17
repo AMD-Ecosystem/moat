@@ -34,6 +34,19 @@
         "by": "jeffdaily",
         "at": "2026-12-08T00:23:55Z"
       }
+    },
+    {
+      "id": "catboost-apu-hipmemgetinfo-overreport",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "Possible hipMemGetInfo over-report on the Windows Radeon 8060S APU (107 GB reported, 95.8 GB of RAM visible to Windows); catboost's default 95% reservation then correlates with error 719 and nondeterministic fits. Not shown to be a ROCm bug. jeff ruled 2026-12-17: defer; investigate only when he judges a laptop repro (allocating past physical RAM) safe.",
+      "refs": [
+        "projects/catboost-1.2/notes.md#porting-2026-12-17-round-8"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T14:54:21Z",
+      "decided": null
     }
   ]
 }

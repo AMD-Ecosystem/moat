@@ -1081,3 +1081,7 @@ Results:
 - `utils/codeobj_diff.py` on `catboost`, `lib_catboost.so`, `lib_hnsw.so` and the seven `-ut` binaries: all 10 `identical (exported symbols + device ISA identical)`.
 
 Recorded: `carry-forward --host-checked catboost-1.2 linux-gfx1201 cda1f138 binary-equiv` (accepted; the tool needs the fork clone at `projects/catboost-1.2/src`, linked there for the call and removed after). The validator role was not run.
+
+## Ruling 2026-12-17: APU GPU memory reservation (round 8 question 2) and laptop runs (question 3)
+
+jeff, 2026-12-17: (b) document the behavior. The README and the release notes tell users of AMD APUs (integrated GPUs, such as the Radeon 8060S) to lower catboost's GPU memory reservation with `--gpu-ram-part` / `gpu_ram_part`, because the default 0.95 of the memory HIP reports can exceed what the system can back. No port change to the default. (c), a ROCm report on `hipMemGetInfo`, is deferred (deferred.json `catboost-apu-hipmemgetinfo-overreport`): jeff is not convinced it is a ROCm bug, and a repro that allocates past physical RAM risks the laptop; it waits until he judges it safe. Laptop validation (question 3): no exception to the 20 GB rule; the GPU unit tests run through the scratch reservation hook, recorded as such in the evidence.
