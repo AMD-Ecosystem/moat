@@ -5107,3 +5107,69 @@ with the same PDB md5s; the four af2 per-card cases MOVED as expected; served an
 READMEs' ROCm text matching what ran. GPU wall time 27.6 min through `timeit.sh` (17 phases: compile 346 s, test 1310 s). This record
 states what this card ran; the wave64 gate stays satisfied by this platform at head.
 
+
+## Porter round 2026-12-17 (linux-gfx942, MI300X; data files only: the four per-card af2 gate baseline files)
+
+jeff's dispatch: commit the per-card af2 gate baseline files the four AMD cards without one owe under the "AMD per-card gate
+baselines" rule and the model5 ruling above. No code change: `gate_baseline.gpu()` at d5c966e already names every card (checked by
+reading `gpu()` / `cuda_baseline()` and, with `gpu()` patched to each slug, that `cuda_baseline("af2")` resolves the new file; each
+worker also printed its slug on its own card). No GPU run on this host this round: nothing in the delta compiles, and this card's
+file is unchanged.
+
+### Commit
+
+colabfold-cuda `moat-port` @ `195aefeb251f36a9c396062994d6b344e68a92f4` = head_sha, one commit on d5c966e, `[ROCm] cf-af2 gate
+baselines for MI250X, MI355X, W7800 and RX 9070 XT`; four files added, nothing else touched; `cpp` unchanged at 2ef67e2.
+`python3 utils/jargon.py --port colabfold-cuda`: clean (the clone needed a local `main` ref). Pushed; `origin/moat-port` read back
+195aefeb. Commit body: per card and per case the default and `--exact` triples, as ece5cbc's.
+
+Each file was generated on its own card at d5c966e by a read-only fleet worker (fresh clone in its job directory, `cp
+af2/gate-baseline.json af2/gate-baseline.<gpu>.json` then `python3 af2/gate.py --write --only=...`, then the folds arm against the
+new file and the four cases with `--exact`), and recorded, complete content and sha256, in the claude-shared plan
+`plans/colabfold-cuda-per-card-baselines.md` (sections gfx90a, gfx950, gfx1100, gfx1201; plan commits 33c9db36, 21863c3c, 0feace1c,
+63179b8b; the plan names hosts and pinned GPUs, not job ids). This round extracted the four json blocks from that plan
+(`agent_space/make_baselines.py`), rebuilt each from the A100 file with the section's cases through `json.dump(indent=1,
+sort_keys=True)` as `gate.py --write` does, checked the two agree, wrote them without a trailing newline (the shape of the committed
+mi300x file), and verified each sha256 against the plan before committing:
+
+| file | card (slug from rocminfo) | bytes | sha256 | folds arm on that card |
+|---|---|---|---|---|
+| `af2/gate-baseline.mi250x-mi250.json` | MI250X / MI250, gfx90a | 951 | `688e1491db2d330ea56122e49a33d6ebdcf319a3f50bb512e2f7a2025c72e869` | 12 of 12 ok |
+| `af2/gate-baseline.mi355x.json` | MI355X, gfx950 | 952 | `953178d409cdc6043e11388f643fb7678e8ea29a1e0b3509d83223e91c59b198` | 11 of 12 with the four-case file (6mrr-x12-monomer MOVED); five-case file committed, below |
+| `af2/gate-baseline.radeon-pro-w7800-48gb.json` | Radeon Pro W7800 48GB, gfx1100 | 952 | `538f713ade61c0c16a8e544c937c8066b6d98aa936ebfe5ca0415c385b06b133` | 12 of 12 ok |
+| `af2/gate-baseline.radeon-rx-9070-xt.json` | Radeon RX 9070 XT, gfx1201 | 949 | `d2bb885dd3d71b8ea9169dc2ddfef1f49400c2fa3a797c0788203160d87a1098` | 12 of 12 ok |
+
+### Per-card baselines recorded (RMSD A / pLDDT / pTM; default = what the file carries, `--exact` on the same card; gate rule: RMSD within max(0.05 A, 1%), pLDDT 0.5, pTM 0.01)
+
+| case | MI250X default / `--exact` | MI355X default / `--exact` | W7800 default / `--exact` | RX 9070 XT default / `--exact` | A100 |
+|---|---|---|---|---|---|
+| 5caj-seq | 21.847 / 32.00 / 0.2132, 21.882 / 31.95 / 0.2132 | 21.832 / 31.97 / 0.2133, 21.881 / 31.95 / 0.2132 | 21.831 / 31.98 / 0.2132, 21.882 / 31.95 / 0.2132 | 21.830 / 31.98 / 0.2131, 21.882 / 31.95 / 0.2132 | 22.636 / 32.14 / 0.2133 |
+| 1brs-multimer | 17.276 / 38.37 / 0.1799, 17.192 / 38.34 / 0.1809 | 17.271 / 38.33 / 0.1799, 17.175 / 38.36 / 0.1812 | 17.269 / 38.35 / 0.1795, 17.192 / 38.34 / 0.1809 | 17.193 / 38.30 / 0.1796, 17.175 / 38.36 / 0.1812 | 17.68 / 38.35 / 0.1795 |
+| 5caj-seq-model3 | 22.965 / 31.35 / 0.2153, 23.136 / 31.18 / 0.2149 | 22.967 / 31.38 / 0.2152, 23.136 / 31.18 / 0.2149 | 22.977 / 31.35 / 0.2152, 23.136 / 31.18 / 0.2149 | 22.950 / 31.36 / 0.2150, 23.136 / 31.18 / 0.2149 | 22.701 / 31.88 / 0.2177 |
+| 1brs-multimer-template-model5 | 0.245 / 95.76 / 0.9106, 0.245 / 95.75 / 0.9106 | 0.245 / 95.75 / 0.9105, 0.245 / 95.75 / 0.9106 | 0.245 / 95.76 / 0.9106, 0.245 / 95.75 / 0.9106 | 0.245 / 95.74 / 0.9106, 0.245 / 95.75 / 0.9106 | 0.388 / 95.52 / 0.9095 |
+| 6mrr-x12-monomer | not recorded (0.925 default, inside the bound) | 0.898 / 81.28 / 0.2348, 0.902 / 81.34 / 0.2346 | not recorded (0.912, inside) | not recorded (0.905, inside) | 0.951 / 81.28 / 0.2365 |
+
+Every default-vs-`--exact` gap is inside the gate's rule on its card (the plan's tables have each gap). The `--exact` triples equal
+gfx942's (ece5cbc) to the digit for 5caj-seq, 5caj-seq-model3 and model5 on all four cards; 1brs-multimer `--exact` is 17.175 / 38.36
+/ 0.1812 on MI355X and RX 9070 XT (gfx942's) and 17.192 / 38.34 / 0.1809 on MI250X and W7800 (the H100's), as the earlier records
+found.
+
+**MI355X, fifth case (jeff's dispatch, under the per-card rule as written):** `6mrr-x12-monomer` misses the A100 RMSD by 0.053 A on
+gfx950 since the matrix-core kernels landed at 85a9706 (0.898 against 0.951, bound 0.05 A; at 7f0c9b2 the miss was 0.044 A), and its
+`--exact` fold (0.902 / 81.34 / 0.2346) agrees with the default within the rule (0.004 A / 0.06 / 0.0002); the dispatch adds that this
+`--exact` equals the H100's `--exact` fold to the digit (the primary's NVIDIA record; the H100 section above lists other cases, not this
+one). So the committed `gate-baseline.mi355x.json` is the five-case variant the gfx950 worker described: the four cases plus
+`"6mrr-x12-monomer": {"plddt": 81.28, "ptm": "0.2348", "rmsd": 0.898}` (sha256 953178d4..., above); with it the gfx950 folds arm
+reads 12 of 12. The worker's four-case file (sha256 5ff88e23...) was not committed.
+
+**gfx942's own file needs no change:** this card's d5c966e validation read 12 of 12 folds against `gate-baseline.mi300x.json` (33 of
+33 over folds, refusals, served, multi), every cell equal to 85a9706. `6mrr-x12-monomer` is 0.901 here against the A100's 0.951: a
+gap of 0.050 at the bound (`abs(0.901 - 0.951) <= max(0.05, 0.01 * 0.951)` is true in float arithmetic, 0.04999...), so it is ok and,
+under the rule, not a case to re-record; no other case misses. The MI300X file stays as ece5cbc wrote it.
+
+### State
+
+`set-state colabfold-cuda linux-gfx942 porting` (took the work lock), `advance-head` to 195aefeb (every platform's d5c966e evidence
+is now behind the head: a data-only delta the classifier can carry forward if a validator judges it so; the gfx942 `validation-failed`
+at d5c966e stands on the data-test59 FP8 figure, which no data file changes), then `ported` (releases the lock). Review: the delta is
+four json files, each equal to its plan block.
