@@ -50,8 +50,8 @@
       "refs": [
         "projects/warp-1.17/notes.md: Porting session 7 (windows-gfx1151), continuation"
       ],
-      "status": "open",
-      "upstream_issue": null,
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/18659",
       "created_at": "2026-12-16T20:28:36Z",
       "decided": null
     }
