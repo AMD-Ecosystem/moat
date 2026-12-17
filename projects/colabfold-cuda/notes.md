@@ -2848,7 +2848,7 @@ clean in the clone and in `cpp` after every run; `python3 utils/jargon.py --port
 - CUDA no-regression compile at 00370c8 (CUDA 13.5 wheels from the earlier job directory, worktree of the head):
   `bash build.sh af2 af3 --archs="75 80 89 90 100"` -> `built ./cf-af2 ./cf-af3`, 0 errors. sm_70 with CUDA 12.8 is owed to
   the mi355 host, as before (the Volta path is the one the HIP build shares, so it matters).
-- Fat binary `--archs="gfx942 gfx950 gfx1100 gfx1201"`: `built ./cf-af2 ./cf-af3`, 0 errors (worktree of the head; the gfx950 and gfx90a passes carry the MFMA layer, gfx1100 and gfx1201 the emulation).
+- Fat binary `--archs="gfx942 gfx950 gfx1100 gfx1201"`: `built ./cf-af2 ./cf-af3`, 0 errors (worktree of the head; the gfx942 and gfx950 passes carry the MFMA layer, gfx1100 and gfx1201 the emulation). Correction (porter fix round, gfx1201 host, 2026-12-17): this build had no gfx90a pass, so the gfx90a MFMA path was compiled here only by the review's standalone probe; the first gfx90a compile of the real binaries is the gfx90a validator's build, and a fat binary with gfx90a added is recorded in the fix round below.
 
 ### Timing table at 00370c8 (fold timing lines; A100 figures where upstream's docs give the same case)
 
@@ -2899,10 +2899,13 @@ a launch against 63 us once its partner computed along.
 
 Belongs in `diagnosis.md` (compiles, runs, slow). nvcc projects sometimes mark an emulation helper `__noinline__` to keep
 compile time down (`mma1688Emu(float* acc, ...)`, `ldsm4Emu(uint32_t* r, ...)`), passing the caller's accumulators and
-fragments by pointer. On HIP that address escape keeps those arrays in scratch memory for the whole kernel, on every path,
-including a fast path that never calls the helper if the call sits in a cold branch: the flash kernels here showed 224 to 416
-bytes a lane of scratch, and the fast path gained 35% when the fallback took and returned the accumulators by value (and the
-loaders were inlined). Read `-Rpass-analysis=kernel-resource-usage` for ScratchSize before blaming the arithmetic.
+fragments by pointer. On any compiler that address escape keeps those arrays in scratch (local) memory for the whole kernel,
+on every path, including a fast path that never calls the helper if the call sits in a cold branch; an addressed local array
+lives in local memory under nvcc too. The point for a porter is that an inherited emulation path for an older GPU class (here
+the Volta-class fallbacks) was never tuned on any compiler, so its `__noinline__` pointer helpers cost scratch wherever they
+run, and a port that makes the path hot inherits that cost: the flash kernels here showed 224 to 416 bytes a lane of scratch,
+and the fast path gained 35% when the fallback took and returned the accumulators by value (and the loaders were inlined).
+Read `-Rpass-analysis=kernel-resource-usage` for ScratchSize before blaming the arithmetic.
 
 ## Lesson for cuda-to-rocm: a DPP move inside a conditional reads zeros from the lanes the condition turned off
 
@@ -3023,3 +3026,122 @@ Request changes: changes-requested at `00370c8d2d23cc57139d85a904b4526c43ecb98b`
 The matrix-core layer, its guard and fallback, the dead-warp pairing, the profiler port and the CUDA/gfx11/gfx12 paths all check out;
 the fix is the lock's extent in `lfBlasCreate`, one header every build includes, so the validators should wait for the fixed head
 rather than run at this one.
+
+## Porter fix round 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4 / rocBLAS 5.7 sonames, amdgpu 6.12.12; answers the review of 7f0c9b2..00370c8)
+
+Porter, fleet job on the gfx1201 host, pinned to one GPU (`HIP_VISIBLE_DEVICES=1`, idle before use: `rocm-smi --showpids` empty),
+every GPU run under `ulimit -c 0`. Fresh recursive clone of the fork at `projects/colabfold-cuda/src`, colabfold-cuda `moat-port`
+@ `00370c8`, cpp @ `2ef67e2` (unchanged this round). Scope: the review's finding 1 (blocking), its notes correction (finding 2)
+and lesson rewording (finding 4); the squash-list items (finding 3) stay on the squash list. Weights as ruled: the cached AF2 five,
+boltz2, intellifold2, opendde v1; no `--accept-model-terms`, no cf-af3 without `--model=`, no AlphaFold 3 weights.
+
+### Finding 1: `lfBlasCreate` makes the handle and its twin in one critical section
+
+`hip/cuda_to_hip.h` only (HIP-only header, reached through build.sh's hipcc `-include`; the CUDA build is untouched). Before: the
+primary `hipblasCreate(h)` ran before `lfBlasMutex()` was taken, and only the twin's `setenv("ROCBLAS_USE_HIPBLASLT", "0")` /
+`hipblasCreate(&twin)` / `unsetenv` ran under it, so a primary created by another thread inside that window (cf-af2 `--multi`:
+one handle per lane thread, each after its own weight load) would have been a rocBLAS-kernels handle for the process's life.
+After: when `split` is false the function is the plain `hipblasCreate` (no lock, as before); when it is true the lock is taken
+first and both creates run under it, so no handle of ours is created inside another's window. The header comment states the
+residual as the review words it: the toggle is still visible to any other thread that reads the environment at that instant,
+which no public rocBLAS or hipBLAS API avoids (the variable is the only per-handle switch). Diff: 4 lines moved, 5 comment lines
+added.
+
+Fork commit `85a9706446bb02f91d5f40a4c2ea94125be1aab6` ("[ROCm] Make a handle and its twin one critical section on gfx120x"), one
+commit on top of `00370c8`, cpp gitlink unchanged at `2ef67e2`; `python3 utils/jargon.py --port colabfold-cuda` clean; pushed to
+`moat-port`. Build: `bash build.sh af2 af3` (gfx1201), `built ./cf-af2 ./cf-af3`, 0 errors, 93.5 s through `timeit.sh`.
+
+### Tests at 85a9706 (this card; the review's list)
+
+- **cf-af2 `--multi`, every lane's f16 GEMMs on hipBLASLt.** Driver `agent_space/multi_lt.py` (not committed): the af2 gate's multi
+  arm as it starts the process (lanes model_1_ptm/6mrr and model_3_ptm/5caj-seq-model3, `--warm=64,8,8,0`, `--serve`), with
+  `HIPBLASLT_LOG_MASK=32` on the process and each lane's fold compared with the gate's cold fold. Single-lane references first:
+  lane 0 alone 2616 hipBLASLt matmuls, lane 1 alone 600, all `--a_type f16_r`, no f32 line (the f32 GEMMs run the twin's rocBLAS
+  kernels and never reach the log). Two lanes, 3 runs: 3216 matmuls each (= 2616 + 600), all `f16_r`, both lanes rms 0.0000 A / max
+  0.000 A against their cold folds, md5 `666985b56fe6` (6mrr) and `6f99aa000a05` (5caj-seq-model3) in every run, wall 3.2-3.3 s. A
+  lane created in the other lane's window would have dropped its share of the log entirely; none did.
+- **cf-af3 boltz2 5caj-msa** (`--sequence=<5caj A> --a3m=fixtures/5caj-a.a3m`), 4 fresh processes, `HIPBLASLT_LOG_MASK=32`: md5
+  `4ffecc5336fe` x4 (the f8b7d20 fixed point), 95.13 / 0.9555; 2377 matmuls per run, all `f16_r`. Time: total 9927-9965 ms
+  (trunk 8189-8228, diffusion 1454-1461), wall 10.8-11.0 s; f8b7d20: 11039-11101 ms / 11.9-12.0 s (the delta since is 00370c8's
+  dead-warp pairing on the emulation path, not this commit).
+- **cf-af3 boltz2 kitchen-sink** (`--job=fixtures/af3-jobs/alphafold_input.json`, seeds 10 and 42), 4 fresh processes: md5
+  `830c79ccaafd` x4; seed 10 66.01 / 0.9291 / ipTM 0.9271, seed 42 64.98 / 0.9461 / 0.9447 (as at f8b7d20); 2152 matmuls per
+  run, all `f16_r`; wall 7.3-7.4 s (f8b7d20: 8.1 s).
+- `python3 dev/test_trunk.py af3 --model=boltz2`: PASS `--exact`, PASS `--no-fp8`, PASS default (rc 0). `python3 dev/test_trunk.py af2
+  --model=model_1_ptm`: PASS x3 (rc 0).
+- `python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0; boltz2-6mrr 0.581 / 96.48 / 0.8110,
+  intellifold2-6mrr 1.612 / 85.19 / 0.7007, opendde-6mrr 0.820 / 89.57 / 0.8736, boltz2-5caj-template 0.267 / 97.75 / 0.9757,
+  `--defaults rows` ok: every cell equal to the f8b7d20 record. Served arm restricted to the three cleared models (`af3_served.py`,
+  the fix round's driver): 7 served folds, 0 problems.
+- `python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: exit 1 with the same four MOVED as at f8b7d20,
+  7f0c9b2 and 6368a69 on this card (held to the A100 file: 5caj-seq 21.830 A, 1brs-multimer 17.193 A, 5caj-seq-model3 22.950 A,
+  1brs-multimer-template-model5 0.245 A); 8 of 12 folds ok, 2 of 2 refusals, 17 of 17 served folds rms 0.0000 A; every fold's RMSD /
+  pLDDT / pTM equal to the f8b7d20 record to the printed digit (6mrr-x12-monomer 0.905 / 81.34 / 0.2349 in 70.7 s). **The multi arm
+  FAILED in this one gate run** (below); re-run alone 9 times at this build, 9 of 9 ok (3 of 3 checks each).
+
+Integrity: `git status --porcelain` clean (tracked files) in the fork clone after every run; cpp unchanged at 2ef67e2.
+
+### Finding 2: the fat binary, with gfx90a this time
+
+The step-2 record is corrected in place (the recorded `--archs="gfx942 gfx950 gfx1100 gfx1201"` build had no gfx90a pass). Compiled
+here, in a worktree of 00370c8 with this round's patch applied (the tree of 85a9706), `bash build.sh af2 af3 --archs="gfx90a gfx942
+gfx950 gfx1100 gfx1201"`: `built ./cf-af2 ./cf-af3`, 0 errors (3306 `-Wunused-value` nodiscard warnings, as every build), 51.7 MB
+and 70.8 MB, each with the five `amdhsa--gfx*` code objects (`strings` over the fat binary). So the gfx90a pass of the real binaries,
+MFMA layer included, compiles; under `nice` beside the GPU runs it took about 14 minutes on this host and cost the round nothing.
+
+### Found on the way: the af2 gate's multi arm can die on a HIP runtime rule (not this delta; owed a ruling)
+
+In the one full gate run the multi arm died: lane 1 (model_3_ptm, 5caj-seq-model3) ended with `CUDA operation would make the legacy
+stream depend on a capturing blocking stream at src/../../af3/src/common.cuh:2932` (the plain `cudaMemcpy` in `download()`, after its
+fold), and lane 0 (model_1_ptm, 6mrr, mid-capture of its pass graph) then failed its next hipBLASLt launch with `operation failed
+due to a previous error during capture` and the process ended. The handle code is not on this path.
+
+Mechanism, pinned with a 60-line probe (`agent_space/capture_probe/probe.hip`, not committed; thread A begins a capture in
+`hipStreamCaptureModeThreadLocal`, thread B copies while A is inside it): a synchronous `hipMemcpy` on B returns
+`hipErrorStreamCaptureImplicit` and A's capture is invalidated, whichever stream A captures on (a blocking stream, a
+`hipStreamNonBlocking` one, or `hipStreamPerThread`, which is the port's `STREAM`), and whether or not the program is compiled with
+`-fgpu-default-stream=per-thread` (so `hipMemcpy_spt` too); `hipMemcpyAsync` on `hipStreamPerThread` or on B's own stream followed by
+`hipStreamSynchronize` of that stream is accepted in every combination. CUDA raises this error only for the legacy null stream against
+a blocking capturing stream, and the port's threads capture on their per-thread streams, so on CUDA a sync copy on another thread
+is legal; upstream even guards the calls CUDA does object to (`CAPTURE_MU` around cudaMalloc/cudaFree/cudaDeviceSynchronize,
+common.cuh:56-64) and leaves `cudaMemcpy` unguarded, correctly for CUDA. On HIP the window is each lane's sync copies (`download()`,
+the `cudaMemset`s at af2.cu:494, the confidence/structural downloads) against the other lane's capture; cf-af3's warm thread is the
+other multi-threaded case and did not show it in any run here. Registered as deferred rocm-bug-report
+`hip-sync-memcpy-fails-while-another-thread-captures` (component clr) in `projects/colabfold-cuda/deferred.json`; nothing drafted or
+posted upstream.
+
+Rate: 1 failure in 31 two-lane runs on this card today (the gate's one run, then 3 driver runs, then `af2/gate.py --only=multi` 9
+times at 85a9706, 9 times at 85a9706 with `ROCBLAS_USE_HIPBLASLT=1` in the environment (no twin handles at all), 9 times with the
+f8b7d20 binary of the earlier job's clone: 27 of 27 ok). The failing run was the first one after a cold start of the gate and
+under a 5-arch fat compile on the host's CPUs, which shifts the lanes' timing; the window is otherwise short (a lane's few sync copies
+against the other's capture of one pass). This is a pre-existing HIP-specific hazard of upstream's `--multi` (every earlier
+gate's 3 of 3 passed by timing), not a regression of this delta, and the fix is outside this round's scope: the clean one is in
+the HIP header alone, `cudaMemcpy` (and `cudaMemset`) mapped to the async form on `hipStreamPerThread` plus a `hipStreamSynchronize`
+of that stream, which the probe shows the runtime accepts and which is what the per-thread default stream means on CUDA; the
+alternative is upstream's own `CAPTURE_MU` around `download()` and the memsets (shared code, and it serializes the lanes). Left for
+jeff's ruling; the validators should know the multi arm can fail this way at a low rate at any head, with this signature.
+
+### Owed after this round
+
+- The multi-arm hazard above: a ruling on the header-level fix (HIP-only), then a round; until then a multi-arm failure with
+  `would make the legacy stream depend on a capturing blocking stream` in `server.log` is this, not the delta.
+- CUDA no-regression compile: nothing new (the only edited file is the HIP-only header); the sm_70 compile on the mi355 host is still
+  owed from 6368a69.
+- Finding 3's squash-list items (titles over 72 characters on `bbc478c`, `70a0488`, `00370c8`; the `f8b7d20` percentage) stay on the
+  squash list for the pre-PR squash.
+- Other platforms: `advance-head` to 85a9706 puts the completed platforms at `revalidate` (one header every build includes; on a
+  non-gfx120x card every wrapper is the plain hipBLAS call, as before).
+
+## Lesson for cuda-to-rocm: a synchronous copy on any thread fails while another thread captures a graph on HIP
+
+Belongs in `faults-runtime.md` or wherever the skill treats stream capture and graphs (beside any note on `-fgpu-default-stream=per-thread`).
+CUDA's rule is narrow: a legacy-null-stream operation while a blocking stream is capturing returns `cudaErrorStreamCaptureImplicit`;
+with `--default-stream per-thread` each thread's `cudaMemcpy` goes to its own stream, so a program with one fold thread per model,
+each capturing on `cudaStreamPerThread`, is correct. HIP's runtime (ROCm 10.1, HIP 7.16) applies the rule to every synchronous
+`hipMemcpy` in the process while any thread's stream is capturing in `hipStreamCaptureModeThreadLocal`, also to `hipMemcpy_spt`, also
+when the capturing stream is `hipStreamNonBlocking` or `hipStreamPerThread`; the copy fails with "would make the legacy stream depend
+on a capturing blocking stream" and the other thread's capture is invalidated, surfacing as "operation failed due to a previous error
+during capture" at its next launch, a short-window race that passes most runs. `hipMemcpyAsync` on the calling thread's own stream
+(or `hipStreamPerThread`) followed by `hipStreamSynchronize` of that stream is accepted, so a compatibility header can map the
+synchronous copy and memset forms to that pair. Diagnose with a two-thread probe (begin capture on A, copy on B, end capture on A):
+it reproduces every time, where the application does so once in tens of runs.
