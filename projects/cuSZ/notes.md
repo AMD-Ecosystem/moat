@@ -2312,3 +2312,39 @@ Verdict: completed at 68910da9. The intermittent init SIGSEGV belongs to this ho
 - The fix review PR draft should name the gfx1201 card as RX 9070 XT for this run.
 
 Gates at 68910da9: wave64 = linux-gfx90a, wave32 = this run. windows (windows-gfx1151) is still owed, last and only on jeff's go-ahead.
+
+## Validation 2026-12-17 (linux-gfx1100 @ 68910da9 -- PASS, single clean run, no retries)
+
+Purpose: clean wave32 evidence at 68910da9, because the linux-gfx1201 run above passed only with `--repeat until-pass` (that host's HIP runtime segfaults in hipInit). This run uses no retries: one ctest invocation, one attempt per test.
+
+Platform: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3, wave32), ROCm 10.1.0 pip SDK (AMD clang 24.0.0git), CMake 3.31.6, Ninja, kernel 6.8.0-149, amdgpu 7.1.9. HIP_VISIBLE_DEVICES=1 (dispatcher pin, kept), ulimit -c 0, one GPU process at a time. All four cards showed 1-5% GFX activity and only another container's ~200-450 MB idle context. Index note: HIP and amd-smi number the cards differently on this host (HIP 0/1/2/3 = PCI 43/46/23/26 = amd-smi 2/3/0/1), so HIP device 1 is amd-smi GPU 3. Fork clone at moat-fix-91 = 68910da9, third_party/lc 1cac09c9. Previous validated_sha here: 11140547.
+
+Datasets (HF mirror, URLs in the 2026-11-23 porter section) in <job>/cusz-test-data: CESM/CLDHGH.f4 25,920,000 B, HURR/Uf48.f4 100,000,000 B, NYX/velocity_x.f32 536,870,912 B; RTM/0480 absent (not public).
+
+Build, fresh build directory:
+
+```bash
+export CUSZ_TEST_DATA=<job>/cusz-test-data      # read from the environment at configure time
+cmake -S $SRC -B <job>/build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_PREFIX_PATH=$(rocm-sdk path --root) -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+utils/timeit.sh cuSZ compile -- cmake --build <job>/build-hip -j8      # 158/158, rc=0, 0 errors (warnings only)
+```
+
+`llvm-objdump --offloading build-hip/libpsz_cu_core.so` -> gfx1100 only (16 code objects).
+
+Test, once, no repeat:
+
+```bash
+utils/timeit.sh cuSZ test -- ctest --test-dir <job>/build-hip --output-on-failure -j1 --timeout 600
+```
+
+**68 PASS / 11 SKIP / 0 FAIL of 79** (40.0 s, "100% tests passed, 0 tests failed out of 79"), no crash of any kind. The 11 skips are the rtm_0480 cases (dataset not public). The CESM CLDHGH matrix including the 11 LC cases (e.g. `cusz__cesm_cldhgh__lorenzo2d__abs_1e-4__lc` passed in 0.50 s), the Hurricane and NYX round trips and the non-GPU tests all pass. Same result as linux-gfx90a at this head.
+
+CLI sine 1M round trip (`np.sin(0.001*np.arange(1000000)).astype(np.float32)`): `cusz -z -t f32 -m abs -e 1e-3 -l 1000000 -i sine.f32`, then `cusz -x -i sine.f32.cusza --compare sine.f32` -> `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, within the bound and identical to the linux-gfx90a report today.
+
+hipInit check (contrast with the gfx1201 host): no test crashed, so this was not required, but the same kind of trivial HIP program (hipGetDeviceProperties, hipMalloc, one 256-thread kernel, hipMemcpy) ran 30/30 clean, and `rocminfo` 30/30 clean. The init SIGSEGV seen on the gfx1201 host does not occur here.
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host); already closed at 68910da9 by "CUDA compile check 2026-12-17 (nvcc 12.8)" above.
+
+Jargon: `python3 utils/jargon.py --port cuSZ` clean. Docs: unchanged this round. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at 68910da9.
+
+Verdict: completed at 68910da9. Gates at 68910da9: wave64 = linux-gfx90a, wave32 = linux-gfx1201 (with retries) and this run (clean, no retries). For the fix review PR draft: the wave32 line can cite this run (Radeon Pro W7800, gfx1100). windows (windows-gfx1151) is still owed, last and only on jeff's go-ahead.
