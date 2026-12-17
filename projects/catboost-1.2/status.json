@@ -6,9 +6,9 @@
   "fork_default_branch": "mirror-v1.2",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "ported",
+  "stage": "reviewing",
   "adopted_at": "2026-12-04T06:29:59Z",
-  "updated_at": "2026-12-17T14:32:07Z",
+  "updated_at": "2026-12-17T14:34:37Z",
   "head_sha": "cda1f138f6053d9cad69474a76ca8f8d2806bb27",
   "depends_on": [],
   "waivers": {},
@@ -20,7 +20,7 @@
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:04Z",
       "completed_at": "2026-12-17T12:21:48Z",
-      "updated_at": "2026-12-17T12:22:42Z",
+      "updated_at": "2026-12-17T14:34:37Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -164,5 +164,9 @@
     "at": "2026-12-17T14:32:07Z"
   },
   "reviewed_sha": "f0904defe41e0daf2dcf0258d3827fe73869254e",
-  "porting": null
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-17T14:34:37Z",
+    "holder": "672c511342c9"
+  }
 }
