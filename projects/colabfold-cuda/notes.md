@@ -646,6 +646,14 @@ Scope: colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` (
 `moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp` = 2ef67e2 in the clone built).
 One GPU (HIP_VISIBLE_DEVICES=4, idle before use: no process, 0% activity), every GPU run under `ulimit -c 0`. First hardware run of the
 OCP e4m3 form (gfx950 FP8 through hipBLASLt, HIP_R_8F_E4M3). This card has 160 KB of LDS (hipDeviceProp sharedMemPerBlock 163840).
+## Validation 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16 / AMD clang 24, amdgpu 6.12.12)
+
+Validator, fleet job on the gfx1201 host, pinned to one GPU (`HIP_VISIBLE_DEVICES=1`, idle before use, the other card busy with
+another job), every GPU run under `ulimit -c 0`. Fresh recursive clone of the fork at `projects/colabfold-cuda/src`:
+colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` = head_sha = reviewed_sha, colabfold-cpp `moat-port` @
+`2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp`). `git status --porcelain` clean in
+both at the end (build output is ignored upstream). Upstream tips were not re-checked here; the review recorded no sync owed.
+This is the first hardware run of the wave32 path and of the OCP e4m3 form (`HIP_R_8F_E4M3`, `fp8Max()` 448) through hipBLASLt on gfx12.
 
 ### Build (the README's command)
 
@@ -974,3 +982,188 @@ Consequences for this record:
 - What the porter needs is the gfx942 record's list (the V100 oracle run at this head decides upstream mismatch versus HIP fault). When
   the head moves, this platform comes back as `port-ready`; the gfx950 numbers above are the comparison point for that run, and the
   OCP FP8 form needs no change on this evidence.
+bash build.sh af2 af3        # hipcc on PATH, no nvcc; arch from offload-arch: built ./cf-af2 ./cf-af3 for gfx1201, 1 min 28 s wall
+```
+`cf-af2.arch` / `cf-af3.arch` say gfx1201; 0 `error` lines, 382 warnings (the nodiscard `hipError_t` noise the review recorded).
+`bash build.sh featurise` is part of the same run (the featurisers and `standalone.o` through g++). Weights fetched with
+`cpp/featurise/fetch-weights <model>` for exactly model_1_ptm, model_2_ptm, model_3_ptm, model_1_multimer_v3, model_5_multimer_v3,
+boltz2, intellifold2, opendde (2.2 GB; the cache did not exist before). No `--accept-model-terms`, no af3 blob, no cf-af3 run
+without an explicit non-af3 `--model`; the licence-skipped models (af3, protenix2, opendde_v2, rosettafold3, helico, openbind0,
+mol1) were not fetched or run.
+
+The CUDA no-regression compile is recorded at this head_sha already (porter, CUDA 13.5 wheels, sm_75..sm_100; sm_70 on the
+mi355 host separately): not repeated here. `python3 utils/jargon.py --port colabfold-cuda`: clean (the clone needs a local `main`
+ref first: `git fetch origin main:main`). README documents the ROCm build in its Install list.
+
+### Gates
+
+No `af2/gate-baseline.radeon-rx-9070-xt.json` exists, so both gates held this card to the A100 file (`gate_baseline.gpu()` names it
+`radeon-rx-9070-xt` from rocminfo's "AMD Radeon RX 9070 XT"). Default path = FP8 on (`fp8Tensor()` true on gfx12).
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: exit 1, 29 of 33 lines ok: 8 of 12 folds, both
+refusals, 17 of 17 served folds (every one rms 0.0000 A against its cold fold), 3 of 3 multi checks. The 4 MOVED are the same
+four cases gfx942 re-recorded in its own baseline (5caj-seq, 1brs-multimer, 5caj-seq-model3, 1brs-multimer-template-model5), and
+each agrees with this card's own `--exact` fold within the gate's tolerances (RMSD max(0.05 A, 1%), pLDDT 0.5, pTM 0.01): 5caj-seq
+0.052 A of 0.219 allowed, 5caj-seq-model3 0.186 of 0.231, 1brs-multimer 0.001, model5 identical. Three of the four `--exact`
+signatures are digit-identical to the MI300X `--exact` run (5caj-seq 21.882 / 31.95 / 0.2132, 5caj-seq-model3 23.136 / 31.18 /
+0.2149, model5 0.245 / 95.75 / 0.9106; 1brs-multimer 17.192 / 38.34 / 0.1809 against 17.175 / 38.36 / 0.1812). So under the per-card
+baseline ruling these four qualify for `af2/gate-baseline.radeon-rx-9070-xt.json`; a validator pushes no fork commit, so **a porter
+would run `python3 af2/gate.py --write --only=5caj-seq,1brs-multimer,5caj-seq-model3,1brs-multimer-template-model5` on this card
+(the A100 file copied first, as the mi300x one was made) and commit the file**; with it the af2 gate here is 33 of 33. The same
+provisional status the review gave the mi300x file applies (the V100 / oracle `--exact` comparison is still owed).
+The `--no-fp8` and `--exact` columns below ran through the gate's own `fold_cases()` / `run_fold()` with the flag appended
+(agent-side driver, not committed).
+### af2 gate folds (RMSD A / pLDDT / pTM; A100 = the file this card was held to)
+
+| case | default (FP8 on) | `--no-fp8` | `--exact` | A100 |
+|---|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6084 | same | 1.883 / 85.35 / 0.6084 | 1.884 / 85.44 / 0.6084 |
+| 5caj-seq | 21.830 / 31.98 / 0.2131 | same | 21.882 / 31.95 / 0.2132 | 22.636 / 32.14 / 0.2133 |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | same | 0.208 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 |
+| 1brs-multimer | 17.193 / 38.30 / 0.1796 | same | 17.192 / 38.34 / 0.1809 | 17.68 / 38.35 / 0.1795 |
+| 1brs-multimer-template | 0.282 / 94.93 / 0.8921 | same | 0.286 / 94.92 / 0.8924 | 0.323 / 94.66 / 0.8912 |
+| 6mrr-x12-monomer | 0.905 / 81.34 / 0.2349 | same | 0.902 / 81.34 / 0.2346 | 0.951 / 81.28 / 0.2365 |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 | 1.808 / 96.01 / 0.9135 | same | 1.813 / 96.02 / 0.9135 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | same | same | 1.795 / 96.08 / 0.9145 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | same | 0.227 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 |
+| 5caj-seq-model3 | 22.950 / 31.36 / 0.2150 | same | 23.136 / 31.18 / 0.2149 | 22.701 / 31.88 / 0.2177 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 | same | same | 0.388 / 95.52 / 0.9095 |
+| 5caj-two-slots | 0.206 / 97.47 / 0.9275 | same | 0.207 / 97.47 / 0.9275 | 0.208 / 97.47 / 0.9274 |
+
+times (default / exact, ms): 6mrr 352 / 306, 5caj-seq 1341 / 903, 5caj-template 1372 / 881, 1brs-multimer 4392 / 1861, 1brs-multimer-template 4491 / 2973, 6mrr-x12-monomer 76918 / 53783, 5caj-msa 14829 / 16244, 5caj-msa-defaults 16868 / 17468, 5caj-template-model2 3095 / 854, 5caj-seq-model3 1341 / 875, 1brs-multimer-template-model5 4813 / 1850, 5caj-two-slots 2391 / 987
+
+### af3 gate, cleared models
+
+| case | default | `--no-fp8` | `--exact` | A100 |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.48 / 0.8113 | same | stalled once (below); 0.581 / 96.48 / 0.8113 on both bounded re-runs | 0.578 / 96.49 / 0.8093 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | same | 1.615 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 |
+| opendde-6mrr | 0.820 / 89.57 / 0.8737 | same | 0.820 / 89.57 / 0.8736 | 0.823 / 89.58 / 0.8727 |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9758 | same | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 |
+
+### Boltz-2 stand-ins for the nine af3-model inputs
+
+| input | default (FP8 on) | `--no-fp8` | `--exact` | A100 af3 |
+|---|---|---|---|---|
+| 6mrr | 0.581 / 96.48 / 0.8113 | same | same | 0.616 / 87.77 / 0.7653 |
+| 6mrr-gol-sep3 | 1.628 / 89.03 / 0.9256, ligand 0.068 | same | 1.631 / 89.05 / 0.9253, ligand 0.072 | 1.509 / 90.04 / 0.8487, ligand 0.036 |
+| dna-duplex | - / 95.26 / 0.5744, nucleic 0.064 | same | same | - / 93.43 / 0.2056, nucleic 0.038 |
+| dna-5cm | - / 91.12 / 0.7978, ligand 0.039, nucleic 0.035 | same | same | - / 93.8 / 0.8138, ligand 0.044, nucleic 0.044 |
+| kitchen-sink | - / 65.39 / 0.9455, ligand 0.517, nucleic 0.035 | - / 64.82 / 0.9472, ligand 0.518, nucleic 0.035 | - / 66.26 / 0.9522, ligand 0.517, nucleic 0.036 | - / 83.1 / 0.8573, ligand 0.044, nucleic 0.035 |
+| glycan | - / 94.12 / 0.8780, ligand 0.030 | - / 94.18 / 0.8814, ligand 0.029 | - / 94.23 / 0.8861, ligand 0.027 | - / 45.77 / 0.4064, ligand 0.018 |
+| 5caj-msa | 1.617 / 95.13 / 0.9556 | 1.617 / 95.14 / 0.9556 | 1.625 / 95.13 / 0.9552 | 2.029 / 95.48 / 0.9518 |
+| 5caj-template | 0.267 / 97.75 / 0.9758 | same | 0.267 / 97.75 / 0.9759 | 0.489 / 94.89 / 0.9502 |
+| 1brs-template | 0.558 / 96.13 / 0.9693 | 0.558 / 96.14 / 0.9691 | 0.567 / 96.14 / 0.9689 | 0.547 / 94.74 / 0.9375 |
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0, 4 folds ok against the A100 file,
+`--defaults rows` ok. Model-filtered served arm (an agent-side copy of the gate's `served_arm` restricted to boltz2, intellifold2,
+opendde, so no other model's weights are fetched): 7 served folds ok; boltz2 and opendde rms 0.0000 A against their cold folds,
+intellifold2 rms 0.0061 A / max 0.021 A on both of its served folds (gfx942 read 0.0000 everywhere; see the reproducibility
+section). The `--no-fp8` and `--exact` columns ran through the gate's own `cases()` / `run()` with the flag appended.
+
+**Boltz-2 stand-in for the nine af3-model inputs** (ruling above; the gate's af3 cases run with `--model=boltz2`, scored by the gate's
+`run()` with its bond checks; A100 af3 numbers for orientation only). Every input fits the 16 GB card and folds on all three paths
+with finite scores and bond geometry in the gate's range. Against the MI300X default numbers every case is inside the gate's
+tolerances except the kitchen sink, which is not reproducible here at all (below). The `--exact` column is digit-identical to the
+MI300X `--exact` column on eight of nine (the kitchen sink: 66.26 / 0.9522 here against 66.27 / 0.9525).
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm`: PASS `--exact`, `--no-fp8`, default (3 of 3).
+`python3 dev/test_trunk.py af3 --model=boltz2`: PASS `--exact`, PASS `--no-fp8`, **FAILED default**: `AssertionError: ('boltz2', [],
+'single_embeddings')`, the full fold's `single_embeddings.npy` and the `--embeddings-only` run's differ bitwise (two fresh processes
+of one input). Re-run by hand (below), nine trunk runs were all bitwise identical, so the failure is the intermittent
+reproducibility defect, not a systematic full-versus-early-exit difference.
+
+### FP8 (OCP e4m3 through hipBLASLt on gfx12): what ran
+
+`HIPBLASLT_LOG_MASK=32` over whole folds (the bench log lists every hipBLASLt matmul with its types):
+
+| fold | f16 matmuls | f32 | e4m3 (`f8_r`) |
+|---|---|---|---|
+| cf-af2 5caj-msa, default | 2288 | 316 | 320: m 8352, n 8032 or 320, k 1024 (14 each) or 512 (146 each), `--a_type f8_r --b_type f8_r --c_type f16_r --d_type f16_r --compute_type f32_r`, alpha 0.0625 |
+| cf-af2 5caj-msa, `--no-fp8` | 2608 | 316 | 0 |
+| cf-af2 6mrr, default | 2608 | 316 | 0 |
+| cf-af3 boltz2 6mrr, default | 5059 | 164 | 0 |
+| cf-af3 boltz2 6mrr, `--no-fp8` | 5059 | 164 | 0 |
+
+So the one e4m3 form of this round (AF2's fused outer product mean on a deep MSA) runs on gfx1201 with the same 320 matmuls as on
+gfx942, hipBLASLt returned an algorithm for every one (no "no cuBLASLt FP8 algorithm" exit, the fallback the review named), and the
+type is OCP by construction: `CUDA_R_8F_E4M3` is `lfE4m3Fnuz() ? HIP_R_8F_E4M3_FNUZ : HIP_R_8F_E4M3` and `lfE4m3Fnuz()` is true only
+for a `gfx94` gcnArchName (`hip/cuda_to_hip.h`), and the device pass of the gfx1201 object uses `__HIP_E4M3`. hipBLASLt's bench
+name `f8_r` does not distinguish the encodings. FP8 on moves one digit of one af2 case (5caj-msa pTM 0.9136 against 0.9135 under
+`--no-fp8`; RMSD 1.809 against 1.808; 0.099 A rms / 0.313 A max between the two PDBs), the same case and magnitude as on gfx942, and
+every other af2 case is byte-identical between default and `--no-fp8`. cf-af3 reaches no e4m3 GEMM on this path (as the code
+says: `blockedFused` and the pair-track `f8` need `bf16Tensor()` = `ccMajor() >= 8`, false under `ccOf()` = 70), and its default and
+`--no-fp8` PDBs are byte-identical when the run lands in the same reproducibility state. Nothing in this section is a fault.
+
+### One stall (not reproduced)
+
+`cf-af3 --out=... --model=boltz2 --sequence=<6MRR> --exact` (the af3 `--exact` arm's first case) stopped after printing `73 entries,
+0 MiB, tokens 68` (weights loaded, before `trunk: ...`) and sat for 10.5 minutes: 4 s of CPU in total, the main thread in
+`hrtimer_nanosleep`, both HSA threads in `kfd_wait_on_events`, GPU 1 at 0% activity and 0 MHz, and `amd-smi process` listing no
+process on the card. `rocgdb -p` cannot attach in this container (ptrace refused) and dmesg is not readable, so no in-flight
+dispatch was captured. Killed with SIGKILL at 07:38:18Z; the next fold started at once and every later fold ran normally. The
+identical command was re-run twice under `timeout 600` (plain, and with `AMD_LOG_LEVEL=3`): both finished in 5.4 s with the same
+signature as the gate (0.581 / 96.48 / 0.8113, equal to the MI300X `--exact`). One stall in about 120 process starts on this card,
+on a command that otherwise takes 5 s; magnitude recorded, cause unknown.
+
+### Reproducibility on gfx1201: the f16 default path is not run-to-run deterministic (the defect of this validation)
+
+Same binary, same input, same flags, fresh processes, one pinned idle card, compared with `served.compare` (in place, no
+superposition):
+
+| input, path | runs | result |
+|---|---|---|
+| cf-af3 boltz2 6mrr, default | gate, stand-in, smoke, probe b | all rms 0.0000 A: 96.48 / 0.8113 |
+| cf-af3 boltz2 6mrr, default | probe a | 96.47 / 0.8114, rms 0.0880 A / max 0.162 A from the above |
+| cf-af3 boltz2 6mrr, `--no-fp8` | arms, stand-in, probe a | 96.48 / 0.8113, rms 0.0000 A against the default runs above |
+| cf-af3 boltz2 6mrr, `--no-fp8` | smoke, probe b | 96.47 / 0.8114, rms 0.0000 A against probe-default a |
+| cf-af3 intellifold2 6mrr, default | gate + 3 repeats | all rms 0.0000 A (but its served folds sit 0.0061 A off) |
+| cf-af3 boltz2 glycan, default | stand-in, repeat | rms 0.5440 A / max 1.817 A; 94.12 / 0.8780 vs 94.18 / 0.8814 |
+| cf-af3 boltz2 kitchen-sink, default | stand-in + 3 repeats | every pair rms 25.3 A / max 45 A (a different sample each run): pLDDT 65.39, 64.61, 65.00, 64.59 |
+| cf-af3 boltz2 kitchen-sink, default, `AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3` | 2 | rms 25.58 A between them: 64.71 / 0.9405 and 64.59 / 0.9407 |
+| cf-af3 boltz2 kitchen-sink, `--exact` | stand-in + 2 repeats | rms 0.0013 A / max 0.003 A; 66.26, 66.27, 66.27 / 0.9522, 0.9525, 0.9525 (MI300X `--exact`: 66.27 / 0.9525) |
+| cf-af3 boltz2 6mrr trunk embeddings (`dev/test_trunk.py` arm, `--steps=2 --seed=1`), default | 2 full + 2 `--embeddings-only` + 2 `--no-fp8` + 3 serialized | all 9 bitwise identical (single and pair); the test's own default pair had differed |
+| cf-af2 every gate case, default | gate, arms, served (17), multi, smoke | rms 0.0000 A everywhere |
+
+Reading: the 6mrr fold has two states (0.088 A apart, about 3 runs in 10 land in the second), the kitchen sink lands somewhere new
+every run, and the f32 `--exact` path reproduces to 0.001 A on the same chaotic input. The difference does not come from FP8
+(`--no-fp8` shows both states), not from stream ordering (serializing every kernel and copy changes nothing), and not from cf-af2's
+path (every af2 repeat is identical, which also clears the shared `cuda_to_hip.h` shuffle/ballot layer as far as af2 exercises it).
+It is in cf-af3's f16 trunk/diffusion path on this card: a hipBLASLt f16 solution (the log shows ~20 distinct `solution_index`
+values a fold; rocBLAS's calls run `atomics_not_allowed`, `ROCBLAS_LAYER=4`) or one of the port's own f16 kernels under wave32. Not
+localized further here (stop discipline; the validator's toolkit ends at these discriminators). gfx942 recorded byte-identical
+default and `--no-fp8` on all nine stand-ins and rms 0.0000 on every served fold, so the defect is specific to this platform (or to
+wave32). It fails upstream's own bar: `dev/test_trunk.py` requires bitwise equal trunk exports across processes, and the served arm's
+0.05 A allowance would not hold the kitchen sink.
+
+**What a porter needs to do** (nothing here is a baseline question): on gfx1201, (1) bisect the f16 path for the nondeterministic
+launch, starting from the kitchen sink (it flips every run; `--exact` is the deterministic control): pin hipBLASLt to a single
+solution per problem (`HIPBLASLT_TUNING_OVERRIDE_FILE`, or `hipblasLtMatmulAlgoGetHeuristic` with the first result only) and see if
+the runs converge; if they do, it is a library solution (a split-K with atomics on gfx12) and becomes a `deferred.py add
+rocm-bug-report --component hipblaslt` with the solution index, plus a workaround in the port; if they do not, dump the pair after
+block 0 across two runs (`dev/test_trunk.py`'s embeddings, or the af2 oracle's seams) to find the first kernel whose output differs,
+and read that kernel for a wave32 hazard (a 64-thread block that is one wave on gfx9 and two on gfx12 with no barrier between
+them; a `__syncwarp`-shaped assumption; uninitialized shared memory). (2) Write this card's af2 baseline (above). (3) Nothing for
+the stall unless it recurs.
+
+## Lesson for cuda-to-rocm: repeat a fold in fresh processes on each new wavefront width; use a chaotic input as the detector and the f32 path as the control
+
+Belongs in `validation.md` (what a GPU pass must show) or `diagnosis.md`. A port validated bit-reproducible on wave64 can be
+non-reproducible on wave32 while every single-run gate still passes: the gates hold a fold to a baseline within a tolerance, and a
+two-state result 0.09 A apart passes both ways. Before calling a platform validated, fold the same input in several fresh
+processes and compare the coordinates in place (no superposition): choose the project's most chaotic input (here AF3's
+kitchen-sink job, which lands 25 A away each run while a 68-residue protein moves 0.09 A), because a small nondeterministic
+perturbation is amplified there and invisible on a well-determined fold. Three discriminators localize it in minutes without a
+debugger: the project's f32 path (reproducible means the f16 kernels or library solutions are the suspects), `AMD_SERIALIZE_KERNEL=3
+AMD_SERIALIZE_COPY=3` (unchanged means it is not stream ordering), and the library's own logs (`HIPBLASLT_LOG_MASK=32` for which
+solutions ran, `ROCBLAS_LAYER=4` for `atomics_mode`). A per-process gate's served arm can also show it as a few hundredths of an
+angstrom "carried state" that is not carried state at all. Found in colabfold-cuda on gfx1201 (RX 9070 XT).
+
+### Verdict
+
+**validation-failed** for linux-gfx1201 at `6368a691a3999be0cbb5c32e956c5c858653cbec` (cpp `2ef67e2`): the build, both gates (with the
+four expected per-card af2 cases), the served and multi arms, every stand-in input and the af2 trunk test pass, and the OCP FP8
+form runs through hipBLASLt; what fails is `dev/test_trunk.py af3` on the default path, as one instance of a run-to-run
+nondeterminism of cf-af3's f16 path on this card that the kitchen sink makes gross. Integrity: `git status --porcelain` clean in
+both clones; no fork commit was made by this validator. Session telemetry recorded through `timeit.sh` (compile 1, test 12) and
+`session.sh`.

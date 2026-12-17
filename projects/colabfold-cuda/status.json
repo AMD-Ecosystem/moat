@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T07:41:07Z",
+  "updated_at": "2026-12-17T07:51:29Z",
   "head_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
   "depends_on": [],
   "waivers": {
@@ -20,37 +20,14 @@
     }
   },
   "platforms": {
-    "windows-gfx1151": {
+    "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-17T04:05:20Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "planner"
-    },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
       "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
       "started_at": null,
-      "completed_at": "2026-12-17T07:39:39Z",
-      "updated_at": "2026-12-17T07:41:07Z",
+      "completed_at": null,
+      "updated_at": "2026-12-17T07:51:29Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -64,7 +41,8 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "validation-failed"
+      "state": "validation-failed",
+      "last_agent": "validator"
     },
     "linux-gfx942": {
       "blocked": false,
@@ -89,6 +67,52 @@
       },
       "last_agent": "validator",
       "state": "validation-failed"
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
+      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
+      "started_at": null,
+      "completed_at": "2026-12-17T07:39:39Z",
+      "updated_at": "2026-12-17T07:41:07Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "validation-failed"
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-17T04:05:20Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner"
     }
   },
   "license_spdx": "Beerware",
