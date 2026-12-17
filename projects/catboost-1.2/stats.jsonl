@@ -97,3 +97,6 @@
 {"kind":"phase","ts":"2026-12-17T12:08:03Z","phase":"compile","seconds":238.959,"exit":0,"cmd":"bash agent_space/build_cmp.sh c0502db042fd9ff63ca35ea4ae965cc7a94f06a4"}
 {"kind":"phase","ts":"2026-12-17T12:18:36Z","phase":"compile","seconds":240.431,"exit":0,"cmd":"bash agent_space/build_cmp.sh f0904defe41e0daf2dcf0258d3827fe73869254e"}
 {"kind":"session","ts":"2026-12-17T12:22:51Z","epoch":1797510171.529748,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-17T13:15:05Z","epoch":1797513305.95468,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-17T14:00:19Z","phase":"compile","seconds":1699.821,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\r9\\cfg_g2.bat"}
+{"kind":"phase","ts":"2026-12-17T14:27:49Z","phase":"compile","seconds":4227.244,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\r9\\b_s22.bat"}
