@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:09:27Z",
-  "updated_at": "2026-12-17T07:47:35Z",
+  "updated_at": "2026-12-17T20:07:28Z",
   "head_sha": "4557a78b7fc71106a4d98b20b50da095009dd5c7",
   "depends_on": [],
   "waivers": {
@@ -241,7 +241,7 @@
   "fix": {
     "branch": "moat-fix-39",
     "base_sha": "2a121244557e06bf2a5de13c9a11af024ba4dfec",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/cuda_blackboard/pull/2",
     "opened_at": "2026-12-17T06:52:49Z"
   }
 }
