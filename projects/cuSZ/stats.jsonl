@@ -153,3 +153,5 @@
 {"kind":"phase","ts":"2026-12-04T00:28:49Z","phase":"compile","seconds":28.567,"exit":0,"cmd":"bash agent_space/cusz_cuda_build.sh"}
 {"kind":"session","ts":"2026-12-04T00:30:19Z","epoch":1796344219.318643,"event":"end","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-17T20:20:44Z","epoch":1797538844.556487,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-17T20:26:16Z","phase":"compile","seconds":35.699,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261217-141823-fix-cusz-91/build-hip -j64"}
+{"kind":"phase","ts":"2026-12-17T20:26:55Z","phase":"test","seconds":36.607,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi200-20261217-141823-fix-cusz-91/build-hip --output-on-failure -j1 --timeout 600"}

@@ -2160,3 +2160,37 @@ Checked (no finding):
 - Commit messages: both are true for this branch. dfb14a8f's Linux claim matches the recorded configure comparison; its Windows paragraph says it is not yet run on this branch and names the other run's platform (Windows 11, gfx1151, ROCm 10.2) without naming the release line, and it drops the ctest line that would not run plainly there. 68910da9's commands are the ones run here, and the "Could not find nvcc" failure was reproduced. Titles 62/67 chars, `[ROCm]` correct on both (WIN32 HIP-build settings; HIP-package lookup), "Authored with Claude.", no trailer, ASCII, jargon clean.
 
 Still owed (not review findings): nvcc compile of the tree at 68910da9 (separate job; the delta touches no file nvcc compiles, and the config template only on the CUDA branch's untouched line), linux-gfx1201 validation, and the windows-gfx1151 run of the plain command on this branch (needs jeff's go-ahead).
+
+## Validation 2026-12-17 (linux-gfx90a @ 68910da9 -- PASS, fix round moat-fix-91)
+
+Platform: AMD Instinct MI250 (gfx90a, wave64), ROCm 10.1.0 pip SDK (AMD clang 24.0.0git), CMake 3.31.6, Ninja, HIP_VISIBLE_DEVICES=0 (dispatcher pin; all four cards idle by `amd-smi process`), ulimit -c 0, one GPU process at a time. Fork clone at moat-fix-91 = 68910da9, third_party/lc at 1cac09c9. Previous validated_sha b61a885e.
+
+Datasets (HF mirror, as in the 2026-11-23 porter section) in <job>/cusz-test-data: CESM/CLDHGH.f4 25,920,000 B, HURR/Uf48.f4 100,000,000 B, NYX/velocity_x.f32 536,870,912 B; RTM/0480 absent (not public).
+
+Build, fresh build directory:
+
+```bash
+export CUSZ_TEST_DATA=<job>/cusz-test-data      # read from the environment at configure time
+cmake -S $SRC -B <job>/build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH=$(rocm-sdk path --root) -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+utils/timeit.sh cuSZ compile -- cmake --build <job>/build-hip -j64      # 158/158, rc=0, 0 errors (warnings only)
+```
+
+`llvm-objdump --offloading build-hip/libpsz_cu_core.so` -> gfx90a only.
+
+Test:
+
+```bash
+utils/timeit.sh cuSZ test -- ctest --test-dir <job>/build-hip --output-on-failure -j1 --timeout 600
+```
+
+**68 PASS / 11 SKIP / 0 FAIL of 79** (36.5 s), the expected result and the same as b61a885e here and on linux-gfx1201. The 11 skips are the rtm_0480 cases (dataset not public). The CESM CLDHGH matrix (including the LC cases), Hurricane and NYX round trips and the non-GPU tests all pass.
+
+CLI cross-check: a 1M-element f32 sine (`np.sin(0.001*i)`, not the same input as the earlier records, so its CR is not comparable) with `cusz -z -t f32 -m abs -e 1e-3`, then `-x --compare`: `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03`, within the bound.
+
+Also exercised this round (porter section): HIP install plus a `find_package(CUSZ)` consumer that runs psz_compress_init on the GPU.
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host); the nvcc compile at 68910da9 is the separate job. The delta changes no file nvcc compiles.
+
+Jargon: `utils/jargon.py --port cuSZ` clean. Docs: README already names `-DPSZ_BACKEND=HIP`; the round makes the Windows command simpler and documents nothing new. Integrity: `git status --porcelain` empty at 68910da9.
+
+Owed at 68910da9: linux-gfx1201 (wave32) and the nvcc compile check (separate jobs, waiting for this review-passed record); windows-gfx1151 (windows gate), last and only on jeff's go-ahead.
