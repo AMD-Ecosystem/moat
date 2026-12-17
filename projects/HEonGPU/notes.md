@@ -8643,7 +8643,7 @@ Gates:
 - Jargon: `python3 utils/jargon.py --port HEonGPU` -> `jargon: clean`.
 - Documentation: the README "AMD GPUs (ROCm)" section and `docs/getting_started.rst`/`docs/advanced_topics.rst` are unchanged by the round and still accurate (no version, scheme or example list in them; hipMM pin unchanged).
 - Integrity: fork tree clean at `7dce92a`.
-- CUDA no-regression: not run here (no nvcc on this host); owed to the separate nvcc job.
+- CUDA no-regression: not run here (no nvcc on this host); done by the separate job, "CUDA compile check 2026-12-17 (nvcc 12.8)" above: clean at sm_80 and sm_90, compile commands identical to upstream `13a8a3a`.
 
 Verdict: `linux-gfx90a` **completed** at `7dce92a`.
 
@@ -8651,7 +8651,6 @@ Other platforms: `moatlib.py classify HEonGPU 1b4e781 7dce92a` -> `class=mixed a
 
 - `linux-gfx1100` (wave32 gate): full revalidation at `7dce92a`, separate job. Note from the review: the new host heuristics pick kernel paths from the CU count and L2 size, so gfx1100 may run branches this host did not.
 - `linux-gfx942`: revalidation at `7dce92a` (extra evidence; wave64 is satisfied here).
-- nvcc compile of the CUDA path at `7dce92a`, separate job.
 - `windows-gfx1151`: blocked and gate waived (hipMM 5.0 has no Windows build), unchanged.
 - Fork mirror fast-forward of `main` to `13a8a3a` (porter section): refused by this session's permission layer, owed to Jeff.
 
@@ -8678,13 +8677,13 @@ The new device code was checked for wave32 and wave64 assumptions, inline PTX, u
 
 Validated at 7dce92a:
 
+- nvcc 12.8 compile of the CUDA path (sm_80, sm_90): builds and links like upstream 13a8a3a, with identical compile commands.
 - MI250X (gfx90a, wave64), ROCm 7.16: static build 416/416 tests passed (twice), shared build 411/411; the published head had 317 and 312, all 99 new tests are upstream's. All 36 examples and 4 benchmarks run, results checked, including the eight new BGV examples and bgv_benchmark.
 
 Still owed before merge:
 
 - Radeon PRO W7800 (gfx1100, wave32) test run at 7dce92a.
 - MI300X (gfx942) test run at 7dce92a.
-- nvcc compile of the CUDA path at 7dce92a.
 - Windows stays blocked (hipMM 5.0 does not build on Windows); that gate is waived.
 - The fork's main mirror is still at 62fa9b9; fast-forward it to 13a8a3a.
 ````
