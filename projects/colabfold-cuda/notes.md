@@ -1536,3 +1536,147 @@ Per-card baseline, corrected: under the ruling model5 leaves this card's list, s
 porter's `--write --only=` for this card would name 5caj-seq, 1brs-multimer and 5caj-seq-model3 only (each confirmed by the
 oracle on gfx942, and this card's `--exact` for them equals gfx942's to the digit, or within 0.017 A / 0.02 / 0.0003 for
 1brs-multimer), and `gate-baseline.mi300x.json` has the same correction owed.
+
+## Porter fix round 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16 / AMD clang 24, hipBLASLt 1.3.2, amdgpu 6.12.12)
+
+Porter, fleet job on the gfx1201 host, pinned to one GPU (`HIP_VISIBLE_DEVICES=1`, idle before use), every GPU run under
+`ulimit -c 0`. Fresh recursive clone of the fork at `projects/colabfold-cuda/src`, colabfold-cuda `moat-port` @ `6368a69`, cpp @
+`2ef67e2` (unchanged this round: `git -C cpp rev-parse HEAD` = `git ls-tree HEAD cpp`). Scope: the gfx1201 validator's defect only
+(the f16 default path not run-to-run reproducible), plus the review's two code riders. Not touched here: the af2 template oracle
+mismatch (another job), gfx1100 (another job), per-card baseline files (wait for the oracle question). Weights as ruled: the
+cached AF2 five, boltz2, intellifold2, opendde; no `--accept-model-terms`, no cf-af3 without `--model=`, no af3 weights.
+
+### Localization
+
+Detector: the kitchen-sink job (`fixtures/af3-jobs/alphafold_input.json`) with `--model=boltz2 --seed=10` (one seed, so
+`--embeddings-only` is allowed), `--save-embeddings`, compared with `served.compare` (in place) and `md5sum` of the
+`*_pair_embeddings.npy` / `*_single_embeddings.npy`; `HIPBLASLT_LOG_MASK=32 HIPBLASLT_LOG_FILE=<run>/lt.log` on every run (the
+bench log lists every hipBLASLt matmul with its `--solution_index`). Build: `bash build.sh af2 af3` at 6368a69, 0 errors.
+
+1. Trunk only (`--embeddings-only`), two fresh processes: pair and single embeddings bitwise identical. Full fold, two fresh
+   processes: pLDDT 66.44 / pTM 0.9149 against 64.19 / 0.9206, rms 5.73 A / max 22.07 A in place, and the second run's trunk
+   embeddings differ from the first's (the trunk is in two or more states; the two trunk-only runs happened to land in one).
+2. The hipBLASLt log: the problem sequence (shape, types, batch) is identical between runs, 1826 (trunk) / 2246 (fold) matmuls,
+   and the `solution_index` sequence is not. Within one process every f32 GEMM (`f32_r` in and out, the `linear<float>` calls of
+   the f16 path, 33 distinct shapes) runs ONE index, and that index differs between processes: 140189, 140187, 140190 (one run
+   mixed 140190 and 140187 by shape), 140192 across four runs; the 39 f16 / f16-to-f32 problems kept the same index in every one
+   of nine runs. The runs whose embeddings agreed had used 140187/140189/140190; the run that differed had 140192.
+3. Taking hipBLASLt out of rocBLAS's routing (`ROCBLAS_USE_HIPBLASLT=0`; rocBLAS ships 110 Tensile files for gfx1201): three
+   trunk-only runs bitwise identical, then four full folds all 64.89 / 0.9300 / ipTM 0.9281, embeddings identical, coordinates
+   rms 0.0 A between every pair (one of the four wrote its PDB through the plain writer, below; same coordinates). No lt.log is
+   written (hipBLASLt is not called at all on this path).
+4. Pinning the f32 GEMMs through `HIPBLASLT_TUNING_OVERRIDE_FILE` (format for hipBLASLt 1.3: a header line
+   `transA,transB,batch_count,m,n,k,a_type,b_type,c_type,compute_type,solution_index` followed by one value line, repeated per
+   problem; 33 rows) took effect in one of three runs (all 154 f32 matmuls at 140192, result equal to the earlier 140192 run)
+   and not in the other two (140187 again; one of those produced a THIRD embedding state with the same logged index sequence as
+   the reproducible 140187 runs, so the logged index is not the whole story on the routed path). Not pursued further: the
+   override file is not a fix a port can ship, and step 5 gives the mechanism.
+5. A 60-line hipBLASLt program (`agent_space/probe.cpp`, `probe2.cpp`; not committed), one handle, `HIPBLAS_COMPUTE_32F` /
+   `HIP_R_32F`, N/N, three `HIP_R_32F` layouts, `hipblasLtMatmulAlgoGetHeuristic(..., 16, res, &got)`, indices through
+   `hipblaslt_ext::getIndexFromAlgo`: the f32 heuristic returns the same SET of indices (140187..140203) in a different ORDER
+   from one process to the next (768 x 214 x 768: `140191 140188 140189 ...` in one process, `140188 140189 140193 ...` in
+   the next, `140188 140191 140189 ...` in a third; the same for 64 x 214 x 384, 128 x 214 x 768, 3072 x 214 x 768 and
+   others of the fold's 33 shapes, two processes each). rocBLAS's hipBLASLt path asks for one result
+   (`requestedAlgoCount = 1`, rocBLAS `hipblaslt_host.cpp`) and runs it, so the routed f32 GEMMs run whichever solution came
+   first in that process. Each solution is deterministic call to call (10 repeats, bitwise, every index, every shape), and
+   the solutions differ from each other bitwise (140192 against 140187: max 1.4e-4 on N(0,1) data at k 768; 140191 and 140193
+   differ from 140188 at most shapes). The f16 -> f16 and f16 -> f32 heuristics returned a stable order in three processes
+   each (four shapes), which matches the stable f16 indices in the fold logs. So: a hipBLASLt defect (the f32 heuristic's tie
+   order on gfx12 is process-dependent), reached through rocBLAS's default routing on gfx12, not a port kernel and not a
+   wave32 hazard; registered as `deferred.py add rocm-bug-report --component hipblaslt` (id
+   `hipblaslt-gfx1201-f32-heuristic-order-varies-per-process`, in `projects/colabfold-cuda/deferred.json`). Nothing drafted or
+   posted upstream.
+
+Why gfx942 / gfx90a / gfx950 never showed it: rocBLAS's `useHipBLASLt()` routes to hipBLASLt by default on gfx950 for all
+types and on MI300X/MI300A for most, and elsewhere by `tryHipBLASLt()`; whether those cards' f32 heuristics have the same tie
+order problem was not tested here (their validations were byte-reproducible, so either the routing or the heuristic differs).
+gfx1100 is the other job's question.
+
+### The fix (fork commit, below)
+
+`hip/cuda_to_hip.h`: `cublasCreate` now maps to `lfBlasCreate`, which once, before the first hipBLAS handle, calls
+`setenv("ROCBLAS_USE_HIPBLASLT", "0", 0)` when the device's `gcnArchName` starts with `gfx120` (RDNA4, where this was seen;
+no overwrite, so an environment that sets the variable wins), then `hipblasCreate`. Guarded to gfx120x on purpose: on other
+cards the routing is left as the libraries ship it, and the evidence there is unchanged. Cost on this card, interleaved
+full kitchen-sink folds (`fold 1:` line): hipBLASLt route trunk 8850 / 5777 ms, diffusion 1419 / 1254 ms, total 10474 / 7210
+ms; rocBLAS kernels trunk 5062 / 5041 ms, diffusion 3078 / 3025 ms, total 8411 / 8258 ms. (Earlier 15 to 20 s totals in this
+session were host contention, not the path: the pinned-hipBLASLt runs showed them too.) The port's own hipBLASLt plans
+(`fp8GemmTN`, `bf16Gemms`, af2's `fast.cuh` / `fp8msa.cuh`) are unchanged: their types are f8 / bf16 / f16, whose heuristic
+order was stable here, and af2's served arm (every fold rms 0.0000 against its cold fold, FP8 on) is their evidence.
+
+Riders from the review: `hip/shim/cupti.h` removed (`af3/src/profile.cuh` includes `<cupti.h>` only under `#else` of
+`#if defined(__HIP__)`; nothing else names it); the TF32 comment reworded to "hipBLAS exposes no TF32 mode".
+
+CUDA path: the only edited file is `hip/cuda_to_hip.h`, which nvcc never sees (build.sh adds `-include hip/cuda_to_hip.h`
+on the hipcc branch only), and a deleted shim header; no CUDA no-regression compile is owed for this head beyond what 6368a69
+already had owed (sm_70 on the mi355 host).
+
+### Results at the new head (this card)
+
+Fork commit `7f0c9b24673883c9bab893f04300099567ae5b46` (colabfold-cuda `moat-port`, on top of 6368a69; cpp unchanged at 2ef67e2),
+pushed. `jargon.py --port colabfold-cuda`: clean. `git status --porcelain` clean in both clones after every run. Build at this
+head: `bash build.sh af2 af3` -> gfx1201, 0 errors (the usual nodiscard warnings).
+
+Reproducibility (the round's exit criterion), fresh processes, default path, `served.compare` in place:
+
+| input | runs | result |
+|---|---|---|
+| cf-af3 boltz2 kitchen-sink (`--seed=10 --save-embeddings`) | 4 (+1 on the final rebuild) | all 64.89 / 0.9300 / ipTM 0.9281; pair and single embeddings md5-identical; rms 0.0 A / max 0.0 A between every pair; no hipBLASLt call logged (`HIPBLASLT_LOG_MASK=32` writes no file) |
+| cf-af3 boltz2 6mrr | 4 | all 96.46 / 0.8120; rms 0.0 A between every pair (before: two states 0.088 A apart) |
+| `python3 dev/test_trunk.py af3 --model=boltz2` | 1 (3 arms) | PASS `--exact`, PASS `--no-fp8`, PASS default (the arm that failed the validation) |
+| `python3 dev/test_trunk.py af2 --model=model_1_ptm` | 1 (3 arms) | PASS x3 |
+
+Gates (the A100 file, since no per-card baseline is written this round), RMSD A / pLDDT / pTM:
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0. boltz2-6mrr 0.581 / 96.46 /
+0.8120 (the validation's hipBLASLt-route states: 96.48 / 0.8113 and 96.47 / 0.8114), intellifold2-6mrr 1.611 / 85.19 / 0.7007,
+opendde-6mrr 0.821 / 89.58 / 0.8737, boltz2-5caj-template 0.268 / 97.75 / 0.9758, `--defaults rows` ok. Served arm restricted
+to the three cleared models (agent-side driver: the gate's `served_arm` over its filtered `cases()`, cold folds from the gate
+run): 7 served folds, every one rms 0.0000 A / max 0.000 A against its cold fold; intellifold2's two served folds had sat
+0.0061 A off on the hipBLASLt route (the validation record), the same defect.
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: exit 1 with the same four MOVED as before
+(5caj-seq, 1brs-multimer, 5caj-seq-model3, 1brs-multimer-template-model5; held to the A100 file, this card's file is not
+written by the round's rule); 8 of 12 folds, 2 of 2 refusals, 17 of 17 served folds rms 0.0000 A, 3 of 3 multi checks. The
+folds: 6mrr 1.884 / 85.35 / 0.6084, 5caj-seq 21.840 / 31.97 / 0.2129, 5caj-template 0.208 / 97.46 / 0.9274, 1brs-multimer 17.283
+/ 38.32 / 0.1799, 1brs-multimer-template 0.286 / 94.92 / 0.8924, 6mrr-x12-monomer 0.902 / 81.30 / 0.2353, 5caj-msa 1.810 /
+96.01 / 0.9136, 5caj-msa-defaults 1.795 / 96.08 / 0.9145, 5caj-template-model2 0.227 / 97.75 / 0.9327, 5caj-seq-model3 23.098 /
+31.23 / 0.2150, 1brs-multimer-template-model5 0.245 / 95.75 / 0.9106, 5caj-two-slots 0.206 / 97.47 / 0.9275. Each MOVED case is
+inside the gate's tolerances of this card's own `--exact` (validation record): 5caj-seq 0.042 A of 0.219 allowed, 1brs-multimer
+0.091 of 0.172 (pTM 0.0010 of 0.01), 5caj-seq-model3 0.038 of 0.231, model5 identical. The af2 numbers moved by a few
+thousandths against the validation's default column (6mrr pLDDT 85.34 -> 85.35, 5caj-seq 21.830 -> 21.840 A, 1brs-multimer
+17.193 -> 17.283 A, 5caj-msa 1.809 -> 1.810 A): cf-af2's GEMMs now run rocBLAS's kernels too. FP8 on (the af2 default here)
+unchanged: 5caj-msa pTM 0.9136 as before.
+
+### Seen once, not the round's defect
+
+One of the four `ROCBLAS_USE_HIPBLASLT=0` kitchen-sink folds (before the fix was in the binary) wrote its PDB as `ATOM` records
+named `UNK` with no `LINK` or `TER` lines, coordinates identical to the other three: `writePdb` (af3/src/sampler.cuh) writes
+through `<data-dir>/template.pdb` when it can open it and falls back silently to the plain writer when it cannot. Upstream
+host-side behavior (the fallback hides a missing or unreadable template), not GPU numerics; seen in 1 of about 40 folds this
+session, cause of the unreadable file not found (stderr empty). Recorded for the reviewer; nothing changed.
+
+### Owed after this round
+
+- CUDA no-regression compile for 7f0c9b2: nothing new (the edited header is HIP-only, the deleted shim too); the sm_70
+  compile on the mi355 host is still owed from 6368a69.
+- gfx1100 (the other job): if it shows the same symptom, the guard's `gfx120` prefix is too narrow and the routing question
+  there needs the same probe (rocBLAS has tuned gfx1100 kernels, so the default routing may differ).
+- The af2 template oracle mismatch (gfx942 record): another job.
+- Per-card baseline files: after the oracle question.
+
+## Lesson for cuda-to-rocm: run-to-run differences with a reproducible f32 path can be the library's solution choice, not a kernel race
+
+Belongs in `diagnosis.md` (nondeterminism), next to the serialize / f32-control discriminators. Before reading any kernel for a
+wave32 hazard, log the BLAS library's solution choice across the differing processes: `HIPBLASLT_LOG_MASK=32
+HIPBLASLT_LOG_FILE=<run>.log` prints every hipBLASLt matmul as a `hipblaslt-bench` line with its `--solution_index`, and a
+`diff` of two runs' logs with the index stripped, against one with it kept, tells whether the problems or only the choices
+differ. rocBLAS routes GEMMs to hipBLASLt on some cards (`ROCBLAS_USE_HIPBLASLT`, on by default on gfx12, gfx950 and parts of
+gfx942) and runs the heuristic's first result, so a plain `hipblasSgemm` / `hipblasGemmEx` program is exposed to hipBLASLt's
+heuristic order; `ROCBLAS_USE_HIPBLASLT=0` is the one-line discriminator (reproducible without it = the routed GEMMs), and a
+60-line program calling `hipblasLtMatmulAlgoGetHeuristic` in three processes and printing `hipblaslt_ext::getIndexFromAlgo`
+per result shows whether the order itself is process-dependent. Each hipBLASLt solution is deterministic; two solutions round
+differently, so a per-process choice looks like a two-or-three-state nondeterminism (a well-determined fold moves 0.1 A, a
+chaotic one 5 A) with the f32 path and every hand kernel innocent. A port can pin the backend per card from inside (setenv
+before the first handle, not overwriting the user's) when the library's own kernels cost about the same. Found in
+colabfold-cuda on gfx1201 (hipBLASLt 1.3.2, f32 heuristic).

@@ -108,3 +108,13 @@
 {"kind":"phase","ts":"2026-12-17T08:28:57Z","phase":"test","seconds":13.381,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/rx7900-20261217-010851-colabfold-val-rx7900/moat/projects/colabfold-cuda/src/dev/test_trunk.py af3 --model=boltz2"}
 {"kind":"phase","ts":"2026-12-17T08:33:41Z","phase":"test","seconds":283.263,"exit":0,"cmd":"python3 agent_space/cf/af3_standin.py /var/lib/jenkins/fleet/jobs/rx7900-20261217-010851-colabfold-val-rx7900/moat/projects/colabfold-cuda/src --tmp=/var/lib/jenkins/fleet/jobs/rx7900-20261217-010851-colabfold-val-rx7900/af3-standin"}
 {"kind":"session","ts":"2026-12-17T08:34:35Z","epoch":1797496475.154136,"event":"end","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-17T08:44:09Z","phase":"compile","seconds":0.002,"exit":127,"cmd":"bash build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-17T08:45:47Z","phase":"compile","seconds":82.593,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261217-024155-colabfold-porter-fix1201/moat/projects/colabfold-cuda/src/build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-17T09:04:18Z","phase":"compile","seconds":81.832,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261217-024155-colabfold-porter-fix1201/moat/projects/colabfold-cuda/src/build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-17T09:11:51Z","phase":"test","seconds":333.157,"exit":1,"cmd":"python3 /var/lib/jenkins/fleet/jobs/gfx1201-20261217-024155-colabfold-porter-fix1201/moat/projects/colabfold-cuda/src/af2/gate.py --only=folds,refusals,served,multi --tmp=/var/lib/jenkins/fleet/jobs/gfx1201-20261217-024155-colabfold-porter-fix1201/moat/agent_space/gates/af2-gate"}
+{"kind":"session","ts":"2026-12-17T09:12:14Z","epoch":1797498734.466362,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-17T09:12:34Z","phase":"test","seconds":43.103,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/gfx1201-20261217-024155-colabfold-porter-fix1201/moat/projects/colabfold-cuda/src/af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=/var/lib/jenkins/fleet/jobs/gfx1201-20261217-024155-colabfold-porter-fix1201/moat/agent_space/gates/af3-gate"}
+{"kind":"phase","ts":"2026-12-17T09:12:48Z","phase":"test","seconds":0.219,"exit":1,"cmd":"python3 agent_space/af3_served.py"}
+{"kind":"phase","ts":"2026-12-17T09:14:11Z","phase":"compile","seconds":82.737,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261217-024155-colabfold-porter-fix1201/moat/projects/colabfold-cuda/src/build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-17T09:15:22Z","phase":"test","seconds":39.167,"exit":0,"cmd":"python3 agent_space/af3_served.py"}
+{"kind":"session","ts":"2026-12-17T09:16:58Z","epoch":1797499018.888918,"event":"end","platform":"linux-gfx1201"}

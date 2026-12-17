@@ -162,6 +162,19 @@
         "at": "2026-12-17T05:13:27Z",
         "note": "Ruling 2026-12-17: correctness first, then speed immediately after. Round one ends at correct --exact, --no-fp8 and FP8 (P0-P3); this P4 speed pass starts the moment round one validates, as round two, ahead of ef2 (round three). Do not park in between."
       }
+    },
+    {
+      "id": "hipblaslt-gfx1201-f32-heuristic-order-varies-per-process",
+      "kind": "rocm-bug-report",
+      "component": "hipblaslt",
+      "summary": "hipBLASLt 1.3.2 (ROCm 10.1 TheRock wheels), gfx1201 (RX 9070 XT): hipblasLtMatmulAlgoGetHeuristic for an f32 NN GEMM (f32 in and out, HIPBLAS_COMPUTE_32F, e.g. m 768 n 214 k 768 or m 512 n 256 k 128, no batch, workspace 0 or 32 MiB) returns the same set of solution indices (140187..140203) in a different order from one process to the next, so the first result (what rocBLAS runs when it routes a GEMM to hipBLASLt, ROCBLAS_USE_HIPBLASLT) is 140187, 140189, 140190, 140191 or 140192 depending on the process. Each solution is deterministic call to call and they differ bitwise from each other (max 1.4e-4 on N(0,1) data at k 768), so a program that calls hipblasSgemm/hipblasGemmEx with f32 operands is not run-to-run reproducible on gfx12. f16 and f16-to-f32 heuristics on the same card return a stable order. Reproducer: a 60-line program creating one handle, a desc with HIPBLAS_COMPUTE_32F/HIP_R_32F and N/N, three HIP_R_32F layouts, a preference, then hipblasLtMatmulAlgoGetHeuristic(..., 16, res, &got) and printing hipblaslt_ext::getIndexFromAlgo(res[i].algo) for each i; run it three times and compare the lines. Seen through colabfold-cuda's cf-af3, where two folds of one input landed 5 A apart; worked around in the port by keeping rocBLAS's own gfx120x kernels (setenv ROCBLAS_USE_HIPBLASLT=0 before the first handle).",
+      "refs": [
+        "projects/colabfold-cuda/notes.md: Porter fix round 2026-12-17 (linux-gfx1201)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T09:06:43Z",
+      "decided": null
     }
   ]
 }
