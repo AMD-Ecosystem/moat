@@ -256,7 +256,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-17T06:25:10Z",
-      "decided": null
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-17T22:32:44Z",
+        "note": "2026-12-17: fix in our PR (zero pre_memory_* bindings once after allocation, shared-code commit, in the round that trims StreamPETR's fp16 list) AND report it upstream as its own issue (draft to jeff for approval)."
+      }
     }
   ]
 }
