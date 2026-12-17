@@ -306,3 +306,10 @@ Not run, owed:
 2. opendde_v2 and rosettafold3: use them for validation or keep skipping (licence notes above)?
 3. AF3-model-only gate paths (ligands, DNA, glycans, modified residues, templates on af3) have no AMD coverage under the
    weights ruling; is boltz2 (MIT) acceptable as the stand-in for those inputs (it would need new, non-upstream cases)?
+
+### First delivery (jeff, 2026-12-17)
+
+Option A: the eight deferred models (ef2, bioemu2, rfd4p, msap, mfold, plm, omm, grad) stay `scoped_out`
+in surface.json; the P4 speed pass (deferral `colabfold-cuda-p4-speed`) is OWED, so `pr_ready` waits for
+it. The first delivery is cf-af2 + cf-af3, correct and fast. surface.json is updated to match after the
+round-one porter job releases the lock.
