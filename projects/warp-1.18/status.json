@@ -8,12 +8,16 @@
   "ext_type": "python-build-nvrtc",
   "stage": "porting",
   "adopted_at": "2026-12-17T18:58:32Z",
-  "updated_at": "2026-12-17T20:02:32Z",
+  "updated_at": "2026-12-17T20:06:14Z",
   "head_sha": "bf826edc0298f534e0c3b4a50ce079ac711f7667",
   "depends_on": [
     "warp-1.17"
   ],
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-17T20:06:14Z",
+    "holder": "798397999d32"
+  },
   "waivers": {},
   "platforms": {
     "windows-gfx1151": {
@@ -46,7 +50,7 @@
       "failed_sha": null,
       "started_at": "2026-12-17T19:13:07Z",
       "completed_at": null,
-      "updated_at": "2026-12-17T19:13:07Z",
+      "updated_at": "2026-12-17T20:06:14Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
