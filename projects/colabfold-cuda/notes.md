@@ -5269,3 +5269,27 @@ fold, and that verdict was observed on d5c966e's tree plus the byte-identical fi
 
 `review-passed` at 195aefeb. Owed, unchanged from the d5c966e review: sm_70 CUDA 12.8 compile on the mi355 host; the multi-arm HIP
 capture hazard's ruling; the squash-list items (now plus the two above); jeff's data-test59 FP8 question.
+
+## NVIDIA reference run 2026-12-17 (RTX PRO 4000 Blackwell, FP8 on; upstream unmodified; primary session, bounded Slurm jobs)
+
+Upstream `1ca029db` / cpp `15a2135e`, CUDA 13.1 (nvcc 13.1.80), sm_120, driver 590.48.01, 24467 MiB card, tree clean. Cleared weights
+only; no AF3 weights. This is the card class where upstream's `fp8Tensor()` is true, so it is upstream's supported FP8 configuration.
+
+- **FP8 is on**: default differs from `--no-fp8` on 26 of 27 PDBs; default is byte-reproducible across fresh processes.
+- **data-test59 oracle arm (bounds: block 0 2e-3, pair 5e-3, atoms 2e-2)**: default (FP8 on) block 0 **1.194e-2**, extra-stack pair
+  1.261e-2, final pair **1.862e-2**, atoms 1.289e-2; `--no-fp8` 5.256e-4 / 5.775e-4 / 5.969e-4 / 1.116e-3; `--exact` 4.053e-7 /
+  4.735e-7 / 2.634e-7 / 1.432e-6. Upstream's gate prints `data-test59 fast ... block 0 1.19e-02 (bound 2e-03) FAILED`. Three more
+  fresh processes: same figures. All four template-free oracle inputs fail the fast arm on default (block 0 1.33e-2 for 5caj-seq
+  and model3, 2.29e-2 for 1brs); with `--no-fp8` block 0 is 4.9e-4 to 7.2e-4 on all four; every f32 arm passes.
+- **So upstream's own FP8 path does not meet upstream's 2e-3 block-0 bound** (6x over); the bound was set on a card with no FP8.
+  gfx942's default (one FP8 form, the outer product mean) reads 3.08e-3, 4x closer to the reference than upstream's FP8 card.
+- **af2 gate default, held to the A100 file**: 8 ok, 4 MOVED, the same four cases the AMD per-card files carry: 5caj-seq 19.667 /
+  30.95 / 0.2072, 1brs-multimer 15.809 / 38.44 / 0.1811, 5caj-seq-model3 22.624 / 30.58 / 0.2084, 1brs-multimer-template-model5
+  0.261 / 95.44 / 0.9084. Refusals 2/2, served 17/17, multi 3/3. `--exact` 12/12, equal to the H100 and gfx942 `--exact` to the
+  digit or last digit (1brs-multimer 17.175 / 38.36, gfx942's figure). af3 gate cleared models 4/4; trunk tests 6/6.
+- **Boltz-2 stand-ins**: 27/27 ran; every row differs between default and `--no-fp8`; largest moves kitchen-sink pLDDT 63.50 (default)
+  / 64.86 (`--no-fp8`) / 66.27 (`--exact`) and 6mrr-gol-sep3 ligand bond rms 0.082 / 0.060 / 0.072. `--exact` equals the H100's on
+  every row.
+- **Timing, ms, median of 3** (default / `--no-fp8` / `--exact`): cf-af2 6mrr 67 / 58 / 203; 5caj-msa 2047 / 2358 / 14977;
+  6mrr-x12-monomer 5388 / 6883 / 49191; boltz2 6mrr 551 / 550 / 1671; kitchen-sink 1376 / 1492 / 6786; 5caj-msa 2584 / 2738 / 10686.
+- Not run: model-filtered af3 served arm, templated oracle inputs. Full record on the primary's scratch (`nv-bw-results.md`).
