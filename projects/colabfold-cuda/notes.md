@@ -324,6 +324,10 @@ clears them. cf-af3 is validated through boltz2, intellifold2 and opendde (v1).
 
 The nine af3-model gate cases' inputs (6mrr, 6mrr-gol-sep3, dna-duplex, dna-5cm, kitchen-sink, glycan,
 5caj-msa, 5caj-template, 1brs-template) are run with `--model=boltz2` on each AMD gate platform and on an
-NVIDIA H100 (Slurm cluster) as the baseline; AMD is held to the H100 result under the same pass and
+NVIDIA baseline; AMD is held to the NVIDIA result under the same pass and
 per-card-baseline rules as the gate. These are validation commands recorded here, not new cases in
 upstream's `gate.py`.
+
+Baseline GPUs (jeff, 2026-12-17): no H100 was free, so the NVIDIA side runs on the Slurm cluster's V100
+(sm_70, the same Volta path the HIP build uses) for `--exact` and `--no-fp8`, and on the RTX PRO 4000
+Blackwell (sm_120) for FP8. Not yet run.
