@@ -5303,3 +5303,12 @@ has no FP8; gfx942's default (one FP8 form) reads 3.08e-3, 4x closer to the refe
 For validators: on an FP8-enabled default path, an af2 oracle `fast` arm miss on a template-free input is not a validation failure
 when the same arm passes with `--no-fp8` and the f32 arm passes; record the three figures. Any other oracle miss is still a failure.
 The port's FP8 default is unchanged on gfx942, gfx950 and gfx12.
+
+## Ruling 2026-12-17 (jeff): the MI355X baseline file keeps `6mrr-x12-monomer` (five cases)
+
+Asked whether `af2/gate-baseline.mi355x.json` keeps the fifth case or goes back to four, jeff answered "keep it". Evidence shown: the
+default fold on gfx950 reads 0.898 / 81.28 / 0.2348 against the A100's 0.951 / 81.28 / 0.2365 (0.053 A against a 0.05 A allowance,
+since the matrix-core kernels landed; 0.044 A before), its `--exact` fold is 0.902 / 81.34 / 0.2346, equal to the H100 `--exact` fold
+to the digit, and the result is reproducible. This confirms the porter round's choice at 195aefeb; the per-card rule applies to any
+case that meets it, not only the four named earlier. gfx942 sits at exactly 0.050 A on this case and passes; if a later kernel
+change tips it over, the same rule applies there.
