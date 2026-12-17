@@ -28,3 +28,4 @@
 {"kind":"session","ts":"2026-12-17T06:50:28Z","epoch":1797490228.853347,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-17T07:00:29Z","phase":"compile","seconds":0.004,"exit":127,"cmd":"bash build.sh af2 af3"}
 {"kind":"phase","ts":"2026-12-17T07:05:04Z","phase":"compile","seconds":138.849,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261217-004459-colabfold-reviewer/moat/projects/colabfold-cuda/src/build.sh af2 af3"}
+{"kind":"session","ts":"2026-12-17T07:06:59Z","epoch":1797491219.486548,"event":"end","platform":"linux-gfx942"}
