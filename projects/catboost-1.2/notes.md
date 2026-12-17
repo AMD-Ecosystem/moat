@@ -1054,3 +1054,30 @@ Recorded: `carry-forward --host-checked catboost-1.2 linux-gfx942 cda1f138 binar
 - Question 4 (VC++ runtime for the Windows CLI archive): `check` fails the archive on the six `amd_comgr.dll`/`rocm_kpack.dll` VC++ imports until it is answered. If the answer is to bundle, `cli_windows` must copy `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` beside `catboost.exe` with a `licenses/` entry for them, and `smoke_windows` then also requires them to load from the folder (they are in `bundled`). If the answer is to name the Redistributable as a requirement, `check_windows` needs a way to allow those three imports for the archive, and the CLI installation doc and the release notes need the requirement. Either way it is a new porter round.
 - Question 2 (APU memory reservation) and question 3 (laptop 20 GB rule): unchanged from round 8; the round-9 smoke runs used `--gpu-ram-part 0.1`, and the Windows revalidation at the default reservation still depends on them.
 - Question 1 (NOTICES.txt for the Windows archive): unchanged; the round-9 test archive used the placeholder, so no Windows release archive exists yet.
+
+## Carry-forward 2026-12-17 (linux-gfx1201, AMD Radeon AI PRO R9700, ROCm 10.2.0 pip SDK): f0904defe -> cda1f138, binary-equiv
+
+Asked by jeff: linux-gfx1201 was validated at f0904defe; every change to cda1f138 (rounds 8 and 9) is claimed Windows/clang-cl-only. Checked by building both shas for gfx1201 with the round-8 review's gfx942 method. The project was `review-passed` at cda1f138 when recorded. No GPU run.
+
+Environment (job-local): `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx1201==10.2.0`, conan 2.35 (clang 24 `settings_user.yml`, job `CONAN_HOME`, deps built from source by the provider), cython 3.0.12 into `$FLEET_VENV`; Temurin JDK 17 (`JAVA_HOME`); clang 24.0.0git from the SDK; CMake 3.31 and ninja from the image venv. `PYTHONPATH`/`LD_LIBRARY_PATH` unset, `ulimit -c 0`.
+
+One clone at a fixed path (`<job>/cb`, `release/1.2.10.amd0`), `git checkout --detach <sha>` (clean tracked tree checked), empty build dir `<job>/build` for each sha, then moved aside:
+```
+cmake -G Ninja -S . -B <job>/build -DCMAKE_BUILD_TYPE=Release -DHAVE_HIP=ON -DROCM_PATH="$R" -DCMAKE_PREFIX_PATH="$R" \
+  -DCMAKE_C_COMPILER="$R/lib/llvm/bin/clang" -DCMAKE_CXX_COMPILER="$R/lib/llvm/bin/clang++" -DCMAKE_HIP_COMPILER="$R/lib/llvm/bin/clang++" \
+  -DCMAKE_HIP_ARCHITECTURES=gfx1201 -DGPU_TARGETS=gfx1201 \
+  -DCMAKE_C_STANDARD_LIBRARIES="-lc -lm" -DCMAKE_CXX_STANDARD_LIBRARIES="-lc -lm" -DCMAKE_HIP_STANDARD_LIBRARIES="-lc -lm" \
+  -DCMAKE_POSITION_INDEPENDENT_CODE=On -DCMAKE_SKIP_BUILD_RPATH=ON \
+  -DPython3_ROOT_DIR=/usr -DPython3_EXECUTABLE=$FLEET_VENV/bin/python -DPython3_NumPy_INCLUDE_DIR=<venv numpy include> \
+  -DPython3_INCLUDE_DIR=/usr/include/python3.11 -DPython3_LIBRARY=/usr/lib/x86_64-linux-gnu/libpython3.11.so \
+  -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=cmake/conan_provider.cmake
+ninja -C <job>/build -j24 _catboost _hnsw catboost/app/catboost catboost-cuda-{cuda_util,gpu_data,methods,cuda_lib,ctrs,targets,train_lib}-ut
+```
+On this image `/usr/bin/python3` is 3.12, so `Python3_ROOT_DIR=/usr` alone found 3.12 without NumPy and configure failed; naming the 3.11 venv interpreter and its NumPy include fixed it (same flags for both shas). 4792 steps, 5m03s each at `-j24`. `build.ninja` has `--offload-arch=gfx1201` only (935 uses).
+
+Results:
+- `build.ninja` and `CMakeFiles/rules.ninja` byte-identical; CMakeCache identical apart from comments.
+- 4645 objects/archives/shared libraries/executables hashed: identical file sets. 4334 of 4351 `.o` identical; the 17 that differ are all `__vcs_version__.c.o`, whose generated sources differ only in the hash, patch number, branch, commit summary and `BUILD_DATE`/`BUILD_TIMESTAMP` lines (checked for all 17). `lib_hnsw.so` byte-identical; `lib_catboost.so`, `catboost`, the seven `-ut` binaries and the host tools (flatc, protoc, archiver, ...) differ only through that stamped object.
+- `utils/codeobj_diff.py` on `catboost`, `lib_catboost.so`, `lib_hnsw.so` and the seven `-ut` binaries: all 10 `identical (exported symbols + device ISA identical)`.
+
+Recorded: `carry-forward --host-checked catboost-1.2 linux-gfx1201 cda1f138 binary-equiv` (accepted; the tool needs the fork clone at `projects/catboost-1.2/src`, linked there for the call and removed after). The validator role was not run.
