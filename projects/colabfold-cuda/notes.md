@@ -6082,3 +6082,116 @@ returns the result through eight gathers. Two things carry over unchanged: the i
 and on gfx12 a half-wave's result is also wrong for the active lanes (their k half sits in the idle lanes), so the whole-wave guard
 is not optional; and the register-pressure picture is the same as gfx11's (more VGPRs, lower occupancy, much less scratch) even
 with half-size operands. 16 gathers, 4 DPP moves and one WMMA replaced the emulation here: 1.1 to 2.4x on a fold.
+
+## Review 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, reviewer; pr-review skill, local-branch mode; delta db99408..dceaeb5, the gfx12 WMMA form)
+
+Scope: colabfold-cuda `moat-port` @ `dceaeb5f5704dd8ab314089a33e691e742634a10` (head_sha) against the reviewed `db99408`, one commit
+(`af3/src/arch.cuh` +11/-4, `af3/src/mfma.cuh` +79/-11; flash.cuh untouched); colabfold-cpp gitlink unchanged at `2ef67e2`. Fresh
+recursive clones at dceaeb5 and at db99408 (the before tree), `git status --porcelain` clean in the clone and in `cpp` after every run,
+`python3 utils/jargon.py --port colabfold-cuda` clean, the branch 0 commits behind the fork's `main`. Read first: the porter's gfx12
+section above and its lesson, and the gfx1100 review of 195aefeb..db99408. Fleet job on the gfx1201 host, GPU pinned
+(`HIP_VISIBLE_DEVICES=1`, `amd-smi process` empty and 0% busy before use), every GPU run under `ulimit -c 0`; TheRock ROCm 10.1.0
+wheels, hipcc HIP 7.16.26385 / AMD clang 24. Weights as ruled: the cached AF2 five and boltz2 (verdict "use" in the licence table above),
+every cf-af3 run with an explicit `--model=boltz2`, nothing fetched, no AlphaFold 3 weights. Drivers under `agent_space/rv/` (not
+committed): `probe/rawref.hip` (the independent layout probe), `probe/layer12.hip` (the layer through the fork's own `flash.cuh`),
+`probe/straight.hip`, `isa.sh` + `winscan2.py` (per-arch device code before/after, the exec/DPP window scan), `rv_folds.py` (fresh-process
+folds), `gpu_chain*.sh`.
+
+Fact-checks done on this card (built, run, disassembled; not a source read alone):
+
+- **The gfx12 operand layouts, from an independent reference.** Not the porter's random-fragment probe: a single-element structural
+  probe of the raw `__builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12` (`rawref.hip`). Phase 1 puts one 1.0 in A at every (lane, element)
+  and one in B at every (lane, element), 16384 launches: each A element lights exactly 16 B elements (the 16 n of its k), the lit D is
+  always exactly one slot holding 1.0, and the A elements fall into exactly 16 k-classes: class j = element j of lanes 0-15, class 8 + j =
+  element j of lanes 16-31, and the B classes are the same sets. Phase 2 (A = 256 distinct exact f16 values, B = each unit element, 256
+  launches, 4096 nonzero D slots) checks the full map: A lane L element j = A[L & 15][8 (L >> 4) + j], B lane L element j =
+  B[8 (L >> 4) + j][L & 15], D lane L element i = D[8 (L >> 4) + i][L & 15]; 0 violations. So the two wave halves split k (k 0-7 in
+  lanes 0-15, 8-15 in lanes 16-31, nothing duplicated) and a D lane holds a column at rows 8R + i, as the porter's section and the
+  mfma.cuh:150-153 comment say. The builtin compiles for gfx1200, gfx1201 and `gfx12-generic` only (gfx90a, gfx942, gfx950, gfx1100,
+  gfx1151, gfx1250 and `gfx11-generic` refuse: "needs target feature wmma-128b-insts"); on gfx1250 the gfx11-named
+  `__builtin_amdgcn_wmma_f32_16x16x16_f16_w32` refuses too and only `__builtin_amdgcn_wmma_f32_16x16x32_f16` compiles, which is the
+  commit message's "gfx1250 has no 16x16x16 f16 WMMA builtin".
+- **The mapping, re-derived on paper against that layout** (mfma.cuh:170-200). A operand word I of lane (r, R): `lfGather(hi ? b1 : b0,
+  sA + P)` with sA = 4 col(r) + 2R reads b_hi of mma lane 4 col(r) + 2R + P, which under the PTX fragment layout is B[8 hi + 2 (2R + P)
+  + {0, 1}][col(r)]: the k-pair of quad position t = 2R + P, register half hi, exactly the k order the comment chooses. B operand: for
+  r < 8, sB = 4 (r & 7) + 2R has parity 0, the source lane sB ^ P has parity P, where `mine` is true, so the gather returns that lane's
+  a[2 hi] = A[r][k-pair (2R + P, hi)]; for r >= 8, sB has parity 1, the source lane sB ^ P has parity P ^ 1, where `mine` is false and the
+  value is the DPP broadcast of a[2 hi + 1] from its parity-P neighbour, lane 4 (r & 7) + 2R + P, = A[r][same k-pair]. `lfPairBcast`'s
+  controls are right: dpp_ctrl 0xa0 = quad_perm [0,0,2,2], 0xf5 = [1,1,3,3] (lane i reads perm[i], two bits each). Result: lane (r, R)
+  element i = D^T[8R + i][r] = D[r][col(8R + i)], col = 0 2 4 6 0 2 4 6 7 1 3 5 7 1 3 5 (`lfWmma12Col`'s 0x5317531764206420 read as
+  nibbles from r = 0), so D[g][2t] is at lane g element t, D[g][2t + 1] at lane 16 + g element (t + 1) & 3 (1 -> 1, 3 -> 2, 5 -> 3, 7
+  -> 0), and d2 / d3 the same from lanes 8 + g / 24 + g; the eight gathers G0-G7 with `lfSel4` on t and t1 route exactly those.
+- **The layer, run through the fork's own entry.** `layer12.hip` includes the fork's `flash.cuh` (so `mma16816`, `lfWaveWhole`,
+  `lfMma16816` and `mma16816EmuV` are the shipped ones), packs 1000 random (A 16x16, B 16x8, C 16x8) sets as PTX m16n8k16 fragments and
+  checks every lane and element against a double-precision host product: max abs err 5.96e-7 in [-1, 1], 0 of 128000 off by more than
+  1e-5 + 1e-5 rel; 1.38e-4 in [-16, 16], 0 off (f32 roundoff on sums up to ~4000). The porter's 5.95e-7 / 1.66e-4 reproduce.
+- **Whole-wave guard and fallback under partial exec, through `mma16816` (flash.cuh:65-70).** exec = whole wave: the layer path 32 of 32
+  lanes, fallback 0, all 32 correct. exec = lanes 0-15 / odd lanes / lane 0 alone / all but lane 31: the layer path 0 lanes,
+  `lfWaveWhole()` false in every active lane, the fallback once per active lane (16 / 16 / 1 / 31), idle lanes' sentinels untouched (0
+  of 64 / 64 / 124 / 4 slots), active lanes correct 8 of 16 / 0 of 16 / 0 of 1 / 21 of 31: the shuffle emulation's behaviour on a
+  diverged wave32 warp, as the gfx1100 review's finding 1 describes (no correct partial-wave path exists or is needed; the kernels
+  call the primitive with whole warps). The raw WMMA issued under exec = lanes 0-15 (`rawMaskK`): all 128 idle-lane result slots
+  written, and the active lanes' results wrong in 40 of 128 (the porter saw 128 of 128: the count depends on what the idle lanes'
+  operand registers happen to hold, which the mask leaves undefined; the point stands, the active half is not computable alone because
+  its k 8-15 live in the idle lanes). Both reasons for the guard are measured on this card.
+- **DPP under conditionals, in the built code.** A straight-line single call (`straight.hip`, disassembled): 1 `v_wmma_f32_16x16x16_f16`,
+  16 `ds_bpermute_b32`, 4 `v_mov_b32_dpp` (two `quad_perm:[0,0,2,2]`, two `[1,1,3,3]`, `bound_ctrl:1`), 16 `v_cndmask`: the commit's
+  "16 gathers, 4 DPP moves and one WMMA" is what the compiler emits. In the real kernels (device-only compile of `af3.cu` and `af2.cu`
+  for gfx1201 at dceaeb5, the fork's flags; `winscan2.py` over every WMMA): af3 16768 WMMAs under 17104 `s_cmp_{eq,lg}_u32 exec_lo, -1`
+  (252 kernels, none with fewer compares than WMMAs; the 336 extra are `mma16816h`'s entry shape, as on gfx1100), af2 10948 WMMAs
+  under exactly 10948 compares (224 kernels). 67074 DPP moves in af3, 67072 of them between a whole-exec compare and its WMMA (the other
+  2 are the before tree's 2, unrelated to the layer); af2 43792 of 43792. 444 af3 WMMAs have exec writes between their compare and the
+  instruction: every one is `s_and_saveexec_b32` ... `s_or_b32 exec_lo, exec_lo, sN` pairs, balanced and restored before the WMMA, and
+  what sits inside is the operand select compiled as a masked move (in transitionUpK a `scratch_load_b32` of the spilled a[2 hi] in the
+  lanes where `mine` holds, 3 instructions); the DPP move precedes each such region under the exec the compare tested. The 4 af3 WMMAs
+  with no compare earlier in their kernel's text (transitionUpK<384|512, ...>) are jump targets of the `s_cbranch_scc0` on a compare
+  that sits later in the text (block layout), reached with exec restored to the tested value. gfx1100 at this head shows the same
+  shapes (1070 balanced windows, 18 layout cases), so this is the compiler's form of the select, not a gfx12 difference. No DPP move
+  and no WMMA runs under a partial exec in either binary.
+- **Other GPUs keep their code.** `af3.cu` and `af2.cu` compiled `--offload-device-only` with the fork's flags at db99408 and at
+  dceaeb5, unbundled and disassembled (`__hip_cuid_*` normalized): gfx90a 2,279,003 / 1,634,491 lines, gfx942 2,236,436 / 1,539,439,
+  gfx950 2,206,466 / 1,496,008, gfx1100 2,760,675 / 2,064,255, each 0 differing lines before against after. gfx1201 went from
+  1,424,619 / 1,056,750 to 2,502,300 / 1,747,327 lines (0 WMMAs before, the counts above after). So moving `lfSel4` and the wave32
+  helpers under `LF_WMMA || LF_WMMA12` changed no gfx11 instruction, and the gfx9 passes never see the block.
+- **Which targets get the layer** (`arch.cuh`, device-only compiles of a macro probe): gfx90a / gfx942 / gfx950 `LF_MFMA` 1; gfx1100 /
+  gfx1151 `LF_WMMA` 1; gfx1200 / gfx1201 `LF_WMMA12` 1; gfx1250, `gfx12-generic` and `gfx11-generic` `LF_MATRIX` 0 (the emulation);
+  the host pass has `LF_MATRIX` 0 (a `#error` guard on it stayed silent). gfx1250 is not enabled, and could not be with this builtin.
+- **Fat binary at dceaeb5:** `bash build.sh af2 af3 --archs="gfx90a gfx942 gfx950 gfx1100 gfx1201"` -> `built ./cf-af2 ./cf-af3`, exit 0, 806 s niced beside the GPU runs; cf-af2 62,688,192 B and cf-af3 87,060,744 B (the porter's sizes to the byte), each carrying the five `gfx90a gfx942 gfx950 gfx1100 gfx1201` code objects (`llvm-objdump --offloading`); 0 errors, and the usual warnings (1092 `-Wunused-value` nodiscard lines, 108 lld occupancy-target notes), not the "0 warnings" the porter's section says.
+- **CUDA passes, read:** `arch.cuh` defines `LF_WMMA12 0` in both nvcc passes beside `LF_MFMA 0` and `LF_WMMA 0`, `LF_MATRIX` folds to 0,
+  and `mfma.cuh` is empty outside `#if LF_MFMA || LF_WMMA || LF_WMMA12`. **No nvcc on this host: the CUDA no-regression compile is owed
+  for dceaeb5** (CUDA 13 sm_75..sm_100, and the CUDA 12.8 sm_70 compile on the mi355 host), since `arch.cuh` and `mfma.cuh` are files
+  nvcc compiles. Validators.
+- **This card's af2 baseline file was not re-recorded** (the delta touches `arch.cuh` and `mfma.cuh` only; `af2/gate-baseline.radeon-rx-
+  9070-xt.json` is at its 195aefeb bytes). `python3 af2/gate.py --only=folds` with the dceaeb5 binaries against it: **12 of 12 ok** (6mrr 1.884 / 85.35 / 0.6085, 5caj-seq 21.820 / 32.00 / 0.2133, 5caj-template 0.208 / 97.46 / 0.9274, 1brs-multimer 17.248 / 38.33 / 0.1804, 1brs-multimer-template 0.284 / 94.91 / 0.8923, 6mrr-x12-monomer 0.902 / 81.30 / 0.2354, 5caj-msa 1.809 / 96.01 / 0.9135, 5caj-msa-defaults 1.794 / 96.08 / 0.9145, 5caj-template-model2 0.227 / 97.75 / 0.9327, 5caj-seq-model3 22.986 / 31.30 / 0.2150, model5 0.245 / 95.75 / 0.9106, 5caj-two-slots 0.206 / 97.47 / 0.9275: the porter's twelve triples to the digit; a first gate run, stopped during its served arm because it had started without the core-dump limit, had also read 12 of 12 ok on the same values).
+  6mrr-x12-monomer, the case 0.049 A inside the 0.05 A bound: five more fresh-process default folds (`rv_folds.py`) all read 0.902 / 81.30 / 0.2354 with one PDB md5 (`0c55f89407f9`), 28.84-28.91 s, and the gate's own fold the same triple: spread 0.000 A / 0.00 / 0.0000 over seven folds (six here, one the porter's): the margin is not run-to-run noise on this card; the fold is
+  deterministic to the byte, and the 0.049 A is the distance from the A100 triple the file carries (0.951 / 81.28 / 0.2365), which jeff's
+  per-card rulings leave in place for a case that meets the rule.
+- **`--exact` is bitwise unchanged.** Fresh-process folds with the db99408 and dceaeb5 binaries, PDB md5s: cf-af2 6mrr `d78f2fb4608f`
+  both (1.883 / 85.35 / 0.6084), 5caj-msa `f0dabb6dcdc4` both (1.809 / 96.01 / 0.9136), 6mrr-x12-monomer `f575cda7911e` both (0.902 /
+  81.34 / 0.2346), cf-af3 boltz2 6mrr `e8b3ad1a5e1d` both (0.581 / 96.48 / 0.8113). The default path moves as the layer predicts:
+  cf-af2 6mrr `666985b56fe6` -> `f6303cb94649` (85.34 / 0.6084 -> 85.35 / 0.6085), cf-af3 boltz2 6mrr `faf6de4de03d` (this card's
+  d5c966e record) -> `22fc73a4fc09` (0.8110 -> 0.8109), cf-af2 5caj-msa `92eab259cfe3` -> `a011c6fe9c07` (0.9136 -> 0.9135; the after md5 is the porter's), cf-af2 x12 0.905 / 81.34 / 0.2349 (this card's d5c966e record, from the before binary) -> 0.902 / 81.30 / 0.2354.
+- **Numerics class:** as on gfx11, every call hands the WMMA a zero accumulator and adds the k16 result in f32 outside it
+  (mfma.cuh:188, 198-199), so the "WMMA drift over long k" entry does not reach the layer (the probe's 6e-7 at k = 16).
+- **Commit message against the evidence:** the layout description, the "16 ds_bpermute gathers, 4 DPP moves and one WMMA", the
+  measured guard behaviour, the 6e-7 probe figure, "gfx9, gfx11 and the CUDA passes compile to the same device code" (gfx9 and gfx11
+  checked above; CUDA read, not compiled), "enabled for gfx1200 and gfx1201 only (gfx1250 has no 16x16x16 f16 WMMA builtin)",
+  "--exact is bitwise what it was" and "scores move in the last digit toward --exact" all hold on this card. Fold times: one fresh fold each with the before and after binaries while the fat build ran beside them, cf-af2 6mrr-x12-monomer 72.6 -> 28.9 s (2.5x; the porter's 70.1 -> 29.0), 5caj-msa 13.9 -> 6.28 s (2.2x; 13.5 -> 6.12), 6mrr 463 -> 350 ms by the `passes` line (the porter's 337 -> 229 is the fold-timing line, another measure), within what a loaded host moves; the message's figures are the porter's best-of-2 sweep and this card reproduces their ratios.
+
+### Findings
+
+1. **Lesson placement (`## Lesson for cuda-to-rocm: on gfx12 the WMMA halves split k ...`; for the promoter, not blocking).** "Belongs
+   in `strategy.md` (matrix cores)" names a file the skill does not have (`references/` has `strategy-a-cmake.md`, `strategy-b-torch.md`,
+   `performance.md`, ...); the MFMA and gfx11 lessons above say the same, so the three go together wherever the promoter puts the
+   matrix-core entry (`performance.md` is the file whose reader has this problem). The lesson's claims themselves check out against the
+   source and this card: the layouts, the builtin's targets, the k-order trick, the one-gather-a-word count, "the instruction writes every
+   lane whatever the exec mask", "a half-wave's result is also wrong for the active lanes" (measured 40 of 128 here, 128 of 128 by the
+   porter: the count depends on the idle lanes' register contents, which is worth one clause), and the 1.1 to 2.4x range (1.14x to 2.42x in
+   the porter's table; 2.5x and 2.2x measured here on the two cf-af2 cases above).
+2. **Squash list** (message-only; fixed in the pre-PR squash per the standing rule, not blocking): `dceaeb5`'s Test Plan names `raw12.hip`
+   and `probe12.hip`, which are not in the repository, so a reader cannot run its first two lines (as `4af8e04`'s `probe.hip`); drop them
+   or name what they check in prose. Its title is exactly 72 characters.
+
+### Verdict
+
+Review passed: review-passed at `dceaeb5f5704dd8ab314089a33e691e742634a10` (colabfold-cpp `2ef67e2`). The gfx12 layouts the layer assumes are the ones an independent single-element probe finds, the mapping is right on paper and on every lane against a double-precision reference through the fork's own entry, the guard keeps every WMMA and every DPP move on a whole-exec path in the built kernels and the fallback leaves idle lanes alone, gfx9 and gfx11 device code is byte-identical before and after, gfx1250 stays on the emulation, the five-arch fat binary builds, this card's baseline file is untouched and the gate is 12 of 12 against it with the x12 margin deterministic, `--exact` is bitwise unchanged, and the commit message's claims hold. Owed to the validators: the CUDA no-regression compile at this head (no nvcc here), and the per-platform revalidation or `binary-equiv --host-checked` carry-forward on gfx90a, gfx942, gfx950 and gfx1100 that the identical disassemblies (the porter's and these) support. jeff has paused the project after this review: no validation or other role was started from this job.
