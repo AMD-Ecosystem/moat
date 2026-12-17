@@ -3311,3 +3311,7 @@ Approved for the next porter round: (1) `hipDefaultsApply` also accepts `HIP 9.5
 ## Ruling 2026-12-17 (jeffdaily): Qwen3.5 tensor-core projections off on Instinct, in the MI300 PR
 
 Decision (a): the MI300 PR also defaults Qwen3.5's tensor-core projections off on HIP Instinct (matrix-core/MFMA) GPUs, as its own commit, leaving CUDA and RDNA on upstream's choice. Evidence: "Two checks on MI300X at de04cd4a before the next porter round (2026-12-17)" (Q4_K_M pp512 1995 -> about 4400, Q4_0 4053 -> 5226, decode unchanged, greedy text identical). It follows porter round 12 as round 13: first the same bench on gfx950 (change the default there only if it helps), and the `Qwen35Mma*` classes get a HIP case.
+
+## Ruling 2026-12-17 (jeffdaily): open the upstream PR right after round 12
+
+Upstream is moving on HIP itself (beehive-lab/jitllm#363 by kotselidis, open), so the PR goes out as soon as porter round 12 passes review and validation. This supersedes the earlier ruling the same day on Qwen3.5: its tensor-core projections fix moves to the first follow-up PR, and the MI300 PR body says that Qwen3.5 Q4_K_M prefill on MI300X is slower than upstream's default (about 0.67x) while decode is about 3x faster, with the fix to follow. After round 12: review, the mi355 CUDA check and validation on gfx942, gfx950, gfx1100 and gfx1201 run in parallel, then the squash and the PR.
