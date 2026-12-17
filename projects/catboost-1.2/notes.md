@@ -1089,3 +1089,31 @@ jeff, 2026-12-17: (b) document the behavior. The README and the release notes te
 ## Ruling 2026-12-17: VC++ runtime for the Windows CLI archive (round 9 question 4)
 
 jeff, 2026-12-17: (a) document it. The README and the release notes name the Microsoft Visual C++ 2015-2022 Redistributable (x64) as a prerequisite of the Windows CLI archive, with Microsoft's download link, because the bundled `amd_comgr.dll` and `rocm_kpack.dll` import `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll`. The archive does not bundle those DLLs. `build_rocm_release.py check` gets a switch that accepts exactly this documented dependency (and still fails on any other unbundled DLL). The same ruling decided round 8 question 1: the NOTICES.txt for Windows archives comes from data/rocm-licenses/therock-9a27442c51d1/NOTICES.txt on MOAT main (8633a37d0).
+
+## Porting 2026-12-17, round 10 (porter, windows-gfx1151, Radeon 8060S, ROCm 10.2.0 pip SDK): the two rulings of 2026-12-17
+
+Implements "Ruling 2026-12-17: APU GPU memory reservation" and "Ruling 2026-12-17: VC++ runtime for the Windows CLI archive". Lock taken with `set-state catboost-1.2 windows-gfx1151 porting` from `review-passed`; `pr-state` none; `protect-fork` current. Environment as rounds 8 and 9 (`D:/Develop/winbuild/cb`); scripts and logs in `D:/Develop/winbuild/cb/p/r10`.
+
+### Commits on `release/1.2.10.amd0` (pushed cda1f138..290fe125; `advance-head` 290fe125)
+
+| Commit | Title | What |
+|---|---|---|
+| `34b81e90` | [ROCm] Accept the documented VC++ runtime in the Windows archive check | `ci/build_rocm_release.py` only: `check --allow-vc-redist` accepts exactly `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` (`VC_REDIST_DLLS`) as unbundled imports of a .zip archive; wheels and every other import are judged as before. `cli` prints the prerequisite with Microsoft's link and the switch, or a warning for a VC++ DLL outside the documented three. |
+| `290fe125` | [ROCm] Document the APU GPU memory reservation and the VC++ runtime | `cli-installation-binaries.md`: the Windows archive name, the Microsoft Visual C++ 2015-2022 Redistributable (x64) as a Windows prerequisite with its download link, and the APU paragraph (`--gpu-ram-part`, 0.1 to 0.3). `python-installation-method-pip-install.md`: the APU paragraph (`gpu_ram_part`). `build-native-artifacts.md` unchanged: both points concern users of the published artifacts, not builders. |
+
+The fork has no README section for AMD GPUs; the line documents ROCm in these install pages. Both points also belong in the release notes when the release is drafted (a person writes those).
+
+Gates: `jargon.py --port catboost-1.2` clean; `prose.py` clean on both bodies (on the pip page it flags only upstream's own no-break space in line 5); `check.py commits` lists only the five older commits (c67cef4, ba01aee, 66cd843, 1d7abcc, 0fb5787); titles 70 and 67 characters; added lines ASCII.
+
+### Evidence (laptop)
+`p/r10/rel.bat`, 22-target tree `s22` (ninja: no work to do, so the round-9 `catboost.exe` was not relinked), run before the commits from the same working tree:
+- `cli --rocm-root %R% --build-dir D:/Develop/winbuild/cb/s22 --out-dir p\r10\out --extra-licenses D:/Develop/moat/data/rocm-licenses/therock-9a27442c51d1`: rc 0; NOTICES.txt, `hip` and `rocm_kpack` from that folder, `amd_comgr` from the SDK; prints the VC++ note. The placeholder NOTICES folder `p/extra-lic-test` is no longer used (the script never had a placeholder). Scratch archive `p/r10/out/catboost-1.2.10+rocm10.2.amd0-windows-x86_64.zip`, sha256 7e21d279c223a5c465a89da28cb22e32a1d561d7730f3c899773b7a520dcd3e0; not a release asset. `licenses/NOTICES.txt` in it has sha256 52d2c9ea42f14953ba8383c373a41fba2d7d841dd0c2ca2e5a67833dba948b4c.
+- `check --allow-vc-redist`: `OK`, rc 0.
+- `check` without the switch: rc 1, 6 FAIL lines, `amd_comgr.dll` and `rocm_kpack.dll` times `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`, nothing else.
+- Negative: the archive without `amdhip64_7.dll` (`p/r10/neg`), `check --allow-vc-redist`: rc 1, `catboost.exe: needs amdhip64_7.dll, neither a system DLL nor shipped`.
+- `smoke --gpu-ram-part 0.1 --reference-test-error p\e2e\g1_p01_r1\test_error.tsv`: both fits bestTest 0.1510619507, identical to the reference; `amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll`, `catboost.exe` loaded from the extracted folder in both; `OK`, rc 0. One GPU process at a time, `ulimit -c 0`, a guard that kills above 20 GB sampled every 2 s: highest sampled working set 0.3 GB.
+
+### Linux evidence
+`moatlib.py classify catboost-1.2 cda1f138 290fe125`: `class=mixed arch_independent=False inert=False`, only for `ci/build_rocm_release.py`. No compiled source or CMake file changes, and nothing in the build reads that script. In the script, the new code is in `cli_windows` and `check_windows`; the Linux functions are unchanged, and `main` only gains the option. Carry-forward for linux-gfx942 and linux-gfx1201, and the Windows GPU suites owed since f0904def (with the scratch reservation hook, per the ruling), are left to the reviewer and validators.
+
+No new questions for jeff.
