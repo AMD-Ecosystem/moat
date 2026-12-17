@@ -1680,3 +1680,36 @@ differently, so a per-process choice looks like a two-or-three-state nondetermin
 chaotic one 5 A) with the f32 path and every hand kernel innocent. A port can pin the backend per card from inside (setenv
 before the first handle, not overwriting the user's) when the library's own kernels cost about the same. Found in
 colabfold-cuda on gfx1201 (hipBLASLt 1.3.2, f32 heuristic).
+
+## Investigations 2026-12-17 after the 6368a69 validations (primary session; two read-only fleet jobs)
+
+### af2 templated oracle misses: an artifact of the oracle build, not of cf-af2 or the port (gfx942 job, fork 6368a69, cpp 2ef67e2)
+
+Full record: claude-shared plan `colabfold-cuda-af2-template-oracle-mi300.md`, Results. Summary:
+
+- `af2/oracle.py` runs the reference graph JIT-compiled. On a CPU build of JAX 0.10.2 the compiled graph rounds differently from
+  the same graph evaluated op by op at two degenerate points of the reference's template featurisation: (a) multimer, the unit
+  vector between a residue and itself in `SingleTemplateEmbedding.construct_input` (`R_i^T t_j + (-R_i^T t_i)` leaves a one-ulp
+  residual above the 1e-6 norm floor, so the "unit vector" becomes full length on the diagonal for 123 of 195 residues);
+  (b) monomer, residue 0's pre-omega sin/cos built from zero padding (masked, but with `zero_init: True` it still enters the
+  template MSA row; one entry of 261 x 7 differs).
+- cf-af2 `--exact` on gfx942 agrees with the op-by-op reference (`jax.disable_jit()`) at 1.9e-7 to 5.4e-7 on block 0 for all three
+  templated inputs. The oracle files agree with the compiled evaluation bit for bit. Repairing each point inside the compiled
+  graph brings it to cf-af2 at 1.8e-7 to 4.0e-7.
+- The template code is byte-identical between upstream and the port (`git diff 1ca029d 6368a69 --stat -- af2 cpp`: fp8msa, fp8pair,
+  outln, structure and the baseline file only), so upstream's CUDA build misses the same way against an oracle built on a CPU.
+  Upstream's recorded 4.5e-7 / 2.0e-5 came from oracle directories built on an A100.
+- Consequence for validators: build the three templated oracle directories with `JAX_DISABLE_JIT=1` in the environment of the
+  `af2/oracle.py` command (unmodified script; slower) and run `gate.py --only=oracles` against those. A miss against a CPU-JIT-built
+  templated oracle is not a port failure. The four template-free inputs are unaffected either way.
+- Open for jeff: whether `1brs-multimer-template-model5` stays in the per-card baseline files (its `--exact` agrees with the
+  op-by-op reference, not with the CPU-JIT oracle), and an upstream note on oracle.py's machine dependence (not drafted).
+- Still open from the gfx942 validation, unrelated to templates: data-test59 default path (FNUZ outer product mean) block-0 pair
+  3.08e-3 against the 2e-3 bound, 2.63e-4 with `--no-fp8`. jeff's decision.
+
+### gfx1100 does not share the gfx1201 run-to-run difference (rx7900 job, fork 6368a69)
+
+Plan `colabfold-cuda-af3-f16-repro-rx7900.md`. cf-af3 `--model=boltz2` default path, fresh processes, md5-identical PDBs:
+kitchen-sink x4 (64.26 / 0.9356), `--exact` x2 (66.26 / 0.9522), 6mrr x6 (96.46 / 0.8121), glycan x3 (94.19 / 0.8818). Correction to
+the gfx1100 validation section above: its stand-in table lists gfx942's default-path numbers; this card's own are the ones here
+(6mrr 96.46 / 0.8121, kitchen-sink 64.26 / 0.9356), a stable fixed point inside the gate tolerances.
