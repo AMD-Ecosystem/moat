@@ -319,3 +319,11 @@ round-one porter job releases the lock.
 Keep skipping both, erring toward caution: OpenDDE-v2's community licence carries service and
 onward-transfer conditions, and RoseTTAFold3's commercial terms are unverified. Revisit only if AMD legal
 clears them. cf-af3 is validated through boltz2, intellifold2 and opendde (v1).
+
+### Boltz-2 stand-in for af3-only gate inputs (jeff, 2026-12-17)
+
+The nine af3-model gate cases' inputs (6mrr, 6mrr-gol-sep3, dna-duplex, dna-5cm, kitchen-sink, glycan,
+5caj-msa, 5caj-template, 1brs-template) are run with `--model=boltz2` on each AMD gate platform and on an
+NVIDIA H100 (Slurm cluster) as the baseline; AMD is held to the H100 result under the same pass and
+per-card-baseline rules as the gate. These are validation commands recorded here, not new cases in
+upstream's `gate.py`.
