@@ -2238,3 +2238,32 @@ The merge 850f79bb brings in master b63d8c68: 43 upstream commits (2026-06-12 to
 - nvcc compile of the CUDA path at 68910da9: clean at 9d56ad38 (nvcc 12.8, sm_80 and sm_90); the two new commits touch no file nvcc compiles.
 - Windows (Radeon 8060S, gfx1151): not yet run on this branch. The plain configure and build command is the point of dfb14a8f and needs a real run here, followed by the test suite.
 ````
+
+## CUDA compile check 2026-12-17 (nvcc 12.8): cuSZ moat-fix-91 68910da9
+
+Compile, link and install only; no NVIDIA GPU on this host, nothing run. Waited for the porter round first: moat-fix-91 moved 9d56ad38 -> 68910da9 (dfb14a8f, 68910da9) and was review-passed at 68910da9 by 2026-12-17T20:27Z. Toolkit: nvcc 12.8.93 (/usr/local/cuda-12.8), gcc 13.3.0, CMake 3.31.6, Ninja. Trees: upstream master b63d8c68 (szcompressor/cuSZ master tip, an ancestor of moat-fix-91; the fork's own master mirror is behind at d3cde38a) and the fork at origin/moat-fix-91 = 68910da9, each a detached worktree of a fresh fork clone under the job directory, submodule third_party/lc at 1cac09c9 in both, `git status --porcelain` empty. LC on (default).
+
+```bash
+for t in up port; do   # up = b63d8c68, port = 68910da9
+  cmake -S $t -B build-$t -G Ninja -DPSZ_BACKEND=cuda -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+    -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES="80;90" -DCMAKE_INSTALL_PREFIX=$PWD/inst-$t
+  cmake --build build-$t -j32 -- -k 0
+  cmake --install build-$t
+done
+```
+
+Result: both rc=0, 163/163 steps, 0 errors; install rc=0 for both.
+- `ninja -t commands all` with tree paths normalized: all 163 commands byte-identical between the two trees; 71 nvcc commands, each carrying both `arch=compute_80,code=[compute_80,sm_80]` and `arch=compute_90,code=[compute_90,sm_90]`. `ninja -t targets all` identical; `ctest -N` 92 tests in both.
+- Warnings: the same 8 in both (3x deprecated clear_buffer() in hf_buf.cc, line 532 upstream / 539 port from the earlier `template` hunks; 1x in fzg_buf.cc:176; 2x nvcc #177-D unused DenseShift in hfr_concat.cuh:52; 2 nvcc "Remark" lines). Nothing new from the port.
+- Installed tree: same library list; header differences are the existing port (HIP branches), none from this delta. Of every file under lib/cmake, the only difference is CUSZ/CUSZConfig.cmake, which at 68910da9 is generated as `if("cuda" MATCHES "^(HIP|hip)$") ... find_dependency(hip) else() find_package(CUDAToolkit REQUIRED) endif()`, so the CUDA config still takes the CUDAToolkit branch.
+
+Consumer check: a minimal project (`project(... LANGUAGES CXX)`, `find_package(CUSZ REQUIRED)`, `target_link_libraries(consumer PRIVATE CUSZ::cusz)`, main.cc calling `psz_compress_init(F4, ...)` and `psz_free`) configured with `-DCMAKE_PREFIX_PATH=<inst-up|inst-port>` and built with Ninja.
+
+```bash
+cmake -S consumer -B cbuild-$t -G Ninja -DCMAKE_PREFIX_PATH=$PWD/inst-$t
+cmake --build cbuild-$t -v
+```
+
+Result: configure and build rc=0 against both installs; CUDAToolkit_FOUND=TRUE, CUDAToolkit_VERSION=12.8.93 in both. Configure logs and the consumer's compile and link commands are identical after path normalization (links libcusz plus the psz_cu_*, eval_*, phf_cu, fzg_cu, lc_gen libs, nvml and cuda stubs, libcudart). Pre-existing and identical in both: the installed .so files carry no RUNPATH, so `ldd consumer` shows the transitive cuSZ libs as not found without LD_LIBRARY_PATH (upstream behavior, not this delta).
+
+Verdict: the CUDA path at 68910da9 compiles, links and installs exactly as upstream master; the generated CUDA CUSZConfig.cmake still finds CUDAToolkit and a find_package(CUSZ) consumer configures and links the same way. Nothing broke; nothing pushed to the fork.
