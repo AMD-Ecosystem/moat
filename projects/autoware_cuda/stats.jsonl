@@ -449,3 +449,6 @@
 {"kind":"phase","ts":"2026-12-17T21:43:37Z","phase":"compile","seconds":131.198,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261217-151117-cudacheck-autoware-cuda-6f75bca-prompt/w/scripts/build_ros2.sh"}
 {"kind":"phase","ts":"2026-12-17T21:44:44Z","phase":"compile","seconds":27.264,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261217-151117-cudacheck-autoware-cuda-6f75bca-prompt/w/scripts/cuda_ws.sh 6f75bca"}
 {"kind":"phase","ts":"2026-12-17T21:45:06Z","phase":"compile","seconds":22.513,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261217-151117-cudacheck-autoware-cuda-6f75bca-prompt/w/scripts/cuda_ws.sh 18726d6"}
+{"kind":"session","ts":"2026-12-17T21:12:20Z","epoch":1797541940.322139,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T21:17:02Z","phase":"compile","seconds":122.705,"exit":0,"cmd":"bash ../w/build_all.sh"}
+{"kind":"phase","ts":"2026-12-17T21:34:45Z","phase":"test","seconds":1045.137,"exit":0,"cmd":"bash ../w/gpu_runs.sh"}
