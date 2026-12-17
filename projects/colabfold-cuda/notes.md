@@ -1506,10 +1506,33 @@ gfx1100, while its `--exact` folds agree.
 
 ### Verdict
 
-linux-gfx1100 completed at `6368a691a3999be0cbb5c32e956c5c858653cbec` (cpp `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0`): the port
+linux-gfx1100 **validation-failed** at `6368a691a3999be0cbb5c32e956c5c858653cbec` (cpp `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0`),
+on the gfx942 oracle evidence (addendum below); every gate this job was asked to run passed on this card. (`completed` was
+recorded first and withdrawn in the same session, before the gfx942 record was read.) What the run showed, as written before
+that record was read: the port
 builds with the documented command, every cleared gate case folds, the served and multi arms carry no state, `test_trunk`
 passes on all three paths, the default path is the `--no-fp8` path byte for byte, and the float32 path reproduces gfx942's
 numbers, so wave32 adds no numeric fault of its own. The four A100 misses are the four cases gfx942 re-recorded, each agreeing
 with this card's own `--exact` (per-card baseline section above: a porter's commit, not written here). Wall time about 1 h 20
 min on the GPU: af2 gate 36 min 49 s, af2 `--no-fp8` arm 23 min 4 s, af2 `--exact` arm 6 min 18 s, af3 gate 3 min 40 s,
 af3 arms 26 + 29 s, served 33 s, test_trunk 11 + 13 s, stand-in 4 min 43 s, build 142 s.
+
+### Addendum: the gfx942 oracle arm applies to this card
+
+Read after the section above was written and `completed` recorded: the linux-gfx942, linux-gfx950 and linux-gfx1201 records at
+this head were pushed while this run was in progress. The gfx942 record builds the af2 gate's oracle arm (the JAX reference on
+identical inputs) and finds the three templated inputs about 1e-2 from the reference in float32, the same figures in the fast
+arm (a logic-level difference, not arithmetic), and `1brs-multimer-template-model5`'s `--exact` fold 8.2e-3 from the reference.
+This card's `--exact` folds equal gfx942's to the last printed digit on 5caj-template, 1brs-multimer-template, model5,
+5caj-template-model2 and 5caj-two-slots (table above), so the fp32 template deviation is present on gfx1100 exactly as on gfx942;
+wave32 neither adds to it nor hides it. The oracle arm itself was not run here (no JAX environment in this job; the gfx942 host
+keeps the data and weights under `~/.cache/localfold-af2-oracle/`, and `python3 af2/gate.py --only=oracles` on this card needs
+only that directory's `data-*` copied under `af2/`). The record therefore follows gfx950's: `completed` withdrawn,
+validation-failed on evidence this card reproduces. Whether the deviation is the port's or upstream's is the V100 oracle run
+the gfx942 record asks for (its "What the porter needs to do"); a fix moves head_sha and brings this platform back as
+`port-ready`.
+
+Per-card baseline, corrected: under the ruling model5 leaves this card's list, since its `--exact` disagrees with the oracle. The
+porter's `--write --only=` for this card would name 5caj-seq, 1brs-multimer and 5caj-seq-model3 only (each confirmed by the
+oracle on gfx942, and this card's `--exact` for them equals gfx942's to the digit, or within 0.017 A / 0.02 / 0.0003 for
+1brs-multimer), and `gate-baseline.mi300x.json` has the same correction owed.
