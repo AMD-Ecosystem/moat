@@ -41,7 +41,7 @@ Scope: the libraries that rocm-sdk-core 10.2.0 (https://stable.repo.amd.com/rocm
 - Tarball sha256: `d77e5af336b6491f9e2427378244912ef5295c3c034af76846c0fcffe2eb869c`
 - Build: meson with `-Damdgpu=enabled -Dintel=disabled -Dnouveau=disabled -Dradeon=disabled -Dvmwgfx=disabled -Dman-pages=disabled`. Before building, TheRock's `inline_amdgpu_ids.sh` replaces `amdgpu/amdgpu_asic_id.c` with a generated table built from `data/amdgpu.ids`; `data/amdgpu.ids` is also installed as `share/libdrm/amdgpu.ids` and is in the core wheel.
 - SPDX: `MIT` (`meson.build`: `license : 'MIT'`; every compiled file carries an MIT/X11-style notice, several with the "(including the next paragraph)" variant).
-- The release has no LICENSE or COPYING file at all. `texts/libdrm/NOTICES-from-source-headers.txt` therefore holds, verbatim, the leading license comment of each source and header file compiled into the two libraries (the `#include "..."` closure of the meson source lists in `meson.build` line 260 and `amdgpu/meson.build`), grouped where identical (21 distinct blocks). Compiled-file list: `work/libdrm_compiled_files.txt`. Generator: `tools/libdrm_notices.py`, run as `python -I tools/libdrm_notices.py src/libdrm/x/libdrm-libdrm-2.4.134 texts/libdrm/NOTICES-from-source-headers.txt work/libdrm_compiled_files.txt`.
+- The release has no LICENSE or COPYING file at all. `texts/libdrm/NOTICES-from-source-headers.txt` therefore holds, verbatim, the leading license comment of each source and header file compiled into the two libraries (the `#include "..."` closure of the meson source lists in `meson.build` line 260 and `amdgpu/meson.build`), grouped where identical (21 distinct blocks). Compiled-file list: `data/rocm-licenses/tools/libdrm_compiled_files.txt`. Generator: `data/rocm-licenses/tools/libdrm_notices.py` (both kept outside this folder, because release packaging copies every subfolder here into `licenses/`), run as `python -I tools/libdrm_notices.py src/libdrm/x/libdrm-libdrm-2.4.134 texts/libdrm/NOTICES-from-source-headers.txt work/libdrm_compiled_files.txt`.
   - `texts/libdrm/NOTICES-from-source-headers.txt`, sha256 `ef4ad4232b5fb65e5241c1f7feb213cc4fc861be0314951aa7dc7384fc9f6da2` (UTF-8: some upstream headers use the copyright sign)
   - Copyright holders covered: Precision Insight; VA Linux Systems; Tungsten Graphics; Dave Airlie; Jakob Bornecrantz; Red Hat; Intel; NVIDIA; Advanced Micro Devices.
 - `data/amdgpu.ids` has no license header of its own.
@@ -113,6 +113,15 @@ Scope: the libraries that rocm-sdk-core 10.2.0 (https://stable.repo.amd.com/rocm
   - `texts/rocm_kpack/LICENSE` from `shared/kpack/LICENSE`, sha256 `e071e8c7d920817b6415f4b87c115c6aefafe137e36843b3723f28dde5f484c3`
 - kpack's CMake has no install rule for `LICENSE` (at the 10.2.0 pin and at rocm-systems `b5d77dc6`, the pin at TheRock main), which is why the wheels carry none.
 - Compiled-in dependency: msgpack-cxx 7.0.0 (header-only, `third-party/msgpack-cxx/CMakeLists.txt`, SHA256 `7504b7af7e7b9002ce529d4f941e1b7fb1fb435768780ce7da4abaac79bb156f`), BSL-1.0. BSL-1.0 waives the notice requirement for machine-executable object code, so no text is required for it. zstd is a runtime (shared) dependency, covered above.
+
+## hip (AMD HIP runtime and hiprtc; Windows gap)
+
+- Source: `ROCm/rocm-systems` at `43fa692e568e65a1fb84f2d1c74415b042839f10`, `projects/hip/LICENSE.md` (`git hash-object` `4d43ac8700191c7a688e99ca2a25685963a61bb2`, matching the tree entry; `projects/clr/LICENSE.md` at that commit is byte-identical). Pinned by the TheRock submodule gitlink `rocm-systems`.
+- Downloaded: https://raw.githubusercontent.com/ROCm/rocm-systems/43fa692e568e65a1fb84f2d1c74415b042839f10/projects/hip/LICENSE.md
+- SPDX: `MIT`.
+- Files:
+  - `hip/LICENSE.md` from `projects/hip/LICENSE.md`, sha256 `b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223`
+- The Linux 10.2.0 devel wheel already carries the identical file as `share/doc/hip/LICENSE.md` (same sha256), so on Linux the SDK's own folder is copied first and this one is not used. The Windows 10.2.0 SDK has no `share/doc/hip` at all (its devel `share/doc` lists amd_comgr, half, hipblas, hipblas-common, hipblaslt, hipcc, hipcub, hipdnn_frontend, hipfft, hiprand, hipsolver, hipsparse, miopen-hip, rocblas, rocdecode, rocfft, rocm-cmake, rocm-core, rocprim, rocrand, rocsolver, rocsparse, rocthrust), while Windows archives bundle `amdhip64_7.dll`, `hiprtc0717.dll` and `hiprtc-builtins0717.dll` (mumax3-3.12 Windows round, 2026-12-08). Added 2026-12-08 under the same ruling.
 
 ## Discrepancies and findings
 
