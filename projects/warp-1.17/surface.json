@@ -887,6 +887,14 @@
     {
       "id": "feature:optim-linear-capturable",
       "evidence": "test_linear_solvers 82 OK (skipped=4, conditional graphs) with the allocation cache on and off at 64af4d11 (Porting session 3) and cache off at 01543347 on gfx942 ('Validation 2026-12-16 (linux-gfx942, validator)'); 53 OK on windows-gfx1151 (Porting session 7, continuation); Release wheel suite (linux-gfx942), 3f1041ff (the passing rerun) and Release wheel suite (linux-gfx1100), 3f1041ff: full default suite from the Linux release wheel built at 01543347, gfx942 8742 tests (failures=2, both known intermittents, each passing alone 3 of 3) and gfx1100 8744 OK (skipped=134); --warp-debug tile run 798 OK (skipped=13) on both"
+    },
+    {
+      "id": "packaging:release-tag-workflows",
+      "evidence": "notes 'Last two surface items at 01543347': at 015433477f22 the only tags: trigger is draft-release.yml, gated to github.repository == 'NVIDIA/warp'; no other workflow matches release/1.17.0.amd0, so the v1.17.0-amd0 tag starts no job"
+    },
+    {
+      "id": "feature:cmake-build-hip",
+      "evidence": "notes 'Last two surface items at 01543347': warp_check_rocm_only_host() before project() at CMakeLists.txt:45; cmake configure at 015433477f22 on the laptop with ROCm 10.2 and no CUDA stops with the build_lib.py message"
     }
   ],
   "scoped_out": [
@@ -935,16 +943,7 @@
       "reason": "warp-1.17 Q3 ruling (a) (jeff Daily 2026-12-10): ROCm has no Windows ARM64 release, so there is no GPU path to port; upstream's ARM64 build is CPU-only and the fork keeps it unchanged (the port's build changes apply only to ROCm builds)"
     }
   ],
-  "owed": [
-    {
-      "id": "packaging:release-tag-workflows",
-      "reason": "not re-checked at the 1.17 head: no notes section records the tags: trigger grep or a read of 1.17's new ci.yml refs/tags conditions and changelog.yml (plan section D asks the porter to); the validations only note no GitHub Actions change by the port"
-    },
-    {
-      "id": "feature:cmake-build-hip",
-      "reason": "not re-checked at the 1.17 head: no notes section shows the optional CMake build's configure-time stop (warp_check_rocm_only_host before project()) on a ROCm-only host after the merge (plan, Build classification: re-check it); the C++ examples' CMake build is a different build"
-    }
-  ],
+  "owed": [],
   "removed_from_floor": [
     {
       "id": "library:cuBQL_${device}_${T}${D}",
