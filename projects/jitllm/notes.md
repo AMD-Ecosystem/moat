@@ -2756,3 +2756,134 @@ Follow-up to "Investigation: Llama Q4_0 packed decode on HIP after 326e423b". At
 | scale -2 ulp | 0.0403528 | 0.99919300 | pass | fail |
 
 4 of 11 CUDA runs fail (all on cosine). seq4 reproduces ff26492e's CUDA result exactly, so on CUDA the whole ff26492e -> 326e423b change is this summation order. The same variant passes on one GPU and fails on the other, so pass or fail is decided by each GPU's last-bit rounding: the bound sits inside rounding noise on both backends. Conclusion for round 11's question 2: not a HIP defect; keep the MI300 defaults, no kernel change, and say in the PR body that this case lands at 0.0566 on MI300X because the bound is inside the sum's rounding spread (CUDA crosses it too). Details: laptop agent_space/pn/bw2-jitllm-q4_0-results.md.
+
+## Sizing the CUDA-only families on MI300X at de04cd4a (2026-12-17)
+
+Requested by Jeff Daily after his ruling on porter round 11 question 5: the families the old port opened to every HIP GPU by backend name stay out of the MI300 PR (deferral `jitllm-hip-cuda-only-families`), and each may come back as its own follow-up PR if the numbers justify it. This job measured the three small families granted by capability on MI300X at upstream's current code, and estimated the medium and large ones from the code. No lock taken, no state changed, nothing committed or pushed to the fork. The scratch trees were never committed and were removed at the end; their diffs are kept in this job's `logs/scratch-*.diff`.
+
+### Setup
+
+- One `cp -a` of the review11 job's `tc/` without `models*`, with the fixtures hard-linked (`cp -al`). Repointed to this job: every script, `tvm/setvars.sh`, the dist's `tornado-argfile`, the `ocl/` and `tvm/bin/{bin,sdk}` symlinks, `OpenCL-Headers.pc`, and the `libtornado-ck.so` RUNPATH (patchelf). The copied `var/hip-codecache` was deleted so every kernel compiled here. Afterwards, the scripts, `setvars.sh`, the dist and `ocl/` name no other job. The exception is `libtornado-ck.so`, whose only other-job strings are composable_kernel `__FILE__` paths from the rescope11 build, which nothing loads. `JAVA_HOME`, `which java` and `TORNADOVM_HOME` resolve to this job. `tornado --devices` shows OpenCL gfx942 and HIP AMD Instinct MI300X, 192 GB.
+- `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` in `$FLEET_VENV`, `rocm-sdk init`, `hipconfig --version` 7.17.26434. `HIP_VISIBLE_DEVICES=3` (the dispatcher's), `ulimit -c 0`, and a `timeout` around every GPU run.
+- New fixture: `GLM-4.7-Flash-Q8_0.gguf` from `unsloth/GLM-4.7-Flash-GGUF` (sha256 `8c0922b03326932a40315ce92bbee01cc836ad18664268019143c898bdd7dd0b`, 31.8 GB). It is jitllm's `deepseek2` family, as the round-1 notes record. No authentication was needed.
+- Trees: `wt-up` is upstream 69bdf068 with the port's pom hunk (the accel-test class path) and without upstream's uncompilable `Qwen35DequantGemmLifecycleAccelTest`, as Review 2026-12-17 did. `wt-lfm2`, `wt-q35` and `wt-ds2` are de04cd4a plus one scratch change each. Each was built with `./mvnw -B -Dtornadovm.sdk clean install -DskipTests`.
+
+### How each family was granted (by capability, not backend name)
+
+At the head every family gate is still `BackendId.CUDA`. Each scratch tree changes it to "CUDA, or a device granted `<family capability>`", the way upstream's own HIP selections read capabilities (for example `LaneAttentionPolicy.laneCooperativeAttention` on `shuffle-reduced-fp16-gemv`). The new name is not in `hipDefaultCapabilities`, so a run with no property is exactly the head's default. The family run sets `-Djitllm.hip.capabilities=<the head's seven>,<family capability>`, so the only difference between the two is the family.
+
+- **LFM2 warp kernels** (`lfm2-warp-kernels`, 2 files +14/-6). In `Lfm2Layers`: the `QuantizedProjections` warp-Q4_K flag, `warpRouter`, `warpExperts` (which drives `selectGateUp` and the Q5_K/Q6_K warp experts) and `shuffle32`. In `Lfm2PlanComponents`: `warpQ8_0Vocabulary` and `warpQ6_KVocabulary`. These are the same sites 1bb3e75a opened with `warpShuffleBackend`. `shuffle32()` is already true on HIP at the head, through `subgroup-shuffle-32`.
+- **Qwen3.5 split-KV decode** (`qwen35-split-kv-decode`, 2 files +14/-2). `Qwen35FFNLayers.attentionSplits` gets the capability alternative, as in 1bb3e75a. **What is new since the old port:** at the head, HIP's defaults include `subgroup-shuffle-32`. That makes `LaneAttentionPolicy.laneCooperativeAttentionHead256` true, so Qwen3.5 decode on MI300X already runs Metal's lane-cooperative 256-wide split-KV kernels (`processHeadsFlashAttentionSplitKVFP16PagedLaneHead256`), and the CUDA gate is never reached. The scratch change therefore also makes `laneHead256Attention()` return false when the capability is granted with an FP16 cache, so CUDA's warp-per-(head, split) kernel is selected instead. `PlanDispatchEvidence.assertQwen35DecodeAttentionForBackend` follows the same predicate, as 7db2f2ea did.
+- **DeepSeek2** (`deepseek2-kernels`, 1 main file +21/-2). `DeepSeek2PlanProvider.deviceUnsupported` admits HIP with the capability. `batchPrefillUnsupported` admits HIP with the capability, tensor cores and `int8-tensor-core-mma`, because the batched prefill's projections are `Int8GemmKernels` (CUDA grants both MMA capabilities together at sm_80). Two runs: `fam` (capability only; single-token plan) and `fam8` (plus `int8-tensor-core-mma`; batched prefill on int8 MFMA). A scratch `Glm47FlashCpuGpuParityAccelTest` and its fixture entry were added for the parity check (below).
+
+### Throughput (MI300X, whole GPU; median tok/s of `./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 5`, pp512 / tg128)
+
+"up" is upstream 69bdf068 at its gfx942 default, which grants nothing and refuses the FP16 cache, so it runs with `--fp32-kv-cache --no-cuda-graphs` as round 11 did. "head" is the family tree with no property, which is de04cd4a's default. "family" is the head's default plus the family capability. Script `tc/sz-bench.sh`, logs `logs/bench/`.
+
+| model | up | head | family | family vs head |
+|---|---|---|---|---|
+| LFM2-8B-A1B UD-Q4_K_XL | 1996 / 141 | 2628 / 409 | 2642 / **512** | tg +25% |
+| LFM2.5-24B-A2B UD-Q4_K_XL | 1102 / 73 | 1485 / 240 | 1488 / **263** | tg +10% |
+| Qwen3.5-0.8B Q8_0 | 2739 / 119 | 4159 / 426 | 4161 / 401 | tg -6% |
+| Qwen3.5-0.8B Q4_0 | 3226 / 120 | 3961 / 423 | 4024 / 405 | tg -4% |
+| Qwen3.5-0.8B Q4_K_M | 2866 / 115 | 1994 / 356 | 1930 / 330 | tg -7% |
+| Qwen3.5-0.8B Q8_0, `--depth 4096` | 1872 / 6.8 | 3375 / 340 | 3351 / 316 | tg -7% |
+| Qwen3.5-0.8B Q4_K_M, `--depth 4096` | 1963 / 6.8 | 1837 / 300 | 1829 / 276 | tg -8% |
+| GLM-4.7-Flash Q8_0 (`--gpu-memory 64GB`) | refused | refused | 143 / 147 (single-token plan) | runs at all |
+| GLM-4.7-Flash Q8_0, plus `int8-tensor-core-mma` | | | **1000 / 148** (batched prefill) | prefill 7x over single-token |
+
+- In each case only decode moves for LFM2: the warp router, experts and vocabulary are decode kernels, and prefill takes upstream's fragment kernels either way.
+- For Qwen3.5, CUDA's split-KV kernel is slower than what the head already runs, at depth 0 and at 4096 tokens of context, on all three quantizations. The head's lane-cooperative kernels are the better HIP choice.
+- Both "up" and "head" refuse DeepSeek2: `[GPUL-CFG-002] deepseek2 / Q8_0 cannot run: on hip, the deepseek2 layers are written for the CUDA backend`. The `fam8` pp512 spread is wide (913 +/- 196, median 1000) and tg128 is tight (148.0 +/- 0.04).
+- Aside, outside this job's question: at the head, Qwen3.5-0.8B Q4_K_M pp512 is slower than upstream's default (1994 against 2866). The family run agrees (1930). Round 11 measured Q8_0 only, where the head is faster (4159 against 2739). One run each; worth a leave-one-out before the MI300 PR's figures are final.
+
+### Correctness
+
+Classes ran one Maven invocation each (`tc/classes.sh`, `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dtest=<class>`, all fixtures linked), with the family property passed on the Maven command line. Logs are in `logs/classes/<family>/<config>/`. Counts are run / fail / error / skip.
+
+**LFM2** (`tc/sz-lfm2.txt`; head figures from porter round 11 and Review 2026-12-17 at de04cd4a on this GPU, not rerun):
+
+| class | up | head (round 11) | family |
+|---|---|---|---|
+| Lfm2CpuGpuParityAccelTest | 4/0/0/0 | 4/0 | 4/0/0/0 |
+| Lfm2BatchedPrefillParityAccelTest | 5/0/0/0 | 5/0 | 5/0/0/0 |
+| Lfm2Fp16KvParityAccelTest | 9/0/6/3 (FP16 cache refused) | 6 E -> 3 E (native-library cases) | 9/0/3/0 (the three native-library cases; the six others pass) |
+| Lfm2KernelAccelTest | 13/0/0/6 | | 13/0/0/0 |
+| Lfm2BatchKernelAccelTest | 16/0/0/15 | 16/7 F (Metal SIMD-group matrix, `subgroup-shuffle-32`) | 16/7/0/0 (the same 7, `Matrix8x8Float is not supported on HIP`) |
+
+- CPU parity with the warp kernels: worst relative L2 3.33e-6 (8B) and 5.75e-5 (24B), min cosine 1.00000000, 0 elementwise violations, bound 1e-4 / 0.999999. Upstream's default gives 3.67e-6 and 5.72e-5.
+- - Lfm2Fp16KvParity with the warp kernels (FP16 against FP32 cache, bound 0.12 / 0.996): worst rel L2 3.6e-4 and 5.5e-4 (8B), 0.0556 and 0.0590 (24B), min cosine 0.99826 or higher. The three errors are `native libraries ... are not implemented for lfm2moe / Q4_K ... on hip`, the native-library family below, and they were there at the head too.
+- Lfm2KernelAccelTest's six extra runs over "up" (`expertsQ4_KSimdgroup`, `expertsQ5_KSimd32`, `expertsQ6_KDownSimd32`, the two Simdgroup router selections, `simdgroupQ8_0MatchesTheBlockKernel`) come from `shuffle32()`, which the head's `subgroup-shuffle-32` already grants. So the class does not isolate the family. `routerLogitsWarpsMatchTheHost`, the warp router's own kernel test, runs and passes in every configuration. The family's evidence is the model-level parity above, which runs the warp router, experts and vocabulary on both fixtures.
+- Lfm2BatchKernel's 7 failures are round 11's (Metal SIMD-group matrix kernels selected by `subgroup-shuffle-32`), not this family.
+
+**Qwen3.5 split-KV decode** (`tc/sz-q35.txt`):
+
+| class | up | head | family |
+|---|---|---|---|
+| Qwen35SplitKvAttentionAccelTest | 2/0/0/2 | 2/0/0/0 | 2/0/0/0 |
+| Qwen35DecodeAttentionWarpNumericsAccelTest | 3/0/0/3 | 3/0/0/1 | 3/0/0/1 |
+| Qwen35Fp16KvSequenceReset{Batched,PrefillDecode,Standard}AccelTest | 1/0/1/0 each | 1/0/0/0 each | 1/0/0/0 each |
+| Qwen35BatchedFp16KvLifecycleAccelTest | 1/0/1/0 | 1/0/0/0 | 1/0/0/0 |
+| Qwen35MmaBatchedFp16KvLifecycleAccelTest | 1/0/1/0 | 1/0/0/0 | 1/0/0/0 |
+| GpuFp16KvQwen35Q4AccelTest | 3/0/3/0 | 3/3/0/0 | 3/3/0/0 |
+| GpuFp16KvQwen35Q8AccelTest | 3/0/3/0 | 3/3/0/0 | 3/3/0/0 |
+| Qwen35MmaBatchedPrefillWidth256Fp16KvParityAccelTest | 1/0/1/0 | 1/1/0/0 | 1/1/0/0 |
+
+- "up" errors are the refused FP16 cache, as in round 11.
+- Head and family have the same outcomes. With the capability granted, the three SequenceReset classes pass through `assertQwen35SplitKvAttention`, so CUDA's split-KV plan was built and its decode agrees with the reset-and-replay reference.
+- The two kernel-level classes already run CUDA's split-KV kernels on HIP at the head, because they gate on tensor cores, not on the plan.
+- The GpuFp16KvQwen35 failures are round 11's packed-decode outliers, the same both ways. FP16 against FP32 cache, worst rel L2 / min cosine:
+  - Q4_0 single-token: head 0.0507 / 0.99871, family 0.0511 / 0.99870.
+  - Q4_0 batched: head 0.0498, family 0.0436.
+  - Q8_0 single-token: head 0.0842 / 0.99656, family 0.0566 / 0.99840.
+  - Q8_0 batched: head 0.0669, family 0.0712.
+  - top-1 1.0 everywhere.
+- Width256Fp16KvParity is round 11's `deltaRuleScanWarp` plan assertion, unrelated.
+- So the CUDA kernel is correct on MI300X, and not better.
+
+**DeepSeek2** (GLM-4.7-Flash Q8_0):
+
+- Greedy text, round 1's method: `./jitllm run [--gpu --hip --tornadovm-sdk -v --gpu-memory 64GB] -m GLM-4.7-Flash-Q8_0.gguf --prompt "Explain why the sky is blue in three sentences." --temperature 0 --max-new-tokens 48 --stream false`. CPU (1.0 tok/s), HIP `fam` (single-token, 133 tok/s) and HIP `fam8` (batched prefill on int8 MFMA, decode 126 tok/s) produce **byte-identical text over the 48 generated tokens** (sha256 of the generated text equal across the three; `logs/ds2text/`).
+- The scratch logits parity class did not get as far as a comparison: on HIP the single-token and prefill/decode cases stop at plan construction with `TornadoRuntimeException: null object passed into streamIn() in task-graph layer_0` (`DeepSeek2Layers.appendLayer:362` -> `bindScratch`), and the batched case is refused without `int8-tensor-core-mma`. The bench and CLI build the same plan without error, so the difference is in how `GoldenCapture` constructs the state; not traced further here (budget). Upstream has no DeepSeek2 accelerator test at all, so a follow-up PR would have to add one and find this first.
+
+### Medium and large families (code read only; nothing run)
+
+A read-only child agent read the code at de04cd4a and TornadoVM 8.3.0. I checked its load-bearing claims in the source myself:
+- `Gemma4PlanProvider.java:196` is CUDA-only;
+- `NativePrefillSupport.java:425-426` is `CUDNN = !HIP && ...`;
+- `HipBlasLibraryProvider.java:76` maps `cublasGemmExFP16FP32` to hipBLAS;
+- `MIOpenLibraryProvider` serves `sdpaForward` through `CkAttentionNativeLib`, and `libtornado-ck.so` is in this dist;
+- `Helpers.java` lowers `tc_mma_m16n8k32_s8` on gfx942 to eight `__builtin_amdgcn_mfma_i32_4x4x4i8`.
+
+- **Native-library weight sets for Gemma 4 and LFM2.**
+  - The refusal ("no native-library path is implemented for gemma4 / Q4_0 on hip yet") comes from `NativeLibrarySupport.unsupported()`, because `Gemma4PlanProvider.nativeLibraryWeights` (196) and `Lfm2PlanProvider.nativeLibraryWeights` (108) return nothing off CUDA.
+  - Both families dequantize to FP16 with JIT kernels and then make one `CuBlas::cublasGemmExFP16FP32` task (`Gemma4BatchPrefillLayers:1365`, `Lfm2BatchPrefillLayers:1037`). That is the entry point Llama and Qwen3 already run on hipBLAS, with no cuBLASLt epilogue, batched GEMM or FP8.
+  - Change: two predicates plus HIP rows in `NativeLibrarySupportTest`, about 30 lines; the old port did it in f4f9d02f.
+  - No TornadoVM or ROCm change. Cost is the GPU parity runs: Gemma4Q4_0/Q8_0NativePrefillParity, Lfm2NativeBatchedPrefillParity, NativeLibrariesAccel. These are the three classes round 11 saw go skip -> error. The old port measured Gemma 4 Q8_0 native at rel L2 9.7e-5 against 2.5e-4 on this GPU (ca621553).
+  - Small.
+- **MIOpen attention.**
+  - jitllm's only SDPA call is `CuDnn::sdpaForward` in `Qwen3FP16LayersBatchPrefillMMA.java:1216-1229`, used by the F16 Llama/Qwen3 batched prefill (cuDNN frontend SDPA graph on CUDA).
+  - TornadoVM 8.3.0 already implements the HIP side, but not through MIOpen: `MIOpenLibraryProvider` routes `sdpaForward` / `sdpaForwardPackedQkv` to Composable Kernel `fmha_fwd` in `libtornado-ck` (fp16, top-left causal, head dim a multiple of 8 up to 256; built for gfx90a, gfx942, gfx950, gfx11, gfx12). ROCm 10.2's MIOpen also has a beta MHA API (`miopenCreateMhaProblem`, `miopen.h:6249-6446`), which nothing needs.
+  - The blocker in jitllm is the one `!HIP` in `NativePrefillSupport.java:425-426` (upstream's c74af0d1, no reason given), plus the HIP notices and descriptions.
+  - Risk: `probeSdpaThroughTornado` relies on `prepare()` refusing an unsupported shape, and on HIP `prepare()` only checks that `libtornado-ck` loads. The probe needs a shape check (or TornadoVM's HIP `prepare` does), or an unsupported head dim fails at launch instead of falling back.
+  - About 50-80 lines in jitllm. Optionally a shape-aware `prepare` in TornadoVM. No ROCm change. Tests: NativeAttentionCapability, NativePrefillNumerical, TaskGraphChainQwen3Native, the Llama/Qwen3 F16 batched parity classes.
+  - Small to medium.
+- **Int8 weight prepacking.**
+  - Needs `INT8_TENSOR_CORE_MMA` in `hipDefaultCapabilities` (`TornadoDevices.java:298-309`) and HIP in `WeightPrepacking.deviceRunsPrepackedKernels` (`WeightPrepacking.java:167-175`), about 30-50 lines with tests.
+  - TornadoVM 8.3.0 does lower the int8 `m16n8k32` tile on gfx942, correctly but as eight `v_mfma_i32_4x4x4i8`, not one native 16x16x32 i8 MFMA. Whether that beats the FP16 path has to be measured per family.
+  - Granting the capability also switches Qwen3.5's int8 GEMMs (`TensorCoreSupport.isInt8MmaCapable`) and DeepSeek2's batched prefill, so every family's parity must be rerun.
+  - The old port kept Llama Q4_0 unpacked (min cosine 0.99886 against 0.9991), and Gemma4Q4_0Parity misses its 5% budget under the packed path on MI300X (7.4%) and H100 (6.3%).
+  - DeepSeek2's `fam8` row above is this lowering's first throughput figure (prefill 7x over the single-token plan) and agrees token for token.
+  - No TornadoVM change for correctness; a native 16x16x32 i8 MFMA lowering would be an optional TornadoVM performance change.
+  - Medium: small code, broad validation.
+
+### Summary
+
+| family | capability it would need | correctness on MI300X | speedup over the head | size of the change | recommendation |
+|---|---|---|---|---|---|
+| LFM2 warp kernels | a family grant such as `lfm2-warp-kernels` in the CDNA3 defaults (or `warp-shuffle`, which RDNA4 also holds) | CPU parity 4/4 and batched 5/5 at the Q8_0 bound (rel L2 5.75e-5 against 1e-4), FP16-cache parity 6/6; no new failure | decode +25% (8B), +10% (24B); prefill unchanged | 2 files, about 20 lines plus a TornadoDevicesTest row | **Yes, as a small follow-up PR.** It is a clean decode gain at full parity. The open choice for the PR is the gate: a new LFM2 grant only CDNA3 gets, or `warp-shuffle`, which would also turn it on for RDNA4 and so needs an R9700 run first. |
+| Qwen3.5 split-KV decode | `qwen35-split-kv-decode`, which must also override the lane-cooperative head-256 path the head already takes | same outcomes as the head in all 10 classes; FP16-cache error on par | decode 4-8% slower (d0 and d4096, Q8_0, Q4_0, Q4_K_M) | 2 files, about 15 lines | **No.** The head already runs a split-KV decode on HIP (Metal's lane-cooperative kernels through `subgroup-shuffle-32`), and it is faster than CUDA's kernel here. Nothing to send. |
+| DeepSeek2 (GLM-4.7-Flash) | `deepseek2-kernels`; its batched prefill also needs `int8-tensor-core-mma` | 48 greedy tokens byte-identical to the CPU in both plans; logits parity not obtained (harness stops at a null scratch buffer) | refused at the head; runs at 147 tok/s decode, pp512 143 single-token, 1000 with int8 MFMA | 1 file, about 20 lines; plus a new accelerator test and the harness fix | **Not yet.** It turns a refusal into a working model, but upstream has no DeepSeek2 test, the parity class fails before comparing, and its fast prefill depends on the int8 grant. Send after the int8 prepacking decision, with a parity test. |
+| Native-library weights (Gemma 4, LFM2) | none new: `nativeLibraryWeights` for HIP in two providers | not run (old port: Gemma 4 Q8_0 9.7e-5 against 2.5e-4, ca621553) | not measured | about 30 lines, no TornadoVM or ROCm change | Worth sizing on the GPU next: small code, and it fixes the three native-library classes that error on HIP today. |
+| MIOpen attention (CK SDPA) | none new: drop `!HIP` from `Probe.CUDNN`, add a HIP shape check | not run | not measured | 50-80 lines; optional TornadoVM `prepare` shape check | Plausible later PR, after a measurement against the JIT attention on F16 Llama/Qwen3 prefill. |
+| Int8 weight prepacking | `int8-tensor-core-mma` in the CDNA3 defaults, HIP in `WeightPrepacking` | not run (old port: Llama Q4_0 packed missed cosine; Gemma 4 Q4_0 budget missed on MI300X and H100) | not measured (lowering is 4x4x4 MFMA emulation) | 30-50 lines; broad revalidation; optional TornadoVM native i8 MFMA | Not before a perf measurement per family; it gates DeepSeek2's prefill and Qwen3.5's int8 GEMMs too. |
