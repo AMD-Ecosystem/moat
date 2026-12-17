@@ -3000,3 +3000,116 @@ By class: 28 pass both ways, **30 go from failing to passing**, 1 from skipped t
 ### Question for Jeff
 
 1. **Enable the defaults on gfx950 as recommended (version 95, all seven families, FP16 cache, graphs) in the next porter round?** Recommendation: yes. The other choice is to leave gfx950 on upstream's defaults, which here are 1.6x to 53x slower and fault on Granite 3.2 2B F16 (`hipErrorIllegalAddress`, reproduced twice).
+
+## Measurement of upstream's HIP defaults on gfx1100 at de04cd4a (2026-12-16)
+
+Requested by Jeff Daily (ruling of 2026-12-16 on round 11 question 3): measure upstream's RDNA4 defaults (seven kernel families, FP16 key/value cache, graph replay) on gfx1100 before the upstream PR, so that a later porter round turns them on wherever they help and stay correct. Measurement only: no lock, no state change, nothing pushed to the fork; a reviewer job held the lock for the same head. Fork `moat-port` **de04cd4a**, one AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES` from the dispatcher, `ulimit -c 0`, `timeout` around every GPU run. Everything ran one at a time on the GPU (2026-12-17 UTC).
+
+**Result: the defaults help every model on gfx1100 (pp512 2x to 163x, tg128 1.6x to 2.9x; at 4096 tokens of context Llama-3.2-1B decodes at 225 tok/s instead of 11, Llama-3.1-8B at 54 instead of 1.75), and the packed integer-dot misses are MI300X's, digit for digit. But they are not yet correct on this GPU for one family: with `tensor-core-mma` granted, LFM2.5-24B-A2B batched prefill computes wrong logits (98% of elements outside tolerance) and then faults the device (`hipErrorIllegalAddress`).** The cause is upstream's wave32 matrix-fragment GEMMs (`PrefillFragments`, on for HIP devices with 32-wide fragments, so RDNA only; MI300X and MI355X never run them): `-Djitllm.prefill.fragments=false` makes LFM2 pass. Turning fragments off globally is not the fix, because Qwen3.5 and Gemma 4 prefill lose 4x to 12x. Recommendation below: enable all at `HIP 11.0` together with an LFM2-only fix, otherwise leave gfx1100 on upstream's default.
+
+### Toolchain
+
+- No earlier jitllm job had been on this host, so everything was built or fetched fresh in the job directory: JDK Temurin 21.0.13.1+2 (Adoptium), Maven through the project's `./mvnw` with `MAVEN_USER_HOME` and `-Dmaven.repo.local` in the job directory.
+- TornadoVM **v8.3.0** `8f699416` cloned fresh: `TORNADO_CK_GPU_TARGETS=gfx1100 make jdk21 BACKEND=opencl,hip` (as round 11). The build wrote `setvars.sh` naming this job's JDK and dist; `env.sh` sources it and then sets `JAVA_HOME` again; `echo $JAVA_HOME` and `which java` both this job's. `tornado --devices`: HIP 1:0 `AMD Radeon Pro W7800 48GB`, 45 GB; the OpenCL backend enumerates the host's other gfx1100 cards (OpenCL ignores `HIP_VISIBLE_DEVICES`) but every run here is `--hip` or `-Dtornado.hip.priority=50`.
+- TornadoVM 8.3.0's `Helpers.MMA_COMMON` routes every `__GFX11__` target to `TC_WMMA11` (`__builtin_amdgcn_wmma_f32_16x16x16_f16_w32`), so tensor-core MMA is WMMA here.
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx1100==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`; a real copy in the job venv, the image's 10.1.0 untouched), `rocm-sdk init`, `ROCM_PATH=$(rocm-sdk path --root)`; `hipconfig --version` 7.17.26434. OpenCL through a job-local `libOpenCL.so.1 -> $ROCM_PATH/lib/opencl/libamdocl64.so.2` on `LD_LIBRARY_PATH`.
+- Fork cloned fresh at de04cd4a, `./mvnw -B -Dtornadovm.sdk clean install -DskipTests` for the benches, and a second worktree at de04cd4a for the test classes. One tree serves both configurations, because on this GPU they differ only by properties. `git status --porcelain` clean in both at the end.
+- Fixtures: 54 files from the Hugging Face repositories the round 1 notes name, plus `unsloth/Qwen3-4B-GGUF` (Qwen3-4B Q8_0, `eed55523...`), `bartowski/Meta-Llama-3.1-8B-Instruct-GGUF` (`Meta-Llama-3.1-8B-Instruct-Q8_0.gguf` saved as `meta-llama-3.1-8b-instruct.Q8_0.gguf`, `9da71c45...`), `Qwen/Qwen3-8B-GGUF`, `unsloth/Llama-3.2-3B-Instruct-GGUF`, `unsloth/granite-4.0-1b-GGUF`, `unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF`, `Qwen/Qwen2.5-1.5B-Instruct-GGUF`, `unsloth/Qwen3.8-27B-GGUF`, `unsloth/LFM2-8B-A1B-GGUF` and `unsloth/LFM2.5-24B-A2B-GGUF`. Of the 42 files `GoldenFixture` pins, all present and 38 match the pinned SHA-256; the other four are round 1's same-named substitutes (Llama 1B F16, Llama 1B Q4_0, Qwen3-0.6B Q8_0, Qwen1.5-MoE Q8_0). `granite-3.2-2b-instruct-Q8_0.gguf` must come from `bartowski/ibm-granite_granite-3.2-2b-instruct-GGUF` (renamed): `ibm-research/granite-3.2-2b-instruct-GGUF` publishes a different file under that exact name.
+- Configurations. **Before** = upstream's default on this GPU, no property. It refuses the FP16 cache (`[GPUL-CFG-002] an FP16 key/value cache (the default) is not supported for llama / Q8_0 / BATCH_PREFILL_DECODE on hip: the hip kernels have no verified FP16 key/value path`), so the benches run with `--fp32-kv-cache --no-cuda-graphs`, as round 11's "before" did. **After** = `JAVA_TOOL_OPTIONS="-Djitllm.hip.capabilities=tensor-core-mma,packed-integer-dot,warp-shuffle,subgroup-shuffle-32,packed-half2-math,single-pass-rms,shuffle-reduced-fp16-gemv -Djitllm.hip.fp16KeyValue=true -Djitllm.cudaGraphs=true"`; the bench banner prints `KV cache : FP16`, `MMA / tensor cores : FP16 tensor-core MMA ... (prefill)`, `Native libraries : hipBLAS`, `CUDA graphs : on`. Only one of the 80 classes sets one of these properties itself (Qwen35SyntheticBatchPrefillParity forces `jitllm.kvcache.fp32=true`, as upstream intends).
+- Scripts in the job's `tc/` (`env.sh`, `fetch_models.py`, `bench.sh`, `run-bench.sh`, `run-depth-loo.sh`, `loo.sh`, `classes.sh`, `run-classes.sh`, `run-followup.sh`, `summarize.py`, `table.sh`), logs in `logs/` (container-local).
+
+### 1. The device version string
+
+A probe in the `org.beehive.jitllm.backend.tornado.device` package (compiled against de04cd4a's classes, run with the SDK's `tornado-argfile`) prints the HIP device's `getDeviceInfo()` and calls the package-private methods:
+
+```
+id=0x10000000, deviceName=AMD Radeon Pro W7800 48GB, type=CL_DEVICE_TYPE_GPU, available=true
+Device version   : HIP 11.0
+hipArchitecture=110 hipDefaultsApply=false
+defaultCaps=[]
+```
+
+So `hipDefaultsApply` at de04cd4a does not match gfx1100 (`110 / 10 == 12` is false and `110 != HIP_CDNA3`); the gate would need `architecture == 110` (a `HIP_RDNA3 = 110` beside `HIP_CDNA3`). The string is TornadoVM's HIP compute-capability major.minor; ROCm reports 11.0 for gfx1101 and gfx1102 (Radeon RX 7800/7700/7600, W7700/W7600) as well, as far as known, so a gate on 110 would also admit those unmeasured RDNA3 parts (not checked here: only gfx1100 is on this host). RDNA3.5 (gfx1150/gfx1151) reports 11.5 and would not match.
+
+### 2. Throughput
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v [flags] -m <model> --pp 512 --tg 128 --repetitions 5`, median tok/s, pp512 / tg128, round 11's model set. The two middle columns split the cache and graph settings as round 11's table did (families set by property in both):
+
+| model | before | families, FP32 cache, graphs | families, FP16 cache, no graphs | after (all) | speedup pp / tg |
+|---|---|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 289 / 127 | 3034 / 251 | 4043 / 152 | 4140 / 257 | 14x / 2.0x |
+| Qwen3-4B Q8_0 | 58 / 55 | 780 / 85 | 1130 / 54 | 1155 / 85 | 20x / 1.6x |
+| Llama-3.1-8B Q8_0 | 29.9 / 28.6 | 478 / 56 | 567 / 46 | 579 / 62 | 19x / 2.2x |
+| gemma-4-E2B Q8_0 | 48.7 / 49.0 | 4036 / 101 | 6466 / 49 | 7946 / 102 | 163x / 2.1x |
+| Qwen3.5-0.8B Q8_0 | 6657 / 92 | 11892 / 178 | 12001 / 85 | 14936 / 179 | 2.2x / 1.9x |
+| Qwen3-0.6B F16 | 309 / 92 | 3353 / 265 | 7262 / 129 | 7955 / 266 | 26x / 2.9x |
+
+- Graph replay carries decode on this GPU (tg128 drops 26% to 52% without it); the FP16 cache adds 1.2x to 2.4x to prefill at depth 0 (unlike MI300X, where Qwen3-0.6B F16's prefill was faster with the FP32 cache). The before Gemma 4 run selected `STANDARD` (no batched prefill without tensor cores), so its pp512 is single-token prefill.
+- Each figure is one invocation (five repetitions); the leave-one-out runs below repeat the after configuration with one family missing and agree within a few percent wherever that family is neutral.
+
+### 3. Depth (4096 tokens of context)
+
+`--depth 4096` added to the same command, pp512 / tg128:
+
+| model | before | families, FP32 cache, graphs | after (all) |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 117 / 11.2 | 442 / 48 | 4023 / 225 |
+| Llama-3.1-8B Q8_0 | 9.71 / 1.75 | 94 / 8.5 | 554 / 54 |
+
+The before 8B depth run took 65 minutes (90-minute timeout). As on MI300X and MI355X, the FP16 cache is what makes long-context decode usable: with the families and graphs but the FP32 cache, 8B decode at depth is 8.5 tok/s.
+
+### 4. Leave one family out
+
+FP16 cache and graphs on, the seven families minus one (`loo.sh`), pp512 / tg128:
+
+| left out | Llama-3.2-1B Q8_0 | Qwen3-0.6B F16 | Qwen3.5-0.8B Q8_0 | gemma-4-E2B Q8_0 |
+|---|---|---|---|---|
+| (all seven) | 4140 / 257 | 7955 / 266 | 14936 / 179 | 7946 / 102 |
+| tensor-core-mma | 283 / 259 | 313 / 265 | 8212 / 180 | 101 / 102 (single-token prefill) |
+| packed-integer-dot | 4096 / 175 | 7871 / 270 | 14881 / **231** | 7899 / **108** |
+| warp-shuffle | 4139 / 259 | 7549 / 266 | 14616 / 179 | 7760 / 101 |
+| subgroup-shuffle-32 | 4009 / 258 | 7509 / 265 | 14561 / 149 | 7597 / 100 |
+| packed-half2-math | 3939 / 257 | 7482 / 265 | 14441 / 179 | 7615 / 101 |
+| single-pass-rms | refused | refused | 14298 / 174 | 7619 / 87 |
+| shuffle-reduced-fp16-gemv | 3767 / 257 | 7419 / 265 | 14574 / 178 | 7491 / 94 |
+
+"refused" is round 11's `[GPUL-CFG-002] an FP16 key/value cache ... is not supported for llama / Q8_0 / BATCH_PREFILL_DECODE on hip: the non-NVIDIA decode layers keep an FP32 cache` (the Llama and Qwen3 FP16-cache layers need `single-pass-rms`). The pattern is MI300X's: tensor-core-mma carries prefill (1.8x on Qwen3.5, 15x to 79x on the others), packed-integer-dot carries Llama decode (1.5x) and costs Qwen3.5 decode (231 against 179, more than MI300X's 478 against 424) and Gemma 4 decode a little (108 against 102), subgroup-shuffle-32 carries Qwen3.5 decode (1.2x), single-pass-rms gates the FP16 cache and adds 17% to Gemma 4 decode, shuffle-reduced-fp16-gemv adds 8% to Gemma 4 decode; warp-shuffle and packed-half2-math are neutral to a few percent (packed-half2-math is granted to every non-OpenCL backend by upstream anyway).
+
+### 5. Correctness, the 80 classes
+
+Round 11's set, regenerated from the tree (every `*ParityAccelTest` but Metal and MLX, and every `GpuFp16Kv*AccelTest`; 80 classes). One `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>` each, `JITLLM_TEST_MODELS` set, all "before" classes (2 h 30 min, mostly the CPU reference side of the Qwen2-MoE classes) and then all "after" classes (1 h 27 min), one after the other.
+
+| | tests | fail | error | skip |
+|---|---|---|---|---|
+| before | 262 | 5 | 78 | 44 |
+| after | 262 | 19 | 36 | 30 |
+| MI300X round 11 before / after | 262 | 7 / 17 | 76 / 31 | 47 / 33 |
+
+By class: 34 pass both ways, **26 go from failing to passing**, 1 from skipped to passing (LlamaNarrowChunkPrefill), 3 skip both ways (GpuFp16KvGranite4F16 and Qwen35F16BatchedPrefill: no fixture published; Qwen35PackedDecode: CUDA-only), 2 fail both ways, 2 error both ways, 6 go from error to failure, 3 from passing to failing and 3 from skipped to error.
+
+- **Fail -> pass (26):** Facade; the 17 GpuFp16Kv classes that stopped at the refused FP16 cache (DeepSeekQwen2Q8, Gemma4Q4, Granite4Q8, GraniteF16, GraniteQ8, Llama8BQ8, LlamaF16, LlamaQ8, MistralQ8, Phi3F16, Phi3Q8, Qwen2F16, Qwen2MoeQ4, Qwen2Q8, Qwen3F16, Qwen3Q8, Qwen3_8BQ8); Gemma4KQuantBatchedPrefill, Gemma4Q4_0BatchedPrefill, **Gemma4Q8_0BatchedPrefill** and LlamaBatchedPrefill (batched prefill refused without tensor cores; Gemma4Q8_0BatchedPrefill passes cleanly here, 2.4e-5% elementwise against 0.01%, where MI300X and MI355X miss at 0.0369%); Qwen35MmaBatchedPrefill and Width64 ("built its attention-output projection on the scalar path"); and **GraniteCpuGpuParity and LoweredGraniteParity**, which fail at the default with a device fault: `granite_3_2_2b_f16` single-token decode returns garbage (cosine -0.08, argmax 64/64 wrong) and the next case `hipStreamSynchronize failed: hipErrorIllegalAddress (700)`, the later cases in the same JVM then `hipMalloc status=700`. MI355X saw the same at its default, so upstream's scalar HIP default faults on Granite 3.2 2B on both architectures; not investigated, since the defaults replace that path.
+- **Pass -> fail (3):**
+  - `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity`: `relative L2 0.0565826 exceeds 0.0550000 at row 40`, min cosine 0.99841527 (MI300X 0.0565781 / 0.99841552). Passes with packed-integer-dot left out (5.8e-6 / 1.00000000). This is the case the investigation and the NVIDIA rounding-noise check of 2026-12-17 settled as the bound sitting inside rounding noise on both backends.
+  - `Gemma4Q4_0ParityAccelTest`: `1219683/16515072 elementwise violations (7.385%) exceed the 5.000% budget ... worst was 123x`, identical to MI300X; passes with packed-integer-dot left out (0 violations).
+  - **`Lfm2BatchedPrefillParityAccelTest`, new on gfx1100** (passes on MI300X): `lfm2_5_24b_a2b_batchedPrefillParityAt64` `Q4_K: 7927771/8064000 elementwise violations (98.31%) ... worst was 790x tolerance`; `...At512` `hipStreamSynchronize failed: hipErrorIllegalAddress (700)`; the three `lfm2_8b_a1b` cases then fail `hipMalloc status=700` in the same JVM. Bisected one class run at a time, all else as after: still fails with graphs off, with the FP32 cache, and without any one of packed-integer-dot, warp-shuffle, packed-half2-math, single-pass-rms or shuffle-reduced-fp16-gemv; without subgroup-shuffle-32 the fault goes away but both 24B cases still fail (98.31% at 64, `NaN/Inf in GPU logits, row 0` at 512) while the three 8B cases pass; **passes 5/0/0/0 without tensor-core-mma, and passes 5/0/0/0 with every family on and `-Djitllm.prefill.fragments=false`**; `-Djitllm.prefill.fragmentAttention=false` alone does not help. `PrefillFragments.enabled()` is true only on HIP when `getMatrixFragmentCaps()` reports matrix units with a group size of 32, so wave32 WMMA (RDNA3 here; RDNA4 is upstream's verified target), never MFMA. In `Lfm2BatchPrefillLayers` it turns on the fragment expert and dense GEMMs (`FragmentExpertKernels.groupedQ8` through `fragmentTiles`/`fragmentDense`); the fixture comments say the 24B keeps attention, dense layers and token embedding in Q8_0 where the 8B's embedding is Q6_K; which fragment GEMM fails for the 24B shapes was not isolated. Not known whether RDNA4 shows it (no gfx12 GPU here).
+- **Skip -> error (3):** Gemma4Q4_0NativePrefill, Gemma4Q8_0NativePrefill and Lfm2NativeBatchedPrefill force `--with-native-libraries`, which upstream does not implement for Gemma 4 or LFM2 on HIP. Before, they skipped at the refused FP16 cache. As on MI300X.
+- **Error -> error (2):** Glm5NextDecodeParity (22 E both ways, "the glm5next layers are written for the CUDA backend"). Lfm2Fp16KvParity 6 E -> 4 E: the three native-library cases (as MI300X) plus `lfm2_5_24b_a2b_batchedPrefillParity`, the same fragment fault (`hipErrorIllegalAddress`); with `-Djitllm.prefill.fragments=false` only the three native-library errors remain.
+- **Error -> fail (6), the packed integer-dot decode and plan assertions:**
+  - GpuFp16KvLlamaQ4 (cosine 0.99927, rel L2 0.0383, MI300X 0.038), GpuFp16KvGemma4Q8 (0.99995 / 0.0133 batched, 0.99995 / 0.0132 single-token), GpuFp16KvQwen35Q4 (0.99864 / 0.0525 batched, 0.99871 / 0.0507), GpuFp16KvQwen35Q8 (0.99797 / 0.0650 batched, 0.99656 / 0.0842; MI300X 0.0842 / 0.0669), and GpuFp16KvLlama3B (Llama-3.2-3B Q8_0 batched 0.99960 / 0.0287, single-token 0.99912 / 0.0434; Q4_0 batched 0.99943 / 0.0343, single-token 0.99800 / 0.0648; top-1 1.0 in all four), the class MI355X found and MI300X never ran. With packed-integer-dot left out every one of these five classes passes: LlamaQ4 0.0010; Gemma4Q8 3.5e-4 / 2.1e-4; Qwen35Q4 1.1e-3 / 4.6e-4; Qwen35Q8 9.3e-4 / 3.5e-4; Llama3B 1.3e-3 / 6.2e-4 / 1.1e-3 / 5.5e-4.
+  - Qwen35MmaBatchedPrefillWidth256Fp16KvParity: numerics inside the bound (rel L2 0.0507 against 0.12, cosine 0.99922) and then `the batched attention kernel this plan compiled expected:<[attentionBatchFP16PagedTensorCoreT32]> but was:<[flashHead256Paged]>`, an assertion of CUDA's plan (MI300X failed the same class on a different plan assertion, `deltaRuleScanSegmented`).
+- **Fail both ways (2):** Qwen35MmaBatchedPrefillWidth128 and Width256Parity: numerics inside the bound (rel L2 0.0429 against 0.12, cosine 0.99927), then `layer 0 ssm_out dequantization lanes expected:<15728640> but was:<31457280>`, a plan-shape assertion (before: "no dequantization task, and this device has no int8 tensor cores").
+- Pass both ways here, unlike MI300X: Qwen35MMAQ5_KPairedParity (4/0/0/1) and Qwen35SyntheticParity (2/0/0/0), the Q5_K case upstream's #362 records as failing. Qwen2MoE CPU-parity and batched prefill pass both ways here (MI355X ran out of its test budget at the default).
+- FP16 against FP32 cache (`[kv-precision]` lines, after), inside the 0.01 / 0.9999 bound: 27 rows over Llama 1B F16 and Q8_0 (batched, single-token, prefill/decode), Llama-3.1-8B Q8_0 batched, Qwen3 0.6B F16 and Q8_0, Qwen3-8B Q8_0 batched, Qwen2.5 0.5B and 1.5B F16 and Q8_0, DeepSeek-R1-Distill-Qwen 1.5B Q8_0, Phi-3 mini F16 and Q8_0, Granite 3.2 2B F16 and Q8_0 and 4.0 1B Q8_0, Mistral-7B Q8_0, Gemma 4 E2B Q4_0: min cosine 0.9999956, max rel L2 0.0031 (Qwen2.5 0.5B F16, as MI300X), top-1 1.0. Qwen1.5-MoE Q4_0 (0.040) passes its class, as on MI300X. Outside the bound, only the packed-decode rows above.
+
+### Recommendation for gfx1100
+
+**Enable all: the seven families, the FP16 key/value cache and graph replay, gated on `Device version : HIP 11.0` (`hipArchitecture` = 110), in the same porter round as a fix that keeps LFM2's batched prefill off the matrix-fragment GEMMs on gfx11.** Without that fix, leave gfx1100 on upstream's default: the defaults would make LFM2.5-24B-A2B batched prefill return wrong logits and fault the device, which is a correctness regression no speedup excuses.
+
+- Every family pays for itself or is neutral; no subset avoids the LFM2 defect without giving up the speedup, because `tensor-core-mma` is both what makes prefill up to 79x faster and what turns the fragment GEMMs on. The global `jitllm.prefill.fragments=false` switch fixes LFM2 but costs Qwen3.5 prefill 12x (14936 -> 1287) and Gemma 4 4.4x (7946 -> 1809), with Llama and Qwen3 within 10% (all six models, every family on: Llama-3.2-1B 4435 / 263, Qwen3-0.6B F16 5561 / 266, Qwen3-4B 1050 / 87, Qwen3.5-0.8B 1287 / 178, gemma-4-E2B 1809 / 102, Llama-3.1-8B 559 / 63); Qwen3.5 and Gemma 4 pass their parity classes with fragments on. So the fix is LFM2-local: in `Lfm2BatchPrefillLayers`, do not take `fragmentExperts`/`fragmentTiles` on gfx11 (falling back to the `GroupedExpertMmaKernels` path, which is what `fragments=false` selects and which passes here), or find and fix the fragment kernel for the 24B shapes. Gate it by device version, so RDNA4 keeps what upstream verified. The porter must validate it with Lfm2BatchedPrefillParity and Lfm2Fp16KvParity on gfx1100.
+- Keep packed-integer-dot, as on CDNA3: it carries Llama decode, and every miss it causes on this GPU is the same case, with the same digits, as MI300X and MI355X (top-1 1.0, passing without it). Its cost on Qwen3.5 decode is larger here (231 -> 179 tok/s, 23%).
+- Version 110 is also what gfx1101 and gfx1102 report (RDNA3 parts not measured here); whether to admit them on gfx1100's evidence is Jeff's call. The README and comments should then say what was measured (Radeon Pro W7800, gfx1100).
+
+### Questions for Jeff
+
+1. **Enable the defaults on gfx1100 (version 110, all seven families, FP16 cache, graphs) in the next porter round, together with an LFM2-only change that keeps LFM2's batched prefill off the wave32 fragment GEMMs on gfx11?** Recommendation: yes. The alternative is to leave gfx1100 on upstream's default, which here is 2x to 163x slower and faults on Granite 3.2 2B F16 (`hipErrorIllegalAddress`). A third option, enabling it without the LFM2 change and listing LFM2.5-24B as a known issue, is not recommended: it ships a device fault.
+2. **Is RDNA4 affected?** Upstream turned the same fragment path on for RDNA4 (#362). If a gfx1201 host is available, one run of `Lfm2BatchedPrefillParityAccelTest` at de04cd4a with no property (RDNA4's defaults are on there) says whether the fragment defect is in upstream's verified configuration too; if it is, the fix is shared code and belongs in the PR body as a fix for their RDNA4 path, not a gfx11 gate.
