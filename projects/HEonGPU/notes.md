@@ -8687,3 +8687,68 @@ Still owed before merge:
 - Windows stays blocked (hipMM 5.0 does not build on Windows); that gate is waived.
 - The fork's main mirror is still at 62fa9b9; fast-forward it to 13a8a3a.
 ````
+
+## Validation 2026-12-17 (linux-gfx1100, Radeon Pro W7800, ROCm 10.1.0 pip SDK) -- completed at `7dce92a`
+
+Dispatched by Jeff Daily, fleet job `rx7900-20261217-002026-val-heongpu-41`. Waited for the fix round as asked: polled `port/HEonGPU` every 5 minutes from 06:22Z; at 07:29:52Z it read `review-passed` with `head_sha` = `reviewed_sha` = `7dce92ab6e6e06cb386743759b84dddd0d6e3baa` (`fix.branch` `moat-fix-41`, base `1b4e781`). Revalidation from this platform's `validated_sha` `1b4e781` across the merge of upstream `13a8a3a` (BGV scheme, fused NTT kernels, batched CKKS bootstrapping, 2.4.0) plus `7c372ca` and `7dce92a`: real code changes, so a full real-GPU run from a fresh clone and fresh build trees, no carry-forward. The gfx90a reviewer noted that host heuristics (`l2_cache_size()`, `multiprocessor_count()`) can pick different kernel paths on this card than on MI250X, so this run is new coverage, not a repeat.
+
+GPU: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3, wave32), one of four. No dispatcher pin; GPUs 1 and 2 were busy with other containers' processes, so `HIP_VISIBLE_DEVICES=3` (idle). One GPU process at a time, `ulimit -c 0`. ROCm 10.1.0 pip SDK (`_rocm_sdk_devel`, `hipconfig --version` 7.16.26385). Host load was high during the run (load average ~75, another job holding ~43 cores), so builds ran at `-j8` (`MAX_JOBS`) and wall times below are inflated against the 2026-11-17 record.
+
+Fork cloned into `projects/HEonGPU/src` of a `moatlib.py worktree HEonGPU` worktree, `git fetch origin moat-fix-41`, `git checkout 7dce92a`, `git submodule update --init --recursive`: GPU-FFT `7f05858`, GPU-NTT `04b1103`, RNGonGPU `e2f4a85` (nested GPU-NTT `95c739c`), unchanged pins; configure applied `thirdparty/patches/*.patch` itself.
+
+Prerequisites, all inside the job directory: CMake 4.1.3 (`pip download --no-deps cmake==4.1.3`, wheel unpacked with `python -I -m zipfile -e` into `<job>/tools/cmakewhl`; host cmake is 3.31.6), GMP 6.3.0 / NTL 11.5.1 / gf2x from the Ubuntu noble packages (`apt-get download libgmp-dev libgmpxx4ldbl libntl-dev libntl44 libgf2x3`, `dpkg -x` into `<job>/deps/prefix`; `libgmp.so` -> system `libgmp.so.10.5.0`). New trap: `gmp.h` sits in `include/x86_64-linux-gnu/` in the Debian package, and the port's `find_path(GMP_INCLUDE_DIR ... PATH_SUFFIXES include)` does not look there, so configure first failed "GMP not found ... set GMP_ROOT"; copying `include/x86_64-linux-gnu/*` up to `include/` fixed it. (The 2026-11-17 record on this host must have done the same without writing it down.) A system `libgmp-dev` puts it on the compiler's default search path, so this only affects an unpacked prefix.
+
+```bash
+R=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel
+export PATH=<job>/tools/cmakewhl/cmake/data/bin:$PATH GMP_ROOT=<job>/deps/prefix NTL_ROOT=<job>/deps/prefix LD_LIBRARY_PATH=<job>/deps/prefix/lib HIP_VISIBLE_DEVICES=3
+common="-G Ninja -DCMAKE_PREFIX_PATH=$R -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DGPU_TARGETS=gfx1100 -DAMDGPU_TARGETS=gfx1100 -DCMAKE_BUILD_TYPE=Release -DHEonGPU_BUILD_TESTS=ON"
+cmake -S projects/HEonGPU/src -B <job>/build/static $common -DHEonGPU_BUILD_EXAMPLES=ON -DHEonGPU_BUILD_BENCHMARKS=ON
+cmake --build <job>/build/static -j8 -- -k 0
+cmake -S projects/HEonGPU/src -B <job>/build/shared $common -DHEonGPU_BUILD_SHARED=ON
+cmake --build <job>/build/shared -j8 -- -k 0
+ulimit -c 0
+ctest --test-dir <job>/build/static --output-on-failure -j1   # twice
+ctest --test-dir <job>/build/shared --output-on-failure -j1
+# then every executable under build/static/bin/examples and bin/benchmark, one at a time, timeout 900
+```
+
+Wrapped in `utils/timeit.sh HEonGPU compile|test`.
+
+### Build
+
+- Static: configure rc 0; build rc 0, 0 `FAILED:`, 0 `error:` lines. 354 ninja steps; the first `cmake --build` was stopped by the session's 20-minute background limit at step 153 and the rerun finished the remaining 201 steps (1068 s) with no clean in between. 60 test, 36 example, 4 benchmark executables (published head: 49 / 28 / 3), the same counts as the gfx90a porter run.
+- Shared: configure and build rc 0 (305 s, 279 steps), 0 `FAILED:`, 0 `error:`; `libheongpu.so.2.4.0`.
+- Fetched dependencies as before: hipMM (`_deps/rmm-src`) and libhipcxx `release/26.10` (`libhipcxx@3.4.0`).
+
+### Tests (serial, `-j1`)
+
+| Run (W7800, gfx1100) | Result | Time |
+|---|---|---|
+| static, run 1 | **416/416 passed** | 287.4 s |
+| static, run 2 | **416/416 passed** | 245.3 s |
+| shared (`HEonGPU_BUILD_SHARED=ON`) | **411/411 passed**, incl. `Shared_Library_Users_Share_The_Memory_Pool` and `_Random_Number_Generator` | 202.5 s |
+
+This platform at `537cdca` (carried to `1b4e781`): static 317/317, shared 312/312. +99 in both, the same counts as the gfx90a porter run at `7dce92a` (416 / 411): the 11 new BGV test executables (79 BGV ctest cases, all passed) and the new cases in existing files. No failure, no timeout, no flake across the two static runs. Times roughly 2x the November record (133 s), consistent with +31% tests on a loaded host; not a regression measurement.
+
+### Examples and benchmarks (static build, each alone, `timeout 900`)
+
+All 36 examples and 4 benchmarks rc 0 (35 s total). Values:
+
+- `20_basic_bgv`: `1,144,529,961,64,...` / `49,2916,36,10000,64,...`, then `6,864,3174,5766,384,...` / `294,17496,216,60000,384,...`; noise budget 82 -> 51 -> 46 -> 9 bits. Same numbers as gfx90a and as `1_basic_bfv` here.
+- `21_bgv_key_switching`: squared rows, then the row rotations and the column swap give the expected permutations of `1,144,529,961,64,...` / `49,2916,36,10000,64,...`.
+- `22_bgv_mod_switching`: `x^4 + x` = `0, 2, 18, 84, ...`, "Correct: yes".
+- `23_basic_bgv_logic`: AND `0,0,0,1`, OR `0,1,1,1`, XOR `0,1,1,0` for `a = 0,1,0,1`, `b = 0,0,1,1` (truth tables).
+- `24_bgv_serialization`: decrypts to `144, 529, 64, ...`.
+- `25_bgv_session`: "Correct: yes", `Slot 0: 47, expected 47`, final noise budget 9 bits.
+- `mpc/5_multiparty_computation_bgv`: `230,20300,65,...,65,5`; `mpc/6_mpc_collective_bootstrapping_bgv`: level 0 -> 3, then `6,60,600,24,...`. As gfx90a.
+- Published-head comparison set (this platform's 2026-11-17 record in brackets): `1_basic_bfv` products identical; `2_basic_ckks` `100,400,900,1600,...,9` then `50,200,450,800,...,4.5` (identical); `15_basic_tfhe` NAND/AND/NOR/OR/XNOR/XOR/NOT/MUX identical bit for bit; `17_ckks_session` max error 2.85e-08 [2.70e-08], `Slot 0: 1.005, expected 1.005`; `mpc/1_multiparty_computation_bfv` `230,20300,65,...` (identical); `bootstrapping/1_ckks_regular_bootstrapping` largest deviation from `0.2 + 0.4i` 1.0e-05 [~7e-6; gfx90a at this head 9e-6], 233 ms [302 ms]; `bootstrapping/3_ckks_bit_bootstrapping` largest deviation 1.6e-09 [1.43e-09], 172 ms [224 ms]; `2_ckks_slim_bootstrapping` within 1.8e-09 of 0.2; `3_basic_memorypool_config` discrete, copy, growing, device pool total 38468481024 [38592630784: 124 MB less; the pool is sized from free memory, and other containers keep small processes on the cards of this host (one held 204 MB on GPU 3 after the run)], host pool 268435456; `9_multi_stream_usage_way1` "Done."
+- Benchmarks: `tfhe_benchmark` XOR 12.20 ms, MUX 22.25 ms [11.34 / 22.01]; `bgv_benchmark` encode 5.03 ms, encryption 4.58, multiplication 0.99, relinearization 0.107, rotate row 0.082; `bfv_benchmark` multiplication 0.86 ms; `ckks_benchmark` multiplication 0.74 ms, relinearization 3.47 ms.
+
+### Gates
+
+- CUDA no-regression: done at this head on the CUDA host ("CUDA compile check 2026-12-17 (nvcc 12.8)" above, clean at sm_80/sm_90); not repeated.
+- `python3 utils/jargon.py --port HEonGPU` -> `jargon: clean` (fork clone: `upstream` remote added, local `main` = `upstream/main` `13a8a3a`, local `moat-fix-41` = `origin/moat-fix-41` = `7dce92a`).
+- Documentation: README "AMD GPUs (ROCm)" section (hipMM 5.0, libhipcxx, Linux only) and `docs/getting_started.rst` / `docs/advanced_topics.rst` present; the merge changed none of them.
+- Integrity: `git -C projects/HEonGPU/src status --porcelain` empty, HEAD `7dce92a`. Inside the submodules only the edits configure made by applying the committed patches, as on every earlier run.
+
+Nothing pushed to the fork, nothing posted. Verdict: `linux-gfx1100` **completed** at `7dce92ab6e6e06cb386743759b84dddd0d6e3baa`.
