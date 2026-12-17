@@ -8625,3 +8625,66 @@ Host code is not covered by the SASS comparison. A per-function x86 comparison o
 None. Nothing to fix for nvcc at `7dce92a`.
 
 Nothing was pushed to the fork, nothing posted; no GPU was used. Scratch trees and logs are in the job directory (`scratch/`), not durable.
+## Validation 2026-12-17 (linux-gfx90a, MI250X, ROCm 7.16 pip SDK) -- completed at `7dce92a`
+
+Same job as the porter round and review above (`mi200-20261217-005012-fix-heongpu-41b`), `HIP_VISIBLE_DEVICES=3`, one MI250X GCD (gfx90a, `sramecc+:xnack-`, wave64), `hipconfig --version` 7.16.26385, CMake 4.1.3 in `$FLEET_VENV`. Fork clone at `projects/HEonGPU/src`, HEAD `7dce92ab6e6e06cb386743759b84dddd0d6e3baa`, `git status --porcelain` empty. Commands as in the porter section; every configure/build in `utils/timeit.sh HEonGPU compile`, every run in `utils/timeit.sh HEonGPU test`, all under `ulimit -c 0`, one GPU process at a time.
+
+| Run at `7dce92a` | Result | Time |
+|---|---|---|
+| static, fresh tree `val-static` (tests, examples, benchmarks), build rc 0, 0 `error:` | **416/416 passed** | 516.07 s |
+| static, porter tree `merge-static` (same content, built before the two commits were made) | 416/416 passed | 516.81 s |
+| shared (`HEonGPU_BUILD_SHARED=ON`), built from the committed head | **411/411 passed** | 514.80 s |
+| 36 examples + 4 benchmarks (`merge-static`) | all rc 0, values checked (porter section) | -- |
+
+Against the published head on this platform (static 317, shared 312, all passed): no test lost, +99 new, no failure or timeout.
+
+Gates:
+
+- Jargon: `python3 utils/jargon.py --port HEonGPU` -> `jargon: clean`.
+- Documentation: the README "AMD GPUs (ROCm)" section and `docs/getting_started.rst`/`docs/advanced_topics.rst` are unchanged by the round and still accurate (no version, scheme or example list in them; hipMM pin unchanged).
+- Integrity: fork tree clean at `7dce92a`.
+- CUDA no-regression: not run here (no nvcc on this host); owed to the separate nvcc job.
+
+Verdict: `linux-gfx90a` **completed** at `7dce92a`.
+
+Other platforms: `moatlib.py classify HEonGPU 1b4e781 7dce92a` -> `class=mixed arch_independent=False inert=False` (the merge brings new kernels and host code), so `carry-forward` (`source-class`) does not apply and no `binary-equiv` comparison can be made from this host for another architecture. Owed:
+
+- `linux-gfx1100` (wave32 gate): full revalidation at `7dce92a`, separate job. Note from the review: the new host heuristics pick kernel paths from the CU count and L2 size, so gfx1100 may run branches this host did not.
+- `linux-gfx942`: revalidation at `7dce92a` (extra evidence; wave64 is satisfied here).
+- nvcc compile of the CUDA path at `7dce92a`, separate job.
+- `windows-gfx1151`: blocked and gate waived (hipMM 5.0 has no Windows build), unchanged.
+- Fork mirror fast-forward of `main` to `13a8a3a` (porter section): refused by this session's permission layer, owed to Jeff.
+
+## Fix review PR draft 2026-12-17 (for Jeff; not opened)
+
+Title: `[ROCm] Merge upstream main 13a8a3a (BGV) into the HIP port`
+
+No `## Upstream reply` section: PR #41 has no maintainer comment or review (read-only `gh pr view 41 --repo enCRYPTON-labs/HEonGPU`: OPEN, CONFLICTING, no comments, no reviews). `prose.py` and `jargon.py -` clean on the body. Open it with `python3 utils/upstream.py --fix-review --apply --name HEonGPU --title <title> --body-file <file>` once the owed gates pass.
+
+Body:
+
+````markdown
+Upstream PR https://github.com/enCRYPTON-labs/HEonGPU/pull/41 (head 1b4e781) no longer merges: GitHub reports it as conflicting with upstream main 13a8a3a, which added 38 commits since our base 62fa9b9 (the BGV scheme with its tests, examples and benchmark, fused NTT kernels for key switching, rescaling and multiplication, batched and fused CKKS bootstrapping steps, Shoup constants, version 2.4.0). No maintainer comment asked for this; the branch is brought up to date so the PR can merge.
+
+Compare: https://github.com/AMD-Ecosystem/HEonGPU/compare/1b4e781d83cf16e9090075f69db4e06688ab9d61...7dce92ab6e6e06cb386743759b84dddd0d6e3baa
+
+Commits:
+
+- b5972ee Merge remote-tracking branch 'upstream/main'. Two conflicts. CMakeLists.txt takes upstream's 2.4.0 in both project() calls, HIP and CUDA. src/lib/host/ckks/operator.cu takes upstream's new rounded_rns() helper, and the LLP64-safe NTL conversions this branch already used (zz_from_u64, u64_from_zz) move into that helper. Every other change of this branch survived the merge unchanged.
+- 7c372ca [ROCm] Map the L2 cache size attribute to HIP. Upstream's fused BFV plaintext multiplication reads cudaDevAttrL2CacheSize; it was the only CUDA runtime name in the new code the HIP shim lacked. Affects kernel ordering, not results.
+- 7dce92a [ROCm] Build the BGV library sources with HIP. Upstream added the heongpu_host_bgv object library with CUDA-only target properties, so a HIP build compiled none of the BGV sources and 29 programs failed to link. It now uses heongpu_set_gpu_properties() like the BFV, CKKS and TFHE libraries; the CUDA arm sets the same properties as before.
+
+The new device code was checked for wave32 and wave64 assumptions, inline PTX, uninitialized accumulators, shared memory size and missing HIP runtime names; nothing else needed a change.
+
+Validated at 7dce92a:
+
+- MI250X (gfx90a, wave64), ROCm 7.16: static build 416/416 tests passed (twice), shared build 411/411; the published head had 317 and 312, all 99 new tests are upstream's. All 36 examples and 4 benchmarks run, results checked, including the eight new BGV examples and bgv_benchmark.
+
+Still owed before merge:
+
+- Radeon PRO W7800 (gfx1100, wave32) test run at 7dce92a.
+- MI300X (gfx942) test run at 7dce92a.
+- nvcc compile of the CUDA path at 7dce92a.
+- Windows stays blocked (hipMM 5.0 does not build on Windows); that gate is waived.
+- The fork's main mirror is still at 62fa9b9; fast-forward it to 13a8a3a.
+````

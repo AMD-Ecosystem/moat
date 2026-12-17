@@ -545,3 +545,8 @@
 {"kind":"phase","ts":"2026-12-17T06:26:11Z","phase":"cuda-compile","seconds":71.335,"exit":0,"cmd":"agent_space/build.sh base 90"}
 {"kind":"phase","ts":"2026-12-17T07:18:54Z","phase":"cuda-compile","seconds":81.516,"exit":0,"cmd":"agent_space/build.sh port-7dce92a 80"}
 {"kind":"phase","ts":"2026-12-17T07:18:54Z","phase":"cuda-compile","seconds":81.517,"exit":0,"cmd":"agent_space/build.sh port-7dce92a 90"}
+{"kind":"session","ts":"2026-12-17T07:24:13Z","epoch":1797492253.301669,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-17T07:24:34Z","phase":"compile","seconds":20.693,"exit":0,"cmd":"cmake -S projects/HEonGPU/src -B /var/lib/jenkins/fleet/jobs/mi200-20261217-005012-fix-heongpu-41b/build/val-static -G Ninja -DCMAKE_PREFIX_PATH=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a -DGPU_TARGETS=gfx90a -DAMDGPU_TARGETS=gfx90a -DCMAKE_BUILD_TYPE=Release -DHEonGPU_BUILD_TESTS=ON -DHEonGPU_BUILD_EXAMPLES=ON -DHEonGPU_BUILD_BENCHMARKS=ON"}
+{"kind":"phase","ts":"2026-12-17T07:25:28Z","phase":"compile","seconds":54.112,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261217-005012-fix-heongpu-41b/build/val-static -j64 -- -k 0"}
+{"kind":"phase","ts":"2026-12-17T07:34:04Z","phase":"test","seconds":516.151,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi200-20261217-005012-fix-heongpu-41b/build/val-static --output-on-failure -j1"}
+{"kind":"session","ts":"2026-12-17T07:34:49Z","epoch":1797492889.802603,"event":"end","platform":"linux-gfx90a"}
