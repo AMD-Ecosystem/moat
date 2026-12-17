@@ -203,3 +203,122 @@ print("RESULT", wp.__version__, mode, "n", n, "max key", hi - 1, "sorted:", bool
 ## Ruling: Q1 (gfx1250 hold)
 
 jeff, 2026-12-17: "(a) keep the hold for now on gfx1250". The 1.18 release waits for one run on the MI450 host at the final head, in default and strict mode. If the host is still down when everything else is finished, the choice goes back to jeff with the other results. Porting, review and the other validations do not wait.
+
+## CUDA compile check (mi355), bf826edc
+
+2026-12-17, requested by jeff Daily: Phase 0's "nvcc build and `cuda_pp.sh`" line, which the gfx942 porter could not run (no CUDA toolkit there). Method as warp-1.17's "CUDA compile check (mi355)" sections. Not a porter round: `port/warp-1.18` checked out and `orient.sh` run only to sync, no lock taken, no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), NVRTC 12.8.93, g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break.** The fork at `bf826edc` builds with nvcc, and every one of the 14 `.cu` files preprocesses and compiles at every Phase 0 commit. Against pristine `release-1.18`, the CUDA preprocessed units differ only by the carried 1.17 port (in 1.18's spelling), the explicit width 32 on the radix sort's broadcast `__shfl_sync`, and `__LINE__` values. One listed item is not a pure no-op on CUDA: the `codegen.py` mask-type change makes the CUDA struct `tile_reduce` call Warp's generated per-field `warp_shuffle_down` again, as upstream 1.17 did, where pristine 1.18 calls the generic byte-wise template (below). The two give the same values for every field the generated function shuffles. Nothing here blocks the next round, but the CUDA GPU check of this line should include the struct `tile_reduce` tests.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp118`, push URL set to `DISABLED`, local `release-1.18` (`f2eaed82`), `release-1.17` (`f4c57f26`), `release/1.18.0.amd0` (`bf826edc`, the tip) and `release/1.17.0.amd0` (`01543347`) fetched, detached at `bf826edc0298f534e0c3b4a50ce079ac711f7667`, `git lfs install --local --skip-repo`, `git lfs pull` (git-lfs 3.4.1), LFS `pre-push` removed. Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the MOAT root, under `utils/timeit.sh warp-1.18 compile -- bash -c "cd agent_space/warp118 && ..."`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 41 s. `warp.so` 264,046,064 bytes, `warp-clang.so` 69,063,608 bytes. Gencodes sm_52 through sm_90, sm_100, sm_120, plus compute_75 and compute_120 PTX. 1.18's nvcc and g++ lines now carry `-DWP_BUILD_DLL`; host `.cpp` units (including 1.18's new `cpu_block_runtime.cpp` and `cpu_fiber.cpp`) compile with `-Werror`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+warp-1.14's `cuda_pp.sh` and `pp_cmp.sh` (`notes.md` "Scripts from this session" and `notes-session20-scripts.md`) and warp-1.17's `delta_cmp.sh`, sm_90, no libmathdx. Run at `release-1.18`, every Phase 0 commit, `release-1.17` and `01543347`: each time all 14 `.cu` files preprocess (28 units) and 13 objects compile (`apic.cu` is included by `warp.cu`). Because 1.18's build adds `-DWP_BUILD_DLL` to the nvcc line, `release-1.18` and `bf826edc` were also run with a copy of `cuda_pp.sh` that adds that one flag: all 28 units identical to the run without it at both revisions (on Linux the define only selects `WP_API` under `_WIN32`).
+
+`__LINE__` values appear in three forms in 1.18 (`, N)`, `unsigned(N)` and, new in 1.18's CPU tile allocators, `(unsigned int)N`); `delta_cmp.sh -L` and the new `ndiff.sh` and `delta_resid.sh` below normalize all three.
+
+| step | result |
+|---|---|
+| `release-1.18` -> `9fbdcce4` (`merge -s ours`) | 28 identical |
+| `9fbdcce4` -> `79e4ef8a` (1.17 port merge) | 28 differ, see the carried-delta check |
+| `79e4ef8a` -> `a91417fb` (A.1) | 28 identical (the `api.h` HIP term and `hip_opts` reach no CUDA unit) |
+| `a91417fb` -> `ecfc7cd6` (A.2) | 28 identical (Python only) |
+| `ecfc7cd6` -> `22994197` (C.1 macros) | 14 host units identical after `__LINE__` normalization (only `tile.h`/`tile_radix_sort.h` `(unsigned int)N` values move); the 14 device units differ in the same 12 lines each: the merge's unresolved `WP_TILE_SYNC_MASK` in `__ballot_sync`, `__shfl_up_sync`, `warp_scan_inclusive` and the radix broadcast becomes `0xffffffffu` (`WP_TILE_LANE_MASK_ALL`) |
+| `22994197` -> `4927166f` (B.1) | 26 identical, `sort`'s two `__LINE__`-only (+29 from `sort.cu:586`; the 29 added lines are HIP-only) |
+| `4927166f` -> `c89a7981` (radix rows) | 28 identical (the 32-thread group constants equal the CUDA values) |
+| `c89a7981` -> `bd7c20c8` (C.2) | 14 device units identical; each host unit differs in one `builtin.h` `unsigned(N)` value (2082 -> 2083, the split `#if`) |
+| `bd7c20c8` -> `bf826edc` (C.3) | 14 device units identical; each host unit differs in one `texture.h` `unsigned(N)` value (1135 -> 1140) |
+
+- **Carried-delta check.** `delta_cmp.sh -L pp_release-1.18 pp_bf826edc pp_release-1.17 pp_01543347`: all 28 units DIFFERENT (for example `mesh.cpp1.i` 163 diff lines against 271, `mesh.cpp4.i` 47 against 48), as expected, because 1.18 upstream made part of the 1.17 port's CUDA-visible changes itself. `delta_resid.sh` splits the residual per unit into lines only the 1.18 delta has (`118+`) and lines only the 1.17 delta has (`117+`). **`118+`, across all 28 units, is 106 lines of exactly two kinds:**
+  - 14 device units x 1 pair: `__shfl_sync(0xffffffffu, inclusive_scan - f, warp_id)` -> `(..., warp_id, 32)`, the radix sort broadcast with the explicit width 32 that the round's list names (the CUDA default).
+  - 13 host units x 6 lines: the port's six `warp.h` declarations (`wp_cuda_device_get_arch_name`, `wp_cuda_device_is_texture_hardware_supported`, `wp_hip_runtime_version`, `wp_is_hip_enabled`, `wp_hip_compile_program`, `wp_hip_set_alloc_cache_enabled`), carried from 1.17 but spelled `__attribute__((visibility("default")))` because 1.18's `WP_API` macro has that spelling (pristine 1.17 units contain only the spaced form, 305 times in `mesh.cpp4.i`; pristine 1.18 only the tight form, 308 times). `apic.cpp4.i` has none of them in either line.
+  - `117+` (the 1.17 port's lines that 1.18's delta lacks) is all port text that 1.18 upstream now spells its own way in the unit: `tile_mask_t` and its typedef (retired in favor of 1.18's `wp_tile_lane_mask_bits_t`), `0xFFFFFFFF` masks (1.18 has `0xffffffffu`), `lane == 32 - 1`, the spaced `visibility` attribute, the old `texture.h` vector-sampler lines (1.18's CUDA lines kept byte for byte). Checked mechanically: the `117+` added lines that do not occur anywhere in `bf826edc`'s normalized unit are 40 distinct lines, all of these kinds (`tile_mask_t` signatures and typedef, `0xFFFFFFFF` shuffles and ballots, the spaced `visibility` declarations, three `texture.h` `tex1D/2D/3D<float4>` lines in the port's 1.17 formatting).
+  - So everything else on the round's list is invisible to the CUDA preprocessor, as intended: `WP_TILE_RADIX_SORT_GROUP_SIZE` = 32, `WP_TILE_SYNC_MASK` = `WP_TILE_LANE_MASK_ALL` in `tile_reduce.h`/`tile_scan.h`, `tile.h` `print()`'s `WP_TILE_SHARED_ARRAY`, and the `builtin.h:27` line split all produce the same tokens as pristine 1.18.
+- Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
+
+### 3. `codegen.py` struct `warp_shuffle_down`: a different CUDA overload, not a no-op
+`codegen.py` never reaches a `.cu` unit, so I checked it with NVRTC. 1.18 changed the generic `template <typename T> T warp_shuffle_down(T, int offset, wp_tile_lane_mask_bits_t mask)` (and `warp_reduce`'s `mask`) to `wp_tile_lane_mask_bits_t` but left the generated struct overload at `int mask`. On CUDA, `wp::warp_reduce` therefore passes an `unsigned int` mask, which is an exact match for the template and a conversion for the generated function, so **pristine 1.18 calls the generic byte-wise template for Warp structs**. In pristine 1.17 both candidates took `int` (equal conversions), so the non-template generated function won. The port's `wp_tile_lane_mask_bits_t` (needed on HIP, where the mask is 64-bit and an `int` would truncate it) makes the generated function an exact match again, so **the port calls the generated per-field function, as 1.17 did.**
+
+Probe (`agent_space/probe`): `gen.py` (below), run with the port tree's Warp, prints Warp's own `cuda_module_header` and `codegen_struct(S, device="cuda", include_tile_helpers=True)` for a struct of two `float16`, plus a kernel calling `wp::warp_reduce(v, PickFirst(), WP_TILE_LANE_MASK_ALL)`. The pristine source is that output with the two `codegen.py` hunks undone (`int mask`, and the `__HIP_DEVICE_COMPILE__` cluster-dims branch removed); `codegen.py` differs between the trees in exactly those two hunks. The 1.17 source is the pristine one with the mask literal `0xffffffffu`. Each was compiled against its own tree's `warp/native` with libnvrtc 12.8 and Warp's release options (`nvrtc_ptx.py`, below), sm_90, all without errors:
+
+| source / headers | `-G` PTX: which overload `warp_reduce` calls | release PTX `shfl.sync.down` |
+|---|---|---|
+| pristine 1.18 | `wp::warp_shuffle_down<S>(S, int, unsigned)` (generic template); generated `(S, int, int)` emitted but uncalled | 5 (one word per step) |
+| port `bf826edc` | generated `warp_shuffle_down(S, int, unsigned)` | 10 (two fields per step) |
+| pristine 1.17 | generated `warp_shuffle_down(S, int, int)` | 10 |
+
+Effect: for every field type the generated function shuffles (values, nested structs, `array`/`indexedarray`/`fabricarray`/`indexedfabricarray` descriptors) both paths move the same bytes from lane + offset. A `fixedarray` field takes the generated function's `else` branch (`ret.x = val.x`, not shuffled), so under the port such a field keeps the reducing lane's own value, as in 1.17, where pristine 1.18 shuffles its bytes. Padding and performance (one shuffle per field rather than per word) also differ. Not run on an NVIDIA GPU here. For whoever plans the CUDA GPU check of this line: include `test_tile_reduce.py`'s struct cases. Whether to match pristine 1.18 on CUDA (for example by keeping `int` on non-HIP builds) is a call for the next porter round or the reviewer; nothing in this check shows a wrong result.
+
+### Scripts
+`cuda_pp.sh` and `pp_cmp.sh` are warp-1.14's, verbatim. `cuda_pp_dll.sh` is `cuda_pp.sh` with `-DWP_BUILD_DLL` added after `-DWP_ENABLE_CUDA=1`. `delta_cmp.sh` is warp-1.17's, with its `__LINE__` pattern extended to `(unsigned\(|\(unsigned int\))?`. New:
+
+`agent_space/scripts/ndiff.sh`:
+```
+#!/bin/bash
+# diff of two preprocessed units, build paths and __LINE__ values (incl. unsigned(N)) normalized. Usage: ndiff.sh <a> <b>
+norm() { sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g; s#("tree/warp/native/[a-z_]+\.(cu|h)", (unsigned\(|\(unsigned int\))?)[0-9]+#\1L#g' "$1"; }
+diff <(norm "$1") <(norm "$2")
+```
+
+`agent_space/scripts/delta_resid.sh`:
+```
+#!/bin/bash
+# For one unit name $5, print the diff lines of A1 -> B1 that A2 -> B2 lacks ("118+") and the reverse ("117+"),
+# build paths and __LINE__ values normalized. Usage: delta_resid.sh <A1> <B1> <A2> <B2> <unit>
+norm() { sed -E 's#"[^"]*tree/warp/native/#"tree/warp/native/#g; s#("tree/warp/native/[a-z_]+\.(cu|h)", (unsigned\(|\(unsigned int\))?)[0-9]+#\1L#g' "$1"; }
+d() { diff <(norm "$1") <(norm "$2") | grep '^[<>]' | sort; }
+comm -23 <(d "$1/$5" "$2/$5") <(d "$3/$5" "$4/$5") | sed 's/^/118+ /'
+comm -13 <(d "$1/$5" "$2/$5") <(d "$3/$5" "$4/$5") | sed 's/^/117+ /'
+```
+
+`agent_space/probe/gen.py` (run as `PYTHONPATH=<tree> python gen.py > port.cu`, then the Warp init banner lines before `#define WP_TILE_BLOCK_DIM` deleted):
+```python
+import warp as wp
+from warp._src import codegen
+
+@wp.struct
+class S:
+    a: wp.float16
+    b: wp.float16
+
+print(codegen.cuda_module_header.format(block_dim=32))
+print(codegen.codegen_struct(S, device="cuda", include_tile_helpers=True))
+name = S.native_name
+print(f"""
+struct PickFirst {{ CUDA_CALLABLE {name} operator()({name} x, {name} y) const {{ return x; }} }};
+extern "C" __global__ void probe({name}* out)
+{{
+    {name} v = out[threadIdx.x];
+    out[threadIdx.x] = wp::warp_reduce(v, PickFirst(), WP_TILE_LANE_MASK_ALL);
+}}
+""")
+```
+
+`agent_space/scripts/nvrtc_ptx.py` (`python3 -I nvrtc_ptx.py <src.cu> <tree>/warp/native <out.ptx> [-G]`):
+```python
+import ctypes, sys
+src, inc, out = sys.argv[1:4]
+nv = ctypes.CDLL("/usr/local/cuda/lib64/libnvrtc.so.12")
+prog = ctypes.c_void_p()
+assert nv.nvrtcCreateProgram(ctypes.byref(prog), open(src, "rb").read(), src.encode(), 0, None, None) == 0
+opts = ["--gpu-architecture=sm_90", f"--include-path={inc}", "--std=c++17", "--define-macro=WP_ENABLE_MATHDX=0",
+        "--device-as-default-execution-space", "--extra-device-vectorization", "--restrict", "--diag-suppress=177,550"]
+opts += ["--define-macro=_DEBUG", "--device-debug"] if "-G" in sys.argv[4:] else ["--define-macro=NDEBUG"]
+arr = (ctypes.c_char_p * len(opts))(*[o.encode() for o in opts])
+rc = nv.nvrtcCompileProgram(prog, len(opts), arr)
+n = ctypes.c_size_t(); nv.nvrtcGetProgramLogSize(prog, ctypes.byref(n)); log = ctypes.create_string_buffer(n.value); nv.nvrtcGetProgramLog(prog, log)
+sys.stderr.write(log.value.decode())
+if rc: sys.exit(f"nvrtc rc={rc}")
+nv.nvrtcGetPTXSize(prog, ctypes.byref(n)); ptx = ctypes.create_string_buffer(n.value); nv.nvrtcGetPTX(prog, ptx)
+open(out, "w").write(ptx.value.decode())
+```
+
+Phase 0's "nvcc build and `cuda_pp.sh`" at `bf826edc`: done.

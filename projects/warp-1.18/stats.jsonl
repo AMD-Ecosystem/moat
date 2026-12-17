@@ -9,3 +9,4 @@
 {"kind":"phase","ts":"2026-12-17T19:45:56Z","phase":"test","seconds":779.851,"exit":0,"cmd":"agent_space/gpu117.sh"}
 {"kind":"phase","ts":"2026-12-17T19:57:02Z","phase":"test","seconds":656.723,"exit":0,"cmd":"agent_space/gpu118.sh"}
 {"kind":"session","ts":"2026-12-17T20:02:21Z","epoch":1797537741.445761,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T20:08:53Z","phase":"compile","seconds":40.999,"exit":0,"cmd":"bash -c cd agent_space/warp118 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
