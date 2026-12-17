@@ -3508,3 +3508,69 @@ Reading: the attention projections read a tile table that, as far as these runs 
 ## Lesson for moat-porting: search a copied toolchain per file, not with `grep -rl`
 
 Reference: the fleet section, with the setvars.sh lesson above. On a copied TornadoVM tree, `grep -rl <old job> tc --exclude-dir=m2` listed 10 files and stopped without an error, missing `setvars.sh`, the dist's `tornado-argfile` and 4385 more files (cause not traced). `find tc -type f -size -50M -print0 | xargs -0 -n 200 grep -l <old job>` found all 4395, and a Python byte search of every regular file confirmed only composable_kernel `__FILE__` strings were left. Do the repoint from a per-file list, then verify with a second independent search (porter round 12 of jitllm).
+
+## CUDA no-regression check at 90728d53 (2026-12-17, linux-gfx950, no NVIDIA GPU)
+
+Requested by Jeff Daily: show that porter round 12's three commits on de04cd4a (9f0de7a2 LFM2 batched prefill off the matrix-fragment GEMMs, 2186ac05 HIP defaults gate extended to 95 and 110, 90728d53 docs) change nothing on CUDA. Fork head `90728d53` against `de04cd4a`, on a host with the CUDA toolkit (NVRTC) but no NVIDIA GPU and no `libcuda`. Read-only on state: no lock taken, no stage change, nothing pushed to the fork; the linux-gfx942 reviewer held the lock for the same head meanwhile. Nothing that needs an NVIDIA GPU was run: **GPU execution is cuda-not-validated.**
+
+**Result: no CUDA regression.** Both build routes give 1234 / 0 / 0 / 7 at both heads with identical per-test outcomes, apart from one renamed test. The generated CUDA C of all 731 emitted kernels, plus the Qwen3.5 reference kernel, is byte-identical between the two heads at cc 80 and cc 90 (and byte-identical to the 2026-12-16 check's de04cd4a emits), and all of it compiles with NVRTC 12.8 for sm_80, compute_80, sm_90 and compute_90 at both heads. The CUDA capability grants, graph replay default, FP16 key/value cache answers and `-v` label are byte-identical between the heads when called directly, and LFM2's plan on CUDA cannot change, because `fragmentExperts` was already false off HIP.
+
+### Toolchain (the 2026-12-16 check's, copied and re-verified)
+
+- `cp -a` (nothing moved) from the 2026-12-16 job's `work/`: `env.sh`, `sdk.sh`, `jdk` (Temurin 21.0.13.1+2), `m2home`, `m2-base`, the de04cd4a Maven repositories (one copy per worktree, four in all), `scripts/` and `probe/src`. CUDA toolkit 12.8, NVRTC `libnvrtc.so.12.8.93`. Job venv Python first on PATH, `ulimit -c 0`.
+- Repoint: a per-file search (`find -type f -size -50M -print0 | xargs -0 -n 200 grep -l <old job>`, as the round 12 lesson says) found 121 files, all text, rewritten with `sed`. The two `tornadovm/bin/{bin,sdk}` symlinks were relinked and `tornadovm/bin/__pycache__` (which named a third, older job) was deleted. Then `source setvars.sh` (`JAVA_HOME` = this job's) and `make clean && make jdk21 BACKEND=cuda` at **TornadoVM v8.3.0 `8f699416`**, rc 0, dist `tornadovm-8.3.0-cuda`, CUDA driver jar only. A second, independent Python byte search of every regular file under `work/` (jdk and Maven repositories included), plus `find -type l`, names no other job. `which java` and `python3` resolve to this job. `tornado --devices`: "CUDA Driver Provider (unavailable: CUDA driver library (libcuda) not found)", 0 devices.
+- Fork cloned fresh: `origin/moat-port` = 90728d53, `de04cd4a..90728d53` = 9f0de7a2, 2186ac05, 90728d53. Two worktrees per head: one for the Maven suites, and one compiled with `./mvnw -B -Dtornadovm.sdk compile` and `test-compile` for kernel emission (rc 0 for all four).
+- The scripts' only changes: the job path, and the tree tags (port `9072`, base `de04` in place of `de04` / `69bd`). `nvrtcc2` was rebuilt from its unchanged source; on six kernel/target pairs (BatchMmaKernels.causalSoftmax, the T and Gemma 4 prefill attention kernels at sm_80 and compute_90) it writes the same bytes as the copied binary used for the full run.
+
+### CPU-side suite and scripts, 90728d53 vs de04cd4a
+
+```
+./mvnw -B -Dtornadovm.sdk clean install      # SDK route, TORNADOVM_HOME = the BACKEND=cuda 8.3.0 dist
+./mvnw -B clean install                      # default route, TORNADOVM_HOME unset (TornadoVM 8.3.0-jdk21 from Maven Central)
+python3 -m unittest discover -s scripts/tests
+```
+
+| | SDK route run / fail / err / skip | default route | scripts |
+|---|---|---|---|
+| `de04cd4a` | 1234 / 0 / 0 / 7, BUILD SUCCESS | 1234 / 0 / 0 / 7, BUILD SUCCESS | 177 OK (15 skipped) |
+| `90728d53` | **1234 / 0 / 0 / 7**, BUILD SUCCESS | 1234 / 0 / 0 / 7, BUILD SUCCESS | 177 OK (15 skipped) |
+
+- At each head the two routes give identical per-test outcome lists (sorted surefire reports). Between the heads the one difference is 2186ac05's rename, `TornadoDevicesTest#onlyRdna4AndCdna3GetTheHipDefaultGrants` -> `#onlyVerifiedAmdArchitecturesGetTheHipDefaultGrants` (pass at both). No test was added, dropped or changed outcome, so the count stays 1234. The de04cd4a list is identical to the 2026-12-16 check's.
+- The 7 skips are the same fixture-gated tests as on 2026-12-16 (ModelDescription x3, PrepackedProjectionFootprint, Qwen35WeightFootprint x2, ModelLoaderProviderBackendTest), because this host has no fixtures; round 12 on gfx1100 had 1 with the fixtures linked. The scripts suite skips 15 here (gfx1100: 14), as on earlier checks.
+- CUDA-default gates, both routes, both heads: TornadoDevicesTest 15/15 (the CUDA compute-capability cases included), CudaGraphDefaultTest 5/5 (`onByDefaultOnCuda`, `offWhenDeclined`, `neverOnWithoutCuda`, `onByDefaultOnRdna4`, `optInOnOtherAmdGpus`), Fp16KeyValueSupportTest all pass.
+- The accel profile was not rerun: it needs a CUDA device and stops at the missing `libcuda` (2026-12-16 section). No kernel source changed in this delta.
+
+### Generated CUDA C of every kernel, 90728d53 vs de04cd4a
+
+`tc emit --target cuda --cc {80,90}` for every `public static void` method of every class in `backend/tornado/kernels` (825 per tree), and `retry_args.py` for the 210 that refuse without a shared-array length (TC-E1004); the retry argument lists are identical for the two trees and to 2026-12-16's. **731 emit at each head, at each cc.** The 94 that do not are the same set at both heads and the same set as 2026-12-16: 90 Metal simdgroup kernels (TC-E4001), `PackedTilePacker.pack` (TC-E1003), and 3 overloaded `TransformerComputeKernelsLayered` methods (TC-E1004).
+
+- **cc 80 and cc 90: 731 / 731 raw byte-identical** between 90728d53 and de04cd4a. Not even a `// File.java:N` comment moves, because no file under `kernels/` changed.
+- Each head's 731 emits are also raw byte-identical to the 2026-12-16 check's de04cd4a emits (`cmp_prev.py`), so the toolchain copy reproduces that run's code generation exactly.
+- **Qwen3.5 reference kernel** (`Qwen35ReferenceKernels.attentionBatchFP16PagedTensorCore`, from `target/test-classes`): emits at both heads, byte-identical between them and to 2026-12-16's, at cc 80 and 90.
+
+### NVRTC
+
+```
+nvrtcc2 <kernel>.cu <out> --gpu-architecture={sm_80,compute_80,sm_90,compute_90} --include-path=/usr/local/cuda-12.8/include
+```
+
+- cc 80 emits go to the `_80` targets and cc 90 emits to the `_90` targets: **731 / 731 NVRTC_SUCCESS for each of the four targets at each head (5848 compiles)**, plus the reference kernel for all four targets at both heads (8, all OK, empty compiler log, outputs byte-identical between heads). PTX is `.version 8.7`.
+- Compiler logs: the same 10 kernels as 2026-12-16 log `warning #177-D` for the unused TornadoVM 8.3.0 preamble helpers (`make_half4`, `tc_frag_load_bn_g`, `tc_frag_set`, `tc_frag_store_g`). The warning text is identical at both heads for every target. Every other log has only the tool's `OK` line.
+- Outputs: 2921 of 2924 kernel/target pairs are byte-identical between the heads. The 3 that differ are compute_80 `FragmentGemmKernels.gemm` and sm_90 `FragmentGemmKernels.gemmQ8`, from identical source. Against 2026-12-16's de04cd4a outputs, sm_80 and sm_90 `gemmQ8` differ too. This is NVRTC 12.8's nondeterminism on these two upstream kernels, recorded on 2026-12-16 for `gemmQ8`. Recompiling the 90728d53 source 8 times one after another and 24 times concurrently, per target, gives several distinct outputs: up to 4 distinct in a sequential run (gemmQ8 compute_90), and up to 6 in a concurrent one (gemmQ8 sm_90). On this host even sequential compiles vary, unlike on 2026-12-16 (when sequential compiles always gave the majority output); `FragmentGemmKernels.gemm` is now affected too. It is not a port difference.
+
+### CUDA defaults and LFM2 plan selection, 90728d53 vs de04cd4a
+
+Source: `git diff de04cd4a 90728d53 -- src/main` touches CudaGraphDefault and Fp16KeyValueSupport in comments only. In TornadoDevices it adds `HIP_CDNA4 = 95` and `HIP_RDNA3 = 110` to `hipDefaultsApply` and changes comments; in `Lfm2BatchPrefillLayers` it changes one line.
+- **Capability grants:** `hipDefaultsApply` is reached only from the HIP branch of `capabilitiesOf` (`hipDefaultCapabilities`) and from `targetHipDefaultsApply()`. The CUDA branch (by compute capability) and the name-based lines are untouched.
+- **Graph replay and cache type:** unchanged code. They consult `targetHipDefaultsApply()` only on the HIP backend; on any other backend it reads `HipArchitecture.VERSION` -1, and `hipDefaultsApply(-1)` is false at both heads (-1 is none of 120..129, 94, 95, 110).
+- **LFM2 plan:** `fragmentExperts` goes from `mmaExperts && PrefillFragments.enabled()` to `false`. `PrefillFragments.decide()` (unchanged, empty diff) returns false unless the target backend is HIP, so on CUDA the old expression was already false. `fragmentExperts` is read only for `fragmentTiles` (hence `fragmentAttention`) and the Q8_0 fragment GEMM test; `mmaExperts`, `tiledRouter`, `cublas`, `denseTiles` and `flash` are unchanged. So LFM2's CUDA plan (grouped tensor-core expert GEMMs, cuBLAS where selected, flash attention) is the same at both heads.
+
+Executed, with the 2026-12-16 probe classes unchanged plus one new `ProbeFragments` (prints `PrefillFragments.enabled()`). They were compiled with `javac` against each head's `target/classes` and the TornadoVM 8.3.0 API jar, and run on this host:
+- `ProbeDevices` (`capabilitiesOf` for CUDA and OpenCL, 4 platform names x 13 device strings, `targetHipDefaultsApply()`), `ProbeDefaults` (`CudaGraphDefault.enabled` for 4 property values, `enabled()` on this host, and `Fp16KeyValueSupport.unsupported` over 21 architectures, every `DataType` and `ExecutionMode` and 8 scheduler / tensor-core / NVIDIA combinations; 13,113 lines) and `ProbeLabel` (`nativeLibrariesLabel`, 25 lines): **byte-identical between 90728d53 and de04cd4a** (`cmp`), and also byte-identical to 2026-12-16's de04cd4a outputs. For example, CUDA 9.0 on `NVIDIA CUDA` still gets `[int8-tensor-core-mma, packed-half2-math, packed-integer-dot, shuffle-reduced-fp16-gemv, single-pass-rms, split-kv-attention, tensor-core-mma]`, `targetHipDefaultsApply()` is false, and `cuBLAS` maps to `hipBLAS` only for `HIP`.
+- `ProbeFragments`, with `jitllm.prefill.fragments` unset, `true` and `false`: `enabled() -> false` in all three, at both heads. This run has no backend on the classpath, so it shows only the non-HIP fall-through and not a live CUDA device. Launched outside the `tornado` launcher with the full runtime on the classpath, the probe instead died in `ServiceLoader` (`CUDATornadoDriverProvider could not be instantiated`, no `libcuda`), at both heads alike. That is a probe-launch artifact, not something the `tornado` launcher hits.
+
+### Not run (needs an NVIDIA GPU)
+
+Everything that loads `libcuda`: the accel classes on a real device through either route, the LFM2 batched prefill on CUDA, and the end-to-end runs. cuda-not-validated.
+
+Scripts, emits, NVRTC outputs, probes and logs are in this job's `work/` (container-local).
