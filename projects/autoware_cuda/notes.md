@@ -1640,3 +1640,7 @@ Requested by Jeff Daily (fleet job mi300c-20261216-235416-lncensus-autoware-cuda
 **Found on the way (not this question):** the diffusion planner encoder aborts in MIGraphX's MLIR path at compile (`rock.transform` type inference, rc 134, every precision; it compiles and is correct with `MIGRAPHX_DISABLE_MLIR=1`, 290-342 s), and ptv3_det3d_head does not compile on either path; both were counted as "constructed" by the census, which does not compile. TransFusion's and YOLOX's fp16 error on random inputs is from elsewhere than normalization.
 
 Scripts and logs kept in the job's `w/ln/` and `w/logs/` (`run-full.log`, `run-extra.log`, `timing.log`, `compare-all.txt`, `mgx_read.log`, `onnx_ln.log`); engines, outputs and the build trees deleted at the end, the `/tmp/awlc` alias removed.
+
+## Ruling 2026-12-17 (jeffdaily): keep normalization statistics in FP32 for every fp16 model
+
+Approved the census recommendation: `TrtCommon` on MIGraphX keeps `reduce_mean`, `sqdiff` and `rsqrt` in FP32 for every fp16 model, merged with the package's own `fp16_excluded_ops`. It ships as fix round 6 for PR #14, staged on `moat-fix-14` from 18726d6. StreamPETR's own list in autoware_universe then goes back to `sigmoid, softmax`, in a separate autoware_universe round after this one is reviewed.

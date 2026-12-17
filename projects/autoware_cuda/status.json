@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-16T21:27:57Z",
+  "updated_at": "2026-12-17T18:52:21Z",
   "head_sha": "18726d64509b55723e13efde62feadb96edc1572",
   "depends_on": [],
   "waivers": {
@@ -170,6 +170,11 @@
   "pr_opened_at": "2026-12-07T19:48:26Z",
   "pr_state": "open",
   "published_sha": "18726d64509b55723e13efde62feadb96edc1572",
-  "fix": null,
+  "fix": {
+    "branch": "moat-fix-14",
+    "base_sha": "18726d64509b55723e13efde62feadb96edc1572",
+    "review_pr": null,
+    "opened_at": "2026-12-17T18:52:21Z"
+  },
   "fix_merged_at": "2026-12-16T21:27:57Z"
 }
