@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "porting",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T04:29:51Z",
+  "updated_at": "2026-12-17T04:46:23Z",
   "head_sha": null,
   "depends_on": [],
   "porting": {
@@ -16,7 +16,14 @@
     "since": "2026-12-17T04:29:51Z",
     "holder": "5820ae09409b"
   },
-  "waivers": {},
+  "waivers": {
+    "windows": {
+      "reason": "Upstream has no Windows build at all: build.sh is bash calling nvcc, and the code is POSIX throughout (mmap'd weights, fork, POSIX paths); the CUDA version does not run on Windows either (screened at 1ca029db). A Windows build would be new functionality, not a port.",
+      "suggested_at": "2026-12-17T04:46:22Z",
+      "approved_by": "jeffdaily",
+      "at": "2026-12-17T04:46:23Z"
+    }
+  },
   "platforms": {
     "windows-gfx1151": {
       "blocked": false,
