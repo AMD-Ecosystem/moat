@@ -2105,3 +2105,46 @@ cmake --build $SRC/build-cuda -j16 -- -k 0
 ```
 
 Result: rc=0, 163/163 steps, 0 errors. build.ninja carries sm_80/compute_80 and sm_90/compute_90 for every CUDA TU. All 9 lc_gen TUs (lc_connector.cu, comp-/decomp-{tcms,bitr,rtr,drh}.cu) compiled; liblc_gen.so defines all 16 d_encode_*/d_decode_* kernels, `nm -u` lists none of them. 8 warnings, all in files the delta does not touch (deprecated clear_buffer() in fzg_buf.cc:176 and hf_buf.cc:539; nvcc #177-D unused DenseShift in hfr_concat.cuh:52). The delta does not break the CUDA path.
+
+## Porter (fix round, release-line build fixes) 2026-12-17 (linux-gfx90a, moat-fix-91 9d56ad38 -> 68910da9 -- pushed)
+
+Why: jeff ruled on 2026-12-17 to bring two build fixes from the cuSZ 0.19 release line (fork branch release/0.19.1.amd0, records on port/cuSZ-0.19) into this round. They close items 1 and 2 of "Review 2026-12-04" (the Windows build needed `-DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON` and a hand edit of build.ninja) and the HIP install's `find_package(CUSZ)` failure.
+
+Host: MI250 (gfx90a), ROCm 10.1.0 pip SDK (`rocm-sdk path --root` = /opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel), AMD clang 24.0.0git, CMake 3.31.6, Ninja, HIP_VISIBLE_DEVICES=0 (dispatcher pin). No CUDA toolkit on this host.
+
+Upstream: `git fetch upstream master` -> master still b63d8c68 (`rev-list --count moat-fix-91..upstream/master` = 0), so no merge this round.
+
+Commits (taken with `git cherry-pick -n <sha>` and committed with new messages, nothing else changed; `git diff --stat 9d56ad38 68910da9` = cmake/CUSZConfig.cmake.in +6/-1, cmake/hip.cmake +11). The parent trees of both files were identical on the two branches (`git diff 0974ea76~1 9d56ad38 -- cmake/hip.cmake` and `git diff 56d7ebef~1 9d56ad38 -- cmake/CUSZConfig.cmake.in` both empty).
+- dfb14a8f `[ROCm] Link the Windows DLLs with the documented CMake command` (from 0974ea76). Message rewritten: the release commit's Test Plan claimed a Windows ROCm 10.2 run and a gfx942 Linux run; here the Linux evidence is the gfx90a configure comparison below, and the Windows paragraph says plainly it is not yet run on this branch and was run on "another branch of this port" (Windows 11, gfx1151, ROCm 10.2; port/cuSZ-0.19 notes, "Validation 2026-12-08 (windows-gfx1151 ...)", which confirms the link with no build.ninja edit). The release message's `ctest` line was dropped from the Windows block: on the release branch ctest needed a PATH workaround (its Defect 1) and on this branch the earlier Windows runs staged DLLs by hand.
+- 68910da9 `[ROCm] Find HIP, not the CUDA toolkit, in the installed HIP package` (from 56d7ebef). Message rewritten with the commands actually run here (gfx90a, compilers named, consumer calls psz_compress_init and psz_free).
+
+Linux configure unchanged by dfb14a8f:
+
+```bash
+R=$(rocm-sdk path --root); export CUSZ_TEST_DATA=<job>/cusz-test-data
+cmake -S $SRC -B <job>/cfg-{before,after} -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH=$R -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+# before = 9d56ad38, after = working tree with 0974ea76 staged
+diff <(sed s/cfg-before/X/g cfg-before/build.ninja) <(sed s/cfg-after/X/g cfg-after/build.ninja)   # also rules.ninja, CMakeCache.txt
+diff <(cd cfg-before && ninja -t commands | sed s/cfg-before/X/g) <(cd cfg-after && ninja -t commands | sed s/cfg-after/X/g)
+```
+
+Result: 0 differing lines in build.ninja, CMakeFiles/rules.ninja, CMakeCache.txt and the 158 `ninja -t commands` lines; the configure logs match apart from timing lines.
+
+HIP install consumer (68910da9 staged on top of dfb14a8f):
+
+```bash
+cmake -S $SRC -B <job>/build-inst -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH=$R -DCMAKE_INSTALL_PREFIX=<job>/prefix
+cmake --build <job>/build-inst -j64 && cmake --install <job>/build-inst          # rc=0, rc=0
+# consumer/CMakeLists.txt: project(consumer LANGUAGES CXX HIP); find_package(CUSZ REQUIRED); add_executable(consumer main.cc); target_link_libraries(consumer PRIVATE CUSZ::cusz)
+# main.cc: psz_compress_init(F4, {1000,1,1}, nullptr), print, psz_free
+cmake -S consumer -B consumer/build -G Ninja -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH="<job>/prefix;$R"
+cmake --build consumer/build && consumer/build/consumer      # "psz_compress_init -> ctx", rc=0 (GPU 0, ulimit -c 0)
+```
+
+Before: the same install with the old `find_package(CUDAToolkit REQUIRED)` line put back into the installed CUSZConfig.cmake -> consumer configure rc=1, `FindCUDAToolkit.cmake:896: Could not find nvcc, please set CUDAToolkit_ROOT.`
+
+CUDA branch of the generated config: a `cmake -P` script runs `configure_package_config_file(cmake/CUSZConfig.cmake.in ...)` with PSZ_BACKEND set, overrides `find_package` with a macro that prints its arguments and stops, and includes the result. CUDA -> `find_package(CUDAToolkit;REQUIRED)`, cuda -> `find_package(CUDAToolkit;REQUIRED)`, HIP -> `find_package(hip)`, hip -> `find_package(hip)`. PSZ_BACKEND accepts exactly those spellings (CMakeLists.txt:4,15), so a CUDA install still asks for CUDAToolkit. Not run: an nvcc configure of the whole tree (no toolkit here); that is the separate nvcc compile-check job.
+
+Jargon: `python3 utils/jargon.py --port cuSZ` clean (local `master` set to upstream/master b63d8c68); `jargon.py -` clean on both messages; ASCII only; titles 62 and 67 chars; `[ROCm]` on both (the added lines name HIP / are WIN32 HIP-build settings); "Authored with Claude.", no trailer.
+
+Pushed: `git push origin moat-fix-91` 9d56ad38..68910da9, plain fast-forward; moat-port still 11140547. `advance-head cuSZ 68910da9`.
