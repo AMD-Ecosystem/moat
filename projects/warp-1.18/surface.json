@@ -1,0 +1,1124 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "f2eaed82d8d0",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "warp\\examples\\cpp\\00_cubin_launch\\main.cu",
+      "warp\\examples\\cpp\\01_source_include\\main.cu",
+      "warp\\examples\\cpp\\02_apic_visualization\\main.cu",
+      "warp\\native\\apic.cu",
+      "warp\\native\\builtin.h",
+      "warp\\native\\bvh.cu",
+      "warp\\native\\bvh.h",
+      "warp\\native\\bvh_cubql.cu",
+      "warp\\native\\cuBQL\\math\\common.h",
+      "warp\\native\\cuBQL\\math\\constants.h",
+      "warp\\native\\cuBQL\\traversal\\aggregateApproximate.h",
+      "warp\\native\\cuda_crt.h",
+      "warp\\native\\cuda_util.cpp",
+      "warp\\native\\cuda_util.h",
+      "warp\\native\\deterministic.cu",
+      "warp\\native\\hashgrid.cu",
+      "warp\\native\\mesh.cu",
+      "warp\\native\\mesh.h",
+      "warp\\native\\nanovdb\\NanoVDB.h",
+      "warp\\native\\nanovdb\\PNanoVDB.h",
+      "warp\\native\\nanovdb\\math\\Math.h",
+      "warp\\native\\nanovdb\\util\\Util.h",
+      "warp\\native\\reduce.cu",
+      "warp\\native\\runlength_encode.cu",
+      "warp\\native\\scan.cu",
+      "warp\\native\\sort.cu",
+      "warp\\native\\sparse.cu",
+      "warp\\native\\texture.h",
+      "warp\\native\\tile.h",
+      "warp\\native\\tile_bvh.h",
+      "warp\\native\\tile_cholesky.h",
+      "warp\\native\\tile_mesh.h",
+      "warp\\native\\tile_radix_sort.h",
+      "warp\\native\\tile_reduce.h",
+      "warp\\native\\tile_scan.h",
+      "warp\\native\\tile_solve.h",
+      "warp\\native\\volume.cu",
+      "warp\\native\\volume_builder.cu",
+      "warp\\native\\warp.cu",
+      "warp\\native\\warp.h"
+    ],
+    "markers": {
+      "driver_api": 119,
+      "device_code": 507,
+      "kernel": 93,
+      "warp_intrinsic": 49,
+      "launch": 41,
+      "texture": 2,
+      "runtime_ptx": 28
+    },
+    "libraries": {
+      "cub": 85,
+      "thrust": 13,
+      "cublas": 35,
+      "cufft": 26,
+      "cusolver": 39
+    }
+  },
+  "components": [
+    {
+      "id": "example:00_cubin_launch",
+      "kind": "example",
+      "where": "warp\\examples\\cpp\\00_cubin_launch\\CMakeLists.txt"
+    },
+    {
+      "id": "example:01_source_include",
+      "kind": "example",
+      "where": "warp\\examples\\cpp\\01_source_include\\CMakeLists.txt"
+    },
+    {
+      "id": "example:02_apic_visualization",
+      "kind": "example",
+      "where": "warp/examples/cpp/02_apic_visualization (1.18 CMake: Warp::runtime SHARED IMPORTED, warp.lib on Windows; main.cu checks WP_VERSION_STRING)"
+    },
+    {
+      "id": "example:03_apic_visualization_cpu",
+      "kind": "example",
+      "where": "warp/examples/cpp/03_apic_visualization_cpu (1.18 links warp-clang directly through warp_clang.h)"
+    },
+    {
+      "id": "library:glad",
+      "kind": "library",
+      "where": "warp\\examples\\cpp\\02_apic_visualization\\CMakeLists.txt"
+    },
+    {
+      "id": "library:warp",
+      "kind": "library",
+      "where": "CMakeLists.txt"
+    },
+    {
+      "id": "library:warp-clang",
+      "kind": "library",
+      "where": "CMakeLists.txt"
+    },
+    {
+      "id": "option:WARP_BUILD_CLANG",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build warp-clang"
+    },
+    {
+      "id": "option:WARP_ENABLE_CUDA",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "unset",
+      "doc": "Build Warp with CUDA support"
+    },
+    {
+      "id": "option:WARP_FAST_MATH",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Enable fast math compiler options"
+    },
+    {
+      "id": "option:WARP_USE_DYNAMIC_CUDA",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Link CUDA runtime and compiler libraries dynamically"
+    },
+    {
+      "id": "option:WARP_USE_LIBMATHDX",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Build Warp with NVIDIA libmathdx support"
+    },
+    {
+      "id": "option:WARP_VERIFY_FP",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Enable floating point verification"
+    },
+    {
+      "id": "test:apic_visualization_cpu_smoke",
+      "kind": "test",
+      "where": "warp\\examples\\cpp\\03_apic_visualization_cpu\\CMakeLists.txt"
+    },
+    {
+      "id": "test:apic_visualization_smoke",
+      "kind": "test",
+      "where": "warp\\examples\\cpp\\02_apic_visualization\\CMakeLists.txt"
+    },
+    {
+      "id": "test:cubin_launch_test",
+      "kind": "test",
+      "where": "warp\\examples\\cpp\\00_cubin_launch\\CMakeLists.txt"
+    },
+    {
+      "id": "test:source_include_test",
+      "kind": "test",
+      "where": "warp\\examples\\cpp\\01_source_include\\CMakeLists.txt"
+    },
+    {
+      "id": "test:test_package",
+      "kind": "test",
+      "where": "tools/llvm/test_package/CMakeLists.txt (tools/llvm is identical in 1.17 and 1.18)"
+    },
+    {
+      "id": "library:warp-native-aot",
+      "kind": "library",
+      "where": "build_lib.py source lists (1.18 adds cpu_block_runtime.cpp, cpu_fiber.cpp); sort.cu validated segment offsets (GH-1870), scan.cu returns success (GH-1894), sparse.cu lane-mask macros and no host nnz transfer"
+    },
+    {
+      "id": "build_path:build_lib-hip-linux",
+      "kind": "build_path",
+      "where": "build_lib.py, warp/_src/build_dll.py (1.18: -DWP_BUILD_DLL in cpp_flags and nvcc/Clang options, not in the port's hip_opts; quoted paths with spaces)"
+    },
+    {
+      "id": "build_path:build_lib-hip-windows",
+      "kind": "build_path",
+      "where": "warp/_src/build_dll.py MSVC branch (1.18: WP_BUILD_DLL, /IMPLIB:warp.lib), cpu_fiber.cpp Win32 fibers compiled by clang-cl; clang-cl for HIP"
+    },
+    {
+      "id": "runtime:driver-api-dynamic-load",
+      "kind": "driver_api",
+      "where": "warp/native/cuda_util.cpp HIP section; 1.18 adds no driver API entry point"
+    },
+    {
+      "id": "runtime:nvrtc-to-hiprtc",
+      "kind": "runtime_compile",
+      "where": "warp.cu wp_hip_compile_program; build.py HIP branch reads warp.config.verbose, which 1.18 removed; 1.18's --Ofast-compile=mid NVRTC workaround is CUDA >= 13.1 only"
+    },
+    {
+      "id": "runtime:device-arch-selection",
+      "kind": "runtime_compile",
+      "where": "warp.cu int arch ABI; 1.18 _validate_cuda_device_arch (toolkit_version is None on HIP), test_atomic_cas d.arch >= 70, test_func_inline arch=80 PTX"
+    },
+    {
+      "id": "runtime:device-compile-predicate",
+      "kind": "device_code",
+      "where": "__CUDA_ARCH__ gates in warp/native headers; new in 1.18: api.h WP_API, builtin.h WP_NOINLINE/WP_FORCEINLINE, crt.h, tile.h (CPU block branches), tile_cholesky.h, tile_fft.h, tile_reduce.h, tile_solve.h, texture.h texture_assert_sampleable (__trap) and mixed-width helpers"
+    },
+    {
+      "id": "runtime:cuda-crt-header",
+      "kind": "device_code",
+      "where": "warp/native/cuda_crt.h, crt.h (1.18 moves WP_API to api.h, declares calloc)"
+    },
+    {
+      "id": "device:ptx-inline-asm",
+      "kind": "device_code",
+      "where": "builtin.h, tile.h, deterministic.h; 1.17 adds asm .pragma enable_smem_spilling behind __CUDACC_VER_MAJOR__ >= 13 (codegen header), never defined under hipRTC"
+    },
+    {
+      "id": "device:tile-wavefront-width",
+      "kind": "warp_intrinsic",
+      "where": "1.18 moves WP_TILE_WARP_SIZE to tile.h and adds wp_tile_lane_mask_bits_t, WP_TILE_LANE_MASK_{ALL,POPC,FFS,BELOW}, WP_TILE_BITONIC_GROUP_{SIZE,MASK}; tile_reduce.h, tile_radix_sort.h, tile_scan.h, sparse.cu, codegen.py struct warp_shuffle_down"
+    },
+    {
+      "id": "feature:libmathdx-replacement",
+      "kind": "library",
+      "where": "WP_ENABLE_MATHDX=0 on HIP; 1.18 cuBLASDx alignment and static block dim arguments (GH-1938) are CUDA-only; scalar Cholesky and adj_tile_matmul_acc gain a barrier that the HIP path runs"
+    },
+    {
+      "id": "feature:cub-to-hipcub",
+      "kind": "library",
+      "where": "sort.cu (1.18: DeviceSegmentedRadixSort::SortPairs with two transform-iterator types, which hipCUB's single OffsetIteratorT rejects), scan.cu, sparse.cu, deterministic.cu, volume_builder.cu, reduce.cu"
+    },
+    {
+      "id": "feature:bvh-mesh-hashgrid",
+      "kind": "library",
+      "where": "bvh.h/mesh.h (1.18 flat query loop with prim_cur/prim_end, bvh_load_int/bvh_load_vec3 through __ldg, flattened multidimensional thread index), tile_bvh.h, tile_mesh.h (CPU halves), hashgrid.cpp"
+    },
+    {
+      "id": "feature:cubql-backend",
+      "kind": "library",
+      "where": "warp/native/cuBQL/** (unchanged upstream; port backports carry), new bvh_cubql.cu/.cpp, BVH::constructor_type"
+    },
+    {
+      "id": "feature:nanovdb-volume",
+      "kind": "library",
+      "where": "volume.cpp (+480: wp_volume_validate_host), volume.h (Vec gradient shape), volume_builder.h (nanovdb::Vec4d builder), volume_builder.cu"
+    },
+    {
+      "id": "feature:sparse",
+      "kind": "library",
+      "where": "sparse.cu (1.18 no bsr_nnz/event arguments, APIC recording of BSR-from-triplets), sparse.cpp, warp/_src/sparse.py (nnz transfers only on request)"
+    },
+    {
+      "id": "feature:apic",
+      "kind": "library",
+      "where": "apic.cu, apic.cpp, apic_internal.h, apic_types.h (1.18 format 16, unsigned launch extents, memtile overflow checks)"
+    },
+    {
+      "id": "feature:graph-capture",
+      "kind": "runtime",
+      "where": "cudaGraph*, capture pause/resume; 1.17 moves CaptureInfo/StreamInfo/FreeInfo to cuda_util.h, adds find_capture_info and radix_sort_end_capture; the port's no-free-node relaunch workaround (1.16 Q8/Q9) and Windows relaunch sync carry"
+    },
+    {
+      "id": "feature:conditional-graph-nodes",
+      "kind": "runtime",
+      "where": "warp.cu conditional nodes, context.py capture_if/capture_while, apic.cu .wrp conditional replay"
+    },
+    {
+      "id": "feature:mempools",
+      "kind": "runtime",
+      "where": "cudaMallocAsync/cudaMemPool*; 1.18 WARP_ENABLE_MEMPOOLS_AT_INIT environment variable beside the port's WARP_ENABLE_HIP_ALLOC_CACHE"
+    },
+    {
+      "id": "feature:ipc-peer-pinned-managed",
+      "kind": "runtime",
+      "where": "cuIpc*, peer access, pinned memory, managed memory"
+    },
+    {
+      "id": "feature:streams-events",
+      "kind": "runtime",
+      "where": "cuStream*/cuEvent*; 1.17 get_stream_id (cudaStreamGetId -> hipStreamGetId), radix_sort_stream_release in wp_cuda_stream_unregister, radix_sort_context_release"
+    },
+    {
+      "id": "feature:device-textures",
+      "kind": "texture",
+      "where": "texture.cpp, texture.h (1.18 dtype field in texture{1,2,3}d_t, mixed-width CUDA workaround GH-1920), texture_software.cpp/.h (port), warp/_src/texture.py"
+    },
+    {
+      "id": "feature:gl-interop",
+      "kind": "runtime",
+      "where": "cuGraphicsGL* in cuda_util.cpp; warp/_src/render/render_opengl.py (1.18 +189: index validation)"
+    },
+    {
+      "id": "feature:clang-cuda-jit",
+      "kind": "runtime_compile",
+      "where": "warp/native/clang/clang.cpp NVPTX; tests/cuda/test_clang_cuda.py"
+    },
+    {
+      "id": "feature:python-device-plumbing",
+      "kind": "library",
+      "where": "context.py is_hip/arch name, dlpack.py, torch.py (1.18 storage bounds), paddle.py, jax/ffi.py (1.18 removes warp.jax_experimental)"
+    },
+    {
+      "id": "feature:matrix-core-tile-matmul",
+      "kind": "device_code",
+      "where": "port tile_matmul_mma.h (MFMA/WMMA); test_tile_matmul_strides.py (merge: the port's MMA-size test plus 1.17's enable_backward=False kernel)"
+    },
+    {
+      "id": "feature:hip-performance-paths",
+      "kind": "library",
+      "where": "port's HIP-only GPU LBVH build, depth-level BVH refit, winding-number mesh refit, temporary frees after device streams (1.14 performance rulings)"
+    },
+    {
+      "id": "packaging:wheel-linux",
+      "kind": "build_path",
+      "where": "setup.py (1.18: Platform.extensions), python -m build --wheel -C--build-option=-Plinux-x86_64"
+    },
+    {
+      "id": "packaging:wheel-windows",
+      "kind": "build_path",
+      "where": "setup.py (1.18: ships warp.lib and warp-clang.lib and refuses a wheel without them), python -m build --wheel -C--build-option=-Pwindows-x86_64"
+    },
+    {
+      "id": "packaging:wheel-licences",
+      "kind": "build_path",
+      "where": "setup.py license_files: drop cuda/libmathdx notices in the ROCm wheel"
+    },
+    {
+      "id": "packaging:release-tag-workflows",
+      "kind": "build_path",
+      "where": ".github/workflows: only draft-release.yml has a tags trigger (repository guard) in the trial merge; 1.18 rewrites ci.yml and build-warp-builder-images.yml (workflow_dispatch)"
+    },
+    {
+      "id": "test:warp-tests-default-suite",
+      "kind": "test",
+      "where": "python -m warp.tests (unittest_suites.py default_suite)"
+    },
+    {
+      "id": "test:tile",
+      "kind": "test",
+      "where": "warp/tests/tile/ (1.18: test_tile_construction.py, test_tile_print.py, test_tile_block_dim_mismatch.py new, test_tile_mathdx.py removed, test_tile_matmul.py +676, test_tile_reduce.py +473, test_tile_sort.py +169)"
+    },
+    {
+      "id": "test:cuda-runtime",
+      "kind": "test",
+      "where": "warp/tests/cuda/ (1.18 adds test_texture_compiler.py)"
+    },
+    {
+      "id": "test:texture",
+      "kind": "test",
+      "where": "warp/tests/cuda/test_texture.py (1.18 +228: 32-bit integer rejection, small integer dtypes, uint32 round trip)"
+    },
+    {
+      "id": "test:geometry-bvh-volume",
+      "kind": "test",
+      "where": "warp/tests/geometry/ (1.18 test_volume.py +440, test_marching_cubes.py +297; new files under test:geometry-module and test:volume-validation)"
+    },
+    {
+      "id": "test:fem",
+      "kind": "test",
+      "where": "warp/tests/fem/ (9 modules)"
+    },
+    {
+      "id": "test:graph-capture",
+      "kind": "test",
+      "where": "test_graph.py, cuda/test_*capture*.py, test_conditional.py, test_apic*.py (1.18 test_apic.py +715), test_utils.py (+331), test_sparse.py (+159)"
+    },
+    {
+      "id": "test:interop",
+      "kind": "test",
+      "where": "warp/tests/interop/ (1.18 test_jax.py 708 lines changed, test_torch.py +124)"
+    },
+    {
+      "id": "test:matrix",
+      "kind": "test",
+      "where": "warp/tests/matrix/ (7 modules)"
+    },
+    {
+      "id": "test:aot",
+      "kind": "test",
+      "where": "warp/tests/aot/test_module_aot.py (+171: strip_hash preservation, explicit arch targets), aux_test_strip_hash_option.py"
+    },
+    {
+      "id": "test:examples",
+      "kind": "test",
+      "where": "warp/tests/test_examples.py (1.18 TestGeometryExamples, example_fluid_checkpoint_custom_backward), warp/tests/fem/test_fem_examples.py"
+    },
+    {
+      "id": "test:cpu-regression",
+      "kind": "test",
+      "where": "default suite with GPUs hidden, compared with pristine release-1.18"
+    },
+    {
+      "id": "test:wheel-install",
+      "kind": "test",
+      "where": "default suite from the installed wheel in a clean venv, Linux and Windows"
+    },
+    {
+      "id": "test:cuda-nvcc-compile",
+      "kind": "test",
+      "where": "build_lib.py with nvcc 12.8 on the mi355 fleet host, plus one CUDA 13.4 compile (1.18's default toolkit)"
+    },
+    {
+      "id": "test:nvidia-libmathdx",
+      "kind": "test",
+      "where": "every added or changed test file on an NVIDIA GPU with libmathdx (Slurm V100)"
+    },
+    {
+      "id": "test:64k-shared-memory",
+      "kind": "test",
+      "where": "tile tests on a real 64 KiB device (gfx942/gfx90a/gfx908) every fix round"
+    },
+    {
+      "id": "platform:wave64",
+      "kind": "platform",
+      "where": "gfx90a/gfx942/gfx950"
+    },
+    {
+      "id": "platform:wave32",
+      "kind": "platform",
+      "where": "gfx1100/gfx1201 Radeon"
+    },
+    {
+      "id": "platform:windows",
+      "kind": "platform",
+      "where": "windows-gfx1151"
+    },
+    {
+      "id": "feature:deterministic-mode",
+      "kind": "library",
+      "where": "deterministic.cu/.cpp/.h, warp/_src/deterministic.py (1.18 component-slot scatters, ordered backward targets), wp.config.deterministic"
+    },
+    {
+      "id": "feature:thread-block-clusters",
+      "kind": "runtime",
+      "where": "cluster_dim kernel option, WP_CLUSTER_DIMS (codegen.py:5815), wp_cuda_set_kernel_cluster_attrs, wp_cuda_get_max_cluster_dim, cuOccupancyMaxActiveClusters, get_cuda_max_cluster_dim"
+    },
+    {
+      "id": "feature:lean-launch-grid",
+      "kind": "runtime",
+      "where": "grid_stride=False kernels, 3D lean grid in wp_cuda_launch_kernel, launch errors raise in Python"
+    },
+    {
+      "id": "feature:texture-mipmaps",
+      "kind": "texture",
+      "where": "cuMipmappedArray*, tex*DLod, Texture mip levels, mip_filter_mode, wp_texture_get_mip_level_array_device"
+    },
+    {
+      "id": "feature:managed-memory-kinds",
+      "kind": "runtime",
+      "where": "wp_alloc_device_managed, CudaManagedAllocator, memory_kind, wp_cuda_pointer_get_memory_kind, managed/concurrent-managed device attributes"
+    },
+    {
+      "id": "feature:radix-sort-bit-range",
+      "kind": "library",
+      "where": "wp.utils.radix_sort_pairs(begin_bit, end_bit) with 64-bit keys (rocPRIM begin_bit>0, end_bit 64 defect)"
+    },
+    {
+      "id": "feature:cmake-build-hip",
+      "kind": "build_path",
+      "where": "CMakeLists.txt, tools/cmake/WarpDependencies.cmake (new optional CMake build, CUDA/CPU only upstream)"
+    },
+    {
+      "id": "test:deterministic",
+      "kind": "test",
+      "where": "warp/tests/deterministic/ (1.18 test_deterministic_backward.py +513)"
+    },
+    {
+      "id": "test:cluster-dim",
+      "kind": "test",
+      "where": "warp/tests/cuda/test_cluster_dim.py; also test_kernel_attributes.py cluster case (device.arch < 90 skip)"
+    },
+    {
+      "id": "test:unified-memory-allocator",
+      "kind": "test",
+      "where": "cuda/test_unified_memory.py, test_allocator.py, test_array.py (+158: custom-strided allocation sizing)"
+    },
+    {
+      "id": "packaging:version-rocm-independent",
+      "kind": "build_path",
+      "where": "VERSION.md 1.18.0, warp/config.py, warp/native/version.h unlabelled; setup.py stamps +rocm<X.Y>.amd<rev>; config.py appends the label at import (warp-1.16 Q2/Q3 rulings)"
+    },
+    {
+      "id": "packaging:windows-per-rocm-build",
+      "kind": "build_path",
+      "where": "warp.dll imports hiprtc0717.dll (ROCm 10.2 HIP 7.17) by name; one Windows build and wheel per ROCm minor"
+    },
+    {
+      "id": "feature:cuda-profiler-control",
+      "kind": "runtime",
+      "where": "wp.cuda_profiler_start/stop, ScopedCudaProfiler, wp_cuda_profiler_start/stop, cuProfilerStart_f/cuProfilerStop_f (new in 1.16)"
+    },
+    {
+      "id": "feature:tile-slicing-strided-matmul",
+      "kind": "device_code",
+      "where": "tile.h slicing and tile_slice_indexed (+adjoint), tile_solve.h tile_lower_solve adjoint, strided tile_matmul operands"
+    },
+    {
+      "id": "test:cuda-profiler",
+      "kind": "test",
+      "where": "warp/tests/test_cuda_profiler.py (new)"
+    },
+    {
+      "id": "feature:graph-capturable-sort",
+      "kind": "library",
+      "where": "sort.cu acquire_temp_buffer/cached_side_alloc/release_temp_buffer (GH-1373): ephemeral graph allocations in registered captures, side-stream allocation under cudaThreadExchangeStreamCaptureMode(relaxed) otherwise, per-stream-id global cache, radix_sort_end_capture; hashgrid.cpp no longer reserves"
+    },
+    {
+      "id": "feature:kernel-properties-query",
+      "kind": "runtime",
+      "where": "wp_cuda_get_kernel_properties (cuFuncGetAttribute NUM_REGS, LOCAL_SIZE_BYTES), wp_cuda_get_kernel_static_shared_memory (SHARED_SIZE_BYTES), wp.get_cuda_kernel_properties(), shared-memory overflow messages (GH-1701)"
+    },
+    {
+      "id": "feature:kernel-register-options",
+      "kind": "runtime_compile",
+      "where": "@wp.kernel(cuda_max_registers=, enable_cuda_smem_spilling=); codegen WP_MAXNREG / WP_ENABLE_SMEM_SPILLING behind __CUDACC_VER_MAJOR__"
+    },
+    {
+      "id": "feature:external-build-options",
+      "kind": "runtime_compile",
+      "where": "wp.ModuleBuildOptions, warp.build_experimental; 1.18 per-thread BVH/mesh queries from multidimensional external blocks (GH-1864)"
+    },
+    {
+      "id": "feature:launch-extent-validation",
+      "kind": "runtime",
+      "where": "1.18 extends the 2**31 limit to every extent wp.tid() represents (GH-1815); launch_bounds_t shape is uint32_t"
+    },
+    {
+      "id": "feature:tile-composite-row",
+      "kind": "device_code",
+      "where": "tile.h chained row indexing on matrix-dtype tiles (tile[i, j][r]) with adjoints; half/wp_bfloat16 trivially default constructible (builtin.h)"
+    },
+    {
+      "id": "feature:optim-linear-capturable",
+      "kind": "library",
+      "where": "warp/_src/optim/linear.py restart, segmented tree reductions (max_batch_length), preallocated solver states for capture"
+    },
+    {
+      "id": "platform:windows-arm64",
+      "kind": "platform",
+      "where": "Windows ARM64 (setup.py win_arm64, build_dll.py; 1.18 adds an experimental CUDA 13.4+ source build)"
+    },
+    {
+      "id": "test:core-library-binary",
+      "kind": "test",
+      "where": "warp/tests/test_core_library_binary.py: TLS allocation of warp.so (Linux) and warp.dll (Windows) at most 64 KiB, run against the HIP library"
+    },
+    {
+      "id": "test:kernel-attributes",
+      "kind": "test",
+      "where": "warp/tests/cuda/test_kernel_attributes.py, test_cuda_max_registers.py, test_cuda_smem_spilling.py"
+    },
+    {
+      "id": "test:external-build",
+      "kind": "test",
+      "where": "warp/tests/test_external_build.py (native value types and preambles on every test device)"
+    },
+    {
+      "id": "test:tile-shared-memory-messages",
+      "kind": "test",
+      "where": "tile/test_tile_shared_memory.py TestTileSharedMemoryMessages (usable dynamic shared-memory budget per kernel)"
+    },
+    {
+      "id": "executable:windows_import_library_smoke",
+      "kind": "executable",
+      "where": "tools/ci/windows_import_library_smoke/CMakeLists.txt (links warp.lib and warp-clang.lib)"
+    },
+    {
+      "id": "test:windows_import_library_smoke",
+      "kind": "test",
+      "where": "tools/ci/windows_import_library_smoke/CMakeLists.txt, run against the ROCm build on Windows"
+    },
+    {
+      "id": "packaging:native-api-header",
+      "kind": "build_path",
+      "where": "warp/native/api.h (WP_API, WP_BUILD_DLL), warp_clang.h, warp.lib and warp-clang.lib in the Windows wheel (GH-1888)"
+    },
+    {
+      "id": "feature:segment-offset-validation",
+      "kind": "library",
+      "where": "sort.cu ValidatedSegmentOffset iterators map invalid segments to [0, 0) (GH-1870)"
+    },
+    {
+      "id": "feature:texture-int32-rejection",
+      "kind": "device_code",
+      "where": "texture.h texture_assert_sampleable: sampling wp.uint32/wp.int32 textures prints and traps (GH-1731)"
+    },
+    {
+      "id": "feature:func-inline-hint",
+      "kind": "runtime_compile",
+      "where": "@wp.func(inline=) -> WP_NOINLINE / WP_FORCEINLINE in builtin.h and codegen.py (GH-1849)"
+    },
+    {
+      "id": "feature:composite-slot-atomics",
+      "kind": "device_code",
+      "where": "array.h array_atomic_{add,sub,and,or,xor}_slot and adjoints, component_ref in vec.h/quat.h/spatial.h, codegen.py (GH-1451)"
+    },
+    {
+      "id": "feature:apic-bsr-topology",
+      "kind": "library",
+      "where": "APIC_OP_BSR_FROM_TRIPLETS on the device path: sparse.cu recording, apic.cu replay, graph-capturable bsr_mm (GH-1801)"
+    },
+    {
+      "id": "feature:module-variant-symbols",
+      "kind": "runtime",
+      "where": "context.py per-block-size kernel hashes and symbol names in ModuleHasher/ModuleExec (GH-1934)"
+    },
+    {
+      "id": "feature:geometry-module",
+      "kind": "library",
+      "where": "warp/geometry.py, warp/_src/geometry/ (Delaunay edge flip, sparse marching cubes, swept volumes, isosurfaces): Warp kernels only"
+    },
+    {
+      "id": "feature:cpu-blocks",
+      "kind": "runtime",
+      "where": "wp.config.enable_cpu_blocks: cpu_block_runtime.cpp/.h, cpu_fiber.cpp/.h, CPU branches of the tile headers (GH-1638); host code, no GPU part"
+    },
+    {
+      "id": "test:texture-compiler",
+      "kind": "test",
+      "where": "warp/tests/cuda/test_texture_compiler.py (mixed-width sampling, O0/O3, CUBIN/PTX configurations)"
+    },
+    {
+      "id": "test:geometry-module",
+      "kind": "test",
+      "where": "geometry/test_delaunay.py, test_sparse_marching_cubes.py, test_swept_volume.py"
+    },
+    {
+      "id": "test:volume-validation",
+      "kind": "test",
+      "where": "geometry/test_volume_validation.py (host validation of NanoVDB buffers)"
+    },
+    {
+      "id": "test:func-inline",
+      "kind": "test",
+      "where": "warp/tests/test_func_inline.py (two cases read PTX compiled for sm_80)"
+    },
+    {
+      "id": "test:module-variants",
+      "kind": "test",
+      "where": "warp/tests/test_module_variants.py"
+    },
+    {
+      "id": "test:cpu-blocks",
+      "kind": "test",
+      "where": "test_cpu_block_codegen.py, test_cpu_block_dim.py, and tile tests with wp.config.enable_cpu_blocks, with the ROCm build"
+    },
+    {
+      "id": "test:render-opengl",
+      "kind": "test",
+      "where": "warp/tests/test_render_opengl.py"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [
+    {
+      "id": "feature:conditional-graph-nodes",
+      "reason": "warp-1.14 Q4 ruling (Jeff Daily 2026-11-18) binds this line (carried through warp-1.17): report unsupported on HIP as upstream does for CUDA < 12.4, no emulation; 1.15's APIC conditional replay and capture_if/capture_while APIC recording inherit that refusal; deferred item warp-hip-conditional-graph-nodes (warp-1.14)"
+    },
+    {
+      "id": "feature:clang-cuda-jit",
+      "reason": "warp-1.14 Q7 ruling (Jeff Daily 2026-11-18) binds this line (carried through warp-1.17): not ported, both switches fail clearly on HIP; deferred item warp-hip-clang-jit (warp-1.14)"
+    },
+    {
+      "id": "library:warp",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "library:warp-clang",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "option:WARP_BUILD_CLANG",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "option:WARP_ENABLE_CUDA",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "option:WARP_FAST_MATH",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "option:WARP_USE_DYNAMIC_CUDA",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "option:WARP_USE_LIBMATHDX",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "option:WARP_VERIFY_FP",
+      "reason": "warp-1.15 Q4 ruling (b) (jeff Daily 2026-11-24) binds this line (carried through warp-1.17): no HIP branch in the optional CMake build; the 1.15 configure-time stop on ROCm-only hosts (warp_check_rocm_only_host) carries by merge; deferred warp-hip-cmake-build"
+    },
+    {
+      "id": "platform:windows-arm64",
+      "reason": "warp-1.17 Q3 ruling (a) (jeff 2026-12-10) binds this line: ROCm has no Windows ARM64 release, so there is no GPU path to port. 1.18 adds an experimental Windows ARM64 CUDA source build (CUDA 13.4+), which changes nothing for ROCm; the fork keeps upstream's ARM64 code unchanged"
+    }
+  ],
+  "owed": [
+    {
+      "id": "example:00_cubin_launch",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "example:01_source_include",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "example:02_apic_visualization",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "example:03_apic_visualization_cpu",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "library:glad",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:apic_visualization_cpu_smoke",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:apic_visualization_smoke",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:cubin_launch_test",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:source_include_test",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:test_package",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "library:warp-native-aot",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "build_path:build_lib-hip-linux",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "build_path:build_lib-hip-windows",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "runtime:driver-api-dynamic-load",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "runtime:nvrtc-to-hiprtc",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "runtime:device-arch-selection",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "runtime:device-compile-predicate",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "runtime:cuda-crt-header",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "device:ptx-inline-asm",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "device:tile-wavefront-width",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:libmathdx-replacement",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:cub-to-hipcub",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:bvh-mesh-hashgrid",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:cubql-backend",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:nanovdb-volume",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:sparse",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:apic",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:graph-capture",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:mempools",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:ipc-peer-pinned-managed",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:streams-events",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:device-textures",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:gl-interop",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:python-device-plumbing",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:matrix-core-tile-matmul",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:hip-performance-paths",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "packaging:wheel-linux",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "packaging:wheel-windows",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "packaging:wheel-licences",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "packaging:release-tag-workflows",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:warp-tests-default-suite",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:tile",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:cuda-runtime",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:texture",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:geometry-bvh-volume",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:fem",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:graph-capture",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:interop",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:matrix",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:aot",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:examples",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:cpu-regression",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:wheel-install",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:cuda-nvcc-compile",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:nvidia-libmathdx",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:64k-shared-memory",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "platform:wave64",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "platform:wave32",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "platform:windows",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:deterministic-mode",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:thread-block-clusters",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:lean-launch-grid",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:texture-mipmaps",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:managed-memory-kinds",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:radix-sort-bit-range",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:cmake-build-hip",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:deterministic",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:cluster-dim",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:unified-memory-allocator",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "packaging:version-rocm-independent",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "packaging:windows-per-rocm-build",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:cuda-profiler-control",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:tile-slicing-strided-matmul",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:cuda-profiler",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:graph-capturable-sort",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:kernel-properties-query",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:kernel-register-options",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:external-build-options",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:launch-extent-validation",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:tile-composite-row",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:optim-linear-capturable",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:core-library-binary",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:kernel-attributes",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:external-build",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:tile-shared-memory-messages",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "executable:windows_import_library_smoke",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:windows_import_library_smoke",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "packaging:native-api-header",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:segment-offset-validation",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:texture-int32-rejection",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:func-inline-hint",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:composite-slot-atomics",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:apic-bsr-topology",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:module-variant-symbols",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:geometry-module",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "feature:cpu-blocks",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:texture-compiler",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:geometry-module",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:volume-validation",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:func-inline",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:module-variants",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:cpu-blocks",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    },
+    {
+      "id": "test:render-opengl",
+      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+    }
+  ],
+  "removed_from_floor": [
+    {
+      "id": "library:cuBQL_${device}_${T}${D}",
+      "kind": "library",
+      "where": "warp\\native\\cuBQL\\CMakeLists.txt",
+      "reason": "cuBQL's own CMakeLists.txt is not part of Warp's build (neither build_lib.py nor Warp's new CMakeLists.txt invokes it); the vendored sources compile into bvh_cubql.cu/.cpp, accounted as feature:cubql-backend (unchanged in 1.18)"
+    },
+    {
+      "id": "library:cuBQL_${device}_${T}${D}_static",
+      "kind": "library",
+      "where": "warp\\native\\cuBQL\\CMakeLists.txt",
+      "reason": "same as library:cuBQL_${device}_${T}${D}: a target of cuBQL's unused CMakeLists.txt; accounted as feature:cubql-backend (unchanged in 1.18)"
+    }
+  ]
+}
