@@ -1135,3 +1135,16 @@ Gates: `jargon.py --port catboost-1.2` clean and `check.py commits` ok. The revi
 - `utils/codeobj_diff.py` on `catboost`, `lib_catboost.so`, `lib_hnsw.so` and the seven `-ut` binaries: all 10 `identical (exported symbols + device ISA identical)`.
 
 Recorded: `carry-forward --host-checked catboost-1.2 linux-gfx942 290fe125 binary-equiv`. linux-gfx1201 was not built here (it was carried to cda1f138); the same source argument applies to it, but its own carry-forward needs its own build comparison. The Windows GPU suites owed since f0904def are the windows-gfx1151 validator's.
+
+## Carry-forward 2026-12-17 (linux-gfx1201, AMD Radeon AI PRO R9700, ROCm 10.2.0 pip SDK): cda1f138 -> 290fe125, binary-equiv
+
+Asked by jeff. linux-gfx1201 was carried to cda1f138 (section "Carry-forward 2026-12-17 (linux-gfx1201 ...)" above); the delta to 290fe125 (34b81e90, 290fe125) changes `ci/build_rocm_release.py` and two install docs. Read the script delta: it adds `--allow-vc-redist` to the Windows `check` subcommand and a note in `cli_windows`; nothing in the CMake build references the script, so nothing this platform builds or runs changes on the host side. Review round 10 had already passed at 290fe125 when this was recorded. No GPU run.
+
+Method as in the earlier gfx1201 section, in a new job: `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx1201==10.2.0`, conan 2.35, cython 3.0.12, numpy 1.26.4 in the job venv; the same conan `settings_user.yml`/default profile with a fresh `CONAN_HOME` (deps built from source); Temurin JDK 17. Same cmake flags. One addition: `CC`/`CXX` must be exported as the SDK clang/clang++, otherwise the conan swig build (autotools) picks the host g++, which rejects `-stdlib=libstdc++` from the clang profile, and configure fails. One shallow fork clone at a fixed path, `git checkout --detach <sha>` with a clean tracked tree, empty `<job>/build` per sha, then moved aside; `ninja -j12` (the job's `MAX_JOBS`), 8m52s each with the conan cache warm for the second.
+
+Results:
+- `build.ninja` and `CMakeFiles/rules.ninja` byte-identical; CMakeCache identical apart from comments; `--offload-arch=gfx1201` only (935 uses).
+- 4645 objects/archives/shared libraries/executables hashed: identical file sets. 4334 of 4351 `.o` identical; the 17 that differ are all `__vcs_version__.c.o`, whose generated sources differ only in the hash, commit, summary and `BUILD_DATE`/`BUILD_TIMESTAMP` lines (checked for all 17). `lib_hnsw.so` byte-identical (sha256 2284c5ae...). `lib_catboost.so`, `catboost`, the seven `-ut` binaries and the host tools (flatc, protoc, archiver, ...) differ only through that stamped object; `strings` of `catboost` differs in the stamp text and otherwise only in the placement of two unchanged lookup-table strings.
+- `utils/codeobj_diff.py` on `catboost`, `lib_catboost.so`, `lib_hnsw.so` and the seven `-ut` binaries: all 10 `identical (exported symbols + device ISA identical)`.
+
+Recorded: `carry-forward --host-checked catboost-1.2 linux-gfx1201 290fe125 binary-equiv` (accepted at the first attempt; the fork clone was placed at `projects/catboost-1.2/src` for the call and moved out after). The validator role was not run.
