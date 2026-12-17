@@ -419,7 +419,7 @@
     {
       "id": "feature:matrix-core-f16-wmma",
       "kind": "feature",
-      "where": "af3/src/mfma.cuh: the wave32 (gfx11/gfx12) WMMA form of the fragment layer; those cards keep the shuffle emulation (LF_MFMA 0) until then"
+      "where": "af3/src/mfma.cuh: the wave32 WMMA form of the fragment layer (LF_WMMA, gfx11); gfx12 keeps the shuffle emulation until its operand layouts are done"
     }
   ],
   "covered": [
@@ -497,7 +497,11 @@
     },
     {
       "id": "feature:matrix-core-f16",
-      "evidence": "MFMA fragment layer (mfma.cuh) under mma16816/mma16816h/mma1688h for gfx90a/gfx942/gfx950, measured 2.5x to 4.5x kernel time on gfx942, gates at the head; the gfx11/gfx12 WMMA side of the same layer is owed (feature:matrix-core-f16-wmma); notes.md \"Porter speed round P4 2026-12-17 (linux-gfx942)\" (head 00370c8)"
+      "evidence": "MFMA fragment layer (mfma.cuh) under mma16816/mma16816h/mma1688h for gfx90a/gfx942/gfx950, measured 2.5x to 4.5x kernel time on gfx942, gates at the head; the gfx11 WMMA side landed at 4af8e04 (feature:matrix-core-f16-wmma), gfx12 still owed there; notes.md \"Porter speed round P4 2026-12-17 (linux-gfx942)\" (head 00370c8)"
+    },
+    {
+      "id": "feature:matrix-core-f16-wmma",
+      "evidence": "WMMA form of the fragment layer (mfma.cuh, LF_WMMA) under mma16816/mma16816h/mma1688h for the gfx11 family, run on gfx1100 (Radeon Pro W7800): fold time 1.14x to 3.10x (cf-af2 5caj-msa 29.4 -> 9.5 s), flashGrid2R 4.4 to 5.4x, standalone probe against a double-precision reference 8.2e-7, gates at the head; gfx12 keeps the emulation (its operand layouts differ; owed to a gfx1201 round); notes.md \"Porter speed round, wave32 WMMA 2026-12-17 (linux-gfx1100\" (layer commit 4af8e04, head db99408 with this card's re-recorded x12 baseline)"
     }
   ],
   "scoped_out": [
@@ -566,10 +570,6 @@
     {
       "id": "feature:multigpu",
       "reason": "--gpus device count fixed (6368a69); the fold stops at the trunk rule that a sharded pair is bf16, whose fused forms do not fit 64 KB LDS on gfx942 (pairBf16Ok: triFusedFits/wideTriFitsSmem, gridFusedFits, the transition stage); the P4 kernels change no LDS footprint, so unchanged at 00370c8 (re-checked, notes.md \"Porter speed round P4\" step 4); needs forms that fit 64 KB or a larger-LDS card (gfx950)"
-    },
-    {
-      "id": "feature:matrix-core-f16-wmma",
-      "reason": "no gfx11/gfx12 card on the mi300 host; written and measured on a wave32 card (gfx1100 or gfx1201 fleet host), P4 continued"
     }
   ],
   "removed_from_floor": []

@@ -8,8 +8,8 @@
   "ext_type": "shell-nvcc",
   "stage": "porting",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T19:08:12Z",
-  "head_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
+  "updated_at": "2026-12-17T20:33:30Z",
+  "head_sha": "db994088a186332c511a494b2c841e2997bedf65",
   "depends_on": [],
   "waivers": {
     "windows": {
