@@ -1184,3 +1184,4 @@ Platform record unchanged (windows-gfx1151 stays `validation-failed` at f0904def
 
 ### Slow methods-ut groups, run per jeff ruling (b) 2026-12-17: hard timeout 60 min, no-progress kill 8 min, one test per process, AC and standby checked before and during
 - TPointwiseHistogramTest::TestPointwiseTreeSearcherFeatureParallelWithoutOneHot: test verdict `[good] TPointwiseHistogramTest::TestPointwiseTreeSearcherFeatureParallelWithoutOneHot`; process line `rc=0 pakGB=ÿþ5.35 vrict=non wall=356s`; wall 356 s, peak working set 5.35 GB (guard sample); the earlier no-progress kills were this test's silent final stage (about 2 to 3 min of no output after bin 255), not a stall.
+- TPairwise/TPointwise TestPointwiseTreeSearcherFeatureParallelWithOneHot: test verdict `[good] TPointwiseHistogramTest::TestPointwiseTreeSearcherFeatureParallelWithOneHot`; process line `rc=0 pakGB=ÿþ5.02 vrict=non wall=335s`; wall 335s, peak working set 5.02 GB.
