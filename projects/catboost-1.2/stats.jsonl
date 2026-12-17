@@ -96,3 +96,4 @@
 {"kind":"phase","ts":"2026-12-17T12:04:04Z","phase":"compile","seconds":238.996,"exit":0,"cmd":"bash agent_space/build_cmp.sh f0904defe41e0daf2dcf0258d3827fe73869254e"}
 {"kind":"phase","ts":"2026-12-17T12:08:03Z","phase":"compile","seconds":238.959,"exit":0,"cmd":"bash agent_space/build_cmp.sh c0502db042fd9ff63ca35ea4ae965cc7a94f06a4"}
 {"kind":"phase","ts":"2026-12-17T12:18:36Z","phase":"compile","seconds":240.431,"exit":0,"cmd":"bash agent_space/build_cmp.sh f0904defe41e0daf2dcf0258d3827fe73869254e"}
+{"kind":"session","ts":"2026-12-17T12:22:51Z","epoch":1797510171.529748,"event":"end","platform":"linux-gfx942"}
