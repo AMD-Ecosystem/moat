@@ -2348,3 +2348,40 @@ CUDA no-regression gate: not run here (no CUDA toolkit on this host); already cl
 Jargon: `python3 utils/jargon.py --port cuSZ` clean. Docs: unchanged this round. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at 68910da9.
 
 Verdict: completed at 68910da9. Gates at 68910da9: wave64 = linux-gfx90a, wave32 = linux-gfx1201 (with retries) and this run (clean, no retries). For the fix review PR draft: the wave32 line can cite this run (Radeon Pro W7800, gfx1100). windows (windows-gfx1151) is still owed, last and only on jeff's go-ahead.
+
+## Porter (fix round, two more release-line fixes) 2026-12-17 (linux-gfx90a, moat-fix-91 68910da9 -> 6022782c -- pushed)
+
+Why: jeff ruled on 2026-12-17 to bring two more fixes from the cuSZ 0.19 release line (fork branch release/0.19.1.amd0; port/cuSZ-0.19 notes, "Porter 2026-12-08 (windows-gfx1151 ...)", Defects 2 and 3) into this round: the Windows ctest DLL path and the unaligned Huffman tables that gave an all-zero hfd26 LUT on Windows.
+
+Host: MI250 (gfx90a), ROCm 10.1.0 pip SDK (`rocm-sdk path --root` = /opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel), AMD clang 24.0.0git, CMake 3.31.6, Ninja, HIP_VISIBLE_DEVICES=0 (dispatcher pin), ulimit -c 0. Fresh fork clone at projects/cuSZ/src, `protect-fork` installed, third_party/lc 1cac09c9.
+
+Upstream: `git fetch upstream master` -> still b63d8c68 (`rev-list --count moat-fix-91..upstream/master` = 0), no merge.
+
+Commits (`git cherry-pick -n <sha>`, committed with rewritten messages, nothing else changed; release-line order kept, the CMake fix first). Context: `git diff d2168064~1 68910da9 -- test/cmake/cuda-test.cmake` and `git diff 7fc6845a~1 68910da9 -- psz/src/book/pbk25_r128_d.cu` are empty; hip.cmake differs only outside the hunk (the release line's bundling and version code), and the hunk applied cleanly after 68910da9's WIN32 block.
+- d17df7bb `[ROCm] Put the Windows build tree's executables beside its DLLs` (from d2168064; cmake/hip.cmake +5, test/cmake/cuda-test.cmake 14 add_test lines).
+- 6022782c `Declare the alignment of the prebuilt Huffman code tables` (from 7fc6845a; psz/src/book/pbk25_r128_d.cu, no prefix: shared code, added lines name no HIP/ROCm).
+- Messages: Linux Test Plans give the commands run here; each Windows paragraph opens "Windows is not yet run on this branch" and reports the release-line run as "another branch of this port" (Windows 11, Radeon 8060S gfx1151, ROCm 10.2). d17df7bb's Windows claim was narrowed to "every case started, none exited 0xc0000135"; the 68/11 Windows count stays on 6022782c, whose release-line run included both fixes. Titles 63 and 57 chars, ASCII, "Authored with Claude.", no trailer.
+
+Configure comparison for d17df7bb (Linux, gfx90a):
+
+```bash
+R=$(rocm-sdk path --root); export CUSZ_TEST_DATA=<job>/cusz-test-data
+cmake -S $SRC -B <job>/cfg-{before,after} -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH=$R -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+# before = 68910da9, after = d2168064 staged
+diff build.ninja, CMakeFiles/rules.ninja, CMakeCache.txt, `ninja -t commands`, every CTestTestfile.cmake (build-dir paths normalized)
+ctest --test-dir <job>/cfg-{before,after} -N
+```
+
+Result: build.ninja, rules.ninja, CMakeCache.txt and the 158 commands identical; configure logs identical. The only generated difference is test/CTestTestfile.cmake: the 13 unit tests (test_zigzag, test_module, test_l1_compact, test_lrz_seq, test_stat_identical1/2, test_stat_max_error, test_mem_unique, test_hf_revisit_altcode, test_iterative_reuse, test_single_symbol, test_hfd26_fused_vs_two_kernel, test_hf_cpu_serial_codebook) go from `add_test(<name> "<exe>")` to `add_test(<name> "<build>/test/<exe>")`, the same file. (test_histsp_cu is not registered on HIP: `if(NOT PSZ_TEST_HIP)`.) `ctest -N`: 79 in both, identical list. Built (`cmake --build -j64`, 158/158) and `ctest -j1 --timeout 600`: 68 pass / 11 skip (rtm_0480) / 0 fail of 79, all 13 re-registered tests ran and passed.
+
+Alignment check for 6022782c:
+- Device IR, ROCm 10.1 clang, `clang++ -x hip --cuda-device-only --offload-arch=gfx90a -nogpuinc -nogpulib -emit-llvm -S -target <triple>` on `__attribute__((constant)) unsigned char A[64]` and the same with `aligned(16)` (B): x86_64-unknown-linux-gnu A align 16, B align 16; x86_64-pc-windows-msvc A align 1, B align 16. So the fix is what aligns the tables for an MSVC host, and changes nothing on Linux.
+- `__align__` is defined by HIP (amd_hip_runtime.h:82) and CUDA; PBK25_R128_LUT_d already used it in this file, which only codec/hf compiles (CUDA/HIP; SYCL does not build it).
+- Tip tree built at the same source path (`<job>/cfg-tip`, 158/158): `python3 utils/codeobj_diff.py <job>/cfg-after <job>/cfg-tip` -> verdict=identical (every library and executable). The gfx90a code object of pbk25_r128_d.cu.o (`llvm-objcopy --dump-section .hip_fatbin`, `clang-offload-bundler --unbundle`, `llvm-readelf -S -s`): .rodata align 16, BOOK 0x440, RVBK 0x6840, LUT 0xcb80, before and after.
+- ctest at the tip tree: 68 pass / 11 skip / 0 fail of 79 (41.6 s), test_hfd26_fused_vs_two_kernel passed.
+
+Jargon: `python3 utils/jargon.py --port cuSZ` clean (local master = upstream/master b63d8c68); `jargon.py -` clean on both messages. Integrity: `git status --porcelain` empty.
+
+Pushed: `git push origin moat-fix-91` 68910da9..6022782c, plain fast-forward; moat-port still 11140547. `advance-head cuSZ 6022782c`.
+
+Not run here: Windows (gfx1151) on this branch; the nvcc compile at 6022782c (separate job; 6022782c changes one .cu that nvcc compiles, adding `__align__(16)` to two `__constant__` arrays, and the release line's nvcc 12.8 compile of that file was clean with .nv.constant3 align 0x10).
