@@ -180,3 +180,5 @@
 {"kind":"session","ts":"2026-12-17T21:32:31Z","epoch":1797543151.27881,"event":"start","platform":"linux-gfx1100"}
 {"kind":"phase","ts":"2026-12-17T21:33:08Z","phase":"test","seconds":37.303,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/rx7900-20261217-151545-val-cusz-91b-w32/build-hip --output-on-failure -j1 --timeout 600"}
 {"kind":"session","ts":"2026-12-17T21:33:57Z","epoch":1797543237.456311,"event":"end","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-17T21:40:50Z","phase":"compile","seconds":32.071,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261217-151549-nvcc-cusz-91b/cc/build.sh up"}
+{"kind":"phase","ts":"2026-12-17T21:40:50Z","phase":"compile","seconds":32.095,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261217-151549-nvcc-cusz-91b/cc/build.sh port"}

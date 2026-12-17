@@ -2498,3 +2498,36 @@ CUDA no-regression gate: not run here (no CUDA toolkit on this host); the nvcc c
 Jargon: `python3 utils/jargon.py --port cuSZ` clean (needs local `master` and `moat-fix-91` branches in the fresh clone; created from origin). Docs: unchanged this round. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at 6022782c.
 
 Verdict: completed at 6022782c. Gates at 6022782c: wave64 = linux-gfx90a, wave32 = this run (clean, no retries). Still owed: the nvcc compile at 6022782c (separate job) and windows-gfx1151 (last, jeff's go-ahead). The fix review PR draft above now lists this run under "Validated at 6022782c".
+
+## CUDA compile check 2026-12-17 (nvcc 12.8): cuSZ moat-fix-91 6022782c
+
+Compile, link and install only; no NVIDIA GPU on this host, nothing run. Wait: at the first poll (2026-12-17, about 21:35Z) moat-fix-91 was already at 6022782c (d17df7bb, 6022782c on top of 68910da9) with reviewed_sha = head_sha = 6022782c, stage review-passed, so no waiting was needed. Toolkit: nvcc 12.8.93 (/usr/local/cuda-12.8), gcc 13.3.0, CMake 3.31.6, Ninja; nvdisasm is not on this host, so the 12.8.90 redist archive (cuda_nvdisasm-linux-x86_64-12.8.90) was unpacked into the job directory for `cuobjdump -sass`. Trees: upstream master b63d8c68 (szcompressor/cuSZ master tip, an ancestor of moat-fix-91) and origin/moat-fix-91 = 6022782c, each a detached worktree of a fresh fork clone under the job directory, third_party/lc at 1cac09c9 in both, `git status --porcelain` empty. LC on (default). Note: the CUSZConfig.cmake.in edit is 68910da9 (previous round); the two new commits touch cmake/hip.cmake (inside the HIP-backend WIN32 block, not reached on CUDA), test/cmake/cuda-test.cmake and psz/src/book/pbk25_r128_d.cu. The check below covers all of moat-fix-91 against upstream either way.
+
+```bash
+for t in up port; do   # up = b63d8c68, port = 6022782c
+  cmake -S $t -B build-$t -G Ninja -DPSZ_BACKEND=cuda -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+    -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES="80;90" -DCMAKE_INSTALL_PREFIX=$PWD/inst-$t
+  cmake --build build-$t -j16 -- -k 0
+  cmake --install build-$t
+done
+```
+
+Result: both rc=0, 163/163 steps, 0 errors; install rc=0 for both, identical installed file lists.
+- `ninja -t commands all` with tree paths normalized: all 163 commands byte-identical; 71 nvcc commands, each carrying both `arch=compute_80,code=[compute_80,sm_80]` and `arch=compute_90,code=[compute_90,sm_90]`. `ninja -t targets all` identical.
+- Warnings: the same 8 in both (3x deprecated clear_buffer() in hf_buf.cc, line 532 upstream / 539 port; 1x fzg_buf.cc:176; 2x nvcc #177-D unused DenseShift in hfr_concat.cuh:52; 2 nvcc "Remark" lines). Nothing new.
+- Test registration: `ctest -N` lists 92 tests in both, the same names in the same order. build/test/CTestTestfile.cmake changes 14 registrations from `add_test(test_zigzag "zigzag")` to `add_test(test_zigzag "<build>/test/zigzag")` (the 13 shared unit tests plus the CUDA-only test_histsp_cu); `ctest -N -V` "Test command" lines are identical after path normalization (upstream's bare names already resolved to `<build>/test/<exe>`).
+
+Alignment (6022782c, `__align__(16)` on PBK25_R128_BOOK_d and PBK25_R128_RVBK_d): `cuobjdump -elf codec/hf/CMakeFiles/phf_cu.dir/__/__/psz/src/book/pbk25_r128_d.cu.o`, and the same cubins inside libphf_cu.so. .nv.constant3 (size 0x9600) has Align 1 at upstream and Align 0x10 at 6022782c, in both the sm_80 and sm_90 cubins; BOOK at offset 0 (size 0x6400), RVBK at 0x6400 (size 0x3200) in both trees, so both tables start 16-byte aligned. PBK25_R128_LUT_d is in .nv.global.init (Align 0x10) in both, unchanged. Only the sm_90 cubin's file offset of the section moves (0x388 -> 0x390) to honor the alignment.
+
+SASS: `cuobjdump -sass` of pbk25_r128_d.cu.o (no device functions; the file holds the tables and host accessors) and hfd26.cu.o (42 kernels x sm_80/sm_90 = 84 functions: KCU_hfd26_fused and KCU_hfd26_build_lut instances) is byte-identical between the trees. Every binary in the build carrying SASS (16, the shared libraries) is identical after normalizing anonymous-namespace hashes (`_GLOBAL__N__<8 hex>_`, which differ only because the source path differs).
+
+Consumer check: a minimal project (`project(... LANGUAGES CXX)`, `find_package(CUSZ REQUIRED)`, `target_link_libraries(consumer PRIVATE CUSZ::cusz)`, main.cc calling `psz_compress_init(F4, {1024,1,1}, nullptr)` and `psz_free`):
+
+```bash
+cmake -S consumer -B cbuild-$t -G Ninja -DCMAKE_PREFIX_PATH=$PWD/inst-$t
+cmake --build cbuild-$t -v
+```
+
+Result: configure and build rc=0 against both; `Found CUDAToolkit ... (found version "12.8.93")`, CUDAToolkit_FOUND=TRUE in both. The installed lib/cmake files are identical except CUSZConfig.cmake, where upstream's `find_package(CUDAToolkit REQUIRED)` becomes `if("cuda" MATCHES "^(HIP|hip)$") ... find_dependency(hip) else() find_package(CUDAToolkit REQUIRED) endif()`, so the CUDA config takes the CUDAToolkit branch. Configure logs and the consumer's compile and link commands are identical after path normalization (links libcusz, psz_cu_core/mem/utils, eval_viewer_cu, eval_seq, eval_cu, phf_cu, fzg_cu, lc_gen, the nvml and cuda stubs, libcudart). Pre-existing and identical in both: the installed .so files carry no RUNPATH.
+
+Verdict: the CUDA path at 6022782c compiles, links and installs exactly as upstream master; both Huffman tables are 16-byte aligned in the nvcc constant bank with unchanged SASS; ctest registers the same 92 tests; a find_package(CUSZ) consumer still finds CUDAToolkit and links the same way. Nothing broke; nothing pushed to the fork.
