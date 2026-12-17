@@ -384,6 +384,67 @@ With the `_INTERNAL_<file hash>` prefixes normalized, the `probe` entry of the r
 
 Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before).
 
+## CUDA compile check (mi355), 5daf7903
+
+2026-12-17, requested by jeff Daily: "CUDA compile check (mi355), 5c5d62d4" repeated at `5daf7903c2ecfa319e349e8b5621bd6adfda0ca2` after porting session 5 changed `warp/native/bvh.h` (`5daf7903`, 1.17's BVH loop behind `__HIP_DEVICE_COMPILE__`). Not a porter round: `port/warp-1.18` checked out and `orient.sh` run only to sync, no lock taken, no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), NVRTC 12.8, g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break, and `5daf7903` is invisible to nvcc's release preprocessor.** The fork builds with nvcc; all 14 `.cu` files preprocess and compile at `5c5d62d4`, `5daf7903` and `release-1.18`. After build-path normalization all 28 units at `5daf7903` are identical to `5c5d62d4`'s, not even `__LINE__` values move, because `bvh.h` has no `assert` or `__LINE__` use, so the expected shifts after `bvh.h:587` never reach a unit. In NVRTC with `-G` the only change is the `bvh.h` line numbers in debug info.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp118`, push URL set to `DISABLED`, local `release-1.18` (`f2eaed82`) and `release/1.18.0.amd0` (`5daf7903`, the tip) fetched, detached at `5daf7903`, `git lfs install --local --skip-repo`, `git lfs pull` (git-lfs 3.4.1), LFS `pre-push` removed. `5c5d62d4..5daf7903` is `5daf7903` alone (`warp/native/bvh.h` +67/-0). Integrity: `git status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### 1. nvcc build
+From the MOAT root, under `utils/timeit.sh warp-1.18 compile -- bash -c "cd agent_space/warp118 && ..."`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 41 s. `warp.so` 264,046,064 bytes and `warp-clang.so` 69,063,608 bytes, both the same as at `bf826edc` and `5c5d62d4`. Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else.
+
+### 2. Preprocessed units (`cuda_pp.sh`)
+Same scripts as the `bf826edc` and `5c5d62d4` sections (`cuda_pp.sh`, `pp_cmp.sh`, `ndiff.sh`, `delta_cmp.sh`), sm_90, no libmathdx, run at `5c5d62d4`, `5daf7903` and `release-1.18`: each time all 14 `.cu` files preprocess (28 units) and 13 objects compile (`apic.cu` is included by `warp.cu`).
+
+| comparison | result |
+|---|---|
+| `5c5d62d4` -> `5daf7903`, `pp_cmp.sh` | 28 IDENTICAL (build paths normalized only; no `__LINE__` normalization needed) |
+| same, `ndiff.sh` / plain `diff` after path normalization | 0 lines in all 28 units |
+| this job's `pp_5c5d62d4` against the `5c5d62d4` section's | 28 IDENTICAL (the baseline reproduces) |
+| `delta_cmp.sh -L pp_release-1.18 pp_5c5d62d4 pp_release-1.18 pp_5daf7903` | 28 SAME: the delta from pristine 1.18 is unchanged, so the `5c5d62d4` section's carried-delta result still holds |
+
+- Every unit contains `bvh_query_next_impl` (7 lines each), so the units do compile the function the commit edits, and what they see is the `#else` branch, upstream's flat loop.
+- `bvh.h` contains no `assert` and no `__LINE__`, which is why nothing shifts. Text check: removing `bvh.h` lines 588-653 (`#if defined(__HIP_DEVICE_COMPILE__)` through `#else`) and line 715 (`#endif`) from the `5daf7903` file gives exactly `git show 5c5d62d4:warp/native/bvh.h`.
+
+### 3. NVRTC: a per-thread BVH query kernel
+The NVRTC path compiles `bvh.h` from Warp's own sources, not from the `.cu` units, so it was checked too. `agent_space/probe/gen_bvh.py` (below), run with the `5daf7903` tree's Warp, prints Warp's `cuda_module_header` and a kernel with a per-thread AABB query (`bvh_query_aabb` + `bvh_query_next`) and a ray query (`bvh_query_ray` + `bvh_query_ray_next`). That `bvh.cu` was compiled with `nvrtc_ptx.py` (the `bf826edc` section's script), sm_90, release and `-G`, against the `warp/native` of each archived tree (`5c5d62d4`, `5daf7903`, `release-1.18`). All six compiled without errors or log output.
+
+| comparison (`_INTERNAL_<hash>` normalized) | release PTX | `-G` PTX |
+|---|---|---|
+| `5c5d62d4` -> `5daf7903` | identical (425 lines) | 71 `.loc 13` lines (file 13 is `bvh.h`), each moved +66 (65, inside the function) or +67 (6, after it), all at `bvh.h` lines > 587; 28 `.b8` bytes of `.debug_info` (line attributes); `.file` paths and one path string, which differ only because the trees sit in different directories. Nothing else |
+| `release-1.18` -> `5daf7903` | 2 lines: the `bvh_query_thread_block_t::stack_reserve` and `mesh_query_aabb_thread_block_t::stack_reserve` `.global` declarations from the carried port, as in the `5c5d62d4` section | not compared further |
+
+Not done: `cuobjdump -sass` (this CUDA 12.8 install has no `nvdisasm`, as before).
+
+### Scripts
+`agent_space/probe/gen_bvh.py` (run as `python -I -c "import sys; sys.path.insert(0, '<tree>'); exec(open('gen_bvh.py').read())" > bvh.cu`):
+```python
+from warp._src import codegen
+
+print(codegen.cuda_module_header.format(block_dim=32))
+print("""
+extern "C" __global__ void probe(uint64_t id, wp::vec3* lo, wp::vec3* hi, wp::vec3* dir, int* out)
+{
+    int t = threadIdx.x;
+    int i = 0, s = 0;
+    wp::bvh_query_t q = wp::bvh_query_aabb(id, lo[t], hi[t], -1);
+    while (wp::bvh_query_next(q, i, FLT_MAX)) s += i;
+    wp::bvh_query_t r = wp::bvh_query_ray(id, lo[t], dir[t], -1);
+    while (wp::bvh_query_ray_next(r, i, 10.0f)) s += 3 * i;
+    out[t] = s;
+}
+""")
+```
+
+Session 5's "nvcc build and `cuda_pp.sh` at `5c5d62d4` and `5daf7903`" item: done. For the deferral `warp-bvh-flat-loop-slower-on-gfx942`, the nvcc check is no longer owed; the gfx1100 proof still is.
+
 ## Porting session 2 (2026-12-17, linux-gfx942 MI300X, porter): Phase 1 on wave64
 
 Requested by jeff: Phase 1 of `plan.md` (sections A and B) with the plan's wave64 proof, cache on and off; the Windows items (A.3, the Windows halves of A.1 and A.7) checked by reading only, for Phase 4; finding 1's assertion left alone and `test_tile_sort_radix_path_cuda_*` kept out of debug runs (no debug run was needed this round); `usd-core` and `nlopt` installed in the job venv. Two MI300X (`gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; `amd-smi process -g 0 1` empty before and after. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`). Lock taken with `set-state warp-1.18 linux-gfx942 porting`.
