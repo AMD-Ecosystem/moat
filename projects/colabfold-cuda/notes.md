@@ -2068,8 +2068,13 @@ at the new head.
   the gfx942 / gfx950 / gfx12 FP8 default stated; unchanged by the delta.
 - Integrity: `git status --porcelain` clean in the clone and in `cpp` after every run (the only untracked output, `cf-af2` / `cf-af3`,
   is gitignored); no baseline file written.
-- Other platforms at this head: none has recorded at 7f0c9b2 yet (the branch tip read before this push shows gfx1201, gfx942, gfx1100
-  and this card at `validation-failed` 6368a69, gfx90a completed at 6368a69); nothing to reconcile.
+- Other platforms at this head: the linux-gfx942 revalidation at 7f0c9b2 (its section just above this one, pushed while this run was
+  in progress) records `validation-failed` on one ground, the af2 oracle arm's `data-test59` default path (FP8 on, the FNUZ e4m3 outer
+  product mean) at Evoformer block-0 pair relRMS 3.08e-3 against the 2e-3 bound, with every other gate passing there, the templated
+  oracles included once rebuilt without JIT. This card did not run the oracle arm (no JAX environment in this job), its FP8 form is OCP
+  e4m3 rather than FNUZ, and the only e4m3 effect the gates see here is 5caj-msa's 0.001 A (above); whether the block-0 bound holds for
+  the OCP form on gfx950 is that arm's question, open and unanswered here. This record stands on what this card ran; the gfx942 miss is
+  noted, not adopted.
 - Telemetry: compile 76 s; 8 test phases; session start/end recorded for linux-gfx950.
 
 Verdict: linux-gfx950 **completed** at `7f0c9b24673883c9bab893f04300099567ae5b46` (colabfold-cpp `2ef67e2`). Every gate asked of this
