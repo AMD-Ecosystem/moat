@@ -2887,3 +2887,116 @@ A read-only child agent read the code at de04cd4a and TornadoVM 8.3.0. I checked
 | Native-library weights (Gemma 4, LFM2) | none new: `nativeLibraryWeights` for HIP in two providers | not run (old port: Gemma 4 Q8_0 9.7e-5 against 2.5e-4, ca621553) | not measured | about 30 lines, no TornadoVM or ROCm change | Worth sizing on the GPU next: small code, and it fixes the three native-library classes that error on HIP today. |
 | MIOpen attention (CK SDPA) | none new: drop `!HIP` from `Probe.CUDNN`, add a HIP shape check | not run | not measured | 50-80 lines; optional TornadoVM `prepare` shape check | Plausible later PR, after a measurement against the JIT attention on F16 Llama/Qwen3 prefill. |
 | Int8 weight prepacking | `int8-tensor-core-mma` in the CDNA3 defaults, HIP in `WeightPrepacking` | not run (old port: Llama Q4_0 packed missed cosine; Gemma 4 Q4_0 budget missed on MI300X and H100) | not measured (lowering is 4x4x4 MFMA emulation) | 30-50 lines; broad revalidation; optional TornadoVM native i8 MFMA | Not before a perf measurement per family; it gates DeepSeek2's prefill and Qwen3.5's int8 GEMMs too. |
+
+## Measurement of upstream's HIP defaults on gfx950 at de04cd4a (2026-12-16)
+
+Requested by Jeff Daily (ruling of 2026-12-16 on round 11 question 3): measure upstream's RDNA4 defaults (seven kernel families, FP16 key/value cache, graph replay) on gfx950 before the upstream PR, so that a later porter round turns them on wherever they help and stay correct. Measurement only: no lock, no state change, nothing pushed to the fork; a reviewer job on linux-gfx942 held the lock for the same head. Fork `moat-port` **de04cd4a**, one AMD Instinct MI355X (whole GPU, 256 CUs, 288 GB), `HIP_VISIBLE_DEVICES=7` from the dispatcher, `ulimit -c 0`, `timeout` around every GPU run. Everything ran one at a time on the GPU.
+
+**Result: enable all seven families, the FP16 cache and graph replay on gfx950 (`HIP 9.5`, version 95), the same set as CDNA3.** pp512 is 1.6x to 53x faster and tg128 2.4x to 5.4x; at 4096 tokens of context Llama-3.2-1B decodes at 485 tok/s instead of 5.6 and Llama-3.1-8B at 143 instead of 0.97. Correctness moves exactly as on MI300X: 30 classes go from failing to passing, and every pass-to-fail case is either the packed integer-dot decode (the same cases and, for Llama 1B Q4_0, the same digits as MI300X), a native-library path upstream does not implement on HIP, or one intermittent device error that did not recur in 12 reruns. One case the MI300X runs never reached: `GpuFp16KvLlama3BAccelTest` (its fixture was absent there) fails all four cases here with packed-integer-dot on and passes them with it off.
+
+### Toolchain
+
+- JDK Temurin 21.0.13.1+2, private Maven repository, `MAVEN_USER_HOME` and TornadoVM source copied (`cp -a`) from the cudacheck11 job on this host; `setvars.sh` repointed to this job before the build (the round 11 lesson), then `echo $JAVA_HOME`, `which java` and the JVM path checked: all this job's.
+- TornadoVM **v8.3.0** `8f699416`: `make clean && TORNADO_CK_GPU_TARGETS=gfx950 make jdk21 BACKEND=hip` (HIP only; round 11 built `opencl,hip` and ran the tests with `-Dtornado.hip.priority=50`, which a HIP-only SDK does not need). `tornado --devices`: 0:0 HIP AMD Instinct MI355X, 288 GB.
+- ROCm `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx950==10.2.0` into `$FLEET_VENV` (`--extra-index-url https://stable.repo.amd.com/rocm/whl-next/`; a real copy in the job venv, the image's 10.1.0 untouched), `rocm-sdk init`, `ROCM_PATH=$(rocm-sdk path --root)`; `hipconfig --version` 7.17.26434.
+- Fork cloned fresh at de04cd4a, `./mvnw -B -Dtornadovm.sdk clean install -DskipTests`; `git status --porcelain` clean at the end. One tree serves both configurations, because on this GPU they differ only by properties.
+- Fixtures: no GGUF was on this host, so 55 files were fetched anonymously from the Hugging Face repositories the round 1 notes name (no token file on the host), plus `unsloth/Qwen3-4B-GGUF`, `unsloth/Qwen3-8B-GGUF`, `SanctumAI/Meta-Llama-3.1-8B-Instruct-GGUF`, `unsloth/Llama-3.2-3B-Instruct-GGUF`, `unsloth/Qwen3.8-27B-GGUF`, `unsloth/LFM2-8B-A1B-GGUF` and `unsloth/LFM2.5-24B-A2B-GGUF`. Of the 42 files `GoldenFixture` pins, all are present and 38 match the pinned SHA-256; the other four are the same-named substitutes round 1 recorded (Llama 1B F16, Llama 1B Q4_0, Qwen3-0.6B Q8_0, Qwen1.5-MoE Q8_0). LFM2.5's pinned revision `faa77113` no longer exists on the Hub (one squashed commit), but `main`'s file matches the pinned hash. `unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF` publishes no F16 (BF16 only); none of the 80 classes uses it. jitllm opens model files read-write (`GGUF.loadGGUFMetadata`: `FileChannel.open(READ, WRITE)`), so the Hub cache's read-only blobs needed `chmod u+w` before the first run.
+- Configurations. **Before** = upstream's default on this GPU: no property. It refuses the FP16 cache (`[GPUL-CFG-002] ... the hip kernels have no verified FP16 key/value path`), so the benches run with `--fp32-kv-cache --no-cuda-graphs`, as round 11's "before" did. **After** = `JAVA_TOOL_OPTIONS="-Djitllm.hip.capabilities=tensor-core-mma,packed-integer-dot,warp-shuffle,subgroup-shuffle-32,packed-half2-math,single-pass-rms,shuffle-reduced-fp16-gemv -Djitllm.hip.fp16KeyValue=true -Djitllm.cudaGraphs=true"`. The surefire XML of the test JVM lists all three properties and `tornado.hip.priority=50`, and the bench banner prints `KV cache : FP16`, `CUDA graphs : on`.
+- Scripts in the job's `work/scripts/` (`bench.sh`, `bench-all.sh`, `loo.sh`, `classes.sh`, `runclass.sh`, `summ.sh`, `fetch.py`), logs in `work/logs/`.
+
+### 1. The device version string
+
+A probe in the `org.beehive.jitllm.backend.tornado.device` package (compiled against the de04cd4a jar, run with the SDK's `tornado-argfile`) prints TornadoVM's `getDeviceInfo()` for the HIP device and calls the package-private methods:
+
+```
+Device version   : HIP 9.5
+Driver version   : 7.17.26434
+hipArchitecture=95
+hipDefaultsApply=false
+targetHipDefaultsApply=false
+hipDefaultCapabilities=[]
+```
+
+So `hipDefaultsApply` at de04cd4a does not match gfx950 (`95 / 10 == 12` is false and `95 != HIP_CDNA3`); the gate would need `architecture == 95` (a `HIP_CDNA4 = 95` beside `HIP_CDNA3`). TornadoVM 8.3.0's `Helpers.MMA_COMMON` already lowers tensor-core MMA to MFMA on gfx950 (round 11).
+
+### 2. Throughput
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v [flags] -m <model> --pp 512 --tg 128 --repetitions 5`, median tok/s, pp512 / tg128, round 11's model set; MI300X's "before" and "head" columns from round 11 for comparison:
+
+| model | before (MI355X) | after (MI355X) | speedup pp / tg | MI300X before | MI300X head |
+|---|---|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 813 / 142 | 25958 / 673 | 32x / 4.7x | 823 / 137 | 20889 / 602 |
+| Qwen3-4B Q8_0 | 160 / 85 | 6001 / 222 | 37x / 2.6x | 193 / 89 | 4672 / 212 |
+| Llama-3.1-8B Q8_0 | 110 / 34 | 5784 / 180 | 53x / 5.4x | 106 / 33 | 3826 / 161 |
+| gemma-4-E2B Q8_0 | 69 / 71 | 2487 / 174 | 36x / 2.4x | 73 / 72 | 2024 / 156 |
+| Qwen3.5-0.8B Q8_0 | 3223 / 120 | 5313 / 430 | 1.6x / 3.6x | 2710 / 113 | 4053 / 414 |
+| Qwen3-0.6B F16 | 1445 / 136 | 9644 / 549 | 6.7x / 4.0x | 1220 / 149 | 7443 / 592 |
+
+- Banners, after: `KV cache : FP16`, `CUDA graphs : on`, tensor-core MMA prefill for every model but Qwen3.5 at width 512 (as on MI300X), `Native libraries : hipBLAS` for the four Llama/Qwen3 models (`none` for Gemma 4 and Qwen3.5). Before: `FP32`, `off`, `JIT kernels (no tensor-core MMA)`, `none`.
+- Noise, as round 11 recorded: Llama-3.2-1B after pp512 gave 19187 (first smoke run), 25958 and 25537 across three invocations (each ~+-10000 within its own five repetitions), tg128 642, 673 and 673. Qwen3-0.6B F16 after tg128 gave 549 and, rerun, 588 (pp512 9644 and 9583); the leave-one-out runs below, which grant six of the seven families, all give about 590, so 549 is the low draw. tg128 is otherwise within a few percent.
+
+### 3. Depth (4096 tokens of context)
+
+`--depth 4096` added to the same command, pp512 / tg128:
+
+| model | before | after | MI300X before | MI300X FP16 cache, families, graphs |
+|---|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 516 / 5.63 | 4703 / 485 | 379 / 5.8 | 3866 / 461 |
+| Llama-3.1-8B Q8_0 | 59.8 / 0.97 | 825 / 143 | 42.8 / 0.94 | 667 / 129 |
+
+The before 8B depth run took 29 minutes of its 30-minute timeout. Long-context decode is unusable at upstream's default on this GPU, as on MI300X.
+
+### 4. Leave one family out
+
+FP16 cache and graphs on, the seven families minus one (`loo.sh`), pp512 / tg128; "all seven" is the after column above:
+
+| left out | Llama-3.2-1B Q8_0 | Qwen3-0.6B F16 | Qwen3.5-0.8B Q8_0 | gemma-4-E2B Q8_0 |
+|---|---|---|---|---|
+| (all seven) | 25958 / 673 | 9644 / 549 (588) | 5313 / 430 | 2487 / 174 |
+| tensor-core-mma | 817 / 670 | 1503 / 587 | 3284 / 434 | 170 / 166 |
+| packed-integer-dot | 25965 / 269 | 9624 / 590 | 5331 / **473** | 2495 / 146 |
+| warp-shuffle | 25696 / 668 | 9634 / 593 | 5311 / 432 | 2531 / 175 |
+| subgroup-shuffle-32 | 24293 / 671 | 9601 / 591 | 5316 / 230 | 2506 / 176 |
+| packed-half2-math | 25833 / 676 | 9621 / 596 | 5306 / 430 | 2524 / 176 |
+| single-pass-rms | refused | refused | 5312 / 411 | 2499 / 168 |
+| shuffle-reduced-fp16-gemv | 26688 / 673 | 9620 / 592 | 5324 / 433 | 2497 / 176 |
+
+"refused" is round 11's `[GPUL-CFG-002] an FP16 key/value cache ... is not supported for llama / Q8_0 ... on hip: the non-NVIDIA decode layers keep an FP32 cache` (the Llama and Qwen3 FP16-cache layers need `single-pass-rms`). The pattern is MI300X's: tensor-core-mma carries prefill (15x to 32x), packed-integer-dot carries Llama decode (2.5x) and Gemma 4 decode (1.2x) and costs Qwen3.5 decode (473 against 430; MI300X 478 against 424), subgroup-shuffle-32 carries Qwen3.5 decode (1.9x), single-pass-rms gates the FP16 cache and adds 4-5% on Qwen3.5 and Gemma 4; warp-shuffle, packed-half2-math and shuffle-reduced-fp16-gemv are neutral on these four models (packed-half2-math is granted to every non-OpenCL backend by upstream anyway). No family costs anything except packed-integer-dot on Qwen3.5 decode.
+
+### 5. Correctness, the 80 classes
+
+Round 11's set, regenerated from the tree: every `*ParityAccelTest` but Metal and MLX, and every `GpuFp16Kv*AccelTest` (80 classes). One `./mvnw -B verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>` each, `JITLLM_TEST_MODELS` set, all "before" classes (47 min) and then all "after" classes (53 min), one after the other.
+
+| | tests | fail | error | skip |
+|---|---|---|---|---|
+| before | 262 | 7 | 88 | 44 |
+| after | 262 | 21 | 32 | 30 |
+| MI300X round 11 before / after | 262 | 7 / 17 | 76 / 31 | 47 / 33 |
+
+By class: 28 pass both ways, **30 go from failing to passing**, 1 from skipped to passing (LlamaNarrowChunkPrefill), 3 skip both ways (GpuFp16KvGranite4F16: no F16 fixture published; Qwen35F16BatchedPrefill: `qwen35/Qwen3.5-0.8B-F16.gguf` not published; Qwen35PackedDecode), 12 fail both ways, 3 go from passing to failing and 3 from skipped to failing.
+
+- **Fail -> pass (30):** Facade, the 17 GpuFp16Kv classes that stopped at the refused FP16 cache (DeepSeekQwen2Q8, Gemma4Q4, Granite4Q8, GraniteF16, GraniteQ8, Llama8BQ8, LlamaF16, LlamaQ8, MistralQ8, Phi3F16, Phi3Q8, Qwen2F16, Qwen2MoeQ4, Qwen2Q8, Qwen3F16, Qwen3Q8, Qwen3_8BQ8), Gemma4KQuantBatchedPrefill and Gemma4Q4_0BatchedPrefill and LlamaBatchedPrefill (batched prefill refused without tensor cores), Qwen35MmaBatchedPrefill, Width64 and Width128 ("built its attention-output projection on the scalar path"), and six classes that fail at the default with device errors: **GraniteCpuGpuParity and LoweredGraniteParity** (`granite_3_2_2b_f16`: `hipStreamSynchronize failed: hipErrorIllegalAddress (700)`, reproduced on a rerun; the later cases in the same JVM then fail `hipMalloc status=700`), Qwen2MoECpuGpuParity and Qwen2MoEBatchedPrefillParity (`[GPUL-MEM-001] ... Unable to allocate 175.3 MiB on the HIP device (hipMalloc status=2)` under the tests' 20 GB budget), Qwen35BatchedPrefill and Width2 (Qwen3.8-27B, the same with 28.1 MiB / 16.9 MiB). So upstream's scalar default on this GPU is not just slow: the Granite F16 single-token plan faults. Not investigated further, since the defaults replace that path.
+- **Pass -> fail (3):**
+  - `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity`: `relative L2 0.0565781 exceeds 0.0550000 at row 40`, the same digits as MI300X at the head. Passes with packed-integer-dot left out (`runclass.sh`, the six other families, FP16 cache and graphs: 10/0/0/0). This is the case the investigation and the NVIDIA rounding-noise check of 2026-12-17 settled as the bound sitting inside rounding noise on both backends; MI355X lands on the same draw as MI300X.
+  - `Gemma4Q4_0ParityAccelTest`: `1219711/16515072 elementwise violations (7.385%) exceed the 5.000% budget ... worst was 123x`, identical to MI300X; the H100 missed it on unmodified upstream at 6.283% (2026-12-04). Passes with packed-integer-dot left out.
+  - `Gemma4CpuGpuParityAccelTest#gemma4E2bQ8_0CpuGpuParity`: `TornadoBailoutRuntimeException ... hipEventSynchronize failed: hipErrorUnknown (999)`, raised in `TornadoVMMasterPlanSingleToken.forceCopyInReadOnlyData` while building the plan (the first upload, before any decode). **Intermittent:** 12 reruns with the same after properties all pass 2/0/0/0, as do one rerun each with graphs off and with the FP32 cache. One failure in 13 runs; `dmesg` is not readable in the container, so the kernel's view of the fault is unknown. Not seen on MI300X.
+- **Skip -> error (3):** Gemma4Q4_0NativePrefill, Gemma4Q8_0NativePrefill, Lfm2NativeBatchedPrefill force `--with-native-libraries`, and upstream implements no native path for Gemma 4 or LFM2 on HIP (`no native-library path is implemented for gemma4 / Q4_0 on hip yet`). Before, they skipped at the refused FP16 cache. As on MI300X.
+- **Fail both ways (12), with the after cause:**
+  - The packed integer-dot decode, errors before at the refused FP16 cache, failures after: GpuFp16KvLlamaQ4 (cosine 0.99927, rel L2 0.038), GpuFp16KvGemma4Q8 (0.99994 / 0.014 batched, 0.99995 / 0.013 single-token), GpuFp16KvQwen35Q4 (0.99871 / 0.051), GpuFp16KvQwen35Q8 (0.99656 / 0.084), and **GpuFp16KvLlama3B**, new evidence: Llama-3.2-3B Q8_0 batched 0.99976 / 0.025, single-token 0.99912 / 0.043; Q4_0 batched 0.99960 / 0.028, single-token 0.99800 / 0.065 (top-1 agreement 1.0 in all four). Round 11 and Review 2026-12-17 record that this class skipped all four cases on MI300X for want of the fixture. Leave-one-out on this class: without packed-integer-dot all four pass (0.9999996 / 0.00098, 0.9999998 / 0.00062, 0.9999983 / 0.0019, 0.9999999 / 0.00054); without any one of the other five families, or with graphs off, all four fail with the same digits (without tensor-core-mma the Q4_0 batched case is refused instead). With packed-integer-dot left out, every one of these five classes passes (LlamaQ4 1.0e-3, Gemma4Q8 6.8e-3 / 2.1e-4, Qwen35Q4 1.1e-3 / 4.6e-4, Qwen35Q8 3.6e-4 / 3.5e-4), as on MI300X.
+  - The same causes as MI300X: Gemma4Q8_0BatchedPrefillParity (error before: batched prefill refused without tensor cores; after `0.03690% against 0.01000%, worst 38.6x`, the same digits as MI300X; H100 0.09219% on unmodified upstream), Glm5NextDecodeParity (22 E both ways, "the glm5next layers are written for the CUDA backend"), Lfm2Fp16KvParity (6 E -> 3 E, the three native-library cases), Qwen35MMAQ5_KPairedParity (2 F both ways), Qwen35MmaBatchedPrefillWidth256Parity (`ssm_delta_rule global work expected 196608 but was 49152`), Qwen35MmaBatchedPrefillWidth256Fp16KvParity (`expected deltaRuleScanWarp but was deltaRuleScanSegmented`, upstream's HIP scan by design), Qwen35SyntheticParity (`expected 450.20795 but was 449.5097`, upstream's #362 known Q5_K case).
+- FP16 against FP32 cache (`[kv-precision]` lines, after), inside the 0.01 / 0.9999 bound: 27 rows over Llama 1B F16 and Q8_0 (batched, single-token, prefill/decode), Llama-3.1-8B Q8_0 batched, Qwen3 0.6B F16 and Q8_0, Qwen3-8B Q8_0 batched, Qwen2.5 0.5B and 1.5B F16 and Q8_0, DeepSeek-R1-Distill-Qwen 1.5B Q8_0, Phi-3 mini F16 and Q8_0, Granite 3.2 2B and 4.0 1B, Mistral-7B Q8_0, Gemma 4 E2B Q4_0: min cosine 0.9999902, max rel L2 0.0083 (Gemma 4 Q4_0 batched; 0.0031 without it), top-1 1.0. Qwen1.5-MoE Q4_0 0.040 passes its class, as on MI300X. Outside the bound, only the packed-decode rows above.
+
+### Recommendation for gfx950
+
+**Enable all: the seven families, the FP16 key/value cache and graph replay, gated on `Device version : HIP 9.5` (`hipArchitecture` = 95).** In 10af8d53's mechanism that is one more accepted version beside `HIP_CDNA3 = 94` (a `HIP_CDNA4 = 95` constant, `hipDefaultsApply` true for it, TornadoDevicesTest's HIP cases moved from "CDNA4 gets nothing" to "CDNA4 gets the defaults", README and comments saying MI355X was measured). gfx950 is the only GPU reporting HIP 9.5, so nothing else is picked up.
+
+- Every family pays for itself or is neutral on this GPU, and the speedups are as large as or larger than MI300X's.
+- The correctness picture is MI300X's, so the decision made for CDNA3 carries over: the remaining misses are the packed integer-dot decode's (pending the PR-body wording ruled for the Llama Q4_0 case), upstream's unimplemented native-library paths on HIP, and upstream's known test debt.
+- Keep packed-integer-dot in the set for the same reason as on MI300X: it doubles Llama decode and every miss it causes has top-1 agreement 1.0 and passes without it. If Jeff wants it out, it would have to come out on CDNA3 too, since the misses are identical there.
+- Two things for the porter round and the PR, not blockers for gfx950:
+  1. `GpuFp16KvLlama3BAccelTest` fails all four cases with packed-integer-dot on (cosine down to 0.9980). It has never run on MI300X, so the CDNA3 defaults already shipping in de04cd4a probably fail it too. Run it on gfx942 (fixtures `unsloth/Llama-3.2-3B-Instruct-GGUF` Q4_0 and Q8_0) and list it in the PR body with the other packed-decode cases. The investigation's open point 4 (are the other packed misses the same RMS-rounding mechanism?) now covers this class too.
+  2. The one `hipErrorUnknown (999)` in Gemma4CpuGpuParity (1 in 13 runs, at plan upload) is unexplained. A validator on this GPU should repeat that class and say so if it recurs.
+
+### Question for Jeff
+
+1. **Enable the defaults on gfx950 as recommended (version 95, all seven families, FP16 cache, graphs) in the next porter round?** Recommendation: yes. The other choice is to leave gfx950 on upstream's defaults, which here are 1.6x to 53x slower and fault on Granite 3.2 2B F16 (`hipErrorIllegalAddress`, reproduced twice).
