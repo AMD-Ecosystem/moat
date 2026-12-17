@@ -452,3 +452,4 @@
 {"kind":"session","ts":"2026-12-17T21:12:20Z","epoch":1797541940.322139,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-17T21:17:02Z","phase":"compile","seconds":122.705,"exit":0,"cmd":"bash ../w/build_all.sh"}
 {"kind":"phase","ts":"2026-12-17T21:34:45Z","phase":"test","seconds":1045.137,"exit":0,"cmd":"bash ../w/gpu_runs.sh"}
+{"kind":"session","ts":"2026-12-17T21:53:55Z","epoch":1797544435.061484,"event":"end","platform":"linux-gfx942"}
