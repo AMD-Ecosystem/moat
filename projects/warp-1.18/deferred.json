@@ -13,6 +13,45 @@
       "upstream_issue": null,
       "created_at": "2026-12-17T20:38:43Z",
       "decided": null
+    },
+    {
+      "id": "warp-struct-sort-texture-field-not-shuffled",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream Warp, not a port defect: the struct warp_shuffle_xor() that codegen emits copies a field it cannot shuffle (a texture) from the calling lane, so a tile_sort() whose values are structs with a texture field returns the wrong texture for about half the elements (gfx942: 138 of 256 at block_dim 32, 1064 of 2048 at 256; keys right). Pristine 1.18 selects the same generated overload on CUDA (exact match on both backends), and the 1.17 release wheel gives the same wrong result. A one-line codegen change (emit wp::warp_shuffle_xor for those fields, the byte-wise template) makes every block size correct on gfx942. Not fixed in the port: it changes CUDA behavior vs pristine 1.18 and needs a V100 confirmation first (jeff's call).",
+      "refs": [
+        "projects/warp-1.18/notes.md#porting-session-3"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T21:15:36Z",
+      "decided": null
+    },
+    {
+      "id": "warp-bvh-flat-loop-slower-on-gfx942",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream Warp 1.18's flat BVH traversal loop (bvh_query_next_impl, prim_cur/prim_end) makes per-thread BVH queries slower on gfx942 than 1.17: benchmark_bvh.py AABB 0.853 -> 1.305 ms (+53%), ray 0.949 -> 1.239 ms (+31%), sphere 1.316 -> 1.865 ms (+42%); tiled queries unchanged; benchmark_mesh.py per-thread AABB 3.22 -> 2.82 ms (faster). 1.17's loop in the 1.18 tree gives 0.842 / 1.007 / 1.340 ms. DFA jump threading is off for every hipRTC compile by ruling. Choice for jeff: keep upstream's loop, or keep 1.17's loop on HIP.",
+      "refs": [
+        "projects/warp-1.18/notes.md#porting-session-3"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T21:15:36Z",
+      "decided": null
+    },
+    {
+      "id": "warp-cpu-blocks-debug-broadcast-assert",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream Warp, not a port defect: in debug mode test_tile_struct_constructor_assign_stack_cpu stops on the host assertion 'thread_idx >= 0 && thread_idx < WP_TILE_BLOCK_DIM' (tile.h, the CPU-block broadcast added in 1.18 by GH-1638) and the abort breaks the test runner's worker pool; a pristine release-1.18 CPU-only build fails the same way. Debug-mode tile runs need --fallback-on-crash or this case excluded. Needs a look at whether the test or the assertion is wrong before any report (jeff's call).",
+      "refs": [
+        "projects/warp-1.18/notes.md#porting-session-3"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T21:15:36Z",
+      "decided": null
     }
   ]
 }

@@ -20,12 +20,17 @@ The full list is in `plan.md`, Validation plan, "For validators" (carried from w
 
 Added by porter session 1 (2026-12-17):
 - The suite reaches the GPU tile radix sort (`tile_sort()` above 2048 elements) only through `TestTileSort.test_tile_sort_radix_path_cuda_*`, added in `c89a7981`. A failure there on a 64-wide GPU means the 32-thread grouping in `tile_radix_sort.h` was lost again.
-- **Debug mode:** every GPU radix-path sort traps on upstream's `assert(value == num_elements_to_sort)` (`tile_radix_sort.h:787`), the 1.17 release wheel included (finding 1 under porter session 1). Until it is resolved, `test_tile_sort_radix_path_cuda_*` traps the GPU in a debug-mode tile run, and the sticky error (719) then fails every later test in that worker: leave the two cases out of debug runs (as warp-1.17 dropped `struct_tile_sort` with a `sitecustomize.py` filter) and do not count them as a port regression.
+- **Debug mode:** from `e0c01aea` on, the GPU radix-path sorts pass in debug mode (the upstream assertion is corrected; porting session 3), so `test_tile_sort_radix_path_cuda_*` stays in debug runs. Before `e0c01aea`, and with any earlier wheel, every radix-path sort stops on `assert(value == num_elements_to_sort)` in debug mode.
 
 Added by porter session 2 (2026-12-17):
 - Install `usd-core` and `nlopt` with pip, then pin `numpy==1.26.4` again where the environment's scipy needs numpy < 1.27: nlopt's wheel pulls numpy 2.x but runs on 1.26.4.
 - `test_graph.py` takes about 80 s with `WARP_ENABLE_HIP_ALLOC_CACHE=0` against 10 s with the cache (gfx942); not a hang.
 - `test_hip_alloc_cache.py` runs correctly with `WARP_ENABLE_MEMPOOLS_AT_INIT=0` from `5a89b827` on; before it, 15 of its cases failed under that variable (a test assumption, not a library defect).
+
+Added by porter session 3 (2026-12-17):
+- **Debug-mode tile runs: leave out `TestTileStruct.test_tile_struct_constructor_assign_stack_cpu`.** In debug mode it stops on the host assertion `thread_idx >= 0 && thread_idx < WP_TILE_BLOCK_DIM` (`tile.h`, 1.18's CPU-block broadcast) and the abort ends the worker process, so the runner reports the whole `test_tile_struct.py` (29 cases) as crashed, even with `--fallback-on-crash`. A pristine `release-1.18` CPU-only build does the same: upstream, CPU only, not a port regression (deferral `warp-cpu-blocks-debug-broadcast-assert`). Run the rest of `test_tile_struct.py` in debug mode without it (28 OK on gfx942).
+- `TestTexture.test_texture_sample_rejects_32bit_int_cuda_*` (new in 1.18, traps the GPU on purpose in subprocesses with a 120 s limit): one subprocess timed out once in the release Phase 2 set with both GPUs and `HSA_ENABLE_SDMA=0`; OK alone 3 of 3 (about 6 s). Load intermittent: rerun alone before calling a failure.
+- `test_tile_reduce_struct_texture_field*` (CUDA devices only, from `da0e84b2`) reduces structs that carry a texture field; a failure there on any GPU means the generated struct shuffle is selected again. A tile sort of such structs is wrong on every backend, upstream included (deferral `warp-struct-sort-texture-field-not-shuffled`); no suite test covers it.
 
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
@@ -398,3 +403,239 @@ Moved `owed` -> `covered` (6), each with its evidence: `feature:module-variant-s
 
 ### Stage and what is next
 Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). Phase 1's wave64 part is done; owed from Phase 1 are the wave32 runs of B.1 and B.3 (they can go with Phase 2's wave32 device) and the Windows halves (Phase 4). Next: Phase 2 (sections C and D) on gfx942, which now includes the finding-1 assertion fix decided after the V100 run; no nvcc check is owed for this round.
+
+## Porting session 3 (2026-12-17, linux-gfx942 MI300X, porter): Phase 2 on wave64
+
+Requested by jeff: Phase 2 of `plan.md` on gfx942 (sections C and D with the listed proof and the three performance comparisons against the 1.17 release wheel); the struct `tile_reduce` overload from the mi355 CUDA compile check (section 3 there); the debug-mode assertion in `tile_radix_sort.h` as its own shared-code commit; `usd-core` and `nlopt` in the job venv. The wave32 device runs in a separate round. Two MI300X (`gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept (single-GPU runs used one of the two); `amd-smi process -g 0 1` empty at the start. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`, or `TREE=<dir>` for another tree). Lock taken with `set-state warp-1.18 linux-gfx942 porting`.
+
+### Environment
+- New job directory: ROCm 10.2.0 into the job venv with the session 1 pip command (`python -m rocm_sdk version` 10.2.0); `usd-core` and `nlopt` 2.11.0 installed, then `numpy==1.26.4` again (session 2's note). Fork clone as in session 1 (`GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 ...`, local `release-1.17`, `release-1.18`, `release/1.17.0.amd0`, `git lfs pull`, LFS `pre-push` moved aside, `protect-fork warp-1.18`).
+- Build (`agent_space/build.sh`, `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 56 --no-rocm-rpath`, under `utils/timeit.sh warp-1.18 compile`) at `5a89b827` and again at `e0c01aea`: "Warp build succeeded", the known `nodiscard` warning set. Commits after `e0c01aea` touch tests only.
+- 1.17 release wheel for the comparisons: `gh release download v1.17.0-amd0 --repo AMD-Ecosystem/warp --pattern '*manylinux*x86_64.whl'`, sha256 `3f1041ff7e1218202f043744f39a94572ca7e4e6bf2f9c0fe4e6280d3eb23486` (as sessions 1 and 2), unpacked into `agent_space/w117`, imported through `PYTHONPATH`.
+
+### Commits (pushed to `release/1.18.0.amd0`, `5a89b827..5c5d62d4`)
+| sha | title |
+|---|---|
+| `da0e84b2` | [ROCm] Shuffle whole structs in tile reductions again (`codegen.py` back to upstream's `int mask`, plus `test_tile_reduce_struct_texture_field{,_single_warp}`) |
+| `e0c01aea` | Check the inclusive bucket total in the tile radix sort (shared code, no prefix) |
+| `721cdc71` | [ROCm] Wrap a CUDA array only where textures have hardware (`test_texture.py`, C.3) |
+| `5c5d62d4` | [ROCm] Skip the PTX inlining checks when Warp targets AMD GPUs (`test_func_inline.py`, C.4) |
+
+`advance-head warp-1.18 5c5d62d4...`. `jargon.py --port warp-1.18`: clean. `audit-commits warp-1.18`: the same 152 lines as session 1, none on the four commits above. ruff check and format clean on the changed Python files; clang-format clean on `tile_radix_sort.h`. Integrity (`git status --porcelain --untracked-files=no`): empty. One local commit had picked up both test files (both were staged); it was split with `git reset --soft HEAD~1` before anything was pushed.
+
+### 1. Struct `tile_reduce` and the generated `warp_shuffle_down` (mi355 check, section 3)
+**A struct with a `fixedarray` field cannot be tested on a GPU at all in 1.18**, so the test uses the other field type that the generated per-field shuffle copies instead of shuffling: a texture. Found with `agent_space/probes/sf_basic.py`:
+- On HIP the module does not compile: codegen's struct `adj_atomic_add` calls `wp::adj_atomic_add(&p->tag, t.tag)`, which instantiates `atomic_add<fixedarray_t<3, int>>` and `atomicAdd(fixedarray_t*, ...)` ("no matching function for call to 'atomicAdd'", `builtin.h:2158`). Nothing in that path is HIP-specific (the generated code and the `atomic_add` template are upstream's; CUDA's `atomicAdd` has no such overload either), so a CUDA compile should fail the same way. Not checked with NVRTC here.
+- On the CPU it compiles, but a write to the field (`kv.tag[0] = i`) goes to a copy: codegen loads the field by value (`var_4 = wp::load(&var_1.tag)`), and `fixedarray_t::operator=` points the copy at its own storage. Every read gives 0. The Python ctype of such a struct also has only the `array_t` descriptor and not the inline storage, so arrays of it have the wrong host layout.
+- Upstream behavior; no port change and no deferral (it is not something the port should fix). It means the mi355 note's "`fixedarray` field keeps the reducing lane's own value" cannot happen in practice. Texture fields (`wp.Texture2D`, which structs support and which take the same `ret.x = val.x` branch) can.
+
+Probe `agent_space/probes/struct_tex.py` (each thread builds a struct {key, value, tex} with one of two 4x4 constant textures, 10.0 for even keys and 20.0 for odd keys; `wp.tile(s)`, then `tile_reduce` by value or `tile_sort` by value; sample the selected texture; `wp.launch(..., block_dim=bd)`, 8 blocks; CPU with `enable_cpu_blocks`):
+
+| tree, device | reduce: key / texture | sort: key / texture |
+|---|---|---|
+| head `5a89b827`, CPU (cpu blocks) | ok / ok | ok / ok |
+| head `5a89b827`, gfx942, block_dim 32, 64, 128, 256 | ok / **wrong** | ok / **wrong** (138 of 256 ... 1064 of 2048) |
+| 1.17 release wheel, gfx942 | ok / **wrong** | ok / **wrong** (same counts) |
+| head with `int mask` (candidate A, now `da0e84b2`), gfx942 | ok / ok, every block_dim | ok / **wrong** (same counts) |
+| head + codegen emits `wp::warp_shuffle_xor(val.x, lane_mask)` for such fields (experiment, not committed) | ok / ok | ok / ok, every block_dim |
+
+`agent_space/probes/struct_tex_steps.py` showed that building the struct, a tile round trip, a tile element read and the kernel arguments all keep the texture on gfx942; only the warp shuffles lose it.
+
+Alternatives and choice:
+- **A, `int mask` in the generated overload (chosen, `da0e84b2`).** `codegen.py` is then identical to pristine 1.18 in that line. On CUDA, `warp_reduce` passes an `unsigned int` mask, the generic template is the exact match, so the CUDA overload choice is exactly pristine 1.18's. On HIP the mask is `unsigned long long`, the `int` overload needs a narrowing conversion, and the generic template wins there too. Every byte moves on both backends, so the reduce result is right. The dead generated function compiles on HIP (the nested calls convert `int` to the 64-bit mask). The struct sorts do not use `warp_shuffle_down`, so A changes nothing for them.
+- B, keep the 64-bit mask type and make the generated overload shuffle every field: right values on both backends, but CUDA would call a different function from pristine 1.18 (one shuffle per field), which is what the request ruled out.
+- C, `if constexpr` or a HIP-only overload: more code for the same result as A.
+- **The struct sort (`bitonic_sort_single_warp` -> `warp_shuffle_xor(val, stride)`) is a separate upstream defect.** The generated `warp_shuffle_xor(S, int)` is an exact match on both backends and wins over the template in pristine 1.18 as well, so texture fields are copied from the calling lane and about half the sorted elements carry the wrong texture. The experiment row above (one codegen line: for fields that are neither values, structs nor array descriptors, emit `ret.{label} = wp::warp_shuffle_xor(val.{label}, lane_mask);` instead of the copy) fixes it on gfx942. Not committed: it changes CUDA behavior relative to pristine 1.18 and has not been confirmed on NVIDIA. Registered as `warp-struct-sort-texture-field-not-shuffled` (unruled). For the V100 run: run `agent_space/probes/struct_tex.py` (recorded below) with the NVIDIA 1.18.0 wheel to confirm the sort is wrong there too.
+
+Test (`da0e84b2`): `test_tile_reduce_struct_texture_field` (block_dim 64) and `..._single_warp` (32), CUDA devices only (on the CPU a tiled launch has one thread unless CPU blocks are on). At `5a89b827` with the test file applied: **both FAIL** (10 and 11 of 16 batches pick the wrong texture); with `da0e84b2`: both OK, and the two `custom_struct_argmax` cases still OK. Debug mode: both OK (tile debug run below).
+
+### 2. Debug-mode radix sort assertion (`e0c01aea`, shared code)
+`assert(value == num_elements_to_sort)` -> `assert(value + buckets[lane_id] == num_elements_to_sort)` at the last bucket, with a one-line comment. Release builds are unchanged (the assertion compiles out under `NDEBUG`). gfx942, `agent_space/probes/radix_debug.py` (the coordinator's V100 script, `block_dim=64`):
+
+| tree | mode, keys | result |
+|---|---|---|
+| `da0e84b2` (before) | debug, 2049 full-range int32 | `Device-side assertion 'value == num_elements_to_sort' failed`, error 700 |
+| `da0e84b2` (before) | debug, 2049 keys 0..7 | sorted |
+| `e0c01aea` | debug, 2049 full range | sorted |
+| `e0c01aea` | debug, 1025 (bitonic) | sorted |
+| `e0c01aea` | release, 2049 full range | sorted |
+
+`python -m warp.tests -s autodetect -p test_tile_sort.py` (one GPU) at `e0c01aea`: release Ran 10, OK; `--warp-debug` Ran 10, OK, `test_tile_sort_radix_path_cuda_0` included. Without the change, `-k test_tile_sort_radix_path --warp-debug`: FAILED (errors=1), the assertion. The "For validators" exclusion is removed. **For the coordinator's V100 run:** the fork's own CUDA build at `5c5d62d4`, `test_tile_sort.py` in release and debug mode (`--warp-debug`), and the session-1 script with mode `debug`, 2049 full-range keys.
+
+### 3. Phase 2 test set, release mode, both GPUs
+`agent_space/p2set.sh` (`HSA_ENABLE_SDMA=0 python -m warp.tests -s autodetect --maxjobs 16 -k warp.tests.tile. -k warp.tests.geometry. -k warp.tests.deterministic. -k warp.tests.cuda.test_texture -k warp.tests.test_func_inline. -k warp.tests.test_composite_component_adjoint.`):
+
+| head | result |
+|---|---|
+| `e0c01aea` (before the two test commits) | Ran 2691, FAILED (failures=1, errors=3, skipped=48): exactly the four planned failures, `test_texture_uint32_storage_round_trip_cuda_{0,1}` and the two `*_honored_in_ptx` |
+| `5c5d62d4` | **Ran 2691 in 148 s: 2640 pass, 50 skip, 1 error**: `test_texture_sample_rejects_32bit_int_cuda_0`, its deliberately trapping subprocess (2d, uint32) hit the 120 s limit under the suite; **alone 3 of 3 OK** (about 6 s each), and it passed in the `e0c01aea` run and in the texture file run. Load intermittent; added to "For validators" below |
+
+Per group at `5c5d62d4`: tile 1449 pass / 33 skip; geometry 635 / 2; deterministic 210 / 4; `cuda/test_texture*` 267 / 9 / 1 error (above); `test_composite_component_adjoint.py` 70 / 0; `test_func_inline.py` 9 / 2. Skips, each with its known reason: MathDx (24), the 64 KiB guards (8), conditional graph nodes (6, the 1.14 ruling), NVRTC (1), the two PTX checks (2), and 9 texture cases that need texture hardware ("No suitable devices", the port's hardware guard: `cuda_array`/interop/surface cases). No `Warp CUDA error` line in the log.
+
+### 4. Tile files in debug mode (one GPU)
+`HIP_VISIBLE_DEVICES=1 python -m warp.tests -s autodetect --maxjobs 12 -k warp.tests.tile. --warp-debug` at `5c5d62d4`'s native tree. First attempt: worker pool broken after 19 of 33 suites by the host assertion in `test_tile_struct_constructor_assign_stack_cpu` (upstream, see section 9), 495 crashed. With `--fallback-on-crash`: Ran 1021, **975 pass, 17 skip, 29 crashed, all in `test_tile_struct.py`** (the isolated fallback still runs a file in one process, so the CPU assertion took the whole file). `test_tile_struct.py` alone in debug mode without that one case (`agent_space/probes/run_except.py debug warp.tests.tile.test_tile_struct test_tile_struct_constructor_assign_stack_cpu`): **Ran 28, OK**. So debug mode: 1003 pass, 17 skip (MathDx 12, the 64 KiB guards 4, NVRTC 1), the one upstream CPU case left out. Included and passing: `test_tile_sort_radix_path_cuda_0`, both `test_tile_reduce_struct_texture_field*`, the 15 `*_single_warp` cases (32-thread blocks on wave64), 1.18's new sort sizes, the struct sorts with array and indexed-array payloads.
+
+### C. Device code
+- **C.1 lane masks:** the release and debug tile runs above, including 1.18's new sort sizes and every `*_single_warp` case, on wave64. The codegen part of C.1 is reversed (`da0e84b2`, section 1). Owed: gfx950 and gfx1100 (wave32 round).
+- **C.2 gates:** `grep -nE '^\s*#\s*(if|elif|ifdef|ifndef).*__CUDA_ARCH__' -r warp/native | grep -v HIP` gives 37 hits; on `release/1.17.0.amd0` the same command gives 38, the same files and lines (shifted) plus `tile_solve.h:248`, which is gone in 1.18. No new HIP-less gate. The source-include example (below) compiles generated source with the HIP compiler.
+- **C.3 textures:** `721cdc71` (test guard). `test_texture.py` + `test_texture_compiler.py` + `test_func_inline.py` at `5c5d62d4`: Ran 288, OK (skipped=11); `TestTextureCompiler` 56 of 56 pass, none skipped (the PTX configurations compile code objects on HIP); `test_texture_uint32_storage_round_trip` OK on cpu, cuda_0, cuda_1. Hardware sampler and `test_texture_sample_rejects_32bit_int` with hardware: wave32 round (gfx942 samples in software).
+- **C.3 cost of the inline check (comparison 1).** `agent_space/probes/perf_texture.py <rocm root>`: 1M threads x 32 linear samples of a 512x512 2D and a 64x128x128 3D float texture, median of 50 event-timed launches, plus `llvm-readelf -S` of the module's `.text`; two runs per tree, `HIP_VISIBLE_DEVICES=0`:
+
+| tree | 2D median (ms) | 3D median (ms) | `.text` (both kernels) |
+|---|---|---|---|
+| 1.17 wheel | 0.6909, 0.7003 | 1.3742, 1.3761 | 7424 B |
+| 1.18 `5c5d62d4` tree | 0.6902, 0.6933 | 1.3697, 1.3778 | 7680 B (+256 B, +3.4 %) |
+
+  No measurable time cost, so the check stays inline on HIP as upstream has it.
+- **C.4 `inline=`:** `5c5d62d4` skips the two sm_80 PTX tests on HIP ("Compiling for an AMD GPU requires the target device"). The same facts on gfx942 code objects (`agent_space/probes/inline_hsaco.py <mode> [opt level]`, `llvm-readelf -s` and `llvm-objdump -d` from the SDK): at `-O3` (release, and debug, which on HIP keeps the optimization level and adds `-g`) the `inline=False` helper `_ZL18kept_out_of_line_0ff` is a function and the kernel's one `s_swappc_b64` targets its address (0x1b00); the `inline=True` helper has no symbol. **On HIP debug mode is not discriminating** (an unhinted control helper is inlined at `-O3 -g` too), so the debug check was made at `optimization_level` 0: the unhinted helper `_ZL9no_hint_0ff` stays a function, the `inline=True` helper has no symbol. Values correct in all four builds. Real calls with tiles: `agent_space/probes/inline_tiles.py` (two `inline=False` functions doing a shared-memory `tile_load`/`tile_map`/`tile_reduce` and a shared-memory `tile_sort`/`tile_sum`, called from a tiled kernel) correct at block_dim 32, 64, 128, 256 in release and debug mode, and both functions stay out of line (`llvm-readelf -s`, forward and adjoint symbols present).
+- **C.5 BVH and mesh queries (comparison 2).** Upstream's `warp/examples/benchmarks/benchmark_bvh.py` and `benchmark_mesh.py` (identical in 1.17 and 1.18), copied to `agent_space/probes`, two runs per tree, `HIP_VISIBLE_DEVICES=0`, ms (the two runs agree within 1 % for per-thread queries):
+
+| query | 1.17 wheel | 1.18 `5c5d62d4` | 1.18 with 1.17's loop (scratch) |
+|---|---|---|---|
+| BVH AABB, per thread | 0.853 | **1.305 (+53 %)** | 0.842 |
+| BVH ray, per thread | 0.949 | **1.239 (+31 %)** | 1.007 |
+| BVH sphere, per thread | 1.316 | **1.865 (+42 %)** | 1.340 |
+| BVH tiled, block_dim 32-256 | 0.023-0.051 | same within noise | |
+| mesh AABB, per thread | 3.220 | 2.819 (-12 %) | |
+| mesh AABB tiled | 0.092-0.111 | 0.098-0.113 | |
+
+  The "scratch" column is a copy of the 1.18 package (`agent_space/scratchbvh`) whose `bvh_query_next_impl` body is 1.17's (`prim_cur` standing in for `primitive_counter`); it puts per-thread queries back at 1.17's speed, so the slowdown is upstream's new flat loop (GH-1840) as compiled for gfx942 with DFA jump threading off (the 2026-12-10 ruling), not `__ldg` (a plain load in HIP's `hip_ldg.h`) or anything in the port. Not changed: whether to keep 1.17's loop on HIP is a design choice, registered as `warp-bvh-flat-loop-slower-on-gfx942` (unruled). The wave32 round should repeat the BVH numbers.
+- **C.6 Cholesky and matmul adjoint barriers (comparison 3).** `agent_space/probes/perf_cholesky.py`: 4096 SPD matrices, `tile_cholesky` forward, forward plus `Tape.backward`, and a `tile_matmul` forward plus backward, n = 8, 16, 24, 32, block_dim 32, 64, 128, median of 100 event-timed calls, two runs per tree; Cholesky correct everywhere (`np.linalg.cholesky`). For n = 16 to 32, 1.18 against 1.17 is within -5.5 % to +2.9 % in every column (for example n=32, block_dim 64: forward 0.1407 -> 0.1444 ms, forward+backward 1.0025 -> 1.0061 ms, matmul forward+backward 0.2503 -> 0.2576 ms; n=24, block_dim 128: 0.0816 -> 0.0817, 0.3596 -> 0.3515, 0.1243 -> 0.1231). n = 8 is launch-bound: the same tree varies by up to 60 % between runs (matmul forward+backward 0.066 to 0.107 ms on 1.17 alone), so no difference can be read there. n = 64 does not fit: the backward kernel needs 65536 B of dynamic shared memory plus 33024 B static, on both trees. Both barriers kept.
+- **C.7:** `deterministic/*` 210 pass / 4 skip and `test_composite_component_adjoint.py` 70 pass, release mode (section 3).
+- **C.8:** CUDA only, nothing to do on HIP.
+
+### D. New Python modules
+`geometry/*` 635 pass / 2 skip (conditional graph nodes, `TestDelaunay.test_flip_graph_capture_cuda_*`), release mode, both GPUs. The port's delta has none of the removed names (`git diff release-1.18 HEAD | grep '^+' | grep -E 'jax_experimental|config\.verbose|config\.quiet|HashGridQueryH|HashGridQueryD'`: empty); the `wp.config.quiet` lines in `test_tile_block_dim_mismatch.py` and `test_tile_print.py` are upstream's. Owed: the wave32 race check of `delaunay_edge_flip`.
+
+### E and A.7
+- Workflows at `5c5d62d4`: the only `tags:` trigger is `draft-release.yml` (`v*`), guarded by `if: github.repository == 'NVIDIA/warp'`; no push filter matches `release/1.18.0.amd0`. To repeat at the final head.
+- CPU blocks with the ROCm library (A.7's Linux leftover): the 152 `*_cpu_blocks_cpu` tile and geometry cases in the release run all pass.
+
+### C++ examples (HIP, gfx942)
+`test_examples.sh --hip` is not usable as is here: it prefers `uv run` when `uv` is on PATH (the job venv has one), which builds its own Python 3.12 environment, and CMake then picked `/usr/bin/python3.12`, which lacks jinja2, so the glad step failed (environment, as in 1.17 session 7). The `.venv` it made in the source tree was removed. `agent_space/cppex.sh` runs the same steps with the job venv's Python: `compile_kernel.py` (00, 01) and `capture_wave.py` (02, 03) with the source tree on `PYTHONPATH`, then `cmake -G Ninja -DWARP_NATIVE_DIR=<tree>/warp/native -DWARP_USE_HIP=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_HIP_ARCHITECTURES=gfx942 -DCMAKE_HIP_COMPILER=<rocm root>/lib/llvm/bin/clang++ -DPython_EXECUTABLE=<venv python>`, `cmake --build`, `ctest --output-on-failure`: **28 of 28 targets; ctest 4 of 4 passed** (cubin_launch_test 0.35 s, source_include_test 0.27 s, apic_visualization_smoke 0.36 s, apic_visualization_cpu_smoke 0.27 s). Warnings: 48 `nodiscard` `hipError_t`, and 4 each of the deprecated `hipDevicePrimaryCtxRetain`/`Release`/`hipCtxSetCurrent` (the known set). Build output removed afterwards.
+
+### 9. Findings for jeff and the next rounds (not fixed here)
+1. **Struct sort with a texture field** (`warp-struct-sort-texture-field-not-shuffled`): upstream defect on every backend, with a one-line codegen fix tested on gfx942 (section 1). Fixing it is a CUDA-visible change; it needs the NVIDIA confirmation first and jeff's decision.
+2. **Per-thread BVH queries 31-53 % slower on gfx942** than with 1.17 (`warp-bvh-flat-loop-slower-on-gfx942`), from upstream's new traversal loop; 1.17's loop restores the speed (C.5). Decision: keep upstream's loop, or keep 1.17's loop on HIP.
+3. **Upstream debug-mode CPU assertion** in 1.18's CPU-block broadcast (`warp-cpu-blocks-debug-broadcast-assert`): `test_tile_struct_constructor_assign_stack_cpu` in debug mode, pristine CPU-only build included. Only a validator note is needed for the port.
+4. A struct with a `fixedarray` field does not compile for a GPU and loses field writes on the CPU (section 1). Upstream behavior; recorded, not registered.
+5. Not from this round: `test_texture.py:2121` (`wrap_seam_coords`, from the port's `9adeddbf`) fails ruff's D401 (docstring not imperative). For the reviewer; not changed here.
+
+### Native and build files touched in this round (for the nvcc check)
+- `warp/native/tile_radix_sort.h` (`e0c01aea`): the debug assertion only; with `NDEBUG` (release) the CUDA preprocessed units are unchanged except `__LINE__` values after line 786 (+1).
+- `warp/_src/codegen.py` (`da0e84b2`): the generated struct `warp_shuffle_down` takes `int mask` again, so `git diff release-1.18 5c5d62d4 -- warp/_src/codegen.py` is now only the cluster-dims hunk. This is the change that makes CUDA select the generic template again (mi355 section 3); an NVRTC check with the mi355 `gen.py`/`nvrtc_ptx.py` should now show `wp::warp_shuffle_down<S>(S, int, unsigned)` called, as pristine 1.18.
+- Tests only: `warp/tests/tile/test_tile_reduce.py`, `warp/tests/cuda/test_texture.py`, `warp/tests/test_func_inline.py`.
+
+**Tests for the V100 run** (the fork's own CUDA 12.9 build with libmathdx, at `5c5d62d4`): `test_tile_sort.py` in release and `--warp-debug` mode (the radix path must pass in debug now); `test_tile_reduce.py` in both modes, including `test_tile_reduce_struct_texture_field*` and the `custom_struct_argmax` cases; `test_texture.py` (`test_texture_uint32_storage_round_trip` must still wrap the CUDA array; `test_texture_sample_rejects_32bit_int`); `test_func_inline.py` (the two PTX checks must run and pass on CUDA); and for finding 1, `struct_tex.py` below with the NVIDIA 1.18.0 wheel and with the fork build.
+
+### Surface accounting
+Moved `owed` -> `covered` (4): `example:00_cubin_launch`, `example:01_source_include`, `test:cubin_launch_test`, `test:source_include_test` (C++ examples, Linux only in the plan). Left `owed` with what they still need: every Phase 2 device item (`device:tile-wavefront-width`, `runtime:device-compile-predicate`, `feature:device-textures`, `feature:texture-int32-rejection`, `test:texture`, `test:texture-compiler`, `feature:func-inline-hint`, `test:func-inline`, `feature:bvh-mesh-hashgrid` (also finding 2), `feature:libmathdx-replacement`, `feature:composite-slot-atomics`, `feature:deterministic-mode`, `test:deterministic`, `feature:geometry-module`, `test:geometry-module`, `test:tile`, `feature:cpu-blocks`, `test:cpu-blocks`), because Phase 2's proof includes the wave32 device (and the hardware texture sampler, which gfx942 lacks); the two APIC examples and their smoke tests (Windows, Phase 4); `packaging:release-tag-workflows` (re-verify at the final head). `surface.py check warp-1.18`: fully accounted for (93 owed, 10 covered, 11 scoped out).
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). Phase 2's wave64 part is done. Next: the wave32 device round of Phase 2 (C.1 on wave32, the hardware texture sampler and 32-bit rejection, `delaunay_edge_flip` races, the BVH numbers, plus Phase 1's owed wave32 runs of B.1 and B.3); the V100 run above; jeff's rulings on findings 1 and 2.
+
+### Scripts
+`agent_space/probes/struct_tex.py` (the struct reduce and sort probe of section 1; `python struct_tex.py <device> [block_dim ...]`):
+```python
+import sys
+
+import numpy as np
+
+import warp as wp
+
+dev = sys.argv[1]
+block_dims = [int(b) for b in sys.argv[2:]] or [32, 64, 128, 256]
+if dev == "cpu":
+    wp.config.enable_cpu_blocks = True
+wp.init()
+
+
+@wp.struct
+class KT:
+    key: wp.int32
+    value: wp.float32
+    tex: wp.Texture2D
+
+
+@wp.func
+def kt_max(a: KT, b: KT) -> KT:
+    return wp.where(a.value < b.value, b, a)
+
+
+@wp.func
+def make_kt(i: int, v: float, even: KT, odd: KT) -> KT:
+    s = even
+    if i % 2 == 1:
+        s = odd
+    s.key = i
+    s.value = v
+    return s
+
+
+@wp.func
+def tex_id(s: KT) -> int:
+    return int(wp.texture_sample(s.tex, wp.vec2f(0.5, 0.5), dtype=float))
+
+
+@wp.kernel(enable_backward=False)
+def reduce_kernel(bd: int, even: KT, odd: KT, values: wp.array2d[wp.float32], key: wp.array[wp.int32], tid_out: wp.array[wp.int32]):
+    tid = wp.tid()
+    b = tid // bd
+    i = tid % bd
+    v = values[b, i]
+    t = wp.tile(make_kt(i, v, even, odd))
+    m = wp.tile_reduce(kt_max, t)
+    r = m[0]
+    if i == 0:
+        key[b] = r.key
+        tid_out[b] = tex_id(r)
+
+
+@wp.kernel(enable_backward=False)
+def sort_kernel(bd: int, even: KT, odd: KT, values: wp.array2d[wp.float32], key: wp.array2d[wp.int32], tid_out: wp.array2d[wp.int32]):
+    tid = wp.tid()
+    b = tid // bd
+    i = tid % bd
+    v = values[b, i]
+    tk = wp.tile(v)
+    tv = wp.tile(make_kt(i, v, even, odd))
+    wp.tile_sort(tk, tv)
+    s = wp.untile(tv)
+    key[b, i] = s.key
+    tid_out[b, i] = tex_id(s)
+
+
+def make_struct(val):
+    s = KT()
+    s.tex = wp.Texture2D(np.full((4, 4), val, dtype=np.float32), filter_mode=wp.TextureFilterMode.CLOSEST,
+                         address_mode=wp.TextureAddressMode.CLAMP, device=dev)
+    return s
+
+
+even, odd = make_struct(10.0), make_struct(20.0)
+rng = np.random.default_rng(7)
+B = 8
+for bd in block_dims:
+    x = rng.permutation(B * bd).astype(np.float32).reshape(B, bd)
+    xv = wp.array(x, device=dev)
+    key = wp.zeros(B, dtype=wp.int32, device=dev)
+    tex = wp.zeros(B, dtype=wp.int32, device=dev)
+    wp.launch(reduce_kernel, dim=B * bd, inputs=[bd, even, odd, xv, key, tex], block_dim=bd, device=dev)
+    am = np.argmax(x, axis=1)
+    print(f"reduce bd={bd} key", (key.numpy() == am).all(), "texture", (tex.numpy() == np.where(am % 2 == 1, 20, 10)).all())
+    k2 = wp.zeros((B, bd), dtype=wp.int32, device=dev)
+    t2 = wp.zeros((B, bd), dtype=wp.int32, device=dev)
+    wp.launch(sort_kernel, dim=B * bd, inputs=[bd, even, odd, xv, k2, t2], block_dim=bd, device=dev)
+    order = np.argsort(x, axis=1, kind="stable")
+    bad = int((t2.numpy() != np.where(order % 2 == 1, 20, 10)).sum())
+    print(f"sort   bd={bd} key", (k2.numpy() == order).all(), "texture wrong:", bad, "of", B * bd)
+```
+
+The sort experiment's codegen change (`warp/_src/codegen.py`, the `else` branch of the struct field loop), not committed:
+```
+-            shuffle_xor_body.append(f"{indent_block}ret.{label} = val.{label};\n")
++            shuffle_xor_body.append(f"{indent_block}ret.{label} = wp::warp_shuffle_xor(val.{label}, lane_mask);\n")
+```
+
+## Lesson for cuda-to-rocm: widening a parameter type for HIP can change which overload CUDA picks
+For `faults-wavefront.md`, beside the 64-bit lane-mask entries. A port changed the mask parameter of a generated struct overload from `int` to the project's lane-mask type, which is 64-bit on AMD GPUs and `unsigned int` on CUDA, so that it would not truncate a wave64 mask. The caller passes that mask type, and a generic `template <typename T> T f(T, int, mask_t)` competes with the non-template overload. With `int` the template was the exact match and won, on CUDA (an `unsigned int` argument) and on HIP (a 64-bit argument); after the change the non-template overload became the exact match on both backends and won instead. It handled fewer field types than the template (it copied a texture field from the calling lane rather than shuffling it), so reductions over such structs returned wrong values on both backends, and the CUDA build silently called different code from upstream. When a port edits the parameter type of an overload, list the other candidates for each call and check which one wins on each backend (a `-G` PTX or `-O0` code object shows the call), and prefer leaving upstream's signature alone when the overload is not meant to be selected on the port's backend.

@@ -670,6 +670,22 @@
     {
       "id": "test:volume-validation",
       "evidence": "test_volume_validation.py 44 OK with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, Phase 1 test set)"
+    },
+    {
+      "id": "example:00_cubin_launch",
+      "evidence": "plan Phase 2 (C++ examples): compile_kernel.py with the source tree, then CMake -DWARP_USE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx942 with the ROCm 10.2 SDK clang: built, and ctest cubin_launch_test passed on linux-gfx942 at 5c5d62d4 (notes: Porting session 3, C++ examples)"
+    },
+    {
+      "id": "test:cubin_launch_test",
+      "evidence": "ctest cubin_launch_test passed (0.35 s) on linux-gfx942 at 5c5d62d4, HIP build of the examples (notes: Porting session 3, C++ examples)"
+    },
+    {
+      "id": "example:01_source_include",
+      "evidence": "plan C.2 and Phase 2: the example compiles Warp's generated source with the HIP compiler (the library's .cu gates with their HIP terms), built with CMake -DWARP_USE_HIP=ON for gfx942 and ctest source_include_test passed on linux-gfx942 at 5c5d62d4 (notes: Porting session 3, C++ examples)"
+    },
+    {
+      "id": "test:source_include_test",
+      "evidence": "ctest source_include_test passed (0.27 s) on linux-gfx942 at 5c5d62d4, HIP build of the examples (notes: Porting session 3, C++ examples)"
     }
   ],
   "scoped_out": [
@@ -720,14 +736,6 @@
   ],
   "owed": [
     {
-      "id": "example:00_cubin_launch",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "example:01_source_include",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "example:02_apic_visualization",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -745,14 +753,6 @@
     },
     {
       "id": "test:apic_visualization_smoke",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:cubin_launch_test",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "test:source_include_test",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
