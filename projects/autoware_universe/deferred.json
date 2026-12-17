@@ -238,7 +238,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-17T00:22:58Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T06:13:42Z",
+        "note": "Ruled 2026-12-17: MIGraphX is feature-frozen and the layer-norm census across autoware_cuda's 22 models may move the fix into TrtCommon; revisit after the census."
+      }
     }
   ]
 }
