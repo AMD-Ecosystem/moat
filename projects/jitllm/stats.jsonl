@@ -553,3 +553,6 @@
 {"kind":"phase","ts":"2026-12-17T21:08:08Z","phase":"test","seconds":54.61,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261217-140829-fix12-jitllm-prompt/tc/bench.sh base-before - --fp32-kv-cache --no-cuda-graphs LFM2.5-24B-A2B-UD-Q4_K_XL.gguf"}
 {"kind":"phase","ts":"2026-12-17T21:09:15Z","phase":"test","seconds":66.965,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261217-140829-fix12-jitllm-prompt/tc/bench.sh head2 - - Llama-3.2-1B-Instruct-Q8_0.gguf LFM2.5-24B-A2B-UD-Q4_K_XL.gguf Qwen3.5-0.8B-Q8_0.gguf gemma-4-E2B-it-Q8_0.gguf"}
 {"kind":"phase","ts":"2026-12-17T22:45:43Z","phase":"test","seconds":5759.473,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261217-140829-fix12-jitllm-prompt/tc/classes.sh head - /var/lib/jenkins/fleet/jobs/rx7900-20261217-140829-fix12-jitllm-prompt/moat/projects/jitllm/src"}
+{"kind":"session","ts":"2026-12-17T23:00:52Z","epoch":1797548452.01493,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T23:10:37Z","phase":"compile","seconds":46.057,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261217-165904-review12-jitllm-prompt/tc/r12-build.sh"}
+{"kind":"phase","ts":"2026-12-17T23:36:48Z","phase":"test","seconds":1497.856,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261217-165904-review12-jitllm-prompt/tc/r12-gpu.sh"}

@@ -3090,7 +3090,7 @@ By class: 34 pass both ways, **26 go from failing to passing**, 1 from skipped t
 - **Fail -> pass (26):** Facade; the 17 GpuFp16Kv classes that stopped at the refused FP16 cache (DeepSeekQwen2Q8, Gemma4Q4, Granite4Q8, GraniteF16, GraniteQ8, Llama8BQ8, LlamaF16, LlamaQ8, MistralQ8, Phi3F16, Phi3Q8, Qwen2F16, Qwen2MoeQ4, Qwen2Q8, Qwen3F16, Qwen3Q8, Qwen3_8BQ8); Gemma4KQuantBatchedPrefill, Gemma4Q4_0BatchedPrefill, **Gemma4Q8_0BatchedPrefill** and LlamaBatchedPrefill (batched prefill refused without tensor cores; Gemma4Q8_0BatchedPrefill passes cleanly here, 2.4e-5% elementwise against 0.01%, where MI300X and MI355X miss at 0.0369%); Qwen35MmaBatchedPrefill and Width64 ("built its attention-output projection on the scalar path"); and **GraniteCpuGpuParity and LoweredGraniteParity**, which fail at the default with a device fault: `granite_3_2_2b_f16` single-token decode returns garbage (cosine -0.08, argmax 64/64 wrong) and the next case `hipStreamSynchronize failed: hipErrorIllegalAddress (700)`, the later cases in the same JVM then `hipMalloc status=700`. MI355X saw the same at its default, so upstream's scalar HIP default faults on Granite 3.2 2B on both architectures; not investigated, since the defaults replace that path.
 - **Pass -> fail (3):**
   - `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity`: `relative L2 0.0565826 exceeds 0.0550000 at row 40`, min cosine 0.99841527 (MI300X 0.0565781 / 0.99841552). Passes with packed-integer-dot left out (5.8e-6 / 1.00000000). This is the case the investigation and the NVIDIA rounding-noise check of 2026-12-17 settled as the bound sitting inside rounding noise on both backends.
-  - `Gemma4Q4_0ParityAccelTest`: `1219683/16515072 elementwise violations (7.385%) exceed the 5.000% budget ... worst was 123x`, identical to MI300X; passes with packed-integer-dot left out (0 violations).
+  - `Gemma4Q4_0ParityAccelTest`: `1219683/16515072 elementwise violations (7.385%) exceed the 5.000% budget ... worst was 123x`, the same percentage as MI300X (whose count is 1219711; corrected by Review 2026-12-17, round 12); passes with packed-integer-dot left out (0 violations).
   - **`Lfm2BatchedPrefillParityAccelTest`, new on gfx1100** (passes on MI300X): `lfm2_5_24b_a2b_batchedPrefillParityAt64` `Q4_K: 7927771/8064000 elementwise violations (98.31%) ... worst was 790x tolerance`; `...At512` `hipStreamSynchronize failed: hipErrorIllegalAddress (700)`; the three `lfm2_8b_a1b` cases then fail `hipMalloc status=700` in the same JVM. Bisected one class run at a time, all else as after: still fails with graphs off, with the FP32 cache, and without any one of packed-integer-dot, warp-shuffle, packed-half2-math, single-pass-rms or shuffle-reduced-fp16-gemv; without subgroup-shuffle-32 the fault goes away but both 24B cases still fail (98.31% at 64, `NaN/Inf in GPU logits, row 0` at 512) while the three 8B cases pass; **passes 5/0/0/0 without tensor-core-mma, and passes 5/0/0/0 with every family on and `-Djitllm.prefill.fragments=false`**; `-Djitllm.prefill.fragmentAttention=false` alone does not help. `PrefillFragments.enabled()` is true only on HIP when `getMatrixFragmentCaps()` reports matrix units with a group size of 32, so wave32 WMMA (RDNA3 here; RDNA4 is upstream's verified target), never MFMA. In `Lfm2BatchPrefillLayers` it turns on the fragment expert and dense GEMMs (`FragmentExpertKernels.groupedQ8` through `fragmentTiles`/`fragmentDense`); the fixture comments say the 24B keeps attention, dense layers and token embedding in Q8_0 where the 8B's embedding is Q6_K; which fragment GEMM fails for the 24B shapes was not isolated. Not known whether RDNA4 shows it (no gfx12 GPU here).
 - **Skip -> error (3):** Gemma4Q4_0NativePrefill, Gemma4Q8_0NativePrefill and Lfm2NativeBatchedPrefill force `--with-native-libraries`, which upstream does not implement for Gemma 4 or LFM2 on HIP. Before, they skipped at the refused FP16 cache. As on MI300X.
 - **Error -> error (2):** Glm5NextDecodeParity (22 E both ways, "the glm5next layers are written for the CUDA backend"). Lfm2Fp16KvParity 6 E -> 4 E: the three native-library cases (as MI300X) plus `lfm2_5_24b_a2b_batchedPrefillParity`, the same fragment fault (`hipErrorIllegalAddress`); with `-Djitllm.prefill.fragments=false` only the three native-library errors remain.
@@ -3416,7 +3416,7 @@ Order: the LFM2 change first, so that no commit on the branch turns the defaults
 
 - **9f0de7a2** `[ROCm] Keep LFM2 batched prefill off the matrix-fragment GEMMs` (62): `Lfm2BatchPrefillLayers` sets `fragmentExperts = false` instead of `mmaExperts && PrefillFragments.enabled()`. Since `PrefillFragments.enabled()` is true only on HIP, this changes nothing on CUDA, Metal or OpenCL; on every HIP GPU LFM2 takes the grouped tensor-core GEMMs, exactly what `-Djitllm.prefill.fragments=false` selects for it. `fragmentTiles` and the fragment attention follow from `fragmentExperts`, so they are off with it. Qwen3.5, Gemma 4, gpt-oss and the other `PrefillFragments` users are unchanged.
 - **2186ac05** `[ROCm] Turn on the HIP defaults on gfx950 and RDNA3` (51): `HIP_CDNA4 = 95` and `HIP_RDNA3 = 110` beside `HIP_CDNA3 = 94` in 10af8d53's `hipDefaultsApply`; RDNA4 stays `architecture / 10 == HIP_RDNA4`. TornadoDevicesTest: parses 9.5 and 11.0; `onlyVerifiedAmdArchitecturesGetTheHipDefaultGrants` (renamed from `onlyRdna4AndCdna3...`) grants the seven families to 120, 94, 95, 110 and nothing to 90 (CDNA2), 115 (RDNA3.5), 103 (RDNA2) and -1. Comments in TornadoDevices, CudaGraphDefault, Fp16KeyValueSupport; README paragraph and option table name the measured GPUs (MI355X, W7800 gfx1100) and say gfx1101 and gfx1102 report HIP 11.0 and were not tested.
-- **90728d53** `[ROCm] Split the MI300X key/value cache rows by mode` (52): review round 11's finding. The one MI300X row becomes five: Llama 1B and Qwen3 0.6B F16/Q8_0 in all three modes; Llama-3.1-8B and Qwen3-8B Q8_0 batched only; Qwen2 / DeepSeek, Phi-3, Granite 3.2 / 4.0, Mistral single-token only (Granite 4.0 and Mistral Q8_0 only; "batched prefill not compared on HIP: these classes compare it on Metal only"); Gemma 4 Q4_0 single-token and batched; Qwen2-MoE Q4_0 single-token (0.040, inside its own bound). The modes follow from each class's `check`/`checkBatchedOnMetal` calls. Figures unchanged; per-row MI300X figures beyond the recorded aggregate (cos >= 0.9999955, rel L2 <= 0.0031) are not in the notes, so the split rows cite that aggregate. Granite 4.0 F16 is not claimed: `GpuFp16KvGranite4F16` has no published fixture.
+- **90728d53** `[ROCm] Split the MI300X key/value cache rows by mode` (52): review round 11's finding. The one MI300X row becomes five: Llama 1B and Qwen3 0.6B F16/Q8_0 in all three modes; Llama-3.1-8B and Qwen3-8B Q8_0 batched only; Qwen2 / DeepSeek, Phi-3, Granite 3.2 / 4.0, Mistral single-token only (Granite 4.0 and Mistral Q8_0 only; "batched prefill not compared on HIP: these classes compare it on Metal only"); Gemma 4 Q4_0 single-token and batched; Qwen2-MoE Q4_0 single-token (0.040, inside its own bound). The modes follow from each class's `check`/`checkBatchedOnMetal` calls. Figures unchanged; per-row MI300X figures beyond the recorded aggregate (cos >= 0.9999955, rel L2 <= 0.0031) are not in the notes, so the split rows cite that aggregate. Granite 4.0 F16 is not claimed: `GpuFp16KvGranite4F16` has no published fixture. (Correction, Review 2026-12-17, round 12: that holds on the MI355X and W7800 hosts only. On the MI300X the class ran in round 11, `granite-4.0-1b-F16.gguf SINGLE_TOKEN` min cosine 0.9999997, rel L2 7.7e-4, and it is one of the 26 rows; see that review's finding 1.)
 
 Compare: https://github.com/AMD-Ecosystem/jitllm/compare/de04cd4a...90728d53
 
@@ -3574,3 +3574,109 @@ Executed, with the 2026-12-16 probe classes unchanged plus one new `ProbeFragmen
 Everything that loads `libcuda`: the accel classes on a real device through either route, the LFM2 batched prefill on CUDA, and the end-to-end runs. cuda-not-validated.
 
 Scripts, emits, NVRTC outputs, probes and logs are in this job's `work/` (container-local).
+## Review 2026-12-17, round 12 (linux-gfx942, reviewer; fork `moat-port` de04cd4a..90728d53)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on a fresh clone of the fork at 90728d53. A child agent fact-checked every figure in the three commit messages, the README, the comments and the five new `kv-cache-support.md` rows against the measurement sections and round 11's MI300X logs (rescope11 job `logs/after/`, read-only). I re-checked each of its findings in the logs, notes or code before keeping it; one (the 0.0031 attribution to Qwen2.5 0.5B F16) it confirmed rather than refuted.
+
+Toolchain:
+- One `cp -a` of the chk12 gfx942 job's `tc/` (JDK, private Maven repository, TornadoVM v8.3.0 HIP+OpenCL dist, scripts, `models` and `models-all`).
+- Repointed to this job: every script, `setvars.sh`, `tornado-argfile`, the `ocl/` and `tvm/bin/{bin,sdk}` symlinks, the RUNPATH of all three `libtornado-ck.so` copies (`patchelf`), and 1604 build-tree text files that still named the port and rescope11 jobs. The copied `var/hip-codecache` (its `.hsaco` files embed the old path) and `__pycache__` were deleted.
+- A Python byte search of every file and symlink under `tc/` (outside `models*`) then names no other job except composable_kernel `__FILE__` strings inside `libtornado-ck.so` and CMake compiler-probe binaries, which nothing loads. `JAVA_HOME`, `which java` and `TORNADOVM_HOME` name this job.
+- `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (`hipconfig --version` 7.17.26434), `rocm-sdk init` from the venv. `HIP_VISIBLE_DEVICES=3` (the dispatcher's), `ulimit -c 0`, `timeout` around every GPU run, `AMD_LOG_LEVEL=1` on the GPU classes. No property override in any run.
+
+Nothing was pushed to the fork and nothing was validated. Scripts `tc/r12-*.sh`, logs in this job's `logs/` (container-local).
+
+### Summary
+
+**Verdict: changes requested, for two docs findings.**
+- 9f0de7a2 turns off every LFM2 fragment use and nothing else; CUDA, OpenCL and Metal cannot reach it.
+- The gate admits exactly 94, 95, 110 and 120-129 (swept), and the unit tests cover both sides.
+- On this MI300X the head's defaults are identical to de04cd4a's, and both LFM2 classes pass.
+- Finding 1: the split kv-cache rows drop a measured MI300X configuration (Granite 4.0 F16) on a wrong reason, leave out Llama-3.2-3B, which misses the bound on the MI300X, and add em-dashes.
+- Finding 2: the README and two javadocs name gfx1101 and gfx1102 as the untested GPUs that report HIP 11.0; gfx1103 reports it too and also gets the defaults.
+- Five message overstatements go on the squash list (items 14-18).
+
+### Findings
+
+1. **`docs/architecture/kv-cache-support.md:50-54` (90728d53): the split rows do not match round 11's MI300X evidence.**
+   - **Granite 4.0 F16 is dropped.** Row 3 gives "F16, Q8_0 (Granite 4.0, Mistral: Q8_0)" and lists "Granite 4.0 1B Q8_0" only. Round 11 ran `GpuFp16KvGranite4F16AccelTest` on this host: `[kv-precision] gpu granite-4.0-1b-F16.gguf SINGLE_TOKEN ... minCosine=0.9999997447, maxRelativeL2=7.740e-4`, Tests run 2, skipped 1 (the Metal-only batched case) (rescope11 `logs/after/GpuFp16KvGranite4F16AccelTest.log`). It is one of the 26 rows the old row summarized. The split rows hold 25 (12 + 2 + 11). The porter's reason ("no published fixture") holds on the MI355X and W7800 hosts, not here. The row's own class glob still names the Granite4F16 class.
+   - **Llama-3.2-3B is missing.** Row 1 claims "Llama | F16, Q8_0 | ... supported" inside cos >= 0.9999955 / rel L2 <= 0.0031. But `GpuFp16KvLlama3BAccelTest` on this MI300X at de04cd4a ("Two checks on MI300X at de04cd4a", section 1) misses the bound: Q8_0 single-token 0.0434, batched 0.0246; Q4_0 0.0648 / 0.0284. It passes with packed-integer-dot left out (6.2e-4 / 9.8e-4, 5.4e-4 / 0.0019). The unchanged packed-decode row (line 55) names only "Llama Q4_0" (the 1B). The MI300X evidence for 3B exists, and the row already covers this mechanism.
+   - **Em-dashes.** Each new row adds " — " before its class names (five), where de04cd4a's row had none. They are upstream's house style in this file. Jeff's rule (no em-dash anywhere) and AGENTS.md (ASCII in new upstream prose) still apply.
+   - Fix (docs-only commit, `[ROCm]`):
+     - Row 3: weights "F16, Q8_0 (Mistral: Q8_0)", evidence "Granite 4.0 1B F16/Q8_0".
+     - Line 55: add Llama-3.2-3B Q8_0 and Q4_0, single-token / batched 0.043 / 0.025 and 0.065 / 0.028, and without packed-integer-dot 6.2e-4 / 9.8e-4 and 5.4e-4 / 0.0019.
+     - Replace " — " with "; " in the new rows.
+   - Every other figure and mode label in the five rows is right (child check against the `check` / `checkBatchedOnMetal` calls and the `[kv-precision]` lines). The 8B rows are 0.00106 and 0.00235, Gemma 4 Q4_0 5.13e-4 / 0.00829, Qwen1.5-MoE 0.0404, and the 0.0031 maximum is Qwen2.5 0.5B F16 (0.0030976). Batched is "not compared on HIP" where the class compares it on Metal only, as round 11's finding asked.
+
+2. **`README.md:200-202`, `TornadoDevices.java:179-181` and the `HIP_RDNA3` javadoc (`TornadoDevices.java:289-291`) (2186ac05): gfx1103 also reports HIP 11.0 and gets the defaults, but is not named.**
+   - The text says gfx1100 was measured and "gfx1101 and gfx1102 report the same version and were not tested"; the class javadoc lists "RDNA3: gfx1100, and gfx1101 and gfx1102".
+   - The ISA table of ROCm 10.2's HIP runtime (`libamdhip64.so.7` in `$FLEET_VENV`, read with a small ELF parser over the `gfx*` entries and their relocations, `rv/isa.py`) gives these versions:
+     - gfx1100, gfx1101, gfx1102 and gfx1103 are 11.0.0-11.0.3;
+     - gfx1150 and gfx1151 are 11.5;
+     - gfx90a is 9.0.10, gfx942 9.4.2, gfx950 9.5.0;
+     - gfx1200 and gfx1201 are 12.0, gfx1250 is 12.5.
+   - gfx942 giving `HIP 9.4` matches the device line here (below), so the device string is the ISA table's major.minor. gfx1103 (the Radeon 760M/780M integrated GPU) is therefore admitted by `architecture == HIP_RDNA3`, untested. The notes and Jeff's ruling never mention it.
+   - Fix: name gfx1103 beside gfx1101 and gfx1102 as reporting HIP 11.0 and untested, in the README, the class javadoc and the `HIP_RDNA3` javadoc (and in the squashed message). If Jeff wants it excluded instead, the gate needs `gcnArchName`, which the version string does not carry (question 1 below).
+   - Note, no finding: upstream's own major-12 test admits gfx1250 (12.5) as "RDNA4". This round does not change that, and the README's "gfx12" wording is upstream's.
+
+### What the request asked to check
+
+**9f0de7a2, LFM2 only and HIP only.**
+- `fragmentExperts = false` (`Lfm2BatchPrefillLayers.java:187`) makes `fragmentTiles` null (l.219-222), so `fragmentAttention` (l.224), `fragmentDense` (l.774) and `fragmentQ8` (l.1450) are off with it.
+- No LFM2 file uses `SplitKGemm`, `Fp16MatMul` or another `TensorCoreBatchAttention`, the other `PrefillFragments` users. `PrefillFragments` is in the same package, so no import goes stale.
+- Qwen3.5, Gemma 4, gpt-oss, Qwen3 MMA, `SplitKGemm` and `Fp16MatMul` still read `PrefillFragments.enabled()` unchanged (grep of `src/main`).
+- `PrefillFragments.decide()` returns false unless the backend is HIP and the matrix group size is 32, so CUDA, OpenCL and Metal had `fragmentExperts == false` before the commit too. No kernel source changed.
+- On this MI300X `PrefillFragments.enabled=false` at both de04cd4a and the head (probe below), so LFM2 runs exactly as before on wave64.
+
+**2186ac05, the gate.**
+- A probe compiled against each tree (`rv/probe/.../R12Probe.java`, run with the SDK's argfile and `-Dtornado.hip.priority=50`) swept `hipDefaultsApply` over -1..1300:
+  - de04cd4a: `[94, 120..129]`;
+  - head: `[94, 95, 110, 120..129]`.
+- So gfx90a (90), RDNA3.5 (115), RDNA2 (103) and every other version stay off. `TornadoDevicesTest` asserts 120, 94, 95 and 110 on, and 90, 115, 103 and -1 off (15 / 0 in the CPU suite).
+
+**gfx942 at the head with no properties: the same as de04cd4a.**
+- Probe, both trees: `Device version : HIP 9.4`, `hipArchitecture=94 hipDefaultsApply=true`, `targetHipDefaultsApply=true`. The target's capability set is identical: packed-half2-math, packed-integer-dot, shuffle-reduced-fp16-gemv, single-pass-rms, split-kv-attention, subgroup-shuffle-32, tensor-core-mma, warp-shuffle.
+- `./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 3`, both trees: identical banners (`KV cache : FP16`, `CUDA graphs : on`; Llama `Native libraries : hipBLAS`, `FP16 tensor-core MMA`; LFM2 `JIT kernels (SIMD-group GEMMs, grouped expert GEMMs)`).
+  - LFM2.5-24B pp512 / tg128: 1479 / 238 at de04cd4a, 1486 / 240 at the head.
+  - Llama-3.2-1B Q8_0 tg128: 604 / 591. Its pp512 spread is about +-9000 within one invocation (as recorded before), so it is not compared.
+- `Lfm2BatchedPrefillParityAccelTest` at the head: **5 / 0 / 0 / 0**. Worst rel L2 is 2.0e-4 for the 24B At64 and At512, and 6.7e-5 to 1.1e-3 for the 8B.
+- `Lfm2Fp16KvParityAccelTest` at the head: **9 / 0 / 3 / 0**. The three errors are the native-library refusals (`[GPUL-CFG-002] native libraries ... are not implemented for lfm2moe / Q4_K ... on hip`), as round 11. The rest are 3.5e-4 to 0.060 against 0.12, with no `hipError` and no `AMD_LOG_LEVEL` line.
+- CPU suite at the head, `./mvnw -B -Dtornadovm.sdk clean install`: **1234 / 0 / 0 / 1** with `JITLLM_TEST_MODELS` at `models-all`. With the smaller `models` directory it is 1234 / 0 / 0 / 6; the five extra skips are absent fixtures.
+
+**90728d53, the docs commit.** Round 11's finding is fixed as far as modes go: every mode label follows the class's calls, and batched prefill is no longer claimed where only Metal compares it. Finding 1 above covers what the split lost.
+
+**Commit order.** 9f0de7a2 precedes 2186ac05, so no commit turns the gfx1100 defaults on with the LFM2 fault.
+
+**Gates.**
+- `python3 utils/jargon.py --port jitllm`: clean (fork clone in `projects/jitllm/src`).
+- `prose.py` on the three messages: clean.
+- `audit-commits`: OK.
+- Titles are 62, 51 and 52 characters, all `[ROCm]`; the messages are ASCII with no trailers. `git status --porcelain` is clean.
+- The README's added lines are ASCII. The added javadoc items keep upstream's `<li><b>...</b> —` list form, whose em-dashes were already there at de04cd4a.
+
+### Records corrected in place
+
+- gfx1100 measurement, section 5: Gemma4Q4_0ParityAccelTest's `1219683` violations were called "identical to MI300X". MI300X's count is 1219711 (rescope11 `logs/after/Gemma4Q4_0ParityAccelTest.log`), and only the 7.385% matches. Reworded.
+- Porter round 12, 90728d53: "Granite 4.0 F16 is not claimed: ... no published fixture" now says that this holds only on the MI355X and W7800 hosts, with the MI300X figure (finding 1).
+
+### Squash list
+
+14. 2186ac05: "the packed integer-dot decode cases CDNA3 already shows, with the same digits" holds for the MI355X only. On the W7800 the digits differ: Llama Q4_0 0.0565826 against 0.0565781, Gemma4Q4_0 1219683 against 1219711 violations, and the batched GpuFp16Kv rows (Gemma 4 Q8_0 0.0133 / 0.0141, Llama-3.2-3B Q8_0 0.0287 / 0.0246). Fix: "the same cases, with MI300X's digits on the MI355X".
+15. 2186ac05: "the other three are neutral to a few percent" holds on the MI355X. On the W7800, shuffle-reduced-fp16-gemv adds 8% to Gemma 4 decode (102 against 94) and 10% to Llama-3.2-1B pp512 (4140 against 3767) (gfx1100 section 4). Fix: say so for the W7800.
+16. 2186ac05: "The cases that newly fail are the packed integer-dot decode cases" omits two:
+    - the W7800's Qwen35MmaBatchedPrefillWidth256Fp16KvParity, error -> fail on a plan assertion (`flashHead256Paged`) with the numerics inside the bound;
+    - the MI355X's one intermittent `hipErrorUnknown` in Gemma4CpuGpuParity (explained separately, 1 in 137).
+    Fix: name the plan assertion; the intermittent error may stay out, as its investigation concluded.
+17. 9f0de7a2: "98.3% (cosine 0.10) on a Radeon Pro W7800": no cosine for the W7800 24B case is in the notes (98.31% is). The standalone `groupedQ8` check ran on the RX 9070 XT only. Fix: cite the cosine from the porter's log or drop it, and say where the standalone check ran.
+18. 90728d53: "only the Llama 1B and Qwen3 0.6B F16 and Q8_0 classes compare sequential prefill/decode". `GpuFp16KvQwen35Q4/Q8` do too (`GpuFp16KvQwen35Q4AccelTest.java:32`). Fix: "of the families in that row, only ...".
+
+Side observation (child, not investigated): in round 11's logs every PREFILL_DECODE `[kv-precision]` row has the same digits as its SINGLE_TOKEN row, so that mode may exercise nothing more on HIP.
+
+### On the porter's questions
+
+1. **Agreed: keep the exclusion in this PR, describe the cause in the body, and offer the tile-table fix separately.** The body should keep the commit's "appear to": the upload skip is inferred from sharing the table, not traced in TornadoVM. With the table shared, the FP32-cache class still misses at 2.6%, so the fix alone would not justify re-enabling the path.
+2. **Disagree on timing: add the gfx950 and gfx1100 rows in the docs commit that finding 1 needs now, not in the PR-preparation pass.** A content change after review and validation moves the head and needs another review. A squash carries validation forward only when its tree is identical. The rows come from each host's evidence: neither host ran Granite 4.0 F16 (no fixture), and the W7800 has its own batched digits.
+
+### Questions for Jeff
+
+1. **gfx1103 (Radeon 760M/780M integrated GPU) reports HIP 11.0 and gets the defaults with gfx1100.** Recommendation: accept it and name it in the docs with gfx1101 and gfx1102 as untested. It is the same RDNA3 ISA, with WMMA and wave32, and excluding it would need a `gcnArchName` check that upstream's version-based gate does not have.
