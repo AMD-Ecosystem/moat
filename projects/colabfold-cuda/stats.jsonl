@@ -205,3 +205,5 @@
 {"kind":"phase","ts":"2026-12-17T10:29:25Z","phase":"test","seconds":28.513,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/mi200-20261217-033401-colabfold-val2-mi200/moat/projects/colabfold-cuda/src/dev/test_trunk.py af3 --model=boltz2"}
 {"kind":"phase","ts":"2026-12-17T10:30:25Z","phase":"test","seconds":60.694,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/mi200-20261217-033401-colabfold-val2-mi200/moat/agent_space/colabfold-val/ks_repeat.py /var/lib/jenkins/fleet/jobs/mi200-20261217-033401-colabfold-val2-mi200/moat/projects/colabfold-cuda/src /var/lib/jenkins/fleet/jobs/mi200-20261217-033401-colabfold-val2-mi200/moat/agent_space/colabfold-val/ks-repeat 3"}
 {"kind":"session","ts":"2026-12-17T10:31:02Z","epoch":1797503462.069967,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-17T10:42:06Z","phase":"compile","seconds":84.547,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-17T10:50:09Z","phase":"compile","seconds":82.399,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh af2 af3"}

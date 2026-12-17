@@ -2563,3 +2563,118 @@ folds, as it must with no FP8 on gfx90a. Every number equals the 6368a69 gfx90a 
 this card never executes should give. GPU wall time about 32 min (af2 gate 12 min 29 s, `--no-fp8` arm 6 min 14 s, `--exact` arm 2 min 3
 s, af3 gate and arms 3 min, stand-ins 6 min, trunk 1 min, kitchen sink 1 min) plus the 177 s build. The wave64 gate stays satisfied by
 this platform.
+## Porter speed round 2026-12-17 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4 / rocBLAS 5.7 sonames, amdgpu 6.12.12)
+
+Porter, fleet job on the gfx1201 host, pinned to one GPU (`HIP_VISIBLE_DEVICES=1`, idle before use), every GPU run under
+`ulimit -c 0`. Fresh recursive clone of the fork, colabfold-cuda `moat-port` @ `7f0c9b2`, cpp @ `2ef67e2` (unchanged this
+round). jeff's ruling: speed follows correctness at once, and this card is the only one that can do the first step. Scope: recover
+the f16 speed that the 7f0c9b2 fix (`ROCBLAS_USE_HIPBLASLT=0` for every GEMM on gfx120x) gave up, without losing the fresh-process
+reproducibility it bought. Weights as ruled: the cached AF2 five, boltz2, intellifold2, opendde; no `--accept-model-terms`, no cf-af3
+without `--model=`, no af3 weights. Stage left at `porting`, work lock released, for the gfx942 matrix-core pass that follows.
+
+### Before (7f0c9b2, this card, one run each; `fold 1:` line and `fold.sh` wall)
+
+| input | route | trunk / diffusion / total ms | wall |
+|---|---|---|---|
+| cf-af3 boltz2 5caj-msa (261 tokens, 7721 MSA rows) | rocBLAS kernels (7f0c9b2's default on gfx120x) | 55453 / 3767 / 59477; 95.12 / 0.9551 | 60.1 s |
+| same | hipBLASLt route (`ROCBLAS_USE_HIPBLASLT=1`) | 9704 / 1577 / 11584; 95.13 / 0.9553; 2541 hipBLASLt matmuls (1109 f16->f16, 1268 f16->f32, 164 f32->f32; 65 distinct problems) | 13.1 s |
+| cf-af2 model_1_ptm 6mrr-x12-monomer (816 residues) | rocBLAS kernels | 91584 (4 passes); 81.30 / 0.2353 | 93.3 s |
+
+(The validator saw trunk 42.5 s for the first row; 55.5 s here, same binary and path; the host was otherwise idle both times, so the
+rocBLAS-kernel figure itself varies run to run. The hipBLASLt-route figure matched: 9.7 s both times.)
+
+### The f16 heuristics are stable, the f32 one is not (re-checked here before changing anything)
+
+1. Real path, hipBLASLt route, cf-af3 5caj-msa, 4 fresh processes (`HIPBLASLT_LOG_MASK=32`): the f16 and f16->f32 matmul
+   sequence with its `--solution_index` is identical in all four (2377 lines, one md5 after stripping the f32 lines). The f32
+   indices differ per process: {140183 x12, 140188 x152}, {140183, 140192 x152}, {140184, 140190 x91, 140191 x61}, {140184,
+   140188 x152}; the four PDBs have three md5s (pTM 0.9553 / 0.9556 / 0.9557 / 0.9553), the 6368a69 defect as recorded.
+2. Direct probe (`agent_space/probeB.cpp`, not committed: one hipBLASLt handle, `hipblasLtMatmulAlgoGetHeuristic` over the fold's
+   65 logged problems with their transposes, leading dimensions and batch counts, indices through `hipblaslt_ext::getIndexFromAlgo`),
+   6 fresh processes requesting 16 results and 6 requesting 1: every problem's returned order, and its first index, identical
+   across all six, for the 34 f16 problems AND the 31 f32 ones. So a plain single-threaded heuristic call does not reproduce the
+   f32 variation that rocBLAS's path shows in the same session (the fix round's 3-process probe did); what differs in rocBLAS's
+   request (its own hipBLASLt handle and preference, the cuBLAS warm thread's concurrent handle) was not chased: the fix below
+   takes f32 off that path, and the f16 evidence (the part this round needed) agrees between the real path and the probe.
+3. rocBLAS reads `ROCBLAS_USE_HIPBLASLT` when a handle is created, not at each call (`agent_space/probeA.cpp`: three hipBLAS
+   handles created with the variable unset / `0` / `1`, then the variable set to `1` and one Sgemm plus one f16 GemmEx on each;
+   the hipBLASLt log shows the four calls of handles 1 and 3 and none from the handle created under `0`).
+
+### The fix (fork commit, below)
+
+`hip/cuda_to_hip.h` only. `lfBlasCreate` no longer sets the variable; on gfx120x, when the environment leaves
+`ROCBLAS_USE_HIPBLASLT` unset, it creates a twin handle with the variable set to `0` for the duration of that `hipblasCreate`
+(then unset again), remembered in a small mutex-guarded table. `cublasSetStream`, `cublasSetWorkspace` and `cublasSetMathMode`
+apply to both handles; `cublasDestroy` destroys both. `cublasSgemm`, `cublasSgemmStridedBatched` run on the twin; `cublasGemmEx`
+and `cublasGemmStridedBatchedEx` run on the twin when their A type is f32 (`HIP_R_32F`) and on the primary otherwise (f16->f16,
+f16->f32, bf16). Everywhere else (other cards, or a set variable) the twin does not exist and every wrapper is the plain call.
+The port's own `cublasLt` plans (`fast.cuh`, `fp8msa.cuh`, `bf16Gemms`, `fp8GemmTN`) are untouched. CUDA path: untouched (the
+header is reached only through build.sh's hipcc `-include`).
+
+### After (fork commit f8b7d209b89962b8b1c4640c3e9974a34b8edad9; `bash build.sh af2 af3`, gfx1201, 0 errors)
+
+| input | runs | result | total ms / wall |
+|---|---|---|---|
+| cf-af3 boltz2 5caj-msa default | 4 | md5 `4ffecc5336fe` all four; 95.13 / 0.9555; hipBLASLt log: 2377 matmuls, all `--a_type f16_r`, no f32 | 11039-11101 ms (trunk 9158-9207, diffusion 1577-1591) / 11.9-12.0 s |
+| cf-af2 model_1_ptm 6mrr-x12-monomer | 1 | 81.34 / 0.2349 / ipTM 0.1730 (before: 81.30 / 0.2353 / 0.1737) | 72148 ms (4 passes) / 74.1 s; before 91584 / 93.3 s |
+| cf-af3 boltz2 kitchen-sink (`--job=fixtures/af3-jobs/alphafold_input.json`, its two seeds 10 and 42) | 4 | seed 10 md5 `68b9b6f22dfa` x4 (66.01 / 0.9291 / ipTM 0.9271), seed 42 md5 `830c79ccaafd` x4 (64.98 / 0.9461 / 0.9447); hipBLASLt logs: 2152 matmuls per run, all f16 | total 7189 ms (trunk 5316, diffusion 1567 for 2 seeds) / 8.1 s each |
+| cf-af3 boltz2 6mrr | 4 | md5 `faf6de4de03d` x4; 96.48 / 0.8110 (7f0c9b2: 96.46 / 0.8120; the 6368a69 hipBLASLt-route states were 96.48 / 0.8113 and 96.47 / 0.8114) | total 1667-1734 ms / 2.5 s |
+| cf-af3 boltz2 glycan (`rnaseb_glycosylated.json`) | 4 | md5 `8d84be889560` x4; 94.21 / 0.8815 / ipTM 0.8380 (7f0c9b2: 94.18 / 0.8813 / 0.8379) | total 5489-5510 ms / 6.3 s (7f0c9b2: 7.2 s) |
+
+So the deep-MSA cf-af3 fold is 5.4x faster than at 7f0c9b2 (59.5 -> 11.0 s) and slightly faster than the hipBLASLt route it had
+at 6368a69 (11.6 s: the f32 GEMMs now run rocBLAS's kernels, which were the faster ones for f32 in the fix round's trunk numbers),
+and reproducible. The 5caj-msa fixed point moved from the validation's rocBLAS-route 95.12 / 0.9551 to 95.13 / 0.9555 (the f16 GEMMs
+changed kernels; inside the gate's tolerances, as the hipBLASLt-route runs were).
+
+### Trunk tests at f8b7d20
+
+`python3 dev/test_trunk.py af3 --model=boltz2`: PASS `--exact`, PASS `--no-fp8`, PASS default (rc 0). `python3 dev/test_trunk.py af2
+--model=model_1_ptm`: PASS x3 (rc 0).
+
+### Gates at f8b7d20 (RMSD A / pLDDT / pTM; held to the A100 files, no per-card baseline file is written this round)
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0. boltz2-6mrr 0.581 / 96.48 / 0.8110,
+intellifold2-6mrr 1.612 / 85.19 / 0.7007, opendde-6mrr 0.820 / 89.57 / 0.8736, boltz2-5caj-template 0.267 / 97.75 / 0.9757,
+`--defaults rows` ok. Served arm restricted to the three cleared models (the fix round's agent-side driver, `af3_served.py`: the
+gate's `served_arm` over its filtered `cases()`, cold folds from the gate run): 7 served folds, every one rms 0.0000 A / max 0.000 A
+against its cold fold, 0 problems.
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: exit 1 with the same four MOVED as at 7f0c9b2 and
+6368a69 (5caj-seq 21.830 A, 1brs-multimer 17.193 A, 5caj-seq-model3 22.950 A, 1brs-multimer-template-model5 0.245 A; held to the
+A100 file); 8 of 12 folds ok, 2 of 2 refusals, 17 of 17 served folds rms 0.0000 A, 3 of 3 multi checks. The folds: 6mrr 1.884 /
+85.34 / 0.6084, 5caj-template 0.208 / 97.46 / 0.9274, 1brs-multimer-template 0.286 / 94.92 / 0.8924, 6mrr-x12-monomer 0.905 / 81.34
+/ 0.2349 (72.3 s in the gate), 5caj-msa 1.809 / 96.01 / 0.9136, 5caj-msa-defaults 1.794 / 96.08 / 0.9145, 5caj-template-model2
+0.227 / 97.75 / 0.9327, 5caj-two-slots 0.206 / 97.47 / 0.9275. Against the 7f0c9b2 record the cf-af2 numbers moved back by the few
+thousandths the rocBLAS route had moved them (6mrr pLDDT 85.35 -> 85.34, 5caj-seq 21.840 -> 21.830 A, 1brs-multimer 17.283 ->
+17.193 A, 5caj-msa 1.810 -> 1.809 A): cf-af2's f16 GEMMs are back on hipBLASLt, as at 6368a69.
+
+Integrity: `git status --porcelain` clean (tracked files) in the fork clone after every run; cpp unchanged at 2ef67e2. Telemetry
+through `timeit.sh` (compile 2) and the fold scripts in `agent_space/` (not committed).
+
+### Owed after this round
+
+- CUDA no-regression compile: nothing new (the only edited file is the HIP-only header); the sm_70 compile on the mi355 host is
+  still owed from 6368a69.
+- The next speed step is the matrix-core pass on gfx942 (another platform); this round leaves the stage at `porting` with the
+  lock released.
+- Other platforms: this delta changes compiled output on gfx120x only (the twin exists only there), but it is one header every
+  build includes, so `advance-head` puts the completed platforms at `revalidate` as the rules say; on a non-gfx120x card every
+  wrapper is the plain hipBLAS call it replaced.
+- The per-process f32 heuristic order on the rocBLAS path (deferred `hipblaslt-gfx1201-f32-heuristic-order-varies-per-process`)
+  is unchanged as a library finding; this round adds that a single-threaded direct heuristic call did not show it in 12 processes,
+  which the report should say when it is drafted (the reproducer is the rocBLAS-routed fold, or a program that asks the way rocBLAS does).
+
+## Lesson for cuda-to-rocm: rocBLAS reads ROCBLAS_USE_HIPBLASLT per handle, so one process can route by type
+
+Belongs in `libraries.md` (the cuBLAS / rocBLAS / hipBLASLt section), beside any note on `ROCBLAS_USE_HIPBLASLT`. When only one
+type family misbehaves on rocBLAS's hipBLASLt route (here hipBLASLt's f32 heuristic on gfx12 picking a different solution per
+process while the f16 heuristics were stable, and rocBLAS's own f16 kernels being 5x slower on a deep MSA), the process does not
+have to choose one backend for every GEMM: rocBLAS reads `ROCBLAS_USE_HIPBLASLT` inside `hipblasCreate` / `rocblas_create_handle`
+and keeps that choice for the handle's life (verified on ROCm 10.1 rocBLAS 5.7: a handle created with the variable at `0` stays on
+rocBLAS's kernels after the variable changes). A compatibility header can create a twin handle under `setenv(..., "0")`, mirror
+`SetStream` / `SetWorkspace` / `SetMathMode` onto it, and send one type family's calls (`Sgemm*`, `GemmEx` with an f32 A type) to the
+twin, leaving the rest on the library default; the user's own setting of the variable should still win (no twin when it is set).
+Also worth knowing: a direct `hipblasLtMatmulAlgoGetHeuristic` probe can come back stable where rocBLAS's routed path is not
+(12 single-threaded processes stable against 4 of 4 routed folds differing), so test the route the program actually takes, with
+`HIPBLASLT_LOG_MASK=32`, before concluding from a probe.
+
