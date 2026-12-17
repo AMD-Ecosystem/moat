@@ -3360,3 +3360,20 @@ Squash list for PR 7509 (message only): c286533c1's first paragraph should read 
 - "free-before-check on a device status word hides until the allocator cache is off" and "a 'query the temp size first' pass that does arithmetic on null output pointers": no finding.
 
 Verdict: review-passed at a187de7f3. The code delta and all three fix branches are correct and their tests fail without the fixes (LU only with the cache off; voxelize only on the Windows clang-cl build, which this host cannot run); the findings are text in the PR drafts, pushed commit messages and a lesson, corrected here and on the squash list. Next: linux-gfx90a, linux-gfx1100 and windows-gfx1151 revalidate at a187de7f3 (the round is `mixed`); this review's gfx942 runs are review evidence, not the linux-gfx942 platform's validation record.
+
+## CUDA sm_70 test binaries for a V100 run of the three upstream fixes (2026-12-17)
+
+Requested by jeff because the H100 nodes were fully allocated. Same evidence job, sources and options as base-nc and fix-nc in the sm_90 section above (local e80516c71 and 5baf88545, both checked unchanged), only `-DCMAKE_CUDA_ARCHITECTURES=70`, built into separate trees `b-base-nc-sm70` and `b-fix-nc-sm70` (`build.sh <tree> 90 70`, i.e. `-j 90`). No state, stage, lock or fork branch changed; nothing pushed to the fork.
+
+- Configure: `CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0`, `CMAKE_CUDA_ARCHITECTURES ... 70`. Build rc=0, 0 FAILED (base-nc 441 s, fix-nc 431 s). nvcc prints `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed in a future release` (54 lines per log); nothing else new.
+- Device code: all 27 Open3D `.cu.o` in b-fix-nc-sm70 carry only an sm_70 cubin (`cuobjdump --list-elf`). The other arches `cuobjdump` lists in bin/tests (sm_50 to sm_120) come from the statically linked CUDA libraries' fat binaries. bin/tests 883572992 B (base-nc), 883560728 B (fix-nc) before strip.
+- Packaging: `pack.sh <tree> <src> 70`, the same layout as sm_90 (`bin/tests` stripped, `lib/` with the same 12 libraries, `run.sh`, `BUILD-INFO.txt`) without `data/`, since the V100 run is limited to `Linalg/*` and `*EstimateColorGradients*`, which read no dataset. `run.sh` still sets `OPEN3D_DATA_ROOT` to the absent `data/`; only Registration/* would need it.
+
+| tarball | bytes | sha256 |
+|---|---|---|
+| open3d-cuda-sm70-base-nc.tar.gz | 475209109 | b4c785d144fa1599356e53cb884eb80d93b6183e8573da437f88e09ad64bd041 |
+| open3d-cuda-sm70-fix-nc.tar.gz | 475188347 | c8bb05a021556283334f4f6eb3124225fe37e07e6cc0159b0633df89aefc4ee7 |
+
+`SHA256SUMS` in `<job>/moat/out/` now covers all five tarballs (the three sm_90 ones are unchanged).
+
+Checks on this host (no NVIDIA GPU), fresh extract under `env -i`: `ldd` with only `lib/` finds everything; `./run.sh --gtest_list_tests` rc 0, 1763 lines, identical to the sm_90 builds of the same tree (CPU instances only, the same three `[Open3D INFO]` banner lines, no CUDA message). CPU run of `Linalg/*:*EstimateColorGradients*`: base-nc 11 pass, 2 fail (`Linalg/LinalgPermuteDevices.KernelOps/0`, `PointCloud/PointCloudPermuteDevices.EstimateColorGradients/0`), rc 1; fix-nc 13/13, rc 0. Nothing ran on an NVIDIA GPU here.

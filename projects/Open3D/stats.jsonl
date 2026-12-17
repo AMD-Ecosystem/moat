@@ -339,3 +339,5 @@
 {"kind":"phase","ts":"2026-12-17T20:54:23Z","phase":"test","seconds":4.776,"exit":0,"cmd":"timeout -s KILL 3600 agent_space/b942/bin/tests --gtest_filter=Linalg/*:*EstimateColorGradients*"}
 {"kind":"phase","ts":"2026-12-17T20:54:40Z","phase":"test","seconds":16.739,"exit":0,"cmd":"env -C projects/Open3D/src/python/test HOME=/var/lib/jenkins/fleet/jobs/mi300b-20261217-143059-review-open3d-a187de7f3/moat/../home PYTHONPATH=/var/lib/jenkins/fleet/jobs/mi300b-20261217-143059-review-open3d-a187de7f3/moat/agent_space/b942/lib/python_package timeout -s KILL 3600 /var/lib/jenkins/fleet/jobs/mi300b-20261217-143059-review-open3d-a187de7f3/venv/bin/python -m pytest -p no:randomly -p no:cacheprovider -n 0 -q ml_ops/test_voxelize.py"}
 {"kind":"session","ts":"2026-12-17T20:57:01Z","epoch":1797541021.578228,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T21:02:05Z","phase":"compile","seconds":440.101,"exit":0,"cmd":"../w/scripts/build.sh fix-nc 90 70"}
+{"kind":"phase","ts":"2026-12-17T21:02:15Z","phase":"compile","seconds":449.268,"exit":0,"cmd":"../w/scripts/build.sh base-nc 90 70"}
