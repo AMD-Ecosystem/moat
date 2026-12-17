@@ -2,3 +2,13 @@
 {"kind":"session","ts":"2026-12-16T23:57:41Z","epoch":1797465461.4737,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-17T03:46:44Z","epoch":1797479204.014304,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-17T04:05:25Z","epoch":1797480325.507344,"event":"end","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-17T04:29:55Z","epoch":1797481795.002178,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-17T04:36:39Z","phase":"compile","seconds":112.487,"exit":1,"cmd":"bash projects/colabfold-cuda/src/build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-17T04:39:03Z","phase":"compile","seconds":130.353,"exit":0,"cmd":"bash projects/colabfold-cuda/src/build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-17T04:46:51Z","phase":"test","seconds":241.396,"exit":1,"cmd":"python3 projects/colabfold-cuda/src/af2/gate.py --only=folds,refusals,served,multi --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261216-222654-colabfold-porter-prompt2/moat/agent_space/af2-gate"}
+{"kind":"phase","ts":"2026-12-17T05:01:20Z","phase":"test","seconds":47.459,"exit":0,"cmd":"python3 projects/colabfold-cuda/src/af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261216-222654-colabfold-porter-prompt2/moat/agent_space/af3-gate"}
+{"kind":"phase","ts":"2026-12-17T05:03:16Z","phase":"test","seconds":80.805,"exit":0,"cmd":"python3 agent_space/af3_served.py /var/lib/jenkins/fleet/jobs/mi300b-20261216-222654-colabfold-porter-prompt2/moat/projects/colabfold-cuda/src /var/lib/jenkins/fleet/jobs/mi300b-20261216-222654-colabfold-porter-prompt2/moat/agent_space/af3-gate boltz2,intellifold2,opendde"}
+{"kind":"phase","ts":"2026-12-17T05:03:42Z","phase":"test","seconds":255.512,"exit":1,"cmd":"python3 projects/colabfold-cuda/src/af2/gate.py --only=folds,refusals,served,multi --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261216-222654-colabfold-porter-prompt2/moat/agent_space/af2-gate"}
+{"kind":"phase","ts":"2026-12-17T05:13:15Z","phase":"compile","seconds":101.158,"exit":0,"cmd":"bash agent_space/cuda-wt/build.sh af2 af3 --archs=75 80 89 90 100"}
+{"kind":"phase","ts":"2026-12-17T05:16:38Z","phase":"compile","seconds":196.99,"exit":0,"cmd":"bash projects/colabfold-cuda/src/build.sh af2 af3 --archs=gfx942 gfx1100"}
+{"kind":"session","ts":"2026-12-17T05:18:22Z","epoch":1797484702.226058,"event":"end","platform":"linux-gfx942"}

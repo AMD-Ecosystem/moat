@@ -156,3 +156,153 @@ FP8, on the emulated path). Round two = P4 (matrix-core MFMA/WMMA kernels and `-
 `colabfold-cuda-p4-speed`), started as soon as round one validates, with no pause. Round three = ef2,
 then the remaining deferred models. Anything shared from round one is described as the correctness
 release, with the speed pass following.
+## Porter round 1, P0-P2 (2026-12-17, linux-gfx942, MI300X, TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16 / AMD clang 24)
+
+Resumed the stopped job mi300b-20261216-220721 (uncommitted diff plus `hip/` and `af3/src/arch.cuh`, nothing committed): its
+diff was applied on a fresh clone, checked, and continued. FP8 (P3) and the matrix-core/profile pass (P4) are not started.
+
+### Branches and commits
+
+- colabfold-cpp `moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (one commit on `15a2135`): `rigid.cuh`'s
+  `#ifdef __CUDACC__` also takes `__HIPCC__`. No mask change was needed (see warps below), unlike the plan's mask macro.
+  Commit text scanned by hand for in-house words: clean. `dev/check_cpp.sh` was never run.
+- colabfold-cuda `moat-port` @ `7685bcd895b3ba0cb3fecdabb6f716b5ec06c607` = head_sha, on base `1ca029d`:
+  1. `4fcf0e1` `.gitmodules` only: cpp URL -> AMD-Ecosystem/colabfold-cpp (no `branch =` line: it would name the branch).
+  2. `6f863aa` cpp gitlink -> `2ef67e2`.
+  3. `ade30af` upstream bug fix, no prefix: `triangleOutK` A-fragment loop overran `xa[KS][4]` at C = 64 (below).
+  4. `7685bcd` `[ROCm]` the port: `build.sh` HIP branch, `hip/shim/*`, `hip/cuda_to_hip.h`, `af3/src/arch.cuh`
+     (`LF_CUDA_ARCH` = 700 on HIP in both passes), tc5/glu90 whole-file HIP fences with false-returning stubs,
+     profile.cuh HIP stub (`--profile` refused), relax `rsqrt` asm -> `__builtin_amdgcn_rsqf`, fp8kern float-constraint
+     helpers fenced, `fusedTransitionSplitK`'s `bar.sync id, 64` -> `__syncthreads()` on HIP (block-uniform loop),
+     README ROCm bullet in Install.
+- Recorded: `colabfold-cpp moat-port @ 2ef67e2 (gitlink of colabfold-cuda 7685bcd)`; `git -C cpp rev-parse HEAD` =
+  `git ls-tree HEAD cpp` = 2ef67e2, and `git ls-remote .../colabfold-cpp moat-port` = 2ef67e2 before the gitlink push.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+
+### Design as built (differences from plan.md)
+
+- Warps: no mask macro. `cuda_to_hip.h` declares `__shfl_sync`/`__shfl_xor_sync`/`__shfl_up_sync`/`__shfl_down_sync`
+  templates taking an `unsigned int` mask with default width 32, which overload resolution prefers over HIP's
+  64-bit-mask templates for every `~0u`/`0xffffffff` call; `__ballot_sync` returns the caller's 32-lane half
+  (`__ballot(p) >> (__lane_id() & ~31u)`), `__any_sync`/`__all_sync` use it. So the 260 mask literals and colabfold-cpp's
+  `rigid.cuh` masks compile unchanged. Width-32 shuffles are correct on wave64 and wave32.
+- `ccOf()` returns 70 on HIP; `ccMajor()` derives from it, so the three `ccMajor()` sites (af2.cu:1044, fast.cuh:497,
+  af3.cu:286) see 7. `fp8Tensor()` false, `bf16Kernels()` false, `hopperKernels()` false (ccOf != 90), `tc5a::ready()` /
+  `ptc::*Run` / `glu90::use` false.
+- cuBLAS TF32: `CUBLAS_TF32_TENSOR_OP_MATH` -> `HIPBLAS_DEFAULT_MATH` and `CUBLAS_COMPUTE_32F_FAST_TF32` -> `HIPBLAS_COMPUTE_32F`
+  (hipBLAS on rocBLAS returns status 7, not supported, for `hipblasSetMathMode(HIPBLAS_TF32_TENSOR_OP_MATH)`: first fast fold
+  died with `cuBLAS 7 at src/af2.cu:1062`). xf32 on gfx942 is a P4 performance question. `CUBLAS_PEDANTIC_MATH` -> default.
+- Compile fixes beyond the earlier job: template-safe `cudaFuncSetAttribute`/`cudaFuncGetAttributes`/
+  `cudaOccupancyMaxActiveBlocksPerMultiprocessor`/`cudaLaunchCooperativeKernel` (function templates, not macros, since
+  template-instance arguments carry commas), 3-argument `cudaGraphInstantiate` -> `hipGraphInstantiateWithFlags`,
+  `__half2_raw` as two `unsigned short`, `__nv_fp8x2_e4m3` -> `float2`, `__hmax2(__half2)`, `__ldg(bf16)`, `__nanosleep`,
+  `__trap`. Unused TMA/cluster mappings pruned; every remaining `#define` is used by the closure.
+- With the new offload driver, PTX left in an emitted device function surfaces only at the device link
+  (`ld.lld: error: ld-temp.o <inline asm>:1:2: invalid instruction  bar.sync s30, 64;`), not at `-fsyntax-only`.
+
+### Bug found: triangleOutK at 64 channels (upstream, shared code)
+
+`af3/src/fused256.cuh` `triangleOutK`: `for (ks0 = 0; ks0 < KS; ks0 += 8) for (d = 0; d < 8; ++d) ks = ks0 + d` writes
+`xa[4..7]` of `xa[KS][4]` and reads channels 64-127 when KS = 4 (C = 64: AF2's template pair stack, `triangleOutRun<64,4,float>`
+from evoformer.cuh's C == 64 fused triangle). On HIP every AF2 fast-path fold with a template stack went NaN (5caj-template
+pLDDT 69.90, all 2106 atoms NaN) or lost the template (1brs-multimer-template pLDDT 37 vs 94.66). Located by bisection
+(disabling template fast branches: no change; transition sets: no change; grid triangle attention at 64: no change; the C == 64
+fused triangle: fixed), then an in-process comparison: `triIn256K<64>` output matched the unfused path (max diff 0.0078 of 12.4,
+f16 rounding), the hipBLAS product was finite (max 17877), and `triangleOutRun` wrote 3,644,456 NaN into the pair. Fix: inner
+bound `d < 8 && ks0 + d < KS`; identical code at C >= 128 (KS a multiple of 8).
+
+## Lesson for cuda-to-rocm: an out-of-bounds index into an unrolled register array can be silent on nvcc and fatal on clang
+
+Belongs in `diagnosis.md` (compiles, runs, wrong numbers). A fully unrolled loop that indexes a local array past its end
+(`float xa[KS][4]` written for `ks` up to 7 when `KS` is 4) is undefined behavior. nvcc kept the stray values in dead
+registers and the CUDA results were right on every card; clang (HIP) let them reach the output, so one specialization of a
+shared kernel produced NaN on AMD while every other size passed. When exactly one template instance of a kernel misbehaves on
+HIP, check its unrolled loop bounds against its array extents for that instance before suspecting the wavefront or the
+library. Found in colabfold-cuda `triangleOutK` at 64 channels.
+
+### Build commands (this host)
+
+```
+# ROCm: TheRock rocm[libraries,devel] 10.1.0 (hipcc on PATH, no nvcc)
+bash build.sh af2 af3                              # gfx942 from offload-arch: 130 s
+bash build.sh af2 af3 --archs="gfx942 gfx1100"     # fat binary, both link: 197 s
+```
+gfx1100 compile and link were also checked unit by unit with `-O3 --offload-arch=gfx1100` (af2.cu, af2 fp8pair.cu,
+relax_lib.cu, af3.cu, af3 fp8pair.cu; link with standalone.o, `-lhipblas -lhipblaslt -ldl`): exit 0. No gfx1100 GPU here,
+so no wave32 run.
+
+CUDA no-regression compile: no nvcc on this host and the mi355 host is not reachable from a fleet job. Used NVIDIA's CUDA 13.5
+toolchain wheels (`nvidia-cuda-nvcc==13.*`, runtime, cublas, cupti, cccl) installed with `--target` into the job directory,
+`LIBRARY_PATH` pointing at unversioned symlinks for cublas/cublasLt/cudart, in a separate worktree of the pushed head:
+`bash build.sh af2 af3 --archs="75 80 89 90 100"` -> `built af2 / af3 for sm_75,sm_80,sm_89,sm_90,sm_100`, exit 0, 101 s.
+**Still owed:** sm_70 (CUDA 13 dropped Volta), i.e. the plan's `--archs="70 75 80 89 90 100"` with CUDA 12.8 on the mi355
+host. The Volta path is the one the HIP build shares, so this compile matters.
+
+### Weights and licences (ruling 2026-12-17)
+
+No AlphaFold 3 weights were on this host at the start (`~/.cache/localfold` did not exist; a filesystem search for
+alphafold3/af3 weight files found none), so nothing was deleted. No `--accept-model-terms`, no `fetch-weights alphafold3`,
+no cf-af3 run without an explicit non-af3 `--model`. Fetched: `model_1_ptm`, `model_2_ptm`, `model_3_ptm`,
+`model_1_multimer_v3`, `model_5_multimer_v3`, `boltz2`, `intellifold2`, `opendde` (all from huggingface.co/sokrypton/af3-any-model,
+whose card lists per-model licences: https://huggingface.co/sokrypton/af3-any-model).
+
+| model | verdict | evidence |
+|---|---|---|
+| AF2 (all five above) | use: CC BY 4.0 | https://github.com/google-deepmind/alphafold README "Model Parameters License": CC BY 4.0 |
+| boltz2 | use: MIT | https://github.com/jwohlwend/boltz README: "All the code and weights are provided under MIT license ... academic and commercial uses" |
+| intellifold2 | use: Apache-2.0 | https://huggingface.co/intelligenAI/intellifold card: licence apache-2.0, "code and model parameters ... free for both academic research and commercial use" (no separate v2 statement) |
+| opendde (v1) | use: Apache-2.0 | https://huggingface.co/aurekaresearch/OpenDDE card: Apache-2.0 for code and v1 weights |
+| af3 | skip: ruling | DeepMind AF3 terms |
+| protenix2 | skip: proprietary | https://github.com/bytedance/Protenix README: "The model weights of Protenix-v2 are proprietary ... not released under any open-source license" |
+| opendde_v2 | skip: conditional, for jeff | OpenDDE-v2 Community License (same card): commercial R&D allowed, but a hosted service needs a written agreement with Aureka and attribution/onward-transfer duties apply. Not plainly commercial-clear |
+| rosettafold3 | skip: unverified | af3-any-model card says BSD-3-Clause; the RF3 own licence file (RosettaCommons/foundry `LICENSE.md`) could not be read, and RosettaCommons download pages say commercial users need a paid licence |
+| helico | skip: unverified | https://github.com/Open-Athena/helico: code Apache-2.0, no licence stated for the weights |
+| openbind0, mol1 | skip: unverified | not on the af3-any-model card; no licence found |
+
+### Gate results at 7685bcd's tree (gfx942, default path = `--no-fp8` here, since fp8Tensor() is false)
+
+First fold, 6MRR, cf-af2: `--exact` RMSD 1.883 / pLDDT 85.35 / pTM 0.6084, `--no-fp8` and default 1.884 / 85.34 / 0.6084
+(A100 baseline 1.884 / 85.44 / 0.6084). cf-af3 boltz2 6MRR: all three paths 0.581 / 96.48 / 0.8113 (baseline 0.578 / 96.49 / 0.8093).
+
+`python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate`: 29 of 33 lines ok, exit 1 on 4 MOVED:
+- ok: 6mrr, 5caj-template 0.208/97.46/0.9274 (0.209/97.46/0.9273), 1brs-multimer-template 0.284/94.91 (0.323/94.66),
+  6mrr-x12-monomer, 5caj-msa, 5caj-msa-defaults, 5caj-template-model2, 5caj-two-slots, both refusals, served (all 17 folds
+  rms 0.0000 against their cold folds), multi (3 checks).
+- MOVED: 5caj-seq 21.826/31.97/0.2131 (22.636/32.14/0.2133); 1brs-multimer 17.285/38.41 (17.68/38.35); 5caj-seq-model3
+  22.999/31.31 (22.701/31.88); 1brs-multimer-template-model5 0.244/95.75/0.9106 (0.388/95.52/0.9095).
+- Each MOVED case agrees with this card's own fp32 `--exact` fold: 5caj-seq 21.882/31.95, 5caj-seq-model3 23.136/31.18,
+  1brs-multimer 17.175/38.36, model5 0.245/95.75/0.9106. Three are low-confidence (pLDDT 31-38) chaotic folds; model5 lands
+  closer to the crystal than the A100. Reading: arithmetic (f32 here where the A100 baseline ran TF32), not a fault. This is
+  plan open question 3 (per-card baselines, `gate.py --write` for AMD cards) and needs jeff.
+- First run (before the triangleOutK fix): 12 failed, every template case NaN or template lost.
+
+`python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate`: exit 0. boltz2-6mrr 0.581/96.48/0.8113,
+intellifold2-6mrr 1.612/85.19/0.7007 (1.581/85.41/0.7018), opendde-6mrr 0.820/89.57/0.8736 (0.823/89.58/0.8727),
+boltz2-5caj-template 0.267/97.76/0.9757 (identical to baseline), `--defaults rows` ok.
+- AF3 served arm through a model-filtered driver (the gate's own `served_arm` fetches every model's weights, af3 included,
+  and `served_seeds` runs cf-af3 with no `--model`, i.e. af3): boltz2 3 folds, intellifold2 2, opendde 2, all rms 0.0000.
+- Skipped AF3 gate cases (licence): af3-6mrr, af3-6mrr-gol-sep3, af3-dna-duplex, af3-dna-5cm, af3-kitchen-sink, af3-glycan,
+  af3-5caj-msa, af3-5caj-template, af3-1brs-template (ruling); protenix2-6mrr (proprietary); opendde_v2-6mrr (conditional
+  licence); rosettafold3-6mrr, helico-6mrr, helico-5caj-contacts, openbind0-6mrr, mol1-6mrr (unverified); `served seeds`
+  (defaults to af3). So the ligand, nucleic-acid, glycan and modified-residue paths have no AMD evidence yet: those cases
+  are all af3-model. 4 of 20 fold cases ran.
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm` and `af3 --model=boltz2`: PASS for `--exact`, `--no-fp8` and default.
+
+Not run, owed:
+- af2 oracle arm: needs `af2/data-*/oracle` from `af2/oracle.py`, which imports the reference `alphafold3.af2` from a checkout
+  of sokrypton/alphafold3 (af3-any-model code; the AF3 source licence is Apache-2.0, checked) under JAX, plus DeepMind's AF2
+  `params_model_*.npz` (CC BY 4.0). Not built this round (JAX environment and the reference's C++ build); the input side is
+  `cpp/featurise/af2-featurise`, the C++ form of `export_input.mjs`.
+- `--exact` against an NVIDIA `--exact` fold of the same inputs (needs an NVIDIA host).
+- omm relax (`--relax`, `test_gpu`, `test_relax`): compiled into cf-af2 (relax_lib.cu), not exercised.
+- `--gpus=2` (IPC path): not run; this job is pinned to one GPU.
+- Performance: the fast path is the Volta emulation (af2 6MRR default 567 ms vs `--exact` 148 ms; 5caj-msa 10.2 s). P4.
+
+### Questions for jeff (from this round)
+
+1. Per-card baselines (plan Q3): may AMD gate baselines be recorded, given the four MOVED cases agree with this card's fp32
+   `--exact` folds?
+2. opendde_v2 and rosettafold3: use them for validation or keep skipping (licence notes above)?
+3. AF3-model-only gate paths (ligands, DNA, glycans, modified residues, templates on af3) have no AMD coverage under the
+   weights ruling; is boltz2 (MIT) acceptable as the stand-in for those inputs (it would need new, non-upstream cases)?
