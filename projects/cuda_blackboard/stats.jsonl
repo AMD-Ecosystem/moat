@@ -93,3 +93,6 @@
 {"kind":"phase","ts":"2026-12-07T20:41:11Z","phase":"test","seconds":2.808,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-123445-val6-cuda-blackboard-gfx1100-prompt/cbb/test.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-123445-val6-cuda-blackboard-gfx1100-prompt/cbb/up_src /var/lib/jenkins/fleet/jobs/rx7900-20261207-123445-val6-cuda-blackboard-gfx1100-prompt/cbb/ws_up"}
 {"kind":"phase","ts":"2026-12-07T20:41:48Z","phase":"test","seconds":19.327,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261207-123445-val6-cuda-blackboard-gfx1100-prompt/cbb/extra.sh /var/lib/jenkins/fleet/jobs/rx7900-20261207-123445-val6-cuda-blackboard-gfx1100-prompt/cbb/ws_val"}
 {"kind":"session","ts":"2026-12-07T20:43:03Z","epoch":1796676183.377966,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-17T06:52:38Z","epoch":1797490358.048496,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-17T06:57:50Z","phase":"compile","seconds":167.317,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261217-005016-fix-cbb-39b/cbb/build_ros.sh"}
+{"kind":"phase","ts":"2026-12-17T06:58:45Z","phase":"compile","seconds":43.95,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi200-20261217-005016-fix-cbb-39b/cbb/build_ros.sh"}
