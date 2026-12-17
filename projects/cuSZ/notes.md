@@ -2267,3 +2267,48 @@ cmake --build cbuild-$t -v
 Result: configure and build rc=0 against both installs; CUDAToolkit_FOUND=TRUE, CUDAToolkit_VERSION=12.8.93 in both. Configure logs and the consumer's compile and link commands are identical after path normalization (links libcusz plus the psz_cu_*, eval_*, phf_cu, fzg_cu, lc_gen libs, nvml and cuda stubs, libcudart). Pre-existing and identical in both: the installed .so files carry no RUNPATH, so `ldd consumer` shows the transitive cuSZ libs as not found without LD_LIBRARY_PATH (upstream behavior, not this delta).
 
 Verdict: the CUDA path at 68910da9 compiles, links and installs exactly as upstream master; the generated CUDA CUSZConfig.cmake still finds CUDAToolkit and a find_package(CUSZ) consumer configures and links the same way. Nothing broke; nothing pushed to the fork.
+
+## Validation 2026-12-17 (linux-gfx1201 @ 68910da9 -- PASS with retries; this host's HIP runtime segfaults at init)
+
+Platform: AMD Radeon RX 9070 XT (gfx1201, wave32, Linux; amd-smi MARKET_NAME "AMD Radeon RX 9070 XT", 16 GB GDDR6, device 0x7550), ROCm 10.1.0 pip SDK (AMD clang 24.0.0git), amdgpu 6.12.12, kernel 6.11.0-21. HIP_VISIBLE_DEVICES=1 (dispatcher pin; both cards idle, `amd-smi process` empty), ulimit -c 0, one GPU process at a time. Waited for the porter round: head moved 9d56ad38 -> 68910da9 at 20:24Z and was review-passed at 20:29Z. Fork clone at moat-fix-91 = 68910da9, third_party/lc 1cac09c9. Previous validated_sha here: b61a885e (2026-11-23).
+
+Note for the fix review PR draft: the 2026-11-23 linux-gfx1201 entry and the draft's "Still owed" line name a Radeon AI PRO R9700. The card validated today is an RX 9070 XT (16 GB; the R9700 has 32 GB). Name the card per run.
+
+Build, fresh build directory (recipe of the 2026-11-23 entry, arch auto-detected):
+
+```bash
+export CUSZ_TEST_DATA=<job>/cusz-test-data   # HF mirror: CESM/CLDHGH.f4, HURR/Uf48.f4, NYX/velocity_x.f32; RTM/0480 absent
+cmake -S $SRC -B $SRC/build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_PREFIX_PATH=$(rocm-sdk path --root) -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON -DCUSZ_TEST_DATA=$CUSZ_TEST_DATA
+utils/timeit.sh cuSZ compile -- cmake --build $SRC/build-hip -j12   # 158/158, rc=0, 0 errors; warnings only (3318 -Wunused-value nodiscard hipError_t, 2 deprecated)
+```
+
+CMAKE_HIP_ARCHITECTURES auto-detected `gfx1201;gfx1201`; `llvm-objdump --offloading libpsz_cu_core.so` shows gfx1201 code objects only.
+
+Test result: plain `ctest --output-on-failure -j1` did NOT give a clean run on this host. Runs failed 15, 2, then (stress) 3/1/2/8 and, with a preload, 25/29/20 tests of 79. Every one of the 112 failures across those runs is a SIGSEGV, never a wrong-number or error-bound failure. The failed process (encode, or the decode/compare step of a CLI test) dies at about 0.12 s with an empty log. The cause is the host's HIP runtime, not cuSZ:
+
+- A trivial HIP program (hipMalloc, one 256-thread kernel, hipMemcpy) segfaults 23/60, 9/30 and 5/30 times. Instrumented, it always dies inside `hipInit` before returning, and a SIGSEGV handler installed by LD_PRELOAD never runs. The rate is the same on both cards (HIP_VISIBLE_DEVICES=0: 9/30, =1: 9/30), and ROCR_VISIBLE_DEVICES=0 or 1 does not change it (8/30, 9/30).
+- `rocminfo` (HSA only, no HIP) segfaults 8/30 times.
+- Under gdb the crash never reproduces (15 cusz runs, 25 rocminfo runs), so it is timing-dependent.
+- Context, not shown to be the cause: the container has only /dev/dri/renderD128, while KFD node 2 (c3:00.0) expects render minor 129. KFD lists 34 open processes from other containers, all with 0 MB VRAM on both GPUs.
+- b61a885e built the same way on this host shows the same SIGSEGVs (1, 0, 0, 0, then 7, 8, 6 failures per suite run). `python3 utils/codeobj_diff.py <b61a885e build> <68910da9 build>` gives verdict=identical (device ISA and exported symbols of every target). So the code is the program that ran clean here on 2026-11-23, and on Linux the delta changes no device code.
+
+To get a GPU result for every test anyway, each test was given up to 5 attempts, so a test passes as soon as one attempt gets past runtime init:
+
+```bash
+utils/timeit.sh cuSZ test -- ctest --test-dir $SRC/build-hip --output-on-failure -j1 --repeat until-pass:5   # 78/79: 67 pass, 11 skip; test 59 segfaulted 5 times
+ctest --test-dir $SRC/build-hip --output-on-failure -R 'cusz__cesm_cldhgh__lorenzo2d__abs_1e-4__lc$' --repeat until-pass:10   # passed on attempt 3
+```
+
+**68 PASS / 11 SKIP / 0 FAIL of 79**, with every test passing on some attempt. 30 attempts in the full run segfaulted at init, all of them SIGSEGV with nothing else. This is the expected count, and the same tests as b61a885e on this platform and as linux-gfx90a at 68910da9. The 11 skips are the rtm_0480 cases (dataset not public). The CESM CLDHGH matrix (including the 11 LC cases), the Hurricane and NYX round trips, and the non-GPU tests all pass.
+
+CLI sine 1M round trip (note: this host's numpy 1.26.4 makes the recorded one-liner float64, so add `.astype(np.float32)`): `cusz -z -t f32 -m abs -e 1e-3 -l 1000000` then `-x --compare` gives `[Lorenzo, HFR-PBKC] CR=27.05 PSNR=70.8 max_error=1.000047e-03`. That is bit-for-bit the 2026-11-23 report on gfx1201 and gfx90a; the encode needed a second attempt because of the init segfault.
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host). Already closed at 68910da9 by "CUDA compile check 2026-12-17 (nvcc 12.8)" above.
+
+Jargon: `python3 utils/jargon.py --port cuSZ` clean. Docs: unchanged this round (see the gfx90a entry). Integrity: `git -C projects/cuSZ/src status --porcelain` empty at 68910da9.
+
+Verdict: completed at 68910da9. The intermittent init SIGSEGV belongs to this host's ROCm/driver environment (it hits rocminfo and a 10-line HIP program), not to the port. Follow-ups for jeff, outside this port:
+- A plain single ctest run on this gfx1201 host will keep failing until the host or container is fixed. Next things to check: the missing renderD129 in the container's device list, and whether a fresh container or a host reboot clears the stale KFD processes.
+- The fix review PR draft should name the gfx1201 card as RX 9070 XT for this run.
+
+Gates at 68910da9: wave64 = linux-gfx90a, wave32 = this run. windows (windows-gfx1151) is still owed, last and only on jeff's go-ahead.
