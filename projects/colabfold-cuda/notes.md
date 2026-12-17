@@ -105,6 +105,15 @@ jeff: ef2, bioemu2, rfd4p, msap, mfold, plm, omm, grad (training). jeff asked th
 past round one: when round one is validated, start the next deferred model rather than parking the
 project. Suggested order: ef2, bioemu2, rfd4p, msap, mfold, plm, omm, grad.
 
+### colabfold-cpp ruling (jeff, 2026-12-16)
+
+colabfold-cpp changes live inside this project, not a separate MOAT project and not `depends_on`.
+The AMD-Ecosystem/colabfold-cpp fork carries a `moat-port` branch; colabfold-cuda's `moat-port` points its
+`cpp` submodule (URL and commit) at that branch. Both are reviewed and validated together as one port.
+Record the colabfold-cpp commit in these notes at every review and validation, since `head_sha` tracks
+only colabfold-cuda. Upstream delivery, when ruled: two coordinated PRs, colabfold-cpp first, and the
+colabfold-cuda PR's submodule pointer must then reference the upstream colabfold-cpp commit.
+
 ### Recommendation
 
 Fork (both colabfold-cuda and colabfold-cpp). Tier-1 licence, real CUDA, no AMD port, strong gates. Risks: size, inline PTX/TMA in af3/ef2/grad, FP8 format
