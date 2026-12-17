@@ -212,6 +212,24 @@
       "upstream_issue": null,
       "created_at": "2026-12-17T14:29:28Z",
       "decided": null
+    },
+    {
+      "id": "colabfold-cuda-speed-tuning",
+      "kind": "feature-port",
+      "component": null,
+      "summary": "Speed tuning of cf-af2 and cf-af3 on AMD beyond the first MFMA/WMMA matrix-core implementation: the hand e4m3 FP8 kernels (plan P3 step 2), --gpus=2 on gfx942 (64 KB LDS limit), per-kernel tuning (register pressure in flashGridHalf and gridInK, a kernel-native matrix-core attention, the small cf-af2 folds that still trail --exact), and keeping, version-gating or dropping the gfx120x rocBLAS twin handle once ROCm 10.2 is the floor. Reference points: H100 default path is 3x to 5x faster than gfx942 on the same cases.",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-17T20:51:43Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-17T20:51:44Z",
+        "note": "jeff 2026-12-17: initial MFMA/WMMA implementations on all gfx targets are enough for round one; defer remaining speed items for later tuning, probably GEAK or similar, once the scope of the tuning effort and how upstreamable it is are better understood."
+      }
     }
   ]
 }

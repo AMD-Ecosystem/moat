@@ -5696,3 +5696,15 @@ faster in a standalone chain but 12 to 25% slower on real kernels, because the p
 live (a kernel went from 124 to 254 VGPRs, 10 to 5 waves a SIMD) - measure such a choice on the kernels, not the microbenchmark.
 Here 24 gathers, 8 DPP moves and one WMMA replaced 32 shuffles, 64 conversions and 128 FMAs: 4 to 5x on the flash kernels, 1.5 to
 3x on a fold, with the remaining ceiling the register count.
+
+## Ruling 2026-12-17 (jeff): where the speed work of round one ends
+
+jeff: "I'm ok with initial MFMA/WMMA implementations for all gfx targets, so finish the gfx1201 WMMA round, and defer remaining speed
+items for later tuning. Probably GEAK or similar, once I better understand the scope of the tuning effort and how upstreamable it
+might be." No speed threshold was ever set; "default path faster than `--exact`" was the agent's informal yardstick, not a gate.
+So: round one's speed scope is a first matrix-core implementation with correct output on every gfx target (MFMA on gfx90a, gfx942,
+gfx950: done; WMMA on gfx11: done at db99408, in review; WMMA on gfx12: one more porter round on gfx1201). Deferred to a later
+tuning effort (deferral `colabfold-cuda-p4-speed`, already ruled `defer`): the hand e4m3 kernels (plan P3 step 2), `--gpus=2` on
+gfx942, per-kernel tuning (register pressure, kernel-native attention, the small cf-af2 folds), and whether to keep, version-gate or
+drop the gfx120x rocBLAS twin handle once ROCm 10.2 is the floor. After the gfx1201 round: review, revalidate all five platforms,
+CUDA no-regression compile, then round two (ef2).
