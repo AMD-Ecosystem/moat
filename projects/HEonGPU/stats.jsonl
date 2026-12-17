@@ -540,3 +540,8 @@
 {"kind":"phase","ts":"2026-12-17T07:16:31Z","phase":"test","seconds":1.702,"exit":0,"cmd":"timeout 900 /var/lib/jenkins/fleet/jobs/mi200-20261217-005012-fix-heongpu-41b/build/merge-static/bin/benchmark/bgv_benchmark"}
 {"kind":"phase","ts":"2026-12-17T07:16:33Z","phase":"test","seconds":1.429,"exit":0,"cmd":"timeout 900 /var/lib/jenkins/fleet/jobs/mi200-20261217-005012-fix-heongpu-41b/build/merge-static/bin/benchmark/ckks_benchmark"}
 {"kind":"phase","ts":"2026-12-17T07:16:40Z","phase":"test","seconds":6.949,"exit":0,"cmd":"timeout 900 /var/lib/jenkins/fleet/jobs/mi200-20261217-005012-fix-heongpu-41b/build/merge-static/bin/benchmark/tfhe_benchmark"}
+{"kind":"phase","ts":"2026-12-17T06:24:38Z","phase":"cuda-compile","seconds":9.704,"exit":0,"cmd":"agent_space/build.sh base"}
+{"kind":"phase","ts":"2026-12-17T06:26:11Z","phase":"cuda-compile","seconds":71.241,"exit":0,"cmd":"agent_space/build.sh base 80"}
+{"kind":"phase","ts":"2026-12-17T06:26:11Z","phase":"cuda-compile","seconds":71.335,"exit":0,"cmd":"agent_space/build.sh base 90"}
+{"kind":"phase","ts":"2026-12-17T07:18:54Z","phase":"cuda-compile","seconds":81.516,"exit":0,"cmd":"agent_space/build.sh port-7dce92a 80"}
+{"kind":"phase","ts":"2026-12-17T07:18:54Z","phase":"cuda-compile","seconds":81.517,"exit":0,"cmd":"agent_space/build.sh port-7dce92a 90"}

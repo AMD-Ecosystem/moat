@@ -8574,3 +8574,54 @@ Observations, speed only, not findings (upstream code, no correctness effect):
 - `switchkey.cu:237` `__launch_bounds__(256, OnePrime ? 1 : (Cached <= 5 ? 5 : 4))`: HIP maps the second argument to a waves-per-EU bound, which can only cap VGPRs (possible spills).
 - Host heuristics choose kernel paths from device properties (`multiplication.cu:930` `l2_cache_size()` split, `multiplication.cu:1004` fused middle kernel from `multiprocessor_count()`, `decryption.cu:889/1095` limb groups, `switchkey.cu:1624`). MI250X (110 CUs, 8 MiB L2) and gfx1100 can take different branches, so the gfx1100 run is new coverage of paths this host may not reach, not a repeat.
 - Windows (blocked/waived): new host-side `unsigned __int128` division (`util.cu:238`, `bfv/context.cu:634`) needs `__udivti3` from the clang builtins library under clang-cl, besides the `__umodti3` already needed by `util.cu:302`.
+
+## CUDA compile check 2026-12-17 (nvcc 12.8): HEonGPU moat-fix-41 7dce92a
+
+Dispatched by Jeff Daily, fleet job `mi355-20261217-002034-nvcc-heongpu-41` (no NVIDIA GPU: compile and link only). Waited for the fix round: `port/HEonGPU` read `review-passed`, `head_sha` = `reviewed_sha` = `7dce92ab6e6e06cb386743759b84dddd0d6e3baa` at 2026-12-17T07:27Z (`fix.branch` `moat-fix-41`, base `1b4e781`). Fork `moat-fix-41` tip is `7dce92a`, upstream main is `13a8a3ac27b4e5d0b9531800c05c174a9ed770b8` (second parent of merge `b5972ee`). **Verdict: the CUDA path at `7dce92a` compiles and links with nvcc 12.8 at sm_80 and sm_90, exactly like upstream `13a8a3a`: 0 failures, the same 9 upstream warnings, compile commands identical apart from the known `small_ntt.cu` move. Device code is identical function for function except 11 TFHE kernels, all explained by two old port changes (the `small_ntt` definitions moving into the header, and `>> 5` becoming `/ warpSize`); neither comes from this round's commits. One finding below is a speed cost on CUDA, not an error.**
+
+### Method
+
+- Trees: fresh `git archive` copies plus `git archive` of each submodule at its pin, from a clone of AMD-Ecosystem/HEonGPU with upstream fetched: `13a8a3a` and `7dce92a`. Submodule pins identical in both: GPU-FFT `7f05858`, GPU-NTT `04b1103`, RNGonGPU `e2f4a85`, RNGonGPU/thirdparty/GPU-NTT `95c739c`.
+- Tools: nvcc 12.8.93 (`/usr/local/cuda-12.8`), gcc 13.3.0, CMake 4.5.1 and ninja 1.13.0 in the job venv (`$FLEET_VENV/bin/python -m pip install 'cmake>=4.0' ninja`). `cuobjdump` needs `nvdisasm` for `-sass`, which this image lacks: `apt-get download cuda-nvdisasm-12-8` (12.8.90) unpacked with `dpkg-deb -x` into the job directory, `NVDISASM_PATH` pointed there.
+- Build, one tree per arch (`<a>` = 80, 90), the recorded recipe:
+
+```
+cmake -S . -B build-<a> -G Ninja -DUSE_HIP=OFF -DCMAKE_BUILD_TYPE=Release -DHEonGPU_BUILD_TESTS=ON -DHEonGPU_BUILD_EXAMPLES=ON -DHEonGPU_BUILD_BENCHMARKS=ON -DCMAKE_CUDA_ARCHITECTURES=<a> -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build-<a> -j 21 -- -k 0 -v
+```
+
+- One build with `-DCMAKE_CUDA_ARCHITECTURES="80;90"` was tried first and does not configure, in upstream `13a8a3a` itself: `benchmark/CMakeLists.txt:19` passes `CUDA_ARCHITECTURES ${CMAKE_CUDA_ARCHITECTURES}` unquoted, so a list splits into extra arguments ("set_target_properties called with incorrect number of arguments", 4 times). Upstream's defect, not the port's; the port's CUDA arm keeps that line as upstream wrote it (`benchmark/CMakeLists.txt:37`), while `test/` and `example/` quote it. Minimal fix for upstream: `CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}"`.
+- SASS: for every `.cu.o` under `src/` (82 objects at the head, 83 upstream), `cuobjdump -sass -arch sm_<a>`, split per function, addresses and encodings dropped, `_GLOBAL__N__<hash>`, `__nv_static_<hash>` and `_INTERNAL_<hash>` names normalized, then hashed per function and compared by mangled name. Resource use from `cuobjdump -res-usage`.
+
+### Results
+
+| tree | arch | configure rc | build rc | ninja steps | `FAILED:` | warnings |
+|---|---|---|---|---|---|---|
+| upstream `13a8a3a` | sm_80 | 0 | 0 | 451/451 | 0 | 9 |
+| upstream `13a8a3a` | sm_90 | 0 | 0 | 451/451 | 0 | 9 |
+| port `7dce92a` | sm_80 | 0 | 0 | 450/450 | 0 | 9 |
+| port `7dce92a` | sm_90 | 0 | 0 | 450/450 | 0 | 9 |
+
+Each build took 71-82 s. The 9 warnings are the same text in both trees, all `devicevector.cuh: warning: invalid use of incomplete type 'const class heongpu::HostVector<...>'` from upstream's `serialization_payload.cu` (three each for `ComplexOperations<double>`, `unsigned long`, `long`); the port's line numbers are +6 from its `shrink_to_fit` overload. Configure logs, with paths and timings normalized, differ only in upstream's "Manually-specified variables were not used: USE_HIP"; both fetched RMM `42d059f`.
+
+`build.ninja` (paths normalized), at both arches: the only differences are the upstream `small_ntt.cu.o` compile block and that object on the `heongpu_kernel` phony line and the `libheongpu.a` link line (token diff: nothing else), plus the `test_prep/directory_<hash>` name, which CMake derives from the build directory path. No flag, define, include path or link line differs, so the CUDA compile commands are upstream's. `7dce92a`'s `heongpu_set_gpu_properties(heongpu_host_bgv ...)` therefore produces exactly upstream's BGV properties, as its CUDA arm (`src/CMakeLists.txt:22-28`) says.
+
+### SASS comparison
+
+| arch | functions in common | identical | differ | only upstream | only port |
+|---|---|---|---|---|---|
+| sm_80 | 2486 | 2475 | 11 | `small_ntt.cu.o` (4 `SmallForward/InverseNTT` instantiations + `__cuda_sm70_warpsync`) | `__cuda_sm70_warpsync` in `bootstrapping.cu.o` and `keygeneration.cu.o` |
+| sm_90 | 2474 | 2463 | 11 | `small_ntt.cu.o` (4 instantiations) | none |
+
+All device code in every host source the port touches (`bfv/context.cu`, `bfv/evaluationkey.cu`, `ckks/evaluationkey.cu`, `ckks/operator.cu`, `util.cu`, `memorypool.cu`, `serialization_payload.cu`, the BGV sources) is identical; those objects hold no kernels except `util.cu`'s two, which are identical. The 11 differing kernels, the same at both arches:
+
+1. **9 kernels that call `SmallForwardNTT`/`SmallInverseNTT`** (`bootstrapping.cu`: `tfhe_bootstrapping_kernel`, `_unique_step1/2`, `_regular_step1/2`; `keygeneration.cu`: `tfhe_generate_bootkey_kernel`, `tfhe_convert_bootkey_ntt_domain_kernel`, `tfhe_convert_rlwekey_ntt_domain_kernel`; their sources are unchanged by the port). Cause: the port moves the two function templates from `small_ntt.cu` into `small_ntt.cuh` as `__device__ inline` (bodies identical to upstream's apart from `inline`, checked with `diff` at this head). Upstream compiles them in their own translation unit, so with `CUDA_SEPARABLE_COMPILATION` each caller holds a relocatable `CALL.ABS.NOINC` (1 to 8 per kernel, 26 in total; in the three kernels with several calls each is preceded by a `WARPSYNC`), resolved at device link, and nvlink does not inline without `-dlto`. In the port the bodies are inlined: no `CALL.ABS` remains in any of the 9, and the kernels grow (sm_80 `tfhe_bootstrapping_kernel` 1555 -> 2667 SASS lines, `tfhe_convert_rlwekey_ntt_domain_kernel` 75 -> 699). Same computation; the call boundary is gone. Object-level register counts (upstream's are before the device link adds the callee's needs, so not a like-for-like comparison) at sm_80/sm_90: `tfhe_bootstrapping_kernel` 96 -> 124 / 66 -> 94, `tfhe_generate_bootkey_kernel` 90 -> 94 / 96 -> 138, `tfhe_convert_bootkey_ntt_domain_kernel` 104 -> 72 / 106 -> 80, the four step kernels 40-50 -> 32-44; no spills (`LOCAL:0`, `STACK:0`) in either tree, shared memory unchanged. Whether the inlined TFHE path is faster or slower on NVIDIA is not measured (no GPU here).
+2. **`encrypt_lwe_kernel`, `decrypt_lwe_kernel`, `tfhe_generate_switchkey_kernel`**: the port's `idx >> 5` -> `idx / warpSize` (and `n_warps` the same in the first two) at `encryption.cu:23-24`, `decryption.cu:443-444`, `keygeneration.cu:637`. Values are identical on NVIDIA (`idx` is `threadIdx.x`, non-negative; `warpSize` is 32). The code is not: nvcc 12.8 emits `mov.u32 %r, WARP_SZ; div.s32` in PTX, and ptxas substitutes 32 but keeps a full signed 32-bit divide (`I2F.U32.RP 0x20`, `MUFU.RCP`, `IMAD.HI.U32` correction steps) instead of a shift. sm_80 `encrypt_lwe_kernel` 99 -> 123 SASS lines and 26 -> 28 registers, `decrypt_lwe_kernel` 91 -> 123, `tfhe_generate_switchkey_kernel` 187 -> 203 (upstream already divides by `warpSize` for its warp count there). The divides run once per thread at kernel entry, outside the loops: a small cost per launch, no change in results. If upstream objects, a minimal fix that keeps both builds right is a compile-time warp size on the CUDA side, e.g. `#ifdef __HIP_PLATFORM_AMD__` -> `warpSize`, else `32` (or `>> 5`) for these three sites; not made here (no fork pushes in this job).
+
+Host code is not covered by the SASS comparison. A per-function x86 comparison of the host objects was attempted and is not usable as evidence: every object differs in its `cudafe1` registration functions and anonymous-namespace symbols, which embed per-translation-unit names, so differences in untouched sources (`addition.cu.o`) cannot be told apart from real ones. The host-side port changes are the ones listed at `537cdca` (GMP `mpz_import`, NTL byte conversions, `HostVector`/`DeviceVector` members, `u_int32_t`), plus this round's move of the NTL helpers into upstream's new `rounded_rns()`; on LP64 Linux they are value-preserving for the reasons recorded there.
+
+### nvcc rejections
+
+None. Nothing to fix for nvcc at `7dce92a`.
+
+Nothing was pushed to the fork, nothing posted; no GPU was used. Scratch trees and logs are in the job directory (`scratch/`), not durable.
