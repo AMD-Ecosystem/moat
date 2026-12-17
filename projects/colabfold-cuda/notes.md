@@ -313,3 +313,9 @@ Option A: the eight deferred models (ef2, bioemu2, rfd4p, msap, mfold, plm, omm,
 in surface.json; the P4 speed pass (deferral `colabfold-cuda-p4-speed`) is OWED, so `pr_ready` waits for
 it. The first delivery is cf-af2 + cf-af3, correct and fast. surface.json is updated to match after the
 round-one porter job releases the lock.
+
+### OpenDDE-v2 and RoseTTAFold3 weights (jeff, 2026-12-17)
+
+Keep skipping both, erring toward caution: OpenDDE-v2's community licence carries service and
+onward-transfer conditions, and RoseTTAFold3's commercial terms are unverified. Revisit only if AMD legal
+clears them. cf-af3 is validated through boltz2, intellifold2 and opendde (v1).
