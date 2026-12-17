@@ -1187,3 +1187,163 @@ gate's tolerances. The templated fp32 deviation the gfx942 oracle found is prese
 5caj-template, 1brs-multimer-template and model5 equals gfx942's to the digit); the oracle arm itself was not run here (no JAX
 environment in this job). The verdict above stands on its own ground (the f16 reproducibility defect) and would be
 validation-failed on the oracle evidence too.
+## Validation 2026-12-17 (linux-gfx90a, MI250X, validator; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24)
+
+Validated colabfold-cuda `moat-port` @ `6368a691a3999be0cbb5c32e956c5c858653cbec` (head_sha) with the `cpp` submodule at colabfold-cpp
+`moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git ls-tree HEAD cpp` = `git -C cpp rev-parse HEAD` = 2ef67e2). Fresh clone
+at `projects/colabfold-cuda/src`, one pinned gfx90a GPU (`HIP_VISIBLE_DEVICES` set by the dispatcher, idle before use: no process held
+`/dev/kfd`), every GPU run under `ulimit -c 0`. The card reports `gfx90a:sramecc+:xnack-`, marketing name "AMD Instinct MI250X / MI250",
+so `gate_baseline.gpu()` names it `mi250x-mi250`; no per-card baseline file exists for it, and both gates held this card to the A100
+file ("(no gate baseline for this GPU (mi250x-mi250): held to the A100's - --write records its own)"). No FP8 on this card:
+`fp8Tensor()` is false on gfx90a, so the default path must equal `--no-fp8` (asserted below, byte for byte).
+
+### Build
+
+```
+bash build.sh af2 af3      # hipcc on PATH, no nvcc: "compiling ./cf-af2 ./cf-af3 for gfx90a" -> "built ./cf-af2 ./cf-af3", exit 0, 176 s
+```
+Log: 0 errors, 364 `-Wunused-value` warnings (the nodiscard `hipError_t` noise the review recorded). Wrapped in `utils/timeit.sh
+colabfold-cuda compile`; `stats.jsonl` also carries one `exit 127` compile entry and one `exit 2` test entry from this session, where
+`timeit.sh` ran a relative path from the MOAT root (lesson below); they are not builds or runs.
+
+### Weights
+
+`./cpp/featurise/fetch-weights model_1_ptm model_2_ptm model_3_ptm model_1_multimer_v3 model_5_multimer_v3 boltz2 intellifold2 opendde ccd`
+(43 s). `~/.cache/localfold` did not exist before; afterwards it holds exactly those eight `af3am-*` directories and `ccd/`. No
+`--accept-model-terms`, no `fetch-weights af3`, every `cf-af3` call carried an explicit non-af3 `--model=`. The models the ruling skips
+(af3, protenix2, opendde_v2, rosettafold3, helico, openbind0, mol1) were neither fetched nor run.
+
+### First folds (6MRR from its sequence)
+
+| binary | `--exact` | `--no-fp8` | default |
+|---|---|---|---|
+| cf-af2 model_1_ptm | 85.35 / 0.6084 (1106 ms) | 85.34 / 0.6082 | 85.34 / 0.6082; `cmp` default vs `--no-fp8` PDB: identical |
+| cf-af3 boltz2 | 96.48 / 0.8113 (2919 ms) | 96.48 / 0.8112 | 96.48 / 0.8112; identical |
+
+### af2 gate
+
+```
+python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<job>/af2-gate
+```
+Exit 1: 29 of 33 lines ok, 4 MOVED against the A100 file (12 folds, 2 refusals ok, served 17 folds on 5 servers all rms 0.0000
+against their cold folds, multi 3 checks ok). The four MOVED cases are the same four that moved on gfx942 and got the mi300x baseline
+(`5caj-seq`, `1brs-multimer`, `5caj-seq-model3`, `1brs-multimer-template-model5`). The `--no-fp8` and `--exact` arms ran the gate's own
+`fold_cases()`/`run_fold()` with the flag appended (a driver importing `af2/gate.py`, same verdict rule). RMSD / pLDDT / pTM:
+
+| case | default | `--no-fp8` | `--exact` | A100 | mi300x file |
+|---|---|---|---|---|---|
+| 6mrr | 1.885 / 85.34 / 0.6082 | same | 1.883 / 85.35 / 0.6084 | 1.884 / 85.44 / 0.6084 | A100 |
+| 5caj-seq | 21.849 / 31.99 / 0.2131 MOVED | same | 21.882 / 31.95 / 0.2132 | 22.636 / 32.14 / 0.2133 | 21.826 / 31.97 / 0.2131 |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | same | 0.208 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 | A100 |
+| 1brs-multimer | 17.226 / 38.35 / 0.1800 MOVED | same | 17.192 / 38.34 / 0.1809 | 17.68 / 38.35 / 0.1795 | 17.285 / 38.41 / 0.1798 |
+| 1brs-multimer-template | 0.286 / 94.92 / 0.8925 | same | 0.286 / 94.92 / 0.8924 | 0.323 / 94.66 / 0.8912 | A100 |
+| 6mrr-x12-monomer | 0.908 / 81.37 / 0.2357 | same | 0.902 / 81.34 / 0.2346 | 0.951 / 81.28 / 0.2365 | A100 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | same | 1.809 / 96.01 / 0.9136 | 1.813 / 96.02 / 0.9135 | A100 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | same | same | 1.795 / 96.08 / 0.9145 | A100 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | same | 0.227 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 | A100 |
+| 5caj-seq-model3 | 23.022 / 31.28 / 0.2150 MOVED | same | 23.136 / 31.18 / 0.2149 | 22.701 / 31.88 / 0.2177 | 22.999 / 31.31 / 0.2150 |
+| 1brs-multimer-template-model5 | 0.245 / 95.74 / 0.9106 MOVED | same | 0.245 / 95.75 / 0.9106 | 0.388 / 95.52 / 0.9095 | 0.244 / 95.75 / 0.9106 |
+| 5caj-two-slots | 0.206 / 97.47 / 0.9275 | same | 0.207 / 97.47 / 0.9275 | 0.208 / 97.47 / 0.9274 | A100 |
+
+- Default = `--no-fp8`: identical numbers on all 12 cases and `cmp` of the 12 PDB files: 12 identical, 0 differ.
+- Each MOVED case's default fold agrees with this card's float32 `--exact` fold within the gate's rule (RMSD within max(0.05 A, 1%),
+  pLDDT 0.5, pTM 0.01): RMSD deltas 0.033 / 0.034 / 0.114 / 0.000 A, pLDDT 0.04 / 0.01 / 0.10 / 0.01, pTM 0.0001 / 0.0009 / 0.0001 /
+  0.0000. This card's `--exact` numbers equal gfx942's `--exact` numbers to the printed digits except 1brs-multimer (17.192 / 38.34 /
+  0.1809 here, 17.175 / 38.36 / 0.1812 there), and every default number here is inside the gate's tolerances of the mi300x file.
+- Times (default / `--exact`): 6mrr 897 / 195 ms, 5caj-msa 35.9 / 12.0 s, 6mrr-x12-monomer 186 / 41 s (gfx942 default: 572 ms /
+  9.56 s / 50.2 s). The fast path is the Volta emulation and is slower than f32 on this card too; P4.
+
+### Per-card baseline for this card: what a porter would commit
+
+Under the approved rule (four cases miss the A100 while agreeing with this card's `--exact`), the file is the A100 file with those
+four re-recorded. Generated here and checked, not committed (a validator pushes no fork commit; the tree was left clean):
+
+```
+cp af2/gate-baseline.json af2/gate-baseline.mi250x-mi250.json
+python3 af2/gate.py --write --only=5caj-seq,1brs-multimer,5caj-seq-model3,1brs-multimer-template-model5 --tmp=<job>/af2-write
+```
+Recorded (a second run of the four, identical to the gate run above): 5caj-seq 21.849 / 31.99 / 0.2131, 1brs-multimer 17.226 / 38.35
+/ 0.1800, 5caj-seq-model3 23.022 / 31.28 / 0.2150, 1brs-multimer-template-model5 0.245 / 95.74 / 0.9106; `diff` against the A100 file
+touches exactly those four entries. The porter's commit is that file (`[ROCm]` prefix, as `ece5cbc` did for mi300x); no code change
+is needed, `gate_baseline.gpu()` already yields `mi250x-mi250` from rocminfo's marketing name (a porter may prefer a shorter slug,
+which would be a change to `gate_baseline.py`, the file shared byte for byte with colabfold-metal). The review's finding 1 applies to
+this file as to the mi300x one: it is provisional until the V100 `--exact` or oracle numbers for the four cases agree with the AMD
+`--exact` numbers.
+
+### af3 gate
+
+```
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,defaults --tmp=<job>/af3-gate
+```
+Exit 0: 4 folds ok against the A100 file, `--defaults rows` ok. Served arm through the model-filtered driver (the gate's own
+`served_arm` would fetch every model, af3 included; the driver runs `served()` for boltz2, intellifold2 and opendde only): 7 served
+folds on 3 servers, all rms 0.0000 against their cold folds, ok. `--no-fp8` and `--exact` arms through the gate's `cases()`/`run()` with
+the flag appended:
+
+| case | default | `--no-fp8` | `--exact` | A100 |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.48 / 0.8112 | same | 0.581 / 96.48 / 0.8113 | 0.578 / 96.49 / 0.8093 |
+| intellifold2-6mrr | 1.610 / 85.20 / 0.7008 | same | 1.615 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 |
+| opendde-6mrr | 0.820 / 89.57 / 0.8737 | same | 0.820 / 89.57 / 0.8736 | 0.823 / 89.58 / 0.8727 |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 | same | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 |
+
+Default = `--no-fp8`: `cmp` of the 4 PDB files: 4 identical. Every arm passes against the A100 file; no af3 per-card baseline is needed.
+Skipped af3 gate cases, by the weights ruling: the nine af3-model cases, protenix2, opendde_v2, rosettafold3, helico (2), openbind0,
+mol1, and `served seeds` (defaults to af3).
+
+### Boltz-2 stand-in for the nine af3-model inputs (ruling above)
+
+The gate's af3 cases run with `--model=boltz2`, scored by the gate's `run()` with its bond checks; gfx942 default numbers beside them
+(this card is held to the NVIDIA boltz2 numbers still owed from the V100 / RTX PRO 4000 jobs). RMSD / pLDDT / pTM, then ligand and
+nucleic bond rms (A) where scored:
+
+| input | default | `--no-fp8` | `--exact` | gfx942 default |
+|---|---|---|---|---|
+| 6mrr | 0.581 / 96.48 / 0.8112 | same | 0.581 / 96.48 / 0.8113 | 0.581 / 96.48 / 0.8113 |
+| 6mrr-gol-sep3 | 1.629 / 89.06 / 0.9253, ligand 0.079 | same | 1.631 / 89.05 / 0.9253, ligand 0.072 | 1.628 / 89.05 / 0.9254, ligand 0.074 |
+| dna-duplex | - / 95.25 / 0.5744, nucleic 0.064 | same | - / 95.26 / 0.5744, nucleic 0.064 | - / 95.25 / 0.5744, nucleic 0.064 |
+| dna-5cm | - / 91.12 / 0.7978, ligand 0.039, nucleic 0.035 | same | same bonds, - / 91.12 / 0.7978 | - / 91.12 / 0.7977, ligand 0.039, nucleic 0.035 |
+| kitchen-sink | - / 65.11 / 0.9437, ligand 0.470, nucleic 0.036 | same | - / 66.27 / 0.9525, ligand 0.517, nucleic 0.036 | - / 64.60 / 0.9386, ligand 0.515, nucleic 0.035 |
+| glycan | - / 94.15 / 0.8816, ligand 0.029 | same | - / 94.23 / 0.8861, ligand 0.027 | - / 94.15 / 0.8813, ligand 0.029 |
+| 5caj-msa | 1.621 / 95.12 / 0.9552 | same | 1.625 / 95.13 / 0.9552 | 1.619 / 95.13 / 0.9557 |
+| 5caj-template | 0.267 / 97.76 / 0.9757 | same | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 |
+| 1brs-template | 0.558 / 96.11 / 0.9690 | same | 0.567 / 96.14 / 0.9689 | 0.561 / 96.12 / 0.9690 |
+
+All nine fold on all three paths with finite scores and bond geometry in the gate's usual range; the `--exact` numbers equal gfx942's
+`--exact` numbers to the digit on every input. Default = `--no-fp8`: `cmp` of the 11 PDB files (the kitchen sink writes two per-seed
+files too): 11 identical. The kitchen sink is again the chaotic one (f16 65.11 against f32 66.27; gfx942 f16 64.60).
+
+### Trunk early exit
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm` and `af3 --model=boltz2`: PASS on `--exact`, `--no-fp8` and default (6 PASS).
+
+### Gates that are not GPU runs
+
+- CUDA no-regression compile: recorded at this head_sha in the porter's round (CUDA 13.5 wheels, sm_75/80/89/90/100, exit 0), so not
+  repeated; this host has no nvcc. sm_70 with CUDA 12.x stays owed as recorded.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after `git -C projects/colabfold-cuda/src fetch origin main:main`, which the
+  tool needs as a local base ref).
+- Documentation: README.md's Install section carries the ROCm build bullet with the command used here.
+- Integrity: `git status --porcelain` clean in the clone and in `cpp/` at completion (the generated baseline file was moved out of the
+  tree); no process of this job held the GPU afterwards.
+
+### Not run here (unchanged from the gfx942 round)
+
+omm relax programs, `--gpus=2` (one pinned GPU), the af2 oracle arm, the NVIDIA `--exact` comparison and the NVIDIA boltz2 stand-in
+numbers; the eight deferred models and P4 by ruling.
+
+### Verdict
+
+linux-gfx90a completed at `6368a691a3999be0cbb5c32e956c5c858653cbec` (colabfold-cpp `2ef67e2`): every cleared gate case passes against
+its baseline except the four af2 cases that need this card's own baseline under the approved rule (default agrees with this card's
+`--exact`, and with the mi300x numbers); default equals `--no-fp8` byte for byte on all 27 compared folds, as it must with no FP8 on
+gfx90a. The wave64 gate is satisfied by this platform.
+
+## Lesson for moat-porting: `timeit.sh` runs its command from the MOAT root, and `$!` after `setsid ... &` is not the job's group
+
+Belongs in "Traps in MOAT's own tools" and the "Fleet hosts" setsid item. `utils/timeit.sh` does `cd` to the repository root before
+running the wrapped command, so `timeit.sh <name> test -- python3 af2/gate.py` from a project clone fails with exit 127 or 2 and still
+records a phase entry in `stats.jsonl`; name every script and path absolutely (or `$PWD`-relative before the wrapper). And when a
+driver is started with `setsid nohup ./driver.sh &` from a non-interactive shell, `$!` is the `setsid` wrapper's pid, which forks the
+real leader; `kill -- -$!` then kills nothing and a relaunch runs two drivers on one GPU. Read the group from `ps -o pid,pgid` on the
+driver's own command line before killing, or start it as `setsid -w`/`setsid --fork` deliberately and record the child's pgid.
