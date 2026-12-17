@@ -538,3 +538,4 @@
 {"kind":"phase","ts":"2026-12-17T20:31:01Z","phase":"test","seconds":67.624,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/rx7900-20261217-130452-colabfold-porter-wmma/moat/projects/colabfold-cuda/src/af2/gate.py --write --only=6mrr-x12-monomer --tmp=/var/lib/jenkins/fleet/jobs/rx7900-20261217-130452-colabfold-porter-wmma/cf/gates/af2-write"}
 {"kind":"phase","ts":"2026-12-17T20:32:55Z","phase":"test","seconds":113.979,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/rx7900-20261217-130452-colabfold-porter-wmma/moat/projects/colabfold-cuda/src/af2/gate.py --only=folds --tmp=/var/lib/jenkins/fleet/jobs/rx7900-20261217-130452-colabfold-porter-wmma/cf/gates/af2-gate2"}
 {"kind":"session","ts":"2026-12-17T20:33:30Z","epoch":1797539610.414651,"event":"start","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-17T20:34:51Z","epoch":1797539691.895189,"event":"end","platform":"linux-gfx1100"}
