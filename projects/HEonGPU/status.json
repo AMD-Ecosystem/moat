@@ -7,8 +7,8 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-17T06:52:56Z",
-  "head_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
+  "updated_at": "2026-12-17T07:18:22Z",
+  "head_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
   "depends_on": [],
   "waivers": {
     "windows": {
@@ -20,7 +20,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 866783897,
-  "stage": "porting",
+  "stage": "ported",
   "platforms": {
     "windows-gfx1151": {
       "blocked": true,
@@ -91,7 +91,7 @@
       "validated_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
       "started_at": "2026-06-05T05:28:40Z",
       "completed_at": "2026-11-17T10:17:03Z",
-      "updated_at": "2026-12-17T06:52:56Z",
+      "updated_at": "2026-12-17T07:18:22Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -151,15 +151,11 @@
   },
   "review_pr": "https://github.com/AMD-Ecosystem/HEonGPU/pull/1",
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-11-17T20:45:46Z",
-    "at": "2026-11-17T20:47:32Z"
-  },
-  "porting": {
     "arch": "linux-gfx90a",
     "since": "2026-12-17T06:52:56Z",
-    "holder": "41ec2440432a"
+    "at": "2026-12-17T07:18:22Z"
   },
+  "porting": null,
   "pr_approval": {
     "approved_by": "jeffdaily",
     "at": "2026-11-17T17:48:09Z",
@@ -172,7 +168,12 @@
   "pr_opened_at": "2026-11-17T18:45:29Z",
   "pr_state": "open",
   "published_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
-  "fix": null,
+  "fix": {
+    "branch": "moat-fix-41",
+    "base_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
+    "review_pr": null,
+    "opened_at": "2026-12-17T06:53:01Z"
+  },
   "fix_abandoned": [
     {
       "branch": "moat-fix-41",

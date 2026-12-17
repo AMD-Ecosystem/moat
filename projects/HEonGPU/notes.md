@@ -8475,3 +8475,78 @@ The round's claim holds. Closing `heongpu-tfhe-torus32-saturates` as `done` is s
 ## ROCmDS-cmake report filed 2026-11-17
 
 jeffdaily filed https://github.com/AMD-Ecosystem/ROCmDS-cmake/issues/2 ("release/26.10: default rapids-cmake-rocm-org points at repositories that are not public, so a documented hipMM build fails"). It replaces the draft above ("Draft upstream tool bug for Jeff"), whose diagnosis was too narrow: the defect is the default of `rapids-cmake-rocm-org` (`AMD-Ecosystem` since ROCmDS-cmake `3c3836ecc`), which `versions.json` uses for libhipcxx, hipCollections, hipcomp-core, hipBench, rocThrust and jitify, all public only under `ROCm`. Reproduced standalone on an MI300X host (ROCm 10.1.0, CMake 3.31.6) with hipMM's documented `./build.sh librmm`: configure fails cloning `AMD-Ecosystem/libhipcxx`; with only `RAPIDS_CMAKE_ROCM_ORG=ROCm` it configures and builds `librmm.so` against `ROCm/libhipcxx` `90b6a2b`. Evidence is in the claude-shared plan `rocmds-cmake-rocm-org-default-repro-mi300.md`. libhipcxx's canonical repository is `ROCm/libhipcxx`; it is not part of rocm-libraries (whose `hipccl` packages rocPRIM, hipCUB and rocThrust). Setting that variable to `ROCm` in the port's HIP branch might replace the pinned `FetchContent_Declare(libhipcxx ...)`; untested, and it would need a fix round on the open upstream PR.
+
+## Porter round 2026-12-17 (linux-gfx90a) -- merge of upstream main `13a8a3a` on `moat-fix-41`, `7dce92a`
+
+Dispatched by Jeff Daily: PR enCRYPTON-labs/HEonGPU#41 (head `1b4e781`) no longer merged into upstream main `13a8a3a` (38 upstream commits since our base `62fa9b9`: the BGV scheme, fused NTT kernels, batched/fused CKKS bootstrapping, Shoup constants, version 2.4.0). Fleet job `mi200-20261217-005012-fix-heongpu-41b`. The project folder was trunk-resident, so `moatlib.ensure_port_branch('HEonGPU')` cut `port/HEonGPU` from `origin/main` `6c80c3ab` before the lock (the cuBQL trap in moat-porting); `set-state HEonGPU linux-gfx90a porting` took the lock, `fix-branch HEonGPU` opened round `moat-fix-41` (base `1b4e781`). `pr-state` read `open` before the push.
+
+Host: MI250X GCD (gfx90a, `sramecc+:xnack-`, wave64), `HIP_VISIBLE_DEVICES=3` (the dispatcher set no pin; all four GPUs were idle, the parallel cuda_blackboard job unpinned), ROCm pip SDK `_rocm_sdk_devel` (`hipconfig --version` 7.16.26385), CMake 4.1.3 from `$FLEET_VENV/bin/python -m pip` (image has 3.31.6, upstream needs >= 4.0), GMP 6.3.0 / NTL 11.5.1 from the image. Builds at `-j64` (128 physical cores).
+
+Commits on `moat-fix-41` (`1b4e781..7dce92a`, pushed as a new branch; `moat-port` untouched at `1b4e781`):
+
+- `b5972ee` Merge remote-tracking branch 'upstream/main' (parents `1b4e781`, `13a8a3a`)
+- `7c372ca` [ROCm] Map the L2 cache size attribute to HIP
+- `7dce92a` [ROCm] Build the BGV library sources with HIP
+
+### Merge (`b5972ee`)
+
+`git merge upstream/main` reported exactly the two expected conflicts; 16 other port-edited files auto-merged. Submodule pins unchanged (GPU-FFT `7f05858`, GPU-NTT `04b1103`, RNGonGPU `e2f4a85`), patches apply unchanged.
+
+- `CMakeLists.txt`: upstream's 2.4.0 in both `project()` calls (HIP and CUDA arms).
+- `src/lib/host/ckks/operator.cu`: upstream factored the rounding of a scaled constant into residues into the new `HEOperator<Scheme::CKKS>::rounded_rns()` (two callers plus the fused double-angle step). The callers take upstream's text; the port's LLP64-safe `zz_from_u64()`/`u64_from_zz()` (commit `26d636f`, NTL `long` is 32 bits on Windows) move into `rounded_rns()` in place of its `static_cast<long>`/`NTL::to_long`. After the merge no `to_long`/`static_cast<long>` remains in `src`.
+- Port lines in auto-merged files: for every file in `git diff --name-only 62fa9b9 1b4e781`, the sorted `+/-` lines of `git diff 13a8a3a <merged tree>` equal those of `git diff 62fa9b9 1b4e781` except the two conflict files (differences only the version string and the `rounded_rns` move). `git merge-base --is-ancestor 13a8a3a 7dce92a` and `--is-ancestor 1b4e781 7dce92a` both true.
+
+### Audit of upstream's delta (`git diff 62fa9b9 13a8a3a -- src test example benchmark`, added lines)
+
+- Shuffles, ballots, `__activemask`, lane masks, `0xffffffff`, `warpSize`, `& 31`/`>> 5`/`% 32` lane math, inline PTX, `__CUDA_ARCH__`/`CUDART_VERSION` gates, `cudaFuncSetAttribute`/large dynamic shared memory: none. (`slot_count_ >> 5` at the `encode_kernel_compose` launches is a grid size for 32 slots per block of 64 threads, not lane math.)
+- Device intrinsics: `__umul64hi` (Shoup products, `kernel/ntt.cuh` `shoup_mult`, `switchkey.cu`), `__brev`, `__ldg`: native in HIP with the CUDA semantics.
+- Device 128-bit division: `switchkey.cu:827` `divide_round_lastq_constants` computes `(unsigned __int128(w) << 64) / q` in device code. clang expands it for AMDGPU (compiled; exercised by the CKKS/BFV rescale tests, all pass).
+- Fused NTT kernels use GPU-NTT's device API (`gpuntt/ntt_merge`): stage shared memory is 512 or 1024 entries of `Data64` (4-8 KiB, below the 64 KiB LDS), blocks of 256 threads; its `__syncwarp()` calls separate butterfly steps within 32-thread groups, which sit inside one wavefront at both widths (same finding as the 2026-11-04 round).
+- Host heuristics: `decompose_group()` targets `multiprocessor_count() * 32` blocks (occupancy heuristic, speed only); `l2_cache_size()` picks the transform order of the BFV plaintext multiplication (speed only).
+- New CUDA runtime names checked against `thirdparty/hip_compat/` (every `cuda*`/`cu*` identifier on added lines): only `cudaDevAttrL2CacheSize` missing -> `7c372ca`.
+- LLP64 (`long`, `*_ui` GMP calls with moduli, NTL long conversions) in the new BGV code: none besides the `rounded_rns` site resolved in the merge.
+- CMake: upstream's new object library `heongpu_host_bgv` was written with CUDA target properties, as BFV/CKKS/TFHE were before the port moved them into `heongpu_set_gpu_properties()`. The merge applied cleanly and the HIP build then compiled none of the 14 BGV `.cu` files (no CUDA language enabled), so every BGV user failed to link with undefined `Scheme::BGV` (`(heongpu::Scheme)3`) symbols: first build of the merge, 29 `FAILED:` link steps (the BGV tests, the shared typed tests such as `serialization_format_testcases`, `inputs_testcases`, `mpc_relinkey_testcases`, the six BGV examples, two BGV MPC examples and `bgv_benchmark`), 0 compile errors. `7dce92a` calls `heongpu_set_gpu_properties(heongpu_host_bgv ...)`; its CUDA arm sets the same five properties the removed block set, so the CUDA build is unchanged. Other CUDA property blocks in the tree (`benchmark/`, `example/*/`, `test/`) are the port's existing `else()` arms.
+
+### Build and tests at `7dce92a` (fresh build trees)
+
+```bash
+J=<job dir>; R=/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel; export PATH=$FLEET_VENV/bin:$PATH HIP_VISIBLE_DEVICES=3
+common="-G Ninja -DCMAKE_PREFIX_PATH=$R -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a -DGPU_TARGETS=gfx90a -DAMDGPU_TARGETS=gfx90a -DCMAKE_BUILD_TYPE=Release -DHEonGPU_BUILD_TESTS=ON"
+cmake -S projects/HEonGPU/src -B $J/build/merge-static $common -DHEonGPU_BUILD_EXAMPLES=ON -DHEonGPU_BUILD_BENCHMARKS=ON
+cmake --build $J/build/merge-static -j64 -- -k 0
+cmake -S projects/HEonGPU/src -B $J/build/shared $common -DHEonGPU_BUILD_SHARED=ON
+cmake --build $J/build/shared -j64 -- -k 0
+ulimit -c 0
+ctest --test-dir $J/build/merge-static --output-on-failure -j1
+ctest --test-dir $J/build/shared --output-on-failure -j1
+```
+
+Wrapped in `utils/timeit.sh HEonGPU compile|test`. Both builds rc 0, 0 `error:` lines; 60 test, 36 example, 4 benchmark executables (published head: 49 / 28 / 3).
+
+| Run (MI250X, gfx90a) | Result | Time |
+|---|---|---|
+| static | **416/416 passed** | 516.81 s |
+| shared (`HEonGPU_BUILD_SHARED=ON`) | **411/411 passed** | 514.80 s |
+
+Published head `1b4e781` on this platform (validation 2026-11-17 at `537cdca`, carried to `1b4e781` as no change): static 317/317, shared 312/312. +99 tests in both: upstream's 11 new BGV test executables (`bgv_context`, `_encoding`, `_encryption`, `_addition`, `_mod_switch`, `_multiplication`, `_rotation`, `_parameters`, `_session`, `_logic`, `_mpc`) and new cases in existing files (`test_ckks_relinearization`, `test_context_identity`, `test_galoiskey_range`, `test_mpc_relinkey`, `test_inputs`, `test_errors`, `test_storage`, `test_to_string`, the serialization tests; BGV cases among them). No test was removed. No failure, no timeout.
+
+Examples and benchmarks (static build, each run alone under `ulimit -c 0`, `timeout 900`): all 36 examples and 4 benchmarks rc 0. Values checked:
+
+- `20_basic_bgv`: square `1,144,529,961,64,...` / `49,2916,36,10000,64,...`; result2 `6,864,3174,5766,384,...` / `294,17496,216,60000,384,...` (same numbers as the BFV example).
+- `21_bgv_key_switching`: after squaring, the row rotations and the column swap give the expected permutations of `1,144,529,961,64,...` / `49,2916,36,10000,64,...`; noise budget 46 -> 45 bits.
+- `22_bgv_mod_switching`: `x^4 + x` = `0, 2, 18, 84, ...`, "Correct: yes".
+- `23_basic_bgv_logic`: AND, OR, XOR, NAND, NOR, XNOR, NOT and the two compound gates match the truth tables of `a = 0,1,0,1`, `b = 0,0,1,1`.
+- `24_bgv_serialization`: saved and loaded ciphertext descriptions identical, decrypts to `144, 529, 64, ...`.
+- `25_bgv_session`: "Correct: yes", `Slot 0: 47, expected 47`, final noise budget 10 bits.
+- `mpc/5_multiparty_computation_bgv`: `230,20300,65,...,65,5` (alice*bob+charlie rotated by one slot), as BFV's.
+- `mpc/6_mpc_collective_bootstrapping_bgv`: level 0 -> 3 after the collective bootstrapping, then `6,60,600,24,...` (sum of the three inputs).
+- `bgv_benchmark`: encode 3.79 ms, encryption 3.49 ms, multiplication 0.80 ms, relinearization 0.14 ms, rotate row 0.13 ms, mod switch 0.065 ms.
+- Published-head comparison set, all as recorded at `537cdca` on this platform: `1_basic_bfv` products identical; `15_basic_tfhe` NAND/AND/NOR/OR/XNOR/XOR/NOT/MUX identical bit for bit; `17_ckks_session` max error 3.79e-08 (was 3.73e-08), `Slot 0: 1.005, expected 1.005`; `bootstrapping/1_ckks_regular_bootstrapping` first slots `0.199999 + 0.399991i` (expected `0.2 + 0.4i`); `bootstrapping/3_ckks_bit_bootstrapping` slots within 6e-10 of 0/1; `2_ckks_slim_bootstrapping` within 2.4e-09 of 0.2; `3_basic_memorypool_config` topology discrete, copy, growing, device total 54873239552 (identical); `tfhe_benchmark` XOR 14.58 ms, MUX 25.89 ms (was 14.69 / 26.09).
+
+Checks: `python3 utils/jargon.py --port HEonGPU` -> `jargon: clean` (local `main` set to `upstream/main` `13a8a3a` first); `utils/prose.py` clean on all three commit bodies; titles 44/45/45 chars, ASCII, "Authored with Claude.", no `Co-Authored-By`; fork `git status --porcelain` empty at `7dce92a`.
+
+### Not done / owed
+
+- **Fork default-branch mirror not fast-forwarded.** `main` on AMD-Ecosystem/HEonGPU is still `62fa9b9`; upstream `13a8a3a` is a fast-forward of it (`git merge-base --is-ancestor origin/main upstream/main` true). `git push origin upstream/main:refs/heads/main` was refused by this session's permission layer, and no sanctioned MOAT tool applies to a non-maintained, non-release-line project (`mirror-branch` is for release lines, `upstream.py --drift --apply` for maintained forks), so it was not retried. For Jeff, from a clone with upstream fetched: `git push https://github.com/AMD-Ecosystem/HEonGPU 13a8a3ac27b4e5d0b9531800c05c174a9ed770b8:refs/heads/main`.
+- CUDA nvcc compile at `7dce92a`: separate job (no nvcc here). The CUDA-visible changes of this round are upstream's own text plus `7dce92a`, which replaces a property block with the helper whose CUDA arm sets the same properties.
+- linux-gfx1100 (wave32) and linux-gfx942: revalidation at `7dce92a`. windows-gfx1151: blocked and waived (hipMM), unchanged.
