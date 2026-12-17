@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-17T07:18:22Z",
+  "updated_at": "2026-12-17T07:18:31Z",
   "head_sha": "7dce92ab6e6e06cb386743759b84dddd0d6e3baa",
   "depends_on": [],
   "waivers": {
@@ -20,7 +20,7 @@
   },
   "license_spdx": "Apache-2.0",
   "upstream_repo_id": 866783897,
-  "stage": "ported",
+  "stage": "reviewing",
   "platforms": {
     "windows-gfx1151": {
       "blocked": true,
@@ -91,7 +91,7 @@
       "validated_sha": "1b4e781d83cf16e9090075f69db4e06688ab9d61",
       "started_at": "2026-06-05T05:28:40Z",
       "completed_at": "2026-11-17T10:17:03Z",
-      "updated_at": "2026-12-17T07:18:22Z",
+      "updated_at": "2026-12-17T07:18:31Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -105,7 +105,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "porter",
+      "last_agent": "reviewer",
       "state": "completed",
       "carry_forward": {
         "from": "537cdcaf806f7bc17a8c93f93642fa4eef3c3416",
@@ -155,7 +155,11 @@
     "since": "2026-12-17T06:52:56Z",
     "at": "2026-12-17T07:18:22Z"
   },
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx90a",
+    "since": "2026-12-17T07:18:31Z",
+    "holder": "41ec2440432a"
+  },
   "pr_approval": {
     "approved_by": "jeffdaily",
     "at": "2026-11-17T17:48:09Z",
