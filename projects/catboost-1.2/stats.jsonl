@@ -72,3 +72,16 @@
 {"kind":"phase","ts":"2026-12-07T22:01:03Z","phase":"test","seconds":11.128,"exit":0,"cmd":"env -u LD_LIBRARY_PATH -u LD_PRELOAD -u ROCM_PATH -u HIP_PATH -u PYTHONPATH PATH=/usr/bin:/bin HIP_VISIBLE_DEVICES=4 /usr/bin/python3 -I /var/lib/jenkins/fleet/jobs/mi300-20261207-134329-r7-catboost-1-2/moat/projects/catboost-1.2/src/ci/build_rocm_release.py smoke --archive /var/lib/jenkins/fleet/jobs/mi300-20261207-134329-r7-catboost-1-2/out/real-opt/catboost-1.2.10+rocm10.2.amd0-linux-x86_64.tar.gz --work-dir /var/lib/jenkins/fleet/jobs/mi300-20261207-134329-r7-catboost-1-2/smoke --data-dir /var/lib/jenkins/fleet/jobs/mi300-20261207-134329-r7-catboost-1-2/ref --reference-test-error /var/lib/jenkins/fleet/jobs/mi300-20261207-134329-r7-catboost-1-2/ref/ref_gpu1_test_error.tsv"}
 {"kind":"session","ts":"2026-12-07T22:05:54Z","epoch":1796681154.520757,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-07T22:10:42Z","epoch":1796681442.975319,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-17T04:39:30Z","epoch":1797482370.779547,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-17T04:39:33Z","phase":"compile","seconds":2.156,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_test.bat"}
+{"kind":"phase","ts":"2026-12-17T04:47:43Z","phase":"compile","seconds":417.998,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_test.bat"}
+{"kind":"phase","ts":"2026-12-17T04:56:02Z","phase":"compile","seconds":357.034,"exit":127,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_test.bat"}
+{"kind":"phase","ts":"2026-12-17T05:02:41Z","phase":"compile","seconds":373.129,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_test.bat"}
+{"kind":"phase","ts":"2026-12-17T05:11:21Z","phase":"compile","seconds":299.906,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_rel.bat"}
+{"kind":"phase","ts":"2026-12-17T05:16:23Z","phase":"compile","seconds":122.854,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_rel.bat"}
+{"kind":"phase","ts":"2026-12-17T05:20:06Z","phase":"compile","seconds":119.611,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_rel.bat"}
+{"kind":"phase","ts":"2026-12-17T05:22:31Z","phase":"compile","seconds":127.56,"exit":1,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_rel.bat"}
+{"kind":"phase","ts":"2026-12-17T05:42:05Z","phase":"test","seconds":2256.24,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/runut.sh cuda_util_ut catboost/cuda/cuda_util/ut catboost-cuda-cuda_util-ut.exe"}
+{"kind":"phase","ts":"2026-12-17T06:56:44Z","phase":"compile","seconds":5617.505,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_rel.bat"}
+{"kind":"phase","ts":"2026-12-17T07:01:57Z","phase":"compile","seconds":187.315,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\build_pyd.bat"}
+{"kind":"session","ts":"2026-12-17T07:51:27Z","epoch":1797493887.692553,"event":"end","platform":"windows-gfx1151"}
