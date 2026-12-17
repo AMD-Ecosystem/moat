@@ -130,3 +130,13 @@ differences, and the sync cadence.
   12.0 and gfx90a -> 9.0 would select NVIDIA sm_12x / sm_90a paths); FNUZ e4m3 max 240 vs the code's 448 scales.
 - Open questions for jeff are listed at the end of plan.md (AF3 weight terms, Windows gate waiver, per-card
   baselines, round-one exit criterion, scoped_out vs owed for the deferred models).
+
+### Model weights ruling (jeff, 2026-12-17)
+
+For weight licensing AMD counts as a commercial entity. Never download, fetch, cache or load the
+AlphaFold 3 weights in any form: no `--accept-model-terms=alphafold3`, no `cf-af3` without an explicit
+non-af3 `--model=`, no `fetch-weights` for alphafold3, and every af3-model gate case is skipped. Use only
+weights whose licence allows commercial use, verified from the model's own licence file or model card
+(URL recorded here): AF2 (CC BY 4.0), Boltz-2 (MIT) and any other AF3-lineage model verified the same
+way. A model whose licence is non-commercial, research-only, unclear or unverified is treated like AF3.
+cf-af3 itself is still ported (it runs the AF3-lineage models); the af3 checkpoint is not validated at AMD.
