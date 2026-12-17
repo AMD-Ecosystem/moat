@@ -163,3 +163,39 @@ Stage stays `porting`, lock released (`port-lock warp-1.18 --release`) so the ne
 
 ## Lesson for cuda-to-rocm: check that a test reaches the code a wavefront-width fix touches
 For `validation.md` (or wherever the skill lists what a wave64 run must cover). A library can choose between two device implementations by size: here a tile sort uses a bitonic network up to 2048 elements and a radix sort above that. The radix sort's warp-group bookkeeping was wrong on 64-wide wavefronts after an upstream merge, and every sort through it returned wrong order on MI300X, yet the project's whole test suite passed, because none of its GPU tests sorted more than 1025 elements. Before relying on a suite as evidence for a wavefront-width change, find the size or option that selects each implementation and check that some GPU test crosses it; if none does, add one (here: 2049 elements at block sizes 32, 64 and 256), and show it failing without the fix.
+
+## Debug-mode tile radix sort on NVIDIA (2026-12-17, coordinator, one V100)
+
+Finding 1 of porting session 1, checked on upstream's own build: the `warp_lang-1.18.0+cu12` wheel from NVIDIA's v1.18.0 GitHub release, Tesla V100-SXM2-32GB, driver 575.57.08, CUDA 12.9, one short `srun`. One `wp.tile_sort` of int32 keys at `block_dim=64`, each case in its own process (script below):
+
+| mode | keys | key range | result |
+|---|---|---|---|
+| release | 2049 (radix path) | full int32 | sorted |
+| debug | 1025 (bitonic path) | full int32 | sorted |
+| debug | 2049 (radix path) | full int32 | **CUDA error 710, device-side assert triggered** |
+| debug | 2049 (radix path) | 0 to 7, so no digit 15 | sorted |
+
+This is the pattern finding 1 predicts: the assertion compares the exclusive scan at lane 15 with the total, so it fails as soon as a key has digit 15. It is an upstream defect that NVIDIA GPUs show as well, not a porting error and not a ROCm defect. The assertion itself is wrong; the sort is correct.
+
+Plan for Phase 2: correct the assertion in the fork as its own shared-code commit (no `[ROCm]` prefix), keep the debug-mode cases of `test_tile_sort_radix_path` enabled, and prove it in debug mode on gfx942 and, by the coordinator, on the V100 with the fork's own CUDA build. Nothing is sent to NVIDIA.
+
+```python
+import sys
+import numpy as np, warp as wp
+mode, dev, n, hi = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+wp.config.mode = mode
+wp.init()
+N = wp.constant(n)
+@wp.kernel
+def k(a: wp.array(dtype=int), v: wp.array(dtype=int)):
+    keys = wp.tile_load(a, shape=N, offset=0)
+    vals = wp.tile_load(v, shape=N, offset=0)
+    wp.tile_sort(keys, vals)
+    wp.tile_store(a, keys, offset=0)
+    wp.tile_store(v, vals, offset=0)
+src = np.random.default_rng(1).integers(0, hi, n).astype(np.int32)
+a = wp.array(src, dtype=int, device=dev); v = wp.array(np.arange(n, dtype=np.int32), dtype=int, device=dev)
+wp.launch_tiled(k, dim=1, inputs=[a, v], block_dim=64, device=dev)
+wp.synchronize()
+print("RESULT", wp.__version__, mode, "n", n, "max key", hi - 1, "sorted:", bool((a.numpy() == np.sort(src)).all()), flush=True)
+```
