@@ -2737,3 +2737,22 @@ tg128 shows the unroll is worth about 3% of decode on MI300X, and `seq4` keeps i
 2. Close question 2 of round 11 as "the test's bound sits inside rounding noise on both backends", not "HIP-specific". Under the NVIDIA-parity rule, CUDA fails the same test at ff26492e (cosine 0.99888 against 0.9991), one commit before the commit HIP fails at. If more NVIDIA evidence is wanted, a cheap direct check is to run two or three of the variants above (reverse, two-way, the 1-ulp scale nudges) on the RTX PRO 4000 node, about 30 s each. A spread like this one's settles it.
 3. In the MI300 PR body, state the case plainly: one line saying this Llama Q4_0 CPU-parity case lands at 0.0566 against 0.055 on MI300X at upstream's tip. Say why: the same test fails on CUDA one commit earlier, and 1-ulp changes to one RMS scale move it across the bound on MI300X. Do not add a test change or a HIP-only workaround to the PR.
 4. Not checked here: whether the other packed-path misses on HIP (Gemma4Q4_0Parity 7.4% against 5%, and the four FP16-cache classes outside 0.01) are the same mechanism. The H100 already missed Gemma4Q4_0Parity on unmodified upstream (2026-12-04). The same RMS-nudge experiment would answer it in a few minutes per class.
+
+## NVIDIA rounding-noise check for the Llama Q4_0 case (2026-12-17, RTX PRO 4000 Blackwell, sm_120, CUDA 13.1)
+
+Follow-up to "Investigation: Llama Q4_0 packed decode on HIP after 326e423b". At upstream 69bdf068 (port's pom hunk, `Qwen35DequantGemmLifecycleAccelTest.java` removed), only `reductionOneBlockWithLayerSingleGroup` edited per variant, `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity`, about 34 s each:
+
+| variant | worst rel L2 | min cosine (0.9991) | CUDA | MI300X same variant |
+|---|---|---|---|---|
+| base (326e423b order; twice) | 0.0349730 | 0.99939965 | pass | 0.0566 fail |
+| seq4 (ff26492e order, 326e423b loads) | 0.0487892 | 0.99888494 | fail | pass |
+| scale +1 ulp | 0.0481449 | 0.99887888 | fail | fail |
+| scale -1 ulp | 0.0378301 | 0.99930336 | pass | pass |
+| FP64 sum | 0.0334738 | 0.99944932 | pass | pass |
+| pairwise | 0.0488744 | 0.99880979 | fail | 0.0667 fail |
+| two (partial += a*a+b*b; partial += c*c+e*e) | 0.0486964 | 0.99881961 | fail | not run |
+| rev4 | 0.0419594 | 0.99913253 | pass | not run |
+| scale +2 ulp | 0.0354726 | 0.99937243 | pass | pass |
+| scale -2 ulp | 0.0403528 | 0.99919300 | pass | fail |
+
+4 of 11 CUDA runs fail (all on cosine). seq4 reproduces ff26492e's CUDA result exactly, so on CUDA the whole ff26492e -> 326e423b change is this summation order. The same variant passes on one GPU and fails on the other, so pass or fail is decided by each GPU's last-bit rounding: the bound sits inside rounding noise on both backends. Conclusion for round 11's question 2: not a HIP defect; keep the MI300 defaults, no kernel change, and say in the PR body that this case lands at 0.0566 on MI300X because the bound is inside the sum's rounding spread (CUDA crosses it too). Details: laptop agent_space/pn/bw2-jitllm-q4_0-results.md.
