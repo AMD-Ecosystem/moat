@@ -1644,3 +1644,97 @@ Scripts and logs kept in the job's `w/ln/` and `w/logs/` (`run-full.log`, `run-e
 ## Ruling 2026-12-17 (jeffdaily): keep normalization statistics in FP32 for every fp16 model
 
 Approved the census recommendation: `TrtCommon` on MIGraphX keeps `reduce_mean`, `sqdiff` and `rsqrt` in FP32 for every fp16 model, merged with the package's own `fp16_excluded_ops`. It ships as fix round 6 for PR #14, staged on `moat-fix-14` from 18726d6. StreamPETR's own list in autoware_universe then goes back to `sigmoid, softmax`, in a separate autoware_universe round after this one is reviewed.
+
+## Porter fix round 6 for PR #14 (2026-12-17, porter agent, linux-gfx942 fleet job mi300c-20261217-125312-fix6-autoware-cuda-pr14-prompt; AMD Instinct MI300X CPX slice, HIP_VISIBLE_DEVICES=4 pinned by the dispatcher)
+
+Requested by Jeff Daily: implement "Ruling 2026-12-17 (jeffdaily): keep normalization statistics in FP32 for every fp16 model" as specified by the census section above. `pr-state` open; `moat-port` stayed frozen at 18726d6 (`ls-remote` before and after the push). `set-state autoware_cuda linux-gfx942 porting --agent porter` took the lock from `review-passed`. Nothing was posted upstream; no amend, rebase or force push.
+
+**Pushed:** `moat-fix-14` created at 18726d64509b55723e13efde62feadb96edc1572 and pushed with one commit on top, **6f75bca71cd0017ccb74dd1f63baa14be51dfcf4** `[ROCm] Keep normalization statistics in fp32 in MIGraphX fp16` (61 characters; author and committer Jeff Daily, `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`, "Authored with Claude.", Test Plan with literal commands and a results paragraph, no Co-Authored-By, ASCII). `git diff --stat 18726d6 6f75bca`: 10 files (README.md, src/migraphx_common.cpp, src/onnx_model_io.{cpp,hpp}, test/migraphx_common_test.cpp, test/data/generate_conv_network.py, and new test/data/{layer_norm,decomposed_layer_norm}.onnx with their `_reference.bin`). One commit: the tests are small and read with the change.
+
+### The change (autoware_tensorrt_common, MIGraphX path only)
+
+- `kNormalizationStatistics` = {`reduce_mean`, `rsqrt`, `sqdiff`}. `setup()` builds the effective list `MigraphxState::fp16_excluded` = the package's `fp16_excluded_ops` plus those of the three that the model's optimized program has (`fp16OperationNames` erases them from the operations to convert and adds them to the list). An empty list means the plain `quantize_fp16(program)` call (`ProgramBuilder::quantizeFp16` now tests `fp16_excluded`, not the config). fp32 and int8 never touch it.
+- **How "only when the program contains one of the three, no second parse" is decided.** The cache key must be known before a cached program is loaded, and today a model with no package list loads its cached program with no MIGraphX parse at all. So `readOnnxModelIO` (the existing protobuf reader, which already reads the whole file) now also collects the main graph's node `op_type`s into `OnnxModelIO::op_types`, and `setup()` runs the listing parse for a model with no package list only when it has a `LayerNormalization`, `InstanceNormalization`, `GroupNormalization`, `MeanVarianceNormalization` or `ReduceMean` node (`kNormalizationOnnxOps`). Other models take exactly 18726d6's path: no listing, plain `quantize_fp16`, the same key. For a model that passes this filter, the MIGraphX listing (after `-O`) decides which of the three are kept, so a model whose nodes do not produce them after optimization is also quantized plain with its old key. The filter set comes from `w/f6/optypes.py` over the census's `-O` reads: every `reduce_mean`/`sqdiff`/`rsqrt` that survives `-O` in the 22 models comes from LayerNormalization, InstanceNormalization or ReduceMean nodes (calibration's "global average pool" is an ONNX `ReduceMean` node, `node_mean`; mobilenetv2's `GlobalAveragePool` leaves none; BatchNormalization's `rsqrt` is folded on its constant variance, so BatchNormalization is deliberately not in the filter and CNNs keep their path and key). Not covered: subgraphs (If/Loop bodies) and contrib normalization operators; those models keep today's behavior.
+- Warning: `fp16OperationNames` warns only for the package's own operations, as before; the three defaults are erased silently. If the listing throws, the warning is logged only when the package set a list (with no list the model falls back to the plain call, as at 18726d6).
+- Cache key: `cacheKey()` takes the effective set; the `fp16-excluded` line is written when it is non-empty. Unchanged for every model whose effective set equals its package list (no normalization), changed (so rebuilt once) for a model with any of the three. Measured keys: bevfusion backbone `fp16-excluded reduce_mean` (its decomposed layer norms carry no `sqdiff`/`rsqrt` after `-O`, as the census found), diffusion encoder `reduce_mean rsqrt sqdiff`, StreamPETR `reduce_mean rsqrt sigmoid softmax sqdiff` (the key autoware_universe 4b40b406's list produces, so its cached program keeps loading after its list goes back to `sigmoid, softmax`), calibration `reduce_mean`, CenterPoint encoder no line.
+- README (MIGraphX section, the fp16 bullet): fp16 keeps normalization statistics in fp32 "as TensorRT does for an ONNX `LayerNormalization`, whose `INormalizationLayer` computes in fp32 by default also in an fp16 engine" (only what autoware_universe's notes cite from the TensorRT 10 headers and the onnx-tensorrt importer; nothing about InstanceNormalization or decomposed forms), and when the listing now runs.
+- cspell: `sqdiff` added to the existing `cspell: ignore` line of README.md, migraphx_common.cpp and the test file.
+
+### Tests (fail before, pass after)
+
+Generator: `layer_norm.onnx` (opset 17 LayerNormalization over 64 columns, scale 1, bias 0) and `decomposed_layer_norm.onnx` (ReduceMean, Sub, Pow, ReduceMean, Sqrt, Div; opset 13), both x [4, 64]; references in float64 for 1000 times the standard test input (|x| < 500). Sizing sweep with the census probe on 18726d6's library (`w/f6/exp/sweep.py`, fp16 vs the three passed as a package list): scale 10 and 100 are fine in fp16 (1.6e-3 to 2.1e-3 either way); scale 1000 gives 1.76 for both forms in fp16 and 1.3e-3 / 1.6e-3 with the three in fp32, for 64 and 256 columns. Regenerated with onnx 1.21.0, numpy 1.26.4 (job venv): `git status` showed only the generator and the four new files, so every other data file regenerates byte for byte.
+
+New tests in `autoware_tensorrt_common_migraphx_test` (`normalizationError()` and `programKey()` fixture helpers):
+- `Fp16KeepsLayerNormalizationStatisticsInFp32`: no package list, error < 1e-2; the key has `fp16-excluded reduce_mean rsqrt sqdiff`; then the key is rewritten without that line (what 18726d6 wrote) and the program aged an hour: the next setup rebuilds it, is correct, and writes the new key.
+- `Fp16KeepsDecomposedLayerNormalizationStatisticsInFp32`: error < 1e-2.
+- `Fp16KeepsNormalizationStatisticsWithExcludedOperations`: package list `{sub, rsqrt}`; error < 1e-2 and key `fp16-excluded reduce_mean rsqrt sqdiff sub` (union, the overlap counted once).
+- `Fp16ModelWithoutNormalizationStatisticsKeepsItsCacheKey`: conv_network fp16 key is the four lines migraphx/target/precision/model, and a second setup loads it without rebuilding.
+
+**Before** (`ws-pretest` = `git archive 18726d6` + the new test file and data, Release `-DAUTOWARE_HIP=ON`; `w/targeted.sh ws-pretest '*Fp16Keeps*:*Fp16ModelWithout*' before 3`): 3 of 3 runs, the three normalization tests FAILED with largest error **1.7602** each (the key and rebuild expectations fail too), the cache-key test passed (it holds before and after). **After** (`ws-val`, the final tree): 3 of 3 runs, 4 of 4 PASSED, largest errors 1.30e-3 (LayerNormalization), 1.64e-3 (decomposed), 1.09e-3 (union). Logs `w/logs/{before,after}-{1,2,3}.log`.
+
+Warnings checked with the census probe on `layer_norm.onnx` (`w/f6/warn/`): 18726d6 library, list empty / `sigmoid` / `reduce_mean`: 0 / 1 (`names sigmoid`) / 0 warnings, keys none / `sigmoid` / `reduce_mean`; this library: 0 / 1 (`names sigmoid` only) / 0 warnings, keys `reduce_mean rsqrt sqdiff` / `reduce_mean rsqrt sigmoid sqdiff` / `reduce_mean rsqrt sqdiff`.
+
+### Full test set from empty workspaces (both configurations)
+
+`w/acu_build.sh` / `w/acu_test.sh` (empty workspace, autoware_cmake 9849ad2 and tensorrt_cmake_module c938430 by `git archive`, `-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF`) on `w/trees/fix` (`git ls-files -co` of the working tree; `diff -r` against `git archive 6f75bca`: identical), under `utils/timeit.sh`:
+
+- Release `-DAUTOWARE_HIP=ON` (`ws-val`): build rc 0, 0 `warning:`, both `AUTOWARE_HIP is ON` lines (HIP 7.17.26434, MIGraphX 2.19.0); **148 tests, 0 errors, 0 failures, 28 skipped** (6 min 4 s); `test_autoware_cuda_utils` 17/17, `autoware_tensorrt_common_test` 14/14, `autoware_tensorrt_common_migraphx_test` **39/39** (334.0 s); 0 handler errors.
+- No options (`ws-default`): build rc 0, 0 warnings, both `cuda is not found` lines; **148/0/0/28** (6 min 5 s); 17, 14, **39** (334.7 s).
+- +4 against round 5 (144, 35): the four new tests. The 28 skips are the ament_cppcheck xunit cases (9 + 19), as every round.
+
+### Five models through TrtCommon vs CPU ONNX Runtime 1.32.0 fp32 (fresh program caches)
+
+`w/f6/run_models.sh fp32 fp16pre fp16new`: the census probe (`w/ln/probe`) built against `ws-val` and against `ws-pre` (18726d6), one process per model and variant, a fresh engine directory each (`find env -name '*.mxr'` was 0 before; the copied comgr code-object cache was deleted), **no `fp16_excluded_ops` except StreamPETR's own `sigmoid,softmax`**; inputs and references are the census's (`w/ln/data`, hard-linked into `w/f6/data`); `w/ln/compare.py` (worst relative error max|d|/max|ref|), output `w/f6/compare.txt`, log `w/logs/models.log`.
+
+| model | fp32 | fp16 at 18726d6 | fp16 at 6f75bca | key line at 6f75bca | mean run 18726d6 -> 6f75bca |
+|---|---|---|---|---|---|
+| bevfusion_image_backbone | 2.28e-6 | **1.03** | **2.07e-3** | `reduce_mean` | 12.39 -> 12.69 ms |
+| diffusion_planner_encoder (`MIGRAPHX_DISABLE_MLIR=1`) | 1.21e-6 | **1.18e-2** | **2.06e-3** | `reduce_mean rsqrt sqdiff` | 9.49 -> 9.13 ms |
+| StreamPETR head, frame 0, `sigmoid, softmax` | 3.0e-6 | **0.715** (proposals 5 vs 3, class agreement 0.000) | **3.54e-3** (3 of 3, 1.000) | `reduce_mean rsqrt sigmoid softmax sqdiff` | 8.96 -> 8.93 ms |
+| calibration_status_classifier | 3.86e-7 | 4.23e-3 (1/1) | 2.99e-3 (1/1) | `reduce_mean` | 3.14 -> 3.13 ms |
+| CenterPoint voxel encoder | 3.02e-7 | 1.68e-3 | 1.68e-3 | none (unchanged) | 0.577 -> 0.577 ms |
+
+All 15 runs rc 0. Every number equals the census's (fp16 today vs fp16g) to the shown digits. StreamPETR head: all_bbox_preds 0.206 -> 5.23e-3, outs_dec 0.944 -> 9.97e-3; the memory outputs (post_memory_embedding / reference_point / velo) still differ at a few rows in both, the TopK order every round has recorded on these outputs. Setup times (one run each, comgr cache warm from earlier runs in this job, so not comparable to the census's cold ones) are in the log.
+
+### Gates and text
+
+- clang-format 23.1.5 (`--dry-run --Werror`, every changed C++ file): clean after `clang-format -i` (it reflowed the two `ProgramBuilder` initializers into columns); cpplint 2.0.2 `--quiet`: clean; black 26.10.1 `--line-length=100` and isort 10.0.0b3 `--profile=black --line-length=100` on the generator: unchanged (pip-installed into the job venv).
+- cspell 8.19.4 (`spell/` with Node 20.18.1 by `cp -al` from job mi300c-20261216-090824-review10-autoware-cuda-fix14-prompt; `remote.cspell.json` sha256 957b3857...) on the 87 files `origin/main...HEAD` plus this round's: **Files checked: 34, Issues found: 0** (4 `sqdiff` findings before the ignore entries).
+- `python3 utils/jargon.py --port autoware_cuda`: clean. `utils/prose.py` on the commit message: clean.
+- Integrity: `git status --porcelain` of the fork clone empty after the commit; the tested tree equals `git archive 6f75bca`.
+
+### Environment (job directory only; nothing shared modified)
+
+`df -h /` at the start: 170G free (95% used). TheRock ROCm 10.2.0 wheels pip-installed into the job venv (`rocm[devel,device-gfx942]==10.2.0 onnxruntime==1.32.0 onnx==1.21.0 numpy==1.26.4 patchelf`, then `rocm-sdk init` to expand the devel tree; `hipconfig --version` 7.17.26434-0000000). `cp -al` of job mi300c-20261216-235416-lncensus-autoware-cuda-prompt's `env/{autoware_data,bin,deps,models,root,scripts,srcs}` and `w/census`, byte copies of its `env/{cache,logs,ros_home,etc,env.sh,aw_ws}` and `w/{env.sh,acu_build.sh,ln,val6}`. Alias `/tmp/awlc`+x (80 characters) moved to `/tmp/awf6`+x with `w/val6/tools/relocate.py` (874 files rewritten as new files, 29 links, 230 `.pyc` removed); the lncensus job's real path sed-rewritten (new files) in the 66 text files naming it, and `acu_build.sh`'s workspace guard pointed at this job. End checks: 51 RUNPATH entries over `env/deps`, `env/aw_ws/install`, `env/bin`, the workspaces and both probe builds, 0 naming another job or alias; no symlink points at another job or alias; a fixed-string grep (text and binary) over `env` and `w` for the 39 other job directory names finds 0 files after the copied comgr cache (5032 entries, code objects embedding other jobs' paths) was deleted, and none names an earlier alias. `migraphx-driver verify --onnx dummy_network.onnx --gpu` on GPU 4: 2.19.0.f0239c9, completed; `amd-smi process -g 4`: no process at the start. Every GPU run under `ulimit -c 0` and `timeout`.
+
+### CUDA path
+
+No CUDA-visible change: `migraphx_common.cpp` and `onnx_model_io.{cpp,hpp}` are compiled only in the HIP `add_library` (`autoware_tensorrt_common/CMakeLists.txt:47-50`), `migraphx_common_test.cpp` only under `if(${PROJECT_NAME}_USE_HIP)` (`:144-146`); the new data files are read only by that test; the generator is a script; the README change is in the MIGraphX section; no public header, CMake file, `package.xml` or TensorRT source changed. The CUDA 12.8 + TensorRT 10.8 compile check is still owed by rule at 6f75bca; it compiles the same CUDA sources as 18726d6.
+
+### State transitions
+
+`review-passed` -> `porting` (lock), `advance-head autoware_cuda 6f75bca71cd0017ccb74dd1f63baa14be51dfcf4` inside `porting` (`classify 18726d6 6f75bca`: `class=mixed arch_independent=False inert=False`); `published_sha` stays 18726d6. Then `set-state autoware_cuda linux-gfx942 delta-ported` releases the lock for the reviewer.
+
+### What the review must check (delta 18726d6...6f75bca)
+
+1. The ONNX pre-filter: that `kNormalizationOnnxOps` is a sound reading of "only when the program contains one of the three, no second parse" (a model with no package list and none of those nodes takes 18726d6's path byte for byte: no listing, plain `quantize_fp16`, same key), the evidence that BatchNormalization and GlobalAveragePool are rightly outside it, and what it leaves uncovered (subgraphs, contrib normalization ops: today's behavior).
+2. `fp16OperationNames`: the defaults are erased without a warning and added to the effective list only when present after `-O`; the package's operations warn as before; the listing-failure branch (warning only with a package list; with none, the plain call).
+3. `quantizeFp16` keyed on the effective list; `cacheKey()` from the effective list in both `buildEngineFromOnnx` and `validateEngine`; that `fp16_excluded` is set in `setup()` before either runs and cleared for fp32/int8.
+4. The new `op_types` field and `readNodeOpType` in the protobuf reader (field numbers: GraphProto.node 1, NodeProto.op_type 4), and that `MalformedModelIsRefused` and the IO tests still pass (39/39).
+5. That `std::cout` is now redirected during `setup()` for every fp16 model with such a node, even with no package list (README updated); a consumer printing from another thread during such a setup is affected.
+6. The tests: fail-before 3 of 3 at 1.76, pass-after 3 of 3; the rewritten-key rebuild; the union key; the unchanged conv key; the generator change and that the rest of the data regenerated byte for byte.
+7. README wording against what autoware_universe's notes verify about TensorRT (INormalizationLayer only).
+8. The commit message against what ran, and CUDA scope (nothing CUDA-visible).
+
+### Draft `## Upstream reply` for PR #14 (for Jeff to approve; not posted)
+
+```
+I pushed a change so that fp16 on MIGraphX keeps the layer norm statistics (the mean, the variance and the reciprocal square root) in fp32 for every model, which is what TensorRT does for LayerNormalization by default. Before this, MIGraphX converted those to fp16 along with everything else, and with activations in the hundreds the variance overflows. On an MI300X the BEVFusion image backbone in fp16 went from a worst relative error of 1.03 against ONNX Runtime fp32 to 2.1e-3, and the diffusion planner encoder went from 1.2e-2 to 2.1e-3. Models without a normalization or ReduceMean node build exactly as before and keep their cached programs, and models that have one rebuild their cached program once.
+```
+
+### Open for a person (nothing here decided by the porter)
+
+1. After review: the CUDA compile recheck at 6f75bca, wave64 (gfx942, gfx950) and wave32 (gfx1100) revalidation, `fix-ready`, the fix review PR with the reply above, and `upstream.py --merge-fix`.
+2. autoware_universe: StreamPETR's list goes back to `sigmoid, softmax` in its own round after this one is reviewed (the ruling); its cached program keeps loading because the key is the same set.
+
+Cleanup: deleted the workspaces `ws-val`, `ws-default`, `ws-pre`, `ws-pretest`, the source trees, both probe builds, the engines and dumped outputs of the model, warning and sizing runs, and the `/tmp/awf6` alias; kept scripts, logs, `compare.txt` and the census inputs and references under the job's `w/`. `df -h /` at the end: 160G free (the host's other jobs used the difference; this job holds 7.2G `env`, mostly hard links, and 1.0G `w`).

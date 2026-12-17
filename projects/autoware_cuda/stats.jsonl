@@ -436,3 +436,13 @@
 {"kind":"phase","ts":"2026-12-16T16:20:28Z","phase":"test","seconds":47.03,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261216-093605-val6-autoware-cuda-gfx942-prompt/w/test_s1.sh"}
 {"kind":"phase","ts":"2026-12-16T16:21:24Z","phase":"test","seconds":40.584,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261216-093605-val6-autoware-cuda-gfx942-prompt/w/s2nodes/b_cp_pp/scripts/probe10.sh val6warm 1"}
 {"kind":"phase","ts":"2026-12-16T16:23:10Z","phase":"test","seconds":102.25,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300c-20261216-093605-val6-autoware-cuda-gfx942-prompt/w/s2nodes/b_cp_pp/scripts/probe10.sh val6 10"}
+{"kind":"phase","ts":"2026-12-17T19:01:44Z","phase":"compile","seconds":2.257,"exit":1,"cmd":"bash ../w/acu_build.sh ../w/trees/pre ../w/ws-pre -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON"}
+{"kind":"phase","ts":"2026-12-17T19:02:33Z","phase":"compile","seconds":30.545,"exit":0,"cmd":"bash ../w/acu_build.sh ../w/trees/pre ../w/ws-pre -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON"}
+{"kind":"phase","ts":"2026-12-17T19:08:23Z","phase":"compile","seconds":30.853,"exit":0,"cmd":"bash ../w/acu_build.sh ../w/trees/fix ../w/ws-val -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON"}
+{"kind":"phase","ts":"2026-12-17T19:08:54Z","phase":"compile","seconds":30.689,"exit":0,"cmd":"bash ../w/acu_build.sh ../w/trees/pretest ../w/ws-pretest -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON"}
+{"kind":"phase","ts":"2026-12-17T19:43:19Z","phase":"test","seconds":1494.583,"exit":0,"cmd":"bash ../w/f6/run_models.sh fp32 fp16pre fp16new"}
+{"kind":"phase","ts":"2026-12-17T19:59:24Z","phase":"compile","seconds":30.692,"exit":0,"cmd":"bash ../w/acu_build.sh ../w/trees/fix ../w/ws-val -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON"}
+{"kind":"phase","ts":"2026-12-17T19:59:44Z","phase":"compile","seconds":19.872,"exit":0,"cmd":"bash ../w/acu_build.sh ../w/trees/fix ../w/ws-default"}
+{"kind":"phase","ts":"2026-12-17T20:00:15Z","phase":"compile","seconds":30.841,"exit":0,"cmd":"bash ../w/acu_build.sh ../w/trees/pretest ../w/ws-pretest -DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON"}
+{"kind":"phase","ts":"2026-12-17T20:08:45Z","phase":"test","seconds":364.932,"exit":0,"cmd":"timeout 3600 bash ../w/acu_test.sh ../w/ws-val"}
+{"kind":"phase","ts":"2026-12-17T20:14:56Z","phase":"test","seconds":365.486,"exit":0,"cmd":"timeout 3600 bash ../w/acu_test.sh ../w/ws-default"}
