@@ -5293,3 +5293,13 @@ only; no AF3 weights. This is the card class where upstream's `fp8Tensor()` is t
 - **Timing, ms, median of 3** (default / `--no-fp8` / `--exact`): cf-af2 6mrr 67 / 58 / 203; 5caj-msa 2047 / 2358 / 14977;
   6mrr-x12-monomer 5388 / 6883 / 49191; boltz2 6mrr 551 / 550 / 1671; kitchen-sink 1376 / 1492 / 6786; 5caj-msa 2584 / 2738 / 10686.
 - Not run: model-filtered af3 served arm, templated oracle inputs. Full record on the primary's scratch (`nv-bw-results.md`).
+
+## Ruling 2026-12-17 (jeff): FP8 stays on by default on gfx942; the data-test59 block-0 miss is upstream's gate, not a port failure
+
+Asked "keep FP8 on by default on the MI300X, or turn it off there?", with the evidence in the two NVIDIA reference sections above,
+jeff answered "keep". Basis: upstream's own supported FP8 path (RTX PRO 4000 Blackwell, unmodified upstream) reads block 0 1.194e-2
+against the 2e-3 bound and fails upstream's own oracle gate on all four template-free inputs; the bound was set on an A100, which
+has no FP8; gfx942's default (one FP8 form) reads 3.08e-3, 4x closer to the reference; `--no-fp8` reads 2.75e-4 and `--exact` 3.25e-7.
+For validators: on an FP8-enabled default path, an af2 oracle `fast` arm miss on a template-free input is not a validation failure
+when the same arm passes with `--no-fp8` and the f32 arm passes; record the three figures. Any other oracle miss is still a failure.
+The port's FP8 default is unchanged on gfx942, gfx950 and gfx12.
