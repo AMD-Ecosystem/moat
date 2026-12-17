@@ -993,3 +993,7 @@ for f in glob.glob(os.path.join(os.environ["WARP_CACHE_PATH"], "**", "*.hsaco"),
     print(os.path.basename(f), "out-of-line symbols:", funcs)
 print("RESULT", "ok" if ok else "WRONG")
 ```
+
+## Ruling: BVH query loop on AMD GPUs
+
+jeff, 2026-12-17: (b). On HIP, `bvh_query_next_impl` keeps 1.17's loop body behind the HIP device-compile predicate; CUDA keeps upstream 1.18's flat loop (GH-1840). Reason: upstream's loop makes per-thread BVH queries 31 to 53 percent slower on gfx942 and 24 to 60 percent slower on gfx1100, and 1.17's loop restores 1.17's speed exactly on both (porting session 3, C.5; wave32 round, section 6). The loop is unchanged in upstream 1.20, so the change carries through 1.19 and 1.20. Proof owed: the BVH and mesh tests and the benchmark on gfx942 and gfx1100, then the nvcc check.

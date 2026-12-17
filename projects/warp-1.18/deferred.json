@@ -50,7 +50,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-17T21:15:36Z",
-      "decided": null
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-17T22:37:10Z",
+        "note": "jeff 2026-12-17: option (b), keep 1.17's loop body on HIP; CUDA keeps upstream's loop"
+      }
     },
     {
       "id": "warp-cpu-blocks-debug-broadcast-assert",
