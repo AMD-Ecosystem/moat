@@ -3377,3 +3377,14 @@ Requested by jeff because the H100 nodes were fully allocated. Same evidence job
 `SHA256SUMS` in `<job>/moat/out/` now covers all five tarballs (the three sm_90 ones are unchanged).
 
 Checks on this host (no NVIDIA GPU), fresh extract under `env -i`: `ldd` with only `lib/` finds everything; `./run.sh --gtest_list_tests` rc 0, 1763 lines, identical to the sm_90 builds of the same tree (CPU instances only, the same three `[Open3D INFO]` banner lines, no CUDA message). CPU run of `Linalg/*:*EstimateColorGradients*`: base-nc 11 pass, 2 fail (`Linalg/LinalgPermuteDevices.KernelOps/0`, `PointCloud/PointCloudPermuteDevices.EstimateColorGradients/0`), rc 1; fix-nc 13/13, rc 0. Nothing ran on an NVIDIA GPU here.
+
+## NVIDIA run of the LU and svd3x3 fixes (primary, Tesla V100-SXM2-32GB via Slurm, 2026-12-17)
+
+Tarballs from job mi300c-20261217-143103 (`open3d-cuda-sm70-base-nc` = upstream main d40a92d1f plus the new tests only; `open3d-cuda-sm70-fix-nc` = the three fix branches merged, 5baf88545; both CUDA 12.8, sm_70, static, `-DENABLE_CACHED_CUDA_MANAGER=OFF`), driver 575.57.08, one GPU per srun, `ulimit -c 0`, `./run.sh --gtest_filter=...`.
+
+| tree | `Linalg/*` | `*EstimateColorGradients*:Linalg/*KernelOps*` |
+|---|---|---|
+| base-nc (no fix) | 20 pass, 4 fail: LU/1, LUIpiv/1 ("src_ptr is not a CUDA pointer" in MemoryManagerCUDA::Memcpy), KernelOps/0, KernelOps/1; rc 1 | 0 pass, 4 fail (KernelOps CPU:0 and CUDA:0, EstimateColorGradients CPU:0 and CUDA:0); rc 1 |
+| fix-nc | 24/24 pass, rc 0 | 4/4 pass, rc 0 |
+
+So both bugs reproduce on upstream's own CUDA build on NVIDIA hardware, and the fixes clear them there. The PR drafts' "no NVIDIA GPU available, so not run on CUDA" lines for the LU and svd3x3 PRs are to be replaced with this result. Voxelize: H100 run of the cached CUDA build with the PyTorch ops is queued (H100 nodes fully allocated at the time).
