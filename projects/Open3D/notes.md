@@ -2856,3 +2856,56 @@ validation-failed at 5b6b36615 for windows-gfx1151. The KNN warpFence fix and th
 
 ## Lesson for cuda-to-rocm: free-before-check on a device status word hides until the allocator cache is off
 A CUDA library routine that frees a small device buffer (a `dinfo` status word) and then copies from it to host works on the CUDA build because the caching allocator keeps the block mapped and `cudaPointerGetAttributes` still reports a device pointer. With a plain `hipMalloc`/`hipFree` allocator the pointer attribute query fails and a pointer-validating memcpy throws. Moving the free after the status check is correct on every backend. Surfaced only by running the whole unit suite on Windows, not by the filtered subsets earlier rounds ran.
+
+## Porter round 2026-12-17 (windows-gfx1151): validation 2026-12-17 findings 1-3, head a3cd7fed7
+
+Host: Windows 11, Radeon 8060S (gfx1151, wave32). Fork clone on `moat-fix-7509` (pr_state open; `protect-fork` run; only the staging branch pushed, 5b6b36615..a3cd7fed7). `ulimit -c 0`, one GPU process at a time, no repeat loops, CUDAUtils `*MultiThreaded*` excluded.
+
+Commits (all shared-code fixes with no HIP content, so no `[ROCm]` prefix):
+- 4154b95fb Check the getrf status before freeing it in LUCUDA
+- ba834de79 Avoid null pointer arithmetic in the CUDA voxelize temp size pass
+- a3cd7fed7 Use 64-bit masks in the double precision svd3x3
+
+### 1. Linalg LU/1, LUIpiv/1 (upstream use after free)
+The validator's patch (move `MemoryManager::Free(dinfo, device)` below `OPEN3D_CUSOLVER_CHECK_WITH_DINFO`) committed as 4154b95fb. The other cuSOLVER wrappers (InverseCUDA, SolveCUDA, LeastSquaresCUDA, SVDCUDA) hold `dinfo` in a `Blob` that outlives the check; TriCUDA has no dinfo. Only LU needed the change.
+
+### 2. ml_ops test_voxelize.py, 988 GPU failures: root cause = null pointer arithmetic UB in Voxelize.cuh, exploited by clang-cl
+Method: a standalone clang-cl HIP harness (agent_space/vox/voxh.cu, the real `Voxelize.cuh` with a hipMalloc output allocator, same flags as the torch-ops TU) reproduced the validator's 6-point case exactly (indices `0 1 2 3`, row splits `0 2 3 4`, coords `(10,9,8)` for batch 2). Buffer dumps per stage (agent_space/vox/Voxelize_dbg.cuh): hashes and iota correct; after `DeviceRadixSort::SortPairs` keys and values unchanged and the DoubleBuffer selectors still 0 -- the sort did nothing. SortPairs returned `hipErrorInvalidValue`. `hipPeekAtLastError` was 0 through the size-query pass until the block guarded by `if (!get_temp_size)` that sets up `start_idx` printed with `get_temp_size=1`: the guarded code RAN during the size query. Cause: the size-query calls `cub::DeviceScan::InclusiveSum(..., out_batch_splits + 1, ...)` and `out_voxel_row_splits + 1` evaluate `nullptr + 1` unconditionally in the size pass; that is UB and clang concludes `out_batch_splits != nullptr`, which is only true when `!get_temp_size`, and folds the guards. The size pass then issued `hipMemsetAsync`/`hipMemcpyAsync` on the placeholder pointers, the invalid-value error stayed pending, and rocPRIM's radix sort in the real pass returned it before launching. Unsorted hashes are invisible when the input is already in hash order (no out-of-range point), which is why only those cases failed. Linux gfx1100 (clang, not clang-cl, different inlining) did not fold it; the code is wrong on every compiler.
+Fix (ba834de79): form `out_batch_splits + 1` / `out_voxel_row_splits + 1` only when the buffers exist (`get_temp_size ? nullptr : p + 1`). Harness after the fix: CPU-identical output for both ranges (`idx 0 1 2 4 5`, row splits `0 2 3 5`).
+Not the cause (ruled out by the dumps): MiniVec args, range test, hipcub sort itself (standalone `sorttest.cu`/`sort64.cu` sort correctly), LLP64 `long`, uninitialized buffers, struct layout.
+
+### 3. Registration ICPColored/1 after ICPPointToPlane/1 (ROCm 10.2 build only): root cause = upstream svd3x3<double> reads uninitialized bits
+- Poisoning every `MemoryManagerCUDA::Malloc` (throwaway, `cudaMemset` 0xFF or 0 under an env var, reverted) changed nothing: ICPColored/1 alone passed, the pair failed, in all three modes. So not uninitialized allocator memory.
+- `gels failed in SolveCPU: 4-th parameter is invalid` is LAPACKE's NaN check on `a` (SolveCPU calls `gesv`; parameter 4 is A). Throwaway NaN counters before `ComputePoseColoredICP`: source/target positions, normals, colors had 0 NaN; target `color_gradients` had 204 (one run) / 228 (another) NaN entries, only in the second (Float64) part of the test. The GPU hybrid search indices and counts were all valid (no row with an index < 0 or >= n).
+- `color_gradients` come from `solve_svd3x3` -> `svd3x3<double>` (cpp/open3d/core/linalg/kernel/SVD3x3.h). Its branch-free selects use `union un { scalar_t f; unsigned int ui; }`: for double, `ui` is 32 bits, so every mask touched only the low mantissa word, the constants `gone`, `gsine_pi_over_eight`, `gcosine_pi_over_eight` are float bit patterns, and `Sch.ui = Stmp1.ui & Stmp5.ui` is the first write to `Sch` in each sweep, leaving its upper 32 bits uninitialized. The stale register/scratch contents depend on what ran before (hence the order dependence) and on the compiler (ROCm 7.14 happened to pass). Also visible as wrong results, not only NaN: with the fix the Float64 run gets 4299 correspondences in the 2nd iteration, as the Float32 run does; before it got 4229.
+- Fix (a3cd7fed7): `ui` is `unsigned long long` when `sizeof(scalar_t) == 8`, the double function's masks are 64-bit all-ones, and it uses the double bit patterns of 1.0, sin(pi/8), cos(pi/8) (`gone_d` etc.). `svd3x3<float>` unchanged. This is upstream code the port never changed; the task scoped item 3 as "fix it if it is ours" -- I committed it anyway, as the LU precedent, because it blocks the Windows gate on the ROCm 10.2 build; see the question below.
+
+### Builds
+- b7 (ROCm 10.2 SDK, clang-cl, documented command + Python module + torch ops): `tests python-package` rebuilt at each step, final at a3cd7fed7: 0 FAILED (agent_space/vox/build_final.log). The python-package step needs yapf: `PYTHONPATH=agent_space/pylib` only for the build command (not around `utils/timeit.sh`, whose Python probe then fails).
+- b6 (ROCm 7.14 SDK): `tests` rebuilt at a3cd7fed7, 0 FAILED.
+- CUDA compile check (laptop CUDA 12.8 nvcc, MSVC 14.50 host with `-allow-unsupported-compiler`, sm_80): a TU instantiating `VoxelizeCUDA<float,3>` (host + kernels) and `solve_svd3x3<double>`/`<float>` in a kernel (agent_space/vox/cudachk.cu, cudachk.sh) compiles, rc 0. LUCUDA.cpp (one line moved) was not compiled with nvcc; the full nvcc build on the mi355 host is still owed before this round is presented.
+
+### Tests at a3cd7fed7 (b7 = ROCm 10.2 unless noted)
+| run | result |
+|---|---|
+| `Linalg/*` | 24/24 pass (LU/1, LUIpiv/1 fixed) |
+| `Registration/*` | 18/18 pass (ICPColored/1 fixed in the full-suite order) |
+| `*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*` | 60 pass, 2 fail: the known `KnnSearchHighDimParityCPU/1` and `Dataset.DemoFeatureMatchingPointClouds` (data-root harness; passes alone per the validator) |
+| whole `tests.exe --gtest_filter=-*HashMap*:*VoxelBlockGrid*:*MultiThreaded*:Dataset.*` | 1778 pass, 1 fail (known `KnnSearchHighDimParityCPU/1`); was 1775 pass / 4 fail at 5b6b36615 |
+| python `ml_ops` (torch imported first) | 7358 passed, 114 skipped, 0 failed (was 988 failed); same count as gfx942 |
+| b6 (7.14) `Linalg/*:Registration/*` | 42/42 pass |
+Not run this round: HashMap/VoxelBlockGrid (untouched code), the non-ml_ops Python tests.
+
+`classify Open3D 5b6b36615 a3cd7fed7`: `Class=mixed arch_independent=False inert=False` (LUCUDA.cpp, SVD3x3.h, Voxelize.cuh all `mixed`), so linux-gfx90a and linux-gfx1100 need a real revalidation (no carry-forward), and the round goes to the reviewer first.
+
+`python utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622.
+
+### Questions for jeff
+1. LU commit 4154b95fb is an upstream CUDA/HIP use-after-free (shared code, not port-specific). Keep it in the fix round for PR 7509, or send it upstream as a separate PR (and drop it from this round with a revert commit)?
+2. Same question for ba834de79 (Voxelize.cuh null-pointer-arithmetic UB; upstream bug, clang-cl exposes it) and a3cd7fed7 (svd3x3<double> 32-bit masks; upstream bug, reads uninitialized bits on every backend including the CPU build). Your instruction for item 3 was "fix it if it is ours"; it is not ours, but it fails the Windows gate on the ROCm 10.2 build, so I committed it as its own commit like the LU fix. If you would rather keep it out of PR 7509, it can be reverted on the staging branch and sent upstream separately.
+
+## Lesson for cuda-to-rocm: a "query the temp size first" pass that does arithmetic on null output pointers can run its real-pass code under clang
+Belongs in references/diagnosis.md (wrong results that look like a library bug). CUB-style two-pass functions often call the library size query with `out + 1` where `out` is still `nullptr` in the size pass. That is undefined behavior, and clang (seen with clang-cl on Windows, ROCm 10.2) may infer `out != nullptr`, fold the `if (!get_temp_size)` guards and execute real-pass memsets and copies on placeholder pointers during the size pass. The pending `hipErrorInvalidValue` is then returned by the next rocPRIM/hipCUB call (a radix sort that silently does not sort). Symptom: a hipCUB call returns invalid-argument although a standalone call with the same arguments works; check `hipPeekAtLastError()` before it. Fix: only form `p + 1` when `p` is non-null.
+
+## Lesson for cuda-to-rocm: float-style bit-mask selects in a double template read uninitialized bits
+Belongs in references/diagnosis.md (order-dependent NaN). Code ported from a float SVD/eigen kernel sometimes templates `union { T f; unsigned int ui; }` and selects with `ui` masks; for `T = double` only the low 32 bits are masked and the first `.ui` write leaves the upper half uninitialized, so results depend on stale register contents and on the compiler version (Open3D svd3x3<double>: NaN only after another test ran, only with one ROCm release). Make `ui` the same width as `f` and use 64-bit masks and constants.

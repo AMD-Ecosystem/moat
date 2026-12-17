@@ -261,3 +261,17 @@
 {"kind":"phase","ts":"2026-12-17T12:42:01Z","phase":"compile","seconds":687.744,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
 {"kind":"phase","ts":"2026-12-17T12:42:46Z","phase":"compile","seconds":5.981,"exit":0,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
 {"kind":"session","ts":"2026-12-17T13:13:19Z","epoch":1797513199.108614,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-17T14:42:51Z","phase":"compile","seconds":73.954,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T14:44:26Z","phase":"compile","seconds":5.807,"exit":0,"cmd":"env PYTHONPATH=D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\pylib bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T14:44:41Z","phase":"test","seconds":0.182,"exit":1,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_py2_b7.bat -c \"import torch,pytest;raise SystemExit(pytest.main(['-q','-p','no:cacheprovider','ml_ops']))\""}
+{"kind":"phase","ts":"2026-12-17T14:46:10Z","phase":"test","seconds":84.782,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_py2_b7.bat D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\vox\\run_mlops.py ml_ops"}
+{"kind":"phase","ts":"2026-12-17T14:46:18Z","phase":"test","seconds":0.807,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b7.bat --gtest_filter=Linalg/*"}
+{"kind":"phase","ts":"2026-12-17T14:47:09Z","phase":"compile","seconds":7.467,"exit":0,"cmd":"bash agent_space/o3d_build_cl10.sh tests"}
+{"kind":"phase","ts":"2026-12-17T14:52:40Z","phase":"compile","seconds":73.075,"exit":0,"cmd":"env PYTHONPATH=D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\pylib bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-17T14:52:46Z","phase":"test","seconds":0.839,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b7.bat --gtest_filter=Linalg/*"}
+{"kind":"phase","ts":"2026-12-17T14:53:05Z","phase":"test","seconds":17.944,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b7.bat --gtest_filter=Registration/*"}
+{"kind":"phase","ts":"2026-12-17T14:53:30Z","phase":"test","seconds":24.12,"exit":1,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b7.bat --gtest_filter=*NearestNeighbor*:*KnnIndex*:*FixedRadiusIndex*:*Knn*:*Hybrid*:*Registration*:*Feature*"}
+{"kind":"phase","ts":"2026-12-17T14:55:01Z","phase":"test","seconds":82.549,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_py2_b7.bat D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\vox\\run_mlops.py ml_ops"}
+{"kind":"phase","ts":"2026-12-17T14:57:30Z","phase":"test","seconds":147.787,"exit":1,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b7.bat --gtest_filter=-*HashMap*:*VoxelBlockGrid*:*MultiThreaded*:Dataset.*"}
+{"kind":"phase","ts":"2026-12-17T14:57:56Z","phase":"compile","seconds":13.926,"exit":0,"cmd":"bash agent_space/o3d_build_cl.sh tests"}
+{"kind":"phase","ts":"2026-12-17T14:58:11Z","phase":"test","seconds":10.347,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\wt-Open3D\\agent_space\\run_tests_b6.bat --gtest_filter=Linalg/*:Registration/*"}
