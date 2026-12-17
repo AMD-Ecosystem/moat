@@ -2600,3 +2600,8 @@ None of the review's own. On the porter's six questions:
 - Question 2: this review reproduced the bisect on this GPU (table above), so the NVIDIA check needs only ff26492e and 326e423b on the H100.
 - Question 3: agreed. The gate as written cannot pick up gfx950 or gfx1100 by accident (95, 110).
 - Question 6: agreed, with the validators after question 3's measurements. The project goes back to the porter now for finding 1, which is a docs-only commit.
+
+## Rulings 2026-12-17 (jeffdaily) on porter round 11 questions 2 and 4
+
+- Question 2 (Llama-3.2-1B Q4_0 parity 0.0566 against 0.055, bisected to upstream 326e423b): (a) keep the MI300 defaults and check NVIDIA parity first. No H100 was free (one node down, the other fully held), so Jeff ruled to run it on the cluster's RTX PRO 4000 Blackwell node at ff26492e, 326e423b and 69bdf068. Result recorded here when it lands.
+- Question 4 (logits-norm overrun): stays out of the MI300 PR; offered later as its own small shared-code PR (deferral `jitllm-logits-norm-overrun`).
