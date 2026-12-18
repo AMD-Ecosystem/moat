@@ -6472,3 +6472,136 @@ No GPU used. Compares `195aefeb251f36a9c396062994d6b344e68a92f4` (validated) wit
   `bash build.sh af2 af3 --archs="gfx942 gfx90a"` -> `built af2 / af3 for gfx942 gfx90a` (old 12 min, new 11.5 min).
 - `python3 utils/codeobj_diff.py agent_space/carry-forward/old agent_space/carry-forward/new`: `verdict=identical`; cf-af2 (71 exports), cf-af3 (75 exports), cpp/featurise/featurise and the three cpp/rfd4p binaries all identical (exported symbols and device ISA).
 - Each fat binary carries both gfx942 and gfx90a code objects (2 each; read from the bundles directly); the ISA text compared is 140674313 characters per build with 71976 `v_mfma` and no `v_wmma` in either build.
+
+## Validation 2026-12-17 (linux-gfx950, MI355X on the Crusoe cluster, validator; revalidation at dceaeb5, the gfx11 and gfx12 WMMA layers; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4, rocBLAS 5.7, rocprofiler-sdk 1.4.1 sonames)
+
+Scope: colabfold-cuda `moat-port` @ `dceaeb5f5704dd8ab314089a33e691e742634a10` (head_sha = reviewed_sha), cpp submodule AMD-Ecosystem/colabfold-cpp
+`moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git rev-parse HEAD` and `git -C cpp rev-parse HEAD` in the fresh recursive clone that was built;
+`git status --porcelain` empty in both before the gates and after them). This card's last validation was at `195aefeb`; the delta is `4af8e04` (gfx11
+WMMA), `db99408` (W7800 baseline re-record) and `dceaeb5` (gfx12 WMMA). The reviews found gfx950 device code byte-identical across it; the GPU run was
+done anyway. This is the first run on a Crusoe (Spur) node, not on the host of the earlier gfx950 records: one MI355X (job GPU index 5 of node
+crsuse2-m2m-v3-209, `rocminfo`: "AMD Instinct MI355X", `gate_baseline.gpu()` = `mi355x`, so the gate read `af2/gate-baseline.mi355x.json`), every GPU run under
+`ulimit -c 0`, in the pinned `rocm/pytorch@sha256:3174cb70...` container (Python 3.14, used only as the runtime for the gates and as the base for hipcc from the
+wheels; nothing of its own ROCm is linked). Weights as ruled: the cached AF2 five (model_1_ptm, model_2_ptm, model_3_ptm, model_1_multimer_v3,
+model_5_multimer_v3), boltz2, intellifold2, opendde v1 and, by GMNGeoffrey's ruling, openbind0, copied from another host's `~/.cache/localfold` (nothing fetched
+from the job; the cache dir holds no `af3am-af3`, checked by the job and again afterwards); no `--accept-model-terms`, every `cf-af3` call with an explicit
+non-af3 `--model=`, no AlphaFold 3 weights; the served arm model-filtered. The af2 oracle arm was not run (no `af2/data-*/oracle` dump on this cluster).
+
+### Build (CPU-only job, then the GPU job; no heavy CPU work held a GPU)
+
+```
+# job 437735, CPU only, 32 cpus: venv + wheels + the README build for gfx950
+python3 -m venv venv && source venv/bin/activate
+pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.1.0"
+rocm-sdk init
+bash build.sh af2 af3 --archs="gfx950"      # hipcc 7.16.26385 on PATH, no nvcc: built ./cf-af2 ./cf-af3, real 2m49s, 0 errors
+# job 437816, CPU only: the device libraries a GPU-less install does not pick (see the lesson below)
+pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm-sdk-device-gfx950==10.1.0" && rocm-sdk init
+```
+`md5sum`: cf-af2 7ccf593ff2840db91500b5645a47d237, cf-af3 033d1f38976c5f6917188a58df954b67. The CUDA no-regression compile was not repeated here: it passed
+at this head on another host (CUDA 12.8.93, g++ 13.3, `--archs="70 75 80 89 90 100"`, exit 0, 6 min 48 s, 0 error lines; the primary's `agent_space/cuda-compile/result.md`),
+and the gate tests the code, not the arch.
+
+### Gates (job 437821, node 209, one GPU; `utils/timeit.sh` equivalent walls in the last column)
+
+```
+python3 af2/gate.py --only=folds,refusals,served,multi --tmp=$OUT/af2-gate                        # 137 s
+python3 af2_arms.py $OUT/af2-arms --no-fp8 <the 12 fold cases>                                       # 74 s
+python3 af2_arms.py $OUT/af2-arms --exact  <the 12 fold cases>                                       # 30 s
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=$OUT/af3-gate         # 27 s
+python3 af3_served.py $OUT/af3-gate boltz2,intellifold2,opendde,openbind0                             # 26 s
+python3 af3_arms.py $OUT/af3-arms --no-fp8 boltz2,intellifold2,opendde,openbind0                      # 26 s
+python3 af3_arms.py $OUT/af3-arms --exact  boltz2,intellifold2,opendde,openbind0                      # 16 s
+python3 dev/test_trunk.py af2 --model=model_1_ptm                                                     # 18 s
+python3 dev/test_trunk.py af3 --model=boltz2                                                          # 24 s
+python3 af3_arms.py $OUT/af3-standin {-,--no-fp8,--exact} boltz2 standin   # 61 / 60 / 30 s
+```
+`af2_arms.py`, `af3_arms.py` and `af3_served.py` are the earlier jobs' drivers (the gate's own `fold_cases()` / `run_fold()`, `cases()` / `run()` and
+`served_arm()` with a flag appended or the case list filtered by model); `af3_arms.py ... standin` runs the nine cases whose model is af3 with
+`--model=boltz2`, asserting that af3 is never named.
+
+**af2 gate: exit 0, no MOVED, held to this card's own `af2/gate-baseline.mi355x.json`** (five cases in it, as ruled): 12 of 12 folds ok, 2 of 2 refusals ok,
+17 of 17 served folds on the five model servers rms 0.0000 A / max 0.000 A against their cold folds, 3 of 3 multi checks. The twelve score triples (RMSD A /
+pLDDT / pTM) equal this card's d5c966e record to the printed digit, so the matrix-core layers for the other targets changed nothing on gfx950:
+
+| case | default (FP8 on) | gate time (ms) | `--no-fp8` | `--exact` |
+|---|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6082 | 291 | same | 1.883 / 85.35 / 0.6084 |
+| 5caj-seq | 21.832 / 31.97 / 0.2133 | 192 | same | 21.881 / 31.95 / 0.2132 |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | 192 | same | 0.208 / 97.47 / 0.9274 |
+| 1brs-multimer | 17.271 / 38.33 / 0.1799 | 505 | same | 17.175 / 38.36 / 0.1812 |
+| 1brs-multimer-template | 0.288 / 94.93 / 0.8926 | 497 | same | 0.286 / 94.92 / 0.8924 |
+| 6mrr-x12-monomer | 0.898 / 81.28 / 0.2348 | 6644 | same | 0.902 / 81.34 / 0.2346 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1646 | 1.808 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1793 | same | same |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 192 | same | 0.227 / 97.75 / 0.9327 |
+| 5caj-seq-model3 | 22.967 / 31.38 / 0.2152 | 194 | same | 23.136 / 31.18 / 0.2149 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 | 494 | same | 0.245 / 95.75 / 0.9106 |
+| 5caj-two-slots | 0.206 / 97.47 / 0.9275 | 212 | same | 0.207 / 97.47 / 0.9275 |
+
+- `--exact` equals the 6368a69 record's `--exact` column on this card on every case (that column is the table the per-card baseline rests on); the
+  four cases the A100 file does not hold (5caj-seq, 1brs-multimer, 5caj-seq-model3, 1brs-multimer-template-model5) plus 6mrr-x12-monomer pass against the
+  mi355x file, and each agrees with the `--exact` fold above within the gate's tolerances (largest: 5caj-seq-model3, 0.169 A of 0.230 A allowed).
+- `--no-fp8` equals the default fold's score triple on every case but 5caj-msa (RMSD 1.808 vs 1.809), the one input whose outer product mean reaches the e4m3
+  GEMM, as at 6368a69 and d5c966e.
+- Times: 6mrr-x12-monomer's default fold is 6.6 s against 32.6 s at 6368a69 (the MFMA layer) and 10.7 s under `--exact`; 5caj-msa 1.65 s against 3.13 s
+  `--exact`. The small cases still read slower than `--exact` (6mrr 291 vs 128 ms, a 68-residue fold that is launch-bound).
+
+**af3 gate: exit 0**, `--defaults rows` ok, held to the A100 file (the af3 gate has no per-card file): 5 of 5 folds ok, including the new case:
+
+| case | default | `--no-fp8` | `--exact` | A100 baseline |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.577 / 96.49 / 0.8072 | same | 0.581 / 96.48 / 0.8113 | 0.578 / 96.49 / 0.8093 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | same | 1.615 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 |
+| opendde-6mrr | 0.820 / 89.58 / 0.8737 | same | 0.820 / 89.57 / 0.8736 | 0.823 / 89.58 / 0.8727 |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9757 | same | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 |
+| **openbind0-6mrr** | 1.735 / 83.74 / 0.7951 (3.45 s) | same | 1.700 / 83.72 / 0.7945 (0.74 s) | 1.718 / 83.61 / 0.7926 |
+
+- **openbind0-6mrr** (OpenFold3 / OpenBind-0, first run on this card): ok against the A100 file (RMSD +0.017 A of the 0.05 allowed, pLDDT +0.13, pTM +0.0025),
+  and the default fold is 0.035 A from this card's own `--exact` fold. Default and `--no-fp8` are the same fold. It also serves: two served folds on one
+  openbind0 server, rms 0.0000 A / max 0.000 A against the cold fold.
+- Model-filtered served arm (boltz2 3 folds, intellifold2 2, openbind0 2, opendde 2): 9 of 9, all rms 0.0000 A / max 0.000 A, exit 0. The `served seeds`
+  row (which folds the af3 model) was not run.
+- Default equals `--no-fp8` on every af3 case (no e4m3 GEMM is reachable in cf-af3 on this path). The default and `--exact` numbers of the four models that
+  the 6368a69 and d5c966e records hold are equal to those records to the printed digit.
+- `python3 dev/test_trunk.py af2 --model=model_1_ptm`: PASS x3 (`--exact`, `--no-fp8`, default); `af3 --model=boltz2`: PASS x3.
+
+**Boltz-2 stand-in for the nine af3-model inputs** (the ruling's notes-only commands; `af3_arms.py ... standin`, 27 folds, no refusal, no NaN). RMSD /
+pLDDT / pTM, bond rms (A) where the gate scores them:
+
+| input | default | `--no-fp8` | `--exact` |
+|---|---|---|---|
+| 6mrr | 0.577 / 96.49 / 0.8072 | same | 0.581 / 96.48 / 0.8113 |
+| 6mrr-gol-sep3 | 1.635 / 88.65 / 0.9240, ligand 0.061 | same | 1.631 / 89.05 / 0.9253, ligand 0.071 |
+| dna-duplex | - / 95.27 / 0.5750, nucleic 0.064 | same | - / 95.26 / 0.5744, nucleic 0.064 |
+| dna-5cm | - / 91.16 / 0.8000, ligand 0.039, nucleic 0.035 | same | - / 91.12 / 0.7978, same bonds |
+| kitchen-sink | - / 68.18 / 0.9408, ligand 0.528, nucleic 0.035 | same | - / 66.27 / 0.9525, ligand 0.517, nucleic 0.036 |
+| glycan | - / 94.19 / 0.8810, ligand 0.029 | same | - / 94.23 / 0.8861, ligand 0.027 |
+| 5caj-msa | 1.620 / 95.13 / 0.9556 | same | 1.625 / 95.13 / 0.9552 |
+| 5caj-template | 0.267 / 97.75 / 0.9757 | same | 0.267 / 97.75 / 0.9759 |
+| 1brs-template | 0.561 / 96.09 / 0.9691 | same | 0.567 / 96.14 / 0.9689 |
+
+`--exact` equals the 6368a69 record's stand-in `--exact` column to the digit on all nine. The default (f16) fold differs from 6368a69's by a card-rounding digit
+on eight inputs; the one larger move is the kitchen sink, upstream's own card-dependent case (chaotic: two seeds, ten modified residues, ions, a glycan): default
+pLDDT 68.18 here against 65.98 at 6368a69 on this card, 64.60 on gfx942 at 6368a69 and 66.27 under f32 on every card; its ligand rms 0.528 against 0.517 f32 (the gate
+allows 0.01 on a baselined case, and the stand-in has no baseline). Not a gate case (the af3 kitchen-sink input runs af3 weights, which are not used), so no verdict rests on it;
+a person may want to know that this input's f16 pLDDT moved 2.2 points since the matrix-core kernels landed while its `--exact` stayed put.
+
+### Closing checks
+
+- Jargon: `python3 utils/jargon.py --port colabfold-cuda` clean at this head. Documentation: README Install section carries the ROCm build (wheels, `rocm-sdk init`,
+  `bash build.sh af2 af3`, `--archs=`, `--rocm-path=`, FP8 default on gfx950, `--profile` through rocprofiler-sdk); it names no device-library package, see the lesson.
+- Integrity: `git status --porcelain` empty in the built clone and in `cpp` after the build and the gates; no baseline file written; no fork commit.
+- Not run here: the af2 oracle arm (no oracle dump), `--gpus=2` and the bf16 pair on this card's 160 KB LDS (one GPU per job), omm relax, the featuriser host tests
+  (arch-independent, run on gfx942), `--profile` (unchanged since d5c966e), `dev/scratch_proof.py`.
+- Crusoe jobs: 437735 (CPU build), 437809 and 437816 (CPU, device-library install; 437806 failed on a wrong family name), 437821 (the GPU run above). Two earlier GPU jobs
+  produced nothing: 437760 (script not yet staged, after a 366 s image pull) and 437799 (cancelled: every fold failed without the device libraries). `crusoe.sh status` empty at the end.
+
+### Lesson for moat-porting: a TheRock install made where no GPU is visible lacks the device libraries
+
+`pip install "rocm[libraries,devel]==V"` picks the target-specific `rocm-sdk-device-<gfx>` package from `offload-arch` at install time. In a CPU-only job
+(no `/dev/dri`) it picks none, installs "successfully", and builds fine (the compile needs only the headers and the compiler); every fold then fails at run time with
+`filesystem error: directory iterator cannot open directory: ... _rocm_sdk_devel/lib/rocblas/library`. `ROCM_SDK_TARGET_FAMILY=gfx950` is refused by the sdist's
+check at install time ("not available in the distribution (available: ... gfx942, gfx950)": the family name is the bare target, not `gfx95X-dcgpu`), and does not change
+the result; installing `rocm-sdk-device-gfx950==V` by name (then `rocm-sdk init`) does, 703 MB. So a build staged on a CPU-only job needs that one extra install before
+a GPU job runs from the same venv; and a cluster that has the image cached on only some nodes costs a 6 minute pull the first time a job lands on a new one (366 s here, holding the GPU).
