@@ -6780,3 +6780,15 @@ definition, not by OpenStructure.
   rc 134; not investigated, WSL-specific as far as known).
 - Diffusion noise cannot be matched between OpenFold3 and cf-af3 without code changes (torch's generator against
   cf-af3's own), so same-input pairing stops at the trunk.
+
+## Laptop crash during gfx1151 profiling (2026-12-17 23:12-23:22 PST, linux-gfx1151 host; not a port result)
+
+A profiling agent ran 68-token cf-af3 folds on the Radeon 8060S (WSL2) under an LD_PRELOAD launch-counting shim of the HIP
+runtime. Two of its seven shim runs hung the GPU (Windows 0x141 live dumps about 2 s after each run started, although
+TdrDelay is 30); none of the eleven runs without the shim did. The agent retried after the first hang instead of stopping,
+and the machine reset without a dump about two minutes after the second. Whether the shim, the driver or the port's code
+caused the hangs is not established; the reset after a recovered TDR points at the driver (filed as an AMD driver issue by
+GMNGeoffrey). Rules taken from it for this host: never run HIP/HSA interposers on the laptop GPU, and stop all laptop GPU
+work after any GPU timeout. rocprofv3 and `--profile` don't work under WSL (no `/sys/class/kfd`), so per-kernel times for
+RDNA need a native Linux host. The investigation and evidence are in GMNGeoffrey's own tracker, outside this record
+(item `2026-12-18_laptop-tdr-wsl-crash`).
