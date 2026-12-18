@@ -6781,3 +6781,19 @@ definition, not by OpenStructure.
 A per-kernel profile of short folds on the linux-gfx1151 host was not possible: that host runs the GPU through WSL2,
 where rocprofv3 and cf-af3's `--profile` don't work (no `/sys/class/kfd`), and the attempt was stopped for host
 reasons unrelated to the port. Per-kernel times for short sequences on RDNA need a native Linux RDNA host.
+
+## Emulated gfx1100 and gfx1201 checks (2026-12-18, rocjitsu; supporting evidence, not a real-GPU pass)
+
+linux-gfx1100 and linux-gfx1201 last validated at `195aefeb`, before the gfx11 (`4af8e04`) and gfx12 (`dceaeb5`) WMMA forms
+of the fragment layer, and neither card was available. As interim evidence both targets ran under the rocjitsu GPU emulator
+(10.4.0a20261215, device configs for a W7900-class gfx1100 and a gfx1201), the emulated device identity checked on every run.
+- Fragment layer (`af3/src/mfma.cuh`), a small HIP harness on random inputs including the partial-wavefront fallback:
+  matches an fp64 host reference on emulated gfx1100 and gfx1201.
+- End to end, `cf-af2` 6mrr and `cf-af3 --model=boltz2` 6mrr built for each target: every emulated fold is within 0.002 to
+  0.007 A CA RMSD, 0.03 pLDDT and 0.0006 pTM of the same fold on real gfx1151; e.g. emulated gfx1100 cf-af3 boltz2 6mrr
+  (seed 42) 0.580 / 96.47 / 0.8118 against real gfx1151 0.580 / 96.45 / 0.8124 and the W7800 gate record 0.582 / 96.48 /
+  0.8111. Emulated output is never bitwise equal to silicon (the emulator's WMMA rounding differs).
+What this shows: the gfx11 and gfx12 WMMA layers and the gfx1201 FP8 path run and give correct structures on the emulator's
+models of those targets. What it does not show: a real gfx1100 / gfx1201 pass, timing, races that only silicon exposes, or
+driver behaviour; one protein, one seed; the emulated runs linked ROCm 7.2.0 libraries, not the TheRock 10.1.0 wheels.
+The platforms stay at `195aefeb` until a real run.
