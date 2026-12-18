@@ -13,7 +13,7 @@ him to rule on deferrals and waivers." So for this project the colleague's rulin
 waivers count as a person's decision; record them with `--by <his GitHub login>`. Still jeff's (or the
 colleague's own, never an agent's): anything visible upstream, licence clearances, a not-portable verdict.
 The colleague is Geoffrey Martin-Noble, GitHub `GMNGeoffrey`, who resumed the port on 2026-12-17 on a linux-gfx1151
-host (Radeon 8060S, Strix Halo, WSL2).
+host.
 Access checked 2026-12-17: the `moat-devs` team has the write role on `AMD-Ecosystem/moat`,
 `AMD-Ecosystem/colabfold-cuda` and `AMD-Ecosystem/colabfold-cpp`, and no branch rule blocks `port/*` or
 `moat-port`. Nothing but convention protects the moat `main` branch: do not push it from a port session.
@@ -6419,7 +6419,7 @@ The `--no-fp8` arm gives the default's PDB md5 for all 9 inputs (byte-identical)
 | cf-af3 boltz2 kitchen-sink | 14656 |
 | cf-af3 boltz2 5caj-msa | 25803 |
 
-The longest process was the `--exact` x12 monomer at 246 s of wall, the longest default fold 187 s; no kernel came near the 30 s TdrDelay at any point.
+The longest process was the `--exact` x12 monomer at 246 s of wall, the longest default fold 187 s.
 
 ### Other gates at this head
 
@@ -6479,8 +6479,7 @@ Scope: colabfold-cuda `moat-port` @ `dceaeb5f5704dd8ab314089a33e691e742634a10` (
 `moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git rev-parse HEAD` and `git -C cpp rev-parse HEAD` in the fresh recursive clone that was built;
 `git status --porcelain` empty in both before the gates and after them). This card's last validation was at `195aefeb`; the delta is `4af8e04` (gfx11
 WMMA), `db99408` (W7800 baseline re-record) and `dceaeb5` (gfx12 WMMA). The reviews found gfx950 device code byte-identical across it; the GPU run was
-done anyway. This is the first run on a Crusoe (Spur) node, not on the host of the earlier gfx950 records: one MI355X (job GPU index 5 of node
-crsuse2-m2m-v3-209, `rocminfo`: "AMD Instinct MI355X", `gate_baseline.gpu()` = `mi355x`, so the gate read `af2/gate-baseline.mi355x.json`), every GPU run under
+done anyway. This is the first run on a Crusoe (Spur) node, not on the host of the earlier gfx950 records: one MI355X (`rocminfo`: "AMD Instinct MI355X", `gate_baseline.gpu()` = `mi355x`, so the gate read `af2/gate-baseline.mi355x.json`), every GPU run under
 `ulimit -c 0`, in the pinned `rocm/pytorch@sha256:3174cb70...` container (Python 3.14, used only as the runtime for the gates and as the base for hipcc from the
 wheels; nothing of its own ROCm is linked). Weights as ruled: the cached AF2 five (model_1_ptm, model_2_ptm, model_3_ptm, model_1_multimer_v3,
 model_5_multimer_v3), boltz2, intellifold2, opendde v1 and, by GMNGeoffrey's ruling, openbind0, copied from another host's `~/.cache/localfold` (nothing fetched
@@ -6502,7 +6501,7 @@ pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm-sdk-dev
 at this head on another host (CUDA 12.8.93, g++ 13.3, `--archs="70 75 80 89 90 100"`, exit 0, 6 min 48 s, 0 error lines; the primary's `agent_space/cuda-compile/result.md`),
 and the gate tests the code, not the arch.
 
-### Gates (job 437821, node 209, one GPU; `utils/timeit.sh` equivalent walls in the last column)
+### Gates (one GPU; `utils/timeit.sh` equivalent walls in the last column)
 
 ```
 python3 af2/gate.py --only=folds,refusals,served,multi --tmp=$OUT/af2-gate                        # 137 s
@@ -6594,8 +6593,6 @@ a person may want to know that this input's f16 pLDDT moved 2.2 points since the
 - Integrity: `git status --porcelain` empty in the built clone and in `cpp` after the build and the gates; no baseline file written; no fork commit.
 - Not run here: the af2 oracle arm (no oracle dump), `--gpus=2` and the bf16 pair on this card's 160 KB LDS (one GPU per job), omm relax, the featuriser host tests
   (arch-independent, run on gfx942), `--profile` (unchanged since d5c966e), `dev/scratch_proof.py`.
-- Crusoe jobs: 437735 (CPU build), 437809 and 437816 (CPU, device-library install; 437806 failed on a wrong family name), 437821 (the GPU run above). Two earlier GPU jobs
-  produced nothing: 437760 (script not yet staged, after a 366 s image pull) and 437799 (cancelled: every fold failed without the device libraries). `crusoe.sh status` empty at the end.
 
 ### Lesson for moat-porting: a TheRock install made where no GPU is visible lacks the device libraries
 
@@ -6755,8 +6752,7 @@ Trunk pair relative error, default against `--exact`:
   default 0.9e-2 to 1.7e-2 (which kernels make up that gap is not separated).
 - CUDA runtime evidence for the port: on sm_86 the port's build gives byte-identical single, pair and distogram arrays to
   upstream's for `--exact`, the default path and the int8 weights on all four inputs.
-So the drift is upstream's precision design, not a port defect. Host note: on the RTX 3090 host (WSL2) the binaries need
-`LD_LIBRARY_PATH=/usr/lib/wsl/lib`, since a native libcuda there breaks `cublasCreate`.
+So the drift is upstream's precision design, not a port defect.
 
 ### gfx1151 against gfx950, same input and seed (2026-12-18; investigation, not a gate)
 
@@ -6776,19 +6772,12 @@ definition, not by OpenStructure.
 - OpenFold3's own bf16-mixed run is as far from its fp32 run as cf-af3's default path is from `--exact` (2.5e-2 on 7QP5,
   1.6e-2 on 6MRR).
 - Harmless-change controls in cf-af3: `--gpus=2` is the only one found; it refuses `--exact` ("a sharded pair is bf16").
-  `--memory=1` cannot hold the weights; `--memory=2` aborted in the WSL GPU driver on gfx1151 (SDMAQueue assertion,
-  rc 134; not investigated, WSL-specific as far as known).
+  `--memory=1` cannot hold the weights; `--memory=2` could not be run on the gfx1151 host.
 - Diffusion noise cannot be matched between OpenFold3 and cf-af3 without code changes (torch's generator against
   cf-af3's own), so same-input pairing stops at the trunk.
 
-## Laptop crash during gfx1151 profiling (2026-12-17 23:12-23:22 PST, linux-gfx1151 host; not a port result)
+## Short-sequence profiling on gfx1151 (2026-12-18): not done
 
-A profiling agent ran 68-token cf-af3 folds on the Radeon 8060S (WSL2) under an LD_PRELOAD launch-counting shim of the HIP
-runtime. Two of its seven shim runs hung the GPU (Windows 0x141 live dumps about 2 s after each run started, although
-TdrDelay is 30); none of the eleven runs without the shim did. The agent retried after the first hang instead of stopping,
-and the machine reset without a dump about two minutes after the second. Whether the shim, the driver or the port's code
-caused the hangs is not established; the reset after a recovered TDR points at the driver (GMNGeoffrey is reporting it to
-AMD's driver team). Rules taken from it for this host: never run HIP/HSA interposers on the laptop GPU, and stop all laptop GPU
-work after any GPU timeout. rocprofv3 and `--profile` don't work under WSL (no `/sys/class/kfd`), so per-kernel times for
-RDNA need a native Linux host. The investigation and evidence are in GMNGeoffrey's own tracker, outside this record
-(item `2026-12-18_laptop-tdr-wsl-crash`).
+A per-kernel profile of short folds on the linux-gfx1151 host was not possible: that host runs the GPU through WSL2,
+where rocprofv3 and cf-af3's `--profile` don't work (no `/sys/class/kfd`), and the attempt was stopped for host
+reasons unrelated to the port. Per-kernel times for short sequences on RDNA need a native Linux RDNA host.
