@@ -273,6 +273,31 @@ Command: `PYTHONPATH=<src>:<rocpyjpeg>/lib BUILD_MONAI=1 LD_PRELOAD=<devel>/lib/
 - Unit-suite net after fixes: 0 port failures on gfx942.
 - Environment trap for the record: OpenBLAS in this venv supports 160 threads and the host has 384 CPUs; the weight-module run (below) segfaulted in `test_swin_unetr` until `OPENBLAS_NUM_THREADS=32` was set.
 
+### Weight modules with downloads blocked (gfx942)
+The excluded weight modules were run on their own with every download blocked (`http(s)_proxy=http://127.0.0.1:9`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`) and empty `TORCH_HOME`/`HF_HOME`/`MONAI_DATA_DIRECTORY`, so no pretrained weight was loaded and their non-pretrained cases still ran on the GPU: `runner.py -p '^(?:<weight modules>)$' --timeout 600` with `OPENBLAS_NUM_THREADS=32`: **Ran 751, errors 78, skipped 186, 487 passed.** All 78 errors are the block: 67 `URLError Connection refused`, 7 `ProxyError` (raw.githubusercontent.com, api.ngc.nvidia.com), 3 Hugging Face offline, 1 MLflow filesystem-backend refusal inside a bundle subprocess (see below). No GPU failure. (First attempt without `OPENBLAS_NUM_THREADS` segfaulted, exit 139, in `test_swin_unetr`: OpenBLAS 160-thread limit vs 384 CPUs.)
+
+### Integration (`tests/integration/*.py` one by one, as `runtests.sh --net`), gfx942
+29 of 35 files pass first time. The other six:
+- `test_auto3dseg_ensemble`: upstream excludes it from `--unittests` (TODO #8737). First run failed on the typing_extensions environment issue; rerun fails in the generated `dints_0/scripts/train.py` subprocess with `mlflow.exceptions.MlflowException: The filesystem tracking backend (e.g., './mlruns') is in maintenance mode` -> upstream/dependency (MLflow 3.18.2 vs the auto3dseg templates' file-store default; `mlflow>=3.15.2` admits it). Not port.
+- `test_integration_gpu_customization`: same MLflow filesystem-backend exception in the auto3dseg subprocess. Upstream/dependency, not port.
+- `test_integration_lazy_samples`: `KeyError: 'filename_or_obj'` at `item.meta["filename_or_obj"]` (line 143). Identical failure on the unmodified upstream base f300d3de on this host (src checked out at f300d3de, same `_C.so`, then back to the port). Upstream (or a dependency-version interaction), not port.
+- `test_integration_unet_2d`: `TimedCall(seconds=20)` timed out on the first run and on two fresh-process reruns; after an in-process run filled the MIOpen kernel cache (`~/.cache/miopen`), the unmodified test passed in 10.3 s. Environment (cold MIOpen kernel compile in the spawned child), rerun passes.
+- `test_integration_segmentation_3d` and `test_integration_workflows`: every stored reference value matched (`matched ... losses/best_metric/infer_metric/output_sums`); the failure is the exact `assert_allclose(repeated[0], repeated[i])` across repeated trainings (max abs 1.4e-4 / rel 1.8e-3, and 2.4e-7). Root cause measured: MIOpen Conv3d backward-weights is not bit-reproducible even with `torch.use_deterministic_algorithms(True)` and `cudnn.deterministic=True` (MONAI's `set_determinism` sets the latter). Single UNet step: 1 of 63 gradients differs, `model.2.1.conv.unit0.conv` = `Conv3d(1, 1, 3, padding=1)` at 96^3. Pure-PyTorch repro (`MIOPEN_LOG_LEVEL=5` shows `BWrW Chosen Algorithm: ConvDirectNaiveConvWrw`):
+
+  ```python
+  import torch
+  torch.use_deterministic_algorithms(True); torch.manual_seed(0)
+  x = torch.rand(4, 1, 96, 96, 96, device="cuda"); c = torch.nn.Conv3d(1, 1, 3, padding=1).cuda(); g = torch.rand_like(x)
+  r = []
+  for _ in range(5):
+      c.weight.grad = None; c(x).backward(g); r.append(c.weight.grad.clone())
+  print(max((r[0] - q).abs().max().item() for q in r[1:]), r[0].abs().max().item())
+  ```
+
+  gives 0.19 on values of 8.8e5 (2e-7 relative); `Conv3d(16,1)` at 96^3 also differs, `(1,1)` at 32^3 and `(16,16)` at 48^3 are exact. ROCm platform defect (registered `miopen-conv3d-wrw-nondeterministic`, rocm-bug-report; not yet searched upstream or rerun on a newer ROCm, which the bug-report rule requires before a draft). Not port; no test change made, since loosening an exact-repeatability assertion is a decision for after the MIOpen question is settled.
+
+Port failures in integration: none.
+
 ### What the later validators must run
 
 Common to every Linux platform (gfx1100 wave32 next; gfx90a/gfx1201 if available), in a job venv, at the recorded `head_sha`:
@@ -293,3 +318,17 @@ windows-gfx1151 (last, only after both Linux gates pass at the same head):
 
 ### CUDA no-regression (plan risk 14): not run this round
 The diff touches no `.cu`, `setup.py` or `loader.py` file, so no nvcc compile is owed by the plan's rule; the Python changes (`functional.py`, `image_reader.py`, `dataset.py`, `utils.py`, `array.py`, new plugin) need their CUDA unit tests on a CUDA GPU with Kvikio. `cuda-not-validated: no CUDA GPU in this job (gfx942 fleet host); the mi355 host's nvcc run and a CUDA GPU run of test_spatial_gpu_support.py, test_gdsdataset.py, test_load_image.py, test_nvimgcodec_pydicom_reader.py remain to be done before the port goes to Jeff.`
+
+### Round outcome (2026-12-18, linux-gfx942)
+- Done: every plan item that runs on Linux: risk-1 fix, F1, F2, docs, the gfx942 build, plan test lists 1 and 2, the unit suite and the integration suite with every failure classified. One test fix found by the suite (Grad-CAM determinism, 588f5527). Head 588f5527e0c929ded32a91a67cb9413062b5fc12; stage set to `ported` for review.
+- Not done here and why: hipCIM/cuCIM paths (needs a cp312 venv; this job's venv is 3.11 and the job guard allows installs only into it); weight-loading tests (licence ruling); CUDA no-regression (no CUDA GPU in this job); Windows build guards (no Windows host; plan risk 8 work happens when the windows-gfx1151 validator reports).
+- Questions for Jeff, each with a recommendation above: (1) fast-forward the fork's `dev` mirror; (2) the weight-licence list for the excluded unit modules; (3) the TheRock libva driver-path issue draft and the two GDSDataset upstream slips (plan open question 5); (4) delivery (plan open question 4).
+
+## Lesson for cuda-to-rocm: TheRock 10.2's bundled libva finds its VA driver through ROCM_PATH
+Extends the 2026-12-03 rocJPEG lesson above (`libraries.md`, image and video codecs). On the ROCm 10.2.0 pip SDK the bundled `librocm_sysdeps_va.so.2` builds its driver search path as `<root>/lib/rocm_sysdeps/lib`, where the root is `ROCM_PATH` when that is set and the core package otherwise. With `ROCM_PATH` pointing at the expanded devel tree (as many build setups do) rocJPEG initializes; with it unset, or pointing at the core tree, `rocJpegCreate` fails with `ROCJPEG_STATUS_NOT_INITIALIZED`, because only the devel tree carries `radeonsi_drv_video.so`. So a decoder that works in a build shell can fail in a clean runtime shell: test the decoder with `ROCM_PATH` unset. Also: rocPyDecode's CMake defaults its compiler to `/opt/rocm/lib/llvm/bin/amdclang++`, so on the pip SDK pass `-DROCM_PATH=$(rocm-sdk path --root)` as well as `CMAKE_PREFIX_PATH`. (MONAI porter, gfx942, ROCm 10.2.0)
+
+## Lesson for cuda-to-rocm: MIOpen Conv3d backward-weights is not bit-reproducible even in deterministic mode
+For `faults-numerics.md`. On ROCm 10.2.0 (MI300X), `torch.use_deterministic_algorithms(True)` plus `cudnn.deterministic=True` still leave the weight gradient of a large 3-D convolution varying run to run: MIOpen selects `ConvDirectNaiveConvWrw` for `Conv3d(1, 1, 3, padding=1)` on a (4,1,96,96,96) input and the gradient differs by about 2e-7 relative between identical backward calls (small inputs are exact). Symptom: a training-repeatability test that compares several seeded runs exactly fails, while every comparison against stored reference values passes. Find the layer by comparing per-parameter gradients of two identical steps; confirm with `MIOPEN_LOG_LEVEL=5`, which prints the chosen `BWrW` solver. Not something the port can fix; it is a platform defect to report (with the reproducer) rather than a reason to loosen the CUDA tolerance. Separately, MIOpen's default (non-deterministic) backward also makes two passes of a Grad-CAM-style computation differ by up to 1e-3 on near-zero values; a test that compares such passes exactly should set deterministic mode on ROCm. (MONAI porter, gfx942)
+
+## Lesson for moat-porting: two traps in a fleet job venv
+For the "Fleet hosts" section. (1) The amdsmi `.pth` fix puts `$(rocm-sdk path --root)/share/amd_smi` on `sys.path`, and that directory holds a `tests/` folder; a project whose test runner imports `tests.<module>` (MONAI's `tests/runner.py`) then resolves to it and every module fails with `No module named 'tests.<x>'`. Put the project source root first on `PYTHONPATH`. (2) A fleet job's default `PYTHONPATH` carries the dispatcher's `pylib` (jsonschema, typing_extensions 4.16 for MOAT's tools); pip in the job venv counts those as installed and never installs them into the venv, so a test run that replaces `PYTHONPATH` loses them (MLflow then fails on `typing_extensions.Sentinel`, `jsonschema.ValidationError` becomes a placeholder). Install such packages into the venv with `PYTHONPATH=` cleared. The venv is also seeded with the base env's NumPy-1 builds (scikit-image, pandas, PyWavelets); upgrade them after anything moves NumPy to 2.x. (MONAI)
