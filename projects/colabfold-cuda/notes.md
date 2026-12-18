@@ -6643,3 +6643,31 @@ Fork commit `f20a43af4b5489ffd8d38ada3b2188e0da0d7cad` on dceaeb5, `[ROCm] cf-af
 file added; `python3 utils/jargon.py --port colabfold-cuda`: clean. Not pushed: the `git push origin moat-port` was refused twice by the
 session's permission classifier, so `advance-head` was not run and the lock is still held by linux-gfx1151 at `porting`. To finish:
 push `moat-port` from `projects/colabfold-cuda/src`, then `advance-head colabfold-cuda f20a43a...` and `set-state ... ported`.
+
+## OpenFold3 as a reference for `cf-af3 --model=openbind0` (2026-12-17, linux-gfx1151, Radeon 8060S; investigation, not a gate)
+
+GMNGeoffrey asked for OpenFold3's own code on the same AMD card as a reference for the openbind0 path (idea 6 of
+"Validation ideas from a pre-MOAT review"). cf-af3 at `dceaeb5` (the gfx1151 validation build, TheRock ROCm 10.1.0)
+against OpenFold3 `e08b08ea` (0.5.1-118) in torch 2.11.0+rocm7.2 with the original `of3-ob-2025-06-30-174k.pt`
+checkpoint. Single sequence, no MSA or templates, 3 recycles, 200 steps, 5 samples, seeds 1..10, one process per seed;
+cf-af3 with `--update=euler --schedule=karras` (OpenFold3's sampler constants) unless noted. Seeds cannot be paired
+across the two (different random streams). 94 GPU processes, all exit 0, no hang; both sides byte-reproducible at a
+fixed seed. The full report, commands and tables are kept outside the record (agent_space on the gfx1151 host).
+
+Measured:
+- 6MRR, 50 samples a side: mean pLDDT 84.38 (cf-af3, int8 weights, default path) / 84.48 (OpenFold3), Welch p 0.27;
+  pTM 0.808 / 0.808; crystal CA RMSD 1.690 / 1.711 A. Every cross-implementation pair metric (CA and all-atom RMSD,
+  per-residue pLDDT, PAE, pTM) lies between the two within-implementation values (CA RMSD 0.87 A across, 0.95 within
+  OpenFold3, 0.79 within cf-af3). 6MRR+GOL: the same picture.
+- Trunk outputs: cf-af3 with the float weights and `--exact` differs from OpenFold3 about as much as OpenFold3 seed 1
+  differs from its seed 2 (pair relative error 1.2e-3 to 2.8e-3 against 2.1e-3).
+- sokrypton's int8 weights (what `fetch-weights openbind0` ships) add a fixed trunk difference (distogram mean abs
+  diff 1.1e-3, about 23x OpenFold3's seed-to-seed value). On a 12-bp DNA duplex it moves mean pLDDT by -0.21 (95.50
+  against 95.71, p 7e-7; identical under `--exact`, gone with the float weights), inside the gate's 0.5. Not visible
+  on 6MRR. The float blob for this was fetched from the same af3-any-model commit as `openfold3/openbind0.bin.zst`.
+- cf-af3's default sampler (what the gate runs) gives 6MRR mean pLDDT 83.74 against 84.47 with OpenFold3's sampler
+  in cf-af3 (p 4e-4): the gate's `openbind0-6mrr` row is upstream's sampler choice, not a value OpenFold3 produces.
+  Not a port defect.
+Not established: why a seed moves the trunk at all (reading OpenFold3's code suggests the random rotation of
+reference conformers; untested); whether OpenFold3's samples spread more (intervals overlap at 10 seeds). Not
+covered: MSA inputs, templates, anything above 74 tokens, NVIDIA.
