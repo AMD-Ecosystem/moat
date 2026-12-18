@@ -1609,3 +1609,88 @@ print(f"left out: {len(list(flatten(suite))) - len(kept)}")
 res = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(kept))
 sys.exit(0 if res.wasSuccessful() else 1)
 ```
+
+## Phase 3 check (linux-gfx1201), 5daf7903
+
+2026-12-17/18, requested by jeff Daily: plan.md's Phase 3 needs full suites on more than one arch, and a porter on gfx1100 holds the lock. Not a porter round: orient run only to sync, no lock taken, no stage or platform change, fork not edited and nothing pushed (clone push URL `DISABLED`). Every GPU run under `ulimit -c 0`, `timeout -k 60`, a fresh `WARP_CACHE_PATH`, cwd outside the tree and a log watchdog (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`, under `utils/timeit.sh warp-1.18 test`).
+
+**Verdict: stopped on a host fault, not a port finding.** On this host the HIP runtime segfaults at initialization in about one process start in three. It does so with ROCm 10.1 and 10.2 alike, without Warp (a bare `hipGetDeviceCount` from ctypes), and with no GPU visible. The crashed processes then often hang in the host's apport core pipe. The full default suite on one GPU and on two GPUs was **not run**, because neither its results nor the required reruns alone can be trusted here. What did run and pass at `5daf7903`: the tile files in release mode, the tile files in debug mode (one subprocess timeout, OK alone 3 of 3), the geometry files (twice), and the three int32 segmented-sort cases that fail on gfx950 (3 of 3 each). The texture files ran but were wrecked by the crashes (below). No failure seen here points at the port.
+
+### Host and pin
+- The host has two AMD Radeon RX 9070 XT (gfx1201, wave32, 16 GiB, 64 KiB shared memory per block): HIP 0 = `e3:00.0` (amd-smi GPU 1), HIP 1 = `c3:00.0` (amd-smi GPU 0). Threadripper PRO 7965WX, 24 cores; `MAX_JOBS=12` from the dispatcher.
+- **The dispatcher pinned `HIP_VISIBLE_DEVICES=2,3`, which names no device on this host**: `hipGetDeviceCount` returned 100 (no device) and 0. Another fleet job (`pytorch-pr200946-recheck`) pinned HIP 0, so the one-GPU runs here used `HIP_VISIBLE_DEVICES=1`, the only card left. That job ended at about 00:40. The two-GPU suite would have used `0,1`; it was not run (verdict). For the dispatcher: this host's pins are `0` and `1`.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17, ROCm 10.1.0 linked from the image): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1201]==10.2.0" usd-core nlopt py-spy build` -> `python -m rocm_sdk version` 10.2.0, `usd-core` 26.11, `nlopt` 2.11.0. **numpy trap:** after that install, `pip list` said numpy 1.26.4 but `site-packages/numpy` held 2.4.6's files (both dist-info directories present; scipy 1.10.1 warned, nlopt failed to import with `numpy._globals has no attribute _signature_descriptor`). Fixed by deleting `numpy`, `numpy.libs` and both dist-info directories, then `pip install --no-deps numpy==1.26.4`; afterwards nlopt's `LD_MMA` on `x @ x` converges (-7.4e-163).
+- git-lfs 3.4.1 from its GitHub release (`git-lfs-linux-amd64-v3.4.1.tar.gz`, sha256 `1772dc260961db27958088740b7e9ecebf945abad8c2d504d412448f53faf147`) in `agent_space/bin`, since the image has none.
+- Fresh clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, `git checkout 5daf7903c2ecfa319e349e8b5621bd6adfda0ca2`, push URL `DISABLED`, `git lfs pull`, `git lfs fsck` OK.
+- Build (`agent_space/build.sh` under `utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1201 --no-rocm-rpath -j 12` -> "Warp build succeeded", 40 `hipError_t` `nodiscard` warnings (the known set). Banner: `Warp 1.18.0+rocm10.2.amd0 initialized:` / `ROCm 10.2, HIP runtime 7.17` / `"cuda:0" : "AMD Radeon RX 9070 XT" (16 GiB, gfx1201, mempool enabled)`, `Device.arch` 120.
+- Integrity: `git -C projects/warp-1.18/src status --porcelain --untracked-files=no` empty at the end (needs git-lfs on PATH, or the LFS clean filter fails).
+
+### Results (library at `5daf7903`, `HIP_VISIBLE_DEVICES=1`, `python -m warp.tests -s autodetect ...`)
+| run | result |
+|---|---|
+| `-p "test_tile*.py" --maxjobs 4` | **Ran 1021 in 204.1 s, OK (skipped=17)**, 0 `Warp CUDA error` lines |
+| `-p "test_tile*.py" --maxjobs 4 --warp-debug`, every tile file except `test_tile_struct.py` (`-k warp.tests.tile.<file>.` per file) | Ran 992 in 300.2 s, FAILED (errors=1, skipped=17), 0 error lines; the error is `TestTileSharedMemory.test_tile_shared_mem_cpu_limit_cpu` (below) |
+| `test_tile_struct.py` in debug mode without `test_tile_struct_constructor_assign_stack_cpu` (`agent_space/run_except.py debug warp.tests.tile.test_tile_struct test_tile_struct_constructor_assign_stack_cpu`) | **Ran 28, OK** |
+| `--maxjobs 4 -k warp.tests.geometry.` (detached, twice) | **Ran 433 in 31.7 s, OK (skipped=1)** both times; the skip is `TestDelaunay.test_flip_graph_capture_cuda_0` (conditional graph nodes) |
+| `-p test_grouped_bvh.py`, `--maxjobs 1` and `4`, and once more later | Ran 13, OK, all three times (three other starts hung with no output, see host fault) |
+| `-p test_hash_grid.py --maxjobs 4` | Ran 46, OK |
+| `--maxjobs 4 --fallback-on-crash -k warp.tests.cuda.test_texture` | Ran 177 (of 288), FAILED (failures=2, errors=28, skipped=1): the process pool broke, 8 processes died of SIGSEGV, all 28 errors are "Process crashed or was terminated unexpectedly" in `TestTextureCompiler`, and the two failures are `test_texture_sample_rejects_32bit_int_cpu` with an empty child stderr. Host fault, not rerun |
+| the three int32 segmented-sort cases that fail on gfx950 (`TestUtils.test_segmented_sort_pairs_invalid_ranges_cuda_0`, `..._invalid_inferred_range_cuda_0`, `TestApicSegmentedSort.test_capture_with_invalid_segmented_sort_range_cuda_0`), each alone with `python -m unittest -v` | **OK 3 of 3 each**; 4 of the 9 runs needed a second start (startup crash) |
+| full default suite, one GPU (`--maxjobs 4`) and two GPUs | **not run** (host fault) |
+
+- Tile skips, both modes: MathDx 8 + 4, the 64 KiB budget 4 (66688 x2, 66816, 67584 bytes needed), NVRTC 1, the counts gfx1100 (session 4) and gfx942 (session 3) give for one GPU. Debug mode in all: 974 + 28 pass, 17 skip, the one upstream CPU case left out, 1 error. Passing in both modes: `test_tile_sort_radix_path_cuda_0`, both `test_tile_reduce_struct_texture_field*`, every `*_single_warp` case that fits, `test_tile_shared_memory.py`, `test_tile_composite_row.py`, `test_tile_low_precision_stack.py`.
+- `test_tile_shared_mem_cpu_limit_cpu` (debug run): its child process (`run_python_subprocess(..., timeout=60, hide_gpu=True)`) timed out after 60 s with no output. Alone (`-m warp.tests -s autodetect --warp-debug -k <id>`): OK 3 of 3, 2.1 to 2.2 s. The child initializes the HIP runtime too (`hide_gpu` sets only `CUDA_VISIBLE_DEVICES`), so this fits the host fault: a child that crashes at init and then sits in the core pipe. A repeat debug tile run hit the same way in `test_tile_shared_mem_cpu_limit_cpu`, four `test_tile_oob.py` subprocess cases and `test_tile_sort_surviving_lane_heap_backed_cpu_cpu`, and then stalled; it was stopped and is not counted.
+- The plan's named intermittents live in the full suite, which did not run, so none can be confirmed or excluded here. `test_texture_sample_rejects_32bit_int` is the load intermittent session 3 named, but its `_cpu` failures here come with crashed processes and are not that case.
+- `5daf7903`'s BVH loop on wave32: `test_bvh.py` (in the geometry runs), `test_grouped_bvh.py` and the mesh query files pass on gfx1201; no benchmark was run here (the gfx1100 porter round owns it).
+
+### Host fault: HIP initialization segfaults (not the port, not a new ROCm defect)
+Probe `agent_space/hipinit.py` (below): load `libamdhip64.so.7` from a ROCm root with ctypes, call `hipGetDeviceCount`, print. Loops of `timeout -s KILL 30 python -I hipinit.py <root>`, counting non-zero exits:
+
+| condition | bad starts |
+|---|---|
+| plain `python -I -c 'import ctypes; ctypes.CDLL("libc.so.6")'` | 0 of 30 |
+| ROCm 10.2 (job venv), `HIP_VISIBLE_DEVICES=` | 8 of 30 |
+| ROCm 10.2, `HIP_VISIBLE_DEVICES=1` | 7 of 30, then 11 of 30 |
+| ROCm 10.1 (the image's `/opt/python-3.11-venv` `_rocm_sdk_core`), `HIP_VISIBLE_DEVICES=1` | 5 of 30 |
+| ROCm 10.2, `GLIBC_TUNABLES=glibc.pthread.rseq=0` | 10 of 30 |
+| ROCm 10.2, `ROCR_VISIBLE_DEVICES=0` / `=1` (HSA sees one card) | 9 of 30 / 7 of 30 |
+| ROCm 10.2, both cards, after the other fleet job ended (host idle) | 13 of 40 |
+
+- Each bad start is exit 139 (SIGSEGV), with no output. Under gdb the process is reported as "terminated with signal SIGSEGV" without gdb ever stopping on the signal, so there is no stack; the kernel log is not readable from the container and there is no `strace`.
+- `/proc/sys/kernel/core_pattern` is `|/usr/share/apport/apport ...` (`core_pipe_limit` 10). `ulimit -c 0` does not stop a piped core dump, so a crashed process often stays a zombie with live threads (`Zl`; the main thread is gone and the 47 OpenBLAS `blas_thread_server` threads wait in `futex_wait_queue`; `/proc/<pid>/stat` field 52 = 11) until it is SIGKILLed. That is what made runner starts, pool workers and test subprocesses here hang with no output: the first geometry run (two suites never reported, both worker processes in futex waits), three runner starts of `test_grouped_bvh.py` and two of the geometry group (no output at all, even with `PYTHONUNBUFFERED=1`), and the debug tile subprocess timeouts. One more geometry start, run from the tool shell's background, ended in a `KeyboardInterrupt` inside `wp_mesh_create_device` after one minute; its source is unknown, and every later run was started with `setsid` and stdin from `/dev/null`. The last runs used a reaper in `run.sh` that SIGKILLs such zombies of its own run (13 reaped, all exit code 11), which turns the hang into a crash the runner reports.
+- `c3:00.0` (HIP 1) showed `USED_VRAM` 739 MB at the start, then 3246, 3375, 4031 and finally 5699 MB with no process of this container alive and 3 % activity. During the first geometry stall it showed 100 % `GFX_ACTIVITY` for over ten minutes. The other job's plan (`pytorch-pr200946-recheck-cf23142-gfx1201.md`, "Host problem: processes hang in HIP init") records the same zombie-at-init hang with PyTorch builds on ROCm 10.1 (about 1 in 10 starts), calls it the hang the earlier job saw, and saw processes from another container holding its GPU at 100 %. So the fault predates this check and is not caused by Warp.
+- Earlier lines checked: no warp-1.14 to 1.17 note and no `deferred.json` entry describes a crash at HIP init; warp-1.15's gfx1201 segfaults are `hipGraphLaunch` across two GPUs without peer access, a different defect. ROCm 10.1 and 10.2 crash alike, and other jobs on this host see the same hang, so nothing here is filed as a ROCm defect.
+- No reset was possible: the container has no `/sys/kernel/debug/dri` and no sudo.
+
+### For jeff
+1. The gfx1201 host needs attention before any more GPU validation there: HIP init segfaults in about a third of process starts (no Warp involved), crashed processes hang in the apport core pipe, and `c3:00.0` holds about 5.7 GB of VRAM with no process in this container. A per-card `amdgpu_gpu_recover` on `c3:00.0` (from the host, after checking no other container uses it) or a host reboot is the next step, then `agent_space/hipinit.py` 30 times should give 0 bad starts.
+2. The dispatcher pinned `2,3` on a host with two GPUs; this host's pins are `0` and `1`.
+3. Still owed from this check on a healthy host at `5daf7903`: the texture files, the full default suite on one GPU (`--maxjobs 4`, rerun OOM failures alone) and on two (`HIP_VISIBLE_DEVICES=0,1`), and the debug tile run once more.
+
+### For validators (added)
+- On a host whose `core_pattern` pipes to apport, `ulimit -c 0` does not stop core dumps; a crashing child (including the tests that abort a child on purpose) can sit as a zombie with live threads and turn into a test timeout or a stalled pool. Look for `Zl` processes whose `/proc/<pid>/stat` field 52 is 11 or 6 before calling such a timeout a finding.
+- Check `agent_space/hipinit.py`-style init (30 bare starts) on a host before a long suite when unexplained startup hangs appear.
+
+### Scripts
+`agent_space/hipinit.py` (`python -I hipinit.py <rocm root>`):
+```python
+import ctypes, glob, sys
+lib = ctypes.CDLL(glob.glob(sys.argv[1] + "/lib/libamdhip64.so.7")[0])
+n = ctypes.c_int()
+print("rc", lib.hipGetDeviceCount(ctypes.byref(n)), "count", n.value, flush=True)
+```
+The reaper added to `agent_space/run.sh` (runs every 10 s while the test process lives; `$cache` is the run's `WARP_CACHE_PATH`):
+```bash
+reap() {
+  for p in $(ps -eo pid,stat | awk '$2 ~ /^Z/ {print $1}'); do
+    t=$(ls /proc/$p/task 2>/dev/null | sed -n 2p)
+    [ -n "$t" ] || continue
+    if tr '\0' '\n' < /proc/$p/task/$t/environ 2>/dev/null | grep -qx "WARP_CACHE_PATH=$cache"; then
+      echo "$(date -Is) reaped pid $p exit_code=$(awk '{print $52}' /proc/$p/stat) threads=$(ls /proc/$p/task | wc -l)" >> "$log.reaped"
+      kill -KILL $p
+    fi
+  done
+}
+```
