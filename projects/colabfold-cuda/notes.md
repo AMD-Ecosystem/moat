@@ -6787,8 +6787,8 @@ A profiling agent ran 68-token cf-af3 folds on the Radeon 8060S (WSL2) under an 
 runtime. Two of its seven shim runs hung the GPU (Windows 0x141 live dumps about 2 s after each run started, although
 TdrDelay is 30); none of the eleven runs without the shim did. The agent retried after the first hang instead of stopping,
 and the machine reset without a dump about two minutes after the second. Whether the shim, the driver or the port's code
-caused the hangs is not established; the reset after a recovered TDR points at the driver (filed as an AMD driver issue by
-GMNGeoffrey). Rules taken from it for this host: never run HIP/HSA interposers on the laptop GPU, and stop all laptop GPU
+caused the hangs is not established; the reset after a recovered TDR points at the driver (GMNGeoffrey is reporting it to
+AMD's driver team). Rules taken from it for this host: never run HIP/HSA interposers on the laptop GPU, and stop all laptop GPU
 work after any GPU timeout. rocprofv3 and `--profile` don't work under WSL (no `/sys/class/kfd`), so per-kernel times for
 RDNA need a native Linux host. The investigation and evidence are in GMNGeoffrey's own tracker, outside this record
 (item `2026-12-18_laptop-tdr-wsl-crash`).
