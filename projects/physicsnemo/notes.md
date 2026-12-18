@@ -55,3 +55,7 @@ Asked to adopt or decline, jeff answered "Option A": adopt physicsnemo and add i
 - Optional dependency states (`moatlib.py show`, dispositions): TransformerEngine `ported-elsewhere` (ROCm/TransformerEngine); NATTEN `cant-port`; cuML/raft/rmm `ported-elsewhere` (ROCm-DS); DALI `skip` (rocAL); pytorch_scatter and pytorch_cluster `already-supported`; MOAT `cupy` `review-passed` (ROCm/cupy, validated gfx1201, gfx90a, windows-gfx1151); earth2grid unclaimed (2 `.cu`); `earth2studio` held out of scope (2026-11-12), and it does not depend on this project.
 - Plan, risks (Warp >= 1.17, ROCm SDK coherence between the torch and warp wheels, Warp wave32 tiles, Triton tolerances and exactness asserts, CUDA graphs, RCCL and symmetric memory in `halo_scatter.py`, data-dependent skips), validator commands and the CUDA no-regression approach are in `plan.md`.
 - The project stays held by its dependency in the selector until Q1 is ruled and the chosen Warp line validates.
+
+## Ruling 2026-12-17 (jeffdaily): question 1, physicsnemo depends on warp-1.17
+
+Option B: `depends_on` is now `warp-1.17` (the release line released 2026-12-17, validated on linux-gfx942, gfx1100, gfx1201 and windows-gfx1151 at 01543347), so physicsnemo validates against the ROCm Warp 1.17.0 wheel its lock file names. If upstream raises its warp floor before the port lands, the dependency follows the matching line. Question 2 (scope of the gate) is still open and blocks the porter; question 3 does not.

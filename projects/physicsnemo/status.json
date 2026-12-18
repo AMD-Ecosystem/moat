@@ -8,10 +8,10 @@
   "ext_type": "python",
   "stage": "planned",
   "adopted_at": "2026-11-12T16:29:57Z",
-  "updated_at": "2026-12-02T22:08:52Z",
+  "updated_at": "2026-12-18T00:02:16Z",
   "head_sha": null,
   "depends_on": [
-    "warp"
+    "warp-1.17"
   ],
   "porting": null,
   "waivers": {
