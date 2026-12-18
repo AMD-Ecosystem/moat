@@ -8,8 +8,8 @@
   "ext_type": "torch-extension",
   "stage": "porting",
   "adopted_at": "2026-11-06T03:59:55Z",
-  "updated_at": "2026-12-18T00:26:25Z",
-  "head_sha": "c96d2b152080507e034c387455d6957d77fa4ac3",
+  "updated_at": "2026-12-18T01:16:35Z",
+  "head_sha": "588f5527e0c929ded32a91a67cb9413062b5fc12",
   "depends_on": [
     "cupy"
   ],
