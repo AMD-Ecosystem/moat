@@ -6699,3 +6699,12 @@ Finding (squash list; message-only, fixed in the pre-PR squash per the standing 
    of other AMD cards to the printed digit (1brs-multimer: MI250X and W7800's)" or drop the sentence; the rule does not need it.
 
 Verdict: review-passed at f20a43a.
+
+## Carry-forward to f20a43a (2026-12-17, linux-gfx1151 host, compile only)
+
+Platforms carried from dceaeb5 to f20a43a: linux-gfx1151, linux-gfx950, linux-gfx942, linux-gfx90a. No GPU run.
+
+- Delta read (`git diff dceaeb5 f20a43a`): one added file, `af2/gate-baseline.radeon-tm-8060s-graphics.json` (62 lines of baseline numbers). Nothing in the tree names it; it is a data file for `af2/gate.py`, not compiled and not read by cf-af2/cf-af3. `classify` calls it `mixed` (unknown file type), hence `--host-checked`.
+- Toolchain: TheRock ROCm 10.1.0 (`.venv`). Each sha in its own worktree with the colabfold-cpp submodule, built under `bwrap --ro-bind / / --bind <dir> <dir> --dev /dev --proc /proc --tmpfs /tmp` (private /tmp): `bash build.sh af2 af3 --archs="gfx1151 gfx950 gfx942 gfx90a"`, both rc=0.
+- `ROCM_PATH=<.venv _rocm_sdk_devel> python3 utils/codeobj_diff.py <old> <new>`: verdict=identical for cf-af2 (71 exports), cf-af3 (75), cpp/featurise/featurise, rfd4p-featurise, assign-probe, superpose-probe. Offload bundles in cf-af2/cf-af3 carry gfx1151, gfx950, gfx942 and gfx90a (grep of the target triples), so all four targets were in the compared fatbin.
+- Carried with `moatlib.py carry-forward colabfold-cuda <platform> f20a43a binary-equiv ... --host-checked` for the four platforms.
