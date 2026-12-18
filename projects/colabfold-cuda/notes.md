@@ -6431,3 +6431,29 @@ The longest process was the `--exact` x12 monomer at 246 s of wall, the longest 
 ### Verdict
 
 **completed** for linux-gfx1151 at `dceaeb5f5704dd8ab314089a33e691e742634a10` (cpp `2ef67e2`): the README's build; af2 gate 7 of 12 ok against the A100 file with the five MOVED cases each inside the bounds of this card's own `--exact`; refusals 2 of 2, multi 3 of 3, 17 of 17 served folds at rms 0.0000; af3 gate 5 of 5 cleared-model folds ok (including the first AMD `openbind0-6mrr`), `--defaults rows` ok, model-filtered served arm all at 0.0000; 27 of 27 Boltz-2 stand-ins; trunk tests PASS on all three paths for both binaries; default equal to `--no-fp8` byte for byte on 26 of 26 pairs checked (12 af2, 5 af3 gate, 9 stand-ins); fresh-process repeats bitwise identical. No stall, timeout or start-up death on this host. Needs a person or a porter: a per-card baseline file for this card (the five cases above) if the gate is to read green here without the `--exact` comparison.
+
+## CUDA no-regression compile at dceaeb5 (2026-12-17, linux-gfx1151 host, compile only, no NVIDIA GPU)
+
+Owed item 2 of the handoff, including the sm_70 compile owed since CUDA 13 dropped Volta. Worktree of the fork at
+`dceaeb5f5704dd8ab314089a33e691e742634a10` (colabfold-cpp `2ef67e2`), `git status --porcelain` clean apart from build output.
+Toolchain: nvcc `release 12.8, V12.8.93` with g++ 13.3.0. nvcc, cudart and cccl are NVIDIA's redistributable archives
+(https://developer.download.nvidia.com/compute/cuda/redist/, manifest `redistrib_12.8.1.json`, sha256 checked); cublas,
+cublasLt and the CUPTI headers come from the `nvidia-cublas-cu12` / `nvidia-cuda-cupti-cu12` 12.8 pip wheels through
+`CPATH` / `LIBRARY_PATH` (the `nvidia-cuda-nvcc-cu12` 12.8 wheel ships only `ptxas`, no `nvcc`).
+
+```
+bash build.sh af2 af3 --archs="70 75 80 89 90 100" --cuda-home=<toolkit dir>
+```
+Exit 0, 6 min 48 s wall: `built ./cf-af2 ./cf-af3`; `cf-af2.arch` / `cf-af3.arch` record sm_70,sm_75,sm_80,sm_89,sm_90,sm_100.
+0 error lines, 359 warning lines (7 are nvcc's pre-sm_75 deprecation notice; the rest `#177-D` unused variables and g++
+featuriser warnings). Run in a private `/tmp` (bwrap): build.sh hardcodes `/tmp/localfold-cuda-build` and
+`/tmp/localfold-cuda-build.log`, so two concurrent builds on one host share the log and pid marker; a first run overlapping
+the gfx1151 validator's build had its log overwritten and was discarded as evidence. No cuobjdump check of the cubins.
+
+## Lesson for moat-porting: build.sh-style fixed /tmp paths collide between concurrent builds on one host
+
+colabfold-cuda's `build.sh` writes its log and a pid marker at fixed `/tmp` paths. Two builds of the same project on one host
+(here a validator's hipcc build and a CUDA no-regression compile in another worktree) overwrite each other's log, and a
+warning or error count taken from it describes neither build. Before running two builds of one project at once, grep the
+build script for fixed `/tmp` paths; give each build a private `/tmp` (`bwrap --dev-bind / / --tmpfs /tmp ...`) or run them
+one after the other, and take counts from each build's own captured stdout.
