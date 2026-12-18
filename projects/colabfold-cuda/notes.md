@@ -6738,3 +6738,22 @@ Measured:
 Open: whether the MSA-path drift is upstream's f16 design (also on NVIDIA) or port-specific. Next checks: the same
 default-vs-`--exact` difference on gfx950 and on upstream unmodified on an NVIDIA card (GMNGeoffrey's RTX 3090 host), and
 which module it enters. Effect on structures is not measured here (structure-level comparison is in progress).
+
+### The default path's drift is upstream's bf16 pair, also on NVIDIA (2026-12-18, RTX 3090 on GMNGeoffrey's host)
+
+Settles the open question of the section above. Unmodified upstream `1ca029db` (cpp `15a2135e`) and the port `f20a43a`
+(cpp `2ef67e2`), both built for sm_86, on an RTX 3090; same inputs, seeds and float `openbind0` weights as the gfx1151 runs.
+Trunk pair relative error, default against `--exact`:
+- Upstream on the RTX 3090: 7QP5 2.5e-2, 7EKA 1.8e-2, 7FTN 3.2e-2 to 3.9e-2 (seeds 1-3); gfx1151 at seed 1: 2.5e-2, 1.8e-2,
+  3.6e-2. 6MRR: 1.6e-2 on the RTX 3090 against 4.1e-4 on gfx1151.
+- The cause is the pair stored in bf16 (every NVIDIA default run logs "trunk: the pair in bf16"), not the MSA: 7QP5 and
+  7FTN without their MSA still give 2.5e-2 and 5.1e-2 on NVIDIA, and `--pair-precision=fp32` cuts the drift to 4.8e-4 to
+  2.1e-3. On gfx1151 every MSA-target run logs the bf16 pair and no 6MRR run does. Hypothesis from reading the code (not
+  tested on AMD): `pairBf16Ok` needs the narrow fused triangle to fit shared memory or n >= 80 tokens, so with gfx1151's
+  64 KiB LDS the 68-token 6MRR keeps an f32 pair; the "MSA vs no MSA" split in the table above is a token-count split.
+- NVIDIA `--exact` against AMD `--exact` 4.9e-7 to 1.6e-6, against OpenFold3 5.2e-7 to 2.0e-6; NVIDIA default against AMD
+  default 0.9e-2 to 1.7e-2 (which kernels make up that gap is not separated).
+- CUDA runtime evidence for the port: on sm_86 the port's build gives byte-identical single, pair and distogram arrays to
+  upstream's for `--exact`, the default path and the int8 weights on all four inputs.
+So the drift is upstream's precision design, not a port defect. Host note: on the RTX 3090 host (WSL2) the binaries need
+`LD_LIBRARY_PATH=/usr/lib/wsl/lib`, since a native libcuda there breaks `cublasCreate`.
