@@ -53,6 +53,9 @@ Access checked 2026-12-17: the `moat-devs` team has the write role on `AMD-Ecosy
 6. Open decision under the speed-tuning deferral: the gfx120x twin rocBLAS handle works around a hipBLASLt
    1.4.1 defect that ROCm 10.2 fixed; keep it, gate it on the version, or drop it ("ROCm defects found on the
    10.1.0 wheels").
+7. Validation ideas not yet pursued, none ruled or required: search "Validation ideas from a pre-MOAT
+   review". GMNGeoffrey also wants OpenFold3's own code (`run_openfold predict`) on the same AMD card as a
+   reference for `cf-af3 --model=openbind0`.
 
 `python3 utils/deferred.py list --project colabfold-cuda` lists the eleven deferred items (eight models,
 speed tuning, the ROCm defects). One is filed upstream: https://github.com/ROCm/rocm-systems/issues/18731.
@@ -63,8 +66,8 @@ speed tuning, the ROCm defects). One is filed upstream: https://github.com/ROCm/
   treat AMD as commercial. Never download, cache or load AlphaFold 3 weights, never pass
   `--accept-model-terms=alphafold3`, always give an explicit non-af3 `--model=`. Use only: AF2 (CC BY 4.0),
   boltz2 (MIT), intellifold2 (Apache-2.0), opendde v1 (Apache-2.0). Skip af3, protenix2, opendde_v2,
-  rosettafold3, helico, openbind0, mol1. openbind0 (OpenFold3 / OpenBind-0) is under review by GMNGeoffrey
-  ("OpenFold3 (OpenBind-0) weights: pending"); keep skipping it until that section records a ruling.
+  rosettafold3, helico, mol1. openbind0 (OpenFold3 / OpenBind-0, Apache-2.0) is usable by GMNGeoffrey's
+  ruling ("OpenFold3 (OpenBind-0) weights").
 - The bar is upstream's `gate.py` gates plus `--exact`. Nine af3-only gate inputs run with Boltz-2 instead
   ("Boltz-2 stand-in"), as notes-only commands.
 - Per-card af2 baseline files: a case that misses the A100 file while agreeing with the card's own `--exact`
@@ -408,20 +411,26 @@ Keep skipping both, erring toward caution: OpenDDE-v2's community licence carrie
 onward-transfer conditions, and RoseTTAFold3's commercial terms are unverified. Revisit only if AMD legal
 clears them. cf-af3 is validated through boltz2, intellifold2 and opendde (v1).
 
-### OpenFold3 (OpenBind-0) weights: pending (GMNGeoffrey, 2026-12-17)
+### OpenFold3 (OpenBind-0) weights (GMNGeoffrey, 2026-12-17)
 
-No ruling yet: `openbind0` stays "skip: unverified". GMNGeoffrey (who took the port over from jeff) said the
-OpenFold weights are permissively licensed and asked to see the conflicting evidence below before a ruling
-is recorded. `openbind0` is OpenBind-0, the default parameter set of OpenFold3 v0.5.0
-(`of3-ob-2025-06-30-174k.pt`); `cpp/featurise/fetch.h` fetches it as `openfold3/openbind0.int8.bin.zst`
-from huggingface.co/sokrypton/af3-any-model. Evidence so far:
+Ruling: `openbind0` moves from "skip: unverified" to "use". GMNGeoffrey (who took the port over from jeff)
+reviewed the evidence below, including the conflicting claim, and ruled the weights usable for commercial
+use: GMNGeoffrey works directly with the OpenFold3 maintainers and Apache-2.0 for the weights is their intent; the
+contrary claim is unsourced and its page is gone. `openbind0` is OpenBind-0, the default parameter set of
+OpenFold3 v0.5.0 (`of3-ob-2025-06-30-174k.pt`); `cpp/featurise/fetch.h` fetches it as
+`openfold3/openbind0.int8.bin.zst` from huggingface.co/sokrypton/af3-any-model, whose card states the
+licence of what it redistributes. Evidence:
 - https://huggingface.co/sokrypton/af3-any-model lists `openfold3.*` (AlQuraishi Lab / OpenFold Consortium)
   as Apache-2.0, source https://github.com/aqlaboratory/openfold-3.
 - https://openbind.uk/news/blog-openbind-0-advancing-open-molecular-structure-prediction/ : "OB0 is fully
   open source under the Apache 2.0 licence: the training data, code, model weights, and training recipes".
-- Conflicting third-party claim: https://uriyablonka.com/articles/openfold3-050-setup-guide/ says the
-  parameters are not covered by the repository's Apache licence. No licence file shipped with the
-  checkpoint itself was found yet.
+- https://github.com/OpenBind-Consortium/OpenBind-0-model-release-info and
+  https://github.com/aqlaboratory/openfold-3 carry an Apache-2.0 LICENSE (repository scope).
+- Conflicting third-party claim, unsourced and returning 404 on 2026-12-17:
+  https://uriyablonka.com/articles/openfold3-050-setup-guide/ ("The source code is Apache 2.0. The
+  parameters are not."). No licence file ships with the checkpoint itself; GMNGeoffrey is asking the
+  OpenFold3 maintainers to state the weights' licence explicitly.
+The gate case `openbind0-6mrr` runs from now on. `mol1` stays skipped (not part of this ruling).
 
 ### Boltz-2 stand-in for af3-only gate inputs (jeff, 2026-12-17)
 
@@ -6298,3 +6307,37 @@ Fact-checks done on this card (built, run, disassembled; not a source read alone
 ### Verdict
 
 Review passed: review-passed at `dceaeb5f5704dd8ab314089a33e691e742634a10` (colabfold-cpp `2ef67e2`). The gfx12 layouts the layer assumes are the ones an independent single-element probe finds, the mapping is right on paper and on every lane against a double-precision reference through the fork's own entry, the guard keeps every WMMA and every DPP move on a whole-exec path in the built kernels and the fallback leaves idle lanes alone, gfx9 and gfx11 device code is byte-identical before and after, gfx1250 stays on the emulation, the five-arch fat binary builds, this card's baseline file is untouched and the gate is 12 of 12 against it with the x12 margin deterministic, `--exact` is bitwise unchanged, and the commit message's claims hold. Owed to the validators: the CUDA no-regression compile at this head (no nvcc here), and the per-platform revalidation or `binary-equiv --host-checked` carry-forward on gfx90a, gfx942, gfx950 and gfx1100 that the identical disassemblies (the porter's and these) support. jeff has paused the project after this review: no validation or other role was started from this job.
+
+## Validation ideas from a pre-MOAT review (GMNGeoffrey, 2026-12-17)
+
+Before MOAT adopted the project, agents working for GMNGeoffrey read upstream at `3db22cbb` and the port up to `195aefeb`
+(nothing was run). These are their suggestions that the records above do not already cover. None is a ruling or a gate;
+they are ideas to weigh in a later validation or porter round.
+
+1. Scratch-aliasing proof. Upstream's `dev/scratch_proof.py` builds with `-DLF_SCRATCH_PROOF` (through `build.sh
+   --define=`), fills every shared scratch slot with garbage at each change of buffer family, and requires the fold to stay
+   bit-identical. It catches buffer-lifetime bugs the gates cannot, and its docstring says to run it where the path under
+   proof runs. Worth running on one wave64 and one wave32 card, especially after the MFMA/WMMA layer.
+2. Device-dependent algorithm choice. Several paths are picked by `fitsSmem(...)` and by free memory at the time
+   (`roomFor`, `AF2_TIGHT`; e.g. `af2/src/evoformer.cuh:413-740`), and the blocked triangle and chunking start near the
+   memory limit. A card with different LDS or memory takes different code, so a pass on one card does not cover another.
+   The largest gate input is 816 residues (6mrr-x12), which does not reach those paths; long or memory-limited inputs, or
+   forcing the tight paths on a small input, would.
+3. Partial last tiles. Inputs whose lengths are not multiples of 16, 32 or 64 leave a partial last tile, which exercises
+   the fragment layer's fallback for a partial wavefront. Check that both the matrix-core path and the fallback actually
+   run.
+4. Defect injection. No gate has been shown to fail on a known-bad build. Breaking one thing on purpose (swap two operands
+   in the fragment layer, drop a mask, skip one store in the last tile) and confirming the gate fails shows the gate can
+   see the class of bug the port could introduce.
+5. The oracle arm checks a different path. `--oracle` turns off the bf16 pair (`AF2_P16`), the 16-bit MSA path and graphs
+   (`af2/src/af2.cu:452`, `:532`), so it never checks the mixed-precision path users run. It also passes with zero cases
+   when no `af2/data-*/oracle` dump is on disk; read the printed case count.
+6. Direct output comparison. The fold gates score CA RMSD, mean pLDDT and pTM against the crystal; they never compare
+   predicted structures with each other, nor PAE, ipTM or per-residue pLDDT. The per-card baselines rest on the same
+   card's `--exact` fold, which shares the featuriser, host code and much of the trunk with the default path, so a shared
+   bug would pass. Comparing per-atom coordinates, PAE and per-residue pLDDT with upstream CUDA on the same inputs, judged
+   against a measured noise floor (the same build against itself, and a rounding-level perturbation at one op), is
+   stronger. For `openbind0`, OpenFold3's own code on the same AMD card is a further reference.
+
+One suggestion from that review no longer holds: requiring the served and multi arms to be bitwise identical on one card.
+The gfx1201 validation above found the f16 default path is not run-to-run deterministic there.
