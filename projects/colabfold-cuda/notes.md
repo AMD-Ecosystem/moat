@@ -6473,28 +6473,28 @@ No GPU used. Compares `195aefeb251f36a9c396062994d6b344e68a92f4` (validated) wit
 - `python3 utils/codeobj_diff.py agent_space/carry-forward/old agent_space/carry-forward/new`: `verdict=identical`; cf-af2 (71 exports), cf-af3 (75 exports), cpp/featurise/featurise and the three cpp/rfd4p binaries all identical (exported symbols and device ISA).
 - Each fat binary carries both gfx942 and gfx90a code objects (2 each; read from the bundles directly); the ISA text compared is 140674313 characters per build with 71976 `v_mfma` and no `v_wmma` in either build.
 
-## Validation 2026-12-17 (linux-gfx950, MI355X on the Crusoe cluster, validator; revalidation at dceaeb5, the gfx11 and gfx12 WMMA layers; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4, rocBLAS 5.7, rocprofiler-sdk 1.4.1 sonames)
+## Validation 2026-12-17 (linux-gfx950, MI355X, validator; revalidation at dceaeb5, the gfx11 and gfx12 WMMA layers; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4, rocBLAS 5.7, rocprofiler-sdk 1.4.1 sonames)
 
 Scope: colabfold-cuda `moat-port` @ `dceaeb5f5704dd8ab314089a33e691e742634a10` (head_sha = reviewed_sha), cpp submodule AMD-Ecosystem/colabfold-cpp
 `moat-port` @ `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (`git rev-parse HEAD` and `git -C cpp rev-parse HEAD` in the fresh recursive clone that was built;
 `git status --porcelain` empty in both before the gates and after them). This card's last validation was at `195aefeb`; the delta is `4af8e04` (gfx11
 WMMA), `db99408` (W7800 baseline re-record) and `dceaeb5` (gfx12 WMMA). The reviews found gfx950 device code byte-identical across it; the GPU run was
-done anyway. This is the first run on a Crusoe (Spur) node, not on the host of the earlier gfx950 records: one MI355X (`rocminfo`: "AMD Instinct MI355X", `gate_baseline.gpu()` = `mi355x`, so the gate read `af2/gate-baseline.mi355x.json`), every GPU run under
+done anyway. This host is not the one of the earlier gfx950 records: one MI355X (`rocminfo`: "AMD Instinct MI355X", `gate_baseline.gpu()` = `mi355x`, so the gate read `af2/gate-baseline.mi355x.json`), every GPU run under
 `ulimit -c 0`, in the pinned `rocm/pytorch@sha256:3174cb70...` container (Python 3.14, used only as the runtime for the gates and as the base for hipcc from the
 wheels; nothing of its own ROCm is linked). Weights as ruled: the cached AF2 five (model_1_ptm, model_2_ptm, model_3_ptm, model_1_multimer_v3,
 model_5_multimer_v3), boltz2, intellifold2, opendde v1 and, by GMNGeoffrey's ruling, openbind0, copied from another host's `~/.cache/localfold` (nothing fetched
 from the job; the cache dir holds no `af3am-af3`, checked by the job and again afterwards); no `--accept-model-terms`, every `cf-af3` call with an explicit
-non-af3 `--model=`, no AlphaFold 3 weights; the served arm model-filtered. The af2 oracle arm was not run (no `af2/data-*/oracle` dump on this cluster).
+non-af3 `--model=`, no AlphaFold 3 weights; the served arm model-filtered. The af2 oracle arm was not run (no `af2/data-*/oracle` dump on this host).
 
 ### Build (CPU-only job, then the GPU job; no heavy CPU work held a GPU)
 
 ```
-# job 437735, CPU only, 32 cpus: venv + wheels + the README build for gfx950
+# CPU only: venv + wheels + the README build for gfx950
 python3 -m venv venv && source venv/bin/activate
 pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.1.0"
 rocm-sdk init
 bash build.sh af2 af3 --archs="gfx950"      # hipcc 7.16.26385 on PATH, no nvcc: built ./cf-af2 ./cf-af3, real 2m49s, 0 errors
-# job 437816, CPU only: the device libraries a GPU-less install does not pick (see the lesson below)
+# CPU only: the device libraries a GPU-less install does not pick (see the lesson below)
 pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm-sdk-device-gfx950==10.1.0" && rocm-sdk init
 ```
 `md5sum`: cf-af2 7ccf593ff2840db91500b5645a47d237, cf-af3 033d1f38976c5f6917188a58df954b67. The CUDA no-regression compile was not repeated here: it passed
@@ -6601,7 +6601,7 @@ a person may want to know that this input's f16 pLDDT moved 2.2 points since the
 `filesystem error: directory iterator cannot open directory: ... _rocm_sdk_devel/lib/rocblas/library`. `ROCM_SDK_TARGET_FAMILY=gfx950` is refused by the sdist's
 check at install time ("not available in the distribution (available: ... gfx942, gfx950)": the family name is the bare target, not `gfx95X-dcgpu`), and does not change
 the result; installing `rocm-sdk-device-gfx950==V` by name (then `rocm-sdk init`) does, 703 MB. So a build staged on a CPU-only job needs that one extra install before
-a GPU job runs from the same venv; and a cluster that has the image cached on only some nodes costs a 6 minute pull the first time a job lands on a new one (366 s here, holding the GPU).
+a GPU job runs from the same venv.
 
 ## Porter round 2026-12-18 (linux-gfx1151, Radeon 8060S, WSL2; data file only: this card's af2 per-card gate baseline)
 
@@ -6757,7 +6757,7 @@ So the drift is upstream's precision design, not a port defect.
 ### gfx1151 against gfx950, same input and seed (2026-12-18; investigation, not a gate)
 
 cf-af3 `--model=openbind0`, the same featurised input, seed and sample on both cards (gfx1151 build of `dceaeb5`,
-gfx950 build of `dceaeb5` on Crusoe), the four inputs above, OpenFold3's sampler (`--update=euler --schedule=karras`),
+gfx950 build of `dceaeb5`), the four inputs above, OpenFold3's sampler (`--update=euler --schedule=karras`),
 seeds 1-3, 5 samples. All-atom dRMSD is computed by the investigating agent's own implementation of OpenStructure's
 definition, not by OpenStructure.
 - `--exact`: trunk pair relative error gfx950 against gfx1151 4.1e-7 to 9.6e-7 (gfx950 `--exact` against OpenFold3 4.3e-7
