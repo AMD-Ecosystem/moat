@@ -6457,3 +6457,18 @@ colabfold-cuda's `build.sh` writes its log and a pid marker at fixed `/tmp` path
 warning or error count taken from it describes neither build. Before running two builds of one project at once, grep the
 build script for fixed `/tmp` paths; give each build a private `/tmp` (`bwrap --dev-bind / / --tmpfs /tmp ...`) or run them
 one after the other, and take counts from each build's own captured stdout.
+
+## Carry-forward check 2026-12-17 (linux-gfx942, linux-gfx90a; compile-only on a linux-gfx1151 host)
+
+No GPU used. Compares `195aefeb251f36a9c396062994d6b344e68a92f4` (validated) with `dceaeb5f5704dd8ab314089a33e691e742634a10` (head).
+
+- `python3 utils/moatlib.py classify colabfold-cuda 195aefeb dceaeb5f`: `class=mixed arch_independent=False inert=False` (af3/src/arch.cuh, flash.cuh, mfma.cuh mixed; the W7800 baseline JSON is an unknown file type).
+- Delta read in a clone (git diff 195aefeb dceaeb5f): 4 files. The cpp submodule pin is 2ef67e2 at both shas.
+  - arch.cuh: adds `LF_WMMA` (gfx1100-1103, gfx1150-1153) and `LF_WMMA12` (gfx1200/1201), each gated on `__HIP_DEVICE_COMPILE__` and a gfx11/gfx12 macro, so 0 for gfx9 and 0 in the host pass; defines `LF_MATRIX = LF_MFMA || LF_WMMA || LF_WMMA12`.
+  - flash.cuh: `#if LF_MFMA` becomes `#if LF_MATRIX` (identical truth value on gfx9) and `lfMfma16816` is called through `lfMma16816`, which forwards to it on LF_MFMA.
+  - mfma.cuh: new `LF_WMMA`/`LF_WMMA12` blocks (disabled on gfx9); the `lfFloat4` typedef moves under `LF_MFMA || LF_WMMA || LF_WMMA12`, which is 0 in the host pass but its only users are under `LF_MATRIX`, also 0 there.
+  - Nothing in the delta changes host-side code or data on a gfx9 target.
+- Toolchain: `source .venv/bin/activate` (TheRock ROCm 10.1.0, hipcc HIP 7.16.26385). Clone with two worktrees in `agent_space/carry-forward/{old,new}`, each built in a private /tmp (bwrap):
+  `bash build.sh af2 af3 --archs="gfx942 gfx90a"` -> `built af2 / af3 for gfx942 gfx90a` (old 12 min, new 11.5 min).
+- `python3 utils/codeobj_diff.py agent_space/carry-forward/old agent_space/carry-forward/new`: `verdict=identical`; cf-af2 (71 exports), cf-af3 (75 exports), cpp/featurise/featurise and the three cpp/rfd4p binaries all identical (exported symbols and device ISA).
+- Each fat binary carries both gfx942 and gfx90a code objects (2 each; read from the bundles directly); the ISA text compared is 140674313 characters per build with 71976 `v_mfma` and no `v_wmma` in either build.
