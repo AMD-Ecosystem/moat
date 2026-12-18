@@ -6341,3 +6341,93 @@ they are ideas to weigh in a later validation or porter round.
 
 One suggestion from that review no longer holds: requiring the served and multi arms to be bitwise identical on one card.
 The gfx1201 validation above found the f16 default path is not run-to-run deterministic there.
+
+## Validation 2026-12-17 (linux-gfx1151, Radeon 8060S iGPU / Ryzen AI Max+ PRO 395 (Strix Halo), wave32, WSL2; validator; first run on this card; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24)
+
+Validator at `dceaeb5f5704dd8ab314089a33e691e742634a10` = head_sha = reviewed_sha (colabfold-cpp `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0`), fresh recursive clone at `projects/colabfold-cuda/src`. Laptop safety followed: one GPU process at a time, shortest cases first, each step logged and synced before it ran (`agent_space/colabfold-gfx1151/progress.log`, driver `run_step.sh`: `ulimit -c 0`, `timeout` 300-3000 s, 10 s between steps); no timeout, no hang, no stall, no start-up death, no GPU reset in about 2226 s of GPU wall time. Weights fetched with `cpp/featurise/fetch-weights` for exactly: model_1_ptm, model_2_ptm, model_3_ptm, model_1_multimer_v3, model_5_multimer_v3, boltz2, intellifold2, opendde, openbind0 (and the `ccd` dictionary). No AlphaFold 3 weights, no `--accept-model-terms`, every cf-af3 run with an explicit non-af3 `--model=`; the af3 gate and the stand-ins were run model-filtered (`--only=boltz2,intellifold2,opendde,openbind0,defaults`; the served arm through a wrapper that filters `cases()` to those models; upstream's `served_seeds` (cf-af3 with no `--model`) not run). Not committed drivers: `af2_arms.py`, `af3_arms.py`, `af3_served.py`, `run_step.sh` in `agent_space/colabfold-gfx1151/`. CUDA no-regression compile: not done here, a separate agent's (and no nvcc on this host).
+
+### Build (the README's command)
+
+```
+bash build.sh af2 af3     # "compiling ./cf-af2 ./cf-af3 for gfx1151", "built ./cf-af2 ./cf-af3", exit 0, 389.5 s through timeit.sh (compile)
+```
+`cf-af2.arch` / `cf-af3.arch` say gfx1151; `strings` finds `amdgcn-amd-amdhsa--gfx1151` bundles (3 in cf-af2, 2 in cf-af3) and no sm_/nvptx. No warning or error count is recorded: `build.sh` writes `/tmp/localfold-cuda-build.log`, which a concurrent CUDA compile on another worktree shared from about 01:00 to 01:19Z, so that log is not this build's. `arch.cuh` selects the gfx11 WMMA form for gfx1151 (`__gfx1151__` is in its gfx11 list), so this card runs the matrix-core layer of 4af8e04.
+
+### af2 gate (one case per process through `af2/gate.py --only=<case>`; no per-card file for this card, held to the A100 file)
+
+| case | default (RMSD A / pLDDT / pTM, fold ms) | A100 verdict | `--exact` | `--no-fp8` |
+|---|---|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6084 (643) | ok | 1.883 / 85.35 / 0.6084 | 1.884 / 85.35 / 0.6084 |
+| 5caj-seq | 21.806 / 31.96 / 0.2131 (2574) | MOVED | 21.882 / 31.95 / 0.2132 | 21.806 / 31.96 / 0.2131 |
+| 5caj-template | 0.208 / 97.46 / 0.9274 (4509) | ok | 0.208 / 97.47 / 0.9274 | same as default |
+| 1brs-multimer | 17.157 / 38.32 / 0.1800 (7651) | MOVED | 17.192 / 38.34 / 0.1809 | 17.157 / 38.32 / 0.1800 |
+| 1brs-multimer-template | 0.286 / 94.91 / 0.8923 (7120) | ok | 0.286 / 94.92 / 0.8924 | same |
+| 6mrr-x12-monomer | 0.899 / 81.36 / 0.2352 (187088) | MOVED | 0.902 / 81.34 / 0.2346 (246626) | 0.899 / 81.36 / 0.2352 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 (38207) | ok | 1.809 / 96.01 / 0.9136 | 1.809 / 96.01 / 0.9135 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 (41263) | ok | 1.794 / 96.08 / 0.9145 | same |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 (3897) | ok | 0.227 / 97.75 / 0.9327 | same |
+| 5caj-seq-model3 | 22.960 / 31.36 / 0.2149 (3863) | MOVED | 23.136 / 31.18 / 0.2149 | 22.960 / 31.36 / 0.2149 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 (7084) | MOVED | 0.245 / 95.75 / 0.9106 | same |
+| 5caj-two-slots | 0.206 / 97.47 / 0.9275 (3068) | ok | 0.207 / 97.47 / 0.9275 | 0.206 / 97.47 / 0.9275 |
+
+7 of 12 ok against the A100 file; the five MOVED are the per-card cases: the four on every other wave32 card's list (5caj-seq, 1brs-multimer, 5caj-seq-model3, model5) and `6mrr-x12-monomer`, which misses the A100 triple (0.951 / 81.28 / 0.2365) by 0.052 A where the bound is max(0.05, 1% x 0.951), a 0.002 A overshoot (the W7800 and RX 9070 XT files record it too). Under the per-card rule each agrees with this card's own `--exact` inside the gate's bounds (RMSD within max(0.05 A, 1% of `--exact`), pLDDT within 0.5, pTM within 0.01): 5caj-seq 0.076 A of 0.219 allowed (pLDDT 0.01, pTM 0.0001); 1brs-multimer 0.035 A of 0.172; 5caj-seq-model3 0.176 A of 0.231 (pLDDT 0.18); model5 0.000 A; x12-monomer 0.003 A (pLDDT 0.02, pTM 0.0006). The default whole PDB is byte-identical to `--no-fp8` for all 12 cases (`cmp`; wave32 has no FP8, `fp8Tensor()` false). A per-card file for this card (`af2/gate-baseline.radeon-8060s-graphics.json`, the five MOVED cases) would be a porter commit; none was written here.
+
+Refusals 2 of 2 ok. Multi (`--only=refusals,multi`): 3 of 3 ok (both lanes rms 0.0000 A against their cold folds; a lane that cannot start ends the process). Served (`--only=served`, five resident servers): all 17 served folds rms 0.0000 A / max 0.000 A against their cold folds, exit 0. Oracle arm not run (no oracle data or JAX on this host).
+
+### af3 gate, cleared models (`af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults`; A100 file, no per-card af3 file)
+
+| case | default | A100 | `--exact` | `--no-fp8` |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.48 / 0.8110 (3493 ms) ok | 0.578 / 96.49 / 0.8093 | 0.581 / 96.48 / 0.8113 | same as default |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 (5546) ok | 1.581 / 85.41 / 0.7018 | 1.615 / 85.19 / 0.7007 | same |
+| opendde-6mrr | 0.821 / 89.58 / 0.8737 (4725) ok | 0.823 / 89.58 / 0.8727 | 0.820 / 89.57 / 0.8736 | same |
+| boltz2-5caj-template | 0.268 / 97.76 / 0.9757 (19159) ok | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9759 | same |
+| openbind0-6mrr | 1.701 / 83.74 / 0.7947 (2984) ok | 1.718 / 83.61 / 0.7926 | 1.700 / 83.72 / 0.7945 | 1.701 / 83.74 / 0.7947 |
+
+4 of 4 original folds ok plus **`openbind0-6mrr` ok: the first AMD run of OpenFold3 / OpenBind-0 (the ruling of GMNGeoffrey above), 1.701 A / 83.74 / 0.7947 against the gate baseline's 1.718 / 83.61 / 0.7926 (the file's openbind0 row)**, and it is the same on `--no-fp8` and within 0.001 A / 0.02 pLDDT / 0.0002 pTM of `--exact`. `--defaults rows` ok. Model-filtered served arm (`af3_served.py`, boltz2, intellifold2, openbind0, opendde servers): every served fold rms 0.0000 A / max 0.000 A against its cold fold, exit 0. The default whole PDB is byte-identical to `--no-fp8` for all 5 cases.
+
+### Boltz-2 stand-ins for the nine af3-model inputs (`af3_arms.py ... standin`: the gate's `run()` with `--model=boltz2`, bond checks included)
+
+27 of 27 folds ran, no refusal, no NaN. RMSD A / pLDDT / pTM (ligand / nucleic bond rms A), default; `--exact` beside it:
+
+| input | default | `--exact` |
+|---|---|---|
+| 6mrr | 0.581 / 96.48 / 0.8110 | 0.581 / 96.48 / 0.8113 |
+| 6mrr-gol-sep3 | 1.625 / 89.01 / 0.9234 (lig 0.060) | 1.631 / 89.05 / 0.9253 (0.072) |
+| dna-duplex | - / 95.25 / 0.5744 (nuc 0.064) | - / 95.26 / 0.5744 (0.064) |
+| dna-5cm | - / 91.12 / 0.7978 (lig 0.039, nuc 0.035) | same |
+| glycan | - / 94.18 / 0.8811 (lig 0.028) | - / 94.23 / 0.8861 (0.027) |
+| 5caj-msa | 1.620 / 95.13 / 0.9557 | 1.625 / 95.13 / 0.9552 |
+| 5caj-template | 0.268 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9759 |
+| 1brs-template | 0.558 / 96.10 / 0.9690 | 0.567 / 96.14 / 0.9689 |
+| kitchen-sink (2 seeds) | - / 65.01 / 0.9416 (lig 0.524, nuc 0.036) | - / 66.26 / 0.9522 (0.517, 0.036) |
+
+The `--no-fp8` arm gives the default's PDB md5 for all 9 inputs (byte-identical). The kitchen sink is the chaotic input: its `--exact` value 66.26 / 0.9522 equals the other cards' `--exact` to the digit, and the default 65.01 / 0.9416 is inside the 64.26 to 66.46 spread the other wave32 cards' default paths read. Three fresh processes of the default kitchen sink: 65.01 / 0.9416, md5 `d0799bb3` x3, fold times 14656 / 13893 / 14789 ms, identical bytes (reproducible on this card; no sign of the gfx1201 run-to-run difference).
+
+### Trunk tests
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm`: PASS `--exact`, PASS `--no-fp8`, PASS default. `python3 dev/test_trunk.py af3 --model=boltz2`: PASS x3. Run twice (first from the step driver, then wrapped in `timeit.sh`), 12 of 12 PASS lines.
+
+### Timing, this card (fold timing lines; default path)
+
+| fold | ms |
+|---|---|
+| cf-af2 6mrr | 643 (RX 9070 XT 343-463) |
+| cf-af2 5caj-msa | 38207 (9070 XT 6.1-15 s) |
+| cf-af2 6mrr-x12-monomer | 187088 (9070 XT 28.9 s with the WMMA layer) |
+| cf-af3 boltz2 6mrr | 3493 |
+| cf-af3 boltz2 kitchen-sink | 14656 |
+| cf-af3 boltz2 5caj-msa | 25803 |
+
+The longest process was the `--exact` x12 monomer at 246 s of wall, the longest default fold 187 s; no kernel came near the 30 s TdrDelay at any point.
+
+### Other gates at this head
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating a local `main` branch in the fork clone from `origin/main`, which the tool's `main..moat-port` range needs).
+- Documentation: `README.md:76-81` documents the ROCm build (`rocm[libraries,devel]` wheels, `rocm-sdk init`, `bash build.sh af2 af3`, `--archs=`, `--rocm-path=`) in the CUDA build's place; the command in it is the one run above. gfx1151 is not named in the README's list of GPUs with FP8 (correct, it has none).
+- Integrity: `git status --porcelain` empty in the fork clone and in `cpp`; no fork commit by this validator.
+- Telemetry: compile 389.5 s through `timeit.sh`; the bulk of the GPU runs went through a step driver (logged wall times in `progress.log`, 2226 s total), plus two `timeit.sh` test phases (trunk tests); `session.sh start` was run twice by mistake (the first call's python resolution failed to print), one `end`.
+
+### Verdict
+
+**completed** for linux-gfx1151 at `dceaeb5f5704dd8ab314089a33e691e742634a10` (cpp `2ef67e2`): the README's build; af2 gate 7 of 12 ok against the A100 file with the five MOVED cases each inside the bounds of this card's own `--exact`; refusals 2 of 2, multi 3 of 3, 17 of 17 served folds at rms 0.0000; af3 gate 5 of 5 cleared-model folds ok (including the first AMD `openbind0-6mrr`), `--defaults rows` ok, model-filtered served arm all at 0.0000; 27 of 27 Boltz-2 stand-ins; trunk tests PASS on all three paths for both binaries; default equal to `--no-fp8` byte for byte on 26 of 26 pairs checked (12 af2, 5 af3 gate, 9 stand-ins); fresh-process repeats bitwise identical. No stall, timeout or start-up death on this host. Needs a person or a porter: a per-card baseline file for this card (the five cases above) if the gate is to read green here without the `--exact` comparison.

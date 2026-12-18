@@ -741,3 +741,9 @@
 {"kind":"phase","ts":"2026-12-17T23:01:20Z","phase":"test","seconds":8.701,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/gfx1201-20261217-164044-colabfold-reviewer8/moat/agent_space/rv/rv_folds.py /var/lib/jenkins/fleet/jobs/gfx1201-20261217-164044-colabfold-reviewer8/moat/agent_space/rv/cf 5caj-msa 1"}
 {"kind":"phase","ts":"2026-12-17T23:03:07Z","phase":"compile","seconds":805.556,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/gfx1201-20261217-164044-colabfold-reviewer8/moat/agent_space/rv/cf-fat/build.sh af2 af3 --archs=gfx90a gfx942 gfx950 gfx1100 gfx1201"}
 {"kind":"session","ts":"2026-12-17T23:03:58Z","epoch":1797548638.032601,"event":"end","platform":"linux-gfx1201"}
+{"kind":"session","ts":"2026-12-18T01:02:09Z","epoch":1797555729.716236,"event":"start","platform":"linux-gfx1151"}
+{"kind":"session","ts":"2026-12-18T01:02:09Z","epoch":1797555729.772312,"event":"start","platform":"linux-gfx1151"}
+{"kind":"phase","ts":"2026-12-18T01:08:46Z","phase":"compile","seconds":389.51,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh af2 af3"}
+{"kind":"phase","ts":"2026-12-18T01:57:38Z","phase":"test","seconds":13.592,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 dev/test_trunk.py af2 --model=model_1_ptm"}
+{"kind":"phase","ts":"2026-12-18T01:58:03Z","phase":"test","seconds":14.983,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 dev/test_trunk.py af3 --model=boltz2"}
+{"kind":"session","ts":"2026-12-18T01:58:13Z","epoch":1797559093.780691,"event":"end","platform":"linux-gfx1151"}

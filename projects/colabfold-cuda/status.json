@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-17T23:03:50Z",
+  "updated_at": "2026-12-18T01:59:04Z",
   "head_sha": "dceaeb5f5704dd8ab314089a33e691e742634a10",
   "depends_on": [],
   "waivers": {
@@ -220,6 +220,29 @@
         "at": "2026-12-17T16:46:11Z",
         "host_checked": true
       }
+    },
+    "linux-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "dceaeb5f5704dd8ab314089a33e691e742634a10",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-18T01:59:04Z",
+      "updated_at": "2026-12-18T01:59:04Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed"
     }
   },
   "license_spdx": "Beerware",
