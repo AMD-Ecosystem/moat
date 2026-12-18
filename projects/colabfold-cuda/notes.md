@@ -12,6 +12,8 @@ jeff's words: "My colleague wants to take over this work." and "I assume he will
 him to rule on deferrals and waivers." So for this project the colleague's rulings on deferrals and gate
 waivers count as a person's decision; record them with `--by <his GitHub login>`. Still jeff's (or the
 colleague's own, never an agent's): anything visible upstream, licence clearances, a not-portable verdict.
+The colleague is Geoffrey Martin-Noble, GitHub `GMNGeoffrey`, who resumed the port on 2026-12-17 on a linux-gfx1151
+host (Radeon 8060S, Strix Halo, WSL2).
 Access checked 2026-12-17: the `moat-devs` team has the write role on `AMD-Ecosystem/moat`,
 `AMD-Ecosystem/colabfold-cuda` and `AMD-Ecosystem/colabfold-cpp`, and no branch rule blocks `port/*` or
 `moat-port`. Nothing but convention protects the moat `main` branch: do not push it from a port session.
@@ -60,8 +62,9 @@ speed tuning, the ROCm defects). One is filed upstream: https://github.com/ROCm/
 - Model weights ("Model weights ruling", "Weights and licences", "OpenDDE-v2 and RoseTTAFold3 weights"):
   treat AMD as commercial. Never download, cache or load AlphaFold 3 weights, never pass
   `--accept-model-terms=alphafold3`, always give an explicit non-af3 `--model=`. Use only: AF2 (CC BY 4.0),
-  boltz2 (MIT), intellifold2 (Apache-2.0), opendde v1 (Apache-2.0). Skip af3, protenix2, opendde_v2,
-  rosettafold3, helico, openbind0, mol1.
+  boltz2 (MIT), intellifold2 (Apache-2.0), opendde v1 (Apache-2.0), openbind0 (OpenFold3 / OpenBind-0,
+  Apache-2.0; "OpenFold3 (OpenBind-0) weights", GMNGeoffrey 2026-12-17). Skip af3, protenix2, opendde_v2,
+  rosettafold3, helico, mol1.
 - The bar is upstream's `gate.py` gates plus `--exact`. Nine af3-only gate inputs run with Boltz-2 instead
   ("Boltz-2 stand-in"), as notes-only commands.
 - Per-card af2 baseline files: a case that misses the A100 file while agreeing with the card's own `--exact`
@@ -404,6 +407,21 @@ round-one porter job releases the lock.
 Keep skipping both, erring toward caution: OpenDDE-v2's community licence carries service and
 onward-transfer conditions, and RoseTTAFold3's commercial terms are unverified. Revisit only if AMD legal
 clears them. cf-af3 is validated through boltz2, intellifold2 and opendde (v1).
+
+### OpenFold3 (OpenBind-0) weights (GMNGeoffrey, 2026-12-17)
+
+GMNGeoffrey (who took the port over from jeff) ruled the OpenFold weights permissively licensed for
+commercial use: `openbind0` moves from "skip: unverified" to "use". `openbind0` is OpenBind-0, the default
+parameter set of OpenFold3 v0.5.0 (`of3-ob-2025-06-30-174k.pt`); `cpp/featurise/fetch.h` fetches it as
+`openfold3/openbind0.int8.bin.zst` from huggingface.co/sokrypton/af3-any-model. Evidence:
+- https://huggingface.co/sokrypton/af3-any-model lists `openfold3.*` (AlQuraishi Lab / OpenFold Consortium)
+  as Apache-2.0, source https://github.com/aqlaboratory/openfold-3.
+- https://openbind.uk/news/blog-openbind-0-advancing-open-molecular-structure-prediction/ : "OB0 is fully
+  open source under the Apache 2.0 licence: the training data, code, model weights, and training recipes".
+- Conflicting third-party claim, shown to GMNGeoffrey with the ruling:
+  https://uriyablonka.com/articles/openfold3-050-setup-guide/ says the parameters are not covered by the
+  repository's Apache licence. No licence file shipped with the checkpoint itself was found.
+So the gate case `openbind0-6mrr` runs from now on. `mol1` stays skipped (not part of this ruling).
 
 ### Boltz-2 stand-in for af3-only gate inputs (jeff, 2026-12-17)
 
