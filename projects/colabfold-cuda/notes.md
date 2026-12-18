@@ -6344,6 +6344,15 @@ The gfx1201 validation above found the f16 default path is not run-to-run determ
 
 ## Validation 2026-12-17 (linux-gfx1151, Radeon 8060S iGPU / Ryzen AI Max+ PRO 395 (Strix Halo), wave32, WSL2; validator; first run on this card; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24)
 
+**Correction 2026-12-18 (GMNGeoffrey's session):** these runs accidentally picked up some libraries from an older system
+ROCm 7.2 install instead of the intended TheRock 10.1.0 wheels. The binaries were compiled by the 10.1.0 hipcc, but the
+host's login environment put the system ROCm's library directory on `LD_LIBRARY_PATH`, which overrides the binaries'
+RUNPATH, so the HIP runtime, HSA runtime, hipBLASLt (1.2.1) and rocBLAS came from ROCm 7.2; the venv also lacked the
+gfx1151 device package (`rocm-sdk-device-gfx1151`; see the gfx950 lesson on installs made where no GPU is visible),
+so its own hipBLASLt and rocBLAS had no gfx1151 kernels. The same applies to the porter round that recorded this card's
+baseline file and to the cf-af3 side of the OpenFold3 comparisons on this host. The environment is fixed (`ldd`
+resolves every ROCm library into the 10.1.0 venv) and the gates are being rerun; see the revalidation section below.
+
 Validator at `dceaeb5f5704dd8ab314089a33e691e742634a10` = head_sha = reviewed_sha (colabfold-cpp `2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0`), fresh recursive clone at `projects/colabfold-cuda/src`. Laptop safety followed: one GPU process at a time, shortest cases first, each step logged and synced before it ran (`agent_space/colabfold-gfx1151/progress.log`, driver `run_step.sh`: `ulimit -c 0`, `timeout` 300-3000 s, 10 s between steps); no timeout, no hang, no stall, no start-up death, no GPU reset in about 2226 s of GPU wall time. Weights fetched with `cpp/featurise/fetch-weights` for exactly: model_1_ptm, model_2_ptm, model_3_ptm, model_1_multimer_v3, model_5_multimer_v3, boltz2, intellifold2, opendde, openbind0 (and the `ccd` dictionary). No AlphaFold 3 weights, no `--accept-model-terms`, every cf-af3 run with an explicit non-af3 `--model=`; the af3 gate and the stand-ins were run model-filtered (`--only=boltz2,intellifold2,opendde,openbind0,defaults`; the served arm through a wrapper that filters `cases()` to those models; upstream's `served_seeds` (cf-af3 with no `--model`) not run). Not committed drivers: `af2_arms.py`, `af3_arms.py`, `af3_served.py`, `run_step.sh` in `agent_space/colabfold-gfx1151/`. CUDA no-regression compile: not done here, a separate agent's (and no nvcc on this host).
 
 ### Build (the README's command)
@@ -6604,6 +6613,10 @@ the result; installing `rocm-sdk-device-gfx950==V` by name (then `rocm-sdk init`
 a GPU job runs from the same venv.
 
 ## Porter round 2026-12-18 (linux-gfx1151, Radeon 8060S, WSL2; data file only: this card's af2 per-card gate baseline)
+
+Correction 2026-12-18: the folds that wrote this baseline file ran on ROCm 7.2 runtime and math libraries picked up by
+accident, not the 10.1.0 wheels (see the correction at the top of the gfx1151 validation). The revalidation on 10.1.0
+decides whether the file stands or is re-recorded.
 
 Dispatch: GMNGeoffrey approved a per-card af2 baseline for this card under jeff's "AMD per-card gate baselines" rule and the two
 later rulings (model5 stays; any case meeting the rule, as for MI355X's `6mrr-x12-monomer`). `set-state colabfold-cuda linux-gfx1151
