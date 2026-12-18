@@ -747,3 +747,5 @@
 {"kind":"phase","ts":"2026-12-18T01:57:38Z","phase":"test","seconds":13.592,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 dev/test_trunk.py af2 --model=model_1_ptm"}
 {"kind":"phase","ts":"2026-12-18T01:58:03Z","phase":"test","seconds":14.983,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 dev/test_trunk.py af3 --model=boltz2"}
 {"kind":"session","ts":"2026-12-18T01:58:13Z","epoch":1797559093.780691,"event":"end","platform":"linux-gfx1151"}
+{"kind":"session","ts":"2026-12-18T04:15:05Z","epoch":1797567305.094709,"event":"start","platform":"linux-gfx1151"}
+{"kind":"session","ts":"2026-12-18T04:17:52Z","epoch":1797567472.755681,"event":"end","platform":"linux-gfx1151"}

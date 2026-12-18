@@ -6671,3 +6671,31 @@ Measured:
 Not established: why a seed moves the trunk at all (reading OpenFold3's code suggests the random rotation of
 reference conformers; untested); whether OpenFold3's samples spread more (intervals overlap at 10 seeds). Not
 covered: MSA inputs, templates, anything above 74 tokens, NVIDIA.
+
+## Review 2026-12-18 (linux-gfx1151, Radeon 8060S, reviewer; pr-review skill, local-branch mode; delta dceaeb5..f20a43a, data file only)
+
+Scope: one fork commit, `f20a43a` (= `origin/moat-port`, clone clean), adding
+`af2/gate-baseline.radeon-tm-8060s-graphics.json` (+62); nothing else changed, no code, so the ROCm fault classes do not apply.
+No GPU run. Checks, recomputed by `agent_space/reviewer-8060s/check.py` (not committed):
+
+- The file differs from `af2/gate-baseline.json` in exactly 1brs-multimer, 1brs-multimer-template-model5, 5caj-seq,
+  5caj-seq-model3, 6mrr-x12-monomer; each written triple equals this card's default fold in the validator's table.
+- Against this card's `--exact` (`agent_space/colabfold-gfx1151/af2x-<case>.log`), `TOL_*` of `af2/gate.py:58`: 5caj-seq
+  0.076 A of 0.219 / 0.01 / 0.0001; 1brs-multimer 0.035 of 0.172 / 0.02 / 0.0009; model3 0.176 of 0.231 / 0.18 / 0.0000; model5
+  0.000 / 0.00 / 0.0000; x12-monomer 0.003 of 0.050 / 0.02 / 0.0006. All five meet the rule, and each misses the A100 file
+  (x12-monomer by 0.052 A of 0.050), so none was re-recorded without cause.
+- Name: `gate_baseline.gpu()` strips `amd` from "AMD Radeon(TM) 8060S Graphics" and slugs it to `radeon-tm-8060s-graphics`; the
+  porter's 12 gate logs print the new file's values as `baseline` (e.g. 1brs-multimer 17.157) and none says "no gate baseline".
+  The validator section's guessed `radeon-8060s-graphics` was wrong; the committed name is right.
+- Format: `json.dump(indent=1, sort_keys=True)` shape, no trailing newline, 951 bytes, like the other six files.
+- Commit: title 58 characters with `[ROCm]`, rationale, AI disclosure, literal Test Plan, no `Co-Authored-By`;
+  `python3 utils/jargon.py --port colabfold-cuda` clean.
+
+Finding (squash list; message-only, fixed in the pre-PR squash per the standing rule, not blocking):
+
+1. `f20a43a`'s body says "The --exact folds equal the ones recorded for the other AMD cards to the printed digit." Not so for
+   1brs-multimer: this card's 17.192 / 38.34 / 0.1809 matches MI250X and W7800, but MI300X, MI355X (and the RX 9070 XT record
+   at notes line ~6087) have 17.175 / 38.36 / 0.1812; and MI355X's 5caj-seq is 21.881 against 21.882 here. Reword to "equal those
+   of other AMD cards to the printed digit (1brs-multimer: MI250X and W7800's)" or drop the sentence; the rule does not need it.
+
+Verdict: review-passed at f20a43a.
