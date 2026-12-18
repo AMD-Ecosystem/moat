@@ -6757,3 +6757,26 @@ Trunk pair relative error, default against `--exact`:
   upstream's for `--exact`, the default path and the int8 weights on all four inputs.
 So the drift is upstream's precision design, not a port defect. Host note: on the RTX 3090 host (WSL2) the binaries need
 `LD_LIBRARY_PATH=/usr/lib/wsl/lib`, since a native libcuda there breaks `cublasCreate`.
+
+### gfx1151 against gfx950, same input and seed (2026-12-18; investigation, not a gate)
+
+cf-af3 `--model=openbind0`, the same featurised input, seed and sample on both cards (gfx1151 build of `dceaeb5`,
+gfx950 build of `dceaeb5` on Crusoe), the four inputs above, OpenFold3's sampler (`--update=euler --schedule=karras`),
+seeds 1-3, 5 samples. All-atom dRMSD is computed by the investigating agent's own implementation of OpenStructure's
+definition, not by OpenStructure.
+- `--exact`: trunk pair relative error gfx950 against gfx1151 4.1e-7 to 9.6e-7 (gfx950 `--exact` against OpenFold3 4.3e-7
+  to 1.2e-6); structures agree to the PDB's 3-decimal floor (dRMSD max 7.2e-4 A), confidences to the last printed digit.
+- Default path (bf16 pair): trunk 9.0e-3 to 1.8e-2 apart; structures median dRMSD 0.015 to 0.059 A on 6MRR, 7QP5 and 7EKA,
+  5 to 50 times below the spread between two samples of one seed (0.44 to 0.87 A). 7FTN (protein, two DNA chains, Zn;
+  394 tokens) is sensitive on this path: 0.39 to 0.45 A median against a 0.56 A sample spread. Same-card control: gfx950
+  with `--gpus=2` against one GPU moves the same structures by 0.011 to 0.19 A median (7FTN 0.19, max 0.61), so the two
+  cards differ by about as much as one card differs from itself when the fold is sharded.
+- On gfx950, 6MRR takes the bf16 pair too (default against `--exact` 1.6e-2); on gfx1151 it keeps an f32 pair (4.1e-4),
+  consistent with the LDS-size hypothesis above.
+- OpenFold3's own bf16-mixed run is as far from its fp32 run as cf-af3's default path is from `--exact` (2.5e-2 on 7QP5,
+  1.6e-2 on 6MRR).
+- Harmless-change controls in cf-af3: `--gpus=2` is the only one found; it refuses `--exact` ("a sharded pair is bf16").
+  `--memory=1` cannot hold the weights; `--memory=2` aborted in the WSL GPU driver on gfx1151 (SDMAQueue assertion,
+  rc 134; not investigated, WSL-specific as far as known).
+- Diffusion noise cannot be matched between OpenFold3 and cf-af3 without code changes (torch's generator against
+  cf-af3's own), so same-input pairing stops at the trunk.
