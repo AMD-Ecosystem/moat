@@ -6708,3 +6708,33 @@ Platforms carried from dceaeb5 to f20a43a: linux-gfx1151, linux-gfx950, linux-gf
 - Toolchain: TheRock ROCm 10.1.0 (`.venv`). Each sha in its own worktree with the colabfold-cpp submodule, built under `bwrap --ro-bind / / --bind <dir> <dir> --dev /dev --proc /proc --tmpfs /tmp` (private /tmp): `bash build.sh af2 af3 --archs="gfx1151 gfx950 gfx942 gfx90a"`, both rc=0.
 - `ROCM_PATH=<.venv _rocm_sdk_devel> python3 utils/codeobj_diff.py <old> <new>`: verdict=identical for cf-af2 (71 exports), cf-af3 (75), cpp/featurise/featurise, rfd4p-featurise, assign-probe, superpose-probe. Offload bundles in cf-af2/cf-af3 carry gfx1151, gfx950, gfx942 and gfx90a (grep of the target triples), so all four targets were in the compared fatbin.
 - Carried with `moatlib.py carry-forward colabfold-cuda <platform> f20a43a binary-equiv ... --host-checked` for the four platforms.
+
+## OpenFold3 same-input trunk comparison for openbind0 (2026-12-18, linux-gfx1151, Radeon 8060S; investigation, not a gate)
+
+Follows "OpenFold3 as a reference for `cf-af3 --model=openbind0`", whose noise floor (seed-to-seed spread) GMNGeoffrey judged
+weak: different seeds are meant to give different structures. Here both sides get identical inputs. The seed moves the trunk
+through the random placement of each residue's reference conformer, so cf-af3's featurised conformers were injected into
+OpenFold3 (an untracked local patch of OpenFold3's featurisation; every other input feature checked equal). The floor is
+OpenFold3 against itself with 1-ulp and 10-ulp matmul noise (GMNGeoffrey's harmless-change controls for OpenFold3 work).
+cf-af3 at `dceaeb5` (gfx1151 build; f20a43a is the same program), OpenFold3 `e08b08ea` in torch 2.14.0+rocm10.1.0 with the
+original `of3-ob-2025-06-30-174k.pt`; cf-af3 with sokrypton's float `openbind0` bundle (`cf_exact`, `cf_float`) and the int8
+one it ships (`cf_int8`). Inputs: 6MRR (68 tokens, no MSA) and three FB-mini targets with their MSAs (7QP5, 7EKA, 7FTN).
+
+Trunk pair relative error against OpenFold3 (single rel. err and distograms in the same tables):
+
+| input | OF3 1 ulp | OF3 10 ulp | cf `--exact`, float weights | cf default, float weights | cf default, int8 weights |
+|---|---|---|---|---|---|
+| 6MRR, no MSA | 3.5e-7 | 8.4e-7 | 3.7e-7 | 4.1e-4 | 5.6e-3 |
+| 7QP5, MSA | 5.7e-7 | 1.3e-6 | 5.9e-7 | 2.5e-2 | 2.7e-2 |
+| 7EKA, MSA | 4.4e-7 | 1.1e-6 | 4.4e-7 | 1.8e-2 | 1.9e-2 |
+| 7FTN, MSA | 1.2e-6 | 2.5e-6 | 9.7e-7 | 3.6e-2 | 3.9e-2 |
+
+Measured:
+- cf-af3 `--exact` matches OpenFold3 at the level of OpenFold3's own 1-ulp matmul noise on all four inputs: the fp32 port
+  computes what OpenFold3 computes.
+- The default (f16/bf16 storage) path is 4e-4 from OpenFold3 without an MSA and 1.8e-2 to 3.6e-2 with one, 50 to 100 times
+  more. Distogram argmax agreement falls to 0.966-0.979 with an MSA (1.0000 for `--exact`).
+- With an MSA, int8 weights add little on top of the default path (int8 vs float default 1.2e-2 to 2.2e-2).
+Open: whether the MSA-path drift is upstream's f16 design (also on NVIDIA) or port-specific. Next checks: the same
+default-vs-`--exact` difference on gfx950 and on upstream unmodified on an NVIDIA card (GMNGeoffrey's RTX 3090 host), and
+which module it enters. Effect on structures is not measured here (structure-level comparison is in progress).
