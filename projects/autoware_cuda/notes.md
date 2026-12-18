@@ -1841,3 +1841,96 @@ Otherwise the reply is short, in Jeff's voice, has no colons in prose, and is AS
 ## Ruling 2026-12-17 (jeffdaily): fix round 7 for PR #14 takes the review's three recommendations
 
 On "Review 2026-12-17 (fix round 6)": F1, always warn when the operation listing fails and correct the README's caching promise (do not make the cache check accept extra operations); F2, extend the trigger to normalizations inside If, Loop and Scan bodies and to `SkipLayerNormalization`, `SimplifiedLayerNormalization` and `SkipSimplifiedLayerNormalization`, so "every model" holds; F3, correct the reply draft (diffusion encoder "with MLIR off"; only models where MIGraphX keeps one of the three operations rebuild their cached program once). The autoware_launch `pointcloud_container` check goes to the next autoware_universe round.
+
+## Porter fix round 7 for PR #14 (2026-12-18, porter agent, linux-gfx942 fleet job mi300c-20261217-174034-fix7-autoware-cuda-pr14-prompt; AMD Instinct MI300X CPX slice, HIP_VISIBLE_DEVICES=4 pinned by the dispatcher)
+
+Requested by Jeff Daily: implement "Ruling 2026-12-17 (jeffdaily): fix round 7 for PR #14 takes the review's three recommendations" on "Review 2026-12-17 (fix round 6)" F1 to F3. `pr-state` open; `moat-port` stayed frozen at 18726d6 (`ls-remote` before and after the push). `set-state autoware_cuda linux-gfx942 porting --agent porter` took the lock from `changes-requested`. Nothing was posted upstream; no amend, rebase or force push.
+
+**Pushed:** one commit on `moat-fix-14` on top of 6f75bca, **a514e739ae293b8cb3f636725841f0d497e62d6f** `[ROCm] Find fp16 normalizations in subgraphs and contrib operators` (66 characters; author and committer Jeff Daily, `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`, "Authored with Claude.", Test Plan with literal commands and a results paragraph, no Co-Authored-By, ASCII). One commit for F1 and F2: both rewrite the same README bullet (a single line) and the same `setup()` block, so two commits would have needed an invented intermediate README. `git diff --stat 6f75bca a514e73`: 10 files, +246/-23 (README.md, src/migraphx_common.cpp, src/onnx_model_io.{cpp,hpp}, test/migraphx_common_test.cpp, test/data/generate_conv_network.py, and new test/data/{nested_if_layer_norm,simplified_layer_norm,skip_simplified_layer_norm}.onnx and simplified_layer_norm_reference.bin).
+
+### F1: listing failure (autoware_tensorrt_common, MIGraphX path only)
+
+- `setup()`'s catch now always logs a kWARNING: with `fp16_excluded_ops`, the old text (`Fail to list the operations of the model, so it cannot be compiled with fp16_excluded_ops: <what>`); without, `Fail to list the operations of the model, so it is compiled with every operation in fp16, normalization statistics included: <what>`. Behavior is otherwise unchanged (per the ruling, the cache check does not accept extra operations): `fp16_excluded` is then the package list only, so a cached program whose key names any of the three statistics no longer matches and is rebuilt.
+- README sentence replaced: "If the listing fails, `setup()` logs a warning and only `fp16_excluded_ops` count as kept in fp32: a cached program that keeps no other operation in fp32 still loads and runs, and any other is rebuilt, which fails with `fp16_excluded_ops` and otherwise converts every operation, normalization statistics included, to fp16." The code comment above the listing says the same.
+- Test `Fp16ListingFailureIsLogged`: `layer_norm.onnx` copied to a work directory, fp16 program built, a second `TrtCommon` constructed, the model removed, then `setup()` must return false and log `Fail to list the operations of the model, ` plus the consequence text; run with no list and with `{sub}`. At 6f75bca the no-list case fails (no warning; the log has only MIGraphX's `PARSE_FROM: Failed reading onnx file` and `Fail to build engine`); the `{sub}` case passes at both (same text as before).
+
+### F2: the trigger
+
+- `kNormalizationOnnxOps` adds `SimplifiedLayerNormalization`, `SkipLayerNormalization`, `SkipSimplifiedLayerNormalization` (op_type match, any domain, as before).
+- `readOnnxModelIO` now collects `op_types` from subgraphs too: `readNodeOpTypes(reader, op_types, depth)` reads NodeProto.op_type (4) and, below `kMaxSubgraphDepth` (32), each NodeProto.attribute (5); `readAttributeOpTypes` descends into AttributeProto.g (6) and AttributeProto.graphs (11); `readSubgraphOpTypes` reads only GraphProto.node (1) of a subgraph and skips the rest (subgraph initializers, AttributeProto.t tensors and the like are skipped by seeking, not read). Depth bound: protobuf's default limit is 100 nested messages and each subgraph level costs 3 (Graph, Node, Attribute; subgraph d is at message level 2 + 3d, its nodes at 3 + 3d), so 32 levels is the most a default-limit protobuf parse accepts; deeper subgraphs are skipped, not refused, and the bound also keeps a hostile file from recursing without limit. A malformed attribute or subgraph now makes the reader refuse the model where it was skipped before; MIGraphX's parse refuses such a file too. `MalformedModelIsRefused` passes.
+- Field numbers checked against onnx.proto (NodeProto: input 1, output 2, name 3, op_type 4, attribute 5; AttributeProto: t 5, g 6, graphs 11).
+- Tests (generator `generate_conv_network.py`; `save()` gained `check=False` for `simplified_layer_norm.onnx`, whose default-domain contrib operator `onnx.checker` refuses with "No Op registered for SimplifiedLayerNormalization with domain_version of 17"):
+  - `Fp16KeepsNormalizationStatisticsOfSubgraphsInFp32`: `nested_if_layer_norm.onnx` is the reviewer's If model (`w/q1/gen.py` case 1, constant `True` condition, LayerNormalization over 64 columns, scale 1, bias 0) with each branch wrapped in a second If, so the LayerNormalization is two levels below the main graph and the recursion, not the first level alone, is exercised. Reference `layer_norm_reference.bin`. Key must contain `fp16-excluded reduce_mean rsqrt sqdiff`. `migraphx-driver read -O`: 2 `reduce_mean`, 1 `sqdiff`, 1 `rsqrt` (the If folded).
+  - `Fp16KeepsSimplifiedLayerNormalizationStatisticsInFp32`: `simplified_layer_norm.onnx` (the reviewer's `gen.py` case 2, default domain) and `skip_simplified_layer_norm.onnx` (com.microsoft, x [4, 64], zero `skip` initializer; it parses at 2-D on 2.19), each in its own engine directory, reference `simplified_layer_norm_reference.bin` (float64 `x / sqrt(mean(x^2) + 1e-5)`); key must contain `fp16-excluded reduce_mean rsqrt` (no `sqdiff`: the square is `mul`).
+  - Regenerated with onnx 1.21.0, numpy 1.26.4 (job venv): `git status` showed only the generator and the four new files, so all other data regenerates byte for byte.
+
+**Before** (`ws-pretest` = `git archive 6f75bca` with a514e73's `test/` directory, Release `-DAUTOWARE_HIP=ON`; `w/targeted.sh ws-pretest '*Fp16Keeps*:*Fp16ModelWithout*:*Fp16ListingFailure*:*Fp16ExclusionsDoNotStop*' before 3`): 3 of 3 runs, the three new tests FAILED (nested If **1.7602**, simplified **1.75156**, skip simplified **1.75156**, and the no-list warning missing), the five round 6 and earlier tests passed. **After** (`ws-val`, the committed tree): 3 of 3 runs, 8 of 8 PASSED; nested If 1.30284e-3, simplified and skip simplified 1.02711e-3 each, round 6's three unchanged (1.30284e-3, 1.64139e-3, 1.08683e-3). Logs `w/logs/{before,after}-{1,2,3}.log`.
+
+Extra forms through the census probe, fp16 with no list, key at 6f75bca -> a514e73 (`w/logs/extra.log`, inputs `w/f7/extra/in{2,3}`): `skip_layer_norm` (com.microsoft, x [1, 4, 64], reviewer's `gen.py` case 6) none -> `reduce_mean rsqrt sqdiff`; com.microsoft `LayerNormalization` `reduce_mean rsqrt sqdiff` at both; the ReduceSum layer norm none at both (none of the three survive `-O`, outside the ruling). **`loop_layer_norm.onnx` (LayerNormalization in a Loop body) does not compile on MIGraphX 2.19 at either commit, in fp32 too**: `fuse_reduce`/`fuse_pointwise_reduce` `check_shapes.hpp:119: fused_reduce: Wrong number of arguments: expected 1 but given 0`, and `migraphx-driver compile --gpu --onnx` aborts (rc 134) the same way. So a Loop body is covered by the reader (the same AttributeProto.g path as If branches) but cannot be measured on this MIGraphX; Scan was not tried. Not filed: no newer MIGraphX was tested, and no Autoware model has control flow (census). The 8 `/tmp/migraphx/fuse_*.mxr` dumps these runs wrote were deleted by name.
+
+### Full test set from empty workspaces (both configurations)
+
+`w/acu_build.sh` / `w/acu_test.sh` (empty workspace, autoware_cmake 9849ad2 and tensorrt_cmake_module c938430 by `git archive`, `-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF`) on `w/trees/fix` (`git ls-files -co` of the working tree; `diff -r` against `git archive a514e73`: identical), under `utils/timeit.sh`:
+
+- Release `-DAUTOWARE_HIP=ON` (`ws-val`): build rc 0, 0 `warning:`, both `AUTOWARE_HIP is ON` lines (HIP 7.17.26434, MIGraphX 2.19.0); **151 tests, 0 errors, 0 failures, 28 skipped** (7 min 38 s); `test_autoware_cuda_utils` 17/17, `autoware_tensorrt_common_test` 14/14, `autoware_tensorrt_common_migraphx_test` **42/42** (427.3 s); 0 handler errors.
+- No options (`ws-default`): build rc 0, 0 warnings, both `cuda is not found` lines; **151/0/0/28** (6 min 40 s); 17, 14, **42** (370.2 s).
+- +3 against round 6 (148, 39): the three new tests. The 28 skips are the ament_cppcheck xunit cases, as every round.
+
+### Models through TrtCommon vs CPU ONNX Runtime 1.32.0 fp32 (fresh program caches)
+
+`w/f7/run_models.sh fp16pre fp16new` with `MODELS="bevfusion_image_backbone spetr_f0"` (the round 6 script with `ws-pre` = 6f75bca and engines under `w/f7/engines`; probe rebuilt against each library, `ldd` this job only); fresh engine directories, no `*.mxr` anywhere in the job before, comgr cache (`env/cache/xdg`) emptied first; inputs and references the census's; `w/ln/compare.py`, output `w/f7/compare.txt`, log `w/logs/models.log`.
+
+| model | fp16 at 6f75bca | fp16 at a514e73 | key at both |
+|---|---|---|---|
+| bevfusion_image_backbone `image_feats` | 2.07e-3 | **2.07e-3** | `reduce_mean` |
+| StreamPETR head frame 0, `sigmoid,softmax` | 3.54e-3 (3 of 3, 1.000) | **3.54e-3** (proposals>0.03 3 of 3, class agreement 1.000) | `reduce_mean rsqrt sigmoid softmax sqdiff` |
+
+Both equal round 6's to the shown digits (all_bbox_preds 5.23e-3, outs_dec 9.97e-3; the memory outputs differ at a few rows at both, the known TopK row order). Mean run 12.68 / 12.68 ms and 9.09 / 9.29 ms; setup times are not comparable (the second variant ran with the comgr cache warm).
+
+**CenterPoint voxel encoder keeps its cache key** (`w/f7/nokey.sh`, the review's `LD_PRELOAD` shim counting `migraphx_parse_onnx` and the two `quantize_fp16` entry points; log `w/logs/nokey.log`): built by **18726d6** (2 parses, plain `quantize_fp16`), loaded by 18726d6 (1 parse), loaded by a514e73 (**1 parse, no quantize, mxr mtime unchanged, key the four lines migraphx/target/precision/model with no `fp16-excluded` line**, `w/nk/cp.key`). Calibration classifier: built by 6f75bca (key `fp16-excluded reduce_mean`), loaded twice by a514e73 (2 parses each: the listing and the load, mxr unchanged), so round 6's keys still load.
+
+### Gates and text
+
+- clang-format 23.1.5 (`--dry-run --Werror`, the four changed C++ files): clean after `-i`; cpplint 2.0.2 `--quiet`: clean; black 26.10.1 `--line-length=100` and isort 10.0.0b3 on the generator: clean after black reformatted it (pip-installed into the job venv).
+- cspell 8.19.4 (`spell/` and Node 20.18.1 by `cp -al` from the review11 job; `remote.cspell.json` sha256 957b3857...) on the 91 files of `origin/main...HEAD` plus this round's, absolute paths: **Files checked: 34, Issues found: 0**.
+- `python3 utils/jargon.py --port autoware_cuda`: clean. `utils/prose.py` on the commit message: clean. Message: no Co-Authored-By, no non-ASCII.
+- Integrity: `git status --porcelain` of the fork clone empty after the commit; the tested tree equals `git archive a514e73`.
+
+### Environment (job directory only; nothing shared modified)
+
+`df -h /` at the start: 70G free (98% used). TheRock ROCm 10.2.0 wheels pip-installed into the job venv (`--index-url https://stable.repo.amd.com/rocm/whl-next/`, `rocm[devel,device-gfx942]==10.2.0 onnxruntime==1.32.0 onnx==1.21.0 numpy==1.26.4 patchelf`, `rocm-sdk init`). `cp -al` of job mi300c-20261217-151112-review11-autoware-cuda-fix14-prompt's `env/{autoware_data,bin,deps,models,root,scripts,srcs}`, `w/census`, `w/ln` and `w/spell`; byte copies of `env/{cache,logs,ros_home,etc,aw_ws,env.sh}` and `w/{acu_build.sh,acu_test.sh,env.sh,targeted.sh,nokey.sh,ALIAS,val6,q1,f6,shim,nk}`; the copied comgr and MIOpen caches deleted. Alias `/tmp/awr11`+x (80 characters) moved to `/tmp/awf7`+x with `w/val6/tools/relocate.py` (881 files rewritten as new files, 29 links, 320 `.pyc` removed); the review11 job's real path sed-rewritten (new files) in the 76 text files naming it, and `acu_build.sh`'s workspace guard pointed at this job. End checks: a fixed-string grep over `env` and `w` for the 41 other job directory names on the host finds none; no `/tmp/aw*` alias other than `/tmp/awf7` appears in any file; no symlink points at another job or alias; `ldd` of the three probes resolves the library to this job's workspace, `libamdhip64` to this job's venv and `libmigraphx_c.so.3` through the `/tmp/awf7` alias. `amd-smi process -g 4`: no process at the start. Every GPU run under `ulimit -c 0` and `timeout`.
+
+### CUDA path
+
+No CUDA-visible change: `migraphx_common.cpp` and `onnx_model_io.{cpp,hpp}` are compiled only in the HIP `add_library` (`autoware_tensorrt_common/CMakeLists.txt:47-52`, inside `if(${PROJECT_NAME}_USE_HIP)`), `onnx_model_io.hpp` is in `src/` and not installed, `migraphx_common_test.cpp` builds only under `if(${PROJECT_NAME}_USE_HIP)` (`:144-172`); the new data files are read only by that test; the generator is a script; the README change is in the MIGraphX section; no public header, CMake file, `package.xml` or TensorRT source changed (`git diff --stat 6f75bca a514e73` lists only the 10 files above). The CUDA 12.8 + TensorRT 10.8 compile check is still owed by rule at a514e73; it compiles the same CUDA sources as 18726d6 and 6f75bca.
+
+### State transitions
+
+`changes-requested` -> `porting` (lock), `advance-head autoware_cuda a514e739ae293b8cb3f636725841f0d497e62d6f` inside `porting` (`classify 6f75bca a514e73`: `class=mixed arch_independent=False inert=False`); `published_sha` stays 18726d6. Then `set-state autoware_cuda linux-gfx942 delta-ported` releases the lock for the reviewer.
+
+### What the review must check (delta 6f75bca...a514e73)
+
+1. F1: the warning is logged on every listing failure (both texts), the cache check is unchanged (no acceptance of extra operations, per the ruling), and the README sentence and the `setup()` comment say exactly what the code does: a cached program loads only when its key's `fp16-excluded` set equals `fp16_excluded_ops`, otherwise it is rebuilt (fails with a package list, plain fp16 without).
+2. `Fp16ListingFailureIsLogged`: fails at 6f75bca only in the no-list case (3 of 3), passes after; that `expectRefused` (stderr capture) is the right way to observe a kWARNING here.
+3. F2 reader: field numbers, that `readSubgraphOpTypes` reads only nodes, the `kMaxSubgraphDepth` bound of 32 and its protobuf arithmetic, that deeper subgraphs are skipped rather than refused, and that a malformed attribute or subgraph now refuses the model (`MalformedModelIsRefused` and the IO tests pass in the 42).
+4. The trigger additions in any domain, and that a model with none of the eight operators anywhere keeps 18726d6's path (CenterPoint: 1 parse, no quantize call at load, same key, no rebuild).
+5. The tests: the nested If model (the reviewer's If model, each branch wrapped in a second If) at 1.7602 before and 1.30e-3 after; simplified and skip simplified at 1.75156 before and 1.03e-3 after; keys; `check=False` only for the default-domain contrib model; data regenerating byte for byte.
+6. The Loop finding: a LayerNormalization in a Loop body does not compile on MIGraphX 2.19 even in fp32, so Loop coverage is by code path only; Scan untested.
+7. The commit message against what ran (including "every model" no longer being claimed, and the README naming the trigger nodes), and the CUDA scope (nothing CUDA-visible).
+8. The reply draft below against F3.
+
+### Draft `## Upstream reply` for PR #14 (for Jeff to approve; not posted)
+
+Replaces round 6's draft. It describes the whole delta 18726d6...a514e73 that the PR would receive. Corrections per F3: the diffusion planner encoder is named with MLIR off; "for every model" is gone and the reply says which nodes are looked for; only models where MIGraphX keeps one of the three operations rebuild once; F1's warning is mentioned. Checked: no colons in prose, ASCII (`grep -P '[^\x00-\x7F]'` empty), American spelling, `utils/prose.py` clean, jargon-free.
+
+```
+I pushed a change so that fp16 on MIGraphX keeps the layer norm statistics (the mean, the variance and the reciprocal square root) in fp32, which is what TensorRT does for LayerNormalization by default. Before this, MIGraphX converted those to fp16 along with everything else, and with activations in the hundreds the variance overflows. The backend looks for the ONNX normalization nodes and ReduceMean, also inside If, Loop and Scan subgraphs, and for ONNX Runtime's SimplifiedLayerNormalization, SkipLayerNormalization and SkipSimplifiedLayerNormalization. On an MI300X the BEVFusion image backbone in fp16 went from a worst relative error of 1.03 against ONNX Runtime fp32 to 2.1e-3, and the diffusion planner encoder, which needs MLIR off to compile, went from 1.2e-2 to 2.1e-3. Models without any of those nodes build exactly as before and keep their cached programs, and models where MIGraphX keeps one of those operations rebuild their cached program once. If the backend cannot read the model's operations it now logs a warning, and the README says what then happens to a cached program.
+```
+
+### Open for a person (nothing here decided by the porter)
+
+1. After review: the CUDA compile recheck at a514e73, wave64 (gfx942, gfx950) and wave32 (gfx1100) revalidation, `fix-ready`, the fix review PR with the reply above, and `upstream.py --merge-fix`.
+2. The MIGraphX 2.19 failure to compile a LayerNormalization in a Loop body (above): whether to test a newer MIGraphX and report it. The porter's recommendation is to leave it unfiled, since no Autoware model has control flow.
+3. autoware_universe: StreamPETR's list goes back to `sigmoid, softmax` and the `pointcloud_container` check (ruling of 2026-12-17), in its own round after this one is reviewed.
+
+Cleanup: deleted the workspaces `ws-val`, `ws-default`, `ws-pre`, `ws-base`, `ws-pretest`, the source trees, the three probe builds, the model-run and cache-key engines and the comgr cache; kept scripts, logs, `w/f7/compare.txt`, the census inputs and references, the model outputs (`w/f6/data/*/out-fp16{pre,new}`) and the small extra-form engines under `w/f7/extra`; the `/tmp/awf7` alias is removed at the end of the job. `df -h /` at the end: 42G free (the host's other jobs used the difference; this job holds 6.0G `env`, mostly hard links, and 1.6G `w`).
