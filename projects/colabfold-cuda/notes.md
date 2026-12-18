@@ -6605,3 +6605,41 @@ a person may want to know that this input's f16 pLDDT moved 2.2 points since the
 check at install time ("not available in the distribution (available: ... gfx942, gfx950)": the family name is the bare target, not `gfx95X-dcgpu`), and does not change
 the result; installing `rocm-sdk-device-gfx950==V` by name (then `rocm-sdk init`) does, 703 MB. So a build staged on a CPU-only job needs that one extra install before
 a GPU job runs from the same venv; and a cluster that has the image cached on only some nodes costs a 6 minute pull the first time a job lands on a new one (366 s here, holding the GPU).
+
+## Porter round 2026-12-18 (linux-gfx1151, Radeon 8060S, WSL2; data file only: this card's af2 per-card gate baseline)
+
+Dispatch: GMNGeoffrey approved a per-card af2 baseline for this card under jeff's "AMD per-card gate baselines" rule and the two
+later rulings (model5 stays; any case meeting the rule, as for MI355X's `6mrr-x12-monomer`). `set-state colabfold-cuda linux-gfx1151
+porting` took the lock at 03:05:21Z. Binaries: the validator's in-clone build at dceaeb5 (`cf-af2.arch` = `gfx1151 c19acaa988b274aa`;
+`bash build.sh af2` answered "up to date: ./cf-af2", so the stamp matches the dceaeb5 sources). Nothing else on the GPU; one process per
+case, `timeout`, logged and synced before each (`agent_space/porter-8060s/run_step.sh`, `progress.log`), 10 s between cases; no hang.
+
+`gate_baseline.gpu()` on this card is `radeon-tm-8060s-graphics` (rocminfo "AMD Radeon(TM) 8060S Graphics"), not the
+`radeon-8060s-graphics` the validation section guessed. File made as the others were: `cp af2/gate-baseline.json
+af2/gate-baseline.radeon-tm-8060s-graphics.json`, then `python3 af2/gate.py --write --only=<case>` once per case (one process each, for
+the laptop; same result as one `--only=` list, since each run loads the file, updates its case and rewrites it with `json.dump(indent=1,
+sort_keys=True)`). 951 bytes, sha256 `4708ac62ebc502b306dfd08b3d8dfcf727e30059e7e58932f6625850f5542a86`; differs from the A100 file in
+exactly the five entries (checked by `agent_space/porter-8060s/check_rule.py`).
+
+Each entry against this card's `--exact` at dceaeb5 (validator logs `agent_space/colabfold-gfx1151/af2x-<case>.log`), gate rule RMSD
+max(0.05 A, 1% of `--exact`), pLDDT 0.5, pTM 0.01; the written default triples equal the validator's default folds to the digit:
+
+| case | written (default) | `--exact` | dRMSD (allowed) | dpLDDT | dpTM |
+|---|---|---|---|---|---|
+| 5caj-seq | 21.806 / 31.96 / 0.2131 | 21.882 / 31.95 / 0.2132 | 0.076 (0.219) | 0.01 | 0.0001 |
+| 1brs-multimer | 17.157 / 38.32 / 0.1800 | 17.192 / 38.34 / 0.1809 | 0.035 (0.172) | 0.02 | 0.0009 |
+| 5caj-seq-model3 | 22.960 / 31.36 / 0.2149 | 23.136 / 31.18 / 0.2149 | 0.176 (0.231) | 0.18 | 0.0000 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.75 / 0.9106 | 0.000 (0.050) | 0.00 | 0.0000 |
+| 6mrr-x12-monomer | 0.899 / 81.36 / 0.2352 | 0.902 / 81.34 / 0.2346 | 0.003 (0.050) | 0.02 | 0.0006 |
+
+All five ok. The oracle arm was not run on this card (no oracle data or JAX here); the rule's oracle leg rests on these `--exact`
+triples equalling those the oracle confirmed elsewhere to the printed digit (5caj-seq, model3, model5: gfx942's; 1brs-multimer: the
+H100's / MI250X / W7800; x12-monomer: the H100's and MI355X's).
+
+Gate against the new file, `python3 af2/gate.py --only=<case>` once per case: 12 of 12 folds ok, none printed "no gate baseline for
+this GPU" (x12-monomer 165.6 s fold, the longest).
+
+Fork commit `f20a43af4b5489ffd8d38ada3b2188e0da0d7cad` on dceaeb5, `[ROCm] cf-af2 gate baseline for the Radeon 8060S (gfx1151)`, one
+file added; `python3 utils/jargon.py --port colabfold-cuda`: clean. Not pushed: the `git push origin moat-port` was refused twice by the
+session's permission classifier, so `advance-head` was not run and the lock is still held by linux-gfx1151 at `porting`. To finish:
+push `moat-port` from `projects/colabfold-cuda/src`, then `advance-head colabfold-cuda f20a43a...` and `set-state ... ported`.
