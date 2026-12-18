@@ -45,9 +45,10 @@
       "component": null,
       "summary": "Upstream Warp 1.18's flat BVH traversal loop (bvh_query_next_impl, prim_cur/prim_end) makes per-thread BVH queries slower on gfx942 than 1.17: benchmark_bvh.py AABB 0.853 -> 1.305 ms (+53%), ray 0.949 -> 1.239 ms (+31%), sphere 1.316 -> 1.865 ms (+42%); tiled queries unchanged; benchmark_mesh.py per-thread AABB 3.22 -> 2.82 ms (faster). 1.17's loop in the 1.18 tree gives 0.842 / 1.007 / 1.340 ms. DFA jump threading is off for every hipRTC compile by ruling. Choice for jeff: keep upstream's loop, or keep 1.17's loop on HIP.",
       "refs": [
-        "projects/warp-1.18/notes.md#porting-session-3"
+        "projects/warp-1.18/notes.md#porting-session-3",
+        "projects/warp-1.18/notes.md#porting-session-6"
       ],
-      "status": "open",
+      "status": "done",
       "upstream_issue": null,
       "created_at": "2026-12-17T21:15:36Z",
       "decided": {

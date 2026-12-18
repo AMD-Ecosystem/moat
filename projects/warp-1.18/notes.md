@@ -39,6 +39,11 @@ Added by porter session 4 (2026-12-17, gfx1100):
 Added by porter session 5 (2026-12-17):
 - From `5daf7903` on, HIP device code uses 1.17's BVH traversal loop (jeff's ruling). `benchmark_bvh.py` per-thread rows on an MI300X should read about 0.85 (AABB), 1.01 (ray) and 1.34 ms (sphere); about 1.31, 1.24 and 1.87 ms means upstream's flat loop is compiled for HIP again.
 
+Added by porter session 6 (2026-12-17/18, gfx1100):
+- On a W7800 the same rows read about 0.40 (AABB), 0.43 (ray) and 0.62 ms (sphere) from `5daf7903` on; about 0.63, 0.56 and 0.77 ms means the flat loop is back.
+- The two-GPU full suite on the rx7900 host takes about 25 minutes (`--maxjobs 8`). One run there slowed every stream and event synchronize about 25-fold while the host was loaded (`test_streams.py` 234 s against 8.5 s, `test_cuda_graph_alloc_transient_stream_cuda_0` 52 s against 1.7 s) and hit the runner's one-hour limit, which then reports every uncollected test as an error ("timed out while running this test suite"). A runner stop at 3600 s with thousands of errors is that, not a failure. Time `test_streams.py` alone on both cards first (warp-1.17 and 1.18 both take about 10 s), and rerun when the host is quieter.
+- GL interop under GLX on the rx7900 host: no X server with GPU rendering is installed, so unpack Weston and Xwayland into the job directory (porting session 6). On that host Weston renders on `renderD131` (`26:00.0`, HIP device 3), and pyglet's headless EGL device for the same card is index 0.
+
 ## Intake screen and planning (2026-12-17, windows-gfx1151 host, intake and planner)
 
 Intake: a release line of an already-adopted fork, so the screen is a formality. `set-intake warp-1.18 fork` (duplicate effort: the previous line `release/1.17.0.amd0`, this project's dependency; viable yes), then `screened` (the fork exists). `utils/licenses.py scan-nvidia warp-1.18` on the fork clone: the same 4 license-notice files as 1.14-1.17 (`README.md`, `licenses/cuda-LICENSE.txt`, `licenses/libmathdx-LICENSE.txt`, `licenses/nanovdb-LICENSE.txt`), no proprietary source. Git LFS: the clone carried LFS's `pre-push`; moved to `.git/hooks/pre-push.lfs-original`, then `protect-fork warp-1.18` installed the fork guard.
@@ -1694,3 +1699,100 @@ reap() {
   done
 }
 ```
+
+## Porting session 6 (2026-12-17/18, linux-gfx1100 W7800, porter): BVH proof on wave32, Phase 3
+
+Requested by jeff: first session 5's BVH proof on wave32 (the BVH, mesh and tile BVH tests in release and debug mode, upstream's BVH and mesh benchmarks against the 1.17 release wheel and `5c5d62d4`); then Phase 3 on this host (the full default suite on one GPU and on two, GL interop, the two-GPU session), every failure alone 3 times before calling it; fix only what is shown wrong. Two AMD Radeon Pro W7800 48GB (`gfx1100`, 64 KiB shared memory per block), dispatcher pin `HIP_VISIBLE_DEVICES=1,3` kept (HIP 1 = `46:00.0`, HIP 3 = `26:00.0`); other jobs used the host's other two GPUs, and `amd-smi process` showed nothing on ours before the runs. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`; `TREE=<dir>` puts a tree first on `PYTHONPATH`, an empty `TREE` imports the installed wheel), under `utils/timeit.sh warp-1.18 test`. Lock taken with `set-state warp-1.18 linux-gfx1100 porting` (nobody held it).
+
+**Verdict: Phase 3 passes on gfx1100 at `5daf7903`, and the BVH proof is complete on wave32.** No failure, so nothing needed the alone reruns; no fork commit, no fork push, head unchanged. The full default suite passes from the installed wheel on one GPU and on two, the 15-file two-GPU session and the forced-p2p run pass, and GL buffer interop under GLX is zero-copy and matches the copy fallback. 1.17's loop puts per-thread BVH queries back at 1.17's speed on wave32, with no remainder on ray and sphere queries (gfx942 kept +6 % and +2 %). Phase 3 is **not** complete on every arch the plan names: gfx950 found the int32 segmented-sort failure (its section, jeff's decision), and gfx1201 ran no full suite (host fault).
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17): session 1's pip command with `device-gfx1100` (`--ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1100]==10.2.0" ruff==0.15.20 clang-format==22.1.5`; `python -m rocm_sdk version` 10.2.0); `usd-core` 26.11 and `nlopt` 2.11.0, then `numpy==1.26.4` again (`import numpy, nlopt, pxr` works, numpy 1.26.4); `pyglet` 2.1.19 for the GL runs.
+- Fork clone as in session 1 (`GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 ...`, local `release-1.17`, `release-1.18`, `release/1.17.0.amd0`, tags, `git lfs pull`, LFS `pre-push` moved aside, `protect-fork warp-1.18`), at `5daf7903c2ecfa319e349e8b5621bd6adfda0ca2`.
+- Build (`agent_space/build.sh` under `utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 16 --no-rocm-rpath` -> "Warp build succeeded", 44 warning lines (the known `nodiscard` set, as session 5).
+- Wheel (`python -m build --wheel --no-isolation -C--build-option=-Plinux-x86_64` in the clone): `warp_lang-1.18.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl`, 36,997,219 bytes, sha256 `ef754a0801839beda4b3f43191ea892d40db7fcf16d3fa45584ea0c430ce66a0` (gfx1100 only; evidence, not a release file). METADATA `Version: 1.18.0+rocm10.2.amd0`, `Requires-Dist: rocm<10.3,>=10.2`; `warp/bin/warp.so.rocm` = `10.2.0`; `readelf -d warp.so`: RUNPATH `$ORIGIN` only. Installed with `pip install --no-deps --force-reinstall`; every suite below imports it from site-packages, cwd `/tmp`.
+- Trees for the BVH comparison: the 1.17 release wheel (`v1.17.0-amd0`, sha256 `3f1041ff7e1218202f043744f39a94572ca7e4e6bf2f9c0fe4e6280d3eb23486`, unpacked to `agent_space/w117`, copied from session 4's job directory on this host); `head`, a copy of the built `5daf7903` package with `warp/native/bvh.h` from `git show 5c5d62d4:warp/native/bvh.h` (hipRTC compiles the query kernels from the package headers, `warp.so` is byte-identical, and `5c5d62d4..5daf7903` changes only the HIP block in `bvh.h`, so this is `5c5d62d4`'s HIP code); `new` (the clone at `5daf7903`); session 4's `scratchbvh` (1.17's loop with plain loads, built at `5c5d62d4` for gfx1100).
+- Integrity (`git -C projects/warp-1.18/src status --porcelain --untracked-files=no`): empty after the build, the wheel and at the end.
+
+### 1. BVH and mesh benchmarks on wave32 (`agent_space/bench.sh`, `HIP_VISIBLE_DEVICES=1`)
+Upstream's `benchmark_bvh.py` and `benchmark_mesh.py`, every tree, three rounds; then three more rounds with nothing else of this job running (the first three overlapped the release test run on the other card). ms, quiet rounds 1-3 (first rounds in brackets where they differ by more than 2 %):
+
+| query | 1.17 wheel | head `5c5d62d4` | new `5daf7903` | scratch (1.17 loop) |
+|---|---|---|---|---|
+| BVH AABB, per thread | 0.396, 0.403, 0.409 | 0.671, 0.632, 0.630 | **0.394, 0.394, 0.405** | 0.404, 0.395, 0.424 |
+| BVH ray, per thread | 0.426, 0.439, 0.439 | 0.572, 0.558, 0.558 | **0.426, 0.425, 0.439** | 0.439, 0.425, 0.439 |
+| BVH sphere, per thread | 0.611, 0.624, 0.623 | 0.788, 0.774, 0.774 | **0.613, 0.613, 0.626** | 0.626, 0.613, 0.626 |
+| BVH AABB tiled, block_dim 32 / 256 | 0.032-0.034 / 0.023-0.026 | 0.032-0.034 / 0.023-0.025 | 0.032-0.034 / 0.023-0.025 | 0.032-0.035 / 0.023-0.025 |
+| BVH ray tiled, block_dim 32 / 256 | 0.039-0.041 / 0.023-0.025 | 0.038-0.041 / 0.023-0.026 (one 0.097) | 0.038-0.041 / 0.023-0.025 | 0.038-0.041 / 0.023-0.025 |
+| mesh AABB, per thread | 1.544, 1.546, 1.543 | 1.395, 1.532, 1.607 | 1.445, 1.445, 1.395 | 1.445, 1.396, 1.395 |
+| mesh AABB tiled, block_dim 32-256 | 0.032-0.060 | 0.032-0.072 | 0.032-0.063 | 0.031-0.063 |
+
+Against the head: AABB -37 %, ray -23 %, sphere -21 %. Against 1.17: within the run-to-run spread for all three kinds (the per-thread timings fall on a few repeated values, 0.425/0.426/0.439 for ray, in every tree). Unlike gfx942, where ray and sphere kept +6 % and +2 % from GH-1864's flattened stack index (session 5, section 3), gfx1100 shows no remainder. Tiled BVH queries and the mesh query (outside `bvh_query_next_impl`) are unchanged across the trees; the mesh per-thread query stays faster than 1.17, as in session 4. Every one of the 48 benchmark runs verified its tiled results (average hits AABB 34.9, ray 16.9, mesh 235.8, the same in every tree).
+
+### 2. Hit sets and multidimensional blocks on wave32
+- `agent_space/probes/bvh_hits.py` (session 5's script from these notes, unchanged): `cuda:0`, release seeds 1, 2, 3 and debug seeds 2, 3: **`RESULT ok` all five**; every builder (`sah`, `median`, `lbvh`) at leaf size 1, 2, 4, 8 matches the CPU for all eight query kinds (AABB, ray finite and default, capsule, sphere, the two kind-erased loops, closest hit); hits AABB 122275, ray 59248, capsule 461930, sphere 73358, as on gfx942.
+- `agent_space/md/md_query.hip` (session 5's) built with the SDK's `clang++ -x hip --offload-arch=gfx1100 -O3 -std=c++17 -shared -fPIC` against each tree's headers: new tree and head **8 of 8 cases identical** to Warp's own kernel (AABB 124890, sphere 119644 hits) with 64x1x1 and 8x4x2 blocks; the 1.17 wheel's headers (control) right with 1D blocks and wrong with 3D blocks (3773 of 4096 AABB and 3670 of 4096 sphere queries differ), as on gfx942. So 1.18's per-thread stack index holds on wave32 with the HIP loop.
+
+### 3. BVH, mesh and tile BVH tests (library at `5daf7903`, source tree, one GPU)
+- **Release**, `HIP_VISIBLE_DEVICES=3 ... --maxjobs 12 -k warp.tests.tile. -k warp.tests.geometry. -k warp.tests.test_apic_mesh.`: **Ran 1466 tests in 254 s, OK (skipped=18)**, no `Warp CUDA error` line (session 5's set; one GPU, so no `cuda_1` cases).
+- **Debug**, `--warp-debug -k warp.tests.geometry. -k warp.tests.test_apic_mesh.`, one GPU: **Ran 445 tests in 450 s, OK (skipped=1)** (the Delaunay graph-capture case), no error line; the same count as gfx942. The tile debug run of session 4 (`5c5d62d4`) was not repeated, for session 5's reason: the tile files compile no BVH query and `5daf7903` changes nothing else they compile.
+
+### 4. Full default suite (installed wheel, `python -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml ...`)
+| run | devices | result |
+|---|---|---|
+| one GPU | HIP 1 | **Ran 9461 tests in 880.7 s, OK (skipped=145)**, 13 error lines (7 x 906, 3 x 719, 2 x 1, 1 x 2), the one-GPU set of warp-1.17's gfx1100 check |
+| two GPUs, first attempt | HIP 1,3 | stopped by the runner at 3600 s ("timed out while running this test suite" for all 13730 uncollected tests). Before the stop, 10883 results had been printed, none a failure. Cause below; not a test failure |
+| two GPUs, rerun | HIP 1,3 | **Ran 13779 tests in 1478.1 s, OK (skipped=198)**, 27 error lines (14 x 906, 6 x 719, 4 x 1, 2 x 2, 1 x 900), the set of session 1's gfx942 suite and warp-1.17's two-GPU gfx1100 validation; cases `cpu` 3031, `cuda_0` 3265, `cuda_1` 3128 |
+
+- Skips (two-GPU run, junit), each with a recorded reason: 42 + 12 + 4 + 4 + 2 + 2 conditional graph nodes and pause/resume (1.14 ruling); 28 "No suitable devices"; 16 + 8 MathDx; 13 "Peer-to-Peer transfers not supported" (`check_p2p()` is False on this IOMMU host; the forced run below covers them); 10 JAX too old; 8 shared-memory budget (the 4 tile cases per device); 5 Matplotlib; 4 "cannot access CPU memory"; 4 warp-clang ASan; 3 PTX checks (C.4); 3 HIP multi-device graph instantiation; 2 each NVRTC, two-arch NVRTC, the cache OOM opt-in, cluster dims, HIP mempool access revocation, stream priority, torch missing, memory-measurement flakiness and the CPU-only copy/fill cases; 1 each rmm, the torch allocator, Windows-only, CPU-build-only, "Requires CUDA", the two peer/mempool-absent gates. The one-GPU run has the same reasons plus the one-GPU gates.
+- **Known intermittents** ("For validators"): none appeared. Passing in the two-GPU suite: the 12 radix-sort bit-range cases and all 45 `radix_sort_pairs` cases, the 3590 `test_copy_*` cases (the #16355 pool-off copies included), the 8 `test_array_runtime_zero_step_*`, `test_devices_can_access_self_cuda_{0,1}`, both `test_tape_copy_adjoint_stream_cuda_*`, and `test_texture_sample_rejects_32bit_int_*` (cpu, cuda_0, cuda_1). The int32 segmented-sort cases that fail on gfx950 pass here on both devices (section 7).
+- **The first two-GPU attempt.** Per test against the junit times of warp-1.17's two-GPU validation on this host (`rx7900-20261216-153118-warp117-val-prompt`), every stream and event synchronize was about 25 to 50 times slower (`test_stream_arg_synchronize_cuda_1` 21.6 s against 0.44 s; `test_streams.py` 234 s against 10.5 s in the two-GPU session that followed; `test_cuda_graph_alloc_transient_stream_cuda_0` 51.6 s against 1.7 s; `test_graph.py` 71 s against 8.8 s), so the queue did not drain in an hour and the 47 classes at its end (tile, examples, vec) never started. Then, with the host load average down from about 16 (another job's processes, none on our cards) to about 3: `test_stream_arg_synchronize_cuda_0` plus `test_stream_scope_wait_event_cuda_0` 0.85 s on 1.18 with both cards and with one, 1.9 s on the 1.17 wheel; `test_streams.py` through the runner on both cards 8.5 s twice, `test_graph.py` 5.5 s; and the full rerun above finished in 25 minutes. Transient host state, not 1.18 code; added to "For validators".
+
+### 5. Two-GPU session (`agent_space/twogpu.sh`, warp-1.17's 15 files, one file per process, HIP 1,3, installed wheel)
+| file | result | `cuda_1` ok | error lines |
+|---|---|---|---|
+| test_peer | Ran 5, OK (skipped=1) | 1 | 0 |
+| test_mempool | Ran 12, OK (skipped=2) | 3 | 0 |
+| test_multigpu | Ran 5, OK (skipped=2) | (multi-device) | 0 |
+| test_streams | Ran 56, OK (skipped=4) (234 s, the slow period above; 8.5 s on rerun) | 24 | 15 (14 x 906, 1 x 900) |
+| test_graph | Ran 78, OK (skipped=13) | 26 | 0 |
+| test_ipc | Ran 8, OK | 4 | 0 |
+| test_sparse | Ran 103, OK (skipped=1) | 36 | 0 |
+| test_async | Ran 3533, OK (594.5 s) | (cross-device) | 0 |
+| test_hip_alloc_cache | Ran 24, OK (skipped=2) | 10 | 2 (OOM test) |
+| test_unified_memory | Ran 54, OK (skipped=12) | 16 | 0 |
+| test_array_fill_capture | Ran 8, OK | 4 | 0 |
+| test_capture_mode | Ran 6, OK | 3 | 0 |
+| test_utils | Ran 169, OK (skipped=6) | 51 | 0 |
+| test_kernel_attributes | Ran 39, OK (skipped=2) | 17 | 0 |
+| test_devices | Ran 20, OK | 6 | 0 |
+
+Against warp-1.17's session on this host: the same files and skip counts, with 1.18's added cases (`test_sparse` 97 -> 103, `test_utils` 138 -> 169, `cuda_1` 34 -> 36 and 41 -> 51). **Forced p2p** (`agent_space/p2p_forced.py`, warp-1.17's, `check_p2p` set to `lambda: True` before the modules import it; `test_multigpu`, `test_streams`, `test_unified_memory`, `test_graph`, `test_async`): **Ran 6510 tests in 102.5 s, OK (skipped=2810)**, 15 error lines (`test_streams`' set), the same as 1.17. Debug mode with two GPUs not run (deferral `hip-debug-module-load-hang-multi-gpu`).
+
+### 6. GL interop under GLX (gfx1100)
+The rx7900 host has only Xvfb (software), so warp-1.17's gfx1201 recipe was rebuilt in `agent_space/gl` (prepared by a helper agent of this session; its `README.txt` there has every command): 14 packages resolved from noble, noble-updates and noble-security `Packages.xz` and unpacked with `dpkg -x` into `agent_space/gl/root` (weston and libweston-13-0 13.0.0-4build3, xwayland 2:23.2.6-1ubuntu0.8, and the freerdp2, neatvnc, pipewire, seatd and similar libraries they need; this image already has the rest, 1.17's needed 141), nothing in the image's paths. Against 1.17's recipe: the image's own libEGL and Mesa 25.2.8 are used, and no xkbcomp shim is needed (the image has `xkbcomp` and the XKB data). `XDG_RUNTIME_DIR=/tmp/w118xdg`. `weston --backend=headless --renderer=gl` with Xwayland: `Using rendering device: /dev/dri/renderD131`, `GL renderer: AMD Radeon Pro W7800 48GB (radeonsi, navi31, LLVM 20.1.2, DRM 3.65, 6.8.0-149-generic)`, `xserver listening on display :0`. Clients `HIP_VISIBLE_DEVICES=3 DISPLAY=:0 DRI_PRIME=pci-0000_26_00_0`, source tree at `5daf7903`, warp-1.14's `gl_buffer.py`, `render.py`, `mesa_interop_info.py` unchanged (`agent_space/gl/gl_runs.sh`). `mesa_interop_info.py glx`: `ret 0 pci 0000:26:00.0 vendor 1002 device 7449`, the HIP device.
+
+| run | result |
+|---|---|
+| `gl_buffer.py glx interop` (`fallback_to_copy=False`) | `NONE: resource True`; NONE, READ_ONLY, WRITE_DISCARD, REMAP all 0 / 0 mismatches; **RESULT PASS**, no warning, no `Warp CUDA error` |
+| `gl_buffer.py glx fallback` | registers (interop path), **RESULT PASS** |
+| `gl_buffer.py 0 fallback` (headless EGL, same card) | `resource False`, one copy-fallback `UserWarning`, 4 x `Warp CUDA error 1: invalid argument (wp_cuda_graphics_register_gl_buffer, warp.cu:6655)`, all cases 0 mismatches, **RESULT PASS** (HIP has no EGL interop, as before) |
+| `render.py glx` (OpenGLRenderer, hidden `XlibWindow`, `get_pixels` into `cuda:0`, 3 frames) | `register_gl_buffer: {'registered': 8, 'failed': 0}`, frame means 0.7862 / 0.7833 / 0.7839 |
+| `render.py 0` (headless EGL) | `{'registered': 0, 'failed': 8}` (copy fallback), the same frame means |
+
+GLX and EGL frame 2: `np.array_equal` True, max abs diff 0, 73,618 of 76,800 pixels differ from the corner pixel; the frame means and pixel count equal warp-1.16's and 1.17's gfx1201 records of the same scene. So zero-copy GL buffer interop under GLX holds at `5daf7903` on gfx1100. 1.18's new `test_render_opengl.py` (index validation): Ran 10, OK with the GLX display and without one. Weston and Xwayland stopped afterwards.
+
+### 7. The gfx950 int32 segmented-sort finding, seen from gfx1100
+The gfx950 check's probe (`segsort_selector.hip` from its section, built with `hipcc -O2 --offload-arch=gfx1100 -std=c++17`, `HIP_VISIBLE_DEVICES=3`): for `end_bit` 32 the DoubleBuffer selector is **0** for an empty segment, `[0, 2)` and `[0, 4)`, and the alternate half is untouched; for `end_bit` 8 and 24 it is **1**, and for 16 it is 0. So gfx1100 sorts int keys in 8-bit passes, which agrees with rocPRIM's gfx1100 table in that section. Warp's `segmented_sort_pairs_device` always passes bits 0 to 32 (`sort.cu`, both overloads), and `wp.utils.segmented_sort_pairs` takes no bit range, so on gfx1100 the sort always ends in the primary half and the failing copy-back is never reached: the three int32 cases pass here on both devices in the two-GPU suite and session. Not fixed here: the fault is shown on gfx950, its cause is upstream's shared copy-back, and the fix and its NVIDIA parity run are jeff's decision (gfx950 section). For that decision: the same probe shows rocPRIM on gfx1100 also ends in the alternate half whenever the pass count is odd, so the copy-back is wrong on every arch for some key width; only Warp's fixed 32-bit range keeps it hidden on 8-bit-pass arches. gfx1151 (the Windows gate) has no tuned table either, so by the gfx950 section's reading it should fail the same three cases in Phase 4.
+
+### Deferral
+`warp-bvh-flat-loop-slower-on-gfx942` set to `done` (`deferred.py set-status ... done`): the ruling's code is in (`5daf7903`), with its proof on gfx942 (session 5), on gfx1100 (sections 1 to 3 here) and the mi355 nvcc check at `5daf7903` ("CUDA compile check (mi355), 5daf7903").
+
+### Native and build files touched in this round (for the nvcc check)
+None. No fork commit; the mi355 check at `5daf7903` describes the tree.
+
+### Surface accounting
+Moved `owed` -> `covered` (3): `feature:bvh-mesh-hashgrid` (1.17's loop on HIP: tests in both modes, hit sets and benchmarks on gfx942 and gfx1100, nvcc check at `5daf7903`), `feature:external-build-options` (GH-1864's multidimensional-block queries from an external kernel on gfx942 and gfx1100; the module build-option tests in the full suites at `5daf7903` on gfx1100 and gfx950), `test:render-opengl` (10 OK on gfx1100 with and without a GLX display; in the gfx950 full suites). Left `owed`, with what each still needs: `feature:gl-interop` (the plan's GLX row is gfx1201, whose host cannot run now; gfx1100's run above is the same code path); `test:warp-tests-default-suite`, `platform:wave32`, `platform:wave64`, `device:tile-wavefront-width`, `test:tile` (gfx1201's full suites and gfx950's segmented-sort decision, then the gate validations). Moved back `covered` -> `owed` (1): `feature:segment-offset-validation`, reopened by the gfx950 failure (its section), with the earlier evidence kept in the reason. `surface.py check warp-1.18`: fully accounted for (76 owed, 27 covered, 11 scoped out).
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). Phase 3 on the arches the plan names: **gfx1100 done** (this round); **gfx942** done in earlier rounds (Phase 0's full suite at `bf826edc`; Phases 1 and 2 and session 5 at later heads; no full suite at `5daf7903` there); **gfx950** ran its full suites at `5daf7903` with one non-intermittent failure (the int32 segmented sort, awaiting jeff); **gfx1201** ran no full suite (host HIP-init fault, its section's "For jeff"); the **V100** run is the coordinator's. So Phase 3 is not complete on every arch. Next: jeff's decision on the segmented-sort copy-back (and a V100 run of those cases first), the gfx1201 host repair and its full suites, the debug tiles and texture files there, and the coordinator's V100 run.

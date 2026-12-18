@@ -712,10 +712,6 @@
       "evidence": "deterministic/* 210 pass / 4 skip (the recorded skips) on linux-gfx942 (notes: Porting session 3) and linux-gfx1100 at 5c5d62d4 (notes: Porting session 4)"
     },
     {
-      "id": "feature:segment-offset-validation",
-      "evidence": "plan B.1: every test_segmented_sort_pairs_* case passes on both GPUs with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, B.1, including the mutation check that faults without the HIP validation) and on linux-gfx1100 at 5c5d62d4, test_utils.py 169 OK both columns (notes: Porting session 4)"
-    },
-    {
       "id": "feature:texture-int32-rejection",
       "evidence": "plan C.3: test_texture_sample_rejects_32bit_int passes on cpu and both GPUs on linux-gfx942 (software sampler, notes: Porting session 3) and on linux-gfx1100 (hardware sampler) at 5c5d62d4 (notes: Porting session 4)"
     },
@@ -746,6 +742,18 @@
     {
       "id": "test:func-inline",
       "evidence": "test_func_inline.py at 5c5d62d4: 9 pass / 2 skip (the sm_80 PTX checks, 5c5d62d4) on linux-gfx942 (notes: Porting session 3) and linux-gfx1100 (notes: Porting session 4); 10 OK on the V100 with the PTX checks running"
+    },
+    {
+      "id": "feature:bvh-mesh-hashgrid",
+      "evidence": "1.17's BVH query loop on HIP (5daf7903, jeff's ruling): BVH, mesh and tile BVH tests in release and debug mode, per-kind hit sets against the CPU for every builder and leaf size, multidimensional-block queries and upstream's BVH and mesh benchmarks against the 1.17 wheel on linux-gfx942 (notes: Porting session 5) and linux-gfx1100 (notes: Porting session 6, per-thread queries at 1.17's speed); nvcc build and preprocessed units unchanged (notes: CUDA compile check (mi355), 5daf7903)"
+    },
+    {
+      "id": "feature:external-build-options",
+      "evidence": "GH-1864's per-thread BVH queries from an external HIP kernel with 64x1x1 and 8x4x2 blocks identical to Warp's own kernel on linux-gfx942 (notes: Porting session 5, section 5) and linux-gfx1100 (notes: Porting session 6, section 2), the 1.17 headers failing as the control; module build-option tests in the full suites at 5daf7903 on linux-gfx1100 (one and two GPUs, OK) and linux-gfx950 (notes: Phase 3 check (linux-gfx950), 5daf7903)"
+    },
+    {
+      "id": "test:render-opengl",
+      "evidence": "test_render_opengl.py at 5daf7903: Ran 10, OK on linux-gfx1100 with a GLX display and without one (notes: Porting session 6, section 6), and in the linux-gfx1100 and linux-gfx950 full suites at 5daf7903"
     }
   ],
   "scoped_out": [
@@ -861,10 +869,6 @@
     },
     {
       "id": "feature:cub-to-hipcub",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
-      "id": "feature:bvh-mesh-hashgrid",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
@@ -1052,10 +1056,6 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "feature:external-build-options",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
-    },
-    {
       "id": "feature:tile-composite-row",
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
@@ -1104,8 +1104,8 @@
       "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
     },
     {
-      "id": "test:render-opengl",
-      "reason": "re-proved at the 1.18 port head by the plan's phases and the gate validations (plan: What upstream changed, Validation plan)"
+      "id": "feature:segment-offset-validation",
+      "reason": "reopened at 5daf7903: the int32 segmented-sort cases fail on linux-gfx950 (rocPRIM ends on an odd pass count and upstream's copy-back takes stale alternate-half data; notes: Phase 3 check (linux-gfx950), 5daf7903); passes on gfx942 and gfx1100 (8-bit passes). Awaiting jeff's decision and an NVIDIA run. Earlier evidence: plan B.1: every test_segmented_sort_pairs_* case passes on both GPUs with the cache on and off on linux-gfx942 at bf826edc (notes: Porting session 2, B.1, including the mutation check that faults without the HIP validation) and on linux-gfx1100 at 5c5d62d4, test_utils.py 169 OK both columns (notes: Porting session 4)"
     }
   ],
   "removed_from_floor": [
