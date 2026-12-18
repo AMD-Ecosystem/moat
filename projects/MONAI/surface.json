@@ -103,13 +103,71 @@
       "where": "setup.py omp_flags on win32; _C and GMM JIT under ROCm Windows torch (clang-cl host)"
     }
   ],
-  "covered": [],
+  "covered": [
+    {
+      "id": "extension:monai._C",
+      "evidence": "built with BUILD_MONAI=1 on ROCm 10.2 torch 2.15 for gfx942 (BUILD_MONAI_CUDA=True, 103 s); compiled-path GPU tests 691 passed, 0 skipped; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "jit_extension:gmm",
+      "evidence": "GMM JIT built in 17.4 s (300 s limit); test_gmm.py ran and passed on gfx942; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "python:compiled-path-gate",
+      "evidence": "_compiled_unsupported returns False on ROCm (bc666e12), tests gain ROCm branch; test_spatial_gpu_support passes on gfx942 (gfx1201 validator proves the gfx12 case); linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "tests:csrc-gpu",
+      "evidence": "plan test list 1: 691 passed, 0 skipped on gfx942; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "tests:unittests",
+      "evidence": "tests/runner.py upstream pattern minus weight-loading modules: 17483 run; 24 env errors fixed and rerun green, Grad-CAM ROCm determinism fixed (588f5527); weight modules run with downloads blocked: 487 passed, 78 errors all the block; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "tests:integration",
+      "evidence": "35 files: 29 pass, unet_2d passes warm (cold MIOpen compile), auto3dseg_ensemble/gpu_customization MLflow file-store (upstream/dependency), lazy_samples fails identically at upstream f300d3de, segmentation_3d/workflows repeatability only (MIOpen wrw defect miopen-conv3d-wrw-nondeterministic); no port failure; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "tests:new-gpu-paths",
+      "evidence": "test_rocjpeg_pydicom_reader 18 passed (incl. 3 GPU integration); GDS/to_gpu tests all run via torch.cuda.gds; feature run 98 passed, 8 expected NVIDIA/kvikio skips; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "optional:cupy",
+      "evidence": "amd-cupy 14.1.1 on ROCm 10.2 (LD_PRELOAD devel libamdhip64 for hiprtc headers, therock-hiprtc-headers-core-runtime); CuPy-referencing test modules 473 passed; dlpack both ways checked; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "optional:hyena",
+      "evidence": "nvsubquadratic 0.2.0 --no-deps; hyena block and HyenaNDUNETR tests ran in the unit suite and the CuPy/Hyena run (passed); linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "optional:nvimgcodec",
+      "evidence": "RocJpegPydicomReader + rocjpeg_pydicom_plugin (01a1f438), rocJPEG decodes on gfx942 with reference check; measured diffs in notes; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "optional:kvikio",
+      "evidence": "torch.cuda.gds backend (818eb737) for readers' to_gpu and GDSDataset; every upstream GDS/to_gpu test runs and passes on gfx942 (overlayfs, hipFile compat path); linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    },
+    {
+      "id": "docs:rocm-install",
+      "evidence": "installation.md ROCm section notes for rocJPEG and torch.cuda.gds plus BUILD_MONAI; data.rst entry (c96d2b15); rocPyDecode commands run as written; linux-gfx942 porter 2026-12-18 at 588f5527 (notes.md Porter 2026-12-18)"
+    }
+  ],
   "scoped_out": [
     {
       "id": "optional:tensorrt",
       "reason": "NVIDIA-only TensorRT path; a MIGraphX backend is a feature port, deferred by Jeff Daily 2026-11-18 (monai-tensorrt-to-migraphx, ruled defer). Stays inert on ROCm, tests skip, documentation names the gap."
     }
   ],
-  "owed": [],
+  "owed": [
+    {
+      "id": "optional:hipcim",
+      "reason": "amd-hipcim is cp312-only and the gfx942 job venv was Python 3.11 (installs allowed only into it); cuCIM tests skipped there. A Linux validator with a 3.12 venv runs them (notes: What the later validators must run)."
+    },
+    {
+      "id": "platform:windows",
+      "reason": "windows-gfx1151 goes last by ruling; no Windows build or run yet, and the Windows build guards of plan risk 8 are unwritten until that validator reports."
+    }
+  ],
   "removed_from_floor": []
 }
