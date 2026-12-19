@@ -7953,3 +7953,46 @@ Count: 0 High, 1 Medium, 1 Low.
   `a2acced` title is 68 chars with `[ROCm]`, AI disclosure and fenced Test Plan present, no `Co-Authored-By`; 0
   commits behind `origin/main`; fork working tree clean; no new `## Lesson for` entries.
 
+## Review 2026-12-19 (Astra, reviewer of record, linux-gfx950, pair transition fix)
+
+`moat-port` at `a2acced` vs `b61545f`, with a spot-check from `384689b`:
+`Slice8` uses arrays and representation copies, the LDS stages declare their
+alignment and the grid check counts work-items. Verdict: `review-passed`.
+
+### Vector accesses (Neon 1)
+
+Portability caveat, not a blocker for this HIP kernel. The earlier ruling
+concerned indexing beyond a named scalar subobject and reading a live local
+bf16 pair through an unrelated integer lvalue. Neither is a vector memory
+transfer. `af3/src/transition_mfma.cuh:118-142` now indexes actual arrays
+and copies 4 bytes per bf16 pair and 16 or 32 bytes per slice. The row and
+channel offsets at lines 178 and 245 preserve the required 16-byte alignment.
+
+I accept the project's aligned, whole-vector buffer transfers on this target,
+not a general claim that alignment makes type punning valid ISO C++. Compare
+upstream `af3/src/common.cuh:2215-2217` and `af3/src/elementwise.cuh:365`,
+and the HIP kernel in `af3/src/flash_mfma.cuh:77,148`. In
+`af3/src/transition_mfma.cuh:190-191,261-265` the parameter and packed
+buffers are read-only in this kernel. The declared half array in LDS (line
+272) is the stronger aliasing concern: `uint4` stores feed `half8v` reads
+(line 205). Each transfer covers a complete aligned slot, the stages are
+separated by block barriers, and there is no competing scalar access. In
+AMD clang 24's gfx950 IR the transfers are 16-byte `llvm.memcpy` operations
+and the native vector reads have `omnipotent char` alias metadata. This is
+compiler-specific evidence, not a source-language guarantee.
+
+### Evidence corrections (Neon 2 and launch limit)
+
+The porter's assembly extraction stopped at the first `s_endpgm`, omitting
+both residual blocks. Counting through `.Lfunc_end` in both gfx950 assemblies
+confirms 52 `global_*_dwordx4` for bf16 (44 loads, 8 stores) and 76 for f32
+(60 loads, 16 stores). Excluding the function label counted by Neon's script,
+bf16 has 1,151 instructions with identical opcode counts; f32 has 1,025 at
+`b61545f` and 1,030 at `a2acced`, with just the reported move, wait and nop
+deltas. `packWeightsK` has 120 instructions and identical assembly.
+
+At `af3/src/transition_mfma.cuh:331-333`, 16,777,215 blocks of 256 threads
+cover at most 2,147,483,520 rows. The 512 GiB example at 2^31 rows is
+already rejected. Sharded calls also pass local row counts, not necessarily
+`n * n` (`af3/src/sharded.cuh:541,553,618`). No GPU runs in this review.
+
