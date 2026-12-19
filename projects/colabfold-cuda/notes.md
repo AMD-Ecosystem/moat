@@ -2,8 +2,9 @@
 
 ## Current state, 2026-12-19 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
 
-- Head `cb0571d` (2026-12-19: the native-MFMA triangle attention on gfx950, "Porter round 2026-12-19" at the end),
-  stage `changes-requested`: see the Astra review at the end for bias padding and CUDA flag parsing. At `f20a43a`: gfx950 validated
+- Head `384689b` (2026-12-19: the native-MFMA triangle attention on gfx950, `cb0571d`, plus its review fixes: bias
+  padding zeroed, HIP-only flag; "Porter round 2026-12-19" and "Porter fix round 2026-12-19" near the end), stage
+  `ported`, awaiting re-review. Every platform's evidence is from before it. At `f20a43a`: gfx950 validated
   on hardware; gfx942 and gfx90a carried forward (compiled-code comparison); gfx1201 and gfx1100 still at
   `195aefeb`, needing real runs (emulator evidence only: "Emulated gfx1100 and gfx1201 checks"); linux-gfx1151
   `blocked`: its gates passed only with system ROCm 7.2 libraries loaded by mistake, and the 10.1.0 rerun can't run
@@ -18,7 +19,8 @@
   `flashGrid2R`'s time on MI355X and won a three-way comparison with blind reviews.
 - Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`.
 
-Next step: porter addresses the two findings on `cb0571d`, then repeat review. The host changes at `cb0571d`
+Next step: re-review of `cb0571d..384689b` (the two findings answered in "Porter fix round 2026-12-19"), then the
+validator's gfx950 run. The host changes at `cb0571d`
 rule out a device-only carry-forward for gfx942 and gfx90a. The brief the integration round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
@@ -7153,3 +7155,60 @@ launch stub (`af3/src/flash_mfma.cuh:360-366,384-388`); the HIP flag parser
 also changes. Matching exports and device ISA do not cover those changes.
 Revalidate on hardware unless the delta is made host-inert there.
 
+
+## Porter fix round 2026-12-19 (linux-gfx950, MI355X; answers the cb0571d review: bias padding, CUDA flag)
+
+Porter (Claude Opus), re-entered with `set-state colabfold-cuda linux-gfx950 porting`. GPU work on a MI355X host through
+Spur, compile-only work on the linux-gfx1151 host; TheRock ROCm 10.1.0 wheels (hipcc HIP 7.16.26385). Fork commit
+`384689bf5fae4532fb97a39052f01c662b6f7ea8` on `moat-port` (parent `cb0571d`, not amended): `[ROCm] Zero the bias padding in
+the MI350 grid attention; HIP-only flag`.
+
+### Changes
+
+1. Bias padding (Neon/Astra finding 1). `tileScores<C, TAIL=true>` (the last key tile, which is also the first when
+   n is below the 64-key tile) now zeroes the bias of keys `>= keysLeft` in its copy of each chunk's slice before the
+   selector MFMA; `loadBias` is unchanged apart from its comment. The reviewers' suggested place, zeroing inside the
+   guarded `loadBias`, was built first (local commit, never pushed): it is correct (same padding test passes) but the
+   prefetched bias then stays live through the loop, 184 against 164 VGPRs and occupancy 3 -> 2 waves/SIMD
+   (`-Rpass-analysis=kernel-resource-usage`), and the kernel took 1.055 ms against 0.946 at 1,208 tokens. The
+   committed form: 168 VGPRs, occupancy 3, no scratch; timed in one job beside cb0571d's kernel: 0.946 / 0.946 ms against
+   0.952 / 0.956 at 1,208 tokens, 7.897 against 7.922 ms at 4,967 (no measurable cost).
+2. CUDA flag (Astra finding 2). The `noMfmaAttn` field and its parser branch in `af3/src/common.cuh` are under
+   `#if defined(__HIP__)`, so a CUDA build refuses `--no-mfma-attn` as before (the CUDA binaries no longer contain the
+   string; checked with `strings`). Every use of the field is inside the HIP half of `flash_mfma.cuh`.
+
+### Padding test (harness, scratch; not on `moat-port`)
+
+`dev/spike/tri_attn/padtest.cu` (in the scratch merge of the head with `perf-spike/tri-attn-harness`): identical live
+inputs (typical random scales), bias padding columns `n..stride-1` set to 0, NaN (0x7e00), +Inf, -Inf and 65504, at
+n = 2, 15, 17, 33, 63, 65, 68, 97, 100, 129, 1001, 1207 (all n % 8 != 0; n < 64 is a partial first tile, the rest
+partial tiles after full ones), 1-3 rows; requires every output finite and bitwise identical to the zero-padding run.
+- Head (fixed): `PADTEST PASS: 0 failed` (48 of 48 padding runs identical and finite).
+- cb0571d's kernel, same test: `PADTEST FAIL: 36 failed`; every NaN / +Inf / -Inf padding run gives non-finite output
+  for every element (for example n 2: 512 of 512; n 1207: 308,992 of 308,992); 65504 padding is unaffected (0 x 65504 = 0).
+
+### Reruns on gfx950 at the head
+
+- Harness: sweep 0 of 308 failed; typical, wide, uniform, onekey and the four fold-activation dumps pass with the same
+  errors vs fp64 as cb0571d (2.06e-4 to 2.88e-4); repeated runs bitwise identical. 11.0% / 9.7% of `flashGrid2R`'s time
+  at 1,208 / 4,967 tokens in this job.
+- af2 gate `--only=folds`: 12 of 12 ok, exit 0, no MOVED; `--no-mfma-attn` and `--exact` arms rerun; af3 gate
+  (boltz2, intellifold2, opendde, openbind0) 5 of 5 ok. Every default score triple equals cb0571d's to the printed digit
+  (the gate cases' bias padding is zero), and every default fold is within the gate tolerances of its `--exact` fold.
+  The af2 cases with L % 8 != 0 (6mrr, 68 residues, among them) are in this set.
+
+### Compile-only (linux-gfx1151 host)
+
+- `codeobj_diff`, `f20a43a` against the head's tree, `bash build.sh af2 af3 --archs="gfx942 gfx90a gfx1151"`, one clone at
+  one path, private /tmp: verdict=identical (cf-af2 71, cf-af3 75 exports; exported symbols and device ISA).
+- `--archs="gfx1100 gfx1201"`: built, 0 errors.
+- CUDA 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines (as at `dceaeb5`).
+- `jargon.py --port colabfold-cuda`: clean.
+
+### Not done / for the next roles
+
+- Carry-forward: Astra's review says do not attest `--host-checked` for gfx942 / gfx90a at cb0571d (host dispatch and the
+  HIP flag parser change). This round does not change that: the host code on HIP still carries the dispatch branch and
+  the flag, so gfx942 / gfx90a / gfx1151 need hardware runs (or a different ruling); their device code is identical.
+- The af2 scratch-reuse path the reviewers traced (`fbias.` in shared scratch, `L >= 2048` or `LF_SCRATCH_PROOF=2`) was
+  not exercised with a real fold; the padding test covers the kernel's contract directly.
