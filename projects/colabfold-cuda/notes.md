@@ -7742,3 +7742,27 @@ Count: 0 High, 1 Medium, 4 Low.
   Plan present, no `Co-Authored-By` trailer; 0 commits behind `origin/main`; fork working tree clean; no new
   `## Lesson for` entries in this round.
 
+
+#### Result (the fixed script, unchanged: sha256 `8d750b1e`)
+
+Spur jobs: three on one MI355X each (s1208 seeds 1001-1020, 1021-1040; s0444 1001-1060), 300 folds, every one
+exit 0, no seed excluded; about 1.1 GPU-hours.
+
+| input | arm | n | median A | p90 A | > 1 A | > 2 A |
+|---|---|---:|---:|---:|---:|---:|
+| s0444 | default | 60 | 0.150 | 0.538 | 3 | 0 |
+| s0444 | --no-mfma-transition | 60 | 0.124 | 0.512 | 2 | 0 |
+| s1208 | default | 40 | 0.514 | 18.512 | 12 | 9 |
+| s1208 | --no-mfma-transition | 40 | 0.641 | 18.411 | 14 | 11 |
+
+| input | paired seeds | median(on - off) A | Wilcoxon p | Holm p | Mann-Whitney p | > 1 A only on / only off | McNemar p |
+|---|---:|---:|---:|---:|---:|---|---:|
+| s0444 | 60 | +0.004 | 0.427 | 0.853 | 0.58 | 1 / 0 | 1 |
+| s1208 | 40 | -0.005 | 0.519 | 0.853 | 0.988 | 3 / 5 | 0.727 |
+
+No input shows a difference between the default (the new kernel) and `--no-mfma-transition` (Wilcoxon signed-rank,
+Holm p = 0.85 for both; Mann-Whitney p = 0.58 and 0.99; McNemar on the 1 A indicator p = 1 and 0.73). At s1208 both
+arms land more than 2 A from `--exact` in about a quarter of the seeds (9 and 11 of 40), so large moves at this input
+are a property of the fold's sensitivity, not of the kernel; the 4-vs-1 count of the exploratory 14 folds above is not
+reproduced. Not tested: other inputs or sizes, more samples per seed, and whether `--exact` itself sits near one of
+two outcomes.

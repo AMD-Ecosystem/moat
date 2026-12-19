@@ -758,3 +758,5 @@
 {"kind":"session","ts":"2026-12-19T07:49:07Z","epoch":1797666547.205372,"event":"end","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-19T07:51:11Z","epoch":1797666671.588538,"event":"start","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-19T10:33:33Z","epoch":1797676413.551908,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-19T12:10:34Z","epoch":1797682234.491561,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-19T12:19:53Z","phase":"build","seconds":129.923,"exit":0,"cmd":"hipcc -x hip -O3 -std=c++17 --offload-arch=gfx950 --cuda-device-only -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero -I/home/<user>/src/moat/projects/colabfold-cuda/src/hip/shim -include /home/<user>/src/moat/projects/colabfold-cuda/src/hip/cuda_to_hip.h -S -emit-llvm /home/<user>/src/moat/projects/colabfold-cuda/src/af3/src/af3.cu -o /home/<user>/src/moat/agent_space/weekend/review-astra-transition/af3-gfx950.ll"}
