@@ -7883,3 +7883,73 @@ identical. Every vector load and store of the slices is still one 16-byte access
   both (Neon 1), so they do not bind there; `ulpStored(0)` returns 2^-8 instead of 0. Before the harness is reused as a
   gate: an all-row comparator independent of the floor, and zero / subnormal spacing handled.
 - Neon 5 (the in-fold log's max abs is not a per-element ulp bound): stands as an evidence limitation.
+
+## Re-review 2026-12-19 (Neon, first reviewer, pair transition fix, delta b61545f..a2acced; findings only)
+
+Scope: fork commit `a2acceda5d0f6796a54d4e071f88060f29bf04f6` (`b61545f..a2acced`, 1 file: `af3/src/transition_mfma.cuh`,
+16 insertions / 16 deletions), plus spot-check of `384689b..a2acced` (4 files: `README.md`, `af3/src/common.cuh`,
+`af3/src/fusedtransition.cuh`, `af3/src/transition_mfma.cuh`). No lock taken, no state change, no verdict recorded.
+
+### Findings
+
+Count: 0 High, 1 Medium, 1 Low.
+
+1. **[Medium, confirmed] Strict-aliasing UB remains outside `Slice8` in `StageLoad` (`uint4*` over `_Float16*`) and `loadAndNormalize` (`float4*` over `float*`)** (`af3/src/transition_mfma.cuh:258-266, 190-191`, also `205`).
+   - `Slice8` itself is clean at `a2acced` (real arrays `words[4]`/`out[4]`/`values[8]`, exact 16/4/32-byte
+     `__builtin_memcpy` with `__builtin_assume_aligned(p, 16)`, no indexing past `x`, no `uint32_t` lvalue on
+     `__hip_bfloat162`; `std::is_trivially_copyable_v<__hip_bfloat162>` is `false` due to its user-provided copy
+     constructor at `amd_hip_bf16.h:357`, but copying raw bytes out of an initialized standard-layout object into
+     trivially copyable `uint32_t` is defined in C++17 and produces 0 warnings under `-Wall -Wextra`).
+   - Outside `Slice8`, `StageLoad::load` (`transition_mfma.cuh:261`) reads `packed` (written as `_Float16` in
+     `packWeightsK`, line 108) via `reinterpret_cast<const uint4*>(src)[...]`, and `StageLoad::store` (`line 265`)
+     writes `stages` (`__shared__ alignas(16) _Float16 stages[2][Cfg::STAGE_HALVES]`, line 272) via
+     `reinterpret_cast<uint4*>(dst)[...]`, while `chunk::frag` (`line 205`) reads `stages` via
+     `*reinterpret_cast<const half8v*>(stage + ...)`. `uint4` (`HIP_vector_type<unsigned int, 4>`, members
+     `unsigned int x, y, z, w` in `amd_hip_vector_types.h:252-274`) is unrelated to `_Float16` and is not
+     `char`/`unsigned char`/`std::byte`, violating C++17 `[basic.lval]/11` (the same strict-aliasing class removed
+     from `Slice8`).
+   - `loadAndNormalize` (`transition_mfma.cuh:190-191`) also reads `lnScale` and `lnOffset` (`const float*`, 16-byte
+     aligned per `common.cuh:971,1024,1106,1371`) through `*reinterpret_cast<const float4*>(...)`; `HIP_vector_base<float, 4>`
+     has user-declared constructors (not a C++17 aggregate) and no `float4` object exists at those addresses.
+   - Verified in compiled `gfx950` LLVM IR (`-S -emit-llvm`) and assembly (`-S`): no miscompile on AMD clang 24 today
+     (`StageLoad` lowers to `@llvm.memcpy.p3.p1.i64` with `align 16` and no conflicting TBAA; `chunk::frag` lowers to
+     `load <8 x half>, ..., align 16, !tbaa` on `omnipotent char`; `loadAndNormalize` lowers to `<2 x float>` loads
+     with no TBAA, coalesced to `global_load_dwordx4`).
+   - Fix (to eliminate strict-aliasing UB across the whole file, matching `Slice8`): use constant-size `__builtin_memcpy`
+     with `__builtin_assume_aligned(..., 16)` in `StageLoad::load`, `StageLoad::store`, `chunk::frag`, and
+     `loadAndNormalize` (copying `lnScale + c` / `lnOffset + c` directly into `float sc[8], of[8]`).
+
+2. **[Low, confirmed] `notes.md:7855, 7857` misreports the `global_*_dwordx4` counts in the gfx950 ISA comparison** (`projects/colabfold-cuda/notes.md:7855, 7857`).
+   - Independent device-only `gfx950` compiles of `af3/src/af3.cu` at both `b61545f` and `a2acced` (ROCm 10.1.0
+     `hipcc -x hip -O3 -std=c++17 --offload-arch=gfx950 --cuda-device-only -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero`)
+     yield:
+     - `transitionK<Config<4,2>, __hip_bfloat16>`: 44 `global_load_dwordx4` (12 StageLoad + 16 LN scale/offset + 8 LN
+       `x` + 8 addAndStore `x`) + 8 `global_store_dwordx4` = **52** `global_*_dwordx4` (notes cite 36).
+     - `transitionK<Config<4,2>, float>`: 60 `global_load_dwordx4` (12 StageLoad + 16 LN scale/offset + 16 LN `x` + 16
+       addAndStore `x`) + 16 `global_store_dwordx4` = **76** `global_*_dwordx4` (notes cite 44).
+   - The ISA comparison conclusion itself holds: `bf16` opcode counts are identical across all 1,152 instructions;
+     `f32` differs only by `+4 v_mov_b32_e32`, `-2 v_pk_mov_b32`, `+2 s_waitcnt`, `+1 s_nop` (1,026 -> 1,031);
+     `packWeightsK` is byte-for-byte identical (121 instructions); VGPRs (240 / 162 / 15), LDS (49,152 B), scratch (0),
+     `ds_read_b128` (24), `ds_write_b128` (12), and `v_mfma_f32_16x16x32_f16` (48, 0 other MFMA or `v_fma_mix*`) are
+     unchanged, with every slice load/store remaining a 16-byte `global_*_dwordx4`. Update the two counts in `notes.md`.
+
+### Verification
+
+- **Delta scope (`b61545f..a2acced`):** Only `af3/src/transition_mfma.cuh` changed (3 hunks: `Slice8`, `stages`
+  `alignas(16)`, launch work-item guard).
+- **Sizes and alignment (`transition_mfma.cuh:118-142, 272`):** `Slice8<__hip_bfloat16>` copies 16 B (`words[4]` /
+  `out[4]`) and 4 B (`__hip_bfloat162`, `static_assert` checked) at `x + row*128 + 32*kb + 8*g` (16 B aligned; `x`
+  from `poolAllocT`/`devMalloc`/`pairRow` with `C = 128`). `Slice8<float>` copies 32 B (`values[8]` / `v[8]`) at 32 B
+  aligned addresses (satisfies `align 16`). `stages` is explicitly `align 16` in LLVM IR for both kernels.
+- **Launch guard (`transition_mfma.cuh:331-333`):** `blocks * Cfg::THREADS > UINT_MAX` with `THREADS = 256`,
+  `ROWS = 128` permits `blocks <= 16,777,215` (`rows <= 2,147,483,520 = 2^31 - 128`), rejects `2^32` work-items, and
+  prevents `(unsigned)blocks` truncation. All `af3` callers pass `rows = (size_t)n * n` (`int n`), so
+  `blocks * 256 < 2^63` never overflows `size_t`.
+- **Full diff spot-check (`384689b..a2acced`) and hygiene:** `common.cuh` flag/parser strictly inside
+  `#if defined(__HIP__)`; `fusedtransition.cuh` dispatches `mfmat::ready() && mfmat::transitionRun(...)` (inline
+  `false` on CUDA); device-only compiles for `gfx942`, `gfx90a`, `gfx1151` emit 0 `mfmat` refs; CUDA 12.8
+  `nvcc -O1 -std=c++17 -arch=sm_80` compiles `common.cuh` + `transition_mfma.cuh` with 0 errors, 0 warnings, and 0
+  `mfma`/`no-mfma` strings; `jargon.py --port colabfold-cuda` clean; 0 non-ASCII bytes in diffs and commit message;
+  `a2acced` title is 68 chars with `[ROCm]`, AI disclosure and fenced Test Plan present, no `Co-Authored-By`; 0
+  commits behind `origin/main`; fork working tree clean; no new `## Lesson for` entries.
+
