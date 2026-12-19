@@ -8514,3 +8514,72 @@ state change made.
   aligned 16-byte buffers per `common.cuh:552`). `utils/jargon.py --port colabfold-cuda` is clean; diff and commit are
   ASCII-only; commit title is 70 chars with `[ROCm]`, AI disclosure, fenced Test Plan, and no `Co-Authored-By`.
 
+## Review 2026-12-19 (Astra, reviewer of record, linux-gfx950, triangle projections)
+
+`moat-port` at `f4b9b867` vs `92f741b` adds four gfx950 triangle projection
+kernels. Verdict: `changes-requested`. No GPU runs in review.
+
+### Blocking findings
+
+1. `af3/src/pairtrack.cuh:1903-1909,1921`: `gridInRun` accepts a masked
+   grid but gets no mask. This violates the stated poisoned-row requirement
+   for the integrated path, not for the row-local projection in isolation.
+   For example, take two tokens, the second masked, row attention with
+   four 32-wide heads and a NaN in pair (0,1). That row is in bounds:
+   `af3/src/trimul_mfma.cuh:195-199,236-245,367-392` normalizes it and
+   writes nonfinite K/V and bias. The masked `flashGridHalf` loads K/V
+   for every in-range key, adds `-1e9f` to the score and still includes
+   the key in QK and PV (`af3/src/flash.cuh:449-465,549-552,571-575,612-624`).
+   Adding the mask does not remove a NaN; even a zero probability times a
+   NaN V can corrupt the real (0,0) output. This is a source trace, not an
+   observed fold regression. The generic path has the same limitation.
+   The grid sweep checks untouched padding, not this case. Restrict the
+   native grid input path to `MASK_ALL_ONES || !mask` and document the
+   fallback, or sanitize masked operands before attention and compare real
+   rows against finite padding in both directions. Do not treat `triInK`'s
+   zeroed a/b as coverage of this separate path.
+2. `af3/src/pairtrack.cuh:1907`, `af3/src/trimul_mfma.cuh:414,650-662`:
+   the gate bias has C floats, but the call forms `gateBias - 3 * C`, the
+   wrapper adds the offset back, and the device forms `(go.qb + c) - 3 * C`
+   with `c >= 3 * C`. Even when the final load is in range, forming either
+   intermediate pointer outside its array is undefined C++. A surrounding
+   model segment can hide this; the biased sweep actually allocates just C
+   floats (`fcfe368`, `dev/spike/grid_in/reference.cuh:28`, `bench.cu:123-127,163`,
+   `candidate_a.cu:7-8`). Pass the gate pointer unchanged through the native
+   wrapper and use `go.qb + (c - 3 * C)`. Update the harness adapter too;
+   the generic wrapper's calling convention need not change. This is not
+   an objection to aligned whole-vector memory transfers.
+3. Neon 1 confirmed, `notes.md:8413-8435`. The [CDNA4 ISA guide, section 7.1.2, PDF page 52](https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-cdna4-instruction-set-architecture.pdf#page=52)
+   says the dense MFMA round mode "ignores Round Mode from MODE and forces
+   it to RNE." That does not promise a single rounding of the exact dot
+   plus C. Distinguish the measured tie example from the inferred internal
+   truncation. Scope the advice to testing chained MFMAs, already at K=128,
+   on gfx950; the x16 probe there gave relative RMS 7.6055e-8 through C
+   vs 6.6633e-8 from zero. Other targets have emulator evidence only.
+   Also replace "hid it entirely": the 4,967-token f16 bias had 2,230
+   misroundings through C vs 2,126 from zero at essentially unchanged
+   relative RMS. This supports the input kernels' tradeoff, not identical
+   rounded results. Correct the lesson before promotion.
+
+### Evidence qualifications
+
+- Neon 2 confirmed for the binary, not a change to AF2 fold dispatch.
+  `af2/src/fast.cuh:5` reaches `af3/src/fusedtriangle.cuh:19` through
+  `fusedtransition.cuh:12`. The linked gfx950 `cf-af2` contains 11 unique
+  `mfmatri` kernel descriptors, not just compiler intermediates. The shared
+  HIP parser also consumes the four switches (`af2/src/af2.cu:1166`),
+  though no AF2 launch uses them. Move the include to `pairtrack.cuh:614`
+  to avoid the unused device code. The 717 existing AF3 function bodies
+  compare equal through `.Lfunc_end` with function label IDs normalized.
+- Neon 3 confirmed from the porter's gfx950 AF3 assembly metadata:
+  `notes.md:8284` should give `gridOutK` 308 / 324 VGPRs (bf16 / f32),
+  zero spills and zero private segment bytes.
+- At `fee936e`, `dev/spike/grid_in/bench.cu:322-325` compares outlier
+  counts, not positions. The original one-head, one-token failure had
+  zero differing elements and bias error 2.404e-2 in both kernels; it
+  does not indicate a regression. `dev/spike/tri_out/bench.cu:292-295`
+  still fails the widened 4,967-token call 368 (exit 2, 1.000004x).
+  Accept the disclosed exception, not a literal harness pass: the other
+  f32 ratios are 0.999988, 0.999995 and 0.999995, and changing the norm
+  reduction order also moved ratios across 1. The logs support sensitivity
+  to summation order, not an isolated cause for every differing element.

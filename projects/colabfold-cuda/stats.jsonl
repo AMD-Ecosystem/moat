@@ -767,3 +767,5 @@
 {"kind":"phase","ts":"2026-12-19T14:14:59Z","phase":"compile","seconds":242.074,"exit":0,"cmd":"bash -c cd /home/<user>/src/moat/projects/colabfold-cuda/src && bash build.sh af2 af3 --archs=gfx950"}
 {"kind":"session","ts":"2026-12-19T15:15:39Z","epoch":1797693339.023842,"event":"start","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-19T15:21:34Z","epoch":1797693694.719473,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-19T16:58:58Z","epoch":1797699538.254789,"event":"start","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-19T17:09:08Z","epoch":1797700148.366336,"event":"end","platform":"linux-gfx950"}
