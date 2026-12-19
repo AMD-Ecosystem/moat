@@ -3,7 +3,7 @@
 ## Current state, 2026-12-19 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
 
 - Head `cb0571d` (2026-12-19: the native-MFMA triangle attention on gfx950, "Porter round 2026-12-19" at the end),
-  stage `ported`, awaiting review. Every platform's evidence is now from before it. At `f20a43a`: gfx950 validated
+  stage `changes-requested`: see the Astra review at the end for bias padding and CUDA flag parsing. At `f20a43a`: gfx950 validated
   on hardware; gfx942 and gfx90a carried forward (compiled-code comparison); gfx1201 and gfx1100 still at
   `195aefeb`, needing real runs (emulator evidence only: "Emulated gfx1100 and gfx1201 checks"); linux-gfx1151
   `blocked`: its gates passed only with system ROCm 7.2 libraries loaded by mistake, and the 10.1.0 rerun can't run
@@ -18,9 +18,8 @@
   `flashGrid2R`'s time on MI355X and won a three-way comparison with blind reviews.
 - Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`.
 
-Next step: review of `f20a43a..cb0571d` (the integration round below is done: kernel integrated, porter-level gate
-subset and harness on gfx950 pass; Q is no longer pre-scaled, see that section), then the validator's full gates,
-`--exact`, and end-to-end timing on a MI355X host, and the carry-forwards. The brief that round followed:
+Next step: porter addresses the two findings on `cb0571d`, then repeat review. The host changes at `cb0571d`
+rule out a device-only carry-forward for gfx942 and gfx90a. The brief the integration round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
   the CUDA build and `--exact` keep `flashGrid2R`. Only the f16-output `flashGrid2R` call sites on the default
@@ -7113,4 +7112,44 @@ unchanged). No lock taken and no state change recorded; the second reviewer weig
   `build-cmake-link.md` (`build.sh:190` globs `af3/src/*.cuh`), `platform-limits.md` (`gridRun` chunks below 2^32 work-items,
   `gcnArchName` prefix check), `naming.md`, `validation.md`, `upstream-sync.md`; `faults-textures-interop.md`, `libraries.md`,
   `windows.md` (waived), and `linux-host-setup.md` do not apply to this delta.
+
+## Review 2026-12-19 (Astra, reviewer of record, linux-gfx950)
+
+`moat-port` vs `f20a43a`: `cb0571d` adds the gfx950 MFMA path for unmasked
+32-wide attention. Verdict: `changes-requested`.
+
+1. High, Neon finding 1 confirmed by source inspection. `af3/src/flash_mfma.cuh:173,202,208`
+   masks scores too late to isolate a partial bias vector. [CDNA4 ISA, section 7.1.4, PDF page 55](https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-cdna4-instruction-set-architecture.pdf#page=55)
+   defines the product as `sum_{0 <= k < K} A[b,i,k] * B[b,k,j]`. A zero in
+   the selector still multiplies the padding. With `n=68, stride=72`, even
+   the score for key 64 includes a zero times column 68, which can be NaN.
+   `flashGrid2R` instead replaces invalid elements at `af3/src/flash.cuh:1324-1328`.
+   The relevant AF2 producer on HIP is `gridInRaw`, not `gridInSets`
+   (`smallSetsCard()` requires `ccOf() == 80`; HIP reports 70). Its one-pass
+   stores at `af3/src/fusedtriangle.cuh:1282-1283` leave the padding alone.
+   `af2/src/evoformer.cuh:1926-1931` tests buffer identity and size, not
+   contents; `af2/src/af2.cu:1055-1063` and `af3/src/common.cuh:1960-1984`
+   permit other scratch users between fills. This is a contract violation,
+   not an observed failure of a particular fold. Zero invalid components of
+   the partial vector in guarded `loadBias` before the selector. Compare
+   zero padding with NaN and +/-Inf padding on gfx950, including a partial
+   first tile and a partial tile following a full one. Require identical
+   finite outputs with identical live inputs.
+2. CUDA CLI regression at `af3/src/common.cuh:107,126`. `processSettings`
+   unconditionally removes `--no-mfma-attn`, even in NVIDIA builds where
+   `mfmaa::ready()` is always false. At `f20a43a` the flag reaches the
+   unknown-flag errors in `af2/src/af2.cu:1017` and `af3/src/af3.cu:188`
+   in the featurised-directory invocation. Guard the setting and parser
+   branch with `__HIP__` so CUDA retains that refusal.
+
+Keep f32 dot scaling for both programs. The AF2 per-card miss warrants the
+fallback; the 1,208-token OpenBind-0 comparison also favors it, though that
+CA RMSD between folds is not a gate RMSD against a crystal. There is no
+reason here to add a second scaling path.
+
+Do not attest `--host-checked` for gfx942 or gfx90a at `cb0571d`.
+`af3/src/flash.cuh:2074` calls `ready()` there too and the host builds the
+launch stub (`af3/src/flash_mfma.cuh:360-366,384-388`); the HIP flag parser
+also changes. Matching exports and device ISA do not cover those changes.
+Revalidate on hardware unless the delta is made host-inert there.
 
