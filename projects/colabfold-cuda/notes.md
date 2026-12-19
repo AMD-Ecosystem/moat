@@ -8621,13 +8621,14 @@ amended): `[ROCm] Grid input projection: masked attentions, gate-bias pointer`. 
      `sbatch.seqMask` but its flash call is gated on the trunk's `MASK_ALL_ONES` too, so the native path and the
      attention agree on whether there is a mask. Even with a mask, a masked row would also need a non-finite value; none
      was observed.
-   - Test: `mask_decline.cu` (scratch, beside the grid_in harness): a 33-token problem with token 5 masked and NaN / Inf
+   - Test: `dev/spike/grid_in/mask_decline.cu` (`perf-spike/trimul-harness` `0c822ed`): a 33-token problem with token 5 masked and NaN / Inf
      in its pairs' rows; `gridInRun` with the mask returns false and writes nothing (0 of 557,568 outputs, prefilled with
      0xffff), and the same call without the mask runs and writes every output. MASKDECLINE PASS on a MI355X. (A first
      version prefilled 0x1111, and two finite outputs happened to equal it; the test, not the kernel.)
 2. Gate-bias pointer (Astra 2). `gridInRun` takes the gate's bias as its C floats (`gateBias` passed unchanged from
    `gridAttention`), `GridOut::qb` holds it, and the kernel reads `go.qb + (c - 3 * C)`; no pointer outside the array is
-   formed. The harness adapter (`dev/spike/grid_in/candidate_a.cu`, scratch overlay for this round) passes the harness's
+   formed. The harness adapter (a scratch overlay of `dev/spike/grid_in/candidate_a.cu` for this round, committed as
+   `dev/spike/grid_in/candidate_integrated.cu` in `perf-spike/trimul-harness` `0c822ed`) passes the harness's
    C-float bias directly; the grid_in sweep's gate-bias forms (a C-float allocation) pass.
 3. The lesson (Neon 1, Astra 3): rewritten in place above as "chained f16 MFMAs into an f32 output lose bits on gfx950":
    the CDNA4 guide's RNE statement (section 7.1.2, PDF page 52) is quoted, only the internal width is called undocumented,
