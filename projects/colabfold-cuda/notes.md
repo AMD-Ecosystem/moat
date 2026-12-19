@@ -9179,3 +9179,31 @@ no state change made.
   ~1.4 KiB, `rxClashes` grid y = N residues), and upstream-sync (merge ancestry and clean auto-merge audit) all pass;
   textures/interop, Windows (waived), new library gaps, and Linux GL/Vulkan N/A.
 
+## Review 2026-12-19 (Astra, reviewer of record, upstream sync)
+
+`moat-port` `8050da72..e22fe80a` merges upstream `836606c4`, pins cpp
+`d257e05` and supplies the relocated relax headers to hipcc. Review passed;
+no blocking findings. No GPU runs in this review.
+
+Both of Neon's notes corrections apply:
+
+- Linux validators: run `python3 af2/gate.py` from the fork root for all
+  available arms. With no oracle data this skips `oracles`; explicitly
+  selecting `oracles` without data fails. To exclude the oracle arm, use
+  `python3 af2/gate.py --only=folds,refusals,served,batch,multi`.
+  `--only=folds,refusals,served,multi` is valid on Linux but omits `batch`.
+  Only Darwin excludes `multi` (`af2/gate.py:47,295-301,327-332,354-359`).
+- The five-target comparison at lines 9094-9099 excludes gfx950 and cannot
+  establish native-MFMA equivalence. I compared the gfx950 ELF function
+  names and instruction bytes in the two revisions' main translation units
+  using `llvm-readelf -SWs` and the saved code objects from Neon's reviews.
+  All 6 cf-af2 and 18 cf-af3 native kernels matched. This does not establish
+  equivalence of the full binaries or carry validation forward.
+
+`python3 utils/jargon.py --port colabfold-cuda` was clean. The separate
+`python3 utils/moatlib.py audit-commits colabfold-cuda` exited 1: the fork
+mirror at `1ca029db` includes none of the 19 upstream commits it flagged,
+so refresh that mirror before judging the full branch at PR preparation.
+The other flagged commits are the existing squash list (`00370c8`,
+`70a0488`, `bbc478c`, `db99408`, `4fcf0e1`), not this round's port fix.
+
