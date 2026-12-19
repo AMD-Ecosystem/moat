@@ -7448,3 +7448,177 @@ Found while writing the native-MFMA diffusion token attention (`perf-spike/diffa
   (hipBLASLt, rocBLAS) were not scanned. The diffusion attention kernel avoids the pair on gfx950 by issuing its k = 16
   product as the k = 32 instruction with zero upper operands (same pass count, exact); a future kernel that mixes the
   two instructions needs the same care while the port builds with ROCm 10.1 or 10.2.
+
+## Porter round 2026-12-19: native-MFMA pair transition on gfx950
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` from a linux-gfx1151 host after the
+gfx950 validation of `384689b`; GPU work on a MI355X host through Spur (one job at a time), compile-only work on the
+linux-gfx1151 host. TheRock ROCm 10.1.0 wheels (hipcc HIP 7.16.26385 / AMD clang 24) on both. Same ruling as the
+triangle attention round (deferral `colabfold-cuda-speed-tuning` ruled `now`).
+
+Fork commit `b61545f48d46873fe2ca00418d86e71786eee525` on `moat-port` (parent `384689b`, not amended): `[ROCm] Pair
+transition on MI350 matrix cores in their own layouts`. Files: new `af3/src/transition_mfma.cuh`;
+`af3/src/fusedtransition.cuh` (include, one dispatch line in `fusedTransition`); `af3/src/common.cuh`
+(`--no-mfma-transition`, field and parser under `#if defined(__HIP__)`); `README.md` (one sentence in the AMD GPUs
+paragraph).
+
+### What changed
+
+- The kernel is the spike's (`perf-spike/transition-a`, `c8c4d21`; harness `perf-spike/transition-harness`, `f1ca534`
+  dump hook and `8a2a3b3` harness) moved unchanged in its math into `mfmat::` in `transition_mfma.cuh`. Changes from the
+  spike: the tuning macro is gone (fixed 4 wavefronts x 2 row blocks), `ready()` reads the new flag, and the device-pass
+  guard `LF_MFMAT_BUILT` (host pass and gfx950's device pass only) wraps both kernels' definitions/launches, so the
+  gfx942/gfx90a form (two `v_mfma_f32_16x16x16_f16` in `mma()`) is not in their code objects until a hardware run.
+- Design (header comment has it in full): both products transposed, pair rows as the MFMA N dimension, weights repacked
+  once (384 KiB, cached per (W1, W2) address with a `FORGET_HOOKS` entry, as `transitionW1Tiles`) into the exact A
+  operands each lane reads; no cross-lane traffic except the LayerNorm sums; workgroup 4 wavefronts x 32 rows, packed
+  weights through LDS in 24 KiB chunks double-buffered. Numerics as `fusedTransitionK` (f32 LayerNorm rounded to f16,
+  f16 products with f32 accumulation, gate rounded to f16, residual in f32), the LN sums pairwise. gfx950: 240 VGPRs (bf16
+  pair) / 168 (f32), no scratch, 48 KiB LDS. Only `v_mfma_f32_16x16x32_f16` in gfx950's functions (no mixed-opcode
+  accumulate chain, see the ROCm defect note above).
+- Dispatch: first line of `fusedTransition()` after the C / I check: `mfmat::ready() && mfmat::transitionRun(..., PAIR16)`.
+  `fusedTransition` is reached only for `T == half` (the default path), `!xnGiven`, `!RESIDUAL_INTO`, C 128: in an
+  openbind0 fold that is the 208 trunk calls (bf16 pair) and the confidence head's 4 (f32 pair); the in-fold check
+  below logged exactly those 212. `--exact` runs `T = float` and never reaches it. cf-af2 calls `fusedTransitionRaw<true>`
+  (ReLU + biases) directly and is unaffected (its default and `--no-mfma-transition` arms are identical, below).
+- CUDA: `mfmat::ready()` / `transitionRun` are stubs returning false; the CUDA binaries do not contain the flag string.
+
+### Harness bar change (for the reviewers)
+
+The spike harness (`dev/spike/transition/bench.cu`) checks the update `y = out - x` against fp64. Its first bar (fixed
+relRMS 1e-2 and max abs 5e-2 of max |y|) failed `fusedTransitionK` itself on every real bf16 activation dump: in a fold
+`x` reaches |x| ~ 1e4 while `y` is small, so rounding `x + y` to bf16 loses most of `y`'s low bits. The storage floor
+(error of the exact output rounded to bf16) is relRMS 1.9e-2 to 2.8e-2 on the dumps and equals the baseline's error to
+four digits, and the largest element errors are one bf16 ulp of a large `x`. The bar now (1) never asks below 3x that
+floor (`relBar = max(min(1e-2, 1.5 x baseline), 3 x floor)`), and (2) counts an element as off only if it is off by more
+than 5e-2 of max |y| AND more than one ulp of the stored output. Why that is not a loosening that hides arithmetic
+error: the same dumps stored as f32 (`--pair=f32`, floor ~4e-7) are run too and there the bar is 1.5x the baseline's
+error (1.4e-4 to 1.8e-4) and binds; the kernel's error equals the baseline's to three or four digits there
+(e.g. 1.180e-4 vs 1.180e-4). The f32 generated sets (typical, wide, constant rows) bind the same way. The fixed caps
+(1e-2, 5e-2) are unchanged.
+
+### Evidence (MI355X, gfx950; one GPU per job)
+
+Builds: `bash build.sh af2 af3 --archs=gfx950` in a CPU-only job; harness `CANDIDATE=dev/spike/transition/candidate_a.cu
+bash dev/spike/transition/build.sh` from the head's tree plus `dev/spike/transition` of `c8c4d21` (scratch, not pushed);
+the harness's baseline calls `fusedTransitionRaw` directly, so it stays `fusedTransitionK`.
+
+Harness at the head (relative RMS error of the update against fp64; all pass; repeats bitwise identical):
+
+| input | pair | storage floor | fusedTransitionK | kernel | kernel vs fusedTransitionK, all rows |
+|---|---|---:|---:|---:|---:|
+| fold dump 1208, call 184 / 185 | bf16 | 2.834e-2 / 2.036e-2 | 2.834e-2 / 2.036e-2 | 2.834e-2 / 2.036e-2 | 1.67e-4 / 1.83e-4 |
+| same, stored as f32 | f32 | 4.4e-7 / 3.1e-7 | 1.180e-4 / 1.052e-4 | 1.180e-4 / 1.052e-4 | 6.6e-6 / 5.9e-6 |
+| fold dump 4967, call 184 / 185 | bf16 | 2.659e-2 / 1.860e-2 | 2.659e-2 / 1.860e-2 | 2.659e-2 / 1.860e-2 | 1.85e-4 / 1.84e-4 |
+| same, stored as f32 | f32 | 4.0e-7 / 2.8e-7 | 1.014e-4 / 9.079e-5 | 1.014e-4 / 9.081e-5 | 5.4e-6 / 5.0e-6 |
+| wide random, 1208 | bf16 / f32 | 5.3e-3 / 8.0e-8 | 5.272e-3 / 4.173e-4 | 5.272e-3 / 4.173e-4 | 1.3e-4 / 1.9e-5 |
+
+Dumps: openbind0 folds of the s1208 and s4967 perf inputs, calls 184/185 (pairformer blocks 24/25 of the fourth trunk
+pass), first 262,144 rows. `--sweep`: 0 of 192 failed (24 row counts from 1 to 300,001 incl. 3,392/3,393 where
+`fusedTransitionRaw` changes form, x typical / wide / constant rows / W2 = 0 (output must equal input bitwise), x bf16
+and f32).
+
+Timing (harness, interleaved, 30 launches each, median): 1,208 tokens (1,459,264 rows) bf16 0.766 vs 19.703 ms (3.9%);
+4,967 tokens (24,671,089 rows) bf16 12.337 vs 326.805 ms (3.8%), f32 15.803 vs 328.365 ms (4.8%). In a fold
+(`--stages`, 1,208 tokens, 3 recycles): trunk `transition` stage 148 ms against 4,077 ms with `--no-mfma-transition`;
+trunk 10.3 s against 14.3 s (second fold of the job; the first, cold, took 23.7 s).
+
+Gates and arms (`af2/gate.py --only=folds`, `af3/gate.py --only=boltz2,intellifold2,opendde,openbind0`, then each fold
+case with `--no-mfma-transition` and `--exact` through the gate's own run functions): af2 12 of 12 ok, no MOVED; af3 5
+of 5 ok; no baseline rewritten. Default against `--exact`, within the gate tolerances on every case. RMSD / pLDDT / pTM:
+
+### af2
+
+| case | default | `--no-mfma-transition` | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.885 / 85.34 / 0.6084 (273 ms) ok | 1.885 / 85.34 / 0.6084 (273 ms) | 1.883 / 85.35 / 0.6084 (116 ms) | +0.002 / -0.01 / +0.0000 | yes |
+| 5caj-seq | 21.853 / 31.97 / 0.2129 (156 ms) ok | 21.853 / 31.97 / 0.2129 (153 ms) | 21.881 / 31.95 / 0.2132 (168 ms) | -0.028 / +0.02 / -0.0003 | yes |
+| 5caj-template | 0.208 / 97.46 / 0.9274 (160 ms) ok | 0.208 / 97.46 / 0.9274 (156 ms) | 0.208 / 97.47 / 0.9274 (172 ms) | +0.000 / -0.01 / +0.0000 | yes |
+| 1brs-multimer | 17.266 / 38.36 / 0.1802 (426 ms) ok | 17.266 / 38.36 / 0.1802 (428 ms) | 17.175 / 38.36 / 0.1812 (431 ms) | +0.091 / +0.00 / -0.0010 | yes |
+| 1brs-multimer-template | 0.287 / 94.92 / 0.8925 (419 ms) ok | 0.287 / 94.92 / 0.8925 (417 ms) | 0.286 / 94.92 / 0.8924 (432 ms) | +0.001 / +0.00 / +0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 (3859 ms) ok | 0.902 / 81.30 / 0.2354 (3847 ms) | 0.902 / 81.34 / 0.2346 (10577 ms) | +0.000 / -0.04 / +0.0008 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 (1438 ms) ok | 1.809 / 96.01 / 0.9136 (1431 ms) | 1.809 / 96.01 / 0.9136 (3108 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 (1575 ms) ok | 1.794 / 96.08 / 0.9145 (1577 ms) | 1.794 / 96.08 / 0.9145 (3432 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 (155 ms) ok | 0.227 / 97.75 / 0.9327 (155 ms) | 0.227 / 97.75 / 0.9327 (172 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.913 / 31.43 / 0.2150 (158 ms) ok | 22.913 / 31.43 / 0.2150 (153 ms) | 23.136 / 31.18 / 0.2149 (168 ms) | -0.223 / +0.25 / +0.0001 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 (419 ms) ok | 0.245 / 95.75 / 0.9105 (417 ms) | 0.245 / 95.75 / 0.9106 (432 ms) | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 (172 ms) ok | 0.207 / 97.47 / 0.9275 (172 ms) | 0.207 / 97.47 / 0.9275 (176 ms) | +0.000 / +0.00 / +0.0000 | yes |
+
+### af3
+
+| case | default | `--no-mfma-transition` | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.577 / 96.49 / 0.8079 (2890 ms) ok | 0.578 / 96.47 / 0.8079 (3030 ms) | 0.581 / 96.48 / 0.8113 (762 ms) | -0.004 / +0.01 / -0.0034 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 (1414 ms) ok | 1.612 / 85.19 / 0.7007 (1396 ms) | 1.615 / 85.19 / 0.7007 (1095 ms) | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.721 / 83.69 / 0.7944 (3233 ms) ok | 1.713 / 83.70 / 0.7938 (3260 ms) | 1.700 / 83.72 / 0.7945 (740 ms) | +0.021 / -0.03 / -0.0001 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 (4761 ms) ok | 0.821 / 89.58 / 0.8737 (2016 ms) | 0.820 / 89.57 / 0.8736 (888 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.268 / 97.76 / 0.9757 (3809 ms) ok | 0.267 / 97.76 / 0.9757 (4136 ms) | 0.267 / 97.75 / 0.9759 (1783 ms) | +0.001 / +0.01 / -0.0002 | yes |
+
+cases outside the default-vs-exact tolerance: 0
+
+The af2 default and `--no-mfma-transition` columns are identical (cf-af2 never takes the kernel); the af3
+`--no-mfma-transition` column reproduces `384689b`'s validated defaults (e.g. openbind0-6mrr 1.713 / 83.70 / 0.7938).
+
+### Longer folds: per-call equivalence, fold-level divergence
+
+A 1,208-token openbind0 fold (`s1208`, 3 recycles, 50 steps euler/karras, 1 sample, seed 1) landed 2.164 A CA RMSD from
+its `--exact` fold (pLDDT / pTM / ipTM 85.06 / 0.6374 / 0.4063 against 84.53 / 0.5922 / 0.3348); with
+`--no-mfma-transition` 0.471 A (84.76 / 0.6044 / 0.3522). Repeated in the job: identical. Because the triangle attention
+round treated a similar move as a bug, this was investigated:
+
+1. In-fold check (scratch build, not pushed: `fusedTransition` ran `fusedTransitionRaw` on a copy beside the kernel at
+   every call and compared): the 208 bf16 trunk calls of the seed-1 fold differ from `fusedTransitionK` by update
+   relRMS 2.9e-5 to 6.3e-4, in 0.023% to 0.235% of elements, max abs difference 4 to 32 (|x| reaches 1.09e4, where a
+   bf16 ulp is 64); the confidence head's 4 f32 calls by 4.6e-6 to 1.6e-5. No non-finite value. The fold propagated the
+   kernel's output, and gave the same scores as the default fold.
+2. Fold-level sensitivity, CA RMSD to `--exact` over 14 folds (inputs s0444, s0986, s1208; 3 recycles, 50 steps,
+   seeds as listed), three arms: default ("on"), `--no-mfma-transition` ("off", = `384689b`), and
+   `--no-mfma-transition --no-mfma-attn` ("attn-off", = the generic kernels for both, `f20a43a`'s numerics):
+
+| input-seed | on vs exact | off vs exact | attn-off vs exact | on vs off |
+|---|---:|---:|---:|---:|
+| s0444-1 | 2.821 | 0.193 | 2.846 | 2.775 |
+| s0444-2 | 0.125 | 0.142 | 0.068 | 0.032 |
+| s0444-3 | 2.308 | 0.126 | 0.137 | 2.336 |
+| s0444-4 | 0.076 | 0.680 | 0.702 | 0.695 |
+| s0444-5 | 0.155 | 0.430 | 0.226 | 0.442 |
+| s0444-6 | 0.020 | 0.033 | 0.029 | 0.040 |
+| s0986-1 | 0.083 | 9.048 | 0.554 | 9.050 |
+| s0986-2 | 0.043 | 0.055 | 0.051 | 0.038 |
+| s0986-3 | 0.475 | 0.310 | 0.087 | 0.495 |
+| s1208-1 | 2.164 | 0.471 | 0.353 | 1.757 |
+| s1208-2 | 0.640 | 0.174 | 0.387 | 0.552 |
+| s1208-3 | 0.470 | 0.308 | 0.409 | 0.712 |
+| s1208-4 | 0.184 | 0.202 | 0.133 | 0.337 |
+| s1208-5 | 25.984 | 0.671 | 26.746 | 26.061 |
+
+   Folds more than 1 A from `--exact`: on 4 of 14 (s0444-1, s0444-3, s1208-1, s1208-5), off 1 (s0986-1, 9.0 A),
+   attn-off 2 (s0444-1, s1208-5, 26.7 A). The same seeds flip under different, individually validated kernels
+   (s1208-5: on 26.0 A and attn-off 26.7 A, off 0.67 A; s0986-1: off 9.0 A, on 0.08 A). I did not check which chains
+   move in these multi-chain inputs. Medians over the 14: on 0.327 A, off 0.255 A, attn-off 0.289 A.
+   My reading (a hypothesis, not shown): the per-call difference is at the rounding level of the bf16 pair, and these
+   folds have outcomes that any rounding-level change can flip; I found no sign of an arithmetic defect. On flips more
+   often than off here (4 vs 1 of 14; Fisher's exact test, two-sided, p = 0.33, so not distinguishable at this sample
+   size), and that is the number the reviewers should weigh; a person may want more seeds before the kernel becomes the
+   default.
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects: `bash build.sh af2 af3 --archs="gfx942 gfx90a gfx1151"` at `384689b` and at the head, one clone at one
+  path, private /tmp; `utils/codeobj_diff.py`: verdict=identical (cf-af2 71, cf-af3 75 exports; exported symbols and
+  device ISA). No `mfmat` kernel in those bundles.
+- `--archs="gfx1100 gfx1201"`: built, 0 errors.
+- CUDA 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines (as at `dceaeb5`); the CUDA
+  `cf-af3` contains no `no-mfma-transition` string.
+- `jargon.py --port colabfold-cuda`: clean.
+- Spike, recorded there: gfx942 and gfx90a builds of the kernel (with their two-MFMA form compiled in) pass 14 of 14
+  harness checks each under the rocjitsu emulator (rows 1 to 6,913, bf16 and f32, wide, constant rows, W2 = 0);
+  emulator evidence, not a hardware pass.
+
+### Not done / for the next roles
+
+- Carry-forward: gfx942 / gfx90a / gfx1151 device code is identical to `384689b`, but host code changed (a dispatch line
+  that is false off gfx950, a new HIP-only flag), as in the triangle attention round; no carry-forward recorded.
+- cf-af2's ReLU + bias transition (same template, `RELU = true`) is not covered.
+- Not run here: served, multi, refusals, the stand-in arm, `test_trunk.py`, `--profile`, end-to-end timing at 4,967
+  tokens against OpenFold3 (the validator's).
