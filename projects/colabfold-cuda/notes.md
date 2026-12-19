@@ -8223,3 +8223,28 @@ None (0 High, 0 Medium, 0 Low).
   `moat-port` is 0 commits behind `origin/main`; commit `92f741b` has a 69-char `[ROCm]` title, AI disclosure, fenced
   Test Plan, ASCII-only prose, and no `Co-Authored-By` trailer.
 
+## Review 2026-12-19 (Astra, reviewer of record, linux-gfx950, diffusion token attention)
+
+`moat-port` at `92f741b` vs `a2acced` adds gfx950 MFMA attention for
+unmasked, unsharded 48-wide diffusion queries. Verdict: `review-passed`.
+No blocking findings independently or from Neon. No GPU runs in review.
+
+### Evidence qualifications
+
+- The Test Plan's "matches" on generated data means within tolerance, not
+  uniformly lower error. Recounting the two 348-case sweep logs gives 39
+  above baseline with query bias and none without. The four wide cases
+  needing the relaxed factor reached at most 1.013x baseline relative RMS.
+  The 1.05x generated-input limit is reasonable given the unchanged RMS and
+  peak error caps and real-input requirement. At `bench.cu:213` on `554de0c`,
+  the 3x storage floor dominates even on all four dumps: the pass marker
+  alone does not establish parity. The actual fp64 comparisons do, including
+  both 4,967-token dumps with 156 chained updates to each output and sum.
+  The rounding difference Neon cites is real (`flash.cuh:492` vs
+  `flash_mfma.cuh:349,252`); the logs do not isolate it as the sole cause.
+- Rechecking the saved gfx950 assembly through `.Lfunc_end` gives the one
+  triangle load change Neon reported. Metadata identifies it as
+  `hidden_block_count_x` at byte 48 vs 56. Both token variants use only
+  `v_mfma_f32_16x16x32_f16` (200 each). The moved query-bias lookup at
+  `af3/src/diffusion.cuh:1390` would also run on an empty shard, but
+  `af3/src/trunk.cuh:675-678` rejects more ranks than 16-row shares.
