@@ -7622,3 +7622,21 @@ round treated a similar move as a bug, this was investigated:
 - cf-af2's ReLU + bias transition (same template, `RELU = true`) is not covered.
 - Not run here: served, multi, refusals, the stand-in arm, `test_trunk.py`, `--profile`, end-to-end timing at 4,967
   tokens against OpenFold3 (the validator's).
+
+### Addendum: seed study of the fold-level drift (analysis fixed before the runs, 2026-12-19)
+
+Asked by the orchestrator after the round above. GPU evidence only; the head stays `b61545f`.
+
+- Folds: cf-af3 `--model=openbind0`, the same settings as above (3 recycles, 50 steps euler/karras, 1 sample,
+  `--stages`), on the `s1208` input with seeds 1001-1040 and the `s0444` input with seeds 1001-1060; seeds not used
+  before. Each seed in three arms, interleaved in the same job: default, `--no-mfma-transition`, `--exact` (the
+  reference). Build: the head's, gfx950, as above.
+- Metric: CA (and C1') RMSD after Kabsch superposition of the single sample (the "top sample") to the same seed's
+  `--exact` fold.
+- Reported per input and arm: n, median, p90 (numpy linear interpolation), count above 1 A and above 2 A.
+- Paired across seeds: Wilcoxon signed-rank test, two-sided, on d = default - `--no-mfma-transition` (the primary
+  test; Holm-corrected over the two inputs, alpha 0.05), the median of d, and an exact McNemar test on the "above 1 A"
+  indicator. Distributions: Mann-Whitney U test, two-sided.
+- A seed missing any of its three folds is excluded and listed. The script is fixed now
+  (`drift_study.py`, run with scipy 1.18.1) and is not changed after the results are seen; anything added later is
+  labelled exploratory.
