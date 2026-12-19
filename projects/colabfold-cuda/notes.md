@@ -8717,3 +8717,16 @@ None (0 High, 0 Medium, 0 Low).
   (`kind: other`, `status: open`, `decided: null`, listed cleanly by `utils/deferred.py list` and `pending`).
   `utils/check.py schema states jargon` all `ok`; `utils/jargon.py --port colabfold-cuda` clean; fork tree clean;
   commit `b201e603` title is 66 chars with `[ROCm]`, ASCII-only, AI disclosure, fenced Test Plan, and no `Co-Authored-By`.
+
+## Review 2026-12-19 (Astra, reviewer of record, triangle multiplication fix)
+
+`moat-port` at `b201e603` vs `f4b9b867` declines masked grid input
+projections on gfx950, indexes the gate bias within its array and limits
+`trimul_mfma.cuh` to the pair stack. Verdict: `review-passed`, no findings
+from independent review or cross-checking Neon's review. No GPU runs in review.
+
+Scope of the mask evidence: `0c822ed:dev/spike/grid_in/mask_decline.cu:32-46`
+counts writes to Q/K/V/gate, not to the separate bias buffer. The early
+return precedes both writes. The fallback matches `92f741b`'s `gridIn128`
+arguments for both chunk paths; it does not sanitize nonfinite masked rows.
+`colabfold-cuda-masked-grid-nonfinite` remains open for a person's ruling.
