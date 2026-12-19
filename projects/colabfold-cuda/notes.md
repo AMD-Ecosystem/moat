@@ -26,7 +26,8 @@ Next step: one porter round integrating that kernel.
   scale the f32 dot instead.
 - Validate on a MI355X host: the full gates, `--exact`, the harness's sweep against the integrated build, and
   end-to-end timing against OpenFold3 bf16 at 1208 and 4967 tokens. Then review (GMNGeoffrey's setup: an Opus
-  author, Astra and Neon reviews, then MOAT's reviewer), and carry gfx942, gfx90a and gfx1151 forward by
+  author; the reviewer role run in parallel by an Astra and a Neon agent, with only the Astra one recording the
+  verdict after weighing both), and carry gfx942, gfx90a and gfx1151 forward by
   compiled-code comparison (gfx950-only code leaves their device code unchanged).
 - After it is integrated and validated, re-profile end to end on MI355X (cf-af3 openbind0 against OpenFold3 bf16
   at 1208-6386 tokens, and cf-af2, which shares `flash.cuh`), to get the new kernel shares.
