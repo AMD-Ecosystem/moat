@@ -8433,3 +8433,84 @@ Measured on an MI355X (gfx950), with a probe comparing each output element to th
 - Practice: where an f32 output depends on a long accumulation, start each MFMA from a zero C and add in f32 (on targets
   with only 16-deep instructions, each half too), and check a kernel's GEMM error with a reference that takes its input
   roundings (an f16 LayerNorm) as given, so the accumulation is not hidden behind them.
+
+## Review 2026-12-19 (Neon, first reviewer, triangle multiplication and grid projections, delta 92f741b..f4b9b867; findings only)
+
+Scope: commit `f4b9b867816ad12e0dce7d126738385ea750e203` (delta `92f741b..f4b9b867`, 5 files: `README.md`,
+`af3/src/common.cuh`, `af3/src/fusedtriangle.cuh`, `af3/src/pairtrack.cuh`, `af3/src/trimul_mfma.cuh`), plus the porter
+notes and Lesson subsection (`projects/colabfold-cuda/notes.md:8252-8435`). No lock taken, no verdict recorded, and no
+state change made.
+
+### Findings
+
+1. **[Medium] Lesson for `cuda-to-rocm` overstates ISA silence and target/length scope (`projects/colabfold-cuda/notes.md:8413-8435`).**
+   Three inaccuracies to tighten before promoting into `.claude/skills/cuda-to-rocm/references/faults-numerics.md`:
+   - Line 8420 says "Nothing on the width of the internal sum or how the products and C are rounded." The CDNA4 ISA guide
+     explicitly specifies rounding mode in Section 7.1.2 ("Rules for the MFMA instructions listed above, except F8F6F4",
+     PDF page 52 / printed page 44): `Round Mode | ignores Round Mode from MODE and forces it to RNE.` What is
+     undocumented is the internal accumulator width and intermediate alignment/truncation before that RNE round, not the
+     rounding mode itself.
+   - Line 8433 recommends "(on targets with only 16-deep instructions, each half too)" as a general rule, while silicon
+     measurements ran on MI355X (`gfx950`) only and `gfx942`/`gfx90a` were checked only in the rocjitsu emulator
+     (`notes.md:8322`, `af3/src/trimul_mfma.cuh:99`); the Lesson also omits the MI355X `v_mfma_f32_16x16x16_f16` K=128
+     chain numbers. Qualify clearly that only `gfx950` silicon was measured (with `v_mfma_f32_16x16x16_f16` probed on
+     `gfx950` and `gfx942` only emulated).
+   - Line 8433 says "where an f32 output depends on a long accumulation". In `references/faults-numerics.md`
+     ("Half-precision GEMM accuracy", line 427), "long k" means `k > 2^15` (where RDNA WMMA drifts linearly toward zero).
+     Here the loss appears at `K = 128` (4 chained MFMAs) whenever multiple MFMAs chain through C and the output keeps
+     f32 precision; phrase it as "chaining multiple MFMAs through C into an f32 output" rather than "a long accumulation".
+
+2. **[Low] `af3/src/fusedtriangle.cuh:19` includes `trimul_mfma.cuh` unnecessarily, emitting 11 dead `mfmatri` kernels into `cf-af2` on `gfx950` (`af3/src/fusedtriangle.cuh:19`, `af3/src/pairtrack.cuh:614`).**
+   `af3/src/fusedtriangle.cuh` calls nothing from `mfmatri`; `af3/src/pairtrack.cuh` (`lines 1285-1296`, `1903-1926`) is
+   the sole caller. Because `af2/src/fast.cuh:5` includes `af3/src/fusedtransition.cuh` -> `af3/src/fusedtriangle.cuh`
+   (and `rfd4p/src/triout.cuh:11` also includes `fusedtriangle.cuh`), while neither includes `pairtrack.cuh`, compiling
+   `af2/src/af2.cu` for `gfx950` emits all 11 unused `mfmatri` `.amdhsa_kernel` definitions (220 lines of assembly) via
+   the non-template `inline` `*Run` wrappers. Move `#include "trimul_mfma.cuh"` from `af3/src/fusedtriangle.cuh:19` to
+   `af3/src/pairtrack.cuh` right after line 614 (`#include "fusedtriangle.cuh"`): this removes the edit to
+   `fusedtriangle.cuh` and leaves `cf-af2`'s `gfx950` code object unchanged as well.
+
+3. **[Low] Stale `gridOutK` VGPR counts in porter notes (`projects/colabfold-cuda/notes.md:8284`).**
+   Line 8284 records `gridOutK 296 / 308` VGPRs (bf16 / f32 pair). Compiling `af3/src/af3.cu` at `f4b9b867` for `gfx950`
+   with `build.sh`'s hipcc flags (`-x hip -O3 -std=c++17 --offload-arch=gfx950 -fgpu-default-stream=per-thread
+   -fgpu-flush-denormals-to-zero`, TheRock ROCm 10.1.0 / HIP 7.16.26385 / AMD clang 24) gives `.vgpr_count: 308`
+   (256 arch VGPR + 52 AGPR) for `gridOutK<__hip_bfloat16>` and `.vgpr_count: 324` (256 arch VGPR + 68 AGPR) for
+   `gridOutK<float>` (both `.vgpr_spill_count: 0`, `.private_segment_fixed_size: 0`; the other three kernels match
+   `188/196`, `198/206`, `114/122` exactly).
+
+### Verification
+
+- **Dispatch, fallback switches, and unchanged paths (`af3/src/pairtrack.cuh:1277-1301,1852-1933`, `af3/src/common.cuh:113-116,140-143`, `af3/src/trimul_mfma.cuh:620-728`):**
+  All four dispatches sit inside `if constexpr (std::is_same_v<T, half>)` (`--exact` runs `T = float` and cannot reach
+  them), guard `C == 128`, `HW == C` / `Wd == 128`, `!kv8`, `heads <= 16`, `np % 8 == 0`, `n > 0`, and `INT_MAX` row
+  bounds, and forward `into(pair)` (`RESIDUAL_INTO`) and `PAIR16`. `wb` is zero-padded to 16 columns via
+  `paddedColumns(..., C, heads, 16)` (`pairtrack.cuh:1856`). `cf-ef2` (`sharded.cuh`) and `cf-af2` (`evoformer.cuh`
+  calling `triInRaw`/`gridInRaw` directly) never call `mfmatri`. Each `--no-mfma-*` flag is `#if defined(__HIP__)`
+  guarded and cleanly falls back to `triIn128`, `triOut128`, `gridIn128`, `gridOut128`.
+- **Masks, padding, barriers, and persistent grids (`af3/src/trimul_mfma.cuh:184-587,632-715`):**
+  In `triInK`, `ms[row]` is `0.f` for padding and masked pairs; compiled `gfx950` ISA confirms `gated()` emits
+  `v_cmp_eq_f32` + `v_cndmask_b32` selecting literal `0` when `m == 0.f`, blocking NaN/Inf in masked or padding rows from
+  `a` and `b`. `triOutK`, `gridInK`, and `gridOutK` guard loads/stores on `pairOf(q) >= 0` (`q < rm.rows`), `p < go.heads`,
+  and `[wlo, wlo + wRows)`, keeping padding and out-of-window positions untouched. Double-buffered `xs[2]`/`ms[2]` in
+  `triInK`/`gridInK` and the two-barrier `raw` -> `xs` pipeline in `triOutK` are race-free; persistent grid sizes are
+  bounded (`>= 1`, `<= slots`) with block/wave-uniform loops and full-wave exec masks at every MFMA.
+- **LayerNorm, output rounding, and MFMA accumulation (`af3/src/trimul_mfma.cuh:79-107,164-180,228-286,491-505`):**
+  Two-pass f32 LayerNorm uses pairwise sums plus 8-lane `__shfl_xor` (`o = 1, 2, 4`, aligned within wave64). Compiled
+  `gfx950` ISA confirms `packF16` emits `v_cvt_pk_f16_f32` (RNE, not RTZ), `packBf16` emits `v_cvt_pk_bf16_f32` (RNE),
+  and LN f16 outputs use `v_fma_mixlo_f16`/`v_fma_mixhi_f16`. `triInK` and `gridInK` chain through C (`src2==0: 5`,
+  `src2!=0: 15`); `triOutK` (`src2==0: 16`, `src2!=0: 0`) and `gridOutK` (`src2==0: 32`, `src2!=0: 0`) start every MFMA
+  from zero and add in f32 (`v_pk_add_f32`), matching the `--ref=ln16` evidence in `notes.md:8315-8320`.
+- **Bar decisions (`perf-spike/trimul-harness` `fee936e`):**
+  Both rulings are sound. In `grid_in`, `m.big == 0` failed even the baseline on `n = 1, heads = 1` because `max |ref|`
+  collapses to a single cancelling bias element; `m.big <= b.big` matches `tri_out` and `grid_out`. In `tri_out`,
+  `1.000004x` on one f32-widened dump (+4 ppm inside `1.8e-4` centre-norm f16 rounding error across four dumps scattering
+  `-12` to `+4` ppm, with `-4%` fewer misrounded elements under `--ref=ln16`) is centre-norm summation-order noise.
+- **MFMA opcode mixing, code hygiene, ISA/codeobj identity, CUDA, and commit checks:**
+  Compiled `gfx950` assembly for `af3/src/af3.cu` shows 0 functions across all 726 global functions mixing MFMA opcodes
+  (all `mfmatri` kernels emit only `v_mfma_f32_16x16x32_f16`), and 0 instruction diffs across all 714 non-`mfmatri`
+  global functions vs `92f741b` (comments and local label numbers normalized). `gfx942` device assembly for `af3/src/af3.cu`
+  is byte-identical to `92f741b` except `__hip_cuid_*` (0 `mfmatri` symbols). CUDA 12.8 (`nvcc -arch=sm_80 -c af3.cu`)
+  exits 0 with 0 errors, 0 `trimul_mfma.cuh` warnings, and no `--no-mfma-trimul`/`--no-mfma-grid` strings in the object.
+  No indexing across vector-struct members or local pointer punning (`Slice16`/`Pair4` use arrays + `__builtin_memcpy`;
+  aligned 16-byte buffers per `common.cuh:552`). `utils/jargon.py --port colabfold-cuda` is clean; diff and commit are
+  ASCII-only; commit title is 70 chars with `[ROCm]`, AI disclosure, fenced Test Plan, and no `Co-Authored-By`.
+
