@@ -7640,3 +7640,105 @@ Asked by the orchestrator after the round above. GPU evidence only; the head sta
 - A seed missing any of its three folds is excluded and listed. The script is fixed now
   (`drift_study.py`, run with scipy 1.18.1) and is not changed after the results are seen; anything added later is
   labelled exploratory.
+
+## Review 2026-12-19 (Neon, first reviewer, pair transition, delta 384689b..b61545f; findings only)
+
+Scope: fork commit `b61545f48d46873fe2ca00418d86e71786eee525` (`384689b..b61545f`, 4 files: `af3/src/transition_mfma.cuh`,
+`af3/src/fusedtransition.cuh`, `af3/src/common.cuh`, `README.md`), plus the spike harness on `perf-spike/transition-harness`
+(`8a2a3b3`, `dev/spike/transition/`). No lock taken and no state change or verdict recorded.
+
+### Findings
+
+Count: 0 High, 1 Medium, 4 Low.
+
+1. **[Medium, confirmed] Harness bf16 correctness bar is overly permissive on the whole-tensor check, has a zero-value bug in `ulpStored`, and is misdescribed in `notes.md`** (`dev/spike/transition/bench.cu:255-259, 291-294` on `perf-spike/transition-harness` `8a2a3b3`; `projects/colabfold-cuda/notes.md:7498`).
+   - Evidence: `bench.cu:291-292` computes `relBar = max(min(1e-2, 1.5 * baseRef.relRms), 3 * floor.relRms)` and
+     `vsBaseBar = max(2e-2, 6 * floor.relRms)`. On the real bf16 fold dump (`s1208` call 184, `floor = 2.834e-2`),
+     `relBar` becomes `8.50e-2` (8.50%, 3x the baseline's error) and `vsBaseBar` becomes `1.70e-1` (17.00%, 1,018x the
+     actual `kernel vs baseline` of `1.67e-4`). On `wide random bf16` (`floor = 5.3e-3`), `relBar = 1.59e-2` and
+     `vsBaseBar = 3.18e-2` (245x actual `1.3e-4`). Because storage rounding cancels between candidate and baseline
+     (`outImpl` and `outBase` round to the same bf16 grid), scaling `vsBaseBar` by `6 * floor` makes the only
+     all-rows check (~99.86%-99.99% of rows outside `checkRows = 2048`) unable to catch a bf16-specific regression
+     that corrupts a subset of unchecked rows or introduces an ~8% systematic error in `Slice8<__hip_bfloat16>`.
+   - Separately, `ulpStored(double v, bool bf16)` (`bench.cu:255-259`) calls `std::frexp(0.0, &e)` (`e = 0`) and
+     returns `ldexp(1.0, -8) = 0.00390625` (bf16) or `2^-24` (f32) when `v == 0.0` instead of `0.0`.
+   - `notes.md:7498` states "The fixed caps (1e-2, 5e-2) are unchanged", which is misleading because the outer `max(..., 3 * floor)`
+     and `max(..., ulpStored)` override both fixed caps on every real bf16 dump and `wide random bf16`.
+   - Impact on `b61545f`: `bench.cu` is on the spike branch, not on `moat-port`, and `b61545f`'s actual reported numbers
+     are tight (matching `fusedTransitionK` to 4 digits on all bf16 and f32 dumps, with `--pair=f32` binding at
+     `1.4e-4..1.8e-4` and `zerow2` + `typical random bf16` exercising `Slice8<__hip_bfloat16>`). Tighten `vsBaseBar`
+     (do not scale it by `6 * floor`), lower `TOL_FLOOR_MULT` (e.g., `1.5`), handle `v == 0.0` in `ulpStored`, and
+     clarify the `notes.md:7498` wording before reusing the harness.
+
+2. **[Low, confirmed] HIP grid-size guard checks blocks instead of work-items** (`af3/src/transition_mfma.cuh:332-333`).
+   - Evidence: `transitionRun` checks `if (blocks > UINT_MAX)`, which is a block-count bound rather than HIP's `< 2^32`
+     work-items-per-dimension bound (`blocks * Cfg::THREADS < (1ULL << 32)`). With `Cfg::THREADS = 256` and
+     `Cfg::ROWS = 128`, HIP rejects `blocks >= 16,777,216` (`rows > 2,147,483,520`, ~46,341 tokens). Because there is
+     no `CK(cudaGetLastError())` after the launch, a launch in `[16,777,216 .. 4,294,967,295]` blocks would fail
+     silently with `hipErrorInvalidConfiguration` until a later checked HIP call. Contrast with
+     `af3/src/flash_mfma.cuh:387-399`, which checks total work-items `< 2^32` and chunks rows across launches.
+   - Unreachable on a single 288 GiB MI355X today (`2,147,483,520` rows of 128 bf16 channels is 512.0 GiB). Fix: check
+     `blocks > UINT_MAX / Cfg::THREADS` or chunk rows across launches as `flash_mfma.cuh` does.
+
+3. **[Low, confirmed] Missing `alignas(16)` on LDS double buffer** (`af3/src/transition_mfma.cuh:273`).
+   - Evidence: `__shared__ _Float16 stages[2][Cfg::STAGE_HALVES];` has 2-byte natural alignment, but `StageLoad::store`
+     (line 266) writes it via `reinterpret_cast<uint4*>` and `chunk` (line 206) reads it via
+     `reinterpret_cast<const half8v*>` (both 16-byte aligned). Verified in compiled gfx950 ISA: currently benign because
+     `stages` is the sole `__shared__` object in `transitionK` (offset 0, emitting 12 `ds_write_b128` and 24
+     `ds_read_b128`), but fragile if another `__shared__` variable is added. Fix: `alignas(16) __shared__ _Float16 stages[...]`.
+
+4. **[Low, confirmed] Word-pointer type punning in `Slice8<__hip_bfloat16>::store`** (`af3/src/transition_mfma.cuh:129`).
+   - Evidence: `(&o.x)[i] = *reinterpret_cast<const uint32_t*>(&h);` reads a `__hip_bfloat162` through `const uint32_t*`
+     (strict-aliasing UB, the word-pointer type-punning class). Verified in compiled gfx950 ISA (`transitionK_bf16`):
+     AMD clang 24 lowered all 8 `global_store_dwordx4` cleanly via `v_cvt_pk_bf16_f32` with no dropped stores, and
+     upstream `af3/src/fusedtriangle.cuh:53` uses the same cast. Prefer `__builtin_memcpy` (as `hip/cuda_to_hip.h:393`
+     does) in new HIP-only code.
+
+5. **[Low, confirmed] In-fold per-call comparison logged global `max abs` against peak `|x|` rather than per-element ULP ratio** (`projects/colabfold-cuda/notes.md:7569-7573`).
+   - Evidence: On `s1208` seed 1, the 208 bf16 trunk calls differed from `fusedTransitionK` by update relRMS
+     `2.9e-5..6.3e-4` in `0.023%..0.235%` of elements, with `max abs difference 4 to 32` compared against peak
+     `|x| = 1.09e4` (bf16 ulp 64; 1 ulp is 32 at `|x| in [4096, 8192)` and 4 at `[512, 1024)`), and the 4 f32
+     confidence calls differed by `4.6e-6..1.6e-5` with 0 non-finite values. Those numbers plus the standalone harness's
+     per-element `<= 1 ulp` checks on calls 184/185 and 4-digit f32 parity support rounding-level equivalence; the only
+     narrow gap in the in-fold log itself is that it did not record per-element `max |a[i] - b[i]| / ulp(b[i])` (on
+     186,785,792 elements at `rms(y) ~ 10`, a single element at small `|x|` off by 32 would add only `2.34e-4` to
+     relRMS, below `6.3e-4`). Evidence precision note only; no kernel defect found.
+
+### Verification
+
+- **MFMA layout and math (`af3/src/transition_mfma.cuh:74-254`):** Checked `fragSource`, `loadAndNormalize`, `chunk`,
+  and `addAndStore` against the CDNA4 ISA manual's `16x16x32` 16-bit operand layout (section 7.1.5) and an independent
+  Python fp64 simulation for both `v_mfma_f32_16x16x32_f16` (`I = 64, 512`, max abs diff `3.18e-12 / 7.28e-12`) and the
+  `LF_MFMAT == 1` two-`16x16x16` fallback (`2.50e-12 / 7.28e-12`).
+- **No mixed-opcode MFMA chains (gfx950 ISA scan):** Compiled `af3/src/af3.cu` device-only with `hipcc -x hip -O3
+  -std=c++17 --offload-arch=gfx950 -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero -S` (0 warnings in
+  changed files). Both `transitionK<Config<4,2>, __hip_bfloat16>` (240 VGPRs, 0 AGPRs, 12 SGPRs, 49,152 B LDS, 0
+  scratch) and `transitionK<Config<4,2>, float>` (162 VGPRs, 0 AGPRs, 14 SGPRs, 49,152 B LDS, 0 scratch) emit 48
+  `v_mfma_f32_16x16x32_f16` instructions and no other MFMA opcode (0 `v_fma_mix*`). Across all 255 MFMA-bearing
+  functions in `af3_gfx950.s`, 0 mix MFMA opcodes. `packWeightsK`: 0 MFMAs, 15 VGPRs, 0 LDS, 0 scratch.
+- **gfx950-only guard and other targets (`af3/src/transition_mfma.cuh:33-46, 101-111, 309-343`):** Device-only
+  compiles of `transition_mfma.cuh` for `gfx942`, `gfx90a`, and `gfx1151` emitted 0 `mfmat` symbols in device assembly.
+  CUDA 12.8 `nvcc -O1 -std=c++17 -arch=sm_80` compiled `common.cuh` + `transition_mfma.cuh` with 0 errors, 0 warnings,
+  and 0 `mfma`/`no-mfma` strings in the object.
+- **`--exact`, `cf-af2`, and HIP-only flag (`af3/src/common.cuh:107-111, 130-133`; `af3/src/fusedtransition.cuh:691-693`):**
+  `noMfmaTransition` field and `--no-mfma-transition` parser branch are strictly inside `#if defined(__HIP__)`.
+  `--exact` runs `T = float` (`af3/src/af3.cu:154,667`, `CONF_HALF = false` at `af3/src/confidence.cuh:695`), so
+  `pairtrack.cuh:1354` (`std::is_same_v<T, half>`) never calls `fusedTransition`. `cf-af2` calls
+  `fusedTransitionRaw<true>` directly (`af2/src/evoformer.cuh:844`) and never calls `fusedTransition`.
+- **LayerNorm, weight repack, LDS, odd rows:** `loadAndNormalize` uses `pairwiseSum` + two-step `__shfl_xor` (16, 32)
+  over all 64 active lanes (full 7-level balanced tree over `C = 128`, exact zero variance on constant rows), two-pass
+  f32 variance with `1e-5f` eps, f16 rounding; `silu` uses `v_rcp_f32(1 + __expf(-v))` (finite at large negative `v`
+  under FTZ, <= 1 f32 ulp before f16 cast). `packedWeights` uses `static LF_TLS` maps matching `transitionW1Tiles`,
+  registers a `FORGET_HOOKS` cleanup (`cudaFreeAsync` after `lfDeviceSynchronize()`), runs on `STREAM` before
+  `transitionK`, and is warmed in eager passes 0-1 before trunk graph capture (`af3/src/af3.cu:666-688`); `--serve`
+  unloads only input segments (`forgetEntries`), keeping model weights and `packs` coherent across served jobs. LDS is
+  48 KiB (`stages[2][12288]` halves <= 64 KiB). Padding rows (`row >= rows`) keep zero-initialized `Slice8` locals
+  (`noundef`-safe), guarded by `s_and_saveexec_b64` in both `loadAndNormalize` and `addAndStore` (verified in ISA);
+  `rows == 0` returns early.
+- **Fault-class sweep & hygiene:** Walked all `cuda-to-rocm/references/` entries (hits: `platform-limits.md` and
+  `faults-memory-streams.md`, Findings 2-4 above; clean pass on wavefront, numerics, headers/macros, build/link;
+  textures/interop, libraries, windows, linux-host-setup N/A). `jargon.py --port colabfold-cuda` clean; 0 non-ASCII
+  bytes in diff and commit message; commit `b61545f` title is 63 chars with `[ROCm]`, AI disclosure and fenced Test
+  Plan present, no `Co-Authored-By` trailer; 0 commits behind `origin/main`; fork working tree clean; no new
+  `## Lesson for` entries in this round.
+
