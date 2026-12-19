@@ -4,8 +4,11 @@
 
 - Head `384689b` (2026-12-19: the native-MFMA triangle attention on gfx950, `cb0571d`, plus its review fixes: bias
   padding zeroed, HIP-only flag; "Porter round 2026-12-19" and "Porter fix round 2026-12-19" near the end), stage
-  `review-passed`, awaiting validation at `384689b`. At `f20a43a`: gfx950 validated
-  on hardware; gfx942 and gfx90a carried forward (compiled-code comparison); gfx1201 and gfx1100 still at
+  `review-passed` (Neon findings, then Astra verdict). gfx950 validated on hardware at `384689b` ("Validation
+  2026-12-19 (linux-gfx950 ...)"): every gate passes, every default fold is within the gate tolerances of its
+  `--exact` fold, and no baseline file was rewritten. gfx942 and gfx90a stay at `f20a43a` and read
+  `revalidate`: their device code is identical, but the HIP host code changed (flag, dispatch, arch check), so
+  they need hardware runs. gfx950 alone satisfies `wave64`. gfx1201 and gfx1100 still at
   `195aefeb`, needing real runs (emulator evidence only: "Emulated gfx1100 and gfx1201 checks"); linux-gfx1151
   `blocked`: its gates passed only with system ROCm 7.2 libraries loaded by mistake, and the 10.1.0 rerun can't run
   on that host ("Correction 2026-12-18" at the top of its validation section). So the `wave32` gate has no
@@ -14,13 +17,22 @@
   byte-identical trunk outputs to upstream's.
 - Correctness against OpenFold3 for `openbind0` (ruled usable by GMNGeoffrey): `--exact` matches at the 1-ulp
   matmul-noise level; the default path's drift is upstream's bf16 pair, also on NVIDIA (sections near the end).
-- Speed: see "Perf spike 2026-12-18". Against OpenFold3 in bf16 the port is only slightly faster at long
-  sequences; a native-MFMA triangle attention (`perf-spike/tri-attn-a`, `a1c1cf7`) runs at about 9.5% of
-  `flashGrid2R`'s time on MI355X and won a three-way comparison with blind reviews.
-- Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`.
+- Speed at `384689b` on MI355X (cf-af3 openbind0, 3 recycles, 200 steps, 5 samples), wall time as % of OpenFold3
+  bf16-mixed: 34.1% at 1208 tokens, 34.9% at 4967 (with `--no-mfma-attn`: 48.1% and 96.0%). The new triangle
+  attention kernel takes 11.0% / 9.6% of `flashGrid2R`'s time at 1208 / 4967 tokens. Q is scaled on the f32 dot,
+  not pre-scaled in f16: the f16 pre-scaling put af2 `1brs-multimer` and a 1208-token openbind0 fold outside
+  agreement with `--exact` (GMNGeoffrey authorized the change).
+- Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`. Ruling 2026-12-18: the
+  reference for kernel changes is the gates as they stand plus agreement with the card's `--exact` fold within
+  the gate tolerances; no baseline file is rewritten for a kernel change.
+- Kernels in progress on side branches: pair transition `perf-spike/transition-a` (`c8c4d21`, harness
+  `perf-spike/transition-harness` `8a2a3b3`): 3.8% / 4.0% of `fusedTransitionK`'s time at 4967 / 1208 tokens,
+  passes fp64 and sweep checks, gfx942/gfx90a emulated only. Diffusion token attention (`flashGridHalf<48>`):
+  being written.
 
-Next step: validator's gfx950 run at `384689b`. The HIP host changes introduced at `cb0571d`
-rule out a device-only carry-forward for gfx942 and gfx90a. The brief the integration round followed:
+Next step: the pair transition porter round, then the upstream sync porter round, each reviewed (Neon findings,
+then Astra verdict), then one gfx950 validation at the combined head, then an end-to-end re-profile.
+The brief the triangle attention round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
   the CUDA build and `--exact` keep `flashGrid2R`. Only the f16-output `flashGrid2R` call sites on the default
