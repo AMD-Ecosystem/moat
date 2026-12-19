@@ -225,10 +225,10 @@
       "upstream_issue": null,
       "created_at": "2026-12-17T20:51:43Z",
       "decided": {
-        "choice": "defer",
-        "by": "jeffdaily",
-        "at": "2026-12-17T20:51:44Z",
-        "note": "jeff 2026-12-17: initial MFMA/WMMA implementations on all gfx targets are enough for round one; defer remaining speed items for later tuning, probably GEAK or similar, once the scope of the tuning effort and how upstreamable it is are better understood."
+        "choice": "now",
+        "by": "GMNGeoffrey",
+        "at": "2026-12-19T03:43:59Z",
+        "note": "2026-12-18: integrate the native-MFMA triangle attention from the perf spike (perf-spike/tri-attn-a, a1c1cf7) as an optional gfx950-only kernel beside flashGrid2R, on by default with a runtime switch; keep its f16 Q pre-scaling with a code comment on the accuracy/speed tradeoff. Other speed items stay open under this ruling for later rounds."
       }
     }
   ]

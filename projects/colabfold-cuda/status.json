@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-18T04:52:27Z",
+  "updated_at": "2026-12-19T03:43:59Z",
   "head_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
   "depends_on": [],
   "waivers": {
@@ -235,13 +235,13 @@
       }
     },
     "linux-gfx1151": {
-      "blocked": false,
-      "blocked_reason": null,
+      "blocked": true,
+      "blocked_reason": "Not validated on the TheRock ROCm 10.1.0 libraries: the gfx1151 gates (dceaeb5, carried to f20a43a) passed with the HIP runtime, hipBLASLt and rocBLAS accidentally loaded from a system ROCm 7.2, and a rerun on 10.1.0 hung the GPU on its first case on this host (a host problem, not attributed to the port). Same device code; see notes 'Correction 2026-12-18'.",
       "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
       "failed_sha": null,
       "started_at": "2026-12-18T03:05:21Z",
       "completed_at": "2026-12-18T04:52:25Z",
-      "updated_at": "2026-12-18T04:52:25Z",
+      "updated_at": "2026-12-19T03:43:59Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,

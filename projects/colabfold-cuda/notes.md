@@ -1,5 +1,37 @@
 # colabfold-cuda notes
 
+## Current state, 2026-12-19 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
+
+- Head `f20a43a` (adds the gfx1151 af2 per-card baseline file), stage `review-passed`. At the head: gfx950 validated
+  on hardware; gfx942 and gfx90a carried forward (compiled-code comparison); gfx1201 and gfx1100 still at
+  `195aefeb`, needing real runs (emulator evidence only: "Emulated gfx1100 and gfx1201 checks"); linux-gfx1151
+  `blocked`: its gates passed only with system ROCm 7.2 libraries loaded by mistake, and the 10.1.0 rerun can't run
+  on that host ("Correction 2026-12-18" at the top of its validation section). So the `wave32` gate has no
+  10.1.0 evidence at the head.
+- CUDA: the sm_70..sm_100 compile passed at `dceaeb5` (CUDA 12.8), and on an RTX 3090 the port's CUDA build gives
+  byte-identical trunk outputs to upstream's.
+- Correctness against OpenFold3 for `openbind0` (ruled usable by GMNGeoffrey): `--exact` matches at the 1-ulp
+  matmul-noise level; the default path's drift is upstream's bf16 pair, also on NVIDIA (sections near the end).
+- Speed: see "Perf spike 2026-12-18". Against OpenFold3 in bf16 the port is only slightly faster at long
+  sequences; a native-MFMA triangle attention (`perf-spike/tri-attn-a`, `a1c1cf7`) runs at about 9.5% of
+  `flashGrid2R`'s time on MI355X and won a three-way comparison with blind reviews.
+- Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`.
+
+Next step: one porter round integrating that kernel.
+- Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
+  MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
+  the CUDA build and `--exact` keep `flashGrid2R`. Only the f16-output `flashGrid2R` call sites on the default
+  path change; check which `OT` instantiations exist.
+- Keep its f16 pre-scaling of Q, with a short code comment that it trades a little accuracy for speed and could
+  scale the f32 dot instead.
+- Validate on a MI355X host: the full gates, `--exact`, the harness's sweep against the integrated build, and
+  end-to-end timing against OpenFold3 bf16 at 1208 and 4967 tokens. Then review (GMNGeoffrey's setup: an Opus
+  author, Astra and Neon reviews, then MOAT's reviewer), and carry gfx942, gfx90a and gfx1151 forward by
+  compiled-code comparison (gfx950-only code leaves their device code unchanged).
+- Later, in order: an upstream sync round (upstream moves fast), the next kernels by profile share (pair
+  transition, diffusion token attention, triangle multiplication), short-sequence launch overhead on RDNA (needs a
+  native Linux RDNA host for rocprofv3), ef2.
+
 ## START HERE: handoff state as of 2026-12-17 23:10 UTC
 
 Written by jeff's primary session for a colleague taking this port over. Everything below this section is
