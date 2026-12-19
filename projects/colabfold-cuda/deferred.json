@@ -242,7 +242,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-19T17:23:26Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "GMNGeoffrey",
+        "at": "2026-12-19T18:51:27Z",
+        "note": "Ruling 2026-12-19 (GMNGeoffrey, in session): leave it. Common attention-kernel behaviour; fully masked rows essentially never occur in inference; don't slow the kernels for it (apples-to-apples comparison). Related hazard: -1e9 in f16 breaks a fully masked block, see AMDResearch/geometric-nn-ops commit 83c8b52 and issue #24."
+      }
     }
   ]
 }
