@@ -13,10 +13,10 @@
       "upstream_issue": null,
       "created_at": "2026-12-17T00:16:24Z",
       "decided": {
-        "choice": "defer",
-        "by": "jeffdaily",
-        "at": "2026-12-17T00:16:25Z",
-        "note": "Scope ruling 2026-12-16: first round is cf-af2 + cf-af3 inference; this follows as a later round on the same branch."
+        "choice": "now",
+        "by": "GMNGeoffrey",
+        "at": "2026-12-19T18:51:21Z",
+        "note": "Ruling 2026-12-19 (GMNGeoffrey, in session): continue with ef2 now; round one is validated, per jeff's 2026-12-16 condition."
       }
     },
     {
