@@ -8281,7 +8281,8 @@ fields and parsers under `#if defined(__HIP__)`); `README.md` (one sentence in t
   either MFMA operand from the same registers, so each output takes the orientation that gives 8-byte stores (X W for the
   channel-major a and b and the head-major bias, W^T X^T for row-major outputs). triOutK turns the channel-major product
   into rows through LDS as f32 (129-word rows). gridOutK: each wavefront alone, all of Wout in registers.
-  gfx950 resources: triInK 188 / 196 VGPRs (bf16 / f32 pair), gridInK 198 / 206, triOutK 114 / 122, gridOutK 296 / 308;
+  gfx950 resources: triInK 188 / 196 VGPRs (bf16 / f32 pair), gridInK 198 / 206, triOutK 114 / 122, gridOutK 308 / 324 in cf-af3 (corrected in the fix round below; 296 / 308 was
+  the harness program's compile of the same kernel);
   no scratch; LDS 35, 34, 50 KiB and none.
 - Masking: a masked or padding pair's a and b are exactly zero whatever its row holds; triInK multiplied by the mask, so
   NaN in a masked pair's row reached a and b (the harness's pad test shows it; in the dumped folds cf-af3 passes no mask).
@@ -8410,29 +8411,41 @@ af2: all 12 fold cases identical across default and switches, and as in the diff
 - triangleBlocked, the wide (256-channel and wide-card) triangle forms, a multi-GPU or lean grid attention's bias pass
   and the confidence head's f32 row-direction `linear` keep their kernels.
 
-## Lesson for cuda-to-rocm: an f16 MFMA does not return an exactly rounded sum
+## Lesson for cuda-to-rocm: chained f16 MFMAs into an f32 output lose bits on gfx950
 
-For `references/faults-numerics.md`, "Half-precision GEMM accuracy" (it currently says "gfx9 MFMA keeps fp32 accuracy",
-which holds for long-k drift but not per instruction).
+For `references/faults-numerics.md`, "Half-precision GEMM accuracy", next to the long-k entries: this one is per
+instruction and shows at short k (it currently says "gfx9 MFMA keeps fp32 accuracy", which is about long-k drift).
+Corrected in the fix round of 2026-12-19 after review; the earlier wording said the ISA guide says nothing on rounding.
 
-Documented (CDNA4 ISA guide): `V_MFMA_F32_16X16X32_F16` "add[s] the 16x16 matrix in the third input using fused multiply
-add" (PDF page 301), and f16 inputs and the C / D matrices ignore MODE.denorm and do not flush denormals (section 7.4,
-PDF page 68). Nothing on the width of the internal sum or how the products and C are rounded.
+Documented (CDNA4 ISA guide):
+- `V_MFMA_F32_16X16X32_F16` "add[s] the 16x16 matrix in the third input using fused multiply add" (PDF page 301);
+- for the dense MFMA instructions (all but F8F6F4) the round mode "ignores Round Mode from MODE and forces it to RNE"
+  (section 7.1.2, PDF page 52);
+- f16 inputs and the C / D matrices ignore MODE.denorm and do not flush denormals (section 7.4, PDF page 68).
+- Not documented: the width of the internal sum, and how the products and C are aligned before that one RNE rounding.
 
-Measured on an MI355X (gfx950), with a probe comparing each output element to the exact sum rounded once:
+Measured on an MI355X (gfx950) only, with a probe comparing each output element to the exact sum of the products and C
+rounded once to nearest even:
 - From C = 0 on random f16 tiles, 54% of the elements of `v_mfma_f32_16x16x32_f16` and 67% of
-  `v_mfma_f32_16x16x16_f16` are the exactly rounded sum; 9-13% are more than one ulp off (the cancelling sums).
-- C = 1 plus sixteen products of 1/16 ulp(1) each (exact 1 + ulp) returns 1: small terms vanish against a large one.
-  1 + 2^-24 + 2^-30 returns 1: a bit far below the largest term never reaches the rounding, which then sees a tie. A
-  single addend of 0.75 ulp is rounded correctly.
-- So a running sum carried in C costs the products added to it low bits: over K = 128 (four chained MFMAs) the relative
-  RMS error was 7.6e-8, against 6.0e-8 when each MFMA starts from zero and is added to the accumulator in f32 (1.27x).
-- In a kernel it shows only where the output keeps the accumulator's precision: an f32 result or residual update. A
-  projection accumulated through C gave 1.056x the error of the kernel it replaced on an f32 pair (up to 1.46x on single
-  rows); from zero, 0.963x, for 6-12% more time. Outputs rounded to bf16 or f16 hid it entirely.
-- Practice: where an f32 output depends on a long accumulation, start each MFMA from a zero C and add in f32 (on targets
-  with only 16-deep instructions, each half too), and check a kernel's GEMM error with a reference that takes its input
-  roundings (an f16 LayerNorm) as given, so the accumulation is not hidden behind them.
+  `v_mfma_f32_16x16x16_f16` equal it; 9-13% are more than one ulp off (cancelling sums).
+- C = 1 plus sixteen products of 1/16 ulp(1) each (exact 1 + ulp) returns 1. 1 + 2^-24 + 2^-30 (just above a tie)
+  returns 1. A single addend of 0.75 ulp is rounded correctly. These are the measured facts; that low-order bits of
+  terms far below the largest are dropped before the rounding is an inference from them.
+- Chaining MFMAs through C into an f32 result, already at K = 128 (four 32-deep or eight 16-deep MFMAs), the relative
+  RMS error was 7.61e-8 through C, against 6.01e-8 with each 32-deep MFMA started from a zero C and added in f32, and
+  6.66e-8 with each 16-deep one so (`v_mfma_f32_16x16x16_f16` through C: 7.61e-8 too).
+- In kernels: a projection whose f32 result is added to an f32 residual had 1.056x the error of the kernel it replaced
+  when chained through C (up to 1.46x on single rows) and 0.963x started from zero, for 6-12% more time. Where the
+  output is rounded to f16 or bf16 the relative RMS error did not change measurably (to 1e-4 or better), but the
+  rounded outputs are not all the same: a 4,967-token f16 bias had 2,230 elements off the exactly rounded value through
+  C against 2,126 from zero.
+- gfx942 and gfx90a: emulator evidence only (rocjitsu; there two chained 16-deep MFMAs gave 1.09x the error of
+  zero-started ones on gfx942, no difference on gfx90a). Not measured on their hardware.
+
+Practice: when chaining MFMAs through C into an f32 output that is kept in f32 (a residual update, an f32 result),
+measure the error against a zero-started form added in f32 on the target, with a reference that takes the kernel's own
+input roundings (an f16 LayerNorm) as given so the accumulation is visible; on gfx950 the zero-started form was the
+more accurate.
 
 ## Review 2026-12-19 (Neon, first reviewer, triangle multiplication and grid projections, delta 92f741b..f4b9b867; findings only)
 
@@ -8583,3 +8596,76 @@ kernels. Verdict: `changes-requested`. No GPU runs in review.
   f32 ratios are 0.999988, 0.999995 and 0.999995, and changing the norm
   reduction order also moved ratios across 1. The logs support sensitivity
   to summation order, not an isolated cause for every differing element.
+
+## Porter fix round 2026-12-19 (linux-gfx950, MI355X; answers the f4b9b867 review: masked grid input, gate-bias pointer)
+
+Porter (Claude Opus), re-entered with `set-state colabfold-cuda linux-gfx950 porting` at `changes-requested`; GPU work on
+MI355X hosts through Spur (one job at a time), compile-only work on the linux-gfx1151 host; toolchain as the round above.
+
+Fork commit `b201e60365e314c046a546dbcc30afb0d1155317` on `moat-port` (parent `f4b9b867`, a new commit, nothing
+amended): `[ROCm] Grid input projection: masked attentions, gate-bias pointer`. Files: `af3/src/trimul_mfma.cuh`,
+`af3/src/pairtrack.cuh`, `af3/src/fusedtriangle.cuh` (now identical to `92f741b`'s).
+
+### What changed, finding by finding
+
+1. Masked grid inputs (Astra 1). `mfmatri::gridInRun` takes the attention's mask and returns false when there is one; the
+   call site passes `MASK_ALL_ONES ? nullptr : mask`, the same expression the flash call uses, so the native input
+   projection runs exactly when the attention has no mask, and a masked attention keeps `gridInK`.
+   - Pre-existing upstream: yes. `gridInK` (the CUDA and generic HIP path, the same source) also projects a masked
+     pair's row like any other, and the masked `flashGrid` still reads its k and v (adding -1e9 to the score), so a
+     non-finite value in a masked row would reach real queries there too. Behaviour of that path is unchanged. Recorded
+     for a ruling as deferral `colabfold-cuda-masked-grid-nonfinite` (kind `other`).
+   - Can a real fold reach it: as far as traced, no. A mask reaches `gridAttention` only where `batch.seqMask` has a
+     zero (`af3.cu` sets `MASK_ALL_ONES` otherwise), and the featuriser sets the sequence mask to one for every token it
+     makes (`cpp/featurise/featurise.h`, `setToken`). OpenDDE's structural refiner builds its pair mask from
+     `sbatch.seqMask` but its flash call is gated on the trunk's `MASK_ALL_ONES` too, so the native path and the
+     attention agree on whether there is a mask. Even with a mask, a masked row would also need a non-finite value; none
+     was observed.
+   - Test: `mask_decline.cu` (scratch, beside the grid_in harness): a 33-token problem with token 5 masked and NaN / Inf
+     in its pairs' rows; `gridInRun` with the mask returns false and writes nothing (0 of 557,568 outputs, prefilled with
+     0xffff), and the same call without the mask runs and writes every output. MASKDECLINE PASS on a MI355X. (A first
+     version prefilled 0x1111, and two finite outputs happened to equal it; the test, not the kernel.)
+2. Gate-bias pointer (Astra 2). `gridInRun` takes the gate's bias as its C floats (`gateBias` passed unchanged from
+   `gridAttention`), `GridOut::qb` holds it, and the kernel reads `go.qb + (c - 3 * C)`; no pointer outside the array is
+   formed. The harness adapter (`dev/spike/grid_in/candidate_a.cu`, scratch overlay for this round) passes the harness's
+   C-float bias directly; the grid_in sweep's gate-bias forms (a C-float allocation) pass.
+3. The lesson (Neon 1, Astra 3): rewritten in place above as "chained f16 MFMAs into an f32 output lose bits on gfx950":
+   the CDNA4 guide's RNE statement (section 7.1.2, PDF page 52) is quoted, only the internal width is called undocumented,
+   the evidence is limited to gfx950 silicon (x32 and x16 chain numbers given), gfx942 / gfx90a marked emulator-only,
+   "long accumulation" replaced by chaining MFMAs through C into an f32 output at K = 128, and the f16-output claim
+   corrected (relative RMS unchanged, misrounded counts 2,230 vs 2,126).
+4. Include (Neon 2): `#include "trimul_mfma.cuh"` moved from `fusedtriangle.cuh` to `pairtrack.cuh` (after
+   `fusedtriangle.cuh`), its only caller; cf-af2 (and rfd4p) no longer see the header.
+5. VGPRs (Neon 3): the round above now says gridOutK 308 / 324 in cf-af3 (the 296 / 308 were the harness program's own
+   compile of the kernel). Confirmed from this head's gfx950 `af3.cu` assembly: triInK 188 / 196, gridInK 198 / 206,
+   triOutK 114 / 122, gridOutK 308 / 324, no spills.
+
+### Evidence (MI355X, gfx950)
+
+Build from the committed tree (`616ff712`, the same tree as `b201e603`, whose message only gained the results); harnesses
+built against it with the spike's harness files plus the adapter overlay.
+
+- Harnesses: trimul sweep 216/216 and pad test; grid_in sweep 228/228; tri_out sweep 126/126 and pad test; grid_out
+  sweep 152/152; all real-activation sets as before (bf16 1.000000 or better; the tri_out f32-widened call 368 at
+  4,967 tokens at 1.000004x, the tie ruled noise above; others 0.99987-0.999995). Times as % of the replaced kernels on
+  that host: triIn 9.7-11.0%, gridIn 14.9-17.5%, triOut 16.2-19.9%, gridOut 18.3-27.3%.
+- `mask_decline`: PASS (above).
+- Gates and arms: af2 12 of 12 ok, af3 5 of 5 ok, no MOVED, no baseline rewritten; every default fold within the gate
+  tolerances of its `--exact` fold (0 outside); every value equal to the round above's (e.g. openbind0-6mrr default
+  1.713 / 83.71 / 0.7939, switches 1.717 / 83.74 / 0.7949, `--exact` 1.700 / 83.72 / 0.7945); af2 default and switches
+  identical.
+- Fold (openbind0, s1208, as above): the model and scores are unchanged (pLDDT / pTM / ipTM 85.04 / 0.633 / 0.400). The
+  first fold of every job is cold whichever arm runs first (msa.opm, untouched here, 5x slower in it too): default first
+  21.1-21.3 s of trunk, switches first 26.6 s. Warm: default 5.50 s (two folds; 5.86 s on another host), all four
+  switches 10.39-10.40 s (10.70 s on that host).
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects at `616ff712`'s tree against `92f741b`, `--archs="gfx942 gfx90a gfx1151"`: `codeobj_diff.py`
+  verdict=identical (cf-af2 71, cf-af3 75 exports).
+- cf-af2 gfx950 code object (`--archs=gfx950`) against `92f741b`: verdict=identical.
+- gfx950 `af3.cu` assembly: the 719 kernels other than the new ones identical to `92f741b`'s (labels normalized); the
+  metadata differs only by the new kernels.
+- CUDA 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines, none from the new header; no
+  `no-mfma-trimul` / `no-mfma-grid` string in the CUDA `cf-af3`.
+- `jargon.py --port colabfold-cuda`: clean.

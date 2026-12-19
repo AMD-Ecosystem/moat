@@ -230,6 +230,19 @@
         "at": "2026-12-19T03:43:59Z",
         "note": "2026-12-18: integrate the native-MFMA triangle attention from the perf spike (perf-spike/tri-attn-a, a1c1cf7) as an optional gfx950-only kernel beside flashGrid2R, on by default with a runtime switch; keep its f16 Q pre-scaling with a code comment on the accuracy/speed tradeoff. Other speed items stay open under this ruling for later rounds."
       }
+    },
+    {
+      "id": "colabfold-cuda-masked-grid-nonfinite",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream (CUDA and HIP alike): a masked grid attention projects masked pairs' rows like real ones and the masked flash kernel still reads their k and v (adding -1e9 to the score), so a non-finite value in a masked pair's row would reach real queries. Latent: cf-af3's featuriser gives every token a sequence mask of one, so its folds pass no mask; no fold seen to reach it. The gfx950 native grid input projection declines masked attentions.",
+      "refs": [
+        "projects/colabfold-cuda/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-19T17:23:26Z",
+      "decided": null
     }
   ]
 }
