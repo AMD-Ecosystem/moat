@@ -7212,3 +7212,41 @@ partial tiles after full ones), 1-3 rows; requires every output finite and bitwi
   the flag, so gfx942 / gfx90a / gfx1151 need hardware runs (or a different ruling); their device code is identical.
 - The af2 scratch-reuse path the reviewers traced (`fbias.` in shared scratch, `L >= 2048` or `LF_SCRATCH_PROOF=2`) was
   not exercised with a real fold; the padding test covers the kernel's contract directly.
+
+## Re-review 2026-12-19 (Neon, first reviewer, delta cb0571d..384689b; findings only)
+
+Scope: fix commit `384689bf5fae4532fb97a39052f01c662b6f7ea8` (delta `cb0571d..384689b`, 2 files: `af3/src/common.cuh`,
+`af3/src/flash_mfma.cuh`), plus a spot-check of the full round `f20a43a..384689b`; `colabfold-cpp moat-port @
+2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (gitlink of `colabfold-cuda 384689bf5fae4532fb97a39052f01c662b6f7ea8`,
+unchanged). No lock taken and no state change recorded.
+
+### Findings
+
+None (0 High, 0 Medium, 0 Low).
+
+### Verification
+
+- **Bias padding placement (`af3/src/flash_mfma.cuh:198-212`):** Verified by source inspection, compiled gfx950 ISA, and
+  bit-level simulation. Every partial tile (`n < 64` at `ti = 0`, and `n > 64, n % 64 != 0` at `ti = fullTiles`) enters
+  `step<true, Next::NONE>` -> `tileScores<C, true>`, which copies `bias[c]` into `bc` and zeroes every lane with
+  `32 * c + 8 * g + j >= keysLeft` before both selector MFMAs (`b = 0, 1`, line 212). Full tiles (`TAIL = false`) have
+  `keysLeft >= 64` (no padding keys) and compile `if constexpr (TAIL)` out. In the compiled gfx950 ISA (`hipcc -x hip -O3
+  -std=c++17 --offload-arch=gfx950 -fgpu-flush-denormals-to-zero -S`), clang lowers the zeroing to bitwise `v_and_b32` +
+  `v_cndmask_b32` (no floating-point multiply by zero) feeding both `v_mfma_f32_16x16x32_f16` selector instructions, with
+  168 VGPRs, 19,456 B LDS, and 0 scratch (`.amdhsa_private_segment_fixed_size 0`). Bit-level simulation across
+  `n = 1..129` confirms finite, bitwise-identical outputs against zero padding for `NaN`, `+Inf`, `-Inf`, and `65504`
+  padding.
+- **Test coverage of the af2 shared-scratch path:** `padtest.cu` directly tests the kernel contract that `cf-af2`'s
+  shared-scratch reuse relies on (arbitrary stale bit patterns including `NaN`/`+/-Inf` in columns `n .. stride - 1` at
+  `n % 8 != 0`, both partial first tile and partial tail tile after full tiles, failing at `cb0571d` and passing bitwise
+  identical at `384689b`). As the porter notes, an end-to-end `cf-af2` fold at `L >= 2048` / `LF_SCRATCH_PROOF=2` was not
+  separately run; because every padding lane `>= keysLeft` is bitwise-zeroed before the selector MFMA and all live bias
+  columns `0 .. L - 1` are written each call, `padtest.cu` closes the kernel-level defect.
+- **HIP-only `--no-mfma-attn` (`af3/src/common.cuh:107-111, 128-130`):** Both the `ProcessSettings::noMfmaAttn` field and
+  the parser branch are guarded by `#if defined(__HIP__)`. Checked all references across the tree: every read is inside the
+  `#if defined(__HIP__)` half of `af3/src/flash_mfma.cuh`, and no `.cpp` file includes `common.cuh` or `flash.cuh`. CUDA
+  builds are restored to `f20a43a`'s CLI refusal behavior.
+- **Full `f20a43a..384689b` spot-check:** Non-gfx950 device passes (`gfx942`, `gfx1100`, `gfx1201`) still emit 0 kernels
+  from `flash_mfma.cuh`; `jargon.py --port colabfold-cuda` clean; 0 commits behind `origin/main`; commit `384689b` title is
+  71 chars with `[ROCm]` prefix, ASCII-only, AI disclosure and fenced Test Plan present, no `Co-Authored-By` trailer.
+
