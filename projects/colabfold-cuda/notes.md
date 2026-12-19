@@ -38,20 +38,24 @@ Plan for 2026-12-19/20 (unattended weekend; GMNGeoffrey back Monday), in order:
    kernel work makes the merge harder. Gates and carry-forwards as usual.
 3. Next kernels, one at a time, each as a spike (harness with real activation dumps, fp64 reference, sweep,
    interleaved timing; Opus author, Astra and Neon reviews) and then a porter round like the triangle attention.
-   Order by profile share at 1208 and 4967 tokens (re-check after step 1): pair transition (`fusedTransitionK`),
-   diffusion token attention (`flashGridHalf<48>`), triangle multiplication (`triInK`, `triOutPK`) and the
-   triangle-attention input projection (`gridInK`). Design them for the MFMA family, not gfx950 only: tune on
+   Choose the order from step 1's re-profile (largest share of end-to-end time at 1208 and 4967 tokens first).
+   Prediction from the pre-integration profile at 4967 / 1208 tokens: pair transition (`fusedTransitionK`, 6.9% /
+   14.9% of kernel time), diffusion token attention (`flashGridHalf<48>`, 6.4% / 12.9%), triangle multiplication
+   (`triInK` 3.8% / 8.3%, `triOutPK` 1.6% / 3.6%), triangle-attention input projection (`gridInK`, 3.2% / 6.9%);
+   with triangle attention 10x faster, these become most of the remaining kernel time. Design them for the MFMA
+   family, not gfx950 only: tune on
    gfx950, but keep the tile and layout choices expressible with gfx942's and gfx90a's MFMA shapes, compile for
    those targets, and check their correctness in the rocjitsu emulator at small sizes on a CPU (never the laptop
    GPU). Enable a target at runtime only after a real-hardware run on it (none for gfx942 or gfx90a until the
    fleet is available).
-4. Short-sequence overhead on MI355X as a proxy for RDNA: launch counts, graph coverage and host time per fold at
-   68-500 tokens, with rocprofv3 on a native Linux host; propose fixes (fusion, graph capture). RDNA-specific work
-   waits for a native Linux RDNA host.
-5. ef2 (`cf-ef2`), the next model.
-Rules for the unattended run: GPU work only on MI355X hosts through the scheduler (one job per agent, small time
-limits); no laptop GPU at all; acknowledgements and fallback crons per GMNGeoffrey's delegation instructions;
-no upstream-visible writes; stop and leave a note at any person-only decision.
+4. ef2 (`cf-ef2`), the next model.
+Short-sequence launch overhead is left for a native Linux RDNA host (rocprofv3 doesn't work under WSL, and MI355X
+timings say little about RDNA's host and launch path).
+Rules for the unattended run: GPU work on MI355X hosts through the scheduler (one job per agent, small time
+limits). On the gfx1151 laptop, don't run cf-af2 or cf-af3 (they hung its GPU on the ROCm 10.1 stack); short tests
+of other things are fine under the laptop rules in GMNGeoffrey's local instructions. Acknowledgements and fallback
+crons per GMNGeoffrey's delegation instructions; no upstream-visible writes; if blocked on a person's decision,
+leave a note and notify GMNGeoffrey with the `notify-user` skill, then continue with work that doesn't depend on it.
 
 ## START HERE: handoff state as of 2026-12-17 23:10 UTC
 
