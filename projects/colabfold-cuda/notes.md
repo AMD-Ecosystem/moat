@@ -8789,10 +8789,10 @@ on the whole output.
 
 ### Evidence (MI355X, gfx950; one GPU per job)
 
-Builds: `bash build.sh af2 af3 --archs=gfx950` in a CPU-only job from the committed tree; harness against the head's
+Builds: `bash build.sh af2 af3 --archs=gfx950` in a CPU-only job from `6d2ee7ec`; harness against `6d2ee7ec`'s
 `af3/src` with `e20e804`'s harness files and a candidate calling `mfmaa::templateRun` (scratch, not pushed).
 
-Harness at the head (relative RMS against fp64; all pass; repeats bitwise identical):
+Harness at `6d2ee7ec` (relative RMS against fp64; all pass; repeats bitwise identical):
 
 | input | storage floor | flashGridHalf | kernel | kernel / flashGridHalf | kernel vs flashGridHalf |
 |---|---:|---:|---:|---:|---:|
@@ -8955,3 +8955,26 @@ taken, no verdict recorded, and no state change made.
     no uninit by-value or punning), numerics (f32 accumulation, `-INFINITY` preserved), headers/macros (`__HIP__`
     guards, CUDA stubs), build/link (no dead kernel in `cf-af2`), platform limits (LDS 10.5 KiB, `< 2^32` work-items)
     all clean; textures/interop, Windows (waived), libraries, and Linux GL/Vulkan N/A.
+
+## Review 2026-12-19 (Astra, reviewer of record, template stack attention)
+
+`moat-port` at `8050da72` vs `b201e603` adds gfx950 MFMA attention for
+unmasked, 16-wide half-precision heads in the generic grid path. Verdict:
+`review-passed`. No blocking findings. No GPU runs in review.
+
+Neon's wording finding was valid. Corrected the MI355X evidence section to
+name `6d2ee7ec`. Those runs cover the `8050da72` kernel for review, not a
+validation stamp. The only source change between them makes `templateRun`
+a function template with the same default configuration. I compared the
+saved gfx950 cf-af3 objects by ELF symbol: 498 of 731 device functions
+match byte for byte, including all four `gridK` instantiations. In the
+other 233, all 17,107 changed words are PC-relative `s_add_u32` literals
+resolving to the same named targets. The host wrapper and launch lambda
+also have identical `.text` bytes under their respective names.
+
+`e20e8040:dev/spike/tmpl_attn/bench.cu:232` allows three times the storage
+floor, so the pass marker alone does not establish parity. On all four
+saved fold dumps the measured relative RMS against fp64 is lower than
+`flashGridHalf`'s. The sweep banner says every row is checked, but for
+64 rows only eight are checked against fp64; the baseline comparison and
+repeat check cover the whole output.
