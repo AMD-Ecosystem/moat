@@ -7418,3 +7418,33 @@ warm-up, wall time of the process, one MI355X, interleaved cf-af3 (kernel on), c
   `--no-mfma-attn`; the build section is unchanged.
 - Integrity: `git status --porcelain` empty in the fork checkout; no fork commit; no baseline file written.
 - Carry-forward for gfx942 / gfx90a / gfx1151 is not decided here (this run is gfx950 only; see the review's ruling that `--host-checked` is not attested for them).
+
+## ROCm defect found during the port: gfx950 mixed-opcode MFMA accumulate chains, 2026-12-19 (linux-gfx950, MI355X; perf-spike work, read-only for the port)
+
+Found while writing the native-MFMA diffusion token attention (`perf-spike/diffattn-a`, `2463975`; not on `moat-port`).
+
+- **Symptom**: on gfx950, a `v_mfma_f32_16x16x16_f16` whose source C is the result of a preceding
+  `v_mfma_f32_16x16x32_f16` (or the reverse; the bf16 pair too) gives wrong sums for some elements when too few wait
+  states separate them, and the ROCm 10.1.0 and 10.2.0 compilers insert none for an exact source-C overlap. Single-opcode
+  chains are exact. The rocjitsu gfx950 emulator computes every variant exactly (it does not model the hazard), so a
+  kernel mixing the two passes emulated checks and fails on hardware: the first diffusion attention build gave relative
+  RMS 0.07 to 3.0 against fp64 and run-to-run different outputs on a MI355X host only.
+- **Reproducer**: `dev/spike/diff_attn/mfma_chain.cu` on the fork's `perf-spike/diffattn-harness` (`72470d4`): 64 chains
+  of small-integer products, exact f32 sums expected. Wrong elements of 16384: x32 then x16 1269 to 1394, x16 then x32 249
+  (ROCm 10.1.0 and 10.2.0); 0 for x16 chains, x32 chains, and the mixed pair with 16 wait states. A second probe (f16 and
+  bf16, both orders, forced `s_nop` counts) fails only at the smallest spacings.
+- **Versions** (TheRock wheels, each toolchain's own hipcc and runtime): wrong on 10.1.0 (AMD clang `d6f6cb69`) and
+  10.2.0 (`bdc35841`, the latest release); exact on 10.3.0rc1 (`d196b6e0`) and the 10.4.0a20261219 nightly (`a8cc9175`),
+  whose compilers pad the pair to at least 6 wait states.
+- **Upstream**: already fixed in LLVM by llvm/llvm-project#218363 ("Add wait states between different MFMAs sharing an
+  accumulator", merged 2026-09-28; "on gfx950, v_mfma_f32_16x16x32_f16 then v_mfma_f32_16x16x16_f16 on the same tuple
+  needs 5 and got none"; its tests cover gfx90a and gfx942 as well). The 10.3.0rc1 and nightly compilers contain that
+  commit; 10.1.0 and 10.2.0 do not. The CDNA4 ISA guide (section 7.6, table 38) lists 0 required waits for an exact
+  source-C overlap between XDL ops of the same pass count and gives both instructions 4 passes; it does not say that the
+  opcodes must match. NOT filed; whether to ask for a 10.2.x backport or a guide correction is GMNGeoffrey's call.
+- **Impact on this port**: none at `384689b`. No function in the cf-af3 or cf-af2 gfx950 code objects holds more than
+  one MFMA opcode (the triangle attention kernel uses only the k = 32 instruction, the mma.sync layer only the k = 16
+  one), and neither does the pair transition kernel of `perf-spike/transition-a` (`c8c4d21`). Library code objects
+  (hipBLASLt, rocBLAS) were not scanned. The diffusion attention kernel avoids the pair on gfx950 by issuing its k = 16
+  product as the k = 32 instruction with zero upper operands (same pass count, exact); a future kernel that mixes the
+  two instructions needs the same care while the port builds with ROCm 10.1 or 10.2.
