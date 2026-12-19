@@ -7051,3 +7051,66 @@ for the trunk, a cold start on that host; not repeated.)
   code (a dispatch branch that is false off gfx950, a new flag). Whether that meets `--host-checked` is for the
   carry-forward step to judge; I did not record any carry-forward.
 - gfx942: the spike's gfx942 form was dropped; enabling it needs an MI300 run.
+
+## Review 2026-12-19 (Neon, first reviewer, findings only; no verdict)
+
+Scope: delta `f20a43af4b5489ffd8d38ada3b2188e0da0d7cad..cb0571d0d5f3918502a5916ee04d4aa9a9c23eab` on fork branch `moat-port`
+(4 files: `README.md`, `af3/src/common.cuh`, `af3/src/flash.cuh`, `af3/src/flash_mfma.cuh`); `colabfold-cpp moat-port @
+2ef67e2abb2e27ee122bc53b704d0b9ba36e50f0` (gitlink of `colabfold-cuda cb0571d0d5f3918502a5916ee04d4aa9a9c23eab`,
+unchanged). No lock taken and no state change recorded; the second reviewer weighs these findings and records the verdict.
+
+### Findings
+
+1. **[High] Unmasked bias padding columns `[n .. stride - 1]` poison real keys to NaN through the bias-selector MFMA**
+   - **Location:** `af3/src/flash_mfma.cuh:166-175` (`loadBias`), interacting with `af3/src/flash_mfma.cuh:202`
+     (`tileScores`), `af3/src/flash.cuh:1324-1328` (`flashGrid2R`), `af2/src/evoformer.cuh:1925-1931`
+     (`triangleAttentionGrid`), `af2/src/af2.cu:1056-1063`, `af3/src/common.cuh:1956`, and
+     `af3/src/fusedtriangle.cuh:1283,1302,1736,1750`.
+   - **Problem:** When `n % 8 != 0`, `loadBias<C, true>` loads all 8 halves of the final slice (`load8(biasTile + key)` for
+     `key < keysLeft`) without zeroing elements `key + j >= keysLeft` (columns `n .. stride - 1`). Its comment relies on
+     `(the scores mask it)`, but `tileScores` executes `acc = mfma16x16x32(select[b], bias[c], acc)` before masking scores
+     at line 208. `select[b]` multiplies the 31 other keys of chunk `c` by `0`, so under IEEE-754 (`.amdhsa_ieee_mode 1`
+     in the compiled gfx950 ISA), any f16 NaN or +/-Inf bit pattern in `bias[h][q][n .. stride - 1]` yields `0 * NaN = NaN`
+     or `0 * Inf = NaN` and corrupts `acc[i]` for every real key in that last 32-key chunk.
+   - **Why it is reachable and breaks `flashGrid2R`'s contract:** `flashGrid2R` (`af3/src/flash.cuh:1324-1328`) overwrites
+     each out-of-range key `jg >= n` with `-INFINITY` (`0xFC00`) before the score MMA and never combines padding columns of
+     `bias` with real keys. In `cf-af2`, `triangleAttentionGrid` (`af2/src/evoformer.cuh:1925-1931`) allocates
+     `bias = scratch<half>("fbias.bias", biasN)` and skips `cudaMemsetAsync` whenever
+     `bias == zeroedBias && biasN <= zeroedBiasN`; on its one-pass path (`af2/src/evoformer.cuh:1947-1966`),
+     `gridInSets` and `gridInRaw` (`af3/src/fusedtriangle.cuh:1283,1302,1736,1750`) write only columns `0 .. L - 1`. In
+     `af2/src/af2.cu:1056-1063`, `"fbias."` is in `SHARED_FAMILIES` and is not nested with `"ftri."`, `"ftr."`, `"fopm."`,
+     `"fcol."`, or `"p16."`. Once `biasN * 2 >= SHARED_MIN` (32 MiB at `af3/src/common.cuh:1956`, i.e. `L >= 2048` for
+     `H = 4` -- above all 12 af2 gate cases, which have `L <= 816`), or under `LF_SCRATCH_PROOF=2` (`SHARED_MIN = 64 KiB`),
+     or when `releaseScratch()` / `--serve` reuses the same pointer across folds, another shared family overwrites columns
+     `L .. stride - 1` with arbitrary bytes (for example float32 words whose low 16 bits have exponent `0x1f`, which are
+     f16 NaN or +/-Inf), `cudaMemsetAsync` is skipped on subsequent calls, and `mfmaa::gridK` poisons real keys in the tail
+     chunk whenever `L % 8 != 0`.
+   - **Evidence checked:** Read `af3/src/flash_mfma.cuh:164-212`, `af3/src/flash.cuh:1318-1330`, `af2/src/evoformer.cuh:1916-1988`,
+     `af2/src/af2.cu:1055-1064`, `af3/src/common.cuh:1953-1991`, and `af3/src/fusedtriangle.cuh:1280-1305,1733-1753`. Compiled
+     `flash_mfma.cuh` with `hipcc -x hip -O3 -std=c++17 --offload-arch=gfx950 -fgpu-flush-denormals-to-zero -S` to verify
+     `v_mfma_f32_16x16x32_f16` with `.amdhsa_ieee_mode 1`. Reproduced the NaN output on `n = 68, stride = 72` with `NaN`,
+     `-Inf`, and `+Inf` in `bias[:, 68:72]` in a bit-level simulation of `loadBias`/`biasSelector`/`tileScores`/`tileAccumulate`.
+   - **Confirmed:** Yes.
+   - **Fix:** In `af3/src/flash_mfma.cuh:166-175` (`loadBias<C, GUARD>`), when `GUARD` is true and
+     `key < keysLeft && key + 8 > keysLeft`, zero the out-of-range lanes in the loaded slice
+     (`for (int j = 0; j < 8; ++j) if (key + j >= keysLeft) bias[c][j] = 0;`). Zero overhead on full tiles
+     (`GUARD == false`).
+
+### Checks run (clean)
+
+- **Per-arch guard and other targets' device code:** Verified `hipcc -S --cuda-device-only` emits zero kernels from
+  `flash_mfma.cuh` for `gfx942`, `gfx1100`, and `gfx1201`, and emits `gridK<Config<32, 4, 2, 2, 8>>` for `gfx950` (19,456 B
+  LDS, `align 16` in LLVM IR, 0 spills, 164 VGPRs). CUDA sees only the `ready() { return false; }` stub.
+- **Runtime switch, indexing, LDS aliasing, first-tile NaN, f32 Q scaling, accuracy vs `--exact`, hygiene:** Verified
+  `--no-mfma-attn` in `af3/src/common.cuh:107,126` and `README.md:82-83`; `workgroupTask`, `kLdsRow`, and `vtColumn`
+  bijections and LDS sizing/non-aliasing (`D = 32` instantiated, plus `D = 64, 96, 128`); first-tile `alpha = 1.f` at
+  `mTile = -200, -50000, -60000` (no NaN, rel RMS <= 7.8e-4); f32 Q scaling (`fmaf(dot[i], qkScale, acc[i])` at
+  `af3/src/flash_mfma.cuh:208`); all 12 af2 and 5 af3 default-vs-`--exact` rows in notes against `af2/gate.py` and
+  `af3/gate.py` tolerances (0 exceedances); `jargon.py --port colabfold-cuda` clean, 0 commits behind `origin/main`,
+  68-char `[ROCm]` commit title, ASCII-only diff and commit message, no `Co-Authored-By` trailer.
+- **`cuda-to-rocm` reference sweep:** Hit on `faults-memory-streams.md` / `faults-numerics.md` (finding 1 above); clean
+  pass on `faults-wavefront.md` (64-lane `__shfl_xor`, uniform `__any`, full-wave EXEC on every MFMA), `build-headers-macros.md`,
+  `build-cmake-link.md` (`build.sh:190` globs `af3/src/*.cuh`), `platform-limits.md` (`gridRun` chunks below 2^32 work-items,
+  `gcnArchName` prefix check), `naming.md`, `validation.md`, `upstream-sync.md`; `faults-textures-interop.md`, `libraries.md`,
+  `windows.md` (waived), and `linux-host-setup.md` do not apply to this delta.
+
