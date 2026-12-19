@@ -355,6 +355,20 @@ After each merge:
 Once a PR is open, sync rounds follow the normal fix/sync tooling. At this cadence, an early conversation with the
 maintainer about carrying HIP in-tree is worth more than usual. That contact is a person's decision.
 
+## ef2 round: known defects to fix (found in pre-work, 2026-12-19)
+
+cf-ef2 is not ported yet. A HIP build of it exists on the side branch `perf-spike/ef2-build` (`b9dbddd`, from
+`moat-port` `92f741b`); it has not run. The ef2 porter round must fix these before any FP8 path runs on AMD:
+
+- **FP8 e4m3 scale hard-coded to 448.** That is the OCP e4m3 maximum (NVIDIA, gfx950, gfx12). gfx942's FNUZ e4m3
+  saturates at 240, so on MI300 the scaled values overflow. The af3 port solved the same problem with
+  `fp8Max()`; use it here. Sites at `92f741b`:
+  - `ef2/src/trunk.cuh:409`: the transition2 weight scale;
+  - `ef2/src/fp8tri.cuh:32`: the triangle row scale search;
+  - `plm/esmc.cuh:211-258`: the ESM-C weight and activation scales.
+  `fp8Tensor()` is true on gfx942, gfx950 and gfx12, so the trunk's e4m3 triangle and transition GEMMs do run
+  there. The hand-written e4m3 MMA kernels (`fp8tri.cu`, `transf8.cuh`) are kept off AMD in the build branch.
+
 ## Open questions (need jeff)
 
 1. **AF3 weights terms.** May validation runs pass `--accept-model-terms=alphafold3` (DeepMind academic,
