@@ -41,9 +41,12 @@
   defect found during the port"); fixed in 10.3. No shipped kernel has the pattern. Reporting is GMNGeoffrey's
   call.
 
-Next step: integration rounds for diffusion attention, then triangle multiplication (with `gridOutK` if ready),
-then the upstream sync, each reviewed (Neon findings, then Astra verdict), then one gfx950 validation at the
-combined head and an end-to-end timing.
+- Update 2026-12-19 evening: upstream synced to `836606c4` (cpp `c2f035d`), head `e22fe80a`, stage `ported`
+  ("Porter round 2026-12-19: upstream sync to 836606c4" at the end). All five native-MFMA kernels integrated
+  before it (`8050da72`); the merge changed none of their code or dispatch.
+
+Next step: review of the sync round (`8050da72..e22fe80a`), then one gfx950 validation at the head and an
+end-to-end timing; then the ef2 round, once its deferral and weights are ruled.
 The brief the triangle attention round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
@@ -8978,3 +8981,122 @@ saved fold dumps the measured relative RMS against fp64 is lower than
 `flashGridHalf`'s. The sweep banner says every row is checked, but for
 64 rows only eight are checked against fp64; the baseline comparison and
 repeat check cover the whole output.
+
+## Porter round 2026-12-19: upstream sync to 836606c4
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `8050da72` (stage was
+`review-passed`, all five native-MFMA kernels integrated). GPU work on a MI355X host through Spur (one CPU-only build
+job, one CPU-only weights job, one GPU job); compile-only work on the linux-gfx1151 host. TheRock ROCm 10.1.0 wheels
+(hipcc HIP 7.16.26385), nvcc 12.8.93 for the CUDA compile.
+
+Head: `e22fe80a3522306a65a6b7aacfc2e477cf5a94f2` on `moat-port` (two commits on `8050da72`), cpp submodule
+`d257e05ccae4b85c5c91ed1832e2040fac7ba473` on the colabfold-cpp fork's `moat-port`. Both pushed fast-forward, no force.
+
+### What was merged
+
+- colabfold-cpp: upstream main at `c2f035d` (the commit upstream colabfold-cuda `836606c4` pins; the brief's `b057e73`
+  had moved on), 24 commits past `2ef67e2`, merged as `d257e05` (`Merge sokrypton/colabfold-cpp main at c2f035d`). No
+  conflict: upstream did not touch `af3/src/rigid.cuh` since `15a2135`, the only file the port changes there. New
+  in cpp: `relax/` (the relax's shared host half, moved from omm/relax), Boltz-2 affinity featurisation
+  (`featurise/boltz_affinity.h`, `smiles_standardise.h`), species pairing, `--batch`/`--serve` for every port,
+  `fetch.h` re-pinning boltz2 to af3-any-model `e576f94a` (its affinity head). No device code.
+- colabfold-cuda: upstream main `1ca029db..836606c4`, 19 commits, merged as `165d31a2`
+  (`Merge sokrypton/colabfold-cuda main at 836606c4`). Only conflict: the `cpp` pointer, resolved to `d257e05`.
+  Files changed on both sides merged cleanly: `README.md`, `af2/README.md`, `af2/src/af2.cu` (upstream: per-job
+  `--save-distogram`; ours: the HIP profiler init), `af3/README.md`, `build.sh`, `omm/relax/relax_gpu.cuh` (upstream:
+  the all-float backend; ours: the `__builtin_amdgcn_rsqf` branch, kept). The commits:
+
+- 836606c4 ef2: --samples=N - diffusion samples from one trunk, every storage of the pair, sample 0 byte-identical (#66)
+- dad4a982 cpp b057e73: --weights-dir no longer deletes a *.bin.zst it did not write (#19) (#63)
+- 5d6bca90 af2: --defaults folds every model at ColabFold's run depths (#62)
+- 6ed36fc0 Show how to export the weights and AF2 oracle for 6MRR (#61)
+- ab809ea6 Check every AF2 per-pass oracle pair and structure (#60)
+- de6ea86a Reject unknown AF2 and AF3 gate selectors (#59)
+- d8ee8abf cpp: pin colabfold-cpp main (7c689fc, #39: 508 MSA rows for a templated AF2 monomer 1/2 under --defaults)
+- 7ce5b8da af3: --affinity=<chain> - Boltz-2's binding affinity (#45)
+- 50820ecd relax: the shared half moves to cpp/relax, and the CUDA backend goes all-float (#58)
+- f0b251a9 omm: the integrators take a friction in openmm.unit - 1.0/picosecond was refused (#57)
+- 347d34ee omm: fixes for OpenMM parity, triclinic boxes and robustness (#42)
+- 4d3119f3 cpp: colabfold-cpp main (a5aae9c) - a refused fold ends cleanly, Metal's new settings, help (#53)
+- cffeb346 Export multiple ESM-C and ESM2 layers in one pass (#50)
+- 35bbbaa7 Release cached ESM-C projections when EF2 parks the tower (#52)
+- 8cc7b859 Avoid redundant work in standalone ESM-C inference (#49)
+- b9fbcb3b README: link the case studies at the top; bring the counts up to date (#55)
+- 85c93ff5 --pair-by=species|taxid: AlphaFold-Multimer's species pairing (#54)
+- dc97fd18 cf-af2 --serve takes --save-distogram per job (#51)
+- 46d6bd0b --batch, --serve and --server for every port (#46)
+
+### Ported
+
+- `e22fe80a` `[ROCm] build.sh: the relax's include paths for the hipcc compile too`: upstream gave the nvcc compile of
+  `omm/relax/relax_lib.cu` `-Iomm/relax -Icpp/relax` (pipeline.h moved to cpp/relax); the hipcc branch needed the
+  same, else `fatal error: 'pipeline.h' file not found` (checked).
+- New device code read for the fault classes, no change needed:
+  - `af3/src/affinity.cuh`: elementwise kernels (grid-stride-free, one element a thread, 256-thread blocks, bounds
+    checked), plus `pairUpdates<float>` (the f32 pair stack) with `MASK_ALL_ONES` false; it reaches none of the
+    native-MFMA kernels (those are under `half` and unmasked conditions).
+  - `af3/src/atom.cuh`: `targetFeatSumK` takes the method index (affinity's second pass uses "other").
+  - `omm/relax/relax_gpu.cuh`, `lbfgs_gpu.cuh`: the float backend; 32-lane warps throughout (`__shfl_xor_sync` with a
+    full 32-bit mask, `threadIdx.x >> 5`, `& 31`, a 32-lane rotation), which the compatibility header's 32-lane warp
+    convention covers, as for the double backend before; a cooperative launch (`lbUpdate`), double atomics for the
+    energy.
+  - `plm/esm2.cuh` (`esm2RopeTableK`, compiled into cf-af3), `plm/esmc.cuh`, `ef2/src/*`: ef2 left as merged.
+- Native-MFMA dispatch sites re-read after the merge: `flash.cuh:2074` (triangle attention), `fusedtransition.cuh:692`
+  (pair transition), `diffusion.cuh:1393` (token attention), `pairtrack.cuh:1286/1295/1905/1906` (triangle
+  multiplication in/out, grid projections in/out), `pairtrack.cuh:2043` (template attention). None of these files
+  changed upstream; their conditions are as reviewed. The new caller (affinity) goes through the f32 stack.
+
+### Evidence (MI355X, gfx950)
+
+Build at `e22fe80a`: `bash build.sh af2 af3 --archs=gfx950` (CPU-only job), 0 errors. Weights: the af3-any-model
+blobs of the "use" models only; boltz2 re-fetched at its new pin `e576f94a` (the affinity head; MIT, a "use" model) into
+a separate cache so the earlier validations' cache stays untouched. No af3 weights, every cf-af3 call with an explicit
+model.
+
+- af2 gate, every arm (`python3 af2/gate.py`): 12 of 12 folds ok, no MOVED, held to the mi355x per-card file; refusals
+  ok; served 17 folds rms 0.0000 A; batch (new upstream arm) 12 of 12 rms 0.0000 A; multi 3 of 3; exit 0. Note for
+  validators: upstream's `--only=` now refuses unknown names, and `multi` is not in its list, so the earlier
+  `--only=folds,refusals,served,multi` command fails; run it with no `--only` (the oracle arm finds no data and skips).
+- af3 gate (`--only=boltz2,intellifold2,opendde,openbind0,defaults`): 6 of 6 ok including upstream's new
+  `boltz2-5caj-atp-affinity`: RMSD 1.758 A, pLDDT 95.60, pTM 0.9625, log10 IC50 -0.1421, binder probability 0.3305
+  (A100 baseline 1.746 / 95.61 / 0.9620 / -0.1421 / 0.3305); `--defaults rows` ok. Served and batch arms over those
+  models' six cases only (a filtered driver: the gate's own arms would run the af3 model): 10 served folds and 6 batched, all rms 0.0000 A.
+- `--exact` arms: every default fold within the gate tolerances of its `--exact` fold (af2 12, af3 6; affinity case
+  `--exact` 1.780 / 95.53 / 0.9635, log10 IC50 -0.1421, p 0.3305). af2 (RMSD / pLDDT / pTM):
+
+| case | default | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|
+| 6mrr | 1.885 / 85.34 / 0.6084 (274 ms) ok | 1.883 / 85.35 / 0.6084 (144 ms) | +0.002 / -0.01 / +0.0000 | yes |
+| 5caj-seq | 21.853 / 31.97 / 0.2129 (153 ms) ok | 21.881 / 31.95 / 0.2132 (168 ms) | -0.028 / +0.02 / -0.0003 | yes |
+| 5caj-template | 0.208 / 97.46 / 0.9274 (161 ms) ok | 0.208 / 97.47 / 0.9274 (173 ms) | +0.000 / -0.01 / +0.0000 | yes |
+| 1brs-multimer | 17.266 / 38.36 / 0.1802 (425 ms) ok | 17.175 / 38.36 / 0.1812 (432 ms) | +0.091 / +0.00 / -0.0010 | yes |
+| 1brs-multimer-template | 0.287 / 94.92 / 0.8925 (417 ms) ok | 0.286 / 94.92 / 0.8924 (433 ms) | +0.001 / +0.00 / +0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 (3881 ms) ok | 0.902 / 81.34 / 0.2346 (10603 ms) | +0.000 / -0.04 / +0.0008 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 (1449 ms) ok | 1.809 / 96.01 / 0.9136 (3110 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 (1594 ms) ok | 1.794 / 96.08 / 0.9145 (3440 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 (161 ms) ok | 0.227 / 97.75 / 0.9327 (173 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.913 / 31.43 / 0.2150 (153 ms) ok | 23.136 / 31.18 / 0.2149 (169 ms) | -0.223 / +0.25 / +0.0001 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 (419 ms) ok | 0.245 / 95.75 / 0.9106 (433 ms) | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 (178 ms) ok | 0.207 / 97.47 / 0.9275 (176 ms) | +0.000 / +0.00 / +0.0000 | yes |
+
+- `dev/test_trunk.py af2 --model=model_1_ptm` and `af3 --model=boltz2`: PASS x3 each.
+- Relax (upstream's all-float backend): `cf-af2 --relax` on 6MRR: energy 1250.8 -> -2066.9 kcal/mol, rmsd 0.445 A,
+  1 pass, 0 violations. `omm-relax`, `test_relax` and `test_gpu` built by hand with hipcc (the build.sh flags plus
+  `-Iomm/relax -Icpp/relax`, `lbfgs.cpp` through g++) on the af2 gate's 6mrr, 5caj-template, 1brs-multimer-template:
+  every relax converges with no violations; `test_gpu` host double vs GPU float energy differs by -2.6e-3 / -2.2e-2 /
+  -2.2e-2 kcal/mol on 1170 / 4213 / 3103 atoms (relative ~1e-5), forces rel RMS 1.0e-5 / 5.1e-6 / 5.8e-6 (the double
+  backend's were ~1e-7; this is the float backend's level, not measured on NVIDIA here).
+- Not run: test_affinity (needs an oracle from genuine Boltz-2 2.2.1 in its own environment); the af3 served-seeds
+  row; the af2 oracle arm (no data).
+
+### Compile-only (linux-gfx1151 host)
+
+- HIP, `bash build.sh af2 af3 --archs="gfx942 gfx90a gfx1151 gfx1100 gfx1201"` at `8050da72` and at `e22fe80a`, one clone
+  at one path: both build. `codeobj_diff`: differ (a host-side exported template symbol, `std::__rotate_adaptive`, from
+  upstream's new host code). Device code, per target (all five identically): cf-af2 the relax kernels re-typed
+  double -> float (6 replaced) and 4 L-BFGS kernels changed; cf-af3 12 kernels added (11 `affinity*K`, the new
+  `targetFeatSumK`), the old `targetFeatSumK` removed, `esm2::esm2RopeTableK` changed. Every other kernel, including
+  the native-MFMA ones and the matrix-core layer, is ISA-identical. (`isa_diff.py`, a per-function comparison over
+  `codeobj_diff`'s extraction.) So no platform's evidence carries forward by code-object identity.
+- CUDA, nvcc 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines (as before).
+- `jargon.py --port colabfold-cuda`: clean.
