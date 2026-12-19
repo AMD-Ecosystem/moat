@@ -8670,3 +8670,50 @@ built against it with the spike's harness files plus the adapter overlay.
 - CUDA 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines, none from the new header; no
   `no-mfma-trimul` / `no-mfma-grid` string in the CUDA `cf-af3`.
 - `jargon.py --port colabfold-cuda`: clean.
+
+## Re-review 2026-12-19 (Neon, first reviewer, triangle multiplication fix, delta f4b9b867..b201e603; findings only)
+
+Scope: fix commit `b201e60365e314c046a546dbcc30afb0d1155317` (delta `f4b9b867..b201e603`, 3 files:
+`af3/src/fusedtriangle.cuh`, `af3/src/pairtrack.cuh`, `af3/src/trimul_mfma.cuh`), the rewritten `cuda-to-rocm` lesson
+(`projects/colabfold-cuda/notes.md:8414-8448`), the updated VGPR note (`notes.md:8284`), and deferral
+`colabfold-cuda-masked-grid-nonfinite` (`projects/colabfold-cuda/deferred.json:235-246`). No lock taken, no verdict
+recorded, and no state change made.
+
+### Findings
+
+None (0 High, 0 Medium, 0 Low).
+
+### Verification
+
+- **Masked grid input decline and fallback (`af3/src/trimul_mfma.cuh:650-660`, `af3/src/pairtrack.cuh:1905-1923`):**
+  `mfmatri::gridInRun` takes `const float* mask` and checks `mask` first on line 657, returning `false` before weight
+  packing, kernel launch, or any output write. `pairtrack.cuh:1908` passes `MASK_ALL_ONES ? nullptr : mask`, matching
+  `flashGrid<half>` (`pairtrack.cuh:1923`) and `f8` (`pairtrack.cuh:1863`, `MASK_ALL_ONES || !mask`). When `gridInRun`
+  returns `false`, the `gridIn` lambda falls directly through to `gridIn128` with the exact pre-`f4b9b867` arguments
+  (`gateBias`, `biasIn ? heads : 0`, `biasIn ? stride : 0`, `wlo`, `whi`). `af3.cu:319-320` sets `MASK_ALL_ONES` from
+  `batch.seqMask` and `cpp/featurise/af3_extras.h:240` derives `sbatch.seqMask` from `batch.seqMask`, so native dispatch
+  and flash masking agree.
+- **Gate-bias pointer and bounds (`af3/src/pairtrack.cuh:1909`, `af3/src/trimul_mfma.cuh:57,408-416,655,665`):**
+  `gateBias` is passed unchanged through `gridInRun` into `GridOut::qb` and read via `go.qb + (c - 3 * C)` with `C = 128`
+  (`constexpr int C = 128`; call site also guards `C == 128 && Wd == 128`). For `wave in 0..7`, `t in 0..3`, `g in 0..3`,
+  `c = 64 * wave + 16 * t + 4 * g`: when `c >= 3 * C` (`wave in {6, 7}`), `(c - 3 * C)` spans `{0, 4, ..., 124}`, so
+  every 4-float `load4f` stays inside `[0, 127]` on 16-byte alignment (`common.cuh:552,982`) with no out-of-array pointer
+  formed.
+- **Rewritten `cuda-to-rocm` lesson (`projects/colabfold-cuda/notes.md:8414-8448`):**
+  Verified against the CDNA4 ISA manual: `V_MFMA_F32_16X16X32_F16` description (PDF page 301), section 7.1.2 forced RNE
+  rounding for dense MFMAs except F8F6F4 (PDF page 52), and section 7.4 denormal rules for f16 and C/D (PDF page 68).
+  Only internal accumulator width and operand alignment before rounding are called undocumented. Hardware numbers match
+  `notes.md:8310-8324` and are scoped to MI355X (`gfx950`) silicon (both x32 and x16 K=128 chain RMS given), with
+  `gfx942`/`gfx90a` marked emulator-only, K=128 chaining replacing "long accumulation", and f16/bf16 misrounding counts
+  (2,230 vs 2,126) replacing "hid it entirely". `jargon.py` clean on the lesson text.
+- **Include placement, VGPR counts, CUDA build, deferral, and commit hygiene:**
+  `#include "trimul_mfma.cuh"` moved from `af3/src/fusedtriangle.cuh` (now 0-line diff vs `92f741b`) to
+  `af3/src/pairtrack.cuh:615`. Local CPU-only compiles confirm: `af2/src/af2.cu` gfx950 assembly has 0 `mfmatri` hits
+  across 418 kernels; `af3/src/af3.cu` gfx950 assembly has 11 `mfmatri` kernels, 0 opcode mixing
+  (`v_mfma_f32_16x16x32_f16` only), 0 spills, 0 private segment bytes, and VGPR counts matching `notes.md:8284,8640`
+  (`triInK` 188/196, `gridInK` 198/206, `triOutK` 114/122, `gridOutK` 308/324 with 52/68 AGPRs); CUDA 12.8
+  (`nvcc -arch=sm_80 -c af3.cu`) exits 0 with 0 errors, 0 `trimul_mfma.cuh` warnings, and no `no-mfma-trimul`/`no-mfma-grid`
+  strings in the object. Deferral `colabfold-cuda-masked-grid-nonfinite` (`deferred.json:235-246`) is well formed
+  (`kind: other`, `status: open`, `decided: null`, listed cleanly by `utils/deferred.py list` and `pending`).
+  `utils/check.py schema states jargon` all `ok`; `utils/jargon.py --port colabfold-cuda` clean; fork tree clean;
+  commit `b201e603` title is 66 chars with `[ROCm]`, ASCII-only, AI disclosure, fenced Test Plan, and no `Co-Authored-By`.
