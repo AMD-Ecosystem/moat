@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-19T07:49:06Z",
+  "updated_at": "2026-12-19T10:33:32Z",
   "head_sha": "384689bf5fae4532fb97a39052f01c662b6f7ea8",
   "depends_on": [],
   "waivers": {
@@ -98,11 +98,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+      "validated_sha": "384689bf5fae4532fb97a39052f01c662b6f7ea8",
       "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
       "started_at": "2026-12-19T04:50:40Z",
-      "completed_at": "2026-12-18T04:52:26Z",
-      "updated_at": "2026-12-19T07:49:06Z",
+      "completed_at": "2026-12-19T10:33:32Z",
+      "updated_at": "2026-12-19T10:33:32Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -118,21 +118,12 @@
       },
       "state": "completed",
       "validated_prior": [
-        "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
         "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
         "195aefeb251f36a9c396062994d6b344e68a92f4",
-        "dceaeb5f5704dd8ab314089a33e691e742634a10"
+        "dceaeb5f5704dd8ab314089a33e691e742634a10",
+        "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad"
       ],
-      "last_agent": "reviewer",
-      "carry_forward": {
-        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
-        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
-        "at": "2026-12-18T04:52:26Z",
-        "host_checked": true
-      }
+      "last_agent": "reviewer"
     },
     "linux-gfx1100": {
       "blocked": false,

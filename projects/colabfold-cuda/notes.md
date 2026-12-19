@@ -7260,3 +7260,149 @@ failures at `cb0571d`. `af3/src/common.cuh:107-109,128-130` limits both the
 setting and the parser branch to HIP. Both findings closed; no additional
 findings from Neon or this review. Verdict: `review-passed`.
 
+
+## Validation 2026-12-19 (linux-gfx950, MI355X, validator; revalidation at 384689b, the native-MFMA triangle attention; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4, rocBLAS 5.7, amdgpu 6.19)
+
+Scope: colabfold-cuda `moat-port` @ `384689bf5fae4532fb97a39052f01c662b6f7ea8` (head_sha = reviewed_sha); `git -C src status --porcelain` empty. The
+fork tree was exported from that clean checkout (`git ls-files --recurse-submodules`) to the MI355X host and built there in a CPU-only job. One MI355X
+(`rocminfo`: gfx950, 256 CUs; `gate_baseline.gpu()` = `mi355x`), every GPU run under `ulimit -c 0` in the pinned `rocm/pytorch` container used only as the
+runtime, one job at a time. Weights as ruled: the cached AF2 five, boltz2, intellifold2, opendde v1 and openbind0; every `cf-af3` call with an explicit
+non-af3 `--model=`; the job aborts if `af3am-af3` exists in the weights cache (it did not); no `--accept-model-terms`. No gate baseline file written.
+
+### Build (CPU-only job)
+
+```
+bash build.sh af2 af3 --archs=gfx950        # md5 cf-af2 ca82e6ae986d48a3ce40c6d13edee5c5, cf-af3 045f766779a611e2dadb587d7851214e; 0 errors
+bash build.sh af2 --archs=gfx950 --define=LF_SCRATCH_PROOF=<0|1|2>   # three test builds, kept as cf-af2.<mode>
+bash build.sh af2 af3 --archs=gfx950        # rebuilt; byte-identical to the first (cmp), so the gates ran on a reproducible binary
+```
+The harness (`dev/spike/tri_attn` from `perf-spike/tri-attn-harness`, `integrated.cu` calling `mfmaa::gridRun`, `bench.cu` setting `noMfmaAttn` so its baseline
+stays `flashGrid2R`) was built against the head's `af3/src` and `hip/` (copied from the clean checkout, not the porter's scratch merge) with
+`CANDIDATE=integrated.cu bash dev/spike/tri_attn/build.sh`; `padtest.cu` with `hipcc -x hip -O3 --offload-arch=gfx950 ... padtest.cu integrated.cu`.
+`strings cf-af3 | grep -c -- --no-mfma-attn` = 1 on this HIP build.
+
+### Gates at the head
+
+```
+python3 af2/gate.py --only=folds,refusals,served,multi --tmp=<dir>
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python3 af3_served.py <dir> boltz2,intellifold2,opendde,openbind0        # the model-filtered served arm
+python3 dev/test_trunk.py af2 --model=model_1_ptm ; python3 dev/test_trunk.py af3 --model=boltz2
+```
+- af2 gate: exit 0, no MOVED, held to `af2/gate-baseline.mi355x.json`: 12 of 12 folds ok, 2 of 2 refusals ok, all served folds rms 0.0000 A / max 0.000 A
+  against their cold folds, 3 of 3 multi checks.
+- af3 gate: exit 0, 5 of 5 folds ok against the A100 file, `--defaults rows` ok; served arm 9 of 9 on boltz2 / intellifold2 / openbind0 / opendde,
+  rms 0.0000 A / max 0.000 A.
+- `test_trunk.py`: af2 `model_1_ptm` PASS x3 (`--exact`, `--no-fp8`, default); af3 `boltz2` PASS x3.
+- Not run: the af2 oracle arm (no dump on the host), `--gpus=2`, the `served seeds` row, `--profile`.
+
+### Arms: default against `--no-mfma-attn` and `--exact`
+
+Driven through the gate's own run functions with the flag appended (`af2_arms.py`, `af3_arms.py`). RMSD / pLDDT / pTM; "within tol" is the gate's rule
+(RMSD max(0.05 A, 1% of the `--exact` RMSD), pLDDT 0.5, pTM 0.01) applied to default minus `--exact`:
+
+af2:
+
+| case | default | `--no-mfma-attn` | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.885 / 85.34 / 0.6084 | 1.884 / 85.34 / 0.6082 | 1.883 / 85.35 / 0.6084 | +0.002 / -0.01 / +0.0000 | yes |
+| 5caj-seq | 21.853 / 31.97 / 0.2129 | 21.832 / 31.97 / 0.2133 | 21.881 / 31.95 / 0.2132 | -0.028 / +0.02 / -0.0003 | yes |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | 0.208 / 97.46 / 0.9274 | 0.208 / 97.47 / 0.9274 | +0.000 / -0.01 / +0.0000 | yes |
+| 1brs-multimer | 17.266 / 38.36 / 0.1802 | 17.271 / 38.33 / 0.1799 | 17.175 / 38.36 / 0.1812 | +0.091 / +0.00 / -0.0010 | yes |
+| 1brs-multimer-template | 0.287 / 94.92 / 0.8925 | 0.288 / 94.93 / 0.8926 | 0.286 / 94.92 / 0.8924 | +0.001 / +0.00 / +0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 | 0.898 / 81.28 / 0.2348 | 0.902 / 81.34 / 0.2346 | +0.000 / -0.04 / +0.0008 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | 0.227 / 97.75 / 0.9327 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.913 / 31.43 / 0.2150 | 22.967 / 31.38 / 0.2152 | 23.136 / 31.18 / 0.2149 | -0.223 / +0.25 / +0.0001 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9106 | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 | 0.206 / 97.47 / 0.9275 | 0.207 / 97.47 / 0.9275 | +0.000 / +0.00 / +0.0000 | yes |
+
+af3:
+
+| case | default | `--no-mfma-attn` | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.578 / 96.47 / 0.8079 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 | -0.003 / -0.01 / -0.0034 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.713 / 83.70 / 0.7938 | 1.735 / 83.74 / 0.7951 | 1.700 / 83.72 / 0.7945 | +0.013 / -0.02 / -0.0007 | yes |
+| opendde-6mrr | 0.821 / 89.58 / 0.8737 | 0.820 / 89.58 / 0.8737 | 0.820 / 89.57 / 0.8736 | +0.001 / +0.01 / +0.0001 | yes |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 | +0.000 / +0.01 / -0.0002 | yes |
+
+Cases outside the default-vs-exact tolerance: 0. The `--no-mfma-attn` column equals the previous gfx950 validation's default column on every case (the generic
+kernel is restored by the switch). Per-card baseline cases that moved with the kernel (1brs-multimer 17.271 -> 17.266 A and 1brs-multimer-template pLDDT
+94.93 -> 94.92 in the gate) stay inside the gate's tolerance of their baselines, and the default agrees with this card's `--exact` fold on all of them.
+
+Boltz-2 stand-in for the nine af3-model inputs (`af3_arms.py <dir> <flag> boltz2 standin`, 27 folds, no refusal, no NaN), RMSD / pLDDT / pTM, ligand and
+nucleic bond rms where scored:
+
+| input | default | `--no-mfma-attn` | `--exact` |
+|---|---|---|---|
+| 6mrr | 0.578 / 96.47 / 0.8079 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 |
+| 6mrr-gol-sep3 | 1.642 / 88.61 / 0.9239, ligand 0.079 | 1.635 / 88.65 / 0.9240, 0.061 | 1.631 / 89.05 / 0.9253, 0.071 |
+| dna-duplex | - / 95.29 / 0.5754, nucleic 0.064 | - / 95.27 / 0.5750, 0.064 | - / 95.26 / 0.5744, 0.064 |
+| dna-5cm | - / 91.17 / 0.8001, ligand 0.039, nucleic 0.035 | - / 91.16 / 0.8000, same | - / 91.12 / 0.7978, same |
+| kitchen-sink | - / 64.82 / 0.9408, ligand 0.456, nucleic 0.036 | - / 68.18 / 0.9408, 0.528, 0.035 | - / 66.27 / 0.9525, 0.517, 0.036 |
+| glycan | - / 94.18 / 0.8815, ligand 0.029 | - / 94.19 / 0.8810, 0.029 | - / 94.23 / 0.8861, 0.027 |
+| 5caj-msa | 1.621 / 95.14 / 0.9556 | 1.620 / 95.13 / 0.9556 | 1.625 / 95.13 / 0.9552 |
+| 5caj-template | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 |
+| 1brs-template | 0.560 / 96.12 / 0.9692 | 0.561 / 96.09 / 0.9691 | 0.567 / 96.14 / 0.9689 |
+
+The stand-in has no baseline, and no verdict rests on it. The one large move is the kitchen sink (upstream's chaotic case): default pLDDT 64.82 is 1.45 from the
+`--exact` fold (66.27), while the generic kernel's fold (68.18, equal to the previous validation's default) is 1.91 from it; the f16 pLDDT of this input has moved
+by a few points with each kernel change and sits either side of `--exact`.
+
+### Triangle attention harness (the integrated build, gfx950)
+
+`bench`/`padtest` from the harness against `mfmaa::gridRun`:
+- `padtest`: `PADTEST PASS: 0 failed` (poisoned bias padding NaN / +-Inf / 65504, n % 8 != 0, partial first and later tiles).
+- `--sweep`: `SWEEP PASS: 0 of 308 failed`; every repeated run bitwise identical (`candidate repeat run identical: yes` in every harness run).
+- Checks against the fp64 reference, relative RMS error (all `CHECK PASS`): typical 1208 x 434 rows 2.80e-4 (flashGrid2R 1.42e-3), typical 4967 x 256 rows
+  2.88e-4, wide 1208 / 4967 pass with headroom 18x, uniform and onekey (known answer) pass, and the four fold-activation dumps (1208 and 4967 tokens, calls 368 /
+  369) 2.06e-4 to 2.13e-4.
+- Time against `flashGrid2R` in the same process: 1208 tokens 0.954 ms against 8.663 ms (11.0%); 4967 tokens 7.810 ms against 81.302 ms (9.6%).
+
+### Shared-scratch bias path with a real fold (`LF_SCRATCH_PROOF`)
+
+`LF_SCRATCH_PROOF` is a compile-time define of test builds (`common.cuh`): 0 = no shared slots, 1 = shared families with every slot scribbled (0x5A) at each
+change of family, 2 = as 1 with every family buffer over 64 KB shared (a long fold's sharing on a short one). `dev/scratch_proof.py --modes=0,1,2,ship --no-build`
+folds the af2 gate's fold cases cold and on resident servers with each build and compares ATOM records byte for byte against mode 0. Folds of L % 8 != 0
+inputs run through the same `fbias.bias` slot: 6mrr (68 residues), 1brs-multimer (195) and the 5caj cases (261); at mode 2 the bias buffers of the latter two
+(312 KB and 551 KB) are shared; 6mrr's 39 KB bias stays private. Result: modes 1, 2 and the shipped build are identical to mode 0 on all 12 cold folds and all
+the served folds (72 comparisons, 0 differences), so all outputs are finite and bit-identical to the unshared fold, a stronger result than the gate tolerances.
+The script reports "4 problem(s)": in every mode including the control, its served arm tries the gate case `5caj-msa-defaults`, whose `--defaults` flag a
+server refuses (`--defaults: not a flag a served fold takes`); a harness limit of `dev/scratch_proof.py`, not a port fault.
+
+### End-to-end timing against OpenFold3 bf16-mixed (openbind0, 1208 and 4967 tokens)
+
+Settings as the perf spike: ColabFold MSAs, no templates, seed 1, 3 recycles, 200 steps, 5 samples, `--update=euler --schedule=karras`, `--stages --mem`; OpenFold3
+`main` 398ecac6 under torch 2.14, offload off, default per-sample cutoffs, `pl_trainer_args.precision: bf16-mixed`; one process per prediction after a 240-token
+warm-up, wall time of the process, one MI355X, interleaved cf-af3 (kernel on), cf-af3 `--no-mfma-attn`, OpenFold3 within each job (cf-af3 1208 x3 and 4967 x2,
+`--no-mfma-attn` 1208 x3 and 4967 x2, OpenFold3 1208 x2 and 4967 x1; its earlier 4967 run of the perf spike took 1057.9 s, the same arm). `--exact` once per size.
+
+| tokens | cf-af3 default s | cf-af3 `--no-mfma-attn` s | cf-af3 `--exact` s | OpenFold3 bf16 s | default as % of OpenFold3 bf16 | default as % of `--no-mfma-attn` |
+|---:|---|---|---|---|---:|---:|
+| 1208 | 26.1, 23.6, 23.7 (median 23.7) | 34.0, 33.5, 33.2 (33.5) | 50.0 | 71.8, 67.3 (69.6) | 34.1 | 70.9 |
+| 4967 | 366.3, 367.5 (366.9) | 1011.9, 1006.0 (1009.0) | 2085.3 | 1051.3 | 34.9 | 36.4 |
+
+- `--no-mfma-attn` against OpenFold3 bf16: 48.1% at 1208, 96.0% at 4967. Default against `--exact`: 47.4% and 17.6%.
+- Fold stages (`fold 1:` line): trunk 14.8 to 15.9 s at 1208 (24.0 s without the kernel), 265 s at 4967 (852 s without); confidence 1.1 s / 23.6 s (80.8 s without
+  at 4967); diffusion unchanged (68.0 s at 4967 in both).
+- Device memory peak (device-wide poll): cf-af3 163 to 170 GiB at 4967 (the same with `--no-mfma-attn`), OpenFold3 174.9 GiB; 12 to 16 GiB against 19.1 GiB at 1208.
+- CA RMSD, 1208 tokens (top-ranked sample of each run; "matched" pairs sample k of two cf runs, same seed): default vs `--no-mfma-attn` top 0.44 A, matched
+  0.94 / 0.44 / 0.26 / 24.34 / 0.12 A; default vs `--exact` top 1.18 A, matched 1.91 / 1.18 / 25.92 / 24.22 / 0.50 A; `--no-mfma-attn` vs `--exact`
+  (the same comparison without the kernel) matched 2.58 / 1.02 / 25.82 / 0.44 / 0.47 A. The 24 to 26 A entries are the input's two chain placements: cf-af3's five
+  samples scatter by a median of 26.0 A pairwise, and a sample flips placement under any perturbation, with or without the kernel. Default top vs OpenFold3 bf16
+  top 25.45 A (`--no-mfma-attn` 25.52, `--exact` 25.33), the seed-dependent placement difference the perf spike already recorded (25.5 A there).
+- CA RMSD, 4967 tokens: default vs `--no-mfma-attn` top 0.27 A, matched 0.25 / 0.87 / 0.25 / 0.27 / 0.51 A; default vs `--exact` top 6.45 A, matched 2.35 / 2.23 / 2.64 /
+  3.33 / 1.29 A, against 2.33 / 2.47 / 2.62 / 3.27 / 1.29 A for `--no-mfma-attn` vs `--exact`: the kernel adds nothing to the f16 path's existing distance from
+  `--exact`. Default top vs OpenFold3 bf16 top 7.03 A (`--no-mfma-attn` 7.02, `--exact` 8.35; 7.0 in the perf spike); OpenFold3's own samples scatter by a median
+  10.15 A, cf-af3's 8.80 A. Scores (default / `--no-mfma-attn`, samples 0 to 4): pLDDT 78.48 to 78.61 / 78.50 to 78.63, pTM 0.695 to 0.701 / 0.695 to 0.701; OpenFold3 top 78.85 / 0.710.
+
+### Closing checks
+
+- CUDA no-regression compile: not repeated; recorded at this head by the porter fix round (nvcc 12.8.93, `--archs="70 75 80 89 90 100"`, exit 0, 0 error lines,
+  359 warnings as at `dceaeb5`; "Porter fix round 2026-12-19, Compile-only"), and the gate tests the code, not the arch.
+- Jargon: `python3 utils/jargon.py --port colabfold-cuda` clean. Documentation: the README's AMD GPUs paragraph carries the sentence on the gfx950 kernel and
+  `--no-mfma-attn`; the build section is unchanged.
+- Integrity: `git status --porcelain` empty in the fork checkout; no fork commit; no baseline file written.
+- Carry-forward for gfx942 / gfx90a / gfx1151 is not decided here (this run is gfx950 only; see the review's ruling that `--host-checked` is not attested for them).
