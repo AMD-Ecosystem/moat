@@ -8160,3 +8160,66 @@ The af3 `--no-mfma-token-attn` column reproduces `a2acced`'s defaults (e.g. open
 - Not run here: served, multi, refusals, the stand-in arm, `test_trunk.py`, `--profile`, end-to-end timing at 4,967
   tokens (the validator's), cf-ef2's gate (unchanged code path).
 - A masked or token-split diffusion attention keeps `flashGridHalf`.
+
+## Review 2026-12-19 (Neon, first reviewer, diffusion token attention, delta a2acced..92f741b; findings only)
+
+Scope: commit `92f741bb53a83ad9a8ad640b97c9cbea93058a7b` (delta `a2acced..92f741b`, 4 files: `README.md`,
+`af3/src/common.cuh`, `af3/src/diffusion.cuh`, `af3/src/flash_mfma.cuh`). No lock taken, no verdict recorded, and no
+state change made.
+
+### Findings
+
+None (0 High, 0 Medium, 0 Low).
+
+### Verification
+
+- **Triangle attention unchanged (`af3/src/flash_mfma.cuh`):** Compiled `a2acced` and `92f741b` device-only for `gfx950`
+  with `build.sh`'s hipcc flags (`-x hip -O3 -std=c++17 --offload-arch=gfx950 -fgpu-default-stream=per-thread
+  -fgpu-flush-denormals-to-zero -S --cuda-device-only`). Across all 2,468 assembly lines of `gridK<GridConfig>`
+  (normalized for `.LBB` labels), the only differences are the mangled symbol name (new `bool QBIAS = false` template
+  argument and trailing `const float* qBias = nullptr` argument) and one implicit-argument load offset
+  (`s_load_dword s4, s[0:1], 0x30` -> `0x38`). Non-gfx950 compiles (`gfx942`, `gfx90a`, `gfx1151`) emit 0 `gridK`
+  kernels.
+- **Dispatch conditions and padding (`af3/src/diffusion.cuh:1388-1397`, `af3/src/flash_mfma.cuh:151-183,200-256,371-419,444-459`):**
+  `diffusionTransformer<half>` dispatches `tokenRun` only when `!shardedQ && !keyMask && D == 48 && tc.stride % 8 == 0
+  && mfmaa::tokenReady()`. `!shardedQ` (`sh::DLO < 0`) implies `!tok`, `FLASH_QLO == FLASH_QHI == FLASH_BIAS_ROWS == 0`,
+  full `n` rows per head in `tc.biasHalf[b]`, and contiguous `[NS][n][4W]` / `[NS][n][W]` layouts. `tc.stride` is
+  `(n + 7) / 8 * 8` or `(n + 31) / 32 * 32` (`>= n`, multiple of 8). `DIFF_EXTRA_BIAS` (`af3/src/structural.cuh:132`) is
+  a finite learned embedding sum, not a mask. `launchRows` guards `n <= 0 || rows == 0`, `heads <= 0`, `stride % 8`,
+  32-bit K/V tile offsets (`rowStride * C::KEYS > INT_MAX`), and work-items `< 2^32`. Padded queries (`queries[b] >= n`)
+  clamp to `n - 1` for Q/bias loads and skip gate read and output store (preserving `o`'s zeroed `padRows16` tail).
+  Padded keys (`key >= n`): `TileLoad::load<true>` zeros K and V; `loadBias<C, true>` skips slices starting at or past
+  `keysLeft`; `tileScores<C, true>` zeroes `bc[j]` for `32 * c + 8 * g + j >= keysLeft` before `mfma16x16x32` and masks
+  `s[c][j] = -INFINITY` after.
+- **Harness bar change (`perf-spike/diffattn-harness` `554de0c`):** Inspected the 348-case sweep logs (with and without
+  `--no-qbias`). With `--no-qbias`, 0 of 348 cases exceed `1.0000x` baseline (`random wide` at `n >= 1000` is
+  `0.328-0.337x`). With `qBias`, 39 of 348 cases exceed `1.0x`, of which 35 are below `3 * floor` (`~6.2e-4`, including
+  all 10 above `1.05x`, peak `1.1564x` at `n = 32, rows = 1`, passing at `1.0x` too) and only 4 (`random wide`, `n =
+  1000` rows 1/2/5 and `n = 1701` rows 1, ratios `1.0011-1.0125x`) exceeded `max(1.0 * baseline, 3 * floor)`. The shift
+  reflects rounding `q + qBias` to f16 at scale `1` (`flash_mfma.cuh:349`) vs `scale * log2(e)` (`flash.cuh:492`), not
+  degraded arithmetic. Keeping `1.0x` on real-activation dumps (all `0.985-0.996x`) and `1.05x` on generated inputs is
+  reasonable.
+- **MFMA accumulation precision (`af3/src/flash_mfma.cuh:244-248,292-296`):** `tileScores` chains `dot` by 1 step (`k =
+  32` zero-start then `k = 16` into `dot`) and runs 1 selector MFMA onto `-qb.m`; `tileAccumulate` chains `qb.o[db]`
+  and `qb.l` through the MFMA C operand across all `ceil(n / 32)` chunks (54 at `n = 1701`, 156 at `n = 4967`). Unlike
+  an f32-output kernel where ~1e-5 MFMA C-operand rounding sits above the f32 floor, `tokenRun` outputs f16 (storage
+  floor `2.07e-4`). Existing evidence covers long chains: all 87 `uniform` sweep cases (`n = 1..1701`, equal weights on
+  every key) are `1.0000x` baseline (`2.064e-4..2.090e-4`), all `--no-qbias` cases are `<= 1.0000x`, and all `n = 4967`
+  cases (156 chunks: real dumps, typical random, wide random) are `0.860-0.998x` baseline.
+- **No mixed-opcode MFMA chains (llvm/llvm-project#218363):** `mfma16x16x16` on `gfx950` (`LF_MFMAA == 1`) pads `a` and
+  `b` with zeros and issues `__builtin_amdgcn_mfma_f32_16x16x32_f16`. Compiled `gfx950` assembly confirms both
+  `gridK<TokenConfig, true>` and `gridK<TokenConfig, false>` contain 200 `v_mfma_f32_16x16x32_f16` instructions and 0
+  other MFMA opcodes (`.amdhsa_ieee_mode 1`, 196 VGPRs, 78 SGPRs, 0 spills, `private_segment_fixed_size: 0`).
+- **Code hygiene (`af3/src/flash_mfma.cuh`):** No indexing across vector-type struct members (all vectors are
+  `ext_vector_type` subscripted directly); no local punned through a cast pointer (only aligned whole-vector buffer
+  loads/stores matching the accepted project idiom); `__shared__ alignas(16) Tile<C> tiles[2]` gives 16-byte aligned LDS
+  tiles (`Tile<TokenConfig>` is 14,080 B, 28,160 B for both buffers, rows of `k` and `vt` are multiples of 16 B);
+  `__launch_bounds__(C::THREADS)` sets `max_flat_workgroup_size` 256 (`GridConfig`) and 512 (`TokenConfig`).
+- **Backward compatibility, flags, and hygiene:** `--exact` runs `diffusionTransformer<float>` (`DIFF_HALF == false`)
+  and never reaches `tokenRun`; `flashGrid` is untouched (`cf-af2` and `cf-ef2` behavior unchanged; note `cf-af2` on
+  `gfx950` instantiates `gridK<TokenConfig>` via `inline tokenRun` in `flash_mfma.cuh` without calling it);
+  `--no-mfma-token-attn` and `ProcessSettings::noMfmaTokenAttn` are `#if defined(__HIP__)`-guarded in
+  `af3/src/common.cuh` with no-op stubs in `flash_mfma.cuh` for CUDA; `utils/jargon.py --port colabfold-cuda` is clean;
+  `moat-port` is 0 commits behind `origin/main`; commit `92f741b` has a 69-char `[ROCm]` title, AI disclosure, fenced
+  Test Plan, ASCII-only prose, and no `Co-Authored-By` trailer.
+
