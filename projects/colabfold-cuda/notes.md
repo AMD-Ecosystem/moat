@@ -2,7 +2,8 @@
 
 ## Current state, 2026-12-19 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
 
-- Head `f20a43a` (adds the gfx1151 af2 per-card baseline file), stage `review-passed`. At the head: gfx950 validated
+- Head `cb0571d` (2026-12-19: the native-MFMA triangle attention on gfx950, "Porter round 2026-12-19" at the end),
+  stage `ported`, awaiting review. Every platform's evidence is now from before it. At `f20a43a`: gfx950 validated
   on hardware; gfx942 and gfx90a carried forward (compiled-code comparison); gfx1201 and gfx1100 still at
   `195aefeb`, needing real runs (emulator evidence only: "Emulated gfx1100 and gfx1201 checks"); linux-gfx1151
   `blocked`: its gates passed only with system ROCm 7.2 libraries loaded by mistake, and the 10.1.0 rerun can't run
@@ -17,7 +18,9 @@
   `flashGrid2R`'s time on MI355X and won a three-way comparison with blind reviews.
 - Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`.
 
-Next step: one porter round integrating that kernel.
+Next step: review of `f20a43a..cb0571d` (the integration round below is done: kernel integrated, porter-level gate
+subset and harness on gfx950 pass; Q is no longer pre-scaled, see that section), then the validator's full gates,
+`--exact`, and end-to-end timing on a MI355X host, and the carry-forwards. The brief that round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
   the CUDA build and `--exact` keep `flashGrid2R`. Only the f16-output `flashGrid2R` call sites on the default
@@ -6909,3 +6912,142 @@ to well under half of OpenFold3 bf16's time. Before integration: a per-arch guar
 (none of the candidates compiles for gfx1100, and `build.sh` builds several archs at once), the Q-scaling precision
 point, then the gates and an `--exact` comparison on the folds. Next kernels by share: the pair transition, the
 diffusion token attention, the triangle multiplications.
+
+## Porter round 2026-12-19: native-MFMA triangle attention on gfx950
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` from a linux-gfx1151 host; GPU work on
+a MI355X host through Spur (one job at a time), compile-only work on the linux-gfx1151 host. Toolchain
+TheRock ROCm 10.1.0 wheels (hipcc HIP 7.16.26385 / AMD clang 24) on both. Deferral `colabfold-cuda-speed-tuning` ruled
+`now` by GMNGeoffrey on 2026-12-18.
+
+Fork commit `cb0571d0d5f3918502a5916ee04d4aa9a9c23eab` on `moat-port` (parent `f20a43a`): `[ROCm] Triangle attention on MI350 matrix cores in their own
+layouts`. Files: new `af3/src/flash_mfma.cuh`; `af3/src/flash.cuh` (include, and one dispatch line in
+`flashGridHalfLaunch`); `af3/src/common.cuh` (`--no-mfma-attn` in `ProcessSettings`); `README.md` (one sentence in the
+AMD GPUs paragraph).
+
+### What changed
+
+- The kernel is `perf-spike/tri-attn-a` (`a1c1cf7`, "K1" of the spike) moved into `mfmaa::` in `flash_mfma.cuh`, beside
+  `flash_tc5.cuh` (the pattern: an arch-specific attention with `ready()` and a run function, and empty stubs on the other
+  platform). Changes from the spike kernel: the gfx942 two-step MFMA path and the `#error` are gone (gfx950 only); the host
+  launcher chunks rows so a launch stays below 2^32 work-items instead of exiting (review r2/r3), and refuses
+  `stride % 8 != 0` or a too-large K/V tile offset with `lfExit`; the device `qTiles` uses the host's overflow-safe ceiling
+  (r2); the first-tile fix of K2's NaN (alpha = 1 on the first tile) is kept; and Q is no longer pre-scaled (below).
+- Dispatch: in `flashGridHalfLaunch<32>`, case 4, before `flash2R1Strided` (on HIP `flashRegStaged()` is true, so every
+  unmasked 32-wide `flashGrid<half>` call reaches that line): `if (!mask && !qBias && mfmaa::ready()) gridRun(...)`.
+  `ready()` is `gcnArchName` starting `gfx950` and not `--no-mfma-attn`. `OT` instantiations: on HIP the only `flashGrid2R`
+  forms reached on the default path are `flash2R1Strided`'s (`OT = half`, `ONE = true`); `flashGrid2RDirect` (half and
+  bf16 output, custom strides) returns false whenever `flashRegStaged()`, so it is never taken on HIP, and the strided af2
+  calls (`flashGridStrided`: MSA column attention, NB form) are not touched.
+- Per-arch guard: `#if !defined(__HIP_DEVICE_COMPILE__) || LF_MFMAA` around the launch (`LF_MFMAA` = device pass of
+  gfx950), so the kernel template is only instantiated in the host pass and gfx950's device pass. Other targets' code
+  objects do not contain it (checked below), the host registers its stub everywhere. A registration probe on the MI355X
+  (a kernel whose launch is compiled out of gfx950's device pass, never launched, in a gfx942+gfx950 fat binary) ran
+  clean: registration of a kernel absent from the running GPU's code object is harmless as long as it is not launched.
+  This was run on gfx950 only; on the other targets the stub is likewise never launched (`ready()` false).
+- `--exact` is untouched: it runs `flashGridF32`. CUDA builds: `mfmaa::ready()` is a stub returning false.
+- af2 (decision): cf-af2 shares `flash.cuh`, and its triangle attention (`flashGrid<half>`, unmasked when the pair mask
+  is all ones) takes the kernel too. Kept deliberately: it is the same operation and contract, the kernel accumulates in
+  f32 where af2's `flashGrid2R` (`LF_ACC16`) accumulates P V in f16, and the af2 gate with `--exact` arms (below) shows
+  every case within tolerance of its `--exact` fold; `--no-mfma-attn` turns it off for af2 as well.
+
+### Q pre-scaling: moved after the dot (authorized fallback)
+
+The spike kernel rounds `Q * scale * log2 e` to f16 so the product, bias and shift share one accumulator. Integrated
+that way (local commit, never pushed), on the MI355X:
+- af2 gate passed, but `1brs-multimer` (in the mi355x per-card file) moved to 17.368 A, 0.193 A from its `--exact`
+  fold (17.175); the gate allows max(0.05, 1%) = 0.172 A. Under jeff's rule a bug.
+- a 1,208-token OpenBind-0 fold (`s1208` input, 3 recycles, 50 steps, 1 sample, seed 1) landed 1.980 A CA RMSD from its
+  `--exact` fold (pLDDT 85.02 / pTM 0.6303 / ipTM 0.3929 against 84.53 / 0.5922 / 0.3348); `--no-mfma-attn` (flashGrid2R)
+  0.353 A (84.73 / 0.6022 / 0.3490).
+
+With the f32 product scaled instead (`fmaf(dot, qkScale, bias - m)`, a second MFMA for the bias and shift), as
+GMNGeoffrey authorized for a failing case: 1brs-multimer 17.266 A (0.091 A from `--exact`), the 1,208-token fold 0.471 A
+from `--exact` (84.76 / 0.6044 / 0.3522), and every gate case within tolerance. The cost is about 5% of the kernel
+(10.5% -> 10.9% of `flashGrid2R` at 1,208 tokens, 9.3% -> 10.0% at 4,967). I applied it to every path (af3 too), since
+the af3 fold moved as well and one kernel is simpler; the code comment says what the pre-scaled form cost. Which of the
+two parts of that change (Q rounding, or accumulating the shift before the product) caused the drift was not separated.
+
+### Evidence (MI355X, gfx950; one GPU per job)
+
+Builds: `bash build.sh af2 af3 --archs=gfx950` in a CPU-only job (venv from the earlier gfx950 validations, with
+`rocm-sdk-device-gfx950`); harness `CANDIDATE=<integrated.cu> bash dev/spike/tri_attn/build.sh` from a scratch merge of
+the head with `perf-spike/tri-attn-harness` (`c4482d9`), with `integrated.cu` calling `mfmaa::gridRun` and `bench.cu` setting
+`noMfmaAttn` so its baseline stays `flashGrid2R` (scratch only, not pushed).
+
+Harness, kernel as committed (f32 scaling) vs fp64 (relative RMS error) and vs `flashGrid2R`:
+
+| input | kernel | flashGrid2R | time vs flashGrid2R |
+|---|---|---|---|
+| random typical, 1208 x 434 rows | 2.80e-4 | 1.42e-3 | 10.9% (0.946 / 8.639 ms) |
+| random typical, 4967 x 256 rows | 2.88e-4 | 1.61e-3 | 10.0% (8.112 / 81.100 ms) |
+| wide, 1208 / 4967 | 2.13e-4 / 2.16e-4 | 2.62e-3 / 2.95e-3 | - |
+| uniform / onekey (known answer) | 2.06e-4 / 2.08e-4 | same | - |
+| 7MNL dumps 1208, calls 368 / 369 | 2.10e-4 / 2.13e-4 | 5.55e-4 / 4.99e-4 | - |
+| dumps 4967, calls 368 / 369 | 2.06e-4 / 2.12e-4 | 4.41e-4 / 4.53e-4 | - |
+
+All pass the harness bar; `--sweep` 0 of 308 failed; every repeated run bitwise identical. The pre-scaled form for
+comparison: 3.4e-4 (1208), 3.0e-4 to 3.4e-4 on the dumps, 10.5% / 9.3% of the time.
+
+Gates and arms (`af2/gate.py --only=folds`, `af3/gate.py --only=boltz2,intellifold2,opendde,openbind0`, then each fold
+case with `--no-mfma-attn` and `--exact` through the gate's own run functions): af2 12 of 12 ok, no MOVED; af3 5 of 5 ok.
+Default against `--exact`, within the gate tolerances on every case. RMSD / pLDDT / pTM:
+
+af2:
+
+| case | default | `--no-mfma-attn` | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.885 / 85.34 / 0.6084 (275 ms) ok | 1.884 / 85.34 / 0.6082 (289 ms) | 1.883 / 85.35 / 0.6084 (126 ms) | +0.002 / -0.01 / +0.0000 | yes |
+| 5caj-seq | 21.853 / 31.97 / 0.2129 (156 ms) ok | 21.832 / 31.97 / 0.2133 (188 ms) | 21.881 / 31.95 / 0.2132 (168 ms) | -0.028 / +0.02 / -0.0003 | yes |
+| 5caj-template | 0.208 / 97.46 / 0.9274 (160 ms) ok | 0.208 / 97.46 / 0.9274 (193 ms) | 0.208 / 97.47 / 0.9274 (172 ms) | +0.000 / -0.01 / +0.0000 | yes |
+| 1brs-multimer | 17.266 / 38.36 / 0.1802 (429 ms) ok | 17.271 / 38.33 / 0.1799 (501 ms) | 17.175 / 38.36 / 0.1812 (432 ms) | +0.091 / +0.00 / -0.0010 | yes |
+| 1brs-multimer-template | 0.287 / 94.92 / 0.8925 (420 ms) ok | 0.288 / 94.93 / 0.8926 (497 ms) | 0.286 / 94.92 / 0.8924 (433 ms) | +0.001 / +0.00 / +0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 (3859 ms) ok | 0.898 / 81.28 / 0.2348 (6588 ms) | 0.902 / 81.34 / 0.2346 (10617 ms) | +0.000 / -0.04 / +0.0008 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 (1466 ms) ok | 1.809 / 96.01 / 0.9135 (1598 ms) | 1.809 / 96.01 / 0.9136 (3116 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 (1609 ms) ok | 1.794 / 96.08 / 0.9145 (1746 ms) | 1.794 / 96.08 / 0.9145 (3439 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 (160 ms) ok | 0.226 / 97.75 / 0.9327 (196 ms) | 0.227 / 97.75 / 0.9327 (172 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.913 / 31.43 / 0.2150 (154 ms) ok | 22.967 / 31.38 / 0.2152 (193 ms) | 23.136 / 31.18 / 0.2149 (168 ms) | -0.223 / +0.25 / +0.0001 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 (418 ms) ok | 0.245 / 95.75 / 0.9105 (496 ms) | 0.245 / 95.75 / 0.9106 (433 ms) | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 (183 ms) ok | 0.206 / 97.47 / 0.9275 (208 ms) | 0.207 / 97.47 / 0.9275 (177 ms) | +0.000 / +0.00 / +0.0000 | yes |
+
+af3:
+
+| case | default | `--no-mfma-attn` | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.578 / 96.47 / 0.8079 (3410 ms) ok | 0.577 / 96.49 / 0.8072 (3398 ms) | 0.581 / 96.48 / 0.8113 (784 ms) | -0.003 / -0.01 / -0.0034 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 (1548 ms) ok | 1.612 / 85.19 / 0.7007 (1507 ms) | 1.615 / 85.19 / 0.7007 (1115 ms) | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.713 / 83.70 / 0.7938 (3574 ms) ok | 1.735 / 83.74 / 0.7951 (3654 ms) | 1.700 / 83.72 / 0.7945 (754 ms) | +0.013 / -0.02 / -0.0007 | yes |
+| opendde-6mrr | 0.821 / 89.58 / 0.8737 (2222 ms) ok | 0.820 / 89.58 / 0.8737 (2276 ms) | 0.820 / 89.57 / 0.8736 (900 ms) | +0.001 / +0.01 / +0.0001 | yes |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 (4546 ms) ok | 0.267 / 97.75 / 0.9757 (4814 ms) | 0.267 / 97.75 / 0.9759 (1808 ms) | +0.000 / +0.01 / -0.0002 | yes |
+
+cases outside the default-vs-exact tolerance: 0
+
+The `--no-mfma-attn` and `--exact` columns are from the job at the pre-scaled local commit: neither arm reaches the
+kernel, and the two builds differ only inside it. Not run here: served, multi, refusals, defaults, the stand-in arm,
+`test_trunk.py`, `--profile`, end-to-end timing against OpenFold3 (the validator's).
+
+Fold timing, 1,208-token OpenBind-0 (`--stages`, 3 recycles): trunk 14.9 / 15.1 s with the kernel, 23.6 / 23.8 s with
+`--no-mfma-attn`; the grid stages 1.84 s per direction against 6.33 s. (The very first fold of the first job took 30.4 s
+for the trunk, a cold start on that host; not repeated.)
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects: `bash build.sh af2 af3 --archs="gfx942 gfx90a gfx1151"` at `f20a43a` and at the head's tree, in one clone
+  at one path, each build in a private /tmp (bwrap); `utils/codeobj_diff.py`: verdict=identical, cf-af2 (71 exports) and
+  cf-af3 (75 exports), exported symbols and device ISA. The bundles carry gfx942, gfx90a and gfx1151, and no
+  `mfmaa` kernel in any of them.
+- gfx950 device code of the head equals the build that ran the gates and the harness (`codeobj_diff`, gfx950-only
+  builds of both: identical), so that GPU evidence describes the head's device code; the head only rewrote comments and
+  folded the Q load into one line.
+- `bash build.sh af2 af3 --archs="gfx1100 gfx1201"`: built, 0 errors.
+- CUDA: nvcc 12.8.93, `bash build.sh af2 af3 --archs="70 75 80 89 90 100" --cuda-home=<toolkit>` (cublas and CUPTI headers
+  from the 12.8 wheels, as at `dceaeb5`): exit 0, 0 error lines, 359 warning lines (the same count as at `dceaeb5`).
+
+### Open
+
+- r3's constructed cancellation input (a scalar prediction of 0.038 relRMS for the pre-scaled form) was not added to the
+  harness; with Q unscaled the case it describes no longer applies as stated. Not run.
+- Carry-forward for linux-gfx942 / gfx90a / linux-gfx1151: their device code is identical, but the delta changes host
+  code (a dispatch branch that is false off gfx950, a new flag). Whether that meets `--host-checked` is for the
+  carry-forward step to judge; I did not record any carry-forward.
+- gfx942: the spike's gfx942 form was dropped; enabling it needs an MI300 run.
