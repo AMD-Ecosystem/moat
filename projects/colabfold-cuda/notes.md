@@ -28,9 +28,30 @@ Next step: one porter round integrating that kernel.
   end-to-end timing against OpenFold3 bf16 at 1208 and 4967 tokens. Then review (GMNGeoffrey's setup: an Opus
   author, Astra and Neon reviews, then MOAT's reviewer), and carry gfx942, gfx90a and gfx1151 forward by
   compiled-code comparison (gfx950-only code leaves their device code unchanged).
-- Later, in order: an upstream sync round (upstream moves fast), the next kernels by profile share (pair
-  transition, diffusion token attention, triangle multiplication), short-sequence launch overhead on RDNA (needs a
-  native Linux RDNA host for rocprofv3), ef2.
+- After it is integrated and validated, re-profile end to end on MI355X (cf-af3 openbind0 against OpenFold3 bf16
+  at 1208-6386 tokens, and cf-af2, which shares `flash.cuh`), to get the new kernel shares.
+
+Plan for 2026-12-19/20 (unattended weekend; GMNGeoffrey back Monday), in order:
+1. The integration round above, its reviews, validation and carry-forwards.
+2. An upstream sync round (`moatlib.py sync-branch` is for maintained forks; here, merge current upstream into
+   `moat-port` as a normal porter round, never rebase), since upstream moves about 200 commits a week and more
+   kernel work makes the merge harder. Gates and carry-forwards as usual.
+3. Next kernels, one at a time, each as a spike (harness with real activation dumps, fp64 reference, sweep,
+   interleaved timing; Opus author, Astra and Neon reviews) and then a porter round like the triangle attention.
+   Order by profile share at 1208 and 4967 tokens (re-check after step 1): pair transition (`fusedTransitionK`),
+   diffusion token attention (`flashGridHalf<48>`), triangle multiplication (`triInK`, `triOutPK`) and the
+   triangle-attention input projection (`gridInK`). Design them for the MFMA family, not gfx950 only: tune on
+   gfx950, but keep the tile and layout choices expressible with gfx942's and gfx90a's MFMA shapes, compile for
+   those targets, and check their correctness in the rocjitsu emulator at small sizes on a CPU (never the laptop
+   GPU). Enable a target at runtime only after a real-hardware run on it (none for gfx942 or gfx90a until the
+   fleet is available).
+4. Short-sequence overhead on MI355X as a proxy for RDNA: launch counts, graph coverage and host time per fold at
+   68-500 tokens, with rocprofv3 on a native Linux host; propose fixes (fusion, graph capture). RDNA-specific work
+   waits for a native Linux RDNA host.
+5. ef2 (`cf-ef2`), the next model.
+Rules for the unattended run: GPU work only on MI355X hosts through the scheduler (one job per agent, small time
+limits); no laptop GPU at all; acknowledgements and fallback crons per GMNGeoffrey's delegation instructions;
+no upstream-visible writes; stop and leave a note at any person-only decision.
 
 ## START HERE: handoff state as of 2026-12-17 23:10 UTC
 
