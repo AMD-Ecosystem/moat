@@ -8874,3 +8874,84 @@ The af2 default and `--no-mfma-tmpl-attn` columns are identical (cf-af2 never ta
   that is false off gfx950, a new HIP-only flag); no carry-forward recorded.
 - Not run here: served, multi, refusals, the stand-in arm, `test_trunk.py`, `--profile`, a template-on fold with a
   template mask (it would keep `flashGridHalf`), end-to-end timing at 4,967 tokens (the validator's).
+
+## Review 2026-12-19 (Neon, first reviewer, template stack attention, delta b201e603..8050da72; findings only)
+
+Scope: commit `8050da72cdfa471786acbc3ead286534c8b77ff8` (delta `b201e603..8050da72`, 4 files: `README.md`,
+`af3/src/common.cuh`, `af3/src/flash_mfma.cuh`, `af3/src/pairtrack.cuh`), plus the porter notes
+(`projects/colabfold-cuda/notes.md:8738-8876`) and harness branch `perf-spike/tmplattn-harness` (`e20e8040`). No lock
+taken, no verdict recorded, and no state change made.
+
+### Findings
+
+1. **[Low] Evidence section wording still claims the GPU builds and harness ran "at the head" (`projects/colabfold-cuda/notes.md:8792,8795`), contradicting `notes.md:8776`.**
+   Line 8776 discloses that the MI355X GPU runs were taken at the unpushed draft commit `6d2ee7ec` before `templateRun`
+   became a function template, while line 8792 still says "from the committed tree; harness against the head's `af3/src`"
+   and line 8795 says "Harness at the head". Update lines 8792 and 8795 to name `6d2ee7ec` explicitly (with the
+   equivalence proof to `8050da72` already stated at line 8776) so the record does not read as if GPU runs executed on
+   `8050da72`. No code change is needed; the equivalence check below confirms the `6d2ee7ec` GPU evidence covers
+   `8050da72`.
+
+### Verification
+
+- **Evidence caveat (`6d2ee7ec` vs `8050da72`):** `git diff 6d2ee7ec..8050da72` changes only
+  `af3/src/flash_mfma.cuh:505-507` (`inline void templateRun(...) { using C = TemplateConfig;` to `template <class C =
+  TemplateConfig> void templateRun(...)`). Compiled `af3/src/af3.cu` for `gfx950` at one source path with `build.sh`'s
+  hipcc flags (TheRock ROCm 10.1.0 / HIP 7.16.26385 / AMD clang 24) at both commits:
+  - Device `gfx950` code object: identical 731 functions (725 kernels + 6 device helpers); 498 functions have identical
+    disassembly, 233 differ only in `s_add_u32` PC-relative immediates, and all 17,107 differing `s_add_u32` operands
+    resolve `(pc + imm)` to the exact same symbol (`mismatched=0`, `other_diffs=0`). `gridK<TemplateConfig, false>` is
+    an exact instruction match. All 725 `.note` kernel metadata entries have 0 diffs.
+  - Host `.text` (`x86_64`): 2,371 functions in both; all 2,369 common functions have 0 diffs; the 2 renamed functions
+    (`templateRun`, 113 instructions, and its launch lambda, 87 instructions) are instruction-identical.
+  - Conclusion: the `6d2ee7ec` MI355X GPU runs cover `8050da72` for `cf-af3` (and `cf-af2`'s `gfx950` code object at
+    `8050da72` matches `b201e603`, below).
+- **Dispatch conditions, masks, and padding (`af3/src/pairtrack.cuh:1965-2050`, `af3/src/flash_mfma.cuh:155-260,360-424,458-515`):**
+  `gridAttention<T>` dispatches `mfmaa::templateRun` only inside `if constexpr (std::is_same_v<T, half>)` on the generic
+  path (never on `--exact` where `T = float`, never on the fused 128-channel path), gated by `D == 16 && !keyMask &&
+  stride % 8 == 0 && mfmaa::templateReady()`. `keyMask = MASK_ALL_ONES ? nullptr : mask` matches `flashGrid<T>`'s
+  existing unmasked predicate; any non-null mask keeps `flashGridHalf`. `bias` is `[head][query][stride]` scaled by
+  `LOG2E` with `stride = (n + 7) / 8 * 8 >= n` and zeroed padding columns (`biasLayoutHeadMajorK`/`biasLayoutK`);
+  `qkvgOut` has `gateBias` already applied; `r0` and `tr` are unused by unmasked `flashGridHalf`; `RESIDUAL_UNTRANSPOSED`,
+  `outBias`, `PAIR16`, and `mg::splitting` are preserved. For `TemplateConfig = Config<16, 4, 2, 2, 8>`, `SLICES = 128 <
+  THREADS = 256` (`PER_THREAD = 1`, `mine(0) = threadIdx.x < 128` checked in both `load` and `store`), covering every
+  `(key, d_slice)` in `[0..63] x {0, 8}` once with no uninitialized reads. Padded queries clamp to `n - 1` and skip
+  gate read and output store; padded keys (`key >= keysLeft`) zero K/V in `TileLoad::load<true>`, skip out-of-range
+  slices in `loadBias<C, true>`, zero `bc[j]` for `32 * c + 8 * g + j >= keysLeft` before `mfma16x16x32` in
+  `tileScores<C, true>`, and set `s[c][j] = -INFINITY` after. `launchRows` guards `n <= 0 || rows == 0`, `heads <= 0`,
+  `stride % 8`, `rowStride * C::KEYS <= INT_MAX`, and work-items `< 2^32`.
+- **ISA invariance, other targets, `cf-af2`, CUDA, flags, and jargon:**
+  - `af3/src/af3.cu` (`gfx950`, `b201e603` vs `8050da72`): 730 -> 731 device functions (only addition is
+    `gridK<Config<16,4,2,2,8>, false>`), `exact=729`, `pcrel_only=1`, `real_diff=0`. `gridK<GridConfig, false>`,
+    `gridK<TokenConfig, false>`, and `gridK<TokenConfig, true>` have 0 differing instructions in both full `af3.cu`
+    objects and standalone device-only assembly (2,412 / 2,897 / 2,962 lines).
+  - `af3/src/af3.cu` (`gfx942`, `gfx90a`, `gfx1151`, `b201e603` vs `8050da72`): 713 vs 713 functions each, `exact=713`,
+    `real_diff=0` (0 `gridK` kernels).
+  - `af2/src/af2.cu` (`gfx950`, `gfx942`, `gfx90a`, `gfx1151`, `b201e603` vs `8050da72`): 424 vs 424 (`gfx950`) and 418
+    vs 418 (`gfx942`/`gfx90a`/`gfx1151`), `exact=424/418`, `real_diff=0` (`cf-af2` does not instantiate
+    `gridK<TemplateConfig>`).
+  - CUDA 12.8 (`nvcc -O1 -std=c++17` for `sm_70`, `sm_75`, `sm_80`, `sm_89`, `sm_90a`, `sm_100` + `compute_100` PTX):
+    exit 0, 0 errors, no `no-mfma-tmpl-attn` string in `af3.o`. `--no-mfma-tmpl-attn` and
+    `ProcessSettings::noMfmaTmplAttn` are `#if defined(__HIP__)`-guarded (`af3/src/common.cuh:117,146`) with no-op CUDA
+    stubs (`af3/src/flash_mfma.cuh:523-524`).
+  - `python3 utils/jargon.py --port colabfold-cuda`: clean; `moat-port` is 0 commits behind `origin/main`; diff and
+    commit `8050da72` are ASCII-only (52-char `[ROCm]` title, AI disclosure, fenced Test Plan, no `Co-Authored-By`).
+- **Accumulation precision, mixed-opcode MFMA check (llvm/llvm-project#218363), code hygiene, and harness bar:**
+  - Scores (`dot`, `acc`, `s`), softmax state (`mTile`, `shift`, `alpha`, `qb.m`, `qb.l`), and `qb.o[0]` are f32; `P`
+    and `out` are f16. For `D = 16`, `dot` is one zero-started `mfma16x16x16` (no Q.K chain), and `qb.o[0]`/`qb.l`
+    chaining into an f16 output matches the lesson at `notes.md:8418-8452` (fold dumps 2.07e-4..2.13e-4 relRMS vs fp64,
+    0.77-0.86x `flashGridHalf`, <= 1.03x the f16 storage floor).
+  - `gridK<TemplateConfig, false>` emits 120 `v_mfma_f32_16x16x32_f16` instructions and 0 other MFMA opcodes (0 of 731
+    `af3` `gfx950` functions mix MFMA opcodes); metadata: 156 VGPRs, 78 SGPRs, 0 spills, `private_segment_fixed_size: 0`,
+    `group_segment_fixed_size: 10752`, `max_flat_workgroup_size: 256`, `ieee_mode: 1`.
+  - No indexing across vector-type struct members or local pointer punning (only aligned whole-vector loads/stores to
+    global/LDS `_Float16` buffers; `Tile<TemplateConfig>` is 5,376 B with 16-byte aligned rows; dead `QueryBlock::q[1]`
+    is never read or passed by value).
+  - Harness (`perf-spike/tmplattn-harness` `e20e8040`, committed 2026-12-19 07:30:50 PST before spike `879311c0` at
+    07:50:04 PST) matches the diffusion harness's final bar (`TOL_REL_RMS = 4e-3`, `TOL_MAX_REL = 2e-2`,
+    `TOL_VS_BASELINE_ERR = 1.0` real / `1.05` generated, `TOL_FLOOR_MULT = 3`, `TOL_VS_BASELINE_REL_RMS = 8e-3`,
+    `TOL_ORACLE_KNOWN = 1e-12`, bitwise repeat, 464-case sweep, 16-size x 4-poison padtest).
+  - `cuda-to-rocm` reference walk: wavefront (`WAVE = 64`/shuffles `gfx950`-only), memory/streams (bounds, alignment,
+    no uninit by-value or punning), numerics (f32 accumulation, `-INFINITY` preserved), headers/macros (`__HIP__`
+    guards, CUDA stubs), build/link (no dead kernel in `cf-af2`), platform limits (LDS 10.5 KiB, `< 2^32` work-items)
+    all clean; textures/interop, Windows (waived), libraries, and Linux GL/Vulkan N/A.
