@@ -7766,3 +7766,67 @@ arms land more than 2 A from `--exact` in about a quarter of the seeds (9 and 11
 are a property of the fold's sensitivity, not of the kernel; the 4-vs-1 count of the exploratory 14 folds above is not
 reproduced. Not tested: other inputs or sizes, more samples per seed, and whether `--exact` itself sits near one of
 two outcomes.
+
+## Review 2026-12-19 (Astra, reviewer of record, linux-gfx950, pair transition)
+
+`moat-port` vs `384689b`: `b61545f` dispatches the pair transition to a
+native MFMA kernel on gfx950. Verdict: `changes-requested` for one source
+correctness issue, not the seed study.
+
+### Blocking finding
+
+Neon 4 confirmed, also on the read path. In `af3/src/transition_mfma.cuh:121,129,138`,
+`(&bits.x)[i >> 1]`, `(&o.x)[i]` and the corresponding `lo`/`hi` accesses
+index across distinct members. HIP 7.16's `amd_hip_vector_types.h:253-257`
+declares `T x, y, z, w;`, not an array. Contiguous layout does not make
+indexing past `x` defined C++. Line 129 also reads a `__hip_bfloat162` as a
+`uint32_t` lvalue (`amd_hip_bf16.h:335-346`); that type is not a member of
+the pair. The gfx950 assembly has the expected stores with AMD clang 24;
+this is undefined behavior in the source, not an observed miscompile or an
+explanation of the fold movement. Use actual arrays in `Slice8` and
+constant-size `__builtin_memcpy` for representation copies, including the
+packed bf16 words, or use explicit component accesses. Keep the vectorized
+loads/stores and recheck both storage forms against the same harness inputs.
+
+### Numerical evidence and remaining Neon findings
+
+- Neon 1 confirmed as a limitation of `8a2a3b3`, not a failed arithmetic
+  comparison. `dev/spike/transition/bench.cu:255-259,291-297` overrides
+  the nominal bounds; `frexp(0)` also gives the wrong spacing at zero.
+  At s1208 call 184 the effective bf16 bounds were 0.08503 vs fp64 and
+  0.17 vs the generic kernel. Rounding need not cancel when the two values
+  straddle a midpoint. The four dump logs actually give all-row bf16
+  relative RMS differences of 1.670e-4 to 1.847e-4, below even the fixed
+  0.02 comparator, and 4.974e-6 to 6.611e-6 for the same inputs widened
+  to f32. The fp64 check samples 2,047 of 262,144 rows per dump. The
+  zero-W2 check at line 283 compares sampled values, not their bits.
+  Keep the all-row comparator independent of the storage floor and handle
+  zero/subnormal spacing before reusing the spike harness as a gate.
+- Neon 2 confirmed but unreachable for the resident pair on this target.
+  `af3/src/transition_mfma.cuh:332-333` bounds blocks, not work-items;
+  the first invalid grid already requires more bf16 pair storage per rank
+  than an MI355X holds. Sharded callers pass local rows, not the full pair
+  (`af3/src/sharded.cuh:819`).
+- Neon 3 rejected as a current alignment defect. The optimized gfx950 IR
+  explicitly declares both static `stages` objects `align 16`, not just
+  coincidentally at offset zero (`af3/src/transition_mfma.cuh:273`).
+  Compile-only check on ROCm 10.1.0, from the fork root:
+
+  ```bash
+  hipcc -x hip -O3 -std=c++17 --offload-arch=gfx950 --cuda-device-only -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero -Ihip/shim -include hip/cuda_to_hip.h -S -emit-llvm af3/src/af3.cu -o af3-gfx950.ll
+  ```
+
+- Neon 5 confirmed as an evidence limitation. Peak absolute error and peak
+  input magnitude need not occur at the same element. Neither that log nor
+  the harness's combined absolute/ULP test establishes a one-ULP bound
+  everywhere.
+
+Recomputed the registered analysis on all 300 outputs. No significant
+increase in divergence from `--exact` was detected: above 1 A, default vs
+`--no-mfma-transition` was 3/60 vs 2/60 at s0444 (exact McNemar p=1) and
+12/40 vs 14/40 at s1208 (p=0.727). Paired median differences were +0.004 A
+and -0.005 A respectively, Holm-adjusted Wilcoxon p=0.853 for each. This
+does not establish equivalence or identify the cause of the seed-1 move.
+The between-fold distances are not gate RMSDs against a crystal. The
+recorded MI355X default and `--exact` metrics agree within gate tolerances
+on 12/12 AF2 and 5/5 AF3 cases; no baseline file changed.
