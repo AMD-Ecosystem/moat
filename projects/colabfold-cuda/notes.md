@@ -6810,3 +6810,44 @@ What this shows: the gfx11 and gfx12 WMMA layers and the gfx1201 FP8 path run an
 models of those targets. What it does not show: a real gfx1100 / gfx1201 pass, timing, races that only silicon exposes, or
 driver behaviour; one protein, one seed; the emulated runs linked ROCm 7.2.0 libraries, not the TheRock 10.1.0 wheels.
 The platforms stay at `195aefeb` until a real run.
+
+## Perf spike 2026-12-18: long-sequence speed on MI355X (exploratory; not on moat-port)
+
+GMNGeoffrey asked whether a native port can be clearly faster than running OpenFold3's own code, since otherwise it
+doesn't carry its weight. Evidence gathered on a MI355X host (gfx950), TheRock ROCm 10.1.0, cf-af3 at `f20a43a`,
+`--model=openbind0`, against OpenFold3 `main` (`398ecac6`, torch 2.14.0+rocm10.1.0, in-tree Triton kernels, CPU
+offload off), ColabFold MSAs, templates off, 3 recycles, 200 steps, 5 samples. The speed-tuning deferral stays
+`defer` until GMNGeoffrey rules on it.
+
+End to end (cf-af3 wall time as % of OpenFold3's):
+
+| tokens | vs OpenFold3 fp32 (its default) | vs OpenFold3 bf16-mixed |
+|---:|---:|---:|
+| 1208 | 41% | 45% |
+| 2278 | 53% | 72% |
+| 3408 | 61% | 89% |
+| 4967 | 62% | 95% |
+| 6386 | 61% | 98% |
+
+So against OpenFold3 in bf16 (the fair dtype match for cf-af3's f16/bf16 trunk) the current port is only slightly
+faster at long sequences; its lead there is diffusion (3-4x faster, since OpenFold3 keeps diffusion in f32). In the
+trunk, triangle attention (`flashGrid2R`) is 72% of kernel time at 4967 tokens and runs at about 1.5% of the f16
+matrix peak (about 40 TFLOP/s); the `lfMfma16816` mma.sync-layout emulation explains about 36% of its time.
+OpenFold3's fp16 Triton triangle attention takes 52-56% of `flashGrid2R`'s time on the same inputs.
+
+Spike: a standalone harness (fork branch `perf-spike/tri-attn-harness`, `c4482d9`: `dev/spike/tri_attn/`, real
+activation dumps from cf-af3 folds at 1208 and 4967 tokens, fp64 reference, a 308-case sweep of awkward sizes and
+known-answer inputs, interleaved timing) and three independent rewrites of the kernel in native MFMA layouts:
+`perf-spike/tri-attn-a` (`a1c1cf7`), `perf-spike/tri-attn-b` (`97ea2f6`), `perf-spike/tri-attn-c` (`be95e29`).
+Independent interleaved timing (% of `flashGrid2R`'s time at 1208 / 4967 tokens): a 10.4 / 9.5, b 11.0 / 9.6,
+c 12.0 / 12.0; all three pass every case including the sweep, bitwise reproducible. Three blind reviews ranked a
+first (fastest and clearest; its error is about 1.5x b's on real inputs, attributed to rounding the pre-scaled Q to
+f16), then b (most accurate; a D=96 LDS aliasing bug and a gfx942 form at occupancy 1), then c. An earlier version
+of a had a first-tile NaN (rescale factor `exp2(-max)` overflowing when a tile's maximum score is below about -128),
+caught by a code review and by the sweep's known-answer inputs.
+
+Projection (estimate, from the profile): triangle attention 10x faster takes cf-af3 at 4967 tokens from about 95%
+to well under half of OpenFold3 bf16's time. Before integration: a per-arch guard with a fallback to `flashGrid2R`
+(none of the candidates compiles for gfx1100, and `build.sh` builds several archs at once), the Q-scaling precision
+point, then the gates and an `--exact` comparison on the folds. Next kernels by share: the pair transition, the
+diffusion token attention, the triangle multiplications.

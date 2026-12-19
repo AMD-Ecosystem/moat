@@ -749,3 +749,6 @@
 {"kind":"session","ts":"2026-12-18T01:58:13Z","epoch":1797559093.780691,"event":"end","platform":"linux-gfx1151"}
 {"kind":"session","ts":"2026-12-18T04:15:05Z","epoch":1797567305.094709,"event":"start","platform":"linux-gfx1151"}
 {"kind":"session","ts":"2026-12-18T04:17:52Z","epoch":1797567472.755681,"event":"end","platform":"linux-gfx1151"}
+{"kind":"session","ts":"2026-12-18T19:32:17Z","epoch":1797622337.483469,"event":"start","platform":"linux-gfx1151"}
+{"kind":"phase","ts":"2026-12-18T19:32:19Z","phase":"compile","seconds":0.872,"exit":0,"cmd":"bash /home/<user>/src/moat/agent_space/colabfold-gfx1151-10.1/build.sh"}
+{"kind":"phase","ts":"2026-12-18T19:37:34Z","phase":"compile","seconds":235.267,"exit":0,"cmd":"bash /home/<user>/src/moat/agent_space/colabfold-gfx1151-10.1/build.sh"}
