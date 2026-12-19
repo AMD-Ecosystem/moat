@@ -8734,3 +8734,143 @@ counts writes to Q/K/V/gate, not to the separate bias buffer. The early
 return precedes both writes. The fallback matches `92f741b`'s `gridIn128`
 arguments for both chunk paths; it does not sanitize nonfinite masked rows.
 `colabfold-cuda-masked-grid-nonfinite` remains open for a person's ruling.
+
+## Porter round 2026-12-19: native-MFMA template stack attention on gfx950
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `review-passed` (`b201e603`);
+GPU work on a MI355X host through Spur (one job at a time), compile-only work on the linux-gfx1151 host. TheRock ROCm
+10.1.0 wheels (hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`). Same ruling as the earlier kernel rounds (deferral
+`colabfold-cuda-speed-tuning` ruled `now`).
+
+Fork commit `8050da72cdfa471786acbc3ead286534c8b77ff8` on `moat-port` (parent `b201e603`, not amended): `[ROCm] Template stack attention on MI350
+matrix cores`. Files: `af3/src/flash_mfma.cuh` (config, `templateRun`, `templateReady`), `af3/src/pairtrack.cuh` (the
+dispatch), `af3/src/common.cuh` (`--no-mfma-tmpl-attn`, field and parser under `#if defined(__HIP__)`), `README.md` (one
+sentence in the AMD GPUs paragraph).
+
+### What changed
+
+- The kernel is the spike's (`perf-spike/tmplattn-a`, `879311c`; harness `perf-spike/tmplattn-harness`: `fd2c6d7` dump
+  hook, `e20e804` harness): the triangle attention's `mfmaa::gridK` at head width 16, `TemplateConfig = Config<16, 4, 2,
+  2, 8>` (4 wavefronts x 2 query blocks, 64-key tiles; the measured alternatives are in the code comment). The q.k
+  product is the k = 16 "tail" product alone (gfx950: the k = 32 instruction with zero upper operands, as for the
+  diffusion attention; no mixed-opcode chain, see the ROCm defect note above); P.V is one 16-row block. Numerics as
+  the 32-wide kernel. The only change to shared code is `QueryBlock::q`'s size, `max(1, D / 32)`.
+- Kernel and spike tuning macros are gone (fixed config); the launch is compiled in the host pass and gfx950's device
+  pass only, like `gridRun` and `tokenRun`.
+- Dispatch (main's ruling 2026-12-19): in `gridAttention`'s generic path (`pairtrack.cuh`; the template stack is C 64, so
+  never the fused 128-channel path) only, the `flashGrid<half>` call becomes `templateRun` when `D == 16 && !keyMask &&
+  stride % 8 == 0 && mfmaa::templateReady()`. The shared `flashGrid` / `flashGridHalfLaunch<16>` are unchanged, so cf-af2
+  is too. `--no-mfma-tmpl-attn` keeps `flashGridHalf` (one switch per kernel, main's ruling). `--exact` runs `T = float`
+  (`flashGridF32<16>`) and never reaches it.
+- Masks: the template stack's grid attention gets `t.pairMask`, made null by `MASK_ALL_ONES` when every token is real
+  (as for the trunk's grid attention). The kernel has no mask path, so a non-null mask keeps `flashGridHalf`: the kernel
+  is never given a masked call. The baseline is the same unmasked kernel whenever the mask is null.
+- Code hygiene as in the diffusion round (shared kernel: `alignas(16)` LDS tiles, vector-type operands, no punned
+  locals, `launchRows` bounds work-items below 2^32).
+- Triangle and diffusion attention kernels: `gridK<Config<32,...>, false>`, `gridK<Config<48,...>, true>` and `<..., false>`
+  gfx950 assembly (device-only compile of a TU calling `gridRun` and `tokenRun`, label numbers normalized) against
+  `b201e603`: 0 differing lines each.
+- CUDA: `templateReady()` is a stub returning false and `templateRun` an empty template.
+- `templateRun` is a function template (default argument `TemplateConfig`), so only a program that calls it (cf-af3)
+  instantiates the kernel: as a plain inline function its launch put the kernel into cf-af2's gfx950 code object too
+  (unused there). The GPU evidence below was taken at `6d2ee7ec` (local, not pushed), whose only difference from the
+  head is that change: cf-af3's gfx950 code object at the head has the same 731 functions with identical instructions,
+  differing only in pc-relative `s_add_u32` offsets (the functions' order moved), and the template kernel is identical.
+  (cf-af2's gfx950 code object has held the diffusion attention's two unused `gridK<Config<48,...>>` instantiations
+  since `92f741b` for the same reason; harmless, left as is.)
+
+### Harness bar
+
+Fixed before any candidate ran (spike, 2026-12-19 07:05 PST) and not changed after: the diffusion harness's final bar
+(relative RMS <= 4e-3; <= 1.0x the baseline's on fold activations and <= 1.05x on generated inputs, never asked below 3x
+the f16 storage floor; max abs <= 2e-2 of max |ref|; within 8e-3 of the baseline; no non-finite; repeat bitwise; the
+padding test). The reference runs on 8 checked rows a run (first, second, last, evenly spaced), the baseline comparison
+on the whole output.
+
+### Evidence (MI355X, gfx950; one GPU per job)
+
+Builds: `bash build.sh af2 af3 --archs=gfx950` in a CPU-only job from the committed tree; harness against the head's
+`af3/src` with `e20e804`'s harness files and a candidate calling `mfmaa::templateRun` (scratch, not pushed).
+
+Harness at the head (relative RMS against fp64; all pass; repeats bitwise identical):
+
+| input | storage floor | flashGridHalf | kernel | kernel / flashGridHalf | kernel vs flashGridHalf |
+|---|---:|---:|---:|---:|---:|
+| fold dump 1208, call 36 (rows) | 2.046e-4 | 2.570e-4 | 2.074e-4 | 0.807 | 2.47e-4 |
+| fold dump 1208, call 39 (columns) | 2.069e-4 | 2.422e-4 | 2.083e-4 | 0.860 | 2.24e-4 |
+| fold dump 4967, call 240 (rows) | 2.076e-4 | 2.725e-4 | 2.090e-4 | 0.767 | 2.53e-4 |
+| fold dump 4967, call 260 (columns) | 2.115e-4 | 2.474e-4 | 2.131e-4 | 0.861 | 2.12e-4 |
+| typical random 1208 / 4967 | 2.07e-4 | 3.867e-4 / 4.332e-4 | 2.797e-4 / 2.861e-4 | 0.723 / 0.660 | 4.7e-4 / 5.1e-4 |
+| wide random 4967 | 2.078e-4 | 6.442e-4 | 2.163e-4 | 0.336 | 6.50e-4 |
+
+Dumps: openbind0 folds of s1208 / s4967 (`--recycles=3`), the fourth trunk pass's first template block, first chunk of
+each direction (434 rows at 1208, 256 at 4967). `--sweep`: 0 of 464 failed (n 1..1701 x rows 1, 2, 5, 64 x typical /
+wide / uniform / onekey), the kernel's error at or below `flashGridHalf`'s in every case. `--padtest`: pass.
+`flashGridHalf` rounds the scores to f16 (q pre-scaled in f16, f16 exponent input); the kernel keeps them in f32.
+
+Timing (harness, interleaved, 50 launches each, median): 1,208 tokens 18.6-18.8% of `flashGridHalf`'s time (0.83 against
+4.47 ms), 4,967 tokens 15.7-16.0% (6.8-6.9 against 43.4 ms). In a fold (openbind0, s1208, 3 recycles, 5 samples, 50
+steps, seed 1, `--stages`; the template stack's time is in the `grid.row` / `grid.col` stages): trunk grid attention
+stages 1,511 ms against 1,667 / 1,672 ms with `--no-mfma-tmpl-attn` (the first fold of the job is cold and not counted).
+
+Fold check: the same fold's top model is 0.512 A (CA RMSD) from its `--exact` fold, 0.597 A with
+`--no-mfma-tmpl-attn`; default and `--no-mfma-tmpl-attn` are 0.32 to 0.76 A apart per sample (the template stack is in
+the trunk, so its rounding-level differences propagate through the four passes, unlike the diffusion attention's
+0.02 A). Per sample against `--exact`: 1.99 / 0.72 / 1.98 / 0.51 / 26.35 A default, 2.02 / 0.97 / 1.73 / 0.60 / 26.29 A
+with the switch (sample 4 is far in both, as in the earlier rounds). pTM / ipTM / ranking 0.63 / 0.40 / 0.45 default,
+0.64 / 0.41 / 0.46 with the switch, 0.60 / 0.35 / 0.41 `--exact`. Repeat folds bitwise identical (both arms).
+
+Gates and arms (`af2/gate.py --only=folds`, `af3/gate.py --only=boltz2,intellifold2,opendde,openbind0`, then each fold
+case with `--no-mfma-tmpl-attn` and `--exact` through the gate's own run functions): af2 12 of 12 ok, af3 5 of 5 ok, no
+MOVED, no baseline rewritten; every default fold within the gate tolerances of its `--exact` fold. RMSD / pLDDT / pTM:
+
+af2:
+
+| case | default | `--no-mfma-tmpl-attn` | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.885 / 85.34 / 0.6084 (274 ms) ok | 1.885 / 85.34 / 0.6084 (274 ms) | 1.883 / 85.35 / 0.6084 (121 ms) | +0.002 / -0.01 / +0.0000 | yes |
+| 5caj-seq | 21.853 / 31.97 / 0.2129 (158 ms) ok | 21.853 / 31.97 / 0.2129 (161 ms) | 21.881 / 31.95 / 0.2132 (169 ms) | -0.028 / +0.02 / -0.0003 | yes |
+| 5caj-template | 0.208 / 97.46 / 0.9274 (160 ms) ok | 0.208 / 97.46 / 0.9274 (165 ms) | 0.208 / 97.47 / 0.9274 (173 ms) | +0.000 / -0.01 / +0.0000 | yes |
+| 1brs-multimer | 17.266 / 38.36 / 0.1802 (426 ms) ok | 17.266 / 38.36 / 0.1802 (427 ms) | 17.175 / 38.36 / 0.1812 (433 ms) | +0.091 / +0.00 / -0.0010 | yes |
+| 1brs-multimer-template | 0.287 / 94.92 / 0.8925 (421 ms) ok | 0.287 / 94.92 / 0.8925 (419 ms) | 0.286 / 94.92 / 0.8924 (434 ms) | +0.001 / +0.00 / +0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 (3920 ms) ok | 0.902 / 81.30 / 0.2354 (3930 ms) | 0.902 / 81.34 / 0.2346 (10629 ms) | +0.000 / -0.04 / +0.0008 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 (1516 ms) ok | 1.809 / 96.01 / 0.9136 (1518 ms) | 1.809 / 96.01 / 0.9136 (3128 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 (1662 ms) ok | 1.794 / 96.08 / 0.9145 (1661 ms) | 1.794 / 96.08 / 0.9145 (3450 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 (161 ms) ok | 0.227 / 97.75 / 0.9327 (161 ms) | 0.227 / 97.75 / 0.9327 (173 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.913 / 31.43 / 0.2150 (158 ms) ok | 22.913 / 31.43 / 0.2150 (157 ms) | 23.136 / 31.18 / 0.2149 (169 ms) | -0.223 / +0.25 / +0.0001 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 (418 ms) ok | 0.245 / 95.75 / 0.9105 (419 ms) | 0.245 / 95.75 / 0.9106 (434 ms) | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 (180 ms) ok | 0.207 / 97.47 / 0.9275 (184 ms) | 0.207 / 97.47 / 0.9275 (177 ms) | +0.000 / +0.00 / +0.0000 | yes |
+
+af3:
+
+| case | default | `--no-mfma-tmpl-attn` | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.577 / 96.43 / 0.8084 (2676 ms) ok | 0.577 / 96.43 / 0.8084 (2648 ms) | 0.581 / 96.48 / 0.8113 (771 ms) | -0.004 / -0.05 / -0.0029 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 (1295 ms) ok | 1.612 / 85.19 / 0.7007 (1312 ms) | 1.615 / 85.19 / 0.7007 (1113 ms) | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.712 / 83.73 / 0.7944 (2943 ms) ok | 1.713 / 83.71 / 0.7939 (2950 ms) | 1.700 / 83.72 / 0.7945 (749 ms) | +0.012 / +0.01 / -0.0001 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 (4744 ms) ok | 0.820 / 89.57 / 0.8736 (1865 ms) | 0.820 / 89.57 / 0.8736 (898 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 (3205 ms) ok | 0.267 / 97.76 / 0.9757 (3249 ms) | 0.267 / 97.75 / 0.9759 (1800 ms) | +0.000 / +0.01 / -0.0002 | yes |
+
+cases outside the default-vs-exact tolerance: 0
+
+The af2 default and `--no-mfma-tmpl-attn` columns are identical (cf-af2 never takes the kernel).
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects: `bash build.sh af2 af3 --archs="gfx942 gfx90a gfx1151"` at `b201e603` and at the head, one clone at one
+  path, private /tmp; `utils/codeobj_diff.py`: verdict=identical (cf-af2 71, cf-af3 75 exports; exported symbols and
+  device ISA). `--archs=gfx950`, cf-af2: identical to `b201e603`.
+- `--archs="gfx1100 gfx1201"`: built, 0 errors.
+- CUDA 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines (as before); the CUDA `cf-af3`
+  contains no `no-mfma-tmpl-attn` string.
+- `jargon.py --port colabfold-cuda`: clean.
+- Spike, recorded there: gfx942 and gfx90a builds of the kernel (built with a spike-only macro) pass the harness's
+  padding check, 300-token checks and full sweep (464 of 464 each) under the rocjitsu emulator; emulator evidence, not a
+  hardware pass.
+
+### Not done / for the next roles
+
+- Carry-forward: gfx942 / gfx90a / gfx1151 device code identical to `b201e603` (above); host code changed (a dispatch
+  that is false off gfx950, a new HIP-only flag); no carry-forward recorded.
+- Not run here: served, multi, refusals, the stand-in arm, `test_trunk.py`, `--profile`, a template-on fold with a
+  template mask (it would keep `flashGridHalf`), end-to-end timing at 4,967 tokens (the validator's).
