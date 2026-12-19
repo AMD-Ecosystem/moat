@@ -7176,9 +7176,9 @@ the MI350 grid attention; HIP-only flag`.
    `#if defined(__HIP__)`, so a CUDA build refuses `--no-mfma-attn` as before (the CUDA binaries no longer contain the
    string; checked with `strings`). Every use of the field is inside the HIP half of `flash_mfma.cuh`.
 
-### Padding test (harness, scratch; not on `moat-port`)
+### Padding test (harness; not on `moat-port`)
 
-`dev/spike/tri_attn/padtest.cu` (in the scratch merge of the head with `perf-spike/tri-attn-harness`): identical live
+`dev/spike/tri_attn/padtest.cu` (committed to fork branch `perf-spike/tri-attn-harness` as `5aa34d580b8a601b1c8130ec691157b9fc65c3ff`, with its `build.sh` and README lines; it was run from a scratch merge of the head with that branch): identical live
 inputs (typical random scales), bias padding columns `n..stride-1` set to 0, NaN (0x7e00), +Inf, -Inf and 65504, at
 n = 2, 15, 17, 33, 63, 65, 68, 97, 100, 129, 1001, 1207 (all n % 8 != 0; n < 64 is a partial first tile, the rest
 partial tiles after full ones), 1-3 rows; requires every output finite and bitwise identical to the zero-padding run.
