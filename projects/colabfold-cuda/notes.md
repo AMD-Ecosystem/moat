@@ -9100,3 +9100,82 @@ model.
   `codeobj_diff`'s extraction.) So no platform's evidence carries forward by code-object identity.
 - CUDA, nvcc 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines (as before).
 - `jargon.py --port colabfold-cuda`: clean.
+
+## Review 2026-12-19 (Neon, first reviewer, upstream sync, delta 8050da72..e22fe80a; findings only)
+
+Scope: merge commit `165d31a2` (upstream `sokrypton/colabfold-cuda` `1ca029db..836606c4`, 19 commits) and port fix
+`e22fe80a` (`build.sh` hipcc relax include paths), plus `cpp` submodule merge `d257e05` (upstream `c2f035d` into
+`2ef67e2`) and the porter notes (`projects/colabfold-cuda/notes.md:8985-9102`). No lock taken, no verdict recorded, and
+no state change made.
+
+### Findings
+
+1. **[Low] Compile-only ISA invariance claim overstates what `isa_diff.py` covered (`projects/colabfold-cuda/notes.md:9094-9099`).**
+   Line 9094 built `--archs="gfx942 gfx90a gfx1151 gfx1100 gfx1201"` (omitting `gfx950`), yet lines 9098-9099 state that
+   `isa_diff.py` over that build showed every other kernel, "including the native-MFMA ones", is ISA-identical. None of
+   those five targets compiles the `#if defined(__gfx950__)` native-MFMA kernels. Independent disassembly comparison of
+   the `gfx950` code objects in `cf-af3` and `cf-af2` at `e22fe80a` against `8050da72` (below) confirms the underlying
+   claim holds; update line 9094-9099 to note `gfx950` separately rather than attributing native-MFMA coverage to the
+   five-arch diff. No fork code change is needed.
+2. **[Low] Validator note misstates `af2/gate.py`'s `--only=` acceptance of `multi` (`projects/colabfold-cuda/notes.md:9058-9059`).**
+   Line 9058 states that `multi` is not in `af2/gate.py`'s `--only=` list and that `--only=folds,refusals,served,multi`
+   fails. In `af2/gate.py:296-298`, `if not METAL: valid.add("multi")` adds `"multi"` on Linux (`METAL = sys.platform ==
+   "darwin"` is `False`), so `--only=folds,refusals,served,multi` remains accepted on Linux. Running with no `--only` is
+   still preferable so the new `batch` arm runs while `oracles` skips when no oracle data exists; correct the rationale
+   in `notes.md`. No fork code change is needed.
+
+### Verification
+
+- **Port total diff before (`1ca029db...8050da72`) vs after (`836606c4...e22fe80a`):** Identical 49-file set. Per-file
+  `+`/`-` hunk comparison shows 47 of 49 files unchanged; only `build.sh` (+1 line from `e22fe80a`, adding
+  `-I"$here/omm/relax" -I"$here/cpp/relax"` to the hipcc `relax_lib.cu` compile) and `cpp` (`2ef67e2` -> `d257e05`)
+  differ. All 7 files changed on both sides (`README.md`, `af2/README.md`, `af2/src/af2.cu`, `af3/README.md`,
+  `build.sh`, `cpp`, `omm/relax/relax_gpu.cuh`) kept every port hunk intact with no dropped or duplicated intent, and
+  `build.sh`'s CUDA path remains byte-identical to upstream `836606c4`.
+- **`colabfold-cpp` submodule (`d257e05`):** Upstream `836606c4` pins `c2f035d`; `e22fe80a` pins `d257e05` (`Merge:
+  2ef67e2 c2f035d`), which has both `c2f035d` and `2ef67e2` as ancestors. `git diff c2f035d...d257e05` is identical to
+  `git diff 15a2135...2ef67e2` (the single `#if defined(__CUDACC__) || defined(__HIPCC__)` line in `af3/src/rigid.cuh`).
+  `cpp/featurise/standalone.cpp`'s new `--batch`/`--serve`/`--server` parsing does not interfere with `--no-mfma-*`,
+  because `processSettings()` strips those flags from `argv` before `standalone` sees them.
+- **New HIP-compiled upstream code (`1ca029db..836606c4`) against `cuda-to-rocm` fault classes:**
+  - `af3/src/affinity.cuh`, `af3/src/af3.cu` (`foldWithAffinity`), `af3/src/atom.cuh` (`targetFeatSumK` `method` arg),
+    and `af3/test_affinity.cu`: all 10 new kernels (`affinity*K`) are bounds-checked elementwise/per-channel kernels with
+    no warp ops, PTX, `__CUDA_ARCH__` guards, or uninitialized reads; `affinityModule` calls `pairUpdates<float>` with
+    `MASK_ALL_ONES` saved/restored around `false` and never enters `half`/MFMA/FP8 branches; `foldWithAffinity` saves and
+    restores all modified flags cleanly across served jobs; `af3/test_affinity.cu` compiles cleanly with `hipcc` for
+    `gfx950` (TheRock ROCm 10.1.0, exit 0, 0 errors).
+  - `omm/relax/*` (`relax_gpu.cuh`, `lbfgs_gpu.cuh`, `relax_backend.h`, `relax_lib.cu`) and `cpp/relax/*`: port's
+    `__builtin_amdgcn_rsqf(r2)` branch in `AmberPair::pair` (`relax_gpu.cuh:136-140`) is preserved; all shuffles
+    (`rxPrep`, `rxTileLoop` rotation, `rxTiles`, `rxTerms`, `lbPartN`, `lbUpdate`, including HIP's `double` `__shfl_xor`
+    overload) route through `cuda_to_hip.h`'s width-32 logical warp helpers; `__syncwarp()` in `rxTiles` is a wavefront
+    fence/barrier (safe under sub-warp divergence on wave64); graph captures (`evaluate`, `trialGraph`, `updateGraph`)
+    contain only async ops, kernels, events, and cooperative `lbUpdate` with no synchronous copies; `GpuEval`/`GpuLbfgs`
+    delete copy operations and destroy events before streams; `deviceClashes` zeroes `h` via `cudaMemsetAsync` before
+    launching `rxClashes`.
+  - `plm/esm2.cuh`: host-only `earlier` callback added to `embedChain`; no device code change.
+  - Unported subtrees brought by the merge (not built by `build.sh` on ROCm): `omm/openmm/*` and `omm/src/*` (triclinic
+    7-bit image codes, `KeepContext`/`OmmCtxGuard` driver context guards, dynamic-smem opt-in clamping, `bonded.cuh`
+    segmented warp scan, `ONE_4PI_EPS0` constant, `omm_openmm.py` unit fix); `ef2/src/*` and `plm/esmc.cuh` (`--samples=N`
+    with `keepPair` residual rebuild, `dropTowerCopies` when parking ESM-C, nullable `y1` in `layerNormDual`).
+- **Native-MFMA dispatch sites and `gfx950` ISA invariance:** None of the four `*_mfma.cuh` files, the eight dispatch
+  sites (`flash.cuh:2074`, `fusedtransition.cuh:692`, `diffusion.cuh:1393`, `pairtrack.cuh:1286,1295,1905,1906,2043`), or
+  their include closures changed in `1ca029db..836606c4`. Disassembly comparison of `gfx950` code objects extracted from
+  `cf-af3` and `cf-af2` at `e22fe80a` (build stamps verified against the working tree) vs `8050da72`:
+  - `cf-af3`: 730 common functions (including all 18 `gfx950` MFMA kernels across `mfmaa`, `mfmat`, `mfmatri`): 729 exact
+    instruction matches; 18/18 MFMA kernels exact (0 instruction diffs). The sole diff in `esm2::esm2RopeTableK` (1 of
+    90 instructions) is the PC-relative immediate offset to `_ZN4esm213ESM2_INV_FREQE` (`0xfffdc900` -> `0xfffdc840`,
+    resolving to `0x125a40` -> `0x129c80`).
+  - `cf-af2`: 424/424 common `af2.cu` functions exact (0 diffs), including all 6 `gfx950` MFMA kernels; relax unit adds
+    the re-typed float relax kernels.
+- **Commit hygiene, ancestry, and jargon:** `python3 utils/jargon.py --port colabfold-cuda` is clean; `165d31a2`,
+  `e22fe80a` (68-char `[ROCm]` title, AI disclosure, fenced Test Plan, no `Co-Authored-By`), and `cpp` `d257e05` are
+  ASCII-only and compliant; `836606c4` and `8050da72` are ancestors of `e22fe80a`, 0 commits behind `origin/main`; no
+  modified tracked files in `src` or `cpp`.
+- **`cuda-to-rocm` reference walk:** Wavefront (32-lane logical warp ops in relax, none in affinity), memory/streams
+  (all new device allocations initialized before read, async-only graph capture, rule-of-five and event/stream teardown
+  order), numerics (float relax with double energy sum and `__builtin_amdgcn_rsqf` preserved, f32 affinity head),
+  headers/macros (`rigid.cuh` guard preserved, `test_affinity.cu` compiles cleanly), build/link (`build.sh` hipcc relax
+  include paths match nvcc, CUDA path untouched), platform limits (cooperative `lbUpdate` occupancy-bounded, static smem
+  ~1.4 KiB, `rxClashes` grid y = N residues), and upstream-sync (merge ancestry and clean auto-merge audit) all pass;
+  textures/interop, Windows (waived), new library gaps, and Linux GL/Vulkan N/A.
+
