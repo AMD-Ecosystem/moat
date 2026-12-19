@@ -25,28 +25,28 @@
 - Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`. Ruling 2026-12-18: the
   reference for kernel changes is the gates as they stand plus agreement with the card's `--exact` fold within
   the gate tolerances; no baseline file is rewritten for a kernel change.
-- Update 2026-12-19 06:30: the pair transition is integrated and `review-passed` at `a2acced` (rounds `b61545f`,
-  fix `a2acced`; a 300-fold seed study found no drift against `--no-mfma-transition`). Not yet validated: one
-  gfx950 validation is planned at the head after the remaining integration rounds. A diffusion token
-  attention porter round is in progress.
-- Kernels on side branches, waiting for integration: diffusion token attention `perf-spike/diffattn-a`
-  (`2463975`, 11.0% / 7.3% of `flashGridHalf<48>`'s time at 1208 / 4967 tokens); triangle multiplication input
-  and output and the triangle attention input projection `perf-spike/trimul-a` (`4455dfd`, 10-17% of each
-  baseline). `gridOutK` is being written.
-- A measurement build combining all of them (`perf-spike/combined-profile`, `98db990`; not the port) runs cf-af3
-  openbind0 at 16.3% / 14.8% of OpenFold3 bf16's wall time at 1208 / 4967 tokens (11.3 s / 155.5 s), against
-  35.7% / 36.8% for `384689b` in the same jobs. Next kernels by measured share: `gridOutK`, the template stack's
-  `flashGridHalf<16>`, then the triangle attention's softmax.
-- ROCm defect: ROCm 10.1/10.2 compilers miscompile dependent mixed-opcode MFMA pairs on gfx950 (section "ROCm
-  defect found during the port"); fixed in 10.3. No shipped kernel has the pattern. Reporting is GMNGeoffrey's
-  call.
+- Update 2026-12-19 14:20: head `e22fe80a`, stage `review-passed` (each round reviewed by Neon findings, then
+  Astra verdict). Integrated on `moat-port`, gfx950 only, each with a HIP-only off switch; `--exact`, cf-af2,
+  cf-ef2, CUDA and every other target unchanged:
+  - triangle attention (`384689b`, validated on gfx950);
+  - pair transition (`a2acced`; a 300-fold seed study found no drift against `--no-mfma-transition`);
+  - diffusion token attention (`92f741b`);
+  - triangle multiplication input/output and grid input/output projections (`b201e603`; masked grid inputs
+    decline to the generic kernel);
+  - template stack attention (`8050da72`);
+  - upstream sync to `836606c4`, cpp `c2f035d` (`e22fe80a`; the merge changed none of the native kernels).
+  gfx950 validation at `e22fe80a` (gates, `--exact` and all-switches-off arms, every harness, end-to-end timing
+  against OpenFold3 bf16) is running. A measurement build with all these kernels ran cf-af3 openbind0 at
+  16.3% / 14.8% of OpenFold3 bf16's wall time at 1208 / 4967 tokens, against 35.7% / 36.8% for `384689b`.
+- ROCm defect: the ROCm 10.1/10.2 compilers miscompile dependent mixed-opcode MFMA pairs on gfx950 (section
+  "ROCm defect found during the port"); fixed in 10.3. No shipped kernel has the pattern. Reporting is
+  GMNGeoffrey's call.
+- Rulings 2026-12-19 (GMNGeoffrey): `colabfold-cuda-ef2` -> `now`; ESMFold2 and ESM-C weights usable;
+  `colabfold-cuda-masked-grid-nonfinite` -> `defer`. Open for a person: the hipBLASLt start-up prewarm (about
+  1.5 s per process at 1208 tokens) is listed as a future option, not done.
 
-- Update 2026-12-19 evening: upstream synced to `836606c4` (cpp `c2f035d`), head `e22fe80a`, stage `ported`
-  ("Porter round 2026-12-19: upstream sync to 836606c4" at the end). All five native-MFMA kernels integrated
-  before it (`8050da72`); the merge changed none of their code or dispatch.
-
-Next step: review of the sync round (`8050da72..e22fe80a`), then one gfx950 validation at the head and an
-end-to-end timing; then the ef2 round, once its deferral and weights are ruled.
+Next step: finish the gfx950 validation at `e22fe80a`, then the ef2 porter round. ef2 work is under way on a
+side branch: the HIP build, the FP8 scale fix in plan.md, and the ef2 gate on MI355X.
 The brief the triangle attention round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
