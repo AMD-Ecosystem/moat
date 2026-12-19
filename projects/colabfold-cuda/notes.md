@@ -7830,3 +7830,56 @@ does not establish equivalence or identify the cause of the seed-1 move.
 The between-fold distances are not gate RMSDs against a crystal. The
 recorded MI355X default and `--exact` metrics agree within gate tolerances
 on 12/12 AF2 and 5/5 AF3 cases; no baseline file changed.
+
+## Porter fix round 2026-12-19 (linux-gfx950, MI355X; answers the b61545f review: Slice8 representation copies)
+
+Porter (Claude Opus), re-entered with `set-state colabfold-cuda linux-gfx950 porting`. GPU work on a MI355X host through
+Spur, compile-only work on the linux-gfx1151 host; TheRock ROCm 10.1.0 wheels (hipcc HIP 7.16.26385). Fork commit
+`a2acceda5d0f6796a54d4e071f88060f29bf04f6` on `moat-port` (parent `b61545f`, not amended): `[ROCm] Pair transition:
+defined representation copies, LDS alignment`. One file, `af3/src/transition_mfma.cuh`.
+
+### Changes
+
+1. Blocker (Astra, Neon 4). `Slice8<__hip_bfloat16>` holds `uint32_t words[4]` and `Slice8<float>` holds `float
+   values[8]`; loads and stores are constant-size `__builtin_memcpy` from / to `__builtin_assume_aligned(p, 16)`, and each
+   `__hip_bfloat162` goes into its word by a 4-byte `__builtin_memcpy` (with a `static_assert` on the size). No member
+   indexing past `x`, no `uint32_t` lvalue on a bf16 pair.
+2. `alignas(16)` on the `__shared__` weight stages (Neon 3; the reviewer of record found it already `align 16` in IR,
+   so this only states the requirement).
+3. Grid guard (Neon 2): `blocks * THREADS > UINT_MAX` refuses, i.e. at most 2^31 rows a launch (512 GiB of bf16 pair).
+
+### gfx950 assembly against b61545f
+
+`hipcc -x hip -O3 -std=c++17 --offload-arch=gfx950 --cuda-device-only ... -S af3/src/af3.cu` at both commits (script
+`isa_compare.sh`, from a worktree at `b61545f`): `transitionK<..., __hip_bfloat16>` has identical instruction counts
+for every opcode (240 VGPRs, 0 scratch, 48 KiB LDS; 36 `global_*_dwordx4`, 48 `v_mfma_f32_16x16x32_f16`), the text
+differing only in register numbers and order; `transitionK<..., float>` differs by +4 `v_mov_b32`, -2 `v_pk_mov_b32`,
++2 `s_waitcnt`, +1 `s_nop` (register allocation; 162 VGPRs, 0 scratch, still 44 `global_*_dwordx4`); `packWeightsK`
+identical. Every vector load and store of the slices is still one 16-byte access.
+
+### Reruns on gfx950 at the head
+
+- Harness (the spike's, `c8c4d21` `dev/spike/transition`, on the head's tree): sweep 0 of 192 failed; wide random bf16
+  and f32 and the eight fold-dump checks give errors against fp64 and all-row differences from `fusedTransitionK`
+  identical to the printed digits of the `b61545f` run (e.g. s1208 call 184 widened to f32: 1.180e-4 vs fp64, 6.611e-6
+  vs `fusedTransitionK`); repeats bitwise identical. Time 3.7% / 3.8% of `fusedTransitionK` at 1,208 / 4,967 tokens
+  (bf16), 4.8% (f32, 4,967).
+- af2 gate `--only=folds` 12 of 12 ok, af3 gate (boltz2, intellifold2, opendde, openbind0) 5 of 5 ok, no MOVED, no
+  baseline rewritten; `--no-mfma-transition` and `--exact` arms rerun; every score triple equals the `b61545f` run's to
+  the printed digit, and every default fold is within the gate tolerances of its `--exact` fold.
+
+### Compile-only (linux-gfx1151 host)
+
+- `codeobj_diff`, `384689b` against the head's tree, `--archs="gfx942 gfx90a gfx1151"`: verdict=identical (cf-af2 71,
+  cf-af3 75 exports).
+- `--archs="gfx1100 gfx1201"`: built. CUDA 12.8.93 `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning
+  lines (as before), no `no-mfma-transition` string in the CUDA `cf-af3`.
+- `jargon.py --port colabfold-cuda`: clean.
+
+### Not changed
+
+- Harness (`perf-spike/transition-harness`, not on `moat-port`): not edited this round. Correction to the porter round's
+  "The fixed caps (1e-2, 5e-2) are unchanged": the code keeps those constants, but on bf16 inputs the floor terms override
+  both (Neon 1), so they do not bind there; `ulpStored(0)` returns 2^-8 instead of 0. Before the harness is reused as a
+  gate: an all-row comparator independent of the floor, and zero / subnormal spacing handled.
+- Neon 5 (the in-fold log's max abs is not a per-element ulp bound): stands as an evidence limitation.
