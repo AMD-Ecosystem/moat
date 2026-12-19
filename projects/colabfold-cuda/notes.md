@@ -8248,3 +8248,188 @@ No blocking findings independently or from Neon. No GPU runs in review.
   `v_mfma_f32_16x16x32_f16` (200 each). The moved query-bias lookup at
   `af3/src/diffusion.cuh:1390` would also run on an empty shard, but
   `af3/src/trunk.cuh:675-678` rejects more ranks than 16-row shares.
+
+## Porter round 2026-12-19: native-MFMA triangle multiplication and grid projections on gfx950
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `review-passed` (`92f741b`); GPU
+work on a MI355X host through Spur (one job at a time), compile-only work on the linux-gfx1151 host. TheRock ROCm 10.1.0
+wheels (hipcc HIP 7.16.26385 / AMD clang 24) on both. Same ruling as the earlier kernel rounds (deferral
+`colabfold-cuda-speed-tuning` ruled `now`).
+
+Fork commit `f4b9b867816ad12e0dce7d126738385ea750e203` on `moat-port` (parent `92f741b`): `[ROCm] Triangle projections
+on MI350 matrix cores in their own layouts`. Files: new `af3/src/trimul_mfma.cuh` (four kernels, namespace `mfmatri`);
+`af3/src/fusedtriangle.cuh` (the include); `af3/src/pairtrack.cuh` (the dispatch); `af3/src/common.cuh` (four flags,
+fields and parsers under `#if defined(__HIP__)`); `README.md` (one sentence in the AMD GPUs paragraph).
+
+### What changed
+
+- The kernels are the spike's (`perf-spike/trimul-a` at `fcfe368`; harnesses on `perf-spike/trimul-harness` at
+  `fee936e`: dump hooks `6e159cd` (triangle multiplication), `28f127d` (grid input), `8848f54` (grid output); harnesses
+  `dev/spike/{trimul,grid_in,tri_out,grid_out}`; the `--ref=ln16` reference option and the MFMA probe `mfma_acc.cu`).
+  The profile they answer is the spike's: at 4,967 tokens triInK 3.8%, gridInK 3.2%, triOutPK 1.6% of kernel time
+  (before the earlier rounds), gridOutK 10.0-10.5% in the combined-build re-profile.
+  - `mfmatri::triInK` replaces `triInK<128, 8, bf16, false, PT>` (LayerNorm, projection and gate, a and b masked and
+    channel-major over the padded plane, the gating linear t2);
+  - `mfmatri::triOutK` replaces `triOutPK<128, 8, bf16, false, PT>` (centre norm of the bf16 product, output
+    projection, gated residual add);
+  - `mfmatri::gridInK` replaces `gridInK<128, 512, 4, PT, 64, 1>` (LayerNorm, q/k/v/gate for a window of the call's
+    rows; on the first call of a direction the pair bias of every row);
+  - `mfmatri::gridOutK` replaces `gridOutK<128, 128, 4, PT, 4>` (attention output x projection added into the pair).
+- Design (the header comment has it in full): weights in registers in persistent workgroups. The three LayerNorm kernels:
+  8 wavefronts x 5 16-column tiles of the packed weights (80 VGPRs); 512 threads LayerNorm a 64-row tile into LDS (f32,
+  pairwise sums, rounded to f16 as before) while the next tile's rows load; the LN'd rows and the packed weights serve as
+  either MFMA operand from the same registers, so each output takes the orientation that gives 8-byte stores (X W for the
+  channel-major a and b and the head-major bias, W^T X^T for row-major outputs). triOutK turns the channel-major product
+  into rows through LDS as f32 (129-word rows). gridOutK: each wavefront alone, all of Wout in registers.
+  gfx950 resources: triInK 188 / 196 VGPRs (bf16 / f32 pair), gridInK 198 / 206, triOutK 114 / 122, gridOutK 296 / 308;
+  no scratch; LDS 35, 34, 50 KiB and none.
+- Masking: a masked or padding pair's a and b are exactly zero whatever its row holds; triInK multiplied by the mask, so
+  NaN in a masked pair's row reached a and b (the harness's pad test shows it; in the dumped folds cf-af3 passes no mask).
+- gfx950 only: `mfmatri::triInReady()` / `gridInReady()` / `triOutReady()` / `gridOutReady()` (gcnArchName `gfx950`, off
+  with `--no-mfma-trimul-in`, `--no-mfma-grid-in`, `--no-mfma-trimul-out`, `--no-mfma-grid-out`). Kernel launches and
+  the weight-packing launch are compiled only in the host pass and gfx950's device pass (`LF_MFMATRI_BUILT`, as
+  `LF_MFMAT_BUILT`), so no other target's code object holds them. The gfx942/gfx90a form (two
+  `v_mfma_f32_16x16x16_f16` per product) is in the source, not built.
+- Dispatch, in `pairtrack.cuh` only (cf-af2 calls `triInRaw` / `gridInRaw` directly and cf-ef2 reaches `gridIn128` /
+  `gridOut128` through `sharded.cuh`; neither changes):
+  - `triangleMultiplication`, the 128-channel fused branch: `triInRun` before `triInSets` / `triIn128`, `triOutRun` before
+    `triOutSets` / `triOut128`;
+  - `gridAttention`, the fused branch: both `gridIn128` calls go through a local `gridIn` that tries `gridInRun` first when
+    `!kv8 && C == 128 && Wd == 128 && heads <= 16`; `gridOutRun` before `gridOut128` when `C == 128 && Wd == 128` (the
+    f32 row-direction `linear` call and `gridOutSets` stay).
+  - `--exact` runs `T = float` and reaches none of them.
+- Code hygiene the earlier reviews asked for: no indexing across vector-struct members (`Slice16` / `Pair4` hold real
+  arrays; representation copies are constant-size `__builtin_memcpy`, including the packed bf16 / f16 words and the
+  8-byte stores); no local punned through a cast pointer; the LDS operand rows `alignas(16)`; global loads through
+  `ext_vector_type` pointers as `flash_mfma.cuh`'s `load8`; work-items bounded (persistent grids of at most the resident
+  workgroups, row indices checked below `INT_MAX`).
+- CUDA: the four `*Ready()` are stubs returning false and the `*Run` empty templates; the CUDA binaries do not contain the
+  flags.
+
+### Accumulation through the MFMA's C operand, per kernel
+
+Measured on an MI355X with the spike's probe (`dev/spike/trimul/mfma_acc.cu`): an f16 MFMA does not return the exact
+sum of its products and C rounded once (see the lesson below). Per kernel, with the harnesses' reference taking the
+LayerNorm's f16 rounding as given (`--ref=ln16`), same job, both forms:
+
+| kernel | output | through C | product from zero, added in f32 | zero-start time cost | taken |
+|---|---|---|---|---|---|
+| triInK | a, b bf16; t2 f16 | relRMS = baseline's to 1e-5; misrounded elements below the baseline's | the same | +5% to +13% | through C |
+| gridInK | f16 | relRMS = baseline's to 1e-4; misrounded at or below the baseline's (one bias case 2,230 vs 2,142, about 1.9 sigma) | the same (2,126 there) | +5% | through C |
+| triOutK | pair update (f32 pair shows it) | misrounded outputs +2% over the baseline (3.44 M vs 3.37 M of 8.4 M, 1208 generated) | -4% (3.23 M) | +1% to +4% | from zero |
+| gridOutK | pair update | 1.056x the baseline's relRMS on an f32 pair (4967 generated), 8 or more of 152 sweep cases failing, up to 1.46x | 0.963x, sweep 152/152 | +6% to +12% | from zero |
+
+On gfx942 / gfx90a (not built) `mmaAdd` takes each 16-deep half from zero as well: chained, the emulated gfx942 gave
+1.09x the error.
+
+### Correctness bars (for the reviewers)
+
+Each harness fixed its bar before the kernel's first result (constants at the top of each `bench.cu`, the README
+explains them): relative RMS error against fp64 no more than the replaced kernel's on real activations (1.0x) and 1.05x
+on generated inputs, never asked below 1.5x the storage floor; an element rule; within 1e-2 of the replaced kernel;
+repeat runs bitwise equal; nothing written outside the outputs; NaN / Inf in padding or masked rows kept out of real
+outputs. Two decisions to know about:
+- grid_in's element rule was changed after seeing a result. Its first form was "no element off by more than 2e-2 of
+  max |ref| and one ulp"; one sweep case (n 1, one head) failed it because the bias is then a single element, so max |ref|
+  is that element and its own rounding error is larger than the fraction, identical in the replaced kernel and the new
+  one. The rule became "no more such elements than the replaced kernel has" (tri_out and grid_out were written with it).
+- triOutK misses the strict 1.0x bar on one of its four real-activation sets widened to f32 (call 368 at 4,967 tokens),
+  at 1.000004x the replaced kernel's error (1.000002x before the accumulation change). Across the f32 dumps the ratio
+  scatters from 0.99999 to 1.00001 (the centre norm's f16 rounding dominates; summing it in triOutPK's own order moves the
+  ratio as much, in both directions). The orchestrator ruled it summation-order noise and passing for integration, with
+  the harness bar unchanged; the gates and agreement with `--exact` remain the binding check. As cf-af3 runs it (bf16
+  pair) all four sets pass at 1.000000.
+
+### Evidence (MI355X, gfx950; one GPU per job)
+
+Builds: `bash build.sh af2 af3 --archs=gfx950` in a CPU-only job from the committed tree; each harness built against the
+head's `af3/src` with the harness files of `fcfe368` (scratch, not pushed); the harnesses' baselines call `triInRaw`,
+`gridInRaw`, `triOutRaw` and `gridOutRaw`, so they stay the replaced kernels.
+
+Harnesses at the head (all pass but the tie above; repeats bitwise identical):
+
+| harness | sweep | pad test | real activations (4 sets) | generated, time vs replaced kernel |
+|---|---|---|---|---|
+| trimul (triInK) | 216/216 | pass | pass at 1.0x (a 1.66-1.68e-3, t2 2.71-2.83e-4, equal to the baseline's) | 10.1% at 1208, 9.8% at 4967; f32 pair 11.0% |
+| grid_in (gridInK) | 228/228 | (padding in the sweep's checks) | pass at 1.0x, first call and last chunk | a direction 14.9% at 1208, 16.0% / 17.5% at 4967 (row / column) |
+| tri_out (triOutK) | 126/126 | pass | bf16 1.000000; f32 0.999988 / 0.999995 / 1.000004 / 0.999995 | 9.5% at 1208, 8.9% at 4967; f32 pair 10.3% |
+| grid_out (gridOutK) | 152/152 | (NaN / Inf past each call's rows) | bf16 1.000000; f32 0.99987-0.99995 | a direction 14.6% at 1208, 15.0% / 16.3% at 4967; f32 22.3% |
+
+The replaced kernels' times depend on the host: on the host this run used (`node` in the job log), gridOutK took 31.7 ms
+a direction at 4,967 tokens against 22.8 ms on another MI355X, with the new kernel the same on both, so the percentages
+here are lower than the spike's (gridOutK 18.8% / 20.2%, triOutK 15.4-16.2%, triInK 9.7-9.9%, gridInK 14.8-17.5%).
+Dumps: openbind0 folds of the s1208 and s4967 perf inputs (`--recycles=3 --samples=1 --steps=10 --seed=1`), pairformer
+block 24 of the fourth pass, both directions (calls 368 and 369), the top-left 1,024 x 1,024 pairs.
+
+Fold: openbind0, s1208, 3 recycles, 1 sample, 50 steps euler/karras, seed 1, `--stages`: trunk 6,256 ms against 12,320 ms
+with all four switches (31,780 ms `--exact`); the model is 2.011 A (CA RMSD, 1,208 atoms) from the `--exact` fold's,
+2.162 A with the switches, 0.211 A between them; pLDDT / pTM / ipTM 85.04 / 0.633 / 0.400 (switches 85.07 / 0.637 /
+0.406, `--exact` 84.53 / 0.592 / 0.335).
+
+Gates and arms (`af2/gate.py --only=folds`, `af3/gate.py --only=boltz2,intellifold2,opendde,openbind0`, then each fold
+case with all four switches and with `--exact` through the gate's own run functions): af2 12 of 12 ok, af3 5 of 5 ok, no
+MOVED, no baseline rewritten; every default fold within the gate tolerances of its `--exact` fold (0 outside). The af2
+default and switches columns are identical (cf-af2 never takes the kernels) and equal `92f741b`'s; the af3 switches
+column reproduces `92f741b`'s defaults (e.g. openbind0-6mrr 1.717 / 83.74 / 0.7949).
+
+af3 (RMSD / pLDDT / pTM):
+
+| case | default | four switches | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.577 / 96.43 / 0.8084 ok | 0.577 / 96.49 / 0.8080 | 0.581 / 96.48 / 0.8113 | -0.004 / -0.05 / -0.0029 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 ok | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.713 / 83.71 / 0.7939 ok | 1.717 / 83.74 / 0.7949 | 1.700 / 83.72 / 0.7945 | +0.013 / -0.01 / -0.0006 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 ok | 0.820 / 89.57 / 0.8736 | 0.820 / 89.57 / 0.8736 | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 ok | 0.268 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9759 | +0.000 / +0.01 / -0.0002 | yes |
+
+af2: all 12 fold cases identical across default and switches, and as in the diffusion token attention round's table
+(e.g. 6mrr 1.885 / 85.34 / 0.6084, `--exact` 1.883 / 85.35 / 0.6084).
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects: `bash build.sh af2 af3 --archs="gfx942 gfx90a gfx1151"` at `92f741b` and at the head's tree, one clone
+  at one path, private /tmp; `utils/codeobj_diff.py`: verdict=identical (cf-af2 71, cf-af3 75 exports).
+- gfx950 assembly of every other kernel unchanged: device-only compile of `af3/src/af3.cu` at `92f741b` and the head,
+  721 functions other than the new ones identical (label numbers normalized); the kernel metadata differs only by the
+  eleven new `mfmatri` entries.
+- No function in any of gfx950's, gfx942's or gfx90a's builds of the four kernels mixes MFMA opcodes (the spike's
+  scanner).
+- CUDA 12.8.93, `--archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 359 warning lines (as before; none from the new
+  header); the CUDA `cf-af3` contains no `no-mfma-trimul` / `no-mfma-grid` string.
+- `jargon.py --port colabfold-cuda`: clean.
+- Spike, recorded there: gfx942 and gfx90a builds pass small cases of all four harnesses under the rocjitsu emulator (f32
+  pairs and pad tests included; triOutK without its baseline, whose 70.6 KB of LDS does not fit there); emulator
+  evidence, not a hardware pass.
+
+### Not done / for the next roles
+
+- Carry-forward: gfx942 / gfx90a / gfx1151 device code identical to `92f741b` (above), host code changed (dispatch that
+  is false off gfx950, four HIP-only flags), as in the earlier rounds; no carry-forward recorded.
+- Not run here: served, multi, refusals, the stand-in arm, `test_trunk.py`, `--profile`, end-to-end timing at 4,967
+  tokens (the validator's), cf-ef2's gate (unchanged code path).
+- triangleBlocked, the wide (256-channel and wide-card) triangle forms, a multi-GPU or lean grid attention's bias pass
+  and the confidence head's f32 row-direction `linear` keep their kernels.
+
+## Lesson for cuda-to-rocm: an f16 MFMA does not return an exactly rounded sum
+
+For `references/faults-numerics.md`, "Half-precision GEMM accuracy" (it currently says "gfx9 MFMA keeps fp32 accuracy",
+which holds for long-k drift but not per instruction).
+
+Documented (CDNA4 ISA guide): `V_MFMA_F32_16X16X32_F16` "add[s] the 16x16 matrix in the third input using fused multiply
+add" (PDF page 301), and f16 inputs and the C / D matrices ignore MODE.denorm and do not flush denormals (section 7.4,
+PDF page 68). Nothing on the width of the internal sum or how the products and C are rounded.
+
+Measured on an MI355X (gfx950), with a probe comparing each output element to the exact sum rounded once:
+- From C = 0 on random f16 tiles, 54% of the elements of `v_mfma_f32_16x16x32_f16` and 67% of
+  `v_mfma_f32_16x16x16_f16` are the exactly rounded sum; 9-13% are more than one ulp off (the cancelling sums).
+- C = 1 plus sixteen products of 1/16 ulp(1) each (exact 1 + ulp) returns 1: small terms vanish against a large one.
+  1 + 2^-24 + 2^-30 returns 1: a bit far below the largest term never reaches the rounding, which then sees a tie. A
+  single addend of 0.75 ulp is rounded correctly.
+- So a running sum carried in C costs the products added to it low bits: over K = 128 (four chained MFMAs) the relative
+  RMS error was 7.6e-8, against 6.0e-8 when each MFMA starts from zero and is added to the accumulator in f32 (1.27x).
+- In a kernel it shows only where the output keeps the accumulator's precision: an f32 result or residual update. A
+  projection accumulated through C gave 1.056x the error of the kernel it replaced on an f32 pair (up to 1.46x on single
+  rows); from zero, 0.963x, for 6-12% more time. Outputs rounded to bf16 or f16 hid it entirely.
+- Practice: where an f32 output depends on a long accumulation, start each MFMA from a zero C and add in f32 (on targets
+  with only 16-deep instructions, each half too), and check a kernel's GEMM error with a reference that takes its input
+  roundings (an f16 LayerNorm) as given, so the accumulation is not hidden behind them.
