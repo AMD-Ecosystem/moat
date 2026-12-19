@@ -25,13 +25,25 @@
 - Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`. Ruling 2026-12-18: the
   reference for kernel changes is the gates as they stand plus agreement with the card's `--exact` fold within
   the gate tolerances; no baseline file is rewritten for a kernel change.
-- Kernels in progress on side branches: pair transition `perf-spike/transition-a` (`c8c4d21`, harness
-  `perf-spike/transition-harness` `8a2a3b3`): 3.8% / 4.0% of `fusedTransitionK`'s time at 4967 / 1208 tokens,
-  passes fp64 and sweep checks, gfx942/gfx90a emulated only. Diffusion token attention (`flashGridHalf<48>`):
-  being written.
+- Update 2026-12-19 06:30: the pair transition is integrated and `review-passed` at `a2acced` (rounds `b61545f`,
+  fix `a2acced`; a 300-fold seed study found no drift against `--no-mfma-transition`). Not yet validated: one
+  gfx950 validation is planned at the head after the remaining integration rounds. A diffusion token
+  attention porter round is in progress.
+- Kernels on side branches, waiting for integration: diffusion token attention `perf-spike/diffattn-a`
+  (`2463975`, 11.0% / 7.3% of `flashGridHalf<48>`'s time at 1208 / 4967 tokens); triangle multiplication input
+  and output and the triangle attention input projection `perf-spike/trimul-a` (`4455dfd`, 10-17% of each
+  baseline). `gridOutK` is being written.
+- A measurement build combining all of them (`perf-spike/combined-profile`, `98db990`; not the port) runs cf-af3
+  openbind0 at 16.3% / 14.8% of OpenFold3 bf16's wall time at 1208 / 4967 tokens (11.3 s / 155.5 s), against
+  35.7% / 36.8% for `384689b` in the same jobs. Next kernels by measured share: `gridOutK`, the template stack's
+  `flashGridHalf<16>`, then the triangle attention's softmax.
+- ROCm defect: ROCm 10.1/10.2 compilers miscompile dependent mixed-opcode MFMA pairs on gfx950 (section "ROCm
+  defect found during the port"); fixed in 10.3. No shipped kernel has the pattern. Reporting is GMNGeoffrey's
+  call.
 
-Next step: the pair transition porter round, then the upstream sync porter round, each reviewed (Neon findings,
-then Astra verdict), then one gfx950 validation at the combined head, then an end-to-end re-profile.
+Next step: integration rounds for diffusion attention, then triangle multiplication (with `gridOutK` if ready),
+then the upstream sync, each reviewed (Neon findings, then Astra verdict), then one gfx950 validation at the
+combined head and an end-to-end timing.
 The brief the triangle attention round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
