@@ -152,7 +152,11 @@ speed tuning, the ROCm defects). One is filed upstream: https://github.com/ROCm/
   `--accept-model-terms=alphafold3`, always give an explicit non-af3 `--model=`. Use only: AF2 (CC BY 4.0),
   boltz2 (MIT), intellifold2 (Apache-2.0), opendde v1 (Apache-2.0). Skip af3, protenix2, opendde_v2,
   rosettafold3, helico, mol1. openbind0 (OpenFold3 / OpenBind-0, Apache-2.0) is usable by GMNGeoffrey's
-  ruling ("OpenFold3 (OpenBind-0) weights").
+  ruling ("OpenFold3 (OpenBind-0) weights"). ESMFold2 models (ESMFold2, ESMFold2-Fast, ESMFold2.1, and the
+  Synthyra ESMFold2-600/-300 used by `ef2-fast-600m`) and ESM-C 300M/600M/6B are usable by GMNGeoffrey's ruling
+  of 2026-12-19. All are MIT: the af3-any-model card lists `esm.*` as MIT, and ESM-C's "other" tag only links the
+  code's third-party notice, whose licences are all permissive. The Biohub acceptable-use policy (no abusive use)
+  applies. Evidence: the ef2 pre-work licence survey.
 - The bar is upstream's `gate.py` gates plus `--exact`. Nine af3-only gate inputs run with Boltz-2 instead
   ("Boltz-2 stand-in"), as notes-only commands.
 - Per-card af2 baseline files: a case that misses the A100 file while agreeing with the card's own `--exact`
