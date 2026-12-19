@@ -4,7 +4,7 @@
 
 - Head `384689b` (2026-12-19: the native-MFMA triangle attention on gfx950, `cb0571d`, plus its review fixes: bias
   padding zeroed, HIP-only flag; "Porter round 2026-12-19" and "Porter fix round 2026-12-19" near the end), stage
-  `ported`, awaiting re-review. Every platform's evidence is from before it. At `f20a43a`: gfx950 validated
+  `review-passed`, awaiting validation at `384689b`. At `f20a43a`: gfx950 validated
   on hardware; gfx942 and gfx90a carried forward (compiled-code comparison); gfx1201 and gfx1100 still at
   `195aefeb`, needing real runs (emulator evidence only: "Emulated gfx1100 and gfx1201 checks"); linux-gfx1151
   `blocked`: its gates passed only with system ROCm 7.2 libraries loaded by mistake, and the 10.1.0 rerun can't run
@@ -19,8 +19,7 @@
   `flashGrid2R`'s time on MI355X and won a three-way comparison with blind reviews.
 - Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`.
 
-Next step: re-review of `cb0571d..384689b` (the two findings answered in "Porter fix round 2026-12-19"), then the
-validator's gfx950 run. The host changes at `cb0571d`
+Next step: validator's gfx950 run at `384689b`. The HIP host changes introduced at `cb0571d`
 rule out a device-only carry-forward for gfx942 and gfx90a. The brief the integration round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
@@ -7249,4 +7248,15 @@ None (0 High, 0 Medium, 0 Low).
 - **Full `f20a43a..384689b` spot-check:** Non-gfx950 device passes (`gfx942`, `gfx1100`, `gfx1201`) still emit 0 kernels
   from `flash_mfma.cuh`; `jargon.py --port colabfold-cuda` clean; 0 commits behind `origin/main`; commit `384689b` title is
   71 chars with `[ROCm]` prefix, ASCII-only, AI disclosure and fenced Test Plan present, no `Co-Authored-By` trailer.
+
+## Review 2026-12-19 (Astra, reviewer of record, linux-gfx950, 384689b)
+
+`moat-port` at `384689bf5fae4532fb97a39052f01c662b6f7ea8`: re-reviewed
+`cb0571d..384689b` against both findings from the `f20a43a..cb0571d` review.
+`af3/src/flash_mfma.cuh:201-212,346` clears padding before both selector
+products for every partial tile, including a partial first tile. The MI355X
+padding logs show 48 finite, identical comparisons at `384689b` and 36
+failures at `cb0571d`. `af3/src/common.cuh:107-109,128-130` limits both the
+setting and the parser branch to HIP. Both findings closed; no additional
+findings from Neon or this review. Verdict: `review-passed`.
 
