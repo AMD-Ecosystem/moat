@@ -1,61 +1,53 @@
 # colabfold-cuda notes
 
-## Current state, 2026-12-19 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
+## Current state, 2026-12-20 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
 
-- Head `384689b` (2026-12-19: the native-MFMA triangle attention on gfx950, `cb0571d`, plus its review fixes: bias
-  padding zeroed, HIP-only flag; "Porter round 2026-12-19" and "Porter fix round 2026-12-19" near the end), stage
-  `review-passed` (Neon findings, then Astra verdict). gfx950 validated on hardware at `384689b` ("Validation
-  2026-12-19 (linux-gfx950 ...)"): every gate passes, every default fold is within the gate tolerances of its
-  `--exact` fold, and no baseline file was rewritten. gfx942 and gfx90a stay at `f20a43a` and read
-  `revalidate`: their device code is identical, but the HIP host code changed (flag, dispatch, arch check), so
-  they need hardware runs. gfx950 alone satisfies `wave64`. gfx1201 and gfx1100 still at
-  `195aefeb`, needing real runs (emulator evidence only: "Emulated gfx1100 and gfx1201 checks"); linux-gfx1151
-  `blocked`: its gates passed only with system ROCm 7.2 libraries loaded by mistake, and the 10.1.0 rerun can't run
-  on that host ("Correction 2026-12-18" at the top of its validation section). So the `wave32` gate has no
-  10.1.0 evidence at the head.
-- CUDA: the sm_70..sm_100 compile passed at `dceaeb5` (CUDA 12.8), and on an RTX 3090 the port's CUDA build gives
-  byte-identical trunk outputs to upstream's.
-- Correctness against OpenFold3 for `openbind0` (ruled usable by GMNGeoffrey): `--exact` matches at the 1-ulp
-  matmul-noise level; the default path's drift is upstream's bf16 pair, also on NVIDIA (sections near the end).
-- Speed at `384689b` on MI355X (cf-af3 openbind0, 3 recycles, 200 steps, 5 samples), wall time as % of OpenFold3
-  bf16-mixed: 34.1% at 1208 tokens, 34.9% at 4967 (with `--no-mfma-attn`: 48.1% and 96.0%). The new triangle
-  attention kernel takes 11.0% / 9.6% of `flashGrid2R`'s time at 1208 / 4967 tokens. Q is scaled on the f32 dot,
-  not pre-scaled in f16: the f16 pre-scaling put af2 `1brs-multimer` and a 1208-token openbind0 fold outside
-  agreement with `--exact` (GMNGeoffrey authorized the change).
-- Ruling 2026-12-18 (GMNGeoffrey): deferral `colabfold-cuda-speed-tuning` -> `now`. Ruling 2026-12-18: the
-  reference for kernel changes is the gates as they stand plus agreement with the card's `--exact` fold within
-  the gate tolerances; no baseline file is rewritten for a kernel change.
-- Update 2026-12-19 14:20: head `e22fe80a`, stage `review-passed` (each round reviewed by Neon findings, then
-  Astra verdict). Integrated on `moat-port`, gfx950 only, each with a HIP-only off switch; `--exact`, cf-af2,
-  cf-ef2, CUDA and every other target unchanged:
-  - triangle attention (`384689b`, validated on gfx950);
-  - pair transition (`a2acced`; a 300-fold seed study found no drift against `--no-mfma-transition`);
+- Head `26ad90cd`, stage `review-passed`, linux-gfx950 `completed` at the head ("Validation 2026-12-20
+  (linux-gfx950 ... 26ad90cd"). Every review this weekend: Neon findings first (no lock), then Astra verdict.
+- Rounds on `moat-port` since `f20a43a`, each gfx950 only with a HIP-only off switch; `--exact`, CUDA and every
+  other target unchanged:
+  - triangle attention (`384689b`);
+  - pair transition (`a2acced`; a 300-fold seed study found no drift);
   - diffusion token attention (`92f741b`);
   - triangle multiplication input/output and grid input/output projections (`b201e603`; masked grid inputs
     decline to the generic kernel);
   - template stack attention (`8050da72`);
-  - upstream sync to `836606c4`, cpp `c2f035d` (`e22fe80a`; the merge changed none of the native kernels).
-  gfx950 validation at `e22fe80a` (gates, `--exact` and all-switches-off arms, every harness, end-to-end timing
-  against OpenFold3 bf16) is running. A measurement build with all these kernels ran cf-af3 openbind0 at
-  16.3% / 14.8% of OpenFold3 bf16's wall time at 1208 / 4967 tokens, against 35.7% / 36.8% for `384689b`.
-- ROCm defect: the ROCm 10.1/10.2 compilers miscompile dependent mixed-opcode MFMA pairs on gfx950 (section
-  "ROCm defect found during the port"); fixed in 10.3. No shipped kernel has the pattern. Reporting is
-  GMNGeoffrey's call.
-- Rulings 2026-12-19 (GMNGeoffrey): `colabfold-cuda-ef2` -> `now`; ESMFold2 and ESM-C weights usable;
-  `colabfold-cuda-masked-grid-nonfinite` -> `defer`. Open for a person: the hipBLASLt start-up prewarm (about
-  1.5 s per process at 1208 tokens) is listed as a future option, not done.
+  - upstream sync to `836606c4`, cpp `c2f035d` (`e22fe80a`);
+  - cf-ef2 (ESMFold2) on HIP (`65c597ce`, `0f86a40f`, `adb904be`, README `badf23bd`/`6b8f50bd`/`26ad90cd`): the ef2
+    gate passes on MI355X except the oracle arm, which needs private tools. FP8 is off on HIP by construction.
+    No native-MFMA kernels for ef2 on `moat-port`.
+- Validation: gfx950 at `e22fe80a` covered gates, `--exact` and all-switches-off arms, every harness and timing.
+  At `26ad90cd` it covered the ef2 gate; af2/af3 binaries are byte-identical to `e22fe80a`'s. gfx942 and gfx90a
+  are at `f20a43a` and need hardware runs, because the HIP host code changed. gfx1201 and gfx1100 are at
+  `195aefeb`, and linux-gfx1151 is `blocked`, so the `wave32` gate has no 10.1.0 evidence at the head. gfx950
+  satisfies `wave64`.
+- Speed on MI355X at `e22fe80a` (cf-af3 openbind0, 3 recycles, 200 steps, 5 samples), wall time as % of OpenFold3
+  bf16-mixed: 15.1% at 1208 tokens (9.85 s against 65.4 s) and 12.3% at 4967 (129.3 s against 1047.8 s). With
+  every native kernel off: 30.3% and 12.8% of that run's own time, compared in the same jobs. At `f20a43a` it
+  was about 45% / 95% of OpenFold3. cf-ef2 `ef2-fast-600m` at 1208 tokens takes 15.1 s.
+- Correctness: every default fold is within the gate tolerances of its `--exact` fold. No baseline file was
+  rewritten. Seed studies found no systematic pTM shift (30 seeds at 1208 and 444 tokens). A 2,278-token ef2
+  complex flips between two deterministic outcomes on a one-step bf16 difference in the transition's chunking:
+  sensitivity, not a defect ("Kernel-level comparison and the lever that moves the fold").
+- Rulings: 2026-12-18, speed tuning -> `now`; the reference for kernel changes is the gates plus agreement with
+  `--exact`, with no baseline rewrites. 2026-12-19: `colabfold-cuda-ef2` -> `now`; the ESMFold2 and ESM-C weights
+  are usable; `colabfold-cuda-masked-grid-nonfinite` -> `defer`.
+- ROCm defect: the ROCm 10.1/10.2 compilers miscompile dependent mixed-opcode MFMA pairs on gfx950
+  (llvm/llvm-project#218363, fixed in 10.3; section "ROCm defect found during the port"). No shipped kernel has
+  the pattern. Reporting is GMNGeoffrey's call. Lesson for cuda-to-rocm awaiting promotion: an f16 MFMA does not
+  return an exactly rounded sum.
+- Open for GMNGeoffrey:
+  - ef2 native-MFMA kernels exist on side branches: C=256 triangle multiplication `perf-spike/ef2-trimul-a`
+    `6a28643` (8% / 12% of baseline) and C=256 transition `perf-spike/ef2-transition-a` `d22a21b` (8.4%). They
+    aren't integrated, because the speed ruling named cf-af2/af3.
+  - The hipBLASLt start-up prewarm (about 1.5 s per process at 1208 tokens) is a future option.
+  - The fork's `main` mirror is still at `1ca029db`, which makes `audit-commits` flag upstream commits.
+  - Upstream has moved past `836606c4`.
 
-- Update 2026-12-19 evening: gfx950 validated at `e22fe80a`. ef2 porter round done: head `badf23bd` (cf-ef2 on
-  HIP: build, `fp8Max()` scales, README), stage `ported`. ef2 gate (every arm but the unrunnable oracle) passes on
-  MI355X; af2/af3 binaries are byte-identical to `e22fe80a`'s ("Porter round 2026-12-19: cf-ef2 (ESMFold2) on HIP").
+Next step: a re-profile of cf-af3 at `26ad90cd` to choose the next kernels. The remaining mma.sync-emulation
+kernels (`gridOutK` is done; see the profile) and the triangle attention's softmax are candidates; a
+wave-specialised design is noted in the softmax spike.
 
-- Update 2026-12-19 night: the cf-ef2 review asked for changes (short-of-room blocked triangle launched a
-  compiled-out e4m3 kernel on gfx942/gfx950). Fixed: head `6b8f50bd`, stage `ported` ("Porter round 2026-12-19
-  (fix): ef2 short-of-room triangle"). One open observation there: a 2,278-token low-confidence complex moves pTM
-  by 0.046 on the short-of-room path.
-
-Next step: review of `badf23bd..6b8f50bd` (and the cf-ef2 round with it), then ef2 validation on gfx950 (af2/af3
-evidence carries: identical binaries).
 The brief the triangle attention round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
