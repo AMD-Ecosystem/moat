@@ -7382,3 +7382,40 @@ Check the boundary above and verify the default arm retains its arithmetic.
   numerical sensitivity. Varying the seed does not isolate the mask or
   prove why two devices differ at a fixed seed. No separate HIP defect
   established there. No GPU run in this review.
+
+## Porter fix round 2026-12-20: FMA contraction in af2's float32 template distance (answers the 46245778 review)
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `changes-requested`
+(`46245778`). Compile-only work on the linux-gfx1151 host (TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang
+24; nvcc 12.8.93). No GPU run: the gfx950 device code did not change (below).
+
+Fork commit `bd45ab8ae56ecdb63b86511a5a6deb70e868b6f6` on `moat-port` (parent `46245778`, a new commit, pushed
+fast-forward): `[ROCm] af2: no FMA in the float32 template distance's squares`.
+
+- The finding (Astra's blocker): `af2/src/templates.cuh` `templatePairInputMonomerK<false>` (the `--f32` path) squares
+  each coordinate difference with `__fmul_rn` so the squared distance rounds product then sum, as JAX does. Under hipcc
+  `__fmul_rn` is a plain multiply, and the default contraction fused it into the add. Checked in float32: the difference
+  (0, 4.900, 4.999) sums to 49.0 rounded separately and to 49.000004 fused, across the bin edge.
+- The fix: in the `!Fast` branch (now an `if constexpr` with braces), HIP only, `#pragma clang fp contract(off)` scoped
+  to that block, then `d2 += d * d`. CUDA keeps `__fmul_rn`; the default (`Fast`) path is unchanged and may still fuse.
+  No global flag changed.
+- Device code (`bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201"` at `46245778` and at
+  the fix, one clone at one path; `codeobj_diff` plus the per-function `isa_diff.py`):
+  - cf-af3 and cf-ef2: identical (device ISA and exports), so every native kernel is unchanged.
+  - cf-af2: one function changed, `templatePairInputMonomerK<false>`, on gfx90a, gfx1100, gfx1151 and gfx1201;
+    gfx942 and gfx950 unchanged (their code had no contracted square there), every other function identical on
+    every target.
+  - In that function (`hipcc --cuda-device-only -S`): gfx90a `v_fmac_f32 v0, v14, v14` becomes `v_mac_f32 v0, v14, v14`.
+    CDNA2 ISA guide, VOP3 opcode table: V_MAD_F32 "1ULP accuracy, denormals are flushed" against V_FMA_F32 "Fused ...
+    0.5ULP accuracy". LLVM forms this unfused mad from a separate multiply and add only where denormals are flushed,
+    which the build's `-fgpu-flush-denormals-to-zero` already does. gfx1100 / gfx1151 / gfx1201: two `v_fmac_f32` become
+    `v_mul_f32` plus `v_add_f32`.
+- CUDA: `nvcc -std=c++17 -O3 --use_fast_math -ptx src/af2.cu` for sm_75, sm_80, sm_89, sm_90a and sm_100a at both
+  commits: PTX identical (comment lines excluded).
+- The gfx950 binary's device code is identical to `46245778`'s, so the af2 gate was not rerun. The af2 gate on a
+  gfx90a, gfx1100, gfx1151 or gfx1201 card would exercise the changed function; none was run here.
+- `jargon.py --port colabfold-cuda`: clean.
+- Same pattern elsewhere, left as found (outside this finding; for the reviewer or a person to rule): `__fmul_rn` /
+  `__fadd_rn` that HIP also compiles to plain operations, so contraction can fuse them: `af2/src/dropout.cuh:74`
+  (`x0 + __fmul_rn(scale, v)` on the float32 path, "Match XLA's separate multiply and add"),
+  `af3/src/common.cuh:481/569`, `ef2/src/diffusion.cuh` (about 20 sites) and `ef2/src/triin90.cuh:409-410`.
