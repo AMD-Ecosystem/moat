@@ -9625,3 +9625,60 @@ Memory-fault run, checked afterwards: the first process to fault was the warm-up
 `HSA_STATUS_ERROR_MEMORY_FAULT` in the HIP runtime's own `__amd_rocclr_fillBufferUnAligned` (a buffer memset at 65,536 x 256 threads), before any cf-af3 kernel, let alone a native-MFMA one, had run; the
 `--exact` arm, which uses none of those kernels, faulted identically. It reads as a fault of that node's GPU, not of the code. The same seeds and arms, same binary, passed on the rerun on another node
 (`cfexact` seed 127 and all arms of seeds 128 to 130, rc 0). The core files are kept in that job's output directory and were not opened.
+
+## Review 2026-12-19 (Astra, cf-ef2, moat-port e22fe80a..badf23bd)
+
+Request changes. The HIP build enables cf-ef2, including a blocked triangle
+whose FP8 input kernel does no work. Static review and disassembly only.
+
+### Blocked triangle reads unwritten scratch
+
+`ef2/src/trunk.cuh:626` tests library FP8 support, not whether the input
+kernel exists. On gfx942, gfx950 and gfx12 by default, the two calls at
+`:563,568` reach `ef2/src/fused256.cuh:103-105` with one-byte `TA` and
+`LF_CUDA_ARCH=700`. `af3/src/fused256.cuh:601-603` returns immediately.
+`llvm-objdump -d` shows just `s_endpgm` for the bf16-pair, half-gate
+specialization (16 warps on the retained gfx942 build of `badf23bd`, four
+warps on gfx950 at `87bc4b29`, same kernel source). This is a valid launch,
+not a trap. `trib.bq`, `trib.aq` and `trib.t2` have no other producer. If
+hipBLASLt accepts the shape, the contraction and output gate read stale or
+uninitialized data (`trunk.cuh:569-572`); an unsupported shape can instead
+fail explicitly (`af3/src/tricontract.cuh:109`). No wrong fold was measured.
+
+For `ef2-fast-600m` on one device, `shortPair` enables streamed z and bf16
+storage even though `bf16Mma()` is false (`ef2/src/ef2.cu:254-255,363-364`,
+`ef2/src/trunk.cuh:847-851`). It does not alone trigger the bug. With 256
+channels, the first test is `18 * 4 * 256 * T^2 > room`; the second requires
+`!roomFor` at `trunk.cuh:639-645`. For the first block, assuming nominal
+capacity `M`, no other allocations and no reusable triangle scratch, these
+are `room = M - floor(M/20)` and
+`2 * 256 * T^2 + 5 * 2 * 256 * roundUp(T,8)^2 + floor(M/8) >= M`
+(`af3/src/common.cuh:1605-1609,1624-1633,1685-1716`). The first token counts
+for short and blocked respectively in that model are 3,993 and 9,385 on a
+288 GiB MI355X, 3,260 and 7,658 on a 192 GiB MI300X. Live allocations can
+move both earlier; there is no fixed per-card cutoff. Check `--mem` for
+`room ftri.a ... no` rather than inferring coverage from parking alone.
+Parcae's one-rank split takes a different path (`ef2/src/ef2.cu:212,380-389`).
+
+Guard `trunk.cuh:626` with `fp8Mma()` (same as `fp8Tensor()` on CUDA,
+false on HIP) and exercise `triangleBlockedFusedAs<half, float>` against
+`--no-fp8` under verified memory pressure. Do not change the shared kernel
+for this: the analogous cf-af3 call cited in the first review is gated by
+`blockedFused()` and `bf16Tensor()` (`af3/src/pairtrack.cuh:793-796,912-915,1042`),
+so that call is unreachable on HIP.
+
+### Precision claims
+
+- `README.md:83-85` and `plan.md:371-374`: distinguish bf16 pair storage
+  from bf16 MMA. The short path stores bf16 on HIP; the sharded path also
+  explicitly uses bf16 triangles (`ef2/src/mgtrunk.cuh:38-39`). Scope the
+  default FP8 statement to the binaries and paths that actually use it.
+- `notes.md:9440-9444`: the blocked triangle uses no `fp8Max()` scale. On
+  gfx942 the 67,584-byte big form exceeds 64 KiB, so `transition256` takes
+  its other branch (`ef2/src/trunk.cuh:347-378`); the FP8 input and tower
+  scale sites are also gated off. The scale change is defensive there.
+- `notes.md:9496-9497` names the PTX comparison's revision, not a PTX
+  comparison at `badf23bd`. Do not extrapolate it: `0f86a40f` adds a float
+  argument to both tower kernels (`plm/esmc.cuh:228,251`), still 448 on
+  CUDA. The head's nvcc compile is separate evidence; PTX identity is not
+  required.
