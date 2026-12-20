@@ -7224,3 +7224,116 @@ I did not write a baseline.
 - Not run: the af2 oracle arm (no data), the ef2 oracle arm (needs tools outside the repository), test_affinity, the
   af3 served-seeds row (it names no model and would fetch AlphaFold 3's weights), FoldBench (new upstream harness; it
   needs the FoldBench data set and its scorer).
+
+## Review 2026-12-20 (Neon, first reviewer, second upstream sync, delta 770dd6ab..46245778; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `770dd6ab..46245778` (merge commit `46245778` bringing in upstream
+`sokrypton/colabfold-cuda` `836606c4..a5678072`, 8 commits, plus `af3/src/common.cuh` and `cpp` conflict resolutions),
+`colabfold-cpp` `moat-port` @ `e81cee2` (merge of `8ee1833`), the `notes-archive.md` move (`c2a75ca1`), and the porter
+notes (`notes.md:7041-7226`). `jargon.py --port colabfold-cuda` clean, `jargon.py -C projects/colabfold-cuda/src/cpp
+--commits 8ee1833..e81cee2` clean, 0 modified tracked files in the fork clone (only untracked `.build-sync.log`), no new
+`## Lesson for` sections, no work lock taken, no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 2 Medium, 1 Low.
+
+1. **[Medium, confirmed] `__fmul_rn(d, d)` in `af2/src/templates.cuh:199` silently contracts to FMA under `hipcc` without `-DOCML_BASIC_ROUNDED_OPERATIONS`**
+   (`af2/src/templates.cuh:199`, `build.sh:211,214`).
+   - Upstream `f9c0c359` templated `templatePairInputMonomerK<bool Fast>` so the `--f32` arm (`Fast = false`) writes
+     `d2 += Fast ? d * d : __fmul_rn(d, d);` to prevent FMA contraction at strict distance bin edges.
+   - In AMD clang 24's `__clang_hip_math.h:260-272` (force-included before `-include hip/cuda_to_hip.h`), `__fmul_rn`
+     expands to `return __x * __y;` unless `OCML_BASIC_ROUNDED_OPERATIONS` is defined on the compiler command line (and
+     `__fadd_rn` at lines 205-217 similarly expands to `return __x + __y;`). Because clang for HIP defaults to
+     `-ffp-contract=fast`, `d2 += __fmul_rn(d, d)` contracts into FMA.
+   - Direct AMDGCN ISA proof (TheRock ROCm 10.1.0 `hipcc -x hip -O3 -std=c++17 -fgpu-flush-denormals-to-zero -S
+     --cuda-device-only` with `build.sh`'s `-Ihip/shim -include hip/cuda_to_hip.h`):
+     - `gfx950` (full `af2/src/af2.cu`): `templatePairInputMonomerK<true>` and `<false>` compile to identical 452-line
+       ISA (0 differing instructions after label normalization); `d2` avoids FMA on `gfx950` and `gfx942` only
+       accidentally via `v_pk_mul_f32` + `v_pk_add_f32` SLP vectorization.
+     - `gfx90a`: `templatePairInputMonomerK<false>` emits `v_fmac_f32_e32 v0, v14, v14` on `k = 2`.
+     - `gfx1100` (and RDNA targets without `v_pk_mul_f32`): `templatePairInputMonomerK<false>` emits `v_mul_f32_e32`,
+       `v_fmac_f32_e32`, `v_fmac_f32_e32`, contracting both `k = 1` and `k = 2` identically to `Fast = true`.
+   - The same contraction also hits pre-existing `__fmul_rn` / `__fadd_rn` sites in `af2/src/dropout.cuh:74` (`--f32`),
+     `af3/src/common.cuh:481,569`, and `ef2/src/diffusion.cuh:199-306,885-910` (no `__fdiv_rn`, `__fsqrt_rn`, or
+     `__d*_rn` calls exist in `af2`, `af3`, or `ef2`).
+   - Fix: add `-DOCML_BASIC_ROUNDED_OPERATIONS` to the `hipcc` compile commands in `build.sh:211,214` (a `#define` inside
+     `hip/cuda_to_hip.h` is too late because clang force-includes `__clang_hip_math.h` before `-include` headers; verified
+     that a `#define` in `-include` still emits `v_fmac_f32_e32`). Verified `-DOCML_BASIC_ROUNDED_OPERATIONS` compiles
+     and links cleanly across all six targets (`gfx950`, `gfx942`, `gfx90a`, `gfx1151`, `gfx1100`, `gfx1201`), inlining
+     `__ocml_mul_rte_f32` to plain `v_mul_f32_e32` + `v_add_f32_e32` on `gfx90a` and `gfx1100` for `Fast = false` (no
+     `s_call`, no mode changes) while keeping `v_fmac_f32_e32` on `Fast = true`. If avoiding any code-object diff in
+     `cf-af3`/`cf-ef2` is desired for this sync, pass it for `af2` only or use a `#pragma STDC FP_CONTRACT OFF` helper
+     for `af2/src/templates.cuh:199`; passing it in `build.sh` leaves all upstream `.cuh` sources untouched.
+
+2. **[Medium, confirmed] `bench/foldbench/run.py:37` calls `nvidia-smi` unguarded and crashes on ROCm-only hosts**
+   (`bench/foldbench/run.py:34-39`, added in upstream `f8b69b5d`).
+   - `sh = lambda *c: subprocess.run(c, ...).stdout.strip()` does not catch `OSError`, and line 37 unconditionally runs
+     `sh("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader", "-i", "0")` when writing `run.json`,
+     before invoking `./cf-af3`.
+   - Verified directly with `nvidia-smi` absent from `PATH`: `bench/foldbench/run.py` exits 1 immediately with
+     `FileNotFoundError: [Errno 2] No such file or directory: 'nvidia-smi'`.
+   - Fix: catch `OSError` around `nvidia-smi` in `bench/foldbench/run.py:34-38` and fall back to `gate_baseline.amd_gpu()`
+     (from `gate_baseline.py:42-53`, or `rocminfo` directly), keeping NVIDIA output unchanged.
+
+3. **[Low, confirmed] Porter notes inaccurately state `templatePairInputMonomerK` is elementwise with no warp-level code**
+   (`projects/colabfold-cuda/notes.md:7108-7110`).
+   - `notes.md:7108-7110` says `templatePairInputMonomerK<bool Fast>` is "Elementwise, as before... No warp-level code in
+     either."
+   - In fact `af2/src/templates.cuh:189-206` uses 32-lane sub-warp indexing (`lane = threadIdx.x & 31`, `ij = blockIdx.x *
+     (blockDim.x / 32) + threadIdx.x / 32`) and two `__ballot_sync(~0u, ...)` calls (lines 202 and 205). The warp code is
+     pre-existing (not added in `f9c0c359`) and is wave32/wave64-safe (`ij` is uniform across each 32-lane sub-warp and
+     `hip/cuda_to_hip.h:421-423` shifts `__ballot(predicate)` by `__lane_id() & ~31u`). Non-blocking; worth correcting the
+     notes record so future readers do not treat the kernel as elementwise.
+
+### Verification
+
+- **Port diff before (`836606c4..770dd6ab`) vs after (`a5678072..46245778`):** exact same 61 files changed (`Only in
+  before: []`, `Only in after: []`). Only 3 files differ between the two port diffs: `af2/README.md` (context line only,
+  upstream deleted the `--exact` row above the port's `--profile` hunk), `cpp` (gitlink `d257e05 -> e81cee2`), and
+  `af3/src/common.cuh` (all three conflict hunks cleanly resolved: `ProcessSettings` keeps `f32` plus all 9 `#if
+  defined(__HIP__)` `noMfma*` fields; `processSettings` parses `--fast`, `--f32`, `--exact` -> `--f32`, then all 9
+  `--no-mfma-*` flags; HIP `fp8Tensor()` now checks `proc().noFp8 || proc().f32`, matching CUDA).
+- **Native-MFMA kernels under the new flag semantics:** all 9 `--no-mfma-*` switches parse in `af3/src/common.cuh:162-170`.
+  Re-read every dispatch site and its caller guard: `flash.cuh:2074` (`mfmaa::gridRun`, inside `flashGrid<half>`),
+  `diffusion.cuh:1393` (`mfmaa::tokenRun`, `T = half`), `pairtrack.cuh:2043` (`mfmaa::templateRun`, `T = half`),
+  `fusedtransition.cuh:692` (`mfmat::transitionRun`, called only from `pairtrack.cuh:1363` `T = half`),
+  `evoformer.cuh:846` (`mfmat::transitionReluRun`, gated on `FAST`), `pairtrack.cuh:1286,1295,1905,1906` (`mfmatri::*`,
+  `T = half`, staged `gridInStagedK`), `evoformer.cuh:1734,1742,1956,1957` (`mfmatri::*`, gated on `FAST`), and
+  `fusedtriangle.cuh:1003` (`lnHeads128Mfma`, called only from `trunk.cuh:2421,2461` `T = half`). Under `--f32` or
+  `--exact`, `af2.cu:993-994` sets `FAST = false`, `af3.cu:157-158` leaves `fast = DIFF_HALF = ATOM_HALF = CONF_HALF =
+  F32_TF32 = false`, and `ef2.cu:698-699` sets `FAST = false`; no native-MFMA kernel is reachable under `--f32` or
+  `--exact`, and all still run on the default path. Porter's `rocprofv3 --kernel-trace --stats` counts corroborate this
+  (cf-af3 boltz2: 19 kernels / 8900 dispatches default, 0 on `--f32`, 0 on `--exact`, 0 with all 9 switches; cf-af3
+  openbind0: 20 / 7908 default including `gridK<Config<16,...>>` x 32, 0 on `--f32`, 19 on `--no-mfma-tmpl-attn`; cf-af2
+  6mrr: 10 / 2516 default, 0 on `--f32`, 0 with all switches).
+- **`cpp` submodule merge:** `46245778` pins `cpp` at `e81cee2db96884b18ab235133b5ea0d33243033b`, pushed to
+  `AMD-Ecosystem/colabfold-cpp` `moat-port`. Both upstream `a5678072`'s pin (`8ee1833`) and prior port (`d257e05`) are
+  ancestors of `e81cee2`; `git diff 8ee1833..e81cee2` is solely the 1-line `af3/src/rigid.cuh:84` `#if defined(__CUDACC__)
+  || defined(__HIPCC__)` port edit. Upstream's `cpp` delta (`c2f035d..8ee1833`, 8 files) is pure C++17 host code
+  (`chainIdsByAsym`, `loadChainNames` with `thread_local` storage, modified-base handling, `--exact` removed from help).
+- **`notes-archive.md` move (`c2a75ca1`):** diffed `c2a75ca1~1:notes.md` against `c2a75ca1:notes.md` and
+  `c2a75ca1:notes-archive.md`: 4,025 lines removed from `notes.md`, 4,029 lines in `notes-archive.md` (verbatim match plus
+  the 4-line archive header and 3 blank-line boundary adjustments, 0 content lines lost). Every `## Lesson for` section
+  remains in `notes.md` (verified via grep and `moatlib.py lessons`); `notes.md` is now 626 KiB.
+- **Hygiene and ancestry:** `46245778` (47-char title, explains both conflict resolutions, ASCII only, no `Co-Authored-By`,
+  consistent with prior sync merge commit `165d31a2`) and `cpp` `e81cee2` are clean. `a5678072` (current
+  `sokrypton/colabfold-cuda` `main`) and `770dd6ab` are both ancestors of `46245778`; 0 commits behind `origin/main`
+  (note: `AMD-Ecosystem/colabfold-cuda` `origin/main` is still at `1ca029db`, so `check.py`'s slow `commits` gate scans
+  upstream's own commits `a567807..` until the fork's `main` mirror is fast-forwarded -- not a defect in `46245778`).
+  `notes.md:7041-7226` has no forbidden infrastructure/host-path strings.
+- **The `ef2 6mrr` gate miss:** evidence supports "dropout noise plus cross-GPU float32 rounding sensitivity, not a port
+  defect". `zInitLmDropout` (`ef2/src/trunk.cuh:713-721`) runs the existing elementwise `dropoutK` with pure `uint64_t`
+  `mix64` counter-based RNG scaled by exact `2^-24` (`1.f / 16777216.f`), bit-identical on CUDA and HIP, and `ef2` builds
+  without `--use_fast_math` / `-fgpu-flush-denormals-to-zero`. On MI355X, default (`1.752 A / 77.76 / 0.7320`) matches
+  `--f32` (`1.750 A / 77.74 / 0.7316`, delta `+0.002 A`) and stays within `0.004 A` of `--f32` across all 8 seeds;
+  `--lm-dropout=0` reproduces the pre-dropout `26ad90cd` validation to the digit (`1.706 / 78.48 / 0.7532`, `--f32`
+  `1.690`, already `+0.032 A` from A100's `1.674 A`); seeds 1-8 span `0.579` to `1.736 A` (`1.157 A` swing) against a
+  `0.050 A` gate tolerance (`1.752 - 1.683 = +0.069 A`, `+0.019 A` over tolerance). Open for a person's ruling (e.g., a
+  per-card `ef2` baseline via `gate_baseline.py`), not a port code defect.
+- **Fault-class sweep (`cuda-to-rocm/references/`):** walked every reference file against `836606c4..a5678072` and
+  `46245778`: `faults-numerics.md` -> Finding 1 (`__fmul_rn` FMA contraction); `upstream-sync.md` / host tooling ->
+  Finding 2 (`bench/foldbench/run.py:37` `nvidia-smi`); `faults-wavefront.md`, `faults-memory-streams.md`,
+  `build-headers-macros.md`, `build-cmake-link.md`, `libraries.md`, `platform-limits.md`, `performance.md`, `naming.md`,
+  `validation.md` clean; `faults-textures-interop.md`, `windows.md`, `linux-host-setup.md` not applicable.
+
