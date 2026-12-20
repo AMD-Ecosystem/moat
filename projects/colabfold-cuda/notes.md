@@ -10905,3 +10905,145 @@ every client and every cold fold (`cpp/featurise/standalone.cpp:905-910,1022-103
   order and repeat its first on one server per model. Compare to the same
   cold cases with `served.py:66-73,120-135` (including affinity JSON).
   Record this as model-filtered coverage, not the full upstream served arm.
+
+## Validation 2026-12-20 (linux-gfx950, MI355X, validator; revalidation at 770dd6ab: af2 pair transition, af2 triangle multiplication and grid projections, af3 lnHeadsK and staged gridInK; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24)
+
+Scope: colabfold-cuda `moat-port` @ `770dd6abf2a513355a4e5dbc29f3cca1753851ca` (head_sha = reviewed_sha, stage `review-passed`). The fork tree was exported from the clean checkout
+(`git ls-files --recurse-submodules`; `git status --porcelain` shows only the untracked `.build-sync.log`) to a MI355X host and built in a CPU-only job. One MI355X
+(`gate_baseline.gpu()` = `mi355x`) a GPU job, one job at a time, every GPU run under `ulimit -c 0` in the pinned `rocm/pytorch` container used only as the runtime, the
+stage mounted read-only (no gate baseline file written). Weights: the "use" models only (boltz2 at its re-pinned blob, intellifold2, opendde, openbind0, the cached AF2
+five, the ESMFold2 set); every `cf-af3` call with an explicit non-af3 `--model=`; each step aborts if `af3am-af3` exists in the cache (it did not); no `--accept-model-terms`.
+
+### Build and binary identity
+
+```
+bash build.sh af2 af3 ef2 --archs=gfx950     # head: cf-af2 15ee172660f35f980a2496a8e00e1f38, cf-af3 679fc0e66d0f45f29050a27d44980d5e, cf-ef2 f224c09e2a25d321fac3a62c4ff69218; 0 errors
+```
+`strings cf-af3 | grep -c -- --no-mfma-<name>` = 1 for each of attn, transition, token-attn, trimul-in, trimul-out, grid-in, grid-out, tmpl-attn, ln-heads.
+
+cf-ef2: the `26ad90cd` tree (the earlier validation's exported tree minus its binaries) was rebuilt at the head tree's own path and compared with `cmp`. cf-ef2 is NOT byte-identical
+(19,525,944 against 19,526,008 bytes); the strings differ by exactly one: `--no-mfma-ln-heads` (the new switch's text, parsed by `processSettings` in `af3/src/common.cuh`, which
+cf-ef2 also includes). `utils/codeobj_diff.py` on the pair reads `verdict=identical` (65 exports, device ISA identical). cf-ef2 folding the 6mrr sequence with the head's binary and with the
+`26ad90cd` binary in one job gave byte-identical PDB files. So the cf-ef2 evidence of "Validation 2026-12-20 (linux-gfx950 ... revalidation at 26ad90cd, the cf-ef2 port" describes this
+head's cf-ef2 up to the unused flag string; it was not rerun beyond that fold. cf-af2 and cf-af3 differ (device code changed), so they were run in full.
+
+### cf-af2 at the head
+
+```
+python3 af2/gate.py --tmp=<dir>      # no --only: every arm; the oracle arm finds no data and skips
+python3 dev/test_trunk.py af2 --model=model_1_ptm
+```
+- Gate: exit 0, no MOVED, held to `af2/gate-baseline.mi355x.json`: 12 of 12 folds ok, 2 of 2 refusals ok, served (17 folds) all rms 0.0000 A against their cold folds, batch (12 folds) all
+  rms 0.0000 A, multi 3 of 3. `test_trunk.py` af2 `model_1_ptm`: PASS x3 (`--exact`, `--no-fp8`, default). No baseline file written.
+- Arms through the gate's own `run_fold`; "all off" is `--no-mfma-attn --no-mfma-transition --no-mfma-token-attn --no-mfma-trimul-in --no-mfma-trimul-out --no-mfma-grid-in --no-mfma-grid-out
+  --no-mfma-tmpl-attn --no-mfma-ln-heads` together. RMSD / pLDDT / pTM; within tolerance is the gate's rule (RMSD max(0.05 A, 1% of the `--exact` RMSD), pLDDT 0.5, pTM 0.01) on default minus `--exact`:
+
+| case | default (gate) | all off | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6083 | 1.884 / 85.34 / 0.6082 | 1.883 / 85.35 / 0.6084 | +0.001 / -0.01 / -0.0001 | yes |
+| 5caj-seq | 21.853 / 31.94 / 0.2132 | 21.832 / 31.97 / 0.2133 | 21.881 / 31.95 / 0.2132 | -0.028 / -0.01 / +0.0000 | yes |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | 0.208 / 97.46 / 0.9274 | 0.208 / 97.47 / 0.9274 | +0.000 / -0.01 / +0.0000 | yes |
+| 1brs-multimer | 17.260 / 38.40 / 0.1803 | 17.271 / 38.33 / 0.1799 | 17.175 / 38.36 / 0.1812 | +0.085 / +0.04 / -0.0009 | yes |
+| 1brs-multimer-template | 0.286 / 94.92 / 0.8923 | 0.288 / 94.93 / 0.8926 | 0.286 / 94.92 / 0.8924 | +0.000 / +0.00 / -0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.28 / 0.2362 | 0.898 / 81.28 / 0.2348 | 0.902 / 81.34 / 0.2346 | +0.000 / -0.06 / +0.0016 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | 0.227 / 97.75 / 0.9327 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.946 / 31.37 / 0.2149 | 22.967 / 31.38 / 0.2152 | 23.136 / 31.18 / 0.2149 | -0.190 / +0.19 / +0.0000 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.76 / 0.9106 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9106 | +0.000 / +0.01 / +0.0000 | yes |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 | 0.206 / 97.47 / 0.9275 | 0.207 / 97.47 / 0.9275 | +0.000 / +0.00 / +0.0000 | yes |
+
+  0 of 12 outside the tolerance of `--exact`. The all-off arm reproduces the earlier baseline's numbers (5caj-seq 21.832, 5caj-seq-model3 22.967 against the baseline file's).
+- 6mrr-x12-monomer fold time through `run_fold`, one discarded warm-up then default and all-off interleaved three times in one job: default 1150 ms (1150, 1149, 1174), all off
+  6622 ms (6622, 6620, 6637); default is 17.4% of the all-off time.
+
+### cf-af3 at the head
+
+```
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python3 dev/test_trunk.py af3 --model=boltz2
+served and batch arms of af3/gate.py over those models' six cases (a filtered driver; the gate's own arms would run the af3 model)
+the same cases and the nine af3-model inputs with --model=boltz2 (stand-ins), default, all off, and --exact
+```
+- Gate: exit 0, 6 of 6 ok against the A100 file, including `boltz2-5caj-atp-affinity` (1.752 A / 95.60 / 0.9626, log10 IC50 -0.1421, binder 0.3305; baseline 1.746 / 95.61 / 0.9620 / -0.1421 / 0.3305);
+  `--defaults rows` ok. `test_trunk.py` af3 `boltz2`: PASS x3.
+- Served check (the lnHeadsK review's request: packed lnHeads weights are reused across jobs of one server). `af3/gate.py`'s `served_seeds()` and `served_arm()` fetch the af3 model's weights
+  (`served_seeds` passes no `--model=`; `served_arm` ignores `--only`), so they were not run as written; the filtered driver runs `served_arm`'s own code over the non-af3 models.
+  One `boltz2` server folded three different inputs in sequence (6mrr, 5caj-template, 5caj-atp-affinity) and then 6mrr again: all four rms 0.0000 A, max 0.000 A against their cold folds,
+  the affinity JSON identical. Servers for intellifold2, openbind0 and opendde each folded 6mrr twice: rms 0.0000 A. Batch arm: boltz2 (the same three inputs), intellifold2, openbind0, opendde, all rms 0.0000 A,
+  affinity identical. Not run: the served-seeds row (it names no `--model=` and would fetch AlphaFold 3's weights).
+- Arms (gate's own `run()`):
+
+| case | default (gate) | all off | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.578 / 96.43 / 0.8085 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 | -0.003 / -0.05 / -0.0028 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.713 / 83.73 / 0.7944 | 1.735 / 83.74 / 0.7951 | 1.700 / 83.72 / 0.7945 | +0.013 / +0.01 / -0.0001 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 | 0.820 / 89.58 / 0.8737 | 0.820 / 89.57 / 0.8736 | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 | +0.000 / +0.00 / -0.0002 | yes |
+| boltz2-5caj-atp-affinity | 1.752 / 95.60 / 0.9626; IC50 -0.1421, p 0.3305 | 1.747 / 95.59 / 0.9627; -0.2103, 0.3146 | 1.780 / 95.53 / 0.9635; -0.1421, 0.3305 | -0.028 / +0.07 / -0.0009 | yes |
+
+  0 of 6 outside the tolerance of `--exact`. The all-off affinity head moves (IC50 -0.2103, binder 0.3146 against -0.1421, 0.3305 for both default and `--exact`): the generic kernels' fold is the one
+  that departs from `--exact` there, not the default.
+- Boltz-2 stand-ins for the nine af3-model inputs (27 folds, no NaN; informational, no baseline, no verdict rests on it). Against `--exact` seven of nine are within the gate's rule; 6mrr-gol-sep3
+  (pLDDT 88.52 against 89.05, -0.53) and the kitchen sink (64.65 against 66.27, -1.62; the all-off fold is 68.18, +1.91 from `--exact`) are outside it. Both were so at the previous head
+  with the same numbers to the digit in the all-off arm (88.65 and 68.18), so they are the stand-in's own spread and not these kernels:
+
+| stand-in case | default | all off | `--exact` |
+|---|---|---|---|
+| 6mrr | 0.578 / 96.43 / 0.8085 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 |
+| 6mrr-gol-sep3 | 1.640 / 88.52 / 0.9241, ligand 0.059 | 1.635 / 88.65 / 0.9240, 0.061 | 1.631 / 89.05 / 0.9253, 0.071 |
+| dna-duplex | - / 95.23 / 0.5755, nucleic 0.064 | - / 95.27 / 0.5750 | - / 95.26 / 0.5744 |
+| dna-5cm | - / 91.13 / 0.7997, ligand 0.039 | - / 91.16 / 0.8000 | - / 91.12 / 0.7978 |
+| kitchen-sink | - / 64.65 / 0.9458, ligand 0.526 | - / 68.18 / 0.9408, 0.528 | - / 66.27 / 0.9525, 0.517 |
+| glycan | - / 94.18 / 0.8810, ligand 0.029 | - / 94.19 / 0.8810 | - / 94.23 / 0.8861 |
+| 5caj-msa | 1.619 / 95.12 / 0.9557 | 1.620 / 95.13 / 0.9556 | 1.625 / 95.13 / 0.9552 |
+| 5caj-template | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 |
+| 1brs-template | 0.561 / 96.10 / 0.9691 | 0.561 / 96.09 / 0.9691 | 0.567 / 96.14 / 0.9689 |
+
+### Kernel harnesses against the integrated build (head's tree plus the harness files; candidates as the porter rounds used them)
+
+Harnesses: `perf-spike/af2-transition-harness` (`dev/spike/af2transition`, candidate from `perf-spike/af2-transition-a`), `perf-spike/af2-trimul-harness` (`af2_tri_in`, `af2_tri_out`, `af2_grid_in`,
+`af2_grid_out`, candidates from `perf-spike/af2-trimul-a`), `perf-spike/lnheads-harness` (`dev/spike/ln_heads`, `candidate_integrated.cu`), and `dev/spike/grid_in` with `-DMFMATRI_GRID_IN_STAGED=1`
+(cf-af3's `gridInStagedK`). Times interleaved with the harness's own baseline in one job. Dumps are the porters' (cf-af2 6MRR x12 and 1BRS dumps; cf-af3 openbind0 calls 140/141, 368/369).
+
+| kernel | checks | result | candidate ms | baseline ms | % of baseline time |
+|---|---|---|---:|---:|---:|
+| af2 transition | sweep (240 cases), nan rows, W2 = b2 = 0, constant, wide, 4 fold dumps, bf16 pair | 240 of 240, all CHECK PASS | 0.304 (816^2), 0.675 (1200^2) | 3.960, 8.508 | 7.7%, 7.9% |
+| af2 tri in | sweep (108), padtest | 0 of 108 failed, PADTEST PASS; dumps x12 call314/315, 1brs call314: PASS | 0.258 (816), 1.016 (1600) | 2.442, 9.070 | 10.6%, 11.2% |
+| af2 tri out | sweep (63), padtest | 0 of 63 failed, PADTEST PASS | 0.207 (816), 0.747 (1600) | 1.068, 3.934 | 19.4%, 19.0% |
+| af2 grid in | sweep (120), 4 dumps | 0 of 120 failed, 4 of 4 PASS | 0.267 (816), 0.995 (1600) | 1.727, 6.172 | 15.5%, 16.1% |
+| af2 grid out | sweep (76), 4 dumps | 0 of 76 failed, 4 of 4 PASS | 0.164 (816), 0.583 (1600) | 0.719, 2.614 | 22.8%, 22.3% |
+| af3 lnHeadsK | sweep (288), wide, constant, no row bias | 288 of 288 pass; others PASS | 0.1045 (1208^2 bf16), 1.8246 (4967^2 bf16), 2.687 (4967^2 f32) | 0.4326, 6.942, 4.203 | 24.2%, 26.3%, 63.9% |
+| af3 gridInStagedK | sweep (228), mask-decline, 4 dumps | 0 of 228 failed, MASKDECLINE PASS, 4 of 4 PASS | 0.478 (1208), 8.080 (4967), 8.418 (4967 tr) | 4.469, 74.52, 76.71 | 10.7%, 10.8%, 11.0% |
+
+Harness steps that returned non-zero, and why:
+- `ln_heads` on the openbind0 dumps 1208 call140 and call141 and 4967 call140: `FAIL`, cand/base relRMS 1.0000018, 1.0000019 and 1.0000021 against the bar of 1.0. These are the ties of the porter round, ruled a pass
+  by main (2026-12-20); both kernels' error (1.41e-04) is the f16 rounding of the LayerNorm output they share, and against the reference with that rounding the projection's own error is 3.9e-06 to
+  4.5e-06 (baseline 3.8e-06 to 4.3e-06). The fourth dump (4967 call141) passes at 0.9999966. Same numbers as the porter's, to the digit.
+- `af2_tri_out` on the 1brs call314 dump: `CHECK FAIL` at error / baseline error 1.000032 (headroom 1.00x, relRMS 1.868e-04 both). This is the `triOutBiasK` tie the af2 triangle round recorded (1brs 1.000032x, "ruled a pass") to the digit; the 816 and
+  1600 generated cases pass (1.000003, 0.999979) and the two x12 dumps pass (0.999984, 0.999993), as in that round.
+- `af2_grid_in --padtest`: unknown argument (that harness has no such option; my invocation). Its masked/padded cases are inside its 120-case sweep.
+
+### Timing, cf-af3 openbind0 (ColabFold MSAs, templates off, 3 recycles, 200 steps, 5 samples, seed 1), one MI355X, interleaved in one job after a discarded 240-token warm-up fold
+
+| tokens | default wall | all switches off wall | default as % of all-off | OpenFold3 bf16-mixed (last validation) | default as % of OpenFold3 |
+|---|---:|---:|---:|---:|---:|
+| 1208 | 10.17, 10.45, 9.63 s (median 10.17) | 33.17, 32.94, 33.40 s (median 33.17) | 30.7% | 65.4 s | 15.6% |
+| 4967 | 126.34, 127.04, 126.57 s (median 126.57) | 1009.28 s (one run) | 12.5% | 1047.8 s | 12.1% |
+
+The previous head's numbers in the same arms were 9.8 s and 129.3 s default, 32.6 s and 1011.5 s all off: at 4967 tokens the trunk is 98.1 to 98.7 s now against 101.7 s (the lnHeadsK and
+gridInStagedK saving, about 3 s of 129). OpenFold3 was not rerun: its numbers are the previous validation's (a different job, so the percentages against it are across jobs).
+
+### CUDA no-regression gate
+
+nvcc 12.8.93 (the repository's CUDA 12.8 toolkit env, headers and libraries for cuBLAS from the pip `nvidia-cublas` wheels), host gcc 13.3, `bash build.sh af2 af3 ef2 --archs="80"` (arch pinned to sm_80) at 770dd6ab:
+every translation unit of cf-af2, cf-af3 and cf-ef2 compiled (the seven `.o` files, 0 compiler errors; only gcc `-Wformat-truncation` warnings in the featuriser). The link step fails for lack of `libcudart_static` and
+`libcudadevrt` in that toolkit, so no binary was produced: this is compile-only evidence, as intended, and says nothing about NVIDIA runtime behaviour. (The porter's PTX identity checks at 5511299b, the same code,
+are in its round.)
+
+### Closing checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: the README's AMD paragraph names `--no-mfma-transition` for both ports, the grid/triangle switches and `--no-mfma-ln-heads`.
+- Integrity: no tracked file modified in the fork checkout, no fork commit, no baseline file written.
+- Not run: the af2 oracle arm (no dump), `--gpus=2`, `test_affinity`, the served-seeds row, `--profile`, OpenFold3 timing, `--exact` timing, the af3 gate's unfiltered `served` and `batch` arms (they fetch the af3 model).

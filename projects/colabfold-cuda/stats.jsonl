@@ -789,3 +789,7 @@
 {"kind":"session","ts":"2026-12-20T12:10:35Z","epoch":1797768635.644507,"event":"end","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-20T13:59:29Z","epoch":1797775169.468004,"event":"start","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-20T14:03:05Z","epoch":1797775385.045699,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-20T14:07:59Z","epoch":1797775679.826088,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-20T14:44:49Z","phase":"cuda-compile","seconds":111.061,"exit":2,"cmd":"bash agent_space/weekend/validator-gfx950-3/cuda_build.sh"}
+{"kind":"phase","ts":"2026-12-20T14:56:07Z","phase":"cuda-compile","seconds":119.626,"exit":2,"cmd":"bash agent_space/weekend/validator-gfx950-3/cuda_build.sh"}
+{"kind":"session","ts":"2026-12-20T15:13:51Z","epoch":1797779631.519066,"event":"end","platform":"linux-gfx950"}
