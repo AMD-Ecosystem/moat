@@ -10784,3 +10784,88 @@ with `-DMFMATRI_GRID_IN_STAGED=1`). Times interleaved with the harness's baselin
 - Integrity: `git -C projects/colabfold-cuda/src status --porcelain` shows only untracked build output.
 - Not run here: served, multi, refusals, the af2 gate (unchanged code objects), cf-ef2's gate (unchanged code objects),
   a profiled fold.
+
+## Review 2026-12-20 (Neon, first reviewer, lnHeadsK and staged gridInK, delta f95a9cd9..770dd6ab; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `f95a9cd9..770dd6ab` (commits `928d4527` and `770dd6ab`, 7 files: `README.md`,
+`af3/src/af3.cu`, `af3/src/common.cuh`, `af3/src/fusedtriangle.cuh`, `af3/src/lnheads_mfma.cuh`, `af3/src/trimul_mfma.cuh`,
+`af3/src/trunk.cuh`, +287/-54) plus the porter notes (`notes.md:10635-10786`). 0 commits behind `origin/main`,
+`colabfold-cpp moat-port @ d257e05c` (gitlink of `colabfold-cuda` `770dd6ab` matches `cpp` HEAD), `jargon.py --port
+colabfold-cuda` clean, no modified tracked files in the fork clone, no new `## Lesson for` sections, no work lock taken,
+no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 0 Medium, 1 Low.
+
+1. **[Low, confirmed] `gridInStagedK` LDS sizes in comment and commit message label decimal kB as binary KiB**
+   (`af3/src/trimul_mfma.cuh:492`, commit `770dd6ab` body lines 17 and 30; repeated in `notes.md:10660,10671,10777`).
+   - `xs` is `2 * 128 * 136 * 2 = 69,632 B` (`68.0 KiB`) and `ostage` is `8 * 16 * 72 * 2 = 18,432 B` (`18.0 KiB`;
+     `2,304 B = 2.25 KiB` per wavefront, not `2.3 KiB`). Total static LDS is `88,064 B` (confirmed by
+     `.group_segment_fixed_size: 88064` in gfx950 ISA), which is `86.0 KiB` (`88.064` decimal kB), not `88 KiB`.
+   - Engineering impact is unchanged (`86 KiB` still exceeds 64 KiB on non-gfx950 targets and seats 1 block/CU in gfx950's
+     160 KiB LDS). Non-blocking; worth fixing `trimul_mfma.cuh:492` if touched later.
+
+### Verification
+
+- **Built-tree claim (`5511299b` vs `770dd6ab`):** `git diff 5511299b 770dd6ab^{tree}` differs only in `README.md` (adding
+  the single sentence documenting `cf-af3`'s single-track pair-logit kernel and `--no-mfma-ln-heads`). All compiled
+  sources are byte-identical to `5511299b`.
+- **`lnHeadsK` (`af3/src/lnheads_mfma.cuh`, `af3/src/fusedtriangle.cuh:993-1005`, `af3/src/trunk.cuh:2421,2461`):**
+  - Dispatch: called only via `lnHeads128Mfma<16>` from `singleTrack<half>` when `C == 128 && heads == 16` (`--exact` runs
+    `T = float` and skips it; `lnHeads128` callers in `pairtrack.cuh` and `sharded.cuh` are untouched). `lnHeadsReady()`
+    gates on `!proc().noMfmaLnHeads && gfx950()`; `lnHeadsRun` declines unless `N == 16`, `CIN == 128`, and `x`, `lnScale`,
+    `lnOffset` are 16-byte aligned; returns early on `rows == 0` and guards `blocks * Cfg::THREADS <= UINT_MAX` (2^31 rows).
+  - Numerics, layout, padding, and NaN/Inf: `mfmat::loadAndNormalize` performs f32 pairwise-sum two-pass LayerNorm rounded
+    to f16 (matching `lnRowsToShared`), zero-initializes `Slice8` for `row >= rows` without reading OOB, and reduces only
+    within each row's four lanes `(p, g = 0..3)`. `packHeadsK` bijectively packs `W[128][16]` into `[kb][lane][8]`; each
+    32-deep MFMA starts from `zero` and accumulates in f32; stores guard `row < rows` and write
+    `out[(size_t)(4 * g + i) * rows + row] = v[i] + rb` (`rowBias ? rowBias[row] : 0.f`). Exact fp64 simulation across
+    `rows in {1, 7, 15, 16, 17, 63, 64, 65, 129}` with and without `rowBias` and with NaN injected in padding rows matches
+    the fp64 reference to `< 5.0e-14`.
+  - Cache & launch bounds: `packedHeads` is a template (`packHeadsK` is not emitted in `af2`/`ef2`), thread-local (`LF_TLS`),
+    freed through `FORGET_HOOKS`, and populated eagerly on `pass == 0` before trunk graph capture. `__launch_bounds__(128)`
+    matches `Cfg::THREADS = 128`.
+- **`gridInStagedK` (`af3/src/trimul_mfma.cuh:213-216,397-551,811-851`, `af3/src/af3.cu:17`):**
+  - Staging, alignment, and barriers: `ostage[8][16 * 72]` (`alignas(16)`, 144 B/row) is wavefront-private with no aliasing
+    against `xs[2][128 * 136]`. `inWindow` and `biasHere` (`wave == (rb + WAVES - GRID_ROW_BLOCKS) % WAVES`, mapping
+    `rb = 0..7` one-to-one to `wave = 0..7`) are wavefront-uniform; no divergent lanes reach `waveLdsBarrier()`. Compiled
+    gfx950 ISA confirms `ds_write2_b64` (tiles 0-3) -> `; wave barrier` -> `ds_read_b128` -> `s_waitcnt lgkmcnt(0)` ->
+    `global_store_dwordx4` (no reordering across the barrier; CDNA4 LDS instructions from one wavefront execute in FIFO
+    issue order per CDNA4 ISA Section 4.4). `gridInRun` declines non-null `mask`, invalid `n`/bounds, and `out % 16 != 0`.
+    Exact fp64 simulation across 7 `(n, q0, rows, tr, wlo, whi, bias, heads, swap, qb)` cases (including unaligned 1-row
+    windows crossing tile boundaries) matches the fp64 reference to `< 1e-12`.
+  - Gating: preprocessing `af2/src/af2.cu`, `ef2/src/ef2.cu`, and `af3/src/af3.cu` for `gfx950` confirms 0 `gridInStagedK`
+    references in `af2` and `ef2` and 4 in `af3`; compiling `trimul_mfma.cuh` without `MFMATRI_GRID_IN_STAGED` emits only
+    `gridInK` (0 `gridInStagedK`, 0 `lnHeadsK`, 0 `packHeadsK`).
+- **Hygiene, ISA, MFMA pairs, and unchanged paths (TheRock ROCm 10.1.0 `hipcc -O3 --cuda-device-only -S`, CUDA 12.8
+  `nvcc -O1 -arch=sm_80 -ptx`, no GPU runs):**
+  - No indexing across vector-type struct members, no pointer punning (`__builtin_memcpy` into `float v[4]` / `uint32_t v[4]`),
+    all four macros (`MFMATRI_TRI_IN_BODY`, `MFMATRI_TRI_OUT_BODY`, `MFMATRI_GRID_IN_BODY`, `MFMATRI_GRID_BIAS`) `#undef`'d
+    (0 leftovers in preprocessed `af2`/`ef2`/`af3`).
+  - gfx950 ISA (0 warnings in `lnheads_mfma.cuh`/`trimul_mfma.cuh`): `lnHeadsK<bf16>` and `<float>` each 160 VGPR, 0 AGPR,
+    26 SGPR, 0 B LDS, 0 scratch, `max_wg = 128`, 8 `v_mfma_f32_16x16x32_f16`; `packHeadsK` 6 VGPR, 0 scratch;
+    `gridInStagedK<bf16>` 218 VGPR and `<float>` 230 VGPR, 0 AGPR, 48 SGPR, 88,064 B LDS, 0 scratch, `max_wg = 512`, 20
+    `v_mfma_f32_16x16x32_f16`. Zero mixed MFMA opcodes in any kernel.
+  - gfx942 default build: 0 `mfmat`/`mfmatri` kernels emitted. gfx942 with `-DMFMAT_ALL_CDNA`: `lnHeadsK` compiles cleanly
+    (162/157 VGPR, 0 scratch, 16 `v_mfma_f32_16x16x16_f16`, single opcode).
+  - CUDA 12.8 `nvcc -ptx` at `sm_80`: exit 0, 0 warnings, 0 `mfma`/`lnHeads`/`gridInStaged` symbols in PTX.
+    `--no-mfma-ln-heads` stays inside `#if defined(__HIP__)` (`af3/src/common.cuh:119,149`).
+- **The `af3/gate.py` `served` arm (guidance for the validator):**
+  - `python3 af3/gate.py --only=...,served` CANNOT run unmodified without AlphaFold 3 weights, for two reasons:
+    1. `served_seeds()` (`af3/gate.py:169,184`) invokes `cf-af3 --serve=... --steps=25` and the cold fold with no `--model=`
+       flag, so `cf-af3` defaults to `af3` and tries to fetch AlphaFold 3 weights.
+    2. `served_arm()` (`af3/gate.py:206-210`) iterates over every model in `cases()` without filtering by `--only` (so even
+       `--only=boltz2,served` starts with `af3` and calls `served.weights("af3")`; `batch_arm()` at lines 226-230 does the
+       same).
+  - However, the underlying resident-server mode (`cpp/featurise/standalone.cpp:881,905,1027-1035`) and `served.py`
+    (`served.served(...)`) DO support any explicit non-`af3` `--model=` without touching AlphaFold 3 weights. Without
+    modifying `af3/gate.py`, the validator can run an equivalent served check on non-`af3` models (e.g., `boltz2`, which
+    folds 3 cases including `--template` and `--affinity` and repeats the first, plus `openbind0`, `intellifold2`, `opendde`,
+    and a `served_seeds`-equivalent test passing `--model=boltz2` or `--model=openbind0` to both `--serve` and the cold
+    fold) by driving `served.served(...)` / `cf-af3 --serve=<dir> --model=<non-af3>` directly.
+- **Commit hygiene and fault-class sweep (`cuda-to-rocm/references/`):** `928d4527` (71 chars) and `770dd6ab` (72 chars)
+  both carry `[ROCm]`, AI disclosure, fenced Test Plan, no `Co-Authored-By`, 0 non-ASCII bytes in diff or commit messages,
+  `jargon.py` clean. Walked all `cuda-to-rocm/references/` files (wavefront, memory/streams, numerics, headers/macros,
+  cmake/link, libraries, platform-limits, performance, naming/validation clean; textures/interop, windows, and
+  linux-host-setup not applicable to this diff).
