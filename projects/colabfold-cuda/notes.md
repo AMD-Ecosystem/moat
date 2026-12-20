@@ -10264,3 +10264,73 @@ built for sm_70 to sm_100 (the build log was not kept: its copy out of the sandb
 target, and keep a list per target: cf-af2's offload bundle carries three code objects for each gfx target (one per
 translation unit), and a per-target dictionary that keeps the last one reported every target identical while the
 binary differed.
+
+## Review 2026-12-20 (Neon, first reviewer, af2 pair transition, delta 26ad90cd..f12b67b7; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `26ad90cd..f12b67b7` (`f12b67b7`, 3 files: `README.md`, `af2/src/evoformer.cuh`,
+`af3/src/transition_mfma.cuh`, +173/-15) plus the porter notes and `## Lesson for moat-porting` (`notes.md:10159-10266`).
+0 commits behind `origin/main`, `jargon.py --port colabfold-cuda` clean, no modified tracked files in the fork clone, no
+work lock taken, no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 0 Medium, 1 Low.
+
+1. **[Low, confirmed] `## Lesson for moat-porting` conflates `.hip_fatbin` with a single offload bundle**
+   (`projects/colabfold-cuda/notes.md:10264`).
+   - Line 10264 states that "cf-af2's offload bundle carries three code objects for each gfx target (one per translation
+     unit)".
+   - Per `utils/codeobj_diff.py:239-277` (`_bundle_slices`) and `build.sh:200,205,219`, `cf-af2`'s `.hip_fatbin` section
+     concatenates three separate `__CLANG_OFFLOAD_BUNDLE__` bundles (one per HIP translation unit: `af2.cu`, `fp8pair.cu`,
+     `relax_lib.cu`), each holding one code object per gfx target -- not one offload bundle carrying three code objects
+     per target.
+   - The practical lesson itself is accurate and verified against `utils/codeobj_diff.py:308-316`: `_device_isa` emits one
+     `### <target>` block per slice in `sorted(slices)` (three per gfx target for `cf-af2`), so mapping `target -> disasm`
+     by overwriting earlier blocks silently drops earlier translation units (including `af2.cu`).
+   - Fix: reword line 10264 to say "`cf-af2`'s `.hip_fatbin` section carries three offload bundles (one per translation
+     unit), so three code objects for each gfx target" before promotion.
+
+### Verification
+
+- **Dispatch, shapes, dtypes, masks, bias and ReLU order (`af2/src/evoformer.cuh:831-855,2126-2148`,
+  `af2/src/templates.cuh:96,145,298,310`, `af3/src/transition_mfma.cuh:435-492`):** Only `evoformerBlock`'s
+  `pair_transition` calls `transition()` with `C == 128` (`I = 512`, `PAIR16 = AF2_P16`, no mask); template stacks and
+  extra-MSA use `C = 64` and main MSA uses `C = 256`, none of which enter the new branch. `f8p::transition8` (`fp8Mma()`
+  false on HIP) and `transitionSets<true>` (`smallSetsCard()` = `ccOf() == 80`, false since `ccOf() == 70` on HIP) fall
+  through to `mfmat::ready() && mfmat::transitionReluRun(...)`, which falls back to `fusedTransitionRaw<true>` on
+  `--no-mfma-transition`, non-gfx950, `I <= 0`, `I % 32 != 0`, or unaligned `b1`/`b2`. `--exact` (`FAST == false`) never
+  reaches it. `b1` is added in f32 before `fmaxf(..., 0.f)` and `b2` is added to `y` before the residual `in + y`,
+  matching `fusedTransitionK<..., true, ...>` (`af3/src/fusedtransition.cuh:199-200,275-279`). `processSettings`
+  (`af3/src/common.cuh:138-147`) keeps `--no-mfma-transition` inside `#if defined(__HIP__)` and `af2.cu:1167` calls it
+  first. Exhaustive fp64 index-mapping simulation of `reluFragSource`, `packReluWeightsK`, `loadAndNormalize`, `reluChunk`,
+  and `addAndStore` across `rows in {1,15,16,17,63,64,65}` and `I in {32,64,512}` matches reference `X + (ReLU(LN(X) W1 +
+  b1) W2 + b2)` to `< 1.2e-12`.
+- **Robustness, launch bounds, LDS, graph capture (`af3/src/transition_mfma.cuh:201-225,269-292,342-433,473-492`):**
+  `loadAndNormalize` guards `row < rows` with zero-initialized `Slice8` and `addAndStore` returns on `row >= rows` after
+  all barriers; `sumOverRow` shuffles only across `g = 0..3` for the same `p = lane & 15`, so NaN/Inf rows stay isolated
+  per row. `min(j + 1, chunks - 1)` prevents OOB prefetch including for `I == 32` (`chunks == 1`). `stages[2][8192]` is
+  `alignas(16)` (32,768 B); `__launch_bounds__(256)` matches the launch; `blocks * Cfg::THREADS > UINT_MAX` enforces HIP's
+  `< 2^32` work-items limit. `packedWeights<true>` uses its own `LF_TLS` cache registered with `FORGET_HOOKS`; in
+  `af2/src/af2.cu:670-682,806-809` pass `capturePass` runs eagerly before `capture()`, so `packs` is populated prior to
+  graph capture.
+- **Code hygiene (`af3/src/transition_mfma.cuh:269-292,342-407`):** No indexing across vector-type struct members and no
+  local pointer punning (`bv[8]` and `bias[2][4]` use real float arrays filled via `__builtin_memcpy` with
+  `__builtin_assume_aligned(..., 16)`; `reluChunk::frag` does aligned 16 B `half8v` loads from `alignas(16)` LDS, per the
+  prior ruling in `notes.md:7991-8002`).
+- **Compiled ISA and MFMA pairs (TheRock ROCm 10.1.0 `hipcc -O3 --cuda-device-only -S`, no GPU runs):**
+  - `af2/src/af2.cu` on `gfx950`: `transitionReluK<ReluConfig<4,1>, float/bf16, true>` each emit 16
+    `v_mfma_f32_16x16x32_f16` (all 8 second-product MFMAs zero-start with `C = 0`), 0 other MFMA or `v_fma_mix*` opcodes
+    (no mixed back-to-back MFMA pairs), 144 VGPR, 22 SGPR, 0 AGPR, 32,768 B LDS, 0 scratch, `max_flat_workgroup_size: 256`,
+    all global/LDS transfers 16 B (`global_*_dwordx4`, `ds_*_b128`), 0 warnings mentioning `transition_mfma.cuh`.
+  - `af2/src/af2.cu` on `gfx942` (default build, no `-DMFMAT_ALL_CDNA`): 0 `mfmat` symbols emitted.
+  - Standalone `common.cuh` + `transition_mfma.cuh` with `-DMFMAT_ALL_CDNA` on `gfx942` and `gfx90a`: compiles cleanly,
+    32 `v_mfma_f32_16x16x16_f16`/`v_mfma_f32_16x16x16f16`, 0 other MFMA opcodes, 0 scratch.
+  - SwiGLU-only TU (`transitionRun` only) on `gfx950` at `26ad90cd` vs `f12b67b7`: assembly byte-for-byte identical outside
+    `__hip_cuid_*`, and 0 `Relu` symbols emitted (`packReluWeightsK` template omitted when uninstantiated).
+  - CUDA 12.8 `nvcc -O1 -std=c++17 -arch=sm_80 -ptx` on `common.cuh` + `transition_mfma.cuh` calling `transitionReluRun`:
+    exit 0, 0 errors, 0 warnings, 0 `mfma` refs in PTX.
+- **Commit hygiene and fault-class sweep (`cuda-to-rocm/references/`):** `f12b67b7` title is 66 chars with `[ROCm]`, AI
+  disclosure and fenced Test Plan present, no `Co-Authored-By`, 0 non-ASCII bytes in diff or commit message; walked all
+  `cuda-to-rocm/references/` files (wavefront, memory/streams, numerics, headers/macros, cmake/link, platform-limits,
+  naming/validation clean; textures/interop, windows, and libraries not applicable to this diff).
+
