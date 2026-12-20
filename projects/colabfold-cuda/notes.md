@@ -9801,3 +9801,70 @@ Decision: if the Wilcoxon p is 0.05 or more, and the short arm's flip fraction a
 to the full arm's against `--exact`, record this as the fold's sensitivity, with the short path's trunk slowdown as
 a known limit. If p < 0.05, or the short arm flips markedly more often, record it as a systematic shift and try to
 isolate the short path's component (pair storage, blocked triangle, transition) if the code has switches for them.
+
+## Re-review 2026-12-19 (Neon, first reviewer, cf-ef2 fix, delta badf23bd..6b8f50bd; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `badf23bd..6b8f50bd` (`adb904be`, `6b8f50bd`; 2 files, `ef2/src/trunk.cuh`
++1/-1 and `README.md` +2/-2), plus `plan.md` and `notes.md` corrections (`131a4816`). 0 commits behind
+`origin/main`, `jargon.py --port colabfold-cuda` clean, no work lock taken and no verdict recorded.
+
+### Documentation and Record Precision
+
+1. **[Low] `README.md:83-85` (`6b8f50bd`) and `plan.md:379-380` still overstate that `cf-ef2` runs no bf16 matrix products on AMD GPUs, and `README.md:84-85` leaves the default hipBLASLt FP8 statement unscoped.**
+   - `README.md:83-84` states "`cf-ef2` takes its f16 matrix products there (where the card is short of memory for the
+     fold, the pair is still held in bf16); its bf16 and FP8 matrix-product forms are NVIDIA's for now", and
+     `plan.md:379-380` states "A short-of-room fold still holds its pair in bf16 (storage); its matrix products are f16."
+     Three `cf-ef2` paths still run `CUDA_R_16BF` (`HIP_R_16BF`) matrix products on AMD GPUs:
+     - `ef2/src/shim.cuh:91-105` (`lmPairRows`, called from `shim.cuh:165`, `trunk.cuh:95`, `mgtrunk.cuh:254,338`):
+       runs two `CUDA_R_16BF` `cublasGemmEx` calls (`lm/pair_mlp_1/weights`, `lm/pair_mlp_2/weights`) on every default
+       (`FAST`) `cf-ef2` fold on AMD.
+     - `ef2/src/trunk.cuh:380,478-502` (`transition256`): when `PAIR16` and `fused256Big()` are true (short-of-room
+       `EF2_Z16` or sharded folds on `gfx950`, where 160 KiB LDS >= 67,584 B and `mid` is false), `transitionUpK`
+       writes bf16 gated rows and `cublasGemmEx` (`trunk.cuh:499-500`) runs a `CUDA_R_16BF` down-projection GEMM into
+       the bf16 pair. (Only 64 KiB LDS targets such as `gfx942` and `gfx12` fail `fused256Big()` and take the f16
+       `ltGemm` + `addIntoBf16K` path at `trunk.cuh:347-368`.)
+     - `ef2/src/mgtrunk.cuh:38-39,345-346,524-525` (`sh::triangleOn<__nv_bfloat16>` -> `bf16Gemms` at
+       `af3/src/sharded.cuh:326-327`): runs `CUDA_R_16BF` triangle contractions on `--gpus=N` and on single-GPU
+       short-of-room folds of the released parcae models (`ef2`, `ef2-fast`), where `splitOne` triggers at
+       `ef2/src/ef2.cu:212` because `ef2Pair16` is false on HIP.
+   - `README.md:84-85` ("On MI300 (gfx942), MI350 (gfx950) and RDNA4 (gfx12) GPUs the default takes the FP8 matrix
+     products that run through hipBLASLt (`--no-fp8` turns them off)") remains unscoped right after saying `cf-ef2`'s
+     FP8 forms are NVIDIA's. Among `cf-af3`, `cf-af2`, and `cf-ef2`, only `cf-af2` (`af2/src/fp8msa.cuh:26`,
+     `af2/src/evoformer.cuh:1401,1414`) runs hipBLASLt FP8 GEMMs on AMD GPUs; `cf-af3`'s FP8 GEMMs sit behind
+     `bf16Tensor()` (false on HIP) and `cf-ef2`'s are now all gated off on HIP.
+   - Related note for `notes.md:9755-9757` (the 2,278-token MI355X short-of-room path comparison, pending seed study):
+     besides bf16 pair storage, chunked transition, and streamed language-model pair, on MI355X the short path also
+     switches `transition256`'s down-projection GEMM from f16 (`ltGemm` into f32) to bf16 (`ef2/src/trunk.cuh:499`)
+     and narrows each blocked triangle's f32 product to bf16 via `ef2ToBf16K` (`ef2/src/trunk.cuh:619`) before
+     `triangleOut<4>` (whereas whole-card `triangle256As<half, float>` passes f32 straight to `triangleOut<4>`).
+   - **Fix:** narrow `README.md:83-85` so it says `cf-ef2`'s single-GPU trunk triangles take the f16 contraction on
+     AMD (holding the pair in bf16 when short of memory) while its default bf16 trunk (`bf16Mma()`) and FP8 forms stay
+     NVIDIA's for now, and scope the hipBLASLt FP8 sentence to `cf-af2`; align `plan.md:379-380` to match. (Docs-only;
+     inert for validation carry-forward.)
+
+### Clean Checks (delta and audit)
+
+- **Code guard (`ef2/src/trunk.cuh:626`, `adb904be`):** `fp8Mma()` (`af3/src/common.cuh:1849-1855`) returns
+  `fp8Tensor()` under CUDA (no behavior change on NVIDIA) and `false` under HIP, where `bf16Mma()` (`ccMajor() >= 8`,
+  `ccOf() == 70`) is also false, so every AMD target takes `triangleBlockedFusedAs<half, float>` (`sizeof(half) == 2`,
+  not compiled out under `LF_CUDA_ARCH == 700`). Shared `af3` kernels are untouched.
+- **Audit of other `fp8Tensor()`-gated launches and `LF_CUDA_ARCH` guards:** holds across all 42 `fp8Tensor`
+  references and 56 `LF_CUDA_ARCH` guards in `ef2/`, `plm/`, `af3/`, and `af2/` (`ef2/src/trunk.cuh:220,223,228,637`
+  gated by `bf16Mma()`; `ef2/src/trunk.cuh:398` gated by `fused256Big() && mid` where `transitionUpSmem<256, 8>()` =
+  67,584 B and `2 * (67,584 + 1,024)` = 137,216 B, false on 64 KiB LDS targets and on gfx950's 163,840 B, with
+  `tf8::BUILT` false on HIP; `plm/esmc.cuh:343` gated by `towerFp8Possible()`, false on HIP; `af3/src/pairtrack.cuh:981,1184`,
+  `af3/src/sharded.cuh:429,793`, `af3/src/trunk.cuh:524` gated by `bf16Tensor()`, false on HIP;
+  `af2/src/evoformer.cuh:1654` gated by `af2Wide128()`, false on HIP; `af2/src/fp8msa.cuh` and
+  `af2/src/evoformer.cuh:1401` are the hipBLASLt paths with `transition8K` gated by `fp8Mma()`).
+- **2,278-token 8-chain complex (+0.046 pTM on short path):** treated as pending evidence while the seed study runs;
+  no code defect found in `triangleBlockedFusedAs<half, float>`.
+- **Hygiene and scope:** only `ef2/src/trunk.cuh` and `README.md` changed in `badf23bd..6b8f50bd`; fork working tree
+  has no modified tracked files; commit titles <= 72 chars with `[ROCm]`, AI disclosure, Test Plan, no
+  `Co-Authored-By`, ASCII-only; `jargon.py --port colabfold-cuda` clean; 0 commits behind `origin/main`; `plan.md` and
+  `notes.md` corrections for `0f86a40f` (`fp8Max()` defensiveness) and the CUDA PTX diff are accurate.
+- **Fault-class sweep (`cuda-to-rocm/references/`):** clean across `faults-wavefront.md`, `faults-memory-streams.md`,
+  `faults-numerics.md`, `build-headers-macros.md`, `libraries.md`, `platform-limits.md`, `validation.md`, `naming.md`;
+  `faults-textures-interop.md`, `build-cmake-link.md`, `strategy-b-torch.md`, `windows.md`, `linux-host-setup.md`,
+  `upstream-sync.md` do not apply to this two-file shell-nvcc delta.
+
+Count by severity: 0 High, 0 Medium, 1 Low.
