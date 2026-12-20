@@ -7470,3 +7470,49 @@ on the residual under cancellation. No fold failure inferred.
 Keep the explicit fast `fmaf` and CUDA expression; disable contraction only
 in the HIP reference branch as in `templates.cuh`. Check both answers on
 this cancellation case. No GPU run in this review.
+
+## Porter fix round 2026-12-20: FMA contraction in af2's float32 dropout residual add (answers the bd45ab8a review)
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `changes-requested` (`bd45ab8a`;
+the template fix was accepted). Compile-only work on the linux-gfx1151 host (TheRock ROCm 10.1.0 wheels, hipcc HIP
+7.16.26385; nvcc 12.8.93); GPU work on a MI355X host through Spur (one CPU-only build job, two GPU jobs, one at a time).
+
+Fork commit `be9b87c6fc1ebacb9dfd6532447ab9fdd20b0ec7` on `moat-port` (parent `bd45ab8a`, new commit, pushed
+fast-forward): `[ROCm] af2: no FMA in the float32 dropout residual add`.
+
+- The finding (Astra): `af2/src/dropout.cuh` `addK`'s `--f32` arm, `x0 + __fmul_rn(scale, v)`, which
+  `dev/af2-dropout.md` documents as XLA's separate multiply and add, fused on HIP. Checked in float32 on the CPU: x0 = -4,
+  v = 3, scale = float(1/0.75) = 1.3333334 gives 0.0 rounded separately and 1.1920929e-07 fused.
+- The fix: under `#if defined(__HIP__)` the select becomes `if (fast) { fmaf } else { #pragma clang fp contract(off);
+  x0 + scale * v }`; the CUDA line is kept verbatim under `#else`. No global flag changed.
+- Device code (`build.sh af2 af3 ef2` for gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201 at `bd45ab8a` and the fix, one
+  clone at one path):
+  - cf-af3 and cf-ef2: identical (`codeobj_diff`, device ISA and exports).
+  - cf-af2: `isa_diff.py` first reported 140 changed functions per target. All but two differed only in the literal of
+    an `s_getpc_b64` / `s_add_u32` (gfx12: `s_add_co_u32`) PC-relative pair, which moves when code ahead of its target
+    grows. With that literal normalised too (`isa_diff_pc.py`), exactly two functions change, on all six targets:
+    `af2drop::addK<float>` and `af2drop::addK<__hip_bfloat16>`.
+  - gfx950 and gfx942 change too. At `bd45ab8a` the two arms contracted to the same fused multiply-add and the select
+    between them was folded away (instruction counts: the fix adds `v_mul_f32` / `v_add_f32`, or `v_mad_f32` on
+    gfx90a, and three more `v_cndmask_b32`). So the MI355X runs below were done.
+- CUDA: `nvcc -std=c++17 -O3 --use_fast_math -ptx src/af2.cu` for sm_75, sm_80, sm_89, sm_90a and sm_100a at both
+  commits: PTX identical (comment lines excluded).
+- MI355X at `be9b87c6` (build md5 cf-af2 `e827551c6d1084f26debac522a0e6cee`):
+  - af2 gate (`python3 af2/gate.py`, no `--only`): exit 0, 12 of 12 folds ok against `gate-baseline.mi355x.json`, no
+    MOVED; refusals, served, batch and multi all ok. The gate folds don't use dropout; their numbers equal the sync
+    round's to the digit.
+  - `--f32` arm: every default fold within the gate tolerances of its `--f32` fold, 12 of 12, numbers equal the sync
+    round's.
+  - Dropout folds through the gate's `run_fold` with `--use-dropout --seed=7` (6mrr, 5caj-msa, 5caj-template,
+    5caj-template-model2, 5caj-two-slots, 6mrr-x12-monomer), with this build and with the `46245778` build. Default
+    path: 6 of 6 PDBs byte-identical between the builds. `--f32`: all 6 differ; 6mrr and 5caj-msa have no template,
+    so this fix alone moves them. Numbers at `be9b87c6` (RMSD / pLDDT / pTM, default; `--f32`): 6mrr 1.854 / 84.25 /
+    0.5954; 1.854 / 84.24 / 0.5952. 5caj-msa 1.834 / 95.69 / 0.9102; 1.833 / 95.69 / 0.9102. 6mrr-x12-monomer 0.963 /
+    77.13 / 0.2465; 0.959 / 77.15 / 0.2467 (at `46245778` its `--f32` read 0.958 / 77.16). The 5caj template cases
+    read the same at three decimals in both arms.
+  - `af2/dropout_test.py --a3m=fixtures/5caj-a.a3m --template=<5caj-crystal A@0, four times>` (the normal-CLI check:
+    models 1 and 2, zero to four templates, seeds 7-11 and 7 again): all ten "five seeds and repeat passed". The
+    oracle mode was not run (it needs a JAX export).
+- `jargon.py --port colabfold-cuda`: clean.
+- Still left as found: `af3/src/common.cuh:481/569`, `ef2/src/diffusion.cuh` and `ef2/src/triin90.cuh:409-410` use
+  `__fmul_rn` / `__fadd_rn` the same way (the previous section lists them).
