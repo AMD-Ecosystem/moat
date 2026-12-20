@@ -2,6 +2,15 @@
 
 ## Current state, 2026-12-20 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
 
+- Update 2026-12-20 07:20: head `770dd6ab`, linux-gfx950 `completed` there ("Validation 2026-12-20 ...
+  770dd6ab"). Added since `26ad90cd`:
+  - native af2 pair transition (`f12b67b7`);
+  - native af2 triangle multiplication and grid projections (`f95a9cd9`);
+  - native `lnHeadsK` and the AF3-only staged `gridInK` (`770dd6ab`).
+  cf-af2 6mrr-x12 takes 1.15 s, 17.4% of its all-switches-off time; cf-af3 openbind0 takes 30.7% / 12.5% of
+  all-off at 1208 / 4967 tokens. A second upstream sync round (8 commits, including the retirement of `--fast`
+  and the `--exact` -> `--f32` alias) is in progress. Tried and not taken, on side branches: a softmax rework and
+  a wave-specialised triangle attention (both slower), and hipBLASLt solution tuning (about 1%).
 - Head `26ad90cd`, stage `review-passed`, linux-gfx950 `completed` at the head ("Validation 2026-12-20
   (linux-gfx950 ... 26ad90cd"). Every review this weekend: Neon findings first (no lock), then Astra verdict.
 - Rounds on `moat-port` since `f20a43a`, each gfx950 only with a HIP-only off switch; `--exact`, CUDA and every
