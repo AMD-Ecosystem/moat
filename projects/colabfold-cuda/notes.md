@@ -9943,3 +9943,41 @@ Scope: `colabfold-cuda` `moat-port` delta `badf23bd..6b8f50bd` (`adb904be`, `6b8
   `upstream-sync.md` do not apply to this two-file shell-nvcc delta.
 
 Count by severity: 0 High, 0 Medium, 1 Low.
+
+## Review 2026-12-19 (Astra, cf-ef2 fix, moat-port badf23bd..6b8f50bd)
+
+Request changes. `adb904be` prevents the empty e4m3 launch on HIP by selecting
+`triangleBlockedFusedAs<half, float>`; the short path still shifts one complex
+systematically. Static review and the recorded MI355X results through `7867057f`.
+
+### High: unexplained short-path divergence
+
+`ef2/src/trunk.cuh:625-650`: at 2,278 tokens, short minus full pTM averages
++0.0451, positive in all ten paired seeds. Median complex CA RMSD is 48.95 A
+versus 1.81 A for full against `--exact`. Against `--exact`, 10/10 short folds
+and 1/10 full folds cross 5 A. This is one input across sampler seeds, not ten
+independent trunks. It fails the study's placement criterion regardless of the
+stop at ten rather than sixteen seeds. It does not identify a faulty kernel.
+
+For the fix round, compare `triangleBlockedFusedAs<half, float>` with
+`triangle256As<half, float>` starting from identical bf16 pairs, masks and
+weights, separately for outgoing and incoming. Cover the actual multiple
+blocks and final partial block. Compare the operands, gate, contraction and
+updated pair to locate the first material difference. Both paths narrow the
+product to bf16 (`:619` versus `af3/src/fused256.cuh:359,1191-1199`). The
+vectorized reader is not unique to the blocked path: the sharded path also
+passes bf16 products (`af3/src/sharded.cuh:407,417`). The 80 GiB arm does not
+isolate storage alone: the transition down projection also changes type
+(`ef2/src/trunk.cuh:499-508`). Fix any discrepancy and repeat the affected
+fold comparison and gate, or demonstrate with a matched reference that the
+shift follows the intended precision choices rather than an implementation
+error. The small gate cases alone do not resolve this.
+
+### Low: precision documentation
+
+Neon's finding stands. `README.md:83-85` and `plan.md:379-380` should describe
+f16 operands for the unsharded fused triangle contraction, not all cf-ef2
+matrix products. HIP uses bf16 in `ef2/src/shim.cuh:98-102`, the gfx950
+bf16-pair transition (`ef2/src/trunk.cuh:499-500`) and sharded triangles
+(`ef2/src/mgtrunk.cuh:345-346`), including the one-rank split at
+`ef2/src/ef2.cu:212`. Scope the default hipBLASLt FP8 statement to cf-af2.
