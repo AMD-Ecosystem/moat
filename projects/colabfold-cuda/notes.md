@@ -10357,3 +10357,176 @@ No GPU runs in this review.
   beat the baseline on both metrics; `af2Pair16Ok` rejects bf16 on HIP
   (`af2/src/evoformer.cuh:2152-2156`, `af3/src/common.cuh:1809-1820`).
 
+
+## Porter round 2026-12-20: native-MFMA af2 triangle multiplication and grid projections on gfx950
+
+Head `f12b67b7` -> `f95a9cd9`, one new commit, nothing amended:
+`f95a9cd9` `[ROCm] af2: triangle projections on the MI350 matrix cores' own layouts`.
+Files: `af3/src/trimul_mfma.cuh`, `af2/src/evoformer.cuh`, `README.md`.
+
+### What changed
+
+- At `26ad90cd` cf-af2 spent 61% of its kernel time in four mma.sync-emulated kernels (`model_1_ptm`, 6MRR x 12,
+  816 residues):
+
+  | kernel | share of kernel time |
+  |---|---:|
+  | `triInK<128, 8, bf16, true, float>` | 26.4% |
+  | `gridInK<128, 512, 4, float, 32, 2, 2>` | 19.6% |
+  | `triOutPK<128, 8, bf16, true, float>` | 11.2% |
+  | `gridOutK<128, 128, 4, float, 4, 2>` | 3.8% |
+
+  cf-af3 already ran these stages natively on gfx950 (`trimul_mfma.cuh`), in AF3's form without biases.
+- `af3/src/trimul_mfma.cuh`:
+  - `triInBiasK` and `triOutBiasK` are `triInK` and `triOutK` with AlphaFold 2's biases:
+    - input stage: the a/b projection's and gate's, from `triFusedWeights`' interleaved `[5C]` (`Wpg`'s column
+      order), and the gating linear's (t2);
+    - output stage: the output projection's.
+  - The biases are added in f32 to the MFMA sums before the gate, sigmoid and mask, as the replaced kernels do.
+  - Each pair shares its body through a macro (`MFMATRI_TRI_IN_BODY`, `MFMATRI_TRI_OUT_BODY`), so cf-af3's kernels
+    keep their names, parameters and code. Three other forms each changed cf-af3's gfx950 code object (so cf-ef2's
+    too):
+    - a template bias parameter, here a `class... Bias` pack: the instructions were identical, but the renamed
+      kernels moved the code object's layout, and the PC-relative offsets to the rope tables in
+      `esm2RopeTableK` / `ropeK` changed;
+    - a trailing defaulted pointer: it moved the hidden kernarg offsets;
+    - a shared `__forceinline__` body function, with or without `__restrict__`, with the LDS passed in or declared
+      inside: the kernarg loads were scheduled differently.
+  - `triInRunBiased` and `triOutRunBiased` launch the biased kernels. They are templates, so the biased kernels exist
+    only in code objects that call them.
+  - `gridInK` and `gridOutK` needed no change. cf-af2's q/k/v/gate bias is `[4C]`, zero except the gate's, so the
+    caller passes `qkvgBias + 3C`.
+- `af2/src/evoformer.cuh`:
+  - The new paths require gfx950 (`mfmatri::*Ready()`), `FAST`, an f32 pair (`!PAIR16`), C 128 and 128-wide heads
+    (H x Dp = 128). `--exact` never reaches them.
+  - Triangle multiplication: the fused `triFusedFits` branch takes `triInRunBiased` then `triOutRunBiased`. A masked
+    multiplication stays on this path, as in cf-af3; the kernel makes a and b exactly 0 at masked pairs.
+  - Triangle attention, one-pass and chunked: `gridInRun`, and `gridOutRun` for the ending direction. The starting
+    direction keeps its hipBLASLt GEMM. A masked attention keeps the generic input projection, since `gridInRun`
+    declines a non-null mask, as in cf-af3.
+  - Switches: `--no-mfma-trimul-in`, `--no-mfma-trimul-out`, `--no-mfma-grid-in`, `--no-mfma-grid-out`.
+    `processSettings` (`common.cuh`, HIP-only) parses them, and `af2.cu` calls it. In the all-off arm below they took
+    effect (6MRR x12 1128 -> 3129 ms) and caused no unknown-flag error.
+  - CUDA: `trimul_mfma.cuh` is HIP-only; the new launchers have variadic stubs that return false.
+- `README.md`: the AMD paragraph names cf-af2 for these four switches.
+
+### Development
+
+- Spike branches on the fork:
+  - `perf-spike/af2-trimul-harness`: `645edc0` dump hook, `0192c39` harnesses, `43c6bfd` no graph capture while
+    dumping;
+  - `perf-spike/af2-trimul-a`: `15d7d39` kernels and harness candidates, `dc1544e` wiring preview.
+- `f95a9cd9` changes the spike as follows:
+  - the bias pack became the body macro above;
+  - the wiring is `dc1544e`'s, without the dump hook;
+  - the attention's mask is passed to `gridInRun`.
+- The biased kernels' code is unchanged from the spike's: every harness case gives the same error numbers as there.
+- Harnesses: `dev/spike/af2_{tri_in,tri_out,grid_in,grid_out}`, adapted from the cf-af3 ones. The baselines are
+  cf-af2's own calls, which on HIP (`ccOf()` 70) resolve to the profiled kernels:
+  - `triInRaw<bf16, true>`;
+  - `triOutRaw<bf16, true>`;
+  - `gridInRaw<128>`, one-pass, swap == tr;
+  - `gridOutRaw<128>`, persist.
+- Dumps: cf-af2 calls 314 and 315 of 420, from x12 `model_1_ptm` (816 residues) and 1BRS A:D `model_1_multimer_v3`
+  (195 residues). `CF_DUMP_AF2TRI` / `CF_DUMP_AF2GRID` take them, with graph capture off because the hook
+  synchronizes. No larger AF2 gate case exists.
+- Bar, fixed before any candidate result:
+  - fp64 reference;
+  - relRMS no worse than the baseline's on dumps, 1.05x on generated inputs, never below 1.5x the storage floor;
+  - no element over 2e-2 max|ref| (and 1 ulp for the input projections);
+  - relRMS against the baseline <= 1e-2;
+  - bitwise repeats; padding and masked rows exact and finite.
+- Accumulation: the f32-pair updates (triOutK, gridOutK) take each MFMA product from zero and add it in f32
+  (`mmaAdd`). The input projections, whose outputs are bf16/f16, chain through C.
+- Not taken: an exact sigmoid (division, `expf`) in the output stage. It left the error unchanged and was about 2%
+  slower.
+
+### Evidence (MI355X host through Spur, TheRock ROCm 10.1 wheels, build of `f95a9cd9` with `bash build.sh af2 --archs=gfx950`)
+
+Harnesses built against the `f95a9cd9` tree, harness sources from `perf-spike/af2-trimul-a`. Times are % of the
+replaced kernel's median time, interleaved.
+
+| kernel | dumps x12 314 / 315 | dumps 1brs 314 / 315 | gen 816 | gen 1600 | sweep | padtest |
+|---|---|---|---|---|---|---|
+| triInBiasK (a, b, t2) | PASS 10.6% / 10.6% | PASS 9.0% / 9.0% | PASS 10.7% | PASS 11.2% | 0 of 108 failed | PASS |
+| triOutBiasK (update) | PASS 19.4% / 19.5% | tie, ruled a pass / PASS 18.8% | PASS 19.4% | PASS 20.2% | 0 of 63 failed | PASS |
+| gridInK (q/k/v/gate, pair bias) | PASS 15.2% / 15.5% | PASS 9.4% / 9.4% | PASS 15.1%, tr 15.6% | PASS 16.1% | 0 of 120 failed | - |
+| gridOutK (update) | PASS 22.4% / 23.5% | PASS 26.1% / 26.9% | PASS 22.7%, tr 23.6% | PASS 23.0% | 0 of 76 failed | - |
+
+- Update error as a multiple of the baseline's:
+  - triOutBiasK: x12 0.999984x / 0.999993x; 1brs 1.000032x / 0.999998x; gen 816 1.000003x.
+  - gridOutK: 0.9992-0.9997x on the dumps, 0.9646x generated.
+- Every case: repeat runs identical, no non-finite value, no element over 2e-2 max|ref|, nothing written outside the
+  pair or the call's rows.
+- The triOutBiasK tie, ruled a pass. On 1brs call 314 the update error is 1.000032x the baseline's (1.868e-4 for
+  both, to four digits); the bar is 1.0x.
+  - With `--ref=ln16` the reference's centre norm is rounded to f16, which isolates the arithmetic after it. Then
+    the kernel is 0.75-0.85x the baseline's error on all four dumps.
+  - So the whole-update error is set by the f16 rounding of the centre norm, which both kernels share.
+  - main ruled it a pass on 2026-12-19. It is the same class as cf-af3's triOutK 1.000002x tie. The bar is unchanged.
+- af2 gate, `python3 af2/gate.py` (no `--only`): every fold case ok against `gate-baseline.mi355x.json`; the two
+  refusals, served, batch and multi all ok. The stage tree was mounted read-only for the GPU run, so no baseline
+  file was written.
+- Arms: every fold case, run through the gate's own `run_fold`, compared with its `--exact` fold at the gate
+  tolerances (RMSD max(0.05 A, 1%), pLDDT 0.5, pTM 0.01). 0 of 24 comparisons were outside: default and all four
+  switches off, 12 cases each.
+  - Largest moves against `--exact`: 5caj-seq-model3 RMSD -0.190 A (tolerance 0.231; all-off -0.201), and
+    1brs-multimer RMSD +0.085 A (tolerance 0.172) with pTM -0.0009.
+
+| case (RMSD A / pLDDT / pTM) | default (gate) | four switches off | `--exact` |
+|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6083 (102 ms) ok | 1.884 / 85.35 / 0.6084 (221 ms) | 1.883 / 85.35 / 0.6084 (134 ms) |
+| 5caj-seq | 21.853 / 31.94 / 0.2132 (50 ms) ok | 21.833 / 31.99 / 0.2131 (128 ms) | 21.881 / 31.95 / 0.2132 (169 ms) |
+| 5caj-template | 0.208 / 97.46 / 0.9274 (48 ms) ok | 0.208 / 97.47 / 0.9274 (125 ms) | 0.208 / 97.47 / 0.9274 (172 ms) |
+| 1brs-multimer | 17.260 / 38.40 / 0.1803 (142 ms) ok | 17.211 / 38.37 / 0.1797 (362 ms) | 17.175 / 38.36 / 0.1812 (432 ms) |
+| 1brs-multimer-template | 0.286 / 94.92 / 0.8923 (135 ms) ok | 0.287 / 94.93 / 0.8926 (354 ms) | 0.286 / 94.92 / 0.8924 (434 ms) |
+| 6mrr-x12-monomer | 0.902 / 81.28 / 0.2362 (1128 ms) ok | 0.903 / 81.29 / 0.2360 (3129 ms) | 0.902 / 81.34 / 0.2346 (10608 ms) |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 (985 ms) ok | 1.808 / 96.01 / 0.9135 (1316 ms) | 1.809 / 96.01 / 0.9136 (3114 ms) |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 (1134 ms) ok | 1.794 / 96.08 / 0.9145 (1463 ms) | 1.794 / 96.08 / 0.9145 (3444 ms) |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 (53 ms) ok | 0.227 / 97.75 / 0.9327 (127 ms) | 0.227 / 97.75 / 0.9327 (173 ms) |
+| 5caj-seq-model3 | 22.946 / 31.37 / 0.2149 (49 ms) ok | 22.935 / 31.38 / 0.2150 (123 ms) | 23.136 / 31.18 / 0.2149 (169 ms) |
+| 1brs-multimer-template-model5 | 0.245 / 95.76 / 0.9106 (137 ms) ok | 0.245 / 95.75 / 0.9106 (353 ms) | 0.245 / 95.75 / 0.9106 (434 ms) |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 (90 ms) ok | 0.207 / 97.47 / 0.9275 (149 ms) | 0.207 / 97.47 / 0.9275 (177 ms) |
+
+- The fold times above come from each arm's own process; they are not a timing record. Timed in the spike on one
+  node, before the af2 transition was integrated:
+  - 6MRR x12 fold 3887 -> 1987 ms;
+  - the four kernels 2403 -> 343 ms in a rocprofv3 trace (14.3%);
+  - per-chain CA RMSD to the generic arm at most 0.015 A.
+
+### Binaries and the CUDA build (the gfx1151 host, compile only)
+
+- HIP: one clone path, `f12b67b7` then `f95a9cd9`, each `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a
+  gfx1151 gfx1100 gfx1201"` (TheRock 10.1.0 wheels, private `/tmp`), then `python3 utils/codeobj_diff.py old new`.
+  - cf-af3: identical (76 exports, device ISA). cf-ef2: identical (69 exports, device ISA).
+  - cf-af2: device ISA differs on gfx950 only; gfx942, gfx90a, gfx1151, gfx1100 and gfx1201 are identical. So only
+    the linux-gfx950 platform's code changed.
+- CUDA:
+  - `nvcc -ptx` (12.8.93) of every af2 / af3 / ef2 unit (`af2.cu`, `fp8pair.cu`, `af3.cu`, `fp8pair.cu`, `ef2.cu`,
+    `fp8tri.cu`) for sm_80, sm_89, sm_90a and sm_100a at both commits: 24 of 24 identical, comment lines excluded.
+  - `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100" --cuda-home=<toolkit>` at `f95a9cd9`: exit 0, all three
+    binaries built. The build log was not kept (its copy out of the sandbox failed), so there is no warning count.
+
+### Other targets
+
+- gfx942 / gfx90a: the kernels are not built into their code objects (`LF_MFMATRI_BUILT`).
+  - In the spike the harness candidates were compiled for both with a scratch copy of the header that builds the
+    kernels there. They passed in the rocjitsu emulator: tri_in n33 and n40 with a random mask, tri_out n33 and n40,
+    grid_in and grid_out n33 at tr 0 and 1. This is emulator evidence only.
+  - tri_out's baseline cannot run in a 64 KiB-LDS workgroup (it needs 70,656 bytes at 4 warps), so it ran there with
+    `--no-baseline`. cf-af2 never takes the fused path on those targets.
+- Mixed-opcode scan of the harness builds: no kernel holds more than one MFMA opcode on gfx950, gfx942 or gfx90a.
+- Resources on gfx950 (the spike's build of the same kernels), no spills:
+
+  | kernel | VGPRs | LDS | waves / SIMD |
+  |---|---:|---:|---:|
+  | triInK, biased | 204 | 35,328 | 2 |
+  | triOutK, biased | 126 | 50,432 | 4 |
+  | AF3's triInK<float> | 196 | 35,328 | 2 |
+  | AF3's triOutK<float> | 122 | 50,432 | 4 |
+
+### Closing checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: the README's AMD paragraph.
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` shows only untracked build output. The fork
+  commit is pushed to `moat-port`.
