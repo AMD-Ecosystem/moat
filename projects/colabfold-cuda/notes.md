@@ -9802,6 +9802,81 @@ to the full arm's against `--exact`, record this as the fold's sensitivity, with
 a known limit. If p < 0.05, or the short arm flips markedly more often, record it as a systematic shift and try to
 isolate the short path's component (pair storage, blocked triangle, transition) if the code has switches for them.
 
+#### Result (seeds 2-11; the first job was cancelled by the scheduler after seed 9, seeds 10-11 ran in the next job; seeds 12-17 were not run once the result was clear)
+
+Every RMSD here, and the 41 A in the fix-round section, is the complex CA RMSD over all eight chains (`af3/score.py ... A,B,C,D,E,F,G,H`), one superposition.
+
+| seed | pTM full | pTM exact | pTM short | short - full | pLDDT short - full | RMSD short-full (A) | full-exact | short-exact |
+|---|---|---|---|---|---|---|---|---|
+| 2 | 0.5406 | 0.5405 | 0.5873 | +0.0467 | -0.11 | 48.19 | 1.25 | 48.32 |
+| 3 | 0.5406 | 0.5406 | 0.5850 | +0.0444 | -0.25 | 47.36 | 0.56 | 47.48 |
+| 4 | 0.5406 | 0.5406 | 0.5876 | +0.0470 | -0.03 | 55.55 | 1.75 | 55.60 |
+| 5 | 0.5424 | 0.5424 | 0.5871 | +0.0447 | -0.17 | 55.96 | 2.15 | 55.89 |
+| 6 | 0.5412 | 0.5412 | 0.5856 | +0.0444 | -0.17 | 50.11 | 0.73 | 49.83 |
+| 7 | 0.5416 | 0.5417 | 0.5870 | +0.0454 | -0.25 | 49.58 | 2.39 | 49.64 |
+| 8 | 0.5411 | 0.5409 | 0.5870 | +0.0459 | -0.06 | 48.31 | 1.87 | 48.26 |
+| 9 | 0.5424 | 0.5424 | 0.5865 | +0.0441 | -0.31 | 37.87 | 0.73 | 38.15 |
+| 10 | 0.5416 | 0.5415 | 0.5847 | +0.0431 | -0.37 | 48.24 | 5.57 | 48.56 |
+| 11 | 0.5403 | 0.5403 | 0.5857 | +0.0454 | -0.21 | 53.77 | 2.60 | 53.52 |
+
+- seeds analysed: 10; excluded: none
+- pTM short - full: mean +0.0451, median +0.0450, se 0.0004; positive 10/10
+- pTM full - exact: mean +0.0000, median +0.0000, se 0.0000; positive 3/10
+- pLDDT short - full: mean -0.1930, median -0.1900, se 0.0340
+- Wilcoxon pTM short vs full: W+ 55.0, n 10, exact two-sided p 0.0020
+- Wilcoxon pTM full vs exact: W+ 8.0, n 4, exact two-sided p 0.5000
+- placement flips against --exact (complex CA RMSD > 5.0 A): full 1/10, short 10/10, either 10/10
+- complex CA RMSD short-full: median 48.95 A; full-exact median 1.81 A
+
+Verdict under the rule written above: a systematic shift, not seed noise. The trunk does not depend on the seed (only
+the sampler does), so every seed sees the same short-path trunk; the shift is +0.045 pTM on all ten, and the short
+arm places the chains differently from `--exact` on all ten (the full arm on one, seed 10 at 5.6 A).
+
+#### Isolating the component (same build, seed 1, MI355X)
+
+The code has no switch per component, but the memory level selects them: with 80 GiB left the pair is held in bf16
+(`EF2_Z16`, `trunk.zc` allocated) while the triangle still has room for its whole form (`room ftri.a ...: yes`); with
+32 GiB left both apply (`no`); with 22.5 GiB left the blocked triangle runs with a narrower block (about 560 columns
+against 1,024). The transition takes the same form in all three. The `--no-mfma-*` switches change nothing here
+(identical pLDDT/pTM with and without them on the full, bf16-pair and short arms): ef2's trunk uses none of the
+native-MFMA kernels.
+
+| arm | pLDDT | pTM | complex CA RMSD to full |
+|---|---|---|---|
+| full card | 49.81 | 0.5410 | - |
+| bf16 pair, whole triangle (80 GiB left) | 48.91 | 0.5302 | 37.5 A |
+| bf16 pair, blocked triangle (32 GiB left) | 49.59 | 0.5867 | 41.3 A (35.9 A to the bf16-pair arm) |
+
+The trunk's final pair (`--embeddings-only`, `fold_pair_embeddings.npy`, relative Frobenius error, float64):
+
+| A vs B | relative error | max abs diff |
+|---|---|---|
+| full vs `--exact` | 4.3e-3 | 14.4 |
+| bf16 pair (whole triangle) vs full | 1.14e-1 | 154 |
+| blocked triangle vs bf16 pair (whole triangle) | 2.45e-1 | 328 |
+| blocked, 560-column blocks vs blocked, 1,024-column blocks | 1.9e-2 | 34 |
+| blocked vs full | 2.62e-1 | 325 |
+
+All finite. Reading:
+- Holding the pair in bf16 alone already moves this fold's chain placement (37 A) and pTM (-0.011): this complex is
+  sensitive to the pair's precision.
+- The blocked triangle moves the trunk a further 24.5% against the bf16-pair whole triangle. The blocked and whole
+  forms should compute the same product: both narrow the f32 product to bf16 before the output kernel (the whole
+  form inside `triangleOutK`, `af3/src/fused256.cuh:359`; the blocked form in `ef2ToBf16K`, `ef2/src/trunk.cuh:619`,
+  as Astra noted). If that were the only difference, what remains is the GEMMs' summation order, and changing the
+  block width (which changes the GEMM shapes) moves the trunk 1.9%. 24.5% is 13 times that. So this points to a
+  difference between the two forms beyond rounding, though the trunk's amplification is not measured directly.
+- One concrete difference: the blocked form reads the bf16 product through `triangleOutK`'s 16-bit-product branch
+  (`vec = sizeof(TP) == 2`, the padded-row reads two rows a word, `fused256.cuh:1191-1199`), which on AMD GPUs no
+  other path takes (the whole f16 form hands it an f32 product). It is a candidate, not a finding.
+- Not done: a kernel-level comparison of one blocked against one whole triangle multiplication on the same input
+  (the decisive test), and the 1,208-token trunk comparison (no memory level gives the bf16 pair with the whole
+  triangle there). The gate cases (one block) and the 1,208-token fold (two blocks) agree with the full card to
+  within tolerance, so if the blocked form is wrong, it shows only on some inputs.
+- Known limit either way: the short-of-room trunk is slower (55.5 s against 36.9 s at 2,278 tokens; 149 s against
+  15 s at 1,208).
+
+
 ## Re-review 2026-12-19 (Neon, first reviewer, cf-ef2 fix, delta badf23bd..6b8f50bd; findings only)
 
 Scope: `colabfold-cuda` `moat-port` delta `badf23bd..6b8f50bd` (`adb904be`, `6b8f50bd`; 2 files, `ef2/src/trunk.cuh`
