@@ -9207,3 +9207,178 @@ so refresh that mirror before judging the full branch at PR preparation.
 The other flagged commits are the existing squash list (`00370c8`,
 `70a0488`, `bbc478c`, `db99408`, `4fcf0e1`), not this round's port fix.
 
+
+## Validation 2026-12-19 (linux-gfx950, MI355X, validator; combined head e22fe80a: five native-MFMA kernels plus the upstream sync; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, hipBLASLt 1.4, rocBLAS 5.7, amdgpu 6.19)
+
+Scope: colabfold-cuda `moat-port` @ `e22fe80a3522306a65a6b7aacfc2e477cf5a94f2` (head_sha = reviewed_sha, stage `review-passed`). The fork tree was
+exported from the clean checkout (`git ls-files --recurse-submodules`, `git status --porcelain --untracked-files=no` empty; one untracked
+`.build-sync.log` of the sync round, not a tracked file) to a MI355X host and built there in a CPU-only job. One MI355X per GPU job
+(`gate_baseline.gpu()` = `mi355x`), every GPU run under `ulimit -c 0` in the pinned `rocm/pytorch` container used only as the runtime, one job at a time.
+Weights: a separate cache from the earlier validations (boltz2 at its re-pinned af3-any-model blob with the affinity head, intellifold2, opendde, openbind0,
+the cached AF2 five); every `cf-af3` call with an explicit non-af3 `--model=`; each step aborts if `af3am-af3` exists in the cache (it did not); no
+`--accept-model-terms`. No gate baseline file written.
+
+### Build (CPU-only job)
+
+```
+bash build.sh af2 af3 --archs=gfx950      # md5 cf-af2 c7dcc008661fba5c3d96a83e2e46fdea, cf-af3 9c697ee4ac7ec6a36bb36bdde9bb9d8e; 0 errors
+bash build.sh af2 --archs=gfx950 --define=LF_SCRATCH_PROOF=<0|1|2>   # three test builds; then the shipped build rebuilt, cmp identical to the first
+```
+`strings cf-af3 | grep -c -- --no-mfma-<name>` = 1 for each of attn, transition, token-attn, trimul-in, trimul-out, grid-in, grid-out, tmpl-attn. Upstream's
+relax (`cpp/relax`, all-float) `relax_main`, `test_gpu`, `test_relax` built by hand with hipcc (build.sh's flags plus `-Iomm/relax -Icpp/relax`).
+
+### Gates at the head
+
+```
+python3 af2/gate.py --tmp=<dir>                  # no --only: every arm; the oracle arm finds no data and skips
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+served and batch arms of af3/gate.py over those models' six cases (a filtered driver; the gate's own arms would run the af3 model)
+python3 dev/test_trunk.py af2 --model=model_1_ptm ; python3 dev/test_trunk.py af3 --model=boltz2
+```
+- af2 gate: exit 0, no MOVED, held to `af2/gate-baseline.mi355x.json`: 12 of 12 folds ok, 2 of 2 refusals ok, served (17 folds) and batch (12 folds, the new
+  upstream arm) all rms 0.0000 A, multi 3 of 3. Folds: 6mrr 1.885 A / 85.34 / 0.6084, 1brs-multimer 17.266 / 38.36 / 0.1802, 1brs-multimer-template
+  0.287 / 94.92 / 0.8925, and the rest as in the arms table below.
+- af3 gate: exit 0, 6 of 6 ok against the A100 file, including `boltz2-5caj-atp-affinity` (RMSD 1.758 A, pLDDT 95.60, pTM 0.9625, log10 IC50 -0.1421, binder
+  probability 0.3305; baseline 1.746 / 95.61 / 0.9620 / -0.1421 / 0.3305); `--defaults rows` ok. Served 10 folds, batched 6, all rms 0.0000 A, affinity identical.
+- `test_trunk.py`: af2 `model_1_ptm` PASS x3 (`--exact`, `--no-fp8`, default); af3 `boltz2` PASS x3.
+- Relax: `cf-af2 --relax` on 6MRR: energy 1240.8 -> -2067.0 kcal/mol, rmsd 0.445 A, 1 pass, 0 residues with violations. `relax_main` converges with no violations
+  on 6mrr, 5caj-template, 1brs-multimer-template (rmsd 0.44 / 0.40 / 0.40 A); `test_gpu` host double against GPU float energy differs by -2.4e-3 / -2.5e-2 /
+  -2.4e-2 kcal/mol on 1170 / 4213 / 3103 atoms, forces rel RMS 1.7e-6 / 4.8e-6 / 2.5e-6.
+- Not run: `test_affinity` (needs a genuine Boltz-2 oracle), the af2 oracle arm (no dump on the host), `--gpus=2`, the served-seeds row, `--profile`.
+
+### Arms: default against every native-MFMA kernel off, and `--exact`
+
+"All off" is `--no-mfma-attn --no-mfma-transition --no-mfma-token-attn --no-mfma-trimul-in --no-mfma-trimul-out --no-mfma-grid-in --no-mfma-grid-out
+--no-mfma-tmpl-attn` together. Driven through the gate's own run functions with the flags appended. RMSD / pLDDT / pTM; "within tol" is the gate's rule (RMSD
+max(0.05 A, 1% of the `--exact` RMSD), pLDDT 0.5, pTM 0.01) applied to default minus `--exact`:
+
+af2:
+
+| case | default | all off | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.885 / 85.34 / 0.6084 | 1.884 / 85.34 / 0.6082 | 1.883 / 85.35 / 0.6084 | +0.002 / -0.01 / +0.0000 | yes |
+| 5caj-seq | 21.853 / 31.97 / 0.2129 | 21.832 / 31.97 / 0.2133 | 21.881 / 31.95 / 0.2132 | -0.028 / +0.02 / -0.0003 | yes |
+| 5caj-template | 0.208 / 97.46 / 0.9274 | 0.208 / 97.46 / 0.9274 | 0.208 / 97.47 / 0.9274 | +0.000 / -0.01 / +0.0000 | yes |
+| 1brs-multimer | 17.266 / 38.36 / 0.1802 | 17.271 / 38.33 / 0.1799 | 17.175 / 38.36 / 0.1812 | +0.091 / +0.00 / -0.0010 | yes |
+| 1brs-multimer-template | 0.287 / 94.92 / 0.8925 | 0.288 / 94.93 / 0.8926 | 0.286 / 94.92 / 0.8924 | +0.001 / +0.00 / +0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 | 0.898 / 81.28 / 0.2348 | 0.902 / 81.34 / 0.2346 | +0.000 / -0.04 / +0.0008 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9136 | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | 0.227 / 97.75 / 0.9327 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.913 / 31.43 / 0.2150 | 22.967 / 31.38 / 0.2152 | 23.136 / 31.18 / 0.2149 | -0.223 / +0.25 / +0.0001 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9106 | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 | 0.206 / 97.47 / 0.9275 | 0.207 / 97.47 / 0.9275 | +0.000 / +0.00 / +0.0000 | yes |
+
+af3:
+
+| case | default | all off | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.577 / 96.43 / 0.8084 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 | -0.004 / -0.05 / -0.0029 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.712 / 83.73 / 0.7944 | 1.735 / 83.74 / 0.7951 | 1.700 / 83.72 / 0.7945 | +0.012 / +0.01 / -0.0001 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 | 0.820 / 89.58 / 0.8737 | 0.820 / 89.57 / 0.8736 | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 | +0.000 / +0.01 / -0.0002 | yes |
+| boltz2-5caj-atp-affinity | 1.758 / 95.60 / 0.9625; IC50 -0.1421, p 0.3305 | 1.747 / 95.59 / 0.9627; -0.2103, 0.3146 | 1.780 / 95.53 / 0.9635; -0.1421, 0.3305 | -0.022 / +0.07 / -0.0010; affinity equal | yes |
+
+Cases outside the default-vs-exact tolerance: 0 of 18. With every kernel off the generic path's af2 and af3 numbers equal the previous gfx950 validation's default column
+on every case that existed then (6mrr 1.884 / 85.34 / 0.6082, 1brs-multimer 17.271, openbind0-6mrr 1.735 / 83.74 / 0.7951, ...), so the switches restore the old kernels.
+The one new case, the affinity fold, has its binding affinity move with the generic kernels (log10 IC50 -0.2103 against -0.1421 for the default, `--exact` and
+the A100 baseline): the generic f16 path is the one off the reference there, and the default path agrees with `--exact`.
+
+Boltz-2 stand-in for the nine af3-model inputs (27 folds, no refusal, no NaN), RMSD / pLDDT / pTM; no baseline, no verdict rests on it:
+
+| input | default | all off | `--exact` |
+|---|---|---|---|
+| 6mrr | 0.577 / 96.43 / 0.8084 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 |
+| 6mrr-gol-sep3 | 1.639 / 88.53 / 0.9246 | 1.635 / 88.65 / 0.9240 | 1.631 / 89.05 / 0.9253 |
+| dna-duplex | - / 95.22 / 0.5755 | - / 95.27 / 0.5750 | - / 95.26 / 0.5744 |
+| dna-5cm | - / 91.14 / 0.7998 | - / 91.16 / 0.8000 | - / 91.12 / 0.7978 |
+| kitchen-sink | - / 64.75 / 0.9445 | - / 68.18 / 0.9408 | - / 66.27 / 0.9525 |
+| glycan | - / 94.19 / 0.8810 | - / 94.19 / 0.8810 | - / 94.23 / 0.8861 |
+| 5caj-msa | 1.619 / 95.12 / 0.9557 | 1.620 / 95.13 / 0.9556 | 1.625 / 95.13 / 0.9552 |
+| 5caj-template | 0.267 / 97.76 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 |
+| 1brs-template | 0.561 / 96.10 / 0.9690 | 0.561 / 96.09 / 0.9691 | 0.567 / 96.14 / 0.9689 |
+
+The kitchen sink (upstream's chaotic case) default pLDDT 64.75 is 1.52 from `--exact` (66.27); the generic kernels' fold (68.18) is 1.91 from it. Same pattern as before.
+
+### Kernel harnesses against the integrated build (gfx950)
+
+Each harness's files from its `perf-spike/*-harness` branch on the head's tree, with the candidate slot pointed at the integrated kernel: `integrated.cu` (calls
+`mfmaa::gridRun`, `mfmaa::tokenRun`, `mfmaa::templateRun`) for triangle attention, diffusion token attention and template attention; `candidate_a.cu` (includes
+the head's `trimul_mfma.cuh` / `transition_mfma.cuh`) for the pair transition, triangle multiplication input and output and the grid output projection;
+`candidate_integrated.cu` for the grid input. The baselines of the token and template harnesses call `flashGrid<half>` and the triangle attention's calls
+`flashGrid2R`, which on this head dispatch to the native kernel unless its switch is set, so each harness's `main` sets `noMfmaTokenAttn`, `noMfmaTmplAttn`
+and `noMfmaAttn` respectively (scratch overlay, not pushed); without that the triangle attention ratio read 101.8% because both sides ran the new kernel.
+
+| harness | sweep | pad / mask test | real activations | time vs replaced kernel (1208 / 4967 tokens) |
+|---|---|---|---|---|
+| triangle attention | 308 of 308 | PADTEST pass | 4 dumps pass; 1208 x 434 rows relRMS 2.80e-4 (replaced kernel 1.42e-3 in the earlier run) | 11.0% / 9.7% |
+| pair transition | 192 of 192 | - | 8 of 8 (bf16 and f32) pass | 3.9% / 3.8% (f32 pair 4.8%) |
+| diffusion token attention | 348 of 348 | - (sweep) | 4 of 4 pass | 11.2% / 7.4% |
+| template stack attention | 464 of 464 | PADTEST pass | 4 of 4 pass | 18.9% / 16.0% |
+| triangle multiplication input (triInK) | 216 of 216 | pass | 4 of 4 pass | 10.1% / 9.7% (f32 11.1%) |
+| grid input (gridInK) | 228 of 228 | mask_decline: MASKDECLINE PASS | 4 of 4 pass | 14.9% / 16.0% |
+| triangle multiplication output (triOutK) | 126 of 126 | pass | 7 of 8 pass; 1 tie below | 16.2% / 16.1% (f32 20.6%) |
+| grid output (gridOutK) | 152 of 152 | - (sweep) | 8 of 8 pass | 18.4% / 18.7% (f32 27.6%) |
+
+Every repeated run was bitwise identical. The one harness `CHECK FAIL`: triOutK, f32 pair, 4,967 tokens, dump call 368: candidate relRMS vs fp64 1.924e-04 against
+the baseline's 1.924e-04, ratio 1.000004 (bar: no more than 1 x the baseline's, never below 1.5 x the storage floor 3.909e-06); the review recorded this tie
+(the f32 dumps read 0.999988 / 0.999995 / 1.000004 / 0.999995) and it is not new. The ratios here are the replaced kernels' times on this host.
+
+### Shared-scratch bias path with a real fold (`LF_SCRATCH_PROOF`)
+
+As the earlier validation: `dev/scratch_proof.py --modes=0,1,2,ship --no-build` folds the af2 gate's fold cases cold and on resident servers with the three test builds
+and the shipped one (mode 0 = no shared slots, 1 = shared families with every slot scribbled at each change of family, 2 = as 1 with every family buffer over 64 KB
+shared); L % 8 != 0 inputs include 6mrr (68 residues), 1brs-multimer (195) and the 5caj cases (261). Result: 72 comparisons against mode 0, 72 identical, 0 differ, so
+every output is finite and byte-identical to the unshared fold. The script exits 1 with "4 problem(s)", one per mode: its served arm tries the gate case
+`5caj-msa-defaults`, whose `--defaults` a server refuses; a harness limit of the script, not a port fault (same as the earlier validation).
+
+### End-to-end timing against OpenFold3 bf16-mixed (openbind0, 1208 and 4967 tokens)
+
+Settings as the perf spike: ColabFold MSAs, no templates, seed 1, 3 recycles, 200 steps, 5 samples, `--update=euler --schedule=karras`, `--stages --mem`;
+OpenFold3 `main` under torch 2.14, `pl_trainer_args.precision: bf16-mixed`, offload off, per-sample cutoffs at their defaults; one process per prediction, wall
+time of the process, one MI355X. Each job starts with a discarded 240-token warm-up of each arm, then interleaves the arms: 1208 tokens in one job (cf-af3 default,
+all-off and OpenFold3 x2 or x3 each, `--exact` x1), 4967 tokens in another (default x2, all-off x1, OpenFold3 x1: the slow arms take 17 minutes a run), `--exact`
+at 4967 in a third. Compare only within a job.
+
+| tokens | cf-af3 default s | cf-af3 all off s | cf-af3 `--exact` s | OpenFold3 bf16 s | default as % of OpenFold3 bf16 | default as % of all off |
+|---:|---|---|---|---|---:|---:|
+| 1208 | 9.85, 9.81, 9.85 (median 9.85) | 32.56, 32.54, 32.61 (32.56) | 49.25 | 65.94, 64.81 (65.38) | 15.1 | 30.3 |
+| 4967 | 129.46, 129.12 (129.29) | 1011.49 | 2093.7 | 1047.78 | 12.3 | 12.8 |
+
+- All off against OpenFold3 bf16: 49.8% at 1208, 96.5% at 4967 (the earlier validation's `--no-mfma-attn`: 48.1% / 96.0%). Default against `--exact`: 20.0% and 6.2%.
+- Fold stages (`fold 1:` line): trunk 5.4 to 5.5 s at 1208 (23.4 s all off, 31.8 s exact), 101.7 s at 4967 (854 s all off, 1816 s exact); fold total 7.7 s / 123.5 s.
+- Device memory peak (device-wide poll): cf-af3 default 15.4 GiB at 1208 and 162.5 GiB at 4967 (all off 13.6 / 169.9), OpenFold3 19.1 / 174.9 GiB.
+- Scores, five samples, mean pLDDT / mean pTM (default / all off / `--exact`): 1208: 85.01 / 0.6236, 84.73 / 0.6007, 84.63 / 0.5927; 4967: 78.53 / 0.6984, 78.57 / 0.6985,
+  78.41 / 0.6957. OpenFold3 top sample: 1208 pLDDT 85.26 pTM 0.664; 4967 78.85 / 0.710.
+- CA RMSD, 4967 tokens: default vs `--exact` top 3.28 A, matched samples 2.24 / 2.51 / 2.80 / 3.58 / 3.28 A, against 2.33 / 2.47 / 2.62 / 3.27 / 1.29 A for all off vs `--exact`;
+  default vs all off matched 0.46 / 0.65 / 0.76 / 1.77 / 3.06 A (top 7.08 A, a top-sample swap); default top vs OpenFold3 bf16 top 8.90 A (all off 7.02, `--exact` 8.35);
+  samples scatter by a median 8.61 A (cf-af3 default) and 10.15 A (OpenFold3).
+- CA RMSD, 1208 tokens: default vs `--exact` top 2.74 A, matched 27.13 / 1.42 / 26.07 / 24.40 / 0.56 A, against 2.58 / 1.02 / 25.82 / 0.44 / 0.47 A for all off vs `--exact`
+  (identical to the earlier validation's all-off row, as expected); default vs all off top 2.92 A, matched 25.95 / 1.27 / 0.61 / 24.36 / 0.26 A. The 24 to 27 A entries are
+  the input's two chain placements, which a sample flips to under any perturbation; three of five samples flipped against `--exact` here, one of five for all off and two of
+  five for the earlier validation's default. Default top vs OpenFold3 top 24.87 A (all off 25.52, `--exact` 25.33).
+- Observation, not a gate: at 1208 tokens the default's five-sample mean pTM is 0.031 above `--exact` and mean pLDDT 0.38 above (all off: +0.008 and +0.10), every default sample's pTM
+  above the same-index `--exact` sample's (0.5844 / 0.6016 / 0.5861 / 0.5891 / 0.6025 `--exact`, 0.6304 / 0.6283 / 0.6210 / 0.6131 / 0.6252 default). The gate cases' pTM all agree with
+  `--exact` within 0.01 (largest 0.0029), and at 4967 tokens default is within 0.003 of `--exact`. Single-switch runs of the 1208 fold (mean pTM with that kernel off, default 0.6236): attn
+  0.6143, transition 0.6155, token-attn 0.6241, trimul-in 0.5996, trimul-out 0.6159, grid-in 0.6298, grid-out 0.6269, tmpl-attn 0.6332; so the shift is spread over several kernels
+  (largest with the triangle multiplication input) rather than one. One seed on one input; no seed study was run.
+
+### Closing checks
+
+- CUDA no-regression compile: not repeated; recorded at this head by the sync round ("Porter round 2026-12-19: upstream sync to 836606c4", nvcc 12.8.93,
+  `--archs="70 75 80 89 90 100"`, exit 0, 0 error lines), and the gate tests the code, not the arch.
+- Jargon: `python3 utils/jargon.py --port colabfold-cuda` clean. Documentation: the README's AMD GPUs paragraph names each native kernel and its `--no-mfma-*` switch; the build section is unchanged.
+- Integrity: no tracked file modified in the fork checkout; no fork commit; no baseline file written.
+- Carry-forward for gfx942 / gfx90a / gfx1151 is not decided here (this run is gfx950 only).
+
+## Lesson for cuda-to-rocm: a kernel harness's baseline can silently become the kernel under test once that kernel is integrated
+
+A standalone harness that times "baseline vs candidate" by calling the project's generic entry point (`flashGrid<half>`, `flashGrid2R`) measures the new kernel against
+itself once the new kernel is wired into that entry point's dispatch: the triangle attention harness read 101.8% and "candidate vs baseline relRMS 0.000e+00". Set the
+runtime switch that disables the native kernel in the harness before the baseline runs, and check the harness prints a non-zero difference against the baseline.
+
+## Lesson for moat-porting: do not overwrite a job script under a running job
+
+A staged `steps.sh` was overwritten (scp) while the job running it was still reading it; bash reads a script incrementally, so the job ended with a syntax error after all its steps had
+completed and the batch state read FAILED. Stage a new directory, or wait for the job to leave the queue, before replacing a script a job has open.
