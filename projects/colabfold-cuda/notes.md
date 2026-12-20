@@ -10530,3 +10530,87 @@ replaced kernel's median time, interleaved.
 - `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: the README's AMD paragraph.
 - Integrity: `git -C projects/colabfold-cuda/src status --porcelain` shows only untracked build output. The fork
   commit is pushed to `moat-port`.
+
+## Review 2026-12-20 (Neon, first reviewer, af2 triangle multiplication and grid projections, delta f12b67b7..f95a9cd9; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `f12b67b7..f95a9cd9` (`f95a9cd9`, 3 files: `README.md`, `af2/src/evoformer.cuh`,
+`af3/src/trimul_mfma.cuh`, +216/-104) plus the porter notes (`notes.md:10361-10533`). 0 commits behind `origin/main`,
+`jargon.py --port colabfold-cuda` clean, no modified tracked files in the fork clone, no new `## Lesson for` sections,
+no work lock taken, no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 0 Medium, 2 Low.
+
+1. **[Low, confirmed] Commit message `f95a9cd9` reports the pre-transition (`26ad90cd`) fold time (`3887 -> 1987 ms`)
+   and 61% kernel share without noting it was measured before parent commit `f12b67b7`** (commit `f95a9cd9` body lines
+   9, 38; `notes.md:10369,10483,10491-10494`).
+   - `f95a9cd9` is stacked on `f12b67b7` (af2 pair transition on gfx950). At `f12b67b7`, the 816-residue 6MRR x12 fold
+     runs in ~3129 ms (not 3887 ms) and at `f95a9cd9` in ~1128 ms (not 1987 ms), per `notes.md:10483`; the `3887 -> 1987
+     ms` controlled one-node timing and 61% share in the commit message were measured in the spike before `f12b67b7`
+     integrated the pair transition (`notes.md:10491-10494`).
+   - Non-blocking; reviewer of record can leave as an evidence note or clarify if the commit is ever reworded before
+     validation.
+
+2. **[Low, confirmed] Internal body macros `MFMATRI_TRI_IN_BODY` and `MFMATRI_TRI_OUT_BODY` are left defined after their
+   kernel definitions** (`af3/src/trimul_mfma.cuh:340-380,507-596`).
+   - Local body macros in `af3/src/fused256.cuh:1230,1268` (`TRI_IN_SETS`, `GRID_IN_SETS`) are `#undef`'d immediately
+     after use so they do not leak into subsequent headers in the translation unit. Both macros here are
+     `MFMATRI_`-prefixed, so collision risk is low; `#undef`ing them after `triInBiasK` and `triOutBiasK` matches the
+     surrounding convention.
+
+### Verification
+
+- **Bias placement, macro-shared bodies, and dispatch (`af2/src/evoformer.cuh:1730-1750,1951-2012`,
+  `af3/src/trimul_mfma.cuh:289-380,451-459,505-596,713-792`, `af2/src/fast.cuh:142-147,473-500`):**
+  - `TriInBias::load` indexes `w.bias` (`[5C]` from `interleaveTriK`) identically to `fragSource(TRI_IN, ...)` for tiles
+    0-3 (`(t >> 1) * 2 * C + 2 * ch + (t & 1)`) and loads the gating linear's bias at `bias + 4 * C + 16 * wave + 4 * g`.
+    In `triInBlock<true>`, biases are added in f32 after the `KB` MFMA loop and before `gated()` (sigmoid and mask) and
+    f16/bf16 packing, matching `triInK<128, 8, bf16, true, float>` (`af3/src/fusedtriangle.cuh:356-417`).
+  - `triOutBiasK` loads `ob` once before the persistent loop at `bias + 16 * wave + 4 * g` and computes
+    `old + (acc + ob) * sigmoid((float)gt)` with `mmaAdd`, matching `triOutPK<128, 8, bf16, true, float>`
+    (`af3/src/fusedtriangle.cuh:658-664`).
+  - `triangleAttentionGrid` passes `w.qkvgBias + 3 * C` to `gridInRun` (`packGateBiasK` zeros roles 0-2 and stores
+    `gating_b` at role 3, `3 * Wp .. 4 * Wp - 1` with `Wp == C == 128`), and `gridInK` loads `go.qb + (c - 3 * C)` only
+    for `c >= 3 * C`. Ending-direction `gridOutRun` receives `ob = P(A + "/attention/output_b", blk)` and `dst`; starting
+    direction keeps `ltGemm` (`!tr && !PAIR16 && ccMajor() != 12`). Both one-pass and chunked paths are wired; `C == 64`
+    template instantiations, `--exact` (`FAST == false`), and `PAIR16` are gated out.
+  - All bias pointers passed to `load4f` (`__builtin_assume_aligned(..., 16)`) are 16-byte aligned (`wpool` is 256-byte
+    aligned; `M.dev` aligns every tensor to 16 bytes and `P(..., blk)` strides by `C = 128` floats = 512 bytes), matching
+    the alignment invariant already relied on by `triInRun`/`triOutRun`/`gridInRun`/`gridOutRun` and `fusedtriangle.cuh`.
+  - Exact fp64 index-mapping simulation of `interleaveTriK`, `packWeightsK`, `TriInBias`, `triInBlock<true>`,
+    `triOutBiasK`, and `gridInK` across `n in {1, 7, 8, 9, 17, 33}` matches fp64 references to `< 4.5e-15` max error.
+- **Masks, padding, NaN/Inf, barriers, and graph capture (`af3/src/trimul_mfma.cuh:214-254,287,340-380,507-596,651-667`,
+  `af2/src/af2.cu:670-682,806-809`):**
+  - `triInBiasK` does not mix across rows in its MFMAs, and `gated(p, g, m)` returns exact `0.f` when `m == 0.f` (both
+    masked and padding pairs), preventing NaN/Inf in masked rows from entering `triContractBf16` (verified in simulation
+    with NaN/Inf injected into masked rows). Padding rows in `triOutBiasK` skip `t2`/`pair` loads and stores via
+    `pr[rb] < 0`.
+  - `triangleAttentionGrid` passes `mask` (`pairOnes ? nullptr : pairMask`) to `gridInRun`, which declines non-null
+    `mask` (`af3/src/trimul_mfma.cuh:735`); `gridOutK` operates per-row without cross-row mixing.
+  - Double-buffered `xs`/`ms` in `triInBiasK` and the two-barrier schedule in `triOutBiasK` (`raw` written before B1 /
+    read between B1 and B2; `xs` written between B1 and B2 / read after B2) are race-free across persistent tiles.
+  - `packedWeights` caches are populated eagerly on `capturePass` before `cudaStreamBeginCapture` and released via
+    `FORGET_HOOKS`.
+- **Hygiene, compiled ISA, MFMA pairs, and unchanged targets (TheRock ROCm 10.1.0 `hipcc -O3 --cuda-device-only -S` and
+  CUDA 12.8 `nvcc -ptx`, no GPU runs):**
+  - No indexing across vector-type struct members (`TriInBias::ab[4]`, `t2[4]`, `ob[4]` are plain float arrays loaded via
+    `load4f`/`__builtin_memcpy`), no local pointer punning, `alignas(16)` on `xs`/`ms`, `__launch_bounds__(512)` matches
+    launches, grid bounded by `residentGroups`.
+  - `af2/src/af2.cu` on `gfx950`: `triInBiasK<float>` emits 20 `v_mfma_f32_16x16x32_f16` (0 other MFMA opcodes, 204 VGPR,
+    0 AGPR, 32 SGPR, 35,328 B LDS, 0 scratch, `max_flat_workgroup_size = 512`), `triOutBiasK<float>` emits 16
+    `v_mfma_f32_16x16x32_f16` (0 other MFMA opcodes, 126 VGPR, 0 AGPR, 24 SGPR, 50,432 B LDS, 0 scratch,
+    `max_flat_workgroup_size = 512`); all loads/stores vectorized, 0 warnings touching `trimul_mfma.cuh`.
+  - `af2/src/af2.cu` on `gfx942` (default build): 0 `mfmatri` symbols emitted.
+  - Standalone biased TU with `LF_MFMATRI_BUILT` enabled for `gfx942` and `gfx90a`: compiles cleanly with 0 warnings in
+    `trimul_mfma.cuh`, single MFMA opcode per target (`v_mfma_f32_16x16x16_f16` / `v_mfma_f32_16x16x16f16`, 0 mixed pairs).
+  - Standalone AF3-only TU (`triInRun`, `triOutRun`, `gridInRun`, `gridOutRun` only) on `gfx950` at `f12b67b7` vs
+    `f95a9cd9`: assembly byte-for-byte identical outside `__hip_cuid_*`, 0 `triInBiasK`/`triOutBiasK` symbols emitted.
+  - CUDA 12.8 `nvcc -O1 -std=c++17 -arch=sm_80 -ptx` calling all four launchers: exit 0, 0 warnings, 0 `mfma` refs in
+    PTX. `--no-mfma-*` flags stay inside `#if defined(__HIP__)` (`af3/src/common.cuh:138-147`).
+- **Commit hygiene and fault-class sweep (`cuda-to-rocm/references/`):** `f95a9cd9` title is 71 chars with `[ROCm]`, AI
+  disclosure and fenced Test Plan present, no `Co-Authored-By`, 0 non-ASCII bytes in diff or commit message, `jargon.py`
+  clean; walked all `cuda-to-rocm/references/` files (wavefront, memory/streams, numerics, headers/macros, cmake/link,
+  libraries, platform-limits, performance, naming/validation clean; textures/interop, windows, and linux-host-setup not
+  applicable to this diff).
+
