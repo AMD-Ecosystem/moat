@@ -9619,3 +9619,9 @@ Criterion: not met on either input. At 444 tokens both the default and all off s
 it belongs to the f16 path rather than the native kernels); default against all off shows nothing. At 1208 tokens neither arm differs from `--exact` (p 0.72 and 0.93). The seed-1 observation above (+0.031)
 is about 2.3 standard deviations of the per-seed default-minus-`--exact` mean pTM difference at 1208 tokens (sd 0.0137 over 30 seeds), a single-seed excursion; no systematic shift was found, so the one-kernel-at-a-time
 runs were not done. The default path agrees with `--exact` on the 1208 and 444-token inputs as well as the all-off path does.
+
+Memory-fault run, checked afterwards: the first process to fault was the warm-up fold (`cf-af3` default arm, 240 tokens, the build with md5 9c697ee4ac7ec6a36bb36bdde9bb9d8e), and all 11 processes of that job
+(every arm, seeds 127 to 130 and the warm-up) faulted the same way within 3 to 4 s. Each log ends at the input summary ("71 entries ... tokens 240" or the 1208-token equivalent) and reports
+`HSA_STATUS_ERROR_MEMORY_FAULT` in the HIP runtime's own `__amd_rocclr_fillBufferUnAligned` (a buffer memset at 65,536 x 256 threads), before any cf-af3 kernel, let alone a native-MFMA one, had run; the
+`--exact` arm, which uses none of those kernels, faulted identically. It reads as a fault of that node's GPU, not of the code. The same seeds and arms, same binary, passed on the rerun on another node
+(`cfexact` seed 127 and all arms of seeds 128 to 130, rc 0). The core files are kept in that job's output directory and were not opened.
