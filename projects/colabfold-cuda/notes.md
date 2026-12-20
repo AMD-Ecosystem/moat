@@ -9504,3 +9504,118 @@ the C = 256 pair stack on the emulated mma.sync path (`triIn256K` 45%, `transiti
 16% at 1,208-2,278 tokens), the diffusion token attention `flashGridHalf<48>` 4%. Of af3's native-MFMA kernels only the
 token attention fits an ef2 call site as it stands (D = 48, query bias, no mask); the pair-stack ones are fixed at
 C = 128. Not in this round's scope.
+
+## Review 2026-12-19 (Neon, first reviewer, cf-ef2 port, delta e22fe80a..badf23bd; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `e22fe80a..badf23bd` (`65c597ce`, `0f86a40f`, `badf23bd`; 11 files, +83/-39),
+0 commits behind `origin/main`, `jargon.py --port colabfold-cuda` clean, no verdict recorded and no work lock taken.
+
+### Port Correctness / Fault Classes
+
+1. **[High] Silent corruption on short-of-room `cf-ef2` folds on MI300, MI350, and RDNA4 (`ef2/src/trunk.cuh:625-629`, `af3/src/fused256.cuh:601-603`).**
+   - The claim that FP8 is off on HIP by construction does not hold on the short-of-room path. For non-parcae models --
+     including the default `ef2-fast-600m` (`ef2/src/small_walk.cuh:39` omits `f/recycle/decay`, so `parcaeRecycle()` is
+     false) -- whenever `shortPair((size_t)T * T, 256)` triggers (`ef2/src/ef2.cu:254-255,363-364`; e.g., ~810+ tokens on
+     a 16 GiB RDNA4 card or large lengths on MI300X/MI355X), `EF2_Z16` becomes true (`fused256Fits()` is true on 64 KiB
+     LDS via `TRI_IN256_T4` = 49,664 B, `TRANS_UP256_T4` = 33,280 B, `TRI_OUT256_T4` = 39,424 B, and on 160 KiB LDS via
+     `fused256Big()`). `trunkBlocks` (`ef2/src/trunk.cuh:847-851`) and `confidenceHead` (`ef2/src/confidence.cuh:434-437`)
+     then set `PAIR16 = true` and call `trunkBlock`.
+   - When `!roomFor(5 * plane * C * 2, ...)` (`ef2/src/trunk.cuh:639-645`), `(bf16Mma() || PAIR16)` is true via
+     `PAIR16`, calling `triangleBlockedFusedEf2`. On `gfx942`, `gfx950`, and `gfx1201`, `fp8Tensor()` is true
+     (`af3/src/common.cuh:1825-1831`), so `ef2/src/trunk.cuh:626` enters `triangleBlockedTNEf2`
+     (`ef2/src/trunk.cuh:545-575`) and launches `triIn256<__nv_fp8_e4m3>` -> `triIn256K<..., __nv_fp8_e4m3, ...>`.
+   - However, `af3/src/fused256.cuh:601-603` compiles out the entire kernel body for `sizeof(TA) == 1` whenever
+     `LF_CUDA_ARCH < 890`:
+     ```cpp
+     #if defined(LF_CUDA_ARCH) && LF_CUDA_ARCH < 890
+       if constexpr (sizeof(TA) == 1) return;
+     #endif
+     ```
+     On HIP, `LF_CUDA_ARCH` is `700` (`af3/src/arch.cuh:11`), so `triIn256K<..., __nv_fp8_e4m3, ...>` returns immediately
+     without writing `trib.bq`, `trib.aq`, or `trib.t2`. `fp8GemmTN` (`ef2/src/trunk.cuh:569-570`) then contracts
+     uninitialized scratch memory and `triangleOut<4>` (`ef2/src/trunk.cuh:571`) gates with uninitialized `trib.t2`,
+     silently corrupting `pair`. (The MI355X gate never tripped `shortPair` on 288 GiB, so this path was not exercised;
+     running `check_parking.py --pressure=1850` on a 16 GiB RDNA4 card would hit it.)
+   - Note that the same `af3/src/fused256.cuh:601-603` guard also breaks `af3`'s short-of-room `triangleBlockedTN`
+     (`af3/src/pairtrack.cuh:981`), and `af3/src/triingemm.cuh:212-214` carries the same `LF_CUDA_ARCH < 890` early
+     return. Neither kernel uses sm_89 inline PTX (only `__nv_fp8_e4m3(float)` conversions, which `hip/cuda_to_hip.h`
+     provides on device).
+   - **Fix (two options):**
+     - *Option A (ef2-only, keeps `cf-af2`/`cf-af3` binaries byte-identical in this round):* guard
+       `ef2/src/trunk.cuh:626` with `if (bf16Mma() && fp8Tensor())` (or `#if !defined(__HIP__)`) so short-of-room
+       `cf-ef2` on HIP falls through to `triangleBlockedFusedAs<half, float>` (`ef2/src/trunk.cuh:628`, where
+       `sizeof(half) == 2`), making FP8 genuinely off everywhere in `cf-ef2` on HIP; track `af3/src/fused256.cuh:601` and
+       `af3/src/triingemm.cuh:212` for `cf-af3`.
+     - *Option B (root-cause fix in shared code):* change `af3/src/fused256.cuh:601` (and `af3/src/triingemm.cuh:212`)
+       to `#if !defined(__HIP__) && defined(LF_CUDA_ARCH) && LF_CUDA_ARCH < 890`, validate `triangleBlockedTNEf2` on a
+       tight memory budget (default vs `--no-fp8`), and revalidate `cf-af3` since shared device code changes.
+
+### Documentation, Records, and Testing Evidence
+
+2. **[Medium] `notes.md` and `plan.md` misstate `fp8Max()` reachability on `gfx942` (`projects/colabfold-cuda/notes.md:9443`, `projects/colabfold-cuda/plan.md:371-375`).**
+   - `notes.md:9443` states that commit `0f86a40f`'s `fp8Max()` fix "matters for the short-of-room path on gfx942".
+     In fact, `triangleBlockedTNEf2` (`ef2/src/trunk.cuh:545-575`) quantizes operands unscaled and never calls
+     `fp8Max()`, and none of the three sites changed by `0f86a40f` is reachable on `gfx942`:
+     - `ef2/src/fp8tri.cuh:32` is gated by `fp8Mma()` (false on HIP);
+     - `plm/esmc.cuh:328,353` is gated by `towerFp8Possible()` (false on HIP);
+     - `ef2/src/trunk.cuh:409,434` (`transition256` `mid && fp8Tensor()`) is only reached when `fused256Big()` is true
+       (`TRI_IN256_SMEM = 67,584 B`), which is false on `gfx942`'s 64 KiB LDS (and on `gfx950`'s 160 KiB LDS `mid` is
+       false because `163,840 >= 2 * (67,584 + 1,024)`).
+   - Correct the notes to state that `0f86a40f` is defensive preparation for a future bf16/FP8 path and is not active on
+     `gfx942`'s short-of-room path today.
+
+3. **[Medium] `notes.md:9496-9497` cites a pre-`0f86a40f` CUDA PTX diff as covering the head.**
+   - The pre-work PTX comparison at `92f741b` only covered `65c597ce`. Commit `0f86a40f` changed `towerColAmaxK`
+     (`plm/esmc.cuh:228`) and `towerQuantXK` (`plm/esmc.cuh:251`) to take a runtime `float f8max` parameter instead of
+     the compile-time literal `448.f`, which changes those two kernels' PTX on CUDA as well (functionally equivalent on
+     CUDA because `fp8Max()` returns `448.f`, but not PTX-identical). Re-run the PTX comparison at head or update the
+     notes to state the `0f86a40f` kernel-argument delta accurately.
+
+4. **[Low] `README.md:83-84` wording on `cf-ef2`'s bf16 pair and FP8 on AMD.**
+   - `README.md:83-84` says "`cf-ef2` runs its f16 path there: its bf16 pair and FP8 forms are NVIDIA's for now."
+     On short-of-room folds, `EF2_Z16` (`ef2/src/ef2.cu:363`) and `splitOne` (`ef2/src/ef2.cu:212,372`) do hold
+     `cf-ef2`'s pair in bf16 on AMD (and until Finding 1 is fixed, `ef2/src/trunk.cuh:626` also enters FP8 on
+     MI300/MI350/RDNA4). Align the sentence with the fix chosen for Finding 1 (e.g., "its default bf16 pair and FP8
+     forms" under Option A).
+
+### Coverage Notes (non-blocking)
+
+- **Oracle arm (`ef2/gate.py:137-154`, `ef2/oracle.py`):** confirmed non-runnable from this repository because it
+  requires `ef2/data-*/oracle-f32att/` and a float32 weights export built by external LocalFold tools not present in
+  `colabfold-cuda`. Documented in `plan.md:376-379` and `notes.md:9446-9449`; `--exact` against the A100 baseline is an
+  acceptable stand-in.
+- **Parking (`ef2/check_parking.py`):** confirmed its `--pressure=1850` parking assertion targets a 12 GiB card and
+  cannot trigger on a 288 GiB MI355X; acceptable gap on MI355X, and should be exercised during wave32 validation on a
+  16 GiB card (which will also exercise `EF2_Z16` after Finding 1 is fixed).
+- **Clean checks:** warp/32-lane arithmetic and `__ballot_sync`/`__shfl*` across `ef2/src/` and `plm/esmc.cuh`;
+  `swaWindowMMAK` / `mma16816` / `ldsm4` / `cp.async` Volta paths; shared-memory limits on 64 KiB and 160 KiB LDS; no
+  concurrent synchronous `cudaMemcpy` alongside `sampler.cuh:109` graph capture (`M.uploadAsync` uses `bundleUp`'s
+  non-blocking stream `cudaMemcpyAsync`, `TAP()` uses `cudaEventSynchronize`, and `cf-ef2` has no `--multi`); all 6 new
+  `hip/cuda_to_hip.h` mappings are unreferenced in `af2/` and `af3/`; commit hygiene, ASCII-only, jargon check, and
+  cleared-models-only usage all clean.
+
+Count by severity: 1 High, 2 Medium, 1 Low.
+
+#### Result (seed study run as planned above; 30 seeds per input, 101 to 130, three arms interleaved, warm-up fold discarded)
+
+Runs: three Spur jobs for the 1208-token input after a first one hit its time limit at seed 126 (seed 127's `--exact` arm was killed mid-run); seeds 127 to 130 were rerun in a
+later job (a first attempt of it failed in the first seconds of every process with a GPU memory fault on its node, including the warm-up fold and cf-af3 under all three arms;
+rerun on another node, all passed; the fault left GPU core files in that run's output directory, kept). Every kept seed has all three arms with rc 0. The seeds are the same and the arms pair by seed.
+
+| input | arm - `--exact` | mean pTM diff (se) | median | positive / 30 | Wilcoxon p | mean pLDDT diff (se) | Wilcoxon p |
+|---|---|---|---|---|---|---|---|
+| 444 tokens | default | +0.0019 (0.0003) | +0.0018 | 26 | 1.1e-05 | +0.017 (0.018) | 0.52 |
+| 444 tokens | all off | +0.0019 (0.0003) | +0.0017 | 26 | 1.0e-05 | +0.023 (0.013) | 0.16 |
+| 1208 tokens | default | -0.0023 (0.0025) | +0.0003 | 15 | 0.72 | -0.009 (0.021) | 0.81 |
+| 1208 tokens | all off | -0.0042 (0.0037) | +0.0000 | 15 | 0.93 | -0.018 (0.031) | 0.97 |
+
+Default against all off: 444 tokens pTM mean -0.0000 (se 0.0002), Wilcoxon p 0.73, pLDDT p 0.90; 1208 tokens pTM +0.0019 (se 0.0022), p 0.64, pLDDT p 0.80. Mean pTM over seeds, default / all off / `--exact`:
+444 tokens 0.7789 / 0.7790 / 0.7770; 1208 tokens 0.6026 / 0.6007 / 0.6049.
+
+CA RMSD to the same seed's `--exact` fold, matched samples (150 per arm and input): 444 tokens default median 0.16 A, all off 0.14 A, none above 10 A; 1208 tokens default median 0.65 A
+(17.3% of samples above 10 A, the other chain placement; median of the rest 0.47 A), all off median 0.66 A (20.0% above 10 A; rest 0.51 A).
+
+Criterion: not met on either input. At 444 tokens both the default and all off sit 0.0019 above `--exact` (significant, but 5x under the gate's 0.01 pTM tolerance, and identical for the two arms, so
+it belongs to the f16 path rather than the native kernels); default against all off shows nothing. At 1208 tokens neither arm differs from `--exact` (p 0.72 and 0.93). The seed-1 observation above (+0.031)
+is about 2.3 standard deviations of the per-seed default-minus-`--exact` mean pTM difference at 1208 tokens (sd 0.0137 over 30 seeds), a single-seed excursion; no systematic shift was found, so the one-kernel-at-a-time
+runs were not done. The default path agrees with `--exact` on the 1208 and 444-token inputs as well as the all-off path does.
