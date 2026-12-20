@@ -10090,3 +10090,15 @@ No findings.
   clean; the remaining reference files do not apply to a README-only delta.
 
 Count by severity: 0 High, 0 Medium, 0 Low.
+
+## Review 2026-12-19 (Astra, cf-ef2, moat-port 6b8f50bd..26ad90cd)
+
+Approve. The README-only delta scopes the precision claims; both findings
+are closed. At 2,278 tokens the pTM shift follows the transition chunk
+budget even with whole triangles. Both budgets give 9.023e-3 relative
+update error against f32 at the sampled block. Together with the matched
+triangle comparisons this supports numerical sensitivity, not a blocked
+triangle defect. The retained transition diagnostic measures maximum
+absolute difference (1), not a one-bf16-step bound. The call is through
+hipBLAS (`ef2/src/trunk.cuh:499`, `hip/cuda_to_hip.h:324`); the specific
+backend kernel was not identified by that comparison.
