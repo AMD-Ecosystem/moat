@@ -7539,3 +7539,12 @@ in review; validator stage runs next).
 - **Fixture element 155 arithmetic (`af2/src/dropout_test.cuh:39-61`, `Outgoing`, `i=155`, `keep=true`, `x=-4.0f`, `u=3.0f`, `scale=float(1.0f/0.75f)=1.3333333730697632` `0x3faaaaab`):** float32 separate rounding `float(-4.0f + float(scale * 3.0f))` = `0.0f`; `fmaf(scale, 3.0f, -4.0f)` = `1.1920928955078125e-7`.
 - **Hygiene and `cuda-to-rocm` fault-class sweep:** `jargon.py --port colabfold-cuda` clean; `rev-list --count moat-port..origin/main` is 0; commit title 54 chars with earned `[ROCm]` prefix, AI disclosure present, no `Co-Authored-By` trailer, ASCII only, valid Test Plan; braced `if (fast) { ... } else { #pragma clang fp contract(off) ... }` scopes the pragma cleanly to the HIP `--f32` statement; no modified tracked files in `projects/colabfold-cuda/src`. `cuda-to-rocm` references: `faults-numerics.md` clean; `faults-wavefront.md`, `faults-memory-streams.md`, `build-headers-macros.md`, `build-cmake-link.md`, `libraries.md`, `platform-limits.md`, `performance.md`, `naming.md`, `validation.md`, `upstream-sync.md`, `diagnosis.md`, `strategy-a-cmake.md` clean on delta; `faults-textures-interop.md`, `windows.md`, `linux-host-setup.md`, `strategy-b-torch.md`, `assess-existing-support.md`, `no-hip-equivalent.md` not applicable.
 
+## Review 2026-12-20 (Astra, AF2 dropout, bd45ab8a..be9b87c6)
+
+`moat-port` at `be9b87c6` restores separate rounding in the HIP float32
+reference dropout residual while keeping the fast `fmaf`. Review passed;
+no remaining findings. Checked the compiler output, recomputed fixture
+155 on the CPU (zero separately, `1.1920928955078125e-7` fused), and
+verified the saved MI355X logs (12/12 AF2 gate folds and 10/10 dropout
+seed/repeat cases). No GPU run in review; the JAX oracle was not run.
+
