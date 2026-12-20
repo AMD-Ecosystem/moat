@@ -10155,3 +10155,112 @@ mean pLDDT 59.61, pTM 0.4863 both times. (The porter's side-branch measurement: 
 - `python3 utils/jargon.py --port colabfold-cuda` clean. Documentation: the README's AMD paragraph names cf-ef2, its build, and its f16 path.
 - CUDA no-regression compile: not repeated; recorded at `adb904be` by the porter's fix round ("Porter round 2026-12-19 (fix): ef2 short-of-room triangle": nvcc 12.8, `build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"`, exit 0, 0 error lines, and the PTX of af2, af3 and `fp8tri.cu` identical to e22fe80a, `ef2.cu` differing only as intended); `6b8f50bd` and `26ad90cd` change README only, and the gate tests the code, not the arch.
 - Integrity: no tracked file modified in the fork checkout, no fork commit, no baseline file written.
+
+## Porter round 2026-12-20: native-MFMA af2 pair transition on gfx950
+
+Head `26ad90cd` -> `f12b67b7`, one new commit, nothing amended:
+`f12b67b7` `[ROCm] af2: pair transition on the MI350 matrix cores' own layouts`.
+
+### What changed
+
+- `af3/src/transition_mfma.cuh` gains AF2's ReLU form beside cf-af3's SwiGLU one: `ReluConfig`, `reluFragSource`,
+  `packReluWeightsK<>` (a template, so only code objects that launch it hold it), `reluChunk`, `transitionReluK<Cfg,
+  PT, Y_FROM_ZERO>` and `transitionReluRun`. The same transposed layouts with W1's single half: a 32-column chunk is
+  16 A operands (16 KiB) through LDS. b1 is added to the first product in f32 before the ReLU, b2 to the second
+  before the residual (fusedTransitionK's order). Each chunk's second product starts from a zero C and is added in
+  f32. Shape `ReluConfig<4, 1>` (four wavefronts of one 16-row block): 144 VGPRs, 32 KiB LDS, no scratch, only
+  `v_mfma_f32_16x16x32_f16` on gfx950. Refuses (returns false, generic kernel runs) unless C = 128, I % 32 == 0 and
+  b1/b2 are 16-byte aligned. Shared with the SwiGLU kernel: `StagedConfig` (`Config` is now a subclass, same
+  mangled name), `Slice8`, `RowBlock`, `loadAndNormalize`, `mma`, `StageLoad`, `addAndStore` (a `BIAS` template flag,
+  default off), `packedWeights` (template on RELU; its own cache, cleared through `FORGET_HOOKS` like
+  `transitionW1Tiles`). `transitionK` keeps its own body and `fragSource` its own expression: routing them through a
+  shared inlined body or a shared W2 index changed cf-af3's gfx950 code (measured on the assembly), so the ReLU kernel
+  repeats that ~20-line body. `MFMAT_ALL_CDNA` (a test build's define) builds the kernels for gfx942/gfx90a too.
+- `af2/src/evoformer.cuh` `transition()`: after the FP8 and small-pair forms and before `fusedTransitionRaw<true>`,
+  `FAST && C == 128 && mfmat::ready() && mfmat::transitionReluRun(...)`. `mfmat::ready()` is gfx950 and not
+  `--no-mfma-transition`; that flag is parsed by `processSettings` (`af3/src/common.cuh`, HIP-only), which
+  `af2.cu`'s `main` calls first, so cf-af2 accepts it (the gate arm below used it). The CUDA build sees the stub
+  `transitionReluRun` that returns false. `--exact` (`FAST` false) never reaches it.
+- README: the AMD paragraph says cf-af2's pair transition takes the kernel on gfx950 (about a tenth of the time)
+  and that `--no-mfma-transition` keeps the generic kernel for both ports.
+
+### Why
+
+The re-profile at `26ad90cd` (cf-af2 `model_1_ptm`, 6MRR x 12, 816 residues) had `fusedTransitionK<128, 4, true, 1,
+16, float, 1>` at 21.1% of kernel time (210 launches, 3.96 ms each). cf-af2 builds with `LF_ACC16`, so that kernel
+accumulates its second product in f16; the new kernel accumulates in f32, so its update is closer to fp64 and the
+default fold's numbers move slightly (criterion: agreement with `--exact`, below).
+
+### Evidence (MI355X host through Spur, HIP 7.16.26385, build of `f12b67b7` with `bash build.sh af2 --archs=gfx950`)
+
+Harness `dev/spike/af2transition` (on `perf-spike/af2-transition-harness`, candidate on `perf-spike/af2-transition-a`),
+built against the `f12b67b7` tree; fp64 reference, bar fixed before the first candidate run: relative RMS and max
+abs error of the update no worse than `fusedTransitionRaw<true>`'s (as cf-af2 builds it, `LF_ACC16`), deterministic,
+no non-finite value, nothing written past the rows, NaN/Inf rows leave the other rows bitwise unchanged.
+
+| input (f32 pair) | baseline relRMS / maxAbs | kernel relRMS / maxAbs | result |
+|---|---|---|---|
+| fold dump, 6MRR x12 call 20 (first pass) | 8.067e-4 / 4.466e-2 | 2.980e-4 / 1.204e-2 | PASS |
+| fold dump, call 100 (second pass) | 8.020e-4 / 4.626e-2 | 3.485e-4 / 1.552e-2 | PASS |
+| random, 816^2 rows | 9.033e-4 / 7.599e-3 | 3.019e-4 / 1.014e-3 | PASS |
+| `--sweep` (24 row counts 1 to 300,001 x 5 cases incl. W2 = b2 = 0 and NaN/Inf rows x f32 / bf16) | | | 0 of 240 failed |
+
+Timing at 665,856 rows (816 residues), interleaved, median of 30: `fusedTransitionK` 3.888 ms, kernel 0.386 ms
+(9.9%). In the spike (same kernel source): 400 / 1200 / 2000 residues 7.9% / 9.3% / 9.7%, bf16 pair 7.7%. Shapes
+measured at 816: 4 x 1 0.386 ms, 16 x 1 0.390, 8 x 1 0.409, 2 x 1 0.458, 4 x 2 0.515, 2 x 2 0.609; chaining the
+second product through C 0.364 ms with relRMS equal to four digits, not taken (zero-start kept).
+
+af2 gate, `python3 af2/gate.py` (no `--only`): every fold case ok against `gate-baseline.mi355x.json`, the two
+refusals ok, served ok, batch ok, multi ok. The stage tree was mounted read-only for the GPU run, so no baseline
+file was written. Arms through the gate's own `run_fold` on every fold case (`af2_arms.py`), each compared with its
+`--exact` fold at the gate tolerances (RMSD max(0.05 A, 1%), pLDDT 0.5, pTM 0.01): 0 of 24 comparisons outside
+(default and `--no-mfma-transition`, 12 cases each). Largest moves: 5caj-seq-model3 RMSD -0.201 A against `--exact`
+(tolerance 0.231; `--no-mfma-transition` -0.223), 1brs-multimer pTM -0.0015 (`--no-mfma-transition` -0.0010).
+
+| case | default (gate) RMSD / pLDDT / pTM | `--no-mfma-transition` | `--exact` |
+|---|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6084 | 1.885 / 85.34 / 0.6084 | 1.883 / 85.35 / 0.6084 |
+| 5caj-seq | 21.833 / 31.99 / 0.2131 | 21.853 / 31.97 / 0.2129 | 21.881 / 31.95 / 0.2132 |
+| 5caj-template | 0.208 / 97.47 / 0.9274 | 0.208 / 97.46 / 0.9274 | 0.208 / 97.47 / 0.9274 |
+| 1brs-multimer | 17.211 / 38.37 / 0.1797 | 17.266 / 38.36 / 0.1802 | 17.175 / 38.36 / 0.1812 |
+| 1brs-multimer-template | 0.287 / 94.93 / 0.8926 | 0.287 / 94.92 / 0.8925 | 0.286 / 94.92 / 0.8924 |
+| 6mrr-x12-monomer | 0.903 / 81.29 / 0.2360 | 0.902 / 81.30 / 0.2354 | 0.902 / 81.34 / 0.2346 |
+| 5caj-msa | 1.808 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | 1.809 / 96.01 / 0.9136 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 |
+| 5caj-template-model2 | 0.227 / 97.75 / 0.9327 | 0.227 / 97.75 / 0.9327 | 0.227 / 97.75 / 0.9327 |
+| 5caj-seq-model3 | 22.935 / 31.38 / 0.2150 | 22.913 / 31.43 / 0.2150 | 23.136 / 31.18 / 0.2149 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9106 |
+| 5caj-two-slots | 0.207 / 97.47 / 0.9275 | 0.207 / 97.47 / 0.9275 | 0.207 / 97.47 / 0.9275 |
+
+6MRR x12 fold time: 3135 ms default against 3865 ms with `--no-mfma-transition` (0.81x; separate processes in one job,
+not a timing record).
+
+### Binaries and the CUDA build (the gfx1151 host, compile only)
+
+One clone path, `26ad90cd` then `f12b67b7`, each `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1151
+gfx1100 gfx1201"` (TheRock 10.1.0 wheels, private `/tmp`), then `python3 utils/codeobj_diff.py old new`:
+`verdict=differ`; cf-af3 identical (76 exports, device ISA), cf-ef2 identical (69 exports, device ISA), cf-af2 device
+ISA differs. Per target (codeobj_diff's own extraction, compared per bundled target; each target holds three code
+objects): cf-af2 differs on gfx950 only; gfx942, gfx90a, gfx1151, gfx1100 and gfx1201 identical. So only the
+linux-gfx950 platform's code changed.
+
+CUDA: `nvcc -ptx` (12.8.93) of every af2 / af3 / ef2 unit (`af2.cu`, `fp8pair.cu`, `af3.cu`, `fp8pair.cu`, `ef2.cu`,
+`fp8tri.cu`) for sm_80, sm_89, sm_90a and sm_100a at both commits: 24 of 24 identical (comment lines excluded). `bash
+build.sh af2 af3 ef2 --archs="70 75 80 89 90 100" --cuda-home=<toolkit>` at `f12b67b7`: exit 0, all three binaries
+built for sm_70 to sm_100 (the build log was not kept: its copy out of the sandbox failed, so no warning count).
+
+### Closing checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: the README's AMD paragraph (above).
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` shows only untracked build output; the fork
+  commit is pushed to `moat-port`.
+- Not done here: a timed, profiled 6MRR x12 fold (the gate's ms column above is not a timing record), and
+  gfx942/gfx90a hardware runs (the kernel is not built for them; in the emulator it passed 13 of 13 small cases on
+  each with `-DMFMAT_ALL_CDNA`, emulator evidence only).
+
+## Lesson for moat-porting: a fat binary holds several code objects per target
+
+`codeobj_diff.py` reports one verdict per binary. To say which targets changed, split its device-ISA extraction by
+target, and keep a list per target: cf-af2's offload bundle carries three code objects for each gfx target (one per
+translation unit), and a per-target dictionary that keeps the last one reported every target identical while the
+binary differed.
