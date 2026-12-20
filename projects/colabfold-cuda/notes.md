@@ -7548,3 +7548,123 @@ no remaining findings. Checked the compiler output, recomputed fixture
 verified the saved MI355X logs (12/12 AF2 gate folds and 10/10 dropout
 seed/repeat cases). No GPU run in review; the JAX oracle was not run.
 
+
+## Validation 2026-12-20 (linux-gfx950, MI355X, validator; revalidation at be9b87c6: the second upstream sync, no FMA in the af2 template squared distance and the af2 dropout residual add; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24)
+
+Scope: colabfold-cuda `moat-port` @ `be9b87c6fc1ebacb9dfd6532447ab9fdd20b0ec7` (head_sha = reviewed_sha, stage `review-passed`). The fork tree was exported from the clean checkout (`git ls-files --recurse-submodules`; `git status --porcelain` shows only the untracked `.build-sync.log`) to a MI355X host and built in a CPU-only job. One MI355X (`gate_baseline.gpu()` = `mi355x`) per GPU job, one job at a time, every GPU run under `ulimit -c 0` in the pinned `rocm/pytorch` container used only as the runtime, the stage mounted read-only (no baseline file written). Weights: the "use" models only (boltz2, intellifold2, opendde, openbind0, the cached AF2 five, the ESMFold2 set); every `cf-af3` call with an explicit non-af3 `--model=`; each step aborts if `af3am-af3` exists in the cache (it did not); no `--accept-model-terms`.
+
+Verdict: everything passes except the ef2 gate's `6mrr` case, which misses upstream's re-recorded A100 baseline by the amount recorded below. The platform state is NOT set; it awaits GMNGeoffrey's ruling on that case. Nothing else failed.
+
+### Build
+
+```
+bash build.sh af2 af3 ef2 --archs=gfx950     # cf-af2 3c89c6e8f665873ceacd34f6f09bcc8b, cf-af3 6a2e051c98f764ab097445345c6fd40d, cf-ef2 b3701e36ed8b87414e2a8530ac6f8dd5; 0 errors
+```
+`strings <binary> | grep -c -- --no-mfma-<name>` is 1 for each of the nine switches in cf-af2, cf-af3 and cf-ef2.
+
+### Flags
+
+cf-af2 and cf-af3 (boltz2) on the 6mrr sequence: `--fast` prints "--fast is retired ... and is ignored" and its PDB is byte-identical (md5) to the default's; `--exact` is byte-identical to `--f32`; `--fast --exact` on cf-af3 equals `--f32`; default differs from `--f32`.
+
+### cf-af2
+
+```
+python3 af2/gate.py --tmp=<dir>      # no --only
+python3 dev/test_trunk.py af2 --model=model_1_ptm
+```
+- Gate: exit 0, no MOVED, held to `af2/gate-baseline.mi355x.json`: 12 of 12 folds ok, 2 of 2 refusals ok, served (17 folds), batch (12 folds) and multi all rms 0.0000 A. `test_trunk.py` af2: PASS x3 (`--f32`, `--no-fp8`, default).
+- Arms (the gate's own `run_fold`; "all off" is the nine `--no-mfma-*` switches together; RMSD / pLDDT / pTM; tolerance is the gate's rule, RMSD max(0.05 A, 1% of the `--f32` RMSD), pLDDT 0.5, pTM 0.01): 12 of 12 default folds within tolerance of their `--f32` fold. Every number equals the sync porter's table for this head's predecessor to the digit.
+
+| case | default (gate) | all off | `--f32` | default - f32 |
+|---|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6083 | 1.884 / 85.34 / 0.6082 | 1.883 / 85.35 / 0.6084 | +0.001 / -0.01 / -0.0001 |
+| 5caj-seq | 21.853 / 31.94 / 0.2132 | 21.832 / 31.97 / 0.2133 | 21.881 / 31.95 / 0.2132 | -0.028 / -0.01 / +0.0000 |
+| 5caj-template | 0.206 / 97.47 / 0.9274 | 0.206 / 97.47 / 0.9275 | 0.206 / 97.47 / 0.9274 | +0.000 / +0.00 / +0.0000 |
+| 1brs-multimer | 17.260 / 38.40 / 0.1803 | 17.271 / 38.33 / 0.1799 | 17.175 / 38.36 / 0.1812 | +0.085 / +0.04 / -0.0009 |
+| 1brs-multimer-template | 0.286 / 94.92 / 0.8923 | 0.288 / 94.93 / 0.8926 | 0.286 / 94.92 / 0.8924 | +0.000 / +0.00 / -0.0001 |
+| 6mrr-x12-monomer | 0.902 / 81.28 / 0.2362 | 0.898 / 81.28 / 0.2348 | 0.902 / 81.34 / 0.2346 | +0.000 / -0.06 / +0.0016 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | +0.000 / +0.00 / -0.0001 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | +0.000 / +0.00 / +0.0000 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | +0.000 / +0.00 / +0.0000 |
+| 5caj-seq-model3 | 22.946 / 31.37 / 0.2149 | 22.967 / 31.38 / 0.2152 | 23.136 / 31.18 / 0.2149 | -0.190 / +0.19 / +0.0000 |
+| 1brs-multimer-template-model5 | 0.245 / 95.76 / 0.9106 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9106 | +0.000 / +0.01 / +0.0000 |
+| 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9275 | +0.000 / +0.00 / +0.0001 |
+
+### cf-af3
+
+```
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python3 dev/test_trunk.py af3 --model=boltz2
+served and batch arms of af3/gate.py over those models' cases (a filtered driver, since the gate's own arms fetch the af3 model's weights)
+the same cases and the nine af3-model inputs with --model=boltz2 (stand-ins), default, all off, and --f32
+```
+- Gate: exit 0, 6 of 6 ok against the A100 file, including `boltz2-5caj-atp-affinity` (1.752 A / 95.60 / 0.9626, log10 IC50 -0.1421, binder 0.3305); `--defaults rows` ok. `test_trunk.py` af3 `boltz2`: PASS x3.
+- Served and batch, filtered to the non-af3 models: one boltz2 server folded 6mrr, 5caj-template, 5caj-atp-affinity and 6mrr again, all rms 0.0000 A against their cold folds, affinity identical; intellifold2, openbind0 and opendde servers each folded 6mrr twice, rms 0.0000 A. Batch: all six rms 0.0000 A. Not run: the served-seeds row (it passes no `--model=` and would fetch AlphaFold 3's weights).
+- Arms: 6 of 6 default folds within tolerance of their `--f32` fold. Numbers equal the previous validation's (770dd6ab) to the digit, in all three arms.
+
+| case | default (gate) | all off | `--f32` | default - f32 |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.578 / 96.43 / 0.8085 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 | -0.003 / -0.05 / -0.0028 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | -0.003 / +0.00 / +0.0000 |
+| openbind0-6mrr | 1.713 / 83.73 / 0.7944 | 1.735 / 83.74 / 0.7951 | 1.700 / 83.72 / 0.7945 | +0.013 / +0.01 / -0.0001 |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 | 0.820 / 89.58 / 0.8737 | 0.820 / 89.57 / 0.8736 | +0.000 / +0.00 / +0.0000 |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 | +0.000 / +0.00 / -0.0002 |
+| boltz2-5caj-atp-affinity | 1.752 / 95.60 / 0.9626; IC50 -0.1421, p 0.3305 | 1.747 / 95.59 / 0.9627; -0.2103, 0.3146 | 1.780 / 95.53 / 0.9635; -0.1421, 0.3305 | -0.028 / +0.07 / -0.0009 |
+
+- Boltz-2 stand-ins for the nine af3-model inputs (informational, no baseline): 27 folds, no NaN, numbers equal to the previous validation's to the digit. Against `--f32` seven of nine are within the gate's rule; 6mrr-gol-sep3 (pLDDT 88.52 against 89.05) and the kitchen sink (64.65 against 66.27; the all-off fold is 68.18) are outside it, as at the previous head with the same all-off numbers, so that is the stand-in's own spread and not these kernels.
+
+### cf-ef2
+
+```
+python3 ef2/gate.py --tmp=<dir>      # default model ef2-fast-600m
+```
+Exit 1. 7 of 8 folds ok against the A100 file (re-recorded upstream in `a5678072`); served, batch and samples arms ok. `6mrr` MOVED, and it is the only miss anywhere in this validation. The arms run were default and `--f32` (no all-off arm was run for cf-ef2).
+
+| case | default (gate) | `--f32` | A100 baseline | default - f32 |
+|---|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 MOVED | 1.750 / 77.74 / 0.7316 | 1.683 / 77.76 / 0.7333 | +0.002 / +0.02 / +0.0004 |
+| 1qys | 0.998 / 85.07 / 0.9010 ok | 0.998 / 85.07 / 0.9009 | 0.998 / 85.19 / 0.9020 | +0.000 / +0.00 / +0.0001 |
+| 5caj | 1.772 / 91.67 / 0.9457 ok | 1.773 / 91.67 / 0.9456 | 1.782 / 91.73 / 0.9460 | -0.001 / +0.00 / +0.0001 |
+| 1brs-complex | 0.538 / 94.46 / 0.9660 ok | 0.538 / 94.46 / 0.9660 | 0.536 / 94.50 / 0.9662 | +0.000 / +0.00 / +0.0000 |
+| 6mrr-gol-sep3 | 1.569 / 77.70 / 0.7419, ligand 0.041 ok | 1.568 / 77.73 / 0.7423 | 1.570 / 77.63 / 0.7412 | +0.001 / -0.03 / -0.0004 |
+| dna-duplex | - / 57.31 / 0.1601 ok | - / 57.29 / 0.1598 | - / 57.30 / 0.1602 | +0.02 / +0.0003 |
+| rna-hairpin | - / 61.31 / 0.0626 ok | - / 61.30 / 0.0625 | - / 61.31 / 0.0626 | +0.01 / +0.0001 |
+| kras-sotorasib | - / 86.96 / 0.9350, covalent 1.730 ok | - / 86.97 / 0.9350 | - / 87.00 / 0.9352, 1.73 | -0.01 / +0.0000 |
+
+`6mrr`: RMSD 1.752 A against the baseline's 1.683 A is +0.069 A with a tolerance of 0.05 A, so 0.019 A past it; pLDDT 77.76 equals the baseline's and pTM 0.7320 against 0.7333 is within tolerance. `--f32` reads 1.750 A (0.002 A from default), so this fold's default path agrees with the float32 path and the miss is the same as the one recorded in the sync round (upstream's new language-model dropout meeting this card's float32 arithmetic; the case was already 0.032 A from the A100 before the dropout). No baseline was written or changed; whether ef2 gets a per-card baseline or the case is otherwise ruled on is GMNGeoffrey's call.
+
+### Kernel trace
+
+`rocprofv3 --kernel-trace --stats`, one fold each (cf-af3 boltz2 and openbind0 with the 5caj template, cf-af2 6mrr), native-kernel names counted in the `mfmaa::`, `mfmat::` and `mfmatri::` namespaces:
+
+| fold | default | `--f32` | `--exact` | all nine switches off | `--no-mfma-tmpl-attn` |
+|---|---|---|---|---|---|
+| cf-af3 boltz2 | 19 kernels / 8900 dispatches | 0 / 0 | 0 / 0 | 0 / 0 | - |
+| cf-af3 openbind0 | 20 / 7908 (includes `gridK<Config<16,...>>` x 32) | 0 / 0 | - | - | 19 / 7876 |
+| cf-af2 6mrr | 10 / 2516 | 0 / 0 | - | 0 / 0 | - |
+
+These equal the sync porter's counts. (The step's own exit status is 1 on the zero-count runs because its final `grep -c` finds no match; the profiled runs themselves exited 0 and the traces exist.)
+
+### Timing
+
+Interleaved, in jobs on one MI355X each, one discarded warm-up first.
+
+| program | default | all nine switches off | default as % of all-off time |
+|---|---|---|---|
+| cf-af3 openbind0 1208 tokens (`--stages --mem`, 200 steps x 5 samples; 3 pairs) | 9.6 s wall (7.4 to 7.6 s in-process fold) | 32.3 to 32.7 s (30.2 s in-process) | 29.6% |
+| cf-af3 openbind0 4967 tokens (2 pairs) | 124.1 s (trunk 96.4 s) | 1006.5 and 1008.0 s (trunk 850 s) | 12.3% |
+| cf-af2 6mrr-x12-monomer (`run_fold`, 3 pairs) | 1156 ms median | 6614 ms median | 17.5% |
+
+- The 1208 and 4967 token folds were timed only; their outputs were not compared against a baseline.
+- cf-ef2 at 1208 tokens (`ef2-fast-600m`, default against `--f32`, one warm-up and three pairs): default 15.0 s wall (trunk about 10.9 s, LM 1.5 s), `--f32` 9.3 s (trunk about 6.1 s). The default path is slower than `--f32` on this card at this length, as recorded for the cf-ef2 port earlier in this file (15.1 s default); nothing in this sync changes that.
+
+### CUDA no-regression gate
+
+nvcc 12.8.93 (CUDA 12.8 toolkit env), host gcc 13, cuBLAS from the pip wheels, `bash build.sh af2 af3 ef2 --archs="80"` (arch pinned to sm_80) in a fresh clone checked out at be9b87c6 with its pinned `cpp` submodule: exit 0, `built ./cf-af2 ./cf-af3 ./cf-ef2`, 0 error lines, 36 warning lines. Compile and link only; it says nothing about NVIDIA runtime behaviour.
+
+### Closing checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+- Documentation: the README's AMD paragraph documents the ROCm build (hipcc, `--archs`, `--rocm-path`) and the switches, and the `--fast` retirement and `--f32` / `--exact` text is present.
+- Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no fork commit, no baseline file written.
+- Not run: the af2 oracle arm (no dump), `--gpus=2`, the served-seeds row, kernel harnesses (no native kernel's code moved in this sync, per the sync round), OpenFold3 timing.
