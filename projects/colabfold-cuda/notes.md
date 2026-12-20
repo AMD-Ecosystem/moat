@@ -10614,3 +10614,20 @@ Count by severity: 0 High, 0 Medium, 2 Low.
   libraries, platform-limits, performance, naming/validation clean; textures/interop, windows, and linux-host-setup not
   applicable to this diff).
 
+## Review 2026-12-20 (Astra, af2 triangle multiplication and grid projections)
+
+`moat-port` `f12b67b7..f95a9cd9` uses gfx950 MFMA kernels for cf-af2's
+biased triangle multiplication and grid projections. Verdict: `review-passed`.
+No blocking findings. No GPU runs in this review.
+
+- Neon 1: the commit message omits the timing baseline. The 816-residue
+  means (3887 ms with the four switches off, 1987 ms native, 51.1% of
+  baseline time) compare two runs per arm of the same `dc1544e` spike tree
+  based on `26ad90cd`, without `f12b67b7`'s pair transition. They are not
+  a timing comparison of `f12b67b7` and `f95a9cd9`. The 3129 ms observation
+  at `notes.md:10483` is also an all-off arm, not a build of `f12b67b7`.
+  Cite the spike baseline if reusing the numbers; leave the pushed commit
+  intact.
+- Neon 2: the two body macros remain defined, but there are no other uses
+  or collisions in the tracked tree (`af3/src/trimul_mfma.cuh:340-379,507-595`).
+  No change required.
