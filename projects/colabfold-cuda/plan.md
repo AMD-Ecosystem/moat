@@ -355,19 +355,32 @@ After each merge:
 Once a PR is open, sync rounds follow the normal fix/sync tooling. At this cadence, an early conversation with the
 maintainer about carrying HIP in-tree is worth more than usual. That contact is a person's decision.
 
-## ef2 round: known defects to fix (found in pre-work, 2026-12-19)
+## ef2 round (2026-12-19)
 
-cf-ef2 is not ported yet. A HIP build of it exists on the side branch `perf-spike/ef2-build` (`b9dbddd`, from
-`moat-port` `92f741b`); it has not run. The ef2 porter round must fix these before any FP8 path runs on AMD:
+Deferral `colabfold-cuda-ef2` ruled `now` and the ESMFold2 / ESM-C weights ruled usable by GMNGeoffrey on
+2026-12-19. Scope of the round: cf-ef2 inference on HIP, correctness first; no native-MFMA ef2 kernels (the speed
+ruling named af2 and af3; any ef2 speed work is GMNGeoffrey's call).
 
-- **FP8 e4m3 scale hard-coded to 448.** That is the OCP e4m3 maximum (NVIDIA, gfx950, gfx12). gfx942's FNUZ e4m3
-  saturates at 240, so on MI300 the scaled values overflow. The af3 port solved the same problem with
-  `fp8Max()`; use it here. Sites at `92f741b`:
-  - `ef2/src/trunk.cuh:409`: the transition2 weight scale;
-  - `ef2/src/fp8tri.cuh:32`: the triangle row scale search;
-  - `plm/esmc.cuh:211-258`: the ESM-C weight and activation scales.
-  `fp8Tensor()` is true on gfx942, gfx950 and gfx12, so the trunk's e4m3 triangle and transition GEMMs do run
-  there. The hand-written e4m3 MMA kernels (`fp8tri.cu`, `transf8.cuh`) are kept off AMD in the build branch.
+Done in the round (notes.md, "Porter round 2026-12-19: ... ef2 (ESMFold2) on HIP"):
+- the HIP build (Hopper wgmma/TMA kernels stubbed on HIP as af3's `glu90.cuh`; `LF_CUDA_ARCH` guards so the
+  emulated mma.sync paths are taken; the hand-written e4m3 MMA units kept off AMD; compatibility-header mappings);
+- the FP8 e4m3 scale: 448 hard-coded at `ef2/src/trunk.cuh` (both transition-weight scales), `ef2/src/fp8tri.cuh`
+  (the triangle tiles' scale search) and `plm/esmc.cuh` (the ESM-C tower's e4m3 scales) now `fp8Max()` (240 on
+  gfx942's FNUZ, 448 elsewhere).
+
+FP8 is off on HIP by construction, not by a switch: ef2's e4m3 triangle and transition forms sit under its bf16
+pair (`ef2Pair16`) and `bf16Mma()` branches, and `bf16Mma()` reads `ccMajor()`, 7 on HIP; the only other e4m3 path
+(`triangleBlockedTNEf2`) runs only when the card is short of room for the pair; the ESM-C e4m3 tower copy is off on
+HIP (`towerFp8Possible`). So `--no-fp8` equals the default on AMD. A bf16/FP8 fast path for ef2 is speed work.
+
+Not runnable: the gate's oracle arm. It needs `ef2/data-*/oracle-f32att/` and a float32 weights bundle, made by
+LocalFold's private tools (`tools/oracle/dump_esmfold2_confidence`, `export_weights.mjs` /
+`tools/export_esmfold2_trunk.py`, from unpublished float32 bundles); none are in colabfold-cuda. `--exact` against
+the A100 baseline stands in.
+
+Speed, for later: on MI355X 89% of cf-ef2's kernel time is the C = 256 pair stack (`triIn256K`, `transitionUpK<256>`,
+`triangleOutK<256>`), all on the emulated mma.sync path; af3's native C = 128 kernels do not apply as they are. The
+diffusion token attention (D = 48) matches af3's `tokenRun` contract.
 
 ## Open questions (need jeff)
 

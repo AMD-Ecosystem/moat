@@ -45,8 +45,12 @@
   `colabfold-cuda-masked-grid-nonfinite` -> `defer`. Open for a person: the hipBLASLt start-up prewarm (about
   1.5 s per process at 1208 tokens) is listed as a future option, not done.
 
-Next step: finish the gfx950 validation at `e22fe80a`, then the ef2 porter round. ef2 work is under way on a
-side branch: the HIP build, the FP8 scale fix in plan.md, and the ef2 gate on MI355X.
+- Update 2026-12-19 evening: gfx950 validated at `e22fe80a`. ef2 porter round done: head `badf23bd` (cf-ef2 on
+  HIP: build, `fp8Max()` scales, README), stage `ported`. ef2 gate (every arm but the unrunnable oracle) passes on
+  MI355X; af2/af3 binaries are byte-identical to `e22fe80a`'s ("Porter round 2026-12-19: cf-ef2 (ESMFold2) on HIP").
+
+Next step: review of `e22fe80a..badf23bd`, then ef2 validation on gfx950 (af2/af3 evidence carries: identical
+binaries).
 The brief the triangle attention round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
@@ -9404,3 +9408,99 @@ Analysis, fixed now:
    Significance is judged per input; a result on one input only is reported as such.
 5. If the criterion holds, one kernel at a time is switched off (eight arms; a subset of 10 seeds, interleaved with default), and the arm whose mean pTM difference to default is
    largest, and whether it removes the default-minus-`--exact` shift, is reported.
+
+## Porter round 2026-12-19: cf-ef2 (ESMFold2) on HIP
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `e22fe80a` after gfx950
+validated it. Scope (ruled by GMNGeoffrey 2026-12-19: deferral `colabfold-cuda-ef2` -> `now`, ESMFold2 and ESM-C
+300M/600M/6B weights usable): cf-ef2 inference on HIP, correctness first; no native-MFMA ef2 kernels. The work was
+done first on the side branch `perf-spike/ef2-port` (`87bc4b29`) while the lock was held, then applied here with the
+same tree. GPU work on a MI355X host through Spur; compile-only on the linux-gfx1151 host. TheRock ROCm 10.1.0
+(hipcc HIP 7.16.26385); nvcc 12.8.93 for the CUDA compile.
+
+Head `badf23bd0b40bf1a5448d28503180c9fd60f3dea` on `moat-port` (three commits on `e22fe80a`; cpp unchanged at `d257e05`):
+- `65c597ce` `[ROCm] Build and run cf-ef2 on AMD GPUs`:
+  - `ef2/src/triin90.cuh`, `pair90.cuh` (Hopper wgmma/TMA/setmaxnreg kernels): HIP stubs that are never taken, as
+    af3's `glu90.cuh`; the trunk keeps its generic kernels;
+  - `ef2/src/atoms.cuh`, `fp8tri.cu`, `transf8.cuh`: `__CUDA_ARCH__` -> `LF_CUDA_ARCH`, so the window attention's
+    mma.sync/ldmatrix/cp.async take the Volta paths through the fragment layer (the same macro on CUDA);
+  - `ef2/src/fp8tri.cu`: includes `arch.cuh`; its two PTX helpers compiled out on HIP (the e4m3 kernel's body is
+    already out off sm_89); `fp8tri.cuh applies()` asks `fp8Mma()` (false on HIP, `fp8Tensor()` on CUDA);
+  - `ef2/src/transf8.cuh`: the kernel's dynamic shared array renamed `smem` -> `shm` (clang refuses it beside
+    `tf8::smem()`; on CUDA only the extern symbol's name changes);
+  - `plm/esmc.cuh`: `towerFp8Possible()` false on HIP;
+  - `hip/cuda_to_hip.h`: `cudaMemcpy2D`, `cublasComputeType_t`, `CUBLAS_COMPUTE_32F_FAST_16F` (f32, as FAST_TF32),
+    `cublasGemmBatchedEx` (a wrapper: hipBLAS takes the pointer arrays without const), `__float2bfloat16_rn`;
+  - `build.sh`: ef2 may be named on ROCm.
+- `0f86a40f` `[ROCm] ef2: e4m3 scales from fp8Max(), not 448`: `trunk.cuh` (both transition-weight scales),
+  `fp8tri.cuh` (the scale search), `plm/esmc.cuh` (`towerColAmaxK`, `towerQuantXK` take `fp8Max()` as an argument).
+- `badf23bd` `[ROCm] README and build.sh: cf-ef2 builds on AMD GPUs too`: the README's AMD paragraph names cf-ef2
+  and its f16 path; a plain `bash build.sh` with hipcc builds af3, af2 and ef2 (as with nvcc).
+
+FP8 is off on HIP by construction: ef2's e4m3 triangle and transition forms sit under its bf16 pair
+(`ef2Pair16`) and `bf16Mma()` branches; `bf16Mma()` reads `ccMajor()`, 7 on HIP; the remaining e4m3 path
+(`triangleBlockedTNEf2`) runs only when the card is short of room for the pair; the ESM-C e4m3 tower is off on HIP.
+So `--no-fp8` equals the default on AMD (measured below); the `fp8Max()` fix matters for the short-of-room path on
+gfx942 and for any later bf16/FP8 path.
+
+The oracle arm is not runnable: it needs `ef2/data-*/oracle-f32att/` and `ef2/weights` (a float32 bundle), made by
+LocalFold's tools (`oracle.py` imports `tools/oracle/dump_esmfold2_confidence`; the float32 weights come from
+`export_weights.mjs` / `tools/export_esmfold2_trunk.py` "from the unpublished float32 bundles", dev/ef2.md), none of
+which is in colabfold-cuda. `--exact` against the A100 baseline stands in.
+
+### Evidence (MI355X, gfx950, at `badf23bd`'s tree)
+
+`bash build.sh ef2 --archs=gfx950` (CPU-only job). Weights (fetch-weights, into a separate cache): `ef2-fast-600m`
+(esmfold2_lm600m + esmc_600m), `ef2`, `ef2-fast`, `ef2.1`, `ef2.1-fast` (ESM-C 6B).
+
+- `python3 ef2/gate.py` (every arm, the default model `ef2-fast-600m`): exit 0. Folds 8 of 8 ok against the A100
+  baseline (ef2 has no per-card file); oracles: none present; served 9 folds rms 0.0000 A; batch 8 of 8 rms
+  0.0000 A; samples (`--samples=N`, 6mrr and 1brs-complex, their served and batched `--samples=3` folds) ok.
+- The gate's fold cases with `--no-fp8` and `--exact` (the gate's own `run_fold`): every default fold within the gate
+  tolerances of its `--exact` fold. RMSD / pLDDT / pTM:
+
+| case | default (gate) | `--no-fp8` | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.706 / 78.48 / 0.7532 ok | 1.706 / 78.48 / 0.7532 | 1.690 / 78.48 / 0.7534 | +0.016 A, +0.00, -0.0002 | yes |
+| 1qys | 1.005 / 84.95 / 0.8987 ok | 1.005 / 84.95 / 0.8987 | 1.006 / 84.95 / 0.8988 | -0.001 A, +0.00, -0.0001 | yes |
+| 5caj | 2.046 / 91.97 / 0.9485 ok | 2.046 / 91.97 / 0.9485 | 2.045 / 91.97 / 0.9485 | +0.001 A, +0.00, +0.0000 | yes |
+| 1brs-complex | 0.516 / 94.58 / 0.9679 ok | 0.516 / 94.58 / 0.9679 | 0.516 / 94.58 / 0.9679 | +0.000 A, +0.00, +0.0000 | yes |
+| 6mrr-gol-sep3 | 1.652 / 78.78 / 0.7628, ligand 0.040 ok | 1.652 / 78.78 / 0.7628, ligand 0.040 | 1.651 / 78.79 / 0.7628, ligand 0.040 | +0.001 A, -0.01, +0.0000, ligand +0.000 | yes |
+| dna-duplex | - / 57.17 / 0.1624, nucleic 0.035 ok | - / 57.17 / 0.1624, nucleic 0.035 | - / 57.14 / 0.1622, nucleic 0.035 | +0.03, +0.0002, nucleic +0.000 | yes |
+| rna-hairpin | - / 60.88 / 0.0618, nucleic 0.036 ok | - / 60.88 / 0.0618, nucleic 0.036 | - / 60.87 / 0.0618, nucleic 0.036 | +0.01, +0.0000, nucleic +0.000 | yes |
+| kras-sotorasib | - / 88.24 / 0.9397, ligand 0.017, covalent 1.740 ok | - / 88.24 / 0.9397, ligand 0.017 | - / 88.25 / 0.9397, ligand 0.017 | -0.01, +0.0000, ligand +0.000 | yes |
+
+  A100 baseline for reference: 6mrr 1.674 / 78.55 / 0.7555, 1qys 1.004 / 85.03, 5caj 2.046 / 92.03, 1brs 0.518 /
+  94.60, kras covalent 1.86 (the gate requires < 2.2 A). The side branch gave the same numbers to the digit.
+- `ef2/check_inference.py` (flags, arrays, resident server, batch) and `--full` (adds the 6B `ef2`): passed.
+- `ef2/check_parking.py` (side branch run): its cold / served / batched equalities passed; the parking assertion
+  needs a 12 GB card (on a 288 GB card the tower is never parked at its default pressure). Not a defect.
+- The 6B models, 6MRR from its sequence and 5CAJ with `fixtures/5caj-a.a3m`, default and `--exact`: ef2-fast
+  6MRR 74.90 / 0.6461 (`--exact` 74.92), 5CAJ 93.01 / 0.9508 (1.663 A); ef2 6MRR 71.33 / 0.5924, 5CAJ 96.94 /
+  0.9861 (1.759 A); ef2.1-fast 6MRR 81.79 / 0.8046, 5CAJ 92.26 / 0.9540; ef2.1 6MRR 76.83 / 0.7014, 5CAJ 92.36 /
+  0.9482; every `--exact` within 0.02 pLDDT and 0.002 A of its default. The 2.0 -> 2.1 pLDDT shifts match
+  ef2/README.md's NVIDIA numbers within ~0.5 (6MRR ESMFold2 71.6 -> 77.3, here 71.33 -> 76.83), and 2.1's
+  coordinates equal 2.0's, as the README says. Plausibility checks, not gate cases.
+- af2 and af3: not rerun on the GPU; their device code and exports are unchanged (below).
+
+### Compile-only (linux-gfx1151 host)
+
+- af2 and af3 unchanged: `bash build.sh af2 af3 --archs="gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201"` at `e22fe80a`
+  and at the head, one clone at one path: `codeobj_diff` identical (cf-af2 72, cf-af3 76 exports; device ISA), and the
+  binaries are byte-identical (sha256). The shared changes are new macros and one host wrapper in
+  `hip/cuda_to_hip.h` that only cf-ef2 uses, `plm/esmc.cuh` (not compiled into af2 or af3), and build.sh's default
+  port list. So every platform's af2/af3 evidence still describes the head's af2/af3 binaries.
+- cf-ef2 for gfx942, gfx90a, gfx1151, gfx1100 and gfx1201: builds (`bash build.sh ef2 --archs=...`), 0 errors; not run
+  on those cards.
+- CUDA, nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 485 warning
+  lines (359 for af2/af3 as before, 126 for ef2). The pre-work's PTX comparison at `92f741b` found ef2's device
+  code unchanged on CUDA but for the renamed extern shared array.
+- `jargon.py --port colabfold-cuda`: clean.
+
+### Speed, for later (side branch, MI355X, `ef2-fast-600m`)
+
+Wall 5.3 / 15.1 / 44.4 / 94.5 s at 444 / 1,208 / 2,278 / 3,408 tokens, the trunk 72-88% of it. 89% of kernel time is
+the C = 256 pair stack on the emulated mma.sync path (`triIn256K` 45%, `transitionUpK<256>` 28%, `triangleOutK<256>`
+16% at 1,208-2,278 tokens), the diffusion token attention `flashGridHalf<48>` 4%. Of af3's native-MFMA kernels only the
+token attention fits an ef2 call site as it stands (D = 48, query bias, no mask); the pair-stack ones are fixed at
+C = 128. Not in this round's scope.
