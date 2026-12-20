@@ -10041,3 +10041,52 @@ matrix products. HIP uses bf16 in `ef2/src/shim.cuh:98-102`, the gfx950
 bf16-pair transition (`ef2/src/trunk.cuh:499-500`) and sharded triangles
 (`ef2/src/mgtrunk.cuh:345-346`), including the one-rank split at
 `ef2/src/ef2.cu:212`. Scope the default hipBLASLt FP8 statement to cf-af2.
+
+## Re-review 2026-12-19 (Neon, first reviewer, cf-ef2 docs and evidence, delta 6b8f50bd..26ad90cd; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `6b8f50bd..26ad90cd` (`26ad90cd`, `README.md` +5/-3 only), `plan.md:374-383`
+and `notes.md` kernel-level comparison (`da2d9bd9`). `colabfold-cpp` `moat-port` @ `d257e05ccae4b85c5c91ed1832e2040fac7ba473`
+(gitlink of `colabfold-cuda` `26ad90cd`, verified against `git -C cpp rev-parse HEAD`). 0 commits behind `origin/main`,
+`jargon.py --port colabfold-cuda` clean, no modified tracked files in the fork clone, no work lock taken and no verdict
+recorded.
+
+No findings.
+
+### Verification of closed items
+
+- **Prior High (2,278-token short-path pTM shift): closed as precision sensitivity, not a port or kernel defect.**
+  - Matched-input comparison of `triangleBlockedFusedAs<half, float>` (widths 512, 1,024 with the 232-column partial
+    tail, and 2,280) against `triangle256As<half, float>` on both outgoing and incoming directions at `blocks/0`
+    (256 pair rows x 2,278 cols x 256 channels = 149,291,008 elements per form) gives 0 differing elements (bitwise
+    identical). This matches the code: both paths narrow the f32 contraction product to bf16 before `triangleOutK`
+    (`ef2/src/trunk.cuh:619` vs `af3/src/fused256.cuh:359`), and `triangleOutK`'s `VEC` and non-`VEC` reductions sum in
+    the same order (`af3/src/fused256.cuh:363-364`). Both agree with the fp64 reference to within bf16 output-pair
+    rounding alone across all row/column groups including the tail.
+  - Whole-pair `transition256` comparison (1,328,456,704 elements) at upstream's 64 MiB vs 1 GiB chunk budget
+    (`ef2/src/trunk.cuh:331`) shows identical relative error against f32 `rowsTransition` (9.023e-3, uniform per
+    million rows), differing in 101,763 elements (0.008%) by at most 1 bf16 step starting past the first 64 MiB chunk.
+  - The factorial fold table isolates the chunk budget: forcing 1 GiB on the 32 GiB blocked-triangle arm reproduces
+    the 58 GiB whole-triangle 1 GiB result (pLDDT 48.91, pTM 0.5302), while forcing 64 MiB on the 58 GiB whole-triangle
+    arm reproduces the 32 GiB short-path outcome (pLDDT 49.59, pTM 0.5866 vs 0.5867); on an f32 pair the same budget
+    switch moves pTM by 0.0002 (0.5408 vs 0.5410).
+  - Checked `ef2/src/trunk.cuh:878,965-1000`: for non-parcae alignment-free `ef2-fast-600m`, `foldingTrunk` never reads
+    `seed`, so the earlier 10/10 seed shift reflects one deterministic bf16-trunk outcome fed to 10 sampler seeds.
+- **Prior Low (`README.md:83-87` and `plan.md:374-383` precision wording): closed.**
+  - Checked against code: unsharded fused triangles (`ef2/src/trunk.cuh:307-310,625-629`) contract f16 operands on HIP
+    (`bf16Mma()` and `fp8Mma()` are false). The three bf16 GEMM sites named in `README.md:84-85` and `plan.md:380-382`
+    match the source: `ef2/src/shim.cuh:91-105` (`lmPairRows` `CUDA_R_16BF` pair MLP), `ef2/src/trunk.cuh:347-503`
+    (`transition256` under `PAIR16`, using the same shared-memory-gated dispatch as NVIDIA: f16 on 64 KiB LDS GPUs,
+    `CUDA_R_16BF` on gfx950 at `:499-500`), and `ef2/src/mgtrunk.cuh:38-39,345-346,524-525` (`sh::triangleOn<__nv_bfloat16>`
+    -> `bf16Gemms` at `af3/src/sharded.cuh:326-327`, including single-GPU `splitOne` at `ef2/src/ef2.cu:212`). No other
+    bf16 GEMM sites run in `cf-ef2` on HIP (`plm/esmc.cuh:404-423` has no `bf16=true` caller in `cf-ef2`;
+    `ef2/src/atoms.cuh:660` is gated by `bf16Kernels()`, false on HIP).
+  - Default hipBLASLt FP8 statement (`README.md:85-87`, `plan.md:382`) is accurately scoped to `cf-af2`
+    (`af2/src/fp8msa.cuh:26`, `af2/src/evoformer.cuh:1401,1414`): `cf-af3`'s FP8 paths sit behind `bf16Tensor()` /
+    `blockedFused()` / `fp8Mma()` (`af3/src/pairtrack.cuh:981,1184`, `af3/src/sharded.cuh:429,775,793`,
+    `af3/src/fp8host.cuh:75`, `af3/src/flash.cuh:1928`), and `cf-ef2`'s sit behind `bf16Mma()`, `mid && fp8Tensor()`,
+    `fp8Mma()`, and `towerFp8Possible()` (`plm/esmc.cuh:218-224`), all false on supported AMD targets.
+- **Commit hygiene and fault-class sweep (`cuda-to-rocm/references/`):** `26ad90cd` title is 61 chars with `[ROCm]`,
+  AI disclosure, Test Plan, no `Co-Authored-By`, ASCII-only; `naming.md`, `validation.md`, and `faults-numerics.md`
+  clean; the remaining reference files do not apply to a README-only delta.
+
+Count by severity: 0 High, 0 Medium, 0 Low.
