@@ -9876,6 +9876,66 @@ All finite. Reading:
 - Known limit either way: the short-of-room trunk is slower (55.5 s against 36.9 s at 2,278 tokens; 149 s against
   15 s at 1,208).
 
+#### Kernel-level comparison and the lever that moves the fold (2026-12-20)
+
+Superseding the reading above: the blocked triangle is not the cause. The 2,278-token shift is the fold's sensitivity
+to which hipBLASLt kernel the pair transition's down-projection runs, a choice set by its chunk size.
+
+Method: a diagnostic build (`6b8f50bd` plus a dump hook, environment-gated, never pushed; the hook and the analysis
+scripts are in the porter's scratch space) forces the bf16 pair (`EF2_Z16`) on the whole card, and at one trunk block
+(`blocks/0`, the 25th `trunkBlock` call of the run) takes the real bf16 pair and runs, each from that same input:
+both triangle directions in the whole f16 form, in the blocked form at widths 1,024 (two full blocks and the
+232-column tail) and 2,280 (one block) and 512, and in the f32 form (`triangle`, `GEMM16` off); and the pair
+transition (`transition256`) at a 64 MiB and a 1 GiB chunk budget, and in f32 (`rowsTransition`, `FAST` off). An fp64
+reference (numpy, from the dumped f32 weights, LayerNorm eps 1e-5) on 32 x 32 pairs spanning row and
+column groups at 0, ~1,024, ~2,048 and the tail checks the f32 form.
+
+Triangle (scope: 256 pair rows - rows 0-63, 992-1,055, 2,016-2,079, 2,214-2,277 - by all 2,278 columns and 256
+channels, 149,291,008 elements a form; both directions):
+- blocked (every width) vs whole: 0 elements differ, both directions. Bitwise identical.
+- f32 form vs fp64: relative error of the update 1.06e-6 (outgoing), 9.5e-7 (incoming).
+- whole and blocked vs fp64: 4.227e-2 (outgoing), 2.157e-2 (incoming), against 4.221e-2 and 2.147e-2 from rounding
+  the fp64 output pair to bf16 alone: the error is the bf16 storage of the pair, nothing more. The same in every
+  row group and every column group (j < 1,024, 1,024-2,047, the tail).
+
+Transition (whole pair, 1,328,456,704 elements, compared on the host):
+- each budget's update vs the f32 form: relative 9.023e-3 at both 64 MiB and 1 GiB, the same per million rows.
+- 64 MiB vs 1 GiB: 101,763 elements (0.008%) differ, by at most one bf16 step (max abs 1 on values of magnitude
+  128 and above), first at row 65,873 (past the first 64 MiB chunk): a different GEMM kernel per chunk shape, equally
+  accurate.
+
+Folds (2,278 tokens, seed 1, production code paths; the diagnostic build's chunk budget forced by an environment
+variable only where named):
+
+| arm | memory left | triangle | transition budget | pLDDT | pTM |
+|---|---|---|---|---|---|
+| bf16 pair, chosen | 58 GiB | whole | 1 GiB (chosen) | 48.91 | 0.5302 |
+| bf16 pair, chosen | 55 GiB | whole | 64 MiB (chosen) | 49.55 | 0.5871 |
+| bf16 pair, forced | 58 GiB | whole | 64 MiB (forced) | 49.59 | 0.5866 |
+| bf16 pair, forced | 55 GiB | whole | 1 GiB (forced) | 48.91 | 0.5302 |
+| short of room, forced | 32 GiB | blocked | 1 GiB (forced) | 48.91 | 0.5302 |
+| short of room, chosen | 32 GiB | blocked | 64 MiB (chosen) | 49.59 | 0.5867 |
+| f32 pair (full card), forced | all | whole | 64 MiB (forced) | 49.81 | 0.5408 |
+| f32 pair (full card), chosen | all | whole | 1 GiB (chosen) | 49.81 | 0.5410 |
+
+So the chunk size, not the memory available, decides which of two trunk outcomes this fold lands on once the pair is
+held in bf16; the blocked triangle with the 1 GiB budget gives exactly the whole triangle's result. With an f32
+pair the same budget change moves pTM by 0.0002. Both transition budgets are equally close to f32, so neither
+outcome is the defective one; this complex (pLDDT about 49) is sensitive enough that a one-step bf16 difference in
+0.008% of one transition's output flips chain placement. Because the trunk does not depend on the seed, every seed
+lands on the same outcome, which is why the seed study read as systematic. No code change follows from it. The
+short-of-room trunk's speed (above) is a known limit.
+
+### Porter round 2026-12-20 (fix 2): documentation scope
+
+Answers Astra's re-review at `6b8f50bd` (High: the comparison above; Low: precision wording). Head `6b8f50bd` ->
+`26ad90cd`, one commit, documentation only:
+- `26ad90cd` `[ROCm] README: scope cf-ef2's f16 and cf-af2's FP8 on AMD GPUs`: f16 operands are the fused triangle
+  multiplications'; the language model's pair MLP, the pair transition on a bf16-held pair and the sharded triangle
+  form still run bf16 matrix products; the default hipBLASLt FP8 is cf-af2's (cf-af3's FP8 forms are all under
+  `bf16Tensor()`/`blockedFused()`, false on HIP). plan.md's ef2 section corrected to match.
+- No code change, so the ef2 gate at `adb904be` (code-identical) stands; `jargon.py --port colabfold-cuda` clean.
+
 
 ## Re-review 2026-12-19 (Neon, first reviewer, cf-ef2 fix, delta badf23bd..6b8f50bd; findings only)
 

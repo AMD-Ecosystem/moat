@@ -376,8 +376,11 @@ pair (`ef2Pair16`) and `bf16Mma()` branches, and `bf16Mma()` reads `ccMajor()`, 
 FP8 form under a bf16-stored pair (`PAIR16`) also needs a device whose multiprocessor holds the 8-warp up kernel
 once but not twice, which no supported AMD target is (gfx942 and gfx12 take the 16-warp forms; gfx950 holds two);
 the short-of-room blocked triangle's FP8 form is gated on `fp8Mma()`, false on HIP; the ESM-C e4m3 tower copy is
-off on HIP (`towerFp8Possible`). So `--no-fp8` equals the default on AMD. A short-of-room fold still holds its pair
-in bf16 (storage); its matrix products are f16. A bf16/FP8 fast path for ef2 is speed work.
+off on HIP (`towerFp8Possible`). So `--no-fp8` equals the default on AMD. On HIP the unsharded fused triangle
+contractions take f16 operands; bf16 matrix products still run in the language model's pair MLP (`shim.cuh`), the
+gfx950 pair transition on a bf16-held pair (`transition256`), and the sharded triangles (`mgtrunk.cuh`, which the
+one-rank split of a released model takes on one GPU too). Default FP8 on HIP is cf-af2's (hipBLASLt). A bf16/FP8
+fused-triangle fast path for ef2 is speed work.
 
 Not runnable: the gate's oracle arm. It needs `ef2/data-*/oracle-f32att/` and a float32 weights bundle, made by
 LocalFold's private tools (`tools/oracle/dump_esmfold2_confidence`, `export_weights.mjs` /
