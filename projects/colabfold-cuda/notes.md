@@ -8,6 +8,18 @@ Older round sections (2026-12-17: porter, review and validation rounds before th
   commit ("Porter round 2026-12-20: upstream sync to a5678072"). `--fast` is retired upstream and `--exact` is an alias
   of `--f32`; the native kernels run on the default path only (kernel trace). af2 and af3 gates pass on MI355X; the ef2
   gate misses on `6mrr` by 0.019 A past its tolerance after upstream's new LM dropout, which needs a person's ruling.
+- Update 2026-12-20 13:15: head `be9b87c6`, stage `review-passed`. The second upstream sync is merged: upstream
+  `a5678072`, cpp `e81cee2`, `--fast` retired, `--exact` is an alias of `--f32`. Two FMA-contraction fixes followed
+  for af2's float32 paths: the template squared distance (`bd45ab8a`) and the dropout residual add (`be9b87c6`).
+  gfx950 validation at `be9b87c6` ("Validation 2026-12-20 ... be9b87c6") passes everything except one case.
+  **Platform state not set**: the ef2 gate misses 6mrr by 0.019 A against upstream's new A100 baseline, caused by
+  upstream's new LM dropout (`--f32` gives the same; seeds span 0.58-1.74 A). The case is waiting for GMNGeoffrey's
+  ruling.
+  Timing at `be9b87c6`, default against all native switches off:
+  - cf-af3 openbind0: 9.6 s against 32.4 s at 1208 tokens, 124 s against 1007 s at 4967;
+  - cf-af2 6mrr-x12: 1.16 s against 6.61 s;
+  - cf-ef2 at 1208 tokens: 15.0 s on the default path against 9.3 s under `--f32`. The default f16 path is the
+    slower one on MI355X; the side-branch ef2 kernels target it.
 - Update 2026-12-20 07:20: head `770dd6ab`, linux-gfx950 `completed` there ("Validation 2026-12-20 ...
   770dd6ab"). Added since `26ad90cd`:
   - native af2 pair transition (`f12b67b7`);
