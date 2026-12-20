@@ -2,6 +2,10 @@
 
 ## Current state, 2026-12-20 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
 
+- Update 2026-12-20 08:40: head `46245778`, stage `ported`: upstream synced to `a5678072` (cpp `e81cee2`), one merge
+  commit ("Porter round 2026-12-20: upstream sync to a5678072"). `--fast` is retired upstream and `--exact` is an alias
+  of `--f32`; the native kernels run on the default path only (kernel trace). af2 and af3 gates pass on MI355X; the ef2
+  gate misses on `6mrr` by 0.019 A past its tolerance after upstream's new LM dropout, which needs a person's ruling.
 - Update 2026-12-20 07:20: head `770dd6ab`, linux-gfx950 `completed` there ("Validation 2026-12-20 ...
   770dd6ab"). Added since `26ad90cd`:
   - native af2 pair transition (`f12b67b7`);
@@ -11056,3 +11060,190 @@ are in its round.)
 - `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: the README's AMD paragraph names `--no-mfma-transition` for both ports, the grid/triangle switches and `--no-mfma-ln-heads`.
 - Integrity: no tracked file modified in the fork checkout, no fork commit, no baseline file written.
 - Not run: the af2 oracle arm (no dump), `--gpus=2`, `test_affinity`, the served-seeds row, `--profile`, OpenFold3 timing, `--exact` timing, the af3 gate's unfiltered `served` and `batch` arms (they fetch the af3 model).
+
+## Porter round 2026-12-20: upstream sync to a5678072
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `770dd6ab` (stage was
+`review-passed`, linux-gfx950 completed there). GPU work on a MI355X host through Spur (one CPU-only build job, then four
+GPU jobs, one at a time); compile-only work on the linux-gfx1151 host. TheRock ROCm 10.1.0 wheels (hipcc HIP 7.16.26385 /
+AMD clang 24 `d6f6cb69`), nvcc 12.8.93 for the CUDA compile.
+
+Head: `462457787642cfea912c23f26c76ef9e426aaed9` on `moat-port` (one merge commit on `770dd6ab`, no port fix needed), cpp submodule `e81cee2` on the
+colabfold-cpp fork's `moat-port`. Both pushed fast-forward, no force.
+
+### What was merged
+
+- colabfold-cpp: upstream main at `8ee1833` (the commit upstream colabfold-cuda `a5678072` pins), 4 commits past `d257e05`'s
+  upstream parent `c2f035d`, merged as `e81cee2` (`Merge sokrypton/colabfold-cpp main at 8ee1833`). No conflict; upstream
+  did not touch `af3/src/rigid.cuh`. Host code only:
+  - cee2c72 Keep the job's chain ids in the outputs; accept a modified base's own letter
+  - 38ce968 help: drop --exact, retired in every port (colabfold-cuda: one precision path; --f32 is the gates' float32 arm)
+- colabfold-cuda: upstream main `836606c4..a5678072`, 8 commits, merged as `46245778`
+  (`Merge sokrypton/colabfold-cuda main at a5678072`):
+  - a5678072 ef2: the experimental models' language-model dropout, as biohub's fold() applies it (#67)
+  - f8b69b5d bench/foldbench: FoldBench subset harness, scored by FoldBench's own evaluation (#69)
+  - d46d4aaf Name output chains by the job's ids (cpp cee2c72), and fold a modified base's own letter (#68)
+  - 074c772f --f32: no FP8 on any path; README says what the float32 arm is (#71)
+  - 1586d328 Retire --fast; --exact becomes an alias of the unlisted --f32 reference arm (#70)
+  - c0f7a7a1 af2: exclude template torsions that are missing an atom, here and in the oracles (#73)
+  - 735a7bf0 af2/gate.py: a default-arm oracle bound for a template's first residue (#72)
+  - f9c0c359 Align AF2 monomer template features with GPU JAX in --exact (#65)
+
+Conflicts: the `cpp` pointer (resolved to `e81cee2`) and `af3/src/common.cuh` in three places, where upstream's
+`--f32` met the HIP-only `--no-mfma-*` switches:
+- `ProcessSettings`: both upstream's `f32` field and the HIP switch fields kept.
+- `processSettings`: upstream's `--fast` (dropped with a note), `--f32` (kept in argv) and `--exact` (rewritten to `--f32`)
+  first, then the HIP switches under `#if defined(__HIP__)`, unchanged.
+- `fp8Tensor()`: upstream added `proc().f32` to the CUDA branch's refusal ("--f32: no FP8 on any path"); the resolution adds
+  it to the HIP branch too, so on gfx94x / gfx950 / gfx12 `--f32` now takes no hipBLASLt e4m3 GEMM. At `770dd6ab`, HIP's
+  `--exact` asked only `noFp8`. Every other FP8 site asks `fp8Tensor()` or (af2's emulated form) `proc().f32` directly.
+
+Everything else merged cleanly, including `af2/src/af2.cu`, `af3/src/af3.cu`, `af2/src/fp8msa.cuh`, `README.md`,
+`af2/README.md`, `af3/README.md`, `af3/src/pairtrack.cuh` (a comment) and `ef2/src/trunk.cuh`. The port's README paragraph
+on AMD GPUs names no precision flag, so it needed no change.
+
+### The `--fast` / `--exact` retirement and the native kernels
+
+- af2 (`FAST = !ex`, `ex` set by `--f32`) and af3 (`fast = DIFF_HALF = ... = true` unless `--f32`) set the precision path
+  as before, from `--f32` where they read `--exact`; `processSettings` turns `--exact` into `--f32`. No native-MFMA
+  dispatch condition reads a flag's text: each sits on a branch only the default path takes (af2's `FAST`
+  branches, af3's `half` instantiations), beside its `*Ready()` switch. The kernel trace below confirms it. Dispatch sites re-read after the
+  merge, none changed by it: `flash.cuh:2074` (triangle attention), `fusedtransition.cuh:692` and `evoformer.cuh:846`
+  (af3 / af2 pair transition), `diffusion.cuh:1393` (token attention), `pairtrack.cuh:1286/1295/1905/1906` and
+  `evoformer.cuh:1734/1742/1956/1957` (af3 / af2 triangle multiplication and grid projections; af3 grid input through
+  `gridInStagedK`), `pairtrack.cuh:2043` (template attention), `fusedtriangle.cuh:1003` (`lnHeadsK`).
+- Kernel trace (`rocprofv3 --kernel-trace --stats`, the `mfmaa::` / `mfmat::` / `mfmatri::` kernels counted):
+  - cf-af3 boltz2 5caj with its template: default 19 native kernels, 8900 dispatches (triangle, token attention,
+    transition, triangle in/out, grid in (staged) / out, `lnHeadsK`, packing); `--f32` 0; `--exact` 0; all nine
+    switches 0.
+  - cf-af3 openbind0 5caj with its template (the template stack's head width 16, which boltz2's lacks): default 20
+    kernels, 7908 dispatches including `gridK<Config<16,...>>` x 32; `--f32` 0; `--no-mfma-tmpl-attn` 19 kernels, the
+    template kernel gone.
+  - cf-af2 6mrr: default 10 native kernels, 2516 dispatches (triangle attention, ReLU transition, biased triangle in/out,
+    grid in/out, packing); `--f32` 0; all switches 0.
+- Flags (cf-af2 6mrr, cf-af3 boltz2 6mrr): `--fast` prints "--fast is retired ... and is ignored" and its PDB is
+  byte-identical to the default's; `--exact` is byte-identical to `--f32`; `--fast --exact` on cf-af3 equals `--f32`;
+  default differs from `--f32`. `strings` finds every `--no-mfma-*` switch and `--f32` / `--exact` / `--fast` once in each
+  binary.
+
+### New device code
+
+- af2 `templatePairInputMonomerK<bool Fast>`: one template on `Fast`, `__fmul_rn` for the f32 path's squared distance.
+  Elementwise, as before. `templateTorsionFeatK` zeroes a torsion whose mask is 0 (it zeroed only the first residue's
+  pre-omega). No warp-level code in either.
+- ef2 `zInitLmDropout`: the existing `dropoutK` (one element a thread, bounds-checked, counter-based random numbers from
+  integer splitmix64), so the mask is the same on any GPU.
+- Nothing else in the af2 / af3 / ef2 device code; the other ports' changes (`bioemu2`, `mfold`, `msap`, `plm`, `rfd4p`)
+  are not built for ROCm.
+
+### Evidence (MI355X, gfx950)
+
+Build at `46245778` (CPU-only job): `bash build.sh af2 af3 ef2 --archs=gfx950`, 0 errors; md5 cf-af2
+`dfb87548a6669fd12be16c6e45740b0a`, cf-af3 `69f67c06d46edf3eead1f701434d131b`, cf-ef2 `3d90ba97749c8514812117a0ee53b7d9`.
+Weights: the "use" models only (boltz2, intellifold2, opendde, openbind0, the AF2 five, the ESMFold2 set), every cf-af3
+call with an explicit non-af3 `--model=`, each step aborted if `af3am-af3` existed (it did not). No baseline file written.
+
+- af2 gate (`python3 af2/gate.py`, no `--only`): exit 0, 12 of 12 folds ok against `af2/gate-baseline.mi355x.json`, no
+  MOVED; refusals 2 of 2; served 17 folds, batch 12, multi 3, all rms 0.0000 A. `dev/test_trunk.py af2
+  --model=model_1_ptm`: PASS x3 (upstream's script now passes `--f32`).
+- af3 gate (`--only=boltz2,intellifold2,opendde,openbind0,defaults`): exit 0, 6 of 6 ok, `--defaults rows` ok;
+  `boltz2-5caj-atp-affinity` 1.752 A / 95.60 / 0.9626, log10 IC50 -0.1421, binder 0.3305. `dev/test_trunk.py af3
+  --model=boltz2`: PASS x3.
+- Served and batch (af3/gate.py's own `served_arm` / `batch_arm` over those models' cases; the gate's own arms would fetch
+  the af3 weights): one boltz2 server folded 6mrr, 5caj-template, 5caj-atp-affinity, then 6mrr again, all rms 0.0000 A
+  against their cold folds, affinity identical; intellifold2, openbind0 and opendde servers each 6mrr twice, rms 0.0000 A.
+  Batch: all six rms 0.0000 A.
+- ef2 gate (`python3 ef2/gate.py`): exit 1. 7 of 8 folds ok against the A100 file (upstream re-recorded it in `a5678072`);
+  served, batch and samples arms all ok. `6mrr` MOVED: 1.752 A / 77.76 / 0.7320 against the new A100 baseline 1.683 /
+  77.76 / 0.7333 (RMSD +0.069 A, tolerance 0.05 A; pLDDT and pTM within). See below; not a port defect as far as I can
+  tell, but the gate fails as written.
+- Arms: every default fold within the gate tolerances of its `--f32` fold (af2 12 of 12, af3 6 of 6, ef2 8 of 8). The
+  "all off" arm is the nine `--no-mfma-*` switches together. Tables below.
+
+af2 (RMSD / pLDDT / pTM):
+
+| case | default (gate) | all off | `--f32` | default - f32 | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6083 | 1.884 / 85.34 / 0.6082 | 1.883 / 85.35 / 0.6084 | +0.001 / -0.01 / -0.0001 | yes |
+| 5caj-seq | 21.853 / 31.94 / 0.2132 | 21.832 / 31.97 / 0.2133 | 21.881 / 31.95 / 0.2132 | -0.028 / -0.01 / +0.0000 | yes |
+| 5caj-template | 0.206 / 97.47 / 0.9274 | 0.206 / 97.47 / 0.9275 | 0.206 / 97.47 / 0.9274 | +0.000 / +0.00 / +0.0000 | yes |
+| 1brs-multimer | 17.260 / 38.40 / 0.1803 | 17.271 / 38.33 / 0.1799 | 17.175 / 38.36 / 0.1812 | +0.085 / +0.04 / -0.0009 | yes |
+| 1brs-multimer-template | 0.286 / 94.92 / 0.8923 | 0.288 / 94.93 / 0.8926 | 0.286 / 94.92 / 0.8924 | +0.000 / +0.00 / -0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.28 / 0.2362 | 0.898 / 81.28 / 0.2348 | 0.902 / 81.34 / 0.2346 | +0.000 / -0.06 / +0.0016 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.946 / 31.37 / 0.2149 | 22.967 / 31.38 / 0.2152 | 23.136 / 31.18 / 0.2149 | -0.190 / +0.19 / +0.0000 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.76 / 0.9106 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9106 | +0.000 / +0.01 / +0.0000 | yes |
+| 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9275 | +0.000 / +0.00 / +0.0001 | yes |
+
+Against `770dd6ab`'s validation only the template-monomer cases moved (5caj-template 0.208 -> 0.206 A, 5caj-two-slots
+0.207 -> 0.205 A, and their `--f32` folds alike): upstream's template torsion change (`c0f7a7a1`). Everything else is
+the same to the digit.
+
+af3:
+
+| case | default (gate) | all off | `--f32` | default - f32 | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.578 / 96.43 / 0.8085 | 0.577 / 96.49 / 0.8072 | 0.581 / 96.48 / 0.8113 | -0.003 / -0.05 / -0.0028 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.713 / 83.73 / 0.7944 | 1.735 / 83.74 / 0.7951 | 1.700 / 83.72 / 0.7945 | +0.013 / +0.01 / -0.0001 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 | 0.820 / 89.58 / 0.8737 | 0.820 / 89.57 / 0.8736 | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 | +0.000 / +0.00 / -0.0002 | yes |
+| boltz2-5caj-atp-affinity | 1.752 / 95.60 / 0.9626; IC50 -0.1421, p 0.3305 | 1.747 / 95.59 / 0.9627; -0.2103, 0.3146 | 1.780 / 95.53 / 0.9635; -0.1421, 0.3305 | -0.028 / +0.07 / -0.0009 | yes |
+
+Every number equals `770dd6ab`'s validation to the digit.
+
+ef2 (gate, default model `ef2-fast-600m`):
+
+| case | default (gate) | `--f32` | A100 baseline (`a5678072`) | default - f32 | within tol of f32 |
+|---|---|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 MOVED | 1.750 / 77.74 / 0.7316 | 1.683 / 77.76 / 0.7333 | +0.002 / +0.02 / +0.0004 | yes |
+| 1qys | 0.998 / 85.07 / 0.9010 ok | 0.998 / 85.07 / 0.9009 | 0.998 / 85.19 / 0.9020 | +0.000 / +0.00 / +0.0001 | yes |
+| 5caj | 1.772 / 91.67 / 0.9457 ok | 1.773 / 91.67 / 0.9456 | 1.782 / 91.73 / 0.9460 | -0.001 / +0.00 / +0.0001 | yes |
+| 1brs-complex | 0.538 / 94.46 / 0.9660 ok | 0.538 / 94.46 / 0.9660 | 0.536 / 94.50 / 0.9662 | +0.000 / +0.00 / +0.0000 | yes |
+| 6mrr-gol-sep3 | 1.569 / 77.70 / 0.7419, ligand 0.041 ok | 1.568 / 77.73 / 0.7423 | 1.570 / 77.63 / 0.7412 | +0.001 / -0.03 / -0.0004 | yes |
+| dna-duplex | - / 57.31 / 0.1601 ok | - / 57.29 / 0.1598 | - / 57.30 / 0.1602 | +0.02 / +0.0003 | yes |
+| rna-hairpin | - / 61.31 / 0.0626 ok | - / 61.30 / 0.0625 | - / 61.31 / 0.0626 | +0.01 / +0.0001 | yes |
+| kras-sotorasib | - / 86.96 / 0.9350, covalent 1.730 ok | - / 86.97 / 0.9350 | - / 87.00 / 0.9352, 1.73 | -0.01 / +0.0000 | yes |
+
+The ef2 `6mrr` miss. Upstream's `a5678072` turned on a 0.3 dropout of the language-model term of z_init for the
+experimental models (`ef2-fast-600m` among them) and re-recorded every A100 baseline; its message says `--lm-dropout=0`
+is byte-identical to the previous behaviour. On this card:
+- `--lm-dropout=0` gives 1.706 / 78.48 / 0.7532 (`--f32` 1.690 / 78.48 / 0.7534), equal to the digit to the `26ad90cd`
+  validation's 6mrr (1.706 / 78.48 / 0.7532, `--exact` 1.690), which was then 0.032 A from the A100's 1.674.
+- Over eight other seeds the dropout mask moves this 68-residue fold's RMSD from 0.579 to 1.737 A (seeds 1-8: 0.729,
+  0.579, 1.640, 0.677, 1.549, 1.736, 0.669, 1.474; pLDDT 77.84 to 79.25), and default equals `--f32` within 0.004 A on
+  every seed.
+- The mask itself is integer arithmetic (splitmix64 counters), the same on any GPU.
+So the default path agrees with the float32 path, and the miss is this case's sensitivity to the mask meeting this
+card's float32 arithmetic (the case was already 0.032 A from the A100 before the dropout). Whether to give ef2 a
+per-card baseline (it has none; af2 has `gate-baseline.mi355x.json`) or otherwise rule on the case is a person's call;
+I did not write a baseline.
+
+### Compile-only (linux-gfx1151 host)
+
+- HIP, `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201"` at `770dd6ab` and at
+  `46245778`, one clone at one path: both build. `codeobj_diff`: cf-af3 identical (76 exports, device ISA), so its device
+  code is unchanged on every target, native kernels included; cf-af2 and cf-ef2 differ. Per function (`isa_diff.py`, a
+  normalised per-function comparison over `codeobj_diff`'s extraction), on all six targets alike:
+  - cf-af2: `templatePairInputMonomerK` replaced by its `<false>` / `<true>` instantiations, `templateTorsionFeatK`
+    changed; every other function identical, native kernels included.
+  - cf-ef2: no function added, removed or changed (`dropoutK<float>` already existed; `codeobj_diff`'s whole-object
+    comparison still reports a difference, which the per-function one does not locate).
+- No native kernel's code moved, so their harnesses were not rerun.
+- CUDA, nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"` at `46245778`: exit 0, 0 error lines,
+  485 warning lines (the earlier count, 359, was af2 and af3 only).
+
+- `jargon.py --port colabfold-cuda`: clean.
+
+### For the reviewer and validator
+
+- The delta `770dd6ab..46245778` is upstream's eight commits plus the `common.cuh` resolution. The resolution's one HIP
+  behaviour change: `fp8Tensor()` answers false under `--f32` / `--exact` on MI300, MI350 and RDNA4 cards, as it now does
+  on NVIDIA's.
+- `--exact` still works (an alias of `--f32`); the arm tools here used `--f32`.
+- The ef2 gate exits 1 on `6mrr` (above); it needs a person's ruling, not a code change, as far as the evidence goes.
+- Not run: the af2 oracle arm (no data), the ef2 oracle arm (needs tools outside the repository), test_affinity, the
+  af3 served-seeds row (it names no model and would fetch AlphaFold 3's weights), FoldBench (new upstream harness; it
+  needs the FoldBench data set and its scorer).
