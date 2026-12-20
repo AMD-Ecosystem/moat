@@ -7451,3 +7451,22 @@ audit list of other `__fmul_rn`/`__fadd_rn` sites; the other three listed locati
   - `ef2/src/triin90.cuh:409-410`: inside `#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900` (Hopper `wgmma`/TMA); compiles to `__trap()` and is never launched on HIP, and has no adjacent add.
   - `ef2/src/diffusion.cuh` (`adaLNK`, `adaLNHalf768K`, `gateAddK`): compiled `ef2.cu` on `gfx950` and `gfx1100` confirms `gateAddK` (`287-290, 305-306`) and gated residual adds in `adaLNK`/`adaLNHalf768K<true>` (`199-202, 248-249, 885-888`) do contract `__fadd_rn(..., __fmul_rn(...))` to `v_pk_fma_f32`/`v_fma_f32`/`v_fmac_f32_e32` on HIP (lines `231-234, 268, 907-910` divide before adding and cannot contract). Upstream added `__fmul_rn`/`__fadd_rn` in `b69194ce` only so its CUDA kernel fusion matched its unfused CUDA kernels byte-for-byte during an optimization pass, not for a discrete threshold or `--exact` parity gate; `ef2`'s diffusion denoiser already differs at the ULP level across CUDA and ROCm in `expf`, `rsqrtf`, and GEMMs.
 - **Hygiene and fault-class sweep:** `jargon.py --port colabfold-cuda` clean; `origin/main` behind count 0; commit title (63 chars, `[ROCm]` earned), AI disclosure, no `Co-Authored-By` trailer, Test Plan, and braces around `if constexpr`/`else` with `#pragma` all clean. `cuda-to-rocm` references: `faults-numerics.md` clean on delta (1 Low pre-existing note on `af2/src/dropout.cuh:74`); `faults-wavefront.md`, `faults-memory-streams.md`, `build-headers-macros.md`, `build-cmake-link.md`, `libraries.md`, `platform-limits.md`, `performance.md`, `naming.md`, `validation.md`, `upstream-sync.md` clean; `faults-textures-interop.md`, `windows.md`, `linux-host-setup.md` not applicable.
+
+## Review 2026-12-20 (Astra, AF2 rounding, 46245778..bd45ab8a)
+
+`moat-port` at `bd45ab8a` resolves the template-bin blocker. Request changes
+for one independently verified reference-path defect outside this delta.
+
+`af2/src/dropout.cuh:68-74`: HIP fuses the retained float32 update even
+with `--use-dropout --f32`. This contradicts the operation order specified
+in `dev/af2-dropout.md:29-31` for `--exact`, not just a source comment.
+I checked `af2drop::addK<float>` in the gfx90a, gfx950 and gfx1100 assembly:
+only fused updates. For retained outgoing element 155 of the fixture in
+`af2/src/dropout_test.cuh:39-61`, `x=-4`, `update=3`, `scale=float(1/0.75)`:
+separate rounding gives zero; host `fmaf` gives `1.1920928955078125e-7`.
+This passes the `4e-6` absolute tolerance but disproves a half-ulp bound
+on the residual under cancellation. No fold failure inferred.
+
+Keep the explicit fast `fmaf` and CUDA expression; disable contraction only
+in the HIP reference branch as in `templates.cuh`. Check both answers on
+this cancellation case. No GPU run in this review.
