@@ -7516,3 +7516,26 @@ fast-forward): `[ROCm] af2: no FMA in the float32 dropout residual add`.
 - `jargon.py --port colabfold-cuda`: clean.
 - Still left as found: `af3/src/common.cuh:481/569`, `ef2/src/diffusion.cuh` and `ef2/src/triin90.cuh:409-410` use
   `__fmul_rn` / `__fadd_rn` the same way (the previous section lists them).
+
+## Re-review 2026-12-20 (Neon, first reviewer, dropout FMA fix, delta bd45ab8a..be9b87c6; findings only)
+
+First reviewer pass on `moat-port` delta `bd45ab8a..be9b87c6` (commit `be9b87c6fc1ebacb9dfd6532447ab9fdd20b0ec7`,
+`af2/src/dropout.cuh:74-84`). No lock taken, no state changed, no GPU runs.
+
+**Summary:** Zero findings (0 blocking, 0 medium, 0 low) on `bd45ab8a..be9b87c6`. Independently confirmed all compile,
+ISA, PTX, arithmetic, and hygiene claims; MI355X GPU runs recorded by the porter were not re-executed here (no GPU runs
+in review; validator stage runs next).
+
+### Verification of `bd45ab8a..be9b87c6`
+
+- **Per-function AMD ISA diff (`hipcc --cuda-device-only -S`, HIP 7.16.26385 / AMD clang 24, `-O3 -std=c++17 -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero`, across `gfx950`, `gfx942`, `gfx90a`, `gfx1151`, `gfx1100`, `gfx1201`):**
+  - Out of 446 functions (`gfx950`) and 424 functions (other five targets) in `af2/src/af2.cu`, exactly two device functions changed on all six targets: `_ZN7af2drop4addKIfEEvPT_PKS1_PKhmiibfb` (`af2drop::addK<float>`) and `_ZN7af2drop4addKI14__hip_bfloat16EEvPT_PKS2_PKhmiibfb` (`af2drop::addK<__hip_bfloat16>`). Every other function, including `af2drop::addK<__half>` (which already emits unfused `v_mul_f16_e32`/`v_add_f16_e32` and `v_pk_mul_f16`/`v_pk_add_f16` on all six targets), is assembly-identical.
+  - **`addK<float>`:** `s_bitcmp1_b32` + `s_cselect_b64`/`s_cselect_b32` selects between fused (`v_fma_f32` / `v_pk_fma_f32`, unchanged arithmetic on `fast == true`) and unfused (`v_mul_f32_e32` + `v_add_f32_e32` and `v_pk_mul_f32` + `v_pk_add_f32` on `gfx950`/`gfx942`; `v_mad_f32` on scalar lanes j=0,3 plus `v_pk_mul_f32` + `v_pk_add_f32` on packed lanes j=1,2 on `gfx90a`, where CDNA2 `V_MAD_F32` is unfused 1-ULP FTZ multiply-add matching `-fgpu-flush-denormals-to-zero`; `v_mul_f32_e32`/`v_dual_mul_f32` + `v_add_f32_e32`/`v_dual_add_f32` on `gfx1100`/`gfx1151`/`gfx1201`) via `v_cndmask_b32` (+4 `v_cndmask_b32` on `gfx950`, `gfx942`, `gfx90a`; +2 `v_cndmask_b32_e32` + 1 `v_dual_cndmask_b32` on RDNA).
+  - **`addK<__hip_bfloat16>`:** uniform scalar branch on `fast` (`s_bitcmp1_b32` -> `s_cbranch_vccz`/`s_cbranch_scc1`): `fast == true` runs `v_fmac_f32_e32` + bf16 conversion (unchanged); `fast == false` runs `v_mul_f32_e32` + `v_add_f32_e32` (or `v_mad_f32` on `gfx90a`) + bf16 conversion.
+  - **Register pressure (`amdhsa.kernels`):** `vgpr_spill_count: 0` and `sgpr_spill_count: 0` on all six targets (`addK<float>` VGPR 14->17 on CDNA, 13->14 on RDNA).
+  - **`cf-af3`, `cf-ef2`, `af2/src/fp8pair.cu`:** `hipcc -MM` confirms none include `af2/src/dropout.cuh` directly or transitively.
+  - **`-DAF2_DROPOUT_TEST` compile check:** `af2/src/af2.cu` compiles cleanly with `-DAF2_DROPOUT_TEST` on HIP (`gfx950`) and CUDA (`sm_80`) with zero warnings referencing `dropout`.
+- **CUDA PTX diff (`nvcc` 12.8 `-std=c++17 -O3 --use_fast_math -ptx src/af2.cu` for `sm_75`, `sm_80`, `sm_89`, `sm_90a`, `sm_100a`):** 0 diff lines (comments/`.file`/`.loc` stripped) across all five SM targets; `sm_80` PTX confirms `addK<float>` preserves `fma.rn.ftz.f32` (`fast`) vs `mul.rn.ftz.f32` + `add.ftz.f32` (`!fast`).
+- **Fixture element 155 arithmetic (`af2/src/dropout_test.cuh:39-61`, `Outgoing`, `i=155`, `keep=true`, `x=-4.0f`, `u=3.0f`, `scale=float(1.0f/0.75f)=1.3333333730697632` `0x3faaaaab`):** float32 separate rounding `float(-4.0f + float(scale * 3.0f))` = `0.0f`; `fmaf(scale, 3.0f, -4.0f)` = `1.1920928955078125e-7`.
+- **Hygiene and `cuda-to-rocm` fault-class sweep:** `jargon.py --port colabfold-cuda` clean; `rev-list --count moat-port..origin/main` is 0; commit title 54 chars with earned `[ROCm]` prefix, AI disclosure present, no `Co-Authored-By` trailer, ASCII only, valid Test Plan; braced `if (fast) { ... } else { #pragma clang fp contract(off) ... }` scopes the pragma cleanly to the HIP `--f32` statement; no modified tracked files in `projects/colabfold-cuda/src`. `cuda-to-rocm` references: `faults-numerics.md` clean; `faults-wavefront.md`, `faults-memory-streams.md`, `build-headers-macros.md`, `build-cmake-link.md`, `libraries.md`, `platform-limits.md`, `performance.md`, `naming.md`, `validation.md`, `upstream-sync.md`, `diagnosis.md`, `strategy-a-cmake.md` clean on delta; `faults-textures-interop.md`, `windows.md`, `linux-host-setup.md`, `strategy-b-torch.md`, `assess-existing-support.md`, `no-hip-equivalent.md` not applicable.
+
