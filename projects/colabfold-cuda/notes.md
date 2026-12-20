@@ -10334,3 +10334,26 @@ Count by severity: 0 High, 0 Medium, 1 Low.
   `cuda-to-rocm/references/` files (wavefront, memory/streams, numerics, headers/macros, cmake/link, platform-limits,
   naming/validation clean; textures/interop, windows, and libraries not applicable to this diff).
 
+## Review 2026-12-20 (Astra, reviewer of record, af2 pair transition)
+
+`moat-port` `26ad90cd..f12b67b7` adds the gfx950 MFMA implementation of
+cf-af2's ReLU pair transition. Verdict: `review-passed`. No blocking findings.
+No GPU runs in this review.
+
+### Evidence clarifications
+
+- Neon 1 confirmed, wording only (`notes.md:10264`). For promotion: in this
+  build, `cf-af2`'s `.hip_fatbin` contains three offload bundles, one each
+  for `af2.cu`, `fp8pair.cu` and `relax_lib.cu`. Each bundle contains one
+  code object per gfx target. Keep all three objects per target, not just
+  the last. Verified the three bundle headers and gfx950 entries in the
+  linked executable against `build.sh:200-219` and
+  `utils/codeobj_diff.py:235-277,308-316`.
+- `notes.md:10197-10199` omits the storage floor. At `20cb70e5`,
+  `dev/spike/af2transition/bench.cu:375-383` permits up to three times the
+  storage error when that exceeds the nominal relative RMS or max absolute
+  error limit. The 240 sweep passes do not by themselves establish parity
+  with the baseline on both metrics. The three reported f32 comparisons
+  beat the baseline on both metrics; `af2Pair16Ok` rejects bf16 on HIP
+  (`af2/src/evoformer.cuh:2152-2156`, `af3/src/common.cuh:1809-1820`).
+
