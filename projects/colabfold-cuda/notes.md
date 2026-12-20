@@ -10102,3 +10102,64 @@ triangle defect. The retained transition diagnostic measures maximum
 absolute difference (1), not a one-bf16-step bound. The call is through
 hipBLAS (`ef2/src/trunk.cuh:499`, `hip/cuda_to_hip.h:324`); the specific
 backend kernel was not identified by that comparison.
+
+## Validation 2026-12-20 (linux-gfx950, MI355X, validator; revalidation at 26ad90cd, the cf-ef2 port; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24)
+
+Scope: colabfold-cuda `moat-port` @ `26ad90cd51b6e94365b62f0315fa5d1c116cb45b` (head_sha = reviewed_sha; the delta from the e22fe80a validation is `65c597ce`, `0f86a40f`, `adb904be` and README commits). The
+fork tree was exported from the clean checkout (`git ls-files --recurse-submodules`; no tracked file modified) to a MI355X host and built in a CPU-only job. One MI355X (`gate_baseline.gpu()` = `mi355x`) for the GPU job, under
+`ulimit -c 0` in the pinned `rocm/pytorch` container used only as the runtime. Weights: a separate cache holding `ef2-fast-600m` (esmfold2_lm600m + esmc_600m) and the other ESMFold2 / ESM-C models, no af3 weights (the step aborts if `af3am-af3` exists).
+
+### The af2 and af3 binaries are byte-identical to the e22fe80a build
+
+```
+bash build.sh af2 af3 ef2 --archs=gfx950      # head's tree: cf-af2 f98b9a556f8d75593cc39ea2b133cb7b, cf-af3 502de2c639728954748b9759d31ca973, cf-ef2 e3a3d502c02f6c36893b80b851ae8481
+```
+- Built at two different checkout paths the head's and the e22fe80a validation's `cf-af2` / `cf-af3` have the same sizes but differ in 5,428 and 8,925 bytes (build paths reach the binaries), and `utils/codeobj_diff.py` on the pair reads
+  `verdict=identical` (cf-af2: 65 exports, cf-af3: 72, device ISA identical).
+- Then the e22fe80a tree (the earlier validation's exported tree, minus its binaries) was built at the head tree's own path and compared with `cmp`: both binaries BYTE-IDENTICAL to the head's. So the af2 and af3 gate, `--exact`,
+  all-kernels-off, kernel-harness, scratch-proof and timing evidence of "Validation 2026-12-19 (linux-gfx950 ... combined head e22fe80a" describes these binaries; none of it was rerun.
+
+### cf-ef2 on gfx950
+
+```
+python3 ef2/gate.py                                         # every arm, default model ef2-fast-600m
+ef2/gate.py's fold cases with --exact, and with --no-fp8    # through the gate's own run_fold
+python3 ef2/check_inference.py
+```
+- `ef2/gate.py`: exit 0. Folds 8 of 8 ok against the A100 file (ef2 has no per-card file; `(no gate baseline for this GPU (mi355x): held to the A100's`), served ok, batch ok, the samples arm ok (6mrr and 1brs-complex, `--samples=3`, served and batched,
+  all rms 0.0000 A against their cold folds). The oracle arm was not run: it needs `ef2/data-*/oracle-f32att/` and a float32 weight bundle made by tools that are not in colabfold-cuda; `--exact` against the A100 baseline stands in.
+- `ef2/check_inference.py`: "ESMFold2 inference checks passed" (flags, arrays, resident server, batch). Not run: `--full` (the 6B models), `check_parking.py` (needs a 12 GB card), the oracle arm.
+- Default against `--exact` (RMSD / pLDDT / pTM; the gate's tolerances: RMSD max(0.05 A, 1% of the `--exact` RMSD), pLDDT 0.5, pTM 0.01):
+
+| case | default (gate) | `--no-fp8` | `--exact` | default - exact | within tol |
+|---|---|---|---|---|---|
+| 6mrr | 1.706 / 78.48 / 0.7532 ok | 1.706 / 78.48 / 0.7532 | 1.690 / 78.48 / 0.7534 | +0.016 A, +0.00, -0.0002 | yes |
+| 1qys | 1.005 / 84.95 / 0.8987 ok | 1.005 / 84.95 / 0.8987 | 1.006 / 84.95 / 0.8988 | -0.001 A, +0.00, -0.0001 | yes |
+| 5caj | 2.046 / 91.97 / 0.9485 ok | 2.046 / 91.97 / 0.9485 | 2.045 / 91.97 / 0.9485 | +0.001 A, +0.00, +0.0000 | yes |
+| 1brs-complex | 0.516 / 94.58 / 0.9679 ok | 0.516 / 94.58 / 0.9679 | 0.516 / 94.58 / 0.9679 | +0.000 A, +0.00, +0.0000 | yes |
+| 6mrr-gol-sep3 | 1.652 / 78.78 / 0.7628, ligand 0.040 ok | 1.652 / 78.78 / 0.7628 | 1.651 / 78.79 / 0.7628 | +0.001 A, -0.01, +0.0000 | yes |
+| dna-duplex | - / 57.17 / 0.1624, nucleic 0.035 ok | - / 57.17 / 0.1624 | - / 57.14 / 0.1622 | +0.03, +0.0002 | yes |
+| rna-hairpin | - / 60.88 / 0.0618, nucleic 0.036 ok | - / 60.88 / 0.0618 | - / 60.87 / 0.0618 | +0.01, +0.0000 | yes |
+| kras-sotorasib | - / 88.24 / 0.9397, ligand 0.017, covalent 1.740 ok | - / 88.24 / 0.9397 | - / 88.25 / 0.9397 | -0.01, +0.0000 | yes |
+
+  Cases outside the default-vs-exact tolerance: 0 of 8. `--no-fp8` equals the default on every case (the e4m3 forms are off on gfx950). The numbers equal the porter round's table to the digit. A100 baseline for reference: 6mrr 1.674 / 78.55 / 0.7555,
+  kras covalent 1.86 (the gate requires under 2.2 A).
+
+### Forced short-of-room fold
+
+cf-ef2 has no memory cap; the porter's method holds all but N GiB of the card in a second process (`--mem` confirms the path: `memory room esmc.scores ... no (32.02 GB free)`, the trunk holding the bf16-pair scratch `trunk.zc`).
+- 1,208-token input (three chains), 32 GiB left, seed 1: finite, mean pLDDT 59.56, pTM 0.4936, ipTM 0.4207 (the porter round's 59.56 / 0.4936 to the digit); the whole-card fold of the same build 59.61 / 0.4863 / 0.4199, so the short-of-room fold sits 0.05 pLDDT and 0.007 pTM from
+  it (`adb904be`'s blocked triangle with no e4m3 launch; the fold at the previous head gave `-nan`). Trunk 169.5 s against 11.0 s on the whole card (as the porter noted: not investigated).
+- The gate's fold cases with 16.3 GiB left (`--mem`; the one-GB-wide window where a 195 to 261-token fold is short of room): 5caj 2.049 / 92.06 / 0.9490, 1brs-complex 0.519 / 94.60 / 0.9682, kras-sotorasib - / 88.30 / 0.9400 (ligand 0.017): all finite, all within the gate's tolerances of the
+  whole-card default folds above (+0.003 A / +0.09 / +0.0005; +0.003 A / +0.02 / +0.0003; +0.06 / +0.0003).
+
+### cf-ef2 timing, `ef2-fast-600m`, one MI355X
+
+After a 444-token fold in the same job (5.4 s wall, fold 4.9 s: language model 1.5 s, trunk 2.4 s, sampler 0.44 s), the 1,208-token fold (seed 1, 138 sampler steps) took 15.1 s wall and 15.2 s in a second run with `--mem`: language model 1.55 s, trunk 11.0 s, sampler 1.04 s, confidence 0.44 s;
+mean pLDDT 59.61, pTM 0.4863 both times. (The porter's side-branch measurement: 15.1 s at 1,208 tokens.)
+
+### Closing checks
+
+- `python3 utils/jargon.py --port colabfold-cuda` clean. Documentation: the README's AMD paragraph names cf-ef2, its build, and its f16 path.
+- CUDA no-regression compile: not repeated; recorded at `adb904be` by the porter's fix round ("Porter round 2026-12-19 (fix): ef2 short-of-room triangle": nvcc 12.8, `build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"`, exit 0, 0 error lines, and the PTX of af2, af3 and `fp8tri.cu` identical to e22fe80a, `ef2.cu` differing only as intended); `6b8f50bd` and `26ad90cd` change README only, and the gate tests the code, not the arch.
+- Integrity: no tracked file modified in the fork checkout, no fork commit, no baseline file written.
