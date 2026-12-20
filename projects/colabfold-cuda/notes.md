@@ -7106,8 +7106,8 @@ on AMD GPUs names no precision flag, so it needed no change.
 ### New device code
 
 - af2 `templatePairInputMonomerK<bool Fast>`: one template on `Fast`, `__fmul_rn` for the f32 path's squared distance.
-  Elementwise, as before. `templateTorsionFeatK` zeroes a torsion whose mask is 0 (it zeroed only the first residue's
-  pre-omega). No warp-level code in either.
+  The two existing ballots select the bin within each logical 32-lane group (`hip/cuda_to_hip.h:421-423`).
+  `templateTorsionFeatK` zeroes a torsion whose mask is 0 (it zeroed only the first residue's pre-omega).
 - ef2 `zInitLmDropout`: the existing `dropoutK` (one element a thread, bounds-checked, counter-based random numbers from
   integer splitmix64), so the mask is the same on any GPU.
 - Nothing else in the af2 / af3 / ef2 device code; the other ports' changes (`bioemu2`, `mfold`, `msap`, `plm`, `rfd4p`)
@@ -7337,3 +7337,48 @@ Count by severity: 0 High, 2 Medium, 1 Low.
   `build-headers-macros.md`, `build-cmake-link.md`, `libraries.md`, `platform-limits.md`, `performance.md`, `naming.md`,
   `validation.md` clean; `faults-textures-interop.md`, `windows.md`, `linux-host-setup.md` not applicable.
 
+## Review 2026-12-20 (Astra, second upstream sync, 770dd6ab..46245778)
+
+`moat-port` merges upstream `a5678072` and cpp `8ee1833` (via `e81cee2`).
+Request changes for one HIP reference-path defect.
+
+### AF2 monomer distance bins (Neon 1, blocking)
+
+`af2/src/templates.cuh:199-206`: `f9c0c359` expressly requires rounding each
+square before summing on `--f32` (`--exact`). This is a discrete feature, not
+an expectation that the whole fold reproduce CUDA rounding. With both masks
+set and a pseudo-beta displacement of `(0, 4.900, 4.999)` A, rounding each
+float32 square then adding gives `49.0` A^2. Neither strict interval touching
+7 A matches, so `dbin = -1`. With the last square fused into the sum, host
+`fmaf` gives `49.000003814697266` A^2, selecting bin 3 and adding its weight
+row. This is a feature counterexample, not a measured oracle or fold failure.
+
+I compiled the full translation unit, HIP 7.16.26385 / AMD clang 24 d6f6cb69,
+from the fork root with `arch=gfx90a` and `arch=gfx1100`:
+
+```bash
+hipcc -x hip -O3 -std=c++17 --offload-arch="$arch" -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero -Ihip/shim -include hip/cuda_to_hip.h -S --cuda-device-only af2/src/af2.cu -o "$out/af2-$arch.s"
+```
+
+Both compiled. In `templatePairInputMonomerK<false>` the accumulator feeding
+`v_cmp_gt_f32` on gfx90a takes `v_fmac_f32_e32 v0, v14, v14` for z; on
+gfx1100 it takes `v_fmac_f32_e32` for y and z. AMD MI200 ISA, section 12.7,
+PDF p. 130, describes `V_FMAC_F32` as the "VOP2 version of V_FMA_F32".
+The gfx950 trace cannot exclude either failure. Clang's `__clang_hip_math.h`
+returns plain `__x * __y` here without `OCML_BASIC_ROUNDED_OPERATIONS`.
+Preserve the separate multiply on HIP for this reference calculation only
+(or scope the rounded-operations define to AF2 and check other affected sites).
+Check the boundary above and verify the default arm retains its arithmetic.
+
+### Other dispositions
+
+- Neon 2: `bench/foldbench/run.py:34-39` does require `nvidia-smi` to write
+  metadata. FoldBench is an optional external benchmark, not invoked by the
+  scoped inference binaries, build or gates. No change requested.
+- Neon 3: corrected the porter note about the two existing logical-warp
+  ballots. No kernel change needed for that point.
+- The ef2 `6mrr` miss remains a gate failure for a person to rule on.
+  The dropout-off control and the agreement of both precision paths support
+  numerical sensitivity. Varying the seed does not isolate the mask or
+  prove why two devices differ at a fixed seed. No separate HIP defect
+  established there. No GPU run in this review.

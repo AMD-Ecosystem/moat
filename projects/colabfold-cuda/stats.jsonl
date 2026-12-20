@@ -793,3 +793,7 @@
 {"kind":"phase","ts":"2026-12-20T14:44:49Z","phase":"cuda-compile","seconds":111.061,"exit":2,"cmd":"bash agent_space/weekend/validator-gfx950-3/cuda_build.sh"}
 {"kind":"phase","ts":"2026-12-20T14:56:07Z","phase":"cuda-compile","seconds":119.626,"exit":2,"cmd":"bash agent_space/weekend/validator-gfx950-3/cuda_build.sh"}
 {"kind":"session","ts":"2026-12-20T15:13:51Z","epoch":1797779631.519066,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-20T16:53:40Z","epoch":1797785620.60055,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-20T16:58:36Z","phase":"compile","seconds":113.867,"exit":0,"cmd":".venv/bin/hipcc -x hip -O3 -std=c++17 --offload-arch=gfx90a -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero -Iprojects/colabfold-cuda/src/hip/shim -include projects/colabfold-cuda/src/hip/cuda_to_hip.h -S --cuda-device-only projects/colabfold-cuda/src/af2/src/af2.cu -o agent_space/weekend/review-astra-14/af2-gfx90a.s"}
+{"kind":"phase","ts":"2026-12-20T16:58:38Z","phase":"compile","seconds":119.13,"exit":0,"cmd":".venv/bin/hipcc -x hip -O3 -std=c++17 --offload-arch=gfx1100 -fgpu-default-stream=per-thread -fgpu-flush-denormals-to-zero -Iprojects/colabfold-cuda/src/hip/shim -include projects/colabfold-cuda/src/hip/cuda_to_hip.h -S --cuda-device-only projects/colabfold-cuda/src/af2/src/af2.cu -o agent_space/weekend/review-astra-14/af2-gfx1100.s"}
+{"kind":"session","ts":"2026-12-20T16:59:25Z","epoch":1797785965.902484,"event":"end","platform":"linux-gfx950"}
