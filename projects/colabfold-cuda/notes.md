@@ -7407,8 +7407,9 @@ fast-forward): `[ROCm] af2: no FMA in the float32 template distance's squares`.
     every target.
   - In that function (`hipcc --cuda-device-only -S`): gfx90a `v_fmac_f32 v0, v14, v14` becomes `v_mac_f32 v0, v14, v14`.
     CDNA2 ISA guide, VOP3 opcode table: V_MAD_F32 "1ULP accuracy, denormals are flushed" against V_FMA_F32 "Fused ...
-    0.5ULP accuracy". LLVM forms this unfused mad from a separate multiply and add only where denormals are flushed,
-    which the build's `-fgpu-flush-denormals-to-zero` already does. gfx1100 / gfx1151 / gfx1201: two `v_fmac_f32` become
+    0.5ULP accuracy". As I understand LLVM's AMDGPU backend, it forms this unfused mad
+    from a separate multiply and add only where denormals are flushed (the build's `-fgpu-flush-denormals-to-zero`),
+    as an exact stand-in for the two rounded operations. Not checked on gfx90a hardware. gfx1100 / gfx1151 / gfx1201: two `v_fmac_f32` become
     `v_mul_f32` plus `v_add_f32`.
 - CUDA: `nvcc -std=c++17 -O3 --use_fast_math -ptx src/af2.cu` for sm_75, sm_80, sm_89, sm_90a and sm_100a at both
   commits: PTX identical (comment lines excluded).
