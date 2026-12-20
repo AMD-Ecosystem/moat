@@ -7494,7 +7494,7 @@ fast-forward): `[ROCm] af2: no FMA in the float32 dropout residual add`.
     `af2drop::addK<float>` and `af2drop::addK<__hip_bfloat16>`.
   - gfx950 and gfx942 change too. At `bd45ab8a` the two arms contracted to the same fused multiply-add and the select
     between them was folded away (instruction counts: the fix adds `v_mul_f32` / `v_add_f32`, or `v_mad_f32` on
-    gfx90a, and three more `v_cndmask_b32`). So the MI355X runs below were done.
+    gfx90a, and four more `v_cndmask_b32` on gfx950 and gfx90a). So the MI355X runs below were done.
 - CUDA: `nvcc -std=c++17 -O3 --use_fast_math -ptx src/af2.cu` for sm_75, sm_80, sm_89, sm_90a and sm_100a at both
   commits: PTX identical (comment lines excluded).
 - MI355X at `be9b87c6` (build md5 cf-af2 `e827551c6d1084f26debac522a0e6cee`):
