@@ -49,8 +49,13 @@
   HIP: build, `fp8Max()` scales, README), stage `ported`. ef2 gate (every arm but the unrunnable oracle) passes on
   MI355X; af2/af3 binaries are byte-identical to `e22fe80a`'s ("Porter round 2026-12-19: cf-ef2 (ESMFold2) on HIP").
 
-Next step: review of `e22fe80a..badf23bd`, then ef2 validation on gfx950 (af2/af3 evidence carries: identical
-binaries).
+- Update 2026-12-19 night: the cf-ef2 review asked for changes (short-of-room blocked triangle launched a
+  compiled-out e4m3 kernel on gfx942/gfx950). Fixed: head `6b8f50bd`, stage `ported` ("Porter round 2026-12-19
+  (fix): ef2 short-of-room triangle"). One open observation there: a 2,278-token low-confidence complex moves pTM
+  by 0.046 on the short-of-room path.
+
+Next step: review of `badf23bd..6b8f50bd` (and the cf-ef2 round with it), then ef2 validation on gfx950 (af2/af3
+evidence carries: identical binaries).
 The brief the triangle attention round followed:
 - Add it as an optional kernel beside `flashGrid2R`, compiled for gfx950 only (its gfx942 path has never run on
   MI300, so leave it off), selected by default on gfx950 with a runtime switch to turn it off; every other target,
@@ -9437,11 +9442,14 @@ Head `badf23bd0b40bf1a5448d28503180c9fd60f3dea` on `moat-port` (three commits on
 - `badf23bd` `[ROCm] README and build.sh: cf-ef2 builds on AMD GPUs too`: the README's AMD paragraph names cf-ef2
   and its f16 path; a plain `bash build.sh` with hipcc builds af3, af2 and ef2 (as with nvcc).
 
-FP8 is off on HIP by construction: ef2's e4m3 triangle and transition forms sit under its bf16 pair
-(`ef2Pair16`) and `bf16Mma()` branches; `bf16Mma()` reads `ccMajor()`, 7 on HIP; the remaining e4m3 path
-(`triangleBlockedTNEf2`) runs only when the card is short of room for the pair; the ESM-C e4m3 tower is off on HIP.
-So `--no-fp8` equals the default on AMD (measured below); the `fp8Max()` fix matters for the short-of-room path on
-gfx942 and for any later bf16/FP8 path.
+FP8 on HIP (corrected in the fix round, section "Porter round 2026-12-19 (fix): ef2 short-of-room triangle"): ef2's
+e4m3 triangle and transition forms sit under its bf16 pair (`ef2Pair16`) and `bf16Mma()` branches; `bf16Mma()` reads
+`ccMajor()`, 7 on HIP; the ESM-C e4m3 tower is off on HIP. At `badf23bd` one e4m3 path was NOT off: the blocked
+triangle on the short-of-room path (`triangleBlockedTNEf2`, gated on `fp8Tensor()`) ran on gfx942/gfx950 and launched
+an e4m3 `triIn256K` whose body is compiled out, so its GEMM read unwritten operands (a review finding; fixed in
+`adb904be`). That blocked form's operands are unscaled, so the `fp8Max()` change never touched it, and gfx942 reaches
+none of the changed scale sites: the `fp8Max()` change is defensive. `--no-fp8` equals the default on AMD for folds
+that fit the card (measured below).
 
 The oracle arm is not runnable: it needs `ef2/data-*/oracle-f32att/` and `ef2/weights` (a float32 bundle), made by
 LocalFold's tools (`oracle.py` imports `tools/oracle/dump_esmfold2_confidence`; the float32 weights come from
@@ -9494,7 +9502,9 @@ which is in colabfold-cuda. `--exact` against the A100 baseline stands in.
   on those cards.
 - CUDA, nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 485 warning
   lines (359 for af2/af3 as before, 126 for ef2). The pre-work's PTX comparison at `92f741b` found ef2's device
-  code unchanged on CUDA but for the renamed extern shared array.
+  code unchanged on CUDA but for the renamed extern shared array; that revision predates `0f86a40f` (which adds a
+  float argument to `towerColAmaxK` and `towerQuantXK`), so it says nothing about PTX at `badf23bd`. The PTX
+  comparison at the fix round's head is in that round's section.
 - `jargon.py --port colabfold-cuda`: clean.
 
 ### Speed, for later (side branch, MI355X, `ef2-fast-600m`)
@@ -9682,3 +9692,87 @@ so that call is unreachable on HIP.
   argument to both tower kernels (`plm/esmc.cuh:228,251`), still 448 on
   CUDA. The head's nvcc compile is separate evidence; PTX identity is not
   required.
+
+## Porter round 2026-12-19 (fix): ef2 short-of-room triangle
+
+Answers the cf-ef2 review (Neon and Astra above). Head `badf23bd` -> `6b8f50bd`, two new commits, nothing amended:
+
+- `adb904be` `[ROCm] ef2: blocked triangle takes the f16 path on AMD GPUs`: `triangleBlockedFusedEf2`
+  (`ef2/src/trunk.cuh`) gates its FP8 form (`triangleBlockedTNEf2`) on `fp8Mma()` instead of `fp8Tensor()`.
+  `fp8Mma()` is `fp8Tensor()` under CUDA, so NVIDIA builds are unchanged; on HIP it is false and the blocked
+  triangle takes `triangleBlockedFusedAs<half, float>`. The shared af3 kernel is untouched.
+- `6b8f50bd` `[ROCm] README: cf-ef2 holds its pair in bf16 when short of memory`: the AMD paragraph now separates
+  bf16 pair storage (still used on the short-of-room path) from bf16/FP8 matrix products (NVIDIA's for now).
+  Documentation only.
+
+The records corrected in place: this file's cf-ef2 round (the FP8 paragraph and the PTX line) and plan.md's ef2
+section.
+
+### Audit of the other `fp8Tensor()`-gated e4m3 launches
+
+- ef2, `triangle256As` (`trunk.cuh` ~220-240): only the `<bf16, bf16>` instantiation takes the FP8 branch, and
+  `triangle256` picks it only when `bf16Mma()` is true, which it is not on HIP (`ccMajor()` is 7).
+- ef2, `transition256`'s `mid && fp8Tensor()` FP8 form (~398): it is reached only under `PAIR16` and
+  `fused256Big()`, and only when `mid` is true, i.e. the multiprocessor's shared memory is under
+  2 * (`transitionUpSmem<256, 8>()` + 1024) = 137,216 B. gfx942 and gfx12 (64 KiB a block) fail `fused256Big()`,
+  so they take the 16-warp forms and return before the FP8 form. gfx950 reports 163,840 B a multiprocessor
+  (measured on an MI355X through torch's device properties), so `mid` is false. So no AMD target reaches this
+  form, and the `fp8Max()` scale sites in it (`trunk.cuh` W2 and W1 scales) are unreachable on HIP.
+- `plm/esmc.cuh` (ESM-C e4m3 tower): `towerFp8Possible()` is false on HIP.
+- af3: `triangleBlockedFused`'s `fp8Tensor()` branch (`af3/src/pairtrack.cuh:981`) is reached only through
+  `blockedFused(n, C)` (`pairtrack.cuh:912-915`, `:1042`), which needs `bf16Tensor()` (`:793-796`, `ccMajor() >= 8`):
+  false on HIP. `triangleSharded`'s `fp8Tensor()` branch (`af3/src/sharded.cuh:429`) is reached only through
+  `blockedFused` too (`sharded.cuh:775`, `:793`). Astra's claim holds: unreachable on HIP.
+- af2's FP8 forms (`af2/src/fp8msa.cuh`, `evoformer.cuh`) are the hipBLASLt ones, validated in earlier rounds; not
+  compiled-out kernels.
+
+### Evidence (MI355X, ROCm 10.1.0 wheels, `--model=ef2-fast-600m` for the alignment-free jobs; build of `adb904be`,
+and `6b8f50bd` for the gate-case short-of-room runs)
+
+Forcing the short-of-room path: cf-ef2 has no memory cap, so a second process on the same GPU (torch) holds all
+but N GiB of the card while cf-ef2 folds. `--mem` confirms the path: `memory room ftri.a ...: no`, and the trunk
+holds the bf16-pair scratch (`trunk.zc`, which only `EF2_Z16` allocates).
+
+- Bug reproduced at `badf23bd`: the 1,208-token job (three chains) with 32 GiB left: `mean pLDDT -nan`, pTM
+  -1e30. At `adb904be` the same run folds.
+- 1,208 tokens, `adb904be`, seed 1:
+
+  | run | mean pLDDT | pTM | complex CA RMSD to the whole-card fold |
+  |---|---|---|---|
+  | whole card | 59.61 | 0.4863 | - |
+  | whole card, `--exact` | 59.60 | 0.4863 | 0.323 A |
+  | short of room (32 GiB left) | 59.56 | 0.4936 | 0.921 A |
+
+- The gate's fold cases short of room (16.1, 16.3 and 16.5 GiB left; the window where a 195-261-token fold both
+  fits and is judged short is about 1 GB wide), against the whole-card default fold of the same build: 5caj
+  +0.003 A / +0.09 / +0.0005, 1brs-complex +0.003 A / +0.02 / +0.0003, kras-sotorasib pLDDT +0.06, pTM +0.0003,
+  ligand +0.000 (RMSD / pLDDT / pTM deltas). All three within the gate tolerances at all three levels, and
+  identical across levels. 1qys, 6mrr and the nucleic-acid cases are too small for the window (or under the
+  fused path's 80-token floor).
+- 2,278 tokens (eight chains), seed 1: whole card pLDDT 49.81, pTM 0.5410; `--exact` 49.82 / 0.5409 (complex CA
+  RMSD 1.825 A to the default); short of room (32 GiB left) 49.59 / 0.5867, ipTM 0.5538 against 0.5034, complex
+  CA RMSD 41.3 A (chains alone 1.5-13.4 A). pTM moves by 0.046, past the gate's 0.01. Not explained: this is a
+  low-confidence complex, and the short path differs from the whole-card path in more than the triangle (bf16 pair
+  storage, chunked transition, streamed language-model pair), so this does not say whether the blocked triangle is
+  wrong here or the fold is that sensitive to bf16 storage. The gate cases above agree to a few thousandths. The
+  short-of-room run is deterministic (identical PDB in two jobs). A CUDA card on the same short path would be the
+  reference; none was run.
+- Speed, not correctness: the 1,208-token short-of-room trunk took 149.0 s against 15.3 s on the whole card, while
+  2,278 tokens short of room took 55.5 s (whole card 36.9 s). Not investigated.
+- ef2 gate at `adb904be` (`python3 ef2/gate.py`): exit 0; folds 8/8 ok, served, batch, samples ok; the oracle arm
+  not runnable (as in the cf-ef2 round). `--exact` and `--no-fp8` arms: every case within the default-vs-exact
+  tolerance; the table is identical to the `badf23bd` round's.
+
+### Shared code and CUDA
+
+- `utils/codeobj_diff.py`, cf-af2 and cf-af3 built at `e22fe80a` and `adb904be` for gfx950, gfx942, gfx90a,
+  gfx1151, gfx1100 and gfx1201: `verdict=identical`.
+- PTX, nvcc 12.8, `nvcc -std=c++17 -arch=<sm> --default-stream per-thread -ptx src/<unit>.cu` for every unit of af2,
+  af3 and ef2 (`af2.cu`, `fp8pair.cu`, `af3.cu`, `fp8pair.cu`, `ef2.cu`, `fp8tri.cu`) at sm_80, sm_89, sm_90a and
+  sm_100a, `e22fe80a` against `adb904be` (`6b8f50bd` changes only the README): af2, af3 and `fp8tri.cu` identical.
+  `ef2.cu` differs, at every arch, in exactly the expected places: the `tf8` extern shared array renamed
+  (`tf8::smem` -> `tf8::shm`, `65c597ce`), with `transitionUpF8K` otherwise identical; and `towerColAmaxK` and
+  `towerQuantXK` taking the new `float f8max` argument (`0f86a40f`). No other function differs (515 on each side).
+- CUDA build at `adb904be`, `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"`: exit 0, 0 error lines,
+  485 warning lines (as at `badf23bd`).
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.

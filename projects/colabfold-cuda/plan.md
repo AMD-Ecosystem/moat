@@ -366,12 +366,18 @@ Done in the round (notes.md, "Porter round 2026-12-19: ... ef2 (ESMFold2) on HIP
   emulated mma.sync paths are taken; the hand-written e4m3 MMA units kept off AMD; compatibility-header mappings);
 - the FP8 e4m3 scale: 448 hard-coded at `ef2/src/trunk.cuh` (both transition-weight scales), `ef2/src/fp8tri.cuh`
   (the triangle tiles' scale search) and `plm/esmc.cuh` (the ESM-C tower's e4m3 scales) now `fp8Max()` (240 on
-  gfx942's FNUZ, 448 elsewhere).
+  gfx942's FNUZ, 448 elsewhere). No changed scale site is reached on gfx942 (or any AMD target) today, so this
+  change is defensive;
+- the short-of-room blocked triangle gated on `fp8Mma()` rather than `fp8Tensor()` (fix round, `adb904be`): its
+  FP8 form launches the e4m3 `triIn256K`, whose body is compiled out on AMD, and its operands are unscaled.
 
 FP8 is off on HIP by construction, not by a switch: ef2's e4m3 triangle and transition forms sit under its bf16
-pair (`ef2Pair16`) and `bf16Mma()` branches, and `bf16Mma()` reads `ccMajor()`, 7 on HIP; the only other e4m3 path
-(`triangleBlockedTNEf2`) runs only when the card is short of room for the pair; the ESM-C e4m3 tower copy is off on
-HIP (`towerFp8Possible`). So `--no-fp8` equals the default on AMD. A bf16/FP8 fast path for ef2 is speed work.
+pair (`ef2Pair16`) and `bf16Mma()` branches, and `bf16Mma()` reads `ccMajor()`, 7 on HIP; the pair transition's
+FP8 form under a bf16-stored pair (`PAIR16`) also needs a device whose multiprocessor holds the 8-warp up kernel
+once but not twice, which no supported AMD target is (gfx942 and gfx12 take the 16-warp forms; gfx950 holds two);
+the short-of-room blocked triangle's FP8 form is gated on `fp8Mma()`, false on HIP; the ESM-C e4m3 tower copy is
+off on HIP (`towerFp8Possible`). So `--no-fp8` equals the default on AMD. A short-of-room fold still holds its pair
+in bf16 (storage); its matrix products are f16. A bf16/FP8 fast path for ef2 is speed work.
 
 Not runnable: the gate's oracle arm. It needs `ef2/data-*/oracle-f32att/` and a float32 weights bundle, made by
 LocalFold's private tools (`tools/oracle/dump_esmfold2_confidence`, `export_weights.mjs` /
