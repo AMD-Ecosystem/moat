@@ -9382,3 +9382,25 @@ runtime switch that disables the native kernel in the harness before the baselin
 
 A staged `steps.sh` was overwritten (scp) while the job running it was still reading it; bash reads a script incrementally, so the job ended with a syntax error after all its steps had
 completed and the batch state read FAILED. Stage a new directory, or wait for the job to leave the queue, before replacing a script a job has open.
+
+### Addendum 2026-12-20 (linux-gfx950, validator): seed study of the 1208-token pTM shift (analysis written before any run)
+
+Question: is the default path's higher mean pTM than `--exact` on openbind0 at 1208 tokens (+0.031, one seed) a systematic shift, and does it come from the native kernels
+rather than from the generic f16 path? Evidence only; no state change.
+
+Design. `moat-port` e22fe80a, `cf-af3 --model=openbind0`, ColabFold MSAs, templates off, 3 recycles, 200 steps, 5 samples, euler/karras, `--stages --mem`. Inputs: the
+1208-token one and a 444-token one. 30 seeds per input (101 to 130; only seed 1 has been used on these inputs in the validations). Each seed runs three ways in the same
+jobs, arms interleaved per seed: default, all eight `--no-mfma-*` switches on ("all off"), `--exact`. Each job begins with a discarded 240-token warm-up fold.
+A seed's score is the mean over its five samples of pTM, and separately of pLDDT. A seed whose run fails is reported and excluded for all arms.
+
+Analysis, fixed now:
+1. Per seed, d_default = score(default) - score(`--exact`) and d_off = score(all off) - score(`--exact`), for pTM and pLDDT. Report mean, median, standard error, the number of seeds
+   with a positive difference, and a paired two-sided Wilcoxon signed-rank test of each against zero.
+2. Paired two-sided Wilcoxon of default against all off on the per-seed means (pTM and pLDDT).
+3. CA RMSD to the `--exact` fold of the same seed, per arm: the median over seeds and samples of the matched-sample RMSD, and the fraction of matched samples above 10 A (the two chain
+   placements of this input; a flip is counted, not averaged away), plus the median of the non-flipped ones.
+4. Criterion. The default shows a significant pTM shift that all off does not if Wilcoxon p < 0.01 for d_default, with |median d_default| > 0.01 (the gate's pTM tolerance), and either
+   d_off has p >= 0.01 or |median d_off| < half of |median d_default|, and the default-vs-all-off test has p < 0.01. Otherwise the shift is not attributed to the native kernels.
+   Significance is judged per input; a result on one input only is reported as such.
+5. If the criterion holds, one kernel at a time is switched off (eight arms; a subset of 10 seeds, interleaved with default), and the arm whose mean pTM difference to default is
+   largest, and whether it removes the default-minus-`--exact` shift, is reported.
