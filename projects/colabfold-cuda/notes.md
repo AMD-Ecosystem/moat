@@ -10631,3 +10631,156 @@ No blocking findings. No GPU runs in this review.
 - Neon 2: the two body macros remain defined, but there are no other uses
   or collisions in the tracked tree (`af3/src/trimul_mfma.cuh:340-379,507-595`).
   No change required.
+
+## Porter round 2026-12-20: native-MFMA lnHeadsK and faster gridInK on gfx950
+
+Head `f95a9cd9` -> `770dd6ab`, two new commits, nothing amended:
+
+- `928d4527` `[ROCm] af3: single-track pair logits on the MI350 matrix cores' layouts` (`af3/src/lnheads_mfma.cuh`,
+  `af3/src/fusedtriangle.cuh`, `af3/src/trunk.cuh`, `af3/src/common.cuh`, `README.md`);
+- `770dd6ab` `[ROCm] af3: grid attention input projection, larger tiles and row stores` (`af3/src/trimul_mfma.cuh`,
+  `af3/src/af3.cu`).
+
+### What changed
+
+- At `26ad90cd`, `lnHeadsK<128, 16, 8, bf16>` was the last mma.sync-emulated kernel in cf-af3's top 15 at 4967 tokens:
+  192 calls of 6.93 ms, at about 1.1 TB/s. `gridInK` (native) ran at about 2.3 TB/s, 5.6 s of kernel time.
+- `af3/src/lnheads_mfma.cuh`, `mfmat::lnHeadsK<LnHeadsConfig<2, 2>, PT>`:
+  - out^T = W^T X^T in `transition_mfma.cuh`'s layouts. Each lane loads 16 bytes of its row a k-block straight into
+    a B operand. The LayerNorm is `mfmat::loadAndNormalize` (the transition kernel's). W is packed once into A
+    operands (`packedHeads`, a cache keyed by the weight's address and forgotten through `FORGET_HOOKS` at each
+    job's start, as `packedWeights`). Each 32-deep product starts from zero and is added in f32. No LDS.
+  - Taken only through `lnHeads128Mfma`, which AF3's `singleTrack` calls (`T = half` only). `lnHeads128`, and so
+    the lean grid-bias paths in `pairtrack.cuh` and `sharded.cuh` that cf-ef2 compiles, are unchanged.
+  - Declines unless C 128, 16 heads, and 16-byte aligned rows, scale and offset. Launch guard on its work-items.
+  - `--no-mfma-ln-heads` (`ProcessSettings`, HIP only) keeps `lnHeadsK`. README: the AMD paragraph names it.
+  - `packHeadsK` and `packedHeads` are templates, so only code objects that launch the kernel hold them. In the spike
+    a non-template `packedHeads` had put `packHeadsK` into cf-af2's code object.
+- `af3/src/trimul_mfma.cuh`, `mfmatri::gridInStagedK`, cf-af3's form of `gridInK`:
+  - Tiles of `GRID_ROWS` = 128 rows (twice the loads in flight a CU), and the q/k/v/gate stores turned through 2.3 KiB
+    of wavefront-private LDS a wavefront, so that each 16-byte store covers 128 contiguous bytes of eight rows. The
+    arithmetic is `gridInK`'s.
+  - AF3 only, by main's ruling (cf-ef2's binary unchanged): `af3.cu` defines `MFMATRI_GRID_IN_STAGED` before its
+    includes, and `gridInRun` launches `gridInStagedK` only where it is defined. cf-af2 and cf-ef2 compile
+    `gridInRun` with `gridInK` as before.
+  - `gridInK`'s body and its bias projection became macros (`MFMATRI_GRID_IN_BODY`, `MFMATRI_GRID_BIAS`) shared with
+    the new kernel, as `f95a9cd9` did for `triInK`; `TileRows` took a defaulted tile-rows parameter. The binaries below
+    show `gridInK` (cf-af2, cf-ef2) and every other function unchanged.
+  - All four body macros are `#undef`'d after their kernels, including `MFMATRI_TRI_IN_BODY` and
+    `MFMATRI_TRI_OUT_BODY` (Neon's Low finding 2 on `f95a9cd9`).
+  - 88 KiB of LDS a workgroup (gfx950 only; `LF_MFMATRI_BUILT`). An `out` that is not 16-byte aligned is declined.
+- CUDA: `lnheads_mfma.cuh` and `trimul_mfma.cuh` are HIP-only; the CUDA stubs return false.
+  `MFMATRI_GRID_IN_STAGED` is read only inside `trimul_mfma.cuh`'s HIP part.
+
+### Development
+
+- Spike: `perf-spike/lnheads-harness` (`189faa8a` dump hook, `35e85242` harness `dev/spike/ln_heads`) and
+  `perf-spike/lnheads-a` (`fd62fb61`, `d707a8c2`), on the fork. `928d4527` is `fd62fb61` plus the README sentence.
+  `770dd6ab` is `d707a8c2`'s kernel made a separate AF3-only kernel (the spike had changed `gridInK` itself, which
+  changed cf-ef2's and, after `f95a9cd9`, cf-af2's code objects).
+- Bar for lnHeadsK, fixed before any candidate result: fp64 reference of every output (exact LayerNorm, and one with
+  the LayerNorm output rounded to f16); relRMS no worse than the baseline's on dumps, 1.05x generated, never below
+  1e-5; max error at most 1.5x; within 1e-2 of the baseline; bitwise repeats; NaN/Inf rows past the call never leak;
+  nothing written past the output. gridInK: the grid_in harness's existing bar, unchanged.
+- Dumps: cf-af3 `--model=openbind0` calls 140 and 141 of 192 (pair blocks 44 and 45 of the last pass); all 1.46 M rows
+  at 1208 tokens, the first 8 M of 24.7 M at 4967; no row bias in these calls.
+- Tried and not taken (spike): the MFMA accumulation order (32-deep from zero, chained, 16-deep halves either way) made
+  no difference at four digits; an fma-accumulated variance raised the projection's error to 1.20-1.32x; an f64
+  LayerNorm lowered it to 0.62-0.95x but took up to 70% of the baseline's time and its results depended on the launch
+  configuration (unexplained).
+- Launch configurations measured (1208^2 and 4967^2 bf16 rows, against 2x2): 4x2 1.05 / 1.00, 1x4 1.04 / 1.00, 4x1
+  1.20 / 1.17, 8x1 1.41 / 1.38, 2x8 1.57 / 1.46 times the time.
+- gridInK diagnostics (spike): with the q/k/v/gate stores removed, 64-row tiles took 6.05 ms a 4967 direction (loads in
+  flight limited), 256-row tiles 4.73 ms; with constant stores, 256-row tiles 9.78 ms (the store pattern). 256-row
+  tiles were within 2% of 128's before the staging; not taken.
+
+### Evidence (MI355X host through Spur, TheRock ROCm 10.1 wheels, build of the `5511299b` tree)
+
+`5511299b` is `770dd6ab` without the README sentence (same code). `bash build.sh af2 af3 --archs=gfx950` in a CPU-only
+job. Weights: the af3-any-model blobs of the "use" models (boltz2 at its re-pinned blob); no af3 weights, every
+`cf-af3` call with an explicit model; each step aborts if `af3am-af3` exists.
+
+Harnesses (lnHeads: `perf-spike/lnheads-harness`; gridIn: `dev/spike/grid_in` from `perf-spike/trimul-harness`, built
+with `-DMFMATRI_GRID_IN_STAGED=1`). Times interleaved with the harness's baseline in the same job.
+
+| kernel | case | result | candidate ms | baseline ms | % of baseline time |
+|---|---|---|---:|---:|---:|
+| lnHeadsK | sweep (288 cases) | 288 pass | | | |
+| lnHeadsK | dump 1208 call140 / 141 | tie / tie (ruled pass) | | | |
+| lnHeadsK | dump 4967 call140 / 141 | tie (ruled pass) / PASS | 0.5346 | 2.1961 | 24.3% |
+| lnHeadsK | 1208^2 bf16 | PASS | 0.1038 | 0.4328 | 24.0% |
+| lnHeadsK | 4967^2 bf16 | PASS | 1.7698 | 6.9373 | 25.5% |
+| lnHeadsK | 4967^2 f32 | PASS | 2.9918 | 4.0065 | 74.7% |
+| lnHeadsK | 1208^2 wide / constant | PASS / PASS | | | 24.0% / 23.9% |
+| gridInStagedK | sweep (228 cases) | 0 failed | | | |
+| gridInStagedK | dumps 1208 / 4967, calls 368 / 369 | 4 of 4 pass | | | |
+| gridInStagedK | 1208 / 4967 / 4967 tr, a direction | PASS | 0.479 / 8.046 / 8.331 | | |
+| gridInStagedK | 1208 f32 / wide 16 heads swap tr | PASS / PASS | 0.586 / 0.518 | | |
+
+- The gridIn harness's baseline is the emulated kernel. Against cf-af3's previous native `gridInK` (64-row tiles, the
+  spike, interleaved in one job): 8.07 against 11.93 ms a 4967 direction (67.6%), 0.475 against 0.671 at 1208 (70.8%).
+- The lnHeadsK dump ties, ruled a pass by main (2026-12-20). On three of four dumps the relRMS error is 1.0000018,
+  1.0000019 and 1.0000021 times the baseline's; the bar is 1.0x. Both kernels' error (1.4e-4) is the f16 rounding of
+  the LayerNorm output, which they share. Against the reference with that rounding, the projection's own error is
+  3.9e-6 to 4.3e-6 for the baseline and 1.00-1.14 times that for the new kernel. Same class as triOutK's 1.000002x and
+  triOutBiasK's 1.000032x ties. The bar is unchanged.
+- af3 gate (`af3/gate.py --only=boltz2,intellifold2,opendde,openbind0`): 6 of 6 ok against the A100 file (no mi355x
+  file), including `boltz2-5caj-atp-affinity`; no baseline written (stage mounted read-only).
+- Arms through the gate's own `run()`: `--no-mfma-ln-heads --no-mfma-grid-in` and `--exact`. Every default fold within
+  the gate tolerances of its `--exact` fold (RMSD max(0.05 A, 1%), pLDDT 0.5, pTM 0.01): 0 of 6 outside.
+
+| case (RMSD A / pLDDT / pTM) | default (gate) | `--no-mfma-ln-heads --no-mfma-grid-in` | `--exact` | default - exact (RMSD / pLDDT / pTM) | within tol |
+|---|---|---|---|---|---|
+| boltz2-6mrr | 0.578 / 96.43 / 0.8085 (2706 ms) ok | 0.579 / 96.52 / 0.8091 (2814 ms) | 0.581 / 96.48 / 0.8113 (838 ms) | -0.003 / -0.05 / -0.0028 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 (1253 ms) ok | 1.612 / 85.19 / 0.7007 (1255 ms) | 1.615 / 85.19 / 0.7007 (1124 ms) | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.713 / 83.73 / 0.7944 (3018 ms) ok | 1.716 / 83.61 / 0.7924 (3185 ms) | 1.700 / 83.72 / 0.7945 (740 ms) | +0.013 / +0.01 / -0.0001 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 (4596 ms) ok | 0.820 / 89.57 / 0.8736 (1818 ms) | 0.820 / 89.57 / 0.8736 (891 ms) | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9757 (3252 ms) ok | 0.267 / 97.76 / 0.9757 (3276 ms) | 0.267 / 97.75 / 0.9759 (1804 ms) | +0.000 / +0.00 / -0.0002 | yes |
+| boltz2-5caj-atp-affinity | 1.752 / 95.60 / 0.9626; IC50 -0.1421, p 0.3305 ok | 1.749 / 95.62 / 0.9624; -0.1421, 0.3305 | 1.780 / 95.53 / 0.9635; -0.1421, 0.3305 | -0.028 / +0.07 / -0.0009 | yes |
+
+- Folds (openbind0, 3 recycles, 50 steps, one sample, seed 1):
+  - 1208 tokens: two default folds bitwise identical (model.cif); against `--exact` CA RMSD 1.996 A (one sample; earlier
+    rounds measured sample 0 at 1.99 A from `--exact` too), pLDDT 85.01 / 84.53, pTM 0.6285 / 0.5922.
+  - 4967 tokens, three default folds and three `--no-mfma-ln-heads` folds interleaved: each arm's three bitwise
+    identical; default against the switch CA RMSD 0.026 A, pLDDT 78.47 / 78.46, pTM 0.6991 / 0.6989.
+  - Timing from the same folds: trunk 98.49 s against 99.67 s (98.8%), fold 102.15 against 103.30 s (98.9%), 1.15 s
+    a fold. Both arms run `gridInStagedK`; its saving is in the harness numbers above (about 1.8 s a 4967 fold,
+    estimate from the re-profile's call count).
+- af2 gate: not run; cf-af2's code objects are unchanged (below).
+- The af3 gate's `served` arm was tried and stops at fetching AlphaFold 3's weights (`served` folds an af3 case;
+  the fetch is refused without `--accept-model-terms`, nothing was downloaded), so it was not run. `packedHeads` is
+  forgotten at each job's start like `packedWeights`.
+
+### Binaries and the CUDA build (the gfx1151 host, compile only)
+
+- HIP: one clone path, `f95a9cd9` then `5511299b` (the code of `770dd6ab`), each `bash build.sh af2 af3 ef2
+  --archs="gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201"` (TheRock 10.1.0 wheels, private `/tmp`), then
+  `python3 utils/codeobj_diff.py old new`: `verdict=differ`.
+  - cf-af2: identical (72 exports, device ISA). cf-ef2: identical (69 exports, device ISA). So the AF3-only form keeps
+    both binaries' device code as it was, including cf-af2's `gridInK` (taken through its biased path since
+    `f95a9cd9`).
+  - cf-af3: device ISA differs on gfx950 only (per target, every code object of each target compared); gfx942, gfx90a,
+    gfx1151, gfx1100 and gfx1201 identical. In the gfx950 code objects (llvm-objdump, branch targets and PC-relative
+    literals normalized): 742 functions identical; `gridInK<bf16>` and `gridInK<float>` replaced by
+    `gridInStagedK<bf16>` and `<float>`; `mfmat::lnHeadsK` (2) and `packHeadsK` added; nothing else.
+  - Mixed-opcode scan of the new cf-af3's gfx950 code objects: 268 functions with MFMAs, none with more than one
+    opcode, no dependent mixed pairs.
+- CUDA: `nvcc -ptx` (12.8.93) of every af2 / af3 / ef2 unit for sm_80, sm_89, sm_90a and sm_100a at both commits: 24 of
+  24 identical, comment lines excluded. `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"
+  --cuda-home=<toolkit>` at `5511299b`: exit 0, all three binaries built (the build log was not kept: its copy out of
+  the sandbox failed, so no warning count).
+
+### Other targets
+
+- gfx942 / gfx90a: neither kernel is built into their code objects (`LF_MFMAT_BUILT`, `LF_MFMATRI_BUILT`). lnHeadsK
+  with `-DMFMAT_ALL_CDNA` passed 36 of 36 small cases on each in the rocjitsu emulator in the spike (1 to 65537 rows,
+  bf16/f32, wide, constant, no row bias): emulator evidence only. gridInStagedK's 88 KiB LDS does not fit them.
+- Resources on gfx950 (harness builds of the same code), no spills: lnHeadsK 166 VGPRs bf16 / 164 f32, no LDS, 3
+  wavefronts a SIMD; gridInStagedK 218 / 230 VGPRs, 88,064 bytes LDS, 2 wavefronts a SIMD.
+
+### Closing checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` shows only untracked build output.
+- Not run here: served, multi, refusals, the af2 gate (unchanged code objects), cf-ef2's gate (unchanged code objects),
+  a profiled fold.
