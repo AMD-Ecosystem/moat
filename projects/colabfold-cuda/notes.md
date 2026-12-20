@@ -10869,3 +10869,39 @@ Count by severity: 0 High, 0 Medium, 1 Low.
   `jargon.py` clean. Walked all `cuda-to-rocm/references/` files (wavefront, memory/streams, numerics, headers/macros,
   cmake/link, libraries, platform-limits, performance, naming/validation clean; textures/interop, windows, and
   linux-host-setup not applicable to this diff).
+
+## Review 2026-12-20 (Astra, lnHeadsK and staged gridInK)
+
+`moat-port` `f95a9cd9..770dd6ab` adds the gfx950 single-track projection
+and staged grid stores for cf-af3. Verdict: `review-passed`. No blocking
+findings. No GPU runs in this review. `git diff 5511299b 770dd6ab` changes
+only the README.
+
+- Neon 1: confirmed at `af3/src/trimul_mfma.cuh:492`. The two input buffers
+  and eight staging slices total 88,064 B (86 KiB, not 88 KiB). The per-wave
+  size is 2.25 KiB; 2.3 KiB is a rounded figure. This does not change the
+  occupancy or dispatch decision. Leave the pushed commit intact.
+- Cache correction to the porter notes: `packedHeads` persists across
+  resident jobs. `af3/src/af3.cu:245-249,1487-1491` loads one model and
+  unloads each job's input segment. `forgetEntries` does not run the hooks;
+  `forgetDerivedWeights` does (`af3/src/common.cuh:2686-2717`). The served
+  check therefore exercises reuse of the same model's packed weights.
+
+### Validator handoff: resident jobs
+
+Do not add `served` to `--only`: `af3/gate.py:169-185,206-210,292-298`
+omits the model in the seed test and iterates unfiltered cases in the other
+served test. Use the standalone CLI, with an explicit model on the server,
+every client and every cold fold (`cpp/featurise/standalone.cpp:905-910,1022-1035`).
+
+- Mirror `served_seeds` using `./cf-af3 --model=openbind0 --serve="$dir" --steps=25`.
+  Wait for `serving`, then run `./cf-af3 --model=openbind0 --server="$dir" --sequence="$SEQ_6MRR" --seed="$seed" --out="$pdb"`
+  for seeds 1, 2, 1 with separate PDBs and the sequence from `af3/gate.py`.
+  Stop the server. Run seed 1 cold, replacing `--server="$dir"` with
+  `--steps=25`. Require nonempty ATOM records, different records for seeds
+  1 and 2, and identical records for both served seed 1 jobs and the cold one.
+- For case coverage, select only `boltz2,intellifold2,opendde,openbind0`
+  from `cases()` before starting any server. Run each model's cases in gate
+  order and repeat its first on one server per model. Compare to the same
+  cold cases with `served.py:66-73,120-135` (including affinity JSON).
+  Record this as model-filtered coverage, not the full upstream served arm.
