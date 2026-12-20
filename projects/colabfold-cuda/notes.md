@@ -9776,3 +9776,28 @@ holds the bf16-pair scratch (`trunk.zc`, which only `EF2_Z16` allocates).
 - CUDA build at `adb904be`, `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"`: exit 0, 0 error lines,
   485 warning lines (as at `badf23bd`).
 - `python3 utils/jargon.py --port colabfold-cuda`: clean.
+
+### Addendum 2026-12-20: seed study of the 2,278-token short-of-room pTM shift (analysis written before any run)
+
+Question: is the short-of-room path's pTM at 2,278 tokens (+0.046 against the full card, seed 1) a systematic shift,
+or the fold's sensitivity to small numerical changes?
+
+Design: build `6b8f50bd` on a MI355X, `--model=ef2-fast-600m`, the 2,278-token alignment-free job, seeds 2-17 (16
+seeds, none used before). Per seed, three arms run back to back with their order rotated across seeds: full card
+(default), full card `--exact`, and short of room (another process holds all but 32 GiB of the card; `--mem` must
+show `room ftri.a ... no`, otherwise the seed is reported and excluded). A seed whose run fails is reported and
+excluded for all arms.
+
+Analysis, per seed:
+1. d = pTM(short) - pTM(full); the same for pLDDT. Report each, and the mean, median and standard error.
+2. Complex CA RMSD (all eight chains, one superposition, `af3/score.py`) of the short fold to the same seed's
+   full fold, and of the full fold to the same seed's `--exact` fold.
+3. Chain placement flip: an arm's complex CA RMSD to the same seed's `--exact` fold over 5 A. Report the fraction of
+   seeds where the full arm flips, where the short arm flips, and where either does.
+4. Paired two-sided Wilcoxon signed-rank test (exact) on pTM short vs full; the same for full vs `--exact` as the
+   reference for what numerics alone do.
+
+Decision: if the Wilcoxon p is 0.05 or more, and the short arm's flip fraction and its spread of d are comparable
+to the full arm's against `--exact`, record this as the fold's sensitivity, with the short path's trunk slowdown as
+a known limit. If p < 0.05, or the short arm flips markedly more often, record it as a systematic shift and try to
+isolate the short path's component (pair storage, blocked triangle, transition) if the code has switches for them.
