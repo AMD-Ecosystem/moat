@@ -64,3 +64,76 @@ Linux, ROCm torch already installed (TheRock wheels), from the upstream source (
     pip install --no-build-isolation https://github.com/NVlabs/earth2grid/archive/main.tar.gz
 
 `--no-build-isolation` is required so the extension builds against the installed ROCm torch; `PYTORCH_ROCM_ARCH` selects the gfx targets. The wheel is torch-minor specific (`setup.py` pins `torch>=X.Y,<X.(Y+1)`). Windows: not yet checked.
+
+## GPU check of unmodified upstream on linux-gfx942 (2026-12-21)
+
+Requested by jeff: does unmodified upstream already work on ROCm Linux, before a fork decision. Fleet job on an MI300X (gfx942, one pinned GPU). No lock taken, no state changed, no fork; only this section written.
+
+**Verdict for gfx942: works unchanged for everything upstream tests and everything physicsnemo uses (full suite green, forward padding bit-exact in every dtype and layout), with one real defect in shared code: the padding kernel's backward is wrong and nondeterministic when `padding > nside/2`.** The defect is in the vendor-neutral algorithm (a non-atomic `+=` race inside one launch), not in anything the HIP port touches, so it is not a ROCm port item; whether CUDA shows it too is **not yet run on NVIDIA**. For physicsnemo's purposes earth2grid can be used as upstream ships it on Linux gfx942 (its padding is `((k-1)//2)*dilation`, and every physicsnemo test passes), subject to the large-pad caveat below and to the other architecture's check.
+
+### Environment
+
+- Job venv (`$FLEET_VENV`, Python 3.11.17) with TheRock wheels: `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`; `torch==2.15.0+rocm10.2.0` plus its split kernel package `amd-torch-device-gfx942==2.15.0+rocm10.2.0` from `https://stable.repo.amd.com/rocm/pytorch/whl-next/` (without the device package every GPU op fails with `hipErrorInvalidKernelFile`). `torch.version.hip` 7.17.26434, triton 3.9.0+git0a6e13e6.rocm10.2.0. A `.pth` puts the SDK's `share/amd_smi` first (the base-env amdsmi is 10.1).
+- Build deps: einops 0.8.2, scipy, numpy 1.26.4, setuptools, wheel, packaging, ninja; tests: pytest, pytest-regtest 1.5.1, pytest-timeout, matplotlib.
+
+### 1. Build (documented command, unmodified 8fdff5a)
+
+Upstream `main` is still `8fdff5a78d324f8d25afe224915301b3169bffe2` (`git ls-remote`), so the README command builds exactly the intake commit; it was run against the pinned archive:
+
+    PATH=$FLEET_VENV/bin:$(rocm-sdk path --root)/bin:$PATH PYTORCH_ROCM_ARCH=gfx942 MAX_JOBS=27 \
+      $FLEET_VENV/bin/python -m pip install -v --no-build-isolation \
+      https://github.com/NVlabs/earth2grid/archive/8fdff5a78d324f8d25afe224915301b3169bffe2.tar.gz
+
+rc=0 in 1m42s, `earth2grid-2025.11.1+torch215`. hipify converted `healpixpad_cuda_fwd.cu`, `healpixpad_cuda_bwd.cu` and `cudamacro.h`; the SDK `hipcc` compiled both kernels with `--offload-arch=gfx942`. Warnings: only the known host-side `-Wnarrowing` in `healpix_bare.c` and `healpix_bare_wrapper.cpp`. Extension check (from a neutral directory, `python -I`):
+
+    healpixpad_cuda  .../venv/lib/python3.11/site-packages/healpixpad_cuda.cpython-311-x86_64-linux-gnu.so  (forward, backward)
+    _healpix_bare    .../venv/lib/python3.11/site-packages/earth2grid/_healpix_bare.cpython-311-x86_64-linux-gnu.so
+
+The `.so` needs `libamdhip64.so.7` and `libc10_hip.so` and embeds an `amdgcn-amd-amdhsa--gfx942` code object: the HIP build. `cuhpx` is not installed, so reordering used earth2grid's pure-torch fallback. Note `setup.py` swallows an `OSError` from `CUDAExtension` with only a warning, and `_padding/cuda.py` sets `healpixpad_cuda = None` on import failure, so a build that silently lacks the kernel is possible on other hosts; check the import as above.
+
+### 2. earth2grid test suite on the GPU
+
+Run from a copy of `tests/` outside the source tree (`tests/__init__.py` would otherwise put the checkout's `earth2grid/` ahead of the installed one):
+
+    cd <job>/e2g-tests && PATH=$FLEET_VENV/bin:$PATH timeout 3000 python -m pytest tests -rA -p no:cacheprovider --timeout 600 -q
+
+**531 passed, 2 skipped, 1 xfailed, 0 failed** in 88 s. Classification:
+
+- 2 skipped, by design (not port, not environment): `test_healpix_pad[cpu-PaddingBackends.cuda]` and `test_healpix_pad_torch_compile[cpu-PaddingBackends.cuda]`, "CUDA padding backend not supported on CPU"; their `cuda` variants ran.
+- 1 xfailed, upstream: `test_grid_visualize` is marked `@pytest.mark.xfail` unconditionally (CPU plotting).
+- No GPU test skipped. GPU tests that ran on the GPU and passed: `test_healpix_pad_cuda_channels_last` (all 336, the HIP kernel against the pure-torch `indexing` backend, forward and backward, f64/f32/bf16/f16, both layouts), `test_healpix_pad[cuda-*]` (3, including the HIP backend), `test_healpix_pad_torch_compile[cuda-*]` (3, inductor on ROCm), `test_reorder[*-cuda-16]` (9), `test_zonal_average[cuda-True]`, `test_to_double_pixelization_cuda`, `test_latlon_cuda_set_device_regression`, `test_cubedsphere_pad[cuda]`, `test_cubedsphere_reorder[cuda]`, plus `test_regrid.py`'s bilinear test, which also runs its interpolator on `cuda` when one is present. Warnings: Triton FP-fusion default notice and a Dynamo notice about tracing a pybind builtin; neither affects results.
+- Upstream's GPU padding test only uses `padding` 1 and 2 with `nside` 4 to 16, so it never reaches the defect below.
+
+### 2b. Padding against earth2grid's own pure-PyTorch path
+
+Script `padcmp.py` (job `scripts/`): random inputs, reference = `PaddingBackends.indexing` on CPU in float64 from the same rounded inputs; 14 shapes from (B=1, C=1, nside=1, pad=1) to (B=1, C=64, nside=128, pad=8) and (B=1, C=4, nside=256, pad=1), with flat offsets 0 to 3 to break vector alignment; float32, float64, float16, bfloat16; standard (B,F,C,H,W), channels-last (`stride(2)==1`) and 4-D input; forward and backward, backward repeated 5 times. 112 cases.
+
+- **Forward: largest difference 0 in every dtype and layout** (bit-exact against the float64 reference rounded to the dtype, and against the same-dtype CPU path), including pad == nside and unaligned inputs.
+- **Backward for pad <= nside/2: correct.** Largest |GPU - reference| (float64-sum rounded to dtype): float64 1.78e-15, float32 2.4e-7, float16 2.4e-3, bfloat16 3.1e-2 at gradient magnitudes 3 to 13 (one rounding); zero run-to-run spread.
+- **Backward for pad > nside/2: wrong and nondeterministic, all dtypes and layouts.** All 24 failing cases had pad == nside. Sweep `padsweep.py` (float64, 10 repeats, nside 2 to 32) and `padthresh.py` pin the boundary exactly: nside=8 pad=4 err 8.9e-16, pad=5 err 4.99; nside=16 pad=8 1.8e-15, pad=9 5.84; nside=32 pad=16 1.8e-15, pad=17 6.01. At nside=32 pad=31, 72188 of 73728 gradient elements are wrong (max error 8.7 at gradient scale about 13) and repeated runs differ by up to 11.9. Some pad == nside runs happened to come out right for one layout (nside 4 and 8 standard), which is what a race looks like. The error is unchanged with `AMD_SERIALIZE_KERNEL=3`, so it is inside one kernel launch, not between launches.
+- Mechanism (source read, consistent with the threshold): `HEALPixPadBck_haloTB_k` (`healpixpad_cuda_bwd.cu:268-272`) has each thread `p` do a non-atomic `+=` into row `padSize-1-p` and row `dimL-padSize+p` of the same face; when `2*padSize > dimL` those row sets overlap between different threads of the same launch, so read-modify-write updates are lost. `haloLR_k` has the same shape (lines 312-316). The forward path accepts any `pad <= nside` (it `exit(1)`s the process above that, `healpixpad_cuda_fwd.cu:510-513`, on CUDA too).
+- Classification: **upstream** (shared, vendor-neutral algorithm); not a port item. Whether NVIDIA hardware reproduces it is not verified here; an NVIDIA run of `padthresh.py` would settle that before anything is said upstream. Relevance to physicsnemo: its HEALPix conv pads `((kernel_size-1)//2)*dilation`, so the defect needs a coarse level with nside < 2*pad (for example nside 8 with kernel 3 and dilation 5); no physicsnemo test does that.
+
+### 3. physicsnemo's earth2grid-marked tests
+
+physicsnemo at the planner's commit `07b1e7e065d82f5705427ffadcd8fa473b6e2ceb` (`port/physicsnemo` plan.md), version `2.4.0a0`, installed from that checkout with pip (the README's basic install, from source) into a second venv `<job>/venv-pnemo` layered over the job venv by a `site.addsitedir` `.pth`, so it uses the same torch, ROCm SDK and earth2grid binaries:
+
+    venv-pnemo/bin/python -m pip install <job>/dl/warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl   # AMD-Ecosystem/warp v1.17.0-amd0
+    venv-pnemo/bin/python -m pip install <job>/pnemo pytest pytest-timeout
+    venv-pnemo/bin/python -m pip install "scipy>=1.15"   # physicsnemo needs numpy>=2.2.6 (got 2.4.6); the job venv's scipy is built for numpy 1.x
+    venv-pnemo/bin/python -m pip install --no-deps --index-url https://stable.repo.amd.com/rocm/pytorch/whl-next/ \
+      "torchvision==0.29.0+rocm10.2.0" "amd-torchvision-device-gfx942==0.29.0+rocm10.2.0"
+
+Two environment fixes were needed, neither a port issue: the scipy rebuild above (`numpy.dtype size changed` otherwise) and TheRock's torchvision, because `timm` pulled PyPI `torchvision 0.29.2` (CUDA build), which fails collection with `RuntimeError: operator torchvision::nms does not exist`. The physicsnemo planner's install recipe should name the ROCm torchvision explicitly. `warp.get_cuda_devices()` reports `['cuda:0']`.
+
+Markers: `@requires_module("earth2grid")` on 30 functions in `test/nn/module/test_healpix.py` and 3 in `test/models/healda/test_healda.py` (the planner's 33), plus a module-level `pytest.importorskip("earth2grid")` in `test/experimental/models/healda/test_video_healda.py`. (`test/core/test_registry.py` only lists earth2grid models as skipped when it is absent.) The `device` fixture is `["cpu", "cuda:0"]`.
+
+    cd <job>/pnemo && PATH=venv-pnemo/bin:$FLEET_VENV/bin:$PATH timeout 3000 venv-pnemo/bin/python -m pytest \
+      test/nn/module/test_healpix.py test/models/healda/test_healda.py \
+      test/experimental/models/healda/test_video_healda.py -rA -p no:cacheprovider --timeout 900
+
+**89 passed, 3 skipped, 0 failed** in 153 s. 45 of the passes ran on the GPU: `test_healpix.py` 76 passed (39 on `cuda:0`, including `test_HEALPixPaddingv2_forward[cuda:0]` and the two other `HEALPixPaddingv2` `cuda:0` cases, which go through the HIP kernel), `test_healda.py` 10 (5 on `cuda:0`, including `test_healda_forward_accuracy` against the repository's reference `.pth` outputs), `test_video_healda.py` 3 (`test_video_healda_cuda_full` on the GPU). The 3 skips are by design: the `cpu` parametrizations of `HEALPixPaddingv2` tests ("HEALPixPaddingv2 requires a CUDA device"). No pretrained weights or external data used. Warnings: OpenBLAS OpenMP-loop notices (240, environment), Triton FP-fusion notice, HealDA v1 deprecation.
+
+### What a port would need (gfx942)
+
+Nothing to build or run on Linux gfx942: unmodified upstream works for every tested path. The only defect found is the large-pad backward race, which is upstream's to fix (an atomic add or a launch split for the overlapping halo rows, or a check that rejects `2*pad > nside`). If jeff wants it reported, the next step is an NVIDIA run of `padthresh.py` and then a drafted upstream issue for his approval; neither was done here (headless job, no GitHub writes).
