@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "hip-stream-destroy-blocks-on-pending-work",
+      "kind": "rocm-bug-report",
+      "component": "clr",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17, gfx942): hipStreamDestroy blocks the host until the stream's pending work completes, even when that work is only a hipStreamWaitEvent on another stream's event (0.38 s behind a 380 ms kernel); cudaStreamDestroy returns at once and releases the stream when its work is done. physicsnemo's warp_stream_scope created and destroyed a guard stream per scope, which made every Warp scope exit a host sync on ROCm; worked around on the fork by reusing one guard stream per device (10e89dca). Reproducer: ctypes script in physicsnemo notes (2026-12-21 porter round). Not yet rerun on ROCm 10.3 nightly; that is required before drafting a report.",
+      "refs": [
+        "projects/physicsnemo/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-21T21:12:31Z",
+      "decided": null
+    },
+    {
+      "id": "therock-torch-213-openblas-cpu-defects",
+      "kind": "other",
+      "component": null,
+      "summary": "torch 2.13.0+rocm10.2.0 (TheRock wheel, BLAS_INFO=open, LAPACK_INFO=open) on a 384-CPU host: batched float64 torch.linalg.solve_ex on CPU segfaults or reports 'BLAS : Bad memory unallocation' / 'corrupted size vs. prev_size' with OPENBLAS_NUM_THREADS unset, 32 or 48 (stable at 1 and 8); OpenBLAS warns its compiled NUM_THREADS is exceeded. Separately, at any thread count, CPU float64 results differ from the PyPI torch 2.13.0+cpu (MKL) build enough to fail 26 physicsnemo tests (Wigner D orthogonality ~3e-6 in float64, ISLA CPU goldens including inputs built from correctly rounded ops); all 136 affected CPU tests pass on the PyPI CPU build. Elementwise CPU float64 math is sub-ulp, so the cause is not narrowed (LAPACK/BLAS suspected). Check the torch 2.15 TheRock wheel and narrow the op before any report.",
+      "refs": [
+        "projects/physicsnemo/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-21T21:12:31Z",
+      "decided": null
+    }
+  ]
+}
