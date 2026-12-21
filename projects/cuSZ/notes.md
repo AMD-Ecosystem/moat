@@ -2643,3 +2643,27 @@ Checks run (ROCm 10.2.0 pip SDK `agent_space/cumm_venv`, CMake 3.31.0, Ninja; co
 - README "the Visual Studio generators cannot build HIP": checked, `-G "Visual Studio 17 2022" -DPSZ_BACKEND=HIP` fails in CMakeDetermineHIPCompiler.cmake:10 with `HIP language not currently supported by "Visual Studio 17 2022" generator`.
 
 Not findings: e5f010df touches only the WIN32 block and one README sentence, so the 0bf9e89a nvcc 12.8 CUDA check (configure, compile commands, install identical to 6022782c) still covers the CUDA path; Linux is unaffected (WIN32 guard, HIP-branch include only). The delta is CMake and README only, so the kernel fault classes (warpSize, texture handles, OOB reads, pitch) do not apply; no library swap. Both titles carry `[ROCm]` correctly (ROCm-only build logic), 59 and 64 characters, "Authored with Claude.", fenced Test Plans, no Co-Authored-By/noreply, no AMD-internal references, all ASCII; `python utils/jargon.py --port cuSZ`: clean. The 0bf9e89a message's HIPARCHS mention stays on the porter's squash list (squash-only, not blocking). The release line's a322d5d2 dead `ENV{HIPARCHS}` guard remains a follow-up for that line, outside this round.
+
+## CUDA compile check 2026-12-21 (nvcc 12.8): cuSZ moat-fix-91 e5f010df
+
+Compile, link and install only; no NVIDIA GPU on this host, nothing run. Toolkit: nvcc 12.8.93 (/usr/local/cuda-12.8), gcc 13.3.0, CMake 3.31.6, Ninja. Trees: a fresh fork clone under the job directory, detached worktrees `a` = 6022782c (baseline, passed the 2026-12-17 check) and `b` = origin/moat-fix-91 = e5f010df (0bf9e89a + e5f010df on 6022782c), third_party/lc at 1cac09c9 in both, `git status --porcelain` empty. LC on (default). Delta 6022782c..e5f010df: cmake/hip-targets.cmake (new, 28 lines, body under `if(WIN32 AND NOT DEFINED CMAKE_HIP_ARCHITECTURES)`), one `include(cmake/hip-targets.cmake)` line in the top CMakeLists.txt's `elseif(PSZ_BACKEND STREQUAL "HIP" ...)` branch, two README lines. The CUDA branch never reaches the include.
+
+```bash
+for t in a b; do
+  cmake -S $t -B build-$t -G Ninja -DPSZ_BACKEND=cuda -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+    -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES="80;90" \
+    -DCMAKE_INSTALL_PREFIX=$PWD/inst-$t -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+  utils/timeit.sh cuSZ compile -- cmake --build build-$t -j32 -- -k 0
+  cmake --install build-$t
+done
+```
+
+Result (tree paths normalized before every diff):
+- Configure rc=0 in both; configure logs identical. No "GPU targets of this machine" line. CMakeCache.txt identical, no CMAKE_HIP_ARCHITECTURES entry in either.
+- Build rc=0 in both, 163/163 steps, 0 errors. compile_commands.json: 121 entries in both, byte-identical; 71 nvcc commands, each with `arch=compute_80,code=[compute_80,sm_80]` and `arch=compute_90,code=[compute_90,sm_90]`. `ninja -t commands all` and `ninja -t targets all` identical.
+- Warnings: the same 8 lines in both (3x deprecated clear_buffer() hf_buf.cc:539, 1x fzg_buf.cc:176, 2x nvcc #177-D unused DenseShift hfr_concat.cuh:52, 2 nvcc "Remark" lines). Nothing new.
+- `ctest -N`: 92 tests in both, same names, same order; `ctest -N -V` "Test command" lines identical.
+- Install rc=0 in both; install logs and installed file lists (90 files) identical. All 19 files under lib/cmake, including CUSZ/CUSZConfig.cmake and CUSZConfigVersion.cmake, byte-identical (`cmp`), as are all installed headers. hip-targets.cmake is not installed and not referenced anywhere in the build or install tree.
+- Installed binaries: 80/90 byte-identical; the 10 that differ (bin/cusz and 9 lib*.so) have identical sizes. Their printable strings are identical after normalizing nvcc's per-build names (`_GLOBAL__N__<hex>_`, `_INTERNAL_<hex>_`, `tmpxft_*`), apart from bin/cusz's embedded source path (`.../a/` vs `.../b/`) and short noise runs inside libphf_cu.so's fatbin; compile commands are identical, so this is build nondeterminism across two trees, not the delta (as in the 0bf9e89a and 2026-12-17 checks).
+
+Verdict: e5f010df does not affect the CUDA backend; configure, compile commands, warnings, test registration and the installed CUSZConfig.cmake are identical to 6022782c. Nothing broke; nothing pushed to the fork.
