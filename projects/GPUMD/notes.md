@@ -2763,3 +2763,31 @@ Failure classes, none new to the port:
 - Reviewer (`delta-ported`): the merge 0ba83b26 (clean, tree = upstream) and 02670c01; the audit above.
 - Validators at 02670c01: linux-gfx942, linux-gfx90a, linux-gfx1201 (wave32), windows-gfx1151 last. They should use the new paths (`tests/pytest`, `tests/regression`), the spin `-k` subset above in place of `test_spin_*.py`, and 166 cases in the full regression suite. On Windows, check that upstream's `makefile` changes did not reach `makefile.hip` (they did not at ff9d191e).
 - mi355 nvcc compile at 02670c01.
+
+## CUDA compile check 2026-12-21 (nvcc 12.8): GPUMD moat-sync-ff9d191 02670c01
+
+Helper on the mi355 fleet host (CUDA 12.8 toolkit, nvcc V12.8.93, gcc 13.3; no NVIDIA GPU, compile and link only; nothing run on any GPU), requested by jeff. Fresh clone of AMD-Ecosystem/GPUMD, `moat-sync-ff9d191` at **02670c01eec16c88564df8f2d96a9077d1ee09f9**, and `git worktree add ../gpumd-up ff9d191e` (upstream master **ff9d191e7c605241395726e327f5cee91abc0461**, the commit the round merged), both under the job directory.
+
+Delta confirmed before building: merge 0ba83b26 (parents bd6ca061, ff9d191e) has tree 3ea079e8 = `ff9d191e^{tree}`; bd6ca061's tree 6329d173 = upstream 59c620a8's, so the port carried no CUDA-path difference at bd6ca061; `git diff ff9d191e 02670c01` is only `+#include "utilities/gpu_macro.cuh"` after `#include "model/box.cuh"` in `src/force/ilp/ilp_force_reduction.cuh` (included by `ilp_nep.cu`, `ilp_tersoff.cu`, `ilp_tmd_sw.cu`, per the `.d` files; not in `main_nep/common/nep_jit_sources.txt`).
+
+Recipe: upstream's unmodified `src/makefile`, default `all` = `gpumd nep nesk`, `nvcc -std=c++14 -O3 -arch=sm_60 -Xcompiler="-Wall -Wextra" -I./`. New since bd6ca061: with nvcc >= 11.5 the makefile detects `NEP_NVRTC_SUPPORTED=yes`, builds `nep_jit_embed` with g++, generates `nep_jit_sources_generated.cuh` and links `nep` against static NVRTC (`-lnvrtc_static -lnvrtc-builtins_static -lnvptxcompiler_static -lcuda`), so this is the first nvcc check that covers that path. One tree after the other, job count 32:
+
+    export PATH=/usr/local/cuda-12.8/bin:$PATH
+    utils/timeit.sh GPUMD compile -- make -C <clone>/src -j32 -O      # 02670c01, 46 s
+    make -C <clone-up>/src -j32 -O                                     # ff9d191e, 45 s
+
+| | 02670c01 | ff9d191e |
+|---|---|---|
+| make rc | 0 | 0 |
+| nvcc invocations (compile / link) | 251 / 3 (bd6ca061: 236 / 3) | 251 / 3 |
+| other steps | `g++ -std=c++14 -O2 main_nep/common/embed_nep_jit.cpp -o nep_jit_embed`, `./nep_jit_embed ...` | same |
+| executables | `gpumd` 34556848 B, `nep` 126581184 B (static NVRTC), `nesk` 1551720 B | same sizes |
+| nvcc errors | 0 | 0 |
+| nvcc warnings | 254, all `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` (one per invocation, `-arch=sm_60`) | identical 254 |
+| host compiler warnings (-Wall -Wextra) | none | none |
+
+Whole build logs, path-normalized and sorted: identical (md5 equal). `nep_jit_sources_generated.cuh`: byte-identical.
+
+Device and host code, all 251 objects of each tree: `cuobjdump -xelf all` then SHA-1 of every `.text.*`, `.nv.constant*`, `.nv.shared*`, `.nv.global*`, `.nv.info*` cubin section (pyelftools 0.33 in the job venv), `cuobjdump -ptx`, and `objdump -dr --no-show-raw-insn` with addresses stripped. nvcc's per-compile tokens normalized: `_GLOBAL__N__<8hex>_`, `_INTERNAL_<8hex>_`, and `_cu_<8hex>_<7 digits>` (the 7-digit number after the file hash also changes per compile; without normalizing it the 4 ReaxFF TUs and `gpu_scan.cu`, which include nothing changed, showed spurious PTX/cubin differences). Result: **251/251 objects identical** in cubin sections, PTX and host disassembly; 4392 section records, 978 kernel `.text` sections (10299648 B), 251 cubins (`nvdisasm` is not in this toolkit, so no SASS text listing; the `.text` hashes cover the machine code). The three ILP objects are identical too: for nvcc the change only moves `gpu_macro.cuh` earlier, since each includer already included it later. `nvcc -E -Xcompiler -P` of the three ILP TUs: `ilp_tersoff.cu` and `ilp_tmd_sw.cu` identical; `ilp_nep.cu` 47672 lines in both, 64 changed lines that are one 32-line block placed earlier (sorted line multisets equal).
+
+`git -C <clone> status --porcelain --untracked-files=no`: empty. Not covered (as before): the `nep_compile` runtime-specialized kernels, which NVRTC compiles at run time on a GPU; their embedded sources are byte-identical between the trees. PASS: at 02670c01 the CUDA path builds and links with nvcc 12.8 exactly as upstream ff9d191e does, with identical diagnostics, device code, PTX and host code; the port's CUDA-path difference is the one include, as at bd6ca061 it was none. No platform states changed; nothing pushed to the fork. This closes "mi355 nvcc compile at 02670c01" in Sync round 4's owed list.
