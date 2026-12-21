@@ -2912,3 +2912,40 @@ Not-slow skips, identical to the porter's breakdown: 143 no `USE_NETCDF`, 54 no 
 - Integrity: `git status --porcelain --untracked-files=no` empty in the clone and in `agent_space/dbg`, both at 02670c01. Nothing pushed to the fork; no gh writes.
 
 Result: **completed** at 02670c01 on linux-gfx942 (ROCm 10.2.0).
+## Validation 2026-12-21 (linux-gfx90a) -- sync round 4 at 02670c01, PASS
+
+jeff's dispatch (fleet job, validator only). Host: AMD Instinct MI250X/MI250 (gfx90a, CDNA2, wave64), `HIP_VISIBLE_DEVICES=1` (dispatcher-pinned; `amd-smi process -g 1` idle at the start and at the end), every GPU run under `ulimit -c 0`, one GPU process at a time. Toolchain: **TheRock ROCm 10.2.0 pip packages** (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx90a==10.2.0` from `stable.repo.amd.com/rocm/whl-next/`, installed into the job venv over its 10.1 base), hipcc HIP 7.17.26434, AMD clang 24.0.0git bdc35841; `ldd gpumd` resolves libamdhip64/hipblas to the 10.2 SDK. Earlier gfx90a records used HIP 7.16.26385, so this is also the first GPUMD run on 10.2. `moatlib.py show GPUMD`: head_sha = reviewed_sha = 02670c01, stage review-passed; orient (in the `moatlib.py worktree GPUMD` worktree on `port/GPUMD`) named validator, `revalidate`. Fresh clone of AMD-Ecosystem/GPUMD at `projects/GPUMD/src`, detached at **02670c01eec16c88564df8f2d96a9077d1ee09f9** (= `origin/moat-sync-ff9d191`; `origin/moat-port` = bd6ca061, not used), upstream remote (`upstream/master` = ff9d191e; `git diff --stat ff9d191e 02670c01` = `src/force/ilp/ilp_force_reduction.cuh | 1 +`), `protect-fork` installed; detached worktree `agent_space/dbg` at the same commit for the DEBUG build. No fork edit, no push. Job venv: Python 3.11.17, ase 3.29.0, calorine from a source clone of gitlab materials-modeling/calorine at **1c94125** (reports 4.1), pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4. Full run (upstream merge; no carry-forward).
+
+### Builds (gfx90a, from the MOAT root, PATH = job venv bin then `rocm-sdk path --root`/bin)
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx90a -j42
+    utils/timeit.sh GPUMD compile -- make -C agent_space/dbg/src -f makefile.hip HIP_ARCH=gfx90a -j42 gpumd nep CFLAGS="-O3 -std=c++17 --offload-arch=gfx90a -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"
+
+Both rc 0, 0 errors. Release: 251 hipcc compiles (= the 251 tracked `.cu` outside `main_gnep/`), 132 warning lines (66 nodiscard `-Wunused-value`, 66 backend `loop not unrolled`; same classes and counts as the porter's gfx942 build), no `-ffp-contract`. Release gpumd 20430624 B, nep 4138456 B, nesk 324904 B; DEBUG gpumd 20430432 B, nep 4138376 B.
+
+### Tests (real gfx90a, release build unless noted), each once from `agent_space/run_tests.sh` (setsid), each wrapped `utils/timeit.sh GPUMD test -- bash -c "cd <clone> && ..."`
+| command (clone root; `$D` = DEBUG worktree) | gfx90a 02670c01 (ROCm 10.2) | gfx942 02670c01 (porter) | gfx90a bd6ca061 |
+|---|---|---|---|
+| `python3 -m pytest tests/pytest/test_replica.py -v` | **20/20 passed** (61.5 s), incl. `test_batched_matches_per_slot_prd`/`_remd` | 20/20 | 20/20 (old path) |
+| same, `-k 'batched_matches_per_slot or qnep_large_box_concurrent_resume'`, 3 runs | **3/3 each run** (20.6/20.7/20.7 s) | 3/3 x3 | 3/3 x3 |
+| spin subset: `python3 -m pytest -v tests/pytest/test_potential_reference.py tests/pytest/test_nep_model_consistency.py tests/pytest/test_ensembles.py tests/pytest/test_io_dump_commands.py tests/pytest/test_io_basic_setup.py -k 'spin or tspin or sib or glsd or corrector_preserves_force_modifiers or lattice_fire'` | **28 passed, 312 deselected** (29.3 s) | 28/312 | 181/1 (old `test_spin_*.py`, not comparable) |
+| `python3 -m pytest tests/pytest -m 'not slow' --require-executables -rs -q` | **663 passed, 0 failed, 214 skipped, 53 deselected** (700 s) | 663/0/214/53 | 989/1/639/53 (old suite) |
+| `python3 -m pytest tests/pytest/test_nep_seed.py::test_same_seed_gives_the_same_model`, 10 runs | **10/10 passed** | 10/10 | 10/10 |
+| `python3 tests/regression/nesk/run_regression.py --old src/nesk --new src/nesk` | **36/36 passed** | 36/36 | 36/36 |
+| `python3 tests/regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` (DEBUG, self-comparison, 548 s) | **158/166 passed, 8 failed** | 158/8 | 249/258 (old suite) |
+| the 8 failures, once under `LD_PRELOAD` of a `void srand(unsigned){}` shim (same command, `--case` x8; classification, not a retry) | **8/8 passed** | 8/8 | 8/9 |
+
+Skips in not-slow, identical to gfx942: 143 no `USE_NETCDF`, 54 no PLUMED executable, 5 optional `gnep` target, 4+4 no qnep_mode1/2 model for `bulk_C`, 4 "NVRTC runtime specialization unsupported in this build" (upstream's own skip for the HIP build; deferral `gpumd-hip-nep-runtime-specialization`).
+
+Every failure classified, none new and none attributable to the port:
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer; TheRock#9865): `replicate_velocity_unseeded` (final.xyz, restart.xyz, thermo.out), `graphene_hac` (hac.out), `graphene_nemd_shc` (compute.out, shc.out), `graphene_hnemd_shc` (kappa.out, shc.out), `silicon_liquid_transport` (adf.out, msd.out, neighbor.out, rdf.out), `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper` (compute.out, state.xyz, thermo.out). The same 8 names as gfx942 at 02670c01 and every platform at bd6ca061; all 8 fail plain and pass under the srand shim. ROCm 10.2 does not change this: `nm -D --undefined-only` on the 10.2 SDK's `libamd_comgr.so.3.5.0` and `lib/llvm/lib/libLLVM.so.24.0git` shows `rand srand` and no `arc4random`, as in 7.16.
+- Against plain upstream: upstream ff9d191e does not link `gpumd` under HIP (the `ilp_force_reduction.cuh` blockIdx error the porter recorded), so there is no plain-upstream HIP binary to run; the fork's whole delta is that one include, which no failing case reaches (none of the 8 manifest entries or their staged fixtures in `tests/regression/gpumd/manifest.json` names an ILP potential), and every failure is upstream code paths and the runtime's rand() reseed.
+
+No wave32 float-noise case applies on this wave64 host. `qnep_pppm_future_bec` passed.
+
+### Gates
+- CUDA compile: already recorded at 02670c01 (mi355 nvcc 12.8 entry above, PASS); not repeated.
+- `python3 utils/jargon.py --port GPUMD` (local `master` = upstream ff9d191e, local `moat-sync-ff9d191` = origin's 02670c01): **clean**.
+- Documentation: `doc/installation.rst` AMD section is upstream's and unchanged in this round; nothing to add.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and `agent_space/dbg`, both at 02670c01.
+
+Result: **completed** at 02670c01 on linux-gfx90a.
