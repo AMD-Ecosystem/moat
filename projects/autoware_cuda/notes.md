@@ -2279,3 +2279,7 @@ Keep 1.2e-2 in the reply. Rerun now at 18726d6 with fresh caches and MLIR off, t
 ### For Jeff
 
 M1 and M2 are both in 139e197's message. That commit is pushed, and the branch is never amended, so the round needs your ruling on how to resolve them. Recommendation: accept the message as pushed and record that here. Upstream squash-merges, so it appears only in PR #14's commit list. The reply, which is what the maintainer reads, is accurate. The overstatement came from our own review's wording. A message-only follow-up commit would cost a full revalidation round on three architectures for no code change. The alternative is to have the next commit on `moat-fix-14`, if any, carry a one-line correction.
+
+## Ruling 2026-12-21 (jeffdaily): accept 139e197's commit message as pushed
+
+On "Review 2026-12-21 (fix round 8)" (the round 8 review's question 1): M1 (the unverified "TensorRT does not do" clause) and M2 (the encoder's 2.1e-3 without "with MLIR off") are accepted in the pushed message of 139e197. No message-only commit. Upstream squash-merges, and the reply, which the maintainers read, is accurate. With no other finding, the round is review-passed at 139e197; validation follows.
