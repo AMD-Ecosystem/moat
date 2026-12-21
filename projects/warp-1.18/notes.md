@@ -2468,3 +2468,68 @@ Against session 6 (gfx1100, `5daf7903`, installed wheel): its one-GPU full suite
 
 ### What this leaves
 The wave32 even-pass control is done; with gfx942 it shows `67342f9f` changes nothing on the arches whose 32-bit sorts end in the primary half. `feature:segment-offset-validation` still owes the nvcc check of `sort.cu` and the V100 run (surface records unchanged; they are the porter's). The endbit probe's odd-selector rows are wave32 evidence for the copy kernel itself, which Warp's own calls never reach on gfx1100.
+
+## Forced p2p check (gfx950), 67342f9f
+
+2026-12-21, requested by jeff Daily: "Phase 3 check (linux-gfx950), 5daf7903" left the two-GPU run with the `check_p2p()` override owed. Not a porter round: orient run only to sync, no lock taken, no stage or platform change, fork not edited and nothing pushed (clone push URL `DISABLED`). mi355 fleet host, two AMD Instinct MI355X, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; `amd-smi process -g 0 1` empty and both GPUs at 0 % GFX activity before the runs. Every GPU run under `ulimit -c 0`, `timeout -k 30 1800` and a fresh `WARP_CACHE_PATH`, cwd `agent_space/`, the source tree first on `PYTHONPATH` (`agent_space/run.sh <label> <seconds> <python args>`, below), under `utils/timeit.sh warp-1.18 test`.
+
+**Verdict: the forced set passes on gfx950, identical to porting session 6's forced run on gfx1100: Ran 6510, OK (skipped=2810), 15 error lines (14 x 906, 1 x 900).** Of the 13 cases that skip with "Peer-to-Peer transfers not supported", 5 run and pass and 8 skip on the recorded HIP capability gates, the same split as warp-1.17's gfx1100 validation. No failure, so there was nothing to check against warp-1.14 to 1.17's defect records. warp-1.17's gfx950 check (`4c51188a`) had one GPU only, so this is the first forced p2p run on gfx950 in any line.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17): `python -m pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx950]==10.2.0"`, then `usd-core==26.11 nlopt==2.11.0`, then `numpy==1.26.4`; `python -m rocm_sdk version` 10.2.0.
+- Fresh clone `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, detached at `67342f9f0173b0b19c797c33ee9ddfc4485e5088` (= the branch tip), `git lfs pull`, LFS `pre-push` moved to `pre-push.lfs-original`.
+- Build (`utils/timeit.sh warp-1.18 compile -- agent_space/build.sh`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 32 --no-rocm-rpath` -> "Warp build succeeded", 40 `warning:` lines (the known `hipError_t` `nodiscard` set). Banner `Warp 1.18.0+rocm10.2.amd0`, ROCm 10.2, HIP runtime 7.17, both `"AMD Instinct MI355X" (288 GiB, gfx950:sramecc+:xnack-, mempool enabled)`, `CUDA peer access: Supported fully (all-directional)`; `wp.is_peer_access_supported` and `wp.is_mempool_access_supported("cuda:0", "cuda:1")` both True.
+- Why the override: `/sys/class/iommu` has `ivhd0..3` and `/sys/kernel/iommu_groups` 190 entries, so upstream's `check_p2p()` returns False here although peer access works.
+- Integrity: `git -C projects/warp-1.18/src status --porcelain --untracked-files=no` empty after the build and at the end.
+
+### Results (library at `67342f9f`, both GPUs, one `unittest` process per row)
+| run | result | error lines |
+|---|---|---|
+| forced: `p2p_forced.py warp.tests.cuda.test_multigpu warp.tests.cuda.test_streams warp.tests.cuda.test_unified_memory warp.tests.test_graph warp.tests.cuda.test_async` | **Ran 6510 tests in 48.2 s, OK (skipped=2810)** | 15 (14 x 906, 1 x 900) |
+| control, not forced: `python -m unittest -v` on the same five modules | Ran 3726 tests in 60.3 s, OK (skipped=31), 13 of them "Peer-to-Peer transfers not supported" | 15 (the same) |
+| porting session 6, forced, gfx1100 (`5daf7903`, installed wheel) | Ran 6510 in 102.5 s, OK (skipped=2810) | 15 (`test_streams`' set) |
+| warp-1.17 validation, forced, gfx1100 (`01543347`) | Ran 6510 in 118.3 s, OK (skipped=2810) | 15 |
+
+Forcing adds the 2784 generated `test_async` p2p cases (6510 - 3726); each skips on the mempool access revocation gate. The forced run's 2810 skips by reason: 2790 "HIP cannot revoke memory pool peer access (hipMemPoolSetAccess with hipMemAccessFlagsProtNone fails)" (the 2784 plus 6 in `test_unified_memory`/`test_graph`), 2 "HIP cannot instantiate a graph with kernel nodes on more than one device", 1 multi-device pinned-copy graph gate, 1 "HIP cannot classify memory pool pointers", and in pairs: "cuda:N cannot access CPU memory" (2 + 2), memory-measurement flakiness, HIP stream priority, conditional graph nodes, and the three CPU-only APIC/fill/copy cases.
+
+The 13 p2p-gated cases with the override:
+- run and pass (5): `test_multigpu_pingpong`, `test_multigpu_pingpong_streams`, `test_unified_memory_managed_array_cross_device_graph_capture_cuda_{0,1}`, `test_graph_launch_array_access_mode_checked_peer_access_cuda_capture`;
+- skip on the revocation gate (5): `test_graph_launch_array_access_mode_checked_mempool_access_cuda_capture`, `test_unified_memory_verify_uses_mempool_access_for_cuda_mempool_allocations`, `..._verify_uses_parent_allocator_for_cuda_mempool_slices`, `..._verify_uses_parent_allocator_for_default_cuda_slices`, `..._verify_uses_peer_access_for_default_cuda_allocations`;
+- skip on the multi-device graph gate (2): `test_stream_arg_graph_mgpu`, `test_stream_scope_graph_mgpu`;
+- skip on the mempool pointer-classification gate (1): `test_unified_memory_checked_warns_for_unowned_cuda_mempool_pointer`.
+
+### What this leaves
+The override run owed by "Phase 3 check (linux-gfx950), 5daf7903" is done at the current head. Not run: the rest of the two-GPU file session and debug mode with two GPUs (deferral `hip-debug-module-load-hang-multi-gpu`). No surface entry moved.
+
+### Scripts
+`agent_space/run.sh`:
+```bash
+#!/bin/bash
+# run.sh <label> <seconds> <python args...>: one GPU run, no core files, a timeout, a fresh kernel cache.
+label=$1; secs=$2; shift 2
+A="$(cd "$(dirname "$0")" && pwd)"
+ulimit -c 0
+export WARP_CACHE_PATH=$(mktemp -d "$A/cache.$label.XXXX")
+export PYTHONPATH="$A/../projects/warp-1.18/src${PYTHONPATH:+:$PYTHONPATH}"
+cd "$A"
+timeout -k 30 "$secs" "$FLEET_VENV/bin/python" "$@" > "$A/logs/$label.log" 2>&1
+rc=$?
+echo "rc $rc" >> "$A/logs/$label.log"
+exit $rc
+```
+
+`agent_space/p2p_forced.py` (the same patch as warp-1.16/1.17's script of that name):
+```python
+# Run Warp test modules in one unittest process with upstream's check_p2p() forced True.
+# Usage: python p2p_forced.py <module> [<module> ...]
+import sys
+import unittest
+
+import warp._src.utils
+
+warp._src.utils.check_p2p = lambda: True  # before the test modules import it
+
+suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromName(m) for m in sys.argv[1:])
+res = unittest.TextTestRunner(verbosity=2).run(suite)
+sys.exit(0 if res.wasSuccessful() else 1)
+```
