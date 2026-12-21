@@ -9622,3 +9622,40 @@ Opened `af2/gate-baseline.radeon-pro-w7800-48gb.json` only. 12 of 12 folds ok, e
 - Integrity: `git -C projects/colabfold-cuda/src status --porcelain` lists no modified tracked file; HEAD = e1ce0beb.
 - CUDA gate: not repeated; the reviewer compiled e1ce0beb with nvcc 12.8.93 for sm_70..100 (review section above).
 - Recorded as a full `completed` at head rather than a carry-forward, because both gates ran on this card at e1ce0beb.
+
+## Validation 2026-12-21 (linux-gfx90a, MI250X, validator; revalidation at e1ce0beb, the ef2 per-card baseline files; same toolchain as this card's ca199dfc run: TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`)
+
+Verdict: **completed** at `e1ce0bebe2404b465cd79b72bbb13eca2643566c`. Short run, as scoped by jeff: the delta from ca199dfc is one commit adding three `ef2/gate-baseline.*.json` files (`classify`: `mixed`, the three added JSON files, nothing else), read only by `ef2/gate.py`. Fresh recursive clone of `moat-port` at `projects/colabfold-cuda/src` (`cpp` @ `e81cee2d`). GPU pinned by the dispatcher (`HIP_VISIBLE_DEVICES=3`; `amd-smi process -g 3` empty before and after), every GPU command under `ulimit -c 0` with `timeout -s TERM -k 600 7200`, one GPU process at a time. Only cf-af2 (DeepMind AF2 weights) and cf-ef2 (`ef2-fast-600m`, `esmc_600m`) ran; no AlphaFold 3 weights, no `--accept-model-terms`, no `af3am-af3` in `~/.cache/localfold` after the run. No baseline file written, no fork commit. Recorded as a `completed` at head (both gates ran on this card at e1ce0beb), not a carry-forward.
+
+### Build and binary identity
+
+```
+bash build.sh af2 af3 ef2        # README's ROCm command; hipcc on PATH, no nvcc: "compiling ./cf-af2 ./cf-af3 ./cf-ef2 for gfx90a" -> "built ...", exit 0
+python3 utils/codeobj_diff.py <ca199dfc binaries> <e1ce0beb binaries>
+```
+- Build log: 0 `error:` lines, 610 `warning:` lines (the ca199dfc count).
+- `cf-*.arch` stamps equal the ca199dfc build's: cf-af2 `gfx90a a9c800d6f38ec9a0`, cf-af3 `7e84dbcb290e9f53`, cf-ef2 `06997ed99e7a91ee`.
+- md5 differs (e1ce0beb: cf-af2 `798032b2`, cf-af3 `d6ea0893`, cf-ef2 `63d39dbd`; this card's ca199dfc binaries, still on the host in that job's directory: `4cb99f93` / `bc9b61b5` / `2165b4c6`) because the two builds sit in different job directories. `codeobj_diff.py` on the two sets: `verdict=identical`, exported symbols and device ISA identical for all three (69, 75, 68 exports).
+
+### ef2 gate (the new per-card file)
+
+```
+python3 agent_space/v7/audit_run.py ef2/gate.py --tmp=<dir>      # exit 0
+```
+- `audit_run.py` (uncommitted) runs the gate unchanged under a `sys.addaudithook` that prints every `gate-baseline*` file opened. It opened exactly one: `ef2/gate-baseline.mi250x-mi250.json` (md5 `48a02227`; `gate_baseline.gpu()` = `mi250x-mi250`; the A100 file is `642d4e51`), and no "no gate baseline" notice was printed. The 6mrr row prints its baseline as `{"plddt": 77.75, "ptm": "0.7318", "rmsd": 1.751}`, this card's file.
+- 8 of 8 folds ok, every figure equal to this card's ca199dfc run to the digit: 6mrr 1.751 / 77.75 / 0.7318 (the case the file exists for; at ca199dfc it MOVED against the A100's 1.683), 1qys 0.997 / 85.07 / 0.9010, 5caj 1.786 / 91.67 / 0.9457, 1brs-complex 0.538 / 94.46 / 0.9661, 6mrr-gol-sep3 1.569 / 77.70 / 0.7418 (ligand 0.041), dna-duplex 57.31 / 0.1601 (nucleic 0.035), rna-hairpin 61.31 / 0.0625 (0.036), kras-sotorasib 86.97 / 0.9350 (ligand 0.017, covalent 1.730).
+- Served (9), batched (8), 6mrr and 1brs-complex samples, `--samples=3` served (3) and batched (2): all rms 0.0000 A, ok. The ef2 oracle arm printed nothing (no `ef2/data-*` on this host), as at ca199dfc.
+
+### af2 gate (sanity)
+
+```
+python3 agent_space/v7/audit_run.py af2/gate.py --tmp=<dir>      # exit 0
+```
+Opened `af2/gate-baseline.mi250x-mi250.json` only, no notice. 12 of 12 folds ok, each equal to this card's ca199dfc figures to the digit (6mrr 1.884 / 85.36 / 0.6085, 5caj-seq 21.847 / 32.00 / 0.2132, 5caj-template 0.206 / 97.47 / 0.9274, 1brs-multimer 17.276 / 38.37 / 0.1799, 1brs-multimer-template 0.282 / 94.92 / 0.8922, 6mrr-x12-monomer 0.925 / 81.31 / 0.2357, 5caj-msa 1.809 / 96.01 / 0.9136, 5caj-msa-defaults 1.793 / 96.08 / 0.9146, 5caj-template-model2 0.226 / 97.75 / 0.9327, 5caj-seq-model3 22.965 / 31.35 / 0.2153, 1brs-multimer-template-model5 0.245 / 95.76 / 0.9106, 5caj-two-slots 0.205 / 97.48 / 0.9276); 2 of 2 refusals; served (5 servers), batch (5 processes) and multi ok. The oracle arm had no `af2/data-*` in the fresh clone (no JAX environment on this host), so it did not run (as at ca199dfc).
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating the clone's local `main` from `origin/main`).
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` lists no modified tracked file; HEAD = e1ce0beb.
+- CUDA gate: not repeated; the reviewer compiled e1ce0beb with nvcc 12.8.93 for sm_70..100 ("Review 2026-12-21 (linux-gfx950 ...)").
+- Not run (outside this short run; ran at ca199dfc and the device code is identical): af3 gate, the `--f32`/`--exact`/`--no-fp8`/switches-off arms, `test_trunk.py`, timings.
