@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "name": "earth2grid",
+  "upstream_url": "https://github.com/NVlabs/earth2grid",
+  "fork_url": null,
+  "fork_default_branch": "main",
+  "priority": 0.0,
+  "ext_type": "torch-cpp-ext",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-21T19:18:46Z",
+  "updated_at": "2026-12-21T19:18:46Z",
+  "head_sha": null,
+  "depends_on": [],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
