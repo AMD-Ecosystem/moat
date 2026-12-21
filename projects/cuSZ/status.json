@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-21T19:53:33Z",
+  "updated_at": "2026-12-21T20:10:10Z",
   "head_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
   "depends_on": [],
   "pr_url": "https://github.com/szcompressor/cuSZ/pull/91",
@@ -191,5 +191,12 @@
     "since": "2026-12-21T19:29:43Z",
     "at": "2026-12-21T19:31:40Z"
   },
-  "reviewed_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493"
+  "reviewed_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-21T20:05:00Z",
+    "head_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
+    "content_sha256": "7b33dd675390017069bc414addb3ac542f46047f5885ef892e7aa5e1d301ea8f",
+    "review_pr": "https://github.com/AMD-Ecosystem/cuSZ/pull/2"
+  }
 }
