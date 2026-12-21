@@ -8480,9 +8480,9 @@ Fork commit `95ab5977764190b17008266554376a8028c75d23` on `moat-port` (parent `e
 
 ### What changed
 
-- `triContractBf16` (`af3/src/tricontract.cuh`) runs the outgoing contraction as a TN batched GEMM and the incoming one
-  as NT; hipBLASLt loads one Tensile library per problem type (data types x transposes) on the type's first use, the
-  whole library (the bf16 TN one is 1.1 GiB unbundled).
+- At `ec20b224`, `triContractBf16` (`af3/src/tricontract.cuh`) runs the outgoing contraction as a TN batched GEMM
+  and the incoming one as NT. On the MI355X, cf-af2 used the bf16 TN `ID75a0` bundle (7.6 MiB compressed, 480.7 MiB
+  unbundled). The 1099.8 MiB unbundled figure is for `ID75a3-75a2`, a different gfx950 variant.
 - The gfx950 input stage (`mfmatri::triInK`, `triInBiasK`) takes its row map as a template parameter (`class PL =
   Plane`). `PlaneT`: row q = j * np + i reads pair (i, j); its t2 row is Plane's (`t2Row`), so the output stage reads t2
   unchanged; a and b come out transposed in every channel. `triInRun` / `triInRunBiased` take `bool tr = false`.
@@ -8495,8 +8495,9 @@ Fork commit `95ab5977764190b17008266554376a8028c75d23` on `moat-port` (parent `e
   the new `PlaneT` instantiations. Anything matching names exactly needs the new names.
 - Not changed: cf-af2's blocked triangle (`triangleBlocked*`, when the whole form does not fit) and cf-af3's blocked,
   sharded and windowed paths still call the TN GEMM; none is taken at these sizes on an MI355X. cf-af3 still loads the
-  f16-in/f32-out TN library (`Alik_Bljk_HSS`) for another GEMM, and cf-ef2 its f16 TN contraction library (its
-  `mfma256::triInRun` has a `transposed` option used the other way); both are possible follow-ups.
+  f16-in/f32-out TN library (`Alik_Bljk_HSS`) for another GEMM, and cf-ef2 its f16 TN contraction library.
+  `mfma256::triInRun` has no transpose option; `ef2/src/trunk.cuh:287-290` passes `transposed` to `tri90::triIn`
+  on the Hopper path only.
 
 ### Evidence (MI355X, gfx950; one GPU per job)
 
@@ -8506,9 +8507,10 @@ Builds: `bash build.sh af2 af3 ef2 --archs=gfx950` in a CPU-only job from the pu
 - Check harness (`perf-spike/alik-a` `b8781b6`, run on the identical tree; `dev/spike/alik/check --n=1,7,9,33,100,195,
   257,816`, `--n=816,1208 --time`): for cf-af2's biased form on an f32 pair and cf-af3's form on f32 and bf16 pairs,
   each with no mask and a random mask, PlaneT's a and b are bitwise the transposes of Plane's (padding included, zero),
-  t2 bitwise identical in every real row; the outgoing NT product on PlaneT's operands equals the TN product on Plane's
-  in every element (relative RMS 0, largest difference 0) at every size, same fp64 error (1.61e-3 to 1.69e-3 on 16,384
-  sampled entries); repeats identical. Timing, ms a call (n = 816 / 1208): input stage Plane 0.254 / 0.575, PlaneT
+  t2 bitwise identical in every real row. The harness compares contractions for both biased cases and the masked
+  unbiased cases. All 40 comparisons gave zero relative RMS and zero maximum difference on real product elements;
+  both layouts had the same relative RMS against sampled fp64 (2.993e-4 to 2.418e-3 across sizes); repeats identical.
+  Timing, ms a call (n = 816 / 1208): input stage Plane 0.254 / 0.575, PlaneT
   0.252 / 0.573; contraction TN 0.213 / 0.533, NT 0.228 / 0.540.
 - Gates at `95ab5977`: `python3 af2/gate.py` in full ok (folds, served, batched, multi); `python3 af3/gate.py
   --only=boltz2,intellifold2,opendde,openbind0` ok (5 folds); `python3 ef2/gate.py` in full ok (8 folds, served,
@@ -8589,16 +8591,22 @@ cf-af2's fold after start-up is 0.7-1.0% slower (+8.6 and +11.8 ms in the two jo
 - No gfx942 / gfx90a / RDNA run: the matrix-core input stage is gfx950-only in the build.
 - The blocked/sharded triangle paths above keep the TN GEMM.
 
-## Lesson for cuda-to-rocm: hipBLASLt loads one kernel library per GEMM problem type
+## Lesson for cuda-to-rocm: changing GEMM layouts can load another hipBLASLt kernel library
 
-Belongs in the library-substitution reference (`libraries.md`, hipBLASLt / cuBLASLt start-up). On first use of each
-problem type -- input/output/compute data types and the two transpose flags -- hipBLASLt loads that type's whole
-Tensile kernel library (a compressed offload bundle; on gfx950 the bf16 TN one unbundles to about 1.1 GiB and loads in
-about 1 s). cuBLAS has no comparable per-type cost, so a CUDA program that runs the same contraction in two transpose
-layouts pays one extra library load on ROCm per layout. Where start-up matters, produce operands in a layout that lets
-both calls share one transpose pair (here: writing one direction's operands transposed in the kernel that produces
-them, at no extra pass), and check with a HIP runtime trace which `hipModuleLoad` calls the first GEMM of each type
-makes.
+For `libraries.md`, hipBLASLt start-up. A second transpose pair can trigger a
+separate Tensile module load even with identical matrix dimensions and data
+types. Check indirect calls too: `hipblasGemmStridedBatchedEx` can reach
+hipBLASLt via rocBLAS. On an MI355X (gfx950), a bf16 TN contraction first
+loaded `BB_BB Alik_Bljk` in about 1 s. The `ID75a0` bundle was 7.6 MiB
+compressed and 480.7 MiB unbundled. Match the actual file to the GPU, not
+just the architecture: several gfx950 variants ship together.
+
+Trace `hipModuleLoad` and kernel launches in a fresh process. If first use
+dominates, try writing transposed operands in the producer so both directions
+use the same layout. Check the operand order, verify the results, and time the
+whole run: the producer can slow down and another call may still load the
+same module. Here both directions used NT and the separate bf16 TN load
+disappeared from the measured runs. (colabfold-cuda, TheRock ROCm 10.1.0)
 
 ## Review 2026-12-20 (Neon, first reviewer, one hipBLASLt layout, delta ec20b224..95ab5977; findings only)
 
@@ -8693,3 +8701,22 @@ or `af3/src/pairtrack.cuh`.
     (Finding 2); remaining reference files (`faults-textures-interop.md`, `diagnosis.md`, `strategy-a-cmake.md`,
     `strategy-b-torch.md`, `windows.md`, `linux-host-setup.md`, `assess-existing-support.md`, `no-hip-equivalent.md`) not
     implicated by this delta.
+
+## Review 2026-12-20 (Astra, moat-port, ec20b224..95ab5977)
+
+`95ab5977` uses the NT contraction for both directions when the gfx950
+native input stage runs. Verdict: review-passed. No blocking findings remain.
+No GPU runs in review.
+
+- Neon Medium resolved in the porter notes and lesson. The MI355X cf-af2
+  page-cache probe identified `ID75a0`, not `ID75a3-75a2`. The HIP shim
+  rejects the tile query and algorithm check (`hip/cuda_to_hip.h:213-220`),
+  so even the 200-352 window falls through to the strided batched call for
+  these two callers. The traced load is not a universal size or timing.
+- Neon Low confirmed for the squash: remove the three `dev/spike/alik`
+  commands from the Test Plan or name the separate harness revision
+  `b8781b6`. `95ab5977` has the same source but not the harness files.
+- Corrected the harness comparison scope and fp64 error range from its logs,
+  and the reference to ef2's unrelated Hopper transpose option. The default
+  traces show no bf16 TN kernel for the measured folds; this does not apply
+  to `--no-mfma-trimul-in` or paths bypassing the native input stage.
