@@ -7680,3 +7680,155 @@ nvcc 12.8.93 (CUDA 12.8 toolkit env), host gcc 13, cuBLAS from the pip wheels, `
 - Documentation: the README's AMD paragraph documents the ROCm build (hipcc, `--archs`, `--rocm-path`) and the switches, and the `--fast` retirement and `--f32` / `--exact` text is present.
 - Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no fork commit, no baseline file written.
 - Not run: the af2 oracle arm (no dump), `--gpus=2`, the served-seeds row, kernel harnesses (no native kernel's code moved in this sync, per the sync round), OpenFold3 timing.
+
+## Porter round 2026-12-20: native-MFMA ef2 triangle multiplication and transition on gfx950
+
+Integrates the two ef2 side-branch kernels (`perf-spike/ef2-trimul-a` `6a28643`, `perf-spike/ef2-transition-a`
+`d22a21b`) into `moat-port`. Head `be9b87c6` -> `22765574`, one new commit, nothing amended:
+`22765574` `[ROCm] ef2: triangle multiplication and transition on gfx950 MFMAs`.
+
+### What changed
+
+- `ef2/src/trimul256_mfma.cuh` (namespace `mfma256`, new): the C = 256 triangle multiplication's input stage as `lnK`
+  (LayerNorm of every padded-plane row into f16 scratch `ftri.xn`, plane x 256 halves) and `projK` (weights in
+  registers, a/b channel-major and t2 row-major, mask applied, padding exactly 0), and the output stage `outK` (f32
+  product through LDS, centre norm in f32, output projection, gate, residual add). From the spike: the gfx942/gfx90a
+  `mma` paths removed; kernels and launches under `LF_MFMA256_BUILT` (host pass and gfx950 device passes only);
+  `deviceOk()` is gfx950 only; the measurement macros (`MFMA256_IN_ZERO`, `MFMA256_OUT_ZERO`, `MFMA256_GPW`,
+  `MFMA256_NW`) are now `constexpr` values; `LF_MFMA256_BUILT` is `#undef`'d at the end; non-HIP stubs return false.
+- `ef2/src/transition256_mfma.cuh` (namespace `mfmatu`, new; the spike had it in `af3/src`): the SwiGLU widening
+  (`transitionUpK<Config<8,1>, float>`), reusing `mfmat::` helpers from `af3/src/transition_mfma.cuh` (unchanged: the
+  spike's `MFMAT_ALL_CDNA` test clause is not brought over). From the spike: `MFMATU_CONFIG` macro replaced by
+  `Config<8, 1>`; 16-byte alignment checks on x, LN parameters, W1 and the gated rows (refuse -> generic kernel).
+- `ef2/src/trunk.cuh`:
+  - `triangle256As<half, float>` (HIP's only instantiation): the input stage takes `mfma256::triInRun` when C == 256,
+    the pair is f32 (`!PAIR16`), `mfmaTri256In()` (gfx950 and not `--no-mfma-trimul-in`), and
+    `roomFor(6 planes, {ftri.a, ftri.b, ftri.t2, ftri.prod, ftri.xn})` - the LN'd rows are a sixth plane-sized buffer
+    beside the five the whole form already holds, so a card without room keeps `triIn256K`. The output stage takes
+    `mfma256::triOutRun` before `triangleOut<4>` under the same f32-pair condition and `mfmaTri256Out()`.
+  - `transition256`'s f32 tail (`fused256Big()`, `!PAIR16`): each chunk's widening takes `mfmatu::transitionUpRun`
+    when `mfmat::ready()` (gfx950 and not `--no-mfma-transition`), else `transitionUp<8>`. The chunk sizes are the
+    same either way, so the down projection's hipBLASLt GEMM shapes are unchanged (the chunk-budget sensitivity at
+    2,278 tokens recorded above is not touched).
+  - Not routed into: the short-of-room path (`triangleBlockedEf2` / `triangleBlockedFusedEf2` never call
+    `triangle256As`), the bf16-pair forms (`PAIR16`: every new call site requires the f32 pair), FP8 and Hopper
+    forms (CUDA only), `--f32` / `--exact` (`FAST` false: `trunkBlock` never reaches `triangle256` or
+    `transition256`; the kernel traces below confirm 0 dispatches). `mgtrunk.cuh`'s `transition256` calls
+    (`--gpus=N`) take the same f32 tail and so the new widening on gfx950; not run in this round.
+- Switches: reused `--no-mfma-trimul-in`, `--no-mfma-trimul-out` and `--no-mfma-transition` (fields and parser are
+  already HIP-only in `af3/src/common.cuh`; no change there). Reason: they select the same layer's generic kernels in
+  cf-af3 and cf-af2, so the "all switches off" arm means the same thing in all three binaries and no new flag is
+  needed. Before this round cf-ef2 dispatched no native matrix-core kernel (trace below), so these three switches
+  turn off nothing else in it.
+- README: the AMD paragraph names cf-ef2's new kernels, their switches, and that the output stage's f32 centre norm
+  changes default folds slightly.
+
+Hygiene items from earlier reviews, checked in the integrated headers: no indexing across vector-type struct
+members (element access is on `ext_vector_type` values and arrays only); `__builtin_memcpy` for every representation
+copy; `alignas(16)` LDS in `outK` and `transitionUpK`; launches bounded (`lnK` grid <= 2^20 and grid-stride, `projK`
+and `outK` grids <= resident workgroups, `transitionUpRun` refuses > 2^32 work-items, the planes <= 2^32 - 1 rows);
+helper macros `#undef`'d or replaced by constants. Mixed-opcode scan of the integrated cf-ef2's gfx950 code object
+(llvm-objdump; `mixed_funcs.py`, `mfma_pairs.py`): 227 functions with MFMAs, none with more than one opcode, no
+dependent mixed-opcode pairs; `projK` 80, `outK` 32 and each `transitionUpK` 32 `v_mfma_f32_16x16x32_f16`, no other
+MFMA opcode.
+
+### Evidence (MI355X, TheRock ROCm 10.1.0 wheels in the rocm/pytorch image, hipcc HIP 7.16.26385; a build of the
+working tree that became `22765574`, before one host-only edit whose gfx950 device code is identical: see "Device code and CUDA")
+
+Build: `bash build.sh ef2 --archs=gfx950` (CPU-only job), exit 0; the three harnesses built from the integrated tree
+(`dev/spike/ef2_tri_in`, `ef2_tri_out` from `perf-spike/ef2-trimul-harness`/`-a`, `dev/spike/transition256` from
+`perf-spike/ef2-transition-a`, its candidate pointed at `ef2/src/transition256_mfma.cuh`, built without
+`-fgpu-flush-denormals-to-zero` as cf-ef2 is).
+
+Harnesses (`--impl=candidate`, each against an fp64 GPU reference and the generic kernel):
+
+| harness | inputs | result |
+|---|---|---|
+| input stage | generated 1208 / 2278 | PASS; relRMS a/b/t2 equal to `triIn256K`'s (3.04e-4 / 3.06e-4 / 2.93e-4); 7.6% / 7.7% of `triIn256K`'s time (1.973 / 6.961 ms against 26.107 / 90.627) |
+| input stage | 4 real dumps (7MNL 1208 and 7T6X 2278, calls 150/151) | PASS, every row; error equal to the baseline's (e.g. a 2.964e-4 both) |
+| input stage | wide + random mask 1208, sweep, padtest | PASS; sweep 0 of 108 failed; padtest 0 masked/padding nonzero, 0 non-finite |
+| output stage | generated 1208 / 2278 | PASS; update error 0.125 of `triangleOutK`'s (2.11e-4 against 1.68e-3); 11.5% / 12.1% of its time (1.026 / 3.839 ms against 8.919 / 31.628) |
+| output stage | 4 real dumps | PASS, every pair; error 0.106-0.114 of the baseline's |
+| output stage | wide 1208, sweep, padtest | PASS; sweep 0 of 72; padtest 0 elements differ |
+| widening | 4 real dumps (444 and 1208 tokens, calls 20/21) | PASS; relRMS 3.617e-4 to 3.763e-4, baseline's to 0.0002e-4 |
+| widening | generated 444 / 1208 / 2278 / one chunk, bf16 1208, wide 1208, sweep | PASS; sweep 0 of 184; 8.0-8.5% of `transitionUpK<256>`'s time (2.653 ms against 32.037 at 1208, 9.374 against 112.867 at 2278) |
+
+Every case: repeat runs bitwise identical, no non-finite output, nothing written outside the outputs.
+
+ef2 gate (`python3 ef2/gate.py`, default model `ef2-fast-600m`): exit 1, 7 of 8 fold cases ok against the A100
+file; served (9 folds), batch and samples arms ok (every served/batched fold rms 0.0000 A against its cold fold:
+the packed-weight caches are dropped by `FORGET_HOOKS` between jobs and nothing is keyed across jobs).
+`6mrr` MOVED: 1.752 / 77.76 / 0.7320 against the baseline's 1.683 / 77.76 / 0.7333 - 0.019 A past the 0.05 A
+tolerance, the same numbers as at `be9b87c6`. 6mrr is 68 tokens, below `fused256MinTokens()` (80 on HIP), so it never
+reaches these kernels and its PDB is byte-identical to `be9b87c6`'s; the miss is the one awaiting the oracle check
+(upstream's language-model dropout). No baseline written.
+
+Arms (`ef2_arms.py`, the gate's `run_fold` with a flag; RMSD / pLDDT / pTM; "off" = all three switches, "old" =
+`be9b87c6`'s cf-ef2 built the same way):
+
+| case | default | off | off-in | off-out | off-tr | f32 | exact | old | default - f32 | default - old |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.750 / 77.74 / 0.7316 | 1.750 / 77.74 / 0.7316 | 1.752 / 77.76 / 0.7320 | +0.002 / +0.02 / +0.0004 ok | +0.000 / +0.00 / +0.0000 ok |
+| 1qys | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9009 | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9009 | 0.998 / 85.07 / 0.9009 | 0.998 / 85.07 / 0.9010 | +0.000 / +0.00 / +0.0001 ok | +0.000 / +0.00 / +0.0000 ok |
+| 5caj | 1.775 / 91.67 / 0.9457 | 1.772 / 91.67 / 0.9457 | 1.778 / 91.67 / 0.9456 | 1.769 / 91.67 / 0.9456 | 1.773 / 91.68 / 0.9456 | 1.773 / 91.67 / 0.9456 | 1.773 / 91.67 / 0.9456 | 1.772 / 91.67 / 0.9457 | +0.002 / +0.00 / +0.0001 ok | +0.003 / +0.00 / +0.0000 ok |
+| 1brs-complex | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | +0.000 / +0.00 / +0.0000 ok | +0.000 / +0.00 / +0.0000 ok |
+| 6mrr-gol-sep3 | 1.569 / 77.69 / 0.7417 | 1.569 / 77.70 / 0.7419 | 1.570 / 77.69 / 0.7418 | 1.569 / 77.69 / 0.7418 | 1.570 / 77.68 / 0.7416 | 1.568 / 77.73 / 0.7423 | 1.568 / 77.73 / 0.7423 | 1.569 / 77.70 / 0.7419 | +0.001 / -0.04 / -0.0006 ok | +0.000 / -0.01 / -0.0002 ok |
+| dna-duplex | - / 57.31 / 0.1601 | - / 57.31 / 0.1601 | - / 57.31 / 0.1601 | - / 57.31 / 0.1601 | - / 57.31 / 0.1601 | - / 57.29 / 0.1598 | - / 57.29 / 0.1598 | - / 57.31 / 0.1601 | - / +0.02 / +0.0003 ok | - / +0.00 / +0.0000 ok |
+| rna-hairpin | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.30 / 0.0625 | - / 61.30 / 0.0625 | - / 61.31 / 0.0626 | - / +0.01 / +0.0001 ok | - / +0.00 / +0.0000 ok |
+| kras-sotorasib | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.97 / 0.9350 | - / 86.97 / 0.9350 | - / 86.96 / 0.9350 | - / -0.01 / +0.0000 ok | - / +0.00 / +0.0000 ok |
+
+- Every default fold is within the gate's tolerance of its `--f32` fold (largest: 6mrr-gol-sep3 pLDDT -0.04, pTM
+  -0.0006; 5caj RMSD +0.002 A).
+- Do the kernels change the output: yes, slightly, on the cases at or above 80 tokens (1qys, 5caj, 1brs-complex,
+  6mrr-gol-sep3, kras-sotorasib PDBs differ from `be9b87c6`'s; largest change 5caj RMSD +0.003 A, 6mrr-gol-sep3 pTM
+  -0.0002); 6mrr, dna-duplex and rna-hairpin are unchanged byte for byte.
+- With the three switches off, every fold's PDB is byte-identical to `be9b87c6`'s (md5, all 8 cases). `--exact`
+  PDBs are byte-identical to `--f32`'s.
+
+Kernel traces (`rocprofv3 --kernel-trace --stats`, the 444-token job `s0444`, `--model=ef2-fast-600m --seed=1`):
+default: `projK`, `lnK`, `outK` 200 dispatches each, `mfmatu::transitionUpK<.., float>` 100, the three packing
+kernels 56 / 56 / 28 (one per weight); no `triIn256K`, `triangleOutK` or `transitionUpK<256>`. Switches off, `--f32`,
+`--exact` and `be9b87c6`'s binary: 0 native matrix-core kernels (`mfma256::`, `mfmatu::`, `mfmat::`, `mfmaa::`,
+`mfmatri::`). (The steps for `--f32` and `--exact` exit 1 only because the step's final grep for the generic kernel
+names finds none; the folds completed.)
+
+Timing (one MI355X, `--model=ef2-fast-600m --seed=1`, the s1208 / s2278 jobs, a discarded warm-up then three rounds
+of default / switches off / `--f32` interleaved; wall seconds, median of 3):
+
+| tokens | default | switches off | `--f32` | default as % of off | default as % of `--f32` |
+|---:|---:|---:|---:|---:|---:|
+| 1208 wall | 5.84 s | 15.02 s | 9.29 s | 38.9% | 62.9% |
+| 1208 trunk | 2.06 s | 10.88 s | 6.06 s | 19.0% | 34.1% |
+| 2278 wall | 12.65 s | 43.98 s | 31.72 s | 28.8% | 39.9% |
+| 2278 trunk | 6.18 s | 36.96 s | 25.53 s | 16.7% | 24.2% |
+
+The default path is now faster than `--f32` at both lengths (it was slower before, recorded above). Fold outputs:
+1208 default and off 60.06 / 0.4746 and 0.4747, `--f32` 60.06 / 0.4748; 2278 default and off 48.99 / 0.5385,
+`--f32` 48.99 / 0.5382 (pLDDT / pTM).
+
+Device code and CUDA:
+- HIP, `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201"` (TheRock ROCm 10.1.0 wheels on
+  the gfx1151 host) at `be9b87c6` and at the final tree, one worktree at one path, every binary rebuilt:
+  `codeobj_diff` cf-af2 identical (72 exports, device ISA), cf-af3 identical (76 exports, device ISA), cf-ef2 differ.
+  cf-ef2 per target (`codeobj_diff`'s extraction): gfx942, gfx90a, gfx1151, gfx1100, gfx1201 identical; gfx950 differs,
+  and function by function (llvm-objdump, branch targets and the PC-relative literals after `s_getpc_b64` normalized)
+  512 functions unchanged, 0 removed, 8 added: `mfma256::{packInK, packOutK, lnK, projK<false,2,4>, outK<true>}` and
+  `mfmatu::{packWeightsK, transitionUpK<Config<8,1>, float>, transitionUpK<Config<8,1>, __hip_bfloat16>}` (the bf16
+  instantiation is compiled but never launched by cf-ef2: its only call passes an f32 pair).
+- The GPU runs above used the tree before one last edit (`mfma256::deviceOk()` moved out of the `LF_MFMA256_BUILT`
+  block: the first six-target build failed on gfx1100 because the non-gfx950 device passes did not see it). cf-ef2
+  built for gfx950 from both trees: `codeobj_diff` identical (69 exports, device ISA), so the evidence is for the
+  pushed code.
+- CUDA: `nvcc -ptx` (12.8.93, build.sh's flags) of `af2.cu`, `af3.cu`, `ef2.cu` and `fp8tri.cu` for sm_80, sm_89,
+  sm_90a and sm_100a at `be9b87c6` and with this round's changes: 16 of 16 identical, comment lines excluded.
+  `bash build.sh af2 af3 ef2 --archs="80" --cuda-home=<toolkit>`: exit 0, all three binaries built, 0 error lines, 36
+  warning lines (as at `be9b87c6`). The PTX and CUDA build used the tree before the `deviceOk()` move, which is inside
+  `#if defined(__HIP__)`.
+- Commit `22765574`: `python3 utils/jargon.py --port colabfold-cuda` clean; no Co-Authored-By trailer.
+
+### Not done
+
+- gfx942 / gfx90a: the kernels are not built for them (emulator evidence only, from the spikes).
+- `--gpus=N` (`mgtrunk.cuh`'s transition calls take the new widening) not run.
+- A short-of-room fold was not re-run: it never calls `triangle256As`, and its transition is the bf16-pair form when
+  `EF2_Z16` holds the pair in bf16; with an f32 pair it takes the same f32 tail as a whole-card fold.
