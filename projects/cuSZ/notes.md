@@ -2531,3 +2531,21 @@ cmake --build cbuild-$t -v
 Result: configure and build rc=0 against both; `Found CUDAToolkit ... (found version "12.8.93")`, CUDAToolkit_FOUND=TRUE in both. The installed lib/cmake files are identical except CUSZConfig.cmake, where upstream's `find_package(CUDAToolkit REQUIRED)` becomes `if("cuda" MATCHES "^(HIP|hip)$") ... find_dependency(hip) else() find_package(CUDAToolkit REQUIRED) endif()`, so the CUDA config takes the CUDAToolkit branch. Configure logs and the consumer's compile and link commands are identical after path normalization (links libcusz, psz_cu_core/mem/utils, eval_viewer_cu, eval_seq, eval_cu, phf_cu, fzg_cu, lc_gen, the nvml and cuda stubs, libcudart). Pre-existing and identical in both: the installed .so files carry no RUNPATH.
 
 Verdict: the CUDA path at 6022782c compiles, links and installs exactly as upstream master; both Huffman tables are 16-byte aligned in the nvcc constant bank with unchanged SASS; ctest registers the same 92 tests; a find_package(CUSZ) consumer still finds CUDAToolkit and links the same way. Nothing broke; nothing pushed to the fork.
+
+## Validation 2026-12-21 (windows-gfx1151 @ 6022782c)
+
+Host: Windows 11, Radeon 8060S (gfx1151, wave32), ROCm 10.2.0 pip SDK (`agent_space/cumm_venv`, amdclang 24.0.0), CMake 3.31.0, Ninja. Worktree `agent_space/wt-cuSZ`, fork clone at `6022782c` (moat-fix-91), `git status --porcelain` empty, submodules initialized. One GPU process at a time, no loops, `ulimit -c 0`, no other GPU test running (tasklist checked). Scratch `agent_space/cusz91win`; CUSZ_TEST_DATA in the environment at configure and run time.
+
+Finding (the reason for the failure below): the documented configure does NOT target gfx1151 on Windows. With no CMAKE_HIP_ARCHITECTURES the first configure on this head wrote `CMAKE_HIP_ARCHITECTURES=gfx906` and all 82 HIP compiles carried `--offload-arch=gfx906`; no `GPU targets of this machine` detection exists on this branch (that amdgpu-arch detection lives only in the cuSZ-0.19 release line), and CMake 3.31 falls back to its default on Windows because it has no rocm_agent_enumerator. `amdgpu-arch` itself reports gfx1151. A gfx906 binary cannot run on this card, so the plain command is not enough. The run below pins `-DCMAKE_HIP_ARCHITECTURES=gfx1151`, the one extra option; nothing else was added (no build.ninja edit).
+
+```bash
+cmake -S $SRC -B $B -G Ninja -DPSZ_BACKEND=HIP -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$R \
+  -DCMAKE_C_COMPILER=$L/amdclang.exe -DCMAKE_CXX_COMPILER=$L/amdclang++.exe -DCMAKE_HIP_COMPILER=$L/amdclang++.exe -DBUILD_TESTING=ON -DCMAKE_HIP_ARCHITECTURES=gfx1151
+utils/timeit.sh cuSZ compile -- cmake --build $B -j8      # 158/158, rc 0; all 82 HIP compiles --offload-arch=gfx1151 only
+utils/timeit.sh cuSZ test -- ctest --test-dir $B -j1 --timeout 600 --output-on-failure
+```
+
+- ctest: **100% tests passed, 0 failed out of 79** (68 Passed, 11 Skipped = the rtm_0480 cases), every test starts, 192 s. SDK bin and Scripts on PATH as in the setup; no per-test DLL staging or build.ninja edit.
+- CLI sine round trip (1M-point `sin(0.001*i)` f32): `cusz.exe -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000 --report cr,psnr` rc 0, then `-x -i sine.f32.cusza --compare sine.f32` rc 0: `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, identical to the Linux records.
+
+Verdict: validation-failed (plain). The GPU run passes with the arch pinned, but the port's plain Windows configure builds for the wrong GPU. Fix for the porter: carry the amdgpu-arch based default from the cuSZ-0.19 line (or equivalent) so an unset CMAKE_HIP_ARCHITECTURES resolves to the machine's GPU on Windows; then a Windows rebuild and the 68/11/0 run close it.
