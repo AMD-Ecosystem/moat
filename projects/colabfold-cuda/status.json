@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-21T09:21:29Z",
+  "updated_at": "2026-12-21T09:48:01Z",
   "head_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
   "depends_on": [],
   "waivers": {
@@ -98,11 +98,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "95ab5977764190b17008266554376a8028c75d23",
+      "validated_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
       "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
       "started_at": "2026-12-19T04:50:40Z",
-      "completed_at": "2026-12-21T08:08:08Z",
-      "updated_at": "2026-12-21T09:21:29Z",
+      "completed_at": "2026-12-21T09:48:01Z",
+      "updated_at": "2026-12-21T09:48:01Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -118,10 +118,10 @@
       },
       "state": "completed",
       "validated_prior": [
-        "26ad90cd51b6e94365b62f0315fa5d1c116cb45b",
         "770dd6abf2a513355a4e5dbc29f3cca1753851ca",
         "25283b75b757e018ac2f56621332532c84b23b37",
-        "ec20b224f76d03c7a319d8a96f5289c975c18d49"
+        "ec20b224f76d03c7a319d8a96f5289c975c18d49",
+        "95ab5977764190b17008266554376a8028c75d23"
       ],
       "last_agent": "reviewer"
     },

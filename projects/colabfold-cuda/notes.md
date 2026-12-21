@@ -9015,3 +9015,19 @@ findings. No GPU runs in review.
   trace shows 200 NT calls; `--no-mfma-trimul-in` restores 100 TN and 100 NT.
   The blocked, `PAIR16` and sharded paths retain their own layouts. The
   one-rank split and multi-GPU paths were checked by inspection, not run.
+
+## Validation 2026-12-21 (linux-gfx950, MI355X, validator; ca199dfc: cf-ef2's f16 C=256 triangle input stage writes the outgoing operands transposed, so both contractions run as NT; same toolchain as the validations above)
+
+Scope: `moat-port` @ `ca199dfc72cb5807cedb627969b1efa26e9b8c21` (head_sha = reviewed_sha). Delta from 95ab5977: `ef2/src/trimul256_mfma.cuh`, `ef2/src/trunk.cuh`. Built from the clean checkout export in a CPU-only job (`bash build.sh af2 af3 ef2 --archs=gfx950`, exit 0); GPU runs on one MI355X per job under `ulimit -c 0`, stage read-only, no baseline written; ef2 weights only, no AlphaFold 3 weights.
+
+Verdict: everything run passes.
+
+- Binary identity: the 95ab5977 tree and then the ca199dfc tree built in the same directory with `bash build.sh af2 af3 --archs=gfx950` and compared with `cmp`: `cf-af2` and `cf-af3` are byte-identical, so their validation at 95ab5977 carries. (Binaries built in two different directories differ at a byte inside the file even for identical source, so the comparison has to be at one path.) `cf-ef2` differs, as expected.
+- Gate: `python3 ef2/gate.py --tmp=<dir>` exit 0, 8 of 8 folds ok against `ef2/gate-baseline.mi355x.json`; served, batch and samples arms ok.
+- Arms (default, the three triangle/transition switches and the other native switches off together, `--f32`; the gate's `run_fold`; tolerance RMSD max(0.05 A, 1%), pLDDT 0.5, pTM 0.01): 8 of 8 default folds within tolerance of their `--f32` fold. All three arms' numbers equal the ec20b224 and 95ab5977 validations' to the digit (6mrr 1.752 / 77.76 / 0.7320 default and all-off, 1.750 / 77.74 / 0.7316 `--f32`; 5caj 1.771 / 91.68 / 0.9457, 1.772 / 91.67 / 0.9457, 1.773 / 91.67 / 0.9456).
+- Oracle arm, 8 cases with and without `--f32`: 16 of 16 within the 1e-5 / 5e-3 bounds, the seam values equal to the ec20b224 and 95ab5977 runs.
+- Library trace (`rocprofv3 --kernel-trace --hip-runtime-trace`, cf-ef2 `ef2-fast-600m` at 1208 tokens, seed 1): default: 200 `Cijk_Ailk_Bjlk_HSS_BH_Bias` (NT) dispatches, 0 `Cijk_Alik_Bljk_HSS_BH_Bias` (TN), 8 hipModuleLoad calls; `--no-mfma-trimul-in`: 100 TN `Alik_Bljk_HSS` and 100 NT dispatches, 9 hipModuleLoad calls. The TN library is not loaded by default and is loaded with the switch.
+- Timing, cf-ef2 at 1208 tokens (`ef2-fast-600m`, one discarded warm-up, three interleaved triples, wall seconds): default 5.02, 6.01, 5.14 (median 5.14 s); all native switches off 15.08, 16.19, 15.74 (15.74 s); `--f32` 9.69, 9.43, 9.76 (9.69 s). Default is 32.7% of the switches-off time and 53.0% of `--f32`'s. (The ec20b224 validation read 5.01 s default, 14.60 s four switches off and 9.04 s `--f32`; the 6.01 s default run is an outlier of this node, and the other two rows of this run are about 0.5 s to 1.5 s above that validation's.)
+- CUDA no-regression gate: nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="80"` on an export of this head: exit 0, 0 error lines, 36 warning lines. Compile and link only.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean; no user-facing option or build step changed, so the README stands. Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no baseline written.
+- Not run: af2 and af3 gates, arms and traces at this head (carried by binary identity), the ef2 kernel harnesses, a short-of-room fold, `--gpus=2`.
