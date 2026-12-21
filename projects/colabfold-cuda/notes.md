@@ -9530,3 +9530,63 @@ Verdict: **review-passed**, no findings. pr-review skill, local-branch mode, sco
 6. **Commit message.** Title "[ROCm] cf-ef2 gate baselines for MI300X, MI250X and W7800", 57 characters; `[ROCm]` fits (AMD card data only). Body gives rationale, a Test Plan in fenced blocks with literal commands, "Authored with Claude." in prose, no `Co-Authored-By` trailer, ASCII only. `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating the clone's local `main` from `origin/main`, local ref only). Nothing for the squash list.
 
 Not run here (validator work, not review): `python3 ef2/gate.py` on the MI250X and the W7800 against their new files; the gfx942 af2 oracle arm against the regenerated cache.
+
+## Validation 2026-12-21 (linux-gfx942, MI300X, validator; e1ce0beb, the ef2 per-card baseline files; same toolchain as this card's ca199dfc run: TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`)
+
+Scope: `moat-port` @ `e1ce0bebe2404b465cd79b72bbb13eca2643566c` (head_sha = reviewed_sha), `cpp` @ `e81cee2d`, fresh recursive clone at `projects/colabfold-cuda/src`. This card was `validation-failed` at ca199dfc (af2 oracle arm, `data-5caj-template`), so a carry-forward has no pass to stand on; this is a short real-GPU run of the gates jeff named, recorded as `completed`. GPU 2 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=2`; `amd-smi process` showed no process on it before use), every GPU command under `ulimit -c 0` and `timeout -s TERM -k 600 7200`, one GPU process at a time. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m; every `cf-af3` call with an explicit non-af3 `--model=`; `~/.cache/localfold` checked before and after each stage for any `af3am-af3` (absent throughout); no `--accept-model-terms`. Driver in `agent_space/` (not committed): `oracle_arm.py` (the af2 gate's own `main()` with `--only=oracles`, one extra flag on each cf-af2 `--oracle` run; same file as the ca199dfc run). No baseline file written, no fork commit.
+
+**Verdict: completed at e1ce0beb.** Every gate passes; the one miss is `data-test59` under FP8, jeff's 2026-12-17 ruled exception.
+
+### Build and binary identity
+
+```
+bash build.sh af2 af3 ef2       # README's ROCm command; hipcc from the TheRock wheels, offload-arch gfx942
+python3 utils/codeobj_diff.py <ca199dfc binaries> <e1ce0beb binaries>
+```
+- Exit 0, `built ./cf-af2 ./cf-af3 ./cf-ef2`; build log 0 error lines, 595 `warning:` lines (same count as at ca199dfc).
+- `cf-*.arch` stamps (target plus a hash of every source the port is built from) are equal to the ca199dfc build's, which is still on this host: cf-af2 `gfx942 a9c800d6f38ec9a0`, cf-af3 `7e84dbcb290e9f53`, cf-ef2 `06997ed99e7a91ee`.
+- md5 differs (cf-af2 `30cb4521`, cf-af3 `61a42c3d`, cf-ef2 `bbe32846` against ca199dfc's `713da03b` / `fc275579` / `cbf30c6e`) because the two builds sit in different job directories; `codeobj_diff.py` on the two sets: `verdict=identical`, exported symbols and device ISA identical for all three (72, 76, 69 exports). So the compiled program is the ca199dfc one.
+
+### cf-ef2
+
+```
+python3 -c "import gate_baseline as g; print(g.gpu(), g.cuda_baseline('<src>/ef2'))"
+python3 ef2/gate.py --tmp=<dir>
+```
+- Baseline lookup: `mi300x .../ef2/gate-baseline.mi300x.json` (md5 `48a02227`, the A100 file `642d4e51` is a different file), and the gate printed no "no gate baseline" notice. The 6mrr row prints its baseline as `{"plddt": 77.75, "ptm": "0.7318", "rmsd": 1.751}`, this card's file, not the A100's 1.683 A.
+- Gate: **exit 0**. 8 of 8 folds ok: 6mrr 1.751 / 77.75 / 0.7318 (the case the file exists for; at ca199dfc it read 1.752 and MOVED against the A100 file), 1qys 0.997 / 85.06 / 0.9009, 5caj 1.778 / 91.67 / 0.9456, 1brs-complex 0.538 / 94.46 / 0.9660, 6mrr-gol-sep3 1.569 / 77.69 / 0.7416 (ligand 0.041), dna-duplex 57.31 / 0.1599 (nucleic 0.035), rna-hairpin 61.30 / 0.0626 (0.036), kras-sotorasib 86.97 / 0.9350 (ligand 0.017, covalent 1.720). Served (9), batched (8), samples and `--samples=3` served/batched: all rms 0.0000 A, ok. The ef2 oracle arm did not run (no `ef2/data-*` here).
+
+### cf-af2, with the oracle arm
+
+Oracle data: `~/.cache/localfold-af2-oracle/data-*` and `weights-*`, with the three templated oracles from `~/.cache/localfold-af2-oracle-nojit/`. `model.bin` md5: data-5caj-template `fbc37073` (the porter's regenerated, post-c0f7a7a oracle), 1brs-template `5e057240`, 1brs-template-model5 `5a71b0a3`, 1brs `510b1311`, 5caj-seq `c365875c`, 5caj-seq-model3 `4e29a48e`, test59 `42fbee7f`.
+```
+python3 af2/gate.py --tmp=<dir>                          # full gate: folds, refusals, served, batch, multi, oracles (default arm)
+python3 oracle_arm.py <src> <dir> --f32
+python3 oracle_arm.py <src> <dir> --no-fp8
+```
+- Full gate: exit 1, "1 case(s) failed", the one being `data-test59 fast` block 0 3.08e-3 (bound 2e-3), the ruled FP8 case. Held to `af2/gate-baseline.mi300x.json` (no notice). 12 of 12 folds ok, numbers equal to the ca199dfc run to the digit (6mrr 1.884 / 85.34 / 0.6082, 5caj-seq 21.833 / 31.95 / 0.2133, 5caj-template 0.206 / 97.47 / 0.9274, 1brs-multimer 17.221 / 38.34 / 0.1803, 1brs-multimer-template 0.284 / 94.91 / 0.8922, 6mrr-x12-monomer 0.901 / 81.29 / 0.2357, 5caj-msa 1.809 / 96.01 / 0.9136, 5caj-msa-defaults 1.794 / 96.08 / 0.9145, 5caj-template-model2 0.226 / 97.75 / 0.9327, 5caj-seq-model3 22.979 / 31.37 / 0.2151, 1brs-multimer-template-model5 0.245 / 95.75 / 0.9106, 5caj-two-slots 0.205 / 97.48 / 0.9276). Refusals 2 of 2; served and batched 29 rows all rms 0.0000 A; multi ok.
+- Oracle arms (13 of 14 default, 14 of 14 `--f32`, 14 of 14 `--no-fp8`):
+
+| arm | data-5caj-template f32 (atoms / pair / block 0) | data-5caj-template fast | data-test59 fast | misses |
+|---|---|---|---|---|
+| default | 2.19e-6 / 7.89e-7 / 5.43e-7 ok | 4.91e-4 / 4.36e-4 / 3.86e-4 ok | 2.46e-3 / 7.47e-4 / 3.08e-3 FAILED | data-test59 fast only (ruled) |
+| `--f32` | 2.19e-6 / 7.89e-7 / 5.43e-7 ok | same (f32) ok | 7.22e-7 / 2.72e-7 / 3.25e-7 ok | none |
+| `--no-fp8` | 2.19e-6 / 7.89e-7 / 5.43e-7 ok | 4.91e-4 / 4.36e-4 / 3.86e-4 ok | 9.90e-4 / 2.36e-4 / 2.75e-4 ok | none |
+
+  Every figure equals the porter's "after" row in "Porter round 2026-12-21 (linux-gfx942 ...)". The other six cases (1brs, 1brs-template, 1brs-template-model5, 5caj-seq, 5caj-seq-model3, test59 f32) pass in all three arms. So the ca199dfc failure was the stale cached oracle, and against the current one this card's only oracle miss is the ruled FP8 case.
+
+### cf-af3 (sanity)
+
+```
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+```
+- Exit 0, 6 of 6 ok against the A100 file (this card has no af3 file; the gate says so), `--defaults rows` ok. boltz2-6mrr 0.581 / 96.48 / 0.8111, intellifold2-6mrr 1.612 / 85.19 / 0.7007, openbind0-6mrr 1.703 / 83.73 / 0.7947, opendde-6mrr 0.821 / 89.58 / 0.8737, boltz2-5caj-template 0.266 / 97.76 / 0.9757, boltz2-5caj-atp-affinity 1.740 / 95.60 / 0.9622 (log10 IC50 -0.1421, binder 0.3305).
+- Against the ca199dfc run with device-identical binaries, four af3 rows moved by a few thousandths (boltz2-6mrr 0.582 -> 0.581, openbind0 1.702 -> 1.703, 5caj-template 0.268 -> 0.266) and the affinity case by more (1.763 / 95.61 / 0.9627 -> 1.740 / 95.60 / 0.9622; affinity values identical). cf-af2 and cf-ef2 reproduced to the digit. All within the gate's tolerance; recorded as run-to-run variation of cf-af3 on this card, not investigated here.
+
+### Closing checks
+
+- `python3 utils/moatlib.py classify colabfold-cuda ca199dfc e1ce0beb`: `mixed` (three added `ef2/gate-baseline.*.json`, nothing else).
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating the clone's local `main` from `origin/main`).
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty; HEAD `e1ce0beb`.
+- CUDA no-regression gate: not repeated; recorded at this head in "Review 2026-12-21 (linux-gfx950 ...)" (nvcc 12.8.93, `--archs="70 75 80 89 90 100"`, exit 0).
+- Not run (outside this short run): the af2/af3/ef2 `--f32`/all-switches-off fold arms, `test_trunk.py`, the filtered af3 served/batch arms, timings. Those ran at ca199dfc and the device code is identical.
