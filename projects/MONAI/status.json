@@ -6,18 +6,14 @@
   "fork_default_branch": "dev",
   "priority": 0.0,
   "ext_type": "torch-extension",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-11-06T03:59:55Z",
-  "updated_at": "2026-12-21T23:00:29Z",
+  "updated_at": "2026-12-21T23:01:02Z",
   "head_sha": "91bd2d0c65a2fac0ebb6c446386c4c111c35e149",
   "depends_on": [
     "cupy"
   ],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-21T21:35:36Z",
-    "holder": "bf07f43805ce"
-  },
+  "porting": null,
   "waivers": {},
   "platforms": {
     "linux-gfx942": {
@@ -27,7 +23,7 @@
       "failed_sha": null,
       "started_at": "2026-12-17T23:56:52Z",
       "completed_at": null,
-      "updated_at": "2026-12-21T21:35:36Z",
+      "updated_at": "2026-12-21T23:01:02Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -70,8 +66,8 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-21T19:03:00Z",
-    "at": "2026-12-21T21:03:53Z"
+    "since": "2026-12-21T21:35:36Z",
+    "at": "2026-12-21T23:01:02Z"
   },
   "fork_url_ruling": {
     "url": "https://github.com/AMD-Ecosystem/MONAI",
