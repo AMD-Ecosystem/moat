@@ -218,7 +218,12 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-17T14:29:28Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-21T18:56:36Z",
+        "note": "jeff 2026-12-21: defer. Read the kernel log from the host (outside the container) the next time the card is in this state; a ROCm library named there means a bug-report draft, the kernel driver or hardware means a close as not applicable."
+      }
     },
     {
       "id": "colabfold-cuda-speed-tuning",
