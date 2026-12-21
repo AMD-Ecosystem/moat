@@ -9141,6 +9141,29 @@ gfx1100 takes the Volta paths with the `LF_WMMA` fragment layer (`af3/src/arch.c
 bash build.sh af2 af3 ef2     # "compiling ./cf-af2 ./cf-af3 ./cf-ef2 for gfx1100", built all three, exit 0, about 2 min, 0 error lines, 552 warning lines
 ```
 `offload-arch` picked gfx1100 by itself (no `--archs`). md5: cf-af2 `71966545`, cf-af3 `88b907af`, cf-ef2 `6aefbf68`.
+## Validation 2026-12-21 (linux-gfx942, MI300X, validator; revalidation at ca199dfc; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, rocprofv3 from the same wheels)
+
+Scope: `moat-port` @ `ca199dfc72cb5807cedb627969b1efa26e9b8c21` (head_sha = reviewed_sha), `cpp` @ `e81cee2db96884b18ab235133b5ea0d33243033b`, fresh recursive clone at `projects/colabfold-cuda/src`. This platform was `completed` at `f20a43a`; the HIP host code changed since, so it was a full run, no carry-forward. GPU 0 pinned (`HIP_VISIBLE_DEVICES=0`; `amd-smi process` showed no process on any GPU and GFX_ACTIVITY 0 % before use), every GPU command under `ulimit -c 0`. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), and openbind0 and ef2-fast-600m fetched into `~/.cache/localfold` by their first fold; every `cf-af3` call with an explicit non-af3 `--model=`; the chain checked before and after each stage that `af3am-af3` is absent (it was); no `--accept-model-terms`. Drivers in `agent_space/` (not committed): `af2_arm.py`, `af3_arm.py`, `ef2_arm.py` (a gate's fold cases with extra flags, through the gate's own `run_fold`/`run`), `af3_filtered.py` (af3 served and batch arms restricted to the four cleared models, since the gate's served arm also runs `served_seeds`, which passes no `--model=`), `oracle_arm.py` (the af2 oracle arm with one extra flag). No baseline file written.
+
+**Verdict: validation-failed at ca199dfc, on one item: the af2 oracle arm's `data-5caj-template` case misses in both arms.** By jeff's 2026-12-17 FP8 ruling ("Any other oracle miss is still a failure") that is a failure on this card. The evidence below says the cached oracle predates upstream's #65/#73 change to the monomer template torsion features, and no port code defect was found; regenerating that oracle with upstream's current `af2/oracle.py` (which carries `exclude_missing_torsions`) and rerunning the arm is the question for a person or porter. Everything else run passes, or is one of the two ruled situations (data-test59 under FP8; the ef2 6mrr per-card baseline case).
+
+### Which paths ran on this card
+
+The native MFMA kernels are gfx950 only. On gfx942 the build compiles the generic kernels with the first fragment layer (`af3/src/arch.cuh`: `LF_MFMA` is 1 for gfx90a, gfx942 and gfx950 device passes, so the Volta paths' m16n8k16 runs as `v_mfma_f32_16x16x16_f16`, `af3/src/mfma.cuh` `lfMfma16816`).
+- ISA: the gfx942 code objects of the three binaries (split from `.hip_fatbin`, `llvm-objdump -d --mcpu=gfx942`) hold only `v_mfma_f32_16x16x16_f16` (cf-af2 22428 instances in 224 functions, cf-af3 35988 in 252, cf-ef2 26572 in 210; mostly the flash, grid, transition and triangle kernels) and no function in the `mfmaa::`/`mfmat::`/`mfmatri::` namespaces.
+- Kernel trace (`rocprofv3 --kernel-trace --stats`, 6mrr, default path): cf-af2 80 kernels / 13595 dispatches, cf-af3 openbind0 137 / 61416, cf-ef2 108 / 33483; native-namespace kernels 0 in each. Top by time: cf-af2 `gridInK<128,512,4,float,64,1,3>` 76.1 ms / 420, `flashGrid2R<32,2,32,...>` 29.1 ms / 613, `gridOutK` 11.6 ms, `lnGemmK` 10.9 ms; cf-af3 `flashGridHalf<48,4,...>` 146.3 ms / 4800, hipBLASLt `Cijk_Ailk_Bljk_HHS_BH_MT32x32x64` 78.3 ms / 9600, `gridInK` 74.6 ms; cf-ef2 `flashGridHalf<48,...>` 51.1 ms / 1680, hipBLASLt `HSS_BH_Bias` 37.5 ms, `swaWindowMMAK` 32.4 ms.
+- Switches: all nine `--no-mfma-*` switches together give PDBs byte-identical (md5) to the default on 6mrr for cf-af2 (`7a00d99e`, equal to this card's 195aefeb record), cf-af3 boltz2 (`5a52d125`, equal too) and cf-ef2 (`dc5a5eae`), and every all-off gate-case number below equals the default's. So on this card the switches select nothing: what ran is the generic path plus the fragment layer, with hipBLASLt (FP8 on the af2 deep-MSA inputs).
+
+### Build
+
+```
+bash build.sh af2 af3 ef2       # README's ROCm command; hipcc on PATH from the TheRock wheels, no nvcc, offload-arch gfx942
+```
+Exit 0, `built ./cf-af2 ./cf-af3 ./cf-ef2`, 249.1 s through `timeit.sh` (compile); 0 error lines, 595 `warning:` lines. `cf-*.arch`: gfx942. `strings` finds each of the nine `--no-mfma-*` switches in all three binaries. md5: cf-af2 `713da03b`, cf-af3 `fc275579`, cf-ef2 `cbf30c6e`.
+
+### Flags
+
+On 6mrr, cf-af2, cf-af3 (boltz2) and cf-ef2: `--exact` is byte-identical to `--f32` (af2 `f61f0d52`, af3 `4fa5615d`, ef2 `30875b5d`); `--fast` prints "--fast is retired (it named the default, the one precision path) and is ignored" and is byte-identical to the default; the default differs from `--f32`.
 
 ### cf-af2
 
@@ -9168,6 +9191,13 @@ python3 arms.py <src> af2 --tmp=<dir> --label=<arm> --flags=<--f32 | --exact | -
 | 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9275 | +0.000 / +0.00 / +0.0001 |
 
 For reference only: against the A100 file, five cases would miss (5caj-seq, 1brs-multimer, 6mrr-x12-monomer, 5caj-seq-model3, 1brs-multimer-template-model5). They are the ruled per-card cases this card's file already holds, and each is within the rule of its `--f32` fold above.
+python3 af2/gate.py --only=folds,refusals,served,batch,multi --tmp=<dir>
+python3 af2_arm.py <src> <dir> --no-fp8 | --f32 | --exact | "<the nine --no-mfma-* switches>"
+python3 dev/test_trunk.py af2 --model=model_1_ptm
+```
+- Gate: exit 0, held to `af2/gate-baseline.mi300x.json`: 12 of 12 folds ok, 2 of 2 refusals, served 17 of 17 rms 0.0000 A, batch and multi ok. Folds (RMSD / pLDDT / pTM): 6mrr 1.884 / 85.34 / 0.6082, 5caj-seq 21.833 / 31.95 / 0.2133, 5caj-template 0.206 / 97.47 / 0.9274, 1brs-multimer 17.221 / 38.34 / 0.1803, 1brs-multimer-template 0.284 / 94.91 / 0.8922, 6mrr-x12-monomer 0.901 / 81.29 / 0.2357, 5caj-msa 1.809 / 96.01 / 0.9136, 5caj-msa-defaults 1.794 / 96.08 / 0.9145, 5caj-template-model2 0.226 / 97.75 / 0.9327, 5caj-seq-model3 22.979 / 31.37 / 0.2151, 1brs-multimer-template-model5 0.245 / 95.75 / 0.9106, 5caj-two-slots 0.205 / 97.48 / 0.9276.
+- Arms, all exit 0. `--f32` and `--exact` equal to the digit on all 12. Default against `--f32` (the gate's rule: RMSD max(0.05 A, 1% of the `--f32` RMSD), pLDDT 0.5, pTM 0.01): 12 of 12 within; largest 5caj-seq-model3 -0.157 A (tolerance 0.231) / +0.19, 5caj-seq -0.049 A (0.219), 1brs-multimer +0.046 A (0.172). `--no-fp8` differs from the default only on 5caj-msa (1.808 A) and 5caj-msa-defaults (pTM 0.9146), the deep-MSA inputs where the FP8 form engages. All nine switches off: every number equal to the default's.
+- `test_trunk.py af2`: PASS `--f32`, `--no-fp8`, default.
 
 ### cf-af3
 
@@ -9246,3 +9276,69 @@ Read after the linux-gfx1201 validator at `ca199dfc` recorded `blocked` (card c3
 - This is the cause of deferral `hip-startup-sigsegv-gfx1201-intermittent`: the start-up SIGSEGV is the kernel killing the task inside the acquire-vm ioctl. It is a host driver state, not a ROCm user-space library and not the port.
 - `amdgpu_gpu_recover` on 0000:c3:00.0 succeeded twice (`GPU reset(1) succeeded!`, `GPU reset(2) succeeded!`) and a torch smoke test passes on both cards afterwards, but c3:00.0 still reports 15.88 GB of 17.1 GB VRAM in use with no process holding its render node (`mem_get_info` free 0.94 GB). The reset does not return it; a driver reload or host reboot is needed before a 16 GB validation can run there.
 - Dispatch error, no confound: the capture-defect rerun job (`gfx1201-20261221-105208-colabfold-capture-newer`) was dispatched with `--gpu 2`, an index this host does not have (two RX 9070 XT: HIP 0 = e3:00.0, HIP 1 = c3:00.0). Its first sweep failed with `hipErrorNoDevice`; it then waited until the validator had exited (19:49 UTC) before using HIP device 1, so the two did not share the card. Its process starts on that card are the `rocminfo` oopses above (5 to 23 of 100 starts segfault on every ROCm version). Dispatch on this host with `--gpu 1` only. Capture rerun result: plan `colabfold-cuda-capture-sync-copy-newer-rocm-gfx1201.md` in claude-shared; ROCm 10.1.0 and 10.2.0 fail every arm, 10.3.0rc1 and nightly 10.4.0a20261221 pass the NonBlocking ThreadLocal/Relaxed arms (rocm-systems PR 14449), two per-thread-default-stream arms still differ from CUDA's documented behavior.
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python3 af3_filtered.py <src> <dir> boltz2,intellifold2,opendde,openbind0
+python3 af3_arm.py <src> <dir2> --no-fp8 | --f32 | "<nine switches>" boltz2,intellifold2,opendde,openbind0
+python3 dev/test_trunk.py af3 --model=boltz2
+```
+- Gate: exit 0, 6 of 6 ok against the A100 file (no mi300x af3 file): boltz2-6mrr 0.581 / 96.48 / 0.8111, intellifold2-6mrr 1.612 / 85.19 / 0.7007, openbind0-6mrr 1.703 / 83.73 / 0.7947, opendde-6mrr 0.821 / 89.58 / 0.8737, boltz2-5caj-template 0.266 / 97.76 / 0.9757, boltz2-5caj-atp-affinity 1.740 / 95.60 / 0.9622 with log10 IC50 -0.1421, binder 0.3305; `--defaults rows` ok. Served (one server per model) and batch, filtered: exit 0, 16 of 16 rms 0.0000 A. Not run: the served-seeds row (it passes no `--model=`), the af3-model cases.
+- Arms, all exit 0: default against `--f32` 6 of 6 within (largest the affinity case -0.040 A / +0.07 / -0.0013; `--f32` keeps IC50 -0.1421); `--no-fp8` and all nine switches off equal the default on all six.
+- `test_trunk.py af3 --model=boltz2`: PASS x3.
+
+### cf-ef2 (new on this card)
+
+```
+python3 ef2/gate.py --tmp=<dir>                 # default model ef2-fast-600m
+python3 ef2_arm.py <src> <dir2> --no-fp8 | --f32 | "<nine switches>"
+python3 dev/test_trunk.py ef2 --model=ef2-fast-600m
+```
+- Gate: exit 1, held to the A100 file (no mi300x ef2 file). 7 of 8 folds ok; served, batch, both samples checks, `--samples=3` served and batch ok. `6mrr` MOVED: the per-card baseline situation, reported here, no baseline written (a porter's commit under jeff's per-card rule).
+
+| case | default (gate) | `--f32` | A100 baseline | default - f32 |
+|---|---|---|---|---|
+| 6mrr | 1.751 / 77.75 / 0.7318 MOVED | 1.750 / 77.75 / 0.7317 | 1.683 / 77.76 / 0.7333 | +0.001 / +0.00 / +0.0001 |
+| 1qys | 0.997 / 85.06 / 0.9009 | 0.998 / 85.07 / 0.9009 | 0.998 / 85.19 / 0.9020 | -0.001 / -0.01 / +0.0000 |
+| 5caj | 1.778 / 91.67 / 0.9456 | 1.775 / 91.67 / 0.9456 | 1.782 / 91.73 / 0.9460 | +0.003 / +0.00 / +0.0000 |
+| 1brs-complex | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.536 / 94.50 / 0.9662 | +0.000 / +0.00 / +0.0000 |
+| 6mrr-gol-sep3 | 1.569 / 77.69 / 0.7416, ligand 0.041 | 1.568 / 77.73 / 0.7422 | 1.570 / 77.63 / 0.7412 | +0.001 / -0.04 / -0.0006 |
+| dna-duplex | - / 57.31 / 0.1599, nucleic 0.035 | - / 57.29 / 0.1598 | - / 57.30 / 0.1602 | +0.02 / +0.0001 |
+| rna-hairpin | - / 61.30 / 0.0626, nucleic 0.036 | - / 61.30 / 0.0625 | - / 61.31 / 0.0626 | +0.00 / +0.0001 |
+| kras-sotorasib | - / 86.97 / 0.9350, covalent 1.720 | - / 86.97 / 0.9350, 1.73 | - / 87.00 / 0.9352, 1.73 | +0.00 / +0.0000 |
+
+  `6mrr`: RMSD 1.751 A against the A100's 1.683 A is +0.068 A against a 0.05 A allowance (0.018 A past it); pLDDT and pTM are within. This card's `--f32` fold reads 1.750 A, 0.001 A from the default, within the gate's rule. 8 of 8 default folds are within the rule of their `--f32` fold. `--no-fp8` and all nine switches off print the default's numbers on all eight (FP8 is off on HIP for ef2 by construction).
+- Oracle arm: not run on this card. No `ef2/data-*` exists on this host; a CPU-only helper built the eight inputs and the float32 weights export from LocalFold c28b5e46 / colabfold-js 3c565849 and the three MIT checkpoints (kept in `agent_space/ef2-oracle/`, uncommitted), but `ef2/oracle.py` needs esm 3.5.1, which needs Python 3.12 or newer, and the fleet guard refuses any `pip install` outside the job's Python 3.11 venv. Not routed around.
+- `test_trunk.py ef2 --model=ef2-fast-600m`: PASS x3.
+
+### af2 oracle arm
+
+The kept `~/.cache/localfold-af2-oracle/` data and weights with the three templated oracles from `~/.cache/localfold-af2-oracle-nojit/` copied into `af2/` (the same files as the 195aefeb record: model.bin md5 `4a878992` 5caj-template, `5e057240` 1brs-template, `5a71b0a3` model5, `42fbee7f` data-test59), removed afterwards.
+```
+python3 af2/gate.py --only=oracles --tmp=<dir>
+python3 oracle_arm.py <src> <dir> --no-fp8
+```
+- Default: exit 1, 11 of 14 arms ok. f32 arms otherwise atoms 3.7e-7 to 2.5e-5, block 0 2.4e-7 to 3.7e-7; fast arms otherwise within bound.
+  - `data-test59` fast: atoms 2.46e-3, pair 7.47e-4, block 0 **3.08e-3** (bound 2e-3). The ruled FP8 case: the same arm with `--no-fp8` passes (atoms 9.90e-4, pair 2.36e-4, block 0 2.75e-4) and the f32 arm passes (block 0 3.25e-7). These are the 195aefeb figures, so it is not a failure under the ruling.
+  - **`data-5caj-template`, both arms FAILED**: f32 atoms 7.75e-3 (bound 1e-4), pair 2.68e-3 (1e-4), block 0 2.40e-3 (1e-5); fast atoms 7.80e-3, pair 2.71e-3, block 0 2.43e-3 (2e-3). It passed on this card at 195aefeb (f32 block 0 about 3e-7). `--no-fp8`: the same figures (exit 1, 12 of 14 ok; test59 passes, both 5caj-template arms fail).
+- Diagnosis, so the porter does not start from scratch. The first seam that differs is the template's: `cf-af2 data-5caj-template --weights=<model_1_ptm> --oracle=... --recycles=0` prints `template torsion features relRMS 2.192e-02` on both paths. Upstream changed exactly that feature after `f20a43a`: sokrypton `f9c0c35` (#65, "--f32 copied JAX's operation order there") and `c0f7a7a` (#73, "exclude template torsions that are missing an atom, here and in the oracles": the native kernels now write 0 wherever the torsion mask is 0, and `af2/oracle.py` and `af2/dropout_oracle.py` patch `atom37_to_torsion_angles` the same way with `exclude_missing_torsions`). The cached oracle was exported before both. Check: a throwaway build of this head with only #73's `af2/src/templates.cuh` hunk reversed (`git diff c0f7a7a^ c0f7a7a -- af2/src/templates.cuh | git apply -R`, `bash build.sh af2`, in `agent_space/rev73`, not committed) brings the default path back to the old oracle: torsion features 2.11e-6, block 0 3.87e-4, pair 4.33e-4, atoms 3.15e-4, all within the fast bounds. Its `--f32` arm still reads torsion features 2.19e-2, because the pre-#73 code there is #65's JAX-order form, which the old no-JIT oracle never matched. The 1brs templated cases (multimer, whose chis were already masked) pass. Reading: the failing reference predates upstream's own reference change, and the port's template code is upstream's. What would close it: regenerate `data-5caj-template`'s oracle with upstream's current `af2/oracle.py` (in its JAX environment, which this job cannot install) and rerun the arm on this card.
+
+### Wall time (default path, this card)
+
+Whole-process wall seconds, one discarded warm-up, then rounds interleaved (af2, af3 1208, ef2 1208). The handoff's 1208- and 4967-token perf inputs (`s1208`, `s4967`) are not shipped anywhere in the fork, so these are same-length stand-ins: 5caj chain A (261 residues) repeated, the last copy truncated (1208 = 5 chains, 4967 = 20 chains), single sequence, no MSA, no template. They are not the MI355X table's inputs, so compare across cards only loosely.
+
+| case | runs | median |
+|---|---|---:|
+| cf-af2 6mrr-x12 (the gate case's input, `model_1_ptm`) | 13.38, 13.10, 13.07 | 13.1 s |
+| cf-af3 openbind0, 1208 tokens (`--recycles=3 --steps=200 --samples=5 --seed=1 --stages --mem`) | 38.05, 37.89, 37.85 | 37.9 s (trunk 27.1 s, diffusion 6.2 s, confidence 2.6 s in the in-process line) |
+| cf-ef2 ef2-fast-600m, 1208 tokens (`--seed=1`) | 15.44, 15.48, 15.37 | 15.4 s |
+| cf-af3 openbind0, 4967 tokens (same flags) | 1435.1 (warm-up 1397.9) | 1435 s, one timed run (trunk 1193 s of the warm-up's 1392 s; `grid.col`/`grid.row` 26%/26%, `d.transformer` 37% of stage time) |
+
+At 4967 tokens a fold takes about 24 minutes on this path, so the second timed run was stopped. The gate's in-process time for 6mrr-x12-monomer is 9.64 s.
+
+### Closing checks
+
+- CUDA no-regression gate: already recorded at this head (gfx950 validation of ca199dfc above: nvcc 12.8.93, `--archs="80"`, exit 0); not rerun.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating the clone's local `main` from `origin/main`).
+- Documentation: README's AMD paragraph documents the ROCm build (hipcc, `--archs`, `--rocm-path`), the switches and the gfx950 scope; nothing in this round's delta needs more.
+- Integrity: `git status --porcelain` empty in the clone and in `cpp` after the chain; the oracle copies removed; no baseline file written.
+- Telemetry: `timeit.sh` (compile 1, test 22 including the traces), `session.sh`.
+- Not run: the ef2 oracle arm (above), the af3-model cases and served-seeds row (weights rule), `--gpus=2`, the kernel harnesses (no gfx942 native kernel is enabled), OpenFold3 timing, a short-of-room fold.

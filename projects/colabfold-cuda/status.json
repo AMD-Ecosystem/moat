@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-21T19:55:10Z",
+  "updated_at": "2026-12-21T20:08:59Z",
   "head_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
   "depends_on": [],
   "waivers": {
@@ -20,66 +20,6 @@
     }
   },
   "platforms": {
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-      "failed_sha": "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
-      "started_at": "2026-12-17T04:08:58Z",
-      "completed_at": "2026-12-18T04:52:26Z",
-      "updated_at": "2026-12-18T04:52:26Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator",
-      "state": "completed",
-      "validated_prior": [
-        "195aefeb251f36a9c396062994d6b344e68a92f4",
-        "dceaeb5f5704dd8ab314089a33e691e742634a10"
-      ],
-      "carry_forward": {
-        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
-        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
-        "at": "2026-12-18T04:52:26Z",
-        "host_checked": true
-      }
-    },
-    "windows-gfx1151": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-17T04:05:20Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "planner"
-    },
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
@@ -109,83 +49,6 @@
         "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
         "195aefeb251f36a9c396062994d6b344e68a92f4"
       ]
-    },
-    "linux-gfx90a": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": "2026-12-18T04:52:27Z",
-      "updated_at": "2026-12-18T04:52:27Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "validated_prior": [
-        "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
-        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
-        "195aefeb251f36a9c396062994d6b344e68a92f4",
-        "dceaeb5f5704dd8ab314089a33e691e742634a10"
-      ],
-      "last_agent": "validator",
-      "carry_forward": {
-        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
-        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
-        "at": "2026-12-18T04:52:27Z",
-        "host_checked": true
-      }
-    },
-    "linux-gfx1201": {
-      "blocked": true,
-      "blocked_reason": "Card c3:00.0 wedged during the ca199dfc run: 15.1 of 16.3 GB VRAM held with no process on /dev/kfd after killing stuck cf-af2 processes (start-up stalls and a hung cold fold); every start then fails out of memory. amdgpu_gpu_recover is not reachable from the container (no debugfs). Needs a host-side reset, then a full rerun at the head; see notes \"Validation 2026-12-21 (linux-gfx1201 ...)\".",
-      "validated_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
-      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
-      "started_at": "2026-12-17T08:43:46Z",
-      "completed_at": "2026-12-17T16:46:14Z",
-      "updated_at": "2026-12-21T19:48:32Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "reviewer",
-      "validated_prior": [
-        "7f0c9b24673883c9bab893f04300099567ae5b46",
-        "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
-        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b"
-      ],
-      "carry_forward": {
-        "from": "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
-        "to": "195aefeb251f36a9c396062994d6b344e68a92f4",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "delta d5c966e..195aefeb adds four af2 gate baseline JSON files only, no compiled source; this card's af2 folds arm ran 12 of 12 at d5c966e with the committed bytes in place (plan colabfold-cuda-per-ca",
-        "at": "2026-12-17T16:46:14Z",
-        "host_checked": true
-      }
     },
     "linux-gfx1151": {
       "blocked": true,
@@ -252,6 +115,143 @@
         "95ab5977764190b17008266554376a8028c75d23"
       ],
       "last_agent": "reviewer"
+    },
+    "linux-gfx90a": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-18T04:52:27Z",
+      "updated_at": "2026-12-18T04:52:27Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
+        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
+        "195aefeb251f36a9c396062994d6b344e68a92f4",
+        "dceaeb5f5704dd8ab314089a33e691e742634a10"
+      ],
+      "last_agent": "validator",
+      "carry_forward": {
+        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
+        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
+        "at": "2026-12-18T04:52:27Z",
+        "host_checked": true
+      }
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-17T04:05:20Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner"
+    },
+    "linux-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "Card c3:00.0 wedged during the ca199dfc run: 15.1 of 16.3 GB VRAM held with no process on /dev/kfd after killing stuck cf-af2 processes (start-up stalls and a hung cold fold); every start then fails out of memory. amdgpu_gpu_recover is not reachable from the container (no debugfs). Needs a host-side reset, then a full rerun at the head; see notes \"Validation 2026-12-21 (linux-gfx1201 ...)\".",
+      "validated_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
+      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
+      "started_at": "2026-12-17T08:43:46Z",
+      "completed_at": "2026-12-17T16:46:14Z",
+      "updated_at": "2026-12-21T19:48:32Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "7f0c9b24673883c9bab893f04300099567ae5b46",
+        "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
+        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b"
+      ],
+      "carry_forward": {
+        "from": "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
+        "to": "195aefeb251f36a9c396062994d6b344e68a92f4",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "delta d5c966e..195aefeb adds four af2 gate baseline JSON files only, no compiled source; this card's af2 folds arm ran 12 of 12 at d5c966e with the committed bytes in place (plan colabfold-cuda-per-ca",
+        "at": "2026-12-17T16:46:14Z",
+        "host_checked": true
+      }
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+      "failed_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+      "started_at": "2026-12-17T04:08:58Z",
+      "completed_at": "2026-12-18T04:52:26Z",
+      "updated_at": "2026-12-21T20:08:59Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "validation-failed",
+      "validated_prior": [
+        "195aefeb251f36a9c396062994d6b344e68a92f4",
+        "dceaeb5f5704dd8ab314089a33e691e742634a10"
+      ],
+      "carry_forward": {
+        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
+        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
+        "at": "2026-12-18T04:52:26Z",
+        "host_checked": true
+      }
     }
   },
   "license_spdx": "Beerware",
