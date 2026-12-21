@@ -204,3 +204,7 @@
 {"kind":"phase","ts":"2026-12-21T19:37:54Z","phase":"compile","seconds":27.093,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/rx7900-20261221-113248-val-cusz-91c-w32/build-hip -j16"}
 {"kind":"phase","ts":"2026-12-21T19:38:37Z","phase":"test","seconds":31.641,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/rx7900-20261221-113248-val-cusz-91c-w32/build-hip --output-on-failure -j1 --timeout 600"}
 {"kind":"session","ts":"2026-12-21T19:39:11Z","epoch":1797881951.419446,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-21T19:44:23Z","epoch":1797882263.088379,"event":"start","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-21T19:45:45Z","phase":"compile","seconds":65.608,"exit":0,"cmd":"cmd //c start /belownormal /wait /b cmake --build D:\\Develop\\moat\\agent_space\\cusz91win-e\\b -j8"}
+{"kind":"phase","ts":"2026-12-21T19:48:56Z","phase":"test","seconds":185.178,"exit":0,"cmd":"ctest --test-dir /d/Develop/moat/agent_space/cusz91win-e/b -j1 --timeout 600 --output-on-failure"}
+{"kind":"session","ts":"2026-12-21T19:52:19Z","epoch":1797882739.428778,"event":"end","platform":"windows-gfx1151"}

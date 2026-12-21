@@ -2725,3 +2725,20 @@ CUDA no-regression gate: not run here (no CUDA toolkit on this host); "CUDA comp
 Jargon: `python3 utils/jargon.py --port cuSZ` clean (local `master` and `moat-fix-91` created from origin in the fresh clone). Docs: README carries the HIP build paragraph from 0bf9e89a/e5f010df. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at e5f010df.
 
 Verdict: completed at e5f010df (wave32 gate).
+
+## Validation 2026-12-21b (windows-gfx1151 @ e5f010df)
+
+Host: Windows 11, Radeon 8060S (gfx1151, wave32), ROCm 10.2.0 pip SDK `agent_space/cumm_venv` (SDK bin and venv Scripts on PATH, as in the recipe), CMake 3.31.0, Ninja. Fork clone at `e5f010df` (fix round `moat-fix-91`), submodules initialized, tracked tree clean. One GPU process at a time, no loops, `ulimit -c 0`, build at below-normal priority, `CUSZ_TEST_DATA=D:/Develop/moat/agent_space/cusz-test-data` in the environment at configure and run. Scratch `agent_space/cusz91win-e`.
+
+```bash
+cmake -S $SRC -B b -G Ninja -DPSZ_BACKEND=HIP -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$R \
+  -DCMAKE_C_COMPILER=$L/amdclang.exe -DCMAKE_CXX_COMPILER=$L/amdclang++.exe -DCMAKE_HIP_COMPILER=$L/amdclang++.exe -DBUILD_TESTING=ON   # no CMAKE_HIP_ARCHITECTURES
+utils/timeit.sh cuSZ compile -- cmd //c "start /belownormal /wait /b cmake --build b -j8"
+utils/timeit.sh cuSZ test -- ctest --test-dir b -j1 --timeout 600 --output-on-failure
+```
+
+- Configure printed `GPU targets of this machine: gfx1151`; all 82 HIP compiles in `build.ninja` carry `--offload-arch=gfx1151` and nothing else. No build.ninja edit, no extra CMake options. Build 158/158, rc 0.
+- ctest: **100% tests passed, 0 failed out of 79**; all 79 started, 11 rtm_0480 cases Skipped as expected, so 68 pass. No PATH workaround beyond the SDK bin directory the recipe already puts there.
+- CLI sine round trip (1M-point `sin(0.001*i)` f32, `cusz -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000`, then `-x --compare`): archive 210,712 bytes, **`[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`**, as expected. (A first, exploratory run with `-m r2r` gave CR=23.32, which is a different mode, not a discrepancy.)
+- The Windows GPU target detection (0bf9e89a, e5f010df) works: the plain documented command selects gfx1151, where 6022782c had targeted gfx906.
+- The CUDA no-regression gate is a property of the code and is recorded elsewhere for this head; not rerun on this host.
