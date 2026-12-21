@@ -3903,6 +3903,20 @@ Requested by Jeff Daily: validate 0ecc2614 exactly on gfx950 with no property ov
 ### Probe at the head
 
 The measurement's `HipVersionProbe`, compiled against the head's jar and run with the SDK's `tornado-argfile`: `Device version : HIP 9.5`, `hipArchitecture=95`, `hipDefaultsApply=true`, `targetHipDefaultsApply=true`, `hipDefaultCapabilities=[subgroup-shuffle-32, packed-integer-dot, warp-shuffle, shuffle-reduced-fp16-gemv, single-pass-rms, tensor-core-mma, packed-half2-math]`. The bench banners (below) show `KV cache : FP16`, `CUDA graphs : on`.
+## Validation 2026-12-21 (linux-gfx942, MI300X, validator; fork `moat-port` 0ecc2614)
+
+Requested by Jeff Daily: validate 0ecc2614 exactly on gfx942, with no property override, so the shipped gate sets the defaults. Run list from "Porter round 12", What each validator must run (linux-gfx942), plus both LFM2 classes with each LFM2.5-24B method alone, and the six-model bench against round 11's head column. One AMD Instinct MI300X (whole GPU, 304 CUs), `HIP_VISIBLE_DEVICES=3` from the dispatcher, `ulimit -c 0`, `timeout` around every GPU run, everything one at a time on the GPU. Nothing pushed to the fork.
+
+**Result: pass. Completed at 0ecc2614.** Both CPU routes 1234 / 0 / 0 / 1. The 80 classes give 79 classes case-by-case identical to round 11's "after", with the known failures at round 11's exact digits. The one difference is `GpuFp16KvLlama3BAccelTest`, skipped in round 11 for want of its fixtures and now run: it fails all four cases at exactly the digits "Two checks on MI300X at de04cd4a" recorded, the packed-decode rounding class already in `kv-cache-support.md` (not a new pass -> fail). LFM2 5 / 0 and 9 / 0 / 3 as before. Throughput at or above round 11's head column for all six models. No `hipError` and no `AMD_LOG_LEVEL=1` runtime line in any GPU log.
+
+### Toolchain
+
+- One `cp -a` of the chk12 gfx942 job's `tc/` (JDK Temurin 21.0.13.1+2, private Maven repository, TornadoVM v8.3.0 `8f699416` HIP+OpenCL dist built for gfx942, scripts, and the fixtures `models`, `models-all`, `models-extra`, including the Llama-3.2-3B Q8_0 / Q4_0 files that job fetched). No fixture was missing, nothing was fetched.
+- Repointed to this job: a per-file search (`find -type f -size -50M -print0 | xargs -0 -n 200 grep -l fleet/jobs/mi300b`, outside `models*`) found 2222 files; the 1603 text files among them (scripts, `tvm/setvars.sh`, the dist's `tornado-argfile`, `OpenCL-Headers.pc`, TornadoVM build trees that named the chk12, rescope11 and round-1 port jobs) were rewritten with `sed`. Relinked `ocl/libOpenCL.so{,.1}` and `tvm/bin/{bin,sdk}`; `patchelf --set-rpath` on all three `libtornado-ck.so` copies. The copied `var/hip-codecache` and `tvm/bin/__pycache__` were deleted.
+- Second, independent check: a Python byte search of every regular file and symlink under `tc/` (outside `models*`) names no other job except rescope11 `__FILE__` strings of composable_kernel sources inside the three `libtornado-ck.so` and their CMake build objects and compiler-probe binaries, which nothing loads as a path (as earlier jobs recorded). No symlink under `models*` is absolute. `readelf -d` of every `.so` under `tc/` names only this job in RUNPATH.
+- `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx942==10.2.0` into `$FLEET_VENV` (real copies; the image's 10.1.0 untouched), `rocm-sdk init`. `JAVA_HOME`, `which java`, `TORNADOVM_HOME`, `which python3` resolve to this job. `tornado --devices`: 0:0 OpenCL gfx942, 1:0 HIP AMD Instinct MI300X, 192 GB.
+- Fork cloned fresh into `projects/jitllm/src`, `moat-port` = 0ecc2614, `protect-fork` run. Builds and tests ran in that clone; `git status --porcelain` clean at the end.
+- `JAVA_TOOL_OPTIONS` unset for the Maven runs (no `Picked up JAVA_TOOL_OPTIONS` line in any test log) and empty for the bench; `AMD_LOG_LEVEL=1` on the GPU classes, as the gfx950 hipErrorUnknown investigation asks. Scripts in this job's `scripts/` (`cpu.sh`, `accel.sh`, `cmp80.py`, `bytescan.py`) and `tc/bench.sh`; logs and surefire XML in `logs/` (container-local).
 
 ### CPU suite, both routes
 
@@ -4107,3 +4121,64 @@ In the first Qwen3.5 run, several decode repetitions were slow (median 106, spre
 ### The gfx950 TornadoDevicesTest failure, checked on this GPU (diagnostic, not part of the verdict)
 
 After `completed` was recorded, the gfx950 validation of the same head was found to have failed on `TornadoDevicesTest#subgroupShuffle32IsNeverGrantedToADeviceThatIsNotMetal`, on a HIP-only SDK. This host's SDK is HIP+OpenCL, so its default device is OpenCL, and the test passed in both routes above. With HIP made the default device, `JAVA_TOOL_OPTIONS="-Dtornado.hip.priority=50" ./mvnw -B -o -Dtornadovm.sdk test -Dtest=TornadoDevicesTest -Dsurefire.failIfNoSpecifiedTests=false` gives **15 / 1 / 0 / 0, the same test failing**. So the failure is not specific to gfx950: any GPU that 2186ac05 grants `subgroup-shuffle-32` fails that upstream test whenever HIP is the SDK's default device. That includes gfx1100 under the 110 gate. The porter's fix for the gfx950 failure therefore covers this GPU too. When the head moves, this platform comes back as `revalidate` with the run list above. The gfx1100 `completed` stands for the configuration Jeff specified (no property override), where the suite passes.
+./mvnw -B -o clean install                    # default route, TORNADOVM_HOME unset (TornadoVM 8.3.0-jdk21 from Maven Central, cached)
+./mvnw -B -o -Dtornadovm.sdk clean install    # SDK route, TORNADOVM_HOME = the copied 8.3.0 HIP+OpenCL dist
+python3 -m unittest discover -s scripts/tests
+```
+
+- Default route **1234 / 0 / 0 / 1**, BUILD SUCCESS. SDK route **1234 / 0 / 0 / 1**, BUILD SUCCESS. `JITLLM_TEST_MODELS` at `models-all`. As round 12 (1234 / 0 / 0 / 1), round 13 and the round 12 review.
+- Per-test outcomes between the routes differ only in which `ModelLoaderProviderBackendTest` case is the one skip (`trueWithAnAcceleratorReportsTheResolvedBackend` skips on the default route, `trueWithNoAccelerator...` on the SDK route): each is an assumption on whether an accelerator backend is on the class path.
+- Scripts: 177 OK (14 skipped), as round 11 and 12.
+
+### The 80 classes, compared with round 11's "after"
+
+`tc/parity-classes.txt` (the same 80 as round 11), one `./mvnw -B -o verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>` each, one after the other (20:56-23:14Z, 2 h 18 min). Compared per class (totals and the failing/erroring case names) with round 11's logs (rescope11 job `logs/after/`, read only):
+
+| | tests | fail | error | skip |
+|---|---|---|---|---|
+| round 11 after (de04cd4a's 10af8d53 tree, no option) | 262 | 17 | 31 | 33 |
+| 0ecc2614, no option | 262 | 21 | 31 | 29 |
+
+- **79 classes identical**, case for case. The failing ones carry round 11's digits where checked: `LlamaCpuGpuParityAccelTest#llama3_2_1b_unsloth_q4_0_cpuGpuParity` rel L2 0.0565781; Gemma4Q4_0Parity 1219711 violations (7.385%); Gemma4Q8_0BatchedPrefillParity 0.03690%; GpuFp16KvQwen35Q8 0.0842 / 0.0669. The rest as round 11 explained them (Glm5NextDecodeParity, Qwen35MMAQ5_KPairedParity, Qwen35MmaBatchedPrefillWidth256 and its Fp16Kv variant, Qwen35SyntheticParity, the three native-library refusals, the packed-decode `GpuFp16Kv*` classes).
+- **1 difference, `GpuFp16KvLlama3BAccelTest`: 4 skipped -> 4 failed.** Round 11 had no Llama-3.2-3B fixture, so it skipped; the chk12 job fetched them on 2026-12-17. Digits now (min cosine / max rel L2, top-1 1.0): Q8_0 batched 0.99975544 / 0.0246, single-token 0.99911783 / 0.0434; Q4_0 batched 0.99960227 / 0.0284, single-token 0.99799733 / 0.0648. These are exactly the head's-defaults digits of "Two checks on MI300X at de04cd4a" section 1, the int8 packed-decode rounding class that `kv-cache-support.md` lists in the MI300X packed-decode row since round 13. Not a regression and not a new defect.
+
+### LFM2 (whole classes, then each LFM2.5-24B method alone)
+
+| run | result |
+|---|---|
+| Lfm2BatchedPrefillParityAccelTest | **5 / 0 / 0 / 0**: 24B At64 and At512 rel L2 1.96e-4, 0 violations; 8B 6.7e-5 to 1.1e-3 |
+| Lfm2Fp16KvParityAccelTest | **9 / 0 / 3 / 0**: the three native-library refusals (`[GPUL-CFG-002] native libraries ... are not implemented for lfm2moe / Q4_K / BATCH_PREFILL_DECODE on hip`); 24B batched 5.5e-4 (0.30% violations against 45%), 24B single-token and prefill/decode 3.5e-4; 8B 0.057 / 0.060 against 0.12 |
+| 24B At64, At512, Fp16Kv batched, cpuGpu, prefillDecode alone | each pass, the same digits as in the class runs |
+| 24B native At64, native alone | the same refusal (error), as round 11 and 12 |
+
+As round 12's review on this GPU (5 / 0 and 9 / 0 / 3, 24B 2.0e-4).
+
+### Throughput, six models against round 11's head column
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 5`, no option, median tok/s pp512 / tg128:
+
+| model | 0ecc2614 | round 11 head (de04cd4a) |
+|---|---|---|
+| Llama-3.2-1B Q8_0 | 22435 / 599 | 20889 / 602 |
+| Qwen3-4B Q8_0 | 4740 / 212 | 4672 / 212 |
+| Llama-3.1-8B Q8_0 | 4223 / 164 | 3826 / 161 |
+| gemma-4-E2B Q8_0 | 2096 / 170 | 2024 / 156 |
+| Qwen3.5-0.8B Q8_0 | 4158 / 427 | 4053 / 414 |
+| Qwen3-0.6B F16 | 7676 / 602 | 7443 / 592 |
+| LFM2.5-24B-A2B Q4_K_XL (extra) | 1482 / 240 | 1486 / 240 (round 12 review) |
+
+Every banner: `KV cache : FP16`, `CUDA graphs : on`, with no property set, so the gate's gfx942 defaults are in force; `Native libraries : hipBLAS` for Llama and Qwen3, `none` for the others. Llama-3.2-1B pp512 spreads widely within one invocation (recorded before), so its higher median is not a finding.
+
+### Known, ruled gaps seen (none fails validation)
+
+- Packed integer-dot decode rounding: LlamaCpuGpuParity Llama-3.2-1B Q4_0 (0.0566 against 0.055), Gemma4Q4_0Parity (7.385% against 5%), GpuFp16KvLlamaQ4, GpuFp16KvGemma4Q8, GpuFp16KvQwen35Q4 / Q8 and GpuFp16KvLlama3B, all in `kv-cache-support.md`'s MI300X packed-decode row.
+- Gemma4Q8_0BatchedPrefillParity 0.0369% against 0.01% (test debt; the H100 misses it too).
+- Upstream test debt or plan assertions recorded in round 11: Glm5NextDecodeParity, Qwen35MMAQ5_KPairedParity, Qwen35MmaBatchedPrefillWidth256(Fp16Kv)Parity, Qwen35SyntheticParity; native-library refusals for Gemma 4 and LFM2 on HIP.
+- The intermittent `hipErrorUnknown (999)` did not occur (no `GPU Memory Error` or `Unknown Event Type` line at `AMD_LOG_LEVEL=1`).
+
+### Gates
+
+- `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK.
+- Documentation: README documents the HIP build and the defaults on gfx942 (CDNA3, "gfx940 to gfx942, such as the Instinct MI300X"); `kv-cache-support.md` has the MI300X rows.
+- CUDA no-regression: recorded at 90728d53 ("CUDA no-regression check at 90728d53"); 90728d53..0ecc2614 is docs and javadoc only (rounds 13 and 14), so it is not rerun here.
+- `git -C projects/jitllm/src status --porcelain`: clean; HEAD 0ecc2614.
