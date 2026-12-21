@@ -181,6 +181,20 @@
           "reason": "run count corrected before commit: 8 hung runs, one of them with the copy disabled"
         }
       ]
+    },
+    {
+      "id": "migraphx-controlflow-layernorm-compile",
+      "kind": "rocm-bug-report",
+      "component": "AMDMIGraphX",
+      "summary": "MIGraphX 2.19 (TheRock ROCm 10.2) fails to compile a LayerNormalization inside a Loop body, or inside an If it cannot fold, in fp32 as well as fp16 (fuse_reduce error); a Scan body compiles. Reproducers in the round 7 porter and round 7 review sections. Not used by any Autoware model; not part of PR 14. Before drafting: search AMDMIGraphX and rocm-libraries issues, rerun on the newest ROCm and MIGraphX.",
+      "refs": [
+        "projects/autoware_cuda/notes.md: Porter fix round 7 for PR #14",
+        "projects/autoware_cuda/notes.md: Review 2026-12-21 (fix round 7)"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-21T19:59:50Z",
+      "decided": null
     }
   ]
 }

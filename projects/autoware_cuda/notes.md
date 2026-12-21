@@ -2054,3 +2054,7 @@ It is a MIGraphX 2.19 defect, not the port's, and it is wider than a Loop body: 
 - `ldd` of every probe resolves the library to this job's workspace, `libamdhip64` to this job's venv, and `libmigraphx_c.so.3` through `/tmp/awr12`.
 - Every GPU run under `ulimit -c 0` and `timeout`; `amd-smi process -g 4` empty at the start.
 - Deleted at the end: every workspace, source tree, probe build, engine directory, model output and the comgr cache. Kept: scripts and logs under `w/r12`, `w/logs`.
+
+## Ruling 2026-12-21 (jeffdaily): fix round 8 for PR #14
+
+On "Review 2026-12-21 (fix round 7)": R1 option (a), add `reduce_mean`, `sqdiff` and `rsqrt` to the fp32 list only when `mayComputeNormalizationStatistics(model)` holds, so a model without a trigger node keeps its key with or without `fp16_excluded_ops` (test with the reviewer's Abs/Sqrt/Reciprocal/Sigmoid model and `{sigmoid}`; key must be `fp16-excluded sigmoid`); R2, adopt the reviewer's reply wording (name the four normalization operators plus ReduceMean, subgraphs, and the three ONNX Runtime operators; "where one of those operations is left after MIGraphX optimizes the model"). The MIGraphX control-flow compile failure is deferral `migraphx-controlflow-layernorm-compile` (rocm-bug-report): search and rerun on the newest ROCm and MIGraphX before any draft; not in PR #14.
