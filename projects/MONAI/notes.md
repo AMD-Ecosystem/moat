@@ -457,3 +457,102 @@ Answers "Review 2026-12-21" and Jeff's three rulings of 2026-12-21. Base 588f552
 
 ## Lesson for moat-porting: keep TMPDIR short in a fleet job, or DataLoader workers hang
 For the "Fleet hosts" section. A fleet job directory path is long (`/var/lib/jenkins/fleet/jobs/<host>-<date>-<time>-<name>-prompt/...`). Pointing `TMPDIR` into it makes Python's `multiprocessing` resource sharer exceed the 108-byte AF_UNIX socket path limit when a torch DataLoader worker (fork, `num_workers>0`) sends a tensor: the worker's feeder thread logs `OSError: AF_UNIX path too long` to stderr and the main process waits on the queue forever, with no test failure and no timeout. Symptom: a test with `num_workers=2` stops at 0% progress while the main process shows CPU and the workers sit in `do_poll`. Use a short private directory such as `/tmp/<job-tag>` for `TMPDIR` (and delete it at the end). (MONAI porter round 2, gfx942; explains the MLflow `test_dataset_tracking` hang of the 2026-12-21 review)
+
+## Review 2026-12-21 round 2 (reviewer, linux-gfx942): review-passed at 91bd2d0c
+
+Scope: `588f5527..91bd2d0c` on `moat-port`, with the pr-review skill. The merge is reviewed separately from our commits:
+- Upstream part, merge 0cf7b517 of upstream `dev` b4dce70e: https://github.com/AMD-Ecosystem/MONAI/compare/f300d3def29b...b4dce70e165d (the 5 upstream commits), and the merge as applied: https://github.com/AMD-Ecosystem/MONAI/compare/588f5527e0c9...0cf7b5178da2
+- Our commits eb139503, a6493995, 476a0936, be44a64a, 91bd2d0c: https://github.com/AMD-Ecosystem/MONAI/compare/0cf7b5178da2...91bd2d0c65a2
+
+A child agent fact-checked the one finding and tried to break the claims below. It confirmed the finding and found no new defect. There is no finding in code, tests or docs. The one finding is in an already-pushed commit message, so it goes on the squash list and does not block. Verdict: review-passed at 91bd2d0c.
+
+### Environment
+- The porter job's venv (mi300c-20261221-133037) was copied with `cp -al` into this job's `$FLEET_VENV`; the dispatcher's venv was set aside.
+- The 158 text files naming the porter job were rewritten with `sed -i` (new inode, so the porter's files are untouched) and `__pycache__` was dropped. Afterwards, `grep -rl` for the porter and round-1 reviewer job ids over the venv (binaries included) found 0 files, and the editable `.pth`/finder points at this job's clone.
+- Fresh fork clone in this job (`--reference ... --dissociate`), `protect-fork MONAI`, and a local `dev` branch at b4dce70e.
+- rocPyDecode 8f3f715 was rebuilt in this job with the installation-doc commands.
+- Torch 2.15.0+rocm10.2.0, HIP 7.17.26434, MI300X `gfx942:sramecc+:xnack-`, `HIP_VISIBLE_DEVICES` as pinned.
+- Test env as the porter's: `LD_PRELOAD=<devel>/lib/libamdhip64.so`, `PYTHONPATH=<src>:<rocpyjpeg>/lib`, `ROCM_PATH`/`LIBVA_DRIVERS_PATH` unset, private MIOpen db, `OPENBLAS_NUM_THREADS=32`, `TMPDIR=/tmp/r2monai` (short, per the porter's lesson), `ulimit -c 0`, and a timeout on every GPU run.
+
+### Missing-target detection (eb139503), run on hardware
+`monai._C` was built four times in this job with `PYTORCH_ROCM_ARCH=<x> BUILD_MONAI=1 $FLEET_VENV/bin/python -m pip install --no-build-isolation --no-deps -v -e .`. Each build has one code object (`strings _C.so | grep amdgcn-amd-amdhsa--`), and its build log carries `-DMONAI_ROCM_ARCH_LIST=<x>`.
+
+The probe (`r2_fallback.py`) runs Resample, SpatialResample (affine) and Warp (3-D DDF) on the GPU, counts `grid_pull`/`grid_sample` calls, and compares against the native GPU path (`USE_COMPILED` patched False) exactly and against the CPU.
+
+| build | `rocm_arch_list()` | `_compiled_unsupported` | Resample / SpatialResample / Warp calls | vs native GPU | direct `grid_pull` (old decision) |
+|---|---|---|---|---|---|
+| gfx90a | `gfx90a` | True | grid_sample 1, grid_pull 0 (each) | exact (`torch.equal`) for all three | sum 0.0 vs 29.36, no error |
+| gfx942:xnack+ | `gfx942:xnack+` | True | grid_sample 1, grid_pull 0 (each) | exact for all three | sum 0.0 vs 29.36, no error |
+| gfx9-4-generic | `gfx9-4-generic` | False | grid_pull 1, grid_sample 0 (each) | max 1.6e-6 / 0 / 9e-7 | correct (6e-8) |
+| gfx942 | `gfx942` | False | grid_pull 1, grid_sample 0 (each) | max 1.6e-6 / 0 / 9e-7 | correct (6e-8) |
+
+- After the fallback runs, the next kernel launch is fine: no invalid code object was ever launched.
+- `test_spatial_gpu_support.py`: 24 passed with each of the gfx90a, gfx942:xnack+ and gfx942 builds.
+- With `HIP_VISIBLE_DEVICES=-1`: 22 passed and 2 GPU tests skipped, with and without `BUILD_MONAI`. So `TestRocmCompiledTargets` runs on a host with no GPU.
+
+### setup.py and the arch list, run
+`get_extensions()` was run from setup.py with `setup()` stubbed (`setup_macros.py`):
+- `PYTORCH_ROCM_ARCH="gfx942;gfx90a"`: `MONAI_ROCM_ARCH_LIST=gfx942,gfx90a`, and the nvcc args stay `[]`.
+- `PYTORCH_ROCM_ARCH` unset: `gfx942`, the visible GPU with its features stripped, as torch does.
+- No visible GPU, with and without `FORCE_CUDA=1`: no macro. This is the empty-list case, which keeps the compiled path.
+- `_get_rocm_arch_flags` deleted from torch: no macro, and the build is otherwise unchanged.
+- A faked CUDA torch (`IS_HIP_EXTENSION=False`): macros `AT_PARALLEL_OPENMP, MONAI_TORCH_VERSION, WITH_CUDA`, the same as upstream.
+
+Torch's helper reads the same `extra_compile_args["nvcc"]` list in both build paths (`cpp_extension.py` :966 and :1041). It exists in pytorch since 616beb14 (2020-02, v1.5.0), and MONAI requires `torch>=2.12.1`, so the `getattr` fallback is never reached on a supported torch.
+
+### CUDA side, run
+- The CUDA branch of `_compiled_unsupported` is unchanged from upstream b4dce70e: the diff only inserts the `torch.version.hip` block after the CPU return.
+- `ext.cpp` at 91bd2d0c and at b4dce70e was compiled as a CUDA build's host compile does (g++ `-std=c++20 -c -DWITH_CUDA -DMONAI_TORCH_VERSION=21500 -DTORCH_EXTENSION_NAME=_C`, torch and Python includes, no ROCm macro): 0 errors for both.
+- With `-E`, the new binding preprocesses to `return std::string();` without the macro, and to `"gfx90a,gfx942:sramecc+:xnack-,gfx9-4-generic"` with it.
+- The real nvcc build and a CUDA GPU run are still owed on the mi355 host (porter's cuda-not-validated line).
+
+### Findings 1-3 and the new 4:2:2 sample
+- 1: the functional.py docstring now states the real behavior: zeros, an error only at a later launch, and the target comparison.
+- 2: the test comment describes chroma replication for both subsampled modes. `color3d_jpeg_baseline.dcm` (pydicom download set, not bundled) is in `SAMPLES` with (80, 3.0), the bounds of the other subsampled streams; measured max 18, mean 0.059 in round 1 and in the porter's round.
+- 3: the frame-check docstring says what is checked; the child agent matched it to the code.
+- Downloads blocked (proxy to 127.0.0.1:9, empty `HOME`): the integration test skips color3d only ("not available from pydicom"); pydicom returns None rather than raising. Under pytest 7.3.2, a failing subtest is still reported when a later subtest skips (checked with a toy test), so putting color3d last hides nothing.
+
+### Merge 0cf7b517
+- `git merge-tree --write-tree 588f5527 b4dce70e` gives tree f9e3f3da, which is exactly the merge commit's tree. No hand resolution, and nothing dropped.
+- `b4dce70e..0cf7b517` touches the same files as `f300d3de..588f5527`, and `588f5527..0cf7b517` the same 47 files as `f300d3de..b4dce70e`. For each of the 47, the added and removed lines are identical.
+- Spot check of merged modules (HEDJitter, ContrastiveLoss, to_cupy): 118 passed; the 4 errors are `tests/test_utils.py` helpers collected as tests when the file is named directly.
+
+### be44a64a and 91bd2d0c
+- be44a64a changes only comments, a docstring, one test comment and the label string `"4:2:0 colour"`, which is used only in a reason message. Normalizing the spelling leaves the diff empty, and `git grep -i colour` is empty at head.
+- The installation note matches setup.py and torch: `PYTORCH_ROCM_ARCH`, otherwise the GPUs visible at build time, and the grid_sample fallback for Resample/spatial_resample/Warp.
+- Considered and not raised: a device covered by a compiled generic target is literally "not among" the named targets yet uses the compiled kernels, which reads naturally as covered.
+- The note does not mention the direct `_C` ops; see question 1 below.
+
+### Plan test lists at 91bd2d0c (gfx942 build)
+- List 1: **686 passed, 0 skipped, 0 failed** (119.6 s).
+- List 2: **98 passed, 8 skipped, 0 failed**. The skips are 5 + 2 nvImageCodec absent and 1 Kvikio cross-backend.
+- `MONAI_DICOM_READER=rocjpeg` rocJPEG tests: **18 passed**.
+- `torch.cuda.gds.is_available()` is True, and the temp filesystem is overlayfs.
+- These match the porter.
+
+### Hygiene
+- Titles are 29 to 69 characters, and each `[ROCm]` prefix is earned.
+- Every commit has `Signed-off-by: Jeff Daily <jeff.daily@amd.com>` and "Authored with Claude.", with no Co-Authored-By.
+- `jargon.py --port MONAI` is clean, and `prose.py` is clean on all six messages.
+
+### Commit Hygiene (squash list only, not blocking)
+1. eb139503, Test Plan: "with the reviewer's direct grid_pull probe and a Resample comparison against a CPU grid_sample reference" gives no command or code for either probe, so the check cannot be reproduced from the message. Replace it with a short fenced `python -c` probe, or name `tests/transforms/test_spatial_gpu_support.py::TestRocmCompiledTargets::test_resample_falls_back_on_missing_target` as the reproducible form. Added to the PR-preparation squash list beside the porter's items, which stand: 01a1f438 Test Plan cmake flags, `rocm[libraries,devel]` backticks, the bc666e12 rationale, the 01a1f438 4:2:2 and "complete scan" claims, "colour" in 01a1f438 and a6493995, and the DCO sign-off on every squashed commit.
+
+### Porter's questions (reviewer's view)
+- (1) Empty list or an older `_C` keeps the compiled path: acceptable.
+  - On a supported torch the list is empty only when no GPU is visible and `PYTORCH_ROCM_ARCH` is unset (measured: no macro), or when someone passes their own `--offload-arch` flags.
+  - Falling back in that case would slow every such build for no evidence of a mismatch.
+- (2) Torch's private `_get_rocm_arch_flags`: keep it.
+  - It is what the build itself calls on the same arguments, so the list cannot drift from the compiled code objects.
+  - It has existed unchanged in name since torch 1.5, and the `getattr` guard degrades to the prior behavior.
+  - Passing `--offload-arch` explicitly would mean re-implementing torch's `PYTORCH_ROCM_ARCH`/visible-GPU logic in setup.py, and that copy can diverge.
+  - Say this in one line of the PR body so the upstream reviewer sees it was a choice.
+- (3) Direct `_C` ops on a missing target (and the nvcc question): see the questions for Jeff below.
+
+### Questions for Jeff (one per item, each with a recommendation)
+1. The direct `_C` ops still give silent wrong results on a ROCm build without the device's target. These are `grid_pull`/`grid_push`/`grid_count`/`grid_grad` called directly, plus the bilateral, PHL and trainable filters. Upstream has the same behavior on CUDA for a missing sm.
+   - Recommendation: agree with the porter. Ship as the ruling scoped it (resample/Warp check only), and name the limitation in the PR body.
+   - Then offer the upstream maintainers a follow-up that raises in those ops when `rocm_arch_list()` lacks the device. That one check would cover all of them, and it is a separate behavior change they should choose.
+2. The nvcc compile and CUDA GPU run are owed because setup.py and `ext.cpp` changed.
+   - Recommendation: dispatch it to the mi355 host before the port is presented, as the porter wrote: `BUILD_MONAI=1 pip install --no-build-isolation -e .` against a CUDA torch, then `test_spatial_gpu_support.py`, `test_grid_pull.py` and the plan's GDS/nvImageCodec list.
+   - This review could only run the host-compiler proxy.
