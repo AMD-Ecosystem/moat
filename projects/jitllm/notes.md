@@ -3776,3 +3776,38 @@ Items 14-18 are untouched by this round and stand; the squashed 2186ac05 message
 ### Questions for Jeff
 
 None.
+
+## Porter round 14 (docs only: review round 13's finding 1) (2026-12-21, linux-gfx942, MI300X host)
+
+Requested by Jeff Daily, fixing review round 13's one finding. Fork `moat-port` 71a2689b -> **0ecc2614** (one commit on top, no merge, no amend, no force), `pr-state` none. Stage `changes-requested -> porting` (lock taken by linux-gfx942) -> `ported`, lock released. No GPU run and no test run beyond `spotless:check` (none needed: one Markdown file changed; `classify jitllm 71a2689b 0ecc2614`: doc-only, arch-independent, inert).
+
+### Toolchain
+
+- One `cp -a` of the review13 job's `tc/jdk` (Temurin 21.0.13.1+2) and `tc/m2` into this job's `tc/`. A per-file search (`find -type f -print0 | xargs -0 -n 200 grep -l fleet/jobs/`) found nothing and no symlink under `tc/` is absolute. `which java` and `python3` resolve to this job (`$FLEET_VENV/bin` first on PATH). No fixtures copied (no test run).
+- Fork cloned fresh; `git fetch origin main:main` for jargon; `protect-fork` run.
+
+### The commit (71a2689b..0ecc2614)
+
+- **0ecc2614** `[ROCm] State the Llama-3.2-3B modes in the HIP packed-decode rows` (65), `docs/architecture/kv-cache-support.md` only: in the three HIP packed-decode rows (lines 55, 57, 59: MI300X, MI355X, W7800) the Mode cell "as CUDA" becomes "as CUDA; Llama-3.2-3B: single-token, batched prefill", the reviewer's text. No other cell, family mode or figure changed. Message: rationale, "Authored with Claude.", Test Plan with literal commands, no trailers, ASCII.
+
+Compare: https://github.com/AMD-Ecosystem/jitllm/compare/71a2689b...0ecc2614
+
+### Gates and checks
+
+- `git diff --stat 71a2689b` (at 0ecc2614): `docs/architecture/kv-cache-support.md` 6 (3+ / 3-), one file. No non-ASCII character in an added line.
+- `./mvnw -B -o -Pspotless spotless:check`: BUILD SUCCESS.
+- `python3 utils/jargon.py --port jitllm`: clean. `python3 utils/prose.py` on the message: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Title 65 characters. `git -C projects/jitllm/src status --porcelain`: clean.
+- `git -C projects/jitllm/src push origin moat-port`: 71a2689b..0ecc2614 (`ls-remote` verified). `advance-head jitllm 0ecc2614059f4c18ab2a725e2f5cddb6935004f1`.
+
+### What the review must check
+
+- The three Mode cells read "as CUDA; Llama-3.2-3B: single-token, batched prefill" and nothing else in the file changed.
+- Squash list item 19 now holds after the fix; items 14-18, 20 and 21 are untouched by this round and stand for the PR-preparation squash.
+
+### What each validator must run
+
+Nothing new: the delta is doc-only, so prior evidence may be carried forward per platform where the tooling accepts it, with the run lists in "Porter round 12", What each validator must run.
+
+### Questions for Jeff
+
+None.
