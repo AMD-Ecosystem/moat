@@ -2433,3 +2433,7 @@ open(p, "w").write(t.replace(old, new))
 ```
 
 Nop variant `k` (replacement text): `#if defined(__HIP_DEVICE_COMPILE__)`, `k` lines of `    asm volatile("s_nop 0");`, `#endif`, then the original five lines unchanged. The alignment build added, after `-enable-dfa-jump-thread=false` in `warp.cu`'s hipRTC options: `if (const char* extra = std::getenv("WARP_EXTRA_MLLVM")) { stored_options.push_back("-mllvm"); stored_options.push_back(extra); }`, in a throwaway worktree.
+
+## Ruling: BVH stack-index shortcut (2026-12-21)
+
+jeff ruled (b) after porting session 8: close the gfx942 ray/sphere remainder with no code change. Session 8 showed the remaining gap is code placement (an 8 `s_nop` pad at the start of `bvh_query()` alone gives 1.17's numbers, timings repeat every 32 bytes, and a 64-byte branch-target alignment build makes every variant equal), not GH-1864's stack index. The fork stays at 67342f9f for this item; no wave32 run or nvcc check is owed for it, and the release notes need no line about it.
