@@ -27,7 +27,7 @@ ordering; `std::expected<std::any, E>` constraint recursion with libstdc++ 14).
 (LichtFeld-Studio)
 
 **The vcpkg toolchain already overrides `add_library`/`add_executable`.** A second
-top-scope override (the MPPI retag trick) makes `_add_library` point at vcpkg's override,
+top-scope override that retags `.cu` sources as HIP makes `_add_library` point at vcpkg's override,
 which recurses. In a vcpkg project retag `.cu` sources with a pass over all targets after
 the subdirectories are added: walk `BUILDSYSTEM_TARGETS` and `SUBDIRECTORIES`, and use
 `set_source_files_properties(... TARGET_DIRECTORY <tgt> PROPERTIES LANGUAGE HIP)` with paths
@@ -236,12 +236,12 @@ symbols one TU at a time, so without a flag it stops with
    ```
 
    On Windows, `-fgpu-rdc` under a clang-cl driver also meets the `/Fo` bundler bug
-   (windows.md, "CMake's HIP link rule mangles MSVC-style flags and paths"); apply the
+   (windows.md, "Linking HIP through CMake: what each compiler arrangement needs"); apply the
    compile-rule fix given there before judging the flag.
 
 2. **A `__CUDACC__`/`__HIPCC__` guard** around the definitions moved into the header, with the
-   declarations left unconditional (the shape and the two-phase-lookup reason are two entries
-   below). It costs two edited files and it drops the `.cu` from the source list, but it puts
+   declarations left unconditional (the shape and the two-phase-lookup reason are in the entry
+   "Moving the bodies into a host-reachable header UNGUARDED silently breaks the CUDA build" below). It costs two edited files and it drops the `.cu` from the source list, but it puts
    NOTHING on the link interface, so consumers are unaffected.
 
 Both were measured on the same project (HEonGPU, gfx90a, ROCm 7.2.1): 20/20 suites pass
