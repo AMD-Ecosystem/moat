@@ -2217,3 +2217,7 @@ for k in base:
     ratios = [f"{data[v][k] / base[k]:.2f}" for v in variants[1:]]
     print(f"| {k[0]} | {k[1]} | {k[2]} | {k[3]} | " + " | ".join(cells) + " | " + " | ".join(ratios) + " |")
 ```
+
+## Ruling: gfx1201 host fault (2026-12-21)
+
+jeff ruled (a). The Phase 3 gfx1201 check stopped on a host fault (HIP init segfault in about 1 of 3 process starts even with no GPU visible, apport core-pipe zombies, 5.7 GB of VRAM held on card c3:00.0 with no process). Once the host has no running fleet jobs: recover c3:00.0 under the standing per-card approval and rerun a 30-start `hipGetDeviceCount` check. If any start still faults, reboot the host after checking the fleet ledger and GPU holders in separate steps, then rerun the startup check and the gfx1201 one- and two-GPU full suites.
