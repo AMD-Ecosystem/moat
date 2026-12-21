@@ -200,3 +200,7 @@
 {"kind":"phase","ts":"2026-12-21T19:36:03Z","phase":"compile","seconds":37.239,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi200-20261221-113244-val-cusz-91c/build-hip -j32"}
 {"kind":"phase","ts":"2026-12-21T19:36:54Z","phase":"test","seconds":42.705,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/mi200-20261221-113244-val-cusz-91c/build-hip --output-on-failure -j1 --timeout 600"}
 {"kind":"session","ts":"2026-12-21T19:37:27Z","epoch":1797881847.075781,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-21T19:36:50Z","epoch":1797881810.919873,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-21T19:37:54Z","phase":"compile","seconds":27.093,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/rx7900-20261221-113248-val-cusz-91c-w32/build-hip -j16"}
+{"kind":"phase","ts":"2026-12-21T19:38:37Z","phase":"test","seconds":31.641,"exit":0,"cmd":"ctest --test-dir /var/lib/jenkins/fleet/jobs/rx7900-20261221-113248-val-cusz-91c-w32/build-hip --output-on-failure -j1 --timeout 600"}
+{"kind":"session","ts":"2026-12-21T19:39:11Z","epoch":1797881951.419446,"event":"end","platform":"linux-gfx1100"}

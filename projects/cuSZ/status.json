@@ -7,13 +7,12 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-21T19:37:23Z",
+  "updated_at": "2026-12-21T19:39:07Z",
   "head_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
   "depends_on": [],
   "pr_url": "https://github.com/szcompressor/cuSZ/pull/91",
   "pr_number": 91,
   "pr_opened_at": "2026-06-25T21:25:23Z",
-  "porting": null,
   "waivers": {},
   "pr_state": "open",
   "license_spdx": "BSD-3-Clause",
@@ -49,33 +48,6 @@
         "6022782c60c743fd67c076b66e5509fda53e4fbd"
       ]
     },
-    "linux-gfx1100": {
-      "state": "completed",
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "6022782c60c743fd67c076b66e5509fda53e4fbd",
-      "started_at": "2026-06-25T06:44:27Z",
-      "completed_at": "2026-12-17T21:33:53Z",
-      "updated_at": "2026-12-17T21:33:53Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator",
-      "validated_prior": [
-        "11140547",
-        "68910da92b4f733294e4f54a3af7e5898d818517"
-      ]
-    },
     "windows-gfx1201": {
       "state": "completed",
       "blocked": false,
@@ -105,6 +77,34 @@
         "at": "2026-06-25T21:19:33Z"
       }
     },
+    "linux-gfx1100": {
+      "state": "completed",
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
+      "started_at": "2026-06-25T06:44:27Z",
+      "completed_at": "2026-12-21T19:39:07Z",
+      "updated_at": "2026-12-21T19:39:07Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "validated_prior": [
+        "11140547",
+        "68910da92b4f733294e4f54a3af7e5898d818517",
+        "6022782c60c743fd67c076b66e5509fda53e4fbd"
+      ]
+    },
     "linux-gfx1201": {
       "blocked": false,
       "blocked_reason": null,
@@ -131,6 +131,29 @@
         "b61a885ead636e9e3d3b2608360883c07ee41314"
       ]
     },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-04T00:30:14Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer"
+    },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
@@ -153,29 +176,6 @@
         "last_session_at": null
       },
       "state": "validation-failed",
-      "last_agent": "reviewer"
-    },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-04T00:30:14Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
       "last_agent": "reviewer"
     }
   },

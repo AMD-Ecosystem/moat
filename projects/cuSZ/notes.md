@@ -2691,3 +2691,37 @@ CLI sine 1M round trip (`np.sin(0.001*np.arange(1000000)).astype(np.float32)`, `
 CUDA no-regression gate: not run here (no CUDA toolkit on this host); the 0bf9e89a nvcc 12.8 check covers the CUDA path and e5f010df touches only the WIN32 block and README.
 
 Jargon: `python3 utils/jargon.py --port cuSZ` clean (needs local `master` and `moat-fix-91` branches in the fork clone; a detached fresh clone answers "cannot resolve master..moat-fix-91"). Docs: README.md:54 documents the HIP target default and override. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at e5f010df.
+## Validation 2026-12-21 (linux-gfx1100 @ e5f010df -- PASS, single clean run, no retries)
+
+Purpose: plain revalidation at the review-passed head e5f010df (0bf9e89a + e5f010df on top of 6022782c, validated here 2026-12-17). `moatlib.py classify cuSZ 6022782c e5f010df` -> `class=mixed arch_independent=False inert=False` (CMakeLists.txt, cmake/hip-targets.cmake), so no carry-forward; a fresh build and full run instead. Checked first: `moatlib.py show cuSZ` had head_sha = reviewed_sha = e5f010df, stage review-passed.
+
+Platform: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3, wave32), ROCm 10.1.0 pip SDK (AMD clang 24.0.0git), CMake 3.31.6, Ninja, kernel 6.8.0-149. HIP_VISIBLE_DEVICES=0 (dispatcher pin, kept; HIP device 0 = amd-smi GPU 2, idle at 0% GFX and 0 GB VRAM before the run; amd-smi GPU 1 was busy with another container's work, not this card). ulimit -c 0, one GPU process at a time. Fresh fork clone at projects/cuSZ/src, detached at e5f010df (moat-fix-91), third_party/lc 1cac09c9. Datasets copied into <job>/cusz-test-data from the 2026-12-17 gfx1100 job (CESM/CLDHGH.f4 25,920,000 B, HURR/Uf48.f4 100,000,000 B, NYX/velocity_x.f32 536,870,912 B; RTM/0480 absent, not public).
+
+Plain configure (no CMAKE_HIP_ARCHITECTURES), configure only, separate tree:
+
+```bash
+export CUSZ_TEST_DATA=<job>/cusz-test-data      # read from the environment at configure time
+cmake -S $SRC -B <job>/build-plain -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_PREFIX_PATH=$(rocm-sdk path --root) -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+```
+
+rc 0; no "GPU targets of this machine" message (the new detection is WIN32-only, as intended); CMake's own rocm_agent_enumerator path wrote `CMAKE_HIP_ARCHITECTURES:STRING=gfx1100;gfx1100;gfx1100;gfx1100` (one entry per card on this four-card host, all gfx1100), and every `--offload-arch` in build.ninja is gfx1100. So the plain Linux configure still targets this card, as at 6022782c.
+
+Documented build and test, fresh build directory:
+
+```bash
+cmake -S $SRC -B <job>/build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx1100 -DCMAKE_PREFIX_PATH=$(rocm-sdk path --root) -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+utils/timeit.sh cuSZ compile -- cmake --build <job>/build-hip -j16      # 158/158, rc=0, 0 errors (warnings only)
+utils/timeit.sh cuSZ test -- ctest --test-dir <job>/build-hip --output-on-failure -j1 --timeout 600
+```
+
+`llvm-objdump --offloading build-hip/libpsz_cu_core.so` -> 16 code objects, gfx1100 only.
+
+**68 PASS / 11 SKIP / 0 FAIL of 79** (31.6 s, "100% tests passed, 0 tests failed out of 79"), rc=0, one invocation, no `--repeat`, no crash of any kind. All 11 skips are rtm_0480 (dataset not public). test_hfd26_fused_vs_two_kernel (1.10 s), the CESM CLDHGH matrix with the LC cases, the Hurricane and NYX round trips and the non-GPU tests pass. Same result as 6022782c on this platform.
+
+CLI sine 1M round trip (`np.sin(0.001*np.arange(1000000)).astype(np.float32)`): `cusz -z -t f32 -m abs -e 1e-3 -l 1000000 -i sine.f32` rc 0, then `cusz -x -i sine.f32.cusza --compare sine.f32` rc 0 -> `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, within the bound and identical to 6022782c and the other platforms.
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host); "CUDA compile check 2026-12-21 (nvcc 12.8)" at 0bf9e89a covers the CUDA path, and e5f010df touches only the WIN32 block and one README sentence (per "Review 2026-12-21b").
+
+Jargon: `python3 utils/jargon.py --port cuSZ` clean (local `master` and `moat-fix-91` created from origin in the fresh clone). Docs: README carries the HIP build paragraph from 0bf9e89a/e5f010df. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at e5f010df.
+
+Verdict: completed at e5f010df (wave32 gate).
