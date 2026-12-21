@@ -2549,3 +2549,19 @@ utils/timeit.sh cuSZ test -- ctest --test-dir $B -j1 --timeout 600 --output-on-f
 - CLI sine round trip (1M-point `sin(0.001*i)` f32): `cusz.exe -z -i sine.f32 -t f32 -m abs -e 1e-3 -l 1000000 --report cr,psnr` rc 0, then `-x -i sine.f32.cusza --compare sine.f32` rc 0: `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, identical to the Linux records.
 
 Verdict: validation-failed (plain). The GPU run passes with the arch pinned, but the port's plain Windows configure builds for the wrong GPU. Fix for the porter: carry the amdgpu-arch based default from the cuSZ-0.19 line (or equivalent) so an unset CMAKE_HIP_ARCHITECTURES resolves to the machine's GPU on Windows; then a Windows rebuild and the 68/11/0 run close it.
+
+## Port fix 2026-12-21 (Windows GPU target detection)
+
+windows-gfx1151 porter, ruled by jeff after the validation entry above (plain Windows configure targeted gfx906). New commit on moat-fix-91: `0bf9e89a` "[ROCm] Target the build machine's GPU on Windows by default" (parent 6022782c), adapted from the cuSZ-0.19 line's a322d5d2 without the PSZ_HIP_ALL_TARGETS part. It adds `cmake/hip-targets.cmake`, included from the top CMakeLists.txt between the HIP branch's `cmake_minimum_required` and `project()`: on WIN32 only, with neither CMAKE_HIP_ARCHITECTURES nor ENV{HIPARCHS} set, it runs `amdgpu-arch` found beside CMAKE_HIP_COMPILER / ENV{HIPCXX} or under `<root>/lib/llvm/bin` of CMAKE_PREFIX_PATH, ROCM_PATH, HIP_PATH, and caches its output as CMAKE_HIP_ARCHITECTURES; missing tool or empty output leaves CMake's default. The README had no HIP build text beyond the backend mention, so it gains one paragraph after the CUDA block: the HIP target default (machine GPUs unless CMAKE_HIP_ARCHITECTURES / HIPARCHS) and the Windows settings (Ninja, ROCm compilers from lib/llvm/bin, CMAKE_PREFIX_PATH). Linux and CUDA paths untouched (WIN32 guard; the file is included only on the HIP branch). `jargon.py --port cuSZ`: clean.
+
+Check (ROCm 10.2.0 pip SDK, `agent_space/cumm_venv`; env as in the validation entry but with `lib/llvm/bin` deliberately NOT on PATH, so the compiler-directory hint is what finds amdgpu-arch; scratch `agent_space/cusz91win-c`):
+
+```bash
+cmake -S $SRC -B $B -G Ninja -DPSZ_BACKEND=HIP -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$R \
+  -DCMAKE_C_COMPILER=$L/amdclang.exe -DCMAKE_CXX_COMPILER=$L/amdclang++.exe -DCMAKE_HIP_COMPILER=$L/amdclang++.exe -DBUILD_TESTING=ON
+# rc 0; "-- GPU targets of this machine: gfx1151"; CMakeCache CMAKE_HIP_ARCHITECTURES:STRING=gfx1151; build.ninja: 82 x --offload-arch=gfx1151, no other arch
+utils/timeit.sh cuSZ compile -- cmd //c build.cmd   # start /belownormal /wait /b cmake --build $B -j8 -> 158/158, rc 0, 0 errors
+# same configure + -DCMAKE_HIP_ARCHITECTURES=gfx1100 (separate tree b1100): rc 0, no detection message, 82 x --offload-arch=gfx1100 only
+```
+
+No GPU tests run here (the validator owns the 68/11/0 ctest run on this head). Pushed moat-fix-91 6022782c..0bf9e89a (plain push, pre-push hook installed). `advance-head` printed a harmless UnicodeDecodeError traceback from a cp1252 subprocess reader thread before `cuSZ head_sha -> 0bf9e89a`; the record is correct.
