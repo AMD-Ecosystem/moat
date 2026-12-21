@@ -1802,6 +1802,19 @@
     "reason": "not-a-target",
     "repo_id": 615397988
   },
+  "nvlabs/earth2grid": {
+    "by": "jeffdaily",
+    "decided": "2026-12-21T20:25:13Z",
+    "disposition": "skip",
+    "full_name": "NVlabs/earth2grid",
+    "note": "Unmodified upstream 8fdff5a builds through PyTorch's ROCm hipify and passes on linux-gfx942 and linux-gfx1100 (531 tests, 0 failed each; physicsnemo's earth2grid tests 89 and 120 passed): projects/earth2grid/notes.md, GPU check sections of 2026-12-21. Windows not checked. Known upstream defect, not a port item: padding backward wrong when pad > nside/2.",
+    "reason": "already-supported",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
+    "repo_id": 807154816
+  },
   "nvlabs/nvdiffrast": {
     "decided": "2026-08-07T00:29:52Z",
     "disposition": "skip",
