@@ -1461,3 +1461,39 @@ Fork tree: `git status --porcelain` empty (only ignored build output: _skbuild/,
 CUDA path: no CUDA-relevant file changed (no CMake or C++/CUDA source in the merge); not compiled with nvcc here (no toolkit on this host). Per standing practice the round still needs the nvcc compile at 990ed6d (mi355 host) before it goes to jeff.
 
 Next: reviewer on f708ce6..990ed6d (delta-ported); then revalidation on gfx90a, gfx1100 and gfx1151 at 990ed6d; CUDA compile; then `upstream.py --fix-review` for jeff's approval. No decision is needed from a person for this step.
+
+## CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 990ed6d
+
+Scope: compile and link only, Linux host without an NVIDIA GPU; nothing runs on a GPU. No role taken, no state changed, nothing pushed to the fork. Port tip 990ed6dcebba1e6f9ac3bac00be250188af7609e (moat-sync-f420245, detached in a fresh fork clone) built beside upstream f420245ee2999e98916cad6ee98bbab87c6e6d63 (IBM/aihwkit master, detached worktree) as the control.
+
+Toolchain: nvcc V12.8.93 (/usr/local/cuda-12.8), GCC 13.3.0, Python 3.12.3 in a job-private venv (`/usr/bin/python3.12 -m venv --without-pip`, packages installed with `env -u PYTHONPATH <job venv>/bin/pip --python`), `torch==2.11.0+cu128` (newest cu128 wheel on download.pytorch.org; pin it explicitly, since a plain `torch` request with the PyPI extra index resolves to 2.16.0+cu132), scikit-build 0.19.1, setuptools >= 77, pybind11 3.1.0, cmake 4.5.1 and ninja from PyPI, numpy; apt `libopenblas-dev` 0.3.26. This time the documented `setup.py build_ext` path (scikit-build) was used instead of a bare cmake configure, with sm_80 and sm_90 only:
+```
+export PATH=$V/bin:/usr/local/cuda-12.8/bin:$PATH CUDACXX=/usr/local/cuda-12.8/bin/nvcc; unset PYTHONPATH
+TORCH_CMAKE=$(python -c "import torch;print(torch.utils.cmake_prefix_path)")
+PB=$(python -c "import pybind11;print(pybind11.get_cmake_dir())")
+python setup.py build_ext -j16 --inplace -DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES="80;90" \
+  -DRPU_BLAS=OpenBLAS -DCMAKE_EXPORT_COMPILE_COMMANDS=TRUE \
+  -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc \
+  -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$PB" -DPython_EXECUTABLE=$V/bin/python -DPython3_EXECUTABLE=$V/bin/python
+```
+"Found Torch:" points at the venv's cu128 wheel in both builds; configure printed `Using C++17 (required by .../ATen/ATen.h)`.
+
+| | 990ed6d (port) | f420245e (upstream control) |
+|---|---|---|
+| configure | clean, no CMake warnings | clean, no CMake warnings |
+| build | 79/80 ninja steps + install, rc=0, 231 s | same, rc=0, 231 s |
+| compiler warnings / errors | 0 / 0 | 0 / 0 |
+| CUDA objects (.cu.o) | 37 | 37 |
+| gencode | compute_80/sm_80 + compute_90/sm_90 on all 37 | same |
+| bit_line_maker.cu.o ELF | sm_80, sm_90 cubins | same |
+| rpu_base .so | 133793464 bytes | 133793464 bytes |
+| exported dynamic symbols | 6541 | 6541 |
+| `rpu_base.cuda.is_compiled()` (import only) | True | True |
+
+Compile commands: `compile_commands.json` (75 entries each) with the source root replaced by a placeholder is byte-identical between port and control, so the port changes no flag, define, include or source on the CUDA path. The two .so files differ byte-wise, but after normalizing nvcc's per-path hashes (`_GLOBAL__N__<hash>`, `_cu_<hash>`, `__fatbinwrap_*`, `__cudaRegisterLinkedBinary_*`) the exported symbol lists are identical (diff empty), as at ea1185e.
+
+No CUDA-path difference beyond f708ce69: `git diff 350ff34 f708ce69` (the port's delta over its upstream at the previous published tip) and `git diff f420245e 990ed6d` are identical apart from `index` lines (diff of the two diffs empty), and upstream 350ff34..f420245e changed no CMake or C/C++/CUDA source (only pyproject.toml and setup.py among build files: the scikit-build `< 1` pin and `python_requires`). The port therefore adds exactly what it added at f708ce69, and that compiles warning-free with nvcc 12.8.
+
+Fork tree: `git status --porcelain` empty at both commits (only ignored build output).
+
+Verdict: CUDA gate PASS (compile and link, sm_80 + sm_90) at 990ed6d. This closes the "CUDA compile" item in the 2026-12-21 sync round entry.
