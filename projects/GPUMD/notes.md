@@ -2816,3 +2816,57 @@ linux-gfx942 reviewer (fleet job, jeff's dispatch), MI300X, TheRock pip SDK (HIP
 ### Owed next (unchanged from the porter's list)
 - Validators at 02670c01: linux-gfx942, linux-gfx90a, linux-gfx1201 (wave32), windows-gfx1151 last, with the new test paths and the spin `-k` subset recorded in the porter entry.
 - mi355 nvcc compile at 02670c01.
+
+## Validation 2026-12-21 (linux-gfx1100) -- sync round 4 at 02670c01, VALIDATION FAILED (ROCm 10.2 cannot build or correctly compile phonon/nep_analytic_hessian.cu for gfx1100)
+
+jeff's dispatch (fleet job, validator). Host: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3, wave32), `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept), every GPU run under `ulimit -c 0`, one GPU process of ours at a time. At the start `amd-smi process` showed a 3.3 GB process from another container on amd-smi GPU 1; none at the end. `moatlib.py show GPUMD`: head_sha = reviewed_sha = 02670c01eec16c88564df8f2d96a9077d1ee09f9, stage review-passed; orient named validator (`revalidate`, last record d3658389). Toolchain as jeff asked: TheRock ROCm **10.2.0** Python packages (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0`) in the job venv over its 10.1.0: HIP 7.17.26434, AMD clang 24.0.0git bdc35841. Health check: trivial HIP kernel, `AMD Radeon Pro W7800 48GB gfx1100 warp=32 ok=1 no error`. Fresh clone of AMD-Ecosystem/GPUMD `moat-sync-ff9d191` at 02670c01 in `projects/GPUMD/src`, `protect-fork` installed, local `master` = upstream ff9d191e; detached worktree `agent_space/dbg` at 02670c01 for DEBUG. Job venv: ase 3.29.0, calorine source clone at 1c94125 (4.1), pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4, Python 3.11. No fork edit, no push. Full run (no carry-forward: the delta is upstream's 442-commit merge).
+
+### The documented build fails under ROCm 10.2 for gfx1100
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx1100 -j16 [-k]
+
+rc 2. With `-k`, 250 of 251 TUs compile; `nep` and `nesk` link; `gpumd` does not. The one failure: `phonon/nep_analytic_hessian.cu`, device LTO in `ld.lld` segfaults (`Running pass 'Post-RA pseudo instruction expansion pass' on function '@_ZL36assemble_angular_radial_cross_kernel...'`, top frame `llvm::SIInstrInfo::copyPhysReg`, from `TargetInstrInfo::lowerCopy` / `ExpandPostRA`). The DEBUG build fails the same way. Single-TU matrix (`cd src && hipcc <opt> -std=c++17 --offload-arch=<gfx> -DUSE_HIP -I./ -c phonon/nep_analytic_hessian.cu`):
+
+| compiler | gfx1100 -O3 | gfx1100 -O2 | gfx1100 -O1 | gfx1201 -O3 | gfx942 -O3 |
+|---|---|---|---|---|---|
+| ROCm 10.2.0 (HIP 7.17.26434) | **crash** | **crash** | builds | **crash** | builds |
+| ROCm 10.1.0 (HIP 7.16.26385, the image's base env) | builds | -- | builds | -- | -- |
+
+The same crash at **bd6ca061** (the published `moat-port` tip; kernel there is `NEP::...` instead of `NEP_Hessian_Model::...`), so it is not this round's, and the TU is upstream's own code (the port's whole delta to ff9d191e is the one ILP include). Every earlier linux record (gfx942, gfx90a, gfx1201 at bd6ca061; the porter and reviewer at 02670c01) used HIP 7.16, which is why nobody saw it. `doc/installation.rst` names gfx1100 as `makefile.hip`'s default target, so the plain documented `make -f makefile.hip` fails under ROCm 10.2. Registered as deferral `rocm-102-amdgpu-copyphysreg-crash-wave32` (rocm-bug-report, component llvm-project). `gh search issues copyPhysReg` found no AMDGPU report. Not checked on a newer nightly: the job guard refused a second SDK environment, and unpacking a downloaded 10.4.0a20261221 `rocm-sdk-core` wheel into the job directory was refused as a way around that guard; a person or a `--build` job with its own venv has to run that check before any report is drafted.
+
+### What was tested (validator-side workaround, NOT in the fork)
+To get GPU evidence for the rest of the tree, only `phonon/nep_analytic_hessian.o` was compiled at `-O1` by hand (makefile.hip's flags otherwise, untracked object), then the documented `make` linked everything else at -O3 (release: 251/251 objects; 66 nodiscard `-Wunused-value`, 15 `loop not unrolled` warning lines, no new class). Release gpumd 19216096 B, nep 3827168 B, nesk 309560 B; DEBUG (`CFLAGS="-O3 -std=c++17 --offload-arch=gfx1100 -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"`, same -O1 object) gpumd 19215928 B, nep 3827104 B.
+
+Each step once, from `agent_space/run_tests.sh` (setsid, `PATH=$FLEET_VENV/bin:$PATH`), each wrapped `utils/timeit.sh GPUMD test -- bash -c "cd <clone> && ..."`:
+
+| command (clone root; `$D` = DEBUG worktree) | gfx1100 02670c01 (10.2) | gfx942 02670c01 (porter, 10.1) |
+|---|---|---|
+| `python3 -m pytest tests/pytest/test_replica.py -v` | **20/20 passed** (43 s) | 20/20 |
+| spin subset (porter entry's `-k 'spin or tspin or sib or glsd or corrector_preserves_force_modifiers or lattice_fire'` over the five files) | **28 passed, 312 deselected** (21 s) | 28/312 |
+| `python3 -m pytest tests/pytest -m 'not slow' --require-executables -rs -q` | **661 passed, 2 failed, 214 skipped, 53 deselected** (418 s); skips the same classes as gfx942 | 663/0/214/53 |
+| `python3 -m pytest tests/pytest/test_nep_seed.py::test_same_seed_gives_the_same_model`, once | **passed** | 10/10 |
+| `python3 tests/regression/nesk/run_regression.py --old src/nesk --new src/nesk` | **36/36 passed** | 36/36 |
+| `python3 tests/regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` (DEBUG, self-comparison, 287 s) | **158/166 passed, 8 failed** | 158/8 |
+| the 8, once under `LD_PRELOAD` of `void srand(unsigned){}` (`--case` x8; classification, not a retry) | **8/8 passed** | 8/8 |
+
+Failure classes:
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer): `replicate_velocity_unseeded` (final.xyz), `graphene_hac` (hac.out), `graphene_nemd_shc` (compute.out), `graphene_hnemd_shc` (kappa.out), `silicon_liquid_transport` (adf.out), `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper` (compute.out). The same 8 names and files as gfx942 at this head; all pass under the shim. Not the port.
+- **ROCm 10.2 -O1 code for the Hessian TU is wrong on gfx1100** (new): `test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd[2]` and `[3]` (`[4]` passes). gpumd exits 1: `NEP analytic Hessian failed validation: finite=1 symmetry=5.546e-09 ... translation=0.000160795234493` (order 2) and `translation=5.53543030132e-05` (order 3), tolerance `translation_relative > 1.0e-5` (`nep_analytic_hessian.cu:2330`). Classification, each once, `GPUMD_COMMAND=<binary> python3 -m pytest -q tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd`, with a 10.1 build of 02670c01 in `agent_space/r101` (`make -f makefile.hip HIP_ARCH=gfx1100 gpumd`, base-env hipcc):
+
+  | gpumd binary | runtime | result |
+  |---|---|---|
+  | 10.2, Hessian TU -O1 (the run above) | 10.2 | 2 failed, 1 passed |
+  | same binary | 10.1 (`LD_LIBRARY_PATH`) | 2 failed, 1 passed, identical translation values |
+  | 10.1, all -O3 | 10.1 | **3 passed** |
+  | 10.1, Hessian TU -O1 | 10.1 | **3 passed** |
+  | 10.1, Hessian TU -O1 | 10.2 (`LD_LIBRARY_PATH`) | **3 passed** |
+  | 10.1 objects with only the 10.2 -O1 `nep_analytic_hessian.o` swapped in, relinked | 10.1 | 2 failed, 1 passed, identical translation values |
+
+  Deterministic and pinned to the ROCm 10.2 compiler's code for that one TU, not the runtime, not -O1 as such, and not the port. So under ROCm 10.2 on gfx1100 the TU either crashes the device linker (-O2, -O3) or computes a wrong Hessian (-O1). Part of the same deferral.
+
+### Gates
+- `python3 utils/jargon.py --port GPUMD` (local `master` = ff9d191e): **clean**.
+- Documentation: `doc/installation.rst`'s AMD section (ROCm 7.0 or later, `make -f makefile.hip`, default `gfx1100`) matches `makefile.hip`; but that command does not build gfx1100 under the current ROCm release (above).
+- CUDA: done at 02670c01 on mi355 (entry above); not repeated.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone, `agent_space/dbg` and `agent_space/r101`, all at 02670c01.
+
+Result: **validation-failed** at 02670c01 on linux-gfx1100 (plain, not `--gate`: the documented build does not produce a working gpumd under ROCm 10.2). The GPU code the port and upstream own passed everything else; the only failures are the known rand() class and the ROCm 10.2 Hessian-TU defect. linux-gfx1201 will hit the same crash under 10.2 (reproduced by compiling the TU for gfx1201 here). What the porter would need (jeff's ruling first, since the maintainer takes no PRs and this is upstream code): a `makefile.hip` per-file workaround guarded to the affected targets that is neither -O2/-O3 (crash) nor -O1 (wrong numbers) under 10.2, e.g. finding the LLVM option that avoids the `copyPhysReg` crash, or a documented ROCm floor/ceiling; and a reduced reproducer for the llvm-project report once a newer nightly has been checked.
