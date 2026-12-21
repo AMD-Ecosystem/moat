@@ -4,9 +4,12 @@ Older round sections (2026-12-17: porter, review and validation rounds before th
 
 ## Handoff 2026-12-21 (for jeff; GMNGeoffrey's weekend sessions 2026-12-18 to 12-21)
 
-**State.** Fork `moat-port` head `95ab5977`, stage `review-passed`.
-- **gfx950:** linux-gfx950 is `completed` at the head ("Validation 2026-12-21", MI355X): af2, af3 and ef2 gates,
-  `--f32` and all-switches-off arms, the ef2 oracle arm, and served/batch checks.
+**State.** Fork `moat-port` head `ca199dfc`, stage `review-passed`.
+- **gfx950:** linux-gfx950 is `completed` at the head, on MI355X. Two validation sections cover it:
+  - "Validation 2026-12-21 (... ca199dfc ...)": cf-ef2 in full; cf-af2 and cf-af3 binaries byte-identical to
+    `95ab5977`'s;
+  - "Validation 2026-12-21" at `95ab5977`: af2, af3 and ef2 gates, `--f32` and all-switches-off arms, the ef2 oracle
+    arm, and served/batch checks.
 - **gfx942 and gfx90a:** `completed` at `f20a43a`, so they read `revalidate`. They need hardware runs: from
   `cb0571d` on, the HIP host code changed, so a carry-forward isn't possible, although their device code is
   unchanged except where upstream merges changed it.
@@ -28,8 +31,9 @@ record, then a gfx950 validation). Native-MFMA kernels in native MFMA layouts, a
 - **cf-af2:** the ReLU pair transition, and the biased triangle multiplication and grid projections.
 - **cf-ef2:** ported to HIP (GMNGeoffrey ruled `colabfold-cuda-ef2` -> `now`), plus native C=256 triangle
   multiplication and transition, and reuse of cf-af3's token attention.
-- **One hipBLASLt layout:** both triangle contractions now use one hipBLASLt layout, so a 0.5 GiB kernel library is
-  never loaded (about 1 s of start-up).
+- **One hipBLASLt layout:** both triangle contractions now use one hipBLASLt layout, so a separate kernel library is
+  never loaded. That saves about 1 s of start-up in cf-af2/cf-af3 (`95ab5977`), and about 0.4 s in cf-ef2
+  (`ca199dfc`).
 - **Upstream:** synced twice, to `a5678072`. `--fast` is retired, and `--exact` is an alias of `--f32`.
 - **FMA contraction fixes:** two HIP fixes stop hipcc contracting af2's float32 reference arithmetic (template
   distances, dropout).
@@ -44,7 +48,7 @@ record, then a gfx950 validation). Native-MFMA kernels in native MFMA layouts, a
 | cf-af3 openbind0, 1208 tokens | 8.7 s | 32.4 s |
 | cf-af3 openbind0, 4967 tokens | 126 s | 1007 s |
 | cf-af2 6mrr-x12 | 3.7 s | 6.6 s |
-| cf-ef2, 1208 tokens | 5.0 s | 14.6 s |
+| cf-ef2, 1208 tokens | 4.6-5.1 s | 14.6-15.7 s |
 
 - **Against OpenFold3:** cf-af3 at 4967 tokens takes about 12% of OpenFold3 bf16's wall time (about 95% at
   `f20a43a`).
@@ -66,7 +70,8 @@ record, then a gfx950 validation). Native-MFMA kernels in native MFMA layouts, a
 - **Lessons awaiting promotion** to the skills on `main` (`moatlib.py lessons`). They include: an f16 MFMA does not
   return an exactly rounded sum; hipBLASLt loads one library per problem type, layout included; a fat binary holds
   several code objects per target.
-- **Squash list:** commit `95ab5977`'s Test Plan names harness commands that live only on `perf-spike/alik-a`.
+- **Squash list:** commit `95ab5977`'s Test Plan names harness commands that live only on `perf-spike/alik-a`, and
+  commit `ca199dfc`'s Test Plan names a nonexistent `s1208.json`.
 - **Future options, not done:**
   - the start-up prewarm (about 1 s per process);
   - a 128 MiB rocBLAS workspace (about 0.8 s at 4967 tokens);
