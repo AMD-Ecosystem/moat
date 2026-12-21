@@ -210,3 +210,10 @@
 {"kind":"phase","ts":"2026-12-21T20:35:16Z","phase":"test","seconds":45.518,"exit":0,"cmd":"agent_space/run.sh files-test_tile_sortpy 3000 -m warp.tests -s autodetect -p test_tile_sort.py --maxjobs 16"}
 {"kind":"phase","ts":"2026-12-21T20:35:20Z","phase":"test","seconds":4.255,"exit":0,"cmd":"agent_space/run.sh files-test_hip_alloc_cachepy 3000 -m warp.tests -s autodetect -p test_hip_alloc_cache.py --maxjobs 16"}
 {"kind":"phase","ts":"2026-12-21T20:43:44Z","phase":"test","seconds":491.332,"exit":0,"cmd":"agent_space/run.sh full-gpu0 3600 -m warp.tests -s autodetect --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T21:20:56Z","phase":"compile","seconds":74.53,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T21:21:21Z","phase":"test","seconds":19.256,"exit":0,"cmd":"agent_space/run.sh n_utils 1800 -m warp.tests -s autodetect -p test_utils.py --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T21:21:49Z","phase":"test","seconds":23.304,"exit":0,"cmd":"agent_space/run.sh n_test_apicpy 2400 -m warp.tests -s autodetect -p test_apic*.py --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T21:22:12Z","phase":"compile","seconds":70.518,"exit":0,"cmd":"agent_space/build.sh /var/lib/jenkins/fleet/jobs/mi300c-20261221-131639-warp118-segsort-gfx942-prompt/moat/agent_space/w5daf"}
+{"kind":"phase","ts":"2026-12-21T21:22:49Z","phase":"test","seconds":60.113,"exit":0,"cmd":"agent_space/run.sh n_test_tile_sortpy 2400 -m warp.tests -s autodetect -p test_tile_sort.py --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T21:22:59Z","phase":"test","seconds":1.034,"exit":0,"cmd":"agent_space/run.sh n_gaps 900 /var/lib/jenkins/fleet/jobs/mi300c-20261221-131639-warp118-segsort-gfx942-prompt/moat/agent_space/probes/segsort_gaps.py cuda:0"}
+{"kind":"phase","ts":"2026-12-21T21:23:00Z","phase":"test","seconds":1.055,"exit":0,"cmd":"agent_space/run.sh b_gaps 900 /var/lib/jenkins/fleet/jobs/mi300c-20261221-131639-warp118-segsort-gfx942-prompt/moat/agent_space/probes/segsort_gaps.py cuda:0"}
