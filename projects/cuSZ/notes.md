@@ -2628,3 +2628,18 @@ No GPU tests run (the validator owns them). `advance-head` again printed the har
 ### Squash list (PR preparation, before any update of upstream PR 91)
 
 - The pushed commit 0bf9e89a's message says "when neither CMAKE_HIP_ARCHITECTURES nor HIPARCHS is given". HIPARCHS is not a CMake variable and e5f010df removed the guard, so the squashed message must say "when CMAKE_HIP_ARCHITECTURES is not given" (and fold in e5f010df). Only the squash can fix it; it does not block review-passed.
+
+## Review 2026-12-21b (e5f010df)
+
+windows-gfx1151 reviewer, moat-fix-91 combined delta 6022782c..e5f010df (0bf9e89a + e5f010df), fix.base_sha 11140547. Verdict: review-passed, no findings.
+
+Finding 1 of "Review 2026-12-21 (0bf9e89a)" is resolved: cmake/hip-targets.cmake:6 is now `if(WIN32 AND NOT DEFINED CMAKE_HIP_ARCHITECTURES)`, the header comment (lines 1-4) no longer names HIPARCHS, README.md:54 names only `-DCMAKE_HIP_ARCHITECTURES`, and nothing in the fork tree names HIPARCHS (grep, .git excluded).
+
+Checks run (ROCm 10.2.0 pip SDK `agent_space/cumm_venv`, CMake 3.31.0, Ninja; configure only, no build or GPU run; scratch `agent_space/cusz91rev2`, `cfg.sh` = the earlier review's README-form configure: bare `amdclang`/`amdclang++` names, `lib/llvm/bin` not on PATH, backslash CMAKE_PREFIX_PATH; fork clone at e5f010df = origin/moat-fix-91):
+
+- b1 plain: rc 0, "GPU targets of this machine: gfx1151", cache gfx1151, build.ninja 82 x `--offload-arch=gfx1151` only. Reconfigure: rc 0, no detection message, cache unchanged.
+- b2 `HIPARCHS=gfx1100` in the environment: rc 0, detection still runs, gfx1151, 82 x gfx1151 only (was gfx906 at 0bf9e89a).
+- b3 `-DCMAKE_HIP_ARCHITECTURES="gfx1100;gfx1151"`: rc 0, no detection, 82 x gfx1100 + 82 x gfx1151.
+- README "the Visual Studio generators cannot build HIP": checked, `-G "Visual Studio 17 2022" -DPSZ_BACKEND=HIP` fails in CMakeDetermineHIPCompiler.cmake:10 with `HIP language not currently supported by "Visual Studio 17 2022" generator`.
+
+Not findings: e5f010df touches only the WIN32 block and one README sentence, so the 0bf9e89a nvcc 12.8 CUDA check (configure, compile commands, install identical to 6022782c) still covers the CUDA path; Linux is unaffected (WIN32 guard, HIP-branch include only). The delta is CMake and README only, so the kernel fault classes (warpSize, texture handles, OOB reads, pitch) do not apply; no library swap. Both titles carry `[ROCm]` correctly (ROCm-only build logic), 59 and 64 characters, "Authored with Claude.", fenced Test Plans, no Co-Authored-By/noreply, no AMD-internal references, all ASCII; `python utils/jargon.py --port cuSZ`: clean. The 0bf9e89a message's HIPARCHS mention stays on the porter's squash list (squash-only, not blocking). The release line's a322d5d2 dead `ENV{HIPARCHS}` guard remains a follow-up for that line, outside this round.
