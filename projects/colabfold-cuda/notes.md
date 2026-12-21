@@ -8916,3 +8916,87 @@ trunk saves 349 ms at 1208 tokens and 292 ms at 2278, the library load less the 
 
 - cf-bioemu2 not built or gated here (its gfx950 code object holds the same kernels).
 - cf-ef2 multi-GPU (`--gpus=N`, `mgtrunk.cuh`) not run.
+
+## Review 2026-12-21 (Neon, first reviewer, ef2 one hipBLASLt layout, delta 95ab5977..ca199dfc; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `95ab5977..ca199dfc` (commit `ca199dfc`, 2 files changed:
+`ef2/src/trimul256_mfma.cuh` +34/-13, `ef2/src/trunk.cuh` +10/-5) plus the porter notes (`notes.md:8829-8919`). 0 commits
+behind `origin/main`, `cpp` submodule clean at `e81cee2db96884b18ab235133b5ea0d33243033b` (gitlink of `ca199dfc`),
+`jargon.py --port colabfold-cuda` clean, no modified tracked files in the fork clone (only untracked `.build-sync.log`),
+no work lock taken, no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 0 Medium, 2 Low. No code defects found in `ef2/src/trimul256_mfma.cuh` or `ef2/src/trunk.cuh`.
+
+1. **[Low, confirmed, commit message only] Commit `ca199dfc`'s fenced Test Plan references `s1208.json`, which does not
+   exist in the repository.**
+   - `ca199dfc` Test Plan lists:
+     `./cf-ef2 --model=ef2-fast-600m --job=s1208.json --seed=1` and
+     `./cf-ef2 --model=ef2-fast-600m --job=s1208.json --seed=1 --no-mfma-trimul-in`.
+   - No `s1208.json` exists anywhere in `colabfold-cuda`; a maintainer running those literal commands in their own
+     checkout hits file-not-found (same pre-PR squash item as `95ab5977`'s non-existent spike harness commands).
+   - Fix: replace `--job=s1208.json` with a checked-in fixture (e.g., `fixtures/af3-jobs/kras_g12c_sotorasib.json` or an
+     explicit `--sequence=...`) or keep the 1,208-token timing run in prose rather than as a literal repo-relative path
+     before PR prep / during the pre-PR squash (do not amend once validated).
+
+2. **[Low, confirmed, notes only] Porter notes (`notes.md:8851-8852`, `notes.md:8917`) state that `cf-bioemu2`'s gfx950
+   code object changes / holds the same kernels, whereas `build.sh:56` does not build `bioemu2` on ROCm.**
+   - `build.sh:56` explicitly refuses `bioemu2` under `hipcc` (`bioemu2 is not yet available on ROCm (af3, af2, ef2)`),
+     so `cf-bioemu2` has no ROCm build and no gfx950 code object in this port. On CUDA (`nvcc`), `mfmaTri256In()`
+     (`ef2/src/trunk.cuh:229-231`) and `mfma256::triInRun` (`ef2/src/trimul256_mfma.cuh:435-438`) are compile-time
+     `false` stubs, so `cf-bioemu2`'s CUDA build is unchanged.
+   - Exposure check for a future ROCm port of `bioemu2`: `bioemu2/src/fasttrunk.cuh:150` calls `triangle256(z, nullptr, T,
+     C, Tn, outgoing)` with `mask = nullptr` and uses ef2's outgoing formula (`fasttrunk.cuh:9-10`); `mfma256::projK<...,
+     PlaneT>` handles `mask == nullptr` (`trimul256_mfma.cuh:250`, `pr == NONE ? 0.f : mask ? mask[pr] : 1.f`), so it is
+     compatible when `bioemu2` is eventually enabled on ROCm.
+   - Fix: clarify `notes.md:8851-8852` and `notes.md:8917` that `build.sh:56` excludes `bioemu2` on ROCm so `cf-bioemu2`
+     has no ROCm/gfx950 code object or exposure in this port (notes-only edit; does not move `head_sha`).
+
+### Verification
+
+- **NT/TN equivalence, strides, layout, and bounds (`ef2/src/trimul256_mfma.cuh:121-278, 388-415`,
+  `ef2/src/trunk.cuh:282, 297-336`):**
+  - Under `Plane`, row `q = i * np + j` writes `a[c * cs + i * np + j] = A_c(i, j)` and `b[c * cs + i * np + j] = B_c(i, j)`
+    (0 for padding `i >= n || j >= n` or masked pairs), which as column-major `np x np` matrices with `ld = np` and batch
+    stride `cs = np^2` are `A_cm = A_c^T` and `B_cm = B_c^T`. The old outgoing TN call computes `P_cm = B_cm^T * A_cm =
+    B_c * A_c^T`, giving `prod[c * cs + i * np + j] = P_cm(j, i) = sum_k A_c(i, k) * B_c(j, k)`.
+  - Under `PlaneT`, row `q = j * np + i` maps via `pairOf(q)` to `i * n + j` (`NONE` when `i >= n || j >= n`), so `lnK`
+    and `projK` read both `pair` and `mask` (including asymmetric masks and `nullptr`) at `(i, j)`, writing
+    `a_T[c * cs + j * np + i] = A_c(i, j)` and `b_T[c * cs + j * np + i] = B_c(i, j)` (padding and masked entries 0).
+    In column-major storage `AT_cm = A_c` and `BT_cm = B_c`.
+  - When `trOut = mfmaIn && outgoing` is true, `trunk.cuh:333-335` runs `cublasGemmStridedBatchedEx(H, CUBLAS_OP_N,
+    CUBLAS_OP_T, Lp, Lp, Lp, &one, b, ta, Lp, plane, a, ta, Lp, plane, &zero, prod, tp, Lp, plane, C, CUBLAS_COMPUTE_32F,
+    CUBLAS_GEMM_DEFAULT_TENSOR_OP)` (`ta = CUDA_R_16F`, `tp = CUDA_R_32F`), computing `P_cm = BT_cm * AT_cm^T = B_c * A_c^T`
+    -- identical output layout (`prod[c * plane + i * Lp + j]`), leading dimensions (`Lp`), strides (`plane`), and batch
+    count (`C`). Independently verified numerically across `n = 1, 7, 8, 9, 15, 16, 17, 33, 64, 65` with asymmetric masks
+    and padding.
+  - `PlaneT::t2Row(q)` maps `q = j * np + i` back to `i * np + j`, a bijection on `[0, np^2)`. Because `planeOk` requires
+    `np % 8 == 0` (`cs % 64 == 0`, `cs <= UINT_MAX`), `i * (unsigned)np + j < cs <= UINT_MAX` cannot overflow 32-bit
+    unsigned, `(size_t)pl.t2Row(q0 + p) * C` widens before multiplying by `C = 256`, every store is 8-byte aligned and
+    race-free, and `t2` lands in `Plane` row order for both `mfma256::triOutRun` and fallback `triangleOut<4>`.
+- **Consumers, switch-off, fallback/blocked/PAIR16/sharded/multi-GPU paths, and CUDA neutrality:**
+  - `a` (`ftri.a`), `b` (`ftri.b`), and `xn` (`ftri.xn`) are consumed solely within `triangle256As` before return; `prod`
+    and `t2` stay in `Plane` layout, so `--no-mfma-trimul-out` interoperates cleanly.
+  - `--no-mfma-trimul-in`: `mfmaTri256In()` is false -> `mfmaIn = false` -> `trOut = false` -> `triIn256<half>` and the
+    original TN/NT calls run unchanged.
+  - `PAIR16` / `EF2_Z16` (`trunk.cuh:299, 905`, `confidence.cuh:436, 500`), short-of-room (`!roomFor(6 * plane * C * 2,
+    ...)` at `trunk.cuh:300`, `triangleBlockedEf2`, `triangleBlockedFusedEf2`, `triangleBlockedFusedAs`,
+    `triangleBlockedTNEf2`), small-`L` (`triangleFast` / `triangleFusedIn` in `ef2/src/fast.cuh`), sharded / multi-GPU
+    (`ef2/src/mgtrunk.cuh` -> `sh::triangleOn`), non-gfx950 AMD targets (`LF_MFMA256_BUILT == 0` and `deviceOk() == false`),
+    and CUDA builds (`mfmaTri256In()` / `mfma256::triInRun` stubs return `false`, and `triangle256As<bf16, bf16>` skips
+    the `if constexpr` block): all keep `trOut = false` or bypass `triangle256As` and retain their existing contractions.
+  - `packed<IN_PACKED>` is independent of row order (`Plane` vs `PlaneT`); the generic lambda in `triInRun` gives each
+    `PL` specialization its own `static const unsigned sets`; no graph capture wraps `trunkBlock` (`sampler.cuh` only).
+- **Hygiene, MFMA opcodes, jargon, and `cuda-to-rocm/references/` sweep:**
+  - Single MFMA opcode in `trimul256_mfma.cuh` (`__builtin_amdgcn_mfma_f32_16x16x32_f16` at line 86; no mixed-opcode MFMA
+    pairs). `__builtin_memcpy` throughout (no type punning), `aligned()` checks match all `__builtin_assume_aligned`
+    annotations, `rowStats` wave64-uniform (`LN_LANES = 16`, `rows % 64 == 0`), `std::min(sets, blocks) >= 1`, single-arg
+    `__launch_bounds__`.
+  - Commit hygiene: title 58 chars (`[ROCm]` prefix earned), AI disclosure present, no `Co-Authored-By`, ASCII-only diff
+    and body, `jargon.py --port colabfold-cuda` clean; all reported arithmetic in `notes.md:8864-8900` verified.
+  - Reference sweep: `faults-wavefront.md`, `faults-memory-streams.md`, `faults-numerics.md`, `build-headers-macros.md`,
+    `build-cmake-link.md`, `libraries.md`, `platform-limits.md`, `performance.md`, `validation.md`, `upstream-sync.md`
+    checked and clean; `naming.md` hit on the Test Plan's non-existent `s1208.json` (Finding 1); remaining reference files
+    (`faults-textures-interop.md`, `diagnosis.md`, `strategy-a-cmake.md`, `strategy-b-torch.md`, `windows.md`,
+    `linux-host-setup.md`, `assess-existing-support.md`, `no-hip-equivalent.md`) not implicated by this delta.
