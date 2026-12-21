@@ -8,16 +8,12 @@
   "ext_type": "python",
   "stage": "porting",
   "adopted_at": "2026-11-12T16:29:57Z",
-  "updated_at": "2026-12-21T22:37:09Z",
+  "updated_at": "2026-12-21T22:37:17Z",
   "head_sha": "0ff5264643103e21caa34254913ef448c5062986",
   "depends_on": [
     "warp-1.17"
   ],
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-21T19:19:01Z",
-    "holder": "cdabdd2dc3de"
-  },
+  "porting": null,
   "waivers": {
     "windows": {
       "reason": "upstream documents Linux backends only. Approved 2026-11-12 with the gap-matrix intake follow-ups.",
@@ -92,7 +88,7 @@
   },
   "porting_released": {
     "arch": "linux-gfx942",
-    "since": "2026-12-02T22:02:19Z",
-    "at": "2026-12-02T22:08:52Z"
+    "since": "2026-12-21T19:19:01Z",
+    "at": "2026-12-21T22:37:17Z"
   }
 }
