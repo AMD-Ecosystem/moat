@@ -2695,3 +2695,71 @@ Recipe: as in the earlier entries (upstream's unmodified `src/makefile`, `nvcc -
 | host compiler warnings (makefile's -Wall -Wextra set) | none |
 
 `git -C <clone> status --porcelain`: only untracked build output. PASS: at bd6ca061 the CUDA path builds with nvcc 12.8 with no error and no diagnostic beyond the per-invocation sm_60 deprecation note, as in every earlier entry. No platform states changed; nothing pushed to the fork.
+
+## Sync round 4 2026-12-21 (porter, absorb upstream ff9d191e)
+
+jeff's dispatch (fleet job, porter, sync round `moat-sync-ff9d191` staged by `sync-branch`: base bd6ca061 = `published_sha`, upstream pin ff9d191e). Host: MI300X (linux-gfx942, CDNA3, wave64), TheRock pip SDK (HIP 7.16.26385, AMD clang 24.0.0git d6f6cb69), `HIP_VISIBLE_DEVICES=0` (dispatcher-pinned), every GPU run under `ulimit -c 0`, one GPU process of ours at a time. `amd-smi process -g 0` was idle at the start and at the end; during the test run it once showed a process from another container (PID 2129829, 13.4 GB VRAM, not visible in this PID namespace), so GPU 0 was shared for part of the run. `moatlib.py worktree GPUMD` (port/GPUMD), `set-state GPUMD linux-gfx942 porting --agent porter` took the lock (stage was review-passed, no warning). Fresh clone of AMD-Ecosystem/GPUMD at `projects/GPUMD/src`, `protect-fork GPUMD` installed, upstream remote, local `master` = upstream ff9d191e (= the fork's `origin/master`, already fast-forwarded). Job venv: ase 3.29.0, calorine from a source clone of gitlab materials-modeling/calorine at **1c94125** (reports 4.1), pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4, Python 3.11.17.
+
+### Merge (0ba83b26)
+Upstream master **ff9d191e7c605241395726e327f5cee91abc0461** (2026-12-22 +0800, "Merge pull request #2046 from brucefan1983/cleanup1"), 442 commits past 59c620a8 (355 non-merge, 87 merges, 73 first-parent); 1068 files, +49915/-38721. `git checkout -b moat-sync-ff9d191 bd6ca061`, `git merge --no-ff --no-commit ff9d191e`: **no conflicts**, and `git write-tree` = `ff9d191e^{tree}` = 3ea079e8, as expected since bd6ca061's tree was upstream's 59c620a8. Committed as `Merge master at ff9d191e` (no `[ROCm]` prefix; the merge adds no HIP lines), body with rationale, "Authored with Claude.", fenced Test Plan, no trailer. Parents bd6ca061, ff9d191e.
+
+Upstream changes that matter to the HIP build or the test set:
+- `src/makefile.hip` unchanged. `src/makefile` (CUDA) gains an NVRTC runtime-specialization build (`NEP_NVRTC_SUPPORTED`, `nep_jit_embed`, `nep_jit_sources_generated.cuh`) and drops most of its extra warning flags; `main_nep/common/nep_compile.cu` keeps `#if defined(USE_HIP)` -> "nep_compile on is not supported by the HIP build", so HIP needs none of it.
+- `utilities/gpu_macro.cuh`: `+#include <cstring>`, adds `gpuMemcpyPeerAsync`, `gpuMemsetAsync`, `gpublasStatus_t`, `GPUBLAS_STATUS_SUCCESS` (each mapped to its hip counterpart), removes unused `gpuMallocManaged`, `gpuMemcpyHostToHost`, `GPUBLAS_OP_T`, `gpusolverDnZheevj*`.
+- New ReaxFF (`force/reaxff/`, 76e98f7b), CNA (`measure/structure/cna.cu`), ILP refactor onto NeighborManager (430bbf6b, 60de1e38), NEP `smooth_cutoff` (fc098360).
+- Tests reorganized (b388cd5d, 2026-12-10): `tests_pytest/` -> `tests/pytest/`, `tests_regression/` -> `tests/regression/`; the `test_spin_*.py` files are gone (spin coverage is now the `-k` subset in `tests/pytest/SPIN_VALIDATION.md` plus optional `validate_spin_*.py` CLIs); the full regression suite went from 258 to **166** cases (142 gpumd + 24 nep), and `dftd3_single_late` is no longer in it.
+
+### HIP build of the merge = upstream's own tip (it fails)
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx942 -j38 -k
+
+rc 2, 3 errors, one TU: `force/ilp/ilp_nep.cu` -> `force/ilp/ilp_force_reduction.cuh:48:12: error: use of undeclared identifier 'blockIdx'` (+ `blockDim`, `threadIdx`). The header includes only `model/box.cuh`, which includes nothing; nvcc pre-includes the CUDA runtime header, hipcc does not. Upstream 60de1e38 (2026-12-17, "fix nep neighbor limits") removed `#include "force/neighbor.cuh"` from `ilp_nep.cu`, which had been providing the runtime header before `ilp_force_reduction.cuh` (now its first include). `ilp_tersoff.cu` and `ilp_tmd_sw.cu` still include `force/neighbor.cuh` first, so they built. `nep` and `nesk` built; `gpumd` did not. Same class as the round-3 `spin_wall.cuh` break that upstream fixed in 57dc70b1.
+
+### Our commit after the merge
+- **02670c01** `Include gpu_macro.cuh in ilp_force_reduction.cuh` (no `[ROCm]` prefix: the added line names no HIP; on CUDA it is a missing include, the same shape as upstream's own 57dc70b1). One line, `#include "utilities/gpu_macro.cuh"` after `#include "model/box.cuh"`. All three includers already include `gpu_macro.cuh` themselves (later), so for nvcc the change only moves an include earlier. No host-compiler test includes this header (`git grep ilp_force_reduction` in `tests/`: none). Body: rationale, the error line, "Authored with Claude.", fenced Test Plan, no trailer.
+- `git diff ff9d191e 02670c01`: `src/force/ilp/ilp_force_reduction.cuh | 1 +`, nothing else.
+
+### Builds (gfx942, from the MOAT root)
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx942 -j38
+    utils/timeit.sh GPUMD compile -- make -C agent_space/dbg/src -f makefile.hip HIP_ARCH=gfx942 -j38 gpumd nep CFLAGS="-O3 -std=c++17 --offload-arch=gfx942 -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"
+
+(`agent_space/dbg` = detached worktree at 02670c01; the release build is the `-k` build above plus an incremental rebuild of the 3 ILP TUs after the fix.) Both rc 0, 0 errors. Release: every one of the **251** tracked `.cu` outside `main_gnep/` produced an object (236 at bd6ca061); 132 warning lines in the full pass (66 nodiscard `-Wunused-value`, 66 backend `loop not unrolled`), no new class. Release gpumd 19599752 B, nep 3937080 B, nesk 316536 B; DEBUG gpumd 19599584 B, nep 3937000 B.
+
+### Fault-class audit of upstream's delta (59c620a8..ff9d191e, src/ outside main_gnep; 467 .cu/.cuh files changed)
+- New warp-level code: only ReaxFF's `subwarp_reduce_sum<LANES>` (`force/reaxff/reaxff_gpu_utils.cuh:36-47`), upstream's own HIP branch `__shfl_down(val, offset, LANES)` under `USE_HIP || __HIPCC__` (CUDA: `__shfl_down_sync(0xffffffffu, ...)`), used with `NB_LANES = QEQ_SPMV_LANES = 8` in blocks of 128 (`reaxff_nonbonded.cu`, `reaxff_qeq.cu`). Atom `i = gtid / 8`, `lane = gtid & 7`; every thread reaches the reduction (it sits outside `if (i < N)`), and a width-8 shuffle stays inside its 8-lane segment, so it is correct on wave64 and wave32. No 32-bit mask reaches HIP.
+- `__ffs`/`__popc` in `measure/structure/cna.cu` operate on per-thread `unsigned int` neighbor-adjacency bitmasks (`1u << q` over common neighbors), not lane masks.
+- No new `__ballot*`, `__syncwarp`, `__activemask`, `warpSize`, `tiled_partition` or lane-mask code; new `__ldg` only behind `__CUDA_ARCH__` (ReaxFF's `r_ldg`) or as the unguarded `#define LDG(a, n) __ldg(a + n)` in `force/ilp/ilp_tersoff.cu`, the same pattern `sw.cu` and `tersoff1988.cu` already compile under HIP (HIP provides `__ldg` as a plain load). New `atomicMax`/`atomicCAS`/`atomicExch` are on device `GPU_Vector`/status memory; the delta adds no `gpuHostAlloc`/managed allocation.
+- New HIP guards: `reaxff_types.cuh` (`REAXFF_HD` under `__HIPCC__`), `reaxff_gpu_utils.cuh` (above), `nep_compile*.cu(h)` (`!defined(USE_HIP)` around NVRTC). All upstream's.
+- Host min/max probe (forced include of deleted `min(A,B)`/`max(A,B)` templates; `hipcc -x hip --cuda-host-only -fsyntax-only -O3 -std=c++17 --offload-arch=gfx942 -DUSE_HIP -I./ -include poison.h`), all 251 tracked `.cu` outside `main_gnep/`, the same five define sets as rounds 3/3b: **251/251 rc 0, 0 deleted-function hits** in every pass; control (`double a; float b; max(a,b)`): 1 hit.
+- ReaxFF has no test case in the suite (upstream README "Deferred or incomplete coverage"); its kernels are compiled, not run, here.
+
+### Tests (real gfx942, release build unless noted), against gfx942 at bd6ca061 (validator 2026-12-04)
+Each step once, from `agent_space/run_tests.sh` (setsid, `PATH=$FLEET_VENV/bin:$PATH`), each wrapped `utils/timeit.sh GPUMD test -- bash -c "cd <clone> && ..."`.
+
+| command (clone root; `$D` = DEBUG worktree) | 02670c01 | gfx942 bd6ca061 | cause of the difference |
+|---|---|---|---|
+| `python3 -m pytest tests/pytest/test_replica.py -v` | **20/20 passed** (86 s), incl. `test_batched_matches_per_slot_prd`/`_remd` | 20/20 | path moved only |
+| same, `-k 'batched_matches_per_slot or qnep_large_box_concurrent_resume'`, 3 runs | **3/3 each run** | 3/3 x3 | -- |
+| spin subset (replaces `tests_pytest/test_spin_*.py`): `python3 -m pytest -v tests/pytest/test_potential_reference.py tests/pytest/test_nep_model_consistency.py tests/pytest/test_ensembles.py tests/pytest/test_io_dump_commands.py tests/pytest/test_io_basic_setup.py -k 'spin or tspin or sib or glsd or corrector_preserves_force_modifiers or lattice_fire'` | **28 passed, 312 deselected** (52 s) | 181/1 (old files) | upstream consolidated the spin tests (b388cd5d); not comparable by count |
+| `python3 -m pytest tests/pytest -m 'not slow' --require-executables -rs -q` | **663 passed, 0 failed, 214 skipped, 53 deselected** (829 s) | 989/1/639/53 | upstream's consolidated suite; skips: 143 no `USE_NETCDF`, 54 no PLUMED executable, 5 optional `gnep` target, 8 no qnep_mode1/2 model for `bulk_C`, 4 "NVRTC runtime specialization unsupported in this build". The old `test_prediction_wall[1]` failure (deferral `gpumd-hip-nep-runtime-specialization`) is now one of upstream's own skips |
+| `python3 -m pytest tests/pytest/test_nep_seed.py::test_same_seed_gives_the_same_model`, 10 runs | **10/10 passed** | 10/10 | -- |
+| `python3 tests/regression/nesk/run_regression.py --old src/nesk --new src/nesk` | **36/36 passed** | 36/36 | path moved only |
+| `python3 tests/regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` (DEBUG, self-comparison, 590 s) | **158/166 passed, 8 failed** (the runner no longer prints a relations line) | 248/258, 25/25 relations | upstream cut the suite to 166 |
+| the 8 failures, once under `LD_PRELOAD` of `void srand(unsigned){}` (`--case` x8, same command; classification, not a retry) | **8/8 passed** | 8/8 | -- |
+
+Failure classes, none new to the port:
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer; TheRock#9865): `replicate_velocity_unseeded` (final.xyz), `graphene_hac` (hac.out), `graphene_nemd_shc` (compute.out), `graphene_hnemd_shc` (kappa.out), `silicon_liquid_transport` (adf.out), `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper` (compute.out). The same 8 names as every platform at bd6ca061; all fail plain and pass under the shim on the DEBUG build.
+- `qnep_pppm_future_bec` (intermittent float-atomic bound on gfx942) passed this run. `dftd3_single_late` is no longer in upstream's suite.
+- No failure is attributable to the port: the fork's whole delta to upstream is one `#include` line, and every failure is in code and tests that are upstream's.
+
+### Gates
+- `python3 utils/jargon.py --port GPUMD` (local `master` = upstream ff9d191e): **clean**.
+- Ancestry: bd6ca061 (published tip) and upstream ff9d191e are both ancestors of 02670c01.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and in `agent_space/dbg`, both at 02670c01.
+- Pushed `moat-sync-ff9d191` only (plain `git push origin moat-sync-ff9d191`, new branch at 02670c01); `moat-port` untouched at bd6ca061 (`git ls-remote`). `advance-head GPUMD 02670c01eec16c88564df8f2d96a9077d1ee09f9`.
+- Documentation: `doc/installation.rst`'s AMD section is upstream's and unchanged in this range (the only change there is GNEP text); `makefile.hip` unchanged; nothing to add.
+- CUDA: not run here (no nvcc on this host). **The mi355 nvcc compile at 02670c01 is owed per the house rule** (expected: identical to upstream ff9d191e's build except one include moved earlier in the three ILP TUs).
+
+### Owed next
+- Reviewer (`delta-ported`): the merge 0ba83b26 (clean, tree = upstream) and 02670c01; the audit above.
+- Validators at 02670c01: linux-gfx942, linux-gfx90a, linux-gfx1201 (wave32), windows-gfx1151 last. They should use the new paths (`tests/pytest`, `tests/regression`), the spin `-k` subset above in place of `test_spin_*.py`, and 166 cases in the full regression suite. On Windows, check that upstream's `makefile` changes did not reach `makefile.hip` (they did not at ff9d191e).
+- mi355 nvcc compile at 02670c01.
