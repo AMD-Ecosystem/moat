@@ -81,9 +81,11 @@ record, then a gfx950 validation). Native-MFMA kernels in native MFMA layouts, a
 - The hipBLASLt start-up prewarm: later.
 
 **Open, for a person:**
-- **ROCm compiler bug report:** ROCm 10.1/10.2 miscompile dependent mixed-opcode MFMA pairs on gfx950
-  (llvm/llvm-project#218363, fixed in 10.3). No shipped kernel has the pattern. Asks to consider: a 10.2 backport,
-  and a CDNA4 ISA-guide note.
+- **ROCm compiler bug, no report needed** (GMNGeoffrey, 2026-12-21): ROCm 10.1/10.2 miscompile dependent
+  mixed-opcode MFMA pairs on gfx950. It is already fixed upstream (llvm/llvm-project#218363, in ROCm 10.3), and no
+  shipped kernel has the pattern, so a backport request would add nothing. The only possible extra is optional: a
+  CDNA4 ISA-guide wording note, since its wait-state table reads as if no wait states are needed when the pass
+  counts match.
 - **Lessons awaiting promotion** to the skills on `main` (`moatlib.py lessons`). They include: an f16 MFMA does not
   return an exactly rounded sum; hipBLASLt loads one library per problem type, layout included; a fat binary holds
   several code objects per target.
