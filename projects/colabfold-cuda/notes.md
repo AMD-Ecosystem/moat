@@ -7881,10 +7881,17 @@ three oracle seams; pTM is the port's against the oracle's.
 | dna-duplex | fast | 1.11e-03 | 5.41e-04 | 1.34e-04 | 0.181711 / 0.181721 |
 | rna-hairpin | f32 | 7.58e-07 | 5.19e-07 | 2.37e-07 | 0.063043 / 0.063043 |
 | rna-hairpin | fast | 8.32e-04 | 8.26e-04 | 2.06e-04 | 0.063046 / 0.063043 |
+| kras-sotorasib | f32 | 1.71e-06 | 3.78e-07 | 1.26e-07 | 0.939445 / 0.939445 |
+| kras-sotorasib | fast | 1.55e-03 | 3.18e-04 | 1.10e-04 | 0.939450 / 0.939445 |
 
-Bounds: 1e-5 under `--f32`, 5e-3 on the fast path. Over all eight cases, the worst of every seam cf-ef2 prints is:
-- `--f32`: ESM-C hidden states 2.4e-6, trunk pass outputs 3.2e-6, distogram 8.9e-7, PAE logits 1.7e-6.
-- fast path: LM pair 1.7e-3, trunk pass outputs 2.3e-3, PAE logits 1.9e-3.
+Bounds for the three gate seams: 1e-5 under `--f32`, 5e-3 on the fast path.
+Across all eight cases at `be9b87c6`, the largest trunk pass 3 errors were
+4.46e-6 and 2.24e-3, respectively. Including the intermediate passes, the
+largest trunk output errors were both on 5caj at pass 2. Selected maxima:
+
+- `--f32`: ESM-C hidden states 2.69e-6, trunk outputs 7.58e-6, distogram
+  2.55e-6, PAE logits 1.84e-6.
+- Fast path: LM pair 2.34e-3, trunk outputs 3.73e-3, PAE logits 1.88e-3.
 
 For 6mrr, the case at issue, `--f32` agrees with the oracle. Under the approved per-card rule, that allows an MI355X
 baseline for it.
@@ -8141,3 +8148,21 @@ Count by severity: 0 High, 0 Medium, 2 Low.
     data-only delta (`dropoutK` checked under `faults-wavefront.md` and `faults-numerics.md` as part of the oracle
     rule assessment above).
 
+## Review 2026-12-20 (Astra, moat-port, 22765574..25283b75)
+
+`25283b75` adds the MI355X ef2 baseline. Verdict: review-passed. No blocking
+findings. No GPU runs in this review.
+
+Only 6mrr's RMSD and pTM differ from the A100 file. I checked the JSON and
+`gate_baseline.cuda_baseline` with mocked device names: MI355X selects
+`ef2/gate-baseline.mi355x.json` for reads and writes; A100 and an MI300X
+without its own file read `ef2/gate-baseline.json`. The recorded A100 miss
+and 6mrr's three `--f32` oracle errors below 1e-5 satisfy the per-card rule.
+The oracle disables LM dropout; it does not establish the cause of the
+seeded fold's deviation. The `22765574` gate log includes all 16 oracle arms.
+
+Both wording issues are non-blocking. For the eventual squash, the PDB
+comparison is `22765574` against `be9b87c6`, not `25283b75` against its
+parent. I restored the missing kras-sotorasib rows and corrected the maxima
+in the `be9b87c6` oracle section from the original logs. Trunk pass 2, not
+pass 3 (the gate seam), has the largest error on both arms.
