@@ -2586,3 +2586,26 @@ Not findings (each checked): the WIN32 guard is evaluated before project() and w
 - Measured (b2 above): with `HIPARCHS=gfx1100`, hip-targets.cmake saw the variable and skipped detection (no message). CMake then ignored it and wrote gfx906. A user who follows the README's shell form gets the exact wrong-GPU build this commit exists to prevent, and on Linux the variable is silently ignored.
 - Fix: drop `AND NOT DEFINED ENV{HIPARCHS}` from cmake/hip-targets.cmake:6 and "(or HIPARCHS)" from its comment, and drop "or `HIPARCHS=` (in shell)" from README.md:54, so that only `-DCMAKE_HIP_ARCHITECTURES` remains. Do this as a new commit on top. The pushed commit's message also names HIPARCHS ("when neither CMAKE_HIP_ARCHITECTURES nor HIPARCHS is given"). Only the PR-preparation squash can fix that, so it goes on the squash list and does not block by itself.
 - Related, outside this round: the release line's a322d5d2 (origin/release/0.19.1.amd0, cmake/hip-targets.cmake) has the same dead `ENV{HIPARCHS}` guard, both in this block and in the PSZ_HIP_ALL_TARGETS block. Its README does not mention HIPARCHS, so nothing there documents it. Whoever next touches that line should drop the guard there too. This is not a finding against this delta.
+## CUDA compile check 2026-12-21 (nvcc 12.8): cuSZ moat-fix-91 0bf9e89a
+
+Compile, link and install only; no NVIDIA GPU on this host, nothing run. Toolkit: nvcc 12.8.93 (/usr/local/cuda-12.8), gcc 13.3.0, CMake 3.31.6, Ninja. Trees: a fresh fork clone under the job directory, detached worktrees `a` = 6022782c (baseline, passed the 2026-12-17 check) and `b` = origin/moat-fix-91 = 0bf9e89a, third_party/lc at 1cac09c9 in both, `git status --porcelain` empty. LC on (default). Delta 6022782c..0bf9e89a: cmake/hip-targets.cmake (new, body under `if(WIN32 ...)`), one `include(cmake/hip-targets.cmake)` line in the top CMakeLists.txt's `elseif(PSZ_BACKEND STREQUAL "HIP" ...)` branch, two README lines. The CUDA branch never reaches the include.
+
+```bash
+for t in a b; do
+  cmake -S $t -B build-$t -G Ninja -DPSZ_BACKEND=cuda -DPSZ_BUILD_EXAMPLES=on -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+    -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES="80;90" \
+    -DCMAKE_INSTALL_PREFIX=$PWD/inst-$t -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+  utils/timeit.sh cuSZ compile -- cmake --build build-$t -j32 -- -k 0
+  cmake --install build-$t
+done
+```
+
+Result (tree paths normalized before every diff):
+- Configure rc=0 in both; the logs differ only in the "Configuring done (1.5s)/(1.6s)" timing. No "GPU targets of this machine" line. CMakeCache.txt identical (no CMAKE_HIP_ARCHITECTURES entry in either).
+- Build rc=0 in both, 163/163 steps, 0 errors. compile_commands.json: 121 entries in both, byte-identical; 71 nvcc commands, each with `arch=compute_80,code=[compute_80,sm_80]` and `arch=compute_90,code=[compute_90,sm_90]`. `ninja -t commands all` (163) and `ninja -t targets all` identical.
+- Warnings: the same 8 lines in both (3x deprecated clear_buffer() hf_buf.cc:539, 1x fzg_buf.cc:176, 2x nvcc #177-D unused DenseShift hfr_concat.cuh:52, 2 nvcc "Remark" lines). Nothing new.
+- `ctest -N`: 92 tests in both, same names, same order; `ctest -N -V` "Test command" lines identical.
+- Install rc=0 in both; install logs and installed file lists (90 files) identical. lib/cmake/CUSZ/CUSZConfig.cmake and CUSZConfigVersion.cmake byte-identical (`cmp`), as are all installed headers. hip-targets.cmake is not installed and is not referenced anywhere in the build or install tree.
+- Installed binaries: 80/90 byte-identical; the 10 that differ (bin/cusz and 9 lib*.so) are the same size and differ only in nvcc's per-build names (anonymous-namespace hashes `_GLOBAL__N__<hex>_`, `_INTERNAL_<hex>_`, `tmpxft_<pid>` temp names) and the section offsets those shift; compile commands are identical, so this is nvcc nondeterminism across two separate builds, not the delta (the 2026-12-17 check saw the same hashes differ).
+
+Verdict: 0bf9e89a does not affect the CUDA backend; configure, compile commands, warnings, test registration and the installed CUSZConfig.cmake are identical to 6022782c. Nothing broke; nothing pushed to the fork.
