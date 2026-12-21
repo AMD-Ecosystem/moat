@@ -9426,3 +9426,90 @@ The af2 fold line (37665 ms) equals this card's d5c966e record (37633 ms), and t
 ### Not run here
 
 The ef2 oracle arm (inputs not on this host), the af2 oracle arm (no JAX environment), `served seeds` (it starts a server with no `--model=`), `--gpus=2` (one pinned GPU), the kernel harnesses, omm relax, the second 4967-token timing run.
+
+## Porter round 2026-12-21 (linux-gfx942, MI300X, porter; ca199dfc -> e1ce0beb): stale af2 oracle, ef2 per-card baselines
+
+Scope given by jeff: (1) the linux-gfx942 validation failure at ca199dfc (af2 oracle arm `data-5caj-template`, both arms); (2) the cf-ef2 `6mrr` per-card baseline files. GPU 1 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=1`), every GPU command under `ulimit -c 0`, one GPU process at a time. TheRock ROCm 10.1.0 wheels (hipcc HIP 7.16.26385, AMD clang 24 `d6f6cb69`), the validators' toolchain. Fresh recursive clone at `projects/colabfold-cuda/src`, `moat-port` @ ca199dfc, `cpp` @ e81cee2d. No AlphaFold 3 weights touched; only cf-af2 (DeepMind AF2 weights) and cf-ef2 (`ef2-fast-600m`) ran.
+
+**What this round changed in the fork: data files only.** One commit, `e1ce0beb` "[ROCm] cf-ef2 gate baselines for MI300X, MI250X and W7800", adds three JSON files under `ef2/` and nothing else (no source, build or documentation change; `git show --stat e1ce0beb`: 3 files, 141 insertions). Item 1 needed no fork change at all: the regenerated oracle is a gitignored, host-local data directory. So the compiled binaries are those of ca199dfc, and the gate code reads the new files only on the card each one names. For the primary session's carry-forward judgment: cf-af2, cf-af3 and cf-ef2 build from an unchanged tree; the only behavior change is which ef2 baseline file `ef2/gate.py` holds MI300X, MI250X and W7800 to.
+
+### Item 1: the af2 oracle for data-5caj-template was stale; regenerated, the arm passes
+
+Confirmed: the cached oracle predates upstream's c0f7a7a (#73, `exclude_missing_torsions` in `af2/oracle.py`). The port is not wrong.
+
+Before (the validator's cached files, the same md5s as its record: data from `~/.cache/localfold-af2-oracle/`, the three templated oracles from `~/.cache/localfold-af2-oracle-nojit/`, `data-5caj-template/oracle/model.bin` md5 `4a878992`), this head's cf-af2 built here with `bash build.sh af2 featurise` (exit 0):
+```
+python3 af2/gate.py --only=oracles --tmp=<dir>        # exit 1, 3 case(s) failed
+```
+`data-5caj-template` f32 atoms 7.75e-3 / pair 2.68e-3 / block 0 2.40e-3, fast 7.80e-3 / 2.71e-3 / 2.43e-3, both FAILED; `data-test59` fast block 0 3.08e-3 FAILED (the ruled FP8 case). Equal to the validator's figures.
+
+Regeneration, upstream's documented recipe (`dev/af2.md`, "To build one"), CPU-only, in this job's venv (Python 3.11; `jax[cpu]==0.10.2`, dm-haiku 0.0.17, ml_collections, etils[epath], dm-tree, chex, the versions of the earlier oracle builds): reference = shallow clone of https://github.com/sokrypton/alphafold3 at `517e0bf6` (2026-12-20), DeepMind params `alphafold_params_2022-12-06` (CC BY 4.0; copied from the earlier gfx942 job's download, `params_model_1_ptm.npz` md5 `dfca7cd9`), the cached input and exported weights unchanged:
+```
+JAX_DISABLE_JIT=1 JAX_PLATFORMS=cpu PYTHONPATH=<ref>/src python af2/oracle.py af2/data-5caj-template --weights af2/weights-model_1_ptm --model model_1_ptm --params <params> --reference <ref> --out <dir>/oracle-nojit/data-5caj-template     # 340 s, exit 0, 30 tensors
+JAX_PLATFORMS=cpu PYTHONPATH=<ref>/src python af2/oracle.py ...same... --out <dir>/oracle-jit/data-5caj-template                                          # also exit 0
+```
+- New no-JIT `model.bin` md5 `fbc37073`; same 30 tensor names and sizes as the cached one.
+- Old against new, tensor by tensor:
+  - `o/tmpl/feat` relRMS 2.19e-2;
+  - `o/embed/pair` 0 (no template stack yet);
+  - `o/evo1/pair` 2.40e-3;
+  - `o/full/pair` 2.68e-3;
+  - `o/full/final_atom_positions` 7.75e-3.
+
+  These are the f32 arm's failure figures to the digit (and the validator's `template torsion features relRMS 2.192e-02`). So the f32 miss was the difference between the two oracles, and the port was not part of it.
+- The whole difference is four numbers: residue 0's phi sine and cosine (and their alt copies), feature columns 24, 25, 38 and 39. Its mask is 0 because residue 0 has no previous residue. They read 0.9868 / 0.1620 in the cached oracle (roundoff of a frame built from zero padding) and 0 in the new one. The masks and the one-hot rows are identical, and no entry with mask 1 differs.
+- With #73 the JIT and no-JIT exports agree: `o/tmpl/feat` 2.5e-6, atoms 1.6e-6, full pair 9.1e-7. The degenerate point that made the CPU-JIT oracle differ for this input ("Investigations 2026-12-17") was this masked torsion, which is now excluded. The no-JIT one is installed, as the earlier recipe ruled.
+
+After (the regenerated no-JIT oracle in `af2/data-5caj-template/oracle`; every other oracle as before). `oracle_arm.py` (agent_space, not committed) is the gate's own `main()` with `--only=oracles`, with the extra flag appended to every cf-af2 `--oracle` run:
+```
+python3 af2/gate.py --only=oracles --tmp=<dir>           # default: exit 1, 13 of 14 ok
+python3 oracle_arm.py <src> <dir> --f32                   # exit 0, 14 of 14 ok
+python3 oracle_arm.py <src> <dir> --no-fp8                # exit 0, 14 of 14 ok
+```
+
+| arm | data-5caj-template f32 (atoms / pair / block 0) | data-5caj-template fast | only miss |
+|---|---|---|---|
+| default, before | 7.75e-3 / 2.68e-3 / 2.40e-3 FAILED | 7.80e-3 / 2.71e-3 / 2.43e-3 FAILED | + data-test59 fast |
+| default, after | 2.19e-6 / 7.89e-7 / 5.43e-7 ok | 4.91e-4 / 4.36e-4 / 3.86e-4 ok | data-test59 fast, block 0 3.08e-3 (bound 2e-3), the ruled FP8 exception |
+| `--f32`, after | 2.19e-6 / 7.89e-7 / 5.43e-7 ok | same (both runs are f32) ok | none |
+| `--no-fp8`, after | 2.19e-6 / 7.89e-7 / 5.43e-7 ok | 4.91e-4 / 4.36e-4 / 3.86e-4 ok | none (test59 fast 9.90e-4 / 2.36e-4 / 2.75e-4) |
+
+The other twelve arm results are identical before and after, and equal to the validator's (1brs, 1brs-template, 1brs-template-model5, 5caj-seq, 5caj-seq-model3, test59 f32). So the only oracle miss on this card is `data-test59` under FP8, which is ruled.
+
+- Host cache updated so the next gfx942 validator picks the current oracle up. In `~/.cache/localfold-af2-oracle-nojit/data-5caj-template/`, `oracle/` is now the regenerated one (`fbc37073`), and the stale one is kept beside it as `oracle-pre-c0f7a7a/` (`4a878992`).
+- The CPU-JIT copy at `~/.cache/localfold-af2-oracle/data-5caj-template/oracle` is still the stale pre-#73 export. Validators use the `-nojit` directory for the three templated cases, so it does not enter the arm, but copying it would reproduce the miss.
+- The two multimer templated oracles were not regenerated. #73 changes only the monomer template feature (the multimer embedder already masks its chis), and both pass against their cached oracles.
+- Other hosts' caches of `data-5caj-template/oracle` (MI250X, W7800, MI355X) were not touched from here. Any that was exported before c0f7a7a misses the same way and needs the same command.
+
+### Item 2: ef2 per-card baseline files (jeff's per-card ruling)
+
+Made the way `ef2/gate-baseline.mi355x.json` was (25283b7): the A100 file with `6mrr` re-recorded.
+```
+python3 -c "import gate_baseline; print(gate_baseline.gpu())"     # mi300x
+bash build.sh ef2                                                  # exit 0
+cp ef2/gate-baseline.json ef2/gate-baseline.mi300x.json
+python3 ef2/gate.py --write --only=6mrr --tmp=<dir>               # 6mrr RMSD 1.751 A pLDDT 77.75 pTM 0.7318 recorded
+python3 ef2/gate.py --tmp=<dir>                                    # exit 0: 8 of 8 folds ok, served, batch, samples ok
+./cf-ef2 --sequence=<6MRR> --f32 --out=6mrr-f32.pdb; python3 af3/score.py 6mrr-f32.pdb fixtures/6mrr-crystal.pdb    # 1.750 A, pLDDT 77.75, pTM 0.7317
+```
+- **MI300X** (`ef2/gate-baseline.mi300x.json`), written by the generator on this card. 6mrr default 1.751 / 77.75 / 0.7318 (equal to the validator's ca199dfc fold), `--f32` 1.750 / 77.75 / 0.7317, A100 1.683 / 77.76 / 0.7333. The other seven cases are the A100's. The full ef2 gate exits 0 against it here: 1qys 0.997 / 85.06 / 0.9009, 5caj 1.778 / 91.67 / 0.9456, 1brs-complex 0.538 / 94.46 / 0.9660, 6mrr-gol-sep3 1.569 / 77.69 / 0.7416 (ligand 0.041), dna-duplex 57.31 / 0.1599, rna-hairpin 61.30 / 0.0626, kras-sotorasib 86.97 / 0.9350 (covalent 1.720).
+- **MI250X** (`ef2/gate-baseline.mi250x-mi250.json`) and **W7800** (`ef2/gate-baseline.radeon-pro-w7800-48gb.json`) were written from the validators' recorded folds, not on those cards. The format allows it: `ef2/gate.py --write` stores `{"rmsd", "plddt", "ptm"}` for 6mrr from exactly the printed line (`af3/score.py` prints the RMSD at `%.3f`, cf-ef2 pLDDT at `%.2f` and pTM at `%.4f`, kept as a string). Each file is the A100 file with 6mrr set to that card's default-path gate line at ca199dfc, serialized with the gate's own `json.dump(..., indent=1, sort_keys=True)`:
+  - MI250X: 1.751 / 77.75 / 0.7318, from "Validation 2026-12-21 (linux-gfx90a ...)", commit 81defdf4. `--f32` 1.749 / 77.74 / 0.7317.
+  - W7800: 1.752 / 77.76 / 0.7320, from "Validation 2026-12-21 (linux-gfx1100 ...)", commit 7a4f56b9. Its 6mrr table sits under the gfx942 heading in this file because a union merge interleaved the two sections; the row names the W7800 file. `--f32` 1.750 / 77.74 / 0.7317.
+  - Fidelity check: the MI250X file is byte-identical to the generator's MI300X file (md5 `48a02227`), and the W7800 file to the generator's MI355X file (`6d59d4bd`), because their 6mrr triples are the same.
+  - Lookup check: on this card, with `gate_baseline.gpu` forced to each slug, `ef2/gate.py --only=6mrr` loads the file and reads ok. That checks the format and the lookup, not those cards' folds.
+  - The slugs are the ones those hosts' af2 gates already resolve (`gate-baseline.mi250x-mi250.json`, `gate-baseline.radeon-pro-w7800-48gb.json`).
+  - The commit message says the two came from recorded folds and that `python3 ef2/gate.py` on each card is the check still to do.
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating the clone's local `main` from `origin/main`).
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` shows only untracked build output and the gitignored `af2/data-*`/`weights-*` copies.
+- Pushed `moat-port` ca199df..e1ce0be (plain push), then `advance-head colabfold-cuda e1ce0beb`.
+- Telemetry: `timeit.sh` compile x2 (af2+featurise, ef2), test x4 (oracle arm before and after x3, ef2 gate).
+
+### For the next roles
+
+- Review the delta ca199dfc..e1ce0beb. It is the three JSON files, data only.
+- Revalidation: on linux-gfx942, the af2 oracle arm against the regenerated cache, then the ef2 gate exits 0 against its own file. On linux-gfx90a and linux-gfx1100, `python3 ef2/gate.py` against the new files (this is the first run on those cards with their own ef2 file). On linux-gfx950, nothing compiled changed.
+- Not done: the ef2 oracle arm on this card, which still needs esm 3.5.1 on Python 3.12 or newer. Item 1's oracle data on other hosts.

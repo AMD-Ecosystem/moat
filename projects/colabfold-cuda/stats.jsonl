@@ -915,3 +915,12 @@
 {"kind":"phase","ts":"2026-12-21T21:01:54Z","phase":"test","seconds":19.147,"exit":0,"cmd":"bash agent_space/trace.sh"}
 {"kind":"phase","ts":"2026-12-21T21:05:08Z","phase":"test","seconds":106.222,"exit":0,"cmd":"python3 /var/lib/jenkins/fleet/jobs/mi200-20261221-104624-colabfold-val6/moat/agent_space/af3_served.py"}
 {"kind":"session","ts":"2026-12-21T21:05:16Z","epoch":1797887116.576243,"event":"end","platform":"linux-gfx90a"}
+{"kind":"session","ts":"2026-12-21T21:09:17Z","epoch":1797887357.345792,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-21T21:16:18Z","phase":"compile","seconds":244.38,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh af2 featurise"}
+{"kind":"phase","ts":"2026-12-21T21:17:30Z","phase":"test","seconds":51.089,"exit":1,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 af2/gate.py --only=oracles --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/agent_space/tmp-before"}
+{"kind":"phase","ts":"2026-12-21T21:27:40Z","phase":"test","seconds":43.887,"exit":1,"cmd":"python3 agent_space/oracle_arm.py /var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/projects/colabfold-cuda/src /var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/agent_space/tmp-default"}
+{"kind":"phase","ts":"2026-12-21T21:28:12Z","phase":"test","seconds":32.516,"exit":0,"cmd":"python3 agent_space/oracle_arm.py /var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/projects/colabfold-cuda/src /var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/agent_space/tmp-f32 --f32"}
+{"kind":"phase","ts":"2026-12-21T21:29:05Z","phase":"test","seconds":52.459,"exit":0,"cmd":"python3 agent_space/oracle_arm.py /var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/projects/colabfold-cuda/src /var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/agent_space/tmp-no-fp8 --no-fp8"}
+{"kind":"phase","ts":"2026-12-21T21:36:21Z","phase":"compile","seconds":375.211,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh ef2"}
+{"kind":"phase","ts":"2026-12-21T21:38:37Z","phase":"test","seconds":115.881,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 ef2/gate.py --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/agent_space/ef2-gate"}
+{"kind":"session","ts":"2026-12-21T21:41:10Z","epoch":1797889270.988828,"event":"end","platform":"linux-gfx942"}
