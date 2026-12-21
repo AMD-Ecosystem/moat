@@ -137,3 +137,78 @@ Markers: `@requires_module("earth2grid")` on 30 functions in `test/nn/module/tes
 ### What a port would need (gfx942)
 
 Nothing to build or run on Linux gfx942: unmodified upstream works for every tested path. The only defect found is the large-pad backward race, which is upstream's to fix (an atomic add or a launch split for the overlapping halo rows, or a check that rejects `2*pad > nside`). If jeff wants it reported, the next step is an NVIDIA run of `padthresh.py` and then a drafted upstream issue for his approval; neither was done here (headless job, no GitHub writes).
+
+## GPU check of unmodified upstream on linux-gfx1100 (2026-12-21)
+
+Requested by jeff, the wave32 half of the check above. Fleet job on a Radeon Pro W7800 48GB (gfx1100, one pinned GPU). No lock taken, no state changed, no fork; only this section written.
+
+**Verdict for gfx1100: already supported on Linux, unchanged. Full earth2grid suite green, forward padding bit-exact in every dtype and layout, physicsnemo's earth2grid tests all pass on the GPU.** The same shared-code defect as on gfx942 reproduces here: the padding backward is wrong and nondeterministic for `padding > nside/2` (same threshold, same mechanism), so it is an upstream algorithm defect seen on both wavefront sizes, not a port item and not wave-dependent. NVIDIA not run. No port work is needed on Linux gfx1100.
+
+### Environment
+
+- Job venv (`$FLEET_VENV`, Python 3.11.17): `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0`, `torch==2.15.0+rocm10.2.0`, `amd-torch-device-gfx1100==2.15.0+rocm10.2.0` and `amd-torch-device-gfx110x==2.15.0+rocm10.2.0`, all from `https://stable.repo.amd.com/rocm/whl-next/` (the torch path redirects to `.../rocm/pytorch/whl-next/`). `torch.version.hip` 7.17.26434, triton 3.9.0+git0a6e13e6.rocm10.2.0. `.pth` putting the SDK's `share/amd_smi` first (without it `device_count()` is 0 over the 10.1 base links), and the venv `bin` and `$(rocm-sdk path --root)/bin` first on PATH.
+- gfx1100 needs the family package `amd-torch-device-gfx110x` as well as the chip package: AOTriton's images (`torch/lib/aotriton.images/`) are only there. With the chip package alone, `F.scaled_dot_product_attention` flash and memory-efficient paths fail with `hipErrorInvalidImage` in every dtype (same on `torch==2.14.0+rocm10.2.0`), the math path works; this is the case `cuda-to-rocm` `strategy-b-torch.md` already describes. earth2grid itself does not use SDPA; physicsnemo's DiT does (below).
+
+### 1. Build (documented command, unmodified 8fdff5a)
+
+    PATH=$FLEET_VENV/bin:$(rocm-sdk path --root)/bin:$PATH PYTORCH_ROCM_ARCH=gfx1100 MAX_JOBS=10 \
+      $FLEET_VENV/bin/python -m pip install -v --no-build-isolation \
+      https://github.com/NVlabs/earth2grid/archive/8fdff5a78d324f8d25afe224915301b3169bffe2.tar.gz
+
+rc=0 in 61 s, `earth2grid-2025.11.1+torch215`. hipify converted `healpixpad_cuda_fwd.cu`, `healpixpad_cuda_bwd.cu`, `cudamacro.h`; the SDK `hipcc` compiled both `.hip` files with `--offload-arch=gfx1100`; link against `-lamdhip64 -lc10_hip -ltorch_hip`. Warnings: only the known host `-Wnarrowing` (8 in `healpix_bare.c`, 2 in `healpix_bare_wrapper.cpp`). Extension check from a neutral directory with `python -I`:
+
+    healpixpad_cuda  $FLEET_VENV/lib/python3.11/site-packages/healpixpad_cuda.cpython-311-x86_64-linux-gnu.so  (forward, backward)
+    _healpix_bare    $FLEET_VENV/lib/python3.11/site-packages/earth2grid/_healpix_bare.cpython-311-x86_64-linux-gnu.so
+    libamdhip64 loaded from $FLEET_VENV/.../_rocm_sdk_core/lib/libamdhip64.so.7; code object amdgcn-amd-amdhsa--gfx1100
+
+`earth2grid.healpix._padding` selects `PaddingBackends.cuda` (the HIP kernel) because `torch.cuda.is_available()`. `cuhpx` not installed (pure-torch reorder fallback).
+
+### 2. earth2grid test suite on the GPU
+
+From a copy of `tests/` outside the source tree (as on gfx942):
+
+    cd <job>/work/e2g_tests && PATH=$FLEET_VENV/bin:$(rocm-sdk path --root)/bin:$PATH \
+      timeout 3000 python -m pytest tests -p no:cacheprovider -rfEs --timeout=900 -v
+
+**531 passed, 2 skipped, 1 xfailed, 0 failed** (53 s; identical on a rerun after the gfx110x package was added). Classification, identical to gfx942:
+
+- 2 skipped, by design: `test_healpix_pad[cpu-PaddingBackends.cuda]`, `test_healpix_pad_torch_compile[cpu-PaddingBackends.cuda]` ("CUDA padding backend not supported on CPU"); the `cuda` variants ran and passed.
+- 1 xfailed, upstream: `test_grid_visualize`, unconditional `@pytest.mark.xfail`.
+- No GPU test skipped. Ran on the GPU and passed: `test_healpix_pad_cuda_channels_last` 336/336 (HIP kernel vs pure-torch, forward and backward, f64/f32/bf16/f16, both layouts), `test_healpix_pad[cuda-*]` 3, `test_healpix_pad_torch_compile[cuda-*]` 3, `test_grid_healpix_pad[...-device1]` 24, `test_reorder[*-cuda-16]` 9, `test_zonal_average[cuda-True]`, `test_to_double_pixelization_cuda`, `test_latlon_cuda_set_device_regression`, `test_cubedsphere_pad[cuda]`, `test_cubedsphere_reorder[cuda]`, and `test_regrid.py`'s bilinear test (runs its interpolator on `cuda`). Warnings: Triton FP-fusion notice, Dynamo pybind notice.
+
+### 2b. Padding against earth2grid's pure-PyTorch path
+
+`<job>/work/scripts/pad_compare.py`: random inputs and random upstream gradients; HIP backend on the GPU against `PaddingBackends.indexing` on the CPU, both in the same dtype and in float64 from the same rounded inputs. nside 1, 2, 4, 8, 16, 32, 64 with every pad in {1, 2, 3, nside/2, nside-1} below nside, (B, C) in (1,1), (2,3), (3,8), (1,33), plus (2, 64, 128, 1) and (1, 16, 128, 127); float32, float64, float16, bfloat16; standard (B,F,C,H,W), channels-last strides and 4-D input. 880 cases.
+
+- **Forward: bit-exact (max |diff| 0) against the same-dtype pure-torch path in all 880 cases.** Against float64 the largest difference is one rounding of the corner averages: float32 1.2e-7, float16 9.8e-4, bfloat16 7.8e-3, float64 0.
+- **Backward for pad <= nside/2: correct**, float64 within 3.6e-15 of the reference; low-precision differences are single roundings.
+- **Backward for pad > nside/2: wrong and nondeterministic in every dtype and layout.** Largest |diff| vs float64: float64 9.39 (3, 8, 64, 63, channels-last), float32 9.06, float16 8.51, bfloat16 8.63 (1, 16, 128, 127), at gradient magnitudes around 10. `<job>/work/scripts/pad_bwd_probe.py` (float64, B=2, C=4, 10 repeated backward passes per case): pad = nside/2 is exact and deterministic for nside 4 to 64 (1 distinct result in 10); above it, nside=4 pad=3 10 distinct results, 12 of 1536 gradient elements wrong; nside=32 pad=31 10 distinct, 14546 of 98304 wrong, error up to 6.4; nside=64 pad=63 187224 of 393216 wrong, error up to 7.7. Some above-threshold cases (nside=8 pad 5 to 7, nside=16 pad 9 and 15) came out right in this probe but wrong in other runs, as a race does. The zephyr backend agrees with the indexing backend to 5e-15 forward and backward, so the reference is self-consistent.
+- Mechanism: as on gfx942 (`HEALPixPadBck_haloTB_k`, `_haloLR_k` and also `_haloCR_k` in `healpixpad_cuda_bwd.cu` each `+=` into rows/columns `padSize-1-p` and `dimL-padSize+p` from different threads; the sets overlap within one launch exactly when `2*padSize > nside`, matching the measured threshold). Classification: **upstream**, shared code, both wave sizes. Not run on NVIDIA.
+
+### 3. physicsnemo's earth2grid-marked tests
+
+physicsnemo at `07b1e7e065d8` (the planner's commit, `2.4.0a0`), from a source checkout with an editable pip install plus the `dev` dependency group, into a separate venv `${FLEET_VENV}-pnemo` (a plain Python 3.11 venv with its own copy of the same wheels, not layered):
+
+    P=${FLEET_VENV}-pnemo/bin/python
+    $P -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx1100==10.2.0" \
+      "torch==2.15.0+rocm10.2.0" "amd-torch-device-gfx1100==2.15.0+rocm10.2.0" "amd-torch-device-gfx110x==2.15.0+rocm10.2.0"
+    PYTORCH_ROCM_ARCH=gfx1100 $P -m pip install --no-build-isolation https://github.com/NVlabs/earth2grid/archive/8fdff5a78d324f8d25afe224915301b3169bffe2.tar.gz
+    $P -m pip install warp_lang-1.17.0+rocm10.2.amd0-py3-none-manylinux_2_28_x86_64.whl   # AMD-Ecosystem/warp release v1.17.0-amd0
+    $P -m pip install -e . --group dev
+    $P -m pip install --no-deps --force-reinstall --index-url https://stable.repo.amd.com/rocm/whl-next/ \
+      "torchvision==0.29.2+rocm10.2.0" "amd-torchvision-device-gfx1100==0.29.2+rocm10.2.0"
+
+As on gfx942, `timm` pulls PyPI torchvision; it was replaced by TheRock's. `torchvision 0.29.2+rocm10.2.0` is the build that pairs with torch 2.15 (`torch>=2.14.0`); `0.29.0+rocm10.2.0` pins `torch==2.14.0+rocm10.2.0` and fails `pip check` against 2.15. `pip check` clean; numpy 2.4.6, scipy 1.17.1; `warp.get_cuda_devices()` is `['cuda:0']`.
+
+    cd <job>/work/physicsnemo && PATH=${FLEET_VENV}-pnemo/bin:$PATH timeout 2400 python -m pytest \
+      test/nn/module/test_healpix.py test/models/healda/test_healda.py \
+      test/experimental/models/healda/test_video_healda.py test/core/test_registry.py \
+      -p no:cacheprovider -rfEs --timeout=1200 -v
+
+**120 passed, 3 skipped, 0 failed** (6 min 39 s). The 33 `@requires_module("earth2grid")` functions (30 in `test_healpix.py`, 3 in `test_healda.py`) expand to 89 instances: **44 on `cuda:0` passed**, 41 on CPU plus 1 device-less passed, 3 skipped by design (`cpu` parametrizations of `HEALPixPaddingv2` tests, "HEALPixPaddingv2 requires a CUDA device"). The `importorskip` file `test_video_healda.py` 3 passed, including `test_video_healda_cuda_full`; `test_registry.py` 31 passed. A direct check confirms `HEALPixPaddingv2` on the GPU calls `healpixpad_cuda.forward` and `.backward` (the HIP kernel) and matches the pure-torch `HEALPixPadding` exactly (padding 2, nside 16).
+
+The first run, before `amd-torch-device-gfx110x` was installed, had 6 failures, all environment: `test_healda_forward_accuracy[cuda:0-*]` (2), `test_healda_checkpoint[cuda:0]`, `test_healda_time_length[cuda:0-1|2]`, `test_video_healda_cuda_full`, each `torch.AcceleratorError: hipErrorInvalidImage` in `F.scaled_dot_product_attention` (`physicsnemo/nn/module/dit_layers.py:269`, timm attention), not in earth2grid. They pass with the family package. The physicsnemo install recipe for RDNA hosts should name `amd-torch-device-gfx110x` (or `torch[device-gfx110x]`) alongside the chip package.
+
+### What a port would need (gfx1100)
+
+Nothing on Linux gfx1100. Together with the gfx942 section, both Linux wave sizes pass unchanged, so earth2grid can be recorded as already supported on Linux and physicsnemo can use upstream earth2grid as is. Windows was not checked (intake item 2, the `-std=c++20` flag). The one defect, the large-pad backward race, reproduces identically on both wave sizes and is upstream's; the next step, if jeff wants it reported, is an NVIDIA run of `pad_bwd_probe.py` and then a drafted upstream issue for his approval.
