@@ -3405,3 +3405,7 @@ So the voxelize change does not regress upstream's CUDA build on NVIDIA. The unf
 ## PR 1 draft, revised 2026-12-21 with the V100 result (nothing posted)
 
 Head AMD-Ecosystem:fix-lu-status-buffer (fec963340), base isl-org/Open3D main. Title, Type, Motivation and Context, Checklist and Description unchanged from the 2026-12-17 draft; the Test plan replaces the "no NVIDIA GPU available" line with the measured V100 result (section "NVIDIA run of the LU and svd3x3 fixes").
+
+## Correction 2026-12-21: "Allow edits from maintainers" works from the AMD-Ecosystem fork
+
+The 2026-12-17 note that GitHub offers "Allow edits from maintainers" only for user-owned forks is wrong for this fork: PR 7509 (head AMD-Ecosystem:moat-port) reports `maintainerCanModify: true`. The three fix PR drafts tick the template's "For fork PRs, I have selected **Allow edits from maintainers**." box, and the PRs are opened with maintainer edits on (`gh pr create` default; no `--no-maintainer-edit`).
