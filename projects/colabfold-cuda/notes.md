@@ -8,6 +8,15 @@ Older round sections (2026-12-17: porter, review and validation rounds before th
   commit ("Porter round 2026-12-20: upstream sync to a5678072"). `--fast` is retired upstream and `--exact` is an alias
   of `--f32`; the native kernels run on the default path only (kernel trace). af2 and af3 gates pass on MI355X; the ef2
   gate misses on `6mrr` by 0.019 A past its tolerance after upstream's new LM dropout, which needs a person's ruling.
+- Update 2026-12-20 20:30: head `ec20b224`, linux-gfx950 `completed` there ("Validation 2026-12-20 ...
+  ec20b224").
+  - `ec20b224`: cf-ef2's sampler reuses cf-af3's native token attention, a host-only change.
+  - cf-ef2 at 1208 tokens takes 5.0 s on the default path, against 14.6 s with all four native switches off and
+    9.0 s under `--f32`.
+  - The next levers by the 25283b75 re-profile (`agent_space` only):
+    - start-up hipBLASLt library loads, about 2-3 s per process (a prewarm, deferred by GMNGeoffrey);
+    - the C=256 contraction and `projK` in ef2;
+    - af2's `Alik_Bljk` library load.
 - Update 2026-12-20 18:10: head `25283b75`, stage `review-passed`, **linux-gfx950 `completed`** at the head
   ("Validation 2026-12-20 ... 25283b75").
   - **ef2 oracle arm:** now runnable, using LocalFold's own exporters on public MIT checkpoints. All 8 ef2 gate
