@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-21T09:48:01Z",
+  "updated_at": "2026-12-21T19:48:32Z",
   "head_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
   "depends_on": [],
   "waivers": {
@@ -58,13 +58,13 @@
       }
     },
     "linux-gfx1201": {
-      "blocked": false,
-      "blocked_reason": null,
+      "blocked": true,
+      "blocked_reason": "Card c3:00.0 wedged during the ca199dfc run: 15.1 of 16.3 GB VRAM held with no process on /dev/kfd after killing stuck cf-af2 processes (start-up stalls and a hung cold fold); every start then fails out of memory. amdgpu_gpu_recover is not reachable from the container (no debugfs). Needs a host-side reset, then a full rerun at the head; see notes \"Validation 2026-12-21 (linux-gfx1201 ...)\".",
       "validated_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
       "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
       "started_at": "2026-12-17T08:43:46Z",
       "completed_at": "2026-12-17T16:46:14Z",
-      "updated_at": "2026-12-17T23:03:50Z",
+      "updated_at": "2026-12-21T19:48:32Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,

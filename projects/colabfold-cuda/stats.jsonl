@@ -825,3 +825,11 @@
 {"kind":"session","ts":"2026-12-21T07:21:52Z","epoch":1797837712.473866,"event":"end","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-21T09:19:47Z","epoch":1797844787.989629,"event":"start","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-21T09:21:30Z","epoch":1797844890.690768,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-21T18:47:59Z","epoch":1797878879.77963,"event":"start","platform":"linux-gfx1201"}
+{"kind":"phase","ts":"2026-12-21T18:50:53Z","phase":"compile","seconds":150.089,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261221-104630-colabfold-val6/moat/projects/colabfold-cuda/src && bash build.sh"}
+{"kind":"phase","ts":"2026-12-21T18:51:58Z","phase":"test","seconds":45.544,"exit":1,"cmd":"agent_space/run/af2gate.sh"}
+{"kind":"phase","ts":"2026-12-21T18:53:53Z","phase":"test","seconds":30.996,"exit":1,"cmd":"agent_space/run/gate.sh af2 af2-gate 6mrr-x12-monomer,5caj-seq-model3"}
+{"kind":"phase","ts":"2026-12-21T18:53:59Z","phase":"test","seconds":2.332,"exit":0,"cmd":"agent_space/run/gate.sh af2 af2-gate 5caj-seq-model3"}
+{"kind":"phase","ts":"2026-12-21T19:04:41Z","phase":"test","seconds":636.397,"exit":1,"cmd":"agent_space/run/gate.sh af2 af2-gate served,batch,multi,refusals"}
+{"kind":"phase","ts":"2026-12-21T19:33:41Z","phase":"test","seconds":1131.341,"exit":1,"cmd":"agent_space/run/repro.sh af2 6mrr,5caj-msa-defaults,1brs-multimer,5caj-seq-model3 3"}
+{"kind":"session","ts":"2026-12-21T19:48:32Z","epoch":1797882512.708679,"event":"end","platform":"linux-gfx1201"}

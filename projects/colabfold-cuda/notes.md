@@ -9062,3 +9062,63 @@ Verdict: everything run passes.
 - CUDA no-regression gate: nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="80"` on an export of this head: exit 0, 0 error lines, 36 warning lines. Compile and link only.
 - `python3 utils/jargon.py --port colabfold-cuda`: clean; no user-facing option or build step changed, so the README stands. Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no baseline written.
 - Not run: af2 and af3 gates, arms and traces at this head (carried by binary identity), the ef2 kernel harnesses, a short-of-room fold, `--gpus=2`.
+
+## Validation 2026-12-21 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32; revalidation at ca199dfc; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24, ROCr runtime 1.21, amdgpu 6.12.12, kernel 6.11): BLOCKED, the card wedged partway through
+
+Validator, fleet job, `HIP_VISIBLE_DEVICES=1`. HIP index 1 on this host is the card at PCI c3:00.0, which amd-smi calls GPU 0 (amd-smi numbers by KFD node; `hipGetDeviceProperties` gives the bus id). No other process was on that card when the job started; another fleet job (a rocm-svd sweep, `HIP_VISIBLE_DEVICES=0`) ran on the other card (e3:00.0) the whole time. Every run was under `ulimit -c 0`. Fresh recursive clone: colabfold-cuda `moat-port` @ `ca199dfc72cb5807cedb627969b1efa26e9b8c21` (= head_sha = reviewed_sha), cpp @ `e81cee2db96884b18ab235133b5ea0d33243033b` (= `git ls-tree HEAD cpp`). Weights: only the cached AF2 five (af2 gate). No af3, ef2 or openbind0 run was reached. No AlphaFold 3 weights, no `--accept-model-terms`.
+
+Verdict: neither `completed` nor `validation-failed`. The platform is `set-blocked`: about 40 minutes in, the card was left with 15.1 GB of its 16.3 GB VRAM held although no process held `/dev/kfd` (`hipMemGetInfo`: 910 MiB free, unchanged for 10 minutes). Every later start failed with out-of-memory. The per-card `amdgpu_gpu_recover` reset cannot be done from this container: `/sys/kernel/debug` is empty, and `sudo mount -t debugfs` is refused ("cannot mount debugfs read-only"). Lifting the block needs a reset from the host side, then a full rerun at this head. Nothing below is a gate result for this head except where it says so.
+
+### What ran
+
+- **Build, the README's command:** `bash build.sh` with `hipcc` on PATH and no nvcc printed "compiling ./cf-af3 ./cf-af2 ./cf-ef2 for gfx1201" and "built ./cf-af3 ./cf-af2 ./cf-ef2", exit 0, 150 s through `timeit.sh`, 0 compiler errors. The `*.arch` files say gfx1201. This is the first build of `cf-ef2` on this card.
+- **Paths in the binaries** (code objects unbundled for `hipv4-amdgcn-amd-amdhsa--gfx1201` and disassembled with the wheels' `llvm-objdump --mcpu=gfx1201`):
+
+  | binary | gfx1201 code objects | `v_wmma_f32_16x16x16_f16` | functions with WMMA | `v_mfma` | native-kernel symbols (`mfmaa`/`mfmat`/`mfmatri`/`trimul256`) |
+  |---|---|---|---|---|---|
+  | cf-af2 | 3 | 10948 | 224 | 0 | 0 |
+  | cf-af3 | 2 | 16768 | 252 | 0 | 0 |
+  | cf-ef2 | 2 | 12644 | 210 | 0 | 0 |
+
+  So this card runs the generic kernels, with their m16n8k16 fragments on the gfx12 WMMA layer (`LF_WMMA12`, `af3/src/arch.cuh`). The gfx950 native kernels and their nine `--no-mfma-*` switches are compiled out here. Those switches are in the binaries' option tables but select nothing on this card. cf-af2's default FP8 path goes through hipBLASLt.
+- **af2 gate folds** (`python3 af2/gate.py --tmp=<dir>`, held to `af2/gate-baseline.radeon-rx-9070-xt.json`, this card's own file): 12 of 12 folds `ok`. Two of them (6mrr-x12-monomer, 5caj-seq-model3) died at start-up in the first run (see below). They passed on a rerun through `--only=<case>` into the same tmp: 6mrr-x12-monomer on the first rerun, 5caj-seq-model3 on the second.
+
+  | case | RMSD A / pLDDT / pTM (fold ms) | this card's baseline |
+  |---|---|---|
+  | 6mrr | 1.884 / 85.35 / 0.6085 (228) | 1.884 / 85.44 / 0.6084 |
+  | 5caj-seq | 21.820 / 32.00 / 0.2133 | 21.83 / 31.98 / 0.2131 |
+  | 5caj-template | 0.206 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 |
+  | 1brs-multimer | 17.248 / 38.33 / 0.1804 | 17.193 / 38.30 / 0.1796 |
+  | 1brs-multimer-template | 0.284 / 94.91 / 0.8923 | 0.323 / 94.66 / 0.8912 |
+  | 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 (28938) | 0.951 / 81.28 / 0.2365 |
+  | 5caj-msa | 1.809 / 96.01 / 0.9135 (6224) | 1.813 / 96.02 / 0.9135 |
+  | 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 (6879) | 1.795 / 96.08 / 0.9145 |
+  | 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 |
+  | 5caj-seq-model3 | 22.986 / 31.30 / 0.2150 | 22.95 / 31.36 / 0.2150 |
+  | 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.74 / 0.9106 |
+  | 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.208 / 97.47 / 0.9274 |
+
+- **af2 refusals:** 2 of 2 ok (first arms run). In the second, "template on model 3" died with -11 at start-up.
+- **af2 multi:** ok in the first arms run. Both lanes (6mrr on model_1_ptm, 5caj-seq-model3 on model_3_ptm) were at rms 0.0000 A against their cold folds, and the failing-lane check was ok. In the second run the multi process hung, two threads in `futex_wait_queue`, and was killed.
+- **af2 served and batch, first run (before any kill):** every fold that ran was rms 0.0000 A / max 0.000 A against its cold fold. That was the model_1_ptm batch of 7 and the model_5_multimer_v3 server (2) and batch (1). The other servers and batches died at start-up or stalled.
+- **af2 served and batch, second run (after the two kills below; not evidence for the head):** all 17 served folds ran and the gate's served check passed them. Three of them were not bitwise: model_1_ptm server #6 5caj-msa-defaults rms 0.0197 / max 0.146 A, #7 5caj-two-slots 0.0101 / 0.026, #8 6mrr (refolded last) 0.0168 / 0.027, where #1 6mrr was 0.0000. The batch arm reported two MOVED: 1brs-multimer 0.647 / 1.77 A and 5caj-seq-model3 0.476 / 10.76 A. Its other folds were 0.0000 up to the 5caj-msa-defaults fold and 0.0101 to 0.0227 after it. On this card every served and batched fold that ran before the kills, here and in every earlier validation, was rms 0.0000. The second run ran after VRAM had started leaking (below), so it is set aside. Not attributed to the port: a hipBLASLt solution change under memory pressure is one candidate (the 2026-12-17 lesson on library solution choice), and it is not proven.
+
+### Not run at this head on this card
+
+- `dev/test_trunk.py af2` and `af3`;
+- the af2 `--f32` (`--exact`) and `--no-fp8` arms;
+- the whole af3 gate (boltz2, intellifold2, opendde, openbind0, `--defaults rows`) with its served/batch arms, `--f32` and `--no-fp8` arms;
+- the whole cf-ef2 gate (folds, served, batch, samples) and its `--f32` arm;
+- the ef2 oracle arm (no `ef2/data-*` or float32 export on this host);
+- the wall-time table.
+
+The one default-path wall time measured is cf-af2 6mrr-x12-monomer: a 28.9 s fold line in the gate (70.7 s at d5c966e on this card before the WMMA12 layer). cf-af3 openbind0 at 1208 / 4967 tokens and cf-ef2 at 1208 tokens were not reached. The CUDA no-regression compile is recorded at this head (nvcc 12.8.93, sm_80, mi355 host) and was not repeated. `python3 utils/jargon.py --port colabfold-cuda`: clean. Integrity: `git status --porcelain` empty in the fork clone and in `cpp`.
+
+### The host, in order
+
+1. **Start-up deaths, below HIP.** cf-af2 6mrr in fresh processes: 3 of 12 died with SIGSEGV at about 0.2 s, the featuriser line the last output. The same rate shows without project code. A 10-line HIP program (`hipMalloc`, one 64-thread kernel, `hipMemcpy`) died 10 of 40 and then 1 of 40. The wheels' `rocminfo` with `ROCR_VISIBLE_DEVICES=1`, which loads only the HSA runtime, died 10 of 40, and 6 of 30 with `HSA_ENABLE_INTERRUPT=0`. So the deferred `hip-startup-sigsegv-gfx1201-intermittent` is below CLR and hipBLAS, in ROCr or the driver on this host. Its summary says "at the HIP/hipBLAS handle-creation stage", which this evidence narrows. There is no system ROCm in the container to compare with.
+2. **Zombie-leader stalls.** In the first served/batch/multi run a `cf-af2` batch process sat 8 minutes as a zombie thread-group leader with one live thread (the stall face from 2026-12-17). It was killed with `kill -KILL`, and a watchdog killed a second one at 19:04:35Z. Both batches then reported `-9`.
+3. **A cold fold hung.** In a fresh-process repeat of 5caj-msa-defaults (6.9 s in the gate), the main thread spun in user mode for 10 minutes and two threads waited in `kfd_wait_on_events`. GFX activity on the card read 4 to 9%, so the host was waiting for a completion while the GPU sat nearly idle. It was killed. A trivial kernel ran right after it.
+4. **VRAM orphaned.** After these kills the card reports 15071 MB used, amd-smi lists no process on it, and only the svd job (other card) has `/dev/kfd` open (scan of `/proc/*/fd`, also as root). Every later start failed: "cannot put a model.bin (97590281 bytes) on the device: out of memory", or "CUDA out of memory at src/../../af3/src/common.cuh:2610". The memory did not come back over 10 minutes.
+
+To lift the block: reset c3:00.0 with `amdgpu_gpu_recover` from the host (no process holds it), smoke-test, `set-blocked colabfold-cuda linux-gfx1201 --clear`, then rerun the full set at this head. Step 1 says the start-up deaths will still need reruns on this host until someone looks at its ROCr or driver state.
