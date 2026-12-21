@@ -8166,3 +8166,70 @@ comparison is `22765574` against `be9b87c6`, not `25283b75` against its
 parent. I restored the missing kras-sotorasib rows and corrected the maxima
 in the `be9b87c6` oracle section from the original logs. Trunk pass 2, not
 pass 3 (the gate seam), has the largest error on both arms.
+
+## Validation 2026-12-20 (linux-gfx950, MI355X, validator; 25283b75: ef2 C=256 triangle multiplication and transition kernels, MI355X ef2 baseline; TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24)
+
+Scope: colabfold-cuda `moat-port` @ `25283b75b757e018ac2f56621332532c84b23b37` (head_sha = reviewed_sha, stage `review-passed`). The fork tree was exported from the clean checkout (`git ls-files --recurse-submodules`; `git status --porcelain` shows only the untracked `.build-sync.log`) to a MI355X host and built in a CPU-only job. One MI355X (`gate_baseline.gpu()` = `mi355x`) per GPU job, one job at a time, every GPU run under `ulimit -c 0` in the pinned `rocm/pytorch` container used only as the runtime, the stage mounted read-only (no baseline file written). The only weights used were the ef2 set (`ef2-fast-600m` and its float32 export for the oracle arm); no AlphaFold 3 weights, no `--accept-model-terms`.
+
+Verdict: everything run passes.
+
+### Binary identity: cf-af2 and cf-af3
+
+```
+bash build.sh af2 af3 --archs=gfx950     # the be9b87c6 tree, in the stage's cfsrc directory
+bash build.sh af2 af3 ef2 --archs=gfx950 # the 25283b75 tree, same directory
+cmp <be9b87c6 binary> <25283b75 binary>
+```
+`cf-af2` and `cf-af3` are byte-identical between be9b87c6 and 25283b75 (`cmp` silent). The af2 and af3 validation at be9b87c6 (section "Validation 2026-12-20 (linux-gfx950 ... be9b87c6" above) therefore carries to this head unchanged: gates, arms, served and batch checks, kernel traces and timing. `cf-ef2` differs, as expected. `strings <binary> | grep -cx -- <switch>` is 1 for each of the nine `--no-mfma-*` switches, `--f32` and `--exact` in cf-af2, cf-af3 and cf-ef2.
+
+### cf-ef2
+
+```
+python3 ef2/gate.py --tmp=<dir>      # all arms, default model ef2-fast-600m
+```
+- Gate: exit 0. 8 of 8 folds ok, held to `ef2/gate-baseline.mi355x.json` (the gate selected the MI355X file: the 6mrr row is 1.752 A / 77.76 / 0.7320). Served (9 folds), batch and samples arms ok, every served/batched fold rms 0.0000 A against its cold fold. The gate's own oracle arm did not run (no `ef2/data-*` in the tree, which are gitignored); the oracle check ran separately, below.
+- Arms (the gate's `run_fold`; RMSD / pLDDT / pTM; "off" is `--no-mfma-trimul-in --no-mfma-trimul-out --no-mfma-transition` together; tolerance RMSD max(0.05 A, 1% of the `--f32` RMSD), pLDDT 0.5, pTM 0.01): 8 of 8 default folds within tolerance of their `--f32` fold.
+
+| case | default (gate) | three switches off | `--f32` | default - f32 |
+|---|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.750 / 77.74 / 0.7316 | +0.002 / +0.02 / +0.0004 |
+| 1qys | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9009 | +0.000 / +0.00 / +0.0001 |
+| 5caj | 1.775 / 91.67 / 0.9457 | 1.772 / 91.67 / 0.9457 | 1.773 / 91.67 / 0.9456 | +0.002 / +0.00 / +0.0001 |
+| 1brs-complex | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | +0.000 / +0.00 / +0.0000 |
+| 6mrr-gol-sep3 | 1.569 / 77.69 / 0.7417 | 1.569 / 77.70 / 0.7419 | 1.568 / 77.73 / 0.7423 | +0.001 / -0.04 / -0.0006 |
+| dna-duplex | - / 57.31 / 0.1601 | - / 57.31 / 0.1601 | - / 57.29 / 0.1598 | +0.02 / +0.0003 |
+| rna-hairpin | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.30 / 0.0625 | +0.01 / +0.0001 |
+| kras-sotorasib | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.97 / 0.9350 | -0.01 / +0.0000 |
+
+- Oracle arm, `cf-ef2 data-<case> --weights=<float32 export> --oracle=data-<case>/oracle-f32att` with and without `--f32`, at this head, the eight gate cases (inputs and oracles as built for "ef2 oracle arm 2026-12-20"; data directories outside git): 16 of 16 runs within bound. Gate seams, relRMS (trunk pass 3 out / denoiser step 0 / pLDDT per atom), bounds 1e-5 under `--f32` and 5e-3 on the fast path: `--f32` largest 4.46e-06 / 8.55e-07 / 2.63e-07 (5caj, 5caj, dna-duplex); fast path largest 1.65e-03 / 8.26e-04 / 2.06e-04 (6mrr-gol-sep3, rna-hairpin, rna-hairpin). Under `--f32` the numbers equal the be9b87c6 oracle section's to the digit; the fast-path trunk pass 3 errors moved (6mrr-gol-sep3 1.96e-03 to 1.65e-03, 5caj 2.24e-03 to 1.30e-03, 1qys 1.35e-03 to 1.01e-03), all inside the bound.
+- Kernel harnesses against the integrated tree (`dev/spike/ef2_tri_in`, `ef2_tri_out` from `perf-spike/ef2-trimul-a`, `dev/spike/transition256` from `perf-spike/ef2-transition-a`, the transition candidate pointed at `ef2/src/transition256_mfma.cuh`, built without `-fgpu-flush-denormals-to-zero` as cf-ef2 is), `--impl=candidate`, 31 invocations, all exit 0, every `CHECK` line PASS, 0 FAIL:
+
+| harness | inputs | result |
+|---|---|---|
+| input stage | generated 1208 / 2278 | PASS; relRMS a/b/t2 vs fp64 3.04e-4 / 3.06e-4 / 2.93e-4 at 1208, equal to the baseline kernel's; median 2.030 / 6.824 ms against 25.974 / 90.149 ms (7.8% / 7.6%) |
+| input stage | 4 real dumps, wide scales + random mask 1208, sweep, padtest | PASS; padtest 0 failed (candidate non-finite 0, masked-nonzero 0) |
+| output stage | generated 1208 / 2278 | PASS; update relRMS vs fp64 2.109e-4 / 1.958e-4 against the baseline's 1.683e-3 / 1.792e-3; median 1.025 / 3.748 ms against 8.898 / 31.486 ms (11.5% / 11.9%); repeat run identical |
+| output stage | 4 real dumps, wide 1208, sweep, padtest | PASS; padtest 0 failed |
+| widening (transition) | 4 real dumps, generated 444 / 1208 / 2278 / one chunk, bf16 1208, wide 1208, sweep | PASS; relRMS vs fp64 3.76e-4, equal to the baseline kernel's |
+
+- Short-of-room fold: a second process held all but 16.1 GiB of the card (`ballast.py`, 16.0 GiB free at the fold). cf-ef2 `--mem` on 5caj (261 tokens) printed "memory room" decisions "no" for every request (`tower.w16` 0.195 GB, `ftri.a` 0.178 GB, `ftr.g` 1.074 GB), took the low-memory path and finished; the gate's 5caj, 1brs-complex and kras-sotorasib folds then ran `--mem` in the same condition: all finite and within the A100/MI355X baseline (5caj 1.785 A / 91.73 / 0.9461 against 1.782 / 91.73 / 0.9460, 1brs-complex 0.536 / 94.51 / 0.9661, kras-sotorasib 87.02 / 0.9353, ligand 0.017). The decline is by the room check, not by a named switch; no kernel trace was taken in this condition.
+- Timing, cf-ef2 at 1208 tokens (`ef2-fast-600m`, one discarded warm-up, three interleaved triples, wall seconds):
+
+| arm | wall (3 runs) | median | trunk | language model |
+|---|---|---|---|---|
+| default | 5.63, 5.59, 5.63 | 5.63 s | 2.03 s | 1.47 s |
+| three switches off | 14.67, 14.82, 14.81 | 14.81 s | 10.82 s | 1.42 s |
+| `--f32` | 9.33, 9.32, 9.46 | 9.33 s | 6.14 s | 0.56 s |
+
+Default is 38.0% of the switches-off time and 60.3% of the `--f32` time. The 1208-token fold at be9b87c6 (default 15.0 s, `--f32` 9.3 s) was slower than `--f32`; the native trimul and transition kernels reverse that.
+
+### CUDA no-regression gate
+
+nvcc 12.8.93 (CUDA 12.8 toolkit env), host gcc 13, cuBLAS from the pip wheels, `bash build.sh af2 af3 ef2 --archs="80"` (arch pinned to sm_80) in an export of this head with its pinned `cpp` submodule: exit 0, `built ./cf-af2 ./cf-af3 ./cf-ef2`, 0 error lines, 36 warning lines (the same count as at be9b87c6). Compile and link only; it says nothing about NVIDIA runtime behaviour.
+
+### Closing checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+- Documentation: the README's AMD paragraph documents the ROCm build and the three new switches (`--no-mfma-trimul-in`, `--no-mfma-trimul-out`, `--no-mfma-transition`, README.md lines 91-96).
+- Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no fork commit, no baseline file written.
+- Not run: the af2 and af3 gates, arms, kernel traces and timing at this head (carried by binary identity, above); `--gpus=2`; a rocprofv3 kernel trace of the ef2 default path.
