@@ -3388,3 +3388,16 @@ Tarballs from job mi300c-20261217-143103 (`open3d-cuda-sm70-base-nc` = upstream 
 | fix-nc | 24/24 pass, rc 0 | 4/4 pass, rc 0 |
 
 So both bugs reproduce on upstream's own CUDA build on NVIDIA hardware, and the fixes clear them there. The PR drafts' "no NVIDIA GPU available, so not run on CUDA" lines for the LU and svd3x3 PRs are to be replaced with this result. Voxelize: H100 run of the cached CUDA build with the PyTorch ops is queued (H100 nodes fully allocated at the time).
+
+## NVIDIA run of the fix tree with the PyTorch ops (H100 80GB HBM3 via Slurm, 2026-12-17)
+
+Tarball from job mi300c-20261217-143103 with the three fix branches merged (5baf88545; CUDA 12.8, cached CUDA memory manager on, PyTorch ops built, plus its wheel `open3d 0.20.0+5baf8854`), driver 590.48.01, one GPU per srun, `ulimit -c 0`. Python 3.11 venv with `torch==2.11.0` from the cu128 index (`torch.cuda.is_available()` and `open3d.core.cuda.is_available()` both True).
+
+| check | result |
+|---|---|
+| `./run.sh --gtest_filter='Linalg/*'` | 24/24 pass, rc 0 |
+| `./run.sh --gtest_filter='*EstimateColorGradients*'` | 2/2 pass, rc 0 |
+| `./run.sh --gtest_filter='Registration/*'` | 18/18 pass, rc 0 |
+| `python -m pytest -q test_voxelize.py` (python/test/ml_ops) | 2688 passed, rc 0 |
+
+So the voxelize change does not regress upstream's CUDA build on NVIDIA. The unfixed tree was not run here because the voxelize null-pointer arithmetic fails only in the Windows clang-cl build (the optimizer drops the null guards there); on Linux the unfixed test passes, so a base run on NVIDIA would show nothing. The voxelize PR draft states this.
