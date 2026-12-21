@@ -7710,11 +7710,11 @@ Integrates the two ef2 side-branch kernels (`perf-spike/ef2-trimul-a` `6a28643`,
     when `mfmat::ready()` (gfx950 and not `--no-mfma-transition`), else `transitionUp<8>`. The chunk sizes are the
     same either way, so the down projection's hipBLASLt GEMM shapes are unchanged (the chunk-budget sensitivity at
     2,278 tokens recorded above is not touched).
-  - Not routed into: the short-of-room path (`triangleBlockedEf2` / `triangleBlockedFusedEf2` never call
-    `triangle256As`), the bf16-pair forms (`PAIR16`: every new call site requires the f32 pair), FP8 and Hopper
-    forms (CUDA only), `--f32` / `--exact` (`FAST` false: `trunkBlock` never reaches `triangle256` or
-    `transition256`; the kernel traces below confirm 0 dispatches). `mgtrunk.cuh`'s `transition256` calls
-    (`--gpus=N`) take the same f32 tail and so the new widening on gfx950; not run in this round.
+  - The blocked triangles bypass `triangle256As`; `shortPair()` alone does not select them. The f32 transition
+    remains eligible even after blocked triangles (`ef2/src/trunk.cuh:682-709`). The bf16-pair forms (`PAIR16`),
+    FP8 and Hopper forms and `--f32` / `--exact` do not use these kernels. The sharded paths (`--gpus=N` and
+    `splitOne` for parcae) use sharded triangles and set `PAIR16` at all three `mgtrunk.cuh` transition sites
+    (lines 35-43, 343-351, 521-529), so they never reach the f32 widening.
 - Switches: reused `--no-mfma-trimul-in`, `--no-mfma-trimul-out` and `--no-mfma-transition` (fields and parser are
   already HIP-only in `af3/src/common.cuh`; no change there). Reason: they select the same layer's generic kernels in
   cf-af3 and cf-af2, so the "all switches off" arm means the same thing in all three binaries and no new flag is
@@ -7756,8 +7756,9 @@ Harnesses (`--impl=candidate`, each against an fp64 GPU reference and the generi
 Every case: repeat runs bitwise identical, no non-finite output, nothing written outside the outputs.
 
 ef2 gate (`python3 ef2/gate.py`, default model `ef2-fast-600m`): exit 1, 7 of 8 fold cases ok against the A100
-file; served (9 folds), batch and samples arms ok (every served/batched fold rms 0.0000 A against its cold fold:
-the packed-weight caches are dropped by `FORGET_HOOKS` between jobs and nothing is keyed across jobs).
+file; served (9 folds), batch and samples arms ok (every served/batched fold rms 0.0000 A against its cold fold).
+The server reuses the packs for the resident model's weights. `forgetEntries` drops the job inputs, not the packs;
+`forgetDerivedWeights` invokes `FORGET_HOOKS` after the optional warm-up (`ef2/src/ef2.cu:812-815,882-883`).
 `6mrr` MOVED: 1.752 / 77.76 / 0.7320 against the baseline's 1.683 / 77.76 / 0.7333 - 0.019 A past the 0.05 A
 tolerance, the same numbers as at `be9b87c6`. 6mrr is 68 tokens, below `fused256MinTokens()` (80 on HIP), so it never
 reaches these kernels and its PDB is byte-identical to `be9b87c6`'s; the miss is the one awaiting the oracle check
@@ -7829,9 +7830,9 @@ Device code and CUDA:
 ### Not done
 
 - gfx942 / gfx90a: the kernels are not built for them (emulator evidence only, from the spikes).
-- `--gpus=N` (`mgtrunk.cuh`'s transition calls take the new widening) not run.
-- A short-of-room fold was not re-run: it never calls `triangle256As`, and its transition is the bf16-pair form when
-  `EF2_Z16` holds the pair in bf16; with an f32 pair it takes the same f32 tail as a whole-card fold.
+- Neither `--gpus=N` nor a short-of-room fold was run. A short-of-room fold can still take the whole triangle if
+  the five planes fit. On an eligible f32 pair, if only five fit, `triIn256K` supplies the inputs and the native
+  output remains eligible. The native input requires room for six.
 
 ## ef2 oracle arm 2026-12-20
 
@@ -8000,3 +8001,25 @@ Count by severity: 0 High, 0 Medium, 4 Low.
   performance, validation/naming checked; textures/interop, build-cmake-link, libraries, windows, linux-host-setup not
   touched by this diff).
 
+## Review 2026-12-20 (Astra, moat-port, be9b87c6..22765574)
+
+`22765574` adds gfx950 kernels for ef2's C=256 triangle multiplication and
+transition widening. Verdict: review-passed. No blocking findings. No GPU
+runs in this review. The 6mrr baseline discrepancy also occurs at `be9b87c6`
+and is outside this delta.
+
+Disposition of Neon's findings:
+
+- `ef2/src/trunk.cuh:375-389,547-556`: the generic weight tile is built even
+  when the native widening succeeds. This is redundant work, not a correctness
+  defect. The generic fallback still needs the tile.
+- `ef2/src/transition256_mfma.cuh:87-92,184-185`: the cast is of the model's
+  read-only device weight buffer, not a local. This is a scalar load, not a
+  whole-vector transfer. The separate pack kernel reads the source only as
+  `_Float16` and writes a distinct allocation. The gfx950 assembly shows
+  `global_load_ushort` and `global_store_short`. No conflicting access like
+  the earlier local type punning; this is a target-specific judgment, not an
+  ISO C++ aliasing guarantee.
+- Corrected the porter notes on sharded and short-of-room dispatch and on
+  served cache lifetime. In particular, the served gate exercises pack reuse,
+  not repeated invalidation.

@@ -812,3 +812,5 @@
 {"kind":"phase","ts":"2026-12-20T21:10:11Z","phase":"test","seconds":3.803,"exit":0,"cmd":"bash agent_space/weekend/validator-gfx950-4/crusoe/wait_job.sh 452496 1700"}
 {"kind":"phase","ts":"2026-12-20T21:12:29Z","phase":"test","seconds":71.469,"exit":0,"cmd":"bash agent_space/weekend/validator-gfx950-4/crusoe/wait_job.sh 452499 1700"}
 {"kind":"session","ts":"2026-12-20T21:14:08Z","epoch":1797801248.46402,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-21T00:55:56Z","epoch":1797814556.994323,"event":"start","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-21T01:00:57Z","epoch":1797814857.832694,"event":"end","platform":"linux-gfx950"}
