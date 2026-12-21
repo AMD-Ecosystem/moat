@@ -336,3 +336,7 @@ For the "Fleet hosts" section. (1) The amdsmi `.pth` fix puts `$(rocm-sdk path -
 ## Ruling 2026-12-21 (jeffdaily): fast-forward the fork's dev mirror
 
 Porter question 1: yes. `moatlib.py mirror-branch MONAI` fast-forwarded AMD-Ecosystem/MONAI `dev` 6e358ab0 -> b4dce70e (upstream Project-MONAI `dev`), so `dev..moat-port` and the commit-message gate show only our commits. `amd-develop` and `moat-port` are untouched.
+
+## Ruling 2026-12-21 (jeffdaily): pretrained weights in the unit suite
+
+Porter question 2: yes, as recommended. Before loading, record a per-weight licence table in notes.md (source URL, licence, commercial use permitted). Allowed once recorded: torchvision (BSD-3), lukemelas EfficientNet (Apache-2.0), `bert-base-uncased` (Apache-2.0) and MONAI-authored `testing_data` weights (licence confirmed per file). Excluded: HoVerNet (PanNuke, CC BY-NC-SA, non-commercial), MONAI model-zoo bundles, NGC MMARs, and anything unverified (TencentMedicalNet, Cadene SENet, LPIPS, RadImageNet, CLIP text embeddings until a validator verifies each and Jeff allows it). Validators re-enable the modules whose weights are all allowed and list the rest as untested.
