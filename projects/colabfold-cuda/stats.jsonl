@@ -924,3 +924,6 @@
 {"kind":"phase","ts":"2026-12-21T21:36:21Z","phase":"compile","seconds":375.211,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh ef2"}
 {"kind":"phase","ts":"2026-12-21T21:38:37Z","phase":"test","seconds":115.881,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 ef2/gate.py --tmp=/var/lib/jenkins/fleet/jobs/mi300b-20261221-130701-colabfold-porter9/moat/agent_space/ef2-gate"}
 {"kind":"session","ts":"2026-12-21T21:41:10Z","epoch":1797889270.988828,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-21T21:47:13Z","epoch":1797889633.815174,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-21T21:50:35Z","phase":"compile","seconds":124.618,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && bash build.sh ef2 --archs=gfx950"}
+{"kind":"phase","ts":"2026-12-21T21:52:13Z","phase":"test","seconds":85.023,"exit":0,"cmd":"bash -c cd projects/colabfold-cuda/src && python3 ef2/gate.py --tmp=/var/lib/jenkins/fleet/jobs/mi355-20261221-134355-colabfold-reviewer9/moat/agent_space/ef2-gate"}
