@@ -332,3 +332,7 @@ For `faults-numerics.md`. On ROCm 10.2.0 (MI300X), `torch.use_deterministic_algo
 
 ## Lesson for moat-porting: two traps in a fleet job venv
 For the "Fleet hosts" section. (1) The amdsmi `.pth` fix puts `$(rocm-sdk path --root)/share/amd_smi` on `sys.path`, and that directory holds a `tests/` folder; a project whose test runner imports `tests.<module>` (MONAI's `tests/runner.py`) then resolves to it and every module fails with `No module named 'tests.<x>'`. Put the project source root first on `PYTHONPATH`. (2) A fleet job's default `PYTHONPATH` carries the dispatcher's `pylib` (jsonschema, typing_extensions 4.16 for MOAT's tools); pip in the job venv counts those as installed and never installs them into the venv, so a test run that replaces `PYTHONPATH` loses them (MLflow then fails on `typing_extensions.Sentinel`, `jsonschema.ValidationError` becomes a placeholder). Install such packages into the venv with `PYTHONPATH=` cleared. The venv is also seeded with the base env's NumPy-1 builds (scikit-image, pandas, PyWavelets); upgrade them after anything moves NumPy to 2.x. (MONAI)
+
+## Ruling 2026-12-21 (jeffdaily): fast-forward the fork's dev mirror
+
+Porter question 1: yes. `moatlib.py mirror-branch MONAI` fast-forwarded AMD-Ecosystem/MONAI `dev` 6e358ab0 -> b4dce70e (upstream Project-MONAI `dev`), so `dev..moat-port` and the commit-message gate show only our commits. `amd-develop` and `moat-port` are untouched.
