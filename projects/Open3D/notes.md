@@ -3409,3 +3409,8 @@ Head AMD-Ecosystem:fix-lu-status-buffer (fec963340), base isl-org/Open3D main. T
 ## Correction 2026-12-21: "Allow edits from maintainers" works from the AMD-Ecosystem fork
 
 The 2026-12-17 note that GitHub offers "Allow edits from maintainers" only for user-owned forks is wrong for this fork: PR 7509 (head AMD-Ecosystem:moat-port) reports `maintainerCanModify: true`. The three fix PR drafts tick the template's "For fork PRs, I have selected **Allow edits from maintainers**." box, and the PRs are opened with maintainer edits on (`gh pr create` default; no `--no-maintainer-edit`).
+
+## Upstream fix PRs, 2026-12-21
+
+- PR 1 opened by jeff as https://github.com/isl-org/Open3D/pull/7651 (head fec963340, maintainer edits on). The update-docs bot asked for a CHANGELOG.md entry; with jeff's approval 37799925f ("Add a CHANGELOG entry for the LUCUDA status buffer fix", one line under `## Main`, PR number included) was pushed on top. Head now 37799925f, files CHANGELOG.md and LUCUDA.cpp.
+- CHANGELOG commits were added on top of the other two fix branches before their PRs open, made with git plumbing (no checkout, LF preserved): fix-voxelize-null-arithmetic 97ffa5d45 -> 8f4347b5c, fix-svd3x3-double b3de90886 -> 1e9651e0b.
