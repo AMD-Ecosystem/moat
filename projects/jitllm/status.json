@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-21T21:43:40Z",
+  "updated_at": "2026-12-21T21:49:56Z",
   "head_sha": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
   "depends_on": [
     "TornadoVM"
@@ -64,11 +64,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": null,
+      "validated_sha": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
       "failed_sha": null,
       "started_at": "2026-12-17T20:10:16Z",
-      "completed_at": null,
-      "updated_at": "2026-12-17T22:47:27Z",
+      "completed_at": "2026-12-21T21:49:56Z",
+      "updated_at": "2026-12-21T21:49:56Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -81,7 +81,8 @@
         "session_count": 0,
         "first_session_at": null,
         "last_session_at": null
-      }
+      },
+      "state": "completed"
     },
     "linux-gfx1201": {
       "blocked": true,

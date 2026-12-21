@@ -595,3 +595,4 @@
 {"kind":"phase","ts":"2026-12-21T21:48:24Z","phase":"test","seconds":13.069,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261221-120153-val12-jitllm-gfx1100-prompt/tc/bench.sh val-q35-a - - Qwen3.5-0.8B-Q8_0.gguf"}
 {"kind":"phase","ts":"2026-12-21T21:48:37Z","phase":"test","seconds":12.776,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261221-120153-val12-jitllm-gfx1100-prompt/tc/bench.sh val-q35-b - - Qwen3.5-0.8B-Q8_0.gguf"}
 {"kind":"phase","ts":"2026-12-21T21:48:52Z","phase":"test","seconds":14.213,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261221-120153-val12-jitllm-gfx1100-prompt/tc/bench.sh val-q35-c - - Qwen3.5-0.8B-Q8_0.gguf"}
+{"kind":"session","ts":"2026-12-21T21:50:00Z","epoch":1797889800.28188,"event":"end","platform":"linux-gfx1100"}
