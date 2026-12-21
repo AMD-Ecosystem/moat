@@ -5,13 +5,30 @@
   "fork_url": null,
   "fork_default_branch": "main",
   "priority": 0.0,
-  "ext_type": "unknown",
+  "ext_type": "cmake",
   "stage": "unclaimed",
   "adopted_at": "2026-12-21T21:43:10Z",
-  "updated_at": "2026-12-21T21:43:10Z",
+  "updated_at": "2026-12-21T21:46:53Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {},
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/Neroued/ninfer/blob/master/LICENSE",
+      "at": "2026-12-21T21:46:49Z"
+    }
+  ],
+  "intake": {
+    "verdict": "decline",
+    "reason": "not-a-target",
+    "duplicate_effort": "no upstream PR/branch; community gfx1201-only HIP forks Copter64/ninfer-amd-r9700-copter64 (active, 1382 ahead/1822 behind, own LQ4 format) and bratnieks/ninfer-amd (stale since 2026-08)",
+    "viable": true,
+    "summary": "Single-GPU LLM inference engine (Apache-2.0 clean, 157k lines CUDA) hand-tuned in sm_120a PTX (NVFP4/MXFP8 block-scaled MMA, TMA, clusters) for RTX 5090/DGX Spark only; a port is a new AMD kernel target, and upstream's CONTRIBUTING declines broader hardware scope",
+    "at": "2026-12-21T21:46:49Z"
+  }
 }
