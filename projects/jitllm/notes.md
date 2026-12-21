@@ -3811,3 +3811,27 @@ Nothing new: the delta is doc-only, so prior evidence may be carried forward per
 ### Questions for Jeff
 
 None.
+
+## Review 2026-12-21, round 14 (linux-gfx942, reviewer; fork `moat-port` 71a2689b..0ecc2614)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on a fresh clone of the fork at 0ecc2614 (`moat-port`, one commit on 71a2689b). No finding, so no child fact-check was needed. No GPU or test run (none needed). Nothing pushed to the fork.
+
+### Summary
+
+**Verdict: review passed at 0ecc2614.** Round 13's one finding is fixed exactly as requested. Round 13's review of 90728d53..71a2689b and round 12's review of de04cd4a..90728d53 still stand for everything else.
+
+### What the request asked to check (no finding)
+
+- `git diff --stat 71a2689b 0ecc2614`: `docs/architecture/kv-cache-support.md` only, 3+ / 3-.
+- `git diff --word-diff=porcelain`: the only change is "CUDA" -> "CUDA; Llama-3.2-3B: single-token, batched prefill", three times. These are the Mode cells of the three HIP packed-decode rows (MI300X, MI355X, W7800), and the file has exactly 3 matches for the new text. No other cell, family mode or figure changed.
+- The new label matches `GpuFp16KvLlama3BAccelTest.java:32-51`: SINGLE_TOKEN and BATCHED for both Q8_0 and Q4_0, and nothing else.
+- ASCII: there is no non-ASCII character in an added line or in the message. Title 65 characters, `[ROCm]` (docs for the HIP rows), no trailers, "Authored with Claude.", Test Plan with literal commands.
+- `python3 utils/jargon.py --port jitllm`: clean. `prose.py` on the message: clean. `moatlib.py audit-commits jitllm`: OK. `classify jitllm 71a2689b 0ecc2614`: doc-only, arch-independent, inert. `git -C projects/jitllm/src status --porcelain`: clean.
+
+### Squash list
+
+Item 19 now holds. Items 14-18, 20 and 21 are untouched by this round and stand for the PR-preparation squash.
+
+### Questions for Jeff
+
+None.

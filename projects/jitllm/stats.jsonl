@@ -566,3 +566,5 @@
 {"kind":"session","ts":"2026-12-21T19:30:48Z","epoch":1797881448.21561,"event":"end","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-21T19:38:34Z","phase":"misc","seconds":0.002,"exit":127,"cmd":"./mvnw -B -o -Pspotless spotless:check"}
 {"kind":"phase","ts":"2026-12-21T19:38:47Z","phase":"misc","seconds":9.791,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261221-113452-fix14-jitllm-prompt/moat/projects/jitllm/src/mvnw -B -o -f /var/lib/jenkins/fleet/jobs/mi300b-20261221-113452-fix14-jitllm-prompt/moat/projects/jitllm/src/pom.xml -Pspotless spotless:check"}
+{"kind":"session","ts":"2026-12-21T19:55:56Z","epoch":1797882956.492224,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-21T19:56:32Z","epoch":1797882992.04732,"event":"end","platform":"linux-gfx942"}
