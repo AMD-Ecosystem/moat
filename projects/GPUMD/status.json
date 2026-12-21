@@ -7,7 +7,7 @@
   "priority": 5.508,
   "ext_type": "make",
   "adopted_at": "2026-05-29T23:57:04Z",
-  "updated_at": "2026-12-21T23:03:56Z",
+  "updated_at": "2026-12-21T23:28:54Z",
   "head_sha": "02670c01eec16c88564df8f2d96a9077d1ee09f9",
   "waivers": {},
   "license_clearance": {
@@ -18,7 +18,7 @@
   },
   "license_spdx": "GPL-3.0",
   "upstream_repo_id": 97248567,
-  "stage": "review-passed",
+  "stage": "porting",
   "platforms": {
     "linux-gfx950": {
       "blocked": false,
@@ -77,7 +77,7 @@
       "validated_sha": "d3658389dafad6735c8fa83aac86693ad49a0ed0",
       "started_at": "2026-11-09T20:03:40Z",
       "completed_at": "2026-11-10T18:05:35Z",
-      "updated_at": "2026-12-21T22:34:42Z",
+      "updated_at": "2026-12-21T23:28:54Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -274,5 +274,10 @@
     "upstream_sha": "ff9d191e7c605241395726e327f5cee91abc0461"
   },
   "reviewed_sha": "02670c01eec16c88564df8f2d96a9077d1ee09f9",
-  "fix_merged_at": "2026-12-07T17:59:24Z"
+  "fix_merged_at": "2026-12-07T17:59:24Z",
+  "porting": {
+    "arch": "linux-gfx1100",
+    "since": "2026-12-21T23:28:54Z",
+    "holder": "59c706d94e0c"
+  }
 }
