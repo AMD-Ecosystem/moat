@@ -450,6 +450,75 @@ extern "C" __global__ void probe(uint64_t id, wp::vec3* lo, wp::vec3* hi, wp::ve
 
 Session 5's "nvcc build and `cuda_pp.sh` at `5c5d62d4` and `5daf7903`" item: done. For the deferral `warp-bvh-flat-loop-slower-on-gfx942`, the nvcc check is no longer owed; the gfx1100 proof still is.
 
+## CUDA compile check (mi355), 67342f9f
+
+2026-12-21, requested by jeff Daily: "CUDA compile check (mi355), 5daf7903" repeated at `67342f9f0173b0b19c797c33ee9ddfc4485e5088` after porting session 7 changed shared code in `warp/native/sort.cu` (`67342f9f`, "Copy back only the segments after a segmented sort"), plus the new copy-back kernel compiled alone for sm_70 and sm_90. Not a porter round: `port/warp-1.18` checked out and `orient.sh` run only to sync, no lock taken, no stage or platform change, nothing pushed to the fork, no GPU used. Host: mi355 fleet host, nvcc 12.8.93 (`/usr/local/cuda`), g++ 13.3.0, job venv Python 3.11.17, no NVIDIA GPU.
+
+**Verdict: no CUDA break and no new warning.** The fork at `67342f9f` builds with nvcc with exactly the diagnostics `5daf7903` gave. All 14 `.cu` files preprocess and compile; 26 of the 28 units are identical to `5daf7903`'s, and the two `sort` units differ only by the commit's own lines plus three `__LINE__` shifts. `sort.cu` alone for sm_70 and sm_90 (release, release with host `-Wall -Wextra` and ptxas spill/local-memory/double warnings, and `-G`) gives byte-identical diagnostics at `5daf7903` and `67342f9f` (after build paths are normalized). None of them comes from `sort.cu` or the new kernel, and both kernel instantiations use no stack, local memory or spills on any target.
+
+### Clone
+Fresh: `GIT_LFS_SKIP_SMUDGE=1 git clone https://github.com/AMD-Ecosystem/warp agent_space/warp118`, push URL set to `DISABLED`, local `release-1.18` (`f2eaed82`) and `release/1.18.0.amd0` (`67342f9f`, the tip) fetched, detached at `67342f9f`, `git lfs install --local --skip-repo`, `git lfs pull`, LFS `pre-push` removed. `5daf7903..67342f9f` is `67342f9f` alone (`warp/native/sort.cu` +70/-10). Integrity: `git status --porcelain --untracked-files=no` empty after every step and at the end.
+
+### 1. nvcc build
+From the MOAT root, under `utils/timeit.sh warp-1.18 compile -- bash -c "cd agent_space/warp118 && ..."`:
+```
+python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32
+```
+-> **"Warp build succeeded"**, exit 0, 65 s. `warp.so` 264,386,032 bytes (+339,968 against `5daf7903`, the new kernel's two instantiations in 11 cubins and 2 PTX images), `warp-clang.so` 69,063,608 bytes (unchanged). Diagnostics: the 13 nvcc "offline compilation for architectures prior to ..._75" warnings and the 2 "Could not find or load the NVIDIA CUDA driver" lines from the post-build import, nothing else; the same set, counted the same way, as the `5daf7903` job's `build.log`. `cuobjdump -res-usage` on the build's `sort.cu.warp.o`: `segmented_sort_copy_back_kernel<int, ...>` and `<float, ...>` in all 11 cubins (sm_52 through sm_120, 22 functions), 30 to 38 registers, `STACK:0 SHARED:0 LOCAL:0` in every one; 4 `.entry` in the compute_75 and compute_120 PTX.
+
+### 2. `sort.cu` alone, sm_70 and sm_90
+`agent_space/scripts/sort_cc.sh` (below) archives `warp/native` of each revision and compiles `sort.cu` with the build's nvcc line reduced to one `-gencode` (sm_70 or sm_90), in three variants: `release` (the build's flags, `-O3 -DNDEBUG`), `strict` (the same plus `-Xcompiler -Wall,-Wextra -Xptxas -warn-spills,-warn-lmem-usage,-warn-double-usage`) and `G` (`-G -g -O0 -D_DEBUG`). Run at `5daf7903` and `67342f9f`; all 12 compiles produced an object.
+
+| variant | sm_70 stderr | sm_90 stderr | `5daf7903` -> `67342f9f` (build paths normalized) |
+|---|---|---|---|
+| release | 1 line (the pre-_75 deprecation warning) | empty | identical |
+| strict | 4,663 lines | 4,660 lines | identical, byte for byte, not only after `__LINE__` normalization |
+| G | 1 line (the same deprecation warning) | empty | identical |
+
+- The strict output is pre-existing header noise from both revisions (g++ `-Wunused-parameter` in `builtin.h`/`array.h` and the like, ptxas spill and local-memory warnings, all in `cub::` kernels: 22 spill and 21 local-memory on sm_70, 20 and 20 on sm_90); none names `sort.cu` or `segmented_sort_copy_back`.
+- `cuobjdump -res-usage`: at `67342f9f` both instantiations are in every sm_70 and sm_90 object (release and `-G`), none at `5daf7903`. Release: 32 registers, `STACK:0 SHARED:0 LOCAL:0`, on both targets.
+
+### 3. Preprocessed units (`cuda_pp.sh`)
+Same scripts as the earlier sections (`cuda_pp.sh`, `pp_cmp.sh`, `ndiff.sh`), sm_90, no libmathdx, run at `5daf7903` and `67342f9f`: each time all 14 `.cu` files preprocess (28 units) and 13 objects compile.
+
+| comparison | result |
+|---|---|
+| this job's `pp_5daf7903` against the `5daf7903` section's | 28 IDENTICAL (the baseline reproduces) |
+| `5daf7903` -> `67342f9f`, `pp_cmp.sh` | 26 IDENTICAL; `sort.cpp1.i` and `sort.cpp4.i` DIFF |
+| `sort` units, `ndiff.sh` (paths and `__LINE__` normalized) | 8 lines removed, 61 added in each unit: the two `wp_memcpy_d2d` copy-back pairs replaced by `segmented_sort_copy_back(...)` calls, and the new kernel and host function, nothing else |
+| `sort` units, paths normalized only | 3 more changed lines each, `__LINE__` values only: 663 -> 731, 705 -> 773, 763 -> 827, after the inserted lines (the new `check_cuda` is at 714) |
+
+The CUDA units therefore see the commit exactly as written and nothing besides it; the `5daf7903` section's carried-delta result against pristine 1.18 holds for every unit but `sort`, whose only further change is this commit.
+
+Not done: `cuobjdump -sass` (no `nvdisasm` in this CUDA 12.8 install, as before), and no NVIDIA GPU run of the new kernel.
+
+### Scripts
+`agent_space/scripts/sort_cc.sh` (`sort_cc.sh <repo> <rev> <out>`):
+```
+#!/bin/bash
+# Compile warp/native/sort.cu of revision $2 of repository $1 alone for sm_70 and sm_90 with the build's nvcc flags,
+# in three variants: release (build flags), strict (+ host -Wall -Wextra, ptxas spill/lmem/double warnings) and -G.
+# Writes <out>/<rev>/<arch>.<variant>.{o,err}. Usage: sort_cc.sh <repo> <rev> <out>
+repo=$1; rev=$2; out=$3/$2
+mkdir -p "$out/tree"
+git -C "$repo" archive "$rev" warp/native | tar -x -C "$out/tree"
+inc="$out/tree/warp/native"
+base=(--std=c++17 --compiler-options -fPIC,-fvisibility=hidden,-fvisibility-inlines-hidden,-D_GLIBCXX_USE_CXX11_ABI=0
+      -DWP_BUILD_DLL -t0 --extended-lambda -diag-suppress=221 -DWP_ENABLE_CUDA=1 -I"$inc" -DWP_ENABLE_MATHDX=0)
+for a in 70 90; do
+  g=-gencode=arch=compute_$a,code=sm_$a
+  /usr/local/cuda/bin/nvcc "${base[@]}" -O3 -DNDEBUG $g -o "$out/sm_$a.release.o" -c "$inc/sort.cu" 2> "$out/sm_$a.release.err" &
+  /usr/local/cuda/bin/nvcc "${base[@]}" -O3 -DNDEBUG $g -Xcompiler -Wall,-Wextra -Xptxas -warn-spills,-warn-lmem-usage,-warn-double-usage \
+    -o "$out/sm_$a.strict.o" -c "$inc/sort.cu" 2> "$out/sm_$a.strict.err" &
+  /usr/local/cuda/bin/nvcc "${base[@]}" -G -g -O0 -D_DEBUG $g -o "$out/sm_$a.G.o" -c "$inc/sort.cu" 2> "$out/sm_$a.G.err" &
+done
+wait
+for f in "$out"/*.err; do echo "$(basename "$f") $(wc -l < "$f") lines, rc-object $( [ -s "${f%.err}.o" ] && echo present || echo MISSING)"; done
+```
+Comparison: `diff` of the two revisions' `.err` files after `sed -E 's#[^ ]*sortcc/[0-9a-f]+/tree/##g; s#tmpxft_[0-9a-f_]+#tmpxft#g'`.
+
+Session 7's shared-code change to `sort.cu`: CUDA compile check done at `67342f9f`.
+
 ## Porting session 2 (2026-12-17, linux-gfx942 MI300X, porter): Phase 1 on wave64
 
 Requested by jeff: Phase 1 of `plan.md` (sections A and B) with the plan's wave64 proof, cache on and off; the Windows items (A.3, the Windows halves of A.1 and A.7) checked by reading only, for Phase 4; finding 1's assertion left alone and `test_tile_sort_radix_path_cuda_*` kept out of debug runs (no debug run was needed this round); `usd-core` and `nlopt` installed in the job venv. Two MI300X (`gfx942:sramecc+:xnack-`), dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept; `amd-smi process -g 0 1` empty before and after. Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh <label> <seconds> <python args>`, the source tree first on `PYTHONPATH`). Lock taken with `set-state warp-1.18 linux-gfx942 porting`.

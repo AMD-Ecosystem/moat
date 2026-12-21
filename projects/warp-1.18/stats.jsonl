@@ -217,3 +217,4 @@
 {"kind":"phase","ts":"2026-12-21T21:22:49Z","phase":"test","seconds":60.113,"exit":0,"cmd":"agent_space/run.sh n_test_tile_sortpy 2400 -m warp.tests -s autodetect -p test_tile_sort.py --maxjobs 16"}
 {"kind":"phase","ts":"2026-12-21T21:22:59Z","phase":"test","seconds":1.034,"exit":0,"cmd":"agent_space/run.sh n_gaps 900 /var/lib/jenkins/fleet/jobs/mi300c-20261221-131639-warp118-segsort-gfx942-prompt/moat/agent_space/probes/segsort_gaps.py cuda:0"}
 {"kind":"phase","ts":"2026-12-21T21:23:00Z","phase":"test","seconds":1.055,"exit":0,"cmd":"agent_space/run.sh b_gaps 900 /var/lib/jenkins/fleet/jobs/mi300c-20261221-131639-warp118-segsort-gfx942-prompt/moat/agent_space/probes/segsort_gaps.py cuda:0"}
+{"kind":"phase","ts":"2026-12-21T21:21:38Z","phase":"compile","seconds":65.314,"exit":0,"cmd":"bash -c cd agent_space/warp118 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
