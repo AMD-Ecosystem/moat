@@ -7,22 +7,18 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-12-21T21:08:06Z",
-  "head_sha": "f708ce6999ff53713a28821ff1750af57be84721",
+  "updated_at": "2026-12-21T21:25:35Z",
+  "head_sha": "990ed6dcebba1e6f9ac3bac00be250188af7609e",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
   "pr_number": 770,
   "pr_opened_at": "2026-06-08T22:00:49Z",
-  "porting": {
-    "arch": "linux-gfx90a",
-    "since": "2026-12-21T21:08:06Z",
-    "holder": "dbe5f11aca82"
-  },
+  "porting": null,
   "waivers": {},
   "pr_state": "closed",
   "license_spdx": "MIT",
   "upstream_repo_id": 296369718,
-  "stage": "porting",
+  "stage": "delta-ported",
   "platforms": {
     "linux-gfx90a": {
       "state": "completed",
@@ -31,7 +27,7 @@
       "validated_sha": "f708ce6999ff53713a28821ff1750af57be84721",
       "started_at": "2026-06-04T01:28:01Z",
       "completed_at": "2026-11-05T00:53:58Z",
-      "updated_at": "2026-12-21T21:08:06Z",
+      "updated_at": "2026-12-21T21:25:35Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -216,9 +212,9 @@
     "upstream_sha": "f420245ee2999e98916cad6ee98bbab87c6e6d63"
   },
   "porting_released": {
-    "arch": "linux-gfx942",
-    "since": "2026-11-09T18:03:04Z",
-    "at": "2026-11-09T18:04:13Z"
+    "arch": "linux-gfx90a",
+    "since": "2026-12-21T21:08:06Z",
+    "at": "2026-12-21T21:25:35Z"
   },
   "fix_merged_at": "2026-11-18T16:47:55Z"
 }

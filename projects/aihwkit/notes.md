@@ -1407,3 +1407,57 @@ Resolution check: `git diff upstream/master f708ce6 -- docs` (upstream/master = 
 Commit f708ce6: `[ROCm]` title (57 chars), rationale, AI disclosure, fenced Test Plan, no Co-Authored-By trailer. `python3 utils/jargon.py --port aihwkit` -> clean. Fork tree unmodified.
 
 No findings. Verdict: review-passed. The doc-only carry-forward of the gfx90a/gfx1100/gfx1151 validations stands.
+
+## Sync round 2026-12-21 (porter, absorb upstream f420245e)
+
+Round: `moat-sync-f420245`, staged by jeff today (base = published tip f708ce6, `fix.upstream_sha` f420245e). Fork master already mirrored f420245 (no `--drift --apply` needed). Work lock taken with `set-state aihwkit linux-gfx90a porting`, released by `set-state aihwkit linux-gfx90a delta-ported`. moat-port untouched (still f708ce6).
+
+Upstream 350ff34..f420245 (7 commits): f420245 install docs for Python 3.12-3.14 (README.md Installation section, docs/source/install.rst, #853); a91d8e9 setup.py classifiers (Production/Stable) and `python_requires=">=3.12"`; ab8c319 `scikit-build >= 0.18.1, < 1` in pyproject.toml (build-system and dependencies); d829ef7 g_max reference fix in the PCM and ReRAM inference noise models (#846: noise/base.py, pcm.py, reram.py, utils/legacy.py, +234 lines in tests/test_inference.py); 8ddf94e/86681d9/8954979 filelock, tornado, soupsieve bumps (uv.lock only).
+
+Merge (no rebase, no force):
+```
+git clone https://github.com/AMD-Ecosystem/aihwkit projects/aihwkit/src
+git -C projects/aihwkit/src remote add upstream https://github.com/IBM/aihwkit && git -C projects/aihwkit/src fetch upstream master
+python3 utils/moatlib.py protect-fork aihwkit
+git branch master origin/master
+git checkout -b moat-sync-f420245 f708ce6999ff53713a28821ff1750af57be84721
+git merge --no-ff --no-commit upstream/master    # "Automatic merge went well"
+git commit -F <message>                          # 990ed6d, parents f708ce6 + f420245
+git push origin moat-sync-f420245                # new branch, plain push, pre-push hook passed
+```
+No conflicts. README.md auto-merged: upstream rewrote "Installation" (Python version requirements, PyPI venv steps, conda env steps); the port's only README hunk (simulator description "CUDA- and ROCm/HIP-capable", line 48) is untouched by upstream, and the "Running on AMD GPUs (ROCm/HIP)" section (upstream's own since #789) is byte-identical to 350ff34 (`diff` of the section extracted from both). `git diff upstream/master 990ed6d --stat` is the same 10 files as the port's delta at f708ce6 (CMakeLists.txt, README.md 1 line, cmake/dependencies_hip.cmake, developer_install.rst, simulator CMakeLists.txt, rpu_base_tiles_cuda.cpp, cuda_to_hip.h, cuda_util.h, pwu_kernel_parameter_base.h, rpu_cub.h), so nothing of the port dropped and no upstream change was lost. No CMake, C++, HIP or CUDA source changed in the merge.
+
+Merge commit 990ed6dcebba1e6f9ac3bac00be250188af7609e, title "Merge upstream master f420245e into the ROCm port" (body: upstream changes, no-conflict note, "Authored with Claude.", fenced Test Plan; no Co-Authored-By). `python3 utils/jargon.py --port aihwkit` -> clean. `moatlib.py audit-commits aihwkit` -> OK. `moatlib.py classify aihwkit f708ce6 990ed6d` -> `class=mixed arch_independent=False inert=False` (Python and test files changed: setup.py, noise models, tests), so no carry-forward: `advance-head aihwkit 990ed6d` flipped every completed platform to revalidate and the stage is now delta-ported for the reviewer.
+
+Pins vs the documented ROCm build: the README/developer_install command is `python setup.py build_ext --inplace ...`, which goes through scikit-build (skbuild). PyPI now has scikit-build 1.0.0/1.0.1; upstream's `< 1` pin keeps the build on 0.19.1, the version used here, and the build passed with it. `python_requires >= 3.12` is metadata only for `setup.py build_ext`; this round built and tested under Python 3.12.3, which satisfies it. Neither pin needs a port change. (Not tried: scikit-build 1.x, which upstream itself excludes.)
+
+Environment: GPU AMD Instinct MI250X / MI250 (gfx90a, wave64), HIP_VISIBLE_DEVICES=0 (dispatcher pin). Job-private venv `/usr/bin/python3.12 -m venv --without-pip <job>/venv312`, packages installed with the job venv's pip, PYTHONPATH unset (the job's PYTHONPATH=<job>/pylib hides missing packages from `pip --python`, so the first test attempt died at collection with `No module named 'typing_extensions'` and ran nothing; reinstalled with `env -u PYTHONPATH`). TheRock ROCm 10.2 from https://nightly.repo.amd.com/rocm/whl-next/ (newest 10.2 build there is 10.2.0a20261022; the release index repo.amd.com/rocm/whl/gfx90a stops at 7.13.0): torch 2.16.0a0+rocm10.2.0a20261022 (HIP 7.17.26422), amd-torch-device-gfx90a and rocm[libraries,devel] at the same version, AMD clang 24.0.0git. No torchvision: whl-next has no ROCm 10.2 torchvision built against torch 2.16 (0.28 pins torch 2.13, 0.29 conflicts), and none of the suites below import it. PyPI: scikit-build 0.19.1, setuptools 84.2.1, pybind11 3.1.0, cmake 4.5.1, ninja 1.13.2, numpy 2.5.5, scipy, scikit-learn 1.10.0, mypy, pytest 9.2.0, pytest-xdist 3.9.0, parameterized. OpenBLAS 0.3.26 (apt).
+```
+V=<job>/venv312; R=$V/lib/python3.12/site-packages/_rocm_sdk_devel
+unset PYTHONPATH; export PATH=$V/bin:$PATH ROCM_PATH=$R
+env -u PYTHONPATH $FLEET_VENV/bin/pip --python $V/bin/python install --index-url https://nightly.repo.amd.com/rocm/whl-next/ \
+  --extra-index-url https://pypi.org/simple "torch==2.16.0a0+rocm10.2.0a20261022" \
+  "amd-torch-device-gfx90a==2.16.0a0+rocm10.2.0a20261022" "rocm[libraries,devel]==10.2.0a20261022" \
+  "setuptools>=77.0.0" wheel "scikit-build>=0.18.1,<1" "pybind11>=3.0.1" ninja "cmake>=4.2.1" \
+  numpy scipy scikit-learn tqdm protobuf "requests>=2.32,<3" mypy pytest pytest-xdist parameterized
+TORCH_CMAKE=$(python -c "import torch,os;print(os.path.dirname(torch.__file__))")/share/cmake
+python setup.py build_ext -j32 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH="$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DRPU_USE_TORCH_BUFFERS=OFF -DCMAKE_BUILD_TYPE=Release
+ulimit -c 0; PYTHONPATH=src python -m pytest -q -p no:cacheprovider -n 8 -rf <suites>
+```
+Build (clean `_skbuild`): rc=0, 79/79 ninja steps, 0 errors (2410 warnings, the usual nodiscard hipError_t ones), 196 s; configure printed `Using C++20 (required by .../torch/include/ATen/ATen.h)`. rpu_base.cpython-312-x86_64-linux-gnu.so, `rpu_base.cuda.is_compiled()` -> True.
+
+GPU test set, run once at 990ed6d:
+- test_specific_tiles + test_simulator_tiles + test_bindings_tiles: **577 passed, 60 skipped, 0 failed** (14 s)
+- test_torch_tiles + test_inference_tiles: **406 passed, 55 skipped, 0 failed** (60 s)
+- test_layers_linear + test_layers_convolution: **566 passed, 216 skipped, 0 failed** (121 s)
+- test_analog_ctx: **179 passed, 29 skipped, 127 subtests passed** (16 s)
+- test_inference (upstream's #846 tests, new to this set): **31 passed** (5 s)
+Counts for the first four match the 2026-11-05 gfx90a revalidation at ea1185e exactly. This is porter evidence, not the validator record; linux-gfx90a still owes its validation at 990ed6d.
+
+Fork tree: `git status --porcelain` empty (only ignored build output: _skbuild/, the .so, caches).
+
+CUDA path: no CUDA-relevant file changed (no CMake or C++/CUDA source in the merge); not compiled with nvcc here (no toolkit on this host). Per standing practice the round still needs the nvcc compile at 990ed6d (mi355 host) before it goes to jeff.
+
+Next: reviewer on f708ce6..990ed6d (delta-ported); then revalidation on gfx90a, gfx1100 and gfx1151 at 990ed6d; CUDA compile; then `upstream.py --fix-review` for jeff's approval. No decision is needed from a person for this step.
