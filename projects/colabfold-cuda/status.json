@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-21T19:48:32Z",
+  "updated_at": "2026-12-21T19:55:10Z",
   "head_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
   "depends_on": [],
   "waivers": {
@@ -57,112 +57,6 @@
         "host_checked": true
       }
     },
-    "linux-gfx1201": {
-      "blocked": true,
-      "blocked_reason": "Card c3:00.0 wedged during the ca199dfc run: 15.1 of 16.3 GB VRAM held with no process on /dev/kfd after killing stuck cf-af2 processes (start-up stalls and a hung cold fold); every start then fails out of memory. amdgpu_gpu_recover is not reachable from the container (no debugfs). Needs a host-side reset, then a full rerun at the head; see notes \"Validation 2026-12-21 (linux-gfx1201 ...)\".",
-      "validated_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
-      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
-      "started_at": "2026-12-17T08:43:46Z",
-      "completed_at": "2026-12-17T16:46:14Z",
-      "updated_at": "2026-12-21T19:48:32Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "reviewer",
-      "validated_prior": [
-        "7f0c9b24673883c9bab893f04300099567ae5b46",
-        "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
-        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b"
-      ],
-      "carry_forward": {
-        "from": "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
-        "to": "195aefeb251f36a9c396062994d6b344e68a92f4",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "delta d5c966e..195aefeb adds four af2 gate baseline JSON files only, no compiled source; this card's af2 folds arm ran 12 of 12 at d5c966e with the committed bytes in place (plan colabfold-cuda-per-ca",
-        "at": "2026-12-17T16:46:14Z",
-        "host_checked": true
-      }
-    },
-    "linux-gfx950": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
-      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
-      "started_at": "2026-12-19T04:50:40Z",
-      "completed_at": "2026-12-21T09:48:01Z",
-      "updated_at": "2026-12-21T09:48:01Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "validated_prior": [
-        "770dd6abf2a513355a4e5dbc29f3cca1753851ca",
-        "25283b75b757e018ac2f56621332532c84b23b37",
-        "ec20b224f76d03c7a319d8a96f5289c975c18d49",
-        "95ab5977764190b17008266554376a8028c75d23"
-      ],
-      "last_agent": "reviewer"
-    },
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
-      "failed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
-      "started_at": "2026-12-17T19:08:12Z",
-      "completed_at": "2026-12-17T16:46:13Z",
-      "updated_at": "2026-12-17T21:09:44Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "reviewer",
-      "validated_prior": [
-        "6368a691a3999be0cbb5c32e956c5c858653cbec",
-        "7f0c9b24673883c9bab893f04300099567ae5b46",
-        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b"
-      ],
-      "carry_forward": {
-        "from": "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
-        "to": "195aefeb251f36a9c396062994d6b344e68a92f4",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "delta d5c966e..195aefeb adds four af2 gate baseline JSON files only, no compiled source; this card's af2 folds arm ran 12 of 12 at d5c966e with the committed bytes in place (plan colabfold-cuda-per-ca",
-        "at": "2026-12-17T16:46:13Z",
-        "host_checked": true
-      }
-    },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
@@ -185,6 +79,36 @@
         "last_session_at": null
       },
       "last_agent": "planner"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+      "failed_sha": "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
+      "started_at": "2026-12-17T19:08:12Z",
+      "completed_at": "2026-12-21T19:55:10Z",
+      "updated_at": "2026-12-21T19:55:10Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "6368a691a3999be0cbb5c32e956c5c858653cbec",
+        "7f0c9b24673883c9bab893f04300099567ae5b46",
+        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
+        "195aefeb251f36a9c396062994d6b344e68a92f4"
+      ]
     },
     "linux-gfx90a": {
       "blocked": false,
@@ -225,6 +149,44 @@
         "host_checked": true
       }
     },
+    "linux-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "Card c3:00.0 wedged during the ca199dfc run: 15.1 of 16.3 GB VRAM held with no process on /dev/kfd after killing stuck cf-af2 processes (start-up stalls and a hung cold fold); every start then fails out of memory. amdgpu_gpu_recover is not reachable from the container (no debugfs). Needs a host-side reset, then a full rerun at the head; see notes \"Validation 2026-12-21 (linux-gfx1201 ...)\".",
+      "validated_sha": "195aefeb251f36a9c396062994d6b344e68a92f4",
+      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
+      "started_at": "2026-12-17T08:43:46Z",
+      "completed_at": "2026-12-17T16:46:14Z",
+      "updated_at": "2026-12-21T19:48:32Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "7f0c9b24673883c9bab893f04300099567ae5b46",
+        "85a9706446bb02f91d5f40a4c2ea94125be1aab6",
+        "d5c966e752cdb657f14b7d1540bcbfd677ddc47b"
+      ],
+      "carry_forward": {
+        "from": "d5c966e752cdb657f14b7d1540bcbfd677ddc47b",
+        "to": "195aefeb251f36a9c396062994d6b344e68a92f4",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "delta d5c966e..195aefeb adds four af2 gate baseline JSON files only, no compiled source; this card's af2 folds arm ran 12 of 12 at d5c966e with the committed bytes in place (plan colabfold-cuda-per-ca",
+        "at": "2026-12-17T16:46:14Z",
+        "host_checked": true
+      }
+    },
     "linux-gfx1151": {
       "blocked": true,
       "blocked_reason": "Not validated on the TheRock ROCm 10.1.0 libraries: the gfx1151 gates (dceaeb5, carried to f20a43a) passed with the HIP runtime, hipBLASLt and rocBLAS accidentally loaded from a system ROCm 7.2, and a rerun on 10.1.0 hung the GPU on its first case on this host (a host problem, not attributed to the port). Same device code; see notes 'Correction 2026-12-18'.",
@@ -260,6 +222,36 @@
         "at": "2026-12-18T04:52:25Z",
         "host_checked": true
       }
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
+      "started_at": "2026-12-19T04:50:40Z",
+      "completed_at": "2026-12-21T09:48:01Z",
+      "updated_at": "2026-12-21T09:48:01Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "770dd6abf2a513355a4e5dbc29f3cca1753851ca",
+        "25283b75b757e018ac2f56621332532c84b23b37",
+        "ec20b224f76d03c7a319d8a96f5289c975c18d49",
+        "95ab5977764190b17008266554376a8028c75d23"
+      ],
+      "last_agent": "reviewer"
     }
   },
   "license_spdx": "Beerware",
@@ -284,6 +276,5 @@
     "since": "2026-12-21T09:19:48Z",
     "at": "2026-12-21T09:21:29Z"
   },
-  "reviewed_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
-  "porting": null
+  "reviewed_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21"
 }
