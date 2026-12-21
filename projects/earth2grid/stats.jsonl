@@ -1,1 +1,4 @@
 {"kind":"session","ts":"2026-12-21T19:18:46Z","epoch":1797880726.452646,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-21T19:19:56Z","phase":"intake-compile","seconds":0.013,"exit":2,"cmd":"/opt/python-3.11-venv/bin/python3 setup.py build_ext --inplace"}
+{"kind":"phase","ts":"2026-12-21T19:21:25Z","phase":"intake-compile","seconds":80.634,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261221-111719-intake-earth2grid-prompt/moat/agent_space/earth2grid-screen && /opt/python-3.11-venv/bin/python3 setup.py build_ext --inplace"}
+{"kind":"session","ts":"2026-12-21T19:23:28Z","epoch":1797881008.312792,"event":"end","platform":"linux-gfx942"}

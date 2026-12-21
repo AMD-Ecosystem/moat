@@ -5,13 +5,54 @@
   "fork_url": null,
   "fork_default_branch": "main",
   "priority": 0.0,
-  "ext_type": "torch-cpp-ext",
-  "stage": "unclaimed",
+  "ext_type": "torch-extension",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T19:18:46Z",
-  "updated_at": "2026-12-21T19:18:46Z",
+  "updated_at": "2026-12-21T19:23:28Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T19:23:28Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/NVlabs/earth2grid/blob/8fdff5a78d324f8d25afe224915301b3169bffe2/LICENSE.txt",
+      "at": "2026-12-21T19:22:26Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "none",
+    "viable": true,
+    "summary": "NVlabs HEALPix grid utils for physicsnemo DLWP-HEALPix/healda; 2-kernel halo-pad torch ext, no warp/shared/atomics, hipifies and builds unchanged on ROCm Linux; Apache-2.0 clean",
+    "at": "2026-12-21T19:23:23Z"
+  }
 }
