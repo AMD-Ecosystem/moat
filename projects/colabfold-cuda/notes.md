@@ -8463,3 +8463,139 @@ Verdict: everything run passes.
 - Timing, cf-ef2 at 1208 tokens (`ef2-fast-600m`, one discarded warm-up, three interleaved triples, wall seconds): default 4.97, 5.05, 5.01 (median 5.01 s); four switches off 14.73, 14.60, 14.57 (14.60 s); `--f32` 9.04, 9.03, 9.18 (9.04 s). Default is 34.3% of the switches-off time (38.0% at 25283b75, 5.63 s default) and 55.4% of `--f32`'s.
 - CUDA no-regression gate: nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="80"` on an export of this head: exit 0, 0 error lines, 36 warning lines. Compile and link only.
 - jargon clean; the README documents `--no-mfma-token-attn` for cf-ef2; no tracked file modified in the fork checkout (only the untracked `.build-sync.log`); no baseline written.
+
+## Porter round 2026-12-20: one hipBLASLt layout for both triangle contractions on gfx950
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `review-passed` (`ec20b224`); GPU
+work on a MI355X host through Spur (one job at a time), compile-only work on the linux-gfx1151 host. TheRock ROCm 10.1.0
+wheels (hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`). Asked for by the orchestrator after the cf-af2 re-profile at
+`25283b75`: start-up was about 3.0 s of cf-af2's 4.8 s wall on 6MRR x 12, about 2.3 s of it hipBLASLt loading whole
+kernel libraries on first use of each problem type, the largest (about 1 s) the bf16 TN library (`BB_BB Alik_Bljk`)
+for one triangle contraction worth about 46 ms of kernels; cf-af3 loads the same library. Spike: `perf-spike/alik-a`
+(`19b1d8c`, and `b8781b6` with the check harness `dev/spike/alik`).
+
+Fork commit `95ab5977764190b17008266554376a8028c75d23` on `moat-port` (parent `ec20b224`, not amended; tree identical to the spike's `19b1d8c`):
+`[ROCm] Triangle contraction: one GEMM layout for both directions`. Files: `af3/src/trimul_mfma.cuh`,
+`af2/src/evoformer.cuh`, `af3/src/pairtrack.cuh`. No README change: the switches and their meaning are unchanged.
+
+### What changed
+
+- `triContractBf16` (`af3/src/tricontract.cuh`) runs the outgoing contraction as a TN batched GEMM and the incoming one
+  as NT; hipBLASLt loads one Tensile library per problem type (data types x transposes) on the type's first use, the
+  whole library (the bf16 TN one is 1.1 GiB unbundled).
+- The gfx950 input stage (`mfmatri::triInK`, `triInBiasK`) takes its row map as a template parameter (`class PL =
+  Plane`). `PlaneT`: row q = j * np + i reads pair (i, j); its t2 row is Plane's (`t2Row`), so the output stage reads t2
+  unchanged; a and b come out transposed in every channel. `triInRun` / `triInRunBiased` take `bool tr = false`.
+- cf-af2 (`triangleMultiplication`, the `triFusedFits` branch) and cf-af3 (`triangle`, the `triFusedFits` branch) pass
+  `tr = outgoing`; when the matrix-core input stage ran (`inMfma`) and the direction is outgoing (`trAB`), the
+  contraction is `triContractBf16(false, ..., b, a, prod)`: the incoming NT call with the operands swapped. With
+  `--no-mfma-trimul-in`, on other GPUs and on CUDA (`mfmatri::triInRun*` stubs return false) `trAB` is false and the
+  call is the old one.
+- Kernel names change: `triInK<PT>` -> `triInK<PT, mfmatri::Plane>` (a defaulted template parameter is mangled), plus
+  the new `PlaneT` instantiations. Anything matching names exactly needs the new names.
+- Not changed: cf-af2's blocked triangle (`triangleBlocked*`, when the whole form does not fit) and cf-af3's blocked,
+  sharded and windowed paths still call the TN GEMM; none is taken at these sizes on an MI355X. cf-af3 still loads the
+  f16-in/f32-out TN library (`Alik_Bljk_HSS`) for another GEMM, and cf-ef2 its f16 TN contraction library (its
+  `mfma256::triInRun` has a `transposed` option used the other way); both are possible follow-ups.
+
+### Evidence (MI355X, gfx950; one GPU per job)
+
+Builds: `bash build.sh af2 af3 ef2 --archs=gfx950` in a CPU-only job from the pushed `95ab5977` tree. Baseline: the
+`ec20b224` validation build (same toolchain).
+
+- Check harness (`perf-spike/alik-a` `b8781b6`, run on the identical tree; `dev/spike/alik/check --n=1,7,9,33,100,195,
+  257,816`, `--n=816,1208 --time`): for cf-af2's biased form on an f32 pair and cf-af3's form on f32 and bf16 pairs,
+  each with no mask and a random mask, PlaneT's a and b are bitwise the transposes of Plane's (padding included, zero),
+  t2 bitwise identical in every real row; the outgoing NT product on PlaneT's operands equals the TN product on Plane's
+  in every element (relative RMS 0, largest difference 0) at every size, same fp64 error (1.61e-3 to 1.69e-3 on 16,384
+  sampled entries); repeats identical. Timing, ms a call (n = 816 / 1208): input stage Plane 0.254 / 0.575, PlaneT
+  0.252 / 0.573; contraction TN 0.213 / 0.533, NT 0.228 / 0.540.
+- Gates at `95ab5977`: `python3 af2/gate.py` in full ok (folds, served, batched, multi); `python3 af3/gate.py
+  --only=boltz2,intellifold2,opendde,openbind0` ok (5 folds); `python3 ef2/gate.py` in full ok (8 folds, served,
+  batch, samples; the same RMSD / pLDDT / pTM as the `ec20b224` porter round's table above). No baseline rewritten.
+- Structures: all 34 af2/af3 gate structure files byte-identical (md5) to the `ec20b224` build's from the same gate
+  commands; cf-af2 6MRR x 12 and cf-af3 openbind0 1208 (below) identical across every run of both builds.
+- Arms (`--f32`, each gate fold through the gate's own run function): every af2 and af3 default fold within the gate
+  tolerances of its `--f32` fold (0 outside; the same table as at `ec20b224`, the structures being identical):
+
+cf-af2:
+
+| case | default RMSD / pLDDT / pTM | --f32 | default - f32 | within tol |
+|---|---|---|---|---|
+| 6mrr | 1.884 / 85.34 / 0.6083 | 1.883 / 85.35 / 0.6084 | +0.001 / -0.01 / -0.0001 | yes |
+| 5caj-seq | 21.853 / 31.94 / 0.2132 | 21.881 / 31.95 / 0.2132 | -0.028 / -0.01 / +0.0000 | yes |
+| 5caj-template | 0.206 / 97.47 / 0.9274 | 0.206 / 97.47 / 0.9274 | +0.000 / +0.00 / +0.0000 | yes |
+| 1brs-multimer | 17.260 / 38.40 / 0.1803 | 17.175 / 38.36 / 0.1812 | +0.085 / +0.04 / -0.0009 | yes |
+| 1brs-multimer-template | 0.286 / 94.92 / 0.8923 | 0.286 / 94.92 / 0.8924 | +0.000 / +0.00 / -0.0001 | yes |
+| 6mrr-x12-monomer | 0.902 / 81.28 / 0.2362 | 0.902 / 81.34 / 0.2346 | +0.000 / -0.06 / +0.0016 | yes |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.809 / 96.01 / 0.9136 | +0.000 / +0.00 / -0.0001 | yes |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | +0.000 / +0.00 / +0.0000 | yes |
+| 5caj-seq-model3 | 22.946 / 31.37 / 0.2149 | 23.136 / 31.18 / 0.2149 | -0.190 / +0.19 / +0.0000 | yes |
+| 1brs-multimer-template-model5 | 0.245 / 95.76 / 0.9106 | 0.245 / 95.75 / 0.9106 | +0.000 / +0.01 / +0.0000 | yes |
+| 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9275 | +0.000 / +0.00 / +0.0001 | yes |
+
+cf-af3:
+
+| case | default RMSD / pLDDT / pTM | --f32 | default - f32 | within tol |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.578 / 96.43 / 0.8085 | 0.581 / 96.48 / 0.8113 | -0.003 / -0.05 / -0.0028 | yes |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | -0.003 / +0.00 / +0.0000 | yes |
+| openbind0-6mrr | 1.713 / 83.73 / 0.7944 | 1.700 / 83.72 / 0.7945 | +0.013 / +0.01 / -0.0001 | yes |
+| opendde-6mrr | 0.820 / 89.57 / 0.8736 | 0.820 / 89.57 / 0.8736 | +0.000 / +0.00 / +0.0000 | yes |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 | +0.000 / +0.00 / -0.0002 | yes |
+
+- `--no-mfma-trimul-in` keeps the old layout: with it, cf-af2 6MRR x 12 and cf-af3 openbind0 1208 write the same
+  structures from both builds (md5 `d9cdeaff`, `31f52518`), and the head's traced runs load `BB_BB Alik_Bljk` (cf-af2
+  1169.5 ms, cf-af3 1124.5 ms) and run the TN kernels (`MT176x448x64` 210 calls, `MT256x320x64` 228 calls).
+- hipModuleLoad (rocprofv3 `--kernel-trace --hip-runtime-trace`, one run each, the `ec20b224` build traced first):
+  `ec20b224` cf-af2 loads `BB_BB Alik_Bljk` (1099.0 ms traced), the head does not (5 -> 4 loads over 10 ms, 2744.2 ->
+  1666.0 ms); cf-af3 1195.4 ms, 8 -> 7 loads, 4516.2 -> 3393.0 ms. Kernel time (traced): cf-af2 bf16 contraction 94.5 ->
+  97.2 ms, input stage 103.2 -> 105.5 ms; cf-af3 contraction 254.4 -> 255.0 ms, input stage 237.7 -> 246.9 ms
+  (Plane 119.4 + PlaneT 127.5). The outgoing contraction now runs the incoming kernel (`MT256x288x64`, `MT208x256x64`).
+- Wall (interleaved `ec20b224` / head, a discarded warm-up then three rounds, median; cf-af2 6MRR x 12 `model_1_ptm`;
+  cf-af3 openbind0 s1208 3 recycles 200 steps 5 samples):
+
+| job | program | `ec20b224` wall s (runs) | head wall s (runs) | head % of baseline time | start-up / trunk |
+|---|---|---|---|---:|---|
+| porter round, at `95ab5977` | cf-af2 | 4.61 (4.61, 4.51, 5.51) | 3.52 (3.52, 3.41, 5.51) | 76.4% | loaded in 2.9 -> 1.9 s; fold 1140.2 -> 1152.0 ms |
+| porter round, at `95ab5977` | cf-af3 | 11.22 (9.42, 13.82, 11.22) | 8.32 (8.21, 11.92, 8.32) | 74.2% | trunk 5298.7 -> 4154.9 ms |
+| spike, identical tree | cf-af2 | 5.31 (5.31, 5.41, 5.21) | 3.91 (3.91, 3.91, 4.01) | 73.6% | loaded in 3.3 -> 2.1 s; fold 1162.6 -> 1171.2 ms |
+| spike, identical tree | cf-af3 | 10.32 (11.62, 10.32, 10.22) | 9.01 (9.12, 9.01, 8.92) | 87.3% | trunk 5627.8 -> 4397.2 ms |
+
+The porter round's node was noisy (one round of each program 1-4 s slower for both builds); the spike's runs are the
+steadier estimate: about 1.4 s off cf-af2 (1.2 s of it in start-up) and 1.3 s off cf-af3 (in the trunk's first pass).
+cf-af2's fold after start-up is 0.7-1.0% slower (+8.6 and +11.8 ms in the two jobs; in the traces the input stage takes
+2.3 ms more and the contraction 2.7 ms more, the rest is not accounted for).
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects: `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201"` at `ec20b224` and at
+  `95ab5977`, one clone at one path, private /tmp; `utils/codeobj_diff.py`: cf-af2, cf-af3 and cf-ef2 verdict=differ
+  (device ISA). Per target: gfx942, gfx90a, gfx1151, gfx1100 and gfx1201 identical in all three binaries; gfx950
+  differs in all three (cf-ef2 too: its build compiles `af3/src/pairtrack.cuh`, so it holds the input-stage kernels).
+  Function by function on gfx950, with the 32-bit literal of each `s_add_u32` / `s_addc_u32` masked (PC-relative
+  offsets to read-only data, which move when code is added): every common function identical (cf-af2 460, cf-af3 755,
+  cf-ef2 526); each old `triInK<PT>` / `triInBiasK<float>` has the same body as the new `<PT, Plane>` instantiation;
+  the only new functions are those and the `PlaneT` instantiations.
+- CUDA: `nvcc -ptx` of every af2, af3 and ef2 unit at sm_80, sm_89, sm_90a and sm_100a identical at `ec20b224` and at
+  `95ab5977` (24 of 24). CUDA 12.8 build at `95ab5977`, `bash build.sh af2 af3 ef2 --archs=80`: exit 0, 0 error lines,
+  32 warning lines (existing unused-variable warnings).
+
+- `jargon.py --port colabfold-cuda`: clean.
+
+### Not done / for the next roles
+
+- No gfx942 / gfx90a / RDNA run: the matrix-core input stage is gfx950-only in the build.
+- The blocked/sharded triangle paths above keep the TN GEMM.
+
+## Lesson for cuda-to-rocm: hipBLASLt loads one kernel library per GEMM problem type
+
+Belongs in the library-substitution reference (`libraries.md`, hipBLASLt / cuBLASLt start-up). On first use of each
+problem type -- input/output/compute data types and the two transpose flags -- hipBLASLt loads that type's whole
+Tensile kernel library (a compressed offload bundle; on gfx950 the bf16 TN one unbundles to about 1.1 GiB and loads in
+about 1 s). cuBLAS has no comparable per-type cost, so a CUDA program that runs the same contraction in two transpose
+layouts pays one extra library load on ROCm per layout. Where start-up matters, produce operands in a layout that lets
+both calls share one transpose pair (here: writing one direction's operands transposed in the kernel that produces
+them, at no extra pass), and check with a HIP runtime trace which `hipModuleLoad` calls the first GEMM of each type
+makes.
