@@ -7887,3 +7887,116 @@ Bounds: 1e-5 under `--f32`, 5e-3 on the fast path. Over all eight cases, the wor
 
 For 6mrr, the case at issue, `--f32` agrees with the oracle. Under the approved per-card rule, that allows an MI355X
 baseline for it.
+
+## Review 2026-12-20 (Neon, first reviewer, ef2 C=256 kernels, delta be9b87c6..22765574; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `be9b87c6..22765574` (commit `22765574`, 4 files: `README.md`,
+`ef2/src/transition256_mfma.cuh`, `ef2/src/trimul256_mfma.cuh`, `ef2/src/trunk.cuh`, +683/-6) plus the porter notes
+(`notes.md:7684-7834`). 0 commits behind `origin/main`, `cpp` submodule clean at `e81cee2db96884b18ab235133b5ea0d33243033b`,
+`jargon.py --port colabfold-cuda` clean, no modified tracked files in the fork clone, no new `## Lesson for` sections,
+no work lock taken, no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 0 Medium, 4 Low.
+
+1. **[Low, confirmed] `transition256` eagerly tiles `w1t` (`tileTransitionUp`) even when `mfmatu::transitionUpRun` handles the widening**
+   (`ef2/src/trunk.cuh:375-389, 550-555`).
+   - `transition256` runs `tileTransitionUp(Fh(Tn + "transition1"), C, I, w1t)` unconditionally before checking
+     `mfmaUp = mfmat::ready()` at line 550. When `mfmatu::transitionUpRun` succeeds (every default f32-pair call on
+     gfx950), it packs directly from `Fh(Tn + "transition1")` and never reads `w1t`.
+   - Under `roomFor(512 MiB)` this spends 28 MiB of `wpool` memory (1 MiB per block across 24 trunk + 4 confidence
+     blocks) and 28 dead `tileTransitionUp` launches on pass 0; under `< 512 MiB` free (`ef2/src/trunk.cuh:386-389`) it
+     allocates `ftr.w1t` and runs `tileTransitionUp` on every call. Compare `triangle256As` (`ef2/src/trunk.cuh:299-307`),
+     which skips `tileTriIn` when `mfma256::triInRun` succeeds.
+   - Fix: build `w1t` lazily via a small helper lambda only in the `transitionUpK` / `transitionUp<8>` fallback branches.
+     Non-blocking.
+
+2. **[Low, confirmed] `mfmatu::packWeightsK` reads `const half*` via `reinterpret_cast<const _Float16*>` instead of `const half*` + `__builtin_memcpy`**
+   (`ef2/src/transition256_mfma.cuh:87, 91, 184-185`).
+   - `half` (`__half`) is a class type wrapping a union (`_Float16 data; unsigned short __x;`) in ROCm 10.1's
+     `amd_hip_fp16.h:73-80`. Casting `const half*` to `const _Float16*` and dereferencing `w1[...]` directly is
+     strict-aliasing UB, whereas `mfma256::packInK`/`packOutK` (`ef2/src/trimul256_mfma.cuh:106-119`) take `const half*`
+     and copy with `__builtin_memcpy(packed + e, src, sizeof(half))`.
+   - `af3/src/transition_mfma.cuh:119, 426, 429` uses the same cast; because `packWeightsK` is a separate read-only
+     launch, this is non-blocking, but matching `trimul256_mfma.cuh` keeps the new headers consistent and UB-free.
+
+3. **[Low, confirmed] Porter notes misstate `mgtrunk.cuh` (`--gpus=N`) dispatch for `transition256`**
+   (`projects/colabfold-cuda/notes.md:7716-7717, 7832` vs `ef2/src/mgtrunk.cuh:35-43, 343-351, 521-529` and
+   `ef2/src/trunk.cuh:423-557`).
+   - Notes state that `mgtrunk.cuh`'s `transition256` calls take the f32 tail and thus the new widening on gfx950. In
+     fact, all three `transition256` call sites in `mgtrunk.cuh` (lines 40, 348, 527) execute with `PAIR16 = true` (set
+     at lines 35, 343, 521). On gfx950 `fused256Big()` is true (160 KiB LDS >= 67.6 KiB `TRANS_UP256_SMEM`), so
+     `transition256` enters `if (PAIR16)` at `ef2/src/trunk.cuh:423` (which returns at line 545 using
+     `transitionUpK<256, 8, 32, 1, B16, B16>`) and never reaches `mfmatu::transitionUpRun` at `ef2/src/trunk.cuh:553`.
+   - The same holds for single-GPU short-of-room folds that set `EF2_Z16 = true` (`ef2/src/ef2.cu:208, 363, 372`),
+     including `splitOne` for `parcae` models. Thus `--gpus=N` is unaffected by `22765574` on gfx950. Notes-only
+     correction; non-blocking.
+
+4. **[Low, confirmed] Porter notes misstate when `FORGET_HOOKS` drops packed-weight caches in `--serve` mode**
+   (`projects/colabfold-cuda/notes.md:7759-7760` vs `ef2/src/ef2.cu:815, 882-884` and `af3/src/common.cuh:2708-2738`).
+   - Notes state that `FORGET_HOOKS` drops the packed-weight caches between served jobs. In `ef2/src/ef2.cu:883`, each
+     served job finishes with `forgetEntries(M.unload(seg))`, which removes only the unloaded input segment and does not
+     invoke `FORGET_HOOKS`; `forgetDerivedWeights()` (`ef2/src/ef2.cu:815`) runs only after `--warm`.
+   - Because the server keeps one loaded model at fixed weight addresses across jobs, `mfma256::packed` and
+     `mfmatu::packedWeights` persist and are reused across served jobs (safe, and the served arm exercises that reuse).
+     Notes-only correction; non-blocking.
+
+### Verification
+
+- **Dispatch and reachability:**
+  - `bf16Mma()` is false on HIP (`ccOf() == 70`), so `triangle256` always calls `triangle256As<half, float>`, and
+    `ef2Pair16` is false. Both `mfma256::triInRun` and `mfma256::triOutRun` require `C == 256 && !PAIR16`,
+    `mfmaTri256In()` / `mfmaTri256Out()` (gfx950 and not `--no-mfma-trimul-in` / `--no-mfma-trimul-out`), and the input
+    stage additionally requires `roomFor(6 * plane * C * 2, {"ftri.a", "ftri.b", "ftri.t2", "ftri.prod", "ftri.xn"})`.
+    When `roomFor` declines, `ftri.xn` is not allocated and `triIn256<half>` runs; when `trunkBlock` takes the
+    short-of-room blocked path (`ef2/src/trunk.cuh:682-701`), neither `triangleBlockedEf2` nor `triangleBlockedFusedEf2`
+    calls `triangle256As`, and `ftri.` (including `ftri.xn`) is released at line 689.
+  - `--f32` / `--exact` (`FAST == false`) never reaches `triangle256` or `transition256`. `PAIR16` (`EF2_Z16`,
+    `splitOne`, `--gpus=N` in `mgtrunk.cuh`, `sh::triangleOn`) never reaches `mfma256::` or `mfmatu::`.
+  - `parcae` models run through `trunkBlocks` -> `trunkBlock` -> `triangle256` / `transition256` with `PAIR16 == false`
+    when not `splitOne`, so their `lmEncoder/blocks`, `blocks`, `coda/blocks`, and confidence head all take the new
+    kernels when `L >= 80` and `roomFor` permits.
+  - `bioemu2/src/fasttrunk.cuh` (not built on ROCm) calls `triangle256` with `mask = nullptr`, which `projK` handles
+    (`ef2/src/trimul256_mfma.cuh:235`).
+- **Math, masks, padding, and launch bounds:**
+  - Exact fp64 lane-level Python simulation of `packInK` + `lnK` + `projK`, `packOutK` + `outK`, and `packWeightsK` +
+    `transitionUpK` against direct matrix references passed with max abs error `< 1e-12` across `n in {1, 7, 8, 9, 15,
+    16, 17}` (with and without `mask = nullptr`, NaN/Inf injected in masked pair rows and in padding rows of `prod`/`t2`)
+    and `rows in {1, 15, 16, 17, 127, 128, 129}`, `I in {32, 64}`.
+  - Padding rows: `np % 8 == 0` guarantees `cs = np * np` is a multiple of 64 (divisible by 16 for `projK` and 32 for
+    `outK`, `cs >= 64` for `n > 0`). `lnK` writes 0 to padding rows without reading `pair`; `projK` forces `a`/`b` to
+    exact `0.f` whenever `m == 0.f` (`gated`, avoiding `0 * NaN`); `outK` computes each row independently along the B
+    operand's N dimension and skips `t2`/`pair` reads and writes when `pr[rb] == NONE`; `transitionUpK` zero-initializes
+    `Slice8` for `row >= rows` and guards stores on `row < rows`.
+  - Launch bounds and alignment: `lnK` grid <= `2^20` (grid-stride), `projK` and `outK` persistent grids bounded by
+    resident workgroups, `transitionUpRun` checks `blocks * 512 <= UINT_MAX` (and `transition256` chunks to <= 524,288
+    rows). All `assume_aligned(p, 8/16)` addresses are verified from launcher alignment checks plus index strides.
+- **Accumulation (`IN_ZERO = false`, `OUT_ZERO = true`):**
+  - Supported by the evidence and consistent with `af3/src/trimul_mfma.cuh:92-97`: `projK` and `transitionUpK` write f16
+    outputs whose ~2e-4 storage rounding hides the < 1e-5 relative difference between chained and zero-start MFMA
+    accumulation on real fold dumps while chaining cuts `projK` time (~3.72 -> 3.18 ms in the spike); `outK` accumulates
+    into an f32 residual and keeps `OUT_ZERO = true` (zero-start with f32 adds).
+- **Hygiene, ISA, MFMA pairs, and unchanged paths (TheRock ROCm 10.1.0 `hipcc -O3 --cuda-device-only -S`, CUDA 12.8
+  `nvcc -O1 -arch=sm_80 -ptx`, CPU-only, no GPU runs):**
+  - No indexing across vector-type struct members; no local pointer punning (all local representation copies use
+    `__builtin_memcpy`; only `mfmatu::packWeightsK` has the Low `const half*` -> `const _Float16*` read above);
+    `alignas(16)` LDS on `outK` (`53,760 B`) and `transitionUpK` (`65,536 B`); `LF_MFMA256_BUILT` `#undef`'d (verified
+    by `-fsyntax-only` macro check after `#include "ef2/src/ef2.cu"`).
+  - gfx950 assembly of `ef2/src/ef2.cu`: 0 warnings in the new headers or `trunk.cuh`; 227 functions with MFMAs, 0
+    mixed-opcode functions. New kernels: `mfma256::lnK` (78 VGPR, 0 AGPR, 0 LDS, 0 scratch, max_wg 256),
+    `mfma256::projK<false,2,4>` (432 total VGPR+AGPR: 176 AGPR, 0 LDS, 0 scratch, max_wg 256, 80
+    `v_mfma_f32_16x16x32_f16`), `mfma256::outK<true>` (196 VGPR, 0 AGPR, 53,760 B LDS, 0 scratch, max_wg 512, 32
+    `v_mfma_f32_16x16x32_f16`), `mfmatu::transitionUpK<Config<8,1>, float>` and `<__hip_bfloat16>` (254 VGPR, 0 AGPR,
+    65,536 B LDS, 20 B scratch - one 16-byte folded spill/reload in the prologue, 0 inside the chunk loop - max_wg 512,
+    32 `v_mfma_f32_16x16x32_f16`), and the three packers (8-12 VGPR, 0 scratch).
+  - gfx942 and gfx1100 assembly of `ef2/src/ef2.cu`: 0 `mfma256`/`mfmatu` lines, 0 warnings in the new headers.
+  - CUDA 12.8 `nvcc -ptx -arch=sm_80` on `ef2/src/ef2.cu`: exit 0, 0 `mfma256`/`mfmatu` hits in PTX, 0 warnings in the
+    new headers or `trunk.cuh`. `af2` and `af3` sources and `af3/src/transition_mfma.cuh` are untouched; the three
+    `--no-mfma-*` flags remain HIP-only in `af3/src/common.cuh`.
+- **Commit hygiene and fault-class sweep (`cuda-to-rocm/references/`):** `22765574` title 66 chars with `[ROCm]`, AI
+  disclosure, fenced Test Plan, no `Co-Authored-By`, 0 non-ASCII bytes in commit message or diff, `jargon.py` clean.
+  Walked all `cuda-to-rocm/references/` files (wavefront, memory/streams, numerics, headers/macros, platform-limits,
+  performance, validation/naming checked; textures/interop, build-cmake-link, libraries, windows, linux-host-setup not
+  touched by this diff).
+
