@@ -5,13 +5,56 @@
   "fork_url": null,
   "fork_default_branch": "main",
   "priority": 0.0,
-  "ext_type": "unknown",
-  "stage": "unclaimed",
+  "ext_type": "java-tornadovm",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T21:42:43Z",
-  "updated_at": "2026-12-21T21:42:44Z",
+  "updated_at": "2026-12-21T21:45:34Z",
   "head_sha": null,
-  "depends_on": [],
+  "depends_on": [
+    "TornadoVM"
+  ],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T21:45:34Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/beestream-ai/jitNN/blob/main/LICENSE",
+      "at": "2026-12-21T21:45:34Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "upstream team's own HIP work (beestream-ai/jitNN#47, open #51); no AMD effort",
+    "viable": true,
+    "summary": "Java deep-learning library on TornadoVM; upstream already runs its JIT kernels on HIP (RDNA4), but vendor libraries, graph capture, RCCL and CDNA matrix cores are CUDA-gated; maintainer asked; Beestream CLA needed",
+    "at": "2026-12-21T21:45:34Z"
+  }
 }
