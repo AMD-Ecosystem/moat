@@ -9237,3 +9237,12 @@ The handoff's speed-table cases, whole-process wall seconds, after one discarded
 - `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: the README's AMD paragraph documents this build (`bash build.sh` with hipcc, `offload-arch`, `--archs`), and the README command is what was run here.
 - Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty; no baseline written, no fork commit.
 - Not run: the af2 and ef2 oracle arms (no data directories), the af3 served-seeds row, `--gpus=2`, the kernel harnesses, the 4967-token timing.
+
+## Host finding 2026-12-21 (gfx1201 host kernel log; primary session)
+
+Read after the linux-gfx1201 validator at `ca199dfc` recorded `blocked` (card c3:00.0 left with 15.1 GB in use and no holder).
+
+- The host kernel log shows `Oops: general protection fault` in the amdgpu kernel module, call trace `kfd_ioctl -> kfd_ioctl_acquire_vm -> kfd_process_device_init_vm -> amdgpu_amdkfd_gpuvm_acquire_process_vm`, each one killing a user process during HIP start-up (`Comm: rocminfo` in the ones read). The oops counter stood at #963; kernel 6.11.0-21-generic, out-of-tree amdgpu, uptime 615 days, kernel tainted `D`.
+- This is the cause of deferral `hip-startup-sigsegv-gfx1201-intermittent`: the start-up SIGSEGV is the kernel killing the task inside the acquire-vm ioctl. It is a host driver state, not a ROCm user-space library and not the port.
+- `amdgpu_gpu_recover` on 0000:c3:00.0 succeeded twice (`GPU reset(1) succeeded!`, `GPU reset(2) succeeded!`) and a torch smoke test passes on both cards afterwards, but c3:00.0 still reports 15.88 GB of 17.1 GB VRAM in use with no process holding its render node (`mem_get_info` free 0.94 GB). The reset does not return it; a driver reload or host reboot is needed before a 16 GB validation can run there.
+- Confound for that validator run: the capture-defect rerun job (`gfx1201-20261221-105208-colabfold-capture-newer`) was dispatched with `--gpu 2`, an index this host does not have (two RX 9070 XT: HIP 0 = e3:00.0, HIP 1 = c3:00.0), and it ran its probes on HIP device 1, the validator's card, at the same time. The validator's hangs and kills may owe something to that sharing. Dispatch on this host with `--gpu 1` only, one job at a time.
