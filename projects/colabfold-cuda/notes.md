@@ -2,6 +2,23 @@
 
 Older round sections (2026-12-17: porter, review and validation rounds before the per-card baseline rulings) are in `notes-archive.md`, verbatim; every `## Lesson for` and `## Ruling` section stays here.
 
+## Ruling 2026-12-21 (jeff): GMNGeoffrey's weight clearances accepted for runs on jeff's hosts
+
+jeff's words: "accept openbind0, and verify the ESM-C and ESMFold2 checkpoint licences at their source before any
+fleet host loads them." Verified 2026-12-21 at the source (Hugging Face model metadata and cards, and the code
+repository they link), no weights fetched:
+- `biohub/ESMFold2`, `ESMFold2-Fast`, `ESMFold2.1`, `ESMFold2-Experimental-Fast-base600M-step1500k`: `license: mit`.
+- `biohub/ESMC-300M`, `ESMC-600M`, `ESMC-6B` (and the `-step1500k` checkpoints): `license: [mit, other]`; the
+  `other` entry's `license_link` is https://github.com/Biohub/esm/blob/main/THIRD_PARTY_NOTICE.md, a table of
+  the code's dependencies (BSD, MIT, Apache-2.0 only). https://github.com/Biohub/esm LICENSE.md is MIT
+  (Chan Zuckerberg Biohub, 2026) and its README says "These models are available under the MIT license".
+- `Synthyra/ESMFold2-600` and `-300`: `license: mit`; the card states "Checkpoint terms: MIT".
+- Each Biohub card forbids uses prohibited by https://biohub.org/acceptable-use-policy/ ; that is a use policy,
+  not a commercial restriction.
+The earlier EvolutionaryScale release of ESM-C 600M carried a non-commercial licence; the Biohub repositories the
+port fetches from do not. Result: openbind0, the ESMFold2 family and ESM-C are "use" on every host. AlphaFold 3,
+protenix2, opendde_v2, rosettafold3, helico and mol1 stay skipped.
+
 ## Handoff 2026-12-21 (for jeff; GMNGeoffrey's weekend sessions 2026-12-18 to 12-21)
 
 **State.** Fork `moat-port` head `ca199dfc`, stage `review-passed`.
