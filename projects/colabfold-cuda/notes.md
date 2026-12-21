@@ -80,6 +80,15 @@ record, then a gfx950 validation). Native-MFMA kernels in native MFMA layouts, a
 - **The root `.gitignore`:** it carries an uncommitted line (`settings.local.json`) and needs a PR to `main`. The
   commit exists on the local branch `gitignore-settings-local`, `69966746`.
 
+**Next steps,** in suggested order:
+1. **Revalidate gfx942 (MI300X) and gfx90a (MI250X)** on hardware at the head. Only the gfx950 kernels are enabled,
+   so these exercise the generic paths. The HIP host code changed, which rules out carry-forward.
+2. **Revalidate an RDNA platform at the head** (gfx1201/gfx1100), to satisfy `wave32` with ROCm 10.1 evidence.
+3. **Optionally enable the native kernels on gfx942/gfx90a.** They compile and pass small cases in rocjitsu, and need
+   the harnesses (on the `perf-spike/*-harness` branches) run on real cards first.
+4. **Before any PR:** the squash list, a fresh upstream sync (upstream moves about 200 commits a week), the lesson
+   promotions, and the two coordinated PRs (colabfold-cpp first), per the 2026-12-17 handoff below.
+
 **Where things are:**
 - `perf-spike/*` branches on the fork hold each kernel's harness and candidate; each porter section names them.
 - Exploratory material is outside MOAT records, under `agent_space/` on GMNGeoffrey's machine.
