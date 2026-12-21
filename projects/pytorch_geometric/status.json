@@ -6,12 +6,53 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "torch",
-  "stage": "unclaimed",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T21:42:34Z",
-  "updated_at": "2026-12-21T21:42:34Z",
+  "updated_at": "2026-12-21T21:46:26Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T21:46:26Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "MIT",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "MIT",
+      "evidence": "https://github.com/pyg-team/pytorch_geometric/blob/45d0d08c62e787291af7cb2e107930795e44481f/LICENSE",
+      "at": "2026-12-21T21:43:00Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "None on this repo; community Looong01/pyg-rocm-build ships ROCm extension wheels (pyg-lib PR #507) and upstream docs link it",
+    "viable": true,
+    "summary": "PyG itself (24k stars): pure Python, no CUDA source; GPU kernels live in pyg-lib. Validate-lane: full GPU suite on ROCm with the pyg-lib port, cugraph/cudf optional paths, install docs; sequence after pyg-lib",
+    "at": "2026-12-21T21:46:26Z"
+  }
 }
