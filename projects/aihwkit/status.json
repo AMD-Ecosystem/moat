@@ -7,50 +7,18 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-12-21T22:03:34Z",
+  "updated_at": "2026-12-21T22:05:20Z",
   "head_sha": "990ed6dcebba1e6f9ac3bac00be250188af7609e",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
   "pr_number": 770,
   "pr_opened_at": "2026-06-08T22:00:49Z",
-  "porting": null,
   "waivers": {},
   "pr_state": "closed",
   "license_spdx": "MIT",
   "upstream_repo_id": 296369718,
   "stage": "review-passed",
   "platforms": {
-    "linux-gfx90a": {
-      "state": "completed",
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "f708ce6999ff53713a28821ff1750af57be84721",
-      "started_at": "2026-06-04T01:28:01Z",
-      "completed_at": "2026-11-05T00:53:58Z",
-      "updated_at": "2026-12-21T21:25:35Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "validator",
-      "carry_forward": {
-        "from": "ea1185efa2caa08024bc12c4da242e14becb9f3c",
-        "to": "f708ce6999ff53713a28821ff1750af57be84721",
-        "method": "source-class",
-        "class": "doc-only",
-        "detail": "no changes",
-        "at": "2026-11-09T16:26:54Z"
-      }
-    },
     "windows-gfx1201": {
       "state": "completed",
       "blocked": false,
@@ -78,6 +46,29 @@
         "detail": "CMake default-path change; explicit -D builds byte-identical",
         "at": "2026-06-23T22:08:02Z"
       }
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T21:46:14Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer"
     },
     "windows-gfx1101": {
       "state": "completed",
@@ -107,6 +98,32 @@
         "detail": "CMake default-path change; explicit -D builds byte-identical",
         "at": "2026-06-23T22:08:02Z"
       }
+    },
+    "linux-gfx90a": {
+      "state": "completed",
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "990ed6dcebba1e6f9ac3bac00be250188af7609e",
+      "started_at": "2026-06-04T01:28:01Z",
+      "completed_at": "2026-12-21T22:05:20Z",
+      "updated_at": "2026-12-21T22:05:20Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "validated_prior": [
+        "f708ce6999ff53713a28821ff1750af57be84721"
+      ]
     },
     "linux-gfx1100": {
       "state": "completed",
@@ -164,29 +181,6 @@
         "detail": "no changes",
         "at": "2026-11-09T16:27:03Z"
       }
-    },
-    "linux-gfx942": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": null,
-      "failed_sha": null,
-      "started_at": null,
-      "completed_at": null,
-      "updated_at": "2026-12-21T21:46:14Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "last_agent": "reviewer"
     }
   },
   "published_sha": "f708ce6999ff53713a28821ff1750af57be84721",

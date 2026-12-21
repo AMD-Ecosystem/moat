@@ -1553,3 +1553,31 @@ CUDA gate: already recorded PASS at 990ed6d (CUDA compile check 2026-12-21); not
 Jargon: `python3 utils/jargon.py --port aihwkit` -> clean (local `master`, `moat-port` and `moat-sync-f420245` branches in the clone). Fork tree: `git status --porcelain` empty (only ignored build output: _skbuild/, the .so).
 
 Verdict: PASS at 990ed6d (all HIP/GPU tests pass; the single failure is the pre-existing CPU-RNG flake above). Transitioning linux-gfx1100 to completed.
+## Revalidation 2026-12-21 (validator, linux-gfx90a, sync tip 990ed6d)
+
+State: revalidate (validated_sha f708ce6 -> head 990ed6d, sync round moat-sync-f420245, upstream master f420245e merged; reviewed_sha = head_sha = 990ed6d checked with `moatlib.py show aihwkit` before starting). GPU: AMD Instinct MI250X / MI250 (gfx90a, wave64), HIP_VISIBLE_DEVICES=0 (dispatcher pin). Fork cloned fresh into projects/aihwkit/src, branch moat-sync-f420245 at 990ed6dcebba1e6f9ac3bac00be250188af7609e, `protect-fork` installed.
+
+Environment: same recipe and pins as the porter's run in "Sync round 2026-12-21". Job-private venv `/usr/bin/python3.12 -m venv --without-pip <job>/venv312` (Python 3.12.3), packages installed with `env -u PYTHONPATH <job venv>/bin/pip --python`; TheRock ROCm 10.2 from whl-next: torch 2.16.0a0+rocm10.2.0a20261022 (HIP 7.17.26422), amd-torch-device-gfx90a and rocm[libraries,devel] at 10.2.0a20261022; scikit-build 0.19.1, pybind11 3.1.0, cmake 4.5.1, numpy 2.5.5, scipy 1.18.1; OpenBLAS 0.3.26 (apt). PYTHONPATH unset for build and tests. Tooling note: with the venv first on PATH, `utils/timeit.sh` finds no Python with jsonschema; set `MOAT_PYTHON` to a wrapper that runs the host's MOAT Python with its library path. timeit also runs from the MOAT root, so the build command is wrapped in `bash -c 'cd <src> && ...'`.
+```
+V=<job>/venv312; R=$V/lib/python3.12/site-packages/_rocm_sdk_devel
+unset PYTHONPATH; export PATH=$V/bin:$PATH ROCM_PATH=$R
+TORCH_CMAKE=$(python -c "import torch,os;print(os.path.dirname(torch.__file__))")/share/cmake
+python setup.py build_ext -j32 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ -DROCM_PATH=$R "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DRPU_USE_TORCH_BUFFERS=OFF -DCMAKE_BUILD_TYPE=Release
+ulimit -c 0; PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rf <suites>
+```
+Build (fresh clone, no prior _skbuild): rc=0, 0 errors (2410 warnings, the usual nodiscard hipError_t ones), 201 s; configure printed `Using C++20 (required by .../torch/include/ATen/ATen.h)`. rpu_base.cpython-312-x86_64-linux-gnu.so carries 29 `amdgcn-amd-amdhsa--gfx90a` code-object markers; `rpu_base.cuda.is_compiled()` -> True.
+
+GPU test set, run once, serially (no `-n 8`: one GPU process at a time on this run), no retries:
+- test_specific_tiles + test_simulator_tiles + test_bindings_tiles: **577 passed, 60 skipped, 0 failed** (17 s)
+- test_torch_tiles + test_inference_tiles: **406 passed, 55 skipped, 0 failed** (32 s)
+- test_layers_linear + test_layers_convolution: **566 passed, 216 skipped, 0 failed** (84 s)
+- test_analog_ctx: **179 passed, 29 skipped, 127 subtests passed** (9 s)
+- test_inference (includes upstream's #846 g_max reference tests): **31 passed, 0 failed** (2 s)
+
+Comparison: the first four sets match this platform's last full revalidation (2026-11-05 at ea1185e, carried doc-only to f708ce6) exactly, and all five match the porter's gfx90a run at 990ed6d; test_inference 31 matches the reviewer's gfx942 count. No new failure, no change in skips. Serial execution in place of xdist changed nothing.
+
+CUDA gate: already recorded PASS at 990ed6d ("CUDA compile check 2026-12-21"); not rerun (no toolkit on this host). Jargon: `python3 utils/jargon.py --port aihwkit` -> clean. Docs: README "Running on AMD GPUs (ROCm/HIP)" and developer_install.rst USE_HIP rows/HIP build block present. Fork tree: `git status --porcelain` empty (only ignored build output).
+
+Verdict: PASS at 990ed6d. linux-gfx90a -> completed.
