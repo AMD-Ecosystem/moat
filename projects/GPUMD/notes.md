@@ -2870,3 +2870,45 @@ Failure classes:
 - Integrity: `git status --porcelain --untracked-files=no` empty in the clone, `agent_space/dbg` and `agent_space/r101`, all at 02670c01.
 
 Result: **validation-failed** at 02670c01 on linux-gfx1100 (plain, not `--gate`: the documented build does not produce a working gpumd under ROCm 10.2). The GPU code the port and upstream own passed everything else; the only failures are the known rand() class and the ROCm 10.2 Hessian-TU defect. linux-gfx1201 will hit the same crash under 10.2 (reproduced by compiling the TU for gfx1201 here). What the porter would need (jeff's ruling first, since the maintainer takes no PRs and this is upstream code): a `makefile.hip` per-file workaround guarded to the affected targets that is neither -O2/-O3 (crash) nor -O1 (wrong numbers) under 10.2, e.g. finding the LLVM option that avoids the `copyPhysReg` crash, or a documented ROCm floor/ceiling; and a reduced reproducer for the llvm-project report once a newer nightly has been checked.
+## Validation 2026-12-21 (linux-gfx942, validator) -- sync round 4 at 02670c01, PASSED
+
+jeff's dispatch (fleet job, validator only). `moatlib.py show GPUMD`: head_sha = reviewed_sha = 02670c01eec16c88564df8f2d96a9077d1ee09f9, stage review-passed, fix block `moat-sync-ff9d191` (kind sync). `moatlib.py worktree GPUMD`, `orient.sh` on `port/GPUMD` named validator / revalidate for linux-gfx942. Host: MI300X (gfx942, CDNA3, wave64), `HIP_VISIBLE_DEVICES=0` (dispatcher pin, kept; `amd-smi process -g 0` idle before the run, before the shim pass and at the end), every GPU run under `ulimit -c 0`, one GPU process at a time. No carry-forward: the delta bd6ca061..02670c01 is an upstream merge, so a full run.
+
+Toolchain: **TheRock ROCm 10.2.0** Python packages installed into the job venv (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0` from the whl-next index; the image SDK is 10.1.0 and was not used), `rocm-sdk init`, venv `bin` first on PATH: hipcc reports **HIP 7.17.26434**, AMD clang 24.0.0git bdc35841. `ldd src/gpumd` resolves libamdhip64.so.7, hipblas, hipsolver, hipfft and hiprtc all to the 10.2 `_rocm_sdk_devel/lib`. This is the first GPUMD record on ROCm 10.2; every earlier gfx942 record was on HIP 7.16.26385. Job venv (Python 3.11.17): calorine from a source clone of gitlab materials-modeling/calorine at **1c94125** (reports 4.1), ase 3.29.0, pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4.
+
+Fresh clone of AMD-Ecosystem/GPUMD at `projects/GPUMD/src`, `moat-sync-ff9d191` checked out, `git rev-parse HEAD` = 02670c01 = head_sha, `protect-fork GPUMD` installed, upstream remote, local `master` = upstream/master = origin/master = ff9d191e; `git diff --stat ff9d191e HEAD` = `src/force/ilp/ilp_force_reduction.cuh | 1 +`. DEBUG build in a detached worktree `agent_space/dbg` at 02670c01.
+
+### Builds (from the MOAT root, `PATH=$FLEET_VENV/bin:$PATH`)
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx942 -j48
+    utils/timeit.sh GPUMD compile -- make -C agent_space/dbg/src -f makefile.hip HIP_ARCH=gfx942 -j48 gpumd nep CFLAGS="-O3 -std=c++17 --offload-arch=gfx942 -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"
+
+Both rc 0, 0 errors, fresh (no incremental step). Release: 251 hipcc compiles (= the porter's 251 objects), 132 warning lines (the porter's count). Release gpumd 19375472 B, nep 3920208 B, nesk 314360 B; DEBUG gpumd 19375304 B, nep 3920136 B. (Sizes differ from the porter's 19599752 / 3937080 / 316536 because this is ROCm 10.2's compiler, not 7.16's.)
+
+### Tests (real gfx942), each step once, no retries
+From `agent_space/run_tests.sh` (setsid, `PATH=$FLEET_VENV/bin:$PATH`), each wrapped `utils/timeit.sh GPUMD test -- bash -c "cd <clone> && ..."`; `$D` = DEBUG worktree.
+
+| command (clone root) | 02670c01, ROCm 10.2 (this run) | porter at 02670c01, HIP 7.16 | gfx942 bd6ca061 |
+|---|---|---|---|
+| `python3 -m pytest tests/pytest/test_replica.py -v` | **20/20 passed** (81 s), incl. `test_batched_matches_per_slot_prd`/`_remd` | 20/20 | 20/20 |
+| same, `-k 'batched_matches_per_slot or qnep_large_box_concurrent_resume'`, 3 runs | **3/3 each run** (22.6/23.1/22.8 s) | 3/3 x3 | 3/3 x3 |
+| spin subset (`tests/pytest/SPIN_VALIDATION.md`): `python3 -m pytest -v tests/pytest/test_potential_reference.py tests/pytest/test_nep_model_consistency.py tests/pytest/test_ensembles.py tests/pytest/test_io_dump_commands.py tests/pytest/test_io_basic_setup.py -k 'spin or tspin or sib or glsd or corrector_preserves_force_modifiers or lattice_fire'` | **28 passed, 312 deselected** (39 s) | 28/312 | 181/1 (old files) |
+| `python3 -m pytest tests/pytest -m 'not slow' --require-executables -rs -q` | **663 passed, 0 failed, 214 skipped, 53 deselected** (788 s) | 663/0/214/53 | 989/1/639/53 |
+| `python3 -m pytest tests/pytest/test_nep_seed.py::test_same_seed_gives_the_same_model -q`, 10 runs | **10/10 passed** | 10/10 | 10/10 |
+| `python3 tests/regression/nesk/run_regression.py --old src/nesk --new src/nesk` | **36/36 passed** | 36/36 | 36/36 |
+| `python3 tests/regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` (DEBUG, self-comparison, 510 s) | **157/166 passed, 9 failed** | 158/166, 8 failed | 248/258 |
+| the 9 failures, once under `LD_PRELOAD` of a `void srand(unsigned){}` shim (same command plus `--case` x9; classification, not a retry) | **9/9 passed** | 8/8 | 8/10 |
+
+Not-slow skips, identical to the porter's breakdown: 143 no `USE_NETCDF`, 54 no PLUMED executable, 5 optional `gnep` target, 4 + 4 no qnep_mode1/mode2 model for `bulk_C`, 4 "NVRTC runtime specialization unsupported in this build".
+
+### Failure classification (every failure is a known class; none reaches the port's delta)
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer; TheRock#9865): `replicate_velocity_unseeded` (final.xyz, restart.xyz, thermo.out), `graphene_hac` (hac.out), `graphene_nemd_shc` (compute.out, shc.out), `graphene_hnemd_shc` (kappa.out, shc.out), `silicon_liquid_transport` (adf.out and six more), `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper` (compute.out, state.xyz, thermo.out). The same 8 names as the porter's run and every platform at bd6ca061; all fail plain and pass under the shim on the DEBUG build. ROCm 10.2 does not change this class.
+- **float-atomic noise at an absolute bound** (intermittent on gfx942, recorded at 0bb29e76 and bd6ca061): `qnep_pppm_future_bec`, bec.xyz numeric field 13, 12.177094405749813 vs 12.177105393493548 (abs 1.099e-5, rel 9.0e-7, atol 1e-5). The same file and order of magnitude as before (bd6ca061: 1.22e-5; 0bb29e76: 1.06e-5). It passed in the shim pass and in the porter's run, so it is run-to-run spread, not the rand() class.
+- Against plain upstream: upstream ff9d191e does not build `gpumd` with HIP at all (the porter's entry: `ilp_force_reduction.cuh` missing the runtime include), so the port's binary is upstream's plus that one include. The include reaches only `ilp_nep`, `ilp_tersoff` and `ilp_tmd_sw` (per the `.d` files). None of the 9 failing cases uses ILP (manifest `covers`: qnep, eam, tersoff x3, nep, molecular x3), and the three ILP cases (`ilp_nep_compute`, `ilp_tersoff_compute`, `ilp_tmd_sw_compute`) passed in the full run. No failure is attributable to the port.
+
+### Gates
+- CUDA compile: not run here (no nvcc on this host); already recorded at 02670c01 (mi355 entry above, identical to upstream ff9d191e's build).
+- `python3 utils/jargon.py --port GPUMD` (local `master` = upstream ff9d191e): **clean**.
+- Documentation: `doc/installation.rst`'s AMD section (ROCm 7.0 or later, `makefile.hip`, `HIP_ARCH=`) matches the build used here; its only change in bd6ca061..02670c01 is upstream's GNEP text. `makefile.hip` unchanged. Nothing to add.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and in `agent_space/dbg`, both at 02670c01. Nothing pushed to the fork; no gh writes.
+
+Result: **completed** at 02670c01 on linux-gfx942 (ROCm 10.2.0).
