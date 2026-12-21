@@ -1521,3 +1521,35 @@ Noise-model change (d829ef7, #846): pure Python, device-agnostic (`randn_like`, 
 Commit 990ed6d: title "Merge upstream master f420245e into the ROCm port" (49 chars, no [ROCm] prefix; earlier sync merges used one, but the merge adds no HIP lines, so the rule does not require it), rationale, "Authored with Claude.", fenced Test Plan, no Co-Authored-By, ASCII only. `moatlib.py audit-commits aihwkit` -> OK. `python3 utils/jargon.py --port aihwkit` -> clean (needed a local `master` branch in the clone first). `classify f708ce6 990ed6d` -> mixed, not inert, so revalidation on gfx90a/gfx1100/gfx1151 at 990ed6d stays owed (the nvcc compile check at 990ed6d was recorded PASS by another host during this review).
 
 No findings. Verdict: review-passed.
+
+## Validation 2026-12-21 (validator, linux-gfx1100, sync round moat-sync-f420245 at 990ed6d)
+
+State: revalidate (validated_sha f708ce6 -> head 990ed6d = reviewed_sha). GPU: AMD Radeon Pro W7800 48GB (gfx1100, wave32 native), HIP_VISIBLE_DEVICES=0 (dispatcher pin). Fresh fork clone, branch moat-sync-f420245 at 990ed6dcebba1e6f9ac3bac00be250188af7609e. Full run, no carry-forward (the delta is mixed: Python noise models and tests).
+
+Stack: the ROCm 10.2.0 release from https://stable.repo.amd.com/rocm/whl-next/ (it has 10.2.0 final now; the porter's and reviewer's runs used the nightly 10.2.0a20261022): torch 2.15.0+rocm10.2.0 (HIP 7.17.26434), amd-torch-device-gfx1100 2.15.0+rocm10.2.0, rocm[libraries,devel]==10.2.0 (`rocm-sdk init`). Job-private venv `/usr/bin/python3.12 -m venv --without-pip <job>/venv312` (Python 3.12.3), packages installed with `env -u PYTHONPATH <job venv>/bin/pip --python <job>/venv312/bin/python` and the same PyPI set as the porter's 990ed6d entry (scikit-build 0.19.1 under the `< 1` pin). PYTHONPATH: unset inside the build and test scripts only; the job's own PYTHONPATH carries MOAT's jsonschema, so unsetting it in the shell that calls `utils/timeit.sh` makes timeit refuse to run ("no Python that can run MOAT's tools"). OpenBLAS: the host has none, so 0.3.26 was built from source into `<job>/deps/openblas` (`make NO_FORTRAN=1 USE_OPENMP=0 TARGET=ZEN`). `CMAKE_PREFIX_PATH` alone did not find it: `cmake/Modules/FindOpenBLAS.cmake` searches fixed paths plus `$ENV{OpenBLAS_HOME}`, so `export OpenBLAS_HOME=<job>/deps/openblas` (and `LD_LIBRARY_PATH=<job>/deps/openblas/lib` for import and tests).
+```
+V=<job>/venv312; R=$V/lib/python3.12/site-packages/_rocm_sdk_devel
+unset PYTHONPATH; export PATH=$V/bin:$PATH ROCM_PATH=$R OpenBLAS_HOME=<job>/deps/openblas LD_LIBRARY_PATH=<job>/deps/openblas/lib
+TORCH_CMAKE=$(python -c "import torch,os;print(os.path.dirname(torch.__file__))")/share/cmake
+python setup.py build_ext -j32 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ -DROCM_PATH=$R "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R;<job>/deps/openblas" \
+  -DRPU_BLAS=OpenBLAS -DRPU_USE_TORCH_BUFFERS=OFF -DCMAKE_BUILD_TYPE=Release
+ulimit -c 0; PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rfs <suites>   # serial, no -n
+```
+Build (clean `_skbuild`): rc=0, 79 ninja steps, 0 errors (2410 warnings, the usual nodiscard hipError_t ones), 128 s; configure printed `Using C++20 (required by .../torch/include/ATen/ATen.h)` and found the job OpenBLAS. rpu_base.cpython-312-x86_64-linux-gnu.so carries 29 `amdgcn-amd-amdhsa--gfx1100` code objects; `rpu_base.cuda.is_compiled()` -> True.
+
+GPU test set, run once at 990ed6d, serially (no pytest-xdist, so one GPU process at a time; earlier runs used `-n 8`), 59 s total:
+- test_specific_tiles + test_simulator_tiles + test_bindings_tiles: **576 passed, 60 skipped, 1 failed** (12 s)
+- test_torch_tiles + test_inference_tiles: **406 passed, 55 skipped, 0 failed** (9 s)
+- test_layers_linear + test_layers_convolution: **566 passed, 216 skipped, 0 failed** (27 s)
+- test_analog_ctx: **179 passed, 29 skipped, 127 subtests passed** (5 s)
+- test_inference (upstream's #846 tests, new to this set): **31 passed** (1 s)
+Totals match this platform's 2026-11-05 revalidation at ea1185e (577/60, 406/55, 566/216, 179/29) and the gfx90a porter's 990ed6d run, except for the one failure below. The skip reasons are the same set as before (CUDA tile needed 36, No forward 8, Not an AnalogTile 6, CUDA chopper buffers 3, not compiled with CUDA support 2, lifetime/diffusion 4, tuneUpdate 1, torch-tile modifier noise 25, ...).
+
+The failure: `tests/test_simulator_tiles.py::TileForwardBackwardTest_Inference::test_set_forward_out_noise_std` (`AssertionError not raised by assertTensorAlmostEqual` at test_simulator_tiles.py:686). This is the CPU tile class (the `...Cuda` variant passed) and runs no HIP code. Neither the test nor `src/rpucuda` / `src/aihwkit/simulator` changed in f708ce6..990ed6d. It is the same flake recorded at line ~320 (windows-gfx1201, 2026-06-07). Diagnostic runs after the counted run, not retries of it: the test alone, 1 passed; `-k test_set_forward_out_noise_std` on its file, 7 passed; test_simulator_tiles.py alone, serially, 493 passed, 54 skipped; test_specific_tiles + test_simulator_tiles serially, 538 passed, 57 skipped; the test alone 40 times, 0/40 failed. Cause: the CPU tile's output noise comes from the simulator's C++ RNG, which `torch.manual_seed(123)` does not seed, so the outputs differ from process to process. The probe printed different channel-0 values in each of three processes. The outputs are also quantized (out_res 1/510 x out_bound 12 = steps of about 0.0235), and the test asserts that two 2-element noisy outputs differ at `decimal=4`. Both elements land in the same bins on roughly 1% of runs. This is an upstream test-design flake, not a port or AMD-numerics issue.
+
+CUDA gate: already recorded PASS at 990ed6d (CUDA compile check 2026-12-21); not repeated.
+
+Jargon: `python3 utils/jargon.py --port aihwkit` -> clean (local `master`, `moat-port` and `moat-sync-f420245` branches in the clone). Fork tree: `git status --porcelain` empty (only ignored build output: _skbuild/, the .so).
+
+Verdict: PASS at 990ed6d (all HIP/GPU tests pass; the single failure is the pre-existing CPU-RNG flake above). Transitioning linux-gfx1100 to completed.
