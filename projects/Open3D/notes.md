@@ -3401,3 +3401,7 @@ Tarball from job mi300c-20261217-143103 with the three fix branches merged (5baf
 | `python -m pytest -q test_voxelize.py` (python/test/ml_ops) | 2688 passed, rc 0 |
 
 So the voxelize change does not regress upstream's CUDA build on NVIDIA. The unfixed tree was not run here because the voxelize null-pointer arithmetic fails only in the Windows clang-cl build (the optimizer drops the null guards there); on Linux the unfixed test passes, so a base run on NVIDIA would show nothing. The voxelize PR draft states this.
+
+## PR 1 draft, revised 2026-12-21 with the V100 result (nothing posted)
+
+Head AMD-Ecosystem:fix-lu-status-buffer (fec963340), base isl-org/Open3D main. Title, Type, Motivation and Context, Checklist and Description unchanged from the 2026-12-17 draft; the Test plan replaces the "no NVIDIA GPU available" line with the measured V100 result (section "NVIDIA run of the LU and svd3x3 fixes").
