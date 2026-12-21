@@ -187,3 +187,5 @@
 {"kind":"phase","ts":"2026-12-21T19:02:30Z","phase":"compile","seconds":80.872,"exit":0,"cmd":"cmake --build /d/Develop/moat/agent_space/cusz91win/b -j8"}
 {"kind":"phase","ts":"2026-12-21T19:08:36Z","phase":"test","seconds":192.732,"exit":0,"cmd":"ctest --test-dir /d/Develop/moat/agent_space/cusz91win/b -j1 --timeout 600 --output-on-failure"}
 {"kind":"phase","ts":"2026-12-21T19:17:04Z","phase":"compile","seconds":67.713,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\cusz91win-c\\build.cmd"}
+{"kind":"session","ts":"2026-12-21T19:21:10Z","epoch":1797880870.427892,"event":"start","platform":"windows-gfx1151"}
+{"kind":"session","ts":"2026-12-21T19:24:28Z","epoch":1797881068.711742,"event":"end","platform":"windows-gfx1151"}

@@ -2565,3 +2565,24 @@ utils/timeit.sh cuSZ compile -- cmd //c build.cmd   # start /belownormal /wait /
 ```
 
 No GPU tests run here (the validator owns the 68/11/0 ctest run on this head). Pushed moat-fix-91 6022782c..0bf9e89a (plain push, pre-push hook installed). `advance-head` printed a harmless UnicodeDecodeError traceback from a cp1252 subprocess reader thread before `cuSZ head_sha -> 0bf9e89a`; the record is correct.
+
+## Review 2026-12-21 (0bf9e89a)
+
+windows-gfx1151 reviewer, moat-fix-91 delta 6022782c..0bf9e89a (one commit, "[ROCm] Target the build machine's GPU on Windows by default"), compared with the release-line a322d5d2. Verdict: changes-requested (one finding).
+
+Checks run (ROCm 10.2.0 pip SDK in `agent_space/cumm_venv`, CMake 3.31.0, Ninja; configure only, no build or GPU run; scratch `agent_space/cusz91rev`, script `cfg.sh`). Every configure used the README's form: bare `amdclang`/`amdclang++` compiler names (so CMake resolves them to the SDK's `Scripts/amdclang++.exe` launcher, whose directory has no amdgpu-arch), `lib/llvm/bin` not on PATH, and `CMAKE_PREFIX_PATH` given as the backslash path `rocm-sdk path --root` prints.
+
+- b1, plain: rc 0, "GPU targets of this machine: gfx1151", cache `CMAKE_HIP_ARCHITECTURES:STRING=gfx1151` (found through the `<prefix>/lib/llvm/bin` hint, so the README's bare-name form works too).
+- b1 reconfigured: rc 0, no detection message, cache unchanged at gfx1151 (the cached value counts as DEFINED; stable on reconfigure).
+- b3, `-DCMAKE_HIP_ARCHITECTURES="gfx1100;gfx1151"`: rc 0, no detection, value kept as given.
+- b2, `HIPARCHS=gfx1100` in the environment: rc 0, no detection message, and `CMAKE_HIP_ARCHITECTURES:STRING=gfx906`. See the finding.
+
+Not findings (each checked): the WIN32 guard is evaluated before project() and works there (b1); Linux sees no change (the file is a no-op off WIN32), and CUDA sees none either (it is included only in the HIP branch of CMakeLists.txt:17). `find_program(... NO_CACHE)` needs CMake 3.21, which matches the HIP branch's `cmake_minimum_required`. When several GPUs are present, amdgpu-arch prints one line per device, and `REMOVE_DUPLICATES` leaves one entry per target (not run: this host has one GPU). With no GPU, or no tool, amdgpu-arch returns non-zero and CMake's default applies, as the commit says. The README names no installer: it says only "ROCm root" and `lib/llvm/bin`, which is the pip SDK layout. Title is 59 characters with the `[ROCm]` prefix; the message has "Authored with Claude." and a fenced Test Plan; there is no Co-Authored-By or noreply line. The commit is ASCII. `python utils/jargon.py --port cuSZ`: clean.
+
+### Finding 1: HIPARCHS is not a CMake variable, and setting it turns the Windows detection off
+
+- README.md:54 says the HIP build targets the machine's GPUs "unless `-DCMAKE_HIP_ARCHITECTURES=".."` (for CMake) or `HIPARCHS=` (in shell) is given". cmake/hip-targets.cmake:6 skips detection `if ... DEFINED ENV{HIPARCHS}`, and the comment at lines 1-2 and the commit message say the same.
+- CMake has no HIPARCHS. In CMake 3.31, `Modules/CMakeDetermineHIPCompiler.cmake` reads `CUDAARCHS` only, and only for the NVIDIA HIP compiler (line 284). For clang it goes straight to rocm_agent_enumerator and then the compiler's `-target-cpu` default (lines 296-333). No module under `share/cmake-3.31` and nothing in `cmake.exe` contains the string HIPARCHS, and no file in cuSZ reads it either.
+- Measured (b2 above): with `HIPARCHS=gfx1100`, hip-targets.cmake saw the variable and skipped detection (no message). CMake then ignored it and wrote gfx906. A user who follows the README's shell form gets the exact wrong-GPU build this commit exists to prevent, and on Linux the variable is silently ignored.
+- Fix: drop `AND NOT DEFINED ENV{HIPARCHS}` from cmake/hip-targets.cmake:6 and "(or HIPARCHS)" from its comment, and drop "or `HIPARCHS=` (in shell)" from README.md:54, so that only `-DCMAKE_HIP_ARCHITECTURES` remains. Do this as a new commit on top. The pushed commit's message also names HIPARCHS ("when neither CMAKE_HIP_ARCHITECTURES nor HIPARCHS is given"). Only the PR-preparation squash can fix that, so it goes on the squash list and does not block by itself.
+- Related, outside this round: the release line's a322d5d2 (origin/release/0.19.1.amd0, cmake/hip-targets.cmake) has the same dead `ENV{HIPARCHS}` guard, both in this block and in the PSZ_HIP_ALL_TARGETS block. Its README does not mention HIPARCHS, so nothing there documents it. Whoever next touches that line should drop the guard there too. This is not a finding against this delta.
