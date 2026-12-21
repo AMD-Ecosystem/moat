@@ -8720,3 +8720,30 @@ No GPU runs in review.
   and the reference to ef2's unrelated Hopper transpose option. The default
   traces show no bf16 TN kernel for the measured folds; this does not apply
   to `--no-mfma-trimul-in` or paths bypassing the native input stage.
+
+## Validation 2026-12-21 (linux-gfx950, MI355X, validator; 95ab5977: on gfx950 the native triangle input stage writes the outgoing direction transposed, so both contractions use one hipBLASLt layout; same toolchain as the validations above)
+
+Scope: `moat-port` @ `95ab5977764190b17008266554376a8028c75d23` (head_sha = reviewed_sha). Delta from ec20b224: `af2/src/evoformer.cuh`, `af3/src/pairtrack.cuh`, `af3/src/trimul_mfma.cuh`; all three binaries changed on gfx950. The clean checkout was exported to a MI355X host and built in a CPU-only job (`bash build.sh af2 af3 ef2 --archs=gfx950`, exit 0); GPU runs on one MI355X per job under `ulimit -c 0`, stage read-only, no baseline written. Weights: the "use" models only (boltz2, intellifold2, opendde, openbind0, the cached AF2 five, ef2-fast-600m); every `cf-af3` call with an explicit non-af3 `--model=`; no AlphaFold 3 weights, no `--accept-model-terms`.
+
+Verdict: everything run passes.
+
+- cf-af2 (`python3 af2/gate.py --tmp=<dir>`; `python3 dev/test_trunk.py af2 --model=model_1_ptm`): gate exit 0, 12 of 12 folds ok, 2 of 2 refusals ok, served and multi arms rms 0.0000 A; `test_trunk.py` PASS x3 (default, `--f32`, `--no-fp8`).
+- cf-af3 (`python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>`; `dev/test_trunk.py af3 --model=boltz2`): gate exit 0, 6 of 6 ok (incl. `boltz2-5caj-atp-affinity`, IC50 -0.1421); `test_trunk.py` PASS x3. Served (boltz2, intellifold2, opendde, openbind0 servers; 10 folds) and batch (6 folds), run directly through a filtered driver with explicit `--model=`: all rms 0.0000 A, affinity identical. Not run: the served-seeds row (it passes no `--model=`).
+- Arms (default, all nine `--no-mfma-*` switches off together, `--f32`; the gate's own `run_fold`; tolerance RMSD max(0.05 A, 1% of the `--f32` RMSD), pLDDT 0.5, pTM 0.01): 12 of 12 cf-af2 folds, 6 of 6 cf-af3 folds and 8 of 8 cf-ef2 folds are within tolerance of their `--f32` fold. Every default, all-off and `--f32` number for cf-af2 and cf-af3 equals the be9b87c6 validation's to the digit (e.g. af2 6mrr 1.884 / 85.34 / 0.6083, boltz2-6mrr 0.578 / 96.43 / 0.8085); cf-ef2's equal the ec20b224 validation's. The nine Boltz-2 stand-ins (informational) are 27 folds, no NaN, with the same numbers (kitchen sink 64.65, 6mrr-gol-sep3 88.52 pLDDT) as before.
+- cf-ef2: `python3 ef2/gate.py` exit 0, 8 of 8 ok against the MI355X baseline, served, batch and samples arms ok; oracle arm, 8 cases with and without `--f32`, 16 of 16 within the 1e-5 / 5e-3 bounds (numbers equal to the ec20b224 run).
+- Library trace (`rocprofv3 --kernel-trace --hip-runtime-trace`, one run each, ec20b224 build and this head, cf-af2 6MRR x 12 `model_1_ptm` and cf-af3 openbind0 at 1208 tokens). The kernels are the hipBLASLt bf16 TN kernels (`Cijk_Alik_Bljk_BBS_BH_Bias_HA_S_SAV`, the contraction library `BB_BB Alik_Bljk`):
+
+| run | bf16 TN (`Alik_Bljk_BBS`) dispatches | f16 TN (`Alik_Bljk_HSS`) dispatches | hipModuleLoad calls |
+|---|---|---|---|
+| cf-af2, ec20b224 | 210 | 0 | 7 |
+| cf-af2, head, default | 0 | 0 | 6 |
+| cf-af2, head, `--no-mfma-trimul-in` | 210 | 0 | 7 |
+| cf-af3, ec20b224 | 228 | 220 | 11 |
+| cf-af3, head, default | 0 | 220 | 10 |
+| cf-af3, head, `--no-mfma-trimul-in` | 228 | 220 | 11 |
+
+  The bf16 TN library is not used by default and is used again with `--no-mfma-trimul-in`, which restores ec20b224's counts. cf-af3 still runs the f16 TN kernels (`Alik_Bljk_HSS`) in both builds, another GEMM's library. The traced runs are only used for counts here.
+- Timing, interleaved ec20b224 build / head, one discarded warm-up then three rounds (two for 4967 tokens), whole-process wall seconds, all exit 0: cf-af2 6MRR x 12 (`model_1_ptm`) 5.01, 5.02, 5.01 (ec20b224) against 3.71, 3.71, 3.71 (head), head 74.1% of ec20b224's; cf-af3 openbind0 1208 tokens (3 recycles, 200 steps, 5 samples, `--stages --mem`) 9.82, 9.92, 10.13 against 8.62, 8.83, 8.72, head 87.9%; cf-af3 openbind0 4967 tokens 124.09, 124.20 against 123.40, 128.81, head 101.6% by median of two (the two head runs differ by 5.4 s, more than the 1.3 s the library load is worth at the shorter length, so this length shows no measurable change either way). The saving at the shorter lengths is the library load (cf-af2 about 1 s of start-up).
+- CUDA no-regression gate: nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="80"` on an export of this head: exit 0, 0 error lines, 36 warning lines. Compile and link only.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: no user-facing option or build step changed (the change is internal to the gfx950 path), so the README stands. Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no baseline written.
+- Not run: the kernel harnesses and `dev/spike/alik` check (the porter's), `--gpus=2`, OpenFold3 timing.
