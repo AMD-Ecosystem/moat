@@ -1,0 +1,17 @@
+{
+  "schema_version": 3,
+  "name": "jitCast",
+  "upstream_url": "https://github.com/beestream-ai/jitCast",
+  "fork_url": null,
+  "fork_default_branch": "main",
+  "priority": 0.0,
+  "ext_type": "java-tornadovm",
+  "stage": "unclaimed",
+  "adopted_at": "2026-12-21T21:42:50Z",
+  "updated_at": "2026-12-21T21:42:50Z",
+  "head_sha": null,
+  "depends_on": [],
+  "porting": null,
+  "waivers": {},
+  "platforms": {}
+}
