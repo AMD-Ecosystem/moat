@@ -175,3 +175,4 @@
 {"kind":"phase","ts":"2026-12-21T21:24:37Z","phase":"test","seconds":121.454,"exit":0,"cmd":"bash -c cd $S && unset PYTHONPATH && PYTHONPATH=src $V/bin/python -m pytest -q -p no:cacheprovider -n 8 -rf $grp"}
 {"kind":"phase","ts":"2026-12-21T21:24:54Z","phase":"test","seconds":15.984,"exit":0,"cmd":"bash -c cd $S && unset PYTHONPATH && PYTHONPATH=src $V/bin/python -m pytest -q -p no:cacheprovider -n 8 -rf $grp"}
 {"kind":"phase","ts":"2026-12-21T21:24:59Z","phase":"test","seconds":5.033,"exit":0,"cmd":"bash -c cd $S && unset PYTHONPATH && PYTHONPATH=src $V/bin/python -m pytest -q -p no:cacheprovider -n 8 -rf $grp"}
+{"kind":"session","ts":"2026-12-21T21:26:18Z","epoch":1797888378.505568,"event":"end","platform":"linux-gfx90a"}
