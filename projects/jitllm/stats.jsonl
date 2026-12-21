@@ -574,3 +574,8 @@
 {"kind":"phase","ts":"2026-12-21T20:39:11Z","phase":"test","seconds":25.158,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261221-120156-val12-jitllm-gfx1201-prompt/work/tc/cpu.sh default"}
 {"kind":"phase","ts":"2026-12-21T20:39:37Z","phase":"test","seconds":25.762,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261221-120156-val12-jitllm-gfx1201-prompt/work/tc/cpu.sh sdk"}
 {"kind":"session","ts":"2026-12-21T21:10:26Z","epoch":1797887426.263877,"event":"end","platform":"linux-gfx1201"}
+{"kind":"session","ts":"2026-12-21T20:06:59Z","epoch":1797883619.51391,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-21T20:07:56Z","phase":"compile","seconds":7.735,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi355-20261221-120148-val12-jitllm-gfx950-prompt/moat/projects/jitllm/src && ./mvnw -B -Dtornadovm.sdk clean install -DskipTests > /var/lib/jenkins/fleet/jobs/mi355-20261221-120148-val12-jitllm-gfx950-prompt/work/logs/build.log 2>&1"}
+{"kind":"phase","ts":"2026-12-21T20:28:25Z","phase":"test","seconds":1187.217,"exit":0,"cmd":"bash ../work/scripts/val/gemma-loop.sh 25"}
+{"kind":"phase","ts":"2026-12-21T21:41:34Z","phase":"test","seconds":4139.055,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261221-120148-val12-jitllm-gfx950-prompt/work/scripts/val/seq.sh"}
+{"kind":"session","ts":"2026-12-21T21:43:40Z","epoch":1797889420.496696,"event":"end","platform":"linux-gfx950"}

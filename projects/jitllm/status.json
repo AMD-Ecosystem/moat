@@ -8,22 +8,21 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-21T21:10:22Z",
+  "updated_at": "2026-12-21T21:43:40Z",
   "head_sha": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
   "depends_on": [
     "TornadoVM"
   ],
-  "porting": null,
   "waivers": {},
   "platforms": {
-    "windows-gfx1151": {
+    "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": null,
-      "failed_sha": null,
+      "failed_sha": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
       "started_at": null,
       "completed_at": null,
-      "updated_at": "2026-11-17T19:59:57Z",
+      "updated_at": "2026-12-21T21:43:40Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -37,7 +36,7 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "intake"
+      "state": "validation-failed"
     },
     "linux-gfx942": {
       "blocked": false,
@@ -105,6 +104,29 @@
         "first_session_at": null,
         "last_session_at": null
       }
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-11-17T19:59:57Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
     }
   },
   "license_spdx": "Apache-2.0",
