@@ -20,6 +20,7 @@ would hand everything back anyway -- and the round trip costs more than doing it
 ## The checkup, in order
 
     gh issue list --repo AMD-Ecosystem/moat --label opt-out --state open   # anyone who asked us to stop
+    python3 utils/port_request.py list           # ports people asked for (section 9)
     MOAT_ALLOW_TRUNK=1 bash utils/orient.sh      # approved ports, fork releases, next work
     python3 utils/upstream.py --review           # finished ports with no review PR open
     python3 utils/upstream.py --attention        # who is waiting on us
@@ -696,6 +697,28 @@ review found wrong is not promoted; note why under the heading instead.
 `ORPHANED` rows are older: skill or tooling edits made on a port branch before branches
 were limited to their own folder, on a port that is now finished. Read each diff and land
 what is still true when the branch merges to `main`.
+
+## 9. Ports people asked for
+
+    python3 utils/port_request.py list
+    python3 utils/port_request.py check <owner/repo>
+
+Anyone can ask for a port through the issue form, which files an issue here with the
+`port-request` label; a port that finds it needs an unported dependency files the same
+kind of issue (`port_request.py file`). The form can only apply a label the repository
+has, so an issue titled `[port] <owner/repo>` without it is a request that `list`
+cannot see: label it (`gh issue edit <n> --repo AMD-Ecosystem/moat --add-label
+port-request`) and it joins the list.
+
+For each open request, `check` says whether MOAT already knows the repository -- adopted,
+dispositioned, or requested in another issue -- by name, by its old names and by
+repository id. A repository MOAT does not know is screened by the intake role
+(`.claude/agents/intake.md`), whose recommendation joins the intake queue (the
+`intake-queue` skill); the fork or the decline stays a person's call there. A request for
+a repository already adopted or dispositioned needs no screen: tell the person where it
+stands, and draft any reply on the issue for their approval like every other
+GitHub-visible post. A duplicate request names the issue it duplicates. Close a request
+only once the person has decided it (adopted or declined), with a reply they approved.
 
 ## Stop and ask
 
