@@ -8,6 +8,17 @@ Older round sections (2026-12-17: porter, review and validation rounds before th
   commit ("Porter round 2026-12-20: upstream sync to a5678072"). `--fast` is retired upstream and `--exact` is an alias
   of `--f32`; the native kernels run on the default path only (kernel trace). af2 and af3 gates pass on MI355X; the ef2
   gate misses on `6mrr` by 0.019 A past its tolerance after upstream's new LM dropout, which needs a person's ruling.
+- Update 2026-12-20 18:10: head `25283b75`, stage `review-passed`, **linux-gfx950 `completed`** at the head
+  ("Validation 2026-12-20 ... 25283b75").
+  - **ef2 oracle arm:** now runnable, using LocalFold's own exporters on public MIT checkpoints. All 8 ef2 gate
+    cases pass it under `--f32` and on the fast path ("ef2 oracle arm 2026-12-20").
+  - **6mrr:** under jeff's per-card rule (missing the A100 number while `--f32` agrees with the oracle), 6mrr has
+    an MI355X ef2 baseline, `ef2/gate-baseline.mi355x.json` (`25283b75`).
+  - **ef2 kernels:** native ef2 C=256 triangle multiplication and transition (`22765574`, approved by
+    GMNGeoffrey). cf-ef2 at 1208 tokens takes 5.6 s on the default path, against 14.8 s with the switches off
+    and 9.3 s under `--f32`.
+  - **Fork mirrors:** both forks' `main` now mirror the integrated upstream: colabfold-cuda `a5678072`,
+    colabfold-cpp `8ee1833`.
 - Update 2026-12-20 13:15: head `be9b87c6`, stage `review-passed`. The second upstream sync is merged: upstream
   `a5678072`, cpp `e81cee2`, `--fast` retired, `--exact` is an alias of `--f32`. Two FMA-contraction fixes followed
   for af2's float32 paths: the template squared distance (`bd45ab8a`) and the dropout residual add (`be9b87c6`).
