@@ -8023,3 +8023,34 @@ Disposition of Neon's findings:
 - Corrected the porter notes on sharded and short-of-room dispatch and on
   served cache lifetime. In particular, the served gate exercises pack reuse,
   not repeated invalidation.
+
+## Porter round 2026-12-20: ef2 MI355X per-card gate baseline (linux-gfx950, 25283b75)
+
+Under the approved per-card rule ("AMD per-card gate baselines (jeff, 2026-12-17)"), the fork's `25283b75` (on
+`22765574`) adds `ef2/gate-baseline.mi355x.json`. It is the A100 file with only 6mrr re-recorded by
+`python3 ef2/gate.py --write --only=6mrr` on a MI355X: the file was first copied from `ef2/gate-baseline.json`,
+because `--write` on a card with no file of its own starts from an empty dict. The other seven cases pass against
+the A100 numbers and keep them.
+
+| case | default (recorded) | `--f32` (this card) | A100 |
+|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 | 1.750 / 77.74 / 0.7316 | 1.683 / 77.76 / 0.7333 |
+
+The required `--exact` evidence is the oracle arm in "ef2 oracle arm 2026-12-20" above. For 6mrr, `--f32` is within 1e-5
+of biohub's float32 forward on all three gate seams (1.2e-6, 3.7e-7, 1.6e-7), and pTM is 0.751300 on both sides. The
+same arm re-run at 22765574 inside the full gate gives the same 6mrr numbers, and all eight inputs pass both bounds.
+`--f32` is `--exact`'s alias in cf-ef2.
+
+Built for gfx950 with TheRock ROCm 10.1.0 wheels (`bash build.sh ef2 --archs=gfx950`), on one MI355X:
+- 6mrr's default fold at 22765574 writes the same PDB as be9b87c6's binary (`cmp`: identical). The fused path under
+  80 tokens never reaches the gfx950 C=256 kernels.
+- `python3 ef2/gate.py` against the new file passes everything:
+  - the 8 folds are ok;
+  - all 16 oracle arms (8 inputs x `--f32`/fast) are ok;
+  - served 9/9 and batch 8/8 are identical to their cold folds;
+  - the samples arms are ok;
+  - the exit code is 0.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+
+Not done: other cards. The A100 file stays the reference everywhere else, and an A100 still reads and writes
+`gate-baseline.json`.
