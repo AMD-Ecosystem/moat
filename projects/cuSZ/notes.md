@@ -2667,3 +2667,27 @@ Result (tree paths normalized before every diff):
 - Installed binaries: 80/90 byte-identical; the 10 that differ (bin/cusz and 9 lib*.so) have identical sizes. Their printable strings are identical after normalizing nvcc's per-build names (`_GLOBAL__N__<hex>_`, `_INTERNAL_<hex>_`, `tmpxft_*`), apart from bin/cusz's embedded source path (`.../a/` vs `.../b/`) and short noise runs inside libphf_cu.so's fatbin; compile commands are identical, so this is build nondeterminism across two trees, not the delta (as in the 0bf9e89a and 2026-12-17 checks).
 
 Verdict: e5f010df does not affect the CUDA backend; configure, compile commands, warnings, test registration and the installed CUSZConfig.cmake are identical to 6022782c. Nothing broke; nothing pushed to the fork.
+## Validation 2026-12-21 (linux-gfx90a @ e5f010df -- PASS, single run, no retries)
+
+Platform: AMD Instinct MI250 (gfx90a, wave64), ROCm 10.1.0 pip SDK (AMD clang 24.0.0git), CMake 3.31.6, Ninja, HIP_VISIBLE_DEVICES=1 (dispatcher pin, kept; `amd-smi process` showed no process on GPU 1 before the run), ulimit -c 0, one GPU process at a time. Fresh fork clone at moat-fix-91 = e5f010df, third_party/lc 1cac09c9, `git status --porcelain` empty. Previous validated_sha 6022782c; delta 0bf9e89a + e5f010df (WIN32-only cmake/hip-targets.cmake, README), classified mixed, so a full revalidation rather than a carry-forward.
+
+Datasets in <job>/cusz-test-data (copied from the 2026-12-17 gfx90a job's HF-mirror download): CESM/CLDHGH.f4 25,920,000 B, HURR/Uf48.f4 100,000,000 B, NYX/velocity_x.f32 536,870,912 B; RTM/0480 absent (not public).
+
+Plain configure (no CMAKE_HIP_ARCHITECTURES, otherwise the command below): rc 0, no "GPU targets of this machine" line (the WIN32 block is inert on Linux), cache `CMAKE_HIP_ARCHITECTURES=gfx90a;gfx90a;gfx90a;gfx90a` from CMake's rocm_agent_enumerator (one entry per card on the host), build.ninja `--offload-arch=gfx90a` only. So the plain Linux configure still targets this card.
+
+```bash
+export CUSZ_TEST_DATA=<job>/cusz-test-data      # read from the environment at configure time
+cmake -S $SRC -B <job>/build-hip -G Ninja -DCMAKE_BUILD_TYPE=Release -DPSZ_BACKEND=HIP -DCMAKE_C_COMPILER=amdclang -DCMAKE_CXX_COMPILER=amdclang++ -DCMAKE_HIP_COMPILER=amdclang++ -DCMAKE_HIP_ARCHITECTURES=gfx90a -DCMAKE_PREFIX_PATH=$(rocm-sdk path --root) -DBUILD_TESTING=ON -DPSZ_BUILD_EXAMPLES=ON
+utils/timeit.sh cuSZ compile -- cmake --build <job>/build-hip -j32      # fresh dir, 158/158, rc=0, 0 errors
+utils/timeit.sh cuSZ test -- ctest --test-dir <job>/build-hip --output-on-failure -j1 --timeout 600
+```
+
+`llvm-objdump --offloading build-hip/libpsz_cu_core.so` -> 16 code objects, gfx90a only.
+
+**68 PASS / 11 SKIP / 0 FAIL of 79** (42.6 s, "100% tests passed, 0 tests failed out of 79"), one run, no retries, no `--repeat`; all 11 skips are rtm_0480. The CESM CLDHGH matrix with the LC cases, Hurricane and NYX round trips and the non-GPU tests pass.
+
+CLI sine 1M round trip (`np.sin(0.001*np.arange(1000000)).astype(np.float32)`, `cusz -z -t f32 -m abs -e 1e-3 -l 1000000 --report cr,psnr`, then `-x --compare`): rc 0 both, `[Lorenzo, HFR-PBKC] CR=18.98 PSNR=70.8 max_error=1.000047e-03 max_error_rel=5.000234e-04`, identical to 6022782c.
+
+CUDA no-regression gate: not run here (no CUDA toolkit on this host); the 0bf9e89a nvcc 12.8 check covers the CUDA path and e5f010df touches only the WIN32 block and README.
+
+Jargon: `python3 utils/jargon.py --port cuSZ` clean (needs local `master` and `moat-fix-91` branches in the fork clone; a detached fresh clone answers "cannot resolve master..moat-fix-91"). Docs: README.md:54 documents the HIP target default and override. Integrity: `git -C projects/cuSZ/src status --porcelain` empty at e5f010df.
