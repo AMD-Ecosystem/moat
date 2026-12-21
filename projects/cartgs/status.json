@@ -6,12 +6,55 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "unclaimed",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T21:42:34Z",
-  "updated_at": "2026-12-21T21:42:34Z",
+  "updated_at": "2026-12-21T21:45:38Z",
   "head_sha": null,
-  "depends_on": [],
+  "depends_on": [
+    "opencv_contrib"
+  ],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T21:45:38Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "GPL-3.0 AND non-commercial (Inria Gaussian-Splatting License)",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "GPL-3.0 AND non-commercial (Inria Gaussian-Splatting License)",
+      "evidence": "https://github.com/DapengFeng/cartgs/blob/547c9055f52529dd920cdb3e4211d8e1c0ee68e3/LICENSE.md",
+      "at": "2026-12-21T21:44:49Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "none: no upstream PR/branch, no fork with HIP work, nothing in AMD-Ecosystem/ROCm; requester's gfx1151 HIP candidate is unpublished (related public RTG-SLAM ROCm port)",
+    "viable": true,
+    "summary": "Gaussian-splatting SLAM (ORB-SLAM3 + LibTorch mapper, ~4.1k lines CUDA, needs MOAT opencv_contrib CUDA modules); requested in moat#67; what decides it is that the whole CUDA rasterizer is Inria non-commercial (tier 4) inside a GPL-3.0 project, so it needs the per-project clearance 3DGS-LM got; upstream dormant since 2025-02, no PR ever",
+    "at": "2026-12-21T21:45:38Z"
+  }
 }
