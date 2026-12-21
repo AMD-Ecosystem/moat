@@ -2321,3 +2321,7 @@ Against the recorded gfx942 results: no gfx942 round before this one ran `test_u
 
 ### What this leaves
 The ruling's gfx942 item is done. `feature:segment-offset-validation` still owes the nvcc check of `sort.cu` and the V100 run (not changed here; surface records are the porter's). The endbit probe's odd-selector rows add wave64 gfx942 evidence for the copy kernel itself, which Warp's own calls never reach on this arch.
+
+## Ruling: BVH ray-query remainder on gfx942 (2026-12-21)
+
+jeff ruled (b): recover the remaining +6 % ray and +2 % sphere per-thread BVH query cost on gfx942 that session 5 traced to GH-1864's flattened multidimensional thread index in `bvh_query()`. A porter round adds a HIP-only cheaper spelling of that index (for example a uniform fast path when `blockDim.y == blockDim.z == 1`) behind `__HIP_DEVICE_COMPILE__`, keeping GH-1864's multidimensional-block behavior right on HIP (the `md_query` external-kernel check from session 5). CUDA's preprocessed output stays identical apart from `__LINE__`.
