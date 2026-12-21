@@ -9659,3 +9659,7 @@ Opened `af2/gate-baseline.mi250x-mi250.json` only, no notice. 12 of 12 folds ok,
 - Integrity: `git -C projects/colabfold-cuda/src status --porcelain` lists no modified tracked file; HEAD = e1ce0beb.
 - CUDA gate: not repeated; the reviewer compiled e1ce0beb with nvcc 12.8.93 for sm_70..100 ("Review 2026-12-21 (linux-gfx950 ...)").
 - Not run (outside this short run; ran at ca199dfc and the device code is identical): af3 gate, the `--f32`/`--exact`/`--no-fp8`/switches-off arms, `test_trunk.py`, timings.
+
+## Ruling 2026-12-21 (jeff): the `perf-spike/*` fork branches stay until PR preparation
+
+All 30 `perf-spike/*` branches on AMD-Ecosystem/colabfold-cuda are kept as they are. Reasons: the notes cite the harness branches by commit as each native kernel's evidence, enabling the native kernels on gfx942/gfx90a needs the harnesses run on real cards, and `perf-spike/ef2-trimul-a` and `perf-spike/ef2-transition-a` hold two finished, unintegrated cf-ef2 kernels. At PR preparation, after the squash, bring jeff a deletion list that keeps only what a Test Plan still cites. Do not delete or move any of them before that, and do not move the harnesses into `moat-port`.
