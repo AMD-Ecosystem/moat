@@ -3835,3 +3835,39 @@ Item 19 now holds. Items 14-18, 20 and 21 are untouched by this round and stand 
 ### Questions for Jeff
 
 None.
+
+## Validation 2026-12-21 (linux-gfx1201, RX 9070 XT; fork `moat-port` 0ecc2614) -- blocked: the pinned GPU has no free memory
+
+Requested by Jeff Daily: validate 0ecc2614 on gfx1201 with no property override (Porter round 12, "What each validator must run", linux-gfx1201 item, plus the 80 classes once). **Result: not validated. The GPU the dispatcher pinned (`HIP_VISIBLE_DEVICES=1`, PCI `0000:c3:00.0`) had 15.15-15.17 GB of its 16 GB in use and 910 MB free for the whole job (20:12Z to 21:10Z), with no owner this container can see, so no GPU class could run. The platform is recorded `blocked` (a host condition, not a verdict on the code). The CPU side passes at the head on both build routes.** Nothing was pushed to the fork.
+
+### Toolchain
+
+- One `cp -a` of the chk12 gfx1201 job's `work/` (JDK Temurin 21.0.13.1, private Maven repository and `MAVEN_USER_HOME`, TornadoVM v8.3.0 `8f699416` HIP+OpenCL SDK built for gfx1201, scripts, the two LFM2 fixtures). Repointed to this job: 1607 text files (scripts, `setvars.sh`, the dist's `tornado-argfile`, build-tree metadata), the `ocl/libOpenCL.so.1` and `tornadovm/bin/{bin,sdk}` symlinks, the RUNPATH of the three `libtornado-ck.so` copies (`patchelf`). The copied HIP code cache, `__pycache__` and jitllm tree were deleted. A Python byte search of every file and symlink under `work/` (outside `models` and `logs`) then finds other-job paths only in composable_kernel `__FILE__` strings inside `libtornado-ck.so` and its objects, and in CMake compiler-probe binaries, which nothing loads. `JAVA_HOME`, `which java`, `python3` and `TORNADOVM_HOME` resolve to this job; `JAVA_TOOL_OPTIONS` unset.
+- `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-gfx1201==10.2.0` into `$FLEET_VENV` (real copies; the image's 10.1.0 untouched), `rocm-sdk init`; `hipconfig --version` 7.17.26434. `tornado --devices`: HIP 1:0 `AMD Radeon RX 9070 XT`, 15.9 GB.
+- Fork cloned fresh into `projects/jitllm/src`, detached at 0ecc2614; `protect-fork` installed. `git status --porcelain` clean after every run.
+- Fixtures: 51 files fetched anonymously (no token file on this host) from the repositories the notes name, into the job's `models/` (170 GB). 36 match their `GoldenFixture` hash; the four substitutes are those round 1 recorded (Llama 1B F16 `7e2a46fe`, Llama 1B Q4_0 bartowski `fa0390e7`, Qwen3-0.6B Q8_0 `Qwen/Qwen3-0.6B-GGUF`, Qwen1.5-MoE Q8_0 RichardErkhov); 11 are unpinned (hashes in the job's `logs/fetch.log`; Llama-3.2-3B Q8_0/Q4_0 `f34112a1`/`18eafacc` and Qwen3.5-0.8B Q8_0/Q4_0 `0ad885ff`/`444406dd` as recorded before). `granite-4.0-1b-F16.gguf` and `qwen35/Qwen3.5-0.8B-F16.gguf` are not published (BF16 only), as on the gfx950 and gfx1100 hosts, where their classes skip.
+
+### What passed (CPU side, at 0ecc2614)
+
+- CPU suite, default route (Maven Central TornadoVM 8.3.0-jdk21, `TORNADOVM_HOME` unset), `./mvnw -B clean install`: **1234 / 0 / 0 / 1**, BUILD SUCCESS.
+- CPU suite, SDK route, `./mvnw -B -Dtornadovm.sdk clean install`: **1234 / 0 / 0 / 1**, BUILD SUCCESS. (Both gave 1234 / 0 / 0 / 6 in a first run made before the fixtures had arrived; the five extra skips were absent fixtures.)
+- `python3 -m unittest discover -s scripts/tests` (with `java` on PATH): 177 OK, 14 skipped.
+- `python3 utils/jargon.py --port jitllm`: clean. The ROCm build is documented in README.md beside the CUDA one.
+- CUDA no-regression: not rerun. It is recorded at 90728d53 ("CUDA no-regression check at 90728d53"), and 90728d53..0ecc2614 changes README.md, docs/architecture/kv-cache-support.md and javadoc in TornadoDevices.java only.
+
+### What did not run, and why
+
+None of the GPU list: the two LFM2 classes and each LFM2.5-24B method alone, the LFM2 bench, and the 80 classes.
+
+- `hipMemGetInfo` on the pinned device (ctypes against the job's `libamdhip64.so`): `0000:c3:00.0 free 910 MB, total 16304 MB`. sysfs `mem_info_vram_used` logged every minute (`logs/vram.log`) rose from 15154 MB at 20:12Z to 15173 MB at 21:09Z, and `gpu_busy_percent` read 0.
+- No compute process owns it: `/sys/class/kfd/kfd/proc/*/vram_37870` (KFD id 37870 is c3:00) is 0 for every one of the host's KFD processes, and `amd-smi process` lists none on that card. The memory therefore belongs to a non-KFD (graphics/DRM) client or a driver-side leak, outside this container; the slow growth suggests a live client. No debugfs in the container, so neither the DRM clients nor `amdgpu_gpu_recover` were reachable.
+- The other gfx1201 card (`0000:e3:00.0`, HIP device 0, 13 GB free) belongs to the rocm-svd job pinned with `HIP_VISIBLE_DEVICES=0`; it was not used.
+- The previous job pinned to this GPU (colabfold-val6, `HIP_VISIBLE_DEVICES=1`) ended at 19:48Z; the chk12 job on 2026-12-17 saw 15.8 GB free on this host, so the state is new since then.
+
+### For the next gfx1201 validator
+
+Check free memory on the pinned card first (`hipMemGetInfo` or `/sys/bus/pci/devices/<bdf>/mem_info_vram_used`); LFM2.5-24B needs about 15 GB. Once the card is clear, clear the block (`set-blocked jitllm linux-gfx1201 --clear`) and run the round 12 list. This job's `work/` (toolchain, all 51 fixtures, `tc/fetch_all.py`, `tc/cpu.sh`, `tc/runclass.sh`, `tc/one.sh`, `tc/bench.sh`) can be copied, with the same repointing.
+
+### Questions for Jeff
+
+1. **The pinned gfx1201 card (c3:00) holds 15.2 GB with no compute owner and is not freeing it.** Recommendation: find the graphics client on the host (or reset that card from the host once nothing uses it), then redispatch this validation. The CPU side above stands at 0ecc2614 and does not need rerunning.

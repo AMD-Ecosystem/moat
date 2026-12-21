@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-21T19:56:31Z",
+  "updated_at": "2026-12-21T21:10:22Z",
   "head_sha": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
   "depends_on": [
     "TornadoVM"
@@ -70,6 +70,28 @@
       "started_at": "2026-12-17T20:10:16Z",
       "completed_at": null,
       "updated_at": "2026-12-17T22:47:27Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
+    },
+    "linux-gfx1201": {
+      "blocked": true,
+      "blocked_reason": "pinned GPU c3:00 has 910 MB free (15.2 GB held by no KFD process) for the whole job, 2026-12-21; GPU list not run; CPU suites pass at 0ecc2614",
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T21:10:22Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
