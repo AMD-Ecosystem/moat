@@ -3731,3 +3731,48 @@ This round changes no compiled output (javadoc only), so prior evidence at 90728
 ### Questions for Jeff
 
 None.
+
+## Review 2026-12-21, round 13 (linux-gfx942, reviewer; fork `moat-port` 90728d53..71a2689b)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on a fresh clone of the fork at 71a2689b. A child agent fact-checked every figure, mode and claim in the ten HIP rows, the README, the javadocs and both messages against the gfx950 and gfx1100 measurement sections, "Two checks on MI300X at de04cd4a" section 1, round 11's MI300X `[kv-precision]` lines (rescope11 job `logs/after/`) and the chk12 job's `logs/llama3b` (read only). I re-checked its one docs finding in the class source and the CUDA rows before keeping it. No GPU run (none needed). Nothing pushed to the fork.
+
+Toolchain: one `cp -a` of the fix13 job's `tc/jdk` (Temurin 21.0.13.1+2) and `tc/m2`, fixtures hard-linked with `cp -al` from its `tc/models-all` (read only); a per-file search of `jdk` and `m2` names no job directory, no symlink under `tc/` is absolute; `which java` and `python3` resolve to this job (`$FLEET_VENV/bin` first). Default route (`TORNADOVM_HOME` unset), as porter round 13.
+
+### Summary
+
+**Verdict: changes requested, for one docs finding.** Round 12's findings 1 and 2 are fixed; every figure and pair order in the ten HIP rows matches the evidence; the diff is docs and javadoc only; the gates are clean. But the "as CUDA" mode label of the three packed-decode rows now also covers Llama-3.2-3B, and says the wrong modes for it.
+
+### Findings
+
+1. **`docs/architecture/kv-cache-support.md:55`, `:57`, `:59` (7a434cf7): the Mode column "as CUDA" misstates the Llama-3.2-3B modes.**
+   - `GpuFp16KvLlama3BAccelTest.java:30-51` compares SINGLE_TOKEN and BATCHED only (Q8_0 and Q4_0), and the rows give single-token / batched figures for both.
+   - "As CUDA" resolves to the CUDA Llama rows: Q8_0 (`:35`) is "single-token, sequential prefill/decode, batched prefill (MMA)", so the rows claim a sequential prefill/decode comparison for 3B Q8_0 that no class runs; Q4_0 (`:36`) is "single-token", so the rows' own 3B Q4_0 batched figures contradict their mode label.
+   - For the other families in these rows "as CUDA" holds (Llama 1B Q4_0 single-token, `GpuFp16KvLlamaQ4AccelTest` batched on Metal only; Gemma 4 Q8_0 single-token and batched; Qwen3.5 single-token, prefill/decode and batched).
+   - The commit message's "Each row claims only the modes those classes compare on HIP" is therefore not exact either (squash list item 19).
+   - Fix (docs-only commit, `[ROCm]`), in all three rows: Mode "as CUDA; Llama-3.2-3B: single-token, batched prefill".
+
+### What the request asked to check (no other finding)
+
+- `git diff --stat 90728d53 71a2689b`: `README.md` 4, `docs/architecture/kv-cache-support.md` 16, `TornadoDevices.java` 13 (19+ / 14-). Every changed Java line is a javadoc `*` line (`grep '^[-+] ' | grep -v '^[-+]\s*\*'` prints nothing). `spotless:check` clean, so the rewrap is spotless's.
+- Round 12 finding 1: row 52 reads "F16, Q8_0 (Mistral: Q8_0)" and "Granite 4.0 1B F16/Q8_0 (F16 rel L2 7.7e-4)" (round 11 log 7.740e-4); Llama-3.2-3B is in row 55 with 0.043 / 0.025, 0.065 / 0.028 and left out 6.2e-4 / 9.8e-4, 5.4e-4 / 0.0019 (chk12 logs 0.04345 / 0.02461, 0.06484 / 0.02841, 6.23e-4 / 9.84e-4, 5.45e-4 / 0.00193); row 50 says 3B is not covered; no em-dash and no U+2264/U+2265 in the HIP rows. Finding 2: gfx1103 named at `README.md:202`, `TornadoDevices.java:180` and `:291`, with gfx1101 and gfx1102, as reporting HIP 11.0 and untested.
+- Figures, all single-token / batched:
+  - MI300X packed row: Gemma 4 Q8_0 0.01315 / 0.01414, Qwen3.5 Q4_0 0.05069 / 0.04982, Q8_0 0.08424 / 0.06690 (round 11 logs).
+  - MI355X: Llama 1B Q4_0 0.038; 3B and Gemma 4 Q8_0 reversed correctly from the section's batched-first list; Qwen3.5 0.051 and 0.084 as worst case, since the gfx950 section gives one figure per class; 3B left-out 6.2e-4 / 9.8e-4, 5.4e-4 / 0.0019; dense cos >= 0.9999902, rel L2 <= 0.0083 (Gemma 4 Q4_0 batched; 0.0031 for the rest), Qwen1.5-MoE 0.040.
+  - W7800: 0.0383 -> 0.038; Gemma 4 Q8_0 0.0132 / 0.0133 -> 0.013 / 0.013; Qwen3.5 Q4_0 0.0507 / 0.0525 -> 0.051 / 0.0525; Q8_0 0.0842 / 0.0650; 3B 0.0434 / 0.0287 and 0.0648 / 0.0343; left-out 6.2e-4 / 0.0013 and 5.5e-4 / 0.0011; dense cos >= 0.9999956, rel L2 <= 0.0031 (Qwen2.5 0.5B F16), MoE 0.040.
+- Dense-row modes (rows 52, 56, 58) follow the `check` / `checkBatchedOnMetal` calls; Granite 4.0 F16 is claimed on the MI300X only ("not run on this GPU" on the others, where the class skipped for want of the fixture). Counts: round 11 has 28 in-bound dense comparisons on the MI300X, 26 without Gemma 4 Q4_0's two (its own row); MI355X and W7800 have 28 minus Granite 4.0 F16 = 27, Gemma 4 included. No claim is unsupported.
+- `README.md` and the javadocs say only what was measured within this delta (the class javadoc's "pass the CPU-parity gates" sentence is round 12's wording, only rewrapped).
+- ASCII: no non-ASCII character in any added line or either message.
+- CPU suite at 71a2689b, `./mvnw -B -o clean install` (default route, `JITLLM_TEST_MODELS` at `models-all`): **1234 / 0 / 0 / 1**, BUILD SUCCESS. `git -C projects/jitllm/src status --porcelain`: clean.
+- `python3 utils/jargon.py --port jitllm`: clean. `prose.py` on both messages: clean. `moatlib.py audit-commits jitllm`: OK. Titles 62 and 62, `[ROCm]`, no trailers.
+
+### Squash list
+
+Items 14-18 are untouched by this round and stand; the squashed 2186ac05 message should also name gfx1103 (round 12 finding 2).
+
+19. 7a434cf7: "Each row claims only the modes those classes compare on HIP" is wrong for the 3B entries until finding 1 is fixed; after the fix it holds.
+20. 7a434cf7: "so it moves to the packed-decode row and the Llama row now names the sizes it covers": 3B was in neither row at 90728d53, and row 50 already named Llama 1B and Qwen3 0.6B. Fix: "so it is added to the packed-decode row, and the Llama row says it does not cover it".
+21. 7a434cf7 Test Plan: the left-out figures need the capability override; add the `-Djitllm.hip.capabilities=tensor-core-mma,warp-shuffle,subgroup-shuffle-32,packed-half2-math,single-pass-rms,shuffle-reduced-fp16-gemv` run of `GpuFp16KvLlama3BAccelTest`.
+
+### Questions for Jeff
+
+None.
