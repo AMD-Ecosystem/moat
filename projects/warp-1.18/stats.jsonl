@@ -218,3 +218,7 @@
 {"kind":"phase","ts":"2026-12-21T21:22:59Z","phase":"test","seconds":1.034,"exit":0,"cmd":"agent_space/run.sh n_gaps 900 /var/lib/jenkins/fleet/jobs/mi300c-20261221-131639-warp118-segsort-gfx942-prompt/moat/agent_space/probes/segsort_gaps.py cuda:0"}
 {"kind":"phase","ts":"2026-12-21T21:23:00Z","phase":"test","seconds":1.055,"exit":0,"cmd":"agent_space/run.sh b_gaps 900 /var/lib/jenkins/fleet/jobs/mi300c-20261221-131639-warp118-segsort-gfx942-prompt/moat/agent_space/probes/segsort_gaps.py cuda:0"}
 {"kind":"phase","ts":"2026-12-21T21:21:38Z","phase":"compile","seconds":65.314,"exit":0,"cmd":"bash -c cd agent_space/warp118 && python build_lib.py --cuda-path /usr/local/cuda --no-use-libmathdx -j 32"}
+{"kind":"session","ts":"2026-12-21T21:41:27Z","epoch":1797889287.545827,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-21T21:44:30Z","phase":"compile","seconds":75.23,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T21:49:52Z","phase":"compile","seconds":101.268,"exit":0,"cmd":"agent_space/build.sh agent_space/alignwt"}
+{"kind":"session","ts":"2026-12-21T21:55:03Z","epoch":1797890103.481251,"event":"end","platform":"linux-gfx942"}

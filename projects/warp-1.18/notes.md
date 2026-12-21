@@ -2325,3 +2325,111 @@ The ruling's gfx942 item is done. `feature:segment-offset-validation` still owes
 ## Ruling: BVH ray-query remainder on gfx942 (2026-12-21)
 
 jeff ruled (b): recover the remaining +6 % ray and +2 % sphere per-thread BVH query cost on gfx942 that session 5 traced to GH-1864's flattened multidimensional thread index in `bvh_query()`. A porter round adds a HIP-only cheaper spelling of that index (for example a uniform fast path when `blockDim.y == blockDim.z == 1`) behind `__HIP_DEVICE_COMPILE__`, keeping GH-1864's multidimensional-block behavior right on HIP (the `md_query` external-kernel check from session 5). CUDA's preprocessed output stays identical apart from `__LINE__`.
+
+## Porting session 8 (2026-12-21, linux-gfx942 MI300X, porter): the BVH stack-index ruling
+
+Fleet job on the mi300 host, dispatcher pin `HIP_VISIBLE_DEVICES=2` kept (one MI300X, `gfx942:sramecc+:xnack-`; `amd-smi process` showed nothing on it at the start; other jobs held GPUs 4 and 6). Lock taken with `set-state warp-1.18 linux-gfx942 porting` (no earlier holder, no warning). Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh`, below).
+
+**Result: no commit; the ruling's premise does not hold, and this needs jeff's call (question at the end).** GH-1864's flattened index costs nothing measurable on gfx942. The +6 % ray / +2 % sphere gap is code placement: the hot traversal loop is the same instruction stream in every variant, and only the bytes in front of it differ. The unchanged 1.18 index plus 8 `s_nop` instructions in `bvh_query()` gives exactly 1.17's numbers (AABB 0.858, ray 0.950, sphere 1.315 ms). The timings repeat every 8 nops (32 bytes) and swing 5 to 8 % between offsets. With every branch-target block aligned to 64 bytes, the head, the fast-path candidate and a `threadIdx.x`-only build run at the same speed. The best fast-path spelling gets ray and AABB to 1.17's numbers, but sphere stays +0.7 % slower. That gain comes from where this one kernel's loop happens to land on this compiler, not from removing a cost. Fork `release/1.18.0.amd0` unchanged at `67342f9f`; nothing pushed to the fork; `head_sha` unchanged.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17) came with ROCm 10.1.0; `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0" clang-format==22.1.5`; `python -m rocm_sdk version` 10.2.0; numpy 1.26.4.
+- Fork: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src` (HEAD `67342f9f`), `fetch origin release-1.18:release-1.18 release/1.17.0.amd0:release/1.17.0.amd0`, `protect-fork warp-1.18`. git-lfs is not installed here; the benchmarks read no LFS asset.
+- 1.17 release wheel: `gh release download v1.17.0-amd0 --repo AMD-Ecosystem/warp --pattern '*manylinux*'`, sha256 `3f1041ff7e1218202f043744f39a94572ca7e4e6bf2f9c0fe4e6280d3eb23486` (session 5's file), unpacked to `agent_space/w117`.
+- Build (`utils/timeit.sh warp-1.18 compile -- agent_space/build.sh`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 38 --no-rocm-rpath` -> "Warp build succeeded", 44 warning lines (the known `nodiscard` set). A copy of the built package is `agent_space/head`.
+- Candidates are header-only: Warp compiles kernels at run time from the package's `warp/native`, so each candidate is a copy of `head` with only the stack-index statement of `bvh_query()` replaced (`agent_space/mkvar.py`, below). The ISA comes from each run's cached `.hsaco` (`llvm-objdump -d --symbolize-operands` from the SDK).
+
+### 1. Candidates (upstream's `benchmark_bvh.py`, per-thread rows, ms, `HIP_VISIBLE_DEVICES=2`)
+Spellings in the HIP device compile (the non-HIP branch was GH-1864's text unchanged in each):
+- `tid`: `&stack[threadIdx.x]` (1.17's index; wrong for multidimensional blocks; reference only)
+- `sel`: GH-1864's `linear_thread_idx` computed as before, then `&stack[blockDim.y == 1 && blockDim.z == 1 ? static_cast<int>(threadIdx.x) : linear_thread_idx]`
+- `br`: `if (blockDim.y == 1 && blockDim.z == 1) ptr = &stack[threadIdx.x]; else ptr = &stack[<full index, unsigned>];`
+- `exp`: `br` with `__builtin_expect(..., 1)`
+- `yz0`: `(threadIdx.y | threadIdx.z) == 0 ? threadIdx.x : <full index>` (per thread, also correct)
+- `prod`: `blockDim.y * blockDim.z == 1 ? threadIdx.x : <full index>`
+- `uns`: the full index in unsigned arithmetic, no fast path
+
+| tree | AABB | ray | sphere | rounds |
+|---|---|---|---|---|
+| 1.17 wheel | 0.853-0.855 | 0.949-0.951 | 1.314-1.316 | 0-4, 8 |
+| head `67342f9f` | 0.847-0.848 | 1.007-1.008 | 1.338-1.340 | 0-2, 8 |
+| `tid` | 0.857-0.859 | 0.950-0.951 | 1.314-1.316 | 0-2, 8 |
+| `sel` | 0.845-0.847 | 0.947-0.948 | 1.323-1.324 | 0-4, 8 |
+| `br` | 0.845-0.846 | 0.947-0.948 | 1.323-1.325 | 0-2 |
+| `yz0` | 0.845 | 0.947-0.948 | 1.323-1.324 | 3, 4 |
+| `exp` | 0.846 | 0.948 | 1.334-1.335 | 3, 4 |
+| `prod` | 0.847-0.848 | 1.008 | 1.338-1.340 | 3, 4 |
+| `uns` | 0.848 | 1.008 | 1.339 | 0 |
+
+`sel`, `br` and `yz0` against 1.17: AABB -1.0 %, ray -0.3 %, sphere +0.7 %. `prod` and `uns` gain nothing, and `exp` loses half of `sel`'s sphere gain. The spellings all do the same work, so these differences are not arithmetic. Every run's tiled-vs-per-thread check passed with the same averages (AABB 34.9, ray 16.9 hits), 1.17 and every 1.18 variant alike.
+
+### 2. Why: code placement, not the index
+- **ISA.** In the sphere kernel, `tid` has exactly 1.17's code addresses (loop label `L1` at `0x3510`). The head puts it at `0x3548` and `sel` at `0x3574`. With registers normalized, the loop bodies of `tid` and `sel` are the same instructions. The only difference is the prologue (`sel`: about 14 more instructions, a `global_load_dword` of the packed block sizes, `v_bfe_u32` of `threadIdx.y/z`, and a `v_cndmask`), which runs once per query. The traversal loop runs hundreds of times per query.
+- **Alignment.** A scratch build (measurement only, never committed) passed an extra `-mllvm` option to hipRTC from an environment variable. With `-align-all-nofallthru-blocks=6` (every branch-target block on 64 bytes), two rounds: head 0.838 / 0.949-0.950 / 1.361, `sel` 0.838-0.839 / 0.949-0.950 / 1.362, `tid` 0.838 / 0.949-0.950 / 1.361-1.362. With the placement fixed, all three are the same. (`-align-loops=64` is not an option this hipRTC accepts.)
+- **Nop sweep.** Head (GH-1864's index, unchanged) plus `k` `asm volatile("s_nop 0")` at the top of `bvh_query()`, HIP device compile only, `k` = 0..15, two rounds (7, 8), all within 0.003 ms between rounds:
+
+| k (mod 8) | AABB | ray | sphere |
+|---|---|---|---|
+| 0 | 0.848 | 1.008 | 1.338-1.340 |
+| 1 | 0.846 | 0.951-0.952 | 1.322-1.324 |
+| 2 | 0.864-0.865 | 0.948 | 1.343-1.344 |
+| 3 | 0.872 | 0.941 | 1.373-1.374 |
+| 4 | 0.886-0.889 | 0.944-0.945 | 1.425-1.426 |
+| 5 | 0.839-0.840 | 0.944 | 1.362-1.363 |
+| 6 | 0.847-0.848 | 0.980-0.981 | 1.339-1.340 |
+| 7 | 0.851 | 1.007 | 1.321-1.323 |
+
+  `k` and `k + 8` agree to 0.003 ms in every row (32-byte period). **`k = 8` (and 0 + 8 of the same row) gives AABB 0.857-0.858, ray 0.950, sphere 1.315: 1.17's numbers, with GH-1864's index untouched.** No single offset is best for all three kinds (k = 5: best AABB, sphere +3.6 %; k = 3: best ray, sphere +4.5 %). Across offsets the same code spans AABB 0.839-0.889 (5.9 %), ray 0.941-1.008 (7.1 %), sphere 1.314-1.426 (8.5 %).
+- So session 5's `exp_tid` result (index reverted, 1.17's numbers) happened because reverting the index restores 1.17's prologue length. It does not show that the index costs anything. Each Warp kernel has its own prologue (user code before the query, launch bounds, other inlined builtins), so where a given user kernel's loop lands is arbitrary. A spelling tuned on this benchmark buys nothing in general, and the next compiler or codegen change can reverse it.
+
+### 3. GH-1864's behavior with `sel` (`agent_space/md`, session 5's `md_query.hip` / `md_query.py` unchanged)
+Built with the SDK's `clang++ -x hip --offload-arch=gfx942 -O3 -std=c++17 -shared -fPIC -I<tree>/warp/native`:
+
+| headers / Warp | result |
+|---|---|
+| `sel` | **8 of 8 identical to Warp's kernel** (8x4x2 and 64x1x1 blocks, leaf size 1 and 4; AABB 124890 hits, sphere 119644), `RESULT ok` |
+| head `67342f9f` | the same, `RESULT ok` |
+| 1.17 wheel's headers (control) | 64x1x1 right; 8x4x2 3772 of 4096 AABB and 3669 of 4096 sphere queries wrong (11468 / 10606 hits), then the run fails (rc 1), as in session 5 |
+
+### 4. Not run, because nothing was committed
+The ruling's test proof (`geometry/test_bvh.py`, `test_mesh*.py`, the tile BVH and mesh tests in release and debug mode) and the commit itself. If jeff picks option (a) below, the commit is the `sel` text above in place of the last statement of the `#if BVH_SHARED_STACK` block in `bvh_query()`. The non-HIP text is unchanged, so CUDA's preprocessed output stays the same apart from `__LINE__` after `bvh.h:530`. Then run those tests, a fresh benchmark round against the 1.17 wheel and `67342f9f`, and the nvcc check of `warp/native/bvh.h`.
+
+### Native and build files touched in this round (for the nvcc check)
+None. The fork is unchanged at `67342f9f`. The nvcc check owed for `sort.cu` at `67342f9f` (session 7) is unaffected.
+
+### Surface accounting
+Unchanged. `feature:bvh-mesh-hashgrid` stays as session 6 left it.
+
+### Question for jeff (the ruling's "keep the simplest one that reaches 1.17's numbers" is not met by any spelling with a multidimensional fallback)
+Which one?
+- **(a)** Commit `sel` anyway as the one `[ROCm]` commit: on this benchmark with ROCm 10.2, ray -0.3 % and AABB -1.0 % against 1.17, but sphere +0.7 %. The commit message would have to say the gain is placement for these kernels. md_query passes.
+- **(b)** (recommended) Close the item with no code change. Record that 1.18's per-thread ray and sphere remainder on gfx942 is code placement within a 5 to 8 % band that the same code spans at different offsets, not GH-1864's index, and that 1.17's numbers sit at one point of that band.
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). `head_sha` `67342f9f`. Next: jeff's answer above; the nvcc check of `sort.cu` and the V100 run (session 7); the rest of Phase 3.
+
+### Scripts
+`agent_space/run.sh` is session 7's with a `TREE` override (`T=${TREE:-<fork clone>}` on `PYTHONPATH`, no `cd`). `agent_space/build.sh [tree]` is session 7's with `--hip-arch gfx942 -j ${MAX_JOBS:-38}` and an optional tree argument. `agent_space/bench.sh <round>` is session 5's, with `TREES` selecting directories under `agent_space` (default `w117 head`) and `MESH=1` adding `benchmark_mesh.py`.
+
+`agent_space/mkvar.py` (`[SRC=<tree>] python mkvar.py <dst> <replacement file>`):
+```python
+# Copy the head tree to <dst> and replace GH-1864's stack index statement in bvh_query() with <new>.
+# Usage: python mkvar.py <dst> <file with replacement text>
+import shutil, sys
+import os
+src, dst, new = os.environ.get("SRC", "head"), sys.argv[1], open(sys.argv[2]).read()
+shutil.copytree(src, dst, symlinks=True)
+p = f"{dst}/warp/native/bvh.h"
+t = open(p).read()
+old = """    // threadIdx.x is only unique within a 1D block. Flatten the block coordinates
+    // so external multidimensional launches still select one stack per thread.
+    const int linear_thread_idx = static_cast<int>(threadIdx.x)
+        + static_cast<int>(blockDim.x)
+            * (static_cast<int>(threadIdx.y) + static_cast<int>(blockDim.y) * static_cast<int>(threadIdx.z));
+    query.stack.ptr = &stack[linear_thread_idx];
+"""
+assert t.count(old) == 1
+open(p, "w").write(t.replace(old, new))
+```
+
+Nop variant `k` (replacement text): `#if defined(__HIP_DEVICE_COMPILE__)`, `k` lines of `    asm volatile("s_nop 0");`, `#endif`, then the original five lines unchanged. The alignment build added, after `-enable-dfa-jump-thread=false` in `warp.cu`'s hipRTC options: `if (const char* extra = std::getenv("WARP_EXTRA_MLLVM")) { stored_options.push_back("-mllvm"); stored_options.push_back(extra); }`, in a throwaway worktree.
