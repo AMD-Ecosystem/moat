@@ -8825,3 +8825,94 @@ Verdict: everything run passes.
 - CUDA no-regression gate: nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="80"` on an export of this head: exit 0, 0 error lines, 36 warning lines. Compile and link only.
 - `python3 utils/jargon.py --port colabfold-cuda`: clean. Documentation: no user-facing option or build step changed (the change is internal to the gfx950 path), so the README stands. Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no baseline written.
 - Not run: the kernel harnesses and `dev/spike/alik` check (the porter's), `--gpus=2`, OpenFold3 timing.
+
+## Porter round 2026-12-21: one hipBLASLt layout for cf-ef2's triangle contractions on gfx950
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `review-passed` (`95ab5977`);
+GPU work on a MI355X host through Spur (one job at a time), compile-only work on the linux-gfx1151 host. TheRock ROCm
+10.1.0 wheels (hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`). Asked for by the orchestrator: the previous round's
+change applied to cf-ef2's f16 contraction (estimated about 0.35 s a fold).
+
+Fork commit `ca199dfc72cb5807cedb627969b1efa26e9b8c21` on `moat-port` (parent `95ab5977`, not amended): `[ROCm] ef2: one GEMM layout for both triangle
+contractions`. Files: `ef2/src/trimul256_mfma.cuh`, `ef2/src/trunk.cuh`. No README change.
+
+### What changed
+
+- cf-ef2's gfx950 triangle multiplication (`triangle256As`, the f32-pair f16 form, C = 256): `mfma256::triInRun` (lnK
+  then projK) writes a and b; the contraction is `cublasGemmStridedBatchedEx` f16 in, f32 out: outgoing TN
+  (`Alik_Bljk_HSS`), incoming NT (`Ailk_Bjlk_HSS`); hipBLASLt loads one library per problem type on first use.
+- `lnK` and `projK` take the row map as a template parameter; `PlaneT` (row q = j * np + i is pair (i, j); `t2Row` keeps
+  Plane's t2 rows), the same scheme as `mfmatri`'s in the previous round. `triInRun(..., bool tr = false)`.
+- `triangle256As` passes `tr = outgoing`; `trOut = mfmaIn && outgoing` sends the outgoing contraction through the NT
+  call with a and b swapped. `--no-mfma-trimul-in` (`mfmaTri256In()` false), other GPUs and CUDA (the stub returns false)
+  leave `trOut` false: the old calls.
+- Kernel names change: `mfma256::lnK` -> `lnK<Plane>` / `lnK<PlaneT>`, `projK<false, 2, 4>` -> `projK<false, 2, 4,
+  Plane>` / `<..., PlaneT>`.
+- `bioemu2/src/fasttrunk.cuh` includes `ef2/src/trunk.cuh`, so cf-bioemu2's gfx950 code object changes the same way (not
+  built or run here). cf-af2 and cf-af3 do not include it (code objects below).
+
+### Evidence (MI355X, gfx950; one GPU per job)
+
+Build: `bash build.sh ef2 --archs=gfx950` in a CPU-only job from the committed tree (`fb11f1a7`, the same tree as
+`ca199dfc`, whose message only differs). Baseline: the previous round's `95ab5977` build.
+
+- Gate: `python3 ef2/gate.py` in full against the MI355X baseline: all 8 fold cases ok (no MOVED; the same RMSD / pLDDT /
+  pTM as the `ec20b224` porter round's table), served, batch, samples ok. No baseline rewritten.
+- Arms (each fold case through the gate's own run function; switches off = `--no-mfma-trimul-in --no-mfma-trimul-out
+  --no-mfma-transition --no-mfma-token-attn`); every default fold within the gate tolerances of its `--f32` fold:
+
+| case | default | switches off | --f32 | default - f32 |
+|---|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.750 / 77.74 / 0.7316 | +0.002 / +0.02 / +0.0004 ok |
+| 1qys | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9009 | +0.000 / +0.00 / +0.0001 ok |
+| 5caj | 1.771 / 91.68 / 0.9457 | 1.772 / 91.67 / 0.9457 | 1.773 / 91.67 / 0.9456 | -0.002 / +0.01 / +0.0001 ok |
+| 1brs-complex | 0.538 / 94.46 / 0.9661 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | +0.000 / +0.00 / +0.0001 ok |
+| 6mrr-gol-sep3 | 1.570 / 77.69 / 0.7417 | 1.569 / 77.70 / 0.7419 | 1.568 / 77.73 / 0.7423 | +0.002 / -0.04 / -0.0006 ok |
+| dna-duplex | - / 57.31 / 0.1602 | - / 57.31 / 0.1601 | - / 57.29 / 0.1598 | +0.000 / +0.02 / +0.0004 ok |
+| rna-hairpin | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.30 / 0.0625 | +0.000 / +0.01 / +0.0001 ok |
+| kras-sotorasib | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.97 / 0.9350 | +0.000 / -0.01 / +0.0000 ok |
+
+Outside tolerance: 0.
+
+- Structures: the 8 default-arm structures byte-identical (md5) to the `95ab5977` build's (same arm run with that
+  build); s1208 and s2278 identical in all 16 timing runs of both builds; `--no-mfma-trimul-in` at s1208 identical
+  between the builds (md5 `a9597f27`).
+- Oracle (fast arm, cf-ef2 on the exported inputs against the float32-attention oracle; trunk pass 3 out / denoiser step
+  0 / pLDDT per atom relative RMS, bound 5e-3): identical for both builds, and the structures identical:
+  6mrr 1.14e-3 / 2.68e-4 / 1.60e-4, 1qys 1.01e-3 / 5.07e-4 / 5.08e-5, 5caj 1.30e-3 / 6.32e-4 / 6.33e-5, rna-hairpin
+  8.32e-4 / 7.67e-4 / 2.06e-4.
+- hipModuleLoad (rocprofv3 `--kernel-trace --hip-runtime-trace` at s1208, one run each): the head loads 5 libraries over
+  10 ms, not `Alik_Bljk_HSS`; with `--no-mfma-trimul-in` the head loads 6, `Alik_Bljk_HSS` among them (432.1 ms) and
+  runs the TN kernel (`MT256x256x64`, 100 calls). (The `95ab5977` traced run was the job's first, on a cold page cache:
+  its loads took 12.6 s in all, `Alik_Bljk_HSS` 2558 ms; not a usable time.)
+- Kernel time (traced, s1208): contraction 263.9 ms (TN `MT256x256x64` 137.0 + NT `MT256x256x32` 126.9) -> 257.0 ms (NT
+  200 calls); input stage 525.8 -> 536.4 ms (lnK 80.4 -> 39.3 + 44.3, projK 445.4 -> 225.4 + 227.4); all kernels 1918.0
+  -> 1921.2 ms.
+- Timing (interleaved `95ab5977` / head, `--model=ef2-fast-600m --seed=1`, a discarded warm-up then three rounds):
+
+| tokens | `95ab5977` wall s (runs) | head wall s (runs) | head % of baseline time | trunk ms, median (`95ab5977` -> head) |
+|---|---|---|---:|---|
+| 1208 | 5.01 (5.71, 5.01, 5.01) | 4.61 (4.61, 4.61, 5.01) | 92.0% | 2017.0 -> 1667.8 |
+| 2278 | 10.22 (10.12, 10.22, 10.42) | 9.92 (9.92, 9.71, 10.12) | 97.1% | 5907.5 -> 5615.0 |
+
+The language model and sampler stages are unchanged (1208: 1379 / 588 ms in both; 2278: 1392-1404 / 901-904 ms); the
+trunk saves 349 ms at 1208 tokens and 292 ms at 2278, the library load less the transposed input stage's extra time.
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects: `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1151 gfx1100 gfx1201"` at `fb11f1a7` (the
+  tree of `ca199dfc`) in the previous round's clone at the same path, against its `95ab5977` build; `utils/codeobj_diff.py`:
+  cf-af2 and cf-af3 verdict=identical (72 and 76 exports, every target, gfx950 included); cf-ef2 differs on gfx950 only
+  (the other five targets identical). On gfx950, with the `s_add_u32` / `s_addc_u32` literals masked (PC-relative
+  offsets), all 528 common functions identical; the old `lnK` and `projK<false, 2, 4>` have the same bodies as the new
+  `<Plane>` instantiations; the only new functions are those and the `PlaneT` ones.
+- CUDA: `nvcc -ptx` of every af2, af3 and ef2 unit at sm_80, sm_89, sm_90a and sm_100a identical to `95ab5977`'s (24 of
+  24). CUDA 12.8 build at `fb11f1a7`, `bash build.sh af2 af3 ef2 --archs=80`: exit 0, 0 error lines, 32 warning lines
+  (the existing unused-variable warnings, as at `95ab5977`).
+
+- `jargon.py --port colabfold-cuda`: clean.
+
+### Not done / for the next roles
+
+- cf-bioemu2 not built or gated here (its gfx950 code object holds the same kernels).
+- cf-ef2 multi-GPU (`--gpus=N`, `mgtrunk.cuh`) not run.
