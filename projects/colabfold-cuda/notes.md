@@ -8428,3 +8428,29 @@ were checked by inspection: both set `EF2_QROWS` and retain `flashGrid`.
 The two call sites in `ef2/src/diffusion.cuh:973,1009` are not two tested
 modes: `denoiseAtLevel` sets `GEMM16 = FAST` at line 1048, so the shipped
 fast denoiser reaches the first site, and `--f32` reaches neither.
+
+## Validation 2026-12-20 (linux-gfx950, MI355X, validator; ec20b224: cf-ef2's sampler dispatches the native token attention, behind `--no-mfma-token-attn`; same toolchain as the 25283b75 validation above)
+
+Scope: `moat-port` @ `ec20b224f76d03c7a319d8a96f5289c975c18d49` (head_sha = reviewed_sha). Delta from 25283b75: `ef2/src/diffusion.cuh` (host code) and README.md. Built from the clean checkout export in a CPU-only job, run on one MI355X per job under `ulimit -c 0`, stage read-only, no baseline written, no AlphaFold 3 weights.
+
+Verdict: everything run passes.
+
+- Binary identity: `bash build.sh af2 af3 ef2 --archs=gfx950` at ec20b224 in the same directory the 25283b75 tree was built in; `cmp` of `cf-af2` and `cf-af3` against the 25283b75 build is silent, so their validation (and, through it, be9b87c6's) carries. `cf-ef2` differs.
+- Gate: `python3 ef2/gate.py --tmp=<dir>` exit 0, 8 of 8 folds ok against `ef2/gate-baseline.mi355x.json`; served, batch and samples arms ok.
+- Arms (gate's `run_fold`; "off" is `--no-mfma-trimul-in --no-mfma-trimul-out --no-mfma-transition --no-mfma-token-attn` together): 8 of 8 default folds within tolerance of their `--f32` fold (RMSD max(0.05 A, 1%), pLDDT 0.5, pTM 0.01).
+
+| case | default (gate) | four switches off | `--f32` | default - f32 |
+|---|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.750 / 77.74 / 0.7316 | +0.002 / +0.02 / +0.0004 |
+| 1qys | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9009 | +0.000 / +0.00 / +0.0001 |
+| 5caj | 1.771 / 91.68 / 0.9457 | 1.772 / 91.67 / 0.9457 | 1.773 / 91.67 / 0.9456 | -0.002 / +0.01 / +0.0001 |
+| 1brs-complex | 0.538 / 94.46 / 0.9661 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | +0.000 / +0.00 / +0.0001 |
+| 6mrr-gol-sep3 | 1.570 / 77.69 / 0.7417 | 1.569 / 77.70 / 0.7419 | 1.568 / 77.73 / 0.7423 | +0.002 / -0.04 / -0.0006 |
+| dna-duplex | - / 57.31 / 0.1602 | - / 57.31 / 0.1601 | - / 57.29 / 0.1598 | +0.02 / +0.0004 |
+| rna-hairpin | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.30 / 0.0625 | +0.01 / +0.0001 |
+| kras-sotorasib | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.97 / 0.9350 | -0.01 / +0.0000 |
+
+- Oracle arm (same inputs and float32 oracles as "ef2 oracle arm 2026-12-20"; data outside git), 8 cases with and without `--f32`: 16 of 16 within the 1e-5 / 5e-3 bounds. `--f32` seams are identical to the 25283b75 run; fast path trunk pass 3 out largest 1.65e-03 (6mrr-gol-sep3), denoiser step 0 largest 7.67e-04 (rna-hairpin), pLDDT per atom largest 2.06e-04 (rna-hairpin).
+- Timing, cf-ef2 at 1208 tokens (`ef2-fast-600m`, one discarded warm-up, three interleaved triples, wall seconds): default 4.97, 5.05, 5.01 (median 5.01 s); four switches off 14.73, 14.60, 14.57 (14.60 s); `--f32` 9.04, 9.03, 9.18 (9.04 s). Default is 34.3% of the switches-off time (38.0% at 25283b75, 5.63 s default) and 55.4% of `--f32`'s.
+- CUDA no-regression gate: nvcc 12.8.93, `bash build.sh af2 af3 ef2 --archs="80"` on an export of this head: exit 0, 0 error lines, 36 warning lines. Compile and link only.
+- jargon clean; the README documents `--no-mfma-token-attn` for cf-ef2; no tracked file modified in the fork checkout (only the untracked `.build-sync.log`); no baseline written.
