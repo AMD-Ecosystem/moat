@@ -8599,3 +8599,97 @@ layouts pays one extra library load on ROCm per layout. Where start-up matters, 
 both calls share one transpose pair (here: writing one direction's operands transposed in the kernel that produces
 them, at no extra pass), and check with a HIP runtime trace which `hipModuleLoad` calls the first GEMM of each type
 makes.
+
+## Review 2026-12-20 (Neon, first reviewer, one hipBLASLt layout, delta ec20b224..95ab5977; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `ec20b224..95ab5977` (commit `95ab5977`, 3 files changed:
+`af2/src/evoformer.cuh` +6/-3, `af3/src/pairtrack.cuh` +6/-3, `af3/src/trimul_mfma.cuh` +51/-26) plus the porter notes
+(`notes.md:8467-8590`) and the proposed `## Lesson for cuda-to-rocm` (`notes.md:8592-8601`). 0 commits behind
+`origin/main`, `cpp` submodule clean at `e81cee2db96884b18ab235133b5ea0d33243033b`, `jargon.py --port colabfold-cuda`
+clean, no modified tracked files in the fork clone, no work lock taken, no verdict recorded, no state changed, no GPU
+runs.
+
+### Findings
+
+Count by severity: 0 High, 1 Medium, 1 Low. No code defects found in `af3/src/trimul_mfma.cuh`, `af2/src/evoformer.cuh`,
+or `af3/src/pairtrack.cuh`.
+
+1. **[Medium, confirmed, lesson and notes] `## Lesson for cuda-to-rocm` (`notes.md:8592-8601`) and porter notes
+   (`notes.md:8485`) pair the unbundled size of one gfx950 Tensile SKU bundle with the load time of a different bundle,
+   and the lesson omits project attribution and ROCm version.**
+   - `notes.md:8596` (and `notes.md:8485`) states: `"on gfx950 the bf16 TN one unbundles to about 1.1 GiB and loads in
+     about 1 s"`.
+   - From the MI355X page-cache (`mincore`) and bundle-size measurements on TheRock ROCm 10.1.0, the file actually
+     loaded on MI355X (`ID75a0`) is
+     `TensileLibrary_BB_BB_HA_Bias_SAV_UA_Type_BB_HPA_Contraction_l_Alik_Bljk_Cijk_Dijk_ID75a0_gfx950.co`, which is
+     7.6 MiB compressed, unbundles to 480.7 MiB (~0.47 GiB), and loads standalone in 0.96-1.01 s (warm).
+   - The ~1.1 GiB figure (1099.8 MiB / 1.07 GiB unbundled, 21.4 MiB compressed) belongs to a different gfx950 SKU
+     variant (`..._ID75a3-75a2_gfx950.co`), which MI355X did not load and which takes ~2.28 s warm standalone. Pairing
+     `ID75a3-75a2`'s unbundled size with `ID75a0`'s load time is factually inconsistent and understates the ~2.1 ms/MiB
+     unbundled load cost by more than 2x.
+   - The lesson also omits the source project in parentheses (`(colabfold-cuda)`) and the ROCm version (`ROCm 10.1.0`)
+     so a future reader knows when to re-check whether hipBLASLt packaging or per-kernel lazy loading has changed, and
+     should clarify that `hipblasGemm*Ex` (rocBLAS dispatching to hipBLASLt, which `triContractBf16` takes outside the
+     `[200, 352]` window) triggers the same per-layout library load as direct `hipblasLtMatmul`.
+   - Fix: correct `notes.md:8485` and `notes.md:8592-8601` to 480.7 MiB (~0.47 GiB) unbundled / ~1 s for the loaded
+     MI355X `ID75a0` bundle (or ~0.47-1.07 GiB and ~1.0-2.3 s across gfx950 SKU variants), add `(colabfold-cuda, ROCm
+     10.1.0)`, and mention hipBLAS/rocBLAS dispatch to hipBLASLt. Notes-only edit; does not move `head_sha`.
+
+2. **[Low, confirmed, commit message only] Commit `95ab5977`'s fenced Test Plan lists three commands for a spike harness
+   that does not exist on `moat-port`.**
+   - `95ab5977` Test Plan includes:
+     `bash dev/spike/alik/build.sh`, `dev/spike/alik/check --n=1,7,9,33,100,195,257,816`, and
+     `dev/spike/alik/check --n=816,1208 --time`.
+   - `dev/spike/alik/` does not exist in `95ab5977` (`git ls-tree -r 95ab5977 dev/` has no `dev/spike/`); the harness
+     was intentionally kept on the side branch `perf-spike/alik-a` (`b8781b6`). A maintainer running the literal Test
+     Plan commands in their own checkout hits `No such file or directory`.
+   - Fix: remove the non-existent `dev/spike/alik/*` commands from the fenced Test Plan (describing the standalone
+     bit-identity check in prose, as `22765574` does) before PR prep or during the pre-PR squash (do not amend once any
+     platform validates `95ab5977`).
+
+### Verification
+
+- **Contraction equivalence (`af3/src/trimul_mfma.cuh:185-205, 318-350`, `af3/src/tricontract.cuh:123-169`,
+  `af2/src/evoformer.cuh:1730-1748`, `af3/src/pairtrack.cuh:1282-1305`):**
+  - Under `Plane`, row `q = i * np + j` writes `a[c * cs + i * np + j] = A_c(i, j)` and `b[c * cs + i * np + j] = B_c(i, j)`
+    (0 for `i >= n || j >= n` or masked pairs), which as column-major `np x np` matrices with `ld = np` and batch stride
+    `cs = np^2` are `A_cm = A_c^T` and `B_cm = B_c^T`. The old outgoing TN call computes `P_cm = alpha * B_cm^T * A_cm`,
+    so `p[c * cs + i * np + j] = P_cm(j, i) = alpha * sum_k A_c(i, k) * B_c(j, k)`.
+  - Under `PlaneT`, row `q = j * np + i` maps via `pairOf(q)` to `i * n + j` (for `i < n && j < n`, else `-1`), so both
+    `pair` and `mask` (including asymmetric masks) are read at `(i, j)`, writing `a_T[c * cs + j * np + i] = A_c(i, j)`
+    and `b_T[c * cs + j * np + i] = B_c(i, j)` (padding and masked entries exactly 0). As column-major matrices,
+    `AT_cm = A_c` and `BT_cm = B_c`.
+  - Calling `triContractBf16(false, np, cs, C, alpha, b_T, a_T, prod)` passes `ta = CUBLAS_OP_N`, `tb = CUBLAS_OP_T`,
+    first operand `b_T`, second operand `a_T`, `m = nn = k = np`, `lda = ldb = ldc = np`, `sA = sB = sC = cs`,
+    `batch = C` in both the `[200, 352]` `cublasLt` heuristic branch and the `bf16Gemms` fallback (`cublasGemmStridedBatchedEx`).
+    This computes `P_cm = alpha * BT_cm * AT_cm^T`, so `p[c * cs + i * np + j] = P_cm(j, i) = alpha * sum_k A_c(i, k) * B_c(j, k)`
+    -- identical output layout and values to the old TN call. Independently verified numerically across `n = 1, 7, 8, 9,
+    15, 16, 17, 33, 64, 65` with random masks and padding.
+  - `PlaneT::t2Row(q)` maps `q = j * np + i` back to `i * np + j`, a bijection on `[0, np^2)`. Because `triInRun` and
+    `triInRunBiased` require `np % 8 == 0` (`cs % 64 == 0`, `cs + ROWS <= INT_MAX`), every `q = q0 + 16 * rb + p` is
+    strictly `< cs`, `t2Row(q) < cs` with no 32-bit overflow, no write races, and `t2` lands in `Plane` row order for
+    every downstream output stage (`triOutRun*`, `triOutSets`, `triOutRaw`, `triOut128`).
+- **Consumers, fallbacks, switch-off, served/batch, and CUDA neutrality:**
+  - `a` and `b` (`ftri.abf`/`ftri.bbf` in af2, `tri.abf`/`tri.bbf` in af3) are consumed solely by the immediately
+    following `triContractBf16` call before returning; `prod` and `t2` stay in `Plane` layout, so `--no-mfma-trimul-out`
+    interoperates cleanly.
+  - With `--no-mfma-trimul-in`, `triInReady()` is false -> `inMfma = false` -> `trAB = false` -> fallback `triInSets` /
+    `triInRaw` / `triIn128` and the original `triContractBf16(outgoing, ..., a, b, prod)` run unchanged.
+  - On CUDA (`!defined(__HIP__)`), `trimul_mfma.cuh:934-944` defines `triInReady() { return false; }` and variadic
+    `triInRun*(A&&...) { return false; }` stubs that accept the extra `bool`, so `trAB` is compile-time false.
+  - Blocked, sharded, and wide paths (`triangleBlocked*`, `sharded.cuh`, `wide` in `pairtrack.cuh`, `ef2/src/trunk.cuh`)
+    do not call `mfmatri::triInRun*` and keep their existing TN/NT contractions untouched.
+  - Served, batch, `--multi`, and graph capture: no new cross-job mutable state; `packedWeights<TRI_IN>` is shared
+    between `Plane` and `PlaneT` (`LF_TLS` with `FORGET_HOOKS`); `static const unsigned slots` per `PL` specialization
+    initializes on pass 0 before any stream capture in both `af2.cu` and `af3.cu`.
+- **Kernel hygiene and `cuda-to-rocm/references/` sweep:**
+  - Hygiene: no indexing across vector-struct members, no local type punning (`__builtin_memcpy` throughout), `alignas(16)`
+    LDS (`xs`, `ms`, 35,328 B total), 8-byte aligned `store2` on `a`, `b`, and `t2`, persistent grid bounded by
+    `std::min(slots, tiles)` (`>= 1` since `np >= 8`), single-arg `__launch_bounds__(THREADS)`, single MFMA opcode
+    (`v_mfma_f32_16x16x32_f16` on `LF_MFMATRI == 2`, no mixed-opcode MFMA pairs).
+  - Reference sweep: `faults-wavefront.md`, `faults-memory-streams.md`, `faults-numerics.md`, `build-headers-macros.md`,
+    `build-cmake-link.md`, `performance.md`, `platform-limits.md`, `validation.md`, `upstream-sync.md` checked and clean;
+    `libraries.md` hit on the proposed lesson (Finding 1); `naming.md` hit on the Test Plan's non-existent spike commands
+    (Finding 2); remaining reference files (`faults-textures-interop.md`, `diagnosis.md`, `strategy-a-cmake.md`,
+    `strategy-b-torch.md`, `windows.md`, `linux-host-setup.md`, `assess-existing-support.md`, `no-hip-equivalent.md`) not
+    implicated by this delta.
