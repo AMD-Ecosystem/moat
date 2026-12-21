@@ -7832,3 +7832,58 @@ Device code and CUDA:
 - `--gpus=N` (`mgtrunk.cuh`'s transition calls take the new widening) not run.
 - A short-of-room fold was not re-run: it never calls `triangle256As`, and its transition is the bf16-pair form when
   `EF2_Z16` holds the pair in bf16; with an f32 pair it takes the same f32 tail as a whole-card fold.
+
+## ef2 oracle arm 2026-12-20
+
+Evidence for the 6mrr ruling at be9b87c6. With upstream's seeded language-model dropout, `ef2/gate.py`'s folds arm misses
+6mrr against upstream's A100 number by 0.019 A. This section asks the separate question: does `cf-ef2` on MI355X agree
+with the float32 reference? It records evidence only; no baseline was written.
+
+Method. The `ef2/data-*` inputs and the float32 weights both come from LocalFold's own tools, unchanged:
+- sokrypton/localfold c28b5e46 provides `tools/native-ref/ef2/export_input.mjs` and `export_weights.mjs`;
+- its `js` submodule, sokrypton/colabfold-js 3c56584, provides `tools/export_esmc_model.py` and
+  `tools/export_esmfold2_trunk.py --confidence`.
+
+All of these are Beerware. The float32 bundles are not published (LocalFold's Hugging Face repository carries only
+quantised ones), so they were exported here from three checkpoints, all MIT:
+- biohub/ESMFold2-Experimental-Fast-base600M-step1500k a5c461e9 (`ef2-fast-600m`);
+- biohub/ESMC-600M-step1500k f45f700a (the config's `biohub/ESMC-600M-1500000` redirects there);
+- Synthyra/ESMFold2-600 38fa0be7, for the head.
+
+The oracle is the fork's `ef2/oracle.py --float32-attention`, run on the CPU with `esm` 3.5.1 and torch 2.16.0 (CPU).
+The check is `cf-ef2 data-<case> --weights=<export> --oracle=data-<case>/oracle-f32att`, with and without `--f32`,
+which is `gate.py`'s `run_oracle`. It ran on one MI355X with the gfx950 cf-ef2 built at be9b87c6 for the validation
+above. The data directories stay outside git.
+
+Dropout. Both sides have it off, so no `--lm-dropout=0` was needed:
+- the checkpoint's config has `lm_dropout: 0.0` and `force_lm_dropout_during_inference: false`;
+- cf-ef2 forces it to 0 under `--oracle` (`ef2/src/ef2.cu`, `ZINIT_LM_DROPOUT = parcae || check ? 0.f : ...`).
+
+The oracle arm therefore does not exercise the seeded dropout that moves the fold.
+
+Result: all eight of the gate's fold cases are within both bounds. Columns are relRMS against the oracle for gate.py's
+three oracle seams; pTM is the port's against the oracle's.
+
+| case | arm | trunk pass 3 out | denoiser step 0 | pLDDT per atom | pTM port / oracle |
+|---|---|---:|---:|---:|---|
+| 6mrr | f32 | 1.16e-06 | 3.65e-07 | 1.59e-07 | 0.751300 / 0.751300 |
+| 6mrr | fast | 1.14e-03 | 2.65e-04 | 1.60e-04 | 0.751536 / 0.751300 |
+| 1qys | f32 | 1.51e-06 | 3.85e-07 | 1.29e-07 | 0.897482 / 0.897482 |
+| 1qys | fast | 1.35e-03 | 5.77e-04 | 6.30e-05 | 0.897429 / 0.897482 |
+| 5caj | f32 | 4.46e-06 | 8.55e-07 | 2.48e-07 | 0.947999 / 0.947999 |
+| 5caj | fast | 2.24e-03 | 6.24e-04 | 9.28e-05 | 0.948024 / 0.947999 |
+| 1brs-complex | f32 | 1.69e-06 | 3.65e-07 | 9.31e-08 | 0.967711 / 0.967711 |
+| 1brs-complex | fast | 1.55e-03 | 3.24e-04 | 5.21e-05 | 0.967707 / 0.967711 |
+| 6mrr-gol-sep3 | f32 | 1.62e-06 | 6.08e-07 | 1.45e-07 | 0.762986 / 0.762986 |
+| 6mrr-gol-sep3 | fast | 1.96e-03 | 7.37e-04 | 1.57e-04 | 0.763041 / 0.762986 |
+| dna-duplex | f32 | 8.78e-07 | 6.75e-07 | 2.63e-07 | 0.181721 / 0.181721 |
+| dna-duplex | fast | 1.11e-03 | 5.41e-04 | 1.34e-04 | 0.181711 / 0.181721 |
+| rna-hairpin | f32 | 7.58e-07 | 5.19e-07 | 2.37e-07 | 0.063043 / 0.063043 |
+| rna-hairpin | fast | 8.32e-04 | 8.26e-04 | 2.06e-04 | 0.063046 / 0.063043 |
+
+Bounds: 1e-5 under `--f32`, 5e-3 on the fast path. Over all eight cases, the worst of every seam cf-ef2 prints is:
+- `--f32`: ESM-C hidden states 2.4e-6, trunk pass outputs 3.2e-6, distogram 8.9e-7, PAE logits 1.7e-6.
+- fast path: LM pair 1.7e-3, trunk pass outputs 2.3e-3, PAE logits 1.9e-3.
+
+For 6mrr, the case at issue, `--f32` agrees with the oracle. Under the approved per-card rule, that allows an MI355X
+baseline for it.
