@@ -8244,3 +8244,114 @@ nvcc 12.8.93 (CUDA 12.8 toolkit env), host gcc 13, cuBLAS from the pip wheels, `
 - Documentation: the README's AMD paragraph documents the ROCm build and the three new switches (`--no-mfma-trimul-in`, `--no-mfma-trimul-out`, `--no-mfma-transition`, README.md lines 91-96).
 - Integrity: no tracked file modified in the fork checkout (only the untracked `.build-sync.log`), no fork commit, no baseline file written.
 - Not run: the af2 and af3 gates, arms, kernel traces and timing at this head (carried by binary identity, above); `--gpus=2`; a rocprofv3 kernel trace of the ef2 default path.
+
+## Porter round 2026-12-20: cf-ef2's diffusion token attention on the gfx950 kernel
+
+Porter (Claude Opus), entered with `set-state colabfold-cuda linux-gfx950 porting` at `review-passed` (`25283b75`);
+GPU work on a MI355X host through Spur (one job at a time), compile-only work on the linux-gfx1151 host. TheRock ROCm
+10.1.0 wheels (hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`). Asked for by the orchestrator after the cf-ef2
+re-profile at `25283b75` (the token attention, still `flashGridHalf<48>`'s mma.sync emulation, 20.8% / 19.7% of cf-ef2's
+kernel time at 1,208 / 2,278 tokens); GMNGeoffrey approved integrating the optimized ef2 kernels.
+
+Fork commit `ec20b224f76d03c7a319d8a96f5289c975c18d49` on `moat-port` (parent `25283b75`, not amended): `[ROCm] ef2: diffusion attention on MI350
+matrix cores`. Files: `ef2/src/diffusion.cuh` (the dispatch), `README.md` (the AMD GPUs paragraph's sentence on
+`--no-mfma-token-attn` now names cf-ef2 too). No kernel change.
+
+### What changed
+
+- `tokenAttention()` in `ef2/src/diffusion.cuh` now holds the token attention call of both of `tokenBlock`'s forms (the
+  f16-GEMM one and the f32-GEMM one; both only under the fast path, `d.flashBias = FAST && ...`). It calls
+  `mfmaa::tokenRun` (`af3/src/flash_mfma.cuh`, cf-af3's diffusion kernel, unchanged) with one row when `!EF2_QROWS && D == 48
+  && d.stride % 8 == 0 && mfmaa::tokenReady()`, and the `flashGrid<half>` call it had otherwise (several GPUs, other head
+  widths, other GPUs). `tokenReady()` is gfx950 and not `--no-mfma-token-attn` (the existing cf-af3 switch, now covering
+  cf-ef2 too). `--f32` / `--exact` never reach the f16 attention. ef2's bias layout and scaling are af3's (`[heads][T][stride]`
+  f16, times log2 e, padding zeroed by `cudaMemsetAsync`); stride `(T + 7) / 8 * 8`; no mask.
+- One sample a call, so occupancy was measured (harness on cf-ef2's own activations, one row, configurations built with
+  a spike-only macro on `perf-spike/ef2attn-a`, `21f4241`; dump hook `perf-spike/ef2attn-harness`, `7474aba`): cf-af3's 8 x 2 / 256-query tiles 0.0379 / 0.0643 ms at 1,208 / 2,278 tokens;
+  4 x 1 (64 queries) 0.0309 / 0.0666; 2 x 1 (32 queries) 0.0300 / 0.0746; 4 x 1 with 128-key tiles 0.0293 / 0.0725; 4 x 2
+  0.0329 / 0.0693; others slower. Smaller tiles gain 12-13 ms of a 1,208-token fold and lose 4-17 ms at 2,278, so the
+  kernel is reused as it is: no new instantiation, `flash_mfma.cuh` unchanged, cf-af3's token kernel the same code.
+- cf-ef2's gfx950 code object already held `tokenRun`'s kernels (an inline function in `flash.cuh`, as cf-af2's does), so
+  only host code changes there (code objects below).
+
+### Evidence (MI355X, gfx950; one GPU per job)
+
+Builds: `bash build.sh ef2 --archs=gfx950` in a CPU-only job from the committed tree; harness `dev/spike/diff_attn` of
+`554de0c` with `candidate_a.cu` (calls `mfmaa::tokenRun`) against the head's `af3/src` (scratch, not pushed).
+
+Activations: a dev hook on `perf-spike/ef2attn-harness` (`CF_DUMP_DIFF_ATTN` in `ef2/src/diffusion.cuh`, the af3 hook's
+format) on cf-ef2 `--model=ef2-fast-600m --seed=1` for the s1208 and s2278 perf inputs: 16 heads of 48, one row, query
+bias present. The sampler captures its second step in a graph and replays it, so the host hook sees only the first two
+steps; the dumps are step 0, blocks 6 and 11 (calls 6 and 11).
+
+Harness at the head (relative RMS against fp64; all pass; repeats bitwise identical):
+
+| input | storage floor | flashGridHalf | kernel | kernel / flashGridHalf | kernel vs flashGridHalf |
+|---|---:|---:|---:|---:|---:|
+| cf-ef2 1208, step 0 block 6 | 2.079e-4 | 2.135e-4 | 2.128e-4 | 0.997 | 1.48e-4 |
+| cf-ef2 1208, step 0 block 11 | 2.083e-4 | 2.201e-4 | 2.183e-4 | 0.992 | 1.60e-4 |
+| cf-ef2 2278, step 0 block 6 | 2.071e-4 | 2.105e-4 | 2.102e-4 | 0.999 | 1.31e-4 |
+| cf-ef2 2278, step 0 block 11 | 2.088e-4 | 2.148e-4 | 2.142e-4 | 0.997 | 1.40e-4 |
+| typical random, 1 row, 1208 / 2278 | 2.07e-4 | 3.853e-4 / 4.037e-4 | 3.559e-4 / 3.607e-4 | 0.924 / 0.893 | 5.2e-4 / 5.4e-4 |
+| wide random, 1 row, 2278 | 2.074e-4 | 6.655e-4 | 6.636e-4 | 0.997 | 9.26e-4 |
+
+`--sweep` 0 of 348 failed (includes 1 row at every token count, where up to 192 tokens the baseline is `flashSplitHalf`),
+`--padtest` pass. Timing, one row, median of 50 launches: 1,208 tokens 0.0377-0.0379 ms against 0.2946-0.2959 ms
+(12.8%), 2,278 tokens 0.0644-0.0649 ms against 0.9436-0.9447 ms (6.8-6.9%).
+
+cf-ef2 timing (`--model=ef2-fast-600m --seed=1`, a discarded warm-up then 3 rounds, default and `--no-mfma-token-attn`
+interleaved; wall of the process, and cf-ef2's sampler stage):
+
+| tokens | default wall s | `--no-mfma-token-attn` wall s | default sampler ms | switch-off sampler ms |
+|---:|---|---|---|---|
+| 1208 | 5.02 / 5.01 / 5.02 | 5.48 / 5.45 / 5.41 | 592.9 / 589.1 / 583.8 | 1016.1 / 1011.0 / 1010.1 |
+| 2278 | 10.02 / 9.99 / 10.09 | 11.39 / 11.45 / 11.59 | 907.1 / 905.8 / 903.8 | 2335.6 / 2335.7 / 2339.2 |
+
+Gate: `python3 ef2/gate.py` in full against the MI355X baseline: every fold case ok (no MOVED), served, batched, samples
+ok; no baseline rewritten. Arms (each fold case through the gate's own run function with `--no-mfma-token-attn` and with
+`--f32`): every default fold within the gate tolerances of its `--f32` fold and of its switch-off fold. RMSD / pLDDT / pTM:
+
+| case | default | off | f32 | default - f32 | default - off |
+|---|---|---|---|---|---|
+| 6mrr | 1.752 / 77.76 / 0.7320 | 1.752 / 77.76 / 0.7320 | 1.750 / 77.74 / 0.7316 | +0.002 / +0.02 / +0.0004 ok | +0.000 / +0.00 / +0.0000 ok |
+| 1qys | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9010 | 0.998 / 85.07 / 0.9009 | +0.000 / +0.00 / +0.0001 ok | +0.000 / +0.00 / +0.0000 ok |
+| 5caj | 1.771 / 91.68 / 0.9457 | 1.775 / 91.67 / 0.9457 | 1.773 / 91.67 / 0.9456 | -0.002 / +0.01 / +0.0001 ok | -0.004 / +0.01 / +0.0000 ok |
+| 1brs-complex | 0.538 / 94.46 / 0.9661 | 0.538 / 94.46 / 0.9660 | 0.538 / 94.46 / 0.9660 | +0.000 / +0.00 / +0.0001 ok | +0.000 / +0.00 / +0.0001 ok |
+| 6mrr-gol-sep3 | 1.570 / 77.69 / 0.7417 | 1.569 / 77.69 / 0.7417 | 1.568 / 77.73 / 0.7423 | +0.002 / -0.04 / -0.0006 ok | +0.001 / +0.00 / +0.0000 ok |
+| dna-duplex | - / 57.31 / 0.1602 | - / 57.31 / 0.1601 | - / 57.29 / 0.1598 | - / +0.02 / +0.0004 ok | - / +0.00 / +0.0001 ok |
+| rna-hairpin | - / 61.31 / 0.0626 | - / 61.31 / 0.0626 | - / 61.30 / 0.0625 | - / +0.01 / +0.0001 ok | - / +0.00 / +0.0000 ok |
+| kras-sotorasib | - / 86.96 / 0.9350 | - / 86.96 / 0.9350 | - / 86.97 / 0.9350 | - / -0.01 / +0.0000 ok | - / +0.00 / +0.0000 ok |
+
+Oracle arm (cf-ef2 on the exported inputs against the float32-attention oracle, the gate's `run_oracle`; per-seam
+relative RMS; the bounds the oracle work set are 5e-3 for the fast path and 1e-5 for `--f32`):
+
+| case | arm | denoiser step 0 | denoiser step 10 | trunk pass 3 out | pLDDT per atom | pTM port / oracle |
+|---|---|---:|---:|---:|---:|---|
+| 6mrr | fast | 2.677e-04 | 2.622e-05 | 1.142e-03 | 1.602e-04 | 0.751536 / 0.751300 |
+| 6mrr | off | 2.649e-04 | 2.549e-05 | 1.142e-03 | 1.602e-04 | 0.751536 / 0.751300 |
+| 6mrr | f32 | 3.652e-07 | 3.796e-08 | 1.161e-06 | 1.594e-07 | 0.751300 / 0.751300 |
+| 1qys | fast | 5.070e-04 | 2.399e-05 | 1.009e-03 | 5.076e-05 | 0.897419 / 0.897482 |
+| 1qys | off | 5.150e-04 | 2.360e-05 | 1.009e-03 | 5.076e-05 | 0.897419 / 0.897482 |
+| 1qys | f32 | 3.848e-07 | 3.773e-08 | 1.507e-06 | 1.287e-07 | 0.897482 / 0.897482 |
+| rna-hairpin | fast | 7.672e-04 | 1.538e-05 | 8.324e-04 | 2.057e-04 | 0.063046 / 0.063043 |
+| rna-hairpin | off | 8.265e-04 | 1.565e-05 | 8.324e-04 | 2.057e-04 | 0.063046 / 0.063043 |
+| rna-hairpin | f32 | 5.187e-07 | 2.065e-08 | 7.577e-07 | 2.371e-07 | 0.063043 / 0.063043 |
+| 5caj | fast | 6.319e-04 | 1.616e-05 | 1.303e-03 | 6.326e-05 | 0.948018 / 0.947999 |
+| 5caj | off | 7.698e-04 | 1.612e-05 | 1.303e-03 | 6.326e-05 | 0.948018 / 0.947999 |
+| 5caj | f32 | 8.549e-07 | 7.373e-08 | 4.464e-06 | 2.476e-07 | 0.947999 / 0.947999 |
+
+The denoiser seams move by the kernel's rounding only (step 0 6.3e-4 against 7.7e-4 on 5caj, 7.7e-4 against 8.3e-4 on
+rna-hairpin, equal elsewhere within 3%); everything upstream of the sampler is identical between the arms.
+
+### Compile-only (linux-gfx1151 host)
+
+- Code objects: `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1151"` at `25283b75` and at the head, one
+  clone at one path, private /tmp; `utils/codeobj_diff.py`: cf-af2, cf-af3 and cf-ef2 all verdict=identical (72, 76 and 69
+  exports; exported symbols and device ISA, gfx950 included: the change is host code only).
+- CUDA 12.8.93, `bash build.sh af2 af3 ef2 --archs="70 75 80 89 90 100"`: exit 0, 0 error lines, 485 warning lines.
+- `jargon.py --port colabfold-cuda`: clean.
+
+### Not done / for the next roles
+
+- Dumps from the sampler's first step only (graph replay afterwards); later steps are covered by the gate folds.
+- Not run here: cf-ef2 multi-GPU (`EF2_QROWS` keeps `flashGrid`), the 6B models, end-to-end profile.
