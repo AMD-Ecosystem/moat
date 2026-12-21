@@ -8054,3 +8054,90 @@ Built for gfx950 with TheRock ROCm 10.1.0 wheels (`bash build.sh ef2 --archs=gfx
 
 Not done: other cards. The A100 file stays the reference everywhere else, and an A100 still reads and writes
 `gate-baseline.json`.
+
+## Review 2026-12-20 (Neon, first reviewer, ef2 MI355X baseline, delta 22765574..25283b75; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `22765574..25283b75` (commit `25283b75`, 1 file added:
+`ef2/gate-baseline.mi355x.json`, +47/-0) plus the porter notes (`notes.md:8027-8056`) and cited oracle evidence
+(`notes.md:7837-7890`). 0 commits behind `origin/main`, `cpp` submodule clean at
+`e81cee2db96884b18ab235133b5ea0d33243033b`, `jargon.py --port colabfold-cuda` clean (and clean over
+`origin/main..25283b75`), `prose.py` clean on the commit message, no modified tracked files in the fork clone, no new
+`## Lesson for` sections, no work lock taken, no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 0 Medium, 2 Low.
+
+1. **[Low, confirmed, commit message only] Commit `25283b75`'s message says "as at the previous commit" where the actual
+   comparison was `22765574` against `be9b87c6` (`25283b75~2`).**
+   - `25283b75` body: `"6mrr's default fold writes the same PDB here as at the previous commit, so the gfx950 matrix-core
+     kernels do not reach it."`
+   - `25283b75~1` is `22765574` (`[ROCm] ef2: triangle multiplication and transition on gfx950 MFMAs`), which already
+     carries the gfx950 kernels and compiles the exact same binary as `25283b75` (a data-only commit). Matching
+     `25283b75~1` is tautological and does not show the kernels do not reach `6mrr`.
+   - The porter notes (`notes.md:8045-8046`) state the real comparison accurately (`22765574` vs `be9b87c6`, because
+     `6mrr` has `L = 68 < fused256MinTokens() == 80`, `ef2/src/trunk.cuh:706`, `ef2/src/fused256.cuh:131-139`,
+     `af3/src/fusedtriangle.cuh:16`).
+   - Fix: squash-list message wording fix (do not amend `25283b75`; reword in the pre-PR squash to cite the commit
+     before the gfx950 ef2 matrix-core kernels, or `L = 68 < 80`). Non-blocking.
+
+2. **[Low, confirmed, notes only] The cited oracle evidence section (`notes.md:7865-7888`, "ef2 oracle arm 2026-12-20")
+   omits `kras-sotorasib` from its results table and its summary bullet disagrees with `5caj` in the same table.**
+   - `notes.md:7865` says "all eight of the gate's fold cases are within both bounds", and `notes.md:8039-8041` cites
+     that section as the evidence for all eight inputs, but the table at `notes.md:7868-7883` has only 7 cases (14
+     rows): `kras-sotorasib` is missing.
+   - `notes.md:7886` summarizes the worst `--f32` trunk pass output across all eight cases as `3.2e-6`, whereas
+     `notes.md:7874` lists `5caj` `f32` `trunk pass 3 out` as `4.46e-06` (still well under the `1e-5` bound).
+   - `6mrr` itself is present in the table (`1.16e-06 / 3.65e-07 / 1.59e-07`, pTM `0.751300 / 0.751300`), `kras-sotorasib`
+     is not re-recorded in `ef2/gate-baseline.mi355x.json`, and the porter re-ran all 16 oracle arms inside
+     `python3 ef2/gate.py` at `22765574` (`notes.md:8041, 8049`). Notes-only completeness item; non-blocking.
+
+### Verification
+
+- **Baseline diff (`ef2/gate-baseline.json` vs `ef2/gate-baseline.mi355x.json`):**
+  - Both files are 677 bytes, valid JSON, no trailing newline, formatted with `json.dump(..., indent=1, sort_keys=True)`
+    matching `ef2/gate.py:289` and `af2/gate-baseline.mi355x.json`.
+  - Only `"6mrr"` differs: `"ptm": "0.7333" -> "0.7320"` (`-0.0013`), `"rmsd": 1.683 -> 1.752` (`+0.069 A`, `0.019 A`
+    past the `max(0.05, 0.01 * 1.683) = 0.05 A` bound), `"plddt": 77.76` unchanged. The other 7 cases are byte-identical
+    to `ef2/gate-baseline.json`.
+  - Default vs MI355X `--f32` (`1.750 / 77.74 / 0.7316`): `+0.002 A / +0.02 / +0.0004`; `--f32` vs A100 is `+0.067 A`
+    (`0.017 A` past the `0.05 A` bound).
+- **Filename selection (`gate_baseline.cuda_baseline`, `ef2/gate.py:48-57`, `gate_baseline.py:42-83`):**
+  - On Linux (`METAL == False`), `ef2/gate.py:57` calls `gate_baseline.cuda_baseline(HERE, write="--write" in sys.argv)`.
+  - On MI355X, `rocminfo` reports `AMD Instinct MI355X`, which `gate_baseline.gpu()` normalizes to `"mi355x"` (same slug
+    used by `af2/gate-baseline.mi355x.json` and recorded in `notes.md:7566`). Tested directly against `gate_baseline.py`:
+    `mi355x` resolves to `ef2/gate-baseline.mi355x.json`, `a100-sxm4-40gb` resolves to `ef2/gate-baseline.json`, and
+    other AMD cards without a file fall back to `ef2/gate-baseline.json`.
+- **Per-card baseline rule (`notes.md:355-361`) and dropout-off oracle judgment:**
+  - The evidence meets jeff's approved rule; having LM dropout off under `--oracle` does not invalidate it.
+  - Under `--oracle`, `ef2/src/ef2.cu:254` forces `ZINIT_LM_DROPOUT = 0.f` to match upstream's `ef2/oracle.py`
+    (`lm_dropout: 0.0`, `force_lm_dropout_during_inference: false`), so neither upstream's oracle nor `cf-ef2 --oracle`
+    has a dropout-on mode. `6mrr`'s `--f32` oracle seams (`1.16e-06 / 3.65e-07 / 1.59e-07`, pTM `0.751300 / 0.751300`)
+    and fast seams (`1.14e-03 / 2.65e-04 / 1.60e-04`) are well inside upstream's `1e-5` and `5e-3` bounds, verifying all
+    model math.
+  - The one extra kernel active in the dropout-on fold is `zInitLmDropout` -> `dropoutK<float>`
+    (`ef2/src/trunk.cuh:725-759`). Verified by source inspection and CPU-only assembly/PTX lowering (`hipcc -O3
+    --offload-arch=gfx950` vs `nvcc -O1 -arch=sm_80`, matching `build.sh:127` where `ef2` has no `--use_fast_math` or
+    `-ffast-math`): 64-bit integer `mix64` -> exact 24-bit integer-to-float (`v_cvt_f32_u32` / `cvt.rn.f32.u64`) ->
+    exact `2^-24` multiply (`0x33800000`) -> exact `< p` comparison -> correctly-rounded IEEE-754 float32 division
+    (`v_div_scale_f32` / `v_div_fmas_f32` / `v_div_fixup_f32` on `gfx950` vs `div.rn.f32` on `sm_80`), one element per
+    thread, bounds-checked, no wavefront dependence. Given identical inputs and seed, `dropoutK<float>` is bit-identical
+    across CUDA and HIP.
+  - Empirical cross-checks confirm the same conclusion: all 7 other cases run with `ZINIT_LM_DROPOUT = 0.3f` and pass
+    against A100 (`1qys` `0.000 A`, `6mrr-gol-sep3` `-0.001 A`, `1brs-complex` `+0.002 A`, `5caj` `-0.010 A`); `6mrr`
+    already drifted `+0.032 A` on MI355X before `a5678072` (`--lm-dropout=0`: `1.706` default / `1.690` `--f32` vs A100
+    `1.674`); and with dropout on, MI355X default agrees with `--f32` to `0.002 A` on seed 1 and within `0.004 A` across
+    8 seeds (`notes.md:7204-7205`).
+- **Commit hygiene, jargon, and `cuda-to-rocm` reference sweep:**
+  - Title 38 chars (`[ROCm] cf-ef2 gate baseline for MI355X`, earned `[ROCm]` prefix), AI disclosure present, no
+    `Co-Authored-By` trailer, ASCII only (0 non-ASCII bytes in commit message and JSON), `prose.py` clean, `jargon.py`
+    clean on `--port colabfold-cuda` and `origin/main..25283b75`, Test Plan commands and `SEQ_6MRR` string verified
+    against `ef2/gate.py:58, 238-291` (`served` 9/9 matches `served.py:98` folding case 0 twice).
+  - `cuda-to-rocm/references/` sweep: `validation.md`, `naming.md`, `faults-numerics.md`, `upstream-sync.md` checked and
+    clean on the delta (only finding 1 above on commit-message wording); `faults-wavefront.md`,
+    `faults-memory-streams.md`, `faults-textures-interop.md`, `build-headers-macros.md`, `build-cmake-link.md`,
+    `libraries.md`, `platform-limits.md`, `performance.md`, `diagnosis.md`, `strategy-a-cmake.md`, `strategy-b-torch.md`,
+    `windows.md`, `linux-host-setup.md`, `assess-existing-support.md`, `no-hip-equivalent.md` not touched by this
+    data-only delta (`dropoutK` checked under `faults-wavefront.md` and `faults-numerics.md` as part of the oracle
+    rule assessment above).
+
