@@ -2,7 +2,85 @@
 
 Older round sections (2026-12-17: porter, review and validation rounds before the per-card baseline rulings) are in `notes-archive.md`, verbatim; every `## Lesson for` and `## Ruling` section stays here.
 
-## Current state, 2026-12-20 (GMNGeoffrey's sessions; read before the 2026-12-17 handoff below)
+## Handoff 2026-12-21 (for jeff; GMNGeoffrey's weekend sessions 2026-12-18 to 12-21)
+
+**State.** Fork `moat-port` head `95ab5977`, stage `review-passed`.
+- **gfx950:** linux-gfx950 is `completed` at the head ("Validation 2026-12-21", MI355X): af2, af3 and ef2 gates,
+  `--f32` and all-switches-off arms, the ef2 oracle arm, and served/batch checks.
+- **gfx942 and gfx90a:** `completed` at `f20a43a`, so they read `revalidate`. They need hardware runs: from
+  `cb0571d` on, the HIP host code changed, so a carry-forward isn't possible, although their device code is
+  unchanged except where upstream merges changed it.
+- **RDNA:** gfx1201 and gfx1100 are at `195aefeb`; linux-gfx1151 is `blocked` (only 7.2 libraries validated).
+  So the `wave32` gate has no ROCm 10.1 evidence at the head.
+- **Gates:** `wave64` is satisfied by gfx950; `windows` is waived.
+- **Fork mirrors:** both forks' `main` branches mirror the integrated upstream: colabfold-cuda `a5678072`,
+  colabfold-cpp `8ee1833`.
+
+**What the weekend added** (each round: Opus porter, then a Neon first review with no lock, then an Astra review of
+record, then a gfx950 validation). Native-MFMA kernels in native MFMA layouts, all gfx950 only, each behind a HIP-only
+`--no-mfma-*` switch; `--f32`/`--exact`, CUDA (PTX identical) and every other target unchanged:
+- **cf-af3:**
+  - triangle attention (`flash_mfma.cuh`, 10% of `flashGrid2R`'s time);
+  - pair transition;
+  - diffusion and template-stack attention;
+  - triangle multiplication input/output and grid input/output projections (`trimul_mfma.cuh`);
+  - `lnHeadsK` and a staged `gridInK`.
+- **cf-af2:** the ReLU pair transition, and the biased triangle multiplication and grid projections.
+- **cf-ef2:** ported to HIP (GMNGeoffrey ruled `colabfold-cuda-ef2` -> `now`), plus native C=256 triangle
+  multiplication and transition, and reuse of cf-af3's token attention.
+- **One hipBLASLt layout:** both triangle contractions now use one hipBLASLt layout, so a 0.5 GiB kernel library is
+  never loaded (about 1 s of start-up).
+- **Upstream:** synced twice, to `a5678072`. `--fast` is retired, and `--exact` is an alias of `--f32`.
+- **FMA contraction fixes:** two HIP fixes stop hipcc contracting af2's float32 reference arithmetic (template
+  distances, dropout).
+- **ef2 oracle arm:** built and run from LocalFold's own exporters on public MIT checkpoints ("ef2 oracle arm
+  2026-12-20"). All 8 cases pass.
+- **ef2 6mrr baseline:** 6mrr has an MI355X per-card ef2 baseline under jeff's per-card rule.
+
+**Speed on MI355X** at the head: wall time, default path against all native switches off (same jobs):
+
+| case | default | all off |
+|---|---:|---:|
+| cf-af3 openbind0, 1208 tokens | 8.7 s | 32.4 s |
+| cf-af3 openbind0, 4967 tokens | 126 s | 1007 s |
+| cf-af2 6mrr-x12 | 3.7 s | 6.6 s |
+| cf-ef2, 1208 tokens | 5.0 s | 14.6 s |
+
+- **Against OpenFold3:** cf-af3 at 4967 tokens takes about 12% of OpenFold3 bf16's wall time (about 95% at
+  `f20a43a`).
+- **ef2's `--f32`** takes 9.0 s, so ef2's default path is now the faster one.
+
+**Rulings this weekend** (GMNGeoffrey):
+- Speed tuning: `now`.
+- Reference for kernel changes: the gates as they stand, plus agreement with the card's `--exact`/`--f32` fold
+  within gate tolerances. No baseline rewrites for kernel changes.
+- ef2: `now`. ESMFold2 and ESM-C weights are usable.
+- `colabfold-cuda-masked-grid-nonfinite`: `defer`.
+- Integrate the ef2 kernels.
+- The hipBLASLt start-up prewarm: later.
+
+**Open, for a person:**
+- **ROCm compiler bug report:** ROCm 10.1/10.2 miscompile dependent mixed-opcode MFMA pairs on gfx950
+  (llvm/llvm-project#218363, fixed in 10.3). No shipped kernel has the pattern. Asks to consider: a 10.2 backport,
+  and a CDNA4 ISA-guide note.
+- **Lessons awaiting promotion** to the skills on `main` (`moatlib.py lessons`). They include: an f16 MFMA does not
+  return an exactly rounded sum; hipBLASLt loads one library per problem type, layout included; a fat binary holds
+  several code objects per target.
+- **Squash list:** commit `95ab5977`'s Test Plan names harness commands that live only on `perf-spike/alik-a`.
+- **Future options, not done:**
+  - the start-up prewarm (about 1 s per process);
+  - a 128 MiB rocBLAS workspace (about 0.8 s at 4967 tokens);
+  - faster ef2 C=256 contraction/`projK`;
+  - native gfx942/gfx90a enablement (all kernels compile and pass in the emulator; they need hardware runs).
+- **The root `.gitignore`:** it carries an uncommitted line (`settings.local.json`) and needs a PR to `main`. The
+  commit exists on the local branch `gitignore-settings-local`, `69966746`.
+
+**Where things are:**
+- `perf-spike/*` branches on the fork hold each kernel's harness and candidate; each porter section names them.
+- Exploratory material is outside MOAT records, under `agent_space/` on GMNGeoffrey's machine.
+- Each round's section below records commands, evidence and review findings.
+
+## Current state log, 2026-12-19/20 (superseded by the handoff above; kept for history)
 
 - Update 2026-12-20 08:40: head `46245778`, stage `ported`: upstream synced to `a5678072` (cpp `e81cee2`), one merge
   commit ("Porter round 2026-12-20: upstream sync to a5678072"). `--fast` is retired upstream and `--exact` is an alias
