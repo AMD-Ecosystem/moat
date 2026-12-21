@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-05T01:19:23Z",
-  "updated_at": "2026-12-21T20:10:10Z",
+  "updated_at": "2026-12-21T20:10:22Z",
   "head_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
   "depends_on": [],
   "pr_url": "https://github.com/szcompressor/cuSZ/pull/91",
@@ -179,13 +179,8 @@
       "last_agent": "reviewer"
     }
   },
-  "published_sha": "11140547e8a58d52cd316b0a3adb4c6ec9de5b70",
-  "fix": {
-    "branch": "moat-fix-91",
-    "base_sha": "11140547e8a58d52cd316b0a3adb4c6ec9de5b70",
-    "review_pr": "https://github.com/AMD-Ecosystem/cuSZ/pull/2",
-    "opened_at": "2026-11-23T20:30:04Z"
-  },
+  "published_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
+  "fix": null,
   "porting_released": {
     "arch": "windows-gfx1151",
     "since": "2026-12-21T19:29:43Z",
@@ -198,5 +193,6 @@
     "head_sha": "e5f010df40bf08093efc5fd4866be1f002c8a493",
     "content_sha256": "7b33dd675390017069bc414addb3ac542f46047f5885ef892e7aa5e1d301ea8f",
     "review_pr": "https://github.com/AMD-Ecosystem/cuSZ/pull/2"
-  }
+  },
+  "fix_merged_at": "2026-12-21T20:10:22Z"
 }
