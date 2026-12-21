@@ -192,3 +192,21 @@
 {"kind":"phase","ts":"2026-12-18T00:57:17Z","phase":"test","seconds":1.173,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261217-171015-warp118-porter-p3-prompt/moat/agent_space/run.sh 2g_test_devices 1500 -m warp.tests -s autodetect -p test_devices.py --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261217-171015-warp118-porter-p3-prompt/moat/agent_space/logs/2g_test_devices.xml"}
 {"kind":"phase","ts":"2026-12-18T00:59:00Z","phase":"test","seconds":103.287,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261217-171015-warp118-porter-p3-prompt/moat/agent_space/run.sh 2g_p2pforced 3000 /var/lib/jenkins/fleet/jobs/rx7900-20261217-171015-warp118-porter-p3-prompt/moat/agent_space/p2p_forced.py warp.tests.cuda.test_multigpu warp.tests.cuda.test_streams warp.tests.cuda.test_unified_memory warp.tests.test_graph warp.tests.cuda.test_async"}
 {"kind":"phase","ts":"2026-12-18T01:24:55Z","phase":"test","seconds":1486.155,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261217-171015-warp118-porter-p3-prompt/moat/agent_space/run.sh full2b 3900 -m warp.tests -s autodetect --maxjobs 8 --junit-report-xml /var/lib/jenkins/fleet/jobs/rx7900-20261217-171015-warp118-porter-p3-prompt/moat/agent_space/logs/full2b.xml"}
+{"kind":"phase","ts":"2026-12-21T19:56:34Z","phase":"compile","seconds":0.009,"exit":2,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261221-115136-warp118-porter-segsort-prompt/venv/bin/python build_lib.py --rocm-path /var/lib/jenkins/fleet/jobs/mi355-20261221-115136-warp118-porter-segsort-prompt/venv/lib/python3.11/site-packages/_rocm_sdk_devel --hip-arch gfx950 -j 32 --no-rocm-rpath"}
+{"kind":"phase","ts":"2026-12-21T19:57:30Z","phase":"compile","seconds":45.712,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T19:59:29Z","phase":"compile","seconds":45.761,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:03:01Z","phase":"compile","seconds":45.106,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:07:07Z","phase":"compile","seconds":45.911,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:11:17Z","phase":"compile","seconds":50.823,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:15:29Z","phase":"compile","seconds":49.112,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:16:19Z","phase":"compile","seconds":49.041,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:20:22Z","phase":"compile","seconds":49.016,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:21:15Z","phase":"compile","seconds":51.705,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:24:33Z","phase":"compile","seconds":48.881,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:25:23Z","phase":"compile","seconds":49.389,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:29:19Z","phase":"compile","seconds":45.561,"exit":0,"cmd":"agent_space/build.sh"}
+{"kind":"phase","ts":"2026-12-21T20:34:13Z","phase":"test","seconds":20.377,"exit":0,"cmd":"agent_space/run.sh files-test_utilspy 3000 -m warp.tests -s autodetect -p test_utils.py --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T20:34:30Z","phase":"test","seconds":17.685,"exit":0,"cmd":"agent_space/run.sh files-test_apicpy 3000 -m warp.tests -s autodetect -p test_apic*.py --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T20:35:16Z","phase":"test","seconds":45.518,"exit":0,"cmd":"agent_space/run.sh files-test_tile_sortpy 3000 -m warp.tests -s autodetect -p test_tile_sort.py --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T20:35:20Z","phase":"test","seconds":4.255,"exit":0,"cmd":"agent_space/run.sh files-test_hip_alloc_cachepy 3000 -m warp.tests -s autodetect -p test_hip_alloc_cache.py --maxjobs 16"}
+{"kind":"phase","ts":"2026-12-21T20:43:44Z","phase":"test","seconds":491.332,"exit":0,"cmd":"agent_space/run.sh full-gpu0 3600 -m warp.tests -s autodetect --maxjobs 16"}

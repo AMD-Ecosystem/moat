@@ -1800,3 +1800,420 @@ Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). Phase 3 
 ## Ruling: segmented sort copy-back (2026-12-21)
 
 jeff, on the gfx950 finding in "Phase 3 check (linux-gfx950), 5daf7903": fix it in shared code for both backends: "The fix sounds generic enough, and since we aren't preparing an upstream PR for Warp I'm less concerned about breaking CUDA behavior here". So `segmented_sort_pairs_device` (`warp/native/sort.cu`, int and float overloads) must leave every element outside the segments unchanged whichever half the DoubleBuffer selector names, on HIP and CUDA alike; one commit without the `[ROCm]` prefix. Proof: the three failing tests on gfx950 (fail before, pass after), the segmented cases of `test_utils.py` and `test_apic.py` on gfx942, a cost measurement against the previous head, the nvcc check, and a V100 run of the same cases with the fork's CUDA build when the cluster is back (it was down for maintenance on 2026-12-21).
+
+
+## Porting session 7 (2026-12-21, linux-gfx950 MI355X, porter): the segmented sort copy-back ruling
+
+Fleet job on the mi355 host, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept. Inside this container `cuda:0` is BDF 75:00 and `cuda:1` is 05:00 (amd-smi's GPUs 3 and 0); both carried another container's work at 94 to 100 % GFX activity during this round, so timings were interleaved and repeated (below). Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH` (`agent_space/run.sh`, below). Lock taken with `set-state warp-1.18 linux-gfx950 porting` (no earlier holder; `porting` was null). Nothing in warp-1.14 to 1.17's notes or deferrals covers this copy-back (searched `segmented`, `DoubleBuffer`, `selector`); no ROCm defect is claimed: rocPRIM honors the segmented-sort contract, the defect was Warp's copy-back.
+
+**Result: fork `67342f9f` "Copy back only the segments after a segmented sort" (shared code, no `[ROCm]` prefix, `warp/native/sort.cu` +70/-10), pushed to `release/1.18.0.amd0`; `advance-head` done.** The three gfx950 failures fail at `5daf7903` and pass at `67342f9f` on both GPUs; the default suite on one GPU is OK.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17): `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx950]==10.2.0"`, then `usd-core==26.11 nlopt==2.11.0`, then `numpy==1.26.4` again; `clang-format==22.1.5`. `python -m rocm_sdk version` 10.2.0.
+- Fresh clone `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, `git lfs pull`, LFS `pre-push` moved to `pre-push.lfs-original`, `protect-fork warp-1.18`. `jargon.py --port` needs a local `release-1.18` ref: `git -C projects/warp-1.18/src fetch origin release-1.18:release-1.18`.
+- Build (`utils/timeit.sh warp-1.18 compile -- agent_space/build.sh`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx950 -j 32 --no-rocm-rpath` -> "Warp build succeeded", no warning from `sort.cu`. clang-format 22.1.5 leaves `sort.cu` unchanged.
+
+### 1. Why not seeding the alternate half
+The ruling offered two designs. Seeding (copy `n` keys and values into the alternate half before the sort, keep the full copy-back) was built and measured, and it is correct by the docstring (`keys[count:2*count]` "may be overwritten") and the gaps probe (20 of 20), **but it fails upstream's own tests**: `test_segmented_sort_pairs_invalid_ranges` requires that "CUDA must leave the entire backing allocation unchanged" (it compares the whole 20-element storage, scratch half included) and `test_capture_with_invalid_segmented_sort_range` compares all 8 elements. With seeding, all 8 invalid-range subtests (int and float) and the APIC test fail on both GPUs, because the seed writes the scratch half when no segment is valid. So the fix copies back only the segment ranges. Cost of seeding for the record (one run, GPU 0, against `5daf7903`): 0 to +12 % at 10,000 to 1 million elements (two extra copy launches; int 10,000 elements +3 to +6 %), within noise at 16 million.
+
+### 2. The change
+After the sort, when `d_keys.Current()` or `d_values.Current()` is the alternate half, one kernel copies only `[begin, end)` of each segment from it, through the same `make_validated_segment_offsets` iterators the sort used (so invalid pairs stay `[0, 0)`). No launch when both results are in the primary half, so the change costs nothing where the pass count is even (float keys on gfx950, int keys on gfx942/gfx1100). Threads per segment come from the mean segment size: `ceil(mean / 4)` rounded up to a power of two with a floor of 64, or to a multiple of 256 above 256 (several blocks per segment); 64-bit loop index (`i + threads_per_segment` can pass `INT_MAX` near `n = 2^31`). It is a plain launch on the current stream, so stream capture records it; under APIC recording it is not a recorded op but runs inside the replayed segmented sort (upstream's old `wp_memcpy_d2d` copy-back was recorded as memcpy ops). Both overloads (int and float keys) call it; no other caller has this copy-back (`radix_sort_pairs_device` sorts all `n`, so its full copy is right; `deterministic.cu` and `sparse.cu` read `Current()` directly).
+
+Designs measured on the way (GPU 0, int keys, against `5daf7903`): one 256-thread block per segment: 1 segment of 1 million 9.27 -> 27.3 ms, 16 million 148 -> 250 ms (a dependent loop and no parallelism inside a segment); blocks per segment from the mean (always 256 threads per segment): long segments 1.00, but 1 million segments of 16 in 16 million 0.447 -> 1.387 ms (3.1x); thread groups with floor 32: tiny 1.18x, one big segment among a million tiny 1.47x; floor 64 (chosen): tiny 1.43x, big-among-tiny 1.24x; reading the offsets once and copying keys and values in one loop helped tiny segments but slowed long ones (big-among-tiny 1.87x to 2.66x), so the final reads offsets once and keeps two loops.
+
+### 3. Cost (`agent_space/probes/segsort_bench.py`, GPU events around the sort only, median of 30 after 5 warm-ups, minimum of two interleaved runs per build, `cuda:0`)
+Layouts: `cover` equal segments over `[0, n)`; `gaps` the first half of each slot; `skew` one segment over `[0, n/2)` and equal ones over the rest. Int keys (float keys: every row 0.99 to 1.01, no copy runs):
+
+| key | n | segments | layout | 5daf7903 ms | 67342f9f ms | 67342f9f/5daf7903 |
+|---|---|---|---|---|---|---|
+| int | 10000 | 1 | cover | 0.1192 | 0.1209 | 1.01 |
+| int | 10000 | 1 | gaps | 0.0791 | 0.0799 | 1.01 |
+| int | 10000 | 100 | cover | 0.0506 | 0.0507 | 1.00 |
+| int | 10000 | 100 | gaps | 0.0388 | 0.0385 | 0.99 |
+| int | 10000 | 100 | skew | 0.1088 | 0.1136 | 1.04 |
+| int | 10000 | 10000 | cover | 0.0427 | 0.0445 | 1.04 |
+| int | 10000 | 10000 | gaps | 0.0344 | 0.0333 | 0.97 |
+| int | 10000 | 10000 | skew | 0.1106 | 0.1154 | 1.04 |
+| int | 10000 | 625 | cover | 0.0392 | 0.0384 | 0.98 |
+| int | 10000 | 625 | gaps | 0.0390 | 0.0385 | 0.99 |
+| int | 10000 | 625 | skew | 0.1091 | 0.1140 | 1.04 |
+| int | 1000000 | 1 | cover | 9.2703 | 9.2620 | 1.00 |
+| int | 1000000 | 1 | gaps | 4.6002 | 4.6017 | 1.00 |
+| int | 1000000 | 100 | cover | 0.1451 | 0.1444 | 1.00 |
+| int | 1000000 | 100 | gaps | 0.1029 | 0.1024 | 1.00 |
+| int | 1000000 | 100 | skew | 4.6276 | 4.6520 | 1.01 |
+| int | 1000000 | 10000 | cover | 0.0821 | 0.0821 | 1.00 |
+| int | 1000000 | 10000 | gaps | 0.0495 | 0.0484 | 0.98 |
+| int | 1000000 | 10000 | skew | 4.6458 | 5.6595 | 1.22 |
+| int | 1000000 | 62500 | cover | 0.0693 | 0.0825 | 1.19 |
+| int | 1000000 | 62500 | gaps | 0.0694 | 0.0815 | 1.17 |
+| int | 1000000 | 62500 | skew | 4.6582 | 5.6803 | 1.22 |
+| int | 16000000 | 1 | cover | 148.0834 | 148.1800 | 1.00 |
+| int | 16000000 | 1 | gaps | 74.1684 | 74.1594 | 1.00 |
+| int | 16000000 | 100 | cover | 1.5961 | 1.5955 | 1.00 |
+| int | 16000000 | 100 | gaps | 0.8460 | 0.8237 | 0.97 |
+| int | 16000000 | 100 | skew | 74.2633 | 74.2601 | 1.00 |
+| int | 16000000 | 10000 | cover | 0.2807 | 0.2833 | 1.01 |
+| int | 16000000 | 10000 | gaps | 0.2076 | 0.1877 | 0.90 |
+| int | 16000000 | 10000 | skew | 74.2357 | 76.6500 | 1.03 |
+| int | 16000000 | 1000000 | cover | 0.4474 | 0.6600 | 1.48 |
+| int | 16000000 | 1000000 | gaps | 0.4444 | 0.6532 | 1.47 |
+| int | 16000000 | 1000000 | skew | 74.5351 | 92.0667 | 1.24 |
+
+### 4. Proof on gfx950 (library at `67342f9f`, source tree on `PYTHONPATH`)
+| run | `5daf7903` | `67342f9f` |
+|---|---|---|
+| `python -m unittest` the three cases, `cuda_0` | FAILED (5 int subtests of `invalid_ranges`, `invalid_inferred_range`; the APIC test `x [0 0 0 0 0 0 0 0]` vs `[4 3 2 1 0 0 0 0]`) | Ran 3, OK |
+| same, `cuda_1` | the same failures | Ran 3, OK |
+| `segsort_gaps.py cuda:0` / `cuda:1` (below) | 10 of 20 (every int case fails, floats pass) | 20 of 20 / 20 of 20 |
+| `segsort_endbit` (hipCUB with the commit's kernel and launch shape), `HIP_VISIBLE_DEVICES=0` / `1` | - | 55 of 55 / 55 of 55; selector 1 (odd passes) at end_bit 1, 4, 7, 16, 21, 31, 32; 0 at 8, 14, 24, 28 |
+| `-p test_utils.py --maxjobs 16`, both GPUs | the two int cases above fail | Ran 169, OK (skipped=6: 4 conditional graph nodes, 2 pause/resume) |
+| `-p "test_apic*.py"`, both GPUs | - | Ran 268, OK (skipped=14: CUDA 12.4 conditional-node and pause/resume gates) |
+| `-p test_tile_sort.py`, both GPUs | - | Ran 13, OK |
+| `-p test_hip_alloc_cache.py`, both GPUs | - | Ran 24, OK (skipped=2, the OOM-fill opt-in); 2 expected `out of memory` lines |
+| full default suite, `--maxjobs 16`, `HIP_VISIBLE_DEVICES=0` | Ran 9459, FAILED (failures=6) | **Ran 9459 in 487.5 s, OK (skipped=149)**; 13 error lines (7 x 906, 3 x 719, 2 x 1, 1 x 2), the same set as at `5daf7903` |
+
+No `test_sort*.py` exists in 1.18; the sort tests are in `test_utils.py`, `test_apic_utility_algorithms.py` and `tile/test_tile_sort.py`. Integrity: `git -C projects/warp-1.18/src status --porcelain --untracked-files=no` empty after the commit. `jargon.py --port warp-1.18` clean, `prose.py` clean on the body.
+
+### For the gfx942, nvcc and V100 jobs
+- **Native file for the nvcc check:** `warp/native/sort.cu` (only file changed). New CUDA-side code: a templated `__global__` kernel over thrust `transform_iterator` offsets (two iterator types, `ValidatedSegmentOffset<true/false>`), `__restrict__` pointers, `<<<>>>` launch, `cudaGetLastError()`.
+- **gfx942** (owed by the ruling): `python -m warp.tests -s autodetect -p test_utils.py` and `-p "test_apic*.py"` at `67342f9f`, plus `segsort_gaps.py` on each GPU. Expected: no change there (8-bit passes, no copy launch), so this is the even-pass control.
+- **V100**, the fork's CUDA build at `67342f9f`, and the same at `5daf7903` to learn whether CUB ends in the alternate half there: `python -m unittest warp.tests.test_utils.TestUtils.test_segmented_sort_pairs_invalid_ranges_cuda_0 warp.tests.test_utils.TestUtils.test_segmented_sort_pairs_invalid_inferred_range_cuda_0 warp.tests.test_apic_utility_algorithms.TestApicSegmentedSort.test_capture_with_invalid_segmented_sort_range_cuda_0`; `python -m warp.tests -s autodetect -p test_utils.py`; `-p "test_apic*.py"`; `-p test_tile_sort.py`; `python segsort_gaps.py cuda:0`. Optionally `segsort_bench.py cuda:0 <label> int` at both shas for CUDA's cost (zero if CUB's selector stays 0 for 32-bit keys).
+
+### Surface accounting
+`feature:segment-offset-validation` stays `owed`, reason updated: fixed at `67342f9f` with the gfx950 proof above; still owes gfx942 at the new head, the nvcc check and the V100 run. `surface.py check warp-1.18`: fully accounted for.
+
+### Stage and what is next
+Stage stays `porting`, lock released (`port-lock warp-1.18 --release`). `head_sha` is `67342f9f`. Next: the nvcc check of `sort.cu` and the gfx942 run (separate jobs), the V100 run when the cluster is back, then the rest of Phase 3 as the previous section lists (gfx1201 host, the two-GPU `check_p2p()` override run on gfx950).
+
+### Scripts
+`agent_space/run.sh` (`run.sh <label> <seconds> <python args>`):
+```bash
+#!/bin/bash
+# Run python with the source tree on PYTHONPATH, a fresh kernel cache, no core dumps and a time limit.
+# Usage: agent_space/run.sh <label> <seconds> <python args...>
+label=$1; secs=$2; shift 2
+A=$(cd "$(dirname "$0")" && pwd)
+ulimit -c 0
+export WARP_CACHE_PATH=$(mktemp -d "$A/cache/$label.XXXX")
+export PYTHONPATH=$A/../projects/warp-1.18/src${PYTHONPATH:+:$PYTHONPATH}
+cd "$A/../projects/warp-1.18/src"
+timeout -k 30 "$secs" "$FLEET_VENV/bin/python" "$@" > "$A/logs/$label.log" 2>&1
+rc=$?
+echo "$label rc=$rc"
+exit $rc
+```
+
+`agent_space/build.sh`:
+```bash
+#!/bin/bash
+# Build the fork's native library for gfx950. Usage: agent_space/build.sh
+set -e
+P=$FLEET_VENV/bin/python
+R=$($P -m rocm_sdk path --root)
+cd "$(dirname "$0")/../projects/warp-1.18/src"
+exec $P build_lib.py --rocm-path "$R" --hip-arch gfx950 -j 32 --no-rocm-rpath
+```
+
+`agent_space/probes/segsort_gaps.py` (`run.sh <label> 900 <path>/segsort_gaps.py cuda:0`):
+```python
+# wp.utils.segmented_sort_pairs with gaps, empty, reversed, negative and out-of-range segments, int and float keys,
+# eager and under wp.ScopedCapture (launched three times). Every element outside the valid segments, and the scratch
+# half's contract aside, must be unchanged; every valid segment must be sorted stably. Usage: python segsort_gaps.py <device>
+import sys
+
+import numpy as np
+
+import warp as wp
+
+device = sys.argv[1]
+wp.init()
+rng = np.random.default_rng(7)
+
+
+def make_segments(n, num_segments):
+    # random disjoint segments with gaps, plus empty, reversed, negative and past-the-end ones
+    cuts = np.sort(rng.choice(np.arange(n + 1), size=2 * num_segments, replace=True))
+    starts, ends = cuts[0::2].copy(), cuts[1::2].copy()
+    kinds = rng.integers(0, 6, size=num_segments)
+    starts[kinds == 1] = ends[kinds == 1]  # empty
+    s, e = starts[kinds == 2].copy(), ends[kinds == 2].copy()
+    starts[kinds == 2], ends[kinds == 2] = e + 1, s  # reversed
+    starts[kinds == 3] = -1 - starts[kinds == 3]  # negative start
+    ends[kinds == 4] = n + 1 + ends[kinds == 4]  # past the end
+    return starts.astype(np.int32), ends.astype(np.int32)
+
+
+def reference(keys, values, n, starts, ends):
+    k, v = keys.copy(), values.copy()
+    for s, e in zip(starts, ends):
+        if s < 0 or e < s or e > n:
+            continue
+        order = np.argsort(k[s:e], kind="stable")
+        k[s:e], v[s:e] = k[s:e][order], v[s:e][order]
+    return k, v
+
+
+failures = 0
+cases = 0
+for key_type in (int, float):
+    np_type = np.int32 if key_type is int else np.float32
+    for n, num_segments in ((1, 1), (20, 3), (1000, 17), (100000, 300), (1 << 20, 4000)):
+        for captured in (False, True):
+            if key_type is int:
+                keys_np = rng.integers(-(1 << 31), (1 << 31) - 1, size=2 * n, dtype=np.int64).astype(np.int32)
+            else:
+                keys_np = rng.standard_normal(2 * n).astype(np.float32)
+            values_np = np.arange(2 * n, dtype=np.int32)
+            starts, ends = make_segments(n, num_segments)
+            exp_k, exp_v = reference(keys_np[:n], values_np[:n], n, starts, ends)
+
+            keys = wp.array(keys_np, dtype=key_type, device=device)
+            values = wp.array(values_np, dtype=int, device=device)
+            d_starts = wp.array(starts, dtype=int, device=device)
+            d_ends = wp.array(ends, dtype=int, device=device)
+            if captured:
+                with wp.ScopedCapture(device) as capture:
+                    wp.utils.segmented_sort_pairs(keys, values, n, d_starts, d_ends)
+                for _ in range(3):
+                    wp.copy(keys, wp.array(keys_np, dtype=key_type, device=device))
+                    wp.copy(values, wp.array(values_np, dtype=int, device=device))
+                    wp.capture_launch(capture.graph)
+            else:
+                wp.utils.segmented_sort_pairs(keys, values, n, d_starts, d_ends)
+            got_k, got_v = keys.numpy()[:n], values.numpy()[:n]
+            ok = np.array_equal(got_k, exp_k) and np.array_equal(got_v, exp_v)
+            cases += 1
+            if not ok:
+                failures += 1
+                bad = np.nonzero((got_k != exp_k) | (got_v != exp_v))[0]
+                print(f"FAIL {key_type.__name__} n={n} segments={num_segments} captured={captured}: {bad.size} wrong, first {bad[:8]}")
+            else:
+                print(f"ok   {key_type.__name__} n={n} segments={num_segments} captured={captured}")
+print(f"{cases - failures} of {cases} cases OK on {device}")
+sys.exit(1 if failures else 0)
+```
+
+`agent_space/probes/segsort/segsort_endbit.hip` (`hipcc -O2 --offload-arch=gfx950 -std=c++17 segsort_endbit.hip -o segsort_endbit`, then `LD_LIBRARY_PATH=$(python -m rocm_sdk path --root)/lib ./segsort_endbit`):
+```cpp
+// hipCUB DeviceSegmentedRadixSort::SortPairs on DoubleBuffers, as Warp's sort.cu calls it, followed by the fixed
+// copy-back (segmented_sort_copy_back_kernel and its launch shape, copied from sort.cu) instead of the old full copy, for end_bit 1 to 32.
+// Segments have gaps and include empty, reversed, negative and past-the-end pairs, mapped to [0, 0) as Warp's
+// validated offsets do. Checks against a host stable sort on the low end_bit bits; outside the segments nothing may
+// change. Usage: ./segsort_endbit
+#include <algorithm>
+#include <cstdio>
+#include <numeric>
+#include <random>
+#include <vector>
+#include <hip/hip_runtime.h>
+#include <hipcub/hipcub.hpp>
+
+#define CHECK(x) do { hipError_t e = (x); if (e != hipSuccess) { printf("%s: %s\n", #x, hipGetErrorString(e)); exit(1); } } while (0)
+
+template <typename KeyType, typename BeginOffsets, typename EndOffsets>
+__global__ void segmented_sort_copy_back_kernel(
+    BeginOffsets begin_offsets,
+    EndOffsets end_offsets,
+    int num_segments,
+    int threads_per_segment,
+    const KeyType* __restrict__ src_keys,
+    KeyType* __restrict__ dst_keys,
+    const int* __restrict__ src_values,
+    int* __restrict__ dst_values
+)
+{
+    const int64_t thread = int64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    const int segment = int(thread / threads_per_segment);
+    if (segment >= num_segments)
+        return;
+    const int64_t begin = begin_offsets[segment] + thread % threads_per_segment;
+    const int64_t end = end_offsets[segment];
+    if (dst_keys) {
+#pragma unroll 4
+        for (int64_t i = begin; i < end; i += threads_per_segment)
+            dst_keys[i] = src_keys[i];
+    }
+    if (dst_values) {
+#pragma unroll 4
+        for (int64_t i = begin; i < end; i += threads_per_segment)
+            dst_values[i] = src_values[i];
+    }
+}
+
+static int run(int n, int num_segments, int end_bit, std::mt19937& rng)
+{
+    std::vector<int> keys(2 * n), values(2 * n), begins(num_segments), ends(num_segments);
+    for (auto& k : keys) k = int(rng());
+    std::iota(values.begin(), values.end(), 0);
+    std::vector<int> cuts(2 * num_segments);
+    for (auto& c : cuts) c = int(rng() % (n + 1));
+    std::sort(cuts.begin(), cuts.end());
+    for (int s = 0; s < num_segments; ++s) {
+        int b = cuts[2 * s], e = cuts[2 * s + 1];
+        switch (rng() % 6) {
+            case 1: b = e; break;              // empty
+            case 2: std::swap(b, e); b += 1; break;  // reversed
+            case 3: b = -1 - b; break;         // negative
+            case 4: e = n + 1 + e; break;      // past the end
+        }
+        // Warp's ValidatedSegmentOffset maps an invalid pair to [0, 0)
+        if (b < 0 || e < b || e > n) b = e = 0;
+        begins[s] = b; ends[s] = e;
+    }
+    const unsigned mask = end_bit == 32 ? 0xffffffffu : ((1u << end_bit) - 1);
+    std::vector<int> ek(keys.begin(), keys.begin() + n), ev(values.begin(), values.begin() + n);
+    for (int s = 0; s < num_segments; ++s) {
+        std::vector<int> idx(ends[s] - begins[s]);
+        std::iota(idx.begin(), idx.end(), begins[s]);
+        // radix order of int keys over [0, end_bit): the sign bit is flipped only when it is in the range
+        auto rk = [&](int i) { unsigned u = unsigned(keys[i]) ^ (end_bit == 32 ? 0x80000000u : 0u); return u & mask; };
+        std::stable_sort(idx.begin(), idx.end(), [&](int a, int b) { return rk(a) < rk(b); });
+        for (size_t j = 0; j < idx.size(); ++j) { ek[begins[s] + j] = keys[idx[j]]; ev[begins[s] + j] = values[idx[j]]; }
+    }
+
+    int *d_keys, *d_vals, *d_begin, *d_end;
+    CHECK(hipMalloc(&d_keys, sizeof(int) * 2 * n));
+    CHECK(hipMalloc(&d_vals, sizeof(int) * 2 * n));
+    CHECK(hipMalloc(&d_begin, sizeof(int) * num_segments));
+    CHECK(hipMalloc(&d_end, sizeof(int) * num_segments));
+    CHECK(hipMemcpy(d_keys, keys.data(), sizeof(int) * 2 * n, hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(d_vals, values.data(), sizeof(int) * 2 * n, hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(d_begin, begins.data(), sizeof(int) * num_segments, hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(d_end, ends.data(), sizeof(int) * num_segments, hipMemcpyHostToDevice));
+    hipcub::DoubleBuffer<int> k(d_keys, d_keys + n), v(d_vals, d_vals + n);
+    size_t temp = 0;
+    CHECK(hipcub::DeviceSegmentedRadixSort::SortPairs(nullptr, temp, k, v, n, num_segments, d_begin, d_end, 0, end_bit, 0));
+    void* d_temp;
+    CHECK(hipMalloc(&d_temp, temp));
+    CHECK(hipcub::DeviceSegmentedRadixSort::SortPairs(d_temp, temp, k, v, n, num_segments, d_begin, d_end, 0, end_bit, 0));
+    const bool ck = k.Current() != d_keys, cv = v.Current() != d_vals;
+    if (ck || cv) {
+        // the launch shape of segmented_sort_copy_back in sort.cu
+        const int64_t threads_wanted = ((int64_t(n) + num_segments - 1) / num_segments + 3) / 4;
+        int64_t tps = 64;
+        if (threads_wanted > 256)
+            tps = (threads_wanted + 255) / 256 * 256;
+        else
+            while (tps < threads_wanted)
+                tps *= 2;
+        const unsigned blocks = unsigned((int64_t(num_segments) * tps + 255) / 256);
+        segmented_sort_copy_back_kernel<<<blocks, 256>>>(d_begin, d_end, num_segments, int(tps), k.Current(),
+                                                         ck ? d_keys : nullptr, v.Current(), cv ? d_vals : nullptr);
+    }
+    CHECK(hipGetLastError());
+    CHECK(hipDeviceSynchronize());
+    std::vector<int> gk(n), gv(n);
+    CHECK(hipMemcpy(gk.data(), d_keys, sizeof(int) * n, hipMemcpyDeviceToHost));
+    CHECK(hipMemcpy(gv.data(), d_vals, sizeof(int) * n, hipMemcpyDeviceToHost));
+    int wrong = 0;
+    for (int i = 0; i < n; ++i) wrong += gk[i] != ek[i] || gv[i] != ev[i];
+    printf("n %7d segments %5d end_bit %2d: selector %d, %d wrong\n", n, num_segments, end_bit, k.selector, wrong);
+    hipFree(d_temp); hipFree(d_keys); hipFree(d_vals); hipFree(d_begin); hipFree(d_end);
+    return wrong != 0;
+}
+
+int main()
+{
+    hipDeviceProp_t p;
+    CHECK(hipGetDeviceProperties(&p, 0));
+    printf("device %s\n", p.gcnArchName);
+    std::mt19937 rng(11);
+    int failures = 0, cases = 0;
+    for (int end_bit : {1, 4, 7, 8, 14, 16, 21, 24, 28, 31, 32})
+        for (auto nm : {std::pair<int, int>{20, 3}, {5000, 40}, {300000, 700}, {300000, 30000}, {1000, 1}}) {
+            failures += run(nm.first, nm.second, end_bit, rng);
+            ++cases;
+        }
+    printf("%d of %d cases OK\n", cases - failures, cases);
+    return failures != 0;
+}
+```
+
+`agent_space/probes/segsort_bench.py` (`segsort_bench.py <device> <label> [int,float]`; swap `warp/bin/warp.so` between builds, interleave):
+```python
+# Time wp.utils.segmented_sort_pairs (GPU events around the sort only, inputs restored outside the timed region),
+# median of 30 after 5 warm-ups. Segments cover [0, n) with equal sizes ("cover"), the first half of each slot
+# ("gaps"), or one segment over [0, n/2) and equal ones over the rest ("skew"). Usage: python segsort_bench.py <device> <label> [int,float]
+import sys
+
+import numpy as np
+
+import warp as wp
+
+device, label = sys.argv[1], sys.argv[2]
+wp.init()
+rng = np.random.default_rng(3)
+
+key_types = {"int": int, "float": float}
+for key_type in [key_types[k] for k in (sys.argv[3] if len(sys.argv) > 3 else "int,float").split(",")]:
+    for n in (10_000, 1_000_000, 16_000_000):
+        for num_segments in (1, 100, 10_000, n // 16):
+            for layout in ("cover", "gaps", "skew"):
+                bounds = np.linspace(0, n, num_segments + 1).astype(np.int32)
+                starts = bounds[:-1].copy()
+                ends = bounds[1:].copy() if layout == "cover" else (starts + (bounds[1:] - starts) // 2).astype(np.int32)
+                if layout == "skew":
+                    if num_segments == 1:
+                        continue
+                    # one segment over the first half, the others equal over the second half
+                    rest = np.linspace(n // 2, n, num_segments).astype(np.int32)
+                    starts = np.concatenate(([0], rest[:-1])).astype(np.int32)
+                    ends = np.concatenate(([n // 2], rest[1:])).astype(np.int32)
+                if key_type is int:
+                    keys_np = rng.integers(-(1 << 31), (1 << 31) - 1, size=2 * n, dtype=np.int64).astype(np.int32)
+                else:
+                    keys_np = rng.standard_normal(2 * n).astype(np.float32)
+                src_k = wp.array(keys_np, dtype=key_type, device=device)
+                src_v = wp.array(np.arange(2 * n, dtype=np.int32), dtype=int, device=device)
+                keys = wp.empty_like(src_k)
+                values = wp.empty_like(src_v)
+                d_starts = wp.array(starts, dtype=int, device=device)
+                d_ends = wp.array(ends, dtype=int, device=device)
+                times = []
+                for it in range(35):
+                    wp.copy(keys, src_k)
+                    wp.copy(values, src_v)
+                    e0 = wp.Event(device, enable_timing=True)
+                    e1 = wp.Event(device, enable_timing=True)
+                    wp.record_event(e0)
+                    wp.utils.segmented_sort_pairs(keys, values, n, d_starts, d_ends)
+                    wp.record_event(e1)
+                    wp.synchronize_device(device)
+                    if it >= 5:
+                        times.append(wp.get_event_elapsed_time(e0, e1))
+                print(
+                    f"{label} {key_type.__name__:5s} n={n:9d} segments={num_segments:8d} {layout:5s} "
+                    f"median_ms={np.median(times):.4f}"
+                )
+                sys.stdout.flush()
+```
+
+`agent_space/probes/bench_table.py` (`bench_table.py <logdir> <prefix> <base> <variant>...`, logs named `<prefix>-<variant>-r<n>.log`):
+```python
+# Tabulate segsort_bench.py logs: per case the minimum over repeat runs of each variant's median, and the ratio to
+# the first variant. Usage: python bench_table.py <logdir> <prefix> <variant> [<variant> ...]
+import glob
+import re
+import sys
+
+logdir, prefix, variants = sys.argv[1], sys.argv[2], sys.argv[3:]
+pat = re.compile(r"\S+ (\w+)\s+n=\s*(\d+) segments=\s*(\d+) (\w+)\s+median_ms=([\d.]+)")
+data = {}
+for v in variants:
+    d = {}
+    for path in glob.glob(f"{logdir}/{prefix}-{v}-r*.log"):
+        for line in open(path):
+            m = pat.match(line)
+            if m:
+                k = m.groups()[:4]
+                d[k] = min(d.get(k, float("inf")), float(m.group(5)))
+    data[v] = d
+base = data[variants[0]]
+print(f"| key | n | segments | layout | " + " | ".join(f"{v} ms" for v in variants) + " | " + " | ".join(f"{v}/{variants[0]}" for v in variants[1:]) + " |")
+print("|---" * (4 + 2 * len(variants) - 1) + "|")
+for k in base:
+    cells = [f"{data[v][k]:.4f}" for v in variants]
+    ratios = [f"{data[v][k] / base[k]:.2f}" for v in variants[1:]]
+    print(f"| {k[0]} | {k[1]} | {k[2]} | {k[3]} | " + " | ".join(cells) + " | " + " | ".join(ratios) + " |")
+```
