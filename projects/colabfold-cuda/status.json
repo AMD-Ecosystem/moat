@@ -23,11 +23,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+      "validated_sha": "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
       "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
       "started_at": "2026-12-19T04:50:40Z",
-      "completed_at": "2026-12-21T09:48:01Z",
-      "updated_at": "2026-12-21T21:56:11Z",
+      "completed_at": "2026-12-21T21:57:54Z",
+      "updated_at": "2026-12-21T21:57:54Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -43,12 +43,21 @@
       },
       "state": "completed",
       "validated_prior": [
-        "770dd6abf2a513355a4e5dbc29f3cca1753851ca",
         "25283b75b757e018ac2f56621332532c84b23b37",
         "ec20b224f76d03c7a319d8a96f5289c975c18d49",
-        "95ab5977764190b17008266554376a8028c75d23"
+        "95ab5977764190b17008266554376a8028c75d23",
+        "ca199dfc72cb5807cedb627969b1efa26e9b8c21"
       ],
-      "last_agent": "reviewer"
+      "last_agent": "reviewer",
+      "carry_forward": {
+        "from": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
+        "to": "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "Delta ca199dfc..e1ce0beb read: three ef2/gate-baseline.*.json files for other cards (MI300X, MI250, W7800), loaded only by ef2/gate.py by card name, never by a binary and never on the MI355X; no host ",
+        "at": "2026-12-21T21:57:54Z",
+        "host_checked": true
+      }
     },
     "linux-gfx90a": {
       "blocked": false,
@@ -108,6 +117,42 @@
         "dceaeb5f5704dd8ab314089a33e691e742634a10",
         "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad"
       ]
+    },
+    "linux-gfx1151": {
+      "blocked": true,
+      "blocked_reason": "Not validated on the TheRock ROCm 10.1.0 libraries: the gfx1151 gates (dceaeb5, carried to f20a43a) passed with the HIP runtime, hipBLASLt and rocBLAS accidentally loaded from a system ROCm 7.2, and a rerun on 10.1.0 hung the GPU on its first case on this host (a host problem, not attributed to the port). Same device code; see notes 'Correction 2026-12-18'.",
+      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+      "failed_sha": null,
+      "started_at": "2026-12-18T03:05:21Z",
+      "completed_at": "2026-12-18T04:52:25Z",
+      "updated_at": "2026-12-19T03:43:59Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "reviewer",
+      "validated_prior": [
+        "dceaeb5f5704dd8ab314089a33e691e742634a10"
+      ],
+      "carry_forward": {
+        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
+        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
+        "at": "2026-12-18T04:52:25Z",
+        "host_checked": true
+      }
     },
     "linux-gfx1201": {
       "blocked": true,
@@ -199,42 +244,6 @@
         "last_session_at": null
       },
       "last_agent": "planner"
-    },
-    "linux-gfx1151": {
-      "blocked": true,
-      "blocked_reason": "Not validated on the TheRock ROCm 10.1.0 libraries: the gfx1151 gates (dceaeb5, carried to f20a43a) passed with the HIP runtime, hipBLASLt and rocBLAS accidentally loaded from a system ROCm 7.2, and a rerun on 10.1.0 hung the GPU on its first case on this host (a host problem, not attributed to the port). Same device code; see notes 'Correction 2026-12-18'.",
-      "validated_sha": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-      "failed_sha": null,
-      "started_at": "2026-12-18T03:05:21Z",
-      "completed_at": "2026-12-18T04:52:25Z",
-      "updated_at": "2026-12-19T03:43:59Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "reviewer",
-      "validated_prior": [
-        "dceaeb5f5704dd8ab314089a33e691e742634a10"
-      ],
-      "carry_forward": {
-        "from": "dceaeb5f5704dd8ab314089a33e691e742634a10",
-        "to": "f20a43af4b5489ffd8d38ada3b2188e0da0d7cad",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "cf-af2/cf-af3 built at dceaeb5 and f20a43a for gfx1151/gfx950/gfx942/gfx90a with TheRock ROCm 10.1.0: codeobj_diff identical (device ISA and exports); delta is one JSON data file read only by af2/gate",
-        "at": "2026-12-18T04:52:25Z",
-        "host_checked": true
-      }
     }
   },
   "license_spdx": "Beerware",
