@@ -2609,3 +2609,22 @@ Result (tree paths normalized before every diff):
 - Installed binaries: 80/90 byte-identical; the 10 that differ (bin/cusz and 9 lib*.so) are the same size and differ only in nvcc's per-build names (anonymous-namespace hashes `_GLOBAL__N__<hex>_`, `_INTERNAL_<hex>_`, `tmpxft_<pid>` temp names) and the section offsets those shift; compile commands are identical, so this is nvcc nondeterminism across two separate builds, not the delta (the 2026-12-17 check saw the same hashes differ).
 
 Verdict: 0bf9e89a does not affect the CUDA backend; configure, compile commands, warnings, test registration and the installed CUSZConfig.cmake are identical to 6022782c. Nothing broke; nothing pushed to the fork.
+
+## Port fix 2026-12-21b (drop HIPARCHS)
+
+windows-gfx1151 porter, answering Finding 1 of "Review 2026-12-21 (0bf9e89a)". New commit on moat-fix-91: `e5f010df` "[ROCm] Drop the HIPARCHS override from the Windows GPU detection" (parent 0bf9e89a; no amend, plain push 0bf9e89a..e5f010df; moat-port untouched at 11140547). `cmake/hip-targets.cmake`: the guard is now `if(WIN32 AND NOT DEFINED CMAKE_HIP_ARCHITECTURES)` and the header comment no longer mentions HIPARCHS; README.md:54 drops "or `HIPARCHS=` (in shell)", leaving `-DCMAKE_HIP_ARCHITECTURES` as the only override. No other file in the fork names HIPARCHS. `python utils/jargon.py --port cuSZ`: clean. Title 64 characters, "Authored with Claude.", fenced Test Plan, no Co-Authored-By.
+
+Check (ROCm 10.2.0 pip SDK `agent_space/cumm_venv`, CMake 3.31.0, Ninja; `lib/llvm/bin` NOT on PATH; scratch `agent_space/cusz91win-d`, script `cfg.sh` = the validation entry's configure with full-path compilers, BUILD_TESTING=ON, PSZ_BUILD_EXAMPLES=on):
+
+```bash
+bash cfg.sh $D/b                                        # rc 0; "GPU targets of this machine: gfx1151"; cache gfx1151; build.ninja 82 x --offload-arch=gfx1151 only
+HIPARCHS=gfx1100 bash cfg.sh $D/benv                    # rc 0; still detects gfx1151; cache gfx1151; 82 x --offload-arch=gfx1151 only (was gfx906 at 0bf9e89a)
+bash cfg.sh $D/b1100 -DCMAKE_HIP_ARCHITECTURES=gfx1100  # rc 0; no detection; 82 x --offload-arch=gfx1100 only
+utils/timeit.sh cuSZ compile -- cmd //c build.cmd       # start /belownormal /wait /b cmake --build $D/b -j8 -> 158/158, rc 0, 0 errors
+```
+
+No GPU tests run (the validator owns them). `advance-head` again printed the harmless cp1252 UnicodeDecodeError traceback before `cuSZ head_sha -> e5f010df`. Release line follow-up (not this round): a322d5d2 on `origin/release/0.19.1.amd0` has the same dead `ENV{HIPARCHS}` guard (both blocks), per the review.
+
+### Squash list (PR preparation, before any update of upstream PR 91)
+
+- The pushed commit 0bf9e89a's message says "when neither CMAKE_HIP_ARCHITECTURES nor HIPARCHS is given". HIPARCHS is not a CMake variable and e5f010df removed the guard, so the squashed message must say "when CMAKE_HIP_ARCHITECTURES is not given" (and fold in e5f010df). Only the squash can fix it; it does not block review-passed.

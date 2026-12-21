@@ -191,3 +191,4 @@
 {"kind":"session","ts":"2026-12-21T19:24:28Z","epoch":1797881068.711742,"event":"end","platform":"windows-gfx1151"}
 {"kind":"phase","ts":"2026-12-21T19:25:16Z","phase":"compile","seconds":26.848,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261221-112058-nvcc-cusz-91c/cc/build-a -j32 -- -k 0"}
 {"kind":"phase","ts":"2026-12-21T19:25:45Z","phase":"compile","seconds":27.503,"exit":0,"cmd":"cmake --build /var/lib/jenkins/fleet/jobs/mi355-20261221-112058-nvcc-cusz-91c/cc/build-b -j32 -- -k 0"}
+{"kind":"phase","ts":"2026-12-21T19:27:49Z","phase":"compile","seconds":66.7,"exit":0,"cmd":"cmd //c D:/Develop/moat/agent_space/cusz91win-d/build.cmd"}
