@@ -3684,3 +3684,50 @@ Side observation (child, not investigated): in round 11's logs every PREFILL_DEC
 ## Ruling 2026-12-21 (jeffdaily): accept gfx1103 under the HIP 11.0 gate; docs-only round 13
 
 Review round 12 question 1: yes. gfx1103 (Radeon 760M/780M) reports HIP 11.0 and gets the defaults with gfx1100; the README and javadocs name it with gfx1101 and gfx1102 as untested. Porter round 13 is docs and comments only: fix review round 12's findings 1 and 2, and add the MI355X and W7800 rows to the key/value cache table now (the reviewer's view on porter question 2), from the measurement sections. Then review, and validation on gfx942, gfx950, gfx1100 and gfx1201 in parallel, the squash, and the upstream PR.
+
+## Porter round 13 (docs and comments only: review round 12's findings, MI355X and W7800 kv-cache rows, gfx1103) (2026-12-21, linux-gfx942, MI300X host)
+
+Requested by Jeff Daily, implementing review round 12's findings 1 and 2 and his ruling of 2026-12-21 (gfx1103 accepted under the HIP 11.0 gate; MI355X and W7800 rows now). Fork `moat-port` 90728d53 -> **71a2689b** (two commits on top, no merge, no amend, no force), `pr-state` none. Stage `changes-requested -> porting` (lock taken by linux-gfx942) -> `ported`. No GPU run (none needed: no code, test or build file changed).
+
+### Toolchain
+
+- One `cp -a` of the review12 job's `tc/jdk` (Temurin 21.0.13.1+2) and `tc/m2` (private Maven repository with TornadoVM 8.3.0-jdk21 from Maven Central); fixtures hard-linked with `cp -al` from its `tc/models-all` (read only). Maven 3.9.6 is the wrapper's own copy in `~/.m2/wrapper` (home directory, not a job). A per-file search of `jdk` and `m2` (`find -type f -print0 | xargs -0 -n 200 grep -l fleet/jobs/`) found nothing, and no symlink under `jdk`, `m2` or `models-all` points into a job directory. `which java` and `python3` resolve to this job (`$FLEET_VENV/bin` first on PATH). No TornadoVM SDK was copied, so the suite ran on the default route (`TORNADOVM_HOME` unset), which the 2026-12-17 CUDA check showed gives the same per-test outcomes as the SDK route.
+- Fork cloned fresh; `protect-fork` run.
+
+### The commits (90728d53..71a2689b)
+
+- **7a434cf7** `[ROCm] Add MI355X and W7800 rows to the key/value cache matrix` (62), `docs/architecture/kv-cache-support.md` only:
+  - Granite 4.0 F16 restored on the MI300X: row 3's weights now "F16, Q8_0 (Mistral: Q8_0)", evidence "Granite 4.0 1B F16/Q8_0 (F16 rel L2 7.7e-4)" (round 11, `GpuFp16KvGranite4F16AccelTest`, 0.9999997 / 7.74e-4).
+  - Llama-3.2-3B on the MI300X: added to the packed-decode row (family "Llama Q4_0, Llama-3.2-3B Q8_0 / Q4_0, ..."), single-token / batched Q8_0 0.043 / 0.025 and Q4_0 0.065 / 0.028, and with packed-integer-dot left out Q8_0 6.2e-4 / 9.8e-4 and Q4_0 5.4e-4 / 0.0019 ("Two checks on MI300X at de04cd4a", section 1); the H100 sentence says Llama-3.2-3B was not measured there; the row now names its classes. The Llama, Qwen3 row's claim is made exact: it covers Llama 1B and Qwen3 0.6B, and says Llama-3.2-3B is not covered by it because it misses the bound with the packed decode on.
+  - MI355X (gfx950) and W7800 (gfx1100): two rows each, a dense row and a packed-decode row. Dense rows: the families and modes of the MI300X rows (Llama 1B and Qwen3 0.6B in all three modes, the 8B files batched only, Gemma 4 Q4_0 single-token and batched, Qwen2 / DeepSeek, Phi-3, Granite 3.2 F16/Q8_0, Granite 4.0 Q8_0, Mistral Q8_0, Qwen2-MoE Q4_0 single-token only), with each measurement's aggregate: MI355X cos >= 0.9999902, rel L2 <= 0.0083 (Gemma 4 Q4_0 batched; 0.0031 for the rest), W7800 cos >= 0.9999956, rel L2 <= 0.0031 (Qwen2.5 0.5B F16); top-1 100%; Qwen1.5-MoE 0.040 inside its own bound; "Granite 4.0 F16 not run on this GPU" (no reason claimed). Packed rows, figures from the gfx950 and gfx1100 measurement sections ("Fail both ways" / "Error -> fail"): MI355X Llama 1B Q4_0 0.038, Llama-3.2-3B Q8_0 0.043 / 0.025, Q4_0 0.065 / 0.028, Gemma 4 Q8_0 0.013 / 0.014, Qwen3.5 Q4_0 0.051 and Q8_0 0.084 (worst case; the section gives one figure per class); W7800 Llama 1B Q4_0 0.038, Llama-3.2-3B Q8_0 0.043 / 0.029, Q4_0 0.065 / 0.034, Gemma 4 Q8_0 0.013 / 0.013, Qwen3.5 Q4_0 0.051 / 0.0525, Q8_0 0.084 / 0.065; each with the Llama-3.2-3B figures without packed-integer-dot (MI355X 6.2e-4 / 9.8e-4, 5.4e-4 / 0.0019; W7800 6.2e-4 / 0.0013, 5.5e-4 / 0.0011) and "every one of these comparisons is inside the bound" with it left out. Pair order is single-token / batched throughout; the measurement sections' leave-one-out lists are batched-first, checked against the MI300X row's pairs.
+  - ASCII: the spaced em-dashes before class names in the HIP rows became "; ", and the HIP rows use `>=` / `<=` (the MI300X rows at 90728d53 used U+2265 / U+2264 as the CUDA rows do; the CUDA, OpenCL and Metal rows are upstream's and untouched). No non-ASCII character in any added line.
+- **71a2689b** `[ROCm] Name gfx1103 among the untested GPUs reporting HIP 11.0` (62): README (option paragraph), the `TornadoDevices` class javadoc (the AMD (HIP) list item, now also saying "and were not tested") and the `HIP_RDNA3` javadoc name gfx1103 with gfx1101 and gfx1102. Spotless rewrapped the class javadoc item before the commit (`spotless:apply`, then `spotless:check` clean). `git grep gfx1102` shows no other place to change.
+
+Both messages: rationale, "Authored with Claude.", Test Plan with literal commands, no trailers, ASCII.
+
+Compare: https://github.com/AMD-Ecosystem/jitllm/compare/90728d53...71a2689b
+
+### Gates and checks
+
+- `git diff --stat 90728d53` (at 71a2689b): `README.md` 4, `docs/architecture/kv-cache-support.md` 16, `TornadoDevices.java` 13; 3 files, 19+ / 14-. Every changed `TornadoDevices.java` line is a javadoc `*` line (`git diff 90728d53 -- src/main | grep '^[-+] ' | grep -v '^\S\s*\*'` prints nothing). No test, build or other source file changed.
+- CPU suite at 71a2689b, `./mvnw -B -o clean install` (default route, `JITLLM_TEST_MODELS` at the hard-linked `models-all`): **1234 / 0 / 0 / 1**, BUILD SUCCESS (as round 12 and the round 12 review).
+- `./mvnw -B -o -Pspotless spotless:check`: clean.
+- `python3 utils/jargon.py --port jitllm`: clean (after `git fetch origin main:main` in the fresh clone; without it the tool cannot resolve `main..moat-port`). `python3 utils/prose.py` on both messages: clean. `python3 utils/moatlib.py audit-commits jitllm`: OK. Titles 62 and 62 characters. `git -C projects/jitllm/src status --porcelain`: clean.
+- `git -C projects/jitllm/src push origin moat-port`: 90728d53..71a2689b (`ls-remote` verified). `advance-head jitllm 71a2689b6f2d56340afab33f5d66ff2a77b75b4b`.
+
+### What the review must check
+
+- 7a434cf7: every figure and mode in the ten HIP rows against round 11's MI300X logs, "Two checks on MI300X at de04cd4a" section 1, and the gfx950 and gfx1100 measurement sections (FP16 against FP32 cache bullets, and the packed-decode bullets with their leave-one-out figures); in particular the single-token / batched order of each pair, the W7800's 0.0525 (kept unrounded), and that the MI355X Qwen3.5 figures are given as worst case because the section records one per class.
+- That the MI355X and W7800 dense rows claim no mode the classes do not compare on HIP, and do not claim Granite 4.0 F16.
+- That the Llama, Qwen3 row's claim is now exact (Llama 1B and Qwen3 0.6B; Llama-3.2-3B pointed to the packed row).
+- That no added line in either commit has a non-ASCII character, and the diff from 90728d53 is docs and comments only.
+- 71a2689b: gfx1103 named in all three places with gfx1101 and gfx1102 as reporting HIP 11.0 and untested; the javadoc rewrap is spotless's.
+- Squash list items 14-18 are untouched by this round (they need the PR-preparation squash); the squashed message for 2186ac05 should also name gfx1103 (finding 2's fix text).
+
+### What each validator must run
+
+This round changes no compiled output (javadoc only), so prior evidence at 90728d53 may be carried forward per platform where the tooling accepts it; per Jeff's ruling the validations on gfx942, gfx950, gfx1100 and gfx1201 follow the review in parallel, with the run lists in "Porter round 12", What each validator must run.
+
+### Questions for Jeff
+
+None.

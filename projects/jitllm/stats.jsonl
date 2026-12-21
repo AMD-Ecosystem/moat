@@ -557,3 +557,7 @@
 {"kind":"phase","ts":"2026-12-17T23:10:37Z","phase":"compile","seconds":46.057,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261217-165904-review12-jitllm-prompt/tc/r12-build.sh"}
 {"kind":"phase","ts":"2026-12-17T23:36:48Z","phase":"test","seconds":1497.856,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261217-165904-review12-jitllm-prompt/tc/r12-gpu.sh"}
 {"kind":"session","ts":"2026-12-17T23:48:05Z","epoch":1797551285.337502,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-21T19:06:16Z","epoch":1797879976.818984,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-21T19:09:01Z","phase":"test","seconds":0.002,"exit":127,"cmd":"./mvnw -B -o clean install"}
+{"kind":"phase","ts":"2026-12-21T19:09:41Z","phase":"test","seconds":34.999,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/mi300b-20261221-110432-fix13-jitllm-prompt/moat/projects/jitllm/src && ./mvnw -B -o clean install"}
+{"kind":"session","ts":"2026-12-21T19:10:32Z","epoch":1797880232.073595,"event":"end","platform":"linux-gfx942"}
