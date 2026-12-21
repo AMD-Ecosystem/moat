@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-11-18T16:47:55Z",
+  "updated_at": "2026-12-21T20:54:21Z",
   "head_sha": "f708ce6999ff53713a28821ff1750af57be84721",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
@@ -203,7 +203,14 @@
     "at": "2026-09-08T17:28:29Z",
     "note": "IBM cannot maintain AMD support themselves; they closed #770 and adopted the fork by reference (PR #770 discussion, 2026-09-08)"
   },
-  "fix": null,
+  "fix": {
+    "branch": "moat-sync-f420245",
+    "base_sha": "f708ce6999ff53713a28821ff1750af57be84721",
+    "review_pr": null,
+    "opened_at": "2026-12-21T20:54:21Z",
+    "kind": "sync",
+    "upstream_sha": "f420245ee2999e98916cad6ee98bbab87c6e6d63"
+  },
   "porting_released": {
     "arch": "linux-gfx942",
     "since": "2026-11-09T18:03:04Z",
