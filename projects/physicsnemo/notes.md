@@ -59,3 +59,13 @@ Asked to adopt or decline, jeff answered "Option A": adopt physicsnemo and add i
 ## Ruling 2026-12-17 (jeffdaily): question 1, physicsnemo depends on warp-1.17
 
 Option B: `depends_on` is now `warp-1.17` (the release line released 2026-12-17, validated on linux-gfx942, gfx1100, gfx1201 and windows-gfx1151 at 01543347), so physicsnemo validates against the ROCm Warp 1.17.0 wheel its lock file names. If upstream raises its warp floor before the port lands, the dependency follows the matching line. Question 2 (scope of the gate) is still open and blocks the porter; question 3 does not.
+
+## Ruling 2026-12-21 (jeffdaily): question 2, the gate's scope
+
+Option A, revised:
+- Gate on the core package, upstream's whole `test/` suite (including `experimental/` and its Triton kernels), the multi-GPU shards, `make doctest` and the dataset-free `examples/minimal` scripts.
+- Install and test the optional backends with ROCm builds: ROCm/TransformerEngine, ROCm/apex, PyG with torch_scatter/cluster/sparse, MOAT `cupy`, DGL if a ROCm build exists, and AMD's ROCm-DS ports in AMD-Ecosystem, which keep the RAPIDS Python names: `rmm` from hipMM and `pylibraft` from hipRAFT (also `cuvs` from hipVS if physicsnemo reaches it). ROCm-DS 26.10 targets ROCm 10.0; check whether its wheels or a source build work on ROCm 10.2, and if not record exactly why.
+- Gaps, with upstream's own skips: cuML (no AMD port found, and physicsnemo's code does not import it), NATTEN, nvFuser, TensorRT (MIGraphX is the AMD analogue, not pursued).
+- DALI: a gap this round. AMD's equivalent is rocAL (ROCm/rocAL, a DALI-like Python API, not a drop-in). physicsnemo calls `nvidia.dali` in its climate/ERA5 and mesh datapipes (`external_source`, `normalize`, `resize`, `cast`); the porter sizes a rocAL path for them as a question for Jeff.
+- Scoped out: the full training recipes under `examples/<domain>` and the `benchmarks/` asv suite.
+- earth2grid (option B): an intake for NVlabs/earth2grid starts in parallel; it does not block physicsnemo, and its 33 marked tests stay skipped until it lands.
