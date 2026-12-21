@@ -8415,3 +8415,16 @@ Count by severity: 0 High, 0 Medium, 0 Low. No blocking or non-blocking defects 
     `performance.md`, `diagnosis.md`, `strategy-a-cmake.md`, `strategy-b-torch.md`, `windows.md`, `linux-host-setup.md`,
     `assess-existing-support.md`, `no-hip-equivalent.md`) not implicated by this host-only dispatch change.
 
+## Review 2026-12-20 (Astra, moat-port, 25283b75..ec20b224)
+
+`ec20b224` routes ef2's fast, unsharded, unmasked diffusion attention at
+head width 48 to `mfmaa::tokenRun` on gfx950. Verdict: review-passed. No
+blocking findings independently or from Neon. No GPU runs in this review.
+
+Coverage limits: the identical device ISA does not test host dispatch. The
+porter's gate log covers eight folds, served, batch and samples; the separate
+oracle comparison covers four cases. The multi-GPU and one-rank split paths
+were checked by inspection: both set `EF2_QROWS` and retain `flashGrid`.
+The two call sites in `ef2/src/diffusion.cuh:973,1009` are not two tested
+modes: `denoiseAtLevel` sets `GEMM16 = FAST` at line 1048, so the shipped
+fast denoiser reaches the first site, and `--f32` reaches neither.
