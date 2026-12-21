@@ -6,12 +6,55 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "java-tornadovm",
-  "stage": "unclaimed",
+  "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T21:42:50Z",
-  "updated_at": "2026-12-21T21:42:50Z",
+  "updated_at": "2026-12-21T21:46:02Z",
   "head_sha": null,
-  "depends_on": [],
+  "depends_on": [
+    "TornadoVM"
+  ],
   "porting": null,
   "waivers": {},
-  "platforms": {}
+  "platforms": {
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-21T21:46:02Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/beestream-ai/jitCast/blob/1ea676e688a0dc4e673ebeaa61400a75e6c17d90/LICENSE",
+      "at": "2026-12-21T21:44:51Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "none (README: AMD via OpenCL 'expected to work', untested; INSTALL.md lists the HIP SDK as not yet tested)",
+    "viable": true,
+    "summary": "Java time-series foundation models on TornadoVM (Apache-2.0); port is Java backend gating to admit HIP for the cuBLAS GEMM modes, graph capture and MMA attention on the released TornadoVM 8.3.0 HIP SDK; no CUDA source; Beestream CLA needed before a PR",
+    "at": "2026-12-21T21:46:02Z"
+  }
 }
