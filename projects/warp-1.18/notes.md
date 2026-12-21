@@ -2437,3 +2437,34 @@ Nop variant `k` (replacement text): `#if defined(__HIP_DEVICE_COMPILE__)`, `k` l
 ## Ruling: BVH stack-index shortcut (2026-12-21)
 
 jeff ruled (b) after porting session 8: close the gfx942 ray/sphere remainder with no code change. Session 8 showed the remaining gap is code placement (an 8 `s_nop` pad at the start of `bvh_query()` alone gives 1.17's numbers, timings repeat every 32 bytes, and a 64-byte branch-target alignment build makes every variant equal), not GH-1864's stack index. The fork stays at 67342f9f for this item; no wave32 run or nvcc check is owed for it, and the release notes need no line about it.
+
+## Segmented sort check (gfx1100), 67342f9f
+
+2026-12-21, requested by jeff: the wave32 even-pass control for `67342f9f` "Copy back only the segments after a segmented sort", the counterpart of "Segmented sort check (gfx942), 67342f9f". Not a porter round: `port/warp-1.18` checked out and `orient.sh` run only to sync, no lock taken, no stage or platform change, nothing pushed to the fork. Host: rx7900 fleet host, one AMD Radeon Pro W7800 48GB (`gfx1100`, reported as 45 GiB), dispatcher pin `HIP_VISIBLE_DEVICES=0` kept, `amd-smi process -g 0` empty before and after. Every GPU run under `ulimit -c 0`, `timeout -k 30` and a fresh `WARP_CACHE_PATH` (session 7's `agent_space/run.sh`, unchanged), under `utils/timeit.sh warp-1.18 test`.
+
+**Verdict: no change on gfx1100, as expected.** Every requested run passes at `67342f9f` with the counts of the gfx942 check, and the copy-back kernel never launches: hipCUB's selector is 0 for Warp's 32-bit keys here (8-bit passes, 4 of them, as session 6's section 7 found with `segsort_selector.hip`), and a kernel trace of the gaps probe shows no `segmented_sort_copy_back_kernel` dispatch.
+
+### Environment
+- Job venv `$FLEET_VENV` (Python 3.11.17) came with ROCm 10.1.0 from the image; session 6's command put 10.2.0 in the venv: `pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx1100]==10.2.0"`, then `numpy==1.26.4`; `python -m rocm_sdk version` 10.2.0. `usd-core`, `nlopt` and `pyglet` not installed (none of these files needs them).
+- Fork: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, push URL `DISABLED`, HEAD `67342f9f0173b0b19c797c33ee9ddfc4485e5088` (the tip). No LFS pull; these tests read no LFS asset.
+- Build (session 7's `agent_space/build.sh` with `--hip-arch gfx1100 -j $MAX_JOBS`, `MAX_JOBS=10`, under `utils/timeit.sh warp-1.18 compile`): `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 10 --no-rocm-rpath` -> "Warp build succeeded" (build 70.4 s); 44 warning lines, the known `nodiscard` set, none from `sort.cu`.
+- Integrity: `git -C projects/warp-1.18/src status --porcelain --untracked-files=no` empty after the build and runs.
+
+### Results (`python -m warp.tests -s autodetect ...`, one GPU, so `cpu` + `cuda_0`)
+
+| run | gfx942 check, `67342f9f` | gfx1100, `67342f9f` |
+|---|---|---|
+| `-p test_utils.py --maxjobs 16` | Ran 115, OK (skipped=3) | **Ran 115 in 18.9 s, OK (skipped=3)**; 31 `segmented_sort` cases (15 `cuda_0`), all ok |
+| `-p "test_apic*.py" --maxjobs 16` | Ran 182, OK (skipped=7) | **Ran 182 in 23.3 s, OK (skipped=7)**: 5 conditional graph nodes, 2 pause/resume (the CUDA 12.4 gates) |
+| `-p test_tile_sort.py --maxjobs 16` | Ran 10, OK | **Ran 10 in 61.1 s, OK** |
+| `python -m unittest` the three gfx950 failures (`test_segmented_sort_pairs_invalid_ranges_cuda_0`, `..._invalid_inferred_range_cuda_0`, `TestApicSegmentedSort.test_capture_with_invalid_segmented_sort_range_cuda_0`) | Ran 3, OK | **Ran 3, OK** |
+| session 7's `segsort_gaps.py cuda:0` | 20 of 20 | **20 of 20** |
+| session 7's `segsort_endbit.hip`, SDK `hipcc -O2 --offload-arch=gfx1100 -std=c++17` | 55 of 55; selector 0 at 14, 16, 28, 31, 32 | **55 of 55 OK**; selector **0 at end_bit 14, 16, 28, 31, 32**, 1 at 1, 4, 7, 8, 21, 24, i.e. `ceil(end_bit / 8)` passes, the same table as gfx942; so the copy kernel is right on wave32 where it runs (odd selector) |
+| `rocprofv3 --kernel-trace --output-format csv` around `segsort_gaps.py cuda:0` | 20 of 20; 252 dispatches, 52 segmented radix sort, 0 copy-back | **20 of 20; 252 kernel dispatches, 52 rocPRIM segmented radix sort kernels, 0 `segmented_sort_copy_back_kernel`** |
+
+`Warp CUDA error` lines: 0 in every log; no `FAIL` or `ERROR` line. No failure, so no reruns were needed.
+
+Against session 6 (gfx1100, `5daf7903`, installed wheel): its one-GPU full suite (Ran 9461, OK, skipped=145) included these files, and its two-GPU `test_utils` run was 169 OK (skipped=6); this round's 115 is that file's `cpu` and `cuda_0` cases (each log here has exactly 54, 86 and 3 `cuda_0` cases, the same as the gfx942 check, so 169 - 54 = 115), with the skips' `cuda_1` copies gone. No `5daf7903` tree was rebuilt here: on gfx1100 the old full copy-back and the new one are both no-ops for 32-bit keys (selector 0), and session 6 already passed these files at `5daf7903`.
+
+### What this leaves
+The wave32 even-pass control is done; with gfx942 it shows `67342f9f` changes nothing on the arches whose 32-bit sorts end in the primary half. `feature:segment-offset-validation` still owes the nvcc check of `sort.cu` and the V100 run (surface records unchanged; they are the porter's). The endbit probe's odd-selector rows are wave32 evidence for the copy kernel itself, which Warp's own calls never reach on gfx1100.
