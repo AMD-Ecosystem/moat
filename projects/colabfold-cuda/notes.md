@@ -8848,8 +8848,8 @@ contractions`. Files: `ef2/src/trimul256_mfma.cuh`, `ef2/src/trunk.cuh`. No READ
   leave `trOut` false: the old calls.
 - Kernel names change: `mfma256::lnK` -> `lnK<Plane>` / `lnK<PlaneT>`, `projK<false, 2, 4>` -> `projK<false, 2, 4,
   Plane>` / `<..., PlaneT>`.
-- `bioemu2/src/fasttrunk.cuh` includes `ef2/src/trunk.cuh`, so cf-bioemu2's gfx950 code object changes the same way (not
-  built or run here). cf-af2 and cf-af3 do not include it (code objects below).
+- `bioemu2/src/fasttrunk.cuh:19` includes `ef2/src/trunk.cuh`, but `build.sh:56` excludes bioemu2 from ROCm builds.
+  There is no cf-bioemu2 gfx950 code object in this build. cf-af2 and cf-af3 do not include the header.
 
 ### Evidence (MI355X, gfx950; one GPU per job)
 
@@ -8914,7 +8914,7 @@ trunk saves 349 ms at 1208 tokens and 292 ms at 2278, the library load less the 
 
 ### Not done / for the next roles
 
-- cf-bioemu2 not built or gated here (its gfx950 code object holds the same kernels).
+- cf-bioemu2 is not a supported ROCm target at `ca199dfc`.
 - cf-ef2 multi-GPU (`--gpus=N`, `mgtrunk.cuh`) not run.
 
 ## Review 2026-12-21 (Neon, first reviewer, ef2 one hipBLASLt layout, delta 95ab5977..ca199dfc; findings only)
@@ -9000,3 +9000,18 @@ Count by severity: 0 High, 0 Medium, 2 Low. No code defects found in `ef2/src/tr
     checked and clean; `naming.md` hit on the Test Plan's non-existent `s1208.json` (Finding 1); remaining reference files
     (`faults-textures-interop.md`, `diagnosis.md`, `strategy-a-cmake.md`, `strategy-b-torch.md`, `windows.md`,
     `linux-host-setup.md`, `assess-existing-support.md`, `no-hip-equivalent.md`) not implicated by this delta.
+
+## Review 2026-12-21 (Astra, moat-port, 95ab5977..ca199dfc)
+
+`ca199dfc` uses the incoming NT layout for ef2's outgoing contraction when
+its native gfx950 input stage runs. Verdict: review-passed. No blocking
+findings. No GPU runs in review.
+
+- Squash item: `s1208.json` in the Test Plan is not shipped. Keep the timing
+  in prose unless the command also supplies a way to generate the input.
+- Corrected both bioemu2 references above: the header is shared, but
+  `build.sh:56` excludes that target on ROCm.
+- The library-load result is specific to the measured path. The 1,208-token
+  trace shows 200 NT calls; `--no-mfma-trimul-in` restores 100 TN and 100 NT.
+  The blocked, `PAIR16` and sharded paths retain their own layouts. The
+  one-rank split and multi-GPU paths were checked by inspection, not run.
