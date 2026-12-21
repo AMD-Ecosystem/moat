@@ -1497,3 +1497,27 @@ No CUDA-path difference beyond f708ce69: `git diff 350ff34 f708ce69` (the port's
 Fork tree: `git status --porcelain` empty at both commits (only ignored build output).
 
 Verdict: CUDA gate PASS (compile and link, sm_80 + sm_90) at 990ed6d. This closes the "CUDA compile" item in the 2026-12-21 sync round entry.
+## Review 2026-12-21 (sync round, f708ce69..990ed6d)
+
+Reviewer, linux-gfx942 (MI300X, HIP_VISIBLE_DEVICES=0). Lock taken with `set-state aihwkit linux-gfx942 reviewing --agent reviewer`. Fresh fork clone, branch moat-sync-f420245 at 990ed6d (parents f708ce6 + f420245), `protect-fork` installed. Fork tree clean before and after (`git status --porcelain` empty; only ignored build output).
+
+Scope separation: `diff <(git diff f708ce69 990ed6d) <(git diff 350ff34a f420245e)` differs only in the README.md blob `index` line (the base README carries the port's one-line change), so the merge brings in exactly upstream's 7 commits and nothing of ours. merge-base(f708ce6, f420245) = 350ff34. `git diff upstream/master 990ed6d --stat` is the port's same 10 files, 356+/23-, as at f708ce6: nothing of the port dropped.
+
+README: our only hunk is still the line-48 simulator description; upstream's rewritten Installation section (Python 3.12-3.14, venv/conda steps) is upstream text untouched by us; the "Running on AMD GPUs (ROCm/HIP)" section is upstream's own (#789) and unchanged by the merge. developer_install.rst: the port's hunks (AMD MKL line, gfx/rocminfo paragraph, USE_HIP rows, HIP build block) are unchanged; upstream's conda example there already uses python=3.12.
+
+Pins: `scikit-build >= 0.18.1, < 1` (pyproject build-system and dependencies; uv.lock resolves 0.19.1, requires-python >=3.12) and `python_requires=">=3.12"`. The documented ROCm command `python setup.py build_ext --inplace -DUSE_HIP=ON ...` built here with scikit-build 0.19.1 under Python 3.12.3. No conflict with the ROCm build.
+
+Fact-check runs at 990ed6d on gfx942 (wave64, a platform not in the porter's run). Private venv `<job>/venv312` (Python 3.12.3), TheRock ROCm 10.2.0a20261022 from whl-next: torch 2.16.0a0+rocm10.2.0a20261022, amd-torch-device-gfx942, rocm[libraries,devel] (`rocm-sdk init`); OpenBLAS 0.3.26 built from source into `<job>/deps/openblas` (`make NO_FORTRAN=1 USE_OPENMP=0 TARGET=ZEN`), because the host has no OpenBLAS.
+```
+python setup.py build_ext -j64 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx942 \
+  -DCMAKE_HIP_COMPILER=$R/llvm/bin/clang++ -DROCM_PATH=$R "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R;<job>/deps/openblas" \
+  -DRPU_BLAS=OpenBLAS -DRPU_USE_TORCH_BUFFERS=OFF -DCMAKE_BUILD_TYPE=Release
+PYTHONPATH=src python -m pytest -q -p no:cacheprovider -n 8 -rf tests/test_inference.py tests/test_inference_tiles.py tests/test_torch_tiles.py
+```
+Build rc=0, 0 errors, 126 s; `rpu_base.cuda.is_compiled()` -> True. Tests: **437 passed, 55 skipped, 0 failed** (= porter's 406 for torch+inference tiles plus upstream's 31 new test_inference cases).
+
+Noise-model change (d829ef7, #846): pure Python, device-agnostic (`randn_like`, elementwise ops), no HIP-relevant code. Upstream's new tests use CPU tensors only, so a device check was run (agent_space script): with g_max = ref/2 and ref, programming-noise std ratio on cuda (HIP) tensors is exactly 2.0 for PCMLikeNoiseModel (ref 25 uS) and ReRamWan2022NoiseModel (ref 40 uS), same as CPU; g_max = 2*ref raises ValueError on both; an AnalogLinear(64, 32) InferenceRPUConfig tile with each default noise model, `.cuda()`, programmed and drifted (86400 s), gives finite outputs on cuda:0. Nothing the HIP build or AMD numerics treats differently. (Upstream's other ReRAM class at reram.py:250/277 still uses `coeff_g_max_reference`; upstream's code, not a port matter.)
+
+Commit 990ed6d: title "Merge upstream master f420245e into the ROCm port" (49 chars, no [ROCm] prefix; earlier sync merges used one, but the merge adds no HIP lines, so the rule does not require it), rationale, "Authored with Claude.", fenced Test Plan, no Co-Authored-By, ASCII only. `moatlib.py audit-commits aihwkit` -> OK. `python3 utils/jargon.py --port aihwkit` -> clean (needed a local `master` branch in the clone first). `classify f708ce6 990ed6d` -> mixed, not inert, so revalidation on gfx90a/gfx1100/gfx1151 at 990ed6d stays owed, plus the nvcc compile check before the round goes to jeff.
+
+No findings. Verdict: review-passed.
