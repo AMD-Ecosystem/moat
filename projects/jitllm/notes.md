@@ -3680,3 +3680,7 @@ Side observation (child, not investigated): in round 11's logs every PREFILL_DEC
 ### Questions for Jeff
 
 1. **gfx1103 (Radeon 760M/780M integrated GPU) reports HIP 11.0 and gets the defaults with gfx1100.** Recommendation: accept it and name it in the docs with gfx1101 and gfx1102 as untested. It is the same RDNA3 ISA, with WMMA and wave32, and excluding it would need a `gcnArchName` check that upstream's version-based gate does not have.
+
+## Ruling 2026-12-21 (jeffdaily): accept gfx1103 under the HIP 11.0 gate; docs-only round 13
+
+Review round 12 question 1: yes. gfx1103 (Radeon 760M/780M) reports HIP 11.0 and gets the defaults with gfx1100; the README and javadocs name it with gfx1101 and gfx1102 as untested. Porter round 13 is docs and comments only: fix review round 12's findings 1 and 2, and add the MI355X and W7800 rows to the key/value cache table now (the reviewer's view on porter question 2), from the measurement sections. Then review, and validation on gfx942, gfx950, gfx1100 and gfx1201 in parallel, the squash, and the upstream PR.
