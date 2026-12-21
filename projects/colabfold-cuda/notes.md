@@ -8355,3 +8355,63 @@ rna-hairpin, equal elsewhere within 3%); everything upstream of the sampler is i
 
 - Dumps from the sampler's first step only (graph replay afterwards); later steps are covered by the gate folds.
 - Not run here: cf-ef2 multi-GPU (`EF2_QROWS` keeps `flashGrid`), the 6B models, end-to-end profile.
+
+## Review 2026-12-20 (Neon, first reviewer, cf-ef2 token attention, delta 25283b75..ec20b224; findings only)
+
+Scope: `colabfold-cuda` `moat-port` delta `25283b75..ec20b224` (commit `ec20b224`, 2 files changed:
+`ef2/src/diffusion.cuh` +16/-8, `README.md` +2/-1) plus the porter notes (`notes.md:8248-8357`). 0 commits behind
+`origin/main`, `cpp` submodule clean at `e81cee2db96884b18ab235133b5ea0d33243033b`, `jargon.py --port colabfold-cuda`
+clean (and clean over `origin/main..ec20b224`), no modified tracked files in the fork clone, no new `## Lesson for`
+sections, no work lock taken, no verdict recorded, no state changed, no GPU runs.
+
+### Findings
+
+Count by severity: 0 High, 0 Medium, 0 Low. No blocking or non-blocking defects found.
+
+### Verification
+
+- **Dispatch conditions and `mfmaa::tokenRun` contract (`ef2/src/diffusion.cuh:939-949`, `af3/src/flash_mfma.cuh:438-501`):**
+  - `tokenAttention()` replaces both `flashGrid<half>` calls in `tokenBlock()` (`ef2/src/diffusion.cuh:955-973` under
+    `GEMM16 && d.flashBias`, and `996-1009` under `d.flashBias`); no other `ef2` call site exists.
+  - Guard `!EF2_QROWS && D == 48 && d.stride % 8 == 0 && mfmaa::tokenReady()` matches `tokenRun`'s contract:
+    - Masks: `ef2` token attention has no token/key mask (previously `mask = nullptr`, f32 path has no mask); all bias
+      entries are finite outputs of `layerNorm(pair) @ pairBiasWeights` scaled by `log2(e)`.
+    - Sharded / multi-GPU (`EF2_QROWS`): multi-GPU refuses `mg::WORLD > (T + 15) / 16` (`ef2/src/ef2.cu:220`) and sets
+      `EF2_QROWS = sh::storedRows(T, mg::RANK) > 0` (`ef2.cu:510`) whenever `EF2_ZS` is non-null (both multi-GPU and
+      single-card `splitOne`), so sharded query rows always take `flashGrid<half>` with
+      `FLASH_QLO`/`FLASH_QHI`/`FLASH_BIAS_ROWS` set and cleared; `tokenAttention()` returns before touching those
+      globals when `tokenRun` runs.
+    - Bias layout and stride: both the streamed path (`ef2/src/diffusion.cuh:657-660, 682-683`) and the whole-pair path
+      (`713-717`) allocate `[heads, T, d.stride]` of `half` when `!EF2_QROWS`, zero-fill padding columns `[T, d.stride)`
+      with `cudaMemsetAsync(..., STREAM)`, and write `pb * 1.4426950408889634f` (`log2(e)`). `d.stride = (T + 7) / 8 * 8`
+      (`642`), checked `d.stride % 8 == 0`, giving 16-byte row alignment for `load8` in `loadBias`.
+    - `qkvg`, `qBias`, `oh`, `rows`, `scale`: `qh` is `[1, T, 4 * C]` f16 (`[Q|K|V|gate]`, `C = Hh * 48`, 16-byte
+      aligned), `oh` is `[1, T, C]` f16 (8-byte aligned), `qBias` is `F(B + "attention/queryBias")` (`[C]` f32), `rows = 1`,
+      `scale = 1.f / sqrtf((float)D)`. `gridK<TokenConfig, true>` clamps queries to `n - 1`, guards tail K/V and bias
+      loads against `n`, never reads `qh`'s uninitialized trailing padding rows, adds f32 `qBias` before f16 rounding,
+      and multiplies `scale` by `LOG2E`.
+  - Sample counts, batch, served, and graph capture: `--samples=N` runs `sample()` sequentially with `rows = 1`
+    (`ef2/src/ef2.cu:565-567`). `sample()` runs step 0 outside graph capture (`ef2/src/sampler.cuh:105`), initializing
+    `mfmaa::tokenReady()`'s static flag before step 1 captures `denoiseAtLevel`; `tokenRun` launches `gridK` directly on
+    `STREAM` with no capture-illegal calls and holds no cross-job state keyed on `T` or addresses (safe for `--serve`,
+    `--batch`, and `--warm`).
+- **`--f32` / `--exact` isolation:** `processSettings()` (`af3/src/common.cuh:159-160`) rewrites `--exact` to `--f32`;
+  `ef2/src/ef2.cu:697-699` sets `FAST = false`; `ef2/src/diffusion.cuh:641` sets `d.flashBias = false`; both calls to
+  `tokenAttention()` sit behind `d.flashBias`, so `--f32`/`--exact` (and `grad/test_ef2diff.cu:59`) always enter the
+  float32 cuBLAS + `biasSoftmaxK` path (`1014-1031`). In served mode `jobPrecisionFlag()` (`ef2.cu:866`) refuses a
+  precision mismatch.
+- **HIP-only switch, CUDA neutrality, and commit hygiene:**
+  - `--no-mfma-token-attn` is parsed solely under `#if defined(__HIP__)` in `af3/src/common.cuh:108-122, 161-171` (taken
+    out of `argv` in `main()` before `mg::launch`, `standalone::main`, and `foldMain`).
+  - On CUDA (`!defined(__HIP__)`), `af3/src/flash_mfma.cuh:518-525` (unconditionally included via `af3/src/flash.cuh:1922`)
+    defines `mfmaa::tokenReady() { return false; }` and an empty `mfmaa::tokenRun(...)` stub, leaving the CUDA path
+    unchanged.
+  - Commit `ec20b224`: 53-char `[ROCm]` title, AI disclosure present, no `Co-Authored-By` trailer, Test Plan with literal
+    commands, ASCII-only in diff and commit message, `jargon.py --port colabfold-cuda` clean, README wording matches the
+    measured 12.8% (~1/8) at 1,208 tokens and 6.8% (~1/15) at 2,278 tokens.
+  - `cuda-to-rocm/references/` sweep: `faults-wavefront.md`, `faults-memory-streams.md`, `faults-numerics.md`,
+    `build-headers-macros.md`, `build-cmake-link.md`, `platform-limits.md`, `validation.md`, `naming.md`,
+    `upstream-sync.md` checked and clean; remaining reference files (`faults-textures-interop.md`, `libraries.md`,
+    `performance.md`, `diagnosis.md`, `strategy-a-cmake.md`, `strategy-b-torch.md`, `windows.md`, `linux-host-setup.md`,
+    `assess-existing-support.md`, `no-hip-equivalent.md`) not implicated by this host-only dispatch change.
+
