@@ -195,3 +195,9 @@
 {"kind":"phase","ts":"2026-12-21T22:04:55Z","phase":"test","seconds":10.017,"exit":0,"cmd":"bash -c cd $S && PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rf $SET"}
 {"kind":"phase","ts":"2026-12-21T22:04:57Z","phase":"test","seconds":2.298,"exit":0,"cmd":"bash -c cd $S && PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rf $SET"}
 {"kind":"session","ts":"2026-12-21T22:05:20Z","epoch":1797890720.288691,"event":"end","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-22T03:37:36Z","phase":"compile","seconds":96.438,"exit":1,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\aihw-win-990\\build.bat"}
+{"kind":"phase","ts":"2026-12-22T03:41:44Z","phase":"compile","seconds":228.634,"exit":1,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\aihw-win-990\\build2.bat"}
+{"kind":"phase","ts":"2026-12-22T03:45:52Z","phase":"compile","seconds":181.532,"exit":1,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\aihw-win-990\\build3.bat"}
+{"kind":"phase","ts":"2026-12-22T03:46:23Z","phase":"compile","seconds":3.878,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\aihw-win-990\\link.bat"}
+{"kind":"phase","ts":"2026-12-22T03:47:01Z","phase":"test","seconds":11.088,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/aihw-win-990/runtests.sh"}
+{"kind":"phase","ts":"2026-12-22T03:48:28Z","phase":"test","seconds":72.829,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/aihw-win-990/runtests.sh"}

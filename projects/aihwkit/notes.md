@@ -1581,3 +1581,42 @@ Comparison: the first four sets match this platform's last full revalidation (20
 CUDA gate: already recorded PASS at 990ed6d ("CUDA compile check 2026-12-21"); not rerun (no toolkit on this host). Jargon: `python3 utils/jargon.py --port aihwkit` -> clean. Docs: README "Running on AMD GPUs (ROCm/HIP)" and developer_install.rst USE_HIP rows/HIP build block present. Fork tree: `git status --porcelain` empty (only ignored build output).
 
 Verdict: PASS at 990ed6d. linux-gfx90a -> completed.
+
+## Revalidation 2026-12-21 (validator, windows-gfx1151, sync tip 990ed6d)
+
+Verdict: **validation-failed** at 990ed6dcebba1e6f9ac3bac00be250188af7609e (`moatlib.py show aihwkit`: head_sha = reviewed_sha = 990ed6d, checked first). The dev line at this head does not reproduce the ROCm 10.2 Windows release-line environment's result: with the build as the sync tip has it, the interpreter aborts silently on the first C++ exception raised into Python, so the first test group cannot complete. Host: Radeon 8060S (gfx1151, wave32 APU), Windows 11, MSVC 14.44 BuildTools, Python 3.12.10, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time. Fresh clone of AMD-Ecosystem/aihwkit into `projects/aihwkit/src`, detached at 990ed6d, `protect-fork` run, no push; `git status --porcelain` empty (build output is untracked/ignored; nothing tracked modified). Scratch, venv and trees under `agent_space/aihw-win-990`.
+
+### Environment (the release line's "Validation 2026-12-09 (validator, windows-gfx1151, laptop)" recipe)
+A `.bat` with PATH = system32 only, `vcvars64`, fresh `python -m venv`, `PIP_CERT=D:\cla-bundle.pem`, TMP/TEMP under the scratch dir; `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1151]" "rocm[libraries,devel]"` -> torch 2.15.0+rocm10.2.0, rocm 10.2.0; `pip install setuptools wheel "scikit-build>=0.18.1,<1" pybind11 cmake ninja mypy scikit-learn scipy requests numpy protobuf tqdm pytest parameterized` (cmake 4.5.1, pybind11 3.1.0, mypy 2.5.0, scikit-build 0.19.1 as resolved); later `torchvision==0.29.2+rocm10.2.0 --no-deps` and `pillow`. Build command, from the repo root, at below-normal priority, wrapped in `utils/timeit.sh aihwkit compile`:
+```
+python setup.py build_ext --inplace -j16 -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1151 \
+  -DCMAKE_C_COMPILER=$ROCM/lib/llvm/bin/clang-cl.exe -DCMAKE_CXX_COMPILER=<same> -DCMAKE_HIP_COMPILER=<same> \
+  -DROCM_PATH=$ROCM "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$ROCM;$ROCM/lib/cmake" -DRPU_BLAS=OpenBLAS \
+  -DOpenBLAS_INCLUDE_DIR=$ROCM/lib/host-math/include/openblas -DOpenBLAS_LIB=$ROCM/lib/host-math/lib/rocm-openblas.lib
+```
+
+### Build: what the dev line needed beyond the documented command (all reproduced from clean)
+1. **scikit-build 0.19.1 (resolved by the dev line's `>=0.18.1,<1`) fails configure** in its own generator probe ("MSVC 1944 does not pass this check", then "HIP language not currently supported by Visual Studio 18 2026"). Pinning `scikit-build>=0.18.1,<0.19` in the venv (what the release line's pyproject does) configures with Ninja. Environment pin only; no source change.
+2. **`RPU_USE_TORCH_BUFFERS` default ON breaks the HIP compile**: `src/rpucuda/cuda/cuda_buffer.h` defines `RPU_CUB_NS_QUALIFIER` as `::cub::` unconditionally under `RPU_TORCH_CUDA_BUFFERS`, so `maximizer.cu` fails ("no member named 'cub' in the global namespace"; hipCUB has no `cub` alias outside its CUDA backend). The release line has the `#if defined(USE_HIP)` -> `hipcub::` branch in that header; the dev line does not. Every earlier dev-line validation on every platform (this notes file, all recipes) passed `-DRPU_USE_TORCH_BUFFERS=OFF`, so that flag was added here as the established recipe.
+3. **The recorded ea1185e link workaround was needed, and exactly that**: `rpu_base` link fails with undefined `c10::cuda::getCurrentCUDAStream`, `c10::cuda::CUDAStream::stream` and `__kmpc_fork_call/__kmpc_for_static_init_4/__kmpc_for_static_fini`. Applied by editing the `rpu_base` block of `_skbuild/win-amd64-3.12/cmake-build/build.ninja` (script `agent_space/aihw-win-990/edit_ninja.py`): `c10_hip.lib torch_hip.lib libomp.lib` prepended to LINK_LIBRARIES, `/WHOLEARCHIVE:RPU_GPU.lib` in LINK_FLAGS, and the full `venv\Scripts\stubgen.exe` path in POST_BUILD, then `cmake --build . --target install`; the built `rpu_base.cp312-win_amd64.pyd` (210,998,784 bytes) was copied to `src/aihwkit/simulator/` by hand (what scikit-build's in-place copy does). One difference from the 2026-11-04 note: torch 2.15 ships no `libomp140.lib`; the MSVC toolset's `lib/x64/libomp.lib` (import library for the same `libomp140.x86_64.dll` that torch ships) satisfied the OpenMP symbols. Import then works: `rpu_base.cuda.is_compiled()` True, torch 2.15.0+rocm10.2.0, device "AMD Radeon(TM) 8060S Graphics".
+Compile 79 steps clean (warnings only) after items 1 and 2.
+
+### Tests (`PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rf`, from the repo root, one process at a time, no retries; test files read first: only `range(100)` loops and the `2**30` mapping limits, no stress loops)
+| Group | Result | Linux 990ed6d (gfx90a/gfx1100) |
+|---|---|---|
+| test_specific_tiles + test_simulator_tiles + test_bindings_tiles | **process exits silently, rc 127, no traceback** | 577 passed / 60 skipped |
+| test_torch_tiles + test_inference_tiles | 406 passed / 55 skipped (10.3 s) | 406 / 55 |
+| test_layers_linear + test_layers_convolution | 566 passed / 216 skipped (43.5 s) | 566 / 216 |
+| test_analog_ctx | 179 passed / 29 skipped, 127 subtests passed (4.7 s) | 179 / 29, 127 subtests |
+| test_inference (#846) | 31 passed (1.2 s) | 31 |
+
+The first group died at `tests/test_simulator_tiles.py::TileTest_FloatingPoint::test_dump_extra` (a CPU tile test; its last step is `assertRaises(RuntimeError)` around `load_extra` with a key removed, i.e. a C++ exception thrown into Python). The run was repeated once with `-v -X faulthandler` only to name the test (same result, same point, nothing on stderr, no WER/System event); no further retry. 8% of the group had passed before the exit (all of test_specific_tiles and the first tests of test_simulator_tiles); test_bindings_tiles never ran. Totals for the whole selection are therefore unknown, not 577/60.
+
+### Cause (static, not rebuilt)
+The `build.ninja` flags of the HIP-language sources (`rpu_base*.cpp`) are `/DWIN32 /D_WINDOWS /O2 /Ob2 /DNDEBUG -std:c++20 --offload-arch=gfx1151 -MD`, with no `/EHsc` and no `/GR`, while the C++ (non-HIP) objects carry `/GR /EHsc`. With clang-cl and no exception flag, a C++ exception raised into the pybind11 module aborts the interpreter. The release line (`release/1.2.0.amd0`, validated on this laptop 577/60 on 2026-12-09) fixes this in `cmake/dependencies_hip.cmake` (`if(WIN32)`: `CMAKE_HIP_FLAGS += /EHsc /GR`, the `-o <OBJECT>` multi-arch fix, a generated `libomp140.x86_64.lib` import library), `CMakeLists.txt` (`c10_hip.lib torch_hip.lib` on RPU_GPU for WIN32), `src/aihwkit/simulator/CMakeLists.txt` (`/WHOLEARCHIVE`, stubgen through the interpreter) and `cuda_buffer.h` (the hipcub branch). `git diff 990ed6d origin/release/1.2.0.amd0 -- CMakeLists.txt cmake src/aihwkit/simulator/CMakeLists.txt src/rpucuda/cuda/cuda_buffer.h` is the porting list. The 2026-11-04 run (ROCm 7.14) passed 577/60 without the flags, so the toolchain change to ROCm 10.2 (CMake/clang-cl HIP flag handling) is what exposed it. Not confirmed by a rebuild with `-DCMAKE_HIP_FLAGS="/EHsc /GR"`: that would be a further workaround and a full recompile, outside this validation's rules.
+
+### Gates not reached
+CUDA no-regression gate: `cuda-not-validated: Windows host, no nvcc on this path`; the Linux validators carry it (see "CUDA compile check 2026-12-21"). Jargon and documentation gates: not run, the GPU run failed first.
+
+### What the porter needs to do
+Port the Windows fixes of the release line into the dev line sync tip (the file list above, plus scikit-build `<0.19`, which is a pyproject pin), so the documented Windows command builds and links without a hand-edited build.ninja, the `RPU_USE_TORCH_BUFFERS=OFF` flag, or a package pin; then this platform needs a full run.
