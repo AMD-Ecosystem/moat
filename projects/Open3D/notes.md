@@ -3554,3 +3554,39 @@ Verdict: completed at a187de7f3 on windows-gfx1151. Open docs nicety from the ea
 
 ## Windows HIP device code is built at -O0 (2026-12-22)
 Evidence only, no fork edit; found on catboost-1.2 (its notes have the driver analysis). ROCm 10.2.0 `clang-cl` does not forward `/O2` (CMake's MSVC-frontend `CMAKE_HIP_FLAGS_RELEASE`) to the HIP device compile, so device code builds at -O0. The validated windows-gfx1151 b7 tree at a187de7f3 (`agent_space/b7`, the documented clang-cl command) has it: `bin/Open3D.dll` holds 2677 gfx1151 kernels and all 2677 use scratch (`.private_segment_fixed_size` > 0), scanned with `D:/Develop/moat/agent_space/fpc/scan_o0.py`; optimized Windows builds (cupy, warp) show 0 to 1 percent. A one-kernel A/B gives 136 bytes scratch with `/O2` and 0 with `/O2 /clang:-Xarch_device /clang:-O3`; TheRock 10.3.0a20261201 and 10.4.0a20261221 `clang-cl` give 0 with plain `/O2`. The Windows tests passed at -O0, so correctness held, but the documented Windows build ships slow kernels. Proposed fix (a person rules; it would be a new commit on moat-fix-7509 and a windows-gfx1151 revalidation, Linux unaffected): append `/clang:-Xarch_device /clang:-O3` to the Release HIP flags in the clang-cl HIP branch near `CMakeLists.txt:525`.
+
+## windows-gfx1151 revalidation at 2ca752c70 with device -O3 (2026-12-22)
+Evidence only, no platform verdict recorded: 2ca752c70 ("[ROCm] Optimize HIP device code in Windows clang-cl builds", appends `/clang:-Xarch_device /clang:-O3` to CMAKE_HIP_FLAGS_RELEASE and _RELWITHDEBINFO under `if(MSVC)` in the HIP branch of CMakeLists.txt) is a local commit on moat-fix-7509 on top of a187de7f3 and is not pushed, so head_sha has not moved. Nothing pushed to the fork. Fork tracked tree clean (only the untracked configure outputs docs/dev_wheels.rst, docs/sycl.rst).
+
+Host and safety as in the a187de7f3 entry: Radeon 8060S gfx1151, AC power (BatteryStatus 2) and STANDBYIDLE AC index 0 checked before the build and before the GPU runs; `ulimit -c 0`; one GPU process at a time; no build during GPU tests; working-set guard (`agent_space/guard8.ps1`, kill above 20 GB) ran during all GPU steps and never fired; TEMP/TMP under D:/Develop.
+
+Build (incremental over the a187de7f3 b7 tree, same toolchain and configure script):
+```
+B=D:/Develop/moat/agent_space/wt-Open3D/agent_space/b7 bash agent_space/o3d_cfg_cl10.sh   # re-run configure, rc 0
+utils/timeit.sh Open3D compile -- env PYTHONPATH=<agent_space/pylib> bash agent_space/o3d_build_cl10.sh tests python-package   # -j 10, BelowNormal priority
+```
+build.ninja before the build: all 53 HIP object compile lines carry `/O2 /Ob2 /DNDEBUG /clang:-Xarch_device /clang:-O3`. Build 82/82, rc 0, 0 FAILED, 401.6 s; all 53 HIP objects recompiled.
+
+Scratch scan (`python -I agent_space/fpc/scan_o0.py <dll>`, gfx1151 code objects):
+| binary | a187de7f3 (device -O0) | 2ca752c70 (device -O3) |
+|---|---|---|
+| bin/Open3D.dll | 2677 of 2677 use scratch (100%) | 219 of 2677 (8%) |
+| open3d_torch_ops.dll | 954 of 954 (100%) | 3 of 954 (0.3%) |
+| pybind.cp311-win_amd64.pyd | 0 kernels | 0 kernels |
+The 219 remaining (`scan_o0_names.py`) are kernels with dynamically indexed private arrays, not -O0 spills: 124 ReduceKernel instances (8 to 80 bytes), 32 KNN kernels (804 and 1208 bytes, the per-thread neighbor heaps), 24 AdvancedIndexer element-wise kernels (1088 bytes, the indexer struct), 6 slab-hash Insert/Find/Erase kernels on MiniVec<5/6> keys (48, 56 bytes), 33 others (44 to 484 bytes). The commit message's "no kernel in the gfx1151 code object of Open3D.dll uses scratch" is therefore not accurate; "the kernels no longer build at -O0 (scratch use falls from all 2677 kernels to 219 that index private arrays)" would be.
+
+GPU, same commands, filters and exclusions as the a187de7f3 entry (driver `agent_space/val8/run_all.sh`, logs in `agent_space/val8/`):
+| run | a187de7f3 | 2ca752c70 |
+|---|---|---|
+| whole `tests.exe --gtest_filter=-*HashMap*:*VoxelBlockGrid*:*MultiThreaded*:*Stress*:*Benchmark*:Dataset.*` | 1808 ran: 1780 pass, 27 skip, 1 fail (known `NNSParityTest.KnnSearchHighDimParityCPU/1`), 147.0 s | identical counts, same single known failure, 138.1 s |
+| (of which GPU-device tests, `/1` and CUDA-named, sum of per-test times) | 40.0 s | 19.8 s |
+| `Linalg/*:*EstimateColorGradients*:Registration/*` | 44/44, 18.8 s | 44/44, 11.2 s |
+| `Registration/*` alone | 18/18, 17.5 s | 18/18, 11.1 s |
+| HashMap and VoxelBlockGrid, one test per process, timeout 120 (`run_hash8.sh`) | 37 pass, `IntegrateExtractMatchesCPU/0` ran 0 tests, no hang; 22.3 s test time | same, no hang; 9.0 s test time |
+| `Dataset.*` (fake USERPROFILE) | 33/33, 45.6 s | 33/33, 1.5 s (not comparable: the first run downloaded 22 datasets into the fake home, this one found them cached) |
+| `python/test/ml_ops` (`run_py2_b7.bat pyrun7.py ml_ops`) | 7358 pass, 114 skip, 0 fail, 84.9 s | 7358 pass, 114 skip, 0 fail, 71.2 s |
+| `python/test` without ml_ops (`run_py2_b7.bat pyrun7.py --ignore=ml_ops .`) | 975 pass, 12 skip, 0 fail, 158.4 s | 975 pass, 12 skip, 0 fail, 20.1 s (much of the drop is likely first-run data downloads and caches, not established) |
+
+Largest per-test speedups in the whole run: ICPColored/1 2.13 to 0.44 s, ComputeFPFHFeature/1 1.67 to 0.26 s, ICPPointToPlane/1 1.67 to 0.41 s, ICPPointToPoint/1 1.63 to 0.39 s, ICPDoppler/1 5.14 to 2.65 s, ReduceSum64bit2DCase3/1 4.97 to 2.33 s. No new failure; no pass/fail count changed in any suite.
+
+Outcome: 2ca752c70 builds and passes every windows-gfx1151 suite with the same counts as a187de7f3, and the GPU portion of the C++ suite runs about twice as fast. Once 2ca752c70 is pushed and head_sha moves, this is the evidence for windows-gfx1151 at that sha (the tree tested is exactly 2ca752c70; the Linux platforms are unaffected by an `if(MSVC)` change).
