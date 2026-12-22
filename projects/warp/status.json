@@ -2,13 +2,13 @@
   "schema_version": 3,
   "name": "warp",
   "upstream_url": "https://github.com/NVIDIA/warp",
-  "fork_url": null,
+  "fork_url": "https://github.com/AMD-Ecosystem/warp",
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "unknown",
-  "stage": "awaiting-fork",
+  "stage": "screened",
   "adopted_at": "2026-11-06T03:30:24Z",
-  "updated_at": "2026-12-22T21:23:32Z",
+  "updated_at": "2026-12-22T21:24:55Z",
   "head_sha": null,
   "depends_on": [],
   "porting": null,
@@ -39,5 +39,12 @@
         "gh_host": "github.com"
       }
     }
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/warp",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-22T21:24:24Z",
+    "reason": "Development line on moat-port in the MOAT-owned AMD-Ecosystem/warp fork (the release lines' fork); amd-integration stays the other AMD team's branch"
   }
 }
