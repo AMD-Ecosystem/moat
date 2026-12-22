@@ -8,7 +8,7 @@
   "ext_type": "shell-nvcc",
   "stage": "review-passed",
   "adopted_at": "2026-12-16T23:53:36Z",
-  "updated_at": "2026-12-22T03:25:36Z",
+  "updated_at": "2026-12-22T03:44:01Z",
   "head_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
   "depends_on": [],
   "waivers": {
@@ -24,10 +24,10 @@
       "blocked": false,
       "blocked_reason": null,
       "validated_sha": "e1ce0bebe2404b465cd79b72bbb13eca2643566c",
-      "failed_sha": "6368a691a3999be0cbb5c32e956c5c858653cbec",
+      "failed_sha": "18f399fc51b60a561a51d4f420652b80ebddf832",
       "started_at": "2026-12-19T04:50:40Z",
       "completed_at": "2026-12-21T21:57:54Z",
-      "updated_at": "2026-12-22T03:03:34Z",
+      "updated_at": "2026-12-22T03:44:01Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -41,14 +41,14 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed",
+      "state": "validation-failed",
       "validated_prior": [
         "25283b75b757e018ac2f56621332532c84b23b37",
         "ec20b224f76d03c7a319d8a96f5289c975c18d49",
         "95ab5977764190b17008266554376a8028c75d23",
         "ca199dfc72cb5807cedb627969b1efa26e9b8c21"
       ],
-      "last_agent": "reviewer",
+      "last_agent": "validator",
       "carry_forward": {
         "from": "ca199dfc72cb5807cedb627969b1efa26e9b8c21",
         "to": "e1ce0bebe2404b465cd79b72bbb13eca2643566c",

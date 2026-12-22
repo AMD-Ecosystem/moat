@@ -10036,3 +10036,111 @@ python3 audit_run.py ef2/gate.py --tmp=<dir>                                    
 - CUDA no-regression gate: not repeated; the reviewer recorded it at this head ("Review 2026-12-22 (linux-gfx950 ...)", nvcc 12.8.93, exit 0).
 - Not run (outside this short run): the `--f32` and all-switches-off arms, `test_trunk.py`, the af2 and ef2 oracle arms (no data in the clone), and timings. This card's device code is identical to e1ce0beb's.
 - No question for a person from this run.
+
+## Validation 2026-12-22 (linux-gfx950, MI355X, validator; 18f399fc: the host delta, and the first af2 oracle arm on this card): FAILED, af2 oracle `data-1brs-template-model5` fast
+
+Validator (Claude Opus), fleet job on an MI355X host, GPU 4 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=4`; `amd-smi process` empty on it before each GPU chain), every GPU command under `ulimit -c 0` and `timeout -s TERM` with a long `-k`, one GPU process at a time. TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69` (this card's earlier toolchain). Fresh recursive clone of `moat-port` at `projects/colabfold-cuda/src`, `18f399fc` (= head_sha = reviewed_sha), `cpp` @ `e81cee2d`. Only cf-af2 ran on the GPU, with DeepMind's AF2 parameters (CC BY 4.0); no AlphaFold 3 weights, no `--accept-model-terms`, no cf-af3 run. No baseline file written, no fork commit. Brief from jeff: (1) record this platform at 18f399fc for the gfx942-only delta; (2) generate the af2 oracle data here and run the af2 oracle arm on the default, `--f32` and `--no-fp8`; a miss other than the ruled `data-test59` under FP8 is a failure for this card, recorded with the evidence, nothing fixed.
+
+**Verdict: `validation-failed` at 18f399fc.** The af2 oracle arm misses one bound outside the ruled case on this card, on the default and on `--no-fp8`: `data-1brs-template-model5` fast atoms 3.03e-2 against 2e-2 (pair 2.23e-3 and block 0 7.09e-4 within). The `e1ce0beb` build gives the same figure to every digit, so it predates this delta; it is the first time this card's af2 path has met the oracle. `--f32`: 16 of 16 ok.
+
+### Part 1: the delta e1ce0beb..18f399fc on this card
+
+- **Code objects.** One clone at one path (`agent_space/cmp/src`), `bash build.sh af2 af3 ef2 --archs=gfx950` at `e1ce0beb`, then at `18f399fc` (through `timeit.sh` compile), then `utils/codeobj_diff.py` per binary (`ROCM_PATH` = the wheel's `_rocm_sdk_devel`): `verdict=identical` for cf-af2 (69 exports), cf-af3 (75) and cf-ef2 (68).
+- **Host code, read** (`git diff e1ce0beb 18f399fc`, 15 files): on a gfx950 card every new branch reduces to its old expression. `builtFor()`/`deviceOk()`/`ready()` accept gfx950 as before (the switch is now read each call from `proc()`, which is set once). `mfmatri::triBothGfx942()` is false off gfx942, so `mfma942` is false in `pairtrack.cuh`'s `triangle()`. In cf-af3's `gridInRun`, `staged = !gfx942()` is true here, so TILE, the 16-byte `outAligned` decline and the `gridInStagedK` launch are the old ones and the function returns before the new unstaged block. cf-af2 and cf-ef2 (no `MFMATRI_GRID_IN_STAGED`) keep `TILE = ROWS` and `outAligned = true`. cf-ef2's new call in `transition256` sits in the `!fused256Big()` branch, which a 160 KB-LDS card never takes. The rest is comments and the README.
+- **Run evidence at this head on this card** (the reviewer's, "Review 2026-12-22 (linux-gfx950 ...)"): af2, af3 and ef2 gates pass at 18f399fc, and 52 folds (26 default, 26 all switches off) are byte-identical between the e1ce0beb and 18f399fc builds. Here, the af2 oracle figure of the case that fails is identical between the two builds (below).
+- **What was recorded.** Absent part 2 this would be `carry-forward colabfold-cuda linux-gfx950 18f399fc binary-equiv --host-checked` on the above. I did not record it: part 2 found a failure at the same head, and a pass and a failure cannot both describe 18f399fc. The platform is recorded `validation-failed` at 18f399fc; `validated_sha` stays `e1ce0beb`. Everything above still holds for whoever re-records this card after the failure is ruled on.
+
+### Part 2: the af2 oracle data, generated on this host
+
+Upstream's recipe (`dev/af2.md`, "To build one") as the gfx942 porter ran it ("Porter round 2026-12-21 (linux-gfx942 ...)"), all under the job directory `<job>/oracle/` (14 GB with the params tarball; not under `~/.cache`, which other jobs share):
+```
+pip install "jax[cpu]==0.10.2" "dm-haiku==0.0.17" ml_collections "etils[epath]" dm-tree chex     # into the job venv (Python 3.11); numpy 2.4.6
+git clone --depth 1 https://github.com/sokrypton/alphafold3 <ref>                                    # 517e0bf (2026-12-20), the gfx942 porter's commit
+curl -L https://storage.googleapis.com/alphafold/alphafold_params_2022-12-06.tar | tar -x -C <params>  # params_model_1_ptm.npz md5 dfca7cd9, as on the MI300X
+JAX_PLATFORMS=cpu PYTHONPATH=<ref>/src python dev/tools/af2/export_weights.py --model <m> --params <params> --reference <ref> --out <job>/oracle/weights-<m>
+                                         # m = model_1_ptm, model_3_ptm, model_1_multimer_v3, model_5_multimer_v3; exit 0 each
+cpp/featurise/af2-featurise <job>/oracle/data/<case> <flags> --recycles=0 --weights=<job>/oracle/weights-<m>      # exit 0 each
+JAX_DISABLE_JIT=1 JAX_PLATFORMS=cpu PYTHONPATH=<ref>/src python af2/oracle.py <job>/oracle/data/<case> --weights <job>/oracle/weights-<m> --model <m> --params <params> --reference <ref> --out <job>/oracle/data/<case>/oracle
+```
+The eight inputs: upstream's `data-6mrr` (its documented example) and the seven earlier hosts use, featurised from the af2 gate's fold-case sequences (`af2/gate.py`'s `chain_sequence`, `SEQ_6MRR`): `data-test59` (`fixtures/test.a3m`, 59 residues, 512 MSA / 1024 extra rows), `data-5caj-seq` and `data-5caj-template` (`--template=fixtures/5caj-crystal.pdb:A`) on model_1_ptm, `data-5caj-seq-model3` on model_3_ptm, `data-1brs` and `data-1brs-template` (`--template=fixtures/1brs-crystal.pdb:A+D`) on model_1_multimer_v3, `data-1brs-template-model5` on model_5_multimer_v3. No-JIT oracles, all exit 0, 56 to 308 s each, eight in parallel on the CPU.
+
+Oracle provenance, MI355X host (`model.bin` md5, first 8). The no-JIT exports of the three templated inputs equal the MI300X host's no-JIT oracles byte for byte; CPU-JIT exports made here of four non-templated inputs equal the MI300X host's CPU-JIT oracles byte for byte. So this card is held to exactly the oracle data the gfx942 records used.
+
+| case (MI355X host export) | no-JIT oracle | CPU-JIT oracle | MI300X host's oracle in its records |
+|---|---|---|---|
+| data-5caj-template | `fbc37073` | | `fbc37073` (no-JIT, post-c0f7a7a) |
+| data-1brs-template | `5e057240` | | `5e057240` (no-JIT) |
+| data-1brs-template-model5 | `5a71b0a3` | | `5a71b0a3` (no-JIT) |
+| data-1brs | `964bac4c` | `510b1311` | `510b1311` (JIT) |
+| data-5caj-seq | `885e2ff8` | `c365875c` | `c365875c` (JIT) |
+| data-5caj-seq-model3 | `1132605e` | `4e29a48e` | `4e29a48e` (JIT) |
+| data-test59 | `c7651981` | `42fbee7f` | `42fbee7f` (JIT) |
+| data-6mrr | `055e8967` | `8302fa92` | none |
+
+### The af2 oracle arm on MI355X (gfx950), 18f399fc
+
+The data and weights copied into the clone's gitignored `af2/` for the runs and removed afterwards. `oracle_arm.py` (agent_space, not committed) runs the gate's own `main()` with `--only=oracles`, the arm's flag appended to every cf-af2 `--oracle` run; the default arm is `python3 af2/gate.py --only=oracles` unchanged.
+```
+python3 oracle_arm.py <src> <tmp>                  # default (= python3 af2/gate.py --only=oracles --tmp=<tmp>): exit 1, 2 case(s) failed
+python3 oracle_arm.py <src> <tmp> --f32            # exit 0, 16 of 16 ok
+python3 oracle_arm.py <src> <tmp> --no-fp8         # exit 1, 1 case(s) failed
+```
+f32 arm, every flag set, MI355X: all eight within 1e-4 / 1e-4 / 1e-5 (atoms 3.1e-7 to 2.2e-5, pair 2.6e-7 to 1.6e-6, block 0 2.1e-7 to 5.4e-7); identical in all five arms run.
+
+Fast arm, MI355X (gfx950) at 18f399fc, relRMS against the no-JIT oracle (atoms / pair / block 0; bound 2e-2 / 5e-3 / 2e-3, `data-1brs` 5e-2 / 1e-2 / 2e-3):
+
+| case, MI355X | default | `--no-fp8` | `--f32` | all nine `--no-mfma-*` (FP8 on) | `--no-mfma-grid-out` alone |
+|---|---|---|---|---|---|
+| data-1brs | 1.03e-2 / 2.97e-3 / 4.96e-4 ok | same ok | 6.68e-6 / 1.61e-6 / 2.64e-7 ok | 1.13e-2 / 4.35e-3 / 7.08e-4 ok | 1.29e-2 / 3.15e-3 / 4.96e-4 ok |
+| data-1brs-template | 1.09e-3 / 1.13e-3 / 6.72e-4 ok | same ok | ok | 6.19e-4 / 1.15e-3 / 8.88e-4 ok | 1.29e-3 / 1.18e-3 / 6.72e-4 ok |
+| data-1brs-template-model5 | **3.03e-2** / 2.23e-3 / 7.09e-4 **FAILED** | same **FAILED** | 8.05e-6 / 6.62e-7 / 3.72e-7 ok | 1.68e-2 / 1.57e-3 / 9.15e-4 ok | 6.23e-3 / 9.87e-4 / 7.09e-4 ok |
+| data-5caj-seq | 1.90e-2 / 3.25e-3 / 3.38e-4 ok (95% of the atoms bound) | same ok | ok | **2.30e-2** / 4.32e-3 / 4.86e-4 **FAILED** | 1.80e-2 / 3.09e-3 / 3.40e-4 ok |
+| data-5caj-seq-model3 | 5.90e-3 / 1.17e-3 / 3.35e-4 ok | same ok | ok | 1.26e-2 / 1.22e-3 / 4.86e-4 ok | 1.62e-2 / 1.25e-3 / 3.34e-4 ok |
+| data-5caj-template | 6.81e-4 / 6.75e-4 / 3.11e-4 ok | same ok | ok | 6.45e-4 / 7.57e-4 / 4.67e-4 ok | 1.12e-3 / 6.75e-4 / 3.11e-4 ok |
+| data-6mrr | 8.63e-4 / 5.14e-4 / 3.55e-4 ok | same ok | ok | 7.90e-4 / 6.09e-4 / 4.80e-4 ok | 7.02e-3 / 5.12e-4 / 3.54e-4 ok |
+| data-test59 | 2.88e-3 / 8.71e-4 / **3.10e-3** FAILED (ruled FP8) | 7.48e-4 / 5.11e-4 / 3.60e-4 ok | ok | 2.37e-3 / 9.10e-4 / **3.12e-3** FAILED (ruled FP8) | 2.13e-3 / 8.57e-4 / **3.09e-3** FAILED (ruled FP8) |
+| arm result | 14 of 16, exit 1 | 15 of 16, exit 1 | 16 of 16, exit 0 | 14 of 16, exit 1 | 15 of 16, exit 1 |
+
+On this card FP8 reaches only `data-test59` (the one deep alignment): every other case reads the same with and without `--no-fp8`. The ruled `data-test59` FP8 miss reads as on gfx942 (block 0 3.10e-3 here, 3.08e-3 to 3.09e-3 there).
+
+Controls, MI355X:
+- **Not this delta.** `cf-af2 af2/data-1brs-template-model5 --weights=af2/weights-model_5_multimer_v3 --oracle=af2/data-1brs-template-model5/oracle --recycles=0` with the e1ce0beb build, the 18f399fc build of the comparison clone and the README build in `src`: atoms 3.027e-2, pair 2.233e-3, block 0 7.085e-4, extra block 0 3.359e-4 from all three.
+- **Deterministic.** The same 3.027e-2 / 2.233e-3 / 7.085e-4 from seven fresh processes (the default arm, the `--no-fp8` arm, the JIT-oracle arm, the bisection's default row and the three builds above).
+- **Not the oracle's JIT mode.** The default arm against the CPU-JIT oracles of the five non-templated inputs: fast figures equal to the no-JIT run to the printed digit (5caj-seq 1.90e-2, 5caj-seq-model3 5.90e-3, 1brs 1.03e-2, 6mrr 8.63e-4, test59 block 0 3.10e-3); f32 figures differ in the second digit (for example 5caj-seq atoms 2.82e-5 against 2.22e-5), all within bound.
+- **Against gfx942.** The same model5 oracle (`5a71b0a3`) read 9.17e-3 fast on the MI300X with generic kernels (notes-archive, "with the templated oracle directories rebuilt without JIT"), and was within bound in the gfx942 18f399fc porter's arm. Here the generic path reads 1.68e-2 and the default 3.03e-2.
+
+### Which switch removes the miss (single switches, fast arm, MI355X, 18f399fc)
+
+`bisect.py` (agent_space) runs the gate's own `run_oracle` on each case with one flag set. Atoms / pair (block 0 moves only with `--no-mfma-transition` and all nine, 3.4e-4 to 4.8e-4 on 5caj, 7.1e-4 to 9.1e-4 on model5):
+
+| flag set, MI355X | data-1brs-template-model5 | data-5caj-seq | data-5caj-seq-model3 |
+|---|---|---|---|
+| default | **3.03e-2** / 2.23e-3 | 1.90e-2 / 3.25e-3 | 5.90e-3 / 1.17e-3 |
+| `--no-mfma-attn` | **3.58e-2** / 2.58e-3 | 1.53e-2 / 2.49e-3 | 7.80e-3 / 1.77e-3 |
+| `--no-mfma-transition` | 1.70e-2 / 1.56e-3 | **2.13e-2** / 4.48e-3 | **2.02e-2** / 1.41e-3 |
+| `--no-mfma-token-attn` | = default | = default | = default |
+| `--no-mfma-trimul-in` | 4.76e-3 / 9.57e-4 | 1.41e-2 / 2.19e-3 | **2.12e-2** / 1.60e-3 |
+| `--no-mfma-trimul-out` | 1.67e-2 / 1.47e-3 | 1.58e-2 / 2.78e-3 | **2.33e-2** / 1.54e-3 |
+| `--no-mfma-trimul-in --no-mfma-trimul-out` | 1.55e-2 / 1.40e-3 | 1.21e-2 / 1.60e-3 | **2.73e-2** / 1.21e-3 |
+| `--no-mfma-grid-in` | 5.59e-3 / 9.76e-4 | **2.12e-2** / 3.92e-3 | **2.79e-2** / 1.14e-3 |
+| `--no-mfma-grid-out` | 6.23e-3 / 9.87e-4 | 1.80e-2 / 3.09e-3 | 1.62e-2 / 1.25e-3 |
+| `--no-mfma-tmpl-attn` | = default | = default | = default |
+| `--no-mfma-ln-heads` | = default | = default | = default |
+| all nine | 1.68e-2 / 1.57e-3 | **2.30e-2** / 4.32e-3 | 1.26e-2 / 1.22e-3 |
+
+(Bold: over the 2e-2 atoms bound.) For the failing case, any one of `--no-mfma-trimul-in`, `--no-mfma-grid-in`, `--no-mfma-grid-out`, `--no-mfma-trimul-out` or `--no-mfma-transition` removes the miss, and so does the pair of triangle switches; `--no-mfma-attn` makes it worse; the token-attention, template-attention and ln-heads switches do not touch cf-af2. The af2 triangle block (the same bf16 block that missed `data-5caj-seq-model3` on gfx942) is one of five contributors, not the one cause: on its own it removes this miss and creates one on 5caj-seq-model3. `--no-mfma-grid-out` is the only single switch that keeps all three cases in bound, and its full arm leaves only the ruled FP8 case. The pair error stays within its 5e-3 bound in every row; the three cases' atoms answer to small pair changes in both directions, and this card's generic path (all nine off) itself misses 5caj-seq (2.30e-2).
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating the clone's local `main` from `origin/main`).
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty at 18f399fc after the copied oracle data and weights were removed.
+- CUDA no-regression compile: not repeated; the reviewer recorded it at this head (nvcc 12.8.93, exit 0).
+- Not run: the af2/af3/ef2 gates' fold arms (the reviewer ran them at this head on this card), cf-af3 and cf-ef2 entirely, the ef2 oracle arm, timings.
+- Records: `set-state colabfold-cuda linux-gfx950 validation-failed` at 18f399fc. No work lock held (a validator takes none; `porting` was already null). Telemetry: builds and arms through `timeit.sh`, session bracketed with `session.sh`.
+
+### Questions for a person (nobody to ask tonight; recommendations)
+
+1. **This card's af2 oracle miss.** Per the brief it is recorded as a failure and nothing was changed. Recommendation: a porter round on gfx950 for cf-af2 that starts from `--no-mfma-grid-out` (the only switch that clears every case, with model5's pair error 2.23e-3 -> 9.87e-4) and checks the af2 form of `mfmatri::gridOutK` on gfx950 against its generic kernel's error the way the gfx942 round did for its `mmaAdd` change (there the f32 output was 1.15x the generic kernel's error before the change). Disabling one kernel by default needs the person's ruling, since several kernels each move these atoms by similar amounts.
+2. **This card's generic path misses the oracle too** (`data-5caj-seq` fast 2.30e-2 with all nine switches off), and turning off any of four native kernels alone sends `data-5caj-seq-model3` over the bound. 5CAJ from its sequence alone is undetermined (22 A from the crystal, pLDDT 31), as 1BRS from its sequences was when it got its own bound (`ORACLE_BOUND_CASE`). Whether the 5caj sequence-only cases need the same treatment, or this card's generic path is wrong there, is a ruling for a person; the all-off arm is not a shipped path, so it does not enter this card's verdict.
+3. **Part 1.** I did not record the carry-forward because the failure stands at the same head (above). If you want this card's 18f399fc record to show the inert delta as well, it is `carry-forward colabfold-cuda linux-gfx950 18f399fc binary-equiv --host-checked` after the failure is resolved or ruled.
+4. **The oracle data** is in this job's directory (`<job>/oracle/data`, `weights-*`, the params and the reference clone), which the fleet may clean up. Recommendation: copy `data-*` and `weights-*` into `~/.cache/localfold-af2-oracle-nojit/` on this host (and the JIT copies into `~/.cache/localfold-af2-oracle/`), as the MI300X host keeps them, so the next MI355X validator needs no regeneration. I did not write outside the job directory.
