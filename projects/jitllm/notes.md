@@ -4858,3 +4858,67 @@ Both hashes are also the ones porter round 16 and its review recorded on MI300X.
 ### Questions for Jeff
 
 None from this run.
+## Validation 2026-12-22 (linux-gfx950, AMD Instinct MI355X; carry-forward 0804d27d -> a9ce8676)
+
+Requested by Jeff Daily: carry this platform's validation to a9ce8676 (porter round 16, HIP native-image metadata) after reading the delta and checking it here, including the first native image on this GPU. One MI355X, `HIP_VISIBLE_DEVICES=1` from the dispatcher (kept), `ulimit -c 0`, `timeout` around every GPU run, one generation at a time. Nothing pushed to the fork.
+
+**Result: carried forward.** The JVM path is unchanged, and the image built from the committed metadata runs on the MI355X with text byte-identical to the JVM's, **once both use the same TornadoVM properties**. My first image command, taken from the example in `docs/native-image.md`, gave different Llama text. The cause is a property the launcher sets and that example omits, not the metadata, the image or this GPU (below).
+
+### Delta read
+
+`git diff 0804d27d a9ce8676`: 3 files, 59+ / 5-. The metadata JSON gains 6 types and 3 downcall signatures, and its `comment` names HIP; `docs/native-image.md` and `scripts/native-image.sh` change wording only. No Java, kernel or build file. `diff -rq target/classes` of the two commits, both built here: only `tornadovm/reachability-metadata.json` differs. `classify`: `mixed` (`.sh` and `.json` are unknown file types).
+
+### Toolchain (built in this job; no earlier jitllm job directory survives on this host)
+
+- ROCm 10.2.0 from the image's Python environment, read-only through the job venv; `hipconfig --version` 7.17.26434. `patchelf` went into the venv only.
+- JDK 21 Temurin 21.0.13.1+2 and GraalVM CE 25.6.5.1+2.1 (sha256 `d792848d...`), both checksums checked.
+- TornadoVM v8.3.0 `8f699416`, HIP only, two trees with a Maven repository each: `TORNADO_CK_GPU_TARGETS=gfx950 make jdk21 BACKEND=hip` and `... make jdk22plus BACKEND=hip`, both BUILD SUCCESS. `tornado --devices`: `0:0 (DEFAULT) HIP AMD Instinct MI355X`.
+- The default-route suite ran in its own clone, with a Maven repository from which the locally built TornadoVM artifacts had been removed, so it used Maven Central's.
+- Fixtures: Llama-3.2-1B-Instruct-Q8_0 `3f87a880...` (unsloth) and Qwen3-0.6B-f16 `ab9004da...` (ggml-org), both the pinned hashes.
+
+### Tests at a9ce8676
+
+`JAVA_TOOL_OPTIONS` unset throughout; HIP is this SDK's only backend, so it is the default device.
+
+| run | result |
+|---|---|
+| `./mvnw -B -Dtornadovm.sdk clean install` (SDK route) | **1234 / 0 / 0 / 6**, BUILD SUCCESS |
+| `./mvnw -B clean install` (default route, `TORNADOVM_HOME` unset) | **1234 / 0 / 0 / 6**, BUILD SUCCESS |
+| `./mvnw -B -Dtornadovm.sdk test -Dtest=TornadoDevicesTest` | **15 / 0 / 0 / 0**, BUILD SUCCESS |
+
+The 6 skips, read from the SDK-route reports: the usual `ModelLoaderProviderBackendTest` assumption, and five tests whose fixtures this job did not fetch (`ModelDescriptionTest#qwen2MoEIsDescribedAsItLoads` and `#qwen3IsDescribedAsItLoads`, `PrepackedProjectionFootprintTest`, two in `Qwen35WeightFootprintTest`). Earlier runs here with all fixtures skipped 1.
+
+### Native image on the MI355X
+
+`./mvnw -B -Dtornadovm.sdk clean package -DskipTests`, then `./mvnw -B -Dtornadovm.sdk -Pnative -DskipTests package` on GraalVM: BUILD SUCCESS, 63 downcalls registered, 1m 11s, peak RSS 27.06 GiB.
+
+Greedy, 64 tokens, prompt "Explain in three sentences why the sky is blue.", stdout sha256. The JVM is `./jitllm run --gpu --hip -v`. Every run below exits 0 on `HIP / AMD Instinct MI355X` with no `hipError` at `AMD_LOG_LEVEL=1`.
+
+| model | run | `tornado.enable.mathOptimizations` | stdout | runs |
+|---|---|---|---|---|
+| Llama-3.2-1B Q8_0 | JVM, launcher as shipped (JDK 21 x5, JDK 25 x5) | false (launcher) | `624ce16f789ff963` | 10 of 10 |
+| Llama-3.2-1B Q8_0 | **image, same setting** | false | **`624ce16f789ff963`** | 5 of 5 |
+| Llama-3.2-1B Q8_0 | image, the doc's example command | unset (TornadoVM default true) | `66ecb142fa36d2c5` | 5 of 5 |
+| Llama-3.2-1B Q8_0 | JVM, launcher copy with the setting flipped | true | `66ecb142fa36d2c5` | 1 of 1 |
+| Qwen3-0.6B F16 | JVM and image, either setting on the image | | `b27b59dc24e3911d` | all |
+
+- The two Llama texts part at byte 111 ("light (like blue" against "light, such as blue"); both are coherent.
+- **How it was isolated:** adding the launcher's TornadoVM properties to the image one group at a time, only `-Dtornado.enable.mathOptimizations=false` changes the text. A context of 512 or 1024 (the launcher's and the image's defaults) makes no difference. TornadoVM documents the property as math simplifications such as `1/sqrt(x)` to `rsqrt`, default true. Which kernel moves the token was not traced.
+- **Not from the port:** the launcher's line `-Dtornado.enable.mathOptimizations=false` is upstream's, and the doc's example already omitted it. The doc does say to run the image "with the system properties the `jitllm` launcher would pass". Upstream's native-image CI compares image and JVM with the same properties on both sides, so it does not see this.
+- On MI300X the example command gave the JVM's text for this model (validation and review of 2026-12-22), so the property is token-visible for this prompt here and not there.
+- Speed, single runs, not a benchmark: image Llama prefill 2683 tok/s on 21 tokens, decode 538; JVM decode 516.
+
+To compare an image with the launcher, use:
+
+```
+./target/jitllm -Duse.tornadovm=true -Dtornado.tvm.maxbytecodesize=65536 -Dtornado.enable.mathOptimizations=false -Djava.library.path=$TORNADOVM_HOME/lib -Djitllm.verbose=true -Xmx20g \
+  -m Llama-3.2-1B-Instruct-Q8_0.gguf --temperature 0 --max-new-tokens 64 -p "Explain in three sentences why the sky is blue." --instruct
+```
+
+### Gates
+
+`jargon.py --port jitllm`: clean. `git -C projects/jitllm/src status --porcelain`: clean. CUDA no-regression build: not run here; review round 16 gives the reasons this commit does not need it, and its question to Jeff on that is still open. The accelerator classes were not rerun; their evidence is the 0804d27d validation, which holds because no class file changed.
+
+### Questions for Jeff
+
+1. **Add `-Dtornado.enable.mathOptimizations=false` to the example command in `docs/native-image.md`?** Without it an image can print different text from `./jitllm` for the same prompt, as Llama 1B Q8_0 does on MI355X. It is upstream's omission and affects any backend in principle. Recommendation: leave it out of this ROCm PR and report it to the jitllm maintainers with the `aot-cache.sh` item, since a further commit would send every platform through this step again.

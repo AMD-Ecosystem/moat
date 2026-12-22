@@ -763,3 +763,9 @@
 {"kind":"phase","ts":"2026-12-22T20:36:10Z","phase":"compile","seconds":99.912,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-122806-cf16-jitllm-gfx1100-prompt/tc/scripts/native.sh"}
 {"kind":"phase","ts":"2026-12-22T20:37:44Z","phase":"test","seconds":77.991,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/rx7900-20261222-122806-cf16-jitllm-gfx1100-prompt/tc/scripts/gpu.sh"}
 {"kind":"session","ts":"2026-12-22T20:38:16Z","epoch":1797971896.76436,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-22T20:29:42Z","epoch":1797971382.807504,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-22T20:32:25Z","phase":"test","seconds":32.562,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-122801-cf16-jitllm-gfx950-prompt/scripts/sdk.sh"}
+{"kind":"phase","ts":"2026-12-22T20:32:30Z","phase":"test","seconds":37.141,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-122801-cf16-jitllm-gfx950-prompt/scripts/def.sh"}
+{"kind":"phase","ts":"2026-12-22T20:33:20Z","phase":"compile","seconds":86.998,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-122801-cf16-jitllm-gfx950-prompt/scripts/native.sh"}
+{"kind":"phase","ts":"2026-12-22T20:34:36Z","phase":"test","seconds":66.464,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-122801-cf16-jitllm-gfx950-prompt/scripts/gen.sh"}
+{"kind":"session","ts":"2026-12-22T20:39:15Z","epoch":1797971955.928838,"event":"end","platform":"linux-gfx950"}
