@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-05T23:13:25Z",
-  "updated_at": "2026-12-22T05:54:18Z",
+  "updated_at": "2026-12-22T09:44:28Z",
   "head_sha": "c8e5850f93f2c78db879957e09075cbca44aca60",
   "depends_on": [
     "autoware_cuda",
@@ -51,33 +51,6 @@
         "6dadb250baf6bb21c5ecbf8dd247fc4cf3c03cc9"
       ]
     },
-    "linux-gfx1100": {
-      "blocked": false,
-      "blocked_reason": null,
-      "validated_sha": "6dadb250baf6bb21c5ecbf8dd247fc4cf3c03cc9",
-      "failed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
-      "started_at": null,
-      "completed_at": "2026-12-17T06:34:52Z",
-      "updated_at": "2026-12-17T06:34:52Z",
-      "stats": {
-        "tokens_total": 0,
-        "tokens_approx": true,
-        "wall_seconds": {
-          "thinking": 0,
-          "compile": 0,
-          "test": 0,
-          "misc": 0
-        },
-        "session_count": 0,
-        "first_session_at": null,
-        "last_session_at": null
-      },
-      "state": "completed",
-      "last_agent": "validator",
-      "validated_prior": [
-        "fc79489cfa73487ee4a497ce6940e609f528910f"
-      ]
-    },
     "windows-gfx1151": {
       "blocked": false,
       "blocked_reason": null,
@@ -100,6 +73,34 @@
         "last_session_at": null
       },
       "last_agent": "intake"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "c8e5850f93f2c78db879957e09075cbca44aca60",
+      "failed_sha": "49f57b12f535f1a3597c9380d529c21407ca487e",
+      "started_at": null,
+      "completed_at": "2026-12-22T09:44:28Z",
+      "updated_at": "2026-12-22T09:44:28Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "fc79489cfa73487ee4a497ce6940e609f528910f",
+        "6dadb250baf6bb21c5ecbf8dd247fc4cf3c03cc9"
+      ]
     }
   },
   "license_spdx": "Apache-2.0",
@@ -124,6 +125,5 @@
     "since": "2026-12-22T03:18:48Z",
     "at": "2026-12-22T04:35:26Z"
   },
-  "reviewed_sha": "c8e5850f93f2c78db879957e09075cbca44aca60",
-  "porting": null
+  "reviewed_sha": "c8e5850f93f2c78db879957e09075cbca44aca60"
 }

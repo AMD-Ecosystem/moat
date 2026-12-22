@@ -262,6 +262,27 @@
         "at": "2026-12-17T22:32:44Z",
         "note": "2026-12-17: fix in our PR (zero pre_memory_* bindings once after allocation, shared-code commit, in the round that trims StreamPETR's fp16 list) AND report it upstream as its own issue (draft to jeff for approval)."
       }
+    },
+    {
+      "id": "autoware-streampetr-class-names-exceed-model-classes",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream camera_streampetr (unchanged by the port): generate_boxes3d_kernel loops over class_names.size() classes of all_cls_scores without checking the model's class dimension. The package's config/ml_package_camera_streampetr.param.yaml names 7 classes (TRAFFIC_CONE, BARRIER added in b7b0f0625) while the v1.0 HF model outputs 5 ([1, 5, 5400]), so that file reads 2 x 5400 floats past the tensor. On gfx1100 in fp16 this is a GPU memory fault (hipErrorIllegalAddress thrown from thrust, rc 134) in 8 of 8 runs (c8e5850f and ba3ca78f trees, IoU NMS on or off, thresholds 0.03 or shipped); the one fp32 run happened not to fault. The launch default reads the model's own param file (5 classes, but the v1.0 artifact lacks backbone_path, so the node does not start with it). A fix would check class_names.size() against the head output's class dimension at startup.",
+      "refs": [
+        "projects/autoware_universe/notes.md: Validation 2026-12-22 (linux-gfx1100) at c8e5850f"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T09:19:53Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "Upstream camera_streampetr (unchanged by the port): generate_boxes3d_kernel loops over class_names.size() classes of all_cls_scores without checking the model's class dimension. The package's config/ml_package_camera_streampetr.param.yaml names 7 classes (TRAFFIC_CONE, BARRIER added in b7b0f0625) while the v1.0 HF model outputs 5 ([1, 5, 5400]), so that file reads 2 x 5400 floats past the tensor. On gfx1100 in fp16 this is a GPU memory fault (hipErrorIllegalAddress thrown from thrust, rc 134) in 6 of 6 runs; fp32 happened not to fault. The launch default reads the model's own param file (5 classes, but the v1.0 artifact lacks backbone_path, so the node does not start with it). A fix would check class_names.size() against the head output's class dimension at startup.",
+          "by": "validator (linux-gfx1100)",
+          "at": "2026-12-22T09:20:01Z",
+          "reason": "run count was miscounted at registration"
+        }
+      ]
     }
   ]
 }
