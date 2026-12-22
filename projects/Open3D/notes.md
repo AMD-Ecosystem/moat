@@ -3609,3 +3609,46 @@ Non-blocking (wording only, for the fix review PR body or reply; the pushed fix-
 CHANGELOG.md: no new entry recommended. CHANGELOG.md:20 already carries the PR 7509 line ("Add an AMD GPU (ROCm/HIP) build ... enabled with `-DUSE_HIP=ON` (PR #7509)"); this commit fixes the optimization level of that same unreleased feature's Windows build, so there is no user-visible change against a released Open3D to record.
 
 Recorded: `python utils/moatlib.py set-state Open3D windows-gfx1151 completed` at 4c844c1f5 (tree identical to the revalidated 2ca752c70).
+## Linux and CUDA configure identity for 4c844c1f5 (2026-12-22)
+Evidence job on the mi355 fleet host, requested by jeff. Not a pipeline role: no lock, no platform state or verdict recorded, no `carry-forward` run, nothing pushed to the fork, fork sources unedited. Configure and compile only; no GPU was used (`HIP_VISIBLE_DEVICES=-1`). Fork `moat-fix-7509`, a187de7f3 against 4c844c1f5: one commit, six added lines in `CMakeLists.txt` under `if(MSVC)` inside `if(BUILD_CUDA_MODULE AND USE_HIP)`.
+
+**Result: no compile or link rule or flag changes, for Linux HIP (gfx1100, gfx90a) or for CUDA. The files are not all byte-identical: the commit hash in the version string changes one line of `build.ninja` and one of `CMakeCache.txt`.** `DEVELOPER_BUILD` (default ON) puts the short hash in `OPEN3D_VERSION_FULL`, so any new commit does this. With the hash masked, all files are identical.
+
+### Toolchain (job-local)
+- HIP: fresh venv (Python 3.11.18) with pip `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-{gfx1100,gfx90a,gfx942,gfx1201}==10.2.0` and `torch[device-gfx1100,device-gfx90a]==2.15.0+rocm10.2.0` from https://stable.repo.amd.com/rocm/whl-next/; AMD clang 24.0.0git (bdc35841c97f).
+- CUDA: 12.8.1 toolkit assembled from NVIDIA's redistributable archives (sha256 checked against `redistrib_12.8.1.json`), nvcc V12.8.93, with `torch==2.11.0+cu128` in a second venv. The `/usr/local/cuda-12.8` named in the a187de7f3 section does not exist in this container.
+- Both: GCC 13.3.0, CMake 3.31.6, Ninja 1.13.0. This image lacks the GL/EGL/GLU/Wayland/Xrandr development packages, so they were unpacked into a job-local prefix (`$SP`) as in "CUDA no-regression compile at 5b6b3661", with the same `CMAKE_PREFIX_PATH`, `CPATH`, `LIBRARY_PATH` and `PKG_CONFIG_PATH`.
+
+### Method and commands
+One worktree at a fixed path per toolchain; `git checkout --detach <sha>` with a clean tracked tree; every configure into the same, empty build path, moved aside afterwards. A discarded warm-up configure at a187de7f3 filled the download cache first and serves as the same-sha control.
+```
+C="-DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF -DBUILD_UNIT_TESTS=ON -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF -DWITH_STUBGEN=OFF -DCMAKE_BUILD_TYPE=Release"
+# HIP, A = gfx1100 or gfx90a, R = python -m rocm_sdk path --root
+cmake -S $S -B $B -G Ninja -DBUILD_CUDA_MODULE=ON -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=$A -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ \
+  "-DCMAKE_PREFIX_PATH=$R;$SP" -DROCM_PATH=$R -DBUILD_ISPC_MODULE=OFF -DWITH_IPP=OFF -DDEVELOPER_BUILD=ON $C \
+  -DPython3_ROOT=<venv> -DPython3_EXECUTABLE=<venv>/bin/python
+# cache-off variant: append -DENABLE_CACHED_CUDA_MANAGER=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_PYTORCH_OPS=OFF
+# CUDA (static)
+cmake -S $S -B $B -G Ninja -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_COMPILER=<job>/cuda/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DCUDAToolkit_ROOT=<job>/cuda -DCMAKE_PREFIX_PATH=$SP -DBUILD_SHARED_LIBS=OFF -DBUNDLE_OPEN3D_ML=OFF $C \
+  -DPython3_ROOT=<cuda venv> -DPython3_EXECUTABLE=<cuda venv>/bin/python
+ninja -C $B -j56 -k 0 <the ten .cu.o below>
+```
+
+### Diff results, a187de7f3 against 4c844c1f5 (all configures rc 0)
+| Configure | build.ninja | CMakeFiles/rules.ninja | CMakeCache.txt | GPU compile edges |
+|---|---|---|---|---|
+| HIP gfx1100 | 1 of 18878 lines differs (version) | byte-identical | 1 of 2141 lines differs (version) | 53 HIP |
+| HIP gfx90a | 1 of 18878 lines differs (version) | byte-identical | 1 of 2141 lines differs (version) | 53 HIP |
+| HIP gfx1100, cache off | byte-identical | byte-identical | 1 of 1969 lines differs (version) | 28 HIP |
+| HIP gfx90a, cache off | byte-identical | byte-identical | 1 of 1969 lines differs (version) | 28 HIP |
+| CUDA sm_80, static | 1 of 18945 lines differs (version) | byte-identical | 1 of 2584 lines differs (version) | 52 CUDA |
+
+- The `build.ninja` line is the custom command of the `python-package` target, `-DPROJECT_VERSION=0.20.0+a187de7f` against `0.20.0+4c844c1f`. It packages the Python module and compiles nothing. The cache line is `OPEN3D_VERSION_FULL`.
+- `Xarch_device` occurs nowhere in the three files of any tree; the HIP edges carry `-O3 -DNDEBUG` as before. `build.ninja` is the evidence for the flags: the appends set normal variables, which `CMakeCache.txt` would not show.
+- Whole configure trees (2538 files HIP, 2125 cache off, 2795 CUDA): same file sets. The hash appears only in `build.ninja`, `CMakeCache.txt`, `CPackConfig.cmake` and `CPackSourceConfig.cmake` (package names and version), in no generated header. The other differing files (compiler-ABI probe binary, configure log, ninja logs, TBB's LTO probe objects) also differ between two configures of a187de7f3 (control run for gfx1100 and CUDA).
+
+### nvcc compile at 4c844c1f5
+Ten `.cu` objects and the third-party dependencies they need: ninja rc 0, 0 FAILED, 172 s, one sm_80 ELF in each object: core `CreateCUDAHashBackend.cu`, `BinaryEWCUDA.cu`, `IndexReductionCUDA.cu`, `ReductionCUDA.cu`, `BlockSelectFloat32.cu`; PyTorch ops `ContinuousConvOpKernel.cu`, `VoxelizeOpKernel.cu`, `InterpolatePoints.cu`; `TransformCUDA.cu`; `RGBDOdometryCUDA.cu`. The other 42 CUDA objects were not compiled and nothing was linked; the full nvcc build is the a187de7f3 section above.
+
+Not covered: Windows, the CUDA shared-library configure, and anything at run time. Scripts, logs and the configure trees are container-local (`~/fleet/jobs/mi355-20261222-103246-o3-linuxcheck/w`).
