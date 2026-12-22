@@ -58,3 +58,7 @@ Compared `AMD-Ecosystem/Clair3@main` (e297294, 2026-09-17) with `HKU-BAL/Clair3@
 - Delivery: upstream PRs to HKU-BAL/Clair3 (it has accepted AMD's ROCm work twice); every upstream text needs Jeff's approval of the exact draft.
 - Base: AMD-Ecosystem/Clair3 `main` is a single stale commit that reverts newer upstream work and is AMD's branch, so it is not touched and not used. Once write access arrives, create a pristine copy of upstream `main` in the fork with the release-line tooling's fast-forward-only mirror command and record it as `fork_default_branch`; `moat-port` branches from it.
 - Windows: waiver approved by Jeff Daily (not a Clair3 platform).
+
+## Ruling (2026-12-22, Jeff Daily)
+
+Intake queue row answered: keep Clair3 as a MOAT validation-and-docs project (Radeon wave32 validation, ROCm docs on top of prateek9623's merged upstream support #480/#486), coordinated with that AMD team. Not declined. Blocked on push access to AMD-Ecosystem/Clair3: as of 2026-12-22 jeffdaily has read-only access there (push/maintain/admin false); jeff sent a second write-access request to the AMD-Ecosystem admins on 2026-12-22 (first was 2026-11-11). Do not record the fork decision or release the project until `gh api repos/AMD-Ecosystem/Clair3 --jq .permissions.push` is true, because `release-forks` would hand a planner a fork it cannot push to.
