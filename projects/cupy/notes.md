@@ -1720,6 +1720,65 @@ CuPy generated the sources and options itself. In a private copy of each tree, `
 - `cupyx/cusparse.py`, `_csr.py`, `_csc.py`: the int64 checks guard `csrmv`, `csrmm` and `csrmm2`, which the (unchanged) CUDA availability table ends at cuSPARSE 11.0. CUDA 12 takes `spmv` and `spmm` as before. The rest is behind `is_hip`.
 - `spsolve_triangular`: CUDA takes the `spsm` branch, which is unchanged.
 - `cupy/_environment.py`: only the hipcc include search, called only for HIP.
+## Review 2026-12-22 (linux-gfx942, reviewer): delta a6e01258f..761155aac
+
+Verdict: **changes requested**. One finding must be fixed in the code (1) and one must be handled before the round is published (2). 21 commits read one by one; a child agent checked both findings and its corrections are included. Everything ran on a separate clean build of 761155aac made for this review (ROCm 10.2 Python packages, one MI300X). Nothing was run on CUDA. Nothing was pushed to the fork.
+
+### Findings
+
+1. **`cupyx/scipy/special/_xsf.py:7-30` breaks `cupy.fuse` of two special functions (761155aac).** The text defines `to_xsf` and `from_xsf` with no include guard, and four different preambles contain it: digamma; erfi, dawsn and wofz (identical text); lambertw; sici and shichi. Fusion drops a repeated preamble only when the whole string is identical (`cupy/_core/fusion.pyx:604`, `cupy/_core/_fusion_kernel.pyx:91`), so a fused kernel that uses two of the four defines the functions twice. Measured on HIP:
+
+   | body given to `cupy.fuse` | parent 6ad1ba963 | 761155aac | 761155aac with a guard |
+   |---|---|---|---|
+   | `digamma(v[:,None]) + erfi(v[:,None])` (new fusion) | matches SciPy | `redefinition of 'to_xsf'` | matches SciPy |
+   | `digamma(x) + wofz(z)`, z complex (old fusion) | matches SciPy | `redefinition of 'to_xsf'` | matches SciPy |
+   | `lambertw(z) + wofz(z)` | fails (`no matching function for call to 'lambertw'`) | `redefinition of 'to_xsf'` | matches SciPy |
+
+   The four templates are outside the `__HIPCC__` block, so CUDA compiles the same text and should fail the same way; that is from reading, not from a CUDA run. Fix: put `#ifndef CUPY_XSF_COMPLEX_DEFINED`, `#define CUPY_XSF_COMPLEX_DEFINED` and `#endif` around the block, as `_gamma.py` does with `chbevl_defined`. With that change the three bodies above pass and so do the 17 tests of the commit. Add the first two bodies as tests, and include them in the nvcc run on the mi355 host.
+
+2. **The staged round conflicts with upstream `main`, and resolving it by taking upstream's side loses the int64 fix (cff6c8d49).** a6e01258f merges cleanly into upstream 684bed93e; 761155aac conflicts in `cupyx/scipy/sparse/_csc.py`, `cupyx/scipy/sparse/_csr.py`, `tests/cupy_tests/core_tests/test_ndarray_scatter.py` and `tests/cupyx_tests/test_cusparse.py`. Upstream moved the sparse times dense dispatch to `_matmul_dense` (`cupyx/scipy/sparse/_compressed.py:598`), which picks the int32-only `csrmv` and `csrmm2` without looking at the index type and excludes `spmv` for CSC on HIP. The resolution must add `self.indices.dtype != cupy.int64` to both legacy branches there and drop the CSC exclusion. With upstream's side alone, int64 products on HIP should raise `ValueError` from the guards this branch adds in `cupyx/cusparse.py`, and `TestInt64DenseProduct` should catch it (read from the merged tree, not run). Publishing the round as it stands would put conflicts on the open PR.
+
+### What was run
+
+- **Constants.** An independent script took 1207 names from the ROCm 10.2 headers and compared them with the built modules. At a6e01258f exactly the 44 device attributes the porter lists are wrong. The stub conversion functions were also executed: 3 of 50 conversions are wrong at a6e01258f (`CUDA_R_32I`, `CUDA_C_32I`, `CUDA_R_16BF` raise) and none at the tip; `cudaErrorContextIsDestroyed` was 999 and is 709. No value in the porter's table differs from this run, and no constant found here is missing from the table. The names that still differ from the headers at the tip are the ones the stubs translate, and `CU_JIT_NUM_OPTIONS`, which is a count.
+- **New tests.** At a6e01258f 22 fail and `test_hip_gemm_ex_int8` aborts the interpreter; at 761155aac all 23 pass. The newly enabled groups also fail at a6e01258f: bitwise_count 1, `ufunc.at` 3, SpsolveTriangular 24, kron 1008, special functions 16, waveforms 8.
+- **Full suite at 761155aac** (8 lanes of 6 workers, 1085 s): 102911 passed, 182 failed, 7547 skipped, 856 xfailed. 181 of the failures also fail in the porter's a6e01258f run. `TestEigsh::test_clustered_large_k_gaussian`, which the porter saw fail, passed here.
+- **One new failure, cause not found.** A worker aborted in `core_tests/fusion_tests/test_misc.py::TestFusionTuple::test_tuple`, inside `cupy.asarray` while it made the inputs, before any fusion. No other log of this run or of the porter's two full runs has such an abort. The file then passed 4 of 4 times on each tree, and the test alone 20 of 20 times on each tree. It may or may not come from this round; validators should report any worker abort instead of only rerunning it.
+- **Sparse int64 against SciPy.** At a6e01258f 2040 of 3120 checks with int64 indices are wrong; at 761155aac all 3120 match, and so do the 3120 with int32 indices (csr and csc, matrix and array, four dtypes, five shapes, empty rows, duplicates, products, transposes, sums).
+- **Random streams.** `default_rng(0)` is unchanged for the first 2048 values and differs from index 2048 on, for XORWOW, MRG32k3a and Philox. The state count is 8 * 256 * `MultiProcessorCount` (`cupy/random/_bit_generator.pyx:78-81`), and that attribute read 1 instead of 304, so 2048 states became 622592. State memory grows from about 0.1 MB to 25 MB (40 MB for Philox). `RandomState` is unchanged. The CUDA enum block has the same sha256 at both commits, so CUDA streams do not change.
+- **3aaa1ad93** has the same diff as 2a1edfad9. `cupy.random.choice(10000, 500, replace=False)` fails to compile without it and works with it, with hiprtc from either ROCm package. The elementwise command in the message worked here even without the commit, in both setups.
+- **CUDA paths.** The CUDA constants are unchanged. By reading, finding 1 is the only change to CUDA behavior that needs correcting; the nvcc run on the mi355 host is still needed.
+- **Not covered.** Tests that need two GPUs (one was pinned), wave32, ROCm 7, Windows, and flake8 (it would not start; `ruff check` on the changed Python files passes). `jargon.py --port cupy` is clean; `prose.py` flags only the three upstream messages.
+
+### Squash list (messages only, not blocking)
+
+- 761155aac says that the conversion changes nothing on CUDA. Finding 1 contradicts this; correct it with the fix.
+- f181762b8 leaves `test_maxit_None` out of the conditions that remain.
+- 3aaa1ad93: drop or qualify the elementwise reproducer; `random.choice` is the one that shows the failure.
+- 71e823139 (`lint`) removes an import that 019bb9e75 left unused; squash it into 019bb9e75.
+- f00db3aaa, ec7b8601c and 6ad1ba963 have the same diffs as their upstream originals, which are now in upstream `main`. They drop out once `main` is merged; keep upstream's authorship and messages.
+
+### Corrections to the porter's section
+
+- "What the review must check" item 2 names `MaxThreadsPerBlock`; the attribute that changed the stream is `MultiProcessorCount`.
+- The skip inventory leaves out `tests/cupy_tests/core_tests/test_ndarray.py:274` (asynchronous copy between two GPUs, an expected failure on HIP) and `test_distance.py` (cuVS, CUDA only).
+
+### The porter's eight items
+
+1. nvcc run: still needed, with the two fuse tests from finding 1.
+2. Random streams: accept. The old state count was a bug, and the change is limited to HIP. Say so in the PR text.
+3. Coverage: validate the final commit on gfx90a, a wave32 host and Windows before publishing. The skips were removed on gfx942 evidence only.
+4. 3aaa1ad93: keep it. Without it `random.choice` does not compile with the ROCm Python packages.
+5. Squash list: agree, with the additions above.
+6. Texture limits: agree that the enum values are right. Limits vary between processes, but the attribute and the property agree within one process, so this is not a CuPy defect. Check a newer ROCm, then report it; not blocking.
+7. `fork_url`: it is a recorded ruling, so jeff should change it. Recommend `AMD-Ecosystem/cupy`.
+8. `GPUDirectRDMA*`: agree with leaving them out while ROCm 7.0 is supported.
+
+### Questions for jeff
+
+1. Merge upstream `main` into `moat-fix-10467` in this same fix round? Recommended: yes. Finding 1 moves the commit anyway, every platform has to validate again, and the conflicts must be resolved before publishing.
+2. Change `fork_url` to `AMD-Ecosystem/cupy`? Recommended: yes.
+3. Report the varying texture limits to ROCm? Recommended: yes, if a newer ROCm still shows them.
 
 ## Lesson for cuda-to-rocm: compare hard-coded enum values with the installed header
 
