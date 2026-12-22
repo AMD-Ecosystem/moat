@@ -3471,3 +3471,54 @@ Same counts as this host at 5b6b36615 except +2 C++ tests (the new EstimateColor
 - `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
 
 Verdict: completed at a187de7f3 on linux-gfx1100. No new findings.
+
+## CUDA no-regression compile at a187de7f3 (nvcc, 2026-12-22)
+
+CUDA compile check of fix round `moat-fix-7509` at a187de7f3a394513b82ee482dea244bcaec8ee35 against the last nvcc-checked head a3cd7fed792144947da4c022b4170c20442f94e5 (section "CUDA no-regression compile at a3cd7fed7"); `git ls-remote` at the start: `moat-fix-7509` a187de7f3, `moat-port` bee3129d7. Requested by jeff. Evidence job on the mi355 fleet host: not a pipeline role, so no lock, stage or platform state changed, and nothing was pushed to the fork. No NVIDIA GPU: compile, link and device-code comparison for sm_80 only; nothing ran. The delta is 6f962aab0 (LUCUDA.cpp: getrf status and workspace in `Blob`s, plus the `open3d/core/Blob.h` include), c286533c1 (Float64 svd3x3 tests in cpp/tests/core/Linalg.cpp and the new `PointCloudPermuteDevices.EstimateColorGradients` in cpp/tests/t/geometry/PointCloud.cpp) and a187de7f3 (clang-format of one `cub::DeviceScan::InclusiveSum` call in ml/impl/misc/Voxelize.cuh, same line count). None of it should change device code.
+
+Result: PASS. Both configurations build exactly as the base does (static rc=0, 0 FAILED; shared the same 8 known BoringSSL link failures), no new error or warning, and the device code is identical: all 52 CUDA translation units have PTX and SASS identical to the base, function by function (2013 PTX and 2009 SASS functions), VoxelizeOpKernel.cu included. Host code differs only in the delta's three objects. No fix to propose.
+
+### Toolchain
+- The host's own CUDA 12.8 toolkit, /usr/local/cuda-12.8 (`nvcc --version`: `release 12.8, V12.8.93`, the same compiler as at a3cd7fed7); nothing installed system-wide. It has no `nvdisasm`, so `cuobjdump -sass` fails ("Could not find executable file 'nvdisasm'"). The 12.8.1 redist archive `cuda_nvdisasm-linux-x86_64-12.8.90-archive.tar.xz` (sha256 8ac63f4079c47707ec958af3a97ceeb18194e16827a2766058f5872f6c3412ae, from NVIDIA's redistrib_12.8.1.json) was unpacked into the job directory and put first on PATH for the SASS dump only. There is no `nvidia-cuda-nvdisasm-cu12` 12.8 wheel on PyPI.
+- `torch==2.11.0+cu128` installed into the job venv from https://download.pytorch.org/whl/cu128 (`torch.version.cuda` 12.8, CXX11 ABI True); configure prints `Building PyTorch ops with CUDA` and `PyTorch: CUDA nvcc is: /usr/local/cuda-12.8/bin/nvcc` on both trees.
+- GCC 13.3.0, CMake 3.31.6 and Ninja 1.13.0, Python 3.11.17. This image already has the GL/EGL/GLU/Wayland/Xrandr development packages, so no job-local sysprefix was needed.
+
+### Commands
+Separate clones `src-head` (a187de7f3) and `src-base` (a3cd7fed7) of https://github.com/AMD-Ecosystem/Open3D.git (`--filter=blob:none`, `git fetch origin moat-fix-7509`), same path length. Trap: a local `git clone src-head src-base` of the blob-filtered clone cannot check out a3cd7fed7 (`unable to read sha1 file of cpp/open3d/core/linalg/LUCUDA.cpp`), because the blobs it needs were never fetched; clone the base from GitHub as well. The configure options are the 5b6b3661 ones with the system toolkit:
+```
+export PATH=/usr/local/cuda-12.8/bin:$FLEET_VENV/bin:$PATH CUDAToolkit_ROOT=/usr/local/cuda-12.8 CUDA_HOME=/usr/local/cuda-12.8
+cmake -S src-$t -B b-$t-$cfg -G Ninja \
+  -DBUILD_CUDA_MODULE=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.8/bin/nvcc -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DCUDAToolkit_ROOT=/usr/local/cuda-12.8 -DBUILD_SHARED_LIBS=OFF \
+  -DBUILD_GUI=OFF -DBUILD_WEBRTC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF \
+  -DBUILD_UNIT_TESTS=ON -DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DBUILD_TENSORFLOW_OPS=OFF \
+  -DBUNDLE_OPEN3D_ML=OFF -DWITH_STUBGEN=OFF \
+  -DPython3_ROOT=$FLEET_VENV -DPython3_EXECUTABLE=$FLEET_VENV/bin/python \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build b-$t-$cfg -j 32 -- -k 0
+# cfg=shared: the same with -DBUILD_SHARED_LIBS=ON
+```
+Head and base ran in parallel at `-j 32` each (64 total, the job's MAX_JOBS), static first and shared after it, one configuration per tree at a time, each wrapped in `utils/timeit.sh Open3D compile`.
+
+### Results
+| | head a187de7f3 | base a3cd7fed7 |
+|---|---|---|
+| configure (both configs) | rc=0, `CUDA compiler identification is NVIDIA 12.8.93 with host compiler GNU 13.3.0` | same |
+| static: build | rc=0, 0 FAILED, 269 s | rc=0, 0 FAILED, 270 s |
+| static: CUDA objects | 52 (identical list) | 52 |
+| static: artifacts | bin/tests 883274744 B, pybind 844459264 B, open3d_torch_ops.so 693533328 B | 883250344 B, 844459264 B, 693533304 B |
+| static: `cuobjdump --list-elf` lines | bin/tests 2885, torch ops 2788 | 2885, 2788 |
+| shared: build | rc=1, 307 s; libOpen3D.so.0.20.0 (872967720 B), pybind, open3d_torch_ops.so link; 8 FAILED | rc=1, 315 s; libOpen3D.so.0.20.0 872963600 B; the identical 8 FAILED |
+| compiler errors | none | none |
+| warnings in `cpp/` | 0 | 0 |
+
+- Shared FAILED edges, the same on both trees and the same as at a3cd7fed7 and 5b6b3661: `bin/tests`, ConvertPointCloud, GLInfo, ManuallyAlignPointCloud, ManuallyCropGeometry, MergeMesh, ViewGeometry, OfflineReconstruction. 652 `undefined reference to SSL_*/X509_*` / `hidden symbol` lines in each log (upstream's shared default with bundled BoringSSL, not the port).
+- Warnings: the sorted unique `warning` lines (22 static, 22 shared) are identical between head and base after path and step-counter normalization; none is in `cpp/`.
+- The new test compiles for CUDA: `nm -C bin/tests | grep -c PointCloudPermuteDevices_EstimateColorGradients_Test` gives 26 at the head and 0 at the base; that test and the Linalg additions are the bin/tests size difference (24400 B).
+- Device code (scripts/dev.py): for each `.cu.o` of the static build, `cuobjdump -ptx` (embedded compute_80 PTX) and `cuobjdump -sass` (sm_80) were split per function and compared, with absolute paths, `_INTERNAL_<hex>`, `_GLOBAL__N__<hex>` and the `_cu_<hex>_<digits>` tail (with its mangled length prefix) normalized. **52/52 TUs identical in PTX and SASS**: VoxelizeOpKernel.cu (54 functions), PointCloudCUDA.cu (46 PTX / 45 SASS, the Float64 `EstimateColorGradients*` kernels unchanged from a3cd7fed7, so the 64-bit-mask fix is still in), FillInLinearSystemCUDA.cu and all others. LUCUDA.cpp is a host TU. Every `.cu.o` differs byte-wise between the trees (52/52) only through the per-compile `_GLOBAL__N__<hex>_..._cu_<hex>_<digits>` names: for VoxelizeOpKernel.cu.o the section sizes are equal and `nm` is identical after the same normalization.
+- Host code (scripts/hostcmp.py: `objdump -d -r -C --no-addresses --no-show-raw-insn` per function, paths, `tmpxft_` names and per-TU hashes normalized) over all 646 objects under `cpp/`: 643 identical. The 3 that differ are the delta's: LUCUDA.cpp.o (`open3d::core::LUCUDA` 528 -> 597 lines and its `.cold` part 33 -> 85, plus the new `open3d::core::Blob::~Blob()`, the exception-safe frees), tests core/Linalg.cpp.o and tests t/geometry/PointCloud.cpp.o (the new tests). The remaining differing entries in those three are equal-size fmt/gtest instantiations shifted by layout. VoxelizeOpKernel.cu.o host code is identical, as expected for a formatting-only change.
+- Untracked files in both clones after configure: only the generated docs/dev_wheels.rst and docs/sycl.rst.
+
+Not covered here: anything at run time (no NVIDIA GPU). The LU leak fix and the new Float64 tests are host or test code whose run-time behavior is in the gfx90a and gfx1100 validations above and the NVIDIA Slurm runs.
+
+Scripts and logs (container-local, job directory): scripts/build.sh, scripts/dev.py, scripts/hostcmp.py; w/logs/cfg-*-{static,shared}.log, w/logs/build-*-{static,shared}.log, w/logs/dev.txt, w/logs/host.txt.
