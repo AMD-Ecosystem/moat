@@ -3003,11 +3003,13 @@ Decision for jeff: whether to file the issue below, and where. The bug is alread
 
 ### Draft llvm-project issue
 
-Title: `[AMDGPU] PreRARemat narrows S_LOAD_DWORDX8, leaves invalid subreg use (gfx11/gfx12)`
+(Corrected 2026-12-21b per the review of 3b946670: -O1 crash for repro.ll, gfx1102/gfx1150 added, gfx1250 unaffected, release-compiler commands.)
+
+Title: `[AMDGPU] PreRARemat narrows S_LOAD_DWORDX8, leaves invalid subreg use (gfx11/gfx120x)`
 
 Body:
 
-With ROCm 10.2.0 (HIP 7.17.26434, AMD clang 24.0.0git from ROCm/llvm-project bdc35841c97ff51400273b91d7bc05c96e19c2d9), compiling the IR below for gfx11 or gfx12 at -O2/-O3 segfaults in `SIInstrInfo::copyPhysReg` during Post-RA pseudo instruction expansion. The cause is earlier: the GCN scheduler's Pre-RA Rematerialize stage rematerializes an `S_LOAD_DWORDX8_IMM` of a byref kernel argument as an `S_LOAD_DWORDX4_IMM` at offset 16, but a remaining use keeps the `sub0_sub1_sub2_sub3` index on the new `sgpr_128` register, which the virtual register rewriter turns into `COPY $noreg`. In a larger kernel at -O1 the same stage produced `%N:sgpr_256 = S_LOAD_DWORDX4_IMM ...` instead, which does not crash but silently computes wrong results.
+With ROCm 10.2.0 (HIP 7.17.26434, AMD clang 24.0.0git from ROCm/llvm-project bdc35841c97ff51400273b91d7bc05c96e19c2d9), compiling the IR below for gfx11 or gfx120x at -O1, -O2 or -O3 segfaults in `SIInstrInfo::copyPhysReg` during Post-RA pseudo instruction expansion. The cause is earlier: the GCN scheduler's Pre-RA Rematerialize stage rematerializes an `S_LOAD_DWORDX8_IMM` of a byref kernel argument as an `S_LOAD_DWORDX4_IMM` at offset 16, but a remaining use keeps the `sub0_sub1_sub2_sub3` index on the new `sgpr_128` register, which the virtual register rewriter turns into `COPY $noreg`. In a larger kernel at -O1 the same stage produced `%N:sgpr_256 = S_LOAD_DWORDX4_IMM ...` instead, which does not crash but silently computes wrong results.
 
 Reproducer (`repro.ll`):
 
@@ -3041,11 +3043,20 @@ latch:
 declare void @llvm.memcpy.p5.p4.i64(ptr addrspace(5) noalias writeonly captures(none), ptr addrspace(4) noalias readonly captures(none), i64, i1 immarg)
 ```
 
+With the released ROCm 10.2.0 compiler (it ships no `llc`; `amdclang` is the SDK's clang driver with the device libraries configured, and the bare `clang` of the core package needs `-nogpulib` for this IR):
+
+```
+amdclang --target=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -c repro.ll -o /dev/null
+amdclang --target=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -mllvm -verify-machineinstrs -c repro.ll -o /dev/null
+```
+
+The first segfaults (also at -O1 and -O2); the second reports 13 verifier errors after the Machine Instruction Scheduler. With an LLVM build:
+
 ```
 llc -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -verify-machineinstrs repro.ll -o /dev/null
 ```
 
-Observed (llc built with assertions from bdc35841): after Machine Instruction Scheduler, 13 verifier errors of the form
+Observed (llc built with assertions from bdc35841, and the release `amdclang` with `-mllvm -verify-machineinstrs`): after Machine Instruction Scheduler, 13 verifier errors of the form
 
 ```
 *** Bad machine code: Invalid subregister index for virtual register ***
@@ -3054,7 +3065,7 @@ Observed (llc built with assertions from bdc35841): after Machine Instruction Sc
 - instruction: 1324B	%50:vreg_128 = COPY %251.sub0_sub1_sub2_sub3:sgpr_128
 ```
 
-and without `-verify-machineinstrs`, `VirtRegMap.cpp:748: Assertion 'PhysReg.isValid() && "Invalid SubReg for physical register"' failed` in Virtual Register Rewriter. The release `clang --target=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -c repro.ll` from ROCm 10.2.0 segfaults in `SIInstrInfo::copyPhysReg` (via `TargetInstrInfo::lowerCopy`, `ExpandPostRA`). `-debug-only=machine-scheduler` shows `[PreRARemat] Analyzing @k: reduce spilling (minimum target occupancy is 8)` and the narrowed loads among the candidates. Reproduces for gfx1100, gfx1101, gfx1151, gfx1200 and gfx1201; not for gfx1030, gfx90a, gfx942 or gfx950. `-mllvm -amdgpu-sched-strategy=max-ilp` (no Pre-RA Rematerialize stage) avoids it.
+and without `-verify-machineinstrs`, `VirtRegMap.cpp:748: Assertion 'PhysReg.isValid() && "Invalid SubReg for physical register"' failed` in Virtual Register Rewriter. The release `amdclang --target=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -c repro.ll` (or `clang ... -nogpulib`) from ROCm 10.2.0 segfaults in `SIInstrInfo::copyPhysReg` (via `TargetInstrInfo::lowerCopy`, `ExpandPostRA`) at -O1, -O2 and -O3. `-debug-only=machine-scheduler` shows `[PreRARemat] Analyzing @k: reduce spilling (minimum target occupancy is 8)` and the narrowed loads among the candidates. Reproduces (segfault, 13 verifier errors) for gfx1100, gfx1101, gfx1102, gfx1150, gfx1151, gfx1200 and gfx1201; not for gfx1250, gfx1030, gfx90a, gfx942 or gfx950. `-mllvm -amdgpu-sched-strategy=max-ilp` (no Pre-RA Rematerialize stage) avoids it.
 
 Expected: the rematerialized load keeps every use valid (or the narrowed remat is not done when the register has uses of other subregisters), and the verifier is clean.
 
@@ -3132,3 +3143,54 @@ jeff's dispatch (fleet job, reviewer, linux-gfx942, `HIP_VISIBLE_DEVICES=1` kept
 - Lesson "localizing a device-compiler crash or miscompile to one AMDGPU pass": checked on 10.2 here. `-save-temps` leaves `*.img.0.5.precodegen.bc`, the release SDK ships `opt` but no `llc`/`llvm-reduce` (as step 4 implies), and `-mllvm -verify-machineinstrs` and `-mllvm -stop-after=<pass> -S` work on the release clang. Accurate.
 
 Verdict: **changes-requested** (findings 1 and 2 in `src/makefile.hip`, 3 in the notes draft and deferral). For the porter: one new commit with the guard above and a message that states the gfx11/gfx120x scope and the mixed-build behavior. Then rerun `make -n -B` for the cases above and one 10.2 gfx1100 Hessian run. gfx942 and gfx90a single-target commands stay identical, so carry-forward applies there.
+
+## Port fix 2026-12-21b (guard multi-target builds)
+
+jeff's dispatch (fleet job, porter, linux-gfx1100, sync round 4 `moat-sync-ff9d191` at 3b946670; push only that branch). Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept), `ulimit -c 0`, one GPU process of ours at a time. `amd-smi process -g 1` showed one foreign process (pid 297318, not visible in this container, 204 MB VRAM, 0 ns GFX) during the runs; it did not affect them. `moatlib.py worktree GPUMD`, `set-state GPUMD linux-gfx1100 porting` (no warning). Fresh clone of the fork in `projects/GPUMD/src` at `moat-sync-ff9d191` = 3b946670, `protect-fork` installed, local `master` = `origin/master`.
+
+Toolchain: TheRock ROCm **10.2.0** into the job venv (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100`, `rocm-sdk-device-gfx942`, index `https://stable.repo.amd.com/rocm/whl-next/`). Gotcha: in this venv the `$FLEET_VENV/bin/hipcc` console script still reported HIP 7.16.26385 / clang d6f6cb69 (the base env's 10.1), so every 10.2 command here put `$(rocm-sdk path --root)/bin` first on PATH, which gives HIP 7.17.26434 / clang bdc35841 (checked with `hipcc --version` before each build). Test deps in the job venv: ase 3.29.0, pytest 7.3.2, numpy 1.26.4, calorine 4.1 from a gitlab materials-modeling/calorine clone at 1c94125 in the job directory.
+
+### Change (fork 3c3da8ce)
+Commit **3c3da8ceb818dc05048614cafacb70c09cdf74ca** `[ROCm] Apply the Hessian scheduler flag to multi-target builds` (62-char title) on top of 3b946670, `src/makefile.hip` only (+6/-2):
+
+    # ROCm 10.2 miscompiles this file for gfx11 and gfx120x ...
+    # The flag reaches every target of the build, so in a multi-target build
+    # that includes an affected target, this file is scheduled with it for
+    # the other targets too.
+    comma := ,
+    ifneq ($(filter gfx11% gfx120%,$(subst $(comma), ,$(HIP_ARCH))),)
+    phonon/nep_analytic_hessian.o: override CFLAGS += -mllvm -amdgpu-sched-strategy=max-ilp
+    endif
+
+Review findings 1 and 2 addressed: the comma split, and gfx120% instead of gfx12% (gfx1250 unaffected). The message states the gfx11/gfx120x scope, corrects 3b946670's "gfx11 and gfx12" wording, and says the flag applies to that one file for every target of a build that contains an affected target, so non-affected targets' code for that file changes only in mixed builds. Rationale, "Authored with Claude.", fenced Test Plan, no trailer, ASCII.
+
+### `make -n -B -f makefile.hip` (from `src/`)
+Flag on `phonon/nep_analytic_hessian.o` (count of `max-ilp`), new makefile vs 3b946670, and the md5 of the whole `make -n -B` output vs the 02670c01 makefile (before any workaround):
+
+| HIP_ARCH | 3c3da8ce | 3b946670 | whole command list == 02670c01 |
+|---|---|---|---|
+| gfx942 | 0 | 0 | yes (2f0fdee8) |
+| gfx90a | 0 | 0 | yes (aab88913) |
+| gfx1100 | 1 | 1 | no (flag only) |
+| gfx1201 | 1 | 1 | no (flag only) |
+| gfx1250 | 0 | **1** | yes (ded8cb54) |
+| gfx942,gfx1100 | **1** | 0 | no (flag only) |
+| gfx942,gfx1151 | 1 | 0 | no |
+| gfx1100:xnack- | 1 | 1 | no |
+| native | 0 | 0 | yes (53fe1eec) |
+
+CFLAGS override (the DEBUG pattern): `make -n -B -f makefile.hip HIP_ARCH=gfx1100 CFLAGS="-O3 -std=c++17 --offload-arch=gfx1100 -DUSE_HIP -DDEBUG"` keeps the flag (`... -DDEBUG -mllvm -amdgpu-sched-strategy=max-ilp -I./ ...`); the same with `HIP_ARCH=gfx942` and a gfx942 CFLAGS: no flag. `native` still misses the guard (make cannot resolve it; the docs name explicit targets), as the review accepted. The Test Plan's literal loop was run as written and printed 0/0/1/1/0/1/0 and 1.
+
+### ROCm 10.2 builds and tests on gfx1100 (committed tree 3c3da8ce)
+- Documented build, from clean: `utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip -j8` (default HIP_ARCH gfx1100): **rc 0**, 86 s, gpumd 19238696 B, nep 3827168 B, nesk 309560 B; the log shows the flag on `nep_analytic_hessian.o` only.
+- `python3 -m pytest -q tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd` (from the clone root): **3 passed** (13.6 s).
+- Mixed build, from clean: `make -C projects/GPUMD/src/src -f makefile.hip -j8 HIP_ARCH=gfx942,gfx1100`: **rc 0**, 148 s, all three link (gpumd 33058600 B, nep 5998048 B, nesk 387384 B); flag present on `--offload-arch=gfx942,gfx1100` for that file; no errors (the only grep hits for error are the pre-existing `hipError_t` nodiscard warnings in `measure/transport/lsqt.cu`). The same Hessian tests on this mixed binary (gfx1100 code object): **3 passed** (13.0 s). Without the flag this build crashed in the reviewer's measurement (rc 1, ld.lld segfault); not rerun here.
+- Full `-m 'not slow'` suite not rerun: the delta from 3b946670 changes only whether the flag is passed, and for single gfx1100 and gfx1201 builds the whole `make -n -B` output is identical to 3b946670's (md5 a9d4de12 and a256278a both), so the 663/0/214/53 run at 3b946670 describes the same gfx1100 binary inputs. The validator owns the full run at 3c3da8ce.
+
+### Issue draft and deferral (review finding 3)
+Reconfirmed with the release 10.2 compiler before editing (`agent_space/repro`, repro.ll extracted verbatim from the draft): `amdclang --target=amdgcn-amd-amdhsa -mcpu=gfx1100 -O{1,2,3} -c repro.ll` crashes at all three (rc 254, `Post-RA pseudo instruction expansion pass`, `SIInstrInfo::copyPhysReg` via `TargetInstrInfo::lowerCopy`); with `-O3 -mllvm -verify-machineinstrs`, 13 `Bad machine code` errors and a crash on gfx1100, gfx1101, gfx1102, gfx1150, gfx1151, gfx1200, gfx1201; rc 0 and 0 errors on gfx1250, gfx1030, gfx90a, gfx942, gfx950; `-O1 -mllvm -verify-machineinstrs` gives `Invalid subregister index for virtual register` after the Machine Instruction Scheduler. The core package's bare `_rocm_sdk_core/lib/llvm/bin/clang` stops with `cannot find ROCm device library`; the devel package's `lib/llvm/bin/clang` and `-nogpulib` both crash (rc 139). The draft in "Port fix 2026-12-21" is corrected in place (marked there): title `(gfx11/gfx120x)`, -O1 to -O3 for repro.ll, the amdclang and `-mllvm -verify-machineinstrs` release commands, target lists with gfx1102/gfx1150 and gfx1250 unaffected. Deferral `rocm-102-amdgpu-copyphysreg-crash-wave32` amended (`deferred.py amend --by porter`) with the corrected target list, the -O1 note and the 3c3da8ce guard; still `open`, nothing filed.
+
+### Push and records
+`python3 utils/jargon.py --port GPUMD`: **clean**. Plain push `3b946670..3c3da8ce moat-sync-ff9d191`; `git ls-remote`: `moat-port` still bd6ca061. Integrity: `git status --porcelain --untracked-files=no` empty at 3c3da8ce. `advance-head GPUMD 3c3da8ce`, then `set-state GPUMD linux-gfx1100 ported` (releases the lock) so the reviewer takes 3b946670..3c3da8ce (or 02670c01..3c3da8ce) next. For gfx942 and gfx90a the single-target `make -n -B` output is byte-identical to 02670c01's (table above), so carry-forward from their 02670c01 passes may apply; gfx1100 and gfx1201 need a real run at 3c3da8ce.
+
+Decision for jeff (unchanged from "Port fix 2026-12-21"): whether to file the corrected issue draft, and where (llvm-project, where it may be closed as fixed on the development line, or a ROCm issue asking for the fix in a 10.2.x patch). Not filed.
