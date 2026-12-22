@@ -605,3 +605,38 @@ Requested by Jeff Daily: fix the two findings of "Review 2026-12-22" as new comm
 2. `1e3ac3c3`: the in-test `importorskip` runs before any DALI-dependent import, and the decorator is byte-identical to base.
 3. Rerun the reviewer's two reproductions (CPU torch without apex, collection clean; ROCm with `nvidia` hidden, 2 skipped).
 4. The squash notes above (two folds and the message edits for `81c45577`) are on the PR-preparation squash list.
+
+## Review 2026-12-22, round 3 delta (linux-gfx942, reviewer, fleet job mi300b-20261221-182114)
+
+Requested by Jeff Daily: review `d61a9f8a..1e3ac3c3` (porter round 3, `641c21f7` and `1e3ac3c3`) with the pr-review skill; "Review 2026-12-22" stands for everything before `d61a9f8a`. No finding was reported, so the fact-check pass had nothing to check. Environment: port round 3's job venv (with `cpuref` and `docvenv`) and its Warp/Triton/Inductor caches copied with `cp -al`. The 296 venv text files and 2422 cache text files that named the round 3 job were rewritten into new files and moved over the links (none edited in place). 92 Triton cache entries and 13 Warp cache kernels still named the first review job (165110) in compiled artifacts, so they were deleted from this copy. Afterwards `grep -rl fleet/jobs/` over the venv and cache, binaries included, names only this job, and no symlink points into another job. A fresh `git clone` of the fork at `1e3ac3c3`, `protect-fork` run, and a worktree at `d61a9f8a`. One MI300X (`HIP_VISIBLE_DEVICES=5`, the dispatcher's pin), `ulimit -c 0`, `timeout` around every GPU run, `OPENBLAS_NUM_THREADS=8`. `cpuref` gets `typing_extensions` only from the job's `pylib` (`PYTHONPATH=<job>/pylib`), as in round 3. The fleet guard refused a `pip install` into `cpuref`, so nothing was installed.
+
+### Port Review: physicsnemo (moat-port, delta d61a9f8a..1e3ac3c3)
+
+Both commits turn round 2's collection errors into skips with `pytest.importorskip`, with upstream's decorators restored byte-for-byte. **Approve**: no problems found.
+
+### Evidence (checks that found no problem)
+
+- Diff against base `c3410844`: each `*_agn_amp` file differs from upstream by one line, `pytest.importorskip("apex.contrib.group_norm")`. `test_mesh_datapipe.py` differs by one line, the in-test `pytest.importorskip("nvidia.dali")`, which runs before `import vtk` and the `MeshDatapipe` import. The decorator is byte-identical to base. No dotted `requires_module` name remains anywhere in `test/` at base or head, so the physicsnemo-testing `find_spec` defect has no caller left.
+- What the guard skips: `importorskip` imports the same module the model imports (`importlib.import_module("apex.contrib.group_norm")` in `physicsnemo/nn/module/group_norm.py:32`). With a GroupNorm-bearing apex, the import succeeds and the tests run as upstream wrote them. pytest 9.2's `importorskip` defaults to `exc_type=ModuleNotFoundError`, so a missing apex, a missing `contrib.group_norm` or an unbuilt `group_norm_cuda` extension skips. An installed but broken extension (a plain `ImportError`) errors loudly; `test/utils/test_capture.py` already uses the same idiom for `apex.optimizers`.
+- Every test in the three modules needs apex GroupNorm (shim experiment, GPU). A pytest plugin `agent_space/r3/shim/fakegn.py` installs a stand-in `apex.contrib.group_norm` on top of ROCm apex. Run it two ways with `-p fakegn` on the three files:
+  - `FAKE_GN=ok` (torch GroupNorm plus activation): all 42 tests run, **23 passed, 19 skipped**. The skips are 13 "Apex GN is not supported on CPU" and 6 cases of "Proper ONNX runtime is not installed" (3 tests, 2 devices each).
+  - `FAKE_GN=boom` (the constructor raises): **23 failed, 19 skipped**, and every failure is `RuntimeError: FAKE_GN boom: apex GroupNorm constructed`.
+
+  No test passes without building an apex GroupNorm, so a whole-module skip hides nothing. With real NVIDIA apex the tests run exactly as at upstream base. Upstream apex was not built: its `contrib.group_norm` is a CUDA extension that cannot be built on this host, and the shim answers the question directly.
+- DALI: with `nvidia.dali` present, `importorskip` returns and the test body is upstream's.
+- Reproductions rerun:
+  - PyPI `torch 2.13.0+cpu` (MKL), no apex, GPUs hidden, `pytest test/ --collect-only -q`: head **23971 collected, no error** (rc 0); `d61a9f8a` 23971 collected, 3 errors, "Interrupted: 3 errors during collection" (rc 2). The three amp files run: **3 skipped** ("No module named 'apex'").
+  - ROCm venv with `nvidia` hidden (`agent_space/r3/no_nvidia_collect.py`), `test_mesh_datapipe.py -rs`: head **2 skipped** ("could not import 'nvidia.dali': No module named 'nvidia'"); `d61a9f8a` `ModuleNotFoundError: No module named 'nvidia'` at collection.
+- GPU (MI300X, ROCm apex without `contrib.group_norm`, `nvidia` namespace present without DALI, under `timeit.sh`):
+  - The four affected files: **5 skipped** (3 modules, 2 mesh cases).
+  - `pytest test/models/diffusion/ -n 8 --dist loadfile -rs` (3:29): **227 passed, 70 skipped, 8 xfailed, 2 failed**, the same counts as round 3. Skips: 52 conftest `apex_device`, 3 amp modules, 8 ONNX, 7 CPU/CUDA-only. Failures: `test_unet_checkpoint[cpu]` and `[cuda:0]`, `FileNotFoundError: 'checkpoint.mdlus'`, the shared-cwd xdist class from round 1. Serially, `-k checkpoint` over the directory: **37 passed, 32 skipped, 4 xfailed, 0 failed**.
+  - `make doctest`: **432 passed, 32 skipped, 0 failed** (0:51). The two `.mdlus` files it leaves in the checkout were deleted; `git status --porcelain` is clean.
+- Commit checks: `jargon.py --port physicsnemo` is clean. It needs a local `main` ref in the clone, which was set to `origin/main` = `c3410844`; before that it refused with "cannot resolve main..moat-port". `prose.py` is clean on both bodies, with no non-ASCII. Titles are 66 and 70 characters, with no `[ROCm]` (shared test code that names no HIP or ROCm). Both have "Authored with Claude.", a Test Plan with literal commands, and `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`, with no `Co-Authored-By`. `641c21f7`'s claim that every test builds with `use_apex_gn=True` holds (shim above). `ruff check` and `ruff format --check` (0.17.8) are clean on the four files.
+
+### Squash list (unchanged, does not block)
+
+Round 3's folds stand: `641c21f7` into `81c45577` and `1e3ac3c3` into `ed0e4616`, with the message edits listed under "Porter round 3". The earlier hard-wrap and "8 failures" items stay as well.
+
+### Verdict
+
+Review passed at `1e3ac3c3ed03fb5cf1ad1ab4a407e3a084dfffbe`.
