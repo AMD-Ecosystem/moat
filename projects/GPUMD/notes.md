@@ -3282,3 +3282,43 @@ Side observation, not a delta effect: these executables are slightly larger than
 Integrity: `git status --porcelain --untracked-files=no` empty at 3c3da8ce. Nothing pushed to the fork.
 
 Result: device code and host code are identical on gfx90a, so the 02670c01 pass was carried forward: `moatlib.py carry-forward GPUMD linux-gfx90a 3c3da8ce binary-equiv --host-checked`. This covers a single-target `HIP_ARCH=gfx90a` build only; a mixed build that includes a gfx11 or gfx120x target schedules this file with max-ilp for gfx90a too, and that gfx90a code has not been run.
+## Validation 2026-12-22 (linux-gfx1100) -- sync round 4 at 3c3da8ce, PASS
+
+jeff's dispatch (fleet job, validator). Host: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3, wave32), `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept), every GPU run under `ulimit -c 0`, one GPU process of ours at a time; `amd-smi process -g 1` showed no process before the runs and none at the end. `moatlib.py show GPUMD`: head_sha = reviewed_sha = 3c3da8ceb818dc05048614cafacb70c09cdf74ca, stage review-passed; orient named validator (port-ready). `moatlib.py worktree GPUMD`. Fresh clone of AMD-Ecosystem/GPUMD `moat-sync-ff9d191` at 3c3da8ce in `projects/GPUMD/src`, `protect-fork` installed, local `master` = upstream ff9d191e; detached worktree `agent_space/dbg` at 3c3da8ce for the DEBUG build. Toolchain: TheRock ROCm **10.2.0** Python packages (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0`, index `https://stable.repo.amd.com/rocm/whl-next/`) in the job venv over its 10.1.0, with `$(rocm-sdk path --root)/bin` first on PATH: `hipcc --version` HIP 7.17.26434, AMD clang 24.0.0git bdc35841. Test deps in the job venv: ase 3.29.0, calorine from a gitlab materials-modeling/calorine clone at 1c94125 (4.1) in the job directory, pytest 7.3.2, hypothesis 6.56.4, numpy 1.26.4, Python 3.11. No fork edit, no push. Full run (the platform's last pass is d3658389, and 3c3da8ce changes this platform's command for the Hessian file).
+
+### Builds (ROCm 10.2, from clean, no hand-built objects)
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip -j10
+    utils/timeit.sh GPUMD compile -- make -C agent_space/dbg/src -f makefile.hip -j10 gpumd nep CFLAGS="-O3 -std=c++17 --offload-arch=gfx1100 -DUSE_HIP -Wno-inconsistent-missing-override -Wno-unused-result -Wno-pass-failed -DDEBUG"
+
+The first is the documented `cd src && make -f makefile.hip` (default HIP_ARCH gfx1100, `doc/installation.rst`): **rc 0**, 83 s, 251 objects, 0 errors, 114 warning lines (nodiscard and `loop not unrolled` classes as before); `-mllvm -amdgpu-sched-strategy=max-ilp` appears on exactly one command, `phonon/nep_analytic_hessian.cu`. gpumd 19238696 B, nep 3827168 B, nesk 309560 B (identical sizes to the porter's 3c3da8ce build). DEBUG: rc 0, 71 s, flag on the same file only, gpumd 19238512 B, nep 3827104 B. The 02670c01 crash (ld.lld segfault in `SIInstrInfo::copyPhysReg`) does not occur.
+
+### Tests (real gfx1100, ROCm 10.2, release build unless noted)
+Each step once, no retries, from `agent_space/run_tests.sh` (setsid, `PATH=<sdk>/bin:$FLEET_VENV/bin:$PATH`), each wrapped `utils/timeit.sh GPUMD test -- bash -c "cd <clone> && ..."`.
+
+| command (clone root; `$D` = DEBUG worktree) | gfx1100 3c3da8ce (10.2) | gfx1100 02670c01 (10.2, Hessian TU -O1 by hand) |
+|---|---|---|
+| `python3 -m pytest -q tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd --require-executables` | **3 passed** (13 s) | 2 failed, 1 passed |
+| `python3 -m pytest tests/pytest/test_replica.py -v` | **20/20 passed** (42 s) | 20/20 |
+| spin subset (porter entry's `-k 'spin or tspin or sib or glsd or corrector_preserves_force_modifiers or lattice_fire'` over the five files) | **28 passed, 312 deselected** (20 s) | 28/312 |
+| `python3 -m pytest tests/pytest -m 'not slow' --require-executables -rs -q` | **663 passed, 0 failed, 214 skipped, 53 deselected** (418 s) | 661/2/214/53 |
+| `python3 -m pytest -q tests/pytest/test_nep_seed.py::test_same_seed_gives_the_same_model`, 10 runs | **10/10 passed** | 1/1 |
+| `python3 tests/regression/nesk/run_regression.py --old src/nesk --new src/nesk` | **36/36 passed** | 36/36 |
+| `python3 tests/regression/run_regression.py --repo-root $D --suite full --baseline $D/src/gpumd --candidate $D/src/gpumd --baseline-nep $D/src/nep --candidate-nep $D/src/nep` (DEBUG, self-comparison, 279 s) | **157/166 passed, 9 failed** | 158/8 |
+| the 9, once under `LD_PRELOAD` of `void srand(unsigned){}` (`--case` x9, same command; classification, not a retry) | **9/9 passed** | 8/8 |
+
+Skips in the not-slow run, same classes and counts as gfx942 at 02670c01: 143 no `USE_NETCDF`, 54 `GPUMD_PLUMED_EXECUTABLE` unset, 5 optional `gnep` target, 8 no qnep_mode1/2 model for `bulk_C`, 4 NVRTC runtime specialization unsupported in this build. The not-slow run includes the three Hessian tests, which passed there too.
+
+Failure classes:
+- **rand() reseed** (deferral `gpumd-hip-runtime-reseeds-rand`, ruled defer): `replicate_velocity_unseeded`, `graphene_hac`, `graphene_nemd_shc`, `graphene_hnemd_shc`, `silicon_liquid_transport`, `molecular_four_site_chain`, `molecular_spcfw_pppm`, `molecular_improper`; the same 8 names and files as every platform at 02670c01, all pass under the shim.
+- **float-atomic tolerance noise** (known): `qnep_ewald_future_bec`, `dpdt.out` field 16, 0.161695 vs 0.161696 (abs 1.0e-6 vs atol 2e-7, one unit in the sixth printed decimal). The exact field and magnitude recorded on gfx1100 on 2026-11-05 and in the 2026-11-10 review, where it flipped PASS/FAIL/PASS across runs. It passed in the shim run; that pass says nothing about rand(), the case is run-to-run noise.
+
+Against plain upstream: upstream ff9d191e does not build `gpumd` for HIP (detached worktree `agent_space/up`, `make -f makefile.hip -j10 -k` under 10.2: rc 2, `force/ilp/ilp_nep.o` fails on the missing runtime include, `phonon/nep_analytic_hessian.o` segfaults ld.lld; the other 249 objects, `nep` and `nesk` build). All 249 objects upstream builds are **identical** to the port's release objects by `utils/codeobj_diff.py <up>/<obj> <port>/<obj>` (249 identical, 0 differ, 0 indeterminate), so every failing case runs upstream's own device code; the port differs only in the two objects upstream cannot produce. No failure is attributable to the port.
+
+### Gates
+- `python3 utils/jargon.py --port GPUMD` (local `master` = ff9d191e): **clean**.
+- Delta to upstream: `git diff --stat ff9d191e 3c3da8ce` = `ilp_force_reduction.cuh` +1, `makefile.hip` +11; bd6ca061 (published tip) is an ancestor of 3c3da8ce.
+- Documentation: `doc/installation.rst`'s AMD section (`cd src`, `make -f makefile.hip`, default gfx1100) is the command built above and it now works under ROCm 10.2.
+- CUDA: done at 3c3da8ce on mi355 (entry above); not repeated.
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and in `agent_space/dbg`, both at 3c3da8ce.
+
+Result: **completed** at 3c3da8ce on linux-gfx1100 (wave32 gate).
