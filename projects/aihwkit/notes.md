@@ -1854,3 +1854,17 @@ Verification, no build and no GPU (another GPU job was running on the laptop). R
 - Configure only (D:/Develop/aih12w/devo3chk/configure.bat, the documented Windows cmake line with clang-cl x3, OpenBLAS from the SDK, CMAKE_HIP_ARCHITECTURES="gfx1151;gfx90a"), into fresh cfg-<type> dirs, all rc=0. build.ninja: 42 HIP compile statements per type; Release 42/42 and RelWithDebInfo 42/42 carry `/clang:-Xarch_device /clang:-O3`; MinSizeRel 42/42 carry `-Os`; Debug 0 of either. Release FLAGS line: `/DWIN32 /D_WINDOWS /EHsc /GR /O2 /Ob2 /DNDEBUG /clang:-Xarch_device /clang:-O3 -std:c++20 --offload-arch=gfx1151 --offload-arch=gfx90a -MD`; fed through clang-cl -###, the gfx1151, gfx90a and x86_64 cc1 jobs all get -O3.
 
 Jargon: `python utils/jargon.py --port aihwkit` clean. Pushed `moat-sync-f420245` plainly (pre-push hook passed). `advance-head` to 058d8c1. Owed: review of the delta, then revalidation at 058d8c1 (windows-gfx1151 for the windows gate is the one that exercises the change; Linux wave64/wave32 platforms show revalidate since the delta is not inert). CUDA compile is unaffected (the change sits inside `if(USE_HIP)` / WIN32 / MSVC frontend), but per standing rule the nvcc check should be repeated at the new head before presenting.
+
+## Review 2026-12-22 (reviewer, sync round, 357bee1..058d8c1)
+
+Scope: `git diff 357bee1...058d8c1` (one commit, cmake/dependencies_hip.cmake +6). No problems found.
+
+Checked, no build, no GPU:
+- Dry run re-run independently with D:/Develop/aih12w/b311's clang-cl (`MSYS2_ARG_CONV_EXCL="*"`, `--offload-arch=gfx1151 --offload-arch=gfx90a`): `/O2` -> both amdgcn cc1 jobs carry no -O, x86_64 -O3; `/O2 /clang:-Xarch_device /clang:-O3` -> gfx1151, gfx90a and x86_64 all -O3; `/O1 /clang:-Xarch_device /clang:-Os` -> all -Os; `/Od` -> amdgcn none, host -O0 (Debug unchanged, as intended).
+- Porter's configured trees (D:/Develop/aih12w/devo3chk/cfg-*, configured from this worktree's fork source with clang-cl as C/CXX/HIP compiler): HIP compile FLAGS lines Release 42/42 and RelWithDebInfo 42/42 `-O3`, MinSizeRel 42/42 `-Os`, Debug 0; no `-fgpu-rdc`, so no device link step needs the level. The two extra occurrences in Release are the HIP link rules' LANGUAGE_COMPILE_FLAGS, which already carry `/EHsc /GR` the same way.
+- Placement: after `enable_language(HIP)`, so the per-config cache defaults exist and the `string(APPEND)` shadows them with a normal variable at top-level scope (no cache growth on reconfigure); included from CMakeLists.txt:45, before every `add_subdirectory`/`add_library`. scikit-build's default build type is Release, so the documented Windows `pip`/setup.py build gets it.
+- Guard: same `if(WIN32)` + `CMAKE_HIP_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"` block as `/EHsc /GR` and the `/Fo` rewrite, all inside `if(USE_HIP)`; Linux (GNU frontend) and CUDA builds do not reach it.
+- Commit message: title 53 chars, `[ROCm]` correct (Windows HIP-only), body has rationale, "Authored with Claude.", fenced Test Plan, no trailer or noreply address, no version-specific "later ROCm releases" wording. `python utils/jargon.py --port aihwkit`: clean.
+- No `## Lesson for ...` sections in this round.
+
+Owed after review: revalidation at 058d8c1 (windows-gfx1151 exercises the change; Linux platforms per classify), and the nvcc compile check at the new head before presenting.
