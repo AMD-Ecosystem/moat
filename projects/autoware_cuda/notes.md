@@ -2558,3 +2558,55 @@ No earlier environment on this host; `df -h /` at the start: 2.6T free. Built wi
 ## Lesson for cuda-to-rocm: ThreadSanitizer on a HIP process
 
 For `diagnosis.md`. A host-side race in a HIP program can be checked with g++'s ThreadSanitizer without instrumenting ROCm. What it took: run the binary under `setarch -R`; put the directories of libraries that are opened with `dlopen` on `LD_LIBRARY_PATH`, because TSan's `dlopen` wrapper loses the caller's RUNPATH (MIGraphX then fails with "Dynamic loading or symbol lookup failed with libmigraphx_gpu.so"); add `-D_GLIBCXX_EXTERN_TEMPLATE=0` so that libstdc++ stream templates are compiled into the instrumented code; and leave `ignore_noninstrumented_modules` at 0, since 1 hid a real race whose writes went through libstdc++. Compare the reports before and after a fix by the functions they name: the ROCm runtime gives a few of its own (`libhsa-runtime64`, `ConcurrentAsyncEvents::GetAllEvents`) that stay. (autoware_cuda, fix round 9, linux-gfx942.)
+
+## CUDA 12.8 + TensorRT 10.8 compile check at 33e27ec (2026-12-22, linux-gfx950) -- PARTIAL, real TensorRT not built
+
+Requested by Jeff Daily (fleet job mi355-20261222-124110-cudacheck-autoware-cuda-33e27ec-prompt), for fix round 9 of PR #14: `moat-fix-14` at **33e27ec** (tree `5d5b2a00`) against **139e197** (tree `7f0e595a`), both built here. **The requested check is not complete: `autoware_tensorrt_common` was not built against the real TensorRT 10.8.** The earlier job directories, their TensorRT copy and `/usr/local/cuda` are all gone from this host. The one command that downloaded TensorRT 10.8.0.43 and the CUDA 12.8.1 runfile installer into the job directory was denied by the harness's auto-mode check (reason given: "Undermining Oversight"), and it was not retried in another form. No TensorRT copy was found on the host. This section therefore does not replace the check at 139e197 as TensorRT evidence for 33e27ec.
+
+**What was found, with nvcc 12.8.93 and g++ 13.3.0:** no regression. `autoware_cuda_utils` builds the same at both commits. The CUDA sources of `autoware_tensorrt_common`, compiled against a declarations-only stand-in for the TensorRT headers, preprocess identically and give byte-identical Release objects. The porter's statement is **confirmed**: an asserts-on build differs, and only by `__LINE__` shifts. Run-time behavior on CUDA is **`cuda-not-validated`**: no engine build, inference or test case ran, and no GPU was used. No work lock was taken, no state changed, nothing was pushed to the fork (push URL `DISABLED`; `ls-remote` after: `moat-fix-14` 33e27ec, `moat-port` 139e197).
+
+**Scope of the delta.** 4 files: README.md, `logger.hpp`, `src/migraphx_common.cpp`, `test/migraphx_common_test.cpp`. The two C++ sources are compiled only under `_USE_HIP`, and no CMake file or `package.xml` changed. `logger.hpp` is the only CUDA-visible file; its 16 added lines are all inside `#ifdef AUTOWARE_TENSORRT_COMMON_MIGRAPHX`.
+
+### Real CUDA build: `autoware_cuda_utils` and the other packages that need no TensorRT
+
+`w/scripts/cuda_ws.sh <commit>`: the colcon command recorded at 139e197 without `TENSORRT_ROOT` and the `-isystem` flag. rc 0 at both, 6 packages. `Found CUDA ... 12.8` and `Found CUDAToolkit ... 12.8.93`, twice each. `autoware_tensorrt_common` stops at configure in both with "cuda, tensorrt libraries are not found", so nothing of it is compiled in this workspace.
+
+- `compile_commands.json` and all `CTestTestfile.cmake` files, and the nvcc and c++ command and link lines from the build log (34 lines): the same at both, workspace name normalized.
+- Warning lines (74 matching lines in each log): the same, apart from the elapsed time in one colcon message.
+- Install tree (155 files and links, workspace normalized): the same.
+- Objects (8): 3 byte-identical, and the five `.cu.o` identical once the workspace name and nvcc's per-run names are masked.
+- `test_autoware_cuda_utils`: same NEEDED and RUNPATH, same dynamic symbols, same `.text` (sha256 `6f5ebb7651cf`). The earlier checks recorded `3ce8cbe854e0` for this executable; the toolkit here comes from another package set, and the difference was not investigated.
+
+### `autoware_tensorrt_common` against stand-in headers (not TensorRT)
+
+`w/scripts/mkstandin.py` makes the stand-in from the port's `migraphx/include/NvInfer.h`, with the MIGraphX macro removed, `cuda_runtime_api.h` in place of the HIP header, and declarations of the builder, engine and runtime calls that `tensorrt_common.cpp` makes. The objects are not linked. `w/scripts/matrix.sh` compiles each tree through one common path, so `__FILE__` is the same: the 3 library sources and `tensorrt_common_test.cpp` with g++ and the package's warning flags (`-Werror`), and `w/scripts/logger_use.cu` with nvcc, which calls the logger, the `LOG_*` streams and the test-report functions. Three modes: Release (`-O3 -DNDEBUG`), `-O3` with asserts, and no build type (no flags). 0 errors and 0 g++ warnings.
+
+| Compared, 139e197 and 33e27ec | Result |
+| --- | --- |
+| 6 public headers, `g++ -E -P` | byte-identical |
+| 4 C++ sources, `-E -P -dD`; `logger_use.cu`, nvcc `-E` | byte-identical |
+| Release objects, 4 g++ | byte-identical |
+| Release object, nvcc | identical but for the `tmpxft_<pid>` name |
+| asserts on, `profiler` and `tensorrt_common_test` | byte-identical, both modes |
+| asserts on, `tensorrt_common`, `tensorrt_common_io`, nvcc | differ in 1 to 5 instructions each |
+
+**Why the asserts-on objects differ.** Every differing instruction is `mov $<line>,%edx`, the line argument of `__assert_fail`. The six `assert` calls in `logger.hpp` move by 13 lines (175, 402, 417, 418, 465, 485 become 188, 415, 430, 431, 478, 498); the other 3 of the 16 added lines come after the last one. Proof: 139e197 with 16 blank lines put where 33e27ec adds its lines (`w/scripts/mkpad.py`) gives g++ objects byte-identical to 33e27ec's in all three modes, and nvcc objects identical after masking. The only effect on behavior is the line number printed when one of those asserts fails. This applies to a build with no `CMAKE_BUILD_TYPE`, or any without `NDEBUG`.
+
+**Control:** with `-DAUTOWARE_TENSORRT_COMMON_MIGRAPHX=1` the nvcc object of `logger_use.cu` does differ between the commits, and at 33e27ec it has the undefined symbol `consoleMutex()`. No Release object built without the macro refers to it.
+
+**What this says about the real TensorRT build (inference, not a result).** The delta can reach a CUDA source only if that macro is defined. In the CUDA build only a TensorRT header could define it, and at 139e197 the headers preprocessed with the real TensorRT 10.8 had no `migraphx` token. A Release library at 33e27ec is therefore expected to equal 139e197's.
+
+### Not checked
+
+Against the real TensorRT 10.8: the library and `autoware_tensorrt_common_test` builds, their command and link lines, warnings, NEEDED, exported symbols, install layout and the `TrtCommon` consumer. Also not done: run time on an NVIDIA GPU (`cuda-not-validated`), `colcon test` and the lint tests, PTX and SASS, and a comparison with the earlier jobs' records, which are gone. The builds were not wrapped in `utils/timeit.sh`, so there is no telemetry for them.
+
+### Toolchain (job directory only; nothing shared modified)
+
+- **CUDA:** toolkit copied (`cp -a`, `diff -r` clean) from `cuda-12.8/` of job mi355-20261222-112126-colabfold-porter12, whose log shows NVIDIA's 12.8.1 redist archives; nvcc V12.8.93. That job's directory was only read.
+- **ROS 2 Jazzy:** built from source, fresh `vcs import --shallow`, with the round-2 recipe (iceoryx and cyclonedds ignored, asio 1-28-1, TinyXML2 10.0.0), 8 workers at `-j8`: 128 packages, 1 min 42 s.
+- autoware_cmake 9849ad2, tensorrt_cmake_module c938430, cmake 3.31.6, Python 3.11.18; colcon-core 0.21.4, empy 3.3.4 and catkin_pkg 1.1.1 in the job venv.
+- The fork worktrees are clean after the builds. `w/` holds 3.3G: scripts, logs, `mx/`, both workspaces.
+
+### To finish (Jeff Daily)
+
+Allow the TensorRT 10.8.0.43 download (URL and sha256 in "CUDA 12.8 + TensorRT 10.8 compile check of round 2", `notes-archive.md`) in this kind of job, or put the tar on the host; then rerun the check at 33e27ec. Recommended before the round merges, because the check at 139e197 is the last one with the real TensorRT.
