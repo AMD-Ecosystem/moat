@@ -1678,3 +1678,33 @@ GPU borders 2227 features 41 sha256 9032d2e89119b5a3ef7a3edab55410bbb9276fcee09b
 CPU borders 3822 features 41 sha256 1b4de3bee1b73f6ca60fe44e9dcb79c8cec7179266727d0307c363cf83cd8512
 ```
 Venv: uv CPython 3.10 plus the same pip lines as the one-tree probe above. Outputs (container-local): `~/fleet/jobs/rx7900-20261222-005344-cb-bordersfull-gfx1100/probe/grids/`.
+
+## Randomness-off one-tree probe on Linux gfx1100 (2026-12-22)
+Evidence only, requested by jeff: no lock, no stage or platform state changed, no fork edits or pushes. jeff's `cb_rand_probe.py`, verbatim, on AMD Radeon Pro W7800 48GB (gfx1100, wave32, Linux), `HIP_VISIBLE_DEVICES=2` (dispatcher pin), `ulimit -c 0`; rc 0. No build: the same gfx1100-only wheel of 290fe125 as the border probes above (sha256 d654cf7f...e23ff), `--no-deps` into a fresh job venv with the same recipe (uv CPython 3.10.22, same pip lines); same querywise data (`train` 545a6876, `train.cd` 38ec72ec).
+
+### Answer
+With no randomness at all (`random_strength=0`, `bootstrap_type='No'`) the Linux tree is identical to the laptop's: all six splits, learn RMSE 0.0837581588794411 and the first 8 leaf values match to every printed digit. With either random source left on, the trees differ. So the deterministic histogram and score computation agree across Windows gfx1151 and Linux gfx1100; the cross-host divergence comes from random number generation, and both sources diverge independently (random_strength noise: `bootNo` differs; Bayesian bootstrap weights: `rs0` differs). The Linux `default` row repeats the one-tree border probe above bit-for-bit (run-to-run deterministic on one host).
+
+| Variant | Linux gfx1100 splits | Linux learn RMSE | Laptop learn RMSE | Same as laptop? |
+|---|---|---|---|---|
+| default | 39:0.007499675266444683, 16:0.7956475019454956, 47:0.5497615337371826, 23:0.09722214937210083, 15:0.735087513923645, 33:0.44802799820899963 | 0.08381130726473116 | 0.0838391049207708 | no (from split 1) |
+| rs0 | 39:0.007499675266444683, 16:0.7956475019454956, 31:0.09500409662723541, 38:0.6824129819869995, 17:0.24077999591827393, 24:0.023667749017477036 | 0.08376421224224267 | 0.08383557099629065 | no (from split 1) |
+| bootNo | 32:0.5, 2:0.9376715421676636, 23:0.8333334922790527, 39:0.007256095297634602, 16:0.7956475019454956, 38:0.6824129819869995 | 0.0838055114487478 | 0.08385301166631445 | no (from split 1) |
+| rs0_bootNo | 47:0.7370344996452332, 1:0.1456109881401062, 17:0.2763864994049072, 16:0.7956475019454956, 38:0.6610869765281677, 48:0.4503614902496338 | 0.0837581588794411 | 0.0837581588794411 | **yes** (splits, RMSE, leaves 0..7) |
+
+rs0_bootNo leaf values 0..7, Linux (equal to the laptop's list): `[-0.0006462073069997132, 0, -2.2902688215253875e-05, 0, -0.0013400166062638164, 0, 2.5226774596376345e-05, 0]`. Only the laptop's first 8 leaves were available, so leaves 8..63 are not compared.
+
+### Commands
+```
+ulimit -c 0; unset PYTHONPATH
+export LD_LIBRARY_PATH=$FLEET_VENV/py310/lib/python3.10/site-packages/_rocm_sdk_core/lib
+$FLEET_VENV/py310/bin/python -B -I cb_rand_probe.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir rand
+```
+Output:
+```
+default ['39:0.007499675266444683', '16:0.7956475019454956', '47:0.5497615337371826', '23:0.09722214937210083', '15:0.735087513923645', '33:0.44802799820899963'] learn0 0.08381130726473116
+rs0 ['39:0.007499675266444683', '16:0.7956475019454956', '31:0.09500409662723541', '38:0.6824129819869995', '17:0.24077999591827393', '24:0.023667749017477036'] learn0 0.08376421224224267
+bootNo ['32:0.5', '2:0.9376715421676636', '23:0.8333334922790527', '39:0.007256095297634602', '16:0.7956475019454956', '38:0.6824129819869995'] learn0 0.0838055114487478
+rs0_bootNo ['47:0.7370344996452332', '1:0.1456109881401062', '17:0.2763864994049072', '16:0.7956475019454956', '38:0.6610869765281677', '48:0.4503614902496338'] learn0 0.0837581588794411
+```
+Outputs (container-local): `~/fleet/jobs/rx7900-20261222-011012-cb-rand-gfx1100/probe/rand/` (`variants.json`, `model_{default,rs0,bootNo,rs0_bootNo}.json`).
