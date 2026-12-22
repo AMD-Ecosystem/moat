@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-22T22:04:34Z",
+  "updated_at": "2026-12-22T23:37:24Z",
   "head_sha": "75feda8c6543433e69327b1d0bdd914b03236d08",
   "depends_on": [
     "TornadoVM"
@@ -100,11 +100,11 @@
     "linux-gfx950": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a9ce86767740df1d161f116408b8d26017fe0990",
+      "validated_sha": "75feda8c6543433e69327b1d0bdd914b03236d08",
       "failed_sha": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
       "started_at": null,
-      "completed_at": "2026-12-22T20:39:15Z",
-      "updated_at": "2026-12-22T20:39:15Z",
+      "completed_at": "2026-12-22T23:37:24Z",
+      "updated_at": "2026-12-22T23:37:24Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -121,17 +121,9 @@
       "state": "completed",
       "last_agent": "validator",
       "validated_prior": [
-        "0804d27d9360d3c4c5be9809323013f40bb1d511"
-      ],
-      "carry_forward": {
-        "from": "0804d27d9360d3c4c5be9809323013f40bb1d511",
-        "to": "a9ce86767740df1d161f116408b8d26017fe0990",
-        "method": "binary-equiv",
-        "class": "mixed",
-        "detail": "read the delta (metadata JSON, doc, script text); target/classes identical but that JSON; MI355X: TornadoDevicesTest 15/0, CPU suite 1234/0 on both routes, HIP native image text = JVM text (Llama 1B Q",
-        "at": "2026-12-22T20:39:15Z",
-        "host_checked": true
-      }
+        "0804d27d9360d3c4c5be9809323013f40bb1d511",
+        "a9ce86767740df1d161f116408b8d26017fe0990"
+      ]
     },
     "linux-gfx1100": {
       "blocked": false,

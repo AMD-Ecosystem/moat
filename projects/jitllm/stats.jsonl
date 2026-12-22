@@ -771,3 +771,12 @@
 {"kind":"session","ts":"2026-12-22T20:39:15Z","epoch":1797971955.928838,"event":"end","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-22T21:53:09Z","epoch":1797976389.589226,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-22T22:04:34Z","epoch":1797977074.400791,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T22:28:30Z","epoch":1797978510.127018,"event":"start","platform":"linux-gfx950"}
+{"kind":"phase","ts":"2026-12-22T22:30:51Z","phase":"compile","seconds":75.541,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/tvmboth.sh"}
+{"kind":"phase","ts":"2026-12-22T22:35:00Z","phase":"compile","seconds":195.361,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/build-old.sh"}
+{"kind":"phase","ts":"2026-12-22T22:36:21Z","phase":"compile","seconds":80.271,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/native.sh"}
+{"kind":"phase","ts":"2026-12-22T22:36:58Z","phase":"test","seconds":26.711,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/cpu.sh sdk"}
+{"kind":"phase","ts":"2026-12-22T22:37:00Z","phase":"test","seconds":28.458,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/cpu.sh def"}
+{"kind":"phase","ts":"2026-12-22T23:14:51Z","phase":"test","seconds":1689.417,"exit":0,"cmd":"/usr/bin/python3 -I /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/queue.py new n1,n2,n3,n4,n5 /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/classes-ord.txt"}
+{"kind":"phase","ts":"2026-12-22T23:36:42Z","phase":"test","seconds":1300.164,"exit":0,"cmd":"/usr/bin/python3 -I /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/scripts/queue.py old old1,old2,old3,old4,old5 /var/lib/jenkins/fleet/jobs/mi355-20261222-142637-val17-jitllm-gfx950-prompt/work/cl-old-ord.txt"}
+{"kind":"session","ts":"2026-12-22T23:37:24Z","epoch":1797982644.974441,"event":"end","platform":"linux-gfx950"}

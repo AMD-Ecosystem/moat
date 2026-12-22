@@ -5313,3 +5313,110 @@ Small probe classes, compiled against each head's classes and run on the CPU. Th
 ### Questions for Jeff
 
 None from this run.
+## Validation 2026-12-22 (linux-gfx950, AMD Instinct MI355X; fork `moat-port` 75feda8c)
+
+Requested by Jeff Daily: a full validation of porter round 17's sync (upstream 3.3.0, TornadoVM 8.3.1) by the recipe of "Validation 2026-12-22 (linux-gfx950 ...; fork `moat-port` 0804d27d)". One MI355X, `HIP_VISIBLE_DEVICES=1` from the dispatcher (kept), `ulimit -c 0`, `timeout` around every GPU run, no property override. No lock taken; nothing pushed to the fork.
+
+**Result: pass. Completed at 75feda8c, with one part of the recipe not run: the four LFM2 classes that load model weights (license, question 1).** Every case that ran on both heads has the same outcome at 75feda8c and at a9ce8676, which was rebuilt and rerun here on TornadoVM 8.3.0. The only figures that moved are Gemma 4's CPU-against-GPU ones, in the last digits. Upstream changed the CPU reference there, not the GPU side (below).
+
+### Toolchain (all in the job directory)
+
+- JDK 21 Temurin 21.0.13.1+2, GraalVM CE (JDK 25.0.5.1), the Maven repositories and two fixtures were copied from `mi355-20261222-122801-cf16-jitllm-gfx950-prompt`, and its TornadoVM artifacts were deleted from the copies. A byte search of every file and link under the toolchain finds no other job's name.
+- ROCm 10.2.0 is the image's, read-only through the job venv (`hipconfig --version` 7.17.26434). `patchelf`, `tqdm` and `huggingface_hub` went into the job venv only.
+- TornadoVM v8.3.1 `2eee6c26`, HIP only, two fresh trees: `TORNADO_CK_GPU_TARGETS=gfx950 make jdk21 BACKEND=hip` and `... make jdk22plus BACKEND=hip`, both BUILD SUCCESS. `tornado --devices`: HIP AMD Instinct MI355X, one device. For the comparison, v8.3.0 `8f699416` was built the same way with jitllm a9ce8676.
+- Fixtures: 58 GGUF files (207 GB), fetched anonymously after checking each repository's license. 35 downloaded files match their `GoldenFixture` hash; the four that differ are the substitutes round 1 recorded.
+- **Different from the recipe:** the accelerator classes ran five at a time on the one GPU, each in its own clone, with the Gemma loop beside them, on both heads. The benchmarks ran alone.
+
+### CPU suites
+
+| run | 75feda8c | 0804d27d here |
+|---|---|---|
+| `./mvnw -B -Dtornadovm.sdk clean install` | **1279 / 0 / 0 / 1**, BUILD SUCCESS | 1234 / 0 / 0 / 1 |
+| `./mvnw -B clean install`, `TORNADOVM_HOME` unset | **1279 / 0 / 0 / 1**, BUILD SUCCESS | 1234 / 0 / 0 / 1 |
+| `-Dtest=TornadoDevicesTest`, HIP SDK | **15 / 0 / 0 / 0** | 15 / 0 |
+| `python3 -m unittest discover -s scripts/tests` | 177 OK (15 skipped) | 177 OK (15 skipped) |
+
+The review counted 1279 with 4 skips. Here only the usual `ModelLoaderProviderBackendTest` assumption skips, because the other three need fixtures the review did not have.
+
+### Generation: JVM and native image
+
+64 greedy tokens, prompt "Explain in three sentences why the sky is blue.", sha256 of stdout. The image is built from 75feda8c with GraalVM (BUILD SUCCESS, 63 downcalls) and run with the launcher's `-Dtornado.enable.mathOptimizations=false`.
+
+| model | a9ce8676 JVM, 8.3.0 | 75feda8c JVM, 8.3.1 | 75feda8c image |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | `624ce16f789ff963` | same | same |
+| Qwen3-0.6B F16 | `b27b59dc24e3911d` | same | same |
+| Qwen3.5-0.8B Q8_0 | `b27cc08afe74afc1` | same | same |
+| Qwen3.5-0.8B Q4_0 | `ca7028afcf6223ae` | same | same |
+| gemma-4-E2B Q8_0 | `c22d37cb526b4d50` | same | same |
+| gemma-4-E2B Q4_0 | `3e569059c299d560` | same | same |
+
+All 18 runs exit 0 with no `hipError` at `AMD_LOG_LEVEL=1`. The hashes are also the MI300X's from round 17.
+
+TornadoVM 8.3.1 warns on every launcher run that `-Dtornado.loop.interchange` "is not a TornadoVM option and is ignored". The launcher sets it in unmodified upstream too (`jitllm:517` at 7b1d8e0a).
+
+### Accelerator classes
+
+`./mvnw -B -o verify -Paccel-tests -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=<class>`; `-Daccel.device.memory=40GB` for Muse Glimmer only. The 80-class list was regenerated from a9ce8676 by its recorded rule. Tests / failures / errors / skipped:
+
+| set | 75feda8c | a9ce8676, rerun here | 0804d27d record |
+|---|---|---|---|
+| the 80 classes less the four LFM2 weight classes | **240 / 21 / 24 / 30** | 240 / 21 / 24 / 30 | |
+| the same plus those four (22 / 0 / 7 / 0, not run) | | | 262 / 21 / 31 / 30 |
+| all 95 classes run | 323 / 29 / 24 / 38 | | |
+
+- **No case changed outcome.** The failure messages are the same too, except in two Gemma 4 classes (next section). The failures are the ones the 0804d27d section lists.
+- **All 41 `[kv-precision]` lines are identical at full printed precision**, among them the known misses: Qwen3.5 Q8_0 0.0842 / 0.0669, Qwen3.5 Q4_0 0.0507 / 0.0498, Gemma 4 Q8_0 0.0132 / 0.0141, Llama 3B 0.0434 / 0.0246 and 0.0648 / 0.0284, Llama 1B Q4_0 0.0383. Top-1 is 1.0 in all of them.
+- **Lfm2BatchKernel** (synthetic tensors, no weights): 17 / 8 / 0 / 0. Seven fail at a9ce8676 as well; the eighth is `mixtureHalfTilesIQ4_XS`, the new upstream test the review classified as upstream's skip-check bug.
+- **New in upstream, all pass:** MuseGlimmerCpuGpuParity 2, NemochonkKernels 5, NemochonkBatchKernels 6, NemochonkDecodeAttention 2, Qwen4ExpIndexerKernels 4, Qwen4ExpExpertKQuantWarp 5, Q4_KWideMatrix 3, PromptFormContinuation 7, ContinuationPlacement 3, TurnBudget 4.
+- **Also run:** ConversationAccelTest 11 / 0 / 0 / 1, MemoryPlanAccuracy 4 / 0 / 0 / 1, Qwen35DeltaRuleWarpNumerics 5 / 0 / 0 / 1, SharedHeadsAttention skipped (Metal only). The four classes that load NemoChonk 95B skip; its weights were not fetched, and HIP refuses that family.
+- **`Gemma4CpuGpuParityAccelTest` x 25: 25 of 25 pass** (2 / 0 / 0 / 0 each), and once more in the class run.
+- No `hipError`, `GPU Memory Error` or `Unknown Event` line in any log of either head.
+
+### The one numeric difference: Gemma 4, from upstream's CPU reference
+
+| class | a9ce8676 (and 0ecc2614) | 75feda8c | outcome |
+|---|---|---|---|
+| Gemma4Q4_0Parity | 1219711 violations (7.385%) | 1219727 (7.386%) | known failure |
+| Gemma4Q8_0BatchedPrefill | 6094 (0.03690%), worst 38.65x | 6093 (0.03689%), worst 38.68x | known failure |
+
+Four passing Gemma 4 classes (CpuGpuParity, KQuantParity, KQuantBatchedPrefill, Q4_0BatchedPrefill) move in the same way, in the last digits. The `[PARITY]` lines of the other 22 classes that print them are identical.
+
+- **Cause:** upstream's Mistral 5 Nano merge `f1dffb28` gives `BF16FloatTensor` a vectorized, fused `dot` in place of the scalar one, so the CPU reference rounds differently. The Q4_0 file's header shows one BF16 tensor, `per_layer_model_proj.weight`.
+- **How it was isolated**, on this GPU with unmodified upstream and the HIP defaults set by property:
+  - `e0cd895d`, already on TornadoVM 8.3.1, gives the old figures, so TornadoVM is not the cause.
+  - `f1dffb28`, `e089f36b`, `afa94416` and `7b1d8e0a` give the new Q4_0 figure, so the port is not the cause.
+  - 7b1d8e0a with only the scalar `dot` restored gives the old figures in both classes.
+
+### Benchmark
+
+`./jitllm bench --gpu --hip --tornadovm-sdk -v -m <model> --pp 512 --tg 128 --repetitions 5`, median tok/s, pp512 / tg128. Both heads were measured today, alone on the GPU, host load 2 to 14.
+
+| model | 75feda8c | a9ce8676 today | 0804d27d record |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | 25912 / 666 | 26493 / 668 | 26710 / 671 |
+| Qwen3-4B Q8_0 | 6311 / 212 | 3827 / 215 | 6086 / 223 |
+| Llama-3.1-8B Q8_0 | 5793 / 181 | 5849 / 183 | 5840 / 183 |
+| gemma-4-E2B Q8_0 | 2499 / 170 | 2518 / 173 | 2511 / 172 |
+| Qwen3.5-0.8B Q8_0 | 5342 / 431 | 5339 / 431 | 5332 / 432 |
+| Qwen3-0.6B F16 | 9551 / 567 | 9633 / 576 | 9604 / 590 |
+| Llama-3.2-1B Q8_0 `--depth 4096` | 4757 / 499 | 4752 / 498 | 4745 / 442 |
+| Llama-3.1-8B Q8_0 `--depth 4096` | 808 / 143 | 824 / 144 | 822 / 144 |
+
+- Every banner: `KV cache : FP16`, `CUDA graphs : on`. Every run exits 0.
+- No regression. The largest drops from the record are tg128 for Qwen3-4B (5%) and Qwen3-0.6B F16 (4%), and a9ce8676 is about as low today.
+- a9ce8676's Qwen3-4B pp512 is a noisy draw (3306 +- 1391 over its five repetitions). It was not rerun, so it is not evidence of a speedup.
+
+### Not run, and why
+
+- **Lfm2CpuGpuParity, Lfm2BatchedPrefillParity, Lfm2Fp16KvParity and Lfm2NativeBatchedPrefillParity**, and the single LFM2.5-24B methods. They load LFM2-8B-A1B and LFM2.5-24B-A2B, whose license (LFM Open License 1.0, section 5) does not cover commercial use by an entity with annual revenue of 10 million dollars or more. The standing rule is to treat AMD as commercial and not to download such weights, even for a validation. Earlier rounds on several hosts did download them.
+- **HipVersionProbe:** its source was only in an earlier job. The defaults are shown by the bench banners and by the identical class results.
+- **CUDA compile check:** still owed for this head (`cuda-not-validated`: no NVRTC on this host). See "CUDA no-regression check at 75feda8c".
+
+### Gates
+
+`jargon.py --port jitllm`: clean. `audit-clean jitllm`: OK. `git -C projects/jitllm/src status --porcelain`: clean at 75feda8c. The README documents the ROCm build.
+
+### Questions for Jeff
+
+1. **May we use the LFM2 weights for validation?** Their license excludes commercial use by a company of AMD's size, and four of the 80 classes need them. Recommendation: no. Leave those classes out on every platform and rely on `Lfm2BatchKernelAccelTest`, which needs no weights, unless AMD legal clears them. Copies that earlier jobs downloaded on other hosts would then be deleted.
