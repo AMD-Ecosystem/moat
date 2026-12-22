@@ -2737,3 +2737,72 @@ The earlier `w/ln` harness and inputs are on another host, so they were rebuilt 
 
 1. **The real TensorRT compile check at 33e27ec.** It is still open, because the gfx950 job was not allowed to download TensorRT 10.8. Allow that download or put the tar on the host, then rerun the check before the round merges? Recommended: yes. The partial check found no CUDA difference, but 139e197 is the last head built against the real TensorRT.
 2. **The MIGraphX test binary's 600 s CTest limit.** It takes 460 s here on a nearly idle host and 548 s on a loaded one, and rounds 6 to 9 added nine tests. Leave it for this round, or shorten the suite first? Recommended: leave it, since all three runs passed inside the limit and a change now costs another review and validation; make the two slowest tests (52 s and 30 s) cheaper in the next round that touches this file, without raising the limit.
+## Validation 2026-12-22b (linux-gfx950) (validator, fleet job mi355-20261222-130438-val9-autoware-cuda-gfx950-prompt, at 33e27ec9e678656a126d30749b83c00bdb03629e on `moat-fix-14`, built with `-DCMAKE_BUILD_TYPE=Release -DAUTOWARE_HIP=ON` and with no options)
+
+Requested by Jeff Daily: validate fix round 9 (console mutex) at 33e27ec (tree `5d5b2a00`), following "Validation 2026-12-22 (linux-gfx950)". Fresh fork clone, push URL `DISABLED`, detached at 33e27ec, `git status --porcelain` empty before and after. `ls-remote` at the end: `moat-fix-14` 33e27ec, `moat-port` 139e197. Nothing was pushed to a fork or posted.
+
+**Verdict: linux-gfx950 completed at 33e27ec.** 153/0/0/28 in both configurations; the MIGraphX binary alone 44/44 in **407 s** (limit 600 s); the two-thread test 10 of 10; the fp16 checks and the CenterPoint cache key as at 139e197; autoware_universe c8e5850f over this commit: stage 1 as recorded, stage 2 379/0/0/2. Not covered: the real TensorRT compile (question 1) and the items under "Not run".
+
+| check | 33e27ec | earlier |
+|---|---|---|
+| Release `-DAUTOWARE_HIP=ON`, empty workspace | 153 tests, 0 errors, 0 failures, 28 skipped; 17, 14, 44/44 | 152 (43) at 139e197 |
+| no options, empty workspace | 153/0/0/28; 17, 14, 44/44 | same |
+| MIGraphX binary alone | 44/44, 407.0 s, 0 handler lines | 487 s (gfx942, reviewer, two suites at once) |
+| `LogsOfOtherThreadsStayOutOfTheListing` x10 | 10 of 10, 10.8 to 12.1 s | |
+| `WaitsReturn...` x10 | 10 of 10, 5.5 to 5.9 s, 0 handler lines | 10 of 10 |
+| skipped cppcheck run directly, both packages | "No problems found", rc 0 | same |
+
+- **Builds:** rc 0, 6 packages, 0 `warning:` in each. `AUTOWARE_HIP is ON` / `cuda is not found` lines for HIP 7.17.26434 and MIGraphX 2.19.0. `.cu` files: the SDK's clang++ with gfx950; host C++: g++ 13.3.0. This host no longer has `/usr/local/cuda`, so the no-option build took the default path without hiding CUDA. `nm -DC`: `T autoware::tensorrt_common::consoleMutex()`.
+- **Timed run:** nothing else of this job running, load average 4.8 and falling at the start and 0.8 at the end, empty `XDG_CACHE_HOME` (cold compile cache).
+- **GPU:** `HIP_VISIBLE_DEVICES=1` as dispatched, AMD Instinct MI355X, gfx950:sramecc+:xnack-, pci 0000:05:00. **`amd-smi` numbers that card GPU 0**, not 1 (`amd-smi list -e` prints `HIP_ID`), so `amd-smi process -g 1` looks at another card. At the start every GPU on the host was held by a process of another container (136.5 GB on this card, 0 compute activity, 162 GB free). It was left alone. By the end of the job this card had 308.6 of 309.2 GB free; when that process ended was not seen, so whether it was there during the timed run is not known.
+- **Suites run at the same time.** The first attempt ran both suites in parallel with a shared `/tmp`, and `TrtCommonIOTest.BuildingAnEngineLeavesTheConfiguredEnginePathUntouched` failed in one ("directory iterator cannot open directory"). Upstream's fixture uses a fixed directory name there, so one suite deleted the other's. Both runs were stopped and rerun in full, each with its own `TMPDIR`; the table has the reruns. Logs of the first attempt: `w/logs/t-*-sharedtmp.log`. The port's own MIGraphX tests use `mkdtemp` and are not affected.
+
+### fp16 models through `TrtCommon` against CPU ONNX Runtime 1.32.0 fp32 (`w/mr`, rewritten; seeded inputs as described in the previous section; fresh programs)
+
+| model | 18726d6 | 33e27ec | 139e197 (previous section) |
+|---|---|---|---|
+| bevfusion_image_backbone | 1.03 | 1.92e-3 | 1.91e-3 |
+| diffusion_planner_encoder, `MIGRAPHX_DISABLE_MLIR=1` | 7.50e-3 | 2.15e-3 | 2.13e-3 (18726d6: 8.97e-3) |
+| StreamPETR head, frame 0, `sigmoid,softmax` | 0.716 (proposals over 0.03: 5400, CPU 141; same class 0.284) | 4.15e-3 (138, CPU 141; 0.999) | 4.14e-3 (zero memory) |
+| StreamPETR head, frame 0, fp32 | | 7.2e-5; timestamps exact | |
+| CenterPoint voxel encoder | 1.68e-3 | 1.68e-3 | 1.68e-3 |
+
+Key lines at 33e27ec: `reduce_mean`; `reduce_mean rsqrt sqdiff`; `reduce_mean rsqrt sigmoid softmax sqdiff`; none for CenterPoint. The frame-0 inputs come from the c8e5850f node below, whose memory inputs are zero, so there is no separate "as dumped" row. Encoder run time on an idle host, 3 alternating rounds of 300: 5.17 to 6.06 ms at 18726d6, 5.00 to 5.17 ms at 33e27ec. Loading its cached program takes 9.3 s against 1.4 s at 18726d6; I read that as the operation listing on each `setup()` that round 6 introduced, and did not measure 139e197.
+
+**CenterPoint cache key:** built by 18726d6, loaded by 18726d6 (0.34 s), loaded by 33e27ec (0.37 s, "Loading engine", no build line). The `.mxr` and `.mxr.key` keep mtime, size and sha256 (`60f7b8a2...`, `54736888...`), with no `fp16-excluded` line.
+
+### autoware_universe c8e5850f over 33e27ec
+
+The previous section built 49f57b12's CenterPoint node; this run uses the current `moat-port` c8e5850f and its full recipe ("Validation 2026-12-22 ... val5" in its notes). Underlay: autoware_cuda 33e27ec, cuda_blackboard 2a121244, negotiated eac198b5, autoware_core 15408eb6, managed_transform_buffer 6c9a65b5, tier4_autoware_msgs efa41293, autoware_cmake 9849ad2, tensorrt_cmake_module c938430: 31 packages, rc 0. Consumers: 29 packages, rc 0, 6 min 14 s, 16 `AUTOWARE_HIP is ON` lines. The nodes load `libautoware_tensorrt_common.so` from that underlay (`/proc/<pid>/maps`).
+
+- **Stage 2 tests** (`-R test_`, 6 groups in parallel, own ROS domain each): **379 tests, 0 errors, 0 failures, 2 skipped**, 0 logs with handler lines. Per package as recorded: yolox 17, classifier 66 (2 skips), fine detector 7, pipeline 2, centerpoint 12, image_projection_based_fusion 19, transfusion 5, calibration 10, simpl 50, shape_estimation 38, diffusion_planner 123, euclidean_cluster 30.
+- **Stage 1 tests:** the preprocessor's two gtests 20 of 20 each (8 and 20 tests).
+- **Stage 1 node probes:** p1 4096/4096, 4.77e-7, and 19,713 (known radix count); p2 56,582 / 56,586 / 56,582; p3 3.81e-6 m, +0.2000 m both; p4 and p5 the same sets as the CPU nodes, counts as recorded; p6 EXACT for 7, 11, 23; p7 as recorded, with the known plugin load failure when ground segmentation loads first; p8 last free cell 4.75 m, with its known stale assertion. p3's "same order" flag varies between runs because the output follows lidar arrival order. Ground segmentation against the CPU: 60 of 60 runs with 0 mismatches; the naive control 66,910.
+- **Container, CenterPoint first:** 3 of 3 runs, the 5 reference boxes, the preprocessor identical to p2.
+- **CenterPoint node, fp32:** 11 of 11 runs published 2 of 2, 0 handler lines. All 22 outputs have the same 5 boxes, within 1.8e-5 of each other. Against `ref_cp.py`: 5 of 5, no label mismatch, max_dxy 4.83e-6, max_dscore 1.86e-5.
+- **StreamPETR node, fp16** (dump overlay, 20 frames): rc 0, 19 messages, 0 handler lines; frame 0 reads zero memory and one timestamp; 1740 of 1762 published boxes (98.8%) have a same-class CPU box within 0.1 m.
+
+### Not run
+
+- The 22-model construction census, the cuda_blackboard consumer matrix and StreamPETR's three models on seeded inputs, which the previous section ran. They were not in the request, their harnesses went with the earlier job, and round 9 changes no compiled program.
+- The other stage 2 nodes end to end (yolox, traffic light, transfusion, apollo, calibration, SIMPL, pointpainting); their package tests ran. Also not run: the occupancy grid harness and the noise-filter SIGINT probe (known upstream crash).
+- The before-side of the two-thread test on this GPU (crashed 16 of 16 on gfx942).
+
+**CUDA gate:** `cuda-not-validated` at 33e27ec for `autoware_tensorrt_common` against the real TensorRT; see "CUDA 12.8 + TensorRT 10.8 compile check at 33e27ec", which is partial. Not retried here.
+
+**Content checks:** `utils/jargon.py --port autoware_cuda` clean; both READMEs keep "## AMD GPUs (ROCm)".
+
+### Environment (job directory)
+
+- `df -h /`: 2.1T free at the start and the end. ROCm 10.2.0 is the image's own SDK, used read-only. MIGraphX 2.19.0.f0239c9 built here (`migraphx-driver verify dummy_network.onnx --gpu` passed). ROS 2 Jazzy from 1,024 debs (1,020 unpacked, 4 Ubuntu ROCm runtime packages skipped). Scripts: autoware_universe's `harness/env_r6`, paths and gfx target rewritten. onnxruntime 1.32.0, onnx 1.21.0, numpy 1.26.4, cmake 3.31.6.
+- The relocated cppcheck finds its `std.cfg` only next to the binary, so the direct run used a copy of both in `env/cppcheck`.
+- **One change outside the job directory:** rocMLIR's build re-pointed `~/.triton/llvm/llvm-ubuntu-x64` at this job's `env/srcs/mgx/rocmlir/build/external/llvm-project/llvm`, as every MIGraphX build on this host does. That tree is kept so the link does not dangle; it will when this job directory is deleted.
+- Deleted: the workspaces, probe builds, engines, outputs and dumps. Kept: `env/`, scripts, logs, the probe inputs and references.
+
+### Questions for Jeff (one per item, each with a recommendation)
+
+1. **The real TensorRT compile check at 33e27ec is still missing.** Should it be finished before this round merges into `moat-port`? The earlier job's download of TensorRT 10.8.0.43 was denied by its auto-mode check. Recommended: yes. Allow that download or put the tar on the gfx950 host, then rerun the check. The partial check found no difference, but 139e197 is the last commit built against the real library.
+
+## Lesson for moat-porting: give each parallel test suite its own TMPDIR
+
+Two copies of a project's test suite (two build configurations, or two jobs in one container) can share fixed directory names under `/tmp`. The failure looks like a port defect: a filesystem error in one test that passes alone. Export a separate `TMPDIR` per suite before running them at the same time, and check that the tests use `temp_directory_path()` or `mkdtemp` and not a literal `/tmp`. If a run has already collided, discard both sides, not only the one that failed. (autoware_cuda, gfx950 validation at 33e27ec.)
