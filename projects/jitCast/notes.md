@@ -65,3 +65,7 @@ All CUDA-specific behaviour is backend gating in Java:
 ### Viability and recommendation
 
 Viable: yes. Recommendation: fork. The port is Java backend enablement (admit `TornadoVMBackendType.HIP` to the cuBLAS GEMM modes, graph capture and the MMA attention paths, with HIP-appropriate defaults; HIP priority in the test profile; docs), on top of the released TornadoVM 8.3.0 HIP SDK. No CUDA source translation and no new native code; the CUDA Tile path stays CUDA-only. The risks are numerical (FP16/XF32 GEMM tolerances against FP32 goldens, MMA fragment emulation on wave64 and wave32) and validation logistics (Timestral weights cannot be used under AMD's revenue; the TiRex-2 licence needs a read; no Windows HIP SDK in 8.3.0). Before any upstream PR, a person must decide on signing Beestream's CLA.
+
+## Take-up ruling (2026-12-22, Jeff Daily)
+
+Intake queue row answered: fork (take it up). jeff creates the AMD-Ecosystem fork. Conditions: Beestream's CLA must be signed (by jeff) before any upstream PR is offered. Validation must not use the Timestral weights (their licence excludes large companies); the planner picks a model with clear commercial terms and records its licence first.
