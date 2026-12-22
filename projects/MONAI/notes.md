@@ -638,3 +638,150 @@ Sources were read from the test modules and the model code at 91bd2d0c; licences
 | test_bundle_download | MONAI bundles (`test_bundle` from MONAI-extra-test-data and `monai-test/test_bundle` on HF) and the NGC `brats_mri_segmentation` bundle | GitHub releases, Hugging Face, api.ngc.nvidia.com | per bundle | excluded by ruling | excluded (bundles, NGC) |
 
 Re-enabled (run with network): test_ahnet, test_densenet, test_milmodel, test_torchvision_fc_model, test_efficientnet, test_transchex, test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer. Re-enabled with no weights (run with downloads blocked, so a missed download fails instead of fetching): test_hovernet, test_perceptual, test_perceptual_lpips, test_bundle_push_to_hf_hub, test_mmar_download. Untested with their pretrained weights (run with downloads blocked, non-pretrained cases only): test_flexible_unet, test_resnet, test_perceptual_loss, test_senet, test_swin_unetr, test_text_encoding, test_bundle_download. For Jeff: ssl_pretrained_weights and the SENet files sit in MONAI's own Apache-2.0 testing_data dataset, so if he rules that the card covers them, test_senet and test_swin_unetr can join the allowed set.
+## Validation 2026-12-22 (validator, linux-gfx1100): validation-failed at 91bd2d0c
+
+Verdict: **validation-failed** at 91bd2d0c65a2fac0ebb6c446386c4c111c35e149, for one port defect: the Grad-CAM determinism fix (588f5527) errors in upstream's unit runner (below). Everything else the port adds passed on gfx1100: the build, plan test list 1, list 2 (rocJPEG and torch.cuda.gds), the missing-target fallback, and the rest of the unit and integration suites. Every other failure is classified as environment, dependency or upstream, with evidence. Nothing was pushed to the fork.
+
+### Environment (job venv, reproducible)
+- Host: AMD Radeon RX 7900 XTX (gfx1100, wave32), `HIP_VISIBLE_DEVICES` as pinned by the dispatcher, Threadripper PRO 5975WX (32 cores, `MAX_JOBS=8`), Ubuntu 24.04, overlayfs root.
+- The job venv was recreated fresh with `/usr/bin/python3.12 -m venv $FLEET_VENV` (the dispatcher's 3.11 venv was set aside and later deleted). 3.12 is needed for `amd-hipcim` (cp312 only). A fresh venv needs neither the amdsmi `.pth` fix (`device_count()` is 1 without it) nor the NumPy-1 repairs, and it does not hit the `tests/` namespace trap.
+- TheRock ROCm 10.2.0: `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ --extra-index-url https://pypi.org/simple "rocm[libraries,devel,device-gfx1100]==10.2.0" "torch[device-gfx1100]==2.15.0+rocm10.2.0" "torchvision[device-gfx1100]"` gave torch 2.15.0+rocm10.2.0 (HIP 7.17.26434), torchvision 0.29.2+rocm10.2.0 and triton 3.9.0+git0a6e13e6.rocm10.2.0. `torch.cuda.gds.is_available()` is True.
+- MONAI deps: the `build-system` list plus `print_dependencies.py all_amd testing`, pytest and `parameterized>=0.9`, with `--extra-index-url https://pypi.amd.com/rocm-10.0.0/simple/` and a constraints file pinning torch/torchvision/triton. Resulting versions: amd-cupy 14.1.1, amd-hipcim 26.6.0 (`cucim` 26.06.00), pydicom 3.0.2, Pillow 13.0.0, NumPy 2.5.5, MLflow 3.19.0, transformers 5.27.1, ITK 5.4.8, pytest 9.2.0. Also `nvsubquadratic --no-deps` (0.2.0), omegaconf and einops. All installs ran with `PYTHONPATH=` cleared.
+- Test env (`agent_space/env.sh`, `pt.sh`, `unit.sh`, container-local):
+  - `PATH` has the venv and `$(rocm-sdk path --root)/bin` first;
+  - `PYTHONPATH=<src>:<rocpyjpeg>/lib`, `BUILD_MONAI=1`, `PYTORCH_ROCM_ARCH=gfx1100`;
+  - `TORCH_EXTENSIONS_DIR`, `MIOPEN_USER_DB_PATH`, `TORCH_HOME` and `HF_HOME` in the job;
+  - `OPENBLAS_NUM_THREADS=32`, `OMP_NUM_THREADS=1`, a short `TMPDIR=/tmp/v11monai` (porter's lesson), `MLFLOW_DISABLE_AGENT_HINT=1`;
+  - `ROCM_PATH`, `ROCM_HOME` and `LIBVA_DRIVERS_PATH` unset, no `QUICKTEST`, `ulimit -c 0`, and a `timeout` on every GPU run;
+  - `LD_PRELOAD=$(rocm-sdk path --root)/lib/libamdhip64.so` for CuPy (defect `therock-hiprtc-headers-core-runtime`). Without it the CuPy `to_gpu` cases fail with `HIPRTC_ERROR_COMPILATION` (list 2 first attempt: 7 failed, 91 passed).
+  - Plus `libhipcim.so.26` first in `LD_PRELOAD` for every run that loads hipCIM (new defect, below).
+- No CUDA toolkit or conda on this host, so the CUDA compile gate could not run here: `cuda-not-validated: no nvcc or conda on the gfx1100 host; the real nvcc build of setup.py/ext.cpp and a CUDA GPU run remain owed on the mi355 host, as both reviews say.`
+
+### Build from an empty tree (91bd2d0c)
+- Fresh clone of AMD-Ecosystem/MONAI `moat-port` checked out at 91bd2d0c, local `dev` at `origin/dev`, `protect-fork MONAI` installed.
+- `ROCM_HOME=$(rocm-sdk path --root) PYTHONPATH= $FLEET_VENV/bin/python -m pip install --no-build-isolation --no-deps -v -e .` with `PYTORCH_ROCM_ARCH=gfx1100` and `BUILD_MONAI=1`, wrapped in `timeit.sh MONAI compile`: 153 s. The log has `BUILD_MONAI_CPP=True`, `BUILD_MONAI_CUDA=True`, `TORCH_VERSION=21500` and `-DMONAI_ROCM_ARCH_LIST=gfx1100`. The only code object is `amdgcn-amd-amdhsa--gfx1100`. The warnings are 35884 `-Wunused-value` (`hipError_t` nodiscard on the unchecked upstream `cudaMemcpyToSymbol`/`cudaMalloc` calls, multiplied by template instantiation), 4 `-Wdeprecated-declarations` and 4 `-Wattributes`, as on gfx942.
+- **Recorded target list:** `monai._C.rocm_arch_list()` = `'gfx1100'`, which names this GPU (`gcnArchName` gfx1100). `_compiled_unsupported(torch.device('cuda'))` = False.
+- `print_config`: `HAS_EXT=True, USE_COMPILED=True`, `monai._C.compiled_with_cuda: 1`.
+- GMM JIT (`load_module('gmm', {CHANNEL_COUNT:1, MIXTURE_COUNT:2, MIXTURE_SIZE:3})`, cold): 27.5 s wall including the MONAI import, far under the 300 s timeout.
+- rocPyDecode develop 8f3f715 (same commit as gfx942), `jpegDecode` built with the installation-doc command (`-DROCM_PATH=$(rocm-sdk path --root) -DCMAKE_PREFIX_PATH=... -DPython3_EXECUTABLE=$FLEET_VENV/bin/python`). It found rocJPEG 1.13.0 and installed `rocpyjpegdecode.cpython-312`.
+
+### Plan test list 1 (compiled path)
+`pytest -v -rs tests/networks/layers/filtering tests/networks/layers/test_gmm.py tests/networks/layers/test_grid_pull.py tests/networks/layers/test_lltm.py tests/utils/test_enum_bound_interp.py tests/transforms/test_spatial_gpu_support.py tests/networks/blocks/warp tests/transforms/test_resampler.py tests/transforms/test_resample_backends.py tests/transforms/functional/test_resample.py`: **686 passed, 0 skipped, 0 failed** (156 s), the same count as gfx942. `test_gmm.py` ran 5 cases (wave32 GMM, risk 6), the bilateral/PHL CUDA tests ran 19 cases, and `test_spatial_gpu_support.py` ran 24 cases.
+
+### Missing-target fallback on hardware (eb139503, Jeff's ruling)
+`monai._C` was rebuilt in place for three targets, each with exactly one code object (`strings _C.so | grep amdgcn-amd-amdhsa--`). The probe `agent_space/fallback_probe.py` runs Resample (2-D grid), SpatialResample (affine) and Warp (3-D DDF) on the GPU. It counts `grid_pull`/`grid_sample` calls, compares with the native GPU path (`USE_COMPILED` patched False), then calls `monai.networks.layers.grid_pull` directly (the old decision) against the `_C` CPU result, and finally launches one more kernel.
+
+| build | `rocm_arch_list()` | `_compiled_unsupported` | Resample / SpatialResample / Warp | vs native GPU | direct `grid_pull` | next launch | `test_spatial_gpu_support.py` |
+|---|---|---|---|---|---|---|---|
+| gfx1100 | `gfx1100` | False | grid_pull 1, grid_sample 0 (each) | max 1.8e-6 / 3.6e-15 / 1.7e-6 | sum 603.3 = CPU, max diff 1.2e-7 | ok | 24 passed |
+| gfx1101 | `gfx1101` | True | grid_sample 1, grid_pull 0 (each) | exact (`torch.equal`) for all three | sum 1.076e4 vs 603.3, max diff 10, no error | `AcceleratorError: device kernel image is invalid` | 24 passed |
+| gfx11-generic | `gfx11-generic` | False | grid_pull 1, grid_sample 0 (each) | same as gfx1100 | correct (1.2e-7) | ok | 24 passed |
+
+So on wave32 too, a `_C` without the device's target gives silently wrong values at the op. Here it was garbage from the uninitialized output, not the zeros gfx942 showed, and the error surfaces only at the next launch. The new check routes Resample/SpatialResample/Warp to `grid_sample` and gives exactly the native result. gfx11-generic code runs on gfx1100 and is correctly treated as covering it. The final build used for every later run is gfx1100 again (rebuilt, code object checked).
+
+### Plan test list 2 (F1 rocJPEG, F2 torch.cuda.gds)
+- `pytest -v -rs tests/data/test_rocjpeg_pydicom_reader.py tests/data/test_nvimgcodec_pydicom_reader.py tests/data/test_gdsdataset.py tests/transforms/test_load_image.py tests/data/test_init_reader.py`: **98 passed, 8 skipped, 0 failed**. The skips are the expected ones: 5 + 2 nvImageCodec absent, and 1 Kvikio cross-backend. That is the same as gfx942, and it repeats with the gfx1100 source-built CuPy and with the hipCIM preload. `MONAI_DICOM_READER=rocjpeg pytest -v -rs tests/data/test_rocjpeg_pydicom_reader.py`: **18 passed**.
+- **`TestRocJpegPydicomReaderIntegration` RAN** (test_grayscale, test_pydicom_samples with all 6 subtests including the downloaded color3d, test_other_transfer_syntax_stays_on_cpu). rocJPEG's hardware backend initializes on the gfx1100 VCN, and the reference check passed (`is_rocjpeg_available()` True).
+- libva guard: with `ROCM_PATH` and `LIBVA_DRIVERS_PATH` unset, the plugin set `LIBVA_DRIVERS_PATH` to `$FLEET_VENV/.../_rocm_sdk_devel/lib/rocm_sysdeps/lib` itself.
+- Measured differences, rocJPEG (`RocJpegPydicomReader`) vs `PydicomReader`, with `_decode_on_gpu` wrapped to count GPU frames (`agent_space/rocjpeg_measure.py`):
+
+  | sample | PI | frames (on GPU) | max abs | mean | read time |
+  |---|---|---|---|---|---|
+  | SC_rgb_dcmtk_+eb+cy+s4 | YBR_FULL | 1 (1) | 1 | 0.0067 | 2.4 ms |
+  | SC_rgb_jpeg_dcmtk | YBR_FULL | 1 (1) | 1 | 0.0067 | 2.2 ms |
+  | SC_rgb_dcmtk_+eb+cy+n2 | YBR_FULL | 1 (1) | 1 | 0.0067 | 2.5 ms |
+  | SC_rgb_dcmtk_+eb+cy+s2 | YBR_FULL_422 | 1 (1) | 1 | 0.0067 | 2.4 ms |
+  | SC_rgb_dcmtk_+eb+cy+n1 | YBR_FULL | 1 (1) | 75 | 2.508 (6.5% > 10) | 2.1 ms |
+  | SC_rgb_dcmtk_+eb+cy+np | YBR_FULL_422 | 1 (1) | 75 | 2.508 | 2.4 ms |
+  | SC_rgb_jpeg_lossy_gdcm | YBR_FULL | 1 (1) | 74 | 2.355 (6.8% > 10) | 2.9 ms |
+  | examples_ybr_color | YBR_FULL_422 | 30 (30) | 15 | 0.0363 | 28 ms |
+  | color3d_jpeg_baseline | YBR_FULL_422 | 120 (120) | 18 | 0.0589 | 269 ms |
+  | SC_jpeg_no_color_transform, SC_rgb_jpeg | RGB | 1 (0, CPU path, named reason) | 0 | 0 | |
+  | JPEG2000 | MONOCHROME2 | 1 (0, CPU) | 0 | 0 | |
+  | grayscale 4:0:0 built in the test | MONOCHROME2 | 2 (2) | <= 1 (test bound) | | |
+
+  These are identical to the gfx942 numbers per sample: chroma replication against libjpeg's fancy upsampling, as the reviews established.
+- F2: `torch.cuda.gds.is_available()` True. The test temp directory (`/tmp/v11monai`) is on overlayfs, so hipFile ran its POSIX compatibility path (API and results, not DMA). Every GDS and `to_gpu` case ran; none skipped except the Kvikio cross-backend test.
+
+### Unit suite (upstream `runtests.sh --unittests` pattern)
+Command: `python ./tests/runner.py -p '^(?!test_integration|test_auto3dseg_ensemble|(?:<22 weight modules>)$).*(?<!_dist)$' --timeout 1200`, stdin `/dev/null`, with the env above.
+- First attempt (CuPy preload only): **segfault (exit 139) after 9597 tests**, in `tests.utils.enums.test_wsireader.TestCuCIM.test_read_region_multi_thread_0`. The cause is a new environment defect, not in MONAI: see "hipFile exports Taskflow symbols" below.
+- Second pass, with `libhipcim.so.26` added to `LD_PRELOAD`: **Ran 17553 tests in 1819.8 s, failures=2, errors=91, skipped=203.** Classification:
+  - **20 errors `tests/visualize/test_vis_gradcam.py`: PORT.** `RuntimeError: not allowed to set torch.backends.cudnn flags after disable_global_flags; please use flags() context manager instead`, raised from the port's new `setUp` (588f5527, `test_vis_gradcam.py:157`). `tests/utils/test_set_determinism.py:47` calls `torch.backends.disable_global_flags()` and never re-enables it. upstream's runner runs every module in one process, so any later direct assignment to `torch.backends.cudnn.deterministic` raises. Measured: `runner.py -p '^test_vis_gradcam$'` gives Ran 20, OK; `runner.py -p '^(test_set_determinism|test_vis_gradcam)$'` gives Ran 23, errors=20. The gfx942 rounds ran the full runner only before 588f5527, and ran 588f5527 only in isolation or under pytest, so they could not see it. It is platform-independent. Suggested fix for the porter: set determinism through the context manager, e.g. in setUp `self._flags = contextlib.ExitStack(); self._flags.enter_context(torch.backends.cudnn.flags(enabled=torch.backends.cudnn.enabled, benchmark=torch.backends.cudnn.benchmark, deterministic=True))` on ROCm, and `self._flags.close()` in tearDown. Checked here (CPU, torch 2.15): after `disable_global_flags()` direct assignment raises, `cudnn.flags(..., deterministic=True)` sets it, and closing restores False. MONAI's own `set_determinism` uses `torch.backends.__allow_nonbracketed_mutation()` for the same reason.
+  - **71 errors, CuPy sort/unique: DEPENDENCY (amd-cupy packaging).** These are `RuntimeError: radix_sort: failed on 2nd step: hipErrorInvalidKernelFile` (70; 1 says `hipErrorInvalidImage`) from `cupy/cuda/thrust.pyx` sort, reached through `cupy.unique` in cuCIM's `distance_transform_edt` and in MONAI's CuPy paths. Affected modules: test_keep_largest_connected_component (40) and its `d` variant (15), test_hausdorff_distance (6), test_auto3dseg (3), test_surface_dice (2), test_compute_meandice (2), vista3d test_point_based_window_inferer (2), test_surface_distance (1). amd-cupy 14.1.1's precompiled `cupy/cuda/thrust`, `cub` and `cuda/_generator_api` modules carry code objects for gfx90a, gfx942 and gfx950 only (`strings | grep amdgcn-amd-amdhsa--`). CuPy's JIT kernels work on gfx1100; its precompiled modules do not. amd-hipcim 26.6.0 is likewise Instinct-only on the GPU side (`hipcim.kit.hipslide@26.06.00.so`: gfx942, gfx950). **Rerun with upstream CuPy v14.1.1 built from source for gfx1100** in the job venv (the same version as amd-cupy; `git clone --depth 1 --branch v14.1.1 --recurse-submodules https://github.com/cupy/cupy`, then with `CUPY_INSTALL_USE_HIP=1 ROCM_HOME=$(rocm-sdk path --root) HCC_AMDGPU_TARGET=gfx1100 CUPY_NUM_BUILD_JOBS=8` run `pip install -v --no-build-isolation --no-deps ./cupy-src`, after uninstalling amd-cupy; 228 s build; `thrust` then carries gfx1100). With it, all 37 CuPy/cuCIM modules (the plan's `grep -rlE "cucim|cupy" tests` list plus the affected modules above, minus weight modules and MLflow): **Ran 1284 tests in 244 s, failures=2, skipped=13**, and every CuPy error is gone. The 2 failures are the hipCIM item below. For Jeff: on Radeon (wave32), the documented Linux route `monai[all_amd]` installs CuPy and hipCIM wheels with no code for the GPU. That is not MONAI's to fix; it is an AMD wheel-coverage gap to report to the amd-cupy/hipCIM owners.
+  - **2 failures `tests/utils/enums/test_wsireader.py::TestCuCIM::test_read_malformats_2/_3`: DEPENDENCY (hipCIM behavior).** These are `AssertionError: (RuntimeError, ValueError, OpenSlideError) not raised`. hipCIM's TIFF slow path opens the 2-channel and 3-D+color malformed TIFFs (loading as RGBA) where the test expects cuCIM to refuse them. The test already exempts the 0C/1C cases for cuCIM with "Until cuCIM addresses rapidsai/cucim#230", which is the same class. The port does not touch `monai/data/wsi_reader.py` or this test (`git diff --name-only origin/dev...HEAD`). Measured with bare hipCIM (no MONAI): malformed 16x16 TIFFs written with tifffile open and read as (16,16,4) RGBA. gfx942 never ran these (no hipCIM on its 3.11 venv), so this is new evidence, not a gfx1100 difference.
+  - Skips (203, against gfx942's 428): hipCIM present here removes most of the gfx942 skips. The runner prints no reasons.
+- **Incident for Jeff (pretrained weights): `tests/handlers/test_handler_mlflow.py::test_dataset_tracking` downloads a MONAI model-zoo bundle.** It calls `monai.bundle.download("endoscopic_tool_segmentation", bundle_dir=tempdir)` (test lines 573-584) and runs the bundle's inference workflow, which loads the bundle's model weights. Model-zoo bundles are excluded by the 2026-12-21 ruling, but this module is not in the 22-module exclusion list. It ran in both of this round's unit passes (passed, 12.2 s) and, by the same list, in the gfx942 porter and reviewer rounds. Nothing persisted: it was in a deleted temp directory, and `HF_HOME` holds only a 40-byte revision ref for it, no snapshot or blob. Its result is not counted as evidence here. Recommendation: add `test_handler_mlflow`'s `test_dataset_tracking` to the exclusion (the other MLflow cases need no download), so later validators do not load it again. A grep of `tests/` outside `tests/integration` for bundle and weight downloads (`bundle download`, `hf_hub_download`, `snapshot_download`, `from_pretrained`, `load_state_dict_from_url`, `torch.hub.load`) finds only this module beyond the 22.
+
+### Pretrained-weight licence table (Jeff's ruling of 2026-12-21)
+A read-only audit (child agent, sources and model cards; nothing downloaded) traced each module's executed code paths. Two caveats for Jeff:
+- **torchvision weights are not BSD-3.** BSD-3 covers torchvision's code. The torchvision README, section "Pre-trained Model License", says the weights "may have their own licenses or terms and conditions derived from the dataset used for training". lukemelas EfficientNet-PyTorch is Apache-2.0 as a repository, and its README states no separate licence for the released weights (AdvProp included). Both were run as the ruling allows them by name.
+- **MONAI testing_data has no per-file licence.** `huggingface.co/datasets/MONAI/testing_data` declares `license: apache-2.0` for the whole dataset only (bulk-copied from MONAI-extra-test-data). "Licence confirmed per file" cannot be met, so the four MONAI Generative fixture modules were **not** run with their weights. That is waiting on Jeff: accept the dataset-level card, or not.
+
+| module(s) | weight | source | licence evidence | commercial use | status |
+|---|---|---|---|---|---|
+| ahnet | resnet50-0676ba61.pth (IMAGENET1K_V1) | download.pytorch.org/models | torchvision code BSD-3; README disclaims weight terms | not stated | ran (ruling: torchvision allowed) |
+| densenet | densenet121-a639ec97.pth | download.pytorch.org/models | same | not stated | ran |
+| milmodel, torchvision_fc_model | resnet18-f37072fd.pth | download.pytorch.org/models | same | not stated | ran |
+| torchvision_fc_model | inception_v3_google-0cc3c7bd.pth | download.pytorch.org/models | same | not stated | ran |
+| efficientnet (flexible_unet also) | efficientnet-b0-355c32eb, -b3-5fb5a3c3, -b7-dcc49843, adv-efficientnet-b8-22a8fe65 | github.com/lukemelas/EfficientNet-PyTorch releases 1.0 | repo Apache-2.0; weights not separately licensed | yes if the repo licence covers them | ran (efficientnet) |
+| transchex | bert-base-uncased `pytorch_model.bin` | huggingface.co/google-bert/bert-base-uncased | model card apache-2.0 | yes | ran |
+| autoencoderkl, controlnet, diffusion_model_unet, transformer | autoencoderkl.pth, controlnet.pth, diffusion_model_unet.pth, decoder_only_transformer.pth (28 KB to 1.6 MB fixtures) | hf datasets/MONAI/testing_data | dataset-level apache-2.0 only | dataset level | **not loaded** (per-file licence not available) |
+| senet | se_resnet50-ce0d4300.pth (Cadene re-host) | hf datasets/MONAI/testing_data | no weight licence found | unverified | excluded |
+| swin_unetr | ssl_pretrained_weights.pth (754 MB) | hf datasets/MONAI/testing_data | provenance undocumented; trained on TCIA/LUNA16/LIDC/HNSCC, no licence stated | unverified | excluded |
+| text_encoding | clip_encoding_universal_model.pth | MONAI-extra-test-data release 0.8.1 | none found | unverified | excluded |
+| resnet, flexible_unet, perceptual_loss | TencentMedicalNet resnet_* (10..200) | huggingface.co/TencentMedicalNet | card MIT; trained on 23 third-party datasets, terms unstated | unverified | excluded |
+| perceptual_loss | LPIPS squeeze.pth, RadImageNet-ResNet50_notop.pth, MedicalNet via torch.hub `Project-MONAI/perceptual-models` (also runs third-party hub code) | huggingface.co/MONAI/checkpoints | LPIPS BSD-2 per card (on the unverified list); RadImageNet weight terms unstated | unverified | excluded |
+| bundle_download, handler_mlflow (test_dataset_tracking) | MONAI model-zoo bundles (brats_mri_segmentation, renalStructures_CECT, mednist_ddpm, spleen_ct, endoscopic_tool_segmentation) | NGC monaihosting, HF MONAI | per bundle | per bundle | excluded (mlflow: see incident) |
+| hovernet, perceptual, perceptual_lpips, mmar_download, bundle_push_to_hf_hub | none: no `pretrained_url` (hovernet); downloads and torchvision factories mocked (`test_perceptual.py:84-86,109-110`, `test_perceptual_lpips.py:44-52`, `test_mmar_download.py:60-61,87-88`, `test_bundle_push_to_hf_hub.py:34-36`) | | | | ran with downloads blocked |
+
+Runs:
+- Allowed weights, network on: `runner.py -p '^(?:test_ahnet|test_densenet|test_efficientnet|test_milmodel|test_torchvision_fc_model|test_transchex)$' --timeout 1200`: **Ran 151, OK (skipped=1)**, 178 s. Downloaded into the job's `TORCH_HOME`/`HF_HOME`, and nothing else: resnet50-0676ba61, densenet121-a639ec97, resnet18-f37072fd, inception_v3_google-0cc3c7bd, efficientnet-b0/b3/b7, adv-efficientnet-b8, bert-base-uncased.
+- No-weight modules, downloads blocked (`http(s)_proxy=http://127.0.0.1:9`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`): `runner.py -p '^(?:test_hovernet|test_perceptual|test_perceptual_lpips|test_mmar_download|test_bundle_push_to_hf_hub)$'`: **Ran 86, OK**.
+- **Untested with weights** (listed per the ruling): test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer (dataset-level licence only), test_senet, test_swin_unetr, test_text_encoding, test_resnet, test_flexible_unet, test_perceptual_loss, test_bundle_download, and test_handler_mlflow::test_dataset_tracking. Their non-pretrained GPU cases ran with every download blocked (as above, plus an empty `HOME` and `MONAI_DATA_DIRECTORY`): **Ran 514, errors 44, skipped 185, 285 passed.** Every error is the block itself (Connection refused, ProxyError to raw.githubusercontent.com and api.ngc.nvidia.com, HF offline, bundle-download subprocesses). No GPU failure. Afterwards the job caches gained only torch.hub's `trusted_list`, and no weight.
+
+### Integration (`python tests/integration/<file>.py` one by one, as `runtests.sh --net`)
+29 of 35 files pass first time. The six failures are the same six as gfx942, with the same classifications:
+- `test_auto3dseg_ensemble`, `test_integration_gpu_customization`: `MlflowException: The filesystem tracking backend (e.g., './mlruns') is in maintenance mode` inside the generated `dints_0/scripts/train.py` subprocess (MLflow 3.19.0 here). Upstream/dependency.
+- `test_integration_lazy_samples`: `KeyError: 'filename_or_obj'`, as gfx942 measured identically on base f300d3de. Upstream.
+- `test_integration_unet_2d`: `TimeoutError: 'test_unet_training' ... did not finish in 20s` on the first run and the first rerun. The second rerun passed in 26 s (warm MIOpen db). Environment (cold MIOpen kernel compile).
+- `test_integration_segmentation_3d`: every stored reference value matched (`matched ... losses, output_sums, best_metric, infer_metric`). It fails only on the exact repeat-run comparison (45/48 elements, max abs 3.6e-5, rel 4.5e-4).
+- `test_integration_workflows`: likewise all references matched; the repeat comparison differs by 7.4e-6 abs / 8.0e-6 rel.
+
+  Both are the ROCm platform defect `miopen-conv3d-wrw-nondeterministic`. The registered reproducer on gfx1100, with `cudnn.deterministic=True` and `use_deterministic_algorithms(True)`, differs by 0.1875 and 0.25 on values of 8.84e5 in two fresh processes, with `BWrW Chosen Algorithm: ConvDirectNaiveConvWrw`. So it affects wave32 too.
+- Downloads in the integration suite are images and algorithm-template code only (screened before running); the `torch.load` calls read models the tests train themselves.
+
+Port failures in integration: none.
+
+### New defect: hipFile exports Taskflow symbols (registered `hipfile-exports-taskflow-symbols`, rocm-bug-report)
+- `_rocm_sdk_core/lib/libhipfile.so.0` (TheRock 10.2.0) exports 49 Taskflow `tf::` symbols dynamically, 24 of them `tf::Executor`. torch 2.15 (built with hipFile for `torch.cuda.gds`) loads it at import. amd-hipcim's `libhipcim.so.26` carries its own Taskflow, exporting 16 `tf::Executor` symbols. Its worker threads then bind to hipFile's copy and segfault.
+- gdb: `SIGSEGV in tf::Executor::_wait_for_task(tf::Worker&, tf::Node*&) () from .../_rocm_sdk_core/lib/libhipfile.so.0`, called from `tf::Executor::_spawn` in hipCIM's thread.
+- Minimal reproducer, no MONAI:
+
+  ```python
+  import torch
+  from cucim import CuImage
+  CuImage("tests/testing_data/temp_wsi_generic_tiff.tiff").read_region(location=(23000, 16457), size=(1, 2), level=0, num_workers=2)
+  ```
+
+  This segfaults with and without the CuPy preload. Without `import torch`, or with `num_workers=0`, it works; `import cupy` alone is fine.
+- Workaround used for every hipCIM run: put `libhipcim.so.26` first in `LD_PRELOAD`, so its Taskflow wins. GDS and rocJPEG tests still pass with it (list 2: 98 passed, 8 skipped).
+- Not a MONAI defect. Still owed before any issue draft: an issue search and a rerun on a newer ROCm.
+
+### Content checks
+`python3 utils/jargon.py --port MONAI`: clean. ROCm build documentation: present in `docs/source/installation.md` (ROCm section: `PYTORCH_ROCM_ARCH`, rocJPEG, `torch.cuda.gds`) and `docs/source/data.rst`. Integrity: `git -C projects/MONAI/src status --porcelain` shows no modified tracked files at 91bd2d0c.
+
+### What the porter's next round needs
+1. Fix `tests/visualize/test_vis_gradcam.py` setUp/tearDown so it works after `torch.backends.disable_global_flags()` (the `cudnn.flags()` context manager, above). Verify with `python ./tests/runner.py -p '^(test_set_determinism|test_vis_gradcam)$'` and the full unit runner. It is test-only and arch-independent, so it changes no compiled output.
+2. Recommended for Jeff, not port code: add `test_handler_mlflow`'s `test_dataset_tracking` to the weight exclusion.
+
+Then this platform can be revalidated. The compiled-path, F1, F2 and integration evidence above stands for an unchanged build (`carry-forward` decides).
+
+## Lesson for moat-porting: an exclusion list by module name misses weight loads in unrelated modules
+For the validator's pretrained-weight practice. MONAI's 22-module weight exclusion was drawn from network and bundle test modules. But `tests/handlers/test_handler_mlflow.py` downloads a model-zoo bundle and runs its inference, so its weights loaded in every round that used the list. Before a unit run under a weight ruling, grep the whole test tree for the download entry points (`bundle download`/`monai.bundle.download`, `hf_hub_download`, `snapshot_download`, `from_pretrained`, `load_state_dict_from_url`, `torch.hub.load`, `download_url` of `.pt`/`.pth`), not only for `pretrained=True`. Point `TORCH_HOME` and `HF_HOME` into the job, and list what they hold after the run as a check. (MONAI validator, gfx1100)
+
+## Lesson for moat-porting: a test-only fix must pass in the project's own single-process runner
+For the validator section. A ROCm test fix (MONAI 588f5527, setting `torch.backends.cudnn.deterministic` in `setUp`) passed every isolated and pytest run, then errored 20/20 under upstream's `tests/runner.py`. That runner imports all modules into one process, and an earlier module had called `torch.backends.disable_global_flags()`. Run a changed test module after the full runner's preceding modules, or simply in the full runner, before calling it validated. (MONAI validator, gfx1100)
+
+## Lesson for cuda-to-rocm: TheRock's libhipfile exports Taskflow and crashes another library's Taskflow threads
+For `libraries.md` or `diagnosis.md`. On the ROCm 10.2.0 pip SDK, `libhipfile.so.0` exports its Taskflow (`tf::Executor`, ...) symbols. A ROCm PyTorch built with hipFile loads it at `import torch`. Any later library that brings its own Taskflow with default visibility (hipCIM's `libhipcim.so.26`) has its worker threads bound to hipFile's copy, and with a different Taskflow version they segfault in `tf::Executor::_wait_for_task`. Symptom: a multi-threaded call (`read_region(num_workers=2)`) crashes only after `import torch`. gdb's frame 0 names `libhipfile.so.0`. Check with `nm -D --defined-only <lib> | grep _ZN2tf`. Workaround: `LD_PRELOAD` the other library first. Also: AMD's prebuilt `amd-cupy` 14.1.1 and `amd-hipcim` 26.6.0 wheels carry precompiled GPU code only for Instinct targets (gfx90a/gfx942/gfx950). On Radeon, CuPy's JIT kernels run but its precompiled thrust/cub sort fails with `hipErrorInvalidKernelFile`. Check `strings <module>.so | grep amdgcn-amd-amdhsa--`, and build CuPy from source with `HCC_AMDGPU_TARGET=<gfx>` (about 4 minutes on 8 cores). (MONAI validator, gfx1100, ROCm 10.2.0)

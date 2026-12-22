@@ -8,7 +8,7 @@
   "ext_type": "torch-extension",
   "stage": "review-passed",
   "adopted_at": "2026-11-06T03:59:55Z",
-  "updated_at": "2026-12-21T23:50:18Z",
+  "updated_at": "2026-12-22T02:31:32Z",
   "head_sha": "91bd2d0c65a2fac0ebb6c446386c4c111c35e149",
   "depends_on": [
     "cupy"
@@ -38,6 +38,30 @@
         "last_session_at": null
       },
       "last_agent": "reviewer"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": "91bd2d0c65a2fac0ebb6c446386c4c111c35e149",
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-12-22T02:31:32Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "validation-failed",
+      "last_agent": "validator"
     }
   },
   "license_spdx": "Apache-2.0",
