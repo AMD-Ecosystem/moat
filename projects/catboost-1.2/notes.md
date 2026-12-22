@@ -1525,3 +1525,53 @@ export LD_LIBRARY_PATH=<testenv>/site-packages/_rocm_sdk_core/lib   # PYTHONPATH
 AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3 <testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <...> --out-dir gpu_serialize  # 6 s
 ```
 Outputs (container-local): `~/fleet/jobs/mi300-20261221-211707-cb-selfeat-gfx942/probe/{gpu,cpu,gpu_serialize}/`.
+
+## select_features probe on Linux gfx1100 (2026-12-22)
+Evidence only, requested by jeff: no lock taken, no stage or platform state changed, nothing pushed to the fork, no fork edits. The laptop's `cb_selfeat_probe.py`, verbatim, at head `290fe125f34e9bfac3c9e964fabf7e37b6229ef0` on AMD Radeon Pro W7800 48GB (gfx1100, wave32, Linux), `HIP_VISIBLE_DEVICES=2` (dispatcher pin), one GPU process at a time, `ulimit -c 0`. All runs rc 0.
+
+### Answers
+1. **No, same as gfx942.** Linux gfx1100's plain GPU fit has 11 exact zeros in PredictionValuesChange (features 3, 12, 25, 29, 30, 40-45), not the laptop's 16. Features 3 and 12 are 0.0; 10 (0.0218405) and 18 (0.404066) are not. Validation RMSE 0.079435 (laptop 0.079170), learn 0.064856 (laptop 0.063305): different from the laptop in the fourth decimal.
+2. **Yes to both.** A, A2 and B eliminate the same list in the same order, have the same loss graph and identical predictions (max abs difference 0.0). No first-call effect on Linux gfx1100.
+3. **Neither.** Linux gfx1100 matches neither the laptop's A nor its A2/B. It is **identical to Linux gfx942**: the same elimination list, the same three loss values, all 50 importances and every per-iteration RMSE of the plain fit, to the 10 digits recorded in the gfx942 section.
+
+| Quantity | Linux gfx1100 (wave32) | Linux gfx942 (wave64) | Laptop gfx1151 (Windows, wave32) |
+|---|---|---|---|
+| GPU A eliminated | `3,12,10,18,8,7,13,2,4,0` | same | `3,10,12,18,19,4,13,8,7,9` |
+| GPU A2 eliminated | same as A | same as A | same as A |
+| GPU B eliminated | same as A | same as A | `10,18,3,12,19,4,13,8,7,9` |
+| GPU A loss graph | 0.079435, 0.079630, 0.079425 | same | 0.079228, 0.079125, 0.079175 |
+| GPU A2 and B loss graph | same as A | same as A | 0.07917, 0.079125, 0.079353 |
+| GPU predictions, A vs A2 and A vs B (max abs) | 0.0, 0.0 | 0.0, 0.0 | 0.010552, 0.010552 |
+| Test's check (A list == B list), GPU | pass | pass | FAIL |
+| Plain GPU fit, exact zeros in PredictionValuesChange | 11 | 11 | 16 |
+| Plain GPU importance of 3, 10, 12, 18 | 0, 0.0218405, 0, 0.404066 | same | 0, 0, 0, 0 |
+| Plain GPU last RMSE, learn / validation | 0.0648563088 / 0.0794349618 | same | 0.063305 / 0.079170 |
+| Plain GPU vs CPU: predictions / importance (max abs) | 0.022206 / 2.392107 | 0.0222 / 2.3921 | 0.0341 / 2.6189 |
+| Plain GPU lowest 10 of features 0..19 | `3,12,10,18,6,8,4,0,7,11` | same | `3,10,12,18,19,13,4,8,11,6` |
+| CPU A, A2, B eliminated | `3,9,10,12,7,6,18,8,19,13` (all three) | same | same |
+| Plain CPU, exact zeros | 13 | 13 | 13 |
+| Plain CPU importance of 3, 10, 12, 18 | 0, 0.002843, 0.00743, 0.251153 | same | same |
+| Plain CPU last RMSE, learn / validation | 0.065243 / 0.079261 | same | same |
+
+The CPU-task run (`--task-type CPU`) gives A, A2 and B identical (`3,9,10,12,7,6,18,8,19,13`, predictions max diff 0.0) and its plain CPU fit equals the CPU fit inside the GPU run exactly (importance and prediction max diff 0.0).
+
+Serialized rerun (`AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3`, new process, 210 s): every `select_*.json`, `plain_*.json`, `checks.json` and every prediction `.npy` is byte-identical (`cmp`) to the first GPU run's.
+
+### Reading
+- Wave32 on Linux (gfx1100) and wave64 on Linux (gfx942) give bit-identical GPU fits here. So the laptop's difference is not a wave32-versus-wave64 reduction-order effect; the "legitimate floating-point difference between wavefront sizes" explanation left open in the gfx942 section is ruled out for this case. What remains is specific to gfx1151 or to Windows (or the cp312 wheel / Windows toolchain build); this run cannot separate those. The same probe on Linux gfx1151 (or a Linux-built gfx1151 code object), if such a host exists, would separate them.
+- Both laptop observations (the first call differing from later same-seed calls, and the later calls differing from Linux) are therefore deviations from what two Linux architectures agree on to the last bit.
+- Fact for the diff: Linux plain GPU iterations 0-9 and every tenth iteration equal the gfx942 table above exactly; compare the laptop's `plain_GPU.json` `evals_result` against it to find the first iteration that diverges.
+
+### Build and setup
+No earlier catboost artifacts were on this host, so the wheel was built here from a fresh fork clone (`git clone --shallow-since=2026-02-01 --single-branch --branch release/1.2.10.amd0`, HEAD 290fe125, no modified tracked file after the build). **Deviation from the release recipe: gfx1100 is the only target.** `ci/build_rocm_release.py configure` was run unchanged except that its `rocm_targets()` was replaced to return `gfx1100` (a 6-line job-local wrapper that imports the script and calls its `main()`), so every other flag is the release one (`--offload-compress --offload-jobs=1`, `-lc -lm`, PIC, RPATH settings, conan provider). Reason: the host was at load 40-100 on 64 threads with `MAX_JOBS=10`; the single-target build alone took 5332 s for 4598 steps, and 25 targets would not have fit the budget. The gfx1201 validation (2026-12-05) found the 25-target fat binary's output byte-identical to a gfx1201-only build, which is why a single-target wheel is a fair stand-in for this question, but this is not the published artifact.
+- Toolchain: job venv `$FLEET_VENV/pyenvs/3.10` (uv CPython 3.10.22) with TheRock `rocm[libraries,devel]==10.2.0` + `rocm-sdk-device-gfx1100==10.2.0` (AMD clang 24.0.0git), conan 2.35.0 (job `CONAN_HOME` with the clang 24 `settings_user.yml`, `tools.build:jobs=10`), cmake 3.31.10, ninja 1.13.2, cython 3.0.12, numpy 2.2.6, setuptools <83, jupyterlab <3.6; system OpenJDK 21. Configure printed `ROCm 10.2, release version 1.2.10+rocm10.2.amd0`.
+- Widget: the known rimraf trap on the first `build_widget`; the first `yarn install` failed on network timeouts, `yarn install --network-timeout 300000 --prefer-offline` then OK (271 s), second `build_widget` OK.
+- Wheel: `catboost-1.2.10+rocm10.2.amd0-cp310-cp310-manylinux_2_38_x86_64.whl`, 21759208 bytes, sha256 d654cf7f1f2746ed01c6d67441c6e0c15eef2426ddff9513d0ba19ffd10e23ff (gfx1100 only; development artifact, not uploaded, not checked with `check`). The `wheels` step needs `CONAN_HOME` set as in configure (it re-runs cmake, which re-runs the conan provider); without it conan refuses clang 24.
+- Test venv `$FLEET_VENV/testenvs/3.10` (`python -m venv` + pip): the wheel, `rocm`/`rocm-sdk-core` 10.2.0, numpy 2.2.6, pandas 2.3.3, scipy 1.15.3. `catboost.__file__` from the test venv's site-packages; the installed `_catboost.so` sha256 (ae180d30...) equals the build tree's. Data: querywise, 1500 learn / 500 test rows, 50 features; sha256 `train` 545a6876..., `test` 66dfcc21..., `train.cd` 38ec72ec..., the same as the gfx942 run.
+```
+export LD_LIBRARY_PATH=<testenv>/site-packages/_rocm_sdk_core/lib   # PYTHONPATH unset, ulimit -c 0
+<testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir gpu                   # 144 s
+<testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir cpu --task-type CPU   # 132 s
+AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3 <testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <...> --out-dir gpu_serialize  # 210 s
+```
+(Times are on a heavily loaded host; the device reported 2863 MB free at the first fit because other jobs share the card.) Outputs (container-local): `~/fleet/jobs/rx7900-20261221-212432-cb-selfeat-gfx1100/probe/{gpu,cpu,gpu_serialize}/`.
