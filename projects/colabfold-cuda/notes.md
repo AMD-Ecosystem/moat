@@ -9997,3 +9997,42 @@ Title "[ROCm] Run the matrix-core kernels on MI300 (gfx942) GPUs", 57 characters
 
 - "a union-merged notes.md can splice one round's section into another's" (moat-porting): accurate. It restates the primary session's lesson above it, so the two should be promoted as one entry.
 - "emulating a 32-deep f16 MFMA with two 16-deep ones, sum the halves before adding them to the accumulator" (cuda-to-rocm): accurate as measured (one kernel, MI300X, a 1.1x bar). For promotion, it should also say that chaining the high half onto a zero-started low half inside the MFMA, then one f32 add (cf-ef2's `outK` form, ISA above), also sums the halves first. What the lesson rules out is adding the halves to `c` one at a time.
+
+## Validation 2026-12-22 (linux-gfx1100, Radeon Pro W7800 48GB, wave32, validator; revalidation at 18f399fc, the gfx942 matrix-core kernels; same toolchain as this card's e1ce0beb run: TheRock ROCm 10.1.0 wheels, hipcc HIP 7.16.26385 / AMD clang 24 `d6f6cb69`)
+
+Verdict: **completed** at `18f399fc51b60a561a51d4f420652b80ebddf832`. This was a short run, as scoped by jeff. The delta from e1ce0beb is one commit enabling the native kernels on gfx942 (`classify`: `mixed`, eight files with changed tokens, the rest comment-only), and the host branches it adds are false on this card. I used a fresh recursive clone of `moat-port` at `projects/colabfold-cuda/src` (`cpp` @ `e81cee2d`). The GPU was pinned by the dispatcher (`HIP_VISIBLE_DEVICES=3`). A process from another container held 1.6-3.5 GB on GPU 3 (3% busy) during the builds; a 30 s `amd-smi process -g 3` sampler logged no process on the card from 03:16:46 UTC, when the gates started, to the end, so the gates ran on an idle card. Every GPU command ran under `ulimit -c 0` with `timeout -s TERM -k 900 7200`, one GPU process at a time. Weights: the cached AF2 models, boltz2, intellifold2, opendde (v1), openbind0, ef2 (`esmfold2_lm600m`, `esmc_600m`). Every cf-af3 case named a cleared `--model=`, nothing passed `--accept-model-terms`, and `~/.cache/localfold/af3am-af3` is absent after the run. No baseline file was written and there is no fork commit. This is recorded as a `completed` at head (all three gates ran on this card at 18f399fc), not a carry-forward.
+
+### Build and code-object identity (linux-gfx1100, W7800)
+
+```
+git checkout e1ce0beb && bash build.sh af2 af3 ef2                                        # exit 0, "compiling ./cf-af2 ./cf-af3 ./cf-ef2 for gfx1100"
+git checkout 18f399fc && rm -f cf-af2 cf-af3 cf-ef2 && bash build.sh af2 af3 ef2          # exit 0, "built ./cf-af2 ./cf-af3 ./cf-ef2"
+python3 utils/codeobj_diff.py <e1ce0beb binaries> <18f399fc binaries>
+llvm-objcopy --dump-section .hip_fatbin=<file> <binary>                                   # both builds, all three binaries
+```
+- Both builds ran in the same clone at the same path, each through `timeit.sh` (compile). Build logs: 0 `error:` lines each, 552 (e1ce0beb) and 548 (18f399fc) `warning:` lines.
+- The whole binaries differ, as expected, because the host code changed (the gfx942 selection functions). 18f399fc md5: cf-af2 `a25de371`, cf-af3 `9882936b`, cf-ef2 `e2fbf903`. e1ce0beb md5: `232e1ae6` / `cebaf8af` / `f45c9d3c`.
+- `codeobj_diff.py`: `verdict=identical`, exported symbols and device ISA identical for cf-af2 (69 exports), cf-af3 (75) and cf-ef2 (68).
+- The `.hip_fatbin` sections are byte-identical across the two commits: cf-af2 `86e4646d` (13,795,584 B), cf-af3 `1a08e46c` (18,554,064 B), cf-ef2 `61d293e4` (13,814,256 B). So this card's device code is the e1ce0beb code, which matches the reviewer's four-target comparison on MI355X.
+
+### Gates on linux-gfx1100 (W7800) at 18f399fc
+
+```
+python3 audit_run.py af2/gate.py --tmp=<dir>                                                  # exit 0
+python3 audit_run.py af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>   # exit 0
+python3 audit_run.py ef2/gate.py --tmp=<dir>                                                  # exit 0
+```
+`audit_run.py` (this job's `agent_space`, uncommitted, the same as the e1ce0beb run's) runs each gate unchanged under an audit hook that prints every `gate-baseline*` file opened. Each gate ran through `timeit.sh` (test).
+
+- **af2** (opened `af2/gate-baseline.radeon-pro-w7800-48gb.json` only): exit 0, 12 of 12 folds ok. 6mrr 1.884 / 85.35 / 0.6084, 5caj-seq 21.806 / 31.96 / 0.2131, 5caj-template 0.206 / 97.47 / 0.9274, 1brs-multimer 17.157 / 38.32 / 0.1800, 1brs-multimer-template 0.281 / 94.94 / 0.8921, 6mrr-x12-monomer 0.899 / 81.36 / 0.2352, 5caj-msa 1.809 / 96.01 / 0.9136, 5caj-msa-defaults 1.794 / 96.08 / 0.9146, 5caj-template-model2 0.226 / 97.75 / 0.9327, 5caj-seq-model3 22.960 / 31.36 / 0.2149, 1brs-multimer-template-model5 0.245 / 95.75 / 0.9105, 5caj-two-slots 0.205 / 97.48 / 0.9276. Every RMSD equals this card's e1ce0beb run. Refusals 2 of 2. Served (17), batched (12) and multi (3 checks) all rms 0.0000 A, ok. The oracle arm had no `af2/data-*` in the fresh clone, so it did not run (as at e1ce0beb).
+- **af3** (opened `af3/gate-baseline.json`, the A100 file, with the gate's notice "no gate baseline for this GPU (radeon-pro-w7800-48gb): held to the A100's"): exit 0, 6 of 6 ok, `--defaults rows` ok. boltz2-6mrr 0.582 / 96.48 / 0.8111, intellifold2-6mrr 1.612 / 85.19 / 0.7007, openbind0-6mrr 1.702 / 83.73 / 0.7947, opendde-6mrr 0.821 / 89.58 / 0.8737, boltz2-5caj-template 0.268 / 97.75 / 0.9757, boltz2-5caj-atp-affinity 1.763 / 95.61 / 0.9627, log10 IC50 -0.1421, binder 0.3305 (equal to the baseline's affinity values). These equal this card's ca199dfc W7800 rows, the block "Correction 2026-12-22" attributes to the W7800. (The af3 block that reads 1.740 under this card's e1ce0beb heading is gfx942's, interleaved by the merge.)
+- **ef2** (opened `ef2/gate-baseline.radeon-pro-w7800-48gb.json` only, this card's own file; no "no gate baseline" notice): exit 0, 8 of 8 folds ok. 6mrr 1.752 / 77.76 / 0.7320 (equal to the file's 1.752 / 77.76 / 0.7320), 1qys 0.997 / 85.08 / 0.9010, 5caj 1.781 / 91.67 / 0.9456, 1brs-complex 0.538 / 94.46 / 0.9660, 6mrr-gol-sep3 1.570 / 77.67 / 0.7416 (ligand 0.041), dna-duplex 57.31 / 0.1600 (nucleic 0.035), rna-hairpin 61.31 / 0.0626 (0.036), kras-sotorasib 86.97 / 0.9350 (ligand 0.017, covalent 1.730). Every figure equals this card's e1ce0beb run. Served, batched, 6mrr and 1brs-complex samples, and `--samples=3` served and batched: all rms 0.0000 A, ok.
+
+### Checks (linux-gfx1100)
+
+- `python3 utils/moatlib.py classify colabfold-cuda e1ce0beb 18f399fc`: `mixed`, `inert=False`.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (after creating the clone's local `main` from `origin/main`).
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty; HEAD `18f399fc`.
+- CUDA no-regression gate: not repeated; the reviewer recorded it at this head ("Review 2026-12-22 (linux-gfx950 ...)", nvcc 12.8.93, exit 0).
+- Not run (outside this short run): the `--f32` and all-switches-off arms, `test_trunk.py`, the af2 and ef2 oracle arms (no data in the clone), and timings. This card's device code is identical to e1ce0beb's.
+- No question for a person from this run.
