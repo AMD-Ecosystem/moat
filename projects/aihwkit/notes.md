@@ -1752,3 +1752,35 @@ What was checked, so the next round need not repeat it:
 - **Gates.** `python3 utils/jargon.py --port aihwkit` clean; `moatlib.py audit-commits aihwkit` OK. Messages: titles 39-65 chars, `[ROCm]` on the three HIP commits, none on fe085fb (a Windows packaging pin whose added lines name no HIP, ROCm or AMD target), "Authored with Claude.", fenced Test Plans, no Co-Authored-By, ASCII only. `classify aihwkit 990ed6d 357bee1`: mixed, not inert. `rev-list --count HEAD..origin/master` = 0.
 
 Still owed (not review findings): windows-gfx1151 must build at 357bee1 with the developer_install.rst commands and no workaround, then the full test set (none of the Windows branches has been compiled on Windows at this commit; they are byte-identical to the release line's validated code); wave64 and wave32 Linux revalidation at 357bee1 (gfx942 above is extra evidence, not recorded as a validation). The nvcc compile at 357bee1 was recorded by another host while this review ran ("CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1" above); the only CUDA-reachable change is `cuda_buffer.h`, whose CUDA expansion is unchanged as shown above.
+
+## Revalidation 2026-12-22 (validator, linux-gfx1100, sync tip 357bee1)
+
+State: revalidate (validated_sha 990ed6d -> head 357bee1 = reviewed_sha, checked with `moatlib.py show aihwkit` first). Fleet job, headless. GPU: AMD Radeon Pro W7800 48GB (gfx1100, wave32 native). The job had no dispatcher pin; GPU 1 was idle (`amd-smi`), so HIP_VISIBLE_DEVICES=1 for build and tests. `ulimit -c 0`, one GPU process at a time. Fresh fork clone into projects/aihwkit/src, branch moat-sync-f420245 at 357bee199f0b920bad64cbd1beac1a29da7477ba, `protect-fork` installed, no push. Full run, no carry-forward (990ed6d..357bee1 is mixed: CMake, cuda_buffer.h, pyproject).
+
+Environment: ROCm 10.2.0 release from https://stable.repo.amd.com/rocm/whl-next/: torch 2.15.0+rocm10.2.0 (HIP 7.17.26434), amd-torch-device-gfx1100 2.15.0+rocm10.2.0, rocm[libraries,devel]==10.2.0, `rocm-sdk init`. Job-private venv `/usr/bin/python3.12 -m venv --without-pip <job>/venv312` (Python 3.12.3), packages through `env -u PYTHONPATH <job venv>/bin/pip --python <job>/venv312/bin/python`, the PyPI set of the porter's 990ed6d entry (scikit-build 0.19.1 under the dev pin; the new win32 marker does not apply on Linux). PYTHONPATH unset inside the build and test scripts only (the outer shell keeps MOAT's pylib so `utils/timeit.sh` runs). OpenBLAS: the host has none, so the SDK's own, as in the 2026-12-21b porter round (no source build this time).
+
+Build: the documented command (`python setup.py build_ext --inplace -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=<gfx>`) with the SDK locations, **default options**: no `RPU_USE_TORCH_BUFFERS` flag, so torch buffers ON (the 990ed6d run on this platform passed `-DRPU_USE_TORCH_BUFFERS=OFF`).
+```
+V=<job>/venv312; R=$V/lib/python3.12/site-packages/_rocm_sdk_devel
+unset PYTHONPATH USE_HIP USE_CUDA; export PATH=$V/bin:$PATH ROCM_PATH=$R HIP_VISIBLE_DEVICES=1 LD_LIBRARY_PATH=$R/lib/host-math/lib; ulimit -c 0
+TORCH_CMAKE=$(python -c "import torch,os;print(os.path.dirname(torch.__file__))")/share/cmake
+python setup.py build_ext -j32 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx1100 \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so
+PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rfs <group>    # serial, no -n, each group once
+```
+Clean build (fresh clone, no `_skbuild`): rc=0, 79 ninja steps, 0 errors, 2410 warnings (the usual nodiscard hipError_t ones), 128 s wall; CMakeCache `RPU_USE_TORCH_BUFFERS:BOOL=ON`, Release, 75 `RPU_TORCH_CUDA_BUFFERS` lines in build.ninja, `Using C++20`. rpu_base.cpython-312-x86_64-linux-gnu.so (59352992 bytes) carries 29 `amdgcn-amd-amdhsa--gfx1100` code objects; `rpu_base.cuda.is_compiled()` True on "AMD Radeon Pro W7800 48GB" (gcnArchName gfx1100).
+
+GPU test set, run once, serially, no retries (58 s total):
+- test_specific_tiles + test_simulator_tiles + test_bindings_tiles: **577 passed, 60 skipped, 0 failed** (12 s)
+- test_torch_tiles + test_inference_tiles: **406 passed, 55 skipped, 0 failed** (10 s)
+- test_layers_linear + test_layers_convolution: **566 passed, 216 skipped, 0 failed** (28 s)
+- test_analog_ctx: **179 passed, 29 skipped, 127 subtests passed** (6 s)
+- test_inference (upstream's tests, including the #846 g_max reference cases): **31 passed** (2 s)
+
+Comparison with this platform's last revalidation (2026-12-21 at 990ed6d, torch buffers OFF): identical counts in all five groups, except that the CPU-RNG flake `TileForwardBackwardTest_Inference::test_set_forward_out_noise_std` (1 failure there, about 1% per run, see that entry) did not trigger this time, so the first group is 577/60/0 as on gfx90a. Same counts as the porter's gfx90a and the reviewer's gfx942 runs at 357bee1. Skip reasons are the same set (CUDA tile needed 36, torch-tile modifier noise 25, No forward 8, Not an AnalogTile 6, CUDA chopper buffers 3, not compiled with CUDA support 2, lifetime/diffusion 4, tuneUpdate 1, ...). Torch buffers ON is now exercised on wave32 gfx1100.
+
+CUDA gate: already recorded PASS at 357bee1 ("CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1"); not repeated (no toolkit on this host). Jargon: `python3 utils/jargon.py --port aihwkit` -> clean (local `master` branch in the clone). Docs: README "Running on AMD GPUs (ROCm/HIP)" and developer_install.rst USE_HIP rows, Linux HIP command and the new Windows block present. Fork tree: `git status --porcelain` empty (only ignored build output).
+
+Verdict: PASS at 357bee1. linux-gfx1100 -> completed.
