@@ -66,7 +66,11 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-21T21:55:44Z",
-      "decided": null
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-22T20:30:16Z"
+      }
     },
     {
       "id": "rocm-102-amdgpu-copyphysreg-crash-wave32",
@@ -76,7 +80,7 @@
       "refs": [
         "projects/GPUMD/notes.md Validation 2026-12-21 (linux-gfx1100)"
       ],
-      "status": "open",
+      "status": "superseded",
       "upstream_issue": null,
       "created_at": "2026-12-21T22:18:17Z",
       "decided": null,
@@ -93,7 +97,30 @@
           "at": "2026-12-22T00:43:01Z",
           "reason": "review of 3b946670: target list missed gfx1102 and gfx1150 and did not say gfx1250 is unaffected; repro.ll crashes at -O1 too; guard corrected in 3c3da8ce"
         }
-      ]
+      ],
+      "closed": {
+        "as": "superseded",
+        "reason": "Fixed in ROCm 10.3.0rc1 (clang d196b6e0): repro.ll and nep_analytic_hessian.cu compile verifier-clean on gfx1100/gfx1151/gfx1201; no 10.2.x release planned, so no report. Fork workaround stays for 10.2 users.",
+        "by": "jeffdaily",
+        "at": "2026-12-22T21:04:33Z"
+      }
+    },
+    {
+      "id": "gpumd-rocm-103-hipccl-include",
+      "kind": "other",
+      "component": "rocm-libraries",
+      "summary": "ROCm 10.3.0rc1: makefile.hip fails (force/potential.cu, force/meam/meam_neighbors.cu: thrust/detail/config/libcxx.h 'Could not find libhipcxx!') because rocThrust now needs libhipcxx, shipped only under <rocm>/include/hipccl which hipcc does not search; known upstream as ROCm/rocm-libraries#16802. -isystem <rocm>/include/hipccl builds and links unchanged. Ruled: recheck the compile on ROCm 10.3 GA; fix round (guarded -isystem in makefile.hip) only if still broken there. Evidence: notes.md 'ROCm 10.3.0rc1 check 2026-12-22'.",
+      "refs": [
+        "https://github.com/ROCm/rocm-libraries/issues/16802"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T22:46:18Z",
+      "decided": {
+        "choice": "defer",
+        "by": "jeffdaily",
+        "at": "2026-12-22T22:46:19Z"
+      }
     }
   ]
 }

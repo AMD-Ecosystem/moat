@@ -3441,3 +3441,11 @@ include/thrust/detail/config/libcxx.h:91:4: error: Could not find libhipcxx!
 - Diagnostic build in a second clone, same commit, `HIPCC_COMPILE_FLAGS_APPEND="-isystem <rocm root>/include/hipccl" make -k -f makefile.hip -j64`: **rc 0**, 69 s, all three link (gpumd 19032960 B, nep 3785848 B, nesk 310296 B) against the 10.3.0rc1 libraries. With that path the thrust headers come from `include/hipccl/thrust`, not `include/thrust`. So this include is the only thing stopping the build; no GPUMD file was changed.
 
 Open for jeff: whether the rocThrust include behavior is intended for the 10.3 release or is a packaging defect to report before it ships, and whether `makefile.hip` should add the `hipccl` include path. Existing ROCm issues were not searched.
+
+## Laptop analytic-Hessian check 2026-12-22 (windows-gfx1151, 3c3da8ce)
+
+Added to the laptop subset by jeff's ruling 2026-12-22. Same build as the 2026-12-21 windows-gfx1151 validation (`agent_space/gpumd-win8`, `git rev-parse HEAD` = 3c3da8ceb818dc05048614cafacb70c09cdf74ca, ROCm 10.2.0 TheRock pip SDK, makefile.hip with the max-ilp flag on `phonon/nep_analytic_hessian.cu` only), runtime DLLs staged next to the executables. AC power on, AC standby never, no other GPU process, `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one process under `timeout 900`, in a window the release session gave.
+
+    python -m pytest -v tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd --require-executables
+
+**3 passed** ([2], [3], [4]) in 12.8 s, rc 0. No hang, fault or 719. So on gfx1151 the workaround build computes the analytic Hessian correctly ([2] and [3] are the orders the ROCm 10.2 miscompile breaks). Extra evidence at the already-completed head; no platform state changed.
