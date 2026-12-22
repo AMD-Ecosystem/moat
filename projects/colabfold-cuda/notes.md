@@ -8714,3 +8714,178 @@ The af3 gate case `boltz2-5caj-atp-affinity` misses its tolerance on MI250 (gfx9
 ## Ruling 2026-12-22 (jeff): hand FP8 kernels on gfx942 scoped out
 
 jeff ruled "scope it out" on `feature:fp8-fnuz-gfx942`: the hand e4m3 matrix kernels (fp8kern, flash8, transition8K) are not part of this port and stay under the open deferral `colabfold-cuda-speed-tuning`. FP8 on gfx942 keeps running through hipBLASLt, on by default and gated. surface.json moves the item from owed to scoped_out; nothing is owed there now.
+## Porter round 2026-12-22 (linux-gfx950, MI355X, porter; 18f399fc -> e281ecfc): the af2 oracle miss is the bf16 triangle multiplication, not grid-out; f16 operands into an f32 product on MI350, and a `--multi` capture race fixed
+
+Porter (Claude Fable 5.2), fleet job on an MI355X host, GPU 4 pinned by the dispatcher, every GPU command under `ulimit -c 0` and `timeout -s TERM` with a long `-k`, one GPU process at a time. Default toolchain ROCm 10.2.0 (TheRock wheels in the image venv, hipcc HIP 7.17.26434, AMD clang `bdc35841`); the ROCm 10.1.0 comparison uses the wheels installed into the job venv (HIP 7.16.26385, clang `d6f6cb69`, `build.sh --rocm-path=`). Every number below says which. Weights: AF2 (model_1/2/3_ptm, model_1/5_multimer_v3), boltz2, intellifold2, opendde, openbind0, ESMFold2 600M and ESM-C 600M from `fetch-weights`; no AlphaFold 3 weights, no `--accept-model-terms`, every cf-af3 run with an explicit non-af3 `--model=`. Oracle data: the eight no-JIT inputs of the validator's run on this host, copied from the earlier job directory; the eight `model.bin` md5s match the validator's table (055e8967, c7651981, 885e2ff8, fbc37073, 1132605e, 964bac4c, 5e057240, 5a71b0a3).
+
+An earlier job of this same round (`...-110426-...`) died 13 minutes in with nothing pushed; the lock was re-stamped to this job with the tool's warning after that process had exited. Its 18f399fc ROCm 10.2 README build is the "before" binary set used below (cf-af2 md5 `b849d852`).
+
+**Result.** Two fork commits on `moat-port`, 18f399fc -> `f3f7037e` -> `e281ecfc`:
+
+- `f3f7037e` "[ROCm] af2: f16 operands, f32 product in the triangle on MI350" (`af2/src/evoformer.cuh`, `af3/src/trimul_mfma.cuh`, `README.md`; 73 insertions, 48 deletions). On gfx950, cf-af2's triangle multiplication no longer takes the bf16 block (bf16 a, b and product). It takes the f16 streaming block that long inputs already used (f16 a, b; float32 product from the hipBLAS f16 contraction), with the native MFMA projection (`triInBiasK`) and output (`triOutBiasK`) kernels templated on the operand and product types. All nine `--no-mfma-*` switches still work; with the two trimul switches off the generic f16 kernels run.
+- `e281ecfc` "[ROCm] Hold synchronous copies while another thread captures" (`af3/src/common.cuh`, 11 lines under `__HIP__`). Not asked for; found because the af2 gate's `multi` arm failed intermittently on this host at 18f399fc too. See "The `--multi` arm" below.
+
+With the final build the af2 gate's oracle arm misses only `data-test59` under FP8 (block 0, the ruled case) on the default; `--f32` and `--no-fp8` are 16 of 16; the af3 and ef2 gates pass; default against `--f32` is within the gate's rule for all three ports; nvcc builds the CUDA path. No baseline file was rewritten.
+
+### 1. Reproduction, MI355X (gfx950)
+
+Unmodified 18f399fc, `python3 af2/gate.py --only=oracles`, fast arm:
+
+Table: af2 oracle fast arm at 18f399fc on the MI355X (gfx950), README build under each ROCm; atoms relRMS (bound 2e-2, `data-1brs` 5e-2), pair (5e-3, `data-1brs` 1e-2), block 0 (2e-3).
+
+| case | ROCm 10.1 atoms | pair | block 0 | ROCm 10.2 atoms | pair | block 0 |
+|---|---:|---:|---:|---:|---:|---:|
+| data-1brs | 1.03e-2 | 2.97e-3 | 4.96e-4 | 1.62e-2 | 2.37e-3 | 4.95e-4 |
+| data-1brs-template | 1.09e-3 | 1.13e-3 | 6.72e-4 | 6.51e-4 | 1.18e-3 | 6.72e-4 |
+| data-1brs-template-model5 | **3.03e-2** | 2.23e-3 | 7.09e-4 | 1.06e-2 | 1.16e-3 | 7.08e-4 |
+| data-5caj-seq | 1.90e-2 | 3.25e-3 | 3.38e-4 | 1.20e-2 | 2.77e-3 | 3.39e-4 |
+| data-5caj-seq-model3 | 5.90e-3 | 1.17e-3 | 3.35e-4 | 1.53e-2 | 1.33e-3 | 3.34e-4 |
+| data-5caj-template | 6.81e-4 | 6.75e-4 | 3.11e-4 | 9.41e-4 | 6.76e-4 | 3.11e-4 |
+| data-6mrr | 8.63e-4 | 5.14e-4 | 3.55e-4 | 3.42e-3 | 5.17e-4 | 3.54e-4 |
+| data-test59 | 2.88e-3 | 8.71e-4 | **3.10e-3** | 1.63e-3 | 8.66e-4 | **3.09e-3** |
+
+The validator's 3.03e-2 reproduces to the digit with ROCm 10.1 (its toolchain). The same source built with ROCm 10.2 reads 1.06e-2 for that case and passes. Block 0 is the same under both; the atoms figure is not. That difference is the first sign that the single atoms figure of these cases is one draw from a wide distribution, which the next part measures.
+
+### 2. Root cause, MI355X (gfx950), ROCm 10.2
+
+Method: a scratch-only hook (`X_SEEDS`, not in the fork) adds relative noise of 1e-6 to the input features and runs the oracle comparison 64 times a case (run 0 unperturbed). 1e-6 is far below any fast-path rounding, so a robust figure should not move. Scratch builds of cf-af2 with `build.sh`'s compile lines, ROCm 10.2. "over" counts runs past the atoms bound.
+
+Table: af2 oracle atoms relRMS over 64 input-noise runs on the MI355X (gfx950), ROCm 10.2; run 0 / median / max, runs over bound, and median pair relRMS. "old" is 18f399fc (bf16 triangle), "new" is f3f7037e (f16 operands, f32 product).
+
+| build and flags | 1brs-template-model5 | over | pair | 5caj-seq | over | pair | 5caj-seq-model3 | over | pair | 1brs (bound 5e-2) | over | pair |
+|---|---|---:|---:|---|---:|---:|---|---:|---:|---|---:|---:|
+| old default | 1.06e-2 / 1.74e-2 / 4.56e-2 | 23 | 1.54e-3 | 1.20e-2 / 1.85e-2 / 2.91e-2 | 19 | 3.09e-3 | 1.53e-2 / 1.50e-2 / 4.78e-2 | 19 | 1.48e-3 | 1.62e-2 / 1.31e-2 / 4.13e-2 | 0 | 3.27e-3 |
+| old `--no-mfma-grid-out` | 5.92e-3 / 1.75e-2 / 4.94e-2 | 28 | 1.52e-3 | 1.47e-2 / 2.01e-2 / 3.16e-2 | 33 | 3.24e-3 | 1.26e-2 / 1.47e-2 / 4.79e-2 | 21 | 1.43e-3 | 1.30e-2 / 1.32e-2 / 4.88e-2 | 0 | 3.28e-3 |
+| old, all nine off | 1.81e-2 / 1.80e-2 / 4.83e-2 | 24 | 1.59e-3 | 1.52e-2 / 2.08e-2 / 3.93e-2 | 36 | 4.06e-3 | 3.11e-2 / 1.76e-2 / 6.35e-2 | 28 | 1.50e-3 | 1.10e-2 / 1.66e-2 / 3.81e-2 | 0 | 4.36e-3 |
+| new default | 4.70e-3 / 4.67e-3 / 1.40e-2 | 0 | 5.11e-4 | 6.11e-3 / 1.09e-2 / 2.05e-2 | 1 | 1.23e-3 | 1.00e-2 / 9.24e-3 / 3.54e-2 | 6 | 7.32e-4 | 8.47e-3 / 1.03e-2 / 2.17e-2 | 0 | 1.81e-3 |
+| new `--no-fp8` | same as new default to every digit | 0 | | | 1 | | | 6 | | | 0 | |
+| new `--no-mfma-grid-out` | 1.15e-3 / 4.47e-3 / 1.47e-2 | 0 | 5.00e-4 | 1.13e-2 / 1.05e-2 / 1.98e-2 | 0 | 1.29e-3 | 1.12e-2 / 1.05e-2 / 2.61e-2 | 4 | 7.71e-4 | 1.52e-2 / 9.90e-3 / 2.14e-2 | 0 | 1.75e-3 |
+| new `--no-mfma-grid-in` | 9.23e-3 / 4.66e-3 / 1.60e-2 | 0 | 5.04e-4 | 5.18e-3 / 1.11e-2 / 2.18e-2 | 1 | 1.28e-3 | 7.67e-3 / 1.13e-2 / 2.41e-2 | 3 | 7.42e-4 | 9.87e-3 / 9.35e-3 / 2.07e-2 | 0 | 1.67e-3 |
+| new trimul in+out off (generic f16) | 2.28e-3 / 4.47e-3 / 1.68e-2 | 0 | 5.00e-4 | 6.58e-3 / 1.06e-2 / 1.99e-2 | 0 | 1.15e-3 | 8.24e-3 / 9.42e-3 / 2.40e-2 | 3 | 7.13e-4 | 1.33e-2 / 1.02e-2 / 1.92e-2 | 0 | 1.71e-3 |
+| new `--no-mfma-attn` | 2.38e-3 / 4.25e-3 / 1.21e-2 | 0 | 5.12e-4 | 1.61e-2 / 1.49e-2 / 2.40e-2 | 2 | 2.52e-3 | 2.97e-2 / 1.68e-2 / 3.74e-2 | 25 | 7.72e-4 | 5.82e-3 / 6.68e-3 / 2.63e-2 | 0 | 2.03e-3 |
+| new `--no-mfma-transition` | 2.73e-3 / 5.93e-3 / 1.90e-2 | 0 | 6.89e-4 | 6.90e-3 / 1.22e-2 / 2.32e-2 | 2 | 1.46e-3 | 1.11e-2 / 1.26e-2 / 2.88e-2 | 7 | 8.73e-4 | 1.06e-2 / 1.28e-2 / 2.82e-2 | 0 | 1.91e-3 |
+| new, all nine off | 6.20e-3 / 6.72e-3 / 2.95e-2 | 2 | 7.34e-4 | 9.21e-3 / 1.44e-2 / 2.18e-2 | 6 | 2.24e-3 | 6.60e-3 / 1.42e-2 / 4.08e-2 | 19 | 9.70e-4 | 5.43e-3 / 6.55e-3 / 2.25e-2 | 0 | 2.40e-3 |
+
+What the table establishes:
+
+- **The single oracle figure of the three under-determined cases is a lottery.** At 18f399fc a 1e-6 input change moves `data-1brs-template-model5` between 5.9e-3 and 4.9e-2. The validator's 3.03e-2 (ROCm 10.1) and this job's 1.06e-2 (ROCm 10.2) are two draws from the same distribution, whose median (1.74e-2) sits just under the bound: 23 of 64 draws miss. `data-5caj-seq` and `data-5caj-seq-model3` miss on 19 of 64 each. The fold amplifies pair error 13 to 25 times into atoms on these inputs.
+- **The native grid-out kernel is not the source.** Turning it off leaves the old build's distribution where it was (28, 33, 21 over against 23, 19, 19) and the pair error unchanged. Its harness agrees (below).
+- **The bf16 triangle multiplication is.** Old to new changes only that block and halves to thirds the median pair error on every case (1.54e-3 to 5.11e-4, 3.09e-3 to 1.23e-3, 1.48e-3 to 7.32e-4, 3.27e-3 to 1.81e-3), and the atoms medians follow. bf16 carries 8 mantissa bits in a, b and in the contracted product; f16 operands into an f32 product carry 11 and 24. The generic bf16 fused block has the same defect as the native one (old all-nine-off is as bad as old default).
+- **Whether native or generic f16 kernels run makes no measurable difference** (new default against new trimul in+out off), so the native f16 kernels stay on.
+- Side findings on the new build: the native attention kernel is more accurate than the generic one on these inputs (`--no-mfma-attn` puts 25 of 64 `data-5caj-seq-model3` runs over), and the native transition halves block 0 (2.0e-4 to 3.3e-4 against 4.0e-4 to 6.7e-4).
+
+**Grid-out harness** (`dev/spike/af2_grid_out` from `perf-spike/af2-trimul-a`, read through `git archive` into scratch, built against this tree, ROCm 10.2, MI355X): the integrated `mfmatri::gridOutK<float>` against the generic `gridOutRaw` with an fp64 reference on generated inputs. Kernel error over generic error 0.964 at n 199 (both directions), n 119 and n 816, 0.924 at input scale 30; relRMS 1.03e-7 against 1.07e-7; sweep 76 of 76 pass. The native grid-out is slightly more accurate than the generic form. Not done: the `af2_tri_in` and `af2_tri_out` harnesses were not adapted to the new f16/f32 types and were not run; no real-activation dump was taken (the hook lives on the spike branch); the oracle distribution above is the evidence for the new kernels.
+
+### 3. The fix, and why not a switch
+
+`f3f7037e`: `const bool f16Tri = mfmatri::gfx950();` in `triangleMultiplication`. The bf16 fused block is skipped when it is set and reads as the generic bf16 block it was before the native kernels (other cards run it unchanged). The f16 streaming block now also runs when `f16Tri`, launches `mfmatri::triInRunBiased` on `half` a, b and `mfmatri::triOutRunBiased` on the float32 product when the native kernels are ready, and falls back to the generic `triIn256K<..., half, ...>` and `triangleOutRun<128, 4, float>` otherwise. In `trimul_mfma.cuh`, `packOperand<AT>`, `triInBlock<BIAS, PL, AT>`, `triInBiasK<PT, PL, AT>`, `triOutBiasK<PT, TP>` and the two launchers gained the type parameters; the cf-af3 instantiations are unchanged. The NVIDIA stub namespace gained `gfx950()` returning false. README's AMD paragraph says what cf-af2's triangle contracts on MI300 and MI350.
+
+No switch was turned off: item 3 of the brief did not apply.
+
+### 4. Gates at the final head e281ecfc, MI355X (gfx950)
+
+README build (`bash build.sh`, rc 0, no `error:` line), ROCm 10.2: cf-af2 `c9d1bbde`, cf-af3 `a6d90f5c`, cf-ef2 `737a29d3` (md5 prefixes). The same chain had run at f3f7037e (cf-af2 `0c9cb507`); every arm's output at e281ecfc is identical to it line for line apart from wall times, as expected of a host-only second commit. ROCm 10.1 figures are from f3f7037e built with `--rocm-path=` (the second commit was checked under 10.1 on the `multi` arm only).
+
+Table: af2 oracle fast arm of the final default on the MI355X (gfx950), with the margin to the bound (bound / figure) for atoms.
+
+| case | ROCm 10.2 atoms | margin | pair | block 0 | ROCm 10.1 atoms | margin | pair | block 0 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| data-1brs (5e-2) | 8.47e-3 | 5.9x | 1.48e-3 | 2.22e-4 | 1.24e-2 | 4.0x | 1.71e-3 | 2.22e-4 |
+| data-1brs-template | 2.91e-4 | 69x | 4.82e-4 | 2.97e-4 | 7.22e-4 | 28x | 5.15e-4 | 2.97e-4 |
+| data-1brs-template-model5 | 4.70e-3 | 4.3x | 5.05e-4 | 3.32e-4 | 3.26e-3 | 6.1x | 4.51e-4 | 3.32e-4 |
+| data-5caj-seq | 6.11e-3 | 3.3x | 6.27e-4 | 2.03e-4 | 1.02e-2 | 2.0x | 1.13e-3 | 2.04e-4 |
+| data-5caj-seq-model3 | 1.00e-2 | 2.0x | 7.81e-4 | 1.92e-4 | 9.20e-3 | 2.2x | 7.72e-4 | 1.93e-4 |
+| data-5caj-template | 4.67e-4 | 43x | 2.76e-4 | 1.67e-4 | 4.27e-4 | 47x | 2.77e-4 | 1.67e-4 |
+| data-6mrr | 8.69e-4 | 23x | 2.32e-4 | 1.89e-4 | 5.55e-3 | 3.6x | 2.35e-4 | 1.88e-4 |
+| data-test59 | 2.28e-3 | 8.8x | 7.21e-4 | **3.09e-3** (ruled FP8 miss) | 1.61e-3 | 12x | 7.26e-4 | **3.10e-3** (ruled FP8 miss) |
+
+- **af2 gate, ROCm 10.2:** 12 of 12 folds ok against `af2/gate-baseline.mi355x.json`, refusals ok, served ok (every job 0.0000 A from its cold fold), batch ok, multi ok; oracle f32 rows 8 of 8 ok; fast rows as above. The gate exits 1 on `data-test59` fast alone. `--only=oracles` with `--f32`: rc 0, 16 ok. With `--no-fp8`: rc 0, 16 ok (`data-test59` block 0 in bound without FP8).
+- **af2 gate, ROCm 10.1 (f3f7037e):** the same verdicts: folds 12 of 12, only `data-test59` fast fails; `--f32` and `--no-fp8` oracle arms rc 0.
+- **Default against `--f32`, af2 folds, ROCm 10.2:** 12 of 12 within the gate's rule (the `--f32` arm passes the same baseline); largest differences `5caj-seq-model3` 22.942 against 23.136 A and `1brs-multimer` 17.295 against 17.192 A, both unfolded no-template answers.
+- **All nine switches off, final build:** ROCm 10.2 folds 12 of 12, oracle only `data-test59` (block 0 3.12e-3); atoms `5caj-seq` 9.21e-3, `5caj-seq-model3` 6.60e-3, `1brs-template-model5` 6.20e-3. ROCm 10.1: only `data-test59` (3.11e-3); 1.21e-2, 1.47e-2, 1.03e-2.
+- **af3 gate** (`--only=boltz2,intellifold2,opendde,openbind0,defaults`): rc 0 under both ROCm versions, 6 of 6 ok and the defaults rows ok. The affinity case differs by ROCm and passes under both: ROCm 10.2 log10 IC50 -0.1749, binder 0.3214; ROCm 10.1 -0.1421, 0.3305 (the baseline's values); `--f32` under 10.2 -0.1421, 0.3305. cf-af3's device code on gfx950 is unchanged by this round (below), so the 10.2 value is the compiler's and libraries', as the gfx942 and gfx90a validators found on their cards; on this card it stays inside the tolerance.
+- **ef2 gate:** rc 0 under both ROCm versions (8 of 8, served, batch, samples ok); `--f32` arm rc 0.
+- `test_trunk.py` af2, af3, ef2: PASS, with and without `--no-fp8` (ROCm 10.2, f3f7037e).
+
+### 5. Item 4 of the brief: the generic-path `data-5caj-seq` miss
+
+The validator's 2.30e-2 with all nine switches off is the generic bf16 fused triangle block, the same precision defect as the native one: at 18f399fc with all nine off the 64-run median is 2.08e-2 and 36 of 64 runs miss, with the largest pair error of any arm (4.06e-3). No other kernel moves it: on the new build the all-off median is 1.44e-2.
+
+Is the final default in bound for every case with real margin? By the single gate figure, yes, under both ROCm versions (table above; smallest atoms margin 2.0x). By the 64-run distribution: `data-1brs-template-model5` 0 of 64 over (median margin 4.3x, worst draw 1.4x); `data-1brs` 0 of 64; `data-5caj-seq` 1 of 64 over (2.05e-2; median margin 1.8x); **`data-5caj-seq-model3` 6 of 64 over** (max 3.54e-2; median margin 2.2x). So two sequence-only 5CAJ cases keep a tail that a different compiler or library version could draw as a gate miss. Their pair error is already 4x to 7x inside the pair bound; the tail is the fold's amplification on an input the model does not determine (RMSD 22 to 23 A from the crystal), not a kernel defect that I could find. See the first question below.
+
+### 6. Wall time, MI355X (gfx950), ROCm 10.2
+
+`cf-af2` fresh process a fold, one warm-up then three interleaved rounds, medians; CPU builds were running on the host alongside, so the wall column is noisy and the fold-ms column (the binary's own figure) is the one to read. Measured at f3f7037e; e281ecfc has the same device code.
+
+Table: cf-af2 wall time and fold time on the MI355X (gfx950), ROCm 10.2, before (18f399fc) and after (f3f7037e).
+
+| input | build | wall s (median of 3) | fold ms (median of 3) |
+|---|---|---:|---:|
+| 6mrr | before | 2.78 | 73 |
+| 6mrr | after | 2.52 | 76 |
+| 6mrr | after, `--no-mfma-trimul-in --no-mfma-trimul-out` | 3.20 | 224 |
+| 6mrr | before, same two switches | 5.07 | 156 |
+| 6mrr-x12-monomer | before | 4.07 | 1158 |
+| 6mrr-x12-monomer | after | 3.80 | 1228 |
+| 6mrr-x12-monomer | after, same two switches | 5.46 | 2355 |
+| 6mrr-x12-monomer | before, same two switches | 7.37 | 2505 |
+
+Cost of the fix in fold time: 73 to 76 ms at 6mrr (4%), 1158 to 1228 ms at 6mrr-x12 (6%). The wall figures read lower after, which is host noise, not a gain.
+
+### 7. Which cards' device code changed (ROCm 10.2, one clone at one path, `bash build.sh af2 af3 ef2 --archs="gfx950 gfx942 gfx90a gfx1100 gfx1201"`, per-target comparison of normalized ISA and exports with `utils/codeobj_diff.py`'s readers)
+
+Table: device code objects 18f399fc against f3f7037e against e281ecfc, built on the MI355X host for five targets.
+
+| binary | gfx950 | gfx942 | gfx90a | gfx1100 | gfx1201 |
+|---|---|---|---|---|---|
+| cf-af2, 18f399fc -> f3f7037e | differs: 3 kernels | differs: the same 3 kernels | identical | identical | identical |
+| cf-af3, 18f399fc -> f3f7037e | identical | identical | identical | identical | identical |
+| cf-ef2, 18f399fc -> f3f7037e | identical | identical | identical | identical | identical |
+| all three, f3f7037e -> e281ecfc | identical | identical | identical | identical | identical |
+
+The three kernels are `triInBiasK<float, Plane>`, `triInBiasK<float, PlaneT>` and `triOutBiasK<float>`, replaced by the instantiations typed on `_Float16` operands and a float product. The gfx942 object carries them because gfx942 and gfx950 share the MFMA build guard, but gfx942 never launches them: the dispatch requires `mfmatri::gfx950()` at run time, and on gfx942 cf-af2's triangle takes the generic path as before (now through the restored generic-only bf16 block). So what gfx942, gfx90a, gfx11 and gfx12 execute on the device is unchanged; cf-af2's host code changed for every target (the `f16Tri` branch), and e281ecfc changes host code in all three binaries on HIP (the lock around synchronous copies). I did not prove the bf16 defect on any other card and changed nothing for them. Not verified: why cf-af3's host bytes differ between 18f399fc and f3f7037e when its device ISA is identical (it includes the edited `trimul_mfma.cuh`; likely line numbers in asserts).
+
+### 8. The `--multi` arm: a HIP capture race, fixed in e281ecfc
+
+The af2 gate's `multi` arm (two models' lanes in one process) failed intermittently on this host: the server died with hipBLASLt's `hipExtModuleLaunchKernel failed ... operation failed due to a previous error during capture`. It is not from this round's kernel change:
+
+Table: `python3 af2/gate.py --only=multi` failures on the MI355X (gfx950), by build.
+
+| build | ROCm | failed / runs |
+|---|---|---:|
+| 18f399fc | 10.2 | 4 / 8 |
+| 18f399fc | 10.1 | 4 / 12 |
+| f3f7037e | 10.2 | 21 / 60 (and 6 / 16, 1 / 10 in earlier batches) |
+| f3f7037e | 10.1 | 14 / 30 (and 2 / 8 earlier) |
+| scratch: f3f7037e with every synchronous copy and memset behind a capture lock | 10.2 | 0 / 80 (60 of them interleaved with the 21 / 60 row) |
+| e281ecfc | 10.2 | 0 / 60, and ok in the full gate |
+| e281ecfc (cf-af2 only) | 10.1 | 0 / 60 |
+
+Cause: the fault this file already records under "Lesson for cuda-to-rocm: a synchronous copy on any thread fails while another thread captures a graph on HIP". A lane that finishes its fold reads results back with `cudaMemcpy` (`af2/src/af2.cu`, the pTM, PAE and aatype copies) while the other lane captures its pass; HIP applies the legacy-stream rule to that copy although both use `hipStreamPerThread`, and the capturing lane's next launch fails. A HIP API trace of a failing run (`AMD_LOG_LEVEL=3`) shows those `hipMemcpy_spt` calls 100 to 300 us before the other lane's `hipStreamBeginCapture_spt`. The earlier fix covered `cudaFree`, `cudaMalloc` and `cudaDeviceSynchronize` (`CAPTURE_MU`), not the copies. `e281ecfc` adds, under `__HIP__` only, `lfMemcpy` and `lfMemset` that take `CAPTURE_MU` and maps `cudaMemcpy` and `cudaMemset` to them after the lock's definition in `af3/src/common.cuh`. The mutex is recursive and uncontended outside `--multi`. Earlier validators' single runs of this arm passed by chance (two in three do).
+
+Not covered by the change: translation units that do not include `common.cuh` (`omm/relax`, which cf-af2 already runs under `CAPTURE_MU`). Not rerun at e281ecfc: the wall-time table (host-only change, a lock per synchronous copy).
+
+### 9. CUDA path and closing checks
+
+- nvcc 12.8.93 (the job's own copy of the toolkit), `bash build.sh af2 af3 ef2 --archs="75 80 86 89 90 100 120"` on the tree at e281ecfc: rc 0, all three built, no `error:` line. Also rc 0 at f3f7037e.
+- `python3 utils/jargon.py --port colabfold-cuda`: clean at e281ecfc.
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty at e281ecfc (the oracle links removed); local head equals `origin/moat-port`.
+- Documentation: README's AMD paragraph updated in f3f7037e for cf-af2's triangle on MI350; e281ecfc needs none.
+- Telemetry: `timeit.sh` for the README builds and the gate chains; the seed runs, repeats, timing and scratch builds ran outside it.
+- Not run: the af3 gate's `served` and `batch` arms beyond what `--only=` of the four model families selects, the af3-model cases and the served-seeds row (weights rule), the ef2 oracle arm (no data on this host), `--gpus=2`, a quiet-host timing.
+
+### Questions for a person (linux-gfx950 porter)
+
+1. **`data-5caj-seq-model3` (and `data-5caj-seq`) keep a tail past the 2e-2 atoms bound under 1e-6 input noise** (6 of 64 and 1 of 64 on the final default, ROCm 10.2), although the gate's own figure passes with 2x margin under both ROCm versions and the pair error is 4x to 7x inside its bound. Recommendation: give the two sequence-only 5CAJ oracle cases the per-case atoms bound `data-1brs` already has (5e-2), since they are the same kind of input (an unfolded answer, 22 A from the crystal), or accept that a future toolchain may draw a miss there and rule on it then. The alternative, running cf-af2's whole pair stack in f32 on this card, would cost far more than the 4 to 6% taken here and I did not measure it. This changes `af2/gate.py`, which is shared with colabfold-metal by hand, so I did not make it.
+2. **e281ecfc was not in the brief.** It is a small host-only HIP fix for a failure that made the af2 gate fail about one run in three on this card at every head tested. Recommendation: keep it; if it should not ride with this round, it reverts cleanly and the `multi` arm goes back to intermittent.
+3. **The oracle data is still not at a stable path.** This job copied it from the dead job's directory; the validator asked whether to keep a copy under `~/.cache/localfold-af2-oracle-nojit/`. Recommendation: yes, so that the revalidation of this head on this card does not regenerate it.
+4. **gfx942 could take the same f16 triangle form with the native kernels** (its code object already carries them) after an MI300X oracle run shows the bf16 defect there; I did not prove it on that card, so its dispatch is unchanged.
+5. Every platform needs revalidation at e281ecfc: cf-af2's host code changed for all targets and the HIP lock is in all three binaries. Device code is unchanged on gfx90a, gfx1100 and gfx1201, and unchanged in what gfx942 launches.
+
+## Lesson for cuda-to-rocm: one oracle figure of a chaotic case is one draw; measure its distribution under tiny input noise and follow the stable metric
+
+Belongs wherever the skill treats numerical validation against a reference and tolerance choice. A reduced-precision port compared with an f32 reference on an input the model does not determine (here a protein fold 20 A from its crystal) amplified a 1e-3 intermediate error 13 to 25 times into the final coordinates, and the amplification depended on rounding details: the same source read 3.03e-2 with one compiler release and 1.06e-2 with the next against a 2e-2 bound, and turning single kernels on and off moved it at random, which sent two rounds after the wrong kernel. What settled it: perturb the inputs by relative 1e-6 (far below the precision under test), run the comparison 64 times, and compare medians and miss counts between configurations instead of single figures; and rank configurations by the upstream, pre-amplification metric (the pair representation's error), which was stable to two digits and pointed at the bf16 block at once. A single passing or failing figure on such a case proves nothing in either direction.
+
+## Lesson for cuda-to-rocm: the synchronous-copy capture fault recurs wherever one thread reads back while another captures
+
+Addition to "a synchronous copy on any thread fails while another thread captures a graph on HIP" above. A fix that guards allocation, free and device synchronization but leaves result read-backs (`hipMemcpy` device to host at the end of a job) still fails about one run in three when two worker threads overlap (ROCm 10.1 and 10.2, MI355X). Route every synchronous copy and memset through the same lock the capture holds (or the async-plus-stream-synchronize pair), and measure with tens of repeats: single runs pass two times in three.
