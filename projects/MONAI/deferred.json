@@ -66,6 +66,19 @@
       "upstream_issue": null,
       "created_at": "2026-12-18T02:07:21Z",
       "decided": null
+    },
+    {
+      "id": "hipcim-hipfile-taskflow-symbol-clash",
+      "kind": "rocm-bug-report",
+      "component": "hipCIM",
+      "summary": "ROCm 10.2.0 TheRock pip SDK + torch 2.15.0+rocm10.2.0 + amd-hipcim 26.6.0 (pypi.amd.com rocm-10.0.0, cp312), MI300X gfx942: after 'import torch' (whose _rocm_init preloads libhipfile.so.0), cucim CuImage.read_region(..., num_workers>=1) segfaults. gdb: hipCIM worker thread (libhipcim.so.26) runs tf::Executor::_wait_for_task resolved from libhipfile.so.0. Both libraries export Taskflow's inline template symbols with default visibility (nm -DC: 72 tf:: in libhipfile, 56 in libhipcim, both define _wait_for_task as W) and the first loaded wins. Importing cucim before torch avoids it; num_workers=0 is fine. Repro: python -c 'import torch; from cucim import CuImage; img=CuImage(<tiff>); img.read_region(location=(0,0), size=(2,1), level=0, num_workers=1)' -> SIGSEGV. amd-hipcim is published only for ROCm 10.0, so the 10.0 combination is not yet checked; not searched upstream yet (Validation 2026-12-22).",
+      "refs": [
+        "projects/MONAI/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T00:48:44Z",
+      "decided": null
     }
   ]
 }

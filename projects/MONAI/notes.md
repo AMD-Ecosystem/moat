@@ -638,3 +638,126 @@ Sources were read from the test modules and the model code at 91bd2d0c; licences
 | test_bundle_download | MONAI bundles (`test_bundle` from MONAI-extra-test-data and `monai-test/test_bundle` on HF) and the NGC `brats_mri_segmentation` bundle | GitHub releases, Hugging Face, api.ngc.nvidia.com | per bundle | excluded by ruling | excluded (bundles, NGC) |
 
 Re-enabled (run with network): test_ahnet, test_densenet, test_milmodel, test_torchvision_fc_model, test_efficientnet, test_transchex, test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer. Re-enabled with no weights (run with downloads blocked, so a missed download fails instead of fetching): test_hovernet, test_perceptual, test_perceptual_lpips, test_bundle_push_to_hf_hub, test_mmar_download. Untested with their pretrained weights (run with downloads blocked, non-pretrained cases only): test_flexible_unet, test_resnet, test_perceptual_loss, test_senet, test_swin_unetr, test_text_encoding, test_bundle_download. For Jeff: ssl_pretrained_weights and the SENet files sit in MONAI's own Apache-2.0 testing_data dataset, so if he rules that the card covers them, test_senet and test_swin_unetr can join the allowed set.
+
+### Verdict: validation-failed at 91bd2d0c (one port test defect: the Grad-CAM determinism fix, 588f5527)
+Everything else on gfx942 passes or is classified as upstream or environment with evidence below. The one port failure is in a test the port changed, and it shows up only in the full unit run.
+
+### Environment (this job, mi300b, built fresh: no venv copied from an earlier job)
+- New job venv on **Python 3.12.3** (`uv venv --python /usr/bin/python3.12 --seed $FLEET_VENV`; the dispatcher's 3.11 venv set aside as `venv.dispatcher-py311`; `python3.12 -m venv` fails here because ensurepip is missing). Python 3.12 makes `amd-hipcim` installable, so this is the first gfx942 run of the cuCIM/hipCIM paths.
+- TheRock ROCm 10.2.0 from `https://stable.repo.amd.com/rocm/whl-next/`: `rocm[libraries,devel,device-gfx942]==10.2.0`, `torch[device-gfx942]==2.15.0+rocm10.2.0`, `torchvision[device-gfx942]` 0.29.2+rocm10.2.0, triton 3.9.0+git0a6e13e6.rocm10.2.0; HIP 7.17.26434; `torch.cuda.gds.is_available()` True. MI300X `gfx942:sramecc+:xnack-`, `HIP_VISIBLE_DEVICES` as pinned.
+- Deps: `print_dependencies.py build-system` + `all_amd testing` (amd-hipcim kept) with `--extra-index-url https://pypi.amd.com/rocm-10.0.0/simple/` and a constraints file pinning torch/torchvision/triton/rocm; then `nvsubquadratic --no-deps` (0.2.0), omegaconf, einops. Installed with `PYTHONPATH=` cleared. Versions: amd-cupy 14.1.1, amd-hipcim 26.6.0 (cucim 26.06.00), NumPy 2.5.5, pydicom 3.0.2, Pillow 13.0.0, MLflow 3.19.0, pytest 9.2.0, parameterized 0.9.0. None of round 1's venv repairs were needed on a fresh venv (no NumPy-1 builds were seeded).
+- rocPyDecode 8f3f715f6ecf (still the develop tip) built in the job dir with the installation-doc commands (`-DROCM_PATH=$(rocm-sdk path --root)`); rocJPEG 1.13.0, AMD Clang 24.0.0.
+- Test env: `LD_PRELOAD=<devel>/lib/libamdhip64.so`, `PYTHONPATH=<src>:<rocpyjpeg>/lib`, `ROCM_PATH`/`LIBVA_DRIVERS_PATH` unset, `BUILD_MONAI=1`, private `MIOPEN_USER_DB_PATH`/`MIOPEN_CUSTOM_CACHE_DIR` and `TORCH_EXTENSIONS_DIR` in the job dir, `OPENBLAS_NUM_THREADS=32`, `TMPDIR=/tmp/v942monai` (short, per the porter's lesson), `ulimit -c 0`, a timeout on every GPU run, no `QUICKTEST`. The temp filesystem is overlayfs, so hipFile takes its compatibility path.
+- Trap: `import torch` loads `libhipfile.so.0`, and then hipCIM multi-threaded reads segfault (see below). For the unit, optional-dependency, weight and integration runs, the runner process imports `cucim` before torch: `$PY -c "from cucim import CuImage; import runpy, sys; ...run_path('tests/runner.py')"`. Plan test lists 1 and 2 ran without it.
+
+### Build (empty tree, fresh clone at 91bd2d0c)
+- `BUILD_MONAI=1 $FLEET_VENV/bin/python -m pip install --no-build-isolation --no-deps -v -e .` (`PYTORCH_ROCM_ARCH=gfx942`, `MAX_JOBS=32`): 117 s, `BUILD_MONAI_CPP=True, BUILD_MONAI_CUDA=True, TORCH_VERSION=21500`, compile lines carry `-DMONAI_ROCM_ARCH_LIST=gfx942`, and `_C.so` has one code object, `amdgcn-amd-amdhsa--gfx942`. The only warnings are the known ones: unchecked `hipError_t` nodiscard (35884 lines), 4 `atomicAddNoRet` deprecations, 2 g++ memset-size warnings and 2 pybind11 visibility warnings.
+- `print_config`: `HAS_EXT=True, USE_COMPILED=True`, `monai._C.compiled_with_cuda: 1`, rev 91bd2d0c. `monai._C.rocm_arch_list()` = `'gfx942'`, so the recorded target list names this GPU's target; `_compiled_unsupported(cuda)` False.
+- GMM JIT (`load_module('gmm', {CHANNEL_COUNT:1, MIXTURE_COUNT:2, MIXTURE_SIZE:3})`) cold: 20.0 s (porter 17.4 s; timeout 300 s).
+
+### Plan test list 1 (compiled path): **686 passed, 0 skipped, 0 failed** (163 s)
+Same as the porter and the round-2 review. `test_gmm.py` 5 ran, the bilateral approx / PHL CUDA tests 19 ran, and `test_spatial_gpu_support.py` 24 ran.
+
+### Missing-target fallback, on hardware
+Two extra `_C` builds in throwaway worktrees of 91bd2d0c inside the job dir (`PYTORCH_ROCM_ARCH=<x> $PY setup.py build_ext --inplace`, one code object each, `MONAI_ROCM_ARCH_LIST=<x>` in the log), run with that worktree first on `PYTHONPATH`. Probe `agent_space/fallback_probe.py` (container-local): Resample, SpatialResample (affine) and Warp (3-D DDF) on the GPU, counting `grid_pull`/`grid_sample` calls and comparing with the native GPU path (`USE_COMPILED` patched False), then one direct `monai.networks.layers.grid_pull`:
+
+| build | `rocm_arch_list()` | `_compiled_unsupported` | Resample / SpatialResample / Warp | vs native | next launch | direct grid_pull (unprotected) |
+|---|---|---|---|---|---|---|
+| gfx90a | `gfx90a` | True | grid_sample 1, grid_pull 0 (each) | `torch.equal` for all three | fine | sum 313.34 vs CPU 626.11, no error; next launch raises `device kernel image is invalid` |
+| gfx942:xnack+ | `gfx942:xnack+` | True | grid_sample 1, grid_pull 0 (each) | exact | fine | same as gfx90a |
+| gfx942 (the real build) | `gfx942` | False | grid_pull 1, grid_sample 0 (each) | max 1.8e-6 / 3.6e-15 / 1.7e-6 | fine | equals CPU (626.1055) |
+
+`test_spatial_gpu_support.py`: 24 passed with each of the three builds; with `HIP_VISIBLE_DEVICES=-1`, 22 passed and 2 skipped (CUDA not available; requires ROCm and `monai._C`). This matches the round-2 review, except that the direct `grid_pull` on a missing target here returned half the CPU sum rather than zeros: wrong silently either way, the known limitation of the direct `_C` ops (round-2 question 1 for Jeff).
+
+### Plan test list 2 (F1 rocJPEG, F2 torch.cuda.gds), `ROCM_PATH` unset
+- `pytest -v -rs tests/data/test_rocjpeg_pydicom_reader.py tests/data/test_nvimgcodec_pydicom_reader.py tests/data/test_gdsdataset.py tests/transforms/test_load_image.py tests/data/test_init_reader.py`: **98 passed, 8 skipped, 0 failed** (25 subtests passed). Skips: 5 + 2 nvImageCodec absent, 1 cross-backend GDS (Kvikio absent). Every GDS / `to_gpu` case ran.
+- `MONAI_DICOM_READER=rocjpeg pytest -v -rs tests/data/test_rocjpeg_pydicom_reader.py`: **18 passed** (18 subtests). **`TestRocJpegPydicomReaderIntegration` RAN**: `test_grayscale`, `test_other_transfer_syntax_stays_on_cpu` and `test_pydicom_samples` passed. color3d came from the host's pydicom cache.
+- libva guard: with `ROCM_PATH` and `LIBVA_DRIVERS_PATH` unset, `is_rocjpeg_available()` is True (0.77 s including the reference check) and sets `LIBVA_DRIVERS_PATH=<venv>/_rocm_sdk_devel/lib/rocm_sysdeps/lib`. With `LIBVA_DRIVERS_PATH=/nonexistent` preset, the guard leaves it alone, `is_rocjpeg_available()` is False with `rocJpegCreate(...) returned ROCJPEG_STATUS_NOT_INITIALIZED` named, and `LoadImage` with `MONAI_DICOM_READER=rocjpeg` decodes `SC_rgb_jpeg_lossy_gdcm.dcm` on the CPU without raising.
+- Reference check, GPU vs the closed-form images: gray max 1, mean 0.051; 4:2:0 max 6, mean 1.128 (bounds 16 / 3.0).
+- Measured differences per sample, `RocJpegPydicomReader` vs `PydicomReader` (probe `agent_space/rocjpeg_measure.py`), with `_decode_on_gpu` call counts:
+
+  | sample | GPU frames | max abs | mean | % > 10 | read+decode |
+  |---|---|---|---|---|---|
+  | SC_rgb_dcmtk_+eb+cy+s4, SC_rgb_jpeg_dcmtk, +s2, +n2 | 1 | 1 | 0.0067 | 0 | 2 ms |
+  | SC_rgb_dcmtk_+eb+cy+n1, +np (4:2:0) | 1 | 75 | 2.508 | 6.50 | 2 ms |
+  | SC_rgb_jpeg_lossy_gdcm (4:2:0) | 1 | 74 | 2.355 | 6.83 | 2 ms |
+  | examples_ybr_color (30 frames) | 30 | 15 | 0.0363 | 0 | 35 ms |
+  | color3d_jpeg_baseline (120 frames, 4:2:2) | 120 | 18 | 0.0589 | 0.01 | 311 ms |
+  | SC_jpeg_no_color_transform, SC_rgb_jpeg, SC_rgb_jpeg_app14_dcmd (RGB PI / Adobe) | 0 (CPU, reason named) | 0 | 0 | 0 | 2-3 ms |
+  | JPEG2000 (other transfer syntax) | 0 | 0 | 0 | 0 | 4 ms |
+  | grayscale built in the test (2 frames) | GPU | <= 1 (test bound) | | | |
+
+  Identical to the porter's and the reviewer's gfx942 numbers.
+
+### Optional-dependency set (cuCIM/hipCIM and CuPy test files, plus Hyena): first gfx942 run with hipCIM
+`pytest -v -rs --timeout 1200 $(grep -rlE "cucim|cupy" tests --include='test_*.py' | grep -v ^tests/integration) tests/networks/blocks/test_hyena_block.py tests/networks/nets/test_hyena_nd_unetr.py` (30 files + 2):
+- First pass: **segfault (exit 139)** in `tests/utils/enums/test_wsireader.py::TestCuCIM::test_read_region_multi_thread_0`. Environment/ROCm library, not MONAI: `python -c "import torch; from cucim import CuImage; CuImage(<tiff>).read_region(location=(w//2,h//2), size=(1,2), level=0, num_workers=1)"` segfaults with no MONAI import. Without `import torch`, or with cucim imported first, or with `num_workers=0`, it works, with and without `LD_PRELOAD`. gdb: the crashing thread is a hipCIM worker (`libhipcim.so.26`) running `tf::Executor::_wait_for_task`, resolved from `_rocm_sdk_core/lib/libhipfile.so.0`. Torch's `_rocm_init.py` preloads `hipfile`. Both libraries export Taskflow's inline template symbols (`nm -DC --defined-only`: 72 `tf::` in libhipfile, 56 in libhipcim, `_wait_for_task` W in both), so whichever loads first wins. amd-hipcim 26.6.0 is built for ROCm 10.0 (the only series it ships for; none on the rocm-10.1.0/10.2.0 indexes), and upstream's docs pin the SDK to 10.0, so 10.2 + amd-hipcim is off upstream's documented combination; the 10.0 combination was not checked here (the fleet guard allows installs only into `$FLEET_VENV`). A read-only GitHub search found no existing report. Registered `hipcim-hipfile-taskflow-symbol-clash` (rocm-bug-report, component hipCIM).
+- With cucim imported first: **889 passed, 2 failed, 14 skipped, 6 errors** (298 s).
+  - 6 errors: pytest collecting `tests/test_utils.py` helpers (`test_pretrained_networks`, `test_script_save`, `test_onnx_save`, `test_local_inversion`) and `test_rotate.py` imports (`test_resampler_lazy`, `test_local_inversion`) as tests (`fixture not found`). Not tests, as the porter recorded; `tests/runner.py` does not collect them.
+  - 2 failures `TestCuCIM::test_read_malformats_2/_3` (TIFF 16x16x2 "two color channels" and 16x16x16x3 "3D + color"): the test expects the reader to raise, but hipCIM 26.6.0 loads both with the slow path ("pixel format ... RGBA") and returns (16, 2, 4) and (16, 16, 4) arrays. Plain `CuImage(p).read_region()` shows the same without MONAI. `monai/data/wsi_reader.py` is not touched by the port. Classified environment/ROCm library (hipCIM behavior differs from what upstream's test expects of cuCIM); whether CUDA cuCIM raises was not checked here (no NVIDIA host in this job).
+  - Skips: 5 + 2 nvImageCodec absent, 1 Kvikio, 1 "TiffFileWSIReader cannot extract MPP from SVS files", 1 "Only runs when nvsubquadratic is absent", plus TensorRT-type skips. The cuCIM cases of `test_wsireader.py` and the `*cucim*` transform tests now RUN (round 1 skipped them on 3.11).
+  - Hyena tests ran and passed (nvsubquadratic 0.2.0 with `--no-deps`).
+
+### Unit suite (upstream `runtests.sh --unittests` pattern, minus the excluded weight modules)
+`tests/runner.py -p '^(?!test_integration|test_auto3dseg_ensemble|(?:<22 weight modules>)$).*(?<!_dist)$' --timeout 1200` (cucim imported first): **Ran 17553 tests in 2547.7 s, failures=2, errors=20, skipped=203.** (Round 1: 17483 ran, 428 skipped on 3.11 without hipCIM.)
+- **20 errors `tests/visualize/test_vis_gradcam.py` (`test_shape_00..17`, `test_ill_0/1`): PORT, the 588f5527 test fix.** Each errors in `setUp` at `torch.backends.cudnn.deterministic = True` with `RuntimeError: not allowed to set torch.backends.cudnn flags after disable_global_flags; please use flags() context manager instead`. Upstream `tests/utils/test_set_determinism.py:47` calls `torch.backends.disable_global_flags()` and never re-enables them, and the runner runs `tests.utils` before `tests.visualize`. Reproduced: `python -m unittest tests.visualize.test_vis_gradcam` gives OK, while `python -m unittest tests.utils.test_set_determinism tests.visualize.test_vis_gradcam` gives `FAILED (errors=20)`. The upstream test (b4dce70e copy) in the same order gives `FAILED (failures=10)` and then `failures=8`: the original MIOpen non-determinism the fix was meant for. So 588f5527 fixes the test only when it runs alone; round 1 checked it only in a fresh process. Candidate fix, checked here in an untracked copy and then deleted (fork source untouched): replace the plain assignment with the cuDNN flags context manager, entered in `setUp` and exited in `tearDown`:
+  ```python
+  def setUp(self):
+      # ...same comment...
+      self._flags = torch.backends.cudnn.flags(
+          enabled=torch.backends.cudnn.enabled,
+          benchmark=torch.backends.cudnn.benchmark,
+          deterministic=torch.version.hip is not None or torch.backends.cudnn.deterministic,
+      )
+      self._flags.__enter__()
+
+  def tearDown(self):
+      self._flags.__exit__(None, None, None)
+  ```
+  Result: `test_set_determinism` + the copy: OK twice; the copy alone: OK; `cudnn.deterministic` restored afterwards (False) with global flags disabled. (`monai/utils/misc.py:383` `set_determinism` uses `torch.backends.__allow_nonbracketed_mutation()` for the same reason; the public `flags()` manager avoids the private member.) The porter's fix commit must also run the whole unit runner, not the module alone.
+- 2 failures `TestCuCIM::test_read_malformats_2/_3`: hipCIM, as above (environment/ROCm library).
+- No MLflow / jsonschema errors this time (fresh venv, so round 1's environment errors are gone).
+- The runner prints no skip reasons. The 203 skips are fewer than round 1's 428, because the hipCIM cases now run.
+
+### Weight modules (licence table above)
+`tests/runner.py -p '^(?:<group>)$' --timeout 1200`, with `HF_TOKEN`/`HUGGING_FACE_HUB_TOKEN` unset, `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` and private `HF_HOME`/`TORCH_HOME` in the job dir:
+- Allowed weights, network on (test_ahnet, test_densenet, test_milmodel, test_torchvision_fc_model, test_efficientnet, test_transchex, test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer): **Ran 290, OK (skipped=1)** in 314 s.
+- No weights, downloads blocked (proxy 127.0.0.1:9, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`) (test_hovernet, test_perceptual, test_perceptual_lpips, test_bundle_push_to_hf_hub, test_mmar_download): **Ran 86, OK**. So none of them tried a download.
+- Excluded, downloads blocked, non-pretrained cases only (test_flexible_unet, test_resnet, test_perceptual_loss, test_senet, test_swin_unetr, test_text_encoding, test_bundle_download): **Ran 375, errors 40, skipped 185**. Every one of the 40 tracebacks is the block (Connection refused / ProxyError / offline): 23 test_perceptual_loss, 14 test_bundle_download, 1 each test_text_encoding, test_senet, test_swin_unetr. No GPU failure. **Untested with their pretrained weights:** test_flexible_unet (MedicalNet ResNet backbone), test_resnet, test_perceptual_loss, test_senet, test_swin_unetr, test_text_encoding, test_bundle_download.
+
+### Integration suite (`tests/integration/*.py` one process each, as `runtests.sh --net`)
+28 of 35 files pass the first time (`__init__` included). The seven failures, each rerun in a fresh process at head and also run on the unmodified upstream base **b4dce70e** built on this host (`build_ext --inplace` in a worktree, gfx942 code object, run with the worktree first on `PYTHONPATH`):
+
+| test | head first pass | head rerun | base b4dce70e | class |
+|---|---|---|---|---|
+| test_auto3dseg_ensemble | error: MLflow `filesystem tracking backend ... maintenance mode` in the dints `train.py` subprocess | - | - | upstream/dependency (MLflow 3.19.0; porter's classification) |
+| test_integration_gpu_customization | same MLflow error | - | - | upstream/dependency |
+| test_integration_lazy_samples | `KeyError: 'filename_or_obj'` | same | same | upstream |
+| test_integration_unet_2d | `TimedCall` 20 s timeout | same (29 s) | same | environment (cold MIOpen compile in the spawned child; the porter saw it pass only after a warm in-process run) |
+| test_integration_segmentation_3d | stored values all matched; repeatability rel 5.9e-5 | rel 1.4e-3 | rel 3.1e-3 | ROCm platform (`miopen-conv3d-wrw-nondeterministic`) |
+| test_integration_classification_2d | stored values all matched (best_metric, infer_prop); repeatability `assert_allclose(repeated[0], repeated[1])`, rel 6.2e-3 (7/8 elements, e.g. 0.7805827 vs 0.7805823) | rel 1.9e-2 | rel 6.3e-3 | ROCm platform: MIOpen's default 2-D convolution backward is non-deterministic (the Grad-CAM lesson); passed in round 1, so it is intermittent |
+| test_integration_workflows | `no matched results for integration_workflows, output_sums_2` (test_training and test_timing) | same | same, with identical values | environment: deterministic across runs and identical at base (first values 0.1422429, 0.1516595 vs stored 0.1423349, 0.1517277); round 1 matched them on Python 3.11 / older dependency versions, so the stored answers do not cover this stack (Python 3.12, NumPy 2.5.5, Pillow 13, nibabel 5.5). Not port |
+
+Port failures in integration: none.
+
+### Comparison with the earlier gfx942 results
+Build, list 1 (686), list 2 (98/8), the rocJPEG run (18), the per-sample decode differences and the missing-target table all match the porter round 2 and the round-2 review. New in this round: the Grad-CAM test fix fails in the full runner (port), hipCIM ran for the first time (Taskflow clash, malformed-TIFF behavior), the allowed-weight modules ran with weights (290 OK), and the classification_2d / workflows integration differences (base-identical, not port).
+
+### CUDA gate
+`cuda-not-validated: no CUDA toolkit on this host (no /usr/local/cuda, no conda); a pip-installed nvcc / CUDA torch in a second job venv is refused by the fleet guard (pip only into $FLEET_VENV). The nvcc build of setup.py/ext.cpp and a CUDA GPU run remain owed on the mi355 host (porter round 2 question 2).`
+
+### Content checks
+`python3 utils/jargon.py --port MONAI`: clean (local `dev` at b4dce70e). The ROCm build is documented in `docs/source/installation.md` (ROCm section: extras, `BUILD_MONAI=1`, `PYTORCH_ROCM_ARCH` targets, rocJPEG, GPUDirect Storage). The `src` tree is clean of tracked modifications (only untracked hipify and build output).
+
+### For the porter (next round)
+1. Fix `tests/visualize/test_vis_gradcam.py` setUp/tearDown so they work after `torch.backends.disable_global_flags()` (candidate above, which keeps the exact comparison), and verify it with the full `tests/runner.py` unit pattern or at least `python -m unittest tests.utils.test_set_determinism tests.visualize.test_vis_gradcam`. New commit on top, no amend.
+
+### For Jeff (with the port, not blocking this record)
+- Whether `ssl_pretrained_weights.pth` and the SENet files in MONAI's Apache-2.0 `testing_data` dataset count as allowed (then test_swin_unetr and test_senet join the weight run).
+- The hipCIM/hipFile Taskflow clash (registered `hipcim-hipfile-taskflow-symbol-clash`): it needs a check on the ROCm 10.0 series that upstream documents before any draft. On 10.2 any MONAI user with `num_workers>0` on the cuCIM WSI reader crashes unless cucim is imported before torch.
+
+## Lesson for cuda-to-rocm: two ROCm libraries exporting Taskflow symbols crash each other's thread pools
+For `libraries.md` / `diagnosis.md`. On the ROCm 10.2 pip SDK, PyTorch preloads `libhipfile.so.0`, which exports Taskflow's inline template functions (`tf::Executor::_wait_for_task` and others) with default visibility. hipCIM (`libhipcim.so.26`, amd-hipcim 26.6.0) exports its own Taskflow copy. Whichever library is loaded first supplies the symbols for both, and a hipCIM multi-threaded `read_region(num_workers>=1)` then segfaults inside `_wait_for_task` in a worker thread. Symptom: a crash that depends on import order (`import torch` first crashes, `import cucim` first works) and on worker count. Diagnose with `gdb -batch -ex run -ex bt` (the frame names a different library than the one that started the thread) and `nm -DC --defined-only <lib> | grep ' tf::'` on both libraries. Workaround: load the other library first, or `num_workers=0`. The real fix is hidden visibility for the bundled header-only library in one of them. (MONAI validator, gfx942, ROCm 10.2.0)
+
+## Lesson for moat-porting: verify a test fix with the whole runner, not the module alone
+A test fix that sets `torch.backends.cudnn.deterministic` in `setUp` passed alone in a fresh process but errored in all 20 cases under `tests/runner.py`, because an earlier upstream module (`test_set_determinism`) calls `torch.backends.disable_global_flags()` and leaves it so. Process-global state that other modules change (cuDNN flags, deterministic mode, default dtype, warning filters) makes a test fix order-dependent. Check it in the same process order the project's runner uses, or at least after the modules that touch the same global, before handing it to review. (MONAI validator, gfx942)
