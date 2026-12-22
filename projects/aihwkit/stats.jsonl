@@ -201,3 +201,5 @@
 {"kind":"phase","ts":"2026-12-22T03:46:23Z","phase":"compile","seconds":3.878,"exit":0,"cmd":"cmd //c D:\\Develop\\moat\\agent_space\\aihw-win-990\\link.bat"}
 {"kind":"phase","ts":"2026-12-22T03:47:01Z","phase":"test","seconds":11.088,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/aihw-win-990/runtests.sh"}
 {"kind":"phase","ts":"2026-12-22T03:48:28Z","phase":"test","seconds":72.829,"exit":0,"cmd":"bash D:/Develop/moat/agent_space/aihw-win-990/runtests.sh"}
+{"kind":"phase","ts":"2026-12-22T04:09:28Z","phase":"compile","seconds":187.588,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-195258-fix-aihwkit-win102/scr/build.sh"}
+{"kind":"phase","ts":"2026-12-22T04:10:57Z","phase":"test","seconds":82.343,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-195258-fix-aihwkit-win102/scr/test.sh"}

@@ -1620,3 +1620,68 @@ CUDA no-regression gate: `cuda-not-validated: Windows host, no nvcc on this path
 
 ### What the porter needs to do
 Port the Windows fixes of the release line into the dev line sync tip (the file list above, plus scikit-build `<0.19`, which is a pyproject pin), so the documented Windows command builds and links without a hand-edited build.ninja, the `RPU_USE_TORCH_BUFFERS=OFF` flag, or a package pin; then this platform needs a full run.
+
+## Porting round 2026-12-21b (porter, Windows build fixes from the release line)
+
+Answers "Revalidation 2026-12-21 (validator, windows-gfx1151, sync tip 990ed6d)". Ran on 2026-12-22 UTC, linux-gfx90a, fleet job, headless. Lock taken with `set-state aihwkit linux-gfx90a porting --agent porter` from `review-passed`, released by `set-state aihwkit linux-gfx90a delta-ported`. Only `moat-sync-f420245` was pushed (plain push, 990ed6d..357bee1); `moat-port` is still f708ce6.
+
+**Not built on Windows.** The Windows branches cannot be compiled on this host. They are checked by comparison with the release line only (below), so windows-gfx1151 owes a full build and run at the new head.
+
+### Commits (on top of 990ed6d)
+
+- `a8681f7` "[ROCm] Use hipCUB when torch buffers are enabled in the HIP build": the `USE_HIP` -> `hipcub::` branch in `cuda_buffer.h` (release line 4cf0d61). Failure item 2.
+- `2884835` "[ROCm] Build the HIP extension on Windows without manual edits": `/EHsc /GR`, `-o <OBJECT>`, the `libomp140.x86_64` import library, `c10_hip.lib torch_hip.lib`, `/WHOLEARCHIVE`, stubgen through its entry point (release line b3b6432, 5aabbbf, c495102, 14405f4 combined). Failure item 3 and the exception abort.
+- `fe085fb` "Keep scikit-build below 0.19 on Windows": `"scikit-build < 0.19; sys_platform == 'win32'"` beside the existing `>= 0.18.1, < 1`, in `[build-system] requires` and `[project] dependencies`; `uv.lock` regenerated with `uv lock` (uv 0.14.0). Failure item 1.
+- `357bee1` "[ROCm] Document the Windows source build": the Windows commands in `docs/source/developer_install.rst`, adapted from the release line. Not in the request's file list; added because the dev line documented no Windows command at all (the validator's "documented command" came from the release line's docs), and because `python setup.py build_ext` never reads `[build-system] requires`, so a hand-typed pip line needs the `<0.19` pin to be visible. It is a separate commit, so it can be dropped on its own by a revert. README not touched.
+
+### Difference from the release line
+
+`git diff origin/release/1.2.0.amd0 -- CMakeLists.txt cmake/dependencies_hip.cmake src/aihwkit/simulator/CMakeLists.txt src/rpucuda/cuda/cuda_buffer.h` leaves one hunk: the `else()` branch with `-fno-rtlib-add-rpath`, left out as asked. `git diff --stat 990ed6d origin/release/1.2.0.amd0 -- cmake` showed no other file differing, so the variables the Windows block reads (`TORCH_LIB_DIR`, `OPENMP_FOUND`, `RPU_DEPENDENCY_LIBS`, `RPU_PYTHON_EXECUTABLE`) are set by identical code. Also left out: `requires-python`, `datasets`, the macOS cibuildwheel lines.
+
+scikit-build: read from the 0.18.1 and 0.19.1 wheels (`skbuild/platform_specifics/windows.py`), 0.19 puts Visual Studio 2026 (v145) at the head of the generator list. With VS 2026 installed and a VS 2022 prompt, the 2026 Ninja candidate fails its MSVC_VERSION check and the next candidate, the `Visual Studio 18 2026` IDE generator, is taken; it has no HIP language. The Linux generator code differs only in a lint comment. The release line pins every platform because its `setup.py` mirrors 0.18's `CMAKE_ARGS` splitting; the dev line's `setup.py` does not, so a Windows-only marker is enough and Linux and macOS keep 0.19.1. Not changed, upstream's and not Windows: the cibuildwheel `before-build` line, `docs/requirements.txt` and `CUDA.Dockerfile` do not cap scikit-build below 1.
+
+### Environment
+
+AMD Instinct MI250X / MI250 (gfx90a), HIP_VISIBLE_DEVICES=0. The job had no dispatcher pin (`HIP_VISIBLE_DEVICES` unset); all four GPUs were idle and GPU 0 was chosen. Job-private venv `/usr/bin/python3.12 -m venv --without-pip <job>/venv312`, PYTHONPATH unset for build and tests. ROCm 10.2.0 release from https://stable.repo.amd.com/rocm/whl-next/ (the gfx1100 validator's source, not the nightly of the first porter run): torch 2.15.0+rocm10.2.0 (HIP 7.17.26434), amd-torch-device-gfx90a, rocm[libraries,devel]==10.2.0, `rocm-sdk init`. scikit-build 0.19.1, pybind11 3.1.0, cmake 4.5.1, ninja 1.13.2, numpy 2.5.5, mypy 2.5.0. This host has no system OpenBLAS, so the SDK's own was used through the two `OpenBLAS_*` options.
+
+### Build: default options, `RPU_USE_TORCH_BUFFERS=ON`
+
+```
+V=<job>/venv312; R=$V/lib/python3.12/site-packages/_rocm_sdk_devel
+unset PYTHONPATH USE_HIP USE_CUDA; export PATH=$V/bin:$PATH ROCM_PATH=$R HIP_VISIBLE_DEVICES=0 LD_LIBRARY_PATH=$R/lib/host-math/lib; ulimit -c 0
+TORCH_CMAKE=$(python -c "import torch,os;print(os.path.dirname(torch.__file__))")/share/cmake
+python setup.py build_ext -j48 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so
+```
+
+ON was used: it is the default and the flag is no longer passed. Clean build (fresh clone, no `_skbuild`): rc=0, 0 errors, 2410 warnings, 187.6 s; CMakeCache `RPU_USE_TORCH_BUFFERS:BOOL=ON`, 75 `RPU_TORCH_CUDA_BUFFERS` lines in build.ninja, Release, C++20. The module carries 29 gfx90a code-object markers; `rpu_base.cuda.is_compiled()` True. The build was made from the working tree just before the four commits; the committed tree has the same content.
+
+Control, same options in a `git archive` of 990ed6d: `maximizer.cu.o` fails with `maximizer.cu:221:3: error: no member named 'cub' in the global namespace`; in a copy with this round's changes the same object compiles.
+
+Linux build files unchanged: a cmake configure of 990ed6d and of the new tree (same options, `-GNinja`, Release) gives identical `build.ninja` (1390 lines) and `CMakeFiles/rules.ninja` (104 lines) once the two source directory names are normalized.
+
+### GPU test set, run once at the new tree
+
+`PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rf <group>`, no `-n`, the five groups as five concurrent processes on GPU 0 (82 s wall for the whole set):
+
+- test_specific_tiles + test_simulator_tiles + test_bindings_tiles: **577 passed, 60 skipped, 0 failed**
+- test_torch_tiles + test_inference_tiles: **406 passed, 55 skipped, 0 failed**
+- test_layers_linear + test_layers_convolution: **566 passed, 216 skipped, 0 failed**
+- test_analog_ctx: **179 passed, 29 skipped, 127 subtests passed**
+- test_inference: **31 passed**
+
+Identical to the 990ed6d counts, which were all taken with torch buffers OFF.
+
+### Gates
+
+`utils/jargon.py --port aihwkit` clean; `moatlib.py audit-commits aihwkit` OK; `utils/prose.py` clean on the four messages; `uv lock --check` passes; fork `git status --porcelain` empty. Sphinx 9.1.1 renders `developer_install.rst` alone with no warning and the new cross-reference resolves. `classify 990ed6d 357bee1`: mixed, not inert.
+
+CUDA: no nvcc on this host, so not compiled. The only CUDA-reachable source change is `cuda_buffer.h`; preprocessing it (its `#include` lines removed) with `RPU_TORCH_CUDA_BUFFERS` and without `USE_HIP` gives the same output before and after. The CMake additions sit under `USE_HIP`. The nvcc compile at 357bee1 is still owed before the round goes to jeff.
+
+### Owed next
+
+1. Reviewer on 990ed6d..357bee1.
+2. windows-gfx1151: the commands now in `developer_install.rst`, with no workaround, then the full test set. The other platforms' evidence at 990ed6d is superseded by the mixed delta.
+3. nvcc compile at 357bee1.
