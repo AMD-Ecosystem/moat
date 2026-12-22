@@ -126,14 +126,22 @@
       "id": "torch-symm-mem-signal-hang-gfx1100",
       "kind": "rocm-bug-report",
       "component": "pytorch",
-      "summary": "PyTorch symmetric memory on two Radeon PRO W7800 (gfx1100, PCIe peers, peer access True), ROCm 10.2.0 TheRock wheels: get_symm_mem_workspace rendezvous succeeds, then barrier() and put_signal/wait_signal never complete. torch 2.13.0+rocm10.2.0: both ranks hang in the signal round trip and in barrier; torch 2.15.0+rocm10.2.0: the rank that waits after its peer signalled completes, the rank that was already waiting never sees the later signal. physicsnemo's halo_scatter auto-selects this transport when the rendezvous works, so its domain-parallel halo ops hang by default on this host (funcol works). Reproducer symm_sig.py in projects/physicsnemo/notes.md (Validation 2026-12-22, linux-gfx1100). Not checked on a newer ROCm nightly or on gfx1201.",
+      "summary": "PyTorch symmetric memory on two Radeon PRO W7800 (gfx1100, PCIe peers, peer access True), ROCm 10.2.0 TheRock wheels: get_symm_mem_workspace rendezvous succeeds, then barrier() and put_signal/wait_signal hang intermittently. The peer's put_signal store reaches the waiting GPU's memory (the peer reads it back over P2P), but the waiting GPU's spinning compare-and-swap keeps seeing the old value; a local store to the same slot releases it. Both directions are affected. symm_sig.py hung on torch 2.13.0 and 2.15.0 (+rocm10.2.0); a four-round handshake passed in 1 of 7 static-shard runs and a later exchange in that run hung. physicsnemo no longer meets this by default: since 137e9d2d it auto-selects symmetric memory on ROCm only when amdsmi reports XGMI between all peers. Reproducers symm_sig.py and sig_probe.py in projects/physicsnemo/notes.md (Validation 2026-12-22, linux-gfx1100; porter round 5). Not checked on a newer ROCm nightly or on gfx1201; both are needed before a report.",
       "refs": [
         "projects/physicsnemo/notes.md#validation-2026-12-22-linux-gfx1100"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-22T09:36:38Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "PyTorch symmetric memory on two Radeon PRO W7800 (gfx1100, PCIe peers, peer access True), ROCm 10.2.0 TheRock wheels: get_symm_mem_workspace rendezvous succeeds, then barrier() and put_signal/wait_signal never complete. torch 2.13.0+rocm10.2.0: both ranks hang in the signal round trip and in barrier; torch 2.15.0+rocm10.2.0: the rank that waits after its peer signalled completes, the rank that was already waiting never sees the later signal. physicsnemo's halo_scatter auto-selects this transport when the rendezvous works, so its domain-parallel halo ops hang by default on this host (funcol works). Reproducer symm_sig.py in projects/physicsnemo/notes.md (Validation 2026-12-22, linux-gfx1100). Not checked on a newer ROCm nightly or on gfx1201.",
+          "by": "porter round 6 (agent)",
+          "at": "2026-12-22T20:41:54Z",
+          "reason": "the old text said signals never complete; the loss is intermittent (round 5 diagnosis, round 5 review), and the fork no longer auto-selects this transport over PCIe"
+        }
+      ]
     },
     {
       "id": "torch-inductor-cache-cross-rank-device",

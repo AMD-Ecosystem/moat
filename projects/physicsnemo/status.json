@@ -6,10 +6,10 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "python",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-11-12T16:29:57Z",
-  "updated_at": "2026-12-22T19:48:43Z",
-  "head_sha": "a8f402919f8a807bf13c5eecdf2fb97bbdd770b6",
+  "updated_at": "2026-12-22T20:41:54Z",
+  "head_sha": "137e9d2d5630f44e35e57b69e3491b4124ae8256",
   "depends_on": [
     "warp-1.17"
   ],
@@ -52,7 +52,7 @@
       "failed_sha": "1e3ac3c3ed03fb5cf1ad1ab4a407e3a084dfffbe",
       "started_at": "2026-12-22T09:55:26Z",
       "completed_at": null,
-      "updated_at": "2026-12-22T19:48:43Z",
+      "updated_at": "2026-12-22T20:41:54Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -112,13 +112,9 @@
   },
   "porting_released": {
     "arch": "linux-gfx1100",
-    "since": "2026-12-22T10:54:54Z",
-    "at": "2026-12-22T12:11:44Z"
+    "since": "2026-12-22T19:48:43Z",
+    "at": "2026-12-22T20:41:54Z"
   },
   "reviewed_sha": "c099eeda73874c0e8954093fe6706aa64793c1ac",
-  "porting": {
-    "arch": "linux-gfx1100",
-    "since": "2026-12-22T19:48:43Z",
-    "holder": "47fe854a3326"
-  }
+  "porting": null
 }
