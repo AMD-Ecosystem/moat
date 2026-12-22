@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T21:42:43Z",
-  "updated_at": "2026-12-21T21:45:34Z",
+  "updated_at": "2026-12-22T22:38:56Z",
   "head_sha": null,
   "depends_on": [
     "TornadoVM"
@@ -55,6 +55,15 @@
     "duplicate_effort": "upstream team's own HIP work (beestream-ai/jitNN#47, open #51); no AMD effort",
     "viable": true,
     "summary": "Java deep-learning library on TornadoVM; upstream already runs its JIT kernels on HIP (RDNA4), but vendor libraries, graph capture, RCCL and CDNA matrix cores are CUDA-gated; maintainer asked; Beestream CLA needed",
-    "at": "2026-12-21T21:45:34Z"
+    "at": "2026-12-21T21:45:34Z",
+    "decided": {
+      "choice": "fork",
+      "by": "jeffdaily",
+      "at": "2026-12-22T22:38:55Z",
+      "recorded_as": {
+        "login": "jeffdaily",
+        "gh_host": "github.com"
+      }
+    }
   }
 }
