@@ -73,3 +73,9 @@ gh pr list --repo pyg-team/pyg-lib --state open --search "hip OR rocm OR amd"   
 gh pr view 507 --repo pyg-team/pyg-lib --json files,mergeable,mergeStateStatus,reviewDecision,commits
 git fetch origin pull/507/head:pr507 pull/552/head:pr552   # diffs read in agent_space/pyg-lib-507
 ```
+
+## Ruling: PyG's suite is part of this port's validation (2026-12-22, Jeff Daily)
+
+The intake queue row for pyg-team/pytorch_geometric (port request AMD-Ecosystem/moat#22) was answered by folding it into this project: PyG gets no MOAT project of its own (disposition `other`, data/dispositions.json). So every validator for pyg-lib also runs PyG's GPU test suite (`torch_geometric` installed from source at a recorded commit, `pytest` on its CUDA-marked tests with our pyg-lib wheel installed) and records the counts beside pyg-lib's own tests. PyG's ROCm install docs (which point to Looong01/pyg-rocm-build) are revisited once this port's ROCm support is merged into pyg-lib upstream.
+
+Context for the planner: Looong01/pyg-rocm-build (no licence file, one maintainer) ships Linux-only ROCm wheels of pyg-lib 0.8.0 (built from the unmerged #507), torch-scatter, torch-sparse, torch-cluster and torch-spline-conv on PyPI as `*-rocm` packages; its last release (2026-09-20) targets torch 2.14, while upstream pyg-lib is at 0.10.0 for torch 2.15.
