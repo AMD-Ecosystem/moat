@@ -1732,3 +1732,61 @@ Found while narrowing the GPU RNG difference. Evidence only so far, no fork edit
 
 ## Lesson for cuda-to-rocm: clang-cl /O2 leaves HIP device code unoptimized on ROCm 10.2
 A Windows HIP build through CMake with `clang-cl` as the HIP compiler gets `/O2` in Release, and ROCm 10.2's driver does not pass it to the device compile, so kernels build at -O0 (slow, scratch-heavy, and float results can differ from Linux). Check with `clang-cl -### ...` (no `-O` on the amdgcn cc1) or by counting kernels with nonzero `.private_segment_fixed_size` in the embedded code objects. Fix: add `/clang:-Xarch_device /clang:-O3` to the Release HIP flags for the MSVC-frontend case. Fixed in the 10.3 compiler.
+
+
+## windows-gfx1151 revalidation at 482c25b5 with device -O3 (2026-12-22)
+Evidence only: no platform verdict recorded (482c25b5 is committed in the fork clone but not pushed or reviewed, so `head_sha` has not moved), no lock, no fork edits, no pushes. Same host, SDK and harness as "Validation 2026-12-17 ... in progress at 290fe125" and "Part 3" above: gfx1151-only tree `D:/Develop/winbuild/cb/g3` configured from the diag worktree `D:/Develop/winbuild/cb/diagsrc` (detached at 482c25b5 plus the `CB_DIAG_GPU_RAM_PART` hook as local modifications), every GPU process one at a time with `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`, `CB_DIAG_GPU_RAM_PART=0.1`, TMP/TEMP on D:, the 20 GB working-set guard (`p/v/guard.ps1`; no kill, peak 5.18 GB in `FeatureParallelWithoutOneHot`), AC and no-standby checked before each process and every 2 minutes (`powercfg` "Current AC Power Setting Index: 0x00000000", battery status 2; no check failed). Scripts and logs: `D:/Develop/winbuild/cb/p/v/o3/` (`chainu.sh`, `chainpy.sh`, `chainx.sh`, `runp3.sh`), unit logs `p/v/logs/o3_*.log`.
+
+### Build
+- `ninja -C g3 build.ninja` reran CMake; all 82 HIP compile rules (`HIP_COMPILER__catboost` 78, `__cpp` 2, `__libs` 1, `__models_unscanned_Release` 1) carry `/O2 /Ob2 /DNDEBUG /clang:-Xarch_device /clang:-O3`, none without it.
+- `utils/timeit.sh catboost-1.2 compile -- cmd //c p/v/b_g3o3_run.bat` (`start /belownormal /wait`, `ninja -j12`, the eight targets of `b_g3.bat` plus `_catboost`): 133 steps (82 HIP objects rebuilt), rc 0, 253 s. The `_catboost` target is an addition to the earlier diag round, so the Python suites run the -O3 device code: g3's `_catboost.dll` was copied as `_catboost.pyd` (sha256 a0aba8fc...) into `p/v/mv/v312o3`, a copy of Part 3's cp312 release-wheel venv. No s22 or wheel build.
+
+### Scratch scan (`MSYS2_ARG_CONV_EXCL="*" python -I agent_space/fpc/scan_o0.py <binary>`, gfx1151 images)
+| Binary | -O0 (g3 before the rebuild) | -O3 (482c25b5) |
+|---|---|---|
+| catboost-cuda-methods-ut.exe | 9279 of 9279 | 10 of 9279 |
+| catboost-cuda-cuda_util-ut.exe | 8662 of 8662 | 8 of 8662 |
+| catboost.exe | 9295 of 9295 | 10 of 9295 |
+| _catboost.dll / release cp312 `_catboost.pyd` | 9293 of 9293 (release wheel) | 10 of 9295 |
+The 10 left (`agent_space/fpc/scan_o0_names.py`) are 8 rocPRIM `radix_sort_onesweep` 64-bit-key kernels (128 bytes) and `NKernel::MakePairwiseDerivatives<256,256>` (1596 bytes) and `<256,128>` (436 bytes): ordinary register spills and local arrays of optimized code.
+
+### Unit-test binaries (`runw.sh` through `o3/chainu.sh`, `HARD=3600 NOPROG=480` (ruling (b)), same deselections as before)
+| Suite | -O3 result | -O3 wall | -O0 wall (290fe125) |
+|---|---|---|---|
+| train_lib-ut | ok: 1 | 10 s | 9 s |
+| gpu_data-ut | ok: 20 | 52 s | 57 s |
+| cuda_util-ut | ok: 48 | 355 s | 873 s |
+| ctrs-ut (benchmark deselected) | ok: 3 | 52 s | 154 s |
+| targets-ut (`TAucTest::TestAuc` deselected) | ok: 10 | 10 s | 27 s |
+| cuda_lib-ut (perf/DDOS/benchmark deselected) | ok: 51 | 219 s | 378 s |
+| methods `TAddingLangevinNoiseTest` | 0/1, `0.6571826685 vs 0.4308123035` (the known failure on every platform) | 10 s | 10 s |
+| methods `TExactLeavesEstimationTest` | ok: 15 | 11 s | 11 s |
+| multistat `WithoutOneHot1` / `2` / `17` | good / good / good; exit rc 0 / 0 / 127 | 21 / 20 / 52 s | 31 / 31 / 61 s (rc 139 / 127 / 127) |
+| multistat `WithOneHot3` / `FatSplitPropsTest` / `WithOneHot13` | good / good / good; exit rc 0 / 0 / 127 | 21 / 315 / 51 s | 31 / 593 / 62 s (rc 0 / 0 / 127) |
+| pointwise FeatureParallel without / with one-hot | good / good | 198 / 167 s | 356 / 335 s |
+| pointwise DocParallel without / with one-hot | good / good | 41 / 42 s | 83 / 63 s |
+| pairwise `TestPairwiseHistWithOneHot` | good | 549 s | 1158 s |
+| pairwise `PlusDiagDer2WithoutOneHot` | good | 811 s | 1838 s |
+| pairwise `PlusDiagDer2WithOneHot` | good | 720 s | 1471 s |
+| pairwise `TestPairwiseHistWithoutOneHot` | good | 822 s | 1845 s |
+All 20 methods-ut tests other than Langevin pass. The multistat exit-time crash is still there in 2 of 6 processes (rc 127 after `[DONE] ok: 1`; 4 of 6 at -O0). Not run, as before: `TAucTest::TestAuc` (31 GB working set at default reservation), `TCtrTest::TestSimpleCatTargetCtrBenchmark`, the cuda_lib performance tests.
+
+### Python GPU suite (cp312 release venv with the -O3 pyd, Part 3 invocation, 22 chunks of the same 1076 ids, 10 minute hard and 2 minute no-progress limits)
+**347 passed, 31 failed, 10 xfailed, 688 skipped, 0 stalled** (Part 3 at -O0: 337 / 32 / 10 / 688 / 9 stalled). The 22 chunk processes took 869 s together, all `verdict=none`. The 9 tests the no-progress rule killed at -O0 all PASSED (`test_save_model`, `test_wrong_feature_count`, `test_grid_search_aliases`, `test_grid_search`, `test_grid_search_several_grids`, `test_grid_search_complex_params`, `test_od`, `test_use_loss_if_no_eval_metric_cv`, `test_best_model_min_trees`, all `[GPU]`).
+`test_predict_on_gpu` (the 13 GPU ids, one process, existing limits, no lengthening): **4 passed, 9 xfailed**, rc 0, 552 s (inside the 600 s hard limit; every test printed within 2 minutes). At -O0 this was not done (killed at 138 s of silence).
+Failures:
+- Expected, 7: the six `numba` tests and `test_shap_feature_multiclass_probability[GPU]`, as before.
+- Same-seed class, 24: **23 of the 25 laptop-only failures remain**: `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input` 14 (all `Ordered` and `Plain` ids of the rerun list except `Ordered-integer-black_friday` and `Ordered-block-black_friday`, which now pass), the 6 `test_select_features_by_single_feature_tags` ids (same assertion, index 0 `'3' != '10'`), `test_cv_fold_count_alias[GPU]` (test-AUC-mean row 0 0.76500 vs 0.666042), `test_raw_predict_equals_to_model_predict[GPU]`, `test_pairs_generation_generated[GPU]`. One new: `test_querywise[GPU-features_dtype=str]` (passed at -O0): its two same-seed fits in one process already differ at iteration 0 (`learn: 0.0689339` vs `0.0688659`).
+
+### e2e, same-seed and probes (`o3/chainx.sh`, each a separate process)
+- CLI e2e, g3 `catboost.exe` via `p/fit.sh <exe> <dir> 0.1` (Logloss, 200 iterations, depth 6, seed 42), twice: bestTest 0.1536151581 both, `test_error.tsv` identical (sha256 12fdae6d...), 4 s each. The -O0 g1/bt runs gave 0.1510619507 (8b25ae1c...): one fit per process is repeatable, but the -O3 value differs from the -O0 one.
+- Module smoke `smoke/smoke_p01.py` (two GPU fits then CPU, one process), 7 s (-O0: 42 s): **gpu1 Logloss 0.1676505127, gpu2 0.1621062469, predictions not identical**; CPU 0.1651536975. These are exactly the two values of the 2026-12-17 f0904def finding; Part 3 at -O0 had both fits at 0.1621062469.
+- `test_det.py` (higgs, 5 iterations, two fits per process): **GPU fit0 a1a646720b5588f3, fit1 288de978d64c4b28, max diff 2.257453292608261**; CPU fits identical. At -O0 both fits hashed 288de978 in 5 of 5 processes, and the 2.257 difference appeared once, in a fit that was not first in its process.
+- `cb_border_probe.py` (one-tree, `GPU1` then `GPU2` in one process): **GPU1 != GPU2** (at -O0 they were equal). GPU1 splits `0:0.44264698028564453, 16:0.7956475019454956, 48:0.4429299831390381, 1:0.5771589875221252, 46:0.4334090054035187, 48:0.7440149784088135`, learn 0.08388771160161382; GPU2 is bit-equal to the -O0 laptop tree (first split `32:0.5`, learn 0.0838391049207708). Neither matches Linux (first split `39:0.007499675266444683`, learn 0.08381130726473116). CPU unchanged (0.08380628604220984).
+- `cb_rand_probe.py`: `default` (the first fit of the process) learn 0.08388771160161382, equal to GPU1 above; `rs0` 0.08383557099629065 and `bootNo` 0.08385301166631445 equal the -O0 laptop values; `rs0_bootNo` 0.0837581588794411 with the same splits as Linux, as before. So device -O3 did not change the cross-host RNG difference.
+- `cb_selfeat_probe.py`: `checks.json` identical to the -O0 laptop run; A and A2 eliminate `['3','10','12','18',...]`, B `['10','18','3','12',...]`, the GPU importance ties are unchanged. The select_features first-call case is not gone.
+
+### Reading
+- -O3 device code removes the scratch use and roughly halves GPU test time (pairwise 2.1 to 2.3x, cuda_util 2.5x, Python stalls gone), which settles the slowness and the 9 stalls plus `test_predict_on_gpu` as -O0 effects.
+- It does not explain the wrong numbers. The deterministic path (randomness off) was already equal to Linux, and the randomness-on difference from Linux is unchanged at -O3, so the -O0 hypothesis for the RNG first split is refuted. The same-seed failures stay (23 of 25, plus 1 new), and the first-fit-in-a-process effect is now systematic: in four independent probes the first GPU fit in a process gives a different model and every later fit gives the old -O0 value. A first-fit-only difference that -O0 timing used to hide points at state that is uninitialized or racy on the first use (a pool allocation read before it is written, or the RNG seed buffer), not at code generation.
+- Not done: no platform verdict, no s22 or wheel rebuild (later step), `TAucTest::TestAuc` and the benchmark/performance deselections as before, no CUDA gate (nothing CUDA-side changed: the delta is the clang-cl branch of `cmake/cuda.cmake`).
