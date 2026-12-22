@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "setuptools-cuda",
-  "stage": "review-passed",
+  "stage": "porting",
   "adopted_at": "2026-11-04T22:34:29Z",
-  "updated_at": "2026-12-22T21:46:02Z",
+  "updated_at": "2026-12-22T21:46:23Z",
   "head_sha": "a6e01258f5bd5a90b1e1804f36dc1d22d73aa57f",
   "depends_on": [],
   "waivers": {},
@@ -107,6 +107,28 @@
         "last_session_at": null
       },
       "last_agent": "reviewer"
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": "2026-12-22T21:46:23Z",
+      "completed_at": null,
+      "updated_at": "2026-12-22T21:46:23Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      }
     }
   },
   "fork_url_ruling": {
@@ -148,5 +170,10 @@
     "base_sha": "a6e01258f5bd5a90b1e1804f36dc1d22d73aa57f",
     "review_pr": null,
     "opened_at": "2026-12-22T21:46:02Z"
+  },
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-22T21:46:23Z",
+    "holder": "16d68f87bde9"
   }
 }
