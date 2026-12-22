@@ -4853,7 +4853,7 @@ Both hashes are also the ones porter round 16 and its review recorded on MI300X.
 
 ### Gates
 
-`jargon.py --port jitllm`: clean. `audit-clean jitllm`: OK. `git status --porcelain` is empty in the fork clone and in every build clone after the runs. CUDA: nothing in the delta reaches nvcc; the round 16 review records the CUDA image builds at this head and why it judged them enough, and its question 1 on that is still open.
+`jargon.py --port jitllm`: clean. `audit-clean jitllm`: OK. `git status --porcelain` is empty in the fork clone and in every build clone after the runs. CUDA: nothing in the delta reaches nvcc; the round 16 review records the CUDA image builds at this head and why it judged them enough, and Jeff Daily's ruling ("Ruling 2026-12-22 (jeffdaily): no mi355 nvcc build for a9ce8676") moves the nvcc build to the sync round.
 
 ### Questions for Jeff
 
