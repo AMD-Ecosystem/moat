@@ -2806,3 +2806,57 @@ The previous section built 49f57b12's CenterPoint node; this run uses the curren
 ## Lesson for moat-porting: give each parallel test suite its own TMPDIR
 
 Two copies of a project's test suite (two build configurations, or two jobs in one container) can share fixed directory names under `/tmp`. The failure looks like a port defect: a filesystem error in one test that passes alone. Export a separate `TMPDIR` per suite before running them at the same time, and check that the tests use `temp_directory_path()` or `mkdtemp` and not a literal `/tmp`. If a run has already collided, discard both sides, not only the one that failed. (autoware_cuda, gfx950 validation at 33e27ec.)
+
+## CUDA 12.8 + TensorRT 10.8 compile check at 33e27ec, real TensorRT (2026-12-22b, linux-gfx950)
+
+Requested by Jeff Daily (fleet job mi355-20261222-151039-cudacheck2-autoware-cuda-33e27ec-prompt). **This section supersedes "CUDA 12.8 + TensorRT 10.8 compile check at 33e27ec (2026-12-22, linux-gfx950) -- PARTIAL, real TensorRT not built".** It repeats the procedure of the check at 139e197 for fix round 9 of PR #14: `moat-fix-14` at **33e27ec** (tree `5d5b2a00`) against **139e197** (tree `7f0e595a`), both built here with real nvcc and the real TensorRT.
+
+**Result: pass, no CUDA regression.** In the Release build, `libautoware_tensorrt_common.so` is byte-identical at the two commits, and so are its three objects. The only installed file that differs is `logger.hpp` itself, and it preprocesses to the same bytes. **The porter's statement is confirmed**: the Release code of the logger matches, and an asserts-on build differs only by `__LINE__` shifts. Run-time behavior on CUDA is **`cuda-not-validated`**: no engine build, inference or test case ran, and no GPU was used. No work lock was taken, no state changed, and nothing was pushed to the fork (push URL `DISABLED`; `ls-remote` after the builds: `moat-fix-14` 33e27ec, `moat-port` 139e197).
+
+**Scope of the delta:** README.md, `logger.hpp`, `src/migraphx_common.cpp`, `test/migraphx_common_test.cpp` (+110/-5). The two C++ sources are HIP-only. The `autoware_cuda_utils` tree is the same git object at both commits (`9ca53394`).
+
+### Release build of both packages and the tests
+
+The colcon command recorded at 139e197 (`w/scripts/cuda_ws.sh <commit>`), with `/usr/local/cuda-12.8/bin` on PATH and `TENSORRT_ROOT=/opt/tensorrt-10.8/TensorRT-10.8.0.43`. rc 0 at both, 6 packages, `Found CUDA ... 12.8`, `Found CUDAToolkit ... 12.8.93`, `Found TENSORRT ... 10.8.0`. Compared by `w/scripts/check.py 139e197 33e27ec`, workspace name normalized (log `w/logs/check-release.log`):
+
+| Compared | Result |
+| --- | --- |
+| Compiler command lines: 9 C++ TUs, 10 nvcc lines | same |
+| Link lines (7 `link.txt`) | same |
+| Warnings and notices | same; 0 compiler `warning:` lines, 20 nvcc deprecated-target notices |
+| `readelf -d` (NEEDED, SONAME, RUNPATH): library, both test executables | same; the library needs libcudart.so.12, libnvinfer.so.10, libnvinfer_plugin.so.10, libnvonnxparser.so.10 |
+| Library symbols | same: 387 defined, 201 undefined (the counts recorded at 139e197) |
+| 6 public headers, `g++ -E -P` against each install | byte-identical, 0 `migraphx` or `consoleMutex` tokens; `-fsyntax-only -Werror -Wno-narrowing` passes |
+| Preprocessed TUs: 9 C++ (`-E -P -dD`), 5 `.cu` (nvcc `-E`) | same |
+| Install tree, 188 files | same but for `logger.hpp`; no `migraphx`, `.onnx`, `test/data` or README entry |
+| CTest | same 18 tests; `--gtest_list_tests` gives 14 and 17 cases |
+| PTX (4230 lines), SASS (6372 lines) of `test_autoware_cuda_utils` | same, nvcc's per-file hash masked |
+| `TrtCommon` consumer (`w/scripts/trtcons.cpp`, rewritten; also uses the logger) | 0 warnings; `sizeof(TrtCommon)=216 sizeof(TrtConvCalib)=232`, same log output |
+| 14 objects | 8 byte-identical, 5 identical after masking, 1 explained below |
+
+### The objects that differ, and why
+
+**1. `test_thrust_utils.cu.o`, Release: a source-path effect, not the commit.** Its `.nv_fatbin` differs after masking (its instructions, PTX, SASS and extracted cubins do not). nvcc puts a per-file hash in its internal names, and the device code is stored compressed, so another hash changes the compressed bytes and their length, which masking cannot undo. In the executable the 8-byte length change also shifts the addresses in `.eh_frame`, `.eh_frame_hdr` and `.gcc_except_table`; `.text` is the same.
+
+- Two compiles of one commit from the same path match (`w/scripts/repeat.py`).
+- Both commits built in one workspace path, with the source reached by a symlink, still differ: nvcc uses the resolved path.
+- With one real source directory filled from each commit in turn (`w/scripts/hash.py`), the hash is the same, `.nv_fatbin` is byte-identical, and all five `.cu.o` and the linked executable are identical once `tmpxft_<pid>` is masked. A changed mtime has no effect.
+
+**2. Asserts on (no `CMAKE_BUILD_TYPE`, both packages built the same way): line numbers only.** `tensorrt_common.cpp.o`, `tensorrt_common_io.cpp.o` and the library differ in exactly one instruction each, `mov $0xaf,%edx` against `mov $0xbc,%edx`: the line argument of `__assert_fail`, 175 against 188, for `assert(0)` in `LogStreamConsumer::severityPrefix`. The library differs in 21 bytes, that one and the 20 of the build-id. `profiler.cpp.o`, `tensorrt_common_test.cpp.o` and the test executable are byte-identical when both commits are built at one path. `-O3` with asserts gives the same immediates, two per object.
+
+- **nvcc:** no package `.cu` includes the logger, so `w/scripts/logger_use.cu` (every assert of `logger.hpp`, the `LOG_*` streams, the test reports) was compiled against the real TensorRT headers. The Release object is identical after masking. With asserts it differs in 3 instructions at `-O3` and 5 with no flags, all of them line numbers: 175, 402, 417, 418, 485 become 188, 415, 430, 431, 498.
+- **Control:** 139e197 with 16 blank lines where 33e27ec adds its 16 lines gives g++ objects byte-identical to 33e27ec's, and nvcc objects identical after masking, in all three modes (`w/scripts/mkpad.py`, `matrix.sh`).
+- The asserts-on `.cu.o` files also carry debug sections (`.debug_line_str`, `.rela.debug_info`) that vary between two builds of one commit, so those differences say nothing about the change.
+
+**Can CUDA behavior change?** Not in a Release build: the compiled code is the same. In a build without `NDEBUG`, only the line number printed when one of the `logger.hpp` asserts fails. The mutex cannot reach a CUDA build: no object refers to `consoleMutex()`, and defining `AUTOWARE_TENSORRT_COMMON_MIGRAPHX` with the real TensorRT headers stops at the `#error` in `logger.hpp:25` (tried with nvcc at both commits).
+
+### Toolchain
+
+- **CUDA:** `/usr/local/cuda-12.8`, nvcc V12.8.93; its `version.json` says SDK 12.8.2. **TensorRT:** 10.8.0.43; the tar in `/opt/tensorrt-dl` has the recorded sha256 `577d6d8a...`; the unpacked tree was not compared with it file by file. Neither tree was modified (no file newer than the job's start).
+- **ROS 2 Jazzy:** rebuilt from source in the job directory with the partial check's script, 128 packages, 2 min 11 s. Its `src/`, asio 1-28-1, TinyXML2 10.0.0, autoware_cmake 9849ad2 and tensorrt_cmake_module c938430 were copied from the partial check's job, which was only read; the fork is a fresh clone. No file in the builds or the ROS 2 install names another mi355 job.
+- g++ 13.3.0, cmake 3.31.6, Python 3.11.18, colcon-core 0.21.4, empy 3.3.4, catkin_pkg 1.1.1. Fork worktrees clean after the builds. Not wrapped in `utils/timeit.sh`, because this job writes only this section.
+
+### Not checked
+
+- Run time on an NVIDIA GPU (`cuda-not-validated`), `colcon test` and the lint tests, and TensorRT versions other than 10.8.
+- The earlier jobs' build trees are gone, so nothing was compared with them byte for byte. The `.text` hashes of the test executables differ from the ones recorded at 139e197 (`7c83a9785260` and `12aef8fb6abf` here, at both commits); the job path and the toolkit package differ, and the cause was not investigated.
