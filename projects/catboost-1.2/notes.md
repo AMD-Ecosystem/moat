@@ -1452,3 +1452,76 @@ What the test asserts is that the by-features call (A) and the by-tags call (B) 
 - **The plain GPU fit already differs from the CPU fit in the property that decides the order.** Plain GPU `PredictionValuesChange`: 16 features are exactly 0.0 (CPU: 13), among them features 3, 10, 12 and 18, the four whose order differs between A and B (CPU values 0, 0.002843, 0.00743, 0.251153). Those four are therefore exact ties in the GPU importance, and the order in which tied features are eliminated is decided by the tie-break, which differs between the by-features and the by-tags path. Plain GPU versus CPU: importance max abs difference 2.6189, importance rank order not equal, top-10 set equal; the lowest 10 of features 0..19 by importance are `[3,10,12,18,19,13,4,8,11,6]` on GPU and `[3,9,10,12,6,8,19,18,4,11]` on CPU; predictions max abs difference 0.0341; last eval RMSE learn 0.063305 vs 0.065243, validation 0.079170 vs 0.079261. A GPU and CPU fit are different algorithms, so the difference is not a defect by itself; the exact zeros are the notable part.
 - **CPU `select_features` on the same machine passes the test's check**: A, A2 and B all eliminate `['3','9','10','12','7','6','18','8','19','13']`, predictions identical (max diff 0.0). So it is not a Windows library behavior (for example the tie sort) and not the data loading; it is in the GPU-trained model.
 Where the first divergence from Linux is cannot be said from the laptop alone: run the probe on a Linux gfx942 or gfx1201 host and diff `checks.json`, `plain_GPU.json` (importance and `evals_result`) and the `select_*.json` files. The questions the diff answers: does the plain GPU fit on Linux also have exact zeros for features 3, 10, 12, 18; does Linux's A equal B; and is the first call's loss graph equal to the later calls'. No source investigation, nothing edited, no platform verdict.
+
+## select_features probe on Linux gfx942 (2026-12-22)
+Evidence only, requested by jeff: no lock taken, no stage or platform state changed, nothing pushed to the fork, no fork edits. The laptop's `cb_selfeat_probe.py` ("select_features localization on windows-gfx1151" above), verbatim, at head `290fe125f34e9bfac3c9e964fabf7e37b6229ef0` on AMD Instinct MI300X HF (gfx942), `HIP_VISIBLE_DEVICES=3` (dispatcher pin), one GPU process at a time, `ulimit -c 0`. All runs rc 0.
+
+### Answers
+1. **No.** Linux's plain GPU fit has 11 exact zeros (features 3, 12, 25, 29, 30, 40-45), not 16. Features 3 and 12 are 0.0; 10 (0.02184) and 18 (0.404066) are not. Validation RMSE is 0.079435 against the laptop's 0.079170, so they already differ in the fourth decimal; learn RMSE is 0.064856 against 0.063305.
+2. **Yes to both.** A, A2 and B have the same elimination list, the same loss graph and the same predictions (max abs difference 0.0). There is no first-call effect on Linux gfx942.
+3. **Neither.** Linux GPU matches neither the laptop's A nor its A2/B: the elimination list, the eliminated set and all three loss values differ.
+
+| Quantity | Linux gfx942 | Laptop gfx1151 (Windows) |
+|---|---|---|
+| GPU A eliminated | `3,12,10,18,8,7,13,2,4,0` | `3,10,12,18,19,4,13,8,7,9` |
+| GPU A2 eliminated | same as A | same as A |
+| GPU B eliminated | same as A | `10,18,3,12,19,4,13,8,7,9` |
+| GPU A loss graph | 0.079435, 0.079630, 0.079425 | 0.079228, 0.079125, 0.079175 |
+| GPU A2 and B loss graph | same as A | 0.07917, 0.079125, 0.079353 |
+| GPU predictions, A vs A2 and A vs B (max abs) | 0.0, 0.0 | 0.010552, 0.010552 |
+| Test's check (A list == B list), GPU | pass | FAIL |
+| Plain GPU fit, exact zeros in PredictionValuesChange | 11 | 16 |
+| Plain GPU importance of 3, 10, 12, 18 | 0, 0.02184, 0, 0.404066 | 0, 0, 0, 0 |
+| Plain GPU last RMSE, learn / validation | 0.064856 / 0.079435 | 0.063305 / 0.079170 |
+| Plain GPU vs CPU: predictions / importance (max abs) | 0.0222 / 2.3921 | 0.0341 / 2.6189 |
+| Plain GPU lowest 10 of features 0..19 | `3,12,10,18,6,8,4,0,7,11` | `3,10,12,18,19,13,4,8,11,6` |
+| CPU A, A2, B eliminated | `3,9,10,12,7,6,18,8,19,13` (all three) | the same list (all three) |
+| Plain CPU, exact zeros | 13 | 13 |
+| Plain CPU importance of 3, 10, 12, 18 | 0, 0.002843, 0.00743, 0.251153 | the same values |
+| Plain CPU last RMSE, learn / validation | 0.065243 / 0.079261 | the same values |
+| Plain CPU lowest 10 of features 0..19 | `3,9,10,12,6,8,19,18,4,11` | the same list |
+
+Serialized rerun (`AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3`, new process): every `select_*` and `plain_*` JSON file and every prediction array is exactly equal to the first run's. So the Linux numbers also repeat across processes, and serialization changes nothing.
+
+### Reading
+- Every CPU number the laptop section records matches Linux, which argues against a difference in the data, the loading or the host-side selection code. The divergence is in the GPU fit.
+- It is present before any feature is eliminated. The first loss value is the fit on all features: on Linux it equals the plain fit's validation RMSE (0.079435), and on the laptop the A2/B value equals its plain fit's (0.07917). So `select_features` is not needed to look for the difference; a plain fit shows it.
+- The laptop has two separate observations: its first fit differs from later same-seed fits in the same process, and its later fits differ from gfx942. The first is a repeatability failure by itself. The second does not prove wrong math: this probe cannot tell a defect from a legitimate difference in floating-point reduction order between wave32 and wave64 that changes a split choice.
+- Not separated here: Windows against gfx1151 against wave32 in general. The same probe on Linux gfx1201 (wave32) would separate wave32 from the other two.
+
+### Linux plain GPU fit, for a diff against the laptop's `plain_GPU.json`
+The first iteration whose RMSE differs is where to look. Iterations are 0-based.
+
+| Iteration | learn RMSE | validation RMSE |
+|---|---|---|
+| 0 | 0.0838113073 | 0.0855483326 |
+| 1 | 0.0834365650 | 0.0853729012 |
+| 2 | 0.0830504563 | 0.0851776236 |
+| 3 | 0.0825646488 | 0.0850223013 |
+| 4 | 0.0821001075 | 0.0848321694 |
+| 5 | 0.0816997113 | 0.0845926318 |
+| 6 | 0.0813459915 | 0.0845301466 |
+| 7 | 0.0809262285 | 0.0843657086 |
+| 8 | 0.0805719301 | 0.0842482852 |
+| 9 | 0.0801755751 | 0.0840778799 |
+| 19 | 0.0772430442 | 0.0830362256 |
+| 29 | 0.0747651471 | 0.0821898810 |
+| 39 | 0.0727368352 | 0.0814538950 |
+| 49 | 0.0712181015 | 0.0809453564 |
+| 59 | 0.0695408412 | 0.0806250940 |
+| 69 | 0.0681422426 | 0.0802457843 |
+| 79 | 0.0669588845 | 0.0798884174 |
+| 89 | 0.0658302126 | 0.0796164491 |
+| 99 | 0.0648563088 | 0.0794349618 |
+
+PredictionValuesChange, features 0..49: 0.658649, 4.40389, 6.37792, 0, 0.657105, 1.68775, 0.473233, 0.712353, 0.601722, 1.34376, 0.0218405, 0.834642, 0, 1.26566, 1.05303, 5.26816, 13.8197, 8.03882, 0.404066, 1.32652, 5.26823, 0.346807, 1.78393, 1.03847, 2.25702, 0, 0.021722, 1.37296, 0.114733, 0, 0, 3.67968, 1.67881, 1.01235, 0.459332, 2.18694, 0.376893, 2.18119, 4.62511, 9.90423, 0, 0, 0, 0, 0, 0, 1.94613, 4.76929, 5.58095, 0.446431
+
+### Setup
+Nothing was built: the wheel, the test venv and the fork clone are those of "Same-seed GPU check on Linux gfx942 ..." (job `mi300-20261221-190825-cb-sameseed-gfx942`), used read-only. Wheel `catboost-1.2.10+rocm10.2.amd0-cp310-cp310-manylinux_2_38_x86_64.whl`, sha256 53eebbda25ae1a0bb42b1c0375c46435aa9b7a3d57209bf7d5c4bb972204cb24; the installed `_catboost.so` has the same sha256 as the one in the wheel (a055e38d...). Fork clone at 290fe125 with no modified tracked file. CPython 3.10.22, numpy 2.2.6, pandas 2.3.3, ROCm 10.2.0 pip SDK; the laptop used the cp312 wheel. Data: querywise, 1500 learn rows, 500 test rows, 50 features; sha256 `train` 545a6876..., `test` 66dfcc21..., `train.cd` 38ec72ec... (for comparison with the laptop's copies, whose hashes are not recorded).
+```
+export LD_LIBRARY_PATH=<testenv>/site-packages/_rocm_sdk_core/lib   # PYTHONPATH unset, ulimit -c 0
+<testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir gpu                   # 5 s
+<testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir cpu --task-type CPU   # 38 s
+AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3 <testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <...> --out-dir gpu_serialize  # 6 s
+```
+Outputs (container-local): `~/fleet/jobs/mi300-20261221-211707-cb-selfeat-gfx942/probe/{gpu,cpu,gpu_serialize}/`.
