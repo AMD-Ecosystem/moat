@@ -1,0 +1,231 @@
+{
+  "generated_by": "utils/surface.py",
+  "source_sha": "529796fc58f9",
+  "note": "A FLOOR, not the whole truth. The planner may add entries the scan cannot see (driver API, runtime PTX, non-C++ builds) and may remove a generated one only with a reason recorded in removed_from_floor.",
+  "cuda": {
+    "files": [
+      "python/cucim/src/cucim/core/operations/morphology/cuda/pba_kernels_2d.h",
+      "python/cucim/src/cucim/core/operations/morphology/cuda/pba_kernels_3d.h",
+      "python/cucim/src/cucim/skimage/feature/cuda/_hessian_det_appx.cu",
+      "python/cucim/src/cucim/skimage/feature/cuda/blob.cu",
+      "python/cucim/src/cucim/skimage/filters/cuda/histogram_median.cu",
+      "python/cucim/src/cucim/skimage/filters/rank/cuda/histogram_rank.cu"
+    ],
+    "markers": {
+      "kernel": 21,
+      "device_code": 44
+    },
+    "libraries": {}
+  },
+  "components": [
+    {
+      "id": "benchmark:cucim_benchmarks",
+      "kind": "benchmark",
+      "where": "benchmarks/CMakeLists.txt"
+    },
+    {
+      "id": "benchmark:cucim_primitives_benchmarks",
+      "kind": "benchmark",
+      "where": "benchmarks/CMakeLists.txt"
+    },
+    {
+      "id": "benchmark:cumed_benchmarks",
+      "kind": "benchmark",
+      "where": "cpp/plugins/cucim.kit.cumed/benchmarks/CMakeLists.txt"
+    },
+    {
+      "id": "benchmark:cuslide2_benchmarks",
+      "kind": "benchmark",
+      "where": "cpp/plugins/cucim.kit.cuslide2/benchmarks/CMakeLists.txt"
+    },
+    {
+      "id": "benchmark:cuslide_benchmarks",
+      "kind": "benchmark",
+      "where": "cpp/plugins/cucim.kit.cuslide/benchmarks/CMakeLists.txt"
+    },
+    {
+      "id": "example:tiff_image",
+      "kind": "example",
+      "where": "examples/cpp/CMakeLists.txt"
+    },
+    {
+      "id": "library:cufile_stub",
+      "kind": "library",
+      "where": "gds/CMakeLists.txt"
+    },
+    {
+      "id": "library:cuslide2_core",
+      "kind": "library",
+      "where": "cpp/plugins/cucim.kit.cuslide2/CMakeLists.txt"
+    },
+    {
+      "id": "library:nvimgcodec_dynlink",
+      "kind": "library",
+      "where": "cpp/plugins/cucim.kit.cuslide2/CMakeLists.txt"
+    },
+    {
+      "id": "option:CUCIM_INSTALL_BENCHMARKS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Install the C++ benchmark executables"
+    },
+    {
+      "id": "option:CUCIM_INSTALL_TESTS",
+      "kind": "option",
+      "where": "cpp/plugins/cucim.kit.cumed/CMakeLists.txt",
+      "default": "ON",
+      "doc": "Install the C++ test executables"
+    },
+    {
+      "id": "option:CUCIM_STATIC_GDS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "OFF",
+      "doc": "Use static cufile library"
+    },
+    {
+      "id": "option:CUCIM_SUPPORT_CUDA",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Support CUDA"
+    },
+    {
+      "id": "option:CUCIM_SUPPORT_GDS",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Support cufile library"
+    },
+    {
+      "id": "option:CUCIM_SUPPORT_NVTX",
+      "kind": "option",
+      "where": "CMakeLists.txt",
+      "default": "ON",
+      "doc": "Support NVTX"
+    },
+    {
+      "id": "option:WITH_DYNAMIC_NVIMGCODEC",
+      "kind": "option",
+      "where": "cpp/plugins/cucim.kit.cuslide2/CMakeLists.txt",
+      "default": "ON",
+      "doc": "Use dynamic loading for nvImageCodec (dlopen at runtime)"
+    },
+    {
+      "id": "test:cucim_tests",
+      "kind": "test",
+      "where": "cpp/tests/CMakeLists.txt"
+    },
+    {
+      "id": "test:cumed_tests",
+      "kind": "test",
+      "where": "cpp/plugins/cucim.kit.cumed/tests/CMakeLists.txt"
+    },
+    {
+      "id": "test:cuslide2_tests",
+      "kind": "test",
+      "where": "cpp/plugins/cucim.kit.cuslide2/tests/CMakeLists.txt"
+    },
+    {
+      "id": "test:cuslide_tests",
+      "kind": "test",
+      "where": "cpp/plugins/cucim.kit.cuslide/tests/CMakeLists.txt"
+    },
+    {
+      "id": "library:cucim",
+      "kind": "library",
+      "where": "cpp/CMakeLists.txt",
+      "added_by": "planner"
+    },
+    {
+      "id": "library:cucim.kit.cuslide",
+      "kind": "library",
+      "where": "cpp/plugins/cucim.kit.cuslide/CMakeLists.txt",
+      "added_by": "planner"
+    },
+    {
+      "id": "library:cucim.kit.cuslide2",
+      "kind": "library",
+      "where": "cpp/plugins/cucim.kit.cuslide2/CMakeLists.txt",
+      "added_by": "planner"
+    },
+    {
+      "id": "library:cucim.kit.cumed",
+      "kind": "library",
+      "where": "cpp/plugins/cucim.kit.cumed/CMakeLists.txt",
+      "added_by": "planner"
+    },
+    {
+      "id": "module:_cucim",
+      "kind": "library",
+      "where": "python/CMakeLists.txt",
+      "added_by": "planner"
+    },
+    {
+      "id": "cuda:cupy-runtime-kernels",
+      "kind": "runtime-kernels",
+      "where": "python/cucim/src/cucim/skimage, python/cucim/src/cucim/core",
+      "added_by": "planner"
+    },
+    {
+      "id": "cuda:cccl-memory-resource",
+      "kind": "library-surface",
+      "where": "cpp/include/cucim/memory/device_resource.h",
+      "added_by": "planner"
+    },
+    {
+      "id": "cuda:nvjpeg",
+      "kind": "library-surface",
+      "where": "cpp/plugins/cucim.kit.cuslide/src/cuslide/loader/nvjpeg_processor.cpp",
+      "added_by": "planner"
+    },
+    {
+      "id": "cuda:nvimagecodec",
+      "kind": "library-surface",
+      "where": "cpp/plugins/cucim.kit.cuslide2/src/cuslide/nvimgcodec",
+      "added_by": "planner"
+    },
+    {
+      "id": "cuda:cufile",
+      "kind": "library-surface",
+      "where": "gds/src/cufile_stub.cpp",
+      "added_by": "planner"
+    },
+    {
+      "id": "test:python-skimage-core",
+      "kind": "test",
+      "where": "python/cucim/src/cucim",
+      "added_by": "planner"
+    },
+    {
+      "id": "test:python-clara",
+      "kind": "test",
+      "where": "python/cucim/tests",
+      "added_by": "planner"
+    },
+    {
+      "id": "package:wheel",
+      "kind": "package",
+      "where": "python/cucim/pyproject.toml",
+      "added_by": "planner"
+    }
+  ],
+  "covered": [],
+  "scoped_out": [
+    {
+      "id": "option:CUCIM_STATIC_GDS",
+      "reason": "Links a static cuFile. ROCm 10.2 ships hipFile as a shared library only; the default dlopen path is ported."
+    },
+    {
+      "id": "library:nvimgcodec_dynlink",
+      "reason": "A dlopen loader for NVIDIA nvImageCodec, which has no ROCm build. Its role is covered by cuda:nvimagecodec, the replacement codec layer, which stays in scope."
+    },
+    {
+      "id": "option:WITH_DYNAMIC_NVIMGCODEC",
+      "reason": "Chooses how NVIDIA nvImageCodec is linked; meaningless without it. The replacement codec layer is cuda:nvimagecodec, in scope."
+    }
+  ],
+  "owed": [],
+  "removed_from_floor": []
+}

@@ -5,10 +5,10 @@
   "fork_url": "https://github.com/AMD-Ecosystem/hipCIM",
   "fork_default_branch": "main",
   "priority": 0.0,
-  "ext_type": "unknown",
+  "ext_type": "cmake",
   "stage": "planning",
   "adopted_at": "2026-11-11T20:55:23Z",
-  "updated_at": "2026-12-22T20:35:51Z",
+  "updated_at": "2026-12-22T20:54:11Z",
   "head_sha": null,
   "depends_on": [
     "cupy"

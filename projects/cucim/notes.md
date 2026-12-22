@@ -66,3 +66,66 @@ Compared `AMD-Ecosystem/hipCIM@amd-develop` (f650f03, 2026-10-15) with `rapidsai
 - Release lines: cuCIM follows the RAPIDS two-month cadence with `release/YY.MM` branches. MOAT ports and maintains release lines from 26.08 onward (26.08, 26.10, 26.12 and each later release), the releases the AMD team has not done (their hipCIM shipped against 26.06). Same model as Warp: pristine copy of upstream's release branch plus a MOAT-owned AMD branch on top, buildable wheels, sign-off by in-fork review PR then tag and freeze; one MOAT project per line (`cucim-26.08`, ...), each depending on the previous. Requires the release-line tooling (being built now).
 - Windows: waiver approved by Jeff Daily (rocJPEG and hipFile do not exist on Windows; POSIX-heavy C++; upstream never supported Windows).
 - `cpp/include/cucim/dynlib/helper.h` (Apache-2.0 SPDX plus a stale NVIDIA "proprietary rights" paragraph): do not touch or use it; delete it on `moat-port` and replace what `cpp/src/core/cucim_plugin.h` needs from it with a fresh implementation, in its own commit, CUDA path verified with nvcc.
+
+## Planning (2026-12-22, linux-gfx942)
+
+Upstream `main` at 529796fc58f9f8fe276418d31d83b97df2d2308f (2026-12-14, VERSION 27.02.00), cloned read-only. Nothing in the fork was edited or pushed. Strategy and work list: `plan.md`.
+
+### Corrections to the intake notes
+
+- The wheel is setuptools through rapids-build-backend, abi3 cp312. It is not scikit-build.
+- `scan-nvidia` at this commit reports one file with NVIDIA proprietary text, `cpp/include/cucim/dynlib/helper.h`. It has more users than `cucim_plugin.h`: `cpp/src/core/cucim_plugin.cpp`, `gds/include/cufile_stub.h` and `gds/src/cufile_stub.cpp` include it too.
+- Six CuPy-loaded device source files, not four (two PBA headers were not counted). `surface.py generate`: 6 files, 20 components; 13 added by hand.
+- The AMD fork does not map cuFile to hipFile. `cufile_amd.h` declares cuFile types, and the build sets `CUCIM_SUPPORT_GDS OFF`.
+- nvImageCodec replaced nothing yet: cuslide (nvJPEG) is still the default plugin, cuslide2 is opt-in through `ENABLE_CUSLIDE2=1`.
+
+### skimage and core on MI300X
+
+Python 3.11, MOAT CuPy `cupy-rocm-10-2` 14.2.0, ROCm 10.2 wheels, one MI300X, `pytest -n 10 --dist=worksteal` in parallel shards over `src/cucim/skimage`, `src/cucim/core` and `tests/unit/core`.
+
+| run | passed | failed | errors | skipped |
+|---|---|---|---|---|
+| unmodified upstream | 8357 | 9226 | 10 | 85 |
+| scratch copy with P1 to P3 of plan.md | 17355 | 72 | 9 | 250 |
+
+The scratch run combines two passes. The first used an all-ones 64-bit shuffle mask and lost 3333 tests to `hipErrorLaunchFailure`; the `_vendored`, `transform` and remaining shards were rerun after the mask was corrected. The filters, morphology, restoration, feature, measure, segmentation and metrics shards had no such failure and were not rerun.
+
+Unmodified failures by cause: 8378 `no template named 'is_floating_point' in namespace 'std'`; 749 `The mask must be a 64-bit integer`; 90 `unknown type name 'uint64_t'`; the rest single tests.
+
+Remaining 81 by cause: `cucim_atomic_min/max` type mismatch 40; NVIDIA assembly in `test_ndimage_cache` 9; PyWavelets built for another NumPy 7 (this venv only); one-voxel-thick 3D blob against scikit-image's QHull 5; `spsolve` missing in CuPy on ROCm 4; fp64-ratio attribute missing 4; `make_unsigned<float16>` 2; `eigvalsh` internal error 2; SVD sign 2; random stream 2; int64 cval 1; block size from a zero attribute 1; pyramid tolerance 1; template bound 1.
+
+Scratch edits, for the porter to redo properly: `#include <type_traits>` ahead of `_ndimage_includes` and `<type_traits>`, `<cstdint>` ahead of `_includes` when `cupy.cuda.runtime.is_hip`; the float16 trait specializations under `#ifndef __HIP__`; and in the warp spline kernel, on HIP:
+
+    #define LANE_MASK (0xffffffffull << (__builtin_amdgcn_mbcnt_hi(~0u, __builtin_amdgcn_mbcnt_lo(~0u, 0u)) & 32))
+
+The spline fix was compared with `scipy.ndimage.spline_filter1d` (order 3, mirror) at (lines, samples, dtype, channels, warps per block): (1,64,f4,1,default), (3,64,f4,1,default), (5,64,f4,1,4), (7,33,f4,1,2), (600,33,f4,1,1), (601,33,f4,1,4), (9,600,f8,1,default), (9,512,f4,2,default), (1,600,f8,3,default). Largest error 5.5e-7 for f4 and 5.6e-16 for f8. The all-ones mask faulted at (1,64) and passed at (4,64) and (600,33).
+
+Single checks: `test_pyramids_sigma_sequence_with_channel_axis[pyramid_laplacian-0]` passes with `HIPRTC_COMPILE_OPTIONS_APPEND=-ffp-contract=off`, `test_bounding_values` does not. `cp.asarray(float(2**63-1)).astype('i8')` gives 9223372032559808512 on the GPU.
+
+### CuPy 14.2 defects found
+
+- **Device attribute numbers.** `Device().attributes` on MI300X returns `MaxThreadsPerBlock` 0, `MaxBlockDimX` 0, `MaxSharedMemoryPerBlock` 0, `WarpSize` 1. The constants (`cudaDevAttrMaxThreadsPerBlock` is 0, `cudaDevAttrWarpSize` is 9) do not match the enum in ROCm 10.2's `hip_runtime_api.h`. `getDeviceProperties` is right: 1024, 65536, warpSize 64. Seen in cuCIM as a `ZeroDivisionError` from `spline_filter1d` on complex64 of shape (32769, 1025), axis 0.
+- **`cp.linalg.eigvalsh`** on shape (262144, 3, 3), f4 and f8: `rocblas_status_internal_error`. (32768, 3, 3) is correct. Whether CuPy or rocSOLVER is at fault is not established.
+
+### rocJPEG, hipFile, CCCL
+
+- rocJPEG 1.13 capability query on MI300X, baseline JPEG: supported, ROI decode, 32 cores, 64x64 to 16384x16384, subsampling 444/440/422/420/400, no hardware RGB conversion. gfx1100 not queried.
+- hipFile 0.6.0: driver open works; handle registration and an 8192-byte read into GPU memory work with and without `O_DIRECT` on overlayfs; `hipFileDriverGetProperties` returns 5030.
+- `hipccl` in ROCm 10.2 is CCCL 3.0.2. `cuda::mr::resource_ref<cuda::mr::device_accessible>` compiles with hipcc when `LIBCUDACXX_ENABLE_EXPERIMENTAL_MEMORY_RESOURCE` is defined. `any_resource`, `<cuda/stream>`, `<cuda/devices>` and `<cuda/memory_pool>` are absent. Upstream pins CCCL 3.7.0.
+- ROCm 10.2 has no static hipFile library.
+
+### Not done here
+
+No C++ was built, no gfx1100 run was made, and no nvcc compile was made (this host has no nvcc). `tests/` other than `tests/unit/core` needs the built library and was not run.
+
+## Lesson for cuda-to-rocm: Runtime-compiled kernels are HIP debug builds for the shuffle mask check
+
+For `faults-wavefront.md`, an addition to "A full 64-bit `*_sync` mask in 32-lane group code traps in a HIP debug build on wave64". A kernel compiled through hipRTC has no `NDEBUG` unless the caller adds it, and CuPy does not, so users of a released wheel hit the trap. In cuCIM's spline prefilter the all-ones mask raised `hipErrorLaunchFailure`; the same kernel with `HIPRTC_COMPILE_OPTIONS_APPEND=-DNDEBUG` gave correct results, and so did the caller's 32-lane mask without it. The mask is the fix. Test with a partly filled last block, because full blocks pass with the wrong mask. (cucim, ROCm 10.2, gfx942)
+
+## Lesson for cuda-to-rocm: One launch failure fails every later test in the process
+
+For `diagnosis.md`. After a kernel raises a hardware exception, every later GPU call in that process returns `hipErrorLaunchFailure`. With `pytest-xdist`, two or three faults became 3333 failures across unrelated modules. Take the first failure of each worker and rerun it in a fresh process before counting or classifying anything. (cucim)
+
+## Lesson for cuda-to-rocm: double to int64 out of range does not saturate cleanly
+
+For `faults-numerics.md`. Converting a `double` at or above 2^63 to `int64` gives 0x7FFFFFFFFFFFFFFF on CUDA and 0x7FFFFFFF00000000 on AMD (gfx942, ROCm 10.2). It appears when an integer extreme such as `INT64_MAX` passes through a `double` parameter, for example a boundary fill value. Keep such values in an integer type. (cucim)
