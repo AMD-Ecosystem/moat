@@ -48,3 +48,7 @@ Yes. Pure Java over a TornadoVM HIP backend that MOAT already ported and upstrea
 ### Recommendation
 
 Fork (validate and improve). Enable the TornadoVM HIP library providers, hipGraph capture and RCCL behind jitNN's CUDA-only gates, extend the matrix-core paths to CDNA and the non-FP16 types where TornadoVM lowers them, and validate on wave64, wave32 and Windows. Coordinate with the upstream team, who are doing HIP work themselves (#47, #51), so our changes extend theirs rather than compete. The alternative a person may prefer is a decline as `already-supported`, since jitNN already runs and is validated on RDNA4 upstream; the screen does not recommend it because the vendor-library, graph, multi-GPU and CDNA paths do not exist on HIP today.
+
+## Take-up ruling (2026-12-22, Jeff Daily)
+
+Intake queue row answered: fork (take it up). jeff creates the AMD-Ecosystem fork. Conditions: Beestream's CLA must be signed (by jeff) before any upstream PR is offered.
