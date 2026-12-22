@@ -564,13 +564,12 @@
     {
       "id": "test:omm-relax-test_ff",
       "reason": "host-only C++ (no device code, unchanged by the port) that compares the force field with an OpenMM-generated JSON (af2_terms.py) not in the tree; compiled here with g++ (exit 0), not run"
-    }
-  ],
-  "owed": [
+    },
     {
       "id": "feature:fp8-fnuz-gfx942",
-      "reason": "the hipBLASLt e4m3 FNUZ forms are done and gated (one form reachable on this dispatch, no saturation at 240); the hand e4m3 mma kernels (fp8kern, flash8, transition8K) need an e4m3 fragment layer (m16n8k32 on v_mfma_f32_16x16x32_fp8_fp8), FNUZ conversions, a per-format P scale and host dispatch that reaches them (fp8Mma() is false on HIP), and must beat --no-fp8 to be kept; not started; assessment and the scope-out question for jeff in notes.md \"Porter round 2026-12-22 (linux-gfx950, MI355X; no fork change): the four owed surface items\" (head e1ce0beb)"
+      "reason": "jeff ruling 2026-12-22: the hand e4m3 mma kernels (fp8kern, flash8, transition8K) on gfx942 are scoped out of this port and deferred to speed tuning (deferral colabfold-cuda-speed-tuning names them); the hipBLASLt e4m3 FNUZ forms are done, on by default on gfx942 and gated (notes.md \"Porter round 1, per-card baselines and P3 FP8\" and \"Porter round 2026-12-22 (linux-gfx950, MI355X; no fork change): the four owed surface items\")"
     }
   ],
+  "owed": [],
   "removed_from_floor": []
 }

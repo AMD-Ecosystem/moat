@@ -8710,3 +8710,7 @@ Also for a person (no decision needed): the before/after wall-time table above w
 ## Ruling 2026-12-22 (jeff): the gates must pass under ROCm 10.2
 
 The af3 gate case `boltz2-5caj-atp-affinity` misses its tolerance on MI250 (gfx90a) and MI300X (gfx942) when built with ROCm 10.2 and passes with 10.1 (validation sections of 2026-12-22). jeff ruled that a ROCm 10.1 pass does not count as validation: both cards stay `validation-failed` until the af3 gate passes under ROCm 10.2, the fleet default and what users install. Validators and porters build and run with 10.2 and name the ROCm version next to each number. A read-only job on mi200 (plan `colabfold-cuda-af3-affinity-rocm102-gfx90a.md`) is finding which kernel the 10.2 compiler changed.
+
+## Ruling 2026-12-22 (jeff): hand FP8 kernels on gfx942 scoped out
+
+jeff ruled "scope it out" on `feature:fp8-fnuz-gfx942`: the hand e4m3 matrix kernels (fp8kern, flash8, transition8K) are not part of this port and stay under the open deferral `colabfold-cuda-speed-tuning`. FP8 on gfx942 keeps running through hipBLASLt, on by default and gated. surface.json moves the item from owed to scoped_out; nothing is owed there now.
