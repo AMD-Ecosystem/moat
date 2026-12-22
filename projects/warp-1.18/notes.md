@@ -3180,3 +3180,115 @@ s = wp.zeros((H, W), dtype=wp.vec4f, device="cuda:0")
 wp.launch(sample, dim=(H, W), inputs=[t, s], device="cuda:0")
 print("max |sample*255 - texel|", float(np.abs(s.numpy() * 255.0 - src).max()))
 ```
+
+## Release-notes check (linux-gfx942), 67342f9f
+
+2026-12-22, requested by jeff: rerun the known issue "many Warp processes running debug-mode kernels on two GPUs" and its `GPU_MAX_HW_QUEUES=1` workaround, which the draft 1.18 release notes carry from 1.17 without a 1.18 run. Fleet job `mi300c-20261222-142145-warp118-rncheck-gfx942-prompt`, dispatcher pin `HIP_VISIBLE_DEVICES=0,1` kept. `orient.sh` only to sync, no lock, no stage or platform change, nothing pushed to the fork.
+
+**Result: changed on this host, and not enough to drop or confirm the known issue. The hang did not reproduce at `67342f9f`: 2 of 2 cold runs without the workaround pass (1481 tests, OK), and so do 2 of 2 with `GPU_MAX_HW_QUEUES=1`. But this host is not the configuration where the issue was seen: its MI300X cards are in CPX mode, so "two GPUs" here are two partitions of one card, with older firmware and another kernel. Since the runs without the workaround pass too, these runs say nothing about whether the workaround helps, only that it does no harm.** The item still needs a run on an SPX MI300X host.
+
+### Where the original evidence is
+- The reproducer is warp-1.15's, not 1.17's: "Investigation: debug-mode tile hang on GPUs 0,1 (gfx942, 5f4ca527)" in `projects/warp-1.15/notes.md` (deferral `hip-debug-module-load-hang-multi-gpu`). It is `python -m warp.tests -s autodetect --warp-debug -p "test_tile*.py"` with the runner's default 8 workers: 2 of 2 hung (h1, h2; 8 of 8 over all sessions), 2 of 2 passed with `GPU_MAX_HW_QUEUES=1` (q1a, q1b). 1.17 has no parallelism or repetition count of its own for the workaround: its notes never mention `GPU_MAX_HW_QUEUES`, and its gfx1201 sessions list the debug two-GPU session as not run. This check used 1.15's counts, 8 workers and 2 runs per setting.
+- 1.17's nearest run is "Host finding: copy-engine stall with both GPUs under the tile run" (validation of 2026-12-16, SPX): the same command stalled once in debug mode, and passed once in debug mode with `HSA_ENABLE_SDMA=0`.
+
+### Host, against the 1.15 investigation's
+| | 1.15 (hang) | this host |
+|---|---|---|
+| compute partition | SPX (8 XCCs, 192 GiB per GPU) | **CPX** (1 XCC, reported as 24 GiB per GPU) |
+| `HIP_VISIBLE_DEVICES=0,1` | two cards, PCI 05:00 and 26:00 | **two partitions of one card**, PCI 05:00.0 and 05:00.1 |
+| MEC / RLC / SDMA firmware | 0xc0 / 0x45 / 0x19 | 0xa6 / 0x41 / 0x16 |
+| kernel | 6.8.0-134 | 6.2.0-25 |
+| amdgpu, VBIOS, `sched_policy`, CP queue slots per GPU | 6.16.13, 113-M3000100-103, 0, 24 | the same |
+
+### Environment
+- Job venv `$FLEET_VENV`, ROCm 10.2.0 with session 1's command (`pip install --ignore-installed --extra-index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[devel,device-gfx942]==10.2.0"`), `python -m rocm_sdk version` 10.2.0, numpy 1.26.4, `py-spy` added; no torch (1.15's venv had it, which added 5 tests there).
+- Fresh clone at `67342f9f0173b0b19c797c33ee9ddfc4485e5088`, push URL `DISABLED`; git-lfs installed in the container with apt, `git lfs pull` done.
+- `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx942 -j 96 --no-rocm-rpath` -> "Warp build succeeded", 40 warning lines, `warp.so` sha256 `5d95fa108cbaf914cd1d819b15e91ea9bd9bb2a3a17ee5f2e4da98999e5b6c86`. Run from the source tree on `PYTHONPATH`. No modified tracked file after the runs.
+- Every run: `ulimit -c 0`, `timeout -k 30 1800`, a fresh `WARP_CACHE_PATH`, one at a time, `HSA_ENABLE_SDMA` unset; `amd-smi process -g 0 1` empty at the start and end of the check.
+- One difference from the original command: `test_tile_struct_constructor_assign_stack_cpu` is left out (`agent_space/scripts/suite.py`), because its known upstream debug assertion aborts a worker and breaks the runner's pool (deferral `warp-cpu-blocks-debug-broadcast-assert`).
+
+### Runs (8 workers, both GPUs, debug, `test_tile*.py`, in this order)
+| label | `GPU_MAX_HW_QUEUES` | compiler cache | result | longest gap with no test progress | compute queues per GPU (steady) |
+|---|---|---|---|---|---|
+| base1 | unset | cold | **Ran 1481 in 354.2 s, OK (skipped=33)** | 73 s | 27 |
+| q1_1 | 1 | warm, not counted | Ran 1481 in 30.6 s, OK (skipped=33) | 0 s | 18 |
+| base2 | unset | warm, not counted | Ran 1481 in 30.6 s, OK (skipped=33) | 0 s | 27 |
+| q1_2 | 1 | warm, not counted | Ran 1481 in 30.2 s, OK (skipped=33) | 0 s | 18 |
+| q1_3 | 1 | cold | **Ran 1481 in 351.7 s, OK (skipped=33)** | 73 s | 18 (peak 20) |
+| base3 | unset | cold | **Ran 1481 in 348.4 s, OK (skipped=33)** | 74 s | 27 (peak 30) |
+| q1_4 | 1 | cold | **Ran 1481 in 349.1 s, OK (skipped=33)** | 74 s | 18 (peak 20) |
+
+0 `Warp CUDA error` lines in every run. Skips: 24 MathDx, 8 of the 64 KiB budget, 1 NVRTC.
+
+- **The three warm runs are not counted.** A fresh `WARP_CACHE_PATH` does not empty comgr's own cache (`~/.cache/comgr`), which base1 had filled, so they barely compiled and the timing of their module loads was not the original's. The last three runs had a fresh `AMD_COMGR_CACHE_DIR` each. base1 wrote 541 of the 545 files in the shared cache, so it counts as cold.
+- **The gaps are compiles, not stalls.** In q1_3, base3 and q1_4 every gap over 30 s has one busy worker in `build_cuda` (`warp/_src/build.py:105`) for `test_tile_matmul_fragment_shapes`; no sample shows a worker in `load_cuda`, where the original hang sits. base1 took no stacks; its gaps fall at the same test counts (1456, 1458, 1460).
+- **The queue count is the original's, the kernel's complaint is not.** Without the workaround each GPU carries 27 compute queues against 24 slots, as in 1.15. Here the kernel logs "Runlist is getting oversubscribed due to too many **processes**", twice per run, **with the workaround as well**. In 1.15 it said "too many queues", and never with the workaround. So on this CPX host `GPU_MAX_HW_QUEUES=1` lowers the queue count and leaves the runlist oversubscribed.
+
+### For jeff
+1. Keep the known issue in the 1.18 notes for now. Its evidence is still 1.15's; this check neither confirms it for 1.18 nor shows it fixed. To settle it, repeat base and `GPU_MAX_HW_QUEUES=1` twice each on an SPX MI300X host with two whole cards (the mi300 host of the 1.17 validation is SPX), with a fresh `AMD_COMGR_CACHE_DIR` per run. I did not change this host's partition mode: it is shared.
+2. The 1.17 text says "It has been seen only with debug-mode kernels". 1.17's own validation recorded the same tile command stalling with default-mode kernels too (4 of 4 runs stalled: two in default mode, a control rerun, one in debug mode; the 1.16.1 wheel stalled as well), with idle GPUs and some workers in `wp_cuda_load_module`. Its notes blame the copy engines, because `HSA_ENABLE_SDMA=0` passed; whether that is the same defect was never settled. That sentence should be checked against it before 1.18 repeats it.
+
+### Scripts
+`agent_space/scripts/suite.py`:
+```python
+# `python -m warp.tests` with one case left out: test_tile_struct_constructor_assign_stack_cpu, whose upstream
+# debug-mode host assertion aborts its worker and breaks the runner's process pool.
+import sys
+import unittest
+
+LEFT_OUT = {"test_tile_struct_constructor_assign_stack_cpu"}
+_names = unittest.TestLoader.getTestCaseNames
+
+
+def names(self, cls):
+    found = _names(self, cls)
+    for n in found:
+        if n in LEFT_OUT:
+            print(f"left out: {cls.__name__}.{n}", file=sys.stderr, flush=True)
+    return [n for n in found if n not in LEFT_OUT]
+
+
+if __name__ == "__main__":
+    unittest.TestLoader.getTestCaseNames = names
+    from warp._src.thirdparty.unittest_parallel import main
+
+    main()
+```
+`agent_space/scripts/v3.sh` (as used for the last three runs; the first four had no `AMD_COMGR_CACHE_DIR` and no `gapstacks.txt`):
+```bash
+#!/bin/bash
+# One run of the two-GPU debug tile suite with a stall monitor. Usage: v3.sh <label> <timeout s> [VAR=value ...]
+# Every 10 s: finished tests, seconds since the last one, card GFX activity, HIP processes and compute queues per GPU.
+# At 300 s without progress: Python and native stacks. At 600 s: the run's own process group is killed (rc 137).
+J=$(cd "$(dirname "$0")/../.." && pwd); L=$J/agent_space/logs/$1; T=$2; shift 2
+mkdir -p "$L"; export WARP_CACHE_PATH=$J/agent_space/cache/$(basename "$L"); rm -rf "$WARP_CACHE_PATH"; mkdir -p "$WARP_CACHE_PATH"
+export AMD_COMGR_CACHE_DIR=$WARP_CACHE_PATH.comgr; rm -rf "$AMD_COMGR_CACHE_DIR"; mkdir -p "$AMD_COMGR_CACHE_DIR"
+export PYTHONPATH=$J/projects/warp-1.18/src PATH=$FLEET_VENV/bin:$PATH VIRTUAL_ENV=$FLEET_VENV
+ulimit -c 0; cd "$J/agent_space/run"
+amd-smi process -g 0 1 > "$L/procs.before"; k0=$(sudo dmesg | wc -l); t0=$(date +%s)
+env "$@" setsid timeout -k 30 "$T" python "$J/agent_space/scripts/suite.py" -s autodetect --warp-debug -p "test_tile*.py" > "$L/out.log" 2>&1 &
+pid=$!; echo "$pid" > "$L/pid"; last=-1; tl=$t0; maxgap=0; cap=0
+while kill -0 $pid 2>/dev/null; do
+  sleep 10; now=$(date +%s); n=$(grep -cE " \.\.\. |\.\.\. (ok|skipped|FAIL|ERROR)" "$L/out.log")
+  [ "$n" != "$last" ] && { last=$n; tl=$now; }; gap=$((now-tl)); [ $gap -gt $maxgap ] && maxgap=$gap
+  q=$(for d in /sys/class/kfd/kfd/proc/*/queues/*; do [ "$(cat $d/type 2>/dev/null)" = 0 ] && echo "$(cat $d/gpuid)"; done 2>/dev/null | sort | uniq -c | awk '{printf "%s:%s ",$2,$1}')
+  echo "$((now-t0)) tests=$n gap=$gap gfx=$(amd-smi metric -u -g 0 | awk '/GFX_ACTIVITY/{print $2}') kfdprocs=$(ls /sys/class/kfd/kfd/proc | wc -l) cq=$q" >> "$L/mon.log"
+  [ $gap -lt 30 ] && samp=0
+  if [ $gap -ge 30 ] && [ "$samp" = 0 ]; then samp=1; echo "== t=$((now-t0)) gap=$gap tests=$n"
+    for p in $(pgrep -s $pid python); do ps -o pid=,stat=,pcpu=,time= -p $p; sudo "$FLEET_VENV/bin/py-spy" dump --nonblocking --pid $p 2>&1 | grep -A9 MainThread; done
+  fi >> "$L/gapstacks.txt" 2>&1
+  if [ $gap -ge 300 ] && [ $cap = 0 ]; then cap=1
+    for p in $(ps -o pid= -g $pid -s $pid | sort -u); do
+      ps -o pid=,stat=,pcpu=,args= -p $p | cut -c1-150
+      sudo "$FLEET_VENV/bin/py-spy" dump --pid $p 2>&1 | head -40
+      sudo timeout 60 gdb -p $p -batch -ex "bt 25" 2>/dev/null | grep '^#'
+    done > "$L/stacks.txt" 2>&1
+  fi
+  [ $gap -ge 600 ] && { echo "HUNG: killing own group $pid" >> "$L/mon.log"; kill -KILL -- -$pid; break; }
+done
+wait $pid; rc=$?; t1=$(date +%s)
+sudo dmesg | tail -n +$((k0+1)) > "$L/dmesg.new"
+echo "$(basename "$L") [$*] rc=$rc wall=$((t1-t0))s maxgap=${maxgap}s tests=$last oversub=$(grep -c oversubscribed "$L/dmesg.new") cuda_err=$(grep -c 'Warp CUDA error' "$L/out.log") maxcq=$(grep -oE '[0-9]+:[0-9]+ ' "$L/mon.log" | sort -t: -k1,1 -k2,2n | awk -F: '{m[$1]=$2} END{for(g in m) printf "%s=%s", g, m[g]}')" | tee "$L/summary"
+grep -E "^Ran |^OK|^FAILED|^(FAIL|ERROR):|left out" "$L/out.log" | sort -u | tee -a "$L/summary"
+rm -rf "$WARP_CACHE_PATH" "$AMD_COMGR_CACHE_DIR"; exit 0
+```
