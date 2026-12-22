@@ -4896,9 +4896,9 @@ Greedy, 64 tokens, prompt "Explain in three sentences why the sky is blue.", std
 
 | model | run | `tornado.enable.mathOptimizations` | stdout | runs |
 |---|---|---|---|---|
-| Llama-3.2-1B Q8_0 | JVM, launcher as shipped (JDK 21 x5, JDK 25 x5) | false (launcher) | `624ce16f789ff963` | 10 of 10 |
+| Llama-3.2-1B Q8_0 | JVM, launcher as shipped (JDK 21 x5, JDK 25 x6) | false (launcher) | `624ce16f789ff963` | 11 of 11 |
 | Llama-3.2-1B Q8_0 | **image, same setting** | false | **`624ce16f789ff963`** | 5 of 5 |
-| Llama-3.2-1B Q8_0 | image, the doc's example command | unset (TornadoVM default true) | `66ecb142fa36d2c5` | 5 of 5 |
+| Llama-3.2-1B Q8_0 | image, the doc's example command (5 runs), or that plus one unrelated setting (5 runs) | unset (TornadoVM default true) | `66ecb142fa36d2c5` | 10 of 10 |
 | Llama-3.2-1B Q8_0 | JVM, launcher copy with the setting flipped | true | `66ecb142fa36d2c5` | 1 of 1 |
 | Qwen3-0.6B F16 | JVM and image, either setting on the image | | `b27b59dc24e3911d` | all |
 
@@ -4917,7 +4917,7 @@ To compare an image with the launcher, use:
 
 ### Gates
 
-`jargon.py --port jitllm`: clean. `git -C projects/jitllm/src status --porcelain`: clean. CUDA no-regression build: not run here; review round 16 gives the reasons this commit does not need it, and its question to Jeff on that is still open. The accelerator classes were not rerun; their evidence is the 0804d27d validation, which holds because no class file changed.
+`jargon.py --port jitllm`: clean. `git -C projects/jitllm/src status --porcelain`: clean. CUDA no-regression build: not run here; "Ruling 2026-12-22 (jeffdaily): no mi355 nvcc build for a9ce8676" moves it to the sync round. The accelerator classes were not rerun; their evidence is the 0804d27d validation, which holds because no class file changed.
 
 ### Questions for Jeff
 
