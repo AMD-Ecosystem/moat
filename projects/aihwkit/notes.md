@@ -1840,3 +1840,17 @@ Same counts as the Linux runs at 357bee1 (gfx90a, gfx1100, gfx942) and as the 20
 ### Gates
 
 Integrity: no modified tracked file in the fork clone. Jargon: `python utils/jargon.py --port aihwkit` clean (after fetching master and moat-sync-f420245 into the clone). Documentation: the Windows build is in docs/source/developer_install.rst and reproduced as written. CUDA gate: recorded PASS at 357bee1 by the Linux validator; not repeated (no toolkit use here).
+
+## Sync round 2026-12-22b (porter, windows-gfx1151): Windows HIP device optimization
+
+jeff ruled the dev line gets the same Windows device-optimization fix as aihwkit-1.2 (8bfe8ff4 on moat-sync-e6211c8). Cause: ROCm 10.2's clang-cl maps /O2 and /O1 to the host cc1 only; the amdgcn cc1 gets no -O and compiles at -O0, so every Windows Release build of this line (including the windows-gfx1151 pass at 357bee1) shipped -O0 kernels.
+
+Entry point: `moatlib.py sync-branch aihwkit` (maintained fork; `fix-branch` refuses without an open upstream PR). Upstream master is still f420245, already merged at 357bee1, so no upstream merge came in; the round is the one commit. Staging branch `moat-sync-f420245` (re-created on the fork from 357bee1; the previous round's copy had been deleted after its merge).
+
+Commit 058d8c1d3d9c9049ef7f0b8c41371e8446633130 `[ROCm] Optimize the HIP device code in Windows builds`: cmake/dependencies_hip.cmake, inside the MSVC-frontend branch after `/EHsc /GR`, appends `/clang:-Xarch_device /clang:-O3` to CMAKE_HIP_FLAGS_RELEASE and _RELWITHDEBINFO and `/clang:-Xarch_device /clang:-Os` to _MINSIZEREL; Debug unchanged. Hunk identical to 8bfe8ff4. Linux (GNU frontend) untouched, but `classify 357bee1 058d8c1` says mixed / not inert, so no automatic carry-forward.
+
+Verification, no build and no GPU (another GPU job was running on the laptop). ROCm 10.2 SDK venv D:/Develop/aih12w/b311 (AMD clang 24.0.0git bdc35841c97f), MSVC 14.44:
+- `MSYS2_ARG_CONV_EXCL="*" clang-cl -### -x hip --offload-arch=gfx1151 <flags> -c t.hip`: `/O2` -> amdgcn cc1 no -O, x86_64 -O3; `/O2 /clang:-Xarch_device /clang:-O3` -> both -O3; `/O1 /clang:-Xarch_device /clang:-Os` -> both -Os; `/Od` -> amdgcn none, x86_64 -O0.
+- Configure only (D:/Develop/aih12w/devo3chk/configure.bat, the documented Windows cmake line with clang-cl x3, OpenBLAS from the SDK, CMAKE_HIP_ARCHITECTURES="gfx1151;gfx90a"), into fresh cfg-<type> dirs, all rc=0. build.ninja: 42 HIP compile statements per type; Release 42/42 and RelWithDebInfo 42/42 carry `/clang:-Xarch_device /clang:-O3`; MinSizeRel 42/42 carry `-Os`; Debug 0 of either. Release FLAGS line: `/DWIN32 /D_WINDOWS /EHsc /GR /O2 /Ob2 /DNDEBUG /clang:-Xarch_device /clang:-O3 -std:c++20 --offload-arch=gfx1151 --offload-arch=gfx90a -MD`; fed through clang-cl -###, the gfx1151, gfx90a and x86_64 cc1 jobs all get -O3.
+
+Jargon: `python utils/jargon.py --port aihwkit` clean. Pushed `moat-sync-f420245` plainly (pre-push hook passed). `advance-head` to 058d8c1. Owed: review of the delta, then revalidation at 058d8c1 (windows-gfx1151 for the windows gate is the one that exercises the change; Linux wave64/wave32 platforms show revalidate since the delta is not inert). CUDA compile is unaffected (the change sits inside `if(USE_HIP)` / WIN32 / MSVC frontend), but per standing rule the nvcc check should be repeated at the new head before presenting.
