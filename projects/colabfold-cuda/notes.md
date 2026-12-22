@@ -8706,3 +8706,7 @@ Also for a person (no decision needed): the before/after wall-time table above w
 - Telemetry: `timeit.sh` (compile 3: the 10.1 build, the 10.2 builds of 18f399fc and e1ce0beb; test 40, both gate chains), `session.sh` start/end. The traces, repeats, affinity swaps and timing ran outside `timeit.sh`.
 - Not run: the ef2 oracle arm (no data on this host), the af3 served-seeds row and the af3-model cases (weights rule), `--gpus=2`, the 4967-token fold, the Boltz-2 stand-ins.
 
+
+## Ruling 2026-12-22 (jeff): the gates must pass under ROCm 10.2
+
+The af3 gate case `boltz2-5caj-atp-affinity` misses its tolerance on MI250 (gfx90a) and MI300X (gfx942) when built with ROCm 10.2 and passes with 10.1 (validation sections of 2026-12-22). jeff ruled that a ROCm 10.1 pass does not count as validation: both cards stay `validation-failed` until the af3 gate passes under ROCm 10.2, the fleet default and what users install. Validators and porters build and run with 10.2 and name the ROCm version next to each number. A read-only job on mi200 (plan `colabfold-cuda-af3-affinity-rocm102-gfx90a.md`) is finding which kernel the 10.2 compiler changed.
