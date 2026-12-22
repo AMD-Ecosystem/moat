@@ -3444,3 +3444,30 @@ Round-specific tests, in both full runs: `Linalg/*` 24/24, including `LU/0`, `LU
 - `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
 
 Verdict: completed at a187de7f3 on linux-gfx90a. No new findings.
+## Validation 2026-12-22 (linux-gfx1100 at a187de7f3, full GPU run): completed
+
+Revalidation of fix round `moat-fix-7509` at a187de7f3a394513b82ee482dea244bcaec8ee35 (the mixed delta 5b6b36615..a187de7f3: double svd3x3 masks, LUCUDA Blob-held getrf status/workspace, voxelize size-pass null arithmetic, new Float64 KernelOps check and EstimateColorGradients test). Host: AMD Radeon Pro W7800 48GB (gfx1100, wave32), HIP_VISIBLE_DEVICES=0 as pinned by the dispatcher. Fresh fork clone checked out at a187de7f3 (local `main` = upstream/main for jargon.py); nothing pushed to the fork. Every run serial, `ulimit -c 0`, `timeout -s KILL`, wrapped in `utils/timeit.sh Open3D test`, HOME at a job-local directory holding a copy of open3d_data, no OPEN3D_DATA_ROOT, PYTHONPATH unset.
+
+Toolchain, job venv (Python 3.11.17), installed with PYTHONPATH unset from https://stable.repo.amd.com/rocm/whl-next/ (extra index pypi): `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0`, `torch[device-gfx1100]==2.15.0+rocm10.2.0`; `rocm-sdk init`; a `00amdsmi.pth` putting `<R>/share/amd_smi` first; then python/requirements_build.txt, requirements.txt, requirements_test.txt, yapf, scipy, `typing_extensions>=4.15`. hipconfig 7.17.26434, AMD clang 24.0.0git (bdc35841c97f), GCC 13.3.0, CMake 3.31.6, Ninja 1.13.0. torch 2.15.0+rocm10.2.0, `torch.cuda.get_device_name(0)` = AMD Radeon Pro W7800 48GB.
+
+Builds (agent_space/build.sh: the 5b6b36615 gfx1100 recipe unchanged, cmake options as in "Validation 2026-12-05 (linux-gfx90a at 5b6b36615)" with `-DCMAKE_HIP_ARCHITECTURES=gfx1100`; `cmake --build <dir> -j $MAX_JOBS (10) -- -k 0`):
+- `agent_space/b`, default (ENABLE_CACHED_CUDA_MANAGER ON), Python module + PyTorch ops, `--target tests python-package`: configure "Building PyTorch for GPU arch: gfx1100"; [991/991] rc 0, 0 FAILED, 613 s. `lib/python_package` installed into the job venv (`--no-deps --force-reinstall`): `open3d.__version__` 0.20.0+a187de7f3, `o3d.core.cuda.device_count()` 1, `open3d.ml.torch` imports.
+- `agent_space/bnc`, the same plus `-DENABLE_CACHED_CUDA_MANAGER=OFF -DBUILD_PYTHON_MODULE=OFF -DBUILD_PYTORCH_OPS=OFF`, `--target tests`: CMakeCache `ENABLE_CACHED_CUDA_MANAGER:BOOL=OFF`; [838/838] rc 0, 0 FAILED, 437 s.
+
+| run | result |
+|---|---|
+| b (cache ON): `bin/tests --gtest_filter='-CUDAUtils.*MultiThreaded*'` (Dataset.* included) | 1879 ran: 1850 pass, 28 skip, 1 fail = the known `NNSParityTest.KnnSearchHighDimParityCPU/1` (valid_ratio 0.834, which is also upstream CUDA's score on the H100); 149 s; process rc 1 from that test only; no "leaking memory blocks", no terminate. Linalg 24/24 (LU/0, LU/1, LUIpiv/0, LUIpiv/1, KernelOps/0, KernelOps/1 with the new Float64 solve_svd3x3 check), `PointCloud/PointCloudPermuteDevices.EstimateColorGradients/0` and `/1` OK, HashMap 22 OK, VoxelBlockGrid 15 OK, Dataset 33 OK |
+| bnc (cache OFF): same command | 1879 ran: 1850 pass, 28 skip, 1 fail (same known test, valid_ratio 0.834); 133 s; Linalg 24/24 + EstimateColorGradients 2/2 (LU/1 41 ms, LUIpiv/1 OK); no "src_ptr is not a CUDA pointer", no leak report, no terminate |
+| `python/test` without ml_ops (`pytest --rootdir $T $T -p no:randomly -n 0 -q --ignore=$T/ml_ops`) | 976 pass, 14 skip, 0 fail, rc 0 |
+| `python/test/ml_ops` (`pytest --rootdir $T $T/ml_ops -p no:randomly -n 0 -q -rs`) | **7358 pass, 114 skip, 0 fail**, rc 0 (71 s). Skips as at 5b6b36615: TF ops not built / no tensorflow, allow_tf32 needs a GPU ml backend, test_knn_search GPU metric limits, empty parameter sets |
+| `ml_ops/test_voxelize.py` alone (same pytest options) | 2688 pass, rc 0 (already inside the ml_ops run above; run on its own to state the count) |
+
+Same counts as this host at 5b6b36615 except +2 C++ tests (the new EstimateColorGradients/0 and /1), and the same as the review's gfx942 runs at a187de7f3. No repeat or stress loops this round (KnnSearchTiled x20, HashMap x30, VoxelBlockGrid x5 not rerun; the delta touches none of them). `CUDAUtils.ScopedStream{Manually,Automatically}MultiThreaded` left out as before.
+
+### Other gates
+- CUDA compile check (nvcc) at a187de7f3: not run here. This job has no CUDA toolkit, no CUDA torch and no GL dev prefix. Still owed at the moat-fix-7509 head (see the review a3cd7fed7..a187de7f3, "Not re-run here"); the three upstream fix branches with the same file content compiled with nvcc 12.8 in the 2026-12-17 gfx942 porter round.
+- `python3 utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622.
+- Docs: docs/compilation.rst carries "AMD GPU support (ROCm/HIP)" (unchanged by the round).
+- `git -C projects/Open3D/src status --porcelain`: only the configure-generated untracked docs/dev_wheels.rst and docs/sycl.rst.
+
+Verdict: completed at a187de7f3 on linux-gfx1100. No new findings.
