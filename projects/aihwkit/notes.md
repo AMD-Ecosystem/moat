@@ -1685,3 +1685,53 @@ CUDA: no nvcc on this host, so not compiled. The only CUDA-reachable source chan
 1. Reviewer on 990ed6d..357bee1.
 2. windows-gfx1151: the commands now in `developer_install.rst`, with no workaround, then the full test set. The other platforms' evidence at 990ed6d is superseded by the mixed delta.
 3. nvcc compile at 357bee1.
+
+## CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1
+
+Scope: compile and link only, Linux host without an NVIDIA GPU; nothing ran on a GPU. Run on 2026-12-22 UTC. No role taken, no state changed, nothing pushed to the fork. Port tip 357bee199f0b920bad64cbd1beac1a29da7477ba (detached in a fresh fork clone) built beside upstream f420245ee2999e98916cad6ee98bbab87c6e6d63 (IBM/aihwkit master, detached worktree) as the control. Supersedes the 990ed6d entry above.
+
+### What changed since 990ed6d
+
+Four commits (a8681f7, 2884835, fe085fb, 357bee1), and none changes the CUDA path:
+
+- `src/rpucuda/cuda/cuda_buffer.h`: the `hipcub::` branch sits under `defined(USE_HIP)`. With its `#include` lines removed, `g++ -E -P` gives the same output at f420245e, f708ce69, 990ed6d and 357bee1 without `USE_HIP`, both with and without `RPU_TORCH_CUDA_BUFFERS` (qualifier `::cub::`). Only `-DUSE_HIP -DRPU_TORCH_CUDA_BUFFERS` differs, and only at 357bee1 (`hipcub::`).
+- `CMakeLists.txt`, `cmake/dependencies_hip.cmake`, `src/aihwkit/simulator/CMakeLists.txt`: the additions take effect only with `USE_HIP` and `WIN32`; the stubgen command now goes through `RPU_STUBGEN`, which is still plain `stubgen` for CUDA.
+- `pyproject.toml`, `uv.lock`: a `win32`-only scikit-build marker. `developer_install.rst`: documentation.
+
+### Toolchain
+
+The container had no CUDA 12.8 toolkit, so one was assembled in the job directory from NVIDIA's redist archives (`redistrib_12.8.1.json`, every sha256 checked): nvcc V12.8.93, cudart and cccl 12.8.90 (CUB 2.7.0), cublas, curand, cusolver, cusparse, cufft. GCC 13.3.0. Job-private Python 3.12.3 venv with torch 2.11.0+cu128, scikit-build 0.19.1, pybind11 3.1.0, cmake 4.5.1, ninja 1.13.2, numpy 2.5.5, mypy. OpenBLAS 0.3.26: Ubuntu debs unpacked in the job directory.
+
+```
+export PATH=$V/bin:$C/bin:$PATH CUDACXX=$C/bin/nvcc; unset PYTHONPATH      # C = the CUDA 12.8 root, O = the OpenBLAS deb root
+python setup.py build_ext -j60 --inplace -DUSE_CUDA=ON "-DRPU_CUDA_ARCHITECTURES=80;90" -DRPU_BLAS=OpenBLAS \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=TRUE -DCMAKE_CUDA_COMPILER=$C/bin/nvcc "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$PB" \
+  -DPython_EXECUTABLE=$V/bin/python -DPython3_EXECUTABLE=$V/bin/python -DCUDAToolkit_ROOT=$C -DCUDA_TOOLKIT_ROOT_DIR=$C \
+  -DOpenBLAS_INCLUDE_DIR=$O/usr/include/x86_64-linux-gnu/openblas-pthread \
+  -DOpenBLAS_LIB=$O/usr/lib/x86_64-linux-gnu/openblas-pthread/libopenblas.so
+```
+
+### Result
+
+| | 357bee1 (port) | f420245e (upstream control) |
+|---|---|---|
+| build | rc=0, 222 s (both ran concurrently) | rc=0, 221 s |
+| compiler and CMake warnings / errors | 0 / 0 | 0 / 0 |
+| CUDA objects (.cu.o) | 37 | 37 |
+| gencode | sm_80 + sm_90 on all 37 | same |
+| rpu_base .so | 133785272 bytes | 133785272 bytes |
+| exported dynamic symbols | 6541 | 6541 |
+| `rpu_base.cuda.is_compiled()` (import only) | True | True |
+
+`RPU_USE_TORCH_BUFFERS` was at its default ON, so the edited part of `cuda_buffer.h` was compiled (`RPU_TORCH_CUDA_BUFFERS` in both builds). The only warnings in the logs are setuptools' own `SetuptoolsWarning` lines, the same in both.
+
+- Compile commands: `compile_commands.json` (75 entries) is byte-identical between the two builds once the source root is normalized.
+- Four-way configure with the same options (cmake directly, since scikit-build 0.19.1 rejected `--cmake-only`): `compile_commands.json` is identical at f420245e, f708ce69, 990ed6d and 357bee1. `build.ninja`, link rules included, is identical at f708ce69, 990ed6d and 357bee1; upstream's differs only in not listing `cmake/dependencies_hip.cmake` as a CMake regeneration input.
+- Exported symbols: identical after normalizing nvcc's per-build hashes and numeric suffixes.
+- Device code: `cuobjdump -sass` of all 37 objects (16.8 million lines per build) hashes the same object by object, after the same normalization.
+
+No CUDA-path difference beyond f708ce69: `git diff 350ff34 f708ce69` and `git diff f420245e 990ed6d` are identical apart from `index` lines, and 990ed6d..357bee1 adds nothing the CUDA build sees (above).
+
+Fork tree: `git status --porcelain` empty at both commits.
+
+Verdict: CUDA gate PASS (compile and link, sm_80 + sm_90) at 357bee1. This closes item 3 of "Owed next" in the entry above. Still owed there: the review of 990ed6d..357bee1 and the platform revalidations.
