@@ -2058,6 +2058,19 @@
     "note": "Tutorial/book code (PMPP 4th Ed learning materials)",
     "reason": "not-a-target"
   },
+  "pyg-team/pytorch_geometric": {
+    "by": "jeffdaily",
+    "decided": "2026-12-22T22:17:51Z",
+    "disposition": "skip",
+    "full_name": "pyg-team/pytorch_geometric",
+    "note": "Covered by the pyg-lib project: PyG is pure Python and its compiled ops live in pyg-lib, so pyg-lib's validation runs PyG's GPU test suite. Revisit PyG's ROCm install docs (they point to Looong01/pyg-rocm-build) once pyg-lib's ROCm support is merged upstream. Answers port request AMD-Ecosystem/moat#22.",
+    "reason": "other",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
+    "repo_id": 106024057
+  },
   "pytorch/ao": {
     "decided": "2026-05-29T23:57:04Z",
     "disposition": "skip",
