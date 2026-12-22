@@ -1,2 +1,11 @@
 {"kind":"session","ts":"2026-12-22T20:35:51Z","epoch":1797971751.48131,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-22T20:54:16Z","epoch":1797972856.603714,"event":"end","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T21:46:39Z","epoch":1797975999.753093,"event":"start","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-22T21:56:29Z","phase":"compile","seconds":0.002,"exit":127,"cmd":"./run build_local libcucim release"}
+{"kind":"phase","ts":"2026-12-22T21:57:09Z","phase":"compile","seconds":0.147,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/mi300b-20261222-134459-port-cucim-prompt/moat/projects/cucim/src/run build_local libcucim release"}
+{"kind":"phase","ts":"2026-12-22T22:03:12Z","phase":"compile","seconds":269.052,"exit":2,"cmd":"bash -c cd projects/cucim/src && ./run build_local libcucim release"}
+{"kind":"phase","ts":"2026-12-22T22:06:58Z","phase":"compile","seconds":8.223,"exit":2,"cmd":"bash -c cd projects/cucim/src && ./run build_local libcucim release"}
+{"kind":"phase","ts":"2026-12-22T22:10:32Z","phase":"compile","seconds":17.413,"exit":2,"cmd":"bash -c cd projects/cucim/src && ./run build_local libcucim release"}
+{"kind":"phase","ts":"2026-12-22T22:11:21Z","phase":"compile","seconds":10.729,"exit":2,"cmd":"bash -c cd projects/cucim/src && ./run build_local libcucim release"}
+{"kind":"phase","ts":"2026-12-22T22:12:02Z","phase":"compile","seconds":20.843,"exit":0,"cmd":"bash -c cd projects/cucim/src && ./run build_local libcucim release"}
+{"kind":"session","ts":"2026-12-22T22:28:30Z","epoch":1797978510.43772,"event":"end","platform":"linux-gfx942"}

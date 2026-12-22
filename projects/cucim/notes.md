@@ -139,3 +139,71 @@ For `faults-numerics.md`. Converting a `double` at or above 2^63 to `int64` give
 - 2026-12-22 (jeffdaily): the porter starts on linux-gfx942; the Python tests (`cucim.skimage`, `cucim.core`) run on linux-gfx1100 before the round is called ported.
 
 - 2026-12-22 (jeffdaily): cuslide2 stays in scope as the last phase (after skimage/core, cuslide on rocJPEG, hipFile, packaging). ROCm has no nvImageCodec counterpart; the codec layer uses libtiff, the shared rocJPEG processor (GPU JPEG), and the CPU codecs for JPEG 2000, LZW and deflate, which the README and release notes name as CPU-decoded (CUDA decodes them on the GPU through nvJPEG2000/nvTIFF in cuslide2).
+
+## Porter round 1 (2026-12-22, linux-gfx942, fork e8e3daa)
+
+Phases 1 to 4 of the plan are done and pushed: `helper.h`, HIP build of libcucim / cumed / bindings, skimage and core, cuslide on rocJPEG with hipFile. **Next: packaging (phase 6 of the plan, which Jeff's order puts before cuslide2), then cuslide2.** The round stopped at this boundary because it was past the round budget. The state stays `porting`; the work lock is released.
+
+### Results (MI300X, ROCm 10.2.0 wheels, CuPy 14.2.0 ROCm release wheel, Python 3.12.3)
+
+| suite | result |
+|---|---|
+| `cucim.skimage`, `cucim.core`, `tests/unit/core` (6 shards x 10 workers) | 17441 passed, 0 failed, 245 skipped (vendored 3004, transform 1239, filters+morphology 9284, measure 1651, feature+segmentation+restoration 493, rest+core 1770) |
+| `python/cucim/tests` without `unit/core`, default plugin, serial | 163 passed, 0 failed, 19 skipped (15 need cuslide2, 3 upstream gh-998, 1 upstream gh-626) |
+| `cucim_tests` | 16 of 17 cases, 1150 of 1151 assertions; the failing case opens the private `philips_tiff_000.tif` |
+| `cuslide_tests` | 2 of 3 cases, 1252 of 1253 assertions; same missing file |
+| `interleave.hip` for all 25 Linux targets with `--offload-compress` | compiles, 11.7 KB object |
+
+With 6 or 8 workers `test_read_region_cuda_memleak` fails: it measures memory used on the whole device. It passes alone, and 60 rounds of batched reads stay at 818 MiB.
+
+### Commands
+
+Everything is in the job directory. The venv is `$FLEET_VENV/py312`, because the pip guard refuses paths outside `$FLEET_VENV`. OpenSlide (headers from tag v4.0.0, library from the `openslide-bin` wheel) sits in a prefix that `CONDA_PREFIX` names for the build only; yasm comes from an unpacked Ubuntu package.
+
+    export ROCM_PATH="$(rocm-sdk path --root)" CMAKE_PREFIX_PATH="$(rocm-sdk path --root)" MAX_JOBS=38
+    CONDA_PREFIX=<openslide prefix> CUCIM_ENABLE_HIP=ON ./run build_local all release
+    bash test_data/gen_images.sh
+    CUCIM_TESTDATA_FOLDER=$PWD/test_data LD_LIBRARY_PATH=<openslide prefix>/lib build-release/bin/cucim_tests   # run from python/cucim/src/cucim/clara so the plugins are found
+    cd python/cucim && PYTHONPATH=src python -m pytest -n 10 src/cucim tests/unit/core
+
+`run` finds its top directory from the current directory's git root, so start it inside the fork; `utils/timeit.sh` changes directory first.
+
+### rocJPEG against libjpeg-turbo
+
+One tile, plane by plane: Y, Cb and Cr at most 1 apart; RGB at most 3 apart when libjpeg-turbo also upsamples without interpolation. Through `CuImage`: at most 3 for 4:4:4 and for RGB tiles, with and without JPEGTables; equal for progressive and 48x48 tiles, which take the CPU path with a warning. 4:2:2 and 4:2:0 tiles differ from `device="cpu"` at sharp color edges (mean 2.4 and 3.3 on a photograph) because rocJPEG repeats chroma samples and libjpeg-turbo interpolates. A 2-pixel stripe pattern differs by 45 on average for the same reason, and by the same amount between libjpeg-turbo's own two modes.
+
+### Deviations from the plan
+
+- P1/P5: the float16 trait specializations are kept on HIP. Dropping them makes `is_floating_point<float16>` false; keeping them also fixes P5.
+- P7: on HIP the `max_dynamic_shared_size_bytes` setter is skipped (`hipFuncSetAttribute` returns `hipErrorUnknown`; HIP has one limit).
+- `random_walker(mode="bf")` works through `splu` (factorization on the CPU by SciPy, solve on the GPU).
+- hipFile rejects pinned and managed memory ("Memory type backing pointer is incompatible with hipFile"), so they use the POSIX path.
+- `run build_local all` skips cuslide2 in HIP builds until its phase. Remove that then.
+- The change in `cufile_driver.cpp` for a failed `cuFileDriverGetProperties` also applies to CUDA: default cache sizes instead of a message and 0.
+- The spline prefilter's fp64 ratio falls back to 64 on ROCm because CuPy has no such constant. Results are right; the crossover to the warp kernel is not tuned for MI300X.
+
+### Open: device-to-host copies lose data now and then (not cuCIM)
+
+In about half of the parallel runs of `filters/tests/test_separable_filtering.py`, one comparison fails with 64 to 192 wrong consecutive values. What is established:
+
+- The GPU data is right. A second `cp.asnumpy` of the same array is correct, and the first host copy stays wrong, so bytes were not written to the host buffer.
+- 34 of 36 recorded holes start exactly on a 4 KiB page of the host buffer. The usual sizes are 256, 512 and 768 bytes. Of 35 failures, 34 were right after the second copy; the other was not looked into. The hole is nearly always in the first array copied after the kernels.
+- `HSA_ENABLE_SDMA=0` does not help.
+- With five copies of the file at 10 workers each, 8 rounds per setting: see the counts below. `GPU_PINNED_MIN_XFER_SIZE=100000`, which turns off pinning of pageable host memory in the HIP runtime, removed every failure.
+- Loops of plain CuPy (`asnumpy` of a fresh kernel result, 1 and 30 processes, about 177,000 copies) did not reproduce it, so there is no standalone reproducer yet. ROCm 10.2.0, amdgpu 6.16.13, one MI300X, HIP device 7.
+
+This can fail any test on this host that compares through host memory. Rerun a failure of this shape alone before reading it as a port defect. The variable is a diagnostic; it is not set anywhere in the port.
+
+| setting | runs | runs with a failure | failed tests |
+|---|---|---|---|
+| default | 40 | 23 | 29 |
+| `GPU_PINNED_MIN_XFER_SIZE=100000` | 40 | 0 | 0 |
+
+### What the review must check
+
+- **gfx1100 Python run: owed.** This host has no wave32 GPU. Run `cucim.skimage`, `cucim.core` and `tests/unit/core` on linux-gfx1100 at the round's head before the project is called ported. Watch `WARP_MASK` in the spline prefilter and the float-to-int64 conversion. Query rocJPEG's capabilities there before the first decode.
+- **CUDA compile with nvcc on the mi355 host: owed.** It covers `helper.h`, the `CUCIM_ENABLE_HIP=OFF` paths of all CMake files, `cufile_driver.cpp`, `cufile_stub.cpp`, `ifd.cpp`, and the changed kernel preambles.
+- Corrupt JPEG tiles end to end on a GPU: **not run.** The host-side parser was tested alone (ASan, UBSan, every prefix up to 900 bytes): it flags a stream without scan data and garbage, which `RocJpegDecoder::decode` turns into an error before any rocJPEG call, and a truncated stream, which goes to the CPU. The combined run was blocked by the harness's safety check, and the request forbids such streams on a shared GPU. Read `decode()` in `librocjpeg.cpp` with that in mind.
+- `RocJpegProcessor::request` restates the tile selection of `NvJpegProcessor::request`; compare the two.
+- `examples/cpp/CMakeLists.txt.examples.release.in` still names the CUDA language.
+- Not tested: a real Aperio or Philips slide, a second GPU (`device="cuda:1"`), a runtime-only ROCm install (VA-API driver name), beside torch. The last two belong to packaging. RPATHs in the copied `.so` files still name the build tree.
