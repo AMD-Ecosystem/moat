@@ -10144,3 +10144,78 @@ Controls, MI355X:
 2. **This card's generic path misses the oracle too** (`data-5caj-seq` fast 2.30e-2 with all nine switches off), and turning off any of four native kernels alone sends `data-5caj-seq-model3` over the bound. 5CAJ from its sequence alone is undetermined (22 A from the crystal, pLDDT 31), as 1BRS from its sequences was when it got its own bound (`ORACLE_BOUND_CASE`). Whether the 5caj sequence-only cases need the same treatment, or this card's generic path is wrong there, is a ruling for a person; the all-off arm is not a shipped path, so it does not enter this card's verdict.
 3. **Part 1.** I did not record the carry-forward because the failure stands at the same head (above). If you want this card's 18f399fc record to show the inert delta as well, it is `carry-forward colabfold-cuda linux-gfx950 18f399fc binary-equiv --host-checked` after the failure is resolved or ruled.
 4. **The oracle data** is in this job's directory (`<job>/oracle/data`, `weights-*`, the params and the reference clone), which the fleet may clean up. Recommendation: copy `data-*` and `weights-*` into `~/.cache/localfold-af2-oracle-nojit/` on this host (and the JIT copies into `~/.cache/localfold-af2-oracle/`), as the MI300X host keeps them, so the next MI355X validator needs no regeneration. I did not write outside the job directory.
+
+## Validation 2026-12-22 (linux-gfx90a, MI250X, validator; 18f399fc, the gfx942 matrix-core kernels; TheRock ROCm 10.2.0 wheels, with a ROCm 10.1.0 comparison): FAILED under ROCm 10.2, af3 affinity binder probability; every gate passes when built with ROCm 10.1
+
+**Verdict: `validation-failed` at `18f399fc51b60a561a51d4f420652b80ebddf832`.** With this host's ROCm 10.2.0 (the fleet default) the af3 gate misses one case, `boltz2-5caj-atp-affinity`: binder probability 0.3117 against 0.3305, 0.0188 off with a tolerance of 0.01. The af2 and ef2 gates pass. The commit under validation did not cause the miss: `e1ce0beb` built with 10.2 gives the same bytes. What changes the result is compiling cf-af3 with 10.2 instead of 10.1. Built with ROCm 10.1.0, the toolchain of this card's earlier records, the head passes all three gates. The brief asked for `completed` because the gates ran here; it did not foresee a miss, so the choice is left to jeff (question below).
+
+Setup: fresh recursive clone of `moat-port` at `projects/colabfold-cuda/src` (`cpp` @ `e81cee2d`). GPU 3 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=3`; `amd-smi process -g 3` empty before and after), one GPU process at a time, `ulimit -c 0`, `timeout -s TERM -k 600`. amdgpu 6.16.6, kernel 6.8. ROCm 10.2.0: hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`. ROCm 10.1.0: HIP 7.16.26385, clang 24 `d6f6cb69`, in the job venv only. This host had no cached weights; `fetch-weights <name>` fetched the AF2 five (model_1/2/3_ptm, model_1/5_multimer_v3), boltz2, intellifold2, opendde (v1), openbind0 and ef2-fast-600m with esmc_600m. No AlphaFold 3 weights, no `--accept-model-terms`. No baseline file written, no fork commit.
+
+### Build and binary identity (MI250X, gfx90a, ROCm 10.2.0)
+
+```
+bash build.sh af2 af3 ef2        # README command, at e1ce0beb and then at 18f399fc, same clone and path; exit 0 both, about 335 s each
+python3 utils/codeobj_diff.py <e1ce0beb binaries> <18f399fc binaries>
+```
+- `verdict=identical`: cf-af2 (68 exports), cf-af3 (70), cf-ef2 (63), exported symbols and device ISA. The raw `.hip_fatbin` sections are byte-identical too: cf-af2 `5335f2f3` (10,192,808 B), cf-af3 `46cfd2c0` (14,416,248 B), cf-ef2 `0a022d6a` (10,671,760 B).
+- The whole binaries differ, as expected from the changed host code: `e1ce0beb` cf-af2 `6086983b`, cf-af3 `86cf457a`, cf-ef2 `2bf26aea`; `18f399fc` `90eed4d3` / `0f1af5f7` / `2ffa5a62`.
+- Host delta read: every new condition is keyed on the gfx950 or gfx942 name, so it is false on gfx90a. This agrees with the review.
+- e1ce0beb build log: 0 `error:` lines, 610 `warning:` lines. The head's counts were not captured (that shell call hit its time limit during the build; the build itself recorded exit 0).
+
+### Gates at 18f399fc (MI250X, gfx90a; both ROCm versions)
+
+```
+python3 audit_run.py ef2/gate.py --tmp=<dir>        # audit_run.py (uncommitted) runs the gate unchanged and prints each gate-baseline file opened
+python3 audit_run.py af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python3 audit_run.py af2/gate.py --tmp=<dir>
+```
+
+| MI250X gate | baseline file opened | ROCm 10.2.0 | ROCm 10.1.0 |
+|---|---|---|---|
+| ef2 | `ef2/gate-baseline.mi250x-mi250.json` | exit 0, 8 of 8 folds, served, batch, samples ok | exit 0, same |
+| af3 | `af3/gate-baseline.json` (A100; this card has none) | **exit 1**, 5 of 6 folds, `--defaults rows` ok | exit 0, 6 of 6, `--defaults rows` ok |
+| af2 | `af2/gate-baseline.mi250x-mi250.json` | exit 0, 12 of 12 folds, 2 of 2 refusals, served, batch, multi ok | exit 0, same |
+
+Every served, batched and multi row is rms 0.0000 A against its cold fold, in both columns. The 10.1.0 builds are of the head, in a scratch clone (md5 cf-af2 `8d9e9a61`, cf-af3 `c45af6c7`, cf-ef2 `84e766da`).
+
+| MI250X af3 case (RMSD / pLDDT / pTM) | ROCm 10.2.0 | ROCm 10.1.0 |
+|---|---|---|
+| boltz2-6mrr | 0.580 / 96.48 / 0.8111 | 0.581 / 96.48 / 0.8112 |
+| intellifold2-6mrr | 1.611 / 85.20 / 0.7007 | 1.610 / 85.19 / 0.7007 |
+| openbind0-6mrr | 1.697 / 83.73 / 0.7947 | 1.698 / 83.74 / 0.7946 |
+| opendde-6mrr | 0.819 / 89.58 / 0.8737 | 0.820 / 89.58 / 0.8736 |
+| boltz2-5caj-template | 0.267 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9757 |
+| boltz2-5caj-atp-affinity | 1.746 / 95.59 / 0.9628, IC50 -0.1449, binder **0.3117 MOVED** | 1.760 / 95.61 / 0.9626, IC50 -0.1421, binder 0.3305 |
+
+- The 10.1.0 column, and the 10.1.0 af2 and ef2 folds, equal this card's `ca199dfc` / `e1ce0beb` records to the digit.
+- ef2 on 10.2.0 (MI250X): 6mrr 1.752 / 77.76 / 0.7320, 1qys 0.997 / 85.06 / 0.9009, 5caj 1.787 / 91.68 / 0.9456, 1brs-complex 0.538 / 94.46 / 0.9660, 6mrr-gol-sep3 1.569 / 77.69 / 0.7418 (ligand 0.041), dna-duplex 57.31 / 0.1601 (nucleic 0.035), rna-hairpin 61.30 / 0.0625 (0.036), kras-sotorasib 86.97 / 0.9350 (ligand 0.017, covalent 1.730).
+- af2 on 10.2.0 (MI250X): equal to the `e1ce0beb` record except 1brs-multimer-template 0.285 / 94.92 / 0.8924 (0.282 / 94.92 / 0.8922), 5caj-msa pTM 0.9135 (0.9136), 5caj-msa-defaults pTM 0.9145 (0.9146) and 1brs-multimer-template-model5 pLDDT 95.75 (95.76).
+
+### What moves the affinity (MI250X, one fresh process per run, idle card)
+
+| cf-af3 commit | compiled with | libraries | flags | runs | RMSD | log10 IC50 | binder | PDB md5 |
+|---|---|---|---|---:|---:|---:|---:|---|
+| 18f399fc | 10.2.0 | 10.2.0 | default | 2 | 1.746 | -0.144860864 | 0.311695009 | `86ddc420` |
+| e1ce0beb | 10.2.0 | 10.2.0 | default | 2 | 1.746 | -0.144860864 | 0.311695009 | `86ddc420` |
+| 18f399fc | 10.2.0 | 10.1.0 | default | 2 | 1.746 | -0.144860864 | 0.311695009 | `86ddc420` |
+| 18f399fc | 10.1.0 | 10.1.0 | default | 2 | 1.760 | -0.142117262 | 0.330533832 | `7a9533a8` |
+| 18f399fc | 10.1.0 | 10.2.0 | default | 1 | 1.760 | -0.142117262 | 0.330533832 | `7a9533a8` |
+| 18f399fc | 10.2.0 | 10.2.0 | `--f32` | 1 | 1.780 | -0.142117321 | 0.330533803 | `dd97451e` |
+| e1ce0beb | 10.2.0 | 10.2.0 | `--f32` | 1 | 1.780 | -0.142117321 | 0.330533803 | `dd97451e` |
+
+- Established: the result is deterministic; it does not depend on the commit or on which ROCm's hipBLASLt, rocBLAS and HIP runtime are loaded; it follows the compiler version; and `--f32` under 10.2 stays on the baseline. Libraries were swapped with `LD_LIBRARY_PATH`; for the 10.2-built binary on 10.1 libraries, `LD_DEBUG=libs` confirmed the load.
+- Not established: which kernel's code generation changed, and whether 10.2's code is less accurate or only different. No kernel bisection was done. The likely route is the one the review measured on MI355X, where a small change in the first fold changes which tokens the affinity crop keeps and the output steps between a few values; the crop was not inspected here.
+- 0.3117 is a value not recorded before on any card. Other cards' af3 records are on ROCm 10.1.0, so they say nothing about this case under 10.2.
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (local `main` created from `origin/main`).
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone, in `cpp/` and in the scratch clone; HEAD `18f399fc`.
+- CUDA gate: not repeated; recorded at this head in "Review 2026-12-22 (linux-gfx950 ...)". No nvcc on this host.
+- Documentation: README's ROCm paragraph matches what was built here.
+- Telemetry: exit codes are in `stats.jsonl`. The first gate chain's own `rc=` log lines are not usable (they captured `date`'s status).
+- Not run: the af2 oracle arm (no oracle data here), the ef2 oracle arm, af3 served/batch arms, `test_trunk.py`, the switch arms, timings.
+
+### Question for jeff
+
+Does this card count as validated on the ROCm 10.1.0 evidence, with the 10.2 affinity step tracked separately, or must the af3 gate pass under 10.2 first? Until that is answered the record stays `validation-failed`, because 10.2 is the fleet default and a gate failed there. Recommendation: keep it failed until a porter has bisected which kernel changes the first fold under 10.2 (`--no-fp8` and the `--no-mfma-*` switches select nothing on this card, so it needs per-kernel builds) and checked that kernel's error against `--f32`. If the error is no larger than under 10.1, the choice is between a per-card af3 baseline and a wider binder tolerance, and both are yours. Running this one case with ROCm 10.2 on the MI300X, MI355X and W7800 would show whether other cards step too.
