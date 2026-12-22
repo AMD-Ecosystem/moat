@@ -2684,3 +2684,199 @@ print("ok", a.numpy().sum(), flush=True)
 ## Ruling: gfx1201 Phase 3 evidence at 67342f9f (2026-12-22)
 
 jeff ruled (a): the "Phase 3 check (linux-gfx1201), 67342f9f" results are accepted as gfx1201's Phase 3 evidence as they stand. The one-GPU full suite is clean at `--maxjobs 2` (9461 OK); each two-GPU suite failed one test on device out-of-memory (the HIP allocation cache filling the 16 GiB card, then ROCm/rocm-systems#17242 where the OOM hits `hipMallocAsync`), and each such test passes alone 3 of 3. No two-GPU rerun at `--maxjobs 1`. Validators on 16 GiB cards run the suite at `--maxjobs 2` (see "For validators (added)" in that section).
+
+## Release-notes check (linux-gfx90a), 67342f9f
+
+2026-12-22, requested by jeff Daily: three bullets of the draft 1.18 release notes were carried from 1.17 without a 1.18 run. Evidence only: orient run only to sync, no lock, no stage or platform change, fork not edited or pushed. One MI250X GCD (`gfx90a:sramecc+:xnack-`, 64 GiB), dispatcher pin `HIP_VISIBLE_DEVICES=0` kept, no GPU process before the runs. Every GPU run under `ulimit -c 0`, a `timeout` and (for Warp) a fresh `WARP_CACHE_PATH`, cwd outside the tree.
+
+| item | verdict on gfx90a at `67342f9f` |
+|---|---|
+| 1. MI250 texture bullet | **still holds** |
+| 2. CLOSEST with an explicit LOD, 1/512 texel | **not confirmed here, and it does not apply to MI250**: 0 of 65536 differ. The effect was measured on gfx1100, and MI250 cannot show it (below). It still needs a 1.18 run on a GPU that has the explicit-LOD instruction (gfx1100 or gfx1201) |
+| 3. `__frsqrt_rn` / `__fsqrt_rn` | **still holds**: 11.04 % and 15.11 % wrong, max 1 ulp |
+| texture tests | **Ran 176 in 45.8 s, OK (skipped=4)**, 0 `Warp CUDA error` lines |
+
+### Environment
+- ROCm 10.2.0 wheels, `device-gfx90a` included, were already linked into the job venv from the image (`python -m rocm_sdk version` 10.2.0; Python 3.11.18, numpy 1.26.4), so session 1's `pip install` was not needed. `usd-core` and `nlopt` not installed.
+- git-lfs is not on this host: v3.8.1 from its GitHub release, sha256 checked, unpacked in the job directory.
+- Fresh clone with `GIT_LFS_SKIP_SMUDGE=1`, detached at `67342f9f0173b0b19c797c33ee9ddfc4485e5088`, `git lfs pull` (72 files, `git lfs fsck` OK), push URL `DISABLED`.
+- `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a --no-rocm-rpath -j 64`: "Warp build succeeded", 40 warning lines. `git status --porcelain --untracked-files=no` empty at the end.
+- The probes and the test run shared the one GPU at the same time, so no timing here is a benchmark.
+
+### Where the evidence was
+warp-1.17's notes hold only item 2 ("Phase 3 check (linux-gfx1100), 4c51188a", Hardware-sampled textures); 1.17 was not tested on MI250. Item 1 is from warp-1.14 `notes-archive.md` (Evidence session 2, linux-gfx90a, `c9595bce`) and warp-1.15 `notes-archive.md` (`189e2531`, `d6123863` and "Validation 2026-12-01 (linux-gfx90a): d6123863"). Item 3 is from warp-1.14 `notes-archive.md` (Porting session 5, item 5, gfx950; and the wave32 snippet probe). `sdf_probe.py`, `tex_capture.py`, `tex_alias.py`, `interop3d.py` and `tex3d.cpp` were run verbatim from those notes. `tex_hw.py`, `tex_closest.py`, `rsq.hip`/`judge.py`, `snipsq2.py` and `frsqrt.py` were container-local and are lost: they were rewritten from their descriptions (random seeds differ), and the two behind items 2 and 3 are kept below.
+
+### Item 1: hardware and software sampling on gfx90a
+`c9595bce`, `189e2531` and `d6123863` are ancestors of `67342f9f`.
+
+| check | original (1.14 / 1.15) | at `67342f9f` |
+|---|---|---|
+| `is_texture_hardware_supported`, `is_texture3d_hardware_supported` | True, False | True, False |
+| `sdf_probe.py cuda:0`: SDF (3D linear) vs CPU, vs analytic, RGBA8 (2D) vs CPU | 5.96e-08, 1.28e-03, 2.52e-03 | 5.96e-08, 1.28e-03, 2.52e-03, PASS |
+| `sdf_probe.py cpu` | 0, 1.28e-03, 0 | 0, 1.28e-03, 0, PASS |
+| `tex_capture.py cuda:0`, replays 0 to 2 | 1.19e-07 each | 1.19e-07 each, PASS |
+| `tex_alias.py cuda:0`, plain and captured | 0 of 2048 wrong | 0 of 2048 wrong, PASS |
+| `image_sample` count: `tex_capture.py` module (3D), `sdf_probe.py` module (one 3D, one 2D) | 0, 1 | 0, 1 |
+| `tex3d`: 3D texture object, linear filter / `POINT=1` | 801 / 0 | 801 / 0 (1D and 2D: 0) |
+| `interop3d.py`: 2D handles / 3D handles | valid / RuntimeError | valid / RuntimeError, with the message of `e78ee32f` |
+| `AMD_LOG_LEVEL=3`, `-k test_texture1d_mipmap` | no `hipMipmappedArrayCreate`, no texture-object call | none of either, and no array creation. Control: `-k test_texture_lod_ignored_without_mipmaps` (hardware) logs 6 `hipArray3DCreate` and 6 `hipTexObjectCreate` |
+
+`tex_hw.py` (new on gfx90a: 4096 random coordinates, no LOD, LOD 0 and LOD 1, GPU against CPU):
+- 1D and 2D with one level: hardware (handle bit 0 clear). CLOSEST exact; LINEAR max 1.64e-03 (1D) and 2.30e-03 (2D), the gfx1100 figures.
+- 1D and 2D with 3 levels: software (handle bit 0 set). CLOSEST exact; LINEAR max 5.96e-08 (1D) and 1.39e-06 (2D).
+- 3D, 1 or 3 levels: software. CLOSEST exact; LINEAR max 5.96e-07.
+
+So "the same results as Warp's CPU textures" is exact for CLOSEST and to the last bits for LINEAR, as the 1.14 text put it.
+
+Interop of the software textures: `cuda_array` and `cuda_texture` raise for mipmapped 1D and 2D textures and work for single-level ones; `surface_access=True` gives a valid `cuda_surface` with one level and is refused with more. Not measured here: "slower than hardware sampling", and the MI300X, MI355X and Windows parts of the bullet.
+
+### Item 2: CLOSEST with an explicit LOD
+Original (gfx1100, 1.17): 1D, 64 texels, 65536 random coordinates; without LOD 0 differ, with LOD 0 129 differ, each within 1.95e-3 (2^-9) texel of a boundary and one texel up.
+
+gfx90a at `67342f9f` (`tex_closest.py`): **0 of 65536 differ in every case**: 1D and 2D, no LOD and LOD 0, 1 level (hardware) and 3 levels (software), random coordinates and coordinates within 2^-7 texel of a boundary. CPU: 0 as well.
+
+This is by construction, not a change from 1.17: gfx90a has no image sample instruction with an explicit level of detail, so since `d6123863` (1.15) `texture.h` drops the LOD there and issues the plain `image_sample`. Checked with the ROCm 10.2.0 compiler: a kernel around `tex1DLod` or `tex2DLod` compiles to a bare `s_endpgm` for gfx90a and to `image_sample_l` for gfx1100; no gfx90a code object of these runs has an explicit-LOD sample.
+
+For the release notes:
+- The sentence is too broad as written: "Where textures are sampled in hardware" includes MI250's single-level 1D and 2D textures, which do not show the effect. Suggested: "On Radeon GPUs, where textures are sampled in hardware, CLOSEST filtering with an explicit LOD can pick the next texel for coordinates within 1/512 of a texel of a texel boundary." Wording is jeff's call.
+- The effect itself has no 1.18 run in these notes. The `texture.h` diff from `v1.17.0-amd0` adds the 32-bit integer check and CUDA-only code and leaves the HIP sample calls alone, so no change is expected (source reading, not a run). `tex_closest.py` below on gfx1100 or gfx1201 settles it.
+
+### Item 3: `__frsqrt_rn` and `__fsqrt_rn`
+Through `wp.func_native` snippets under hipRTC, one intrinsic per module (`rsq.py`):
+
+| form | original, gfx950, every float in [1, 4) | gfx90a, every float in [1, 4) (16777216) | gfx90a, 2^20 random over 2^-60..2^60 |
+|---|---|---|---|
+| `__frsqrt_rn(x)` | 1851555 (11.04 %), max 1 ulp | **1851555 (11.04 %), max 1 ulp** | 116697 (11.13 %), max 1 ulp |
+| `rsqrtf(x)` | identical to `__frsqrt_rn` | identical | identical |
+| `__fsqrt_rn(x)` | 2535452 (15.11 %), 1 ulp | **2535452 (15.11 %), max 1 ulp** | 161681 (15.42 %), max 1 ulp |
+| `sqrtf(x)` | 0 | 0 | 0 |
+| `(float)(1.0 / sqrt((double)x))` | 0 | 0 | 0 |
+| `1.0f / sqrtf(x)` | 26.00 %, max 1 ulp | 4362792 (26.00 %), max 1 ulp | 283832 (27.07 %), max 1 ulp |
+
+The 1.14 wave32 probe over 2^-60..2^60 gave 11.0 % and 27.0 % for `__frsqrt_rn` and `1.0f / sqrtf(x)`. "Warp's own kernels do not use them" also holds: outside the tests, `git grep` finds the two names and `rsqrtf` only as definitions in `cuda_crt.h` (NVIDIA's CRT header).
+
+### Texture tests
+`python -m warp.tests -s autodetect -k warp.tests.cuda.test_texture` (matches `test_texture.py` and `test_texture_compiler.py`): Ran 176, OK, 4 skipped; 108 `cuda_0` and 63 `cpu` cases ok. The 4 skips are "No suitable devices": the three 3D interop registrations and `test_texture_interop_requires_hardware`, the same four as warp-1.14 and 1.15 on this arch. All mipmap cases, `test_texture_lod_ignored_without_mipmaps` and `test_texture_sample_rejects_32bit_int` pass on `cuda_0`.
+
+### Probe sources
+`tex_closest.py`:
+```python
+# CLOSEST sampling, texel index stored as the texel value, against floor(u * W) computed exactly.
+# Random coordinates (65536) and coordinates placed around every texel boundary; no LOD and LOD 0; 1 and 3 mip levels.
+import numpy as np
+import warp as wp
+
+wp.init()
+dev = wp.get_device("cuda:0")
+print(dev.arch_name, "hw 1D/2D", dev.is_texture_hardware_supported, "hw 3D", dev.is_texture3d_hardware_supported)
+W, H = 64, 32
+
+@wp.kernel
+def s1(t: wp.Texture1D, u: wp.array(dtype=float), a: wp.array(dtype=float), b: wp.array(dtype=float)):
+    i = wp.tid()
+    a[i] = wp.texture_sample(t, u[i], dtype=float)
+    b[i] = wp.texture_sample(t, u[i], dtype=float, lod=0.0)
+
+@wp.kernel
+def s2(t: wp.Texture2D, u: wp.array(dtype=wp.vec2f), a: wp.array(dtype=float), b: wp.array(dtype=float)):
+    i = wp.tid()
+    a[i] = wp.texture_sample(t, u[i], dtype=float)
+    b[i] = wp.texture_sample(t, u[i], dtype=float, lod=0.0)
+
+def coords(n, size, seed):
+    r = np.random.default_rng(seed)
+    rnd = r.random(n, dtype=np.float32)
+    k = r.integers(1, size, n)
+    off = r.uniform(-2.0**-7, 2.0**-7, n)  # texels
+    return {"random": rnd, "near-boundary": ((k + off) / size).astype(np.float32)}
+
+def report(label, got, x, size):
+    # x: exact u * size (size is a power of two, so float64 is exact)
+    want = np.minimum(np.floor(x), size - 1)
+    bad = np.nonzero(got != want)[0]
+    msg = f"{label}: {len(bad)} of {len(got)} differ"
+    if len(bad):
+        d = np.abs(x[bad] - np.round(x[bad]))
+        msg += f", max distance to boundary {d.max():.4e} texel, step min/max {(got-want)[bad].min():+.0f}/{(got-want)[bad].max():+.0f}"
+    print(msg)
+
+N = 65536
+kw = dict(filter_mode=wp.TextureFilterMode.CLOSEST, address_mode=wp.TextureAddressMode.CLAMP, normalized_coords=True)
+for mips in (1, 3):
+    for d in (dev, wp.get_device("cpu")):
+        t1 = wp.Texture1D(np.arange(W, dtype=np.float32), num_mip_levels=mips, device=d, **kw)
+        img = np.tile(np.arange(W, dtype=np.float32), (H, 1))
+        t2 = wp.Texture2D(img, num_mip_levels=mips, device=d, **kw)
+        tag = [("software" if int(t.id) & 1 else "hardware") if d.is_cuda else "cpu" for t in (t1, t2)]
+        for name, u in coords(N, W, 0).items():
+            x = u.astype(np.float64) * W
+            a, b = wp.zeros(N, dtype=float, device=d), wp.zeros(N, dtype=float, device=d)
+            wp.launch(s1, dim=N, inputs=[t1, wp.array(u, dtype=float, device=d), a, b], device=d)
+            report(f"{d} 1D mips={mips} ({tag[0]}) {name} no LOD", a.numpy(), x, W)
+            report(f"{d} 1D mips={mips} ({tag[0]}) {name} LOD 0 ", b.numpy(), x, W)
+            uv = np.stack([u, np.full(N, 0.51, np.float32)], 1)
+            wp.launch(s2, dim=N, inputs=[t2, wp.array(uv, dtype=wp.vec2f, device=d), a, b], device=d)
+            report(f"{d} 2D mips={mips} ({tag[1]}) {name} no LOD", a.numpy(), x, W)
+            report(f"{d} 2D mips={mips} ({tag[1]}) {name} LOD 0 ", b.numpy(), x, W)
+```
+
+`rsq.py`:
+```python
+# Exhaustive accuracy of one intrinsic per module, through wp.func_native (hipRTC), over every float in [1, 4), which
+# covers all normal floats (f(4x) is an exact power of two times f(x)); then 2^20 inputs over 2^-60..2^60.
+import numpy as np
+import warp as wp
+
+wp.init()
+dev = wp.get_device("cuda:0")
+print(dev.arch_name)
+LO, N = 0x3F800000, 1 << 24
+
+def ref_sqrt(x):  # correctly rounded: 53 >= 2 * 24 + 2
+    return np.sqrt(x.astype(np.float64)).astype(np.float32)
+
+def ref_rsqrt(x):  # float64 result, with an exact integer check wherever it is close to a rounding boundary
+    d = 1.0 / np.sqrt(x.astype(np.float64))
+    r = d.astype(np.float32)
+    lo, hi = np.nextafter(r, np.float32(0)).astype(np.float64), np.nextafter(r, np.float32(np.inf)).astype(np.float64)
+    m = np.where(d < r, (lo + r) / 2, (hi + r) / 2)
+    close = np.nonzero(np.abs(d - m) < 1e-14 * d)[0]
+    for i in close:
+        a, b = float(m[i]).as_integer_ratio()
+        p, q = float(x[i]).as_integer_ratio()
+        above = p * a * a < q * b * b  # 1/sqrt(x) > m
+        nb = hi[i] if m[i] > r[i] else lo[i]
+        r[i] = max(float(r[i]), float(nb)) if above else min(float(r[i]), float(nb))
+    print(f"  (rsqrt reference: {len(close)} near-midpoint inputs settled exactly)")
+    return r
+
+def measure(expr, x):
+    def native(x: wp.array(dtype=wp.float32), out: wp.array(dtype=wp.float32), tid: int): ...
+    f = wp.func_native("""
+#if defined(__CUDA_ARCH__)
+    out[tid] = %s;
+#else
+    out[tid] = -1.0f;
+#endif
+""" % expr.replace("X", "x[tid]"))(native)
+    @wp.kernel(module="unique")
+    def k(x: wp.array(dtype=wp.float32), out: wp.array(dtype=wp.float32)):
+        f(x, out, wp.tid())
+    out = wp.zeros(len(x), dtype=wp.float32, device=dev)
+    wp.launch(k, dim=len(x), inputs=[wp.array(x, dtype=wp.float32, device=dev), out], device=dev)
+    return out.numpy()
+
+r = np.random.default_rng(0)
+sets = {"every float in [1,4)": np.arange(LO, LO + N, dtype=np.uint32).view(np.float32),
+        "2^20 over 2^-60..2^60": np.exp2(r.uniform(-60, 60, 1 << 20)).astype(np.float32)}
+for label, x in sets.items():
+    print(label)
+    rs, rr = ref_sqrt(x), ref_rsqrt(x)
+    got = {}
+    for e, ref in (("__frsqrt_rn(X)", rr), ("rsqrtf(X)", rr), ("(float)(1.0 / sqrt((double)X))", rr), ("1.0f / sqrtf(X)", rr),
+                   ("__fsqrt_rn(X)", rs), ("sqrtf(X)", rs)):
+        g = got[e] = measure(e, x)
+        d = g.view(np.int32).astype(np.int64) - ref.view(np.int32)
+        print(f"  {e:34s} wrong {np.count_nonzero(d)} of {len(x)} ({100*np.count_nonzero(d)/len(x):.2f}%), ulp min/max {d.min():+d}/{d.max():+d}")
+    print("  rsqrtf identical to __frsqrt_rn:", np.array_equal(got["__frsqrt_rn(X)"], got["rsqrtf(X)"]))
+```
