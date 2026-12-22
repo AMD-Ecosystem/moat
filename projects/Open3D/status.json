@@ -7,7 +7,7 @@
   "priority": 7.305,
   "ext_type": "cmake",
   "adopted_at": "2026-05-29T23:30:03Z",
-  "updated_at": "2026-12-22T18:35:53Z",
+  "updated_at": "2026-12-22T18:45:52Z",
   "head_sha": "4c844c1f54cf2be2a0e8c12463e6e41b5ea8afbc",
   "pr_url": "https://github.com/isl-org/Open3D/pull/7509",
   "pr_state": "open",
@@ -128,10 +128,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a187de7f3a394513b82ee482dea244bcaec8ee35",
+      "validated_sha": "4c844c1f54cf2be2a0e8c12463e6e41b5ea8afbc",
       "started_at": "2026-05-31T08:26:00Z",
-      "completed_at": "2026-12-22T00:22:19Z",
-      "updated_at": "2026-12-22T00:22:19Z",
+      "completed_at": "2026-12-22T18:45:51Z",
+      "updated_at": "2026-12-22T18:45:51Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -147,21 +147,30 @@
       },
       "last_agent": "validator",
       "validated_prior": [
-        "11c1d702e859245f4de56cae12ba1c7a403b63ea",
         "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
         "bee3129d781a008015e6d70afd98b85789270c10",
-        "5b6b36615441720250359ee83a531c674532f402"
+        "5b6b36615441720250359ee83a531c674532f402",
+        "a187de7f3a394513b82ee482dea244bcaec8ee35"
       ],
-      "failed_sha": "0ef70fc6d64a41f2a3badf718d5476c39bf1b193"
+      "failed_sha": "0ef70fc6d64a41f2a3badf718d5476c39bf1b193",
+      "carry_forward": {
+        "from": "a187de7f3a394513b82ee482dea244bcaec8ee35",
+        "to": "4c844c1f54cf2be2a0e8c12463e6e41b5ea8afbc",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "a187de7f3..4c844c1f5 adds HIP flags under if(MSVC) only; Linux HIP configures for gfx1100 and gfx90a at both shas on mi355: rules.ninja byte-identical, build.ninja/CMakeCache differ only in the commit",
+        "at": "2026-12-22T18:45:51Z",
+        "host_checked": true
+      }
     },
     "linux-gfx90a": {
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "a187de7f3a394513b82ee482dea244bcaec8ee35",
+      "validated_sha": "4c844c1f54cf2be2a0e8c12463e6e41b5ea8afbc",
       "started_at": "2026-05-31T00:22:40Z",
-      "completed_at": "2026-12-22T00:15:07Z",
-      "updated_at": "2026-12-22T00:15:07Z",
+      "completed_at": "2026-12-22T18:45:52Z",
+      "updated_at": "2026-12-22T18:45:52Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -177,12 +186,21 @@
       },
       "last_agent": "validator",
       "validated_prior": [
-        "11c1d702e859245f4de56cae12ba1c7a403b63ea",
         "dfcc69222ee3030fbf227dbf5d3d98db5d3df74a",
         "bee3129d781a008015e6d70afd98b85789270c10",
-        "5b6b36615441720250359ee83a531c674532f402"
+        "5b6b36615441720250359ee83a531c674532f402",
+        "a187de7f3a394513b82ee482dea244bcaec8ee35"
       ],
-      "failed_sha": "0ef70fc6d64a41f2a3badf718d5476c39bf1b193"
+      "failed_sha": "0ef70fc6d64a41f2a3badf718d5476c39bf1b193",
+      "carry_forward": {
+        "from": "a187de7f3a394513b82ee482dea244bcaec8ee35",
+        "to": "4c844c1f54cf2be2a0e8c12463e6e41b5ea8afbc",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "a187de7f3..4c844c1f5 adds HIP flags under if(MSVC) only; Linux HIP configures for gfx1100 and gfx90a at both shas on mi355: rules.ninja byte-identical, build.ninja/CMakeCache differ only in the commit",
+        "at": "2026-12-22T18:45:52Z",
+        "host_checked": true
+      }
     },
     "windows-gfx1101": {
       "blocked": true,
