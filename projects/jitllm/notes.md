@@ -5083,7 +5083,7 @@ Checked here: `ls-remote` gives fork `moat-port` = 75feda8c and `main` = 7b1d8e0
 
 Requested by Jeff Daily: review the sync with upstream 3.3.0 with the pr-review skill and run it. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, a timeout around every GPU run. Lock taken (`ported -> reviewing`). Nothing pushed to the fork.
 
-**Verdict: nothing blocks; review-passed at 75feda8c.** Nothing goes on the squash list. Two text findings (below) do not block. The mi355 nvcc check runs in parallel and is not part of this verdict.
+**Verdict: nothing blocks; review-passed at 75feda8c.** Nothing goes on the squash list. Two text findings (below) do not block. The mi355 CUDA check is not part of this verdict; it reported that it could not run (no NVRTC on that host), so **the CUDA compile check for this round is still owed**.
 
 ### Compare links
 
