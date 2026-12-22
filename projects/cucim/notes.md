@@ -207,3 +207,5 @@ This can fail any test on this host that compares through host memory. Rerun a f
 - `RocJpegProcessor::request` restates the tile selection of `NvJpegProcessor::request`; compare the two.
 - `examples/cpp/CMakeLists.txt.examples.release.in` still names the CUDA language.
 - Not tested: a real Aperio or Philips slide, a second GPU (`device="cuda:1"`), a runtime-only ROCm install (VA-API driver name), beside torch. The last two belong to packaging. RPATHs in the copied `.so` files still name the build tree.
+
+- 2026-12-22 (jeffdaily): the first release line is `cucim-26.12` (upstream `release/26.12`), scaffolded once the development line passes review; 26.08 and 26.10 only if someone needs them. MONAI (dev, moat-port) pins `cucim-cu13>=26.6.0` only in its `nvimgcodec` extra (and notes cucim>26.8 needs NumPy 2.x, which MONAI validated with 2.5.5); its `cucim` extra is unpinned, so 26.12 satisfies MONAI. The plan's MONAI check with our wheel on gfx1100 is the proof.
