@@ -100,6 +100,27 @@
       "upstream_issue": null,
       "created_at": "2026-12-22T05:15:18Z",
       "decided": null
+    },
+    {
+      "id": "physicsnemo-warp-launch-before-init",
+      "kind": "other",
+      "component": "physicsnemo",
+      "summary": "Upstream physicsnemo c3410844: FunctionSpec.warp_launch_context calls wp.stream_from_torch, which needs an initialized Warp runtime, but most callers call wp.init() only after it (inside warp_stream_scope). In a fresh process where nothing has initialized Warp, the first GPU call raises AttributeError: 'NoneType' object has no attribute 'cuda_devices'. Reproduced on MI300X (ROCm 10.2, Warp 1.17.0+rocm10.2.amd0) for mesh.spatial._lbvh_warp.node_boxes and the public ClusterTree.from_points; the same ordering is in 31 files that call warp_launch_context without a module-level wp.init() (list in the physicsnemo notes, porter round 4). The failing step (Warp's runtime lookup in stream_from_torch) has no ROCm branch, so CUDA should fail the same way; not run on NVIDIA. The test suite hides it because an earlier import initializes Warp. Porter round 4 fixed only connected_components (0ace1970). A one-line wp.init() at the top of warp_launch_context would cover every caller.",
+      "refs": [
+        "projects/physicsnemo/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T06:13:46Z",
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "Upstream physicsnemo c3410844: FunctionSpec.warp_launch_context calls wp.stream_from_torch, which needs an initialized Warp runtime, but most callers call wp.init() only after it (inside warp_stream_scope). In a fresh process where nothing has initialized Warp, the first CUDA call raises AttributeError: 'NoneType' object has no attribute 'cuda_devices'. Reproduced on MI300X (ROCm 10.2, Warp 1.17.0+rocm10.2.amd0) for mesh.spatial._lbvh_warp.node_boxes and the public ClusterTree.from_points; the same ordering is in 31 files that call warp_launch_context without a module-level wp.init() (list in the physicsnemo notes, porter round 4). Not ROCm-specific: the same Warp call fails on CUDA. The test suite hides it because an earlier import initializes Warp. Porter round 4 fixed only connected_components (0ace1970). A one-line wp.init() at the top of warp_launch_context would cover every caller.",
+          "by": "porter (claude, fleet job mi300b-20261221-212823)",
+          "at": "2026-12-22T06:15:17Z",
+          "reason": "the first summary stated a CUDA failure that was not run on NVIDIA"
+        }
+      ]
     }
   ]
 }
