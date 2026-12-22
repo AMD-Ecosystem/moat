@@ -5047,3 +5047,35 @@ By default HIP refuses batched prefill for `qwen4exp`, because `int8-tensor-core
 
 1. **Should nemochonk (Mistral 5 Nano) be enabled on HIP?** Upstream declares it CUDA-only (`NemochonkPlanProvider.deviceUnsupported`), but its three kernel test classes pass on MI300X. No full model was run. Recommendation: not in this PR; take it up as a follow-up after the PR is open.
 2. **Should the Qwen4 split-dependent logits be investigated?** They need an opt-in that HIP does not grant by default, but CUDA grants that capability, so upstream's users may see them. Recommendation: do not hold this PR; run the same comparison on a CUDA GPU, and report it upstream only if it reproduces there.
+
+## CUDA no-regression check at 75feda8c (2026-12-22, linux-gfx950, no NVIDIA GPU)
+
+Requested by Jeff Daily: the real CUDA compile check for the sync round, fork head `75feda8c` against upstream `7b1d8e0a` (the commit 05548f8f merged). No lock taken, no stage change, nothing pushed to the fork.
+
+**Result: NOT RUN. The CUDA compile check is still owed.** This host no longer has NVRTC, and the request says to stop and report in that case, not to download a toolkit. Nothing was built, tested, emitted or compiled, so this section is no evidence for or against a CUDA regression at 75feda8c. **GPU execution: cuda-not-validated. CUDA compile: cuda-not-validated: no NVRTC (`libnvrtc`) on the host.**
+
+### What is missing
+
+- **`/usr/local/cuda-12.8`**, the toolkit every earlier check here used (NVRTC `libnvrtc.so.12.8.93`, and the headers its `--include-path` names). There is no `/usr/local/cuda*`. The `/opt/conda/envs/cuda-12.8` environment that the `moat-porting` skill names is absent too. `/etc/hostname` was created 2026-12-22 04:06 UTC, which suggests a new container; the reason the toolkit is gone was not established.
+- **`libnvrtc.so`, in any version.** A `find` over the root filesystem, leaving out the fleet job directories, found none, and there is no `nvrtc.h` under `/usr`, `/opt` or `/var/lib/jenkins`.
+- **The earlier CUDA check jobs** (2026-12-04 to 2026-12-17), which held the scripts, `nvrtcc2`, the probes and the emits. Their directories are gone. The one earlier jitllm job left, `mi355-20261222-122801-cf16-jitllm-gfx950-prompt`, has JDK 21, GraalVM, Maven repositories and TornadoVM 8.3.0 with a HIP dist, but no NVRTC, no nvcc and no CUDA dist.
+
+Other projects' job directories on this host were not searched.
+
+### Present, not used
+
+- `/var/lib/jenkins/.triton/nvidia/nvcc/cuda_nvcc-linux-x86_64-12.9.86-archive/bin/nvcc` runs (`--version`: V12.9.86). There is a second nvcc archive, 13.4.59, under `nvcc-blackwell`. This is Triton's download cache, dated 2026-12-17. It is not one of the two places the request allows, so it was only listed and asked for its version. It has no `libnvrtc`, so it cannot repeat the NVRTC step of the procedure; whether nvcc can compile the emitted kernels was not tried.
+- The Python packages `cuda-bindings` 13.5.1 and `cuda-core` 1.3.1 are bindings only and bring no `libnvrtc`.
+
+### Owed, all of it
+
+1. The CPU suite on both build routes, and `python3 -m unittest discover -s scripts/tests`, at both commits, against a CUDA-only TornadoVM 8.3.1 SDK. Round 17's 1279 (port) and 1278 (upstream) are from gfx942 with a HIP SDK.
+2. The generated CUDA C of every kernel at cc 80 and cc 90, compared between the two commits, and its NVRTC compiles for sm_80 and sm_90.
+3. The CUDA defaults: capability grants, graph replay, cache type.
+4. The CUDA native image. Round 17 built one at 75feda8c on gfx942 from Maven Central's TornadoVM 8.3.1; it was not repeated here.
+
+Checked here: `ls-remote` gives fork `moat-port` = 75feda8c and `main` = 7b1d8e0a, so the two commits to compare are the current branch tips.
+
+### Question for Jeff
+
+1. **Where should the NVRTC for this check come from?** Recommendation: put CUDA toolkit 12.8 back at `/usr/local/cuda-12.8` on this host and dispatch this check again, because the earlier sections' NVRTC results are from 12.8.93. The alternative is to allow the cached nvcc 12.9.86, which would be an nvcc compile and not the NVRTC one TornadoVM uses at run time.
