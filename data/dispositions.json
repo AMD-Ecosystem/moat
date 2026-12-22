@@ -1534,6 +1534,19 @@
     "reason": "ported-elsewhere",
     "repo_id": 534105585
   },
+  "neroued/ninfer": {
+    "by": "jeffdaily",
+    "decided": "2026-12-22T22:43:08Z",
+    "disposition": "skip",
+    "full_name": "Neroued/ninfer",
+    "note": "Single-GPU LLM inference application hand-tuned in sm_120a PTX (NVFP4/MXFP8 block-scaled MMA, TMA, clusters) for RTX 5090/DGX Spark with no generic fallback; a port is a new AMD kernel backend, upstream CONTRIBUTING declines broader hardware scope, and community gfx1201 HIP forks exist (Copter64/ninfer-amd-r9700-copter64). Answers port request AMD-Ecosystem/moat#77.",
+    "reason": "not-a-target",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
+    "repo_id": 1281510950
+  },
   "nickkarpowicz/lightwaveexplorer": {
     "decided": "2026-06-05T07:21:52Z",
     "disposition": "skip",
