@@ -2436,3 +2436,45 @@ The GPU was the one the dispatcher pinned (`HIP_VISIBLE_DEVICES=0`, PCI 75:00.0,
 ### Lesson for moat-porting: a manylinux_2_28 chroot has no /proc and no tmpfs
 
 On a fleet host with no container runtime, a chroot into the unpacked image works for a CMake HIP build, with four environment settings: `LD_ORIGIN_PATH` and `PATH` for the SDK's llvm/bin, `HIP_PLATFORM=amd` for hip-config.cmake, and a `sem_open` shim for anything using Python `multiprocessing` (mypy's `stubgen`). Test the post-link steps before the long compile. To get a byte-identical module against another host's build, the ROCm root path must match too, because clang hashes the command line into `__hip_cuid_*`; record that path with the release.
+
+## windows-gfx1151 validation of v1.2.0-amd1 at ec1852cc (2026-12-22)
+
+PARTIAL, no verdict recorded (review has not run; jeff paused the remaining wheels after cp312). Head `ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc` (`moat-sync-e6211c8`), fresh clone of AMD-Ecosystem/aihwkit detached at that sha. Host: Radeon 8060S (gfx1151), Windows 11, AC power, standby off on AC. Stage left at `porting` (lock held by windows-gfx1151): only cp312 is built, so `ported` is not set.
+
+### Done: cp312 wheel
+
+Recipe = the 2026-12-10/12-14 recipe: `D:/Develop/aih12w/v6/build.bat 312` (copy of v5/build.bat: PATH reduced, vcvars64, fresh venv, `pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "torch[device-gfx1151]" "rocm[libraries,devel]"` -> torch 2.15.0+rocm10.2.0, rocm 10.2.0; scikit-build<0.19 etc.; `-DCMAKE_HIP_ARCHITECTURES` = the 22 `dist_amdgpu_targets`; `pip wheel -v --no-build-isolation --no-deps`), `HIPFLAGS="--offload-compress --offload-jobs=2"`, `CMAKE_BUILD_PARALLEL_LEVEL=12`, below-normal priority, launched by `D:/Develop/aih12w/v6/chain.sh`. Build wall time 12:14 to 15:37 = about 3h23m (amd0 cp312 took 4.6 h at -j32; no like-for-like comparison, `-O3` device code did not make it slower).
+
+| Wheel | Bytes | sha256 |
+|---|---|---|
+| aihwkit-1.2.0+rocm10.2.amd1-cp312-cp312-win_amd64.whl | 22535167 | 368b1e5f0e6b164e47ad72c879aeebc5c5cb70069f22a1a5beaf9bc3aeb0e508 |
+
+In `D:/Develop/release-assets/aihwkit-1.2/win-amd1/` with SHA256SUMS. Also at `D:/Develop/aih12w/v6/dist/`. (Smaller than the 35.8 MB amd0 wheel: optimized device code compresses better.)
+
+- METADATA: `Version: 1.2.0+rocm10.2.amd1`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `rocm[libraries]<10.3,>=10.2`. `aihwkit.__version__` from the installed wheel = `1.2.0+rocm10.2.amd1`.
+- `scan_offload.py`: 660 images, 22 targets, `RESULT OK 0`.
+- `MSYS2_ARG_CONV_EXCL="*" python -I agent_space/fpc/scan_o0.py <whl>` (gfx1151): **kernels 5188, with scratch 758 (15%)**, against 5188 of 5188 (100%) for the amd0 wheel and for the 357bee1 dev-line pyd. The 758 are not -O0 (a -O0 build puts all on scratch); `scan_o0_names.py` was not run.
+- Install: fresh venv, torch 2.15.0+rocm10.2.0 from the ROCm index, then the wheel with the ROCm index as extra index; `pip check` "No broken requirements found"; `train_check.py` TRAIN OK, loss 0.1109 -> 0.0826, `cuda.is_compiled True`.
+- Tests (`D:/Develop/aih12w/v6/test.sh 312`, `ulimit -c 0`, `HIP_VISIBLE_DEVICES=0`, one process at a time, no build running, tests copied from the clone, `python -I -m pytest -q -p no:cacheprovider`):
+
+| Group | amd1 (this run) | amd0 cp312 (2026-12-10) |
+|---|---|---|
+| specific + simulator + bindings tiles | 577 passed / 60 skipped, 17.47 s | 577 / 60, 37.53 s |
+| torch_tiles + inference_tiles | 406 / 55, 9.68 s | 406 / 55, 14.58 s |
+| layers_linear + layers_convolution | 566 / 216, 35.91 s | 566 / 216, 56.94 s |
+| analog_ctx | 179 / 29, 127 subtests, 4.24 s | 179 / 29, 127 subtests, 5.49 s |
+
+Zero failures; the noise-std flake did not fire. Wall times are about 35 to 50 percent lower (the amd0 wheel ran -O0 device code; the host load differed, so not strictly like for like).
+
+### Remaining (not done)
+
+- cp311, cp313, cp314 wheels at ec1852cc. Resume (git bash, from `D:/Develop/aih12w/v6`, `ulimit -c 0`; `chain.sh` clones `moat-sync-e6211c8` from the fork, checks out ec1852cc, builds each Python serially at below-normal priority, JOBS=12, about 3.4 h each; no GPU work, but no GPU test may run beside it):
+  ```
+  ./chain.sh 311 313 314
+  bash scan.sh <311|313|314>     # scan_offload + scan_o0 + metadata, CPU only
+  bash test.sh <311|313|314>     # clean-venv install, pip check, train_check, the four test groups (GPU: run with no build alive)
+  ```
+  Copy each wheel from `v6/dist/` to `D:/Develop/release-assets/aihwkit-1.2/win-amd1/` and regenerate SHA256SUMS there. Scripts need `D:/Develop/aih12w/v6/winstore.pem` for PIP_CERT.
+- After all four are built and installed: set the stage to `ported` (the build completes the porter's work), then review of the two-commit delta, then the windows-gfx1151 verdict.
+- Dev line (aihwkit, 058d8c1 revalidation): not started.
+- `scan_o0_names.py` on the 758 scratch kernels: not run.
