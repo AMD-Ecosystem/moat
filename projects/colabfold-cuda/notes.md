@@ -9795,3 +9795,17 @@ What stops, and why (all by upstream's own dispatch rules; the port changed none
 - Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty; fork head unchanged (`e1ce0beb`).
 - Telemetry: `timeit.sh` compile x1, test x7. `session.sh` was not started at the beginning of this session, so no session record was written.
 - Not run: an NVIDIA comparison of the multi-GPU cases, gfx942 multi-GPU (no gfx942 card on this host), `check_inference.py --full` (the 6B ESM-C weights are not cached here).
+
+## Correction 2026-12-22 (primary session): cf-af3 did not move run to run on gfx942; two validation sections are interleaved above
+
+The linux-gfx942 revalidation at e1ce0beb says several cf-af3 rows "moved" against the ca199dfc run on the same card (for example `boltz2-5caj-atp-affinity` 1.763 to 1.740 A). That is wrong. The union merge of two validators' pushes put the `## Validation 2026-12-21 (linux-gfx942 ...)` heading (MOAT commit `c0135cb4`) into the middle of the linux-gfx1100 section (`7a4f56b9`), so the gfx1100 `### Flags`, `### cf-af2`, `### cf-af3` (the table with `1.763 / 95.61 / 0.9627`) and `### cf-ef2` blocks read as if they were gfx942's. The 1.763 row and the other "moved" rows (boltz2-6mrr 0.582, openbind0 1.702, 5caj-template 0.268) are W7800 numbers. The real gfx942 ca199dfc af3 record is the unheaded block after "Host finding 2026-12-21": 1.740 / 95.60 / 0.9622, identical to e1ce0beb.
+
+Checked independently on the MI300X at e1ce0beb (fleet job `mi300b-20261221-154627-colabfold-af3-determinism`, plan `colabfold-cuda-af3-run-to-run-gfx942.md` in claude-shared): boltz2 6mrr, boltz2 5caj ATP affinity and openbind0 6mrr, six fresh processes each in the default, `--no-fp8` and `--f32` arms: one md5 per arm, RMSD 0.0000 between runs; the served arm and two gate runs give the same md5s. `ROCBLAS_USE_HIPBLASLT=1` gives a different but equally reproducible fold. cf-af3 is run-to-run reproducible on gfx942.
+
+One mechanism to know: cf-af3 sizes some paths from the card's free memory (`lever()`/`leverRows()` in `af3/src/common.cuh`), so a fold on a card another process is filling takes a different, still deterministic path (`--memory=16` moves the 5caj row to 1.748 and the affinity to -0.1749). Compare gate rows only from otherwise idle cards.
+
+When reading the two interleaved sections above, attribute blocks by their content (card name, baseline file name), not by the nearest heading.
+
+## Lesson for moat-porting: two validators pushing notes sections at once can interleave them
+
+Union merging of `notes.md` placed one validator's heading inside another's section, and a later validator compared its card against the other card's table and reported a run-to-run change that never happened. When validators for several platforms run at once, have each write its section in one contiguous append at the very end after a fresh pull, and have every table name its card in a column or caption so a block is attributable without its heading.
