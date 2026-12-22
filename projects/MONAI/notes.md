@@ -611,3 +611,30 @@ CUDA no-regression check (plan risk 14; porter round 2 question 2) on the mi355 
 - `tests/transforms/test_load_image.py`
 - `tests/data/test_nvimgcodec_pydicom_reader.py` (with `nvidia-nvimgcodec` installed)
 - `tests/data/test_init_reader.py` (its `to_gpu` gate changed with F2, plan F2 tests)
+## Validation 2026-12-22 (validator, linux-gfx942): head 91bd2d0c
+
+### Pretrained-weight licence table (Jeff's ruling of 2026-12-21), written before any weight was loaded
+Sources were read from the test modules and the model code at 91bd2d0c; licences from the GitHub repository licence field (`gh api repos/<r> --jq .license.spdx_id`, read-only) and the Hugging Face dataset/model cards (anonymous API, no token). "Commercial use" means the licence of the weight file as published permits it; a weight is allowed only if the ruling names its source and the licence is recorded here.
+
+| module | weights it loads | source URL | licence | commercial use | verdict |
+|---|---|---|---|---|---|
+| test_ahnet | torchvision ResNet50 IMAGENET1K_V1 (AHNet `pretrained=True` -> FCN) | https://download.pytorch.org/models/ (pytorch/vision) | BSD-3-Clause | yes | allowed (torchvision) |
+| test_densenet | torchvision densenet121 (`weights="DEFAULT"`) and MONAI DenseNet `pretrained=True` from the same torchvision URL | https://download.pytorch.org/models/densenet121-a639ec97.pth | BSD-3-Clause | yes | allowed (torchvision) |
+| test_milmodel | torchvision ResNet50 IMAGENET1K_V1 (MILModel default `pretrained=True`) | download.pytorch.org (pytorch/vision) | BSD-3-Clause | yes | allowed (torchvision) |
+| test_torchvision_fc_model | torchvision resnet18, inception_v3 IMAGENET1K_V1 | download.pytorch.org (pytorch/vision) | BSD-3-Clause | yes | allowed (torchvision) |
+| test_efficientnet | EfficientNet b0-b7 and adv-prop weights | https://github.com/lukemelas/EfficientNet-PyTorch/releases/download/1.0/ | Apache-2.0 | yes | allowed (lukemelas) |
+| test_transchex | `bert-base-uncased` (`transformers.utils.cached_file`) | https://huggingface.co/google-bert/bert-base-uncased | Apache-2.0 (model card) | yes | allowed |
+| test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer | `autoencoderkl.pth` (68 KB), `controlnet.pth` (1.6 MB), `diffusion_model_unet.pth` (215 KB), `decoder_only_transformer.pth` (29 KB): small state-dict fixtures for MONAI's old-checkpoint loading tests (GenerativeModels, Apache-2.0) | https://huggingface.co/datasets/MONAI/testing_data (uploaded from MONAI-extra-test-data) | Apache-2.0 (dataset card) | yes | allowed (MONAI-authored testing_data) |
+| test_hovernet | none: every case builds HoVerNet with `pretrained_url=None` | - | - | - | no weights; re-enabled |
+| test_perceptual, test_perceptual_lpips | none: `download_url` and the torchvision factories are patched (`weights=None`), checkpoints are written by the test | - | - | - | no weights; re-enabled |
+| test_bundle_push_to_hf_hub | none: `HfApi.create_repo/upload_folder/create_tag` are mocked | - | - | - | no weights; re-enabled |
+| test_mmar_download | none: `_get_all_ngc_models` and `download_and_extract` are patched in every download test | - | - | - | no weights; re-enabled |
+| test_flexible_unet | lukemelas EfficientNet (allowed) and MedicalNet ResNet10 for the ResNet backbone (`ResNetFeatures(pretrained=True)`) | huggingface.co/TencentMedicalNet/MedicalNet-Resnet10 | Tencent/MedicalNet: NOASSERTION | unverified | excluded (TencentMedicalNet) |
+| test_resnet | MedicalNet ResNet10/18/... | huggingface.co/TencentMedicalNet | NOASSERTION | unverified | excluded |
+| test_perceptual_loss | RadImageNet ResNet50 and MedicalNet ResNet10/50 via torch.hub `Warvito/radimagenet-models`, `Warvito/MedicalNet-models`; LPIPS calibration | github.com/Warvito (code Apache-2.0; weights from RadImageNet and Tencent) | weight terms not recorded | unverified | excluded (RadImageNet, MedicalNet) |
+| test_senet | Cadene SENet154 / SE-ResNet / SE-ResNeXt ImageNet weights, re-hosted in MONAI/testing_data | huggingface.co/datasets/MONAI/testing_data (`senet154-c7b49a05.pth` ...) | code BSD-3-Clause (Cadene/pretrained-models.pytorch); not MONAI-authored, weight terms not recorded | unverified | excluded (Cadene SENet) |
+| test_swin_unetr | `ssl_pretrained_weights.pth` (754 MB), Swin UNETR self-supervised weights | huggingface.co/datasets/MONAI/testing_data (from Project-MONAI/research-contributions, Apache-2.0) | Apache-2.0 card, but trained on public CT collections whose terms are not verified here | unverified | excluded (not confirmed per file) |
+| test_text_encoding | CLIP text embedding `clip_encoding_universal_model_32` | CLIP-Driven-Universal-Model release | not recorded | unverified | excluded (CLIP, by ruling) |
+| test_bundle_download | MONAI bundles (`test_bundle` from MONAI-extra-test-data and `monai-test/test_bundle` on HF) and the NGC `brats_mri_segmentation` bundle | GitHub releases, Hugging Face, api.ngc.nvidia.com | per bundle | excluded by ruling | excluded (bundles, NGC) |
+
+Re-enabled (run with network): test_ahnet, test_densenet, test_milmodel, test_torchvision_fc_model, test_efficientnet, test_transchex, test_autoencoderkl, test_controlnet, test_diffusion_model_unet, test_transformer. Re-enabled with no weights (run with downloads blocked, so a missed download fails instead of fetching): test_hovernet, test_perceptual, test_perceptual_lpips, test_bundle_push_to_hf_hub, test_mmar_download. Untested with their pretrained weights (run with downloads blocked, non-pretrained cases only): test_flexible_unet, test_resnet, test_perceptual_loss, test_senet, test_swin_unetr, test_text_encoding, test_bundle_download. For Jeff: ssl_pretrained_weights and the SENet files sit in MONAI's own Apache-2.0 testing_data dataset, so if he rules that the card covers them, test_senet and test_swin_unetr can join the allowed set.
