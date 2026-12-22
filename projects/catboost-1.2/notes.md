@@ -1575,3 +1575,15 @@ export LD_LIBRARY_PATH=<testenv>/site-packages/_rocm_sdk_core/lib   # PYTHONPATH
 AMD_SERIALIZE_KERNEL=3 AMD_SERIALIZE_COPY=3 <testenv>/bin/python -B -I cb_selfeat_probe.py --data-dir <...> --out-dir gpu_serialize  # 210 s
 ```
 (Times are on a heavily loaded host; the device reported 2863 MB free at the first fit because other jobs share the card.) Outputs (container-local): `~/fleet/jobs/rx7900-20261221-212432-cb-selfeat-gfx1100/probe/{gpu,cpu,gpu_serialize}/`.
+
+## One-tree border probe on windows-gfx1151 (2026-12-22)
+Evidence only: no lock, no state change, no fork edits. Script `D:/Develop/moat/agent_space/cb_border_probe.py` (querywise data, `iterations=1, learning_rate=0.03`, GPU with `gpu_ram_part=0.0625, devices='0'`, fit twice in one process, then CPU once; saves the json model and tree 0). cp312 release wheel venv `D:/Develop/winbuild/cb/smoke/v312`, ROCm 10.2.0, one GPU process, AC on, standby off, `ulimit -c 0`; under 1 minute. Outputs in `D:/Develop/moat/agent_space/cb_border_laptop/`.
+
+```
+python -I cb_border_probe.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir cb_border_laptop
+```
+
+- GPU1 == GPU2: borders, splits and leaf values identical (no first-call effect on a plain one-tree fit).
+- GPU tree 0 splits (feature:border): 32:0.5, 16:0.7956475019454956, 17:0.2791299819946289, 1:0.1456109881401062, 46:0.4334090054035187, 24:0.952567994594574; first leaves -0.0004512139712460339, 0.0008836648776195943, 0, 0; scale_and_bias [1, [0.06050201132893562]]; learn RMSE 0.0838391049207708, eval 0.08555928458169285.
+- CPU tree 0 splits: 31:0.13418300449848175, 1:0.15647999942302704, 39:0.005463364999741316, 15:0.7484174966812134, 16:0.564610481262207, 35:0.42358699440956116; learn 0.08380628604220984, eval 0.08557730021207806.
+- The same probe on Linux gfx1100 (same wheel build recipe) is dispatched to compare tree 0 split by split.
