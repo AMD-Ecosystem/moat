@@ -239,3 +239,4 @@
 {"kind":"session","ts":"2026-12-22T18:11:59Z","epoch":1797963119.782593,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-22T18:33:14Z","epoch":1797964394.923194,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-22T18:35:39Z","epoch":1797964539.01911,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-22T18:38:07Z","phase":"compile","seconds":11.714,"exit":0,"cmd":"cmd //c D:\\Develop\\winbuild\\cb\\p\\v\\regen_g3.bat"}

@@ -1731,7 +1731,7 @@ Found while narrowing the GPU RNG difference. Evidence only so far, no fork edit
 - Proposed fork change (needs a person to rule, then a Windows rebuild and revalidation): in `cmake/cuda.cmake`, for the MSVC-frontend HIP branch, append `/clang:-Xarch_device /clang:-O3` to `CMAKE_HIP_FLAGS_RELEASE` (device only, matching Linux's `-O3`), guarded to that branch.
 
 ## Lesson for cuda-to-rocm: clang-cl /O2 leaves HIP device code unoptimized on ROCm 10.2
-A Windows HIP build through CMake with `clang-cl` as the HIP compiler gets `/O2` in Release, and ROCm 10.2's driver does not pass it to the device compile, so kernels build at -O0 (slow, scratch-heavy, and float results can differ from Linux). Check with `clang-cl -### ...` (no `-O` on the amdgcn cc1) or by counting kernels with nonzero `.private_segment_fixed_size` in the embedded code objects. Fix: add `/clang:-Xarch_device /clang:-O3` to the Release HIP flags for the MSVC-frontend case. Fixed in the 10.3 compiler.
+A Windows HIP build through CMake with `clang-cl` as the HIP compiler gets `/O2` (Release, RelWithDebInfo) or `/O1` (MinSizeRel), and ROCm 10.2's driver applies them to the host compile only, so every kernel builds at -O0: slow and scratch-heavy (here GPU tests ran 2 to 2.5 times slower and every kernel used scratch). It was suspected of also changing float results against Linux, but this port's -O3 rebuild left its Windows-vs-Linux numeric difference unchanged, so do not expect it to explain wrong numbers. Check with `clang-cl -### -x hip --offload-arch=<gfx> /O2 -c t.hip` (no `-O` on the amdgcn cc1 line); from Git Bash run it with `MSYS2_ARG_CONV_EXCL="*"`, or `/O2` is rewritten into a path and the host `-O` disappears too, which looks like a different bug. Or count kernels with nonzero `.private_segment_fixed_size` in the embedded code objects. Fix, for the MSVC-frontend case only: append `/clang:-Xarch_device /clang:-O3` to the Release and RelWithDebInfo HIP flags and `/clang:-Xarch_device /clang:-Os` to MinSizeRel's (matching what the gcc-style driver passes on Linux); Debug needs nothing, since `/Od` is -O0 on both sides as intended. ROCm 7.14's `clang-cl` was not affected, and the TheRock 10.3 and 10.4 development builds are fixed (verified by dry run 2026-12-22), so the regression is specific to the 10.2 compiler.
 
 
 ## windows-gfx1151 revalidation at 482c25b5 with device -O3 (2026-12-22)
@@ -1807,3 +1807,19 @@ Checked, no finding: 20501163^{tree} == 482c25b5^{tree} (72769700). The appends 
 - 20501163 Test Plan: "no kernel in the embedded gfx1151 code objects uses scratch" is false; 8 to 10 kernels per binary keep ordinary spills (rocPRIM onesweep 64-bit keys, `MakePairwiseDerivatives<256,*>`). Say "only about 10 of ~9300 kernels use scratch (register spills), down from all".
 - 20501163 body: "and the GPU random number paths gave different floats than the Linux build" attributes the RNG difference to -O0; the revalidation shows it is unchanged at -O3. Remove that clause.
 - 20501163 Test Plan: "the GPU unit tests pass" omits `TAddingLangevinNoiseTest` (fails on every platform). Say "pass except the known Langevin noise test".
+
+## Porting 2026-12-22, round 12 (porter, windows-gfx1151, Radeon 8060S, ROCm 10.2.0 pip SDK): review round 11 findings
+### Finding 1: MinSizeRel device optimization (fd7bb726)
+- `cmake/cuda.cmake`, MSVC-frontend HIP branch: `string(APPEND CMAKE_HIP_FLAGS_MINSIZEREL " /clang:-Xarch_device /clang:-Os")` beside the Release and RelWithDebInfo lines; the comment now names `/O1` too. Pushed as fd7bb7266a34079a8c0b5fe83293aa64a61bcee7 (plain push, `jargon.py --port`: clean), `advance-head` done.
+- Release output unchanged: `D:/Develop/winbuild/cb/diagsrc` moved to fd7bb726 (detached, the `CB_DIAG_GPU_RAM_PART` hook kept as local modifications of `cuda_manager.cpp` and `devices_provider.cpp`), then `utils/timeit.sh catboost-1.2 compile -- cmd //c p/v/regen_g3.bat` (`ninja -C g3 -j4 build.ninja`): CMake re-ran ("Configuring done", "Generating done"), "ninja: no work to do". `g3/build.ninja` before and after are **byte-identical** (sha256 ea9c05ba586f6b196a1a35ef40e9827febd7f39af98c2683b6bcd693349ed38a both) and `CMakeCache.txt` is identical; 128 lines carry `/clang:-Xarch_device /clang:-O3`, none `-Os` (Release tree). Copies in `D:/Develop/moat/agent_space/cb12p/ninja/`.
+- MinSizeRel dry run, SDK `clang-cl` (AMD clang 24.0.0git, `_rocm_sdk_devel` of `b312`), `MSYS2_ARG_CONV_EXCL="*" clang-cl -### -x hip --offload-arch=gfx1151 --rocm-path=<sdk> <flags> -c t.hip`, `-O` per cc1:
+  | flags | amdgcn cc1 | host cc1 |
+  |---|---|---|
+  | `/O1 /Ob1 /DNDEBUG` (before) | none | `-Os` |
+  | `/O1 /Ob1 /DNDEBUG /clang:-Xarch_device /clang:-Os` (fd7bb726) | `-Os` | `-Os` |
+  | `/O2 /Ob2 /DNDEBUG /clang:-Xarch_device /clang:-O3` (Release, unchanged) | `-O3` | `-O3` |
+- The Release binaries cannot change (identical build.ninja), so the windows evidence at 20501163 is a `binary-equiv` carry-forward candidate for fd7bb726 (reviewer's note).
+### Finding 2
+Lesson reworded in place (dropped the float-results claim, MinSizeRel with `-Os`, Debug needs nothing, `MSYS2_ARG_CONV_EXCL="*"` for the dry run, ROCm 7.14 unaffected, TheRock 10.3/10.4 development builds fixed).
+### Squash list
+Unchanged; no pushed commit rewritten.
