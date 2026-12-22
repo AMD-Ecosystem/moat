@@ -1239,3 +1239,65 @@ The squash-list item from the round-4 review (the "1e-6" sentence of 5c0c6d9b) s
 
 ### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
 1. A `PYTORCH_ROCM_ARCH` list holding a target that is not a GPU name is not checked, so `native` compiled on a host with a different GPU could still return unwritten output (not measured). Recommendation: accept it. The target `native` resolves to is known only to the compiler, both names work here, and raising on them would break working setups.
+
+## Review 2026-12-22 (reviewer, linux-gfx942): porter round 5, 5c0c6d9b..aa41f78e: changes-requested
+
+Scope: the one commit aa41f78e81300e7e2e36c00791626a0399e332b0. The `load_module` check itself is correct for every GPU-target value tried. One blocking finding, in the test file, which came in with round 4 (5c0c6d9b) and was missed by its review; one small gap to close in the same round. Child agents fact-checked both from the source. Nothing was pushed to the fork.
+
+### Blocking
+1. `tests/networks/layers/test_rocm_missing_target.py:176`: **the file fails on any install without a compiled `monai._C`, and upstream's CI has such a job.** 36 of the 39 round-4 tests error there (pytest counts 108 failures with subtests); the 18 new cases pass. The docstring says the file runs without `monai._C`.
+   - Cause: `patch.object(module, "_C")` without a replacement makes `unittest.mock` inspect the original attribute (`hasattr(obj, "__func__")`). The original is the stub from `optional_import`, which raises `OptionalImportError` on any attribute.
+   - Reach: `tests/min_tests.py` selects the file (checked by running its selection), and the `min-dep` job of `.github/workflows/ci_tests.yml` runs `./runtests.sh --min` on an install that never builds `_C` (`setup.py` defaults `BUILD_MONAI` to 0). An upstream PR would fail that job.
+   - Fix, tried in a scratch copy: `patch.object(module, "_C", MagicMock())`. Without `_C`: 57 passed, 90 subtests passed, with and without a GPU; through the `min_tests` selection: Ran 57, 0 errors (108 errors at aa41f78e).
+   - The next round must run this file, and `test_spatial_gpu_support.py`, on a tree with no `_C.so`. All earlier runs had one, which is why nobody saw it.
+
+### Close in the same round (would not block alone)
+2. `monai/utils/rocm.py:136`: a `PYTORCH_ROCM_ARCH` holding only separators (`" "`, `";"`, `","`) still returns unwritten output silently. The check treats it as unset, but PyTorch does not: it passes empty `--offload-arch` flags and the compiler falls back to gfx906. Measured on both commits: sum 0, no error, then `invalid device function`. The 2026-12-22 ruling covers it (set, and not covering the GPU). Fix, tried in a scratch copy: return early only when the variable is unset or empty, `if not os.environ.get("PYTORCH_ROCM_ARCH") or not all(...)`; all three values then raise and the next launch works. The error then lists no targets ("requests it for: ."), so word that case. Add a test case.
+
+### `PYTORCH_ROCM_ARCH` on hardware (MI300X, `gfx942:sramecc+:xnack-`)
+Fixed input, one process, source copy and build directory per case and commit, then one more kernel launch. "Same": maximum absolute difference 0 from 5c0c6d9b, and 0 from the unset result.
+
+| value | 5c0c6d9b | aa41f78e |
+|---|---|---|
+| unset, `gfx942`, `gfx90a,gfx942`, `gfx9-4-generic`, `native`, `amdgcnspirv` | sum 256 | same |
+| `gfx942:xnack-`, `gfx942:sramecc+`, `gfx942:sramecc+:xnack-`, `gfx942:xnack+;gfx942:xnack-` | sum 256 | same |
+| `gfx90a, gfx942`, `gfx90a ; gfx942 ;`, ` gfx942 `, trailing tab, trailing newline | sum 256 | same |
+| `gfx90a;native`, `gfx90a;amdgcnspirv` | sum 256 | same |
+| `gfx90a`, `gfx942:xnack+`, `gfx942:sramecc-`, `gfx9-4-generic:xnack+` | sum 0, no error; next launch `invalid device function` | raises; next launch works |
+| `GFX942` | build error | same build error |
+| `gfx90a<TAB>gfx942` | build error | raises the new error |
+| `" "`, `";"` (and `","`, run on aa41f78e only) | sum 0, no error; next launch fails | unchanged: finding 2 |
+
+- **Feature suffixes are real misses, not false errors.** With `HSA_XNACK=1` the device reports `gfx942:sramecc+:xnack+`, and the check follows it: `gfx942:xnack+` then runs (sum 256, same) and `gfx942:xnack-` raises, where 5c0c6d9b returned 0 silently. Unset runs in both modes.
+- One setting that worked now raises: in one process, create the model with the variable unset, then set it to `gfx90a` and create the same model again. 5c0c6d9b reuses the loaded build (sum 256); aa41f78e raises. Accepted: the variable does ask for the wrong GPU, and a fresh process would have failed.
+- The commit's reproducer: 5c0c6d9b with `gfx90a` printed 35.02, 35.07, 35.12 and 35.27 in four runs; unset prints 64 on both commits; aa41f78e with `gfx90a` raises. The commit message's claims hold.
+
+### CUDA, CPU, imports
+- With `torch.version.hip` None and `gfx90a` set, the check returns without querying GPU availability or the device (mocks that raise on use). With no GPU and `gfx90a` set, `test_gmm.py` gives 1 passed, 4 skipped on both commits. No CUDA hardware was used.
+- `monai.utils.rocm`, `monai._extensions.loader`, `monai._extensions`, `monai.networks.layers.gmm` and `monai` each import first in a fresh process: no cycle.
+- `git diff 5c0c6d9b..aa41f78e -- setup.py monai/csrc pyproject.toml` is empty and `monai/_extensions` changes only `loader.py`: no nvcc check owed.
+- The current device is the right one to compare: `gmm.cpp` allocates and `gmm_cuda.cu` launches on it, with no device guard. The check runs at creation only, so making a GPU with another target current afterwards is not caught (from the source; one GPU is pinned here).
+- The documentation sentence is accurate. The one before it covers the unset case.
+
+### Tests (with a gfx942 `_C` built here from the 5c0c6d9b export; its compiled sources equal aa41f78e's)
+- Round-4 files: 81 passed; 79 passed, 2 skipped without a GPU. `test_gmm.py`: 5 passed unset, 5 passed with `gfx942`, 5 failed with the new error with `gfx90a`; 5 passed at 5c0c6d9b.
+- filtering 119, grid_pull and lltm 226, warp 20: 365 passed.
+- Mutants (run without `_C`, so against a baseline of 108 failures): removing the call, the comma, the `hip` test, the availability test, the non-GPU-name test, or using device 0 instead of the current one each adds 1 to 5 failures.
+- black, isort, ruff, flake8 (`--max-line-length 120`), `jargon.py --port MONAI`, `prose.py` on the message: clean. Title 69 characters, `[ROCm]`, signed off, "Authored with Claude.", no Co-Authored-By.
+- Not run: the full unit runner, CUDA hardware, a gfx11 GPU.
+
+### Squash list
+Nothing new from aa41f78e. The "1e-6" item of 5c0c6d9b still stands.
+
+### Environment
+The round-5 porter job's venv copied with `cp -al`, its references rewritten with `sed -i` (new inodes), `__pycache__` dropped; `/usr/bin/grep -rl` for that job id over the venv and a symlink search: none left. The porter's copy still names itself. Fresh fork clone with `protect-fork`; everything ran from `git archive` exports and build directories under `agent_space/`. torch 2.15.0+rocm10.2.0, the pinned GPU, `ulimit -c 0`, a timeout on every GPU run. Keep `LD_PRELOAD` from the job's `env.sh`: two runs that load many modules aborted without it.
+
+### After the fix
+gfx942 and gfx1100 each revalidate once, at the new head, covering rounds 4 to 6. The fix is small enough for a delta review.
+
+### Question for Jeff (nothing acted on)
+1. Leave `PYTORCH_ROCM_ARCH` lists that contain `native` or `amdgcnspirv` unchecked (porter question 1)? Recommendation: yes, agreeing with the porter. Both work here, alone and beside `gfx90a`. `amdgcnspirv` is not tied to one GPU, and `native` is resolved on the machine that compiles, which for this run-time build is normally the one that runs. What remains is a build directory shared between machines with different GPUs: the recorded flag is literally `native`, so nothing triggers a rebuild on the second machine (from the source, not run). Raising on these names would break working setups to cover that.
+
+## Lesson for cuda-to-rocm: run mocked tests on a tree without the compiled extension
+
+A test that mocks a compiled extension must also be run where the extension was never built, because upstream CPU CI often looks like that. On MONAI, `patch.object(module, "_C")` passed on every GPU host and failed without `_C`: with no replacement given, `unittest.mock` inspects the original attribute, and a lazy-import stub raises on any attribute access. Pass the replacement explicitly (`patch.object(module, "_C", MagicMock())`).
