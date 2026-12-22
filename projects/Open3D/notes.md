@@ -3522,3 +3522,32 @@ Head and base ran in parallel at `-j 32` each (64 total, the job's MAX_JOBS), st
 Not covered here: anything at run time (no NVIDIA GPU). The LU leak fix and the new Float64 tests are host or test code whose run-time behavior is in the gfx90a and gfx1100 validations above and the NVIDIA Slurm runs.
 
 Scripts and logs (container-local, job directory): scripts/build.sh, scripts/dev.py, scripts/hostcmp.py; w/logs/cfg-*-{static,shared}.log, w/logs/build-*-{static,shared}.log, w/logs/dev.txt, w/logs/host.txt.
+
+## Validation 2026-12-21 (windows-gfx1151 at a187de7f3, clang-cl): completed
+
+Host: Windows 11, Radeon 8060S (gfx1151, wave32, 20 CUs), AC power and AC standby off checked before every build and GPU step (BatteryStatus 2, STANDBYIDLE AC index 0). Fork clone `projects/Open3D/src` detached at a187de7f3a394513b82ee482dea244bcaec8ee35 (moat-fix-7509); tracked tree clean (only the untracked configure outputs docs/dev_wheels.rst, docs/sycl.rst). Nothing pushed to the fork. `ulimit -c 0`, one GPU process at a time, `timeout` on every run, no repeat or stress loops, TEMP/TMP under D:/Develop, a working-set guard (kill above 20 GB) ran during all GPU steps and never fired. Excluded as before: CUDAUtils `*MultiThreaded*`, `*Stress*`, `*Benchmark*`.
+
+Toolchain: the 5b6b36615 b7 recipe: ROCm 10.2.0 SDK from the aihwkit venv (D:/Develop/aih12w/b311), torch 2.15.0+rocm10.2.0, Python 3.11, AMD clang 24 (clang-cl), CMake 4.5.1, Ninja; `agent_space/o3d_cfg_cl10.sh` (documented Windows clang-cl HIP command plus `-DBUILD_PYTHON_MODULE=ON -DBUILD_PYTORCH_OPS=ON -DWITH_STUBGEN=OFF -DBUILD_UNIT_TESTS=ON`), cache-off allocator (the Windows default).
+
+Build: `utils/timeit.sh Open3D compile -- env PYTHONPATH=<agent_space/pylib> bash agent_space/o3d_build_cl10.sh tests python-package` (-j 10, below-normal priority), incremental over the 5b6b36615 b7 tree: first attempt rebuilt LUCUDA.cpp, Linalg.cpp, VoxelizeOpKernel.cu and the rest (39 steps) then stopped at the generated torch ops wrapper with `No module named 'yapf'` (environment: yapf lives in agent_space/pylib and PYTHONPATH must be set for the build step; not a source problem); second attempt 25/25, rc 0, 0 FAILED. tests.exe, pybind.pyd, open3d_torch_ops.dll built. (The generated version string still reads 0.20.0+5b6b36615 because the configure cache was not re-run; the binaries are of a187de7f3.)
+
+GPU (C++, `agent_space/run_tests_b7.bat`, ROCm bin on PATH, OPEN3D_DATA_ROOT under D:):
+| run | result |
+|---|---|
+| whole `tests.exe --gtest_filter=-*HashMap*:*VoxelBlockGrid*:*MultiThreaded*:*Stress*:*Benchmark*:Dataset.*` once | 1808 ran: 1780 pass, 27 skip, 1 fail = the known `NNSParityTest.KnnSearchHighDimParityCPU/1` (CUDA:0); 147 s; rc 1 from that test only |
+| `Linalg/*:*EstimateColorGradients*:Registration/*` | 44/44 pass |
+| `Registration/*` alone | 18/18 pass |
+| HashMap and VoxelBlockGrid, one test per process, timeout 120, GPU first (agent_space/run_hash7.sh) | 37 pass, `IntegrateExtractMatchesCPU/0` ran 0 tests; no hang |
+| `Dataset.*` (fake USERPROFILE, no data root) | 33/33 pass |
+
+Python (b7, `pytest` run through a script that imports torch before open3d, PYTHONPATH = build `lib/python_package`, HIPBLASLT_TENSILE_LIBPATH not set):
+| run | result |
+|---|---|
+| `python/test/ml_ops` | **7358 pass, 114 skip, 0 fail**, 85 s (same counts as gfx90a, gfx1100, gfx942) |
+| `python/test` without ml_ops (first run on this arch) | 975 pass, 12 skip, 0 fail, 158 s (Linux: 976/14; the differences are Windows skips: EGL/CPU-rendering Linux-only) |
+
+Outcome of the three 5b6b36615 failures: `Linalg/LU/1` and `LUIpiv/1` pass (also `LU/0`, `LUIpiv/0`, `KernelOps/0` and `/1` with the Float64 check), in the whole run and focused; GPU voxelize in ml_ops passes (988 failures gone, `test_voxelize.py` all pass); `Registration/ICPColored/1` passes in the whole run, in `Registration/*` alone and with Linalg, the order dependence is gone (as predicted for the Float64 svd3x3 change). `EstimateColorGradients/0` and `/1` pass. No new failure.
+
+Content gates: `python utils/jargon.py --port Open3D`: only the 2 known 'fault-class' hits in published 73a209622. docs/compilation.rst carries "AMD GPU support (ROCm/HIP)" (line 432) with the Windows clang-cl section. CUDA no-regression compile recorded at this head (nvcc, 2026-12-22 entry); not repeated here.
+
+Verdict: completed at a187de7f3 on windows-gfx1151. Open docs nicety from the earlier entry (not a gate): the PyTorch-ops paragraph of docs/compilation.rst does not mention ROCM_PATH for Windows.

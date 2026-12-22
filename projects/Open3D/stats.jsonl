@@ -362,3 +362,6 @@
 {"kind":"phase","ts":"2026-12-22T00:38:14Z","phase":"compile","seconds":281.576,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261221-162850-nvcc-open3d-a187/scripts/build.sh head static 32"}
 {"kind":"phase","ts":"2026-12-22T00:43:41Z","phase":"compile","seconds":316.701,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261221-162850-nvcc-open3d-a187/scripts/build.sh head shared 32"}
 {"kind":"phase","ts":"2026-12-22T00:43:49Z","phase":"compile","seconds":324.448,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/mi355-20261221-162850-nvcc-open3d-a187/scripts/build.sh base shared 32"}
+{"kind":"phase","ts":"2026-12-22T03:11:28Z","phase":"compile","seconds":78.976,"exit":1,"cmd":"bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-22T03:15:27Z","phase":"compile","seconds":6.088,"exit":0,"cmd":"env PYTHONPATH=D:/Develop/moat/agent_space/wt-Open3D/agent_space/pylib bash agent_space/o3d_build_cl10.sh tests python-package"}
+{"kind":"phase","ts":"2026-12-22T03:20:17Z","phase":"test","seconds":147.579,"exit":1,"cmd":"cmd //c agent_space\\run_tests_b7.bat --gtest_filter=-*HashMap*:*VoxelBlockGrid*:*MultiThreaded*:*Stress*:*Benchmark*:Dataset.* > agent_space\\val7\\full1.log 2>&1"}
