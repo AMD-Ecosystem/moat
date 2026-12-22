@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-12-22T19:34:56Z",
+  "updated_at": "2026-12-22T19:35:12Z",
   "head_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
@@ -180,7 +180,7 @@
       ]
     }
   },
-  "published_sha": "f708ce6999ff53713a28821ff1750af57be84721",
+  "published_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
   "pr_closed_at": "2026-09-08T08:29:29Z",
   "pr_closed_note": "IBM cannot maintain AMD support themselves; they closed #770 and adopted the fork by reference (PR #770 discussion, 2026-09-08)",
   "maintained": {
@@ -189,20 +189,13 @@
     "at": "2026-09-08T17:28:29Z",
     "note": "IBM cannot maintain AMD support themselves; they closed #770 and adopted the fork by reference (PR #770 discussion, 2026-09-08)"
   },
-  "fix": {
-    "branch": "moat-sync-f420245",
-    "base_sha": "f708ce6999ff53713a28821ff1750af57be84721",
-    "review_pr": "https://github.com/AMD-Ecosystem/aihwkit/pull/3",
-    "opened_at": "2026-12-21T20:54:21Z",
-    "kind": "sync",
-    "upstream_sha": "f420245ee2999e98916cad6ee98bbab87c6e6d63"
-  },
+  "fix": null,
   "porting_released": {
     "arch": "linux-gfx942",
     "since": "2026-12-22T04:16:11Z",
     "at": "2026-12-22T04:35:57Z"
   },
-  "fix_merged_at": "2026-11-18T16:47:55Z",
+  "fix_merged_at": "2026-12-22T19:35:12Z",
   "reviewed_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
   "porting": null,
   "pr_approval": {
