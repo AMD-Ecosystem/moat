@@ -4337,6 +4337,24 @@ Requested by Jeff Daily: carry this platform's validation from 0ecc2614 ("Valida
 - Check: a Python byte search of every regular file and symlink under `tc/` names no other job except meas11 composable_kernel `__FILE__` strings in the three `libtornado-ck.so` copies, ck-hip build objects and CMake compiler-probe binaries (ck-hip and cudf-hip), which nothing loads as a path, as earlier rounds recorded. Every RUNPATH, `JAVA_HOME`, `which java`, `which python3` (`$FLEET_VENV/bin` first on PATH) and `TORNADOVM_HOME` name this job.
 - `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0` and `patchelf` into `$FLEET_VENV` (the image's 10.1.0 untouched), `rocm-sdk init`; `hipconfig --version` 7.17.26434. `tornado --devices`: OpenCL 0:0-0:3 (DEFAULT 0:0; OpenCL ignores `HIP_VISIBLE_DEVICES`), HIP 1:0 `AMD Radeon Pro W7800 48GB`. So HIP is made the default with `JAVA_TOOL_OPTIONS=-Dtornado.hip.priority=50` (every such log shows `Picked up JAVA_TOOL_OPTIONS: -Dtornado.hip.priority=50`).
 - Fork cloned fresh into `projects/jitllm/src` (`moat-port` 0804d27d), `protect-fork` run; a detached worktree `wt-base` at 0ecc2614 in the job directory for the baseline run, removed afterwards. Script `tc/cf15.sh` and logs `logs/` are in the job directory (container-local).
+## Validation 2026-12-22 (linux-gfx942, MI300X, validator; carry-forward 0ecc2614 -> 0804d27d)
+
+Requested by Jeff Daily: carry this platform's validation ("Validation 2026-12-21 (linux-gfx942 ...)", completed at 0ecc2614) to fork head 0804d27d (round 15, reviewed 2026-12-22), after reading the delta and checking it on this host. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=3` from the dispatcher, `ulimit -c 0`, `timeout` around every run. No lock taken, nothing pushed to the fork.
+
+**Result: carried forward, `binary-equiv --host-checked`, to 0804d27d.** TornadoDevicesTest 15 / 0 with HIP as the default device (15 / 1 at 0ecc2614 under the same settings); CPU suite 1234 / 0 / 0 / 1 on both routes; main classes byte-identical between the two commits.
+
+### Delta read
+
+`git diff 0ecc2614 0804d27d`: `src/test/java/org/beehive/jitllm/backend/tornado/device/TornadoDevicesTest.java` only, 5+ / 3-: the javadoc gains one sentence, the condition becomes `if (!isMetal && !TornadoDevices.targetHipDefaultsApply())`, and the assertion message changes. No main source, resource, pom, launcher, script or kernel changes. `classify jitllm 0ecc2614 0804d27d`: `class=mixed arch_independent=False inert=False` (".java: unknown file type"), hence `--host-checked`.
+
+### Toolchain
+
+- One `cp -a` of the val12 gfx942 job's `tc/` (JDK Temurin 21.0.13.1+2, private Maven repository `m2`, TornadoVM v8.3.0 `8f699416` HIP+OpenCL dist for gfx942, scripts, fixtures `models`, `models-all`, `models-extra`). Nothing moved; the val12 job was only read.
+- Repointed: a per-file search (`find -type f -size -50M -print0 | xargs -0 -n 200 grep -l fleet/jobs/mi300b`, outside `models*`) found 3718 files; the 1603 text files among them all named only val12 and were rewritten with `sed`. Relinked `ocl/libOpenCL.so{,.1}` and `tvm/bin/{bin,sdk}`; `patchelf --set-rpath` on the three `libtornado-ck.so`; deleted the copied dist `var/hip-codecache`.
+- Check: a Python byte search of every regular file and symlink under `tc/` (outside `models*`) names no other job except rescope11 in 50 files, all composable_kernel `__FILE__` strings in the three `libtornado-ck.so`, their CMake objects and compiler-probe binaries, and CK codegen `__pycache__` under `tvm/tornado-native-libs/ck-hip/target/`, which nothing loads as a path, as earlier rounds recorded. Every RUNPATH under `tc/` names this job. No absolute symlink under `models*`.
+- `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0` (index `https://stable.repo.amd.com/rocm/whl-next/`) and `patchelf` into `$FLEET_VENV`, `rocm-sdk init`; `hipconfig --version` 7.17.26434. `$FLEET_VENV/bin` first on PATH; `JAVA_HOME`, `which java`, `which python3` and `TORNADOVM_HOME` resolve to this job.
+- The SDK is HIP+OpenCL (`tornado.backends=opencl-backend,hip-backend`): `tornado --devices` lists `0:0 (DEFAULT)` OpenCL gfx942; with `JAVA_TOOL_OPTIONS=-Dtornado.hip.priority=50` it lists `0:0 (DEFAULT) HIP AMD Instinct MI300X`, 192 GB. That property, in `JAVA_TOOL_OPTIONS`, is how HIP was made the default device for the SDK-route runs below (both Maven and the surefire JVM print `Picked up JAVA_TOOL_OPTIONS`).
+- Fork cloned fresh into `projects/jitllm/src` (`moat-port` = 0804d27d), `protect-fork` run; detached worktree `wt-base` (0ecc2614) in the job directory. `JITLLM_TEST_MODELS=$M/models-all`. Env files `tc/env-sdk.sh`, `tc/env-default.sh`; scripts `scripts/one.sh`, `scripts/cpu.sh`, `scripts/bytescan.py`; logs in `logs/` (container-local).
 
 ### Runs
 
@@ -4368,3 +4386,24 @@ python3 -m unittest discover -s scripts/tests
 - CUDA no-regression: not rerun; recorded at 90728d53, and 90728d53..0804d27d touches no main code (docs, javadoc and this test file).
 - `git -C projects/jitllm/src status --porcelain`: clean; HEAD 0804d27d.
 - Recorded: `carry-forward jitllm linux-gfx1100 0804d27d binary-equiv --host-checked`, citing the delta read and the runs above.
+JAVA_TOOL_OPTIONS=-Dtornado.hip.priority=50 ./mvnw -B -o -Dtornadovm.sdk test -Dtest=TornadoDevicesTest -Dsurefire.failIfNoSpecifiedTests=false
+JAVA_TOOL_OPTIONS=-Dtornado.hip.priority=50 ./mvnw -B -o -Dtornadovm.sdk clean install   # SDK route, HIP default device
+./mvnw -B clean install                                                                  # default route, TORNADOVM_HOME and JAVA_TOOL_OPTIONS unset
+./mvnw -B -o compile                                                                     # 0ecc2614 worktree, default route, for the class comparison
+```
+
+| run | tree | result |
+|---|---|---|
+| TornadoDevicesTest, SDK route, HIP default (control) | 0ecc2614 | **15 / 1 / 0 / 0**, BUILD FAILURE: `AssertionError: SUBGROUP_SHUFFLE_32 is verified for Metal only` (the gfx950 failure, so HIP was the default device) |
+| TornadoDevicesTest, SDK route, HIP default | 0804d27d | **15 / 0 / 0 / 0**, BUILD SUCCESS |
+| CPU suite, SDK route, HIP default | 0804d27d | **1234 / 0 / 0 / 1**, BUILD SUCCESS (TornadoDevicesTest 15 / 0), 35.6 s |
+| CPU suite, default route | 0804d27d | **1234 / 0 / 0 / 1**, BUILD SUCCESS (TornadoDevicesTest 15 / 0), 34.7 s; no `Picked up JAVA_TOOL_OPTIONS` line |
+
+- The one skip on each route is the `ModelLoaderProviderBackendTest` assumption, as before.
+- Host-side check: `diff -r` of `target/classes` from the 0ecc2614 compile against 0804d27d's: identical. The 0804d27d jar `jitllm-3.2.0-jdk21.jar` contains no test class. So the shipped artifact and everything the accelerator classes, LFM2 runs and bench at 0ecc2614 loaded from main code is unchanged; no GPU class or benchmark rerun, as requested.
+- CUDA no-regression gate: not rerun (recorded at 90728d53; no main code changed since).
+- `python3 utils/jargon.py --port jitllm`: clean. `git -C projects/jitllm/src status --porcelain`: clean at 0804d27d.
+
+### State
+
+`carry-forward jitllm linux-gfx942 0804d27d binary-equiv --host-checked "<detail>"`, the detail naming the delta read, the two TornadoDevicesTest runs, both CPU suites and the class comparison.
