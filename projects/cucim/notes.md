@@ -129,3 +129,9 @@ For `diagnosis.md`. After a kernel raises a hardware exception, every later GPU 
 ## Lesson for cuda-to-rocm: double to int64 out of range does not saturate cleanly
 
 For `faults-numerics.md`. Converting a `double` at or above 2^63 to `int64` gives 0x7FFFFFFFFFFFFFFF on CUDA and 0x7FFFFFFF00000000 on AMD (gfx942, ROCm 10.2). It appears when an integer extreme such as `INT64_MAX` passes through a `double` parameter, for example a boundary fill value. Keep such values in an integer type. (cucim)
+
+## Rulings 2026-12-22 (jeffdaily): release packaging and hosting
+
+- Wheel name `cucim-rocm-10-2` (matching MOAT's `cupy-rocm-10-2`; import name stays `cucim`), versions like `26.08.0+rocm10.2.amd0`. Upstream publishes `cucim-cu12` / `cucim-cu13` per CUDA major; a ROCm wheel is pinned to one ROCm minor (`rocm[libraries]>=10.2,<10.3`, `cupy-rocm-10-2`), so the minor is in the name. It cannot share an environment with `cucim-cu12`, `cucim-cu13` or `amd-hipcim`; release notes say to uninstall any other `cucim*` package first.
+- Releases are GitHub Releases on AMD-Ecosystem/hipCIM, tagged like `v26.08.00-amd0`, on MOAT's own branches; AMD's `amd-develop` and other branches are not touched. Jeff tells the hipCIM team first (Teams message drafted 2026-12-22).
+- Upstream dependencies (529796f): runtime `click`, `cupy-cuda13x[ctk]`, `lazy-loader`, `numpy`, `nvidia-nvimgcodec-cu13[nvjpeg,nvjpeg2k,nvtiff]`, `scikit-image`, `scipy`; build `rapids-build-backend`. No other RAPIDS library (no RMM, RAFT, cuDF or KvikIO). On ROCm: `cupy-rocm-10-2` for CuPy and rocJPEG/own codec layer for nvImageCodec (plan).
