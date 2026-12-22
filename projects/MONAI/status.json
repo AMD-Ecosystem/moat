@@ -6,14 +6,18 @@
   "fork_default_branch": "dev",
   "priority": 0.0,
   "ext_type": "torch-extension",
-  "stage": "changes-requested",
+  "stage": "porting",
   "adopted_at": "2026-11-06T03:59:55Z",
-  "updated_at": "2026-12-22T22:50:11Z",
+  "updated_at": "2026-12-22T23:02:17Z",
   "head_sha": "aa41f78e81300e7e2e36c00791626a0399e332b0",
   "depends_on": [
     "cupy"
   ],
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-22T23:02:17Z",
+    "holder": "0ee0a72830b5"
+  },
   "waivers": {},
   "platforms": {
     "linux-gfx1100": {
@@ -47,7 +51,7 @@
       "failed_sha": "91bd2d0c65a2fac0ebb6c446386c4c111c35e149",
       "started_at": "2026-12-17T23:56:52Z",
       "completed_at": "2026-12-22T05:06:59Z",
-      "updated_at": "2026-12-22T22:50:11Z",
+      "updated_at": "2026-12-22T23:02:17Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
