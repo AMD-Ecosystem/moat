@@ -78,6 +78,25 @@
         "at": "2026-11-09T23:37:00Z",
         "note": "separate task from the Windows port"
       }
+    },
+    {
+      "id": "hip-device-attribute-enum",
+      "kind": "other",
+      "component": null,
+      "summary": "Device().attributes and the cudaDevAttr* constants do not match HIP's hipDeviceAttribute enum (MaxThreadsPerBlock reads 0, WarpSize reads 1 on MI300X): the HIP block of _runtime_enum.pxd hard-coded an old numbering. Same defect in upstream v14.2.0. Moved from cucim (cupy-hip-device-attribute-enum).",
+      "refs": [
+        "projects/cupy/notes.md#completeness-audit-round-2026-12-22",
+        "projects/cucim/notes.md: CuPy 14.2 defects found"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T22:41:01Z",
+      "decided": {
+        "choice": "now",
+        "by": "jeffdaily",
+        "at": "2026-12-22T22:41:20Z",
+        "note": "carried over from the cucim entry, ruled now 2026-12-22T21:36:36Z; fixed in the cupy completeness audit round"
+      }
     }
   ]
 }
