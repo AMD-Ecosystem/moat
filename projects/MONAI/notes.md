@@ -1175,3 +1175,67 @@ From the source: the C++ kernels launch on the current device (`getCurrentCUDASt
 1. GaussianMixtureModel (porter question 1): fix the silent zeros? Recommendation: yes, before the platforms revalidate, so they validate once. Smaller than the porter proposed: on ROCm, raise in `load_module` when `PYTORCH_ROCM_ARCH` is set and does not cover the GPU, reusing `rocm_target_supported`. No cache-name change, and no overriding of a variable the user set.
 2. Direct `monai._C.grid_pull(...)` calls from user code (porter question 2): cover them? Recommendation: no, agreeing with the porter. `_C` is private, nothing in MONAI calls it that way, and it would need a check in the shared C++ sources plus a new nvcc check.
 3. The mixed-GPU gap above: act on it? Recommendation: leave it out of this port. It needs GPUs of different targets, an incomplete build and a non-current device together; the missing device guard is upstream's and affects CUDA too, so it fits a separate upstream fix.
+
+## Ruling 2026-12-22 (jeffdaily): GaussianMixtureModel must not return unwritten output silently
+
+Answers round-4 question 1 (porter and reviewer). On ROCm, `load_module` raises the same kind of error as the `_C` check when `PYTORCH_ROCM_ARCH` is set and does not cover the current GPU. Unset: no change. No cache-name change. CUDA and CPU stay as upstream.
+
+## Porter round 5 (2026-12-22, linux-gfx942): `load_module` raises when `PYTORCH_ROCM_ARCH` leaves out the GPU
+
+Base 5c0c6d9b; one new commit, nothing amended, rebased or force-pushed. New head aa41f78e81300e7e2e36c00791626a0399e332b0, `[ROCm] Raise when PYTORCH_ROCM_ARCH leaves out the GPU in load_module` (69 characters).
+
+### The change
+- `monai/utils/rocm.py`: new `check_requested_rocm_targets(name)`. It reads `PYTORCH_ROCM_ARCH` and compares it with the current device through round 4's `rocm_target_supported` (same generic-target table and feature rule). Not cached, because the variable can change within a process.
+- `monai/_extensions/loader.py`: `load_module` calls it right after the module-name check, before anything is compiled. This is the only run-time build in `monai/`, and `GaussianMixtureModel` its only user there. The cache name is unchanged.
+- The error: `The extension gmm would have no code for cuda:0 (gfx942:sramecc+:xnack-), PYTORCH_ROCM_ARCH requests it for: gfx90a. Unset PYTORCH_ROCM_ARCH to compile for the visible GPUs, or add this GPU's target to it, for example: PYTORCH_ROCM_ARCH=gfx942`
+- It returns before looking at the device when `torch.version.hip` is None, when no GPU is available, and when the variable is unset or empty.
+- The device compared is the current one: `load_module` has no tensor, and `gmm.cpp` allocates its parameters on the current device.
+- `docs/source/installation.md`: one sentence in the ROCm note on build targets.
+
+### Two things that a plain reuse of the matcher would have broken (measured at 5c0c6d9b first)
+- **Commas.** PyTorch splits the variable at spaces and semicolons only, but the compiler accepts `--offload-arch=gfx90a,gfx942`, so `PYTORCH_ROCM_ARCH=gfx90a,gfx942` works. The check splits at commas too.
+- **`native` and `amdgcnspirv`** work and cannot be compared with a device name. A list holding any target that does not start with `gfx` is not checked, so such a list can still fail silently (question 1).
+
+### Correction to round 4: the output is unwritten, not always zeros
+Round 4 and its review report all zeros with `gfx90a`. That depends on what the memory held. With a smaller input (the commit's reproducer: 1 channel, 8x8) 5c0c6d9b printed sums of 34.98, 35.15, 35.21 and 35.55 in four runs, where the right one is 64; in the three runs where it was compared, the first half of the output equaled the input features exactly. The commit message says "never written" for this reason.
+
+### Hardware evidence (MI300X, `gfx942:sramecc+:xnack-`)
+Fixed input (3 channels, 16x16, 2 classes, 2 components), one process, private source copy and private build directory per case, then one more kernel launch. "Same" is a maximum absolute difference of 0 between 5c0c6d9b and the new tree.
+
+| `PYTORCH_ROCM_ARCH` | 5c0c6d9b | aa41f78e |
+|---|---|---|
+| unset | sum 256 | same |
+| `gfx942` | sum 256 | same |
+| `gfx90a,gfx942` | sum 256 | same |
+| `gfx9-4-generic` | sum 256 | same |
+| `native` | sum 256 | same |
+| `amdgcnspirv` | sum 256 | same |
+| `gfx90a` | sum 0, no error; next launch: `invalid device function` | raises; nothing compiled; next launch works |
+| `gfx942:xnack+` | sum 0, no error; next launch: `invalid device function` | raises; nothing compiled; next launch works |
+
+In one process, `gfx90a` raises, and after setting the variable to `gfx942` the model then runs (sum 256).
+
+### Tests (all on tree d39467c3, the commit's tree)
+- `test_rocm_missing_target.py`: 18 new cases, 57 in the file (5 that raise, each through `load_module` and `GaussianMixtureModel`; 13 that build, among them `gfx11-generic` on a gfx1100, separators, feature match, unset, empty, `hip` None, no GPU). Environment, device and `cpp_extension.load` are mocked. With the call in `load_module` removed in a scratch copy, the 5 raising cases fail.
+- With `test_spatial_gpu_support.py`: **81 passed**; **79 passed, 2 skipped** with `HIP_VISIBLE_DEVICES=-1`.
+- `test_gmm.py`: **5 passed** with the variable unset and **5 passed** with `gfx942`. With `gfx90a` all 5 fail with the new error, as they should. With no GPU and `gfx90a` set: 1 passed, 4 skipped, before and after the change.
+- `filtering`, `test_grid_pull.py`, `test_lltm.py`, `blocks/warp`: **365 passed**.
+- black, isort, ruff, flake8 (`--max-line-length 120`): clean on the three Python files. pyrefly: 0 errors. `jargon.py --port MONAI` and `prose.py` on the message: clean.
+- Not run: the full unit runner (left to the validators), real CUDA hardware, a gfx11 GPU.
+
+### Environment
+The round-4 porter job's venv copied with `cp -al`; the 129 text files naming that job rewritten with `sed -i` (new inodes), `__pycache__` dropped, then `/usr/bin/grep -rl` over the whole venv, binaries included, and a symlink search: no reference left. `_C` built fresh for gfx942 in a `git archive` export under `agent_space/`; every test and run-time build used such exports and build directories in the job, never the fork clone. torch 2.15.0+rocm10.2.0, `ulimit -c 0`, the pinned GPU, a timeout on every GPU run.
+
+### What the review must check
+1. When the variable is unset or empty, and on CUDA and CPU, `load_module` behaves as at 5c0c6d9b.
+2. No setting that works today raises: the separators, and the skip for targets that do not start with `gfx`.
+3. The current device is the right one to compare with (`gmm.cpp` `init`, and the plain launches in `gmm_cuda.cu`).
+4. The error text and the commit message against the evidence here, including "never written" in place of "all zeros".
+5. The new import in `loader.py` creates no import cycle (`monai.utils.rocm` imports only torch and the standard library).
+6. **nvcc check: not owed.** `git diff 5c0c6d9b..aa41f78e -- setup.py monai/csrc monai/_extensions` touches only `loader.py`, no compiled source. The CUDA GPU run listed in earlier rounds is still owed.
+7. **After this review gfx942 and gfx1100 each revalidate once, at this head**, which covers rounds 4 and 5 together (both are validated at 380cc9e1). gfx1100 uses MOAT's `cupy-rocm-10-2` 14.2.0 wheel in place of `amd-cupy`, per the 2026-12-22 CuPy ruling above. On gfx1100, `PYTORCH_ROCM_ARCH=gfx11-generic` should run and `gfx90a` should raise.
+
+The squash-list item from the round-4 review (the "1e-6" sentence of 5c0c6d9b) still stands.
+
+### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
+1. A `PYTORCH_ROCM_ARCH` list holding a target that is not a GPU name is not checked, so `native` compiled on a host with a different GPU could still return unwritten output (not measured). Recommendation: accept it. The target `native` resolves to is known only to the compiler, both names work here, and raising on them would break working setups.
