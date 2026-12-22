@@ -6,14 +6,18 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "cmake",
-  "stage": "planned",
+  "stage": "porting",
   "adopted_at": "2026-11-11T20:55:23Z",
-  "updated_at": "2026-12-22T20:54:16Z",
+  "updated_at": "2026-12-22T21:46:39Z",
   "head_sha": null,
   "depends_on": [
     "cupy"
   ],
-  "porting": null,
+  "porting": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-22T21:46:39Z",
+    "holder": "22e65ccaa40c"
+  },
   "waivers": {
     "windows": {
       "reason": "No Windows path for the GPU I/O stack: rocJPEG and hipFile (the nvJPEG/GDS replacements) do not exist on Windows, the C++ core is POSIX-heavy, and upstream cuCIM has never supported Windows. Approved 2026-11-11.",
@@ -27,9 +31,9 @@
       "blocked_reason": null,
       "validated_sha": null,
       "failed_sha": null,
-      "started_at": null,
+      "started_at": "2026-12-22T21:46:39Z",
       "completed_at": null,
-      "updated_at": "2026-12-22T20:54:16Z",
+      "updated_at": "2026-12-22T21:46:39Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
