@@ -68,3 +68,15 @@ Compared `AMD-Ecosystem/NVFlare@main` (45fdf3ce, 2026-09-22) with `NVIDIA/NVFlar
 ### GPU discovery ruling (2026-11-11, Jeff Daily)
 
 Discover AMD GPUs through `amd-smi` (subprocess with a timeout and its machine-readable output, mirroring upstream's `nvidia-smi` path; `rocm-smi` at most as a fallback for older ROCm), with no torch dependency and no GPU context created in the server/client process. Match `amd-smi` indices to HIP's device order by PCI bus ID, honour HIP_VISIBLE_DEVICES and ROCR_VISIBLE_DEVICES as well as CUDA_VISIBLE_DEVICES in the visible-device filtering, and hook into the execution-visible capacity probes upstream added in NVIDIA/NVFlare#5639 (merged 2026-10-30) rather than the pre-#5639 helpers AMD's fork patched. AMD never offered its NVFlare work upstream (no PRs or issues from its authors or fork).
+
+## Take-up ruling (2026-12-22, Jeff Daily)
+
+jeff took NVFlare up as a MOAT project. Scope: the HIP port of the optional CUDA paillier encryption plugin for secure XGBoost (`integration/xgboost/encryption_plugins/cuda_plugin`, which builds on the NVlabs/CGBN submodule at e8b9d265), and NVFlare validation on Radeon (wave32) as well as Instinct. Reason: the AMD-AIOSS team's `amd-develop` (16 commits past upstream 7636087a, release/2.8.1 work 2026-12-18 to 12-21) changes only GPU detection (`nvflare/fuel/utils/gpu_utils.py` gains rocm-smi/amd-smi, plus tests and CONTRIBUTING); it never touches the CGBN plugin, HIP code or Radeon targets.
+
+Branch rules: MOAT works only on `moat-port`, created 2026-12-22 as an exact copy of upstream `main` at 2c0da8bf. `amd-develop` (the fork's GitHub default), `main`, `rocm-enablement`, `release/2.8.1` and `docs/26.11` belong to that team; MOAT never pushes to them. jeffdaily has admin on the fork (checked 2026-12-22).
+
+Delivery: NVIDIA owns upstream, so there is no upstream PR; the fork branch is the deliverable (a person rules the delivery mode, likely `set-no-upstream` or a release line, before review).
+
+Open question for jeff before the review PR: the recorded `fork_default_branch` is `main`, but the fork's `main` is not a pristine upstream mirror (the team merged its ROCm enablement there, #2, 45fdf3ce), so `mirror-branch` cannot fast-forward it and a review PR against it would show their commits. Either the review base needs a separately named pristine copy of upstream `main` (MOAT tooling supports a distinct name only for tag-following lines today) or the team agrees to reset `main`.
+
+CGBN note for the planner: CGBN is built on inline PTX and 32-thread cooperative groups (TPI of 4 to 32 within a warp), so the HIP port must handle wave64 on Instinct and wave32 on Radeon.
