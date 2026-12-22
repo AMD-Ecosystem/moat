@@ -2723,11 +2723,15 @@
   },
   "xbillowy/diff-surfel-rasterizations": {
     "by": "jeffdaily",
-    "decided": "2026-11-12T16:21:11Z",
+    "decided": "2026-12-22T22:31:04Z",
     "disposition": "skip",
     "full_name": "xbillowy/diff-surfel-rasterizations",
-    "note": "Non-commercial licence; contributing needs written permission from the Inria/MPII GRAPHDECO copyright holders. The ported fork is the deliverable.",
-    "reason": "license-blocked",
+    "note": "Dependency of EnvGS (ported through EnvGS's fork, which builds from this fork's moat-port); one researcher's collection of 14 variants with no upstream PR activity, 3 of 14 ported. The Inria licence allows non-commercial contribution (consent is needed only for commercial use); contribute-only clearance recorded 2026-08-06. Replaces the 2026-11-12 license-blocked reason, which misread the licence.",
+    "reason": "not-a-target",
+    "recorded_as": {
+      "gh_host": "github.com",
+      "login": "jeffdaily"
+    },
     "repo_id": 826182513
   },
   "xgbj/sparse-mask-attention": {
