@@ -4922,3 +4922,128 @@ To compare an image with the launcher, use:
 ### Questions for Jeff
 
 1. **Add `-Dtornado.enable.mathOptimizations=false` to the example command in `docs/native-image.md`?** Without it an image can print different text from `./jitllm` for the same prompt, as Llama 1B Q8_0 does on MI355X. It is upstream's omission and affects any backend in principle. Recommendation: leave it out of this ROCm PR and report it to the jitllm maintainers with the `aot-cache.sh` item, since a further commit would send every platform through this step again.
+
+## Porter round 17 (sync with upstream 3.3.0, TornadoVM 8.3.1) (2026-12-22, linux-gfx942, MI300X)
+
+Requested by Jeff Daily, who ruled: sync with upstream before opening the PR. Fork `moat-port` a9ce8676 -> **75feda8c** (a merge commit and one commit on top; no rebase, amend or force). Stage `review-passed -> porting` (lock taken by linux-gfx942) -> `ported`, lock released. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, `timeout` around every GPU run.
+
+**Result.** Upstream's 3.3.0 merges without a conflict and needs no change to the port's code. On TornadoVM 8.3.1 the JVM text is byte-identical to a9ce8676's for six models, both CPU suites match upstream's own apart from the port's tests, and the HIP native image prints the JVM's text. The metadata trace adds ten TornadoVM option classes. The CUDA compile check with nvcc is owed for this round and was not run here.
+
+### Commits
+
+1. **05548f8f** `Merge upstream main (release 3.3.0, TornadoVM 8.3.1)`, parents a9ce8676 and upstream **7b1d8e0ad8ad6b505a07941c4b264c0b9db2ee72** (2026-12-22, 66 commits past the old base 69bdf068). `README.md`, `pom.xml` and `TornadoDevices.java` auto-merged. Both sides are intact: per-file patch-ids are equal on each side except for `pom.xml`, where only context differs. Upstream's part is 200 files, 27839+ / 890-; the port's is 16 files, 311+ / 84-.
+2. **75feda8c** `Register the TornadoVM 8.3.1 options in the native image`: `tornadovm/reachability-metadata.json` only, 449+ / 0-.
+
+The fork's `main` mirror was fast-forwarded 69bdf068 -> 7b1d8e0a with `moatlib.py mirror-branch jitllm`.
+
+- Port against upstream: https://github.com/AMD-Ecosystem/jitllm/compare/main...moat-port
+- This round: https://github.com/AMD-Ecosystem/jitllm/compare/a9ce8676...75feda8c
+
+### The metadata difference
+
+`scripts/native-image.sh trace` on HIP with 8.3.1 (gpu, gpu-plain, gpu-q8, gpu-native, cpu; all ran). Reflection types go from 54 to 64; resources (10), downcalls (98) and direct upcalls (1) do not change; nothing is removed or changed. The ten types are `uk.ac.manchester.tornado.api.options.` `CudaFlags`, `DebugFlags`, `HipFlags`, `LibraryFlags`, `MetalFlags`, `OpenCLFlags`, `ProfilerFlags`, `RuntimeFlags`, `TaskFlags` and `TcFlags`, each with its public constants.
+
+All ten have one origin: `OptionRegistry.Catalog.load()`, new in TornadoVM 8.3.1, reflects over each option class to build the list of known `tornado.*` properties. It does so on every backend, so this is not a ROCm-specific change.
+
+Control image, the merge with the old metadata: it runs and prints the same Llama text, but warns that `-Dtornado.enable.mathOptimizations` and `-Dtornado.tvm.maxbytecodesize` are "not a TornadoVM option and is ignored". With the new metadata it says only that the spellings are deprecated and stop working in 8.4.0. Whether the control image really drops the two settings was not tested; the text cannot show it, because on MI300X this prompt gives the same text either way.
+
+### Toolchain (all in the job directory)
+
+- Copied from job `mi300b-20261222-122739-cf16-jitllm-gfx942-prompt`, with its paths rewritten in text files and symlinks. 68 binaries of the old 8.3.0 SDKs still hold an old job name as an embedded string; their RUNPATHs were not rechecked. The 8.3.1 SDKs are fresh builds.
+- ROCm 10.2.0 (the image's Python environment, read-only), JDK 21 Temurin 21.0.13.1+2, GraalVM CE 25.6.5.1.
+- TornadoVM **v8.3.1 `2eee6c2620479e7c1218cb1cc590042539a5ec25`**, HIP only: `TORNADO_CK_GPU_TARGETS=gfx942 make jdk21 BACKEND=hip` and `... make jdk22plus BACKEND=hip`, both exit 0. `tornado --devices`: `0:0 (DEFAULT) HIP AMD Instinct MI300X`.
+- a9ce8676 ran on its own TornadoVM, 8.3.0, so the old/new comparisons cover jitllm and TornadoVM together.
+- Extra fixtures, sha256 checked; Hugging Face lists each as apache-2.0: Qwen3.5-0.8B Q8_0 `0ad885ff...` and Q4_0 `444406dd...`, gemma-4-E2B-it Q8_0 `605d3c26...` and Q4_0 `31d3a3c6...`, Muse-Glimmer-1.5-30B Q4_K `ded20b3b...`, Qwen4-35B-A3B UD-IQ4_XS `9ac1d6d2...` and `419b9385...` (two shards). The Gemma 4 `license_link` points to a separate license page, which was not reviewed.
+
+### CPU suites (tests / failures / errors / skipped)
+
+| route | 75feda8c | 05548f8f | upstream 7b1d8e0a |
+|---|---|---|---|
+| SDK, `./mvnw -B -Dtornadovm.sdk clean install` | **1279 / 0 / 0 / 4** | 1279 / 0 / 0 / 4 | 1278 / 0 / 0 / 4 |
+| default, `./mvnw -B clean install`, `TORNADOVM_HOME` unset | **1279 / 0 / 0 / 4** | 1279 / 0 / 0 / 4 | 1278 / 0 / 0 / 4 |
+
+- Case by case (05548f8f against upstream), no shared test has a different outcome. Only in the port: `TornadoDevicesTest#onlyVerifiedAmdArchitecturesGetTheHipDefaultGrants` and `StartupSummaryTest#namesHipBlasOnHip`. Only in upstream: `TornadoDevicesTest#onlyRdna4GetsTheHipDefaultGrants`, which the port renames.
+- Skips: `ModelDescriptionTest#qwen2MoE...`, two in `Qwen35WeightFootprintTest`, one in `ModelLoaderProviderBackendTest`.
+- `TornadoDevicesTest` on HIP: 15 / 0 / 0 / 0. `spotless:check` at 05548f8f: BUILD SUCCESS. `scripts/tests`: 177 OK (14 skipped), the same as upstream.
+
+### JVM generation on the MI300X
+
+`./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64`, prompt "Explain in three sentences why the sky is blue.", stdout sha256. New is 05548f8f, whose class files are 75feda8c's. All exit 0 with no `hipError` at `AMD_LOG_LEVEL=1`. Decode speeds are single runs, not a benchmark.
+
+| model | a9ce8676, 8.3.0 | merge, 8.3.1 | decode tok/s, old / new |
+|---|---|---|---|
+| Llama-3.2-1B Q8_0 | `624ce16f789ff963` | same | 435 / 438 |
+| Qwen3-0.6B F16 | `b27b59dc24e3911d` | same | 365 / 407 |
+| Qwen3.5-0.8B Q8_0 | `b27cc08afe74afc1` | same | 327 / 326 |
+| Qwen3.5-0.8B Q4_0 | `ca7028afcf6223ae` | same | 326 / 324 |
+| Gemma-4-E2B Q8_0 | `c22d37cb526b4d50` | same | 150 / 146 |
+| Gemma-4-E2B Q4_0 | `3e569059c299d560` | same | 166 / 166 |
+
+### Native images
+
+| image | result |
+|---|---|
+| HIP, new metadata | builds; Llama Q8_0 `624ce16f789ff963` and Qwen3 F16 `b27b59dc24e3911d`, both the JVM's; no `hipError` |
+| HIP, old metadata (control) | builds; Llama Q8_0 `624ce16f789ff963`, with the two warnings above |
+| CUDA, Maven Central 8.3.1, at 75feda8c | builds; not run, no NVIDIA GPU |
+
+The runs used the launcher's `-Dtornado.enable.mathOptimizations=false`.
+
+### Accelerator classes on HIP (05548f8f, run / failures / errors / skipped)
+
+| class | merge | a9ce8676 |
+|---|---|---|
+| MuseGlimmerCpuGpuParity (new model; single and batched 32) | 2 / 0 / 0 / 0 | not there |
+| Qwen35DeltaRuleWarpNumerics | 5 / 0 / 0 / 1 | not run |
+| Qwen4ExpIndexerKernels, Qwen4ExpExpertKQuantWarp, Q4_KWideMatrix | 4, 5 and 3, all pass | not run |
+| NemochonkKernels, NemochonkBatchKernels, NemochonkDecodeAttention | 5, 6 and 2, all pass | not run |
+| SharedHeadsAttention | 1 skipped (Metal only) | not run |
+| GpuFp16KvLlamaQ8, GpuFp16KvGemma4Q4 | 3 and 2, all pass | not run |
+| PromptFormContinuation, ContinuationPlacement | 7 and 3, all pass | not run |
+| TurnBudget, MemoryPlanAccuracy | 4 / 0 / 0 / 2, 4 / 0 / 0 / 3 | not run |
+| ConversationAccelTest | 11 / 0 / 0 / 1, run in groups; the skip is `aReasoningAnswerReplayedWithoutItsThinking...`, new in upstream | not run |
+| GpuFp16KvQwen35Q8, GpuFp16KvQwen35Q4 | 3 / **3**, 3 / **3** | 3 / 3, 3 / 3 |
+| GpuFp16KvGemma4Q8 | 2 / **2** | 2 / 2 |
+| Lfm2BatchKernel | 17 / **8** | 16 / 7 |
+
+- **The Qwen3.5 and Gemma 4 Q8_0 failures are the known ones**, and every cosine and relative L2 is digit for digit the same at a9ce8676.
+- **Lfm2BatchKernel:** the same seven fail at a9ce8676. The eighth, `mixtureHalfTilesIQ4_XS`, is new in upstream and also a SIMD-group kernel: "[TC] cannot compile GroupedExpertSimdgroupKernels.groupedExpertGemmIQ4_XSHalfTiles ... no CUDA spelling in TC yet". Upstream's unmodified tree cannot run this class on the HIP SDK route (a Maven plugin error, no tests run), so there is no upstream result.
+- RCCL: not run; the dispatcher gave one GPU.
+
+### Observed, not changed: Qwen4 batched prefill
+
+By default HIP refuses batched prefill for `qwen4exp`, because `int8-tensor-core-mma` is not a HIP default. From reading, I suspected `attn_vtail` in `Qwen35BatchPrefillLayers.appendFragmentAttention` of zeroing cache rows the chunk had just written. A scratch test forced the capability on and compared the last row's logits of a 2164-token prompt run whole and split in two (batch 512, Qwen4-35B-A3B):
+
+| split at | relative L2 | argmax |
+|---|---|---|
+| 2096 | 0.209 | same |
+| 2097 | 0.417 | same |
+| 2100 | 0.419 | same |
+| 2111 | 0.232 | same |
+| 2112 | 0.230 | same |
+| whole, again | 0 | same |
+
+- My candidate fix gives the same numbers, so it was dropped and the suspicion is **not** confirmed.
+- The spread itself is unexplained: the logits depend on where the prompt is split. The single-token plan gives 0 for the same splits. It was not compared with a CPU reference or run on CUDA, so it may be a bug or this model's sensitivity to chunking.
+- No default HIP configuration reaches this path.
+
+### Gates
+
+- `jargon.py --port jitllm`: clean, over `main..moat-port` with the local `main` at 7b1d8e0a. My first run used a stale local `main` (69bdf068); it was repeated after the fast-forward. `prose.py` on the messages and this section: clean. `audit-clean jitllm`: OK. `git -C projects/jitllm/src status --porcelain`: clean.
+- **`audit-commits jitllm`: one finding, left for the reviewer.** It wants `[ROCm]` on 75feda8c because an added line reads `"name": "HIPCOMP_LIBRARY"`. The commit registers options for all backends, so the title has no prefix, and it is not amended.
+- Pushed a9ce8676..75feda8c to `moat-port` (`ls-remote` verified); `advance-head` recorded. The job guard first refused a compound command containing the push as one it could not parse; the push then went through as a plain `git push origin moat-port` on its own.
+- `scripts/aot-cache.sh` and `docs/native-image.md` have only what the merge brings.
+
+### What the review must check
+
+1. **The mi355 nvcc compile check, owed for this round.** Upstream's changes reach the CUDA path. With a CUDA-only TornadoVM 8.3.1 SDK, at 75feda8c and at upstream 7b1d8e0a: both CPU suite routes, the native image, and the emitted CUDA C compiled with nvcc for the kernels upstream changed and the five the port changes.
+2. **The merge:** no conflict was resolved by hand. Look at `TornadoDevices.java` and `pom.xml`, where both sides changed nearby code.
+3. **The port's tensor-core attention change under upstream's new `denseRows` caller** (`Qwen35BatchKernels`, called for `qwen4exp`). By reading it is safe, because the kernel returns early when `rowBase >= count`. No default HIP run reaches it.
+4. **75feda8c:** the ten types against `OptionRegistry`, and whether the title should carry `[ROCm]`. If so, it goes on the squash list.
+5. **`docs/architecture/kv-cache-support.md`:** the HIP rows still cite TornadoVM 8.3.0, where most of their results were measured, and do not list Muse Glimmer, which passes parity here.
+6. **Revalidation:** the delta is `mixed` and includes kernels, so gfx942, gfx950 and gfx1100 each owe a run at 75feda8c. RCCL on two GPUs is best done in the gfx942 one.
+
+### Questions for Jeff
+
+1. **Should nemochonk (Mistral 5 Nano) be enabled on HIP?** Upstream declares it CUDA-only (`NemochonkPlanProvider.deviceUnsupported`), but its three kernel test classes pass on MI300X. No full model was run. Recommendation: not in this PR; take it up as a follow-up after the PR is open.
+2. **Should the Qwen4 split-dependent logits be investigated?** They need an opt-in that HIP does not grant by default, but CUDA grants that capability, so upstream's users may see them. Recommendation: do not hold this PR; run the same comparison on a CUDA GPU, and report it upstream only if it reproduces there.
