@@ -5190,3 +5190,126 @@ Copied from the porter's job (`cp -a`; the source was only read). 333 text files
 1. **Porter's question 1: enable nemochonk (Mistral 5 Nano) on HIP?** Recommendation: not in this PR; I agree with the porter. All 13 of its kernel tests pass here, but no full model has run on HIP, and upstream refuses every backend but CUDA on purpose. Take it up after the PR is open, starting with a CPU/GPU parity run of the real model.
 2. **Porter's question 2: investigate the Qwen4 split-dependent logits?** Recommendation: do not hold this PR, and split it in two. First, confirm the `attn_vtail` defect on an RDNA3 or RDNA4 host and, if it shows, bring you an upstream report. Second, run the split comparison on a CUDA GPU, as the porter proposed. Neither is reachable with HIP's defaults.
 3. **Fix the two text findings before the PR opens?** Recommendation: no separate round. Include them if another commit is needed anyway, for example from the mi355 check; otherwise leave them. They change no behavior, and a new commit moves the head.
+
+## CUDA no-regression check at 75feda8c (2026-12-22, linux-gfx950, no NVIDIA GPU)
+
+**This section supersedes the earlier one with the same title**, which stopped because the host had no NVRTC. CUDA 12.8 is now installed at `/usr/local/cuda-12.8`.
+
+Requested by Jeff Daily, who ruled that this sync round carries the real CUDA compile check that a9ce8676 skipped. Fork head `75feda8c` against upstream `7b1d8e0a` (3.3.0, the commit 05548f8f merged). No lock taken, no stage change, nothing pushed to the fork. **GPU execution: cuda-not-validated** (no NVIDIA GPU and no `libcuda` here).
+
+**Result: no CUDA regression found.** The CUDA compile check owed for round 17 is done.
+
+- **CPU suites:** 1279 (port) and 1278 (upstream), no failures, on both build routes. The one extra test is the port's.
+- **Generated CUDA C:** 790 kernels emit at each head. 782 are byte-identical, 4 differ only in line-number comments, and 4 have changed code: the three attention kernels the port changes on purpose, and their reference kernel in the test tree.
+- **NVRTC:** all 6320 compiles succeed (790 kernels, two heads, sm_80, compute_80, sm_90 and compute_90).
+- **CUDA defaults:** capability grants, graph replay and cache type give identical answers at both heads.
+- **CUDA native image:** builds at both heads, from Maven Central's TornadoVM and from a CUDA-only SDK.
+
+### Toolchain (job directory `work/`)
+
+- CUDA 12.8 at `/usr/local/cuda-12.8`, used read-only: nvcc V12.8.93, `libnvrtc.so.12.8.93`. Kernels were compiled with NVRTC, as TornadoVM does at run time, not with nvcc.
+- JDK Temurin 21.0.13.1+2 and GraalVM CE 25.6.5.1, copied from job `mi355-20261222-122801-cf16-jitllm-gfx950-prompt` with its Maven repository. The TornadoVM artifacts in that repository were deleted from the copy first, so the default route took 8.3.1 from Maven Central. One clone and one repository copy per build.
+- TornadoVM v8.3.1 `2eee6c2620479e7c1218cb1cc590042539a5ec25`, cloned fresh and built twice: `make jdk21 BACKEND=cuda` and `make jdk22plus BACKEND=cuda`, both rc 0. `tornado --devices`: CUDA provider unavailable, `libcuda` not found, 0 devices.
+- The earlier checks' scripts are gone from this host. The emission, argument, normalizing, NVRTC and probe programs were rewritten from their description in these notes.
+
+### CPU-side suite and scripts
+
+```
+./mvnw -B -Dtornadovm.sdk clean install      # SDK route, TORNADOVM_HOME = the CUDA-only 8.3.1 SDK
+./mvnw -B clean install                      # default route, TORNADOVM_HOME unset
+python3 -m unittest discover -s scripts/tests
+```
+
+| | SDK route run / fail / err / skip | default route | scripts |
+|---|---|---|---|
+| upstream `7b1d8e0a` | 1278 / 0 / 0 / 7 | 1278 / 0 / 0 / 7 | 177 OK (15 skipped) |
+| port `75feda8c` | **1279 / 0 / 0 / 7** | **1279 / 0 / 0 / 7** | 177 OK (15 skipped) |
+
+- At each head the two routes give the same outcome for every test. Between the heads, `TornadoDevicesTest#onlyRdna4GetsTheHipDefaultGrants` is renamed `#onlyVerifiedAmdArchitecturesGetTheHipDefaultGrants`, and `StartupSummaryTest#namesHipBlasOnHip` is new. Nothing else differs. The totals are round 17's.
+- The 7 skips are the same at both heads: six tests that need model files this job did not fetch (ModelDescription 3, PrepackedProjectionFootprint 1, Qwen35WeightFootprint 2) and `ModelLoaderProviderBackendTest`, which needs an accelerator. Round 17 had 4 on gfx942. The scripts suite skips 15 here, as in earlier checks on this host, and 14 on gfx942.
+- `TornadoDevicesTest` 15/15, `CudaGraphDefaultTest` 5/5 and `Fp16KeyValueSupportTest` 10/10 pass at 75feda8c on both routes.
+
+### Generated CUDA C
+
+`tc emit --target cuda --cc {80,90}` for every `public static void` method in `backend/tornado/kernels`, one `tc` process per kernel: 887 method names per tree, 825 at the last check. 789 emit, 215 of them with a value given for a shared-array length. The argument values are the same for both trees. With the Qwen3.5 reference kernel that makes 790.
+
+The 98 that do not emit are the same at both heads: 94 Metal SIMD-group kernels (TC-E4001, four more than at the last check), `PackedTilePacker.pack` (TC-E1003), and 3 overloaded `TransformerComputeKernelsLayered` names (TC-E1004) that the argument script cannot tell apart.
+
+The comparison gives the same result at cc 80 and cc 90:
+
+| upstream against port | kernels |
+|---|---|
+| byte-identical | 782 |
+| only `// File.java:N` comments differ | 4: `Gemma4AttentionKernels.attentionDecodeGroupFP16`, `Qwen35BatchKernels.{alphaBetaQ8_0, applyOutputGateBatch, fusedQKRmsNormBatch}` |
+| code differs | 4: `Qwen35BatchKernels.attentionBatchFP16PagedTensorCoreT` and `...T32`, `Gemma4AttentionKernels.attentionPrefillTensorCoreFP16`, `Qwen35ReferenceKernels.attentionBatchFP16PagedTensorCore` |
+
+The code difference is the active-row key bound of 6ef3fcbd and nothing else, after dropping line comments and declaration lists and renaming `vN` temporaries:
+
+```
+attentionBatchFP16PagedTensorCoreT (T32: 16 -> 32; the reference kernel is the same as T)
+<     V = (int) ((unsigned int) startPos + (unsigned int) rowBase);
+<     maxPos = (int) ((unsigned int) (int) ((unsigned int) V + (unsigned int) 16) - (unsigned int) 1);
+---
+>     lastRow = (int) ((unsigned int) (int) ((unsigned int) rowBase + (unsigned int) 16) - (unsigned int) 1);
+>     if (lastRow < batchInfo[1]) {
+>       lastRow_1 = lastRow;
+>     } else {
+>       lastRow_1 = (int) ((unsigned int) batchInfo[1] - (unsigned int) 1);
+>     }
+>     maxPos = (int) ((unsigned int) startPos + (unsigned int) lastRow_1);
+(and the startPos + rowBase temporary moves to its other use)
+```
+
+Gemma 4's kernel has the same bound with `count` and 32. This is the difference recorded at de04cd4a, except that the active count is now read as `batchInfo[1]`, because the new code no longer reads past an array header. In both the T and the Gemma 4 kernel the bound still sits inside the `rowBase < batchInfo[1]` (`rowBase < count`) guard, so the argument in "CUDA no-regression check at de04cd4a" for why it is correct on CUDA still applies.
+
+PTX instruction counts, upstream -> port, the same for compute_80 and compute_90. Each changed kernel gains one compare, and the Qwen3.5 ones also gain one load:
+
+| kernel | mma.sync | ldmatrix | cp.async | st.global | ld.global | setp | bar.sync |
+|---|---|---|---|---|---|---|---|
+| attentionBatchFP16PagedTensorCoreT | 32 -> 32 | 50 -> 50 | 32 -> 32 | 48 -> 48 | 38 -> 39 | 78 -> 79 | 12 -> 12 |
+| attentionBatchFP16PagedTensorCoreT32 | 32 -> 32 | 50 -> 50 | 20 -> 20 | 48 -> 48 | 30 -> 31 | 74 -> 75 | 12 -> 12 |
+| attentionPrefillTensorCoreFP16 | 48 -> 48 | 52 -> 52 | 44 -> 44 | 58 -> 58 | 31 -> 31 | 103 -> 104 | 12 -> 12 |
+| reference attentionBatchFP16PagedTensorCore | 32 -> 32 | 50 -> 50 | 21 -> 21 | 53 -> 53 | 34 -> 35 | 64 -> 65 | 10 -> 10 |
+
+**A trap for the next check: run one `tc` process per kernel.** My first pass emitted all kernels from one JVM with 16 threads. Seven Q5_K kernels then differed between the heads, although their class files are identical: `tc` folded a repeated product (`dmin * v184` or `lowMinimum`) at different uses. Run as separate processes, `tc` gave the same bytes for `TransformerComputeKernelsQ5_K.matrixVectorQ5_KWarp` in 12 of 12 runs on each tree. That pass was discarded and every kernel was emitted again. The cause inside `tc` was not looked for.
+
+### NVRTC
+
+```
+nvrtcc2 <kernel>.cu <out> --gpu-architecture={sm_80,compute_80,sm_90,compute_90} --include-path=/usr/local/cuda-12.8/include
+```
+
+- **790 / 790 compile for each of the four targets at each head.** The sm targets give CUBIN and the compute targets PTX `.version 8.7`; cc 80 source goes to the 80 targets and cc 90 source to the 90 targets.
+- For the 786 kernels whose code is the same, the output is byte-identical between the heads on all four targets (3144 pairs). The NVRTC variation on `FragmentGemmKernels` seen in earlier checks did not show up in this run.
+- Ten kernels log `warning #177-D` (unused helper functions from TornadoVM's preamble), and every other log is empty. The logs are identical at both heads.
+
+### CUDA defaults
+
+Small probe classes, compiled against each head's classes and run on the CPU. The output is byte-identical at 75feda8c and 7b1d8e0a:
+
+- **Capability grants:** `capabilitiesOf` for CUDA, OpenCL and Metal, 4 platform names, 16 device strings, each with and without the `Device version : ` prefix (384 cases). CUDA 8.0 and up on `NVIDIA CUDA` still gets both tensor-core families, packed half2 math, packed integer dot, shuffle-reduced FP16 GEMV, single-pass RMS and split KV attention.
+- **Graph replay:** on by default for CUDA, off when declined, never on elsewhere. The HIP rule is reached only when the backend is HIP.
+- **Cache type:** `Fp16KeyValueSupport.unsupported` for CUDA and OpenCL over the 20 registered architectures and an unknown one, every weight type and mode, and 8 scheduler, tensor-core and device combinations (13104 cases).
+- **Matrix fragments:** `PrefillFragments.enabled()` is false with its property unset, true and false. Its source is unchanged and returns false off HIP, so the port's `fragmentExperts = false` in `Lfm2BatchPrefillLayers` changes nothing on CUDA. This run had no live device.
+- The port's `-v` label leaves `cuBLAS` as it is for CUDA, OpenCL, PTX and CPU.
+
+### CUDA native image
+
+`./mvnw -B -Pnative -DskipTests clean package`, with `JITLLM_BACKEND=cuda` for Maven Central's TornadoVM or `-Dtornadovm.sdk` for the CUDA-only jdk22plus SDK. All four are BUILD SUCCESS:
+
+| | Maven Central 8.3.1 | CUDA-only 8.3.1 SDK |
+|---|---|---|
+| upstream `7b1d8e0a` | 92.75 MiB, 62 downcalls | 98.89 MiB, 62 downcalls |
+| port `75feda8c` | 92.75 MiB, 63 downcalls | 98.95 MiB, 63 downcalls |
+
+- The port's TornadoVM metadata removes and changes no upstream entry. It adds 16 reflection types and 3 downcall signatures, those of rounds 16 and 17.
+- `./target/jitllm --help` exits 0 with the same text for all four. No image ran a model.
+
+### Not run
+
+- **Anything on an NVIDIA GPU:** device tests, model runs, and generation with a CUDA image. cuda-not-validated.
+- **The accelerator test profile.** Here every device test stops at the missing `libcuda`; the last check did not run it either.
+
+### Questions for Jeff
+
+None from this run.
