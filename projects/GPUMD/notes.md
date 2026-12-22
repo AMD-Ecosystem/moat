@@ -2949,3 +2949,124 @@ No wave32 float-noise case applies on this wave64 host. `qnep_pppm_future_bec` p
 - Integrity: `git status --porcelain --untracked-files=no` empty in the clone and `agent_space/dbg`, both at 02670c01.
 
 Result: **completed** at 02670c01 on linux-gfx90a.
+
+## Port fix 2026-12-21 (ROCm 10.2 wave32 Hessian crash)
+
+jeff's dispatch (fleet job, porter, sync round 4 `moat-sync-ff9d191` at 02670c01; `moat-port` frozen at bd6ca061 and not pushed). Host: AMD Radeon Pro W7800 48GB (linux-gfx1100, wave32), `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept), every GPU run under `ulimit -c 0`, one GPU process at a time (amd-smi showed no other process on the card at the test runs). `moatlib.py worktree GPUMD`, `set-state GPUMD linux-gfx1100 porting` (no warning). Fresh clone of the fork in `projects/GPUMD/src`, `moat-sync-ff9d191` at 02670c01, `protect-fork` installed, local `master` = `origin/master`. Toolchains, all TheRock Python packages:
+- ROCm **10.2.0** in the job venv (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0`, `rocm-sdk-device-gfx942==10.2.0` from `https://stable.repo.amd.com/rocm/whl-next/`): HIP 7.17.26434, AMD clang 24.0.0git ROCm/llvm-project **bdc35841** (committed 2026-10-13). This index has no 10.2.x patch release (10.2.0, 10.1.0, 10.0.0 only).
+- ROCm nightly **10.4.0a20261221** in `$FLEET_VENV-nightly` (`rocm[libraries,devel]` and `rocm-sdk-device-gfx1100`, same version, from `https://nightly.repo.amd.com/rocm/whl-next/`): HIP 7.19.26504, AMD clang 24.0.0git **a8cc9175** (2026-12-18).
+- ROCm 10.1.0, the image's base env: HIP 7.16.26385, clang d6f6cb69.
+- An assertions-enabled `llc`/`opt`/`llvm-reduce` built from ROCm/llvm-project at bdc35841 (`cmake -G Ninja -S llvm -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_ASSERTIONS=ON -DLLVM_TARGETS_TO_BUILD=AMDGPU`, `ninja llc llvm-reduce opt`) in the job directory, about 15 minutes at -j32.
+- Test deps in the job venv: ase 3.29.0, calorine from a gitlab materials-modeling/calorine clone at 1c94125 (4.1), pytest 7.3.2, numpy 1.26.4, Python 3.11.17.
+
+### 1. Newest ROCm first
+`cd src && hipcc -O3 -std=c++17 --offload-arch=gfx1100 -DUSE_HIP -I./ -c phonon/nep_analytic_hessian.cu`: nightly 10.4.0a20261221 **builds** (25 s); 10.2.0 **crashes** as the validator recorded (ld.lld, `Post-RA pseudo instruction expansion pass` on `assemble_angular_radial_cross_kernel`, top frame `SIInstrInfo::copyPhysReg`). The nightly's `llc -O1` and `-O3 -verify-machineinstrs` on both the extracted -O3 kernel and the whole -O1 device module are clean, so the -O1 miscompile is gone on the nightly too (by the verifier; no GPU run of a nightly-built gpumd was done, because the -O1 defect is a verifier-visible malformed instruction, see below). The fixing commit was not identified: the ROCm/llvm-project history of `GCNSchedStrategy.cpp` and `Rematerializer.cpp` between the two compilers has several remat changes (231dbf6df9 and db7818969c "Rematerializer region boundaries", 2026-12-04; 4395862196 "Allow remat with multiple users in multiple regions", 2026-10-29), none obviously this one; a bisect was out of budget.
+
+### 2. Root cause and reduction
+Kept in the job directory `red/` (README.txt there lists every file and command; `st/` and `o1/` are the `-save-temps` artifacts of the full TU at -O3 and -O1, including the preprocessed `.hipi`).
+- The device module at the start of LTO codegen (`*.img.0.5.precodegen.bc`), cut to the one kernel with `opt -passes=internalize,globaldce -internalize-public-api-list=<kernel>` (3911 lines of IR), crashes 10.2's `clang --target=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -c k.bc -Xclang -disable-llvm-optzns` in 0.5 s.
+- `-stop-after` bisection: no `COPY $noreg` through `greedy`; 24 after the first `virtregrewriter`. Tracing the vreg back: after the Register Coalescer `%8030:sgpr_256 = S_LOAD_DWORDX8_IMM %1624, 0` has uses `.sub4_sub5_sub6_sub7` and `.sub0_sub1_sub2_sub3`; after the Machine Instruction Scheduler it is `%8894:sgpr_128 = S_LOAD_DWORDX4_IMM %1624, 16` with uses `%8894` and `%8894.sub0_sub1_sub2_sub3` (the low half now reads a subregister index that does not exist on a 128-bit register).
+- Assertions `llc -O3`: `VirtRegMap.cpp:748: Assertion 'PhysReg.isValid() && "Invalid SubReg for physical register"' failed` in Virtual Register Rewriter. With `-verify-machineinstrs`: `# After Machine Instruction Scheduler ... Bad machine code: Invalid subregister index for virtual register ... %2171:vreg_128 = COPY %8894.sub0_sub1_sub2_sub3:sgpr_128`. `-debug-only=machine-scheduler` shows the change is made by the **Pre-RA Rematerialize** stage (`[PreRARemat] Analyzing ...: increase occupancy from 6`, SGPR-limited regions at 314/106 SGPRs), which rematerializes the scalar kernel-argument loads of the 776-byte by-value `ParaMB` struct and narrows them.
+- **The -O1 miscompile is the same stage**: assertions `llc -O1 -verify-machineinstrs` on the -O1 device module reports 24 errors after the Machine Instruction Scheduler, `Illegal virtual register for instruction ... %3948:sgpr_256 = S_LOAD_DWORDX4_IMM %781, 16`, in the same kernel: a 256-bit register defined by a 128-bit load, so half of it is garbage, which is the wrong Hessian. The -O2 module crashes like -O3.
+- `llvm-reduce -j 16 --test=interesting.sh` (interesting = `llc -O3 -verify-machineinstrs -stop-after=machine-scheduler` prints `Invalid subregister index for virtual register`) took k.ll to 30 lines; `repro.ll` is that with names tidied, in the issue draft below. Also `repro.pre-sched.mir` (`llc -stop-before=machine-scheduler`), which shows the bug in one pass: `llc -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -run-pass=machine-scheduler -verify-machineinstrs repro.pre-sched.mir` gives 13 verifier errors.
+- Targets, 10.2 clang on repro.ll at -O3: crash on gfx1100, gfx1101, gfx1151, gfx1200, gfx1201; compiles on gfx1030, gfx942, gfx90a, gfx950 (assertions `llc -verify-machineinstrs` clean there too). On the full TU at -O3 and -O1, the verifier is clean for gfx942, gfx90a and gfx1030 and fails for gfx1100 and gfx1201. ROCm 10.1 clang with `-mllvm -verify-machineinstrs` is clean on repro.ll and on the kernel.
+
+### 3. Workaround (fork 3b946670)
+10.2 has no switch for the remat stage alone (no `amdgpu-*remat*` option in its libLLVM; `-amdgpu-disable-unclustered-high-rp-reschedule`, `-amdgpu-disable-clustered-low-occupancy-reschedule` and `-amdgpu-schedule-relaxed-occupancy` still crash). The non-default scheduling strategies `max-ilp`, `max-memory-clause` and `iterative-minreg` all build, since the max-occupancy strategy is the one that runs the Pre-RA Rematerialize stage. Chosen: `-mllvm -amdgpu-sched-strategy=max-ilp` on `phonon/nep_analytic_hessian.o` only, in `src/makefile.hip`, inside `ifneq ($(filter gfx11% gfx12%,$(HIP_ARCH)),)`, as a target-specific `override CFLAGS +=` so it survives a command-line `CFLAGS=...` (the DEBUG build pattern; checked with `make -n -B`). The guard is gfx11/gfx12 rather than all wave32 because gfx1030 is measured unaffected. No source change; `makefile` (CUDA) and every other file untouched. It is not ROCm-version-gated (simpler, and the flag is harmless on 10.1 and the nightly); a later round can drop it once a ROCm release with the fix is the floor.
+
+Evidence, gfx1100:
+
+| build | Hessian tests (`test_smooth_cutoff_analytic_hessian_matches_fd`, 3) |
+|---|---|
+| 10.2, TU -O3 default (documented build) | does not build (crash) |
+| 10.2, TU -O1 default | 2 failed, 1 passed (reproduces the validator) |
+| 10.2, TU -O1 + max-ilp | **3 passed** |
+| 10.2, TU -O3 + max-ilp, full documented build | **3 passed** |
+| 10.1, TU -O3 + max-ilp, full documented build | **3 passed** |
+| 10.1, TU -O3 default | 3 passed |
+
+- gfx942 unchanged: `make -n -B -f makefile.hip HIP_ARCH=gfx942` prints the identical command with the old and new makefile; compiled both to the same output path with 10.2, the extracted gfx942 code object (`llvm-objcopy --dump-section=.hip_fatbin`, `clang-offload-bundler --unbundle --targets=hip-amdgcn-amd-amdhsa--gfx942`) is md5 **e8aeed4ee62cc8661a5eb64ab50d13ec** both times, the host object ca2bce0e both times. (Compiled to different paths only `__hip_cuid_*` differs; disassembly identical, 76300 lines.)
+- Cost: on 10.1 the Hessian tests take 13.6-13.7 s with the TU at default and 13.3-13.7 s with max-ilp, twice each; no measurable difference at test scale.
+
+### 4. Commit, push, full run
+Commit **3b9466708bbd98e2144c35f0cb1399bc100ef7c7** `[ROCm] Avoid ROCm 10.2 miscompile of nep_analytic_hessian.cu on gfx11/12` on `moat-sync-ff9d191` (one file, +7 lines; rationale with the ROCm version and symptom, "Authored with Claude.", fenced Test Plan, no trailer). `python3 utils/jargon.py --port GPUMD`: **clean**. Plain push `02670c01..3b946670 moat-sync-ff9d191`; `git ls-remote`: `moat-port` still bd6ca061.
+
+Documented build under 10.2, from clean: `utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip -j20` (default HIP_ARCH gfx1100, `PATH=$FLEET_VENV/bin:$PATH`): **rc 0**, all three executables (gpumd 19238696 B, nep 3827176 B, nesk 309560 B), 86 s. The same under 10.1 in a detached worktree of 3b946670: rc 0 (gpumd 19388656 B), 95 s.
+
+Under 10.2 on gfx1100, each once (`PATH=$FLEET_VENV/bin:$PATH`, from the clone root):
+- `python3 -m pytest -q tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd`: **3 passed** (14 s).
+- `python3 -m pytest tests/pytest -m 'not slow' --require-executables -rs -q`: **663 passed, 0 failed, 214 skipped, 53 deselected** (433 s); same counts as gfx942 at 02670c01 (663/0/214/53); the skips are the same classes (no USE_NETCDF, no NVRTC specialization, PLUMED executable unset). The validator's 2 failures at 02670c01 were the two Hessian tests.
+
+Integrity: `git status --porcelain --untracked-files=no` empty in the clone at 3b946670. `advance-head GPUMD 3b946670`, `set-state GPUMD linux-gfx1100 delta-ported` (lock released). Deferral `rocm-102-amdgpu-copyphysreg-crash-wave32` amended with the root cause, the target list, the nightly result and the workaround; still `open` (nothing filed). Next: review of 02670c01..3b946670, then validation at 3b946670; every platform at 02670c01 now reads `revalidate`; for gfx942 and gfx90a the delta cannot change their build (gfx942 code object shown identical above), so `carry-forward` may apply there.
+
+Decision for jeff: whether to file the issue below, and where. The bug is already fixed on the ROCm development line (nightly 10.4.0a20261221), so an upstream llvm-project issue may be closed as fixed; a ROCm issue asking for the fix in a 10.2.x patch, or for the fixing commit to be named, may be the more useful target. Not filed.
+
+### Draft llvm-project issue
+
+Title: `[AMDGPU] PreRARemat narrows S_LOAD_DWORDX8, leaves invalid subreg use (gfx11/gfx12)`
+
+Body:
+
+With ROCm 10.2.0 (HIP 7.17.26434, AMD clang 24.0.0git from ROCm/llvm-project bdc35841c97ff51400273b91d7bc05c96e19c2d9), compiling the IR below for gfx11 or gfx12 at -O2/-O3 segfaults in `SIInstrInfo::copyPhysReg` during Post-RA pseudo instruction expansion. The cause is earlier: the GCN scheduler's Pre-RA Rematerialize stage rematerializes an `S_LOAD_DWORDX8_IMM` of a byref kernel argument as an `S_LOAD_DWORDX4_IMM` at offset 16, but a remaining use keeps the `sub0_sub1_sub2_sub3` index on the new `sgpr_128` register, which the virtual register rewriter turns into `COPY $noreg`. In a larger kernel at -O1 the same stage produced `%N:sgpr_256 = S_LOAD_DWORDX4_IMM ...` instead, which does not crash but silently computes wrong results.
+
+Reproducer (`repro.ll`):
+
+```llvm
+target datalayout = "e-m:e-p:64:64-p1:64:64-p2:32:32-p3:32:32-p4:64:64-p5:32:32-p6:32:32-p7:160:256:256:32-p8:128:128:128:48-p9:192:256:256:32-p10:32:32-p11:32:32-p12:32:32-p13:32:32-p14:32:32-p15:32:32-i64:64-v16:16-v24:32-v32:32-v48:64-v96:128-v192:256-v256:256-v512:512-v1024:1024-v2048:2048-n32:64-S32-A5-G1-ni:7:8:9"
+target triple = "amdgpu11.00-amd-amdhsa"
+
+%struct.S = type { i8, float, i32, float, [94 x float], [94 x float], i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32 }
+
+define amdgpu_kernel void @k(ptr addrspace(4) byref(%struct.S) %0, float %1, float %2, i1 %c) {
+entry:
+  br label %loop
+
+ret:
+  ret void
+
+exit.store:
+  store float %1, ptr addrspace(5) null, align 4
+  br label %ret
+
+loop:
+  call void @llvm.memcpy.p5.p4.i64(ptr addrspace(5) align 4 poison, ptr addrspace(4) %0, i64 776, i1 false)
+  %v = load float, ptr addrspace(5) null, align 4
+  %3 = fcmp ult float %v, 0.000000e+00
+  br i1 %3, label %ret, label %latch
+
+latch:
+  br i1 %c, label %exit.store, label %loop
+}
+
+declare void @llvm.memcpy.p5.p4.i64(ptr addrspace(5) noalias writeonly captures(none), ptr addrspace(4) noalias readonly captures(none), i64, i1 immarg)
+```
+
+```
+llc -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -verify-machineinstrs repro.ll -o /dev/null
+```
+
+Observed (llc built with assertions from bdc35841): after Machine Instruction Scheduler, 13 verifier errors of the form
+
+```
+*** Bad machine code: Invalid subregister index for virtual register ***
+- function:    k
+- basic block: %bb.3 loop
+- instruction: 1324B	%50:vreg_128 = COPY %251.sub0_sub1_sub2_sub3:sgpr_128
+```
+
+and without `-verify-machineinstrs`, `VirtRegMap.cpp:748: Assertion 'PhysReg.isValid() && "Invalid SubReg for physical register"' failed` in Virtual Register Rewriter. The release `clang --target=amdgcn-amd-amdhsa -mcpu=gfx1100 -O3 -c repro.ll` from ROCm 10.2.0 segfaults in `SIInstrInfo::copyPhysReg` (via `TargetInstrInfo::lowerCopy`, `ExpandPostRA`). `-debug-only=machine-scheduler` shows `[PreRARemat] Analyzing @k: reduce spilling (minimum target occupancy is 8)` and the narrowed loads among the candidates. Reproduces for gfx1100, gfx1101, gfx1151, gfx1200 and gfx1201; not for gfx1030, gfx90a, gfx942 or gfx950. `-mllvm -amdgpu-sched-strategy=max-ilp` (no Pre-RA Rematerialize stage) avoids it.
+
+Expected: the rematerialized load keeps every use valid (or the narrowed remat is not done when the register has uses of other subregisters), and the verifier is clean.
+
+Compilers: ROCm 10.1.0 (d6f6cb691863) and the ROCm nightly 10.4.0a20261221 (a8cc917579af) compile it with a clean verifier, so it appears fixed on the development line; the request is to confirm the fixing commit and that it is in the next ROCm 10.2.x.
+
+Found building GPUMD (`src/phonon/nep_analytic_hessian.cu`, kernel `assemble_angular_radial_cross_kernel`) for gfx1100.
+
+## Lesson for cuda-to-rocm: localizing a device-compiler crash or miscompile to one AMDGPU pass
+
+For diagnosis.md (compiler faults). When hipcc crashes in device code generation (ld.lld stack in `SIInstrInfo::copyPhysReg`, `ExpandPostRA` or similar), or a single file gives wrong GPU results at one optimization level, the crash site is often far from the cause. A recipe that needs only the released toolchain:
+1. `hipcc ... -save-temps -c file.cu` leaves `*.img.0.5.precodegen.bc`, the device module as codegen sees it.
+2. Cut it to the one kernel named in the crash: `opt -passes=internalize,globaldce -internalize-public-api-list=<mangled kernel> precodegen.bc -o k.bc`. Codegen only: `clang --target=amdgcn-amd-amdhsa -mcpu=<gfx> -O3 -c k.bc -Xclang -disable-llvm-optzns`.
+3. Add `-mllvm -verify-machineinstrs`: the machine verifier names the first pass that left bad code (`# After Machine Instruction Scheduler`), and it also catches the silent-miscompile case that does not crash. `-mllvm -stop-after=<pass> -S` dumps MIR for bisecting by pass.
+4. A Release+Assertions `llc` and `llvm-reduce` built from the compiler's exact ROCm/llvm-project commit (`-DLLVM_TARGETS_TO_BUILD=AMDGPU`, about 15 minutes on 32 cores) give `-debug-only=` output and an automatic reduction to a few dozen lines of IR.
+In this case it was the AMDGPU scheduler's Pre-RA Rematerialize stage on gfx11/gfx12 (ROCm 10.2.0), and `-mllvm -amdgpu-sched-strategy=max-ilp` on the one file avoided it, because the default max-occupancy strategy is the one that runs that stage. Put such a flag only on the affected file and targets, and check that other targets' code objects stay byte-identical (extract `.hip_fatbin` with `llvm-objcopy --dump-section`, then `clang-offload-bundler --unbundle`; compile both variants to the same output path, since `__hip_cuid_*` hashes the path). (GPUMD)

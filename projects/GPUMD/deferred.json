@@ -72,14 +72,22 @@
       "id": "rocm-102-amdgpu-copyphysreg-crash-wave32",
       "kind": "rocm-bug-report",
       "component": "llvm-project",
-      "summary": "ROCm 10.2.0 TheRock pip SDK (HIP 7.17.26434, AMD clang 24.0.0git bdc35841): device LTO in ld.lld segfaults in SIInstrInfo::copyPhysReg (Post-RA pseudo instruction expansion) on kernel assemble_angular_radial_cross_kernel of GPUMD src/phonon/nep_analytic_hessian.cu for --offload-arch=gfx1100 and gfx1201 at -O3 and -O2; -O1 builds; gfx942 builds; ROCm 10.1 (HIP 7.16.26385) builds gfx1100. Same crash at bd6ca061 and 02670c01 (upstream code, unchanged by the port), so makefile.hip's documented command fails for wave32 targets under ROCm 10.2. Repro: cd src && hipcc -O3 -std=c++17 --offload-arch=gfx1100 -DUSE_HIP -I./ -c phonon/nep_analytic_hessian.cu. Not yet checked on a newer nightly (job guard refused a second SDK install).",
+      "summary": "ROCm 10.2.0 TheRock pip SDK (HIP 7.17.26434, AMD clang 24.0.0git ROCm/llvm-project bdc35841): the AMDGPU machine scheduler's Pre-RA Rematerialize stage narrows an S_LOAD_DWORDX8 of a byref kernel argument to S_LOAD_DWORDX4 but leaves a use with sub0_sub1_sub2_sub3 on the new sgpr_128 (-verify-machineinstrs: Invalid subregister index for virtual register, after Machine Instruction Scheduler); VirtRegRewriter turns it into COPY $noreg and ld.lld segfaults in SIInstrInfo::copyPhysReg (asserts build: VirtRegMap.cpp:748 Invalid SubReg for physical register). At -O1 the same stage leaves an sgpr_256 defined by S_LOAD_DWORDX4 (no crash, wrong Hessian: GPUMD test_smooth_cutoff_analytic_hessian_matches_fd[2],[3]). Kernel assemble_angular_radial_cross_kernel in GPUMD src/phonon/nep_analytic_hessian.cu. Affected: gfx1100 gfx1101 gfx1151 gfx1200 gfx1201; not gfx1030 gfx942 gfx90a gfx950. ROCm 10.1.0 and nightly 10.4.0a20261221 (a8cc9175) are clean, so it is fixed on the development line; no 10.2.x patch release exists yet. 30-line IR reproducer and draft issue in notes.md (Port fix 2026-12-21). Worked around in the fork at 3b946670 (makefile.hip: -mllvm -amdgpu-sched-strategy=max-ilp on that file for gfx11/gfx12).",
       "refs": [
         "projects/GPUMD/notes.md Validation 2026-12-21 (linux-gfx1100)"
       ],
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-21T22:18:17Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0 TheRock pip SDK (HIP 7.17.26434, AMD clang 24.0.0git bdc35841): device LTO in ld.lld segfaults in SIInstrInfo::copyPhysReg (Post-RA pseudo instruction expansion) on kernel assemble_angular_radial_cross_kernel of GPUMD src/phonon/nep_analytic_hessian.cu for --offload-arch=gfx1100 and gfx1201 at -O3 and -O2; -O1 builds; gfx942 builds; ROCm 10.1 (HIP 7.16.26385) builds gfx1100. Same crash at bd6ca061 and 02670c01 (upstream code, unchanged by the port), so makefile.hip's documented command fails for wave32 targets under ROCm 10.2. Repro: cd src && hipcc -O3 -std=c++17 --offload-arch=gfx1100 -DUSE_HIP -I./ -c phonon/nep_analytic_hessian.cu. Not yet checked on a newer nightly (job guard refused a second SDK install).",
+          "by": "porter",
+          "at": "2026-12-22T00:05:53Z",
+          "reason": "root cause, nightly status, affected targets and the -O1 link were unknown when recorded; now measured"
+        }
+      ]
     }
   ]
 }
