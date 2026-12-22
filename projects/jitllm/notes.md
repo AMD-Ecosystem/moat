@@ -5079,3 +5079,114 @@ Checked here: `ls-remote` gives fork `moat-port` = 75feda8c and `main` = 7b1d8e0
 ### Question for Jeff
 
 1. **Where should the NVRTC for this check come from?** Recommendation: put CUDA toolkit 12.8 back at `/usr/local/cuda-12.8` on this host and dispatch this check again, because the earlier sections' NVRTC results are from 12.8.93. The alternative is to allow the cached nvcc 12.9.86, which would be an nvcc compile and not the NVRTC one TornadoVM uses at run time.
+## Review 2026-12-22, round 17 (linux-gfx942, reviewer; fork `moat-port` a9ce8676..75feda8c: merge 05548f8f and porter round 17)
+
+Requested by Jeff Daily: review the sync with upstream 3.3.0 with the pr-review skill and run it. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, a timeout around every GPU run. Lock taken (`ported -> reviewing`). Nothing pushed to the fork.
+
+**Verdict: nothing blocks; review-passed at 75feda8c.** Nothing goes on the squash list. Two text findings (below) do not block. The mi355 nvcc check runs in parallel and is not part of this verdict.
+
+### Compare links
+
+- Upstream's part, 69bdf068 -> 7b1d8e0a (200 files, 27839+ / 890-): https://github.com/AMD-Ecosystem/jitllm/compare/69bdf068...7b1d8e0a
+- Our part over the new base (16 files, 760+ / 84-): https://github.com/AMD-Ecosystem/jitllm/compare/7b1d8e0a...75feda8c
+- Our part over the old base (16 files, 311+ / 84-): https://github.com/AMD-Ecosystem/jitllm/compare/69bdf068...a9ce8676
+- The one follow-up commit (449+ / 0-): https://github.com/AMD-Ecosystem/jitllm/commit/75feda8c
+
+### The merge 05548f8f
+
+- **It is exactly the automatic merge.** `git merge-tree --write-tree a9ce8676 7b1d8e0a` gives tree 256ba957, the tree of 05548f8f. Nothing was edited by hand.
+- **Our delta is unchanged:** the added and removed lines over the new base are the same as over the old one. The 449 extra lines are all 75feda8c.
+- Both sides changed only `README.md`, `pom.xml` and `TornadoDevices.java`. In all three, upstream's edits (version numbers, `accel.device.memory`, the removed array-header field) are independent of ours.
+- `moat-port` is 0 commits behind the fork's `main`, and `main` is upstream's current tip.
+- **No clean-but-wrong merge found.** Upstream's new code has no condition that takes HIP to mean RDNA4. Our wider grants open Muse Glimmer's tensor-core batched prefill on MI300X, which passes parity. nemochonk still refuses HIP, and qwen4exp batched prefill still needs `int8-tensor-core-mma`, which HIP does not grant by default.
+- **`denseRows` caller (porter's item 3): safe.** Its count is `max(0, min(chunk, topK - start))`, so it can be 0. Both tensor-core kernels return at `rowBase >= count` (`Qwen35BatchKernels.java:2267`, `:2628`) before the clamp, so `lastRow` is never -1. The rows past the count are recomputed by the sparse attention that follows in the same graph.
+
+### 75feda8c, and the `audit-commits` question
+
+- **Ruling: no `[ROCm]` prefix; the title is right.** `OptionRegistry.CATALOGS` in TornadoVM 8.3.1 lists exactly the ten added classes and reflects over all of them with no backend test. The only match is the constant name `HIPCOMP_LIBRARY` in `LibraryFlags`, which all backends share. The finding is a false positive of the pattern in `utils/moatlib.py`; `pr-ready` does not list it as blocking.
+- The entries hold every public constant of the ten classes. The only fields left out are private (`CATEGORY`, `SIXTEEN_MB`), which the catalog does not read. 54 -> 64 types, none removed, no duplicate.
+- Rerunning `scripts/native-image.sh trace` at 75feda8c on this GPU leaves the tree with no diff.
+- The message agrees with the runs: neither image run says "not a TornadoVM option", only that the two spellings are deprecated.
+
+### Runs
+
+Text is the sha256 of stdout for 64 greedy tokens. The a9ce8676 side uses TornadoVM 8.3.0, the 75feda8c side 8.3.1. The GPU runs shared the one card, so no speed is recorded.
+
+| JVM on HIP | a9ce8676 | 75feda8c |
+|---|---|---|
+| Llama-3.2-1B Q8_0 | `624ce16f789ff963` | same |
+| Qwen3-0.6B F16 | `b27b59dc24e3911d` | same |
+| Qwen3.5-0.8B Q8_0 | `b27cc08afe74afc1` | same |
+| Qwen3.5-0.8B Q4_0 | `ca7028afcf6223ae` | same |
+| Gemma-4-E2B Q8_0 | `c22d37cb526b4d50` | same |
+| Gemma-4-E2B Q4_0 | `3e569059c299d560` | same |
+
+All twelve runs exit 0 with no `hipError` at `AMD_LOG_LEVEL=1`.
+
+| run | result |
+|---|---|
+| CPU suite, SDK route | **1279 / 0 / 0 / 4**; upstream 7b1d8e0a 1278 / 0 / 0 / 4 |
+| CPU suite, default route | **1279 / 0 / 0 / 4**; upstream 7b1d8e0a 1278 / 0 / 0 / 4 |
+| the two suites case by case | no shared test differs; the names only one side has are the porter's |
+| `TornadoDevicesTest`, HIP SDK | **15 / 0 / 0 / 0** |
+| HIP native image | BUILD SUCCESS; Llama Q8_0 and Qwen3 F16 text equal to the JVM's, exit 0 |
+| `scripts/tests` | 177 OK (14 skipped), the same as upstream |
+| spotless | BUILD SUCCESS, in a plain clone (its JGit cannot read a git worktree) |
+
+| accelerator class (run / failures / errors / skipped) | a9ce8676 | 75feda8c |
+|---|---|---|
+| GpuFp16KvQwen35Q8 | 3 / **3** / 0 / 0 | 3 / **3** / 0 / 0, every figure identical |
+| GpuFp16KvQwen35Q4 | 3 / **3** / 0 / 0 | 3 / **3** / 0 / 0, every figure identical |
+| GpuFp16KvGemma4Q8 | 2 / **2** / 0 / 0 | 2 / **2** / 0 / 0, every figure identical |
+| Lfm2BatchKernel | 16 / **7** / 0 / 0 | 17 / **8** / 0 / 0, the same seven and the new one |
+| MuseGlimmerCpuGpuParity | not there | 2 / 0 / 0 / 0 |
+| GpuFp16KvLlamaQ8, GpuFp16KvGemma4Q4 | not run | 3 and 2, all pass |
+| NemochonkKernels, NemochonkBatchKernels, NemochonkDecodeAttention | not there | 5, 6 and 2, all pass |
+| Qwen35DeltaRuleWarpNumerics | not run | 5 / 0 / 0 / 1 |
+| Qwen4ExpIndexerKernels, Qwen4ExpExpertKQuantWarp, Q4_KWideMatrix | not there | 4, 5 and 3, all pass |
+
+- "Identical" compares minimum cosine, maximum relative L2 and top-1 at full printed precision. Top-1 is 1.0 in all of them.
+- Not rerun: ConversationAccelTest, TurnBudget, MemoryPlanAccuracy, PromptFormContinuation, ContinuationPlacement, SharedHeadsAttention, the CUDA image, the old-metadata control image, and RCCL (one GPU).
+
+### The new failing test: not a port gap, nothing to fix now
+
+`Lfm2BatchKernelAccelTest#mixtureHalfTilesIQ4_XS` fails because TornadoVM has no HIP spelling for the SIMD-group matrix kernel it runs.
+
+- **No HIP run can select that kernel.** Its only callers, `Lfm2BatchPrefillLayers` and `Qwen35MoeBatchFeedForward`, need `BatchPrefillGemmPolicy.simdgroup()`, which is true only on Metal. A property can turn it off, never on.
+- **The test's gate is wrong, and it is upstream's.** It skips unless `isSubgroupShuffle32Supported()`, and upstream's own RDNA4 defaults grant that capability too. By reading, unmodified upstream has the same failure on RDNA4; that was not run.
+- The seven older failures are the same kind: all are "cannot compile GroupedExpertSimdgroupKernels...". Gating these tests on `BatchPrefillGemmPolicy.simdgroup()` would skip all eight on HIP. That belongs in an upstream test fix, not this PR.
+
+### Findings (neither blocks)
+
+A child agent checked both against the source: valid, no assertion or result is affected. Both predate this round.
+
+1. **`Fp16KeyValueSupportTest.java:412-414` is made untrue by our defaults.** The comment says the FP16 cache is on "only on RDNA4", and the test is named `hipTakesTheFp16CacheByDefaultOnRdna4Only`. In `TornadoDevicesTest`, `hipGrantsNothingUntilAskedThenExactlyWhatIsAsked` uses "gfx942" as its example of a GPU with no grants; it passes only because that string has no HIP version in it.
+2. **`Qwen35BatchKernels.java:2231-2232`:** "Keys past the last valid key are ... always masked" holds only for the active rows. An inactive row can give weight to the repeated last key, but its output is padding or is overwritten. Say "always masked for the active rows".
+
+`docs/architecture/kv-cache-support.md` is right as it stands: its HIP rows name TornadoVM 8.3.0 because the figures were measured there.
+
+### Correction to the porter's Qwen4 section
+
+- **The MI300X experiment could not test `attn_vtail`.** That task exists only when `PrefillFragments.enabled()`, and TornadoVM reports matrix fragments only for WMMA GPUs (`HIPTornadoDevice.java:255-259`: RDNA3 and RDNA4). On gfx942 the candidate fix changed code that never ran, so "same numbers" says nothing about it.
+- **By reading, the suspected defect is there in upstream; it has not been run.** For a chunk that starts at or past the top-k (2048) the dense count is 0, so `zeroPagedValueTail` clears the cached values from the chunk's first position up to the next multiple of 16. The chunk has just written those rows, and the sparse attention reads them next. It needs a start that is not a multiple of 16, on RDNA3 or RDNA4, with `int8-tensor-core-mma` opted in.
+- **The split-dependent logits on MI300X are a different matter** and remain unexplained.
+- CUDA does not run `attn_vtail`, so a CUDA run can test only the split-dependent logits.
+
+### For the validators
+
+- gfx942, gfx950 and gfx1100 each owe a run at 75feda8c (`classify`: `mixed`). RCCL on two GPUs belongs in the gfx942 one.
+- **gfx1100 should run `MuseGlimmerCpuGpuParityAccelTest`** (`-Daccel.device.memory=40GB`), or record that the card's memory rules it out. Muse Glimmer uses `prefillFragmentHead128Window` there and `prefillTensorCoreHead128Window` on CDNA, so this pass does not cover RDNA3.
+
+### Gates
+
+`jargon.py --port jitllm`: clean. `audit-clean jitllm`: OK. `audit-commits jitllm`: the one false positive ruled on above. Fork clone clean.
+
+### Toolchain
+
+Copied from the porter's job (`cp -a`; the source was only read). 333 text files and all symlinks were repointed; no symlink, script or RUNPATH names another job. Compiled composable_kernel objects still hold old job names as embedded strings. TornadoVM 8.3.1 is `2eee6c26`. Scripts `rs/` and logs `logs/` are in the job directory (container-local).
+
+### Questions for Jeff
+
+1. **Porter's question 1: enable nemochonk (Mistral 5 Nano) on HIP?** Recommendation: not in this PR; I agree with the porter. All 13 of its kernel tests pass here, but no full model has run on HIP, and upstream refuses every backend but CUDA on purpose. Take it up after the PR is open, starting with a CPU/GPU parity run of the real model.
+2. **Porter's question 2: investigate the Qwen4 split-dependent logits?** Recommendation: do not hold this PR, and split it in two. First, confirm the `attn_vtail` defect on an RDNA3 or RDNA4 host and, if it shows, bring you an upstream report. Second, run the split comparison on a CUDA GPU, as the porter proposed. Neither is reachable with HIP's defaults.
+3. **Fix the two text findings before the PR opens?** Recommendation: no separate round. Include them if another commit is needed anyway, for example from the mi355 check; otherwise leave them. They change no behavior, and a new commit moves the head.

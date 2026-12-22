@@ -769,3 +769,5 @@
 {"kind":"phase","ts":"2026-12-22T20:33:20Z","phase":"compile","seconds":86.998,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-122801-cf16-jitllm-gfx950-prompt/scripts/native.sh"}
 {"kind":"phase","ts":"2026-12-22T20:34:36Z","phase":"test","seconds":66.464,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi355-20261222-122801-cf16-jitllm-gfx950-prompt/scripts/gen.sh"}
 {"kind":"session","ts":"2026-12-22T20:39:15Z","epoch":1797971955.928838,"event":"end","platform":"linux-gfx950"}
+{"kind":"session","ts":"2026-12-22T21:53:09Z","epoch":1797976389.589226,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T22:04:34Z","epoch":1797977074.400791,"event":"end","platform":"linux-gfx942"}
