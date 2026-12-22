@@ -5352,7 +5352,7 @@ Requested by Jeff Daily: a full validation of the round 17 sync (upstream 3.3.0,
 - **The LFM2 classes did not run on real weights.** Their licence does not cover us (question 1). `Lfm2BatchKernelAccelTest` uses synthetic data and did run.
 - **RCCL on two GPUs did not run.** The dispatcher gave one GPU (question 2).
 
-The CUDA compile check is still owed from round 17: this host has no CUDA toolkit. **cuda-not-validated: no nvcc or NVRTC here.**
+The CUDA compile check was not run here (no toolkit on this host). It passed on the gfx950 host for this head; see the second "CUDA no-regression check at 75feda8c".
 
 ### Toolchain
 
@@ -5487,7 +5487,7 @@ One `./mvnw -B -Dtornadovm.sdk -o verify -Paccel-tests -Dtest=<class> -Dsurefire
 | Qwen35MMAQ5_KPaired (2), Width256, Width256Fp16Kv | plan or bit-exact assertions | same causes |
 | Glm5NextDecode (22 E), two Gemma 4 native prefill (2 E) | not implemented on HIP | same |
 
-- **The two Gemma 4 shifts are real but negligible**, 16 and 1 elements out of 16.5 million. a9ce8676 on TornadoVM 8.3.0 still gives the old figures here, and 75feda8c gives the new ones with 16 or 32 CPU threads. So they come from the sync, not from this run's CPU limits. jitllm and TornadoVM could not be separated: a9ce8676 does not compile against 8.3.1.
+- **The two Gemma 4 shifts are real but negligible**, 16 and 1 elements out of 16.5 million. a9ce8676 on TornadoVM 8.3.0 still gives the old figures here, and 75feda8c gives the new ones with 16 or 32 CPU threads. So they come from the sync, not from this run's CPU limits. The gfx950 validation found the same shift and its cause: upstream's `f1dffb28` vectorizes `BF16FloatTensor.dot`, so the CPU reference rounds differently. That was not re-tested here.
 - `[kv-precision]`: 28 of 42 rows inside the 0.01 / 0.9999 bound (worst 0.99999022 / 0.0083); top-1 is 1.0 in all 42. The other 14 are the failing classes above and Qwen1.5-MoE Q4_0 (0.040), which passes its class.
 - No class log has a `hipError`, `GPU Memory Error` or `Unknown Event Type`.
 
@@ -5531,5 +5531,5 @@ One `./mvnw -B -Dtornadovm.sdk -o verify -Paccel-tests -Dtest=<class> -Dsurefire
 
 ### Questions for Jeff
 
-1. **May we use the LFM2 weights?** `LFM2-8B-A1B` and `LFM2.5-24B-A2B` are under the LFM Open License v1.0, which grants no commercial use to a company with 10 million dollars or more in yearly revenue. Your rule is to treat AMD as commercial, so I did not download them. Earlier validations on gfx942, gfx950 and gfx1100 did use them. Recommendation: stop using them unless Legal clears it, and tell the gfx950 and gfx1100 validators the same. The cost is that no real LFM2 model has been checked since the sync.
+1. **May we use the LFM2 weights?** `LFM2-8B-A1B` and `LFM2.5-24B-A2B` are under the LFM Open License v1.0, which grants no commercial use to a company with 10 million dollars or more in yearly revenue. Your rule is to treat AMD as commercial, so I did not download them. Earlier validations on gfx942, gfx950 and gfx1100 did use them. Recommendation: stop using them unless Legal clears it, and leave those classes out on every platform (the gfx950 validator asks the same question). The cost is that no real LFM2 model has been checked since the sync.
 2. **Should RCCL be rerun on two GPUs at 75feda8c?** It passed at 0804d27d; round 17 and its review asked for it in this run, but I had one GPU. Recommendation: yes, as a short two-GPU job (the layer split, `TensorParallelLlamaAccelTest` and `TensorSplitAgainstLayerSplitAccelTest`), before the PR opens.
