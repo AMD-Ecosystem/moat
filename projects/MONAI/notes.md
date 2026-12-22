@@ -1036,3 +1036,7 @@ Not rerun: the CUDA 12.8 compile check at 91bd2d0c (linux-gfx950 section above) 
 
 ### Content checks
 `python3 utils/jargon.py --port MONAI`: clean (local `dev` at b4dce70e, `moat-port` at 380cc9e1). ROCm build documentation as recorded at 91bd2d0c (`docs/source/installation.md`), unchanged by the delta. `git -C projects/MONAI/src status --porcelain` shows no modified tracked files (only untracked build output).
+
+## Ruling 2026-12-22 (jeffdaily): CuPy for Radeon validation
+
+The gfx1100 revalidation after porter round 4 installs MOAT's CuPy release in place of `amd-cupy`: `cupy-rocm-10-2` 14.2.0 from https://github.com/ROCm/cupy/releases/tag/v14.2.0-amd0 (installed by URL with `rocm[libraries]` 10.2; uninstall any other `cupy`/`amd-cupy` first). Its wheels carry code for every ROCm 10.2 target, gfx1100 included; `amd-cupy` 14.1.1 (only on `https://pypi.amd.com/rocm-10.0.0/simple/`) carries gfx90a/gfx942/gfx950 only, which caused the 71 CuPy sort errors on gfx1100. Rerun those modules. hipCIM stays excluded on gfx1100: `amd-hipcim` 26.6.0 (rocm-10.0 index only, cp312) has GPU code for gfx942/gfx950 only, and the Radeon coverage comes from MOAT's `cucim` project, whose planner started 2026-12-22. gfx942 keeps `amd-cupy` and `amd-hipcim`. MONAI's `all_amd` extra is upstream's (#9161) and is not changed by this port.
