@@ -1346,3 +1346,88 @@ Scratch tests in the same harness on the 'higgs' sparse-input dataset (5 iterati
 - CPU reference: two fits identical in predictions.
 - The earlier smoke (`smoke_p01.py`, Logloss, 200 iterations, depth 6) on cp312 and cp314: two GPU fits identical (Logloss 0.1621062469482422), CPU 0.1651536974603303.
 - One scratch process that trained the same `higgs` dense pool three times with default seed (fits made inside a process that had already run another test) gave fit 0 different from fits 1 and 2 by a maximum of 2.257453292608261 (fits 1 and 2 identical to each other); the same test run again passed with all three identical. So same-seed GPU fits are identical in the controlled check but not always inside the long suite process; the first fit after other tests in a process is the one that differed. (Two scratch runs I meant to be single-test runs ran the whole scratch directory because a relative ids path resolved after `cd`; they also ran `test_det`, whose results are the two `x` lines of the same hash.)
+
+## Same-seed GPU check on Linux gfx942 at gpu_ram_part 0.95 and 0.1 (2026-12-22)
+
+Evidence only, requested by jeff: no lock taken, no stage or platform state changed, nothing pushed to the fork. Head `290fe125f34e9bfac3c9e964fabf7e37b6229ef0`, AMD Instinct MI300X HF (gfx942, 192 GB), `HIP_VISIBLE_DEVICES=3` (dispatcher pin), one GPU process at a time, `ulimit -c 0`.
+
+### Result
+- **Not reproduced.** Both arms gave `7 failed, 375 passed, 688 skipped, 19 xfailed` (1089 ids), the same verdict on every id. The 7 are the documented ones (`test_shap_feature_multiclass_probability[GPU]` and the six `numba.cuda` tests). Every id that failed on the laptop passes in both arms.
+- **The two arms do not differ for the laptop's failing tests, and neither did the laptop's fixture.** All five test functions pass `gpu_ram_part=TEST_GPU_RAM_PART` (0.0625, test.py:96) themselves; the fixture only fills in an unset value. Logged per training call: all 69 trainings in those five functions ran at 0.0625 in both arms. Of 555 GPU trainings in the suite, 18 leave the value unset (13 `test_predict_on_gpu`, 4 `test_train_with_embedding_features`, 1 `test_shap_interaction_feature_importance_asymmetric_and_symmetric`), so the arms differ only in what some earlier tests in the process reserve.
+- So the premise "gfx942 and gfx1201 passed at 0.95, the laptop failed at 0.1" does not hold, and neither does the Part 3 remark that 0.1 was in effect for every fit: all three platforms ran these tests at 0.0625.
+- Pool size in bytes does not explain it either. The pool here was 12.8 GB (measured). The laptop's would be about 6.7 GB (0.0625 of the 106,976 MB HIP reports there) and gfx1201's about 2 GB (0.0625 of a 32 GB card); both are computed, not measured. gfx1201 has the smallest and passed.
+- **No dependence on the contents of fresh device memory was found on gfx942** (poison check below). This does not cover stale data in blocks that the pool reuses within one training.
+- What remains is something specific to gfx1151 or to Windows; this run cannot separate the two.
+- Count correction for Part 3: its same-seed class is 25 tests, not 29 (16 + 6 + 1 + 1 + 1; also 32 failures minus the 7 expected).
+
+### Build and setup
+Release wheel built here by the recipe of "Validation 2026-12-05 (validator, linux-gfx942 ...)", all 25 targets, from a fresh fork clone (no modified tracked file after the build):
+`catboost-1.2.10+rocm10.2.amd0-cp310-cp310-manylinux_2_38_x86_64.whl`, 33550497 bytes, sha256 53eebbda25ae1a0bb42b1c0375c46435aa9b7a3d57209bf7d5c4bb972204cb24; `check --plat-name manylinux_2_38_x86_64`: OK, rc 0. Development artifact, not uploaded. The CLI archive was not built (not needed).
+
+Versions: ROCm 10.2.0 pip SDK (the image's, read-only, with all 25 device packages), amdgpu driver 6.16.13, kernel 6.8.0-110, conan 2.35.0, cython 3.0.12, CPython 3.10.22; test venv `rocm`/`rocm-sdk-core` 10.2.0, numpy 2.2.6, pandas 2.3.3, scipy 1.15.3, scikit-learn 1.7.2, pytest 9.2.0, ipywidgets 8.1.9. `/proc/<pid>/maps` of the pytest process: `_catboost.so` and `libamdhip64.so.7` both from the test venv.
+
+Differences from the recorded recipe: the test venv was made with `python -m venv` and pip, because `uv pip` refuses the `rocm-sdk-core` wheel (`Invalid entry point name in [console_scripts]: "amdclang++"`).
+```
+python ci/build_rocm_release.py configure --rocm-root $R --build-dir $S/build_rel --python <pyenvs/3.10>/bin/python
+ninja -C $S/build_rel -j112 _catboost _hnsw catboost/tools/limited_precision_dsv_diff/limited_precision_dsv_diff catboost/tools/limited_precision_json_diff/limited_precision_json_diff catboost/tools/model_comparator/model_comparator
+python ci/build_rocm_release.py wheels --build-dir $S/build_rel --python <pyenvs/3.10>/bin/python --out-dir <job>/artifacts --plat-name manylinux_2_38_x86_64 --jobs 112
+# suite, in a scratch dir with gpu/conftest.py, gpu/canondata and medium/test.py; whole file, one process, file order
+LD_LIBRARY_PATH=<testenv>/site-packages/_rocm_sdk_core/lib PYTHONPATH=$S/catboost/pytest CMAKE_SOURCE_DIR=$S CMAKE_BINARY_DIR=$S/build_rel TEST_OUTPUT_DIR=<out> PYTHONHASHSEED=0 \
+  <testenv>/bin/python -m pytest -p lib.common.pytest_plugin -v -rfE --junitxml=<junit> test.py
+```
+Scratch conftest, both arms: `gpu/conftest.py` plus a wrapper around `_CatBoost._train`, `_tune_hyperparams`, `_select_features` and `_cv` that logs `gpu_ram_part` for each GPU training. In the 0.1 arm it also sets 0.1 when the value is unset, which is the laptop fixture's rule (that one hooks `CatBoost.__init__`). The laptop ran chunks of 50 ids per process; here each arm is one process for the whole file, so each test has more predecessors.
+
+| Arm | Result | Time |
+|---|---|---|
+| default (0.95 where unset) | 7 failed, 375 passed, 688 skipped, 19 xfailed | 841.54 s |
+| 0.1 where unset | 7 failed, 375 passed, 688 skipped, 19 xfailed | 727.32 s |
+
+### Per-id results
+Every parametrization of the five functions. "Laptop" is the Part 3 suite run. The poison column is explained below. `cloudness_small` with `Ordered` is the test's own xfail (MultiClass).
+
+| Test id | Laptop | default | 0.1 | poison 0xA5 |
+|---|---|---|---|---|
+| `test_raw_predict_equals_to_model_predict[GPU]` | FAIL | pass | pass | pass |
+| `test_pairs_generation_generated[GPU]` | FAIL (intermittent) | pass | pass | pass |
+| `test_cv_fold_count_alias[GPU]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-integer-adult]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-integer-airlines_5k]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-integer-airlines_onehot_250]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-integer-black_friday]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-integer-cloudness_small]` | xfail | xfail | xfail | xfail |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-integer-higgs]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-integer-querywise]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-block-adult]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-block-airlines_5k]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-block-airlines_onehot_250]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-block-black_friday]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-block-cloudness_small]` | xfail | xfail | xfail | xfail |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-block-higgs]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Ordered-block-querywise]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-integer-adult]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-integer-airlines_5k]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-integer-airlines_onehot_250]` | FAIL (intermittent) | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-integer-black_friday]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-integer-cloudness_small]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-integer-higgs]` | FAIL (intermittent) | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-integer-querywise]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-block-adult]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-block-airlines_5k]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-block-airlines_onehot_250]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-block-black_friday]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-block-cloudness_small]` | not listed as failing | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-block-higgs]` | FAIL | pass | pass | pass |
+| `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-Plain-block-querywise]` | FAIL | pass | pass | pass |
+| `test_select_features_by_single_feature_tags[GPU-algorithm=RecursiveByPredictionValuesChange-train_final_model=True]` | FAIL | pass | pass | pass |
+| `test_select_features_by_single_feature_tags[GPU-algorithm=RecursiveByPredictionValuesChange-train_final_model=False]` | FAIL | pass | pass | pass |
+| `test_select_features_by_single_feature_tags[GPU-algorithm=RecursiveByLossFunctionChange-train_final_model=True]` | FAIL | pass | pass | pass |
+| `test_select_features_by_single_feature_tags[GPU-algorithm=RecursiveByLossFunctionChange-train_final_model=False]` | FAIL | pass | pass | pass |
+| `test_select_features_by_single_feature_tags[GPU-algorithm=RecursiveByShapValues-train_final_model=True]` | FAIL | pass | pass | pass |
+| `test_select_features_by_single_feature_tags[GPU-algorithm=RecursiveByShapValues-train_final_model=False]` | FAIL | pass | pass | pass |
+
+### Poison check (an addition: 0.1 reproduced nothing, so step 3 had no case to narrow)
+catboost has no switch to poison its pool. An `LD_PRELOAD` library (`hipMalloc`, then `hipMemset` of the whole allocation with one byte) did it without touching the fork; its log shows every fill returned 0. Each training makes one pool allocation, so this covers a pool's first use, not blocks reused inside a training.
+- Same-seed pairs in a fresh process, `gpu_ram_part=0.0625`: adult, querywise and higgs, each `Plain` and `Ordered` (20 iterations), plus a 4-fold cv on adult (5 iterations). One process each with no fill, 0x00, 0xA5 and 0xFF. All 7 pairs are identical within each process, and the sha256 of the predictions (cv: of the result table) is identical across the four processes.
+- The five test functions once under 0xA5 (69 allocations, all filled): `35 passed, 2 xfailed` in 41.55 s.
+
+Not run: `HIP_LAUNCH_BLOCKING=1` and `AMD_SERIALIZE_KERNEL=3`, because nothing fails here for them to change. No suspect kernel or buffer emerged.
