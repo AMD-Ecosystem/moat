@@ -1643,3 +1643,38 @@ summary.json, GPU1 entry (one key per line; the `borders` map lists only its non
 "GPU1_eq_GPU2": {"borders": true, "splits": true, "leaf_values": true}
 ```
 Outputs (container-local): `~/fleet/jobs/rx7900-20261222-002642-cb-border-gfx1100/probe/border/` (`summary.json`, `model_{GPU1,GPU2,CPU}.json`).
+
+## Full border grids on Linux gfx1100 (2026-12-22)
+Evidence only, requested by jeff: no lock, no stage or platform state changed, no fork edits or pushes. jeff's `cb_borders_full.py`, verbatim, on AMD Radeon Pro W7800 48GB (gfx1100, wave32, Linux), `HIP_VISIBLE_DEVICES=2` (dispatcher pin), `ulimit -c 0`; rc 0, 14 s. No build: the same gfx1100-only wheel of 290fe125 as the one-tree border probe above (sha256 d654cf7f...e23ff), `--no-deps` into a fresh job venv with the same recipe and the same querywise data.
+
+### Answers
+1. **Yes.** Linux GPU `borders.tsv` is byte-identical to the laptop's: 2227 borders over 41 features, sha256 9032d2e89119b5a3ef7a3edab55410bbb9276fcee09bb6bbb2c88ea6b649b1d7. The parsed grids compare equal feature by feature (Python `==` on the two `grid` maps).
+2. **Yes.** Linux CPU `borders.tsv` is byte-identical: 3822 borders over 41 features, sha256 1b4de3bee1b73f6ca60fe44e9dcb79c8cec7179266727d0307c363cf83cd8512.
+3. Not needed, since the GPU grids are equal. For the three features asked about: 32 has the single border 0.5 on both hosts; 39 has 128 borders on both, including 0.007499675266 (Linux's first split); 16 has 128 on both, including 0.7956475019.
+
+| Grid | Laptop (Windows gfx1151, cp312) | Linux gfx1100 (cp310) | Equal |
+|---|---|---|---|
+| GPU borders / features | 2227 / 41 | 2227 / 41 | yes |
+| GPU sha256 | 9032d2e8...b1d7 | 9032d2e8...b1d7 | yes (byte-identical) |
+| CPU borders / features | 3822 / 41 | 3822 / 41 | yes |
+| CPU sha256 | 1b4de3be...8512 | 1b4de3be...8512 | yes (byte-identical) |
+| feature 32 (GPU) | [0.5] | [0.5] | yes |
+| feature 39 (GPU) | 128, has 0.007499675266 | same | yes |
+| feature 16 (GPU) | 128, has 0.7956475019 | same | yes |
+
+### Reading
+The quantization grids are the same on both hosts, so the tree-0 divergence in the one-tree probe (laptop 32:0.5, Linux 39:0.007499675266444683) does not come from quantization. Both hosts had the same candidate splits, including both first splits, and picked different ones, so the difference is in GPU split scoring (score function, histogram sums or random-strength noise) on the same bins.
+
+### Commands
+```
+ulimit -c 0; unset PYTHONPATH
+export LD_LIBRARY_PATH=$FLEET_VENV/py310/lib/python3.10/site-packages/_rocm_sdk_core/lib
+$FLEET_VENV/py310/bin/python -B -I cb_borders_full.py --data-dir <fork src>/catboost/pytest/data/querywise --out-dir grids
+sha256sum grids/*/borders.tsv
+```
+Output:
+```
+GPU borders 2227 features 41 sha256 9032d2e89119b5a3ef7a3edab55410bbb9276fcee09bb6bbb2c88ea6b649b1d7
+CPU borders 3822 features 41 sha256 1b4de3bee1b73f6ca60fe44e9dcb79c8cec7179266727d0307c363cf83cd8512
+```
+Venv: uv CPython 3.10 plus the same pip lines as the one-tree probe above. Outputs (container-local): `~/fleet/jobs/rx7900-20261222-005344-cb-bordersfull-gfx1100/probe/grids/`.
