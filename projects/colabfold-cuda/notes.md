@@ -10219,3 +10219,253 @@ Every served, batched and multi row is rms 0.0000 A against its cold fold, in bo
 ### Question for jeff
 
 Does this card count as validated on the ROCm 10.1.0 evidence, with the 10.2 affinity step tracked separately, or must the af3 gate pass under 10.2 first? Until that is answered the record stays `validation-failed`, because 10.2 is the fleet default and a gate failed there. Recommendation: keep it failed until a porter has bisected which kernel changes the first fold under 10.2 (`--no-fp8` and the `--no-mfma-*` switches select nothing on this card, so it needs per-kernel builds) and checked that kernel's error against `--f32`. If the error is no larger than under 10.1, the choice is between a per-card af3 baseline and a wider binder tolerance, and both are yours. Running this one case with ROCm 10.2 on the MI300X, MI355X and W7800 would show whether other cards step too.
+
+## Validation 2026-12-22 (linux-gfx942, MI300X, validator; 18f399fc, the native MFMA kernels on gfx942; TheRock ROCm 10.2.0 (the fleet default) and 10.1.0 wheels): FAILED under ROCm 10.2, af3 affinity case; every gate passes with 10.1
+
+Every table in this section is from the linux-gfx942 card (AMD Instinct MI300X) of this job; each caption says so, and says which ROCm built the binaries where it is not 10.1.0.
+
+Scope: `moat-port` @ `18f399fc51b60a561a51d4f420652b80ebddf832` (head_sha = reviewed_sha), `cpp` @ `e81cee2d`, fresh recursive clone at `projects/colabfold-cuda/src`. This card's device code changed, so this is a full run, no carry-forward. GPU 0 pinned by the dispatcher (`HIP_VISIBLE_DEVICES=0`; `amd-smi` showed GFX_ACTIVITY 0 %, 284 MB used and no process on it before and after the af3 gate), every GPU command under `ulimit -c 0` and `timeout -s TERM -k 600 <7200 or 3600>`, one GPU process at a time. Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), openbind0, ef2-fast-600m; every cf-af3 call names one of those with `--model=`; no `--accept-model-terms`; the chain checked before and after each stage that `~/.cache/localfold/af3am-af3` is absent (it was, throughout). Drivers in `agent_space/` (not committed): `af2_arm.py`, `af3_arm.py`, `ef2_arm.py`, `oracle_arm.py`, `af3_filtered.py` (copied from this host's porter job, the same files as this card's earlier records), plus `repeats.py` (the af3 gate's own command line for a case, n fresh processes), `trace.sh`, `timing.sh`, `cmp2.py`. No baseline file written, no fork commit.
+
+**Verdict: `validation-failed` at 18f399fc.** Built with ROCm 10.2.0 (hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`; the fleet default for validation), the af3 gate misses one case, `boltz2-5caj-atp-affinity`: log10 IC50 -0.2105 and binder probability 0.3145 against the A100's -0.1421 / 0.3305, outside both tolerances (0.0684 against 0.05, 0.0160 against 0.01). **Unlike the gfx90a miss, this one is caused by the commit on this card:** e1ce0beb built with the same 10.2 toolchain gives -0.1749 / 0.3214 and passes, and so does 18f399fc with all nine `--no-mfma-*` switches (byte-identical PDB to e1ce0beb's). Every other gate passes under 10.2 (af2, with only the ruled `data-test59` FP8 miss; ef2; test_trunk). Built with ROCm 10.1.0 (hipcc HIP 7.16.26385, clang `d6f6cb69`, the toolchain of this card's earlier records), the head passes every gate, and all five items of the reviewer's checklist "For the MI300X validator" hold. Most of this section is the 10.1.0 run (done first); the 10.2.0 run and the attribution are under "ROCm 10.2.0 (fleet default)" below. Question for jeff at the end.
+
+### Build (linux-gfx942, MI300X, ROCm 10.1.0 build)
+
+```
+bash build.sh af2 af3 ef2       # README's ROCm command; hipcc from the TheRock wheels, no nvcc, offload-arch gfx942
+```
+Exit 0, `built ./cf-af2 ./cf-af3 ./cf-ef2`, 249.6 s through `timeit.sh` (compile); 0 compiler errors (the one `error` match in the log is glibc's `stderr` declaration text), 595 `warning:` lines (this card's count at ca199dfc too). `cf-*.arch`: gfx942. md5 cf-af2 `aa5b1414`, cf-af3 `fec8ae67`, cf-ef2 `668dfe2f` (the porter's `82628ee0`/`577ceb04`/`02177417` were built at another path; build paths enter the binaries).
+
+### af2 gate (linux-gfx942, MI300X, ROCm 10.1.0 build; held to `af2/gate-baseline.mi300x.json`)
+
+```
+python3 af2/gate.py --tmp=<dir>                           # oracle data copied in from ~/.cache/localfold-af2-oracle/, the three templated oracles from ~/.cache/localfold-af2-oracle-nojit/, removed after
+python3 oracle_arm.py <src> <dir> --f32 | --no-fp8
+python3 af2_arm.py <src> <dir> - | --f32 | --no-fp8 | "<the nine --no-mfma-* switches>"
+```
+Oracle files: `data-5caj-template/oracle/model.bin` md5 `fbc37073` (the regenerated post-c0f7a7a one), `data-1brs-template` `5e057240`, `data-1brs-template-model5` `5a71b0a3`, `data-test59` `42fbee7f`.
+- Gate exit 1 on the ruled case alone. 12 of 12 folds ok; 2 of 2 refusals; served (17 folds), batch and multi (3 checks) all rms 0.0000 A.
+- Oracle arm, default: 13 of 14. The miss is `data-test59` fast, atoms 1.66e-3, pair 7.25e-4, block 0 **3.09e-3** (bound 2e-3): the ruled FP8 case, the same figure as at e1ce0beb and in the porter's 18f399fc run.
+- Oracle arm, `--f32`: exit 0, 14 of 14. Oracle arm, `--no-fp8`: exit 0, 14 of 14 (test59 fast 4.99e-4 / 2.17e-4 / 2.62e-4).
+- No other oracle miss. `data-5caj-seq-model3` fast atoms 6.64e-3 (bound 2e-2; 9.85e-3 before this round), `data-5caj-seq` fast 6.75e-3, `data-5caj-template` fast 3.94e-4 / 2.76e-4 / 1.68e-4.
+
+Oracle arm, default path, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.1.0 build (atoms / pair / block 0; bounds f32 1e-4 / 1e-4 / 1e-5, fast as printed):
+
+| case | f32 | fast |
+|---|---|---|
+| data-1brs | 2.35e-5 / 1.80e-6 / 2.65e-7 | 8.72e-3 / 1.72e-3 / 2.22e-4 (5e-2 / 1e-2 / 2e-3) |
+| data-1brs-template | 3.74e-7 / 4.88e-7 / 3.53e-7 | 3.76e-4 / 4.88e-4 / 2.96e-4 |
+| data-1brs-template-model5 | 8.05e-6 / 6.62e-7 / 3.72e-7 | 6.61e-3 / 5.87e-4 / 3.32e-4 |
+| data-5caj-seq | 2.52e-5 / 9.52e-7 / 2.38e-7 | 6.75e-3 / 9.32e-4 / 2.03e-4 |
+| data-5caj-seq-model3 | 1.15e-5 / 9.13e-7 / 2.36e-7 | 6.64e-3 / 7.15e-4 / 1.94e-4 |
+| data-5caj-template | 2.19e-6 / 7.89e-7 / 5.43e-7 | 3.94e-4 / 2.76e-4 / 1.68e-4 |
+| data-test59 | 7.22e-7 / 2.72e-7 / 3.25e-7 | 1.66e-3 / 7.25e-4 / **3.09e-3** (ruled FP8 case) |
+
+af2 folds, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.1.0 build (RMSD A / pLDDT / pTM; gate rule against `--f32`: RMSD max(0.05 A, 1% of the f32 RMSD), pLDDT 0.5, pTM 0.01):
+
+| case | default (gate) | `--f32` | default - f32 (RMSD tolerance) |
+|---|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6085 | 1.883 / 85.35 / 0.6084 | +0.001 (0.050) / +0.00 / +0.0001 |
+| 5caj-seq | 21.835 / 31.98 / 0.2131 | 21.882 / 31.95 / 0.2132 | -0.047 (0.219) / +0.03 / -0.0001 |
+| 5caj-template | 0.206 / 97.47 / 0.9274 | 0.206 / 97.47 / 0.9274 | +0.000 / +0.00 / +0.0000 |
+| 1brs-multimer | 17.150 / 38.34 / 0.1802 | 17.175 / 38.36 / 0.1812 | -0.025 (0.172) / -0.02 / -0.0010 |
+| 1brs-multimer-template | 0.285 / 94.91 / 0.8923 | 0.286 / 94.92 / 0.8924 | -0.001 / -0.01 / -0.0001 |
+| 6mrr-x12-monomer | 0.904 / 81.30 / 0.2354 | 0.902 / 81.34 / 0.2346 | +0.002 / -0.04 / +0.0008 |
+| 5caj-msa | 1.810 / 96.01 / 0.9136 | 1.809 / 96.01 / 0.9136 | +0.001 / +0.00 / +0.0000 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.794 / 96.08 / 0.9145 | +0.000 / +0.00 / +0.0000 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.226 / 97.75 / 0.9327 | +0.000 / +0.00 / +0.0000 |
+| 5caj-seq-model3 | 22.981 / 31.36 / 0.2152 | 23.136 / 31.18 / 0.2149 | -0.155 (0.231) / +0.18 / +0.0003 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9105 | 0.245 / 95.75 / 0.9106 | +0.000 / +0.00 / -0.0001 |
+| 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.205 / 97.48 / 0.9275 | +0.000 / +0.00 / +0.0001 |
+
+12 of 12 within the rule. The gate's default numbers equal the porter's 18f399fc record on this card digit for digit. `--no-fp8` differs from the default only on 5caj-msa (1.808 A). All nine switches off: every PDB differs from the default (the switches take effect), and 6mrr is md5 `7a00d99e`, this card's e1ce0beb/ca199dfc/195aefeb default.
+
+### af3 gate (linux-gfx942, MI300X, ROCm 10.1.0 build; cleared models; held to the A100 file, no mi300x af3 file)
+
+```
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>     # on the idle card
+python3 af3_filtered.py <src> <same dir> boltz2,intellifold2,opendde,openbind0          # served and batch arms
+python3 af3_arm.py <src> <dir> - | --f32 | --no-fp8 | "<nine switches>" boltz2,intellifold2,opendde,openbind0
+```
+- Gate exit 0, 6 of 6 ok; `--defaults rows` ok. Served (one server per model; 10 folds) and batch (6) exit 0, 16 of 16 rms 0.0000 A against their cold folds. Not run: the served-seeds row (it passes no `--model=`), the af3-model cases (weights rule).
+- The card was otherwise idle for the gate (03:19 UTC): `amd-smi` before and after, GFX_ACTIVITY 0 %, 284 MB used, no process. Another fleet job's CPU-heavy processes started at about 03:26 (their start time), after the af3 gate; CPU load does not change a fold's numbers (the repeats below, run under that load, match the gate).
+
+af3 folds, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.1.0 build (RMSD A / pLDDT / pTM; rule RMSD 0.05 A, pLDDT 0.5, pTM 0.01):
+
+| case | default (gate) | `--f32` | A100 baseline | default - f32 |
+|---|---|---|---|---|
+| boltz2-6mrr | 0.581 / 96.45 / 0.8121 | 0.581 / 96.48 / 0.8113 | 0.578 / 96.49 / 0.8093 | +0.000 / -0.03 / +0.0008 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.615 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 | -0.003 / +0.00 / +0.0000 |
+| openbind0-6mrr | 1.701 / 83.74 / 0.7948 | 1.700 / 83.72 / 0.7945 | 1.718 / 83.61 / 0.7926 | +0.001 / +0.02 / +0.0003 |
+| opendde-6mrr | 0.822 / 89.58 / 0.8737 | 0.820 / 89.57 / 0.8736 | 0.823 / 89.58 / 0.8727 | +0.002 / +0.01 / +0.0001 |
+| boltz2-5caj-template | 0.268 / 97.75 / 0.9757 | 0.267 / 97.75 / 0.9759 | 0.267 / 97.76 / 0.9757 | +0.001 / +0.00 / -0.0002 |
+| boltz2-5caj-atp-affinity | 1.740 / 95.62 / 0.9627 | 1.780 / 95.53 / 0.9635 | 1.746 / 95.61 / 0.9620 | -0.040 / +0.09 / -0.0008 |
+
+6 of 6 within the rule of `--f32`. `--no-fp8` PDBs are byte-identical to the default's on all six; the default arm's PDBs are byte-identical to the gate's.
+
+Affinity, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.1.0 build (`boltz2-5caj-atp-affinity`; gate tolerance 0.05 log10 IC50, 0.01 binder probability, against the A100's -0.1421 / 0.3305):
+
+| arm | log10 IC50 | binder | IC50 margin left | binder margin left |
+|---|---:|---:|---:|---:|
+| default (gate, idle card; `_affinity.json` -0.174945295 / 0.321359456) | -0.1749 | 0.3214 | 0.0172 of 0.05 (diff 0.0328, 66%) | 0.0009 of 0.01 (diff 0.0091, 91%) |
+| `--no-fp8` | -0.1749 | 0.3214 | as default | as default |
+| `--f32` | -0.1421 | 0.3305 | 0.05 | 0.01 |
+| all nine switches off | -0.1421 | 0.3305 | 0.05 | 0.01 |
+
+The default value is the one the reviewer predicted (-0.1749 / 0.3214, the same crop step MI355X shows with `--no-mfma-attn` or `--no-mfma-trimul-in` alone). The binder margin is 0.0009, as the reviewer noted: one further crop step on this card would fail the gate.
+
+### ef2 gate (linux-gfx942, MI300X, ROCm 10.1.0 build; held to `ef2/gate-baseline.mi300x.json`)
+
+```
+python3 ef2/gate.py --tmp=<dir>                 # ef2-fast-600m
+python3 ef2_arm.py <src> <dir> - | --f32 | "<nine switches>"
+```
+- Gate exit 0, 8 of 8 ok; served, batch, both samples checks and `--samples=3` served and batched ok.
+- The ef2 oracle arm did not run (no `ef2/data-*` on this host, as at e1ce0beb and in the porter's run).
+
+ef2 folds, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.1.0 build (RMSD A / pLDDT / pTM; rule RMSD max(0.05 A, 1%), pLDDT 0.5, bond checks 0.01 A, covalent < 2.2 A):
+
+| case | default (gate) | MI300X baseline | default - f32 |
+|---|---|---|---|
+| 6mrr | 1.752 / 77.75 / 0.7319 | 1.751 / 77.75 / 0.7318 | +0.002 / +0.00 / +0.0002 |
+| 1qys | 0.998 / 85.06 / 0.9008 | 0.998 / 85.19 / 0.9020 | +0.000 / -0.01 / -0.0001 |
+| 5caj | 1.774 / 91.68 / 0.9456 | 1.782 / 91.73 / 0.9460 | -0.001 / +0.01 / +0.0000 |
+| 1brs-complex | 0.538 / 94.46 / 0.9661 | 0.536 / 94.50 / 0.9662 | +0.000 / +0.00 / +0.0001 |
+| 6mrr-gol-sep3 | 1.570 / 77.69 / 0.7416, ligand 0.041 | 1.570 / 77.63 / 0.7412, 0.041 | +0.002 / -0.04 / -0.0006 |
+| dna-duplex | - / 57.31 / 0.1601, nucleic 0.035 | - / 57.30 / 0.1602, 0.035 | - / +0.02 / +0.0003 |
+| rna-hairpin | - / 61.30 / 0.0626, nucleic 0.036 | - / 61.31 / 0.0626, 0.036 | - / +0.00 / +0.0001 |
+| kras-sotorasib | - / 86.97 / 0.9350, ligand 0.017, covalent 1.720 | - / 87.00 / 0.9352, 0.017, 1.73 | - / +0.00 / +0.0000 |
+
+8 of 8 default folds within the rule of `--f32`. All nine switches off: every PDB differs from the default, 6mrr md5 `dc5a5eae`.
+
+### Trunk tests (linux-gfx942, MI300X, ROCm 10.1.0 build)
+
+`python3 dev/test_trunk.py af2 --model=model_1_ptm`, `af3 --model=boltz2`, `ef2 --model=ef2-fast-600m`: PASS x3 each, exit 0.
+
+### The reviewer's checklist "For the MI300X validator" (linux-gfx942, MI300X at 18f399fc, ROCm 10.1.0 build)
+
+1. **af2 oracle arm, 14 cases, default / `--f32` / `--no-fp8`: holds.** 13 / 14 / 14 of 14; the only miss is the ruled `data-test59` fast under FP8 (block 0 3.09e-3). `data-5caj-seq-model3` fast atoms 6.64e-3, as the porter measured.
+2. **af3 gate on an idle card, affinity: holds.** -0.1749 / 0.3214 as expected; margins 0.0172 of 0.05 and 0.0009 of 0.01 (table above).
+3. **Kernel traces: hold.** `rocprofv3 --kernel-trace --stats` (rocpd database output) of the 7MNL 1,208-token fold, default path; native-namespace kernels with dispatch counts and static LDS (`group_segment_size`) from the database:
+
+   Kernel trace, linux-gfx942 (MI300X), ROCm 10.1.0 build, cf-af3 openbind0 7MNL 1208 tokens, default: 9.07 s kernel time, 157 kernels, 65,684 dispatches.
+
+   | kernel | dispatches | ms | LDS B |
+   |---|---:|---:|---:|
+   | `mfmaa::gridK` (three `Config`s: `<32,4,2,2,8>` 1368 dispatches, `<48,8,2,2,1>` 4800, `<16,4,2,2,8>` 48) | 6216 | 2924 | 10752 / 19456 / 28160 |
+   | `mfmat::transitionK` | 228 | 451 | 49152 |
+   | `mfmat::lnHeadsK` | 212 | 33 | 0 |
+   | `mfmatri::gridInK` | 1368 | 503 | 34816 |
+   | `mfmatri::gridOutK` | 1308 | 208 | 0 |
+   | `mfmatri::triInK` (both planes, bf16 and f32) | 456 | 401 | 35328 |
+   | `mfmatri::triOutK` | 456 | 309 | 50432 |
+
+   No `triIn256K`, `triangleOutK`, `triIn128`/`triOut128`/`triInSets` or other fused triangle kernel launches (a name search over all 157 kernels); no `gridInStagedK`.
+
+   Kernel trace, linux-gfx942 (MI300X), ROCm 10.1.0 build, cf-ef2 ef2-fast-600m 7MNL 1208 tokens, default: 3.44 s kernel time, 142 kernels, 34,821 dispatches.
+
+   | kernel | dispatches | ms | LDS B |
+   |---|---:|---:|---:|
+   | `mfma256::lnK` | 400 | 130 | 0 |
+   | `mfma256::projK` | 400 | 754 | 0 |
+   | `mfma256::outK` | 400 | 355 | 53760 |
+   | `mfmatu::transitionUpK` | 500 | 573 | **65536** (64 KiB) |
+   | `mfmaa::gridK` (token attention) | 1680 | 93 | 28160 |
+
+   No fused triangle kernel. With `--no-mfma-trimul-in` alone and with `--no-mfma-trimul-out` alone (cf-af3, same fold): `mfmatri::triInK` and `mfmatri::triOutK` are **both absent** in each, and the streaming `triIn256K<128,16,...>` (416 + 40 dispatches) and `triangleOutK<128,4,...>` (416 + 40) run instead; kernel time 12.03 s and 12.05 s. The other native kernels (`gridK`, `transitionK`, `gridInK`, `gridOutK`, `lnHeadsK`) still launch. So the pairing holds.
+4. **Fresh-process repeats, default arm: hold.** `repeats.py <src> <dir> 6 boltz2-6mrr,boltz2-5caj-atp-affinity,openbind0-6mrr` (the gate's own command lines), six processes each, after the gate chain on the same card:
+
+   | case (linux-gfx942, MI300X, ROCm 10.1.0 build, default, 6 fresh processes) | PDB md5 | affinity JSON md5 | equal to the gate's |
+   |---|---|---|---|
+   | boltz2-6mrr | `ecd52ab6` x6 | - | yes |
+   | boltz2-5caj-atp-affinity | `94589331` x6 | `27174d36` x6 (-0.174945295 / 0.321359456) | yes |
+   | openbind0-6mrr | `50439ea8` x6 | - | yes |
+
+5. **All nine switches against the e1ce0beb default: hold.** linux-gfx942 (MI300X), all-nine-off PDB md5s at 18f399fc against the porter's e1ce0beb default md5s: af3 boltz2 6mrr `5a52d125` = `5a52d125`; openbind0 6mrr `7f0f70ac` = `7f0f70ac`; af2 6mrr `7a00d99e` = `7a00d99e`; ef2 6mrr `dc5a5eae` = `dc5a5eae`. All four equal.
+
+### Before/after the native kernels on this card (linux-gfx942, MI300X, ROCm 10.1.0 build): default against all nine `--no-mfma-*` switches, same 18f399fc build
+
+**Kernel time** (`rocprofv3 --kernel-trace`, sum of kernel durations; one process each, idle card; CPU load on the host does not enter these figures):
+
+Kernel time, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.1.0 build:
+
+| case | default | all nine off | default as % of off |
+|---|---:|---:|---:|
+| cf-af2 6mrr-x12 (`model_1_ptm`, twelve 6MRR chains) | 4.04 s (fold line 4.00 s) | 9.82 s (fold line 9.72 s) | 41% |
+| cf-af3 openbind0 7MNL 1208 tokens (alignment, 3 recycles, 200 steps, 5 samples, seed 1) | 9.07 s | 39.80 s | 23% |
+| cf-ef2 ef2-fast-600m 7MNL 1208 tokens (seed 1) | 3.44 s | 13.12 s | 26% |
+
+**Process wall time, CPU-contended.** `timing.sh t1` (one discarded warm-up round, then three rounds, default and all-off interleaved) ran 03:28-03:36 UTC. From about 03:26 another fleet job on this host (a different project's validation) held every CPU: load average 4914 / 2844 / 1217 on 384 cores at 03:36, still about 1200 at 04:30. The GPU was otherwise idle, but process start-up, weight loading and host-side work are slowed and noisy, so these wall times are upper bounds, not this card's speed. A load-gated rerun waited 40 minutes for the load to fall below 200 and did not start. The porter's quiet-host table ("Porter round 2026-12-22 (linux-gfx942 ...)", e1ce0beb build against 18f399fc) remains the clean wall-time record. Outputs are deterministic across the rounds: identical PDB md5s for af2 x12 and ef2 1208 in each arm, and identical af3 1208 atom records (only the CIF entry name differs).
+
+Process wall time, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.1.0 build, host CPUs saturated by another job (seconds; 3 runs each; median):
+
+| case | default | all nine off | default / off median | default as % of off |
+|---|---|---|---|---:|
+| cf-af2 6mrr (`--sequence=<6MRR>`) | 3.53, 5.66, 4.54 | 4.26, 5.38, 6.17 | 4.54 / 5.38 | 84% |
+| cf-af2 6mrr-x12 | 8.86, 10.20, 10.18 | 15.01, 17.84, 18.90 | 10.18 / 17.84 | 57% |
+| cf-af3 boltz2 6mrr | 2.03, 3.41, 2.68 | 2.51, 3.57, 3.15 | 2.68 / 3.15 | 85% |
+| cf-af3 openbind0 7MNL 1208 tokens (`--stages`) | 13.23, 14.41, 15.45 | 46.44, 43.29, 41.37 | 14.41 / 43.29 | 33% |
+| cf-ef2 6mrr (`ef2-fast-600m`) | 6.42, 5.28, 4.89 | 4.78, 4.77, 6.34 | 5.28 / 4.78 | 110% (noise; start-up dominated) |
+| cf-ef2 7MNL 1208 tokens (seed 1; extra row) | 7.69, 7.51, 7.55 | 16.92, 17.31, 17.25 | 7.55 / 17.25 | 44% |
+
+In-process fold times from the same runs (GPU-bound, less affected): cf-af3 1208 total 11.29 / 11.25 / 10.13 s default against 44.27 / 39.93 / 38.55 s all-off; cf-af2 x12 4.02 / 4.77 / 4.01 s against 11.76 / 9.73 / 14.36 s. For comparison, the porter's quiet-host wall times at 18f399fc: af2 6mrr 3.25 s, x12 7.21 s, af3 1208 11.63 s, ef2 6mrr 3.47 s. A quiet-host rerun of the all-off column is owed if the before/after wall-time figures are wanted for PR text (`agent_space/run/timing.sh`, recipe above; about 10 minutes).
+
+### ROCm 10.2.0 (fleet default): the af3 affinity case fails, and this commit moves it (linux-gfx942, MI300X)
+
+Read after this card's 10.1.0 run, when the linux-gfx90a validation of 18f399fc (ROCm 10.2.0, the fleet default) landed with an af3 affinity miss and asked for this case under 10.2 on the MI300X. TheRock 10.2.0 wheels installed into this job's venv only (`$FLEET_VENV/bin/python -m pip ... --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm[libraries,devel]==10.2.0" "rocm-sdk-device-gfx942==10.2.0"`): hipcc HIP 7.17.26434, AMD clang 24 `bdc35841`. Scratch clones at 18f399fc and at e1ce0beb (`cpp` @ e81cee2d), not the project clone.
+```
+bash build.sh af2 af3 ef2 --rocm-path=<10.2 SDK root>     # exit 0, 0 error: lines, 610 warning: lines; RUNPATH = the 10.2 SDK lib
+```
+md5 cf-af2 `8f08aae7`, cf-af3 `2f2cf564`, cf-ef2 `5456c9ab`. Then the same gate chain as above (`chain.sh`, same drivers and oracle files), card idle (`amd-smi` before and after the af3 gate: 0 %, 288 MB, no process).
+
+Gates, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.2.0 build:
+
+| gate | result |
+|---|---|
+| af2 (`af2/gate-baseline.mi300x.json`) | exit 1 on the ruled case alone: 12 of 12 folds, 2 of 2 refusals, served/batch/multi ok; oracle arm 13 of 14, the miss `data-test59` fast block 0 3.09e-3 (ruled); oracle `--f32` 14 of 14, `--no-fp8` 14 of 14. Default against `--f32`: 12 of 12 within (largest 5caj-seq-model3 -0.181 of 0.231 A). `data-5caj-seq` fast atoms 1.63e-2 (bound 2e-2; 6.75e-3 on the 10.1 build) |
+| af3 (A100 file) | **exit 1**: 5 of 6 folds ok, `boltz2-5caj-atp-affinity` MOVED; `--defaults rows` ok; served and batch (filtered) 16 of 16 rms 0.0000 A |
+| ef2 (`ef2/gate-baseline.mi300x.json`) | exit 0: 8 of 8 folds, served, batch, samples ok; default against `--f32` 8 of 8 within |
+| test_trunk af2 / af3 / ef2 | PASS x3 each |
+
+af3 gate folds, linux-gfx942 (MI300X) at 18f399fc, ROCm 10.2.0 build (RMSD A / pLDDT / pTM): boltz2-6mrr 0.580 / 96.48 / 0.8113, intellifold2-6mrr 1.613 / 85.19 / 0.7007, openbind0-6mrr 1.701 / 83.74 / 0.7948, opendde-6mrr 0.821 / 89.57 / 0.8736, boltz2-5caj-template 0.267 / 97.75 / 0.9758, boltz2-5caj-atp-affinity 1.763 / 95.61 / 0.9626 with log10 IC50 **-0.2105**, binder **0.3145** (MOVED). Default against `--f32` on the structure: 6 of 6 within (affinity case -0.017 A / +0.08 / -0.0009).
+
+Affinity, linux-gfx942 (MI300X), ROCm 10.2.0 build, arms of the gate chain (`af3_arm.py`):
+
+| arm | RMSD | log10 IC50 | binder | gate (0.05 / 0.01 against -0.1421 / 0.3305) |
+|---|---:|---:|---:|---|
+| default | 1.763 | -0.2105 | 0.3145 | **fails** both (0.0684, 0.0160) |
+| `--no-fp8` | 1.763 | -0.2105 | 0.3145 | **fails** |
+| `--f32` | 1.780 | -0.1421 | 0.3305 | ok |
+| all nine switches off | 1.767 | -0.1749 | 0.3214 | ok (0.0328, 0.0091) |
+
+What moves it, linux-gfx942 (MI300X), `boltz2-5caj-atp-affinity`, one fresh process per row (`aff.py`, the gate's own command line; libraries swapped with `LD_LIBRARY_PATH`, which precedes the binaries' RUNPATH; `ldd` confirmed each load):
+
+| cf-af3 commit | compiled with | libraries | flags | runs | RMSD | log10 IC50 | binder | PDB md5 |
+|---|---|---|---|---:|---:|---:|---:|---|
+| 18f399fc | 10.1.0 | 10.1.0 | default | 2 | 1.740 | -0.174945295 | 0.321359456 | `94589331` |
+| 18f399fc | 10.2.0 | 10.2.0 | default | 2 | 1.763 | -0.210488945 | 0.314492345 | `84973cbb` |
+| 18f399fc | 10.2.0 | 10.1.0 | default | 1 | 1.761 | -0.174945146 | 0.321359396 | `d766ef54` |
+| 18f399fc | 10.1.0 | 10.2.0 | default | 1 | 1.763 | -0.144861042 | 0.311695278 | `2c6ba9e4` |
+| 18f399fc | 10.2.0 | 10.2.0 | `--f32` | 1 | 1.780 | -0.142086029 | 0.330525398 | `df617300` |
+| e1ce0beb | 10.2.0 | 10.2.0 | default | 2 | 1.767 | -0.174945146 | 0.321359396 | `1ffd02e5` |
+| 18f399fc | 10.2.0 | 10.2.0 | all nine off | 1 | 1.767 | -0.174945146 | 0.321359396 | `1ffd02e5` |
+
+- **The commit moves it on this card under 10.2.** e1ce0beb's default (the generic kernels on gfx942) and 18f399fc with all nine switches give the same PDB and pass; 18f399fc's default fails. On gfx90a the 10.2 miss was in e1ce0beb too ("Validation 2026-12-22 (linux-gfx90a ...)"); here it is not.
+- **Both the 10.2 compiler and the 10.2 libraries take part.** 10.2 libraries under a 10.1-compiled binary give -0.1449 / 0.3117, the exact value the MI250X got under 10.2 (it fails the binder tolerance too). A 10.2-compiled binary on 10.1 libraries gives the passing -0.1749 / 0.3214. The two together give -0.2105 / 0.3145. Each run is deterministic (repeats identical).
+- **No single native kernel is responsible.** Single switches on the 10.2 build (one process each): `--no-mfma-attn` -0.1421 / 0.3305; `--no-mfma-token-attn` -0.1421 / 0.3305; `--no-mfma-transition`, `--no-mfma-trimul-in`, `--no-mfma-trimul-out`, `--no-mfma-grid-in`, `--no-mfma-grid-out` each -0.1749 / 0.3214; `--no-mfma-tmpl-attn` -0.2105 / 0.3145 (PDB identical to the default: no template on this input); `--no-mfma-ln-heads` -0.2105 / 0.3145. Any one of seven switches brings the case back within tolerance. The structure stays close in every row (CA RMSD 1.737-1.780 A); what steps is the affinity, between a few discrete values (-0.1421, -0.1449, -0.1749, -0.2105), which is the crop-of-the-first-fold mechanism the gfx950 review described ("Review 2026-12-22 (linux-gfx950 ...)", item 4). Under 10.1 the same commit took the first step (-0.1749, 0.0009 of binder margin left); under 10.2 it takes one more.
+- Not established: which tokens the crop keeps in each case (not inspected), and whether any kernel's error under 10.2 is larger than under 10.1 (the default against `--f32` structural differences are within the rule under both).
+
+### Question for jeff (linux-gfx942)
+
+Recorded `validation-failed` at 18f399fc, because the fleet default ROCm (10.2) fails the af3 gate here and the failing value follows this commit. Under 10.1 every gate and all five checklist items pass. The question is the same one the linux-gfx90a validator asked, with a different cause: should the gate hold the Boltz-2 affinity to 0.05 / 0.01 of the A100 value when the first fold's crop can step it by more than that (-0.1421 to -0.2105 across builds, kernels and ROCm versions, with the structure within 0.04 A of `--f32`)? Recommendation: send it back to the porter with this table, with two options for you to rule between: (a) keep the tolerance, and on gfx942 keep the native kernels whose removal returns the case to tolerance (for example the token attention, whose `mfmaa::gridK<48,...>` takes 0.70 s of the 9.07 s kernel time on the 10.1 build's 1208-token fold, against 3.89 s for the generic kernel in the porter's trace; the triangle attention would cost more), or (b) widen the affinity/binder tolerance or hold the affinity case per card, because the crop step is upstream's own documented mechanism (`af3/gate.py:46-48`, `af3/README.md:170`) and every arm's structure is within the fold tolerances. I would rule (b) only with a CUDA reference showing the same step on NVIDIA across builds (the NVIDIA reference run predates the affinity case).
+
+Also for a person (no decision needed): the before/after wall-time table above was taken while another job held every host CPU; use the kernel-time table and the porter's quiet-host wall times for any PR text, or rerun `timing.sh` on a quiet host first.
+
+### Closing checks
+
+- CUDA no-regression compile: recorded at this head by the linux-gfx950 reviewer (nvcc 12.8.93, `--archs="75 80 86 89 90 100 120"`, exit 0); not repeated (no nvcc on this host).
+- `python3 utils/jargon.py --port colabfold-cuda`: clean.
+- Documentation: README's AMD paragraph documents the ROCm build (`bash build.sh` with hipcc) and names MI300 (gfx942) for the native kernels, the paired triangle switches, cf-af2's generic triangle and cf-af3's unstaged grid input, which is what the traces show here.
+- Integrity: `git -C projects/colabfold-cuda/src status --porcelain` empty after the chain, and in the 10.2 scratch clone after its chain (the oracle copies removed); no baseline file written; no fork commit.
+- Telemetry: `timeit.sh` (compile 3: the 10.1 build, the 10.2 builds of 18f399fc and e1ce0beb; test 40, both gate chains), `session.sh` start/end. The traces, repeats, affinity swaps and timing ran outside `timeit.sh`.
+- Not run: the ef2 oracle arm (no data on this host), the af3 served-seeds row and the af3-model cases (weights rule), `--gpus=2`, the 4967-token fold, the Boltz-2 stand-ins.
+
