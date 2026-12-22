@@ -556,3 +556,58 @@ Torch's helper reads the same `extra_compile_args["nvcc"]` list in both build pa
 2. The nvcc compile and CUDA GPU run are owed because setup.py and `ext.cpp` changed.
    - Recommendation: dispatch it to the mi355 host before the port is presented, as the porter wrote: `BUILD_MONAI=1 pip install --no-build-isolation -e .` against a CUDA torch, then `test_spatial_gpu_support.py`, `test_grid_pull.py` and the plan's GDS/nvImageCodec list.
    - This review could only run the host-compiler proxy.
+
+## CUDA 12.8 compile check at 91bd2d0c (2026-12-21, linux-gfx950)
+
+CUDA no-regression check (plan risk 14; porter round 2 question 2) on the mi355 fleet host: real nvcc, no NVIDIA GPU. Fork `moat-port` head 91bd2d0c65a2fac0ebb6c446386c4c111c35e149 against upstream `dev` b4dce70e165dc33e060ce2cda02e16c9c87b2249 (an ancestor of the head). No work lock taken, no state changed, nothing pushed to the fork. Result: the CUDA build compiles at both commits, and its only difference is the new `rocm_arch_list` binding. `_compiled_unsupported()` takes upstream's CUDA branch unchanged.
+
+### Environment
+- nvcc 12.8 V12.8.93 (`/usr/local/cuda-12.8`, `CUDA_HOME` set to it), host compiler g++ 13.3.0 (Ubuntu 24.04), Python 3.11.17 job venv, `MAX_JOBS=128` (physical cores), `ulimit -c 0`, `PYTHONPATH` unset for builds.
+- Torch choice: no CUDA 12.8 wheel satisfies MONAI's `torch>=2.12.1` (`pyproject.toml` dependencies and build-system), because the cu128 index stops at 2.11.0+cu128 (cu129 stops at 2.13.0; cu126 and cu130 have 2.14.1; cu132 has 2.16.0). So two configurations were run, with identical conclusions:
+  - A: `torch==2.11.0+cu128` (exact toolkit match; below MONAI's floor, so the build used `--no-deps`, otherwise pip would replace torch from PyPI).
+  - B: `torch==2.14.1+cu126` (newest CUDA-12 wheel meeting the floor). Here the requested command ran exactly as written, `BUILD_MONAI=1 pip install --no-build-isolation -v -e .` (pip: "Requirement already satisfied: torch>=2.12.1 ... (2.14.1)"). torch warns "detected CUDA version (12.8) has a minor version mismatch with the version that was used to compile PyTorch (12.6)".
+- `FORCE_CUDA=1` is needed on a host without an NVIDIA GPU (setup.py builds CUDA when `FORCE_CUDA` or `torch.cuda.is_available()`; unchanged upstream logic). `torch.version.hip` None, `cpp_extension.IS_HIP_EXTENSION` False in both configurations.
+- Test deps added to the venv: parameterized 0.9.0, nibabel, einops, pydicom, pytest-timeout; NumPy moved to 2.4.6, so scipy 1.17.1, scikit-image 0.26.0, pandas 3.1.2 and PyWavelets 1.9.0 were upgraded (the venv's seeded NumPy-1 builds fail to import).
+
+### Builds (`TORCH_CUDA_ARCH_LIST="8.0;9.0;10.0;12.0+PTX"`)
+- `BUILD_MONAI=1 FORCE_CUDA=1 pip install --no-build-isolation -v -e .` at both commits in both configurations: rc 0, `BUILD_MONAI_CPP=True, BUILD_MONAI_CUDA=True`, 23 ninja steps (14 host `.cpp` through g++, 9 `.cu` through `/usr/local/cuda-12.8/bin/nvcc`), about 3 minutes each.
+- nvcc flags (A): `-DAT_PARALLEL_OPENMP=1 -DMONAI_TORCH_VERSION=21100 -DWITH_CUDA -DMONAI_MAX_COMPUTE_CAPABILITY=1200 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_90,code=sm_90 -gencode=arch=compute_100,code=sm_100 -gencode=arch=compute_120,code=sm_120 -gencode=arch=compute_120,code=compute_120 -std=c++17`. No `MONAI_ROCM_ARCH_LIST` anywhere in the build.
+- Command lines: the 23 compile and link commands from the pip logs, with temp and worktree paths normalized, are identical between b4dce70e and 91bd2d0c in A and in B. Both commits were also built with `python setup.py build_ext --inplace --build-temp <fixed dir>` from the same checkout path, to keep the objects: `build.ninja` is byte-identical between the commits (A and B).
+- Warnings: identical multisets between the commits. A: 2 `-Wstringop-overflow` (`__builtin_memset`, glibc `string_fortified.h`) and 4 pybind11 `-Wattributes` visibility warnings, plus setuptools' editable-install notice. B adds 280 nvcc `warning #3189-D: "module" is parsed as an identifier` from the torch 2.14.1 headers, at both commits. None names a line the port changed.
+- Objects: all 14 host objects except `ext.o` are byte-identical between the commits. The 9 `.cu` objects differ as files, and so do they between two builds of the unchanged base (b4dce70e built twice: 9 of 9 differ), because nvcc embeds per-run ids in internal and anonymous-namespace names. With those ids normalized, `cuobjdump -ptx` is identical for all 9 objects in A and B. Kernel machine code (`.text.*` section bytes of every embedded cubin, extracted with `cuobjdump -xelf all`, names normalized; `nvdisasm` is not in this toolkit install): B 36 of 36 cubins identical; A 34 of 36, the two others `permutohedral_cuda` sm_80 (15 of 1900 kernels) and sm_90 (17 of 1900), where the base rebuilt against itself also differs (sm_90: 190 of 1900 kernels), so that is ptxas run-to-run variation over identical PTX, not the port.
+- `ext.o` (A): 10 defined symbols added and 6 removed, all pybind11 `cpp_function::initialize<pybind11_init__C(...)::{lambda()#N}...>` instantiations plus `.LC` string-literal labels: the new lambda #2 returns `std::string`, and the existing `max_compute_capability` and `compiled_with_cuda` lambdas are renumbered #3 and #4.
+- Exported dynamic symbols of `monai/_C.so` (`nm -D --defined-only`): identical between the commits, A 5343, B 5463.
+- Module contents (each `_C.so` loaded directly): b4dce70e 43 names, 91bd2d0c 44; the only addition is `rocm_arch_list`. At 91bd2d0c: `compiled_with_cuda()` 1, `max_compute_capability()` 1200, `rocm_arch_list()` `''`.
+
+### TORCH_CUDA_ARCH_LIST handling
+- The `MONAI_MAX_COMPUTE_CAPABILITY` block in setup.py is unchanged by the port: the list above gives `-DMONAI_MAX_COMPUTE_CAPABILITY=1200` at both commits, and the new ROCm block is skipped because `IS_HIP_EXTENSION` is False.
+- With `TORCH_CUDA_ARCH_LIST` unset on this GPU-less host, the build fails identically at both commits inside torch's `_get_cuda_arch_flags` (`arch_list[-1] += '+PTX'`, `IndexError: list index out of range`, no visible devices). That is torch behavior, not MONAI's; a CUDA build without a GPU must set the list.
+
+### GMM JIT extension (`monai/_extensions`, unchanged between the commits)
+- `load_module('gmm', {'CHANNEL_COUNT': 1, 'MIXTURE_COUNT': 2, 'MIXTURE_SIZE': 3})` with `TORCH_EXTENSIONS_DIR` inside the job directory and `torch.cuda.is_available` mocked True, so `gmm_cuda.cu` goes through nvcc: builds and imports (`apply`, `init`, `learn`), 7.3 s (A), 8.9 s (B), no nvcc warning.
+- Unmocked (as on a real CPU-only host), the CPU build compiles but fails to import with `undefined symbol: _Z10apply_cudaPKfS0_Pfjj`: upstream `gmm.cpp` always references the CUDA entry. Pre-existing upstream behavior; `test_gmm.py` skips without CUDA.
+
+### `_compiled_unsupported()` on CUDA
+- Read: at 91bd2d0c the function returns False for a non-CUDA device, then enters the new block only when `torch.version.hip is not None`; the remaining text (the `max_compute_capability` lookup, the `major >= 12` heuristic and the `except (ImportError, AttributeError)` fallback) is character-identical to the whole upstream body after the CPU check (checked with `ast` source extraction).
+- Run: both versions of the function were executed on the CUDA torch (`torch.version.hip` None) with `torch.cuda.get_device_properties` mocked as sm_75, sm_80, sm_86, sm_90, sm_100, sm_120 and sm_121, against five `monai._C` variants: the real built extension (max 1200), a stub with max 900, a stub with max 0, a stub without `max_compute_capability`, and no `_C` (ImportError). The stubs' `rocm_arch_list` raises if called. 35 of 35 decisions are equal at both commits (for example max 1200: True only on sm_121; max 900: True on sm_100 and later; max 0, no function or no `_C`: True on sm_120 and sm_121), and `rocm_arch_list` was never called. A CPU device returns False at both. Same result in A and B.
+
+### CPU-only tests that import the extension
+`BUILD_MONAI=1 PYTHONPATH=<worktree> python -m pytest -v -rs -p no:cacheprovider --timeout 900 tests/transforms/test_spatial_gpu_support.py tests/networks/layers/test_grid_pull.py tests/networks/layers/filtering tests/networks/layers/test_gmm.py tests/networks/layers/test_lltm.py tests/utils/test_enum_bound_interp.py tests/networks/blocks/warp tests/transforms/test_resampler.py tests/transforms/test_resample_backends.py tests/transforms/functional/test_resample.py tests/transforms/test_crop_foreground.py tests/transforms/test_rand_rotate.py tests/transforms/test_rand_rotated.py tests/transforms/test_rand_zoom.py tests/transforms/test_rand_zoomd.py tests/transforms/test_rotate.py tests/transforms/test_rotated.py tests/transforms/test_spacing.py tests/transforms/test_zoomd.py` (every test module that names `monai._C`, `USE_COMPILED`, `grid_pull`, the filters, LLTM or `load_module`, plus plan test list 1), each commit against its own built `_C.so`:
+
+| commit | A (2.11.0+cu128) | B (2.14.1+cu126) |
+|---|---|---|
+| b4dce70e | 632 passed, 149 skipped, 0 failed | 632 passed, 149 skipped, 0 failed |
+| 91bd2d0c | 650 passed, 150 skipped, 0 failed | 650 passed, 150 skipped, 0 failed |
+
+- Per-file difference: only `test_spatial_gpu_support.py` (4 passed + 1 skipped -> 22 passed + 2 skipped): the 15 `TestRocmCompiledTargets` target cases, `test_cpu_device`, `test_no_recorded_targets` and `test_cuda_ignores_rocm_targets` pass; `test_resample_falls_back_on_missing_target` skips ("requires ROCm and monai._C"); `test_cuda_device_detection` skips at both ("CUDA not available").
+- 15 ERRORs at both commits are not tests: pytest collects helpers that `test_resample_backends.py`-style modules import (`fixture 'resampler' not found`, 8; `fixture 'invertible_xform' not found`, 7), as recorded in porter round 2.
+- Skips (identical at both apart from the one above): CUDA-only filter cases (bilateral approx/precise, PHL, trainable bilateral and joint bilateral, GMM), the compiled-mode skips in the rotate tests, and `test_warp.py` without ITK.
+
+### cuda-not-validated
+`cuda-not-validated: GPU execution on CUDA was not run (no NVIDIA GPU on the mi355 host); this check covers the nvcc build, object and symbol comparison, the mocked decision and the CPU-only tests.` A later NVIDIA run must cover, at the then-current head, with this build and kvikio installed:
+- `tests/transforms/test_spatial_gpu_support.py`
+- `tests/networks/layers/test_grid_pull.py`
+- `tests/data/test_gdsdataset.py`
+- `tests/transforms/test_load_image.py`
+- `tests/data/test_nvimgcodec_pydicom_reader.py` (with `nvidia-nvimgcodec` installed)
+- `tests/data/test_init_reader.py` (its `to_gpu` gate changed with F2, plan F2 tests)
