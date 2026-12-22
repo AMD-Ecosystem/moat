@@ -1301,7 +1301,7 @@ for dt in (torch.float16, torch.bfloat16):
 
 For faults-memory-streams.md (multi-GPU). On two Radeon PRO W7800 (gfx1100, PCIe, peer access True), PyTorch's `get_symm_mem_workspace` rendezvous succeeds, but `barrier()` and `put_signal`/`wait_signal` often hang (torch 2.13 and 2.15 on ROCm 10.2), with both ranks busy and no error. The peer's store reaches the waiting GPU's memory (the peer reads it back over P2P), but the waiting GPU's spinning compare-and-swap keeps seeing the old value; a local store to the same slot releases it at once. The loss is intermittent and happens in both directions.
 
-So neither a successful rendezvous nor a passed handshake proves the transport works: a four-round signal probe passed in 1 of 7 test-shard runs, and a later exchange in that run hung. Choose by topology instead. Use the one-sided transport automatically only when amdsmi reports XGMI between all peers, and the collective transport for PCIe, unknown links, or no amdsmi; have the ranks agree with an all-reduce. The pip ROCm SDK keeps the `amdsmi` module in `_rocm_sdk_core/share/amd_smi`, outside `sys.path`, so a plain import can fail on a correct install.
+So neither a successful rendezvous nor a passed handshake proves the transport works: a four-round signal probe passed in 1 of 7 test-shard runs, and a later exchange in that run hung. Choose by topology instead. Use the one-sided transport automatically only when every peer is linked by XGMI, and the collective transport for PCIe, unknown links, or a failed query; have the ranks agree with an all-reduce. Ask the HIP runtime: `hipExtGetLinkTypeAndHopCount` returns the `hsa_amd_link_info_type_t` value (PCIe 2, XGMI 4) and needs nothing installed. `amdsmi` is a worse source: the pip ROCm SDK keeps it outside `sys.path`, and in its 6.3 and 6.4 releases `amdsmi_topo_get_link_type` returns IO-link values that number PCIe and XGMI the other way round from `AmdSmiLinkType`.
 
 A bounded probe is still useful as an extra check. Run the signals on a side stream and poll events from the host with a deadline (PyTorch's device-side timeout traps and kills the process). Release a stuck wait by writing its own slot and a stuck put by clearing the peer slot it spins on. Clear the pads only after all ranks have agreed, because a released put can land late. (physicsnemo)
 
@@ -1692,3 +1692,140 @@ The merged lesson "on RDNA3 PCIe peers a spinning GPU misses the peer's write to
 
 1. **Should the code keep looking for amdsmi inside the pip ROCm SDK when a plain import fails?** (the porter's question) With the README's install a plain import fails, so without the lookup MI300X would always use funcol. Recommendation: keep it. It loads the copy that ships with the SDK torch is using, every ordinary failure ends in funcol, and it is what gives ruling (a) an effect on MI300X.
 2. **Should review items 1 to 4 go into the next porter round, together with the `wp.init()` change?** Recommendation: yes. They are small, and that round moves the head and needs validation anyway.
+
+## Porter round 7 (2026-12-22, linux-gfx942, two MI300X, fleet job mi300b-20261222-135546-port7)
+
+Requested by Jeff Daily, with his rulings: (1) replace `amdsmi` for the XGMI check with the HIP runtime's own `hipExtGetLinkTypeAndHopCount`; (2) call `wp.init()` at the top of `FunctionSpec.warp_launch_context`, with a fresh-process test, in its own commit; (3) the round 6 review's findings. Two new commits on `137e9d2d`, no amend, rebase or force: `c9954314` and `a5efc2d5`.
+
+### Environment
+
+Built in the job directory, nothing reused. The image's base-links `.pth` was moved out of the venv first. Then, as the validation of 2026-12-22 records: `rocm[libraries,devel,device-gfx942]==10.2.0`, `torch[device-gfx942]==2.13.0+rocm10.2.0`, `torchvision==0.28.0+rocm10.2.0` (triton `3.9.0+git0a6e13e6.rocm10.2.0`) from `https://stable.repo.amd.com/rocm/whl-next/`; Warp `1.17.0+rocm10.2.amd0` from the `v1.17.0-amd0` release (sha256 `3f1041ff...3486` checked); physicsnemo editable with `mesh-extras,model-extras` and group `dev` under a constraints file of the ROCm pins; `torch_geometric 2.8.1`; `torch_scatter` `f514c10` and `torch_sparse` `ef897d8` (with the recorded `warp_mask_t` patch) built with `FORCE_CUDA=1 PYTORCH_ROCM_ARCH=gfx942`, both at once, about 12 minutes. No other optional backend. No `amdsmi` `.pth`: `torch.cuda.device_count()` is 2 without one here (the validator's venv needed it).
+
+`HIP_VISIBLE_DEVICES=3,4` (dispatcher pin) kept, `ulimit -c 0`, a timeout on every GPU run, one GPU suite at a time.
+
+### 1. The link query (`a5efc2d5`, `[ROCm] Ask the HIP runtime, not amdsmi, for the halo XGMI check`)
+
+**Confirmed against ROCm 10.2.** `hip/hip_runtime_api.h:2841` declares `hipError_t hipExtGetLinkTypeAndHopCount(int device1, int device2, uint32_t* linktype, uint32_t* hopcount)` and refers to `hsa_amd_link_info_type_t`; `hsa/hsa_ext_amd.h:2550-2570` has HYPERTRANSPORT 0, QPI 1, PCIE 2, INFINBAND 3, XGMI 4. On this pair the query returns success, type 4, 1 hop in both directions. A device with itself returns error 1, an ordinal out of range error 101.
+
+**The loaded runtime.** `ctypes.CDLL(torch._C.__file__, mode=os.RTLD_NOLOAD)`: a symbol lookup on torch's extension module also searches its dependencies. `dladdr` puts the symbol in `_rocm_sdk_core/lib/libamdhip64.so.7`, and the `libamdhip64` and `libhsa-runtime64` mappings of the process are the same before and after. No file name or soname of the HIP library is needed.
+
+**Peers** are matched by PCI domain, bus, device and UUID, because ranks may number the GPUs differently.
+
+**Failures.** All ranks use funcol and rank 0 warns once, naming the cause, when: the symbol is missing, the query returns an error, a peer's GPU is not visible, only some links are XGMI, the rendezvous fails, or the probe loses a signal. The last two were silent before and were added because the ruling says any failure. An all-PCIe group is a normal answer and gives no warning. The existing warning for a kernel the probe cannot release is unchanged and can come on top, from the rank that has it.
+
+**Found on the hardware, not by the mocks: a failed HIP call poisons torch.** HIP keeps the error for the thread, and torch raised it from its next kernel launch (`torch.zeros` inside `all_gather_object`: `AcceleratorError: CUDA error: invalid device ordinal`), so the rank whose query failed crashed instead of falling back. The code now calls `hipGetLastError()`, which clears it, before raising its own error; the mocked test asserts that call.
+
+`amdsmi` is gone from the package and the tests (`git grep -i amdsmi` finds nothing in text files). The README never mentioned it, so no doc changed.
+
+### 2. `wp.init()` (`c9954314`, `Initialize Warp in FunctionSpec.warp_launch_context`)
+
+`wp.init()` sits directly after the Warp import in `warp_launch_context`. The new `test_from_points_on_gpu_in_a_fresh_process` (`test/mesh/spatial/test_cluster_tree.py`) runs `ClusterTree.from_points` on a GPU tensor in a new interpreter. The dummy Warp in `test_warp_launch_context` now has `init` and asserts that it ran first; it fails without the fix too.
+
+### 3. The round 6 review's findings
+
+1. amdsmi numbering: gone with amdsmi.
+2. Tests, all on CPU in `test/distributed/test_halo_scatter_gloo.py`: `test_hip_link_type_reads_the_loaded_runtime` (XGMI, PCIe, error 101) and `test_ranks_agree_on_symm_mem_3ranks`. The second runs seven cases on three gloo ranks that number the GPUs differently: all XGMI, all PCIe, one PCIe pair, a query that raises on one rank, a peer hidden from one rank, a rendezvous that raises on one rank, a failing probe. It checks the answer, which steps ran, and the single warning, on every rank.
+3. Silent failure: covered by the warning.
+4. The wrong comment about stuck signals: corrected.
+
+The agreement test was checked with four faults planted in scratch copies: no all-reduce after the link query (ranks deadlock, killed at 60 s), no all-reduce after the rendezvous, peers taken by rank number instead of identity, and PCIe's value used for XGMI (each an assertion failure).
+
+Finding 5 of that review (a local error inside the probe leaves peers waiting; not a regression) was not in the rulings and is unchanged.
+
+### Evidence (two MI300X)
+
+`probe.py` (below), two NCCL ranks, `select_halo_backend(None)`, then an all_reduce and `torch.cuda.synchronize()`:
+
+| case | both ranks chose | steps run | warning (rank 0 only) |
+|---|---|---|---|
+| real query, 3 runs | symm_mem, 0.12 to 0.39 s | rendezvous, probe | none |
+| PCIe on both ranks (mocked) | funcol | none | none |
+| PCIe on rank 1 only (mocked) | funcol | none | `XGMI links only some of the group's GPUs (HSA link types [2, 4])` |
+| real failing HIP call on rank 0, on rank 1, on both | funcol | none | `hipExtGetLinkTypeAndHopCount(1, 99) returned HIP error 101` |
+| symbol missing | funcol | none | `undefined symbol: ...` |
+| each rank sees one GPU (`HIP_VISIBLE_DEVICES` per rank) | funcol | none | `the GPU of rank 1 is not visible to rank 0` |
+
+`PHYSICSNEMO_HALO_BACKEND` set to `symm_mem` and then `funcol` returned that backend in every case.
+
+**One GPU visible per rank:** funcol loses nothing there. With the link check bypassed, PyTorch's own rendezvous refuses that layout on this pair, 2 of 2 runs: `CUDASymmetricMemoryAllocator::rendezvous: detected allocations from overlapping devices from different ranks` (torch 2.13).
+
+Suites, `PHYSICSNEMO_HALO_BACKEND` unset, one Inductor cache per rank for the torchrun suites (deferral `torch-inductor-cache-cross-rank-device`):
+
+| suite | runs | result |
+|---|---|---|
+| halo file: `torchrun --standalone --nproc-per-node 2 -m pytest test/domain_parallel/test_halo_scatter_compile.py --multigpu-static -p no:cacheprovider -p lane_plugin -v -rs --timeout=250` | 3 | 6 passed, 6 skipped (all "Skip tests on cpu") in every run, 3 to 5 s. `test_halo_scatter_symm_mem_equivalence_1d[cuda:0-aot_eager]` and `[cuda:0-inductor]` **PASSED** |
+| static shard: `torchrun --standalone --nproc-per-node 2 -m pytest test/ --multigpu-static -p no:cacheprovider -p lane_plugin -rfE --timeout=900 -q` | 1 | 1073 passed, 235 xfailed, 4 failed (4:10). The failures are `test_knn_1dmesh` x4 (deferral `physicsnemo-sharded-knn-unregistered-op`). Same counts as the validation at `1e3ac3c3` |
+| dynamic shard: `python -m pytest test/ --multigpu-dynamic -p no:cacheprovider -rfEs --timeout=900 -q` | 1 | 36 passed, 0 failed (10:45) |
+| callers of `warp_launch_context`: `python -m pytest test/mesh test/core test/nn/functional test/experimental/nn -n 8 --dist loadfile -p no:cacheprovider -rfE --timeout=900 -q` | 1 | 11947 passed, 149 skipped, 10 failed (6:17). The failures are `test_wigner` float64 orthogonality; the same 10 fail at `137e9d2d` in this venv (deferral `therock-torch-213-openblas-cpu-defects`) |
+| `python -m pytest test/distributed/test_halo_scatter_gloo.py -p no:cacheprovider -q`, GPUs hidden | 1 | 17 passed (13 old, 4 new; the 5 amdsmi cases are gone) |
+| `test/mesh/spatial/test_cluster_tree.py -k fresh_process` | before / after | before: 1 failed, `AttributeError: 'NoneType' object has no attribute 'cuda_devices'`; after: 1 passed |
+| `test/core/test_function_spec.py` | before / after | before (new assertion, old code): 1 failed, 23 passed; after: 24 passed |
+
+In all four torchrun suites both ranks logged `type 4`, `usable True`, and every automatic choice was `symm_mem` (68 of 68 per run).
+
+**Not covered.** No PCIe pair: **the W7800 check is owed to the reviewer on the gfx1100 host** (item 1 below). Not run on NVIDIA; the CUDA branch of `_check_symm_mem_ipc` is untouched by this round. GPU partitions (CPX) not run.
+
+### Content checks
+
+- `jargon.py --port physicsnemo` clean, `audit-commits` OK, `audit-clean` OK, `prose.py` clean on both commit messages; `ruff check` and `ruff format --check` clean on the six files.
+- The committed diff against `137e9d2d` has the same sha256 as the tree the suites ran on. Fork tree clean. Pushed plainly, `137e9d2d..a5efc2d5`.
+- Titles 51 and 63 characters; `[ROCm]` only on `a5efc2d5`; "Authored with Claude.", `Signed-off-by: Jeff Daily`, no trailer.
+
+### What the review must check
+
+1. **Owed, on the gfx1100 host with two W7800 over PCIe:** the query reports PCIe (type 2), both ranks choose funcol with no rendezvous, no probe and no warning, and 10 static-shard runs with defaults finish without a hang. This round could not run it.
+2. `_check_symm_mem_rocm` and `_group_is_xgmi`: every rank reaches the same collectives on every path, including the extra `all_gather_object` that runs only after the all-reduce said no.
+3. `_hip_link_type`: the lookup through `torch._C`, and `hipGetLastError()` on the error path.
+4. Matching peers by PCI address and UUID, and the funcol choice when each rank sees one GPU.
+5. `wp.init()` in `warp_launch_context`: every caller goes on to use Warp, so initializing it there for CPU tensors as well costs nothing new.
+6. Squash: `a5efc2d5` replaces the amdsmi parts of `137e9d2d`; when folded, the message must not mention amdsmi. `0ace1970` (`wp.init()` in `connected_components`) is now redundant and can be dropped at the squash, which brings that function back to upstream's text.
+
+### Reproducer (this round)
+
+`probe.py` (`LINK=real|pcie|raise|missing [FAKERANK=n] torchrun --standalone --nproc-per-node 2 probe.py`):
+
+```python
+# LINK=real|pcie|raise|missing [FAKERANK=n]: the transport choice on two GPUs, with faults planted in the link query.
+import os, time, warnings, torch, torch.distributed as dist
+rank = int(os.environ["RANK"]); torch.cuda.set_device(0 if torch.cuda.device_count() == 1 else rank)
+dist.init_process_group("nccl", device_id=torch.device("cuda", torch.cuda.current_device()))
+import torch.distributed._symmetric_memory as symm_mem
+from physicsnemo.domain_parallel.shard_utils import halo_scatter as hs
+calls = []
+def log(m): print(f"[rank{rank}] {m}", flush=True)
+def wrap(o, n, tag):
+    f = getattr(o, n)
+    def g(*a, **k): calls.append(tag); return f(*a, **k)
+    setattr(o, n, g)
+wrap(symm_mem, "get_symm_mem_workspace", "rendezvous"); wrap(hs, "_signal_round_trip_ok", "probe")
+LINK = os.environ.get("LINK", "real"); FAKE = os.environ.get("FAKERANK"); rl = hs._hip_link_type
+def logged(a, b): t = rl(a, b); log(f"link {a}->{b} type {t}"); return t
+hs._hip_link_type = logged
+if FAKE is None or int(FAKE) == rank:
+    if LINK == "pcie": hs._hip_link_type = lambda a, b: 2
+    if LINK == "raise": hs._hip_link_type = lambda a, b: rl(a, 99)
+    if LINK == "missing":
+        R = hs.ctypes.CDLL
+        class L:
+            def __init__(s, *a, **k): s.l = R(*a, **k)
+            def __getattr__(s, n): return getattr(s.l, n + "_gone")
+        hs.ctypes.CDLL = L
+with warnings.catch_warnings(record=True) as w:
+    warnings.simplefilter("always"); ta = time.time(); b = hs.select_halo_backend(None); tb = time.time()
+for x in w: log(f"WARNING {x.message}")
+log(f"-> {b.name} in {tb-ta:.3f}s calls {calls}")
+n = [None]*2; dist.all_gather_object(n, b.name); assert len(set(n)) == 1, n
+os.environ["PHYSICSNEMO_HALO_BACKEND"] = "symm_mem"; f1 = hs.select_halo_backend(None).name
+os.environ["PHYSICSNEMO_HALO_BACKEND"] = "funcol"; log(f"override {f1} {hs.select_halo_backend(None).name}")
+x = torch.ones(4, device="cuda"); dist.all_reduce(x); torch.cuda.synchronize(); dist.barrier(); dist.destroy_process_group(); log("done")
+```
+
+### Questions for Jeff
+
+None. The rulings covered the round.
+
+## Lesson for cuda-to-rocm: a failed HIP call made through ctypes surfaces later as a torch error
+
+For faults-memory-streams.md or diagnosis.md. HIP keeps the last error per thread, and PyTorch checks it after its next kernel launch. A HIP call made outside torch (ctypes, a small extension) that returns an error and is handled by the caller still breaks the next unrelated torch operation: `hipExtGetLinkTypeAndHopCount` with a bad ordinal made a later `torch.zeros` raise `AcceleratorError: CUDA error: invalid device ordinal`. Call `hipGetLastError()` after a handled failure; reading the error clears it. Mocked tests do not show this; make the call fail on a real GPU.
+
+To call a HIP function torch does not expose, look it up through torch's extension module, `ctypes.CDLL(torch._C.__file__, mode=os.RTLD_NOLOAD)`. The lookup searches the module's dependencies, so it finds the runtime torch uses, with no library name to guess and no second copy loaded. (physicsnemo)
