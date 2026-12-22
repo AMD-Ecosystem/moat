@@ -173,3 +173,7 @@
 {"kind":"session","ts":"2026-12-11T03:56:11Z","epoch":1796961371.938205,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-15T06:16:18Z","epoch":1797315378.475525,"event":"start","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-15T06:25:44Z","epoch":1797315944.536169,"event":"end","platform":"windows-gfx1151"}
+{"kind":"phase","ts":"2026-12-22T19:23:45Z","phase":"compile","seconds":28.748,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\o3chk\\configure.bat Release D:\\Develop\\aih12w\\cfg-amd1-rel"}
+{"kind":"phase","ts":"2026-12-22T19:24:27Z","phase":"compile","seconds":28.994,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\o3chk\\configure.bat MinSizeRel D:\\Develop\\aih12w\\cfg-amd1-msr"}
+{"kind":"phase","ts":"2026-12-22T19:24:55Z","phase":"compile","seconds":25.944,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\o3chk\\configure.bat RelWithDebInfo D:\\Develop\\aih12w\\cfg-amd1-rwdi"}
+{"kind":"phase","ts":"2026-12-22T19:25:20Z","phase":"compile","seconds":23.997,"exit":0,"cmd":"cmd //c D:\\Develop\\aih12w\\o3chk\\configure.bat Debug D:\\Develop\\aih12w\\cfg-amd1-dbg"}

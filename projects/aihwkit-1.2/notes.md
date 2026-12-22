@@ -2324,3 +2324,43 @@ Upstream IBM/aihwkit `v1.2.0` (unmodified), CUDA build (`-DUSE_CUDA=ON -DRPU_CUD
 ## Sign-off PR and squash-list ruling 2026-12-15
 
 The release sign-off review PR is open on the fork as pull request 2 (`release/1.2.0.amd0` into `mirror-v1.2`, head 45603fd, 26 commits), opened with jeff's approval of the exact title and body. jeff ruled (2026-12-15) that 45603fd is tagged as it is: no squash. The squash-list entries (14405f4's LLVM cross-reference, the twelve MI250X commit messages, 670fd61) are closed as accepted, consistent with his 2026-12-10 ruling to leave already-published MI250X text unchanged.
+
+## Porting round 19, 2026-12-22 (porter, windows-gfx1151, laptop): patch release v1.2.0-amd1, Windows HIP device code at -O0
+
+jeff approved a patch release v1.2.0-amd1 ("update 1") today. Cause: ROCm 10.2's clang-cl forwards /O2 and /O1 to the host cc1 only, so the released Windows wheels (v1.2.0-amd0, 45603fd4) carry device code compiled at -O0 (the caller's scan: all 5188 kernels on scratch). Same fix as catboost-1.2 (cmake/cuda.cmake) and Open3D (CMakeLists.txt) landed today; the general lesson is already in catboost-1.2's notes ("clang-cl /O2 leaves HIP device code unoptimized on ROCm 10.2"), so none is repeated here.
+
+Entry point: `moatlib.py sync-branch aihwkit-1.2` (fix-branch refuses: it needs an open upstream PR). sync_branch accepts a delivered release line (`release_delivered`), and its round absorbs upstream's tag tip e6211c80db3d, which is already an ancestor of 45603fd, so the round is a source-only fix; `release_sync_tag` gives the next revision when no new upstream version is absorbed (rev 0 -> 1, `v1.2.0-amd1`). Record: `fix = {branch: moat-sync-e6211c8, base_sha: 45603fd4, kind: sync, upstream_sha: e6211c80}`. Then `set-state aihwkit-1.2 windows-gfx1151 porting` (lock, no earlier holder).
+
+### Commits on `moat-sync-e6211c8` (cut from 45603fd; pushed, new branch; head_sha ec1852cc)
+
+| Commit | Change |
+|---|---|
+| `8bfe8ff` [ROCm] Optimize the HIP device code in Windows builds | cmake/dependencies_hip.cmake, in the `CMAKE_HIP_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"` branch after `/EHsc /GR`: append `/clang:-Xarch_device /clang:-O3` to `CMAKE_HIP_FLAGS_RELEASE` and `CMAKE_HIP_FLAGS_RELWITHDEBINFO`, `/clang:-Xarch_device /clang:-Os` to `CMAKE_HIP_FLAGS_MINSIZEREL`. Debug unchanged. Linux (GNU driver) untouched. |
+| `ec1852c` [ROCm] Raise the ROCm package revision to 1 | `src/aihwkit/_rocm_revision.py` `REVISION = 0` -> `1`. setup.py (`get_rocm_revision`, wheel label `+rocm<X.Y>.amd<REVISION>`) and `aihwkit/version.py` (`__version__`) both read it. |
+
+Docs: no doc line names the revision (README.md:240 and docs/source/install.rst:49 describe `<version>+rocm<X.Y>.amd<revision>` generically; the `release/1.2.0.amd0` clone lines name the port branch, which stays). No doc commit. `python utils/jargon.py --port aihwkit-1.2` clean.
+
+### Evidence (no build, no GPU process: a GPU test job was running on the laptop)
+
+Dry run, `D:/Develop/aih12w/b311/Lib/site-packages/_rocm_sdk_devel/lib/llvm/bin/clang-cl.exe` (AMD clang 24.0.0git bdc35841, ROCm 10.2.0), `MSYS2_ARG_CONV_EXCL="*" clang-cl -### -x hip ... -c t.hip`, the `-O` option of each cc1 job:
+
+| Flags | amdgcn cc1 | x86_64 cc1 |
+|---|---|---|
+| `--offload-arch=gfx1151 /O2` | none | `-O3` |
+| `--offload-arch=gfx1151 /O2 /clang:-Xarch_device /clang:-O3` | `-O3` | `-O3` |
+| `gfx1151 + gfx90a /O1` | none, none | `-Os` |
+| `gfx1151 + gfx90a /O1 /clang:-Xarch_device /clang:-Os` | `-Os`, `-Os` | `-Os` |
+| the Release FLAGS line from build.ninja below, gfx1151 + gfx90a | `-O3`, `-O3` | `-O3` |
+
+CMake configure only (no ninja), `D:/Develop/aih12w/o3chk/configure.bat <type> <dir>`: vcvars64 (VS 2022 BuildTools), venv `D:/Develop/aih12w/b311` (torch 2.15.0+rocm10.2.0, rocm 10.2.0, scikit-build 0.18.1), the documented defines (clang-cl x3, `-DROCM_PATH`, `-DCMAKE_PREFIX_PATH`, OpenBLAS), `-DCMAKE_HIP_ARCHITECTURES=gfx1151;gfx90a`, fresh build dirs `D:/Develop/aih12w/cfg-amd1-{rel,rwdi,msr,dbg}`, all rc 0 (Release about 21 s). `build.ninja`, every HIP compile statement (42 of 42 in each):
+
+- Release: `FLAGS = /DWIN32 /D_WINDOWS /EHsc /GR /O2 /Ob2 /DNDEBUG /clang:-Xarch_device /clang:-O3 -std:c++20 --offload-arch=gfx1151 --offload-arch=gfx90a -MD`
+- RelWithDebInfo: `... /Zi /O2 /Ob1 /DNDEBUG /clang:-Xarch_device /clang:-O3 ...`
+- MinSizeRel: `... /O1 /Ob1 /DNDEBUG /clang:-Xarch_device /clang:-Os ...`
+- Debug: `... /Zi /Ob0 /Od /RTC1 ...` (unchanged)
+
+The HIP rule still names the object with `-o $out` (the /Fo workaround intact). Label: `USE_HIP=ON setup.py -q egg_info` (b311) gives `Version: 1.2.0+rocm10.2.amd1`, `torch==2.15.0+rocm10.2.0`, `rocm[libraries]<10.3,>=10.2`; without USE_HIP `Version: 1.2.0`; `aihwkit.version.__version__` with `_rocm_build.txt` = `10.2` gives `1.2.0+rocm10.2.amd1`. Fork clone `git status --porcelain` clean after the checks.
+
+### State and what comes next
+
+`advance-head aihwkit-1.2 ec1852c`: every completed platform now reads revalidate. Stage left at `porting` with the lock held by windows-gfx1151: no compile was run in this round (instructed: configure only), and `ported` needs a local build. Next: the Windows rebuild of all four wheels at ec1852c (with an offload scan showing optimized device code) and revalidation, which then sets `ported`; review of the two-commit delta; Linux evidence. The Linux wheels must be rebuilt too: the CMake change cannot affect them (GNU driver branch), so a `carry-forward` of the Linux GPU evidence fits, but the v1.2.0-amd0 Linux wheels are labelled `+rocm10.2.amd0` and the revision is baked into the wheel version and `__version__`, so the amd1 release needs a fresh manylinux build at ec1852c (its `rpu_base` should be byte-identical to the 45603fd build).
