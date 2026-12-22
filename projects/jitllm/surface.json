@@ -249,7 +249,7 @@
     },
     {
       "id": "packaging:native-image",
-      "how": "HIP trace committed to tornadovm/reachability-metadata.json (a9ce8676, Jeff Daily's ruling (a) of 2026-12-22); image built from the committed tree with a HIP-only TornadoVM 8.3.0 SDK runs on MI300X, text byte-identical to the JVM for Llama-3.2-1B Q8_0 and Qwen3-0.6B F16; Leyden AOT cache works on HIP with a scratch fix to upstream's aot-cache.sh (validation 2026-12-22); the CUDA image no-regression build on the mi355 nvcc host is owed to the review; notes 'Porter round 16'"
+      "how": "HIP trace committed to tornadovm/reachability-metadata.json (a9ce8676, Jeff Daily's ruling (a) of 2026-12-22); image built from the committed tree with a HIP-only TornadoVM 8.3.0 SDK runs on MI300X, text byte-identical to the JVM for Llama-3.2-1B Q8_0 and Qwen3-0.6B F16; Leyden AOT cache works on HIP with a scratch fix to upstream's aot-cache.sh (validation 2026-12-22); the CUDA image builds at 0804d27d and a9ce8676 against Maven Central's and a CUDA-only SDK's TornadoVM 8.3.0 (not run, no NVIDIA GPU); notes 'Porter round 16' and 'Review 2026-12-22, round 16'"
     }
   ],
   "scoped_out": [

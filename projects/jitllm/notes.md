@@ -4674,3 +4674,76 @@ Llama image: hipBLAS, FP16 tensor-core prefill, CUDA graphs on; ready in 12.8 s;
 
 1. **Sync with upstream 3.3.0 before the PR?** Upstream `main` is at 7b1d8e0a, 66 commits past our base 69bdf068; it released 3.3.0 and moved TornadoVM 8.3.0 -> 8.3.1. A test merge with this round's tree has no conflicts, and upstream does not touch the native-image files. Recommendation: finish this round's review and the mi355 CUDA build first, then do one sync round before the PR opens, with the HIP trace rerun on 8.3.1.
 2. **`scripts/aot-cache.sh` exits silently on every `-Dtornadovm.sdk` route** (question 2 of "Validation 2026-12-22 (linux-gfx942, two MI300X ...)", still unruled; any backend, not in the port). Recommendation: report it to the jitllm maintainers separately and keep it out of this PR, since it is not a ROCm change.
+
+## Review 2026-12-22, round 16 (linux-gfx942, reviewer; fork `moat-port` 0804d27d..a9ce8676)
+
+Requested by Jeff Daily: review porter round 16 (the HIP native-image metadata) with the pr-review skill and run it. One AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2` from the dispatcher (kept), `ulimit -c 0`, `timeout` around every GPU run, one GPU job at a time. Lock taken (`ported -> reviewing`). Nothing pushed to the fork.
+
+**Verdict: no findings; review-passed at a9ce8676.** Nothing goes on the squash list. There was no finding for a child agent to fact-check; the claims below were checked by running the code or reading the source named.
+
+### What was read
+
+- One commit, 3 files, 59+ / 5-. A comparison of every entry in the parsed old and new JSON (reflection, resources, downcalls): 155 -> 164 values, no duplicate, 6 types and 3 downcalls added. The only old value gone is the `comment` string, replaced by the one naming HIP. **No CUDA, OpenCL or Metal entry is removed or changed.**
+- `scripts/native-image.sh` (2 lines): **needed and right.** `trace` writes the `comment` from a string in the script, so a JSON-only edit would lose HIP at the next trace. Rerunning `scripts/native-image.sh trace` at a9ce8676 on this GPU leaves the tree with no diff: the committed file, comment included, is what the committed script writes.
+- The `OPENS` loop lists no `tornado.drivers.hip`, correctly left alone: the SDK's own `tornado-argfile` has no `--add-opens`, and trace, build and run work without it.
+- Docs: both edits are right. HIP is one of the recorded backends, and `trace` has to run on each.
+- `native-image.properties:7` still lists "(CUDA, OpenCL, Metal)" in a comment about arenas. Not a finding: the flags it explains do not depend on the backend. Add HIP there if a later commit edits the file.
+- Message: every claim agrees with the runs below, including the "no accelerator device" failure, which the porter had not rerun. Title 58 characters, ASCII, no trailer, "Authored with Claude.", Test Plan in fenced blocks.
+
+### The five types that are not HIP-specific by name: they belong, none is harmful
+
+Callers come from one HIP run under the native-image agent with `trace-output` (Qwen3-0.6B F16, `logs/calls.json`):
+
+| type | who asks for it | effect on other backends |
+|---|---|---|
+| `...vectors.Half4` | `tc.frontend.Frontend$EnumInfo`, `Class.forName`, while compiling kernels; `Fp16WideGemvKernels` uses it | the frontend is shared by the backends and the type is in `tornado-api`, beside the `Half2` entry already there |
+| `java.lang.Long` JNI `<init>(long)` | the JDK's `com.sun.management.internal.Flag`, boxing a numeric VM flag for `HotSpotDiagnosticMXBean.getVMOption`; `Boolean` is asked for by the same code. The porter had left this caller open | a JDK class, one constructor |
+| `PortableCudfProvider`, `GpuParquetProvider`, `HostParquetProvider` | `ServiceLoader`, for the `TornadoLibraryProvider` service | same kind as the existing `NcclLibraryProvider` entry. In the HIP and CUDA SDKs; absent from the Maven Central set, where the builder skips them |
+
+### Runs
+
+Clean clones at the two commits, commands as in the commit's Test Plan.
+
+| run | 0804d27d | a9ce8676 |
+|---|---|---|
+| HIP image, SDK route | BUILD SUCCESS, 62 downcalls registered, 65 JNI types | BUILD SUCCESS, 63 downcalls, 66 JNI types |
+| HIP image, Llama-3.2-1B Q8_0, MI300X | **exit 1**, `--gpu requested but no accelerator device is available` | **exit 0**, stdout `624ce16f789ff963`, the same as the JVM |
+| HIP image, Qwen3-0.6B F16, MI300X | not run | **exit 0**, `b27b59dc24e3911d`, the same as the JVM |
+| CUDA image, Maven Central 8.3.0 | BUILD SUCCESS, 62 downcalls, 65 JNI types | BUILD SUCCESS, 63 downcalls, 66 JNI types |
+| that CUDA image, CPU path, Qwen3-0.6B Q8_0, 12 tokens | exit 0 | exit 0, same text |
+| CUDA image, SDK route (CUDA-only SDK, see below) | BUILD SUCCESS, 62 downcalls, 65 JNI types, 90.25 MiB | BUILD SUCCESS, 63 downcalls, 66 JNI types, 90.25 MiB |
+| OpenCL and Metal images, Maven Central (built on Linux, not run) | not built | both BUILD SUCCESS |
+| CPU suite, SDK route (HIP-only SDK, JDK 21) | not rerun (porter: same) | **1234 / 0 / 0 / 4**, BUILD SUCCESS |
+| CPU suite, default route (JDK 21) | not rerun (porter: same) | **1234 / 0 / 0 / 4**, BUILD SUCCESS |
+| spotless; scripts tests | not rerun | BUILD SUCCESS; 177 OK (14 skipped) |
+
+- "The JVM" is `./jitllm run --gpu --hip -v` on JDK 21 at a9ce8676, greedy, 64 tokens. Device `HIP / AMD Instinct MI300X`, hipBLAS; no `hipError` in any log at `AMD_LOG_LEVEL=1`.
+- The 4 skips are the usual `ModelLoaderProviderBackendTest` assumption and three fixture-gated tests (3 models here), as the porter recorded.
+- `diff -rq target/classes` between the commits: only this JSON file differs. No class changes.
+- The first spotless run failed because my clone had no `origin/main` to compare against; it passes after fetching it.
+
+### Is this enough as the CUDA no-regression check?
+
+**Yes for this commit. The mi355 nvcc host does not need to build it.**
+
+- Nothing in the delta reaches nvcc: no kernel, Java or C++ source changes, and jitllm's native-image build compiles no CUDA source (TornadoVM generates the kernels at run time).
+- The gap the porter named, an SDK that carries the `portable` providers beside the CUDA driver, was built here at both commits. TornadoVM v8.3.0 `8f699416` with `cuda-backend` builds without nvcc except its `cutlass-jni` module. That module was excluded and its jar replaced by an empty placeholder in this job's private Maven repository, so the SDK lacks the CUTLASS library, which the image build does not load.
+- At both commits the CUDA image has the same field count and warnings; the new entries add one downcall and one JNI type.
+- **Not covered: running a CUDA image on an NVIDIA GPU.** The mi355 host has none either. Upstream's `native-image` CI job (`build-and-run.yml:198`) builds the image and compares its text with the JVM on CUDA, OpenCL and Metal runners. It triggers on a pull request that changes more than docs, is `continue-on-error`, and uses TornadoVM develop.
+
+This changes the porter's sequencing in its question 1: the sync with upstream 3.3.0 does not have to wait for an mi355 build of this commit.
+
+### Gates
+
+`jargon.py --port jitllm`: clean. `prose.py` on the message: clean. `audit-commits jitllm`: OK. `audit-clean jitllm`: OK. `moat-port` is 0 commits behind the fork's `main`. `classify jitllm 0804d27d a9ce8676`: `mixed`, as recorded.
+
+### Toolchain
+
+- One `cp -a` of the port16 job's `tc/` (JDK 21, GraalVM CE 25.6.5.1, two HIP TornadoVM SDKs, Maven repositories, models); the source was only read. 214 text files and 4 symlinks repointed. The 68 binaries still naming port16 are composable_kernel objects and `libtornado-ck.so` with their build outputs; the RUNPATHs name only the image's ROCm 10.2.0. `hipconfig --version` 7.17.26434.
+- Scripts `rs/` and logs `logs/` are in the job directory (container-local).
+
+### Questions for Jeff
+
+1. **Skip the mi355 nvcc build for this commit?** Your rule asks for a real nvcc compile before any round is brought to you. Recommendation: waive it for a9ce8676, for the reasons above, and do the nvcc check once on the sync round, whose upstream changes do reach the CUDA path.
+
+The porter's two questions stand. The only change is to the first: the sync round can start now.
