@@ -1379,3 +1379,72 @@ Squash list: nothing new. The "1e-6" sentence of 5c0c6d9b still stands.
 ## Lesson for cuda-to-rocm: run mocked GPU tests on the PyTorch builds upstream CI installs
 
 For `validation.md`, next to the lesson on running without the compiled extension. A mocked GPU test that passes with ROCm PyTorch can still fail, or abort the whole test process, on the PyPI or CPU-only build that upstream CI uses. Seen on MONAI with PyTorch 2.12.1: `patch.dict(sys.modules, ...)` also drops modules imported while it is active, and parts of PyTorch raise or abort when imported twice, so set and restore the single entry instead; on a CPU-only build, indexing a fake `cuda` tensor with `None` raises and autograd aborts when it records a function on one, so use `unsqueeze` and `torch.no_grad()`. Two small venvs (`torch` from PyPI, and from `https://download.pytorch.org/whl/cpu`) find this in seconds without a GPU.
+
+## Review 2026-12-22 (reviewer, linux-gfx942): porter rounds 5 and 6, 5c0c6d9b..2a75b282: review-passed
+
+Scope: aa41f78e, ab1e5d3c, 724e2254, 2a75b282. Verdict: **review-passed at 2a75b2821b363ee634636218fa9557fb5b529eee**, nothing blocking. Both round-5 findings are fixed. One wording flaw in the new error (question 2), one squash-list item. A child agent fact-checked the source claims and the commit messages. Nothing was pushed to the fork.
+
+### Tests without `_C`
+`test_rocm_missing_target.py` and `test_spatial_gpu_support.py` together, no `_C.so` in the tree:
+
+| PyTorch | aa41f78e | 2a75b282 |
+|---|---|---|
+| 2.15.0+rocm10.2.0, with a GPU | 108 failed, 62 passed, 1 skipped | 86 passed, 1 skipped |
+| 2.15.0+rocm10.2.0, no GPU | not run | 85 passed, 2 skipped |
+| 2.12.1+cu130, no GPU | 108 failed, 61 passed, 2 skipped | 85 passed, 2 skipped |
+| 2.12.1+cpu | 108 failed, 61 passed, 2 skipped | 85 passed, 2 skipped |
+| 2.13.0+cpu, 2.14.1+cpu, 2.15.0+cpu (Python 3.11) | not run | 85 passed, 2 skipped each |
+
+- The last row is new: `min-dep` also runs these versions on Ubuntu, and the porter tested 2.12.1 only. Through the `min_tests` selection every row at 2a75b282 gives Ran 63, OK. Python 3.13 and 3.14, Windows and macOS were not run.
+- The whole `min_tests` suite in one process (2.12.1+cpu, `QUICKTEST=True`): 2a75b282 Ran 10507, failures=1, errors=13; 380cc9e1 Ran 10444 with the same 14 names. The 63 more are the new file, all passing. The 13 errors need `yaml`, which this venv lacks. The failure is a port clash between my two parallel runs; that module passes alone.
+- With `_C`: 87 passed; without a GPU 85 passed, 2 skipped.
+- The mock restores `sys.modules["monai._C"]` after the whole file, whether it was absent or present, and drops no other module.
+- Mutants, no `_C`, 2.12.1+cpu (baseline 63 passed): check before the kernels off 20 failed; call in `load_module` removed 10; `strip` removed 2; comma removed 2; separator-only treated as unset 3; non-GPU-name test removed 2; `hip` test removed 1 (`load_module`) and 18 (`_C` check); availability test removed 1.
+
+### `PYTORCH_ROCM_ARCH` on hardware (MI300X, `gfx942:sramecc+:xnack-`)
+44 values on 5c0c6d9b and 2a75b282, one process each with its own source copy and build directory, then one more kernel launch. "Same": maximum absolute difference 0 from the unset result at 5c0c6d9b. **No value that worked at 5c0c6d9b raises now, and no value returns wrong output silently now.**
+
+| value | 5c0c6d9b | 2a75b282 |
+|---|---|---|
+| unset, `gfx942`, `gfx90a,gfx942`, `gfx942,gfx90a`, `gfx9-4-generic`, `native`, `amdgcnspirv`, `gfx90a;native`, `gfx90a;amdgcnspirv` | sum 256 | same |
+| `gfx942:xnack-`, `gfx942:sramecc+`, `gfx942:sramecc+:xnack-`, `gfx9-4-generic:sramecc+:xnack-`, `gfx942:xnack+;gfx942:xnack-` | sum 256 | same |
+| `gfx90a, gfx942`, `gfx90a ; gfx942 ;`, `gfx90a;;gfx942`, ` gfx942 `, trailing tab, newline or CR, `gfx942;<TAB>` | sum 256 | same |
+| `HSA_XNACK=1`: unset, `gfx942:xnack+`, `gfx942:sramecc+:xnack+` | sum 256 | same |
+| `gfx90a`, `gfx90a,`, `gfx90a;<TAB>`, `gfx9-generic`, `gfx942:xnack+`, `gfx942:sramecc-`, `gfx9-4-generic:xnack+`; `gfx942:xnack-` with `HSA_XNACK=1` | sum 0, no error; next launch fails | raises, nothing compiled, next launch works |
+| `" "`, `";"`, `","`, `" ;, "`, tab, newline | sum 0, no error (built for gfx906); next launch fails | raises, nothing compiled, next launch works |
+| `gfx90a<TAB>gfx942`, `<TAB>gfx90a` | build error | raises the new error |
+| `GFX942`, `<TAB>gfx942`, `gfx942:xnack+,gfx942` | build error | build error |
+
+- **`gfx942:xnack+` on an `xnack-` device is a real miss, not a false error.** At 5c0c6d9b it built, returned unwritten output, and broke the next launch. With `HSA_XNACK=1` the device reports `xnack+`, and the check follows it both ways. `:sramecc-` is a real miss too.
+
+### Other checks
+- `test_gmm.py`, a private tree per run: 5 passed unset, 5 passed with `gfx942`; 5 failed with the new error for `gfx90a` and for `";"`, as they should; no GPU and `gfx90a` set: 1 passed, 4 skipped. filtering 119, grid_pull and lltm 226, warp 20: 365 passed, with `_C` built here for gfx942.
+- CUDA and CPU: on 2.12.1+cu130 and 2.12.1+cpu with `gfx90a` set, `load_module` makes the same `cpp_extension.load` call at 5c0c6d9b and 2a75b282, and the device is never queried. The compile itself was mocked; no CUDA hardware was used.
+- nvcc check not owed: `git diff 5c0c6d9b..2a75b282 -- setup.py monai/csrc pyproject.toml` is empty, and `monai/_extensions` changes only `loader.py`. The CUDA GPU run listed in earlier rounds is still owed.
+- The documentation sentence is accurate. `load_module` is the only run-time build in `monai/`, `GaussianMixtureModel` its only user, and the new import makes no cycle.
+- black, isort, ruff, flake8 (`--max-line-length 120`), `jargon.py --port MONAI`, `prose.py` on the four messages: clean. Titles 57 to 69 characters, `[ROCm]`, signed off, "Authored with Claude.", no Co-Authored-By. `moat-port` is not behind `dev`.
+- Both lessons (rounds 5 and 6) match what was measured here.
+- Not run: the full unit runner, CUDA hardware, a gfx11 GPU.
+
+### The two segfaults the porter saw: not caused by the change
+- **`gfx942:sramecc+` probe (on the new code).** It died while importing MONAI. Its directory holds 56 `.pyc` files where a finished run has 438, the last one `monai/networks/utils.py`; `gmm.py` was not imported and the build directory is empty. So `load_module` and the new check had not run. Of the changed code only imports and function definitions had executed.
+- **Crash at exit (on aa41f78e's code).** That command only imports MONAI and prints. It never calls `load_module`.
+- Not reproduced: 0 crashes in 88 probes (44 per commit), and in 280 stress runs, up to 48 at a time: 112 on 5c0c6d9b, 104 on 2a75b282 and 64 importing only PyTorch.
+- The root cause is unknown. No core or native stack was kept, so which library crashed cannot be said.
+
+### Error text, not blocking
+`monai/utils/rocm.py:147-148`: for a feature mismatch the advice "or add this GPU's target to it" does not work. `gfx942:xnack+,gfx942` is a build error, because the compiler wants a feature in all entries for one processor or in none. "Unset" and the example, `PYTORCH_ROCM_ARCH=gfx942`, both work, and following the bad advice fails loudly, never with wrong output. Suggested: "or set it to targets that include this GPU".
+
+### Squash list (commit messages only, not blocking)
+- 5c0c6d9b: the "1e-6" item from the round-4 review still stands.
+- 2a75b282: "gave 59 failures" counts failed subtests, while ab1e5d3c counts tests ("36 of its 57 tests"). Suggested: "gave 59 failures, counting subtests".
+
+### Environment
+The round-6 porter job's venv and its two small venvs copied with `cp -al`; references rewritten with `sed -i` (new inodes), `__pycache__` dropped; `/usr/bin/grep -rl` for that job id and a symlink search: none left, and none of this job's id in the porter's copies. Three more venvs for 2.13.0, 2.14.1 and 2.15.0 CPU inside this job's venv directory. Everything ran from `git archive` exports. torch 2.15.0+rocm10.2.0, the pinned GPU, `ulimit -c 0`, a timeout on every GPU run.
+
+### Next
+gfx942 and gfx1100 each revalidate once at 2a75b282, covering rounds 4 to 6. On gfx1100 the round-5 instructions stand (MOAT's CuPy wheel; `gfx11-generic` runs, `gfx90a` raises).
+
+### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
+1. Leave `PYTORCH_ROCM_ARCH` lists that contain `native` or `amdgcnspirv` unchecked (porter question 1)? Recommendation: yes, agreeing with the porter. All four such values tried work here, alone and beside `gfx90a`, so raising would break working setups. `amdgcnspirv` is not tied to one GPU. `native` means the GPUs of the machine that compiles, which for a run-time build is normally the one that runs. What remains is a build directory shared between machines with different GPUs (not measured).
+2. Fix the error text above now, or leave it? Recommendation: leave it for the next round that touches the code. The example it prints works, and a round now would only delay the two revalidations.
