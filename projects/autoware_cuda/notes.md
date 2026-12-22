@@ -2471,3 +2471,90 @@ The control reproduces the census's 18726d6 numbers to the digit (0.715 / 0.206 
 **Content checks:** `python3 utils/jargon.py --port autoware_cuda`: clean (local `main` = 7e5aea3 and `moat-port` = 18726d6 in the clone). The ROCm build is documented in both package READMEs ("## AMD GPUs (ROCm)"), and `autoware_tensorrt_common/README.md:94` carries round 8's fp16 bullet naming the trigger nodes. No tracked file in the fork clone is modified.
 
 **Cleanup:** deleted `ws-val`, `ws-default`, `ws-b18`, the 18726d6 tree, `cm/ws-new`, the underlay's `build`/`install`/`log`, `au/ws_cp`, the autoware_universe fetch, the StreamPETR node workspace, dumps, engines and model links, every engine, output and cache directory under `fp/` and `sp/`, the probe binaries, the shim library, `val/devq` and the centerpoint `.mxr` programs (`find <job> -name '*.mxr'` outside the venv: 0). `~/.cache` and `/tmp/migraphx` were not touched. Scripts, logs and references are kept under the job directory.
+
+## Porter fix round 9 for PR #14 (2026-12-22, porter agent, linux-gfx942 fleet job mi300b-20261222-121217-fix9-autoware-cuda-pr14-prompt; AMD Instinct MI300X, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Requested by Jeff Daily: deferral `autoware-cuda-migraphx-cout-redirect-race` (ruled `now` 2026-12-22). `pr-state` open; `fix-branch` staged the round on `moat-fix-14` from the published tip 139e197; `set-state autoware_cuda linux-gfx942 porting` took the lock. `moat-port` stayed at 139e197 (`ls-remote` after the push). Nothing was posted upstream; no amend, rebase or force push.
+
+**Pushed:** one commit on top of 139e197, **33e27ec9e678656a126d30749b83c00bdb03629e** `[ROCm] Keep log messages out of the MIGraphX operation listing` (62 characters; author and committer Jeff Daily, `Signed-off-by`, "Authored with Claude.", no Co-Authored-By, ASCII). 4 files, +110/-5: README.md, `logger.hpp`, `src/migraphx_common.cpp`, `test/migraphx_common_test.cpp`.
+
+### The change
+
+- `std::mutex & consoleMutex()` is declared in `logger.hpp` under `#ifdef AUTOWARE_TENSORRT_COMMON_MIGRAPHX` and defined in `migraphx_common.cpp` (function-local static). `operationNames` takes it instead of its own `print_mutex`. It is an exported function and not an `inline` variable or a static in the header, so that every consumer library shares one mutex also when a component container loads the libraries with local symbol scope. `nm -DC`: `T` in `libautoware_tensorrt_common.so`, `U` in the test binary.
+- The logger takes it in `LogStreamConsumerBuffer::putOutput()`, the one place every `log()` call and `LOG_*` stream reaches the console, the per-shape compile message included, and in `reportTestResult()`, the only other write. It is taken for `std::cerr` messages too: `std::cerr` is tied to `std::cout`, so each write flushes `std::cout` and reads the buffer pointer that the listing swaps.
+- `grep` for `std::cout`, `std::cerr` and `printf(` over the package finds no other writer in the HIP build. (`getTRTLogger()` uses `printf`, which the swap of the C++ stream's buffer does not touch.)
+- README: the sentence now says that `TrtCommon`'s messages wait for a listing, and that code outside `TrtCommon` and MIGraphX's own messages do not.
+- **Not covered:** MIGraphX's logger writes warnings to `std::cerr` itself (`src/logger.cpp`, `make_io_sink(std::cerr)`), for example "Model has unbound symbolic dimension(s)" when the constructor parses a model with a symbolic dimension. Such a write from another `TrtCommon`'s constructor flushes `std::cout` without the mutex. It puts no text in the listing. Read from the source, not reproduced as a failure. Question 1 below.
+
+### The test: `LogsOfOtherThreadsStayOutOfTheListing`
+
+The main thread calls `setup()` on `layer_norm.onnx` (fp16, `fp16_excluded_ops={sub}`, cached program), which lists each time, until the other thread has finished its compiles and 25 times more. The other thread runs `rows_relu.onnx` at 5 new row counts (5 per-shape compiles, each logged) and logs numbered kINFO messages. Checks: every message and all 5 compile messages reach stdout as whole lines, no "is not an operation" or "Fail to list" warning, cache key and mtime unchanged.
+
+- **Before** (`ws-pre` = 139e197 with only the new test file, Release `-DAUTOWARE_HIP=ON`): **10 of 10 runs crashed** (6 SIGSEGV, 4 SIGABRT). One gdb backtrace: SIGSEGV in `memcpy` under `basic_streambuf::xsputn` under `migraphx_program_print` under `TrtCommon::setup`, the listing thread writing its redirected buffer. An earlier form of the test (50 listings, not held back until the compiles ended) lost 1 to 262 messages per run in 10 of 13 runs, aborted in 2 and passed in 1; that is why listings are now counted only after the compiles.
+- **After** (`ws-val`, the committed tree): **5 of 5 passed**, run at the same time as the 10 runs above (about 20 s each), and once in each full suite.
+- **ThreadSanitizer** (RelWithDebInfo, `-fsanitize=thread -D_GLIBCXX_EXTERN_TEMPLATE=0`, `setarch -R`, MIGraphX's library directory on `LD_LIBRARY_PATH`, one 60 s run each; ROCm and MIGraphX not instrumented): **before 18 data race reports, 13 of them naming the logger or the listing; after 3, none of them**. The 3 are `operator delete` in `libhsa-runtime64` (`ConcurrentAsyncEvents::GetAllEvents`). With `ignore_noninstrumented_modules=1` TSan reports nothing on either side (the before run hung until its timeout), so that setting hides this race.
+
+### Full test set from empty workspaces (both configurations)
+
+`acu_build.sh` / `acu_test.sh` rewritten here from round 8's description (autoware_cmake 9849ad2, tensorrt_cmake_module c938430), on a `git ls-files -co` copy of the working tree, `diff -r` equal to `git archive 33e27ec`; under `utils/timeit.sh`; the two suites ran at the same time on the same GPU.
+
+- Release `-DAUTOWARE_HIP=ON`: build rc 0, 0 `warning:`, both `AUTOWARE_HIP is ON` lines (HIP 7.17.26434, MIGraphX 2.19.0); **153 tests, 0 errors, 0 failures, 28 skipped**; `test_autoware_cuda_utils` 17, `autoware_tensorrt_common_migraphx_test` **44/44** (about 487 s).
+- No options: build rc 0, 0 warnings, both `cuda is not found` lines; **153/0/0/28**, 17, **44/44** (about 487 s).
+- +1 against round 8 (152, 43): the new test.
+
+### CenterPoint voxel encoder cache key
+
+`lidar_centerpoint` v4.1 `base/pts_voxel_encoder.onnx`, fp16, profile [40000, 32, 9], with a new probe and `LD_PRELOAD` counting shim: built by 18726d6 (2 parses, 1 `quantize_fp16`), loaded by 18726d6 (1 parse), loaded by 33e27ec (**1 parse, no quantize, mxr mtime unchanged, key file the same sha256, no `fp16-excluded` line**).
+
+### Not run this round
+
+The fp16 model comparisons against ONNX Runtime, the 22-model census and an autoware_universe build: the change does not touch what is compiled or run. By `grep` at c8e5850f, no autoware_universe package includes `logger.hpp` directly; they get it through `tensorrt_common.hpp`. An autoware_universe underlay must be rebuilt over 33e27ec before its packages take the mutex, since the logger is header code.
+
+### Gates and text
+
+clang-format 23.1.5 and cpplint 2.0.2 on the three C++ files: clean. cspell 8.19.4 (Node 20.18.1, `remote.cspell.json` sha256 957b3857...): **Files checked: 34, Issues found: 0**. `python3 utils/jargon.py --port autoware_cuda`: clean. `utils/prose.py` on the message and the reply: clean. `git status --porcelain` of the fork clone empty after the commit.
+
+### CUDA-side scope (for the nvcc + TensorRT check on the gfx950 host)
+
+- `logger.hpp` is the only CUDA-visible file. All of its new lines are inside `#ifdef AUTOWARE_TENSORRT_COMMON_MIGRAPHX`. Checked with g++ 13.3 on a file that uses the logger, against a stand-in `NvInferRuntime.h` and without that macro: the preprocessed output (`-E -P`) is identical to 139e197's, and so is the `-O2 -DNDEBUG` object.
+- Without `NDEBUG` the object differs: the 16 added lines move the `__LINE__` of the `assert` calls in the header. So a CUDA build with no `CMAKE_BUILD_TYPE` is not byte-identical, only identical in code. The six-line check block added earlier in this PR already did the same against upstream.
+- `migraphx_common.cpp` and `migraphx_common_test.cpp` build only under `_USE_HIP`. No CMake file, `package.xml` or TensorRT source changed. No NVIDIA run here.
+
+### State transitions
+
+`review-passed` -> `porting` (lock), `advance-head autoware_cuda 33e27ec9e678656a126d30749b83c00bdb03629e` (`classify 139e197 33e27ec`: `class=mixed arch_independent=False inert=False`); `published_sha` stays 139e197. Then `delta-ported`, which releases the lock for the reviewer. The deferral stays `open` until the round merges.
+
+### What the review must check (delta 139e197...33e27ec)
+
+1. That `putOutput()` and `reportTestResult()` are every console write of the HIP build, and that nothing logs while it already holds `consoleMutex()` (it is not recursive): `operationNames` holds it only around the flush, the swap and `program.print()`, and `fp16OperationNames` logs after it returns.
+2. The exported function in the library against an inline definition in the header (one mutex per process also under local symbol scope), and that a consumer that includes `logger.hpp` links the library.
+3. The test: it crashes before in 10 of 10 runs, so in a before run the rest of the binary does not run; its 20 s and its bound (the 5 compiles plus 25 listings).
+4. The README sentence against the code, the MIGraphX `std::cerr` case included.
+5. The commit message against what ran, and the `#ifdef` scope with the `assert` line numbers above.
+6. The reply draft below, sentence by sentence.
+
+### Draft `## Upstream reply` for PR #14 (for Jeff to approve; not posted)
+
+"Every time" is the 10 of 10 above. The launch sentence rests on autoware_universe's notes ("Item 3: autoware_launch's `pointcloud_container`"), which read the launch files and did not run them. ASCII, no colons in prose, `utils/prose.py` clean.
+
+```
+I pushed one more change to the MIGraphX build. For some fp16 models `setup()` reads the list of operations from what MIGraphX prints, and it redirects `std::cout` while it does that. A log message from another `TrtCommon` in the same process could land in that redirected output, get lost, and in our stress test it crashed the process. `TrtCommon`'s logger now takes the same lock as the redirect, and there is a two-thread test that crashed every time before the change and passes now. As far as I know no default Autoware launch runs into this, but loading TransFusion and the short-range CenterPoint in the same container could. The TensorRT build is unchanged. MIGraphX's own warnings and other code that writes to `std::cout` do not take the lock, and the README now says so.
+```
+
+### Environment (job directory only; nothing shared modified)
+
+No earlier environment on this host; `df -h /` at the start: 2.6T free. Built with the scripts committed in autoware_universe's `harness/env_r6/` (paths rewritten).
+
+- **ROCm:** the image already has TheRock ROCm 10.2.0 with the devel tree expanded, in `/opt/python-3.11-venv/lib/python3.11/site-packages/_rocm_sdk_devel`, and the job venv sees those packages through links, so pip installed no second copy. It was used read-only as the SDK. My setup script also ran `rocm-sdk init`, which resolved to that shared environment; it changed nothing there (no file newer than the script; the tree is root-owned, dated 2026-12-17).
+- **MIGraphX 2.19.0.f0239c9** by `build_mgx.sh` into `env/deps/mgx-prefix`, about 6 minutes at `-j128`.
+- **ROS 2 Jazzy:** 201 debs, the build and test subset of `debs_all.txt`, unpacked into `env/root` and relocated with `fixroot.py`. onnx 1.21.0, onnxruntime 1.32.0, numpy 1.26.4, cmake 3.31.6 in the job venv.
+- `amd-smi process -g 3`: no process at the start. Every GPU run under `ulimit -c 0` and `timeout`.
+- Cleanup: deleted the six workspaces, the source trees, the autoware_universe clone, the probe engine, and the MIGraphX and rocMLIR build trees. Kept `env/` (ROS tree, MIGraphX prefix, models) and the scripts and logs under `w/`.
+
+### Questions for Jeff (one per item, each with a recommendation)
+
+1. **MIGraphX's own warnings.** MIGraphX writes warnings to `std::cerr` by itself, and each write flushes `std::cout` without our mutex. If another `TrtCommon` is constructed in another thread during a listing, that is still a data race on the stream, though no text can enter the listing. Options: (a) leave it, as the README now states; (b) a later round in which the backend also holds the mutex while MIGraphX parses and compiles, which would make every log message in the process wait for a compile. Recommended: (a), because no failure from it was seen and (b) would block logging for the length of a compile.
+
+## Lesson for cuda-to-rocm: ThreadSanitizer on a HIP process
+
+For `diagnosis.md`. A host-side race in a HIP program can be checked with g++'s ThreadSanitizer without instrumenting ROCm. What it took: run the binary under `setarch -R`; put the directories of libraries that are opened with `dlopen` on `LD_LIBRARY_PATH`, because TSan's `dlopen` wrapper loses the caller's RUNPATH (MIGraphX then fails with "Dynamic loading or symbol lookup failed with libmigraphx_gpu.so"); add `-D_GLIBCXX_EXTERN_TEMPLATE=0` so that libstdc++ stream templates are compiled into the instrumented code; and leave `ignore_noninstrumented_modules` at 0, since 1 hid a real race whose writes went through libstdc++. Compare the reports before and after a fix by the functions they name: the ROCm runtime gives a few of its own (`libhsa-runtime64`, `ConcurrentAsyncEvents::GetAllEvents`) that stay. (autoware_cuda, fix round 9, linux-gfx942.)
