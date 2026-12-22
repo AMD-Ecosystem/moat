@@ -36,3 +36,5 @@
 {"kind":"session","ts":"2026-12-22T00:46:55Z","epoch":1797900415.663493,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-22T00:58:53Z","epoch":1797901133.08023,"event":"start","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-22T01:26:47Z","epoch":1797902807.922892,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-22T02:09:28Z","phase":"test","seconds":178.969,"exit":1,"cmd":"bash -c source /var/lib/jenkins/fleet/jobs/mi300b-20261221-174656-port3-physicsnemo-prompt/moat/agent_space/p3/env.sh; timeout 3000 python -m pytest test/models/diffusion/ -q -rs -p no:cacheprovider -n 8 --dist loadfile > /var/lib/jenkins/fleet/jobs/mi300b-20261221-174656-port3-physicsnemo-prompt/moat/agent_space/p3/logs/diffusion.log 2>&1"}
+{"kind":"phase","ts":"2026-12-22T02:11:45Z","phase":"test","seconds":83.516,"exit":0,"cmd":"bash -c source /var/lib/jenkins/fleet/jobs/mi300b-20261221-174656-port3-physicsnemo-prompt/moat/agent_space/p3/env.sh; which coverage; timeout 3000 make doctest > /var/lib/jenkins/fleet/jobs/mi300b-20261221-174656-port3-physicsnemo-prompt/moat/agent_space/p3/logs/doctest.log 2>&1"}

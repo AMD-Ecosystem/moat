@@ -566,3 +566,42 @@ The port fixes physicsnemo's HIP-only failures (ISLA warp vote, HealDA libdevice
 ### Verdict
 
 Changes requested (findings 1 and 2), back to the porter. Every other item asked for checked out as described.
+
+## Porter round 3 (2026-12-22, linux-gfx942, MI300X, fleet job mi300b-20261221-174656)
+
+Requested by Jeff Daily: fix the two findings of "Review 2026-12-22" as new commits on `d61a9f8a`. Dispatcher pin `HIP_VISIBLE_DEVICES=5` (one MI300X), kept. Lock taken with `set-state physicsnemo linux-gfx942 porting`. Every GPU run under `ulimit -c 0` and a `timeout`, `$FLEET_VENV/bin` first on PATH, `PYTHONPATH` unset.
+
+**Stopped at `ported` with head `1e3ac3c3` (two new commits on `d61a9f8a`), lock released.** Both findings fixed; the reviewer's reproductions now collect and skip.
+
+### Environment
+
+- The review job's venv (with its `cpuref` PyPI CPU torch venv and `docvenv`) and its Warp and Triton caches were copied with `cp -al`. The 296 text files in the venv that named the review job were rewritten into new files (`sed > tmp`, `chmod --reference`, `mv` over the link), none edited in place; afterwards `grep -rl` over the whole venv, binaries included, finds no other job's directory, and no symlink in it points into another job. `venv-base-links` is identical to the review job's. The fork checkout is a fresh `git clone` of `AMD-Ecosystem/physicsnemo` at `d61a9f8a`, `protect-fork` run.
+- `utils/timeit.sh` needs `MOAT_PYTHON=/opt/python-3.11-venv/bin/python3` when the job venv is first on PATH (the venv's Python has no `jsonschema`, and timeit refuses).
+
+### Commits (`d61a9f8a..1e3ac3c3`)
+
+- `641c21f7` Skip the apex GroupNorm test modules instead of failing collection: the three `*_agn_amp` files get upstream's `@requires_module("apex")` back and a module-level `pytest.importorskip("apex.contrib.group_norm")`, the idiom upstream already uses for an apex submodule (`test/utils/test_capture.py`: `optimizers = pytest.importorskip("apex.optimizers")`). The conftest change of `81c45577` stays. Against base `c3410844` the three files now differ only by that one line each.
+- `1e3ac3c3` Skip the mesh datapipe test without DALI instead of failing collection: `@requires_module(["vtk", "warp"])` restored (byte-identical to base), `pytest.importorskip("nvidia.dali")` as the test's first statement, so each of the two parametrizations reports its own skip and `ed0e4616`'s "2 skipped" stays true.
+- Why not `_check_requirement`: the defect is in physicsnemo-testing (`importlib.util.find_spec("a.b")` imports `a` and raises when it is absent; a `try/except ModuleNotFoundError: return False` would fix every caller). That helper is a separate repository pinned at `v0.1.0` in `pyproject.toml`, so fixing it means a change and release there plus a pin bump here, which is neither as small nor confined to this PR; the test-side fix matches upstream's existing pattern. The helper bug could be reported to physicsnemo-testing; that is Jeff's call and nothing was filed.
+- Squash: `641c21f7` folds into `81c45577` and `1e3ac3c3` into `ed0e4616` at the PR-preparation squash (no amend, rebase or force-push now). When folding, `81c45577`'s second paragraph ("the `*_agn_amp` files require that module") must say the three modules skip via `pytest.importorskip("apex.contrib.group_norm")` with `@requires_module("apex")` kept, and its Test Plan result should add the no-apex case (collection clean, the three modules skip); `ed0e4616`'s body needs only the `importorskip` wording and its hard-wrap fixed (already on the squash list).
+
+### Evidence
+
+- Finding 1, PyPI `torch 2.13.0+cpu`, no apex (`venv/cpuref`, GPUs hidden), fixed tree vs a worktree at `d61a9f8a`:
+  - `pytest test/models/diffusion/ --collect-only -q`: fixed **173 collected, no error**; `d61a9f8a` 173 collected, 3 errors, "Interrupted: 3 errors during collection". (The reviewer's base count of 196 included the 23 tests of these three modules; they are now skipped at module level, not collected.)
+  - `pytest test/ --collect-only -q`: fixed **23971 collected, no error**; `d61a9f8a` 23971 collected + 3 errors, Interrupted.
+  - The three files run: **3 skipped** ("could not import 'apex.contrib.group_norm': No module named 'apex'").
+- Finding 2, ROCm venv with `nvidia` hidden by the reviewer's meta-path finder (`no_nvidia_collect.py`), `test/datapipes/test_mesh_datapipe.py -rs`: fixed **2 skipped** ("could not import 'nvidia.dali': No module named 'nvidia'"); `d61a9f8a` `ModuleNotFoundError: No module named 'nvidia'`, "Interrupted: 1 error during collection".
+- GPU (MI300X, ROCm venv, ROCm apex without `contrib.group_norm`, `nvidia` namespace present without DALI):
+  - The three amp files plus the mesh datapipe test: **5 skipped** (3 modules, "No module named 'apex.contrib.group_norm'"; 2 mesh cases, "No module named 'nvidia.dali'"). The reviewer's "42 skipped" was per-test; module-level skips report one line per module.
+  - `pytest test/models/diffusion/ -n 8 --dist loadfile -rs` (2:46): **227 passed, 70 skipped, 8 xfailed, 2 failed**. Skips: 52 via the conftest's `apex_device` ("apex GroupNorm (apex.contrib.group_norm) is not installed"), 3 amp modules, 8 ONNX runtime not installed, 7 CPU/CUDA-only. The 2 failures are `test_song_unet_checkpoint[cpu]` and `[cuda:0]` on one xdist worker (`FileNotFoundError: 'checkpoint.mdlus'`, then a state_dict mismatch): the shared-cwd `checkpoint.mdlus` class from round 1. Serially, `-k test_song_unet_checkpoint` over the directory: **4 passed, 5 skipped**.
+  - `make doctest` (coverage + `pytest --doctest-modules physicsnemo/ ...`): **432 passed, 32 skipped, 0 failed** (1:08). The two `.mdlus` files it leaves in the checkout were deleted.
+- Checks: `ruff check` and `ruff format --check` (ruff 0.17.8) clean on the four files. `jargon.py --port physicsnemo`: clean, and confirmed to scan (`--commits main..moat-port` and `--diff main..moat-port` with the fork's local `main` at `c3410844`, 18 commits, both clean; a planted file with two in-house terms is reported, rc 1). `prose.py` on both new commit bodies: clean; no non-ASCII. Titles 66 and 70 characters, no `[ROCm]` (shared test code, names no HIP/ROCm), "Authored with Claude.", Test Plan with literal commands, `Signed-off-by: Jeff Daily <jeff.daily@amd.com>`, no `Co-Authored-By`.
+- Pushed plainly: `d61a9f8a..1e3ac3c3 moat-port -> moat-port`; `ls-remote` shows `1e3ac3c3ed03fb5cf1ad1ab4a407e3a084dfffbe`.
+
+### What the review must check
+
+1. `641c21f7`: the module-level `pytest.importorskip("apex.contrib.group_norm")` skips all three `*_agn_amp` modules wherever apex or its GroupNorm extension is missing, and with an apex that has GroupNorm (NVIDIA's) the import succeeds and the tests run unchanged (not exercised here; no such apex on this host). Confirm every test in those files needs GroupNorm, so a whole-module skip loses nothing (each builds with `use_apex_gn=True`).
+2. `1e3ac3c3`: the in-test `importorskip` runs before any DALI-dependent import, and the decorator is byte-identical to base.
+3. Rerun the reviewer's two reproductions (CPU torch without apex, collection clean; ROCm with `nvidia` hidden, 2 skipped).
+4. The squash notes above (two folds and the message edits for `81c45577`) are on the PR-preparation squash list.
