@@ -5411,7 +5411,7 @@ Four passing Gemma 4 classes (CpuGpuParity, KQuantParity, KQuantBatchedPrefill, 
 
 - **Lfm2CpuGpuParity, Lfm2BatchedPrefillParity, Lfm2Fp16KvParity and Lfm2NativeBatchedPrefillParity**, and the single LFM2.5-24B methods. They load LFM2-8B-A1B and LFM2.5-24B-A2B, whose license (LFM Open License 1.0, section 5) does not cover commercial use by an entity with annual revenue of 10 million dollars or more. The standing rule is to treat AMD as commercial and not to download such weights, even for a validation. Earlier rounds on several hosts did download them.
 - **HipVersionProbe:** its source was only in an earlier job. The defaults are shown by the bench banners and by the identical class results.
-- **CUDA compile check:** still owed for this head (`cuda-not-validated`: no NVRTC on this host). See "CUDA no-regression check at 75feda8c".
+- **CUDA compile check:** not part of this run. A separate job recorded it as passing at this head while this one was running (commit 4cff0e68, NVRTC 12.8).
 
 ### Gates
 
