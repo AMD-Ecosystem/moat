@@ -203,6 +203,288 @@ The windows gate is waived; wave32 is the second required gate. On the gfx1100 h
 4. Isolate the TE wgrad "Unable to find any suitable algorithms" shapes, and register deferrals for it and for the hipBLASLt graph-capture hang after rerunning both on a newer ROCm (10.3 nightly) and the torch 2.15 TheRock wheel.
 5. Two-GPU shards on a two-GPU job.
 
+## Porter round 2 (2026-12-21, linux-gfx942, two MI300X, fleet job mi300b-20261221-143854)
+
+Requested by jeff Daily: the two-GPU shards, the round 1 open items (three ISLA numerics cases, four TransformerEngine failures), physicsnemo's earth2grid-marked tests with upstream earth2grid, and a full rerun at the new head. Dispatcher pin `HIP_VISIBLE_DEVICES=5,6` (two MI300X), kept. Lock re-stamped with `set-state physicsnemo linux-gfx942 porting` (round 1's job had exited). Every GPU run under `ulimit -c 0` and a `timeout`, with `$FLEET_VENV/bin` first on PATH and `PYTHONPATH` unset.
+
+**Stopped at `ported` with head `d61a9f8a` (one new commit), lock released.** Every failure at the new head is classified, and none is the port's own: CPU BLAS of the TheRock torch 2.13 wheel (23), port 12345 held on this host (5), PyTorch's ROCm float64 softmax (2, pytorch#208337), hipBLASLt `BGRADB` under TransformerEngine (4), hipBLASLt under graph capture in torch 2.13 (5 files, which hang; they pass with rocBLAS), upstream's sharded-knn regression (4, static shard), and the intermittent `smooth_direction[fp32]` bound (open, needs an NVIDIA comparison). The certified-walk control is fixed (`d61a9f8a`). Apart from those, the two-GPU shards, `make doctest` and 26 of 27 `examples/minimal` scripts pass.
+
+### Environment
+
+- Round 1's environment was copied with `cp -al` (job venv, its `cpuref`/`docvenv`, and round 1's `agent_space` as `agent_space/r1`). Every text file in the venv that named round 1's job directory (245: console-script shebangs, `pyvenv.cfg`, `activate*`, the editable-install `.pth`, the amdsmi and base-links `.pth`, `direct_url.json`) was rewritten into a new file and moved over the link, never edited in place; afterwards no file in the venv names round 1's job, and no `.so` does (`grep -rl` over `*.so*`). The fork checkout is a fresh `git clone` (objects hard-linked, working tree new) with `origin` reset to `AMD-Ecosystem/physicsnemo`, `upstream` to `NVIDIA/physicsnemo`, and `protect-fork` run. Versions unchanged from round 1: `torch 2.13.0+rocm10.2.0`, `torchvision 0.28.0+rocm10.2.0`, `triton 3.9.0+git0a6e13e6.rocm10.2.0`, `warp-lang 1.17.0+rocm10.2.amd0`, ROCm 10.2.0 SDK, TransformerEngine `2.19.0+5035366fa`, ROCm/apex, CuPy 14.2, PyG, hipMM, hipRAFT.
+- Scratch venvs for newer-ROCm checks (job directory `xvenv/`, nothing from them in the gate): `t215` = `rocm[libraries,devel,device-gfx942]==10.2.0` + `torch[device-gfx942]==2.15.0+rocm10.2.0` (stable index); `tnight` = `rocm[...]==10.4.0a20261221` + `torch[device-gfx942]==2.17.0a0+rocm10.4.0a20261221` from `https://nightly.repo.amd.com/rocm/whl-next/` (HIP 7.19.26504). The stable index's newest ROCm is 10.2.0 (no 10.3 release); the nightly index is at 10.4.
+
+### earth2grid (optional module dependency, recorded already supported on Linux)
+
+physicsnemo needs earth2grid only for `HEALPixPaddingv2` (the HEALPix models' accelerated padding, guarded by `check_version_spec("earth2grid", ..., hard_fail=False)`); it is an optional module dependency, not in `depends_on`. earth2grid's own GPU checks on gfx942 and gfx1100 are in `projects/earth2grid/notes.md` on `port/earth2grid` (upstream works unchanged on Linux; one upstream backward race for `padding > nside/2`, which physicsnemo's paddings never reach).
+
+Install for physicsnemo validators (Linux, after the ROCm torch and before the tests), upstream `main` 8fdff5a, which is still upstream's tip:
+
+    PYTORCH_ROCM_ARCH=<gfx> pip install --no-build-isolation https://github.com/NVlabs/earth2grid/archive/8fdff5a78d324f8d25afe224915301b3169bffe2.tar.gz
+
+That is the README command (`.../archive/main.tar.gz`) pinned to the commit. On gfx942: rc 0, `earth2grid-2025.11.1+torch213`; hipify converted both `.cu` files and the SDK `hipcc` built them with `--offload-arch=gfx942`; torch and torchvision were left alone. Two environment points for validators:
+- torchvision must be TheRock's build for the installed torch, never PyPI's (PyPI's CUDA build fails collection with `operator torchvision::nms does not exist`). Jeff named `torchvision==0.29.2+rocm10.2.0`; that wheel requires `torch>=2.14.0` (its metadata), so it pairs with the torch 2.15 that earth2grid's own checks used, not with physicsnemo's torch 2.13 (upstream's `uv.lock` pin). With torch 2.13 the matching build is `torchvision==0.28.0+rocm10.2.0` (installed since round 1; earth2grid's install did not touch it). A validator on torch 2.15 uses `torchvision==0.29.2+rocm10.2.0` with `amd-torchvision-device-<gfx>`.
+- On RDNA hosts (gfx110x) install the family package `amd-torch-device-gfx110x` beside the chip package (`torch[device-gfx1100]`): AOTriton's SDPA kernels are only in the family package, and without it HealDA's attention fails with `hipErrorInvalidImage` (earth2grid's gfx1100 check).
+
+Result on gfx942 at `0ff52646` (test code unchanged since), `test/nn/module/test_healpix.py test/experimental/models/healda/ test/core/test_registry.py`: **176 passed, 3 skipped, 0 failed** (3:15). The 3 skips are the `cpu` parametrizations of `HEALPixPaddingv2` ("requires a CUDA device"), by design. The 33 `@requires_module("earth2grid")` functions (30 in `test_healpix.py`, 3 in `test_healda.py`) and `test_video_healda.py`'s `importorskip` now run instead of skipping; the full run below has the per-file counts.
+
+### 1. Two-GPU shards (both MI300X)
+
+Upstream's plugin (`physicsnemo.testing.pytest_plugin`, its skill `references/testing.md`): `multigpu_static` tests run inside torchrun with a fixed world, `multigpu_dynamic` tests spawn their own processes. plan.md's two commands have the launchers the other way round; the correct ones are:
+
+    python -m pytest test/ --multigpu-dynamic -p no:cacheprovider -rfEs --timeout=900
+    torchrun --standalone --nproc-per-node 2 -m pytest test/ --multigpu-static -p no:cacheprovider -rfEs --timeout=900
+
+- dynamic: **36 passed, 0 failed** (31805 deselected by the plugin as skips), 12:11.
+- static: **1073 passed, 235 xfailed, 4 failed** (30529 skips: 2176 non-static tests, 324 `cpu` parametrizations, 93 slow ISLA, 21 onnxruntime, 8 needing 4 ranks or 4 GPUs, the rest upstream's own config skips), 3:24.
+- The 4 failures, `test/domain_parallel/ops/test_knn.py::test_knn_1dmesh[cuda:0-*]`: `NotImplementedError: Operator physicsnemo_ops.knn.default does not have a sharding strategy registered`. **Upstream regression, not ROCm**: upstream 5dff145d (#2460, "Replace cuML kNN with physicsnemo-ops kNN") sends `physicsnemo.nn.functional.knn` through the `physicsnemo_ops.knn` custom op, but `physicsnemo/domain_parallel/shard_utils/knn.py:284` still registers its ShardTensor handler only for `physicsnemo.knn_cuml.default` (and its ring path still calls the cuML `knn_impl`). The error is raised by DTensor sharding propagation before any kernel runs, so it is device-independent; upstream `main` has no commits past our base (`c34108443f3b`) today. Not fixed on the fork (the right fix is upstream's design: register the new op and give the ring path a non-cuML local knn). Deferral `physicsnemo-sharded-knn-unregistered-op`.
+- `halo_scatter`'s symmetric-memory transport (plan risk 9) works on ROCm: `torchrun --nproc-per-node 2 -m pytest test/domain_parallel/test_halo_scatter_compile.py --multigpu-static` 6 passed, including `test_halo_scatter_symm_mem_equivalence_1d[cuda:0-aot_eager|inductor]`, which skip when the symmetric-workspace rendezvous fails (RCCL reports its backend as `nccl`, so the auto-selection gate passes).
+
+### 2. Round 1's open items
+
+**ISLA `test_tree_read_cuda_matches_cpu_float64[0.0|0.5]` (1.82e-9 vs atol 1e-9): a PyTorch ROCm defect; the CUDA path does not need a tolerance.** Bisection with a `TorchDispatchMode` that reruns every GPU op of the float64 reference read on CPU with the same inputs (`agent_space/r2/opcheck.py`): every op is within 3e-15 relative except `aten._softmax` (5.3e-8 relative on a (1, 8, 1504) float64 input; the larger numbers for `eigh`, `layer_norm`, `sum` and in-place ops are eigenvector sign choices, cancellation near zero, and the probe's own in-place rerun). Standalone (`agent_space/r2/softmax_min.py`): float64 `torch.softmax` on the GPU is exact up to 1024 elements along the dim and 1.95e-6 relative at 1025 and 2.5e-6 at 4096; with logits spread over 30 standard deviations small weights come out 0 (relative error 1.0). Cause (`aten/src/ATen/native/cuda/SoftMax.cu`): on ROCm only, `softmax_cuda_out` instantiates `host_softmax` with `use_fast_softmax = true`, and rows over 8192 bytes go to `cunn_SoftMaxForwardGmem`/`Fast`, whose `SumExpfFloat` and `SoftMaxForwardWithMulEpilogue` call `__expf`, a float function, for double too; CUDA uses `std::exp`. `log_softmax` is accurate. Already reported upstream by others: https://github.com/pytorch/pytorch/issues/208337 (open, triaged, `module: rocm`), fix PR https://github.com/pytorch/pytorch/pull/209080 (open). Still present in torch 2.15.0+rocm10.2.0 and 2.17.0a0+rocm10.4.0a20261221. With float64 GPU softmax computed as `exp(log_softmax)` (pytest plugin `agent_space/r2/f64softmax_patch.py`, diagnostic only), the test passes (2 passed; without it 2 failed). No physicsnemo change; deferral `pytorch-rocm-float64-softmax-expf` (status filed, pytorch#208337).
+
+**ISLA `test_intrinsic_walk_is_the_box_walk_certified[3-dtype1-cuda-reference]`: ROCm's reduced-precision float32 products truncate; fixed in the test (`d61a9f8a`).** Every certification assertion passed; only the negative control failed (it must find a node the unmargined float32 test reads and the exact test refuses). The torch-walk variant runs under the `tf32_matmul` fixture (`set_float32_matmul_precision("high")`), which ROCm torch honors on MI300X (a 512x512 product's error goes from 9.5e-5 to 8.1e-2). That reduced-precision product truncates its inputs to TF32: against emulations in float64, truncating TF32 inputs matches the GPU result to 1.4e-6 on the test's K=3 einsum (4.7e-5 on the 512 product) while rounding them differs by 4.3e-2 (9.5e-2). Truncation biases the unmargined distances low: with the einsum at "high" the control accepts 647 of 12000 edge points and none wrongly; at "highest" (or "high" for the walk and "highest" for the control) it accepts 4881 and 29 wrongly, as the CPU variant does (4897, 27) (`agent_space/r2/ti_probe.py`). The walk's own float32 margin covers the truncation (the certification at 2e-6 and 1e-7 from the thresholds passes). `d61a9f8a` takes IEEE float32 products for the control on ROCm only; the walk still runs with reduced precision allowed, CUDA is unchanged. `ISLA_RUN_SLOW_TESTS=1 pytest ...::test_intrinsic_walk_is_the_box_walk_certified`: 16 passed (1 failed before), including the slow `cpu-reference` variant. On gfx950 and RDNA, which have no XF32 path, "high" is expected to stay IEEE and the gate makes no difference.
+
+**ISLA `test_isla_smooth_direction::test_the_fast_kernels_match_the_reference_kernels[fp32]`: not a defect found; a statistical bound that the fused geometry kernel exceeds on MI300X in 4 of 6 runs. Open, needs an NVIDIA comparison.** The bound is `d_fast <= 2 * d_ref + 1e-6` per parameter group against the CPU float64 model; only `frame_assign`'s gradient fails. Measurements (`agent_space/r2/sd_probe.py`, `sd_attr.py`, `sd_tune.py`), six fresh processes: the CPU float64 reference is bitwise reproducible; `d_fast` is a deterministic 2.825e-6; `d_ref` varies run to run between 7.5e-7 and 1.15e-6 (the reference kernels' sums are nondeterministic), so the bound is 2.5e-6 to 3.3e-6 and the test failed 4 of 6 times. Attribution by switching one kernel at a time: the fused geometry kernel (`_geo_kernel = "fused"`, Triton) alone accounts for it (fused geo only: 2.8e-6; eager geo with the other two fast: 7.1e-7); the fast geometry search and the fused read contribute nothing. The fused kernel is sensitive to its launch tuning at this level (forcing the compute-capability-10 tuning gives 3.6e-6), as its own comment says ("pointwise outputs agree to about 1e-5 relative" across tunings), and its backward program count cannot matter here (50 tiles, 7x7 programs on any GPU). The ROCm-specific math in that kernel, checked with edited copies of the package outside the checkout (`agent_space/r2/pc_{base,explog,divsqrt}`, run by path precedence): evaluating its float32 `div_rn`/`sqrt_rn` in float64 changes nothing (2.825e-6; they are correctly rounded), and evaluating its two libdevice calls (`log` of the distance, `exp` of the softmax logits; OCML on ROCm) in float64 gives 2.10e-6. So ROCm's float32 `exp`/`log` account for about a quarter of the excess over the eager path's 7.1e-7, and the rest is the kernel's own float32 summation; neither is a wrong result. Whether CUDA's `d_fast` sits comfortably under the bound is not known; an H100 run of `sd_attr.py` would settle whether this is a tolerance the CUDA path also lives near or a ROCm accuracy gap. No change made.
+
+**TransformerEngine "Unable to find any suitable algorithms" (4 tests): a hipBLASLt limitation, reproduced in hipBLASLt directly; tests not changed.** Failing calls (logged with `agent_space/r2/te_gemm_log.py`): all are TE's weight-gradient GEMM with a fused bias gradient (`grad=True` with a bias, so TE's ROCm GEMM (`transformer_engine/common/gemm/rocm_gemm.cu:1733`) asks hipBLASLt for `HIPBLASLT_EPILOGUE_BGRADB`), with one small dimension: fp32 (256,64)x(256,1) (a 1-wide output head), fp32 (2,4,3)x(8,64), fp16 (42,2)x(42,6). Sweep of `te.Linear(in, out, bias)` forward and backward over in, out in {1,2,3,4,(6),8,16,64}, batch 256, fp32/fp16/bf16 (`agent_space/r2/te_tiny_repro.py`): 83 of 336 fail, all with `bias=True`, fp32 when in or out is 1 to 3, fp16 when in <= 4 or out <= 6 (and in 8/16/64 with out <= 6), never bf16, never without a bias. Direct C++ reproducer against hipBLASLt (`agent_space/r2/hblt/bgradb.cpp`, `hipcc --offload-arch=gfx942 ... -lhipblaslt`): `hipblasLtMatmulAlgoGetHeuristic` for an NT GEMM, k=256, m and n in 1..64, returns 0 algorithms with `BGRADB` for 94 of 192 shapes (39 f32, 55 f16, 0 bf16), while the default epilogue returns 8 for every shape. Same 94 with the ROCm 10.4.0a20261221 nightly's `libhipblaslt.so.1` (checked with `ldd`). TE's CUDA path asks cuBLASLt for the same epilogue (`CUBLASLT_EPILOGUE_BGRADB`, `cublaslt_gemm.cu:692`); not run on NVIDIA here. No existing report (ROCm/rocm-libraries#4246 is only the list of epilogues TE needs). Deferral `hipblaslt-bgradb-no-algorithm-small-dims`; the report draft is below for jeff. Possible TE-side mitigation, not done (TE is not this port): fall back to the default epilogue plus a separate bias reduction when the heuristic returns nothing.
+
+**hipBLASLt GEMM backward under graph capture (5 tests in round 1): fixed in torch 2.15.** Round 1's one-layer reproducer (`agent_space/r1/mlp_capture.py bwd`) hangs on torch 2.13.0+rocm10.2.0 (passes with `TORCH_BLAS_PREFER_HIPBLASLT=0`) and passes on torch 2.15.0+rocm10.2.0, the same ROCm, and on 2.17.0a0+rocm10.4.0a20261221: a torch-side fix. Deferral `therock-torch-213-graph-capture-backward-hang` (no report needed; closes when validators move past torch 2.13).
+
+Two round 1 deferrals rerun on the newer stacks: `hip-stream-destroy-blocks-on-pending-work` reproduces on ROCm 10.4.0a20261221 (HIP 7.19.26504; `agent_space/r2/stream_destroy.py`: the destroy returns only when the busy stream does) and is already reported by jeff as https://github.com/ROCm/rocm-systems/issues/18130 (status set to filed). `therock-torch-213-openblas-cpu-defects`: round 1's `solve_repro.py 64 64 48` did not crash at 48 threads on 2.13, 2.15 or the nightly this time (2.13 and 2.15 print OpenBLAS's "set OPENBLAS_NUM_THREADS to 80 or lower" warning, the nightly does not); not narrowed further.
+
+### 4. Full rerun at `d61a9f8a`
+
+`python -m pytest test/ --ignore-glob='*docs*' --ignore-glob='*examples*' -n 8 --dist loadfile -p no:cacheprovider -rfEs --timeout=1800` from the checkout, under `utils/timeit.sh physicsnemo test`, `OPENBLAS_NUM_THREADS=8`, both GPUs visible: **27767 passed, 43 failed, 3901 skipped, 47 xfailed** of 31828 collected. The run stalled at 99% for 40 minutes: five xdist workers were hung in the graph-capture files (below), where the signal-based pytest timeout cannot interrupt a HIP wait. SIGINT to the controller wrote the junit XML and summary for everything that had run (1:06:40); the 72 tests that never ran are exactly those five files.
+
+| test dir | pass | fail | skip |
+|---|---|---|---|
+| active_learning | 102 | 0 | 0 |
+| core | 175 | 0 | 5 |
+| datapipes | 1024 | 0 | 124 |
+| diffusion | 7283 | 0 | 270 |
+| distributed | 177 | 4 | 66 |
+| domain_parallel | 51 | 0 | 2424 |
+| experimental | 5606 | 30 | 537 |
+| mesh | 8205 | 0 | 50 |
+| metrics | 299 | 1 | 5 |
+| models | 1574 | 8 | 181 |
+| nn | 2015 | 0 | 144 |
+| optim | 153 | 0 | 32 |
+| sym | 15 | 0 | 0 |
+| utils | 1088 | 0 | 107 |
+| (other) | 5 | 0 | 3 |
+
+Not run in the xdist pass (72): `test/models/fno/test_fno.py` (28), `test/utils/test_capture.py` (23), `test/models/afno/test_afno.py` (7), `test/models/afno/test_modafno.py` (7), `test/models/mlp/test_fully_connected.py` (7). Serially with `TORCH_BLAS_PREFER_HIPBLASLT=0`: **91 passed, 14 skipped, 0 failed**. Without it, under `--timeout-method=thread`, the first capture test times out in autograd backward after hipBLASLt logs `Hip error: 'operation not permitted when stream is capturing'(900) at .../hipblaslt/library/src/amd_detail/hipblaslt.cpp:414`: the torch 2.13 hang of deferral `therock-torch-213-graph-capture-backward-hang`, fixed in torch 2.15.
+
+All 43 failures, rerun serially (`--timeout=600 --timeout-method=thread`, `NVTE_FUSED_ATTN_CK=0 NVTE_FUSED_ATTN_AOTRITON=0`): 34 failed, 9 passed.
+- Pass serially (xdist contention or the shared working directory): `test_isla_query_shared` (1), `test_isla_second_stream` (3), the `checkpoint[cpu]` tests of song_unet, unet_wrappers, healpix_unet and meshgraphkan (4, which write the same file in the cwd), and `test_isla_smooth_direction[fp32]` (intermittent, above).
+- Environment, TheRock torch 2.13 CPU BLAS (23): `test_isla_goldens` (13) and `test_wigner` float64 orthogonality (10, CPU and CUDA); same set as round 1, deferral `therock-torch-213-openblas-cpu-defects`.
+- Environment, port 12345 (5): `test_manager` x4 and `test_metrics_general::test_means_var`, `EADDRINUSE` (a listener outside this container accepts on 127.0.0.1:12345).
+- Dependency, PyTorch float64 softmax (2): `test_tree_read_cuda_matches_cpu_float64[0.0|0.5]`.
+- Dependency, hipBLASLt `BGRADB` (4): flare, geotransolver and transolver `te_activation_checkpointing`, GraphCast `te_optims[pyg]`.
+
+earth2grid-marked files in this run: `test_healpix.py` 76 passed (40 on the GPU), 3 skipped (by design); `test_healda.py` 10 passed (5 on the GPU); `test_video_healda.py` 3 passed (1 on the GPU). Skips (3901): 2405 need `--multigpu-*` (run above), 387 slow ISLA, 274 `requires_module`/`importorskip` for absent optional backends (natten, dgl, nvidia.dali, nvfuser, makani, ...), 52 apex GroupNorm (not in ROCm/apex), 41 missing CI data, 33 onnxruntime, 28 Gluon (Blackwell-only), 26 "no libdevice of torch's CUDA release" (ISLA's torch-matching atan2 tables take the reference path on ROCm), the CPU parametrizations of CUDA-only backends, and upstream's own configuration skips.
+
+`make doctest` (the Makefile target, under coverage): **432 passed, 32 skipped, 0 failed** (round 1's equivalent: 423 and 41).
+
+`examples/minimal` (sharded and distributed examples with `torchrun --standalone --nproc-per-node=2`; datapipe data per the README, 50k to 100k points): **26 of 27 pass**, now including uq `distributed_moments` and `distributed_calibration` and every ShardTensor example on two ranks. Not passing: `guardrails/geometry_validation.py` (`FileNotFoundError: DrivAerML training directory not found`, a dataset). `mesh/assets/make_bunny.py` rewrites the tracked `bunny.pt`; it was restored with `git checkout` afterwards (integrity gate).
+
+### Commits this round (`0ff52646..d61a9f8a`, pushed)
+
+| sha | title | what |
+|---|---|---|
+| `d61a9f8a` | [ROCm] ISLA tests: take IEEE float32 products in the walk's control | above; test-only, ROCm-gated |
+
+Commit bodies are one line per paragraph, signed off (`git commit -s`), "Authored with Claude.", Test Plan with the literal command. `ruff check` and `ruff format --check` with `--force-exclude` clean. Process slip: the first `jargon.py --port physicsnemo` call failed to resolve `main..moat-port` (the fresh clone had no local `main`) and my command line pushed anyway (`;` instead of `&&`); after `git branch main origin/main` the check ran and was clean for the pushed branch, so nothing jargon-bearing went out.
+
+### Questions for jeff (recorded; the work continued)
+
+1. **hipBLASLt BGRADB report.** Recommendation: file the draft below on ROCm/rocm-libraries (it reproduces on the 10.4 nightly and no report exists). Draft:
+
+====
+Title: [hipBLASLt] BGRADB epilogue: no algorithm for small m or n (f32, f16)
+
+Labels: bug, project: hipblaslt
+
+My agent came up with this analysis, but I've read and approved it.
+
+`hipblasLtMatmulAlgoGetHeuristic` returns no algorithm for an NT GEMM with `HIPBLASLT_EPILOGUE_BGRADB` when m or n is small, in f32 and f16. The default epilogue returns algorithms for the same shapes, and bf16 with BGRADB works. ROCm TransformerEngine uses BGRADB for the weight gradient of a `Linear` layer with a bias, so `te.Linear` backward fails with "Unable to find any suitable algorithms" whenever the layer has 1 to 3 input or output features in fp32 (up to about 6 in fp16), for example a regression head with one output. TransformerEngine's CUDA path requests the same epilogue from cuBLASLt (`CUBLASLT_EPILOGUE_BGRADB`).
+
+Reproducer (k = 256, m and n in {1, 2, 3, 4, 6, 8, 16, 64}, A m x k with lda = m, B n x k with ldb = n, transb = T, compute 32F, scale type 32F, 32 MiB workspace, bias pointer and bias data type set):
+
+```cpp
+// hipBLASLt: how many algorithms the heuristic returns for an NT GEMM
+// D(m x n) = A(m x k) * B(k x n)^T-layout with epilogue BGRADB (bias gradient of B,
+// reduced over k) versus the default epilogue, for small m or n. This is the weight
+// gradient GEMM of a linear layer with a bias (m = in_features, n = out_features, k = batch).
+#include <hipblaslt/hipblaslt.h>
+#include <hip/hip_runtime.h>
+#include <cstdio>
+#include <cstdlib>
+#define CK(x) do { auto s_ = (x); if (s_ != HIPBLAS_STATUS_SUCCESS) { printf("%s failed: %d\n", #x, (int)s_); exit(1); } } while (0)
+
+static int heur(hipblasLtHandle_t h, hipDataType t, int64_t m, int64_t n, int64_t k, hipblasLtEpilogue_t epi, void* bias, void* ws, size_t wsz) {
+  hipblasLtMatmulDesc_t op; hipblasLtMatrixLayout_t Ad, Bd, Dd;
+  hipblasOperation_t ta = HIPBLAS_OP_N, tb = HIPBLAS_OP_T;
+  CK(hipblasLtMatrixLayoutCreate(&Ad, t, m, k, m));
+  CK(hipblasLtMatrixLayoutCreate(&Bd, t, n, k, n));
+  CK(hipblasLtMatrixLayoutCreate(&Dd, t, m, n, m));
+  CK(hipblasLtMatmulDescCreate(&op, HIPBLAS_COMPUTE_32F, HIP_R_32F));
+  CK(hipblasLtMatmulDescSetAttribute(op, HIPBLASLT_MATMUL_DESC_TRANSA, &ta, sizeof(ta)));
+  CK(hipblasLtMatmulDescSetAttribute(op, HIPBLASLT_MATMUL_DESC_TRANSB, &tb, sizeof(tb)));
+  if (epi != HIPBLASLT_EPILOGUE_DEFAULT) {
+    CK(hipblasLtMatmulDescSetAttribute(op, HIPBLASLT_MATMUL_DESC_BIAS_DATA_TYPE, &t, sizeof(t)));
+    CK(hipblasLtMatmulDescSetAttribute(op, HIPBLASLT_MATMUL_DESC_BIAS_POINTER, &bias, sizeof(bias)));
+  }
+  CK(hipblasLtMatmulDescSetAttribute(op, HIPBLASLT_MATMUL_DESC_EPILOGUE, &epi, sizeof(epi)));
+  hipblasLtMatmulPreference_t pref; CK(hipblasLtMatmulPreferenceCreate(&pref));
+  CK(hipblasLtMatmulPreferenceSetAttribute(pref, HIPBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES, &wsz, sizeof(wsz)));
+  hipblasLtMatmulHeuristicResult_t res[8]; int got = 0;
+  hipblasStatus_t s = hipblasLtMatmulAlgoGetHeuristic(h, op, Ad, Bd, Dd, Dd, pref, 8, res, &got);
+  if (s != HIPBLAS_STATUS_SUCCESS) got = -(int)s;
+  hipblasLtMatmulPreferenceDestroy(pref); hipblasLtMatmulDescDestroy(op);
+  hipblasLtMatrixLayoutDestroy(Ad); hipblasLtMatrixLayoutDestroy(Bd); hipblasLtMatrixLayoutDestroy(Dd);
+  return got;
+}
+
+int main() {
+  hipDeviceProp_t p; hipGetDeviceProperties(&p, 0);
+  printf("device %s, hipBLASLt %d\n", p.gcnArchName, HIPBLASLT_VERSION_MAJOR * 10000 + HIPBLASLT_VERSION_MINOR * 100 + HIPBLASLT_VERSION_PATCH);
+  hipblasLtHandle_t h; CK(hipblasLtCreate(&h));
+  size_t wsz = 32 << 20; void *ws, *bias; hipMalloc(&ws, wsz); hipMalloc(&bias, 1 << 20);
+  struct { hipDataType t; const char* name; } types[] = {{HIP_R_32F, "f32"}, {HIP_R_16F, "f16"}, {HIP_R_16BF, "bf16"}};
+  int64_t dims[] = {1, 2, 3, 4, 6, 8, 16, 64};
+  int k = 256, fails = 0, total = 0;
+  for (auto& ty : types)
+    for (int64_t m : dims)
+      for (int64_t n : dims) {
+        int d = heur(h, ty.t, m, n, k, HIPBLASLT_EPILOGUE_DEFAULT, bias, ws, wsz);
+        int g = heur(h, ty.t, m, n, k, HIPBLASLT_EPILOGUE_BGRADB, bias, ws, wsz);
+        total++;
+        if (g <= 0) { fails++; printf("%-4s m=%-3ld n=%-3ld k=%d  default: %d algos  bgradb: %d algos\n", ty.name, m, n, k, d, g); }
+      }
+  printf("bgradb with no algorithm: %d of %d shapes\n", fails, total);
+  return 0;
+}
+```
+
+```
+hipcc --offload-arch=gfx942 -I$ROCM/include bgradb.cpp -o bgradb -L$ROCM/lib -lhipblaslt && ./bgradb
+```
+
+On MI300X (gfx942), ROCm 10.2.0 and ROCm 10.4.0a20261221: BGRADB has no algorithm for 94 of the 192 shapes (39 f32, 55 f16, 0 bf16), e.g. f32 m=64 n=1 k=256; the default epilogue returns 8 algorithms for every shape.
+====
+
+2. **NVIDIA comparison for `smooth_direction[fp32]`.** Recommendation: one bounded H100 run of `agent_space/r2/sd_attr.py` (and `ti_probe.py`, to confirm CUDA's TF32 rounds where MI300X truncates) the next time the fleet has an NVIDIA slot; until then the test is recorded as an open numerics case, not changed.
+
+3. **Upstream knn sharding regression** (`physicsnemo-sharded-knn-unregistered-op`): whether to tell upstream. It is upstream's own bug, visible on NVIDIA. Recommendation: no action from us unless you want an issue drafted; the upstream PR question for physicsnemo stays yours.
+
+4. **torchvision pin:** recorded above; no decision needed unless you want the validators moved to torch 2.15 (which would also retire the graph-capture hang). Recommendation: stay on torch 2.13, upstream's lock pin, for this gate.
+
+The DALI question and the upstream docs-PR question from round 1 remain jeff's and were not acted on.
+
+
+### Reproducers (round 2; `agent_space` is not kept, so the short ones are here)
+
+`softmax_min.py`:
+
+```python
+import torch
+print('torch', torch.__version__, 'hip', torch.version.hip, torch.cuda.get_device_properties(0).gcnArchName)
+torch.manual_seed(0)
+for n in (1024, 1025, 4096):
+    x = torch.randn(4, n, dtype=torch.float64) * 4
+    r = torch.softmax(x, -1)
+    g = torch.softmax(x.cuda(), -1).cpu()
+    print(f'n={n:5d} float64 softmax GPU vs CPU max rel {((g - r).abs() / r).max().item():.2e}')
+```
+
+`te_tiny_repro.py`:
+
+```python
+# TransformerEngine on ROCm: te.Linear backward with a bias fails with "Unable to find
+# any suitable algorithms" for some small feature counts. Sweep in/out features, dtype, bias.
+import torch, transformer_engine.pytorch as te, transformer_engine, sys
+print('torch', torch.__version__, 'hip', torch.version.hip, 'te', transformer_engine.__version__, torch.cuda.get_device_properties(0).gcnArchName)
+fails = []
+for dtype in (torch.float32, torch.float16, torch.bfloat16):
+    for bias in (True, False):
+        for fin in (1, 2, 3, 4, 8, 16, 64):
+            for fout in (1, 2, 3, 4, 6, 8, 16, 64):
+                lin = te.Linear(fin, fout, bias=bias, params_dtype=dtype, device='cuda')
+                x = torch.randn(256, fin, device='cuda', dtype=dtype, requires_grad=True)
+                try:
+                    lin(x).sum().backward(); torch.cuda.synchronize()
+                except RuntimeError as e:
+                    fails.append((str(dtype).split('.')[1], bias, fin, fout, str(e)[:50]))
+for f in fails: print('FAIL', f)
+print('failures', len(fails), 'of', 3 * 2 * 7 * 8)
+```
+
+`stream_destroy.py`:
+
+```python
+# Does hipStreamDestroy block the host while the stream has pending work (a wait on an
+# event of a busy stream)? cudaStreamDestroy returns at once.
+import ctypes, time, torch, glob, os
+torch.cuda.init()
+lib = ctypes.CDLL('libamdhip64.so.7')
+print('torch', torch.__version__, 'hip', torch.version.hip)
+busy = torch.cuda.Stream()
+ev = torch.cuda.Event()
+with torch.cuda.stream(busy):
+    torch.cuda._sleep(int(5e8))        # a long kernel on the busy stream
+    ev.record(busy)
+t0 = time.perf_counter(); torch.cuda._sleep(0); 
+s = ctypes.c_void_p()
+assert lib.hipStreamCreateWithFlags(ctypes.byref(s), 0) == 0
+assert lib.hipStreamWaitEvent(s, ctypes.c_void_p(ev.cuda_event), 0) == 0
+t1 = time.perf_counter()
+assert lib.hipStreamDestroy(s) == 0
+t2 = time.perf_counter()
+busy.synchronize(); t3 = time.perf_counter()
+print(f'hipStreamDestroy took {t2 - t1:.3f} s; busy stream finished {t3 - t1:.3f} s after the wait was queued')
+```
+
+`f64softmax_patch.py`:
+
+```python
+# pytest plugin: compute float64 GPU softmax as exp(log_softmax), whose ROCm kernel
+# keeps double precision (pytorch/pytorch#208337), to test whether that defect alone
+# explains a failure. Diagnostic only.
+import torch
+import torch.nn.functional as F
+
+_sm = torch.softmax
+_fsm = F.softmax
+_tsm = torch.Tensor.softmax
+
+def _fix(orig):
+    def f(x, dim=None, *a, **k):
+        if isinstance(x, torch.Tensor) and x.is_cuda and x.dtype == torch.float64 and not a and not k.get('dtype'):
+            return torch.log_softmax(x, dim).exp()
+        return orig(x, dim, *a, **k)
+    return f
+
+torch.softmax = _fix(_sm)
+F.softmax = _fix(_fsm)
+torch.Tensor.softmax = _fix(_tsm)
+```
+
+`bgradb.cpp` is in the report draft above (build: `hipcc --offload-arch=gfx942 -I$ROOT/include bgradb.cpp -o bgradb -L$ROOT/lib -lhipblaslt`, `ROOT=$(rocm-sdk path --root)`; `LD_LIBRARY_PATH=<other SDK>/lib` runs it against another ROCm). The ISLA probes (`opcheck.py`, `sd_*.py`, `ti_probe.py`) are methods described in the text: a `TorchDispatchMode` rerunning each GPU op on CPU; the smooth_direction test body with the three `_geo_kernel`/`_geometry_kernel`/`_tree_read_kernel` attributes switched one at a time; the certified-walk test body with `set_float32_matmul_precision` set separately for the walk and for `_unmargined`.
+
+### For the gfx1100 (wave32) validator (supersedes round 1's list)
+
+The windows gate is waived; wave32 is the remaining required gate. On the gfx1100 host, at `head_sha`:
+1. Environment as round 1's list, with `gfx1100` for `gfx942`: TheRock `rocm[libraries,devel,device-gfx1100]==10.2.0`, `torch[device-gfx1100]==2.13.0+rocm10.2.0` **plus the family package `amd-torch-device-gfx110x==2.13.0+rocm10.2.0`** (AOTriton's SDPA kernels; without it HealDA and DiT attention fail with `hipErrorInvalidImage`), `torchvision==0.28.0+rocm10.2.0` (the TheRock build for torch 2.13; `0.29.2+rocm10.2.0` needs torch >= 2.14), the Warp `v1.17.0-amd0` release wheel (`--no-deps`), the fork checkout with `.[mesh-extras,model-extras,datapipes-extras,uq-extras,sym] --group dev` under a constraints file of the ROCm pins, tensorboard >= 2.22, protobuf >= 6.33.6, the amdsmi `.pth` if `device_count()` reads 0.
+2. earth2grid (optional): `PYTORCH_ROCM_ARCH=gfx1100 pip install --no-build-isolation https://github.com/NVlabs/earth2grid/archive/8fdff5a78d324f8d25afe224915301b3169bffe2.tar.gz`, then check `import healpixpad_cuda` from a neutral directory. Backends as round 1: PyG (with the torch_sparse patch), CuPy, ROCm/apex, ROCm/TransformerEngine `v2.19_rocm` (`NVTE_ROCM_ARCH=gfx1100`; `NVTE_FUSED_ATTN_CK=0 NVTE_FUSED_ATTN_AOTRITON=0` at build and run time), hipMM; no hipRAFT (no gfx1100 code).
+3. Run from the checkout with `OPENBLAS_NUM_THREADS=8`: the full `test/` suite with `-n 8 --dist loadfile`, **ignoring the five capture files** (`--ignore` `test/models/fno/test_fno.py test/utils/test_capture.py test/models/afno/test_afno.py test/models/afno/test_modafno.py test/models/mlp/test_fully_connected.py`) and running those five serially, once with `TORCH_BLAS_PREFER_HIPBLASLT=0` and once without under `--timeout=120 --timeout-method=thread` (record whether gfx1100 hangs as gfx942 does); then rerun every failure serially from the checkout. Also `make doctest`, and the `examples/minimal` list (one GPU: the sharded examples with `--nproc-per-node=1`; the two uq distributed examples need two GPUs). Restore `examples/minimal/mesh/assets/bunny.pt` afterwards.
+4. If the host has two GPUs, the shards: `python -m pytest test/ --multigpu-dynamic -rfEs` and `torchrun --standalone --nproc-per-node 2 -m pytest test/ --multigpu-static -rfEs` (plan.md has the launchers swapped). Expect the 4 `test_knn_1dmesh` failures (upstream).
+5. Wave32 checks: the `_warp_count` vote (`bd439bf0`; `test_isla_geometry_*`, `test_isla_interior_geometry`, `test_isla_goldens` CUDA cases); `experimental/nn/symmetry` (Warp tile reductions); `_geo_kernel._blackwell()` (reads 11 on gfx1100, so RDNA takes the compute-capability-10 launch tuning; time `test_isla_*`, and note whether `smooth_direction[fp32]` passes under that tuning, which gave 3.6e-6 on gfx942); `test_intrinsic_walk_is_the_box_walk_certified` (on RDNA "high" is expected to be IEEE float32; record a 512x512 float32 matmul's error at "highest" and "high"); the softmax check (`softmax_min.py` below); TE `te_tiny_repro.py` and `bgradb.cpp` built with `--offload-arch=gfx1100`.
+6. Classify against this round's list: CPU BLAS (23), port 12345 (host-specific), float64 softmax (2), TE `BGRADB` (4), capture hang (5 files), xdist/cwd contention (pass serially), `smooth_direction[fp32]` (intermittent), `test_knn_1dmesh` (upstream, static shard).
+
 ## Lesson for cuda-to-rocm: hipStreamDestroy waits for the stream's pending work
 
 For faults-memory-streams.md. `cudaStreamDestroy` returns at once when the stream still has work and releases it later; `hipStreamDestroy` (ROCm 10.2, HIP 7.17, gfx942) blocks the host until that work completes, even when the only work is a `hipStreamWaitEvent` on another stream's event. Code that creates a short-lived stream per call to order cleanup after compute (here a guard stream made to wait on a borrowed torch stream, then dropped) silently becomes a host synchronization on every call: overlap disappears and tests that assert asynchrony fail, with no error. Fix: keep the helper stream alive (one per device) and reuse it. Measured 0.38 s blocking behind a 380 ms kernel. (physicsnemo)
@@ -222,3 +504,19 @@ For diagnosis.md or validation.md. Tests that hide GPUs with `CUDA_VISIBLE_DEVIC
 ## Lesson for moat-porting: timeit.sh runs the command from the MOAT checkout
 
 `utils/timeit.sh` does `cd "$(dirname "$0")/.."` (line 14), so a wrapped `pytest test/` or `pip install .` runs from the MOAT root and finds nothing ("file or directory not found", "Neither setup.py nor pyproject.toml found"). Pass absolute paths, or wrap `bash -c "cd <checkout> && exec ..."`; tests that write files in the cwd (checkpoints) or spawn `python -c` importing `test.*` need the checkout as cwd. Also, the fleet job environment sets `PYTHONPATH=<job>/pylib`; pip then treats packages found there (typing_extensions) as installed in a new venv, which `python -I` later cannot see. (physicsnemo)
+
+## Lesson for cuda-to-rocm: reduced-precision float32 matmul on MI300 truncates its inputs
+
+For faults-numerics.md (or validation.md, tolerances). With `torch.set_float32_matmul_precision("high")` (or `allow_tf32`), ROCm PyTorch on MI300X (gfx942) runs float32 products with inputs truncated to TF32's 10 mantissa bits, not rounded: a float64 emulation with truncated inputs matches the GPU result to float32 accumulation noise, a rounding one is off by about 3x the error (median relative 7.3e-4 against 2.4e-4 on random data). Truncation is biased toward smaller magnitudes, so a test that relies on reduced-precision error being symmetric (a negative control expecting some wrong answers, a distance compared to a threshold) can behave differently from CUDA's TF32. Measure with a 512x512 product at "highest" and "high" before assuming TF32 behavior; keep such checks at "highest" on ROCm. (physicsnemo)
+
+## Lesson for cuda-to-rocm: PyTorch's ROCm float64 softmax is float32-accurate past 1024 elements
+
+For faults-numerics.md (library gaps). On ROCm only, `torch.softmax` on float64 rows longer than 1024 elements goes through a fast path that calls `__expf`, so the result is accurate to about 2e-6 relative and tiny weights flush to 0 (pytorch/pytorch#208337, fix PR #209080; present in torch 2.13 to 2.17 nightlies). `log_softmax` is accurate. A float64 GPU-vs-CPU agreement test of an attention or kernel-weight path that fails at 1e-9 should be bisected with a dispatch mode that reruns each GPU op on CPU before any tolerance is touched; `exp(log_softmax(x))` is an accurate stand-in to confirm it. (physicsnemo)
+
+## Lesson for cuda-to-rocm: hipBLASLt BGRADB has no algorithm for small m or n
+
+For library-substitutions.md (hipBLASLt). `hipblasLtMatmulAlgoGetHeuristic` with `HIPBLASLT_EPILOGUE_BGRADB` returns no algorithm when m or n is small (f32: 1 to 3; f16: up to about 6; bf16 fine), through ROCm 10.4 nightlies, while the default epilogue works. ROCm TransformerEngine uses BGRADB for a `Linear` layer's weight gradient with a bias, so a tiny layer (a one-output head) fails in backward with "Unable to find any suitable algorithms". Check with a direct heuristic query before blaming the caller; a fallback to the default epilogue plus a separate bias reduction avoids it. (physicsnemo)
+
+## Lesson for moat-porting: pytest-timeout cannot interrupt a HIP hang under xdist
+
+A test that hangs inside a HIP call (here hipBLASLt under graph capture) is not stopped by pytest-timeout's default signal method, so an `-n 8` run sits at 99% with idle workers and no per-test timeout ever fires. Run suspected files serially with `--timeout-method=thread`, which dumps the stacks and fails the test; SIGINT to the xdist controller still writes the junit XML and the summary of what ran, and the collected-minus-junit difference names the tests that never ran. (physicsnemo)

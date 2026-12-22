@@ -5,14 +5,22 @@
       "id": "hip-stream-destroy-blocks-on-pending-work",
       "kind": "rocm-bug-report",
       "component": "clr",
-      "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17, gfx942): hipStreamDestroy blocks the host until the stream's pending work completes, even when that work is only a hipStreamWaitEvent on another stream's event (0.38 s behind a 380 ms kernel); cudaStreamDestroy returns at once and releases the stream when its work is done. physicsnemo's warp_stream_scope created and destroyed a guard stream per scope, which made every Warp scope exit a host sync on ROCm; worked around on the fork by reusing one guard stream per device (10e89dca). Reproducer: ctypes script in physicsnemo notes (2026-12-21 porter round). Not yet rerun on ROCm 10.3 nightly; that is required before drafting a report.",
+      "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17, gfx942): hipStreamDestroy blocks the host until the stream's pending work completes, even when that work is only a hipStreamWaitEvent on another stream's event; cudaStreamDestroy returns at once and releases the stream when its work is done. Reproduced 2026-12-21 with torch 2.13 and 2.15 (ROCm 10.2.0, 0.20 s behind a 0.20 s kernel) and with ROCm 10.4.0a20261221 nightly (HIP 7.19.26504: 4.97 s behind a 4.97 s kernel). physicsnemo's warp_stream_scope created and destroyed a guard stream per scope, which made every Warp scope exit a host sync on ROCm; worked around on the fork by reusing one guard stream per device (10e89dca). Reproducer: stream_destroy.py in physicsnemo notes (porter round 2). Report draft for jeff in the notes.",
       "refs": [
         "projects/physicsnemo/notes.md"
       ],
-      "status": "open",
-      "upstream_issue": null,
+      "status": "filed",
+      "upstream_issue": "https://github.com/ROCm/rocm-systems/issues/18130",
       "created_at": "2026-12-21T21:12:31Z",
-      "decided": null
+      "decided": null,
+      "summary_history": [
+        {
+          "summary": "ROCm 10.2.0 (TheRock pip SDK, HIP 7.17, gfx942): hipStreamDestroy blocks the host until the stream's pending work completes, even when that work is only a hipStreamWaitEvent on another stream's event (0.38 s behind a 380 ms kernel); cudaStreamDestroy returns at once and releases the stream when its work is done. physicsnemo's warp_stream_scope created and destroyed a guard stream per scope, which made every Warp scope exit a host sync on ROCm; worked around on the fork by reusing one guard stream per device (10e89dca). Reproducer: ctypes script in physicsnemo notes (2026-12-21 porter round). Not yet rerun on ROCm 10.3 nightly; that is required before drafting a report.",
+          "by": "porter round 2 (agent)",
+          "at": "2026-12-21T23:23:36Z",
+          "reason": "rerun on newer ROCm, as the old text required"
+        }
+      ]
     },
     {
       "id": "therock-torch-213-openblas-cpu-defects",
@@ -25,6 +33,59 @@
       "status": "open",
       "upstream_issue": null,
       "created_at": "2026-12-21T21:12:31Z",
+      "decided": null
+    },
+    {
+      "id": "hipblaslt-bgradb-no-algorithm-small-dims",
+      "kind": "rocm-bug-report",
+      "component": "hipBLASLt",
+      "summary": "hipBLASLt 1.5 (ROCm 10.2.0 TheRock pip SDK, gfx942) returns no algorithm from hipblasLtMatmulAlgoGetHeuristic for an NT GEMM with HIPBLASLT_EPILOGUE_BGRADB when m or n is small: 94 of 192 shapes (m, n in 1..64, k=256) in f32 and f16 (none in bf16), e.g. f32 m=64 n=1; the default epilogue returns 8 algorithms for every shape. Unchanged with ROCm 10.4.0a20261221 (nightly). ROCm TransformerEngine v2.19_rocm uses BGRADB for a Linear layer's weight gradient with a bias, so te.Linear backward with a bias fails with 'Unable to find any suitable algorithms' for in or out features 1 to 3 (fp32) or up to about 6 (fp16): 83 of 336 configurations; physicsnemo's 4 TE tests (flare/geotransolver/transolver te_activation_checkpointing, GraphCast te_optims) fail this way. Direct C++ reproducer and TE sweep in physicsnemo notes (porter round 2). No existing report found (rocm-libraries#4246 is only the TE epilogue wish list). Report draft for jeff in the notes.",
+      "refs": [
+        "projects/physicsnemo/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-21T23:23:36Z",
+      "decided": null
+    },
+    {
+      "id": "pytorch-rocm-float64-softmax-expf",
+      "kind": "other",
+      "component": null,
+      "summary": "PyTorch on ROCm: float64 softmax over a dim longer than 1024 is only float32-accurate (the ROCm-only fast path computes exp with __expf): 1.95e-6 relative at n=1025, small weights flushed to 0. Reported upstream by others (pytorch#208337, open, triaged; fix PR pytorch#209080 open). Still present in torch 2.15.0+rocm10.2.0 and 2.17.0a0+rocm10.4.0a20261221. It alone causes physicsnemo's test_tree_read_cuda_matches_cpu_float64 (1.82e-9 vs atol 1e-9; passes with an accurate softmax). No physicsnemo change; rerun when a torch with the fix is released.",
+      "refs": [
+        "https://github.com/pytorch/pytorch/issues/208337",
+        "https://github.com/pytorch/pytorch/pull/209080"
+      ],
+      "status": "filed",
+      "upstream_issue": "https://github.com/pytorch/pytorch/issues/208337",
+      "created_at": "2026-12-21T23:23:36Z",
+      "decided": null
+    },
+    {
+      "id": "physicsnemo-sharded-knn-unregistered-op",
+      "kind": "other",
+      "component": null,
+      "summary": "Upstream physicsnemo regression, not ROCm: 5dff145d (#2460) routes physicsnemo.nn.functional.knn through the physicsnemo_ops.knn custom op, but domain_parallel/shard_utils/knn.py still registers its ShardTensor handler only for physicsnemo.knn_cuml.default, so test/domain_parallel/ops/test_knn.py::test_knn_1dmesh (4 cases, multigpu_static) fails with 'Operator physicsnemo_ops.knn.default does not have a sharding strategy registered' at upstream main c34108443f3b (unchanged on 2026-12-21). The ring path also still calls the cuML knn_impl. Whether to report it upstream is jeff's call (NVIDIA-owned; upstream text needs his approval).",
+      "refs": [
+        "projects/physicsnemo/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-21T23:23:36Z",
+      "decided": null
+    },
+    {
+      "id": "therock-torch-213-graph-capture-backward-hang",
+      "kind": "other",
+      "component": null,
+      "summary": "torch 2.13.0+rocm10.2.0 (TheRock): autograd backward of nn.Linear inside torch.cuda.graph hangs with hipBLASLt (passes with TORCH_BLAS_PREFER_HIPBLASLT=0); 5 physicsnemo tests (*_optims[cuda], test_capture_training). Fixed in torch 2.15.0+rocm10.2.0 (same ROCm 10.2.0) and in 2.17.0a0+rocm10.4.0a20261221: the one-layer reproducer passes on both. physicsnemo's lock pins torch 2.13; no report needed. A person may close this as done when the validators move to torch >= 2.15.",
+      "refs": [
+        "projects/physicsnemo/notes.md"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-21T23:23:36Z",
       "decided": null
     }
   ]
