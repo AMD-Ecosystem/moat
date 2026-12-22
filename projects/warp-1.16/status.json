@@ -1,0 +1,153 @@
+{
+  "schema_version": 4,
+  "name": "warp-1.16",
+  "upstream_url": "https://github.com/NVIDIA/warp",
+  "fork_url": "https://github.com/AMD-Ecosystem/warp",
+  "fork_default_branch": "release-1.16",
+  "priority": 0.0,
+  "ext_type": "python-build-nvrtc",
+  "stage": "review-passed",
+  "adopted_at": "2026-12-05T00:55:27Z",
+  "updated_at": "2026-12-09T23:34:22Z",
+  "head_sha": "27b3dd28eda1da3b7406bddd345307cec75825e8",
+  "depends_on": [
+    "warp-1.15"
+  ],
+  "waivers": {},
+  "platforms": {
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "27b3dd28eda1da3b7406bddd345307cec75825e8",
+      "failed_sha": null,
+      "started_at": "2026-12-08T21:41:03Z",
+      "completed_at": "2026-12-09T20:40:13Z",
+      "updated_at": "2026-12-09T20:40:13Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner",
+      "state": "completed"
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "27b3dd28eda1da3b7406bddd345307cec75825e8",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-09T02:26:02Z",
+      "updated_at": "2026-12-09T02:26:02Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed"
+    },
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "27b3dd28eda1da3b7406bddd345307cec75825e8",
+      "failed_sha": null,
+      "started_at": "2026-12-07T21:35:44Z",
+      "completed_at": "2026-12-09T01:55:26Z",
+      "updated_at": "2026-12-09T01:55:26Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer",
+      "state": "completed"
+    }
+  },
+  "fork_branch": "release/1.16.1.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/1.16.1.amd0",
+    "previous": "release/1.16.0.amd0",
+    "by": "jeffdaily",
+    "at": "2026-12-05T02:25:02Z",
+    "reason": "jeff 2026-12-04 plan Q1 (a): upstream release-1.16 is 1.16.1 at d331b0a6; branch, tag and VERSION.md agree"
+  },
+  "delivery": {
+    "mode": "fork-release",
+    "by": "jeffdaily",
+    "at": "2026-12-05T02:18:09Z",
+    "tag_format": "v{version}-amd{rev}",
+    "reason": "jeff 2026-12-04: tag names the port revision as v<version>-amd<rev>; '+rocm.0' read as a ROCm version"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/warp",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-12-05T00:55:46Z"
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/NVIDIA/warp/blob/release-1.16/LICENSE.md",
+      "at": "2026-12-05T00:56:38Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "AMD-Ecosystem/warp release/1.15.0.amd0 (the previous line, this project's dependency)",
+    "viable": true,
+    "summary": "Warp release-1.16 line: release/1.16.0.amd0 on AMD-Ecosystem/warp, built on the warp-1.15 port, ROCm-independent release tags; started by ruling 2026-12-04",
+    "at": "2026-12-05T00:58:28Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-09T01:00:46Z",
+    "at": "2026-12-09T01:08:42Z"
+  },
+  "reviewed_sha": "27b3dd28eda1da3b7406bddd345307cec75825e8",
+  "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/47",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-09T23:33:07Z",
+    "head_sha": "27b3dd28eda1da3b7406bddd345307cec75825e8",
+    "content_sha256": "8e8e976fd4cf137f99deed8a62425e0d28409f91bbe393e1031ae5a4aab8a06b",
+    "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/47"
+  },
+  "release": {
+    "tag": "v1.16.1-amd0",
+    "sha": "27b3dd28eda1da3b7406bddd345307cec75825e8",
+    "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/47",
+    "approved_by": "jeffdaily",
+    "at": "2026-12-09T23:34:12Z",
+    "version": "1.16.1",
+    "rev": 0,
+    "review_closed_at": "2026-12-09T23:34:22Z"
+  },
+  "published_sha": "27b3dd28eda1da3b7406bddd345307cec75825e8"
+}

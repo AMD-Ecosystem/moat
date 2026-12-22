@@ -2541,3 +2541,393 @@ orient reported that merging `origin/main` into `port/faster-gaussian-splatting`
 ### Verdict
 
 **completed**, `linux-gfx942`, `validated_sha=00e803dec721a28e4f9d6e060fd50dcdcf2925b9`.
+
+## Porter 2026-11-20 (linux-gfx90a) -- fix round moat-fix-14 for upstream PR #14, head ff9ebec
+
+Requested by jeff (fleet job). Upstream PR https://github.com/nerficg-project/faster-gaussian-splatting/pull/14 is open at 00e803d (`gh pr view` read-only: OPEN, CLEAN/MERGEABLE, head 00e803d = recorded `head_sha`); `moat-port` is frozen, so this round stages on `moat-fix-14`. The maintainer (fhahlbohm) left one top-level comment on 2026-11-14 and no reviews or line comments (`gh api repos/nerficg-project/faster-gaussian-splatting/pulls/14/comments` -> `[]`). He asked for four changes: (1) no switch to C++20, because 3DGS code still builds with CUDA 11; if ROCm PyTorch needs it, apply it only there; (2) with C++17 kept, revert `lerp` -> `lerp_scalar` (the vector-operator guard is fine); (3) drop the Windows `/ALTERNATENAME` workaround as unrelated to AMD; (4) no hipRAND release has `hiprand_Philox4x32_10`, so remove the hipcc check and the hipRAND path and always use the bundled copy, and do not duplicate the flag setup per platform.
+
+Host: AMD Instinct MI250X / MI250 (gfx90a, wave64), torch 2.16.0a0+git6c3af02, HIP 7.16.26385 (TheRock SDK wheels in `/opt/python-3.11-venv`, hipRAND 3.4.0), `HIP_VISIBLE_DEVICES=0` (dispatcher pin; `amd-smi monitor` showed GPUs 0-3 idle; `rocm-smi` is not installed in this image), every GPU run under `ulimit -c 0`.
+
+### Records
+
+The folder was trunk-resident. `moatlib.ensure_port_branch('faster-gaussian-splatting')` (from Python, before taking the lock, so the lock did not land on the trunk) cut `port/faster-gaussian-splatting` from origin/main 2069b27c; then `set-state ... linux-gfx90a porting` (lock taken, no other holder) and `fix-branch` (`moat-fix-14`, base 00e803d; no HEAD-MOVED refusal). Fork cloned fresh into `projects/faster-gaussian-splatting/src`, `protect-fork` installed, `upstream` remote added.
+
+### Fork moves
+
+Staging branch `moat-fix-14` cut from `origin/moat-port` (00e803d); pushed with a plain `git push origin moat-fix-14` (new branch); `moat-port` untouched (still 00e803d on the fork). Strict descendant of 00e803d, no rebase or amend. The fork's `main` mirror is still d23bb78 (not pushed this round: jeff limited pushes to the staging branch); the local `main` was set to `upstream/main` (4f8e186) so `jargon.py --port` scans only our commits.
+
+| commit | what |
+|---|---|
+| d895974 | `git merge --no-ff upstream/main`: upstream moved d23bb78 -> 4f8e186 since the PR opened (090e8ad README, 4f8e186 "Remove two host syncs per training step and respect the current device/stream", 20 files incl. `buffer_utils.h` and every cub call site). No conflicts; tree dd8bb528 equals `git merge-tree --write-tree 00e803d upstream/main`. Merged because 4f8e186 rewrites the stream/cub surfaces hipify handles, so the combination is what this round should validate; GitHub still reported the PR CLEAN, so this was a choice, not forced. The merge built unchanged on HIP (rc=0, 318 warning lines). |
+| e0d38de | item 4a: `[ROCm] Always use the bundled Philox4x32-10 block function` -- removes `hip_compiles`, the `shutil`/`subprocess` imports, `ROCM_HOME`/`include_paths`, the `FGS_HAVE_HIPRAND_PHILOX4X32_10` arm in `kernels_mcmc.cuh`, and the README hipRAND clause. |
+| 6ed3888 | item 3: `Drop the Windows c10::ValueError link workaround` -- removes the `/ALTERNATENAME` block, `extra_link_args` and `import sys`. No `[ROCm]` prefix: it removes OS-gated code that names no HIP or ROCm. |
+| a5d34e7 | items 1 and 4b: `[ROCm] Keep C++17 for CUDA builds and share the flag setup` -- one flag block again: `cxx_std = 'c++20' if IS_ROCM else 'c++17'`, `-ffast-math if IS_ROCM else -use_fast_math`, upstream's `ENABLE_NVCC_LINEINFO` line unchanged; `IS_ROCM = torch.version.hip is not None`. |
+| ff9ebec | item 2: `[ROCm] Restore the scalar lerp name in helper_math.h` -- `kernel_utils.cuh` back to upstream byte for byte; the scalar `lerp` keeps upstream's name and body, declared `__device__` only on HIP (see below). |
+
+Whole port vs upstream main is now 7 files, +79/-7 (`kernel_utils.cuh` dropped out of the diff). setup.py vs upstream: +8/-3.
+
+### Item 4 checked: no hipRAND release provides `hiprand_Philox4x32_10` (the maintainer is right)
+
+- Every hipRAND on this host is 3.4.0 (`HIPRAND_VERSION 300400`) with no `hiprand_Philox4x32_10` in `hiprand_kernel_rocm.h`: the image SDK (HIP 7.16), a ROCm 10.2 SDK in another job's directory, and two other TheRock SDK copies (`grep -c hiprand_Philox4x32_10` -> 0 in all five headers found).
+- ROCm/rocm-libraries `develop` (read-only `gh api .../contents`): `projects/hiprand` `VERSION_STRING "3.4.0"`, 0 matches in `hiprand_kernel_rocm.h`.
+- ROCm/rocm-libraries#14808 ("feat(rocrand, hiprand): add Philox4x32-10 block function"), the only source of the function: still OPEN, head 9b5027b2, `mergedAt` null.
+- So the hipRAND arm the probe guarded could only ever be reached with a scratch build of #14808 (the 2026-11-01 rounds did exactly that); no shipped ROCm takes it. Device code after the removal is identical to 00e803d's (the probe failed on every real ROCm, so the bundled copy was always compiled).
+
+### Item 1 checked: what needs C++20
+
+- This torch (2.16.0a0) refuses C++17 on any backend: `g++ -std=c++17 -fsyntax-only` of `#include <torch/extension.h>` -> `torch/all.h:9: #error C++20 or later compatible compiler is required to use PyTorch.` (and the same from `ATen/ATen.h`); `-std=c++20` rc=0.
+- pytorch history (`/var/lib/jenkins/pytorch`, read only): the guard is #178150 "[12/12] Enforce C++20 minimum in header guards" (landed 2026-04-19, reverted, relanded bab118ec759 2026-07-17). `aten/src/ATen/ATen.h` says "C++17 or later" at v2.9.0 through v2.13.0 and "C++20 or later" at v2.14.0 and v2.15.0-rc*. So the requirement is PyTorch >= 2.14 on CUDA and ROCm alike, not ROCm itself. As the maintainer asked, C++20 is applied only on ROCm; a CUDA build against PyTorch >= 2.14 will need it too, which is upstream's call. Said in the draft reply.
+
+### Item 2: why a plain revert would break the ROCm build, and what was done instead
+
+ROCm stays on C++20, and under C++20 libstdc++'s `<math.h>` (reached through `torch/extension.h`) does `using std::lerp;` at global scope -- the cause of the 2026-08-08 Linux regression (Validation 2026-08-08 above). Reproduced on this host with a standalone file (`agent_space/cxx/lerp_test3.hip`: `#include <math.h>`, the hipified `helper_math_hip.h`, a `__device__` caller and a kernel), hipcc `--offload-arch=gfx90a -c`:
+
+| scalar lerp declared as | -std=c++17 | -std=c++20 |
+|---|---|---|
+| upstream's `inline __device__ __host__` (plain revert) | rc=0 | `error: declaration conflicts with target of using declaration already in scope` |
+| `inline __device__` on HIP (ff9ebec) | rc=0 | rc=0 |
+
+ff9ebec therefore restores the name, the body and both call sites, and on HIP (`__HIP_PLATFORM_AMD__ || USE_ROCM`, the guard the header already uses for the vector operators) declares the scalar `lerp` `__device__` only. clang's CUDA/HIP mode lets a `__device__` function coexist with a host function of the same signature; the only callers (`will_primitive_contribute`) are `__device__`. The declaration is not keyed on the compiler pass, so it is visible in both passes; the C++17 column stands in for a standard library that does not inject `lerp` into the global namespace (MSVC's), and a second file calling host `std::lerp` and device `lerp` in one TU also compiled (rc=0). CUDA builds see upstream's exact `__device__ __host__` definition. Device code: `codeobj_diff.py` of the merge build (still `lerp_scalar`) vs ff9ebec -> `verdict=identical` (409 exports, device ISA identical), so device code binds to this `lerp`, never to `std::lerp`.
+
+Windows caveat (cannot test here): Windows ROCm uses clang-cl with MSVC's standard library, where `lerp` stays in namespace `std`. The `__device__` declaration is unconditional, so the Windows host pass sees it, unlike the 2026-06-08 `__HIP_DEVICE_COMPILE__`-gated form that left the host pass with no scalar overload. Expected to build; the Windows validator should confirm, and if it fails the symptom would be "no matching function for call to 'lerp'" in `kernel_utils_hip.cuh` during the host pass.
+
+### Item 3: what `/ALTERNATENAME` worked around (for the Windows validator)
+
+Added in b0d21d5 (2026-08-08 history rewrite; first written as the Windows delta be2217e, Validation 2026-06-08 windows-gfx1201 above). Symptom on Windows: the extension link fails with `LNK2001` on an unresolved `__imp_??0ValueError@c10@@QEAA@USourceLocation@1@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z`, i.e. the dllimport of the inherited constructor `c10::ValueError(c10::SourceLocation, std::string)`. Cause as recorded: `<torch/extension.h>` pulls in `ATen/TensorIndexing.h`, whose `TORCH_CHECK_VALUE` emits a dllimport reference to that constructor, and the `c10.dll` of the Windows ROCm torch used then (torch 2.9.1+rocm7.14.0a20260604, TheRock nightly, clang-cl) did not export it (MSVC-ABI DLLs do not export inherited constructors even for a `C10_API` class). The directive aliased the import to `__imp_??0Error@c10@@QEAA@USourceLocation@1@V?$basic_string...@Z`, which `c10.dll` does export (`ValueError` derives from `Error` and adds no data). It was needed on gfx1201/gfx1101 (torch 2.9.1, ROCm 7.14.0a20260604) and carried unchanged through the gfx1151 runs (torch 2.12.0+rocm7.14.0a20260519); no record shows whether torch 2.12 still needs it, because it was never removed there. What the Windows validator should look for: a link-time `LNK2001` / `lld-link: error: undefined symbol: __declspec(dllimport) public: __cdecl c10::ValueError::ValueError(struct c10::SourceLocation, class std::basic_string<...>)` when building the `.pyd`. If it appears, it is a torch packaging defect (missing export) to register with `deferred.py add rocm-bug-report` against this project and to take to jeff -- not something to put back in setup.py, since the maintainer refused it -- and the platform would need `set-blocked` with that reason until a torch exports the symbol. The moat-porting skill's `/ALTERNATENAME` line says a reproducer sits in the local `findings/` area; no file in this checkout's `findings/` matches, and this project has no `deferred.json`.
+
+### Builds (gfx90a, `PYTORCH_ROCM_ARCH=gfx90a MAX_JOBS=32`, same recipe as Validation 2026-11-01)
+
+```bash
+git -C projects/faster-gaussian-splatting/src/FasterGSCudaBackend clean -xdfq
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/projects/faster-gaussian-splatting/src/FasterGSCudaBackend && python setup.py build_ext --inplace"
+```
+- merge d895974: rc=0, 318 `warning:` lines (copy kept in `agent_space/builds/merge`).
+- ff9ebec: rc=0, 318 warning lines; `build.ninja` has `-std=c++20` (cxx and hipcc), no `FGS_HAVE_HIPRAND`.
+- baseline 00e803d (`git archive` into `agent_space/builds/old`): rc=0, 360 warning lines, as recorded on 2026-11-01. The 42-line drop comes with upstream's 4f8e186 (the merge alone gives 318).
+
+### GPU tests (`gpu_tests/` plus rewritten `agent_space/scripts/noise_dump.py`, `bitcmp.py`, `run_all.sh`, `stream_check.py`)
+
+```bash
+utils/timeit.sh faster-gaussian-splatting test -- bash agent_space/scripts/run_all.sh <00e803d build> <ff9ebec build> agent_space/out_porter
+python agent_space/scripts/stream_check.py <ff9ebec build> projects/faster-gaussian-splatting/gpu_tests
+```
+rc=0, every sub-step rc=0. Against Validation 2026-11-01 (linux-gfx90a, 00e803d):
+- add_noise vs 00e803d: **27/27 bit-identical**; 9/9 groups advance between calls (same as last record).
+- new_checks.py **31/31** (Philox + Box-Muller 8.65e-7 over 228 primitives; std 0.9982..1.0030; max |corr| 4.30e-3; wave64 halves 0.9983/1.0021; coverage 0.96..1.00). Same.
+- train_check.py **3/3** (Adam max abs 3.81e-6; L1 0.1204 -> 0.0081). Same.
+- det.py **3/3, 0 diff** at 200k/100k/50k. Same.
+- run_outputs 00e803d vs ff9ebec, 84 tensors: inference, train_image, filter3d_vis bit-identical in all 7 scenes, filter3d finite values and inf masks equal 7/7; 29/84 bit-equal old-vs-new and 29/84 new-vs-new2 (same as last record). Worst relL2 old-vs-new / new-vs-new2 (200k scene): grad_means 2.57e-7 / 2.59e-7, grad_scales 2.47e-6 / 2.36e-6, grad_rotations 3.09e-6 / 2.81e-6, grad_opacities 2.63e-7 / 2.45e-7, grad_sh0 2.51e-7 / 2.43e-7, grad_shrest 2.53e-7 / 2.45e-7, dinfo 2.09e-7 / 2.24e-7, pruning (1001 scene) 2.26e-6 / 2.63e-6. Old-vs-new at run-to-run level; upstream's 4f8e186 changed no arithmetic.
+- New this round, for 4f8e186 ("respect the current device/stream"): `stream_check.py` runs forward, backward and inference for a 50k scene on a side `torch.cuda.Stream` and on the default stream: images bit-equal, worst gradient relL2 1.46e-6, rc=0.
+- Differences from the last record: none in counts. Warning lines 360 -> 318 come from the upstream merge, as above.
+
+### CUDA no-regression (nvcc 12.8 at C++17)
+
+`unifdef -U__HIP_PLATFORM_AMD__ -UUSE_ROCM` on every changed header vs upstream main: `kernels_forward.cuh` identical; `helper_math.h` differs only by comments and the never-defined `#ifndef HELPER_MATH_SKIP_VECTOR_OPS` wrapper (the scalar `lerp` is upstream's text); `buffer_utils.h` only by a comment; `kernels_mcmc.cuh` only by `#include <cmath>` and the host-only `rsqrt` -> `1 / std::sqrt` from the published PR. setup.py's CUDA flags are upstream's again (`-std=c++17`, `-O3`, `-use_fast_math`; `/std:c++17` for MSVC).
+
+nvcc 12.8.93 from an existing toolkit at `/tmp/cuda-12.8` (read only; it ships cuRAND and CUB), gcc 13.3, script `agent_space/cudagate/run.sh`:
+```bash
+nvcc -std=c++17 -O3 -use_fast_math -I<utils,rasterization,densification,adam,filter3d include dirs> -arch=sm_80 -c <tu>.cu -Xcompiler -Wall
+nvcc -std=c++17 -O3 -use_fast_math <same> -arch=sm_80 -ptx <tu>.cu
+```
+forward.cu, backward.cu, inference.cu, pruning_scores.cu, mcmc.cu (the five TUs that need no torch headers) at upstream main 4f8e186 and at ff9ebec: all rc=0, 0 warnings. sm_80 PTX identical between the two for all five once nvcc's per-TU `_INTERNAL_<hash>_..._cu_<hash>` names (path and content hash) are normalized (58762 / 59357 / 58490 / 58639 / 454 lines). The four torch-dependent TUs (adam, filter3d, rasterization_api, densification_api) were not compiled (no CUDA build of torch here); their CUDA-visible text is unchanged by the port except through the headers above. CUDA 11 itself was not available to test; the CUDA path is upstream's C++17 build again.
+
+### Completion checks
+
+- `python3 utils/jargon.py --port faster-gaussian-splatting` -> `jargon: clean` (range main(4f8e186)..moat-fix-14).
+- `utils/prose.py` on all four commit messages -> clean; titles 59/49/59/53 chars; bodies unwrapped, AI disclosure, fenced Test Plan, no trailers.
+- `git -C projects/faster-gaussian-splatting/src status --porcelain`: untracked build output only.
+- `advance-head ff9ebec006c585c7ffec18270b51a52bb200052e`: every platform now reads `revalidate`.
+
+## Lesson for cuda-to-rocm: when the maintainer keeps the name, declare the helper `__device__` only on HIP
+
+Promoted to cuda-to-rocm/references/build-headers-macros.md in f3bbd68e.
+
+For `references/build-headers-macros.md`, as an addition to the entry "A helper whose name the standard library also declares must NOT be guarded on `__CUDA_ARCH__`/`__HIP_DEVICE_COMPILE__`". That entry's fix (rename to a name the standard library does not use) is the cleanest, but an upstream maintainer may refuse the rename. If every caller of the helper is device code, a second fix keeps the name: on HIP only, declare it `__device__` (not `__host__ __device__`), unconditionally, not keyed on the compiler pass. clang's CUDA/HIP mode treats a `__device__` function and a host function of the same signature as distinct overloads, so it coexists with libstdc++'s global `using std::lerp;`, and because it is declared in both passes, the host pass with a standard library that keeps `lerp` in `std` (MSVC STL) still finds it when parsing device function bodies. Measured with hipcc (HIP 7.16) on a file that includes `<math.h>` and calls `lerp(float, float, float)` from a `__device__` function: `__host__ __device__` fails at `-std=c++20` with "declaration conflicts with target of using declaration already in scope"; `__device__` compiles at `-std=c++17` and `-std=c++20`, and the extension's device ISA was identical to the renamed version. Not valid when host code also calls the helper (a host call to a `__device__` function is a compile error). Also worth stating near it: PyTorch's own headers require C++20 from 2.14 on (`#error C++20 or later compatible compiler is required to use PyTorch`, pytorch#178150; 2.13 and earlier accept C++17), on CUDA and ROCm alike, which is what exposes the `std::lerp` collision in the first place. (faster-gaussian-splatting, upstream review asked for C++17 on CUDA and no rename; Windows not yet validated at the time of writing)
+
+## Review 2026-11-20 (linux-gfx90a) -- fix round moat-fix-14, 00e803d...ff9ebec -> review-passed
+
+pr-review skill, local-branch mode, findings fact-checked inline (no child agents in this job). Scope split as asked: upstream's merged commits (090e8ad README, 4f8e186 via merge d895974) and our four commits (e0d38de, 6ed3888, a5d34e7, ff9ebec). Fork clone has no modified tracked files; `moat-fix-14` is 0 commits behind fork `main` and 0 behind `upstream/main` (fetched).
+
+### Upstream's merged code, read for HIP fault classes (no finding)
+
+- The merge is pure (tree equals `git merge-tree 00e803d upstream/main`), and no port hunk needed a change: the only file both sides touch is `buffer_utils.h`, where the `namespace cub = hipcub;` alias sits above upstream's `counters` change.
+- 4f8e186 moves every launch, memset and cub call onto `at::cuda::getCurrentCUDAStream()` (hipified to the HIP current stream) and drops the private `memset_stream`; that removes, rather than adds, a cross-stream ordering hazard. The cub calls now pass `0, sizeof(uint) * 8, stream` explicitly (begin_bit 0, so the hipCUB begin_bit issue noted in plan.md does not apply).
+- `cudaMemcpyAsync(&counters, ..., D2H, stream)` into a pageable stack `uint2` is followed by `cudaStreamSynchronize(stream)` before the host reads it (forward.cu:90, inference.cu:91, pruning_scores.cu:89): correct on HIP; the pageable-copy fault class concerns H2D sources and missing syncs.
+- `n_buckets = n_instances / 32 + n_tiles` (forward.cu:228) is an upper bound on the sum of `div_round_up(range, 32u)` per tile (kernels_forward.cuh:377). The 32 is the bucket size (instances per bucket), not a wavefront width. Backward launches `n_buckets` blocks of 32 threads and returns early when `bucket_idx >= tile_bucket_offsets[n_tiles - 1]` (kernels_backward.cuh:335), a block-uniform exit before any tile collective, so the extra blocks read no unwritten bucket data (ROCm does not zero fresh allocations, so this guard matters and is there).
+- GPU evidence for the combination: images bit-identical to 00e803d in 7 scenes, and a side-stream run equal to the default-stream run (porter round above).
+
+### Our commits (no finding)
+
+- e0d38de: the hipRAND arm and probe are gone completely (`grep -rn FGS_HAVE\|hip_compiles\|ROCM_HOME\|include_paths` over the tree: none); no orphan imports left (`shutil`, `subprocess`, `sys` all removed with their last use). The claim behind it was checked against five installed hipRAND copies, hipRAND `develop` and the still-open rocm-libraries#14808. README no longer mentions hipRAND.
+- 6ed3888: `/ALTERNATENAME`, `extra_link_args` and `import sys` removed; the `CUDAExtension(...)` call is upstream's again. No prefix is right: it removes OS-gated code that names no HIP or ROCm. Windows risk is recorded in the porter round with the exact symptom to look for.
+- a5d34e7: one flag block; CUDA flags are byte-for-byte upstream's (`-std=c++17` / `/std:c++17`, `-O3`, `-use_fast_math`, `-lineinfo` when enabled). On ROCm, `ENABLE_NVCC_LINEINFO=True` would only draw an "argument unused" warning from hipcc (checked), and it is off by default and named for nvcc. `torch.version.hip` exists on every PyTorch the README covers. The C++20 rationale was checked against pytorch tags (v2.13.0 "C++17 or later", v2.14.0 "C++20 or later").
+- ff9ebec: `kernel_utils.cuh` is upstream byte for byte; the CUDA side of the scalar `lerp` is upstream's text; the HIP guard is the same macro pair the header already uses. A plain revert was shown to fail the Linux ROCm C++20 compile, and the `__device__` form was shown to compile at C++17 and C++20; device ISA identical to the `lerp_scalar` build (`codeobj_diff.py` -> identical). No host caller of the scalar `lerp` exists (the HIP build would reject one).
+- Fault-class walk of the delta: wavefront (no new warp or mask code in our commits; upstream's new code uses no lane masks), memory and streams (above), textures (none), numerics (device ISA identical across our commits; images bit-identical), headers and macros (the `lerp` case), build and link (setup.py only), libraries (hipRAND path removed), Windows (`/ALTERNATENAME` removal recorded as untested here).
+- CUDA path: compiled with nvcc 12.8 at C++17 for the five torch-free TUs, PTX identical to upstream main after normalizing nvcc's per-TU hash names; the four torch TUs were not compiled (no CUDA torch here). Stated plainly in the porter round, not treated as a full CUDA gate.
+- Commit hygiene: titles 59/49/59/53; `[ROCm]` on the three ROCm-specific commits and not on 6ed3888; bodies explain why, disclose the AI agent, carry fenced Test Plans with commands a maintainer can run; no trailers; `jargon.py --port` clean; `prose.py` clean; ASCII.
+- Lesson section above ("when the maintainer keeps the name, declare the helper `__device__` only on HIP"): checked against the reproduction in the porter round and the pytorch tags; its limit (host callers) is stated. It refines rather than contradicts the existing entry.
+
+### Not for the code, for jeff
+
+The upstream PR body still describes the old change (C++20 on every platform, `/ALTERNATENAME`, `lerp_scalar`, the hipRAND path) and its validation lists counts from before this round. Editing it is an upstream write; flagged in the draft below.
+
+### Verdict
+
+**review-passed** at ff9ebec. The Windows build without `/ALTERNATENAME`, and with the HIP `__device__` scalar `lerp`, still needs a Windows validator run.
+
+## Validation 2026-11-20 (linux-gfx90a, revalidate at ff9ebec)
+
+Platform: AMD Instinct MI250X / MI250 (gfx90a, CDNA2, wave64), torch 2.16.0a0+git6c3af02, HIP 7.16.26385 (TheRock SDK wheels, hipRAND 3.4.0), `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`. Fork checkout `projects/faster-gaussian-splatting/src` on `moat-fix-14` at `ff9ebec006c585c7ffec18270b51a52bb200052e` (= `head_sha`, = the fork's remote tip). Full real-GPU run from a clean tree, no carry-forward (the delta includes upstream's 4f8e186 and changes the host code).
+
+### Build
+```bash
+export PYTORCH_ROCM_ARCH=gfx90a MAX_JOBS=32
+git -C projects/faster-gaussian-splatting/src/FasterGSCudaBackend clean -xdfq
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/projects/faster-gaussian-splatting/src/FasterGSCudaBackend && python setup.py build_ext --inplace"
+```
+PASS, rc=0, 318 `warning:` lines, 0 errors. `llvm-objdump --offloading` (SDK `_rocm_sdk_core/lib/llvm/bin`): 7 bundles, all `hip-amdgcn-amd-amdhsa--gfx90a`.
+
+### GPU tests (`gpu_tests/` + `agent_space/scripts/{noise_dump,bitcmp,run_all,stream_check}.py|sh`, baseline = 00e803d build)
+```bash
+utils/timeit.sh faster-gaussian-splatting test -- bash agent_space/scripts/run_all.sh <00e803d build> <ff9ebec build> agent_space/out_val
+python agent_space/scripts/stream_check.py <ff9ebec build> projects/faster-gaussian-splatting/gpu_tests
+```
+rc=0, every sub-step rc=0.
+- add_noise vs 00e803d: 27/27 bit-identical; 9/9 groups advance.
+- new_checks.py 31/31; train_check.py 3/3 (Adam 3.81e-6, L1 0.1204 -> 0.0080); det.py 3/3, 0 diff.
+- run_outputs 00e803d vs ff9ebec (84 tensors): inference/train_image/filter3d_vis 21/21 bit-identical, filter3d finite values and inf masks 7/7 equal, 29/84 bit-equal both old-vs-new and new-vs-new2, worst relL2 old-vs-new 3.57e-6 vs run-to-run 3.02e-6 (atomic order).
+- side stream vs default stream: images bit-equal, gradients 6.63e-7.
+
+Same counts as Validation 2026-11-01 (linux-gfx90a, 00e803d); the final L1 0.0080 vs 0.0081 is the known last-digit spread with MCMC noise.
+
+### CUDA no-regression gate
+
+nvcc 12.8, `-std=c++17`, sm_80: the five torch-free TUs compile at ff9ebec and at upstream main with identical PTX after normalizing per-TU hash names (porter round above). The torch-dependent TUs were not compiled: `cuda-not-validated: no CUDA build of PyTorch on this host` for adam.cu, filter3d.cu, rasterization_api.cu, densification_api.cu (their CUDA-visible text changes only through headers shown identical to upstream under `unifdef`).
+
+### Completion checks
+
+- `python3 utils/jargon.py --port faster-gaussian-splatting` -> `jargon: clean`.
+- README: ROCm build beside the CUDA one in Setup (`PYTORCH_ROCM_ARCH` pip command) and the ROCm bullet in Requirements; the hipRAND clause is gone, matching the code.
+- `git -C projects/faster-gaussian-splatting/src status --porcelain`: untracked build output only.
+
+### Verdict
+
+**completed**, `linux-gfx90a`, `validated_sha=ff9ebec006c585c7ffec18270b51a52bb200052e`. Still owed at this head: the `wave32` and `windows` gates (any RDNA platform, and a Windows run, which also settles whether the `/ALTERNATENAME` removal and the HIP `__device__` scalar `lerp` build there).
+
+## Validation 2026-11-20 (linux-gfx1201, port-ready at ff9ebec)
+
+Requested by jeff (fleet job), wave32 gate for fix round moat-fix-14. Platform: AMD Radeon AI PRO R9700 (gfx1201, RDNA4, wave32; `warp_size` 32), torch 2.16.0a0+git6c3af02, HIP 7.16.26385 (TheRock SDK wheels in the image venv, hipRAND 3.4.0), `HIP_VISIBLE_DEVICES=2` (dispatcher pin, kept), every GPU run under `ulimit -c 0`, one run, no loops. Fork freshly cloned into `projects/faster-gaussian-splatting/src`, `protect-fork` installed, `moat-fix-14` checked out at `ff9ebec006c585c7ffec18270b51a52bb200052e` (= `head_sha`, = the fork's remote tip). Nothing pushed to the fork. Full real-GPU run from a clean tree.
+
+### Build
+Same recipe as Validation 2026-11-20 (linux-gfx90a), arch and job count changed. Baseline 00e803d from `git archive` into `agent_space/builds/old`.
+```bash
+export PYTORCH_ROCM_ARCH=gfx1201 MAX_JOBS=12
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/projects/faster-gaussian-splatting/src/FasterGSCudaBackend && python setup.py build_ext --inplace"
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/agent_space/builds/old/FasterGSCudaBackend && python setup.py build_ext --inplace"
+```
+ff9ebec: PASS, rc=0, 318 `warning:` lines, 0 errors; `build.ninja` has `-std=c++20` (cxx and hipcc), no `FGS_HAVE_HIPRAND`. 00e803d: rc=0, 360 warning lines. Same counts as gfx90a. `llvm-objdump --offloading` (SDK `_rocm_sdk_core/lib/llvm/bin`): 7 bundles, all `hip-amdgcn-amd-amdhsa--gfx1201`. `codeobj_diff.py` 00e803d vs ff9ebec -> `differ` (exported-symbol changes from upstream's 4f8e186 signatures, e.g. `add_noise`, `pruning_scores`); expected for a delta that includes upstream code, not used for any shortcut.
+
+### GPU tests (`gpu_tests/` + `agent_space/scripts/{noise_dump.py,bitcmp.py,stream_check.py,run_all.sh}`, rewritten from the recorded design, scratch)
+```bash
+utils/timeit.sh faster-gaussian-splatting test -- bash agent_space/scripts/run_all.sh <00e803d build> <ff9ebec build> agent_space/out_val
+python agent_space/scripts/stream_check.py <ff9ebec build> projects/faster-gaussian-splatting/gpu_tests
+```
+rc=0, every sub-step rc=0 (test phase 24.7 s).
+- add_noise vs 00e803d: 27/27 bit-identical; 27/27 calls changed their input; 9/9 groups advance.
+- new_checks.py 31/31 (Philox + Box-Muller 8.65e-7 over 228 primitives; std 0.9982..1.0030; max |corr| 4.30e-3; lane halves 0.9983/1.0021; coverage 0.96..1.00; abs-grad delta within run-to-run in all 4 scenes).
+- train_check.py 3/3 (FusedAdam vs torch.optim.Adam 3.73e-6; L1 0.1204 -> 0.0081).
+- det.py 3/3, 0 diff (0 px) at 200k/100k/50k, training forward and inference.
+- run_outputs 00e803d vs ff9ebec (84 tensors): inference/train_image/filter3d_vis 21/21 bit-identical, filter3d finite values and inf masks 7/7 equal, 29/84 bit-equal both old-vs-new and new-vs-new2. Worst relL2 old-vs-new / new-vs-new2: grad_means 2.48e-7 / 2.41e-7, grad_scales 2.44e-6 / 2.50e-6, grad_rotations 2.87e-6 / 2.97e-6, grad_opacities 2.56e-7 / 2.08e-7, grad_sh0 2.56e-7 / 2.59e-7, grad_shrest 2.58e-7 / 2.58e-7, dinfo 1.97e-7 / 2.00e-7, pruning 2.50e-7 / 2.94e-7. Old-vs-new at run-to-run level (float-atomic order).
+- side stream vs default stream (50k, 1280x720): images bit-equal, worst gradient relL2 1.14e-6.
+
+Against Validation 2026-11-20 (linux-gfx90a, ff9ebec): every count is the same (27/27, 9/9, 31/31, 3/3, 0 diff, 21/21, 7/7, 29/84 twice, stream images bit-equal). The only differences are magnitudes at run-to-run level: Adam 3.73e-6 vs 3.81e-6 (gfx1100 at 00e803d: 3.87e-6), final L1 0.0081 vs 0.0080 (the known last-digit spread with MCMC noise), worst gradient relL2 old-vs-new 2.87e-6 vs 3.57e-6 and side-stream gradients 1.14e-6 vs 6.63e-7, both from float-atomic ordering differing per GPU and run; images are bit-exact on both. Philox error and noise statistics are identical to the digit (the noise is computed per element, independent of wave width).
+
+### CUDA no-regression gate
+Not rerun: already recorded at this head_sha (Porter and Validation 2026-11-20, linux-gfx90a: nvcc 12.8, `-std=c++17`, sm_80, five torch-free TUs, PTX identical to upstream main; `cuda-not-validated` for the four torch-dependent TUs).
+
+### Completion checks
+- `python3 utils/jargon.py --port faster-gaussian-splatting` -> `jargon: clean` (local `main` set to `upstream/main`).
+- README: ROCm build beside the CUDA one in Setup (`PYTORCH_ROCM_ARCH`, gfx1201 named as an example) and the ROCm bullets in Requirements.
+- `git -C projects/faster-gaussian-splatting/src status --porcelain`: empty.
+
+### Verdict
+**completed**, `linux-gfx1201`, `validated_sha=ff9ebec006c585c7ffec18270b51a52bb200052e`; satisfies the `wave32` gate at this head. Still owed: the `windows` gate (the `/ALTERNATENAME` removal and the HIP `__device__` scalar `lerp` under MSVC's standard library).
+
+## Fix review PR draft
+
+For `upstream.py --fix-review --apply --name faster-gaussian-splatting --title <title> --body-file <the body below, through the end of the Upstream reply section>` (moat-fix-14 -> moat-port). Not opened; jeff opens it once the remaining gates pass.
+
+Title: `Address review on #14: C++17 for CUDA, bundled Philox, no ALTERNATENAME`
+
+Body:
+
+Answers the maintainer's review of nerficg-project/faster-gaussian-splatting#14 (fhahlbohm, 2026-11-14, one top-level comment, no line comments). He asked for four changes: (1) keep C++17, because a lot of 3DGS code still builds with CUDA 11, and apply C++20 only to ROCm builds if they need it; (2) with C++17 kept, revert the `lerp` -> `lerp_scalar` rename in `helper_math.h` (the HIP guard on the vector operators is fine); (3) drop the Windows `/ALTERNATENAME` workaround as unrelated to AMD support; (4) remove the hipcc check and the hipRAND path, since no hipRAND release provides `hiprand_Philox4x32_10`, always use the bundled implementation, and do not duplicate the flag setup per platform. All four are done.
+
+Commits on top of the published tip 00e803d:
+
+- d895974 merges upstream main (090e8ad README, 4f8e186 "Remove two host syncs per training step and respect the current device/stream"). There were no conflicts, and the merge built unchanged on ROCm. It was merged because 4f8e186 rewrites the stream and cub call sites that the HIP translation handles, so this round tests the code the maintainer would actually merge.
+- e0d38de `[ROCm] Always use the bundled Philox4x32-10 block function`: removes the hipcc compile check from setup.py, the hipRAND branch from `kernels_mcmc.cuh` and the hipRAND clause from the README. The maintainer is right: every hipRAND checked is 3.4.0 without the function (the ROCm 7.16 SDK, a ROCm 10.2 SDK, hipRAND develop), and ROCm/rocm-libraries#14808, the PR that adds it, is still open. Device code does not change, because the bundled copy was the only one any real ROCm compiled.
+- 6ed3888 `Drop the Windows c10::ValueError link workaround`: removes the `/ALTERNATENAME` directive, `extra_link_args` and `import sys`.
+- a5d34e7 `[ROCm] Keep C++17 for CUDA builds and share the flag setup`: one flag block again. CUDA gets upstream's exact flags (`-std=c++17`, `-O3`, `-use_fast_math`); ROCm gets `-std=c++20` and `-ffast-math`. C++20 stays on ROCm because PyTorch 2.14 and later refuse anything older (`#error C++20 or later compatible compiler is required to use PyTorch`; 2.13 and earlier accept C++17). That is true on CUDA as well, which the reply mentions.
+- ff9ebec `[ROCm] Restore the scalar lerp name in helper_math.h`: `kernel_utils.cuh` is upstream's again, and so is the scalar `lerp` on CUDA. A plain revert would break the Linux ROCm build: under C++20, libstdc++'s `<math.h>` puts `std::lerp(float, float, float)` in the global namespace, and a `__host__ __device__` definition of the same signature fails with "declaration conflicts with target of using declaration already in scope" (reproduced). So on HIP the scalar `lerp` is declared `__device__` only. Its callers are all device code, and device code is identical to the `lerp_scalar` build.
+
+The port's whole diff against upstream main is now 7 files, +79/-7 (it was 8 files, +150/-17).
+
+Retested on an AMD Instinct MI250X (gfx90a) at ff9ebec, built from clean. Every count matches the last validation of 00e803d on this GPU: add_noise 27/27 bit-identical to 00e803d; 31/31 rasterizer and noise checks; 3/3 training checks (FusedAdam vs torch.optim.Adam 3.81e-6, a 300-iteration fit L1 0.1204 -> 0.0080); forward determinism 0 diff at 200k/100k/50k Gaussians; images bit-identical to 00e803d in all 7 scenes, with gradients at run-to-run level (3.6e-6 vs 3.0e-6). New this round, for upstream's stream change: a forward, backward and inference run on a side stream matches the default stream. CUDA: the five torch-free translation units compile with nvcc 12.8 at `-std=c++17`, with sm_80 PTX identical to upstream main's; the four torch-dependent ones were not compiled (no CUDA build of PyTorch on that host).
+
+Also retested on an AMD Radeon AI PRO R9700 (gfx1201, wave32) at ff9ebec, built from clean: every count above is the same, with images bit-identical to 00e803d and gradients at run-to-run level, and the side-stream run matches the default stream.
+
+Not yet tested: Windows at this head. Removing `/ALTERNATENAME` (item 3) affects only the Windows build, and so does the `__device__` scalar `lerp` under MSVC's standard library. The Windows validation has to show whether the extension still links on the Windows ROCm PyTorch in use there. If the old `LNK2001` on `c10::ValueError(SourceLocation, std::string)` comes back, that is a missing export in that PyTorch build, and this round does not work around it, per the maintainer.
+
+## Upstream reply
+
+Thanks for the review. All four are done.
+
+1. CUDA builds are back on C++17; only ROCm builds use C++20. For what it's worth, the C++20 requirement comes from PyTorch itself: since 2.14 its headers stop with `#error C++20 or later compatible compiler is required to use PyTorch`, on CUDA too, so a CUDA build against 2.14 or newer will need C++20 as well.
+2. The `lerp_scalar` rename is reverted and `kernel_utils.cuh` is back to the original. Because ROCm builds still use C++20, libstdc++'s `<math.h>` puts `std::lerp(float, float, float)` in the global namespace there, which conflicts with a `__host__ __device__` scalar `lerp`. So on HIP only, that one overload is declared `__device__`; the CUDA side of `helper_math.h` keeps the original definition.
+3. The `/ALTERNATENAME` workaround is gone.
+4. You're right, no hipRAND release has `hiprand_Philox4x32_10` yet; it only exists in an open rocm-libraries PR. The compile check and the hipRAND path are removed and the bundled implementation is always used. `setup.py` is back to a single flag setup that differs only in the language standard and the fast-math flag.
+
+I also merged the current main (including your stream changes) and re-ran the tests on an AMD Instinct MI250X and an AMD Radeon AI PRO R9700.
+
+## Notes for jeff (not part of the PR body)
+
+- Before opening the fork review PR, the `windows` gate needs a validation at ff9ebec (linux-gfx90a and linux-gfx1201 are completed there; gfx1201 satisfies `wave32`). Once more GPUs pass, update the last sentence of the reply to name them; it must name only GPUs with a completed validation at the merged head.
+- The upstream PR body is out of date after this round: it still describes C++20 on every platform, the `/ALTERNATENAME` directive, `lerp_scalar` and the hipRAND path, and its validation lists counts from older heads. Editing it is an upstream write and your call; the reply above covers the changes.
+- The fork's `main` mirror is still d23bb78 (upstream is at 4f8e186); it was not pushed this round.
+
+## Validation 2026-11-20 (windows-gfx1151, revalidate at ff9ebec)
+
+Requested by jeff via the checkup session; windows gate for fix round moat-fix-14. Platform: AMD Radeon 8060S (gfx1151, RDNA3.5, wave32 APU), Windows 11, torch 2.12.0+rocm7.14.0a20260519 (`agent_space/torch_venv`, Python 3.13), env from `agent_space/win_torch_env.sh` (clang-cl host, ROCm 7.14 hipRAND), `HIP_VISIBLE_DEVICES=0`, `ulimit -c 0`, one GPU process at a time, `MAX_JOBS=8`, no loops. Fork cloned fresh into `agent_space/fgs14/src` (AMD-Ecosystem/faster-gaussian-splatting), `moat-fix-14` detached at `ff9ebec006c585c7ffec18270b51a52bb200052e` (= `head_sha`). Nothing pushed to the fork. Same recipe as Validation 2026-11-01 (windows-gfx1151, 00e803d). Baseline outputs: the 00e803d run kept at `D:/Develop/fgsval/out/{head.pt,noise_head.pt}`.
+
+### Build (no `/ALTERNATENAME`, C++20 + `-ffast-math` single flag block, bundled Philox only, HIP `__device__` scalar `lerp`)
+```bash
+source agent_space/win_torch_env.sh; export MAX_JOBS=8
+utils/timeit.sh faster-gaussian-splatting compile -- "$TORCH_PY" -m pip install -e D:/Develop/moat/agent_space/fgs14/src/FasterGSCudaBackend --no-build-isolation
+```
+PASS, rc=0, 79 s (compile phase), `_C.cp313-win_amd64.pyd` (11.6 MB) built, 0 errors, no LNK2001, no "no matching function for call to 'lerp'" (the one caveat the porter flagged for MSVC's standard library). Import and every GPU entry point ran.
+
+**`/ALTERNATENAME` finding: the extension links, loads and runs without it on torch 2.12.0+rocm7.14.0a20260519.** setup.py at ff9ebec has no `extra_link_args`. The `c10::ValueError(SourceLocation, std::string)` dllimport the directive aliased resolves with this torch; the workaround was needed only on the torch 2.9.1+rocm7.14.0a20260604 of the gfx1201/gfx1101 runs. Not tested here: torch 2.9.x (not installed on this host), so the maintainer's drop is safe for torch >= 2.12 on Windows ROCm and unproven on 2.9.1.
+
+### GPU tests (`gpu_tests/` plus scratch `noise_dump.py`, `bitcmp.py` from `agent_space/fgs99`; script `agent_space/fgs14/out/run.sh`; test phase 37.7 s, rc=0, every sub-step rc=0)
+- add_noise vs 00e803d: **27/27 bit-identical**.
+- new_checks.py: **31/31 PASS** (Philox + Box-Muller 8.65e-7 over 228 primitives; std 0.9982..1.0030; max |corr| 4.30e-3; lanes 0.9983/1.0021; coverage 0.96..1.00).
+- train_check.py: **3/3 PASS** (FusedAdam vs torch.optim.Adam 3.73e-6; L1 0.1204 -> 0.0080).
+- det.py: **3/3, 0 px diff** (200k/100k 1920x1080, 50k 1280x720; training forward and inference).
+- run_outputs 00e803d vs ff9ebec (84 tensors): inference/train_image/filter3d_vis 21/21 bit-identical; 29/84 bit-equal old-vs-new and 29/84 new-vs-new2; worst relL2 old-vs-new 1.20e-6, new-vs-new2 1.26e-6 (200k scene, float-atomic order). filter3d rows show NaN in compare.py because both sides carry the same inf entries (same inf masks as Linux).
+- Not run: stream_check.py (a scratch script that lives on the Linux hosts and was not reproduced here; the porter and both Linux validators ran it).
+
+### Against the earlier Windows record (windows-gfx1151, 00e803d) and gfx90a (ff9ebec)
+Every count matches both: 27/27, 31/31, 3/3, 3/3 0 diff, 21/21 images bit-identical, 29/84 twice. Magnitudes differ only at run-to-run level: Adam 3.73e-6 (Windows 00e803d 3.73e-6; gfx90a 3.81e-6), L1 0.0080 (0.0081 earlier; gfx90a 0.0080), worst relL2 1.2e-6 here vs 4.7e-6 (Windows 00e803d, 200k) and 3.57e-6 (gfx90a), from float-atomic ordering per GPU. No new failure.
+
+### Not done
+CUDA gate: no toolkit use here (recorded at this head by linux-gfx90a). jargon/README: verified clean by linux-gfx90a and linux-gfx1201 at this same head; no local project clone in this worktree. `git status --porcelain` of the fresh clone: only the untracked `.pyd`. `codeobj_diff.py` does not apply to COFF.
+
+### Verdict
+**completed**, `windows-gfx1151`, `validated_sha=ff9ebec006c585c7ffec18270b51a52bb200052e`; satisfies the `windows` gate at this head.
+## CUDA compile check 2026-11-20 (nvcc 12.8, whole extension) -- moat-fix-14 head ff9ebec
+
+Requested by jeff (fleet job, mi355 host: NVIDIA nvcc, no NVIDIA GPU, so compile, link and import only). This extends the CUDA no-regression record above, which compiled only the five torch-free TUs: this time the whole extension was built with the project's own setup.py under nvcc against a CUDA build of PyTorch, so the merged flag block (`cxx_std = 'c++20' if IS_ROCM else 'c++17'`) ran as a CUDA user would run it. No platform state changed, nothing pushed to the fork.
+
+Trees: upstream main 4f8e186 (`git rev-parse upstream/main` = 4f8e18690464250c2443bfed79d17a36f5c99faf, the commit d895974 merged) and `origin/moat-fix-14` = ff9ebec006c585c7ffec18270b51a52bb200052e (= recorded `head_sha`; `merge-base --is-ancestor upstream/main origin/moat-fix-14` true). Each exported with `git archive` into `agent_space/cudabuild/{upstream,port}`.
+
+Toolchain: nvcc 12.8.93 (`/usr/local/cuda-12.8`, image, read only), gcc 13.3, Python 3.11 job venv with torch 2.11.0+cu128 (newest cu128 wheel on download.pytorch.org; it still accepts C++17, the C++20 header guard arrives in torch 2.14). Installed into the job venv only: `$FLEET_VENV/bin/python -m pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0+cu128`.
+
+Build, the README's documented `pip install ... --no-build-isolation` path as a wheel so both trees build into the same venv:
+```bash
+export CUDA_HOME=/usr/local/cuda-12.8 PATH=/usr/local/cuda-12.8/bin:$PATH TORCH_CUDA_ARCH_LIST="8.0;12.0" MAX_JOBS=32
+utils/timeit.sh faster-gaussian-splatting compile -- "$FLEET_VENV/bin/python" -m pip wheel -v --no-build-isolation --no-deps -w agent_space/cudabuild/whl-<tree> agent_space/cudabuild/<tree>/FasterGSCudaBackend
+```
+
+| | upstream 4f8e186 | port ff9ebec |
+|---|---|---|
+| rc | 0 | 0 |
+| TUs compiled | 10 (bindings.cpp + 9 .cu, incl. adam, filter3d, rasterization_api, densification_api) | same 10 |
+| flags seen in log | `-std=c++17` x10, `-use_fast_math` x9, sm_80 + sm_120 gencode x9 | identical |
+| `warning` / `error` lines in log | 0 / 0 | 0 / 0 |
+| cubins in `_C.so` | 18 (9 TUs x 2 arches) | 18 |
+| SASS (`cuobjdump -sass`, nvdisasm from the venv's triton wheel) | sm_80 359296 lines, sm_120 367282 lines, 130 functions each | byte-identical to upstream, raw, no normalization needed |
+| dynamic exports (`nm -D --defined-only`) | 332 | 332 |
+| `import torch, FasterGSCudaBackend._C` (no GPU) | ok, 8 public functions | ok, 8 |
+
+So the port changes nothing on the CUDA path: same flags, no `-std=c++20` or `-ffast-math` reaches nvcc, no new diagnostics, identical device code for both arches. The `cuda-not-validated` caveat above for adam.cu, filter3d.cu, rasterization_api.cu and densification_api.cu is resolved: all four compile and link under nvcc at C++17 at ff9ebec as at upstream.
+
+Not covered: running anything on an NVIDIA GPU (none here); CUDA 11 (unavailable); a CUDA torch >= 2.14 (its C++20 header guard would reject upstream's and the port's `-std=c++17` alike, the point made in the maintainer reply, not a port difference; not built here).
+
+## Validation 2026-11-30 (linux-gfx1100, revalidate at ff9ebec)
+
+Requested by jeff (fleet job) after upstream PR #14 merged on 2026-11-30 (squash `cd06cb2` on upstream main; its tree equals the fork's `moat-port` tip `48fc25a`, the maintainer's merge of upstream main onto `ff9ebec`). This platform last validated at 00e803d. Platform: AMD Radeon Pro W7800 48GB (gfx1100, RDNA3, wave32), torch 2.16.0a0+git6c3af02, HIP 7.16.26385 (TheRock SDK wheels in the image venv, hipRAND 3.4.0), `HIP_VISIBLE_DEVICES=1` (dispatcher pin, kept), every GPU run under `ulimit -c 0`, one GPU process at a time. Fork freshly cloned into `projects/faster-gaussian-splatting/src`, detached at `ff9ebec006c585c7ffec18270b51a52bb200052e` (= `head_sha`). Nothing pushed to the fork. Full real-GPU run from a clean tree, no carry-forward.
+
+### Build
+Same recipe as Validation 2026-11-20 (linux-gfx90a / linux-gfx1201); baseline 00e803d from `git archive` into `agent_space/builds/old`.
+```bash
+export PYTORCH_ROCM_ARCH=gfx1100 MAX_JOBS=32
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/projects/faster-gaussian-splatting/src/FasterGSCudaBackend && python setup.py build_ext --inplace"
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/agent_space/builds/old/FasterGSCudaBackend && python setup.py build_ext --inplace"
+```
+ff9ebec: PASS, rc=0, 318 `warning:` lines, 0 errors; `build.ninja` has `-std=c++20` (cxx and hipcc), no `FGS_HAVE_HIPRAND`. 00e803d: rc=0, 360 warning lines. Same counts as gfx90a and gfx1201 at this head. `llvm-objdump --offloading` (SDK `_rocm_sdk_core/lib/llvm/bin`): 7 bundles, all `hip-amdgcn-amd-amdhsa--gfx1100` (the extracted bundle files were deleted from the fork tree afterwards).
+
+### GPU tests (`gpu_tests/` + scratch `agent_space/scripts/{noise_dump.py,bitcmp.py,stream_check.py,run_all.sh}`, rewritten from the recorded design)
+```bash
+utils/timeit.sh faster-gaussian-splatting test -- bash agent_space/scripts/run_all.sh <00e803d build> <ff9ebec build> agent_space/out_val
+# ulimit -c 0; noise_dump old/new + bitcmp; run_outputs old/new/new2 + compare old/new, new/new2; new_checks, train_check, det, stream_check on ff9ebec
+```
+rc=0, every sub-step rc=0.
+- add_noise vs 00e803d: 27/27 bit-identical; 27/27 calls changed their input; 9/9 groups advance.
+- new_checks.py 31/31 (Philox + Box-Muller 8.65e-7 over 228 primitives; std 0.9982..1.0030; max |corr| 4.30e-3; lane halves 0.9983/1.0021; coverage 0.96..1.00; abs-grad delta within run-to-run in 3 of 4 scenes and 4.69e-6 vs 3.85e-6 in the 200k scene, the check's own criterion passed; inference == training forward, 0 diff).
+- train_check.py 3/3 (FusedAdam vs torch.optim.Adam 3.87e-6; L1 0.1204 -> 0.0081).
+- det.py 3/3, 0 diff (0 px) at 200k/100k/50k, training forward and inference.
+- run_outputs 00e803d vs ff9ebec (84 tensors): inference/train_image/filter3d_vis 21/21 bit-identical, filter3d finite values and inf masks 7/7 equal, 29/84 bit-equal both old-vs-new and new-vs-new2. Worst relL2 old-vs-new / new-vs-new2: grad_means 2.74e-7 / 2.55e-7, grad_scales 2.57e-6 / 2.58e-6, grad_rotations 2.44e-6 / 2.57e-6, grad_opacities 2.29e-7 / 2.68e-7, grad_sh0 2.68e-7 / 2.40e-7, grad_shrest 2.60e-7 / 2.39e-7, dinfo 2.20e-7 / 2.07e-7, pruning 3.04e-7 / 2.90e-7. Old-vs-new at run-to-run level (float-atomic order).
+- side stream vs default stream (50k, 1280x720): images bit-equal, worst gradient relL2 1.53e-6.
+
+Against Validation 2026-11-01 (linux-gfx1100, 00e803d) and Validation 2026-11-20 (gfx90a, gfx1201 at ff9ebec): every count is the same (27/27, 9/9, 31/31, 3/3, 0 diff, 21/21, 7/7, 29/84 twice, stream images bit-equal); Adam 3.87e-6 equals this card's 00e803d figure; magnitudes at run-to-run level.
+
+### CUDA no-regression gate
+Not rerun: already recorded at this head_sha (CUDA compile check 2026-11-20: whole extension under nvcc 12.8 at C++17, SASS byte-identical to upstream).
+
+### Completion checks
+- `python3 utils/jargon.py -C projects/faster-gaussian-splatting/src --commits 4f8e186..ff9ebec` and `--diff 4f8e186..ff9ebec` -> `jargon: clean`. `jargon.py --port faster-gaussian-splatting` now reports 2 hits, both in `48fc25a` "Merge branch 'main' into moat-port", the maintainer's own merge commit on the fork branch (author Florian Hahlbohm), which is not in `ff9ebec`'s history and was squashed away upstream as `cd06cb2`. Not our text and not shipped; noted so the hit is not mistaken for a port defect.
+- README: ROCm build beside the CUDA one in Setup (`PYTORCH_ROCM_ARCH` pip command) and the ROCm bullets in Requirements.
+- `git -C projects/faster-gaussian-splatting/src status --porcelain`: empty.
+
+### Verdict
+**completed**, `linux-gfx1100`, `validated_sha=ff9ebec006c585c7ffec18270b51a52bb200052e`.
+
+## Validation 2026-11-30 (linux-gfx942, revalidate at ff9ebec)
+
+Requested by jeff (fleet job) after upstream PR #14 merged on 2026-11-30; this platform last validated at 00e803d, before the review-round commits (CUDA back to C++17, HIP-only C++20 handling, bundled Philox only, HIP `__device__` scalar `lerp`). Platform: AMD Instinct MI300X (gfx942, CDNA3, wave64), torch 2.16.0a0+git6c3af02, HIP 7.16.26385 (TheRock SDK wheels in the image venv, hipRAND 3.4.0), `HIP_VISIBLE_DEVICES=4` (dispatcher pin, kept), every GPU run under `ulimit -c 0`, one GPU process at a time. Fork freshly cloned into `projects/faster-gaussian-splatting/src`, `protect-fork` installed, detached at `ff9ebec006c585c7ffec18270b51a52bb200052e` (= `head_sha`, an ancestor of `origin/moat-port`). Nothing pushed to the fork. Full real-GPU run from a clean tree, no carry-forward.
+
+### Build
+Same recipe as Validation 2026-11-20 (linux-gfx90a / linux-gfx1201) and 2026-11-30 (linux-gfx1100); baseline 00e803d from `git archive` into `agent_space/builds/old`.
+```bash
+export PYTORCH_ROCM_ARCH=gfx942 MAX_JOBS=48
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/projects/faster-gaussian-splatting/src/FasterGSCudaBackend && python setup.py build_ext --inplace"
+utils/timeit.sh faster-gaussian-splatting compile -- bash -c "cd $PWD/agent_space/builds/old/FasterGSCudaBackend && python setup.py build_ext --inplace"
+```
+ff9ebec: PASS, rc=0, 38 s, 318 `warning:` lines, 0 errors; `build.ninja` has `-std=c++20` (cxx and hipcc), no `FGS_HAVE_HIPRAND`. 00e803d: rc=0, 360 warning lines, 0 errors. Same counts as every other platform at this head. `llvm-objdump --offloading` (SDK `_rocm_sdk_core/lib/llvm/bin`, on a copy under `agent_space/co`): 7 bundles, all `hip-amdgcn-amd-amdhsa--gfx942`.
+
+### GPU tests (`gpu_tests/` + scratch `agent_space/scripts/{noise_dump.py,bitcmp.py,stream_check.py,run_all.sh}`, rewritten from the recorded design)
+```bash
+utils/timeit.sh faster-gaussian-splatting test -- bash agent_space/scripts/run_all.sh <00e803d build> <ff9ebec build> agent_space/out_val
+# ulimit -c 0; noise_dump old/new + bitcmp; run_outputs old/new/new2 + compare old/new, new/new2; new_checks, train_check, det, stream_check on ff9ebec
+```
+rc=0, 39 s, every sub-step rc=0, 0 FAIL lines.
+- add_noise vs 00e803d: 27/27 bit-identical; 27/27 calls changed their input; 9/9 groups advance.
+- new_checks.py 31/31 PASS (Philox + Box-Muller 8.65e-7 over 228 primitives; std 0.9982..1.0030; max |corr| 4.30e-3; wave64 lane halves 0.9983/1.0021; coverage 0.96..1.00; inference == training forward, 0 diff, in all 4 scenes; abs-grad delta within run-to-run in 3 of 4 scenes and 6.54e-6 vs 2.64e-6 in the 200k scene, the check's own criterion passed, the same shape gfx1100 recorded at this head).
+- train_check.py 3/3 (FusedAdam vs torch.optim.Adam 3.10e-6; L1 0.1204 -> 0.0081).
+- det.py 3/3, 0 diff (0 px) at 200k/100k/50k, training forward and inference.
+- run_outputs 00e803d vs ff9ebec (84 tensors): inference/train_image/filter3d_vis 21/21 bit-identical, filter3d finite values and inf masks 7/7 equal, 29/84 bit-equal both old-vs-new and new-vs-new2. Worst relL2 old-vs-new / new-vs-new2: grad_means 3.21e-7 / 3.45e-7, grad_scales 3.12e-6 / 5.25e-6, grad_rotations 2.12e-6 / 1.59e-6, grad_opacities 3.03e-7 / 3.14e-7, grad_sh0 3.56e-7 / 3.54e-7, grad_shrest 3.60e-7 / 3.54e-7, dinfo 2.52e-7 / 2.41e-7, pruning 3.95e-6 / 3.79e-6. Old-vs-new at run-to-run level (float-atomic order).
+- side stream vs default stream (50k, 1280x720): images bit-equal, worst gradient relL2 3.93e-6.
+
+Against Validation 2026-11-04 (linux-gfx942, 00e803d): every count is the same (27/27, 9/9, 31/31, 3/3, 0 diff, filter3d 7/7), and Philox error 8.65e-7, Adam 3.10e-6 and L1 0.0081 match to the digit. Against the other platforms at ff9ebec (gfx90a, gfx1201, gfx1100): same counts (21/21, 29/84 twice, stream images bit-equal); magnitudes at run-to-run level.
+
+### CUDA no-regression gate
+Not rerun: already recorded at this head_sha (CUDA compile check 2026-11-20: whole extension under nvcc 12.8 at C++17, SASS byte-identical to upstream). No CUDA toolkit on this host either.
+
+### Completion checks
+- `python3 utils/jargon.py -C projects/faster-gaussian-splatting/src --commits 4f8e186..ff9ebec` and `--diff 4f8e186..ff9ebec` -> `jargon: clean`. `jargon.py --port faster-gaussian-splatting` reports the same 2 hits as the gfx1100 record, both in the maintainer's own merge commit `48fc25a` on `moat-port`, outside `ff9ebec`'s history.
+- README: ROCm build beside the CUDA one in Setup (`PYTORCH_ROCM_ARCH` pip command) and the ROCm bullets in Requirements.
+- `git -C projects/faster-gaussian-splatting/src status --porcelain`: empty.
+
+### Verdict
+**completed**, `linux-gfx942`, `validated_sha=ff9ebec006c585c7ffec18270b51a52bb200052e`.
