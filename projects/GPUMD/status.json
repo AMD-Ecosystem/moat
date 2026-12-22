@@ -7,7 +7,7 @@
   "priority": 5.508,
   "ext_type": "make",
   "adopted_at": "2026-05-29T23:57:04Z",
-  "updated_at": "2026-12-22T03:58:42Z",
+  "updated_at": "2026-12-22T03:59:50Z",
   "head_sha": "3c3da8ceb818dc05048614cafacb70c09cdf74ca",
   "waivers": {},
   "license_clearance": {
@@ -292,7 +292,7 @@
   "fix": {
     "branch": "moat-sync-ff9d191",
     "base_sha": "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/GPUMD/pull/3",
     "opened_at": "2026-12-21T20:57:57Z",
     "kind": "sync",
     "upstream_sha": "ff9d191e7c605241395726e327f5cee91abc0461"
