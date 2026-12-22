@@ -1268,3 +1268,27 @@ Diagnostic difference, scratch only: several tests build a GPU model without `gp
 - chunk 01: killed by the 2 minute no-progress rule inside `test.py::test_predict_on_gpu[GPU-problem=Regression-prediction_type=RawFormulaVal-feature_types=Numeric]` (a 1100-iteration `CatBoostRegressor` fit on `QUERYWISE_TRAIN_FILE`, test.py line 1336), twice: first with the default 0.95 reservation (the process printed `Fatal Python error: Aborted` from the kill, not an error of its own: no CUDA/HIP message in the log), then with 0.1 injected, at 138 s with no output. No verdict for the test: it is either a long silent fit or a stall; the rule does not let it run longer. Chunks 02 to 21 were not run.
 - Question: allow this test (and the other 1100-iteration `test_predict_on_gpu` parametrizations) a longer limit, for example 20 minutes hard and 8 minutes without output as for the slow methods-ut tests?
 - Not run: the CPU-configuration Python suite, and the same-seed determinism check (both follow the Python GPU suite in the queue and the instruction was to stop at the first stall).
+
+### Windows release artifacts at 290fe125 (2026-12-21, build only, no GPU process)
+Before building: removed the 77 files in the 22-target tree `D:/Develop/winbuild/cb/s22` written after 2026-12-17 09:00 local (the build cut off by the standby; none zero-byte) so ninja rebuilt them; `p/whl310` is an unused scratch unpack and was not touched. One command, below normal priority, `--jobs 12`, ninja 622 steps per Python, AC and standby checked every 2 minutes (no failure logged), working-set guard on (no kill), run through `utils/timeit.sh ... compile`, from the fork `src` at `290fe125` (clean tracked tree; untracked build output only):
+```
+python ci\build_rocm_release.py wheels --build-dir D:/Develop/winbuild/cb/s22 --python <b312> --python <b310> --python <b311> --python <b313> --python <b314> --out-dir D:/Develop/winbuild/cb/p/v/out --jobs 12
+python ci\build_rocm_release.py cli --rocm-root <sdk devel> --build-dir D:/Develop/winbuild/cb/s22 --out-dir D:/Develop/winbuild/cb/p/v/out --extra-licenses D:/Develop/moat/data/rocm-licenses/therock-9a27442c51d1 --jobs 12
+```
+Both returned 0 (a harmless `ValueError: underlying buffer has been detached` logging traceback from setup.py's logging appears in the log of each wheel). Environment: the five `b3xx` venvs, `PIP_CERT=D:/Develop/winbuild/cb/winca.pem`, `cmake<4` added to each, numpy added to b311.
+
+| File | Bytes | sha256 |
+|---|---|---|
+| catboost-1.2.10+rocm10.2.amd0-cp310-cp310-win_amd64.whl | 44470846 | 16c092bea20edf32d2c3a80b0608e5f02fa2f820ed7beeb9770351a662932736 |
+| catboost-1.2.10+rocm10.2.amd0-cp311-cp311-win_amd64.whl | 44469224 | 37234c3d80073c54ce7881510a14e2760fd2e1cc1846d48da7567c0abef604ee |
+| catboost-1.2.10+rocm10.2.amd0-cp312-cp312-win_amd64.whl | 44448299 | 58499f3d668a2217b8b2a74b8f782b6e86f58369c5b489210a0991ebc918021e |
+| catboost-1.2.10+rocm10.2.amd0-cp313-cp313-win_amd64.whl | 44431527 | 97e908c4d84dbb354ac7d0de42ed8adb2941b230b137e1e3105e4f0e4d08ed69 |
+| catboost-1.2.10+rocm10.2.amd0-cp314-cp314-win_amd64.whl | 45142581 | 3e07d6b665f763513b0fa4d077d90513f63eda1a2d27ccadae1d0d9d5b48f285 |
+| catboost-1.2.10+rocm10.2.amd0-windows-x86_64.zip | 89276834 | b3d4608f7b05ca9f95edb9e661c0d6dad861c2c010715aac86329c8e770c8bc6 |
+
+Copied with a `SHA256SUMS` file (verified with `sha256sum -c`) to `D:/Develop/release-assets/catboost-1.2/win/`.
+- `scan_offload.py` (Python 3.14, `-I`, on the extracted `_catboost.pyd` of each wheel and `catboost.exe` of the archive; the first attempt scanned nothing because of a relative-path slip and was discarded): all six `1672 images, targets 22 gfx1010 ... gfx90a, RESULT OK 0`.
+- `ci/build_rocm_release.py check --rocm-root <sdk devel> --allow-vc-redist <all six>`: `OK: 6 artifacts meet win_amd64`.
+- Module smoke, CPU only (`HIP_VISIBLE_DEVICES` empty, no GPU call): each wheel installed with the documented `pip install <wheel> --extra-index-url https://stable.repo.amd.com/rocm/whl-next/` into a fresh venv of CPython 3.10.11, 3.11.9, 3.12.10, 3.13.13 and 3.14.10; `python -I`: `catboost.__version__` equals the metadata version `1.2.10+rocm10.2.amd0`, `import catboost.hnsw` OK, a 30-iteration CPU fit gives the same accuracy 0.914 on all five.
+- Archive: `catboost.exe --version` prints Commit `290fe125f34e9bfac3c9e964fabf7e37b6229ef0` (the same commit string is in `_catboost.pyd` of the cp312 wheel); it holds `catboost.exe`, `amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll`, `LICENSE` and `licenses/` with `NOTICES.txt` of sha256 52d2c9ea42f14953ba8383c373a41fba2d7d841dd0c2ca2e5a67833dba948b4c, `amd_comgr`, `hip`, `rocm_kpack`.
+- Not run (GPU, per instruction): the archive `smoke --gpu-ram-part 0.1`, the wheel GPU fits and the Python suites. They run on these exact files.
