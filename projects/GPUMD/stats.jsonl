@@ -565,3 +565,5 @@
 {"kind":"session","ts":"2026-12-22T00:58:53Z","epoch":1797901133.961462,"event":"start","platform":"linux-gfx942"}
 {"kind":"phase","ts":"2026-12-22T01:06:56Z","phase":"compile","seconds":119.27,"exit":0,"cmd":"make -C agent_space/mix/src -f makefile.hip HIP_ARCH=gfx942,gfx1100 -j96"}
 {"kind":"session","ts":"2026-12-22T01:12:26Z","epoch":1797901946.346012,"event":"end","platform":"linux-gfx942"}
+{"kind":"phase","ts":"2026-12-22T01:26:00Z","phase":"compile","seconds":77.952,"exit":0,"cmd":"make -C /var/lib/jenkins/fleet/jobs/mi200-20261221-171817-cf-gpumd-3c3d-90a/moat/agent_space/wt-GPUMD/projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx90a -j112"}
+{"kind":"phase","ts":"2026-12-22T01:27:18Z","phase":"compile","seconds":77.456,"exit":0,"cmd":"make -C /var/lib/jenkins/fleet/jobs/mi200-20261221-171817-cf-gpumd-3c3d-90a/moat/agent_space/wt-GPUMD/projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx90a -j112"}

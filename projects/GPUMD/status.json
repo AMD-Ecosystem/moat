@@ -7,7 +7,7 @@
   "priority": 5.508,
   "ext_type": "make",
   "adopted_at": "2026-05-29T23:57:04Z",
-  "updated_at": "2026-12-22T01:12:26Z",
+  "updated_at": "2026-12-22T01:29:03Z",
   "head_sha": "3c3da8ceb818dc05048614cafacb70c09cdf74ca",
   "waivers": {},
   "license_clearance": {
@@ -121,10 +121,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "02670c01eec16c88564df8f2d96a9077d1ee09f9",
+      "validated_sha": "3c3da8ceb818dc05048614cafacb70c09cdf74ca",
       "started_at": "2026-05-30T06:58:13Z",
-      "completed_at": "2026-12-21T23:03:56Z",
-      "updated_at": "2026-12-21T23:03:56Z",
+      "completed_at": "2026-12-22T01:29:03Z",
+      "updated_at": "2026-12-22T01:29:03Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -143,8 +143,18 @@
       "validated_prior": [
         "d3658389dafad6735c8fa83aac86693ad49a0ed0",
         "0bb29e76d332048323622110374fa8a47e4fc88f",
-        "bd6ca061206c3d1ea6ef4267198ee58806687ce7"
-      ]
+        "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
+        "02670c01eec16c88564df8f2d96a9077d1ee09f9"
+      ],
+      "carry_forward": {
+        "from": "02670c01eec16c88564df8f2d96a9077d1ee09f9",
+        "to": "3c3da8ceb818dc05048614cafacb70c09cdf74ca",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "02670c01..3c3da8ce is src/makefile.hip only (+11, max-ilp for phonon/nep_analytic_hessian.o guarded to gfx11/gfx120x). HIP_ARCH=gfx90a builds of both at one path under ROCm 10.2.0 (HIP 7.17.26434, cla",
+        "at": "2026-12-22T01:29:03Z",
+        "host_checked": true
+      }
     },
     "linux-gfx942": {
       "blocked": false,

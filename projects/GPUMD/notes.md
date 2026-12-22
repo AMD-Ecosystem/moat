@@ -3250,3 +3250,35 @@ jeff's dispatch (fleet job, reviewer, linux-gfx942 MI300X, `HIP_VISIBLE_DEVICES=
 
 ### Owed next
 - Validators at 3c3da8ce: linux-gfx1100 and linux-gfx1201 need a real run (their command for this file changed); linux-gfx942 and linux-gfx90a single-target commands are identical to 02670c01's, so carry-forward of their 02670c01 passes applies; windows-gfx1151 last (its command gains the flag, so a real run).
+
+## Carry-forward 2026-12-21 (linux-gfx90a, 02670c01 -> 3c3da8ce)
+
+jeff's dispatch (fleet job, validator, carry-forward check only; no GPU test was run, by instruction). `moatlib.py worktree GPUMD`; `show GPUMD`: head_sha = reviewed_sha = 3c3da8ceb818dc05048614cafacb70c09cdf74ca, stage review-passed, linux-gfx90a completed at 02670c01 ("Validation 2026-12-21 (linux-gfx90a)" above). Fresh clone in `projects/GPUMD/src`, `protect-fork` installed; `git ls-remote`: `moat-sync-ff9d191` = 3c3da8ce, `moat-port` = bd6ca061.
+
+Delta read: `git diff --stat 02670c01 3c3da8ce` = `src/makefile.hip | 11 +++++++++++`, nothing else: a comment, `comma := ,`, and the `phonon/nep_analytic_hessian.o: override CFLAGS += -mllvm -amdgpu-sched-strategy=max-ilp` rule guarded by `$(filter gfx11% gfx120%,...)`. No source file, host or device, changes.
+
+Toolchain: TheRock ROCm 10.2.0 pip packages (`rocm`, `rocm-sdk-core`, `rocm-sdk-devel`, `rocm-sdk-device-gfx90a` all 10.2.0), `$(rocm-sdk path --root)/bin` first on PATH, HIP 7.17.26434, AMD clang 24.0.0git bdc35841; the versions the 02670c01 validation used.
+
+### Builds
+Both commits at the SAME absolute path (`projects/GPUMD/src`, detached checkout, `make -f makefile.hip clean` before each), outputs copied out after each:
+
+    utils/timeit.sh GPUMD compile -- make -C projects/GPUMD/src/src -f makefile.hip HIP_ARCH=gfx90a -j112
+
+02670c01: rc 0. 3c3da8ce: rc 0. Each: 251 compiles, 0 errors, 132 warnings, 0 occurrences of `max-ilp`, and the same sorted hipcc command lines (md5 8f6dbe6e). About 78 s each.
+
+### Comparison
+| check | result |
+|---|---|
+| `make -n -B -f makefile.hip HIP_ARCH=gfx90a` (from `src/`) | identical, md5 aab88913 both (the value the porter recorded), 251 compiles, no `max-ilp` |
+| sha256 of every `.o` (host code, data and embedded device code) | 251/251 byte-identical |
+| sha256 of `gpumd`, `nep`, `nesk` | 3/3 byte-identical (20436328 / 4141384 / 325128 B) |
+| `.d` dependency files | 251/251 identical |
+| `python3 utils/codeobj_diff.py <old>/<exe> <new>/<exe>` | `verdict=identical` for gpumd (7 exports), nep (7), nesk (1) |
+
+Controls: the same `make -n -B` with `HIP_ARCH=gfx1100` differs (a9d4de12 at 3c3da8ce with 1 `max-ilp`, 38ce7157 at 02670c01 with 0), so the makefile change is live. `phonon/nep_analytic_hessian.cu` compiled by hand for gfx90a with and without the flag: `codeobj_diff` answers `differ (device ISA differs)`, so the tool would have seen the flag had it reached this platform; the one without the flag is `identical` to the built 3c3da8ce object.
+
+Side observation, not a delta effect: these executables are slightly larger than the sizes in the 02670c01 validation entry (20430624 / 4138456 / 324904 B). Both commits give the same new sizes here, and so does `nesk` built at another path, so neither the delta nor (for nesk) the build path explains it; the earlier binaries are gone and the cause is not established.
+
+Integrity: `git status --porcelain --untracked-files=no` empty at 3c3da8ce. Nothing pushed to the fork.
+
+Result: device code and host code are identical on gfx90a, so the 02670c01 pass was carried forward: `moatlib.py carry-forward GPUMD linux-gfx90a 3c3da8ce binary-equiv --host-checked`. This covers a single-target `HIP_ARCH=gfx90a` build only; a mixed build that includes a gfx11 or gfx120x target schedules this file with max-ilp for gfx90a too, and that gfx90a code has not been run.
