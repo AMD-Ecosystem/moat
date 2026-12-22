@@ -4407,3 +4407,79 @@ JAVA_TOOL_OPTIONS=-Dtornado.hip.priority=50 ./mvnw -B -o -Dtornadovm.sdk clean i
 ### State
 
 `carry-forward jitllm linux-gfx942 0804d27d binary-equiv --host-checked "<detail>"`, the detail naming the delta read, the two TornadoDevicesTest runs, both CPU suites and the class comparison.
+
+## Validation 2026-12-22 (linux-gfx942, two MI300X, validator; owed surface items N1 native image and option:nccl at `moat-port` 0804d27d)
+
+Requested by Jeff Daily: close the two owed surface items `packaging:native-image` (N1) and `option:nccl` at fork head 0804d27d (`review-passed`), on this host with two pinned GPUs. Two AMD Instinct MI300X, `HIP_VISIBLE_DEVICES=2,3` from the dispatcher (kept), `ulimit -c 0`, `timeout` around every GPU run, one GPU job at a time. Fork not changed; no state change other than `surface.json`.
+
+**Result.** `option:nccl`: **covered**. The `nccl` profile builds against the SDK's `tornado-nccl`, TornadoVM 8.3.0 binds RCCL 2.32.3 from ROCm 10.2 on HIP devices, and both the layer split and the tensor split run on the two GPUs and agree with one GPU. `packaging:native-image`: the image **builds** on HIP, but **as shipped it fails at run time** with `--gpu requested but no accelerator device is available`, because jitllm's shipped TornadoVM native-image metadata has no HIP driver entries. Classified **jitllm** (its metadata file), not TornadoVM, GraalVM or ROCm. After the documented `scripts/native-image.sh trace` on HIP (scratch clone only, fork untouched), the rebuilt image generates on the MI300X with text identical to the JVM. Closing it needs a port change (commit the HIP trace), so it stays owed as a question for Jeff, below. The Leyden AOT cache works on HIP, but only with a one-line fix to upstream's `scripts/aot-cache.sh`, which exits silently on every SDK route (not HIP-specific, not in the port).
+
+### Toolchain
+
+- One `cp -a` of the `mi300b-20261221-163123-cf15-jitllm-gfx942-prompt` job's `tc/` (16.8 s; JDK Temurin 21.0.13.1+2, private Maven repository `m2`, TornadoVM v8.3.0 `8f699416` HIP+OpenCL jdk21 dist for gfx942, scripts, fixtures `models`, `models-all`, `models-extra`). The source job had finished (exit 0) and was only read.
+- Repointed: per-file search (`find -type f -size -50M -print0 | xargs -0 -n 200 grep -l fleet/jobs/mi300b`, outside `models*`) found 1655 files; the 1605 text files named only that job and were rewritten with `sed`. Relinked `ocl/libOpenCL.so{,.1}`, `tvm/bin/{bin,sdk}`; `patchelf --set-rpath` on the three `libtornado-ck.so`.
+- Check: Python byte search of every regular file and symlink under `tc/` (outside `models*`) names no other job except rescope11 in 50 files (composable_kernel `__FILE__` strings in `libtornado-ck.so`, their CMake objects and compiler-probe binaries), as earlier rounds recorded. Every RUNPATH (`readelf -d`, 9 libraries) names this job; no absolute symlink under `models*`.
+- `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx942==10.2.0` (index `https://stable.repo.amd.com/rocm/whl-next/`) and `patchelf` into `$FLEET_VENV`, `rocm-sdk init`; `hipconfig --version` 7.17.26434. RCCL used: `_rocm_sdk_libraries/lib/librccl.so.1` from those wheels. `$FLEET_VENV/bin` first on PATH.
+- Native image toolchain, new in this job: GraalVM CE 25.6.5.1+2.1 (JDK 25.0.5.1; `graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz` from graalvm/graalvm-ce-builds tag `graal-25.6.5.1`, sha256 checked) as `JAVA_HOME`/`GRAALVM_HOME`; a jdk22plus HIP-only TornadoVM SDK built from a fresh clone of the same `8f699416` (`TORNADO_CK_GPU_TARGETS=gfx942 make jdk22plus BACKEND=hip`, BUILD SUCCESS) at `tc/tvm25/dist/tornadovm-8.3.0-hip-linux-amd64/tornadovm-8.3.0-hip`.
+- Fork cloned fresh into `projects/jitllm/src` (`moat-port` = 0804d27d), `protect-fork` run; nccl builds and tests there. A second, scratch clone `wt-native` (same commit) for the jdk22plus jar, native image and trace. `git -C projects/jitllm/src status --porcelain` clean at the end.
+
+### option:nccl (RCCL, two GPUs)
+
+`tornado --devices` with `-Dtornado.hip.priority=50`: HIP `0:0` and `0:1`, both AMD Instinct MI300X 192 GB. The SDK ships `share/java/tornado/tornado-nccl-8.3.0.jar`; `NcclNativeLib.forBackend` picks RCCL for HIP devices (`librccl.so.1`, HIP runtime calls `hipGetDevice`, `hipStreamCreateWithFlags`, `hipEventRecord`, ...).
+
+```
+./mvnw -B -o -Dtornadovm.sdk -Pnccl clean install -DskipTests      # BUILD SUCCESS; jar holds NcclTransport and NcclCollectives
+JAVA_TOOL_OPTIONS=-Dtornado.hip.priority=50 ./jitllm run --gpu --hip -v --temperature 0 --max-new-tokens 64 \
+  -m Llama-3.2-1B-Instruct-Q8_0.gguf --prompt "Explain in three sentences why the sky is blue." [split flags]
+./mvnw -B -o verify -Paccel-tests,nccl -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=TensorParallelLlamaAccelTest [-Djitllm.test.tp.devices=0:0,0:1]
+NCCL_DEBUG=INFO ./mvnw -B -o verify -Paccel-tests,nccl -Dtornadovm.sdk -Dsurefire.failIfNoSpecifiedTests=false -Dtest=TensorSplitAgainstLayerSplitAccelTest \
+  -Djitllm.test.split.model=$JITLLM_TEST_MODELS/Llama-3.2-3B-Instruct-Q8_0.gguf -Djitllm.test.split.devices=0:0,0:1
+```
+
+CLI, Llama-3.2-1B Q8_0, greedy, 64 tokens:
+
+| run | Execution line | text vs single-GPU single-token | decode |
+|---|---|---|---|
+| one GPU, default | batch-prefill-decode | (batched FP16 MMA prefill; differs from 21 tokens on, its own reference) | 449 tok/s |
+| one GPU, `--no-batch-prefill` | single-token | reference | 458 tok/s total |
+| `--devices 0:0,0:1 --split-transport nccl` | `pipeline (nccl): hip-0-0 [0,8) hip-0-1 [8,16)` | **identical** | 450 tok/s total |
+| same with `NCCL_DEBUG=INFO` | same | **identical**; `RCCL version : 2.32.3-HEAD:2a0e6e6`, 32 channels, `0 -> 1 via P2P/direct pointer` both ways | |
+| `--devices 0:0,0:1 --split-transport host` | `pipeline (host)` | **identical** | 445 tok/s total |
+| `--devices 0:0,0:1 --split-mode tensor`, `NCCL_DEBUG=INFO` | `tensor split (nccl): hip-0-0 hip-0-1` | same answer, wording differs from about token 20 (int8 activations by default in the tensor split, see the test below); RCCL 2.32.3 loaded, 64 P2P channel lines | |
+
+Class B, one Maven run per class:
+
+| class | devices | result |
+|---|---|---|
+| TensorParallelLlamaAccelTest | `0:0` (default, one GPU) | **2 / 0 / 0 / 0**; FP32 split vs one device worst rel. logit 1.88e-4, greedy 32/32; int8 one device vs FP32 0.0155, 30/32 |
+| TensorParallelLlamaAccelTest | `0:0,0:1` | **2 / 0 / 0 / 0**; FP32 split vs one device worst 1.82e-4, greedy 32/32; int8 split vs FP32 0.0223, 31/32 (bound: 2x one device + 1e-3 = 0.032, agreement >= 28) |
+| TensorSplitAgainstLayerSplitAccelTest, Llama-3.2-3B Q8_0, 64 positions | `0:0,0:1` | **1 / 0 / 0 / 0**; tensor vs layer worst rel. logit 0.0154, top-1 64/64; `RCCL version : 2.32.3-HEAD:2a0e6e6` in the forked JVM's dumpstream |
+
+No `hipError` in any log (`AMD_LOG_LEVEL=1`). RCCL warns `Missing "iommu=pt" from kernel command line` (host setting, harmless here). Not run: `Glm5NextDecodeParityAccelTest` (needs a GLM-5 model not among the fixtures); `PipelineAdmissionAccelTest` uses the host transport and is in the known HIP-refusal category.
+
+### packaging:native-image (N1), following `docs/native-image.md`
+
+Build, once, exactly as documented on the SDK route (`TORNADOVM_HOME` = the jdk22plus HIP SDK, `GRAALVM_HOME` = GraalVM CE 25.6.5.1):
+
+```
+./mvnw -B -Dtornadovm.sdk clean package -DskipTests       # jitllm-3.2.0-jdk22plus.jar
+./mvnw -B -Dtornadovm.sdk -Pnative -DskipTests package    # first try with -o: exec-maven-plugin 3.1.0 not in the local repository; rerun online
+./target/jitllm -Duse.tornadovm=true -Dtornado.tvm.maxbytecodesize=65536 -Djava.library.path=$TORNADOVM_HOME/lib -Djitllm.verbose=true -Xmx20g \
+  -m Llama-3.2-1B-Instruct-Q8_0.gguf --temperature 0 --max-new-tokens 64 -p "Explain in three sentences why the sky is blue." --instruct
+```
+
+- Build: **BUILD SUCCESS**, `target/jitllm` 90.0 MiB plus `libjsvml.so`, 1m 34s, peak RSS 25.7 GiB.
+- Run as shipped: **exit 1**, `java.lang.IllegalArgumentException: --gpu requested but no accelerator device is available` (`ModelRunConfig.java:48`); same with `-Dtornado.debug=True`.
+- Cause: `src/main/resources/META-INF/native-image/io.github.beehive-lab/jitllm/tornadovm/reachability-metadata.json` registers `uk.ac.manchester.tornado.drivers.cuda`, `.opencl` and `.metal` types but no `uk.ac.manchester.tornado.drivers.hip` type. `TornadoCoreRuntime` finds backends through `ServiceLoader.load(TornadoBackendProvider.class)`, so in the image no HIP backend loads, `TornadoDevices.current()` catches the failure and reports CPU, and jitllm says no accelerator. This is the documented limitation ("an image can only make the downcalls it was built with ... run it once on each backend"), and the doc lists only CUDA, OpenCL and Metal. Classification: **jitllm** (shipped metadata), not TornadoVM, GraalVM or ROCm.
+- The documented remedy, in the scratch clone: `scripts/native-image.sh trace $JITLLM_TEST_MODELS` (five runs on HIP: gpu, gpu-plain, gpu-q8, gpu-native, cpu; all generated). It adds 54 lines: 6 reflection types (`uk.ac.manchester.tornado.drivers.hip.HIPTornadoDriverProvider`, `uk.ac.manchester.tornado.api.types.vectors.Half4`, `java.lang.Long.<init>(long)` JNI, and three `tornado.portable` providers the SDK carries) and 3 downcall signatures (`(jlong,jlong,void*,void*)jint`, `(void*,jlong,jint)jint`, `(void*,void*,jlong,jlong,jint)jint`); 95 -> 98 downcalls.
+- Rebuilt with the traced metadata (`./mvnw -B -Dtornadovm.sdk -Pnative -DskipTests package`, 1m 8s) and ran the same command: **exit 0**, `Device : HIP / AMD Instinct MI300X`, hipBLAS native libraries, FP16 MMA prefill, CUDA graphs on; ready in 13.0 s; prefill 2202 tok/s on 21 tokens, decode 475 tok/s; generated text **byte-identical** to the jdk21 JVM run of the same model and prompt; no `hipError`.
+
+Leyden AOT cache (same doc, JDK 25 = the GraalVM JVM):
+
+- `scripts/aot-cache.sh train target/llama.aot -m ... ` exits 1 with no output. Cause (`bash -x`): line 44 `LOADS=$(grep -o '^-Dtornado\.load\...' "$TORNADOVM_ARGFILE" | paste ...)` under `set -euo pipefail`; a TornadoVM 8.3.0 SDK `tornado-argfile` (this HIP jdk22plus one and the HIP+OpenCL jdk21 one) has no `-Dtornado.load` line, so `grep` exits 1 and the script ends. The staged Maven Central argfiles (`src/main/tornadovm/{cuda,opencl,metal}.argfile`) do have those lines, so the bug hits every `-Dtornadovm.sdk` route, any backend. The port does not touch the script; it is identical at upstream main `ce3d9a9e`.
+- With a scratch copy that tolerates no match (`{ grep ... || true; } | paste`), train exit 0 (30 MB cache), run exit 0 on HIP, text **identical** to the JVM; `-Xlog:class+load`: 3159 of 4495 classes from the cache (395 jitllm, 642 TornadoVM). The run logs `[error][aot] Mismatched values for property jdk.module.addmods` (`jdk.internal.vm.ci` present only at run time, as GraalVM's JVM adds it) and `Disabling optimized module handling`; the doc already says the module graph is not stored for jitllm.
+
+### Questions for Jeff
+
+1. **N1 HIP native image (surface item stays owed until you rule).** Recommendation: commit the HIP trace to the port. It is the 54-line merge `scripts/native-image.sh trace` writes into `tornadovm/reachability-metadata.json` (it only adds entries; CUDA, OpenCL and Metal entries stay), plus "HIP" beside CUDA, OpenCL and Metal in `docs/native-image.md` and in the file's `comment` string. It needs a porter round, review and a CUDA no-regression build (metadata only, so the CUDA image build is the check). Alternative: scope native image on HIP out of this PR and name the trace step in the PR body; I did not record that, since the owed entry says it is not scoped out without your ruling.
+2. **`scripts/aot-cache.sh` on an SDK route** is an upstream bug, not in the port. Report it to the jitllm maintainers (or fold the one-line `|| true` into the port as a separate shared-code commit without the `[ROCm]` prefix)? Not recorded as a deferral.

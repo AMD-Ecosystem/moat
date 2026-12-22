@@ -242,6 +242,10 @@
     {
       "id": "family:gpt-oss",
       "how": "enabled on HIP per Jeff Daily's rulings 3 of 2026-12-02 and 2026-12-03 (88b4c09a); committed CPU-vs-GPU check GptOssCpuGpuAgreementAccelTest (b3eb6754), two prompts: golden prompt teacher-forced top-1 62/63, free-running 13/63 to a 0.018-logit tie; second prompt 63/63 and 63/63; needs the logits norm guard 2ebcc5b3 and the GGUF key fix 338a154e"
+    },
+    {
+      "id": "option:nccl",
+      "how": "validated at 0804d27d on two MI300X (linux-gfx942, ROCm 10.2 RCCL 2.32.3 via TornadoVM 8.3.0 tornado-nccl): -Pnccl -Dtornadovm.sdk builds; layer split --devices 0:0,0:1 --split-transport nccl greedy text identical to one GPU single-token (and to host transport); TensorParallelLlamaAccelTest 2/0 on 0:0,0:1 (FP32 vs one device 1.82e-4, 32/32); TensorSplitAgainstLayerSplitAccelTest Llama-3.2-3B Q8_0 1/0 (0.0154, 64/64); notes 'Validation 2026-12-22 (linux-gfx942, two MI300X ...)'"
     }
   ],
   "scoped_out": [
@@ -265,11 +269,7 @@
   "owed": [
     {
       "id": "packaging:native-image",
-      "reason": "Non-blocking item N1: attempt once on Linux HIP (validator); if it fails for a TornadoVM reason, record the error and bring jeff the scope question; never moved to scoped_out without his ruling."
-    },
-    {
-      "id": "option:nccl",
-      "reason": "Multi-GPU RCCL path needs a host that can give one job two GPUs; validator evidence where available. If no host can, the question goes to jeff; not scoped out by an agent."
+      "reason": "Non-blocking item N1, tried once on Linux HIP at 0804d27d (notes 'Validation 2026-12-22 (linux-gfx942, two MI300X ...)'): the image builds, but as shipped fails at run time with 'no accelerator device is available' because the shipped tornadovm/reachability-metadata.json has no HIP driver entries (jitllm, not TornadoVM); after scripts/native-image.sh trace on HIP the image generates on MI300X with text identical to the JVM. Closing it needs a port change (commit the HIP trace) or a scope-out; question for jeff in those notes. Never moved to scoped_out without his ruling."
     },
     {
       "id": "platform:windows",
