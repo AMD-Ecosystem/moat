@@ -189,3 +189,4 @@
 {"kind":"phase","ts":"2026-12-22T03:03:45Z","phase":"test","seconds":34.964,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi300b-20261221-175916-fix6-autoware-universe-prompt/w/sp/run_dump.sh shipped_fp16 /var/lib/jenkins/fleet/jobs/mi300b-20261221-175916-fix6-autoware-universe-prompt/w/sp/sp_params.yaml 20"}
 {"kind":"session","ts":"2026-12-22T03:07:55Z","epoch":1797908875.204587,"event":"end","platform":"linux-gfx942"}
 {"kind":"session","ts":"2026-12-22T03:18:48Z","epoch":1797909528.541244,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T04:35:31Z","epoch":1797914131.066861,"event":"end","platform":"linux-gfx942"}
