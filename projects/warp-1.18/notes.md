@@ -2680,3 +2680,7 @@ wp.launch(k, dim=8, inputs=[a], device="cpu")
 print("ok", a.numpy().sum(), flush=True)
 ```
 `agent_space/run_except.py` is the earlier gfx950/gfx1201 checks' script of that name.
+
+## Ruling: gfx1201 Phase 3 evidence at 67342f9f (2026-12-22)
+
+jeff ruled (a): the "Phase 3 check (linux-gfx1201), 67342f9f" results are accepted as gfx1201's Phase 3 evidence as they stand. The one-GPU full suite is clean at `--maxjobs 2` (9461 OK); each two-GPU suite failed one test on device out-of-memory (the HIP allocation cache filling the 16 GiB card, then ROCm/rocm-systems#17242 where the OOM hits `hipMallocAsync`), and each such test passes alone 3 of 3. No two-GPU rerun at `--maxjobs 1`. Validators on 16 GiB cards run the suite at `--maxjobs 2` (see "For validators (added)" in that section).
