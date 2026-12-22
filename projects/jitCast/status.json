@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T21:42:50Z",
-  "updated_at": "2026-12-21T21:46:02Z",
+  "updated_at": "2026-12-22T22:38:42Z",
   "head_sha": null,
   "depends_on": [
     "TornadoVM"
@@ -55,6 +55,15 @@
     "duplicate_effort": "none (README: AMD via OpenCL 'expected to work', untested; INSTALL.md lists the HIP SDK as not yet tested)",
     "viable": true,
     "summary": "Java time-series foundation models on TornadoVM (Apache-2.0); port is Java backend gating to admit HIP for the cuBLAS GEMM modes, graph capture and MMA attention on the released TornadoVM 8.3.0 HIP SDK; no CUDA source; Beestream CLA needed before a PR",
-    "at": "2026-12-21T21:46:02Z"
+    "at": "2026-12-21T21:46:02Z",
+    "decided": {
+      "choice": "fork",
+      "by": "jeffdaily",
+      "at": "2026-12-22T22:38:41Z",
+      "recorded_as": {
+        "login": "jeffdaily",
+        "gh_host": "github.com"
+      }
+    }
   }
 }
