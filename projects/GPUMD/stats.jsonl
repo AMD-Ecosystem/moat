@@ -553,3 +553,5 @@
 {"kind":"phase","ts":"2026-12-21T23:57:44Z","phase":"test","seconds":14.217,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261221-152724-fix-gpumd-w32-102/moat/agent_space/wt-GPUMD/projects/GPUMD/src && python3 -m pytest -q tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd"}
 {"kind":"phase","ts":"2026-12-22T00:04:57Z","phase":"test","seconds":433.111,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261221-152724-fix-gpumd-w32-102/moat/agent_space/wt-GPUMD/projects/GPUMD/src && python3 -m pytest tests/pytest -m 'not slow' --require-executables -rs -q"}
 {"kind":"phase","ts":"2026-12-22T00:17:11Z","phase":"compile","seconds":44.91,"exit":0,"cmd":"make -C /var/lib/jenkins/fleet/jobs/mi355-20261221-161304-nvcc-gpumd-3b94/gpumd-fork/src -j32 -O"}
+{"kind":"session","ts":"2026-12-22T00:15:21Z","epoch":1797898521.850414,"event":"start","platform":"linux-gfx942"}
+{"kind":"session","ts":"2026-12-22T00:27:41Z","epoch":1797899261.939131,"event":"end","platform":"linux-gfx942"}
