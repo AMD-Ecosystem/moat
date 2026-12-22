@@ -3607,3 +3607,5 @@ Checked:
 Non-blocking (wording only, for the fix review PR body or reply; the pushed fix-round commit is not rewritten): the commit body's "Later ROCm releases forward /O2 themselves" rests on TheRock 10.3.0a20261201 and 10.4.0a20261221 development builds, not on a released ROCm. Upstream text should say "ROCm 10.3 and 10.4 development builds forward /O2 themselves" or name the release once one ships with it.
 
 CHANGELOG.md: no new entry recommended. CHANGELOG.md:20 already carries the PR 7509 line ("Add an AMD GPU (ROCm/HIP) build ... enabled with `-DUSE_HIP=ON` (PR #7509)"); this commit fixes the optimization level of that same unreleased feature's Windows build, so there is no user-visible change against a released Open3D to record.
+
+Recorded: `python utils/moatlib.py set-state Open3D windows-gfx1151 completed` at 4c844c1f5 (tree identical to the revalidated 2ca752c70).
