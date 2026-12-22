@@ -1128,3 +1128,50 @@ This replaces the "known limitation" wording proposed in round 2 (porter questio
 ### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
 1. `GaussianMixtureModel` has the same silent failure on ROCm, outside `_C`. It compiles its kernels at run time for the targets in `PYTORCH_ROCM_ARCH`. Measured here with `PYTORCH_ROCM_ARCH=gfx90a` set while running on gfx942: `learn` and `apply` return, the output is all zeros (sum 0, against 256 with gfx942), and the next launch raises `invalid device function`. It happens only when that variable is set at run time and leaves out the GPU, or, from reading `loader.py` (not run), when a cached build is reused on a different GPU, because the cache name does not include the target. Recommendation: fix it in a small follow-up round on this port, by having `load_module` build for the current GPU on ROCm and put the target in the cache name.
 2. User code that calls `monai._C.grid_pull(...)` itself, bypassing `monai.networks.layers`, still gets no error. Recommendation: leave it. `_C` is a private module, nothing in MONAI calls it that way, and covering it means a check in the shared C++ sources, with a new nvcc check.
+
+## Review 2026-12-22 (reviewer, linux-gfx942): porter round 4, 380cc9e1..5c0c6d9b: review-passed
+
+Scope: the one commit 5c0c6d9b (`[ROCm] Raise when _C has no code for the GPU a layer runs on`). Verdict: **review-passed at 5c0c6d9b1ff20ad21a76187a0c02dff6793510d4**, nothing blocking. One squash-list item, one correction to these notes, three questions for Jeff. A child agent checked the source claims (check coverage, fallback gates, cache, CPU/CUDA behavior, message, current-device gap); the GMM correction rests on the measurement below. Nothing was pushed to the fork.
+
+### Environment
+- The round-4 porter job's venv copied with `cp -al` to `$FLEET_VENV` (the dispatcher's venv set aside); 129 text files naming that job rewritten with `sed -i`, `__pycache__` dropped, then `/usr/bin/grep -rl` for the job id over the venv, binaries included: none. The porter's own copy still names itself. Trap: `grep` in the agent's shell is a wrapper that honors `.gitignore`, and a uv venv has a `.gitignore` of `*`, so a plain `grep -r` reports no references whatever the truth; use `/usr/bin/grep`.
+- Fresh fork clone at 5c0c6d9b, `protect-fork MONAI` run. `_C` built twice from it: gfx942 in the clone, gfx90a only in a throwaway worktree (`PYTORCH_ROCM_ARCH=<target> python setup.py build_ext --inplace`), one GPU target each (`strings`, `rocm_arch_list()`). rocPyDecode 8f3f715f6ecf rebuilt. Tests ran from `git archive` exports of 380cc9e1 and 5c0c6d9b with those `_C.so` files, so no run-time build pointed at a checkout. torch 2.15.0+rocm10.2.0, MI300X `gfx942:sramecc+:xnack-`, the pinned GPU, `ulimit -c 0`, a timeout on every GPU run.
+
+### Entry points on hardware (11 cases: the 4 grid functions, both bilateral modes, PHLFilter, CRF, both trainable filters, LLTM; one process each)
+| run | result |
+|---|---|
+| gfx90a build, 380cc9e1 | the defect reproduces: 9 of 11 forwards return, off by 0.51 to 14 from the gfx942 result, and the next launch raises; CRF and LLTM raise from the launch after the kernel (`invalid argument`, `device kernel image is invalid`) |
+| gfx90a build, 5c0c6d9b, forward | all 11 raise the new error; the next launch works |
+| gfx90a build, 5c0c6d9b, backward | all 9 that have a backward raise it through the autograd engine (forward kernel replayed from recorded gfx942 returns, real check and real backward); the next launch works |
+| gfx942 build, 5c0c6d9b against 380cc9e1 | equal within run-to-run differences: at most 9.5e-7, except grid_count forward 4.8e-6, and two runs of 380cc9e1 differ by the same 9.5e-7 and 4.8e-6 |
+| gfx942 build, `torch.version.hip = None` | runs, same differences |
+| CPU tensors, gfx90a build at 5c0c6d9b against 380cc9e1 | identical (0), outputs and gradients |
+
+- Fallback: Resample, SpatialResample, Warp and DVF2DDF on the gfx90a build call `grid_sample` 1/1/1/3 times and `grid_pull` 0 times, and equal the native path exactly. On the gfx942 build they use `grid_pull`, within 8.6e-7 of native.
+- The commit's reproducer: on the gfx90a build 380cc9e1 prints 332.77 (CPU) and 0 (GPU); 5c0c6d9b raises.
+- `torch.compile` of a module calling `grid_pull`: same result as eager on the gfx942 build, raises the same error on the gfx90a build. Dynamo adds a warning about the cached function; the kernel call was already a graph break.
+- Inventory: 14 kernel bindings in `ext.cpp`, 17 Python call sites, a check before each. No missed entry. `USE_COMPILED` has three gates (`Resample`, `spatial_resample`, `Warp`), each on the same device and cached decision as the check, so none can start raising.
+- Deleting each of the 17 checks in turn makes the new test file fail every time, in the matching case.
+- Cost: 0.42 us per check on a GPU tensor, 0.28 us on a CPU tensor, 93 us for the first one; the smallest `grid_pull` tried (8x8x8) takes 25.6 us per call. With `hip = None` or a CPU tensor the cache is not touched.
+- Error text: its rebuild command works on a stale tree. The editable build step (`setup.py editable_wheel`, `PYTORCH_ROCM_ARCH=gfx942`) over an in-place gfx90a `_C.so` replaced it with a gfx942-only one. Run without installing, because the unit runner was using the venv.
+
+### Tests
+- `test_rocm_missing_target.py` and `test_spatial_gpu_support.py`: 63 passed on each build; 61 passed, 2 skipped without a GPU.
+- The second Test Plan command (filtering, grid_pull, lltm, warp): 365 passed. `test_gmm.py`: 5 passed.
+- Full unit runner, one process (`tests/runner.py` with the pattern and exclusions of the 380cc9e1 validation, `cucim` imported first, no split): **Ran 17569 in 2583 s, failures=2, errors=0, skipped=203**. The failures are the known hipCIM `TestCuCIM.test_read_malformats_2/_3`. Same counts as the porter's split run, so no interaction between directories was hidden.
+- black, isort, ruff (the repository's settings), `jargon.py --port MONAI` and `prose.py` on the message: clean. flake8 is not configured in the repository; run by hand it reports E203, E501 and N812 on lines the commit does not touch. Title 60 characters, `[ROCm]`, signed off, "Authored with Claude.", no Co-Authored-By.
+- `git diff 380cc9e1..5c0c6d9b -- setup.py monai/csrc monai/_extensions pyproject.toml` is empty: no new nvcc check is owed.
+
+### Squash list (commit message only, not blocking)
+- 5c0c6d9b says the gfx942 results equal the earlier ones "to within 1e-6; two runs without it differ by up to 5e-7". That holds for the porter's inputs only. Suggested: "differ from before this change by up to 5e-6, the same size as the difference between two runs without it."
+
+### Correction to "Porter round 4", question 1
+The porter's unrun reading, that a cached GaussianMixtureModel build is reused on a different GPU because the cache name lacks the target, does not hold. Measured: a cache directory holding a gfx90a build, reused by a new process with `PYTORCH_ROCM_ARCH=gfx942`, and by another with it unset, was recompiled for gfx942 both times and gave the right result (sum 256). With the variable unset PyTorch compiles for the visible GPUs. What remains is the case the porter measured, reproduced here: `PYTORCH_ROCM_ARCH=gfx90a` set at run time returns all zeros, and the next launch raises `invalid device function`.
+
+### Remaining gap, there before this commit (not blocking, not measured)
+From the source: the C++ kernels launch on the current device (`getCurrentCUDAStream()` or a plain launch, no device guard anywhere in `monai/csrc`), while the check uses the tensor's device. They differ only when a tensor on `cuda:1` is used while `cuda:0` is current. If the two GPUs have different targets and the build covers only the tensor's, the check passes and the kernel can still launch where there is no code. One GPU is pinned in this job, so it was not run.
+
+### Questions for Jeff (one per item, each with a recommendation; nothing acted on)
+1. GaussianMixtureModel (porter question 1): fix the silent zeros? Recommendation: yes, before the platforms revalidate, so they validate once. Smaller than the porter proposed: on ROCm, raise in `load_module` when `PYTORCH_ROCM_ARCH` is set and does not cover the GPU, reusing `rocm_target_supported`. No cache-name change, and no overriding of a variable the user set.
+2. Direct `monai._C.grid_pull(...)` calls from user code (porter question 2): cover them? Recommendation: no, agreeing with the porter. `_C` is private, nothing in MONAI calls it that way, and it would need a check in the shared C++ sources plus a new nvcc check.
+3. The mixed-GPU gap above: act on it? Recommendation: leave it out of this port. It needs GPUs of different targets, an incomplete build and a non-current device together; the missing device guard is upstream's and affects CUDA too, so it fits a separate upstream fix.
