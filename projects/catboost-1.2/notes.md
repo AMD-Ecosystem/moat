@@ -1297,3 +1297,52 @@ Copied with a `SHA256SUMS` file (verified with `sha256sum -c`) to `D:/Develop/re
 Artifacts in `D:/Develop/release-assets/catboost-1.2/win/` (SHA256SUMS verified, 6 of 6 OK; the installed `_catboost.pyd` of the cp312 and cp314 venvs has the same sha256 as the one inside the release wheels). One GPU process at a time, `ulimit -c 0`, AC and no-standby check before each step (clean), working-set guard on (peak 0.38 GB over these steps), no build running.
 - Archive: `python ci/build_rocm_release.py smoke --archive <zip> --work-dir D:/Develop/winbuild/cb/p/v/smoke_arch --gpu-ram-part 0.1 --reference-test-error D:/Develop/winbuild/cb/p/e2e/g1_p01_r1/test_error.tsv`: run 0 and run 1 bestTest 0.1510619507, `test_error.tsv` identical to the reference, `amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll` and `catboost.exe` loaded from the extracted folder, `OK`, rc 0.
 - Wheels, fresh venvs of CPython 3.12.10 and 3.14.10 (documented pip line from the stable.repo.amd.com whl-next index), `python -I smoke_p01.py` (numpy `default_rng(42)` 5000x10, 4000/1000 split, Logloss, 200 iterations, depth 6, seed 42, `gpu_ram_part=0.1`; two GPU fits then a CPU fit), 42 s and 41 s wall each: `__version__` equals metadata `1.2.10+rocm10.2.amd0`, `get_gpu_device_count()` 1, both GPU fits Logloss 0.1621062469482422 acc 0.93 with identical predictions, CPU 0.1651536974603303 acc 0.927, `import catboost.hnsw` OK, `amdhip64_7.dll`, `amd_comgr.dll`, `rocm_kpack.dll` loaded from the venv's `_rocm_sdk_core\bin` and `_catboost.pyd` from site-packages. cp312 and cp314 agree to the last digit.
+
+### Part 3: Python GPU suite on the release cp312 wheel (2026-12-21)
+Wheel: `catboost-1.2.10+rocm10.2.amd0-cp312-cp312-win_amd64.whl` (sha256 58499f3d...) from the release folder, in the fresh venv `D:/Develop/winbuild/cb/p/v/mv/v312` (pytest 9.2.0, scikit-learn 1.10.0, ipywidgets 8.1.9). Invocation as on Linux: scratch dir with `gpu/conftest.py`, `gpu/canondata`, `medium/test.py`; `PYTHONPATH=<src>/catboost/pytest`, `CMAKE_SOURCE_DIR=<src>`, `CMAKE_BINARY_DIR=<g3 tree>` (comparison tools), `PYTHONHASHSEED=0`, `-p lib.common.pytest_plugin -v`, serial. 1089 collected; the 13 `test_predict_on_gpu` cases deselected (a gap pending your ruling on longer limits, not a failure); 1076 ids in 22 chunks of 50, one process per chunk, 10 minute hard timeout, 2 minute no-progress kill, AC and standby checked before each chunk start and every 2 minutes, 20 GB guard (peak working set 0.71 GB). Diagnostic difference, scratch only: the scratch `conftest.py` injects `gpu_ram_part=0.1` for GPU models that leave it unset. When a test was killed by the no-progress rule it was recorded as a stall and the rest of its chunk ran as a continuation (`_rN`), so no chunk was abandoned.
+Result per test (from the `-v` lines of every process): **337 passed, 32 failed (29 distinct after reruns, see below), 10 xfailed, 688 skipped, 9 stalled (killed, no verdict)** = 1076. The 688 skipped equal the Linux validations' 688 (CPU tests on a GPU host).
+| Chunk | passed | failed | xfail | skipped | stalled (killed by the 2 min rule) |
+|---|---|---|---|---|---|
+| 00 | 0 | 0 | 0 | 50 | 0 |
+| 01 | 29 | 1 | 1 | 19 | 0 |
+| 02 | 35 | 0 | 0 | 14 | 1 |
+| 03 | 8 | 0 | 0 | 41 | 1 |
+| 04 | 21 | 0 | 1 | 24 | 4 |
+| 05 | 36 | 1 | 4 | 8 | 1 |
+| 06 | 32 | 0 | 0 | 18 | 0 |
+| 07 | 3 | 0 | 0 | 47 | 0 |
+| 08 | 0 | 0 | 0 | 50 | 0 |
+| 09 | 0 | 0 | 0 | 50 | 0 |
+| 10 | 26 | 2 | 2 | 18 | 2 |
+| 11 | 46 | 0 | 0 | 4 | 0 |
+| 12 | 33 | 0 | 0 | 17 | 0 |
+| 13 | 8 | 0 | 0 | 42 | 0 |
+| 14 | 3 | 0 | 0 | 47 | 0 |
+| 15 | 0 | 0 | 0 | 50 | 0 |
+| 16 | 0 | 0 | 0 | 50 | 0 |
+| 17 | 12 | 16 | 2 | 20 | 0 |
+| 18 | 1 | 0 | 0 | 49 | 0 |
+| 19 | 13 | 0 | 0 | 37 | 0 |
+| 20 | 17 | 6 | 0 | 27 | 0 |
+| 21 | 14 | 6 | 0 | 6 | 0 |
+(Chunks 02 to 05 and 10 are sums of the killed process and its continuations.)
+
+**Gaps, not failures (no verdict): 22 tests.** The 13 deselected `test_predict_on_gpu[...]` cases, and 9 tests the 2 minute no-progress rule killed, each a silent default-length (1000 iterations) or grid/CV GPU fit: `test_save_model[GPU]`, `test_wrong_feature_count[GPU]`, `test_grid_search_aliases[GPU]`, `test_grid_search[GPU]`, `test_grid_search_several_grids[GPU]`, `test_grid_search_complex_params[GPU]`, `test_od[GPU]`, `test_use_loss_if_no_eval_metric_cv[GPU]`, `test_best_model_min_trees[GPU]`. `test_save_model[GPU]` was killed twice (run twice, as allowed). Same class as `test_predict_on_gpu`; they need your ruling on a longer no-progress window (these are the fits that took 138 s with no output at the kill).
+
+**Failures, with classification** (each rerun once, scratch ids file; ran as `rerunchunk`, 23 ids):
+1. Environment, expected, 6 tests: `test_custom_gpu_objective_metric[GPU]`, `test_custom_gpu_eval_metric[GPU]`, `test_eval_metric_correct_selection[GPU-{False,True}-{False,True}]` (4): `ModuleNotFoundError: No module named 'numba'` (numba.cuda has no HIP target; the documented limitation).
+2. Upstream behavior, expected, 1 test: `test_shap_feature_multiclass_probability[GPU]` (`assert 0.7024... < 1e-06`), the same failure on every Linux platform ("Classification 2026-12-04").
+3. Not seen on the Linux validations, 29 tests, all one class: **same-seed GPU results that differ between two fits on identical (or equivalent) input**. Not the APU reservation (0.1 was in effect for every fit):
+   - `test_training_and_prediction_equal_on_pandas_dense_and_sparse_input[GPU-...]`, 16 failures in the suite run (all 10 `Ordered` boosting variants over `integer`/`block` x `airlines_5k, airlines_onehot_250, black_friday, higgs, querywise`, plus `Plain` `integer-{airlines_onehot_250,higgs,querywise}` and `block-{airlines_onehot_250,higgs,querywise}`). Prediction differences are large (for example -1.557 vs -1.521 on the first values). On the rerun 19 of the 21 failing ids failed again and `Plain-integer-airlines_onehot_250` and `Plain-integer-higgs` passed, so a part of them is intermittent.
+   - `test_select_features_by_single_feature_tags[GPU-algorithm=RecursiveBy{PredictionValuesChange,LossFunctionChange,ShapValues}-train_final_model={True,False}]`, 6 failures, all 6 again on the rerun: the selected feature order differs (`'3'` where `'10'` is expected).
+   - `test_cv_fold_count_alias[GPU]`: the cv tables of the two same-seed runs differ (test-AUC-mean 0.765 vs 0.666 in the first row); failed in the suite run and again alone.
+   - `test_raw_predict_equals_to_model_predict[GPU]`: the GPU-evaluated `get_test_eval()` differs from `predict` outside `rtol=1e-6` (`assert np.all(np.isclose(...))` False for a few values); failed in the suite run and again on the rerun.
+   - `test_pairs_generation_generated[GPU]`: failed in the suite run, passed alone (intermittent, no traceback captured because the process was killed afterwards).
+   Attribution: unresolved. Not environment (numba) and not the memory reservation; same symptom as the validator's 2026-12-17 finding of two same-seed GPU fits giving different models, now seen on the release wheel with the 0.1 reservation. gfx942 and gfx1201 passed all of these on the same source, so it is specific to gfx1151 or to Windows. Per the stop discipline for wrong numbers on one architecture it was not chased further.
+
+### Part 3: same-seed determinism check (2026-12-21)
+Scratch tests in the same harness on the 'higgs' sparse-input dataset (5 iterations, `Plain`, `random_seed=0`, `gpu_ram_part=0.1`, `devices='0'`), two fits one after the other per process, predictions hashed (sha256 of the float64 bytes) and the saved `.cbm` hashed:
+- GPU, five separate processes (two fits each, 10 fits): every prediction hash `288de978d64c4b28`, max abs difference 0.0 between the fits of each process and between processes. The `.cbm` files differ in every pair (hashes of 16 hex digits all different), so byte comparison of model files is not meaningful: the same is true for CPU, whose two fits have identical predictions (`3df04731f89b19af`, max diff 0.0) and different file hashes (the file embeds per-run training metadata). Predictions are the comparison.
+- CPU reference: two fits identical in predictions.
+- The earlier smoke (`smoke_p01.py`, Logloss, 200 iterations, depth 6) on cp312 and cp314: two GPU fits identical (Logloss 0.1621062469482422), CPU 0.1651536974603303.
+- One scratch process that trained the same `higgs` dense pool three times with default seed (fits made inside a process that had already run another test) gave fit 0 different from fits 1 and 2 by a maximum of 2.257453292608261 (fits 1 and 2 identical to each other); the same test run again passed with all three identical. So same-seed GPU fits are identical in the controlled check but not always inside the long suite process; the first fit after other tests in a process is the one that differed. (Two scratch runs I meant to be single-test runs ran the whole scratch directory because a relative ids path resolved after `cd`; they also ran `test_det`, whose results are the two `x` lines of the same hash.)

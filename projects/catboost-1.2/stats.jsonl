@@ -147,3 +147,36 @@
 {"kind":"session","ts":"2026-12-22T01:29:17Z","epoch":1797902957.848965,"event":"end","platform":"windows-gfx1151"}
 {"kind":"session","ts":"2026-12-22T01:30:29Z","epoch":1797903029.912727,"event":"start","platform":"windows-gfx1151"}
 {"kind":"phase","ts":"2026-12-22T01:31:30Z","phase":"test","seconds":50.563,"exit":0,"cmd":"timeout 600 python projects/catboost-1.2/src/ci/build_rocm_release.py smoke --archive D:/Develop/release-assets/catboost-1.2/win/catboost-1.2.10+rocm10.2.amd0-windows-x86_64.zip --work-dir D:/Develop/winbuild/cb/p/v/smoke_arch --gpu-ram-part 0.1 --reference-test-error D:/Develop/winbuild/cb/p/e2e/g1_p01_r1/test_error.tsv"}
+{"kind":"phase","ts":"2026-12-22T01:34:18Z","phase":"test","seconds":12.408,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_00"}
+{"kind":"phase","ts":"2026-12-22T01:36:26Z","phase":"test","seconds":127.754,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_01"}
+{"kind":"phase","ts":"2026-12-22T01:38:46Z","phase":"test","seconds":139.241,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_02"}
+{"kind":"phase","ts":"2026-12-22T01:43:05Z","phase":"test","seconds":139.228,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_02"}
+{"kind":"phase","ts":"2026-12-22T01:46:59Z","phase":"test","seconds":139.605,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_02"}
+{"kind":"phase","ts":"2026-12-22T01:47:53Z","phase":"test","seconds":53.488,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_02_r1"}
+{"kind":"phase","ts":"2026-12-22T01:50:19Z","phase":"test","seconds":144.626,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_03"}
+{"kind":"phase","ts":"2026-12-22T01:50:32Z","phase":"test","seconds":12.316,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_03_r1"}
+{"kind":"phase","ts":"2026-12-22T01:58:23Z","phase":"test","seconds":470.679,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_04"}
+{"kind":"phase","ts":"2026-12-22T02:00:47Z","phase":"test","seconds":142.955,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_04_r1"}
+{"kind":"phase","ts":"2026-12-22T02:07:59Z","phase":"test","seconds":430.264,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_04_r2"}
+{"kind":"phase","ts":"2026-12-22T02:10:23Z","phase":"test","seconds":143.444,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_04_r3"}
+{"kind":"phase","ts":"2026-12-22T02:10:37Z","phase":"test","seconds":12.372,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_04_r4"}
+{"kind":"phase","ts":"2026-12-22T02:13:51Z","phase":"test","seconds":193.6,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_05"}
+{"kind":"phase","ts":"2026-12-22T02:14:36Z","phase":"test","seconds":43.592,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_05_r1"}
+{"kind":"phase","ts":"2026-12-22T02:17:47Z","phase":"test","seconds":191.159,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_06"}
+{"kind":"phase","ts":"2026-12-22T02:18:00Z","phase":"test","seconds":12.373,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_07"}
+{"kind":"phase","ts":"2026-12-22T02:18:13Z","phase":"test","seconds":12.25,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_08"}
+{"kind":"phase","ts":"2026-12-22T02:18:26Z","phase":"test","seconds":12.311,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_09"}
+{"kind":"phase","ts":"2026-12-22T02:23:16Z","phase":"test","seconds":290.171,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_10"}
+{"kind":"phase","ts":"2026-12-22T02:28:59Z","phase":"test","seconds":341.691,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_10_r1"}
+{"kind":"phase","ts":"2026-12-22T02:29:13Z","phase":"test","seconds":12.268,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_10_r2"}
+{"kind":"phase","ts":"2026-12-22T02:30:07Z","phase":"test","seconds":53.488,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_11"}
+{"kind":"phase","ts":"2026-12-22T02:33:47Z","phase":"test","seconds":220.467,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_12"}
+{"kind":"phase","ts":"2026-12-22T02:34:00Z","phase":"test","seconds":12.309,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_13"}
+{"kind":"phase","ts":"2026-12-22T02:34:13Z","phase":"test","seconds":12.368,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_14"}
+{"kind":"phase","ts":"2026-12-22T02:34:26Z","phase":"test","seconds":12.323,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_15"}
+{"kind":"phase","ts":"2026-12-22T02:34:39Z","phase":"test","seconds":12.427,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_16"}
+{"kind":"phase","ts":"2026-12-22T02:36:14Z","phase":"test","seconds":94.751,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_17"}
+{"kind":"phase","ts":"2026-12-22T02:36:27Z","phase":"test","seconds":12.336,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_18"}
+{"kind":"phase","ts":"2026-12-22T02:36:40Z","phase":"test","seconds":12.374,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_19"}
+{"kind":"phase","ts":"2026-12-22T02:39:18Z","phase":"test","seconds":157.737,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_20"}
+{"kind":"phase","ts":"2026-12-22T02:39:31Z","phase":"test","seconds":12.261,"exit":0,"cmd":"bash /d/Develop/winbuild/cb/p/v/runp.sh /d/Develop/winbuild/cb/p/v/logs/pychunk_21"}
