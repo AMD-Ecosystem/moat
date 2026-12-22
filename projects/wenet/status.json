@@ -1,0 +1,152 @@
+{
+  "schema_version": 3,
+  "name": "wenet",
+  "upstream_url": "https://github.com/wenet-e2e/wenet",
+  "fork_url": "https://github.com/AMD-Ecosystem/wenet",
+  "fork_default_branch": "main",
+  "priority": 0.0,
+  "ext_type": "python-torch",
+  "stage": "review-passed",
+  "adopted_at": "2026-11-06T03:22:49Z",
+  "updated_at": "2026-12-15T06:14:08Z",
+  "head_sha": "257dfb86f7d0d20722243c53b80008da65277148",
+  "depends_on": [],
+  "waivers": {
+    "windows": {
+      "reason": "Upstream wenet cannot run on any PyTorch that has a Windows ROCm build: it needs torchaudio <= 2.8 (uses torchaudio.info and sox_effects, removed in 2.9; wenet/dataset/processor.py:149,226) and torch < 2.10 (imports Union from torch.nn.modules.conv), while ROCm torch wheels for Windows start at 2.9; deepspeed does not install on Windows and train_utils.py imports it and FSDP unconditionally; upstream's runtime CMake refuses -DGPU=ON on Windows. Evidence: 'Windows validation paused 2026-11-25' in notes.md (gfx1151 laptop run). These are upstream compatibility gaps, not ROCm port defects; upstream's last commits (to 2026-10-26) are docs and small fixes, no torch/torchaudio compatibility work.",
+      "suggested_at": "2026-11-25T22:58:02Z",
+      "approved_by": "jeffdaily",
+      "at": "2026-11-30T22:41:56Z"
+    }
+  },
+  "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "257dfb86f7d0d20722243c53b80008da65277148",
+      "failed_sha": null,
+      "started_at": "2026-11-23T19:44:05Z",
+      "completed_at": "2026-12-10T23:17:52Z",
+      "updated_at": "2026-12-10T23:17:52Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "validator",
+      "state": "completed",
+      "validated_prior": [
+        "73d889fe1d3ed4cb16dde1797758fdc92e210a31",
+        "ce77a440870d28f7d75737509b8e7e7d4a83ff61",
+        "bc24d33f2327389e251b59b3d5879fbe7b7055e9",
+        "4597f998a0070f3210498e0fb54165f7cdbe881b"
+      ]
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "257dfb86f7d0d20722243c53b80008da65277148",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-12-10T23:47:48Z",
+      "updated_at": "2026-12-10T23:47:48Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "73d889fe1d3ed4cb16dde1797758fdc92e210a31",
+        "ce77a440870d28f7d75737509b8e7e7d4a83ff61",
+        "bc24d33f2327389e251b59b3d5879fbe7b7055e9"
+      ]
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": null,
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": null,
+      "updated_at": "2026-11-06T03:26:37Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "intake"
+    }
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/wenet-e2e/wenet/blob/main/LICENSE",
+      "at": "2026-11-06T03:26:30Z"
+    }
+  ],
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "none",
+    "viable": true,
+    "summary": "Pure-PyTorch ASR toolkit; only .cu is a TensorRT plugin (NVIDIA-only deploy path, out of scope); optional k2 (MOAT, ROCm merged); validate on ROCm torch, maybe ROCm libtorch runtime option, docs PR",
+    "at": "2026-11-06T03:26:33Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx942",
+    "since": "2026-12-10T23:05:09Z",
+    "at": "2026-12-10T23:08:20Z"
+  },
+  "reviewed_sha": "257dfb86f7d0d20722243c53b80008da65277148",
+  "porting": null,
+  "fork_branch": "rocm-support",
+  "fork_branch_ruling": {
+    "branch": "rocm-support",
+    "previous": "rocm",
+    "by": "jeffdaily",
+    "at": "2026-12-10T23:02:30Z",
+    "reason": "fresh branch from upstream main after #2829/#2817; ruled 2026-12-10"
+  },
+  "review_pr": "https://github.com/AMD-Ecosystem/wenet/pull/1",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-11T00:07:24Z",
+    "head_sha": "257dfb86f7d0d20722243c53b80008da65277148",
+    "content_sha256": "1d19c07141805bf7947c0c6504957a695bdfe3053ff9f7c75b98c0c63e59e2b3",
+    "review_pr": "https://github.com/AMD-Ecosystem/wenet/pull/1"
+  },
+  "pr_url": "https://github.com/wenet-e2e/wenet/pull/2831",
+  "pr_number": 2831,
+  "pr_opened_at": "2026-12-11T00:08:41Z",
+  "pr_state": "merged",
+  "published_sha": "257dfb86f7d0d20722243c53b80008da65277148",
+  "pr_merged_at": "2026-12-15T06:14:08Z"
+}

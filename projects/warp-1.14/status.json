@@ -1,0 +1,238 @@
+{
+  "schema_version": 4,
+  "name": "warp-1.14",
+  "upstream_url": "https://github.com/NVIDIA/warp",
+  "fork_url": "https://github.com/AMD-Ecosystem/warp",
+  "fork_default_branch": "release-1.14",
+  "priority": 0.0,
+  "ext_type": "python-build-nvrtc",
+  "stage": "review-passed",
+  "adopted_at": "2026-11-18T17:38:39Z",
+  "updated_at": "2026-11-26T01:02:06Z",
+  "head_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+  "depends_on": [],
+  "waivers": {},
+  "platforms": {
+    "linux-gfx942": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-11-24T22:55:45Z",
+      "updated_at": "2026-11-24T22:55:45Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "4e0d02ab7eeb4af2be6380ff27c54d9bc8d43ef2",
+        "1c94e68bd54c28323ecb2a10a08ea89507cbfb6d"
+      ]
+    },
+    "windows-gfx1151": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-11-25T00:27:51Z",
+      "updated_at": "2026-11-25T00:27:51Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "planner",
+      "state": "completed"
+    },
+    "linux-gfx950": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+      "failed_sha": null,
+      "started_at": "2026-11-18T20:28:14Z",
+      "completed_at": "2026-11-24T22:36:19Z",
+      "updated_at": "2026-11-24T22:36:19Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "last_agent": "reviewer",
+      "state": "completed",
+      "validated_prior": [
+        "1c94e68bd54c28323ecb2a10a08ea89507cbfb6d"
+      ]
+    },
+    "linux-gfx1100": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-11-24T22:40:47Z",
+      "updated_at": "2026-11-24T22:40:47Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "4e0d02ab7eeb4af2be6380ff27c54d9bc8d43ef2"
+      ]
+    },
+    "linux-gfx90a": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+      "failed_sha": "4e0d02ab7eeb4af2be6380ff27c54d9bc8d43ef2",
+      "started_at": "2026-11-24T03:25:30Z",
+      "completed_at": "2026-11-24T22:53:20Z",
+      "updated_at": "2026-11-24T22:53:20Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "last_agent": "validator",
+      "validated_prior": [
+        "1c94e68bd54c28323ecb2a10a08ea89507cbfb6d"
+      ]
+    },
+    "linux-gfx1201": {
+      "blocked": false,
+      "blocked_reason": null,
+      "validated_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+      "failed_sha": null,
+      "started_at": null,
+      "completed_at": "2026-11-24T22:41:38Z",
+      "updated_at": "2026-11-24T22:41:38Z",
+      "stats": {
+        "tokens_total": 0,
+        "tokens_approx": true,
+        "wall_seconds": {
+          "thinking": 0,
+          "compile": 0,
+          "test": 0,
+          "misc": 0
+        },
+        "session_count": 0,
+        "first_session_at": null,
+        "last_session_at": null
+      },
+      "state": "completed",
+      "validated_prior": [
+        "4e0d02ab7eeb4af2be6380ff27c54d9bc8d43ef2",
+        "1c94e68bd54c28323ecb2a10a08ea89507cbfb6d"
+      ]
+    }
+  },
+  "license_spdx": "Apache-2.0",
+  "license_spdx_history": [
+    {
+      "from": null,
+      "to": "Apache-2.0",
+      "evidence": "https://github.com/NVIDIA/warp/blob/release-1.14/LICENSE.md",
+      "at": "2026-11-18T17:39:09Z"
+    }
+  ],
+  "fork_branch": "release/1.14.0.amd0",
+  "fork_branch_ruling": {
+    "branch": "release/1.14.0.amd0",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-11-18T17:39:10Z",
+    "reason": "Jeff Daily take-up ruling 2026-11-10 and base ruling 2026-11-11 (port/warp notes.md); start directed 2026-11-18"
+  },
+  "delivery": {
+    "mode": "fork-release",
+    "by": "Jeff Daily",
+    "at": "2026-11-19T22:22:28Z",
+    "tag_format": "v{version}+rocm10.2.{rev}"
+  },
+  "fork_url_ruling": {
+    "url": "https://github.com/AMD-Ecosystem/warp",
+    "previous": null,
+    "by": "jeffdaily",
+    "at": "2026-11-18T17:39:12Z",
+    "reason": "Jeff Daily take-up ruling 2026-11-10 and base ruling 2026-11-11 (port/warp notes.md); start directed 2026-11-18"
+  },
+  "intake": {
+    "verdict": "fork",
+    "reason": null,
+    "duplicate_effort": "AMD-Ecosystem/warp release/1.13.0.amd0 and amd-integration-halo (reference only by ruling 2026-11-11)",
+    "viable": true,
+    "summary": "Warp release-1.14 line: AMD-owned fork branch release/1.14.0.amd0 with wave64, wave32 and Windows support plus release wheels; taken up by ruling 2026-11-10",
+    "at": "2026-11-18T17:41:00Z"
+  },
+  "porting_released": {
+    "arch": "linux-gfx950",
+    "since": "2026-11-24T21:53:49Z",
+    "at": "2026-11-24T21:55:19Z"
+  },
+  "reviewed_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+  "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/39",
+  "pr_approval": {
+    "approved_by": "jeffdaily",
+    "at": "2026-11-26T00:59:11Z",
+    "head_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+    "content_sha256": "2a49093624be1de82f7aa25ad3b5f2ea0db5641b5d5f8c7c213b2ac80dd17120",
+    "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/39"
+  },
+  "release": {
+    "tag": "v1.14.0+rocm10.2.0",
+    "sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef",
+    "review_pr": "https://github.com/AMD-Ecosystem/warp/pull/39",
+    "approved_by": "jeffdaily",
+    "at": "2026-11-26T01:01:41Z",
+    "version": "1.14.0",
+    "rev": 0,
+    "review_closed_at": "2026-11-26T01:02:06Z"
+  },
+  "published_sha": "66ba4ffb31bce1bd822943cfc764c34eb21a8eef"
+}

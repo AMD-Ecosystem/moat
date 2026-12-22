@@ -1,0 +1,5 @@
+bzip2 1.0.8, as built for ROCm 10.2.0 by TheRock commit 9a27442c51d1857d642a0990bdd5de19a55226aa.
+Source: https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+sha256: ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+Build recipe, including any changes TheRock makes to the source before building:
+https://github.com/ROCm/TheRock/tree/9a27442c51d1857d642a0990bdd5de19a55226aa/third-party/sysdeps/common/bzip2
