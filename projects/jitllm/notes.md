@@ -4319,3 +4319,52 @@ python3 -m unittest discover -s scripts/tests
 ### For the next stage
 
 The porter round's carry-forward notes stand: `classify` calls the delta `mixed`, so `carry-forward ... source-class` is refused; the tool path for gfx942 and gfx1100 is `binary-equiv --host-checked`, and gfx950 (validation-failed at 0ecc2614) needs a validator run of at least the SDK-route CPU suite on its HIP-only SDK.
+
+## Validation 2026-12-22 (linux-gfx1100, Radeon Pro W7800; carry-forward 0ecc2614 -> 0804d27d)
+
+Requested by Jeff Daily: carry this platform's validation from 0ecc2614 ("Validation 2026-12-21 (linux-gfx1100 ...)") to the round 15 head 0804d27d with `carry-forward ... binary-equiv --host-checked`, after reading the delta and running `TornadoDevicesTest` with HIP as the default device and the CPU suite on both build routes. One AMD Radeon Pro W7800 48GB (gfx1100), `HIP_VISIBLE_DEVICES=0` (the dispatcher's), `ulimit -c 0`, `timeout` around every run. No lock taken, nothing pushed to the fork. No accelerator class, LFM2 run or bench was rerun, as Jeff specified: no main or kernel code changed.
+
+**Result: pass; carried forward (binary-equiv, host-checked).**
+
+### The delta
+
+`git diff 0ecc2614 0804d27d` (one commit, 0804d27d `[ROCm] Exempt HIP default GPUs from the Metal-only shuffle test`): `src/test/java/org/beehive/jitllm/backend/tornado/device/TornadoDevicesTest.java` only, 5+ / 3-. Three javadoc lines, the `if (!isMetal)` condition gaining `&& !TornadoDevices.targetHipDefaultsApply()`, and the assertion message. Nothing under `src/main`, no build file, no resource; test classes are not in the shipped jar, and the accelerator classes, LFM2 runs and bench do not load this class. `classify jitllm 0ecc2614 0804d27d`: `class=mixed arch_independent=False inert=False` (".java: unknown file type").
+
+### Toolchain
+
+- One `cp -a` of the val12 gfx1100 job's `tc/` (1.2 GB: JDK Temurin 21.0.13.1, private Maven repository `m2` with TornadoVM `8.3.0` and `8.3.0-jdk21`, TornadoVM v8.3.0 `8f699416` HIP+OpenCL dist for gfx1100, scripts). Its fixtures (`models`, 174 GB) hard-linked with `cp -al` because `/` had 45 GB free; they are only read. Nothing moved, nothing run in place.
+- Repointed: the per-file search (`find -type f -size -50M -print0 | xargs -0 -n 200 grep -l <val12 job>`) found 3631 files; the 1583 text files among them were rewritten with `sed`; the rest were the copied `var/hip-codecache` (deleted) and the three `libtornado-ck.so` (`patchelf --set-rpath`, from `$FLEET_VENV`). Relinked `jitllm`, `ocl/libOpenCL.so.1`, `tornadovm/bin/{bin,sdk}`. The copied `env.sh` pinned `HIP_VISIBLE_DEVICES=2` (val12's card); changed to this job's 0.
+- Check: a Python byte search of every regular file and symlink under `tc/` names no other job except meas11 composable_kernel `__FILE__` strings in the three `libtornado-ck.so` copies, ck-hip build objects and CMake compiler-probe binaries (ck-hip and cudf-hip), which nothing loads as a path, as earlier rounds recorded. Every RUNPATH, `JAVA_HOME`, `which java`, `which python3` (`$FLEET_VENV/bin` first on PATH) and `TORNADOVM_HOME` name this job.
+- `rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1100==10.2.0` and `patchelf` into `$FLEET_VENV` (the image's 10.1.0 untouched), `rocm-sdk init`; `hipconfig --version` 7.17.26434. `tornado --devices`: OpenCL 0:0-0:3 (DEFAULT 0:0; OpenCL ignores `HIP_VISIBLE_DEVICES`), HIP 1:0 `AMD Radeon Pro W7800 48GB`. So HIP is made the default with `JAVA_TOOL_OPTIONS=-Dtornado.hip.priority=50` (every such log shows `Picked up JAVA_TOOL_OPTIONS: -Dtornado.hip.priority=50`).
+- Fork cloned fresh into `projects/jitllm/src` (`moat-port` 0804d27d), `protect-fork` run; a detached worktree `wt-base` at 0ecc2614 in the job directory for the baseline run, removed afterwards. Script `tc/cf15.sh` and logs `logs/` are in the job directory (container-local).
+
+### Runs
+
+```
+./mvnw -B -o -Dtornadovm.sdk test -Dtest=TornadoDevicesTest -Dsurefire.failIfNoSpecifiedTests=false   # SDK route
+./mvnw -B -o -Dtornadovm.sdk clean install    # SDK route, TORNADOVM_HOME = the copied 8.3.0 HIP+OpenCL dist
+./mvnw -B -o clean install                    # default route, TORNADOVM_HOME unset (tornado 8.3.0-jdk21, cached in m2)
+python3 -m unittest discover -s scripts/tests
+./mvnw -B -o -Pspotless spotless:check
+```
+
+| run | tree | JAVA_TOOL_OPTIONS | result |
+|---|---|---|---|
+| TornadoDevicesTest, SDK route | 0ecc2614 | `-Dtornado.hip.priority=50` | **15 / 1 / 0 / 0**, BUILD FAILURE: `AssertionError: SUBGROUP_SHUFFLE_32 is verified for Metal only` (the failure round 15 fixes, as recorded on this GPU on 2026-12-21) |
+| TornadoDevicesTest, SDK route | 0804d27d | `-Dtornado.hip.priority=50` | **15 / 0 / 0 / 0**, BUILD SUCCESS |
+| CPU suite, SDK route | 0804d27d | `-Dtornado.hip.priority=50` | **1234 / 0 / 0 / 1**, BUILD SUCCESS (TornadoDevicesTest 15 / 0) |
+| CPU suite, default route | 0804d27d | `-Dtornado.hip.priority=50` | **1234 / 0 / 0 / 1**, BUILD SUCCESS (TornadoDevicesTest 15 / 0) |
+| CPU suite, SDK route | 0804d27d | empty | **1234 / 0 / 0 / 1**, BUILD SUCCESS (TornadoDevicesTest 15 / 0) |
+| CPU suite, default route | 0804d27d | empty | **1234 / 0 / 0 / 1**, BUILD SUCCESS (TornadoDevicesTest 15 / 0) |
+| scripts | 0804d27d | | 177 OK (14 skipped) |
+| spotless | 0804d27d | | BUILD SUCCESS |
+
+- The one skip on every suite run is the `ModelLoaderProviderBackendTest` assumption (`trueWithAnAcceleratorReportsTheResolvedBackend` on the last run), as before. `JITLLM_TEST_MODELS` = the hard-linked `models`. Each suite took about 30 s.
+- The 0ecc2614 failure with the option shows HIP 1:0 is the default device in these runs; the runs without it are the configuration the 2026-12-21 validation used, and pass as they did.
+
+### Gates
+
+- `python3 utils/jargon.py --port jitllm`: clean (after `git branch main origin/main` in the single-branch clone). `python3 utils/moatlib.py audit-commits jitllm`: OK.
+- CUDA no-regression: not rerun; recorded at 90728d53, and 90728d53..0804d27d touches no main code (docs, javadoc and this test file).
+- `git -C projects/jitllm/src status --porcelain`: clean; HEAD 0804d27d.
+- Recorded: `carry-forward jitllm linux-gfx1100 0804d27d binary-equiv --host-checked`, citing the delta read and the runs above.

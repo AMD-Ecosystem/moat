@@ -8,7 +8,7 @@
   "ext_type": "java-tornadovm",
   "stage": "review-passed",
   "adopted_at": "2026-11-17T19:23:49Z",
-  "updated_at": "2026-12-22T00:26:35Z",
+  "updated_at": "2026-12-22T00:39:14Z",
   "head_sha": "0804d27d9360d3c4c5be9809323013f40bb1d511",
   "depends_on": [
     "TornadoVM"
@@ -110,11 +110,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
+      "validated_sha": "0804d27d9360d3c4c5be9809323013f40bb1d511",
       "failed_sha": null,
       "started_at": "2026-12-17T20:10:16Z",
-      "completed_at": "2026-12-21T21:49:56Z",
-      "updated_at": "2026-12-21T21:49:56Z",
+      "completed_at": "2026-12-22T00:39:14Z",
+      "updated_at": "2026-12-22T00:39:14Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -128,7 +128,19 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "state": "completed"
+      "state": "completed",
+      "validated_prior": [
+        "0ecc2614059f4c18ab2a725e2f5cddb6935004f1"
+      ],
+      "carry_forward": {
+        "from": "0ecc2614059f4c18ab2a725e2f5cddb6935004f1",
+        "to": "0804d27d9360d3c4c5be9809323013f40bb1d511",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "read 0ecc2614..0804d27d: one test file (TornadoDevicesTest.java), no main code, build file or resource, not in the shipped jar; on this W7800 with -Dtornado.hip.priority=50 TornadoDevicesTest 15/1 at ",
+        "at": "2026-12-22T00:39:14Z",
+        "host_checked": true
+      }
     }
   },
   "license_spdx": "Apache-2.0",
