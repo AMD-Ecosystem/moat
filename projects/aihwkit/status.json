@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-12-22T05:13:12Z",
+  "updated_at": "2026-12-22T05:14:10Z",
   "head_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
@@ -192,7 +192,7 @@
   "fix": {
     "branch": "moat-sync-f420245",
     "base_sha": "f708ce6999ff53713a28821ff1750af57be84721",
-    "review_pr": null,
+    "review_pr": "https://github.com/AMD-Ecosystem/aihwkit/pull/3",
     "opened_at": "2026-12-21T20:54:21Z",
     "kind": "sync",
     "upstream_sha": "f420245ee2999e98916cad6ee98bbab87c6e6d63"
