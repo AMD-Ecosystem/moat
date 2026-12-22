@@ -87,6 +87,32 @@
       "upstream_issue": null,
       "created_at": "2026-12-21T23:23:36Z",
       "decided": null
+    },
+    {
+      "id": "torch-symm-mem-signal-hang-gfx1100",
+      "kind": "rocm-bug-report",
+      "component": "pytorch",
+      "summary": "PyTorch symmetric memory on two Radeon PRO W7800 (gfx1100, PCIe peers, peer access True), ROCm 10.2.0 TheRock wheels: get_symm_mem_workspace rendezvous succeeds, then barrier() and put_signal/wait_signal never complete. torch 2.13.0+rocm10.2.0: both ranks hang in the signal round trip and in barrier; torch 2.15.0+rocm10.2.0: the rank that waits after its peer signalled completes, the rank that was already waiting never sees the later signal. physicsnemo's halo_scatter auto-selects this transport when the rendezvous works, so its domain-parallel halo ops hang by default on this host (funcol works). Reproducer symm_sig.py in projects/physicsnemo/notes.md (Validation 2026-12-22, linux-gfx1100). Not checked on a newer ROCm nightly or on gfx1201.",
+      "refs": [
+        "projects/physicsnemo/notes.md#validation-2026-12-22-linux-gfx1100"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T09:36:38Z",
+      "decided": null
+    },
+    {
+      "id": "torch-inductor-cache-cross-rank-device",
+      "kind": "other",
+      "component": null,
+      "summary": "PyTorch 2.13.0+rocm10.2.0 Inductor/AOTAutograd cache: with one TORCHINDUCTOR_CACHE_DIR shared by two torchrun ranks, test_compile_ops.py::test_compile_sdpa_chunked_decode_sharded_q[cuda:0-bf16-prime-local-inductor] loads a compiled backward built by the other rank, whose gradient lands on the other rank's device (DistBackendError: Attempt to perform collective on tensor not on device passed to init_process_group; the peer rank then waits forever). Cold cache or TORCHINDUCTOR_FX_GRAPH_CACHE=0 TORCHINDUCTOR_AUTOGRAD_CACHE=0: passes; warm shared cache: fails 2 of 2. Device-independent mechanism, so likely on CUDA too; not checked on NVIDIA or a newer torch.",
+      "refs": [
+        "projects/physicsnemo/notes.md#validation-2026-12-22-linux-gfx1100"
+      ],
+      "status": "open",
+      "upstream_issue": null,
+      "created_at": "2026-12-22T09:36:38Z",
+      "decided": null
     }
   ]
 }
