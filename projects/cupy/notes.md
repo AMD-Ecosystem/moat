@@ -995,6 +995,673 @@ Other gates: CUDA compile gate not run on this host (the delta is Python annotat
 
 **Verdict: windows-gfx1151 completed at a6e01258f.** No new port defects.
 
+## Completeness audit round 2026-12-22 (porter, linux-gfx942)
+
+Asked for by jeff after cuCIM's planner found `Device().attributes` and `cudaDevAttr*` wrong on ROCm 10.2: compare every value CuPy's HIP build hard-codes with ROCm's own headers, fix the mismatches, test values and not types, and account for every test the suite skips on HIP. Fork ROCm/cupy, branch `moat-fix-10467`, 21 commits on a6e01258f, tip **761155aac**. The upstream PR and `moat-port` are untouched, and so is the `cupy-14.2` release line, which takes the same commits later for v14.2.0-amd1. The deferral is `hip-device-attribute-enum` here; cucim's `cupy-hip-device-attribute-enum` is closed as moved.
+
+### Results
+
+- 58 of 478 hard-coded values were wrong or missing at a6e01258f. All are fixed; the tip has 503 values and no mismatch. The full table is at the end of this section.
+- The suite found worse than wrong constants. `A @ x` and `A.sum()` gave wrong numbers without an error for sparse matrices with 64-bit indices, and fourteen public functions did not compile for some or all inputs on HIP.
+- Full suite, a6e01258f against the tip, compared per test id: 450 failures became 182, 3869 xfails and 300 skips became passes, and no test regressed. This platform had no earlier validation of cupy, so the baseline is a6e01258f run here.
+
+### Mismatches found and fixed
+
+| family | what was wrong at a6e01258f | commit |
+|---|---|---|
+| device attributes (44) | all but 2 of the 46 `cudaDevAttr*` values used an old numbering: `MaxThreadsPerBlock` read 0, `WarpSize` 1. They come from the HIP header now, and 25 attributes were added | 01a504e26 |
+| pointer memory type (2) | pinned host memory reported as device (2, now 1), ordinary host memory as pinned (1, now 0) | 07572d682 |
+| runtime error (1) | `cudaErrorContextIsDestroyed` was 999, HIP's unknown error; now 709 | d408c2649 |
+| status tables (8) | hipBLAS 10 and 11, rocBLAS 13 to 15, hipRAND 1000, RCCL 7 and 8 had no name, so raising the error was a `KeyError` | 019bb9e75 |
+| hipBLAS datatypes (3) | `CUDA_R_16BF`, `CUDA_R_32I` and `CUDA_C_32I` threw a C++ exception that ended the interpreter | f00db3aaa, 14ade418d |
+
+### Other defects fixed
+
+| defect on HIP | commit |
+|---|---|
+| Products of CSR or CSC matrices with 64-bit indices and dense arrays, and `sum()`, silently wrong: the legacy `csrmv` and `csrmm2` read the indices as 32-bit | cff6c8d49 |
+| Dense arrays without non-zeros could not be converted to sparse and back | 5a4eec0d3 |
+| `spsolve_triangular` raised `AttributeError` for COO input | 65e1adbe4 |
+| `bitwise_and.at`, `bitwise_or.at` and `bitwise_xor.at` did not compile for int64 | a34fd01f5 |
+| `bitwise_count`, `wofz` and complex linear `chirp` did not compile | 0260a7e03 |
+| `digamma`, `dawsn`, `erfi`, `lambertw`, `sici` and `shichi` did not compile for complex input | 761155aac |
+| `cumsum` and `cumprod` along an axis longer than 512 did not compile (upstream 55748ada6) | 6ad1ba963 |
+| bfloat16 kernels did not compile (upstream 87d84d41c; also dabe4f9e9 above) | ec7b8601c |
+| Kernels that include C++ standard headers did not compile with the ROCm 10.2 Python packages, `random.choice` among them. Our own fix 2a1edfad9 from the release line; it was not part of the request, and 216 tests failed without it | 3aaa1ad93 |
+
+The rest are test-only: 71e823139, f181762b8, de66682d8, 66c627e19, 11eb84994, 3badd9f53.
+
+### Build
+
+gfx942 (MI300X, wave64), TheRock pip ROCm 10.2.0 (HIP 7.17.26434), Python 3.11, setuptools 84.2.1, Cython 3.2.4, numpy 2.0.2, scipy 1.17.1.
+
+```bash
+export ROCM_HOME=$JOB/venv-base-links/_rocm_sdk_devel
+export PATH="$FLEET_VENV/bin:$ROCM_HOME/bin:$PATH" LD_LIBRARY_PATH="$ROCM_HOME/lib"
+export CUPY_INSTALL_USE_HIP=1 HCC_AMDGPU_TARGET=gfx942 CUPY_NUM_BUILD_JOBS=64 CUPY_NUM_NVCC_THREADS=2
+utils/timeit.sh cupy compile -- bash -c "cd projects/cupy/src && python setup.py build_ext --inplace -v"
+```
+
+**Build clean, or `touch` every `.pyx` first.** Cython does not see that `_runtime_enum.pxd` changed, and an incremental build kept the old constants in 57 of 65 modules. A clean copy built 64 extensions, and the audit against it gives the same table.
+
+Unset `LD_LIBRARY_PATH` before running MOAT's own tools: with it set, `git push` from inside `moatlib.py` and `deferred.py` failed three times without a reason.
+
+### Tests
+
+`ulimit -c 0`, one GPU pinned, a timeout around every run, `PYTHONPATH` = the tree, `CUPY_TEST_GPU_LIMIT=1 CUPY_TEST_FULL_COMBINATION=0 GPU_MAX_HW_QUEUES=1`:
+
+```bash
+python -m pytest -n 6 -rfEX --timeout 600 -p no:cacheprovider -q --junitxml=<out>.xml <file or directory>
+```
+
+| | a6e01258f | tip |
+|---|---|---|
+| passed | 98457 | 102888 |
+| failed | 450 | 205, of which 23 pass since the last two commits |
+| skipped | 7842 | 7547 |
+| xfailed | 4725 | 856 |
+
+The full run was at 11eb84994. The three commits after it change `_routines_math.pyx`, seven files in `cupyx/scipy/special` and two test files; every test file they touch, and `special_tests`, `math_tests` except `test_arithmetic.py`, `cuda_tests`, `stats_tests` and `test_cusparse.py`, ran again at the tip (6614 passed; the 4 failures are the launch-size ones below).
+
+`test_bfloat16.py` skips itself with numpy 2.0. With numpy 2.2.6 and ml_dtypes 0.5.4 it gives 132 passed and 2 xfailed; a6e01258f gives 127 failed.
+
+New tests, each failing at a6e01258f: `test_device_attributes_values`, `test_constants_match_hip_header` (compares with the header through a hipcc kernel), the pointer type test, `test_hip_status_names`, `test_status_names`, `test_hip_gemm_ex_int8` (ends the interpreter there), `TestInt64DenseProduct`. `cudaErrorContextIsDestroyed` has no test because Python cannot reach it.
+
+The 182 failures left, all present at a6e01258f:
+
+| count | tests | reason |
+|---|---|---|
+| 145 | spline interpolation, `spsolve` | CuPy has no HIP path for `csrlsvqr`, which hipSOLVER 10.2 has |
+| 12 | `test_rfft_input_alignment` | hipFFT's float32 error, 1.5e-3 against a tolerance of 1e-3 |
+| 7 | `TestRotate` | rounding |
+| 4 | `TestSVD` loop | 2.29e-13 against 2.27e-13 |
+| 4 | `TestBatchScanSizeOverInt32Max` | more than 2^32 work items in one dimension, which HIP refuses |
+| 2 | `test_pow_python_scalar_fastpath` | complex64 `pow`, relative error 4e-7 |
+| 2 | `TestUfuncSlow` | the 600 s timeout |
+| 5 | `test_optimize`, `test_installed`, `TestCubHistogram` | this environment: no optuna, CuPy not installed as a package, pytest 7.3 |
+| 1 | `TestEigsh::test_clustered_large_k_gaussian` | intermittent: failed 3 of 6 repeats on each tree, once with an eigenvalue of 56.4 instead of 50. It passed in the baseline's full run and failed in the tip's. One baseline repeat crashed the interpreter |
+
+### Skip and xfail inventory
+
+Every HIP condition in the tests was switched off and the tests run on ROCm 10.2. A skip raised inside a dtype loop counts as a pass in the report, so the reports alone do not show them. The port's own commits had added no skip. Against v14.2.0, five conditions came from upstream's main: `TestInt8Tensordot`, `TestMatmulInt8`, `test_lsqr_rejects_complex`, the CSC xfail of `TestEigshSM`, and `test_spsm_reuse`.
+
+Removed because the tests pass:
+
+| group | reason it gave |
+|---|---|
+| CSR, CSC and DIA arithmetic, transposed products, empty matrices (about 3,500 xfails) | "may be buggy", null pointers |
+| generic hipSPARSE products and `spsm` in `test_cusparse.py` | "may be buggy" |
+| int8 `matmul` and `tensordot` | "NVIDIA-only"; only the fallback warning test is |
+| float16 `atomicAdd`, int64 bitwise `at` | "not supported in HIP"; the first is, the second is now |
+| 32-bit boundary arrays, managed memory in DLPack, indexing, `tobytes` | old ROCm errors |
+| median and percentile filters, `extrema`, `fftconvolve`, `oaconvolve` | old ROCm errors |
+| `polyfit` of degree 0, complex `roots`, `delete`, `broadcast_arrays`, `dgmm` with a negative increment | "may have a bug" |
+| Thrust sorts, `equal`, `mismatch`, `swap_ranges` | compile errors |
+| chi-square, Poisson and binomial distributions | "failures observed on HIP" |
+
+Kept, with the reason as checked:
+
+| group | reason |
+|---|---|
+| `eig`, `eigvals` | rocSOLVER 10.2 has no `geev` |
+| `lsqr`, `csrlsvqr`, `spsolve`, splines | no HIP path in CuPy; hipSOLVER 10.2 has `csrlsvqr` |
+| cooperative groups, `channelize_poly` | CuPy raises "not supported on HIP" |
+| textures (four places, one a whole module) | CuPy's HIP stubs do nothing |
+| async allocator, memory pools, graphs | CuPy's HIP stubs return an error; graph capture partly works |
+| hipFFT callbacks, multi-GPU FFT | CuPy raises on HIP |
+| `PlanNd` for C2R | CuPy uses `Plan1d` on HIP |
+| `PlanNd` with axes (0, 1) | passes now, but `_default_fft_func` still avoids it because of ROCm 3.5; left, since it only costs speed |
+| Thrust set operations | do not compile |
+| `csrgemm` transposed | hipSPARSE returns NOT_SUPPORTED |
+| `csrsm2` with `'H'` | not supported for CSC and complex data |
+| `affine_transform`, `shift` and `rotate` to integers | off by 1 to 3 in under 1% of the elements |
+| `lfilter_zi` with zeros `(1, 2)` | GPU memory fault in the SVD; the skip still says SIGABRT |
+| `delaunay` pathological data | hangs |
+| `LOBPCG::test_maxit_None` | still fails |
+| mdspan, Jitify, cubin and ptx, context API, stream 0 in DLPack, CUDA warnings, dynamic parallelism, name expression cache, cuSPARSE version table | CUDA only |
+| hiprtc `#error`, "clearing memo" | pass now; left because the reasons describe order-dependent failures |
+| conditions on ROCm before 5 | never true on a supported ROCm; dead code left alone |
+| managed memory DLPack to CPU | HIP makes a copy, CUDA shares the memory |
+
+HIP has these functions, but CuPy's stubs still return `hipErrorUnknown`: host register and unregister, `DeviceSetLimit`, `MallocAsync` and memory pools, arrays and 2D and 3D copies, `GraphUpload`, `cuLink*`, occupancy, cooperative launch. The texture object stubs return success and do nothing.
+
+### What the review must check
+
+1. **nvcc compile on the mi355 host is owed.** Files CUDA also compiles: `_runtime_enum.pxd`, `_routines_binary.pyx`, `_routines_math.pyx`, `atomics.cuh`, `bfloat16.cuh`, `cublas.pyx`, `curand.pyx`, `cusolver.pyx`, `nccl.pyx`, `_waveforms.py`, `cupyx/scipy/special/_xsf.py` and the seven functions using it. Run `test_special`, `test_waveforms` and `test_elementwise.py -k bitwise_count` there. The CUDA constants were not edited.
+2. **Random streams change on HIP.** The generators size their state from `MaxThreadsPerBlock` and others, which now read correctly (XORWOW: 622592 states, was 2048). `default_rng(0)` gives the same first 2048 values and different ones after that. The legacy `RandomState` is unchanged.
+3. **The removed conditions were checked only on gfx942 with ROCm 10.2.** Wave32 and ROCm 7 are not covered.
+4. **3aaa1ad93 is an addition to the request.** It can be left out without touching the other commits, but 216 tests then fail with the ROCm Python packages.
+5. For the squash list: f00db3aaa, ec7b8601c and 6ad1ba963 are upstream commits with upstream's messages, so the commit gate reports the first two (no disclosure, no Test Plan, no prefix). 71e823139 is titled `lint` and removes an unused import, which the gate accepts only for whitespace. f181762b8 says that the conditions left name a function or a ROCm before 5; `test_maxit_None` is a third kind.
+6. Texture limits in `Device().attributes` differ between processes on MI300X (0, 32767, 2147483647). The enum values are right, so HIP seems to return uninitialized memory.
+7. GitHub reports that the fork moved from `ROCm/cupy` to `AMD-Ecosystem/cupy`. The push went through the redirect; `fork_url` in `status.json` still has the old name.
+8. `GPUDirectRDMA*` attributes are left out: ROCm 10.2 has them and ROCm 7.0 does not.
+
+### Full table
+
+The comparison reads the values from the built modules and from a program compiled against the ROCm 10.2 headers. "absent" means that side had no entry.
+
+| family | CuPy name | value at a6e01258f | value now | ROCm 10.2 header name | header value | match at a6e01258f | match now |
+|---|---|---|---|---|---|---|---|
+| runtime | CUDA_C_16F | 6 | 6 | HIP_C_16F | 6 | yes | yes |
+| runtime | CUDA_C_32F | 4 | 4 | HIP_C_32F | 4 | yes | yes |
+| runtime | CUDA_C_32I | 11 | 11 | HIP_C_32I | 11 | yes | yes |
+| runtime | CUDA_C_64F | 5 | 5 | HIP_C_64F | 5 | yes | yes |
+| runtime | CUDA_C_8I | 7 | 7 | HIP_C_8I | 7 | yes | yes |
+| runtime | CUDA_C_8U | 9 | 9 | HIP_C_8U | 9 | yes | yes |
+| runtime | CUDA_R_16BF | 14 | 14 | HIP_R_16BF | 14 | yes | yes |
+| runtime | CUDA_R_16F | 2 | 2 | HIP_R_16F | 2 | yes | yes |
+| runtime | CUDA_R_32F | 0 | 0 | HIP_R_32F | 0 | yes | yes |
+| runtime | CUDA_R_32I | 10 | 10 | HIP_R_32I | 10 | yes | yes |
+| runtime | CUDA_R_64F | 1 | 1 | HIP_R_64F | 1 | yes | yes |
+| runtime | CUDA_R_8I | 3 | 3 | HIP_R_8I | 3 | yes | yes |
+| runtime | CUDA_R_8U | 8 | 8 | HIP_R_8U | 8 | yes | yes |
+| runtime | cudaAddressModeBorder | 3 | 3 | hipAddressModeBorder | 3 | yes | yes |
+| runtime | cudaAddressModeClamp | 1 | 1 | hipAddressModeClamp | 1 | yes | yes |
+| runtime | cudaAddressModeMirror | 2 | 2 | hipAddressModeMirror | 2 | yes | yes |
+| runtime | cudaAddressModeWrap | 0 | 0 | hipAddressModeWrap | 0 | yes | yes |
+| runtime | cudaArrayDefault | 0 | 0 | hipArrayDefault | 0 | yes | yes |
+| runtime | cudaArraySurfaceLoadStore | 2 | 2 | hipArraySurfaceLoadStore | 2 | yes | yes |
+| runtime | cudaChannelFormatKindFloat | 2 | 2 | hipChannelFormatKindFloat | 2 | yes | yes |
+| runtime | cudaChannelFormatKindNone | 3 | 3 | hipChannelFormatKindNone | 3 | yes | yes |
+| runtime | cudaChannelFormatKindSigned | 0 | 0 | hipChannelFormatKindSigned | 0 | yes | yes |
+| runtime | cudaChannelFormatKindUnsigned | 1 | 1 | hipChannelFormatKindUnsigned | 1 | yes | yes |
+| runtime | cudaCpuDeviceId | -1 | -1 | hipCpuDeviceId | -1 | yes | yes |
+| device attributes | cudaDevAttrAsyncEngineCount | absent | 2 | hipDeviceAttributeAsyncEngineCount | 2 | absent | yes |
+| device attributes | cudaDevAttrCanMapHostMemory | 40 | 3 | hipDeviceAttributeCanMapHostMemory | 3 | NO | yes |
+| device attributes | cudaDevAttrCanUseHostPointerForRegisteredMem | absent | 4 | hipDeviceAttributeCanUseHostPointerForRegisteredMem | 4 | absent | yes |
+| device attributes | cudaDevAttrClockRate | 11 | 5 | hipDeviceAttributeClockRate | 5 | NO | yes |
+| device attributes | cudaDevAttrComputeMode | 15 | 6 | hipDeviceAttributeComputeMode | 6 | NO | yes |
+| device attributes | cudaDevAttrComputePreemptionSupported | absent | 7 | hipDeviceAttributeComputePreemptionSupported | 7 | absent | yes |
+| device attributes | cudaDevAttrConcurrentKernels | 20 | 8 | hipDeviceAttributeConcurrentKernels | 8 | NO | yes |
+| device attributes | cudaDevAttrConcurrentManagedAccess | 49 | 9 | hipDeviceAttributeConcurrentManagedAccess | 9 | NO | yes |
+| device attributes | cudaDevAttrCooperativeLaunch | 26 | 10 | hipDeviceAttributeCooperativeLaunch | 10 | NO | yes |
+| device attributes | cudaDevAttrCooperativeMultiDeviceLaunch | 27 | 11 | hipDeviceAttributeCooperativeMultiDeviceLaunch | 11 | NO | yes |
+| device attributes | cudaDevAttrDirectManagedMemAccessFromHost | 48 | 13 | hipDeviceAttributeDirectManagedMemAccessFromHost | 13 | NO | yes |
+| device attributes | cudaDevAttrEccEnabled | 41 | 0 | hipDeviceAttributeEccEnabled | 0 | NO | yes |
+| device attributes | cudaDevAttrGlobalL1CacheSupported | absent | 14 | hipDeviceAttributeGlobalL1CacheSupported | 14 | absent | yes |
+| device attributes | cudaDevAttrGlobalMemoryBusWidth | 13 | 59 | hipDeviceAttributeMemoryBusWidth | 59 | NO | yes |
+| device attributes | cudaDevAttrGpuOverlap | absent | 12 | hipDeviceAttributeDeviceOverlap | 12 | absent | yes |
+| device attributes | cudaDevAttrHostNativeAtomicSupported | absent | 15 | hipDeviceAttributeHostNativeAtomicSupported | 15 | absent | yes |
+| device attributes | cudaDevAttrHostRegisterSupported | absent | 90 | hipDeviceAttributeHostRegisterSupported | 90 | absent | yes |
+| device attributes | cudaDevAttrIntegrated | 25 | 16 | hipDeviceAttributeIntegrated | 16 | NO | yes |
+| device attributes | cudaDevAttrIsMultiGpuBoard | 24 | 17 | hipDeviceAttributeIsMultiGpuBoard | 17 | NO | yes |
+| device attributes | cudaDevAttrKernelExecTimeout | 39 | 18 | hipDeviceAttributeKernelExecTimeout | 18 | NO | yes |
+| device attributes | cudaDevAttrL2CacheSize | 16 | 19 | hipDeviceAttributeL2CacheSize | 19 | NO | yes |
+| device attributes | cudaDevAttrLocalL1CacheSupported | absent | 20 | hipDeviceAttributeLocalL1CacheSupported | 20 | absent | yes |
+| device attributes | cudaDevAttrManagedMemory | 47 | 24 | hipDeviceAttributeManagedMemory | 24 | NO | yes |
+| device attributes | cudaDevAttrMaxBlockDimX | 1 | 26 | hipDeviceAttributeMaxBlockDimX | 26 | NO | yes |
+| device attributes | cudaDevAttrMaxBlockDimY | 2 | 27 | hipDeviceAttributeMaxBlockDimY | 27 | NO | yes |
+| device attributes | cudaDevAttrMaxBlockDimZ | 3 | 28 | hipDeviceAttributeMaxBlockDimZ | 28 | NO | yes |
+| device attributes | cudaDevAttrMaxBlocksPerMultiprocessor | absent | 25 | hipDeviceAttributeMaxBlocksPerMultiProcessor | 25 | absent | yes |
+| device attributes | cudaDevAttrMaxGridDimX | 4 | 29 | hipDeviceAttributeMaxGridDimX | 29 | NO | yes |
+| device attributes | cudaDevAttrMaxGridDimY | 5 | 30 | hipDeviceAttributeMaxGridDimY | 30 | NO | yes |
+| device attributes | cudaDevAttrMaxGridDimZ | 6 | 31 | hipDeviceAttributeMaxGridDimZ | 31 | NO | yes |
+| device attributes | cudaDevAttrMaxPitch | 36 | 58 | hipDeviceAttributeMaxPitch | 58 | NO | yes |
+| device attributes | cudaDevAttrMaxRegistersPerBlock | 10 | 71 | hipDeviceAttributeMaxRegistersPerBlock | 71 | NO | yes |
+| device attributes | cudaDevAttrMaxRegistersPerMultiprocessor | absent | 72 | hipDeviceAttributeMaxRegistersPerMultiprocessor | 72 | absent | yes |
+| device attributes | cudaDevAttrMaxSharedMemoryPerBlock | 7 | 74 | hipDeviceAttributeMaxSharedMemoryPerBlock | 74 | NO | yes |
+| device attributes | cudaDevAttrMaxSharedMemoryPerBlockOptin | absent | 75 | hipDeviceAttributeSharedMemPerBlockOptin | 75 | absent | yes |
+| device attributes | cudaDevAttrMaxSharedMemoryPerMultiprocessor | 23 | 76 | hipDeviceAttributeSharedMemPerMultiprocessor | 76 | NO | yes |
+| device attributes | cudaDevAttrMaxSurface1DWidth | absent | 32 | hipDeviceAttributeMaxSurface1D | 32 | absent | yes |
+| device attributes | cudaDevAttrMaxSurfaceCubemapWidth | absent | 37 | hipDeviceAttributeMaxSurfaceCubemap | 37 | absent | yes |
+| device attributes | cudaDevAttrMaxTexture1DLinearWidth | absent | 41 | hipDeviceAttributeMaxTexture1DLinear | 41 | absent | yes |
+| device attributes | cudaDevAttrMaxTexture1DMipmappedWidth | absent | 42 | hipDeviceAttributeMaxTexture1DMipmap | 42 | absent | yes |
+| device attributes | cudaDevAttrMaxTexture1DWidth | 28 | 39 | hipDeviceAttributeMaxTexture1DWidth | 39 | NO | yes |
+| device attributes | cudaDevAttrMaxTexture2DHeight | 30 | 44 | hipDeviceAttributeMaxTexture2DHeight | 44 | NO | yes |
+| device attributes | cudaDevAttrMaxTexture2DWidth | 29 | 43 | hipDeviceAttributeMaxTexture2DWidth | 43 | NO | yes |
+| device attributes | cudaDevAttrMaxTexture3DDepth | 33 | 51 | hipDeviceAttributeMaxTexture3DDepth | 51 | NO | yes |
+| device attributes | cudaDevAttrMaxTexture3DHeight | 32 | 50 | hipDeviceAttributeMaxTexture3DHeight | 50 | NO | yes |
+| device attributes | cudaDevAttrMaxTexture3DWidth | 31 | 49 | hipDeviceAttributeMaxTexture3DWidth | 49 | NO | yes |
+| device attributes | cudaDevAttrMaxTextureCubemapWidth | absent | 53 | hipDeviceAttributeMaxTextureCubemap | 53 | absent | yes |
+| device attributes | cudaDevAttrMaxThreadsPerBlock | 0 | 56 | hipDeviceAttributeMaxThreadsPerBlock | 56 | NO | yes |
+| device attributes | cudaDevAttrMaxThreadsPerMultiProcessor | 17 | 57 | hipDeviceAttributeMaxThreadsPerMultiProcessor | 57 | NO | yes |
+| device attributes | cudaDevAttrMemoryClockRate | 12 | 60 | hipDeviceAttributeMemoryClockRate | 60 | NO | yes |
+| device attributes | cudaDevAttrMemoryPoolSupportedHandleTypes | absent | 91 | hipDeviceAttributeMemoryPoolSupportedHandleTypes | 91 | absent | yes |
+| device attributes | cudaDevAttrMemoryPoolsSupported | 0 | 88 | hipDeviceAttributeMemoryPoolsSupported | 88 | NO | yes |
+| device attributes | cudaDevAttrMultiGpuBoardGroupID | absent | 62 | hipDeviceAttributeMultiGpuBoardGroupID | 62 | absent | yes |
+| device attributes | cudaDevAttrMultiProcessorCount | 14 | 63 | hipDeviceAttributeMultiprocessorCount | 63 | NO | yes |
+| device attributes | cudaDevAttrPageableMemoryAccess | 50 | 65 | hipDeviceAttributePageableMemoryAccess | 65 | NO | yes |
+| device attributes | cudaDevAttrPageableMemoryAccessUsesHostPageTables | 51 | 66 | hipDeviceAttributePageableMemoryAccessUsesHostPageTables | 66 | NO | yes |
+| device attributes | cudaDevAttrPciBusId | 21 | 67 | hipDeviceAttributePciBusId | 67 | NO | yes |
+| device attributes | cudaDevAttrPciDeviceId | 22 | 68 | hipDeviceAttributePciDeviceId | 68 | NO | yes |
+| device attributes | cudaDevAttrPciDomainId | absent | 69 | hipDeviceAttributePciDomainId | 69 | absent | yes |
+| device attributes | cudaDevAttrReservedSharedMemoryPerBlock | absent | 73 | hipDeviceAttributeReservedSharedMemPerBlock | 73 | absent | yes |
+| device attributes | cudaDevAttrSingleToDoublePrecisionPerfRatio | absent | 77 | hipDeviceAttributeSingleToDoublePrecisionPerfRatio | 77 | absent | yes |
+| device attributes | cudaDevAttrStreamPrioritiesSupported | absent | 78 | hipDeviceAttributeStreamPrioritiesSupported | 78 | absent | yes |
+| device attributes | cudaDevAttrSurfaceAlignment | absent | 79 | hipDeviceAttributeSurfaceAlignment | 79 | absent | yes |
+| device attributes | cudaDevAttrTccDriver | absent | 80 | hipDeviceAttributeTccDriver | 80 | absent | yes |
+| device attributes | cudaDevAttrTextureAlignment | 37 | 81 | hipDeviceAttributeTextureAlignment | 81 | NO | yes |
+| device attributes | cudaDevAttrTexturePitchAlignment | 38 | 82 | hipDeviceAttributeTexturePitchAlignment | 82 | NO | yes |
+| device attributes | cudaDevAttrTotalConstantMemory | 8 | 83 | hipDeviceAttributeTotalConstantMemory | 83 | NO | yes |
+| device attributes | cudaDevAttrUnifiedAddressing | absent | 85 | hipDeviceAttributeUnifiedAddressing | 85 | absent | yes |
+| device attributes | cudaDevAttrWarpSize | 9 | 87 | hipDeviceAttributeWarpSize | 87 | NO | yes |
+| runtime | cudaFilterModeLinear | 1 | 1 | hipFilterModeLinear | 1 | yes | yes |
+| runtime | cudaFilterModePoint | 0 | 0 | hipFilterModePoint | 0 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsConditionalNodeParams | 32768 | 32768 | hipGraphDebugDotFlagsConditionalNodeParams | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| runtime | cudaGraphDebugDotFlagsEventNodeParams | 64 | 64 | hipGraphDebugDotFlagsEventNodeParams | 64 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsExtSemasSignalNodeParams | 128 | 128 | hipGraphDebugDotFlagsExtSemasSignalNodeParams | 128 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsExtSemasWaitNodeParams | 256 | 256 | hipGraphDebugDotFlagsExtSemasWaitNodeParams | 256 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsHandles | 1024 | 1024 | hipGraphDebugDotFlagsHandles | 1024 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsHostNodeParams | 32 | 32 | hipGraphDebugDotFlagsHostNodeParams | 32 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsKernelNodeAttributes | 512 | 512 | hipGraphDebugDotFlagsKernelNodeAttributes | 512 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsKernelNodeParams | 4 | 4 | hipGraphDebugDotFlagsKernelNodeParams | 4 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsMemcpyNodeParams | 8 | 8 | hipGraphDebugDotFlagsMemcpyNodeParams | 8 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsMemsetNodeParams | 16 | 16 | hipGraphDebugDotFlagsMemsetNodeParams | 16 | yes | yes |
+| runtime | cudaGraphDebugDotFlagsVerbose | 1 | 1 | hipGraphDebugDotFlagsVerbose | 1 | yes | yes |
+| runtime | cudaInvalidDeviceId | -2 | -2 | hipInvalidDeviceId | -2 | yes | yes |
+| runtime | cudaIpcMemLazyEnablePeerAccess | 1 | 1 | hipIpcMemLazyEnablePeerAccess | 1 | yes | yes |
+| runtime | cudaLimitDevRuntimePendingLaunchCount | 4 | 4 | hipLimitDevRuntimePendingLaunchCount | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| runtime | cudaLimitDevRuntimeSyncDepth | 3 | 3 | hipLimitDevRuntimeSyncDepth | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| runtime | cudaLimitMallocHeapSize | 2 | 2 | hipLimitMallocHeapSize | 2 | yes | yes |
+| runtime | cudaLimitMaxL2FetchGranularity | 5 | 5 | hipLimitMaxL2FetchGranularity | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| runtime | cudaLimitPrintfFifoSize | 1 | 1 | hipLimitPrintfFifoSize | 1 | yes | yes |
+| runtime | cudaLimitStackSize | 0 | 0 | hipLimitStackSize | 0 | yes | yes |
+| runtime | cudaMemAdviseSetAccessedBy | 5 | 5 | hipMemAdviseSetAccessedBy | 5 | yes | yes |
+| runtime | cudaMemAdviseSetPreferredLocation | 3 | 3 | hipMemAdviseSetPreferredLocation | 3 | yes | yes |
+| runtime | cudaMemAdviseSetReadMostly | 1 | 1 | hipMemAdviseSetReadMostly | 1 | yes | yes |
+| runtime | cudaMemAdviseUnsetAccessedBy | 6 | 6 | hipMemAdviseUnsetAccessedBy | 6 | yes | yes |
+| runtime | cudaMemAdviseUnsetPreferredLocation | 4 | 4 | hipMemAdviseUnsetPreferredLocation | 4 | yes | yes |
+| runtime | cudaMemAdviseUnsetReadMostly | 2 | 2 | hipMemAdviseUnsetReadMostly | 2 | yes | yes |
+| runtime | cudaMemAllocationTypePinned | 1 | 1 | hipMemAllocationTypePinned | 1 | yes | yes |
+| runtime | cudaMemAttachGlobal | 1 | 1 | hipMemAttachGlobal | 1 | yes | yes |
+| runtime | cudaMemAttachHost | 2 | 2 | hipMemAttachHost | 2 | yes | yes |
+| runtime | cudaMemAttachSingle | 4 | 4 | hipMemAttachSingle | 4 | yes | yes |
+| runtime | cudaMemHandleTypeNone | 0 | 0 | hipMemHandleTypeNone | 0 | yes | yes |
+| runtime | cudaMemHandleTypePosixFileDescriptor | 1 | 1 | hipMemHandleTypePosixFileDescriptor | 1 | yes | yes |
+| runtime | cudaMemLocationTypeDevice | 1 | 1 | hipMemLocationTypeDevice | 1 | yes | yes |
+| runtime | cudaMemLocationTypeHost | 2 | 2 | hipMemLocationTypeHost | 2 | yes | yes |
+| runtime | cudaMemLocationTypeHostNuma | 3 | 3 | hipMemLocationTypeHostNuma | 3 | yes | yes |
+| runtime | cudaMemLocationTypeHostNumaCurrent | 4 | 4 | hipMemLocationTypeHostNumaCurrent | 4 | yes | yes |
+| runtime | cudaMemLocationTypeInvalid | 0 | 0 | hipMemLocationTypeInvalid | 0 | yes | yes |
+| runtime | cudaMemPoolAttrReleaseThreshold | 4 | 4 | hipMemPoolAttrReleaseThreshold | 4 | yes | yes |
+| runtime | cudaMemPoolAttrReservedMemCurrent | 5 | 5 | hipMemPoolAttrReservedMemCurrent | 5 | yes | yes |
+| runtime | cudaMemPoolAttrReservedMemHigh | 6 | 6 | hipMemPoolAttrReservedMemHigh | 6 | yes | yes |
+| runtime | cudaMemPoolAttrUsedMemCurrent | 7 | 7 | hipMemPoolAttrUsedMemCurrent | 7 | yes | yes |
+| runtime | cudaMemPoolAttrUsedMemHigh | 8 | 8 | hipMemPoolAttrUsedMemHigh | 8 | yes | yes |
+| runtime | cudaMemPoolReuseAllowInternalDependencies | 3 | 3 | hipMemPoolReuseAllowInternalDependencies | 3 | yes | yes |
+| runtime | cudaMemPoolReuseAllowOpportunistic | 2 | 2 | hipMemPoolReuseAllowOpportunistic | 2 | yes | yes |
+| runtime | cudaMemPoolReuseFollowEventDependencies | 1 | 1 | hipMemPoolReuseFollowEventDependencies | 1 | yes | yes |
+| runtime | cudaMemoryTypeDevice | 2 | 2 | hipMemoryTypeDevice | 2 | yes | yes |
+| runtime | cudaMemoryTypeHost | 1 | 1 | hipMemoryTypeHost | 1 | yes | yes |
+| runtime | cudaReadModeElementType | 0 | 0 | hipReadModeElementType | 0 | yes | yes |
+| runtime | cudaReadModeNormalizedFloat | 1 | 1 | hipReadModeNormalizedFloat | 1 | yes | yes |
+| runtime | cudaResourceTypeArray | 0 | 0 | hipResourceTypeArray | 0 | yes | yes |
+| runtime | cudaResourceTypeLinear | 2 | 2 | hipResourceTypeLinear | 2 | yes | yes |
+| runtime | cudaResourceTypeMipmappedArray | 1 | 1 | hipResourceTypeMipmappedArray | 1 | yes | yes |
+| runtime | cudaResourceTypePitch2D | 3 | 3 | hipResourceTypePitch2D | 3 | yes | yes |
+| runtime | eventBlockingSync | 1 | 1 | hipEventBlockingSync | 1 | yes | yes |
+| runtime | eventDefault | 0 | 0 | hipEventDefault | 0 | yes | yes |
+| runtime | eventDisableTiming | 2 | 2 | hipEventDisableTiming | 2 | yes | yes |
+| runtime | eventInterprocess | 4 | 4 | hipEventInterprocess | 4 | yes | yes |
+| runtime | hostAllocDefault | 0 | 0 | hipHostMallocDefault | 0 | yes | yes |
+| runtime | hostAllocMapped | 2 | 2 | hipHostMallocMapped | 2 | yes | yes |
+| runtime | hostAllocPortable | 1 | 1 | hipHostMallocPortable | 1 | yes | yes |
+| runtime | hostAllocWriteCombined | 4 | 4 | hipHostMallocWriteCombined | 4 | yes | yes |
+| runtime | memcpyDefault | 4 | 4 | hipMemcpyDefault | 4 | yes | yes |
+| runtime | memcpyDeviceToDevice | 3 | 3 | hipMemcpyDeviceToDevice | 3 | yes | yes |
+| runtime | memcpyDeviceToHost | 2 | 2 | hipMemcpyDeviceToHost | 2 | yes | yes |
+| runtime | memcpyHostToDevice | 1 | 1 | hipMemcpyHostToDevice | 1 | yes | yes |
+| runtime | memcpyHostToHost | 0 | 0 | hipMemcpyHostToHost | 0 | yes | yes |
+| runtime | memoryTypeDevice | 2 | 2 | hipMemoryTypeDevice | 2 | yes | yes |
+| runtime | memoryTypeHost | 1 | 1 | hipMemoryTypeHost | 1 | yes | yes |
+| runtime | memoryTypeManaged | 3 | 3 | hipMemoryTypeManaged | 3 | yes | yes |
+| runtime | memoryTypeUnregistered | 0 | 0 | hipMemoryTypeUnregistered | 0 | yes | yes |
+| runtime | streamCaptureModeGlobal | 0 | 0 | hipStreamCaptureModeGlobal | 0 | yes | yes |
+| runtime | streamCaptureModeRelaxed | 2 | 2 | hipStreamCaptureModeRelaxed | 2 | yes | yes |
+| runtime | streamCaptureModeThreadLocal | 1 | 1 | hipStreamCaptureModeThreadLocal | 1 | yes | yes |
+| runtime | streamCaptureStatusActive | 1 | 1 | hipStreamCaptureStatusActive | 1 | yes | yes |
+| runtime | streamCaptureStatusInvalidated | 2 | 2 | hipStreamCaptureStatusInvalidated | 2 | yes | yes |
+| runtime | streamCaptureStatusNone | 0 | 0 | hipStreamCaptureStatusNone | 0 | yes | yes |
+| runtime | streamDefault | 0 | 0 | hipStreamDefault | 0 | yes | yes |
+| runtime | streamLegacy | 1 | 1 | - | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| runtime | streamNonBlocking | 1 | 1 | hipStreamNonBlocking | 1 | yes | yes |
+| runtime | streamPerThread | 2 | 2 | hipStreamPerThread | 2 | yes | yes |
+| device attributes | cudaDevAttrComputeCapabilityMajor (stub) | 23 | 23 | hipDeviceAttributeComputeCapabilityMajor | 23 | yes | yes |
+| device attributes | cudaDevAttrComputeCapabilityMinor (stub) | 61 | 61 | hipDeviceAttributeComputeCapabilityMinor | 61 | yes | yes |
+| runtime errors | cudaErrorInvalidValue | 1 | 1 | hipErrorInvalidValue | 1 | yes | yes |
+| runtime errors | cudaErrorMemoryAllocation | 2 | 2 | hipErrorMemoryAllocation | 2 | yes | yes |
+| runtime errors | cudaErrorInvalidResourceHandle | 400 | 400 | hipErrorInvalidResourceHandle | 400 | yes | yes |
+| runtime errors | cudaErrorContextIsDestroyed | 999 | 709 | hipErrorContextIsDestroyed | 709 | NO | yes |
+| runtime errors | cudaErrorPeerAccessAlreadyEnabled | 704 | 704 | hipErrorPeerAccessAlreadyEnabled | 704 | yes | yes |
+| runtime errors | CUDA_ERROR_INVALID_VALUE (driver) | 1 | 1 | hipErrorInvalidValue | 1 | yes | yes |
+| hipBLAS status | HIP_STATUS[0] HIPBLAS_STATUS_SUCCESS | 0 | 0 | HIPBLAS_STATUS_SUCCESS | 0 | yes | yes |
+| hipBLAS status | HIP_STATUS[1] HIPBLAS_STATUS_NOT_INITIALIZED | 1 | 1 | HIPBLAS_STATUS_NOT_INITIALIZED | 1 | yes | yes |
+| hipBLAS status | HIP_STATUS[2] HIPBLAS_STATUS_ALLOC_FAILED | 2 | 2 | HIPBLAS_STATUS_ALLOC_FAILED | 2 | yes | yes |
+| hipBLAS status | HIP_STATUS[3] HIPBLAS_STATUS_INVALID_VALUE | 3 | 3 | HIPBLAS_STATUS_INVALID_VALUE | 3 | yes | yes |
+| hipBLAS status | HIP_STATUS[4] HIPBLAS_STATUS_MAPPING_ERROR | 4 | 4 | HIPBLAS_STATUS_MAPPING_ERROR | 4 | yes | yes |
+| hipBLAS status | HIP_STATUS[5] HIPBLAS_STATUS_EXECUTION_FAILED | 5 | 5 | HIPBLAS_STATUS_EXECUTION_FAILED | 5 | yes | yes |
+| hipBLAS status | HIP_STATUS[6] HIPBLAS_STATUS_INTERNAL_ERROR | 6 | 6 | HIPBLAS_STATUS_INTERNAL_ERROR | 6 | yes | yes |
+| hipBLAS status | HIP_STATUS[7] HIPBLAS_STATUS_NOT_SUPPORTED | 7 | 7 | HIPBLAS_STATUS_NOT_SUPPORTED | 7 | yes | yes |
+| hipBLAS status | HIP_STATUS[8] HIPBLAS_STATUS_ARCH_MISMATCH | 8 | 8 | HIPBLAS_STATUS_ARCH_MISMATCH | 8 | yes | yes |
+| hipBLAS status | HIP_STATUS[9] HIPBLAS_STATUS_HANDLE_IS_NULLPTR | 9 | 9 | HIPBLAS_STATUS_HANDLE_IS_NULLPTR | 9 | yes | yes |
+| hipBLAS status | HIP_STATUS[10] HIPBLAS_STATUS_INVALID_ENUM | absent | 10 | HIPBLAS_STATUS_INVALID_ENUM | 10 | absent | yes |
+| hipBLAS status | HIP_STATUS[11] HIPBLAS_STATUS_UNKNOWN | absent | 11 | HIPBLAS_STATUS_UNKNOWN | 11 | absent | yes |
+| rocBLAS status | ROC_STATUS[0] rocblas_status_success | 0 | 0 | rocblas_status_success | 0 | yes | yes |
+| rocBLAS status | ROC_STATUS[1] rocblas_status_invalid_handle | 1 | 1 | rocblas_status_invalid_handle | 1 | yes | yes |
+| rocBLAS status | ROC_STATUS[2] rocblas_status_not_implemented | 2 | 2 | rocblas_status_not_implemented | 2 | yes | yes |
+| rocBLAS status | ROC_STATUS[3] rocblas_status_invalid_pointer | 3 | 3 | rocblas_status_invalid_pointer | 3 | yes | yes |
+| rocBLAS status | ROC_STATUS[4] rocblas_status_invalid_size | 4 | 4 | rocblas_status_invalid_size | 4 | yes | yes |
+| rocBLAS status | ROC_STATUS[5] rocblas_status_memory_error | 5 | 5 | rocblas_status_memory_error | 5 | yes | yes |
+| rocBLAS status | ROC_STATUS[6] rocblas_status_internal_error | 6 | 6 | rocblas_status_internal_error | 6 | yes | yes |
+| rocBLAS status | ROC_STATUS[7] rocblas_status_perf_degraded | 7 | 7 | rocblas_status_perf_degraded | 7 | yes | yes |
+| rocBLAS status | ROC_STATUS[8] rocblas_status_size_query_mismatch | 8 | 8 | rocblas_status_size_query_mismatch | 8 | yes | yes |
+| rocBLAS status | ROC_STATUS[9] rocblas_status_size_increased | 9 | 9 | rocblas_status_size_increased | 9 | yes | yes |
+| rocBLAS status | ROC_STATUS[10] rocblas_status_size_unchanged | 10 | 10 | rocblas_status_size_unchanged | 10 | yes | yes |
+| rocBLAS status | ROC_STATUS[11] rocblas_status_invalid_value | 11 | 11 | rocblas_status_invalid_value | 11 | yes | yes |
+| rocBLAS status | ROC_STATUS[12] rocblas_status_continue | 12 | 12 | rocblas_status_continue | 12 | yes | yes |
+| rocBLAS status | ROC_STATUS[13] rocblas_status_check_numerics_fail | absent | 13 | rocblas_status_check_numerics_fail | 13 | absent | yes |
+| rocBLAS status | ROC_STATUS[14] rocblas_status_excluded_from_build | absent | 14 | rocblas_status_excluded_from_build | 14 | absent | yes |
+| rocBLAS status | ROC_STATUS[15] rocblas_status_arch_mismatch | absent | 15 | rocblas_status_arch_mismatch | 15 | absent | yes |
+| hipSPARSE status | HIP_STATUS[0] HIPSPARSE_STATUS_SUCCESS | 0 | 0 | HIPSPARSE_STATUS_SUCCESS | 0 | yes | yes |
+| hipSPARSE status | HIP_STATUS[1] HIPSPARSE_STATUS_NOT_INITIALIZED | 1 | 1 | HIPSPARSE_STATUS_NOT_INITIALIZED | 1 | yes | yes |
+| hipSPARSE status | HIP_STATUS[2] HIPSPARSE_STATUS_ALLOC_FAILED | 2 | 2 | HIPSPARSE_STATUS_ALLOC_FAILED | 2 | yes | yes |
+| hipSPARSE status | HIP_STATUS[3] HIPSPARSE_STATUS_INVALID_VALUE | 3 | 3 | HIPSPARSE_STATUS_INVALID_VALUE | 3 | yes | yes |
+| hipSPARSE status | HIP_STATUS[4] HIPSPARSE_STATUS_ARCH_MISMATCH | 4 | 4 | HIPSPARSE_STATUS_ARCH_MISMATCH | 4 | yes | yes |
+| hipSPARSE status | HIP_STATUS[5] HIPSPARSE_STATUS_MAPPING_ERROR | 5 | 5 | HIPSPARSE_STATUS_MAPPING_ERROR | 5 | yes | yes |
+| hipSPARSE status | HIP_STATUS[6] HIPSPARSE_STATUS_EXECUTION_FAILED | 6 | 6 | HIPSPARSE_STATUS_EXECUTION_FAILED | 6 | yes | yes |
+| hipSPARSE status | HIP_STATUS[7] HIPSPARSE_STATUS_INTERNAL_ERROR | 7 | 7 | HIPSPARSE_STATUS_INTERNAL_ERROR | 7 | yes | yes |
+| hipSPARSE status | HIP_STATUS[8] HIPSPARSE_STATUS_MATRIX_TYPE_NOT_SUPPORTED | 8 | 8 | HIPSPARSE_STATUS_MATRIX_TYPE_NOT_SUPPORTED | 8 | yes | yes |
+| hipSPARSE status | HIP_STATUS[9] HIPSPARSE_STATUS_ZERO_PIVOT | 9 | 9 | HIPSPARSE_STATUS_ZERO_PIVOT | 9 | yes | yes |
+| hipSPARSE status | HIP_STATUS[10] HIPSPARSE_STATUS_NOT_SUPPORTED | 10 | 10 | HIPSPARSE_STATUS_NOT_SUPPORTED | 10 | yes | yes |
+| hipSPARSE status | HIP_STATUS[11] HIPSPARSE_STATUS_INSUFFICIENT_RESOURCES | 11 | 11 | HIPSPARSE_STATUS_INSUFFICIENT_RESOURCES | 11 | yes | yes |
+| hipRAND status | STATUS[0] CURAND_STATUS_SUCCESS | 0 | 0 | HIPRAND_STATUS_SUCCESS | 0 | yes | yes |
+| hipRAND status | STATUS[100] CURAND_STATUS_VERSION_MISMATCH | 100 | 100 | HIPRAND_STATUS_VERSION_MISMATCH | 100 | yes | yes |
+| hipRAND status | STATUS[101] CURAND_STATUS_NOT_INITIALIZED | 101 | 101 | HIPRAND_STATUS_NOT_INITIALIZED | 101 | yes | yes |
+| hipRAND status | STATUS[102] CURAND_STATUS_ALLOCATION_FAILED | 102 | 102 | HIPRAND_STATUS_ALLOCATION_FAILED | 102 | yes | yes |
+| hipRAND status | STATUS[103] CURAND_STATUS_TYPE_ERROR | 103 | 103 | HIPRAND_STATUS_TYPE_ERROR | 103 | yes | yes |
+| hipRAND status | STATUS[104] CURAND_STATUS_OUT_OF_RANGE | 104 | 104 | HIPRAND_STATUS_OUT_OF_RANGE | 104 | yes | yes |
+| hipRAND status | STATUS[105] CURAND_STATUS_LENGTH_NOT_MULTIPLE | 105 | 105 | HIPRAND_STATUS_LENGTH_NOT_MULTIPLE | 105 | yes | yes |
+| hipRAND status | STATUS[106] CURAND_STATUS_DOUBLE_PRECISION_REQUIRED | 106 | 106 | HIPRAND_STATUS_DOUBLE_PRECISION_REQUIRED | 106 | yes | yes |
+| hipRAND status | STATUS[201] CURAND_STATUS_LAUNCH_FAILURE | 201 | 201 | HIPRAND_STATUS_LAUNCH_FAILURE | 201 | yes | yes |
+| hipRAND status | STATUS[202] CURAND_STATUS_PREEXISTING_FAILURE | 202 | 202 | HIPRAND_STATUS_PREEXISTING_FAILURE | 202 | yes | yes |
+| hipRAND status | STATUS[203] CURAND_STATUS_INITIALIZATION_FAILED | 203 | 203 | HIPRAND_STATUS_INITIALIZATION_FAILED | 203 | yes | yes |
+| hipRAND status | STATUS[204] CURAND_STATUS_ARCH_MISMATCH | 204 | 204 | HIPRAND_STATUS_ARCH_MISMATCH | 204 | yes | yes |
+| hipRAND status | STATUS[999] CURAND_STATUS_INTERNAL_ERROR | 999 | 999 | HIPRAND_STATUS_INTERNAL_ERROR | 999 | yes | yes |
+| hipRAND status | STATUS[1000] HIPRAND_STATUS_NOT_IMPLEMENTED | absent | 1000 | HIPRAND_STATUS_NOT_IMPLEMENTED | 1000 | absent | yes |
+| hipFFT result | RESULT[0] CUFFT_SUCCESS | 0 | 0 | HIPFFT_SUCCESS | 0 | yes | yes |
+| hipFFT result | RESULT[1] CUFFT_INVALID_PLAN | 1 | 1 | HIPFFT_INVALID_PLAN | 1 | yes | yes |
+| hipFFT result | RESULT[2] CUFFT_ALLOC_FAILED | 2 | 2 | HIPFFT_ALLOC_FAILED | 2 | yes | yes |
+| hipFFT result | RESULT[3] CUFFT_INVALID_TYPE | 3 | 3 | HIPFFT_INVALID_TYPE | 3 | yes | yes |
+| hipFFT result | RESULT[4] CUFFT_INVALID_VALUE | 4 | 4 | HIPFFT_INVALID_VALUE | 4 | yes | yes |
+| hipFFT result | RESULT[5] CUFFT_INTERNAL_ERROR | 5 | 5 | HIPFFT_INTERNAL_ERROR | 5 | yes | yes |
+| hipFFT result | RESULT[6] CUFFT_EXEC_FAILED | 6 | 6 | HIPFFT_EXEC_FAILED | 6 | yes | yes |
+| hipFFT result | RESULT[7] CUFFT_SETUP_FAILED | 7 | 7 | HIPFFT_SETUP_FAILED | 7 | yes | yes |
+| hipFFT result | RESULT[8] CUFFT_INVALID_SIZE | 8 | 8 | HIPFFT_INVALID_SIZE | 8 | yes | yes |
+| hipFFT result | RESULT[9] CUFFT_UNALIGNED_DATA | 9 | 9 | HIPFFT_UNALIGNED_DATA | 9 | yes | yes |
+| hipFFT result | RESULT[10] CUFFT_INCOMPLETE_PARAMETER_LIST | 10 | 10 | HIPFFT_INCOMPLETE_PARAMETER_LIST | 10 | yes | yes |
+| hipFFT result | RESULT[11] CUFFT_INVALID_DEVICE | 11 | 11 | HIPFFT_INVALID_DEVICE | 11 | yes | yes |
+| hipFFT result | RESULT[12] CUFFT_PARSE_ERROR | 12 | 12 | HIPFFT_PARSE_ERROR | 12 | yes | yes |
+| hipFFT result | RESULT[13] CUFFT_NO_WORKSPACE | 13 | 13 | HIPFFT_NO_WORKSPACE | 13 | yes | yes |
+| hipFFT result | RESULT[14] CUFFT_NOT_IMPLEMENTED | 14 | 14 | HIPFFT_NOT_IMPLEMENTED | 14 | yes | yes |
+| hipFFT result | RESULT[15] CUFFT_LICENSE_ERROR | 15 | 15 | HIPFFT_LICENSE_ERROR | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| hipFFT result | RESULT[16] CUFFT_NOT_SUPPORTED | 16 | 16 | HIPFFT_NOT_SUPPORTED | 16 | yes | yes |
+| RCCL status | ERROR2[0] NCCL_ERROR_SUCCESS | 0 | 0 | ncclSuccess | 0 | yes | yes |
+| RCCL status | ERROR2[1] NCCL_ERROR_UNHANDLED_CUDA_ERROR | 1 | 1 | ncclUnhandledCudaError | 1 | yes | yes |
+| RCCL status | ERROR2[2] NCCL_ERROR_SYSTEM_ERROR | 2 | 2 | ncclSystemError | 2 | yes | yes |
+| RCCL status | ERROR2[3] NCCL_ERROR_INTERNAL_ERROR | 3 | 3 | ncclInternalError | 3 | yes | yes |
+| RCCL status | ERROR2[4] NCCL_ERROR_INVALID_ARGUMENT | 4 | 4 | ncclInvalidArgument | 4 | yes | yes |
+| RCCL status | ERROR2[5] NCCL_ERROR_INVALID_USAGE | 5 | 5 | ncclInvalidUsage | 5 | yes | yes |
+| RCCL status | ERROR2[6] NCCL_ERROR_REMOTE_ERROR | 6 | 6 | ncclRemoteError | 6 | yes | yes |
+| RCCL status | ERROR2[7] NCCL_ERROR_IN_PROGRESS | absent | 7 | ncclInProgress | 7 | absent | yes |
+| RCCL status | ERROR2[8] NCCL_ERROR_TIMEOUT | absent | 8 | ncclTimeout | 8 | absent | yes |
+| driver | CU_AD_FORMAT_FLOAT | 32 | 32 | HIP_AD_FORMAT_FLOAT | 32 | yes | yes |
+| driver | CU_AD_FORMAT_HALF | 16 | 16 | HIP_AD_FORMAT_HALF | 16 | yes | yes |
+| driver | CU_AD_FORMAT_SIGNED_INT16 | 9 | 9 | HIP_AD_FORMAT_SIGNED_INT16 | 9 | yes | yes |
+| driver | CU_AD_FORMAT_SIGNED_INT32 | 10 | 10 | HIP_AD_FORMAT_SIGNED_INT32 | 10 | yes | yes |
+| driver | CU_AD_FORMAT_SIGNED_INT8 | 8 | 8 | HIP_AD_FORMAT_SIGNED_INT8 | 8 | yes | yes |
+| driver | CU_AD_FORMAT_UNSIGNED_INT16 | 2 | 2 | HIP_AD_FORMAT_UNSIGNED_INT16 | 2 | yes | yes |
+| driver | CU_AD_FORMAT_UNSIGNED_INT32 | 3 | 3 | HIP_AD_FORMAT_UNSIGNED_INT32 | 3 | yes | yes |
+| driver | CU_AD_FORMAT_UNSIGNED_INT8 | 1 | 1 | HIP_AD_FORMAT_UNSIGNED_INT8 | 1 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_BINARY_VERSION | 6 | 6 | HIP_FUNC_ATTRIBUTE_BINARY_VERSION | 6 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_CACHE_MODE_CA | 7 | 7 | HIP_FUNC_ATTRIBUTE_CACHE_MODE_CA | 7 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_CONST_SIZE_BYTES | 2 | 2 | HIP_FUNC_ATTRIBUTE_CONST_SIZE_BYTES | 2 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES | 3 | 3 | HIP_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES | 3 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES | 8 | 8 | HIP_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES | 8 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK | 0 | 0 | HIP_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK | 0 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_NUM_REGS | 4 | 4 | HIP_FUNC_ATTRIBUTE_NUM_REGS | 4 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT | 9 | 9 | HIP_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT | 9 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_PTX_VERSION | 5 | 5 | HIP_FUNC_ATTRIBUTE_PTX_VERSION | 5 | yes | yes |
+| driver | CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES | 1 | 1 | HIP_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES | 1 | yes | yes |
+| driver | CU_JIT_CACHE_MODE | 14 | 14 | HIPRTC_JIT_CACHE_MODE | 14 | yes | yes |
+| driver | CU_JIT_ERROR_LOG_BUFFER | 5 | 5 | HIPRTC_JIT_ERROR_LOG_BUFFER | 5 | yes | yes |
+| driver | CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES | 6 | 6 | HIPRTC_JIT_ERROR_LOG_BUFFER_SIZE_BYTES | 6 | yes | yes |
+| driver | CU_JIT_FALLBACK_STRATEGY | 10 | 10 | HIPRTC_JIT_FALLBACK_STRATEGY | 10 | yes | yes |
+| driver | CU_JIT_FAST_COMPILE | 16 | 16 | HIPRTC_JIT_FAST_COMPILE | 16 | yes | yes |
+| driver | CU_JIT_FMA | 24 | 24 | HIPRTC_JIT_FMA | 24 | yes | yes |
+| driver | CU_JIT_FTZ | 21 | 21 | HIPRTC_JIT_FTZ | 21 | yes | yes |
+| driver | CU_JIT_GENERATE_DEBUG_INFO | 11 | 11 | HIPRTC_JIT_GENERATE_DEBUG_INFO | 11 | yes | yes |
+| driver | CU_JIT_GENERATE_LINE_INFO | 13 | 13 | HIPRTC_JIT_GENERATE_LINE_INFO | 13 | yes | yes |
+| driver | CU_JIT_GLOBAL_SYMBOL_ADDRESSES | 18 | 18 | HIPRTC_JIT_GLOBAL_SYMBOL_ADDRESS | 18 | yes | yes |
+| driver | CU_JIT_GLOBAL_SYMBOL_COUNT | 19 | 19 | HIPRTC_JIT_GLOBAL_SYMBOL_COUNT | 19 | yes | yes |
+| driver | CU_JIT_GLOBAL_SYMBOL_NAMES | 17 | 17 | HIPRTC_JIT_GLOBAL_SYMBOL_NAMES | 17 | yes | yes |
+| driver | CU_JIT_INFO_LOG_BUFFER | 3 | 3 | HIPRTC_JIT_INFO_LOG_BUFFER | 3 | yes | yes |
+| driver | CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES | 4 | 4 | HIPRTC_JIT_INFO_LOG_BUFFER_SIZE_BYTES | 4 | yes | yes |
+| driver | CU_JIT_INPUT_CUBIN | 0 | 0 | HIPRTC_JIT_INPUT_CUBIN | 0 | yes | yes |
+| driver | CU_JIT_INPUT_FATBINARY | 2 | 2 | HIPRTC_JIT_INPUT_FATBINARY | 2 | yes | yes |
+| driver | CU_JIT_INPUT_LIBRARY | 4 | 4 | HIPRTC_JIT_INPUT_LIBRARY | 4 | yes | yes |
+| driver | CU_JIT_INPUT_NVVM | 5 | 5 | HIPRTC_JIT_INPUT_NVVM | 5 | yes | yes |
+| driver | CU_JIT_INPUT_OBJECT | 3 | 3 | HIPRTC_JIT_INPUT_OBJECT | 3 | yes | yes |
+| driver | CU_JIT_INPUT_PTX | 1 | 1 | HIPRTC_JIT_INPUT_PTX | 1 | yes | yes |
+| driver | CU_JIT_LOG_VERBOSE | 12 | 12 | HIPRTC_JIT_LOG_VERBOSE | 12 | yes | yes |
+| driver | CU_JIT_LTO | 20 | 20 | HIPRTC_JIT_LTO | 20 | yes | yes |
+| driver | CU_JIT_MAX_REGISTERS | 0 | 0 | HIPRTC_JIT_MAX_REGISTERS | 0 | yes | yes |
+| driver | CU_JIT_NEW_SM3X_OPT | 15 | 15 | HIPRTC_JIT_NEW_SM3X_OPT | 15 | yes | yes |
+| driver | CU_JIT_NUM_OPTIONS | 25 | 25 | - | - | n/a: a count of the options; cuLink is a not-supported stub on HIP | n/a: a count of the options; cuLink is a not-supported stub on HIP |
+| driver | CU_JIT_OPTIMIZATION_LEVEL | 7 | 7 | HIPRTC_JIT_OPTIMIZATION_LEVEL | 7 | yes | yes |
+| driver | CU_JIT_PREC_DIV | 22 | 22 | HIPRTC_JIT_PREC_DIV | 22 | yes | yes |
+| driver | CU_JIT_PREC_SQRT | 23 | 23 | HIPRTC_JIT_PREC_SQRT | 23 | yes | yes |
+| driver | CU_JIT_TARGET | 9 | 9 | HIPRTC_JIT_TARGET | 9 | yes | yes |
+| driver | CU_JIT_TARGET_FROM_CUCONTEXT | 8 | 8 | HIPRTC_JIT_TARGET_FROM_HIPCONTEXT | 8 | yes | yes |
+| driver | CU_JIT_THREADS_PER_BLOCK | 1 | 1 | HIPRTC_JIT_THREADS_PER_BLOCK | 1 | yes | yes |
+| driver | CU_JIT_WALL_TIME | 2 | 2 | HIPRTC_JIT_WALL_TIME | 2 | yes | yes |
+| driver | CU_TRSA_OVERRIDE_FORMAT | 1 | 1 | HIP_TRSA_OVERRIDE_FORMAT | 1 | yes | yes |
+| driver | CU_TRSF_NORMALIZED_COORDINATES | 2 | 2 | HIP_TRSF_NORMALIZED_COORDINATES | 2 | yes | yes |
+| driver | CU_TRSF_READ_AS_INTEGER | 1 | 1 | HIP_TRSF_READ_AS_INTEGER | 1 | yes | yes |
+| driver | CU_TRSF_SRGB | 16 | 16 | HIP_TRSF_SRGB | 16 | yes | yes |
+| driver | CU_TR_ADDRESS_MODE_BORDER | 3 | 3 | HIP_TR_ADDRESS_MODE_BORDER | 3 | yes | yes |
+| driver | CU_TR_ADDRESS_MODE_CLAMP | 1 | 1 | HIP_TR_ADDRESS_MODE_CLAMP | 1 | yes | yes |
+| driver | CU_TR_ADDRESS_MODE_MIRROR | 2 | 2 | HIP_TR_ADDRESS_MODE_MIRROR | 2 | yes | yes |
+| driver | CU_TR_ADDRESS_MODE_WRAP | 0 | 0 | HIP_TR_ADDRESS_MODE_WRAP | 0 | yes | yes |
+| driver | CU_TR_FILTER_MODE_LINEAR | 1 | 1 | HIP_TR_FILTER_MODE_LINEAR | 1 | yes | yes |
+| driver | CU_TR_FILTER_MODE_POINT | 0 | 0 | HIP_TR_FILTER_MODE_POINT | 0 | yes | yes |
+| hipBLAS | CUBLAS_COMPUTE_16F | 64 | 64 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_16F_PEDANTIC | 65 | 65 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_32F | 68 | 68 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_32F_FAST_16BF | 75 | 75 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_32F_FAST_16F | 74 | 74 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_32F_FAST_TF32 | 77 | 77 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_32F_PEDANTIC | 69 | 69 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_32I | 72 | 72 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_32I_PEDANTIC | 73 | 73 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_64F | 70 | 70 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_COMPUTE_64F_PEDANTIC | 71 | 71 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_DEFAULT_MATH | 0 | 0 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_DIAG_NON_UNIT | 131 | 131 | HIPBLAS_DIAG_NON_UNIT | 131 | yes | yes |
+| hipBLAS | CUBLAS_DIAG_UNIT | 132 | 132 | HIPBLAS_DIAG_UNIT | 132 | yes | yes |
+| hipBLAS | CUBLAS_FILL_MODE_LOWER | 122 | 122 | HIPBLAS_FILL_MODE_LOWER | 122 | yes | yes |
+| rocSOLVER | CUBLAS_FILL_MODE_LOWER | 122 | 122 | rocblas_fill_lower | 122 | yes | yes |
+| hipBLAS | CUBLAS_FILL_MODE_UPPER | 121 | 121 | HIPBLAS_FILL_MODE_UPPER | 121 | yes | yes |
+| rocSOLVER | CUBLAS_FILL_MODE_UPPER | 121 | 121 | rocblas_fill_upper | 121 | yes | yes |
+| hipBLAS | CUBLAS_GEMM_DEFAULT | -1 | -1 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_GEMM_DEFAULT_TENSOR_OP | 99 | 99 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_GEMM_DFALT | -1 | -1 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_GEMM_DFALT_TENSOR_OP | 99 | 99 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | CUBLAS_OP_C | 113 | 113 | HIPBLAS_OP_C | 113 | yes | yes |
+| rocSOLVER | CUBLAS_OP_C | 113 | 113 | rocblas_operation_conjugate_transpose | 113 | yes | yes |
+| hipBLAS | CUBLAS_OP_N | 111 | 111 | HIPBLAS_OP_N | 111 | yes | yes |
+| rocSOLVER | CUBLAS_OP_N | 111 | 111 | rocblas_operation_none | 111 | yes | yes |
+| hipBLAS | CUBLAS_OP_T | 112 | 112 | HIPBLAS_OP_T | 112 | yes | yes |
+| rocSOLVER | CUBLAS_OP_T | 112 | 112 | rocblas_operation_transpose | 112 | yes | yes |
+| hipBLAS | CUBLAS_POINTER_MODE_DEVICE | 1 | 1 | HIPBLAS_POINTER_MODE_DEVICE | 1 | yes | yes |
+| hipBLAS | CUBLAS_POINTER_MODE_HOST | 0 | 0 | HIPBLAS_POINTER_MODE_HOST | 0 | yes | yes |
+| hipBLAS | CUBLAS_SIDE_LEFT | 141 | 141 | HIPBLAS_SIDE_LEFT | 141 | yes | yes |
+| rocSOLVER | CUBLAS_SIDE_LEFT | 141 | 141 | rocblas_side_left | 141 | yes | yes |
+| hipBLAS | CUBLAS_SIDE_RIGHT | 142 | 142 | HIPBLAS_SIDE_RIGHT | 142 | yes | yes |
+| rocSOLVER | CUBLAS_SIDE_RIGHT | 142 | 142 | rocblas_side_right | 142 | yes | yes |
+| hipBLAS | CUBLAS_TENSOR_OP_MATH | 1 | 1 | - | - | n/a: not passed to hipBLAS (stub ignores it or selects the default) | n/a: not passed to hipBLAS (stub ignores it or selects the default) |
+| hipBLAS | gemmEx algorithm literal | 160 | 160 | HIPBLAS_GEMM_DEFAULT | 160 | yes | yes |
+| hipBLAS | CUDA_C_16F (matrix type) | 6 | 6 | HIP_C_16F | 6 | yes | yes |
+| hipBLAS | CUDA_C_32F (matrix type) | 4 | 4 | HIP_C_32F | 4 | yes | yes |
+| hipBLAS | CUDA_C_32I (matrix type) | throws | 11 | HIP_C_32I | 11 | NO | yes |
+| hipBLAS | CUDA_C_64F (matrix type) | 5 | 5 | HIP_C_64F | 5 | yes | yes |
+| hipBLAS | CUDA_C_8I (matrix type) | 7 | 7 | HIP_C_8I | 7 | yes | yes |
+| hipBLAS | CUDA_C_8U (matrix type) | 9 | 9 | HIP_C_8U | 9 | yes | yes |
+| hipBLAS | CUDA_R_16BF (matrix type) | throws | 14 | HIP_R_16BF | 14 | NO | yes |
+| hipBLAS | CUDA_R_16F (matrix type) | 2 | 2 | HIP_R_16F | 2 | yes | yes |
+| hipBLAS | CUDA_R_32F (matrix type) | 0 | 0 | HIP_R_32F | 0 | yes | yes |
+| hipBLAS | CUDA_R_32I (matrix type) | throws | 10 | HIP_R_32I | 10 | NO | yes |
+| hipBLAS | CUDA_R_64F (matrix type) | 1 | 1 | HIP_R_64F | 1 | yes | yes |
+| hipBLAS | CUDA_R_8I (matrix type) | 3 | 3 | HIP_R_8I | 3 | yes | yes |
+| hipBLAS | CUDA_R_8U (matrix type) | 8 | 8 | HIP_R_8U | 8 | yes | yes |
+| hipBLAS | compute type from cudaDataType 2 | 2 | 2 | HIPBLAS_COMPUTE_32F | 2 | yes | yes |
+| hipBLAS | compute type from cudaDataType 14 | 2 | 2 | HIPBLAS_COMPUTE_32F | 2 | yes | yes |
+| hipBLAS | compute type from cudaDataType 0 | 2 | 2 | HIPBLAS_COMPUTE_32F | 2 | yes | yes |
+| hipBLAS | compute type from cudaDataType 4 | 2 | 2 | HIPBLAS_COMPUTE_32F | 2 | yes | yes |
+| hipBLAS | compute type from cudaDataType 1 | 7 | 7 | HIPBLAS_COMPUTE_64F | 7 | yes | yes |
+| hipBLAS | compute type from cudaDataType 5 | 7 | 7 | HIPBLAS_COMPUTE_64F | 7 | yes | yes |
+| hipBLAS | compute type from cudaDataType 10 | 9 | 9 | HIPBLAS_COMPUTE_32I | 9 | yes | yes |
+| hipBLAS | compute type from cudaDataType 11 | 9 | 9 | HIPBLAS_COMPUTE_32I | 9 | yes | yes |
+| hipSPARSE | CUDA_C_16F (value type) | 6 | 6 | HIP_C_16F | 6 | yes | yes |
+| hipSPARSE | CUDA_C_32F (value type) | 4 | 4 | HIP_C_32F | 4 | yes | yes |
+| hipSPARSE | CUDA_C_64F (value type) | 5 | 5 | HIP_C_64F | 5 | yes | yes |
+| hipSPARSE | CUDA_R_16F (value type) | 2 | 2 | HIP_R_16F | 2 | yes | yes |
+| hipSPARSE | CUDA_R_32F (value type) | 0 | 0 | HIP_R_32F | 0 | yes | yes |
+| hipSPARSE | CUDA_R_64F (value type) | 1 | 1 | HIP_R_64F | 1 | yes | yes |
+| rocSOLVER | svect 'A' | 191 | 191 | rocblas_svect_all | 191 | yes | yes |
+| rocSOLVER | svect 'S' | 192 | 192 | rocblas_svect_singular | 192 | yes | yes |
+| rocSOLVER | svect 'O' | 193 | 193 | rocblas_svect_overwrite | 193 | yes | yes |
+| rocSOLVER | svect 'N' | 194 | 194 | rocblas_svect_none | 194 | yes | yes |
+| rocSOLVER | CUSOLVER_EIG_MODE_NOVECTOR | 213 | 213 | rocblas_evect_none | 213 | yes | yes |
+| rocSOLVER | CUSOLVER_EIG_MODE_VECTOR | 211 | 211 | rocblas_evect_original | 211 | yes | yes |
+| rocSOLVER | CUSOLVER_EIG_TYPE_1 | 1 | 1 | - | - | n/a: sygvd is a not-supported stub | n/a: sygvd is a not-supported stub |
+| rocSOLVER | CUSOLVER_EIG_TYPE_2 | 2 | 2 | - | - | n/a: sygvd is a not-supported stub | n/a: sygvd is a not-supported stub |
+| rocSOLVER | CUSOLVER_EIG_TYPE_3 | 3 | 3 | - | - | n/a: sygvd is a not-supported stub | n/a: sygvd is a not-supported stub |
+| hipSPARSE | CUSPARSE_ACTION_NUMERIC | 1 | 1 | HIPSPARSE_ACTION_NUMERIC | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_ACTION_SYMBOLIC | 0 | 0 | HIPSPARSE_ACTION_SYMBOLIC | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_COOMM_ALG1 | 1 | 1 | HIPSPARSE_COOMM_ALG1 | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_COOMM_ALG2 | 2 | 2 | HIPSPARSE_COOMM_ALG2 | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_COOMM_ALG3 | 3 | 3 | HIPSPARSE_COOMM_ALG3 | 3 | yes | yes |
+| hipSPARSE | CUSPARSE_COOMV_ALG | 1 | 1 | HIPSPARSE_COOMV_ALG | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_CSR2CSC_ALG1 | 1 | 1 | HIPSPARSE_CSR2CSC_ALG1 | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_CSR2CSC_ALG2 | 2 | 2 | HIPSPARSE_CSR2CSC_ALG2 | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_CSRMM_ALG1 | 4 | 4 | HIPSPARSE_CSRMM_ALG1 | 4 | yes | yes |
+| hipSPARSE | CUSPARSE_CSRMV_ALG1 | 2 | 2 | HIPSPARSE_CSRMV_ALG1 | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_CSRMV_ALG2 | 3 | 3 | HIPSPARSE_CSRMV_ALG2 | 3 | yes | yes |
+| hipSPARSE | CUSPARSE_DENSETOSPARSE_ALG_DEFAULT | 0 | 0 | HIPSPARSE_DENSETOSPARSE_ALG_DEFAULT | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_DIAG_TYPE_NON_UNIT | 0 | 0 | HIPSPARSE_DIAG_TYPE_NON_UNIT | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_DIAG_TYPE_UNIT | 1 | 1 | HIPSPARSE_DIAG_TYPE_UNIT | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_DIRECTION_COLUMN | 1 | 1 | HIPSPARSE_DIRECTION_COLUMN | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_DIRECTION_ROW | 0 | 0 | HIPSPARSE_DIRECTION_ROW | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_FILL_MODE_LOWER | 0 | 0 | HIPSPARSE_FILL_MODE_LOWER | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_FILL_MODE_UPPER | 1 | 1 | HIPSPARSE_FILL_MODE_UPPER | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_FORMAT_COO | 3 | 3 | HIPSPARSE_FORMAT_COO | 3 | yes | yes |
+| hipSPARSE | CUSPARSE_FORMAT_COO_AOS | 4 | 4 | HIPSPARSE_FORMAT_COO_AOS | 4 | yes | yes |
+| hipSPARSE | CUSPARSE_FORMAT_CSC | 2 | 2 | HIPSPARSE_FORMAT_CSC | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_FORMAT_CSR | 1 | 1 | HIPSPARSE_FORMAT_CSR | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_INDEX_16U | 1 | 1 | HIPSPARSE_INDEX_16U | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_INDEX_32I | 2 | 2 | HIPSPARSE_INDEX_32I | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_INDEX_64I | 3 | 3 | HIPSPARSE_INDEX_64I | 3 | yes | yes |
+| hipSPARSE | CUSPARSE_INDEX_BASE_ONE | 1 | 1 | HIPSPARSE_INDEX_BASE_ONE | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_INDEX_BASE_ZERO | 0 | 0 | HIPSPARSE_INDEX_BASE_ZERO | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_MATRIX_TYPE_GENERAL | 0 | 0 | HIPSPARSE_MATRIX_TYPE_GENERAL | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_MATRIX_TYPE_HERMITIAN | 2 | 2 | HIPSPARSE_MATRIX_TYPE_HERMITIAN | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_MATRIX_TYPE_SYMMETRIC | 1 | 1 | HIPSPARSE_MATRIX_TYPE_SYMMETRIC | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_MATRIX_TYPE_TRIANGULAR | 3 | 3 | HIPSPARSE_MATRIX_TYPE_TRIANGULAR | 3 | yes | yes |
+| hipSPARSE | CUSPARSE_MM_ALG_DEFAULT | 0 | 0 | HIPSPARSE_MM_ALG_DEFAULT | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_MV_ALG_DEFAULT | 0 | 0 | HIPSPARSE_MV_ALG_DEFAULT | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_OPERATION_CONJUGATE_TRANSPOSE | 2 | 2 | HIPSPARSE_OPERATION_CONJUGATE_TRANSPOSE | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_OPERATION_NON_TRANSPOSE | 0 | 0 | HIPSPARSE_OPERATION_NON_TRANSPOSE | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_OPERATION_TRANSPOSE | 1 | 1 | HIPSPARSE_OPERATION_TRANSPOSE | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_ORDER_COL | 1 | 1 | HIPSPARSE_ORDER_COL | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_ORDER_ROW | 2 | 2 | HIPSPARSE_ORDER_ROW | 2 | yes | yes |
+| hipSPARSE | CUSPARSE_POINTER_MODE_DEVICE | 1 | 1 | HIPSPARSE_POINTER_MODE_DEVICE | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_POINTER_MODE_HOST | 0 | 0 | HIPSPARSE_POINTER_MODE_HOST | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_SOLVE_POLICY_NO_LEVEL | 0 | 0 | HIPSPARSE_SOLVE_POLICY_NO_LEVEL | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_SOLVE_POLICY_USE_LEVEL | 1 | 1 | HIPSPARSE_SOLVE_POLICY_USE_LEVEL | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_SPARSETODENSE_ALG_DEFAULT | 0 | 0 | HIPSPARSE_SPARSETODENSE_ALG_DEFAULT | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_SPGEAM_ALG1 | 1 | 1 | - | - | n/a: HIPSPARSE_SPGEAM_ALG1 is 0, but SpGEAM is a not-supported stub on HIP | n/a: HIPSPARSE_SPGEAM_ALG1 is 0, but SpGEAM is a not-supported stub on HIP |
+| hipSPARSE | CUSPARSE_SPGEAM_ALG_DEFAULT | 0 | 0 | HIPSPARSE_SPGEAM_ALG_DEFAULT | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| hipSPARSE | CUSPARSE_SPGEMM_ALG1 | 3 | 3 | HIPSPARSE_SPGEMM_ALG1 | 3 | yes | yes |
+| hipSPARSE | CUSPARSE_SPGEMM_ALG2 | 4 | 4 | HIPSPARSE_SPGEMM_ALG2 | 4 | yes | yes |
+| hipSPARSE | CUSPARSE_SPGEMM_ALG3 | 5 | 5 | HIPSPARSE_SPGEMM_ALG3 | 5 | yes | yes |
+| hipSPARSE | CUSPARSE_SPGEMM_CSR_ALG_DETERMINITIC | 1 | 1 | HIPSPARSE_SPGEMM_CSR_ALG_DETERMINITIC | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| hipSPARSE | CUSPARSE_SPGEMM_CSR_ALG_NONDETERMINITIC | 2 | 2 | HIPSPARSE_SPGEMM_CSR_ALG_NONDETERMINITIC | - | n/a: no such name in the headers | n/a: no such name in the headers |
+| hipSPARSE | CUSPARSE_SPGEMM_DEFAULT | 0 | 0 | HIPSPARSE_SPGEMM_DEFAULT | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_SPMAT_DIAG_TYPE | 1 | 1 | HIPSPARSE_SPMAT_DIAG_TYPE | 1 | yes | yes |
+| hipSPARSE | CUSPARSE_SPMAT_FILL_MODE | 0 | 0 | HIPSPARSE_SPMAT_FILL_MODE | 0 | yes | yes |
+| hipSPARSE | CUSPARSE_SPSM_ALG_DEFAULT | 0 | 0 | HIPSPARSE_SPSM_ALG_DEFAULT | 0 | yes | yes |
+| hipRAND | CURAND_ORDERING_PSEUDO_BEST | 100 | 100 | HIPRAND_ORDERING_PSEUDO_BEST | 100 | yes | yes |
+| hipRAND | CURAND_ORDERING_PSEUDO_DEFAULT | 101 | 101 | HIPRAND_ORDERING_PSEUDO_DEFAULT | 101 | yes | yes |
+| hipRAND | CURAND_ORDERING_PSEUDO_SEEDED | 102 | 102 | HIPRAND_ORDERING_PSEUDO_SEEDED | 102 | yes | yes |
+| hipRAND | CURAND_ORDERING_QUASI_DEFAULT | 201 | 201 | HIPRAND_ORDERING_QUASI_DEFAULT | 201 | yes | yes |
+| hipRAND | CURAND_RNG_PSEUDO_DEFAULT | 400 | 400 | HIPRAND_RNG_PSEUDO_DEFAULT | 400 | yes | yes |
+| hipRAND | CURAND_RNG_PSEUDO_MRG32K3A | 402 | 402 | HIPRAND_RNG_PSEUDO_MRG32K3A | 402 | yes | yes |
+| hipRAND | CURAND_RNG_PSEUDO_MT19937 | 404 | 404 | HIPRAND_RNG_PSEUDO_MT19937 | 404 | yes | yes |
+| hipRAND | CURAND_RNG_PSEUDO_MTGP32 | 403 | 403 | HIPRAND_RNG_PSEUDO_MTGP32 | 403 | yes | yes |
+| hipRAND | CURAND_RNG_PSEUDO_PHILOX4_32_10 | 405 | 405 | HIPRAND_RNG_PSEUDO_PHILOX4_32_10 | 405 | yes | yes |
+| hipRAND | CURAND_RNG_PSEUDO_XORWOW | 401 | 401 | HIPRAND_RNG_PSEUDO_XORWOW | 401 | yes | yes |
+| hipRAND | CURAND_RNG_QUASI_DEFAULT | 500 | 500 | HIPRAND_RNG_QUASI_DEFAULT | 500 | yes | yes |
+| hipRAND | CURAND_RNG_QUASI_SCRAMBLED_SOBOL32 | 502 | 502 | HIPRAND_RNG_QUASI_SCRAMBLED_SOBOL32 | 502 | yes | yes |
+| hipRAND | CURAND_RNG_QUASI_SCRAMBLED_SOBOL64 | 504 | 504 | HIPRAND_RNG_QUASI_SCRAMBLED_SOBOL64 | 504 | yes | yes |
+| hipRAND | CURAND_RNG_QUASI_SOBOL32 | 501 | 501 | HIPRAND_RNG_QUASI_SOBOL32 | 501 | yes | yes |
+| hipRAND | CURAND_RNG_QUASI_SOBOL64 | 503 | 503 | HIPRAND_RNG_QUASI_SOBOL64 | 503 | yes | yes |
+| hipFFT | CUFFT_C2C | 41 | 41 | HIPFFT_C2C | 41 | yes | yes |
+| hipFFT | CUFFT_C2R | 44 | 44 | HIPFFT_C2R | 44 | yes | yes |
+| hipFFT | CUFFT_CB_LD_COMPLEX | 0 | 0 | HIPFFT_CB_LD_COMPLEX | 0 | yes | yes |
+| hipFFT | CUFFT_CB_LD_COMPLEX_DOUBLE | 1 | 1 | HIPFFT_CB_LD_COMPLEX_DOUBLE | 1 | yes | yes |
+| hipFFT | CUFFT_CB_LD_REAL | 2 | 2 | HIPFFT_CB_LD_REAL | 2 | yes | yes |
+| hipFFT | CUFFT_CB_LD_REAL_DOUBLE | 3 | 3 | HIPFFT_CB_LD_REAL_DOUBLE | 3 | yes | yes |
+| hipFFT | CUFFT_CB_ST_COMPLEX | 4 | 4 | HIPFFT_CB_ST_COMPLEX | 4 | yes | yes |
+| hipFFT | CUFFT_CB_ST_COMPLEX_DOUBLE | 5 | 5 | HIPFFT_CB_ST_COMPLEX_DOUBLE | 5 | yes | yes |
+| hipFFT | CUFFT_CB_ST_REAL | 6 | 6 | HIPFFT_CB_ST_REAL | 6 | yes | yes |
+| hipFFT | CUFFT_CB_ST_REAL_DOUBLE | 7 | 7 | HIPFFT_CB_ST_REAL_DOUBLE | 7 | yes | yes |
+| hipFFT | CUFFT_D2Z | 106 | 106 | HIPFFT_D2Z | 106 | yes | yes |
+| hipFFT | CUFFT_FORWARD | -1 | -1 | HIPFFT_FORWARD | -1 | yes | yes |
+| hipFFT | CUFFT_INVERSE | 1 | 1 | HIPFFT_BACKWARD | 1 | yes | yes |
+| hipFFT | CUFFT_R2C | 42 | 42 | HIPFFT_R2C | 42 | yes | yes |
+| hipFFT | CUFFT_Z2D | 108 | 108 | HIPFFT_Z2D | 108 | yes | yes |
+| hipFFT | CUFFT_Z2Z | 105 | 105 | HIPFFT_Z2Z | 105 | yes | yes |
+| RCCL | NCCL_AVG | 4 | 4 | ncclAvg | 4 | yes | yes |
+| RCCL | NCCL_BFLOAT16 | 9 | 9 | ncclBfloat16 | 9 | yes | yes |
+| RCCL | NCCL_CHAR | 0 | 0 | ncclChar | 0 | yes | yes |
+| RCCL | NCCL_DOUBLE | 8 | 8 | ncclDouble | 8 | yes | yes |
+| RCCL | NCCL_FLOAT | 7 | 7 | ncclFloat | 7 | yes | yes |
+| RCCL | NCCL_FLOAT16 | 6 | 6 | ncclFloat16 | 6 | yes | yes |
+| RCCL | NCCL_FLOAT32 | 7 | 7 | ncclFloat32 | 7 | yes | yes |
+| RCCL | NCCL_FLOAT64 | 8 | 8 | ncclFloat64 | 8 | yes | yes |
+| RCCL | NCCL_HALF | 6 | 6 | ncclHalf | 6 | yes | yes |
+| RCCL | NCCL_INT | 2 | 2 | ncclInt | 2 | yes | yes |
+| RCCL | NCCL_INT32 | 2 | 2 | ncclInt32 | 2 | yes | yes |
+| RCCL | NCCL_INT64 | 4 | 4 | ncclInt64 | 4 | yes | yes |
+| RCCL | NCCL_INT8 | 0 | 0 | ncclInt8 | 0 | yes | yes |
+| RCCL | NCCL_MAX | 2 | 2 | ncclMax | 2 | yes | yes |
+| RCCL | NCCL_MIN | 3 | 3 | ncclMin | 3 | yes | yes |
+| RCCL | NCCL_PROD | 1 | 1 | ncclProd | 1 | yes | yes |
+| RCCL | NCCL_SUM | 0 | 0 | ncclSum | 0 | yes | yes |
+| RCCL | NCCL_UINT32 | 3 | 3 | ncclUint32 | 3 | yes | yes |
+| RCCL | NCCL_UINT64 | 5 | 5 | ncclUint64 | 5 | yes | yes |
+| RCCL | NCCL_UINT8 | 1 | 1 | ncclUint8 | 1 | yes | yes |
+| pointer memory type | pointerGetMemoryType(device memory) | 2 | 2 | hipMemoryTypeDevice | 2 | yes | yes |
+| pointer memory type | pointerGetMemoryType(pinned host memory) | 2 | 1 | hipMemoryTypeHost | 1 | NO | yes |
+| pointer memory type | pointerGetMemoryType(managed memory) | 3 | 3 | hipMemoryTypeManaged | 3 | yes | yes |
+| pointer memory type | pointerGetMemoryType(ordinary host memory) | 1 | 0 | hipMemoryTypeUnregistered | 0 | NO | yes |
+
+## Lesson for cuda-to-rocm: compare hard-coded enum values with the installed header
+
+HIP renumbered `hipDeviceAttribute_t`, and a project that had copied the numbers kept compiling and returned values of other attributes. Declare such enums `extern` in Cython (`cdef extern from *: enum: NAME "hipDeviceAttributeName"`) so the C compiler supplies the value. Test the values against the header, for example with a small kernel compiled by hipcc that returns them; a test of the type passes with any number.
+
+## Lesson for cuda-to-rocm: legacy library calls that ROCm keeps and CUDA dropped
+
+Code that asks "is the legacy call available?" first takes the legacy path only on ROCm. hipSPARSE still has `csrmv` and `csrmm2`, which are 32-bit only, so 64-bit index arrays were read as 32-bit ones and the product was wrong without an error. Look for such dispatches and check what the generic path had been relied on to handle.
+
+## Lesson for cuda-to-rocm: Cython does not rebuild after a conditionally cimported .pxd changes
+
+With `from x cimport *` inside a conditional block, an incremental `build_ext` keeps the old constants in most modules. Build clean after such a change, or `touch` all `.pyx` files.
+
+## Lesson for cuda-to-rocm: std::complex kernels under hiprtc need clang's complex builtins
+
+Products and quotients of `std::complex` call `__muldc3` and `__divdc3`. hipcc defines them for the device, hiprtc fails to link with `undefined symbol: __muldc3`. Include `<__clang_cuda_complex_builtins.h>` in the kernel source.
+
 ## Install as a dependency
 
 Written 2026-11-18 from this project's validated builds (Porter round 2026-11-05 "Build recipe", and the windows-gfx1151 validations at 24a62ef95, 225236c47 and a6e01258f). First dependent: MONAI on Windows (jeff's ruling of 2026-11-18: its CuPy-backed transform paths run on Windows against this port, they do not skip).
