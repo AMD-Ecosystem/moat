@@ -1784,3 +1784,35 @@ Comparison with this platform's last revalidation (2026-12-21 at 990ed6d, torch 
 CUDA gate: already recorded PASS at 357bee1 ("CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1"); not repeated (no toolkit on this host). Jargon: `python3 utils/jargon.py --port aihwkit` -> clean (local `master` branch in the clone). Docs: README "Running on AMD GPUs (ROCm/HIP)" and developer_install.rst USE_HIP rows, Linux HIP command and the new Windows block present. Fork tree: `git status --porcelain` empty (only ignored build output).
 
 Verdict: PASS at 357bee1. linux-gfx1100 -> completed.
+
+## Revalidation 2026-12-22 (validator, linux-gfx90a, sync tip 357bee1)
+
+State: revalidate (validated_sha 990ed6d -> head 357bee1 = reviewed_sha, checked with `moatlib.py show aihwkit` first). Fleet job, headless. GPU: AMD Instinct MI250X / MI250 (gfx90a:sramecc+:xnack-, wave64). The job environment carried no dispatcher pin (`HIP_VISIBLE_DEVICES` unset); all four GPUs were idle, so HIP_VISIBLE_DEVICES=0 was chosen, the device of this platform's 990ed6d run. `ulimit -c 0`, one GPU process at a time. Fresh fork clone into projects/aihwkit/src, branch moat-sync-f420245 at 357bee199f0b920bad64cbd1beac1a29da7477ba, `protect-fork` installed, no push. Full run, no carry-forward (`classify` 990ed6d..357bee1: mixed, not inert).
+
+Environment: ROCm 10.2.0 release from https://stable.repo.amd.com/rocm/whl-next/: torch 2.15.0+rocm10.2.0 (HIP 7.17.26434), amd-torch-device-gfx90a 2.15.0+rocm10.2.0, rocm[libraries,devel]==10.2.0, `rocm-sdk init`. This platform's 990ed6d run used the nightly torch 2.16.0a0+rocm10.2.0a20261022, so the stack differs as well as the commit. Job-private venv `/usr/bin/python3.12 -m venv --without-pip <job>/venv312` (Python 3.12.3), packages through `env -u PYTHONPATH $FLEET_VENV/bin/pip --python <job>/venv312/bin/python`: scikit-build 0.19.1, setuptools 84.2.1, pybind11 3.1.0, cmake 4.5.1, ninja 1.13.2, numpy 2.5.5, scipy 1.18.1, scikit-learn 1.10.0, mypy 2.5.0, pytest 9.2.0. PYTHONPATH unset inside the build and test scripts only. The host has no system OpenBLAS; the SDK's own was used, as in the 2026-12-21b porter round.
+
+Build: the documented command (`python setup.py build_ext --inplace -DUSE_HIP=ON -DCMAKE_HIP_ARCHITECTURES=gfx90a`) plus the SDK and OpenBLAS locations, **default options**: no `RPU_USE_TORCH_BUFFERS` flag, so torch buffers ON (the 990ed6d run here passed `-DRPU_USE_TORCH_BUFFERS=OFF`).
+```
+V=<job>/venv312; R=$V/lib/python3.12/site-packages/_rocm_sdk_devel
+unset PYTHONPATH USE_HIP USE_CUDA; export PATH=$V/bin:$PATH ROCM_PATH=$R HIP_VISIBLE_DEVICES=0 LD_LIBRARY_PATH=$R/lib/host-math/lib; ulimit -c 0
+TORCH_CMAKE=$(python -c "import torch,os;print(os.path.dirname(torch.__file__))")/share/cmake
+python setup.py build_ext -j96 --inplace -DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=gfx90a \
+  -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R "-DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R" \
+  -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas \
+  -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so
+PYTHONPATH=src python -m pytest -q -p no:cacheprovider -rfs <group>    # serial, no -n, each group once
+```
+Clean build (no prior `_skbuild`): rc=0, 79 ninja steps, 0 errors, 2410 warnings, 190 s; CMakeCache `RPU_USE_TORCH_BUFFERS:BOOL=ON`, Release, 75 `RPU_TORCH_CUDA_BUFFERS` lines in build.ninja, `Using C++20`. rpu_base.cpython-312-x86_64-linux-gnu.so (57061000 bytes) carries 29 `amdgcn-amd-amdhsa--gfx90a` markers; `rpu_base.cuda.is_compiled()` True.
+
+GPU test set, run once, serially, no retries:
+- test_specific_tiles + test_simulator_tiles + test_bindings_tiles: **577 passed, 60 skipped, 0 failed** (18 s)
+- test_torch_tiles + test_inference_tiles: **406 passed, 55 skipped, 0 failed** (21 s)
+- test_layers_linear + test_layers_convolution: **566 passed, 216 skipped, 0 failed** (68 s)
+- test_analog_ctx: **179 passed, 29 skipped, 127 subtests passed** (9 s)
+- test_inference (includes upstream's #846 g_max reference tests): **31 passed** (2 s)
+
+Comparison with this platform's last revalidation (2026-12-21 at 990ed6d, torch buffers OFF): identical pass and skip counts in all five groups, no new failure. Also the same counts as the porter's gfx90a, the reviewer's gfx942 and the gfx1100 validator's runs at 357bee1. Skips are upstream's own (108 "This test is randomly failing", 105 "Analog Bias is not supported", 36 "CUDA tile needed", 28 test_weight_programming_optimization, 25 torch-tile modifier noise, 18 "Indexed not supported", ...); one is due to the single-GPU pin ("Need at least two devices").
+
+CUDA gate: already recorded PASS at 357bee1 ("CUDA compile check 2026-12-21 (nvcc 12.8): aihwkit moat-sync-f420245 357bee1"); not repeated (no toolkit on this host). Jargon: `python3 utils/jargon.py --port aihwkit` -> clean; `moatlib.py audit-commits aihwkit` OK. Docs: README "Running on AMD GPUs (ROCm/HIP)" and developer_install.rst (USE_HIP row, Linux HIP command, Windows reference) present. Fork tree: `git status --porcelain` empty (only ignored build output).
+
+Verdict: PASS at 357bee1. linux-gfx90a -> completed.

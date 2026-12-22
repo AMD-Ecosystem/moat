@@ -7,7 +7,7 @@
   "priority": 0.0,
   "ext_type": "cmake",
   "adopted_at": "2026-06-04T01:19:43Z",
-  "updated_at": "2026-12-22T04:49:14Z",
+  "updated_at": "2026-12-22T05:01:15Z",
   "head_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
   "depends_on": [],
   "pr_url": "https://github.com/IBM/aihwkit/pull/770",
@@ -103,10 +103,10 @@
       "state": "completed",
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "990ed6dcebba1e6f9ac3bac00be250188af7609e",
+      "validated_sha": "357bee199f0b920bad64cbd1beac1a29da7477ba",
       "started_at": "2026-06-04T01:28:01Z",
-      "completed_at": "2026-12-21T22:05:20Z",
-      "updated_at": "2026-12-22T04:12:01Z",
+      "completed_at": "2026-12-22T05:01:15Z",
+      "updated_at": "2026-12-22T05:01:15Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -120,9 +120,10 @@
         "first_session_at": null,
         "last_session_at": null
       },
-      "last_agent": "porter",
+      "last_agent": "validator",
       "validated_prior": [
-        "f708ce6999ff53713a28821ff1750af57be84721"
+        "f708ce6999ff53713a28821ff1750af57be84721",
+        "990ed6dcebba1e6f9ac3bac00be250188af7609e"
       ]
     },
     "linux-gfx1100": {

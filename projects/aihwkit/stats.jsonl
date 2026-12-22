@@ -211,3 +211,11 @@
 {"kind":"phase","ts":"2026-12-22T04:47:37Z","phase":"compile","seconds":128.023,"exit":0,"cmd":"bash agent_space/val/build.sh"}
 {"kind":"phase","ts":"2026-12-22T04:48:49Z","phase":"test","seconds":58.189,"exit":0,"cmd":"bash agent_space/val/test.sh"}
 {"kind":"session","ts":"2026-12-22T04:49:16Z","epoch":1797914956.881641,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-22T04:51:32Z","epoch":1797915092.481086,"event":"start","platform":"linux-gfx90a"}
+{"kind":"phase","ts":"2026-12-22T04:58:31Z","phase":"compile","seconds":190.332,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-204127-val-aihwkit-357b-90a/val/build.sh"}
+{"kind":"phase","ts":"2026-12-22T04:59:02Z","phase":"test","seconds":20.792,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-204127-val-aihwkit-357b-90a/val/test.sh tests/test_specific_tiles.py tests/test_simulator_tiles.py tests/test_bindings_tiles.py"}
+{"kind":"phase","ts":"2026-12-22T04:59:25Z","phase":"test","seconds":23.184,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-204127-val-aihwkit-357b-90a/val/test.sh tests/test_torch_tiles.py tests/test_inference_tiles.py"}
+{"kind":"phase","ts":"2026-12-22T05:00:35Z","phase":"test","seconds":69.404,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-204127-val-aihwkit-357b-90a/val/test.sh tests/test_layers_linear.py tests/test_layers_convolution.py"}
+{"kind":"phase","ts":"2026-12-22T05:00:45Z","phase":"test","seconds":10.662,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-204127-val-aihwkit-357b-90a/val/test.sh tests/test_analog_ctx.py"}
+{"kind":"phase","ts":"2026-12-22T05:00:48Z","phase":"test","seconds":2.705,"exit":0,"cmd":"bash /var/lib/jenkins/fleet/jobs/mi200-20261221-204127-val-aihwkit-357b-90a/val/test.sh tests/test_inference.py"}
+{"kind":"session","ts":"2026-12-22T05:01:15Z","epoch":1797915675.078944,"event":"end","platform":"linux-gfx90a"}
