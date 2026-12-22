@@ -8,7 +8,7 @@
   "ext_type": "setuptools-cuda",
   "stage": "review-passed",
   "adopted_at": "2026-11-04T22:34:29Z",
-  "updated_at": "2026-11-10T23:05:43Z",
+  "updated_at": "2026-12-22T21:46:02Z",
   "head_sha": "a6e01258f5bd5a90b1e1804f36dc1d22d73aa57f",
   "depends_on": [],
   "waivers": {},
@@ -142,5 +142,11 @@
   "pr_number": 10467,
   "pr_opened_at": "2026-11-10T23:05:43Z",
   "pr_state": "open",
-  "published_sha": "a6e01258f5bd5a90b1e1804f36dc1d22d73aa57f"
+  "published_sha": "a6e01258f5bd5a90b1e1804f36dc1d22d73aa57f",
+  "fix": {
+    "branch": "moat-fix-10467",
+    "base_sha": "a6e01258f5bd5a90b1e1804f36dc1d22d73aa57f",
+    "review_pr": null,
+    "opened_at": "2026-12-22T21:46:02Z"
+  }
 }
