@@ -137,3 +137,5 @@ For `faults-numerics.md`. Converting a `double` at or above 2^63 to `int64` give
 - Upstream dependencies (529796f): runtime `click`, `cupy-cuda13x[ctk]`, `lazy-loader`, `numpy`, `nvidia-nvimgcodec-cu13[nvjpeg,nvjpeg2k,nvtiff]`, `scikit-image`, `scipy`; build `rapids-build-backend`. No other RAPIDS library (no RMM, RAFT, cuDF or KvikIO). On ROCm: `cupy-rocm-10-2` for CuPy and rocJPEG/own codec layer for nvImageCodec (plan).
 
 - 2026-12-22 (jeffdaily): the porter starts on linux-gfx942; the Python tests (`cucim.skimage`, `cucim.core`) run on linux-gfx1100 before the round is called ported.
+
+- 2026-12-22 (jeffdaily): cuslide2 stays in scope as the last phase (after skimage/core, cuslide on rocJPEG, hipFile, packaging). ROCm has no nvImageCodec counterpart; the codec layer uses libtiff, the shared rocJPEG processor (GPU JPEG), and the CPU codecs for JPEG 2000, LZW and deflate, which the README and release notes name as CPU-decoded (CUDA decodes them on the GPU through nvJPEG2000/nvTIFF in cuslide2).
