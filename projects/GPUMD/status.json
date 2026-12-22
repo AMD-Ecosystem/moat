@@ -7,7 +7,7 @@
   "priority": 5.508,
   "ext_type": "make",
   "adopted_at": "2026-05-29T23:57:04Z",
-  "updated_at": "2026-12-22T19:41:33Z",
+  "updated_at": "2026-12-22T19:41:45Z",
   "head_sha": "3c3da8ceb818dc05048614cafacb70c09cdf74ca",
   "waivers": {},
   "license_clearance": {
@@ -280,7 +280,7 @@
   "pr_number": 1888,
   "pr_opened_at": "2026-11-10T21:31:17Z",
   "pr_state": "closed",
-  "published_sha": "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
+  "published_sha": "3c3da8ceb818dc05048614cafacb70c09cdf74ca",
   "pr_closed_at": "2026-11-11T02:59:57Z",
   "pr_closed_note": "The maintainer closed PR 1888 and asked for no standalone fix pull requests; they repair ROCm at release time. Ruled by jeffdaily 2026-11-18: no further pull requests, and the fork's moat-port stays a working ROCm branch that we fix ourselves.",
   "maintained": {
@@ -289,14 +289,7 @@
     "at": "2026-11-19T00:58:11Z",
     "note": "The maintainer closed PR 1888 and asked for no standalone fix pull requests; they repair ROCm at release time. Ruled by jeffdaily 2026-11-18: no further pull requests, and the fork's moat-port stays a working ROCm branch that we fix ourselves."
   },
-  "fix": {
-    "branch": "moat-sync-ff9d191",
-    "base_sha": "bd6ca061206c3d1ea6ef4267198ee58806687ce7",
-    "review_pr": "https://github.com/AMD-Ecosystem/GPUMD/pull/3",
-    "opened_at": "2026-12-21T20:57:57Z",
-    "kind": "sync",
-    "upstream_sha": "ff9d191e7c605241395726e327f5cee91abc0461"
-  },
+  "fix": null,
   "reviewed_sha": "3c3da8ceb818dc05048614cafacb70c09cdf74ca",
-  "fix_merged_at": "2026-12-07T17:59:24Z"
+  "fix_merged_at": "2026-12-22T19:41:45Z"
 }
