@@ -2610,3 +2610,58 @@ Against the real TensorRT 10.8: the library and `autoware_tensorrt_common_test` 
 ### To finish (Jeff Daily)
 
 Allow the TensorRT 10.8.0.43 download (URL and sha256 in "CUDA 12.8 + TensorRT 10.8 compile check of round 2", `notes-archive.md`) in this kind of job, or put the tar on the host; then rerun the check at 33e27ec. Recommended before the round merges, because the check at 139e197 is the last one with the real TensorRT.
+## Review 2026-12-22 (fix round 9) (reviewer, linux-gfx942 fleet job mi300b-20261222-124104-review15-autoware-cuda-fix14-prompt, delta 139e197...33e27ec on `moat-fix-14`; AMD Instinct MI300X, HIP_VISIBLE_DEVICES=3 pinned by the dispatcher)
+
+Requested by Jeff Daily. `pr-review` in local-branch mode on `git diff 139e197..33e27ec` (4 files, +110/-5). A child agent independently checked the locking, the CUDA scope, the README sentence, the commit message, the test and the reply from the source. **Verdict: review passed at 33e27ec.** No finding in code, test or README. One squash-list item, and two wording corrections to the reply draft. Nothing was pushed to the fork or posted; `moat-port` is still 139e197 and `moat-fix-14` 33e27ec (`git ls-remote`).
+
+### Port Review: autoware_cuda (moat-fix-14 vs 139e197)
+
+**Summary.** The MIGraphX build's logger now holds, for each console write, the mutex under which `setup()` redirects `std::cout` to read MIGraphX's operation listing. Approve.
+
+**Commit Hygiene: squash list addition** (already-pushed message, not blocking)
+
+- 33e27ec body, paragraph 4: "the listing must find the same operations each time" says more than the test checks. The cache key holds only the operations kept in fp32 (`fp16_excluded`), so the test notices a lost `sub`, `reduce_mean`, `sqdiff`, `rsqrt` or `@return`, not another lost or extra name. The squash should say "and the listing must give the same cache key and no warning each time".
+
+### Corrected reply draft (replaces the porter's; not posted, for Jeff to approve)
+
+Two sentences changed. "A log message ... could land in that redirected output, get lost, and in our stress test it crashed the process" blamed the message for the crash, which came from the unsynchronized writes to the stream. The last sentence left out `std::cerr`, which the README names. Every other sentence holds against the code and the runs below; the launch sentence still rests on reading the launch files, not on a run. `utils/prose.py` and `utils/jargon.py`: clean; ASCII, no colon in the prose.
+
+```
+I pushed one more change to the MIGraphX build. For some fp16 models `setup()` reads the list of operations from what MIGraphX prints, and it redirects `std::cout` while it does that. A log message from another `TrtCommon` in the same process could land in that redirected output and get lost, and in our stress test the unsynchronized writes crashed the process. `TrtCommon`'s logger now takes the same lock as the redirect, and there is a two-thread test that crashed every time before the change and passes now. As far as I know no default Autoware launch runs into this, but loading TransFusion and the short-range CenterPoint in the same container could. The TensorRT build is unchanged. MIGraphX's own warnings and other code that writes to `std::cout` or `std::cerr` do not take the lock, and the README now says so.
+```
+
+### What was run
+
+- **Fail before, pass after** (`w/targeted.sh`, two series of 3 at the same time per side): 139e197 with only the new test file **crashed in 6 of 6 runs** (4 SIGSEGV, 2 SIGABRT); 33e27ec **passed 6 of 6**.
+- **ThreadSanitizer** (the porter's recipe, `ignore_noninstrumented_modules=0`, one run each): before **22 reports, 18 naming the logger or the listing**, and the test failed; after **3 reports, none of them**, and the test passed in 17.2 s. The 3 are `ConcurrentAsyncEvents::GetAllEvents` in `libhsa-runtime64`, present on both sides. The porter's counts were 18, 13 and 3; the before count varies from run to run.
+- **Every console write takes the mutex.** The only writers in the HIP library are `LogStreamConsumerBuffer::putOutput()` (`logger.hpp:90`), `reportTestResult()` (`:517`) and the listing (`migraphx_common.cpp:392`). `getTRTLogger()` uses stdio `printf`, which does not go through the swapped buffer, and has no caller here.
+- **No deadlock.** From the source: only `program.print()` runs under the listing's lock; `fp16OperationNames` logs after `operationNames` returns; `stop_throttle` joins without the mutex; the compile path takes it only inside single log calls; this package registers no MIGraphX callback. By running: the whole MIGraphX binary (8 shards at once, **44 of 44 passed**, every shard rc 0) with `consoleMutex()` replaced through `LD_PRELOAD` by an error-checking mutex, which throws if its holder locks it again. It never did, with up to 271,235 locks in one process. The remaining way to lock twice is an application stream buffer on `std::cout` that itself logs through `TrtCommon`.
+- **Cost per inference: none measurable.** With the counting `LD_PRELOAD`, 5,000 `enqueueV3()` calls at a compiled shape took the mutex **0 times**, since that path logs nothing. `rows_relu` at 64 rows, 20,000 runs, three alternating pairs on an otherwise idle GPU: before 10.99 / 11.00 / 10.48 us, after 11.01 / 10.98 / 10.26 us. A log call itself (2,000,000 messages to /dev/null, three pairs) went from 0.995-0.997 to 1.006-1.017 us. A message can now also wait for one program print.
+- **Full suites from empty workspaces** (`git archive 33e27ec`, `w/acu_build.sh` and `w/acu_test.sh` under `utils/timeit.sh`, both suites at the same time):
+  - Release `-DAUTOWARE_HIP=ON`: build rc 0, 0 `warning:`, both `AUTOWARE_HIP is ON` lines (HIP 7.17.26434, MIGraphX 2.19.0); **153 tests, 0 errors, 0 failures, 28 skipped**; 17, 14, **44/44** (486.5 s).
+  - No options: build rc 0, 0 warnings, both `cuda is not found` lines; **153/0/0/28**; 17, 14, **44/44** (489.0 s).
+  - 0 `failed to set the handler` lines in both. For validators: the binary's CTest limit is 600 s, and gfx1100 took 471 s for 43 tests, so run it without other load.
+- **CenterPoint voxel encoder** (fp16, [40000, 32, 9]; `w/nk/run.sh`): built by 18726d6 (2 parses, 1 quantize), loaded by 18726d6 (1 parse), loaded by 33e27ec with **1 parse, no quantize, mxr mtime unchanged**, key sha256 `5f815984...` the same, no `fp16-excluded` line.
+- **CUDA path.** `logger.hpp` is the only file of the delta a CUDA build compiles, and all its new lines are under `#ifdef AUTOWARE_TENSORRT_COMMON_MIGRAPHX`. With g++ and the porter's stand-in `NvInferRuntime.h`, preprocessed output is identical to 139e197's with and without `NDEBUG`, and so is the `-O2 -DNDEBUG` object; without `NDEBUG` the object differs, as the porter said (`assert` line numbers). The nvcc and TensorRT check is the parallel gfx950 job's.
+- **README sentence**: each clause matches the code. kINFO and kVERBOSE go to `std::cout`, the rest to `std::cerr`, which is tied to it; both wait for a listing.
+- **Test**: it ends when a compile fails (the shape counter still advances) or a listing fails, and an exception while the thread runs aborts instead of hanging. It logs only kINFO from the second thread, so the `std::cerr` half of the lock is covered by reading, not by the test.
+- **Gates**: `utils/jargon.py --port autoware_cuda` clean; clang-format 23.1.5 clean; the message and the added lines are ASCII; `moat-fix-14` is 0 commits behind the fork's `main`; the fork clone is clean.
+- **Lesson "ThreadSanitizer on a HIP process"**: the recipe worked here as written. No correction.
+
+### On the porter's question (MIGraphX's own `std::cerr` warnings)
+
+The exposure is wider than a constructor parsing a symbolic dimension. MIGraphX's default sink is `std::cerr` at info level, so parse, load and compile warnings (hipRTC program log, "Instruction needs normalization", mxr version) and any exception that leaves its C API (`api.cpp`) can write it, also from another thread's new-shape compile. MIGraphX's `std::cout` writes that were read are all behind trace environment variables (not every one was opened), so in a default run no text of its own should enter a listing.
+
+I ran that case: one thread wrote warnings of that form to `std::cerr` without the mutex while the main thread listed `layer_norm.onnx` in fp16. 3 runs of 40 s, 5,844 listings against 3.5 million foreign writes: **0 crashes, 0 failed listings, 0 "is not an operation" warnings, 0 rebuilds**. It stays a formal data race, on one read of the buffer pointer. Holding the mutex while MIGraphX parses and compiles would block every `TrtCommon` log in the process for the length of a compile, the five-second "Please wait" message included, and could deadlock if it were still held at a log call or at the join in `stop_throttle`.
+
+### Environment (this job's directory only)
+
+- `df -h /`: 2.6 TB free. `cp -al` of the porter job's `env/{apt,autoware_data,deps,models,root,srcs}`; scripts, caches and `env.sh` byte-copied; nothing moved. 4 links and 372 text files naming that job were rewritten as new files, and 300 `.pyc` naming it deleted here. Afterwards no symlink, RUNPATH, CMake cache or text file under `env` or `w` names it; 12 MIGraphX and protobuf binaries, the static archives and apt's caches still hold it as compiled-in strings. `ldd` resolves to this job and the image's ROCm 10.2.0, used read-only.
+- cmake 3.31.6 and the lint tools were installed into the job venv only. `ulimit -c 0` and `timeout` on every GPU run; `amd-smi process`: GPU 3 idle at the start.
+- The first build attempt failed before building (`/usr/bin/time` is missing here) and was rerun.
+- Workspaces and source trees deleted at the end; `env/`, scripts and logs kept.
+
+### Questions for Jeff (one per item, each with a recommendation)
+
+1. **MIGraphX's own warnings.** Leave them outside the mutex, as the README states, or have the backend hold it while MIGraphX parses and compiles? Recommended: leave them. The run above found no failure in 5,844 listings, and the alternative blocks all logging during a compile and adds ways to deadlock.
+2. **The reply for PR #14.** Use the corrected draft above in place of the porter's? Recommended: yes, as the `## Upstream reply` section of the fix review PR, once the three platforms have validated 33e27ec and the nvcc check has passed.
