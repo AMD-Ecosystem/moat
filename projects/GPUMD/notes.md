@@ -3070,3 +3070,31 @@ For diagnosis.md (compiler faults). When hipcc crashes in device code generation
 3. Add `-mllvm -verify-machineinstrs`: the machine verifier names the first pass that left bad code (`# After Machine Instruction Scheduler`), and it also catches the silent-miscompile case that does not crash. `-mllvm -stop-after=<pass> -S` dumps MIR for bisecting by pass.
 4. A Release+Assertions `llc` and `llvm-reduce` built from the compiler's exact ROCm/llvm-project commit (`-DLLVM_TARGETS_TO_BUILD=AMDGPU`, about 15 minutes on 32 cores) give `-debug-only=` output and an automatic reduction to a few dozen lines of IR.
 In this case it was the AMDGPU scheduler's Pre-RA Rematerialize stage on gfx11/gfx12 (ROCm 10.2.0), and `-mllvm -amdgpu-sched-strategy=max-ilp` on the one file avoided it, because the default max-occupancy strategy is the one that runs that stage. Put such a flag only on the affected file and targets, and check that other targets' code objects stay byte-identical (extract `.hip_fatbin` with `llvm-objcopy --dump-section`, then `clang-offload-bundler --unbundle`; compile both variants to the same output path, since `__hip_cuid_*` hashes the path). (GPUMD)
+
+## CUDA compile check 2026-12-21 (nvcc 12.8): GPUMD moat-sync-ff9d191 3b946670
+
+Helper on the mi355 fleet host (CUDA 12.8 toolkit, nvcc V12.8.93, gcc 13.3; no NVIDIA GPU, compile and link only; nothing run on any GPU), requested by jeff. Fresh clone of AMD-Ecosystem/GPUMD under the job directory, detached at `moat-sync-ff9d191` = **3b9466708bbd98e2144c35f0cb1399bc100ef7c7**, plus `git worktree add --detach ../gpumd-02670 02670c01` (**02670c01eec16c88564df8f2d96a9077d1ee09f9**, which passed this check, entry above). `git ls-remote`: `moat-port` still bd6ca061.
+
+Delta confirmed before building: `git diff --stat 02670c01 3b946670` is `src/makefile.hip | 7 +++++++` and nothing else (`git diff --quiet 02670c01 3b946670 -- . ':!src/makefile.hip'` rc 0). The added lines are a comment and `ifneq ($(filter gfx11% gfx12%,$(HIP_ARCH)),)` / `phonon/nep_analytic_hessian.o: override CFLAGS += -mllvm -amdgpu-sched-strategy=max-ilp` / `endif`. The CUDA `src/makefile` does not include `makefile.hip` (its only include is `-include $(wildcard $(DEPFILES))`), so no CUDA input changed.
+
+Recipe as in the 02670c01 entry: upstream's unmodified `src/makefile`, default `all` = `gpumd nep nesk`, `nvcc -std=c++14 -O3 -arch=sm_60 -Xcompiler="-Wall -Wextra" -I./`, NVRTC path on (`nep_jit_embed`, static NVRTC link for `nep`). One tree after the other, job count 32:
+
+    export PATH=/usr/local/cuda-12.8/bin:$PATH
+    utils/timeit.sh GPUMD compile -- make -C <clone>/src -j32 -O      # 3b946670, 45 s
+    make -C <clone-02670>/src -j32 -O                                  # 02670c01, 46 s
+
+| | 3b946670 | 02670c01 |
+|---|---|---|
+| make rc | 0 | 0 |
+| nvcc invocations (compile / link) | 251 / 3 | 251 / 3 |
+| other steps | `g++ -std=c++14 -O2 main_nep/common/embed_nep_jit.cpp -o nep_jit_embed`, `./nep_jit_embed ...` | same |
+| executables | `gpumd` 34556848 B, `nep` 126581184 B, `nesk` 1551720 B | same sizes (and the same as the 02670c01 entry) |
+| nvcc errors | 0 | 0 |
+| nvcc warnings | 254, all `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` (one per invocation, `-arch=sm_60`) | identical 254 |
+| host compiler warnings (-Wall -Wextra) | none | none |
+
+Compile commands: whole build logs with the tree path normalized, `make[` and timing lines dropped, sorted: identical (md5 8d972132 both). `make -n -B | sort | md5sum` in each `src/`: e829c985 both. `nep_jit_sources_generated.cuh`: byte-identical.
+
+Objects: raw `cmp` differs for all 251 (nvcc's per-compile tokens), so the same normalized comparison as the 02670c01 entry: per object `cuobjdump -xelf all` and SHA-1 of every `.text.*`, `.nv.constant*`, `.nv.shared*`, `.nv.global*`, `.nv.info*` cubin section (pyelftools 0.33, job venv), `cuobjdump -ptx`, `objdump -dr --no-show-raw-insn` with addresses stripped, after normalizing `_GLOBAL__N__<8hex>_`, `_INTERNAL_<8hex>_`, `_cu_<8hex>_<7 digits>`. Result: **251/251 objects identical** in cubin sections, PTX and host disassembly, 4392 section records (same count as the 02670c01 entry). `phonon/nep_analytic_hessian.o`, the file the new rule targets: identical (100 section records, 58317 PTX lines). Control: the same script comparing `nep_analytic_hessian.o` against `phonon/hessian.o` reports DIFF, so the comparison discriminates.
+
+`git status --porcelain --untracked-files=no`: empty in both trees. Not covered (as before): the `nep_compile` runtime-specialized kernels, which NVRTC compiles at run time on a GPU; their embedded sources are byte-identical. PASS: at 3b946670 the CUDA path builds and links with nvcc 12.8 exactly as at 02670c01, with identical compile commands, diagnostics, device code, PTX and host code; 3b946670 adds no CUDA-path difference at all, and the port's whole CUDA-path difference against upstream ff9d191e is still the one include from 02670c01. No platform states changed; nothing pushed to the fork.
