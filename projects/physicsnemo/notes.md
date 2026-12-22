@@ -1608,3 +1608,87 @@ dist.barrier(); dist.destroy_process_group(); log("done")
 ## Lesson for moat-porting: two-GPU test shards cannot share the GPUs with each other
 
 Running two copies of a multi-GPU pytest shard at once on the same pair of 48 GB GPUs filled their memory, because each process keeps PyTorch's cached memory. One rank fails with `out of memory`, its peer waits in a collective, and the result looks like the hang under investigation. Run GPU shards one at a time and parallelize only CPU work; check `rocm-smi --showmeminfo vram` before calling a stall a transport bug. `torchrun` also starts each rank in its own session, so killing the launcher's session leaves the ranks running: walk the process tree instead. (physicsnemo)
+
+## Review 2026-12-22, round 6 delta (linux-gfx1100, reviewer, fleet job rx7900-20261222-124424-review5)
+
+Requested by Jeff Daily: review `a8f40291..137e9d2d` (porter round 6, his ruling (a)) on two Radeon PRO W7800, with the code run. `HIP_VISIBLE_DEVICES=0,1` kept, `ulimit -c 0`, a timeout on every GPU run, one suite at a time on the GPUs. A child agent fact-checked every finding; its corrections are folded in.
+
+**Verdict: review-passed at `137e9d2d`, no blocking finding.** On this host the defaults choose funcol on both ranks before any rendezvous or probe.
+
+### Environment
+
+The porter's venv was hard-linked (`cp -al`) into this job. The 151 text files naming the porter's job were replaced by rewritten copies, so the porter's originals are unchanged; no text file in the venv, test scripts or test clones names that job any more (compiled `.pyc` files were not checked). `physicsnemo` is a fresh fork clone at `137e9d2d`, and each suite ran from its own clone of it. torch `2.13.0+rocm10.2.0`, Warp `1.17.0+rocm10.2.amd0`.
+
+### Port Review: physicsnemo (moat-port, delta a8f40291..137e9d2d)
+
+All non-blocking; items 1 to 4 can go into the next round with the `wp.init()` change.
+
+1. `physicsnemo/domain_parallel/shard_utils/halo_scatter.py:318-346`: an old `amdsmi` can make PCIe read as XGMI. The wheels 6.3.3, 6.4.0, 6.4.3 and 6.4.4 define `AmdSmiLinkType.AMDSMI_LINK_TYPE_XGMI = 1`, but their `amdsmi_topo_get_link_type` returns `AmdSmiIoLinkType` values, where PCIe is 1. The 6.4.3 wheel with the 6.4.3 native library, run without torch, returned `{'hops': 2, 'type': 1}` for these two PCIe GPUs, which the check would accept as XGMI. 6.2.4 has no `AmdSmiLinkType` (gives False); 7.0.0, 7.0.2 and 27.2.0 agree with themselves.
+   - Not reached with the documented install. In a torch 2.13+rocm10.2 process, an old wheel broke `import torch` itself (torch imports `amdsmi`), or, with the 6.4.3 library, the query raised and the answer was False. It needs a torch built on ROCm 6.3 or 6.4.
+   - Fix: when the module has `AmdSmiIoLinkType`, compare with its `XGMI` value; or try the SDK's own copy before the plain import.
+2. No committed test asserts the SDK lookup in `_import_amdsmi` or the cross-rank agreement in `_group_is_xgmi`. The new gloo test patches the import, and in the multi-GPU tests a failed lookup only makes the equivalence test skip. A CPU test with a fake `_rocm_sdk_core` directory would cover the lookup.
+3. `:348`: every amdsmi failure is silent, so an XGMI host with a broken `amdsmi` loses symmetric memory with no message. The fallback is correct, only slower. One warning when the query raises (not when a link is PCIe) would show it.
+4. `:429`: the comment "only once every rank's signals have settled" is not true when `stuck` is set; a put that is still spinning could land after the peer's clear. From reading, not run. It matters only if symmetric memory is forced later in that process, which the warning already tells the user not to do.
+5. `:446-448`: a local error on one rank inside the probe (`get_signal_pad`, `Stream`, `torch.tensor`) raises there while its peers wait. Before this commit it was swallowed with the same wait, so this is not a regression.
+
+### The five round-5 findings
+
+1 (false pass): fixed by the topology gate. 2 (stale signal): fixed; `nowait1` and `slow1` now leave `[0, 0]` on both ranks. 3 (warning wording) and 4 (warning timing): fixed; the text names the spinning kernel, the device and the possible hang, and is raised after the last collective. 5 (skip reason): fixed; the halo file prints the new text.
+
+### The amdsmi lookup in the pip SDK
+
+- **Correct:** a plain import is tried first. On ImportError the module is loaded from `_rocm_sdk_core/share/amd_smi`, whose wrapper loads `libamd_smi.so.27` by a path relative to itself, so it matches the SDK torch already uses. `probe.py` printed that path on this host, where the plain import fails.
+- **Safe:** `sys.path` is restored in every case tried, and the directory is appended, so it cannot shadow an installed package.
+- **Incompatible copy in that directory** (`smi_import.py`, planted fakes, CPU): ImportError, OSError, missing functions, renamed enum and a missing directory all give False, so funcol. Only `SystemExit` (or a crash in the native library) escapes `except Exception`. The wheels and SDK copy looked at do not call `exit` on import.
+- The pip wheel `amdsmi` 27.2.0 installed beside the SDK also answers False here (both libraries load, type 1).
+- An importable `amdsmi` that fails with something other than ImportError gives False without trying the SDK copy.
+
+### Evidence
+
+`probe.py` (the porter's, plus `HIPOFF`), two ranks:
+
+| case | runs | both ranks chose | time | notes |
+|---|---|---|---|---|
+| real amdsmi | 2 | funcol | 0.10 to 0.20 s | type 1 = PCIe; no rendezvous, no probe |
+| link query raises on both ranks / on rank 1 only | 1 / 1 | funcol | 0.09 to 0.18 s | no rendezvous |
+| amdsmi missing | 1 | funcol | 0.06 to 0.17 s | no rendezvous |
+| XGMI mocked on rank 0 only / rank 1 only | 1 / 1 | funcol | 0.10 to 0.18 s | local answers differ, ranks agree, no rendezvous |
+| XGMI mocked on both, real signals | 3 | funcol | 10.1 to 10.2 s | rendezvous and probe ran, probe caught the loss 3 of 3; pads `[0, 0]` |
+| XGMI mocked, self-signal stub | 2 | symm_mem | 0.11 to 0.22 s | success path; pads `[0, 0]` |
+| XGMI mocked, `nowait1` / `slow1` | 1 / 1 | funcol | 10.1 / 22.1 s | pads `[0, 0]` |
+| XGMI mocked, `stuckwait1` | 1 | funcol | 20.1 s | new warning on rank 1, rank 0 synchronized; rank 1 hung in synchronize until killed at 90 s, as expected |
+| `torch.version.hip = None` on the GPUs | 1 | symm_mem | 0.07 s | one rendezvous, no amdsmi check, no probe |
+
+In every case that got past selection, `PHYSICSNEMO_HALO_BACKEND=symm_mem` then returned symm_mem (selection only; no exchange was run with it).
+
+**CUDA path:** with hip None, `_check_symm_mem_ipc` is the `c099eeda` body plus the hip check and docstring text (diffed). With a fake workspace module: one 1024-byte rendezvous and True; a raising rendezvous gives False; the ROCm function is not called. Not run on NVIDIA.
+
+Suites (the porter's `lane.sh` commands, `PHYSICSNEMO_HALO_BACKEND` unset, one Inductor cache per rank):
+
+| suite | runs | result |
+|---|---|---|
+| static shard (`test/ --multigpu-static`) | 10 | 1071 passed, 235 xfailed, 4 failed in every run, 117 to 175 s, no hang; the failures are `test_knn_1dmesh` x4 each time (deferral `physicsnemo-sharded-knn-unregistered-op`) |
+| halo file (`test/domain_parallel/test_halo_scatter_compile.py --multigpu-static`) | 5 | 4 passed, 8 skipped (6 cpu, 2 equivalence) in every run, 15 to 16 s |
+| dynamic shard (`test/ --multigpu-dynamic`) | 1 | 36 passed, 0 failed, 7:56 |
+| `test/distributed/test_halo_scatter_gloo.py`, GPUs hidden | 1 | 18 passed |
+
+In all 15 static and halo runs both ranks logged `xgmi False`, `usable False` in 0.04 to 0.05 s, and only `-> funcol`.
+
+**Gates:** `jargon.py --port physicsnemo` clean, `audit-commits` OK, `audit-clean` OK, `prose.py` clean on the commit message, `ruff check` and `ruff format --check` clean on the three files, fork tree clean and 0 commits behind `main`. Title 63 characters, `[ROCm]`, `Signed-off-by: Jeff Daily`, "Authored with Claude.", no trailer.
+
+**Not covered:** no XGMI host. The gfx942 validator must see `test_halo_scatter_symm_mem_equivalence_1d[aot_eager|inductor]` pass, not skip, in a venv without an amdsmi `.pth`. GPU partitions (CPX) were read, not run. The `wp.init()` ordering is out of scope here (ruled `now` for the next round).
+
+### Squash list (commit messages only, do not block)
+
+- `137e9d2d`: "`amdsmi` reports PCIe and both ranks chose the all-to-all transport in every run" was logged for the static and halo runs, not the dynamic shard; say so.
+- `137e9d2d`: the self-signal sentence should say that `amdsmi` was still mocked to report XGMI.
+- The two `4a52180f` items from the round 5 review still stand.
+
+### Lessons
+
+The merged lesson "on RDNA3 PCIe peers a spinning GPU misses the peer's write to its own memory" agrees with what was measured here. When promoting it, add that `amdsmi` 6.3 and 6.4 return IO-link values from `amdsmi_topo_get_link_type` while `AmdSmiLinkType` numbers XGMI and PCIe the other way round.
+
+### Questions for Jeff
+
+1. **Should the code keep looking for amdsmi inside the pip ROCm SDK when a plain import fails?** (the porter's question) With the README's install a plain import fails, so without the lookup MI300X would always use funcol. Recommendation: keep it. It loads the copy that ships with the SDK torch is using, every ordinary failure ends in funcol, and it is what gives ruling (a) an effect on MI300X.
+2. **Should review items 1 to 4 go into the next porter round, together with the `wp.init()` change?** Recommendation: yes. They are small, and that round moves the head and needs validation anyway.
