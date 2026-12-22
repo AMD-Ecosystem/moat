@@ -1823,3 +1823,50 @@ Checked, no finding: 20501163^{tree} == 482c25b5^{tree} (72769700). The appends 
 Lesson reworded in place (dropped the float-results claim, MinSizeRel with `-Os`, Debug needs nothing, `MSYS2_ARG_CONV_EXCL="*"` for the dry run, ROCm 7.14 unaffected, TheRock 10.3/10.4 development builds fixed).
 ### Squash list
 Unchanged; no pushed commit rewritten.
+## Linux and CUDA configure identity for 20501163 (2026-12-22)
+Evidence job on the mi355 fleet host, requested by jeff. Not a pipeline role: no lock, no platform state or verdict recorded, no `carry-forward` run, nothing pushed to the fork, fork sources unedited. Configure and compile only; no GPU was used (`HIP_VISIBLE_DEVICES=-1`). Fork `release/1.2.10.amd0`, 290fe125 against 20501163: one commit, four added lines in `cmake/cuda.cmake` inside `if (CMAKE_HIP_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")`.
+
+**Result: the generated build is byte-identical at both shas, for Linux HIP (gfx942, gfx1201 and the all-target release configure) and for CUDA.** Identical build rules and flags, and the delta changes no compiled source, so nothing Linux or nvcc compiles changes.
+
+### Toolchain (job-local)
+- HIP: fresh venv (Python 3.11.18) with pip `rocm[libraries,devel]==10.2.0` and `rocm-sdk-device-{gfx942,gfx1201,gfx1100,gfx90a}==10.2.0` from https://stable.repo.amd.com/rocm/whl-next/; AMD clang 24.0.0git (bdc35841c97f); conan 2.35.0 with the clang 24 `settings_user.yml`; cython 3.0.12, numpy 1.26.4. The release configure used a uv CPython 3.10.22 venv (numpy 2.2.6).
+- CUDA: 12.8.1 toolkit assembled from NVIDIA's redistributable archives (sha256 checked against `redistrib_12.8.1.json`), nvcc V12.8.93; `/usr/local/cuda` absent before and after. Host compiler conda-forge clang 18.1.8 with lld, through the same absolute-path copy of `build/toolchains/clang.toolchain` as in "CUDA no-regression compile at c0502db0"; uv CPython 3.11.18.
+- Both: CMake 3.31.6, Ninja 1.13.0, OpenJDK 21.0.2 from conan, a separate `CONAN_HOME` for HIP and CUDA.
+
+### Method and commands
+One worktree at a fixed path per toolchain; `git checkout --detach <sha>` with a clean tracked tree; every configure into the same, empty build path, moved aside afterwards. One discarded warm-up configure at 290fe125 filled the conan cache first, so the old and new runs start from the same cache; it also serves as the same-sha control.
+```
+# R = python -m rocm_sdk path --root; CC/CXX = $R/lib/llvm/bin/clang, clang++
+python $S/ci/build_rocm_release.py configure --rocm-root $R --build-dir $B --python <py310>/bin/python      # all 25 targets
+# per arch, A = gfx942 or gfx1201
+cmake -G Ninja -S $S -B $B -DCMAKE_BUILD_TYPE=Release -DHAVE_HIP=ON -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$R \
+  -DCMAKE_C_COMPILER=$CC -DCMAKE_CXX_COMPILER=$CXX -DCMAKE_HIP_COMPILER=$CXX -DCMAKE_HIP_ARCHITECTURES=$A -DGPU_TARGETS=$A \
+  "-DCMAKE_C_STANDARD_LIBRARIES=-lc -lm" "-DCMAKE_CXX_STANDARD_LIBRARIES=-lc -lm" "-DCMAKE_HIP_STANDARD_LIBRARIES=-lc -lm" \
+  -DCMAKE_POSITION_INDEPENDENT_CODE=On -DCMAKE_SKIP_BUILD_RPATH=ON \
+  -DPython3_ROOT_DIR=/usr -DPython3_EXECUTABLE=<venv>/bin/python -DPython3_NumPy_INCLUDE_DIR=<venv numpy include> \
+  -DPython3_INCLUDE_DIR=/usr/include/python3.11 -DPython3_LIBRARY=/usr/lib/x86_64-linux-gnu/libpython3.11.so \
+  -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$S/cmake/conan_provider.cmake
+# CUDA
+cmake -G Ninja -S $S -B $B -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=<job>/scripts/cuda-clang18.toolchain \
+  -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=$S/cmake/conan_provider.cmake -DCMAKE_POSITION_INDEPENDENT_CODE=On \
+  -DHAVE_CUDA=yes -DCUDAToolkit_ROOT=<job>/cuda -DCMAKE_CUDA_RUNTIME_LIBRARY=Static -DCMAKE_CUDA_ARCHITECTURES=80 \
+  -DPython3_ROOT_DIR=<uv 3.11> -DPython3_EXECUTABLE=<uv 3.11>/bin/python3.11 -DPython3_NumPy_INCLUDE_DIR=<venv numpy include> -DCython_ROOT=<venv>/bin
+ninja -C $B -j56 -k 0 <the nine .cu.o below>
+```
+
+### Diff results, 290fe125 against 20501163 (all configures rc 0)
+| Configure | build.ninja | CMakeFiles/rules.ninja | CMakeCache.txt | GPU compile edges |
+|---|---|---|---|---|
+| HIP release script, 25 targets | byte-identical, 27706443 B, sha256 138bfadfca03e3aa | byte-identical, 7c8718e19891f316 | byte-identical, dd2ebbb2b94de29d | 82 HIP |
+| HIP gfx942 | byte-identical, 27185177 B, 04b5f00832615be4 | byte-identical, 7c8718e19891f316 | byte-identical, 6a84933674874619 | 82 HIP |
+| HIP gfx1201 | byte-identical, 27186112 B, 1c5f4cc8c6a30e1e | byte-identical, 7c8718e19891f316 | byte-identical, 015419dcccaa1849 | 82 HIP |
+| CUDA sm_80 | byte-identical, 25640053 B, cb23fe74edb9dd19 | byte-identical, a655e790aec1daf8 | byte-identical, 01dd4c7b4e4cc8c7 | 82 CUDA |
+
+- `Xarch_device` occurs nowhere in the three files of any tree. The HIP edges carry `-O3 -DNDEBUG` as before. `build.ninja` is the evidence for the flags: the appends set normal variables, which `CMakeCache.txt` would not show.
+- Whole configure trees (1667 files HIP, 1683 CUDA): same file sets, and only `CMakeDetermineCompilerABI_{HIP,CUDA}.bin` and `CMakeConfigureLog.yaml` differ. The same two differ between two configures of 290fe125 (control run for the release and CUDA configures).
+- Configure output differs in the `cmake/cuda.cmake` line numbers of warning backtraces (144 to 148, 311 to 315).
+
+### nvcc compile at 20501163
+Nine `.cu` objects requested, 8 compiled, each with one sm_80 ELF: wrappers `kernel.cu`; cuda_util `bootstrap.cu`, `segmented_scan.cu`, `sort/ui64_ui32.cu`; `ctr_calcers.cu`; `pairwise_hist.cu`; `hist_2_one_byte_6bit.cu`; `query_cross_entropy.cu`. The ninth, `targets/kernel/dcg.cu`, fails (ninja rc 255, 81 s) with the ambiguous `pow` at `dcg.cu(56)`. That is the known upstream error under CUDA 12.8 recorded in "CUDA no-regression compile at 21490ef6", where v1.2.10 itself fails the same way; it was included on purpose, without the local `pow` backport the later nvcc jobs applied. This delta does not touch that file. The other 73 CUDA objects were not compiled, and nothing was linked.
+
+Not covered: Windows, and anything at run time. Scripts, logs and the configure trees are container-local (`~/fleet/jobs/mi355-20261222-103246-o3-linuxcheck/w`).
