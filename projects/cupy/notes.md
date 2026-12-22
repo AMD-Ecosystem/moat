@@ -1646,6 +1646,81 @@ The comparison reads the values from the built modules and from a program compil
 | pointer memory type | pointerGetMemoryType(managed memory) | 3 | 3 | hipMemoryTypeManaged | 3 | yes | yes |
 | pointer memory type | pointerGetMemoryType(ordinary host memory) | 1 | 0 | hipMemoryTypeUnregistered | 0 | NO | yes |
 
+## CUDA 12.8 compile check at 761155aac (2026-12-22, linux-gfx950, no NVIDIA GPU)
+
+Asked for by jeff: a CUDA no-regression check of the completeness audit round, `moat-fix-10467` **761155aac** against **a6e01258f** (21 commits). No work lock taken, no state changed, nothing pushed to the fork.
+
+**Verdict: no CUDA build or code-generation regression. Run-time behavior is `cuda-not-validated`: no kernel ran, because this host has no NVIDIA GPU or driver.** The tests that "What the review must check" item 1 asks for (`test_special`, `test_waveforms`, `test_elementwise.py -k bitwise_count`) were not run; their kernels were compiled instead.
+
+What can change on CUDA:
+
+1. `NcclError(7)` and `NcclError(8)` raised `KeyError` at a6e01258f. They now read `NCCL_ERROR_IN_PROGRESS` and `NCCL_ERROR_TIMEOUT`, which are `ncclInProgress = 7` and `ncclTimeout = 8` in NVIDIA's `nccl.h` (2.32.7). Seen by constructing the exception on both trees.
+2. A user kernel compiled with the nvcc backend can use `+=`, `-=`, `*=` and `/=` on `bfloat16`. At a6e01258f nvcc refuses it ("calling a __host__ function"). NVRTC accepted it already, because CuPy passes `--device-as-default-execution-space`.
+3. `CUPY_CACHE_KEY` changes (bad50f9b to 757860b1), so cached kernels are compiled once more.
+
+### Build
+
+CUDA 12.8 (`nvcc` and NVRTC 12.8.93, `/usr/local/cuda-12.8`), g++ 13.3.0, Python 3.11, Cython 3.1.6 (`pyproject.toml` asks for `>=3.1,<3.2`), numpy 2.2.6, setuptools 79.0.1, ml_dtypes 0.5.4, in `$FLEET_VENV`. Two trees of one clone, with the same submodules (cccl 4ee3a7b, dlpack cd0d5e4, jitify 1a0ca0e, xsf 2e1e697), built in parallel in 3 min 43 s:
+
+```bash
+export CUDA_PATH=/usr/local/cuda-12.8 PATH=$FLEET_VENV/bin:/usr/local/cuda-12.8/bin:$PATH
+export LD_LIBRARY_PATH=/usr/local/cuda-12.8/lib64 LIBRARY_PATH=/usr/local/cuda-12.8/lib64/stubs
+export CUPY_NVCC_GENERATE_CODE="arch=compute_80,code=sm_80;arch=compute_90,code=sm_90" CUPY_NUM_BUILD_JOBS=16
+unset CUPY_INSTALL_USE_HIP ROCM_HOME ROCM_PATH HIP_PATH
+python setup.py build_ext --inplace -v
+```
+
+- Both exit 0 with the same configure summary and the same number of warning lines (278). All 133 compile and link commands are identical after normalizing the tree path, temp dir and `CUPY_CACHE_KEY`.
+- This toolkit has no NCCL header, so the first build skipped `nccl.pyx`, which the round edits. A second pass with the header and library of the `nvidia-nccl-cu12` 2.32.7 wheel (unpacked in the job directory) built it on both trees. cuTENSOR and cuSPARSELt were not built; the round does not touch them.
+
+### Generated C++ and extensions
+
+65 generated C++ files per tree in the first build, compared without comments and Cython metadata:
+
+| files | difference |
+|---|---|
+| 59 | none |
+| `_runtime_enum.cpp` | only line numbers in tracebacks: the HIP block above the CUDA block has a different length |
+| `_routines_binary.cpp`, `_routines_math.cpp` | only the kernel source strings (`_cupy_bitcount`, the scan kernel) |
+| `cublas.cpp`, `cusolver.cpp` | new entries in `HIP_STATUS` and `ROC_STATUS`, which only HIP builds read |
+| `curand.cpp` | the `if runtime._is_hip_environment` block, not entered on CUDA |
+| `nccl.cpp` (second pass) | the two new `ERROR2` entries, which CUDA reads (item 1 above) |
+
+So the request's "must be identical" holds for the CUDA values, not for the generated files byte for byte.
+
+- Of the 65 extensions, only the six named above differ in `.text`. The others differ in the build id, debug info, the embedded tree path or `CUPY_CACHE_KEY`, and `cub`, `thrust` and `_generator_api` also in symbol names with nvcc's per-build hash. Dynamic symbol names are the same in all 65.
+- The device code embedded in `cub` and `thrust` (sm_80 and sm_90) disassembles to identical SASS.
+- **CUDA enum values are identical.** `import cupy` and the `cupyx` modules of the round work on both trees. 626 integer constants and dicts of `runtime`, `driver`, `_runtime_enum`, `_driver_enum` and `cupy_backends.cuda.libs.*` were printed from each and compare equal, all `cudaDevAttr*` included. `nccl` was compared after the second pass: its constants are equal too.
+
+### Kernels with NVRTC 12.8 for sm_80 and sm_90
+
+CuPy generated the sources and options itself. In a private copy of each tree, `runtime.so` was relinked against a stub of the CUDA runtime (host memory, launches do nothing, compute capability 8.0 or 9.0), next to a stub `libcuda.so.1`. NVRTC is the real one. 260 calls per tree and arch:
+
+- `cumsum` and `cumprod` for 9 dtypes, axes below and above 512, both memory orders, and one axis above 2^31 elements for 64-bit indexing
+- `bitwise_count` for 10 dtypes
+- `wofz`, `dawsn`, `erfi`, `digamma`, `sici`, `shichi` and `lambertw`, real and complex where they exist
+- `chirp`, four methods, real and complex
+- `add`, `subtract`, `maximum`, `minimum` and `bitwise_and`, `bitwise_or`, `bitwise_xor` with `.at`
+- 76 `bfloat16` operations
+
+| | sm_80 | sm_90 |
+|---|---|---|
+| distinct programs, each commit | 287 | 287 |
+| compile errors, either commit | 0 | 0 |
+| same source, cubin identical | 213 of 213 | 213 of 213 |
+| changed source, cubin identical (scan, linear `chirp`) | 41 | 41 |
+| changed source, SASS identical (`bitwise_count`, special functions) | 33 | 33 |
+
+- The first row of identical cubins covers `atomics.cuh` and `bfloat16.cuh`: those sources include the edited headers.
+- The 33 cubins that are not byte-identical differ in symbol names, which contain a hash of the kernel's source. `bitwise_count` also drops the unused one-byte constants of `std::is_signed`. Constant tables are equal otherwise.
+- 15 calls stop at the same point on both trees: 14 are dtypes that `ufunc.at` rejects, and `bfloat16` `matmul` needs a cuBLAS handle, which needs a GPU.
+
+### Python changes, by reading
+
+- `cupyx/cusparse.py`, `_csr.py`, `_csc.py`: the int64 checks guard `csrmv`, `csrmm` and `csrmm2`, which the (unchanged) CUDA availability table ends at cuSPARSE 11.0. CUDA 12 takes `spmv` and `spmm` as before. The rest is behind `is_hip`.
+- `spsolve_triangular`: CUDA takes the `spsm` branch, which is unchanged.
+- `cupy/_environment.py`: only the hipcc include search, called only for HIP.
+
 ## Lesson for cuda-to-rocm: compare hard-coded enum values with the installed header
 
 HIP renumbered `hipDeviceAttribute_t`, and a project that had copied the numbers kept compiling and returned values of other attributes. Declare such enums `extern` in Cython (`cdef extern from *: enum: NAME "hipDeviceAttributeName"`) so the C compiler supplies the value. Test the values against the header, for example with a small kernel compiled by hipcc that returns them; a test of the type passes with any number.
