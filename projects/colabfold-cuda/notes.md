@@ -8889,3 +8889,140 @@ Belongs wherever the skill treats numerical validation against a reference and t
 ## Lesson for cuda-to-rocm: the synchronous-copy capture fault recurs wherever one thread reads back while another captures
 
 Addition to "a synchronous copy on any thread fails while another thread captures a graph on HIP" above. A fix that guards allocation, free and device synchronization but leaves result read-backs (`hipMemcpy` device to host at the end of a job) still fails about one run in three when two worker threads overlap (ROCm 10.1 and 10.2, MI355X). Route every synchronous copy and memset through the same lock the capture holds (or the async-plus-stream-synchronize pair), and measure with tens of repeats: single runs pass two times in three.
+
+## Evidence run 2026-12-22 (linux-gfx1201, Radeon RX 9070 XT 16 GB, wave32, validator; e281ecfc, not reviewed; TheRock ROCm 10.2.0 wheels, hipcc HIP 7.17.26434 / AMD clang 24 `bdc35841`, with a ROCm 10.1.0 comparison): card healthy, block cleared; af2 passes, af3 and ef2 miss one case each against the A100 files
+
+Fleet job, `HIP_VISIBLE_DEVICES=1` (c3:00.0, which amd-smi calls GPU 0), one GPU process at a time, every GPU command under `ulimit -c 0` and `timeout -s TERM` with `-k 900` (or `-k 300`/`-k 60` for the short starts); no process hung, nothing was killed. A short evidence run at the unreviewed head, as briefed: no `completed`, no `validation-failed` recorded. Fresh recursive clone of `moat-port` @ `e281ecfc07dcf7e5b891b2110e260815d5f8c94f` (= head_sha; `cpp` @ `e81cee2d`). Weights: the cached AF2 five, boltz2, intellifold2, opendde (v1), ccd; `fetch-weights openbind0 ef2-fast-600m` (also brought esmc_600m). No AlphaFold 3 weights (`~/.cache/localfold/af3am-af3` absent before and after every gate), no `--accept-model-terms`, every cf-af3 call with an explicit non-af3 `--model=` (the gate's `--only=` of the four cleared families). No baseline file written, no fork commit.
+
+### 1. Card health after the 2026-12-22 power cycle (linux-gfx1201, c3:00.0)
+
+Host uptime 2 h 39 min at the start, kernel 6.11.0-21-generic, `/proc/sys/kernel/tainted` 12288 (out-of-tree and unsigned module only; the `D` oops bit of 2026-12-21 is gone) at the start and at the end. `dmesg` is not readable from the container.
+
+Table: start-up health on the linux-gfx1201 card c3:00.0 (Radeon RX 9070 XT), before any gate.
+
+| check | ROCm | result |
+|---|---|---|
+| amd-smi, GPU 0 (c3:00.0) | - | 519 MB of 16304 MB VRAM used, no process; the same 519 MB after every gate and at the end |
+| 10-line HIP program (`hipMalloc`, one 64-thread kernel, `hipMemcpy`, `hipMemGetInfo`) | 10.1.0 | bus 0000:c3:00, gfx1201, 15608 MiB free, result correct |
+| the same program, 50 fresh processes | 10.1.0 | 50 ok, 0 SIGSEGV, 0 other |
+| `rocminfo` with `ROCR_VISIBLE_DEVICES=1`, 50 fresh processes | 10.1.0 | 50 ok, 0 SIGSEGV, 0 other |
+| `cf-af2 --sequence=<6mrr>` (README build of the head, hipBLAS and hipBLASLt load and run), 50 fresh processes | 10.2.0 | 50 ok, 0 SIGSEGV, 0 other; 50 of 50 PDBs byte-identical (md5 `f6303cb9`), pLDDT 85.35 / pTM 0.6085, 222 ms fold |
+
+The host state of 2026-12-21 killed 5 to 23 of 100 starts; here 0 of 150. The card is healthy, so the block is cleared: `moatlib.py set-blocked colabfold-cuda linux-gfx1201 --clear`, pushed as `30f14cab`. The platform record still reads `completed` at `195aefeb`, so it derives `revalidate` at the head.
+
+### 2. Build (linux-gfx1201, ROCm 10.2.0)
+
+The ROCm 10.2.0 wheels (`rocm[libraries,devel]==10.2.0`, `rocm-sdk-device-gfx1201==10.2.0`, from the whl-next index) went into the job venv only. Trap: the venv's `bin/hipcc` console script still resolved to the base env's 10.1.0 devel tree (it printed HIP 7.16.26385 / clang `d6f6cb69`), so the 10.2.0 devel tree's own `bin` was put first on PATH; `hipcc --version` then printed HIP 7.17.26434 / clang `bdc35841`.
+```
+export PATH=$FLEET_VENV/lib/python3.11/site-packages/_rocm_sdk_devel/bin:$FLEET_VENV/bin:$PATH
+bash build.sh                     # the README's ROCm command
+```
+rc 0, 143 s, "compiling ./cf-af3 ./cf-af2 ./cf-ef2 for gfx1201", 0 `error:` lines, 552 `warning:` lines. `*.arch`: gfx1201. md5 cf-af2 `dd750aa4`, cf-af3 `910005ba`, cf-ef2 `ac9492a7`. `ldd`: libamdhip64, hipBLAS, hipBLASLt, rocBLAS and the HSA runtime all from the 10.2.0 tree.
+
+### 3. Gates at e281ecfc (linux-gfx1201, ROCm 10.2.0 build)
+
+```
+python3 af2/gate.py --tmp=<dir>
+python3 af3/gate.py --only=boltz2,intellifold2,opendde,openbind0,defaults --tmp=<dir>
+python3 ef2/gate.py --tmp=<dir>
+```
+Run in that order by one script, amd-smi snapshot before and after each: no process on the card, 519 MB used, GFX activity 3 to 8 %, before and after the af3 gate too, so its rows are from an idle card.
+
+Table: gate verdicts on the linux-gfx1201 card (Radeon RX 9070 XT), e281ecfc built with ROCm 10.2.0.
+
+| gate | baseline file | exit | result |
+|---|---|---|---|
+| af2 | `af2/gate-baseline.radeon-rx-9070-xt.json` (this card's) | 0 | 12 of 12 folds ok, 2 of 2 refusals, served (17 folds), batch (12 plus the broken line), multi (both lanes and the failing lane) ok, every served/batched/multi fold rms 0.0000 A |
+| af3 | `af3/gate-baseline.json` (A100; no per-card file) | 1 | 5 of 6 ok, `--defaults rows` ok; **`boltz2-5caj-atp-affinity` MOVED** |
+| ef2 | `ef2/gate-baseline.json` (A100; no per-card file) | 1 | 7 of 8 folds ok, served, batch, both samples checks, `--samples=3` served and batch ok; **`6mrr` MOVED** |
+
+Not run: the af2 oracle arm (no `af2/data-*` oracle data on this host), the ef2 oracle arm (no `ef2/data-*`), the af3 served-seeds row and af3-model cases (weights rule), `test_trunk.py`, timings.
+
+Table: af2 folds on the linux-gfx1201 card (Radeon RX 9070 XT), e281ecfc built with ROCm 10.2.0 (RMSD A / pLDDT / pTM).
+
+| case | ROCm 10.2.0 | this card's baseline |
+|---|---|---|
+| 6mrr | 1.884 / 85.35 / 0.6085 | 1.884 / 85.44 / 0.6084 |
+| 5caj-seq | 21.820 / 32.00 / 0.2133 | 21.83 / 31.98 / 0.2131 |
+| 5caj-template | 0.206 / 97.47 / 0.9274 | 0.209 / 97.46 / 0.9273 |
+| 1brs-multimer | 17.248 / 38.33 / 0.1804 | 17.193 / 38.30 / 0.1796 |
+| 1brs-multimer-template | 0.284 / 94.91 / 0.8923 | 0.323 / 94.66 / 0.8912 |
+| 6mrr-x12-monomer | 0.902 / 81.30 / 0.2354 (28.8 s fold) | 0.951 / 81.28 / 0.2365 |
+| 5caj-msa | 1.809 / 96.01 / 0.9135 | 1.813 / 96.02 / 0.9135 |
+| 5caj-msa-defaults | 1.794 / 96.08 / 0.9145 | 1.795 / 96.08 / 0.9145 |
+| 5caj-template-model2 | 0.226 / 97.75 / 0.9327 | 0.228 / 97.74 / 0.9325 |
+| 5caj-seq-model3 | 22.986 / 31.30 / 0.2150 | 22.95 / 31.36 / 0.2150 |
+| 1brs-multimer-template-model5 | 0.245 / 95.75 / 0.9106 | 0.245 / 95.74 / 0.9106 |
+| 5caj-two-slots | 0.205 / 97.48 / 0.9276 | 0.208 / 97.47 / 0.9274 |
+
+All twelve equal this card's ROCm 10.1.0 `ca199dfc` record digit for digit.
+
+Table: af3 folds on the linux-gfx1201 card (Radeon RX 9070 XT), e281ecfc built with ROCm 10.2.0, held to the A100 file (RMSD A / pLDDT / pTM; tolerances RMSD 0.05 A, pLDDT 0.5, pTM 0.01, log10 IC50 0.05, binder 0.01).
+
+| case | ROCm 10.2.0 | A100 baseline |
+|---|---|---|
+| boltz2-6mrr | 0.581 / 96.48 / 0.8109 | 0.578 / 96.49 / 0.8093 |
+| intellifold2-6mrr | 1.612 / 85.19 / 0.7007 | 1.581 / 85.41 / 0.7018 |
+| openbind0-6mrr | 1.702 / 83.74 / 0.7947 | 1.718 / 83.61 / 0.7926 |
+| opendde-6mrr | 0.820 / 89.58 / 0.8737 | 0.823 / 89.58 / 0.8727 |
+| boltz2-5caj-template | 0.268 / 97.76 / 0.9758 | 0.267 / 97.76 / 0.9757 |
+| boltz2-5caj-atp-affinity | 1.746 / 95.59 / 0.9612, log10 IC50 **-0.2102**, binder **0.3146** MOVED | 1.746 / 95.61 / 0.9620, -0.1421, 0.3305 |
+
+The miss: log10 IC50 0.0681 off (tolerance 0.05) and binder 0.0159 off (tolerance 0.01); the structure scores are within.
+
+### 4. The af3 affinity miss on this card (linux-gfx1201, one fresh process per run, idle card)
+
+```
+python3 arm.py <src> af3 "<flags>" --only=boltz2-5caj-atp-affinity --tmp=<dir>   # agent_space/arm.py (uncommitted): the gate unchanged, <flags> appended to every ./cf-af3 call
+```
+The first `--f32` attempt of both arms did not inject the flag (the wrapper compared an unnormalized path); those runs were default runs and are counted as such below. The fixed wrapper logged the flag on every call.
+
+Table: `boltz2-5caj-atp-affinity` on the linux-gfx1201 card (Radeon RX 9070 XT) by commit, compiler and flags.
+
+| cf-af3 commit | compiled with (and libraries) | flags | runs | RMSD | log10 IC50 | binder | PDB md5 |
+|---|---|---|---:|---:|---:|---:|---|
+| e281ecfc | ROCm 10.2.0 | default (gate) | 4 | 1.746 | -0.2102 | 0.3146 | `9a7a6c13` |
+| e281ecfc | ROCm 10.1.0 (`build.sh af3 --archs=gfx1201 --rocm-path=<10.1.0 devel>`, scratch clone) | default | 2 | 1.746 | -0.2102 | 0.3146 | `9a7a6c13` |
+| ca199dfc | ROCm 10.2.0 (scratch clone) | default | 1 | 1.746 | -0.2102 | 0.3146 | `9a7a6c13` |
+| e281ecfc | ROCm 10.2.0 | `--f32` | 1 | 1.780 | -0.1421 | 0.3305 | `7d6b47e1` |
+
+What this establishes on this card:
+- Deterministic, and the same PDB bytes under both compilers. Unlike MI250X (gfx90a), where the step follows the compiler (10.1 passes, 10.2 misses), on gfx1201 the ROCm 10.1.0 build misses identically. So the ruling's 10.1-versus-10.2 question does not arise here: the case misses under both.
+- Not new in the latest rounds: `ca199dfc` (before the gfx942 kernels, the af2 f16 triangle and the capture lock) gives the same bytes. The case was never run on this card before: this card's af3 records up to `195aefeb` predate its arrival with the upstream syncs, and the `ca199dfc` run wedged before the af3 gate.
+- `--f32` on this card lands on the A100 baseline to the printed digit (-0.1421 / 0.3305), as on MI250X and MI355X under 10.2.
+- The fast-path value -0.2102 / 0.3146 is within 0.0003 / 0.0001 of MI300X's ROCm 10.2.0 value at 18f399fc (-0.2105 / 0.3145). Across cards and compilers the fast path now reads one of a few values (0.3305, 0.3214, 0.3146, 0.3117 binder), consistent with the review's MI355X reading that a small first-fold change flips which tokens the affinity crop keeps. Not inspected here: the crop itself, and which kernel's rounding decides it on this card (`--no-mfma-*` switches select nothing on gfx1201; `--no-fp8` was not run).
+
+### 5. The ef2 `6mrr` miss (linux-gfx1201, ROCm 10.2.0 build)
+
+```
+python3 arm.py <src> ef2 "--f32" --only=folds --tmp=<dir>
+```
+
+Table: ef2 folds on the linux-gfx1201 card (Radeon RX 9070 XT), e281ecfc built with ROCm 10.2.0, default against `--f32`, held to the A100 file (RMSD A / pLDDT / pTM, bond rms where scored).
+
+| case | default (gate) | `--f32` | A100 baseline | default - f32 |
+|---|---|---|---|---|
+| 6mrr | 1.751 / 77.76 / 0.7321 MOVED | 1.748 / 77.74 / 0.7317 (MOVED too) | 1.683 / 77.76 / 0.7333 | +0.003 / +0.02 / +0.0004 |
+| 1qys | 0.998 / 85.07 / 0.9008 | 0.998 / 85.07 / 0.9009 | 0.998 / 85.19 / 0.9020 | +0.000 / +0.00 / -0.0001 |
+| 5caj | 1.776 / 91.67 / 0.9456 | 1.773 / 91.67 / 0.9456 | 1.782 / 91.73 / 0.9460 | +0.003 / +0.00 / +0.0000 |
+| 1brs-complex | 0.538 / 94.46 / 0.9661 | 0.538 / 94.46 / 0.9660 | 0.536 / 94.50 / 0.9662 | +0.000 / +0.00 / +0.0001 |
+| 6mrr-gol-sep3 | 1.569 / 77.70 / 0.7418, ligand 0.041 | 1.568 / 77.73 / 0.7422, 0.041 | 1.570 / 77.63 / 0.7412, 0.041 | +0.001 / -0.03 / -0.0004 |
+| dna-duplex | - / 57.31 / 0.1599, nucleic 0.035 | - / 57.30 / 0.1599, 0.035 | - / 57.30 / 0.1602, 0.035 | +0.01 / +0.0000 |
+| rna-hairpin | - / 61.30 / 0.0626, nucleic 0.036 | - / 61.30 / 0.0625, 0.036 | - / 61.31 / 0.0626, 0.036 | +0.00 / +0.0001 |
+| kras-sotorasib | - / 86.97 / 0.9350, ligand 0.017, covalent 1.730 | - / 86.97 / 0.9351, 0.017, 1.730 | - / 87.00 / 0.9352, 0.017, 1.73 | +0.00 / -0.0001 |
+
+`6mrr`: RMSD 1.751 A against the A100's 1.683 A, 0.068 A off against a 0.05 A allowance; pLDDT and pTM within. This card's own `--f32` fold reads 1.748 A, 0.003 A from the default, so the default agrees with its own float32 path; the `--f32` fold misses the A100 file the same way. All eight default folds are within the gate's rule of their `--f32` fold. This is the same shape as the MI300X record at e1ce0beb (default 1.751, `--f32` 1.750), which got a per-card ef2 file. No file was written here.
+
+### Checks
+
+- `python3 utils/jargon.py --port colabfold-cuda`: clean (local `main` created from `origin/main` in the clone).
+- Integrity: `git status --porcelain --untracked-files=no` empty in the clone and in `cpp`; HEAD `e281ecfc`. The scratch clones (`agent_space/src101`, `agent_space/srcca`) are outside the fork.
+- CUDA no-regression compile: recorded at this head by the linux-gfx950 porter (nvcc 12.8.93); not repeated (no nvcc here).
+- Telemetry: `timeit.sh` (compile 1; test 4, one of them a mistyped relative path, exit 127), `session.sh` start/end. The 150 health starts and the two scratch builds ran outside `timeit.sh`.
+- Card at the end: 519 MB used, no process, taint unchanged.
+
+### Recommendations and questions (linux-gfx1201 validator; nobody could be asked during the job)
+
+1. **ef2 per-card file.** Recommend `ef2/gate-baseline.radeon-rx-9070-xt.json` from this card's default folds (6mrr 1.751 / 77.76 / 0.7321 and the rest of the table above, ROCm 10.2.0), under jeff's per-card rule, since the default agrees with this card's `--f32` within 0.003 A. A porter's commit; not written here.
+2. **af3 affinity case, for the porter in progress and for jeff.** On gfx1201 the miss is not a ROCm 10.2 effect: both compilers give the same bytes, and `ca199dfc` does too. The fast path reads -0.2102 / 0.3146 (MI300X 10.2 reads -0.2105 / 0.3145); `--f32` reads the baseline. The same decision the MI250X validator put to jeff applies here, with one more card on the same side: find the kernel whose rounding decides the affinity crop (per-kernel scratch builds; switches do nothing on this card), check its error against `--f32`, and then choose between a per-card af3 baseline and a wider binder/IC50 tolerance for this case. Recommendation: the porter's bisection on gfx90a/gfx942 should include this card; if the crop flip is the mechanism, a tolerance (or an f32 crop decision) fixes all four cards at once, where per-card files would need one each.
+3. At the reviewed head this card needs the full validation (af2 oracle data copied in, `--f32`/`--no-fp8` arms, `test_trunk.py`, timings), with ROCm 10.2.0 from the devel tree's own `bin` as above.

@@ -1120,3 +1120,8 @@
 {"kind":"session","ts":"2026-12-22T21:06:37Z","epoch":1797973597.482106,"event":"end","platform":"linux-gfx950"}
 {"kind":"session","ts":"2026-12-22T21:43:20Z","epoch":1797975800.49981,"event":"start","platform":"linux-gfx1201"}
 {"kind":"phase","ts":"2026-12-22T21:46:15Z","phase":"compile","seconds":143.316,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/gfx1201-20261222-134051-colabfold-val9-gfx1201/moat/projects/colabfold-cuda/src && bash build.sh"}
+{"kind":"phase","ts":"2026-12-22T21:53:50Z","phase":"test","seconds":313.982,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261222-134051-colabfold-val9-gfx1201/moat/agent_space/gates.sh"}
+{"kind":"phase","ts":"2026-12-22T21:55:45Z","phase":"test","seconds":0.001,"exit":127,"cmd":"./diag.sh"}
+{"kind":"phase","ts":"2026-12-22T21:58:24Z","phase":"test","seconds":154.814,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261222-134051-colabfold-val9-gfx1201/moat/agent_space/diag.sh"}
+{"kind":"phase","ts":"2026-12-22T21:59:37Z","phase":"test","seconds":54.971,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/gfx1201-20261222-134051-colabfold-val9-gfx1201/moat/agent_space/diag2.sh"}
+{"kind":"session","ts":"2026-12-22T22:04:17Z","epoch":1797977057.608234,"event":"end","platform":"linux-gfx1201"}
