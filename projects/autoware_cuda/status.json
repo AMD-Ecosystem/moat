@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "review-passed",
   "adopted_at": "2026-11-11T18:07:23Z",
-  "updated_at": "2026-12-22T20:04:41Z",
+  "updated_at": "2026-12-22T20:04:55Z",
   "head_sha": "139e1970a1ea4f9edc70432a610590fa0db5fa00",
   "depends_on": [],
   "waivers": {
@@ -169,12 +169,7 @@
   "pr_number": 14,
   "pr_opened_at": "2026-12-07T19:48:26Z",
   "pr_state": "open",
-  "published_sha": "18726d64509b55723e13efde62feadb96edc1572",
-  "fix": {
-    "branch": "moat-fix-14",
-    "base_sha": "18726d64509b55723e13efde62feadb96edc1572",
-    "review_pr": "https://github.com/AMD-Ecosystem/autoware_cuda/pull/4",
-    "opened_at": "2026-12-17T18:52:21Z"
-  },
-  "fix_merged_at": "2026-12-16T21:27:57Z"
+  "published_sha": "139e1970a1ea4f9edc70432a610590fa0db5fa00",
+  "fix": null,
+  "fix_merged_at": "2026-12-22T20:04:55Z"
 }
