@@ -2364,3 +2364,75 @@ The HIP rule still names the object with `-o $out` (the /Fo workaround intact). 
 ### State and what comes next
 
 `advance-head aihwkit-1.2 ec1852c`: every completed platform now reads revalidate. Stage left at `porting` with the lock held by windows-gfx1151: no compile was run in this round (instructed: configure only), and `ported` needs a local build. Next: the Windows rebuild of all four wheels at ec1852c (with an offload scan showing optimized device code) and revalidation, which then sets `ported`; review of the two-commit delta; Linux evidence. The Linux wheels must be rebuilt too: the CMake change cannot affect them (GNU driver branch), so a `carry-forward` of the Linux GPU evidence fits, but the v1.2.0-amd0 Linux wheels are labelled `+rocm10.2.amd0` and the revision is baked into the wheel version and `__version__`, so the amd1 release needs a fresh manylinux build at ec1852c (its `rpu_base` should be byte-identical to the 45603fd build).
+
+## Linux wheels and CUDA check for v1.2.0-amd1 at ec1852cc (2026-12-22)
+
+Fleet job `mi355-20261222-112935-aih12-amd1-linux` (linux-gfx950, MI355X host, headless). Evidence only: no lock, no state change, no carry-forward, no verdict, nothing pushed to the fork, no GitHub write. Not wrapped in `timeit.sh` (no stats entries). `<job>` = `/var/lib/jenkins/fleet/jobs/mi355-20261222-112935-aih12-amd1-linux`.
+
+**Result:** four Linux wheels built at ec1852cc, all labeled `1.2.0+rocm10.2.amd1`; the Linux HIP configure of ec1852cc and 45603fd4 is byte-identical; built in the same environment at the same paths, the `rpu_base` module of ec1852cc is byte-identical to that of 45603fd4 for all four Pythons. Against the released amd0 wheels the machine code is identical and the only difference is the build-path-derived `__hip_cuid_<hash>` symbol names. The CUDA build at ec1852cc compiles and links with nvcc 13.2 with 0 warnings, same GPU code as 45603fd4. GPU smoke test of the cp311 wheel passes.
+
+### Wheels: `<job>/release-v1.2.0-amd1/` (with `SHA256SUMS`)
+
+Full path: `/var/lib/jenkins/fleet/jobs/mi355-20261222-112935-aih12-amd1-linux/release-v1.2.0-amd1/`, in the fleet container on the MI355X host.
+
+| Wheel | Bytes | sha256 |
+|---|---|---|
+| aihwkit-1.2.0+rocm10.2.amd1-cp311-cp311-manylinux_2_28_x86_64.whl | 28204269 | 82289da64ce5d256b1c9fd0d8461fcba8ec6fb4d33eabfc0b4de423826cf565f |
+| aihwkit-1.2.0+rocm10.2.amd1-cp312-cp312-manylinux_2_28_x86_64.whl | 28212863 | 881fac8a5720e46a80961ee27ba7ea862ecb036724ef8986c6499c2a0eef6050 |
+| aihwkit-1.2.0+rocm10.2.amd1-cp313-cp313-manylinux_2_28_x86_64.whl | 28212454 | 2cf09529d0ef703ad3f19f574cca04e167a155d8636094bc9385970d2538cd00 |
+| aihwkit-1.2.0+rocm10.2.amd1-cp314-cp314-manylinux_2_28_x86_64.whl | 28211162 | eda556ab5948994bbd7f7788cbfbb17cabd514b75b671fe761a1b250a13386b8 |
+
+`rpu_base` sha256 inside each: cp311 d188d1c0e678d58b, cp312 ac1fdfe41f07b581, cp313 c52c375f2b71ae49, cp314 8888ff790a82fa00.
+
+### Build environment, and where it differs from amd0
+
+The amd0 script (`agent_space/manylinux/aihwkit_build.sh`) is on the primary and was not available here, so the recipe was rebuilt from its description in "Release wheels in the manylinux_2_28 container" and the paths embedded in the released modules. Same: image `quay.io/pypa/manylinux_2_28_x86_64@sha256:d325f4e0a9735c2dd2f37e20ebd5e3c062ad21de0f33cdb8b932d094662f0c05` (AlmaLinux 8.10, glibc 2.28, GCC 14.2.1-11), venv and source paths `/work/aihwkit/py31X` and `/work/aihwkit/wt31X`, uv standalone CPythons, a shared `rocm[libraries,devel]==10.2.0` root, `torch==2.15.0+rocm10.2.0`, the 25 `dist_amdgpu_targets`, `HIPFLAGS="--offload-compress --offload-jobs=2"`, every define in `CMAKE_ARGS`. Versions: Python 3.11.18, 3.12.16, 3.13.18, 3.14.11; scikit-build 0.18.1, pybind11 3.1.0, setuptools 84.2.1, cmake 4.5.1, ninja 1.13.2, mypy 2.4.1, wheel 0.48.0 (PyPI packages resolved with uv `--exclude-newer 2026-12-08`); AMD clang 24.0.0git bdc35841.
+
+Differences, none of which changes a source or compiler flag:
+- No docker or podman here, so the image layers were fetched with a script that checks each sha256, unpacked under `$FLEET_VENV/ml/rootfs`, and entered with `sudo chroot --userspec=1001:1001`, as for warp-1.17's release wheel on this host. The chroot has no `/proc` and no tmpfs, which needs: `LD_ORIGIN_PATH=<rocm>/lib/llvm/bin` and that directory last on `PATH` (warp-1.17's finding); `HIP_PLATFORM=amd` in the environment (`hipconfig --platform` reads `/proc/self/exe` and hip-config.cmake otherwise stops with "Failed to detect HIP_PLATFORM"); and an `LD_PRELOAD` shim giving `sem_open`/`sem_close`/`sem_unlink` on plain files in `/dev/shm` (glibc 2.28 wants a tmpfs there; without it `stubgen` fails after the module link with `OSError: [Errno 38] Function not implemented`). The first ec1852cc run stopped at that stubgen step; the rerun, with the shim, kept the compiled objects and redid only the module link, stubgen and packaging.
+- uv 0.14.0 refuses `rocm_sdk_core` 10.2.0 (`Invalid entry point name in [console_scripts]: "amdclang++"`), so the packages from the AMD index were installed with each venv's pip.
+- The path of amd0's ROCm root is not recorded; here it is `/work/aihwkit/rocm`.
+
+Per Python (`build.sh 31X 16`, four in parallel, about 17 min):
+
+```
+R=/work/aihwkit/rocm/lib/python3.12/site-packages/_rocm_sdk_devel   # rocm-sdk path --root
+export USE_HIP=ON USE_CUDA=0 HIPFLAGS="--offload-compress --offload-jobs=2" CMAKE_BUILD_PARALLEL_LEVEL=16
+export CMAKE_ARGS="-DUSE_HIP=ON -DUSE_CUDA=OFF -DCMAKE_HIP_ARCHITECTURES=$ARCHS -DCMAKE_HIP_COMPILER=$R/lib/llvm/bin/clang++ -DROCM_PATH=$R -DCMAKE_PREFIX_PATH=$TORCH_CMAKE;$R -DRPU_BLAS=OpenBLAS -DOpenBLAS_INCLUDE_DIR=$R/lib/host-math/include/openblas -DOpenBLAS_LIB=$R/lib/host-math/lib/librocm-openblas.so -DCMAKE_BUILD_TYPE=Release"
+python -m pip wheel -v --no-build-isolation --no-deps -w /work/aihwkit/dist31X .
+auditwheel repair --plat manylinux_2_28_x86_64 --only-plat --exclude <torch, ROCm and libgomp libraries> -w wheelhouse dist31X/*.whl   # auditwheel 6.8.2
+```
+
+### Wheel checks (each of the four)
+
+- METADATA `Version: 1.2.0+rocm10.2.amd1`, `Requires-Dist: torch==2.15.0+rocm10.2.0`, `Requires-Dist: rocm[libraries]<10.3,>=10.2`, `scikit-build<0.19,>=0.18.1`; WHEEL tag `cp31X-cp31X-manylinux_2_28_x86_64`.
+- One ELF file; at most GLIBC_2.27 / GLIBCXX_3.4.21; RUNPATH `$ORIGIN`; NEEDED libtorch_python, libamdhip64.so.7, libhipblas.so.3, libhiprand.so.1, librocrand.so.1, librocm-openblas.so.0 and the C/C++ runtime. `auditwheel show`: `linux_x86_64` because of the external libamdhip64, symbols allow `manylinux_2_27`; same as amd0.
+- File list identical to the released amd0 wheel (387 files). Files whose content differs: METADATA (only the `Version` line), `_rocm_revision.py` (`REVISION = 0` -> `1`), the packaged `cmake/dependencies_hip.cmake` (the 8bfe8ff change), `rpu_base` (below), and RECORD.
+- Clean venv per Python in the glibc 2.28 rootfs (`pip install torch==2.15.0+rocm10.2.0 <wheel>` with the AMD index): `pip check` clean, `aihwkit.__version__` = metadata version = `1.2.0+rocm10.2.amd1`, `cuda.is_compiled()` True, a CPU `AnalogLinear` forward works. All four pass.
+
+### Compiled code against amd0
+
+1. **Configure, 45603fd4 against ec1852cc**, Linux HIP, all 25 targets, same source path `/work/aihwkit/cfg`, fresh `_skbuild` each: `build.ninja` (1390 lines), `CMakeFiles/rules.ninja` (134) and `CMakeCache.txt` (701) are byte-identical, and no `Xarch_device` appears. So the 8bfe8ff change does not reach the Linux build.
+2. **Control build.** 45603fd4 rebuilt for all four Pythons in this same environment, at the same source paths `/work/aihwkit/wt31X` (the ec1852cc trees moved aside first), from clean clones. `rpu_base` is **byte-identical** to the ec1852cc one: cp311 d188d1c0e678d58b, cp312 ac1fdfe41f07b581, cp313 c52c375f2b71ae49, cp314 8888ff790a82fa00 at both heads. That covers the host code and every device object of every target. The wheels otherwise differ only in the version (dist-info), `_rocm_revision.py` and the packaged `dependencies_hip.cmake`.
+   - The ninja files and cache of these two sets of wheel trees do differ (the `TARGET_PDB` lines, a depfile rule, `HIPCONFIG_EXEC`). This comes from my run order, not from the commits: the ec1852cc trees kept the cache of a first configure that failed before `HIP_PLATFORM` was set. Repeating that sequence (failed configure, then configure) on 45603fd4 reproduces the ec1852cc files, except two CMake regeneration lines whose file lists are sorted by the directory name. Item 1 is the clean comparison.
+3. **Released amd0 wheels** (downloaded from the `v1.2.0-amd0` release; sha256 equal to "Linux release wheels at the release head 45603fd") against the ec1852cc wheels. The `rpu_base` files are **not** byte-identical (the earlier rebuilds on the primary were). Each module has the same section sizes apart from a few bytes of `.dynstr` and `.hip_fatbin`. What differs is the 41 `__hip_cuid_<hash>` symbols, one per HIP compile unit: clang hashes the source path and command line into them, and the ROCm root path here is not amd0's. The renamed symbols also reorder the symbol and hash tables.
+   - Device: `.hip_fatbin` split into its 29 `CCOB` bundles and unbundled with `clang-offload-bundler --unbundle` into 725 code objects per wheel (29 x 25 targets). `.text` and `.rodata` (kernel descriptors) are byte-identical in all 725, for all four wheels. Only `.dynsym`, `.dynstr`, `.symtab`, `.strtab`, `.hash`, `.gnu.hash` and `.dynamic` differ.
+   - Host: the `llvm-objdump -d` disassembly of `.text` is identical for each Python, with hex addresses/immediates masked and the cuid names normalized.
+
+### CUDA compile check (nvcc 13.2, whole build)
+
+Toolkit and commands as in "nvcc check at 670fd61": CUDA 13.2.1 (`cuda_13.2.1_595.58.03_linux.run`, md5 e5b4bdf1..., extracted into the job, nvcc V13.2.78), torch 2.15.0+cu132 in `$FLEET_VENV` (Python 3.11), OpenBLAS v0.3.30 from source, `python setup.py build_ext --inplace -j20 -DUSE_CUDA=ON -DRPU_CUDA_ARCHITECTURES=80 ...`. ec1852cc and 45603fd4 built side by side in `<job>/cuda/head` and `<job>/cuda/base`.
+
+- Both: configure, compile (every `.cu` file, `RPU_GPU`) and link pass, 80 ninja steps, 0 compiler warnings; `USE_CUDA=ON`, `USE_HIP=OFF`; module 38361720 bytes, one sm_80 cubin, RUNPATH `$ORIGIN`.
+- `build.ninja`, `rules.ninja` and `CMakeCache.txt` are identical after normalizing the source path. The SASS of the two modules (`cuobjdump -sass`, 8075412 lines) is identical once nvcc's path-derived `_<hash>_..._cu_<hash>` symbol names are normalized. The module files themselves differ for that reason (different source directories).
+- Compile and link only: there is no NVIDIA GPU here.
+
+### GPU smoke test (cp311 wheel, MI355X)
+
+Fresh venv `$FLEET_VENV/smoke` on the fleet container (Ubuntu 24.04): `pip install torch[device-gfx950]==2.15.0+rocm10.2.0` from the AMD index, then the wheel by path with `--extra-index-url`; `pip check` clean, torchvision 0.29.2+rocm10.2.0. `python -I` from `/tmp`, `ulimit -c 0`: `aihwkit.__version__` and the metadata version are `1.2.0+rocm10.2.amd1`, tile `CudaAnalogTile` on `cuda:0`, 50 `AnalogSGD` steps on an `AnalogLinear(4, 2)` lower the MSE from 0.0961 to 0.0122, and libamdhip64, hipBLAS, OpenBLAS and `rpu_base` all load from the venv. Run time 9 s.
+
+The GPU was the one the dispatcher pinned (`HIP_VISIBLE_DEVICES=0`, PCI 75:00.0, rocm-smi GPU 3). It showed 0 % use but was not empty: another process held about 5 % of its memory. The cp312, cp313 and cp314 wheels were not run on a GPU.
+
+### Lesson for moat-porting: a manylinux_2_28 chroot has no /proc and no tmpfs
+
+On a fleet host with no container runtime, a chroot into the unpacked image works for a CMake HIP build, with four environment settings: `LD_ORIGIN_PATH` and `PATH` for the SDK's llvm/bin, `HIP_PLATFORM=amd` for hip-config.cmake, and a `sem_open` shim for anything using Python `multiprocessing` (mypy's `stubgen`). Test the post-link steps before the long compile. To get a byte-identical module against another host's build, the ROCm root path must match too, because clang hashes the command line into `__hip_cuid_*`; record that path with the release.
