@@ -3383,3 +3383,61 @@ Python: `agent_space/cumm_venv` python 3.12.10 (pytest 9.2.0; the torch312_venv 
 Integrity: `git status --porcelain --untracked-files=no` empty in the clone at 3c3da8ce. `python utils/jargon.py --port GPUMD`: clean. CUDA gate: done at 3c3da8ce on mi355 (entry above), not repeated here. Documentation: `makefile.hip` and `doc/installation.rst` unchanged by this check; the documented build was reproduced above with the Windows CFLAGS.
 
 Result: **completed** at 3c3da8ce on windows-gfx1151.
+
+## ROCm 10.3.0rc1 check 2026-12-22 (remat bug)
+
+**ROCm 10.3.0rc1 fixed** the Pre-RA Rematerialize bug: all 12 `repro.ll` runs and all 6 `nep_analytic_hessian.cu` runs without the workaround flag are rc 0 and verifier-clean, while 10.2.0 fails every one of the same runs in the same harness.
+
+**Separate problem: the documented build does not compile with 10.3.0rc1** (rocThrust cannot find libhipcxx; "Documented build" below). It is unrelated to the remat bug.
+
+jeff's dispatch (fleet job, compile-only, no GPU used, `ulimit -c 0`). No platform state changed, nothing filed, fixing commit not looked for.
+
+### Versions
+- ROCm **10.3.0rc1** in the job venv `$FLEET_VENV`: `pip install --pre --index-url https://rc.repo.amd.com/rocm/whl-next/ "rocm[devel]==10.3.0rc1"`, then `rocm-sdk-libraries`, `rocm-sdk-device-gfx1100`, `-gfx1151` and `-gfx1201`, all `==10.3.0rc1`, from the same index. `hipcc --version`: HIP 7.18.26481-0000000. `amdclang --version`: AMD clang 24.0.0git ROCm/llvm-project **d196b6e0be625ae654e4d7e06bbeba0e380b51f4**.
+- Control: ROCm 10.2.0, the image's SDK, AMD clang bdc35841c97ff51400273b91d7bc05c96e19c2d9 (the compiler the bug was found with).
+- GPUMD: AMD-Ecosystem/GPUMD tag `rocm-20261222`, 3c3da8ceb818dc05048614cafacb70c09cdf74ca.
+
+### repro.ll
+`amdclang --target=amdgcn-amd-amdhsa -mcpu=<gfx> <opt> [-mllvm -verify-machineinstrs] -c repro.ll`; "errors" counts `Bad machine code` lines.
+
+| target | opt | mode | 10.3.0rc1 rc | errors | 10.2.0 rc | errors |
+|---|---|---|---|---|---|---|
+| gfx1100 | -O1 | plain | 0 | 0 | 254 | - |
+| gfx1100 | -O1 | verify | 0 | 0 | 1 | 13 |
+| gfx1100 | -O3 | plain | 0 | 0 | 254 | - |
+| gfx1100 | -O3 | verify | 0 | 0 | 1 | 13 |
+| gfx1151 | -O1 | plain | 0 | 0 | 254 | - |
+| gfx1151 | -O1 | verify | 0 | 0 | 1 | 13 |
+| gfx1151 | -O3 | plain | 0 | 0 | 254 | - |
+| gfx1151 | -O3 | verify | 0 | 0 | 1 | 13 |
+| gfx1201 | -O1 | plain | 0 | 0 | 254 | - |
+| gfx1201 | -O1 | verify | 0 | 0 | 1 | 13 |
+| gfx1201 | -O3 | plain | 0 | 0 | 254 | - |
+| gfx1201 | -O3 | verify | 0 | 0 | 1 | 13 |
+
+### phonon/nep_analytic_hessian.cu, without the workaround flag
+From `src/`: `hipcc <opt> -std=c++17 --offload-arch=<gfx> [-mllvm -verify-machineinstrs] -DUSE_HIP -I./ -c phonon/nep_analytic_hessian.cu`. The -O3 verify runs are additional to the request. Times are wall time with all 12 compiles running at once.
+
+| target | opt | mode | 10.3.0rc1 rc | errors | time | 10.2.0 rc | errors | time |
+|---|---|---|---|---|---|---|---|---|
+| gfx1100 | -O3 | plain | 0 | 0 | 43 s | 1 | - | 22 s |
+| gfx1100 | -O1 | verify | 0 | 0 | 29 s | 1 | 24 | 18 s |
+| gfx1100 | -O3 | verify | 0 | 0 | 57 s | 1 | 24 | 35 s |
+| gfx1201 | -O3 | plain | 0 | 0 | 36 s | 1 | - | 22 s |
+| gfx1201 | -O1 | verify | 0 | 0 | 29 s | 1 | 24 | 17 s |
+| gfx1201 | -O3 | verify | 0 | 0 | 51 s | 1 | 24 | 36 s |
+
+The 10.2 -O1 errors are the recorded silent miscompile (`Illegal virtual register ... %3948:sgpr_256 = S_LOAD_DWORDX4_IMM %781:sgpr_64(p4), 16`), so the verifier does reach device codegen through `hipcc`. Compile-only evidence: the Hessian tests were not run on a 10.3 binary.
+
+### Documented build
+`make -f makefile.hip -j128` (gfx1100, 128 physical cores, workaround flag present as committed): **rc 2**. A `-k` run (`-j64`) shows exactly two objects fail, `force/potential.o` and `force/meam/meam_neighbors.o`, both at their thrust include. First error:
+
+```
+include/thrust/detail/config/libcxx.h:91:4: error: Could not find libhipcxx!
+```
+
+- Not GPUMD-specific: a file with only `#include <thrust/execution_policy.h>` and an empty `main` fails the same way with `hipcc --offload-arch=gfx1100 -c` on 10.3.0rc1 and compiles on 10.2.0.
+- Cause: when rocThrust 10.2 finds no libhipcxx on the include path it falls back to `::std`; the 10.3.0rc1 header has `#error` there instead. 10.3.0rc1 does ship libhipcxx, but in `include/hipccl/` (with its own copy of thrust), which `hipcc` does not search by default.
+- Diagnostic build in a second clone, same commit, `HIPCC_COMPILE_FLAGS_APPEND="-isystem <rocm root>/include/hipccl" make -k -f makefile.hip -j64`: **rc 0**, 69 s, all three link (gpumd 19032960 B, nep 3785848 B, nesk 310296 B) against the 10.3.0rc1 libraries. With that path the thrust headers come from `include/hipccl/thrust`, not `include/thrust`. So this include is the only thing stopping the build; no GPUMD file was changed.
+
+Open for jeff: whether the rocThrust include behavior is intended for the 10.3 release or is a packaging defect to report before it ships, and whether `makefile.hip` should add the `hipccl` include path. Existing ROCm issues were not searched.
