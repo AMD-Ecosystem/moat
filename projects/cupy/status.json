@@ -6,9 +6,9 @@
   "fork_default_branch": "main",
   "priority": 0.0,
   "ext_type": "setuptools-cuda",
-  "stage": "porting",
+  "stage": "ported",
   "adopted_at": "2026-11-04T22:34:29Z",
-  "updated_at": "2026-12-22T23:10:04Z",
+  "updated_at": "2026-12-22T23:10:11Z",
   "head_sha": "761155aac89876d20354ddbf81c9a4ce5acd6a24",
   "depends_on": [],
   "waivers": {},
@@ -115,7 +115,7 @@
       "failed_sha": null,
       "started_at": "2026-12-22T21:46:23Z",
       "completed_at": null,
-      "updated_at": "2026-12-22T21:46:23Z",
+      "updated_at": "2026-12-22T23:10:11Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -128,7 +128,8 @@
         "session_count": 0,
         "first_session_at": null,
         "last_session_at": null
-      }
+      },
+      "last_agent": "porter"
     }
   },
   "fork_url_ruling": {
@@ -148,9 +149,9 @@
     "at": "2026-11-04T22:41:45Z"
   },
   "porting_released": {
-    "arch": "windows-gfx1151",
-    "since": "2026-11-10T19:56:02Z",
-    "at": "2026-11-10T20:00:36Z"
+    "arch": "linux-gfx942",
+    "since": "2026-12-22T21:46:23Z",
+    "at": "2026-12-22T23:10:11Z"
   },
   "review_pr": "https://github.com/ROCm/cupy/pull/76",
   "pr_approval": {
@@ -171,9 +172,5 @@
     "review_pr": null,
     "opened_at": "2026-12-22T21:46:02Z"
   },
-  "porting": {
-    "arch": "linux-gfx942",
-    "since": "2026-12-22T21:46:23Z",
-    "holder": "16d68f87bde9"
-  }
+  "porting": null
 }
