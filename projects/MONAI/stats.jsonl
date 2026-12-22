@@ -52,3 +52,5 @@
 {"kind":"phase","ts":"2026-12-22T02:22:55Z","phase":"test","seconds":2255.897,"exit":0,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261221-160608-val-monai-gfx1100-prompt/moat/agent_space/integ.sh"}
 {"kind":"phase","ts":"2026-12-22T02:29:26Z","phase":"test","seconds":264.553,"exit":1,"cmd":"/var/lib/jenkins/fleet/jobs/rx7900-20261221-160608-val-monai-gfx1100-prompt/moat/agent_space/unit.sh /var/lib/jenkins/fleet/jobs/rx7900-20261221-160608-val-monai-gfx1100-prompt/moat/agent_space/wC-blocked.log ^(?:test_autoencoderkl|test_controlnet|test_diffusion_model_unet|test_transformer|test_bundle_download|test_flexible_unet|test_resnet|test_senet|test_swin_unetr|test_text_encoding|test_perceptual_loss)$ 900 3600"}
 {"kind":"session","ts":"2026-12-22T02:31:32Z","epoch":1797906692.987808,"event":"end","platform":"linux-gfx1100"}
+{"kind":"session","ts":"2026-12-22T02:35:10Z","epoch":1797906910.028116,"event":"start","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-22T03:34:13Z","phase":"test","seconds":3280.814,"exit":0,"cmd":"bash agent_space/full.sh"}
