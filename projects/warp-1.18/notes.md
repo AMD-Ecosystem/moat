@@ -3060,3 +3060,123 @@ for cls, k, shape in ((wp.Texture1D, k1, (64,)), (wp.Texture2D, k2, (32, 48)), (
                 print(f"{cls.__name__} {filt} mips {mips} lod {'none' if lod < 0 else lod}: differ > 1e-2 "
                       f"{int((e > 1e-2).sum())}, nonzero {int((e != 0).sum())} of 4096, max {e.max():.2e}", flush=True)
 ```
+
+### Independent repeat (fleet job `rx7900-20261222-142216`)
+The same prompt was dispatched twice, 40 seconds apart, to the same card. This second job used its own clone, build, display root and venv at `67342f9f`, and wrote its probe from 1.17's description without using the other job's script. **Both verdicts agree: item 1 still holds, item 2 still holds.** Only what it adds:
+
+- **Item 1.** The issue comment's script (md5 `0d9a443152db6262efb28df60379d598`, the file verified in warp-1.14's notes) gives the recorded output in 3 of 3 runs. `gl_texture.py glx` stops with the same `ValueError` in `map()`, and `gl_buffer.py glx interop` is RESULT PASS with 0 mismatches. `mesa_interop_info.py glx`: `0000:43:00.0`, the HIP device.
+- **Error 700 with the test-only depth shim** also reproduces here, 2 of 2 (once with two other GL clients running, once alone). Control: the same sampling kernel on a 64x32 RGBA8 `wp.Texture2D(cuda_array=...)` over a Warp-allocated array reads every texel exactly (max difference 0.0) before and after the fault. So the fault needs the GL-mapped array; its cause is not established. Unmodified Warp raises in `map()` and does not reach it.
+- **Item 2 per axis**, 65536 random coordinates (seed 0), the other axes at texel centers. Without a LOD: 0 differ everywhere. The CPU: 0 differ everywhere. With LOD 0, identical for 1 and 3 mip levels, always one texel up:
+
+| texture, axis (texels) | differ | farthest wrong sample (texel) | nearest correct sample (texel) |
+|---|---|---|---|
+| 1D x (64) | 112 | 1.953125e-03 | 1.972198e-03 |
+| 2D x (32) | 121 | 1.945496e-03 | 1.956940e-03 |
+| 2D y (48) | 132 | 1.935959e-03 | 1.972198e-03 |
+| 3D x (16) | 126 | 1.950264e-03 | 1.963615e-03 |
+| 3D y (24) | 134 | 1.932144e-03 | 1.991272e-03 |
+| 3D z (20) | 133 | 1.936436e-03 | 1.956940e-03 |
+
+  1/512 is 1.953125e-03, so it separates wrong from correct samples on every axis of 1D, 2D and 3D textures.
+- `python -m warp.tests -s autodetect -p test_texture.py --maxjobs 8`: Ran 149, OK (skipped=1), 0 `Warp CUDA error` lines.
+- Build: "Warp build succeeded", 40 warnings. `git lfs pull` with an unpacked git-lfs; no modified tracked file at the end.
+- Pin: all HIP work and the GL clients ran on the pinned card, but this job's Weston composited on `renderD131` (`0000:26:00.0`, not pinned) for about two minutes, because Weston ignores `DRI_PRIME`; `nodeshim.c` above avoids that.
+
+`agent_space/probes/tex_closest.py` of this job (per axis):
+```python
+# CLOSEST filtering against floor(u * W): the texel index is encoded in the value, 65536 random coordinates, CLAMP.
+# 1D (64 texels), and 2D (32x48) and 3D (16x24x20) one axis at a time with the other axes at texel centers.
+# Prints how many samples pick another texel, the direction, and the distance to the texel boundary (in texels).
+import numpy as np
+import warp as wp
+
+wp.init()
+N = 65536
+
+@wp.kernel
+def s1(t: wp.Texture1D, c: wp.array(dtype=wp.vec3), lod: float, out: wp.array(dtype=float)):
+    i = wp.tid()
+    if lod < 0.0:
+        out[i] = wp.texture_sample(t, c[i][0], dtype=float)
+    else:
+        out[i] = wp.texture_sample(t, c[i][0], dtype=float, lod=lod)
+
+@wp.kernel
+def s2(t: wp.Texture2D, c: wp.array(dtype=wp.vec3), lod: float, out: wp.array(dtype=float)):
+    i = wp.tid()
+    if lod < 0.0:
+        out[i] = wp.texture_sample(t, wp.vec2(c[i][0], c[i][1]), dtype=float)
+    else:
+        out[i] = wp.texture_sample(t, wp.vec2(c[i][0], c[i][1]), dtype=float, lod=lod)
+
+@wp.kernel
+def s3(t: wp.Texture3D, c: wp.array(dtype=wp.vec3), lod: float, out: wp.array(dtype=float)):
+    i = wp.tid()
+    if lod < 0.0:
+        out[i] = wp.texture_sample(t, c[i], dtype=float)
+    else:
+        out[i] = wp.texture_sample(t, c[i], dtype=float, lod=lod)
+
+d = wp.get_device("cuda:0")
+print(d.name, d.arch, "hw", d.is_texture_hardware_supported, "hw3d", d.is_texture3d_hardware_supported)
+cls = {1: (wp.Texture1D, s1), 2: (wp.Texture2D, s2), 3: (wp.Texture3D, s3)}
+for sizes in [(64,), (32, 48), (16, 24, 20)]:  # x, y, z texel counts
+    nd = len(sizes)
+    T, k = cls[nd]
+    for axis in range(nd):
+        W = sizes[axis]
+        shape = [1] * nd
+        shape[nd - 1 - axis] = W  # numpy order is z, y, x
+        data = np.broadcast_to(np.arange(W, dtype=np.float32).reshape(shape), sizes[::-1]).copy()
+        u = np.random.default_rng(0).random(N, dtype=np.float32)
+        c = np.zeros((N, 3), dtype=np.float32)
+        for a in range(nd):
+            c[:, a] = (sizes[a] // 2 + 0.5) / sizes[a]
+        c[:, axis] = u
+        x = u.astype(np.float64) * W
+        ref = np.floor(x)
+        below = np.ceil(x) - x  # distance to the next boundary up
+        for mips in (1, 3):
+            for lod in (-1.0, 0.0):
+                row = f"{nd}D axis {'xyz'[axis]} W {W} mips {mips} lod {'none' if lod < 0 else lod}:"
+                for dev in ("cuda:0", "cpu"):
+                    t = T(data, filter_mode=wp.TextureFilterMode.CLOSEST, address_mode=wp.TextureAddressMode.CLAMP,
+                          num_mip_levels=mips, device=dev)
+                    out = wp.zeros(N, dtype=float, device=dev)
+                    wp.launch(k, dim=N, inputs=[t, wp.array(c, dtype=wp.vec3, device=dev), lod, out], device=dev)
+                    diff = out.numpy() - ref
+                    bad = diff != 0
+                    row += f" {dev} {int(bad.sum())} differ"
+                    if bad.any():
+                        near = (below > 0) & (below < 1 / 512) & (ref < W - 1)
+                        row += (f" (steps {sorted(set(diff[bad].tolist()))}, max distance {below[bad].max():.6e},"
+                                f" min distance of a correct sample {below[~bad & (below > 0) & (ref < W - 1)].min():.6e},"
+                                f" samples within 1/512 below a boundary {int(near.sum())})")
+                    row += ";"
+                    if dev == "cuda:0" and t.id & 1:
+                        row += " SOFTWARE HANDLE;"
+                print(row, flush=True)
+print("1/512 =", 1 / 512)
+```
+
+`agent_space/probes/u8_array_sample.py`:
+```python
+# Control for gl_texture.py's shim run: sample a 64x32 RGBA8 texture that wraps another Warp texture's cuda_array.
+import numpy as np
+import warp as wp
+wp.init()
+W, H = 64, 32
+src = np.random.default_rng(1).integers(0, 256, size=(H, W, 4), dtype=np.uint8)
+base = wp.Texture2D(src, device="cuda:0")
+t = wp.Texture2D(cuda_array=base.cuda_array, device="cuda:0")
+
+@wp.kernel
+def sample(tex: wp.Texture2D, out: wp.array(dtype=wp.vec4f, ndim=2)):
+    y, x = wp.tid()
+    uv = wp.vec2f((float(x) + 0.5) / float(tex.width), (float(y) + 0.5) / float(tex.height))
+    out[y, x] = wp.texture_sample(tex, uv, dtype=wp.vec4f)
+
+s = wp.zeros((H, W), dtype=wp.vec4f, device="cuda:0")
+wp.launch(sample, dim=(H, W), inputs=[t, s], device="cuda:0")
+print("max |sample*255 - texel|", float(np.abs(s.numpy() * 255.0 - src).max()))
+```
