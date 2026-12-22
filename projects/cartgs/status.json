@@ -8,7 +8,7 @@
   "ext_type": "unknown",
   "stage": "awaiting-fork",
   "adopted_at": "2026-12-21T21:42:34Z",
-  "updated_at": "2026-12-21T21:45:38Z",
+  "updated_at": "2026-12-22T22:26:31Z",
   "head_sha": null,
   "depends_on": [
     "opencv_contrib"
@@ -55,6 +55,21 @@
     "duplicate_effort": "none: no upstream PR/branch, no fork with HIP work, nothing in AMD-Ecosystem/ROCm; requester's gfx1151 HIP candidate is unpublished (related public RTG-SLAM ROCm port)",
     "viable": true,
     "summary": "Gaussian-splatting SLAM (ORB-SLAM3 + LibTorch mapper, ~4.1k lines CUDA, needs MOAT opencv_contrib CUDA modules); requested in moat#67; what decides it is that the whole CUDA rasterizer is Inria non-commercial (tier 4) inside a GPL-3.0 project, so it needs the per-project clearance 3DGS-LM got; upstream dormant since 2025-02, no PR ever",
-    "at": "2026-12-21T21:45:38Z"
+    "at": "2026-12-21T21:45:38Z",
+    "decided": {
+      "choice": "fork",
+      "by": "jeffdaily",
+      "at": "2026-12-22T22:26:30Z",
+      "recorded_as": {
+        "login": "jeffdaily",
+        "gh_host": "github.com"
+      }
+    }
+  },
+  "license_clearance": {
+    "approved_by": "jeffdaily",
+    "at": "2026-12-22T22:26:29Z",
+    "tier": 4,
+    "note": "contribution only, same reasoning as 3DGS-LM (2026-08-06): the risk is in USING these projects, not in contributing to them; covers this project only; shipping cartgs in AMD software stays barred by the Inria non-commercial terms"
   }
 }
