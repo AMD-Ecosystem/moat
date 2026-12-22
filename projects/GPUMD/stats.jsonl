@@ -561,3 +561,4 @@
 {"kind":"phase","ts":"2026-12-22T00:39:06Z","phase":"test","seconds":13.877,"exit":0,"cmd":"bash -c cd /var/lib/jenkins/fleet/jobs/rx7900-20261221-163226-fix-gpumd-w32-102b/moat/agent_space/wt-GPUMD/projects/GPUMD/src && python3 -m pytest -q tests/pytest/test_nep_model_consistency.py::test_smooth_cutoff_analytic_hessian_matches_fd"}
 {"kind":"phase","ts":"2026-12-22T00:41:42Z","phase":"compile","seconds":148.182,"exit":0,"cmd":"make -C projects/GPUMD/src/src -f makefile.hip -j8 HIP_ARCH=gfx942,gfx1100"}
 {"kind":"session","ts":"2026-12-22T00:44:02Z","epoch":1797900242.52948,"event":"end","platform":"linux-gfx1100"}
+{"kind":"phase","ts":"2026-12-22T00:54:45Z","phase":"compile","seconds":49.287,"exit":0,"cmd":"make -C /var/lib/jenkins/fleet/jobs/mi355-20261221-165031-nvcc-gpumd-3c3d/gpumd/src -j32 -O"}

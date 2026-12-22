@@ -3194,3 +3194,33 @@ Reconfirmed with the release 10.2 compiler before editing (`agent_space/repro`, 
 `python3 utils/jargon.py --port GPUMD`: **clean**. Plain push `3b946670..3c3da8ce moat-sync-ff9d191`; `git ls-remote`: `moat-port` still bd6ca061. Integrity: `git status --porcelain --untracked-files=no` empty at 3c3da8ce. `advance-head GPUMD 3c3da8ce`, then `set-state GPUMD linux-gfx1100 ported` (releases the lock) so the reviewer takes 3b946670..3c3da8ce (or 02670c01..3c3da8ce) next. For gfx942 and gfx90a the single-target `make -n -B` output is byte-identical to 02670c01's (table above), so carry-forward from their 02670c01 passes may apply; gfx1100 and gfx1201 need a real run at 3c3da8ce.
 
 Decision for jeff (unchanged from "Port fix 2026-12-21"): whether to file the corrected issue draft, and where (llvm-project, where it may be closed as fixed on the development line, or a ROCm issue asking for the fix in a 10.2.x patch). Not filed.
+
+## CUDA compile check 2026-12-21 (nvcc 12.8): GPUMD moat-sync-ff9d191 3c3da8ce
+
+Helper on the mi355 fleet host (CUDA 12.8 toolkit, nvcc V12.8.93, gcc 13.3, GNU ld 2.42; no NVIDIA GPU, compile and link only; nothing run on any GPU), requested by jeff. Fresh clone of AMD-Ecosystem/GPUMD under the job directory, detached at `moat-sync-ff9d191` = **3c3da8ceb818dc05048614cafacb70c09cdf74ca**, plus `git worktree add --detach ../gpumd-02670 02670c01` (**02670c01eec16c88564df8f2d96a9077d1ee09f9**, which passed this check). `git ls-remote`: `moat-port` still bd6ca061, `moat-sync-ff9d191` = 3c3da8ce.
+
+Delta confirmed before building: `git diff --stat 02670c01 3c3da8ce` is `src/makefile.hip | 11 +++++++++++` and nothing else (`git diff --quiet 02670c01 3c3da8ce -- . ':!src/makefile.hip'` rc 0); the 11 lines are the comment, `comma := ,` and the `ifneq ($(filter gfx11% gfx120%,$(subst $(comma), ,$(HIP_ARCH))),)` guard around the `phonon/nep_analytic_hessian.o` max-ilp rule. `git diff --stat ff9d191e 3c3da8ce`: `src/force/ilp/ilp_force_reduction.cuh | 1 +` and `src/makefile.hip | 11 +++`, so against upstream the port is still the one include plus the HIP-only makefile rule. The CUDA `src/makefile` is untouched and does not include `makefile.hip` (its only include is `-include $(wildcard $(DEPFILES))`).
+
+Recipe as in the 02670c01 and 3b946670 entries: upstream's unmodified `src/makefile`, default `all` = `gpumd nep nesk`, `nvcc -std=c++14 -O3 -arch=sm_60 -Xcompiler="-Wall -Wextra" -I./`, NVRTC path on (`nep_jit_embed`, static NVRTC link for `nep`). One tree after the other, job count 32:
+
+    export PATH=/usr/local/cuda-12.8/bin:$PATH
+    utils/timeit.sh GPUMD compile -- make -C <clone>/src -j32 -O      # 3c3da8ce, 49 s
+    make -C <clone-02670>/src -j32 -O                                  # 02670c01, 50 s
+
+| | 3c3da8ce | 02670c01 |
+|---|---|---|
+| make rc | 0 | 0 |
+| nvcc invocations (compile / link) | 251 / 3 | 251 / 3 |
+| other steps | `g++ -std=c++14 -O2 main_nep/common/embed_nep_jit.cpp -o nep_jit_embed`, `./nep_jit_embed ...` | same |
+| executables | `gpumd` 34552704 B, `nep` 126581184 B, `nesk` 1551720 B | same sizes |
+| nvcc errors | 0 | 0 |
+| nvcc warnings | 254, all `Support for offline compilation for architectures prior to '<compute/sm/lto>_75' will be removed` (one per invocation, `-arch=sm_60`) | identical 254 |
+| host compiler warnings (-Wall -Wextra) | none | none |
+
+Compile commands: `make -n -B | sort | md5sum` in each `src/`: 9cad6f36 both. Whole build logs with the tree path normalized, `make[` and timing lines dropped, sorted: identical (md5 a61741dc both). `nep_jit_sources_generated.cuh`: byte-identical. (The md5 values differ from the 3b946670 entry's because the clone paths differ; only the equality between trees is meaningful.)
+
+Objects: raw `cmp` differs for all 251 (nvcc's per-compile tokens), so the same normalized comparison as the earlier entries, rewritten for this job: per object `cuobjdump -xelf all` and SHA-1 of every `.text*`, `.nv.constant*`, `.nv.shared*`, `.nv.global*`, `.nv.info*` cubin section (pyelftools 0.33, job venv), `cuobjdump -ptx`, `objdump -dr --no-show-raw-insn` with addresses stripped, after normalizing `_GLOBAL__N__<8hex>_`, `_INTERNAL_<8hex>_`, `_cu_<8hex>_<7 digits>`. Result: **251/251 objects identical** in cubin sections, PTX and host disassembly, 4392 section records (same count as both earlier sync round 4 entries). `phonon/nep_analytic_hessian.o`: identical (58317 PTX lines, as before). Control: the script comparing `nep_analytic_hessian.o` against `phonon/hessian.o` reports DIFF (100 section records), so the comparison discriminates.
+
+Side observation, not a port difference: `gpumd` links to 34552704 B here for both trees, 4144 B less than the 34556848 B the 02670c01 and 3b946670 entries recorded; `nep` and `nesk` match those entries. A clean rebuild of the 02670c01 tree gave the same 34552704 B and identical `size -A`, so it is deterministic on this host; the binary holds no absolute build path (`strings` finds none), and the earlier binaries are gone, so the cause (toolchain or image difference between jobs) is not established. It does not bear on this check, which compares the two trees built side by side.
+
+`git status --porcelain --untracked-files=no`: empty in both trees. Not covered (as before): the `nep_compile` runtime-specialized kernels, which NVRTC compiles at run time on a GPU; their embedded sources are byte-identical. PASS: at 3c3da8ce the CUDA path builds and links with nvcc 12.8 exactly as at 02670c01, with identical compile commands, diagnostics, device code, PTX and host code; 3c3da8ce adds no CUDA-path difference at all. No platform states changed; nothing pushed to the fork.
