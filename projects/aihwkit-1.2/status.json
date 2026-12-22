@@ -8,7 +8,7 @@
   "ext_type": "cmake",
   "stage": "porting",
   "adopted_at": "2026-12-04T06:27:08Z",
-  "updated_at": "2026-12-22T19:26:49Z",
+  "updated_at": "2026-12-22T20:13:45Z",
   "head_sha": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
   "depends_on": [],
   "waivers": {},
@@ -76,11 +76,11 @@
     "linux-gfx1100": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "45603fd4ba6064b67ebf84ce39a817945633aecd",
+      "validated_sha": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
       "failed_sha": null,
       "started_at": null,
-      "completed_at": "2026-12-09T22:41:11Z",
-      "updated_at": "2026-12-10T00:21:01Z",
+      "completed_at": "2026-12-22T20:13:44Z",
+      "updated_at": "2026-12-22T20:13:44Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -96,28 +96,29 @@
       },
       "state": "completed",
       "validated_prior": [
-        "8869c2fbfe64858427547ac0bf0c4862113562dd",
         "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
         "670fd61545998303ed522389878b6f417aa420ed",
-        "623421cbd6850975335d6e1d8047b9771d545bb1"
+        "623421cbd6850975335d6e1d8047b9771d545bb1",
+        "45603fd4ba6064b67ebf84ce39a817945633aecd"
       ],
       "carry_forward": {
-        "from": "623421cbd6850975335d6e1d8047b9771d545bb1",
-        "to": "45603fd4ba6064b67ebf84ce39a817945633aecd",
-        "method": "source-class",
-        "class": "doc-only",
-        "detail": "no changes",
-        "at": "2026-12-10T00:21:01Z"
+        "from": "45603fd4ba6064b67ebf84ce39a817945633aecd",
+        "to": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "45603fd4..ec1852cc: HIP flags in the MSVC-frontend branch only plus REVISION 0->1 (version string); Linux HIP configure identical and rpu_base byte-identical for cp311-cp314 against 45603fd4 rebuilt a",
+        "at": "2026-12-22T20:13:44Z",
+        "host_checked": true
       }
     },
     "linux-gfx90a": {
       "blocked": false,
       "blocked_reason": null,
-      "validated_sha": "45603fd4ba6064b67ebf84ce39a817945633aecd",
+      "validated_sha": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
       "failed_sha": null,
       "started_at": "2026-12-04T07:20:37Z",
-      "completed_at": "2026-12-09T22:41:10Z",
-      "updated_at": "2026-12-10T00:21:01Z",
+      "completed_at": "2026-12-22T20:13:45Z",
+      "updated_at": "2026-12-22T20:13:45Z",
       "stats": {
         "tokens_total": 0,
         "tokens_approx": true,
@@ -134,18 +135,19 @@
       "last_agent": "reviewer",
       "state": "completed",
       "validated_prior": [
-        "8869c2fbfe64858427547ac0bf0c4862113562dd",
         "8f7f08cf71f30a88397cc603b18d61efd9812dc5",
         "670fd61545998303ed522389878b6f417aa420ed",
-        "623421cbd6850975335d6e1d8047b9771d545bb1"
+        "623421cbd6850975335d6e1d8047b9771d545bb1",
+        "45603fd4ba6064b67ebf84ce39a817945633aecd"
       ],
       "carry_forward": {
-        "from": "623421cbd6850975335d6e1d8047b9771d545bb1",
-        "to": "45603fd4ba6064b67ebf84ce39a817945633aecd",
-        "method": "source-class",
-        "class": "doc-only",
-        "detail": "no changes",
-        "at": "2026-12-10T00:21:01Z"
+        "from": "45603fd4ba6064b67ebf84ce39a817945633aecd",
+        "to": "ec1852cc5068a7ce7f8e0cd4474cf0a40f99fccc",
+        "method": "binary-equiv",
+        "class": "mixed",
+        "detail": "45603fd4..ec1852cc: HIP flags in the MSVC-frontend branch only plus REVISION 0->1 (version string); Linux HIP configure identical and rpu_base byte-identical for cp311-cp314 against 45603fd4 rebuilt a",
+        "at": "2026-12-22T20:13:45Z",
+        "host_checked": true
       }
     }
   },
