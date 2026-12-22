@@ -2684,3 +2684,379 @@ print("ok", a.numpy().sum(), flush=True)
 ## Ruling: gfx1201 Phase 3 evidence at 67342f9f (2026-12-22)
 
 jeff ruled (a): the "Phase 3 check (linux-gfx1201), 67342f9f" results are accepted as gfx1201's Phase 3 evidence as they stand. The one-GPU full suite is clean at `--maxjobs 2` (9461 OK); each two-GPU suite failed one test on device out-of-memory (the HIP allocation cache filling the 16 GiB card, then ROCm/rocm-systems#17242 where the OOM hits `hipMallocAsync`), and each such test passes alone 3 of 3. No two-GPU rerun at `--maxjobs 1`. Validators on 16 GiB cards run the suite at `--maxjobs 2` (see "For validators (added)" in that section).
+
+## Release-notes check (linux-gfx90a), 67342f9f
+
+2026-12-22, requested by jeff Daily: three bullets of the draft 1.18 release notes were carried from 1.17 without a 1.18 run. Evidence only: orient run only to sync, no lock, no stage or platform change, fork not edited or pushed. One MI250X GCD (`gfx90a:sramecc+:xnack-`, 64 GiB), dispatcher pin `HIP_VISIBLE_DEVICES=0` kept, no GPU process before the runs. Every GPU run under `ulimit -c 0`, a `timeout` and (for Warp) a fresh `WARP_CACHE_PATH`, cwd outside the tree.
+
+| item | verdict on gfx90a at `67342f9f` |
+|---|---|
+| 1. MI250 texture bullet | **still holds** |
+| 2. CLOSEST with an explicit LOD, 1/512 texel | **not confirmed here, and it does not apply to MI250**: 0 of 65536 differ. The effect was measured on gfx1100, and MI250 cannot show it (below). It still needs a 1.18 run on a GPU that has the explicit-LOD instruction (gfx1100 or gfx1201) |
+| 3. `__frsqrt_rn` / `__fsqrt_rn` | **still holds**: 11.04 % and 15.11 % wrong, max 1 ulp |
+| texture tests | **Ran 176 in 45.8 s, OK (skipped=4)**, 0 `Warp CUDA error` lines |
+
+### Environment
+- ROCm 10.2.0 wheels, `device-gfx90a` included, were already linked into the job venv from the image (`python -m rocm_sdk version` 10.2.0; Python 3.11.18, numpy 1.26.4), so session 1's `pip install` was not needed. `usd-core` and `nlopt` not installed.
+- git-lfs is not on this host: v3.8.1 from its GitHub release, sha256 checked, unpacked in the job directory.
+- Fresh clone with `GIT_LFS_SKIP_SMUDGE=1`, detached at `67342f9f0173b0b19c797c33ee9ddfc4485e5088`, `git lfs pull` (72 files, `git lfs fsck` OK), push URL `DISABLED`.
+- `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx90a --no-rocm-rpath -j 64`: "Warp build succeeded", 40 warning lines. `git status --porcelain --untracked-files=no` empty at the end.
+- The probes and the test run shared the one GPU at the same time, so no timing here is a benchmark.
+
+### Where the evidence was
+warp-1.17's notes hold only item 2 ("Phase 3 check (linux-gfx1100), 4c51188a", Hardware-sampled textures); 1.17 was not tested on MI250. Item 1 is from warp-1.14 `notes-archive.md` (Evidence session 2, linux-gfx90a, `c9595bce`) and warp-1.15 `notes-archive.md` (`189e2531`, `d6123863` and "Validation 2026-12-01 (linux-gfx90a): d6123863"). Item 3 is from warp-1.14 `notes-archive.md` (Porting session 5, item 5, gfx950; and the wave32 snippet probe). `sdf_probe.py`, `tex_capture.py`, `tex_alias.py`, `interop3d.py` and `tex3d.cpp` were run verbatim from those notes. `tex_hw.py`, `tex_closest.py`, `rsq.hip`/`judge.py`, `snipsq2.py` and `frsqrt.py` were container-local and are lost: they were rewritten from their descriptions (random seeds differ), and the two behind items 2 and 3 are kept below.
+
+### Item 1: hardware and software sampling on gfx90a
+`c9595bce`, `189e2531` and `d6123863` are ancestors of `67342f9f`.
+
+| check | original (1.14 / 1.15) | at `67342f9f` |
+|---|---|---|
+| `is_texture_hardware_supported`, `is_texture3d_hardware_supported` | True, False | True, False |
+| `sdf_probe.py cuda:0`: SDF (3D linear) vs CPU, vs analytic, RGBA8 (2D) vs CPU | 5.96e-08, 1.28e-03, 2.52e-03 | 5.96e-08, 1.28e-03, 2.52e-03, PASS |
+| `sdf_probe.py cpu` | 0, 1.28e-03, 0 | 0, 1.28e-03, 0, PASS |
+| `tex_capture.py cuda:0`, replays 0 to 2 | 1.19e-07 each | 1.19e-07 each, PASS |
+| `tex_alias.py cuda:0`, plain and captured | 0 of 2048 wrong | 0 of 2048 wrong, PASS |
+| `image_sample` count: `tex_capture.py` module (3D), `sdf_probe.py` module (one 3D, one 2D) | 0, 1 | 0, 1 |
+| `tex3d`: 3D texture object, linear filter / `POINT=1` | 801 / 0 | 801 / 0 (1D and 2D: 0) |
+| `interop3d.py`: 2D handles / 3D handles | valid / RuntimeError | valid / RuntimeError, with the message of `e78ee32f` |
+| `AMD_LOG_LEVEL=3`, `-k test_texture1d_mipmap` | no `hipMipmappedArrayCreate`, no texture-object call | none of either, and no array creation. Control: `-k test_texture_lod_ignored_without_mipmaps` (hardware) logs 6 `hipArray3DCreate` and 6 `hipTexObjectCreate` |
+
+`tex_hw.py` (new on gfx90a: 4096 random coordinates, no LOD, LOD 0 and LOD 1, GPU against CPU):
+- 1D and 2D with one level: hardware (handle bit 0 clear). CLOSEST exact; LINEAR max 1.64e-03 (1D) and 2.30e-03 (2D), the gfx1100 figures.
+- 1D and 2D with 3 levels: software (handle bit 0 set). CLOSEST exact; LINEAR max 5.96e-08 (1D) and 1.39e-06 (2D).
+- 3D, 1 or 3 levels: software. CLOSEST exact; LINEAR max 5.96e-07.
+
+So "the same results as Warp's CPU textures" is exact for CLOSEST and to the last bits for LINEAR, as the 1.14 text put it.
+
+Interop of the software textures: `cuda_array` and `cuda_texture` raise for mipmapped 1D and 2D textures and work for single-level ones; `surface_access=True` gives a valid `cuda_surface` with one level and is refused with more. Not measured here: "slower than hardware sampling", and the MI300X, MI355X and Windows parts of the bullet.
+
+### Item 2: CLOSEST with an explicit LOD
+Original (gfx1100, 1.17): 1D, 64 texels, 65536 random coordinates; without LOD 0 differ, with LOD 0 129 differ, each within 1.95e-3 (2^-9) texel of a boundary and one texel up.
+
+gfx90a at `67342f9f` (`tex_closest.py`): **0 of 65536 differ in every case**: 1D and 2D, no LOD and LOD 0, 1 level (hardware) and 3 levels (software), random coordinates and coordinates within 2^-7 texel of a boundary. CPU: 0 as well.
+
+This is by construction, not a change from 1.17: gfx90a has no image sample instruction with an explicit level of detail, so since `d6123863` (1.15) `texture.h` drops the LOD there and issues the plain `image_sample`. Checked with the ROCm 10.2.0 compiler: a kernel around `tex1DLod` or `tex2DLod` compiles to a bare `s_endpgm` for gfx90a and to `image_sample_l` for gfx1100; no gfx90a code object of these runs has an explicit-LOD sample.
+
+For the release notes:
+- The sentence is too broad as written: "Where textures are sampled in hardware" includes MI250's single-level 1D and 2D textures, which do not show the effect. Suggested: "On Radeon GPUs, where textures are sampled in hardware, CLOSEST filtering with an explicit LOD can pick the next texel for coordinates within 1/512 of a texel of a texel boundary." Wording is jeff's call.
+- The effect itself has no 1.18 run in these notes. The `texture.h` diff from `v1.17.0-amd0` adds the 32-bit integer check and CUDA-only code and leaves the HIP sample calls alone, so no change is expected (source reading, not a run). `tex_closest.py` below on gfx1100 or gfx1201 settles it.
+
+### Item 3: `__frsqrt_rn` and `__fsqrt_rn`
+Through `wp.func_native` snippets under hipRTC, one intrinsic per module (`rsq.py`):
+
+| form | original, gfx950, every float in [1, 4) | gfx90a, every float in [1, 4) (16777216) | gfx90a, 2^20 random over 2^-60..2^60 |
+|---|---|---|---|
+| `__frsqrt_rn(x)` | 1851555 (11.04 %), max 1 ulp | **1851555 (11.04 %), max 1 ulp** | 116697 (11.13 %), max 1 ulp |
+| `rsqrtf(x)` | identical to `__frsqrt_rn` | identical | identical |
+| `__fsqrt_rn(x)` | 2535452 (15.11 %), 1 ulp | **2535452 (15.11 %), max 1 ulp** | 161681 (15.42 %), max 1 ulp |
+| `sqrtf(x)` | 0 | 0 | 0 |
+| `(float)(1.0 / sqrt((double)x))` | 0 | 0 | 0 |
+| `1.0f / sqrtf(x)` | 26.00 %, max 1 ulp | 4362792 (26.00 %), max 1 ulp | 283832 (27.07 %), max 1 ulp |
+
+The 1.14 wave32 probe over 2^-60..2^60 gave 11.0 % and 27.0 % for `__frsqrt_rn` and `1.0f / sqrtf(x)`. "Warp's own kernels do not use them" also holds: outside the tests, `git grep` finds the two names and `rsqrtf` only as definitions in `cuda_crt.h` (NVIDIA's CRT header).
+
+### Texture tests
+`python -m warp.tests -s autodetect -k warp.tests.cuda.test_texture` (matches `test_texture.py` and `test_texture_compiler.py`): Ran 176, OK, 4 skipped; 108 `cuda_0` and 63 `cpu` cases ok. The 4 skips are "No suitable devices": the three 3D interop registrations and `test_texture_interop_requires_hardware`, the same four as warp-1.14 and 1.15 on this arch. All mipmap cases, `test_texture_lod_ignored_without_mipmaps` and `test_texture_sample_rejects_32bit_int` pass on `cuda_0`.
+
+### Probe sources
+`tex_closest.py`:
+```python
+# CLOSEST sampling, texel index stored as the texel value, against floor(u * W) computed exactly.
+# Random coordinates (65536) and coordinates placed around every texel boundary; no LOD and LOD 0; 1 and 3 mip levels.
+import numpy as np
+import warp as wp
+
+wp.init()
+dev = wp.get_device("cuda:0")
+print(dev.arch_name, "hw 1D/2D", dev.is_texture_hardware_supported, "hw 3D", dev.is_texture3d_hardware_supported)
+W, H = 64, 32
+
+@wp.kernel
+def s1(t: wp.Texture1D, u: wp.array(dtype=float), a: wp.array(dtype=float), b: wp.array(dtype=float)):
+    i = wp.tid()
+    a[i] = wp.texture_sample(t, u[i], dtype=float)
+    b[i] = wp.texture_sample(t, u[i], dtype=float, lod=0.0)
+
+@wp.kernel
+def s2(t: wp.Texture2D, u: wp.array(dtype=wp.vec2f), a: wp.array(dtype=float), b: wp.array(dtype=float)):
+    i = wp.tid()
+    a[i] = wp.texture_sample(t, u[i], dtype=float)
+    b[i] = wp.texture_sample(t, u[i], dtype=float, lod=0.0)
+
+def coords(n, size, seed):
+    r = np.random.default_rng(seed)
+    rnd = r.random(n, dtype=np.float32)
+    k = r.integers(1, size, n)
+    off = r.uniform(-2.0**-7, 2.0**-7, n)  # texels
+    return {"random": rnd, "near-boundary": ((k + off) / size).astype(np.float32)}
+
+def report(label, got, x, size):
+    # x: exact u * size (size is a power of two, so float64 is exact)
+    want = np.minimum(np.floor(x), size - 1)
+    bad = np.nonzero(got != want)[0]
+    msg = f"{label}: {len(bad)} of {len(got)} differ"
+    if len(bad):
+        d = np.abs(x[bad] - np.round(x[bad]))
+        msg += f", max distance to boundary {d.max():.4e} texel, step min/max {(got-want)[bad].min():+.0f}/{(got-want)[bad].max():+.0f}"
+    print(msg)
+
+N = 65536
+kw = dict(filter_mode=wp.TextureFilterMode.CLOSEST, address_mode=wp.TextureAddressMode.CLAMP, normalized_coords=True)
+for mips in (1, 3):
+    for d in (dev, wp.get_device("cpu")):
+        t1 = wp.Texture1D(np.arange(W, dtype=np.float32), num_mip_levels=mips, device=d, **kw)
+        img = np.tile(np.arange(W, dtype=np.float32), (H, 1))
+        t2 = wp.Texture2D(img, num_mip_levels=mips, device=d, **kw)
+        tag = [("software" if int(t.id) & 1 else "hardware") if d.is_cuda else "cpu" for t in (t1, t2)]
+        for name, u in coords(N, W, 0).items():
+            x = u.astype(np.float64) * W
+            a, b = wp.zeros(N, dtype=float, device=d), wp.zeros(N, dtype=float, device=d)
+            wp.launch(s1, dim=N, inputs=[t1, wp.array(u, dtype=float, device=d), a, b], device=d)
+            report(f"{d} 1D mips={mips} ({tag[0]}) {name} no LOD", a.numpy(), x, W)
+            report(f"{d} 1D mips={mips} ({tag[0]}) {name} LOD 0 ", b.numpy(), x, W)
+            uv = np.stack([u, np.full(N, 0.51, np.float32)], 1)
+            wp.launch(s2, dim=N, inputs=[t2, wp.array(uv, dtype=wp.vec2f, device=d), a, b], device=d)
+            report(f"{d} 2D mips={mips} ({tag[1]}) {name} no LOD", a.numpy(), x, W)
+            report(f"{d} 2D mips={mips} ({tag[1]}) {name} LOD 0 ", b.numpy(), x, W)
+```
+
+`rsq.py`:
+```python
+# Exhaustive accuracy of one intrinsic per module, through wp.func_native (hipRTC), over every float in [1, 4), which
+# covers all normal floats (f(4x) is an exact power of two times f(x)); then 2^20 inputs over 2^-60..2^60.
+import numpy as np
+import warp as wp
+
+wp.init()
+dev = wp.get_device("cuda:0")
+print(dev.arch_name)
+LO, N = 0x3F800000, 1 << 24
+
+def ref_sqrt(x):  # correctly rounded: 53 >= 2 * 24 + 2
+    return np.sqrt(x.astype(np.float64)).astype(np.float32)
+
+def ref_rsqrt(x):  # float64 result, with an exact integer check wherever it is close to a rounding boundary
+    d = 1.0 / np.sqrt(x.astype(np.float64))
+    r = d.astype(np.float32)
+    lo, hi = np.nextafter(r, np.float32(0)).astype(np.float64), np.nextafter(r, np.float32(np.inf)).astype(np.float64)
+    m = np.where(d < r, (lo + r) / 2, (hi + r) / 2)
+    close = np.nonzero(np.abs(d - m) < 1e-14 * d)[0]
+    for i in close:
+        a, b = float(m[i]).as_integer_ratio()
+        p, q = float(x[i]).as_integer_ratio()
+        above = p * a * a < q * b * b  # 1/sqrt(x) > m
+        nb = hi[i] if m[i] > r[i] else lo[i]
+        r[i] = max(float(r[i]), float(nb)) if above else min(float(r[i]), float(nb))
+    print(f"  (rsqrt reference: {len(close)} near-midpoint inputs settled exactly)")
+    return r
+
+def measure(expr, x):
+    def native(x: wp.array(dtype=wp.float32), out: wp.array(dtype=wp.float32), tid: int): ...
+    f = wp.func_native("""
+#if defined(__CUDA_ARCH__)
+    out[tid] = %s;
+#else
+    out[tid] = -1.0f;
+#endif
+""" % expr.replace("X", "x[tid]"))(native)
+    @wp.kernel(module="unique")
+    def k(x: wp.array(dtype=wp.float32), out: wp.array(dtype=wp.float32)):
+        f(x, out, wp.tid())
+    out = wp.zeros(len(x), dtype=wp.float32, device=dev)
+    wp.launch(k, dim=len(x), inputs=[wp.array(x, dtype=wp.float32, device=dev), out], device=dev)
+    return out.numpy()
+
+r = np.random.default_rng(0)
+sets = {"every float in [1,4)": np.arange(LO, LO + N, dtype=np.uint32).view(np.float32),
+        "2^20 over 2^-60..2^60": np.exp2(r.uniform(-60, 60, 1 << 20)).astype(np.float32)}
+for label, x in sets.items():
+    print(label)
+    rs, rr = ref_sqrt(x), ref_rsqrt(x)
+    got = {}
+    for e, ref in (("__frsqrt_rn(X)", rr), ("rsqrtf(X)", rr), ("(float)(1.0 / sqrt((double)X))", rr), ("1.0f / sqrtf(X)", rr),
+                   ("__fsqrt_rn(X)", rs), ("sqrtf(X)", rs)):
+        g = got[e] = measure(e, x)
+        d = g.view(np.int32).astype(np.int64) - ref.view(np.int32)
+        print(f"  {e:34s} wrong {np.count_nonzero(d)} of {len(x)} ({100*np.count_nonzero(d)/len(x):.2f}%), ulp min/max {d.min():+d}/{d.max():+d}")
+    print("  rsqrtf identical to __frsqrt_rn:", np.array_equal(got["__frsqrt_rn(X)"], got["rsqrtf(X)"]))
+```
+
+## Release-notes check (linux-gfx1100), 67342f9f
+
+2026-12-22, requested by jeff: two bullets of the draft 1.18 release notes were carried from 1.17 without a 1.18 run. Evidence only: `orient.sh` run only to sync, no lock, no stage or platform change, fork not edited or pushed. Fleet job `rx7900-20261222-142256`; one AMD Radeon Pro W7800 48GB (`gfx1100`), dispatcher pin `HIP_VISIBLE_DEVICES=0` kept (PCI `0000:43:00.0`). Every GPU run under `ulimit -c 0`, a `timeout` and a fresh `WARP_CACHE_PATH`. Other jobs were running on this host; nothing here measures time.
+
+| item | verdict on gfx1100 at `67342f9f` |
+|---|---|
+| 1. `wp.GLTextureResource` not supported (ROCm/rocm-systems#15971) | **still holds**: registers, then `map()` raises `ValueError: Invalid CUDA array dimensionality, expected 2, got 3`; HIP reports `Depth 1` and rejects all three copies with `hipErrorInvalidValue` |
+| 2. CLOSEST with an explicit LOD, within 1/512 texel of a boundary | **still holds**: 112 of 65536 random samples take the next texel, farthest exactly 1/512 texel from the boundary; 0 without a LOD |
+
+### Environment
+- Job venv `$FLEET_VENV`, Python 3.11.18, ROCm 10.2.0 wheels with `device-gfx1100` already linked in from the image (`python -m rocm_sdk version` 10.2.0), so session 1's `pip install` was not needed; HIP runtime 7.17.26434; numpy 1.26.4; `pyglet==2.1.19` added to the job venv.
+- Clone: `GIT_LFS_SKIP_SMUDGE=1 git clone --branch release/1.18.0.amd0 https://github.com/AMD-Ecosystem/warp projects/warp-1.18/src`, HEAD `67342f9f0173b0b19c797c33ee9ddfc4485e5088`, push URL `DISABLED`. The image has no git-lfs; 3.4.1 was unpacked under the job directory, and `git lfs pull` ran after the GPU runs (none of them reads an LFS asset).
+- Build: `python build_lib.py --rocm-path "$(python -m rocm_sdk path --root)" --hip-arch gfx1100 -j 16 --no-rocm-rpath` -> "Warp build succeeded", 40 warnings, all the known `nodiscard` set. `git status --porcelain --untracked-files=no` empty at the end.
+
+### 1. GL textures (ROCm/rocm-systems#15971)
+1.17's notes have no GL texture reproducer: they carry warp-1.14's ruling, and only GL buffers were run in 1.17. So the original scripts were used unchanged: `gl_texture.py`, `hip_gl_image_desc.py`, `hip_gl_image_copy.py`, `gl_buffer.py` and `mesa_interop_info.py` from warp-1.14's notes, and the script in our comment on the issue (issuecomment-7143959160). The GL setup is 1.17's: GLX under Xwayland 23.2.6 and headless Weston 13.0.0 with the GL renderer, Mesa 25.2.8 (radeonsi), clients with `DISPLAY=:0 DRI_PRIME=pci-0000_43_00_0`. `mesa_interop_info.py glx`: `ret 0 pci 0000:43:00.0 vendor 1002 device 7449`, the HIP device.
+
+| run | result |
+|---|---|
+| `gl_buffer.py glx interop` (control) | all four cases 0 mismatches, **RESULT PASS** |
+| `gl_texture.py glx` | `registered`, then `map()`: `ValueError: Invalid CUDA array dimensionality, expected 2, got 3` (`texture.py:311`), the same error as 1.14 |
+| `hip_gl_image_desc.py` | register, map and get-array `hipSuccess`; GL-mapped array `W 64 H 32 D 1`, info extent `64 x 32 x 1`; `hipArray3DCreate(Depth=0)` array `D 0`, `64 x 32 x 0` |
+| `hip_gl_image_copy.py` | GL-mapped array: `hipMemcpy3D`, `hipMemcpy2DFromArray`, `hipMemcpy2DToArray` all `1 hipErrorInvalidValue`, GL read-back 8192 of 8192 mismatches; `hipArray3DCreate` array: all `hipSuccess`, 0 of 8192 |
+| issue comment's script | `GL-mapped 64x32 RGBA8 array: Depth 1, hipMemcpy2DFromArray hipErrorInvalidValue, hipMemcpy2DToArray hipErrorInvalidValue`; `hipArray3DCreate`: `Depth 0`, both `hipSuccess`; the comment's gfx1201 output exactly |
+| `TEX_DEPTH_SHIM=1 gl_texture.py glx`, `67342f9f`, twice (once alone) | maps as `Texture2D` 64x32, `copy_to` fails with error 1, then the sampling kernel faults: `Warp CUDA error 700: an illegal memory access` |
+| the same with the `v1.17.0-amd0` release wheel | the same error 700 |
+
+The last two rows differ from 1.14's record on gfx1201, where the shim let a kernel read every texel exactly. The 1.17 wheel fails the same way on this card, so it is not a 1.18 change; whether the difference is the arch, the driver or something else was not measured. It does not touch the bullet (the shim is test-only), but it matters for 1.14's idea of making sampling work by reporting `Depth 0`: that would not be enough on gfx1100.
+
+A first round of these scripts was discarded. `DRI_PRIME` named amd-smi's GPU 0 (`0000:23:00.0`), but HIP device 0 is `0000:43:00.0`, so `hipGraphicsGLRegisterImage` itself returned `hipErrorInvalidValue`, and the `gl_buffer.py` control failed too. That round's GL contexts were on `0000:23:00.0`, and Weston's first starts rendered on `renderD131` (`0000:26:00.0`); neither card is pinned to this job (small windows, about a minute, no compute). The runs above used only the pinned card.
+
+### 2. CLOSEST with an explicit LOD
+1.17's `tex_closest.py` and `tex_hw.py` were never recorded, so both were rebuilt from the description in its notes (below); the seed differs, so counts are compared with the expected rate. 1D float32 texture, 64 texels, CLAMP, value = texel index, hardware handle (bit 0 clear).
+
+| run | no LOD | LOD 0 |
+|---|---|---|
+| 1.17 record (gfx1100, `4c51188a`), 65536 random coordinates | 0 | 129, all one texel up, within 1.95e-3 texel |
+| `67342f9f`, 65536 random coordinates | 0 | **112**, all one texel up, all below the boundary, farthest 1.953125e-03 texel = 1/512 (expected 65536 / 512 = 128 at random) |
+| `67342f9f`, offsets of k/16384 texel (k = 1..256) below the 63 inner boundaries | 0 of 16128 | **2016**, exactly k = 1..32, i.e. up to and including 1/512 |
+| `67342f9f`, the same offsets above | 0 of 16128 | 0 of 16128 |
+| `v1.17.0-amd0` release wheel, same script | 0, 0, 0 | 112, 2016, 0: identical |
+
+The CPU sampler matches `floor(u * W)` in every run. `tex_hw.py` (1D/2D/3D, 1 or 3 mips, 4096 coordinates, GPU against CPU): CLOSEST without a LOD 0 differences; CLOSEST with LOD 0 or 1 6 to 20 of 4096 (1.17: 5 to 29); LINEAR max 1.6e-3 (1D), 2.0e-3 (2D), 2.3e-3 (3D) (1.17: 1.6e-3, 2.3e-3, 3.2e-3). `python -m warp.tests -s autodetect -p test_texture.py --maxjobs 4`: Ran 149 in 22.3 s, OK (skipped=1, `test_texture_interop_requires_hardware`), 0 `Warp CUDA error` lines.
+
+The bullet is right as written. The affected side is always just below a boundary.
+
+### Scripts
+Weston, Xwayland and their missing libraries (139 packages) came from a private `apt-get --download-only` (its own `Dir::State::lists`, `Dir::Cache` and `sources.list`; the image's dpkg status read only) and `dpkg -x` into `agent_space/gl/root`. Against 1.17's recipe: `XKB_CONFIG_ROOT=<root>/usr/share/X11/xkb` for Weston, `/tmp/.X11-unix` created by hand, an `execl` shim for `/usr/bin/xkbcomp` as in 1.17, and `nodeshim.c` preloaded into Weston and Xwayland, because Weston does not follow `DRI_PRIME`.
+
+`agent_space/gl/shim/nodeshim.c`:
+```c
+// Preloaded into Weston: hide every DRM render node except $ONLY_RENDER_NODE, so Mesa renders on the pinned GPU.
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+static int hidden(const char* p)
+{
+    const char* only = getenv("ONLY_RENDER_NODE");
+    return only && p && !strncmp(p, "/dev/dri/renderD", 16) && strcmp(p, only);
+}
+#define WRAP(name) \
+    int name(const char* p, int fl, ...) \
+    { \
+        static int (*real)(const char*, int, ...); \
+        va_list ap; va_start(ap, fl); mode_t m = (fl & (O_CREAT | __O_TMPFILE)) ? va_arg(ap, mode_t) : 0; va_end(ap); \
+        if (hidden(p)) { errno = ENOENT; return -1; } \
+        if (!real) real = dlsym(RTLD_NEXT, #name); \
+        return real(p, fl, m); \
+    }
+WRAP(open)
+WRAP(open64)
+```
+
+`agent_space/gl/start_weston.sh`:
+```bash
+#!/bin/bash
+# Headless Weston with the GL renderer and Xwayland, all from packages unpacked under gl/root, on the pinned GPU.
+G=$(cd "$(dirname "$0")" && pwd)
+R=$G/root; L=$R/usr/lib/x86_64-linux-gnu
+export XDG_RUNTIME_DIR=/tmp/w118rn256xdg; mkdir -p -m 700 $XDG_RUNTIME_DIR
+export DRI_PRIME=pci-0000_43_00_0
+export LD_LIBRARY_PATH=$L:$L/weston
+export __EGL_VENDOR_LIBRARY_FILENAMES=$R/usr/share/glvnd/egl_vendor.d/50_mesa.json
+export WESTON_MODULE_MAP="headless-backend.so=$L/libweston-13/headless-backend.so;gl-renderer.so=$L/libweston-13/gl-renderer.so;xwayland.so=$L/libweston-13/xwayland.so;desktop-shell.so=$L/weston/desktop-shell.so;weston-desktop-shell=$R/usr/libexec/weston-desktop-shell;weston-keyboard=$R/usr/libexec/weston-keyboard"
+export XKB_CONFIG_ROOT=$R/usr/share/X11/xkb
+ulimit -c 0
+echo $$ > $G/weston.pid
+exec timeout 3600 env LD_PRELOAD=$G/shim/nodeshim.so ONLY_RENDER_NODE=/dev/dri/renderD128 $R/usr/bin/weston --config=$G/weston.ini --backend=headless --renderer=gl --socket=wl-gl --width=640 --height=480 --log=$G/weston.log
+```
+
+`agent_space/probes/tex_closest.py`:
+```python
+# CLOSEST sampling next to texel boundaries, GPU against floor(u * W). 1D float32 texture, 64 texels, the texel
+# index is the value. Part 1: 65536 random coordinates, no LOD and LOD 0 (warp-1.17's probe). Part 2: 256 offsets
+# of k/16384 texel on each side of every inner boundary, to bound the affected range. Usage: tex_closest.py <device>
+import sys
+import numpy as np
+import warp as wp
+wp.init()
+dev = wp.get_device(sys.argv[1])
+W = 64
+@wp.kernel
+def nolod(t: wp.Texture1D, u: wp.array(dtype=float), o: wp.array(dtype=float)):
+    i = wp.tid(); o[i] = wp.texture_sample(t, u[i], dtype=float)
+@wp.kernel
+def lod0(t: wp.Texture1D, u: wp.array(dtype=float), o: wp.array(dtype=float)):
+    i = wp.tid(); o[i] = wp.texture_sample(t, u[i], dtype=float, lod=0.0)
+def report(tag, u):
+    x = u.astype(np.float64) * W
+    want = np.clip(np.floor(x), 0, W - 1)
+    dist = np.abs(x - np.rint(x))
+    for d in ("cpu", dev):
+        t = wp.Texture1D(np.arange(W, dtype=np.float32), filter_mode=wp.TextureFilterMode.CLOSEST,
+                         address_mode=wp.TextureAddressMode.CLAMP, device=d)
+        for name, k in (("no LOD", nolod), ("LOD 0", lod0)):
+            o = wp.zeros(len(u), dtype=float, device=d)
+            wp.launch(k, dim=len(u), inputs=[t, wp.array(u, dtype=float, device=d), o], device=d)
+            diff = o.numpy() - want; bad = diff != 0
+            s = f"{tag} {d} {name}: {int(bad.sum())} of {len(u)} differ"
+            if bad.any():
+                s += (f", steps {sorted(set(diff[bad].tolist()))}, max distance {dist[bad].max():.6e} texel"
+                      f" ({dist[bad].max() * 512:.4f}/512), below boundary {int((x < np.rint(x))[bad].sum())}")
+            print(s, flush=True)
+        if d is dev: print("  handle bit 0:", int(t.id) & 1 if hasattr(t, "id") else "n/a")
+rng = np.random.default_rng(0)
+report("random", rng.random(65536, dtype=np.float32))
+k = np.arange(1, 257) / 16384
+b = np.arange(1, W)[:, None]
+report("below", ((b - k) / W).astype(np.float32).ravel())
+report("above", ((b + k) / W).astype(np.float32).ravel())
+```
+
+`agent_space/probes/tex_hw.py`:
+```python
+# Random float32 1D/2D/3D textures, CLAMP, CLOSEST and LINEAR, 1 and 3 mip levels, 4096 random coordinates with no
+# LOD, LOD 0 and LOD 1: GPU against Warp's CPU sampler (rebuilt from warp-1.17's description). Usage: tex_hw.py <device>
+import sys
+import numpy as np
+import warp as wp
+wp.init()
+dev = wp.get_device(sys.argv[1])
+print("hardware 1D/2D", dev.is_texture_hardware_supported, "3D", dev.is_texture3d_hardware_supported)
+@wp.kernel
+def k1(t: wp.Texture1D, c: wp.array(dtype=wp.vec3f), lod: float, o: wp.array(dtype=float)):
+    i = wp.tid()
+    if lod < 0.0: o[i] = wp.texture_sample(t, c[i][0], dtype=float)
+    else: o[i] = wp.texture_sample(t, c[i][0], dtype=float, lod=lod)
+@wp.kernel
+def k2(t: wp.Texture2D, c: wp.array(dtype=wp.vec3f), lod: float, o: wp.array(dtype=float)):
+    i = wp.tid(); uv = wp.vec2f(c[i][0], c[i][1])
+    if lod < 0.0: o[i] = wp.texture_sample(t, uv, dtype=float)
+    else: o[i] = wp.texture_sample(t, uv, dtype=float, lod=lod)
+@wp.kernel
+def k3(t: wp.Texture3D, c: wp.array(dtype=wp.vec3f), lod: float, o: wp.array(dtype=float)):
+    i = wp.tid()
+    if lod < 0.0: o[i] = wp.texture_sample(t, c[i], dtype=float)
+    else: o[i] = wp.texture_sample(t, c[i], dtype=float, lod=lod)
+rng = np.random.default_rng(0)
+c = rng.random((4096, 3), dtype=np.float32)
+for cls, k, shape in ((wp.Texture1D, k1, (64,)), (wp.Texture2D, k2, (32, 48)), (wp.Texture3D, k3, (16, 24, 20))):
+    data = rng.random(shape, dtype=np.float32)
+    for filt in ("CLOSEST", "LINEAR"):
+        for mips in (1, 3):
+            for lod in (-1.0, 0.0, 1.0):
+                r = []
+                for d in ("cpu", dev):
+                    t = cls(data, filter_mode=wp.TextureFilterMode[filt], address_mode=wp.TextureAddressMode.CLAMP,
+                            num_mip_levels=mips, device=d)
+                    o = wp.zeros(4096, dtype=float, device=d)
+                    wp.launch(k, dim=4096, inputs=[t, wp.array(c, dtype=wp.vec3f, device=d), lod, o], device=d)
+                    r.append(o.numpy())
+                e = np.abs(r[0] - r[1])
+                print(f"{cls.__name__} {filt} mips {mips} lod {'none' if lod < 0 else lod}: differ > 1e-2 "
+                      f"{int((e > 1e-2).sum())}, nonzero {int((e != 0).sum())} of 4096, max {e.max():.2e}", flush=True)
+```
